@@ -85,6 +85,21 @@ fn load(data: &Path) -> Trail {
         .unwrap_or_default()
 }
 
+/// Where a trail file that does not parse is kept before it is written over (5d33a N1,
+/// REVIEW-webmerge2): the next write starts from none, the old text stays to be looked at.
+pub const BAD: &str = "sent-back.json.bad";
+
+/// A trail file that is there and does not parse is copied to [`BAD`] first.
+fn keep_bad(data: &Path) {
+    let Ok(b) = std::fs::read(file(data)) else {
+        return;
+    };
+    if serde_json::from_slice::<Trail>(&b).is_err() {
+        tracing::warn!("sent trail did not parse; kept as {BAD}, a new one is started");
+        let _ = std::fs::write(data.join(BAD), &b);
+    }
+}
+
 fn save(data: &Path, t: &Trail) -> bool {
     let tmp = data.join(format!("{FILE}.tmp"));
     let Ok(body) = serde_json::to_vec_pretty(t) else {
@@ -98,6 +113,7 @@ fn with<T>(data: &Path, change: impl FnOnce(&mut Trail) -> Option<T>) -> Option<
     let _held = WRITING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    keep_bad(data);
     let mut t = load(data);
     let out = change(&mut t)?;
     save(data, &t).then_some(out)
@@ -299,6 +315,32 @@ mod tests {
         let (v, more) = of_seat(data, "seat_ab12c0000");
         assert_eq!((v.len(), more), (1, 0), "{v:?}");
         v[0].clone()
+    }
+
+    /// 5d33a N1 (REVIEW-webmerge2): a trail file that does not parse is kept as .bad before the
+    /// next write starts a new one; a good one leaves no .bad.
+    #[test]
+    fn a_trail_that_does_not_parse_is_kept_before_it_is_written_over() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(sent(d.path(), "seat_ab12c0000", "demo", B, H, "t0"));
+        assert!(
+            !d.path().join(BAD).exists(),
+            "reason: a_good_trail_was_called_bad"
+        );
+        std::fs::write(d.path().join(FILE), b"{not json").unwrap();
+        assert!(sent(
+            d.path(),
+            "seat_ab12c0000",
+            "demo",
+            "web/ab12c-1120-2",
+            H2,
+            "t1"
+        ));
+        assert_eq!(
+            std::fs::read(d.path().join(BAD)).unwrap(),
+            b"{not json",
+            "reason: the_bad_trail_was_lost"
+        );
     }
 
     #[test]

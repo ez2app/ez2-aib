@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# 送回倉 second slice knives SBT1-SBT10, SB11-SB12 (a9136 11-20, N-webonly-c6-merge; 519d0 22:19:
+# 送回倉 second slice knives SBT1-SBT10, SB11-SB12, SBT13 (a9136 11-20, N-webonly-c6-merge; 519d0 22:19:
 # sent → pushed → pr_opened, a failed step is asked again, main is reached through a pull
 # request only; 5d33a N4: one send asks the fingerprint at one place).
 set -eo pipefail
@@ -56,3 +56,7 @@ kn send_back.rs '    if !stem.starts_with("web/") {' \
 kn send_back.rs '            crate::owner_ok::Asked::Unavailable(why) => {' \
    '            crate::owner_ok::Asked::Unavailable(_) if true => crate::repos::asked(&ask), crate::owner_ok::Asked::Unavailable(why) => {' \
    send_back::tests::one_send_asks_the_fingerprint_at_one_place
+# SBT13 a trail that does not parse is written over without a copy (5d33a N1, REVIEW-webmerge2)
+kn sent_trail.rs '        let _ = std::fs::write(data.join(BAD), &b);' \
+   '        let _ = &b; // knife' \
+   sent_trail::tests::a_trail_that_does_not_parse_is_kept_before_it_is_written_over
