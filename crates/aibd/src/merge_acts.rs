@@ -624,6 +624,16 @@ pub async fn preview(st: AppState, body: Value) -> Response {
                 });
             }
         }
+        if kind == "persona" {
+            let n = always_allow_rows(&st2, &merged_uids(&resp["plan"])).map_err(|()| {
+                Box::new(err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "net_allow_unreadable",
+                    "讀不到網路授權清單",
+                ))
+            })?;
+            resp["net_allow"] = json!({"will_revoke": n, "words": net_allow_words(n, false)});
+        }
         Ok(resp)
     })
     .await;
@@ -649,6 +659,42 @@ fn count_seats_and_days(plan: &Value) -> (usize, Option<u32>) {
         }
     }
     (seats, max_days)
+}
+
+/// AP23 (ebab8 11-25 12:18 / 15:26): the always-allow network rows whose signed params name
+/// one of `uids`. A merged persona's rows are taken back for good (net_allow::revoke_persona);
+/// they do not pass to the kept persona. `Err` = the list could not be read: the caller says
+/// so, never a count of 0 it does not know.
+fn always_allow_rows(st: &AppState, uids: &[&str]) -> Result<usize, ()> {
+    let rows = st.messages.net_allow_list().map_err(|_| ())?;
+    Ok(rows
+        .iter()
+        .filter(|r| {
+            crate::net_allow::parse_always_params(&r.params)
+                .is_some_and(|(uid, ..)| uids.contains(&uid.as_str()))
+        })
+        .count())
+}
+
+/// The uids a persona plan merges away (its groups' `merge` lists).
+fn merged_uids(plan: &Value) -> Vec<&str> {
+    plan["groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|g| g["merge"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+/// The page's words for the always-allow rows a persona merge ends (preview, run) or does
+/// not bring back (undo).
+fn net_allow_words(n: usize, undo: bool) -> String {
+    if undo {
+        format!("合併時撤掉的 {n} 條「一直允許」網路授權不會恢復;要用請在人格重新允許")
+    } else {
+        format!("被合併的人格有 {n} 條「一直允許」網路授權,合併後撤掉、不轉給保留的人格;要用請在保留的人格重新允許")
+    }
 }
 
 /// `merge_run {plan_sha, plan, ticket?}`.
@@ -703,9 +749,29 @@ pub async fn run(st: AppState, body: Value, by: String) -> Response {
     let (seats_next_open, days) = count_seats_and_days(&plan);
 
     if merge_plan::needs_owner(&kind) {
-        let Some(words) =
-            merge_plan::window_text(&kind, false, groups_len, seats_next_open, days, &plan_sha)
-        else {
+        let net = if kind == "persona" {
+            match always_allow_rows(&st, &merged_uids(&plan)) {
+                Ok(n) => n,
+                Err(()) => {
+                    return err(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "net_allow_unreadable",
+                        "讀不到網路授權清單",
+                    )
+                }
+            }
+        } else {
+            0
+        };
+        let Some(words) = merge_plan::window_text(
+            &kind,
+            false,
+            groups_len,
+            seats_next_open,
+            days,
+            &plan_sha,
+            net,
+        ) else {
             return bad("window_too_long", "驗證視窗文字過長");
         };
         let op = if kind == "persona" {
@@ -862,10 +928,15 @@ fn execute_merge(
             if let Ok(mut c) = plan_cache().lock() {
                 c.remove(plan_sha);
             }
-            Ok(json!({
+            let mut v = json!({
                 "batch_id": batch_id,
                 "state": "done",
-            }))
+            });
+            if kind == "persona" {
+                let n = net_revoked_in(st, &batch_id);
+                v["net_allow"] = json!({"revoked": n, "words": net_allow_words(n, false)});
+            }
+            Ok(v)
         }
         Err(code) => {
             // L2: stopped midway ⇒ what was done is put back now, the batch is `failed`
@@ -897,6 +968,14 @@ fn execute_merge(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "合併中途失敗，已做的步驟已倒回".to_owned(),
                 )
+            };
+            // AP23: revocation runs last, so this is 0 unless a later revoke step failed;
+            // a revoked row never comes back, so the answer says so instead of "all put back"
+            let gone = net_revoked_in(st, &batch_id);
+            let message = if gone > 0 {
+                format!("{message}(撤掉的 {gone} 條「一直允許」網路授權不會恢復)")
+            } else {
+                message
             };
             Err(Box::new(err(status, code, &message)))
         }
@@ -1005,6 +1084,28 @@ fn run_steps(
                 }
             }
             move_assignments(j, merge_list, keep)?;
+        }
+    }
+    if kind == "persona" {
+        // AP23: the merged uids' always-allow rows end last, after every step that can be put
+        // back, so a run stopped midway has revoked nothing (revoked rows never come back)
+        for g in groups {
+            for m in g["merge"].as_array().into_iter().flatten() {
+                let old_uid = m.as_str().unwrap_or_default();
+                let n = always_allow_rows(st, &[old_uid]).map_err(|()| "net_allow_unreadable")?;
+                let now = u64::try_from(at).unwrap_or(0);
+                j.step(
+                    "net_revoke",
+                    old_uid,
+                    &json!({"always": n}),
+                    &json!({"always": 0}),
+                    || {
+                        crate::net_allow::revoke_persona(&st.messages, old_uid, now)
+                            .map(|_| ())
+                            .map_err(|_| "net_revoke_failed")
+                    },
+                )?;
+            }
         }
     }
     Ok(())
@@ -1150,6 +1251,19 @@ fn undo_notes(data: &Path, batch_id: &str, seq: i64) -> Option<merge_notes::Took
     Some(merge_notes::take_back(&keep_dir, &c, &undo_dir))
 }
 
+/// AP23: how many always-allow rows a batch's `net_revoke` steps took back (their `before`).
+fn net_revoked_in(st: &AppState, batch_id: &str) -> usize {
+    st.messages
+        .merge_steps(batch_id)
+        .unwrap_or_default()
+        .iter()
+        .filter(|s| s.op == "net_revoke" && s.state != "pending")
+        .filter_map(|s| serde_json::from_str::<Value>(&s.before_json).ok())
+        .filter_map(|b| b["always"].as_u64())
+        .map(|n| usize::try_from(n).unwrap_or(0))
+        .sum()
+}
+
 fn execute_undo(st: &AppState, batch: &MergeBatch) -> Result<Value, Box<Response>> {
     let kept_changed = undo_steps(st, &batch.kind, &batch.batch_id).map_err(|()| {
         Box::new(err(
@@ -1164,11 +1278,16 @@ fn execute_undo(st: &AppState, batch: &MergeBatch) -> Result<Value, Box<Response
         "partial_undo"
     };
     let _ = st.messages.merge_batch_state(&batch.batch_id, final_state);
-    Ok(json!({
+    let mut v = json!({
         "batch_id": batch.batch_id,
         "state": final_state,
         "kept_changed": kept_changed,
-    }))
+    });
+    if batch.kind == "persona" {
+        let n = net_revoked_in(st, &batch.batch_id);
+        v["net_allow"] = json!({"not_restored": n, "words": net_allow_words(n, true)});
+    }
+    Ok(v)
 }
 
 /// Put a batch's steps back, last first (its undo, or a run that stopped midway); what was
@@ -1281,6 +1400,10 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
                         "why": "這個指派合併後改過，沒有動它",
                     }));
                 }
+            }
+            // AP23: revoked rows stay revoked; the step is closed and execute_undo says how many
+            "net_revoke" if state == StepState::Done => {
+                settle(true, || undone(s.seq), &s.target, &mut kept_changed);
             }
             "notes_copy" if state == StepState::Done => {
                 if let Some(t) = undo_notes(&data, batch_id, s.seq) {
@@ -1468,6 +1591,11 @@ pub async fn undo(st: AppState, body: Value, by: String) -> Response {
         let plan: Value = serde_json::from_str(&batch.plan_json).unwrap_or(Value::Null);
         let groups_len = plan["groups"].as_array().map_or(0, Vec::len);
         let (seats_next_open, days) = count_seats_and_days(&plan);
+        let net = if batch.kind == "persona" {
+            net_revoked_in(&st, &batch.batch_id)
+        } else {
+            0
+        };
         let Some(words) = merge_plan::window_text(
             &batch.kind,
             true,
@@ -1475,6 +1603,7 @@ pub async fn undo(st: AppState, body: Value, by: String) -> Response {
             seats_next_open,
             days,
             &batch.plan_sha,
+            net,
         ) else {
             return bad("window_too_long", "驗證視窗文字過長");
         };

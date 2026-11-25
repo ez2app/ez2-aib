@@ -112,3 +112,40 @@ python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
   '    if batch.state != "done" && false {' \
   --expect-fail merge_acts_enforce_page_only_owner_gate_plan_sha_and_undo \
   -- cargo test -p aibd --locked --test merge_acts_owner merge_acts_enforce_page_only_owner_gate_plan_sha_and_undo
+# ap23-revoke (ebab8 11-25 15:26 AP23: a merged persona's always-allow rows are revoked, the
+# kept persona's are not; merge_notes_owner.rs checks the ticket list after run and undo)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  'crate::net_allow::revoke_persona(&st.messages, old_uid, now)' \
+  'crate::net_allow::revoke_persona(&st.messages, &old_uid[..0], now)' \
+  --expect-fail mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run \
+  -- cargo test -p aibd --locked --test merge_notes_owner mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run
+# ap23-preview (the preview says how many rows the merge ends)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  'always_allow_rows(&st2, &merged_uids(&resp["plan"]))' \
+  'always_allow_rows(&st2, &merged_uids(&resp["plan"])[..0])' \
+  --expect-fail mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run \
+  -- cargo test -p aibd --locked --test merge_notes_owner mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run
+# ap23-window-run (the owner window of the run names the rows it ends)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  'match always_allow_rows(&st, &merged_uids(&plan))' \
+  'match always_allow_rows(&st, &merged_uids(&plan)[..0])' \
+  --expect-fail mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run \
+  -- cargo test -p aibd --locked --test merge_notes_owner mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run
+# ap23-window-undo (the undo window says the revoked rows do not come back)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  'net_revoked_in(&st, &batch.batch_id)' \
+  'net_revoked_in(&st, &batch.batch_id[..0])' \
+  --expect-fail mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run \
+  -- cargo test -p aibd --locked --test merge_notes_owner mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run
+# ap23-undo-step (undo closes the revoke step in the journal; it puts nothing back)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  '"net_revoke" if state == StepState::Done => {' \
+  '"net_revoke" if state == StepState::Done && false => {' \
+  --expect-fail mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run \
+  -- cargo test -p aibd --locked --test merge_notes_owner mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run
+# ap23-words (window_text names how many rows end; a unit test, no daemon)
+python3 -I scripts/knife.py crates/aibd/src/merge_plan.rs \
+  '(n, false) => format!(",{n} 條一直允許失效"),' \
+  '(n, false) => format!(",{n} 條"),' \
+  --expect-fail the_window_says_how_many_always_allow_grants_end_and_that_undo_does_not_bring_them_back \
+  -- cargo test -p aibd --locked --lib merge_plan::tests::the_window_says_how_many_always_allow_grants_end_and_that_undo_does_not_bring_them_back

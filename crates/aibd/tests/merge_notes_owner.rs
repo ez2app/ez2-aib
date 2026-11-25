@@ -288,14 +288,64 @@ async fn mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refu
     assert!(r.body.contains("plan_stale"), "{}", r.body);
 
     // L3: seat_x waits for aaaaa1 (plan A); plan B moves it to bbbbb1; undoing B puts A's back
+    // AP23: bbbbb2 has an always-allow network row, bbbbb1 has its own; the merge ends
+    // bbbbb2's for good (not passed to bbbbb1), says so in preview, window and answer, and
+    // undo says it does not come back
+    let msgs = aib_store::MessageDb::open(&data.join(aib_store::MESSAGES_FILE)).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    for (uid, ticket) in [("bbbbb2", "t_old"), ("bbbbb1", "t_keep")] {
+        let params = aibd::net_allow::always_params(
+            uid,
+            "192.0.2.10:443".parse().unwrap(),
+            now,
+            now + 3_600,
+            "req_1",
+        )
+        .unwrap();
+        assert!(msgs
+            .net_allow_add(aib_store::net_allow::NetAllowRow {
+                ticket: ticket.into(),
+                by_key: "page:test".into(),
+                resource: "net".into(),
+                params,
+                sig: Vec::new(),
+                approved_at: i64::try_from(now).unwrap(),
+            })
+            .unwrap());
+    }
+    let tickets = |db: &aib_store::MessageDb| {
+        db.net_allow_list()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.ticket)
+            .collect::<Vec<_>>()
+    };
     let r = act(&d, &page, persona("bbbbb1", "bbbbb2", "bbbbb1")).await;
     assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(
+        r.json["net_allow"]["will_revoke"], 1,
+        "reason: preview_without_net_allow {}",
+        r.body
+    );
     let run_b =
         json!({"type": "merge_run", "plan_sha": r.json["plan_sha"], "plan": r.json["plan"]});
     let r = with_ticket(&d, &page, &n, run_b).await;
     assert_eq!(r.code, 200, "{}", r.body);
     let batch_b = r.json["batch_id"].as_str().unwrap().to_owned();
-    let msgs = aib_store::MessageDb::open(&data.join(aib_store::MESSAGES_FILE)).unwrap();
+    assert_eq!(r.json["net_allow"]["revoked"], 1, "{}", r.body);
+    let last = said.lock().unwrap().last().cloned().unwrap();
+    assert!(
+        last.contains("1 條一直允許失效"),
+        "reason: window_without_net_allow {last}"
+    );
+    assert_eq!(
+        tickets(&msgs),
+        vec!["t_keep".to_string()],
+        "reason: old_grant_not_revoked_or_kept_one_taken"
+    );
     let next =
         |db: &aib_store::MessageDb| db.seat_next("seat_x").unwrap().and_then(|r| r.persona_next);
     assert_eq!(next(&msgs).as_deref(), Some("bbbbb1"));
@@ -309,6 +359,33 @@ async fn mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refu
     )
     .await;
     assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(r.json["net_allow"]["not_restored"], 1, "{}", r.body);
+    assert_eq!(
+        r.json["state"], "undone",
+        "reason: net_revoke_made_partial {}",
+        r.body
+    );
+    let last = said.lock().unwrap().last().cloned().unwrap();
+    assert!(
+        last.contains("撤掉的 1 條一直允許不恢復"),
+        "reason: undo_window_without_net_allow {last}"
+    );
+    assert_eq!(
+        tickets(&msgs),
+        vec!["t_keep".to_string()],
+        "reason: revoked_grant_came_back"
+    );
+    let revoke_steps: Vec<_> = msgs
+        .merge_steps(&batch_b)
+        .unwrap()
+        .into_iter()
+        .filter(|s| s.op == "net_revoke")
+        .collect();
+    assert!(
+        !revoke_steps.is_empty() && revoke_steps.iter().all(|s| s.state == "undone"),
+        "reason: net_revoke_step_left_open {:?}",
+        revoke_steps.iter().map(|s| &s.state).collect::<Vec<_>>()
+    );
     assert_eq!(
         next(&msgs).as_deref(),
         Some("aaaaa1"),

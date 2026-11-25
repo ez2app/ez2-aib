@@ -115,6 +115,7 @@ pub fn window_text(
     seats_next_open: usize,
     days: Option<u32>,
     sha: &str,
+    net_revoked: usize,
 ) -> Option<String> {
     let what = match kind {
         "persona" => "人格",
@@ -129,10 +130,17 @@ pub fn window_text(
         Some(d) => format!("封存 {d} 天"),
         None => "永久封存".to_string(),
     };
+    // AP23 (ebab8 11-25 15:26, c2f0b): a merged persona's always-allow network grants are taken
+    // back for good and do not pass to the kept one; the window says how many, undo included
+    let net = match (net_revoked, undo) {
+        (0, _) => String::new(),
+        (n, false) => format!(",{n} 條一直允許失效"),
+        (n, true) => format!(",撤掉的 {n} 條一直允許不恢復"),
+    };
     let t = if undo {
-        format!("還原{what}合併 {groups} 組,{seats_next_open} 位下次開會換回。對照碼 {sha12}")
+        format!("還原{what}合併 {groups} 組,{seats_next_open} 位下次開會換回{net}。對照碼 {sha12}")
     } else {
-        format!("{what}合併 {groups} 組,{seats_next_open} 位下次開會換,{keep}。對照碼 {sha12}")
+        format!("{what}合併 {groups} 組,{seats_next_open} 位下次開會換,{keep}{net}。對照碼 {sha12}")
     };
     (t.chars().count() <= WINDOW_MAX).then_some(t)
 }
@@ -204,23 +212,41 @@ mod tests {
     }
 
     #[test]
+    fn the_window_says_how_many_always_allow_grants_end_and_that_undo_does_not_bring_them_back() {
+        let sha = "0123456789abcdef".repeat(4);
+        let run = window_text("persona", false, 1, 1, Some(30), &sha, 2).unwrap();
+        assert!(run.contains("2 條一直允許失效"), "{run}");
+        let undo = window_text("persona", true, 1, 1, Some(30), &sha, 2).unwrap();
+        assert!(undo.contains("撤掉的 2 條一直允許不恢復"), "{undo}");
+        // the longest real shape still fits: no cut window
+        let long = window_text("persona", false, 999, 999, Some(9_999), &sha, 999_999).unwrap();
+        assert!(long.chars().count() <= WINDOW_MAX, "{long}");
+        // none ⇒ the words stay as they were
+        let none = window_text("persona", false, 1, 1, Some(30), &sha, 0).unwrap();
+        assert!(!none.contains("一直允許"), "{none}");
+    }
+
+    #[test]
     fn the_window_has_counts_and_the_sha12_and_is_never_cut() {
         let sha = "0123456789abcdef".repeat(4);
-        let t = window_text("persona", false, 3, 2, Some(30), &sha).unwrap();
+        let t = window_text("persona", false, 3, 2, Some(30), &sha, 0).unwrap();
         assert!(
             t.contains("3 組") && t.contains("2 位") && t.contains("30 天"),
             "{t}"
         );
         assert!(t.ends_with("0123456789ab"), "{t}");
         assert!(t.chars().count() <= WINDOW_MAX);
-        let t = window_text("brain", true, 1, 0, None, &sha).unwrap();
+        let t = window_text("brain", true, 1, 0, None, &sha, 0).unwrap();
         assert!(t.starts_with("還原第二大腦合併"), "{t}");
-        assert!(window_text("persona", false, 1, 0, None, &sha)
+        assert!(window_text("persona", false, 1, 0, None, &sha, 0)
             .unwrap()
             .contains("永久"));
         // roles never open a window; a bad sha never makes one
-        assert_eq!(window_text("role", false, 1, 0, Some(30), &sha), None);
-        assert_eq!(window_text("persona", false, 1, 0, Some(30), "xyz"), None);
+        assert_eq!(window_text("role", false, 1, 0, Some(30), &sha, 0), None);
+        assert_eq!(
+            window_text("persona", false, 1, 0, Some(30), "xyz", 0),
+            None
+        );
         // too long ⇒ no window, not a cut one
         let huge = window_text(
             "persona",
@@ -229,6 +255,7 @@ mod tests {
             usize::MAX,
             Some(u32::MAX),
             &sha,
+            usize::MAX,
         );
         assert_eq!(huge, None);
     }
