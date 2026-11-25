@@ -80,29 +80,32 @@ pub const KINDS: [&str; 3] = ["persona", "brain", "role"];
 /// Why an item was archived.
 pub const REASONS: [&str; 2] = ["archive", "merge"];
 /// A merge batch's states.
-pub const BATCH_STATES: [&str; 5] = ["run", "done", "failed", "undone", "partial_undo"];
+pub const BATCH_STATES: [&str; 6] = ["run", "done", "failed", "undoing", "undone", "partial_undo"];
 
 /// The states a batch may move to `state` from (f163c regarch L2): a running batch ends done
 /// or failed; an ended one is taken back whole or in part; a part taken back is finished.
 pub fn batch_from(state: &str) -> &'static [&'static str] {
     match state {
         "done" | "failed" => &["run"],
-        // f163c N4: a failed batch was already rolled back (IFACE r2 §3); undoing it again
-        // would undo the rolled-back steps once more
-        "undone" => &["done", "partial_undo"],
-        "partial_undo" => &["done"],
+        // ebab8 11-26 01:20 (f163c N1 on 4acd150faf): an undo first claims the batch as
+        // `undoing`, then moves its steps; a second undo finds it taken. A `partial_undo` is
+        // undone again (a put-back the store did not take is tried once more). f163c N4: a
+        // failed batch was already rolled back (IFACE r2 §3), so it is never undone again
+        "undoing" => &["done", "partial_undo"],
+        "undone" | "partial_undo" => &["undoing"],
         _ => &[],
     }
 }
 
 /// R3 (stack10 84bdef21b1: merge_undo ended `partial_undo` with every step "還原時寫入失敗",
 /// because a `done` batch's steps could not become `undone`): in which batch states a step
-/// may move to `step_state`. `done` only while the batch runs; `undone` while it runs, once
-/// it is `done` or after a `partial_undo`, never once it `failed` (already put back, N4).
+/// may move to `step_state`. `done` only while the batch runs; `undone` while it runs (a run
+/// stopped midway puts its steps back) or while an undo holds it (`undoing`), never in a
+/// `done`, `failed` (already put back, N4) or finished batch.
 pub fn step_moves_in(step_state: &str, batch_state: &str) -> bool {
     match step_state {
         "done" => batch_state == "run",
-        "undone" => matches!(batch_state, "run" | "done" | "partial_undo"),
+        "undone" => matches!(batch_state, "run" | "undoing"),
         _ => false,
     }
 }
@@ -983,11 +986,26 @@ mod tests {
             !m.merge_batch_state("mb_1", "failed").unwrap(),
             "reason: done_to_failed"
         );
+        // an undo claims the batch first; it ends undone or partial, a partial is claimed again
+        assert!(
+            !m.merge_batch_state("mb_1", "partial_undo").unwrap(),
+            "reason: done_to_partial_without_undoing"
+        );
+        assert!(m.merge_batch_state("mb_1", "undoing").unwrap());
+        assert!(
+            !m.merge_batch_state("mb_1", "undoing").unwrap(),
+            "reason: second_undo_took_the_batch"
+        );
         assert!(m.merge_batch_state("mb_1", "partial_undo").unwrap());
+        assert!(m.merge_batch_state("mb_1", "undoing").unwrap());
         assert!(m.merge_batch_state("mb_1", "undone").unwrap());
         assert!(
             !m.merge_batch_state("mb_1", "done").unwrap(),
             "reason: undone_to_done"
+        );
+        assert!(
+            !m.merge_batch_state("mb_1", "undoing").unwrap(),
+            "reason: undone_undone_again"
         );
         // and no step is added to a batch that is not running
         assert!(m.merge_step_pending(step("mb_1", 9)).is_err());
@@ -999,6 +1017,10 @@ mod tests {
             "reason: failed_undone_again"
         );
         assert!(!m.merge_batch_state("mb_2", "partial_undo").unwrap());
+        assert!(
+            !m.merge_batch_state("mb_2", "undoing").unwrap(),
+            "reason: failed_claimed_for_undo"
+        );
     }
 
     /// f163c regarch L3: every archived uid, past the list's limit.
@@ -1062,7 +1084,8 @@ mod tests {
 
     #[test]
     fn a_done_batch_s_steps_can_be_undone_but_not_done_again() {
-        // stack10 84bdef21b1: merge_undo runs on a `done` batch; R3 refused every step
+        // stack10 84bdef21b1: merge_undo runs on a `done` batch; R3 refused every step.
+        // ebab8 11-26 01:20: the undo claims the batch (`undoing`) before any step moves
         let (_d, m) = db();
         m.merge_batch_begin(batch("mb_1")).unwrap();
         m.merge_step_pending(step("mb_1", 0)).unwrap();
@@ -1075,10 +1098,20 @@ mod tests {
             "R3: a done batch takes no new done step"
         );
         assert!(
+            m.merge_step_state("mb_1", 1, "undone").is_err(),
+            "reason: step_moved_before_the_undo_claimed_the_batch"
+        );
+        assert!(m.merge_batch_state("mb_1", "undoing").unwrap());
+        assert!(
             m.merge_step_state("mb_1", 1, "undone").unwrap(),
-            "reason: undo_refused_on_done_batch"
+            "reason: undo_refused_on_undoing_batch"
         );
         assert!(m.merge_batch_state("mb_1", "partial_undo").unwrap());
+        assert!(
+            m.merge_step_state("mb_1", 0, "undone").is_err(),
+            "reason: step_moved_in_a_finished_partial_undo"
+        );
+        assert!(m.merge_batch_state("mb_1", "undoing").unwrap());
         assert!(
             m.merge_step_state("mb_1", 0, "undone").unwrap(),
             "reason: retry_refused_on_partial_undo"
@@ -1097,9 +1130,11 @@ mod tests {
             ("done", "done", false),
             ("done", "partial_undo", false),
             ("done", "failed", false),
+            ("done", "undoing", false),
             ("undone", "run", true),
-            ("undone", "done", true),
-            ("undone", "partial_undo", true),
+            ("undone", "undoing", true),
+            ("undone", "done", false),
+            ("undone", "partial_undo", false),
             ("undone", "failed", false),
             ("undone", "undone", false),
             ("pending", "run", false),

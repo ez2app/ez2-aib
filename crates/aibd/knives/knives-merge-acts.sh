@@ -106,10 +106,23 @@ python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
   '                            kind: format!("{kind}-not-archived"),' \
   --expect-fail mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run \
   -- cargo test -p aibd --locked --test merge_notes_owner mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run
-# ma-undo-once (08de5 11-26 01:08 N: a second merge_undo is 409 and moves no step)
+# ma-undo-once (08de5 11-26 01:08 N: a second merge_undo is 409 and moves no step; the entry
+# takes only done or partial_undo, the claim below stops a race; each has its own knife)
 python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
-  '    if batch.state != "done" {' \
-  '    if batch.state != "done" && false {' \
+  '    matches!(state, "done" | "partial_undo")' \
+  '    matches!(state, "done" | "partial_undo" | "undone")' \
+  --expect-fail merge_acts::tests::an_undo_starts_from_a_done_batch_or_a_partial_undo_tried_again \
+  -- cargo test -p aibd --locked --lib merge_acts::tests::an_undo_starts_from_a_done_batch_or_a_partial_undo_tried_again
+# ma-undo-retry (ebab8 11-26 01:20: a partial_undo is undone again)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  '    matches!(state, "done" | "partial_undo")' \
+  '    matches!(state, "done" | "partial_undo") && state != "partial_undo"' \
+  --expect-fail merge_acts::tests::an_undo_starts_from_a_done_batch_or_a_partial_undo_tried_again \
+  -- cargo test -p aibd --locked --lib merge_acts::tests::an_undo_starts_from_a_done_batch_or_a_partial_undo_tried_again
+# ma-undo-list (the log offers undo only where merge_undo takes it)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  '            let can_undo = undo_takes(&b.state) && b.keep_until.is_none_or(|k| now <= k);' \
+  '            let can_undo = (undo_takes(&b.state) || true) && b.keep_until.is_none_or(|k| now <= k);' \
   --expect-fail merge_acts_enforce_page_only_owner_gate_plan_sha_and_undo \
   -- cargo test -p aibd --locked --test merge_acts_owner merge_acts_enforce_page_only_owner_gate_plan_sha_and_undo
 # ap23-revoke (ebab8 11-25 15:26 AP23: a merged persona's always-allow rows are revoked, the
@@ -149,3 +162,22 @@ python3 -I scripts/knife.py crates/aibd/src/merge_plan.rs \
   '(n, false) => format!(",{n} 條"),' \
   --expect-fail the_window_says_how_many_always_allow_grants_end_and_that_undo_does_not_bring_them_back \
   -- cargo test -p aibd --locked --lib merge_plan::tests::the_window_says_how_many_always_allow_grants_end_and_that_undo_does_not_bring_them_back
+# ma-undo-claim (the undo claims the batch as undoing before a step moves; without it the store
+# refuses every step and the batch ends partial)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  '    match st.messages.merge_batch_state(&batch.batch_id, "undoing") {' \
+  '    match st.messages.merge_batch(&batch.batch_id).map(|b| b.is_some()) {' \
+  --expect-fail merge_acts_enforce_page_only_owner_gate_plan_sha_and_undo \
+  -- cargo test -p aibd --locked --test merge_acts_owner merge_acts_enforce_page_only_owner_gate_plan_sha_and_undo
+# ma-undo-okfalse (c2f0b L1: Ok(false) is not undone)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  '    matches!(r, Ok(true))' \
+  '    matches!(r, Ok(_))' \
+  --expect-fail merge_acts::tests::a_step_counts_as_undone_only_when_the_journal_moved_it \
+  -- cargo test -p aibd --locked --lib merge_acts::tests::a_step_counts_as_undone_only_when_the_journal_moved_it
+# ma-undo-retry-mark (a failed write is marked retry)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  '"why": "這一步還原時寫入失敗，沒有倒回", "retry": true}' \
+  '"why": "這一步還原時寫入失敗，沒有倒回", "retry": false}' \
+  --expect-fail merge_acts::tests::a_put_back_counts_only_when_the_store_took_it_and_the_journal_says_undone \
+  -- cargo test -p aibd --locked --lib merge_acts::tests::a_put_back_counts_only_when_the_store_took_it_and_the_journal_says_undone

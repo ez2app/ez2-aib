@@ -1265,6 +1265,25 @@ fn net_revoked_in(st: &AppState, batch_id: &str) -> usize {
 }
 
 fn execute_undo(st: &AppState, batch: &MergeBatch) -> Result<Value, Box<Response>> {
+    // ebab8 11-26 01:20 (f163c N1 on 4acd150faf): claim the batch before any step moves; a
+    // second undo, or one racing this one, finds it taken
+    match st.messages.merge_batch_state(&batch.batch_id, "undoing") {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(Box::new(err(
+                StatusCode::CONFLICT,
+                "batch_state",
+                "這一批正在還原或已經還原",
+            )))
+        }
+        Err(_) => {
+            return Err(Box::new(err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "store",
+                "批次狀態寫入失敗",
+            )))
+        }
+    }
     let kept_changed = undo_steps(st, &batch.kind, &batch.batch_id).map_err(|()| {
         Box::new(err(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1277,11 +1296,22 @@ fn execute_undo(st: &AppState, batch: &MergeBatch) -> Result<Value, Box<Response
     } else {
         "partial_undo"
     };
-    let _ = st.messages.merge_batch_state(&batch.batch_id, final_state);
+    if !matches!(
+        st.messages.merge_batch_state(&batch.batch_id, final_state),
+        Ok(true)
+    ) {
+        return Err(Box::new(err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "store",
+            "步驟已還原，批次狀態沒有寫進去",
+        )));
+    }
+    let retry = kept_changed.iter().filter(|k| k["retry"] == true).count();
     let mut v = json!({
         "batch_id": batch.batch_id,
         "state": final_state,
         "kept_changed": kept_changed,
+        "retry": retry,
     });
     if batch.kind == "persona" {
         let n = net_revoked_in(st, &batch.batch_id);
@@ -1299,11 +1329,9 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
     let mut kept_changed: Vec<Value> = Vec::new();
     // L1 (f163c REVIEW-macts da8e773f): a step is undone only when the store took the
     // put-back and the journal says so; else it is listed as kept and the batch is partial
-    let undone = |seq: i64| {
-        st.messages
-            .merge_step_state(batch_id, seq, "undone")
-            .is_ok()
-    };
+    // c2f0b L1 (4acd150faf): `Ok(false)` = the journal did not move the step (no such step,
+    // or not in a state that moves): that is not undone either
+    let undone = |seq: i64| journal_moved(&st.messages.merge_step_state(batch_id, seq, "undone"));
 
     for s in steps.iter().rev() {
         let state = match s.state.as_str() {
@@ -1426,13 +1454,25 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
     Ok(kept_changed)
 }
 
+/// c2f0b L1: a step counts as moved only when the journal says it moved (`Ok(true)`).
+fn journal_moved(r: &aib_store::Result<bool>) -> bool {
+    matches!(r, Ok(true))
+}
+
+/// The batch states merge_undo starts from: `done`, or a `partial_undo` tried again.
+fn undo_takes(state: &str) -> bool {
+    matches!(state, "done" | "partial_undo")
+}
+
 /// L1: a put-back counts only when the store took it (`did`) and the step was then marked
 /// undone; otherwise the target is listed as kept, so the batch ends `partial_undo`.
 fn settle(did: bool, marked: impl FnOnce() -> bool, target: &str, kept: &mut Vec<Value>) {
     if did && marked() {
         return;
     }
-    kept.push(json!({"target": target, "why": "這一步還原時寫入失敗，沒有倒回"}));
+    // ebab8 11-26 01:20: a write that failed may take on a second try (`retry`); a target
+    // changed since the merge (the other kept entries) stays as it is however often it runs
+    kept.push(json!({"target": target, "why": "這一步還原時寫入失敗，沒有倒回", "retry": true}));
 }
 
 /// M2: move one assignment back from the kept role to the merged one; `false` when it was
@@ -1518,7 +1558,7 @@ pub async fn log(st: AppState, body: Value) -> Response {
         let mut out = Vec::with_capacity(batches.len());
         for b in batches {
             let steps = st2.messages.merge_steps(&b.batch_id).unwrap_or_default();
-            let can_undo = b.state == "done" && b.keep_until.is_none_or(|k| now <= k);
+            let can_undo = undo_takes(&b.state) && b.keep_until.is_none_or(|k| now <= k);
             let steps_json: Vec<Value> = steps
                 .into_iter()
                 .map(|s| {
@@ -1579,7 +1619,9 @@ pub async fn undo(st: AppState, body: Value, by: String) -> Response {
         }
         Err(_) => return err(StatusCode::INTERNAL_SERVER_ERROR, "store", "讀取失敗"),
     };
-    if batch.state != "done" {
+    // a partial undo is undone again: the steps already back are skipped, a failed write is
+    // tried once more, a target changed since stays (ebab8 11-26 01:20)
+    if !undo_takes(&batch.state) {
         return err(StatusCode::CONFLICT, "batch_state", "這一批目前不能還原");
     }
     let now = now_i64();
@@ -1651,6 +1693,31 @@ mod tests {
         settle(true, || false, "t3", &mut kept);
         let t: Vec<_> = kept.iter().map(|k| k["target"].clone()).collect();
         assert_eq!(t, vec!["t2", "t3"]);
+        // ebab8 11-26 01:20: a failed write is one a second undo may still take
+        assert!(
+            kept.iter().all(|k| k["retry"] == true),
+            "reason: write_failure_not_retryable {kept:?}"
+        );
+    }
+
+    #[test]
+    fn a_step_counts_as_undone_only_when_the_journal_moved_it() {
+        // c2f0b L1 (4acd150faf): Ok(false) = the journal did not move the step
+        assert!(journal_moved(&Ok(true)));
+        assert!(!journal_moved(&Ok(false)), "reason: ok_false_counted");
+        assert!(!journal_moved(&Err(aib_store::StoreError::Invalid("x"))));
+    }
+
+    #[test]
+    fn an_undo_starts_from_a_done_batch_or_a_partial_undo_tried_again() {
+        assert!(undo_takes("done"));
+        assert!(
+            undo_takes("partial_undo"),
+            "reason: partial_undo_not_retryable"
+        );
+        for s in ["run", "failed", "undoing", "undone", ""] {
+            assert!(!undo_takes(s), "reason: undo_from_{s}");
+        }
     }
 
     use super::*;
