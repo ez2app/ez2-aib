@@ -188,3 +188,9 @@ python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
   '        before.saturating_sub(left.unwrap_or(before)) * 0' \
   --expect-fail merge_acts::tests::a_revoke_stopped_partway_still_counts_the_rows_it_took \
   -- cargo test -p aibd --locked --lib merge_acts::tests::a_revoke_stopped_partway_still_counts_the_rows_it_took
+# ma-undo-leave (f163c L1 on abce51ed53: an undo stopped after its claim hands the batch back)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  '    matches!(db.merge_batch_state(batch_id, "partial_undo"), Ok(true))' \
+  '    matches!(db.merge_batch_state(batch_id, "undoing"), Ok(true))' \
+  --expect-fail merge_acts::tests::an_undo_that_stops_after_its_claim_hands_the_batch_back_for_another_try \
+  -- cargo test -p aibd --locked --lib merge_acts::tests::an_undo_that_stops_after_its_claim_hands_the_batch_back_for_another_try

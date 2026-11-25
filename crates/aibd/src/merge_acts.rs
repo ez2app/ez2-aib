@@ -1302,10 +1302,11 @@ fn execute_undo(st: &AppState, batch: &MergeBatch) -> Result<Value, Box<Response
         }
     }
     let kept_changed = undo_steps(st, &batch.kind, &batch.batch_id).map_err(|()| {
+        leave_undoing(&st.messages, &batch.batch_id);
         Box::new(err(
             StatusCode::INTERNAL_SERVER_ERROR,
             "store",
-            "步驟讀取失敗",
+            "步驟讀取失敗，這一批可以再按還原",
         ))
     })?;
     let final_state = if kept_changed.is_empty() {
@@ -1317,6 +1318,7 @@ fn execute_undo(st: &AppState, batch: &MergeBatch) -> Result<Value, Box<Response
         st.messages.merge_batch_state(&batch.batch_id, final_state),
         Ok(true)
     ) {
+        leave_undoing(&st.messages, &batch.batch_id);
         return Err(Box::new(err(
             StatusCode::INTERNAL_SERVER_ERROR,
             "store",
@@ -1474,6 +1476,13 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
 /// c2f0b L1: a step counts as moved only when the journal says it moved (`Ok(true)`).
 fn journal_moved(r: &aib_store::Result<bool>) -> bool {
     matches!(r, Ok(true))
+}
+
+/// f163c L1 (abce51ed53): an undo that stops after it claimed the batch hands it back as
+/// `partial_undo`, best effort, so a second undo can take it; left `undoing`, one store error
+/// would leave the batch never undone. `true` = the store took it.
+fn leave_undoing(db: &aib_store::MessageDb, batch_id: &str) -> bool {
+    matches!(db.merge_batch_state(batch_id, "partial_undo"), Ok(true))
 }
 
 /// The batch states merge_undo starts from: `done`, or a `partial_undo` tried again.
@@ -1741,6 +1750,35 @@ mod tests {
         assert!(journal_moved(&Ok(true)));
         assert!(!journal_moved(&Ok(false)), "reason: ok_false_counted");
         assert!(!journal_moved(&Err(aib_store::StoreError::Invalid("x"))));
+    }
+
+    #[test]
+    fn an_undo_that_stops_after_its_claim_hands_the_batch_back_for_another_try() {
+        // f163c L1 (abce51ed53): a store error after the claim must not leave it undoing
+        let d = tempfile::tempdir().unwrap();
+        let m = aib_store::MessageDb::open(&d.path().join("m.db")).unwrap();
+        m.merge_batch_begin(MergeBatch {
+            batch_id: "mb_1".into(),
+            kind: "role".into(),
+            by_key: "page:test".into(),
+            at: 1,
+            state: "run".into(),
+            plan_json: "{}".into(),
+            plan_sha: "0".repeat(64),
+            keep_until: None,
+        })
+        .unwrap();
+        assert!(m.merge_batch_state("mb_1", "done").unwrap());
+        assert!(m.merge_batch_state("mb_1", "undoing").unwrap());
+        assert!(leave_undoing(&m, "mb_1"), "reason: claim_kept");
+        let b = m.merge_batch("mb_1").unwrap().unwrap();
+        assert!(
+            undo_takes(&b.state),
+            "reason: never_undone_again {}",
+            b.state
+        );
+        // nothing to hand back once the batch is not undoing
+        assert!(!leave_undoing(&m, "mb_1"));
     }
 
     #[test]
