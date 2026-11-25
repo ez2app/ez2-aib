@@ -198,5 +198,15 @@ python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
 python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
   'v["net_allow"] = net_allow_part("revoked", n);' \
   'v["net_allow"] = net_allow_part("will_revoke", n);' \
+# kind-kept (fc7f9 11-26 02:46: each kept entry has a kind the page writes in four languages)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  '"kind": "write_failed", "why"' \
+  '"kind": "changed_after", "why"' \
+  --expect-fail merge_acts::tests::a_put_back_counts_only_when_the_store_took_it_and_the_journal_says_undone \
+  -- cargo test -p aibd --locked --lib merge_acts::tests::a_put_back_counts_only_when_the_store_took_it_and_the_journal_says_undone
+# kind-effect (the preview's effects carry a kind)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  '{"kind": "seat_next", "seat": code' \
+  '{"kind": "rename", "seat": code' \
   --expect-fail mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run \
   -- cargo test -p aibd --locked --test merge_notes_owner mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run

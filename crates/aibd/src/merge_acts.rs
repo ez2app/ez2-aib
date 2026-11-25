@@ -503,19 +503,19 @@ fn normalize_preview(st: &AppState, body: &Value) -> Result<NormalizedPreview, B
 
         let mut effects = Vec::new();
         if merged_name != keep_item.name {
-            effects.push(json!({"tag": "合併後名稱", "text": format!("改名為「{merged_name}」")}));
+            effects.push(json!({"kind": "rename", "name": merged_name, "tag": "合併後名稱", "text": format!("改名為「{merged_name}」")}));
             steps_text.push(format!("改名為「{merged_name}」"));
         }
         for (sid, target) in &seat_to {
             let code = crate::seats::seat_code(sid);
-            effects.push(json!({"tag": "換人格", "text": format!("@{code} 下次開改用 {target}")}));
+            effects.push(json!({"kind": "seat_next", "seat": code, "target": target, "tag": "換人格", "text": format!("@{code} 下次開改用 {target}")}));
             steps_text.push(format!("@{code} 下次開改用 {target}"));
         }
         let keep_label = match days_val.as_u64() {
             Some(d) => format!("封存（{d} 天內可還原）"),
             None => "永久封存".to_string(),
         };
-        effects.push(json!({"tag": "封存", "text": keep_label}));
+        effects.push(json!({"kind": "archive", "days": days_val.as_u64(), "tag": "封存", "text": keep_label}));
         steps_text.push(keep_label);
 
         norm_groups.push(json!({
@@ -579,6 +579,9 @@ pub async fn preview(st: AppState, body: Value) -> Response {
             "groups": out_groups,
             "steps": steps,
             "other_hosts": "別台 Mac / Windows 上的副本不會改,那邊的夥伴照舊用舊名",
+            // fc7f9 11-26 02:46: codes for the page's four languages; the sentences stay for
+            // pages that do not know them yet
+            "other_hosts_kind": "other_hosts_unchanged",
         });
         if kind == "brain" {
             let wants_copy = plan["groups"]
@@ -1405,6 +1408,7 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
                     }
                     _ => kept_changed.push(json!({
                         "target": s.target,
+                        "kind": "seat_switched",
                         "why": "這位已經開會換過，或之後又排了別的換法",
                     })),
                 }
@@ -1429,7 +1433,7 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
                             settle(did, || undone(s.seq), &s.target, &mut kept_changed);
                         }
                         merge_plan::Back::Changed => {
-                            kept_changed.push(json!({"target": s.target, "why": "合併後已改過"}));
+                            kept_changed.push(json!({"target": s.target, "kind": "changed_after", "why": "合併後已改過"}));
                         }
                         merge_plan::Back::Skip => {}
                     }
@@ -1441,19 +1445,29 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
                 } else {
                     kept_changed.push(json!({
                         "target": s.target,
+                        "kind": "assign_changed",
                         "why": "這個指派合併後改過，沒有動它",
                     }));
                 }
             }
             // AP23: revoked rows stay revoked; the step is closed and execute_undo says how many
             "net_revoke" if state == StepState::Done => {
-                settle(true, || undone(s.seq), &s.target, &mut kept_changed);
+                // f163c N1 (abce51ed53): a revoke never comes back, so a journal mark that did
+                // not take is listed without retry (a second undo would put nothing back)
+                if !undone(s.seq) {
+                    kept_changed.push(json!({
+                        "target": s.target,
+                        "kind": "net_not_restored",
+                        "why": "收回網路授權這一步沒能記成已還原(授權本來就不恢復)",
+                    }));
+                }
             }
             "notes_copy" if state == StepState::Done => {
                 if let Some(t) = undo_notes(&data, batch_id, s.seq) {
                     if !t.changed.is_empty() {
                         kept_changed.push(json!({
                             "target": s.target,
+                            "kind": "notes_changed",
                             "why": "複製過去的筆記合併後改過，留在原地",
                             "files": t.changed,
                         }));
@@ -1495,7 +1509,7 @@ fn settle(did: bool, marked: impl FnOnce() -> bool, target: &str, kept: &mut Vec
     }
     // ebab8 11-26 01:20: a write that failed may take on a second try (`retry`); a target
     // changed since the merge (the other kept entries) stays as it is however often it runs
-    kept.push(json!({"target": target, "why": "這一步還原時寫入失敗，沒有倒回", "retry": true}));
+    kept.push(json!({"target": target, "kind": "write_failed", "why": "這一步還原時寫入失敗，沒有倒回", "retry": true}));
 }
 
 /// M2: move one assignment back from the kept role to the merged one; `false` when it was
@@ -1738,6 +1752,11 @@ mod tests {
         assert!(
             kept.iter().all(|k| k["retry"] == true),
             "reason: write_failure_not_retryable {kept:?}"
+        );
+        // fc7f9 11-26 02:46: the page writes each kept entry from its kind
+        assert!(
+            kept.iter().all(|k| k["kind"] == "write_failed"),
+            "reason: kept_without_kind {kept:?}"
         );
     }
 

@@ -331,6 +331,24 @@ async fn mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refu
         "reason: preview_without_net_allow {}",
         r.body
     );
+    // fc7f9 11-26 02:46: each effect has a kind the page writes in four languages
+    let kinds: Vec<_> = r.json["groups"][0]["effects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap_or("").to_owned())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["seat_next", "archive"],
+        "reason: effects_without_kind {}",
+        r.body
+    );
+    assert_eq!(
+        r.json["other_hosts_kind"], "other_hosts_unchanged",
+        "{}",
+        r.body
+    );
     let run_b =
         json!({"type": "merge_run", "plan_sha": r.json["plan_sha"], "plan": r.json["plan"]});
     let r = with_ticket(&d, &page, &n, run_b).await;
