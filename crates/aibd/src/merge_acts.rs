@@ -632,7 +632,7 @@ pub async fn preview(st: AppState, body: Value) -> Response {
                     "讀不到網路授權清單",
                 ))
             })?;
-            resp["net_allow"] = json!({"will_revoke": n, "words": net_allow_words(n, false)});
+            resp["net_allow"] = net_allow_part("will_revoke", n);
         }
         Ok(resp)
     })
@@ -687,14 +687,11 @@ fn merged_uids(plan: &Value) -> Vec<&str> {
         .collect()
 }
 
-/// The page's words for the always-allow rows a persona merge ends (preview, run) or does
-/// not bring back (undo).
-fn net_allow_words(n: usize, undo: bool) -> String {
-    if undo {
-        format!("合併時撤掉的 {n} 條「一直允許」網路授權不會恢復;要用請在人格重新允許")
-    } else {
-        format!("被合併的人格有 {n} 條「一直允許」網路授權,合併後撤掉、不轉給保留的人格;要用請在保留的人格重新允許")
-    }
+/// The `net_allow` part of a persona merge's answer (ebab8 11-26 02:29: a code and a count;
+/// the page writes the words in its four languages). `code` is `will_revoke` (preview),
+/// `revoked` (run) or `not_restored` (undo); `count` how many always-allow rows.
+fn net_allow_part(code: &'static str, count: usize) -> Value {
+    json!({"code": code, "count": count})
 }
 
 /// `merge_run {plan_sha, plan, ticket?}`.
@@ -934,7 +931,7 @@ fn execute_merge(
             });
             if kind == "persona" {
                 let n = net_revoked_in(st, &batch_id);
-                v["net_allow"] = json!({"revoked": n, "words": net_allow_words(n, false)});
+                v["net_allow"] = net_allow_part("revoked", n);
             }
             Ok(v)
         }
@@ -1334,7 +1331,7 @@ fn execute_undo(st: &AppState, batch: &MergeBatch) -> Result<Value, Box<Response
     });
     if batch.kind == "persona" {
         let n = net_revoked_in(st, &batch.batch_id);
-        v["net_allow"] = json!({"not_restored": n, "words": net_allow_words(n, true)});
+        v["net_allow"] = net_allow_part("not_restored", n);
     }
     Ok(v)
 }

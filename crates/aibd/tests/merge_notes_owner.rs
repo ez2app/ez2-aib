@@ -326,7 +326,8 @@ async fn mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refu
     let r = act(&d, &page, persona("bbbbb1", "bbbbb2", "bbbbb1")).await;
     assert_eq!(r.code, 200, "{}", r.body);
     assert_eq!(
-        r.json["net_allow"]["will_revoke"], 1,
+        r.json["net_allow"],
+        json!({"code": "will_revoke", "count": 1}),
         "reason: preview_without_net_allow {}",
         r.body
     );
@@ -335,7 +336,12 @@ async fn mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refu
     let r = with_ticket(&d, &page, &n, run_b).await;
     assert_eq!(r.code, 200, "{}", r.body);
     let batch_b = r.json["batch_id"].as_str().unwrap().to_owned();
-    assert_eq!(r.json["net_allow"]["revoked"], 1, "{}", r.body);
+    assert_eq!(
+        r.json["net_allow"],
+        json!({"code": "revoked", "count": 1}),
+        "{}",
+        r.body
+    );
     let last = said.lock().unwrap().last().cloned().unwrap();
     assert!(
         last.contains("1 條一直允許失效"),
@@ -359,7 +365,12 @@ async fn mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refu
     )
     .await;
     assert_eq!(r.code, 200, "{}", r.body);
-    assert_eq!(r.json["net_allow"]["not_restored"], 1, "{}", r.body);
+    assert_eq!(
+        r.json["net_allow"],
+        json!({"code": "not_restored", "count": 1}),
+        "{}",
+        r.body
+    );
     assert_eq!(
         r.json["state"], "undone",
         "reason: net_revoke_made_partial {}",

@@ -194,3 +194,9 @@ python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
   '    matches!(db.merge_batch_state(batch_id, "undoing"), Ok(true))' \
   --expect-fail merge_acts::tests::an_undo_that_stops_after_its_claim_hands_the_batch_back_for_another_try \
   -- cargo test -p aibd --locked --lib merge_acts::tests::an_undo_that_stops_after_its_claim_hands_the_batch_back_for_another_try
+# ap23-code (ebab8 11-26 02:29: the answer gives a code and a count, the page writes the words)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  'v["net_allow"] = net_allow_part("revoked", n);' \
+  'v["net_allow"] = net_allow_part("will_revoke", n);' \
+  --expect-fail mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run \
+  -- cargo test -p aibd --locked --test merge_notes_owner mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run
