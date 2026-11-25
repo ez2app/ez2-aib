@@ -1251,17 +1251,34 @@ fn undo_notes(data: &Path, batch_id: &str, seq: i64) -> Option<merge_notes::Took
     Some(merge_notes::take_back(&keep_dir, &c, &undo_dir))
 }
 
-/// AP23: how many always-allow rows a batch's `net_revoke` steps took back (their `before`).
+/// AP23: how many always-allow rows a batch's `net_revoke` steps took back. A step left
+/// `pending` (revoke_persona stopped partway, or its done mark was not written) counts what is
+/// gone since (f163c L1 / c2f0b N1 on 9bfe2f1bc5): `before` minus the rows still there.
 fn net_revoked_in(st: &AppState, batch_id: &str) -> usize {
     st.messages
         .merge_steps(batch_id)
         .unwrap_or_default()
         .iter()
-        .filter(|s| s.op == "net_revoke" && s.state != "pending")
-        .filter_map(|s| serde_json::from_str::<Value>(&s.before_json).ok())
-        .filter_map(|b| b["always"].as_u64())
-        .map(|n| usize::try_from(n).unwrap_or(0))
+        .filter(|s| s.op == "net_revoke")
+        .map(|s| {
+            let before = serde_json::from_str::<Value>(&s.before_json)
+                .ok()
+                .and_then(|b| b["always"].as_u64())
+                .map_or(0, |n| usize::try_from(n).unwrap_or(0));
+            let left = always_allow_rows(st, &[s.target.as_str()]).ok();
+            revoked_count(&s.state, before, left)
+        })
         .sum()
+}
+
+/// One `net_revoke` step's count: a moved step took all of `before`; a pending one took what
+/// is no longer there (`left` unread ⇒ the whole `before`, never an under-count).
+fn revoked_count(step_state: &str, before: usize, left: Option<usize>) -> usize {
+    if step_state == "pending" {
+        before.saturating_sub(left.unwrap_or(0))
+    } else {
+        before
+    }
 }
 
 fn execute_undo(st: &AppState, batch: &MergeBatch) -> Result<Value, Box<Response>> {
@@ -1683,6 +1700,24 @@ pub async fn undo(st: AppState, body: Value, by: String) -> Response {
 #[cfg(test)]
 mod tests {
     use super::settle;
+
+    #[test]
+    fn a_revoke_stopped_partway_still_counts_the_rows_it_took() {
+        // f163c L1 / c2f0b N1 (9bfe2f1bc5): 2 rows, 1 taken, then the store failed
+        assert_eq!(
+            revoked_count("pending", 2, Some(1)),
+            1,
+            "reason: partial_revoke_unreported"
+        );
+        assert_eq!(revoked_count("pending", 2, Some(2)), 0);
+        assert_eq!(
+            revoked_count("pending", 2, None),
+            2,
+            "reason: unread_counted_as_none"
+        );
+        assert_eq!(revoked_count("done", 2, Some(2)), 2);
+        assert_eq!(revoked_count("undone", 3, Some(0)), 3);
+    }
 
     #[test]
     fn a_put_back_counts_only_when_the_store_took_it_and_the_journal_says_undone() {

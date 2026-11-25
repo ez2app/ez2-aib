@@ -181,3 +181,10 @@ python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
   '"why": "這一步還原時寫入失敗，沒有倒回", "retry": false}' \
   --expect-fail merge_acts::tests::a_put_back_counts_only_when_the_store_took_it_and_the_journal_says_undone \
   -- cargo test -p aibd --locked --lib merge_acts::tests::a_put_back_counts_only_when_the_store_took_it_and_the_journal_says_undone
+# ap23-partial (f163c L1 / c2f0b N1 on 9bfe2f1bc5: a revoke stopped partway still says how many
+# rows it took)
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  '        before.saturating_sub(left.unwrap_or(0))' \
+  '        before.saturating_sub(left.unwrap_or(before)) * 0' \
+  --expect-fail merge_acts::tests::a_revoke_stopped_partway_still_counts_the_rows_it_took \
+  -- cargo test -p aibd --locked --lib merge_acts::tests::a_revoke_stopped_partway_still_counts_the_rows_it_took
