@@ -80,6 +80,10 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::disk_clean::SCAN,
     crate::disk_clean::APPLY,
     crate::disk_clean::EMPTY,
+    crate::account_relay::LIST,
+    crate::account_relay::ADD,
+    crate::account_relay::REMOVE,
+    crate::account_relay::ORDER,
     crate::test_host_web::ADD,
     crate::test_host_web::REMOVE,
     crate::net_card_web::LIST,
@@ -757,6 +761,30 @@ pub async fn act(
                 crate::disk_clean::apply_act(st, body, by).await
             } else {
                 crate::disk_clean::empty_act(st, body, by).await
+            };
+        }
+        // account-relay (6770f IFACE r1; 3e53b PRE-READ-multi-account): the list is read only
+        // and names no folder or key; adding, removing and ordering accounts are the built-in
+        // page in this pairing only, then the owner's fingerprint
+        Some(crate::account_relay::LIST) => {
+            return crate::account_relay::list_act(st).await;
+        }
+        Some(crate::account_relay::ADD | crate::account_relay::REMOVE | crate::account_relay::ORDER) => {
+            let accounts_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if accounts_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "accounts are added, removed and ordered from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return match kind.as_deref() {
+                Some(crate::account_relay::ADD) => crate::account_relay::add_act(st, body, by).await,
+                Some(crate::account_relay::REMOVE) => {
+                    crate::account_relay::remove_act(st, body, by).await
+                }
+                _ => crate::account_relay::order_act(st, body, by).await,
             };
         }
         // F2: the plugin's time-saved numbers; read only, nothing of the caller's is run
@@ -1771,6 +1799,27 @@ mod tests {
             .find("if scans_as_user_page {\n                return refuse(")
             .expect("reason: a_user_page_scans");
         assert!(sgate < sarm.find("scan_act()").expect("scan"));
+    }
+
+    /// account-relay (3e53b PRE-READ-multi-account 共通): accounts are added, removed and
+    /// ordered from the built-in page in this pairing only, before anything is asked or made.
+    #[test]
+    fn accounts_change_from_the_built_in_page_in_this_pairing_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find("        Some(crate::account_relay::ADD | crate::account_relay::REMOVE | crate::account_relay::ORDER) => {")
+            .expect("reason: arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(&format!(
+                "held_as_user_page(&page).await || page.carried;\n            if {} {{\n                return refuse(",
+                "accounts_not_from_this_page"
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_changes_accounts");
+        let acted = arm
+            .find("crate::account_relay::add_act(st, body, by).await")
+            .expect("reason: arm_does_not_add");
+        assert!(gate < acted, "reason: changed_before_the_gate");
     }
 
     #[test]

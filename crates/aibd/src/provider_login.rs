@@ -244,11 +244,27 @@ pub fn gate(
 
 /// What the owner is asked: aibd's words and the provider's name only.
 pub fn ask_of(provider: &str, by: String) -> crate::owner_ok::Ask {
+    ask_for(provider, None, by)
+}
+
+/// [`ask_of`] for one account of account-relay (`(id, label)`): its name in the window and its
+/// id in the parameters; none = the first account, the same ask as before.
+pub fn ask_for(provider: &str, account: Option<(&str, &str)>, by: String) -> crate::owner_ok::Ask {
+    let (resource, params) = match account {
+        None => (
+            format!("重新登入 {provider}(在瀏覽器授權)"),
+            json!({"provider": provider}),
+        ),
+        Some((id, label)) => (
+            format!("重新登入 {provider} 帳號「{label}」(在瀏覽器授權)"),
+            json!({"provider": provider, "account_id": id}),
+        ),
+    };
     crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP,
-        resource: format!("重新登入 {provider}(在瀏覽器授權)"),
-        params: serde_json::to_vec(&json!({"provider": provider})).unwrap_or_default(),
+        resource,
+        params: serde_json::to_vec(&params).unwrap_or_default(),
         by,
     }
 }
@@ -616,6 +632,9 @@ struct Ask {
     #[serde(rename = "type")]
     _kind: String,
     provider: String,
+    /// account-relay: the account to log in (none = the first, as before; 6770f IFACE r1)
+    #[serde(default)]
+    account_id: Option<String>,
     #[serde(default)]
     ticket: Option<String>,
 }
@@ -635,6 +654,25 @@ struct Look {
     #[serde(rename = "type")]
     _kind: String,
     login_id: String,
+}
+
+/// The listed program for `provider`, resolved now (account-relay's key login uses it too).
+pub(crate) fn program_of(st: &AppState, provider: &str) -> Option<std::path::PathBuf> {
+    program(st, provider)
+}
+
+/// [`env_of`] with an account's config folder (`(variable, folder)`) in place of the first
+/// account's (account-relay).
+pub(crate) fn env_with(
+    pass: &[String],
+    account: Option<(&str, &std::path::Path)>,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    let mut env = env_of(pass);
+    if let Some((var, dir)) = account {
+        env.retain(|(k, _)| k != var);
+        env.push((var.into(), dir.as_os_str().to_owned()));
+    }
+    env
 }
 
 /// The listed program for `provider`, resolved now.
@@ -660,18 +698,71 @@ pub async fn relogin(st: AppState, body: Value, by: String) -> Response {
         Ok(p) => p,
         Err((s, why)) => return refuse(s, why),
     };
-    let Some(prog) = program(&st, provider) else {
+    if program(&st, provider).is_none() {
         return refuse(StatusCode::NOT_FOUND, "provider_not_listed");
+    }
+    let account = match crate::account_relay::relogin_folder(provider, req.account_id.as_deref()) {
+        Ok(a) => a,
+        Err(why) => return refuse(StatusCode::NOT_FOUND, why),
     };
-    let ask = ask_of(provider, by.clone());
+    let label = req.account_id.as_deref().and_then(|id| {
+        let home = crate::plugins_page::home_now()?;
+        Some((id, crate::account_relay::read_book(&home).label(id)))
+    });
+    let ask = ask_for(
+        provider,
+        label
+            .as_ref()
+            .filter(|_| account.is_some())
+            .map(|(id, l)| (*id, l.as_str())),
+        by.clone(),
+    );
     let Some(ticket) = req.ticket else {
         return crate::repos::asked(&ask);
     };
     if !crate::owner_ok::approved_for(&ticket, &ask) {
         return crate::repos::not_approved();
     }
+    match start_round(&st, provider, account, by).await {
+        Ok(v) => Json(v).into_response(),
+        Err((s, why)) => refuse(s, why),
+    }
+}
+
+/// account-relay's `acct_add`: the login of a new account's folder under the yes it already
+/// has; `(login_id, url)`.
+pub(crate) async fn start_for(
+    st: &AppState,
+    provider: &str,
+    account: Option<(&'static str, std::path::PathBuf)>,
+    by: String,
+) -> Result<(String, Option<String>), (StatusCode, &'static str)> {
+    let provider = gate(
+        provider,
+        crate::preview::is_preview(),
+        cfg!(windows),
+        Instant::now(),
+    )?;
+    let v = start_round(st, provider, account, by).await?;
+    Ok((
+        v["login_id"].as_str().unwrap_or_default().to_owned(),
+        v["url"].as_str().map(str::to_owned),
+    ))
+}
+
+/// One approved login round of `provider` (into `account`'s folder when given): its answer.
+async fn start_round(
+    st: &AppState,
+    provider: &'static str,
+    account: Option<(&'static str, std::path::PathBuf)>,
+    by: String,
+) -> Result<Value, (StatusCode, &'static str)> {
+    let st = st.clone();
+    let Some(prog) = program(&st, provider) else {
+        return Err((StatusCode::NOT_FOUND, "provider_not_listed"));
+    };
     let Ok(id) = crate::sessions::new_id("l_") else {
-        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "login");
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, "login"));
     };
     // taken before the program starts, so two approved presses cannot run two
     {
@@ -679,7 +770,7 @@ pub async fn relogin(st: AppState, body: Value, by: String) -> Response {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if g.get(provider).is_some_and(|r| r.state == State::Running) {
-            return refuse(StatusCode::CONFLICT, "login_running");
+            return Err((StatusCode::CONFLICT, "login_running"));
         }
         g.insert(
             provider,
@@ -694,7 +785,11 @@ pub async fn relogin(st: AppState, body: Value, by: String) -> Response {
             },
         );
     }
-    let env = login_env(provider, &st.policy().env);
+    let mut env = login_env(provider, &st.policy().env);
+    if let Some((var, dir)) = &account {
+        env.retain(|(k, _)| k != var);
+        env.push(((*var).into(), dir.as_os_str().to_owned()));
+    }
     let args = args_of(provider).unwrap_or_default();
     let (p2, e2) = (prog.clone(), env.clone());
     let started = tokio::task::spawn_blocking(move || start(&p2, provider, args, &e2))
@@ -716,7 +811,7 @@ pub async fn relogin(st: AppState, body: Value, by: String) -> Response {
             } else {
                 StatusCode::BAD_GATEWAY
             };
-            return refuse(status, why);
+            return Err((status, why));
         }
     };
     if let Some(r) = rounds()
@@ -763,11 +858,10 @@ pub async fn relogin(st: AppState, body: Value, by: String) -> Response {
     } else {
         "paste"
     };
-    Json(
+    Ok(
         json!({"done": true, "login_id": id, "provider": provider, "mode": mode,
         "url": s.url, "device_code": s.device_code}),
     )
-    .into_response()
 }
 
 /// Mark round `id` of `provider` ended (its stdin closed).

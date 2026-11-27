@@ -48,6 +48,14 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
         "platforms":["macos","windows"],"permissions":["processes.priority","seats.close.idle"],"updated":"2026-11-27"}"#,
     ),
+    // DESIGN-multi-account-plugin-ebab8-1127 r1 (6770f): accounts and relaying them
+    (
+        crate::account_relay::PLUGIN,
+        r#"{"schema":"aib-plugin/v1","name":"account-relay","version":"1.0.0",
+        "summary":"多帳號接力:同一家 AI 先登入好幾組帳號,一組用到上限,新開的席自動改用下一組;加、刪、排順序都要你確認",
+        "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
+        "platforms":["macos","windows"],"permissions":["accounts.relay"],"updated":"2026-11-27"}"#,
+    ),
 ];
 
 /// The built-in plugin for performance and temperature (DESIGN §B; c2f0b reads its switch).

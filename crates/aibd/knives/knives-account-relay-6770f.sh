@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix   # the folder, link and delete tests are cfg(unix)
+# AR1–AR11, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
+# folder opens a seat only with the first account's guard files, a key is taken once and only for
+# its own ask, a seat relays at most once in ten minutes, an account in use is not removed, deleting
+# never follows a link out, a full account is skipped, the login is never a guard file, accounts are
+# changed from the built-in page of this pairing only, a secret over the store's limit is refused.
+# Each, broken, turns its own test red.
+# Run from the repo root.
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+ar() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" --expect-fail "account_relay::tests::$3" \
+  -- cargo test -p aibd --locked --lib "account_relay::tests::$3"; }
+# AR1 (A1) an account folder whose guard files are not the first account's opens a seat
+ar '    if g != Guard::Ok {' '    if g != Guard::Ok && false { // knife' an_account_folder_whose_guard_is_not_the_first_accounts_opens_no_seat
+# AR2 (A2) the key is sent again with the ticket
+ar '        ("oauth", None, _) | ("api_key", None, Some(_)) | ("api_key", Some(_), None) => Some(ask),' '        ("oauth", None, _) | ("api_key", None, Some(_)) | ("api_key", Some(_), _) => Some(ask), // knife' acct_add_takes_a_key_once_and_never_with_a_ticket
+# AR3 (A3) a held key is handed to another ask
+ar '    (v.ask == *ask).then_some(v.key)' '    (v.ask == *ask || v.at > 0).then_some(v.key) // knife' acct_add_takes_a_key_once_and_never_with_a_ticket
+# AR4 (A4) a second relay inside ten minutes
+ar '        .is_none_or(|at| now.saturating_sub(*at) >= RELAY_EVERY_S)' '        .is_none_or(|at| now.saturating_sub(*at) >= 0) // knife' a_seat_relays_at_most_once_in_ten_minutes
+# AR5 (A5) an account a live seat uses is removed
+ar '        .filter(|s| book.seats.get(*s).is_some_and(|x| x == id))' '        .filter(|s| book.seats.get(*s).is_some_and(|x| x == id) && false) // knife' an_account_a_live_seat_uses_is_not_removed
+# AR6 deleting an account folder that is a link deletes through it
+ar '        Ok(m) if is_link(&m) => Err(std::io::Error::other("a link")),' '        Ok(m) if is_link(&m) && false => Err(std::io::Error::other("a link")), // knife' deleting_an_account_never_follows_its_links_out
+# AR7 a new seat takes an account at its limit
+ar '        if let Some(id) = order.iter().find(|id| !self.full(id, now)) {' '        if let Some(id) = order.iter().find(|id| !self.full(id, now) || now > 0) { // knife' a_new_seat_takes_the_first_account_in_order_that_is_not_full
+# AR8 an account under its limit is taken as full
+ar '            w["used_pct"].as_f64().is_some_and(|p| p >= 100.0)' '            w["used_pct"].as_f64().is_some_and(|p| p >= 50.0) // knife' a_quota_at_its_limit_is_told_with_when_it_frees
+# AR9 (M1) the login file is linked as a guard file
+ar '            "settings.json",' '            ".credentials.json", // knife' every_family_lists_its_settings_and_never_a_login
+# AR10 (共通) a user folder page or a carried pairing changes accounts
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
+  '            let accounts_not_from_this_page = held_as_user_page(&page).await || page.carried;' \
+  '            let accounts_not_from_this_page = held_as_user_page(&page).await || page.carried && false; // knife' \
+  --expect-fail seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only \
+  -- cargo test -p aibd --locked --lib seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only
+# AS1 (M2) a secret over the store's limit is kept
+python3 -I scripts/knife.py crates/aib-sys/src/credstore.rs \
+  '    !value.is_empty() && value.len() <= VALUE_MAX' \
+  '    !value.is_empty() && value.len() <= VALUE_MAX + 1 // knife' \
+  --expect-fail credstore::tests::an_empty_or_too_long_secret_is_not_kept \
+  -- cargo test -p aib-sys --locked --lib credstore::tests::an_empty_or_too_long_secret_is_not_kept
+echo "account-relay knives: 11/11 bite"
