@@ -2027,7 +2027,12 @@
   }
   function seatNowBox(P) {
     if (!P.length) return '';
-    return `<div class="snb" data-seatnowbox><div class="snh">各席現在 <small>在做什麼 · 等誰 · 幾封信沒結</small></div>${P.map(seatNowLine).join('')}${ghBox()}</div>`;
+    const open = S.snOpen === true;
+    const ids = new Set(P.map((s) => s.seat_id));
+    let mailN = 0;
+    for (const c of (S.aslots || [])) if (c && ids.has(c.seat_id) && (c.kind === 'message.unclosed' || c.kind === 'message.unread')) { const d = /(\d+)\s*封/.exec(String(c.item || '')); mailN += d ? Number(d[1]) : 1; }
+    const sub = open ? '在做什麼 · 等誰 · 幾封信沒結' : `${P.length} 席在跑${mailN ? ' · ' + mailN + ' 封待看' : ''}`;
+    return `<div class="snb${open ? '' : ' fold'}" data-seatnowbox><button type="button" class="snh snhb" data-sntog="1" aria-expanded="${open ? 'true' : 'false'}"><span>各席現在 <small>${sub}</small></span><span class="snarr">${open ? '▴' : '▾'}</span></button>${open ? P.map(seatNowLine).join('') + ghBox() : ''}</div>`;
   }
   // 519d0 10:07 第 3 點:席卡標明它動的是哪裡。aibd 只說得出「登記倉的副本」(repo_copy);其他做事席開在自己的新資料夾,不是你的倉
   function repoTag(s) {
@@ -7438,6 +7443,7 @@
     const rsb = x.closest('[data-resend]'); if (rsb) { rsb.disabled = true; return resend(rsb.dataset.resend); }
     // 頂端「等你決定」:收合 / 看更多 / 已答
     if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }
+    if (x.closest('[data-sntog]')) { S.snOpen = S.snOpen !== true; return render(); }
     if (x.closest('[data-dqmore]')) { S.dqMore = !S.dqMore; return render(); }
     if (x.closest('[data-dqdone]')) { S.dqDoneOpen = !S.dqDoneOpen; return render(); }
     const up = x.closest('[data-pvup]'); if (up) { e.stopPropagation(); return upOpen(up.dataset.pvup); }
