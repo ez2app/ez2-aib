@@ -1366,12 +1366,13 @@
   function skDlgVal() {
     const d = document.getElementById('skdlg'), E = S.skEd; if (!d || !E) return null;
     const v = (k) => { const i = d.querySelector(`[data-skf="${k}"]`); return i ? String(i.value) : ''; };
-    if (E.mode === 'new') { const name = v('name').trim(); return { name, text: '---\nname: ' + name + '\ndescription: ' + v('desc').replace(/\s+/g, ' ').trim() + '\n---\n\n' + v('body') }; }
+    if (E.mode === 'new') { const name = v('name').trim(); const desc = v('desc').replace(/\s+/g, ' ').trim(); return { name, desc, text: '---\nname: ' + name + '\ndescription: ' + JSON.stringify(desc) + '\n---\n\n' + v('body') }; } // f163c L1:說明一律 JSON 字串(= YAML 雙引號),「跑收據: 」「[草稿]」「*重點」「a #b」都不會弄壞 frontmatter
     return { name: E.name, text: v('text') };
   }
   function skBad(o) {
     if (!SK_NAME_RE.test(o.name)) return '名字只能用小寫英文、數字與 -(頭尾不能是 -,最多 64 字)';
     if (SK_RESERVED.test(o.name)) return '這個名字是系統保留名,換一個';
+    if (o.desc !== undefined && !o.desc) return '說明要寫一句(AI 靠它判斷什麼時候用這個技能)';
     if (o.text.includes('\0')) return '內文有不能存的字元';
     if (new TextEncoder().encode(o.text).length > SK_MAX) return '內文超過 256 KB';
     if (!o.text.replace(/\r\n/g, '\n').startsWith('---\nname: ' + o.name + '\n')) return '全文開頭要是 ---,下一行 name: ' + o.name;

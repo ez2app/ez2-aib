@@ -2775,7 +2775,15 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(d.open && d.e('skt').textContent === '新增技能' && d.e('sksave').disabled, 'reason: sk_new_dialog');
     for (const [nm, why] of [['con', '保留名'], ['Abc', '小寫'], ['a-', '頭尾'], ['lpt9', '保留名']]) { d.f('name').value = nm; await c.skDlgCheck(); ok(d.e('skchk').textContent.includes(why) && d.e('sksave').disabled && !d.e('sksha').textContent, 'reason: sk_bad_name_allowed ' + nm); }
     d.f('name').value = 'my-skill'; d.f('desc').value = ' 做 \n 一件事 '; d.f('body').value = '# 標題\n內文';
-    const want = '---\nname: my-skill\ndescription: 做 一件事\n---\n\n# 標題\n內文';
+    d.f('name').value = 'my-skill'; d.f('desc').value = '  '; await c.skDlgCheck(); ok(d.e('sksave').disabled && /說明要寫一句/.test(d.e('skchk').textContent), 'reason: sk_empty_description_allowed');
+    d.f('desc').value = ' 做 \n 一件事 ';
+    const want = '---\nname: my-skill\ndescription: "做 一件事"\n---\n\n# 標題\n內文';
+    // f163c L1:說明要包成 JSON 字串,YAML 讀回來跟打的一樣(冒號、[ 開頭、* 開頭、# 註解、引號、反斜線)
+    for (const raw of ['跑收據: 用共用腳本', '[草稿] 測試', '*重點', 'a #b', '說 "引號" 與 \\ 斜線', "it's"]) {
+      d.f('desc').value = raw; const o = vm.runInContext('skDlgVal()', c); const line = o.text.split('\n')[2];
+      ok(line === 'description: ' + JSON.stringify(raw) && JSON.parse(line.slice(13)) === raw, 'reason: sk_description_not_quoted ' + line);
+    }
+    d.f('desc').value = ' 做 \n 一件事 ';
     await c.skDlgCheck();
     ok(!d.e('sksave').disabled && d.e('sksha').textContent.includes(sha8(want)) && !d.e('skchk').textContent, 'reason: sk_sha8_not_shown ' + d.e('sksha').textContent);
     calls.length = 0; await c.skSave(); await tick();

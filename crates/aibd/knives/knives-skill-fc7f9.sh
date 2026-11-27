@@ -57,3 +57,7 @@ k '(e && e.status === 409 ? '\''別人剛改過這份技能' '(e && e.status ===
 k '['\''內文 sha256 前 8'\'', String(P.sha8 || '\'''\''), true], ['\'''\'', '\''所有 AI 都會照這份指令做'\'']]]' '['\''內文 sha256 前 8'\'', String(P.sha8 || '\'''\''), true]]]'
 # SK23 編輯框不是等寬字
 kc '.skform textarea{font-family:ui-monospace,Menlo,Consolas,monospace;' '.skform textarea{'
+# SK24 說明沒包引號(f163c L1:冒號 / [ / * / # 開頭會弄壞 frontmatter)
+k ''\''\ndescription: '\'' + JSON.stringify(desc) + '\''\n---\n\n'\''' ''\''\ndescription: '\'' + desc + '\''\n---\n\n'\'''
+# SK25 說明空白也能存(f163c N1)
+k '    if (o.desc !== undefined && !o.desc) return' '    if (false) return'
