@@ -508,6 +508,8 @@ pub enum Done {
         asked: Asked,
         /// What the page's card says on top (the window's own words come from aibd's table).
         what: &'static str,
+        /// The card's warning line, the same as the window's (f163c REVIEW-skills3 N1).
+        say: &'static str,
         name: String,
         sha8: String,
     },
@@ -604,6 +606,7 @@ pub fn save(
         } else {
             "改寫技能"
         },
+        say: "所有 AI 都會照這份指令做",
         name: name.to_owned(),
         sha8: sha8(&full),
     })
@@ -641,6 +644,11 @@ pub fn toggle(
         return Ok(Done::Asked {
             asked: ask(&a),
             what: if on { "啟用技能" } else { "關閉技能" },
+            say: if on {
+                "Claude 會照這份指令做"
+            } else {
+                "Claude 不再讀它(守門的技能關掉,它守的事也一起停)"
+            },
             name: name.to_owned(),
             sha8: s8,
         });
@@ -720,6 +728,7 @@ pub fn delete(
         return Ok(Done::Asked {
             asked: ask(&a),
             what: "刪除技能",
+            say: "搬到垃圾桶、拿掉 Claude 的連結",
             name: name.to_owned(),
             sha8: s8,
         });
@@ -827,6 +836,7 @@ async fn answer(st: &AppState, d: Done, by: &str) -> Response {
         Done::Asked {
             asked,
             what,
+            say,
             name,
             sha8,
         } => {
@@ -837,7 +847,8 @@ async fn answer(st: &AppState, d: Done, by: &str) -> Response {
                         json!({"done": false, "ticket": t, "reason": "owner_check_pending",
                         "name": name, "sha8": sha8, "words": what,
                         // the page's card rows (ws.js fingerAct: [{k, v, up}]; f163c N2)
-                        "shown": [{"k": "技能", "v": name}, {"k": "內文", "v": sha8, "up": true}]}),
+                        "shown": [{"k": "技能", "v": name}, {"k": "內文", "v": sha8, "up": true},
+                            {"k": "", "v": say}]}),
                     ),
                 )
                     .into_response(),
