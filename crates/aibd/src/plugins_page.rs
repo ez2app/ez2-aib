@@ -29,15 +29,29 @@ pub const TIER_SET: &str = "skipstop_tier_set";
 /// The plugins built into aibd (DESIGN-plugins-perf-clean-ebab8-1127 §A–§C): their work is
 /// aibd's own code, so they name no command; their switch is the user's, in the same switches
 /// file. Built-in is where a plugin comes from (this table), never what its file says about its
-/// developer (3e53b PRE-READ A: a third party may write "Ez2"). perf-thermal joins here when its
-/// backend lands (c2f0b).
-pub const BUILTIN: &[(&str, &str)] = &[(
-    crate::disk_clean::PLUGIN,
-    r#"{"schema":"aib-plugin/v1","name":"disk-clean","version":"1.0.0",
+/// developer (3e53b PRE-READ A: a third party may write "Ez2"). The names are fixed: other code
+/// reads the switches by them (disk_clean, and c2f0b's perf-thermal).
+pub const BUILTIN: &[(&str, &str)] = &[
+    (
+        crate::disk_clean::PLUGIN,
+        r#"{"schema":"aib-plugin/v1","name":"disk-clean","version":"1.0.0",
         "summary":"清理空間:只列 AI 工具留下的舊版、下載快取與紀錄檔,你勾、你確認,才搬進 AIB 的垃圾桶(7 天後才真的刪)",
         "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
         "platforms":["macos","windows"],"permissions":["files.delete.listed"],"updated":"2026-11-27"}"#,
-)];
+    ),
+    // ebab8 22:31: the file is here; its work (aib-sys priority, thermal switch) is c2f0b's, which
+    // reads the switches for this very name
+    (
+        PERF_THERMAL,
+        r#"{"schema":"aib-plugin/v1","name":"perf-thermal","version":"1.0.0",
+        "summary":"效能與溫度:熱或記憶體吃緊時只降 AIB 自己開的程式的優先順序、太熱時暫不開新席;優化鈕列出要做的事,你確認才做",
+        "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
+        "platforms":["macos","windows"],"permissions":["processes.priority","seats.close.idle"],"updated":"2026-11-27"}"#,
+    ),
+];
+
+/// The built-in plugin for performance and temperature (DESIGN §B; c2f0b reads its switch).
+pub const PERF_THERMAL: &str = "perf-thermal";
 
 /// The built-in plugins, read with the plugin file's own reader (a table that does not read is
 /// a test failure, [`tests::every_builtin_plugin_reads`]; at run time it is left out).
@@ -75,6 +89,11 @@ fn with_info(mut row: Value, m: &aib_plugin::Manifest, builtin: bool) -> Value {
     if let (Some(r), Value::Object(i)) = (row.as_object_mut(), info_of(m)) {
         r.extend(i);
         r.insert("builtin".into(), Value::from(builtin));
+        // the same fact as a word (ebab8 22:31: `source=builtin`)
+        r.insert(
+            "source".into(),
+            Value::from(if builtin { "builtin" } else { "folder" }),
+        );
     }
     row
 }
@@ -957,6 +976,7 @@ mod tests {
         let v = list(&h.0, cfg!(windows));
         let a = row(&v, "alpha");
         assert_eq!(a["builtin"], false, "reason: developer_makes_builtin {a}");
+        assert_eq!(a["source"], "folder");
         assert_eq!(a["developer"], "Ez2");
         assert_eq!(a["homepage"], "https://example.com/alpha");
         assert_eq!(a["platforms"], json!(["macos"]));
@@ -983,6 +1003,16 @@ mod tests {
             (json!(true), json!(false), json!("builtin"))
         );
         assert!(!builtin_on(&h.0, crate::disk_clean::PLUGIN));
+        assert_eq!(d["source"], "builtin");
+        let p = row(&v, PERF_THERMAL);
+        assert_eq!(
+            (
+                p["builtin"].clone(),
+                p["on"].clone(),
+                p["developer"].clone()
+            ),
+            (json!(true), json!(false), json!("Ez2"))
+        );
         // a direction control in the developer: the file is not understood
         file["developer"] = json!("Ez2\u{202E}exe.txt");
         std::fs::write(folder.join("aib-plugin.json"), file.to_string()).expect("write");
