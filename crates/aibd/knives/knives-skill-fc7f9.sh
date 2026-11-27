@@ -54,10 +54,26 @@ k '<span class="sknote">改動不會自動推上共用倉</span>' '<span class="
 # SK21 409 沒有說白話
 k '(e && e.status === 409 ? '\''別人剛改過這份技能' '(e && e.status === 0 ? '\''別人剛改過這份技能'
 # SK22 驗證卡沒寫所有 AI 都會照做
-k '['\''內文 sha256 前 8'\'', String(P.sha8 || '\'''\''), true], ['\'''\'', '\''所有 AI 都會照這份指令做'\'']]]' '['\''內文 sha256 前 8'\'', String(P.sha8 || '\'''\''), true]]]'
+k '['\''內文 sha256 前 8'\'', h8, true], ['\'''\'', a8 && P.sha8 && a8 !== P.sha8 ? '\''⚠️ 跟頁面上的 '\'' + P.sha8 + '\'' 不一樣,按取消'\'' : '\''所有 AI 都會照這份指令做'\'']]]' '['\''內文 sha256 前 8'\'', h8, true]]]'
 # SK23 編輯框不是等寬字
 kc '.skform textarea{font-family:ui-monospace,Menlo,Consolas,monospace;' '.skform textarea{'
 # SK24 說明沒包引號(f163c L1:冒號 / [ / * / # 開頭會弄壞 frontmatter)
 k ''\''\ndescription: '\'' + JSON.stringify(desc) + '\''\n---\n\n'\''' ''\''\ndescription: '\'' + desc + '\''\n---\n\n'\'''
 # SK25 說明空白也能存(f163c N1)
 k '    if (o.desc !== undefined && !o.desc) return' '    if (false) return'
+# SK26 kind other 也給鈕
+k 'local = x.kind !== '\''linked'\'' && x.kind !== '\''source_only'\'', dis' 'local = x.kind === '\''local'\'', dis'
+# SK27 aibd 的 8 碼跟頁面不同沒警告
+k 'a8 && P.sha8 && a8 !== P.sha8 ? '\''⚠️ 跟頁面上的 '\''' 'false ? '\''⚠️ 跟頁面上的 '\'''
+# SK28 卡上不用 aibd 給的 8 碼
+k 'h8 = a8 || String(P.sha8 || '\'''\'');' 'h8 = String(P.sha8 || '\'''\'');'
+# SK29 刪除沒說 Claude 連結沒動
+k 'cl === '\''not_ours'\'' ? '\'';Claude 那邊不是 AIB 建的連結,沒動它'\''' 'cl === '\''x'\'' ? '\'';Claude 那邊不是 AIB 建的連結,沒動它'\'''
+# SK30 reason 讀錯欄位(c2f0b 放 body.reason)
+k 'const rc = e && ((e.body && e.body.reason) || e.reason || e.code); return SK_ERR[rc] ||' 'const rc = e && (e.reason || e.code); return SK_ERR[rc] ||'
+# SK31 changed 沒說白話
+k 'changed: '\''別人剛改過這份技能,關掉重新打開再改'\'',' 'changed_x: '\''別人剛改過這份技能,關掉重新打開再改'\'','
+# SK32 沒技能資料夾不說
+k 'K.state === '\''no_folder'\'' && !L.length ?' 'false ?'
+# SK33 刪除卡沒 8 碼
+k '['\''內文 sha256 前 8'\'', String((first && first.sha8) || '\'''\''), true], ['\'''\'', '\''搬到共用倉外' '['\'''\'', '\''搬到共用倉外'

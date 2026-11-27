@@ -2756,6 +2756,9 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok(!h.includes('x<b>y') && h.includes('<span class="hn">x&lt;b&gt;y<i'), 'reason: sk_name_as_html');
   ok(/data-skedit="pixel-studio"/.test(h) && /data-sktog="pixel-studio" data-skon="0"[^>]*>關閉</.test(h) && /data-skdel="pixel-studio"/.test(h) && !/data-clean/.test(h), 'reason: sk_on_row_buttons ' + h);
   ok(/ez2-old<i class="aw">x<\/i><\/span><span class="hv">只有本機副本<\/span><\/div>/.test(h) && !/data-sk[a-z]+="ez2-old"/.test(h), 'reason: sk_local_copy_gets_buttons');
+  c.S.sk.list.push({ name: 'odd-one', description: '', enabled_for: ['claude'], kind: 'other' }); h = c.skillHtml(); c.S.sk.list.pop();
+  ok(/odd-one<i class="aw"><\/i><\/span><span class="hv">這頁不動它<\/span><\/div>/.test(h), 'reason: sk_kind_other_gets_buttons');
+  { const keep = c.S.sk.list; c.S.sk.list = []; c.S.sk.state = 'no_folder'; h = c.skillHtml(); ok(/還沒有技能資料夾/.test(h) && /data-sknew/.test(h), 'reason: sk_no_folder'); c.S.sk.list = keep; c.S.sk.state = 'ok'; }
   c.S.skTab = 'off'; h = c.skillHtml();
   ok(/data-sktog="data-clean" data-skon="1"[^>]*>啟用</.test(h) && /d&quot;q/.test(h) && !/pixel-studio/.test(h), 'reason: sk_off_tab ' + h);
   c.acts = ['skill_list', 'skill_read', 'skill_save']; h = c.skillHtml();
@@ -2767,7 +2770,18 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   c.S.sk.del = ''; c.S.skTab = 'on';
   ok(ws.includes("{ const b = x.closest('[data-skdel]'); if (b) { if (S.sk && !S.sk.busy) S.sk.del = b.dataset.skdel; return render(); } }") && ws.includes("{ const b = x.closest('[data-skdelok]'); if (b) { const n = b.dataset.skdelok; skWrite('skill_delete', { name: n }") && ws.includes("skWrite('skill_toggle', { name: n, provider: 'claude', on }") && ws.includes("if (x.closest('[data-sknew]')) { if (!(S.sk && S.sk.busy) && hasAct('skill_save') === true) skDlg({ mode: 'new' }); return; }"), 'reason: sk_clicks_not_wired');
   ok(ws.includes("d.querySelector('[data-skt]').textContent = isNew ?") && ws.includes("d.querySelector('[data-skf=\"text\"]').value = String(o.text || '');"), 'reason: sk_dialog_text_not_plain');
-  ok(ws.includes("skill_save: (b) => { const P = (typeof S !== 'undefined' && S.skPend) || {}; return [(P.op === 'new' ? '新增技能 ' : '改寫技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', String(P.sha8 || ''), true], ['', '所有 AI 都會照這份指令做']]]; },") && ws.includes("skill_toggle: (b) => [(b.on ? '啟用技能 ' : '關閉技能 ')") && ws.includes("skill_delete: (b) => ['刪除技能 '"), 'reason: sk_finger_card_words');
+  { // 驗證卡:aibd 202 給的 sha8 優先;跟頁面算的不一樣就叫人按取消(c2f0b 3df519ceeb 第 7 點)
+    const lines = ['skill_save', 'skill_toggle', 'skill_delete'].map((k) => (ws.match(new RegExp('\\n    ' + k + ': \\(b, first\\) => .*')) || [''])[0]);
+    ok(lines.every(Boolean), 'reason: sk_finger_card_found');
+    const fc = { S: { skPend: { op: 'new', sha8: '1234abcd' } }, String }; vm.createContext(fc); vm.runInContext('this.W = {' + lines.join('') + '\n};', fc);
+    const flat = (w) => w[0] + '|' + w[1].map((x) => x[0] + '=' + x[1]).join('|');
+    ok(flat(fc.W.skill_save({ name: 'my-skill' }, { sha8: '1234abcd' })) === '新增技能 my-skill|技能=my-skill|內文 sha256 前 8=1234abcd|=所有 AI 都會照這份指令做', 'reason: sk_card_save ' + flat(fc.W.skill_save({ name: 'my-skill' }, { sha8: '1234abcd' })));
+    ok(/內文 sha256 前 8=ffff0000\|=⚠️ 跟頁面上的 1234abcd 不一樣,按取消/.test(flat(fc.W.skill_save({ name: 'my-skill' }, { sha8: 'ffff0000' }))), 'reason: sk_card_sha_mismatch_not_said');
+    ok(/內文 sha256 前 8=1234abcd/.test(flat(fc.W.skill_save({ name: 'x' }, {}))), 'reason: sk_card_page_sha_when_aibd_silent');
+    fc.S.skPend.op = 'edit'; ok(/^改寫技能 x\|/.test(flat(fc.W.skill_save({ name: 'x' }, {}))), 'reason: sk_card_edit_word');
+    ok(/^關閉技能 x\|技能=x\|內文 sha256 前 8=aa11bb22\|給=Claude\|=關掉後/.test(flat(fc.W.skill_toggle({ name: 'x', on: false }, { sha8: 'aa11bb22' }))) && /^啟用技能 x/.test(flat(fc.W.skill_toggle({ name: 'x', on: true }, {}))), 'reason: sk_card_toggle');
+    ok(/^刪除技能 x\|技能=x\|內文 sha256 前 8=cc33dd44\|=搬到共用倉外的垃圾桶/.test(flat(fc.W.skill_delete({ name: 'x' }, { sha8: 'cc33dd44' }))), 'reason: sk_card_delete');
+  }
   c.reply.skill_list = { skills: c.S.sk.list };
   lateChecks.push((async () => {
     const tick = () => new Promise((r) => setImmediate(r));
@@ -2809,6 +2823,10 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(!calls.length, 'reason: sk_write_unknown_name');
     c.S.sk.busy = true; await c.skWrite('skill_delete', { name: 'data-clean' }, 'x'); ok(!calls.length, 'reason: sk_write_while_busy'); c.S.sk.busy = false;
     await c.skWrite('skill_delete', { name: 'data-clean' }, '已刪'); ok(calls[0][0] === 'finger:skill_delete' && c.S.sk.msg === '已刪' && !c.S.sk.busy, 'reason: sk_delete_flow');
+    c.fingerAct = async () => ({ done: true, claude: 'not_ours' }); await c.skWrite('skill_delete', { name: 'data-clean' }, '已刪');
+    ok(c.S.sk.msg === '已刪;Claude 那邊不是 AIB 建的連結,沒動它', 'reason: sk_delete_link_result ' + c.S.sk.msg);
+    c.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 409, body: { reason: 'changed' } }); }; await c.skWrite('skill_toggle', { name: 'data-clean', provider: 'claude', on: true }, 'x');
+    ok(/別人剛改過這份技能,關掉重新打開再改/.test(c.S.sk.msg), 'reason: sk_reason_words ' + c.S.sk.msg);
   })());
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.skform textarea\{[^}]*monospace/.test(css) && /\.skrow \.skb\{/.test(css), 'reason: sk_css_missing');

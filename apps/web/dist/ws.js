@@ -1311,8 +1311,11 @@
   const SK_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
   const SK_MAX = 256 * 1024;
   const SK_SAVE = '存(要本人驗證)';
-  const SK_ERR = { page_only: '只有這台 AIB 的內建頁能改技能', local_copy: '這是舊的本機副本(不是連結),這頁不動它', not_ours: '那個位置不是 AIB 建的連結,沒有動它', exists: '那個位置已經有別的東西,沒有蓋掉' };
-  const skErr = (e) => { const rc = e && (e.reason || e.code || (e.body && e.body.reason)); return SK_ERR[rc] || (e && e.status === 409 ? '別人剛改過這份技能,或名字已經有人用;重新讀再試' : errText(e)); };
+  // c2f0b 3df519ceeb 的 reason(同 repos:未核准是 owner_check_not_approved,由 errText 說)
+  const SK_ERR = { skills_built_in_page_only: '只有這台 AIB 的內建頁能改技能', name: '名字只能用小寫英文、數字與 -,不能用系統保留名', text: '內文有不能存的字元(要是 UTF-8、不能有空字元)', front_matter: '全文開頭要是 ---,下一行 name: 名字', too_big: '內文超過 256 KB',
+    base_sha_needed: '這份技能已經有內容,要先打開最新版再改', changed: '別人剛改過這份技能,關掉重新打開再改', exists: '已經有同名的技能或東西,沒有蓋掉', local_copy: '這是舊的本機副本(不是連結),這頁不動它', not_ours: '那個位置不是 AIB 建的連結,沒有動它',
+    root_is_link: '技能資料夾本身是連結,為了安全不寫', no_skill: '沒有這個技能(可能剛被刪掉),重新讀清單', not_a_folder: '那個位置不是一般資料夾,沒有動它', ticket: '這次驗證單過期或用過了,再按一次', provider: '這一版只能開關 Claude 的技能', bin_move: '搬到垃圾桶失敗,沒有刪' };
+  const skErr = (e) => { const rc = e && ((e.body && e.body.reason) || e.reason || e.code); return SK_ERR[rc] || (e && e.status === 409 ? '別人剛改過這份技能,或名字已經有人用;重新讀再試' : errText(e)); };
   const skOn = (x) => Array.isArray(x && x.enabled_for) && x.enabled_for.includes('claude');
   const skFind = (n) => (S.sk && Array.isArray(S.sk.list) ? S.sk.list.find((x) => x.name === n) : null);
   async function skSha8(text) {
@@ -1323,7 +1326,7 @@
     if (hasAct('skill_list') !== true) return;
     const was = S.sk || {};
     S.sk = Object.assign({}, was, { loading: true });
-    try { const r = await act('skill_list', {}); S.sk = Object.assign({}, S.sk, { list: Array.isArray(r && r.skills) ? r.skills.filter((x) => x && typeof x.name === 'string') : [], err: '', loading: false, at: Date.now() }); }
+    try { const r = await act('skill_list', {}); S.sk = Object.assign({}, S.sk, { state: String((r && r.state) || ''), list: Array.isArray(r && r.skills) ? r.skills.filter((x) => x && typeof x.name === 'string') : [], err: '', loading: false, at: Date.now() }); }
     catch (e) { S.sk = Object.assign({}, S.sk, { err: skErr(e), loading: false, at: Date.now() }); }
     render();
   }
@@ -1335,15 +1338,15 @@
     const rows = L && sub !== 'dl' ? L.filter((x) => (sub === 'on') === skOn(x)) : [];
     const head = `<div class="skhead"><span class="sknote">改動不會自動推上共用倉</span>${hasAct('skill_save') === true ? `<button type="button" class="k g" data-sknew="1"${K.busy ? ' disabled' : ''}>+ 新增</button>` : ''}</div>`;
     const msg = K.msg ? `<div class="apin skmsg">${esc(K.msg)}</div>` : '';
-    const body = !L ? `<div class="apin">${esc(K.err || '讀取中…')}</div>` : sub === 'dl' ? '<div class="apin">下載技能:下一版開放</div>' : rows.length ? rows.map(skRow).join('') : `<div class="apin">${sub === 'on' ? '沒有已啟用的技能' : '沒有未啟用的技能'}</div>`;
+    const body = !L ? `<div class="apin">${esc(K.err || '讀取中…')}</div>` : K.state === 'no_folder' && !L.length ? '<div class="apin">這台還沒有技能資料夾,按「+ 新增」寫第一個</div>' : sub === 'dl' ? '<div class="apin">下載技能:下一版開放</div>' : rows.length ? rows.map(skRow).join('') : `<div class="apin">${sub === 'on' ? '沒有已啟用的技能' : '沒有未啟用的技能'}</div>`;
     return tabs + head + msg + (L && K.err ? `<div class="apin">${esc(K.err)}</div>` : '') + body;
   }
   function skRow(x) {
-    const K = S.sk || {}, n = String(x.name), on = skOn(x), local = x.kind === 'local', dis = K.busy ? ' disabled' : '', b = [];
+    const K = S.sk || {}, n = String(x.name), on = skOn(x), local = x.kind !== 'linked' && x.kind !== 'source_only', dis = K.busy ? ' disabled' : '', b = [];
     if (!local && hasAct('skill_read') === true && hasAct('skill_save') === true) b.push(`<button type="button" class="k" data-skedit="${esc(n)}"${dis}>編輯</button>`);
     if (!local && hasAct('skill_toggle') === true) b.push(`<button type="button" class="k" data-sktog="${esc(n)}" data-skon="${on ? '0' : '1'}"${dis}>${on ? '關閉' : '啟用'}</button>`);
     if (!local && hasAct('skill_delete') === true) b.push(K.del === n ? `<span class="skdel">確定刪除?會搬到共用倉外的垃圾桶,可以救回</span><button type="button" class="k n" data-skdelok="${esc(n)}"${dis}>確定刪除</button><button type="button" class="k" data-skdel="">取消</button>` : `<button type="button" class="k" data-skdel="${esc(n)}"${dis}>刪除</button>`);
-    const st = local ? '只有本機副本' : on ? '啟用中' : '關閉';
+    const st = x.kind === 'local' ? '只有本機副本' : local ? '這頁不動它' : on ? '啟用中' : '關閉';
     return `<div class="hrow api skrow"><span class="hd ${on ? 'hg' : ''}"></span><span class="hn">${esc(n)}<i class="aw">${esc(x.description || '')}</i></span><span class="hv">${esc(st)}</span>${b.length ? `<span class="skb">${b.join('')}</span>` : ''}</div>`;
   }
   function skSay(m) { if (S.sk) S.sk.msg = m; render(); }
@@ -1410,7 +1413,7 @@
   async function skWrite(type, body, done) {
     if (!SK_NAME_RE.test(body.name) || !skFind(body.name) || (S.sk && S.sk.busy)) return;
     S.sk = Object.assign(S.sk, { busy: true, msg: '', del: '' }); render();
-    try { await fingerAct(type, body); S.sk.msg = done; } catch (e) { S.sk.msg = skErr(e); }
+    try { const r = await fingerAct(type, body); const cl = r && r.claude; S.sk.msg = done + (cl === 'not_ours' ? ';Claude 那邊不是 AIB 建的連結,沒動它' : cl === 'local_copy' ? ';Claude 那邊是舊的本機副本,沒動它' : cl === 'link_left' ? ';Claude 的啟用連結沒拿掉,要手動清' : ''); } catch (e) { S.sk.msg = skErr(e); }
     finally { S.sk.busy = false; skLoad(); }
   }
   // Andy 11-27 20:2x:AI 登入改成跟終端機「用量」一樣 —— 每個帳號 5 小時 / 每週用方格條;要重綁就按「重綁」,跳出登入頁,可預設用哪個瀏覽器
@@ -5928,9 +5931,9 @@
   const fpWhen = (v) => { const t = typeof v === 'number' ? v * (v < 1e12 ? 1000 : 1) : Date.parse(String(v || '')); return Number.isFinite(t) ? new Date(t).toLocaleString('zh-TW', { hour12: false }) : v ? String(v) : '(沒帶)'; };
   const FP_WHAT = {
     // Skill 管理(3e53b PRE-READ 1a):卡上寫做什麼 + 名字 + 內文 sha256 前 8(頁面編輯框同一個 8 碼)+ 一句所有 AI 都會照做
-    skill_save: (b) => { const P = (typeof S !== 'undefined' && S.skPend) || {}; return [(P.op === 'new' ? '新增技能 ' : '改寫技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', String(P.sha8 || ''), true], ['', '所有 AI 都會照這份指令做']]]; },
-    skill_toggle: (b) => [(b.on ? '啟用技能 ' : '關閉技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['給', 'Claude'], ['', b.on ? '所有 Claude 席之後都會照這份指令做' : '關掉後 Claude 席不再讀這份指令(它若是守門技能,守門也一起停)']]],
-    skill_delete: (b) => ['刪除技能 ' + String(b.name || ''), [['技能', String(b.name || ''), true], ['', '搬到共用倉外的垃圾桶,可以救回;Claude 的啟用連結一起拿掉']]],
+    skill_save: (b, first) => { const P = (typeof S !== 'undefined' && S.skPend) || {}, a8 = String((first && first.sha8) || ''), h8 = a8 || String(P.sha8 || ''); return [(P.op === 'new' ? '新增技能 ' : '改寫技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', h8, true], ['', a8 && P.sha8 && a8 !== P.sha8 ? '⚠️ 跟頁面上的 ' + P.sha8 + ' 不一樣,按取消' : '所有 AI 都會照這份指令做']]]; },
+    skill_toggle: (b, first) => [(b.on ? '啟用技能 ' : '關閉技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', String((first && first.sha8) || ''), true], ['給', 'Claude'], ['', b.on ? '所有 Claude 席之後都會照這份指令做' : '關掉後 Claude 席不再讀這份指令(它若是守門技能,守門也一起停)']]],
+    skill_delete: (b, first) => ['刪除技能 ' + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', String((first && first.sha8) || ''), true], ['', '搬到共用倉外的垃圾桶,可以救回;Claude 的啟用連結一起拿掉']]],
     // 6770f IFACE-merge r1 §3 / §5:合併 / 還原要本人驗證;卡上印跟系統窗一樣的對照碼(window_sha12)
     merge_run: (b, first) => { const M = typeof S !== 'undefined' && S.add ? S.add.mx : null, P = (M && M.pv) || {}, code = String((first && first.window_sha12) || P.window_sha12 || ''); return ['合併' + (typeof MG_KN !== 'undefined' && M ? MG_KN[M.kind] || '' : ''), [['步驟', String((Array.isArray(P.steps) ? P.steps.length : 0)) + ' 步'], ['對照碼', code, true]]]; },
     merge_undo: (b) => ['整筆還原合併', [['批次', String(b.batch_id || ''), true]]],
