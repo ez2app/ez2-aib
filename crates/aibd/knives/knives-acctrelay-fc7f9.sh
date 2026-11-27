@@ -73,7 +73,9 @@ kc '.skform label[hidden]{display:none}' '.skform label[hidden]{}'
 k 'typeof P.last_relay.at === '\''number'\'' ? P.last_relay.at : Date.parse' 'false ? P.last_relay.at : Date.parse'
 # AR31 接替時間解析不出仍畫
 k 'const lr = Number.isFinite(lrAt) && lrAt > 0 ?' 'const lr = P && P.last_relay ?'
-# AR32 金鑰暫存過期沒白話
-k 'ticket: '\''這次驗證過期或用過了(API Key 只暫留 5 分鐘)' 'ticketx: '\''這次驗證過期或用過了(API Key 只暫留 5 分鐘)'
+# AR32 驗證過期沒白話(刪除 / 改順序也會碰到,用中性字)
+k 'ticket: '\''這次驗證過期或用過了,再按一次'\'',' 'ticketx: '\''這次驗證過期或用過了,再按一次'\'','
 # AR33 重綁鈕看錯 act
 k 'RELOG_NAME[pv] && arHas('\''provider_relogin'\'')) b.push(' 'RELOG_NAME[pv] && arHas('\''acct_add'\'')) b.push('
+# AR34 金鑰暫存過期沒說要再貼
+k 'key_expired: '\''等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加'\'',' 'key_expiredx: '\''等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加'\'','

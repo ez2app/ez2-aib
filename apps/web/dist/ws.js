@@ -1513,7 +1513,7 @@
   const AR_ST = { ok: '可用', limit: '已達上限', relogin: '要重綁', unknown: '量不到' };
   const AR_ERR = { in_use: '有席正在用這組帳號,先收掉那一席再刪', first: '第 1 組是這台原本的登入,不能從這裡刪', order_changed: '帳號剛有變動,順序重新讀過了,再排一次', bad_key: 'API Key 格式不對(前綴或長度)', keychain: '系統鑰匙圈寫不進去,沒有加',
     no_account: '沒有這組帳號(可能剛被刪掉)', plugin_off: '「多帳號接力」外掛關著,先到「外掛」打開', page_only: '只有這台 AIB 的內建頁能改帳號', guard_mismatch: '這組帳號的守門設定跟主設定不同,為了安全不開', not_supported: '這家還不能用 API Key(AIB 量不到金鑰會不會漏給 AI),請用 OAuth 登入',
-    too_many: '每家最多 8 組帳號', ticket: '這次驗證過期或用過了(API Key 只暫留 5 分鐘),要再貼一次 Key 重加', key_expired: '等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加', bad_acct_add: '送出的內容不對,關掉重新加一次', bad_acct_order: '送出的順序不對,重新讀過再排' }; // 6770f IFACE-account-relay r1 另加的三個
+    too_many: '每家最多 8 組帳號', ticket: '這次驗證過期或用過了,再按一次', key_expired: '等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加', bad_acct_add: '送出的內容不對,關掉重新加一次', bad_acct_order: '送出的順序不對,重新讀過再排' }; // 6770f IFACE-account-relay r1 另加的三個
   const arErr = (e) => { const rc = e && ((e.body && e.body.reason) || e.reason || e.code); return AR_ERR[rc] || errText(e); };
   const arHas = (t) => typeof hasAct === 'function' && hasAct(t) === true; // 測試把 AI 登入卡單獨切出來跑時沒有 hasAct = 當舊 aibd
   async function arLoad(force) {
