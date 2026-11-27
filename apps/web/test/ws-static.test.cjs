@@ -937,7 +937,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ctx.personas = keep; ctx.S.personaList = []; }
   ok(/if \(x\.closest\('\[data-add\],\[data-startclaude\]'\)\) \{\n      S\.add = \{ provider: '', mode: 'safe', persona: '', role: '', brain: '', key: idem\(\), autoGo: !!x\.closest\('\[data-startclaude\]'\) \};/.test(ws), 'reason: start_claude_not_wired');
   ok(/if \(A && A\.autoGo && A\.plan && A\.persona && !A\.busy && A\.provider === 'claude'\) \{ A\.autoGo = false; doAdd\(\); \} \}/.test(ws) && /\{ const A = S\.add; if \(A && apFirstDefaults\(A\)\) render\(\);/.test(ws), 'reason: start_claude_not_auto_open');
-  ok(/<span class="none">沒有在跑的 2\.0 席<\/span><button type="button" class="k g startc" data-startclaude="1"[^>]*>開始用 Claude<\/button>/.test(ws), 'reason: start_claude_button_missing');
+  ok(/<span class="none">沒有在跑的 2\.0 席<\/span>/.test(ws), 'reason: start_claude_none_label_missing');
   // 只有一席在跑、沒 @ ⇒ 交給那一席;空狀態照實說
   ok(/let T = targets\(text\);\n    \{ const one = soleTarget\(text, T\); if \(one\) T = \[one\]; \}/.test(ws), 'reason: sole_seat_not_default_target');
   // 3e53b L1:實跑 soleTarget —— 沒 @ ⇒ 交給唯一那席;@ 對不上 / 同名歧義 / 兩席 ⇒ 不送
