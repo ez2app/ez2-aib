@@ -83,3 +83,21 @@ k 'key_expired: '\''等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 
 k 'try { kin.focus(); } catch (er) {' 'try { } catch (er) {'
 # AR36 金鑰過期說兩次要再貼
 k '(rc === '\''key_expired'\'' ? '\'''\'' : '\''(Key 沒留在頁面,要再貼一次)'\'')' ''\''(Key 沒留在頁面,要再貼一次)'\'''
+# AR37 api_key:false 仍出 API Key 選項
+k '${keyOk ? '\''<label>' '${true ? '\''<label>'
+# AR38 api_key:false 仍送出金鑰
+k 'if (!arKeyOk(pv)) { kin.value = '\'''\'';' 'if (false) { kin.value = '\'''\'';'
+# AR39 舊形狀(沒有 api_key 欄)不出 API Key
+k 'return !(P && P.api_key === false); }' 'return !!(P && P.api_key); }'
+# AR40 key_format 沒白話
+k 'key_format: '\''API Key 格式不對' 'key_formatx: '\''API Key 格式不對'
+# AR41 key_store 沒白話
+k 'key_store: '\''系統鑰匙圈存不進去' 'key_storex: '\''系統鑰匙圈存不進去'
+# AR42 key_login_timeout 沒白話
+k 'key_login_timeout: '\''Codex' 'key_login_timeoutx: '\''Codex'
+# AR43 bad_acct_remove 沒白話
+k 'bad_acct_remove: '\''這組帳號' 'bad_acct_removex: '\''這組帳號'
+# AR44 加帳號錯誤表 key_helper 沒白話
+k 'key_helper: '\''這一組 API Key 帳號的席開不了'\'' };' 'key_helperx: '\''這一組 API Key 帳號的席開不了'\'' };'
+# AR45 開席 key_helper 沒白話
+k 'if (e.code === '\''key_helper'\'') return' 'if (e.code === '\''key_helperx'\'') return'

@@ -459,6 +459,10 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   }
 
   ok(/function errText\(e\) \{ return \(typeof fpSay === 'function' \? fpSay : \(t\) => t\)\(errText0\(e\)\); \}/.test(ws), 'reason: err_text_not_platform_words');
+  { // 6770f IFACE r4:開席碰到這一組 API Key 帳號接不上取金鑰的方式 ⇒ 409 key_helper,要有白話(不是「沒送出:key_helper」)
+    const i0 = ws.indexOf('  function errText0(e) {'), i1 = ws.indexOf('\n  }\n', i0); const cx = { gateWhy: () => '', ownerWhy: () => '', inPreview: () => false, PV_CARRIED: '' }; vm.createContext(cx);
+    vm.runInContext(ws.slice(i0, i1 + 4) + '\nthis.f = errText0;', cx); const w = cx.f({ code: 'key_helper', status: 409 });
+    ok(i0 > 0 && /^這一組 API Key 帳號的席開不了/.test(w) && cx.f({ code: 'nope_x' }) === '沒送出:nope_x', 'reason: seat_open_key_helper_words ' + w); }
   ok(/const rgWhy = \(e\) => \{ const c = rgCode\(e\); return \(typeof fpSay === 'function' \? fpSay : \(t\) => t\)\(RG_WHY\[c\]/.test(ws) && /const repoWhy = \(e\) => \{ const rs = [^\n]*return \(typeof fpSay === 'function' \? fpSay : \(t\) => t\)\(gateWhy\(e\)/.test(ws) && /return \(typeof fpSay === 'function' \? fpSay : \(t\) => t\)\(\(typeof rs === 'string' && Object\.prototype\.hasOwnProperty\.call\(RELOG_WHY, rs\)/.test(ws), 'reason: why_helpers_not_platform_words');
   const c = ws.indexOf('  const REG_ADD_OPEN = '), d = ws.indexOf('  async function regAdd() {');
   ok(c > 0 && d > c, 'reason: reg_add_slice');
@@ -2873,7 +2877,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     fingerAct: async (t, body, wait, extra) => { calls.push(['finger:' + t, JSON.parse(JSON.stringify(body))]); if (extra) extra({ ticket: 't1' }); calls.push(['resend:' + t, JSON.parse(JSON.stringify(body))]); if (c.fail) throw c.fail; return c.fres || { done: true }; },
     document: { getElementById: (id) => (id === 'ardlg' ? c.dlg || null : null), createElement: () => (c.dlg = mkDlg()), body: { appendChild: () => {} } } };
   vm.createContext(c);
-  vm.runInContext(ws.slice(a, b) + '\nthis.arHtml = arHtml; this.arLoad = arLoad; this.arMove = arMove; this.arWrite = arWrite; this.arDlg = arDlg; this.arAdd = arAdd; this.arFind = arFind;', c);
+  vm.runInContext(ws.slice(a, b) + '\nthis.arHtml = arHtml; this.arLoad = arLoad; this.arMove = arMove; this.arWrite = arWrite; this.arDlg = arDlg; this.arAdd = arAdd; this.arFind = arFind; this.arErr = arErr;', c);
   c.acts = ['other']; c.S.ar = undefined; ok(c.arHtml('claude') === '', 'reason: ar_old_aibd_shows');
   const iso = (m) => new Date(Date.now() - m * 60000).toISOString(), soon = Math.floor(Date.now() / 1000) + 5400;
   const P = { provider: 'claude', all_full: false, accounts: [
@@ -2925,6 +2929,10 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(d.e('key').value === '' && !d.open && c.S.ar.msg.claude === '已加入 第二 組(API Key …WXYZ)' && !JSON.stringify(c.S).includes(KEY) && c.S.arPend === null, 'reason: ar_key_left_in_page');
     c.arDlg('claude'); d.pick('api_key'); d.e('label').value = 'x'; d.e('key').value = KEY; c.fail = Object.assign(new Error('x'), { body: { reason: 'bad_key' } }); await c.arAdd(); c.fail = null;
     ok(/格式不對/.test(d.e('archk').textContent) && /要再貼一次/.test(d.e('archk').textContent) && d.e('key').value === '' && !JSON.stringify(c.S).includes(KEY), 'reason: ar_key_kept_after_error');
+    { const P0 = c.S.ar.d.providers.find((p) => p.provider === 'claude'); P0.api_key = false; c.arDlg('claude'); ok(!/value="api_key"/.test(d.html) && /value="oauth"/.test(d.html), 'reason: ar_key_option_shown_when_off');
+      d.pick('api_key'); d.e('label').value = 'x'; d.e('key').value = KEY; const n0 = calls.length; await c.arAdd(); ok(calls.length === n0 && d.e('key').value === '' && /還不能用 API Key/.test(d.e('archk').textContent), 'reason: ar_key_sent_when_off');
+      P0.api_key = true; c.arDlg('claude'); ok(/value="api_key"/.test(d.html), 'reason: ar_key_option_hidden_when_on'); delete P0.api_key; c.arDlg('claude'); ok(/value="api_key"/.test(d.html), 'reason: ar_key_option_hidden_old_shape'); }
+    for (const [rc, w] of [['key_format', 'sk-ant-'], ['key_store', '鑰匙圈存不進去'], ['key_login_timeout', '60 秒'], ['bad_acct_remove', '代號不對'], ['key_helper', '席開不了']]) ok(c.arErr({ body: { reason: rc } }).includes(w), 'reason: ar_err_words ' + rc);
     c.arDlg('claude'); d.pick('api_key'); d.e('label').value = 'x'; d.e('key').value = KEY; let foc = 0; d.e('key').focus = () => { foc++; }; c.fail = Object.assign(new Error('x'), { status: 409, body: { reason: 'key_expired' } }); await c.arAdd(); c.fail = null;
     ok(d.open && d.e('archk').textContent === '等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加' && foc === 1 && d.e('key').value === '', 'reason: ar_key_expired_back_to_box ' + d.e('archk').textContent);
     // OAuth:走重綁那條(acct_add)

@@ -1513,7 +1513,8 @@
   const AR_ST = { ok: '可用', limit: '已達上限', relogin: '要重綁', unknown: '量不到' };
   const AR_ERR = { in_use: '有席正在用這組帳號,先收掉那一席再刪', first: '第 1 組是這台原本的登入,不能從這裡刪', order_changed: '帳號剛有變動,順序重新讀過了,再排一次', bad_key: 'API Key 格式不對(前綴或長度)', keychain: '系統鑰匙圈寫不進去,沒有加',
     no_account: '沒有這組帳號(可能剛被刪掉)', plugin_off: '「多帳號接力」外掛關著,先到「外掛」打開', page_only: '只有這台 AIB 的內建頁能改帳號', guard_mismatch: '這組帳號的守門設定跟主設定不同,為了安全不開', not_supported: '這家還不能用 API Key(AIB 量不到金鑰會不會漏給 AI),請用 OAuth 登入',
-    too_many: '每家最多 8 組帳號', ticket: '這次驗證過期或用過了,再按一次', key_expired: '等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加', bad_acct_add: '送出的內容不對,關掉重新加一次', bad_acct_order: '送出的順序不對,重新讀過再排' }; // 6770f IFACE-account-relay r1 另加的三個
+    too_many: '每家最多 8 組帳號', ticket: '這次驗證過期或用過了,再按一次', key_expired: '等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加', bad_acct_add: '送出的內容不對,關掉重新加一次', bad_acct_order: '送出的順序不對,重新讀過再排',
+    key_format: 'API Key 格式不對(Claude 要 sk-ant- 開頭,長度 20–300)', key_store: '系統鑰匙圈存不進去,沒有加(帳號夾也一併刪了)', key_login_timeout: 'Codex 登入 API Key 60 秒沒結束,沒有加', bad_acct_remove: '這組帳號的代號不對,重新讀過再刪', provider_not_supported: '這家還不能加第 2 組帳號', key_helper: '這一組 API Key 帳號的席開不了' }; // 6770f IFACE r3 / r4 // 6770f IFACE-account-relay r1 另加的三個
   const arErr = (e) => { const rc = e && ((e.body && e.body.reason) || e.reason || e.code); return AR_ERR[rc] || errText(e); };
   const arHas = (t) => typeof hasAct === 'function' && hasAct(t) === true; // 測試把 AI 登入卡單獨切出來跑時沒有 hasAct = 當舊 aibd
   async function arLoad(force) {
@@ -1570,11 +1571,13 @@
       d.addEventListener('cancel', (e) => { if (S.ar && S.ar.busy) e.preventDefault(); else arKeyWipe(d); });
     }
     d.dataset.pv = pv;
-    d.innerHTML = `<div class="dw"><div class="dh"><div class="dh1"><span class="kid">🔑</span><span data-art></span><button type="button" class="x" data-arx="1" aria-label="關閉">✕</button></div></div><div class="db skform"><div class="armeth"><label><input class="skin" type="radio" name="arm" value="oauth" data-arm checked> OAuth 登入(開瀏覽器,照重綁流程)</label><label><input class="skin" type="radio" name="arm" value="api_key" data-arm> API Key</label></div><label>名稱(只給你自己看)<input class="skin" data-arf="label" maxlength="40" autocomplete="off" spellcheck="false" placeholder="例:公司帳號"></label><label data-arkeyrow hidden>API Key(只送一次,頁面不留,之後只顯示末 4 碼)<input class="skin" type="password" data-arf="key" autocomplete="off" spellcheck="false"></label><div class="sknote">加入後,用到上限時新開的席會改用下一組;請確認各家服務條款是否允許多帳號</div><div class="skchk" data-archk></div><div class="skfoot"><span class="sksha"></span><button type="button" class="k g" data-argo="1">加入(要本人驗證)</button></div></div></div>`;
+    const keyOk = arKeyOk(pv); // 6770f IFACE r4:每家 api_key:bool(false = 這家不收 API Key,不出這個選項)
+    d.innerHTML = `<div class="dw"><div class="dh"><div class="dh1"><span class="kid">🔑</span><span data-art></span><button type="button" class="x" data-arx="1" aria-label="關閉">✕</button></div></div><div class="db skform"><div class="armeth"><label><input class="skin" type="radio" name="arm" value="oauth" data-arm checked> OAuth 登入(開瀏覽器,照重綁流程)</label>${keyOk ? '<label><input class="skin" type="radio" name="arm" value="api_key" data-arm> API Key</label>' : ''}</div><label>名稱(只給你自己看)<input class="skin" data-arf="label" maxlength="40" autocomplete="off" spellcheck="false" placeholder="例:公司帳號"></label><label data-arkeyrow hidden>API Key(只送一次,頁面不留,之後只顯示末 4 碼)<input class="skin" type="password" data-arf="key" autocomplete="off" spellcheck="false"></label><div class="sknote">加入後,用到上限時新開的席會改用下一組;請確認各家服務條款是否允許多帳號</div><div class="skchk" data-archk></div><div class="skfoot"><span class="sksha"></span><button type="button" class="k g" data-argo="1">加入(要本人驗證)</button></div></div></div>`;
     d.querySelector('[data-art]').textContent = '加 ' + (AR_NAME[pv] || pv) + ' 帳號';
     if (!d.open) d.showModal();
     arDlgPaint(d);
   }
+  function arKeyOk(pv) { const P = arAccts(pv).P; return !(P && P.api_key === false); }
   function arDlgMeth(d) { const c = [...d.querySelectorAll('[data-arm]')].find((x) => x.checked); return c ? c.value : 'oauth'; }
   function arDlgPaint(d) { const k = d.querySelector('[data-arkeyrow]'); if (k) k.hidden = arDlgMeth(d) !== 'api_key'; if (arDlgMeth(d) !== 'api_key') arKeyWipe(d); }
   function arKeyWipe(d) { const k = d && d.querySelector('[data-arf="key"]'); if (k) k.value = ''; }
@@ -1587,7 +1590,8 @@
       if (!RELOG_NAME[pv]) { chk.textContent = (AR_NAME[pv] || pv) + ' 還不能從這裡登入,請用 API Key 或開席登入'; return; }
       d.close(); S.relogCall = { type: 'acct_add', body: { provider: pv, label, method: 'oauth' }, label }; return relogin(pv);
     }
-    const kin = d.querySelector('[data-arf="key"]'); let key = String(kin.value || '').trim();
+    const kin = d.querySelector('[data-arf="key"]'); if (!arKeyOk(pv)) { kin.value = ''; chk.textContent = (AR_NAME[pv] || pv) + ' 這一版還不能用 API Key,請用 OAuth 登入'; return; }
+    let key = String(kin.value || '').trim();
     if (!/^\S{20,300}$/.test(key)) { chk.textContent = 'API Key 看起來不對(不能有空白,長度 20–300)'; return; }
     kin.value = ''; // 框裡不留;送出物件拿到 202 就刪掉 key
     const body = { provider: pv, label, method: 'api_key', key }; key = '';
@@ -8280,6 +8284,7 @@
     // S89-pair-carry:換版延續來的配對只能讀、只能對安全模式的席送字(519d0 r16 裁定 3,b4297 eb0bf164)
     if (e.code === 'carried_pair_read_and_safe_only') return inPreview() ? PV_CARRIED : '這個配對是換版前延續來的,只能看和對安全模式的席送字;要開席或改指派請重新配對';
     if (e.code === 'carried_pair_safe_seats_only') return inPreview() ? PV_CARRIED : '這個配對是換版前延續來的,只能對安全模式的席送字;要對這一席說話請重新配對';
+    if (e.code === 'key_helper') return '這一組 API Key 帳號的席開不了(AIB 沒辦法幫它接上取金鑰的方式);先換另一組帳號開,或到 AI 登入卡刪掉這組重加'; // 6770f IFACE r4 開席 409
     if (e.code === 'seat_not_running') return '這一席沒在跑';
     if (e.code === 'seat_queued') return '這一席還在排隊等開,開了才收得到';
     if (e.code === 'seat_mode_takes_no_input' || e.code === 'seat_takes_no_input') return '這一席的模式不收輸入';
