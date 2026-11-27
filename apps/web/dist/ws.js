@@ -7494,7 +7494,7 @@
       const card = an.dataset.answer, inp = (an.closest('.ans') || el).querySelector('[data-ansfor]');
       return answer(an.dataset.aseat, card, inp ? inp.value.trim() : '');
     }
-    if (x.closest('[data-pvupd]')) { try { await act('preview_update', { idempotency_key: idem() }); } catch (er) { /* 能看階段:aibd 還沒有 */ } S.pvNew = ''; S.pvNewAt = 0; say('更新中,席與對話會保留'); return render(); }
+    if (x.closest('[data-pvupd]')) { let r = null; try { r = await act('preview_update', { idempotency_key: idem() }); } catch (er) { /* 能看階段:aibd 還沒有 */ } if (r && r.done === false) { say('換版由正式區統一執行（請在正式區預覽清單點「重啟」，或等預覽無席執行時自動換）；先重新整理本頁'); render(); setTimeout(() => location.reload(), 600); return; } S.pvNew = ''; S.pvNewVerAt = ''; S.pvNewAt = 0; say('更新中,席與對話會保留'); render(); setTimeout(() => location.reload(), 1200); return; }
     if (x.closest('[data-pvlist]')) { await loadPreviews(); return pvListDlg(); }
     const cbt = x.closest('[data-cinbtog]'); if (cbt) { const id = cbt.dataset.cinbtog; S.cinbOpen = S.cinbOpen || {}; S.cinbOpen[id] = !S.cinbOpen[id]; return render(); }
     const cba = x.closest('[data-cinbans]'); if (cba) { const m = cinbFind(cba.dataset.cinbans); if (!m) return; S.cinbAns = { seat: S.mode, id: m.id, from: m.from_seat, tid: m.thread_id || null, who: /^human:/.test(String(m.from_seat || '')) ? '你' : '@' + seatName(seatById(cinbId(m.from_seat)) || { seat_id: cinbId(m.from_seat) }), line: String(m.first_line || ''), demo: !!m.demo }; render(); const i = document.getElementById('inp'); if (i) i.focus(); return; }
