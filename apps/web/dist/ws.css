@@ -1853,3 +1853,12 @@ label.rvr{cursor:pointer}
 .fcard .thh.tsset{margin-top:10px;padding-top:8px;border-top:1px solid var(--line2)}
 .fcard .thh.tsset b{font-size:13px;color:var(--dim)}
 .ach .acsel{background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 4px;font:inherit;font-size:12px;max-width:110px}
+/* Andy 21:3x:每家可收合、預設收合;收合時標題列帶百分比摘要 */
+.ach .acx{background:none;border:0;color:var(--dim);padding:0 2px;font-size:12px;cursor:pointer;min-width:18px}
+.acc:not(.open) .ach{margin-bottom:0}
+.acc .acsum{display:flex;gap:4px 10px;flex-wrap:wrap;padding:4px 0 0 26px}
+.acc .acq{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+.acc .acq.full{color:var(--red)}
+.ach .acs{white-space:nowrap}
+.ach .acbtn{flex-wrap:nowrap}
+.acc .acq.st{opacity:.6}
