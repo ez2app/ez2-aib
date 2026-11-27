@@ -368,6 +368,23 @@ pub static SEAT_TICK: Timer = Timer::resident(
     "only while <data>/seat_ticks.json lists a seat: type each listed seat its sentence when its period (5 min to 1 day) has passed, between turns only (ORDER-webonly-today 7, a9136 11-20)",
 );
 
+/// account-relay (6770f IFACE r1; 3e53b PRE-READ-multi-account §4): a seat at its limit goes on
+/// with the next account once its handoff is read back.
+pub static ACCOUNT_RELAY: Timer = Timer::resident(
+    "account.relay",
+    secs(30),
+    "only while the account-relay plugin is on and a seat waits at its limit: relay each waiting seat whose handoff reads back, not in a turn, at most once in ten minutes (6770f IFACE-account-relay r1)",
+);
+
+/// account-relay N2 (3e53b REVIEW-acctrelay-6770f-28fb5682): `codex login --with-api-key`
+/// that hangs is killed.
+pub static ACCOUNT_KEY_LOGIN: Timer = Timer::operation(
+    "account.key_login",
+    ms(200),
+    secs(61),
+    "only while acct_add logs an API key in (codex login --with-api-key, key on stdin): re-check the child until it exits, kill it at 60 s and delete the new account folder (6770f account-relay N2)",
+);
+
 /// N-webonly 第 4 件 (7ebca 11-20): a receipt ends without a page open.
 pub static RECEIPT_POLL: Timer = Timer::resident(
     "receipt.poll",
@@ -433,6 +450,7 @@ pub static ALL: &[&Timer] = &[
     &DRIVE_ACT_OUT_WAIT,
     &SEAT_INPUT_WRITE_WAIT,
     &HOSTS_PROBE_WAIT,
+    &ACCOUNT_KEY_LOGIN,
     &GH_VIEW_WAIT,
     &REPO_PUSH_WAIT,
     &PREVIEW_PORT_WAIT,
@@ -444,6 +462,7 @@ pub static ALL: &[&Timer] = &[
     &PROVIDER_FETCH_WAIT,
     &DM_MIRROR,
     &SEAT_TICK,
+    &ACCOUNT_RELAY,
     &RECEIPT_POLL,
     &RECEIPT_OWNER_WAIT,
     &RECEIPT_LINK_WAIT,

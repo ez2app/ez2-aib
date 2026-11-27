@@ -124,6 +124,7 @@ extern "C" {
     static kSecAttrAccessible: CFTypeRef;
     fn SecItemAdd(attributes: CFTypeRef, result: *mut CFTypeRef) -> i32;
     fn SecItemUpdate(query: CFTypeRef, attributes: CFTypeRef) -> i32;
+    fn SecItemDelete(query: CFTypeRef) -> i32;
     fn SecAccessControlCreateWithFlags(
         alloc: CFTypeRef,
         protection: CFTypeRef,
@@ -981,6 +982,29 @@ pub fn password_store(service: &str, account: &str, value: &[u8]) -> Result<(), 
                 e => Err(e),
             }
         }
+        e => Err(e),
+    }
+}
+
+/// K4 (6770f IFACE-account-relay r0; 3e53b PRE-READ-multi-account M2): deletes the generic
+/// password `service` / `account`; none there is not an error. An error is the `OSStatus` (0
+/// when the query could not be built).
+pub fn password_delete(service: &str, account: &str) -> Result<(), i32> {
+    let (s, a) = (cf_string(service).ok_or(0)?, cf_string(account).ok_or(0)?);
+    let q = new_dict();
+    if q.is_null() {
+        return Err(0);
+    }
+    set(
+        &q,
+        k(&raw const kSecClass),
+        k(&raw const kSecClassGenericPassword),
+    );
+    set(&q, k(&raw const kSecAttrService), s.ptr());
+    set(&q, k(&raw const kSecAttrAccount), a.ptr());
+    // SAFETY: `q` is a live dictionary of live CF objects.
+    match unsafe { SecItemDelete(q.ptr()) } {
+        0 | ITEM_NOT_FOUND => Ok(()),
         e => Err(e),
     }
 }

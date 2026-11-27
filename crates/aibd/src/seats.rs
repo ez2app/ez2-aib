@@ -1767,6 +1767,18 @@ pub async fn page_open(
     {
         return not_logged_in(&req.provider);
     }
+    // account-relay (6770f IFACE r1): every account of the family at its limit opens no seat
+    if let Some(until) = crate::account_relay::all_full(&req.provider) {
+        let body = serde_json::json!({
+            "code": "accounts_all_limited",
+            "reason": "accounts_all_limited",
+            "provider": req.provider,
+            "until": until,
+            "message": "every account of this brand is at its limit; no seat was made",
+            "request_id": crate::guard::request_id(),
+        });
+        return (StatusCode::CONFLICT, Json(body)).into_response();
+    }
     // 08de5 11-26 (3e53b 15:29, ebab8 15:31): a brand aibd cannot start over pipes is refused
     // here, before repo_tree or any ask, so the page never shows a fingerprint window (nor
     // leaves a tree) for an open check_open refuses anyway; check_open still says it for the
@@ -2726,6 +2738,8 @@ async fn open_checked(
                     _ => return internal(),
                 }
             }
+            // account-relay: the account this seat uses, written before it starts (none = first)
+            let _ = crate::account_relay::assign(&seat_id, &req.provider);
             match start_session(&st, &seat_id, &card, argv, &cwd, &req.mode).await {
                 Ok(session) => response["session"] = session,
                 Err(e) => response["session_error"] = e,
@@ -2917,6 +2931,16 @@ pub(crate) async fn start_session(
         .collect();
     req.env = seat_env(seat_id, card);
     req.env.extend(own_home);
+    // account-relay (3e53b PRE-READ-multi-account M1): a seat of a second account gets that
+    // account's folder, only when its guard files are the first account's; never a key (M2)
+    match crate::account_relay::seat_env(seat_id) {
+        Ok(Some(kv)) => req.env.push(kv),
+        Ok(None) => {}
+        Err(why) => {
+            return Err(serde_json::json!({"code": why, "reason": why,
+                "message": "主設定改過或帳號夾不對,這一組帳號的席不開(重新連一次帳號夾)"}));
+        }
+    }
     let mut repo_note: Option<String> = None;
     if mode == "work" {
         req.env

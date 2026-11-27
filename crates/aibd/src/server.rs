@@ -470,6 +470,8 @@ pub async fn run(
     crate::work_audit::start(state.clone());
     // ORDER-webonly-today 7: the timed sentences the page set, if any
     crate::seat_tick::ensure_started(state.clone());
+    // account-relay: seats that wait at their limit are relayed (none waiting: no thread)
+    crate::account_relay::ensure_started(Some(state.clone()));
     // N-webonly 第 4 件: receipts that were under way when aibd stopped are fetched again
     // ... and the runner behind them, only with AIBD_RECEIPT_RUN=1 (b4297's half; without a
     // link it still refuses every request)

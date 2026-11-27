@@ -115,7 +115,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 33] = [
+pub const ACTIONS: [(&str, &str); 36] = [
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
     (crate::repos::OP_OPEN, "開能改程式的席(帶倉)"),
@@ -167,6 +167,12 @@ pub const ACTIONS: [(&str, &str); 33] = [
         "清理空間:把勾選的舊版與快取搬進垃圾桶",
     ),
     (crate::disk_clean::OP_EMPTY, "立刻清空 AIB 垃圾桶"),
+    (crate::account_relay::OP_ADD, "加入一組 AI 帳號(多帳號接力)"),
+    (
+        crate::account_relay::OP_REMOVE,
+        "刪除一組 AI 帳號(連登入一起刪)",
+    ),
+    (crate::account_relay::OP_ORDER, "改 AI 帳號的接力順序"),
 ];
 
 /// An operation's name in the window; one the table does not have is shown as it is.
@@ -590,6 +596,11 @@ pub const WIRED: &[&str] = &[
     // disk-clean: the listed entries moved into AIB's trash; the trash emptied now (3e53b PRE-READ r1 C)
     crate::disk_clean::OP_APPLY,
     crate::disk_clean::OP_EMPTY,
+    // account-relay: an account added, removed, the order changed (6770f IFACE r1; 3e53b
+    // PRE-READ-multi-account §3: relaying between added accounts asks nothing)
+    crate::account_relay::OP_ADD,
+    crate::account_relay::OP_REMOVE,
+    crate::account_relay::OP_ORDER,
 ];
 
 /// How long a ticket lives: the owner answers and the page resends within it.

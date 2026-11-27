@@ -25,7 +25,8 @@ pub const PLATFORMS: [&str; 2] = ["macos", "windows"];
 
 /// The permission words this AIB knows how to say in words. A word not in it is shown as
 /// "unknown", and the plugin is still listed (3e53b PRE-READ A).
-pub const PERMISSIONS: [&str; 3] = [
+pub const PERMISSIONS: [&str; 4] = [
+    "accounts.relay",
     "processes.priority",
     "files.delete.listed",
     "seats.close.idle",

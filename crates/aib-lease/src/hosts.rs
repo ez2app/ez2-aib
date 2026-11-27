@@ -107,6 +107,8 @@ pub struct HostView {
     pub run_id: Option<String>,
     pub queue_len: usize,
     pub queue_first: Option<String>,
+    /// Every queued owner, in order (6770f account-relay: a seat waiting for a machine is busy).
+    pub queue_owners: Vec<String>,
     /// Why offline / unreadable, short.
     pub why: Option<String>,
     /// Performance cores (`hw.perflevel0.physicalcpu`), else all cores (`hw.ncpu`).
@@ -212,6 +214,7 @@ pub fn view(name: &str, rc: Option<i32>, stdout: &str) -> HostView {
         run_id: None,
         queue_len: 0,
         queue_first: None,
+        queue_owners: Vec::new(),
         why: None,
         cores: None,
         load1: None,
@@ -242,6 +245,9 @@ pub fn view(name: &str, rc: Option<i32>, stdout: &str) -> HostView {
     let q = d.get("queue").and_then(Value::as_array);
     v.queue_len = q.map_or(0, Vec::len);
     v.queue_first = q.and_then(|q| q.first()).and_then(|e| s(e, "owner"));
+    v.queue_owners = q.map_or_else(Vec::new, |q| {
+        q.iter().filter_map(|e| s(e, "owner")).collect()
+    });
     v.state = match (rc, st) {
         (Some(3), _) | (_, Some("unreadable")) => State::Unreadable,
         (Some(4), Some("held")) => State::Busy,

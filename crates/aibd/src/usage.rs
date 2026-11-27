@@ -269,6 +269,8 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
             .as_ref()
             .and_then(quota_of);
         if let Some((brand, mut q)) = limit {
+            // account-relay: an account at its limit is skipped by new seats (6770f IFACE r1)
+            crate::account_relay::saw_quota(row.seat_id.as_deref(), brand, &q);
             // f163c a15page pre: Unix seconds, as resets_at (the page reads both as numbers)
             q["seen_at"] = json!(seen_secs());
             quotas().insert(brand, q);
