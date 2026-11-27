@@ -168,17 +168,20 @@
   // 席的輸出:每一行是 Claude Code stream-json 的一筆;只往後讀(after = next)
   async function loadOut(seatId) {
     const se = lastSession(seatId);
-    if (!se) return;
+    if (!se) return false;
     const id = se.id || se.session_id;
     const o = S.out[id] || (S.out[id] = { items: [], next: 0 });
+    let added = 0;
     for (let i = 0; i < 6; i++) {
       const r = await get('/api/v1/sessions/' + encodeURIComponent(id) + '/output?after=' + o.next + '&limit=500');
       const L = r.output || [];
       o.items.push(...L);
+      added += L.length;
       if (o.items.length > 4000) o.items.splice(0, o.items.length - 4000);
       o.next = r.next != null ? r.next : o.next;
       if (L.length < 500) break;
     }
+    return added > 0;
   }
   const threadId = (a, b) => [a, b].sort().join('~');
   // 今晚派工(519d0 ORDER-overnight):席在項目對話裡彼此 @ 的話(a9136 thread_send 工具)也要在首頁的共同對話看得到。
@@ -2964,7 +2967,12 @@
     for (const se of S.sessions || []) if (se.state === 'running' && se.seat_id && !last.has(se.seat_id)) last.set(se.seat_id, '9');
     return [...last.entries()].filter(([id]) => lastSession(id)).sort((a, b) => b[1].localeCompare(a[1])).slice(0, 4).map(([id]) => id);
   }
-  async function loadWorkOut() { await Promise.all(workSeats().map((id) => loadOut(id).catch(() => null))); }
+  async function loadWorkOut() {
+    const ids = [...new Set(workSeats().concat(Object.keys(S.wait || {})))];
+    if (!ids.length) return false;
+    const res = await Promise.all(ids.map((id) => loadOut(id).catch(() => false)));
+    return res.some(Boolean);
+  }
   const TEST_RE = /(^|[\s;&|(])(node\s+--test|npm\s+(run\s+)?test|npx\s+jest|cargo\s+test|pytest|aib\s+test)\b/;
   const TEST_PASS_RE = /(^|\n)\s*(ℹ|#)\s*fail\s+0\b|test result: ok\b|\b\d+ passed\b(?![^\n]*\b[1-9]\d* failed)/;
   const TEST_FAIL_RE = /(^|\n)\s*(#\s*fail\s+[1-9]|not ok\b)|\b[1-9]\d* (failed|failing)\b|test result: FAILED/;
@@ -3052,6 +3060,73 @@
     return { what, base: V ? V.at : Date.parse(T.since), run };
   }
   const median = (a) => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.floor((b.length - 1) / 2)] : 0; };
+  function runStream(id, baseMs) {
+    const se = lastSession(id), o = se && S.out && S.out[se.id || se.session_id];
+    const items = o && o.items ? o.items : [];
+    const lines = [], byId = new Map();
+    let buf = '', lastAt = 0, hasErr = false;
+    const flushBuf = (at) => {
+      const s = buf.trim(); if (!s) return;
+      const last = s.split(/\n+/).map((x) => x.trim()).filter(Boolean).pop();
+      if (last) lines.push({ cls: '', txt: last.slice(0, 140), at });
+      buf = '';
+    };
+    const cut = (baseMs || 0) - 2000;
+    for (const it of items) {
+      if (it.type !== 'session.output') continue;
+      const tMs = Date.parse(it.occurred_at || '') || 0;
+      if (cut > 0 && tMs && tMs < cut) continue;
+      const p = it.payload || {}; if (typeof p.line !== 'string') continue;
+      lastAt = Math.max(lastAt, tMs);
+      if (p.stream === 'stderr') {
+        const s = p.line.trim();
+        if (s) { flushBuf(it.occurred_at); hasErr = true; lines.push({ cls: 'err', txt: s.slice(0, 160), at: it.occurred_at }); }
+        continue;
+      }
+      let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; }
+      if (!j) { const s = p.line.trim(); if (s) lines.push({ cls: '', txt: s.slice(0, 140), at: it.occurred_at }); continue; }
+      if (j.type === 'stream_event' && j.event && j.event.delta && typeof j.event.delta.text === 'string') {
+        buf += j.event.delta.text;
+        continue;
+      }
+      if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
+        buf = '';
+        for (const c of j.message.content) {
+          if (!c) continue;
+          if (c.type === 'text' && typeof c.text === 'string') {
+            const last = c.text.split(/\n+/).map((x) => x.trim()).filter(Boolean).pop();
+            if (last) lines.push({ cls: '', txt: last.slice(0, 140), at: it.occurred_at });
+          } else if (c.type === 'thinking' && typeof c.thinking === 'string') {
+            const last = c.thinking.split(/\n+/).map((x) => x.trim()).filter(Boolean).pop();
+            if (last) lines.push({ cls: 'thk', txt: '思考: ' + last.slice(0, 130), at: it.occurred_at });
+          } else if (c.type === 'tool_use') {
+            const item = { cls: '', txt: '▸ ' + DOING(c), at: it.occurred_at };
+            lines.push(item); if (c.id) byId.set(c.id, item);
+          }
+        }
+        continue;
+      }
+      if (j.type === 'user' && j.message && Array.isArray(j.message.content)) {
+        for (const c of j.message.content) {
+          if (!c || c.type !== 'tool_result') continue;
+          const prev = c.tool_use_id && byId.get(c.tool_use_id);
+          if (prev) { prev.txt = (c.is_error ? '✕ ' : '✓ ') + prev.txt.replace(/^▸\s*/, ''); prev.cls = c.is_error ? 'err' : 'ok'; }
+          if (c.is_error) { hasErr = true; const rt = resText(c).trim().split('\n')[0]; if (rt) lines.push({ cls: 'err', txt: rt.slice(0, 150), at: it.occurred_at }); }
+        }
+        continue;
+      }
+      if (j.error || (j.is_error && j.result)) {
+        hasErr = true;
+        const em = (j.error && j.error.message) || j.result || j.message || p.line;
+        lines.push({ cls: 'err', txt: String(em).slice(0, 160), at: it.occurred_at });
+      } else if (/limit|401|unauth|rate_limit/i.test(p.line) && j.type !== 'rate_limit_event') {
+        hasErr = true;
+        lines.push({ cls: 'err', txt: p.line.slice(0, 150), at: it.occurred_at });
+      }
+    }
+    flushBuf('');
+    return { lines: lines.slice(-3), lastAt, hasErr };
+  }
   function waitRow(id, shared) {
     const P = waitPhase(id); if (!P) return null;
     const s = seatById(id) || { seat_id: id, provider: 'claude' };
@@ -3059,10 +3134,16 @@
     const L = S.lat[id] || [], med = L.length >= 3 ? median(L) : 0, el = Date.now() - P.base;
     const usual = med ? `<small class="wusual${el > 3 * med ? ' slow' : ''}" title="最近 ${L.length} 次從送出到它開始">通常 ${Math.max(1, Math.round(med / 1000))} 秒</small>` : '';
     const iso = new Date(P.base).toISOString();
-    const head = stl && stl.none ? stallHtml(id, stl) : `<span class="spn"></span> ${esc(P.what)} · <b data-since="${esc(iso)}">${esc(durS(el))}</b>${usual}${stl ? ' ' + stallHtml(id, stl) : ''}`;
+    const strm = runStream(id, P.base);
+    const outAge = strm.lastAt ? Math.max(0, Math.round((Date.now() - strm.lastAt) / 1000)) : -1;
+    const fresh = outAge >= 0
+      ? `<span class="runl-fresh ${outAge <= 15 ? 'live' : outAge >= 45 ? 'warn' : ''}">${outAge <= 2 ? '剛剛有輸出' : outAge + ' 秒前有輸出'}</span>`
+      : (el >= 25000 ? '<span class="runl-fresh warn">尚無輸出</span>' : '');
+    const head = stl && stl.none ? stallHtml(id, stl) : `<span class="spn"></span> ${esc(P.what)} · <b data-since="${esc(iso)}">${esc(durS(el))}</b>${fresh}${usual}${stl ? ' ' + stallHtml(id, stl) : ''}`;
     const se = lastSession(id), sid = se && (se.id || se.session_id);
     const stop = sid && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="k wstop" data-stop="${esc(sid)}">${S.stopArm === sid ? '再按一次停止' : '先停手'}</button>` : '';
-    return { t: shared ? '\uffff' + id : '\uffff', h: `<div class="msg runl${stl && stl.none ? ' stall' : ''}" data-stall="${stl ? (stl.none ? 'none' : 'quiet') : ''}"><div class="who">${logo(s, 'sm')}</div><div class="body">${head}</div>${stop}${shared ? `<button type="button" class="wsum" data-openseat="${esc(id)}"><b>看這一席 ›</b></button>` : ''}</div>` };
+    const cli = strm.lines.length ? `<div class="runl-cli${strm.hasErr ? ' has-err' : ''}">${strm.lines.map((ln) => `<div class="runl-ln ${ln.cls}">${esc(ln.txt)}</div>`).join('')}</div>` : '';
+    return { t: shared ? '\uffff' + id : '\uffff', run: true, h: `<div class="msg runl${stl && stl.none ? ' stall' : ''}" data-stall="${stl ? (stl.none ? 'none' : 'quiet') : ''}"><div class="who">${logo(s, 'sm')}</div><div class="body">${head}</div>${stop}${shared ? `<button type="button" class="wsum" data-openseat="${esc(id)}"><b>看這一席 ›</b></button>` : ''}${cli}</div>` };
   }
   // 單席窗:自己直接送的話(aibd 的輸出裡沒有),送出當下就放進時間軸
   function saidRows(id) {
@@ -3094,11 +3175,12 @@
       return `<div class="msg ${open ? '' : 'fold '}${o.cls || ''}"${o.pid ? ` data-pid="${esc(o.pid)}"` : ''} data-mkey="${esc(o.key)}">${o.pre || ''}<div class="who">${o.who}${whoExtra}</div><div class="msg-det"><div class="msg-det-in">${o.det}</div></div></div>`;
     };
     const foldMsgList = (rows, scope) => {
+      const hasRun = rows.some((r) => r.run);
       let lastKey = '';
-      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key) { lastKey = rows[i].key; break; }
+      if (!hasRun) for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key) { lastKey = rows[i].key; break; }
       const LM = (S.lastMsg = S.lastMsg || {}), MO = (S.msgOpen = S.msgOpen || {});
-      if (lastKey && LM[scope] && LM[scope] !== lastKey) { delete MO[LM[scope]]; delete MO[lastKey]; }
-      if (lastKey) LM[scope] = lastKey;
+      if (LM[scope] && LM[scope] !== lastKey) { delete MO[LM[scope]]; if (lastKey) delete MO[lastKey]; }
+      LM[scope] = lastKey;
       return rows.map((r) => {
         if (!r.mk) return r.h;
         const open = (S.hlPid && r.pid === S.hlPid) || (r.key === lastKey ? MO[r.key] !== false : MO[r.key] === true);
@@ -8276,7 +8358,7 @@
       loadWorktree();
       if (S.mode === 'node') await loadNode(); else if (S.mode !== 'shared' && S.mode !== 'cat') await loadOut(S.mode);
       if (S.mode === 'shared' || S.mode === 'cat' || force || Date.now() - last > 6000) { await loadThreads(); last = Date.now(); }
-      if (S.mode === 'shared') await loadWorkOut();
+      if (S.mode === 'shared' || S.mode === 'node') await loadWorkOut();
       await markRead();
       if (S.boot || (PROG.el && !PROG.done)) bootEnd(true);
       if (!(S.banner && /用戶資料夾頁的配對/.test(S.banner))) S.banner = null;
@@ -8292,6 +8374,13 @@
       else { S.banner = '讀取出錯:' + ((e && (e.code || e.message)) || '?'); S.bannerKind = 'err'; }
     } finally { busy = false; if (!S.add) render(); if (again) { again = false; setTimeout(() => tick(true), 0); } } // 加一席的小視窗開著時不重畫(選單會被關掉)
   }
+  let workPullBusy = false;
+  setInterval(async () => {
+    if (workPullBusy || S.add || (S.mode !== 'shared' && S.mode !== 'node')) return;
+    if (!workSeats().length && !Object.keys(S.wait || {}).length) return;
+    workPullBusy = true;
+    try { if (await loadWorkOut()) render(); } catch (e) {} finally { workPullBusy = false; }
+  }, 2500);
   // 網址 #seat=<seat_id> 直接開那一席的運作窗(通知連結與截圖驗收用)
   const deep = /^#seat=(.+)$/.exec(location.hash);
   if (deep) S.mode = decodeURIComponent(deep[1]);

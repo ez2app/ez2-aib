@@ -1015,10 +1015,19 @@ label.rvr{cursor:pointer}
 .wsum i{font-style:normal;opacity:.5}
 .wsum .ok{color:var(--green)}.wsum .bad{color:var(--red)}
 .wsum b{font-weight:500;margin-left:4px;color:var(--gold)}
-.msg.runl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-style:dashed;opacity:.9}
-.msg.runl .body{display:flex;align-items:center;gap:6px}
+.msg.runl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-style:dashed;opacity:.95}
+.msg.runl .body{display:flex;align-items:center;gap:6px;flex:1 1 200px;min-width:0;flex-wrap:wrap}
 .msg.runl .wsum{margin-top:0}
 .msg.runl .spn{width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:rfspin .8s linear infinite;display:inline-block}
+.runl-fresh{font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line2);color:var(--dim)}
+.runl-fresh.live{border-color:color-mix(in srgb,var(--green) 55%,transparent);color:var(--green)}
+.runl-fresh.warn{border-color:color-mix(in srgb,var(--red) 55%,transparent);color:var(--red)}
+.runl-cli{flex:1 0 100%;margin-top:2px;padding:6px 10px;border-radius:8px;border-left:2px solid var(--line2);background:rgba(0,0,0,.28);font:11.5px/1.45 ui-monospace,Menlo,Consolas,monospace;display:flex;flex-direction:column;gap:2px;max-height:76px;overflow:hidden}
+.runl-cli.has-err{border-left-color:var(--red);background:color-mix(in srgb,var(--red) 8%,rgba(0,0,0,.28))}
+.runl-ln{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.runl-ln.thk{color:var(--dim);font-style:italic}
+.runl-ln.ok{color:var(--green)}
+.runl-ln.err{color:var(--red)}
 .pp .ppi.off .lg{filter:grayscale(1);opacity:.45}
 .pp .ppo.g{color:var(--gold);border-color:var(--gold2)}
 /* 等你決定:對話裡的按鈕列(519d0 ORDER-autodrive 清單 1) */
