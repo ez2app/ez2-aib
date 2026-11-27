@@ -1298,6 +1298,9 @@ label.rvr{cursor:pointer}
 .fvconf-t{font-size:12.5px;color:var(--gold2);font-weight:600}
 .fvconf-p{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fvconf-b{display:flex;gap:8px;justify-content:flex-end}
+.fvadd{display:flex;gap:6px;align-items:flex-end;padding:8px 12px 2px}
+.fvadd .fvnew-inp,.fvr .fved-inp{flex:1;min-width:0;min-height:42px;font-size:12.5px;padding:6px 8px;resize:vertical}
+.fvr .fved-tag{margin-top:5px;width:100%;box-sizing:border-box;font-size:12px}
 .fvm{color:var(--dim);font-size:11px;display:flex;gap:6px}.fvm b{color:var(--gold);font-weight:500}
 .fvt{margin-top:2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .fvb{margin-top:4px;display:flex;gap:4px;flex-wrap:wrap}

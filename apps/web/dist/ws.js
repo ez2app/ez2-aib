@@ -3524,7 +3524,7 @@
   }
   // ---------- 對話工具:📸 截圖 + 標註 / 🎨 取色 / ↑ 送出紀錄 / ☆ 收藏(519d0 SPEC-web-capture-history-fav r0,Andy 13:0x;頁面提案 IFACE-chat-tools-page-1a93b-1121,aibd 實際形狀 a9136 IFACE-chat-tools-aibd-a9136-1121 r1:讀寫都是 act)----------
   // 存放都在 aibd(換電腦、換瀏覽器都在);aibd 還沒有對應 act ⇒ 只在本頁有效(不寫瀏覽器儲存),工具列寫一句
-  const CT = { att: [], hist: null, histOpen: false, histSel: 0, favs: null, favOpen: false, favQ: '', favConf: null, colors: [], pick: null, note: '' };
+  const CT = { att: [], hist: null, histOpen: false, histSel: 0, favs: null, favOpen: false, favQ: '', favConf: null, favNew: '', favEditIdx: -1, favEditTxt: '', favEditTag: '', colors: [], pick: null, note: '' };
   const SECRETISH = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|[A-Za-z0-9+/_-]{40,})/;
   const ctHas = (t) => hasAct(t) === true;
   // ebab8 11:56(客戶 Windows 截圖):黃字印了內部介面名 ⇒ 白話、灰字、四語;截圖那件不寫在這裡(按了會說怎麼用系統截圖貼上)
@@ -3599,8 +3599,15 @@
     if (!CT.favOpen) return '';
     const L = favList();
     const conf = CT.favConf ? `<div class="fvconf"><div class="fvconf-t">${CT.favConf.kind === 'del' ? '確定要取消這則收藏嗎？' : `確定要將這則收藏${CT.favConf.dir < 0 ? '上移' : '下移'}一位嗎？`}</div><div class="fvconf-p">${esc(String(CT.favConf.text || '').replace(/\s+/g, ' ').slice(0, 80))}</div><div class="fvconf-b"><button type="button" class="k sm2" data-fvconfno="1">先不要</button><button type="button" class="go sm2" data-fvconfyes="1">${CT.favConf.kind === 'del' ? '確定取消' : '確定移動'}</button></div></div>` : '';
-    const rows = L.slice(0, 50).map((f, i) => `<div class="fvr"><div class="fvm"><b>${esc(f.from ? f.from.replace(/^seat:/, '@').replace(/^human:.*/, '你') : '')}</b>${esc(hhmm(f.at))}${f.tag ? ' · ' + esc(f.tag) : ''}</div><div class="fvt" title="${esc(f.text)}">${esc(String(f.text).slice(0, 160))}</div><div class="fvb"><button type="button" class="k sm2" data-fvput="${i}">貼回輸入框</button><button type="button" class="k sm2" data-fvjump="${i}">跳到原對話</button><button type="button" class="k sm2" data-fvmv="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑ 上移</button><button type="button" class="k sm2" data-fvmv="${i}:1" ${i >= L.length - 1 ? 'disabled' : ''}>↓ 下移</button><button type="button" class="k sm2" data-fvdel="${i}">☆ 取消</button></div></div>`).join('');
-    return `<div class="cthist ctfavpop" data-ctfavbox><div class="cthh"><b>收藏</b> ${(CT.favs || []).length} 則 · Esc 關<button type="button" class="k sm2" data-ct="fav">收起</button></div>${conf}<input class="apq fvq" data-fvq type="search" placeholder="搜尋收藏…" value="${esc(CT.favQ)}">${rows || '<div class="empty">還沒有收藏;每則對話右上的 ☆ 可以收</div>'}<div class="cthf">${ctHas('fav_add') ? '收藏存在 AIB,換電腦、換瀏覽器都在' : 'AIB 還沒有收藏:只在這一頁有效'}</div></div>`;
+    const addBox = `<div class="fvadd"><textarea class="inp fvnew-inp" data-fvnewinp rows="2" placeholder="貼上常用指令或文字，直接存入收藏…">${esc(CT.favNew || '')}</textarea><button type="button" class="go sm2" data-fvadd="1">存入</button></div>`;
+    const rows = L.slice(0, 50).map((f, i) => {
+      if (CT.favEditIdx === i) {
+        return `<div class="fvr"><textarea class="inp fved-inp" data-fvedinp rows="3">${esc(CT.favEditTxt || '')}</textarea><input class="apq fved-tag" data-fvedtag placeholder="標籤（選填）" value="${esc(CT.favEditTag || '')}"><div class="fvb"><button type="button" class="k sm2" data-fvedx="1">取消</button><button type="button" class="go sm2" data-fvedsave="1">儲存</button></div></div>`;
+      }
+      const hasJump = !!(f.ref && f.ref.message_id);
+      return `<div class="fvr"><div class="fvm"><b>${esc(f.from ? f.from.replace(/^seat:/, '@').replace(/^human:.*/, '你') : '')}</b>${esc(hhmm(f.at))}${f.tag ? ' · ' + esc(f.tag) : ''}</div><div class="fvt" title="${esc(f.text)}">${esc(String(f.text).slice(0, 160))}</div><div class="fvb"><button type="button" class="k sm2" data-fvput="${i}">貼回輸入框</button>${hasJump ? `<button type="button" class="k sm2" data-fvjump="${i}">跳到原對話</button>` : ''}<button type="button" class="k sm2" data-fvedit="${i}">✏️ 編輯</button><button type="button" class="k sm2" data-fvmv="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑ 上移</button><button type="button" class="k sm2" data-fvmv="${i}:1" ${i >= L.length - 1 ? 'disabled' : ''}>↓ 下移</button><button type="button" class="k sm2" data-fvdel="${i}">☆ 取消</button></div></div>`;
+    }).join('');
+    return `<div class="cthist ctfavpop" data-ctfavbox><div class="cthh"><b>收藏</b> ${(CT.favs || []).length} 則 · Esc 關<button type="button" class="k sm2" data-ct="fav">收起</button></div>${conf}${addBox}<input class="apq fvq" data-fvq type="search" placeholder="搜尋收藏…" value="${esc(CT.favQ)}">${rows || '<div class="empty">還沒有收藏;可在上方貼入指令，或點對話右上的 ☆</div>'}<div class="cthf">${ctHas('fav_add') ? '收藏存在 AIB,換電腦、換瀏覽器都在' : 'AIB 還沒有收藏:只在這一頁有效'}</div></div>`;
   }
   function favBox() { return ''; }
   // ---- 取色 ----
@@ -8063,6 +8070,24 @@
       }
       return render();
     }
+    if (x.closest('[data-fvadd]')) {
+      const txt = String(CT.favNew || '').trim();
+      if (!txt) return say('請先貼上或輸入要收藏的指令或文字', 'err');
+      if (SECRETISH.test(txt)) return say('看起來含密碼或權杖,不收藏', 'err');
+      CT.favs = CT.favs || [];
+      CT.favs.unshift({ id: '', key: 'custom:' + Date.now(), text: txt, from: 'human:', at: new Date().toISOString(), ref: {}, tag: '' });
+      CT.favNew = '';
+      return render();
+    }
+    const fved = x.closest('[data-fvedit]'); if (fved) { const i = Number(fved.dataset.fvedit), f = favList()[i]; if (f) { CT.favEditIdx = i; CT.favEditTxt = f.text; CT.favEditTag = f.tag || ''; } return render(); }
+    if (x.closest('[data-fvedx]')) { CT.favEditIdx = -1; return render(); }
+    if (x.closest('[data-fvedsave]')) {
+      const f = favList()[CT.favEditIdx], txt = String(CT.favEditTxt || '').trim();
+      if (!txt) return say('內容不能是空的', 'err');
+      if (SECRETISH.test(txt)) return say('看起來含密碼或權杖,不收藏', 'err');
+      if (f) { f.text = txt; f.tag = String(CT.favEditTag || '').trim(); }
+      CT.favEditIdx = -1; return render();
+    }
     const fvp = x.closest('[data-fvput]'); if (fvp) { const f = favList()[Number(fvp.dataset.fvput)]; if (f) { CT.favOpen = false; CT.favConf = null; ctInsert(f.text); } return; }
     const fvj = x.closest('[data-fvjump]'); if (fvj) { const f = favList()[Number(fvj.dataset.fvjump)]; const pid = f && f.ref && f.ref.message_id; const n = pid && [...document.querySelectorAll('[data-pid]')].find((m) => m.dataset.pid === pid); if (n) { S.hlPid = pid; if (n.dataset.mkey) { S.msgOpen = S.msgOpen || {}; S.msgOpen[n.dataset.mkey] = true; n.classList.remove('fold'); } n.scrollIntoView({ block: 'center', behavior: 'smooth' }); n.classList.add('hl'); } else say('原對話不在現在這一頁:先切到那一席或那一串'); return; }
     const hd = x.closest('[data-cthdel]'); if (hd) { e.stopPropagation(); const i = Number(hd.dataset.cthdel), h = (CT.hist || [])[i]; if (h) { CT.hist.splice(i, 1); render(); if (ctHas('send_history_delete')) ctHistDel(h); } return; }
@@ -8149,6 +8174,9 @@
   el.addEventListener('input', (e) => {
     if (e.target.dataset && 'drvwhy' in e.target.dataset) { DRV.why = e.target.value; return; }
     if (e.target.dataset && 'fvq' in e.target.dataset) { CT.favQ = e.target.value; const box = e.target.closest('.ctfavpop'); if (box) { const tmp = document.createElement('div'); tmp.innerHTML = ctFavHtml(); const nb = tmp.firstElementChild; for (const n of [...box.querySelectorAll('.fvr,.empty')]) n.remove(); const tail = box.querySelector('.cthf'); for (const n of [...nb.querySelectorAll('.fvr,.empty')]) box.insertBefore(n, tail); } return; }
+    if (e.target.dataset && 'fvnewinp' in e.target.dataset) { CT.favNew = e.target.value; return; }
+    if (e.target.dataset && 'fvedinp' in e.target.dataset) { CT.favEditTxt = e.target.value; return; }
+    if (e.target.dataset && 'fvedtag' in e.target.dataset) { CT.favEditTag = e.target.value; return; }
     if (e.target.dataset && 'ghnum' in e.target.dataset) { const G = (S.gh = S.gh || {}), q = e.target.value.trim(); G.num = q; for (const r of document.querySelectorAll('[data-ghpick]')) r.hidden = !!q && r.dataset.ghpick.indexOf(q) !== 0; return; } // 打字即篩(不重畫,焦點不跳)
     if (e.target.dataset && e.target.dataset.addho && S.add) { S.add.ho = e.target.value; return; }
     if (e.target.dataset && e.target.dataset.addmp && S.add) { S.add.mp = e.target.value; return; }
