@@ -2690,6 +2690,20 @@ lateChecks.push((async () => {
   c.lang = 'en'; ok(F.setBtn().includes('⚙️ Settings') && F.setHtml().includes('>Close settings</button>') && !/設定/.test(F.setBtn() + F.setHtml()), 'reason: om_settings_words_follow_language'); c.lang = 'zh-TW';
   ok(ws.includes("${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}") && ws.includes("${typeof setHtml === 'function' ? setHtml() : ''}<div class=\"upper\">") && ws.includes("if (S.setOpen) { S.om = null; omLoad(); }") && ws.includes("if (os && S.om) { omSet(os.dataset.omset); return; }") && ws.includes("if (x.closest('[data-omask]') && S.om) { S.om.ask = true;"), 'reason: om_wired');
 })());
+// f163c L1 (a9f3d474f9): clean_empty 收到 trash_changed 後整個 optOpen 重掃，O.items 與 O.picks 換成新 id
+{
+  const sA = ws.indexOf('  const PLG_RUNS ='), eA = ws.indexOf('  const MKT_ERR =');
+  const boxTc = {
+    S: { opt: { kind: 'clean', src: 'disk', items: [{ id: 'old_1', path: '/tmp/old', bytes: 100 }], picks: { old_1: true }, trash: { items: 1, bytes: 100 } } },
+    hasAct: () => true, render: () => 0, errText: (e) => String(e), FP_SEE: 'see',
+    act: async (t) => (t === 'clean_scan' ? { rows: [{ id: 'new_99', path: '/tmp/new', bytes: 200, why: 'log', rule: 'r' }], trash: { items: 2, bytes: 300 } } : {}),
+    fingerAct: async () => { throw { body: { reason: 'trash_changed' } }; },
+  };
+  vm.createContext(boxTc); vm.runInContext(ws.slice(sA, eA) + '\nthis.et = optEmptyTrash;', boxTc);
+  lateChecks.push(boxTc.et().then(() => {
+    ok(boxTc.S.opt.items.length === 1 && boxTc.S.opt.items[0].id === 'new_99' && boxTc.S.opt.picks.new_99 === true && !boxTc.S.opt.picks.old_1 && boxTc.S.opt.err === '垃圾桶內容變了,請重新確認', 'reason: trash_changed_must_refresh_items_and_picks');
+  }));
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), (e) => { console.error(e); process.exit(1); });
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
 // 收起時一行摘要「出手 N · 在做 / 閒」、不列題目也沒有輸入框;展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數也沒有席時整格不出
@@ -2791,16 +2805,5 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     fpBox.fpc('perf_apply', { items: [{ kind: 'lower', id: 's1' }, { kind: 'collect', seat: 'fc7f9' }] }, { ticket: 'ot_3', code: 'ABCD' }, Date.now() + 60000);
     ok(fpBox.FPC.cur && fpBox.FPC.cur.lines.some((r) => r[1].includes('降優先級 1 個') && r[1].includes('@fc7f9')), 'reason: fpcOpen_perf_apply_missing');
     ok(ws.includes("const canEmpty = hasAct('clean_empty') === true;") && ws.includes('e.body && e.body.reason') && ws.includes("it.done ? '已降優先級'") && ws.includes("'seats.close.idle'") && !ws.includes("'ci.skipstop'") && ws.includes("trash_changed: '垃圾桶內容變了,請重新確認'"), 'reason: opt_n2_n3_n4_or_perm_missing');
-    // f163c L1 (a9f3d474f9): clean_empty 收到 trash_changed 後整個 optOpen 重掃，O.items 與 O.picks 換成新 id
-    const boxTc = {
-      S: { opt: { kind: 'clean', src: 'disk', items: [{ id: 'old_1', path: '/tmp/old', bytes: 100 }], picks: { old_1: true }, trash: { items: 1, bytes: 100 } } },
-      hasAct: () => true, render: () => 0, errText: (e) => String(e), FP_SEE: 'see',
-      act: async (t) => (t === 'clean_scan' ? { rows: [{ id: 'new_99', path: '/tmp/new', bytes: 200, why: 'log', rule: 'r' }], trash: { items: 2, bytes: 300 } } : {}),
-      fingerAct: async () => { throw { body: { reason: 'trash_changed' } }; },
-    };
-    vm.createContext(boxTc); vm.runInContext(ws.slice(sA, eA) + '\nthis.et = optEmptyTrash;', boxTc);
-    lateChecks.push(boxTc.et().then(() => {
-      ok(boxTc.S.opt.items.length === 1 && boxTc.S.opt.items[0].id === 'new_99' && boxTc.S.opt.picks.new_99 === true && !boxTc.S.opt.picks.old_1 && boxTc.S.opt.err === '垃圾桶內容變了,請重新確認', 'reason: trash_changed_must_refresh_items_and_picks');
-    }));
   }
 }
