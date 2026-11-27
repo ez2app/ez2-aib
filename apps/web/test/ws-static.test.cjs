@@ -2900,15 +2900,16 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     // f163c L2: 左欄展開時 add_host 指 [data-thopen="1"]；收起時指 [data-lrailgo="host"]
     let isMin = false;
     const mkNode = (visFn) => ({ nodeType: 1, visFn, getBoundingClientRect: () => ({ width: 40, height: 20 }), getAttribute: () => null, disabled: false, get parentElement() { return null; } });
-    const nTh = mkNode(() => !isMin), nRail = mkNode(() => isMin);
+    const nTh = mkNode(() => !isMin), nRail = mkNode(() => isMin), nFade = { nodeType: 1, fade: true, getBoundingClientRect: () => ({ width: 40, height: 20 }), getAttribute: () => null, disabled: false, get parentElement() { return null; } };
     const boxG = {
-      document: { querySelector: (s) => (s === '[data-thopen="1"]' ? nTh : s === '[data-lrailgo="host"]' ? nRail : null) },
-      getComputedStyle: (n) => (n && n.visFn && !n.visFn() ? { display: 'flex', visibility: 'hidden', opacity: '0', pointerEvents: 'none' } : { display: 'flex', visibility: 'visible', opacity: '1', pointerEvents: 'auto' }),
+      document: { querySelector: (s) => (s === '[data-thopen="1"]' ? nTh : s === '[data-lrailgo="host"]' ? nRail : s === '.adlg.ap' ? nFade : null) },
+      getComputedStyle: (n) => (n && n.fade ? { display: 'block', visibility: 'visible', opacity: '0', pointerEvents: 'none' } : n && n.visFn && !n.visFn() ? { display: 'flex', visibility: 'hidden', opacity: '0', pointerEvents: 'none' } : { display: 'flex', visibility: 'visible', opacity: '1', pointerEvents: 'auto' }),
       GUIDE_GO: { add_host: { to: ['[data-thopen="1"]', '[data-lrailgo="host"]'] } },
     };
     const sGp = ws.indexOf('  function guidePick('), eGp = ws.indexOf('  function guideBlocked(');
     vm.createContext(boxG); vm.runInContext(ws.slice(sGp, eGp) + '\nthis.pick=guidePick;this.has=gHas;', boxG);
     isMin = false; ok(boxG.pick(boxG.GUIDE_GO.add_host.to, boxG.has, false) === '[data-thopen="1"]', 'reason: add_host_expanded_must_pick_thopen');
     isMin = true; ok(boxG.pick(boxG.GUIDE_GO.add_host.to, boxG.has, false) === '[data-lrailgo="host"]', 'reason: add_host_collapsed_must_pick_rail');
+    ok(boxG.has('.adlg.ap').ok === true, 'reason: gHas_must_allow_fadein_opacity_zero');
   }
 }

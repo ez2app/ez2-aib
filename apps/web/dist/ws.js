@@ -472,7 +472,7 @@
     if (vis && typeof getComputedStyle === 'function') {
       for (let p = e; p && p.nodeType === 1; p = p.parentElement) {
         const st = getComputedStyle(p);
-        if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0' || st.pointerEvents === 'none')) { vis = false; break; }
+        if (st && (st.display === 'none' || st.visibility === 'hidden')) { vis = false; break; }
       }
     }
     return { ok: vis, inDlg: !!(d && d.contains(e)), disabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true' };
