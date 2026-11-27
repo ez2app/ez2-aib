@@ -916,8 +916,12 @@ input.ck{accent-color:var(--gold)}
 .rvr input{margin-top:3px}
 label.rvr{cursor:pointer}
 .ctrhd{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px}.ctrhd .mode{margin-bottom:0}.ctrhd .cats{margin:0}
-.pp .ppi{display:inline-flex;flex-direction:row;align-items:center;gap:5px;padding:3px 8px 3px 4px;border:1px solid var(--line2);border-radius:999px;background:var(--panel2)}
-.pp .ppi .lg.big{width:22px;height:22px}.pp .ppi .lg.big svg{width:13px;height:13px}
+.pp .ppi{display:inline-flex;flex-direction:row;align-items:center;gap:0;padding:2px;border:1px solid var(--line2);border-radius:999px;background:var(--panel2);transition:border-color .15s ease}
+.pp .ppi > :not(.lg){display:none}
+.pp .ppi:hover,.pp .ppi:focus-within{gap:5px;padding:3px 8px 3px 4px;border-color:var(--gold2)}
+.pp .ppi:hover > :not(.lg),.pp .ppi:focus-within > :not(.lg){display:inline-flex;align-items:center}
+.pp .ppi:hover > .ppn,.pp .ppi:focus-within > .ppn{display:inline-block}
+.pp .ppi .lg.big{width:24px;height:24px}.pp .ppi .lg.big svg{width:14px;height:14px}
 .pp .ppo{font:inherit;font-size:11px;line-height:1;padding:2px 8px;border:1px solid var(--line2);border-radius:999px;background:var(--panel);color:var(--mute);cursor:pointer}
 .pp .ppo:hover{color:var(--text);border-color:var(--gold2)}
 .pvfxh{font-size:12px;color:var(--mute);margin-left:6px}
