@@ -857,6 +857,7 @@
     return { demo, L };
   }
   function cinbStrip(s) {
+    if (!S.inbox) return '';
     const { demo, L } = cinbRows(s);
     if (!L.length) return ''; // 沒信整條收起
     const n = { urg: 0, ask: 0, say: 0, blk: 0 }; for (const m of L) n[cinbKind(m)]++;
