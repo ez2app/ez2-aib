@@ -3128,7 +3128,11 @@
         const cs = sOf(c.seat), code = cs.code || String(cs.seat_id).replace(/^seat_/, '').slice(0, 5), nm = seatBase(cs);
         const callTip = '@' + nm + (nm.includes(code) ? '' : ' · ' + code) + (t ? ' · ' + t : '') + (waitTxt ? ' · ' + waitTxt : '');
         const bc = bad || fail ? 'bad' : t === '已回' ? 'ok' : t === '已讀' ? 'rd' : 'wt';
-        const bs = bad || fail ? '✕' : t === '已回' || t === '已讀' ? '✓' : '…';
+        const bs = bad || fail
+          ? '<svg viewBox="0 0 12 12"><path d="M3.6 3.6l4.8 4.8M8.4 3.6l-4.8 4.8" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg>'
+          : t === '已回' || t === '已讀'
+          ? '<svg viewBox="0 0 12 12"><path d="M2.8 6.3l2.2 2.2 4.2-4.6" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+          : '<svg viewBox="0 0 12 12"><circle cx="3.2" cy="6" r="1.05" fill="#fff"/><circle cx="6" cy="6" r="1.05" fill="#fff"/><circle cx="8.8" cy="6" r="1.05" fill="#fff"/></svg>';
         return `<span class="calli">${logo(cs, 'sm', '', callTip)}<i class="cbg ${bc}" aria-hidden="true">${bs}</i></span>`;
       }).join('');
       return { t: String(p.created || ''), h: `<div class="msg it ${mine ? 'me' : ''}${AUTO_CLS[autoOf(p)] || ''}" data-pid="${esc(pidOf(p))}">${p._shared ? '' : `<div class="ith" data-node="${esc(p._node)}" title="打開這一項的對話">📌 ${esc(String(p._title).slice(0, 40))}</div>`}<div class="who">${who}${autoTag(p)}${copyBtn('p:' + pidOf(p), p.body)}${favBtn('p:' + pidOf(p), p.body, p.from_seat || (p.sender_kind === 'human' ? 'human:' : ''), p.created, { thread_id: p._tid || (S.nt && S.nt.thread_id) || '', message_id: pidOf(p) })}</div><div class="body">${body}</div>${mine || !p._shared ? '' : workLine(p.from_seat, p.created)}${docLink(p)}<div class="tm">${esc(hhmm(p.created))}</div>${calls ? `<div class="seen"><span class="at">@</span>${calls}</div>` : ''}</div>` };

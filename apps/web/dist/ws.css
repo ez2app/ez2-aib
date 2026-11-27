@@ -157,9 +157,11 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .md{border:1px solid var(--line2);border-radius:8px;padding:3px 12px;font-size:13px;background:var(--panel2);display:flex;align-items:center;gap:6px}
 .md.on{background:var(--gold);color:var(--gold-ink);font-weight:700;border:2px solid #000}
 .at{color:var(--gold2);font-weight:700;font-size:12px;line-height:1;margin-right:2px}
-.seen{display:flex;gap:5px;justify-content:flex-end;align-items:center;margin-top:4px;font-size:11px;color:var(--dim)}
+.seen{display:flex;gap:7px;justify-content:flex-end;align-items:center;margin-top:5px;font-size:11px;color:var(--dim)}
 .calli{position:relative;display:inline-flex;align-items:center}
-.calli .cbg{position:absolute;right:-3px;bottom:-3px;width:11px;height:11px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:8px;font-weight:800;line-height:1;color:#fff;border:1.5px solid var(--bg);pointer-events:none}
+.calli .cbg{position:absolute;right:-2.5px;bottom:-2.5px;width:10px;height:10px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--panel);box-shadow:0 1px 2px rgba(0,0,0,.4);pointer-events:none}
+.msg.me .calli .cbg{border-color:var(--me)}
+.calli .cbg svg{width:7px;height:7px;display:block}
 .calli .cbg.ok{background:#22c55e}
 .calli .cbg.rd{background:#3b82f6}
 .calli .cbg.wt{background:#6b7280}
