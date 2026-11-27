@@ -86,7 +86,7 @@ k '    provider_install: { hello: true, to: ['\''[data-add="1"]'\''] },' '    pr
 # GD43 終點指到重新登入(relogin,會跳本人確認)
 k '    provider_relogin: { hello: true, to: ['\''[data-add="1"]'\''] },' '    provider_relogin: { hello: true, to: ['\''[data-relogin="claude"]'\''] },'
 # GD44 終點指到加測試機(thadd,會跳本人確認)
-k '    add_host: { to: ['\''[data-thopen="1"]'\''] },' '    add_host: { to: ['\''[data-thadd="x"]'\''] },'
+k '    add_host: { to: ['\''[data-thopen="1"]'\'', '\''[data-lrailgo="host"]'\''] },' '    add_host: { to: ['\''[data-thadd="x"]'\''] },'
 # GD37 韓文少一個步驟字
 k 'host_handoff: '\''파트너에게 관리 맡기기'\'', site_first: '\''첫 사이트'\'' },' 'host_handoff: '\''파트너에게 관리 맡기기'\'' },'
 # GD38 剛走完的那一句沒放進面板
