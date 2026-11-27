@@ -107,7 +107,8 @@ pub fn list(home: &Path, windows: bool) -> Value {
     };
     let switches = aib_plugin::read_switches(&aib_plugin::switches_file(home));
     let builtin = builtins();
-    let mut rows: Vec<Value> = builtin
+    // the built-in plugins come after the installed ones (callers read the folders' rows first)
+    let builtin_rows: Vec<Value> = builtin
         .iter()
         .map(|m| {
             let on = switches
@@ -124,7 +125,7 @@ pub fn list(home: &Path, windows: bool) -> Value {
             )
         })
         .collect();
-    let folder_rows: Vec<Value> = found
+    let mut rows: Vec<Value> = found
         .iter()
         .map(|f| match &f.manifest {
             Err(_) => json!({ "folder": f.folder, "problem": "not_understood" }),
@@ -155,7 +156,7 @@ pub fn list(home: &Path, windows: bool) -> Value {
             }
         })
         .collect();
-    rows.extend(folder_rows);
+    rows.extend(builtin_rows);
     // names in the user's switches that are no installed plugin (a typo turns nothing off);
     // a built-in plugin's name is one
     let stray: Vec<String> = switches

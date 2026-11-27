@@ -1229,11 +1229,13 @@ mod tests {
             .expect("rule")
     }
 
+    #[cfg(unix)]
     fn versions(home: &Path) -> PathBuf {
         home.join(".local/share/claude/versions")
     }
 
     /// claude versions 2.0.1, 2.0.9 (current, the link), 2.1.0 (newer).
+    #[cfg(unix)]
     fn claude_home() -> tempfile::TempDir {
         let t = tempfile::tempdir().expect("tmp");
         for v in ["2.0.1", "2.0.9", "2.1.0"] {
@@ -1478,6 +1480,7 @@ mod tests {
         assert_eq!(s[0].reason, "procs_unreadable");
     }
 
+    #[cfg(unix)]
     fn scan_of(home: &Path, rules: &[Rule]) -> Scan {
         let (c, _) = scan_all(rules, &roots(home), Some(&[]), later());
         Scan {
