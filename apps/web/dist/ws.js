@@ -1547,11 +1547,15 @@
     const dot = !lvl ? '' : /hot|critical|nogo|red/i.test(lvl) ? 'hr' : /warm|elevated|yellow/i.test(lvl) ? 'hq' : 'hg';
     const last = S.metrics && S.metrics.thermal && S.metrics.thermal.last;
     const n = S.sessions.filter((x) => x.state === 'running').length;
+    if (!S.plg && hasAct('plugin_list') === true) setTimeout(plgLoad, 0);
+    const canPerf = plgOn('perf-thermal') && hasAct('perf_plan') === true;
+    const canClean = plgOn('disk-clean') && hasAct('clean_scan') === true;
     let h = `<div class="hrow main"><span class="hd ${dot}"></span><span class="hn">本機</span><span class="hv">${esc(lvl ? '溫度等級 ' + lvl : '')}</span></div>`;
-    if (last && typeof last.avg === 'number') h += `<div class="hrow"><span class="hd"></span><span class="hn">溫度</span><span class="hv">平均 ${Math.round(last.avg)}°C${typeof last.max === 'number' ? ' · 最高 ' + Math.round(last.max) + '°C' : ''}</span></div>`;
+    if (last && typeof last.avg === 'number') h += `<div class="hrow"><span class="hd"></span><span class="hn">溫度</span>${canPerf ? '<button type="button" class="k sm2 optb" data-optopen="perf:temp">優化</button>' : ''}<span class="hv">平均 ${Math.round(last.avg)}°C${typeof last.max === 'number' ? ' · 最高 ' + Math.round(last.max) + '°C' : ''}</span></div>`;
     const H = S.host, gb = (b) => (b / 1073741824).toFixed(b < 10737418240 ? 1 : 0);
-    if (H && H.memory && H.memory.total_bytes) h += `<div class="hrow"><span class="hd"></span><span class="hn">記憶體</span><span class="hv">可用 ${gb(H.memory.available_bytes)} / ${gb(H.memory.total_bytes)} GB</span></div>`;
-    if (H && H.disk && H.disk.total_bytes) h += `<div class="hrow"><span class="hd"></span><span class="hn">磁碟</span><span class="hv">可用 ${gb(H.disk.available_bytes)} / ${gb(H.disk.total_bytes)} GB</span></div>`;
+    if (H && H.memory && H.memory.total_bytes) h += `<div class="hrow"><span class="hd"></span><span class="hn">記憶體</span>${canPerf ? '<button type="button" class="k sm2 optb" data-optopen="perf:mem">優化</button>' : ''}<span class="hv">可用 ${gb(H.memory.available_bytes)} / ${gb(H.memory.total_bytes)} GB</span></div>`;
+    if (H && H.disk && H.disk.total_bytes) h += `<div class="hrow"><span class="hd"></span><span class="hn">磁碟</span>${canClean ? '<button type="button" class="k sm2 optb" data-optopen="clean:disk">優化</button>' : ''}<span class="hv">可用 ${gb(H.disk.available_bytes)} / ${gb(H.disk.total_bytes)} GB</span></div>`;
+    h += optHtml();
     const q = H && H.sessions && H.sessions.queued;
     h += `<div class="hrow"><span class="hd ${n ? 'hg' : ''}"></span><span class="hn">AI 席位</span><span class="hv">${n} 在跑${q ? ' · ' + q + ' 排隊' : ''}</span></div>`;
     // SPEC §9:其他主機每台一列(7b81e GET /api/v1/hosts;開始時間 7e638478):忙 / 空 / 離線、誰在用、跑多久、排隊數;不出位址
@@ -1700,6 +1704,117 @@
   }
   const PLG_SUM_ZH = { 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.': '略過不必重跑的檢查、提早擋下必敗步驟，並記錄省下的時間。' };
   const plgSum = (p) => { const s = String((p && p.summary) || ''); return (typeof askLang === 'function' ? askLang() : 'zh-TW') === 'zh-TW' ? (PLG_SUM_ZH[s] || s) : s; };
+  const PLG_PERM = { 'processes.priority': '調整 AIB 行程優先級', 'files.delete.listed': '清理表內指定快取檔', 'seats.close.idle': '收起閒置 AI 席位' };
+  const CLEAN_WHY = { old_version: '舊版本夾', download_cache: '下載快取', app_cache: '應用程式快取', log: '紀錄檔' };
+  const plgOn = (id) => !!(S.plg && S.plg.r && Array.isArray(S.plg.r.plugins) && S.plg.r.plugins.some((p) => p && p.name === id && p.on === true && (p.runs === 'ok' || p.runs === 'builtin')));
+  const OPT_ERR = { plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對', trash_changed: '垃圾桶內容變了,請重新確認' };
+  const optSize = (b) => { const n = Number(b) || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
+  const optErr = (e) => { const rs = e && ((e.body && e.body.reason) || e.reason || e.code); return OPT_ERR[rs] || errText(e); };
+  async function optOpen(kind, src) {
+    const O = (S.opt = { kind, src, loading: true, items: [], skipped: [], trash: null, winUnmeasured: false, picks: {}, restore: '', err: '', msg: '', busy: false });
+    render();
+    try {
+      const r = await act(kind === 'perf' ? 'perf_plan' : 'clean_scan', {});
+      if (S.opt !== O) return;
+      let items = [];
+      if (kind === 'perf') {
+        O.restore = String((r && r.restore) || '');
+        const procs = Array.isArray(r && r.processes) ? r.processes : [];
+        const seats = Array.isArray(r && r.seats) ? r.seats : [];
+        items = [
+          ...procs.map((p) => ({ id: 'lower:' + p.id, rawId: p.id, kind: 'lower', label: (p.seat || p.id) + (p.lowered ? '（已降優先級）' : '（降為低優先級）'), detail: p.started_at ? '啟動於 ' + p.started_at : '', done: !!p.lowered })),
+          ...seats.map((s) => ({ id: 'collect:' + s.seat, rawSeat: s.seat, kind: 'collect', seat_id: s.seat, idle_secs: s.idle_secs, label: '收起閒置席 @' + s.seat, detail: s.why_idle || '' })),
+        ];
+      } else {
+        const rows = Array.isArray(r && r.rows) ? r.rows : [];
+        items = rows.map((x) => ({ id: String(x.id || ''), path: String(x.path || ''), bytes: Number(x.bytes) || 0, why: CLEAN_WHY[x.why] || String(x.why || ''), rule: String(x.rule || '') }));
+        O.skipped = Array.isArray(r && r.skipped) ? r.skipped : [];
+        O.trash = r && r.trash ? r.trash : null;
+        O.winUnmeasured = !!(r && r.windows_rules_measured === false);
+      }
+      const picks = {};
+      for (const it of items) if (it && it.id && !it.in_use && !it.done && it.kind !== 'collect') picks[String(it.id)] = true;
+      O.items = items; O.picks = picks; O.loading = false;
+    } catch (e) { if (S.opt !== O) return; O.loading = false; O.err = optErr(e); }
+    render();
+  }
+  async function optApply() {
+    const O = S.opt; if (!O || O.busy) return;
+    const pickedItems = (O.items || []).filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done);
+    if (!pickedItems.length) return;
+    O.busy = true; O.err = ''; O.msg = ''; render();
+    try {
+      const type = O.kind === 'perf' ? 'perf_apply' : 'clean_apply';
+      const body = O.kind === 'perf'
+        ? { items: pickedItems.map((it) => (it.kind === 'collect' ? { kind: 'collect', seat: it.rawSeat } : { kind: 'lower', id: it.rawId })) }
+        : { ids: pickedItems.map((it) => String(it.id)) };
+      const res = await fingerAct(type, body, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
+      if (S.opt !== O) return;
+      O.busy = false;
+      if (O.kind === 'clean') {
+        const mv = Array.isArray(res && res.moved) ? res.moved : [], mvIds = new Set(mv.map((m) => String(m.id || '')));
+        const sk = Array.isArray(res && res.skipped) ? res.skipped : [];
+        O.items = (O.items || []).filter((it) => !mvIds.has(String(it.id)));
+        if (res && res.trash) O.trash = res.trash;
+        O.msg = `已搬進垃圾桶 ${mv.length} 項（${optSize((res && res.moved_bytes) || 0)}），空間要 7 天後才真的空出來` + (sk.length ? `；略過 ${sk.length} 項` : '');
+      } else {
+        const lowN = Array.isArray(res && res.lowered) ? res.lowered.length : 0;
+        const colArr = Array.isArray(res && res.collected) ? res.collected : [];
+        const skN = Array.isArray(res && res.skipped) ? res.skipped.length : 0;
+        O.msg = [lowN ? `已降優先級 ${lowN} 項` : '', colArr.length ? `已收起閒置席 ${colArr.map((x) => '@' + String((x && x.seat) || x)).join('、')}` : '', skN ? `略過 ${skN} 項` : ''].filter(Boolean).join('；') || '已完成優化';
+      }
+      if (typeof loadHost === 'function') loadHost();
+    } catch (e) { if (S.opt === O) { O.busy = false; O.err = optErr(e); } }
+    render();
+  }
+  async function optEmptyTrash() {
+    const O = S.opt; if (!O || O.busy || hasAct('clean_empty') !== true) return;
+    O.busy = true; O.err = ''; O.msg = ''; render();
+    try {
+      const res = await fingerAct('clean_empty', {}, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
+      if (S.opt !== O) return;
+      O.busy = false;
+      const freed = Number(res && res.freed_bytes) || 0, n = Number(res && res.items) || 0;
+      O.trash = { items: 0, bytes: 0, purge_days: 7 };
+      O.msg = `已立刻清空垃圾桶 ${n} 項（釋放 ${optSize(freed)}）`;
+      if (typeof loadHost === 'function') loadHost();
+    } catch (e) { if (S.opt === O) { O.busy = false; const rs = e && ((e.body && e.body.reason) || e.reason || e.code); if (rs === 'trash_changed') { await optOpen('clean', O.src); if (S.opt) S.opt.err = optErr(e); render(); return; } O.err = optErr(e); } }
+    render();
+  }
+  function optHtml() {
+    const O = S.opt; if (!O) return '';
+    const title = O.kind === 'perf' ? (O.src === 'mem' ? '記憶體優化' : '溫度與效能優化') : '磁碟清理空間';
+    let h = `<div class="optcard"><div class="opth"><b>${title}</b><button type="button" class="k sm2" data-optclose="1">✕</button></div>`;
+    if (O.loading) return h + '<div class="hv">掃描可處理項目中…</div></div>';
+    if (O.err) h += `<div class="thm bad">${esc(O.err)}</div>`;
+    const items = Array.isArray(O.items) ? O.items : [];
+    const picked = items.filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done);
+    if (!items.length && !O.err) h += '<div class="hv">目前沒有可處理項目</div>';
+    for (const it of items) {
+      const id = String(it.id || ''), chk = !!(O.picks && O.picks[id]) && !it.in_use && !it.done;
+      const main = String(it.path || it.label || it.seat_id || id);
+      const sub = [it.bytes != null ? optSize(it.bytes) : '', it.idle_secs != null ? '閒置 ' + Math.round(it.idle_secs / 60) + ' 分' : '', it.why || it.detail || '', it.done ? '已降優先級' : it.in_use ? '使用中略過' : ''].filter(Boolean).join(' · ');
+      h += `<label class="optrow"><input type="checkbox" class="optchk" data-optchk="${esc(id)}" ${chk ? 'checked' : ''} ${it.in_use || it.done || O.busy ? 'disabled' : ''}><span class="optt"><span>${esc(main)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span></label>`;
+    }
+    if (O.kind === 'perf' && O.restore) h += `<div class="thm">${esc(O.restore)}</div>`;
+    const seats = picked.filter((it) => it.seat_id).map((it) => String(it.seat_id));
+    if (seats.length) {
+      const shown = seats.slice(0, 5).join('、') + (seats.length > 5 ? `（另 ${seats.length - 5} 席）` : '');
+      h += `<div class="thm">將收起閒置席位：${esc(shown)}</div>`;
+    }
+    if (O.kind === 'clean') {
+      const totB = picked.reduce((a, it) => a + (Number(it.bytes) || 0), 0);
+      h += `<div class="thm">已選 ${picked.length} 項（${optSize(totB)}）· 搬進垃圾桶後，空間要 7 天後才真的空出來</div>`;
+      if (O.trash && O.trash.items > 0) h += `<div class="thm">垃圾桶現有 ${O.trash.items} 項（${optSize(O.trash.bytes)}）</div>`;
+      if (O.skipped && O.skipped.length) h += `<div class="thm">略過 ${O.skipped.length} 項（使用中／保留）</div>`;
+      if (O.winUnmeasured) h += '<div class="thm">Windows 目前僅量測 npm 快取路徑</div>';
+    }
+    if (O.msg) h += `<div class="thm">${esc(O.msg)}</div>`;
+    const canEmpty = hasAct('clean_empty') === true;
+    const trashBtn = O.kind === 'clean' && canEmpty ? `<button type="button" class="k sm2" data-opttrash="1" ${O.busy ? 'disabled' : ''}>立刻清空垃圾桶</button>` : '';
+    h += `<div class="optfoot"><button type="button" class="k sm2" data-optclose="1">取消</button>${trashBtn}<button type="button" class="k g sm2" data-optapply="1" ${O.busy || !picked.length ? 'disabled' : ''}>${O.busy ? '確認中…' : '確認'}</button></div></div>`;
+    return h;
+  }
   function pluginsHtml(mode) {
     if (hasAct('plugin_list') !== true) return '';
     const T = S.plg;
@@ -1719,13 +1834,25 @@
       h = head.replace('</div>', '<button type="button" class="k" data-plgsee="0">收起 ▴</button></div>');
     }
     const canSet = hasAct('plugin_set') === true;
+    const detMap = S.plgDet || (S.plgDet = {});
     for (const p of list) {
-      if (p.problem) { h += `<div class="thr"><span class="hd hr"></span><span class="hn">${esc(String(p.folder || ''))}</span><span class="hv">❌ 說明檔讀不懂</span></div>`; continue; }
-      const nm = String(p.name || ''), on = p.on === true, runs = String(p.runs || '');
-      const dot = runs === 'ok' ? 'hg' : on ? 'hr' : '';
-      const st = runs === 'ok' ? '✅ 開著' : on ? '⚠️ ' + (PLG_RUNS[runs] || '不能跑') : (PLG_RUNS[runs] || '已關閉');
+      if (p.problem) { h += `<div class="thr"><span class="hd hr"></span><span class="hn">${esc(String(p.folder || ''))}</span><span class="hv">${p.problem === 'name_of_builtin' ? '❌ 與內建外掛同名，已停用' : '❌ 說明檔讀不懂'}</span></div>`; continue; }
+      const nm = String(p.name || ''), on = p.on === true, runs = String(p.runs || ''), okRun = runs === 'ok' || runs === 'builtin', openDet = !!detMap[nm];
+      const dot = okRun && on ? 'hg' : on ? 'hr' : '';
+      const st = okRun && on ? '✅ 開著' : on ? '⚠️ ' + (PLG_RUNS[runs] || '不能跑') : (PLG_RUNS[runs] || '已關閉');
+      const dev = p.developer ? String(p.developer) : '—', badge = p.builtin === true ? '<span class="tag">內建</span>' : '';
+      const detBtn = `<button type="button" class="k sm2" data-plgdet="${esc(nm)}">${openDet ? '詳情 ▴' : '詳情 ▾'}</button>`;
       const btn = canSet && p.on !== null ? `<button type="button" class="k ${on ? '' : 'g'}" data-plgset="${esc(nm)}" data-plgon="${on ? '0' : '1'}" ${T.busy ? 'disabled' : ''}>${on ? '關閉' : '打開'}</button>` : '';
-      h += `<div class="thr"><span class="hd ${dot}"></span><span class="hn">${esc(nm)}<i class="aw">${esc(String(p.version || ''))}${p.paid ? ' · 付費' : ''}</i></span><span class="hv">${esc(st)}</span>${btn}<div class="thm">${esc(plgSum(p))}</div></div>`;
+      const perfNote = nm === 'perf-thermal' && !on ? '<div class="thm">已關閉：之後開的行程不再降優先級（已降的需等該行程重開）</div>' : '';
+      let detHtml = '';
+      if (openDet) {
+        const plats = Array.isArray(p.platforms) && p.platforms.length ? p.platforms.map((x) => x === 'macos' ? 'macOS' : x === 'windows' ? 'Windows' : '未知').join(' · ') : '—';
+        const perms = Array.isArray(p.permissions) && p.permissions.length ? p.permissions.map((x) => (x && typeof x === 'object' ? (x.known === false ? '未知' : (PLG_PERM[x.word] || x.word)) : (PLG_PERM[x] || '未知'))).join('、') : '—';
+        const hp = typeof p.homepage === 'string' && p.homepage.startsWith('https://') ? p.homepage : '';
+        const hpHtml = hp ? `<span class="pdv">${esc(hp)}</span><button type="button" class="k sm2" data-plgcopy="${esc(hp)}">${S.plgCopied === hp ? '已複製' : '複製'}</button>` : '<span class="pdv">—</span>';
+        detHtml = `<div class="plgdet"><div class="pdr"><span class="pdk">說明</span><span class="pdv">${esc(plgSum(p) || '—')}</span></div><div class="pdr"><span class="pdk">支援平台</span><span class="pdv">${esc(plats)}</span></div><div class="pdr"><span class="pdk">授權</span><span class="pdv">${esc(p.license ? String(p.license) : '—')}</span></div><div class="pdr"><span class="pdk">外掛說它需要</span><span class="pdv">${esc(perms)}</span></div><div class="pdr"><span class="pdk">網址</span>${hpHtml}</div><div class="pdr"><span class="pdk">更新日期</span><span class="pdv">${esc(p.updated ? String(p.updated) : '—')}</span></div></div>`;
+      }
+      h += `<div class="thr"><span class="hd ${dot}"></span><span class="hn">${esc(nm)}${badge}<i class="aw">${esc(String(p.version || '—'))} · ${esc(dev)}${p.paid ? ' · 付費' : ''}</i></span><span class="hv">${esc(st)}</span>${detBtn}${btn}<div class="thm">${esc(plgSum(p))}</div>${perfNote}${detHtml}</div>`;
     }
     if (T.r.switches_readable === false) h += '<div class="thr bad">開關檔讀不懂:所有外掛都當成關,而且這裡改不了;請修好或刪掉那個檔</div>';
     if (Array.isArray(T.r.stray) && T.r.stray.length) h += `<div class="thr hv">開關檔裡有沒裝的名字:${esc(T.r.stray.join('、'))}</div>`;
@@ -6025,6 +6152,9 @@
     perm_template_add: (b) => ['新增權限模板「' + b.name + '」', [['底', FP_MODE[b.base] || b.base, b.base === 'dgrs'], ['開的項目', ptWords(b.items) || '什麼都不開', true]]],
     perm_template_set: (b) => { const o = ptOf(b.tpl_uid), w = o ? ptItems(o.items) : {}; return ['改權限模板「' + b.name + '」', [['底', FP_MODE[b.base] || b.base], ['開的項目', ptWords(b.items) || '什麼都不開'], ['這次多開', PT_ITEMS.filter(([k]) => b.items && b.items[k] && !w[k]).map(([, nm]) => nm).join('、') + (o && o.base !== b.base ? (PT_ITEMS.some(([k]) => b.items && b.items[k] && !w[k]) ? '、' : '') + '底 ' + (FP_MODE[o.base] || o.base) + ' → ' + (FP_MODE[b.base] || b.base) : ''), true], ['已開的夥伴', '不會跟著變,要重新套用']]]; },
     perm_template_apply: (b) => { const o = ptOf(b.tpl_uid); return [fpAt(b.seat_id) + ' 套用權限模板「' + (o ? o.name : b.tpl_uid) + '」', [['對象', fpAt(b.seat_id)], ['底', o ? FP_MODE[o.base] || o.base : ''], ['開的項目', o ? ptWords(ptItems(o.items)) : '(AIB 會列)', true], ['生效', '重開這一位之後']]]; },
+    perf_apply: (b) => { const its = Array.isArray(b.items) ? b.items : [], cols = its.filter((x) => x && x.kind === 'collect'), lows = its.filter((x) => x && x.kind !== 'collect'); const actStr = [lows.length ? '降優先級 ' + lows.length + ' 個 AIB 行程' : '', cols.length ? '收起閒置席 ' + cols.map((x) => '@' + String(x.seat || '')).join('、') : ''].filter(Boolean).join('；'); return ['執行效能與溫度優化', [['動作', actStr || '優化處理', true], ['範圍', '只限 AIB 自己的行程或閒置席']]]; },
+    clean_apply: (b) => { const ids = new Set(Array.isArray(b.ids) ? b.ids.map(String) : []), O = typeof S !== 'undefined' && S.opt && S.opt.kind === 'clean' ? S.opt : null, sel = O ? (O.items || []).filter((it) => ids.has(String(it.id))) : [], tot = sel.reduce((a, it) => a + (Number(it.bytes) || 0), 0), paths = sel.slice(0, 3).map((it) => String(it.path || '')).join('、') + (sel.length > 3 ? '…(共 ' + sel.length + ' 條)' : ''); return ['搬移清理項目進垃圾桶', [['條數與大小', String(ids.size) + ' 條 · ' + (typeof optSize === 'function' ? optSize(tot) : tot + ' B'), true], ['前幾條路徑', paths || '(依掃描項目編號)', true], ['注意', '7 天後才空出、可救回', true]]]; },
+    clean_empty: () => { const T = typeof S !== 'undefined' && S.opt && S.opt.trash ? S.opt.trash : null; return ['立刻清空 AIB 垃圾桶', [['範圍', T ? String(T.items || 0) + ' 項 · ' + (typeof optSize === 'function' ? optSize(T.bytes || 0) : '') : '垃圾桶全部項目', true], ['警告', '永久清除、不能救回', true]]]; },
   };
   // 8b09a REVIEW-fpcard N1:卡上只放前 N 字時說共幾字,讓人知道沒看完
   function fpClip(t, n) { const a = Array.from(t); return a.length > n ? a.slice(0, n).join('') + '…(共 ' + a.length + ' 字)' : t; }
@@ -8320,6 +8450,13 @@
     if (x.closest('[data-tschattog]')) { S.tsChatOpen = !S.tsChatOpen; return render(); }
     const tsf = x.closest('[data-tschatf]'); if (tsf) { S.tsChatFilter = tsf.dataset.tschatf; return render(); }
     if (x.closest('[data-plgreload]')) { S.plg = null; return plgLoad(); }
+    const plgD = x.closest('[data-plgdet]'); if (plgD) { const m = S.plgDet || (S.plgDet = {}), k = plgD.dataset.plgdet; m[k] = !m[k]; return render(); }
+    const plgC = x.closest('[data-plgcopy]'); if (plgC) { const u = plgC.dataset.plgcopy; try { if (navigator.clipboard) navigator.clipboard.writeText(u); } catch (e) {} S.plgCopied = u; return render(); }
+    const optO = x.closest('[data-optopen]'); if (optO) { const [k, s] = optO.dataset.optopen.split(':'); return optOpen(k, s); }
+    if (x.closest('[data-optclose]')) { S.opt = null; return render(); }
+    const optK = x.closest('[data-optchk]'); if (optK && S.opt) { const id = optK.dataset.optchk; if (id.startsWith('collect:') && optK.checked) for (const k of Object.keys(S.opt.picks)) if (k.startsWith('collect:')) S.opt.picks[k] = false; S.opt.picks[id] = !!optK.checked; return render(); }
+    if (x.closest('[data-optapply]')) return optApply();
+    if (x.closest('[data-opttrash]')) return optEmptyTrash();
     const plgB = x.closest('[data-plgset]'); if (plgB) return plgSet(plgB.dataset.plgset, plgB.dataset.plgon === '1');
     if (x.closest('[data-mktreload]')) { S.mkt = null; return mktLoad(); }
     const mktB = x.closest('[data-mktinst]'); if (mktB) return mktInstall(mktB.dataset.mktinst);

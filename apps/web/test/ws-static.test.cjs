@@ -73,6 +73,8 @@ for (const t of acts) {
   if (t === 'guide_done' && !rust.includes('"' + t + '"')) { ok(ws.includes('6770f IFACE-guide r3b guide_done') && ws.includes("if (S.gTourSent || hasAct('guide_done') !== true) return;"), 'branch-only act is marked: ' + t); continue; }
   // c2f0b 同時做 skill_list / _read / _save / _toggle / _delete(DESIGN-skill-manage-ebab8-1127 r1);頁面看 version.acts 才呼叫、每顆鈕各看各的。合進來後拿掉這行
   if (/^skill_(list|read|save|toggle|delete)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('DESIGN-skill-manage-ebab8-1127 r1') && ws.includes("if (hasAct('skill_list') !== true) return tabs +") && ws.includes("hasAct('skill_toggle') === true") && ws.includes("hasAct('skill_delete') === true") && ws.includes("hasAct('skill_read') === true && hasAct('skill_save') === true"), 'branch-only act is marked: ' + t); continue; }
+  // c2f0b / 6770f DESIGN-plugins-perf-clean-ebab8-1127 才有 perf_plan / perf_apply / clean_scan / clean_apply / clean_empty;頁面看 version.acts 才呼叫。合進來後拿掉這行
+  if (/^(perf_(plan|apply)|clean_(scan|apply|empty))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("hasAct('perf_plan') === true") && ws.includes("hasAct('clean_scan') === true") && ws.includes("hasAct('clean_empty') !== true"), 'branch-only act is marked: ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -2690,6 +2692,20 @@ lateChecks.push((async () => {
   c.lang = 'en'; ok(F.setBtn().includes('⚙️ Settings') && F.setHtml().includes('>Close settings</button>') && !/設定/.test(F.setBtn() + F.setHtml()), 'reason: om_settings_words_follow_language'); c.lang = 'zh-TW';
   ok(ws.includes("${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}") && ws.includes("${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}") && ws.includes("if (S.setOpen) { S.om = null; omLoad(); }") && ws.includes("if (os && S.om) { omSet(os.dataset.omset); return; }") && ws.includes("if (x.closest('[data-omask]') && S.om) { S.om.ask = true;"), 'reason: om_wired');
 })());
+// f163c L1 (a9f3d474f9): clean_empty 收到 trash_changed 後整個 optOpen 重掃，O.items 與 O.picks 換成新 id
+{
+  const sA = ws.indexOf('  const PLG_RUNS ='), eA = ws.indexOf('  const MKT_ERR =');
+  const boxTc = {
+    S: { opt: { kind: 'clean', src: 'disk', items: [{ id: 'old_1', path: '/tmp/old', bytes: 100 }], picks: { old_1: true }, trash: { items: 1, bytes: 100 } } },
+    hasAct: () => true, render: () => 0, errText: (e) => String(e), FP_SEE: 'see',
+    act: async (t) => (t === 'clean_scan' ? { rows: [{ id: 'new_99', path: '/tmp/new', bytes: 200, why: 'log', rule: 'r' }], trash: { items: 2, bytes: 300 } } : {}),
+    fingerAct: async () => { throw { body: { reason: 'trash_changed' } }; },
+  };
+  vm.createContext(boxTc); vm.runInContext(ws.slice(sA, eA) + '\nthis.et = optEmptyTrash;', boxTc);
+  lateChecks.push(boxTc.et().then(() => {
+    ok(boxTc.S.opt.items.length === 1 && boxTc.S.opt.items[0].id === 'new_99' && boxTc.S.opt.picks.new_99 === true && !boxTc.S.opt.picks.old_1 && boxTc.S.opt.err === '垃圾桶內容變了,請重新確認', 'reason: trash_changed_must_refresh_items_and_picks');
+  }));
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), (e) => { console.error(e); process.exit(1); });
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
 // 收起時一行摘要「出手 N · 在做 / 閒」、不列題目也沒有輸入框;展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數也沒有席時整格不出
@@ -2911,5 +2927,41 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     isMin = false; ok(boxG.pick(boxG.GUIDE_GO.add_host.to, boxG.has, false) === '[data-thopen="1"]', 'reason: add_host_expanded_must_pick_thopen');
     isMin = true; ok(boxG.pick(boxG.GUIDE_GO.add_host.to, boxG.has, false) === '[data-lrailgo="host"]', 'reason: add_host_collapsed_must_pick_rail');
     ok(boxG.has('.adlg.ap').ok === true, 'reason: gHas_must_allow_fadein_opacity_zero');
+  }
+  // §A + §D 外掛資訊與主機優化鈕靜態與 VM 驗證
+  ok(ws.includes('data-plgdet=') && ws.includes('data-plgcopy=') && ws.includes("p.builtin === true"), 'reason: plg_info_missing');
+  ok(ws.includes('data-optopen="perf:temp"') && ws.includes('data-optopen="perf:mem"') && ws.includes('data-optopen="clean:disk"') && ws.includes('空間要 7 天後才真的空出來') && ws.includes('data-opttrash="1"'), 'reason: host_opt_ui_missing');
+  ok(ws.includes("{ kind: 'lower', id: it.rawId }") && ws.includes('{ ids: pickedItems.map((it) => String(it.id)) }') && ws.includes("fingerAct('clean_empty', {}"), 'reason: opt_apply_payload_shape');
+  {
+    const sA = ws.indexOf('  const PLG_RUNS ='), eA = ws.indexOf('  const MKT_ERR =');
+    const boxP = {
+      S: { plg: { r: { state: 'ok', plugins: [
+        { name: 'third-ez2', version: '1.0.0', developer: 'Ez2', builtin: false, on: true, runs: 'ok', summary: 'test', platforms: ['macos'], permissions: [{ word: 'files.delete.listed', known: true }, { word: 'x.y', known: false }], homepage: 'https://example.com', updated: '2026-11-27' },
+        { name: 'disk-clean', version: '0.1.0', developer: 'Ez2', builtin: true, on: true, runs: 'builtin', summary: 'clean' },
+        { name: 'perf-thermal', version: '0.1.0', developer: 'Ez2', builtin: true, on: false, runs: 'off', summary: 'perf' }
+      ] } }, plgDet: { 'third-ez2': true } },
+      hasAct: () => true, esc: (x) => String(x), askLang: () => 'zh-TW', render: () => 0, act: async () => ({}), fingerAct: async () => ({}), FP_SEE: 'see',
+    };
+    vm.createContext(boxP); vm.runInContext(ws.slice(sA, eA) + '\nthis.f = pluginsHtml; this.on = plgOn;', boxP);
+    const hp = boxP.f('on'), hOff = boxP.f('off');
+    ok(hp.includes('third-ez2') && !hp.includes('third-ez2<span class="tag">內建</span>'), 'reason: A2_third_party_Ez2_must_not_get_builtin_badge');
+    ok(hp.includes('disk-clean<span class="tag">內建</span>') && hp.includes('✅ 開著') && boxP.on('disk-clean'), 'reason: builtin_runs_must_render_open');
+    ok(hp.includes('外掛說它需要') && hp.includes('未知') && hp.includes('data-plgcopy="https://example.com"') && !hp.includes('<a href="https://example.com"'), 'reason: plg_detail_perm_or_copy_link');
+    ok(hOff.includes('perf-thermal<span class="tag">內建</span>') && hOff.includes('之後開的行程不再降優先級') && !hOff.includes('已還原'), 'reason: perf_off_note_or_builtin_badge');
+    // f163c L1 + N1-N4: 實跑 fpcOpen 與 optHtml / optErr / clean_empty 閘門
+    const sF = ws.indexOf('  const FP_WHAT = {'), eF = ws.indexOf('  const FPC = {');
+    const fpBox = {
+      S: { opt: { kind: 'clean', items: [{ id: 'c1', path: '/tmp/a', bytes: 2048 }, { id: 'c2', path: '/tmp/b', bytes: 1024 }], trash: { items: 2, bytes: 3072 } } },
+      FPC: { cur: null, hide: 0 }, optSize: (b) => Math.round(b / 1024) + ' KB', render: () => 0, setTimeout: () => 0, clearTimeout: () => 0, fpPairCode: async () => '4554', FP_CODE_RE: /^[0-9A-F]{4}$/, fpcPaint: () => 0,
+    };
+    const fpcAt = ws.indexOf('  function fpcOpen('), fpcEnd = ws.indexOf('\n  }\n', fpcAt) + 4;
+    vm.createContext(fpBox); vm.runInContext(ws.slice(sF, eF) + '\nconst FPC={cur:null,hide:0};\n' + ws.slice(fpcAt, fpcEnd) + '\nthis.fw=FP_WHAT;this.fpc=fpcOpen;this.FPC=FPC;', fpBox);
+    fpBox.fpc('clean_apply', { ids: ['c1', 'c2'] }, { ticket: 'ot_1', code: '4554' }, Date.now() + 60000);
+    ok(fpBox.FPC.cur && fpBox.FPC.cur.what.includes('垃圾桶') && fpBox.FPC.cur.lines.some((r) => r[1].includes('2 條') && r[1].includes('3 KB')) && fpBox.FPC.cur.lines.some((r) => r[1].includes('/tmp/a')) && fpBox.FPC.cur.lines.some((r) => r[1].includes('7 天後才空出') && r[1].includes('可救回')), 'reason: fpcOpen_clean_apply_missing');
+    fpBox.fpc('clean_empty', {}, { ticket: 'ot_2', code: '1234' }, Date.now() + 60000);
+    ok(fpBox.FPC.cur && fpBox.FPC.cur.lines.some((r) => r[1].includes('不能救回')), 'reason: fpcOpen_clean_empty_missing');
+    fpBox.fpc('perf_apply', { items: [{ kind: 'lower', id: 's1' }, { kind: 'collect', seat: 'fc7f9' }] }, { ticket: 'ot_3', code: 'ABCD' }, Date.now() + 60000);
+    ok(fpBox.FPC.cur && fpBox.FPC.cur.lines.some((r) => r[1].includes('降優先級 1 個') && r[1].includes('@fc7f9')), 'reason: fpcOpen_perf_apply_missing');
+    ok(ws.includes("const canEmpty = hasAct('clean_empty') === true;") && ws.includes('e.body && e.body.reason') && ws.includes("it.done ? '已降優先級'") && ws.includes("'seats.close.idle'") && !ws.includes("'ci.skipstop'") && ws.includes("trash_changed: '垃圾桶內容變了,請重新確認'"), 'reason: opt_n2_n3_n4_or_perm_missing');
   }
 }
