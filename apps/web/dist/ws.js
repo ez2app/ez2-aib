@@ -7093,8 +7093,8 @@
     const mb = S.mbAsk && seatById(S.mbAsk), mbt = mb && mb.tree ? mb.tree : null;
     const mbBar = mb ? `<div class="pvwarn">把 @${esc(seatShort(mb))} ${mbt && Number(mbt.unmerged) > 0 ? '的 ' + esc(String(mbt.unmerged)) + ' 個提交' : '的新提交'}合回主人那一份${mbt && mbt.base ? '(' + esc(mbt.base) + ')' : ''}?有衝突會停下、復原,不會硬蓋。${mbt && mbt.dirty > 0 ? '它還有 ' + esc(String(mbt.dirty)) + ' 個檔沒提交,AIB 會擋;先叫它提交再合回。' : ''}<button type="button" class="k" data-mbno="1">不要</button><button type="button" class="k g" data-mbgo="${esc(mb.seat_id)}">合回</button></div>` : '';
     const ctxBar = (s) => {
-      const se = lastSession(s.seat_id);
-      const u = S.usage && (S.usage.usage || []).find((x) => x.seat_id === s.seat_id && (!se || x.session_id === (se.id || se.session_id)));
+      const se = lastSession(s.seat_id), rows = (S.usage && S.usage.usage) || [];
+      const u = rows.find((x) => x.seat_id === s.seat_id && (!se || x.session_id === (se.id || se.session_id))) || rows.find((x) => x.seat_id === s.seat_id);
       const pct = u && u.pct != null ? Math.max(0, Math.min(100, Math.round(Number(u.pct) || 0))) : null;
       const lv = pct == null ? '' : pct >= ((S.usage && S.usage.red_pct) || 95) ? 'red' : pct >= ((S.usage && S.usage.handoff_pct) || 85) ? 'hi' : pct >= 60 ? 'mid' : 'ok';
       const w = pct == null ? 0 : Math.max(pct, pct > 0 ? 8 : 0);
