@@ -447,8 +447,17 @@ progress.usep::-moz-progress-bar{background:var(--green)}
 .evdrag{display:inline-flex;align-items:center;padding:1px 4px;font-size:12px;line-height:1;color:var(--mute);cursor:grab;user-select:none;letter-spacing:-1px;border-radius:4px}
 .evdrag:hover{color:var(--text);background:var(--panel2)}
 .evdrag:active{cursor:grabbing}
-[data-evblk].evdragging{opacity:.45}
-[data-evblk].evdrop{outline:2px dashed var(--gold);outline-offset:2px}
+[data-evblk].evdragging,[data-lblk].evdragging,[data-fblk].evdragging{opacity:.45}
+[data-evblk].evdrop,[data-lblk].evdrop,[data-fblk].evdrop{outline:2px dashed var(--gold);outline-offset:2px}
+.lcolhd{display:flex;align-items:center;gap:6px;padding:6px 10px}
+.lcol .box .bh{display:flex;align-items:center;gap:6px}
+.lcol .box .bh .evctl{order:2;margin-left:auto}
+.lcol .box.fold .bh{margin-bottom:0}
+.lcol .box.fold > :not(.bh){display:none}
+.fsec{border-top:1px solid var(--line);margin-top:8px;padding-top:6px}
+.fsec:first-child{border-top:0;margin-top:0;padding-top:0}
+.fsech{display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:11px;color:var(--mute)}
+.fsec.fold .fsech{margin-bottom:0}
 .evbox .ecls.fold .ecl{margin-bottom:0}
 .dqtop,.dmwrap{display:flex;align-items:center;gap:6px;margin-bottom:0}
 .dqtop .dqt{flex:1;min-width:0}

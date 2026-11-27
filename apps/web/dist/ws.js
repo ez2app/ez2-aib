@@ -546,11 +546,33 @@
       if (kids && isOpen) treeRows(n.id, depth + 1, out);
     }
   }
+  const L_BLK_DEF = ['tree', 'host'], F_BLK_DEF = ['sys', 'th', 'ts', 'plg', 'tier', 'mkt'];
+  const F_BLK_NAME = { sys: '本機狀態', th: '主機', ts: '節省時間', plg: '外掛', tier: '省時線跑檔安', mkt: '可安裝外掛' };
+  function lsArr(key, def) { try { const a = JSON.parse(localStorage.getItem(key) || 'null'); if (Array.isArray(a)) { const s = new Set(a.filter((x) => def.includes(x))); for (const x of def) s.add(x); return [...s]; } } catch (e) {} return def.slice(); }
+  function lsObj(key) { try { const o = JSON.parse(localStorage.getItem(key) || 'null'); if (o && typeof o === 'object' && !Array.isArray(o)) return o; } catch (e) {} return {}; }
+  const lOrder = () => S.lOrder || (S.lOrder = lsArr('aib.l.order', L_BLK_DEF));
+  const lFoldMap = () => S.lFold || (S.lFold = lsObj('aib.l.fold'));
+  const lFold = (id) => !!lFoldMap()[id];
+  const fOrder = () => S.fOrder || (S.fOrder = lsArr('aib.f.order', F_BLK_DEF));
+  const fFoldMap = () => S.fFold || (S.fFold = lsObj('aib.f.fold'));
+  const fFold = (id) => !!fFoldMap()[id];
+  const lSave = () => { try { localStorage.setItem('aib.l.order', JSON.stringify(lOrder())); localStorage.setItem('aib.l.fold', JSON.stringify(lFoldMap())); localStorage.setItem('aib.f.order', JSON.stringify(fOrder())); localStorage.setItem('aib.f.fold', JSON.stringify(fFoldMap())); } catch (e) {} };
+  const lHasCustom = () => lOrder().some((x, i) => x !== L_BLK_DEF[i]) || Object.values(lFoldMap()).some(Boolean) || fOrder().some((x, i) => x !== F_BLK_DEF[i]) || Object.values(fFoldMap()).some(Boolean);
+  function blkMoveTo(ord, fromId, toId, saveFn) {
+    if (!fromId || !toId || fromId === toId) return;
+    const fi = ord.indexOf(fromId), ti = ord.indexOf(toId);
+    if (fi < 0 || ti < 0) return;
+    ord.splice(fi, 1); ord.splice(ti, 0, fromId);
+    saveFn(); render();
+  }
+  const lBlkCtrl = (id) => `<span class="evctl"><button type="button" class="evcb" data-lfold="${esc(id)}" title="${lFold(id) ? '展開' : '收合'}">${lFold(id) ? '▾' : '▴'}</button><span class="evdrag" draggable="true" data-ldrag="${esc(id)}" title="拖曳調整順序">⋮⋮</span></span>`;
+  const fBlkCtrl = (id) => `<span class="evctl"><button type="button" class="evcb" data-ffold="${esc(id)}" title="${fFold(id) ? '展開' : '收合'}">${fFold(id) ? '▾' : '▴'}</button><span class="evdrag" draggable="true" data-fdrag="${esc(id)}" title="拖曳調整順序">⋮⋮</span></span>`;
   function treeHtml() {
-    if (!S.kids) return '<div class="bh"><b>專案</b></div>' + guideHtml();
+    const fold = lFold('tree');
+    if (!S.kids) return `<div class="bh">${lBlkCtrl('tree')}<b>專案</b></div>` + (fold ? '' : guideHtml());
     const out = [];
     treeRows('', 0, out);
-    return `<div class="bh"><b>專案</b><small>唯讀</small></div>${guideHtml()}<div class="treebox">${out.join('')}</div>`;
+    return `<div class="bh">${lBlkCtrl('tree')}<b>專案</b><small>唯讀</small></div>${guideHtml()}${fold ? '' : `<div class="treebox">${out.join('')}</div>`}`;
   }
 
   // ---------- 搜尋(SPEC §18,Andy 19:5x「要有一個 搜尋框 搜尋出來 要分類」)----------
@@ -1193,8 +1215,9 @@
   const FUNC_TABS = [['host', '主機'], ['api', '串接 API']];
   S.ftab = (() => { try { const v = localStorage.getItem('aib.ws.ftab'); return FUNC_TABS.some(([k]) => k === v) ? v : 'host'; } catch (e) { return 'host'; } })();
   function funcHtml() {
+    const fold = lFold('host');
     const tabs = `<div class="cats ftabs" role="tablist" aria-label="功能">${FUNC_TABS.map(([k, t]) => `<button type="button" class="ct ${S.ftab === k ? 'on' : ''}" data-ftab="${k}" role="tab" aria-selected="${S.ftab === k}">${esc(t)}</button>`).join('')}</div>`;
-    return `<div class="bh"><b>功能</b></div>${tabs}<div class="fbody">${S.ftab === 'api' ? apiHtml() : hostHtml()}</div>`;
+    return `<div class="bh"><b>功能</b>${lBlkCtrl('host')}</div>${fold ? '' : `${tabs}<div class="fbody">${S.ftab === 'api' ? apiHtml() : hostHtml()}</div>`}`;
   }
   function apiHtml() {
     const ST = { off: '未連接', on: '已連接', error: '連線出錯' };
@@ -1228,7 +1251,12 @@
       const tip = [typeof x.what === 'string' ? x.what : '', typeof x.run_id === 'string' ? x.run_id : '', typeof x.why === 'string' ? x.why : ''].filter(Boolean).join('\n');
       h += `<div class="hrow"${tip ? ` title="${esc(tip)}"` : ''}><span class="hd ${dot}"></span><span class="hn">${esc(String(x.name || '?'))}</span><span class="hv">${esc(v)}</span></div>`;
     }
-    return h + testHostHtml() + timeSavedHtml() + pluginsHtml() + tierHtml() + marketplaceHtml();
+    const m = { sys: h, th: testHostHtml(), ts: timeSavedHtml(), plg: pluginsHtml(), tier: tierHtml(), mkt: marketplaceHtml() };
+    return fOrder().map((id) => {
+      const b = m[id]; if (!b) return '';
+      const f = fFold(id);
+      return `<div class="fsec${f ? ' fold' : ''}" data-fblk="${id}"><div class="fsech"><span class="fsect">${esc(F_BLK_NAME[id] || id)}</span>${fBlkCtrl(id)}</div>${f ? '' : b}</div>`;
+    }).join('');
   }
   // b4297 CARD-add-test-host r0(62fd9f9690):這台 ssh 設定裡的機器,哪些能拿來跑收據;加 / 收回都要指紋。只在 aibd 有 test_host_list 時畫
   const TH_WHY = {
@@ -7206,7 +7234,7 @@
     el.innerHTML = `${pvBar()}${bootBar()}<div class="bar0"><div class="brandt">多席工作台</div>${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">📥 待審區</a></div>
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
       <div class="upper">
-        <div class="lcol"><div class="box">${treeHtml()}</div><div class="box host">${funcHtml()}</div></div>
+        <div class="lcol"><div class="box lcolhd"><b>左欄</b><span class="evbhc"><button type="button" class="k sm2" data-lfoldall="1" title="全部收合">全收</button><button type="button" class="k sm2" data-lfoldall="0" title="全部展開">全開</button>${lHasCustom() ? '<button type="button" class="k sm2" data-lreset="1" title="恢復預設順序與展開狀態">回預設</button>' : ''}</span></div>${lOrder().map((id) => id === 'tree' ? `<div class="box${lFold('tree') ? ' fold' : ''}" data-lblk="tree">${treeHtml()}</div>` : `<div class="box host${lFold('host') ? ' fold' : ''}" data-lblk="host">${funcHtml()}</div>`).join('')}</div>
         ${S.add ? guideDim(addHtml()) : ''}<div class="box ctr">${S.q.trim() ? searchWin() : `<div class="ctrhd">${tabs}${catBar()}</div>${pp}${seat ? seatWin(seat) : S.mode === 'node' ? nodeWin() : S.mode === 'cat' ? catWin() : seatNowBox(P) + sharedWin()}`}</div>
         <div class="box">${slotsHtml()}</div>
       </div>`;
@@ -7495,6 +7523,10 @@
     if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }
     if (x.closest('[data-sntog]')) { S.snOpen = S.snOpen !== true; return render(); }
     const evf = x.closest('[data-evfold]'); if (evf) { const m = evFoldMap(), id = evf.dataset.evfold; m[id] = !m[id]; evSaveLayout(); return render(); }
+    const lf = x.closest('[data-lfold]'); if (lf) { const m = lFoldMap(), id = lf.dataset.lfold; m[id] = !m[id]; lSave(); return render(); }
+    const ff = x.closest('[data-ffold]'); if (ff) { const m = fFoldMap(), id = ff.dataset.ffold; m[id] = !m[id]; lSave(); return render(); }
+    const lfa = x.closest('[data-lfoldall]'); if (lfa) { const f = lfa.dataset.lfoldall === '1', lm = lFoldMap(), fm = fFoldMap(); for (const id of L_BLK_DEF) lm[id] = f; for (const id of F_BLK_DEF) fm[id] = f; lSave(); return render(); }
+    if (x.closest('[data-lreset]')) { S.lOrder = L_BLK_DEF.slice(); S.lFold = {}; S.fOrder = F_BLK_DEF.slice(); S.fFold = {}; try { localStorage.removeItem('aib.l.order'); localStorage.removeItem('aib.l.fold'); localStorage.removeItem('aib.f.order'); localStorage.removeItem('aib.f.fold'); } catch (e) {} return render(); }
     const evfa = x.closest('[data-evfoldall]'); if (evfa) { const f = evfa.dataset.evfoldall === '1', m = evFoldMap(); for (const id of EV_BLK_DEF) if (id !== 'dq' && id !== 'dm') m[id] = f; S.dqOpen = !f; S.dmOpen = !f; evSaveLayout(); return render(); }
     if (x.closest('[data-evreset]')) { S.evOrder = EV_BLK_DEF.slice(); S.evFold = {}; S.dqOpen = false; S.dmOpen = false; try { localStorage.removeItem('aib.ev.order'); localStorage.removeItem('aib.ev.fold'); } catch (e) {} return render(); }
     if (x.closest('[data-dqmore]')) { S.dqMore = !S.dqMore; return render(); }
@@ -7784,34 +7816,45 @@
     if (x.closest('[data-repair]')) { dropToken(); S.paired = false; S.pair = { view: 'code' }; return render(); }
   }
   el.addEventListener('click', onMainClick);
+  const DRAG_CFGS = [
+    ['ev', 'data-evdrag', 'data-evblk', (a, b) => evMoveTo(a, b)],
+    ['l', 'data-ldrag', 'data-lblk', (a, b) => blkMoveTo(lOrder(), a, b, lSave)],
+    ['f', 'data-fdrag', 'data-fblk', (a, b) => blkMoveTo(fOrder(), a, b, lSave)],
+  ];
   el.addEventListener('dragstart', (e) => {
-    const h = e.target && e.target.closest && e.target.closest('[data-evdrag]'); if (!h) return;
-    S.evDrag = h.dataset.evdrag;
-    if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', S.evDrag); } catch (er) {} }
-    const blk = h.closest('[data-evblk]'); if (blk) blk.classList.add('evdragging');
+    const h = e.target && e.target.closest && e.target.closest('[data-evdrag],[data-ldrag],[data-fdrag]'); if (!h) return;
+    for (const [k, da, ba] of DRAG_CFGS) {
+      if (!h.hasAttribute(da)) continue;
+      S.dragKind = k; S.evDrag = h.getAttribute(da);
+      if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', S.evDrag); } catch (er) {} }
+      const blk = h.closest('[' + ba + ']'); if (blk) blk.classList.add('evdragging');
+      return;
+    }
   });
   el.addEventListener('dragover', (e) => {
-    if (!S.evDrag) return;
-    const blk = e.target && e.target.closest && e.target.closest('[data-evblk]');
-    if (!blk || blk.dataset.evblk === S.evDrag) return;
+    const cfg = S.dragKind && DRAG_CFGS.find((c) => c[0] === S.dragKind); if (!cfg || !S.evDrag) return;
+    const blk = e.target && e.target.closest && e.target.closest('[data-evblk],[data-lblk],[data-fblk]');
+    if (!blk || !blk.hasAttribute(cfg[2]) || blk.getAttribute(cfg[2]) === S.evDrag) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
     for (const n of el.querySelectorAll('.evdrop')) if (n !== blk) n.classList.remove('evdrop');
     blk.classList.add('evdrop');
   });
   el.addEventListener('dragleave', (e) => {
-    const blk = e.target && e.target.closest && e.target.closest('[data-evblk]');
+    const cfg = S.dragKind && DRAG_CFGS.find((c) => c[0] === S.dragKind); if (!cfg) return;
+    const blk = e.target && e.target.closest && e.target.closest('[' + cfg[2] + ']');
     if (blk && !blk.contains(e.relatedTarget)) blk.classList.remove('evdrop');
   });
   el.addEventListener('drop', (e) => {
-    if (!S.evDrag) return;
-    const blk = e.target && e.target.closest && e.target.closest('[data-evblk]');
-    const from = S.evDrag; S.evDrag = '';
+    const cfg = S.dragKind && DRAG_CFGS.find((c) => c[0] === S.dragKind); if (!cfg || !S.evDrag) return;
+    const blk = e.target && e.target.closest && e.target.closest('[' + cfg[2] + ']');
+    const from = S.evDrag; S.evDrag = ''; S.dragKind = '';
     for (const n of el.querySelectorAll('.evdrop,.evdragging')) n.classList.remove('evdrop', 'evdragging');
-    if (blk && blk.dataset.evblk && blk.dataset.evblk !== from) { e.preventDefault(); evMoveTo(from, blk.dataset.evblk); }
+    const to = blk && blk.getAttribute(cfg[2]);
+    if (to && to !== from) { e.preventDefault(); cfg[3](from, to); }
   });
   el.addEventListener('dragend', () => {
-    S.evDrag = '';
+    S.evDrag = ''; S.dragKind = '';
     for (const n of el.querySelectorAll('.evdrop,.evdragging')) n.classList.remove('evdrop', 'evdragging');
   });
   // 觸控沒有滑過:長按 0.5 秒浮出完整標題,放開那一下不算點
