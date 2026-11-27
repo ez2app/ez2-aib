@@ -506,6 +506,8 @@ fn write_file(dir: &Path, text: &[u8]) -> Result<(), Fail> {
 pub enum Done {
     Asked {
         asked: Asked,
+        /// What the page's card says on top (the window's own words come from aibd's table).
+        what: &'static str,
         name: String,
         sha8: String,
     },
@@ -597,6 +599,11 @@ pub fn save(
     }
     Ok(Done::Asked {
         asked,
+        what: if created {
+            "新增技能"
+        } else {
+            "改寫技能"
+        },
         name: name.to_owned(),
         sha8: sha8(&full),
     })
@@ -633,6 +640,7 @@ pub fn toggle(
     let Some(ticket) = body["ticket"].as_str() else {
         return Ok(Done::Asked {
             asked: ask(&a),
+            what: if on { "啟用技能" } else { "關閉技能" },
             name: name.to_owned(),
             sha8: s8,
         });
@@ -711,6 +719,7 @@ pub fn delete(
     let Some(ticket) = body["ticket"].as_str() else {
         return Ok(Done::Asked {
             asked: ask(&a),
+            what: "刪除技能",
             name: name.to_owned(),
             sha8: s8,
         });
@@ -815,14 +824,20 @@ pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Resp
 
 async fn answer(st: &AppState, d: Done, by: &str) -> Response {
     let (kind, v) = match d {
-        Done::Asked { asked, name, sha8 } => {
+        Done::Asked {
+            asked,
+            what,
+            name,
+            sha8,
+        } => {
             return match asked {
                 Asked::Ticket(t) => (
                     StatusCode::ACCEPTED,
                     Json(
                         json!({"done": false, "ticket": t, "reason": "owner_check_pending",
-                        "name": name, "sha8": sha8,
-                        "shown": format!("{name} · 內文 {sha8}")}),
+                        "name": name, "sha8": sha8, "words": what,
+                        // the page's card rows (ws.js fingerAct: [{k, v, up}]; f163c N2)
+                        "shown": [{"k": "技能", "v": name}, {"k": "內文", "v": sha8, "up": true}]}),
                     ),
                 )
                     .into_response(),
@@ -831,7 +846,7 @@ async fn answer(st: &AppState, d: Done, by: &str) -> Response {
                     v["request_id"] = json!(crate::guard::request_id());
                     (StatusCode::FORBIDDEN, Json(v)).into_response()
                 }
-            }
+            };
         }
         Done::Saved {
             name,
