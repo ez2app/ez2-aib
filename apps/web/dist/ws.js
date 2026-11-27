@@ -1513,7 +1513,7 @@
   const AR_ST = { ok: '可用', limit: '已達上限', relogin: '要重綁', unknown: '量不到' };
   const AR_ERR = { in_use: '有席正在用這組帳號,先收掉那一席再刪', first: '第 1 組是這台原本的登入,不能從這裡刪', order_changed: '帳號剛有變動,順序重新讀過了,再排一次', bad_key: 'API Key 格式不對(前綴或長度)', keychain: '系統鑰匙圈寫不進去,沒有加',
     no_account: '沒有這組帳號(可能剛被刪掉)', plugin_off: '「多帳號接力」外掛關著,先到「外掛」打開', page_only: '只有這台 AIB 的內建頁能改帳號', guard_mismatch: '這組帳號的守門設定跟主設定不同,為了安全不開', not_supported: '這家還不能用 API Key(AIB 量不到金鑰會不會漏給 AI),請用 OAuth 登入',
-    too_many: '每家最多 8 組帳號', bad_acct_add: '送出的內容不對,關掉重新加一次', bad_acct_order: '送出的順序不對,重新讀過再排' }; // 6770f IFACE-account-relay r1 另加的三個
+    too_many: '每家最多 8 組帳號', ticket: '這次驗證過期或用過了(API Key 只暫留 5 分鐘),要再貼一次 Key 重加', key_expired: '等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加', bad_acct_add: '送出的內容不對,關掉重新加一次', bad_acct_order: '送出的順序不對,重新讀過再排' }; // 6770f IFACE-account-relay r1 另加的三個
   const arErr = (e) => { const rc = e && ((e.body && e.body.reason) || e.reason || e.code); return AR_ERR[rc] || errText(e); };
   const arHas = (t) => typeof hasAct === 'function' && hasAct(t) === true; // 測試把 AI 登入卡單獨切出來跑時沒有 hasAct = 當舊 aibd
   async function arLoad(force) {
@@ -1548,13 +1548,14 @@
       const st = AR_ST[a.state] || AR_ST.unknown, dot = a.state === 'ok' ? 'hg' : a.state === 'limit' || a.state === 'relogin' ? 'hr' : '';
       const b = [];
       if (arHas('acct_order') && L.length > 1) b.push(`<button type="button" class="k" data-armv="${esc(key)}:-1" aria-label="往前"${i === 0 ? ' disabled' : busy}>↑</button><button type="button" class="k" data-armv="${esc(key)}:1" aria-label="往後"${i === L.length - 1 ? ' disabled' : busy}>↓</button>`);
-      if (a.method !== 'api_key' && RELOG_NAME[pv] && arHas('acct_add')) b.push(`<button type="button" class="k" data-arrelog="${esc(key)}"${S.relog && !S.relog.done ? ' disabled' : busy}>重綁</button>`);
+      if (a.method !== 'api_key' && RELOG_NAME[pv] && arHas('provider_relogin')) b.push(`<button type="button" class="k" data-arrelog="${esc(key)}"${S.relog && !S.relog.done ? ' disabled' : busy}>重綁</button>`);
       if (!a.first && arHas('acct_remove')) b.push(A.del === key ? `<span class="skdel">確定刪除?這組的登入${a.method === 'api_key' ? '與金鑰' : ''}會真的刪掉,不能救回</span><button type="button" class="k n" data-ardelok="${esc(key)}"${busy}>確定刪除</button><button type="button" class="k" data-ardel="">取消</button>` : `<button type="button" class="k" data-ardel="${esc(key)}"${busy}>刪除</button>`);
       const use = (Number(a.seats_using) > 0 ? ` · ${Number(a.seats_using)} 席在用` : '') + (a.guard === 'differs' ? ' · 主設定改過,下次開席前會自動重連一次帳號夾' : a.guard === 'missing' ? ' · 守門設定缺了,下次開席前會自動補連' : '');
       return `<div class="arrow" draggable="${arHas('acct_order') && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"><span class="argrip" aria-hidden="true">⋮⋮</span><span class="arn">${i + 1}</span><span class="hd ${dot}"></span><span class="arl"><b>${esc(a.label || (a.first ? '原本的登入' : a.id))}</b><i class="aw">${esc(how)}${a.first ? ' · 這台原本的登入' : ''} · ${esc(st)}${esc(use)}</i></span><span class="arq">${arSlot(a, '5h', nowS)}${arSlot(a, '7d', nowS)}</span><span class="skb">${b.join('')}</span></div>`;
     }).join('');
     const full = P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
-    const lr = P && P.last_relay && P.last_relay.at ? `<div class="arnote">${esc(arHm(Date.parse(P.last_relay.at) / 1000))} 從「${esc(P.last_relay.from_label || '')}」換到「${esc(P.last_relay.to_label || '')}」${P.last_relay.seat ? '(@' + esc(P.last_relay.seat) + ')' : ''}</div>` : '';
+    const lrAt = P && P.last_relay ? (typeof P.last_relay.at === 'number' ? P.last_relay.at : Date.parse(P.last_relay.at) / 1000) : NaN; // f163c L1:6770f 送 unix 秒(同 earliest_reset);字串也收
+    const lr = Number.isFinite(lrAt) && lrAt > 0 ? `<div class="arnote">${esc(arHm(lrAt))} 從「${esc(P.last_relay.from_label || '')}」換到「${esc(P.last_relay.to_label || '')}」${P.last_relay.seat ? '(@' + esc(P.last_relay.seat) + ')' : ''}</div>` : '';
     const save = changed ? `<div class="arord"><button type="button" class="k g" data-arordsave="${esc(pv)}"${busy}>存順序(要本人驗證)</button><button type="button" class="k" data-arordundo="${esc(pv)}"${busy}>還原</button></div>` : '';
     const msg = A.msg[pv] ? `<div class="apin skmsg">${esc(A.msg[pv])}</div>` : '';
     const add = arHas('acct_add') && (!P || P.supported !== false) ? `<button type="button" class="k g" data-aradd="${esc(pv)}"${busy}>+ 加帳號</button>` : '';

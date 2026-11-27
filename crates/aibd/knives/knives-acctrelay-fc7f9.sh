@@ -50,7 +50,7 @@ k ''\''加入 '\'' + nm + '\'' API Key(…'\'' + l4 + '\'')'\''' ''\''加入 '\'
 # AR19 拖到別家也能放
 k 'if (f && t && f.pv === t.pv) e.preventDefault();' 'if (f && t) e.preventDefault();'
 # AR20 API Key 那組也出重綁
-k 'if (a.method !== '\''api_key'\'' && RELOG_NAME[pv] && arHas('\''acct_add'\'')) b.push(' 'if (RELOG_NAME[pv] && arHas('\''acct_add'\'')) b.push('
+k 'if (a.method !== '\''api_key'\'' && RELOG_NAME[pv] && arHas('\''provider_relogin'\'')) b.push(' 'if (RELOG_NAME[pv] && arHas('\''provider_relogin'\'')) b.push('
 # AR21 有席在用沒說白話
 k '  const AR_ERR = { in_use:' '  const AR_ERR = { in_usex:'
 # AR23 接替紀錄的名稱當 HTML
@@ -69,3 +69,11 @@ k 'too_many: '\''每家最多 8 組帳號'\'',' 'too_manyx: '\''每家最多 8 �
 k 'for (let i = 0; !url && r && r.login_id && C && i < 20; i++)' 'for (let i = 0; false; i++)'
 # AR29 選 OAuth 時 Key 欄還看得到(label 的 flex 蓋過 hidden)
 kc '.skform label[hidden]{display:none}' '.skform label[hidden]{}'
+# AR30 接替時間當字串解析(後端送秒數 ⇒ NaN:NaN)
+k 'typeof P.last_relay.at === '\''number'\'' ? P.last_relay.at : Date.parse' 'false ? P.last_relay.at : Date.parse'
+# AR31 接替時間解析不出仍畫
+k 'const lr = Number.isFinite(lrAt) && lrAt > 0 ?' 'const lr = P && P.last_relay ?'
+# AR32 金鑰暫存過期沒白話
+k 'ticket: '\''這次驗證過期或用過了(API Key 只暫留 5 分鐘)' 'ticketx: '\''這次驗證過期或用過了(API Key 只暫留 5 分鐘)'
+# AR33 重綁鈕看錯 act
+k 'RELOG_NAME[pv] && arHas('\''provider_relogin'\'')) b.push(' 'RELOG_NAME[pv] && arHas('\''acct_add'\'')) b.push('

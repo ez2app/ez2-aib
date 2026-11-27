@@ -2859,7 +2859,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   const a = ws.indexOf('  const AR_NAME = '), b = ws.indexOf('  function aiLoginHtml() {', a);
   ok(a > 0 && b > a, 'reason: ar_block_found');
   const E = (x) => String(x == null ? '' : x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const ALL = ['acct_list', 'acct_add', 'acct_remove', 'acct_order'];
+  const ALL = ['acct_list', 'acct_add', 'acct_remove', 'acct_order', 'provider_relogin'];
   const mkDlg = () => {
     let els = {}; const d = { open: false, dataset: {}, showModal() { d.open = true; }, close() { d.open = false; }, addEventListener() {} };
     Object.defineProperty(d, 'innerHTML', { set(h) { d.html = h; els = { label: { value: '' }, key: { value: '' }, archk: { textContent: '' }, argo: { disabled: false, textContent: '' }, art: { textContent: '' }, arkeyrow: { hidden: true } }; d.radios = [{ value: 'oauth', checked: true }, { value: 'api_key', checked: false }]; }, get() { return d.html; } });
@@ -2879,7 +2879,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   const P = { provider: 'claude', all_full: false, accounts: [
     { id: 'a1', label: '', method: 'oauth', first: true, state: 'ok', seats_using: 2, usage: [{ window: '5h', tier: 'shared', used_pct: 40, observed_at: iso(5) }, { window: '7d', tier: 'shared', used_pct: 100, observed_at: iso(5) }] },
     { id: 'a2', label: '<b>公司</b>', method: 'api_key', key_last4: 'WXYZ', state: 'limit', seats_using: 0, usage: [] },
-    { id: 'a3', label: '備用', method: 'oauth', state: 'relogin', seats_using: 0 }], last_relay: { from_label: '原本', to_label: '<i>公司</i>', seat: 'ab12', at: iso(3) } };
+    { id: 'a3', label: '備用', method: 'oauth', state: 'relogin', seats_using: 0 }], last_relay: { from_label: '原本', to_label: '<i>公司</i>', seat: 'ab12', at: Math.floor(Date.now() / 1000) - 180 } };
   c.acts = ALL.slice(); c.reply.acct_list = { plugin_on: false, providers: [P] };
   lateChecks.push((async () => {
     c.acts = ['other']; await c.arLoad(true); ok(!calls.length && !c.S.ar, 'reason: ar_old_aibd_calls'); c.acts = ALL.slice();
@@ -2892,13 +2892,17 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(/data-armv="claude:a1:-1" aria-label="往前" disabled/.test(h) && /data-armv="claude:a3:1" aria-label="往後" disabled/.test(h) && /draggable="true" data-arrow="claude:a2"/.test(h), 'reason: ar_order_controls');
     ok(/data-arrelog="claude:a1"/.test(h) && !/data-arrelog="claude:a2"/.test(h), 'reason: ar_relog_only_oauth');
     ok(/請確認 Claude 的服務條款是否允許多帳號/.test(h) && /data-aradd="claude"/.test(h), 'reason: ar_terms_or_add_missing');
-    ok(/從「原本」換到「&lt;i&gt;公司&lt;\/i&gt;」\(@ab12\)/.test(h), 'reason: ar_last_relay ' + h);
+    { const d3 = new Date((Math.floor(Date.now() / 1000) - 180) * 1000), hm3 = String(d3.getHours()).padStart(2, '0') + ':' + String(d3.getMinutes()).padStart(2, '0');
+      ok(h.includes('<div class="arnote">' + hm3 + ' 從「原本」換到「&lt;i&gt;公司&lt;/i&gt;」(@ab12)') && !/NaN/.test(h), 'reason: ar_last_relay ' + h); }
+    { const keep = P.last_relay.at; P.last_relay.at = new Date(Date.now() - 60000).toISOString(); ok(!/NaN/.test(c.arHtml('claude')) && /換到/.test(c.arHtml('claude')), 'reason: ar_last_relay_iso'); P.last_relay.at = 'junk'; ok(!/NaN|換到/.test(c.arHtml('claude')), 'reason: ar_last_relay_junk'); P.last_relay.at = keep; }
     ok(/<b>40%<\/b>/.test(h) && /acq full[^"]*"><i>每週<\/i>/.test(h), 'reason: ar_usage_slots');
     P.all_full = true; P.earliest_reset = soon; h = c.arHtml('claude'); const hm = new Date(soon * 1000); const want = String(hm.getHours()).padStart(2, '0') + ':' + String(hm.getMinutes()).padStart(2, '0');
     ok(h.includes('全部帳號都到上限,最快 ' + want + ' 恢復'), 'reason: ar_all_full'); P.all_full = false;
     P.supported = false; h = c.arHtml('claude'); ok(!/data-aradd/.test(h), 'reason: ar_add_for_unsupported'); P.supported = true;
     P.accounts[1].guard = 'differs'; P.accounts[2].guard = 'missing'; h = c.arHtml('claude'); ok(/主設定改過,下次開席前會自動重連一次帳號夾/.test(h) && /守門設定缺了/.test(h), 'reason: ar_guard_words'); P.accounts[1].guard = P.accounts[2].guard = undefined;
     c.fail = Object.assign(new Error('x'), { body: { reason: 'too_many' } }); await c.arWrite('claude', 'acct_remove', { provider: 'claude', id: 'a2' }, 'x'); ok(/最多 8 組/.test(c.S.ar.msg.claude), 'reason: ar_too_many_words'); c.fail = null;
+    c.acts = ALL.filter((x) => x !== 'provider_relogin'); h = c.arHtml('claude'); ok(!/data-arrelog/.test(h) && /data-aradd/.test(h), 'reason: ar_relog_gated_on_wrong_act'); c.acts = ALL.slice();
+    c.fail = Object.assign(new Error('x'), { status: 404, body: { reason: 'ticket' } }); await c.arWrite('claude', 'acct_remove', { provider: 'claude', id: 'a2' }, 'x'); ok(/只暫留 5 分鐘/.test(c.S.ar.msg.claude), 'reason: ar_ticket_expired_words'); c.fail = null;
     c.acts = ['acct_list']; h = c.arHtml('claude'); ok(!/data-aradd|data-ardel|data-armv|data-arrelog/.test(h) && /draggable="false"/.test(h), 'reason: ar_button_without_act'); c.acts = ALL.slice();
     c.S.ar.del = 'claude:a3'; h = c.arHtml('claude'); ok(/確定刪除\?這組的登入會真的刪掉,不能救回<\/span><button type="button" class="k n" data-ardelok="claude:a3">/.test(h), 'reason: ar_delete_not_two_step'); c.S.ar.del = '';
     // 拖曳 / ↑↓ 只改草稿
