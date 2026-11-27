@@ -1540,14 +1540,14 @@
     const eff = String(d.effective_tier || 'normal');
     const canSet = hasAct('skipstop_tier_set') === true;
     const tiers = [
-      ['strict', '🔒 嚴格', '同版完全相符 · 每 5 次抽 1 · 有變全刀 · 失敗重跑 · Mac + Win', '不省'],
-      ['normal', '⚖️ 一般（預設）', '改動碰不到也沿用 · 每 10 次抽 1 · 只跑受影響刀 · 主要平台', '省'],
-      ['fast', '⚡ 快速（需硬體簽章）', '改動碰不到也沿用 · 每 20 次抽 1 · 只跑受影響刀 · 裝不下延後（未簽章退回嚴格）', '省'],
+      ['strict', '🔒 嚴格', '不省 · 同版完全相符 · 每 5 次抽 1 · 有變全刀 · 失敗重跑 · Mac + Win'],
+      ['normal', '⚖️ 一般', '預設（省）· 改動碰不到也沿用 · 每 10 次抽 1 · 只跑受影響刀 · 主要平台'],
+      ['fast', '⚡ 快速', '省 · 需硬體簽章 · 改動碰不到也沿用 · 每 20 次抽 1 · 只跑受影響刀 · 裝不下延後（未簽章退回嚴格）'],
     ];
-    let h = head + '<div class="thr">';
-    for (const [id, lbl, desc, tag] of tiers) {
+    let h = head + '<div class="thr tierrow">';
+    for (const [id, lbl, desc] of tiers) {
       const on = eff === id;
-      h += `<button type="button" class="k ${on ? 'g' : ''}" data-tierpick="${id}" ${!canSet || T.busy ? 'disabled' : ''} title="${esc(desc)}">${lbl}（${tag}）${on ? ' ✓' : ''}</button>`;
+      h += `<button type="button" class="k ${on ? 'g' : ''}" data-tierpick="${id}" ${!canSet || T.busy ? 'disabled' : ''} title="${esc(desc)}">${lbl}${on ? ' ✓' : ''}</button>`;
     }
     h += '</div>';
     h += '<div class="thm">目前只記錄於本機設定，一期尚未接入 CI 執行；無硬體簽章之放寬設定會自動退回嚴格。</div>';

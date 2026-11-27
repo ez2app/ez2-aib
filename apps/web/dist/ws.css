@@ -1,22 +1,22 @@
 /* 多席工作台第一版(N-workspace,SPEC-workspace-multiseat §10)。底 = board/mock-workspace-v8 的樣式(Andy 逐版看過)。CSP 不准行內 style:寬度一律 <progress> 或 JS 設 style。 */
 :root{
-  --bg:#0c0d10; --panel:#15171c; --panel2:#1b1e25; --line:#2a2e38; --line2:#3a3f4c;
+  --bg:#0c0d10; --panel:#15171c; --panel2:#1b1e25; --card:#17181d; --line:#2a2e38; --line2:#3a3f4c;
   --text:#e9e6dc; --dim:#8d8a80; --gold:#e8b93a; --gold2:#f6d778; --gold-ink:#1a1405;
   --green:#58c78b; --red:#e2605a; --blue:#6aa6f0; --purple:#a98bf0; --orange:#f0a04a;
   --ai:#22262f; --me:#1d3350;
 }
 :root[data-theme="ocean"]{
-  --bg:#09111a; --panel:#101a27; --panel2:#162233; --line:#223349; --line2:#314866;
+  --bg:#09111a; --panel:#101a27; --panel2:#162233; --card:#121e2d; --line:#223349; --line2:#314866;
   --text:#e7eff8; --dim:#8da3bd; --gold:#4da6ff; --gold2:#89c4ff; --gold-ink:#071320;
   --ai:#172436; --me:#1e3a5f;
 }
 :root[data-theme="forest"]{
-  --bg:#0a110d; --panel:#121b15; --panel2:#18241d; --line:#25372c; --line2:#344d3e;
+  --bg:#0a110d; --panel:#121b15; --panel2:#18241d; --card:#141f18; --line:#25372c; --line2:#344d3e;
   --text:#e6efe9; --dim:#8aa394; --gold:#58c78b; --gold2:#8ae0b0; --gold-ink:#08190f;
   --ai:#18241d; --me:#1b3b2b;
 }
 :root[data-theme="light"]{
-  --bg:#f4f5f7; --panel:#ffffff; --panel2:#eceff4; --line:#d8dde6; --line2:#c2c9d6;
+  --bg:#f4f5f7; --panel:#ffffff; --panel2:#eceff4; --card:#ffffff; --line:#d8dde6; --line2:#c2c9d6;
   --text:#1b1e24; --dim:#5f6673; --gold:#c48a0a; --gold2:#9b6b05; --gold-ink:#ffffff;
   --ai:#eef1f6; --me:#dce8f8;
 }
@@ -1794,3 +1794,13 @@ label.rvr{cursor:pointer}
 /* B5:窄卡時鈕換到下一行,不切邊 */
 .thh{flex-wrap:wrap}
 .thh .k{white-space:nowrap}
+
+.host .thr.tierrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.host .thr.tierrow .k{padding:5px 6px;font-size:12px;white-space:nowrap;text-align:center}
+/* 主題背景變數補全（讓深海／墨綠／明亮白昼無殘留純黑塊） */
+.row.sel,.row.gstep.gcur,.nx,.pop,.atpop,.wk.in,.fvconf,.cthr.on,.cthr:hover{background:color-mix(in srgb,var(--gold) 10%,var(--panel))}
+.row:hover,.o.on,.rl,.to,.ctb,.atc,.mini,.ctxb,.meter i,progress.mini,progress.mini::-webkit-progress-bar,progress.meterp,progress.meterp::-webkit-progress-bar,progress.ctxp,progress.ctxp::-webkit-progress-bar,progress.usep,progress.usep::-webkit-progress-bar{background:var(--panel2)}
+.inp,.send textarea,.sq,.ghpk,.fvq,.drvwhy{background:var(--bg);color:var(--text)}
+.cthist,.pkbox,.anndlg,.ghdd,.tip,.tip::before{background:var(--panel)}
+.heatr{background:var(--card);border-color:var(--line)}
+.heatr .hbar{background:var(--line2)}
