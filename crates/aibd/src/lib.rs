@@ -77,6 +77,7 @@ pub mod pair_carry;
 pub mod pairing;
 pub mod passphrase;
 pub mod passphrase_keep;
+pub mod perf_page;
 pub mod perm_apply;
 pub mod perm_tpl;
 pub mod person;
@@ -89,6 +90,8 @@ pub mod personas;
 pub mod plan_route;
 pub mod platform;
 pub mod plugins_page;
+// DESIGN-plugins-perf-clean-ebab8-1127 §C: the built-in plugin disk-clean (clean_scan / clean_apply / clean_empty)
+pub mod disk_clean;
 pub mod pr_api;
 pub mod pr_open;
 pub mod preview;

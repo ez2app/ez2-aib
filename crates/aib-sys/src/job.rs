@@ -53,13 +53,14 @@ use windows_sys::Win32::System::JobObjects::{
     SetInformationJobObject, TerminateJobObject, JOBOBJECTINFOCLASS,
     JOBOBJECT_ASSOCIATE_COMPLETION_PORT, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PRIORITY_CLASS,
+    JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
 };
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, OpenProcess, OpenThread, ResumeThread,
-    TerminateProcess, WaitForSingleObject, CREATE_NEW_PROCESS_GROUP, CREATE_SUSPENDED,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-    THREAD_SUSPEND_RESUME,
+    TerminateProcess, WaitForSingleObject, BELOW_NORMAL_PRIORITY_CLASS, CREATE_NEW_PROCESS_GROUP,
+    CREATE_SUSPENDED, NORMAL_PRIORITY_CLASS, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, THREAD_SUSPEND_RESUME,
 };
 use windows_sys::Win32::System::IO::{
     CreateIoCompletionPort, GetQueuedCompletionStatus, OVERLAPPED,
@@ -355,6 +356,46 @@ impl Job {
         } else {
             WaitMode::Poll
         }
+    }
+
+    /// R2 (perf-thermal; 3e53b PRE-READ-plugins-perf-clean r1 B1): every process in this Job at
+    /// below-normal priority (`low`), or back to normal (`!low`), through the Job's own limit:
+    /// the held Job handle is the identity, no pid is looked up. Back to normal sets NORMAL
+    /// first (the processes take it), then drops the limit. The other limit flags
+    /// (`KILL_ON_JOB_CLOSE`) are kept as the kernel reports them.
+    pub fn set_low(&self, low: bool) -> Result<(), SysError> {
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION =
+            self.query_struct(JobObjectExtendedLimitInformation)?;
+        info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PRIORITY_CLASS;
+        info.BasicLimitInformation.PriorityClass = if low {
+            BELOW_NORMAL_PRIORITY_CLASS
+        } else {
+            NORMAL_PRIORITY_CLASS
+        };
+        self.set_extended(&info)?;
+        if !low {
+            info.BasicLimitInformation.LimitFlags &= !JOB_OBJECT_LIMIT_PRIORITY_CLASS;
+            info.BasicLimitInformation.PriorityClass = 0;
+            self.set_extended(&info)?;
+        }
+        Ok(())
+    }
+
+    fn set_extended(&self, info: &JOBOBJECT_EXTENDED_LIMIT_INFORMATION) -> Result<(), SysError> {
+        let size = size_u32::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()?;
+        let jh = raw(&self.job);
+        check_bool(|| {
+            // SAFETY: `jh` is our live Job; `info` is a valid structure of exactly `size`
+            // bytes that outlives the call.
+            unsafe {
+                SetInformationJobObject(
+                    jh,
+                    JobObjectExtendedLimitInformation,
+                    (info as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+                    size,
+                )
+            }
+        })
     }
 
     /// The limit flags the kernel reports for this Job (for tests and
@@ -848,6 +889,28 @@ mod tests {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         c
+    }
+
+    /// R2b (perf-thermal): lowering sets the Job's priority limit and keeps KILL_ON_JOB_CLOSE;
+    /// back to normal drops the limit again.
+    #[test]
+    fn a_job_is_lowered_and_given_back_keeping_its_other_limits() {
+        let job = Job::new().unwrap();
+        let mut child = job.spawn(&mut sleeper()).unwrap();
+        job.set_low(true).unwrap();
+        let f = job.limit_flags().unwrap();
+        assert_ne!(
+            f & JOB_OBJECT_LIMIT_PRIORITY_CLASS,
+            0,
+            "reason: not_lowered"
+        );
+        assert_ne!(f & LIMIT_FLAGS, 0, "reason: kill_on_close_lost");
+        job.set_low(false).unwrap();
+        let f = job.limit_flags().unwrap();
+        assert_eq!(f & JOB_OBJECT_LIMIT_PRIORITY_CLASS, 0, "reason: limit_left");
+        assert_ne!(f & LIMIT_FLAGS, 0, "reason: kill_on_close_lost");
+        job.terminate(1).unwrap();
+        let _ = child.wait();
     }
 
     #[test]

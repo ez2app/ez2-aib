@@ -1297,6 +1297,28 @@ impl Sessions {
     }
 
     /// Newest first: running and stop_unconfirmed, then the recent ended.
+    /// perf-thermal (DESIGN-plugins-perf-clean-ebab8-1127 r1 §B): running session `id`'s tree
+    /// below normal priority (`low`), or back where the platform can. Only a session this aibd
+    /// runs now and is not stopping; the platform proves each process is its own
+    /// ([`crate::platform::session::Running::set_low`]). Runs the platform call on the caller's
+    /// thread (a scan on macOS): call it from a blocking thread.
+    pub fn set_low(
+        &self,
+        id: &str,
+        low: bool,
+    ) -> Result<crate::platform::session::Lowered, &'static str> {
+        let run = {
+            let g = lock(&self.inner);
+            let e = g.live.get(id).ok_or("not_running")?;
+            if e.rec.state != "running" || e.stopping {
+                return Err("not_running");
+            }
+            e.run.clone()
+        };
+        let mut r = lock_map(&run);
+        r.set_low(low)
+    }
+
     pub fn list(&self) -> Vec<Session> {
         let g = lock(&self.inner);
         let mut v: Vec<(u64, Session)> = g
@@ -1604,7 +1626,7 @@ impl Sessions {
                 // not queued: a hot machine is not a full one (R1 PR 3)
                 return Err(ApiError::new(
                     ErrorCode::ThermalNogo,
-                    "the machine is too hot to start a session; try again later",
+                    "the machine is too hot to start a session; try again later, or switch the perf-thermal plugin off",
                 ));
             }
             // FIFO: a new POST never overtakes one that is already waiting

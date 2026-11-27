@@ -20,6 +20,7 @@
 //! | S1 | `SHGetKnownFolderPath(Desktop, Programs; ProgramFiles, ProgramFilesX86, LocalAppData for [`winshortcut::program_folder`], 3e53b REVIEW-acu N2; Profile for [`winshortcut::profile_folder`], the skills page's home)`, `CoCreateInstance(ShellLink)` → `IShellLinkW` (`SetPath` / `SetArguments` / `SetWorkingDirectory` / `SetIconLocation` / `SetDescription`, `GetPath(SLGP_RAWPATH)` / `GetArguments`) + `IPersistFile` `Save` / `Load` ([`winshortcut`], Windows only): the setup's "AIB" shortcut on this user's desktop and Start menu, pointing at the installed `aibd.exe ctl web` (ebab8 11-26 12:20) | public (`shlobj_core.h`, `shobjidl_core.h`, `objidl.h`) |
 //! | U2 | `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)`, `OpenProcess(PROCESS_TERMINATE \| PROCESS_QUERY_LIMITED_INFORMATION \| SYNCHRONIZE)`, `QueryFullProcessImageNameW`, `OpenProcessToken` / `GetTokenInformation(TokenUser, TokenSessionId)` on that handle, `TerminateProcess` on the same handle ([`winstop`], Windows only): the setup ends the one running copy of the installed `aibd.exe` of this user and session (PLAN-win-upgrade-path-90856-1126, 3e53b 11-26) | public (`tlhelp32.h`, `processthreadsapi.h`, `securitybaseapi.h`) |
 //! | J1 | `CreateFileW(FILE_FLAG_OPEN_REPARSE_POINT \| FILE_FLAG_BACKUP_SEMANTICS)`, `DeviceIoControl(FSCTL_SET_REPARSE_POINT)` with an `IO_REPARSE_TAG_MOUNT_POINT` buffer ([`winlink`], Windows only): a skill turned on for Claude is a junction from `<home>\.claude\skills\<name>` to the skill's own folder (no Developer Mode, no privilege; DESIGN-skill-manage-ebab8-1127 r1, 3e53b PRE-READ-skill-manage r1 §2); read back and taken away with plain `std` in aibd | public (`fileapi.h`, `ioapiset.h`, `winioctl.h`, `ntifs.h`) |
+//! | R2 | `setpriority` / `getpriority(PRIO_PROCESS, pid)` ([`prio`], macOS only) and `SetInformationJobObject(JobObjectExtendedLimitInformation)` with `JOB_OBJECT_LIMIT_PRIORITY_CLASS` ([`job::Job::set_low`], Windows only): perf-thermal lowers the processes aibd started (macOS: each pid only after aibd's tree identity check; a user cannot raise it back; Windows: the held Job, given back by dropping the limit; DESIGN-plugins-perf-clean-ebab8-1127 r1 §B, 3e53b PRE-READ r1 B1 B2) | public (`sys/resource.h`, `jobapi2.h`) |
 //! | B1 | `setpriority(PRIO_DARWIN_PROCESS, 0, 0)` in a child before `exec` (`background`, macOS only): the child leaves the background tier aibd's launchd job puts it in | **public** (`sys/resource.h`) |
 //!
 //! T1 / T2 feed thermal protection (R1); their rules are in [`thermal`]. Unlike M1, a wrong
@@ -84,6 +85,7 @@ mod macos;
 pub mod noindex;
 #[cfg(target_os = "macos")]
 pub mod presence_macos;
+pub mod prio;
 pub mod procargs;
 pub mod selfcheck;
 #[cfg(windows)]
