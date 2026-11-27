@@ -163,6 +163,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::skills_page::SAVE,
     crate::skills_page::TOGGLE,
     crate::skills_page::DELETE,
+    crate::perf_page::PLAN,
+    crate::perf_page::APPLY,
 ];
 
 /// S89-dgrs: whether a dgrs seat takes input on this machine (`AIBD_SEAT_INPUT_DGRS`, read once
@@ -844,6 +846,22 @@ pub async fn act(
                 crate::net_card_web::ALLOW_LIST => crate::net_card_web::allow_list(st, body).await,
                 _ => crate::net_card_web::allow_revoke(st, body, by).await,
             };
+        }
+        // 外掛「效能與溫度」(DESIGN-plugins-perf-clean-ebab8-1127 r1 §B; 3e53b PRE-READ r1 共通):
+        // the built-in page in this pairing only, as provider_relogin; perf_apply then needs the
+        // owner's fingerprint
+        Some(crate::perf_page::PLAN | crate::perf_page::APPLY) => {
+            let perf_from_user_page = held_as_user_page(&page).await;
+            if perf_from_user_page || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "perf_built_in_page_only",
+                    "performance is changed from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            let k = kind.as_deref().unwrap_or_default();
+            return crate::perf_page::page_act(st, k, body, by).await;
         }
         // 重新登入 (DESIGN-relogin-card r2): the built-in page in this pairing only; starting a
         // round then needs the owner's fingerprint, the code and the state are that pairing's

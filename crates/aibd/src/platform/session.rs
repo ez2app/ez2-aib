@@ -512,8 +512,24 @@ pub struct Output {
     pub stderr: Box<dyn std::io::Read + Send>,
 }
 
+/// What a priority change did to one session (perf-thermal, DESIGN-plugins-perf-clean r1 §B).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Lowered {
+    /// Processes changed (macOS: each one that passed the tree's identity check; Windows: the
+    /// session's Job, counted as 1).
+    pub done: usize,
+    /// Recorded processes left alone: no longer the same process (pid reused), gone, or refused.
+    pub skipped: usize,
+}
+
 pub trait Running: Send {
     fn pid(&self) -> u32;
+    /// perf-thermal: this session's tree below normal priority (`low`), or back where the
+    /// platform can (Windows; macOS cannot raise it back without root: `Err("not_on_macos")`).
+    /// Only processes this handle started and still proves are its own (3e53b PRE-READ r1 B1).
+    fn set_low(&mut self, _low: bool) -> Result<Lowered, &'static str> {
+        Err("unsupported")
+    }
     /// Take the output pipes once (`None`: not captured on this platform,
     /// or already taken). The caller must keep reading them: a full pipe
     /// stops the program.

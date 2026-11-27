@@ -21,6 +21,14 @@
 //!
 //! History is kept in memory: after a restart the first rounds take the
 //! fallback, which never reaps without pressure (R1 PR 3 Q2).
+//!
+//! perf-thermal (外掛「效能與溫度」, DESIGN-plugins-perf-clean-ebab8-1127 r1 §B, 3e53b
+//! PRE-READ r1 B1 B2): each round reads the plugin's switch. Off, everything above stays a dry
+//! run. On: a round that would reap or refuse lowers the priority of aibd's own running sessions
+//! instead ([`crate::perf_page::auto_round`], each once; never a stop, never another program),
+//! and `nogo` refuses new sessions for real, only on a temperature level that was read
+//! (`unknown` never refuses). Switched off: Windows gives the priority back, macOS cannot (only
+//! new sessions are no longer lowered).
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -126,6 +134,12 @@ pub struct Guard {
     threads: AtomicU64,
     st: Mutex<State>,
     me: Weak<Guard>,
+    /// perf-thermal's switch, read each round (a file read on the sampler thread)
+    switch: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// the switch as the last round read it
+    plugin_on: AtomicBool,
+    /// the last round's `nogo` on a level that was read (`unknown` never refuses)
+    nogo_now: AtomicBool,
 }
 
 impl Guard {
@@ -149,6 +163,23 @@ impl Guard {
         store: Arc<Store>,
         sessions: &Arc<Sessions>,
         pace: Arc<dyn Pace>,
+    ) -> Option<Arc<Guard>> {
+        Self::install_switched(
+            info,
+            store,
+            sessions,
+            pace,
+            Arc::new(crate::perf_page::read_switch),
+        )
+    }
+
+    /// [`Self::install_with`] with perf-thermal's switch passed in (tests).
+    pub(crate) fn install_switched(
+        info: Arc<dyn ThermalInfo>,
+        store: Arc<Store>,
+        sessions: &Arc<Sessions>,
+        pace: Arc<dyn Pace>,
+        switch: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Option<Arc<Guard>> {
         let t1 = match aib_sys::thermal::selfcheck_t1(info.as_ref()) {
             Ok(_) => T1::On,
@@ -178,11 +209,15 @@ impl Guard {
                 ..State::default()
             }),
             me: me.clone(),
+            switch,
+            plugin_on: AtomicBool::new(false),
+            nogo_now: AtomicBool::new(false),
         });
         let hook = Arc::downgrade(&g);
+        let gate = Arc::downgrade(&g);
         let set = sessions.set_hooks(Hooks {
-            // dry run (3a): never refuses; 3b answers `!would_nogo`
-            launch_allowed: Arc::new(|| true),
+            // called under the sessions lock: atomics only
+            launch_allowed: Arc::new(move || gate.upgrade().is_none_or(|g| g.launch_allowed())),
             on_running_changed: Arc::new(move |_old, new| {
                 if let Some(g) = hook.upgrade() {
                     g.running_changed(new);
@@ -198,6 +233,64 @@ impl Guard {
 
     fn st(&self) -> MutexGuard<'_, State> {
         self.st.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Off (dry run): never refuses. On: refuses while the last read level is hot or worse.
+    fn launch_allowed(&self) -> bool {
+        !(self.plugin_on.load(Ordering::SeqCst) && self.nogo_now.load(Ordering::SeqCst))
+    }
+
+    /// The thermal block of `perf_plan`: the last round, said plainly.
+    pub fn summary(&self) -> serde_json::Value {
+        let st = self.st();
+        let (level, why, max, pressure) = match st.last {
+            Some((d, r, p)) => (level_name(d.level), d.why.code(), r.max, p),
+            None => ("unknown", "no_round_yet", None, None),
+        };
+        serde_json::json!({
+            "level": level,
+            "why": why,
+            "max": max,
+            "pressure": pressure,
+            "nogo": self.plugin_on.load(Ordering::SeqCst) && self.nogo_now.load(Ordering::SeqCst),
+            "readable": level != "unknown",
+        })
+    }
+
+    /// perf-thermal's part of one round: read the switch, then lower aibd's own running
+    /// sessions when `hot` (on), or give back (switched off; Windows only).
+    fn perf_round(&self, hot: bool) {
+        let now_on = (self.switch)();
+        let was_on = self.plugin_on.swap(now_on, Ordering::SeqCst);
+        if !was_on && !now_on {
+            return;
+        }
+        let Some(ss) = self.sessions.upgrade() else {
+            return;
+        };
+        let running: Vec<String> = ss
+            .list()
+            .into_iter()
+            .filter(|x| x.state == "running")
+            .map(|x| x.id)
+            .collect();
+        let r = {
+            let mut low = crate::perf_page::lowered();
+            crate::perf_page::auto_round(&mut low, was_on, now_on, hot, &running, |id, l| {
+                ss.set_low(id, l)
+            })
+        };
+        if r.lowered_sessions > 0 || r.given_back > 0 {
+            self.event(
+                "perf.applied",
+                serde_json::json!({
+                    "what": if r.given_back > 0 { "given_back" } else { "lower" },
+                    "count": r.processes,
+                    "sessions": r.lowered_sessions.max(r.given_back),
+                    "auto": true,
+                }),
+            );
+        }
     }
 
     fn now(&self) -> f64 {
@@ -302,6 +395,11 @@ impl Guard {
             }
             (d, changed)
         };
+        // a level that was not read never refuses (3e53b PRE-READ r1 B: only an inconvenience)
+        self.nogo_now
+            .store(d.nogo() && d.level != Level::Unknown, Ordering::SeqCst);
+        self.perf_round(d.reap() || d.nogo());
+        let dry_run = !self.plugin_on.load(Ordering::SeqCst);
         if nogo_changed {
             self.event(
                 "thermal.would_nogo",
@@ -313,7 +411,7 @@ impl Guard {
                     "max": reading.max,
                     "avg": reading.avg,
                     "pressure": pressure,
-                    "dry_run": true,
+                    "dry_run": dry_run,
                 }),
             );
         }
@@ -407,7 +505,7 @@ impl Guard {
             })
         });
         serde_json::json!({
-            "mode": "dry_run",
+            "mode": if self.plugin_on.load(Ordering::SeqCst) { "perf_thermal" } else { "dry_run" },
             "t1": st.t1.as_ref().map(T1::name),
             "t1_checks": st.t1_checks,
             "t1_errors": st.t1_errors,
@@ -650,12 +748,14 @@ mod tests {
         }
     }
 
+    /// perf-thermal switched off (the dry run), never read from this machine's plugin folder.
     fn install(r: &Rig, pace: &ManualPace) -> Arc<Guard> {
-        Guard::install_with(
+        Guard::install_switched(
             r.fake.clone(),
             r.store.clone(),
             &r.sessions,
             Arc::new(pace.clone()),
+            Arc::new(|| false),
         )
         .unwrap()
     }
@@ -710,6 +810,55 @@ mod tests {
             "running",
             "dry run refused"
         );
+    }
+
+    /// perf-thermal on (3e53b PRE-READ r1 B): hot refuses new sessions for real, a level that
+    /// was not read never does, and switched off it is the dry run again. Nothing is stopped.
+    #[test]
+    fn with_perf_thermal_on_hot_refuses_new_sessions_and_unknown_never_does() {
+        let r = rig();
+        let pace = ManualPace::default();
+        let on = Arc::new(AtomicBool::new(true));
+        let sw = on.clone();
+        let g = Guard::install_switched(
+            r.fake.clone(),
+            r.store.clone(),
+            &r.sessions,
+            Arc::new(pace.clone()),
+            Arc::new(move || sw.load(Ordering::SeqCst)),
+        )
+        .unwrap();
+        let a = r.sessions.start(req()).unwrap();
+        pace.rounds_done(1);
+        r.fake.set_pressure(Ok(2));
+        g.round_at(false, 1_000.0);
+        assert_eq!(g.metrics()["mode"], "perf_thermal");
+        assert_eq!(g.summary()["nogo"], true);
+        let refused = r.sessions.start(req()).unwrap_err();
+        assert_eq!(
+            refused.0,
+            aib_core::ErrorCode::ThermalNogo,
+            "reason: hot_not_refused"
+        );
+        assert_eq!(
+            r.sessions.get(&a.id).unwrap().state,
+            "running",
+            "reason: stopped"
+        );
+        // nothing read: never refuses
+        r.fake.set_die(Err(SysError::Unknown));
+        r.fake.set_pressure(Err(SysError::Unknown));
+        g.round_at(false, 1_005.0);
+        assert!(r.sessions.start(req()).is_ok(), "reason: unknown_refused");
+        // hot again, then switched off: the dry run again
+        r.fake.set_die(Ok(die(60.0, 55.0)));
+        r.fake.set_pressure(Ok(2));
+        g.round_at(false, 1_010.0);
+        assert!(r.sessions.start(req()).is_err());
+        on.store(false, Ordering::SeqCst);
+        g.round_at(false, 1_015.0);
+        assert_eq!(g.metrics()["mode"], "dry_run");
+        assert!(r.sessions.start(req()).is_ok(), "reason: off_still_refuses");
     }
 
     /// a63ab Q3 / 043dd #617 r2 L1: `unknown` keeps T1 for a later try, in the

@@ -1110,9 +1110,9 @@ jobs:
           set -eu
           tg() { python3 -I scripts/knife.py crates/aibd/src/thermal.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aibd --locked --lib "thermal::tests::$3"; }
-          # KG1 the dry run refuses POSTs (3a must never act)
-          tg '            launch_allowed: Arc::new(|| true),' \
-            '            launch_allowed: Arc::new(|| false), // knife' \
+          # KG1 the dry run (perf-thermal off) refuses POSTs
+          tg '            launch_allowed: Arc::new(move || gate.upgrade().is_none_or(|g| g.launch_allowed())),' \
+            '            launch_allowed: Arc::new(move || gate.upgrade().is_some_and(|g| !g.launch_allowed())), // knife' \
             a_reap_is_only_recorded_and_names_the_newest_session
           # KG2 a would-reap names the oldest session, not the newest (Q1)
           tg '                .max_by(|a, b| a.started_at.cmp(&b.started_at))' \
