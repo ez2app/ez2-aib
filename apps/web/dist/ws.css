@@ -1285,6 +1285,7 @@ label.rvr{cursor:pointer}
 .cthd{color:var(--dim);font-size:11px;padding:0 4px;border-radius:4px}.cthd:hover{color:#eb4040}
 .cthfv{color:var(--dim);font-size:12px;padding:0 4px;border-radius:4px}.cthfv:hover,.cthfv.on{color:var(--gold)}
 .cthf{font-size:11px;color:var(--dim);padding:5px 12px}
+.cthist .empty{color:var(--dim);font-size:12.5px;padding:10px 12px}
 .msg .who .cpy.fav{margin-left:4px}
 .msg .who .cpy.fav.on{color:var(--gold);border-color:#7a5c1c;opacity:1}
 .ek.kfav{background:var(--gold);color:#1a1205}
