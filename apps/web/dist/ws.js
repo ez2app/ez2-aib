@@ -7819,7 +7819,7 @@
     const os = x.closest('[data-openseat]'); if (os && seatById(os.dataset.openseat)) return setMode(os.dataset.openseat);
     // 共同對話裡單擊在場的席 = 加 @ 它
     const lg = x.closest('.pp [data-seat]');
-    if (lg && S.mode === 'shared') { const s = seatById(lg.dataset.seat); const i = document.getElementById('inp'); if (s && i) { const v = i.value; const add = '@' + s.seat_id + ' '; if (!v.includes(add)) i.value = (v && !/\s$/.test(v) ? v + ' ' : v) + add; S.drafts.shared = i.value; } return; }
+    if (lg && S.mode === 'shared') { const s = seatById(lg.dataset.seat); const i = document.getElementById('inp'); if (s && i) { const v = i.value, nm = (atName(s) || s.seat_id).replace(/\s+/g, ''), add = '@' + nm + ' '; if (!v.includes(add)) i.value = (v && !/\s$/.test(v) ? v + ' ' : v) + add; S.drafts.shared = i.value; refreshTo('shared'); i.focus(); } return; }
     const q = x.closest('[data-quick]');
     if (q && S.mode !== 'shared') { if (S.sending) return; S.sending = true; render(); try { say(await sendSeat(S.mode, QUICK[Number(q.dataset.quick)][1])); } catch (er) { say(errText(er), 'err'); } S.sending = false; return tick(true); }
     const jm = x.closest('[data-jumpmid]'); if (jm) { const m = jm.dataset.jumpmid, q = S.posts.find((y) => y.message_id === m || (y.item && (y.item.dm_id === m || (y.item.source && y.item.source.id === m)))); if (q && S.nt) return openAt(S.nt.thread_id, q.message_id || pidOf(q), S.nt.title); return say('更新版不在這串', 'err'); }
