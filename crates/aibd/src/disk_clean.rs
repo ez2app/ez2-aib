@@ -1016,6 +1016,49 @@ fn empty_ask(by: String) -> crate::owner_ok::Ask {
     }
 }
 
+/// What the page's confirm card shows for moving `ids` (f163c REVIEW-plugins-ui L1): how many,
+/// how much, the first three paths, how many more, and when the space is really freed.
+pub fn apply_shown(scan: &Scan, ids: &[String]) -> Value {
+    let rows: Vec<&Cand> = ids
+        .iter()
+        .filter_map(|i| scan.rows.iter().find(|(r, _)| r == i).map(|(_, c)| c))
+        .collect();
+    let paths: Vec<&Path> = rows.iter().take(3).map(|c| c.path.as_path()).collect();
+    json!({
+        "count": rows.len(),
+        "bytes": rows.iter().map(|c| c.bytes).sum::<u64>(),
+        "paths": paths,
+        "more": rows.len().saturating_sub(paths.len()),
+        "purge_days": PURGE_SECS / 86_400,
+    })
+}
+
+/// The owner's check asked, and the answer the page's card is drawn from: 202 with the ticket,
+/// the check code (`sha8`), the window's top line (`words`) and `shown`; as every page ask does
+/// when the check is not there.
+fn asked_shown(ask: &crate::owner_ok::Ask, shown: Value) -> Response {
+    match crate::owner_ok::ask(ask) {
+        crate::owner_ok::Asked::Ticket(t) => {
+            let sha = crate::owner_ok::params_sha256(&ask.params);
+            let words = crate::owner_ok::plain_words(ask.operation, &ask.params)
+                .unwrap_or_else(|| crate::owner_ok::action_words(ask.operation).to_string());
+            (
+                StatusCode::ACCEPTED,
+                Json(
+                    json!({"done": false, "ticket": t, "reason": "owner_check_pending",
+                    "sha8": sha.get(..8), "words": words, "shown": shown}),
+                ),
+            )
+                .into_response()
+        }
+        crate::owner_ok::Asked::Unavailable(why) => {
+            let mut v = crate::owner_ok::refusal(why);
+            v["request_id"] = json!(crate::guard::request_id());
+            (StatusCode::FORBIDDEN, Json(v)).into_response()
+        }
+    }
+}
+
 /// `clean_apply`, for the built-in page `by`.
 pub async fn apply_act(st: AppState, body: Value, by: String) -> Response {
     let Some((ids, ticket)) = asked_apply(&body) else {
@@ -1034,7 +1077,7 @@ pub async fn apply_act(st: AppState, body: Value, by: String) -> Response {
     };
     let ask = apply_ask(&scan, &ids, by);
     let Some(ticket) = ticket else {
-        return crate::repos::asked(&ask);
+        return asked_shown(&ask, apply_shown(&scan, &ids));
     };
     if !crate::owner_ok::approved_for(&ticket, &ask) {
         return crate::repos::not_approved();
@@ -1106,7 +1149,14 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
     }
     let ask = empty_ask(by);
     let Some(ticket) = ticket else {
-        return crate::repos::asked(&ask);
+        let trash = trash_dir(&home);
+        let (items, bytes) = tokio::task::spawn_blocking(move || trash_count(&trash))
+            .await
+            .unwrap_or((0, 0));
+        return asked_shown(
+            &ask,
+            json!({"items": items, "bytes": bytes, "can_undo": false}),
+        );
     };
     if !crate::owner_ok::approved_for(&ticket, &ask) {
         return crate::repos::not_approved();
@@ -1650,5 +1700,19 @@ mod tests {
         assert_eq!(apply_ask(&scan, &rev, "page:x".into()).params, a.params);
         assert!(crate::owner_ok::WIRED.contains(&OP_APPLY));
         assert!(crate::owner_ok::WIRED.contains(&OP_EMPTY));
+        // f163c REVIEW-plugins-ui L1: the page's card has the same facts as the window
+        let s = apply_shown(&scan, &ids);
+        assert_eq!(
+            (
+                s["count"].clone(),
+                s["bytes"].clone(),
+                s["more"].clone(),
+                s["purge_days"].clone()
+            ),
+            (json!(5), json!(5 * 1_048_576), json!(2), json!(7))
+        );
+        assert_eq!(s["paths"], json!(["/h/v/0", "/h/v/1", "/h/v/2"]));
+        // an id that is not of the scan is not counted
+        assert_eq!(apply_shown(&scan, &["c_x".to_string()])["count"], 0);
     }
 }
