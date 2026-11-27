@@ -206,6 +206,7 @@
   function catBar() {
     const C = S.catCounts; if (!C) return '';
     const shown = CAT_TABS.filter(([k]) => k === 'all' || Number(C[k]) > 0 || (S.mode === 'cat' && S.cat === k));
+    if (S.mode !== 'cat' && shown.filter(([k]) => k !== 'all' && Number(C[k]) > 0).length < 2) return '';
     return `<div class="cats">${shown.map(([k, t]) => `<button type="button" class="ct ${S.mode === 'cat' && S.cat === k ? 'on' : ''}" data-cat="${k}" ${C[k] ? '' : 'disabled'}>${esc(t)} <i>${esc(C[k] || 0)}</i></button>`).join('')}</div>`;
   }
   function catWin() {
