@@ -1557,11 +1557,12 @@
   const PLG_SUM_ZH = { 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.': '略過不必重跑的檢查、提早擋下必敗步驟，並記錄省下的時間。' };
   const plgSum = (p) => { const s = String((p && p.summary) || ''); return (typeof askLang === 'function' ? askLang() : 'zh-TW') === 'zh-TW' ? (PLG_SUM_ZH[s] || s) : s; };
   const PLG_PERM = { 'processes.priority': '調整 AIB 行程優先級', 'files.delete.listed': '清理表內指定快取檔', 'sessions.idle_close': '收起閒置 AI 席位', 'ci.skipstop': '略過與早停檢查' };
-  const plgOn = (id) => !!(S.plg && S.plg.r && Array.isArray(S.plg.r.plugins) && S.plg.r.plugins.some((p) => p && p.name === id && p.on === true && p.runs === 'ok'));
-  const OPT_ERR = { plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過' };
+  const CLEAN_WHY = { old_version: '舊版本夾', download_cache: '下載快取', app_cache: '應用程式快取', log: '紀錄檔' };
+  const plgOn = (id) => !!(S.plg && S.plg.r && Array.isArray(S.plg.r.plugins) && S.plg.r.plugins.some((p) => p && p.name === id && p.on === true && (p.runs === 'ok' || p.runs === 'builtin')));
+  const OPT_ERR = { plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對' };
   const optSize = (b) => { const n = Number(b) || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
   async function optOpen(kind, src) {
-    const O = (S.opt = { kind, src, loading: true, items: [], picks: {}, restore: '', err: '', msg: '', busy: false });
+    const O = (S.opt = { kind, src, loading: true, items: [], skipped: [], trash: null, winUnmeasured: false, picks: {}, restore: '', err: '', msg: '', busy: false });
     render();
     try {
       const r = await act(kind === 'perf' ? 'perf_plan' : 'clean_scan', {});
@@ -1576,7 +1577,11 @@
           ...seats.map((s) => ({ id: 'collect:' + s.seat, rawSeat: s.seat, kind: 'collect', seat_id: s.seat, idle_secs: s.idle_secs, label: '收起閒置席 @' + s.seat, detail: s.why_idle || '' })),
         ];
       } else {
-        items = Array.isArray(r && r.items) ? r.items : [];
+        const rows = Array.isArray(r && r.rows) ? r.rows : [];
+        items = rows.map((x) => ({ id: String(x.id || ''), path: String(x.path || ''), bytes: Number(x.bytes) || 0, why: CLEAN_WHY[x.why] || String(x.why || ''), rule: String(x.rule || '') }));
+        O.skipped = Array.isArray(r && r.skipped) ? r.skipped : [];
+        O.trash = r && r.trash ? r.trash : null;
+        O.winUnmeasured = !!(r && r.windows_rules_measured === false);
       }
       const picks = {};
       for (const it of items) if (it && it.id && !it.in_use && it.kind !== 'collect') picks[String(it.id)] = true;
@@ -1597,8 +1602,13 @@
       const res = await fingerAct(type, body, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
       if (S.opt !== O) return;
       O.busy = false;
-      if (O.kind === 'clean') O.msg = '已搬進垃圾桶（空間 7 天後才空出來）';
-      else {
+      if (O.kind === 'clean') {
+        const mv = Array.isArray(res && res.moved) ? res.moved : [], mvIds = new Set(mv.map((m) => String(m.id || '')));
+        const sk = Array.isArray(res && res.skipped) ? res.skipped : [];
+        O.items = (O.items || []).filter((it) => !mvIds.has(String(it.id)));
+        if (res && res.trash) O.trash = res.trash;
+        O.msg = `已搬進垃圾桶 ${mv.length} 項（${optSize((res && res.moved_bytes) || 0)}），空間要 7 天後才真的空出來` + (sk.length ? `；略過 ${sk.length} 項` : '');
+      } else {
         const lowN = Array.isArray(res && res.lowered) ? res.lowered.length : 0;
         const skN = Array.isArray(res && res.skipped) ? res.skipped.length : 0;
         O.msg = `已降優先級 ${lowN} 項` + (skN ? `，略過 ${skN} 項` : '');
@@ -1608,13 +1618,15 @@
     render();
   }
   async function optEmptyTrash() {
-    const O = S.opt; if (!O || O.busy) return;
+    const O = S.opt; if (!O || O.busy || hasAct('clean_empty') !== true) return;
     O.busy = true; O.err = ''; O.msg = ''; render();
     try {
-      const type = hasAct('clean_empty_trash') === true ? 'clean_empty_trash' : 'clean_apply';
-      await fingerAct(type, { empty_trash: true }, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
+      const res = await fingerAct('clean_empty', {}, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
       if (S.opt !== O) return;
-      O.busy = false; O.msg = '已立刻清空垃圾桶';
+      O.busy = false;
+      const freed = Number(res && res.freed_bytes) || 0, n = Number(res && res.items) || 0;
+      O.trash = { items: 0, bytes: 0, purge_days: 7 };
+      O.msg = `已立刻清空垃圾桶 ${n} 項（釋放 ${optSize(freed)}）`;
       if (typeof loadHost === 'function') loadHost();
     } catch (e) { if (S.opt === O) { O.busy = false; O.err = OPT_ERR[e && (e.reason || e.code)] || errText(e); } }
     render();
@@ -1631,7 +1643,7 @@
     for (const it of items) {
       const id = String(it.id || ''), chk = !!(O.picks && O.picks[id]) && !it.in_use;
       const main = String(it.path || it.label || it.seat_id || id);
-      const sub = [it.size_bytes != null ? optSize(it.size_bytes) : '', it.idle_secs != null ? '閒置 ' + Math.round(it.idle_secs / 60) + ' 分' : '', it.why || it.detail || '', it.in_use ? '使用中略過' : ''].filter(Boolean).join(' · ');
+      const sub = [it.bytes != null ? optSize(it.bytes) : '', it.idle_secs != null ? '閒置 ' + Math.round(it.idle_secs / 60) + ' 分' : '', it.why || it.detail || '', it.in_use ? '使用中略過' : ''].filter(Boolean).join(' · ');
       h += `<label class="optrow"><input type="checkbox" class="optchk" data-optchk="${esc(id)}" ${chk ? 'checked' : ''} ${it.in_use || O.busy ? 'disabled' : ''}><span class="optt"><span>${esc(main)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span></label>`;
     }
     if (O.kind === 'perf' && O.restore) h += `<div class="thm">${esc(O.restore)}</div>`;
@@ -1641,11 +1653,15 @@
       h += `<div class="thm">將收起閒置席位：${esc(shown)}</div>`;
     }
     if (O.kind === 'clean') {
-      const totB = picked.reduce((a, it) => a + (Number(it.size_bytes) || 0), 0);
-      h += `<div class="thm">已選 ${picked.length} 項（${optSize(totB)}）· 搬進垃圾桶後空間 7 天後才空出來</div>`;
+      const totB = picked.reduce((a, it) => a + (Number(it.bytes) || 0), 0);
+      h += `<div class="thm">已選 ${picked.length} 項（${optSize(totB)}）· 搬進垃圾桶後，空間要 7 天後才真的空出來</div>`;
+      if (O.trash && O.trash.items > 0) h += `<div class="thm">垃圾桶現有 ${O.trash.items} 項（${optSize(O.trash.bytes)}）</div>`;
+      if (O.skipped && O.skipped.length) h += `<div class="thm">略過 ${O.skipped.length} 項（使用中／保留）</div>`;
+      if (O.winUnmeasured) h += '<div class="thm">Windows 目前僅量測 npm 快取路徑</div>';
     }
     if (O.msg) h += `<div class="thm">${esc(O.msg)}</div>`;
-    const trashBtn = O.kind === 'clean' ? `<button type="button" class="k sm2" data-opttrash="1" ${O.busy ? 'disabled' : ''}>立刻清空垃圾桶</button>` : '';
+    const canEmpty = hasAct('clean_empty') === true || (O.trash && O.trash.items > 0);
+    const trashBtn = O.kind === 'clean' && canEmpty ? `<button type="button" class="k sm2" data-opttrash="1" ${O.busy ? 'disabled' : ''}>立刻清空垃圾桶</button>` : '';
     h += `<div class="optfoot"><button type="button" class="k sm2" data-optclose="1">取消</button>${trashBtn}<button type="button" class="k g sm2" data-optapply="1" ${O.busy || !picked.length ? 'disabled' : ''}>${O.busy ? '確認中…' : '確認'}</button></div></div>`;
     return h;
   }
@@ -1670,10 +1686,10 @@
     const canSet = hasAct('plugin_set') === true;
     const detMap = S.plgDet || (S.plgDet = {});
     for (const p of list) {
-      if (p.problem) { h += `<div class="thr"><span class="hd hr"></span><span class="hn">${esc(String(p.folder || ''))}</span><span class="hv">❌ 說明檔讀不懂</span></div>`; continue; }
-      const nm = String(p.name || ''), on = p.on === true, runs = String(p.runs || ''), openDet = !!detMap[nm];
-      const dot = runs === 'ok' ? 'hg' : on ? 'hr' : '';
-      const st = runs === 'ok' ? '✅ 開著' : on ? '⚠️ ' + (PLG_RUNS[runs] || '不能跑') : (PLG_RUNS[runs] || '已關閉');
+      if (p.problem) { h += `<div class="thr"><span class="hd hr"></span><span class="hn">${esc(String(p.folder || ''))}</span><span class="hv">${p.problem === 'name_of_builtin' ? '❌ 與內建外掛同名，已停用' : '❌ 說明檔讀不懂'}</span></div>`; continue; }
+      const nm = String(p.name || ''), on = p.on === true, runs = String(p.runs || ''), okRun = runs === 'ok' || runs === 'builtin', openDet = !!detMap[nm];
+      const dot = okRun && on ? 'hg' : on ? 'hr' : '';
+      const st = okRun && on ? '✅ 開著' : on ? '⚠️ ' + (PLG_RUNS[runs] || '不能跑') : (PLG_RUNS[runs] || '已關閉');
       const dev = p.developer ? String(p.developer) : '—', badge = p.builtin === true ? '<span class="tag">內建</span>' : '';
       const detBtn = `<button type="button" class="k sm2" data-plgdet="${esc(nm)}">${openDet ? '詳情 ▴' : '詳情 ▾'}</button>`;
       const btn = canSet && p.on !== null ? `<button type="button" class="k ${on ? '' : 'g'}" data-plgset="${esc(nm)}" data-plgon="${on ? '0' : '1'}" ${T.busy ? 'disabled' : ''}>${on ? '關閉' : '打開'}</button>` : '';
@@ -1681,7 +1697,7 @@
       let detHtml = '';
       if (openDet) {
         const plats = Array.isArray(p.platforms) && p.platforms.length ? p.platforms.map((x) => x === 'macos' ? 'macOS' : x === 'windows' ? 'Windows' : '未知').join(' · ') : '—';
-        const perms = Array.isArray(p.permissions) && p.permissions.length ? p.permissions.map((x) => PLG_PERM[x] || '未知').join('、') : '—';
+        const perms = Array.isArray(p.permissions) && p.permissions.length ? p.permissions.map((x) => (x && typeof x === 'object' ? (x.known === false ? '未知' : (PLG_PERM[x.word] || x.word)) : (PLG_PERM[x] || '未知'))).join('、') : '—';
         const hp = typeof p.homepage === 'string' && p.homepage.startsWith('https://') ? p.homepage : '';
         const hpHtml = hp ? `<span class="pdv">${esc(hp)}</span><button type="button" class="k sm2" data-plgcopy="${esc(hp)}">${S.plgCopied === hp ? '已複製' : '複製'}</button>` : '<span class="pdv">—</span>';
         detHtml = `<div class="plgdet"><div class="pdr"><span class="pdk">說明</span><span class="pdv">${esc(plgSum(p) || '—')}</span></div><div class="pdr"><span class="pdk">支援平台</span><span class="pdv">${esc(plats)}</span></div><div class="pdr"><span class="pdk">授權</span><span class="pdv">${esc(p.license ? String(p.license) : '—')}</span></div><div class="pdr"><span class="pdk">外掛說它需要</span><span class="pdv">${esc(perms)}</span></div><div class="pdr"><span class="pdk">網址</span>${hpHtml}</div><div class="pdr"><span class="pdk">更新日期</span><span class="pdv">${esc(p.updated ? String(p.updated) : '—')}</span></div></div>`;

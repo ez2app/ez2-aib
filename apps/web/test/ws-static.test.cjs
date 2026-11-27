@@ -71,6 +71,8 @@ for (const t of acts) {
   if (/^merge_(find|preview|run|log|undo)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('6770f IFACE-merge r0 §1') && ws.includes("if (hasAct('merge_find') !== true) return mgFind(kind);"), 'branch-only act is marked: ' + t); continue; }
   // 6770f IFACE-guide r3b 才有 guide_done(新用戶指引第 6 步);頁面看 version.acts 才呼叫。合進來後拿掉這行
   if (t === 'guide_done' && !rust.includes('"' + t + '"')) { ok(ws.includes('6770f IFACE-guide r3b guide_done') && ws.includes("if (S.gTourSent || hasAct('guide_done') !== true) return;"), 'branch-only act is marked: ' + t); continue; }
+  // c2f0b / 6770f DESIGN-plugins-perf-clean-ebab8-1127 才有 perf_plan / perf_apply / clean_scan / clean_apply / clean_empty;頁面看 version.acts 才呼叫。合進來後拿掉這行
+  if (/^(perf_(plan|apply)|clean_(scan|apply|empty))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("hasAct('perf_plan') === true") && ws.includes("hasAct('clean_scan') === true") && ws.includes("hasAct('clean_empty') !== true"), 'branch-only act is marked: ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -2756,20 +2758,22 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok(ws.includes("wrap('ts', timeSavedHtml() + (S.tsSetOpen ? tsSet() : ''))") && !ws.includes("wrap('tier', tierHtml())"), 'reason: ts_and_tier_not_one_card');
   // §A + §D 外掛資訊與主機優化鈕靜態與 VM 驗證
   ok(ws.includes('data-plgdet=') && ws.includes('data-plgcopy=') && ws.includes("p.builtin === true"), 'reason: plg_info_missing');
-  ok(ws.includes('data-optopen="perf:temp"') && ws.includes('data-optopen="perf:mem"') && ws.includes('data-optopen="clean:disk"') && ws.includes('空間 7 天後才空出來') && ws.includes('data-opttrash="1"'), 'reason: host_opt_ui_missing');
-  ok(ws.includes("{ kind: 'lower', id: it.rawId }") && ws.includes('{ ids: pickedItems.map((it) => String(it.id)) }'), 'reason: opt_apply_payload_shape');
+  ok(ws.includes('data-optopen="perf:temp"') && ws.includes('data-optopen="perf:mem"') && ws.includes('data-optopen="clean:disk"') && ws.includes('空間要 7 天後才真的空出來') && ws.includes('data-opttrash="1"'), 'reason: host_opt_ui_missing');
+  ok(ws.includes("{ kind: 'lower', id: it.rawId }") && ws.includes('{ ids: pickedItems.map((it) => String(it.id)) }') && ws.includes("fingerAct('clean_empty', {}"), 'reason: opt_apply_payload_shape');
   {
     const sA = ws.indexOf('  const PLG_RUNS ='), eA = ws.indexOf('  const MKT_ERR =');
     const boxP = {
       S: { plg: { r: { state: 'ok', plugins: [
-        { name: 'third-ez2', version: '1.0.0', developer: 'Ez2', builtin: false, on: true, runs: 'ok', summary: 'test', platforms: ['macos'], permissions: ['unknown.perm'], homepage: 'https://example.com', updated: '2026-11-27' },
+        { name: 'third-ez2', version: '1.0.0', developer: 'Ez2', builtin: false, on: true, runs: 'ok', summary: 'test', platforms: ['macos'], permissions: [{ word: 'files.delete.listed', known: true }, { word: 'x.y', known: false }], homepage: 'https://example.com', updated: '2026-11-27' },
+        { name: 'disk-clean', version: '0.1.0', developer: 'Ez2', builtin: true, on: true, runs: 'builtin', summary: 'clean' },
         { name: 'perf-thermal', version: '0.1.0', developer: 'Ez2', builtin: true, on: false, runs: 'off', summary: 'perf' }
       ] } }, plgDet: { 'third-ez2': true } },
       hasAct: () => true, esc: (x) => String(x), askLang: () => 'zh-TW', render: () => 0, act: async () => ({}), fingerAct: async () => ({}), FP_SEE: 'see',
     };
-    vm.createContext(boxP); vm.runInContext(ws.slice(sA, eA) + '\nthis.f = pluginsHtml;', boxP);
+    vm.createContext(boxP); vm.runInContext(ws.slice(sA, eA) + '\nthis.f = pluginsHtml; this.on = plgOn;', boxP);
     const hp = boxP.f('on'), hOff = boxP.f('off');
     ok(hp.includes('third-ez2') && !hp.includes('third-ez2<span class="tag">內建</span>'), 'reason: A2_third_party_Ez2_must_not_get_builtin_badge');
+    ok(hp.includes('disk-clean<span class="tag">內建</span>') && hp.includes('✅ 開著') && boxP.on('disk-clean'), 'reason: builtin_runs_must_render_open');
     ok(hp.includes('外掛說它需要') && hp.includes('未知') && hp.includes('data-plgcopy="https://example.com"') && !hp.includes('<a href="https://example.com"'), 'reason: plg_detail_perm_or_copy_link');
     ok(hOff.includes('perf-thermal<span class="tag">內建</span>') && hOff.includes('之後開的行程不再降優先級') && !hOff.includes('已還原'), 'reason: perf_off_note_or_builtin_badge');
   }
