@@ -39,6 +39,8 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .thbtn.on{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 14%,var(--panel));color:var(--gold2);font-weight:600}
 .thdot{width:14px;height:14px;border-radius:50%;border:1px solid var(--line2);flex:none}
 .thdot.gold{background:#e8b93a}.thdot.ocean{background:#4da6ff}.thdot.forest{background:#58c78b}.thdot.light{background:#f4f5f7}
+.fsubtabs{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 8px}
+.fsubtabs .ct{font-size:11.5px;padding:2px 9px}
 
 .upper{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:12px;padding:12px 14px}
 .box{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}

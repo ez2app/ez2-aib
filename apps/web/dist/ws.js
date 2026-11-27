@@ -1265,25 +1265,56 @@
   const applyTheme = (t) => { const v = THEMES.some(([k]) => k === t) ? t : 'gold'; S.theme = v; try { localStorage.setItem(THEME_KEY, v); } catch (e) {} if (typeof document !== 'undefined' && document.documentElement) { if (v === 'gold') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; } };
   try { applyTheme(localStorage.getItem(THEME_KEY) || 'gold'); } catch (e) {}
   const UI_W = {
-    'zh-TW': { brand: '多席工作台', inbox: '📥 待審區', func: '功能', tab_host: '主機', tab_ext: '外掛', tab_api: '串接 API', tab_theme: '佈景', themeTip: '選擇畫面配色主題（即時切換、自動記住）' },
-    en: { brand: 'Multi-Seat', inbox: '📥 Inbox', func: 'Features', tab_host: 'Host', tab_ext: 'Plugins', tab_api: 'API', tab_theme: 'Theme', themeTip: 'Pick a color theme (instant switch, saved locally)' },
-    ja: { brand: 'マルチ席', inbox: '📥 受信箱', func: '機能', tab_host: 'ホスト', tab_ext: '拡張', tab_api: 'API連携', tab_theme: 'テーマ', themeTip: '配色テーマを選択（即時反映）' },
-    ko: { brand: '멀티 좌석', inbox: '📥 수신함', func: '기능', tab_host: '호스트', tab_ext: '플러그인', tab_api: 'API 연결', tab_theme: '테마', themeTip: '색상 테마 선택(즉시 적용)' },
+    'zh-TW': { brand: '多席工作台', inbox: '📥 待審區', func: '功能', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', tab_skill: 'SKILL', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', themeTip: '選擇畫面配色主題（即時切換、自動記住）' },
+    en: { brand: 'Multi-Seat', inbox: '📥 Inbox', func: 'Features', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', tab_skill: 'SKILL', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', themeTip: 'Pick a color theme (instant switch, saved locally)' },
+    ja: { brand: 'マルチ席', inbox: '📥 受信箱', func: '機能', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', tab_skill: 'SKILL', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', themeTip: '配色テーマを選択（即時反映）' },
+    ko: { brand: '멀티 좌석', inbox: '📥 수신함', func: '기능', tab_host: '호스트', tab_theme: '테마', tab_ext: '플러그인', tab_skill: 'SKILL', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', themeTip: '색상 테마 선택(즉시 적용)' },
   };
   const uiW = (k) => { const T = UI_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || UI_W['zh-TW']; return T[k] || UI_W['zh-TW'][k] || k; };
   const langPref = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { return 'auto'; } };
   const langSel = () => { const p = langPref(); return `<select class="langsel" data-langsel aria-label="語系" title="切換介面語系"><option value="auto"${p === 'auto' ? ' selected' : ''}>🌐 自動</option><option value="zh-TW"${p === 'zh-TW' ? ' selected' : ''}>繁中</option><option value="en"${p === 'en' ? ' selected' : ''}>EN</option><option value="ja"${p === 'ja' ? ' selected' : ''}>日本語</option><option value="ko"${p === 'ko' ? ' selected' : ''}>한국어</option></select>`; };
-  const FUNC_TABS = ['host', 'ext', 'api', 'theme'];
+  const FUNC_TABS = ['host', 'ext', 'theme', 'skill', 'login'];
+  const SUB_TABS = ['on', 'off', 'dl'];
   S.ftab = (() => { try { const v = localStorage.getItem('aib.ws.ftab'); return FUNC_TABS.includes(v) ? v : 'host'; } catch (e) { return 'host'; } })();
+  S.extTab = S.extTab || 'on'; S.thTab = S.thTab || 'on'; S.skTab = S.skTab || 'on';
+  function subTabsHtml(kind, cur) {
+    return `<div class="fsubtabs">${SUB_TABS.map((k) => `<button type="button" class="ct ${cur === k ? 'on' : ''}" data-fsub="${kind}:${k}">${esc(uiW('sub_' + k))}</button>`).join('')}</div>`;
+  }
   function funcHtml() {
     const fold = lFold('host');
     const tabs = `<div class="cats ftabs" role="tablist" aria-label="${esc(uiW('func'))}">${FUNC_TABS.map((k) => `<button type="button" class="ct ${S.ftab === k ? 'on' : ''}" data-ftab="${k}" role="tab" aria-selected="${S.ftab === k}">${esc(uiW('tab_' + k))}</button>`).join('')}</div>`;
-    const body = S.ftab === 'api' ? apiHtml() : S.ftab === 'ext' ? extHtml() : S.ftab === 'theme' ? themeHtml() : hostHtml();
+    const body = S.ftab === 'ext' ? extHtml() : S.ftab === 'theme' ? themeHtml() : S.ftab === 'skill' ? skillHtml() : S.ftab === 'login' ? aiLoginHtml() : hostHtml();
     return `<div class="bh"><b>${esc(uiW('func'))}</b>${lBlkCtrl('host')}</div>${fold ? '' : `${tabs}<div class="fbody">${body}</div>`}`;
   }
   function themeHtml() {
-    const cur = S.theme || 'gold';
-    return `<div class="thlist">${THEMES.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}</span></button>`).join('')}</div><div class="apin">${esc(uiW('themeTip'))}</div>`;
+    const cur = S.theme || 'gold', sub = S.thTab || 'on';
+    const tabs = subTabsHtml('thTab', sub);
+    if (sub === 'dl') return tabs + '<div class="hrow api"><span class="hd"></span><span class="hn">賽博霓虹<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div><div class="hrow api"><span class="hd"></span><span class="hn">極簡純白<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div>';
+    const list = THEMES.filter(([k]) => sub === 'on' ? k === cur : k !== cur);
+    return tabs + (list.length ? `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>` : '<div class="apin">沒有項目</div>') + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
+  }
+  const SKILLS_BUILTIN = [
+    { id: 'pixel-studio', name: '像素工坊 (aib pixel)', what: '遊戲美術、立繪與貼圖工作流', state: 'on' },
+    { id: 'data-autocleaning', name: 'data-autocleaning', what: 'BigQuery / Dataform 資料清理流程', state: 'off' },
+    { id: 'building-data-apps', name: 'building-data-apps', what: 'React + Vite / Streamlit 資料應用', state: 'dl' },
+  ];
+  function skillHtml() {
+    const sub = S.skTab || 'on', list = SKILLS_BUILTIN.filter((x) => x.state === sub);
+    const tabs = subTabsHtml('skTab', sub);
+    const ST = { on: '已啟用', off: '未啟用', dl: '可下載' };
+    return tabs + (list.length ? list.map((c) => `<div class="hrow api"><span class="hd ${c.state === 'on' ? 'hg' : ''}"></span><span class="hn" title="${esc(c.what)}">${esc(c.name)}<i class="aw">${esc(c.what)}</i></span><span class="hv">${esc(ST[c.state])}</span></div>`).join('') : '<div class="apin">目前沒有項目</div>') + '<div class="apin">Skill 狀態由本機 ~/.agents/skills 與外掛設定讀取（陸續接通管理）</div>';
+  }
+  function aiLoginHtml() {
+    const P = [['claude', 'Claude'], ['codex', 'Codex'], ['gemini', 'Gemini'], ['copilot', 'Copilot'], ['grok', 'Grok']];
+    const used = new Set((S.seats || []).map((s) => String(s.provider || '').toLowerCase()));
+    const rows = P.map(([k, nm]) => {
+      const hasSeat = used.has(k);
+      const u = (S.usage && Array.isArray(S.usage.usage) ? S.usage.usage : []).find((x) => String(x.provider || '').toLowerCase() === k);
+      const st = u && u.limit_hit ? '已達限額' : hasSeat ? '已登入 / 使用中' : '未開席或待確認';
+      const dot = u && u.limit_hit ? 'hr' : hasSeat ? 'hg' : '';
+      return `<div class="hrow api"><span class="hd ${dot}"></span><span class="hn">${esc(nm)}<i class="aw">${u && u.model ? esc(u.model) : '本機 CLI 帳號'}</i></span><span class="hv">${esc(st)}</span><button type="button" class="k apic" data-add="1">開席 / 檢查</button></div>`;
+    }).join('');
+    return rows + '<div class="apin">若遇到 5-hour limit 或尚未登入，請點「開席 / 檢查」重新登入或切換帳號</div>';
   }
   function apiHtml() {
     const ST = { off: '未連接', on: '已連接', error: '連線出錯' };
@@ -1331,14 +1362,22 @@
     }).join('');
   }
   function extHtml() {
-    const m = { ts: timeSavedHtml(), plg: pluginsHtml(), tier: tierHtml(), mkt: marketplaceHtml() };
-    const h = fOrder().filter((id) => m[id]).map((id) => {
-      let b = m[id]; if (!b) return '';
+    const sub = S.extTab || 'on', tabs = subTabsHtml('extTab', sub);
+    const wrap = (id, b) => {
+      if (!b) return '';
       const i = b.indexOf('</div>');
-      b = i >= 0 ? b.slice(0, i) + fBlkCtrl(id) + b.slice(i) : `<div class="thh"><b>${esc(F_BLK_NAME[id] || id)}</b>${fBlkCtrl(id)}</div>` + b;
-      return `<div class="fcard${fFold(id) ? ' fold' : ''}" data-fblk="${id}">${b}</div>`;
-    }).join('');
-    return h || '<div class="apin">這台目前沒有可顯示的外掛或省時卡片</div>';
+      const h = i >= 0 ? b.slice(0, i) + fBlkCtrl(id) + b.slice(i) : `<div class="thh"><b>${esc(F_BLK_NAME[id] || id)}</b>${fBlkCtrl(id)}</div>` + b;
+      return `<div class="fcard${fFold(id) ? ' fold' : ''}" data-fblk="${id}">${h}</div>`;
+    };
+    if (sub === 'dl') {
+      const mkt = wrap('mkt', marketplaceHtml(true));
+      return tabs + (mkt || '<div class="apin">目前沒有可下載的外掛</div>');
+    }
+    const apiList = CONNECTORS.filter((c) => sub === 'on' ? c.state === 'on' : c.state !== 'on');
+    const apiCard = apiList.length ? `<div class="fcard"><div class="thh"><b>串接 API 外掛</b></div>${apiList.map((c) => `<div class="hrow api"><span class="hd ${c.state === 'on' ? 'hg' : ''}"></span><span class="hn" title="${esc(c.what)}">${esc(c.name)}<i class="aw">${esc(c.what)}</i></span><span class="hv">${c.state === 'on' ? '已連接' : '未連接'}</span><button type="button" class="k apic" disabled title="還沒接上">連接</button></div>`).join('')}</div>` : '';
+    const plgCard = wrap('plg', pluginsHtml(sub));
+    const extra = sub === 'on' ? wrap('ts', timeSavedHtml()) + wrap('tier', tierHtml()) : '';
+    return tabs + (plgCard + apiCard + extra || '<div class="apin">這個分類目前沒有項目</div>');
   }
   // b4297 CARD-add-test-host r0(62fd9f9690):這台 ssh 設定裡的機器,哪些能拿來跑收據;加 / 收回都要指紋。只在 aibd 有 test_host_list 時畫
   const TH_WHY = {
@@ -1435,7 +1474,7 @@
     S.ts = null; // 省時外掛被開或關,上面的省時數字要重讀
     render();
   }
-  function pluginsHtml() {
+  function pluginsHtml(mode) {
     if (hasAct('plugin_list') !== true) return '';
     const T = S.plg;
     if (!T || (!T.r && !T.err)) { if (!T || !T.loading) setTimeout(plgLoad, 0); return '<div class="thh"><b>外掛</b><span class="hv">讀取中…</span></div>'; }
@@ -1443,9 +1482,11 @@
     if (T.err) return head + `<div class="thr bad">${esc(T.err)}</div>`;
     if (T.r.state !== 'ok' || !Array.isArray(T.r.plugins)) return head + '<div class="thr hv">外掛區讀不到</div>';
     if (!T.r.plugins.length) return head + '<div class="thr hv">還沒有裝任何外掛</div>';
+    const list = mode ? T.r.plugins.filter((p) => mode === 'on' ? p.on === true : p.on !== true) : T.r.plugins;
+    if (mode && !list.length) return '';
     let h = head;
     const canSet = hasAct('plugin_set') === true;
-    for (const p of T.r.plugins) {
+    for (const p of list) {
       if (p.problem) { h += `<div class="thr"><span class="hd hr"></span><span class="hn">${esc(String(p.folder || ''))}</span><span class="hv">❌ 說明檔讀不懂</span></div>`; continue; }
       const nm = String(p.name || ''), on = p.on === true, runs = String(p.runs || '');
       const dot = runs === 'ok' ? 'hg' : on ? 'hr' : '';
@@ -1488,7 +1529,7 @@
     }
     render();
   }
-  function marketplaceHtml() {
+  function marketplaceHtml(onlyAvail) {
     if (hasAct('marketplace_list') !== true) return '';
     const M = S.mkt;
     if (!M || (!M.r && !M.err)) { if (!M || !M.loading) setTimeout(mktLoad, 0); return '<div class="thh"><b>可安裝外掛</b><span class="hv">讀取中…</span></div>'; }
@@ -1500,9 +1541,11 @@
     if (S.plg && S.plg.r && Array.isArray(S.plg.r.plugins)) {
       for (const p of S.plg.r.plugins) if (p && p.name) installed.set(String(p.name), String(p.version || ''));
     }
+    const list = onlyAvail ? M.r.plugins.filter((p) => installed.get(String(p.name || '')) !== String(p.version || '')) : M.r.plugins;
+    if (onlyAvail && !list.length) return '';
     const canInst = hasAct('marketplace_install') === true;
     let h = head;
-    for (const p of M.r.plugins) {
+    for (const p of list) {
       const nm = String(p.name || ''), ver = String(p.version || '');
       const cur = installed.get(nm);
       const st = cur === ver ? `✅ 已裝 ${ver}` : cur ? `有新版 ${ver}（現 ${cur}）` : p.supported ? `可安裝 ${ver}` : '此系統未支援';
@@ -7863,6 +7906,7 @@
     const mktB = x.closest('[data-mktinst]'); if (mktB) return mktInstall(mktB.dataset.mktinst);
     if (x.closest('[data-tierreload]')) { S.tier = null; return tierLoad(); }
     const tierB = x.closest('[data-tierpick]'); if (tierB) return tierPick(tierB.dataset.tierpick);
+    const fsb = x.closest('[data-fsub]'); if (fsb) { const [k, v] = fsb.dataset.fsub.split(':'); S[k] = v; return render(); }
     const thb = x.closest('[data-theme]'); if (thb) { applyTheme(thb.dataset.theme); return render(); }
     const ft = x.closest('[data-ftab]'); if (ft) { S.ftab = ft.dataset.ftab; try { localStorage.setItem('aib.ws.ftab', S.ftab); } catch (e) { /* 存不了:這次有效就好 */ } return render(); }
     const ct = x.closest('[data-cat]'); if (ct) { S.cat = ct.dataset.cat; S.catThreads = null; return setMode('cat'); }
