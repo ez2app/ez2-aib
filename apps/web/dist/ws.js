@@ -3558,7 +3558,7 @@
   }
   function ctHistHtml() {
     const L = CT.hist || [];
-    const rows = L.slice(0, 30).map((x, i) => `<button type="button" class="cthr ${i === CT.histSel ? 'on' : ''}" data-cthist="${i}"><span class="cthx">${esc(String(x.text).split('\n')[0].slice(0, 120))}</span><em>${esc(hhmm(x.at))}${x.to ? ' · ' + esc(String(x.to).replace(/^seat:/, '@')) : ''}</em><span class="cthd" data-cthdel="${i}" role="button" tabindex="-1" title="刪這則">✕</span></button>`).join('');
+    const rows = L.slice(0, 30).map((x, i) => { const favd = (CT.favs || []).some((f) => f.text === x.text); return `<button type="button" class="cthr ${i === CT.histSel ? 'on' : ''}" data-cthist="${i}"><span class="cthx">${esc(String(x.text).split('\n')[0].slice(0, 120))}</span><em>${esc(hhmm(x.at))}${x.to ? ' · ' + esc(String(x.to).replace(/^seat:/, '@')) : ''}</em><span class="cthfv${favd ? ' on' : ''}" data-cthfav="${i}" role="button" tabindex="-1" title="${favd ? '已在收藏中' : '加入收藏'}">${favd ? '★' : '☆'}</span><span class="cthd" data-cthdel="${i}" role="button" tabindex="-1" title="刪這則">✕</span></button>`; }).join('');
     return `<div class="cthist" data-cthbox><div class="cthh"><b>送出紀錄</b> ${L.length} / 100 · ↑↓ 選、Enter 放回、Esc 關<button type="button" class="k sm2" data-cthclear="1">清空</button></div>${rows || '<div class="empty">還沒有送出過</div>'}<div class="cthf">看起來像密碼或權杖的內容不會存</div></div>`;
   }
   function ctHistPut(i) {
@@ -8090,6 +8090,7 @@
     }
     const fvp = x.closest('[data-fvput]'); if (fvp) { const f = favList()[Number(fvp.dataset.fvput)]; if (f) { CT.favOpen = false; CT.favConf = null; ctInsert(f.text); } return; }
     const fvj = x.closest('[data-fvjump]'); if (fvj) { const f = favList()[Number(fvj.dataset.fvjump)]; const pid = f && f.ref && f.ref.message_id; const n = pid && [...document.querySelectorAll('[data-pid]')].find((m) => m.dataset.pid === pid); if (n) { S.hlPid = pid; if (n.dataset.mkey) { S.msgOpen = S.msgOpen || {}; S.msgOpen[n.dataset.mkey] = true; n.classList.remove('fold'); } n.scrollIntoView({ block: 'center', behavior: 'smooth' }); n.classList.add('hl'); } else say('原對話不在現在這一頁:先切到那一席或那一串'); return; }
+    const hf = x.closest('[data-cthfav]'); if (hf) { e.stopPropagation(); const h = (CT.hist || [])[Number(hf.dataset.cthfav)]; if (!h) return; if (SECRETISH.test(h.text)) return say('看起來含密碼或權杖,不收藏', 'err'); CT.favs = CT.favs || []; if (!CT.favs.some((f) => f.text === h.text)) { CT.favs.unshift({ id: '', key: 'hist:' + Date.now(), text: h.text, from: 'human:', at: h.at || new Date().toISOString(), ref: {}, tag: '' }); say('已加入收藏'); } else say('已在收藏中'); return render(); }
     const hd = x.closest('[data-cthdel]'); if (hd) { e.stopPropagation(); const i = Number(hd.dataset.cthdel), h = (CT.hist || [])[i]; if (h) { CT.hist.splice(i, 1); render(); if (ctHas('send_history_delete')) ctHistDel(h); } return; }
     const hr2 = x.closest('[data-cthist]'); if (hr2) return ctHistPut(Number(hr2.dataset.cthist));
     if (x.closest('[data-cthclear]')) { CT.hist = []; CT.histOpen = false; if (ctHas('send_history_delete')) act('send_history_delete', { all: true }).catch((err) => say(errText(err), 'err')); return render(); }

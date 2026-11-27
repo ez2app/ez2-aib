@@ -1283,6 +1283,7 @@ label.rvr{cursor:pointer}
 .cthx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cthr em{font-style:normal;font-size:11px;color:var(--dim);white-space:nowrap}
 .cthd{color:var(--dim);font-size:11px;padding:0 4px;border-radius:4px}.cthd:hover{color:#eb4040}
+.cthfv{color:var(--dim);font-size:12px;padding:0 4px;border-radius:4px}.cthfv:hover,.cthfv.on{color:var(--gold)}
 .cthf{font-size:11px;color:var(--dim);padding:5px 12px}
 .msg .who .cpy.fav{margin-left:4px}
 .msg .who .cpy.fav.on{color:var(--gold);border-color:#7a5c1c;opacity:1}
