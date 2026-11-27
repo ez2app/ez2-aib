@@ -56,6 +56,9 @@ pub const SYS_OWN_DEPS: &[OwnDep] = &[
             // PrintWindow stay out of non-test code by aib-sys `test_only_os_calls`
             "Win32_Graphics_Gdi",
             "Win32_Security",
+            // C1 credstore (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account M2):
+            // CredWriteW / CredReadW / CredDeleteW, a generic credential kept on this machine
+            "Win32_Security_Credentials",
             // S10-3 / W1b hello_ncrypt (DESIGN-persona-propose-osverify-c2f0b-1123 §3)
             "Win32_Security_Cryptography",
             // L1b wintrust.rs (08de5 b741ec8c8e, 3e53b REVIEW-l1b-wintrust 0/0/0/3): WinVerifyTrust

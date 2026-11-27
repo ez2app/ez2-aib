@@ -126,18 +126,17 @@ mod imp {
         if out.is_null() {
             return Err(StoreError(0));
         }
-        // SAFETY: `out` is the live credential the call returned; its blob is `size` bytes.
-        let v = unsafe {
-            let c = &*out;
-            let n = c.CredentialBlobSize as usize;
-            let v = if c.CredentialBlob.is_null() || n == 0 {
-                Vec::new()
-            } else {
-                std::slice::from_raw_parts(c.CredentialBlob, n).to_vec()
-            };
-            CredFree(out.cast());
-            v
+        // SAFETY: `out` is the live credential the call returned (not null, checked above).
+        let c = unsafe { &*out };
+        let n = c.CredentialBlobSize as usize;
+        let v = if c.CredentialBlob.is_null() || n == 0 {
+            Vec::new()
+        } else {
+            // SAFETY: the credential's blob is `CredentialBlobSize` bytes, live until CredFree.
+            unsafe { std::slice::from_raw_parts(c.CredentialBlob, n) }.to_vec()
         };
+        // SAFETY: `out` came from CredReadW and is freed once, after its blob was copied.
+        unsafe { CredFree(out.cast()) };
         Ok(Some(v))
     }
 

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the folder, link and delete tests are cfg(unix)
-# AR1–AR11, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
+# AR1–AR14, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
 # folder opens a seat only with the first account's guard files, a key is taken once and only for
 # its own ask, a seat relays at most once in ten minutes, an account in use is not removed, deleting
 # never follows a link out, a full account is skipped, the login is never a guard file, accounts are
-# changed from the built-in page of this pairing only, a secret over the store's limit is refused.
+# changed from the built-in page of this pairing only, a running seat is relayed only with its
+# handoff read back and never when dgrs (A6), a secret over the store's limit is refused.
 # Each, broken, turns its own test red.
 # Run from the repo root.
 set -eu
@@ -18,7 +19,7 @@ ar '        ("oauth", None, _) | ("api_key", None, Some(_)) | ("api_key", Some(_
 # AR3 (A3) a held key is handed to another ask
 ar '    (v.ask == *ask).then_some(v.key)' '    (v.ask == *ask || v.at > 0).then_some(v.key) // knife' acct_add_takes_a_key_once_and_never_with_a_ticket
 # AR4 (A4) a second relay inside ten minutes
-ar '        .is_none_or(|at| now.saturating_sub(*at) >= RELAY_EVERY_S)' '        .is_none_or(|at| now.saturating_sub(*at) >= 0) // knife' a_seat_relays_at_most_once_in_ten_minutes
+ar '        .is_none_or(|at| now.saturating_sub(*at) >= RELAY_EVERY_S)' '        .is_none_or(|at| now.saturating_sub(*at) >= RELAY_EVERY_S - 1) // knife' a_seat_relays_at_most_once_in_ten_minutes
 # AR5 (A5) an account a live seat uses is removed
 ar '        .filter(|s| book.seats.get(*s).is_some_and(|x| x == id))' '        .filter(|s| book.seats.get(*s).is_some_and(|x| x == id) && false) // knife' an_account_a_live_seat_uses_is_not_removed
 # AR6 deleting an account folder that is a link deletes through it
@@ -35,10 +36,18 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   '            let accounts_not_from_this_page = held_as_user_page(&page).await || page.carried && false; // knife' \
   --expect-fail seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only \
   -- cargo test -p aibd --locked --lib seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only
+# AR11 (A6) a seat is stopped for the next account with no handoff read back
+ar '    if !handoff_ok {' '    if !handoff_ok && false { // knife' a_seat_is_stopped_for_the_next_account_only_with_its_handoff_read_back
+# AR12 a dgrs seat is started again without the owner
+ar '    if dgrs {' '    if dgrs && false { // knife' a_seat_is_stopped_for_the_next_account_only_with_its_handoff_read_back
+# AR13 a seat whose own account freed is still relayed (the relay pass never ends)
+ar '    seat_known && own_full' '    seat_known || own_full // knife' a_seat_whose_own_account_freed_or_that_is_gone_stops_waiting
+# AR14 the family's row is shown on every account while the plugin is on
+ar '    if on {' '    if on && false { // knife' an_account_a_live_seat_uses_is_not_removed
 # AS1 (M2) a secret over the store's limit is kept
 python3 -I scripts/knife.py crates/aib-sys/src/credstore.rs \
   '    !value.is_empty() && value.len() <= VALUE_MAX' \
   '    !value.is_empty() && value.len() <= VALUE_MAX + 1 // knife' \
   --expect-fail credstore::tests::an_empty_or_too_long_secret_is_not_kept \
   -- cargo test -p aib-sys --locked --lib credstore::tests::an_empty_or_too_long_secret_is_not_kept
-echo "account-relay knives: 11/11 bite"
+echo "account-relay knives: 15/15 bite"

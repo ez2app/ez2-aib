@@ -330,11 +330,11 @@ pub fn guard_of(f: &Family, acct: &Path, first: &Path) -> Guard {
         let there = theirs.symlink_metadata().is_ok();
         match (here, there) {
             (false, false) => {}
-            (false, true) => return Guard::Missing(*name),
-            (true, false) => return Guard::Differs(*name),
+            (false, true) => return Guard::Missing(name),
+            (true, false) => return Guard::Differs(name),
             (true, true) => {
                 if !same_entry(&mine, &theirs) {
-                    return Guard::Differs(*name);
+                    return Guard::Differs(name);
                 }
             }
         }
@@ -388,10 +388,10 @@ pub fn relink(f: &Family, acct: &Path, first: &Path) -> Guard {
         let there = theirs.symlink_metadata().is_ok();
         let here = mine.symlink_metadata().is_ok();
         if here && (!there || !same_entry(&mine, &theirs)) && take_away(&mine).is_err() {
-            return Guard::Differs(*name);
+            return Guard::Differs(name);
         }
         if there && mine.symlink_metadata().is_err() && link_to(&theirs, &mine).is_err() {
-            return Guard::Missing(*name);
+            return Guard::Missing(name);
         }
     }
     guard_of(f, acct, first)
@@ -544,14 +544,35 @@ pub fn limit_of(q: &Value, now: u64) -> Option<u64> {
     )
 }
 
+/// Each account's last quota windows, as its own seats said them (since aibd started).
+fn seen() -> &'static std::sync::Mutex<BTreeMap<String, Value>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, Value>>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// The usage rows `acct_list` shows, by account id. Plugin on: each account only what its own
+/// seats said (no seat yet: none). Off: the first account shows the family's row, as today.
+pub fn usage_rows(on: bool, brands: &Value, by_account: &BTreeMap<String, Value>) -> Value {
+    let mut out = serde_json::Map::new();
+    if on {
+        for (id, w) in by_account {
+            out.insert(id.clone(), w.clone());
+        }
+    } else {
+        for b in aib_seatopen::AIB2_BRANDS {
+            if let Some(w) = brands[*b]["quota"]["windows"].as_array() {
+                out.insert(first_id(b), Value::Array(w.clone()));
+            }
+        }
+    }
+    Value::Object(out)
+}
+
 /// A seat said its account's quota (`usage::apply`): an account at its limit is written so new
 /// seats skip it, and the seat is marked to relay.
 pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
     let (Some(seat), Some(_)) = (seat_id, family(family_name)) else {
-        return;
-    };
-    let t = now();
-    let Some(until) = limit_of(q, t) else {
         return;
     };
     let Some(home) = crate::plugins_page::home_now() else {
@@ -560,6 +581,21 @@ pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
     if !crate::plugins_page::builtin_on(&home, PLUGIN) {
         return;
     }
+    if let Some(w) = q["windows"].as_array() {
+        let id = read_book(&home)
+            .seats
+            .get(seat)
+            .cloned()
+            .unwrap_or_else(|| first_id(family_name));
+        seen()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id, Value::Array(w.clone()));
+    }
+    let t = now();
+    let Some(until) = limit_of(q, t) else {
+        return;
+    };
     let _ = with_book(&home, |b| {
         let id = b
             .seats
@@ -569,6 +605,7 @@ pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
         b.limits.insert(id, Limit { until });
         b.waiting.entry(seat.to_owned()).or_insert(t);
     });
+    ensure_started(None);
 }
 
 /// The relay of one seat that is waiting (`等接替`): which account it goes on with, written in
@@ -602,6 +639,253 @@ pub fn relay_pick(home: &Path, seat: &str, family_name: &str, t: u64) -> Option<
     .flatten()
 }
 
+// ---- relaying a running seat (3e53b PRE-READ-multi-account §3 §4) ----
+
+/// May a waiting seat be relayed now? The reason it waits when not (`等接替`). A6: with no
+/// handoff read back, the seat is never stopped.
+pub fn relay_ready(
+    may: bool,
+    next_free: bool,
+    dgrs: bool,
+    handoff_ok: bool,
+    queued: usize,
+) -> Result<(), &'static str> {
+    if !may {
+        return Err("relayed_recently");
+    }
+    if !next_free {
+        return Err("all_full");
+    }
+    // a dgrs seat starts again with no sandbox only after the owner's fingerprint
+    if dgrs {
+        return Err("dgrs_needs_owner");
+    }
+    if !handoff_ok {
+        return Err("no_handoff");
+    }
+    if queued > 0 {
+        return Err("seat_busy");
+    }
+    Ok(())
+}
+
+/// Does a seat on the waiting list still wait? Only while it is there, of a relay family, and
+/// its own account is still at its limit; otherwise it comes off the list (the pass stops once
+/// the list is empty).
+pub fn still_waits(seat_known: bool, own_full: bool) -> bool {
+    seat_known && own_full
+}
+
+/// The handoff the seat said it wrote, read back now: its own path, fresh, written after the
+/// last text, the seat not in a turn ([`crate::seat_clear::check`]), and the file there with
+/// the hash the seat gave.
+fn handoff_read_back(st: &AppState, seat_id: &str, cwd: &str) -> Option<crate::seat_now::Handoff> {
+    let h = crate::seat_now::board().handoffs().get(seat_id).cloned()?;
+    let code = seat_id.strip_prefix("seat_").unwrap_or(seat_id);
+    let pending = crate::docs::doc_root("pending");
+    let path_ok = crate::seat_clear::path_ours(&h.path, code, pending.as_deref(), cwd);
+    crate::seat_clear::check(
+        Some(&h),
+        &h.at,
+        path_ok,
+        st.sessions.last_input_at(seat_id).as_deref(),
+        st.sessions.in_turn(seat_id),
+        crate::pair_carry::now_unix() as i64,
+    )
+    .ok()?;
+    let bytes = std::fs::read(&h.path).ok()?;
+    if let Some(want) = &h.sha256 {
+        use sha2::Digest;
+        let got: String = sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if got != *want {
+            return None;
+        }
+    }
+    Some(h)
+}
+
+/// One waiting seat: relayed to the next account, or why it still waits.
+async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'static str> {
+    let Some(_held) = crate::revive::hold(seat_id) else {
+        return Err("seat_running");
+    };
+    let (store, id) = (st.store.clone(), seat_id.to_owned());
+    let meta = tokio::task::spawn_blocking(move || store.seat_meta(&id))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
+    let t = now();
+    let book = read_book(home);
+    let from = meta.as_ref().and_then(|m| {
+        family(&m.provider).map(|f| {
+            book.seats
+                .get(seat_id)
+                .cloned()
+                .unwrap_or_else(|| first_id(f.name))
+        })
+    });
+    if !still_waits(
+        meta.is_some(),
+        from.as_deref().is_some_and(|a| book.full(a, t)),
+    ) {
+        // gone, not a relay family, or its own account freed: nothing to relay
+        let _ = with_book(home, |b| b.waiting.remove(seat_id));
+        return Err("no_longer_waits");
+    }
+    let (Some(meta), Some(from)) = (meta, from) else {
+        return Err("no_longer_waits");
+    };
+    let fam = family(&meta.provider).ok_or("not_supported")?;
+    let handoff = handoff_read_back(st, seat_id, &meta.cwd);
+    let (db, key) = (st.messages.clone(), format!("seat:{seat_id}"));
+    let rows = tokio::task::spawn_blocking(move || db.open_to(&key, aib_store::PAGE_MAX))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    let (queued, unclosed) = crate::seat_clear::mail_counts(&rows);
+    relay_ready(
+        may_relay(&book, seat_id, t),
+        book.next_after(fam.name, &from, t).is_some(),
+        meta.mode.as_deref() == Some("dgrs"),
+        handoff.is_some(),
+        queued,
+    )?;
+    let Some(h) = handoff else {
+        return Err("no_handoff");
+    };
+    // the old conversation stopped for sure before anything else (as seat_clear does: a stop
+    // aibd could not look at keeps its slot, and a process may still run)
+    let mine: Vec<_> = st
+        .sessions
+        .list()
+        .into_iter()
+        .filter(|x| x.seat_id.as_deref() == Some(seat_id))
+        .collect();
+    if mine
+        .iter()
+        .any(|x| x.holds_slot && x.state == "stop_unconfirmed")
+    {
+        return Err("stop_unconfirmed");
+    }
+    let running: Vec<String> = mine
+        .iter()
+        .filter(|x| matches!(x.state, "running" | "pending"))
+        .map(|x| x.id.clone())
+        .collect();
+    for id in &running {
+        let s = st.sessions.clone();
+        let id = id.clone();
+        let stopped =
+            tokio::task::spawn_blocking(move || s.stop(&id, crate::sessions::DEFAULT_GRACE)).await;
+        if !matches!(stopped, Ok(Ok(ref r)) if !r.holds_slot) {
+            return Err("stop_unconfirmed");
+        }
+    }
+    let (from_label, to_label) = relay_pick(home, seat_id, fam.name, t).ok_or("all_full")?;
+    let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;
+    let Ok(session) = crate::revive::start_fresh(st, seat_id, conv.clone()).await else {
+        // stopped, not started: the kept resume id is the old one (重開 goes back to it), and
+        // the handoff goes back on the board for the next pass
+        crate::seat_now::board().set_handoff(seat_id, h);
+        return Err("restart_refused");
+    };
+    let (store, sid, old, new) = (
+        st.store.clone(),
+        seat_id.to_owned(),
+        meta.resume_id.clone(),
+        conv,
+    );
+    let _ = tokio::task::spawn_blocking(move || {
+        let ev = crate::sessions::new_id("ev_").ok()?;
+        store
+            .swap_resume_id(
+                &sid,
+                old.as_deref(),
+                &new,
+                &ev,
+                &crate::sessions::now_rfc3339(),
+            )
+            .ok()
+    })
+    .await;
+    let line = crate::seat_clear::first_line(&h.path, h.sha256.as_deref(), unclosed);
+    let typed = match crate::seat_input::user_line(&line) {
+        Ok(l) => {
+            let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
+            matches!(
+                tokio::task::spawn_blocking(move || s.write_input(&sid, &l)).await,
+                Ok(Ok(_))
+            )
+        }
+        Err(_) => false,
+    };
+    if !typed {
+        // not used up: the person can still send 請它讀交接單 from the page
+        crate::seat_now::board().set_handoff(seat_id, h.clone());
+    }
+    crate::seats::side_event(
+        st,
+        "account_relay",
+        "account.relay",
+        json!({"provider": fam.name, "from_label": from_label, "to_label": to_label,
+            "seat": seat_id, "session_id": session, "first_line": typed}),
+    )
+    .await;
+    Ok(())
+}
+
+static RELAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn state_slot() -> &'static std::sync::OnceLock<(AppState, tokio::runtime::Handle)> {
+    static S: std::sync::OnceLock<(AppState, tokio::runtime::Handle)> = std::sync::OnceLock::new();
+    &S
+}
+
+/// At server start (and on every new `等接替`): the relay pass runs on
+/// [`crate::timers::ACCOUNT_RELAY`] while a seat waits, and not otherwise.
+pub fn ensure_started(st: Option<AppState>) {
+    if let Some(st) = st {
+        if let Ok(h) = tokio::runtime::Handle::try_current() {
+            let _ = state_slot().set((st, h));
+        }
+    }
+    let Some((st, rt)) = state_slot().get().cloned() else {
+        return;
+    };
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    let waiting =
+        |h: &Path| crate::plugins_page::builtin_on(h, PLUGIN) && !read_book(h).waiting.is_empty();
+    use std::sync::atomic::Ordering;
+    if !waiting(&home) || RELAYING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("aibd-account-relay".into())
+        .spawn(move || {
+            let op = crate::timers::ACCOUNT_RELAY.begin(None);
+            while waiting(&home) && op.tick() {
+                let seats: Vec<String> = read_book(&home).waiting.keys().cloned().collect();
+                for seat in seats {
+                    let r = rt.block_on(relay_one(&st, &home, &seat));
+                    if let Err(why) = r {
+                        tracing::info!(seat = %seat, why, "account relay: the seat waits");
+                    }
+                }
+            }
+            RELAYING.store(false, Ordering::SeqCst);
+        });
+    if spawned.is_err() {
+        RELAYING.store(false, Ordering::SeqCst);
+    }
+}
+
 // ---- the acts ----
 
 fn refuse(status: StatusCode, reason: &str) -> Response {
@@ -613,9 +897,9 @@ fn refuse(status: StatusCode, reason: &str) -> Response {
         .into_response()
 }
 
-fn home_or_refuse() -> Result<PathBuf, Response> {
+fn home_or_refuse() -> Result<PathBuf, Box<Response>> {
     crate::plugins_page::home_now()
-        .ok_or_else(|| refuse(StatusCode::INTERNAL_SERVER_ERROR, "no_home"))
+        .ok_or_else(|| Box::new(refuse(StatusCode::INTERNAL_SERVER_ERROR, "no_home")))
 }
 
 /// The ids of seats whose session is live now.
@@ -630,6 +914,7 @@ fn live_seats(st: &AppState) -> Vec<String> {
 
 /// `acct_list`: each family, its accounts in order, what they hold now. No key, no token, no
 /// folder.
+/// `usage` is each account's quota windows by account id ([`usage_rows`]).
 pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) -> Value {
     let book = read_book(home);
     let mut providers = Vec::new();
@@ -666,7 +951,7 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     "first": *id == first_id(name),
                     "state": if book.full(id, t) { "limit" } else { "ok" },
                     "seats_using": using,
-                    "usage": if *id == first_id(name) { usage[*name].clone() } else { json!([]) },
+                    "usage": usage.get(id.as_str()).cloned().unwrap_or_else(|| json!([])),
                     "guard": guard,
                 })
             })
@@ -689,24 +974,18 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
 pub async fn list_act(st: AppState) -> Response {
     let home = match home_or_refuse() {
         Ok(h) => h,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let on = crate::plugins_page::builtin_on(&home, PLUGIN);
     let live = live_seats(&st);
-    let usage = crate::usage::quotas().body();
-    let rows: serde_json::Map<String, Value> = aib_seatopen::AIB2_BRANDS
-        .iter()
-        .map(|b| {
-            (
-                (*b).to_owned(),
-                usage[*b]["quota"]["windows"]
-                    .as_array()
-                    .cloned()
-                    .map_or(json!([]), Value::Array),
-            )
-        })
-        .collect();
-    Json(list_body(&home, on, &live, &Value::Object(rows), now())).into_response()
+    let rows = usage_rows(
+        on,
+        &crate::usage::quotas().body(),
+        &seen()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    Json(list_body(&home, on, &live, &rows, now())).into_response()
 }
 
 /// An API key as its family writes them (codex: `sk-`, printable, 20–200 characters).
@@ -876,7 +1155,7 @@ pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
     }
     let home = match home_or_refuse() {
         Ok(h) => h,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if !crate::plugins_page::builtin_on(&home, PLUGIN) {
         return refuse(StatusCode::CONFLICT, "plugin_off");
@@ -1077,7 +1356,7 @@ pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
     };
     let home = match home_or_refuse() {
         Ok(h) => h,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if id == first_id(&provider) {
         return refuse(StatusCode::CONFLICT, "first");
@@ -1179,7 +1458,7 @@ pub async fn order_act(st: AppState, body: Value, by: String) -> Response {
     };
     let home = match home_or_refuse() {
         Ok(h) => h,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if family(&provider).is_none() {
         return refuse(StatusCode::CONFLICT, "not_supported");
@@ -1268,8 +1547,10 @@ mod tests {
 
     #[test]
     fn a_new_seat_takes_the_first_account_in_order_that_is_not_full() {
-        let mut b = Book::default();
-        b.accounts = vec![acct("claude:a", "工作"), acct("claude:b", "備用")];
+        let mut b = Book {
+            accounts: vec![acct("claude:a", "工作"), acct("claude:b", "備用")],
+            ..Book::default()
+        };
         b.order.insert(
             "claude".into(),
             vec!["claude:b".into(), "claude:first".into(), "claude:a".into()],
@@ -1305,7 +1586,8 @@ mod tests {
         assert_eq!(b.next_after("claude", "claude:first", 100), None);
         assert_eq!(
             b.next_after("claude", "claude:first", 450),
-            Some("claude:b".into())
+            Some("claude:a".into()),
+            "reason: freed_next_skipped"
         );
     }
 
@@ -1339,6 +1621,34 @@ mod tests {
             None,
             "reason: second_relay"
         );
+    }
+
+    #[test]
+    fn a_seat_whose_own_account_freed_or_that_is_gone_stops_waiting() {
+        assert!(still_waits(true, true));
+        assert!(!still_waits(true, false), "reason: freed_seat_relayed");
+        assert!(!still_waits(false, true), "reason: gone_seat_waits_forever");
+    }
+
+    #[test]
+    fn a_seat_is_stopped_for_the_next_account_only_with_its_handoff_read_back() {
+        assert_eq!(relay_ready(true, true, false, true, 0), Ok(()));
+        assert_eq!(
+            relay_ready(true, true, false, false, 0),
+            Err("no_handoff"),
+            "reason: stopped_without_handoff"
+        );
+        assert_eq!(
+            relay_ready(false, true, false, true, 0),
+            Err("relayed_recently")
+        );
+        assert_eq!(relay_ready(true, false, false, true, 0), Err("all_full"));
+        assert_eq!(
+            relay_ready(true, true, true, true, 0),
+            Err("dgrs_needs_owner"),
+            "reason: dgrs_relayed_without_owner"
+        );
+        assert_eq!(relay_ready(true, true, false, true, 2), Err("seat_busy"));
     }
 
     #[test]
@@ -1508,8 +1818,10 @@ mod tests {
 
     #[test]
     fn an_account_a_live_seat_uses_is_not_removed() {
-        let mut b = Book::default();
-        b.accounts = vec![acct("codex:a", "第二組")];
+        let mut b = Book {
+            accounts: vec![acct("codex:a", "第二組")],
+            ..Book::default()
+        };
         b.seats.insert("s1".into(), "codex:a".into());
         let live = vec!["s1".to_owned(), "s2".to_owned()];
         assert_eq!(
@@ -1541,6 +1853,20 @@ mod tests {
         assert_eq!(codex["accounts"][0]["first"], true);
         // nothing here names a folder or a key
         assert!(!body.to_string().contains("state/accounts"));
+        // usage is each account's own: on, a second account shows what its seats said and the
+        // family's row is not copied onto the first; off, the first shows the family's row
+        let w = json!([{"window": "5h", "used_pct": 20}]);
+        let brands = json!({"codex": {"quota": {"windows": [{"window": "5h", "used_pct": 90}]}}});
+        let mine = BTreeMap::from([("codex:a".to_owned(), w.clone())]);
+        let on = usage_rows(true, &brands, &mine);
+        assert_eq!(on["codex:a"], w, "reason: second_account_usage_empty");
+        assert!(
+            on.get("codex:first").is_none(),
+            "reason: family_row_on_first"
+        );
+        let off = usage_rows(false, &brands, &mine);
+        assert_eq!(off["codex:first"][0]["used_pct"], 90);
+        assert!(off.get("codex:a").is_none());
     }
 
     #[cfg(unix)]
