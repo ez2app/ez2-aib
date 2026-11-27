@@ -1448,7 +1448,7 @@
     if (hasAct('test_host_list') !== true || (S.th && S.th.loading)) return;
     S.th = Object.assign(S.th || {}, { loading: true });
     try { const r = await act('test_host_list', {}); S.th = { list: Array.isArray(r && r.machines) ? r.machines : [], pinned: Number(r && r.pinned) || 0, max: Number(r && r.max) || 0, at: Date.now(), row: (S.th && S.th.row) || {}, open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }; }
-    catch (e) { S.th = { err: thErr(e && (e.code || e.reason)) || errText(e), at: Date.now(), row: {} }; }
+    catch (e) { S.th = { err: thErr(e && (e.code || e.reason)) || errText(e), at: Date.now(), row: {}, open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }; }
     render();
   }
   // ebab8 11:56(客戶 Windows 截圖):客戶 ssh 設定裡的 9 台全列、8 台紅叉,客戶以為壞了,還把他的主機名與位址印在畫面上
@@ -8164,7 +8164,7 @@
       }
       await loadCore();
       // Andy 11-27 10:25「新加測試主機沒出現」:測試機清單原本只在第一次與按「重讀」時讀,別處(終端機、別頁)加的不會出現 ⇒ 讀過的 30 秒後背景重讀
-      if (S.th && S.th.list && !S.th.loading && Date.now() - (S.th.at || 0) > 30000) thLoad();
+      if (S.th && (S.th.list || S.th.err) && !S.th.loading && Date.now() - (S.th.at || 0) > 30000) thLoad(); // f163c 4140ac02 N1:讀失敗也 30 秒再試
       if (S.hoFirst) hoFirstFlush();
       verCheck();
       loadTicks();

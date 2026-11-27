@@ -287,7 +287,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     { const o = box.S.th; box.S.th = { list: [Object.assign({}, list[3], { pinned: true }), { name: 'halfbox', address: 'z', usable: true, pinned: false, half: true }], pinned: 1, max: 16, row: {} };
       const hh = box.testHostHtml(); ok(/2 台 · 可跑收據 1</.test(hh), 'reason: th_sum_counts_half_as_ready ' + hh); box.S.th = o; }
     box.navigator.languages = ['en-US']; box.S.th.see = false; h = box.testHostHtml(); ok(/1 added · 1 run receipts/.test(h) && /Show ▸/.test(h) && !/[\u4e00-\u9fff]/.test(h), 'reason: th_sum_not_english ' + h); box.navigator.languages = ['zh-TW'];
-    ok(ws.includes("if (S.th && S.th.list && !S.th.loading && Date.now() - (S.th.at || 0) > 30000) thLoad();") && ws.includes("open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }"), 'reason: th_never_rereads_so_new_host_missing');
+    ok(ws.includes("if (S.th && (S.th.list || S.th.err) && !S.th.loading && Date.now() - (S.th.at || 0) > 30000) thLoad();") && ws.includes("row: (S.th && S.th.row) || {}, open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }") && ws.includes("errText(e), at: Date.now(), row: {}, open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }"), 'reason: th_never_rereads_so_new_host_missing');
     box.navigator.languages = ['en-US']; box.S.th = { list: [bad(1)], pinned: 0, max: 16, row: {} }; h = box.testHostHtml();
     ok(/A developer feature/.test(h) && /Add from this computer/.test(h), 'reason: th_collapse_not_english ' + h.slice(0, 200));
     box.S.th.open = true; h = box.testHostHtml();

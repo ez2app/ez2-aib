@@ -44,9 +44,11 @@ k 'esc(W.sum(kept.length, kept.filter((m) => m.pinned).length))' 'esc(W.sum(kept
 # TS4 列出來時沒有收起
 k '    if (!open) h = h.replace(' '    if (false) h = h.replace('
 # TS5 測試機清單不再重讀(新加的不出現)
-k 'if (S.th && S.th.list && !S.th.loading && Date.now() - (S.th.at || 0) > 30000) thLoad();' 'if (false) thLoad();'
+k 'if (S.th && (S.th.list || S.th.err) && !S.th.loading && Date.now() - (S.th.at || 0) > 30000) thLoad();' 'if (false) thLoad();'
+# TS8 讀失敗一次後不再自動重讀(f163c 4140ac02 N1)
+k 'if (S.th && (S.th.list || S.th.err) && !S.th.loading' 'if (S.th && S.th.list && !S.th.loading'
 # TS6 重讀後忘了看 / 加的狀態
-k 'open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }' 'open: false, see: false }'
+k 'row: (S.th && S.th.row) || {}, open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }' 'row: (S.th && S.th.row) || {}, open: false, see: false }'
 # TS7 一行的英文沒換
 k "en: { sum: (k, p) => \`\${k} added · \${p} run receipts\`, see: 'Show ▸'" "en: { sum: (k, p) => \`\${k} 台 · 可跑收據 \${p}\`, see: '看 ▸'"
 # TR1 點樹上一項不收起別的
@@ -73,3 +75,5 @@ ks '`<b>⏱ 節省時間</b><span class="hv">今天 ${esc(tsDur(d.clock_ms))}</s
 ks "if (!d || typeof d.clock_ms !== 'number') return head + '<div class=\"thr hv\">讀不到省時數字</div>';" ""
 # TT4 五格展開後沒有收起
 ks "let h = head.replace('</div>', '<button type=\"button\" class=\"k\" data-tssee=\"0\">收起 ▴</button></div>') + '<div class=\"tsb\">';" "let h = head + '<div class=\"tsb\">';"
+# TS9 讀失敗後忘了看 / 加的狀態
+k 'errText(e), at: Date.now(), row: {}, open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }' 'errText(e), at: Date.now(), row: {} }'
