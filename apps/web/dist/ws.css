@@ -1862,3 +1862,19 @@ label.rvr{cursor:pointer}
 .ach .acs{white-space:nowrap}
 .ach .acbtn{flex-wrap:nowrap}
 .acc .acq.st{opacity:.6}
+/* Andy 21:3x 整齊一致:第一列 ▸ · 燈 · 名字 · 狀態 · 瀏覽器 · 鈕;收合時第二列固定 5 小時 / 每週 兩格 */
+.acc .ach{display:grid;grid-template-columns:16px 10px minmax(0,1fr) auto 96px 56px;column-gap:6px;align-items:center;margin-bottom:0}
+.acc.open .ach{margin-bottom:6px}
+.acc .ach b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc .ach .acs{font-size:11px;white-space:nowrap}
+.acc .acsum{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:6px 0 0 22px}
+.acc .acq{display:grid;grid-template-columns:auto 1fr 36px;align-items:center;gap:6px;font-size:11px}
+.acc .acq i{font-style:normal;color:var(--dim);white-space:nowrap}
+.acc .acmb{display:grid;grid-template-columns:repeat(10,1fr);gap:1px;min-width:0}
+.acc .acmb u{height:6px;border-radius:1px;background:var(--line2);text-decoration:none}
+.acc .acq .acmb u.on{background:var(--blue)}.acc .acq.hi .acmb u.on{background:var(--gold)}.acc .acq.full .acmb u.on{background:var(--red)}.acc .acq.st .acmb u.on{background:var(--dim)}
+.acc .acq b{text-align:right;color:var(--blue);font-variant-numeric:tabular-nums}
+.acc .acq.hi b{color:var(--gold)}.acc .acq.full b{color:var(--red)}.acc .acq.st b,.acc .acq.none b{color:var(--dim)}
+.acc .ach .acsel{width:100%;max-width:none}
+.acc .ach .acbtn{margin:0;display:block}
+.acc .ach .acbtn .k{width:100%;padding:3px 0;text-align:center}

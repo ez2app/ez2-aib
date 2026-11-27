@@ -1371,14 +1371,19 @@
       const full = fresh.some((r) => typeof r.used_pct === 'number' && r.used_pct >= 100 && !(r.resets_at && r.resets_at <= nowS) && nowS - Date.parse(r.observed_at) / 1000 <= 6 * 3600);
       const st = full ? '已達上限' : used.has(k) ? '使用中' : mine.length ? '已登入' : '未量到';
       const dot = full ? 'hr' : used.has(k) || mine.length ? 'hg' : '';
-      const btn = RELOG_NAME[k] ? relogHtml(k).replace('>重新登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>') : '<button type="button" class="k apic" data-add="1">開席 / 檢查</button>';
+      const btn = RELOG_NAME[k] ? relogHtml(k).replace('>重新登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>') : '<button type="button" class="k apic" data-add="1" title="開席 / 檢查">開席</button>';
       const lines = fresh.length ? fresh.map((r) => acuLine(r, nowS)).join('') : `<div class="acl st"><span class="acm">${S.acu ? '還沒有用量紀錄' : '讀取中…'}</span></div>`;
       const cur = rlBrowserNow(k);
       const pick = `<select class="acsel" data-rlbrowser="${esc(k)}" title="重綁時用哪個瀏覽器開 ${esc(nm)} 登入頁" aria-label="${esc(nm)} 重綁用的瀏覽器"><option value="page"${cur === 'page' ? ' selected' : ''}>這個瀏覽器</option>${L.map((b) => `<option value="${esc(b.id)}"${cur === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
       const open = S.acuOpen[k] === true;
-      // 收合時標題列帶一行摘要:每個窗口的最新百分比(滿了紅字)
-      const sum = fresh.filter((r) => typeof r.used_pct === 'number').map((r) => { const old = !r.observed_at || nowS - Date.parse(r.observed_at) / 1000 > 6 * 3600; return `<span class="acq${old ? ' st' : r.used_pct >= 100 ? ' full' : ''}">${esc((r.window === '5h' ? '5h' : '週') + (ACU_TIER[r.tier] ? ' ' + ACU_TIER[r.tier] : ''))} ${r.used_pct}%${old ? '(過期)' : ''}</span>`; }).join('');
-      return `<div class="acc${open ? ' open' : ''}"><div class="ach"><button type="button" class="acx" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}" title="${open ? '收起' : '展開'}">${open ? '▾' : '▸'}</button><span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span><span class="acbtn">${pick}${btn}</span></div>${open ? lines : sum ? `<div class="acsum">${sum}</div>` : ''}</div>`;
+      // Andy 21:3x「整齊一致」:收合時固定兩格 5 小時 / 每週(只看共用額度),沒有就「—」;滿了紅、過期灰
+      const slot = (w) => { const r = fresh.find((x) => x.window === w && x.tier === 'shared') || fresh.find((x) => x.window === w);
+        if (!r || typeof r.used_pct !== 'number') return `<span class="acq none"><i>${w === '5h' ? '5小時' : '每週'}</i><span class="acmb">${'<u></u>'.repeat(10)}</span><b>—</b></span>`;
+        const old = !r.observed_at || nowS - Date.parse(r.observed_at) / 1000 > 6 * 3600;
+        const n = Math.min(10, Math.round(r.used_pct / 10));
+        return `<span class="acq${old ? ' st' : r.used_pct >= 100 ? ' full' : r.used_pct >= 60 ? ' hi' : ''}" title="${old ? '過期(超過 6 小時沒量)' : ''}"><i>${w === '5h' ? '5小時' : '每週'}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`; };
+      const sum = slot('5h') + slot('7d');
+      return `<div class="acc${open ? ' open' : ''}"><div class="ach"><button type="button" class="acx" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}" title="${open ? '收起' : '展開'}">${open ? '▾' : '▸'}</button><span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${pick}<span class="acbtn">${btn}</span></div>${open ? lines : `<div class="acsum">${sum}</div>`}</div>`;
     }).join('');
     return `<div class="acwrap">${cards}</div><div class="apin">用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入。每家右上角可選重綁時用哪個瀏覽器開</div>`;
   }
