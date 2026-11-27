@@ -806,7 +806,9 @@
   function pvStopWarn(x) {
     const n = [x.seats_running, x.running_seats, x.sessions_running].find((v) => typeof v === 'number' && v >= 0);
     const what = n === 0 ? '裡面現在沒有開著的席' : n > 0 ? `裡面開著的 ${n} 席會全部停下` : '裡面開著的席會全部停下';
-    return `<div class="pvwarn" role="alert"><b>要關「${esc(x.name || '預覽')}」嗎?</b>${what}。資料夾、對話、串都留著;下次打開預覽後,在右欄「停了」那一席按「重開」就接回原本的資料夾和對話。<div class="pvwb"><button type="button" class="k" data-pvstopno="1">先不要</button><button type="button" class="k n" data-pvstopgo="${esc(x.id)}">確定關掉</button></div></div>`;
+    const st = S.pvStopping && S.pvStopping.id === x.id ? S.pvStopping : null;
+    const pg = st ? `<div class="pvstoppg"><progress class="meterp" max="100" value="${Number(st.pct) || 0}"></progress><small>${esc(st.msg || '')}</small></div>` : '';
+    return `<div class="pvwarn" role="alert"><b>要關「${esc(x.name || '預覽')}」嗎?</b>${what}。資料夾、對話、串都留著;下次打開預覽後,在右欄「停了」那一席按「重開」就接回原本的資料夾和對話。${pg}<div class="pvwb"><button type="button" class="k" data-pvstopno="1" ${st ? 'disabled' : ''}>先不要</button><button type="button" class="k n" data-pvstopgo="${esc(x.id)}" ${st ? 'disabled' : ''}>${st ? '關閉中…' : '確定關掉'}</button></div></div>`;
   }
   // 送出框上方的待審條(519d0 總帳 #7,MOCK-composer-inbox-519d0-1121;6f1cb 11-21):只算跟眼前這一席有關的信(寄給它或它寄的),沒結的才算;
   // 急紅(aibd level)/ 等你決定橘(held_human)/ 一般淡金 / 被擋灰(blocked);平常一行件數,點開最多 5 列,其餘到待審區看;沒信整條收起。
@@ -992,8 +994,8 @@
           const f = { name: v('name') }; if (v('what')) f.what = v('what'); if (v('card')) f.card = v('card');
           if (await pvOp('add', null, f)) S.pvAdding = false; render(); return pvListDlg();
         }
-        if (e.target.closest('[data-pvstopno]')) { S.pvStopAsk = null; return pvListDlg(); }
-        const sg = e.target.closest('[data-pvstopgo]'); if (sg) { const i = d.querySelector('[data-pvsw="' + CSS.escape(sg.dataset.pvstopgo) + '"]'); if (i) { i.checked = false; i.dispatchEvent(new Event('change', { bubbles: true })); } return; }
+        if (e.target.closest('[data-pvstopno]')) { if (S.pvStopping) return; S.pvStopAsk = null; return pvListDlg(); }
+        const sg = e.target.closest('[data-pvstopgo]'); if (sg) { if (S.pvStopping) return; const i = d.querySelector('[data-pvsw="' + CSS.escape(sg.dataset.pvstopgo) + '"]'); if (i) { i.checked = false; i.dispatchEvent(new Event('change', { bubbles: true })); } return; }
         const off = e.target.closest('[data-pvoff]'); if (off) { const x = byId(off.dataset.pvoff); if (x && !x.running && (await pvOp('retire', x))) say('「' + x.name + '」下架了,資料留著'); else if (x && x.running) say('先關掉再下架', 'err'); render(); return pvListDlg(); }
         const fx = e.target.closest('[data-pvfix]'); if (fx) { S.pvFixing = S.pvFixing === fx.dataset.pvfix ? null : fx.dataset.pvfix; return pvListDlg(); }
         const fg = e.target.closest('[data-pvfixgo]');
@@ -1002,10 +1004,30 @@
       d.addEventListener('change', async (e) => {
         const sw = e.target.closest('[data-pvsw]'); if (!sw) return;
         const x = (S.pvs || []).find((y) => y.id === sw.dataset.pvsw); if (!x) return;
+        if (S.pvStopping) { sw.checked = true; return; }
         if (sw.checked) { sw.checked = false; S.pvCur = x; pvDialog(); return; } // 先彈說明,同意了才開
         if (S.pvStopAsk !== x.id) { sw.checked = true; S.pvStopAsk = x.id; return pvListDlg(); } // 先講會停幾席,按「確定關掉」才關
-        S.pvStopAsk = null;
-        try { await act('preview_stop', Object.assign({ id: x.id }, { idempotency_key: idem() })); x.running = false; say('「' + (x.name || '預覽') + '」關了,裡面的資料留著'); } catch (er) { sw.checked = true; say('沒關掉:' + errText(er), 'err'); }
+        S.pvStopping = { id: x.id, pct: 25, msg: '送出關閉指令…' }; pvListDlg();
+        try {
+          await act('preview_stop', Object.assign({ id: x.id }, { idempotency_key: idem() }));
+          let stopped = false;
+          for (let k = 0; k < 20; k++) {
+            S.pvStopping = { id: x.id, pct: Math.min(92, 35 + k * 3), msg: '等待預覽與各席停止，確認是否已完全關閉…' }; pvListDlg();
+            await loadPreviews();
+            const cur = (S.pvs || []).find((y) => y.id === x.id);
+            if (!cur || cur.running === false) { stopped = true; break; }
+            await new Promise((r) => setTimeout(r, 300));
+          }
+          if (stopped) {
+            S.pvStopping = { id: x.id, pct: 100, msg: '已確認完全關閉（資料留著）' }; pvListDlg();
+            await new Promise((r) => setTimeout(r, 350));
+            S.pvStopAsk = null; S.pvStopping = null;
+            say('「' + (x.name || '預覽') + '」已確認完全關掉，裡面的資料留著');
+          } else {
+            S.pvStopping = null; sw.checked = true;
+            say('還沒確認完全停下來，請稍後再看一次', 'err');
+          }
+        } catch (er) { S.pvStopping = null; sw.checked = true; say('沒關掉:' + errText(er), 'err'); }
         pvListDlg(); render();
       });
     }
