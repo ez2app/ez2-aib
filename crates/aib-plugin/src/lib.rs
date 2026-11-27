@@ -34,6 +34,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+pub mod info;
 pub mod marketplace;
 
 pub const SCHEMA: &str = "aib-plugin/v1";
@@ -153,6 +154,9 @@ pub struct Manifest {
     pub commands: Vec<Command>,
     /// `bin` path ⇒ the sum of the executable that was installed.
     pub sha256: BTreeMap<String, String>,
+    /// Who made it, where it lives, its licence, systems, permissions it says it needs, the day
+    /// it was updated: shown only, believed for nothing ([`info`]).
+    pub info: info::Info,
 }
 
 fn text(o: &Map<String, Value>, f: &str) -> Result<String, String> {
@@ -174,6 +178,16 @@ fn hex64(s: &str) -> bool {
 /// says another name is not that plugin. A field the reader does not know is left alone, so
 /// a newer plugin still lists in an older AIB; a field it knows and cannot read is an error.
 pub fn parse(text_json: &str, folder: &str) -> Result<Manifest, String> {
+    parse_with(text_json, folder, false)
+}
+
+/// [`parse`] for a plugin built into aibd: its work is aibd's own code, so it names no
+/// command and no sum (a `commands` it does name is read as for any plugin).
+pub fn parse_builtin(text_json: &str, name: &str) -> Result<Manifest, String> {
+    parse_with(text_json, name, true)
+}
+
+fn parse_with(text_json: &str, folder: &str, builtin: bool) -> Result<Manifest, String> {
     let v = strict_json(text_json)?;
     let o = v.as_object().ok_or("not an object")?;
     match o.get("schema").and_then(Value::as_str) {
@@ -196,11 +210,14 @@ pub fn parse(text_json: &str, folder: &str) -> Result<Manifest, String> {
         Some("off") => false,
         other => return Err(format!("\"default\" {other:?} is not \"on\" or \"off\"")),
     };
-    let list = o
-        .get("commands")
-        .and_then(Value::as_array)
-        .filter(|a| !a.is_empty())
-        .ok_or("no \"commands\"")?;
+    let none: Vec<Value> = Vec::new();
+    let list = match o.get("commands") {
+        None if builtin => &none,
+        c => c
+            .and_then(Value::as_array)
+            .filter(|a| !a.is_empty())
+            .ok_or("no \"commands\"")?,
+    };
     let mut commands: Vec<Command> = Vec::new();
     for c in list {
         let c = c.as_object().ok_or("a command is not an object")?;
@@ -239,6 +256,7 @@ pub fn parse(text_json: &str, folder: &str) -> Result<Manifest, String> {
         default_on,
         commands,
         sha256,
+        info: info::read(o)?,
     })
 }
 

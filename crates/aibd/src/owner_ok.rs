@@ -157,6 +157,11 @@ pub const ACTIONS: [(&str, &str); 27] = [
         "對開著的席套用權限模板(多開項目)",
     ),
     (crate::persona_edit::OP_SET, "改人格卡的段落"),
+    (
+        crate::disk_clean::OP_APPLY,
+        "清理空間:把勾選的舊版與快取搬進垃圾桶",
+    ),
+    (crate::disk_clean::OP_EMPTY, "立刻清空 AIB 垃圾桶"),
 ];
 
 /// An operation's name in the window; one the table does not have is shown as it is.
@@ -401,6 +406,12 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 format!("合併 {groups} 組相似的{what}")
             }
         }
+        // disk-clean: how many and how much on top; the window's object line is the paths
+        crate::disk_clean::OP_APPLY => format!(
+            "清理空間:{} 條、共 {} 搬進垃圾桶(7 天後才真的刪)",
+            n("count")?,
+            crate::disk_clean::mb(n("bytes")?)
+        ),
         _ => return None,
     })
 }
@@ -531,6 +542,9 @@ pub const WIRED: &[&str] = &[
     // a seat's proposal written back to its persona card (S2-2 part 2; DECISION 第十六節 short
     // window: name, lines added / removed, matching code — the whole text on the page card)
     crate::persona_propose::OP_WRITE_BACK,
+    // disk-clean: the listed entries moved into AIB's trash; the trash emptied now (3e53b PRE-READ r1 C)
+    crate::disk_clean::OP_APPLY,
+    crate::disk_clean::OP_EMPTY,
 ];
 
 /// How long a ticket lives: the owner answers and the page resends within it.
