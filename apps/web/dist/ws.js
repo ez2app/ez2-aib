@@ -1579,7 +1579,7 @@
         items = Array.isArray(r && r.items) ? r.items : [];
       }
       const picks = {};
-      for (const it of items) if (it && it.id && !it.in_use) picks[String(it.id)] = true;
+      for (const it of items) if (it && it.id && !it.in_use && it.kind !== 'collect') picks[String(it.id)] = true;
       O.items = items; O.picks = picks; O.loading = false;
     } catch (e) { if (S.opt !== O) return; O.loading = false; O.err = OPT_ERR[e && (e.reason || e.code)] || errText(e); }
     render();
@@ -8260,7 +8260,7 @@
     const plgC = x.closest('[data-plgcopy]'); if (plgC) { const u = plgC.dataset.plgcopy; try { if (navigator.clipboard) navigator.clipboard.writeText(u); } catch (e) {} S.plgCopied = u; return render(); }
     const optO = x.closest('[data-optopen]'); if (optO) { const [k, s] = optO.dataset.optopen.split(':'); return optOpen(k, s); }
     if (x.closest('[data-optclose]')) { S.opt = null; return render(); }
-    const optK = x.closest('[data-optchk]'); if (optK && S.opt) { const id = optK.dataset.optchk; S.opt.picks[id] = !!optK.checked; return render(); }
+    const optK = x.closest('[data-optchk]'); if (optK && S.opt) { const id = optK.dataset.optchk; if (id.startsWith('collect:') && optK.checked) for (const k of Object.keys(S.opt.picks)) if (k.startsWith('collect:')) S.opt.picks[k] = false; S.opt.picks[id] = !!optK.checked; return render(); }
     if (x.closest('[data-optapply]')) return optApply();
     if (x.closest('[data-opttrash]')) return optEmptyTrash();
     const plgB = x.closest('[data-plgset]'); if (plgB) return plgSet(plgB.dataset.plgset, plgB.dataset.plgon === '1');
