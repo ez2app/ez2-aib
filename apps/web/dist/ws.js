@@ -1308,17 +1308,65 @@
     const ST = { on: '已啟用', off: '未啟用', dl: '可下載' };
     return tabs + (list.length ? list.map((c) => `<div class="hrow api"><span class="hd ${c.state === 'on' ? 'hg' : ''}"></span><span class="hn" title="${esc(c.what)}">${esc(c.name)}<i class="aw">${esc(c.what)}</i></span><span class="hv">${esc(ST[c.state])}</span></div>`).join('') : '<div class="apin">目前沒有項目</div>') + '<div class="apin">Skill 狀態由本機 ~/.agents/skills 與外掛設定讀取（陸續接通管理）</div>';
   }
+  // Andy 11-27 20:2x:AI 登入改成跟終端機「用量」一樣 —— 每個帳號 5 小時 / 每週用方格條;要重綁就按「重綁」,跳出登入頁,可預設用哪個瀏覽器
+  // 用量 = aibd account_usage(讀 ~/.ez2/usage 探測寫好的檔,唯讀);瀏覽器清單 = relogin_browsers;選了別的瀏覽器就請 aibd 用它開(provider_relogin_open)
+  const ACU_ENGINE = { claude: 'claude', codex: 'codex', gemini: 'agy', copilot: 'copilot', grok: 'grok' };
+  const ACU_TIER = { shared: '', claude_gpt: 'Claude/GPT', fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet' };
+  const ACU_WD = ['日', '一', '二', '三', '四', '五', '六'];
+  S.rlBrowser = (() => { try { return localStorage.getItem('aib.ws.rlBrowser') || ''; } catch (e) { return ''; } })();
+  async function acuLoad(force) {
+    const now = Date.now();
+    if (!force && S.acuAt && now - S.acuAt < 60000) return;
+    S.acuAt = now;
+    const [u, b] = await Promise.all([act('account_usage', {}).catch(() => null), S.rlList ? Promise.resolve(null) : act('relogin_browsers', {}).catch(() => null)]);
+    if (u && Array.isArray(u.rows)) S.acu = u;
+    if (b && Array.isArray(b.browsers)) S.rlList = b.browsers.filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string');
+    if (S.ftab === 'login') render();
+  }
+  function rlBrowserNow() {
+    const L = S.rlList || [];
+    if (S.rlBrowser === 'page') return 'page';
+    if (S.rlBrowser && L.some((x) => x.id === S.rlBrowser)) return S.rlBrowser;
+    return L.some((x) => x.id === 'firefox') ? 'firefox' : 'page'; // 沒選過:有 Firefox 先用它(Andy 預設),沒有就用這個瀏覽器
+  }
+  function acuAgo(sec) { return sec < 60 ? '剛剛' : sec < 3600 ? Math.floor(sec / 60) + 'm 前' : Math.floor(sec / 3600) + 'h 前'; }
+  function acuLine(r, nowS) {
+    const obs = r.observed_at ? Math.floor(Date.parse(r.observed_at) / 1000) : 0, age = obs ? Math.max(0, nowS - obs) : null;
+    const stale = age === null || age > 6 * 3600, pct = typeof r.used_pct === 'number' ? r.used_pct : null;
+    const lab = (r.window === '5h' ? '5小時' : '每1週') + (ACU_TIER[r.tier] === undefined ? ' ' + r.tier : ACU_TIER[r.tier] ? ' ' + ACU_TIER[r.tier] : '');
+    const n = pct === null ? 0 : Math.min(10, Math.round(pct / 10));
+    const cls = stale ? 'st' : pct === null ? 'st' : pct >= 100 ? 'full' : pct >= 60 ? 'hi' : 'lo';
+    const cells = Array.from({ length: 10 }, (_, k) => `<i class="${k < n ? 'on' : ''}"></i>`).join('');
+    let meta = '';
+    if (r.status !== 'ok' && pct === null) meta = '量不到' + (r.reason_code ? '(' + r.reason_code + ')' : '');
+    else if (stale) meta = '過期:' + (age === null ? '?' : Math.floor(age / 3600) + 'h');
+    else meta = '量於 ' + acuAgo(age);
+    let warn = false;
+    if (r.resets_at && r.resets_at > nowS) {
+      const left = r.resets_at - nowS, d = new Date(r.resets_at * 1000);
+      if (pct !== null && pct >= 100) { meta += ' · 已達上限 · ' + Math.floor(left / 3600) + 'h' + String(Math.floor(left % 3600 / 60)).padStart(2, '0') + 'm 後恢復'; warn = !stale; }
+      else meta += ' · ' + String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0') + '(' + ACU_WD[d.getDay()] + ') ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ' 重置';
+    }
+    return `<div class="acl ${cls}"><span class="acn">${esc(lab)}</span><span class="acb" role="img" aria-label="${esc(lab)} 用了 ${pct === null ? '未知' : pct + '%'}">${cells}</span><b class="acp">${pct === null ? '—' : pct + '%'}</b><span class="acm${warn ? ' warn' : ''}">${esc(meta)}</span></div>`;
+  }
   function aiLoginHtml() {
+    acuLoad(false);
     const P = [['claude', 'Claude'], ['codex', 'Codex'], ['gemini', 'Gemini'], ['copilot', 'Copilot'], ['grok', 'Grok']];
     const used = new Set((S.seats || []).map((s) => String(s.provider || '').toLowerCase()));
-    const rows = P.map(([k, nm]) => {
-      const hasSeat = used.has(k);
-      const u = (S.usage && Array.isArray(S.usage.usage) ? S.usage.usage : []).find((x) => String(x.provider || '').toLowerCase() === k);
-      const st = u && u.limit_hit ? '已達限額' : hasSeat ? '已登入 / 使用中' : '未開席或待確認';
-      const dot = u && u.limit_hit ? 'hr' : hasSeat ? 'hg' : '';
-      return `<div class="hrow api"><span class="hd ${dot}"></span><span class="hn">${esc(nm)}<i class="aw">${u && u.model ? esc(u.model) : '本機 CLI 帳號'}</i></span><span class="hv">${esc(st)}</span><button type="button" class="k apic" data-add="1">開席 / 檢查</button></div>`;
+    const rows = (S.acu && S.acu.rows) || [], nowS = Math.floor(Date.now() / 1000);
+    const cards = P.map(([k, nm]) => {
+      const mine = rows.filter((r) => r.engine === ACU_ENGINE[k]);
+      const fresh = mine.filter((r) => r.tier === 'shared' || (r.observed_at && nowS - Date.parse(r.observed_at) / 1000 < 7 * 86400));
+      const full = fresh.some((r) => typeof r.used_pct === 'number' && r.used_pct >= 100 && r.resets_at > nowS && nowS - Date.parse(r.observed_at) / 1000 <= 6 * 3600);
+      const st = full ? '已達上限' : used.has(k) ? '使用中' : mine.length ? '已登入' : '未量到';
+      const dot = full ? 'hr' : used.has(k) || mine.length ? 'hg' : '';
+      const btn = RELOG_NAME[k] ? relogHtml(k).replace('重新登入 ' + RELOG_NAME[k], '重綁') : '<button type="button" class="k apic" data-add="1">開席 / 檢查</button>';
+      const lines = fresh.length ? fresh.map((r) => acuLine(r, nowS)).join('') : `<div class="acl st"><span class="acm">${S.acu ? '還沒有用量紀錄' : '讀取中…'}</span></div>`;
+      return `<div class="acc"><div class="ach"><span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span><span class="acbtn">${btn}</span></div>${lines}</div>`;
     }).join('');
-    return rows + '<div class="apin">若遇到 5-hour limit 或尚未登入，請點「開席 / 檢查」重新登入或切換帳號</div>';
+    const L = S.rlList || [], cur = rlBrowserNow();
+    const pick = `<label class="acpick">重綁時用<select data-rlbrowser="1"><option value="page"${cur === 'page' ? ' selected' : ''}>這個瀏覽器</option>${L.map((b) => `<option value="${esc(b.id)}"${cur === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>開登入頁</label>`;
+    return `<div class="acwrap">${pick}${cards}</div><div class="apin">用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入</div>`;
   }
   function apiHtml() {
     const ST = { off: '未連接', on: '已連接', error: '連線出錯' };
@@ -5402,7 +5450,9 @@
       const url = r && typeof r.url === 'string' && /^https:\/\/[a-z0-9.-]+\//.test(r.url) ? r.url : '';
       if (!url || !r.login_id) throw Object.assign(new Error('no_url'), { reason: 'no_url' });
       Object.assign(S.relog, { id: String(r.login_id), url, mode: r.mode === 'device' ? 'device' : 'paste', dcode: r.device_code ? String(r.device_code) : '', msg: '' });
-      try { window.open(url, '_blank', 'noopener,noreferrer'); } catch (_) { /* 擋了就按上面的連結 */ }
+      const brw = rlBrowserNow(); let opened = false;
+      if (brw !== 'page') opened = !!(await act('provider_relogin_open', { login_id: String(r.login_id), url, browser: brw }).catch(() => null));
+      if (!opened) { try { window.open(url, '_blank', 'noopener,noreferrer'); } catch (_) { /* 擋了就按上面的連結 */ } }
       render(); relogPoll(pv, S.relog.id, Date.now() + 610000);
     } catch (e) { S.relog = { provider: pv, done: true, bad: true, msg: relogWhy(e) }; render(); }
   }
@@ -8568,6 +8618,7 @@
   }
   fileSig().then((f) => { if (!VER.files) VER.files = f; }).catch(() => {});
   document.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('[data-reload]')) location.reload(); });
+  document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.rlbrowser) { S.rlBrowser = t.value; try { localStorage.setItem('aib.ws.rlBrowser', t.value); } catch (_) { /* 存不了:這次有效 */ } } });
   async function verCheck() {
     if (VER.busy || S.newVer || Date.now() - VER.at < 30000) return;
     VER.busy = true; VER.at = Date.now();

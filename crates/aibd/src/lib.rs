@@ -100,6 +100,7 @@ pub mod provider_login;
 /// L2: the production download, whose signer is fixed (kept a child of `provider_fetch` so
 /// only it can call the private `provider_fetch::run`; 3e53b / f163c REVIEW-l2-maker r3).
 pub use provider_fetch::maker as provider_maker;
+pub mod account_usage;
 pub mod proxy;
 pub mod receipt_bundle;
 pub mod receipt_check;
@@ -108,6 +109,7 @@ pub mod receipt_run;
 pub mod receipt_runner;
 pub mod record_kind;
 pub mod registry;
+pub mod relogin_browser;
 pub mod reply_back;
 pub mod repo_push;
 pub mod repos;

@@ -68,6 +68,9 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::handoff_latest::KIND,
     crate::test_host_web::LIST,
     crate::time_saved::KIND,
+    crate::account_usage::KIND,
+    crate::relogin_browser::LIST,
+    crate::relogin_browser::OPEN,
     crate::plugins_page::LIST,
     crate::plugins_page::SET,
     crate::plugins_page::MARKETPLACE_LIST,
@@ -719,6 +722,27 @@ pub async fn act(
         // F2: the plugin's time-saved numbers; read only, nothing of the caller's is run
         Some(crate::time_saved::KIND) => {
             return crate::time_saved::page_act(body).await;
+        }
+        // the AI accounts' usage the probes wrote; read only, nothing of the caller's is used
+        Some(crate::account_usage::KIND) => {
+            return crate::account_usage::page_act().await;
+        }
+        // 重綁 in a chosen browser: the list is read only; opening is the relogin rule (built-in
+        // page of this pairing, its own running round, the provider's own address)
+        Some(crate::relogin_browser::LIST) => {
+            return crate::relogin_browser::list_act().await;
+        }
+        Some(crate::relogin_browser::OPEN) => {
+            let from_user_page = held_as_user_page(&page).await;
+            if from_user_page || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "relogin_built_in_page_only",
+                    "a provider is logged in again from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::relogin_browser::open_act(st, body, by).await;
         }
         Some(crate::gh_view::KIND) => {
             // a carried pairing may read (pair_carry: read and safe only); a user folder page
