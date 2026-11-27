@@ -631,7 +631,10 @@ pub fn scan_rule(
         } else if rule.keep == Keep::Newest && name == aib_seatopen::COPILOT_PINNED {
             Some("pinned")
         } else if let Some(c) = &current {
-            match older((&name, modified_secs(&m)), (c, current_mod)) {
+            match older(
+                (name.as_str(), modified_secs(&m)),
+                (c.as_str(), current_mod),
+            ) {
                 Some(true) => None,
                 Some(false) => Some("newer"),
                 None => Some("keep_unknown"),
@@ -1273,13 +1276,19 @@ mod tests {
         let (c, s) = scan_rule(&rule("claude-old"), &roots(t.path()), Some(&[]), later());
         let names: Vec<_> = c
             .iter()
-            .map(|c| c.path.file_name().unwrap().to_owned())
+            .map(|c| c.path.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, ["2.0.1"], "reason: current_or_newer_listed");
         assert_eq!(c[0].bytes, 1000);
         let mut r = reasons(&s);
         r.sort();
-        assert_eq!(r, [("2.0.9".into(), "current"), ("2.1.0".into(), "newer")]);
+        assert_eq!(
+            r,
+            [
+                ("2.0.9".to_string(), "current"),
+                ("2.1.0".to_string(), "newer")
+            ]
+        );
         // changed in the last hour: may be downloading, left alone
         let (c, s) = scan_rule(
             &rule("claude-old"),
@@ -1329,7 +1338,10 @@ mod tests {
         r.sort();
         assert_eq!(
             r,
-            [("1.0.116".into(), "pinned"), ("1.0.117".into(), "current")]
+            [
+                ("1.0.116".to_string(), "pinned"),
+                ("1.0.117".to_string(), "current")
+            ]
         );
         assert_eq!(version("1.0.98"), Some(vec![1, 0, 98]));
         assert_eq!(version("tmp"), None);
@@ -1386,7 +1398,12 @@ mod tests {
             name: "node".into(),
             paths: vec![PathBuf::from("/opt/x/lib/node_modules/npm/bin/npm-cli.js")],
         };
-        let (c, s) = scan_rule(&r, &roots(t.path()), Some(&[npm]), later());
+        let (c, s) = scan_rule(
+            &r,
+            &roots(t.path()),
+            Some(std::slice::from_ref(&npm)),
+            later(),
+        );
         assert!(c.is_empty());
         assert_eq!(s[0].reason, "app_running");
         // the processes cannot be read: nothing
@@ -1510,7 +1527,7 @@ mod tests {
             &["c_0".into()],
             &rules,
             &roots(t.path()),
-            Some(&[user]),
+            Some(std::slice::from_ref(&user)),
             &trash,
             later(),
         );
