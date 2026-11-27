@@ -621,6 +621,6 @@ mod user_tests {
 mod web_live_tests {
     #[test]
     fn web_live_build_says_so() {
-        assert!(super::WEB_LIVE);
+        assert!(std::hint::black_box(super::WEB_LIVE));
     }
 }

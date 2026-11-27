@@ -955,6 +955,6 @@ mod web_live_row_tests {
     #[cfg(not(feature = "web-live"))]
     #[test]
     fn a_normal_build_is_not_web_live() {
-        assert!(!crate::static_files::WEB_LIVE);
+        assert!(!std::hint::black_box(crate::static_files::WEB_LIVE));
     }
 }
