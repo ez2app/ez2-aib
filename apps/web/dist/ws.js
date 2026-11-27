@@ -1506,8 +1506,115 @@
     }
     return `<div class="acl ${cls}"><span class="acn">${esc(lab)}</span><span class="acb" role="img" aria-label="${esc(lab)} 用了 ${pct === null ? '未知' : pct + '%'}">${cells}</span><b class="acp">${pct === null ? '—' : pct + '%'}</b><span class="acm${warn ? ' warn' : ''}">${esc(meta)}</span></div>`;
   }
+  // Andy 11-27 23:4x 外掛「多帳號接力」(DESIGN-multi-account-plugin-ebab8-1127 r1 + 3e53b PRE-READ):每家可加第 2、3… 組帳號(OAuth / API Key),
+  // 拖曳排順序,第 1 組到上限新開的席改用下一組。加 / 刪 / 改順序都走本人驗證;API Key 只送一次(拿到 202 就從送出物件刪掉),頁面不留、只顯示末 4 碼。
+  // 名稱 / 標籤是使用者打的字,一律 esc / textContent。形狀照 IFACE-acctrelay-page-fc7f9-1127(6770f 定案為準)。
+  const AR_NAME = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', copilot: 'Copilot', grok: 'Grok' };
+  const AR_ST = { ok: '可用', limit: '已達上限', relogin: '要重綁', unknown: '量不到' };
+  const AR_ERR = { in_use: '有席正在用這組帳號,先收掉那一席再刪', first: '第 1 組是這台原本的登入,不能從這裡刪', order_changed: '帳號剛有變動,順序重新讀過了,再排一次', bad_key: 'API Key 格式不對(前綴或長度)', keychain: '系統鑰匙圈寫不進去,沒有加',
+    no_account: '沒有這組帳號(可能剛被刪掉)', plugin_off: '「多帳號接力」外掛關著,先到「外掛」打開', page_only: '只有這台 AIB 的內建頁能改帳號', guard_mismatch: '這組帳號的守門設定跟主設定不同,為了安全不開', not_supported: '這家還不能用 API Key(AIB 量不到金鑰會不會漏給 AI),請用 OAuth 登入',
+    too_many: '每家最多 8 組帳號', bad_acct_add: '送出的內容不對,關掉重新加一次', bad_acct_order: '送出的順序不對,重新讀過再排' }; // 6770f IFACE-account-relay r1 另加的三個
+  const arErr = (e) => { const rc = e && ((e.body && e.body.reason) || e.reason || e.code); return AR_ERR[rc] || errText(e); };
+  const arHas = (t) => typeof hasAct === 'function' && hasAct(t) === true; // 測試把 AI 登入卡單獨切出來跑時沒有 hasAct = 當舊 aibd
+  async function arLoad(force) {
+    if (!arHas('acct_list')) return;
+    const A = S.ar || (S.ar = { ord: {}, msg: {}, del: '' });
+    if (A.loading || (!force && A.at && Date.now() - A.at < 60000)) return;
+    A.loading = true;
+    try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts)) : [] }; A.err = ''; }
+    catch (e) { A.err = arErr(e); }
+    A.loading = false; A.at = Date.now();
+    if (S.ftab === 'login') render();
+  }
+  function arAccts(pv) {
+    const P = S.ar && S.ar.d ? S.ar.d.providers.find((p) => p.provider === pv) : null, L = P ? P.accounts.filter((a) => a && typeof a.id === 'string') : [];
+    const ord = S.ar && S.ar.ord[pv];
+    return { P, L: ord ? ord.map((id) => L.find((a) => a.id === id)).filter(Boolean) : L, changed: !!ord };
+  }
+  function arSlot(a, w, nowS) {
+    const r = (Array.isArray(a.usage) ? a.usage : []).find((x) => x && x.window === w && (x.tier === 'shared' || !x.tier)) || (Array.isArray(a.usage) ? a.usage : []).find((x) => x && x.window === w);
+    const lab = w === '5h' ? '5小時' : '每週';
+    if (!r || typeof r.used_pct !== 'number') return `<span class="acq none"><i>${lab}</i><span class="acmb">${'<u></u>'.repeat(10)}</span><b>—</b></span>`;
+    const old = !r.observed_at || nowS - Date.parse(r.observed_at) / 1000 > 6 * 3600, n = Math.min(10, Math.round(r.used_pct / 10));
+    return `<span class="acq${old ? ' st' : r.used_pct >= 100 ? ' full' : r.used_pct >= 60 ? ' hi' : ''}"><i>${lab}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`;
+  }
+  const arHm = (sec) => { const d = new Date(sec * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  function arHtml(pv) {
+    if (!arHas('acct_list') || !S.ar || !S.ar.d) return '';
+    if (!S.ar.d.plugin_on) return '<div class="arbox off"><span class="arnote">要先登入好多組帳號、用到上限自動接替:到「外掛」打開「多帳號接力」</span></div>';
+    const { P, L, changed } = arAccts(pv), A = S.ar, nowS = Math.floor(Date.now() / 1000), busy = A.busy ? ' disabled' : '', nm = AR_NAME[pv] || pv;
+    const rows = L.map((a, i) => {
+      const key = pv + ':' + a.id, how = a.method === 'api_key' ? 'API Key' + (a.key_last4 ? '(…' + String(a.key_last4).slice(-4) + ')' : '') : 'OAuth';
+      const st = AR_ST[a.state] || AR_ST.unknown, dot = a.state === 'ok' ? 'hg' : a.state === 'limit' || a.state === 'relogin' ? 'hr' : '';
+      const b = [];
+      if (arHas('acct_order') && L.length > 1) b.push(`<button type="button" class="k" data-armv="${esc(key)}:-1" aria-label="往前"${i === 0 ? ' disabled' : busy}>↑</button><button type="button" class="k" data-armv="${esc(key)}:1" aria-label="往後"${i === L.length - 1 ? ' disabled' : busy}>↓</button>`);
+      if (a.method !== 'api_key' && RELOG_NAME[pv] && arHas('acct_add')) b.push(`<button type="button" class="k" data-arrelog="${esc(key)}"${S.relog && !S.relog.done ? ' disabled' : busy}>重綁</button>`);
+      if (!a.first && arHas('acct_remove')) b.push(A.del === key ? `<span class="skdel">確定刪除?這組的登入${a.method === 'api_key' ? '與金鑰' : ''}會真的刪掉,不能救回</span><button type="button" class="k n" data-ardelok="${esc(key)}"${busy}>確定刪除</button><button type="button" class="k" data-ardel="">取消</button>` : `<button type="button" class="k" data-ardel="${esc(key)}"${busy}>刪除</button>`);
+      const use = (Number(a.seats_using) > 0 ? ` · ${Number(a.seats_using)} 席在用` : '') + (a.guard === 'differs' ? ' · 主設定改過,下次開席前會自動重連一次帳號夾' : a.guard === 'missing' ? ' · 守門設定缺了,下次開席前會自動補連' : '');
+      return `<div class="arrow" draggable="${arHas('acct_order') && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"><span class="argrip" aria-hidden="true">⋮⋮</span><span class="arn">${i + 1}</span><span class="hd ${dot}"></span><span class="arl"><b>${esc(a.label || (a.first ? '原本的登入' : a.id))}</b><i class="aw">${esc(how)}${a.first ? ' · 這台原本的登入' : ''} · ${esc(st)}${esc(use)}</i></span><span class="arq">${arSlot(a, '5h', nowS)}${arSlot(a, '7d', nowS)}</span><span class="skb">${b.join('')}</span></div>`;
+    }).join('');
+    const full = P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
+    const lr = P && P.last_relay && P.last_relay.at ? `<div class="arnote">${esc(arHm(Date.parse(P.last_relay.at) / 1000))} 從「${esc(P.last_relay.from_label || '')}」換到「${esc(P.last_relay.to_label || '')}」${P.last_relay.seat ? '(@' + esc(P.last_relay.seat) + ')' : ''}</div>` : '';
+    const save = changed ? `<div class="arord"><button type="button" class="k g" data-arordsave="${esc(pv)}"${busy}>存順序(要本人驗證)</button><button type="button" class="k" data-arordundo="${esc(pv)}"${busy}>還原</button></div>` : '';
+    const msg = A.msg[pv] ? `<div class="apin skmsg">${esc(A.msg[pv])}</div>` : '';
+    const add = arHas('acct_add') && (!P || P.supported !== false) ? `<button type="button" class="k g" data-aradd="${esc(pv)}"${busy}>+ 加帳號</button>` : '';
+    return `<div class="arbox"><div class="arh"><b>帳號接力</b><span class="arnote">${L.length} 組 · 第 1 組到上限,新開的席改用下一組</span>${add}</div>${full}${rows}${save}${lr}${msg}<div class="arnote">請確認 ${esc(nm)} 的服務條款是否允許多帳號;AIB 不替你判斷</div></div>`;
+  }
+  function arDlg(pv) {
+    let d = document.getElementById('ardlg');
+    if (!d) {
+      d = document.createElement('dialog'); d.id = 'ardlg'; d.className = 'cdlg skd'; document.body.appendChild(d);
+      d.addEventListener('click', (e) => { const t = e.target; if (t === d || t.closest('[data-arx]')) { if (!(S.ar && S.ar.busy)) { arKeyWipe(d); d.close(); } return; } if (t.closest('[data-argo]')) arAdd(); });
+      d.addEventListener('change', () => arDlgPaint(d));
+      d.addEventListener('cancel', (e) => { if (S.ar && S.ar.busy) e.preventDefault(); else arKeyWipe(d); });
+    }
+    d.dataset.pv = pv;
+    d.innerHTML = `<div class="dw"><div class="dh"><div class="dh1"><span class="kid">🔑</span><span data-art></span><button type="button" class="x" data-arx="1" aria-label="關閉">✕</button></div></div><div class="db skform"><div class="armeth"><label><input class="skin" type="radio" name="arm" value="oauth" data-arm checked> OAuth 登入(開瀏覽器,照重綁流程)</label><label><input class="skin" type="radio" name="arm" value="api_key" data-arm> API Key</label></div><label>名稱(只給你自己看)<input class="skin" data-arf="label" maxlength="40" autocomplete="off" spellcheck="false" placeholder="例:公司帳號"></label><label data-arkeyrow hidden>API Key(只送一次,頁面不留,之後只顯示末 4 碼)<input class="skin" type="password" data-arf="key" autocomplete="off" spellcheck="false"></label><div class="sknote">加入後,用到上限時新開的席會改用下一組;請確認各家服務條款是否允許多帳號</div><div class="skchk" data-archk></div><div class="skfoot"><span class="sksha"></span><button type="button" class="k g" data-argo="1">加入(要本人驗證)</button></div></div></div>`;
+    d.querySelector('[data-art]').textContent = '加 ' + (AR_NAME[pv] || pv) + ' 帳號';
+    if (!d.open) d.showModal();
+    arDlgPaint(d);
+  }
+  function arDlgMeth(d) { const c = [...d.querySelectorAll('[data-arm]')].find((x) => x.checked); return c ? c.value : 'oauth'; }
+  function arDlgPaint(d) { const k = d.querySelector('[data-arkeyrow]'); if (k) k.hidden = arDlgMeth(d) !== 'api_key'; if (arDlgMeth(d) !== 'api_key') arKeyWipe(d); }
+  function arKeyWipe(d) { const k = d && d.querySelector('[data-arf="key"]'); if (k) k.value = ''; }
+  async function arAdd() {
+    const d = document.getElementById('ardlg'); if (!d || !S.ar || S.ar.busy) return;
+    const pv = d.dataset.pv, method = arDlgMeth(d), label = String(d.querySelector('[data-arf="label"]').value || '').replace(/\s+/g, ' ').trim(), chk = d.querySelector('[data-archk]');
+    if (!AR_NAME[pv]) return;
+    if (!label) { chk.textContent = '名稱要寫(只給你自己看,用來分哪一組)'; return; }
+    if (method === 'oauth') {
+      if (!RELOG_NAME[pv]) { chk.textContent = (AR_NAME[pv] || pv) + ' 還不能從這裡登入,請用 API Key 或開席登入'; return; }
+      d.close(); S.relogCall = { type: 'acct_add', body: { provider: pv, label, method: 'oauth' }, label }; return relogin(pv);
+    }
+    const kin = d.querySelector('[data-arf="key"]'); let key = String(kin.value || '').trim();
+    if (!/^\S{20,300}$/.test(key)) { chk.textContent = 'API Key 看起來不對(不能有空白,長度 20–300)'; return; }
+    kin.value = ''; // 框裡不留;送出物件拿到 202 就刪掉 key
+    const body = { provider: pv, label, method: 'api_key', key }; key = '';
+    S.arPend = { last4: body.key.slice(-4) };
+    S.ar.busy = true; S.ar.msg[pv] = ''; chk.textContent = ''; const btn = d.querySelector('[data-argo]'); btn.disabled = true; btn.textContent = '等你驗證…';
+    try { const r = await fingerAct('acct_add', body, undefined, () => { delete body.key; return {}; }); delete body.key; d.close(); S.ar.msg[pv] = '已加入 ' + label + '(API Key …' + String((r && r.key_last4) || S.arPend.last4).slice(-4) + ')'; }
+    catch (e) { delete body.key; chk.textContent = arErr(e) + '(Key 沒留在頁面,要再貼一次)'; btn.disabled = false; btn.textContent = '加入(要本人驗證)'; }
+    finally { delete body.key; S.arPend = null; S.ar.busy = false; arLoad(true); render(); }
+  }
+  async function arWrite(pv, type, body, done) {
+    if (!S.ar || S.ar.busy || !AR_NAME[pv]) return;
+    S.ar.busy = true; S.ar.msg[pv] = ''; S.ar.del = ''; render();
+    try { await fingerAct(type, body); S.ar.msg[pv] = done; if (type === 'acct_order') delete S.ar.ord[pv]; }
+    catch (e) { S.ar.msg[pv] = arErr(e); if ((e && ((e.body && e.body.reason) || e.reason)) === 'order_changed') delete S.ar.ord[pv]; }
+    finally { S.ar.busy = false; arLoad(true); render(); }
+  }
+  function arMove(pv, id, to) { // to = 目標位置(0 起);拖曳與 ↑↓ 共用
+    const { L } = arAccts(pv), ids = L.map((a) => a.id), i = ids.indexOf(id);
+    if (i < 0 || to < 0 || to >= ids.length || to === i || !S.ar || S.ar.busy) return;
+    ids.splice(to, 0, ids.splice(i, 1)[0]);
+    const base = arAccts(pv).P.accounts.map((a) => a.id);
+    if (ids.join('\n') === base.join('\n')) delete S.ar.ord[pv]; else S.ar.ord[pv] = ids;
+    render();
+  }
+  const arKey = (s) => { const m = /^([a-z]+):(.+)$/.exec(String(s || '')); return m && AR_NAME[m[1]] ? { pv: m[1], id: m[2] } : null; };
+  const arFind = (k) => (k ? arAccts(k.pv).L.find((a) => a.id === k.id) : null);
   function aiLoginHtml() {
-    acuLoad(false);
+    acuLoad(false); arLoad(false);
     const P = [['claude', 'Claude'], ['codex', 'Codex'], ['gemini', 'Gemini'], ['copilot', 'Copilot'], ['grok', 'Grok']];
     const used = new Set((S.seats || []).map((s) => String(s.provider || '').toLowerCase()));
     const rows = (S.acu && S.acu.rows) || [], nowS = Math.floor(Date.now() / 1000);
@@ -1531,7 +1638,7 @@
         const n = Math.min(10, Math.round(r.used_pct / 10));
         return `<span class="acq${old ? ' st' : r.used_pct >= 100 ? ' full' : r.used_pct >= 60 ? ' hi' : ''}" title="${old ? '過期(超過 6 小時沒量)' : ''}"><i>${w === '5h' ? '5小時' : '每週'}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`; };
       const sum = slot('5h') + slot('7d');
-      return `<div class="acc${open ? ' open' : ''}"><div class="ach"><button type="button" class="acx" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}" title="${open ? '收起' : '展開'}">${open ? '▾' : '▸'}</button><span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${pick}<span class="acbtn">${btn}</span></div>${open ? lines : `<div class="acsum">${sum}</div>`}</div>`;
+      return `<div class="acc${open ? ' open' : ''}"><div class="ach"><button type="button" class="acx" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}" title="${open ? '收起' : '展開'}">${open ? '▾' : '▸'}</button><span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${pick}<span class="acbtn">${btn}</span></div>${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;
     }).join('');
     return `<div class="acwrap">${cards}</div><div class="apin">用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入。每家右上角可選重綁時用哪個瀏覽器開</div>`;
   }
@@ -5763,10 +5870,13 @@
     return link + step + msg;
   }
   async function relogin(pv) {
-    S.relog = { provider: pv, left: 120 }; render();
+    const C = S.relogCall || null; S.relogCall = null; // 多帳號接力:加一組 OAuth(acct_add)或重綁某一組(provider_relogin + account_id)走同一條
+    S.relog = { provider: pv, left: 120, acct: C ? String(C.label || '') : '' }; render();
     try {
-      const r = await fingerAct('provider_relogin', { provider: pv }, (t, sec) => { if (S.relog && S.relog.provider === pv) { S.relog.left = sec; render(); } });
-      const url = r && typeof r.url === 'string' && /^https:\/\/[a-z0-9.-]+\//.test(r.url) ? r.url : '';
+      const r = await fingerAct(C ? C.type : 'provider_relogin', C ? C.body : { provider: pv }, (t, sec) => { if (S.relog && S.relog.provider === pv) { S.relog.left = sec; render(); } });
+      const okUrl = (u) => (typeof u === 'string' && /^https:\/\/[a-z0-9.-]+\//.test(u) ? u : '');
+      let url = okUrl(r && r.url);
+      for (let i = 0; !url && r && r.login_id && C && i < 20; i++) { await new Promise((ok) => setTimeout(ok, 1500)); const q = await act('provider_relogin_state', { login_id: String(r.login_id) }).catch(() => null); if (q && q.state === 'failed') break; url = okUrl(q && q.url); } // 6770f r1:加帳號的 url 可能稍後才有
       if (!url || !r.login_id) throw Object.assign(new Error('no_url'), { reason: 'no_url' });
       Object.assign(S.relog, { id: String(r.login_id), url, mode: r.mode === 'device' ? 'device' : 'paste', dcode: r.device_code ? String(r.device_code) : '', msg: '' });
       const brw = rlBrowserNow(pv); let opened = false;
@@ -5783,7 +5893,8 @@
       const st = r && String(r.state || '');
       if (st === 'ok') {
         const A = S.add, inAdd = !!(A && (A.needLogin === pv || providers().some((p) => p.key === pv && p.nl)));
-        S.relog = { provider: pv, done: true, msg: '已重新登入 ' + RELOG_NAME[pv] + (inAdd ? '' : ';按「重開」讓這一席接著做') };
+        const acct = R.acct; S.relog = { provider: pv, done: true, msg: acct ? '已登入 ' + RELOG_NAME[pv] + ' 帳號「' + acct + '」' : '已重新登入 ' + RELOG_NAME[pv] + (inAdd ? '' : ';按「重開」讓這一席接著做') };
+        if (acct) { arLoad(true); return render(); }
         S.version = await soft(get('/api/v1/version')).catch(() => S.version); // 08de5 定案 4:capabilities 不快取 ⇒ 重抓一次就是 open=true;開席被 409 擋的那一次自動再送
         // f163c L1 / 3e53b M1:只在設定跟被擋那次一模一樣(同一家、同模式 / 人格 / 倉 …)才自動再送;改過就只重畫,讓人自己按「開」
         if (inAdd && S.add === A) { const snap = A.needLogin === pv ? A.nlSnap : null; A.needLogin = null; A.nlSnap = null; A.msg = ''; A.err = false; if (snap) return doAdd(snap); }
@@ -6104,6 +6215,10 @@
   // 字串表(2e2cd 02:07:交稿時附給 7ebca 對系統視窗的字):[動作, [[欄, 值, 是不是「這次多開」]…]]
   const fpWhen = (v) => { const t = typeof v === 'number' ? v * (v < 1e12 ? 1000 : 1) : Date.parse(String(v || '')); return Number.isFinite(t) ? new Date(t).toLocaleString('zh-TW', { hour12: false }) : v ? String(v) : '(沒帶)'; };
   const FP_WHAT = {
+    // 多帳號接力(3e53b PRE-READ M2):卡上寫「加入 <家> API Key(…末 4)」;aibd 202 有 shown 就以 aibd 為準
+    acct_add: (b, first) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''), l4 = String((first && first.key_last4) || (typeof S !== 'undefined' && S.arPend && S.arPend.last4) || '').slice(-4); return [b.method === 'api_key' ? '加入 ' + nm + ' API Key(…' + l4 + ')' : '加入 ' + nm + ' 帳號(OAuth 登入)', [['名稱', String(b.label || ''), true], ['', '用到上限時,新開的席會改用下一組帳號']]]; },
+    acct_remove: (b) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''), a = typeof arFind === 'function' ? arFind({ pv: b.provider, id: b.id }) : null; return ['刪除 ' + nm + ' 帳號「' + String((a && a.label) || b.id || '') + '」', [['', '這組的登入' + (a && a.method === 'api_key' ? '與金鑰' : '') + '會真的刪掉,不能救回']]]; },
+    acct_order: (b) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''); const lab = (b.ids || []).map((id) => { const a = typeof arFind === 'function' ? arFind({ pv: b.provider, id }) : null; return String((a && (a.label || (a.first ? '原本的登入' : ''))) || id); }); return ['改 ' + nm + ' 帳號接替順序', [['順序', lab.join(' → '), true], ['', '第 1 組到上限時,新開的席改用下一組']]]; },
     // Skill 管理(3e53b PRE-READ 1a):卡上寫做什麼 + 名字 + 內文 sha256 前 8(頁面編輯框同一個 8 碼)+ 一句所有 AI 都會照做
     skill_save: (b, first) => { const P = (typeof S !== 'undefined' && S.skPend) || {}, a8 = String((first && first.sha8) || ''), h8 = a8 || String(P.sha8 || ''); return [(P.op === 'new' ? '新增技能 ' : '改寫技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', h8, true], ['', a8 && P.sha8 && a8 !== P.sha8 ? '⚠️ 跟頁面上的 ' + P.sha8 + ' 不一樣,按取消' : '所有 AI 都會照這份指令做']]]; },
     skill_toggle: (b, first) => [(b.on ? '啟用技能 ' : '關閉技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', String((first && first.sha8) || ''), true], ['給', 'Claude'], ['', b.on ? '所有 Claude 席之後都會照這份指令做' : '關掉後 Claude 席不再讀這份指令(它若是守門技能,守門也一起停)']]],
@@ -8403,6 +8518,13 @@
     const rrd = x.closest('[data-rcpread],[data-rcpwd]'); if (rrd) { rrd.disabled = true; return rrd.dataset.rcpread ? rcpAct('receipt_read', rrd.dataset.rcpread) : rcpAct('receipt_withdraw', rrd.dataset.rcpwd); }
     const sbb = x.closest('[data-sendback]'); if (sbb && sbHeld(sbb.dataset.sendback)) { S.sbMsg = { seat: sbb.dataset.sendback, bad: true, text: '這一席正在做事,沒有交回。這一輪做完再按「交回本機原倉」(不用停席)' }; say(S.sbMsg.text, 'err'); return render(); }
     if (sbb) { sbb.disabled = true; return sendBack(sbb.dataset.sendback); }
+    { const b = x.closest('[data-aradd]'); if (b) { if (AR_NAME[b.dataset.aradd] && !(S.ar && S.ar.busy) && arHas('acct_add')) arDlg(b.dataset.aradd); return; } }
+    { const b = x.closest('[data-armv]'); if (b) { const m = /^(.*):(-?1)$/.exec(b.dataset.armv), k = m && arKey(m[1]); if (k && arFind(k)) { const ids = arAccts(k.pv).L.map((a) => a.id); arMove(k.pv, k.id, ids.indexOf(k.id) + Number(m[2])); } return; } }
+    { const b = x.closest('[data-arordsave]'); if (b) { const pv = b.dataset.arordsave, ids = S.ar && S.ar.ord[pv]; if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序'); return; } }
+    { const b = x.closest('[data-arordundo]'); if (b) { if (S.ar) delete S.ar.ord[b.dataset.arordundo]; return render(); } }
+    { const b = x.closest('[data-arrelog]'); if (b) { const k = arKey(b.dataset.arrelog), a = arFind(k); if (a && !(S.relog && !S.relog.done) && !(S.ar && S.ar.busy)) { S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id }; relogin(k.pv); } return; } }
+    { const b = x.closest('[data-ardelok]'); if (b) { const k = arKey(b.dataset.ardelok), a = arFind(k); if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }, '已刪除帳號「' + (a.label || a.id) + '」'); return; } }
+    { const b = x.closest('[data-ardel]'); if (b) { if (S.ar && !S.ar.busy) S.ar.del = b.dataset.ardel; return render(); } }
     if (lcClick(x)) return;
     const rlb = x.closest('[data-relogin]'); if (rlb && !(S.relog && !S.relog.done)) return relogin(rlb.dataset.relogin);
     if (x.closest('[data-relogsend]')) return relogSend();
@@ -8923,6 +9045,11 @@
     if (e.target.id !== 'inp' || !e.dataTransfer) return;
     const f = [...e.dataTransfer.files].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); annOpen(f, false); }
   });
+  // 多帳號接力:帳號列拖曳排順序(同一家之內);放開只改頁面上的草稿,按「存順序」才走本人驗證
+  el.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-arrow]'); if (!r || r.getAttribute('draggable') !== 'true') return; S.arDrag = r.dataset.arrow; try { e.dataTransfer.setData('text/plain', ''); e.dataTransfer.effectAllowed = 'move'; } catch (er) { /* 舊瀏覽器 */ } });
+  el.addEventListener('dragover', (e) => { const r = e.target.closest && e.target.closest('[data-arrow]'), f = arKey(S.arDrag), t = r && arKey(r.dataset.arrow); if (f && t && f.pv === t.pv) e.preventDefault(); });
+  el.addEventListener('drop', (e) => { const r = e.target.closest && e.target.closest('[data-arrow]'), f = arKey(S.arDrag), t = r && arKey(r.dataset.arrow); S.arDrag = null; if (!f || !t || f.pv !== t.pv) return; e.preventDefault(); arMove(f.pv, f.id, arAccts(t.pv).L.map((a) => a.id).indexOf(t.id)); });
+  el.addEventListener('dragend', () => { S.arDrag = null; });
   el.addEventListener('input', (e) => {
     if (e.target.dataset && 'drvwhy' in e.target.dataset) { DRV.why = e.target.value; return; }
     if (e.target.dataset && 'fvq' in e.target.dataset) { CT.favQ = e.target.value; const box = e.target.closest('.ctfavpop'); if (box) { const tmp = document.createElement('div'); tmp.innerHTML = ctFavHtml(); const nb = tmp.firstElementChild; for (const n of [...box.querySelectorAll('.fvr,.empty')]) n.remove(); const tail = box.querySelector('.cthf'); for (const n of [...nb.querySelectorAll('.fvr,.empty')]) box.insertBefore(n, tail); } return; }

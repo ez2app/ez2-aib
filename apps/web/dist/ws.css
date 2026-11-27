@@ -1935,3 +1935,12 @@ label.rvr{cursor:pointer}
 .skform textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;resize:vertical}
 .skform .sknote{font-size:12px;color:var(--dim)}.skform .skchk{min-height:1em;color:var(--red);font-size:12px}
 .skfoot{display:flex;align-items:center;gap:10px}.skfoot .sksha{flex:1;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+/* 多帳號接力(Andy 11-27 23:4x) */
+.arbox{margin:8px 0 2px;padding:8px;border:1px solid var(--line2);border-radius:10px;display:flex;flex-direction:column;gap:6px}
+.arbox .arh{display:flex;align-items:center;gap:8px}.arbox .arh .arnote{flex:1}
+.arbox .arnote{font-size:12px;color:var(--dim)}.arbox .arfull{font-size:12px;color:var(--red)}
+.arrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 2px;border-radius:8px}.arrow[draggable="true"]{cursor:grab}
+.arrow .argrip{color:var(--dim);font-size:12px}.arrow .arn{font-weight:700;min-width:1.2em}.arrow .arl{display:flex;flex-direction:column;flex:1;min-width:120px}
+.arrow .arq{display:grid;grid-template-columns:1fr 1fr;gap:10px;flex-basis:100%;padding-left:18px}.arrow .aw{font-style:normal;font-size:11px;color:var(--mute)}.arrow .skb{display:flex;gap:6px;flex-wrap:wrap;align-items:center;flex-basis:100%;padding-left:18px}.arrow .skdel{font-size:12px;color:var(--red)}
+.arord{display:flex;gap:6px}.armeth{display:flex;gap:16px;font-size:13px}.armeth label{flex-direction:row;align-items:center;gap:4px}
+.skform label[hidden]{display:none}

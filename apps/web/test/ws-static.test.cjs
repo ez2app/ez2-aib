@@ -75,6 +75,8 @@ for (const t of acts) {
   if (/^skill_(list|read|save|toggle|delete)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('DESIGN-skill-manage-ebab8-1127 r1') && ws.includes("if (hasAct('skill_list') !== true) return tabs +") && ws.includes("hasAct('skill_toggle') === true") && ws.includes("hasAct('skill_delete') === true") && ws.includes("hasAct('skill_read') === true && hasAct('skill_save') === true"), 'branch-only act is marked: ' + t); continue; }
   // c2f0b / 6770f DESIGN-plugins-perf-clean-ebab8-1127 才有 perf_plan / perf_apply / clean_scan / clean_apply / clean_empty;頁面看 version.acts 才呼叫。合進來後拿掉這行
   if (/^(perf_(plan|apply)|clean_(scan|apply|empty))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("hasAct('perf_plan') === true") && ws.includes("hasAct('clean_scan') === true") && ws.includes("hasAct('clean_empty') !== true"), 'branch-only act is marked: ' + t); continue; }
+  // 6770f 同時做 acct_list / _add / _remove / _order(DESIGN-multi-account-plugin-ebab8-1127 r1;形狀 IFACE-acctrelay-page-fc7f9-1127);頁面看 version.acts 才呼叫、每顆鈕各看各的。合進來後拿掉這行
+  if (/^acct_(list|add|remove|order)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('DESIGN-multi-account-plugin-ebab8-1127 r1') && ws.includes("if (!arHas('acct_list')) return;") && ws.includes("if (!arHas('acct_list') || !S.ar || !S.ar.d) return '';") && ws.includes("if (!a.first && arHas('acct_remove'))") && ws.includes("if (arHas('acct_order') && L.length > 1)") && ws.includes("const add = arHas('acct_add') && (!P || P.supported !== false) ?"), 'branch-only act is marked: ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -2850,6 +2852,96 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   })());
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.skform textarea\{[^}]*monospace/.test(css) && /\.skrow \.skb\{/.test(css), 'reason: sk_css_missing');
+}
+// 多帳號接力頁面(Andy 11-27 23:4x;DESIGN-multi-account-plugin-ebab8-1127 r1 + 3e53b PRE-READ;形狀 IFACE-acctrelay-page-fc7f9-1127):
+// 每顆鈕看各自的 act、名稱純文字、API Key 只送一次(202 後送出物件裡沒有 key)、框不留、只顯示末 4 碼、順序拖曳只改草稿、存順序 / 刪除 / 加入走本人驗證
+{
+  const a = ws.indexOf('  const AR_NAME = '), b = ws.indexOf('  function aiLoginHtml() {', a);
+  ok(a > 0 && b > a, 'reason: ar_block_found');
+  const E = (x) => String(x == null ? '' : x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ALL = ['acct_list', 'acct_add', 'acct_remove', 'acct_order'];
+  const mkDlg = () => {
+    let els = {}; const d = { open: false, dataset: {}, showModal() { d.open = true; }, close() { d.open = false; }, addEventListener() {} };
+    Object.defineProperty(d, 'innerHTML', { set(h) { d.html = h; els = { label: { value: '' }, key: { value: '' }, archk: { textContent: '' }, argo: { disabled: false, textContent: '' }, art: { textContent: '' }, arkeyrow: { hidden: true } }; d.radios = [{ value: 'oauth', checked: true }, { value: 'api_key', checked: false }]; }, get() { return d.html; } });
+    d.querySelector = (sel) => { const m = /^\[data-(arf="(\w+)"|\w+)\]$/.exec(sel); return m ? els[m[2] || m[1]] || null : null; };
+    d.querySelectorAll = (sel) => (sel === '[data-arm]' ? d.radios : []);
+    d.pick = (v) => { for (const r of d.radios) r.checked = r.value === v; }; d.e = (k) => els[k];
+    return d;
+  };
+  const calls = [], c = { S: { ftab: 'login' }, esc: E, render: () => {}, RELOG_NAME: { claude: 'Claude', codex: 'Codex' }, errText: (e) => 'ERR:' + ((e && e.code) || ''), acts: ALL.slice(), hasAct: (t) => c.acts.includes(t), Date, Math, Number, String, Array,
+    act: async (t, body) => { calls.push([t, body]); return c.reply[t]; }, reply: {}, relogins: [], relogin: (pv) => { c.relogins.push([pv, c.S.relogCall]); },
+    fingerAct: async (t, body, wait, extra) => { calls.push(['finger:' + t, JSON.parse(JSON.stringify(body))]); if (extra) extra({ ticket: 't1' }); calls.push(['resend:' + t, JSON.parse(JSON.stringify(body))]); if (c.fail) throw c.fail; return c.fres || { done: true }; },
+    document: { getElementById: (id) => (id === 'ardlg' ? c.dlg || null : null), createElement: () => (c.dlg = mkDlg()), body: { appendChild: () => {} } } };
+  vm.createContext(c);
+  vm.runInContext(ws.slice(a, b) + '\nthis.arHtml = arHtml; this.arLoad = arLoad; this.arMove = arMove; this.arWrite = arWrite; this.arDlg = arDlg; this.arAdd = arAdd; this.arFind = arFind;', c);
+  c.acts = ['other']; c.S.ar = undefined; ok(c.arHtml('claude') === '', 'reason: ar_old_aibd_shows');
+  const iso = (m) => new Date(Date.now() - m * 60000).toISOString(), soon = Math.floor(Date.now() / 1000) + 5400;
+  const P = { provider: 'claude', all_full: false, accounts: [
+    { id: 'a1', label: '', method: 'oauth', first: true, state: 'ok', seats_using: 2, usage: [{ window: '5h', tier: 'shared', used_pct: 40, observed_at: iso(5) }, { window: '7d', tier: 'shared', used_pct: 100, observed_at: iso(5) }] },
+    { id: 'a2', label: '<b>公司</b>', method: 'api_key', key_last4: 'WXYZ', state: 'limit', seats_using: 0, usage: [] },
+    { id: 'a3', label: '備用', method: 'oauth', state: 'relogin', seats_using: 0 }], last_relay: { from_label: '原本', to_label: '<i>公司</i>', seat: 'ab12', at: iso(3) } };
+  c.acts = ALL.slice(); c.reply.acct_list = { plugin_on: false, providers: [P] };
+  lateChecks.push((async () => {
+    c.acts = ['other']; await c.arLoad(true); ok(!calls.length && !c.S.ar, 'reason: ar_old_aibd_calls'); c.acts = ALL.slice();
+    await c.arLoad(true);
+    let h = c.arHtml('claude');
+    ok(/到「外掛」打開「多帳號接力」/.test(h) && !/data-aradd/.test(h), 'reason: ar_plugin_off ' + h);
+    c.reply.acct_list.plugin_on = true; await c.arLoad(true); h = c.arHtml('claude');
+    ok(!h.includes('<b>公司</b>') && h.includes('&lt;b&gt;公司&lt;/b&gt;') && !h.includes('<i>公司</i>'), 'reason: ar_label_as_html');
+    ok(/API Key\(…WXYZ\)/.test(h) && !/data-ardel="claude:a1"/.test(h) && /data-ardel="claude:a2"/.test(h) && /這台原本的登入/.test(h) && /2 席在用/.test(h), 'reason: ar_rows ' + h.slice(0, 600));
+    ok(/data-armv="claude:a1:-1" aria-label="往前" disabled/.test(h) && /data-armv="claude:a3:1" aria-label="往後" disabled/.test(h) && /draggable="true" data-arrow="claude:a2"/.test(h), 'reason: ar_order_controls');
+    ok(/data-arrelog="claude:a1"/.test(h) && !/data-arrelog="claude:a2"/.test(h), 'reason: ar_relog_only_oauth');
+    ok(/請確認 Claude 的服務條款是否允許多帳號/.test(h) && /data-aradd="claude"/.test(h), 'reason: ar_terms_or_add_missing');
+    ok(/從「原本」換到「&lt;i&gt;公司&lt;\/i&gt;」\(@ab12\)/.test(h), 'reason: ar_last_relay ' + h);
+    ok(/<b>40%<\/b>/.test(h) && /acq full[^"]*"><i>每週<\/i>/.test(h), 'reason: ar_usage_slots');
+    P.all_full = true; P.earliest_reset = soon; h = c.arHtml('claude'); const hm = new Date(soon * 1000); const want = String(hm.getHours()).padStart(2, '0') + ':' + String(hm.getMinutes()).padStart(2, '0');
+    ok(h.includes('全部帳號都到上限,最快 ' + want + ' 恢復'), 'reason: ar_all_full'); P.all_full = false;
+    P.supported = false; h = c.arHtml('claude'); ok(!/data-aradd/.test(h), 'reason: ar_add_for_unsupported'); P.supported = true;
+    P.accounts[1].guard = 'differs'; P.accounts[2].guard = 'missing'; h = c.arHtml('claude'); ok(/主設定改過,下次開席前會自動重連一次帳號夾/.test(h) && /守門設定缺了/.test(h), 'reason: ar_guard_words'); P.accounts[1].guard = P.accounts[2].guard = undefined;
+    c.fail = Object.assign(new Error('x'), { body: { reason: 'too_many' } }); await c.arWrite('claude', 'acct_remove', { provider: 'claude', id: 'a2' }, 'x'); ok(/最多 8 組/.test(c.S.ar.msg.claude), 'reason: ar_too_many_words'); c.fail = null;
+    c.acts = ['acct_list']; h = c.arHtml('claude'); ok(!/data-aradd|data-ardel|data-armv|data-arrelog/.test(h) && /draggable="false"/.test(h), 'reason: ar_button_without_act'); c.acts = ALL.slice();
+    c.S.ar.del = 'claude:a3'; h = c.arHtml('claude'); ok(/確定刪除\?這組的登入會真的刪掉,不能救回<\/span><button type="button" class="k n" data-ardelok="claude:a3">/.test(h), 'reason: ar_delete_not_two_step'); c.S.ar.del = '';
+    // 拖曳 / ↑↓ 只改草稿
+    c.arMove('claude', 'a3', 0); ok(c.S.ar.ord.claude.join() === 'a3,a1,a2' && /data-arordsave="claude"/.test(c.arHtml('claude')) && c.arHtml('claude').indexOf('data-arrow="claude:a3"') < c.arHtml('claude').indexOf('data-arrow="claude:a1"'), 'reason: ar_move_draft');
+    c.arMove('claude', 'a3', 2); ok(!c.S.ar.ord.claude, 'reason: ar_move_back_keeps_draft');
+    c.arMove('claude', 'a2', 0); calls.length = 0; await c.arWrite('claude', 'acct_order', { provider: 'claude', ids: c.S.ar.ord.claude.slice() }, '已存順序');
+    ok(calls[0][0] === 'finger:acct_order' && calls[0][1].ids.join() === 'a2,a1,a3' && !c.S.ar.ord.claude && c.S.ar.msg.claude === '已存順序', 'reason: ar_order_save');
+    c.arMove('claude', 'a2', 0); c.fail = Object.assign(new Error('x'), { status: 409, body: { reason: 'order_changed' } }); await c.arWrite('claude', 'acct_order', { provider: 'claude', ids: c.S.ar.ord.claude.slice() }, 'x');
+    ok(!c.S.ar.ord.claude && /順序重新讀過了/.test(c.S.ar.msg.claude), 'reason: ar_order_changed');
+    c.fail = Object.assign(new Error('x'), { status: 409, body: { reason: 'in_use' } }); await c.arWrite('claude', 'acct_remove', { provider: 'claude', id: 'a2' }, 'x'); ok(/有席正在用/.test(c.S.ar.msg.claude), 'reason: ar_in_use_words'); c.fail = null;
+    // 加 API Key:送一次、重送沒有 key、框清掉、只說末 4 碼
+    c.arDlg('claude'); const d = c.dlg; ok(d.open && d.e('art').textContent === '加 Claude 帳號', 'reason: ar_dialog');
+    d.pick('api_key'); d.e('label').value = ''; await c.arAdd(); ok(/名稱要寫/.test(d.e('archk').textContent), 'reason: ar_label_required');
+    d.e('label').value = ' 第二 組 '; d.e('key').value = 'sk-has space-0123456789'; await c.arAdd(); ok(/看起來不對/.test(d.e('archk').textContent) && !calls.some((x) => /acct_add/.test(x[0])), 'reason: ar_key_shape');
+    const KEY = 'sk-test-0123456789abcdefWXYZ'; d.e('key').value = KEY; calls.length = 0; c.fres = { done: true, key_last4: 'WXYZ' }; await c.arAdd();
+    const f1 = calls.find((x) => x[0] === 'finger:acct_add'), f2 = calls.find((x) => x[0] === 'resend:acct_add');
+    ok(f1 && f1[1].key === KEY && f1[1].label === '第二 組' && f1[1].method === 'api_key', 'reason: ar_key_first_send ' + JSON.stringify(f1));
+    ok(f2 && !('key' in f2[1]) && f2[1].provider === 'claude', 'reason: ar_key_resent ' + JSON.stringify(f2));
+    ok(d.e('key').value === '' && !d.open && c.S.ar.msg.claude === '已加入 第二 組(API Key …WXYZ)' && !JSON.stringify(c.S).includes(KEY) && c.S.arPend === null, 'reason: ar_key_left_in_page');
+    c.arDlg('claude'); d.pick('api_key'); d.e('label').value = 'x'; d.e('key').value = KEY; c.fail = Object.assign(new Error('x'), { body: { reason: 'bad_key' } }); await c.arAdd(); c.fail = null;
+    ok(/格式不對/.test(d.e('archk').textContent) && /要再貼一次/.test(d.e('archk').textContent) && d.e('key').value === '' && !JSON.stringify(c.S).includes(KEY), 'reason: ar_key_kept_after_error');
+    // OAuth:走重綁那條(acct_add)
+    c.arDlg('claude'); d.pick('oauth'); d.e('label').value = '家裡'; await c.arAdd();
+    ok(c.relogins.length === 1 && c.relogins[0][1].type === 'acct_add' && c.relogins[0][1].body.method === 'oauth' && c.relogins[0][1].body.label === '家裡' && !d.open, 'reason: ar_oauth_not_relogin_flow');
+    c.arDlg('gemini'); d.pick('oauth'); d.e('label').value = 'g'; await c.arAdd(); ok(/還不能從這裡登入/.test(d.e('archk').textContent) && c.relogins.length === 1, 'reason: ar_oauth_unsupported');
+  })());
+  ok(ws.includes("for (let i = 0; !url && r && r.login_id && C && i < 20; i++) { await new Promise((ok) => setTimeout(ok, 1500)); const q = await act('provider_relogin_state', { login_id: String(r.login_id) }).catch(() => null); if (q && q.state === 'failed') break; url = okUrl(q && q.url); }"), 'reason: ar_oauth_late_url');
+  ok(ws.includes("const C = S.relogCall || null; S.relogCall = null;") && ws.includes("const r = await fingerAct(C ? C.type : 'provider_relogin', C ? C.body : { provider: pv }, ") && ws.includes("if (acct) { arLoad(true); return render(); }"), 'reason: ar_relogin_wiring');
+  ok(ws.includes("S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id }; relogin(k.pv);") && ws.includes("if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }") && ws.includes("if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序');"), 'reason: ar_clicks_not_wired');
+  ok(ws.includes("el.addEventListener('drop', (e) => {") && ws.includes("if (f && t && f.pv === t.pv) e.preventDefault();") && ws.includes('${open ? lines + arHtml(k) :'), 'reason: ar_drag_or_card_not_wired');
+  { // 驗證卡(aibd 沒給 shown 時)
+    const lines = ['acct_add', 'acct_remove', 'acct_order'].map((k) => (ws.match(new RegExp('\\n    ' + k + ': \\(b(, first)?\\) => .*')) || [''])[0]);
+    ok(lines.every(Boolean), 'reason: ar_card_found');
+    const fc = { S: { arPend: { last4: '9999' } }, AR_NAME: { claude: 'Claude' }, arFind: (k) => ({ a2: { label: '公司', method: 'api_key' }, a1: { first: true, label: '' } })[k.id] || null, String }; vm.createContext(fc); vm.runInContext('this.W = {' + lines.join('') + '\n};', fc);
+    const flat = (w) => w[0] + '|' + w[1].map((x) => x[0] + '=' + x[1]).join('|');
+    ok(flat(fc.W.acct_add({ provider: 'claude', method: 'api_key', label: 'L', key: 'x' }, { key_last4: 'WXYZ' })) === '加入 Claude API Key(…WXYZ)|名稱=L|=用到上限時,新開的席會改用下一組帳號', 'reason: ar_card_add_key');
+    ok(/^加入 Claude API Key\(…9999\)/.test(flat(fc.W.acct_add({ provider: 'claude', method: 'api_key', label: 'L' }, {}))) && /^加入 Claude 帳號\(OAuth 登入\)/.test(flat(fc.W.acct_add({ provider: 'claude', method: 'oauth', label: 'L' }, {}))), 'reason: ar_card_add_other');
+    ok(flat(fc.W.acct_remove({ provider: 'claude', id: 'a2' })) === '刪除 Claude 帳號「公司」|=這組的登入與金鑰會真的刪掉,不能救回', 'reason: ar_card_remove');
+    ok(flat(fc.W.acct_order({ provider: 'claude', ids: ['a2', 'a1'] })) === '改 Claude 帳號接替順序|順序=公司 → 原本的登入|=第 1 組到上限時,新開的席改用下一組', 'reason: ar_card_order');
+  }
+  const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+  ok(/\.arrow\[draggable="true"\]\{cursor:grab\}/.test(css) && /\.arbox\{/.test(css), 'reason: ar_css_missing');
+  ok(/\.skform label\[hidden\]\{display:none\}/.test(css), 'reason: ar_key_row_shown_for_oauth');
 }
 // 工作台瘦身第 4 點:點樹上一項 ⇒ 只展開根到這一項那條路,其他收起
 {
