@@ -468,7 +468,14 @@
   function gHas(s) {
     const e = document.querySelector(s); if (!e) return null;
     const r = e.getBoundingClientRect(), d = document.querySelector('.dlgbg');
-    return { ok: r.width > 0 && r.height > 0, inDlg: !!(d && d.contains(e)), disabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true' };
+    let vis = r.width > 0 && r.height > 0;
+    if (vis && typeof getComputedStyle === 'function') {
+      for (let p = e; p && p.nodeType === 1; p = p.parentElement) {
+        const st = getComputedStyle(p);
+        if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0' || st.pointerEvents === 'none')) { vis = false; break; }
+      }
+    }
+    return { ok: vis, inDlg: !!(d && d.contains(e)), disabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true' };
   }
   // 本人確認 / 配對碼 / 錯誤說明 / 別的對話框出現 ⇒ 整層拆掉(不靠疊層高低);只有「+ AI 夥伴」一個對話框時才畫
   function guideBlocked(doc) {

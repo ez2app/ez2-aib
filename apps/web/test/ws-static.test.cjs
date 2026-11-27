@@ -2892,7 +2892,23 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     boxL.sc(4); ok(boxL.g().cols === 4 && boxL.g().slots.length === 4 && boxL.g().slots[3].length === 0, 'reason: lay_set_4cols');
     boxL.mv('host', 3, null); ok(boxL.g().slots[3].includes('host') && !boxL.g().slots[0].includes('host'), 'reason: lay_move_cross_col');
     boxL.sc(2); ok(boxL.g().cols === 2 && boxL.g().slots.flat().length === 4, 'reason: lay_shrink_2cols_keeps_all_panels');
+    boxL.S.lay = null; LS['aib.ws.lay'] = JSON.stringify({ cols: 3, slots: [['bogus', 'tree', 'tree'], ['ctr'], ['ev']] });
+    const san = boxL.g();
+    ok(san.slots.flat().length === 4 && !san.slots.flat().includes('bogus') && san.slots[0].includes('host'), 'reason: lay_bad_ls_sanitized');
     boxL.S.layEdit = true; ok(boxL.bar().includes('data-laycols="2"') && boxL.bar().includes('data-layreset="1"'), 'reason: lay_bar_controls');
     ok(boxL.lm() === false && boxL.rm() === false, 'reason: lr_min_default_false');
+    // f163c L2: 左欄展開時 add_host 指 [data-thopen="1"]；收起時指 [data-lrailgo="host"]
+    let isMin = false;
+    const mkNode = (visFn) => ({ nodeType: 1, visFn, getBoundingClientRect: () => ({ width: 40, height: 20 }), getAttribute: () => null, disabled: false, get parentElement() { return null; } });
+    const nTh = mkNode(() => !isMin), nRail = mkNode(() => isMin);
+    const boxG = {
+      document: { querySelector: (s) => (s === '[data-thopen="1"]' ? nTh : s === '[data-lrailgo="host"]' ? nRail : null) },
+      getComputedStyle: (n) => (n && n.visFn && !n.visFn() ? { display: 'flex', visibility: 'hidden', opacity: '0', pointerEvents: 'none' } : { display: 'flex', visibility: 'visible', opacity: '1', pointerEvents: 'auto' }),
+      GUIDE_GO: { add_host: { to: ['[data-thopen="1"]', '[data-lrailgo="host"]'] } },
+    };
+    const sGp = ws.indexOf('  function guidePick('), eGp = ws.indexOf('  function guideBlocked(');
+    vm.createContext(boxG); vm.runInContext(ws.slice(sGp, eGp) + '\nthis.pick=guidePick;this.has=gHas;', boxG);
+    isMin = false; ok(boxG.pick(boxG.GUIDE_GO.add_host.to, boxG.has, false) === '[data-thopen="1"]', 'reason: add_host_expanded_must_pick_thopen');
+    isMin = true; ok(boxG.pick(boxG.GUIDE_GO.add_host.to, boxG.has, false) === '[data-lrailgo="host"]', 'reason: add_host_collapsed_must_pick_rail');
   }
 }

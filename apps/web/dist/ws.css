@@ -244,13 +244,13 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .lcol,.rcol{position:relative;min-width:0}
 .lcol-body{display:flex;flex-direction:column;gap:12px;min-width:0;opacity:1;transform:translateX(0);transition:opacity .26s ease,transform .36s cubic-bezier(.22,1,.36,1)}
 .rcol-body{min-width:0;opacity:1;transform:translateX(0);transition:opacity .26s ease,transform .36s cubic-bezier(.22,1,.36,1)}
-.upper.lmin .lcol-body{opacity:0;transform:translateX(-14px);pointer-events:none;height:0;overflow:hidden}
-.upper.rmin .rcol-body{opacity:0;transform:translateX(14px);pointer-events:none;height:0;overflow:hidden;padding:0;border-width:0}
-.col-rail{display:flex;flex-direction:column;align-items:center;gap:8px;width:38px;padding:10px 0;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--dim);opacity:0;pointer-events:none;position:absolute;top:0;transition:opacity .28s ease .08s,transform .36s cubic-bezier(.22,1,.36,1),border-color .2s ease,color .2s ease}
+.upper.lmin .lcol-body{opacity:0;visibility:hidden;transform:translateX(-14px);pointer-events:none;height:0;overflow:hidden}
+.upper.rmin .rcol-body{opacity:0;visibility:hidden;transform:translateX(14px);pointer-events:none;height:0;overflow:hidden;padding:0;border-width:0}
+.col-rail{display:flex;flex-direction:column;align-items:center;gap:8px;width:38px;padding:10px 0;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--dim);opacity:0;visibility:hidden;pointer-events:none;position:absolute;top:0;transition:opacity .28s ease .08s,transform .36s cubic-bezier(.22,1,.36,1),border-color .2s ease,color .2s ease}
 .lcol-rail{left:0;transform:translateX(-8px)}
 .rcol-rail{right:0;transform:translateX(8px);cursor:pointer}
 .rcol-rail:hover{border-color:var(--gold);color:var(--gold2);background:color-mix(in srgb,var(--gold) 8%,var(--panel))}
-.upper.lmin .lcol-rail,.upper.rmin .rcol-rail{position:relative;opacity:1;pointer-events:auto;transform:translateX(0)}
+.upper.lmin .lcol-rail,.upper.rmin .rcol-rail{position:relative;opacity:1;visibility:visible;pointer-events:auto;transform:translateX(0)}
 .rail-btn{width:30px;padding:7px 0;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--dim);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font:inherit;transition:background-color .18s ease,color .18s ease,border-color .18s ease}
 .rail-btn:hover{border-color:var(--gold);color:var(--gold2);background:color-mix(in srgb,var(--gold) 10%,transparent)}
 .rail-btn.on{border-color:color-mix(in srgb,var(--gold) 55%,var(--line));color:var(--gold2);background:color-mix(in srgb,var(--gold) 14%,transparent)}
