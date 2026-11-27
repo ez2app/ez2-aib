@@ -995,7 +995,7 @@ label.rvr{cursor:pointer}
 .msg.tkr .body{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .msg.tkr .k{font-size:11px;padding:1px 8px}
 /* 頂端「等你決定」(1a93b,519d0 ORDER-fastest-1120 第 5 條) */
-.dqbox{margin:10px 14px 0;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 12px}
+.dqbox{margin:0 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 10px}
 .dqbox.has{border:2px solid var(--gold)}
 .dqt{display:flex;align-items:center;gap:8px;background:none;border:0;color:var(--text);font:inherit;cursor:pointer;padding:2px 0}
 .dqt b{color:var(--gold2);font-size:15px}
@@ -1021,9 +1021,9 @@ label.rvr{cursor:pointer}
 .dqd{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--dim);padding:3px 0;min-width:0}
 .dqd .et{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dqda{color:var(--green);white-space:nowrap;max-width:40%;overflow:hidden;text-overflow:ellipsis}
-@media (max-width:700px){.dqbox{margin:8px 8px 0}.dqid{margin-left:0}}
+@media (max-width:700px){.dqbox{margin:0 0 8px}.dqid{margin-left:0}}
 .dqa.ans{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
-.dqa.ans .ansi{flex:1 1 220px;min-width:0}
+.dqa.ans .ansi{flex:1 1 100%;min-width:0}
 .dqbox .more{display:block;margin:6px 0 0;background:none;border:1px dashed var(--line2);border-radius:8px;color:var(--dim);padding:3px 10px;cursor:pointer;font:inherit;font-size:12px}
 /* c44:這一輪模型沒有回應 / 很久沒有新輸出 */
 .stn{color:var(--red);font-weight:600}
