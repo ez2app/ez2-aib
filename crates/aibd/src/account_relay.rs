@@ -227,8 +227,23 @@ fn book_file(home: &Path) -> PathBuf {
 }
 
 /// An account's own config folder: aibd's name for it, never the label.
-pub fn folder_of(home: &Path, id: &str) -> PathBuf {
-    root(home).join(id.replace(':', "-"))
+/// An id aibd gives a second account: `<family>:` and 1–12 of `0-9a-z` (N1: an id changed
+/// in book.json never names another folder).
+pub fn id_ok(id: &str) -> bool {
+    let Some((fam, rest)) = id.split_once(':') else {
+        return false;
+    };
+    family(fam).is_some()
+        && rest != "first"
+        && (1..=12).contains(&rest.len())
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+}
+
+/// The folder of a second account; `None` for an id aibd would not give ([`id_ok`]).
+pub fn folder_of(home: &Path, id: &str) -> Option<PathBuf> {
+    id_ok(id).then(|| root(home).join(id.replace(':', "-")))
 }
 
 /// The first account's folder of `family` for the user `user_home` (the variable aibd runs
@@ -460,7 +475,8 @@ pub fn seat_env(seat_id: &str) -> Result<Option<(String, String)>, &'static str>
         return Err("no_account");
     }
     let first = first_folder_now(f).ok_or("no_home")?;
-    env_for(f, &folder_of(&home, id), &first).map(Some)
+    let dir = folder_of(&home, id).ok_or("no_account")?;
+    env_for(f, &dir, &first).map(Some)
 }
 
 /// [`seat_env`] for one account folder: its guard files checked (made again once when stale).
@@ -669,6 +685,81 @@ pub fn relay_ready(
     Ok(())
 }
 
+/// L1 (3e53b REVIEW-acctrelay-6770f-28fb5682; 收閒置席 r2): work of the seat still under way
+/// that stopping it would kill: a test machine it holds or waits for, a receipt run it asked,
+/// a process under its CLI's shell. A process tree that could not be read counts as work.
+pub fn busy_why(lease: bool, receipts: bool, kids: Option<usize>) -> Option<&'static str> {
+    if lease {
+        return Some("lease_held_or_queued");
+    }
+    if receipts {
+        return Some("receipt_in_flight");
+    }
+    match kids {
+        None => Some("procs_unread"),
+        Some(0) => None,
+        Some(_) => Some("background_work"),
+    }
+}
+
+/// Does `code` hold a test machine, or wait in its queue?
+pub fn lease_busy(views: &[aib_lease::hosts::HostView], code: &str) -> bool {
+    let me = |o: &str| aib_lease::hosts::same_owner(o, code);
+    views
+        .iter()
+        .any(|v| v.owner.as_deref().is_some_and(me) || v.queue_owners.iter().any(|o| me(o)))
+}
+
+fn is_shell(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    let n = n.strip_suffix(".exe").unwrap_or(&n);
+    matches!(
+        n,
+        "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "cmd" | "pwsh" | "powershell"
+    )
+}
+
+/// Processes under `root` (the seat's CLI) that a shell of it started: background commands,
+/// watchers, receipt launchers. The CLI itself, its shells, and what the CLI started with no
+/// shell between (its tool servers) are not counted. `procs` is `(pid, parent, name)`.
+pub fn work_under(root: u32, procs: &[(u32, u32, String)]) -> usize {
+    let mut n = 0;
+    let mut todo: Vec<(u32, bool)> = vec![(root, false)];
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some((pid, under_shell)) = todo.pop() {
+        if !seen.insert(pid) {
+            continue;
+        }
+        for (c, _, name) in procs.iter().filter(|(c, p, _)| *p == pid && *c != pid) {
+            let sh = is_shell(name);
+            if under_shell && !sh {
+                n += 1;
+            }
+            todo.push((*c, under_shell || sh));
+        }
+    }
+    n
+}
+
+/// `(pid, parent, name)` of every process now; `None` = not read.
+fn procs_now() -> Option<Vec<(u32, u32, String)>> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut sys = System::new().ok()?;
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let out: Vec<(u32, u32, String)> = sys
+        .processes()
+        .iter()
+        .map(|(pid, p)| {
+            (
+                pid.as_u32(),
+                p.parent().map_or(0, sysinfo::Pid::as_u32),
+                p.name().to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    (!out.is_empty()).then_some(out)
+}
+
 /// Does a seat on the waiting list still wait? Only while it is there, of a relay family, and
 /// its own account is still at its limit; otherwise it comes off the list (the pass stops once
 /// the list is empty).
@@ -777,6 +868,23 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         .filter(|x| matches!(x.state, "running" | "pending"))
         .map(|x| x.id.clone())
         .collect();
+    // L1: the seat's own work still under way is not stopped (looked at right before the stop)
+    let roots: Vec<u32> = mine
+        .iter()
+        .filter(|x| x.state == "running" && x.pid != 0)
+        .map(|x| x.pid)
+        .collect();
+    let code = seat_id.strip_prefix("seat_").unwrap_or(seat_id).to_owned();
+    let (lease, kids) = tokio::task::spawn_blocking(move || {
+        let lease = crate::hosts::probe().is_some_and(|v| lease_busy(&v, &code));
+        let kids = procs_now().map(|p| roots.iter().map(|r| work_under(*r, &p)).sum::<usize>());
+        (lease, kids)
+    })
+    .await
+    .map_err(|_| "procs_unread")?;
+    if let Some(why) = busy_why(lease, crate::receipt_run::seat_in_flight(seat_id), kids) {
+        return Err(why);
+    }
     for id in &running {
         let s = st.sessions.clone();
         let id = id.clone();
@@ -939,7 +1047,8 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     .count();
                 let guard = match (f, a) {
                     (Some(f), Some(_)) => first_folder_now(f)
-                        .map(|first| guard_of(f, &folder_of(home, id), &first).word())
+                        .zip(folder_of(home, id))
+                        .map(|(first, dir)| guard_of(f, &dir, &first).word())
                         .unwrap_or("missing"),
                     _ => "na",
                 };
@@ -1209,7 +1318,9 @@ pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, "no_id");
     };
     let id = format!("{}:{}", f.name, &raw[..raw.len().min(12)]);
-    let dir = folder_of(&home, &id);
+    let Some(dir) = folder_of(&home, &id) else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "no_id");
+    };
     let (d2, fst) = (dir.clone(), first.clone());
     let made = tokio::task::spawn_blocking(move || make_folder(f, &d2, &fst))
         .await
@@ -1309,7 +1420,25 @@ fn codex_key_login(
         .is_some_and(|r| r.is_ok());
     // the key's bytes overwritten before they are dropped
     line.fill(0);
-    let ok = child.wait().is_ok_and(|s| s.success());
+    // N2: a login that waits on a question nobody answers is killed at 60 s
+    let op = crate::timers::ACCOUNT_KEY_LOGIN.begin(Some(
+        std::time::Instant::now() + std::time::Duration::from_secs(60),
+    ));
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s.success(),
+            Ok(None) => {}
+            Err(_) => break false,
+        }
+        if !op.tick() {
+            if let Ok(Some(s)) = child.try_wait() {
+                break s.success();
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("key_login_timeout");
+        }
+    };
     if !(wrote && ok) {
         return Err("key_login");
     }
@@ -1354,6 +1483,10 @@ pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
     let Some((provider, id, ticket)) = asked_remove(&body) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_acct_remove");
     };
+    // N1: only an id aibd gives is turned into a folder to delete
+    if id != first_id(&provider) && !id_ok(&id) {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_remove");
+    }
     let home = match home_or_refuse() {
         Ok(h) => h,
         Err(r) => return *r,
@@ -1409,8 +1542,9 @@ pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
         Ok(false) => return refuse(StatusCode::CONFLICT, "in_use"),
         Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
     }
-    let dir = folder_of(&home, &id);
-    let _ = tokio::task::spawn_blocking(move || delete_folder(&dir)).await;
+    if let Some(dir) = folder_of(&home, &id) {
+        let _ = tokio::task::spawn_blocking(move || delete_folder(&dir)).await;
+    }
     crate::seats::side_event(
         &st,
         "account_relay",
@@ -1522,7 +1656,7 @@ pub fn relogin_folder(
     book.account(id)
         .filter(|a| a.family == provider && a.method == "oauth")
         .ok_or("no_account")?;
-    Ok(Some((f.env, folder_of(&home, id))))
+    Ok(Some((f.env, folder_of(&home, id).ok_or("no_account")?)))
 }
 
 #[cfg(test)]
@@ -1623,6 +1757,78 @@ mod tests {
             None,
             "reason: second_relay"
         );
+    }
+
+    #[test]
+    fn a_seat_with_a_machine_a_receipt_or_a_background_command_is_not_stopped() {
+        assert_eq!(busy_why(false, false, Some(0)), None);
+        assert_eq!(
+            busy_why(true, false, Some(0)),
+            Some("lease_held_or_queued"),
+            "reason: lease_holder_stopped"
+        );
+        assert_eq!(
+            busy_why(false, true, Some(0)),
+            Some("receipt_in_flight"),
+            "reason: receipt_launcher_stopped"
+        );
+        assert_eq!(busy_why(false, false, Some(2)), Some("background_work"));
+        assert_eq!(
+            busy_why(false, false, None),
+            Some("procs_unread"),
+            "reason: unread_tree_taken_as_idle"
+        );
+        // a queued seat is busy as much as the holder; another seat's lease is not ours
+        let mut held = aib_lease::hosts::view(
+            "m",
+            Some(0),
+            r#"{"state": "free", "queue": [{"owner": "@a1"}, {"owner": "6770f"}]}"#,
+        );
+        assert!(
+            lease_busy(std::slice::from_ref(&held), "6770f"),
+            "reason: queued_seat_stopped"
+        );
+        assert!(!lease_busy(std::slice::from_ref(&held), "b2"));
+        held.queue_owners.clear();
+        held.owner = Some("@6770f".into());
+        assert!(lease_busy(&[held], "6770f"));
+        // CLI 10 → shell 11 → cargo 12 (work); CLI 10 → node 13 (its tool server, not work)
+        let procs = vec![
+            (10, 1, "claude".to_owned()),
+            (11, 10, "zsh".to_owned()),
+            (12, 11, "cargo".to_owned()),
+            (14, 12, "rustc".to_owned()),
+            (13, 10, "node".to_owned()),
+            (20, 1, "ssh".to_owned()),
+        ];
+        assert_eq!(
+            work_under(10, &procs),
+            2,
+            "reason: background_command_missed"
+        );
+        assert_eq!(work_under(10, &procs[..2]), 0);
+        assert_eq!(work_under(13, &procs), 0);
+    }
+
+    #[test]
+    fn an_account_id_aibd_would_not_give_names_no_folder() {
+        let h = Path::new("/h");
+        assert!(folder_of(h, "codex:ab12cd34ef56").is_some());
+        for bad in [
+            "codex:../../x",
+            "codex:AB",
+            "codex:",
+            "codex:first",
+            "codex:0123456789abc",
+            "grok:ab",
+            "ab",
+            "codex:a/b",
+        ] {
+            assert!(
+                folder_of(h, bad).is_none(),
+                "reason: bad_id_named_a_folder {bad}"
+            );
+        }
     }
 
     #[test]

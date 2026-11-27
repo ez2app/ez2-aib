@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the folder, link and delete tests are cfg(unix)
-# AR1–AR14, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
+# AR1–AR20, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
 # folder opens a seat only with the first account's guard files, a key is taken once and only for
 # its own ask, a seat relays at most once in ten minutes, an account in use is not removed, deleting
 # never follows a link out, a full account is skipped, the login is never a guard file, accounts are
@@ -44,10 +44,26 @@ ar '    if dgrs {' '    if dgrs && false { // knife' a_seat_is_stopped_for_the_n
 ar '    seat_known && own_full' '    seat_known || own_full // knife' a_seat_whose_own_account_freed_or_that_is_gone_stops_waiting
 # AR14 the family's row is shown on every account while the plugin is on
 ar '    if on {' '    if on && false { // knife' an_account_a_live_seat_uses_is_not_removed
+# AR15 (L1) a seat holding or queued for a test machine is stopped
+ar '    if lease {' '    if lease && false { // knife' a_seat_with_a_machine_a_receipt_or_a_background_command_is_not_stopped
+# AR16 (L1) a seat with a receipt run in flight is stopped
+ar '    if receipts {' '    if receipts && false { // knife' a_seat_with_a_machine_a_receipt_or_a_background_command_is_not_stopped
+# AR17 (L1) a process tree that could not be read is taken as idle
+ar '        None => Some("procs_unread"),' '        None => None, // knife' a_seat_with_a_machine_a_receipt_or_a_background_command_is_not_stopped
+# AR18 (L1) a background command under the seat's shell is not counted
+ar '            if under_shell && !sh {' '            if under_shell && !sh && false { // knife' a_seat_with_a_machine_a_receipt_or_a_background_command_is_not_stopped
+# AR19 (N1) an id aibd would not give names a folder
+ar '            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())' '            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase() || b > 0) // knife' an_account_id_aibd_would_not_give_names_no_folder
+# AR20 (L1) only the first queued owner is seen
+python3 -I scripts/knife.py crates/aib-lease/src/hosts.rs \
+  '        q.iter().filter_map(|e| s(e, "owner")).collect()' \
+  '        q.iter().filter_map(|e| s(e, "owner")).take(1).collect() // knife' \
+  --expect-fail account_relay::tests::a_seat_with_a_machine_a_receipt_or_a_background_command_is_not_stopped \
+  -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_with_a_machine_a_receipt_or_a_background_command_is_not_stopped
 # AS1 (M2) a secret over the store's limit is kept
 python3 -I scripts/knife.py crates/aib-sys/src/credstore.rs \
   '    !value.is_empty() && value.len() <= VALUE_MAX' \
   '    !value.is_empty() && value.len() <= VALUE_MAX + 1 // knife' \
   --expect-fail credstore::tests::an_empty_or_too_long_secret_is_not_kept \
   -- cargo test -p aib-sys --locked --lib credstore::tests::an_empty_or_too_long_secret_is_not_kept
-echo "account-relay knives: 15/15 bite"
+echo "account-relay knives: 21/21 bite"
