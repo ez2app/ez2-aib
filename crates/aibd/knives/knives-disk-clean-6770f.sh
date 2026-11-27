@@ -44,8 +44,8 @@ python3 -I scripts/knife.py crates/aib-plugin/src/info.rs \
   -- cargo test -p aib-plugin --locked --lib info::tests::text_that_would_draw_itself_as_something_else_is_refused
 # DA2 (A2) built-in is read from the developer word
 python3 -I scripts/knife.py crates/aibd/src/plugins_page.rs \
-  '            with_info(row, m, false)' \
-  '            with_info(row, m, m.info.developer.as_deref() == Some("Ez2")) // knife' \
+  '                with_info(row, m, false)' \
+  '                with_info(row, m, m.info.developer.as_deref() == Some("Ez2")) // knife' \
   --expect-fail plugins_page::tests::a_third_party_that_writes_ez2_is_not_builtin_and_says_what_it_says \
   -- cargo test -p aibd --locked --lib plugins_page::tests::a_third_party_that_writes_ez2_is_not_builtin_and_says_what_it_says
 echo "disk-clean knives: 13/13 bite"

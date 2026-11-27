@@ -124,32 +124,38 @@ pub fn list(home: &Path, windows: bool) -> Value {
             )
         })
         .collect();
-    rows.extend(found.iter().map(|f| match &f.manifest {
-        Err(_) => json!({ "folder": f.folder, "problem": "not_understood" }),
-        // a folder plugin under a built-in plugin's name is not that plugin and not run
-        Ok(m) if builtin.iter().any(|b| b.name == m.name) => {
-            json!({ "folder": f.folder, "problem": "name_of_builtin" })
-        }
-        Ok(m) => {
-            let folder = dir.join(&f.folder);
-            // can its first command be run now, and if not, the word why
-            let runs = match m.commands.first() {
-                None => "no_command",
-                Some(c) => match aib_plugin::runnable(m, &folder, &switches, &c.name, windows) {
-                    Ok(_) => "ok",
-                    Err(no) => no.word(),
-                },
-            };
-            let row = json!({
-                "name": m.name, "version": m.version, "summary": m.summary,
-                "paid": m.paid, "default_on": m.default_on,
-                // null: the switches file cannot be read, so nothing is taken as on
-                "on": switches.as_ref().ok().map(|s| aib_plugin::switched_on(m, s)),
-                "runs": runs,
-            });
-            with_info(row, m, false)
-        }
-    }));
+    let folder_rows: Vec<Value> = found
+        .iter()
+        .map(|f| match &f.manifest {
+            Err(_) => json!({ "folder": f.folder, "problem": "not_understood" }),
+            // a folder plugin under a built-in plugin's name is not that plugin and not run
+            Ok(m) if builtin.iter().any(|b| b.name == m.name) => {
+                json!({ "folder": f.folder, "problem": "name_of_builtin" })
+            }
+            Ok(m) => {
+                let folder = dir.join(&f.folder);
+                // can its first command be run now, and if not, the word why
+                let runs = match m.commands.first() {
+                    None => "no_command",
+                    Some(c) => {
+                        match aib_plugin::runnable(m, &folder, &switches, &c.name, windows) {
+                            Ok(_) => "ok",
+                            Err(no) => no.word(),
+                        }
+                    }
+                };
+                let row = json!({
+                    "name": m.name, "version": m.version, "summary": m.summary,
+                    "paid": m.paid, "default_on": m.default_on,
+                    // null: the switches file cannot be read, so nothing is taken as on
+                    "on": switches.as_ref().ok().map(|s| aib_plugin::switched_on(m, s)),
+                    "runs": runs,
+                });
+                with_info(row, m, false)
+            }
+        })
+        .collect();
+    rows.extend(folder_rows);
     // names in the user's switches that are no installed plugin (a typo turns nothing off);
     // a built-in plugin's name is one
     let stray: Vec<String> = switches
@@ -188,10 +194,10 @@ pub fn set(home: &Path, body: &Value, windows: bool) -> Result<Value, (StatusCod
     // only a plugin that is installed and understood: a switch for a name that is nothing
     // would look as if it had turned something off
     let is_builtin = builtins().iter().any(|m| m.name == name);
-    if !is_builtin
-        && !found
-            .iter()
-            .any(|f| f.manifest.as_ref().is_ok_and(|m| m.name == name))
+    if !found
+        .iter()
+        .any(|f| f.manifest.as_ref().is_ok_and(|m| m.name == name))
+        && !is_builtin
     {
         return Err((StatusCode::NOT_FOUND, "no_such_plugin"));
     }
