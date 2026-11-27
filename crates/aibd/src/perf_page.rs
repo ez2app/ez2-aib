@@ -40,7 +40,7 @@ pub const APPLY: &str = "perf_apply";
 /// The operation the owner approves.
 pub const OP_APPLY: &str = "perf.apply";
 /// The plugin's name in the plugin area.
-pub const PLUGIN: &str = "perf-thermal";
+pub const PLUGIN: &str = crate::plugins_page::PERF_THERMAL;
 /// The most items one apply takes.
 pub const MAX_ITEMS: usize = 32;
 /// The most seats the window names (the rest are counted).
@@ -59,19 +59,10 @@ pub(crate) fn lowered() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Whether `perf-thermal` is installed under `home` and switched on. A switches file that
-/// cannot be read, or no such plugin, is off.
+/// Whether the built-in `perf-thermal` is switched on under `home` (6770f IFACE-disk-clean r1b:
+/// built into aibd, default off). A switches file that cannot be read is off.
 pub fn plugin_on_at(home: &Path) -> bool {
-    let Ok(found) = aib_plugin::find(&aib_plugin::plugins_dir(home)) else {
-        return false;
-    };
-    let Ok(sw) = aib_plugin::read_switches(&aib_plugin::switches_file(home)) else {
-        return false;
-    };
-    found
-        .iter()
-        .filter_map(|f| f.manifest.as_ref().ok())
-        .any(|m| m.name == PLUGIN && aib_plugin::switched_on(m, &sw))
+    crate::plugins_page::builtin_on(home, PLUGIN)
 }
 
 fn home_now() -> Option<PathBuf> {
@@ -571,23 +562,12 @@ mod tests {
         assert!(low.is_empty(), "{low:?}");
     }
 
-    /// The switch: installed and on.
+    /// The switch: the built-in plugin, default off; on only when the switches file says so; a
+    /// switches file that does not read is off.
     #[test]
-    fn the_switch_is_the_installed_plugins() {
+    fn the_switch_is_the_built_in_plugins() {
         let h = tempfile::tempdir().unwrap();
-        assert!(!plugin_on_at(h.path()), "reason: on_without_plugin");
-        let folder = h.path().join("plugins").join(PLUGIN);
-        std::fs::create_dir_all(folder.join("bin")).unwrap();
-        let bytes = b"x";
-        let exe = aib_plugin::exe_path(&folder, &format!("bin/{PLUGIN}"), cfg!(windows));
-        std::fs::write(&exe, bytes).unwrap();
-        let file = json!({
-            "schema": aib_plugin::SCHEMA, "name": PLUGIN, "version": "0.1.0",
-            "summary": "效能與溫度", "paid": false, "default": "off",
-            "commands": [{"name": PLUGIN, "bin": format!("bin/{PLUGIN}")}],
-            "sha256": {format!("bin/{PLUGIN}"): aib_plugin::sha256_hex(bytes)},
-        });
-        std::fs::write(folder.join("aib-plugin.json"), file.to_string()).unwrap();
+        assert!(!plugin_on_at(h.path()), "reason: default_off_read_as_on");
         let sw = aib_plugin::switches_file(h.path());
         std::fs::create_dir_all(sw.parent().unwrap()).unwrap();
         std::fs::write(&sw, "{}").unwrap();
