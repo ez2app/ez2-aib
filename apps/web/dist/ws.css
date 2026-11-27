@@ -1286,6 +1286,11 @@ label.rvr{cursor:pointer}
 .cthfv{color:var(--dim);font-size:12px;padding:0 4px;border-radius:4px}.cthfv:hover,.cthfv.on{color:var(--gold)}
 .cthf{font-size:11px;color:var(--dim);padding:5px 12px}
 .cthist .empty{color:var(--dim);font-size:12.5px;padding:10px 12px}
+.atimg[data-attedit]{cursor:pointer}
+.atimg[data-attedit]:hover{outline:2px solid var(--gold)}
+.annfoot{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 12px 2px;border-top:1px solid var(--line2)}
+.annnote{flex:1 1 220px;min-width:0;font-size:12.5px}
+.annfmts{display:flex;gap:6px;align-items:center}
 .msg .who .cpy.fav{margin-left:4px}
 .msg .who .cpy.fav.on{color:var(--gold);border-color:#7a5c1c;opacity:1}
 .ek.kfav{background:var(--gold);color:#1a1205}
