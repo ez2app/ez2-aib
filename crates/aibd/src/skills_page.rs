@@ -115,7 +115,45 @@ pub fn text_ok(name: &str, text: &str) -> Result<(), &'static str> {
     if !n.starts_with(&format!("---\nname: {name}\n")) {
         return Err("front_matter");
     }
+    if !front_matter_ok(&n) {
+        return Err("front_matter");
+    }
     Ok(())
+}
+
+/// The front matter (`\n` line ends) closes with a `---` line and its description is one the
+/// AI programs read as written (f163c REVIEW-skillpage L1: a page or any caller writing an
+/// unquoted `description: a: b`, `[x`, `*x` breaks the YAML and the skill is not loaded).
+pub fn front_matter_ok(n: &str) -> bool {
+    let Some(body) = n.strip_prefix("---\n") else {
+        return false;
+    };
+    let Some(end) = body
+        .find("\n---\n")
+        .or_else(|| body.strip_suffix("\n---").map(str::len))
+    else {
+        return false;
+    };
+    let lines: Vec<&str> = body[..end].lines().collect();
+    let Some(i) = lines.iter().position(|l| l.starts_with("description:")) else {
+        return false;
+    };
+    let v = lines[i]["description:".len()..].trim();
+    if v.starts_with('>') || v.starts_with('|') {
+        // a block: at least one indented line under it
+        return lines
+            .get(i + 1)
+            .is_some_and(|l| l.starts_with(' ') && !l.trim().is_empty());
+    }
+    let quoted = |q: char| v.len() >= 2 && v.starts_with(q) && v.ends_with(q);
+    if v.starts_with('"') || v.starts_with('\'') {
+        return quoted('"') || quoted('\'');
+    }
+    let bad_start = v
+        .chars()
+        .next()
+        .is_none_or(|c| "[]{}*&!%@`,#?:|>-'\"".contains(c));
+    !bad_start && !v.contains(": ") && !v.contains(" #") && !v.ends_with(':')
 }
 
 /// The SHA-256 of `b`, lower-case hex.
@@ -783,7 +821,8 @@ async fn answer(st: &AppState, d: Done, by: &str) -> Response {
                     StatusCode::ACCEPTED,
                     Json(
                         json!({"done": false, "ticket": t, "reason": "owner_check_pending",
-                        "name": name, "sha8": sha8}),
+                        "name": name, "sha8": sha8,
+                        "shown": format!("{name} · 內文 {sha8}")}),
                     ),
                 )
                     .into_response(),
@@ -922,7 +961,30 @@ mod tests {
     #[test]
     fn a_text_starts_with_its_own_name() {
         assert_eq!(text_ok("a", &text("a", "d")), Ok(()));
-        assert_eq!(text_ok("a", "---\r\nname: a\r\n---\r\n"), Ok(()));
+        assert_eq!(
+            text_ok("a", "---\r\nname: a\r\ndescription: d\r\n---\r\n"),
+            Ok(())
+        );
+        // f163c REVIEW-skillpage L1: a description the YAML would not read as written
+        for bad in [
+            "---\nname: a\n---\n",
+            "---\nname: a\ndescription: d\n",
+            "---\nname: a\ndescription: a: b\n---\n",
+            "---\nname: a\ndescription: [x\n---\n",
+            "---\nname: a\ndescription: *x\n---\n",
+            "---\nname: a\ndescription: \"open\n---\n",
+            "---\nname: a\ndescription: x #y\n---\n",
+            "---\nname: a\ndescription:\n---\n",
+        ] {
+            assert_eq!(text_ok("a", bad), Err("front_matter"), "{bad:?}");
+        }
+        for good in [
+            "---\nname: a\ndescription: \"a: b\"\n---\n",
+            "---\nname: a\ndescription: 用 Rust 寫,不用 Python\n---\nbody",
+            "---\nname: a\ndescription: >\n  two\n  lines\n---\n",
+        ] {
+            assert_eq!(text_ok("a", good), Ok(()), "{good:?}");
+        }
         assert_eq!(text_ok("a", &text("b", "d")), Err("front_matter"));
         assert_eq!(text_ok("a", "---\nname: a\n\0"), Err("text"));
         let big = format!("{}{}", text("a", "d"), "x".repeat(MAX_TEXT));
