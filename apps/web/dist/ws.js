@@ -1559,7 +1559,7 @@
   const PLG_PERM = { 'processes.priority': '調整 AIB 行程優先級', 'files.delete.listed': '清理表內指定快取檔', 'seats.close.idle': '收起閒置 AI 席位' };
   const CLEAN_WHY = { old_version: '舊版本夾', download_cache: '下載快取', app_cache: '應用程式快取', log: '紀錄檔' };
   const plgOn = (id) => !!(S.plg && S.plg.r && Array.isArray(S.plg.r.plugins) && S.plg.r.plugins.some((p) => p && p.name === id && p.on === true && (p.runs === 'ok' || p.runs === 'builtin')));
-  const OPT_ERR = { plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對' };
+  const OPT_ERR = { plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對', trash_changed: '垃圾桶內容變了,請重新確認' };
   const optSize = (b) => { const n = Number(b) || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
   const optErr = (e) => { const rs = e && ((e.body && e.body.reason) || e.reason || e.code); return OPT_ERR[rs] || errText(e); };
   async function optOpen(kind, src) {
@@ -1616,7 +1616,7 @@
         O.msg = [lowN ? `已降優先級 ${lowN} 項` : '', colArr.length ? `已收起閒置席 ${colArr.map((x) => '@' + String((x && x.seat) || x)).join('、')}` : '', skN ? `略過 ${skN} 項` : ''].filter(Boolean).join('；') || '已完成優化';
       }
       if (typeof loadHost === 'function') loadHost();
-    } catch (e) { if (S.opt === O) { O.busy = false; O.err = optErr(e); } }
+    } catch (e) { if (S.opt === O) { O.busy = false; const rs = e && ((e.body && e.body.reason) || e.reason || e.code); O.err = optErr(e); if (rs === 'trash_changed') { try { const r = await act('clean_scan', {}); if (S.opt === O && r && r.trash) O.trash = r.trash; } catch (_) {} } } }
     render();
   }
   async function optEmptyTrash() {
@@ -1630,7 +1630,7 @@
       O.trash = { items: 0, bytes: 0, purge_days: 7 };
       O.msg = `已立刻清空垃圾桶 ${n} 項（釋放 ${optSize(freed)}）`;
       if (typeof loadHost === 'function') loadHost();
-    } catch (e) { if (S.opt === O) { O.busy = false; O.err = optErr(e); } }
+    } catch (e) { if (S.opt === O) { O.busy = false; const rs = e && ((e.body && e.body.reason) || e.reason || e.code); O.err = optErr(e); if (rs === 'trash_changed') { try { const r = await act('clean_scan', {}); if (S.opt === O && r && r.trash) O.trash = r.trash; } catch (_) {} } } }
     render();
   }
   function optHtml() {
