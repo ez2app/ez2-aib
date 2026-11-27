@@ -2971,6 +2971,7 @@
     const ids = [...new Set(workSeats().concat(Object.keys(S.wait || {})))];
     if (!ids.length) return false;
     const res = await Promise.all(ids.map((id) => loadOut(id).catch(() => false)));
+    await Promise.all(ids.map((id) => autoStopFatal(id).catch(() => null)));
     return res.some(Boolean);
   }
   const TEST_RE = /(^|[\s;&|(])(node\s+--test|npm\s+(run\s+)?test|npx\s+jest|cargo\s+test|pytest|aib\s+test)\b/;
@@ -3060,15 +3061,21 @@
     return { what, base: V ? V.at : Date.parse(T.since), run };
   }
   const median = (a) => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.floor((b.length - 1) / 2)] : 0; };
+  const FATAL_CLI_RE = /you've hit your .*limit|usage limit.*reset|quota exceeded|credit balance is too low|authentication_error|invalid_api_key|not logged in|please.*login|401 unauthorized|session_limit/i;
   function runStream(id, baseMs) {
     const se = lastSession(id), o = se && S.out && S.out[se.id || se.session_id];
     const items = o && o.items ? o.items : [];
     const lines = [], byId = new Map();
-    let buf = '', lastAt = 0, hasErr = false;
+    let buf = '', lastAt = 0, hasErr = false, fatal = '';
+    const pushLine = (item) => {
+      const prev = lines[lines.length - 1];
+      if (prev && prev.txt === item.txt && prev.cls === item.cls) return;
+      lines.push(item);
+    };
     const flushBuf = (at) => {
       const s = buf.trim(); if (!s) return;
       const last = s.split(/\n+/).map((x) => x.trim()).filter(Boolean).pop();
-      if (last) lines.push({ cls: '', txt: last.slice(0, 140), at });
+      if (last) pushLine({ cls: '', txt: last.slice(0, 140), at });
       buf = '';
     };
     const cut = (baseMs || 0) - 2000;
@@ -3080,11 +3087,23 @@
       lastAt = Math.max(lastAt, tMs);
       if (p.stream === 'stderr') {
         const s = p.line.trim();
-        if (s) { flushBuf(it.occurred_at); hasErr = true; lines.push({ cls: 'err', txt: s.slice(0, 160), at: it.occurred_at }); }
+        if (s) {
+          flushBuf(it.occurred_at); hasErr = true;
+          if (!fatal && FATAL_CLI_RE.test(s)) fatal = s.slice(0, 140);
+          pushLine({ cls: 'err', txt: s.slice(0, 160), at: it.occurred_at });
+        }
         continue;
       }
       let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; }
-      if (!j) { const s = p.line.trim(); if (s) lines.push({ cls: '', txt: s.slice(0, 140), at: it.occurred_at }); continue; }
+      if (!j) {
+        const s = p.line.trim();
+        if (s) {
+          const isF = FATAL_CLI_RE.test(s);
+          if (isF) { hasErr = true; if (!fatal) fatal = s.slice(0, 140); }
+          pushLine({ cls: isF ? 'err' : '', txt: s.slice(0, 140), at: it.occurred_at });
+        }
+        continue;
+      }
       if (j.type === 'stream_event' && j.event && j.event.delta && typeof j.event.delta.text === 'string') {
         buf += j.event.delta.text;
         continue;
@@ -3095,13 +3114,17 @@
           if (!c) continue;
           if (c.type === 'text' && typeof c.text === 'string') {
             const last = c.text.split(/\n+/).map((x) => x.trim()).filter(Boolean).pop();
-            if (last) lines.push({ cls: '', txt: last.slice(0, 140), at: it.occurred_at });
+            if (last) {
+              const isF = !!j.error || FATAL_CLI_RE.test(last);
+              if (isF) { hasErr = true; if (!fatal) fatal = last.slice(0, 140); }
+              pushLine({ cls: isF ? 'err' : '', txt: last.slice(0, 140), at: it.occurred_at });
+            }
           } else if (c.type === 'thinking' && typeof c.thinking === 'string') {
             const last = c.thinking.split(/\n+/).map((x) => x.trim()).filter(Boolean).pop();
-            if (last) lines.push({ cls: 'thk', txt: '思考: ' + last.slice(0, 130), at: it.occurred_at });
+            if (last) pushLine({ cls: 'thk', txt: '思考: ' + last.slice(0, 130), at: it.occurred_at });
           } else if (c.type === 'tool_use') {
             const item = { cls: '', txt: '▸ ' + DOING(c), at: it.occurred_at };
-            lines.push(item); if (c.id) byId.set(c.id, item);
+            pushLine(item); if (c.id) byId.set(c.id, item);
           }
         }
         continue;
@@ -3111,21 +3134,36 @@
           if (!c || c.type !== 'tool_result') continue;
           const prev = c.tool_use_id && byId.get(c.tool_use_id);
           if (prev) { prev.txt = (c.is_error ? '✕ ' : '✓ ') + prev.txt.replace(/^▸\s*/, ''); prev.cls = c.is_error ? 'err' : 'ok'; }
-          if (c.is_error) { hasErr = true; const rt = resText(c).trim().split('\n')[0]; if (rt) lines.push({ cls: 'err', txt: rt.slice(0, 150), at: it.occurred_at }); }
+          if (c.is_error) { hasErr = true; const rt = resText(c).trim().split('\n')[0]; if (rt) pushLine({ cls: 'err', txt: rt.slice(0, 150), at: it.occurred_at }); }
         }
         continue;
       }
       if (j.error || (j.is_error && j.result)) {
         hasErr = true;
-        const em = (j.error && j.error.message) || j.result || j.message || p.line;
-        lines.push({ cls: 'err', txt: String(em).slice(0, 160), at: it.occurred_at });
-      } else if (/limit|401|unauth|rate_limit/i.test(p.line) && j.type !== 'rate_limit_event') {
-        hasErr = true;
-        lines.push({ cls: 'err', txt: p.line.slice(0, 150), at: it.occurred_at });
+        const em = String((j.error && j.error.message) || j.result || j.message || p.line).slice(0, 160);
+        if (!fatal && FATAL_CLI_RE.test(em)) fatal = em;
+        pushLine({ cls: 'err', txt: em, at: it.occurred_at });
+      } else if (FATAL_CLI_RE.test(p.line) && j.type !== 'rate_limit_event') {
+        hasErr = true; if (!fatal) fatal = p.line.slice(0, 140);
+        pushLine({ cls: 'err', txt: p.line.slice(0, 150), at: it.occurred_at });
       }
     }
     flushBuf('');
-    return { lines: lines.slice(-3), lastAt, hasErr };
+    return { lines: lines.slice(-3), lastAt, hasErr, fatal };
+  }
+  async function autoStopFatal(seatId) {
+    const P = waitPhase(seatId); if (!P) return;
+    const se = lastSession(seatId), sid = se && (se.id || se.session_id);
+    if (!sid || !(se.state === 'running' || se.state === 'pending')) return;
+    S.autoStopped = S.autoStopped || {};
+    if (S.autoStopped[sid]) return;
+    const strm = runStream(seatId, P.base);
+    if (!strm.fatal) return;
+    S.autoStopped[sid] = strm.fatal;
+    delete S.wait[seatId];
+    const s = seatById(seatId) || { seat_id: seatId, provider: 'claude' };
+    say('偵測到錯誤自動停止 @' + seatShort(s) + '：' + strm.fatal, 'err');
+    try { await act('session_stop', { session_id: sid }); } catch (e) {}
   }
   function waitRow(id, shared) {
     const P = waitPhase(id); if (!P) return null;
@@ -3139,9 +3177,10 @@
     const fresh = outAge >= 0
       ? `<span class="runl-fresh ${outAge <= 15 ? 'live' : outAge >= 45 ? 'warn' : ''}">${outAge <= 2 ? '剛剛有輸出' : outAge + ' 秒前有輸出'}</span>`
       : (el >= 25000 ? '<span class="runl-fresh warn">尚無輸出</span>' : '');
-    const head = stl && stl.none ? stallHtml(id, stl) : `<span class="spn"></span> ${esc(P.what)} · <b data-since="${esc(iso)}">${esc(durS(el))}</b>${fresh}${usual}${stl ? ' ' + stallHtml(id, stl) : ''}`;
     const se = lastSession(id), sid = se && (se.id || se.session_id);
-    const stop = sid && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="k wstop" data-stop="${esc(sid)}">${S.stopArm === sid ? '再按一次停止' : '先停手'}</button>` : '';
+    const auto = sid && S.autoStopped && S.autoStopped[sid];
+    const head = auto ? `<span class="stn">偵測到錯誤，已自動停止</span>` : stl && stl.none ? stallHtml(id, stl) : `<span class="spn"></span> ${esc(P.what)} · <b data-since="${esc(iso)}">${esc(durS(el))}</b>${fresh}${usual}${stl ? ' ' + stallHtml(id, stl) : ''}`;
+    const stop = !auto && sid && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="k wstop" data-stop="${esc(sid)}">${S.stopArm === sid ? '再按一次停止' : '先停手'}</button>` : '';
     const cli = strm.lines.length ? `<div class="runl-cli${strm.hasErr ? ' has-err' : ''}">${strm.lines.map((ln) => `<div class="runl-ln ${ln.cls}">${esc(ln.txt)}</div>`).join('')}</div>` : '';
     return { t: shared ? '\uffff' + id : '\uffff', run: true, h: `<div class="msg runl${stl && stl.none ? ' stall' : ''}" data-stall="${stl ? (stl.none ? 'none' : 'quiet') : ''}"><div class="who">${logo(s, 'sm')}</div><div class="body">${head}</div>${stop}${shared ? `<button type="button" class="wsum" data-openseat="${esc(id)}"><b>看這一席 ›</b></button>` : ''}${cli}</div>` };
   }
