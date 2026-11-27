@@ -294,7 +294,7 @@ fn selfcheck(json: bool) -> ExitCode {
         std::env::var("AIBD_PAIRING").ok().as_deref(),
         cfg!(windows),
     ));
-    rows.extend(aibd::selfcheck::web_live_row(aibd::static_files::WEB_LIVE));
+    rows.push(aibd::selfcheck::web_live_row(aibd::static_files::WEB_LIVE));
     if json {
         println!("{}", aibd::selfcheck::render_json(&rows));
     } else {

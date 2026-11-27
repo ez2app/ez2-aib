@@ -9,9 +9,15 @@ python3 -I scripts/knife.py crates/aibd/src/static_files.rs \
   'pub const WEB_LIVE: bool = false; // knife' \
   --expect-fail web_live_build_says_so \
   -- cargo test -p aibd --locked --features web-live --lib web_live_build_says_so
-# WL3: the selfcheck row never written ⇒ the release smoke's grep finds nothing
+# WL3: the row's web_live note never written ⇒ the release smoke cannot read it
 python3 -I scripts/knife.py crates/aibd/src/selfcheck.rs \
-  '    on.then(|| {' \
-  '    (on && false).then(|| { // knife' \
-  --expect-fail web_live_row_only_in_a_dev_build \
-  -- cargo test -p aibd --locked --lib web_live_row_only_in_a_dev_build
+  '    row.notes.push(("web_live", on.to_string()));' \
+  '    // knife' \
+  --expect-fail web_live_row_says_true_or_false \
+  -- cargo test -p aibd --locked --lib web_live_row_says_true_or_false
+# WL4: the constant hard-coded true ⇒ every build would say web_live true (a normal build goes red)
+python3 -I scripts/knife.py crates/aibd/src/static_files.rs \
+  'pub const WEB_LIVE: bool = cfg!(feature = "web-live");' \
+  'pub const WEB_LIVE: bool = true; // knife' \
+  --expect-fail a_normal_build_is_not_web_live \
+  -- cargo test -p aibd --locked --lib a_normal_build_is_not_web_live

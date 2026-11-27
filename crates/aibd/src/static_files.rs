@@ -331,6 +331,10 @@ pub fn live_root() -> Option<std::path::PathBuf> {
         Some(v) if !v.is_empty() => v.into(),
         _ => {
             let data = USER_DIR.get()?.parent()?.join("web-live");
+            // 3e53b N1: the pointer itself is a plain file, not a link
+            if !std::fs::symlink_metadata(&data).ok()?.file_type().is_file() {
+                return None;
+            }
             let line = std::fs::read_to_string(data).ok()?;
             let line = line.trim();
             if line.is_empty() {
@@ -618,6 +622,5 @@ mod web_live_tests {
     #[test]
     fn web_live_build_says_so() {
         assert!(super::WEB_LIVE);
-        assert!(crate::selfcheck::web_live_row(super::WEB_LIVE).is_some());
     }
 }
