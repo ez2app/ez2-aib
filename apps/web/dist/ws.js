@@ -3524,7 +3524,9 @@
   }
   // ---------- 對話工具:📸 截圖 + 標註 / 🎨 取色 / ↑ 送出紀錄 / ☆ 收藏(519d0 SPEC-web-capture-history-fav r0,Andy 13:0x;頁面提案 IFACE-chat-tools-page-1a93b-1121,aibd 實際形狀 a9136 IFACE-chat-tools-aibd-a9136-1121 r1:讀寫都是 act)----------
   // 存放都在 aibd(換電腦、換瀏覽器都在);aibd 還沒有對應 act ⇒ 只在本頁有效(不寫瀏覽器儲存),工具列寫一句
-  const CT = { att: [], hist: null, histOpen: false, histSel: 0, favs: null, favOpen: false, favQ: '', favConf: null, favNew: '', favEditIdx: -1, favEditTxt: '', favEditTag: '', colors: [], pick: null, note: '' };
+  const CT = { att: [], hist: null, histOpen: false, histSel: 0, favs: null, favOpen: false, favQ: '', favConf: null, favNew: '', favNewTag: '', favEditIdx: -1, favEditTxt: '', favEditTag: '', favCat: 'all', favCats: ['常用指令', '對話筆記'], favCatMgr: false, favCatNew: '', favCatEdit: '', favCatEditVal: '', favCatConf: '', colors: [], pick: null, note: '' };
+  const saveFavCats = () => {};
+  const allFavCats = () => { const s = new Set(CT.favCats || []); for (const f of CT.favs || []) if (f && f.tag) s.add(String(f.tag).trim()); return [...s].filter(Boolean); };
   const SECRETISH = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|[A-Za-z0-9+/_-]{40,})/;
   const ctHas = (t) => hasAct(t) === true;
   // ebab8 11:56(客戶 Windows 截圖):黃字印了內部介面名 ⇒ 白話、灰字、四語;截圖那件不寫在這裡(按了會說怎麼用系統截圖貼上)
@@ -3594,20 +3596,32 @@
     if (ctHas('fav_add') && sid && !/^human:/.test(sid) && m.ref.message_id) act('fav_add', { message_id: String(m.ref.message_id), seat_id: sid, text: m.text.slice(0, 65536) }).then((r) => { if (r && r.fav_id) nf.id = r.fav_id; }).catch((e) => say(errText(e), 'err'));
     render();
   }
-  const favList = () => { const q = CT.favQ.trim().toLowerCase(); return (CT.favs || []).filter((f) => !q || (f.text + ' ' + (f.tag || '') + ' ' + f.from).toLowerCase().includes(q)); };
+  const favList = () => {
+    const q = CT.favQ.trim().toLowerCase(), cat = CT.favCat || 'all';
+    return (CT.favs || []).filter((f) => {
+      if (cat === '__none__' && f.tag) return false;
+      if (cat !== 'all' && cat !== '__none__' && f.tag !== cat) return false;
+      return !q || (f.text + ' ' + (f.tag || '') + ' ' + f.from).toLowerCase().includes(q);
+    });
+  };
   function ctFavHtml() {
     if (!CT.favOpen) return '';
-    const L = favList();
+    const all = CT.favs || [], cats = allFavCats(), L = favList();
+    const catOpts = (cur) => `<option value=""${!cur ? ' selected' : ''}>未分類</option>` + cats.map((c) => `<option value="${esc(c)}"${cur === c ? ' selected' : ''}>${esc(c)}</option>`).join('');
+    const tabs = `<div class="fvtabs"><button type="button" class="fvtab${CT.favCat === 'all' ? ' on' : ''}" data-fvcat="all">全部 (${all.length})</button>${cats.map((c) => `<button type="button" class="fvtab${CT.favCat === c ? ' on' : ''}" data-fvcat="${esc(c)}">${esc(c)} (${all.filter((f) => f.tag === c).length})</button>`).join('')}<button type="button" class="fvtab${CT.favCat === '__none__' ? ' on' : ''}" data-fvcat="__none__">未分類 (${all.filter((f) => !f.tag).length})</button><button type="button" class="fvtab mgr${CT.favCatMgr ? ' on' : ''}" data-fvcmgr="1">⚙ 管理分類</button></div>`;
+    const catConf = CT.favCatConf ? `<div class="fvconf"><div class="fvconf-t">確定要刪除「${esc(CT.favCatConf)}」分類嗎？</div><div class="fvconf-p">該分類底下的收藏會保留並移至「未分類」</div><div class="fvconf-b"><button type="button" class="k sm2" data-fvcdelno="1">先不要</button><button type="button" class="go sm2" data-fvcdelyes="1">確定刪除</button></div></div>` : '';
+    const mgr = CT.favCatMgr ? `<div class="fvcmgr"><div class="fvcmgr-add"><input class="apq" data-fvcnew placeholder="新增分類名稱…" value="${esc(CT.favCatNew || '')}"><button type="button" class="go sm2" data-fvcadd="1">新增</button></div>${catConf}${cats.map((c) => CT.favCatEdit === c ? `<div class="fvcrow"><input class="apq" data-fvcedinp value="${esc(CT.favCatEditVal || '')}"><button type="button" class="k sm2" data-fvcedx="1">取消</button><button type="button" class="go sm2" data-fvcedsave="1">儲存</button></div>` : `<div class="fvcrow"><span>${esc(c)}</span><button type="button" class="k sm2" data-fvcedit="${esc(c)}">✏️ 改名</button><button type="button" class="k sm2" data-fvcdel="${esc(c)}">✕ 刪除</button></div>`).join('')}</div>` : '';
     const conf = CT.favConf ? `<div class="fvconf"><div class="fvconf-t">${CT.favConf.kind === 'del' ? '確定要取消這則收藏嗎？' : `確定要將這則收藏${CT.favConf.dir < 0 ? '上移' : '下移'}一位嗎？`}</div><div class="fvconf-p">${esc(String(CT.favConf.text || '').replace(/\s+/g, ' ').slice(0, 80))}</div><div class="fvconf-b"><button type="button" class="k sm2" data-fvconfno="1">先不要</button><button type="button" class="go sm2" data-fvconfyes="1">${CT.favConf.kind === 'del' ? '確定取消' : '確定移動'}</button></div></div>` : '';
-    const addBox = `<div class="fvadd"><textarea class="inp fvnew-inp" data-fvnewinp rows="2" placeholder="貼上常用指令或文字，直接存入收藏…">${esc(CT.favNew || '')}</textarea><button type="button" class="go sm2" data-fvadd="1">存入</button></div>`;
+    const curTag = CT.favNewTag !== undefined && CT.favNewTag !== '' ? CT.favNewTag : (CT.favCat !== 'all' && CT.favCat !== '__none__' ? CT.favCat : '');
+    const addBox = `<div class="fvadd"><textarea class="inp fvnew-inp" data-fvnewinp rows="2" placeholder="貼上常用指令或文字，直接存入收藏…">${esc(CT.favNew || '')}</textarea><div class="fvadd-r"><select class="fvsel" data-fvnewcat>${catOpts(curTag)}</select><button type="button" class="go sm2" data-fvadd="1">存入</button></div></div>`;
     const rows = L.slice(0, 50).map((f, i) => {
       if (CT.favEditIdx === i) {
-        return `<div class="fvr"><textarea class="inp fved-inp" data-fvedinp rows="3">${esc(CT.favEditTxt || '')}</textarea><input class="apq fved-tag" data-fvedtag placeholder="標籤（選填）" value="${esc(CT.favEditTag || '')}"><div class="fvb"><button type="button" class="k sm2" data-fvedx="1">取消</button><button type="button" class="go sm2" data-fvedsave="1">儲存</button></div></div>`;
+        return `<div class="fvr"><textarea class="inp fved-inp" data-fvedinp rows="3">${esc(CT.favEditTxt || '')}</textarea><select class="fvsel fved-tag" data-fvedtag>${catOpts(CT.favEditTag)}</select><div class="fvb"><button type="button" class="k sm2" data-fvedx="1">取消</button><button type="button" class="go sm2" data-fvedsave="1">儲存</button></div></div>`;
       }
       const hasJump = !!(f.ref && f.ref.message_id);
       return `<div class="fvr"><div class="fvm"><b>${esc(f.from ? f.from.replace(/^seat:/, '@').replace(/^human:.*/, '你') : '')}</b>${esc(hhmm(f.at))}${f.tag ? ' · ' + esc(f.tag) : ''}</div><div class="fvt" title="${esc(f.text)}">${esc(String(f.text).slice(0, 160))}</div><div class="fvb"><button type="button" class="k sm2" data-fvput="${i}">貼回輸入框</button>${hasJump ? `<button type="button" class="k sm2" data-fvjump="${i}">跳到原對話</button>` : ''}<button type="button" class="k sm2" data-fvedit="${i}">✏️ 編輯</button><button type="button" class="k sm2" data-fvmv="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑ 上移</button><button type="button" class="k sm2" data-fvmv="${i}:1" ${i >= L.length - 1 ? 'disabled' : ''}>↓ 下移</button><button type="button" class="k sm2" data-fvdel="${i}">☆ 取消</button></div></div>`;
     }).join('');
-    return `<div class="cthist ctfavpop" data-ctfavbox><div class="cthh"><b>收藏</b> ${(CT.favs || []).length} 則 · Esc 關<button type="button" class="k sm2" data-ct="fav">收起</button></div>${conf}${addBox}<input class="apq fvq" data-fvq type="search" placeholder="搜尋收藏…" value="${esc(CT.favQ)}">${rows || '<div class="empty">還沒有收藏;可在上方貼入指令，或點對話右上的 ☆</div>'}<div class="cthf">${ctHas('fav_add') ? '收藏存在 AIB,換電腦、換瀏覽器都在' : 'AIB 還沒有收藏:只在這一頁有效'}</div></div>`;
+    return `<div class="cthist ctfavpop" data-ctfavbox><div class="cthh"><b>收藏</b> ${all.length} 則 · Esc 關<button type="button" class="k sm2" data-ct="fav">收起</button></div>${tabs}${mgr}${conf}${addBox}<input class="apq fvq" data-fvq type="search" placeholder="搜尋收藏…" value="${esc(CT.favQ)}">${rows || '<div class="empty">此分類還沒有收藏;可在上方貼入指令，或點對話右上的 ☆</div>'}<div class="cthf">${ctHas('fav_add') ? '收藏存在 AIB,換電腦、換瀏覽器都在' : 'AIB 還沒有收藏:只在這一頁有效'}</div></div>`;
   }
   function favBox() { return ''; }
   // ---- 取色 ----
@@ -8070,12 +8084,43 @@
       }
       return render();
     }
+    const fvcat = x.closest('[data-fvcat]'); if (fvcat) { CT.favCat = fvcat.dataset.fvcat; CT.favEditIdx = -1; CT.favNewTag = (CT.favCat !== 'all' && CT.favCat !== '__none__') ? CT.favCat : ''; return render(); }
+    if (x.closest('[data-fvcmgr]')) { CT.favCatMgr = !CT.favCatMgr; CT.favCatEdit = ''; CT.favCatConf = ''; return render(); }
+    if (x.closest('[data-fvcadd]')) {
+      const nm = String(CT.favCatNew || '').trim();
+      if (!nm || nm === 'all' || nm === '__none__') return say('請輸入有效的分類名稱', 'err');
+      if (!allFavCats().includes(nm)) { CT.favCats.push(nm); saveFavCats(); }
+      CT.favCatNew = ''; CT.favCat = nm; CT.favNewTag = nm; return render();
+    }
+    const fvce = x.closest('[data-fvcedit]'); if (fvce) { CT.favCatEdit = fvce.dataset.fvcedit; CT.favCatEditVal = CT.favCatEdit; return render(); }
+    if (x.closest('[data-fvcedx]')) { CT.favCatEdit = ''; return render(); }
+    if (x.closest('[data-fvcedsave]')) {
+      const oldN = CT.favCatEdit, newN = String(CT.favCatEditVal || '').trim();
+      if (!newN || newN === 'all' || newN === '__none__') return say('分類名稱不能為空', 'err');
+      CT.favCats = allFavCats().map((c) => c === oldN ? newN : c);
+      CT.favCats = [...new Set(CT.favCats)]; saveFavCats();
+      for (const f of CT.favs || []) if (f.tag === oldN) f.tag = newN;
+      if (CT.favCat === oldN) CT.favCat = newN;
+      if (CT.favNewTag === oldN) CT.favNewTag = newN;
+      CT.favCatEdit = ''; return render();
+    }
+    const fvcd = x.closest('[data-fvcdel]'); if (fvcd) { CT.favCatConf = fvcd.dataset.fvcdel; return render(); }
+    if (x.closest('[data-fvcdelno]')) { CT.favCatConf = ''; return render(); }
+    if (x.closest('[data-fvcdelyes]')) {
+      const delN = CT.favCatConf; CT.favCatConf = '';
+      CT.favCats = allFavCats().filter((c) => c !== delN); saveFavCats();
+      for (const f of CT.favs || []) if (f.tag === delN) f.tag = '';
+      if (CT.favCat === delN) CT.favCat = 'all';
+      if (CT.favNewTag === delN) CT.favNewTag = '';
+      return render();
+    }
     if (x.closest('[data-fvadd]')) {
       const txt = String(CT.favNew || '').trim();
       if (!txt) return say('請先貼上或輸入要收藏的指令或文字', 'err');
       if (SECRETISH.test(txt)) return say('看起來含密碼或權杖,不收藏', 'err');
+      const tag = String(CT.favNewTag || (CT.favCat !== 'all' && CT.favCat !== '__none__' ? CT.favCat : '')).trim();
       CT.favs = CT.favs || [];
-      CT.favs.unshift({ id: '', key: 'custom:' + Date.now(), text: txt, from: 'human:', at: new Date().toISOString(), ref: {}, tag: '' });
+      CT.favs.unshift({ id: '', key: 'custom:' + Date.now(), text: txt, from: 'human:', at: new Date().toISOString(), ref: {}, tag });
       CT.favNew = '';
       return render();
     }
@@ -8176,6 +8221,9 @@
     if (e.target.dataset && 'drvwhy' in e.target.dataset) { DRV.why = e.target.value; return; }
     if (e.target.dataset && 'fvq' in e.target.dataset) { CT.favQ = e.target.value; const box = e.target.closest('.ctfavpop'); if (box) { const tmp = document.createElement('div'); tmp.innerHTML = ctFavHtml(); const nb = tmp.firstElementChild; for (const n of [...box.querySelectorAll('.fvr,.empty')]) n.remove(); const tail = box.querySelector('.cthf'); for (const n of [...nb.querySelectorAll('.fvr,.empty')]) box.insertBefore(n, tail); } return; }
     if (e.target.dataset && 'fvnewinp' in e.target.dataset) { CT.favNew = e.target.value; return; }
+    if (e.target.dataset && 'fvnewcat' in e.target.dataset) { CT.favNewTag = e.target.value; return; }
+    if (e.target.dataset && 'fvcnew' in e.target.dataset) { CT.favCatNew = e.target.value; return; }
+    if (e.target.dataset && 'fvcedinp' in e.target.dataset) { CT.favCatEditVal = e.target.value; return; }
     if (e.target.dataset && 'fvedinp' in e.target.dataset) { CT.favEditTxt = e.target.value; return; }
     if (e.target.dataset && 'fvedtag' in e.target.dataset) { CT.favEditTag = e.target.value; return; }
     if (e.target.dataset && 'ghnum' in e.target.dataset) { const G = (S.gh = S.gh || {}), q = e.target.value.trim(); G.num = q; for (const r of document.querySelectorAll('[data-ghpick]')) r.hidden = !!q && r.dataset.ghpick.indexOf(q) !== 0; return; } // 打字即篩(不重畫,焦點不跳)

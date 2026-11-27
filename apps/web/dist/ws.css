@@ -1301,7 +1301,18 @@ label.rvr{cursor:pointer}
 .fvconf-b{display:flex;gap:8px;justify-content:flex-end}
 .fvadd{display:flex;gap:6px;align-items:flex-end;padding:8px 12px 2px}
 .fvadd .fvnew-inp,.fvr .fved-inp{flex:1;min-width:0;min-height:42px;font-size:12.5px;padding:6px 8px;resize:vertical}
+.fvadd-r{display:flex;flex-direction:column;gap:4px;align-items:stretch}
+.fvsel{font-size:12px;padding:4px 6px;border-radius:6px;border:1px solid var(--line2);background:var(--bg);color:var(--text)}
 .fvr .fved-tag{margin-top:5px;width:100%;box-sizing:border-box;font-size:12px}
+.fvtabs{display:flex;gap:5px;flex-wrap:wrap;align-items:center;padding:6px 12px 2px}
+.fvtab{font:inherit;font-size:11.5px;padding:3px 9px;border-radius:999px;border:1px solid var(--line2);background:var(--bg);color:var(--dim);cursor:pointer}
+.fvtab:hover{border-color:var(--gold);color:var(--text)}
+.fvtab.on{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 18%,var(--bg));color:var(--gold2);font-weight:600}
+.fvtab.mgr{margin-left:auto}
+.fvcmgr{margin:6px 12px;padding:8px 10px;border:1px solid var(--line2);border-radius:9px;background:var(--bg);display:flex;flex-direction:column;gap:6px}
+.fvcmgr-add,.fvcrow{display:flex;gap:6px;align-items:center}
+.fvcmgr-add .apq,.fvcrow .apq{flex:1;min-width:0;font-size:12px;padding:4px 8px}
+.fvcrow span{flex:1;min-width:0;font-size:12.5px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fvm{color:var(--dim);font-size:11px;display:flex;gap:6px}.fvm b{color:var(--gold);font-weight:500}
 .fvt{margin-top:2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .fvb{margin-top:4px;display:flex;gap:4px;flex-wrap:wrap}
