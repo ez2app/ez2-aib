@@ -1021,9 +1021,12 @@ label.rvr{cursor:pointer}
 .msg.tkr .k{font-size:11px;padding:1px 8px}
 /* 頂端「等你決定」(1a93b,519d0 ORDER-fastest-1120 第 5 條) */
 .dqbox{margin:0 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 10px}
+.dqbox.fold{padding:6px 10px}
 .dqbox.has{border:2px solid var(--gold)}
-.dqt{display:flex;align-items:center;gap:8px;background:none;border:0;color:var(--text);font:inherit;cursor:pointer;padding:2px 0}
-.dqt b{color:var(--gold2);font-size:15px}
+.dqt{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;color:var(--text);font:inherit;cursor:pointer;padding:2px 0;text-align:left}
+.dqt b{color:var(--gold2);font-size:15px;white-space:nowrap}
+.dqt .dqs{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dqt .dqarr{margin-left:auto;color:var(--mute);font-size:12px}
 .dqn{background:var(--gold);color:var(--gold-ink);border-radius:999px;padding:0 8px;font-weight:700;font-size:13px}
 .dqbox:not(.has) .dqn{background:var(--line2);color:var(--dim)}
 .dqp{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0;font-size:12px}

@@ -2351,7 +2351,8 @@
     const now = Date.now(), T = heatScore(now);
     const next = heatOrder(T, now);
     if (next.join() !== HEAT.order.join()) { HEAT.order = next; HEAT.at = now; }
-    if (!HEAT.el) { HEAT.el = document.createElement('div'); HEAT.el.className = 'heatl'; HEAT.el.style.height = HEAT_N * HEAT_H + 'px'; }
+    if (!HEAT.el) { HEAT.el = document.createElement('div'); HEAT.el.className = 'heatl'; }
+    HEAT.el.style.height = Math.max(1, Math.min(HEAT_N, HEAT.order.length)) * HEAT_H + 'px';
     const box = HEAT.el, max = Math.max(1, ...HEAT.order.map((k) => (T[k] ? T[k].h : 0)));
     box.classList.toggle('gray', HEAT.gray);
     for (const k of Object.keys(HEAT.rows)) if (!HEAT.order.includes(k)) {
@@ -2553,13 +2554,17 @@
     // 這裡列的是 andy: 卡,右欄另有的(席開的卡、要指紋的建議…)寫一行帶過去
     const all = Math.max(n, evCount(1, evByCls())), rest = all - n;
     if (!all && !S.dqDone.length && !prog && !present().length) return '';
-    const open = S.dqOpen !== false;
+    const open = S.dqOpen === true;
+    const act = L.filter((x) => x.tag === '決定' || x.tag === '出手').length;
+    const P = present(); let busyN = 0, idleN = 0;
+    for (const s0 of P) { const n0 = nowOf(s0.seat_id), st = stallOf(s0.seat_id); if (st && st.none) continue; if (n0 && (n0.state === 'busy' || n0.state === 'reply' || n0.state === 'decide')) busyN++; else idleN++; }
+    const sum = open ? '' : `<span class="dqs">出手 ${act} · ${busyN} 在做 / ${idleN} 閒</span>`;
     const shown = S.dqMore ? L : L.slice(0, DQ_SHOW);
     const more = n > DQ_SHOW ? `<button type="button" class="more" data-dqmore="1">${S.dqMore ? '收回 ▴' : '還有 ' + (n - DQ_SHOW) + ' 則 ▾'}</button>` : '';
     const done = S.dqDone.length ? `<button type="button" class="more past" data-dqdone="1">已答 ${S.dqDone.length} 則${S.dqDoneOpen ? ' ▴' : ' ▾'}</button>${S.dqDoneOpen ? `<div class="dqdl">${S.dqDone.map((y) => `<div class="dqd"><span class="et" title="${esc(y.text)}">${esc(y.text)}</span><span class="dqda">→ ${esc(y.answer)}</span><span class="ew">${esc(ago(y.at))}</span></div>`).join('')}</div>` : ''}` : '';
     const restRow = rest > 0 ? `<button type="button" class="more" data-evtab="1">另有 ${rest} 則在下方「待人決策」</button>` : '';
     const body = open ? (n ? shown.map(dqRow).join('') + more : rest ? '' : '<div class="empty">現在沒有等你決定的</div>') + restRow + done : '';
-    return `<div class="dqbox ${all ? 'has' : ''}" data-dqbox="1">${top3(L)}<button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${open ? '▴' : '▾'}</button>${prog}${body}</div>`;
+    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1">${open ? top3(L) : ''}<button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${open ? '▴' : '▾'}</span></button>${open ? prog + body : ''}</div>`;
   }
 
   // ---------- 中:標題與七站 ----------
@@ -7432,7 +7437,7 @@
     const trb = x.closest('[data-trust],[data-untrust]'); if (trb) { trb.disabled = true; return trb.dataset.trust ? seatTrust(trb.dataset.trust, true) : seatTrust(trb.dataset.untrust, false); }
     const rsb = x.closest('[data-resend]'); if (rsb) { rsb.disabled = true; return resend(rsb.dataset.resend); }
     // 頂端「等你決定」:收合 / 看更多 / 已答
-    if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen === false; return render(); }
+    if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }
     if (x.closest('[data-dqmore]')) { S.dqMore = !S.dqMore; return render(); }
     if (x.closest('[data-dqdone]')) { S.dqDoneOpen = !S.dqDoneOpen; return render(); }
     const up = x.closest('[data-pvup]'); if (up) { e.stopPropagation(); return upOpen(up.dataset.pvup); }
