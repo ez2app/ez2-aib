@@ -1312,7 +1312,7 @@
   const SK_MAX = 256 * 1024;
   const SK_SAVE = '存(要本人驗證)';
   // c2f0b 3df519ceeb 的 reason(同 repos:未核准是 owner_check_not_approved,由 errText 說)
-  const SK_ERR = { skills_built_in_page_only: '只有這台 AIB 的內建頁能改技能', name: '名字只能用小寫英文、數字與 -,不能用系統保留名', text: '內文有不能存的字元(要是 UTF-8、不能有空字元)', front_matter: '全文開頭要是 ---,下一行 name: 名字', too_big: '內文超過 256 KB',
+  const SK_ERR = { skills_built_in_page_only: '只有這台 AIB 的內建頁能改技能', page_only: '只有這台 AIB 的內建頁能改技能', name: '名字只能用小寫英文、數字與 -,不能用系統保留名', text: '內文有不能存的字元(要是 UTF-8、不能有空字元)', front_matter: '開頭要是 ---、name: 名字;description 要加引號(冒號、# 或 [ * 開頭會讓 AI 讀不到這個技能)', too_big: '內文超過 256 KB',
     base_sha_needed: '這份技能已經有內容,要先打開最新版再改', changed: '別人剛改過這份技能,關掉重新打開再改', exists: '已經有同名的技能或東西,沒有蓋掉', local_copy: '這是舊的本機副本(不是連結),這頁不動它', not_ours: '那個位置不是 AIB 建的連結,沒有動它',
     root_is_link: '技能資料夾本身是連結,為了安全不寫', no_skill: '沒有這個技能(可能剛被刪掉),重新讀清單', not_a_folder: '那個位置不是一般資料夾,沒有動它', ticket: '這次驗證單過期或用過了,再按一次', provider: '這一版只能開關 Claude 的技能', bin_move: '搬到垃圾桶失敗,沒有刪' };
   const skErr = (e) => { const rc = e && ((e.body && e.body.reason) || e.reason || e.code); return SK_ERR[rc] || (e && e.status === 409 ? '別人剛改過這份技能,或名字已經有人用;重新讀再試' : errText(e)); };

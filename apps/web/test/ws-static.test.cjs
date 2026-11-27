@@ -2827,6 +2827,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(c.S.sk.msg === '已刪;Claude 那邊不是 AIB 建的連結,沒動它', 'reason: sk_delete_link_result ' + c.S.sk.msg);
     c.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 409, body: { reason: 'changed' } }); }; await c.skWrite('skill_toggle', { name: 'data-clean', provider: 'claude', on: true }, 'x');
     ok(/別人剛改過這份技能,關掉重新打開再改/.test(c.S.sk.msg), 'reason: sk_reason_words ' + c.S.sk.msg);
+    for (const [rc, w] of [['page_only', '只有這台 AIB 的內建頁'], ['skills_built_in_page_only', '只有這台 AIB 的內建頁'], ['front_matter', 'description 要加引號']]) { c.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 400, body: { reason: rc } }); }; await c.skWrite('skill_toggle', { name: 'data-clean', provider: 'claude', on: true }, 'x'); ok(c.S.sk.msg.includes(w), 'reason: sk_reason_words ' + rc + ' ' + c.S.sk.msg); }
   })());
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.skform textarea\{[^}]*monospace/.test(css) && /\.skrow \.skb\{/.test(css), 'reason: sk_css_missing');

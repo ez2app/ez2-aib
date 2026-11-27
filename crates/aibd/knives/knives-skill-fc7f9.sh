@@ -77,3 +77,7 @@ k 'changed: '\''別人剛改過這份技能,關掉重新打開再改'\'',' 'chan
 k 'K.state === '\''no_folder'\'' && !L.length ?' 'false ?'
 # SK33 刪除卡沒 8 碼
 k '['\''內文 sha256 前 8'\'', String((first && first.sha8) || '\'''\''), true], ['\'''\'', '\''搬到共用倉外' '['\'''\'', '\''搬到共用倉外'
+# SK34 舊碼 page_only 沒白話
+k '能改技能'\'', page_only: '\''只有' '能改技能'\'', page_onlyx: '\''只有'
+# SK35 front_matter 沒說要加引號
+k 'description 要加引號(冒號、# 或 [ * 開頭會讓 AI 讀不到這個技能)'\''' ''\'''
