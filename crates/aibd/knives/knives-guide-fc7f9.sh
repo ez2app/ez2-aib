@@ -92,7 +92,7 @@ k 'host_handoff: '\''파트너에게 관리 맡기기'\'', site_first: '\''첫 �
 # GD38 剛走完的那一句沒放進面板
 k '<div class="apsrc">${esc(apSrc())}</div>${guideTourLine()}' '<div class="apsrc">${esc(apSrc())}</div>'
 # GD39 左欄專案卡沒有內建專案
-k '<b>專案</b><small>唯讀</small></div>${guideHtml()}<div class="treebox">' '<b>專案</b><small>唯讀</small></div><div class="treebox">'
+k '<b>專案</b><small>唯讀</small></div>${guideHtml()}${fold' '<b>專案</b><small>唯讀</small></div>${fold'
 # GD40 一顆鈕沒標要本人確認
 k '    start_claude: { hello: true, to:' '    start_claude: { to:'
 # GD41 連不上 AIB / 讀取出錯時遮罩還蓋著

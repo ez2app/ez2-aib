@@ -15,10 +15,10 @@ ks() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   -- cargo test -p aibd --locked --test page_saved_blocks the_page_draws_savings_and_plugins_only_from_what_it_was_told; }
 # SL1 等你決定預設又攤開
 k 'const open = S.dqOpen === true;' 'const open = S.dqOpen !== false;'
-# SL2 沒有件數仍出一條
-k '    if (!all) return '\'''\'';' '    if (false) return '\'''\'';'
-# SL3 收起那條不寫最舊多久
-k '${oldest ? `<span class="dqo">${esc(oldest)}</span>` : '\'''\''}' ''
+# SL2 沒有件數也沒有席仍出一格
+k 'if (!all && !S.dqDone.length && !prog && !present().length) return '\'''\'';' 'if (false) return '\'''\'';'
+# SL3 收起那行在做 / 閒數字對調
+k '${busyN} 在做 / ${idleN} 閒' '${idleN} 在做 / ${busyN} 閒'
 # SL4 每件又帶輸入框(不用按回答)
 k '    if (S.dqAns === x.card) return dqFull(x);' '    return dqFull(x);'
 # SL5 知道類也出回答鈕
@@ -29,10 +29,6 @@ k '${later}<button type="button" class="k" data-dqans="">收起</button></div></
 k '  const DQ_SHOW = 8;' '  const DQ_SHOW = 3;'
 # SL8 展開鈕沒接上
 k 'if (x.closest('\''[data-dqtoggle]'\'')) { S.dqOpen = S.dqOpen !== true; return render(); }' 'if (x.closest('\''[data-dqtoggle]'\'')) { S.dqOpen = S.dqOpen === false; return render(); }'
-# SL9 最舊時間取成最新那件
-k 'Number.isFinite(v) && (m == null || v < m) ? v : m;' 'Number.isFinite(v) && (m == null || v > m) ? v : m;'
-# SL10 收起那條不是 40px
-kc '.dqbox.dqslim{padding:0 12px;min-height:40px;' '.dqbox.dqslim{padding:0 12px;'
 # SL11 一行題目不截斷
 kc '.dq1 .dqq1{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' '.dq1 .dqq1{flex:1;min-width:0;'
 # TS1 按過加的開發機又自動攤開整張清單
@@ -66,9 +62,9 @@ ks "<span class=\"hv \${nBad || nStuck || T.r.switches_readable === false ? 'bad
 # PL5 開關出錯時藏在一行裡
 ks 'if (!S.plgSee && !T.msg) return' 'if (!S.plgSee) return'
 # PL6 展開後沒有收起
-ks "let h = head.replace('</div>', '<button type=\"button\" class=\"k\" data-plgsee=\"0\">收起 ▴</button></div>');" "let h = head;"
+ks '      h = head.replace('\''</div>'\'', '\''<button type="button" class="k" data-plgsee="0">收起 ▴</button></div>'\'');' '      h = head;'
 # TT1 節省時間又出五格
-ks '    if (!S.tsSee) { const d = B.today;' '    if (false) { const d = B.today;'
+ks '    if (S.tsSee === false) { const d = B.today;' '    if (false) { const d = B.today;'
 # TT2 一行少了今天的數字
 ks '`<b>⏱ 節省時間</b><span class="hv">今天 ${esc(tsDur(d.clock_ms))}</span>`' '`<b>⏱ 節省時間</b>`'
 # TT3 今天沒數字也畫
@@ -77,3 +73,5 @@ ks "if (!d || typeof d.clock_ms !== 'number') return head + '<div class=\"thr hv
 ks "let h = head.replace('</div>', '<button type=\"button\" class=\"k\" data-tssee=\"0\">收起 ▴</button></div>') + '<div class=\"tsb\">';" "let h = head + '<div class=\"tsb\">';"
 # TS9 讀失敗後忘了看 / 加的狀態
 k 'errText(e), at: Date.now(), row: {}, open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }' 'errText(e), at: Date.now(), row: {} }'
+# TT5 節省時間預設又收成一行(Andy 21:0x 預設攤開三格)
+ks 'if (S.tsSee === false) { const d = B.today; /*' 'if (!S.tsSee) { const d = B.today; /*'

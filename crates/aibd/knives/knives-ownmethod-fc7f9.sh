@@ -27,7 +27,7 @@ k "user_cancel: 'cancel', " ""
 # OM10 舊 aibd 也出設定鈕
 k "const setBtn = () => (hasAct(OM_ST) === true ? " "const setBtn = () => (true ? "
 # OM11 設定鈕沒接上
-k "\${typeof setBtn === 'function' ? setBtn() : ''}<a class=\"ib\"" "<a class=\"ib\""
+k '${inboxBtn()}${typeof setBtn === '\''function'\'' ? setBtn() : '\'''\''}' '${inboxBtn()}'
 # OM12 打開設定不重讀狀態
 k "if (S.setOpen) { S.om = null; omLoad(); }" "if (S.setOpen) { }"
 # OM13 一次一個

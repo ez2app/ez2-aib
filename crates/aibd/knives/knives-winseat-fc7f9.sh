@@ -54,8 +54,8 @@ k 'if (!(L.length === 1 && personaBuiltin(L[0][0]))' 'if (!(L.length >= 1)'
 k 'if (cl) A.provider = '\''claude'\'';' 'if (cl) A.provider = '\'''\'';'
 # CW24 開始用 Claude 只開面板不開席
 k '{ A.autoGo = false; doAdd(); }' '{ A.autoGo = false; }'
-# CW25 空狀態沒有開始用 Claude 鈕
-k '<button type="button" class="k g startc" data-startclaude="1"' '<button type="button" class="k g startc" data-startclaudeX="1"'
+# CW25 開始用 Claude 不再選好就直接開(預覽版拿掉了空狀態那顆鈕,入口剩指引路線;改咬點擊那行)
+k 'autoGo: !!x.closest('\''[data-startclaude]'\'') };' 'autoGo: false };'
 # CW26 只有一席時沒 @ 仍送不出
 k '{ const one = soleTarget(text, T); if (one) T = [one]; }' '{ const one = null; if (one) T = [one]; }'
 # CW27 打了 @ 但對不上也送給唯一那席(3e53b 5a8d46f5eb L1)

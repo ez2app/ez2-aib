@@ -2482,7 +2482,8 @@ const relogChecks = (async () => {
   {
     // 08de5 03:45(讀 87d4dc308 碼、沒有實機樣本):Windows 上 Claude 回 paste、device_code null、網址主機 claude.com;Codex / Grok / Copilot 在本人驗證前就 501 login_not_tried_here
     const ra = ws.indexOf('  async function relogin(pv) {'), rb = ws.indexOf('  async function relogPoll(', ra), rsrc = ws.slice(ra, rb);
-    const run = async (resp) => { const S = { relog: null }, opened = []; const c = vm.createContext({ S, render: () => {}, relogPoll: () => {}, relogWhy: (e) => 'WHY:' + (e.body && e.body.reason || e.reason), window: { open: (u) => opened.push(u) },
+    const run = async (resp) => { const S = { relog: null }, opened = []; const c = vm.createContext({ S, render: () => {}, relogPoll: () => {}, relogWhy: (e) => 'WHY:' + (e.body && e.body.reason || e.reason), window: { open: (u) => opened.push(u) }, rlBrowserNow: () => 'page', act: async () => null, // 預覽版 relogin 先問開哪個瀏覽器(rlBrowserNow / provider_relogin_open);'page' = 照舊這一頁開
+     
       fingerAct: async () => { if (resp instanceof Error) throw resp; return resp; } }); vm.runInContext(rsrc + '\nthis.go = relogin;', c); await c.go(resp instanceof Error ? 'codex' : 'claude'); return { S, opened }; };
     const w = await run({ done: true, login_id: 'L9', provider: 'claude', mode: 'paste', url: 'https://claude.com/cai/oauth/authorize?x=1', device_code: null });
     ok(w.S.relog.mode === 'paste' && w.S.relog.dcode === '' && w.S.relog.id === 'L9' && w.opened[0] === 'https://claude.com/cai/oauth/authorize?x=1', 'reason: relog_windows_claude_paste_shape ' + JSON.stringify(w.S.relog));
@@ -2685,33 +2686,36 @@ lateChecks.push((async () => {
   c.S.setOpen = false; ok(F.setBtn().includes('data-setopen="1"') && F.setHtml() === '', 'reason: om_settings_closed_by_default');
   c.S.setOpen = true; c.S.om = { d: { method: 'biometry', can_change: true } }; ok(F.setHtml().includes('本人確認方式') && F.setHtml().includes('data-setopen="0"'), 'reason: om_settings_panel');
   c.lang = 'en'; ok(F.setBtn().includes('⚙️ Settings') && F.setHtml().includes('>Close settings</button>') && !/設定/.test(F.setBtn() + F.setHtml()), 'reason: om_settings_words_follow_language'); c.lang = 'zh-TW';
-  ok(ws.includes("${typeof setBtn === 'function' ? setBtn() : ''}<a class=\"ib\" href=\"contacts.html\"") && ws.includes("${decideHtml()}${typeof setHtml === 'function' ? setHtml() : ''}<div class=\"upper\">") && ws.includes("if (S.setOpen) { S.om = null; omLoad(); }") && ws.includes("if (os && S.om) { omSet(os.dataset.omset); return; }") && ws.includes("if (x.closest('[data-omask]') && S.om) { S.om.ask = true;"), 'reason: om_wired');
+  ok(ws.includes("${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}") && ws.includes("${typeof setHtml === 'function' ? setHtml() : ''}<div class=\"upper\">") && ws.includes("if (S.setOpen) { S.om = null; omLoad(); }") && ws.includes("if (os && S.om) { omSet(os.dataset.omset); return; }") && ws.includes("if (x.closest('[data-omask]') && S.om) { S.om.ask = true;"), 'reason: om_wired');
 })());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), (e) => { console.error(e); process.exit(1); });
-// 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x「設計圖可以,開始做」= MOCK-slim-fc7f9-1127):
-// 頂端「等你決定」預設一條(件數 · 最舊多久 · 展開);展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數整條不出
+// 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
+// 收起時一行摘要「出手 N · 在做 / 閒」、不列題目也沒有輸入框;展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數也沒有席時整格不出
 {
   const a = ws.indexOf('  const DQ_ORDER = {'), b = ws.indexOf('  // ---------- 中:標題與七站');
   ok(a > 0 && b > a, 'reason: dq_slim_block_found');
   const E = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   const day = (d) => new Date(Date.now() - d * 86400000).toISOString();
   const cards = [{ card_id: 'andy:c1', tag: '決定', text: '要不要照這個做一', rec: '照做', since: day(6) }, { card_id: 'andy:c2', tag: '出手', text: '題目二', since: day(1) }, { card_id: 'andy:c3', tag: '知道', text: '知道三', since: day(0.01) }];
-  const db = { S: { aslots: cards, kids: null, dismissed: new Set(), ansDraft: {} }, esc: E, TAG_K: {}, sessionStorage: { getItem: () => null, setItem: () => {} }, evCount: () => 0, evByCls: () => ({}), present: () => [], ago: () => '', stationIdx: () => 0 };
+  const seats = [{ seat_id: 's1' }, { seat_id: 's2' }, { seat_id: 's3' }], now = { s1: { state: 'busy' }, s2: { state: 'reply' } };
+  const db = { S: { aslots: cards, kids: null, dismissed: new Set(), ansDraft: {} }, esc: E, TAG_K: {}, sessionStorage: { getItem: () => null, setItem: () => {} }, evCount: () => 0, evByCls: () => ({}), present: () => db.P, P: seats, nowOf: (id) => now[id] || null, stallOf: () => null, seatShort: (x) => x.seat_id, ago: () => '', stationIdx: () => 0, evBlkCtrl: (id) => `<i data-ctl="${id}"></i>` };
   vm.createContext(db);
   vm.runInContext(ws.slice(a, b) + '\nthis.decideHtml = decideHtml;', db);
   let h = db.decideHtml();
-  ok(/^<div class="dqbox has dqslim" data-dqbox="1"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="false"><b>等你決定<\/b><span class="dqn">3<\/span><span class="dqo">最舊 6 天<\/span><span class="dqx">展開 ▾<\/span><\/button><\/div>$/.test(h), 'reason: dq_not_one_bar ' + h);
+  ok(/^<div class="dqbox has fold" data-dqbox="1" data-evblk="dq"><div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="false"><b>等你決定<\/b><span class="dqn">3<\/span><span class="dqs">出手 2 · 2 在做 \/ 1 閒<\/span>/.test(h) && /<i data-ctl="dq"><\/i>/.test(h) && !/dqr|data-ansfor|data-top3/.test(h), 'reason: dq_fold_not_one_summary_line ' + h);
   db.S.dqOpen = true; h = db.decideHtml();
-  ok((h.match(/class="dqr dq1"/g) || []).length === 3 && !/data-ansfor|class="ansi"|data-t3|data-top3/.test(h.replace(/<div class="t3"[\s\S]*?<\/div><\/div>/, '')) && /收起 ▴/.test(h), 'reason: dq_open_not_one_line_each ' + h.slice(0, 400));
+  ok((h.match(/class="dqr dq1"/g) || []).length === 3 && !/data-ansfor|class="ansi"/.test(h) && !/class="dqs"/.test(h), 'reason: dq_open_not_one_line_each ' + h.slice(0, 400));
   ok((h.match(/data-dqans="andy:c1"/g) || []).length === 1 && !/data-dqans="andy:c3"/.test(h) && />知道了</.test(h), 'reason: dq_know_gets_answer_button');
   db.S.dqAns = 'andy:c1'; h = db.decideHtml();
   ok((h.match(/data-ansfor=/g) || []).length === 1 && /data-ansfor="andy:c1"/.test(h) && /class="dqr dqon"/.test(h) && /data-pick="照建議:照做"/.test(h) && /data-dqans="">收起</.test(h), 'reason: dq_answer_not_only_that_one ' + h.slice(0, 500));
-  db.S.aslots = []; ok(db.decideHtml() === '', 'reason: dq_shown_with_nothing_to_decide');
+  db.S.aslots = []; db.P = []; ok(db.decideHtml() === '', 'reason: dq_shown_with_nothing_to_decide'); db.P = seats;
   db.S.aslots = Array.from({ length: 19 }, (_, i) => ({ card_id: 'andy:n' + i, tag: '決定', text: 't' + i, since: day(i / 10) })); db.S.dqAns = null; h = db.decideHtml();
   ok((h.match(/class="dqr dq1"/g) || []).length === 8 && /還有 11 則 ▾/.test(h), 'reason: dq_open_not_eight_then_more');
   ok(ws.includes("if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }") && ws.includes("const da = x.closest('[data-dqans]'); if (da) { S.dqAns = da.dataset.dqans || null;"), 'reason: dq_clicks_not_wired');
+  // 頂端不放等你決定(Andy 13:3x:正上方留給動畫)
+  ok(!/\$\{decideHtml\(\)\}[^\n]*<div class="upper">/.test(ws), 'reason: dq_back_at_the_top');
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
-  ok(/\.dqbox\.dqslim\{[^}]*min-height:40px/.test(css) && /\.dq1 \.dqq1\{[^}]*text-overflow:ellipsis/.test(css), 'reason: dq_slim_css_missing');
+  ok(/\.dq1 \.dqq1\{[^}]*text-overflow:ellipsis/.test(css) && /\.dqr\.dq1\{[^}]*display:flex/.test(css), 'reason: dq_slim_css_missing');
 }
 // 工作台瘦身第 4 點:點樹上一項 ⇒ 只展開根到這一項那條路,其他收起
 {
