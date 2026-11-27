@@ -547,6 +547,8 @@
       if (kids && isOpen) treeRows(n.id, depth + 1, out);
     }
   }
+  // 從根到這一項(含)的每一層;樹只展開這條路(工作台瘦身 MOCK-slim 第 4 點)
+  function treePath(id) { const o = new Set(); for (let n = S.tree && S.tree.get(id), k = 0; n && k < 64; n = n.parent ? S.tree.get(n.parent) : null, k++) o.add(n.id); return o; }
   function treeHtml() {
     if (!S.kids) return '<div class="bh"><b>專案</b></div>' + guideHtml();
     const out = [];
@@ -1227,7 +1229,10 @@
     const st = String(T.r.state || '');
     if (st !== 'ok') return head + `<div class="thr hv">${esc(TS_WHY[st] || '讀不到省時數字')}</div>`;
     const B = (T.r.saved && T.r.saved.boxes) || {};
-    let h = head + '<div class="tsb">';
+    // 工作台瘦身(Andy 20:0x 准):預設一行「今天 X」+ 看板;按「看」才出五格
+    if (!S.tsSee) { const d = B.today; if (!d || typeof d.clock_ms !== 'number') return head + '<div class="thr hv">讀不到省時數字</div>';
+      return head.replace('<b>⏱ 節省時間</b>', `<b>⏱ 節省時間</b><span class="hv">今天 ${esc(tsDur(d.clock_ms))}</span>`).replace('</div>', '<button type="button" class="k" data-tssee="1">看 ▸</button></div>'); }
+    let h = head.replace('</div>', '<button type="button" class="k" data-tssee="0">收起 ▴</button></div>') + '<div class="tsb">';
     for (const [k, name] of TS_BOX) {
       const b = B[k];
       if (!b || typeof b.clock_ms !== 'number') return head + '<div class="thr hv">讀不到省時數字</div>';
@@ -1295,7 +1300,11 @@
     if (T.err) return head + `<div class="thr bad">${esc(T.err)}</div>`;
     if (T.r.state !== 'ok' || !Array.isArray(T.r.plugins)) return head + '<div class="thr hv">外掛區讀不到</div>';
     if (!T.r.plugins.length) return head + '<div class="thr hv">還沒有裝任何外掛</div>';
-    let h = head;
+    // 工作台瘦身(Andy 11-27 10:25「外掛一排紅叉」/ 20:0x 准):預設一行「外掛 N 個 · 開著 M · K 個讀不到」,按「看」才逐個列
+    const P = T.r.plugins, nBad = P.filter((p) => p.problem).length, nOn = P.filter((p) => !p.problem && p.runs === 'ok').length, nStuck = P.filter((p) => !p.problem && p.on === true && p.runs !== 'ok').length;
+    const sumw = [`${P.length} 個`, `開著 ${nOn}`, nBad ? `${nBad} 個讀不到` : '', nStuck ? `${nStuck} 個不能跑` : '', T.r.switches_readable === false ? '開關檔讀不懂' : ''].filter(Boolean).join(' · ');
+    if (!S.plgSee && !T.msg) return `<div class="thh thsum"><b>外掛</b><span class="hv ${nBad || nStuck || T.r.switches_readable === false ? 'bad' : ''}">${esc(sumw)}</span><button type="button" class="k" data-plgsee="1">看 ▸</button></div>`;
+    let h = head.replace('</div>', '<button type="button" class="k" data-plgsee="0">收起 ▴</button></div>');
     const canSet = hasAct('plugin_set') === true;
     for (const p of T.r.plugins) {
       if (p.problem) { h += `<div class="thr"><span class="hd hr"></span><span class="hn">${esc(String(p.folder || ''))}</span><span class="hv">❌ 說明檔讀不懂</span></div>`; continue; }
@@ -1438,17 +1447,17 @@
   async function thLoad() {
     if (hasAct('test_host_list') !== true || (S.th && S.th.loading)) return;
     S.th = Object.assign(S.th || {}, { loading: true });
-    try { const r = await act('test_host_list', {}); S.th = { list: Array.isArray(r && r.machines) ? r.machines : [], pinned: Number(r && r.pinned) || 0, max: Number(r && r.max) || 0, at: Date.now(), row: (S.th && S.th.row) || {} }; }
+    try { const r = await act('test_host_list', {}); S.th = { list: Array.isArray(r && r.machines) ? r.machines : [], pinned: Number(r && r.pinned) || 0, max: Number(r && r.max) || 0, at: Date.now(), row: (S.th && S.th.row) || {}, open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }; }
     catch (e) { S.th = { err: thErr(e && (e.code || e.reason)) || errText(e), at: Date.now(), row: {} }; }
     render();
   }
   // ebab8 11:56(客戶 Windows 截圖):客戶 ssh 設定裡的 9 台全列、8 台紅叉,客戶以為壞了,還把他的主機名與位址印在畫面上
   // ⇒ 沒有登記過的測試機時整塊收成一行 + 「從這台的 ssh 設定加」;按了才列 AIB 能用的那幾台;不能用的不列名字、不出紅叉,只寫幾台
   const TH_L = {
-    'zh-TW': { none: '開發用的功能,按了才讀這台的 ssh 設定', open: '從這台的 ssh 設定加', close: '收起', bad: (n) => `另有 ${n} 台不能用(ssh 設定看不懂或要經跳板),沒有列出`, empty: '這台的 ssh 設定裡沒有 AIB 能用的機器' },
-    en: { none: "A developer feature; this computer's ssh settings are read only when you press the button", open: "Add from this computer's ssh settings", close: 'Hide', bad: (n) => `${n} more can't be used (ssh settings not understood, or reached through a jump host); not listed`, empty: "This computer's ssh settings have no machine AIB can use" },
-    ja: { none: '開発者向けの機能です。ボタンを押したときだけこのパソコンの ssh 設定を読みます', open: 'このパソコンの ssh 設定から追加', close: '閉じる', bad: (n) => `ほかに ${n} 台は使えません(ssh 設定が読めない、または踏み台経由)。一覧には出していません`, empty: 'このパソコンの ssh 設定には AIB が使えるマシンがありません' },
-    ko: { none: '개발자용 기능입니다. 버튼을 눌렀을 때만 이 컴퓨터의 ssh 설정을 읽습니다', open: '이 컴퓨터의 ssh 설정에서 추가', close: '접기', bad: (n) => `그 밖에 ${n}대는 쓸 수 없습니다(ssh 설정을 읽을 수 없거나 점프 호스트 경유). 목록에 넣지 않았습니다`, empty: '이 컴퓨터의 ssh 설정에는 AIB가 쓸 수 있는 기기가 없습니다' },
+    'zh-TW': { sum: (k, p) => `${k} 台 · 可跑收據 ${p}`, see: '看 ▸', hide: '收起 ▴', none: '開發用的功能,按了才讀這台的 ssh 設定', open: '從這台的 ssh 設定加', close: '收起', bad: (n) => `另有 ${n} 台不能用(ssh 設定看不懂或要經跳板),沒有列出`, empty: '這台的 ssh 設定裡沒有 AIB 能用的機器' },
+    en: { sum: (k, p) => `${k} added · ${p} run receipts`, see: 'Show ▸', hide: 'Hide ▴', none: "A developer feature; this computer's ssh settings are read only when you press the button", open: "Add from this computer's ssh settings", close: 'Hide', bad: (n) => `${n} more can't be used (ssh settings not understood, or reached through a jump host); not listed`, empty: "This computer's ssh settings have no machine AIB can use" },
+    ja: { sum: (k, p) => `${k} 台 · レシート可 ${p}`, see: '表示 ▸', hide: '閉じる ▴', none: '開発者向けの機能です。ボタンを押したときだけこのパソコンの ssh 設定を読みます', open: 'このパソコンの ssh 設定から追加', close: '閉じる', bad: (n) => `ほかに ${n} 台は使えません(ssh 設定が読めない、または踏み台経由)。一覧には出していません`, empty: 'このパソコンの ssh 設定には AIB が使えるマシンがありません' },
+    ko: { sum: (k, p) => `${k}대 · 영수증 가능 ${p}`, see: '보기 ▸', hide: '접기 ▴', none: '개발자용 기능입니다. 버튼을 눌렀을 때만 이 컴퓨터의 ssh 설정을 읽습니다', open: '이 컴퓨터의 ssh 설정에서 추가', close: '접기', bad: (n) => `그 밖에 ${n}대는 쓸 수 없습니다(ssh 설정을 읽을 수 없거나 점프 호스트 경유). 목록에 넣지 않았습니다`, empty: '이 컴퓨터의 ssh 설정에는 AIB가 쓸 수 있는 기기가 없습니다' },
   };
   function thHalf(T, m) {
     const R = T.row[String(m.name || '')] || {};
@@ -1494,9 +1503,12 @@
     if (!T || (!T.list && !T.err)) { if (!T || !T.loading) setTimeout(thLoad, 0); return `<div class="thh"><b>${esc(thX().title)}</b><span class="hv">${esc(thX().loading)}</span></div>`; }
     let h = `<div class="thh"><b>${esc(thX().title)}</b><span class="hv">${T.list ? esc(thX().recv + T.pinned + (T.max ? thX().max + T.max : '')) : ''}</span><button type="button" class="k" data-threload="1" title="${esc(thX().reloadT)}">${esc(thX().reload)}</button></div>`;
     if (T.err) return h + `<div class="thr bad">${esc(T.err)}</div>`;
-    const W = thW(), isHalf = (m) => thHalf(T, m), open = !!T.open || thWant();
+    const W = thW(), isHalf = (m) => thHalf(T, m), open = !!T.open; // 工作台瘦身(Andy 11-27 10:25 / 20:0x 准):thWant 只管自動讀、不再自動攤開整張清單
     const kept = T.list.filter((m) => m.pinned || isHalf(m)), canAdd = T.list.filter((m) => m.usable && !m.pinned && !isHalf(m)), nBad = T.list.length - kept.length - canAdd.length;
     if (!kept.length && !open) return thClosed(W.none, W.open);
+    // 有加過的機器:預設一行「測試機 N 台 · 可跑收據 M · 看」,不在主畫面列名字與位址;按「看」才列
+    if (!open && !T.see) return `<div class="thh thsum"><b>${esc(thX().title)}</b><span class="hv">${esc(W.sum(kept.length, kept.filter((m) => m.pinned).length))}</span><button type="button" class="k" data-thsee="1">${esc(W.see)}</button></div>`;
+    if (!open) h = h.replace('</div>', `<button type="button" class="k" data-thsee="0">${esc(W.hide)}</button></div>`);
     const shown = open ? kept.concat(canAdd) : kept;
     if (open) h += `<div class="thr hv">${esc(shown.length ? '' : W.empty)}${nBad > 0 ? esc((shown.length ? '' : ' · ') + W.bad(nBad)) : ''}<button type="button" class="k" data-thclose="1">${esc(W.close)}</button></div>`;
     for (const m of shown) {
@@ -2457,7 +2469,7 @@
   // 排法:決定 > 出手 > 知道,同一類等最久的在前(急迫);每則:等了多久、原話、建議、卡號、照建議 / 自己回 / 暫不處理。
   // 答過的(這一頁答的)收進「已答」;下面一條七件進度讀進度樹 N-webonly-g1..g7 的站(519d0 12:30)。
   const DQ_ORDER = { 決定: 0, 出手: 1, 知道: 2 };
-  const DQ_SHOW = 3;
+  const DQ_SHOW = 8; // 工作台瘦身:每件一行,展開後先列 8 件
   // 0eed7 REVIEW-da539ef6 L2:已答記在這個分頁(sessionStorage),重載還在;存不了就只在這次
   const DQ_KEY = 'aib.ws.dqdone';
   if (!S.dqDone) { try { const v = JSON.parse(sessionStorage.getItem(DQ_KEY) || '[]'); S.dqDone = Array.isArray(v) ? v.filter((y) => y && typeof y.card === 'string').slice(0, 30) : []; } catch (e) { S.dqDone = []; } }
@@ -2476,14 +2488,22 @@
     S.dqDone = [{ card, text: (typeof c.text === 'string' && c.text) || (typeof c.item === 'string' && c.item) || card, answer, at: new Date().toISOString() }].concat(S.dqDone.filter((y) => y.card !== card)).slice(0, 30);
     try { sessionStorage.setItem(DQ_KEY, JSON.stringify(S.dqDone)); } catch (e) { /* 存不了:這次有效就好 */ }
   }
+  // 工作台瘦身(Andy 11-27 10:25「最上方那塊太佔位」/ 20:0x 准 MOCK-slim):每件一行(類別 + 題目 + 等多久 + 回答 / 暫不處理);
+  // 按「回答」的那一件才攤開說明、建議與輸入框(dqFull),一次只開一件
   function dqRow(x) {
+    if (S.dqAns === x.card) return dqFull(x);
+    const w = dqWait(x.t), know = x.tag === '知道';
+    const later = `<button type="button" class="k" data-later="${esc(x.card)}" title="移到「暫不處理」;之後可以在事件框底下移回">${know ? '知道了' : '暫不處理'}</button>`;
+    return `<div class="dqr dq1" data-dqcard="${esc(x.card)}"><span class="ek ${TAG_K[x.tag] || 'k1'}">${esc(x.tag)}</span><span class="dqq1" title="${esc(x.text || '')}">${esc(x.text || '(沒寫題目)')}</span>${w.txt ? `<span class="dqw ${w.h >= 24 ? 'old' : ''}">${esc(w.txt)}</span>` : ''}${know ? '' : `<button type="button" class="k g" data-dqans="${esc(x.card)}">回答</button>`}${later}</div>`;
+  }
+  function dqFull(x) {
     const w = dqWait(x.t), know = x.tag === '知道';
     const rec = x.rec && !know ? `<button type="button" class="k g" data-pick="${esc('照建議:' + x.rec)}" data-pcard="${esc(x.card)}" data-pseat="" title="${esc('送出:照建議:' + x.rec)}">照建議</button>` : '';
     const inp = know ? '' : `<input class="ansi" data-ansfor="${esc(x.card)}" maxlength="2000" placeholder="${x.rec ? '或自己寫' : '回答'}" value="${esc(S.ansDraft[x.card] || '')}"><button type="button" class="k g" data-answer="${esc(x.card)}" data-aseat="">回答</button>`;
     const later = `<button type="button" class="k" data-later="${esc(x.card)}" title="移到「暫不處理」;之後可以在事件框底下移回">${know ? '知道了' : '暫不處理'}</button>`;
-    return `<div class="dqr" data-dqcard="${esc(x.card)}"><div class="dqh"><span class="ek ${TAG_K[x.tag] || 'k1'}">${esc(x.tag)}</span>${w.txt ? `<span class="dqw ${w.h >= 24 ? 'old' : ''}">${esc(w.txt)}</span>` : ''}${x.ref ? `<span class="ecd">${esc(x.ref)}</span>` : ''}<span class="dqid">${esc(x.card.slice(5))}</span></div>
+    return `<div class="dqr dqon" data-dqcard="${esc(x.card)}"><div class="dqh"><span class="ek ${TAG_K[x.tag] || 'k1'}">${esc(x.tag)}</span>${w.txt ? `<span class="dqw ${w.h >= 24 ? 'old' : ''}">${esc(w.txt)}</span>` : ''}${x.ref ? `<span class="ecd">${esc(x.ref)}</span>` : ''}<span class="dqid">${esc(x.card.slice(5))}</span></div>
       <div class="dqq">${esc(x.text || '(沒寫題目)')}</div>${x.rec ? `<div class="dqrec"><b>建議</b>${esc(x.rec)}</div>` : ''}${x.st ? `<div class="dqst">${esc(x.st)}</div>` : ''}
-      <div class="ans dqa">${rec}${inp}${later}</div></div>`;
+      <div class="ans dqa">${rec}${inp}${later}<button type="button" class="k" data-dqans="">收起</button></div></div>`;
   }
   function dqProgress() {
     if (!S.kids) return '';
@@ -2513,14 +2533,19 @@
     // 519d0 06:45 第 3 點(0eed7 VERIFY-pv6 L):頂端件數與右欄「待人決策」讀同一份數(evCount(1));
     // 這裡列的是 andy: 卡,右欄另有的(席開的卡、要指紋的建議…)寫一行帶過去
     const all = Math.max(n, evCount(1, evByCls())), rest = all - n;
-    if (!all && !S.dqDone.length && !prog && !present().length) return '';
-    const open = S.dqOpen !== false;
+    // 工作台瘦身:沒有要你決定 / 出手 / 知道的 ⇒ 整列收起;有 ⇒ 預設一條「等你決定 N · 最舊 X · 展開」,按了才列
+    if (!all) return '';
+    const open = S.dqOpen === true;
+    const t0 = L.reduce((m, x) => { const v = new Date(x.t).getTime(); return Number.isFinite(v) && (m == null || v < m) ? v : m; }, null), w0 = t0 == null ? null : dqWait(t0);
+    const oldest = !w0 || !w0.txt ? '' : w0.h < 1 ? '最舊剛到' : w0.txt.replace('等了 ', '最舊 ');
+    const bar = `<button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${oldest ? `<span class="dqo">${esc(oldest)}</span>` : ''}<span class="dqx">${open ? '收起 ▴' : '展開 ▾'}</span></button>`;
+    if (!open) return `<div class="dqbox has dqslim" data-dqbox="1">${bar}</div>`;
     const shown = S.dqMore ? L : L.slice(0, DQ_SHOW);
     const more = n > DQ_SHOW ? `<button type="button" class="more" data-dqmore="1">${S.dqMore ? '收回 ▴' : '還有 ' + (n - DQ_SHOW) + ' 則 ▾'}</button>` : '';
     const done = S.dqDone.length ? `<button type="button" class="more past" data-dqdone="1">已答 ${S.dqDone.length} 則${S.dqDoneOpen ? ' ▴' : ' ▾'}</button>${S.dqDoneOpen ? `<div class="dqdl">${S.dqDone.map((y) => `<div class="dqd"><span class="et" title="${esc(y.text)}">${esc(y.text)}</span><span class="dqda">→ ${esc(y.answer)}</span><span class="ew">${esc(ago(y.at))}</span></div>`).join('')}</div>` : ''}` : '';
     const restRow = rest > 0 ? `<button type="button" class="more" data-evtab="1">另有 ${rest} 則在右邊「待人決策」</button>` : '';
     const body = open ? (n ? shown.map(dqRow).join('') + more : rest ? '' : '<div class="empty">現在沒有等你決定的</div>') + restRow + done : '';
-    return `<div class="dqbox ${all ? 'has' : ''}" data-dqbox="1">${top3(L)}<button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${open ? '▴' : '▾'}</button>${prog}${body}</div>`;
+    return `<div class="dqbox has" data-dqbox="1">${bar}${top3(L)}${prog}${body}</div>`;
   }
 
   // ---------- 中:標題與七站 ----------
@@ -7526,7 +7551,8 @@
     const trb = x.closest('[data-trust],[data-untrust]'); if (trb) { trb.disabled = true; return trb.dataset.trust ? seatTrust(trb.dataset.trust, true) : seatTrust(trb.dataset.untrust, false); }
     const rsb = x.closest('[data-resend]'); if (rsb) { rsb.disabled = true; return resend(rsb.dataset.resend); }
     // 頂端「等你決定」:收合 / 看更多 / 已答
-    if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen === false; return render(); }
+    if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }
+    { const da = x.closest('[data-dqans]'); if (da) { S.dqAns = da.dataset.dqans || null; render(); if (S.dqAns) { const i = [...el.querySelectorAll('[data-ansfor]')].find((y) => y.dataset.ansfor === S.dqAns); if (i) i.focus(); } return; } }
     if (x.closest('[data-dqmore]')) { S.dqMore = !S.dqMore; return render(); }
     if (x.closest('[data-dqdone]')) { S.dqDoneOpen = !S.dqDoneOpen; return render(); }
     const up = x.closest('[data-pvup]'); if (up) { e.stopPropagation(); return upOpen(up.dataset.pvup); }
@@ -7534,8 +7560,11 @@
     if (x.closest('[data-sr]')) { S.q = ''; SR.seq++; clearTimeout(SR.timer); S.sr = null; const sq = document.getElementById('sq'); if (sq) sq.value = ''; render(); } // 點一筆:跳過去,搜尋收起(框清空、中欄回原樣;0eed7 L2:之前只清了 S.q,沒重畫,框與結果都還在)
     const md = x.closest('[data-mode]'); if (md) return setMode(md.dataset.mode);
     const tha = x.closest('[data-thadd],[data-thrm]'); if (tha) return thAct(tha.dataset.thadd ? 'add' : 'rm', tha.dataset.thadd || tha.dataset.thrm);
-    if (x.closest('[data-threload]')) { const o = !!(S.th && S.th.open); S.th = null; await thLoad(); if (S.th) { S.th.open = o; render(); } return; }
+    if (x.closest('[data-threload]')) { const o = !!(S.th && S.th.open), v = !!(S.th && S.th.see); S.th = null; await thLoad(); if (S.th) { S.th.open = o; S.th.see = v; render(); } return; }
     if (x.closest('[data-thopen]')) { thWantSet(true); if (!S.th || !S.th.list) await thLoad(); if (S.th) S.th.open = true; return render(); }
+    { const ts = x.closest('[data-thsee]'); if (ts && S.th) { S.th.see = ts.dataset.thsee === '1'; return render(); } }
+    { const ps = x.closest('[data-plgsee]'); if (ps) { S.plgSee = ps.dataset.plgsee === '1'; return render(); } }
+    { const tz = x.closest('[data-tssee]'); if (tz) { S.tsSee = tz.dataset.tssee === '1'; return render(); } }
     if (x.closest('[data-thclose]')) { thWantSet(false); S.th = null; return render(); }
     if (x.closest('[data-tsreload]')) { S.ts = null; return tsLoad(); }
     if (x.closest('[data-tschattog]')) { S.tsChatOpen = !S.tsChatOpen; return render(); }
@@ -7556,7 +7585,8 @@
     const tw = x.closest('[data-tw]');
     if (tw) { const id = tw.dataset.tw; if (S.open.has(id)) S.open.delete(id); else S.open.add(id); return render(); }
     const row = x.closest('[data-node]');
-    if (row) { S.sel = row.dataset.node; for (let n = S.tree && S.tree.get(S.sel); n; n = n.parent ? S.tree.get(n.parent) : null) S.open.add(n.id); openNode(S.sel); render(); const r = el.querySelector('.treebox .sel, .treebox [data-node="' + CSS.escape(S.sel) + '"]'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' }); return; }
+    if (row) { S.sel = row.dataset.node; S.open = treePath(S.sel); // 工作台瘦身(Andy 20:0x 准):樹只開到目前這一項,別的收起(▸ 點了照樣開)
+      openNode(S.sel); render(); const r = el.querySelector('.treebox .sel, .treebox [data-node="' + CSS.escape(S.sel) + '"]'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' }); return; }
     const at = x.closest('[data-at]');
     if (at) { const i = document.getElementById('inp'); const v = (i ? i.value : '').replace(/@[^\s@]*$/, ''); S.drafts[S.mode === 'node' ? 'node' : 'shared'] = (v && !/\s$/.test(v) ? v + ' ' : v) + '@' + atWord(at.dataset.at) + ' '; S.atOpen = false; render(); const j = document.getElementById('inp'); if (j) { j.focus(); j.setSelectionRange(j.value.length, j.value.length); } return; }
     const os = x.closest('[data-openseat]'); if (os && seatById(os.dataset.openseat)) return setMode(os.dataset.openseat);
@@ -8133,6 +8163,8 @@
         return;
       }
       await loadCore();
+      // Andy 11-27 10:25「新加測試主機沒出現」:測試機清單原本只在第一次與按「重讀」時讀,別處(終端機、別頁)加的不會出現 ⇒ 讀過的 30 秒後背景重讀
+      if (S.th && S.th.list && !S.th.loading && Date.now() - (S.th.at || 0) > 30000) thLoad();
       if (S.hoFirst) hoFirstFlush();
       verCheck();
       loadTicks();

@@ -15,9 +15,10 @@ const to = ws.indexOf('  async function thLoad() {');
 ok(from > 0 && to > from, 'reason: section_moved');
 const section = ws.slice(from, to);
 
-function world(acts, answers) {
+// 工作台瘦身(Andy 11-27 20:0x 准):兩塊預設一行、按「看」才展開;這裡多數斷言看的是展開後,所以 world 預設展開,一行的樣子另外測
+function world(acts, answers, slim) {
   const calls = [];
-  const sent = { S: {}, renders: 0, calls };
+  const sent = { S: slim ? {} : { plgSee: true, tsSee: true }, renders: 0, calls };
   const ctx = {
     S: sent.S,
     hasAct: (t) => (acts === null ? null : acts.includes(t)), // null:還不知道 aibd 有哪些 act(ws.js 的 hasAct 同)
@@ -55,6 +56,13 @@ const saved = { state: 'ok', saved: { v: 1, boxes: { today: box(103000), week: b
   ok(h.includes('<b>1 分 43 秒</b>') && h.includes('<b>1 小時 2 分</b>') && h.includes('另 2 次未計'), 'reason: boxes_not_the_clock\n' + h);
   ok((h.match(/class="tsx"/g) || []).length === 5 && h.includes('href="saved.html"'), 'reason: not_five_boxes_or_no_board_link');
   ok(w.api.tsDur(59999) === '59 秒' && w.api.tsDur(3600000) === '1 小時 0 分', 'reason: duration_words');
+  ok(h.includes('data-tssee="0"'), 'reason: open_boxes_cannot_close\n' + h);
+  // 一行:今天 + 看板 + 看;不出五格
+  w = world(['time_saved'], { time_saved: saved }, true); await w.api.tsLoad(); h = w.api.timeSavedHtml();
+  ok(h.includes('<b>⏱ 節省時間</b><span class="hv">今天 1 分 43 秒</span>') && h.includes('href="saved.html"') && h.includes('data-tssee="1"') && !h.includes('class="tsx"') && !h.includes('1 小時 2 分'), 'reason: saved_not_one_line\n' + h);
+  const noday = JSON.parse(JSON.stringify(saved)); delete noday.saved.boxes.today.clock_ms;
+  w = world(['time_saved'], { time_saved: noday }, true); await w.api.tsLoad(); h = w.api.timeSavedHtml();
+  ok(h.includes('讀不到省時數字') && !/今天 \d/.test(h), 'reason: one_line_draws_a_missing_today\n' + h);
 
   const SAYS = { not_installed: '還沒裝', off: '已關閉', not_runnable: '不能跑', unreadable: '設定檔讀不懂', no_answer: '沒有回答', bad_answer: '回答讀不懂', something_new: '讀不到省時數字' };
   for (const st of Object.keys(SAYS)) {
@@ -85,6 +93,14 @@ const saved = { state: 'ok', saved: { v: 1, boxes: { today: box(103000), week: b
   ok(h.includes('Skip &lt;b&gt;what&lt;/b&gt;') && !h.includes('<b>what</b>') && h.includes('bro&lt;ken') && h.includes('1&quot;2'), 'reason: plugin_text_not_escaped\n' + h);
   ok(h.includes('data-plgset="aib-skipstop" data-plgon="0"') && h.includes('>關閉</button>') && h.includes('data-plgset="other" data-plgon="1"') && h.includes('>打開</button>'), 'reason: switch_buttons_wrong\n' + h);
   ok(h.includes('✅ 開著') && h.includes('⚠️ 執行檔和安裝時登記的不一樣') && h.includes('❌ 說明檔讀不懂') && h.includes('付費'), 'reason: plugin_states_without_words\n' + h);
+  ok(h.includes('data-plgsee="0"'), 'reason: open_plugins_cannot_close\n' + h);
+  // 一行:幾個、開著幾個、讀不到 / 不能跑幾個;不列名字、不出紅叉
+  { const ws1 = world(['plugin_list', 'plugin_set'], { plugin_list: list() }, true); await ws1.api.plgLoad(); const h1 = ws1.api.pluginsHtml();
+    ok(h1.includes('>4 個 · 開著 1 · 1 個讀不到 · 1 個不能跑</span>') && h1.includes('class="hv bad"') && h1.includes('data-plgsee="1"') && !/❌|aib-skipstop|bro&lt;ken|data-plgset/.test(h1), 'reason: plugins_not_one_line\n' + h1);
+    const fine = list({ plugins: [list().plugins[0]] }); const ws2 = world(['plugin_list'], { plugin_list: fine }, true); await ws2.api.plgLoad(); const h2 = ws2.api.pluginsHtml();
+    ok(h2.includes('>1 個 · 開著 1</span>') && !h2.includes('class="hv bad"'), 'reason: healthy_plugins_drawn_red\n' + h2);
+    const ws3 = world(['plugin_list', 'plugin_set'], { plugin_list: list(), plugin_set: Object.assign(new Error('x'), { code: 'page_only' }) }, true); await ws3.api.plgLoad(); ws3.S.plgSee = true; await ws3.api.plgSet('other', true); ws3.S.plgSee = false;
+    ok(ws3.api.pluginsHtml().includes('只有這台 AIB 的內建頁能開關外掛'), 'reason: a_switch_error_hidden_in_one_line'); }
   await w.api.plgSet('other', true);
   const sent = w.calls.find((c) => c[0] === 'plugin_set');
   ok(sent && JSON.stringify(sent[1]) === JSON.stringify({ name: 'other', on: true }), 'reason: plugin_set_sends_more_than_name_and_on');

@@ -274,12 +274,20 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const list = [bad(1), bad(2), bad(3), { name: 'okbox', address: 'ai@okbox.example:22', usable: true, pinned: false }];
     box.S.th = { list, pinned: 0, max: 16, row: {} };
     let h = box.testHostHtml();
-    box.S.thWant = true; { const hw = box.testHostHtml(); ok(/okbox/.test(hw) && /data-thclose/.test(hw), 'reason: th_want_reload_not_open ' + hw.slice(0, 200)); } box.S.thWant = null;
+    // 工作台瘦身(Andy 11-27 20:0x 准):按過「加」的開發機只自動讀,不再自動攤開清單
+    box.S.thWant = true; { const hw = box.testHostHtml(); ok(!/okbox|srv-/.test(hw) && /data-thopen="1"/.test(hw), 'reason: th_want_lists_without_asking ' + hw.slice(0, 200)); } box.S.thWant = null;
     ok(/data-thopen="1"/.test(h) && !/srv-|okbox|example|❌/.test(h), 'reason: th_not_collapsed ' + h.slice(0, 200));
     box.S.th.open = true; h = box.testHostHtml();
     ok(/okbox/.test(h) && !/srv-|host-|❌/.test(h) && /另有 3 台不能用/.test(h) && /data-thclose="1"/.test(h), 'reason: th_open_lists_bad_or_misses_good ' + h.slice(0, 300));
     box.S.th = { list: [Object.assign({}, list[3], { pinned: true }), bad(1)], pinned: 1, max: 16, row: {} }; h = box.testHostHtml();
-    ok(/okbox/.test(h) && /可跑收據/.test(h) && !/srv-|data-thopen/.test(h), 'reason: th_kept_host_hidden ' + h.slice(0, 300));
+    // 工作台瘦身:有加過的 ⇒ 一行「測試機 N 台 · 可跑收據 M」+ 看;不列名字、不列位址;按「看」才列,列的時候有收起
+    ok(/<b>測試機<\/b><span class="hv">1 台 · 可跑收據 1<\/span>/.test(h) && /data-thsee="1"/.test(h) && !/okbox|example|srv-|data-thopen/.test(h), 'reason: th_kept_not_one_line ' + h.slice(0, 300));
+    box.S.th.see = true; h = box.testHostHtml();
+    ok(/okbox/.test(h) && /可跑收據/.test(h) && /data-thsee="0"/.test(h) && !/srv-|data-thopen/.test(h), 'reason: th_see_not_listing ' + h.slice(0, 300));
+    { const o = box.S.th; box.S.th = { list: [Object.assign({}, list[3], { pinned: true }), { name: 'halfbox', address: 'z', usable: true, pinned: false, half: true }], pinned: 1, max: 16, row: {} };
+      const hh = box.testHostHtml(); ok(/2 台 · 可跑收據 1</.test(hh), 'reason: th_sum_counts_half_as_ready ' + hh); box.S.th = o; }
+    box.navigator.languages = ['en-US']; box.S.th.see = false; h = box.testHostHtml(); ok(/1 added · 1 run receipts/.test(h) && /Show ▸/.test(h) && !/[\u4e00-\u9fff]/.test(h), 'reason: th_sum_not_english ' + h); box.navigator.languages = ['zh-TW'];
+    ok(ws.includes("if (S.th && S.th.list && !S.th.loading && Date.now() - (S.th.at || 0) > 30000) thLoad();") && ws.includes("open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }"), 'reason: th_never_rereads_so_new_host_missing');
     box.navigator.languages = ['en-US']; box.S.th = { list: [bad(1)], pinned: 0, max: 16, row: {} }; h = box.testHostHtml();
     ok(/A developer feature/.test(h) && /Add from this computer/.test(h), 'reason: th_collapse_not_english ' + h.slice(0, 200));
     box.S.th.open = true; h = box.testHostHtml();
@@ -311,7 +319,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       box.S.th = { list: [{ name: 'x1', usable: false, why: 'nope_code' }], row: {}, open: true }; box.S.thWant = true;
       box.navigator.languages = ['ja-JP']; ok(box.thX().unsupported === '未対応', 'reason: th_unsupported_not_japanese');
       box.navigator.languages = ['zh-TW']; box.S.thWant = null; box.S.th = null; }
-    for (const l of ['zh-TW', 'en', 'ja', 'ko']) ok(new RegExp("^ +" + (l === 'zh-TW' ? "'zh-TW'" : l) + ": \\{ none: ", 'm').test(ws.slice(a, b)), 'reason: th_words_missing_lang ' + l);
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) ok(new RegExp("^ +" + (l === 'zh-TW' ? "'zh-TW'" : l) + ": \\{ sum: .*, none: ", 'm').test(ws.slice(a, b)), 'reason: th_words_missing_lang ' + l);
     ok(/if \(x\.closest\('\[data-thopen\]'\)\) \{ thWantSet\(true\); if \(!S\.th \|\| !S\.th\.list\) await thLoad\(\);/.test(ws) && /if \(x\.closest\('\[data-thclose\]'\)\) \{ thWantSet\(false\); S\.th = null;/.test(ws), 'reason: th_open_close_not_wired');
   }
   // ebab8 11:56:輸入框上方黃字印了 send_history_list / fav_add / screen_capture ⇒ 白話四語、灰字、只缺截圖時不出
@@ -2680,3 +2688,36 @@ lateChecks.push((async () => {
   ok(ws.includes("${typeof setBtn === 'function' ? setBtn() : ''}<a class=\"ib\" href=\"contacts.html\"") && ws.includes("${decideHtml()}${typeof setHtml === 'function' ? setHtml() : ''}<div class=\"upper\">") && ws.includes("if (S.setOpen) { S.om = null; omLoad(); }") && ws.includes("if (os && S.om) { omSet(os.dataset.omset); return; }") && ws.includes("if (x.closest('[data-omask]') && S.om) { S.om.ask = true;"), 'reason: om_wired');
 })());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), (e) => { console.error(e); process.exit(1); });
+// 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x「設計圖可以,開始做」= MOCK-slim-fc7f9-1127):
+// 頂端「等你決定」預設一條(件數 · 最舊多久 · 展開);展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數整條不出
+{
+  const a = ws.indexOf('  const DQ_ORDER = {'), b = ws.indexOf('  // ---------- 中:標題與七站');
+  ok(a > 0 && b > a, 'reason: dq_slim_block_found');
+  const E = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const day = (d) => new Date(Date.now() - d * 86400000).toISOString();
+  const cards = [{ card_id: 'andy:c1', tag: '決定', text: '要不要照這個做一', rec: '照做', since: day(6) }, { card_id: 'andy:c2', tag: '出手', text: '題目二', since: day(1) }, { card_id: 'andy:c3', tag: '知道', text: '知道三', since: day(0.01) }];
+  const db = { S: { aslots: cards, kids: null, dismissed: new Set(), ansDraft: {} }, esc: E, TAG_K: {}, sessionStorage: { getItem: () => null, setItem: () => {} }, evCount: () => 0, evByCls: () => ({}), present: () => [], ago: () => '', stationIdx: () => 0 };
+  vm.createContext(db);
+  vm.runInContext(ws.slice(a, b) + '\nthis.decideHtml = decideHtml;', db);
+  let h = db.decideHtml();
+  ok(/^<div class="dqbox has dqslim" data-dqbox="1"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="false"><b>等你決定<\/b><span class="dqn">3<\/span><span class="dqo">最舊 6 天<\/span><span class="dqx">展開 ▾<\/span><\/button><\/div>$/.test(h), 'reason: dq_not_one_bar ' + h);
+  db.S.dqOpen = true; h = db.decideHtml();
+  ok((h.match(/class="dqr dq1"/g) || []).length === 3 && !/data-ansfor|class="ansi"|data-t3|data-top3/.test(h.replace(/<div class="t3"[\s\S]*?<\/div><\/div>/, '')) && /收起 ▴/.test(h), 'reason: dq_open_not_one_line_each ' + h.slice(0, 400));
+  ok((h.match(/data-dqans="andy:c1"/g) || []).length === 1 && !/data-dqans="andy:c3"/.test(h) && />知道了</.test(h), 'reason: dq_know_gets_answer_button');
+  db.S.dqAns = 'andy:c1'; h = db.decideHtml();
+  ok((h.match(/data-ansfor=/g) || []).length === 1 && /data-ansfor="andy:c1"/.test(h) && /class="dqr dqon"/.test(h) && /data-pick="照建議:照做"/.test(h) && /data-dqans="">收起</.test(h), 'reason: dq_answer_not_only_that_one ' + h.slice(0, 500));
+  db.S.aslots = []; ok(db.decideHtml() === '', 'reason: dq_shown_with_nothing_to_decide');
+  db.S.aslots = Array.from({ length: 19 }, (_, i) => ({ card_id: 'andy:n' + i, tag: '決定', text: 't' + i, since: day(i / 10) })); db.S.dqAns = null; h = db.decideHtml();
+  ok((h.match(/class="dqr dq1"/g) || []).length === 8 && /還有 11 則 ▾/.test(h), 'reason: dq_open_not_eight_then_more');
+  ok(ws.includes("if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }") && ws.includes("const da = x.closest('[data-dqans]'); if (da) { S.dqAns = da.dataset.dqans || null;"), 'reason: dq_clicks_not_wired');
+  const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+  ok(/\.dqbox\.dqslim\{[^}]*min-height:40px/.test(css) && /\.dq1 \.dqq1\{[^}]*text-overflow:ellipsis/.test(css), 'reason: dq_slim_css_missing');
+}
+// 工作台瘦身第 4 點:點樹上一項 ⇒ 只展開根到這一項那條路,其他收起
+{
+  const t0 = ws.indexOf('  function treePath(id) {'); ok(t0 > 0, 'reason: tree_path_found');
+  const tb = { S: { tree: new Map([['r', { id: 'r' }], ['a', { id: 'a', parent: 'r' }], ['a1', { id: 'a1', parent: 'a' }], ['b', { id: 'b', parent: 'r' }]]) } }; vm.createContext(tb);
+  vm.runInContext(ws.slice(t0, ws.indexOf('\n', t0)) + '\nthis.treePath = treePath;', tb);
+  ok([...tb.treePath('a1')].sort().join(',') === 'a,a1,r' && [...tb.treePath('b')].sort().join(',') === 'b,r', 'reason: tree_path_wrong');
+  ok(ws.includes("if (row) { S.sel = row.dataset.node; S.open = treePath(S.sel);"), 'reason: tree_select_keeps_others_open');
+}
