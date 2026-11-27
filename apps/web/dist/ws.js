@@ -3299,7 +3299,7 @@
   }
   // ---------- 對話框:連按兩次 Enter 送出 + 回覆一鍵複製(519d0 SPEC-chat-enter-copy r0,Andy 12:4x)----------
   const E2K = 'aib.ws.enter2';
-  const enter2On = () => { try { return localStorage.getItem(E2K) === '1'; } catch (e) { return false; } };
+  const enter2On = () => { try { const v = localStorage.getItem(E2K); return v === null ? true : v === '1'; } catch (e) { return true; } };
   const enter2Box = () => `<label class="e2"><input type="checkbox" class="e2c" data-enter2="1"${enter2On() ? ' checked' : ''}>連按兩次 Enter 送出</label>`;
   const E2 = { at: 0 };
   // IME-BEGIN 1a93b 11-22(Andy 第二次:「沒打完中文,就一直自動送出英文」;9918e 派工):

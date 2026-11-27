@@ -567,7 +567,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
 {
   // 勾選框在每個送出鈕下(單席 / 舊席寄信 / 共同對話 / 專案項目)
   ok((ws.match(/<span class="gocol"><button type="button" class="go" data-send=/g) || []).length === 4 && /\$\{enter2Box\(\)\}<\/span>/.test(ws), 'reason: enter2_box_missing');
-  ok(/localStorage\.getItem\(E2K\) === '1'/.test(ws) && /catch \(e\) \{ return false; \}/.test(ws), 'reason: enter2_storage_unguarded');
+  ok(/localStorage\.getItem\(E2K\)/.test(ws) && /v === null \? true : v === '1'/.test(ws) && /catch \(e\) \{ return true; \}/.test(ws), 'reason: enter2_storage_unguarded');
   // 選字的 Enter 不算
   ok(/e\.target\.id === 'inp' && e\.key === 'Enter' && !imeBusy\(e\)\)/.test(ws), 'reason: ime_enter_counts');
   // 0.5 秒內第二下送出、去掉換行;Shift 永遠換行;Cmd / Ctrl 永遠送出;空白不送
