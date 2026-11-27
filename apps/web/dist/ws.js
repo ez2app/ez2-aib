@@ -1392,7 +1392,7 @@
   };
   // c5d88 PLAN-skipstop F2:省時雙系統的五格。數字是外掛 aib-skipstop 的(aibd 只讀、驗過安裝的檔才跑);
   // 顯示的是牆鐘省下的時間(clock_ms),不是各單位時間的加總。讀不到就說讀不到,不畫 0
-  const TS_BOX = [['today', '本日'], ['week', '本週'], ['month', '本月'], ['year', '本年'], ['all', '至今']];
+  const TS_BOX = [['today', '本日'], ['week', '本週'], ['month', '本月']];
   const TS_WHY = {
     not_installed: '還沒裝省時外掛(aib-skipstop)', off: '省時外掛已關閉', not_runnable: '省時外掛不能跑:安裝的檔案和登記的不一樣',
     unreadable: '省時外掛的設定檔讀不懂', no_answer: '省時外掛沒有回答', bad_answer: '省時外掛的回答讀不懂',
@@ -1474,6 +1474,8 @@
     S.ts = null; // 省時外掛被開或關,上面的省時數字要重讀
     render();
   }
+  const PLG_SUM_ZH = { 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.': '略過不必重跑的檢查、提早擋下必敗步驟，並記錄省下的時間。' };
+  const plgSum = (p) => { const s = String((p && p.summary) || ''); return (typeof askLang === 'function' ? askLang() : 'zh-TW') === 'zh-TW' ? (PLG_SUM_ZH[s] || s) : s; };
   function pluginsHtml(mode) {
     if (hasAct('plugin_list') !== true) return '';
     const T = S.plg;
@@ -1492,7 +1494,7 @@
       const dot = runs === 'ok' ? 'hg' : on ? 'hr' : '';
       const st = runs === 'ok' ? '✅ 開著' : on ? '⚠️ ' + (PLG_RUNS[runs] || '不能跑') : (PLG_RUNS[runs] || '已關閉');
       const btn = canSet && p.on !== null ? `<button type="button" class="k ${on ? '' : 'g'}" data-plgset="${esc(nm)}" data-plgon="${on ? '0' : '1'}" ${T.busy ? 'disabled' : ''}>${on ? '關閉' : '打開'}</button>` : '';
-      h += `<div class="thr"><span class="hd ${dot}"></span><span class="hn">${esc(nm)}<i class="aw">${esc(String(p.version || ''))}${p.paid ? ' · 付費' : ''}</i></span><span class="hv">${esc(st)}</span>${btn}<div class="thm">${esc(String(p.summary || ''))}</div></div>`;
+      h += `<div class="thr"><span class="hd ${dot}"></span><span class="hn">${esc(nm)}<i class="aw">${esc(String(p.version || ''))}${p.paid ? ' · 付費' : ''}</i></span><span class="hv">${esc(st)}</span>${btn}<div class="thm">${esc(plgSum(p))}</div></div>`;
     }
     if (T.r.switches_readable === false) h += '<div class="thr bad">開關檔讀不懂:所有外掛都當成關,而且這裡改不了;請修好或刪掉那個檔</div>';
     if (Array.isArray(T.r.stray) && T.r.stray.length) h += `<div class="thr hv">開關檔裡有沒裝的名字:${esc(T.r.stray.join('、'))}</div>`;
@@ -1552,7 +1554,7 @@
       const btn = canInst && p.supported && cur !== ver
         ? `<button type="button" class="k g" data-mktinst="${esc(nm)}" ${M.busy ? 'disabled' : ''}>${M.busy === nm ? '安裝中…' : cur ? '更新' : '一鍵安裝'}</button>`
         : '';
-      h += `<div class="thr"><span class="hd ${cur === ver ? 'hg' : ''}"></span><span class="hn">${esc(nm)}<i class="aw">${esc(ver)}${p.paid ? ' · 付費' : ''}</i></span><span class="hv">${esc(st)}</span>${btn}<div class="thm">${esc(String(p.summary || ''))}</div></div>`;
+      h += `<div class="thr"><span class="hd ${cur === ver ? 'hg' : ''}"></span><span class="hn">${esc(nm)}<i class="aw">${esc(ver)}${p.paid ? ' · 付費' : ''}</i></span><span class="hv">${esc(st)}</span>${btn}<div class="thm">${esc(plgSum(p))}</div></div>`;
     }
     if (M.msg) h += `<div class="thm bad" role="alert">${esc(M.msg)}</div>`;
     return h;
