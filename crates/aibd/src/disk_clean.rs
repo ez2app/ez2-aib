@@ -747,13 +747,13 @@ pub fn trash_items(trash: &Path) -> Vec<String> {
     v
 }
 
-/// The trash's items and their size.
+/// The trash's items and their size: the same items [`trash_items`] lists and emptying deletes
+/// (a file there that is no item, or a trash reached through a link, counts nothing; f163c
+/// REVIEW-diskclean2-4b0b8a87 N1).
 pub fn trash_count(trash: &Path) -> (u64, u64) {
-    let Ok(rd) = std::fs::read_dir(trash) else {
-        return (0, 0);
-    };
-    rd.flatten()
-        .fold((0, 0), |(n, b), e| (n + 1, b + size_of(&e.path())))
+    let items = trash_items(trash);
+    let bytes = items.iter().map(|n| size_of(&trash.join(n))).sum();
+    (items.len() as u64, bytes)
 }
 
 /// Deletes the trash items moved there `age` seconds or more before `now` (`0` = all). Only the
@@ -1207,6 +1207,20 @@ pub fn asked_empty(body: &Value) -> Option<Option<String>> {
     }
 }
 
+/// What a ticket for emptying answers (f163c REVIEW-diskclean2-4b0b8a87 N2): a yes for the
+/// items there now acts; a yes still open for this page but for another list (the trash changed
+/// since the window) is `trash_changed`, the page asks again; anything else is not approved.
+fn empty_answer(this_list: bool, approved_some: impl FnOnce() -> bool) -> Result<(), &'static str> {
+    if this_list {
+        return Ok(());
+    }
+    if approved_some() {
+        Err("trash_changed")
+    } else {
+        Err("not_approved")
+    }
+}
+
 /// `clean_empty`, for the built-in page `by`.
 pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
     let Some(ticket) = asked_empty(&body) else {
@@ -1236,15 +1250,16 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
         .unwrap_or(0);
         return asked_shown(&ask, empty_shown(listed.len() as u64, bytes));
     };
-    if !crate::owner_ok::approved_for(&ticket, &ask) {
-        // approved, but for the items there when it was asked: ask again
-        if matches!(
+    let this_list = crate::owner_ok::approved_for(&ticket, &ask);
+    match empty_answer(this_list, || {
+        matches!(
             crate::owner_ok::state(&ticket, &ask.by),
             crate::owner_ok::State::Approved { .. }
-        ) {
-            return refuse(StatusCode::CONFLICT, "trash_changed");
-        }
-        return crate::repos::not_approved();
+        )
+    }) {
+        Ok(()) => {}
+        Err("trash_changed") => return refuse(StatusCode::CONFLICT, "trash_changed"),
+        Err(_) => return crate::repos::not_approved(),
     }
     let got = tokio::task::spawn_blocking(move || {
         purge_some(&trash, 0, SystemTime::now(), Some(&listed))
@@ -1783,6 +1798,35 @@ mod tests {
             "reason: item_moved_in_after_the_window_deleted"
         );
         assert!(trash.join("README").exists());
+    }
+
+    #[test]
+    fn a_yes_for_another_list_asks_again() {
+        assert_eq!(empty_answer(true, || unreachable!()), Ok(()));
+        assert_eq!(
+            empty_answer(false, || true),
+            Err("trash_changed"),
+            "reason: changed_list_not_asked_again"
+        );
+        assert_eq!(empty_answer(false, || false), Err("not_approved"));
+        // clean_empty answers it 409 trash_changed, and nothing is emptied before the answer
+        let src = include_str!("disk_clean.rs").replace("\r\n", "\n");
+        let at = src
+            .find("pub async fn empty_act(")
+            .expect("reason: act_moved");
+        let act = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        let answered = act
+            .find(
+                "Err(\"trash_changed\") => return refuse(StatusCode::CONFLICT, \"trash_changed\"),",
+            )
+            .expect("reason: trash_changed_not_409");
+        assert!(answered < act.find("purge_some(").expect("purge"));
+        // the count the scan and apply show is the items the window lists
+        let t = tempfile::tempdir().expect("tmp");
+        let trash = t.path().join("trash");
+        put(&trash.join("1-c_a-0/moved/f"), 4);
+        put(&trash.join("README"), 1);
+        assert_eq!(trash_count(&trash), (1, 4), "reason: non_item_counted");
     }
 
     #[cfg(unix)]

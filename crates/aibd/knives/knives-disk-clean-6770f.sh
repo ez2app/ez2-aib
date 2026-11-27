@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the link, replaced-entry and older-version tests are cfg(unix)
-# DC1–DC14, DA1–DA2 (6770f IFACE-disk-clean-6770f-1127 r1; 3e53b PRE-READ-plugins-perf-clean r1 C1–C3 / A1–A2):
+# DC1–DC16, DA1–DA2 (6770f IFACE-disk-clean-6770f-1127 r1; 3e53b PRE-READ-plugins-perf-clean r1 C1–C3 / A1–A2):
 # the built-in plugin disk-clean lists only what its fixed table names, keeps the current / pinned / newer /
 # running ones, never a link, takes ids and never paths, moves only the very entry it scanned, keeps the trash
 # seven days and empties only what the window named; a plugin file's text cannot draw itself as something else and built-in is never its developer word.
@@ -36,6 +36,10 @@ dc '        if only.is_some_and(|o| !o.contains(&name)) {' '        if only.is_s
 dc '        params: serde_json::to_vec(&json!({"empty": true, "items": items})).unwrap_or_default(),' '        params: serde_json::to_vec(&json!({"empty": true, "items": &items[..0]})).unwrap_or_default(), // knife' emptying_deletes_only_the_items_the_window_named
 # DC14 (N3) the trash is made and written through a link above it
 dc '            .is_ok_and(|m| m.file_type().is_symlink())' '            .is_ok_and(|m| m.file_type().is_symlink() && false) // knife' a_trash_reached_through_a_link_is_never_written
+# DC15 (f163c REVIEW-diskclean2-4b0b8a87 N2) a yes for another list is taken as no yes at all, never asked again
+dc '    if approved_some() {' '    if approved_some() && false { // knife' a_yes_for_another_list_asks_again
+# DC16 (N1) the trash count takes a file that is no item
+dc '    let items = trash_items(trash);' '    let items: Vec<String> = std::fs::read_dir(trash).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default(); // knife' a_yes_for_another_list_asks_again
 # DC11 (共通) a user folder page or a carried pairing moves or empties
 python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   '            let cleans_not_from_this_page = held_as_user_page(&page).await || page.carried;' \
@@ -54,4 +58,4 @@ python3 -I scripts/knife.py crates/aibd/src/plugins_page.rs \
   '                with_info(row, m, m.info.developer.as_deref() == Some("Ez2")) // knife' \
   --expect-fail plugins_page::tests::a_third_party_that_writes_ez2_is_not_builtin_and_says_what_it_says \
   -- cargo test -p aibd --locked --lib plugins_page::tests::a_third_party_that_writes_ez2_is_not_builtin_and_says_what_it_says
-echo "disk-clean knives: 16/16 bite"
+echo "disk-clean knives: 18/18 bite"
