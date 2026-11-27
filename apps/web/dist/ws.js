@@ -2256,24 +2256,65 @@
     if (P.pages <= 1) return '';
     return `<div class="epg"><button type="button" class="k" data-evpg="${k}" data-to="${P.page - 1}" ${P.page <= 1 ? 'disabled' : ''}>上一頁</button><span>第 ${P.page} / ${P.pages} 頁</span><button type="button" class="k" data-evpg="${k}" data-to="${P.page + 1}" ${P.page >= P.pages ? 'disabled' : ''}>下一頁</button></div>`;
   }
+  const EV_BLK_DEF = ['dq', '1', 'heat', 'drive', '2', '3', '4', '5', '6', 'dm'];
+  function evOrder() {
+    if (!S.evOrder) {
+      let arr = null;
+      try { arr = JSON.parse(localStorage.getItem('aib.ev.order') || 'null'); } catch (e) {}
+      if (Array.isArray(arr)) {
+        const seen = new Set(arr.filter((x) => EV_BLK_DEF.includes(x)));
+        for (const x of EV_BLK_DEF) seen.add(x);
+        S.evOrder = [...seen];
+      } else S.evOrder = EV_BLK_DEF.slice();
+    }
+    return S.evOrder;
+  }
+  function evFoldMap() {
+    if (!S.evFold) {
+      let obj = null;
+      try { obj = JSON.parse(localStorage.getItem('aib.ev.fold') || 'null'); } catch (e) {}
+      S.evFold = obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
+    }
+    return S.evFold;
+  }
+  const evFold = (id) => !!evFoldMap()[id];
+  const evSaveLayout = () => { try { localStorage.setItem('aib.ev.order', JSON.stringify(evOrder())); localStorage.setItem('aib.ev.fold', JSON.stringify(evFoldMap())); } catch (e) {} };
+  const evCustomOrder = () => evOrder().some((x, i) => x !== EV_BLK_DEF[i]);
+  const evHasCustom = () => evCustomOrder() || Object.values(evFoldMap()).some(Boolean) || S.dqOpen === true || S.dmOpen === true;
+  function evMove(id, dir) {
+    const ord = evOrder();
+    const vis = ord.filter((k) => document.querySelector(`[data-evblk="${CSS.escape(k)}"]`));
+    const vi = vis.indexOf(id);
+    if (vi < 0 || vi + dir < 0 || vi + dir >= vis.length) return;
+    const other = vis[vi + dir], a = ord.indexOf(id), b = ord.indexOf(other);
+    ord[a] = other; ord[b] = id;
+    evSaveLayout(); render();
+  }
+  function evBlkCtrl(id, noFold) {
+    const f = evFold(id);
+    return `<span class="evctl"><button type="button" class="evcb" data-evup="${esc(id)}" title="往上移">↑</button><button type="button" class="evcb" data-evdn="${esc(id)}" title="往下移">↓</button>${noFold ? '' : `<button type="button" class="evcb" data-evfold="${esc(id)}" title="${f ? '展開' : '收合'}">${f ? '▾' : '▴'}</button>`}</span>`;
+  }
   function evBox(k, G, solo) {
     const n = evCount(k, G);
+    const id = String(k), fold = !solo && evFold(id);
     const open = solo || !!EVS.open[k];
-    let body, foot = '';
+    let body = '', foot = '';
     const past = k === 1 ? (S.slotCounts ? evPage(k, G).items : G[k]).filter(isPast) : [];
     if (!solo && !n && !past.length) return '';
-    if (!open) {
-      const peek = (S.slotCounts && G[k].length < Math.min(n, EV_PEEK) ? evPage(k, G).items : G[k]).filter((x) => !isPast(x));
-      body = peek.slice(0, EV_PEEK).map((x) => evCard(x, k)).join('');
-      if (n > EV_PEEK) foot = `<button type="button" class="more" data-evcls="${k}">還有 ${n - EV_PEEK} 則 ▾</button>`;
-    } else {
-      const P = evPage(k, G);
-      const now = P.items.filter((x) => !isPast(x));
-      body = now.length ? now.map((x) => evCard(x, k)).join('') : `<div class="empty">${P.loading ? '讀取中…' : P.err ? '這一頁讀不到' : k === 1 ? '現在沒有要你按的' : '沒有事件'}</div>`;
-      foot = (P.newer ? `<button type="button" class="more" data-evnew="1">有 ${P.newer} 則新事件,點了看最新</button>` : '') + evPager(k, P) + (!solo && n > EV_PEEK ? `<button type="button" class="more" data-evcls="${k}">收回兩則 ▴</button>` : '');
+    if (!fold) {
+      if (!open) {
+        const peek = (S.slotCounts && G[k].length < Math.min(n, EV_PEEK) ? evPage(k, G).items : G[k]).filter((x) => !isPast(x));
+        body = peek.slice(0, EV_PEEK).map((x) => evCard(x, k)).join('');
+        if (n > EV_PEEK) foot = `<button type="button" class="more" data-evcls="${k}">還有 ${n - EV_PEEK} 則 ▾</button>`;
+      } else {
+        const P = evPage(k, G);
+        const now = P.items.filter((x) => !isPast(x));
+        body = now.length ? now.map((x) => evCard(x, k)).join('') : `<div class="empty">${P.loading ? '讀取中…' : P.err ? '這一頁讀不到' : k === 1 ? '現在沒有要你按的' : '沒有事件'}</div>`;
+        foot = (P.newer ? `<button type="button" class="more" data-evnew="1">有 ${P.newer} 則新事件,點了看最新</button>` : '') + evPager(k, P) + (!solo && n > EV_PEEK ? `<button type="button" class="more" data-evcls="${k}">收回兩則 ▴</button>` : '');
+      }
+      if (past.length) foot += `<button type="button" class="more past" data-evpast="1">以前的題目 ${past.length} 則(舊系統匯入,不算件數)${S.evPast ? ' ▴' : ' ▾'}</button>${S.evPast ? `<div class="evpast">${past.map((x) => evCard(x, k)).join('')}</div>` : ''}`;
     }
-    if (past.length) foot += `<button type="button" class="more past" data-evpast="1">以前的題目 ${past.length} 則(舊系統匯入,不算件數)${S.evPast ? ' ▴' : ' ▾'}</button>${S.evPast ? `<div class="evpast">${past.map((x) => evCard(x, k)).join('')}</div>` : ''}`;
-    return `<div class="ecls" data-cls="${k}">${solo ? '' : `<div class="ecl"><span class="ek ${TAG_K[LV_TAG[k]] || 'k3'}">${esc(EV_NAME[k])}</span><b>${n}</b></div>`}${body}${foot}</div>`;
+    return `<div class="ecls${fold ? ' fold' : ''}" data-cls="${k}" data-evblk="${id}">${solo ? '' : `<div class="ecl"><span class="ek ${TAG_K[LV_TAG[k]] || 'k3'}">${esc(EV_NAME[k])}</span><b>${n}</b>${evBlkCtrl(id)}</div>`}${body}${foot}</div>`;
   }
   // 已收起(slot_dismiss)的:框底一行「已收起 N 則」,點開列出、可還原(act slot_restore,7ebca 形狀待對;
   // 清單 aibd 有 GET slots?dismissed=1 就用,沒有就只列這一頁收起的)
@@ -2284,8 +2325,8 @@
     if (!n && !solo) return '';
     const open = solo || S.dmOpen;
     const rows = open ? [...M.values()].map((x) => `<div class="dmr"><span class="et" title="${esc(x.text)}">${esc(x.text)}</span><button type="button" class="k sm2" data-undm="${esc(x.card)}" title="移回事件框">移回</button></div>`).join('') || `<div class="empty">${n ? '讀取中…' : '沒有暫不處理的事件'}</div>` : '';
-    const head = solo ? '' : `<button type="button" class="ecl dmh" data-dmopen="1" aria-expanded="${open ? 'true' : 'false'}"><span class="ek k0">暫不處理</span><b>${n}</b><span class="dmc">${open ? '▴' : '▾'}</span></button>`;
-    return `<div class="ecls dm ${open ? 'open' : ''}">${head}${rows}</div>`;
+    const head = solo ? '' : `<div class="ecl dmwrap"><button type="button" class="ecl dmh" data-dmopen="1" aria-expanded="${open ? 'true' : 'false'}"><span class="ek k0">暫不處理</span><b>${n}</b><span class="dmc">${open ? '▴' : '▾'}</span></button>${evBlkCtrl('dm', true)}</div>`;
+    return `<div class="ecls dm ${open ? 'open' : 'fold'}" data-evblk="dm">${head}${rows}</div>`;
   }
   async function loadDismissed() {
     const r = await soft(get('/api/v1/slots?dismissed=1')).catch(() => null);
@@ -2389,7 +2430,8 @@
     return box;
   }
   function heatHtml() {
-    return `<div class="ecls heat"><div class="ecl"><span class="ek kheat">即時熱度</span><b>${HEAT.order.length}</b><span class="hhint">近 30 分鐘 · 點一列只看它</span></div><div data-heatslot></div></div>`;
+    const fold = evFold('heat');
+    return `<div class="ecls heat${fold ? ' fold' : ''}" data-evblk="heat"><div class="ecl"><span class="ek kheat">即時熱度</span><b>${HEAT.order.length}</b><span class="hhint">近 30 分鐘 · 點一列只看它</span>${evBlkCtrl('heat')}</div>${fold ? '' : '<div data-heatslot></div>'}</div>`;
   }
   // render 整頁重寫之後把常駐節點放回位子(不重建 ⇒ 動畫不中斷)
   function heatMount() {
@@ -2410,8 +2452,15 @@
     const tabs = `<div class="etabs"><button type="button" class="et1 ${tab === 'all' ? 'on' : ''}" data-evtab="all">全部 <b>${tot}</b></button>${EV_CLS.map((k) => { const n = evCount(k, G); return `<button type="button" class="et1 ${String(tab) === String(k) ? 'on' : ''} ${n ? '' : 'z'}" data-evtab="${k}">${esc(EV_NAME[k])} <b>${n}</b></button>`; }).join('')}<button type="button" class="et1 dmt ${tab === 'dm' ? 'on' : ''} ${dmCount() ? '' : 'z'}" data-evtab="dm">暫不處理 <b>${dmCount()}</b></button></div>`;
     if (tab === 'dm' && !S.dmLoaded) { S.dmLoaded = true; loadDismissed(); }
     const dq = tab === 'all' || String(tab) === '1' ? decideHtml() : '';
-    const body = tab === 'dm' ? dmHtml(true) : tab === 'all' ? dq + (S.heatF ? evBox(1, G, false) + heatHtml() + heatOnly(G) : tot ? EV_CLS.map((k) => evBox(k, G, false) + (k === 1 ? heatHtml() + driveHtml() : '')).join('') + dmHtml() : heatHtml() + (dq ? '' : '<div class="empty">沒有事件</div>') + dmHtml()) : dq + evBox(Number(tab), G, true);
-    return favBox() + `<div class="evbox"><div class="bh"><b>事件</b> <span class="st">${tot} 則</span></div>${tabs}<div class="slots">${body}</div></div>`;
+    const renderOrdered = () => {
+      const m = { dq, heat: heatHtml(), drive: driveHtml(), dm: dmHtml() };
+      for (const k of EV_CLS) m[String(k)] = tot ? evBox(k, G, false) : '';
+      const out = evOrder().map((id) => m[id] || '').join('');
+      return out || '<div class="empty">沒有事件</div>';
+    };
+    const body = tab === 'dm' ? dmHtml(true) : tab === 'all' ? (evCustomOrder() && !S.heatF ? renderOrdered() : dq + (S.heatF ? evBox(1, G, false) + heatHtml() + heatOnly(G) : tot ? EV_CLS.map((k) => evBox(k, G, false) + (k === 1 ? heatHtml() + driveHtml() : '')).join('') + dmHtml() : heatHtml() + (dq ? '' : '<div class="empty">沒有事件</div>') + dmHtml())) : dq + evBox(Number(tab), G, true);
+    const bhc = tab === 'all' ? `<span class="evbhc"><button type="button" class="k sm2" data-evfoldall="1" title="全部收合">全收</button><button type="button" class="k sm2" data-evfoldall="0" title="全部展開">全開</button>${evHasCustom() ? '<button type="button" class="k sm2" data-evreset="1" title="恢復預設順序與展開狀態">回預設</button>' : ''}</span>` : '';
+    return favBox() + `<div class="evbox"><div class="bh"><b>事件</b> <span class="st">${tot} 則</span>${bhc}</div>${tabs}<div class="slots">${body}</div></div>`;
   }
 
   // ---------- 自動推進面板(519d0 DEV-drive-web D6 / D7 畫面;1a93b OPINION-driveweb)----------
@@ -2470,10 +2519,12 @@
   function driveHtml() {
     const st = DRV.st, rows = drvRows(), andy = dqItems().length;
     if (!st && !rows.length) return '';
+    const fold = evFold('drive');
     const cur = drvState(st);
     const on = st ? (cur ? `<b class="${DRV_TO[cur][2]}">${DRV_TO[cur][1]}</b>` : '') + (st.unapproved === true ? '<b class="drvbad">' + (typeof fpSay === 'function' ? fpSay : (t) => t)('未經指紋的開啟') + '</b>' : '') : '<span class="drvq">開關狀態 AIB 還沒給</span>';
     const who = st && st.by ? `<span class="drvby" title="${esc(st.why || '')}">${esc(String(st.by))} ${esc(hhmm(st.at))}</span>` : '';
     const tog = ['on', 'off', 'paused'].filter((to) => drvCan(st, to)).map((to) => `<button type="button" class="k" data-drvtog="${to}">${DRV_TO[to][0]}</button>`).join('');
+    if (fold) return `<div class="ecls drvbox fold" data-drv="1" data-evblk="drive"><div class="ecl"><span class="ek kdrv">自動推進</span> ${on}${who}${tog}${st ? '' : '<span class="drvq">拼的</span>'}${evBlkCtrl('drive')}</div></div>`;
     const form = DRV.open && drvCan(st, DRV.open) ? `<div class="drvf"><input class="drvwhy" data-drvwhy="1" maxlength="200" placeholder="為什麼${DRV_TO[DRV.open][0]}(必填;會記下誰、何時、這句)" value="${esc(DRV.why)}"><button type="button" class="go" data-drvgo="1">確定${DRV_TO[DRV.open][0]}</button><button type="button" class="k" data-drvx="1">取消</button>${DRV.open === 'on' ? '<span class="drvq">' + (typeof fpSay === 'function' ? fpSay : (t) => t)('打開要 Andy 在這台按指紋') + '</span>' : ''}</div>` : '';
     const dots = (r) => { const i = DRV_STAGES.findIndex((z) => z[0] === r.st); return DRV_STAGES.map((z, k) => { const known = r.real ? !r.partial : k === 0 || z[0] === 'started', on = r.real ? i >= 0 && k <= i && known : k === 0 || (z[0] === 'started' && r.st === 'started'); return `<i class="drvd ${on ? 'on' : known ? '' : 'unk'}" title="${esc(z[1] + (on ? '' : known ? ':還沒' : ':AIB 還沒給'))}"></i>`; }).join(''); };
     const list = rows.map((r) => { const x = seatByCode(r.to); return `<div class="drvr">${x ? logo(x, 'sm') : ''}<b class="drvto">@${esc(x ? seatShort(x) : r.to)}</b><span class="drvt">${esc(r.text.slice(0, 60))}</span><span class="drvdots">${dots(r)}</span>${r.real && r.partial ? `<small class="drvsw">${esc((Object.hasOwn(DRV_STAGE_WORD, r.raw) && DRV_STAGE_WORD[r.raw]) || '不明' + (r.raw ? '(' + r.raw.slice(0, 16) + ')' : ''))}</small>` : ''}<span class="tm">${esc(hhmm(r.at))}</span></div>`; }).join('') || '<div class="empty">還沒有派工</div>';
@@ -2482,7 +2533,7 @@
     const bl = D && D.blockers.length ? `<div class="drvs"><span class="drvh">卡點</span>${D.blockers.slice(0, 5).map((b) => `<div class="drvn drvb" title="${esc(b.blocks ? '擋住:' + b.blocks : '')}">${esc(b.what.slice(0, 70))}${b.who ? ' · 等 ' + esc(b.who.slice(0, 20)) : ''}</div>`).join('')}</div>` : '';
     const none = D && D.none ? '<div class="drvs"><span class="drvq">這台沒有自動推進的帳(沒有 1.x),下一步 / 派工 / 卡點都空</span></div>' : '';
     const foot = `<div class="drvfoot">${andy ? `等你決定 ${andy} 件(在最上面)` : '沒有等你決定的'}${st ? '' : ' · 這塊是用「自動推進的信」拼的:只有「送到」確定,「開工」看那席之後有沒有開始回合;已讀 / 接單 AIB 還沒給'}${DRV.note ? ' · ' + esc(DRV.note) : ''}</div>`;
-    return `<div class="ecls drvbox" data-drv="1"><div class="ecl"><span class="ek kdrv">自動推進</span> ${on}${who}${tog}${st ? '' : '<span class="drvq">拼的</span>'}</div>${form}${none}${nx}<div class="drvs"><span class="drvh">派工</span><span class="drvlg">送到 · 已讀 · 接單 · 開工</span>${list}</div>${bl}${foot}</div>`;
+    return `<div class="ecls drvbox" data-drv="1" data-evblk="drive"><div class="ecl"><span class="ek kdrv">自動推進</span> ${on}${who}${tog}${st ? '' : '<span class="drvq">拼的</span>'}${evBlkCtrl('drive')}</div>${form}${none}${nx}<div class="drvs"><span class="drvh">派工</span><span class="drvlg">送到 · 已讀 · 接單 · 開工</span>${list}</div>${bl}${foot}</div>`;
   }
   // 打開派工要 Andy 指紋(a9136 19:18 更正):跟 seat_trust 同形狀 —— 第一次 202 {ticket, reason: owner_check_pending},
   // fingerAct 每秒問 ticket、核准後帶 ticket 原樣重送一次({to, why} 一字不差,參數綁在指紋上)才寫入;指紋不可用 403 owner_check_unavailable
@@ -2569,7 +2620,7 @@
     const done = S.dqDone.length ? `<button type="button" class="more past" data-dqdone="1">已答 ${S.dqDone.length} 則${S.dqDoneOpen ? ' ▴' : ' ▾'}</button>${S.dqDoneOpen ? `<div class="dqdl">${S.dqDone.map((y) => `<div class="dqd"><span class="et" title="${esc(y.text)}">${esc(y.text)}</span><span class="dqda">→ ${esc(y.answer)}</span><span class="ew">${esc(ago(y.at))}</span></div>`).join('')}</div>` : ''}` : '';
     const restRow = rest > 0 ? `<button type="button" class="more" data-evtab="1">另有 ${rest} 則在下方「待人決策」</button>` : '';
     const body = open ? (n ? shown.map(dqRow).join('') + more : rest ? '' : '<div class="empty">現在沒有等你決定的</div>') + restRow + done : '';
-    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1">${open ? top3(L) : ''}<button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${open ? '▴' : '▾'}</span></button>${open ? prog + body : ''}</div>`;
+    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1" data-evblk="dq">${open ? top3(L) : ''}<div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${open ? '▴' : '▾'}</span></button>${evBlkCtrl('dq', true)}</div>${open ? prog + body : ''}</div>`;
   }
 
   // ---------- 中:標題與七站 ----------
@@ -7444,6 +7495,11 @@
     // 頂端「等你決定」:收合 / 看更多 / 已答
     if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }
     if (x.closest('[data-sntog]')) { S.snOpen = S.snOpen !== true; return render(); }
+    const evu = x.closest('[data-evup]'); if (evu) return evMove(evu.dataset.evup, -1);
+    const evd = x.closest('[data-evdn]'); if (evd) return evMove(evd.dataset.evdn, 1);
+    const evf = x.closest('[data-evfold]'); if (evf) { const m = evFoldMap(), id = evf.dataset.evfold; m[id] = !m[id]; evSaveLayout(); return render(); }
+    const evfa = x.closest('[data-evfoldall]'); if (evfa) { const f = evfa.dataset.evfoldall === '1', m = evFoldMap(); for (const id of EV_BLK_DEF) if (id !== 'dq' && id !== 'dm') m[id] = f; S.dqOpen = !f; S.dmOpen = !f; evSaveLayout(); return render(); }
+    if (x.closest('[data-evreset]')) { S.evOrder = EV_BLK_DEF.slice(); S.evFold = {}; S.dqOpen = false; S.dmOpen = false; try { localStorage.removeItem('aib.ev.order'); localStorage.removeItem('aib.ev.fold'); } catch (e) {} return render(); }
     if (x.closest('[data-dqmore]')) { S.dqMore = !S.dqMore; return render(); }
     if (x.closest('[data-dqdone]')) { S.dqDoneOpen = !S.dqDoneOpen; return render(); }
     const up = x.closest('[data-pvup]'); if (up) { e.stopPropagation(); return upOpen(up.dataset.pvup); }
