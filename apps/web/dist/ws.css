@@ -181,8 +181,9 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .calli .cbg.wt{background:#6b7280}
 .calli .cbg.bad{background:#ef4444}
 .msg:not(.me) .seen{justify-content:flex-start}
-.atpop{display:inline-flex;gap:8px;align-items:center;border:2px solid var(--gold);background:#17150d;border-radius:10px;padding:6px 10px;margin:8px 0 -2px 60px}
-.atpop .all{border:1px solid var(--gold);border-radius:999px;padding:0 9px;color:var(--gold2);font-size:12px}
+.atpop{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:6px;width:100%;border:1px solid var(--gold2);background:#17150d;border-radius:10px;padding:8px;margin:8px 0 2px;box-sizing:border-box}
+.atpop .all{border:1px solid var(--gold2);border-radius:8px;padding:7px 10px;color:var(--gold2);font-size:12px}
+.atpop .allg{background:color-mix(in srgb,var(--gold) 22%,transparent);color:var(--gold2);border:1px solid var(--gold2);font-weight:700}
 .inp b{color:var(--gold2)}
 .lg.pick{box-shadow:0 0 0 2px var(--gold2)}
 .sh{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
@@ -254,7 +255,7 @@ progress.ctxp::-moz-progress-bar{background:var(--orange)}
 .send textarea::placeholder{color:var(--dim)}
 .go{cursor:pointer}
 .go:disabled{opacity:.5;cursor:default}
-.atpop{margin:8px 0 -2px 0;flex-wrap:wrap}
+.atpop{margin:8px 0 2px}
 .atpop[hidden]{display:none}
 .atpop .all{cursor:pointer}
 .hint{font-size:12px;color:var(--dim);margin-top:4px}
@@ -1057,8 +1058,11 @@ label.rvr{cursor:pointer}
 .aown2 .apr b{white-space:normal;overflow:visible;text-overflow:clip}
 .aown2 .apr i{text-align:left}
 /* 519d0 自測 M2:@ 選單每個頭像下寫名字(同人格帶席碼) */
-.atpop [data-at]{display:inline-flex;flex-direction:column;align-items:center;gap:2px}
-.atpop .atn{font-style:normal;font-size:11px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.atpop [data-at]{display:flex;flex-direction:row;align-items:center;gap:8px;min-width:0;padding:7px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);cursor:pointer;transition:border-color .15s ease,background-color .15s ease}
+.atpop [data-at]:hover{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 10%,var(--panel))}
+.atpop .atmeta{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.atpop .atn{font-style:normal;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.atpop em.rl{text-align:left}
 .pp .ppn small{font-size:10px;color:var(--mute)}
 .tol.bad{color:var(--red,#e5484d)}
 .banner.newver{display:flex;gap:10px;align-items:center;justify-content:space-between;background:color-mix(in srgb,var(--gold) 14%,transparent);border:1px solid var(--gold2);color:var(--text)}

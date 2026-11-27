@@ -3104,6 +3104,7 @@
         }
         continue;
       }
+      if (j.method === 'item/started' && j.params && j.params.item && j.params.item.type === 'userMessage') continue;
       if (j.type === 'stream_event' && j.event && j.event.delta && typeof j.event.delta.text === 'string') {
         buf += j.event.delta.text;
         continue;
@@ -3143,9 +3144,6 @@
         const em = String((j.error && j.error.message) || j.result || j.message || p.line).slice(0, 160);
         if (!fatal && FATAL_CLI_RE.test(em)) fatal = em;
         pushLine({ cls: 'err', txt: em, at: it.occurred_at });
-      } else if (FATAL_CLI_RE.test(p.line) && j.type !== 'rate_limit_event') {
-        hasErr = true; if (!fatal) fatal = p.line.slice(0, 140);
-        pushLine({ cls: 'err', txt: p.line.slice(0, 150), at: it.occurred_at });
       }
     }
     flushBuf('');
@@ -3162,7 +3160,9 @@
     S.autoStopped[sid] = strm.fatal;
     delete S.wait[seatId];
     const s = seatById(seatId) || { seat_id: seatId, provider: 'claude' };
-    say('偵測到錯誤自動停止 @' + seatShort(s) + '：' + strm.fatal, 'err');
+    S.autoNotes = S.autoNotes || [];
+    S.autoNotes.push({ t: new Date().toISOString(), seat: seatId, msg: strm.fatal });
+    if (S.autoNotes.length > 20) S.autoNotes.shift();
     try { await act('session_stop', { session_id: sid }); } catch (e) {}
   }
   function waitRow(id, shared) {
@@ -3240,7 +3240,11 @@
       const det = `<div class="body">${body}</div>${mine ? '' : workLine(m._seat, m.created)}<div class="tm">${esc(tm)}</div>${seen}`;
       return { t: String(m.created || ''), key, mk: (open) => msgCard({ cls: `${mine ? 'me' : ''} ${!mine && m.unread ? 'unread' : ''}`.trim(), key, who: `${who}${copyBtn('m:' + (m.message_id || m.created), txt)}${favBtn('m:' + (m.message_id || m.created), txt, m.from_seat, m.created, { seat_id: m._seat, message_id: m.message_id })}`, pv, tm, det }, open) };
     });
-    const allRows = direct.concat(itemRows(), pairRows(), tickRows(), runRows(), actRows()).sort((a, b) => a.t.localeCompare(b.t));
+    const noteRows = (S.autoNotes || []).map((n) => {
+      const s = seatById(n.seat) || { seat_id: n.seat, provider: 'claude' };
+      return { t: n.t, key: 'an:' + n.t + ':' + n.seat, mk: (open) => `<div class="msg ${open ? '' : 'fold '}auto fail" data-mkey="an:${esc(n.t)}:${esc(n.seat)}"><div class="who">${logo(s, 'sm')}<b class="wn">${esc(seatShort(s))}</b><span class="autot bad">已自動停止</span><span class="msg-pv">${esc(n.msg)}</span><span class="msg-tm">${esc(hhmm(n.t))}</span><span class="msg-chv" aria-hidden="true">▸</span></div><div class="msg-det"><div class="msg-det-in"><div class="body">${esc(n.msg)}</div><div class="tm">${esc(hhmm(n.t))}</div></div></div></div>` };
+    });
+    const allRows = direct.concat(itemRows(), pairRows(), noteRows, tickRows(), runRows(), actRows()).sort((a, b) => a.t.localeCompare(b.t));
     return foldMsgList(allRows, 'shared').join('');
   }
   // 席與席之間的一對一信:寄件席 → 收件席,跟真人的話分開一個樣子
@@ -3310,7 +3314,7 @@
   function sharedWin() {
     const P = present();
     const rows = sharedRows();
-    const atpop = `<div class="atpop" id="atpop" ${S.atOpen ? '' : 'hidden'}>${P.map((s) => `<span data-at="${esc(s.seat_id)}">${logo(s, 'big')}<em class="atn">${esc(atName(s))}</em>${s.mode === 'dgrs' ? '<em class="dg">不擋工具</em>' : ''}</span>`).join('')}${P.length ? `<span class="all" data-at="all">@all${P.some((s) => s.mode === 'dgrs') ? '<em class="dg">含不擋工具的席</em>' : ''}</span>` : '<span class="st">沒有在跑的席</span>'}</div>`;
+    const atpop = `<div class="atpop" id="atpop" ${S.atOpen ? '' : 'hidden'}>${P.map((s) => `<span data-at="${esc(s.seat_id)}">${logo(s, 'sm')}<span class="atmeta"><em class="atn">${esc(atName(s))}</em>${s.mode === 'dgrs' ? '<em class="dg">不擋工具</em>' : ''}</span></span>`).join('')}${P.length ? `<span class="all" data-at="all"><span class="lg sm allg">@</span><span class="atmeta"><em class="atn">@all · 全部</em>${P.some((s) => s.mode === 'dgrs') ? '<em class="dg">含不擋工具的席</em>' : ''}</span></span>` : '<span class="st">沒有在跑的席</span>'}</div>`;
     return `${headHtml()}
       <div class="tl" id="tl">${rows || `<div class="empty">${soleSeat() ? '還沒有對話。寫一句送出,就交給 @' + esc(seatName(soleSeat())) + ';有兩席以上再用 @ 選。' : '還沒有對話。打 @ 選一席,寫一句送出。'}</div>`}</div>
       ${atpop}${askBar()}
@@ -3852,7 +3856,7 @@
     // 0eed7 VERIFY-humanthread M1:現有的席也能從這裡加進來 —— @ 選單列全部在場的席,不是成員的送出前先掛「旁聽」
     const mem = new Map((S.nt.members || []).map((m) => [String(m.seat || '').replace(/^seat:/, ''), m.role]));
     const P = present();
-    const atpop = `<div class="atpop" id="atpop" ${S.atOpen ? '' : 'hidden'}>${P.map((s) => `<span data-at="${esc(s.seat_id)}">${logo(s, 'big')}<em class="atn">${esc(atName(s))}</em><em class="rl">${esc(mem.has(s.seat_id) ? ROLE_ZH[mem.get(s.seat_id)] || mem.get(s.seat_id) || '成員' : '加進來')}</em></span>`).join('')}${mem.size ? '<span class="all" data-at="all">@all</span>' : ''}</div>`;
+    const atpop = `<div class="atpop" id="atpop" ${S.atOpen ? '' : 'hidden'}>${P.map((s) => `<span data-at="${esc(s.seat_id)}">${logo(s, 'sm')}<span class="atmeta"><em class="atn">${esc(atName(s))}</em><em class="rl">${esc(mem.has(s.seat_id) ? ROLE_ZH[mem.get(s.seat_id)] || mem.get(s.seat_id) || '成員' : '加進來')}</em></span></span>`).join('')}${mem.size ? '<span class="all" data-at="all"><span class="lg sm allg">@</span><span class="atmeta"><em class="atn">@all · 全部</em></span></span>' : ''}</div>`;
     // 匯入的舊信件串(opened_by seat:import):不掛樹上的項目、只讀(回信 / 結信是下一片,等界線)
     const imp = S.nt.opened_by === 'seat:import' || /匯入[))]\s*$/.test(String(S.nt.title || '')) || (S.posts.length > 0 && S.posts.every((p) => impTag(p)));
     if (imp) return `<div class="lh2"><div class="ttl">📨 ${esc(S.nt.title || S.nt.thread_id)}</div></div>${stBar()}
