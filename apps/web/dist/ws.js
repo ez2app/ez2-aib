@@ -1475,7 +1475,7 @@
     if (st !== 'ok') return head + `<div class="thr hv">${esc(TS_WHY[st] || '讀不到省時數字')}</div>`;
     const B = (T.r.saved && T.r.saved.boxes) || {};
     // 工作台瘦身(Andy 20:0x 准):預設一行「今天 X」+ 看板;按「看」才出五格
-    if (!S.tsSee) { const d = B.today; if (!d || typeof d.clock_ms !== 'number') return head + '<div class="thr hv">讀不到省時數字</div>';
+    if (S.tsSee === false) { const d = B.today; /* Andy 21:0x:預設攤開三格,按「收起」才收成一行 */ if (!d || typeof d.clock_ms !== 'number') return head + '<div class="thr hv">讀不到省時數字</div>';
       return head.replace('<b>⏱ 節省時間</b>', `<b>⏱ 節省時間</b><span class="hv">今天 ${esc(tsDur(d.clock_ms))}</span>`).replace('</div>', '<button type="button" class="k" data-tssee="1">看 ▸</button></div>'); }
     let h = head.replace('</div>', '<button type="button" class="k" data-tssee="0">收起 ▴</button></div>') + '<div class="tsb">';
     for (const [k, name] of TS_BOX) {

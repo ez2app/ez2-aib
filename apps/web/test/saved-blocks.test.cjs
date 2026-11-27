@@ -18,7 +18,7 @@ const section = ws.slice(from, to);
 // 工作台瘦身(Andy 11-27 20:0x 准):兩塊預設一行、按「看」才展開;這裡多數斷言看的是展開後,所以 world 預設展開,一行的樣子另外測
 function world(acts, answers, slim) {
   const calls = [];
-  const sent = { S: slim ? {} : { plgSee: true, tsSee: true }, renders: 0, calls };
+  const sent = { S: slim ? { tsSee: false } : { plgSee: true, tsSee: true }, renders: 0, calls };
   const ctx = {
     S: sent.S,
     hasAct: (t) => (acts === null ? null : acts.includes(t)), // null:還不知道 aibd 有哪些 act(ws.js 的 hasAct 同)
@@ -60,6 +60,9 @@ const saved = { state: 'ok', saved: { v: 1, boxes: { today: box(103000), week: b
   // 一行:今天 + 看板 + 看;不出五格
   w = world(['time_saved'], { time_saved: saved }, true); await w.api.tsLoad(); h = w.api.timeSavedHtml();
   ok(h.includes('<b>⏱ 節省時間</b><span class="hv">今天 1 分 43 秒</span>') && h.includes('href="saved.html"') && h.includes('data-tssee="1"') && !h.includes('class="tsx"') && !h.includes('1 小時 2 分'), 'reason: saved_not_one_line\n' + h);
+  // Andy 11-27 21:0x:沒按過收起 = 預設攤開三格
+  w = world(['time_saved'], { time_saved: saved }, true); delete w.S.tsSee; await w.api.tsLoad(); h = w.api.timeSavedHtml();
+  ok((h.match(/class="tsx"/g) || []).length === 3 && h.includes('data-tssee="0"'), 'reason: saved_not_open_by_default\n' + h);
   const noday = JSON.parse(JSON.stringify(saved)); delete noday.saved.boxes.today.clock_ms;
   w = world(['time_saved'], { time_saved: noday }, true); await w.api.tsLoad(); h = w.api.timeSavedHtml();
   ok(h.includes('讀不到省時數字') && !/今天 \d/.test(h), 'reason: one_line_draws_a_missing_today\n' + h);
