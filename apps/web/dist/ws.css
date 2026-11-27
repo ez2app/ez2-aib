@@ -1878,3 +1878,11 @@ label.rvr{cursor:pointer}
 .acc .ach .acsel{width:100%;max-width:none}
 .acc .ach .acbtn{margin:0;display:block}
 .acc .ach .acbtn .k{width:100%;padding:3px 0;text-align:center}
+/* Skill 管理(Andy 11-27 22:0x) */
+.skhead{display:flex;align-items:center;gap:8px;margin:6px 0}.skhead .sknote{flex:1;font-size:12px;color:var(--dim)}
+.skrow{flex-wrap:wrap}.skrow .skb{display:flex;gap:6px;flex-wrap:wrap;align-items:center;flex-basis:100%;padding-left:18px}.skrow .skdel{font-size:12px;color:var(--red)}
+.skform{display:flex;flex-direction:column;gap:10px;padding:16px 20px}.skform label{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.skform input,.skform textarea{font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);color:var(--text)}
+.skform textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;resize:vertical}
+.skform .sknote{font-size:12px;color:var(--dim)}.skform .skchk{min-height:1em;color:var(--red);font-size:12px}
+.skfoot{display:flex;align-items:center;gap:10px}.skfoot .sksha{flex:1;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}

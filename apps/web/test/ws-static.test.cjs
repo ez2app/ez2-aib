@@ -71,6 +71,8 @@ for (const t of acts) {
   if (/^merge_(find|preview|run|log|undo)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('6770f IFACE-merge r0 §1') && ws.includes("if (hasAct('merge_find') !== true) return mgFind(kind);"), 'branch-only act is marked: ' + t); continue; }
   // 6770f IFACE-guide r3b 才有 guide_done(新用戶指引第 6 步);頁面看 version.acts 才呼叫。合進來後拿掉這行
   if (t === 'guide_done' && !rust.includes('"' + t + '"')) { ok(ws.includes('6770f IFACE-guide r3b guide_done') && ws.includes("if (S.gTourSent || hasAct('guide_done') !== true) return;"), 'branch-only act is marked: ' + t); continue; }
+  // c2f0b 同時做 skill_list / _read / _save / _toggle / _delete(DESIGN-skill-manage-ebab8-1127 r1);頁面看 version.acts 才呼叫、每顆鈕各看各的。合進來後拿掉這行
+  if (/^skill_(list|read|save|toggle|delete)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('DESIGN-skill-manage-ebab8-1127 r1') && ws.includes("if (hasAct('skill_list') !== true) return tabs +") && ws.includes("hasAct('skill_toggle') === true") && ws.includes("hasAct('skill_delete') === true") && ws.includes("hasAct('skill_read') === true && hasAct('skill_save') === true"), 'branch-only act is marked: ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -2716,6 +2718,92 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok(!/\$\{decideHtml\(\)\}[^\n]*<div class="upper">/.test(ws), 'reason: dq_back_at_the_top');
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.dq1 \.dqq1\{[^}]*text-overflow:ellipsis/.test(css) && /\.dqr\.dq1\{[^}]*display:flex/.test(css), 'reason: dq_slim_css_missing');
+}
+// Skill 管理(Andy 11-27 22:0x;DESIGN-skill-manage-ebab8-1127 r1 + 3e53b PRE-READ):列表讀 skill_list、每顆鈕看各自的 act、名字 / 說明一律純文字、
+// 存之前算內文 sha256 前 8、送出的就是那份、等驗證時框鎖住、刪除要頁面內再按一次
+{
+  const a = ws.indexOf('  const SK_NAME_RE = '), b = ws.indexOf('  // Andy 11-27 20:2x:AI 登入改成', a);
+  ok(a > 0 && b > a, 'reason: sk_block_found');
+  const E = (x) => String(x == null ? '' : x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ALL = ['skill_list', 'skill_read', 'skill_save', 'skill_toggle', 'skill_delete'];
+  const mkEl = (skf) => ({ value: '', textContent: '', disabled: false, readOnly: false, dataset: skf ? { skf } : {} });
+  const mkDlg = () => {
+    const els = {}, d = { open: false, closed: 0, listeners: {}, showModal() { d.open = true; }, close() { d.open = false; d.closed++; }, addEventListener(k, f) { d.listeners[k] = f; } };
+    Object.defineProperty(d, 'innerHTML', { set(h) { for (const k of Object.keys(els)) delete els[k]; for (const m of h.matchAll(/data-(skf="[a-z]+"|skt|skchk|sksha|sksave)/g)) els[m[1]] = mkEl((/skf="([a-z]+)"/.exec(m[1]) || [])[1]); d.html = h; }, get() { return d.html; } });
+    d.querySelector = (sel) => els[sel.replace(/^\[data-|\]$/g, '')] || null;
+    d.querySelectorAll = (sel) => (sel === '[data-skf]' ? Object.keys(els).filter((k) => k.startsWith('skf=')).map((k) => els[k]) : []);
+    d.f = (k) => els['skf="' + k + '"']; d.e = (k) => els[k];
+    return d;
+  };
+  const calls = [], c = { S: { skTab: 'on' }, esc: E, subTabsHtml: (k, v) => `<T ${k}:${v}>`, render: () => { c.renders++; }, renders: 0, setTimeout: () => 0, TextEncoder, crypto: require('crypto').webcrypto, Uint8Array,
+    errText: (e) => 'ERR:' + ((e && e.code) || ''), acts: ALL.slice(), hasAct: (t) => c.acts.includes(t),
+    act: async (t, body) => { calls.push([t, body]); return c.reply[t]; }, reply: {},
+    fingerAct: async (t, body) => { calls.push(['finger:' + t, JSON.parse(JSON.stringify(body)), c.dlg && c.dlg.f('text') ? c.dlg.f('text').readOnly : c.dlg && c.dlg.f('body') ? c.dlg.f('body').readOnly : null, c.S.skPend && c.S.skPend.sha8]); if (c.fail) throw c.fail; return { ok: true }; },
+    document: { getElementById: (id) => (id === 'skdlg' ? c.dlg : null), createElement: () => (c.dlg = mkDlg()), body: { appendChild: () => {} } } };
+  vm.createContext(c);
+  vm.runInContext(ws.slice(a, b) + '\nthis.skillHtml = skillHtml; this.skDlg = skDlg; this.skDlgCheck = skDlgCheck; this.skSave = skSave; this.skOpen = skOpen; this.skWrite = skWrite; this.skLoad = skLoad;', c);
+  const sha8 = (t) => require('crypto').createHash('sha256').update(Buffer.from(t, 'utf8')).digest('hex').slice(0, 8);
+  // 舊 aibd:不呼叫、不出新增鈕、照舊說這一版還沒有
+  c.acts = ['other']; let h = c.skillHtml();
+  ok(/這一版 AIB 還沒有/.test(h) && !/data-sknew/.test(h) && !c.S.sk && !calls.length, 'reason: sk_old_aibd_not_said ' + h);
+  c.acts = ALL.slice();
+  const bad = '<img src=x onerror=alert(1)>';
+  c.S.sk = { list: [{ name: 'pixel-studio', description: bad, enabled_for: ['claude'], kind: 'linked' }, { name: 'data-clean', description: 'd"q', enabled_for: [], kind: 'source_only' }, { name: 'ez2-old', description: 'x', enabled_for: ['claude'], kind: 'local' }] };
+  h = c.skillHtml();
+  ok(!h.includes('<img') && h.includes('&lt;img src=x onerror=alert(1)&gt;'), 'reason: sk_description_as_html ' + h);
+  ok(/改動不會自動推上共用倉/.test(h) && /data-sknew="1"/.test(h), 'reason: sk_head_note_or_new_missing');
+  c.S.sk.list.push({ name: 'x<b>y', description: '', enabled_for: ['claude'], kind: 'linked' }); h = c.skillHtml(); c.S.sk.list.pop();
+  ok(!h.includes('x<b>y') && h.includes('<span class="hn">x&lt;b&gt;y<i'), 'reason: sk_name_as_html');
+  ok(/data-skedit="pixel-studio"/.test(h) && /data-sktog="pixel-studio" data-skon="0"[^>]*>關閉</.test(h) && /data-skdel="pixel-studio"/.test(h) && !/data-clean/.test(h), 'reason: sk_on_row_buttons ' + h);
+  ok(/ez2-old<i class="aw">x<\/i><\/span><span class="hv">只有本機副本<\/span><\/div>/.test(h) && !/data-sk[a-z]+="ez2-old"/.test(h), 'reason: sk_local_copy_gets_buttons');
+  c.S.skTab = 'off'; h = c.skillHtml();
+  ok(/data-sktog="data-clean" data-skon="1"[^>]*>啟用</.test(h) && /d&quot;q/.test(h) && !/pixel-studio/.test(h), 'reason: sk_off_tab ' + h);
+  c.acts = ['skill_list', 'skill_read', 'skill_save']; h = c.skillHtml();
+  ok(/data-skedit="data-clean"/.test(h) && !/data-sktog|data-skdel/.test(h), 'reason: sk_button_without_its_act');
+  c.acts = ['skill_list']; h = c.skillHtml();
+  ok(!/data-sknew|data-skedit/.test(h), 'reason: sk_new_or_edit_without_save'); c.acts = ALL.slice();
+  c.S.sk.del = 'data-clean'; h = c.skillHtml();
+  ok(/確定刪除\?[^<]*垃圾桶[^<]*<\/span><button type="button" class="k n" data-skdelok="data-clean">確定刪除<\/button><button type="button" class="k" data-skdel="">取消<\/button>/.test(h), 'reason: sk_delete_not_two_step ' + h);
+  c.S.sk.del = ''; c.S.skTab = 'on';
+  ok(ws.includes("{ const b = x.closest('[data-skdel]'); if (b) { if (S.sk && !S.sk.busy) S.sk.del = b.dataset.skdel; return render(); } }") && ws.includes("{ const b = x.closest('[data-skdelok]'); if (b) { const n = b.dataset.skdelok; skWrite('skill_delete', { name: n }") && ws.includes("skWrite('skill_toggle', { name: n, provider: 'claude', on }") && ws.includes("if (x.closest('[data-sknew]')) { if (!(S.sk && S.sk.busy) && hasAct('skill_save') === true) skDlg({ mode: 'new' }); return; }"), 'reason: sk_clicks_not_wired');
+  ok(ws.includes("d.querySelector('[data-skt]').textContent = isNew ?") && ws.includes("d.querySelector('[data-skf=\"text\"]').value = String(o.text || '');"), 'reason: sk_dialog_text_not_plain');
+  ok(ws.includes("skill_save: (b) => { const P = (typeof S !== 'undefined' && S.skPend) || {}; return [(P.op === 'new' ? '新增技能 ' : '改寫技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', String(P.sha8 || ''), true], ['', '所有 AI 都會照這份指令做']]]; },") && ws.includes("skill_toggle: (b) => [(b.on ? '啟用技能 ' : '關閉技能 ')") && ws.includes("skill_delete: (b) => ['刪除技能 '"), 'reason: sk_finger_card_words');
+  c.reply.skill_list = { skills: c.S.sk.list };
+  lateChecks.push((async () => {
+    const tick = () => new Promise((r) => setImmediate(r));
+    c.skDlg({ mode: 'new' }); const d = c.dlg;
+    ok(d.open && d.e('skt').textContent === '新增技能' && d.e('sksave').disabled, 'reason: sk_new_dialog');
+    for (const [nm, why] of [['con', '保留名'], ['Abc', '小寫'], ['a-', '頭尾'], ['lpt9', '保留名']]) { d.f('name').value = nm; await c.skDlgCheck(); ok(d.e('skchk').textContent.includes(why) && d.e('sksave').disabled && !d.e('sksha').textContent, 'reason: sk_bad_name_allowed ' + nm); }
+    d.f('name').value = 'my-skill'; d.f('desc').value = ' 做 \n 一件事 '; d.f('body').value = '# 標題\n內文';
+    const want = '---\nname: my-skill\ndescription: 做 一件事\n---\n\n# 標題\n內文';
+    await c.skDlgCheck();
+    ok(!d.e('sksave').disabled && d.e('sksha').textContent.includes(sha8(want)) && !d.e('skchk').textContent, 'reason: sk_sha8_not_shown ' + d.e('sksha').textContent);
+    calls.length = 0; await c.skSave(); await tick();
+    const f = calls.find((x) => x[0] === 'finger:skill_save');
+    ok(f && f[1].text === want && f[1].name === 'my-skill' && !('base_sha' in f[1]) && f[2] === true && f[3] === sha8(want), 'reason: sk_save_not_bound ' + JSON.stringify(f));
+    ok(!d.open && /已存技能 my-skill\(/.test(c.S.sk.msg) && !c.S.sk.busy && calls.some((x) => x[0] === 'skill_list'), 'reason: sk_save_after');
+    // 改寫:讀全文 + 版本碼;沒版本碼不開(不能盲蓋)
+    c.reply.skill_read = { text: '---\nname: pixel-studio\n---\nold', sha256: '' }; d.closed = 0; d.open = false;
+    await c.skOpen('pixel-studio'); ok(!d.open && /版本碼/.test(c.S.sk.msg), 'reason: sk_edit_without_base_sha');
+    await c.skOpen('no-such'); ok(!calls.some((x) => x[0] === 'skill_read' && x[1].name === 'no-such'), 'reason: sk_edit_unknown_name');
+    const base = 'ab'.repeat(32); c.reply.skill_read = { text: '---\nname: pixel-studio\n---\nold', sha256: base };
+    await c.skOpen('pixel-studio');
+    ok(d.open && d.e('skt').textContent === '改寫技能 pixel-studio' && d.f('text').value === '---\nname: pixel-studio\n---\nold', 'reason: sk_edit_dialog');
+    d.f('text').value = '---\nname: other\n---\nx'; await c.skDlgCheck();
+    ok(d.e('sksave').disabled && /name: pixel-studio/.test(d.e('skchk').textContent), 'reason: sk_edit_rename_allowed');
+    d.f('text').value = '---\r\nname: pixel-studio\r\n---\nnew'; await c.skDlgCheck(); ok(!d.e('sksave').disabled, 'reason: sk_crlf_refused');
+    c.fail = Object.assign(new Error('x'), { status: 409 }); calls.length = 0; await c.skSave();
+    const g = calls.find((x) => x[0] === 'finger:skill_save');
+    ok(g && g[1].base_sha === base && g[2] === true && d.open && /別人剛改過/.test(d.e('skchk').textContent) && d.f('text').readOnly === false && !d.e('sksave').disabled, 'reason: sk_edit_409 ' + JSON.stringify(g) + d.e('skchk').textContent);
+    c.fail = null;
+    // 啟用 / 關閉 / 刪除:名字要在清單裡、一次一件
+    calls.length = 0; await c.skWrite('skill_toggle', { name: 'nope', provider: 'claude', on: true }, 'x');
+    ok(!calls.length, 'reason: sk_write_unknown_name');
+    c.S.sk.busy = true; await c.skWrite('skill_delete', { name: 'data-clean' }, 'x'); ok(!calls.length, 'reason: sk_write_while_busy'); c.S.sk.busy = false;
+    await c.skWrite('skill_delete', { name: 'data-clean' }, '已刪'); ok(calls[0][0] === 'finger:skill_delete' && c.S.sk.msg === '已刪' && !c.S.sk.busy, 'reason: sk_delete_flow');
+  })());
+  const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+  ok(/\.skform textarea\{[^}]*monospace/.test(css) && /\.skrow \.skb\{/.test(css), 'reason: sk_css_missing');
 }
 // 工作台瘦身第 4 點:點樹上一項 ⇒ 只展開根到這一項那條路,其他收起
 {

@@ -1304,16 +1304,113 @@
     const list = sub === 'on' ? THEMES : [];
     return tabs + (list.length ? `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>` : '<div class="apin">目前沒有未啟用的佈景（內建 4 款皆可於「已啟用」直接切換）</div>') + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
   }
-  const SKILLS_BUILTIN = [
-    { id: 'pixel-studio', name: '像素工坊 (aib pixel)', what: '遊戲美術、立繪與貼圖工作流', state: 'on' },
-    { id: 'data-autocleaning', name: 'data-autocleaning', what: 'BigQuery / Dataform 資料清理流程', state: 'off' },
-    { id: 'building-data-apps', name: 'building-data-apps', what: 'React + Vite / Streamlit 資料應用', state: 'dl' },
-  ];
+  // Andy 11-27 22:0x:Skill 要「新增」,每個技能能 編輯 / 啟用 / 關閉 / 刪除(DESIGN-skill-manage-ebab8-1127 r1 + 3e53b PRE-READ)
+  // 名字 / 說明 / 全文是別人寫得到的字(同帳號程式、git pull 進來的改動)⇒ 一律 esc / textContent / .value,不當 HTML、不轉 Markdown
+  // 寫入(存 / 啟用 / 關閉 / 刪除)每次都走本人驗證;存之前頁面先算內文 sha256 前 8,跟驗證卡上的對照
+  const SK_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+  const SK_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
+  const SK_MAX = 256 * 1024;
+  const SK_SAVE = '存(要本人驗證)';
+  const SK_ERR = { page_only: '只有這台 AIB 的內建頁能改技能', local_copy: '這是舊的本機副本(不是連結),這頁不動它', not_ours: '那個位置不是 AIB 建的連結,沒有動它', exists: '那個位置已經有別的東西,沒有蓋掉' };
+  const skErr = (e) => { const rc = e && (e.reason || e.code || (e.body && e.body.reason)); return SK_ERR[rc] || (e && e.status === 409 ? '別人剛改過這份技能,或名字已經有人用;重新讀再試' : errText(e)); };
+  const skOn = (x) => Array.isArray(x && x.enabled_for) && x.enabled_for.includes('claude');
+  const skFind = (n) => (S.sk && Array.isArray(S.sk.list) ? S.sk.list.find((x) => x.name === n) : null);
+  async function skSha8(text) {
+    const C = globalThis.crypto && globalThis.crypto.subtle; if (!C) return '';
+    try { const b = await C.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(b)].slice(0, 4).map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return ''; }
+  }
+  async function skLoad() {
+    if (hasAct('skill_list') !== true) return;
+    const was = S.sk || {};
+    S.sk = Object.assign({}, was, { loading: true });
+    try { const r = await act('skill_list', {}); S.sk = Object.assign({}, S.sk, { list: Array.isArray(r && r.skills) ? r.skills.filter((x) => x && typeof x.name === 'string') : [], err: '', loading: false, at: Date.now() }); }
+    catch (e) { S.sk = Object.assign({}, S.sk, { err: skErr(e), loading: false, at: Date.now() }); }
+    render();
+  }
   function skillHtml() {
-    const sub = S.skTab || 'on', list = SKILLS_BUILTIN.filter((x) => x.state === sub);
-    const tabs = subTabsHtml('skTab', sub);
-    const ST = { on: '已啟用', off: '未啟用', dl: '可下載' };
-    return tabs + (list.length ? list.map((c) => `<div class="hrow api"><span class="hd ${c.state === 'on' ? 'hg' : ''}"></span><span class="hn" title="${esc(c.what)}">${esc(c.name)}<i class="aw">${esc(c.what)}</i></span><span class="hv">${esc(ST[c.state])}</span></div>`).join('') : '<div class="apin">目前沒有項目</div>') + '<div class="apin">Skill 狀態由本機 ~/.agents/skills 與外掛設定讀取（陸續接通管理）</div>';
+    const sub = S.skTab || 'on', tabs = subTabsHtml('skTab', sub);
+    if (hasAct('skill_list') !== true) return tabs + '<div class="apin">Skill 管理:這一版 AIB 還沒有(要新版 AIB)</div>';
+    if (!S.sk) { S.sk = { loading: true }; setTimeout(skLoad, 0); }
+    const K = S.sk, L = Array.isArray(K.list) ? K.list : null;
+    const rows = L && sub !== 'dl' ? L.filter((x) => (sub === 'on') === skOn(x)) : [];
+    const head = `<div class="skhead"><span class="sknote">改動不會自動推上共用倉</span>${hasAct('skill_save') === true ? `<button type="button" class="k g" data-sknew="1"${K.busy ? ' disabled' : ''}>+ 新增</button>` : ''}</div>`;
+    const msg = K.msg ? `<div class="apin skmsg">${esc(K.msg)}</div>` : '';
+    const body = !L ? `<div class="apin">${esc(K.err || '讀取中…')}</div>` : sub === 'dl' ? '<div class="apin">下載技能:下一版開放</div>' : rows.length ? rows.map(skRow).join('') : `<div class="apin">${sub === 'on' ? '沒有已啟用的技能' : '沒有未啟用的技能'}</div>`;
+    return tabs + head + msg + (L && K.err ? `<div class="apin">${esc(K.err)}</div>` : '') + body;
+  }
+  function skRow(x) {
+    const K = S.sk || {}, n = String(x.name), on = skOn(x), local = x.kind === 'local', dis = K.busy ? ' disabled' : '', b = [];
+    if (!local && hasAct('skill_read') === true && hasAct('skill_save') === true) b.push(`<button type="button" class="k" data-skedit="${esc(n)}"${dis}>編輯</button>`);
+    if (!local && hasAct('skill_toggle') === true) b.push(`<button type="button" class="k" data-sktog="${esc(n)}" data-skon="${on ? '0' : '1'}"${dis}>${on ? '關閉' : '啟用'}</button>`);
+    if (!local && hasAct('skill_delete') === true) b.push(K.del === n ? `<span class="skdel">確定刪除?會搬到共用倉外的垃圾桶,可以救回</span><button type="button" class="k n" data-skdelok="${esc(n)}"${dis}>確定刪除</button><button type="button" class="k" data-skdel="">取消</button>` : `<button type="button" class="k" data-skdel="${esc(n)}"${dis}>刪除</button>`);
+    const st = local ? '只有本機副本' : on ? '啟用中' : '關閉';
+    return `<div class="hrow api skrow"><span class="hd ${on ? 'hg' : ''}"></span><span class="hn">${esc(n)}<i class="aw">${esc(x.description || '')}</i></span><span class="hv">${esc(st)}</span>${b.length ? `<span class="skb">${b.join('')}</span>` : ''}</div>`;
+  }
+  function skSay(m) { if (S.sk) S.sk.msg = m; render(); }
+  function skDlg(o) {
+    let d = document.getElementById('skdlg');
+    if (!d) {
+      d = document.createElement('dialog'); d.id = 'skdlg'; d.className = 'cdlg skd'; document.body.appendChild(d);
+      d.addEventListener('click', (e) => { const t = e.target; if (t === d || t.closest('[data-skx]')) { if (!(S.skEd && S.skEd.busy)) d.close(); return; } if (t.closest('[data-sksave]')) skSave(); });
+      d.addEventListener('input', () => { skDlgCheck(); });
+      d.addEventListener('cancel', (e) => { if (S.skEd && S.skEd.busy) e.preventDefault(); });
+    }
+    const isNew = o.mode === 'new';
+    S.skEd = { mode: isNew ? 'new' : 'edit', name: isNew ? '' : o.name, base: o.base || '', busy: false, seq: 0 };
+    d.innerHTML = `<div class="dw"><div class="dh"><div class="dh1"><span class="kid">🧩</span><span data-skt></span><button type="button" class="x" data-skx="1" aria-label="關閉">✕</button></div></div><div class="db skform">${isNew ? '<label>名字<input class="skin" data-skf="name" autocomplete="off" spellcheck="false" maxlength="64" placeholder="小寫英文、數字、-"></label><label>說明<input class="skin" data-skf="desc" maxlength="300" placeholder="一句話說這個技能做什麼"></label><label>內文<textarea class="skin" data-skf="body" rows="14" spellcheck="false"></textarea></label>' : '<label>SKILL.md 全文<textarea class="skin" data-skf="text" rows="18" spellcheck="false"></textarea></label>'}<div class="sknote">所有 AI 都會照這份指令做 · 改動不會自動推上共用倉</div><div class="skchk" data-skchk></div><div class="skfoot"><span class="sksha" data-sksha></span><button type="button" class="k g" data-sksave="1" disabled>${SK_SAVE}</button></div></div></div>`;
+    d.querySelector('[data-skt]').textContent = isNew ? '新增技能' : '改寫技能 ' + o.name;
+    if (!isNew) d.querySelector('[data-skf="text"]').value = String(o.text || '');
+    if (!d.open) d.showModal();
+    skDlgCheck();
+  }
+  function skDlgVal() {
+    const d = document.getElementById('skdlg'), E = S.skEd; if (!d || !E) return null;
+    const v = (k) => { const i = d.querySelector(`[data-skf="${k}"]`); return i ? String(i.value) : ''; };
+    if (E.mode === 'new') { const name = v('name').trim(); return { name, text: '---\nname: ' + name + '\ndescription: ' + v('desc').replace(/\s+/g, ' ').trim() + '\n---\n\n' + v('body') }; }
+    return { name: E.name, text: v('text') };
+  }
+  function skBad(o) {
+    if (!SK_NAME_RE.test(o.name)) return '名字只能用小寫英文、數字與 -(頭尾不能是 -,最多 64 字)';
+    if (SK_RESERVED.test(o.name)) return '這個名字是系統保留名,換一個';
+    if (o.text.includes('\0')) return '內文有不能存的字元';
+    if (new TextEncoder().encode(o.text).length > SK_MAX) return '內文超過 256 KB';
+    if (!o.text.replace(/\r\n/g, '\n').startsWith('---\nname: ' + o.name + '\n')) return '全文開頭要是 ---,下一行 name: ' + o.name;
+    return '';
+  }
+  async function skDlgCheck() {
+    const d = document.getElementById('skdlg'), E = S.skEd, o = skDlgVal(); if (!d || !E || !o || E.busy) return;
+    const seq = ++E.seq, bad = o.name ? skBad(o) : '', h = o.name && !bad ? await skSha8(o.text) : '';
+    if (S.skEd !== E || E.seq !== seq || E.busy) return;
+    d.querySelector('[data-skchk]').textContent = bad || (o.name && !h ? '這個瀏覽器算不出對照碼,不能存' : '');
+    d.querySelector('[data-sksha]').textContent = h ? '內文 sha256 前 8:' + h + '(驗證卡上要是同一個)' : '';
+    d.querySelector('[data-sksave]').disabled = !h;
+  }
+  async function skSave() {
+    const d = document.getElementById('skdlg'), E = S.skEd, o = skDlgVal(); if (!d || !E || !o || E.busy || (S.sk && S.sk.busy) || skBad(o)) return;
+    const h = await skSha8(o.text); if (!h || S.skEd !== E || E.busy) return;
+    E.busy = true; S.sk = Object.assign(S.sk || {}, { busy: true, msg: '' });
+    // 送出的就是這一份(aibd 存下、確認後只寫它);等驗證時框鎖住,看到的 = 送出的
+    for (const i of d.querySelectorAll('[data-skf]')) i.readOnly = true;
+    const btn = d.querySelector('[data-sksave]'); btn.disabled = true; btn.textContent = '等你驗證…';
+    const body = { name: o.name, text: o.text }; if (E.mode === 'edit') body.base_sha = E.base;
+    S.skPend = { op: E.mode, name: o.name, sha8: h };
+    try { await fingerAct('skill_save', body); E.busy = false; d.close(); S.skEd = null; skSay('已存技能 ' + o.name + '(' + h + ')· 改動不會自動推上共用倉'); }
+    catch (e) { E.busy = false; for (const i of d.querySelectorAll('[data-skf]')) i.readOnly = E.mode === 'edit' && i.dataset.skf === 'name'; btn.textContent = SK_SAVE; d.querySelector('[data-skchk]').textContent = skErr(e); btn.disabled = false; }
+    finally { S.sk.busy = false; S.skPend = null; skLoad(); }
+  }
+  async function skOpen(n) {
+    if (!SK_NAME_RE.test(n) || !skFind(n) || (S.sk && S.sk.busy)) return;
+    try {
+      const r = await act('skill_read', { name: n });
+      if (!r || typeof r.text !== 'string' || !/^[0-9a-f]{64}$/.test(String(r.sha256 || ''))) return skSay('讀不到 ' + n + ' 的全文或版本碼,不能安全改寫');
+      skDlg({ mode: 'edit', name: n, text: r.text, base: r.sha256 });
+    } catch (e) { skSay(skErr(e)); }
+  }
+  async function skWrite(type, body, done) {
+    if (!SK_NAME_RE.test(body.name) || !skFind(body.name) || (S.sk && S.sk.busy)) return;
+    S.sk = Object.assign(S.sk, { busy: true, msg: '', del: '' }); render();
+    try { await fingerAct(type, body); S.sk.msg = done; } catch (e) { S.sk.msg = skErr(e); }
+    finally { S.sk.busy = false; skLoad(); }
   }
   // Andy 11-27 20:2x:AI 登入改成跟終端機「用量」一樣 —— 每個帳號 5 小時 / 每週用方格條;要重綁就按「重綁」,跳出登入頁,可預設用哪個瀏覽器
   // 用量 = aibd account_usage(讀 ~/.ez2/usage 探測寫好的檔,唯讀);瀏覽器清單 = relogin_browsers;選了別的瀏覽器就請 aibd 用它開(provider_relogin_open)
@@ -5829,6 +5926,10 @@
   // 字串表(2e2cd 02:07:交稿時附給 7ebca 對系統視窗的字):[動作, [[欄, 值, 是不是「這次多開」]…]]
   const fpWhen = (v) => { const t = typeof v === 'number' ? v * (v < 1e12 ? 1000 : 1) : Date.parse(String(v || '')); return Number.isFinite(t) ? new Date(t).toLocaleString('zh-TW', { hour12: false }) : v ? String(v) : '(沒帶)'; };
   const FP_WHAT = {
+    // Skill 管理(3e53b PRE-READ 1a):卡上寫做什麼 + 名字 + 內文 sha256 前 8(頁面編輯框同一個 8 碼)+ 一句所有 AI 都會照做
+    skill_save: (b) => { const P = (typeof S !== 'undefined' && S.skPend) || {}; return [(P.op === 'new' ? '新增技能 ' : '改寫技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', String(P.sha8 || ''), true], ['', '所有 AI 都會照這份指令做']]]; },
+    skill_toggle: (b) => [(b.on ? '啟用技能 ' : '關閉技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['給', 'Claude'], ['', b.on ? '所有 Claude 席之後都會照這份指令做' : '關掉後 Claude 席不再讀這份指令(它若是守門技能,守門也一起停)']]],
+    skill_delete: (b) => ['刪除技能 ' + String(b.name || ''), [['技能', String(b.name || ''), true], ['', '搬到共用倉外的垃圾桶,可以救回;Claude 的啟用連結一起拿掉']]],
     // 6770f IFACE-merge r1 §3 / §5:合併 / 還原要本人驗證;卡上印跟系統窗一樣的對照碼(window_sha12)
     merge_run: (b, first) => { const M = typeof S !== 'undefined' && S.add ? S.add.mx : null, P = (M && M.pv) || {}, code = String((first && first.window_sha12) || P.window_sha12 || ''); return ['合併' + (typeof MG_KN !== 'undefined' && M ? MG_KN[M.kind] || '' : ''), [['步驟', String((Array.isArray(P.steps) ? P.steps.length : 0)) + ' 步'], ['對照碼', code, true]]]; },
     merge_undo: (b) => ['整筆還原合併', [['批次', String(b.batch_id || ''), true]]],
@@ -8154,6 +8255,11 @@
     const tierB = x.closest('[data-tierpick]'); if (tierB) return tierPick(tierB.dataset.tierpick);
     const fsb = x.closest('[data-fsub]'); if (fsb) { const [k, v] = fsb.dataset.fsub.split(':'); S[k] = v; return render(); }
     const thb = x.closest('button[data-theme]'); if (thb) { applyTheme(thb.dataset.theme); return render(); }
+    if (x.closest('[data-sknew]')) { if (!(S.sk && S.sk.busy) && hasAct('skill_save') === true) skDlg({ mode: 'new' }); return; }
+    { const b = x.closest('[data-skedit]'); if (b) { skOpen(b.dataset.skedit); return; } }
+    { const b = x.closest('[data-sktog]'); if (b) { const n = b.dataset.sktog, on = b.dataset.skon === '1'; skWrite('skill_toggle', { name: n, provider: 'claude', on }, (on ? '已啟用 ' : '已關閉 ') + n); return; } }
+    { const b = x.closest('[data-skdelok]'); if (b) { const n = b.dataset.skdelok; skWrite('skill_delete', { name: n }, '已把 ' + n + ' 搬到垃圾桶(共用倉外,可以救回)'); return; } }
+    { const b = x.closest('[data-skdel]'); if (b) { if (S.sk && !S.sk.busy) S.sk.del = b.dataset.skdel; return render(); } }
     const ft = x.closest('[data-ftab]'); if (ft) { S.ftab = ft.dataset.ftab; try { localStorage.setItem('aib.ws.ftab', S.ftab); } catch (e) { /* 存不了:這次有效就好 */ } return render(); }
     const ct = x.closest('[data-cat]'); if (ct) { S.cat = ct.dataset.cat; S.catThreads = null; return setMode('cat'); }
     const th = x.closest('[data-th]'); if (th) return openThread(th.dataset.th, th.dataset.tt);
