@@ -77,6 +77,9 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::plugins_page::MARKETPLACE_INSTALL,
     crate::plugins_page::TIER_GET,
     crate::plugins_page::TIER_SET,
+    crate::disk_clean::SCAN,
+    crate::disk_clean::APPLY,
+    crate::disk_clean::EMPTY,
     crate::test_host_web::ADD,
     crate::test_host_web::REMOVE,
     crate::net_card_web::LIST,
@@ -725,6 +728,36 @@ pub async fn act(
                 );
             }
             return crate::plugins_page::tier_set_act(body).await;
+        }
+        // disk-clean (DESIGN-plugins-perf-clean-ebab8-1127 §C, 3e53b PRE-READ r1): the scan lists
+        // the home folder's paths, so not to a user folder page; moving and emptying are the
+        // built-in page in this pairing only, then the owner's fingerprint
+        Some(crate::disk_clean::SCAN) => {
+            let scans_as_user_page = held_as_user_page(&page).await;
+            if scans_as_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "disk-clean is used from the built-in page only",
+                );
+            }
+            return crate::disk_clean::scan_act().await;
+        }
+        Some(crate::disk_clean::APPLY | crate::disk_clean::EMPTY) => {
+            let cleans_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if cleans_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "disk-clean moves and empties from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return if kind.as_deref() == Some(crate::disk_clean::APPLY) {
+                crate::disk_clean::apply_act(st, body, by).await
+            } else {
+                crate::disk_clean::empty_act(st, body, by).await
+            };
         }
         // F2: the plugin's time-saved numbers; read only, nothing of the caller's is run
         Some(crate::time_saved::KIND) => {
@@ -1709,6 +1742,35 @@ mod tests {
             .expect("reason: tier_set_arm_missing");
         assert!(tgate < tcall, "reason: tier_set_before_the_gate");
         assert!(tarm.contains("\"page_only\""));
+    }
+
+    /// 3e53b PRE-READ r1 (共通): clean_apply / clean_empty answer the built-in page in this
+    /// pairing only, before anything is asked or moved; the scan never a user folder page.
+    #[test]
+    fn disk_clean_moves_from_the_built_in_page_in_this_pairing_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find("        Some(crate::disk_clean::APPLY | crate::disk_clean::EMPTY) => {")
+            .expect("reason: arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(&format!(
+                "held_as_user_page(&page).await || page.carried;\n            if {} {{\n                return refuse(",
+                "cleans_not_from_this_page"
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_cleans");
+        let moved = arm
+            .find("crate::disk_clean::apply_act(st, body, by).await")
+            .expect("reason: arm_does_not_apply");
+        assert!(gate < moved, "reason: cleaned_before_the_gate");
+        let sat = src
+            .find("        Some(crate::disk_clean::SCAN) => {")
+            .expect("reason: scan_arm_moved");
+        let sarm = &src[sat..sat + src[sat..].find("\n        }\n").unwrap()];
+        let sgate = sarm
+            .find("if scans_as_user_page {\n                return refuse(")
+            .expect("reason: a_user_page_scans");
+        assert!(sgate < sarm.find("scan_act()").expect("scan"));
     }
 
     #[test]
