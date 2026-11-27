@@ -2941,6 +2941,26 @@ pub(crate) async fn start_session(
                 "message": "主設定改過或帳號夾不對,這一組帳號的席不開(重新連一次帳號夾)"}));
         }
     }
+    // M2 (3e53b PRE-READ r2 1.): a Claude API key account's seat reads its key through aibd's
+    // own helper from the system store; the key is in no argument and no variable
+    if let Some(id) = crate::account_relay::key_helper_for(seat_id) {
+        let folded = std::env::current_exe()
+            .ok()
+            .and_then(|exe| crate::account_relay::helper_command(&exe, &id))
+            .is_some_and(|cmd| {
+                crate::account_relay::fold_key_helper(
+                    &mut req.argv,
+                    &cmd,
+                    &crate::account_relay::read_settings,
+                )
+            });
+        if !folded {
+            return Err(
+                serde_json::json!({"code": "key_helper", "reason": "key_helper",
+                "message": "這一組 API Key 帳號的席開不了(設定不能再加取金鑰的方式)"}),
+            );
+        }
+    }
     let mut repo_note: Option<String> = None;
     if mode == "work" {
         req.env

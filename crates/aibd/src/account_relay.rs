@@ -72,7 +72,9 @@ pub const FAMILIES: [Family; 2] = [
             "agents",
             "commands",
         ],
-        api_key: false,
+        // M2 (3e53b PRE-READ r2 1.): the key is kept in the system store, the seat reads it
+        // through `aibd acct-key` as its apiKeyHelper
+        api_key: true,
     },
     Family {
         name: "codex",
@@ -457,6 +459,106 @@ pub fn delete_folder(acct: &Path) -> std::io::Result<()> {
 
 /// The environment a seat of `seat_id` gets for its account: `(variable, folder)`, none for the
 /// first account. `Err(reason)` refuses the start (A1: guard files not the first account's).
+/// The system store's service for the keys of Claude API key accounts (aib-sys C1).
+pub const KEY_SERVICE: &str = "ez2-aibd-acct";
+
+/// The account id of `seat_id` when it is a Claude API key account (its seat gets the helper).
+pub fn key_helper_for(seat_id: &str) -> Option<String> {
+    let home = crate::plugins_page::home_now()?;
+    let book = read_book(&home);
+    let id = book.seats.get(seat_id)?;
+    book.account(id)
+        .filter(|a| a.family == "claude" && a.method == "api_key" && id_ok(&a.id))
+        .map(|a| a.id.clone())
+}
+
+/// The apiKeyHelper command of account `id`: aibd's own program, by its absolute path, with
+/// the id (3e53b PRE-READ r2 1.). `None` when the path cannot be one shell word in double
+/// quotes on this platform, or the id is not one aibd gives.
+pub fn helper_command(exe: &Path, id: &str) -> Option<String> {
+    let e = exe.to_str()?;
+    let bad: &[char] = if cfg!(windows) {
+        &['"', '\n', '\r', '\0', '%', '$', '`']
+    } else {
+        &['"', '\n', '\r', '\0', '$', '`', '\\']
+    };
+    (exe.is_absolute() && !e.contains(bad) && id_ok(id) && id.starts_with("claude:"))
+        .then(|| format!("\"{e}\" acct-key {id}"))
+}
+
+/// A settings file aibd named for a seat, read to fold into (a plain file of at most 64 KiB).
+pub fn read_settings(p: &Path) -> Option<String> {
+    let m = std::fs::symlink_metadata(p).ok()?;
+    (m.is_file() && m.len() <= 65_536)
+        .then(|| std::fs::read_to_string(p).ok())
+        .flatten()
+}
+
+/// The helper added to the seat's one `--settings` (a second one could take the first's
+/// place): folded into its JSON, a path turned into the JSON it holds, or a new one when there
+/// is none. `false` (the seat is not opened) when there are two, or the one there is not a JSON
+/// object. The key is never in argv.
+pub fn fold_key_helper(
+    argv: &mut Vec<String>,
+    cmd: &str,
+    read: &dyn Fn(&Path) -> Option<String>,
+) -> bool {
+    let at: Vec<usize> = argv
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.as_str() == "--settings")
+        .map(|(i, _)| i)
+        .collect();
+    match at.as_slice() {
+        [] => {
+            argv.push("--settings".into());
+            argv.push(json!({ "apiKeyHelper": cmd }).to_string());
+            true
+        }
+        [i] if *i + 1 < argv.len() => {
+            let v = &argv[*i + 1];
+            let text = if v.trim_start().starts_with('{') {
+                Some(v.clone())
+            } else {
+                read(Path::new(v))
+            };
+            let Some(mut o) = text
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .filter(Value::is_object)
+            else {
+                return false;
+            };
+            o["apiKeyHelper"] = json!(cmd);
+            argv[*i + 1] = o.to_string();
+            true
+        }
+        // two, or one without its value: the seat is not opened
+        _two_or_none => false,
+    }
+}
+
+/// `aibd acct-key <id>`: the key of a Claude API key account, on stdout, for its seat's CLI
+/// (its apiKeyHelper). Said as it is (3e53b PRE-READ r2 1.): a program of the same user that
+/// runs this gets the key too; what it buys is that the key is in no variable, argument or file.
+pub fn key_main(id: &str) -> std::process::ExitCode {
+    if !(id_ok(id) && id.starts_with("claude:")) {
+        return std::process::ExitCode::from(2);
+    }
+    match aib_sys::credstore::get(KEY_SERVICE, id) {
+        Ok(Some(mut k)) if key_ok("claude", std::str::from_utf8(&k).unwrap_or("")) => {
+            k.push(b'\n');
+            let ok = std::io::Write::write_all(&mut std::io::stdout(), &k).is_ok();
+            k.fill(0);
+            if ok {
+                std::process::ExitCode::SUCCESS
+            } else {
+                std::process::ExitCode::from(1)
+            }
+        }
+        _ => std::process::ExitCode::from(1),
+    }
+}
+
 pub fn seat_env(seat_id: &str) -> Result<Option<(String, String)>, &'static str> {
     let Some(home) = crate::plugins_page::home_now() else {
         return Ok(None);
@@ -1097,11 +1199,13 @@ pub async fn list_act(st: AppState) -> Response {
     Json(list_body(&home, on, &live, &rows, now())).into_response()
 }
 
-/// An API key as its family writes them (codex: `sk-`, printable, 20–200 characters).
+/// An API key as its family writes them (printable; codex: `sk-`, 20–200 characters; claude:
+/// `sk-ant-`, 20–300).
 pub fn key_ok(family_name: &str, key: &str) -> bool {
     let printable = key.chars().all(|c| c.is_ascii_graphic());
     match family_name {
         "codex" => key.starts_with("sk-") && (20..=200).contains(&key.len()) && printable,
+        "claude" => key.starts_with("sk-ant-") && (20..=300).contains(&key.len()) && printable,
         _ => false,
     }
 }
@@ -1334,7 +1438,24 @@ pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
         };
         return refuse(status, why);
     }
-    if let Some(k) = key {
+    if let Some(k) = key.as_ref().filter(|_| f.name == "claude") {
+        // M2: a Claude key goes into the system store under the account's id, nowhere else
+        let mut k = k.clone().into_bytes();
+        let id2 = id.clone();
+        let stored = tokio::task::spawn_blocking(move || {
+            let r = aib_sys::credstore::put(KEY_SERVICE, &id2, &k);
+            // the key's bytes overwritten before they are dropped
+            k.fill(0);
+            r.is_ok()
+        })
+        .await
+        .unwrap_or(false);
+        if !stored {
+            let _ = delete_folder(&dir);
+            return refuse(StatusCode::BAD_GATEWAY, "key_store");
+        }
+    }
+    if let Some(k) = key.filter(|_| f.name == "codex") {
         let Some(prog) = crate::provider_login::program_of(&st, f.name) else {
             let _ = delete_folder(&dir);
             return refuse(StatusCode::NOT_FOUND, "provider_not_listed");
@@ -1544,6 +1665,12 @@ pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
     }
     if let Some(dir) = folder_of(&home, &id) {
         let _ = tokio::task::spawn_blocking(move || delete_folder(&dir)).await;
+    }
+    // a Claude key account's key is deleted from the system store with it
+    if a.method == "api_key" && provider == "claude" {
+        let id2 = id.clone();
+        let _ = tokio::task::spawn_blocking(move || aib_sys::credstore::delete(KEY_SERVICE, &id2))
+            .await;
     }
     crate::seats::side_event(
         &st,
@@ -1829,6 +1956,96 @@ mod tests {
                 "reason: bad_id_named_a_folder {bad}"
             );
         }
+    }
+
+    #[test]
+    fn a_claude_key_seat_gets_aibds_helper_in_its_one_settings_and_never_the_key() {
+        assert!(key_ok("claude", "sk-ant-api03-abcdefghijklmnop"));
+        assert!(
+            !key_ok("claude", "sk-proj-abcdefghijklmnopqrst"),
+            "reason: codex_key_taken_for_claude"
+        );
+        let exe = if cfg!(windows) {
+            PathBuf::from(r"C:\Program Files\AIB\aibd.exe")
+        } else {
+            PathBuf::from("/opt/aib/bin/aibd")
+        };
+        let cmd = helper_command(&exe, "claude:ab12cd34").unwrap();
+        assert_eq!(
+            cmd,
+            format!("\"{}\" acct-key claude:ab12cd34", exe.display())
+        );
+        assert!(
+            helper_command(&exe, "codex:ab12").is_none(),
+            "reason: codex_helper"
+        );
+        assert!(helper_command(&exe, "claude:../x").is_none());
+        assert!(helper_command(Path::new("aibd"), "claude:ab12").is_none());
+        let quoted = if cfg!(windows) {
+            r#"C:\a"b\aibd.exe"#
+        } else {
+            "/a\"b/aibd"
+        };
+        assert!(
+            helper_command(Path::new(quoted), "claude:ab12").is_none(),
+            "reason: quote_in_helper_path"
+        );
+        let none = |_: &Path| None;
+        // no settings yet: one is added, holding the helper only
+        let mut a = vec!["claude".to_owned(), "--resume".to_owned(), "u".to_owned()];
+        assert!(fold_key_helper(&mut a, &cmd, &none));
+        assert_eq!(a.iter().filter(|x| *x == "--settings").count(), 1);
+        let v: Value = serde_json::from_str(a.last().unwrap()).unwrap();
+        assert_eq!(v["apiKeyHelper"], cmd.as_str());
+        // a work seat's sandbox settings: folded in, the sandbox kept
+        let mut a = vec![
+            "claude".to_owned(),
+            "--settings".to_owned(),
+            r#"{"sandbox":{"enabled":true}}"#.to_owned(),
+        ];
+        assert!(fold_key_helper(&mut a, &cmd, &none));
+        let v: Value = serde_json::from_str(&a[2]).unwrap();
+        assert_eq!(v["sandbox"]["enabled"], true, "reason: sandbox_lost");
+        assert_eq!(v["apiKeyHelper"], cmd.as_str());
+        // the gate's settings file: its JSON taken in place of the path
+        let gate = |_: &Path| Some(r#"{"hooks":{"Stop":[]}}"#.to_owned());
+        let mut a = vec![
+            "claude".to_owned(),
+            "--settings".to_owned(),
+            "/v/gate-1.json".to_owned(),
+        ];
+        assert!(fold_key_helper(&mut a, &cmd, &gate));
+        let v: Value = serde_json::from_str(&a[2]).unwrap();
+        assert!(v["hooks"]["Stop"].is_array(), "reason: gate_hooks_lost");
+        // a file not read, a value not an object, two settings: the seat is not opened
+        let mut a = vec![
+            "claude".to_owned(),
+            "--settings".to_owned(),
+            "/v/x.json".to_owned(),
+        ];
+        assert!(!fold_key_helper(&mut a, &cmd, &none));
+        let mut a = vec![
+            "claude".to_owned(),
+            "--settings".to_owned(),
+            "[1]".to_owned(),
+        ];
+        let arr = |_: &Path| Some("[1]".to_owned());
+        assert!(
+            !fold_key_helper(&mut a, &cmd, &arr),
+            "reason: not_object_folded"
+        );
+        let mut a = vec![
+            "--settings".to_owned(),
+            "{}".to_owned(),
+            "--settings".to_owned(),
+            "{}".to_owned(),
+        ];
+        assert!(
+            !fold_key_helper(&mut a, &cmd, &none),
+            "reason: second_settings_folded"
+        );
+        // the key itself is nowhere in what the seat is started with
+        assert!(!a.concat().contains("sk-ant-"));
     }
 
     #[test]

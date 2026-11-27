@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the folder, link and delete tests are cfg(unix)
-# AR1–AR20, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
+# AR1–AR20, CK1–CK4, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
 # folder opens a seat only with the first account's guard files, a key is taken once and only for
 # its own ask, a seat relays at most once in ten minutes, an account in use is not removed, deleting
 # never follows a link out, a full account is skipped, the login is never a guard file, accounts are
@@ -60,10 +60,18 @@ python3 -I scripts/knife.py crates/aib-lease/src/hosts.rs \
   '        q.iter().filter_map(|e| s(e, "owner")).take(1).collect() // knife' \
   --expect-fail account_relay::tests::a_seat_with_a_machine_a_receipt_or_a_background_command_is_not_stopped \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_with_a_machine_a_receipt_or_a_background_command_is_not_stopped
+# CK1 (M2) a key of another family is kept for a Claude account
+ar '        "claude" => key.starts_with("sk-ant-") && (20..=300).contains(&key.len()) && printable,' '        "claude" => key.starts_with("sk-") && (20..=300).contains(&key.len()) && printable, // knife' a_claude_key_seat_gets_aibds_helper_in_its_one_settings_and_never_the_key
+# CK2 (M2) a second --settings is accepted beside the seat's own
+ar '        _two_or_none => false,' '        _two_or_none => true, // knife' a_claude_key_seat_gets_aibds_helper_in_its_one_settings_and_never_the_key
+# CK3 (M2) a helper path that is not one quoted word is used
+ar '    (exe.is_absolute() && !e.contains(bad) && id_ok(id) && id.starts_with("claude:"))' '    (exe.is_absolute() && (!e.contains(bad) || e.len() > 0) && id_ok(id) && id.starts_with("claude:")) // knife' a_claude_key_seat_gets_aibds_helper_in_its_one_settings_and_never_the_key
+# CK4 (M2) settings that are not a JSON object are folded into
+ar '                .filter(Value::is_object)' '                .filter(|v| v.is_object() || v.is_array()) // knife' a_claude_key_seat_gets_aibds_helper_in_its_one_settings_and_never_the_key
 # AS1 (M2) a secret over the store's limit is kept
 python3 -I scripts/knife.py crates/aib-sys/src/credstore.rs \
   '    !value.is_empty() && value.len() <= VALUE_MAX' \
   '    !value.is_empty() && value.len() <= VALUE_MAX + 1 // knife' \
   --expect-fail credstore::tests::an_empty_or_too_long_secret_is_not_kept \
   -- cargo test -p aib-sys --locked --lib credstore::tests::an_empty_or_too_long_secret_is_not_kept
-echo "account-relay knives: 21/21 bite"
+echo "account-relay knives: 25/25 bite"
