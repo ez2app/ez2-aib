@@ -1561,6 +1561,7 @@
   const plgOn = (id) => !!(S.plg && S.plg.r && Array.isArray(S.plg.r.plugins) && S.plg.r.plugins.some((p) => p && p.name === id && p.on === true && (p.runs === 'ok' || p.runs === 'builtin')));
   const OPT_ERR = { plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對' };
   const optSize = (b) => { const n = Number(b) || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
+  const optErr = (e) => { const rs = e && ((e.body && e.body.reason) || e.reason || e.code); return OPT_ERR[rs] || errText(e); };
   async function optOpen(kind, src) {
     const O = (S.opt = { kind, src, loading: true, items: [], skipped: [], trash: null, winUnmeasured: false, picks: {}, restore: '', err: '', msg: '', busy: false });
     render();
@@ -1573,7 +1574,7 @@
         const procs = Array.isArray(r && r.processes) ? r.processes : [];
         const seats = Array.isArray(r && r.seats) ? r.seats : [];
         items = [
-          ...procs.map((p) => ({ id: 'lower:' + p.id, rawId: p.id, kind: 'lower', label: (p.seat || p.id) + (p.lowered ? '（已降優先級）' : '（降為低優先級）'), detail: p.started_at ? '啟動於 ' + p.started_at : '', in_use: !!p.lowered })),
+          ...procs.map((p) => ({ id: 'lower:' + p.id, rawId: p.id, kind: 'lower', label: (p.seat || p.id) + (p.lowered ? '（已降優先級）' : '（降為低優先級）'), detail: p.started_at ? '啟動於 ' + p.started_at : '', done: !!p.lowered })),
           ...seats.map((s) => ({ id: 'collect:' + s.seat, rawSeat: s.seat, kind: 'collect', seat_id: s.seat, idle_secs: s.idle_secs, label: '收起閒置席 @' + s.seat, detail: s.why_idle || '' })),
         ];
       } else {
@@ -1584,14 +1585,14 @@
         O.winUnmeasured = !!(r && r.windows_rules_measured === false);
       }
       const picks = {};
-      for (const it of items) if (it && it.id && !it.in_use && it.kind !== 'collect') picks[String(it.id)] = true;
+      for (const it of items) if (it && it.id && !it.in_use && !it.done && it.kind !== 'collect') picks[String(it.id)] = true;
       O.items = items; O.picks = picks; O.loading = false;
-    } catch (e) { if (S.opt !== O) return; O.loading = false; O.err = OPT_ERR[e && (e.reason || e.code)] || errText(e); }
+    } catch (e) { if (S.opt !== O) return; O.loading = false; O.err = optErr(e); }
     render();
   }
   async function optApply() {
     const O = S.opt; if (!O || O.busy) return;
-    const pickedItems = (O.items || []).filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use);
+    const pickedItems = (O.items || []).filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done);
     if (!pickedItems.length) return;
     O.busy = true; O.err = ''; O.msg = ''; render();
     try {
@@ -1610,11 +1611,12 @@
         O.msg = `已搬進垃圾桶 ${mv.length} 項（${optSize((res && res.moved_bytes) || 0)}），空間要 7 天後才真的空出來` + (sk.length ? `；略過 ${sk.length} 項` : '');
       } else {
         const lowN = Array.isArray(res && res.lowered) ? res.lowered.length : 0;
+        const colArr = Array.isArray(res && res.collected) ? res.collected : [];
         const skN = Array.isArray(res && res.skipped) ? res.skipped.length : 0;
-        O.msg = `已降優先級 ${lowN} 項` + (skN ? `，略過 ${skN} 項` : '');
+        O.msg = [lowN ? `已降優先級 ${lowN} 項` : '', colArr.length ? `已收起閒置席 ${colArr.map((x) => '@' + String((x && x.seat) || x)).join('、')}` : '', skN ? `略過 ${skN} 項` : ''].filter(Boolean).join('；') || '已完成優化';
       }
       if (typeof loadHost === 'function') loadHost();
-    } catch (e) { if (S.opt === O) { O.busy = false; O.err = OPT_ERR[e && (e.reason || e.code)] || errText(e); } }
+    } catch (e) { if (S.opt === O) { O.busy = false; O.err = optErr(e); } }
     render();
   }
   async function optEmptyTrash() {
@@ -1628,7 +1630,7 @@
       O.trash = { items: 0, bytes: 0, purge_days: 7 };
       O.msg = `已立刻清空垃圾桶 ${n} 項（釋放 ${optSize(freed)}）`;
       if (typeof loadHost === 'function') loadHost();
-    } catch (e) { if (S.opt === O) { O.busy = false; O.err = OPT_ERR[e && (e.reason || e.code)] || errText(e); } }
+    } catch (e) { if (S.opt === O) { O.busy = false; O.err = optErr(e); } }
     render();
   }
   function optHtml() {
@@ -1638,13 +1640,13 @@
     if (O.loading) return h + '<div class="hv">掃描可處理項目中…</div></div>';
     if (O.err) h += `<div class="thm bad">${esc(O.err)}</div>`;
     const items = Array.isArray(O.items) ? O.items : [];
-    const picked = items.filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use);
+    const picked = items.filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done);
     if (!items.length && !O.err) h += '<div class="hv">目前沒有可處理項目</div>';
     for (const it of items) {
-      const id = String(it.id || ''), chk = !!(O.picks && O.picks[id]) && !it.in_use;
+      const id = String(it.id || ''), chk = !!(O.picks && O.picks[id]) && !it.in_use && !it.done;
       const main = String(it.path || it.label || it.seat_id || id);
-      const sub = [it.bytes != null ? optSize(it.bytes) : '', it.idle_secs != null ? '閒置 ' + Math.round(it.idle_secs / 60) + ' 分' : '', it.why || it.detail || '', it.in_use ? '使用中略過' : ''].filter(Boolean).join(' · ');
-      h += `<label class="optrow"><input type="checkbox" class="optchk" data-optchk="${esc(id)}" ${chk ? 'checked' : ''} ${it.in_use || O.busy ? 'disabled' : ''}><span class="optt"><span>${esc(main)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span></label>`;
+      const sub = [it.bytes != null ? optSize(it.bytes) : '', it.idle_secs != null ? '閒置 ' + Math.round(it.idle_secs / 60) + ' 分' : '', it.why || it.detail || '', it.done ? '已降優先級' : it.in_use ? '使用中略過' : ''].filter(Boolean).join(' · ');
+      h += `<label class="optrow"><input type="checkbox" class="optchk" data-optchk="${esc(id)}" ${chk ? 'checked' : ''} ${it.in_use || it.done || O.busy ? 'disabled' : ''}><span class="optt"><span>${esc(main)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span></label>`;
     }
     if (O.kind === 'perf' && O.restore) h += `<div class="thm">${esc(O.restore)}</div>`;
     const seats = picked.filter((it) => it.seat_id).map((it) => String(it.seat_id));
@@ -1660,7 +1662,7 @@
       if (O.winUnmeasured) h += '<div class="thm">Windows 目前僅量測 npm 快取路徑</div>';
     }
     if (O.msg) h += `<div class="thm">${esc(O.msg)}</div>`;
-    const canEmpty = hasAct('clean_empty') === true || (O.trash && O.trash.items > 0);
+    const canEmpty = hasAct('clean_empty') === true;
     const trashBtn = O.kind === 'clean' && canEmpty ? `<button type="button" class="k sm2" data-opttrash="1" ${O.busy ? 'disabled' : ''}>立刻清空垃圾桶</button>` : '';
     h += `<div class="optfoot"><button type="button" class="k sm2" data-optclose="1">取消</button>${trashBtn}<button type="button" class="k g sm2" data-optapply="1" ${O.busy || !picked.length ? 'disabled' : ''}>${O.busy ? '確認中…' : '確認'}</button></div></div>`;
     return h;
@@ -5998,6 +6000,9 @@
     perm_template_add: (b) => ['新增權限模板「' + b.name + '」', [['底', FP_MODE[b.base] || b.base, b.base === 'dgrs'], ['開的項目', ptWords(b.items) || '什麼都不開', true]]],
     perm_template_set: (b) => { const o = ptOf(b.tpl_uid), w = o ? ptItems(o.items) : {}; return ['改權限模板「' + b.name + '」', [['底', FP_MODE[b.base] || b.base], ['開的項目', ptWords(b.items) || '什麼都不開'], ['這次多開', PT_ITEMS.filter(([k]) => b.items && b.items[k] && !w[k]).map(([, nm]) => nm).join('、') + (o && o.base !== b.base ? (PT_ITEMS.some(([k]) => b.items && b.items[k] && !w[k]) ? '、' : '') + '底 ' + (FP_MODE[o.base] || o.base) + ' → ' + (FP_MODE[b.base] || b.base) : ''), true], ['已開的夥伴', '不會跟著變,要重新套用']]]; },
     perm_template_apply: (b) => { const o = ptOf(b.tpl_uid); return [fpAt(b.seat_id) + ' 套用權限模板「' + (o ? o.name : b.tpl_uid) + '」', [['對象', fpAt(b.seat_id)], ['底', o ? FP_MODE[o.base] || o.base : ''], ['開的項目', o ? ptWords(ptItems(o.items)) : '(AIB 會列)', true], ['生效', '重開這一位之後']]]; },
+    perf_apply: (b) => { const its = Array.isArray(b.items) ? b.items : [], cols = its.filter((x) => x && x.kind === 'collect'), lows = its.filter((x) => x && x.kind !== 'collect'); const actStr = [lows.length ? '降優先級 ' + lows.length + ' 個 AIB 行程' : '', cols.length ? '收起閒置席 ' + cols.map((x) => '@' + String(x.seat || '')).join('、') : ''].filter(Boolean).join('；'); return ['執行效能與溫度優化', [['動作', actStr || '優化處理', true], ['範圍', '只限 AIB 自己的行程或閒置席']]]; },
+    clean_apply: (b) => { const ids = new Set(Array.isArray(b.ids) ? b.ids.map(String) : []), O = typeof S !== 'undefined' && S.opt && S.opt.kind === 'clean' ? S.opt : null, sel = O ? (O.items || []).filter((it) => ids.has(String(it.id))) : [], tot = sel.reduce((a, it) => a + (Number(it.bytes) || 0), 0), paths = sel.slice(0, 3).map((it) => String(it.path || '')).join('、') + (sel.length > 3 ? '…(共 ' + sel.length + ' 條)' : ''); return ['搬移清理項目進垃圾桶', [['條數與大小', String(ids.size) + ' 條 · ' + (typeof optSize === 'function' ? optSize(tot) : tot + ' B'), true], ['前幾條路徑', paths || '(依掃描項目編號)', true], ['注意', '7 天後才空出、可救回', true]]]; },
+    clean_empty: () => { const T = typeof S !== 'undefined' && S.opt && S.opt.trash ? S.opt.trash : null; return ['立刻清空 AIB 垃圾桶', [['範圍', T ? String(T.items || 0) + ' 項 · ' + (typeof optSize === 'function' ? optSize(T.bytes || 0) : '') : '垃圾桶全部項目', true], ['警告', '永久清除、不能救回', true]]]; },
   };
   // 8b09a REVIEW-fpcard N1:卡上只放前 N 字時說共幾字,讓人知道沒看完
   function fpClip(t, n) { const a = Array.from(t); return a.length > n ? a.slice(0, n).join('') + '…(共 ' + a.length + ' 字)' : t; }

@@ -2776,5 +2776,20 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(hp.includes('disk-clean<span class="tag">內建</span>') && hp.includes('✅ 開著') && boxP.on('disk-clean'), 'reason: builtin_runs_must_render_open');
     ok(hp.includes('外掛說它需要') && hp.includes('未知') && hp.includes('data-plgcopy="https://example.com"') && !hp.includes('<a href="https://example.com"'), 'reason: plg_detail_perm_or_copy_link');
     ok(hOff.includes('perf-thermal<span class="tag">內建</span>') && hOff.includes('之後開的行程不再降優先級') && !hOff.includes('已還原'), 'reason: perf_off_note_or_builtin_badge');
+    // f163c L1 + N1-N4: 實跑 fpcOpen 與 optHtml / optErr / clean_empty 閘門
+    const sF = ws.indexOf('  const FP_WHAT = {'), eF = ws.indexOf('  const FPC = {');
+    const fpBox = {
+      S: { opt: { kind: 'clean', items: [{ id: 'c1', path: '/tmp/a', bytes: 2048 }, { id: 'c2', path: '/tmp/b', bytes: 1024 }], trash: { items: 2, bytes: 3072 } } },
+      FPC: { cur: null, hide: 0 }, optSize: (b) => Math.round(b / 1024) + ' KB', render: () => 0, setTimeout: () => 0, clearTimeout: () => 0, fpPairCode: async () => '4554', FP_CODE_RE: /^[0-9A-F]{4}$/, fpcPaint: () => 0,
+    };
+    const fpcAt = ws.indexOf('  function fpcOpen('), fpcEnd = ws.indexOf('\n  }\n', fpcAt) + 4;
+    vm.createContext(fpBox); vm.runInContext(ws.slice(sF, eF) + '\nconst FPC={cur:null,hide:0};\n' + ws.slice(fpcAt, fpcEnd) + '\nthis.fw=FP_WHAT;this.fpc=fpcOpen;this.FPC=FPC;', fpBox);
+    fpBox.fpc('clean_apply', { ids: ['c1', 'c2'] }, { ticket: 'ot_1', code: '4554' }, Date.now() + 60000);
+    ok(fpBox.FPC.cur && fpBox.FPC.cur.what.includes('垃圾桶') && fpBox.FPC.cur.lines.some((r) => r[1].includes('2 條') && r[1].includes('3 KB')) && fpBox.FPC.cur.lines.some((r) => r[1].includes('/tmp/a')) && fpBox.FPC.cur.lines.some((r) => r[1].includes('7 天後才空出') && r[1].includes('可救回')), 'reason: fpcOpen_clean_apply_missing');
+    fpBox.fpc('clean_empty', {}, { ticket: 'ot_2', code: '1234' }, Date.now() + 60000);
+    ok(fpBox.FPC.cur && fpBox.FPC.cur.lines.some((r) => r[1].includes('不能救回')), 'reason: fpcOpen_clean_empty_missing');
+    fpBox.fpc('perf_apply', { items: [{ kind: 'lower', id: 's1' }, { kind: 'collect', seat: 'fc7f9' }] }, { ticket: 'ot_3', code: 'ABCD' }, Date.now() + 60000);
+    ok(fpBox.FPC.cur && fpBox.FPC.cur.lines.some((r) => r[1].includes('降優先級 1 個') && r[1].includes('@fc7f9')), 'reason: fpcOpen_perf_apply_missing');
+    ok(ws.includes("const canEmpty = hasAct('clean_empty') === true;") && ws.includes('e.body && e.body.reason') && ws.includes("it.done ? '已降優先級'"), 'reason: opt_n2_n3_n4_missing');
   }
 }
