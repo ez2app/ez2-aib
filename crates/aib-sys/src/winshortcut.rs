@@ -20,6 +20,29 @@ pub fn folders() -> Result<Vec<PathBuf>, String> {
     ])
 }
 
+/// One program folder the OS reports (ebab8 11-27, 3e53b REVIEW-acu N2: asked of the OS, not read
+/// from the environment): `ProgramFiles`, `ProgramFiles(x86)` or `LOCALAPPDATA`; any other name,
+/// or a folder the OS does not give, is `None`.
+#[cfg(windows)]
+pub fn program_folder(name: &str) -> Option<PathBuf> {
+    use windows::Win32::UI::Shell::{
+        FOLDERID_LocalAppData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86,
+    };
+    let id = match name {
+        "ProgramFiles" => &FOLDERID_ProgramFiles,
+        "ProgramFiles(x86)" => &FOLDERID_ProgramFilesX86,
+        "LOCALAPPDATA" => &FOLDERID_LocalAppData,
+        _ => return None,
+    };
+    known(id).ok()
+}
+
+/// No program folders off Windows.
+#[cfg(not(windows))]
+pub fn program_folder(_: &str) -> Option<PathBuf> {
+    None
+}
+
 /// Write the shortcut `link` to `exe` with `args`, working folder = `exe`'s folder. Nothing else
 /// is set (no hotkey, no run-as, no icon or text of ours: the shell shows `exe`'s own icon;
 /// 3e53b PREREAD-win-shortcut-wake r1).

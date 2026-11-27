@@ -4,12 +4,13 @@
 //!
 //! - `{"type":"relogin_browsers"}`: the browsers found on this machine, `[{id, name}]`, from a
 //!   fixed list ([`BROWSERS`]). macOS: the app bundle is in `/Applications` or `~/Applications`.
-//!   Windows: the program is at one of its usual install paths under `ProgramFiles`,
-//!   `ProgramFiles(x86)` or `LOCALAPPDATA` (absolute only); no registry, no shell.
+//!   Windows: the program is at one of its usual install paths under the folders the OS reports
+//!   for `ProgramFiles`, `ProgramFiles(x86)` and `LOCALAPPDATA` (Known Folders, absolute only);
+//!   no registry, no shell.
 //! - `{"type":"provider_relogin_open","login_id","url","browser"}`: only for a login round this
 //!   pairing started and that is still running, only an address [`crate::provider_login::url_ok`]
 //!   passes for that round's provider (https, the provider's own host, rebuilt), and only a
-//!   browser of the list. macOS runs `/usr/bin/open -b <bundle id> <address>`; Windows runs the
+//!   browser of the list. macOS runs `/usr/bin/open -a <the .app found> <address>`; Windows runs the
 //!   browser's program with the address as its one argument. Nothing is written; the address is
 //!   not logged (event: `provider.login_browser` `{provider, login_id, browser}`).
 //!
@@ -28,13 +29,12 @@ use serde_json::{json, Value};
 pub const LIST: &str = "relogin_browsers";
 pub const OPEN: &str = "provider_relogin_open";
 
-/// One browser: id, name, macOS bundle (app folder name, bundle id), Windows paths
+/// One browser: id, name, macOS app folder name, Windows paths
 /// (base variable, path under it).
 pub struct Browser {
     pub id: &'static str,
     pub name: &'static str,
     pub mac_app: &'static str,
-    pub mac_bundle: &'static str,
     pub win: &'static [(&'static str, &'static str)],
 }
 
@@ -43,7 +43,6 @@ pub const BROWSERS: [Browser; 5] = [
         id: "firefox",
         name: "Firefox",
         mac_app: "Firefox.app",
-        mac_bundle: "org.mozilla.firefox",
         win: &[
             ("ProgramFiles", r"Mozilla Firefox\firefox.exe"),
             ("ProgramFiles(x86)", r"Mozilla Firefox\firefox.exe"),
@@ -54,7 +53,6 @@ pub const BROWSERS: [Browser; 5] = [
         id: "chrome",
         name: "Chrome",
         mac_app: "Google Chrome.app",
-        mac_bundle: "com.google.Chrome",
         win: &[
             ("ProgramFiles", r"Google\Chrome\Application\chrome.exe"),
             ("ProgramFiles(x86)", r"Google\Chrome\Application\chrome.exe"),
@@ -65,7 +63,6 @@ pub const BROWSERS: [Browser; 5] = [
         id: "edge",
         name: "Edge",
         mac_app: "Microsoft Edge.app",
-        mac_bundle: "com.microsoft.edgemac",
         win: &[
             (
                 "ProgramFiles(x86)",
@@ -78,14 +75,12 @@ pub const BROWSERS: [Browser; 5] = [
         id: "safari",
         name: "Safari",
         mac_app: "Safari.app",
-        mac_bundle: "com.apple.Safari",
         win: &[],
     },
     Browser {
         id: "opera",
         name: "Opera",
         mac_app: "Opera.app",
-        mac_bundle: "com.operasoftware.Opera",
         win: &[("LOCALAPPDATA", r"Programs\Opera\opera.exe")],
     },
 ];
@@ -139,7 +134,13 @@ pub fn found(
         .collect()
 }
 
+/// The real lookup: on Windows the three program folders come from the OS
+/// ([`aib_sys::winshortcut::program_folder`], 3e53b REVIEW-acu N2), not the environment; on macOS
+/// only `HOME` is read.
 fn real_env(k: &str) -> Option<String> {
+    if cfg!(windows) {
+        return aib_sys::winshortcut::program_folder(k).map(|p| p.to_string_lossy().into_owned());
+    }
     std::env::var(k).ok().filter(|v| !v.is_empty())
 }
 
@@ -178,9 +179,11 @@ pub fn command_of(
     if windows {
         Some((at, vec![url.to_owned()]))
     } else {
+        // the .app found and checked here, not whichever copy the bundle id resolves to (3e53b
+        // REVIEW-acu N1)
         Some((
             PathBuf::from("/usr/bin/open"),
-            vec!["-b".into(), b.mac_bundle.into(), url.into()],
+            vec!["-a".into(), at.to_string_lossy().into_owned(), url.into()],
         ))
     }
 }
@@ -257,7 +260,18 @@ mod tests {
         let ff = &BROWSERS[0];
         let (prog, args) = command_of(ff, "https://claude.com/x", false, &env, &here).unwrap();
         assert_eq!(prog, PathBuf::from("/usr/bin/open"));
-        assert_eq!(args, ["-b", "org.mozilla.firefox", "https://claude.com/x"]);
+        assert_eq!(
+            args,
+            [
+                "-a".to_owned(),
+                PathBuf::from("/Users/u")
+                    .join("Applications")
+                    .join("Firefox.app")
+                    .to_string_lossy()
+                    .into_owned(),
+                "https://claude.com/x".to_owned()
+            ]
+        );
         assert!(command_of(&BROWSERS[1], "https://claude.com/x", false, &env, &here).is_none());
     }
 
