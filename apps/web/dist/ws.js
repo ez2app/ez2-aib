@@ -2281,18 +2281,17 @@
   const evSaveLayout = () => { try { localStorage.setItem('aib.ev.order', JSON.stringify(evOrder())); localStorage.setItem('aib.ev.fold', JSON.stringify(evFoldMap())); } catch (e) {} };
   const evCustomOrder = () => evOrder().some((x, i) => x !== EV_BLK_DEF[i]);
   const evHasCustom = () => evCustomOrder() || Object.values(evFoldMap()).some(Boolean) || S.dqOpen === true || S.dmOpen === true;
-  function evMove(id, dir) {
-    const ord = evOrder();
-    const vis = ord.filter((k) => document.querySelector(`[data-evblk="${CSS.escape(k)}"]`));
-    const vi = vis.indexOf(id);
-    if (vi < 0 || vi + dir < 0 || vi + dir >= vis.length) return;
-    const other = vis[vi + dir], a = ord.indexOf(id), b = ord.indexOf(other);
-    ord[a] = other; ord[b] = id;
+  function evMoveTo(fromId, toId) {
+    if (!fromId || !toId || fromId === toId) return;
+    const ord = evOrder(), fi = ord.indexOf(fromId), ti = ord.indexOf(toId);
+    if (fi < 0 || ti < 0) return;
+    ord.splice(fi, 1);
+    ord.splice(ti, 0, fromId);
     evSaveLayout(); render();
   }
   function evBlkCtrl(id, noFold) {
     const f = evFold(id);
-    return `<span class="evctl"><button type="button" class="evcb" data-evup="${esc(id)}" title="往上移">↑</button><button type="button" class="evcb" data-evdn="${esc(id)}" title="往下移">↓</button>${noFold ? '' : `<button type="button" class="evcb" data-evfold="${esc(id)}" title="${f ? '展開' : '收合'}">${f ? '▾' : '▴'}</button>`}</span>`;
+    return `<span class="evctl">${noFold ? '' : `<button type="button" class="evcb" data-evfold="${esc(id)}" title="${f ? '展開' : '收合'}">${f ? '▾' : '▴'}</button>`}<span class="evdrag" draggable="true" data-evdrag="${esc(id)}" title="拖曳調整順序">⋮⋮</span></span>`;
   }
   function evBox(k, G, solo) {
     const n = evCount(k, G);
@@ -7495,8 +7494,6 @@
     // 頂端「等你決定」:收合 / 看更多 / 已答
     if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }
     if (x.closest('[data-sntog]')) { S.snOpen = S.snOpen !== true; return render(); }
-    const evu = x.closest('[data-evup]'); if (evu) return evMove(evu.dataset.evup, -1);
-    const evd = x.closest('[data-evdn]'); if (evd) return evMove(evd.dataset.evdn, 1);
     const evf = x.closest('[data-evfold]'); if (evf) { const m = evFoldMap(), id = evf.dataset.evfold; m[id] = !m[id]; evSaveLayout(); return render(); }
     const evfa = x.closest('[data-evfoldall]'); if (evfa) { const f = evfa.dataset.evfoldall === '1', m = evFoldMap(); for (const id of EV_BLK_DEF) if (id !== 'dq' && id !== 'dm') m[id] = f; S.dqOpen = !f; S.dmOpen = !f; evSaveLayout(); return render(); }
     if (x.closest('[data-evreset]')) { S.evOrder = EV_BLK_DEF.slice(); S.evFold = {}; S.dqOpen = false; S.dmOpen = false; try { localStorage.removeItem('aib.ev.order'); localStorage.removeItem('aib.ev.fold'); } catch (e) {} return render(); }
@@ -7787,6 +7784,36 @@
     if (x.closest('[data-repair]')) { dropToken(); S.paired = false; S.pair = { view: 'code' }; return render(); }
   }
   el.addEventListener('click', onMainClick);
+  el.addEventListener('dragstart', (e) => {
+    const h = e.target && e.target.closest && e.target.closest('[data-evdrag]'); if (!h) return;
+    S.evDrag = h.dataset.evdrag;
+    if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', S.evDrag); } catch (er) {} }
+    const blk = h.closest('[data-evblk]'); if (blk) blk.classList.add('evdragging');
+  });
+  el.addEventListener('dragover', (e) => {
+    if (!S.evDrag) return;
+    const blk = e.target && e.target.closest && e.target.closest('[data-evblk]');
+    if (!blk || blk.dataset.evblk === S.evDrag) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    for (const n of el.querySelectorAll('.evdrop')) if (n !== blk) n.classList.remove('evdrop');
+    blk.classList.add('evdrop');
+  });
+  el.addEventListener('dragleave', (e) => {
+    const blk = e.target && e.target.closest && e.target.closest('[data-evblk]');
+    if (blk && !blk.contains(e.relatedTarget)) blk.classList.remove('evdrop');
+  });
+  el.addEventListener('drop', (e) => {
+    if (!S.evDrag) return;
+    const blk = e.target && e.target.closest && e.target.closest('[data-evblk]');
+    const from = S.evDrag; S.evDrag = '';
+    for (const n of el.querySelectorAll('.evdrop,.evdragging')) n.classList.remove('evdrop', 'evdragging');
+    if (blk && blk.dataset.evblk && blk.dataset.evblk !== from) { e.preventDefault(); evMoveTo(from, blk.dataset.evblk); }
+  });
+  el.addEventListener('dragend', () => {
+    S.evDrag = '';
+    for (const n of el.querySelectorAll('.evdrop,.evdragging')) n.classList.remove('evdrop', 'evdragging');
+  });
   // 觸控沒有滑過:長按 0.5 秒浮出完整標題,放開那一下不算點
   {
     let lp = null, tip = null, ate = false;

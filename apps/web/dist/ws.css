@@ -444,6 +444,11 @@ progress.usep::-moz-progress-bar{background:var(--green)}
 .ecls.heat .hhint + .evctl{margin-left:4px}
 .evcb{font:inherit;font-size:11px;line-height:1;padding:2px 5px;border:1px solid var(--line);border-radius:5px;background:transparent;color:var(--mute);cursor:pointer}
 .evcb:hover{color:var(--text);border-color:var(--gold2)}
+.evdrag{display:inline-flex;align-items:center;padding:1px 4px;font-size:12px;line-height:1;color:var(--mute);cursor:grab;user-select:none;letter-spacing:-1px;border-radius:4px}
+.evdrag:hover{color:var(--text);background:var(--panel2)}
+.evdrag:active{cursor:grabbing}
+[data-evblk].evdragging{opacity:.45}
+[data-evblk].evdrop{outline:2px dashed var(--gold);outline-offset:2px}
 .evbox .ecls.fold .ecl{margin-bottom:0}
 .dqtop,.dmwrap{display:flex;align-items:center;gap:6px;margin-bottom:0}
 .dqtop .dqt{flex:1;min-width:0}
