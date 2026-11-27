@@ -1328,7 +1328,7 @@ mod tests {
         let asked = seen.lock().unwrap()[0].clone();
         let top = crate::owner_ok::top_words(&asked);
         assert!(
-            top.starts_with("啟用技能 s(") && top.contains(" · 內文 "),
+            top.starts_with("啟用技能 s(") && top.contains(")· 內文 "),
             "{top}"
         );
         std::fs::write(r.source.join("s").join(FILE), text("s", "changed")).unwrap();
