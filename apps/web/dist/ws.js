@@ -1594,7 +1594,7 @@
     S.arPend = { last4: body.key.slice(-4) };
     S.ar.busy = true; S.ar.msg[pv] = ''; chk.textContent = ''; const btn = d.querySelector('[data-argo]'); btn.disabled = true; btn.textContent = '等你驗證…';
     try { const r = await fingerAct('acct_add', body, undefined, () => { delete body.key; return {}; }); delete body.key; d.close(); S.ar.msg[pv] = '已加入 ' + label + '(API Key …' + String((r && r.key_last4) || S.arPend.last4).slice(-4) + ')'; }
-    catch (e) { delete body.key; chk.textContent = arErr(e) + '(Key 沒留在頁面,要再貼一次)'; btn.disabled = false; btn.textContent = '加入(要本人驗證)'; }
+    catch (e) { delete body.key; const rc = e && ((e.body && e.body.reason) || e.reason); chk.textContent = arErr(e) + (rc === 'key_expired' ? '' : '(Key 沒留在頁面,要再貼一次)'); btn.disabled = false; btn.textContent = '加入(要本人驗證)'; try { kin.focus(); } catch (er) { /* 舊瀏覽器 */ } } // 6770f r2:key_expired 回到輸入框重貼
     finally { delete body.key; S.arPend = null; S.ar.busy = false; arLoad(true); render(); }
   }
   async function arWrite(pv, type, body, done) {

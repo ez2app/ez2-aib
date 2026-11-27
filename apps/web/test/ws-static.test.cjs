@@ -2925,6 +2925,8 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(d.e('key').value === '' && !d.open && c.S.ar.msg.claude === '已加入 第二 組(API Key …WXYZ)' && !JSON.stringify(c.S).includes(KEY) && c.S.arPend === null, 'reason: ar_key_left_in_page');
     c.arDlg('claude'); d.pick('api_key'); d.e('label').value = 'x'; d.e('key').value = KEY; c.fail = Object.assign(new Error('x'), { body: { reason: 'bad_key' } }); await c.arAdd(); c.fail = null;
     ok(/格式不對/.test(d.e('archk').textContent) && /要再貼一次/.test(d.e('archk').textContent) && d.e('key').value === '' && !JSON.stringify(c.S).includes(KEY), 'reason: ar_key_kept_after_error');
+    c.arDlg('claude'); d.pick('api_key'); d.e('label').value = 'x'; d.e('key').value = KEY; let foc = 0; d.e('key').focus = () => { foc++; }; c.fail = Object.assign(new Error('x'), { status: 409, body: { reason: 'key_expired' } }); await c.arAdd(); c.fail = null;
+    ok(d.open && d.e('archk').textContent === '等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加' && foc === 1 && d.e('key').value === '', 'reason: ar_key_expired_back_to_box ' + d.e('archk').textContent);
     // OAuth:走重綁那條(acct_add)
     c.arDlg('claude'); d.pick('oauth'); d.e('label').value = '家裡'; await c.arAdd();
     ok(c.relogins.length === 1 && c.relogins[0][1].type === 'acct_add' && c.relogins[0][1].body.method === 'oauth' && c.relogins[0][1].body.label === '家裡' && !d.open, 'reason: ar_oauth_not_relogin_flow');

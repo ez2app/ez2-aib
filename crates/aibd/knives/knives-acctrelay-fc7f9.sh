@@ -79,3 +79,7 @@ k 'ticket: '\''這次驗證過期或用過了,再按一次'\'',' 'ticketx: '\''�
 k 'RELOG_NAME[pv] && arHas('\''provider_relogin'\'')) b.push(' 'RELOG_NAME[pv] && arHas('\''acct_add'\'')) b.push('
 # AR34 金鑰暫存過期沒說要再貼
 k 'key_expired: '\''等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加'\'',' 'key_expiredx: '\''等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加'\'','
+# AR35 金鑰過期沒回到輸入框
+k 'try { kin.focus(); } catch (er) {' 'try { } catch (er) {'
+# AR36 金鑰過期說兩次要再貼
+k '(rc === '\''key_expired'\'' ? '\'''\'' : '\''(Key 沒留在頁面,要再貼一次)'\'')' ''\''(Key 沒留在頁面,要再貼一次)'\'''
