@@ -1616,7 +1616,7 @@
         O.msg = [lowN ? `已降優先級 ${lowN} 項` : '', colArr.length ? `已收起閒置席 ${colArr.map((x) => '@' + String((x && x.seat) || x)).join('、')}` : '', skN ? `略過 ${skN} 項` : ''].filter(Boolean).join('；') || '已完成優化';
       }
       if (typeof loadHost === 'function') loadHost();
-    } catch (e) { if (S.opt === O) { O.busy = false; const rs = e && ((e.body && e.body.reason) || e.reason || e.code); O.err = optErr(e); if (rs === 'trash_changed') { try { const r = await act('clean_scan', {}); if (S.opt === O && r && r.trash) O.trash = r.trash; } catch (_) {} } } }
+    } catch (e) { if (S.opt === O) { O.busy = false; O.err = optErr(e); } }
     render();
   }
   async function optEmptyTrash() {
@@ -1630,7 +1630,7 @@
       O.trash = { items: 0, bytes: 0, purge_days: 7 };
       O.msg = `已立刻清空垃圾桶 ${n} 項（釋放 ${optSize(freed)}）`;
       if (typeof loadHost === 'function') loadHost();
-    } catch (e) { if (S.opt === O) { O.busy = false; const rs = e && ((e.body && e.body.reason) || e.reason || e.code); O.err = optErr(e); if (rs === 'trash_changed') { try { const r = await act('clean_scan', {}); if (S.opt === O && r && r.trash) O.trash = r.trash; } catch (_) {} } } }
+    } catch (e) { if (S.opt === O) { O.busy = false; const rs = e && ((e.body && e.body.reason) || e.reason || e.code); if (rs === 'trash_changed') { await optOpen('clean', O.src); if (S.opt) S.opt.err = optErr(e); render(); return; } O.err = optErr(e); } }
     render();
   }
   function optHtml() {
