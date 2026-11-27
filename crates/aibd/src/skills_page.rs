@@ -27,8 +27,8 @@
 //! nothing ([`NOTE`]). Claude reads `<home>/.claude/skills/<name>`: a symlink on macOS, a
 //! junction on Windows ([`aib_sys::winlink`]). Neither root may itself be a link. The bin is
 //! outside the repo, `<home>/.agents/.skills-trash/<name>-<UTC>` (r1 §5: a bin inside it would
-//! be pushed by the next `git add -A`). Home is `AIBD_SEAT_HOME`, else `HOME` (macOS) or the
-//! Profile known folder (Windows, asked of the OS).
+//! be pushed by the next `git add -A`). Home is `AIBD_SEAT_HOME` inside a preview only, else
+//! `HOME` (macOS) or the Profile known folder (Windows, asked of the OS).
 //!
 //! Names, descriptions and texts are words anybody of this account can write: the page shows
 //! them as plain text (r1 §2), and aibd puts only a checked name in the window.
@@ -135,6 +135,12 @@ pub fn front_matter_ok(n: &str) -> bool {
         return false;
     };
     let lines: Vec<&str> = body[..end].lines().collect();
+    // 3e53b REVIEW-skills4 N1: YAML takes the last of two keys, so a second `name:` would show the
+    // AI another name than the folder's
+    let once = |k: &str| lines.iter().filter(|l| l.starts_with(k)).count() == 1;
+    if !once("name:") || !once("description:") {
+        return false;
+    }
     let Some(i) = lines.iter().position(|l| l.starts_with("description:")) else {
         return false;
     };
@@ -190,7 +196,11 @@ pub fn roots(home: &Path) -> Result<Roots, &'static str> {
 
 /// This aibd's home for skills (see the module text).
 pub fn home() -> Option<PathBuf> {
-    let handed = std::env::var_os(crate::platform::session::SEAT_HOME_ENV)
+    // 3e53b REVIEW-skills4 N2: the handed home only inside a preview, as
+    // workspace::seat_login_home; a real aibd always uses its own
+    let handed = crate::preview::is_preview()
+        .then(|| std::env::var_os(crate::platform::session::SEAT_HOME_ENV))
+        .flatten()
         .map(PathBuf::from)
         .filter(|p| p.is_absolute());
     handed.or_else(own_home)
@@ -656,7 +666,6 @@ pub fn toggle(
     if !approved(ticket, &a) {
         return Err((StatusCode::FORBIDDEN, NOT_APPROVED));
     }
-    let link = r.claude.join(name);
     match (on, entry(r, name)) {
         (true, Entry::Ours) | (false, Entry::Empty) => {}
         (true, Entry::Empty) => {
@@ -674,7 +683,10 @@ pub fn toggle(
         (true, Entry::Other) => return Err((StatusCode::CONFLICT, "exists")),
         (false, Entry::Other) => return Err((StatusCode::CONFLICT, "not_ours")),
         (false, Entry::Ours) => {
-            remove_link(&link).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "link"))?;
+            // 3e53b REVIEW-skills4 N2: Claude's folder is a plain root here too
+            let claude = plain_root(&r.claude).map_err(|w| (StatusCode::CONFLICT, w))?;
+            remove_link(&claude.join(name))
+                .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "link"))?;
         }
     }
     Ok(Done::Toggled {
@@ -744,9 +756,10 @@ pub fn delete(
     let to = bin_name(r, name).ok_or((StatusCode::CONFLICT, "bin"))?;
     std::fs::rename(&dir, bin.join(&to)).map_err(|_| (StatusCode::CONFLICT, "bin_move"))?;
     let claude = match was {
-        Entry::Ours => match remove_link(&r.claude.join(name)) {
-            Ok(()) => "removed",
-            Err(_) => "link_left",
+        // 3e53b REVIEW-skills4 N2: through a plain Claude root only
+        Entry::Ours => match plain_root(&r.claude).map(|c| remove_link(&c.join(name))) {
+            Ok(Ok(())) => "removed",
+            _ => "link_left",
         },
         Entry::Local => "local_copy",
         Entry::Other => "not_ours",
@@ -1001,6 +1014,8 @@ mod tests {
             "---\nname: a\ndescription: \"open\n---\n",
             "---\nname: a\ndescription: x #y\n---\n",
             "---\nname: a\ndescription:\n---\n",
+            "---\nname: a\ndescription: d\nname: b\n---\n",
+            "---\nname: a\ndescription: d\ndescription: e\n---\n",
         ] {
             assert_eq!(text_ok("a", bad), Err("front_matter"), "{bad:?}");
         }
