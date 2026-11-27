@@ -1540,6 +1540,8 @@ mod tests {
         }
     }
 
+    // only the folder / link tests (cfg(unix)) write files
+    #[cfg(unix)]
     fn put(p: &Path, s: &str) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, s).unwrap();
