@@ -1260,12 +1260,30 @@
     { id: 'ga4', name: 'Google Analytics 4', what: '讀流量、轉換(只讀)', state: 'off' },
     { id: 'gsc', name: 'Google Search Console', what: '讀搜尋曝光、點擊、關鍵字(只讀)', state: 'off' },
   ];
-  const FUNC_TABS = [['host', '主機'], ['api', '串接 API']];
-  S.ftab = (() => { try { const v = localStorage.getItem('aib.ws.ftab'); return FUNC_TABS.some(([k]) => k === v) ? v : 'host'; } catch (e) { return 'host'; } })();
+  const LANG_KEY = 'aib.ws.lang', THEME_KEY = 'aib.ws.theme';
+  const THEMES = [['gold', '經典黑金'], ['ocean', '深海夜藍'], ['forest', '護眼墨綠'], ['light', '明亮白昼']];
+  const applyTheme = (t) => { const v = THEMES.some(([k]) => k === t) ? t : 'gold'; S.theme = v; try { localStorage.setItem(THEME_KEY, v); } catch (e) {} if (typeof document !== 'undefined' && document.documentElement) { if (v === 'gold') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; } };
+  try { applyTheme(localStorage.getItem(THEME_KEY) || 'gold'); } catch (e) {}
+  const UI_W = {
+    'zh-TW': { brand: '多席工作台', inbox: '📥 待審區', func: '功能', tab_host: '主機', tab_ext: '外掛', tab_api: '串接 API', tab_theme: '佈景', themeTip: '選擇畫面配色主題（即時切換、自動記住）' },
+    en: { brand: 'Multi-Seat', inbox: '📥 Inbox', func: 'Features', tab_host: 'Host', tab_ext: 'Plugins', tab_api: 'API', tab_theme: 'Theme', themeTip: 'Pick a color theme (instant switch, saved locally)' },
+    ja: { brand: 'マルチ席', inbox: '📥 受信箱', func: '機能', tab_host: 'ホスト', tab_ext: '拡張', tab_api: 'API連携', tab_theme: 'テーマ', themeTip: '配色テーマを選択（即時反映）' },
+    ko: { brand: '멀티 좌석', inbox: '📥 수신함', func: '기능', tab_host: '호스트', tab_ext: '플러그인', tab_api: 'API 연결', tab_theme: '테마', themeTip: '색상 테마 선택(즉시 적용)' },
+  };
+  const uiW = (k) => { const T = UI_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || UI_W['zh-TW']; return T[k] || UI_W['zh-TW'][k] || k; };
+  const langPref = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { return 'auto'; } };
+  const langSel = () => { const p = langPref(); return `<select class="langsel" data-langsel aria-label="語系" title="切換介面語系"><option value="auto"${p === 'auto' ? ' selected' : ''}>🌐 自動</option><option value="zh-TW"${p === 'zh-TW' ? ' selected' : ''}>繁中</option><option value="en"${p === 'en' ? ' selected' : ''}>EN</option><option value="ja"${p === 'ja' ? ' selected' : ''}>日本語</option><option value="ko"${p === 'ko' ? ' selected' : ''}>한국어</option></select>`; };
+  const FUNC_TABS = ['host', 'ext', 'api', 'theme'];
+  S.ftab = (() => { try { const v = localStorage.getItem('aib.ws.ftab'); return FUNC_TABS.includes(v) ? v : 'host'; } catch (e) { return 'host'; } })();
   function funcHtml() {
     const fold = lFold('host');
-    const tabs = `<div class="cats ftabs" role="tablist" aria-label="功能">${FUNC_TABS.map(([k, t]) => `<button type="button" class="ct ${S.ftab === k ? 'on' : ''}" data-ftab="${k}" role="tab" aria-selected="${S.ftab === k}">${esc(t)}</button>`).join('')}</div>`;
-    return `<div class="bh"><b>功能</b>${lBlkCtrl('host')}</div>${fold ? '' : `${tabs}<div class="fbody">${S.ftab === 'api' ? apiHtml() : hostHtml()}</div>`}`;
+    const tabs = `<div class="cats ftabs" role="tablist" aria-label="${esc(uiW('func'))}">${FUNC_TABS.map((k) => `<button type="button" class="ct ${S.ftab === k ? 'on' : ''}" data-ftab="${k}" role="tab" aria-selected="${S.ftab === k}">${esc(uiW('tab_' + k))}</button>`).join('')}</div>`;
+    const body = S.ftab === 'api' ? apiHtml() : S.ftab === 'ext' ? extHtml() : S.ftab === 'theme' ? themeHtml() : hostHtml();
+    return `<div class="bh"><b>${esc(uiW('func'))}</b>${lBlkCtrl('host')}</div>${fold ? '' : `${tabs}<div class="fbody">${body}</div>`}`;
+  }
+  function themeHtml() {
+    const cur = S.theme || 'gold';
+    return `<div class="thlist">${THEMES.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}</span></button>`).join('')}</div><div class="apin">${esc(uiW('themeTip'))}</div>`;
   }
   function apiHtml() {
     const ST = { off: '未連接', on: '已連接', error: '連線出錯' };
@@ -1301,9 +1319,9 @@
     }
     const m = {
       sys: `<div class="thh"><b>本機狀態</b>${fBlkCtrl('sys')}</div>${h}`,
-      th: testHostHtml(), ts: timeSavedHtml(), plg: pluginsHtml(), tier: tierHtml(), mkt: marketplaceHtml(),
+      th: testHostHtml(),
     };
-    return fOrder().map((id) => {
+    return fOrder().filter((id) => m[id]).map((id) => {
       let b = m[id]; if (!b) return '';
       if (id !== 'sys') {
         const i = b.indexOf('</div>');
@@ -1311,6 +1329,16 @@
       }
       return `<div class="fcard${fFold(id) ? ' fold' : ''}" data-fblk="${id}">${b}</div>`;
     }).join('');
+  }
+  function extHtml() {
+    const m = { ts: timeSavedHtml(), plg: pluginsHtml(), tier: tierHtml(), mkt: marketplaceHtml() };
+    const h = fOrder().filter((id) => m[id]).map((id) => {
+      let b = m[id]; if (!b) return '';
+      const i = b.indexOf('</div>');
+      b = i >= 0 ? b.slice(0, i) + fBlkCtrl(id) + b.slice(i) : `<div class="thh"><b>${esc(F_BLK_NAME[id] || id)}</b>${fBlkCtrl(id)}</div>` + b;
+      return `<div class="fcard${fFold(id) ? ' fold' : ''}" data-fblk="${id}">${b}</div>`;
+    }).join('');
+    return h || '<div class="apin">這台目前沒有可顯示的外掛或省時卡片</div>';
   }
   // b4297 CARD-add-test-host r0(62fd9f9690):這台 ssh 設定裡的機器,哪些能拿來跑收據;加 / 收回都要指紋。只在 aibd 有 test_host_list 時畫
   const TH_WHY = {
@@ -4265,7 +4293,7 @@
     ja: { firstL: '前', secondL: '後', first: '前の方に従う', second: '後の方に従う', doneFirst: '選択済み:前の方', doneSecond: '選択済み:後の方', odd: 'スレッドで確認してください', review: 'レビューに従う', keep: '元の依頼のまま', open: 'スレッドを開く', doneReview: '選択済み:レビューに従う', doneKeep: '選択済み:元の依頼のまま', answered: '回答済み' },
     ko: { firstL: '앞', secondL: '뒤', first: '앞의 요청대로', second: '뒤의 요청대로', doneFirst: '선택함: 앞의 요청', doneSecond: '선택함: 뒤의 요청', odd: '스레드에서 확인하세요', review: '리뷰대로 수정', keep: '원래 요청 유지', open: '스레드 열기', doneReview: '선택함: 리뷰대로 수정', doneKeep: '선택함: 원래 요청 유지', answered: '이미 답했습니다' },
   };
-  const askLang = () => { const l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); return /^zh/.test(l) ? 'zh-TW' : /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; };
+  const askLang = () => { try { const v = localStorage.getItem(LANG_KEY); if (/^(zh-TW|en|ja|ko)$/.test(v)) return v; } catch (e) {} const l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); return /^zh/.test(l) ? 'zh-TW' : /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; };
   // 519d0 ORDER-autodrive 清單 1(Andy 11-20 00:2x 那輪 23 分有 14 分不知道在等他):要你決定的題目直接在對話裡出按鈕列、
   // 分頁標題前面加「(N) 等你決定」、新題目到時響一聲。題目來自卡槽 seat.asked(第一輪 slots 沒帶到就讀待人決策第 1 頁)
   S.askDone = S.askDone || {};
@@ -7481,7 +7509,7 @@
       const k = JSON.stringify([S.pair, S.boot, !!S.pvZone, !!S.guide]);
       if (k === pairShown) return;
       pairShown = k;
-      el.innerHTML = `${pvBar()}<div class="bar0"><div class="brandt">多席工作台</div><div class="grow"></div><a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">📥 待審區</a></div>${guidePreHtml()}${pairHtml()}`;
+      el.innerHTML = `${pvBar()}<div class="bar0"><div class="brandt">${esc(uiW('brand'))}</div><div class="grow"></div>${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>${guidePreHtml()}${pairHtml()}`;
       const c = document.getElementById('pcode'); if (c) c.focus();
       return;
     }
@@ -7517,7 +7545,7 @@
     const pp = archBar + mbBar + tickBar() + `<div class="pp">${P.length ? P.map((s) => `<span class="ppw"><span class="ppi">${logo(s, 'big', S.mode === s.seat_id ? 'pick' : '')}<span class="ppx"><em class="ppn" title="${esc(seatShort(s))}">${seatTail(s)}</em>${(() => { const q = queuedOf(s); return q ? `<small class="tt qd" title="${esc(qText(q))}">排隊中${q.pos ? ' · 第 ' + q.pos + ' 位' : ''}</small>` : ''; })()}${treeTag(s)}${tickTag(s)}<button type="button" class="ppo" data-openseat="${esc(s.seat_id)}" title="打開 @${esc(seatName(s))} 的席窗(看它在做什麼、停止)">開</button>${treeBtn(s)}</span></span>${ctxBar(s)}</span>`).join('') : '<span class="none">沒有在跑的 2.0 席</span>'}${stoppedSeats().map((s) => `<span class="ppw"><span class="ppi off" title="@${esc(seatName(s))} 停了">${logo(s, 'big', 'off')}<span class="ppx"><em class="ppn" title="${esc(seatShort(s))}">${seatTail(s)}</em><button type="button" class="ppo g" data-restart="${esc(s.seat_id)}" title="重開 @${esc(seatName(s))}(同一席開新的一段,之前的對話還在)">重開</button>${treeBtn(s)}<button type="button" class="ppo" data-archask="${esc(s.seat_id)}" title="收掉 @${esc(seatName(s))}(不再列在這裡;它自己一棵樹裡沒合的提交會留著並出卡提醒)">收掉</button></span></span>${ctxBar(s)}</span>`).join('')}<button type="button" class="addb" data-add="1" title="新增 AI 夥伴">+ AI 夥伴${netDot()}</button></div>`;
     const nt = S.nt ? `<button type="button" class="md ${S.mode === 'node' ? 'on' : ''}" data-mode="node">💬 ${esc(String(S.nt.title || S.nt.node || '項目').slice(0, 24))}</button>` : '';
     const tabs = `<div class="mode"><button type="button" class="md ${S.mode === 'shared' ? 'on' : ''}" data-mode="shared">共同對話</button>${nt}${seat ? `<button type="button" class="md on">${logo(seat, 'sm')} @${esc(seatName(seat))}</button>` : ''}</div>`;
-    el.innerHTML = `${pvBar()}${bootBar()}<div class="bar0"><div class="brandt">多席工作台</div>${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">📥 待審區</a></div>
+    el.innerHTML = `${pvBar()}${bootBar()}<div class="bar0"><div class="brandt">${esc(uiW('brand'))}</div>${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
       <div class="upper">
         <div class="lcol"><div class="box lcolhd"><b>左欄</b><span class="evbhc"><button type="button" class="k sm2" data-lfoldall="1" title="全部收合">全收</button><button type="button" class="k sm2" data-lfoldall="0" title="全部展開">全開</button>${lHasCustom() ? '<button type="button" class="k sm2" data-lreset="1" title="恢復預設順序與展開狀態">回預設</button>' : ''}</span></div>${lOrder().map((id) => id === 'tree' ? `<div class="box${lFold('tree') ? ' fold' : ''} pt-${esc(projTab())}" data-lblk="tree">${treeHtml()}</div>` : `<div class="box host${lFold('host') ? ' fold' : ''}" data-lblk="host">${funcHtml()}</div>`).join('')}</div>
@@ -7835,6 +7863,7 @@
     const mktB = x.closest('[data-mktinst]'); if (mktB) return mktInstall(mktB.dataset.mktinst);
     if (x.closest('[data-tierreload]')) { S.tier = null; return tierLoad(); }
     const tierB = x.closest('[data-tierpick]'); if (tierB) return tierPick(tierB.dataset.tierpick);
+    const thb = x.closest('[data-theme]'); if (thb) { applyTheme(thb.dataset.theme); return render(); }
     const ft = x.closest('[data-ftab]'); if (ft) { S.ftab = ft.dataset.ftab; try { localStorage.setItem('aib.ws.ftab', S.ftab); } catch (e) { /* 存不了:這次有效就好 */ } return render(); }
     const ct = x.closest('[data-cat]'); if (ct) { S.cat = ct.dataset.cat; S.catThreads = null; return setMode('cat'); }
     const th = x.closest('[data-th]'); if (th) return openThread(th.dataset.th, th.dataset.tt);
@@ -8258,6 +8287,7 @@
     if (e.target.dataset && 'fvcnew' in e.target.dataset) { CT.favCatNew = e.target.value; return; }
     if (e.target.dataset && 'fvcedinp' in e.target.dataset) { CT.favCatEditVal = e.target.value; return; }
     if (e.target.dataset && 'fvedinp' in e.target.dataset) { CT.favEditTxt = e.target.value; return; }
+    if (e.target.dataset && 'langsel' in e.target.dataset) { const v = e.target.value; try { if (v === 'auto') localStorage.removeItem(LANG_KEY); else localStorage.setItem(LANG_KEY, v); } catch (er) {} return render(); }
     if (e.target.dataset && 'fvedtag' in e.target.dataset) { CT.favEditTag = e.target.value; return; }
     if (e.target.dataset && 'ghnum' in e.target.dataset) { const G = (S.gh = S.gh || {}), q = e.target.value.trim(); G.num = q; for (const r of document.querySelectorAll('[data-ghpick]')) r.hidden = !!q && r.dataset.ghpick.indexOf(q) !== 0; return; } // 打字即篩(不重畫,焦點不跳)
     if (e.target.dataset && e.target.dataset.addho && S.add) { S.add.ho = e.target.value; return; }

@@ -5,6 +5,21 @@
   --green:#58c78b; --red:#e2605a; --blue:#6aa6f0; --purple:#a98bf0; --orange:#f0a04a;
   --ai:#22262f; --me:#1d3350;
 }
+:root[data-theme="ocean"]{
+  --bg:#09111a; --panel:#101a27; --panel2:#162233; --line:#223349; --line2:#314866;
+  --text:#e7eff8; --dim:#8da3bd; --gold:#4da6ff; --gold2:#89c4ff; --gold-ink:#071320;
+  --ai:#172436; --me:#1e3a5f;
+}
+:root[data-theme="forest"]{
+  --bg:#0a110d; --panel:#121b15; --panel2:#18241d; --line:#25372c; --line2:#344d3e;
+  --text:#e6efe9; --dim:#8aa394; --gold:#58c78b; --gold2:#8ae0b0; --gold-ink:#08190f;
+  --ai:#18241d; --me:#1b3b2b;
+}
+:root[data-theme="light"]{
+  --bg:#f4f5f7; --panel:#ffffff; --panel2:#eceff4; --line:#d8dde6; --line2:#c2c9d6;
+  --text:#1b1e24; --dim:#5f6673; --gold:#c48a0a; --gold2:#9b6b05; --gold-ink:#ffffff;
+  --ai:#eef1f6; --me:#dce8f8;
+}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,"PingFang TC","Noto Sans TC",sans-serif;padding:16px}
 .frame{max-width:1560px;margin:0 auto;background:var(--panel);border:2px solid #000;border-radius:14px;box-shadow:0 0 0 1px var(--line2);overflow:hidden}
@@ -16,6 +31,14 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .seg span:last-child{border-right:0}
 .seg .on{background:var(--gold);color:var(--gold-ink);font-weight:700}
 .ib{border:1px solid var(--line2);border-radius:8px;padding:4px 10px;color:var(--dim);font-size:13px}
+.langsel{border:1px solid var(--line2);border-radius:8px;padding:4px 8px;background:var(--bg);color:var(--text);font:inherit;font-size:12.5px;cursor:pointer}
+.langsel:hover{border-color:var(--gold)}
+.thlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;margin-top:4px}
+.thbtn{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:9px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;font-size:12.5px;cursor:pointer;text-align:left}
+.thbtn:hover{border-color:var(--gold)}
+.thbtn.on{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 14%,var(--panel));color:var(--gold2);font-weight:600}
+.thdot{width:14px;height:14px;border-radius:50%;border:1px solid var(--line2);flex:none}
+.thdot.gold{background:#e8b93a}.thdot.ocean{background:#4da6ff}.thdot.forest{background:#58c78b}.thdot.light{background:#f4f5f7}
 
 .upper{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:12px;padding:12px 14px}
 .box{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}
