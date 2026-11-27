@@ -924,16 +924,16 @@ label.rvr{cursor:pointer}
 .pp .ppi:hover,.pp .ppi:focus-within{grid-template-columns:24px 1fr;padding:3px 9px 3px 4px;border-color:var(--gold2);box-shadow:0 2px 10px rgba(0,0,0,.35)}
 .pp .ppi:hover .ppx,.pp .ppi:focus-within .ppx{opacity:1;padding-left:6px}
 .pp .ppi .lg.big{width:24px;height:24px}.pp .ppi .lg.big svg{width:14px;height:14px}
-.pp .ctxb{display:block;width:30px;height:4px;margin:0;border:1px solid rgba(255,255,255,.16);border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;appearance:none;-webkit-appearance:none}
-.pp .ctxb::-webkit-progress-bar{background:rgba(255,255,255,.14);border-radius:999px}
-.pp .ctxb::-webkit-progress-value{background:var(--green);border-radius:999px;transition:width .3s ease,background-color .3s ease}
-.pp .ctxb::-moz-progress-bar{background:var(--green);border-radius:999px}
-.pp .ctxb.mid::-webkit-progress-value{background:var(--gold)}
-.pp .ctxb.mid::-moz-progress-bar{background:var(--gold)}
-.pp .ctxb.hi::-webkit-progress-value{background:#f0883e}
-.pp .ctxb.hi::-moz-progress-bar{background:#f0883e}
-.pp .ctxb.red::-webkit-progress-value{background:var(--red)}
-.pp .ctxb.red::-moz-progress-bar{background:var(--red)}
+.pp .seatctx{display:block;width:30px;min-width:0;height:4px;margin:0;border:0;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden;appearance:none;-webkit-appearance:none}
+.pp .seatctx::-webkit-progress-bar{background:rgba(255,255,255,.16);border-radius:999px}
+.pp .seatctx::-webkit-progress-value{background:var(--green);border-radius:999px;transition:width .3s ease,background-color .3s ease}
+.pp .seatctx::-moz-progress-bar{background:var(--green);border-radius:999px}
+.pp .seatctx.mid::-webkit-progress-value{background:var(--gold)}
+.pp .seatctx.mid::-moz-progress-bar{background:var(--gold)}
+.pp .seatctx.hi::-webkit-progress-value{background:#f0883e}
+.pp .seatctx.hi::-moz-progress-bar{background:#f0883e}
+.pp .seatctx.red::-webkit-progress-value{background:var(--red)}
+.pp .seatctx.red::-moz-progress-bar{background:var(--red)}
 .pp .ppo{font:inherit;font-size:11px;line-height:1;padding:2px 8px;border:1px solid var(--line2);border-radius:999px;background:var(--panel);color:var(--mute);cursor:pointer}
 .pp .ppo:hover{color:var(--text);border-color:var(--gold2)}
 .pvfxh{font-size:12px;color:var(--mute);margin-left:6px}
