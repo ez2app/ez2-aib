@@ -1290,8 +1290,8 @@
     const cur = S.theme || 'gold', sub = S.thTab || 'on';
     const tabs = subTabsHtml('thTab', sub);
     if (sub === 'dl') return tabs + '<div class="hrow api"><span class="hd"></span><span class="hn">賽博霓虹<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div><div class="hrow api"><span class="hd"></span><span class="hn">極簡純白<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div>';
-    const list = THEMES.filter(([k]) => sub === 'on' ? k === cur : k !== cur);
-    return tabs + (list.length ? `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>` : '<div class="apin">沒有項目</div>') + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
+    const list = sub === 'on' ? THEMES : [];
+    return tabs + (list.length ? `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>` : '<div class="apin">目前沒有未啟用的佈景（內建 4 款皆可於「已啟用」直接切換）</div>') + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
   }
   const SKILLS_BUILTIN = [
     { id: 'pixel-studio', name: '像素工坊 (aib pixel)', what: '遊戲美術、立繪與貼圖工作流', state: 'on' },
