@@ -871,12 +871,13 @@ mod tests {
         std::fs::write(f, text).expect("switches");
     }
 
+    /// The row named `name`, else the folder of that name (a folder under a built-in plugin's
+    /// name has no `name`, and is listed before the built-in rows).
     fn row<'a>(v: &'a Value, name: &str) -> &'a Value {
-        v["plugins"]
-            .as_array()
-            .expect("plugins")
-            .iter()
-            .find(|p| p["name"] == name || p["folder"] == name)
+        let rows = v["plugins"].as_array().expect("plugins");
+        rows.iter()
+            .find(|p| p["name"] == name)
+            .or_else(|| rows.iter().find(|p| p["folder"] == name))
             .unwrap_or_else(|| panic!("no row {name} in {v}"))
     }
 
