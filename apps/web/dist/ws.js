@@ -323,22 +323,22 @@
   // 路線終點只從 GUIDE_GO 這張頁面寫死的表查(next_act 只當鍵),只指「開始」類入口,不指核准並啟用 / 本人確認 / 加測試機那幾顆。
   const GUIDE_STEPS = { start: ['health', 'pair', 'claude', 'allow', 'first', 'tour'], hosts: ['host_add', 'host_reach', 'host_handoff', 'site_first'] };
   const GUIDE_W = {
-    'zh-TW': { start: '開始使用 AIB', hosts: '管理網站 / 主機', hostsOff: '（完成上面後開放）', builtin: '內建', later: '下一版', unsure: '判不出來', skip: '略過指引', again: '再看一次', dim: '完成「開始使用 AIB」後開放', here: '就是這一頁', pin: '沒設 Windows Hello?先設一個 PIN',
+    'zh-TW': { start: '開始使用 AIB', hosts: '管理網站 / 主機', hostsOff: '（完成上面後開放）', builtin: '教學', later: '下一版', unsure: '判不出來', skip: '略過指引', again: '再看一次', dim: '完成「開始使用 AIB」後開放', here: '就是這一頁', pin: '沒設 Windows Hello?先設一個 PIN',
       tourLine: '現在全部開放了:可以選別的方案、人格、第二大腦、角色,也可以一次開多位夥伴。', hello: ['可能要 Windows Hello', '可能要 Touch ID 或密碼'],
       step: { health: 'AIB 已安裝並在執行', pair: '讓這個瀏覽器連上 AIB', claude: '找到 Claude 並已登入', allow: '允許 AIB 在這台開 Claude', first: '跟第一位 AI 夥伴說一句話', tour: '看看完整的選單', host_add: '加一台主機', host_reach: 'AIB 連得上那台', host_handoff: '交給一位夥伴管', site_first: '第一個網站' },
       go: { provider_install: '安裝 Claude', provider_relogin: '重新登入 Claude', session_policy_init: '打開開席設定', start_claude: '開始用 Claude', focus_chat: '去說一句', open_partner_panel: '打開「+ AI 夥伴」', add_host: '加一台主機' },
       why: { not_paired: '還沒配對', not_found: '這台找不到 Claude', npm_only: '這台的 Claude 是 npm 版,AIB 不能用', not_logged_in: 'Claude 還沒登入或已過期', login_unknown: '還不知道 Claude 登入了沒', no_policy: '還沒有開席設定', no_claude: '開席設定裡沒有 Claude', none_yet: '還沒跟夥伴說過話', seat_open: '夥伴開好了,到下面打一句話', not_yet: '還沒打開過完整選單', after_first: '先跟夥伴說一句話', none: '還沒有主機', source_error: 'AIB 這一項讀不到', unknown: '判不出來', write_failed: '沒記上,下次打開再試一次' } },
-    en: { start: 'Get started with AIB', hosts: 'Manage sites / hosts', hostsOff: ' (opens after the steps above)', builtin: 'Built-in', later: 'Next version', unsure: 'Can’t tell', skip: 'Skip the guide', again: 'Show again', dim: 'Opens after “Get started with AIB”', here: 'this page', pin: 'No Windows Hello? Set up a PIN first',
+    en: { start: 'Get started with AIB', hosts: 'Manage sites / hosts', hostsOff: ' (opens after the steps above)', builtin: 'Guide', later: 'Next version', unsure: 'Can’t tell', skip: 'Skip the guide', again: 'Show again', dim: 'Opens after “Get started with AIB”', here: 'this page', pin: 'No Windows Hello? Set up a PIN first',
       tourLine: 'Everything is open now: you can pick other plans, personas, second brains and roles, or open several partners at once.', hello: ['May ask for Windows Hello', 'May ask for Touch ID or password'],
       step: { health: 'AIB is installed and running', pair: 'Connect this browser to AIB', claude: 'Claude is found and signed in', allow: 'Let AIB open Claude on this computer', first: 'Say one thing to your first AI partner', tour: 'See the full menu', host_add: 'Add a host', host_reach: 'AIB can reach it', host_handoff: 'Hand it to a partner', site_first: 'Your first site' },
       go: { provider_install: 'Install Claude', provider_relogin: 'Sign in to Claude again', session_policy_init: 'Open seat settings', start_claude: 'Start with Claude', focus_chat: 'Say something', open_partner_panel: 'Open “+ AI partner”', add_host: 'Add a host' },
       why: { not_paired: 'Not paired yet', not_found: 'Claude isn’t on this computer', npm_only: 'This Claude is the npm version, which AIB can’t use', not_logged_in: 'Claude isn’t signed in, or the sign-in expired', login_unknown: 'Not known yet whether Claude is signed in', no_policy: 'No seat settings yet', no_claude: 'Seat settings don’t include Claude', none_yet: 'You haven’t talked to a partner yet', seat_open: 'Your partner is ready, type a line below', not_yet: 'You haven’t opened the full menu yet', after_first: 'Say one thing to a partner first', none: 'No hosts yet', source_error: 'AIB couldn’t read this', unknown: 'Can’t tell', write_failed: 'Not recorded; it will try again next time' } },
-    ja: { start: 'AIB をはじめる', hosts: 'サイト / ホストの管理', hostsOff: '（上の手順が終わると使えます）', builtin: '内蔵', later: '次のバージョン', unsure: '判定できません', skip: 'ガイドをスキップ', again: 'もう一度見る', dim: '「AIB をはじめる」が終わると使えます', here: 'このページ', pin: 'Windows Hello 未設定?先に PIN を設定',
+    ja: { start: 'AIB をはじめる', hosts: 'サイト / ホストの管理', hostsOff: '（上の手順が終わると使えます）', builtin: 'ガイド', later: '次のバージョン', unsure: '判定できません', skip: 'ガイドをスキップ', again: 'もう一度見る', dim: '「AIB をはじめる」が終わると使えます', here: 'このページ', pin: 'Windows Hello 未設定?先に PIN を設定',
       tourLine: 'すべて使えるようになりました:ほかのプラン、人格、第二の脳、役割を選んだり、複数のパートナーを一度に開いたりできます。', hello: ['Windows Hello を求められることがあります', 'Touch ID またはパスワードを求められることがあります'],
       step: { health: 'AIB がインストールされ動いている', pair: 'このブラウザを AIB につなぐ', claude: 'Claude が見つかりサインイン済み', allow: 'このパソコンで AIB が Claude を開くのを許可', first: '最初の AI パートナーにひとこと話す', tour: 'メニュー全体を見る', host_add: 'ホストを 1 台追加', host_reach: 'AIB がそのホストにつながる', host_handoff: 'パートナーに管理を任せる', site_first: '最初のサイト' },
       go: { provider_install: 'Claude をインストール', provider_relogin: 'Claude に再サインイン', session_policy_init: '席の設定を開く', start_claude: 'Claude ではじめる', focus_chat: 'ひとこと話す', open_partner_panel: '「+ AI パートナー」を開く', add_host: 'ホストを追加' },
       why: { not_paired: 'まだペアリングしていません', not_found: 'このパソコンに Claude がありません', npm_only: 'この Claude は npm 版で、AIB では使えません', not_logged_in: 'Claude が未サインインか期限切れです', login_unknown: 'Claude のサインイン状態がまだ分かりません', no_policy: '席の設定がまだありません', no_claude: '席の設定に Claude がありません', none_yet: 'まだパートナーと話していません', seat_open: 'パートナーの準備ができました。下にひとこと入力してください', not_yet: 'まだメニュー全体を開いていません', after_first: '先にパートナーにひとこと話してください', none: 'ホストがまだありません', source_error: 'AIB がこの項目を読めません', unknown: '判定できません', write_failed: '記録できませんでした。次に開いたとき再試行します' } },
-    ko: { start: 'AIB 시작하기', hosts: '사이트 / 호스트 관리', hostsOff: ' (위 단계를 마치면 열립니다)', builtin: '기본 제공', later: '다음 버전', unsure: '판단할 수 없음', skip: '안내 건너뛰기', again: '다시 보기', dim: '「AIB 시작하기」를 마치면 열립니다', here: '바로 이 페이지', pin: 'Windows Hello가 없나요? 먼저 PIN을 설정하세요',
+    ko: { start: 'AIB 시작하기', hosts: '사이트 / 호스트 관리', hostsOff: ' (위 단계를 마치면 열립니다)', builtin: '가이드', later: '다음 버전', unsure: '판단할 수 없음', skip: '안내 건너뛰기', again: '다시 보기', dim: '「AIB 시작하기」를 마치면 열립니다', here: '바로 이 페이지', pin: 'Windows Hello가 없나요? 먼저 PIN을 설정하세요',
       tourLine: '이제 모두 열렸습니다: 다른 플랜, 인격, 제2의 뇌, 역할을 고르거나 여러 파트너를 한 번에 열 수 있습니다.', hello: ['Windows Hello를 요청할 수 있음', 'Touch ID 또는 암호를 요청할 수 있음'],
       step: { health: 'AIB가 설치되어 실행 중', pair: '이 브라우저를 AIB에 연결', claude: 'Claude를 찾았고 로그인됨', allow: '이 컴퓨터에서 AIB가 Claude를 열도록 허용', first: '첫 AI 파트너에게 한마디 하기', tour: '전체 메뉴 보기', host_add: '호스트 한 대 추가', host_reach: 'AIB가 그 호스트에 연결됨', host_handoff: '파트너에게 관리 맡기기', site_first: '첫 사이트' },
       go: { provider_install: 'Claude 설치', provider_relogin: 'Claude 다시 로그인', session_policy_init: '좌석 설정 열기', start_claude: 'Claude로 시작', focus_chat: '한마디 하기', open_partner_panel: '「+ AI 파트너」 열기', add_host: '호스트 추가' },
@@ -529,8 +529,28 @@
     walk(id);
     return all ? [ok, all] : null;
   }
-  function treeRows(pid, depth, out) {
+  const PROJ_TABS = [['run', '執行中'], ['done', '完成'], ['cancel', '取消'], ['guide', '教學']];
+  function projCat(n) {
+    const st = String((n && n.status) || '').toLowerCase();
+    if (/cancel|skip|archiv|drop|retire/.test(st)) return 'cancel';
+    if (/done|complet|merg|releas|fix/.test(st)) return 'done';
+    return 'run';
+  }
+  function projCounts() {
+    const c = { run: 0, done: 0, cancel: 0, guide: 0 };
+    if (S.kids) for (const n of S.kids.get('') || []) c[projCat(n)]++;
+    c.guide = ['start', 'hosts'].filter((id) => gProj(S.guide, id)).length;
+    return c;
+  }
+  function projTab() {
+    if (S.projTab && PROJ_TABS.some(([k]) => k === S.projTab)) return S.projTab;
+    try { const saved = localStorage.getItem('aib.proj.tab'); if (saved && PROJ_TABS.some(([k]) => k === saved)) return (S.projTab = saved); } catch (e) {}
+    const c = projCounts();
+    return c.run > 0 ? 'run' : c.guide > 0 ? 'guide' : 'run';
+  }
+  function treeRows(pid, depth, out, tab) {
     for (const n of S.kids.get(pid) || []) {
+      if (depth === 0 && tab && projCat(n) !== tab) continue;
       const kids = (S.kids.get(n.id) || []).length;
       const isOpen = S.open.has(n.id);
       const si = stationIdx(n.status);
@@ -570,9 +590,12 @@
   function treeHtml() {
     const fold = lFold('tree');
     if (!S.kids) return `<div class="bh">${lBlkCtrl('tree')}<b>專案</b></div>` + (fold ? '' : guideHtml());
+    const tab = projTab(), c = projCounts();
+    const tabs = `<div class="etabs ptabs">${PROJ_TABS.map(([k, lbl]) => `<button type="button" class="et1 ${tab === k ? 'on' : ''} ${c[k] ? '' : 'z'}" data-ptab="${k}">${esc(lbl)} <b>${c[k] || 0}</b></button>`).join('')}</div>`;
     const out = [];
-    treeRows('', 0, out);
-    return `<div class="bh">${lBlkCtrl('tree')}<b>專案</b><small>唯讀</small></div>${guideHtml()}${fold ? '' : `<div class="treebox">${out.join('')}</div>`}`;
+    if (tab !== 'guide') treeRows('', 0, out, tab);
+    const body = tab === 'guide' ? '' : (out.length ? out.join('') : `<div class="empty">${tab === 'run' ? '目前沒有執行中的專案' : tab === 'done' ? '還沒有已完成的專案' : '沒有已取消的專案'}</div>`);
+    return `<div class="bh">${lBlkCtrl('tree')}<b>專案</b><small>唯讀</small></div>${guideHtml()}${fold ? '' : `${tabs}${body ? `<div class="treebox">${body}</div>` : ''}`}`;
   }
 
   // ---------- 搜尋(SPEC §18,Andy 19:5x「要有一個 搜尋框 搜尋出來 要分類」)----------
@@ -7262,7 +7285,7 @@
     el.innerHTML = `${pvBar()}${bootBar()}<div class="bar0"><div class="brandt">多席工作台</div>${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">📥 待審區</a></div>
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
       <div class="upper">
-        <div class="lcol"><div class="box lcolhd"><b>左欄</b><span class="evbhc"><button type="button" class="k sm2" data-lfoldall="1" title="全部收合">全收</button><button type="button" class="k sm2" data-lfoldall="0" title="全部展開">全開</button>${lHasCustom() ? '<button type="button" class="k sm2" data-lreset="1" title="恢復預設順序與展開狀態">回預設</button>' : ''}</span></div>${lOrder().map((id) => id === 'tree' ? `<div class="box${lFold('tree') ? ' fold' : ''}" data-lblk="tree">${treeHtml()}</div>` : `<div class="box host${lFold('host') ? ' fold' : ''}" data-lblk="host">${funcHtml()}</div>`).join('')}</div>
+        <div class="lcol"><div class="box lcolhd"><b>左欄</b><span class="evbhc"><button type="button" class="k sm2" data-lfoldall="1" title="全部收合">全收</button><button type="button" class="k sm2" data-lfoldall="0" title="全部展開">全開</button>${lHasCustom() ? '<button type="button" class="k sm2" data-lreset="1" title="恢復預設順序與展開狀態">回預設</button>' : ''}</span></div>${lOrder().map((id) => id === 'tree' ? `<div class="box${lFold('tree') ? ' fold' : ''} pt-${esc(projTab())}" data-lblk="tree">${treeHtml()}</div>` : `<div class="box host${lFold('host') ? ' fold' : ''}" data-lblk="host">${funcHtml()}</div>`).join('')}</div>
         ${S.add ? guideDim(addHtml()) : ''}<div class="box ctr">${S.q.trim() ? searchWin() : `<div class="ctrhd">${tabs}${catBar()}</div>${pp}${seat ? seatWin(seat) : S.mode === 'node' ? nodeWin() : S.mode === 'cat' ? catWin() : seatNowBox(P) + sharedWin()}`}</div>
         <div class="box">${slotsHtml()}</div>
       </div>`;
@@ -7551,6 +7574,7 @@
     if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }
     if (x.closest('[data-sntog]')) { S.snOpen = S.snOpen !== true; return render(); }
     const evf = x.closest('[data-evfold]'); if (evf) { const m = evFoldMap(), id = evf.dataset.evfold; m[id] = !m[id]; evSaveLayout(); return render(); }
+    const pt = x.closest('[data-ptab]'); if (pt) { S.projTab = pt.dataset.ptab; try { localStorage.setItem('aib.proj.tab', S.projTab); } catch (e) {} return render(); }
     const lf = x.closest('[data-lfold]'); if (lf) { const m = lFoldMap(), id = lf.dataset.lfold; m[id] = !m[id]; lSave(); return render(); }
     const ff = x.closest('[data-ffold]'); if (ff) { const m = fFoldMap(), id = ff.dataset.ffold; m[id] = !m[id]; lSave(); return render(); }
     const lfa = x.closest('[data-lfoldall]'); if (lfa) { const f = lfa.dataset.lfoldall === '1', lm = lFoldMap(), fm = fFoldMap(); for (const id of L_BLK_DEF) lm[id] = f; for (const id of F_BLK_DEF) fm[id] = f; lSave(); return render(); }

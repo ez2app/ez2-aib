@@ -454,6 +454,15 @@ progress.usep::-moz-progress-bar{background:var(--green)}
 .lcol .box .bh .evctl{order:2;margin-left:auto}
 .lcol .box.fold .bh{margin-bottom:0}
 .lcol .box.fold > :not(.bh){display:none}
+.lcol .box[data-lblk="tree"]:not(.fold){display:flex;flex-direction:column}
+.lcol .box[data-lblk="tree"] .bh{order:0}
+.lcol .box[data-lblk="tree"] .ptabs{order:1;display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}
+.lcol .box[data-lblk="tree"] .gbox,.lcol .box[data-lblk="tree"] .treebox{order:2}
+.lcol .box[data-lblk="tree"]:not(.pt-guide) .gbox{display:none}
+.ptabs .et1{border:1px solid var(--line);background:none;color:var(--text);border-radius:12px;padding:1px 8px;font-size:12px;cursor:pointer}
+.ptabs .et1 b{font-weight:600;margin-left:2px}
+.ptabs .et1.on{background:var(--text);color:var(--bg)}
+.ptabs .et1.z{opacity:.45}
 .host .fcard{border:1px solid var(--line);border-radius:8px;padding:7px 8px;margin-bottom:8px;background:var(--bg)}
 .host .fcard:last-child{margin-bottom:0}
 .host .fcard .thh{margin-top:0;padding-top:0;border-top:0;gap:6px;margin-bottom:6px;flex-wrap:nowrap}
