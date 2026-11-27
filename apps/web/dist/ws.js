@@ -1558,34 +1558,53 @@
   const plgSum = (p) => { const s = String((p && p.summary) || ''); return (typeof askLang === 'function' ? askLang() : 'zh-TW') === 'zh-TW' ? (PLG_SUM_ZH[s] || s) : s; };
   const PLG_PERM = { 'processes.priority': '調整 AIB 行程優先級', 'files.delete.listed': '清理表內指定快取檔', 'sessions.idle_close': '收起閒置 AI 席位', 'ci.skipstop': '略過與早停檢查' };
   const plgOn = (id) => !!(S.plg && S.plg.r && Array.isArray(S.plg.r.plugins) && S.plg.r.plugins.some((p) => p && p.name === id && p.on === true && p.runs === 'ok'));
+  const OPT_ERR = { plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過' };
   const optSize = (b) => { const n = Number(b) || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
   async function optOpen(kind, src) {
-    const O = (S.opt = { kind, src, loading: true, items: [], picks: {}, err: '', msg: '', busy: false });
+    const O = (S.opt = { kind, src, loading: true, items: [], picks: {}, restore: '', err: '', msg: '', busy: false });
     render();
     try {
-      const r = await act(kind === 'perf' ? 'perf_plan' : 'clean_scan', kind === 'perf' ? { focus: src } : {});
+      const r = await act(kind === 'perf' ? 'perf_plan' : 'clean_scan', {});
       if (S.opt !== O) return;
-      const items = Array.isArray(r && r.items) ? r.items : [];
+      let items = [];
+      if (kind === 'perf') {
+        O.restore = String((r && r.restore) || '');
+        const procs = Array.isArray(r && r.processes) ? r.processes : [];
+        const seats = Array.isArray(r && r.seats) ? r.seats : [];
+        items = [
+          ...procs.map((p) => ({ id: 'lower:' + p.id, rawId: p.id, kind: 'lower', label: (p.seat || p.id) + (p.lowered ? '（已降優先級）' : '（降為低優先級）'), detail: p.started_at ? '啟動於 ' + p.started_at : '', in_use: !!p.lowered })),
+          ...seats.map((s) => ({ id: 'collect:' + s.seat, rawSeat: s.seat, kind: 'collect', seat_id: s.seat, idle_secs: s.idle_secs, label: '收起閒置席 @' + s.seat, detail: s.why_idle || '' })),
+        ];
+      } else {
+        items = Array.isArray(r && r.items) ? r.items : [];
+      }
       const picks = {};
       for (const it of items) if (it && it.id && !it.in_use) picks[String(it.id)] = true;
       O.items = items; O.picks = picks; O.loading = false;
-    } catch (e) { if (S.opt !== O) return; O.loading = false; O.err = errText(e); }
+    } catch (e) { if (S.opt !== O) return; O.loading = false; O.err = OPT_ERR[e && (e.reason || e.code)] || errText(e); }
     render();
   }
   async function optApply() {
     const O = S.opt; if (!O || O.busy) return;
-    const ids = Object.keys(O.picks || {}).filter((k) => O.picks[k]);
-    if (!ids.length) return;
+    const pickedItems = (O.items || []).filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use);
+    if (!pickedItems.length) return;
     O.busy = true; O.err = ''; O.msg = ''; render();
     try {
       const type = O.kind === 'perf' ? 'perf_apply' : 'clean_apply';
-      const body = O.kind === 'perf' ? { items: ids } : { ids };
-      await fingerAct(type, body, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
+      const body = O.kind === 'perf'
+        ? { items: pickedItems.map((it) => (it.kind === 'collect' ? { kind: 'collect', seat: it.rawSeat } : { kind: 'lower', id: it.rawId })) }
+        : { ids: pickedItems.map((it) => String(it.id)) };
+      const res = await fingerAct(type, body, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
       if (S.opt !== O) return;
       O.busy = false;
-      O.msg = O.kind === 'clean' ? '已搬進垃圾桶（空間 7 天後才空出來）' : '已完成優化';
+      if (O.kind === 'clean') O.msg = '已搬進垃圾桶（空間 7 天後才空出來）';
+      else {
+        const lowN = Array.isArray(res && res.lowered) ? res.lowered.length : 0;
+        const skN = Array.isArray(res && res.skipped) ? res.skipped.length : 0;
+        O.msg = `已降優先級 ${lowN} 項` + (skN ? `，略過 ${skN} 項` : '');
+      }
       if (typeof loadHost === 'function') loadHost();
-    } catch (e) { if (S.opt === O) { O.busy = false; O.err = errText(e); } }
+    } catch (e) { if (S.opt === O) { O.busy = false; O.err = OPT_ERR[e && (e.reason || e.code)] || errText(e); } }
     render();
   }
   async function optEmptyTrash() {
@@ -1597,7 +1616,7 @@
       if (S.opt !== O) return;
       O.busy = false; O.msg = '已立刻清空垃圾桶';
       if (typeof loadHost === 'function') loadHost();
-    } catch (e) { if (S.opt === O) { O.busy = false; O.err = errText(e); } }
+    } catch (e) { if (S.opt === O) { O.busy = false; O.err = OPT_ERR[e && (e.reason || e.code)] || errText(e); } }
     render();
   }
   function optHtml() {
@@ -1615,6 +1634,7 @@
       const sub = [it.size_bytes != null ? optSize(it.size_bytes) : '', it.idle_secs != null ? '閒置 ' + Math.round(it.idle_secs / 60) + ' 分' : '', it.why || it.detail || '', it.in_use ? '使用中略過' : ''].filter(Boolean).join(' · ');
       h += `<label class="optrow"><input type="checkbox" class="optchk" data-optchk="${esc(id)}" ${chk ? 'checked' : ''} ${it.in_use || O.busy ? 'disabled' : ''}><span class="optt"><span>${esc(main)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span></label>`;
     }
+    if (O.kind === 'perf' && O.restore) h += `<div class="thm">${esc(O.restore)}</div>`;
     const seats = picked.filter((it) => it.seat_id).map((it) => String(it.seat_id));
     if (seats.length) {
       const shown = seats.slice(0, 5).join('、') + (seats.length > 5 ? `（另 ${seats.length - 5} 席）` : '');

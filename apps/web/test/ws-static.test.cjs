@@ -2757,7 +2757,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   // §A + §D 外掛資訊與主機優化鈕靜態與 VM 驗證
   ok(ws.includes('data-plgdet=') && ws.includes('data-plgcopy=') && ws.includes("p.builtin === true"), 'reason: plg_info_missing');
   ok(ws.includes('data-optopen="perf:temp"') && ws.includes('data-optopen="perf:mem"') && ws.includes('data-optopen="clean:disk"') && ws.includes('空間 7 天後才空出來') && ws.includes('data-opttrash="1"'), 'reason: host_opt_ui_missing');
-  ok(ws.includes("O.kind === 'perf' ? { items: ids } : { ids }"), 'reason: clean_apply_must_send_ids_only');
+  ok(ws.includes("{ kind: 'lower', id: it.rawId }") && ws.includes('{ ids: pickedItems.map((it) => String(it.id)) }'), 'reason: opt_apply_payload_shape');
   {
     const sA = ws.indexOf('  const PLG_RUNS ='), eA = ws.indexOf('  const MKT_ERR =');
     const boxP = {
