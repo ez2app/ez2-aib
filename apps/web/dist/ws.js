@@ -3087,16 +3087,40 @@
     }
     const ST = { failed: '沒送到', queued: '排著', dispatched: '送出中', received: '已送到', processed: '已處理' };
     const RAW = { queued: '排著', claimed: '送出中', delivered: '已送到', read: '已讀', done: '已處理', archived: '已處理' };
+    const msgPv = (txt) => String(txt || '').replace(/\s+/g, ' ').trim();
+    const msgCard = (o, open) => {
+      const pv = msgPv(o.pv), tm = o.tm || '';
+      const whoExtra = `<span class="msg-pv">${esc(pv)}</span>${tm ? `<span class="msg-tm">${esc(tm)}</span>` : ''}<span class="msg-chv" aria-hidden="true">▸</span>`;
+      return `<div class="msg ${open ? '' : 'fold '}${o.cls || ''}"${o.pid ? ` data-pid="${esc(o.pid)}"` : ''} data-mkey="${esc(o.key)}">${o.pre || ''}<div class="who">${o.who}${whoExtra}</div><div class="msg-det"><div class="msg-det-in">${o.det}</div></div></div>`;
+    };
+    const foldMsgList = (rows, scope) => {
+      let lastKey = '';
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key) { lastKey = rows[i].key; break; }
+      const LM = (S.lastMsg = S.lastMsg || {}), MO = (S.msgOpen = S.msgOpen || {});
+      if (lastKey && LM[scope] && LM[scope] !== lastKey) { delete MO[LM[scope]]; delete MO[lastKey]; }
+      if (lastKey) LM[scope] = lastKey;
+      return rows.map((r) => {
+        if (!r.mk) return r.h;
+        const open = (S.hlPid && r.pid === S.hlPid) || (r.key === lastKey ? MO[r.key] !== false : MO[r.key] === true);
+        return r.mk(open);
+      });
+    };
     const replied = (x) => (S.threads[x._seat] || []).some((r) => r.from_seat !== S.me && String(r.created || '') > String(x.created || ''));
     const stOf = (x) => (x.state === 'failed' ? '沒送到' : replied(x) ? '已回' : RAW[x.status] || ST[x.state] || x.state || '');
-    return G.map(({ mine, m, to }) => {
+    const direct = G.map(({ mine, m, to }) => {
       const sOf = (x) => seatById(x._seat) || { seat_id: x._seat, provider: 'claude' };
       const txt = typeof m.body === 'string' ? m.body : S.sentText[m.message_id];
       const body = typeof txt === 'string' ? esc(txt) : `<span class="st">(${esc(m.len != null ? m.len : '?')} 字)</span>`;
       const who = mine ? '<span class="at">@</span>' + to.map((x) => logo(sOf(x), 'sm')).join('') : logo(sOf(m));
       const seen = mine ? `<div class="seen">${to.map((x) => `${logo(sOf(x), 'sm')}<span class="st ${x.state === 'failed' ? 'bad' : stOf(x) === '已讀' || stOf(x) === '已回' ? 'ok' : ''}">${esc(stOf(x))}</span>`).join(' ')}</div>` : '';
-      return { t: String(m.created || ''), h: `<div class="msg ${mine ? 'me' : ''} ${!mine && m.unread ? 'unread' : ''}"><div class="who">${who}${copyBtn('m:' + (m.message_id || m.created), txt)}${favBtn('m:' + (m.message_id || m.created), txt, m.from_seat, m.created, { seat_id: m._seat, message_id: m.message_id })}</div><div class="body">${body}</div>${mine ? '' : workLine(m._seat, m.created)}<div class="tm">${esc(hhmm(m.created))}</div>${seen}</div>` };
-    }).concat(itemRows(), pairRows(), tickRows(), runRows(), actRows()).sort((a, b) => a.t.localeCompare(b.t)).map((x) => x.h).join('');
+      const key = 'm:' + (m.message_id || m.created || '');
+      const pv = typeof txt === 'string' ? txt : `(${m.len != null ? m.len : '?'} 字)`;
+      const tm = hhmm(m.created);
+      const det = `<div class="body">${body}</div>${mine ? '' : workLine(m._seat, m.created)}<div class="tm">${esc(tm)}</div>${seen}`;
+      return { t: String(m.created || ''), key, mk: (open) => msgCard({ cls: `${mine ? 'me' : ''} ${!mine && m.unread ? 'unread' : ''}`.trim(), key, who: `${who}${copyBtn('m:' + (m.message_id || m.created), txt)}${favBtn('m:' + (m.message_id || m.created), txt, m.from_seat, m.created, { seat_id: m._seat, message_id: m.message_id })}`, pv, tm, det }, open) };
+    });
+    const allRows = direct.concat(itemRows(), pairRows(), tickRows(), runRows(), actRows()).sort((a, b) => a.t.localeCompare(b.t));
+    return foldMsgList(allRows, 'shared').join('');
   }
   // 席與席之間的一對一信:寄件席 → 收件席,跟真人的話分開一個樣子
   function pairRows() {
@@ -3104,7 +3128,12 @@
     const out = [];
     for (const k in S.pairs || {}) for (const m of S.pairs[k]) {
       const body = typeof m.body === 'string' ? esc(m.body) : `<span class="st">(${esc(m.len != null ? m.len : m.body && m.body.len != null ? m.body.len : '?')} 字,內建頁可讀)</span>`;
-      out.push({ t: String(m.created || ''), h: `<div class="msg pr"><div class="who">${logo(sOf(m.from_seat), 'sm')}<span class="at">→</span>${logo(sOf(m.to_seat), 'sm')}</div><div class="body">${body}</div><div class="tm">${esc(hhmm(m.created))}</div></div>` });
+      const key = 'pr:' + (m.message_id || m.created || '') + ':' + (m.from_seat || '');
+      const pv = typeof m.body === 'string' ? m.body : `(${m.len != null ? m.len : m.body && m.body.len != null ? m.body.len : '?'} 字)`;
+      const tm = hhmm(m.created);
+      const who = `${logo(sOf(m.from_seat), 'sm')}<span class="at">→</span>${logo(sOf(m.to_seat), 'sm')}`;
+      const det = `<div class="body">${body}</div><div class="tm">${esc(tm)}</div>`;
+      out.push({ t: String(m.created || ''), key, mk: (open) => `<div class="msg ${open ? '' : 'fold '}pr" data-mkey="${esc(key)}"><div class="who">${who}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${esc(tm)}</span><span class="msg-chv" aria-hidden="true">▸</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` });
     }
     return out;
   }
@@ -3135,7 +3164,13 @@
           : '<svg viewBox="0 0 12 12"><circle cx="3.2" cy="6" r="1.05" fill="#fff"/><circle cx="6" cy="6" r="1.05" fill="#fff"/><circle cx="8.8" cy="6" r="1.05" fill="#fff"/></svg>';
         return `<span class="calli">${logo(cs, 'sm', '', callTip)}<i class="cbg ${bc}" aria-hidden="true">${bs}</i></span>`;
       }).join('');
-      return { t: String(p.created || ''), h: `<div class="msg it ${mine ? 'me' : ''}${AUTO_CLS[autoOf(p)] || ''}" data-pid="${esc(pidOf(p))}">${p._shared ? '' : `<div class="ith" data-node="${esc(p._node)}" title="打開這一項的對話">📌 ${esc(String(p._title).slice(0, 40))}</div>`}<div class="who">${who}${autoTag(p)}${copyBtn('p:' + pidOf(p), p.body)}${favBtn('p:' + pidOf(p), p.body, p.from_seat || (p.sender_kind === 'human' ? 'human:' : ''), p.created, { thread_id: p._tid || (S.nt && S.nt.thread_id) || '', message_id: pidOf(p) })}</div><div class="body">${body}</div>${mine || !p._shared ? '' : workLine(p.from_seat, p.created)}${docLink(p)}<div class="tm">${esc(hhmm(p.created))}</div>${calls ? `<div class="seen"><span class="at">@</span>${calls}</div>` : ''}</div>` };
+      const pid = pidOf(p), key = 'p:' + pid;
+      const pv = typeof p.body === 'string' ? p.body : `(${p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?'} 字)`;
+      const tm = hhmm(p.created);
+      const pre = p._shared ? '' : `<div class="ith" data-node="${esc(p._node)}" title="打開這一項的對話">📌 ${esc(String(p._title).slice(0, 40))}</div>`;
+      const whoHtml = `${who}${autoTag(p)}${copyBtn('p:' + pid, p.body)}${favBtn('p:' + pid, p.body, p.from_seat || (p.sender_kind === 'human' ? 'human:' : ''), p.created, { thread_id: p._tid || (S.nt && S.nt.thread_id) || '', message_id: pid })}`;
+      const det = `<div class="body">${body}</div>${mine || !p._shared ? '' : workLine(p.from_seat, p.created)}${docLink(p)}<div class="tm">${esc(tm)}</div>${calls ? `<div class="seen"><span class="at">@</span>${calls}</div>` : ''}`;
+      return { t: String(p.created || ''), key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}it ${mine ? 'me' : ''}${AUTO_CLS[autoOf(p)] || ''}" data-pid="${esc(pid)}" data-mkey="${esc(key)}">${pre}<div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${esc(tm)}</span><span class="msg-chv" aria-hidden="true">▸</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
     });
   }
   // 0eed7 VERIFY-humanthread L1:內文提到的 @ 也會送 ⇒ 輸入框下面即時列「會送給誰」,送出前看得到
@@ -3661,8 +3696,9 @@
   function postRowsOf(POSTS) {
     const RAW = { queued: '排著', claimed: '送出中', delivered: '已送到', read: '已讀', done: '已處理', archived: '已處理' };
     const sOf = (k) => { const id = String(k || '').replace(/^seat:/, ''); return seatById(id) || { seat_id: id, provider: 'claude' }; };
-    const rows = POSTS.map((p) => {
-      const sn = sysNote(p); if (sn) return sn;
+    const scope = 't:' + ((S.nt && S.nt.thread_id) || '');
+    const items = POSTS.map((p) => {
+      const sn = sysNote(p); if (sn) return { h: sn };
       const mine = p.sender_kind === 'human' || p.from_seat === S.me;
       const body = typeof p.body === 'string' ? esc(p.body) : `<span class="st">(${esc(p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?')} 字,內建頁可讀)</span>`;
       // 519d0 ORDER-autodrive 清單 6:三席以上同串時同品牌圖示分不出誰說的 ⇒ 每則寫席名,這一串有角色就加角色
@@ -3675,8 +3711,19 @@
       }).join(' ');
       const rb = (p.read_by || []).filter((k) => /^seat:/.test(k)).map((k) => logo(sOf(k), 'sm')).join('');
       const im = impTag(p);
-      return `<div class="msg ${mine ? 'me' : ''}${im ? ' imp' : ''}${AUTO_CLS[autoOf(p)] || ''}${S.hlPid && S.hlPid === pidOf(p) ? ' hl' : ''}" data-pid="${esc(pidOf(p))}"><div class="who">${im && /seat:import$/.test(String(p.from_seat || p.from_key || '')) ? '<span class="lg sm imp" title="寄件人不明(匯入)">匯</span>' : who}${im}${autoTag(p)}${copyBtn('p:' + pidOf(p), p.body)}${favBtn('p:' + pidOf(p), p.body, p.from_seat || (p.sender_kind === 'human' ? 'human:' : ''), p.created, { thread_id: p._tid || (S.nt && S.nt.thread_id) || '', message_id: pidOf(p) })}</div><div class="body">${body}</div>${docLink(p)}${im ? dmFoot(p) : ''}<div class="tm">${esc(hhmm(p.created))}</div>${calls ? `<div class="seen">${calls}</div>` : ''}${rb ? `<div class="seen rb"><span class="st">讀過</span>${rb}</div>` : ''}</div>`;
+      const pid = pidOf(p), key = 'p:' + pid;
+      const pv = typeof p.body === 'string' ? p.body : `(${p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?'} 字)`;
+      const tm = hhmm(p.created);
+      const whoHtml = `${im && /seat:import$/.test(String(p.from_seat || p.from_key || '')) ? '<span class="lg sm imp" title="寄件人不明(匯入)">匯</span>' : who}${im}${autoTag(p)}${copyBtn('p:' + pid, p.body)}${favBtn('p:' + pid, p.body, p.from_seat || (p.sender_kind === 'human' ? 'human:' : ''), p.created, { thread_id: p._tid || (S.nt && S.nt.thread_id) || '', message_id: pid })}`;
+      const det = `<div class="body">${body}</div>${docLink(p)}${im ? dmFoot(p) : ''}<div class="tm">${esc(tm)}</div>${calls ? `<div class="seen">${calls}</div>` : ''}${rb ? `<div class="seen rb"><span class="st">讀過</span>${rb}</div>` : ''}`;
+      return { key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}${mine ? 'me' : ''}${im ? ' imp' : ''}${AUTO_CLS[autoOf(p)] || ''}${S.hlPid && S.hlPid === pid ? ' hl' : ''}" data-pid="${esc(pid)}" data-mkey="${esc(key)}"><div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${esc(tm)}</span><span class="msg-chv" aria-hidden="true">▸</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
     });
+    let lastKey = '';
+    for (let i = items.length - 1; i >= 0; i--) if (items[i].key) { lastKey = items[i].key; break; }
+    const LM = (S.lastMsg = S.lastMsg || {}), MO = (S.msgOpen = S.msgOpen || {});
+    if (lastKey && LM[scope] && LM[scope] !== lastKey) { delete MO[LM[scope]]; delete MO[lastKey]; }
+    if (lastKey) LM[scope] = lastKey;
+    const rows = items.map((r) => !r.mk ? r.h : r.mk((S.hlPid && r.pid === S.hlPid) || (r.key === lastKey ? MO[r.key] !== false : MO[r.key] === true)));
     return dayFold(POSTS, rows, S.nt && S.nt.thread_id);
   }
   function nodeWin() {
@@ -7631,7 +7678,18 @@
     const jd = x.closest('[data-judge]'); if (jd) { S.judgeOpen = S.judgeOpen === jd.dataset.judge ? '' : jd.dataset.judge; return render(); }
     const sf = x.closest('[data-stf]'); if (sf) { const on = stSel(), k = sf.dataset.stf; if (on[k]) delete on[k]; else on[k] = 1; return render(); }
     const dh = x.closest('[data-day]'); if (dh) { const O = (S.openDays = S.openDays || {}), k = dh.dataset.day, last = dh.dataset.last === '1'; const open = last ? O[k] !== false : O[k] === true; O[k] = !open; return render(); }
-    const jp = x.closest('[data-jump]'); if (jp) { const t = document.querySelector(`.msg[data-pid="${CSS.escape(jp.dataset.jump)}"]`); if (t) { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash'); } else say('觸發的那一則不在這一頁', 'err'); return; }
+    const jp = x.closest('[data-jump]'); if (jp) { const t = document.querySelector(`.msg[data-pid="${CSS.escape(jp.dataset.jump)}"]`); if (t) { if (t.dataset.mkey) { S.msgOpen = S.msgOpen || {}; S.msgOpen[t.dataset.mkey] = true; t.classList.remove('fold'); } t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash'); } else say('觸發的那一則不在這一頁', 'err'); return; }
+    const mEl = x.closest('.msg[data-mkey]');
+    if (mEl && !x.closest('button,a,input,textarea,select,[data-cpy],[data-fav],[data-reply],[data-node]')) {
+      const folded = mEl.classList.contains('fold');
+      if (folded || x.closest('.who')) {
+        const k = mEl.dataset.mkey, open = folded;
+        S.msgOpen = S.msgOpen || {};
+        S.msgOpen[k] = open;
+        mEl.classList.toggle('fold', !open);
+        return;
+      }
+    }
     const wa = x.closest('[data-wkall]'); if (wa) { S.wkAll = S.wkAll || new Set(); const k = wa.dataset.wkall; if (S.wkAll.has(k)) S.wkAll.delete(k); else S.wkAll.add(k); return render(); }
     const wk = x.closest('[data-wk]'); if (wk && wk.dataset.wk) { S.wkOpen = S.wkOpen || new Set(); const k = wk.dataset.wk; if (S.wkOpen.has(k)) S.wkOpen.delete(k); else S.wkOpen.add(k); return render(); }
     const sp = x.closest('[data-stop]');
@@ -7864,7 +7922,7 @@
     const ctb = x.closest('[data-ct]'); if (ctb) { const k = ctb.dataset.ct; CT.note = ''; if (k === 'shot') return ctShot(); if (k === 'pick') return ctPick(); if (k === 'file') return ctFile(); if (k === 'fav') { CT.favOpen = !CT.favOpen; if (CT.favOpen) ctFavLoad(); return render(); } }
     const fvb = x.closest('[data-fav]'); if (fvb) { if (!fvb.dataset.fav && fvb.dataset.fvid) { CT.favs = (CT.favs || []).filter((f) => f.id !== fvb.dataset.fvid); act('fav_delete', { fav_id: fvb.dataset.fvid }).catch(() => {}); return render(); } return ctFavToggle(fvb.dataset.fav); }
     const fvp = x.closest('[data-fvput]'); if (fvp) { const f = favList()[Number(fvp.dataset.fvput)]; if (f) ctInsert(f.text); return; }
-    const fvj = x.closest('[data-fvjump]'); if (fvj) { const f = favList()[Number(fvj.dataset.fvjump)]; const pid = f && f.ref && f.ref.message_id; const n = pid && [...document.querySelectorAll('[data-pid]')].find((m) => m.dataset.pid === pid); if (n) { S.hlPid = pid; n.scrollIntoView({ block: 'center', behavior: 'smooth' }); n.classList.add('hl'); } else say('原對話不在現在這一頁:先切到那一席或那一串'); return; }
+    const fvj = x.closest('[data-fvjump]'); if (fvj) { const f = favList()[Number(fvj.dataset.fvjump)]; const pid = f && f.ref && f.ref.message_id; const n = pid && [...document.querySelectorAll('[data-pid]')].find((m) => m.dataset.pid === pid); if (n) { S.hlPid = pid; if (n.dataset.mkey) { S.msgOpen = S.msgOpen || {}; S.msgOpen[n.dataset.mkey] = true; n.classList.remove('fold'); } n.scrollIntoView({ block: 'center', behavior: 'smooth' }); n.classList.add('hl'); } else say('原對話不在現在這一頁:先切到那一席或那一串'); return; }
     const hd = x.closest('[data-cthdel]'); if (hd) { e.stopPropagation(); const i = Number(hd.dataset.cthdel), h = (CT.hist || [])[i]; if (h) { CT.hist.splice(i, 1); render(); if (ctHas('send_history_delete')) ctHistDel(h); } return; }
     const hr2 = x.closest('[data-cthist]'); if (hr2) return ctHistPut(Number(hr2.dataset.cthist));
     if (x.closest('[data-cthclear]')) { CT.hist = []; CT.histOpen = false; if (ctHas('send_history_delete')) act('send_history_delete', { all: true }).catch((err) => say(errText(err), 'err')); return render(); }

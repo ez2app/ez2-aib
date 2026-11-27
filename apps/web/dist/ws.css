@@ -94,9 +94,23 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .tl{display:flex;flex-direction:column;gap:8px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px}
 .ev{align-self:center;font-size:12px;border-radius:999px;padding:2px 14px;border:1px solid var(--line2);color:var(--dim);background:var(--panel);text-align:center}
 .ev.gn{border-color:var(--gold);color:var(--gold2)}.ev.ok{border-color:var(--green);color:var(--green)}.ev.bad{border-color:var(--red);color:var(--red)}
-.msg{max-width:78%;border-radius:12px;padding:8px 12px;border:1px solid var(--line2);background:var(--ai)}
-.msg .who{font-size:12px;color:var(--dim);margin-bottom:2px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.msg{max-width:78%;border-radius:12px;padding:8px 12px;border:1px solid var(--line2);background:var(--ai);transition:padding .4s cubic-bezier(.22,1,.36,1),border-color .28s ease,background-color .28s ease}
+.msg .who{font-size:12px;color:var(--dim);margin-bottom:2px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;transition:margin-bottom .36s cubic-bezier(.22,1,.36,1)}
 .msg .who b{color:var(--text)}
+.msg[data-mkey]:not(.fold) .who{cursor:pointer}
+.msg-det{display:grid;grid-template-rows:1fr;opacity:1;transition:grid-template-rows .42s cubic-bezier(.22,1,.36,1),opacity .34s ease}
+.msg-det-in{overflow:hidden;min-height:0}
+.msg .who .msg-pv,.msg .who .msg-tm{display:none}
+.msg .who .msg-chv{margin-left:4px;font-size:11px;color:var(--dim);display:inline-block;transition:transform .38s cubic-bezier(.22,1,.36,1),color .25s ease;transform:rotate(90deg);flex-shrink:0;user-select:none}
+.msg.fold{padding:6px 12px;cursor:pointer}
+.msg.fold:hover{border-color:color-mix(in srgb,var(--gold) 45%,var(--line2))}
+.msg.fold .msg-det{grid-template-rows:0fr;opacity:0}
+.msg.fold .who{margin-bottom:0;flex-wrap:nowrap;justify-content:flex-start}
+.msg.fold .who .cpy,.msg.fold .who .autot,.msg.fold .who .impb,.msg.fold .who .rl{display:none}
+.msg.fold .who .msg-pv{display:block;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim);font-size:12.5px}
+.msg.fold .who .msg-tm{display:inline;font-size:11px;color:var(--mute);flex-shrink:0}
+.msg.fold .who .msg-chv{transform:rotate(0deg)}
+.msg.fold:hover .who .msg-chv{color:var(--gold2)}
 .rl{border-radius:4px;padding:0 5px;font-size:10px;background:#000;border:1px solid var(--line2);color:var(--dim)}
 .to{background:#000;border:1px solid var(--line2);border-radius:999px;padding:0 7px;font-size:11px;color:var(--gold2)}
 .msg.me{align-self:flex-end;background:var(--me);border-color:#2f5688}
