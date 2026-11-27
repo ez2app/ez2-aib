@@ -583,6 +583,44 @@
   const lFold = (id) => !!lFoldMap()[id];
   const lMin = () => (S.lMin !== undefined ? !!S.lMin : (S.lMin = (() => { try { return localStorage.getItem('aib.l.min') === '1'; } catch (e) { return false; } })()));
   const rMin = () => (S.rMin !== undefined ? !!S.rMin : (S.rMin = (() => { try { return localStorage.getItem('aib.r.min') === '1'; } catch (e) { return false; } })()));
+  const LAY_KEY = 'aib.ws.lay', LAY_ALL = ['tree', 'host', 'ctr', 'ev'], LAY_NAME = { tree: '專案', host: '功能', ctr: '共同對話', ev: '事件' };
+  const layDef = (c) => (c === 2 ? { cols: 2, slots: [['tree', 'host'], ['ctr', 'ev']] } : c === 4 ? { cols: 4, slots: [['tree'], ['host'], ['ctr'], ['ev']] } : { cols: 3, slots: [['tree', 'host'], ['ctr'], ['ev']] });
+  function layGet() {
+    if (S.lay) return S.lay;
+    try {
+      const o = JSON.parse(localStorage.getItem(LAY_KEY) || 'null');
+      if (o && [2, 3, 4].includes(o.cols) && Array.isArray(o.slots) && o.slots.length === o.cols) {
+        const seen = new Set(), slots = o.slots.map((a) => (Array.isArray(a) ? a.filter((x) => LAY_ALL.includes(x) && !seen.has(x) && seen.add(x)) : []));
+        for (const x of LAY_ALL) if (!seen.has(x)) slots[0].push(x);
+        return (S.lay = { cols: o.cols, slots });
+      }
+    } catch (e) {}
+    return (S.lay = layDef(3));
+  }
+  const laySave = () => { try { localStorage.setItem(LAY_KEY, JSON.stringify(layGet())); } catch (e) {} };
+  const layIsDef = () => { const L = layGet(); return L.cols === 3 && L.slots[0].join(',') === 'tree,host' && L.slots[1].join(',') === 'ctr' && L.slots[2].join(',') === 'ev'; };
+  function laySetCols(n) {
+    const L = layGet(), cur = L.slots.map((a) => a.slice());
+    if (n === L.cols) return;
+    while (cur.length < n) cur.push([]);
+    while (cur.length > n) { const tail = cur.pop(); cur[cur.length - 1].push(...tail); }
+    S.lay = { cols: n, slots: cur }; laySave(); render();
+  }
+  function layMove(id, toCol, beforeId) {
+    if (!LAY_ALL.includes(id)) return;
+    const L = layGet();
+    if (toCol < 0 || toCol >= L.cols) return;
+    for (const col of L.slots) { const i = col.indexOf(id); if (i >= 0) col.splice(i, 1); }
+    const dst = L.slots[toCol], bi = beforeId ? dst.indexOf(beforeId) : -1;
+    if (bi >= 0) dst.splice(bi, 0, id); else dst.push(id);
+    laySave(); render();
+  }
+  const layBtn = () => `<button type="button" class="k sm2${S.layEdit ? ' g' : ''}" data-layedit="1" title="切換版面編輯與欄數">${S.layEdit ? '✓ 完成編輯' : '✏️ 編輯頁面'}</button>`;
+  const layBarHtml = () => {
+    if (!S.layEdit) return '';
+    const c = layGet().cols;
+    return `<div class="laybar"><b>編輯頁面</b><span class="hv">欄數：</span>${[2, 3, 4].map((n) => `<button type="button" class="k sm2${c === n ? ' g' : ''}" data-laycols="${n}">${n === 3 ? '三欄（預設）' : n === 2 ? '二欄' : '四欄'}</button>`).join('')}<button type="button" class="k sm2" data-layreset="1">恢復預設</button><span class="hv">直接拖曳各區塊標題列即可跨欄換位</span><button type="button" class="k g sm2" data-layedit="1">完成</button></div>`;
+  };
   const fOrder = () => S.fOrder || (S.fOrder = lsArr('aib.f.order', F_BLK_DEF));
   const fFoldMap = () => S.fFold || (S.fFold = lsObj('aib.f.fold'));
   const fFold = (id) => !!fFoldMap()[id];
@@ -7830,13 +7868,25 @@
     const pp = archBar + mbBar + tickBar() + `<div class="pp">${P.length ? P.map((s) => `<span class="ppw"><span class="ppi">${logo(s, 'big', S.mode === s.seat_id ? 'pick' : '')}<span class="ppx"><em class="ppn" title="${esc(seatShort(s))}">${seatTail(s)}</em>${(() => { const q = queuedOf(s); return q ? `<small class="tt qd" title="${esc(qText(q))}">排隊中${q.pos ? ' · 第 ' + q.pos + ' 位' : ''}</small>` : ''; })()}${treeTag(s)}${tickTag(s)}<button type="button" class="ppo" data-openseat="${esc(s.seat_id)}" title="打開 @${esc(seatName(s))} 的席窗(看它在做什麼、停止)">開</button>${treeBtn(s)}</span></span>${ctxBar(s)}</span>`).join('') : '<span class="none">沒有在跑的 2.0 席</span>'}${stoppedSeats().map((s) => `<span class="ppw"><span class="ppi off" title="@${esc(seatName(s))} 停了">${logo(s, 'big', 'off')}<span class="ppx"><em class="ppn" title="${esc(seatShort(s))}">${seatTail(s)}</em><button type="button" class="ppo g" data-restart="${esc(s.seat_id)}" title="重開 @${esc(seatName(s))}(同一席開新的一段,之前的對話還在)">重開</button>${treeBtn(s)}<button type="button" class="ppo" data-archask="${esc(s.seat_id)}" title="收掉 @${esc(seatName(s))}(不再列在這裡;它自己一棵樹裡沒合的提交會留著並出卡提醒)">收掉</button></span></span>${ctxBar(s)}</span>`).join('')}<button type="button" class="addb" data-add="1" title="新增 AI 夥伴">+ AI 夥伴${netDot()}</button></div>`;
     const nt = S.nt ? `<button type="button" class="md ${S.mode === 'node' ? 'on' : ''}" data-mode="node">💬 ${esc(String(S.nt.title || S.nt.node || '項目').slice(0, 24))}</button>` : '';
     const tabs = `<div class="mode"><button type="button" class="md ${S.mode === 'shared' ? 'on' : ''}" data-mode="shared">共同對話</button>${nt}${seat ? `<button type="button" class="md on">${logo(seat, 'sm')} @${esc(seatName(seat))}</button>` : ''}</div>`;
-    el.innerHTML = `${pvBar()}${bootBar()}<div class="bar0"><div class="brandt">${esc(uiW('brand'))}</div>${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
-      ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
-      ${typeof setHtml === 'function' ? setHtml() : ''}<div class="upper${lMin() ? ' lmin' : ''}${rMin() ? ' rmin' : ''}">
+    const ctrPanel = `${S.add ? guideDim(addHtml()) : ''}<div class="box ctr">${S.q.trim() ? searchWin() : `<div class="ctrhd">${tabs}${catBar()}</div>${pp}${seat ? seatWin(seat) : S.mode === 'node' ? nodeWin() : S.mode === 'cat' ? catWin() : seatNowBox(P) + sharedWin()}`}</div>`;
+    const panelHtml = (id) => {
+      const inner = id === 'tree' ? `<div class="box${lFold('tree') ? ' fold' : ''} pt-${esc(projTab())}" data-lblk="tree">${treeHtml()}</div>`
+        : id === 'host' ? `<div class="box host${lFold('host') ? ' fold' : ''}" data-lblk="host">${funcHtml()}</div>`
+        : id === 'ctr' ? ctrPanel
+        : `<div class="box">${slotsHtml()}</div>`;
+      return S.layEdit ? `<div class="layblk" data-layblk="${id}"><div class="layhdl" draggable="true" data-laydrag="${id}">⋮⋮ ${esc(LAY_NAME[id] || id)}</div>${inner}</div>` : `<div class="layblk" data-layblk="${id}">${inner}</div>`;
+    };
+    const lay = layGet(), customLay = !!S.layEdit || !layIsDef();
+    const upperHtml = customLay
+      ? `<div class="upper cols-${lay.cols}${S.layEdit ? ' layedit' : ''}">${lay.slots.map((col, ci) => `<div class="laycol" data-laycol="${ci}">${col.map(panelHtml).join('')}${!col.length && S.layEdit ? `<div class="layempty" data-laycol="${ci}">拖曳區塊到第 ${ci + 1} 欄</div>` : ''}</div>`).join('')}</div>`
+      : `<div class="upper${lMin() ? ' lmin' : ''}${rMin() ? ' rmin' : ''}">
         <div class="lcol"><div class="col-rail lcol-rail"><button type="button" class="rail-btn" data-lmin="0" title="展開左欄" aria-label="展開左欄"><span class="lcol-rico">▶</span><span class="lcol-rtxt">左欄</span></button><span class="rail-sep"></span><button type="button" class="rail-btn${!lFold('tree') ? ' on' : ''}" data-lrailgo="tree" title="展開專案"><span class="lcol-rtxt">專案</span></button>${FUNC_TABS.map((k) => `<button type="button" class="rail-btn${S.ftab === k ? ' on' : ''}" data-lrailgo="${k}" title="展開並切換到${esc(uiW('tab_' + k))}"><span class="lcol-rtxt">${esc(uiW('tab_' + k))}</span></button>`).join('')}</div><div class="lcol-body"><div class="box lcolhd"><b>左欄</b><span class="evbhc"><button type="button" class="k sm2" data-lfoldall="1" title="全部收合">全收</button><button type="button" class="k sm2" data-lfoldall="0" title="全部展開">全開</button>${lHasCustom() ? '<button type="button" class="k sm2" data-lreset="1" title="恢復預設順序與展開狀態">回預設</button>' : ''}<button type="button" class="k sm2" data-lmin="1" title="收起左欄">◀</button></span></div>${lOrder().map((id) => id === 'tree' ? `<div class="box${lFold('tree') ? ' fold' : ''} pt-${esc(projTab())}" data-lblk="tree">${treeHtml()}</div>` : `<div class="box host${lFold('host') ? ' fold' : ''}" data-lblk="host">${funcHtml()}</div>`).join('')}</div></div>
-        ${S.add ? guideDim(addHtml()) : ''}<div class="box ctr">${S.q.trim() ? searchWin() : `<div class="ctrhd">${tabs}${catBar()}</div>${pp}${seat ? seatWin(seat) : S.mode === 'node' ? nodeWin() : S.mode === 'cat' ? catWin() : seatNowBox(P) + sharedWin()}`}</div>
+        ${ctrPanel}
         <div class="rcol"><button type="button" class="col-rail rcol-rail" data-rmin="0" title="展開事件欄" aria-label="展開事件欄"><span class="lcol-rico">◀</span><span class="lcol-rtxt">事件</span>${(() => { const tot = EV_CLS.reduce((a, k) => a + evCount(k, evByCls()), 0); return tot ? `<span class="rail-cnt">${tot}</span>` : ''; })()}</button><div class="box rcol-body">${slotsHtml()}</div></div>
       </div>`;
+    el.innerHTML = `${pvBar()}${bootBar()}<div class="bar0"><div class="brandt">${esc(uiW('brand'))}</div>${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
+      ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
+      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}`;
     const t = document.getElementById('tl');
     if (t) t.scrollTop = !keepScroll || keepScroll.atEnd ? t.scrollHeight : keepScroll.top;
     apRestore(el, apK); // S1b 2:加夥伴視窗停在原地
@@ -8130,6 +8180,9 @@
     const lm = x.closest('[data-lmin]'); if (lm) { S.lMin = lm.dataset.lmin === '1'; try { localStorage.setItem('aib.l.min', S.lMin ? '1' : '0'); } catch (e) {} const u = el.querySelector('.upper'); if (u) { u.classList.toggle('lmin', S.lMin); setTimeout(() => { guidePaintSoon(); }, 400); return; } return render(); }
     const rm = x.closest('[data-rmin]'); if (rm) { S.rMin = rm.dataset.rmin === '1'; try { localStorage.setItem('aib.r.min', S.rMin ? '1' : '0'); } catch (e) {} const u = el.querySelector('.upper'); if (u) { u.classList.toggle('rmin', S.rMin); setTimeout(() => { guidePaintSoon(); }, 400); return; } return render(); }
     const lrg = x.closest('[data-lrailgo]'); if (lrg) { const g = lrg.dataset.lrailgo; S.lMin = false; try { localStorage.setItem('aib.l.min', '0'); } catch (e) {} const m = lFoldMap(); if (g === 'tree') { m.tree = false; lSave(); } else { m.host = false; lSave(); S.ftab = g; try { localStorage.setItem('aib.ws.ftab', g); } catch (e) {} } render(); const u = el.querySelector('.upper'); if (u) { u.classList.add('lmin'); requestAnimationFrame(() => u.classList.remove('lmin')); } return; }
+    if (x.closest('[data-layedit]')) { S.layEdit = !S.layEdit; return render(); }
+    const lc = x.closest('[data-laycols]'); if (lc) return laySetCols(Number(lc.dataset.laycols));
+    if (x.closest('[data-layreset]')) { S.lay = layDef(3); laySave(); return render(); }
     const evfa = x.closest('[data-evfoldall]'); if (evfa) { const f = evfa.dataset.evfoldall === '1', m = evFoldMap(); for (const id of EV_BLK_DEF) if (id !== 'dq' && id !== 'dm') m[id] = f; S.dqOpen = !f; S.dmOpen = !f; evSaveLayout(); return render(); }
     if (x.closest('[data-evreset]')) { S.evOrder = EV_BLK_DEF.slice(); S.evFold = {}; S.dqOpen = false; S.dmOpen = false; try { localStorage.removeItem('aib.ev.order'); localStorage.removeItem('aib.ev.fold'); } catch (e) {} return render(); }
     { const da = x.closest('[data-dqans]'); if (da) { S.dqAns = da.dataset.dqans || null; render(); if (S.dqAns) { const i = [...el.querySelectorAll('[data-ansfor]')].find((y) => y.dataset.ansfor === S.dqAns); if (i) i.focus(); } return; } }
@@ -8519,6 +8572,13 @@
     ['f', 'data-fdrag', 'data-fblk', (a, b) => blkMoveTo(fOrder(), a, b, lSave)],
   ];
   el.addEventListener('dragstart', (e) => {
+    const lh = e.target && e.target.closest && e.target.closest('[data-laydrag]');
+    if (lh) {
+      S.dragKind = 'lay'; S.evDrag = lh.dataset.laydrag;
+      if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', S.evDrag); } catch (er) {} }
+      const blk = lh.closest('[data-layblk]'); if (blk) blk.classList.add('evdragging');
+      return;
+    }
     const h = e.target && e.target.closest && e.target.closest('[data-evdrag],[data-ldrag],[data-fdrag]'); if (!h) return;
     for (const [k, da, ba] of DRAG_CFGS) {
       if (!h.hasAttribute(da)) continue;
@@ -8529,6 +8589,15 @@
     }
   });
   el.addEventListener('dragover', (e) => {
+    if (S.dragKind === 'lay' && S.evDrag) {
+      const col = e.target && e.target.closest && e.target.closest('[data-laycol]'); if (!col) return;
+      e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      const blk = e.target.closest('[data-layblk]');
+      for (const n of el.querySelectorAll('.laydrop,.evdrop')) n.classList.remove('laydrop', 'evdrop');
+      col.classList.add('laydrop');
+      if (blk && blk.dataset.layblk !== S.evDrag) blk.classList.add('evdrop');
+      return;
+    }
     const cfg = S.dragKind && DRAG_CFGS.find((c) => c[0] === S.dragKind); if (!cfg || !S.evDrag) return;
     const blk = e.target && e.target.closest && e.target.closest('[data-evblk],[data-lblk],[data-fblk]');
     if (!blk || !blk.hasAttribute(cfg[2]) || blk.getAttribute(cfg[2]) === S.evDrag) return;
@@ -8538,11 +8607,24 @@
     blk.classList.add('evdrop');
   });
   el.addEventListener('dragleave', (e) => {
+    if (S.dragKind === 'lay') {
+      const col = e.target && e.target.closest && e.target.closest('[data-laycol]');
+      if (col && !col.contains(e.relatedTarget)) col.classList.remove('laydrop');
+      return;
+    }
     const cfg = S.dragKind && DRAG_CFGS.find((c) => c[0] === S.dragKind); if (!cfg) return;
     const blk = e.target && e.target.closest && e.target.closest('[' + cfg[2] + ']');
     if (blk && !blk.contains(e.relatedTarget)) blk.classList.remove('evdrop');
   });
   el.addEventListener('drop', (e) => {
+    if (S.dragKind === 'lay' && S.evDrag) {
+      const col = e.target && e.target.closest && e.target.closest('[data-laycol]');
+      const blk = e.target && e.target.closest && e.target.closest('[data-layblk]');
+      const from = S.evDrag; S.evDrag = ''; S.dragKind = '';
+      for (const n of el.querySelectorAll('.laydrop,.evdrop,.evdragging')) n.classList.remove('laydrop', 'evdrop', 'evdragging');
+      if (col) { e.preventDefault(); layMove(from, Number(col.dataset.laycol), blk && blk.dataset.layblk !== from ? blk.dataset.layblk : null); }
+      return;
+    }
     const cfg = S.dragKind && DRAG_CFGS.find((c) => c[0] === S.dragKind); if (!cfg || !S.evDrag) return;
     const blk = e.target && e.target.closest && e.target.closest('[' + cfg[2] + ']');
     const from = S.evDrag; S.evDrag = ''; S.dragKind = '';
@@ -8552,7 +8634,7 @@
   });
   el.addEventListener('dragend', () => {
     S.evDrag = ''; S.dragKind = '';
-    for (const n of el.querySelectorAll('.evdrop,.evdragging')) n.classList.remove('evdrop', 'evdragging');
+    for (const n of el.querySelectorAll('.laydrop,.evdrop,.evdragging')) n.classList.remove('laydrop', 'evdrop', 'evdragging');
   });
   // 觸控沒有滑過:長按 0.5 秒浮出完整標題,放開那一下不算點
   {

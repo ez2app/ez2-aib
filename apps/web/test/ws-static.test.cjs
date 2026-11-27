@@ -2686,7 +2686,7 @@ lateChecks.push((async () => {
   c.S.setOpen = false; ok(F.setBtn().includes('data-setopen="1"') && F.setHtml() === '', 'reason: om_settings_closed_by_default');
   c.S.setOpen = true; c.S.om = { d: { method: 'biometry', can_change: true } }; ok(F.setHtml().includes('本人確認方式') && F.setHtml().includes('data-setopen="0"'), 'reason: om_settings_panel');
   c.lang = 'en'; ok(F.setBtn().includes('⚙️ Settings') && F.setHtml().includes('>Close settings</button>') && !/設定/.test(F.setBtn() + F.setHtml()), 'reason: om_settings_words_follow_language'); c.lang = 'zh-TW';
-  ok(ws.includes("${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}") && ws.includes("${typeof setHtml === 'function' ? setHtml() : ''}<div class=\"upper${lMin() ? ' lmin' : ''}${rMin() ? ' rmin' : ''}\">") && ws.includes("if (S.setOpen) { S.om = null; omLoad(); }") && ws.includes("if (os && S.om) { omSet(os.dataset.omset); return; }") && ws.includes("if (x.closest('[data-omask]') && S.om) { S.om.ask = true;"), 'reason: om_wired');
+  ok(ws.includes("${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}") && ws.includes("${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}") && ws.includes("if (S.setOpen) { S.om = null; omLoad(); }") && ws.includes("if (os && S.om) { omSet(os.dataset.omset); return; }") && ws.includes("if (x.closest('[data-omask]') && S.om) { S.om.ask = true;"), 'reason: om_wired');
 })());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), (e) => { console.error(e); process.exit(1); });
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
@@ -2758,4 +2758,5 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok(ws.includes('data-lmin="1"') && ws.includes('data-lmin="0"') && ws.includes('lcol-rail') && ws.includes('data-lrailgo=') && ws.includes("localStorage.getItem('aib.l.min')"), 'reason: lcol_min_rail_missing');
   ok(ws.includes('data-rmin="1"') && ws.includes('data-rmin="0"') && ws.includes('rcol-rail') && ws.includes("localStorage.getItem('aib.r.min')"), 'reason: rcol_min_rail_missing');
   ok(css.includes('.upper.lmin{grid-template-columns:minmax(38px,0fr)') && css.includes('.upper.rmin{grid-template-columns:minmax(0,.92fr) minmax(0,1.7fr) minmax(38px,0fr)}') && css.includes('transition:grid-template-columns') && css.includes('.col-rail{'), 'reason: col_min_css_missing');
+  ok(ws.includes('data-layedit="1"') && ws.includes('data-laycols=') && ws.includes('data-layreset="1"') && ws.includes('data-laydrag=') && css.includes('.upper.cols-2') && css.includes('.upper.cols-4') && css.includes('.laybar{'), 'reason: layout_edit_missing');
 }
