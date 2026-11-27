@@ -144,6 +144,7 @@ pub mod server;
 pub mod session_output;
 pub mod session_policy_setup;
 pub mod sessions;
+pub mod skills_page;
 pub mod slots;
 pub mod static_files;
 pub mod term_close;
