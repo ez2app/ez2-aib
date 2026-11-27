@@ -158,6 +158,11 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::provider_login::RELOGIN,
     crate::provider_login::RELOGIN_CODE,
     crate::provider_login::RELOGIN_STATE,
+    crate::skills_page::LIST,
+    crate::skills_page::READ,
+    crate::skills_page::SAVE,
+    crate::skills_page::TOGGLE,
+    crate::skills_page::DELETE,
 ];
 
 /// S89-dgrs: whether a dgrs seat takes input on this machine (`AIBD_SEAT_INPUT_DGRS`, read once
@@ -865,6 +870,28 @@ pub async fn act(
                 }
                 _ => crate::provider_login::look(body, by).await,
             };
+        }
+        // Skill 分頁 (DESIGN-skill-manage-ebab8-1127 r1, 3e53b PRE-READ-skill-manage r1): the
+        // built-in page in this pairing only, reading too (the texts are every AI's orders);
+        // writing, turning on / off and deleting then take the owner's fingerprint
+        Some(
+            crate::skills_page::LIST
+            | crate::skills_page::READ
+            | crate::skills_page::SAVE
+            | crate::skills_page::TOGGLE
+            | crate::skills_page::DELETE,
+        ) => {
+            let skills_from_user_page = held_as_user_page(&page).await;
+            if skills_from_user_page || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "skills_built_in_page_only",
+                    "skills are managed from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            let k = kind.as_deref().unwrap_or_default();
+            return crate::skills_page::page_act(st, k, body, by).await;
         }
         // S6 (DESIGN-s6-handofflatest-08de5-1123): the newest handoff and memory pack of a seat
         // code, names and times only; the built-in page (a carried pairing too: it only reads)

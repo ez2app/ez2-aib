@@ -115,7 +115,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 27] = [
+pub const ACTIONS: [(&str, &str); 30] = [
     (crate::repos::OP_REGISTER, "登記倉"),
     (crate::repos::OP_OPEN, "開能改程式的席(帶倉)"),
     (crate::send_back::OP_SEND_BACK, "送回倉"),
@@ -157,6 +157,10 @@ pub const ACTIONS: [(&str, &str); 27] = [
         "對開著的席套用權限模板(多開項目)",
     ),
     (crate::persona_edit::OP_SET, "改人格卡的段落"),
+    // Skill 分頁 (DESIGN-skill-manage-ebab8-1127 r1)
+    (crate::skills_page::OP_SAVE, "寫技能(所有 AI 會照做的指令)"),
+    (crate::skills_page::OP_TOGGLE, "啟用或關閉技能"),
+    (crate::skills_page::OP_DELETE, "刪除技能(搬到垃圾桶)"),
 ];
 
 /// An operation's name in the window; one the table does not have is shown as it is.
@@ -382,6 +386,33 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
         crate::provider_login::OP => {
             format!("重新登入 {}(接著在瀏覽器授權)", piece(&v, "provider")?)
         }
+        // 3e53b PRE-READ-skill-manage r1 1a: what is done, the name, the text's first 8, and
+        // that every AI follows it; the page shows the same 8
+        crate::skills_page::OP_SAVE => {
+            let what = if v["new"] == true {
+                "新增技能"
+            } else {
+                "改寫技能"
+            };
+            format!(
+                "{what} {}(所有 AI 都會照這份指令做)· 內文 {}",
+                piece(&v, "name")?,
+                piece(&v, "sha8")?
+            )
+        }
+        crate::skills_page::OP_TOGGLE => {
+            let (name, s8) = (piece(&v, "name")?, piece(&v, "sha8")?);
+            if v["on"] == true {
+                format!("啟用技能 {name}(Claude 會照這份指令做)· 內文 {s8}")
+            } else {
+                format!("關閉技能 {name}(Claude 不再讀它)· 內文 {s8}")
+            }
+        }
+        crate::skills_page::OP_DELETE => format!(
+            "刪除技能 {}(搬到垃圾桶、拿掉 Claude 的連結)· 內文 {}",
+            piece(&v, "name")?,
+            piece(&v, "sha8")?
+        ),
         // D7a: the reason the owner typed is in the window's resource line (free text)
         crate::drive_switch::OP if v["to"] == "on" => {
             "打開自動推進派工:aibd 照自動推進的計畫寄派工給網頁席".to_owned()
@@ -531,6 +562,11 @@ pub const WIRED: &[&str] = &[
     // a seat's proposal written back to its persona card (S2-2 part 2; DECISION 第十六節 short
     // window: name, lines added / removed, matching code — the whole text on the page card)
     crate::persona_propose::OP_WRITE_BACK,
+    // Skill 分頁: a skill written, turned on / off for Claude, moved to the bin; each binds the
+    // name and the text's SHA-256 (DESIGN-skill-manage-ebab8-1127 r1, 3e53b PRE-READ r1 1a–1d)
+    crate::skills_page::OP_SAVE,
+    crate::skills_page::OP_TOGGLE,
+    crate::skills_page::OP_DELETE,
 ];
 
 /// How long a ticket lives: the owner answers and the page resends within it.

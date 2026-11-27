@@ -43,6 +43,21 @@ pub fn program_folder(_: &str) -> Option<PathBuf> {
     None
 }
 
+/// This user's profile folder as the OS reports it (`FOLDERID_Profile`): the skills page's home
+/// on Windows (DESIGN-skill-manage-ebab8-1127: asked of the OS, not read from the environment,
+/// as 3e53b REVIEW-acu N2).
+#[cfg(windows)]
+pub fn profile_folder() -> Option<PathBuf> {
+    use windows::Win32::UI::Shell::FOLDERID_Profile;
+    known(&FOLDERID_Profile).ok()
+}
+
+/// No profile folder asked of the OS off Windows.
+#[cfg(not(windows))]
+pub fn profile_folder() -> Option<PathBuf> {
+    None
+}
+
 /// Write the shortcut `link` to `exe` with `args`, working folder = `exe`'s folder. Nothing else
 /// is set (no hotkey, no run-as, no icon or text of ours: the shell shows `exe`'s own icon;
 /// 3e53b PREREAD-win-shortcut-wake r1).

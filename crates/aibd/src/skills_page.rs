@@ -1,0 +1,1361 @@
+//! Skill 分頁 (Andy 11-27 22:0x「對於 SKILL 要多一個 新增,然後每一個skill 要能
+//! 編輯/啟用/關閉/刪除」; DESIGN-skill-manage-ebab8-1127 r1, 3e53b PRE-READ-skill-manage r1):
+//! the built-in page in this pairing lists the skills and reads one; writing one, turning one
+//! on or off for Claude and moving one to the bin each take the owner's fingerprint.
+//!
+//! - `{"type":"skill_list"}` → `{state:"ok", skills:[{name, description, in_source,
+//!   enabled_for, kind, sha256}], note}`, or `{state:"no_folder"}`. `kind` is `linked` (Claude
+//!   reads it through aibd's link), `local` (an old copy in Claude's folder, not a link),
+//!   `source_only` (off) or `other` (something aibd did not make).
+//! - `{"type":"skill_read","name"}` → `{name, text, sha256, from}` (at most [`MAX_TEXT`]).
+//! - `{"type":"skill_save","name","text","base_sha"?}` → the ask. aibd keeps the name, the
+//!   text's bytes and their SHA-256 under the ticket it hands back with `sha8`;
+//!   `{"type":"skill_save","ticket"}` then writes the kept text, never one the page sends again
+//!   (3e53b r1 1b). A folder that has a `SKILL.md` needs `base_sha`, its SHA-256 now (r1 §3).
+//! - `{"type":"skill_toggle","name","provider":"claude","on","ticket"?}`: on makes the link,
+//!   off takes away only aibd's own link (a link to this very folder); turning off needs the
+//!   fingerprint too (r1 1d).
+//! - `{"type":"skill_delete","name","ticket"?}`: the folder is moved to the bin and aibd's link
+//!   taken away; nothing is deleted.
+//!
+//! The window says what is done, the name and the first 8 of the text's SHA-256; the page shows
+//! the same 8 (`sha8` in the answer). Toggle and delete bind the text's SHA-256 at the ask too,
+//! so a text changed before the press is a different request and the ticket does not fit.
+//!
+//! The source is `<home>/.agents/skills/<name>/SKILL.md`, a git repo the seats share: aibd runs
+//! no git on it (3e53b M1: its `.git/config` can name programs git would run) and commits
+//! nothing ([`NOTE`]). Claude reads `<home>/.claude/skills/<name>`: a symlink on macOS, a
+//! junction on Windows ([`aib_sys::winlink`]). Neither root may itself be a link. The bin is
+//! outside the repo, `<home>/.agents/.skills-trash/<name>-<UTC>` (r1 §5: a bin inside it would
+//! be pushed by the next `git add -A`). Home is `AIBD_SEAT_HOME`, else `HOME` (macOS) or the
+//! Profile known folder (Windows, asked of the OS).
+//!
+//! Names, descriptions and texts are words anybody of this account can write: the page shows
+//! them as plain text (r1 §2), and aibd puts only a checked name in the window.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Instant;
+
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+
+use crate::api::AppState;
+use crate::owner_ok::{Ask, Asked};
+
+pub const LIST: &str = "skill_list";
+pub const READ: &str = "skill_read";
+pub const SAVE: &str = "skill_save";
+pub const TOGGLE: &str = "skill_toggle";
+pub const DELETE: &str = "skill_delete";
+/// The operations the owner approves.
+pub const OP_SAVE: &str = "skill.save";
+pub const OP_TOGGLE: &str = "skill.toggle";
+pub const OP_DELETE: &str = "skill.delete";
+/// The most of a `SKILL.md` read or written.
+pub const MAX_TEXT: usize = 256 * 1024;
+/// The most skills listed.
+pub const MAX_SKILLS: usize = 500;
+/// The most of a description listed (characters).
+pub const MAX_DESCRIPTION: usize = 300;
+/// The most texts kept for a fingerprint at once (oldest dropped).
+pub const MAX_KEPT: usize = 16;
+/// The one provider with a skills folder aibd links today (DESIGN: others when they have one).
+pub const PROVIDER: &str = "claude";
+/// What the page says after a write (3e53b M1: aibd does not look at the repo's state).
+pub const NOTE: &str = "改動不會自動推上共用倉";
+const FILE: &str = "SKILL.md";
+
+type Fail = (StatusCode, &'static str);
+
+/// The folders one request works in.
+#[derive(Debug, Clone)]
+pub struct Roots {
+    /// `<home>/.agents/skills`, canonical.
+    pub source: PathBuf,
+    /// `<home>/.claude/skills` (may not exist yet).
+    pub claude: PathBuf,
+    /// `<home>/.agents/.skills-trash` (may not exist yet).
+    pub bin: PathBuf,
+}
+
+/// A skill name: `[a-z0-9][a-z0-9-]{0,63}`, not ending in `-`, not a name Windows keeps.
+pub fn name_ok(n: &str) -> bool {
+    let b = n.as_bytes();
+    (1..=64).contains(&b.len())
+        && b[0] != b'-'
+        && !n.ends_with('-')
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+        && !reserved_name(n)
+}
+
+/// A name Windows keeps for a device, with or without an extension, in any case (refused on
+/// both platforms, so a skill made on the Mac can be used on Windows).
+pub fn reserved_name(n: &str) -> bool {
+    let stem = n.split('.').next().unwrap_or(n).to_ascii_lowercase();
+    let numbered = stem.len() == 4
+        && (stem.starts_with("com") || stem.starts_with("lpt"))
+        && matches!(stem.as_bytes()[3], b'1'..=b'9');
+    numbered || matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+}
+
+/// A text that may be written as `<name>/SKILL.md`: at most [`MAX_TEXT`], no NUL, starting
+/// `---\nname: <name>\n` (a `\r\n` read as `\n`).
+pub fn text_ok(name: &str, text: &str) -> Result<(), &'static str> {
+    if text.len() > MAX_TEXT {
+        return Err("too_big");
+    }
+    if text.contains('\0') {
+        return Err("text");
+    }
+    let n = text.replace("\r\n", "\n");
+    if !n.starts_with(&format!("---\nname: {name}\n")) {
+        return Err("front_matter");
+    }
+    Ok(())
+}
+
+/// The SHA-256 of `b`, lower-case hex.
+pub fn sha(b: &[u8]) -> String {
+    crate::owner_ok::params_sha256(b)
+}
+
+fn sha8(full: &str) -> String {
+    full.chars().take(8).collect()
+}
+
+/// `p` as a root: a folder itself (not a link to one), canonical.
+pub fn plain_root(p: &Path) -> Result<PathBuf, &'static str> {
+    let root_meta = std::fs::symlink_metadata(p).map_err(|_| "no_folder")?;
+    if root_meta.file_type().is_symlink() {
+        return Err("root_is_link");
+    }
+    if !root_meta.is_dir() {
+        return Err("no_folder");
+    }
+    std::fs::canonicalize(p).map_err(|_| "no_folder")
+}
+
+/// The roots under `home`; the source must be there.
+pub fn roots(home: &Path) -> Result<Roots, &'static str> {
+    let source = plain_root(&home.join(".agents").join("skills"))?;
+    let bin = home.join(".agents").join(".skills-trash");
+    Ok(Roots {
+        claude: home.join(".claude").join("skills"),
+        bin,
+        source,
+    })
+}
+
+/// This aibd's home for skills (see the module text).
+pub fn home() -> Option<PathBuf> {
+    let handed = std::env::var_os(crate::platform::session::SEAT_HOME_ENV)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute());
+    handed.or_else(own_home)
+}
+
+#[cfg(windows)]
+fn own_home() -> Option<PathBuf> {
+    aib_sys::winshortcut::profile_folder()
+}
+
+#[cfg(not(windows))]
+fn own_home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
+/// What is at `<claude>/<name>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    Empty,
+    /// A link (symlink or junction) to this skill's own source folder: aibd's.
+    Ours,
+    /// A plain folder: an old copy; aibd never touches it.
+    Local,
+    /// Anything else (a link elsewhere, a file).
+    Other,
+}
+
+/// Whether the link target `t` (read from `link`) is `want`.
+fn same_place(link: &Path, t: &Path, want: &Path) -> bool {
+    let t = match link.parent() {
+        Some(dir) if t.is_relative() => dir.join(t),
+        _ => t.to_path_buf(),
+    };
+    t == want || std::fs::canonicalize(&t).is_ok_and(|c| c == want)
+}
+
+/// What Claude's folder has for `name`.
+pub fn entry(r: &Roots, name: &str) -> Entry {
+    let link = r.claude.join(name);
+    let Ok(meta) = std::fs::symlink_metadata(&link) else {
+        return Entry::Empty;
+    };
+    if !meta.file_type().is_symlink() {
+        return if meta.is_dir() {
+            Entry::Local
+        } else {
+            Entry::Other
+        };
+    }
+    let want = r.source.join(name);
+    let points_here = std::fs::read_link(&link).is_ok_and(|t| same_place(&link, &t, &want));
+    if points_here {
+        Entry::Ours
+    } else {
+        Entry::Other
+    }
+}
+
+/// Make `link` point at the folder `target`: a symlink on unix.
+#[cfg(unix)]
+pub fn make_link(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+/// Make `link` point at the folder `target`: a junction on Windows (no privilege needed).
+#[cfg(windows)]
+pub fn make_link(target: &Path, link: &Path) -> std::io::Result<()> {
+    aib_sys::winlink::junction(link, target)
+}
+
+/// Take away a link [`entry`] called [`Entry::Ours`]: only the link, never what it points at
+/// (no `remove_dir_all`, 3e53b r1 §2).
+#[cfg(windows)]
+fn remove_link(link: &Path) -> std::io::Result<()> {
+    std::fs::remove_dir(link)
+}
+
+/// Take away a link [`entry`] called [`Entry::Ours`]: only the link (a symlink is a file entry).
+#[cfg(not(windows))]
+fn remove_link(link: &Path) -> std::io::Result<()> {
+    std::fs::remove_file(link)
+}
+
+/// The skill folder `<source>/<name>` when it is a plain folder.
+fn source_dir(r: &Roots, name: &str) -> Result<PathBuf, Fail> {
+    let d = r.source.join(name);
+    match std::fs::symlink_metadata(&d) {
+        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => Ok(d),
+        Ok(_) => Err((StatusCode::CONFLICT, "not_a_folder")),
+        Err(_) => Err((StatusCode::NOT_FOUND, "no_skill")),
+    }
+}
+
+/// The bytes of `<dir>/SKILL.md` when it is a plain file of at most [`MAX_TEXT`]; `None` when
+/// there is none.
+fn read_file(dir: &Path) -> Result<Option<Vec<u8>>, Fail> {
+    let f = dir.join(FILE);
+    match std::fs::symlink_metadata(&f) {
+        Err(_) => Ok(None),
+        Ok(m) if !m.is_file() => Err((StatusCode::CONFLICT, "not_a_file")),
+        Ok(m) if m.len() > MAX_TEXT as u64 => Err((StatusCode::CONFLICT, "too_big")),
+        Ok(_) => std::fs::read(&f)
+            .map(Some)
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "read")),
+    }
+}
+
+/// The current text's SHA-256 of `name`, or `none` when it has no folder or no file.
+fn current_sha(r: &Roots, name: &str) -> Result<String, Fail> {
+    match source_dir(r, name) {
+        Ok(d) => Ok(read_file(&d)?.map_or_else(|| "none".to_owned(), |b| sha(&b))),
+        Err((StatusCode::NOT_FOUND, _)) => Ok("none".to_owned()),
+        Err(e) => Err(e),
+    }
+}
+
+/// The description in a text's front matter, cut to [`MAX_DESCRIPTION`] characters.
+pub fn description_of(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    let Some(body) = text.strip_prefix("---\n") else {
+        return String::new();
+    };
+    let head = body.split("\n---").next().unwrap_or("");
+    let lines: Vec<&str> = head.lines().collect();
+    let Some(i) = lines.iter().position(|l| l.starts_with("description:")) else {
+        return String::new();
+    };
+    let v = lines[i]["description:".len()..].trim();
+    let out = if v.is_empty() || v.starts_with('>') || v.starts_with('|') {
+        let more: Vec<&str> = lines[i + 1..]
+            .iter()
+            .take_while(|m| m.starts_with(' ') || m.starts_with('\t'))
+            .map(|m| m.trim())
+            .collect();
+        more.join(" ")
+    } else {
+        v.trim_matches(|c| c == '"' || c == '\'').to_owned()
+    };
+    out.chars().take(MAX_DESCRIPTION).collect()
+}
+
+/// `skill_list`.
+pub fn list(r: &Roots) -> Value {
+    let mut names = std::collections::BTreeSet::new();
+    let mut from_source = std::collections::BTreeSet::new();
+    for (root, is_source) in [(&r.source, true), (&r.claude, false)] {
+        let Ok(rd) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let Some(n) = e.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if !name_ok(&n) || names.len() >= MAX_SKILLS {
+                continue;
+            }
+            if is_source {
+                if source_dir(r, &n).is_err() {
+                    continue;
+                }
+                from_source.insert(n.clone());
+            } else if entry(r, &n) != Entry::Local {
+                continue;
+            }
+            names.insert(n);
+        }
+    }
+    let skills: Vec<Value> = names
+        .iter()
+        .map(|n| {
+            let in_source = from_source.contains(n);
+            let e = entry(r, n);
+            let dir = if in_source {
+                r.source.join(n)
+            } else {
+                r.claude.join(n)
+            };
+            let text = read_file(&dir).ok().flatten();
+            let kind = match e {
+                Entry::Ours => "linked",
+                Entry::Local => "local",
+                Entry::Empty => "source_only",
+                Entry::Other => "other",
+            };
+            let on = matches!(e, Entry::Ours | Entry::Local);
+            json!({
+                "name": n,
+                "description": text.as_deref().map(|b| description_of(&String::from_utf8_lossy(b))),
+                "in_source": in_source,
+                "enabled_for": if on { vec![PROVIDER] } else { vec![] },
+                "kind": kind,
+                "sha256": text.as_deref().map(sha),
+            })
+        })
+        .collect();
+    json!({"state": "ok", "skills": skills, "note": NOTE})
+}
+
+/// `skill_read`: the source's text, or an old copy's when the source has none.
+pub fn read(r: &Roots, body: &Value) -> Result<Value, Fail> {
+    let name = checked_name(body)?;
+    let (dir, from) = match source_dir(r, name) {
+        Ok(d) => (d, "source"),
+        Err((StatusCode::NOT_FOUND, _)) if entry(r, name) == Entry::Local => {
+            (r.claude.join(name), "local")
+        }
+        Err(e) => return Err(e),
+    };
+    let b = read_file(&dir)?.ok_or((StatusCode::NOT_FOUND, "no_skill"))?;
+    let text = String::from_utf8(b).map_err(|_| (StatusCode::CONFLICT, "text"))?;
+    Ok(json!({"name": name, "sha256": sha(text.as_bytes()), "text": text, "from": from}))
+}
+
+fn checked_name(body: &Value) -> Result<&str, Fail> {
+    body["name"]
+        .as_str()
+        .filter(|n| name_ok(n))
+        .ok_or((StatusCode::BAD_REQUEST, "name"))
+}
+
+/// A text waiting for its fingerprint.
+#[derive(Debug, Clone)]
+pub struct Kept {
+    pub by: String,
+    pub name: String,
+    pub text: Vec<u8>,
+    pub sha256: String,
+    pub base: Option<String>,
+    pub at: Instant,
+}
+
+/// Texts waiting for their fingerprint, by ticket (memory only; never a file).
+static KEPT: Mutex<Vec<(String, Kept)>> = Mutex::new(Vec::new());
+
+fn kept() -> &'static Mutex<Vec<(String, Kept)>> {
+    &KEPT
+}
+
+fn keep(ticket: String, k: Kept) {
+    let mut g = kept()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let life = std::time::Duration::from_secs(crate::owner_ok::TICKET_SECS);
+    g.retain(|(_, k)| k.at.elapsed() < life);
+    while g.len() >= MAX_KEPT {
+        g.remove(0);
+    }
+    g.push((ticket, k));
+}
+
+/// The text kept under `ticket` for the page `by`, still kept.
+fn kept_for(ticket: &str, by: &str) -> Option<Kept> {
+    let life = std::time::Duration::from_secs(crate::owner_ok::TICKET_SECS);
+    kept()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .find(|(t, k)| t == ticket && k.by == by && k.at.elapsed() < life)
+        .map(|(_, k)| k.clone())
+}
+
+/// One fingerprint, one write: the kept text is gone once used.
+fn drop_kept(ticket: &str) {
+    kept()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .retain(|(t, _)| t != ticket);
+}
+
+/// Whether a text may be written as `name` over what is there now, given the page's `base`.
+pub fn check_save(r: &Roots, name: &str, base: Option<&str>) -> Result<bool, Fail> {
+    let dir = r.source.join(name);
+    let now = match std::fs::symlink_metadata(&dir) {
+        Err(_) => None,
+        Ok(m) if !m.is_dir() || m.file_type().is_symlink() => {
+            return Err((StatusCode::CONFLICT, "not_a_folder"))
+        }
+        Ok(_) => read_file(&dir)?,
+    };
+    match (now, base) {
+        // a new skill, or a folder with no SKILL.md yet
+        (None, None) => Ok(!dir.exists()),
+        (None, Some(_)) => Err((StatusCode::CONFLICT, "changed")),
+        (Some(_), None) => Err((StatusCode::CONFLICT, "base_sha_needed")),
+        (Some(cur), Some(b)) if sha(&cur) == b => Ok(false),
+        (Some(_), Some(_)) => Err((StatusCode::CONFLICT, "changed")),
+    }
+}
+
+/// Write `text` as `<dir>/SKILL.md`: a new file beside it, then renamed over it.
+fn write_file(dir: &Path, text: &[u8]) -> Result<(), Fail> {
+    use std::io::Write;
+    let tmp_id =
+        crate::sessions::new_id("").map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "write"))?;
+    let tmp = dir.join(format!(".{FILE}.{tmp_id}.tmp"));
+    let wrote = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(text).and_then(|()| f.sync_all()))
+        .and_then(|()| std::fs::rename(&tmp, dir.join(FILE)));
+    if wrote.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, "write"));
+    }
+    Ok(())
+}
+
+/// What a request did.
+#[derive(Debug)]
+pub enum Done {
+    Asked {
+        asked: Asked,
+        name: String,
+        sha8: String,
+    },
+    Saved {
+        name: String,
+        sha8: String,
+        created: bool,
+    },
+    Toggled {
+        name: String,
+        on: bool,
+        sha8: String,
+    },
+    Deleted {
+        name: String,
+        sha8: String,
+        bin: String,
+        claude: &'static str,
+    },
+}
+
+const NOT_APPROVED: &str = "owner_check_not_approved";
+
+fn save_ask(by: &str, name: &str, sha256: &str, base: Option<&str>, created: bool) -> Ask {
+    let s8 = sha8(sha256);
+    Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_SAVE,
+        resource: format!("技能 {name} · 內文 {s8}"),
+        params: serde_json::to_vec(&json!({"name": name, "sha256": sha256, "sha8": s8,
+            "base_sha": base, "new": created}))
+        .unwrap_or_default(),
+        by: by.to_owned(),
+    }
+}
+
+/// `skill_save`: without a ticket, keep the text and ask; with one, write the kept text.
+pub fn save(
+    r: &Roots,
+    body: &Value,
+    by: &str,
+    ask: impl FnOnce(&Ask) -> Asked,
+    approved: impl FnOnce(&str, &Ask) -> bool,
+) -> Result<Done, Fail> {
+    if let Some(ticket) = body["ticket"].as_str() {
+        let k = kept_for(ticket, by).ok_or((StatusCode::NOT_FOUND, "ticket"))?;
+        let created = check_save(r, &k.name, k.base.as_deref())?;
+        let a = save_ask(by, &k.name, &k.sha256, k.base.as_deref(), created);
+        if !approved(ticket, &a) {
+            return Err((StatusCode::FORBIDDEN, NOT_APPROVED));
+        }
+        drop_kept(ticket);
+        let dir = r.source.join(&k.name);
+        if created {
+            std::fs::create_dir(&dir).map_err(|e| match e.kind() {
+                std::io::ErrorKind::AlreadyExists => (StatusCode::CONFLICT, "exists"),
+                _ => (StatusCode::INTERNAL_SERVER_ERROR, "write"),
+            })?;
+        }
+        let text = &k.text;
+        write_file(&dir, text)?;
+        return Ok(Done::Saved {
+            name: k.name,
+            sha8: sha8(&sha(text)),
+            created,
+        });
+    }
+    let name = checked_name(body)?;
+    let text = body["text"]
+        .as_str()
+        .ok_or((StatusCode::BAD_REQUEST, "text"))?;
+    text_ok(name, text).map_err(|w| (StatusCode::BAD_REQUEST, w))?;
+    let base = body["base_sha"].as_str();
+    let created = check_save(r, name, base)?;
+    let full = sha(text.as_bytes());
+    let asked = ask(&save_ask(by, name, &full, base, created));
+    if let Asked::Ticket(t) = &asked {
+        keep(
+            t.clone(),
+            Kept {
+                by: by.to_owned(),
+                name: name.to_owned(),
+                text: text.as_bytes().to_vec(),
+                sha256: full.clone(),
+                base: base.map(str::to_owned),
+                at: Instant::now(),
+            },
+        );
+    }
+    Ok(Done::Asked {
+        asked,
+        name: name.to_owned(),
+        sha8: sha8(&full),
+    })
+}
+
+/// `skill_toggle` for Claude.
+pub fn toggle(
+    r: &Roots,
+    body: &Value,
+    by: &str,
+    ask: impl FnOnce(&Ask) -> Asked,
+    approved: impl FnOnce(&str, &Ask) -> bool,
+) -> Result<Done, Fail> {
+    let name = checked_name(body)?;
+    if body["provider"].as_str() != Some(PROVIDER) {
+        return Err((StatusCode::BAD_REQUEST, "provider"));
+    }
+    let on = body["on"]
+        .as_bool()
+        .ok_or((StatusCode::BAD_REQUEST, "on"))?;
+    let target = source_dir(r, name)?;
+    let full = current_sha(r, name)?;
+    let s8 = sha8(&full);
+    let words = if on { "啟用" } else { "關閉" };
+    let a = Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_TOGGLE,
+        resource: format!("技能 {name} · {words} · 內文 {s8}"),
+        params: serde_json::to_vec(&json!({"name": name, "provider": PROVIDER, "on": on,
+            "sha256": full, "sha8": s8}))
+        .unwrap_or_default(),
+        by: by.to_owned(),
+    };
+    let Some(ticket) = body["ticket"].as_str() else {
+        return Ok(Done::Asked {
+            asked: ask(&a),
+            name: name.to_owned(),
+            sha8: s8,
+        });
+    };
+    if !approved(ticket, &a) {
+        return Err((StatusCode::FORBIDDEN, NOT_APPROVED));
+    }
+    let link = r.claude.join(name);
+    match (on, entry(r, name)) {
+        (true, Entry::Ours) | (false, Entry::Empty) => {}
+        (true, Entry::Empty) => {
+            if !r.claude.exists() {
+                std::fs::create_dir_all(&r.claude)
+                    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "link"))?;
+            }
+            let claude = plain_root(&r.claude).map_err(|w| (StatusCode::CONFLICT, w))?;
+            make_link(&target, &claude.join(name))
+                .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "link"))?;
+        }
+        (true, Entry::Local) | (false, Entry::Local) => {
+            return Err((StatusCode::CONFLICT, "local_copy"))
+        }
+        (true, Entry::Other) => return Err((StatusCode::CONFLICT, "exists")),
+        (false, Entry::Other) => return Err((StatusCode::CONFLICT, "not_ours")),
+        (false, Entry::Ours) => {
+            remove_link(&link).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "link"))?;
+        }
+    }
+    Ok(Done::Toggled {
+        name: name.to_owned(),
+        on,
+        sha8: s8,
+    })
+}
+
+/// The bin folder's name for `name` now: `<name>-<UTC>` (`-2` … when that second has one).
+fn bin_name(r: &Roots, name: &str) -> Option<String> {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let at: String = crate::sessions::rfc3339_of_unix(i64::try_from(secs).unwrap_or(0))
+        .chars()
+        .filter(|c| c.is_ascii_digit() || matches!(c, 'T' | 'Z'))
+        .collect();
+    (1..10)
+        .map(|i| {
+            if i == 1 {
+                format!("{name}-{at}")
+            } else {
+                format!("{name}-{at}-{i}")
+            }
+        })
+        .find(|n| std::fs::symlink_metadata(r.bin.join(n)).is_err())
+}
+
+/// `skill_delete`: the folder to the bin (a rename, never a copy and delete), then aibd's link.
+pub fn delete(
+    r: &Roots,
+    body: &Value,
+    by: &str,
+    ask: impl FnOnce(&Ask) -> Asked,
+    approved: impl FnOnce(&str, &Ask) -> bool,
+) -> Result<Done, Fail> {
+    let name = checked_name(body)?;
+    let dir = source_dir(r, name)?;
+    let full = current_sha(r, name)?;
+    let s8 = sha8(&full);
+    let a = Ask {
+        category: aib_approve::category::Category::DeleteData,
+        operation: OP_DELETE,
+        resource: format!("技能 {name} · 內文 {s8}"),
+        params: serde_json::to_vec(&json!({"name": name, "sha256": full, "sha8": s8}))
+            .unwrap_or_default(),
+        by: by.to_owned(),
+    };
+    let Some(ticket) = body["ticket"].as_str() else {
+        return Ok(Done::Asked {
+            asked: ask(&a),
+            name: name.to_owned(),
+            sha8: s8,
+        });
+    };
+    if !approved(ticket, &a) {
+        return Err((StatusCode::FORBIDDEN, NOT_APPROVED));
+    }
+    let was = entry(r, name);
+    if std::fs::symlink_metadata(&r.bin).is_err() {
+        std::fs::create_dir(&r.bin).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "bin"))?;
+    }
+    let bin = plain_root(&r.bin).map_err(|w| (StatusCode::CONFLICT, w))?;
+    let to = bin_name(r, name).ok_or((StatusCode::CONFLICT, "bin"))?;
+    std::fs::rename(&dir, bin.join(&to)).map_err(|_| (StatusCode::CONFLICT, "bin_move"))?;
+    let claude = match was {
+        Entry::Ours => match remove_link(&r.claude.join(name)) {
+            Ok(()) => "removed",
+            Err(_) => "link_left",
+        },
+        Entry::Local => "local_copy",
+        Entry::Other => "not_ours",
+        Entry::Empty => "none",
+    };
+    Ok(Done::Deleted {
+        name: name.to_owned(),
+        sha8: s8,
+        bin: to,
+        claude,
+    })
+}
+
+/// One write at a time.
+fn write_lock() -> std::sync::MutexGuard<'static, ()> {
+    static W: Mutex<()> = Mutex::new(());
+    W.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A skills act from the built-in page `by` (the gate is in seat_input).
+pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Response {
+    let Some(home) = home() else {
+        return refuse(StatusCode::NOT_FOUND, "no_folder");
+    };
+    let r = match roots(&home) {
+        Ok(r) => r,
+        Err("no_folder") if kind == LIST => {
+            return Json(json!({"state": "no_folder", "skills": [], "note": NOTE})).into_response()
+        }
+        Err(w) => return refuse(StatusCode::CONFLICT, w),
+    };
+    let done = match kind {
+        LIST => {
+            return match tokio::task::spawn_blocking(move || list(&r)).await {
+                Ok(v) => Json(v).into_response(),
+                Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "read"),
+            }
+        }
+        READ => {
+            return match read(&r, &body) {
+                Ok(v) => Json(v).into_response(),
+                Err((s, w)) => refuse(s, w),
+            }
+        }
+        // the ask is made here, not on a blocking thread: a batch of asks is collected per task
+        SAVE => {
+            let _w = write_lock();
+            save(
+                &r,
+                &body,
+                &by,
+                crate::owner_ok::ask,
+                crate::owner_ok::approved_for,
+            )
+        }
+        TOGGLE => {
+            let _w = write_lock();
+            toggle(
+                &r,
+                &body,
+                &by,
+                crate::owner_ok::ask,
+                crate::owner_ok::approved_for,
+            )
+        }
+        DELETE => {
+            let _w = write_lock();
+            delete(
+                &r,
+                &body,
+                &by,
+                crate::owner_ok::ask,
+                crate::owner_ok::approved_for,
+            )
+        }
+        _ => Err((StatusCode::BAD_REQUEST, "type")),
+    };
+    match done {
+        Ok(d) => answer(&st, d, &by).await,
+        Err((_, NOT_APPROVED)) => crate::repos::not_approved(),
+        Err((s, w)) => refuse(s, w),
+    }
+}
+
+async fn answer(st: &AppState, d: Done, by: &str) -> Response {
+    let (kind, v) = match d {
+        Done::Asked { asked, name, sha8 } => {
+            return match asked {
+                Asked::Ticket(t) => (
+                    StatusCode::ACCEPTED,
+                    Json(
+                        json!({"done": false, "ticket": t, "reason": "owner_check_pending",
+                        "name": name, "sha8": sha8}),
+                    ),
+                )
+                    .into_response(),
+                Asked::Unavailable(why) => {
+                    let mut v = crate::owner_ok::refusal(why);
+                    v["request_id"] = json!(crate::guard::request_id());
+                    (StatusCode::FORBIDDEN, Json(v)).into_response()
+                }
+            }
+        }
+        Done::Saved {
+            name,
+            sha8,
+            created,
+        } => (
+            "skill.saved",
+            json!({"done": true, "name": name, "sha8": sha8, "created": created, "note": NOTE}),
+        ),
+        Done::Toggled { name, on, sha8 } => (
+            "skill.toggled",
+            json!({"done": true, "name": name, "on": on, "provider": PROVIDER, "sha8": sha8}),
+        ),
+        Done::Deleted {
+            name,
+            sha8,
+            bin,
+            claude,
+        } => (
+            "skill.deleted",
+            json!({"done": true, "name": name, "sha8": sha8, "bin": bin, "claude": claude,
+                "note": NOTE}),
+        ),
+    };
+    // names, who and the 8 only: never the text (DESIGN r1, 3e53b 其他)
+    let ev = json!({"name": v["name"], "by": by, "sha8": v["sha8"], "on": v.get("on")});
+    crate::seats::side_event(st, "skills", kind, ev).await;
+    Json(v).into_response()
+}
+
+fn refuse(status: StatusCode, reason: &str) -> Response {
+    let code = match status {
+        StatusCode::BAD_REQUEST => "invalid_request",
+        StatusCode::NOT_FOUND => "not_found",
+        StatusCode::CONFLICT => "conflict",
+        StatusCode::INTERNAL_SERVER_ERROR => "internal",
+        _ => "forbidden",
+    };
+    (
+        status,
+        Json(json!({"code": code, "reason": reason, "request_id": crate::guard::request_id()})),
+    )
+        .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BY: &str = "page:0011223344556677";
+
+    fn home_with(skills: &[(&str, &str)]) -> (tempfile::TempDir, Roots) {
+        let h = tempfile::tempdir().unwrap();
+        let src = h.path().join(".agents").join("skills");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(src.join(".git")).unwrap();
+        for (n, t) in skills {
+            std::fs::create_dir(src.join(n)).unwrap();
+            std::fs::write(src.join(n).join(FILE), t).unwrap();
+        }
+        let r = roots(h.path()).unwrap();
+        (h, r)
+    }
+
+    fn text(name: &str, words: &str) -> String {
+        format!("---\nname: {name}\ndescription: {words}\n---\n\n# {name}\n")
+    }
+
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// Asks get a fresh ticket each; the closure records the ask.
+    fn asker(seen: &Mutex<Vec<Ask>>) -> impl FnOnce(&Ask) -> Asked + '_ {
+        move |a: &Ask| {
+            seen.lock().unwrap().push(a.clone());
+            Asked::Ticket(crate::sessions::new_id("t_").unwrap())
+        }
+    }
+
+    fn ticket_of(d: &Done) -> String {
+        match d {
+            Done::Asked {
+                asked: Asked::Ticket(t),
+                ..
+            } => t.clone(),
+            other => panic!("reason: not_asked {other:?}"),
+        }
+    }
+
+    /// K3: names are `[a-z0-9][a-z0-9-]{0,63}`, no `-` at the end, never a Windows device name.
+    #[test]
+    fn names_are_checked_and_windows_device_names_refused() {
+        let (long, too_long) = ("a".repeat(64), "a".repeat(65));
+        for ok in ["a", "ez2-aib-ship", "x9", long.as_str()] {
+            assert!(name_ok(ok), "reason: refused {ok}");
+        }
+        for bad in [
+            "",
+            "-a",
+            "a-",
+            "A",
+            "a_b",
+            "a.b",
+            "a/b",
+            "..",
+            too_long.as_str(),
+            "con",
+            "nul",
+            "prn",
+            "aux",
+            "com1",
+            "lpt9",
+        ] {
+            assert!(!name_ok(bad), "reason: allowed {bad}");
+        }
+        assert!(reserved_name("CON.txt") && reserved_name("Lpt3") && !reserved_name("com0"));
+    }
+
+    /// The text must start with its own name's front matter; `\r\n` is read as `\n`.
+    #[test]
+    fn a_text_starts_with_its_own_name() {
+        assert_eq!(text_ok("a", &text("a", "d")), Ok(()));
+        assert_eq!(text_ok("a", "---\r\nname: a\r\n---\r\n"), Ok(()));
+        assert_eq!(text_ok("a", &text("b", "d")), Err("front_matter"));
+        assert_eq!(text_ok("a", "---\nname: a\n\0"), Err("text"));
+        let big = format!("{}{}", text("a", "d"), "x".repeat(MAX_TEXT));
+        assert_eq!(text_ok("a", &big), Err("too_big"));
+    }
+
+    /// K1 (3e53b r1 1b, 1c): the fingerprint writes the text kept at the ask, never one the
+    /// page sends with the ticket, and one ticket writes once.
+    #[test]
+    fn the_kept_text_is_written_once_and_never_the_one_sent_with_the_ticket() {
+        let (_h, r) = home_with(&[]);
+        let seen = Mutex::new(Vec::new());
+        let a = text("new-one", "first");
+        let d = save(
+            &r,
+            &json!({"name": "new-one", "text": a}),
+            BY,
+            asker(&seen),
+            |_, _| panic!("reason: approved_at_ask"),
+        )
+        .unwrap();
+        let t = ticket_of(&d);
+        let asked = seen.lock().unwrap()[0].clone();
+        assert_eq!(asked.operation, OP_SAVE);
+        let p: Value = serde_json::from_slice(&asked.params).unwrap();
+        assert_eq!(p["sha256"], sha(a.as_bytes()), "reason: content_not_bound");
+        assert_eq!(p["new"], true);
+        assert!(asked.resource.contains(&sha(a.as_bytes())[..8]));
+        // the window's top line: what, the name, the same 8 the page shows (3e53b r1 1a)
+        let top = crate::owner_ok::top_words(&asked);
+        assert!(
+            top.starts_with("新增技能 new-one(所有 AI 都會照這份指令做)"),
+            "{top}"
+        );
+        assert!(top.ends_with(&sha(a.as_bytes())[..8]), "{top}");
+        let other = text("new-one", "swapped after the press");
+        let ok = |tk: &str, x: &Ask| tk == t && x.params == asked.params;
+        let d = save(
+            &r,
+            &json!({"ticket": t, "text": other}),
+            BY,
+            |_| unreachable!(),
+            ok,
+        )
+        .unwrap();
+        assert!(matches!(d, Done::Saved { created: true, .. }), "{d:?}");
+        let on_disk = std::fs::read_to_string(r.source.join("new-one").join(FILE)).unwrap();
+        assert_eq!(on_disk, a, "reason: wrote_the_page_text_after_the_press");
+        let again = save(
+            &r,
+            &json!({"ticket": t}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        );
+        assert_eq!(again.unwrap_err(), (StatusCode::NOT_FOUND, "ticket"));
+    }
+
+    /// Another page's ticket finds no kept text; an unapproved ticket writes nothing.
+    #[test]
+    fn another_page_or_no_approval_writes_nothing() {
+        let (_h, r) = home_with(&[]);
+        let seen = Mutex::new(Vec::new());
+        let d = save(
+            &r,
+            &json!({"name": "s1", "text": text("s1", "d")}),
+            BY,
+            asker(&seen),
+            |_, _| false,
+        )
+        .unwrap();
+        let t = ticket_of(&d);
+        let other = save(
+            &r,
+            &json!({"ticket": t}),
+            "page:ffffffffffffffff",
+            |_| unreachable!(),
+            |_, _| true,
+        );
+        assert_eq!(other.unwrap_err(), (StatusCode::NOT_FOUND, "ticket"));
+        let no = save(
+            &r,
+            &json!({"ticket": t}),
+            BY,
+            |_| unreachable!(),
+            |_, _| false,
+        );
+        assert_eq!(no.unwrap_err(), (StatusCode::FORBIDDEN, NOT_APPROVED));
+        assert!(
+            !r.source.join("s1").exists(),
+            "reason: wrote_without_approval"
+        );
+    }
+
+    /// K2 (3e53b r1 §3): over a SKILL.md that is there, `base_sha` must be given and be its
+    /// SHA-256 now; at the ask and again at the write.
+    #[test]
+    fn overwriting_needs_the_current_sha_at_the_ask_and_at_the_write() {
+        let old = text("s", "old");
+        let (_h, r) = home_with(&[("s", &old)]);
+        let seen = Mutex::new(Vec::new());
+        let new = text("s", "new");
+        let blind = save(
+            &r,
+            &json!({"name": "s", "text": new}),
+            BY,
+            asker(&seen),
+            |_, _| true,
+        );
+        assert_eq!(
+            blind.unwrap_err(),
+            (StatusCode::CONFLICT, "base_sha_needed")
+        );
+        let wrong = save(
+            &r,
+            &json!({"name": "s", "text": new, "base_sha": sha(b"x")}),
+            BY,
+            asker(&seen),
+            |_, _| true,
+        );
+        assert_eq!(wrong.unwrap_err(), (StatusCode::CONFLICT, "changed"));
+        let d = save(
+            &r,
+            &json!({"name": "s", "text": new, "base_sha": sha(old.as_bytes())}),
+            BY,
+            asker(&seen),
+            |_, _| true,
+        )
+        .unwrap();
+        let t = ticket_of(&d);
+        // someone else writes it between the ask and the press
+        std::fs::write(r.source.join("s").join(FILE), text("s", "theirs")).unwrap();
+        let late = save(
+            &r,
+            &json!({"ticket": t}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        );
+        assert_eq!(late.unwrap_err(), (StatusCode::CONFLICT, "changed"));
+        assert!(std::fs::read_to_string(r.source.join("s").join(FILE))
+            .unwrap()
+            .contains("theirs"));
+        assert_eq!(
+            check_save(&r, "s", None),
+            Err((StatusCode::CONFLICT, "base_sha_needed"))
+        );
+    }
+
+    /// A new skill made by someone else between the ask and the press is not written over.
+    #[test]
+    fn a_new_name_taken_meanwhile_is_not_written_over() {
+        let (_h, r) = home_with(&[]);
+        let seen = Mutex::new(Vec::new());
+        let d = save(
+            &r,
+            &json!({"name": "n", "text": text("n", "mine")}),
+            BY,
+            asker(&seen),
+            |_, _| true,
+        )
+        .unwrap();
+        let t = ticket_of(&d);
+        std::fs::create_dir(r.source.join("n")).unwrap();
+        std::fs::write(r.source.join("n").join(FILE), "theirs").unwrap();
+        let late = save(
+            &r,
+            &json!({"ticket": t}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        );
+        assert!(late.is_err(), "reason: wrote_over_a_new_skill");
+        assert_eq!(
+            std::fs::read_to_string(r.source.join("n").join(FILE)).unwrap(),
+            "theirs"
+        );
+    }
+
+    /// K4 (3e53b r1 §3): a skills root that is itself a link is refused and nothing is written
+    /// where it points.
+    #[cfg(unix)]
+    #[test]
+    fn a_root_that_is_a_link_is_refused() {
+        let h = tempfile::tempdir().unwrap();
+        let elsewhere = h.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::create_dir_all(h.path().join(".agents")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, h.path().join(".agents").join("skills")).unwrap();
+        assert_eq!(roots(h.path()).unwrap_err(), "root_is_link");
+        assert!(names_in(&elsewhere).is_empty());
+        let (_h2, r) = home_with(&[("s", &text("s", "d"))]);
+        std::fs::create_dir_all(r.claude.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &r.claude).unwrap();
+        let seen = Mutex::new(Vec::new());
+        let d = toggle(
+            &r,
+            &json!({"name": "s", "provider": "claude", "on": true}),
+            BY,
+            asker(&seen),
+            |_, _| true,
+        )
+        .unwrap();
+        let t = ticket_of(&d);
+        let on = toggle(
+            &r,
+            &json!({"name": "s", "provider": "claude", "on": true, "ticket": t}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        );
+        assert_eq!(on.unwrap_err(), (StatusCode::CONFLICT, "root_is_link"));
+        assert!(
+            names_in(&elsewhere).is_empty(),
+            "reason: linked_through_a_root_link"
+        );
+    }
+
+    fn toggled(r: &Roots, name: &str, on: bool) -> Result<Done, Fail> {
+        let body = json!({"name": name, "provider": "claude", "on": on});
+        let seen = Mutex::new(Vec::new());
+        let d = toggle(r, &body, BY, asker(&seen), |_, _| true)?;
+        let mut b2 = body.clone();
+        b2["ticket"] = json!(ticket_of(&d));
+        toggle(r, &b2, BY, |_| unreachable!(), |_, _| true)
+    }
+
+    /// On makes aibd's link (symlink / junction), Claude reads the source through it; off takes
+    /// only that link away and the source stays.
+    #[test]
+    fn on_links_the_source_and_off_takes_only_that_link() {
+        let t = text("s", "d");
+        let (_h, r) = home_with(&[("s", &t)]);
+        assert_eq!(entry(&r, "s"), Entry::Empty);
+        toggled(&r, "s", true).unwrap();
+        assert_eq!(entry(&r, "s"), Entry::Ours);
+        assert_eq!(
+            std::fs::read_to_string(r.claude.join("s").join(FILE)).unwrap(),
+            t
+        );
+        toggled(&r, "s", true).unwrap();
+        toggled(&r, "s", false).unwrap();
+        assert_eq!(entry(&r, "s"), Entry::Empty);
+        assert_eq!(
+            std::fs::read_to_string(r.source.join("s").join(FILE)).unwrap(),
+            t
+        );
+    }
+
+    /// K7 (3e53b r1 §2): a plain folder in Claude's folder (an old copy) and a link to another
+    /// folder are not aibd's: off leaves both, on does not write over them.
+    #[test]
+    fn an_old_copy_and_a_link_elsewhere_are_left_alone() {
+        let (h, r) = home_with(&[("s", &text("s", "d")), ("t", &text("t", "d"))]);
+        std::fs::create_dir_all(r.claude.join("s")).unwrap();
+        std::fs::write(r.claude.join("s").join(FILE), "old copy").unwrap();
+        assert_eq!(entry(&r, "s"), Entry::Local);
+        assert_eq!(
+            toggled(&r, "s", false).unwrap_err(),
+            (StatusCode::CONFLICT, "local_copy")
+        );
+        assert_eq!(
+            toggled(&r, "s", true).unwrap_err(),
+            (StatusCode::CONFLICT, "local_copy")
+        );
+        assert_eq!(
+            std::fs::read_to_string(r.claude.join("s").join(FILE)).unwrap(),
+            "old copy"
+        );
+        let elsewhere = std::fs::canonicalize(h.path()).unwrap().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join(FILE), "theirs").unwrap();
+        make_link(&elsewhere, &r.claude.join("t")).unwrap();
+        assert_eq!(entry(&r, "t"), Entry::Other);
+        assert_eq!(
+            toggled(&r, "t", false).unwrap_err(),
+            (StatusCode::CONFLICT, "not_ours")
+        );
+        assert_eq!(
+            toggled(&r, "t", true).unwrap_err(),
+            (StatusCode::CONFLICT, "exists")
+        );
+        assert!(
+            std::fs::symlink_metadata(r.claude.join("t")).is_ok(),
+            "reason: took_their_link"
+        );
+        assert_eq!(
+            std::fs::read_to_string(elsewhere.join(FILE)).unwrap(),
+            "theirs"
+        );
+    }
+
+    /// Toggle and delete bind the text: a text changed after the ask is another request.
+    #[test]
+    fn a_text_changed_after_the_ask_does_not_fit_the_ticket() {
+        let (_h, r) = home_with(&[("s", &text("s", "d"))]);
+        let seen = Mutex::new(Vec::new());
+        let body = json!({"name": "s", "provider": "claude", "on": true});
+        let d = toggle(&r, &body, BY, asker(&seen), |_, _| true).unwrap();
+        let asked = seen.lock().unwrap()[0].clone();
+        let top = crate::owner_ok::top_words(&asked);
+        assert!(
+            top.starts_with("啟用技能 s(") && top.contains(" · 內文 "),
+            "{top}"
+        );
+        std::fs::write(r.source.join("s").join(FILE), text("s", "changed")).unwrap();
+        let mut b2 = body.clone();
+        b2["ticket"] = json!(ticket_of(&d));
+        let r2 = toggle(
+            &r,
+            &b2,
+            BY,
+            |_| unreachable!(),
+            |_, a| a.params == asked.params,
+        );
+        assert_eq!(r2.unwrap_err(), (StatusCode::FORBIDDEN, NOT_APPROVED));
+        assert_eq!(entry(&r, "s"), Entry::Empty);
+    }
+
+    fn deleted(r: &Roots, name: &str) -> Result<Done, Fail> {
+        let seen = Mutex::new(Vec::new());
+        let d = delete(r, &json!({"name": name}), BY, asker(&seen), |_, _| true)?;
+        assert_eq!(
+            seen.lock().unwrap()[0].category,
+            aib_approve::category::Category::DeleteData
+        );
+        delete(
+            r,
+            &json!({"name": name, "ticket": ticket_of(&d)}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        )
+    }
+
+    /// K5 (3e53b r1 §5): delete moves the folder to the bin outside the repo (nothing new in
+    /// the repo for a `git add -A`) and takes aibd's link away; an old copy is left.
+    #[test]
+    fn delete_moves_to_the_bin_outside_the_repo() {
+        let t = text("s", "d");
+        let (h, r) = home_with(&[("s", &t), ("keep", &text("keep", "d"))]);
+        toggled(&r, "s", true).unwrap();
+        let before = names_in(&r.source);
+        let d = deleted(&r, "s").unwrap();
+        let Done::Deleted { bin, claude, .. } = d else {
+            panic!("reason: not_deleted")
+        };
+        assert_eq!(claude, "removed");
+        let mut want: Vec<String> = before.into_iter().filter(|n| n != "s").collect();
+        want.sort();
+        assert_eq!(
+            names_in(&r.source),
+            want,
+            "reason: something_new_in_the_repo"
+        );
+        let bin_dir = h.path().join(".agents").join(".skills-trash");
+        assert!(bin.starts_with("s-") && bin.ends_with('Z'), "{bin}");
+        assert_eq!(
+            std::fs::read_to_string(bin_dir.join(&bin).join(FILE)).unwrap(),
+            t
+        );
+        assert_eq!(entry(&r, "s"), Entry::Empty);
+        // an old copy in Claude's folder is not aibd's to take
+        std::fs::create_dir_all(r.claude.join("keep")).unwrap();
+        let Done::Deleted { claude, .. } = deleted(&r, "keep").unwrap() else {
+            panic!("reason: not_deleted")
+        };
+        assert_eq!(claude, "local_copy");
+        assert!(r.claude.join("keep").is_dir());
+    }
+
+    /// The list: source skills with their state, old copies, no `.git`; words as written.
+    #[test]
+    fn the_list_says_each_skills_state() {
+        let (_h, r) = home_with(&[
+            ("on", &text("on", "<b>as written</b>")),
+            (
+                "off",
+                "---\nname: off\ndescription: >\n  two\n  lines\n---\n",
+            ),
+        ]);
+        toggled(&r, "on", true).unwrap();
+        std::fs::create_dir_all(r.claude.join("old")).unwrap();
+        std::fs::write(r.claude.join("old").join(FILE), text("old", "copy")).unwrap();
+        let v = list(&r);
+        let s = v["skills"].as_array().unwrap();
+        let names: Vec<&str> = s.iter().map(|x| x["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["off", "old", "on"]);
+        assert_eq!(s[0]["kind"], "source_only");
+        assert_eq!(s[0]["description"], "two lines");
+        assert_eq!(s[1]["kind"], "local");
+        assert_eq!(s[1]["in_source"], false);
+        assert_eq!(s[2]["kind"], "linked");
+        assert_eq!(s[2]["enabled_for"], json!(["claude"]));
+        assert_eq!(s[2]["description"], "<b>as written</b>");
+        assert_eq!(v["note"], NOTE);
+        let rd = read(&r, &json!({"name": "on"})).unwrap();
+        assert_eq!(rd["sha256"], s[2]["sha256"]);
+        assert_eq!(read(&r, &json!({"name": "old"})).unwrap()["from"], "local");
+        assert_eq!(read(&r, &json!({"name": "con"})).unwrap_err().1, "name");
+    }
+
+    /// The gate (DESIGN r1): every skills act from the built-in page in this pairing only, not a
+    /// user folder page, not a pairing carried over an update.
+    #[test]
+    fn every_skills_act_is_for_the_built_in_page_in_this_pairing_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find("            crate::skills_page::LIST\n")
+            .expect("reason: arm_moved");
+        let arm = &src[at..at + src[at..].find("page_act(").expect("reason: no_call")];
+        for want in [
+            "crate::skills_page::DELETE,",
+            "held_as_user_page(&page).await",
+            "|| page.carried",
+            "skills_built_in_page_only",
+        ] {
+            assert!(arm.contains(want), "reason: gate_lost {want}");
+        }
+    }
+
+    /// Only Claude is linked today.
+    #[test]
+    fn another_provider_is_refused() {
+        let (_h, r) = home_with(&[("s", &text("s", "d"))]);
+        let seen = Mutex::new(Vec::new());
+        let e = toggle(
+            &r,
+            &json!({"name": "s", "provider": "codex", "on": true}),
+            BY,
+            asker(&seen),
+            |_, _| true,
+        );
+        assert_eq!(e.unwrap_err(), (StatusCode::BAD_REQUEST, "provider"));
+    }
+}
