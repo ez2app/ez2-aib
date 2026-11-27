@@ -589,11 +589,10 @@
   const fBlkCtrl = (id) => `<span class="evctl"><button type="button" class="evcb" data-ffold="${esc(id)}" title="${fFold(id) ? '展開' : '收合'}">${fFold(id) ? '▾' : '▴'}</button><span class="evdrag" draggable="true" data-fdrag="${esc(id)}" title="拖曳調整順序">⋮⋮</span></span>`;
   function treeHtml() {
     const fold = lFold('tree');
-    if (!S.kids) return `<div class="bh">${lBlkCtrl('tree')}<b>專案</b></div>` + (fold ? '' : guideHtml());
     const tab = projTab(), c = projCounts();
     const tabs = `<div class="etabs ptabs">${PROJ_TABS.map(([k, lbl]) => `<button type="button" class="et1 ${tab === k ? 'on' : ''} ${c[k] ? '' : 'z'}" data-ptab="${k}">${esc(lbl)} <b>${c[k] || 0}</b></button>`).join('')}</div>`;
     const out = [];
-    if (tab !== 'guide') treeRows('', 0, out, tab);
+    if (S.kids && tab !== 'guide') treeRows('', 0, out, tab);
     const body = tab === 'guide' ? '' : (out.length ? out.join('') : `<div class="empty">${tab === 'run' ? '目前沒有執行中的專案' : tab === 'done' ? '還沒有已完成的專案' : '沒有已取消的專案'}</div>`);
     return `<div class="bh">${lBlkCtrl('tree')}<b>專案</b><small>唯讀</small></div>${guideHtml()}${fold ? '' : `${tabs}${body ? `<div class="treebox">${body}</div>` : ''}`}`;
   }
