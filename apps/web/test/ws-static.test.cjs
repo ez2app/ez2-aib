@@ -1055,7 +1055,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         ok((ph.match(/>✓</g) || []).length === 1 && (ph.match(/>▶</g) || []).length === 1 && (ph.match(/>🔒</g) || []).length === 4 && w.S.guide === null, 'reason: guide_unpaired_401_draws_two ' + ph); })().catch((e) => { console.error(e); process.exitCode = 1; }); }
     // 終點白名單:next_act 只當鍵;沒有放行 / 本人確認 / 加測試機 / dgrs / work 那幾顆
     const GO = JSON.stringify(Object.values(X.GUIDE_GO).map((v) => v.to));
-    ok(!/spok|lcgo|relogin|thadd|hsok|dgrs|work|apmode|danger/.test(GO) && Object.keys(X.GUIDE_GO).every((k) => X.GUIDE_GO[k].to.every((s) => /^(\[data-(add|startclaude|thopen)="1"\]|\.adlg\.ap \[data-ap(cat|sub)="life(:0)?"\]|\.adlg\.ap \.afoot \.go|#inp)$/.test(s))), 'reason: guide_targets_whitelist ' + GO);
+    ok(!/spok|lcgo|relogin|thadd|hsok|dgrs|work|apmode|danger/.test(GO) && Object.keys(X.GUIDE_GO).every((k) => X.GUIDE_GO[k].to.every((s) => /^(\[data-(add|startclaude|thopen)="1"\]|\[data-lrailgo="host"\]|\.adlg\.ap \[data-ap(cat|sub)="life(:0)?"\]|\.adlg\.ap \.afoot \.go|#inp)$/.test(s))), 'reason: guide_targets_whitelist ' + GO);
     c.S.guide = G(cOk, aOk, st('first', false, 'none_yet', 'constructor'), st('tour', false, 'after_first', 'open_partner_panel'));
     ok(!/data-ggo/.test(X.guideHtml()), 'reason: guide_unknown_act_no_button');
     c.S.guide = G(cOk, aOk, st('first', false, 'none_yet', 'start_claude'), st('tour', false, 'after_first', 'open_partner_panel'));
@@ -2759,4 +2759,22 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok(ws.includes('data-rmin="1"') && ws.includes('data-rmin="0"') && ws.includes('rcol-rail') && ws.includes("localStorage.getItem('aib.r.min')"), 'reason: rcol_min_rail_missing');
   ok(css.includes('.upper.lmin{grid-template-columns:minmax(38px,0fr)') && css.includes('.upper.rmin{grid-template-columns:minmax(0,.92fr) minmax(0,1.7fr) minmax(38px,0fr)}') && css.includes('transition:grid-template-columns') && css.includes('.col-rail{'), 'reason: col_min_css_missing');
   ok(ws.includes('data-layedit="1"') && ws.includes('data-laycols=') && ws.includes('data-layreset="1"') && ws.includes('data-laydrag=') && css.includes('.upper.cols-2') && css.includes('.upper.cols-4') && css.includes('.laybar{'), 'reason: layout_edit_missing');
+  // f163c N1 + N3: 行為測試 (laySetCols / layMove / layIsDef / lMin / rMin) 與 add_host 窄條備援
+  ok(ws.includes("add_host: { to: ['[data-thopen=\"1\"]', '[data-lrailgo=\"host\"]'] }"), 'reason: add_host_rail_fallback_missing');
+  {
+    const sL = ws.indexOf('  const lMin ='), eL = ws.indexOf('  const fOrder =');
+    const LS = {};
+    const boxL = {
+      S: {},
+      localStorage: { getItem: (k) => (k in LS ? LS[k] : null), setItem: (k, v) => { LS[k] = String(v); } },
+      render: () => 0,
+    };
+    vm.createContext(boxL); vm.runInContext(ws.slice(sL, eL) + '\nthis.g=layGet;this.sc=laySetCols;this.mv=layMove;this.def=layIsDef;this.bar=layBarHtml;this.lm=lMin;this.rm=rMin;', boxL);
+    ok(boxL.def() === true && boxL.g().cols === 3, 'reason: lay_default_3cols');
+    boxL.sc(4); ok(boxL.g().cols === 4 && boxL.g().slots.length === 4 && boxL.g().slots[3].length === 0, 'reason: lay_set_4cols');
+    boxL.mv('host', 3, null); ok(boxL.g().slots[3].includes('host') && !boxL.g().slots[0].includes('host'), 'reason: lay_move_cross_col');
+    boxL.sc(2); ok(boxL.g().cols === 2 && boxL.g().slots.flat().length === 4, 'reason: lay_shrink_2cols_keeps_all_panels');
+    boxL.S.layEdit = true; ok(boxL.bar().includes('data-laycols="2"') && boxL.bar().includes('data-layreset="1"'), 'reason: lay_bar_controls');
+    ok(boxL.lm() === false && boxL.rm() === false, 'reason: lr_min_default_false');
+  }
 }
