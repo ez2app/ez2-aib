@@ -5992,6 +5992,8 @@
     return Array.from(h.slice(0, 2), (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
   }
   function fpcOpen(type, body, first, until) {
+    // f163c REVIEW-skills3:skill_* 卡用頁面這份(aibd 的 sha8 優先 + 所有 AI 都會照做 + 開關說明 + 8 碼不符警告),不被 202 的 shown 蓋掉
+    if (/^skill_/.test(type) && FP_WHAT[type] && first && first.shown) first = Object.assign({}, first, { shown: undefined });
     const W = Array.isArray(first && first.shown) ? [String(first.words || type), first.shown.map((x) => [String((x && x.k) || ''), String((x && x.v) || ''), !!(x && x.up)])] : (FP_WHAT[type] ? FP_WHAT[type](body || {}, first) : [type, []]);
     clearTimeout(FPC.hide);
     const given = String((first && (first.code || first.pair_code)) || '').toUpperCase();

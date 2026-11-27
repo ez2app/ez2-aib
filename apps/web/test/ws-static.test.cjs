@@ -2773,6 +2773,9 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   { // 驗證卡:aibd 202 給的 sha8 優先;跟頁面算的不一樣就叫人按取消(c2f0b 3df519ceeb 第 7 點)
     const lines = ['skill_save', 'skill_toggle', 'skill_delete'].map((k) => (ws.match(new RegExp('\\n    ' + k + ': \\(b, first\\) => .*')) || [''])[0]);
     ok(lines.every(Boolean), 'reason: sk_finger_card_found');
+    { const i = ws.indexOf('  function fpcOpen(type, body, first, until) {'), src = ws.slice(i, ws.indexOf('\n  }\n', i) + 4); const fo = { FP_WHAT: { skill_save: () => ['PAGE', []], other_x: () => ['PAGE', []] }, FPC: {}, FP_CODE_RE: /^$/, clearTimeout: () => {}, fpcPaint: () => {}, fpPairCode: async () => '', Date, Math, String, Array, Object, Promise };
+      vm.createContext(fo); vm.runInContext(src + '\nthis.fpcOpen = fpcOpen;', fo); const sh = { shown: [{ k: '技能', v: 'x' }], words: 'AIBD' };
+      ok(fo.fpcOpen('skill_save', {}, sh, Date.now() + 60000).what === 'PAGE' && fo.fpcOpen('other_x', {}, sh, Date.now() + 60000).what === 'AIBD' && sh.shown.length === 1, 'reason: sk_card_overridden_by_shown'); }
     const fc = { S: { skPend: { op: 'new', sha8: '1234abcd' } }, String }; vm.createContext(fc); vm.runInContext('this.W = {' + lines.join('') + '\n};', fc);
     const flat = (w) => w[0] + '|' + w[1].map((x) => x[0] + '=' + x[1]).join('|');
     ok(flat(fc.W.skill_save({ name: 'my-skill' }, { sha8: '1234abcd' })) === '新增技能 my-skill|技能=my-skill|內文 sha256 前 8=1234abcd|=所有 AI 都會照這份指令做', 'reason: sk_card_save ' + flat(fc.W.skill_save({ name: 'my-skill' }, { sha8: '1234abcd' })));
