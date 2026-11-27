@@ -1016,21 +1016,40 @@ fn empty_ask(by: String) -> crate::owner_ok::Ask {
     }
 }
 
-/// What the page's confirm card shows for moving `ids` (f163c REVIEW-plugins-ui L1): how many,
-/// how much, the first three paths, how many more, and when the space is really freed.
+/// The page's confirm card lines for moving `ids` (f163c REVIEW-plugins-ui L1; `[{k, v, up}]`, the
+/// shape ws.js fpcOpen takes as aibd's, as c2f0b skills): how many, how much, the first three
+/// paths, how many more, and when the space is really freed.
 pub fn apply_shown(scan: &Scan, ids: &[String]) -> Value {
     let rows: Vec<&Cand> = ids
         .iter()
         .filter_map(|i| scan.rows.iter().find(|(r, _)| r == i).map(|(_, c)| c))
         .collect();
-    let paths: Vec<&Path> = rows.iter().take(3).map(|c| c.path.as_path()).collect();
-    json!({
-        "count": rows.len(),
-        "bytes": rows.iter().map(|c| c.bytes).sum::<u64>(),
-        "paths": paths,
-        "more": rows.len().saturating_sub(paths.len()),
-        "purge_days": PURGE_SECS / 86_400,
-    })
+    let total: u64 = rows.iter().map(|c| c.bytes).sum();
+    let mut out = vec![
+        json!({"k": "條數", "v": format!("{} 條", rows.len())}),
+        json!({"k": "合計", "v": mb(total), "up": true}),
+    ];
+    for c in rows.iter().take(3) {
+        out.push(json!({"k": "路徑", "v": c.path.to_string_lossy()}));
+    }
+    let more = rows.len().saturating_sub(3);
+    if more > 0 {
+        out.push(json!({"k": "另", "v": format!("{more} 條")}));
+    }
+    out.push(json!({"k": "", "v": format!(
+        "搬進 AIB 垃圾桶,{} 天後才真的空出來(之前可救回)",
+        PURGE_SECS / 86_400
+    )}));
+    Value::Array(out)
+}
+
+/// The confirm card's lines for emptying the trash now: items, size, and that it cannot be undone.
+pub fn empty_shown(items: u64, bytes: u64) -> Value {
+    json!([
+        {"k": "項數", "v": format!("{items} 項")},
+        {"k": "大小", "v": mb(bytes), "up": true},
+        {"k": "", "v": "立刻刪掉,刪了就救不回來"},
+    ])
 }
 
 /// The owner's check asked, and the answer the page's card is drawn from: 202 with the ticket,
@@ -1153,10 +1172,7 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
         let (items, bytes) = tokio::task::spawn_blocking(move || trash_count(&trash))
             .await
             .unwrap_or((0, 0));
-        return asked_shown(
-            &ask,
-            json!({"items": items, "bytes": bytes, "can_undo": false}),
-        );
+        return asked_shown(&ask, empty_shown(items, bytes));
     };
     if !crate::owner_ok::approved_for(&ticket, &ask) {
         return crate::repos::not_approved();
@@ -1702,17 +1718,29 @@ mod tests {
         assert!(crate::owner_ok::WIRED.contains(&OP_EMPTY));
         // f163c REVIEW-plugins-ui L1: the page's card has the same facts as the window
         let s = apply_shown(&scan, &ids);
-        assert_eq!(
-            (
-                s["count"].clone(),
-                s["bytes"].clone(),
-                s["more"].clone(),
-                s["purge_days"].clone()
-            ),
-            (json!(5), json!(5 * 1_048_576), json!(2), json!(7))
-        );
-        assert_eq!(s["paths"], json!(["/h/v/0", "/h/v/1", "/h/v/2"]));
+        // the page takes aibd's lines only as [{k, v, up}] (ws.js fpcOpen, f163c 23:05)
+        let lines: Vec<(String, String)> = s
+            .as_array()
+            .expect("reason: shown_not_an_array")
+            .iter()
+            .map(|l| {
+                (
+                    l["k"].as_str().unwrap().to_string(),
+                    l["v"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(lines[0], ("條數".to_string(), "5 條".to_string()));
+        assert_eq!(lines[1], ("合計".to_string(), "5.0 MB".to_string()));
+        assert_eq!(s[1]["up"], true);
+        assert_eq!(lines[2].1, "/h/v/0");
+        assert_eq!(lines[4].1, "/h/v/2");
+        assert_eq!(lines[5], ("另".to_string(), "2 條".to_string()));
+        assert!(lines[6].1.contains("7 天後"), "{lines:?}");
         // an id that is not of the scan is not counted
-        assert_eq!(apply_shown(&scan, &["c_x".to_string()])["count"], 0);
+        assert_eq!(apply_shown(&scan, &["c_x".to_string()])[0]["v"], "0 條");
+        let e = empty_shown(3, 2 * 1_048_576);
+        assert_eq!(e[1]["v"], "2.0 MB");
+        assert!(e[2]["v"].as_str().unwrap().contains("救不回來"));
     }
 }
