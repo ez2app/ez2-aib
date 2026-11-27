@@ -711,19 +711,38 @@
     if (!b) { b = document.createElement('div'); b.className = 'pgu'; PROG.el.querySelector('.pgd').appendChild(b); PROG.updAt = Date.now(); }
     b.innerHTML = `<div class="pguh"><b>這次更新</b><span>${L.length > 1 ? '自上次進來換了 ' + L.length + ' 次' : ''}</span><button type="button" class="k sm2" data-pgok="1">${PROG.pinned ? '知道了' : '點住不收'}</button></div>${updRecHtml(L, PROG.updAll ? 20 : 3)}`;
   }
-  // 開著的預覽頁每分鐘看一次預覽版本(背景讀取,不算真人操作)
-  setInterval(async () => { if (!inPreview()) return; try { const r = await fetch('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); if (r.ok) pvSeeVersion(await r.json()); } catch (e) { /* 下一分鐘再看 */ } }, 60000);
+  function pvApplyHealth(j) {
+    if (!j || j.preview !== true) return false;
+    S.pvZone = true;
+    if (typeof j.preview_name === 'string') S.pvName = j.preview_name.slice(0, 40);
+    if (typeof j.preview_id === 'string') S.pvId = j.preview_id.slice(0, 64);
+    pvSeeVersion(j);
+    const U = j.preview_update;
+    if (U && U.version) {
+      S.pvNew = String(U.version).slice(0, 40);
+      S.pvBehind = Number(U.behind) || 0;
+      if (U.nag_secs > 0) S.pvNagSecs = Number(U.nag_secs);
+      S.pvNewAt = U.since ? Date.parse(U.since) || Date.now() : S.pvNewAt || Date.now();
+    } else {
+      S.pvNew = ''; S.pvBehind = 0; S.pvNewAt = 0;
+    }
+    return true;
+  }
+  // 開著的預覽頁每 30 秒看一次預覽版本(背景讀取,不算真人操作)
+  setInterval(async () => { if (!inPreview()) return; try { const r = await fetch('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); if (r.ok && pvApplyHealth(await r.json())) render(); } catch (e) { /* 下一輪再看 */ } }, 30000);
   const pvNag = () => !!(S.pvNew && S.pvNewAt && Date.now() - S.pvNewAt >= (S.pvNagSecs || 1800) * 1000);
   const pvBar = () => {
     if (!inPreview()) return '';
     const nag = pvNag(), bh = S.pvBehind > 0 ? `落後 ${S.pvBehind} 版 · ` : '';
+    const curVer = S.pvVer || (S.version && (S.version.git_sha || S.version.version)) || '';
     const just = S.pvJust && Date.now() < S.pvJust.until ? `<span class="pvjust" role="status">已更新到新版 ${esc(S.pvJust.v.slice(0, 9))}${S.pvJust.sum ? ' · ' + esc(S.pvJust.sum) : ''}</span>` : '';
-    return `<div class="pvbar ${nag ? 'nag' : ''}" role="status">${just}預覽${S.pvName ? ' · ' + esc(S.pvName) : ''} · 非正式區${S.pvNew ? `<button type="button" class="pvupd ${nag ? 'nag' : ''}" data-pvupd="1" title="${esc(S.pvNew)}">${nag ? esc(bh) + '有新版,按一下更新' : '有新版,按一下更新'}</button>` : ''}</div>`;
+    const upd = S.pvNew ? `<span class="pvnew">新版 ${esc(String(S.pvNew).slice(0, 12))}</span><button type="button" class="pvupd ${nag ? 'nag' : ''}" data-pvupd="1" title="套用新版 ${esc(S.pvNew)}">${nag ? esc(bh) + '套用新版' : '套用新版'}</button>` : '';
+    return `<div class="pvbar ${nag ? 'nag' : ''}" role="status"><span class="pvb-l">${just}</span><span class="pvb-c">預覽${S.pvName ? ' · ' + esc(S.pvName) : ''} · 非正式區${curVer ? ` · 目前 <code class="pvv">${esc(String(curVer).slice(0, 12))}</code>` : ''}</span><span class="pvb-r">${upd}</span></div>`;
   };
   // c7(7b81e 11-20):預覽頁不送 preview_active。以前這裡在預覽裡每分鐘(有操作就)送一次,預覽自己的 aibd 一律拒
   // (preview_in_preview,403),Andy 的預覽紀錄每分鐘一筆被拒;這個訊號只有母體的清單用得上,改由 aibd 那邊接(a9136,N-pv-agree-drive 乙)。
   setInterval(() => { if (S.pvNew && pvNag() !== !!document.querySelector('.pvbar.nag')) render(); }, 30000);
-  (async () => { try { const r = await fetch('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); if (r.ok) { const j = await r.json(); if (j && j.preview === true) { S.pvZone = true; if (typeof j.preview_name === 'string') S.pvName = j.preview_name.slice(0, 40); if (typeof j.preview_id === 'string') S.pvId = j.preview_id.slice(0, 64); pvSeeVersion(j); if (j.preview_update && j.preview_update.kind !== 'fix') { const U = j.preview_update; S.pvNew = String(U.version || '新版').slice(0, 40); S.pvBehind = Number(U.behind) || 0; if (U.nag_secs > 0) S.pvNagSecs = Number(U.nag_secs); S.pvNewAt = U.since ? Date.parse(U.since) || Date.now() : Date.now(); } render(); } } } catch (e) { /* 舊 AIB 沒這欄 */ } })();
+  (async () => { try { const r = await fetch('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); if (r.ok && pvApplyHealth(await r.json())) render(); } catch (e) { /* 舊 AIB 沒這欄 */ } })();
   const inPreview = () => !!S.pvZone || !!(S.version && (S.version.preview === true || S.version.channel === 'preview'));
   // 519d0 11-19 12:09(Andy 今天按了三次指紋):預覽換過版後,這一頁的配對變成延續的(只能看);
   // 在預覽裡不必重新配對,回母體按「打開」拿一張新開門票就好,不用指紋
