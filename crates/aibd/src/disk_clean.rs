@@ -703,6 +703,50 @@ pub fn trash_dir(home: &Path) -> PathBuf {
     home.join("state").join("disk-clean").join("trash")
 }
 
+/// None of the trash folder and the two above it (`state/disk-clean/trash` under the AIB home)
+/// is a link; one not made yet is fine (3e53b / f163c REVIEW-diskclean-337d57e9 N3): a link there
+/// would move the listed entries, or empty, somewhere else.
+fn no_link_above(trash: &Path) -> bool {
+    trash.ancestors().take(3).all(|p| {
+        !p.symlink_metadata()
+            .is_ok_and(|m| m.file_type().is_symlink())
+    })
+}
+
+/// The trash is a real folder reached through no link.
+pub fn trash_is_real(trash: &Path) -> bool {
+    no_link_above(trash) && trash.symlink_metadata().is_ok_and(|m| m.is_dir())
+}
+
+/// Makes the trash if it is not there, never through a link.
+fn trash_ready(trash: &Path) -> bool {
+    no_link_above(trash) && std::fs::create_dir_all(trash).is_ok() && trash_is_real(trash)
+}
+
+/// When a trash item was moved there, read from its name (`<unix>-<id>-<n>`); none = not an
+/// item this module wrote.
+fn item_at(name: &str) -> Option<u64> {
+    name.split('-').next().and_then(|s| s.parse::<u64>().ok())
+}
+
+/// The trash's items by name, sorted: what emptying it now deletes, and what the owner's
+/// fingerprint for emptying it binds (3e53b / f163c REVIEW-diskclean-337d57e9 N1).
+pub fn trash_items(trash: &Path) -> Vec<String> {
+    if !trash_is_real(trash) {
+        return Vec::new();
+    }
+    let Ok(rd) = std::fs::read_dir(trash) else {
+        return Vec::new();
+    };
+    let mut v: Vec<String> = rd
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| item_at(n).is_some())
+        .collect();
+    v.sort();
+    v
+}
+
 /// The trash's items and their size.
 pub fn trash_count(trash: &Path) -> (u64, u64) {
     let Ok(rd) = std::fs::read_dir(trash) else {
@@ -716,9 +760,14 @@ pub fn trash_count(trash: &Path) -> (u64, u64) {
 /// trash's own children are touched; the trash folder being a link deletes nothing. The items
 /// and bytes deleted.
 pub fn purge(trash: &Path, age: u64, now: SystemTime) -> (u64, u64) {
-    match trash.symlink_metadata() {
-        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => {}
-        _ => return (0, 0),
+    purge_some(trash, age, now, None)
+}
+
+/// [`purge`] of only the items named in `only` (the ones the owner's window named; an item
+/// moved in after it is kept).
+pub fn purge_some(trash: &Path, age: u64, now: SystemTime, only: Option<&[String]>) -> (u64, u64) {
+    if !trash_is_real(trash) {
+        return (0, 0);
     }
     let Ok(rd) = std::fs::read_dir(trash) else {
         return (0, 0);
@@ -727,11 +776,14 @@ pub fn purge(trash: &Path, age: u64, now: SystemTime) -> (u64, u64) {
     let (mut n, mut bytes) = (0, 0);
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        let Some(at) = name.split('-').next().and_then(|s| s.parse::<u64>().ok()) else {
+        let Some(at) = item_at(&name) else {
             continue; // not an item this module wrote
         };
         if now.saturating_sub(at) < age {
             continue;
+        }
+        if only.is_some_and(|o| !o.contains(&name)) {
+            continue; // not one the owner's window named
         }
         let p = trash.join(&name);
         let Ok(m) = p.symlink_metadata() else {
@@ -852,7 +904,7 @@ pub fn apply(
                 continue;
             }
         }
-        if std::fs::create_dir_all(trash).is_err() {
+        if !trash_ready(trash) {
             out.push(skipped("move_failed"));
             continue;
         }
@@ -1006,12 +1058,12 @@ fn apply_ask(scan: &Scan, ids: &[String], by: String) -> crate::owner_ok::Ask {
     }
 }
 
-fn empty_ask(by: String) -> crate::owner_ok::Ask {
+fn empty_ask(by: String, items: &[String]) -> crate::owner_ok::Ask {
     crate::owner_ok::Ask {
         category: aib_approve::category::Category::DeleteData,
         operation: OP_EMPTY,
         resource: "立刻清空 AIB 垃圾桶(清理空間搬進去的東西,刪了就救不回來)".into(),
-        params: serde_json::to_vec(&json!({"empty": true})).unwrap_or_default(),
+        params: serde_json::to_vec(&json!({"empty": true, "items": items})).unwrap_or_default(),
         by,
     }
 }
@@ -1166,19 +1218,38 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
     if !on {
         return refuse(StatusCode::CONFLICT, "plugin_off");
     }
-    let ask = empty_ask(by);
-    let Some(ticket) = ticket else {
-        let trash = trash_dir(&home);
-        let (items, bytes) = tokio::task::spawn_blocking(move || trash_count(&trash))
+    // the window names the items there now; the yes empties those and no other (N1)
+    let trash = trash_dir(&home);
+    let listed = {
+        let trash = trash.clone();
+        tokio::task::spawn_blocking(move || trash_items(&trash))
             .await
-            .unwrap_or((0, 0));
-        return asked_shown(&ask, empty_shown(items, bytes));
+            .unwrap_or_default()
+    };
+    let ask = empty_ask(by, &listed);
+    let Some(ticket) = ticket else {
+        let names = listed.clone();
+        let bytes = tokio::task::spawn_blocking(move || {
+            names.iter().map(|n| size_of(&trash.join(n))).sum::<u64>()
+        })
+        .await
+        .unwrap_or(0);
+        return asked_shown(&ask, empty_shown(listed.len() as u64, bytes));
     };
     if !crate::owner_ok::approved_for(&ticket, &ask) {
+        // approved, but for the items there when it was asked: ask again
+        if matches!(
+            crate::owner_ok::state(&ticket, &ask.by),
+            crate::owner_ok::State::Approved { .. }
+        ) {
+            return refuse(StatusCode::CONFLICT, "trash_changed");
+        }
         return crate::repos::not_approved();
     }
-    let got =
-        tokio::task::spawn_blocking(move || purge(&trash_dir(&home), 0, SystemTime::now())).await;
+    let got = tokio::task::spawn_blocking(move || {
+        purge_some(&trash, 0, SystemTime::now(), Some(&listed))
+    })
+    .await;
     let Ok((items, bytes)) = got else {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, "clean_failed");
     };
@@ -1684,6 +1755,87 @@ mod tests {
             );
             assert!(elsewhere.path().join(format!("{old}-c_c-0/f")).exists());
         }
+    }
+
+    #[test]
+    fn emptying_deletes_only_the_items_the_window_named() {
+        let t = tempfile::tempdir().expect("tmp");
+        let trash = t.path().join("state/disk-clean/trash");
+        let now = SystemTime::now();
+        let a = format!("{}-c_a-0", secs(now));
+        put(&trash.join(&a).join("moved/f"), 4);
+        put(&trash.join("README"), 1);
+        let named = trash_items(&trash);
+        assert_eq!(named, vec![a.clone()], "reason: items_listed");
+        // moved in after the window was shown
+        let b = format!("{}-c_b-1", secs(now));
+        put(&trash.join(&b).join("moved/f"), 6);
+        // the yes for [a] is not a yes for [a, b]
+        assert_ne!(
+            empty_ask("page:x".into(), &named).params,
+            empty_ask("page:x".into(), &trash_items(&trash)).params,
+            "reason: ask_not_bound_to_items"
+        );
+        assert_eq!(purge_some(&trash, 0, now, Some(&named)), (1, 4));
+        assert!(!trash.join(&a).exists());
+        assert!(
+            trash.join(&b).join("moved/f").exists(),
+            "reason: item_moved_in_after_the_window_deleted"
+        );
+        assert!(trash.join("README").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_trash_reached_through_a_link_is_never_written() {
+        let t = claude_home();
+        let rules = [rule("claude-old")];
+        let scan = scan_of(t.path(), &rules);
+        assert_eq!(scan.rows.len(), 1);
+        // AIB home's state/disk-clean is a link to a folder elsewhere
+        let elsewhere = tempfile::tempdir().expect("tmp");
+        mkdir(&t.path().join("aib/state"));
+        std::os::unix::fs::symlink(elsewhere.path(), t.path().join("aib/state/disk-clean"))
+            .expect("link");
+        let trash = t.path().join("aib/state/disk-clean/trash");
+        let done = apply(
+            &scan,
+            &["c_0".into()],
+            &rules,
+            &roots(t.path()),
+            Some(&[]),
+            &trash,
+            later(),
+        );
+        assert_eq!(
+            done,
+            vec![Done::Skipped {
+                id: "c_0".into(),
+                reason: "move_failed"
+            }],
+            "reason: moved_through_a_link"
+        );
+        assert!(versions(t.path()).join("2.0.1").exists());
+        assert_eq!(
+            std::fs::read_dir(elsewhere.path()).unwrap().count(),
+            0,
+            "reason: wrote_through_a_link"
+        );
+        assert!(!trash_is_real(&trash));
+        assert_eq!(trash_items(&trash), Vec::<String>::new());
+        // the same folders, no link: it moves
+        std::fs::remove_file(t.path().join("aib/state/disk-clean")).expect("unlink");
+        let done = apply(
+            &scan,
+            &["c_0".into()],
+            &rules,
+            &roots(t.path()),
+            Some(&[]),
+            &trash,
+            later(),
+        );
+        assert!(matches!(&done[0], Done::Moved { .. }), "{done:?}");
+        assert!(trash_is_real(&trash));
     }
 
     #[test]
