@@ -454,10 +454,13 @@ progress.usep::-moz-progress-bar{background:var(--green)}
 .lcol .box .bh .evctl{order:2;margin-left:auto}
 .lcol .box.fold .bh{margin-bottom:0}
 .lcol .box.fold > :not(.bh){display:none}
-.fsec{border-top:1px solid var(--line);margin-top:8px;padding-top:6px}
-.fsec:first-child{border-top:0;margin-top:0;padding-top:0}
-.fsech{display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:11px;color:var(--mute)}
-.fsec.fold .fsech{margin-bottom:0}
+.host .fcard{border:1px solid var(--line);border-radius:8px;padding:7px 8px;margin-bottom:8px;background:var(--bg)}
+.host .fcard:last-child{margin-bottom:0}
+.host .fcard .thh{margin-top:0;padding-top:0;border-top:0;gap:6px;margin-bottom:6px;flex-wrap:nowrap}
+.host .fcard.fold .thh{margin-bottom:0}
+.host .fcard.fold > :not(.thh){display:none}
+.host .fcard .thh .evctl{margin-left:4px}
+a.k{color:var(--text);text-decoration:none}
 .evbox .ecls.fold .ecl{margin-bottom:0}
 .dqtop,.dmwrap{display:flex;align-items:center;gap:6px;margin-bottom:0}
 .dqtop .dqt{flex:1;min-width:0}

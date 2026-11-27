@@ -547,7 +547,7 @@
     }
   }
   const L_BLK_DEF = ['tree', 'host'], F_BLK_DEF = ['sys', 'th', 'ts', 'plg', 'tier', 'mkt'];
-  const F_BLK_NAME = { sys: '本機狀態', th: '主機', ts: '節省時間', plg: '外掛', tier: '省時線跑檔安', mkt: '可安裝外掛' };
+  const F_BLK_NAME = { sys: '本機狀態', th: '主機', ts: '節省時間', plg: '外掛', tier: '省時續跑檔次', mkt: '可安裝外掛' };
   function lsArr(key, def) { try { const a = JSON.parse(localStorage.getItem(key) || 'null'); if (Array.isArray(a)) { const s = new Set(a.filter((x) => def.includes(x))); for (const x of def) s.add(x); return [...s]; } } catch (e) {} return def.slice(); }
   function lsObj(key) { try { const o = JSON.parse(localStorage.getItem(key) || 'null'); if (o && typeof o === 'object' && !Array.isArray(o)) return o; } catch (e) {} return {}; }
   const lOrder = () => S.lOrder || (S.lOrder = lsArr('aib.l.order', L_BLK_DEF));
@@ -1251,11 +1251,17 @@
       const tip = [typeof x.what === 'string' ? x.what : '', typeof x.run_id === 'string' ? x.run_id : '', typeof x.why === 'string' ? x.why : ''].filter(Boolean).join('\n');
       h += `<div class="hrow"${tip ? ` title="${esc(tip)}"` : ''}><span class="hd ${dot}"></span><span class="hn">${esc(String(x.name || '?'))}</span><span class="hv">${esc(v)}</span></div>`;
     }
-    const m = { sys: h, th: testHostHtml(), ts: timeSavedHtml(), plg: pluginsHtml(), tier: tierHtml(), mkt: marketplaceHtml() };
+    const m = {
+      sys: `<div class="thh"><b>本機狀態</b>${fBlkCtrl('sys')}</div>${h}`,
+      th: testHostHtml(), ts: timeSavedHtml(), plg: pluginsHtml(), tier: tierHtml(), mkt: marketplaceHtml(),
+    };
     return fOrder().map((id) => {
-      const b = m[id]; if (!b) return '';
-      const f = fFold(id);
-      return `<div class="fsec${f ? ' fold' : ''}" data-fblk="${id}"><div class="fsech"><span class="fsect">${esc(F_BLK_NAME[id] || id)}</span>${fBlkCtrl(id)}</div>${f ? '' : b}</div>`;
+      let b = m[id]; if (!b) return '';
+      if (id !== 'sys') {
+        const i = b.indexOf('</div>');
+        b = i >= 0 ? b.slice(0, i) + fBlkCtrl(id) + b.slice(i) : `<div class="thh"><b>${esc(F_BLK_NAME[id] || id)}</b>${fBlkCtrl(id)}</div>` + b;
+      }
+      return `<div class="fcard${fFold(id) ? ' fold' : ''}" data-fblk="${id}">${b}</div>`;
     }).join('');
   }
   // b4297 CARD-add-test-host r0(62fd9f9690):這台 ssh 設定裡的機器,哪些能拿來跑收據;加 / 收回都要指紋。只在 aibd 有 test_host_list 時畫
