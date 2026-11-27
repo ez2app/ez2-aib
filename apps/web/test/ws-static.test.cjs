@@ -2725,3 +2725,33 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok([...tb.treePath('a1')].sort().join(',') === 'a,a1,r' && [...tb.treePath('b')].sort().join(',') === 'b,r', 'reason: tree_path_wrong');
   ok(ws.includes("if (row) { S.sel = row.dataset.node; S.open = treePath(S.sel);"), 'reason: tree_select_keeps_others_open');
 }
+
+// Andy 11-27 21:0x–21:3x(f163c REVIEW-evdq-3792bd21 N1):AI 登入卡 — 每家自己的瀏覽器鍵、預設收合、收合固定兩格、沒寫重置時間的 100% 也算滿;節省時間「設定」鈕在看板左邊
+{
+  const a = ws.indexOf('  const ACU_ENGINE'), b = ws.indexOf('\n  }\n', ws.indexOf('function aiLoginHtml')) + 4;
+  ok(a > 0 && b > a, 'reason: acu_block_found');
+  const now = Math.floor(Date.now() / 1000), iso = (s) => new Date((now - s) * 1000).toISOString();
+  const LS = { 'aib.ws.rlBrowser': 'chrome', 'aib.ws.rlBrowser.codex': 'firefox' };
+  const box = { S: { acu: { rows: [
+      { engine: 'claude', window: '5h', tier: 'shared', status: 'ok', used_pct: 100, resets_at: null, observed_at: iso(60) },
+      { engine: 'claude', window: '7d', tier: 'shared', status: 'ok', used_pct: 2, resets_at: now + 86400, observed_at: iso(60) },
+      { engine: 'grok', window: '7d', tier: 'shared', status: 'ok', used_pct: 100, resets_at: null, observed_at: iso(40 * 3600) } ] }, acuAt: Date.now(),
+      rlList: [{ id: 'firefox', name: 'Firefox' }, { id: 'chrome', name: 'Chrome' }], seats: [], ftab: 'x' },
+    esc: (x) => String(x), localStorage: { getItem: (k) => (k in LS ? LS[k] : null) }, act: async () => null, render: () => 0,
+    RELOG_NAME: { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot' },
+    relogHtml: (pv) => `<button type="button" class="k g" data-relogin="${pv}" title="在瀏覽器重新登入 ${box.RELOG_NAME[pv]}">重新登入 ${box.RELOG_NAME[pv]}</button>` };
+  vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = aiLoginHtml; this.now = rlBrowserNow;', box);
+  const h = box.f();
+  ok(box.now('claude') === 'chrome' && box.now('codex') === 'firefox' && box.now('gemini') === 'chrome', 'reason: acu_browser_per_ai_or_old_key_lost');
+  ok(['claude', 'codex', 'gemini', 'copilot', 'grok'].every((k) => h.includes(`data-rlbrowser="${k}"`)), 'reason: acu_browser_pick_missing');
+  ok(!/class="acc open"/.test(h) && (h.match(/class="acsum"/g) || []).length === 5 && !h.includes('class="acl '), 'reason: acu_not_folded_by_default');
+  ok((h.match(/class="acq/g) || []).length === 10, 'reason: acu_folded_not_two_slots_each');
+  ok(/data-acuopen="claude"[^]*?已達上限/.test(h), 'reason: acu_full_without_reset_not_full');
+  ok(/<span class="acq st"[^>]*><i>每週<\/i>/.test(h.slice(h.indexOf('data-acuopen="grok"'))), 'reason: acu_stale_not_grey');
+  ok(h.includes('>重綁</button>') && !h.includes('>重新登入 Claude</button>'), 'reason: acu_relogin_label');
+  box.S.acuOpen = { claude: true }; const h2 = box.f();
+  ok(/class="acc open"/.test(h2) && h2.includes('class="acl '), 'reason: acu_open_not_drawn');
+  const th = ws.slice(ws.indexOf('function timeSavedHtml'), ws.indexOf('function timeSavedHtml') + 900);
+  ok(th.indexOf('data-tsset="1"') > 0 && th.indexOf('data-tsset="1"') < th.indexOf('href="saved.html"'), 'reason: ts_settings_not_left_of_board');
+  ok(ws.includes("wrap('ts', timeSavedHtml() + (S.tsSetOpen ? tsSet() : ''))") && !ws.includes("wrap('tier', tierHtml())"), 'reason: ts_and_tier_not_one_card');
+}

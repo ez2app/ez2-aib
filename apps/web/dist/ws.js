@@ -1322,7 +1322,7 @@
   const ACU_WD = ['日', '一', '二', '三', '四', '五', '六'];
   // Andy 11-27 21:0x:每個 AI 各自指定重綁時開哪個瀏覽器(記在這個瀏覽器的 localStorage,一家一個鍵)
   S.acuOpen = (() => { try { return JSON.parse(localStorage.getItem('aib.ws.acuOpen') || '{}') || {}; } catch (e) { return {}; } })(); // Andy 21:3x:每家可收合、預設收合
-  S.rlBrowser = (() => { const o = {}; try { for (const k of ['claude', 'codex', 'gemini', 'copilot', 'grok']) { const v = localStorage.getItem('aib.ws.rlBrowser.' + k); if (v) o[k] = v; } } catch (e) { /* 讀不到:都用預設 */ } return o; })();
+  S.rlBrowser = (() => { const o = {}; try { const old = localStorage.getItem('aib.ws.rlBrowser') || ''; for (const k of ['claude', 'codex', 'gemini', 'copilot', 'grok']) { const v = localStorage.getItem('aib.ws.rlBrowser.' + k) || old; if (v) o[k] = v; } } catch (e) { /* 讀不到:都用預設 */ } return o; })();
   async function acuLoad(force) {
     const now = Date.now();
     if (!force && S.acuAt && now - S.acuAt < 60000) return;
@@ -1374,7 +1374,7 @@
       const btn = RELOG_NAME[k] ? relogHtml(k).replace('>重新登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>') : '<button type="button" class="k apic" data-add="1" title="開席 / 檢查">開席</button>';
       const lines = fresh.length ? fresh.map((r) => acuLine(r, nowS)).join('') : `<div class="acl st"><span class="acm">${S.acu ? '還沒有用量紀錄' : '讀取中…'}</span></div>`;
       const cur = rlBrowserNow(k);
-      const pick = `<select class="acsel" data-rlbrowser="${esc(k)}" title="重綁時用哪個瀏覽器開 ${esc(nm)} 登入頁" aria-label="${esc(nm)} 重綁用的瀏覽器"><option value="page"${cur === 'page' ? ' selected' : ''}>這個瀏覽器</option>${L.map((b) => `<option value="${esc(b.id)}"${cur === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
+      const pick = `<select class="acsel" data-rlbrowser="${esc(k)}" title="${RELOG_NAME[k] ? '重綁時用哪個瀏覽器開 ' + esc(nm) + ' 登入頁' : esc(nm) + ' 目前用「開席」登入,這個選擇先記著,等 ' + esc(nm) + ' 能從這裡重綁時就用它(Andy 21:3x 每家都要能選)'}" aria-label="${esc(nm)} 重綁用的瀏覽器"><option value="page"${cur === 'page' ? ' selected' : ''}>這個瀏覽器</option>${L.map((b) => `<option value="${esc(b.id)}"${cur === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
       const open = S.acuOpen[k] === true;
       // Andy 21:3x「整齊一致」:收合時固定兩格 5 小時 / 每週(只看共用額度),沒有就「—」;滿了紅、過期灰
       const slot = (w) => { const r = fresh.find((x) => x.window === w && x.tier === 'shared') || fresh.find((x) => x.window === w);
