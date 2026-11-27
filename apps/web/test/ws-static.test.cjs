@@ -2754,4 +2754,23 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   const th = ws.slice(ws.indexOf('function timeSavedHtml'), ws.indexOf('function timeSavedHtml') + 900);
   ok(th.indexOf('data-tsset="1"') > 0 && th.indexOf('data-tsset="1"') < th.indexOf('href="saved.html"'), 'reason: ts_settings_not_left_of_board');
   ok(ws.includes("wrap('ts', timeSavedHtml() + (S.tsSetOpen ? tsSet() : ''))") && !ws.includes("wrap('tier', tierHtml())"), 'reason: ts_and_tier_not_one_card');
+  // §A + §D 外掛資訊與主機優化鈕靜態與 VM 驗證
+  ok(ws.includes('data-plgdet=') && ws.includes('data-plgcopy=') && ws.includes("p.builtin === true"), 'reason: plg_info_missing');
+  ok(ws.includes('data-optopen="perf:temp"') && ws.includes('data-optopen="perf:mem"') && ws.includes('data-optopen="clean:disk"') && ws.includes('空間 7 天後才空出來') && ws.includes('data-opttrash="1"'), 'reason: host_opt_ui_missing');
+  ok(ws.includes("O.kind === 'perf' ? { items: ids } : { ids }"), 'reason: clean_apply_must_send_ids_only');
+  {
+    const sA = ws.indexOf('  const PLG_RUNS ='), eA = ws.indexOf('  const MKT_ERR =');
+    const boxP = {
+      S: { plg: { r: { state: 'ok', plugins: [
+        { name: 'third-ez2', version: '1.0.0', developer: 'Ez2', builtin: false, on: true, runs: 'ok', summary: 'test', platforms: ['macos'], permissions: ['unknown.perm'], homepage: 'https://example.com', updated: '2026-11-27' },
+        { name: 'perf-thermal', version: '0.1.0', developer: 'Ez2', builtin: true, on: false, runs: 'off', summary: 'perf' }
+      ] } }, plgDet: { 'third-ez2': true } },
+      hasAct: () => true, esc: (x) => String(x), askLang: () => 'zh-TW', render: () => 0, act: async () => ({}), fingerAct: async () => ({}), FP_SEE: 'see',
+    };
+    vm.createContext(boxP); vm.runInContext(ws.slice(sA, eA) + '\nthis.f = pluginsHtml;', boxP);
+    const hp = boxP.f('on'), hOff = boxP.f('off');
+    ok(hp.includes('third-ez2') && !hp.includes('third-ez2<span class="tag">內建</span>'), 'reason: A2_third_party_Ez2_must_not_get_builtin_badge');
+    ok(hp.includes('外掛說它需要') && hp.includes('未知') && hp.includes('data-plgcopy="https://example.com"') && !hp.includes('<a href="https://example.com"'), 'reason: plg_detail_perm_or_copy_link');
+    ok(hOff.includes('perf-thermal<span class="tag">內建</span>') && hOff.includes('之後開的行程不再降優先級') && !hOff.includes('已還原'), 'reason: perf_off_note_or_builtin_badge');
+  }
 }
