@@ -581,6 +581,7 @@
   const lOrder = () => S.lOrder || (S.lOrder = lsArr('aib.l.order', L_BLK_DEF));
   const lFoldMap = () => S.lFold || (S.lFold = lsObj('aib.l.fold'));
   const lFold = (id) => !!lFoldMap()[id];
+  const lMin = () => (S.lMin !== undefined ? !!S.lMin : (S.lMin = (() => { try { return localStorage.getItem('aib.l.min') === '1'; } catch (e) { return false; } })()));
   const fOrder = () => S.fOrder || (S.fOrder = lsArr('aib.f.order', F_BLK_DEF));
   const fFoldMap = () => S.fFold || (S.fFold = lsObj('aib.f.fold'));
   const fFold = (id) => !!fFoldMap()[id];
@@ -7830,8 +7831,8 @@
     const tabs = `<div class="mode"><button type="button" class="md ${S.mode === 'shared' ? 'on' : ''}" data-mode="shared">共同對話</button>${nt}${seat ? `<button type="button" class="md on">${logo(seat, 'sm')} @${esc(seatName(seat))}</button>` : ''}</div>`;
     el.innerHTML = `${pvBar()}${bootBar()}<div class="bar0"><div class="brandt">${esc(uiW('brand'))}</div>${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
-      ${typeof setHtml === 'function' ? setHtml() : ''}<div class="upper">
-        <div class="lcol"><div class="box lcolhd"><b>左欄</b><span class="evbhc"><button type="button" class="k sm2" data-lfoldall="1" title="全部收合">全收</button><button type="button" class="k sm2" data-lfoldall="0" title="全部展開">全開</button>${lHasCustom() ? '<button type="button" class="k sm2" data-lreset="1" title="恢復預設順序與展開狀態">回預設</button>' : ''}</span></div>${lOrder().map((id) => id === 'tree' ? `<div class="box${lFold('tree') ? ' fold' : ''} pt-${esc(projTab())}" data-lblk="tree">${treeHtml()}</div>` : `<div class="box host${lFold('host') ? ' fold' : ''}" data-lblk="host">${funcHtml()}</div>`).join('')}</div>
+      ${typeof setHtml === 'function' ? setHtml() : ''}<div class="upper${lMin() ? ' lmin' : ''}">
+        <div class="lcol"><button type="button" class="lcol-rail" data-lmin="0" title="展開左欄" aria-label="展開左欄"><span class="lcol-rico">▶</span><span class="lcol-rtxt">左欄</span></button><div class="lcol-body"><div class="box lcolhd"><b>左欄</b><span class="evbhc"><button type="button" class="k sm2" data-lfoldall="1" title="全部收合">全收</button><button type="button" class="k sm2" data-lfoldall="0" title="全部展開">全開</button>${lHasCustom() ? '<button type="button" class="k sm2" data-lreset="1" title="恢復預設順序與展開狀態">回預設</button>' : ''}<button type="button" class="k sm2" data-lmin="1" title="收起左欄">◀</button></span></div>${lOrder().map((id) => id === 'tree' ? `<div class="box${lFold('tree') ? ' fold' : ''} pt-${esc(projTab())}" data-lblk="tree">${treeHtml()}</div>` : `<div class="box host${lFold('host') ? ' fold' : ''}" data-lblk="host">${funcHtml()}</div>`).join('')}</div></div>
         ${S.add ? guideDim(addHtml()) : ''}<div class="box ctr">${S.q.trim() ? searchWin() : `<div class="ctrhd">${tabs}${catBar()}</div>${pp}${seat ? seatWin(seat) : S.mode === 'node' ? nodeWin() : S.mode === 'cat' ? catWin() : seatNowBox(P) + sharedWin()}`}</div>
         <div class="box">${slotsHtml()}</div>
       </div>`;
@@ -8125,6 +8126,7 @@
     const ff = x.closest('[data-ffold]'); if (ff) { const m = fFoldMap(), id = ff.dataset.ffold; m[id] = !m[id]; lSave(); return render(); }
     const lfa = x.closest('[data-lfoldall]'); if (lfa) { const f = lfa.dataset.lfoldall === '1', lm = lFoldMap(), fm = fFoldMap(); for (const id of L_BLK_DEF) lm[id] = f; for (const id of F_BLK_DEF) fm[id] = f; lSave(); return render(); }
     if (x.closest('[data-lreset]')) { S.lOrder = L_BLK_DEF.slice(); S.lFold = {}; S.fOrder = F_BLK_DEF.slice(); S.fFold = {}; try { localStorage.removeItem('aib.l.order'); localStorage.removeItem('aib.l.fold'); localStorage.removeItem('aib.f.order'); localStorage.removeItem('aib.f.fold'); } catch (e) {} return render(); }
+    const lm = x.closest('[data-lmin]'); if (lm) { S.lMin = lm.dataset.lmin === '1'; try { localStorage.setItem('aib.l.min', S.lMin ? '1' : '0'); } catch (e) {} const u = el.querySelector('.upper'); if (u) { u.classList.toggle('lmin', S.lMin); setTimeout(() => { guidePaintSoon(); }, 400); return; } return render(); }
     const evfa = x.closest('[data-evfoldall]'); if (evfa) { const f = evfa.dataset.evfoldall === '1', m = evFoldMap(); for (const id of EV_BLK_DEF) if (id !== 'dq' && id !== 'dm') m[id] = f; S.dqOpen = !f; S.dmOpen = !f; evSaveLayout(); return render(); }
     if (x.closest('[data-evreset]')) { S.evOrder = EV_BLK_DEF.slice(); S.evFold = {}; S.dqOpen = false; S.dmOpen = false; try { localStorage.removeItem('aib.ev.order'); localStorage.removeItem('aib.ev.fold'); } catch (e) {} return render(); }
     { const da = x.closest('[data-dqans]'); if (da) { S.dqAns = da.dataset.dqans || null; render(); if (S.dqAns) { const i = [...el.querySelectorAll('[data-ansfor]')].find((y) => y.dataset.ansfor === S.dqAns); if (i) i.focus(); } return; } }
