@@ -717,14 +717,18 @@
     if (typeof j.preview_name === 'string') S.pvName = j.preview_name.slice(0, 40);
     if (typeof j.preview_id === 'string') S.pvId = j.preview_id.slice(0, 64);
     pvSeeVersion(j);
+    const H = Array.isArray(j.preview_history) ? j.preview_history : Array.isArray(j.preview_swaps) ? j.preview_swaps : [];
+    const curRec = H.find((x) => x && x.to && S.pvVer && String(x.to) === String(S.pvVer)) || H[0];
+    if (curRec && curRec.at) S.pvVerAt = String(curRec.at);
     const U = j.preview_update;
     if (U && U.version) {
       S.pvNew = String(U.version).slice(0, 40);
+      S.pvNewVerAt = U.since ? String(U.since) : U.at ? String(U.at) : '';
       S.pvBehind = Number(U.behind) || 0;
       if (U.nag_secs > 0) S.pvNagSecs = Number(U.nag_secs);
       S.pvNewAt = U.since ? Date.parse(U.since) || Date.now() : S.pvNewAt || Date.now();
     } else {
-      S.pvNew = ''; S.pvBehind = 0; S.pvNewAt = 0;
+      S.pvNew = ''; S.pvNewVerAt = ''; S.pvBehind = 0; S.pvNewAt = 0;
     }
     return true;
   }
@@ -735,9 +739,11 @@
     if (!inPreview()) return '';
     const nag = pvNag(), bh = S.pvBehind > 0 ? `落後 ${S.pvBehind} 版 · ` : '';
     const curVer = S.pvVer || (S.version && (S.version.git_sha || S.version.version)) || '';
+    const curAt = S.pvVerAt ? ' · ' + evTime(S.pvVerAt) : '';
+    const newAt = S.pvNewVerAt ? ' · ' + evTime(S.pvNewVerAt) : '';
     const just = S.pvJust && Date.now() < S.pvJust.until ? `<span class="pvjust" role="status">已更新到新版 ${esc(S.pvJust.v.slice(0, 9))}${S.pvJust.sum ? ' · ' + esc(S.pvJust.sum) : ''}</span>` : '';
-    const upd = S.pvNew ? `<span class="pvnew">新版 ${esc(String(S.pvNew).slice(0, 12))}</span><button type="button" class="pvupd ${nag ? 'nag' : ''}" data-pvupd="1" title="套用新版 ${esc(S.pvNew)}">${nag ? esc(bh) + '套用新版' : '套用新版'}</button>` : '';
-    return `<div class="pvbar ${nag ? 'nag' : ''}" role="status"><span class="pvb-l">${just}</span><span class="pvb-c">預覽${S.pvName ? ' · ' + esc(S.pvName) : ''} · 非正式區${curVer ? ` · 目前 <code class="pvv">${esc(String(curVer).slice(0, 12))}</code>` : ''}</span><span class="pvb-r">${upd}</span></div>`;
+    const upd = S.pvNew ? `<span class="pvnew">新版 ${esc(String(S.pvNew).slice(0, 12))}${esc(newAt)}</span><button type="button" class="pvupd ${nag ? 'nag' : ''}" data-pvupd="1" title="套用新版 ${esc(S.pvNew)}">${nag ? esc(bh) + '套用新版' : '套用新版'}</button>` : '';
+    return `<div class="pvbar ${nag ? 'nag' : ''}" role="status"><span class="pvb-l">${just}</span><span class="pvb-c">預覽${S.pvName ? ' · ' + esc(S.pvName) : ''} · 非正式區${curVer ? ` · 目前 <code class="pvv">${esc(String(curVer).slice(0, 12))}${esc(curAt)}</code>` : ''}</span><span class="pvb-r">${upd}</span></div>`;
   };
   // c7(7b81e 11-20):預覽頁不送 preview_active。以前這裡在預覽裡每分鐘(有操作就)送一次,預覽自己的 aibd 一律拒
   // (preview_in_preview,403),Andy 的預覽紀錄每分鐘一筆被拒;這個訊號只有母體的清單用得上,改由 aibd 那邊接(a9136,N-pv-agree-drive 乙)。
