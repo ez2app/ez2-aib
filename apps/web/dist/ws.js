@@ -1320,7 +1320,8 @@
   const ACU_ENGINE = { claude: 'claude', codex: 'codex', gemini: 'agy', copilot: 'copilot', grok: 'grok' };
   const ACU_TIER = { shared: '', claude_gpt: 'Claude/GPT', fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet' };
   const ACU_WD = ['日', '一', '二', '三', '四', '五', '六'];
-  S.rlBrowser = (() => { try { return localStorage.getItem('aib.ws.rlBrowser') || ''; } catch (e) { return ''; } })();
+  // Andy 11-27 21:0x:每個 AI 各自指定重綁時開哪個瀏覽器(記在這個瀏覽器的 localStorage,一家一個鍵)
+  S.rlBrowser = (() => { const o = {}; try { for (const k of ['claude', 'codex', 'grok', 'copilot']) { const v = localStorage.getItem('aib.ws.rlBrowser.' + k); if (v) o[k] = v; } } catch (e) { /* 讀不到:都用預設 */ } return o; })();
   async function acuLoad(force) {
     const now = Date.now();
     if (!force && S.acuAt && now - S.acuAt < 60000) return;
@@ -1330,10 +1331,10 @@
     if (b && Array.isArray(b.browsers)) S.rlList = b.browsers.filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string');
     if (S.ftab === 'login') render();
   }
-  function rlBrowserNow() {
-    const L = S.rlList || [];
-    if (S.rlBrowser === 'page') return 'page';
-    if (S.rlBrowser && L.some((x) => x.id === S.rlBrowser)) return S.rlBrowser;
+  function rlBrowserNow(pv) {
+    const L = S.rlList || [], v = S.rlBrowser[pv];
+    if (v === 'page') return 'page';
+    if (v && L.some((x) => x.id === v)) return v;
     return L.some((x) => x.id === 'firefox') ? 'firefox' : 'page'; // 沒選過:有 Firefox 先用它(Andy 預設),沒有就用這個瀏覽器
   }
   function acuAgo(sec) { return sec < 60 ? '剛剛' : sec < 3600 ? Math.floor(sec / 60) + 'm 前' : Math.floor(sec / 3600) + 'h 前'; }
@@ -1361,20 +1362,21 @@
     const P = [['claude', 'Claude'], ['codex', 'Codex'], ['gemini', 'Gemini'], ['copilot', 'Copilot'], ['grok', 'Grok']];
     const used = new Set((S.seats || []).map((s) => String(s.provider || '').toLowerCase()));
     const rows = (S.acu && S.acu.rows) || [], nowS = Math.floor(Date.now() / 1000);
+    const L = S.rlList || [];
     const cards = P.map(([k, nm]) => {
       const mine = rows.filter((r) => r.engine === ACU_ENGINE[k]);
       const fresh = mine.filter((r) => r.tier === 'shared' || (r.observed_at && nowS - Date.parse(r.observed_at) / 1000 < 7 * 86400));
       fresh.sort((x, y) => (x.window === y.window ? 0 : x.window === '5h' ? -1 : 1) || ((x.tier === 'shared' ? 0 : 1) - (y.tier === 'shared' ? 0 : 1)));
-      const full = fresh.some((r) => typeof r.used_pct === 'number' && r.used_pct >= 100 && r.resets_at > nowS && nowS - Date.parse(r.observed_at) / 1000 <= 6 * 3600);
+      const full = fresh.some((r) => typeof r.used_pct === 'number' && r.used_pct >= 100 && !(r.resets_at && r.resets_at <= nowS) && nowS - Date.parse(r.observed_at) / 1000 <= 6 * 3600);
       const st = full ? '已達上限' : used.has(k) ? '使用中' : mine.length ? '已登入' : '未量到';
       const dot = full ? 'hr' : used.has(k) || mine.length ? 'hg' : '';
-      const btn = RELOG_NAME[k] ? relogHtml(k).replace('重新登入 ' + RELOG_NAME[k], '重綁') : '<button type="button" class="k apic" data-add="1">開席 / 檢查</button>';
+      const btn = RELOG_NAME[k] ? relogHtml(k).replace('>重新登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>') : '<button type="button" class="k apic" data-add="1">開席 / 檢查</button>';
       const lines = fresh.length ? fresh.map((r) => acuLine(r, nowS)).join('') : `<div class="acl st"><span class="acm">${S.acu ? '還沒有用量紀錄' : '讀取中…'}</span></div>`;
-      return `<div class="acc"><div class="ach"><span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span><span class="acbtn">${btn}</span></div>${lines}</div>`;
+      const cur = RELOG_NAME[k] ? rlBrowserNow(k) : '';
+      const pick = RELOG_NAME[k] ? `<select class="acsel" data-rlbrowser="${esc(k)}" title="重綁時用哪個瀏覽器開 ${esc(nm)} 登入頁" aria-label="${esc(nm)} 重綁用的瀏覽器"><option value="page"${cur === 'page' ? ' selected' : ''}>這個瀏覽器</option>${L.map((b) => `<option value="${esc(b.id)}"${cur === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>` : '';
+      return `<div class="acc"><div class="ach"><span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span><span class="acbtn">${pick}${btn}</span></div>${lines}</div>`;
     }).join('');
-    const L = S.rlList || [], cur = rlBrowserNow();
-    const pick = `<label class="acpick">重綁時用<select class="acsel" data-rlbrowser="1"><option value="page"${cur === 'page' ? ' selected' : ''}>這個瀏覽器</option>${L.map((b) => `<option value="${esc(b.id)}"${cur === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>開登入頁</label>`;
-    return `<div class="acwrap">${pick}${cards}</div><div class="apin">用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入</div>`;
+    return `<div class="acwrap">${cards}</div><div class="apin">用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入。每家右上角可選重綁時用哪個瀏覽器開</div>`;
   }
   function apiHtml() {
     const ST = { off: '未連接', on: '已連接', error: '連線出錯' };
@@ -1438,7 +1440,7 @@
     const plgCard = wrap('plg', pluginsHtml(sub));
     // Andy 11-27 21:0x:節省時間與省時續跑檔次合成一塊,檔次那段改叫「設定」(本週已省跟上面三格重複,拿掉)
     const tsSet = () => { const t = tierHtml(); return t ? t.replace('<div class="thh"><b>省時續跑檔次</b>', '<div class="thh tsset"><b>設定</b>').replace(/<span class="hv">本週已省 [^<]*<\/span>/, '') : ''; };
-    const extra = sub === 'on' ? wrap('ts', timeSavedHtml() + tsSet()) : '';
+    const extra = sub === 'on' ? wrap('ts', timeSavedHtml() + (S.tsSetOpen ? tsSet() : '')) : ''; // Andy 21:1x:「設定」鈕在看板左邊,按了才攤開檔次
     return tabs + (plgCard + apiCard + extra || '<div class="apin">這個分類目前沒有項目</div>');
   }
   // b4297 CARD-add-test-host r0(62fd9f9690):這台 ssh 設定裡的機器,哪些能拿來跑收據;加 / 收回都要指紋。只在 aibd 有 test_host_list 時畫
@@ -1471,7 +1473,7 @@
     if (hasAct('time_saved') !== true) return '';
     const T = S.ts;
     if (!T || (!T.r && !T.err)) { if (!T || !T.loading) setTimeout(tsLoad, 0); return '<div class="thh"><b>⏱ 節省時間</b><span class="hv">讀取中…</span></div>'; }
-    const head = '<div class="thh"><b>⏱ 節省時間</b><a class="k" href="saved.html" title="翻牌看板:今天、本週、本月、本年、至今">看板</a><button type="button" class="k" data-tsreload="1" title="重讀省時外掛的數字">重讀</button></div>';
+    const head = '<div class="thh"><b>⏱ 節省時間</b>' + (hasAct('skipstop_tier_get') === true ? `<button type="button" class="k${S.tsSetOpen ? ' g' : ''}" data-tsset="1" aria-expanded="${S.tsSetOpen ? 'true' : 'false'}" title="省時續跑檔次:嚴格 / 一般 / 快速">設定</button>` : '') + '<a class="k" href="saved.html" title="翻牌看板:今天、本週、本月、本年、至今">看板</a><button type="button" class="k" data-tsreload="1" title="重讀省時外掛的數字">重讀</button></div>';
     if (T.err) return head + `<div class="thr bad">${esc(T.err)}</div>`;
     const st = String(T.r.state || '');
     if (st !== 'ok') return head + `<div class="thr hv">${esc(TS_WHY[st] || '讀不到省時數字')}</div>`;
@@ -5483,7 +5485,7 @@
       const url = r && typeof r.url === 'string' && /^https:\/\/[a-z0-9.-]+\//.test(r.url) ? r.url : '';
       if (!url || !r.login_id) throw Object.assign(new Error('no_url'), { reason: 'no_url' });
       Object.assign(S.relog, { id: String(r.login_id), url, mode: r.mode === 'device' ? 'device' : 'paste', dcode: r.device_code ? String(r.device_code) : '', msg: '' });
-      const brw = rlBrowserNow(); let opened = false;
+      const brw = rlBrowserNow(pv); let opened = false;
       if (brw !== 'page') opened = !!(await act('provider_relogin_open', { login_id: String(r.login_id), url, browser: brw }).catch(() => null));
       if (!opened) { try { window.open(url, '_blank', 'noopener,noreferrer'); } catch (_) { /* 擋了就按上面的連結 */ } }
       render(); relogPoll(pv, S.relog.id, Date.now() + 610000);
@@ -8128,6 +8130,7 @@
     if (x.closest('[data-thopen]')) { thWantSet(true); if (!S.th || !S.th.list) await thLoad(); if (S.th) S.th.open = true; return render(); }
     { const ts = x.closest('[data-thsee]'); if (ts && S.th) { S.th.see = ts.dataset.thsee === '1'; return render(); } }
     { const ps = x.closest('[data-plgsee]'); if (ps) { S.plgSee = ps.dataset.plgsee === '1'; return render(); } }
+    if (x.closest('[data-tsset]')) { S.tsSetOpen = !S.tsSetOpen; return render(); }
     { const tz = x.closest('[data-tssee]'); if (tz) { S.tsSee = tz.dataset.tssee === '1'; return render(); } }
     if (x.closest('[data-thclose]')) { thWantSet(false); S.th = null; return render(); }
     if (x.closest('[data-tsreload]')) { S.ts = null; return tsLoad(); }
@@ -8821,7 +8824,7 @@
   }
   fileSig().then((f) => { if (!VER.files) VER.files = f; }).catch(() => {});
   document.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('[data-reload]')) location.reload(); });
-  document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.rlbrowser) { S.rlBrowser = t.value; try { localStorage.setItem('aib.ws.rlBrowser', t.value); } catch (_) { /* 存不了:這次有效 */ } } });
+  document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.rlbrowser) { const pv = t.dataset.rlbrowser; S.rlBrowser[pv] = t.value; try { localStorage.setItem('aib.ws.rlBrowser.' + pv, t.value); } catch (_) { /* 存不了:這次有效 */ } } });
   async function verCheck() {
     if (VER.busy || S.newVer || Date.now() - VER.at < 30000) return;
     VER.busy = true; VER.at = Date.now();

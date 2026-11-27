@@ -1852,3 +1852,4 @@ label.rvr{cursor:pointer}
 /* Andy 11-27 21:0x:節省時間卡裡的「設定」小標 */
 .fcard .thh.tsset{margin-top:10px;padding-top:8px;border-top:1px solid var(--line2)}
 .fcard .thh.tsset b{font-size:13px;color:var(--dim)}
+.ach .acsel{background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 4px;font:inherit;font-size:12px;max-width:110px}
