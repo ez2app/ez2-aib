@@ -2191,7 +2191,9 @@ mod tests {
         assert!(key_ok("codex", "sk-abcdefghijklmnopqrstuv"));
         assert!(!key_ok("codex", "sk-short"));
         assert!(!key_ok("codex", "sk-abcdefghijklmnopq rstuv"));
-        assert!(!key_ok("claude", "sk-ant-abcdefghijklmnopqrstuv"));
+        // a Claude key is taken since the apiKeyHelper slice; its own shape only
+        assert!(key_ok("claude", "sk-ant-abcdefghijklmnopqrstuv"));
+        assert!(!key_ok("claude", "sk-ant-short"));
         assert_eq!(last4("sk-abcdefghijklmnopqrstuv"), "stuv");
         // the key waits for its own ticket and ask, once, for five minutes
         let ask = ("codex".to_owned(), "A".to_owned(), "api_key".to_owned());
