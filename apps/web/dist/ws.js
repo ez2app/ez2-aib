@@ -1357,6 +1357,7 @@
     const cards = P.map(([k, nm]) => {
       const mine = rows.filter((r) => r.engine === ACU_ENGINE[k]);
       const fresh = mine.filter((r) => r.tier === 'shared' || (r.observed_at && nowS - Date.parse(r.observed_at) / 1000 < 7 * 86400));
+      fresh.sort((x, y) => (x.window === y.window ? 0 : x.window === '5h' ? -1 : 1) || ((x.tier === 'shared' ? 0 : 1) - (y.tier === 'shared' ? 0 : 1)));
       const full = fresh.some((r) => typeof r.used_pct === 'number' && r.used_pct >= 100 && r.resets_at > nowS && nowS - Date.parse(r.observed_at) / 1000 <= 6 * 3600);
       const st = full ? '已達上限' : used.has(k) ? '使用中' : mine.length ? '已登入' : '未量到';
       const dot = full ? 'hr' : used.has(k) || mine.length ? 'hg' : '';
