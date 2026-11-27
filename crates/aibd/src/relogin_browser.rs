@@ -249,7 +249,11 @@ mod tests {
     #[test]
     fn mac_opens_by_bundle_id() {
         let env = env_of(&[("HOME", "/Users/u")]);
-        let here = |p: &Path| p == Path::new("/Users/u/Applications/Firefox.app");
+        // built the way `find` builds it, so the test holds on Windows too (`\\` after a join)
+        let want = PathBuf::from("/Users/u")
+            .join("Applications")
+            .join("Firefox.app");
+        let here = move |p: &Path| p == want.as_path();
         let ff = &BROWSERS[0];
         let (prog, args) = command_of(ff, "https://claude.com/x", false, &env, &here).unwrap();
         assert_eq!(prog, PathBuf::from("/usr/bin/open"));
@@ -282,10 +286,11 @@ mod tests {
     #[test]
     fn the_list_is_what_is_here() {
         let env = env_of(&[]);
-        let here = |p: &Path| {
-            p == Path::new("/Applications/Google Chrome.app")
-                || p == Path::new("/Applications/Firefox.app")
-        };
+        let (c, f) = (
+            PathBuf::from("/Applications").join("Google Chrome.app"),
+            PathBuf::from("/Applications").join("Firefox.app"),
+        );
+        let here = move |p: &Path| p == c.as_path() || p == f.as_path();
         let ids: Vec<String> = found(false, &env, &here)
             .iter()
             .map(|v| v["id"].as_str().unwrap().to_owned())
