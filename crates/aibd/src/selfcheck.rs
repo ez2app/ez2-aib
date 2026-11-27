@@ -532,6 +532,18 @@ pub fn pairing_row(env_value: Option<&str>, windows: bool) -> Row {
     row
 }
 
+/// web-live (3e53b PRE-READ-web-live r1): a dev build that reads page files from a folder says
+/// so here; a normal build says off. Only a row when the build has the feature.
+pub fn web_live_row(on: bool) -> Option<Row> {
+    on.then(|| {
+        Row::new(
+            "web_live",
+            Status::Unverified,
+            "DEV build: page files may be read from a folder (AIBD_WEB_LIVE or <data>/web-live); anything that can write that folder changes the built-in page; never ship this build",
+        )
+    })
+}
+
 /// 1 when any row failed, else 0.
 pub fn exit_code(rows: &[Row]) -> u8 {
     u8::from(rows.iter().any(|r| matches!(r.status, Status::Failed(_))))
@@ -920,5 +932,19 @@ mod tests {
             status_of(&rows(cfg(), &l, &K, "linux", nw(), None), "sigchld"),
             "ok"
         );
+    }
+}
+
+#[cfg(test)]
+mod web_live_row_tests {
+    /// web-live: only a dev build has the row, named so the release smoke finds it (knife WL3).
+    #[test]
+    fn web_live_row_only_in_a_dev_build() {
+        assert!(super::web_live_row(false).is_none());
+        let r = super::web_live_row(true).expect("a dev build has the row");
+        assert_eq!(r.name, "web_live");
+        assert!(super::render_json(&[r])
+            .to_string()
+            .contains("\"web_live\""));
     }
 }

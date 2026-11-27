@@ -228,6 +228,9 @@ async fn health() -> Json<serde_json::Value> {
         "instance_id": p.map(|p| p.instance_id.as_str()),
         // S107-userhtml: who serves `/` (user folder / built-in / none)
         "web_source": web_source,
+        // web-live (3e53b PRE-READ-web-live r1): a dev build; the release run refuses `true`
+        "web_live": crate::static_files::WEB_LIVE,
+        "web_live_dir": web_live_dir(),
     }))
 }
 
@@ -359,5 +362,17 @@ mod tests {
         })
         .unwrap();
         assert_eq!(p.instance_id, "abababababababab");
+    }
+}
+
+/// web-live: the folder page files are read from now (`None` outside a `web-live` build).
+fn web_live_dir() -> Option<String> {
+    #[cfg(feature = "web-live")]
+    {
+        crate::static_files::live_root().map(|d| d.display().to_string())
+    }
+    #[cfg(not(feature = "web-live"))]
+    {
+        None
     }
 }

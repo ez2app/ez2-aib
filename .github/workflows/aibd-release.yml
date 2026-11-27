@@ -141,6 +141,11 @@ jobs:
           echo "--version: $out"
           [ "$out" = "aibd $VERSION $PLAT" ] || { echo "::error::--version printed '$out', want exactly 'aibd $VERSION $PLAT'"; exit 1; }
           if "$bin" selfcheck; then echo "selfcheck rc 0"; else rc=$?; echo "::error::$NAME selfcheck exited $rc"; exit 1; fi
+          # web-live (3e53b PRE-READ-web-live r1): the dev feature must not be in a package, however it got
+          # there (--features, --all-features, a dependency); the build itself says so in selfcheck
+          sc=$("$bin" selfcheck --json) || true
+          if printf '%s' "$sc" | grep -q '"web_live"'; then echo "::error::$NAME is a web-live DEV build (reads page files from a folder); not shipped"; exit 1; fi
+          echo "web_live: off"
       - name: API smoke (health / metrics / events, token, Host guard)
         shell: bash
         run: |

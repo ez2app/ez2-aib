@@ -357,6 +357,12 @@ pub async fn run(
     tracing::info!(lineage = %lineage.status(), "lineage self-check");
     // S107-userhtml: pages in <data dir>/web are served before the built-in ones
     crate::static_files::set_user_dir(dirs.data_dir().join("web"));
+    // web-live (3e53b PRE-READ-web-live r1): a dev build says so at start
+    #[cfg(feature = "web-live")]
+    tracing::warn!(
+        dir = ?crate::static_files::live_root(),
+        "web-live DEV build: page files may be read from a folder; never ship this build"
+    );
     crate::workspace::set_data_dir(dirs.data_dir());
     let sessions_dir = dirs.data_dir().join("sessions");
     platform::create_private_dir(&sessions_dir)?;

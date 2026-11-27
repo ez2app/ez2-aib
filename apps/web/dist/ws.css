@@ -1808,3 +1808,5 @@ label.rvr{cursor:pointer}
 .cthist,.pkbox,.anndlg,.ghdd,.tip,.tip::before{background:var(--panel)}
 .heatr{background:var(--card);border-color:var(--line)}
 .heatr .hbar{background:var(--line2)}
+
+.wlbar{font-size:11px;line-height:18px;text-align:center;letter-spacing:.04em;background:repeating-linear-gradient(135deg,rgba(240,190,70,.16) 0 8px,transparent 8px 16px);color:var(--dim);border-bottom:1px solid var(--line2)}

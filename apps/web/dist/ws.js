@@ -762,6 +762,7 @@
     if (!j || j.preview !== true) return false;
     S.pvZone = true;
     if (typeof j.preview_name === 'string') S.pvName = j.preview_name.slice(0, 40);
+    S.webLive = j.web_live === true ? String(j.web_live_dir || '') : null;
     if (typeof j.preview_id === 'string') S.pvId = j.preview_id.slice(0, 64);
     pvSeeVersion(j);
     const H = Array.isArray(j.preview_history) ? j.preview_history : Array.isArray(j.preview_swaps) ? j.preview_swaps : [];
@@ -782,7 +783,10 @@
   // 開著的預覽頁每 30 秒看一次預覽版本(背景讀取,不算真人操作)
   setInterval(async () => { if (!inPreview()) return; try { const r = await fetch('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); if (r.ok && pvApplyHealth(await r.json())) render(); } catch (e) { /* 下一輪再看 */ } }, 30000);
   const pvNag = () => !!(S.pvNew && S.pvNewAt && Date.now() - S.pvNewAt >= (S.pvNagSecs || 1800) * 1000);
-  const pvBar = () => {
+  // web-live(3e53b PRE-READ-web-live r1 第 4 條):開發版讀資料夾頁面檔時,頂端一條細提示
+  const wlBar = () => (S.webLive == null ? '' : `<div class="wlbar" role="status" title="${esc(S.webLive || '')}">開發即時頁 · 頁面檔從資料夾讀(改完 F5 就看到)· 這個版本不能發</div>`);
+  const pvBar = () => wlBar() + pvBar0();
+  const pvBar0 = () => {
     if (!inPreview()) return '';
     const nag = pvNag(), bh = S.pvBehind > 0 ? `落後 ${S.pvBehind} 版 · ` : '';
     const curVer = S.pvVer || (S.version && (S.version.git_sha || S.version.version)) || '';

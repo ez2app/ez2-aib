@@ -318,22 +318,52 @@ fn etag_matches(h: &HeaderMap, hash: &str) -> bool {
         })
 }
 
-/// web-live: `AIBD_WEB_LIVE/<rel>` (a plain file whose real path stays inside that folder) and its
-/// sha256 hex; `None` falls back to the built-in bytes.
+/// web-live (3e53b PRE-READ-web-live r1): `true` only in a build with the dev feature `web-live`;
+/// `GET /api/v1/health` reports it and the release run refuses a package that says `true`.
+pub const WEB_LIVE: bool = cfg!(feature = "web-live");
+
+/// web-live: the folder the page files are read from, decided at run time only: the variable
+/// `AIBD_WEB_LIVE`, else the one line in `<data dir>/web-live` (a preview starts with a cleared
+/// environment). The folder itself must not be a link.
+#[cfg(feature = "web-live")]
+pub fn live_root() -> Option<std::path::PathBuf> {
+    let dir: std::path::PathBuf = match std::env::var_os("AIBD_WEB_LIVE") {
+        Some(v) if !v.is_empty() => v.into(),
+        _ => {
+            let data = USER_DIR.get()?.parent()?.join("web-live");
+            let line = std::fs::read_to_string(data).ok()?;
+            let line = line.trim();
+            if line.is_empty() {
+                return None;
+            }
+            line.into()
+        }
+    };
+    if std::fs::symlink_metadata(&dir)
+        .ok()?
+        .file_type()
+        .is_symlink()
+    {
+        return None;
+    }
+    std::fs::canonicalize(dir).ok()
+}
+
+/// web-live: `<live root>/<rel>` (a plain file whose real path stays inside the folder, both
+/// sides canonicalized) and its sha256 hex; `None` falls back to the built-in bytes.
 #[cfg(feature = "web-live")]
 fn live_file(rel: &str) -> Option<(Vec<u8>, String)> {
     use sha2::{Digest, Sha256};
-    // the run-time variable, else the folder named when this preview was built (a preview is
-    // started with a cleared environment, so the build carries the path)
-    let dir = std::env::var_os("AIBD_WEB_LIVE")
-        .or_else(|| option_env!("AIBD_WEB_LIVE").map(Into::into))?;
-    let root = std::fs::canonicalize(dir).ok()?;
+    let root = live_root()?;
     let f = std::fs::canonicalize(root.join(rel)).ok()?;
     if !f.starts_with(&root) || !std::fs::metadata(&f).ok()?.is_file() {
         return None;
     }
     let body = std::fs::read(&f).ok()?;
-    let tag = Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let tag = Sha256::digest(&body)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
     Some((body, tag))
 }
 
@@ -385,7 +415,11 @@ pub fn serve(assets: &[Asset], method: &Method, path: &str, h: &HeaderMap) -> Re
                 .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
         }
         let len = body.len();
-        let body = if method == Method::HEAD { Body::empty() } else { Body::from(body) };
+        let body = if method == Method::HEAD {
+            Body::empty()
+        } else {
+            Body::from(body)
+        };
         return out
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, a.content_type)
@@ -574,5 +608,16 @@ mod user_tests {
         std::fs::write(root.join("real.html"), "in").unwrap();
         std::os::unix::fs::symlink(root.join("real.html"), root.join("alias.html")).unwrap();
         assert_eq!(get(&root, "/alias.html").unwrap().2, b"in");
+    }
+}
+
+/// web-live (3e53b PRE-READ-web-live r1): the dev build says it is one; the knife WL2 hard-codes
+/// the constant to `false` and this goes red (run with `--features web-live`).
+#[cfg(all(test, feature = "web-live"))]
+mod web_live_tests {
+    #[test]
+    fn web_live_build_says_so() {
+        assert!(super::WEB_LIVE);
+        assert!(crate::selfcheck::web_live_row(super::WEB_LIVE).is_some());
     }
 }
