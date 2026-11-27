@@ -63,6 +63,9 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 # path is `404 web_not_built`.
 default = ["web"]
 web = []
+# web-live (ebab8 11-27): preview builds read the page files from AIBD_WEB_LIVE at each request
+# (same paths and headers as the embedded table); never in a release build.
+web-live = ["web"]
 
 [build-dependencies]
 sha2 = "0.10.9"

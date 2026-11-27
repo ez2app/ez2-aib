@@ -318,6 +318,25 @@ fn etag_matches(h: &HeaderMap, hash: &str) -> bool {
         })
 }
 
+/// web-live: `AIBD_WEB_LIVE/<rel>` (a plain file whose real path stays inside that folder) and its
+/// sha256 hex; `None` falls back to the built-in bytes.
+#[cfg(feature = "web-live")]
+fn live_file(rel: &str) -> Option<(Vec<u8>, String)> {
+    use sha2::{Digest, Sha256};
+    // the run-time variable, else the folder named when this preview was built (a preview is
+    // started with a cleared environment, so the build carries the path)
+    let dir = std::env::var_os("AIBD_WEB_LIVE")
+        .or_else(|| option_env!("AIBD_WEB_LIVE").map(Into::into))?;
+    let root = std::fs::canonicalize(dir).ok()?;
+    let f = std::fs::canonicalize(root.join(rel)).ok()?;
+    if !f.starts_with(&root) || !std::fs::metadata(&f).ok()?.is_file() {
+        return None;
+    }
+    let body = std::fs::read(&f).ok()?;
+    let tag = Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect::<String>();
+    Some((body, tag))
+}
+
 /// Serve `path` from `assets` (tests pass their own table).
 pub fn serve(assets: &[Asset], method: &Method, path: &str, h: &HeaderMap) -> Response {
     if method != Method::GET && method != Method::HEAD {
@@ -343,6 +362,37 @@ pub fn serve(assets: &[Asset], method: &Method, path: &str, h: &HeaderMap) -> Re
     };
     let is_html = a.content_type.starts_with("text/html");
     let hashed = a.path.starts_with("assets/");
+    // web-live (ebab8 11-27, preview builds only; never in a release build: the feature is off by
+    // default): the same path, same headers, but the bytes read from `AIBD_WEB_LIVE/<path>` at
+    // each request, so a page edit shows on reload. Only a file the table already has; no new path.
+    #[cfg(feature = "web-live")]
+    if let Some((body, tag)) = live_file(a.path).filter(|_| !hashed) {
+        let mut out = Response::builder()
+            .header(header::VARY, "Accept-Encoding")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::REFERRER_POLICY, "no-referrer")
+            .header(header::CACHE_CONTROL, "no-cache")
+            .header(header::ETAG, etag_of(&tag, None));
+        if is_html {
+            out = out
+                .header(header::CONTENT_SECURITY_POLICY, PAGE_CSP)
+                .header(header::X_FRAME_OPTIONS, "DENY");
+        }
+        if etag_matches(h, &tag) {
+            return out
+                .status(StatusCode::NOT_MODIFIED)
+                .body(Body::empty())
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+        }
+        let len = body.len();
+        let body = if method == Method::HEAD { Body::empty() } else { Body::from(body) };
+        return out
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, a.content_type)
+            .header(header::CONTENT_LENGTH, len)
+            .body(body)
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
     let (body, coding) = match (a.br, a.gz) {
         (Some(b), _) if accepts(h, "br") => (b, Some("br")),
         (_, Some(g)) if accepts(h, "gzip") => (g, Some("gzip")),
