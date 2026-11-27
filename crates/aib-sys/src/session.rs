@@ -248,6 +248,11 @@ impl SessionTree {
         Ok(self.child.try_wait()?.and_then(|s| s.code()))
     }
 
+    /// R2 (perf-thermal): the whole session below normal priority, or back (through the Job).
+    pub fn set_low(&self, low: bool) -> Result<(), SysError> {
+        self.job.set_low(low)
+    }
+
     /// Who is in the Job now (pid + creation time each).
     pub fn members(&self) -> Result<Vec<Member>, SysError> {
         self.job.members()

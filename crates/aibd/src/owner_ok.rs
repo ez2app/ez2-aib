@@ -115,7 +115,8 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 27] = [
+pub const ACTIONS: [(&str, &str); 28] = [
+    (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
     (crate::repos::OP_OPEN, "開能改程式的席(帶倉)"),
     (crate::send_back::OP_SEND_BACK, "送回倉"),
@@ -295,6 +296,12 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             ),
         },
         crate::persona_edit::OP_SET => crate::persona_edit::plain(&v)?,
+        // perf-thermal: how many of aibd's own running sessions; the seats are on the window's
+        // object line (resource)
+        crate::perf_page::OP_APPLY => format!(
+            "降低 {} 個 AIB 自己開的 AI 程式的優先級(只降、不關、不殺)",
+            n("n")?
+        ),
         crate::send_back::OP_SEND_BACK => format!(
             "把席 {} 的 {} 個提交、{} 個檔送回 {}",
             seat_code(&v)?,
@@ -531,6 +538,8 @@ pub const WIRED: &[&str] = &[
     // a seat's proposal written back to its persona card (S2-2 part 2; DECISION 第十六節 short
     // window: name, lines added / removed, matching code — the whole text on the page card)
     crate::persona_propose::OP_WRITE_BACK,
+    // perf-thermal: lowering aibd's own running sessions (DESIGN-plugins-perf-clean r1 §B)
+    crate::perf_page::OP_APPLY,
 ];
 
 /// How long a ticket lives: the owner answers and the page resends within it.

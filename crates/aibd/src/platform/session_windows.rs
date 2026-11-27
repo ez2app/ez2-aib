@@ -163,6 +163,17 @@ impl Running for WinSession {
         self.0.pid()
     }
 
+    /// The session's Job: the held handle is the identity (3e53b PRE-READ r1 B1).
+    fn set_low(&mut self, low: bool) -> Result<super::session::Lowered, &'static str> {
+        self.0
+            .set_low(low)
+            .map(|()| super::session::Lowered {
+                done: 1,
+                skipped: 0,
+            })
+            .map_err(|_| "job_refused")
+    }
+
     /// The root's stdout / stderr pipes (1ced7 Windows run 11-15: without this
     /// the default `None` left every session's output empty on Windows).
     fn take_input(&mut self) -> Option<super::session::Input> {
