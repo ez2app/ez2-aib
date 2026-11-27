@@ -1436,7 +1436,9 @@
     const apiList = CONNECTORS.filter((c) => sub === 'on' ? c.state === 'on' : c.state !== 'on');
     const apiCard = apiList.length ? `<div class="fcard"><div class="thh"><b>串接 API 外掛</b></div>${apiList.map((c) => `<div class="hrow api"><span class="hd ${c.state === 'on' ? 'hg' : ''}"></span><span class="hn" title="${esc(c.what)}">${esc(c.name)}<i class="aw">${esc(c.what)}</i></span><span class="hv">${c.state === 'on' ? '已連接' : '未連接'}</span><button type="button" class="k apic" disabled title="還沒接上">連接</button></div>`).join('')}</div>` : '';
     const plgCard = wrap('plg', pluginsHtml(sub));
-    const extra = sub === 'on' ? wrap('ts', timeSavedHtml()) + wrap('tier', tierHtml()) : '';
+    // Andy 11-27 21:0x:節省時間與省時續跑檔次合成一塊,檔次那段改叫「設定」(本週已省跟上面三格重複,拿掉)
+    const tsSet = () => { const t = tierHtml(); return t ? t.replace('<div class="thh"><b>省時續跑檔次</b>', '<div class="thh tsset"><b>設定</b>').replace(/<span class="hv">本週已省 [^<]*<\/span>/, '') : ''; };
+    const extra = sub === 'on' ? wrap('ts', timeSavedHtml() + tsSet()) : '';
     return tabs + (plgCard + apiCard + extra || '<div class="apin">這個分類目前沒有項目</div>');
   }
   // b4297 CARD-add-test-host r0(62fd9f9690):這台 ssh 設定裡的機器,哪些能拿來跑收據;加 / 收回都要指紋。只在 aibd 有 test_host_list 時畫

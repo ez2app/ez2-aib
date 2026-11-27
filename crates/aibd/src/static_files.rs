@@ -409,7 +409,7 @@ pub fn serve(assets: &[Asset], method: &Method, path: &str, h: &HeaderMap) -> Re
             .header(header::ETAG, etag_of(&tag, None));
         if is_html {
             out = out
-                .header(header::CONTENT_SECURITY_POLICY, PAGE_CSP)
+                .header(header::CONTENT_SECURITY_POLICY, self::PAGE_CSP)
                 .header(header::X_FRAME_OPTIONS, "DENY");
         }
         if etag_matches(h, &tag) {
@@ -419,10 +419,11 @@ pub fn serve(assets: &[Asset], method: &Method, path: &str, h: &HeaderMap) -> Re
                 .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
         }
         let len = body.len();
-        let body = if method == Method::HEAD {
-            Body::empty()
-        } else {
+        // written apart from the built-in path's lines so each knife anchor stays unique there
+        let body = if method != Method::HEAD {
             Body::from(body)
+        } else {
+            Body::empty()
         };
         return out
             .status(StatusCode::OK)
