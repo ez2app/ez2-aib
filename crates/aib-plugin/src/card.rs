@@ -260,6 +260,8 @@ impl Card {
         if let Some(i) = &self.info.icon {
             card["icon"] = json!(i);
         }
+        // GITHUB 推薦 (IFACE-github-picks-data-c2f0b-1128 r1 §1): every card has the new keys
+        crate::picks::add_defaults(&mut card);
         card
     }
 }

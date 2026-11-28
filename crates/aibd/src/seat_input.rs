@@ -175,6 +175,9 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::skills_page::VERSION_REVERT,
     crate::skills_page::VERSION_DELETE,
     crate::item_icons::APPROVE,
+    crate::picks_page::LIST,
+    crate::picks_page::RATE,
+    crate::picks_page::TAG,
     crate::perf_page::PLAN,
     crate::perf_page::APPLY,
 ];
@@ -926,6 +929,21 @@ pub async fn act(
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return crate::item_icons::page_act(st, body, by).await;
+        }
+        // GITHUB 推薦 (DECISION-github-picks-ebab8-1128 r2: an AI seat neither rates nor tags;
+        // IFACE-github-picks-data-c2f0b-1128 r1 §3): the built-in page in this pairing only
+        Some(crate::picks_page::LIST | crate::picks_page::RATE | crate::picks_page::TAG) => {
+            let picks_from_user_page = held_as_user_page(&page).await;
+            if picks_from_user_page || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "not_builtin_page",
+                    "ratings and tags are set from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            let k = kind.as_deref().unwrap_or_default();
+            return crate::picks_page::page_act(st, k, body, by).await;
         }
         // 外掛「效能與溫度」(DESIGN-plugins-perf-clean-ebab8-1127 r1 §B; 3e53b PRE-READ r1 共通):
         // the built-in page in this pairing only, as provider_relogin; perf_apply then needs the
