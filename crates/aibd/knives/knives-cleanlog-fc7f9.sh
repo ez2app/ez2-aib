@@ -144,10 +144,12 @@ k ', idle_2h: '\''閒置超過 2 小時'\'', red_48h: '\''紅收據留滿 48 小
 # AGY2 Antigravity 沒寫是 Google 的
 k 'grok: '\''xAI'\'', agy: '\''Google'\'' };' 'grok: '\''xAI'\'' };'
 # LOD1 量測中寫成別的
-k 'let v = '\''量測中'\'';' 'let v = '\'''\'';'
+k 'let v = '\''量測中'\'', tt = '\'''\'';' 'let v = '\'''\'', tt = '\'''\'';'
 # LOD2 程式名不跳脫
 k '<span class="hn">CPU 負載</span><span class="hv">${esc(v)}</span>' '<span class="hn">CPU 負載</span><span class="hv">${v}</span>'
 # LOD3 舊 aibd 也出列
 k 'if (H && '\''load'\'' in H) {' 'if (H) {'
 # LOD4 沒有最吃的程式
-k 'if (t) v += ` · 最吃' 'if (false) v += ` · 最吃'
+k 'if (t) { const pc = num(t.pct)' 'if (false) { const pc = num(t.pct)'
+# LOD5 沒說百分比是占整台
+k 'if (pc != null) tt = pc + '\''% 是占整台 CPU'\''; }' '}'
