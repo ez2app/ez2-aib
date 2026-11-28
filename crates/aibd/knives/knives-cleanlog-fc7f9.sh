@@ -902,6 +902,17 @@ kc '.pp .ppi:not(:hover):not(:focus-within){width:30px;height:30px;box-sizing:bo
 kc '.pp .ppi .lg.bn{border-color:transparent}' '.pp .ppi .lg.bn{}'
 # LGB5 小號 codex 又放大(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
 kc '.lg.sm .lgi-codex{padding:0}' '.lg.sm .lgi-codex{width:150%;height:150%}'
+# Andy 11-29 06:53:全收 / 全開 / 回預設 四語,六顆鈕讀字典
+# FB1 繁中「全收」字錯
+k 'fold_all: '\''全收'\'', open_all: '\''全開'\'', reset_lay: '\''回預設'\'',' 'fold_all: '\''收'\'', open_all: '\''全開'\'', reset_lay: '\''回預設'\'','
+# FB2 英文三顆鈕沒譯
+k 'fold_all: '\''Collapse all'\'', open_all: '\''Expand all'\'', reset_lay: '\''Reset'\'',' 'fold_all: '\''全收'\'', open_all: '\''Expand all'\'', reset_lay: '\''Reset'\'','
+# FB3 韓文少了滑過提示
+k 'reset_lay_t: '\''기본 순서와 펼침 상태로 되돌리기'\'',' 'reset_lay_t: '\'''\'','
+# FB4 左欄的全收鈕寫死中文
+k 'data-lfoldall="1" title="${esc(uiW('\''fold_all_t'\''))}">${esc(uiW('\''fold_all'\''))}</button>' 'data-lfoldall="1" title="全部收合">全收</button>'
+# FB5 事件欄的回預設鈕寫死中文
+k 'data-evreset="1" title="'\'' + esc(uiW('\''reset_lay_t'\'')) + '\''">'\'' + esc(uiW('\''reset_lay'\'')) + '\''</button>'\''' 'data-evreset="1" title="恢復預設順序與展開狀態">回預設</button>'\'''
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
