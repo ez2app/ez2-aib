@@ -644,7 +644,6 @@ mod tests {
         }
     }
 
-    #[test]
     /// 3e53b REVIEW-copilotnode r7 L1: the policy's writing checks now even with a yes kept,
     /// and keeps its own answer for the looks after; a no it gets replaces the kept yes.
     #[test]

@@ -552,6 +552,8 @@ thread_local! {
 /// `f` with every signature it checks on this thread made now, never a kept answer (3e53b
 /// REVIEW-copilotnode r7 L1: the policy's writing, the one check of revocation; a kept yes is
 /// keyed by metadata the same account can put back). The answers are kept for the looks after.
+/// This thread only (3e53b r8 N1): a look `f` hands to another thread checks from what is kept,
+/// so the policy's looks stay on the thread that calls this (today one `spawn_blocking`).
 pub fn writing<T>(f: impl FnOnce() -> T) -> T {
     struct Back(bool);
     impl Drop for Back {
