@@ -19,8 +19,9 @@
 //! - **S10** after all of it, the book's accounts and the brands' order are what the fixture wrote
 //!   (only `seat_order` / `seats` move).
 //!
-//! No real account is used and no provider is reached: the book is fake, and the seats' sessions
-//! are stopped as soon as they are made.
+//! No real account is used: the book is fake, and the seats' sessions are stopped as soon as they
+//! are made. Opening a claude / codex seat does start that program if it is on the system PATH,
+//! with no login and no account (every home is the run's own; 3e53b N1).
 //!
 //! Exit: 0 every check passed; 1 a check failed; 2 usage or a broken environment.
 

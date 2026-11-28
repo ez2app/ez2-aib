@@ -26,6 +26,7 @@
 
 pub mod daemon;
 pub mod host;
+pub mod w6;
 
 use serde_json::Value;
 
