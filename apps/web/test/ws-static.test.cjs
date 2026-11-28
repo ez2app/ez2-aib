@@ -374,7 +374,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     px.S.version.capabilities.providers[0].login_check = undefined; const r2 = px.P();
     ok(a > 0 && r1[0].why === '可能其實登入著:這台的 AIB 只看得到它的登入檔,認不出來' && r1[0].nl === false && r1[0].fo === true && r1[1].fo === true && r2[0].why === '這台還沒登入' && r2[0].nl === true && r2[0].fo === false, 'reason: agy_file_only_not_told_to_login ' + JSON.stringify([r1[0], r2[0]]));
     // 3e53b 20:36:登入鈕降成次要、別拿掉(真的沒登入的人還要用)
-    ok(ws.includes(`p.fo && RELOG_NAME[p.key] ? '。<small class="anfo">真的沒登入的話:</small>' + addLoginCard(p.key) :`) && ws.includes('providers().some((p) => p.key === pv && (p.nl || p.fo))));'), 'reason: agy_file_only_keeps_login_secondary');
+    ok(ws.includes(`p.fo && RELOG_NAME[p.key] ? '。<small class="anfo">如果你確定沒登入過,按這裡登入:</small>' + addLoginCard(p.key) :`) && ws.includes('providers().some((p) => p.key === pv && (p.nl || p.fo))));'), 'reason: agy_file_only_keeps_login_secondary');
     ok(/\.anop \.anfo\+\.anlc \.k,\.anop \.anfo\+\.anlc button\{font-size:12px;min-height:44px;opacity:\.85\}/.test(read('apps/web/dist/ws.css')), 'reason: agy_file_only_login_small');
   }
   ok(/nl: !!\(p && !p\.open && p\.reason === 'not_logged_in'\)/.test(ws) && /\$\{p\.nl && RELOG_NAME\[p\.key\] \? '。' \+ addLoginCard\(p\.key\) :/.test(ws) && /PV\.filter\(\(p\) => \(p\.nl \|\| A\.needLogin === p\.key\) && RELOG_NAME\[p\.key\]\)\.map\(\(p\) => `<div class="apn anl">這台的 \$\{esc\(p\.name\)\} 還沒登入。\$\{addLoginCard\(p\.key\)\}<\/div>`\)/.test(ws) && /const addLoginCard = \(k\) => `<span class="anlc">\$\{relogHtml\(k\)\}<\/span>`;/.test(ws), 'reason: win_login_card_in_add_dialog');
