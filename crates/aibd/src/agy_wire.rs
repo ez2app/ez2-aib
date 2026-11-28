@@ -244,22 +244,49 @@ pub fn no_mcp(listed: &str) -> Result<(), String> {
     }
 }
 
-/// What `agy plugin list --json` printed: an array where no plugin is on.
+/// At most this many plugin names are listed in a refusal.
+pub const PLUGIN_NAMES_MAX: usize = 8;
+
+/// A plugin's name as a refusal may list it: 1-64 ASCII letters, digits and `. _ -` (agy keys a
+/// plugin by its folder's name); any other name is counted and not shown.
+fn plugin_name(p: &Value) -> Option<&str> {
+    p.get("name").and_then(Value::as_str).filter(|n| {
+        (1..=64).contains(&n.len())
+            && n.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    })
+}
+
+/// What `agy plugin list --json` printed: an array where no plugin is on. agy has no switch
+/// that turns plugins off for one run (its own documentation: whether a plugin is on is kept
+/// in the user's `config.json`, changed by its settings page or `agy plugin disable`), so a
+/// seat is refused and the refusal names them, at most [`PLUGIN_NAMES_MAX`], for the person to
+/// turn off themselves (3e53b 11-29 05:40; aibd changes nothing of the user's set-up).
 pub fn no_plugins(listed: &str) -> Result<(), String> {
     let v: Value = serde_json::from_str(listed.trim())
         .map_err(|_| "its plugin listing could not be read".to_owned())?;
     let a = v.as_array().ok_or("its plugin listing is not a list")?;
-    let on = a
+    let on: Vec<&Value> = a
         .iter()
         .filter(|p| p.get("enabled").and_then(Value::as_bool) != Some(false))
-        .count();
-    if on == 0 {
-        Ok(())
-    } else {
-        Err(format!(
-            "agy would load {on} plugin(s) of the user's own; turn them off for agy first"
-        ))
+        .collect();
+    if on.is_empty() {
+        return Ok(());
     }
+    let names: Vec<&str> = on
+        .iter()
+        .filter_map(|p| plugin_name(p))
+        .take(PLUGIN_NAMES_MAX)
+        .collect();
+    let n = on.len();
+    Err(if names.is_empty() {
+        format!("agy would load {n} plugin(s) of the user's own; turn them off for agy first")
+    } else {
+        format!(
+            "agy would load {n} plugin(s) of the user's own: {}; turn them off for agy first (agy plugin disable <name>)",
+            names.join(", ")
+        )
+    })
 }
 
 #[derive(Default)]
@@ -589,5 +616,38 @@ mod tests {
         assert!(no_plugins(r#"[{"name":"x","enabled":true}]"#).is_err());
         assert!(no_plugins(r#"[{"name":"x"}]"#).is_err());
         assert!(no_plugins("No plugins installed.").is_err());
+        // 3e53b 11-29 05:40: the refusal names the plugins that are on, plain names only, at
+        // most eight, and says how the person turns one off; one that is off is not named
+        let e = no_plugins(
+            r#"[{"name":"aib-seat-hooks","enabled":true},{"name":"off-one","enabled":false},
+                {"name":"bad name\u001b[31m"},{"name":"notes.v2"}]"#,
+        )
+        .unwrap_err();
+        assert!(
+            e.contains("3 plugin(s)") && e.contains(": aib-seat-hooks, notes.v2;"),
+            "reason: plugins_not_named {e}"
+        );
+        assert!(
+            !e.contains("off-one") && !e.contains("bad name") && !e.contains('\u{1b}'),
+            "reason: wrong_name_listed {e}"
+        );
+        assert!(
+            e.contains("agy plugin disable <name>"),
+            "reason: no_next_step {e}"
+        );
+        let many: Vec<Value> = (0..PLUGIN_NAMES_MAX + 4)
+            .map(|i| json!({"name": format!("p{i}")}))
+            .collect();
+        let e = no_plugins(&Value::Array(many).to_string()).unwrap_err();
+        assert!(
+            e.contains("12 plugin(s)") && e.contains("p7;"),
+            "reason: {e}"
+        );
+        assert!(!e.contains("p8"), "reason: more_than_the_cap_named {e}");
+        let e = no_plugins(r#"[{"name":"<x>"}]"#).unwrap_err();
+        assert!(
+            e.contains("1 plugin(s) of the user's own;") && !e.contains("<x>"),
+            "reason: odd_name_shown {e}"
+        );
     }
 }
