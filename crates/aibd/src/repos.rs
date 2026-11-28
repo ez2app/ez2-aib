@@ -483,6 +483,17 @@ pub fn asked(ask: &crate::owner_ok::Ask) -> Response {
     }
 }
 
+/// The one answer for a fingerprint ask with nothing to do (f163c AUDIT-empty-finger-f163c-1128
+/// §五; ebab8 11-28 #8): 200, no card and no fingerprint; `reason` says what there was not.
+pub fn nothing_body(reason: &str) -> Value {
+    json!({"done": true, "nothing": true, "reason": reason})
+}
+
+/// [`nothing_body`] as the response.
+pub fn nothing_to_do(reason: &str) -> Response {
+    Json(nothing_body(reason)).into_response()
+}
+
 pub fn not_approved() -> Response {
     (
         StatusCode::FORBIDDEN,

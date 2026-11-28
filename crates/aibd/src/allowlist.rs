@@ -275,7 +275,7 @@ pub fn audit_name(s: &str) -> String {
 /// log viewer (1ced7 #593 L1): zero-width and direction marks (U+200B–U+200F), line and
 /// paragraph separators and direction embeddings / overrides (U+2028–U+202E), word
 /// joiner and direction isolates (U+2060–U+2069), and the byte order mark (U+FEFF).
-fn is_invisible_format(c: char) -> bool {
+pub(crate) fn is_invisible_format(c: char) -> bool {
     matches!(
         c,
         '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'
@@ -779,7 +779,8 @@ fn signed_by(real: &Path, team: &str) -> Result<(), Refused> {
     }
     #[cfg(target_os = "macos")]
     {
-        crate::provider_maker::mac_signed_by_team(real, team).map_err(|_| Refused::Signer)
+        crate::provider_maker::mac_signed_by_team(real, team, crate::provider_maker::Strength::Open)
+            .map_err(|_| Refused::Signer)
     }
     #[cfg(not(target_os = "macos"))]
     {

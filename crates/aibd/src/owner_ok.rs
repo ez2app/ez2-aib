@@ -115,7 +115,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 39] = [
+pub const ACTIONS: [(&str, &str); 40] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -173,6 +173,10 @@ pub const ACTIONS: [(&str, &str); 39] = [
         "清理空間:把勾選的舊版與快取搬進垃圾桶",
     ),
     (crate::disk_clean::OP_EMPTY, "立刻清空 AIB 垃圾桶"),
+    (
+        crate::disk_clean_red::OP_APPLY_RED,
+        "紅色刪除:把勾選的個人資料搬進垃圾桶",
+    ),
     (crate::account_relay::OP_ADD, "加入一組 AI 帳號(多帳號接力)"),
     (
         crate::account_relay::OP_REMOVE,
@@ -501,6 +505,11 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             n("count")?,
             crate::disk_clean::mb(n("bytes")?)
         ),
+        crate::disk_clean_red::OP_APPLY_RED => format!(
+            "紅色刪除 {} 項個人資料、共 {} 搬進垃圾桶(7 天後才真的刪)",
+            n("count")?,
+            crate::disk_clean::mb(n("bytes")?)
+        ),
         _ => return None,
     })
 }
@@ -714,6 +723,8 @@ pub const WIRED: &[&str] = &[
     // disk-clean: the listed entries moved into AIB's trash; the trash emptied now (3e53b PRE-READ r1 C)
     crate::disk_clean::OP_APPLY,
     crate::disk_clean::OP_EMPTY,
+    // 紅級刪除: typed in aibd's window first, then the fingerprint ([`TYPED_ONLY`])
+    crate::disk_clean_red::OP_APPLY_RED,
     // account-relay: an account added, removed, the order changed (6770f IFACE r1; 3e53b
     // PRE-READ-multi-account §3: relaying between added accounts asks nothing)
     crate::account_relay::OP_ADD,
@@ -911,6 +922,29 @@ pub fn ask(ask: &Ask) -> Asked {
     }
 }
 
+/// [`ask`] with the typing window first (紅級刪除, [`TypedAsk`]). Never collected into a batch:
+/// one red ask is one window pair.
+pub fn ask_typed(ask: &Ask, typed: TypedAsk) -> Asked {
+    if !page_category(ask.category) {
+        return Asked::Unavailable("category_not_for_page");
+    }
+    if !WIRED.contains(&ask.operation) {
+        return Asked::Unavailable(UNAVAILABLE);
+    }
+    if COLLECT.try_with(|_| ()).is_ok() {
+        return Asked::Unavailable("typed_not_in_batch");
+    }
+    match OWNER.get() {
+        Some(o) => o.ask_with(ask, Some(typed), |f| {
+            std::thread::spawn(f);
+        }),
+        None => Asked::Unavailable(UNAVAILABLE),
+    }
+}
+
+/// The fingerprint window's first words after the owner typed the phrase.
+pub const TYPED_DONE: &str = "已打字確認 · ";
+
 /// The unix second from which a window fits the 3 in 10 minutes / 6 an hour again; none when
 /// one fits now or nothing is wired.
 pub fn retry_at() -> Option<u64> {
@@ -987,6 +1021,56 @@ pub struct Owner {
     /// aibd's event journal (3e53b READ-spinit-owner-audit-3e53b-1126): each answer
     /// ([`OWNER_ANSWER`]) and each approved ticket used up by the act it was for ([`OWNER_USED`]).
     journal: std::sync::OnceLock<crate::pairing::Journal>,
+    /// 紅級刪除: the typing window ([`aib_sys::typed::confirm_typed`]; a fake in tests).
+    typer: Typer,
+    /// One typing window at a time (3e53b PRE-READ-confirm-typed N2): a second is `typed_busy`.
+    typing: std::sync::atomic::AtomicBool,
+}
+
+/// What shows the typing window and says how it ended.
+pub type Typer = fn(&aib_sys::typed::Ask) -> aib_sys::typed::Answer;
+
+/// The operations asked only with the typing window first ([`ask_typed`]): a plain [`ask`] of
+/// one is `typed_only`, so no ticket of one is approved by the fingerprint alone (3e53b CR2).
+pub const TYPED_ONLY: &[&str] = &[crate::disk_clean_red::OP_APPLY_RED];
+
+/// 紅級刪除 (DECISION-cleanup-catalog r2, 3e53b PRE-READ-red-delete M1, PRE-READ-confirm-typed
+/// L1): before the fingerprint, on the same ticket and in the same window thread, the owner
+/// types `phrase` in aibd's own window under `body`. Only [`aib_sys::typed::Answer::Typed`] goes
+/// on to the fingerprint; every other end refuses the ticket. Nothing in between is kept or can
+/// be asked for. The caller binds `body`'s SHA-256 into the ask's params, so the text shown is
+/// the text approved.
+#[derive(Debug, Clone)]
+pub struct TypedAsk {
+    pub title: String,
+    pub body: String,
+    /// From the caller's constants, never the page.
+    pub phrase: &'static str,
+}
+
+/// The typing window's refusal codes (the ticket's `refused:<code>`).
+pub fn typed_refusal(a: aib_sys::typed::Answer) -> Option<&'static str> {
+    use aib_sys::typed::Answer as A;
+    match a {
+        A::Typed => None,
+        A::Mistyped => Some("typed_wrong"),
+        A::Cancelled => Some("typed_cancelled"),
+        A::TimedOut => Some("typed_timeout"),
+        A::Unavailable("no_gui") => Some("typed_no_gui"),
+        A::Unavailable("no_subclass") => Some("typed_no_subclass"),
+        A::Unavailable("no_timer") => Some("typed_no_timer"),
+        A::Unavailable(_) => Some("typed_unavailable"),
+    }
+}
+
+/// Gives the typing slot back when dropped (every way out of the window's thread).
+struct TypingSlot(std::sync::Arc<Owner>);
+impl Drop for TypingSlot {
+    fn drop(&mut self) {
+        self.0
+            .typing
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// Event kind: the owner answered a ticket's window (approved / refused:<code> / expired).
@@ -1023,7 +1107,16 @@ impl Owner {
             gate,
             clock,
             journal: std::sync::OnceLock::new(),
+            typer: aib_sys::typed::confirm_typed,
+            typing: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// Another typing window (tests only: 3e53b REVIEW-typed N1).
+    #[cfg(test)]
+    pub(crate) fn typed_by(mut self, typer: Typer) -> Owner {
+        self.typer = typer;
+        self
     }
 
     /// Where answers and done acts are written (the first call wins).
@@ -1059,13 +1152,34 @@ impl Owner {
         ask: &Ask,
         spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
     ) -> Asked {
+        self.ask_with(ask, None, spawn)
+    }
+
+    /// [`Owner::ask`], with the typing window first when `typed` is given ([`TypedAsk`]).
+    pub fn ask_with(
+        self: &std::sync::Arc<Self>,
+        ask: &Ask,
+        typed: Option<TypedAsk>,
+        spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
+    ) -> Asked {
         let now = (self.clock)();
+        // CR2: an operation that is typed first opens no fingerprint-only ticket
+        if typed.is_none() && TYPED_ONLY.contains(&ask.operation) {
+            return Asked::Unavailable("typed_only");
+        }
         // a hold the operation does not give (or one it needs and lacks) raises no window
         if let Err(why) = crate::grants::hold_in(ask.operation, &ask.params) {
             return Asked::Unavailable(why);
         }
         let Ok(ticket) = crate::sessions::new_id("ot_") else {
             return Asked::Unavailable(UNAVAILABLE);
+        };
+        let slot = match &typed {
+            Some(_) if self.typing.swap(true, std::sync::atomic::Ordering::SeqCst) => {
+                return Asked::Unavailable("typed_busy");
+            }
+            Some(_) => Some(TypingSlot(self.clone())),
+            None => None,
         };
         if let Err(why) = self.gate.open() {
             return Asked::Unavailable(why);
@@ -1101,19 +1215,46 @@ impl Owner {
             yes: false,
         };
         let words = window_text(ask, &ticket, &until_words(now + TICKET_SECS));
+        // 紅級: the fingerprint window says the phrase was typed (after the preview mark)
+        let words = match &typed {
+            Some(_) => format!("{TYPED_DONE}{words}"),
+            None => words,
+        };
         let why = format!("{}{words}", self.mark);
         let msg = binding(&ticket, ask);
         let t = ticket.clone();
         // no countdown beside it (Andy 11-28 08:3x「把上方的取消」; 3e53b PRE-READ-hud-off):
         // the system window alone says the code and until when
         spawn(Box::new(move || {
+            let _slot = slot;
+            let mut left = TICKET_SECS;
+            if let Some(ty) = typed {
+                let said = (me.typer)(&aib_sys::typed::Ask {
+                    title: &ty.title,
+                    body: &ty.body,
+                    phrase: ty.phrase,
+                    timeout: std::time::Duration::from_secs(TICKET_SECS),
+                });
+                if let Some(no) = typed_refusal(said) {
+                    drop(closing);
+                    me.answered(&t, Err(no), Vec::new());
+                    return;
+                }
+                // the fingerprint gets what is left of the ticket's time
+                left = (now + TICKET_SECS).saturating_sub((me.clock)());
+                if left == 0 {
+                    drop(closing);
+                    me.answered(&t, Err(crate::touch::TIMEOUT), Vec::new());
+                    return;
+                }
+            }
             // the window lives as long as the ticket: past that it closes by itself, and a
             // window nobody answered is not a no (0eed7 VERIFY-ownertouch-andy M1)
             let mut sig = Vec::new();
             let got = me.presence.ask_until_keep(
                 &why,
                 &msg,
-                std::time::Duration::from_secs(TICKET_SECS),
+                std::time::Duration::from_secs(left),
                 &mut sig,
             );
             closing.yes = crate::touch::ends_quietly(&got);
@@ -2105,6 +2246,253 @@ mod tests {
     }
     fn owner(says: Result<(), &'static str>) -> std::sync::Arc<Owner> {
         std::sync::Arc::new(Owner::new(std::sync::Arc::new(Says(says)), gate(), now))
+    }
+
+    /// A gate that always opens (the typing tests ask more windows than 3 in 10 minutes).
+    struct AlwaysOpen;
+    impl WindowGate for AlwaysOpen {
+        fn open(&self) -> Result<(), &'static str> {
+            Ok(())
+        }
+        fn closed(&self, _yes: bool) {}
+    }
+    /// The fingerprint window's words, kept (the typed ask's first words).
+    struct Heard(std::sync::Mutex<Vec<String>>);
+    impl crate::touch::Presence for Heard {
+        fn ask(&self, reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(reason.to_owned());
+            Ok(())
+        }
+    }
+    static TYPED_BODY: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    fn typer_says(a: aib_sys::typed::Answer) -> Typer {
+        use aib_sys::typed::Answer as A;
+        match a {
+            A::Typed => |x| {
+                *TYPED_BODY
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = x.body.to_owned();
+                A::Typed
+            },
+            A::Mistyped => |_| A::Mistyped,
+            A::Cancelled => |_| A::Cancelled,
+            A::TimedOut => |_| A::TimedOut,
+            A::Unavailable("no_subclass") => |_| A::Unavailable("no_subclass"),
+            A::Unavailable("no_timer") => |_| A::Unavailable("no_timer"),
+            A::Unavailable(_) => |_| A::Unavailable("no_gui"),
+        }
+    }
+    fn typed_owner(a: aib_sys::typed::Answer) -> (std::sync::Arc<Owner>, std::sync::Arc<Heard>) {
+        let heard = std::sync::Arc::new(Heard(std::sync::Mutex::default()));
+        let o =
+            Owner::new(heard.clone(), std::sync::Arc::new(AlwaysOpen), now).typed_by(typer_says(a));
+        (std::sync::Arc::new(o), heard)
+    }
+    fn red() -> TypedAsk {
+        TypedAsk {
+            title: "紅色刪除 1 項".into(),
+            body: "刪了會失去什麼:x".into(),
+            phrase: "紅色刪除",
+        }
+    }
+
+    /// CR2 (3e53b PRE-READ-red-delete): a red delete is never asked with the fingerprint alone;
+    /// the plain ask of it opens no ticket (`typed_only`), the typed one does.
+    #[test]
+    fn a_red_delete_opens_no_fingerprint_only_ticket() {
+        use aib_sys::typed::Answer as A;
+        let _clock = clock();
+        let (o, heard) = typed_owner(A::Typed);
+        let x = Ask {
+            operation: crate::disk_clean_red::OP_APPLY_RED,
+            ..reg()
+        };
+        assert!(
+            matches!(o.ask(&x, inline), Asked::Unavailable("typed_only")),
+            "reason: fingerprint_only_red_ticket"
+        );
+        assert!(heard.0.lock().map(|h| h.is_empty()).unwrap_or(false));
+        assert!(matches!(
+            o.ask_with(&x, Some(red()), inline),
+            Asked::Ticket(_)
+        ));
+    }
+
+    /// CT2 / CT3 (3e53b PRE-READ-confirm-typed L1): only the phrase typed goes on to the
+    /// fingerprint, on the same ticket; a mistype, a cancel, a time-out and no window each refuse
+    /// it, and no fingerprint window is raised for them.
+    #[test]
+    fn only_the_phrase_typed_goes_on_to_the_fingerprint() {
+        use aib_sys::typed::Answer as A;
+        let _clock = clock();
+        for (a, code) in [
+            (A::Mistyped, "typed_wrong"),
+            (A::Cancelled, "typed_cancelled"),
+            (A::TimedOut, "typed_timeout"),
+            (A::Unavailable("no_gui"), "typed_no_gui"),
+            (A::Unavailable("no_subclass"), "typed_no_subclass"),
+            (A::Unavailable("no_timer"), "typed_no_timer"),
+        ] {
+            let (o, heard) = typed_owner(a);
+            let x = reg();
+            let t = ticket(o.ask_with(&x, Some(red()), inline));
+            assert_eq!(
+                o.state(&t, &x.by),
+                State::Refused(code.into()),
+                "reason: typed_not_refused {a:?}"
+            );
+            assert!(!o.approved_for(&t, &x), "reason: approved_untyped {a:?}");
+            // the typing slot is back after a refusal (3e53b REVIEW-typed L1: else typed_busy
+            // for good)
+            assert!(
+                matches!(o.ask_with(&x, Some(red()), inline), Asked::Ticket(_)),
+                "reason: slot_kept_after_refusal {a:?}"
+            );
+            assert!(
+                heard
+                    .0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .is_empty(),
+                "reason: fingerprint_after_untyped {a:?}"
+            );
+        }
+        let (o, heard) = typed_owner(A::Typed);
+        let x = reg();
+        let t = ticket(o.ask_with(&x, Some(red()), inline));
+        assert!(
+            matches!(o.state(&t, &x.by), State::Approved { .. }),
+            "reason: typed_not_approved"
+        );
+        assert_eq!(
+            *TYPED_BODY
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            red().body,
+            "reason: body_not_shown"
+        );
+        let words = heard
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        assert!(
+            words.len() == 1 && words[0].starts_with(TYPED_DONE),
+            "reason: fingerprint_words {words:?}"
+        );
+        // no typing asked: the fingerprint alone, as before
+        let (o, heard) = typed_owner(A::Cancelled);
+        let t = ticket(o.ask_with(&x, None, inline));
+        assert!(matches!(o.state(&t, &x.by), State::Approved { .. }));
+        let words = heard
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        assert!(
+            !words[0].starts_with(TYPED_DONE),
+            "reason: untyped_says_typed"
+        );
+    }
+
+    /// The fingerprint window's time limits, kept.
+    struct Limits(std::sync::Mutex<Vec<std::time::Duration>>);
+    impl crate::touch::Presence for Limits {
+        fn ask(&self, _reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+            Ok(())
+        }
+        fn ask_until(
+            &self,
+            _reason: &str,
+            _msg: &[u8],
+            limit: std::time::Duration,
+        ) -> Result<(), &'static str> {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(limit);
+            Ok(())
+        }
+    }
+
+    /// 3e53b REVIEW-typed L1 (e8387f6140): after a slow typing the fingerprint window gets only
+    /// what is left of the ticket, and none at all when typing used it up; the pair of windows
+    /// never outlives the ticket (TC1 on the red path).
+    #[test]
+    fn the_fingerprint_gets_what_typing_left_of_the_ticket() {
+        use aib_sys::typed::Answer as A;
+        let _clock = clock();
+        let slow: Typer = |_| {
+            at(1000 + TICKET_SECS - 5);
+            A::Typed
+        };
+        let all: Typer = |_| {
+            at(1000 + TICKET_SECS);
+            A::Typed
+        };
+        for (typer, want) in [(slow, Some(5)), (all, None)] {
+            at(1000);
+            let heard = std::sync::Arc::new(Limits(std::sync::Mutex::default()));
+            let o = std::sync::Arc::new(
+                Owner::new(heard.clone(), std::sync::Arc::new(AlwaysOpen), now).typed_by(typer),
+            );
+            let x = reg();
+            let t = ticket(o.ask_with(&x, Some(red()), inline));
+            let limits = heard
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            match want {
+                Some(secs) => assert_eq!(
+                    limits,
+                    vec![std::time::Duration::from_secs(secs)],
+                    "reason: fingerprint_outlives_ticket"
+                ),
+                None => {
+                    assert!(
+                        limits.is_empty(),
+                        "reason: fingerprint_after_time_up {limits:?}"
+                    );
+                    assert!(!o.approved_for(&t, &x), "reason: approved_after_time_up");
+                }
+            }
+        }
+    }
+
+    /// N2: one typing window at a time; the slot comes back when the window pair ends. An ask
+    /// without typing is not held up by it.
+    #[test]
+    fn one_typing_window_at_a_time() {
+        let _clock = clock();
+        let (o, _) = typed_owner(aib_sys::typed::Answer::Typed);
+        let x = reg();
+        let held: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = std::sync::Mutex::default();
+        let keep = |f: Box<dyn FnOnce() + Send>| {
+            *held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f);
+        };
+        let first = ticket(o.ask_with(&x, Some(red()), keep));
+        assert_eq!(
+            o.ask_with(&x, Some(red()), inline),
+            Asked::Unavailable("typed_busy"),
+            "reason: two_typing_windows"
+        );
+        let plain = ticket(o.ask_with(&x, None, inline));
+        assert!(matches!(o.state(&plain, &x.by), State::Approved { .. }));
+        let f = held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(f) = f {
+            f();
+        }
+        assert!(matches!(o.state(&first, &x.by), State::Approved { .. }));
+        ticket(o.ask_with(&x, Some(red()), inline));
     }
 
     /// c2f0b L-a: an owner whose window only says yes (no key) cannot sign.

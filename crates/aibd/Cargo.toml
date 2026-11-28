@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 # record kinds on the card window: one rule set, the flow board's (519d0 r16 ruling 2)
 regex = "1"
+aib-cleanlog = { path = "../aib-cleanlog" }
 aib-core = { path = "../aib-core" }
 aib-dmq = { path = "../aib-dmq" }
 # N-web-dmbridge: a letter to an old-style seat written with the 1.x locks and byte form

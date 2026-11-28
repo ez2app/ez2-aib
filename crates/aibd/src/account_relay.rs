@@ -31,6 +31,10 @@ pub const LIST: &str = "acct_list";
 pub const ADD: &str = "acct_add";
 pub const REMOVE: &str = "acct_remove";
 pub const ORDER: &str = "acct_order";
+/// An account's browser: a preference, no fingerprint, the built-in page of this pairing only.
+pub const BROWSER: &str = "acct_browser";
+/// An account's name: only the owner's own word for it, no fingerprint, this pairing's page only.
+pub const LABEL: &str = "acct_label";
 pub const OP_ADD: &str = "acct.add";
 pub const OP_REMOVE: &str = "acct.remove";
 pub const OP_ORDER: &str = "acct.order";
@@ -136,6 +140,13 @@ pub struct Book {
     /// Seats at their limit that could not relay yet (`等接替`).
     #[serde(default)]
     pub waiting: BTreeMap<String, u64>,
+    /// The browser each account's sign-in opens in (a [`crate::relogin_browser::BROWSERS`] id;
+    /// none = the page's own choice for the family; Andy 11-28 09:1x). The first account too.
+    #[serde(default)]
+    pub browsers: BTreeMap<String, String>,
+    /// The first account's own name, when the owner renamed it (`acct_label`; none = 主帳號).
+    #[serde(default)]
+    pub first_labels: BTreeMap<String, String>,
 }
 
 impl Book {
@@ -174,7 +185,11 @@ impl Book {
 
     pub fn label(&self, id: &str) -> String {
         if id.ends_with(":first") {
-            return "主帳號".to_owned();
+            return self
+                .first_labels
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| "主帳號".to_owned());
         }
         self.account(id)
             .map(|a| a.label.clone())
@@ -1164,6 +1179,7 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     "seats_using": using,
                     "usage": usage.get(id.as_str()).cloned().unwrap_or_else(|| json!([])),
                     "guard": guard,
+                    "browser": book.browsers.get(id.as_str()),
                 })
             })
             .collect();
@@ -1227,8 +1243,30 @@ pub fn label_ok(s: &str) -> Option<String> {
     ((1..=LABEL_MAX).contains(&n)
         && !t
             .chars()
-            .any(|c| c.is_control() || aib_plugin::info::is_direction_control(c)))
+            .any(|c| c.is_control() || aib_plugin::info::is_direction_control(c) || hidden(c)))
     .then(|| t.to_owned())
+}
+
+/// A character that shows nothing (N2, f163c REVIEW-chain 1b78): zero-width and direction marks,
+/// joiners, the byte order mark, the soft hyphen, the Arabic letter mark and the Mongolian vowel
+/// separator; a name with one looks like another.
+fn hidden(c: char) -> bool {
+    crate::allowlist::is_invisible_format(c) || matches!(c, '\u{00ad}' | '\u{061c}' | '\u{180e}')
+}
+
+/// Another account of `family` (not `id`) already has the name `label`, the letter case aside
+/// (N2; r4 N7 `Work` / `work`): two that look the same cannot be told apart on a card.
+pub fn label_taken(book: &Book, family: &str, id: Option<&str>, label: &str) -> bool {
+    book.ordered(family).iter().any(|other| {
+        Some(other.as_str()) != id && book.label(other).to_lowercase() == label.to_lowercase()
+    })
+}
+
+/// The end of account `a`'s key or id, shown beside its name on a card (N2).
+fn tail(a: &Account) -> String {
+    let s = a.key_last4.clone().unwrap_or_else(|| a.id.clone());
+    let n = s.chars().count();
+    s.chars().skip(n.saturating_sub(4)).collect()
 }
 
 /// What `acct_add` asks.
@@ -1239,6 +1277,143 @@ pub struct AddAsk {
     pub method: String,
     pub key: Option<String>,
     pub ticket: Option<String>,
+    /// The browser the new account's sign-in opens in ([`browser_ok`]).
+    pub browser: Option<String>,
+}
+
+/// A browser id aibd can open ([`crate::relogin_browser::BROWSERS`]).
+pub fn browser_ok(id: &str) -> bool {
+    crate::relogin_browser::BROWSERS.iter().any(|b| b.id == id)
+}
+
+/// The browser a sign-in of an account opens in: the account's own when it has one, else the
+/// one the page asked (its choice for the family); none of either ⇒ none.
+pub fn pick_browser<'a>(account: Option<&'a str>, asked: Option<&'a str>) -> Option<&'a str> {
+    account.or(asked)
+}
+
+/// `acct_browser`'s body: `{type, id, browser: <id> | null}`, these keys and no other.
+pub fn asked_browser(body: &Value) -> Option<(String, Option<String>)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "id" | "browser"))
+    {
+        return None;
+    }
+    let id = o.get("id")?.as_str()?.to_owned();
+    let browser = match o.get("browser")? {
+        Value::Null => None,
+        v => Some(v.as_str()?.to_owned()),
+    };
+    if browser.as_deref().is_some_and(|b| !browser_ok(b)) {
+        return None;
+    }
+    Some((id, browser))
+}
+
+/// Is `id` an account of a family aibd relays (its first account included)?
+pub fn known_account(book: &Book, id: &str) -> bool {
+    let fam = id.split(':').next().unwrap_or_default();
+    family(fam).is_some() && book.ordered(fam).iter().any(|x| x == id)
+}
+
+/// `acct_browser`, for the built-in page of this pairing (no fingerprint: only a preference).
+pub async fn browser_act(st: AppState, body: Value) -> Response {
+    let Some((id, browser)) = asked_browser(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_browser");
+    };
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let book = read_book(&home);
+    if !known_account(&book, &id) {
+        return refuse(StatusCode::NOT_FOUND, "acct");
+    }
+    if book.browsers.get(&id) == browser.as_ref() {
+        return crate::repos::nothing_to_do("browser_unchanged");
+    }
+    let saved = with_book(&home, |b| match &browser {
+        Some(w) => {
+            b.browsers.insert(id.clone(), w.clone());
+        }
+        None => {
+            b.browsers.remove(&id);
+        }
+    });
+    if saved.is_err() {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written");
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.browser",
+        json!({"id": id, "browser": browser}),
+    )
+    .await;
+    Json(json!({"done": true, "browser": browser})).into_response()
+}
+
+/// `acct_label`'s body: `{type, id, label}`, these keys and no other; the label as [`label_ok`].
+pub fn asked_label(body: &Value) -> Option<(String, String)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "id" | "label"))
+    {
+        return None;
+    }
+    let id = o.get("id")?.as_str()?.to_owned();
+    let label = label_ok(o.get("label")?.as_str()?)?;
+    Some((id, label))
+}
+
+/// Renames account `id` in `book` (the first account's name is kept beside the accounts).
+pub fn set_label(book: &mut Book, id: &str, label: &str) {
+    if id.ends_with(":first") {
+        book.first_labels.insert(id.to_owned(), label.to_owned());
+    } else if let Some(a) = book.accounts.iter_mut().find(|a| a.id == id) {
+        a.label = label.to_owned();
+    }
+}
+
+/// `acct_label`, for the built-in page of this pairing (no fingerprint: only a name).
+pub async fn label_act(st: AppState, body: Value) -> Response {
+    let Some((id, label)) = asked_label(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_label");
+    };
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let book = read_book(&home);
+    if !known_account(&book, &id) {
+        return refuse(StatusCode::NOT_FOUND, "acct");
+    }
+    if book.label(&id) == label {
+        return crate::repos::nothing_to_do("label_unchanged");
+    }
+    let fam = id.split(':').next().unwrap_or_default();
+    if label_taken(&book, fam, Some(&id), &label) {
+        return refuse(StatusCode::CONFLICT, "label_taken");
+    }
+    let saved = with_book(&home, |b| set_label(b, &id, &label));
+    if saved.is_err() {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written");
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.labeled",
+        json!({"id": id, "label": label}),
+    )
+    .await;
+    Json(json!({"done": true, "label": label})).into_response()
+}
+
+/// The browser account `id`'s sign-in opens in, as the book keeps it now.
+pub fn browser_of(id: &str) -> Option<String> {
+    let home = crate::plugins_page::home_now()?;
+    read_book(&home).browsers.get(id).cloned()
 }
 
 /// `acct_add`'s body: these keys and no other; a key only with `api_key` and no ticket.
@@ -1247,7 +1422,7 @@ pub fn asked_add(body: &Value) -> Option<AddAsk> {
     if o.keys().any(|k| {
         !matches!(
             k.as_str(),
-            "type" | "provider" | "label" | "method" | "key" | "ticket"
+            "type" | "provider" | "label" | "method" | "key" | "ticket" | "browser"
         )
     }) {
         return None;
@@ -1265,7 +1440,14 @@ pub fn asked_add(body: &Value) -> Option<AddAsk> {
             None => None,
             Some(v) => Some(v?),
         },
+        browser: match s("browser") {
+            None => None,
+            Some(v) => Some(v?).filter(|b| browser_ok(b)),
+        },
     };
+    if o.contains_key("browser") && ask.browser.is_none() {
+        return None;
+    }
     match (ask.method.as_str(), &ask.key, &ask.ticket) {
         ("oauth", None, _) | ("api_key", None, Some(_)) | ("api_key", Some(_), None) => Some(ask),
         _ => None,
@@ -1351,6 +1533,22 @@ fn asked_with_ticket(ask: &crate::owner_ok::Ask, shown: Value) -> (Response, Opt
     }
 }
 
+/// Why an `acct_add` of `method` for `provider` cannot go on here: an OAuth account whose login
+/// [`crate::provider_login::gate`] would refuse (a preview logs in through its parent:
+/// `login_in_parent`). An API key needs no login and is never refused here.
+pub fn oauth_refusal(
+    method: &str,
+    provider: &str,
+    in_preview: bool,
+    on_windows: bool,
+    now: std::time::Instant,
+) -> Option<(StatusCode, &'static str)> {
+    if method != "oauth" {
+        return None;
+    }
+    crate::provider_login::gate(provider, in_preview, on_windows, now).err()
+}
+
 /// `acct_add`, for the built-in page `by` (the request body is never written anywhere: A2).
 pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
     let Some(req) = asked_add(&body) else {
@@ -1366,6 +1564,17 @@ pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
     if req.method == "api_key" && !f.api_key {
         return refuse(StatusCode::CONFLICT, "not_supported");
     }
+    // ebab8 11-28 10:27 (Andy's preview n=46): an OAuth account whose login cannot start here
+    // is refused before the card, the folder and the book (the empty-trash rule #8's way)
+    if let Some((status, why)) = oauth_refusal(
+        &req.method,
+        f.name,
+        crate::preview::is_preview(),
+        cfg!(windows),
+        std::time::Instant::now(),
+    ) {
+        return refuse(status, why);
+    }
     let home = match home_or_refuse() {
         Ok(h) => h,
         Err(r) => return *r,
@@ -1375,6 +1584,9 @@ pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
     }
     if read_book(&home).ordered(f.name).len() >= PER_FAMILY_MAX {
         return refuse(StatusCode::CONFLICT, "too_many");
+    }
+    if label_taken(&read_book(&home), f.name, None, &label) {
+        return refuse(StatusCode::CONFLICT, "label_taken");
     }
     let key_of = (req.provider.clone(), label.clone(), req.method.clone());
     let asked4 = match (&req.key, &req.ticket) {
@@ -1479,8 +1691,12 @@ pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
         key_last4: l4.clone(),
         added_at: t,
     };
+    let browser = req.browser.clone();
     let saved = with_book(&home, |b| {
         let mut order = b.ordered(f.name);
+        if let Some(w) = browser {
+            b.browsers.insert(id.clone(), w);
+        }
         b.accounts.push(account);
         order.push(id.clone());
         b.order.insert(f.name.to_owned(), order);
@@ -1500,7 +1716,9 @@ pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
         return Json(json!({"done": true, "id": id, "key_last4": l4})).into_response();
     }
     // OAuth: the login into this account's folder starts now, under this yes
-    match crate::provider_login::start_for(&st, f.name, Some((f.env, dir)), by).await {
+    match crate::provider_login::start_for(&st, f.name, Some((f.env, dir)), Some(id.clone()), by)
+        .await
+    {
         Ok((login_id, url)) => {
             Json(json!({"done": true, "id": id, "login_id": login_id, "url": url})).into_response()
         }
@@ -1633,7 +1851,11 @@ pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
     let ask = crate::owner_ok::Ask {
         category: aib_approve::category::Category::DeleteData,
         operation: OP_REMOVE,
-        resource: format!("刪除 {provider} 帳號「{}」(登入一起刪,救不回來)", a.label),
+        resource: format!(
+            "刪除 {provider} 帳號「{}」(…{},登入一起刪,救不回來)",
+            a.label,
+            tail(&a)
+        ),
         params: serde_json::to_vec(&json!({"provider": provider, "id": id})).unwrap_or_default(),
         by,
     };
@@ -1655,6 +1877,7 @@ pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
             o.retain(|x| *x != id);
         }
         b.limits.remove(&id);
+        b.browsers.remove(&id);
         b.seats.retain(|_, x| *x != id);
         true
     });
@@ -1713,6 +1936,11 @@ pub fn same_set(book: &Book, family_name: &str, ids: &[String]) -> bool {
     unique && a == b
 }
 
+/// The order asked is the order kept already (f163c AUDIT-empty-finger #5): nothing to save.
+pub fn same_order(book: &Book, family_name: &str, ids: &[String]) -> bool {
+    book.ordered(family_name) == ids
+}
+
 pub async fn order_act(st: AppState, body: Value, by: String) -> Response {
     let Some((provider, ids, ticket)) = asked_order(&body) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_acct_order");
@@ -1727,6 +1955,10 @@ pub async fn order_act(st: AppState, body: Value, by: String) -> Response {
     let book = read_book(&home);
     if !same_set(&book, &provider, &ids) {
         return refuse(StatusCode::CONFLICT, "order_changed");
+    }
+    // the same order again: 200 nothing, no card, no fingerprint (ebab8 11-28 #8)
+    if same_order(&book, &provider, &ids) {
+        return crate::repos::nothing_to_do("order_unchanged");
     }
     let labels: Vec<String> = ids.iter().map(|i| book.label(i)).collect();
     let ask = crate::owner_ok::Ask {
@@ -2243,6 +2475,165 @@ mod tests {
         assert_eq!(label_ok(""), None);
     }
 
+    /// Andy 11-28 09:1x: each account keeps its own browser; the account's goes before the
+    /// page's choice for the family; only a listed browser, only a known account; the list says it.
+    #[test]
+    fn each_account_keeps_its_own_browser_and_it_goes_first() {
+        assert_eq!(
+            asked_browser(
+                &json!({"type": "acct_browser", "id": "codex:ab12", "browser": "firefox"})
+            ),
+            Some(("codex:ab12".into(), Some("firefox".into())))
+        );
+        assert_eq!(
+            asked_browser(&json!({"type": "acct_browser", "id": "codex:ab12", "browser": null})),
+            Some(("codex:ab12".into(), None))
+        );
+        assert_eq!(
+            asked_browser(
+                &json!({"type": "acct_browser", "id": "codex:ab12", "browser": "/bin/sh"})
+            ),
+            None,
+            "reason: unlisted_browser_taken"
+        );
+        assert_eq!(
+            asked_browser(&json!({"type": "acct_browser", "id": "codex:ab12"})),
+            None
+        );
+        // acct_add takes a listed browser only
+        let add = |b: Value| {
+            asked_add(
+                &json!({"type": "acct_add", "provider": "codex", "label": "A",
+                "method": "oauth", "browser": b}),
+            )
+        };
+        assert_eq!(
+            add(json!("chrome")).unwrap().browser.as_deref(),
+            Some("chrome")
+        );
+        assert!(
+            add(json!("/bin/sh")).is_none(),
+            "reason: add_takes_unlisted_browser"
+        );
+        // the account's own first, then the page's
+        assert_eq!(
+            pick_browser(Some("firefox"), Some("chrome")),
+            Some("firefox")
+        );
+        assert_eq!(pick_browser(None, Some("chrome")), Some("chrome"));
+        assert_eq!(pick_browser(None, None), None);
+        let mut b = Book {
+            accounts: vec![acct("codex:a", "第二組")],
+            ..Book::default()
+        };
+        assert!(known_account(&b, "codex:a") && known_account(&b, "codex:first"));
+        assert!(
+            !known_account(&b, "codex:zz"),
+            "reason: unknown_account_kept"
+        );
+        b.browsers.insert("codex:a".into(), "firefox".into());
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join("state/accounts")).unwrap();
+        with_book(t.path(), |x| *x = b.clone()).unwrap();
+        let body = list_body(t.path(), true, &[], &json!({}), 10);
+        let codex = body["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["provider"] == "codex")
+            .unwrap();
+        let row = |id: &str| {
+            codex["accounts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == id)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(
+            row("codex:a")["browser"],
+            "firefox",
+            "reason: list_lost_browser"
+        );
+        assert_eq!(row("codex:first")["browser"], Value::Null);
+    }
+
+    /// N2 (f163c REVIEW-chain 1b78): a name with a character that shows nothing is refused; two
+    /// accounts of one family never share a name; the delete card shows the end of the key or id
+    #[test]
+    fn names_that_look_alike_are_refused_and_the_card_shows_which_one() {
+        for bad in [
+            "工\u{200b}作",
+            "a\u{00ad}b",
+            "a\u{feff}",
+            "a\u{2060}b",
+            "a\u{180e}b",
+        ] {
+            assert_eq!(label_ok(bad), None, "reason: hidden_char_taken {bad:?}");
+        }
+        assert_eq!(label_ok("工作 2").as_deref(), Some("工作 2"));
+        let b = Book {
+            accounts: vec![acct("codex:a", "第二組"), acct("claude:b", "第三組")],
+            ..Book::default()
+        };
+        assert!(
+            label_taken(&b, "codex", None, "第二組"),
+            "reason: same_name_taken"
+        );
+        assert!(label_taken(&b, "codex", None, "主帳號"));
+        assert!(!label_taken(&b, "codex", Some("codex:a"), "第二組"));
+        assert!(
+            !label_taken(&b, "codex", None, "第三組"),
+            "reason: other_family_counted"
+        );
+        let w = Book {
+            accounts: vec![acct("codex:w", "Work")],
+            ..Book::default()
+        };
+        assert!(
+            label_taken(&w, "codex", None, "work"),
+            "reason: case_taken_as_other"
+        );
+        let mut k = acct("codex:abcdef", "x");
+        assert_eq!(tail(&k), "cdef");
+        k.key_last4 = Some("9xyz".into());
+        assert_eq!(tail(&k), "9xyz");
+    }
+
+    /// fc7f9 09:44: an account is renamed, the first one too; a bad name is refused.
+    #[test]
+    fn an_account_is_renamed_and_the_first_one_too() {
+        assert_eq!(
+            asked_label(&json!({"type": "acct_label", "id": "codex:a", "label": "  工作用  "})),
+            Some(("codex:a".into(), "工作用".into())),
+            "reason: label_not_trimmed"
+        );
+        assert_eq!(
+            asked_label(&json!({"type": "acct_label", "id": "codex:a", "label": "   "})),
+            None,
+            "reason: empty_label_taken"
+        );
+        assert_eq!(
+            asked_label(
+                &json!({"type": "acct_label", "id": "codex:a", "label": "x".repeat(LABEL_MAX + 1)})
+            ),
+            None
+        );
+        let mut b = Book {
+            accounts: vec![acct("codex:a", "第二組")],
+            ..Book::default()
+        };
+        set_label(&mut b, "codex:a", "工作用");
+        assert_eq!(b.label("codex:a"), "工作用", "reason: rename_lost");
+        assert_eq!(b.label("codex:first"), "主帳號");
+        set_label(&mut b, "codex:first", "私人");
+        assert_eq!(b.label("codex:first"), "私人", "reason: first_rename_lost");
+        // a name for an account not in the book is never kept
+        set_label(&mut b, "codex:zz", "x");
+        assert!(b.accounts.iter().all(|a| a.id != "codex:zz"));
+    }
+
     #[test]
     fn an_account_a_live_seat_uses_is_not_removed() {
         let mut b = Book {
@@ -2263,6 +2654,30 @@ mod tests {
             &["codex:a".into(), "codex:first".into()]
         ));
         assert!(!same_set(&b, "codex", &["codex:a".into()]));
+        // #5 (f163c AUDIT-empty-finger; ebab8 11-28 #8): the kept order again is nothing to save
+        assert!(
+            same_order(&b, "codex", &["codex:first".into(), "codex:a".into()]),
+            "reason: same_order_asked"
+        );
+        assert!(!same_order(
+            &b,
+            "codex",
+            &["codex:a".into(), "codex:first".into()]
+        ));
+        {
+            let src = include_str!("account_relay.rs").replace("\r\n", "\n");
+            let at = src
+                .find("pub async fn order_act(")
+                .expect("reason: act_moved");
+            let act = &src[at..at + src[at..].find("\n}\n").unwrap()];
+            let nothing = act
+                .find("if same_order(&book, &provider, &ids) {\n        return crate::repos::nothing_to_do(\"order_unchanged\");")
+                .expect("reason: same_order_not_nothing");
+            assert!(
+                nothing < act.find("crate::owner_ok::Ask {").expect("ask"),
+                "reason: same_order_after_ask"
+            );
+        }
         assert!(!same_set(
             &b,
             "codex",
@@ -2318,5 +2733,27 @@ mod tests {
         std::os::unix::fs::symlink(&first, &acct).unwrap();
         assert!(delete_folder(&acct).is_err());
         assert!(first.join("config.toml").is_file());
+    }
+
+    /// ebab8 11-28 10:27 (Andy, preview n=46): in a preview an OAuth account is refused before
+    /// the fingerprint card, the folder and the book; an API key is not; outside one, no refusal
+    #[test]
+    fn an_oauth_account_that_cannot_log_in_here_is_refused_before_the_card() {
+        let now = std::time::Instant::now();
+        assert_eq!(
+            oauth_refusal("oauth", "claude", true, false, now),
+            Some((StatusCode::CONFLICT, "login_in_parent")),
+            "reason: preview_oauth_not_refused"
+        );
+        assert_eq!(oauth_refusal("api_key", "claude", true, false, now), None);
+        assert_eq!(oauth_refusal("oauth", "claude", false, false, now), None);
+        // the refusal comes before the card (202), the folder and the book
+        let src = include_str!("account_relay.rs").replace("\r\n", "\n");
+        let body = src.split("pub async fn add_act(").nth(1).unwrap();
+        let at = |w: &str| body.find(w).unwrap_or_else(|| panic!("{w}"));
+        let refused = at("if let Some((status, why)) = oauth_refusal(");
+        for later in ["asked_with_ticket(", "make_folder(", "with_book(&home"] {
+            assert!(refused < at(later), "reason: oauth_refused_after {later}");
+        }
     }
 }

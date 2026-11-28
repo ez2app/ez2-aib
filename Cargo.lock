@@ -38,6 +38,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aib-cleanlog"
+version = "0.2.0-preview.9"
+dependencies = [
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "aib-cloud"
 version = "0.2.0-preview.9"
 dependencies = [
@@ -470,6 +478,7 @@ name = "aibd"
 version = "0.2.0-preview.9"
 dependencies = [
  "aib-approve",
+ "aib-cleanlog",
  "aib-core",
  "aib-dmq",
  "aib-dmq-store",

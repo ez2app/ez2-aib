@@ -22,7 +22,10 @@
 //! | J1 | `CreateFileW(FILE_FLAG_OPEN_REPARSE_POINT \| FILE_FLAG_BACKUP_SEMANTICS)`, `DeviceIoControl(FSCTL_SET_REPARSE_POINT)` with an `IO_REPARSE_TAG_MOUNT_POINT` buffer ([`winlink`], Windows only): a skill turned on for Claude is a junction from `<home>\.claude\skills\<name>` to the skill's own folder (no Developer Mode, no privilege; DESIGN-skill-manage-ebab8-1127 r1, 3e53b PRE-READ-skill-manage r1 §2); read back and taken away with plain `std` in aibd | public (`fileapi.h`, `ioapiset.h`, `winioctl.h`, `ntifs.h`) |
 //! | R2 | `setpriority` / `getpriority(PRIO_PROCESS, pid)` ([`prio`], macOS only) and `SetInformationJobObject(JobObjectExtendedLimitInformation)` with `JOB_OBJECT_LIMIT_PRIORITY_CLASS` ([`job::Job::set_low`], Windows only): perf-thermal lowers the processes aibd started (macOS: each pid only after aibd's tree identity check; a user cannot raise it back; Windows: the held Job, given back by dropping the limit; DESIGN-plugins-perf-clean-ebab8-1127 r1 §B, 3e53b PRE-READ r1 B1 B2) | public (`sys/resource.h`, `jobapi2.h`) |
 //! | C1 | `CredWriteW` / `CredReadW` / `CredDeleteW` / `CredFree` (generic credential `<service>:<account>`, `CRED_PERSIST_LOCAL_MACHINE`) ([`credstore`], Windows only); `SecItemDelete` (`presence_macos` K4, macOS only): an API key of a second account kept in the system's store, not a plain file (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account M2). No wall against a same-user program | public (`wincred.h`, `SecItem.h`) |
+//! | F1 | `CreateFileW(FILE_READ_ATTRIBUTES, share read \| write \| delete, FILE_FLAG_BACKUP_SEMANTICS [\| FILE_FLAG_OPEN_REPARSE_POINT])`, `GetFileInformationByHandleEx(FileIdInfo, FileBasicInfo)` on that handle ([`fileid`], Windows; `lstat` / `stat` on Unix): which file or folder a path names now, by its volume and 128-bit id, never its creation time (disk-clean; 3e53b PRE-READ-fileid-3e53b-1128) | **public** (`fileapi.h`, `winbase.h`) |
+//! | F2 | `GetCompressedFileSizeW` ([`ondisk`], Windows; `st_blocks` on Unix): how much of the disk a file takes, so a sparse disk image is not shown as terabytes (disk-clean sizes; f163c REVIEW-chain-6770f-f163c-1b78c277 L2) | **public** (`fileapi.h`) |
 //! | B1 | `setpriority(PRIO_DARWIN_PROCESS, 0, 0)` in a child before `exec` (`background`, macOS only): the child leaves the background tier aibd's launchd job puts it in | **public** (`sys/resource.h`) |
+//! | D1 | `CFUserNotificationCreate` with one text field, `CFUserNotificationReceiveResponse`, `CFUserNotificationGetResponseValue` (macOS); `CreateWindowExW` (topmost: text, edit box, OK / Cancel), `SetWindowLongPtrW(GWLP_WNDPROC)` on the edit box so paste does nothing, `SetTimer`, `IsDialogMessageW`, `CreateFontW`, `ProcessIdToSessionId` (Windows) ([`typed`]): the red-level delete's own window where the owner types a fixed phrase before the fingerprint (DECISION-cleanup-catalog r2, 3e53b PRE-READ-confirm-typed-3e53b-1128). Not a wall: a same-user program can send keys; the fingerprint after it is | public (`CFUserNotification.h`, `winuser.h`, `wingdi.h`) |
 //!
 //! T1 / T2 feed thermal protection (R1); their rules are in [`thermal`]. Unlike M1, a wrong
 //! T1 reading would cause an action, so it fails closed (error, never 0 or a guess).
@@ -68,6 +71,7 @@
 pub mod background;
 pub mod credstore;
 pub mod fake;
+pub mod fileid;
 #[cfg(target_os = "macos")]
 pub mod held;
 pub mod hello;
@@ -85,6 +89,7 @@ pub mod list;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod noindex;
+pub mod ondisk;
 #[cfg(target_os = "macos")]
 pub mod presence_macos;
 pub mod prio;
@@ -101,6 +106,7 @@ mod test_only_calls;
 pub mod thermal;
 #[cfg(target_os = "macos")]
 mod thermal_macos;
+pub mod typed;
 pub mod winlink;
 pub mod winrun;
 pub mod winshortcut;

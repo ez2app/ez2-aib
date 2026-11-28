@@ -58,6 +58,20 @@ pub fn profile_folder() -> Option<PathBuf> {
     None
 }
 
+/// This user's Videos folder as the OS reports it (`FOLDERID_Videos`): disk-clean lists its
+/// size only (DESIGN-diskclean-release-leftovers-ebab8-1128 r3 2).
+#[cfg(windows)]
+pub fn videos_folder() -> Option<PathBuf> {
+    use windows::Win32::UI::Shell::FOLDERID_Videos;
+    known(&FOLDERID_Videos).ok()
+}
+
+/// No Videos folder asked of the OS off Windows (macOS has `~/Movies`).
+#[cfg(not(windows))]
+pub fn videos_folder() -> Option<PathBuf> {
+    None
+}
+
 /// Write the shortcut `link` to `exe` with `args`, working folder = `exe`'s folder. Nothing else
 /// is set (no hotkey, no run-as, no icon or text of ours: the shell shows `exe`'s own icon;
 /// 3e53b PREREAD-win-shortcut-wake r1).

@@ -80,10 +80,14 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::disk_clean::SCAN,
     crate::disk_clean::APPLY,
     crate::disk_clean::EMPTY,
+    crate::disk_clean::LOG,
+    crate::disk_clean_red::APPLY_RED,
     crate::account_relay::LIST,
     crate::account_relay::ADD,
     crate::account_relay::REMOVE,
     crate::account_relay::ORDER,
+    crate::account_relay::BROWSER,
+    crate::account_relay::LABEL,
     crate::test_host_web::ADD,
     crate::test_host_web::REMOVE,
     crate::net_card_web::LIST,
@@ -114,6 +118,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::session_policy_setup::KIND,
     crate::session_policy_add::KIND,
     crate::guide::DONE_ACT,
+    crate::guide::HIDE_ACT,
     crate::gh_token::SET,
     crate::seats::PAGE_OPEN,
     RESTART,
@@ -643,6 +648,8 @@ pub async fn act(
         // 6770f IFACE-guide r3: the new-user guide's one record; no owner check (it opens
         // nothing and nothing reads it)
         Some(crate::guide::DONE_ACT) => return crate::guide::done_act(&st, body).await,
+        // §三 Q5: "don't remind me again", a preference; no owner check, no fingerprint
+        Some(crate::guide::HIDE_ACT) => return crate::guide::hide_act(&st, body).await,
         Some(
             crate::merge_acts::MERGE_FIND
             | crate::merge_acts::MERGE_PREVIEW
@@ -764,7 +771,32 @@ pub async fn act(
                     "disk-clean is used from the built-in page only",
                 );
             }
-            return crate::disk_clean::scan_act().await;
+            return crate::disk_clean::scan_act(&st).await;
+        }
+        // the clean log names the home folder's paths as the scan does: the built-in page only
+        Some(crate::disk_clean::LOG) => {
+            let log_as_user_page = held_as_user_page(&page).await;
+            if log_as_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the clean log is read from the built-in page only",
+                );
+            }
+            return crate::disk_clean::log_act(body).await;
+        }
+        // 紅級刪除 (disk_clean_red): as clean_apply, the built-in page in this pairing only
+        Some(crate::disk_clean_red::APPLY_RED) => {
+            let red_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if red_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "red deletes are sent from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::disk_clean_red::apply_red_act(st, body, by).await;
         }
         Some(crate::disk_clean::APPLY | crate::disk_clean::EMPTY) => {
             let cleans_not_from_this_page = held_as_user_page(&page).await || page.carried;
@@ -805,6 +837,31 @@ pub async fn act(
                 }
                 _ => crate::account_relay::order_act(st, body, by).await,
             };
+        }
+        // an account's browser (Andy 11-28 09:1x): a preference, no fingerprint, but the built-in
+        // page in this pairing only, as every account change
+        Some(crate::account_relay::BROWSER) => {
+            let browser_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if browser_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an account's browser is set from the built-in page in this pairing only",
+                );
+            }
+            return crate::account_relay::browser_act(st, body).await;
+        }
+        // an account's name (fc7f9 09:44): only the owner's word, no fingerprint, this page only
+        Some(crate::account_relay::LABEL) => {
+            let label_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if label_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an account's name is set from the built-in page in this pairing only",
+                );
+            }
+            return crate::account_relay::label_act(st, body).await;
         }
         // F2: the plugin's time-saved numbers; read only, nothing of the caller's is run
         Some(crate::time_saved::KIND) => {
@@ -1835,7 +1892,28 @@ mod tests {
         let sgate = sarm
             .find("if scans_as_user_page {\n                return refuse(")
             .expect("reason: a_user_page_scans");
-        assert!(sgate < sarm.find("scan_act()").expect("scan"));
+        assert!(sgate < sarm.find("scan_act(&st)").expect("scan"));
+    }
+
+    /// 紅級刪除 (3e53b PRE-READ-red-delete): clean_apply_red answers the built-in page in this
+    /// pairing only, before anything is asked or moved.
+    #[test]
+    fn red_deletes_come_from_the_built_in_page_in_this_pairing_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find("        Some(crate::disk_clean_red::APPLY_RED) => {")
+            .expect("reason: red_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(&format!(
+                "held_as_user_page(&page).await || page.carried;\n            if {} {{\n                return refuse(",
+                "red_not_from_this_page"
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_deletes_red");
+        let moved = arm
+            .find("crate::disk_clean_red::apply_red_act(st, body, by).await")
+            .expect("reason: arm_does_not_apply_red");
+        assert!(gate < moved, "reason: red_before_the_gate");
     }
 
     /// account-relay (3e53b PRE-READ-multi-account 共通): accounts are added, removed and
@@ -1857,6 +1935,29 @@ mod tests {
             .find("crate::account_relay::add_act(st, body, by).await")
             .expect("reason: arm_does_not_add");
         assert!(gate < acted, "reason: changed_before_the_gate");
+        // an account's browser: the same gate, before the book is written (Andy 11-28 09:1x)
+        let at = src
+            .find("        Some(crate::account_relay::BROWSER) => {")
+            .expect("reason: browser_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find("held_as_user_page(&page).await || page.carried;\n            if browser_not_from_this_page {\n                return refuse(")
+            .expect("reason: a_user_page_or_a_carried_pairing_sets_a_browser");
+        assert!(
+            gate < arm.find("browser_act(st, body)").expect("act"),
+            "reason: browser_set_before_the_gate"
+        );
+        let at = src
+            .find("        Some(crate::account_relay::LABEL) => {")
+            .expect("reason: label_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find("held_as_user_page(&page).await || page.carried;\n            if label_not_from_this_page {\n                return refuse(")
+            .expect("reason: a_user_page_or_a_carried_pairing_renames");
+        assert!(
+            gate < arm.find("label_act(st, body)").expect("act"),
+            "reason: renamed_before_the_gate"
+        );
     }
 
     #[test]

@@ -332,7 +332,22 @@ pub static PROVIDER_LOGIN_WAIT: Timer = Timer::operation(
     "only while a login round runs: look whether the login program ended, kill its group at 10 min (DESIGN-relogin-card r2, a9136 11-21)",
 );
 
-/// 重新登入: the status asked after the login ended.
+/// One codesign check: how long it may take before its group is killed.
+pub static CODESIGN_WAIT: Timer = Timer::operation(
+    "provider.codesign_wait",
+    ms(100),
+    secs(30),
+    "one macOS codesign of a provider's program or of an aibd build; at 30 s its group is killed and reaped (DECISION-guide-nonblocking-ebab8-1128 §二 2; ebab8 11-28 10:37)",
+);
+
+/// disk-clean: the local snapshots counted.
+pub static SNAPSHOT_COUNT_WAIT: Timer = Timer::operation(
+    "disk.snapshot_count_wait",
+    ms(100),
+    secs(10),
+    "only during a clean_scan on macOS: re-check the one /usr/bin/tmutil listlocalsnapshots / (empty environment) until it exits, kill it at 10 s; only the count is kept (3e53b PRE-READ-diskclean-dev-big N1, 6770f 11-28)",
+);
+
 pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
     "provider.login_status_wait",
     ms(200),
@@ -433,6 +448,13 @@ pub static TIME_SAVED_WAIT: Timer = Timer::operation(
     "only during a page's time_saved act: re-check the one aib-skipstop read until it exits, end it at 10 s so a hung plugin cannot hold the answer (PLAN-skipstop-master F2, c5d88 11-23)",
 );
 
+/// DESIGN-cleanlog-6770f-1128 r1 §三: the six-hour patrol of what disk-clean would clean.
+pub static CLEAN_PATROL: Timer = Timer::resident(
+    "clean.patrol",
+    secs(crate::disk_clean::PATROL_LOOK_SECS),
+    "only while the disk-clean plugin is on: looks every 10 minutes, and once 6 hours have passed since the last patrol (state/disk-clean/patrol.json) writes to the clean log what its scan would clean and why the rest was left, the same scan the page asks; lists only, moves and deletes nothing (DESIGN-cleanlog r1, 6770f 11-28)",
+);
+
 pub static ALL: &[&Timer] = &[
     &TREE_CANCEL_WAIT,
     &SESSION_SLOT_RESCAN,
@@ -459,6 +481,8 @@ pub static ALL: &[&Timer] = &[
     &PROVIDER_LOGIN_URL_WAIT,
     &PROVIDER_LOGIN_WAIT,
     &PROVIDER_LOGIN_STATUS_WAIT,
+    &CODESIGN_WAIT,
+    &SNAPSHOT_COUNT_WAIT,
     &PROVIDER_FETCH_WAIT,
     &DM_MIRROR,
     &SEAT_TICK,
@@ -469,6 +493,7 @@ pub static ALL: &[&Timer] = &[
     &TEST_HOST_WAIT,
     &MAIL_NUDGE_RECHECK,
     &TIME_SAVED_WAIT,
+    &CLEAN_PATROL,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

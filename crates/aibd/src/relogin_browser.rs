@@ -7,7 +7,8 @@
 //!   Windows: the program is at one of its usual install paths under the folders the OS reports
 //!   for `ProgramFiles`, `ProgramFiles(x86)` and `LOCALAPPDATA` (Known Folders, absolute only);
 //!   no registry, no shell.
-//! - `{"type":"provider_relogin_open","login_id","url","browser"}`: only for a login round this
+//! - `{"type":"provider_relogin_open","login_id","url","browser"?}`: the round's account's own
+//!   browser when the account book keeps one (`acct_browser`), else `browser`. Only for a login round this
 //!   pairing started and that is still running, only an address [`crate::provider_login::url_ok`]
 //!   passes for that round's provider (https, the provider's own host, rebuilt), and only a
 //!   browser of the list. macOS runs `/usr/bin/open -a <the .app found> <address>`; Windows runs the
@@ -160,7 +161,9 @@ pub async fn list_act() -> Response {
 struct Open {
     login_id: String,
     url: String,
-    browser: String,
+    /// The page's choice for the family; an account's own browser goes first (Andy 11-28).
+    #[serde(default)]
+    browser: Option<String>,
 }
 
 fn refuse(s: StatusCode, why: &'static str) -> Response {
@@ -193,11 +196,18 @@ pub async fn open_act(st: crate::api::AppState, body: Value, by: String) -> Resp
     let Ok(req) = serde_json::from_value::<Open>(body) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_request");
     };
-    let Some(b) = BROWSERS.iter().find(|b| b.id == req.browser) else {
-        return refuse(StatusCode::BAD_REQUEST, "browser");
-    };
     let Some((state, provider)) = crate::provider_login::state_of(&req.login_id, &by) else {
         return refuse(StatusCode::NOT_FOUND, "login_id");
+    };
+    // the round's account's own browser when it has one (the first account's too), else the
+    // page's choice for the family (Andy 11-28 09:1x)
+    let account = crate::provider_login::account_of(&req.login_id, &by)
+        .flatten()
+        .unwrap_or_else(|| crate::account_relay::first_id(provider));
+    let kept = crate::account_relay::browser_of(&account);
+    let chosen = crate::account_relay::pick_browser(kept.as_deref(), req.browser.as_deref());
+    let Some(b) = BROWSERS.iter().find(|b| Some(b.id) == chosen) else {
+        return refuse(StatusCode::BAD_REQUEST, "browser");
     };
     if state != crate::provider_login::State::Running {
         return refuse(StatusCode::CONFLICT, "login_not_running");
