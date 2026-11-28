@@ -468,6 +468,11 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
             Err(format!("changed: {}", diff.join(", ")))
         },
     );
+    // the names, so the two platforms' counts can be set side by side (andymini 20, andywin 15)
+    r.note(
+        "D4 files compared",
+        &after.keys().cloned().collect::<Vec<_>>().join(" "),
+    );
     r.note(
         "D4 planned acts",
         "clean_apply / clean_empty / perf_apply asked while dry need the owner's fingerprint key at start (owner_ok::set_presence): not measured here; unit tests + DRK23–33",
