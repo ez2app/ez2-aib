@@ -38,11 +38,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "aib-accept-dryrun --aibd PATH [--keep] [--planted-ssh]\n  \
+const USAGE: &str = "aib-accept-dryrun --aibd PATH [--keep]\n  \
     --aibd  the aibd binary to accept (a build of the head under test)\n  \
-    --keep  keep the work folder (both aibd's logs and data) and print where it is\n  \
-    --planted-ssh  also P1: an ssh planted first on aibd's PATH must not be run by the hosts\n  \
-                   read (ebab8 00:0x; red until aibd takes the system ssh by full path)";
+    --keep  keep the work folder (both aibd's logs and data) and print where it is";
 /// The marker the planted ssh writes beside itself when something runs it.
 const PLANTED_MARK: &str = "planted-ssh-ran";
 /// The planted ssh's exit code (andymini 1ded940a6: with 255 its answer read "ssh failed" too).
@@ -62,24 +60,21 @@ const SSH: &[&str] = &["ssh"];
 struct Args {
     aibd: PathBuf,
     keep: bool,
-    planted_ssh: bool,
 }
 
 fn parse_args(a: &[String]) -> Result<Args, String> {
-    let (mut aibd, mut keep, mut planted_ssh) = (None, false, false);
+    let (mut aibd, mut keep) = (None, false);
     let mut it = a.iter();
     while let Some(x) = it.next() {
         match x.as_str() {
             "--aibd" => aibd = it.next().map(PathBuf::from),
             "--keep" => keep = true,
-            "--planted-ssh" => planted_ssh = true,
             other => return Err(format!("unknown argument {other}")),
         }
     }
     Ok(Args {
         aibd: aibd.ok_or("--aibd is required")?,
         keep,
-        planted_ssh,
     })
 }
 
@@ -456,10 +451,21 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
                 .unwrap_or(&serde_json::Value::Null)
         ),
     );
+    // the system ssh started and the documentation address did not answer: "ssh failed"; a run
+    // whose ssh never started ("no exit status" before 08de5 b79322f39c, "no system ssh on this
+    // computer" after) has measured no round to the machines (3e53b 00:02)
+    let why = h0
+        .and_then(|h| h.get("why"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
     r.check(
         "D3 GET /api/v1/hosts served",
-        if a.code == 200 {
-            marked(&a).map(|()| format!("http 200, dry_run: true, {n} ssh started"))
+        if a.code == 200 && why == "ssh failed" {
+            marked(&a).map(|()| format!("http 200, dry_run: true, why {why:?}, {n} ssh started"))
+        } else if a.code == 200 {
+            Err(format!(
+                "http 200 but why {why:?}: no ssh was run, nothing measured"
+            ))
         } else {
             Err(format!("http {} {}", a.code, a.json))
         },
@@ -568,9 +574,8 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
     );
     pv.finish();
     parent.finish();
-    if args.planted_ssh {
-        planted_ssh(args, work, r)?;
-    }
+    // every run (3e53b N1 on 6e6047343: else a plain run would not stop a return to PATH)
+    planted_ssh(args, work, r)?;
     Ok(())
 }
 
@@ -764,11 +769,7 @@ mod tests {
         assert!(parse_args(&[]).is_err());
         assert!(parse_args(&["--aibd".into(), "x".into(), "--keep".into()]).is_ok_and(|a| a.keep));
         assert!(parse_args(&["--what".into()]).is_err());
-        let a = parse_args(&["--aibd".into(), "x".into()]).unwrap();
-        assert!(!a.planted_ssh, "P1 runs only when asked");
-        assert!(
-            parse_args(&["--aibd".into(), "x".into(), "--planted-ssh".into()])
-                .is_ok_and(|a| a.planted_ssh)
-        );
+        // P1 always runs: there is no switch to leave it out
+        assert!(parse_args(&["--aibd".into(), "x".into(), "--planted-ssh".into()]).is_err());
     }
 }
