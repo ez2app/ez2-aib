@@ -1258,8 +1258,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       const noGuideActs = ['thread_read', 'provider_relogin_state', 'seat_tick_list', 'test_host_list', 'acct_list', 'skill_list', 'skill_read', 'seat_input'];
       lateChecks.push(Promise.all(noGuideActs.map((t) => aBox.act(t, {}))).then(() => {
         ok(agCalls === 0, 'reason: act_must_not_trigger_guide_on_poll');
-        return Promise.all([aBox.act('seat_open', {}), aBox.act('provider_relogin_code', {})]).then(() => {
-          ok(agCalls === 2, 'reason: act_must_trigger_guide_on_state_change');
+        return Promise.all([aBox.act('seat_open', {}), aBox.act('provider_relogin_code', {}), aBox.act('session_policy_init', {})]).then(() => {
+          ok(agCalls === 3, 'reason: act_must_trigger_guide_on_state_change');
         });
       }));
     }
