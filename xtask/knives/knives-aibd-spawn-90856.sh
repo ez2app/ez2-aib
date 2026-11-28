@@ -41,3 +41,5 @@ ns '        if !is_cfg_test(&u.attrs) {' '        if !is_cfg_test(&[]) {' a_name
 ns '            &format!("{rev}^{{commit}}"),' '            &format!("{rev}^{{}}"),' a_base_without_the_list_is_none_and_a_bad_ref_is_an_error
 # NS17 a base with the list is taken as one without (every get row through --bootstrap)
 ns '    if have.trim().is_empty() {' '    if !have.trim().is_empty() {' a_base_without_the_list_is_none_and_a_bad_ref_is_an_error
+# NS18 a type inside a macro body (Option<Command>) is refused as a rename (f163c r2 N3)
+ns '                let in_angle = i > 0 && punct(i - 1, '"'"'<'"'"') && punct(i + 1, '"'"'>'"'"') && punct(i + 2, '"'"':'"'"');' '                let in_angle = punct(i + 1, '"'"'>'"'"');' a_name_that_hides_command_is_refused

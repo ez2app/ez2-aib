@@ -32,6 +32,9 @@ pub const SRC: &str = "crates/aibd/src";
 
 pub const CATEGORIES: &[&str] = &["get", "act", "bg", "boot", "unsure"];
 
+const USAGE: &str =
+    "usage: aib-xtask aibd-spawn [--root DIR] (--base REF [--bootstrap] | --counts)";
+
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Row {
     pub path: String,
@@ -98,7 +101,7 @@ fn test_only(m: &syn::Meta) -> bool {
     }
 }
 
-/// `Command as …` or `< Command >` anywhere in a token stream (macro bodies): a name that hides
+/// `Command as …` or `< Command > ::` anywhere in a token stream (macro bodies): a name that hides
 /// a `Command::new` from the count (3e53b L2).
 fn tokens_hide(ts: TokenStream) -> usize {
     let toks: Vec<TokenTree> = ts.into_iter().collect();
@@ -107,8 +110,10 @@ fn tokens_hide(ts: TokenStream) -> usize {
         match t {
             TokenTree::Ident(id) if id == "Command" => {
                 let after_as = matches!(toks.get(i + 1), Some(TokenTree::Ident(x)) if x == "as");
-                let in_angle =
-                    matches!(toks.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '>');
+                let punct = |k: usize, c: char| matches!(toks.get(k), Some(TokenTree::Punct(p)) if p.as_char() == c);
+                // `<Command>::` only: `Option<Command>` in a macro body is a type, not a call
+                // (f163c r2 N3)
+                let in_angle = i > 0 && punct(i - 1, '<') && punct(i + 1, '>') && punct(i + 2, ':');
                 if after_as || in_angle {
                     n += 1;
                 }
@@ -347,6 +352,7 @@ pub fn run(root: &Path, args: &[String]) -> u8 {
     let mut root = root.to_path_buf();
     let mut base: Option<String> = None;
     let mut bootstrap = false;
+    let mut counts = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let next = it.as_slice().first().cloned();
@@ -360,11 +366,18 @@ pub fn run(root: &Path, args: &[String]) -> u8 {
                 it.next();
             }
             ("--bootstrap", _) => bootstrap = true,
+            ("--counts", _) => counts = true,
             _ => {
-                eprintln!("usage: aib-xtask aibd-spawn [--root DIR] [--base REF [--bootstrap]]");
+                eprintln!("{USAGE}");
                 return 2;
             }
         }
+    }
+    // without a base the get rule is not checked at all: refuse instead of passing quietly
+    // (3e53b r2 N2; locally `--base HEAD`, CI the pull request's base)
+    if base.is_none() && !counts {
+        eprintln!("aibd-spawn: --base REF is required (locally --base HEAD); {USAGE}");
+        return 2;
     }
     let list = match std::fs::read_to_string(root.join(LIST))
         .map_err(|e| format!("{LIST}: {e}"))
@@ -433,6 +446,16 @@ pub fn run(root: &Path, args: &[String]) -> u8 {
         if scan.n > 0 {
             spawning.insert(rel, scan.n);
         }
+    }
+    if counts {
+        // the true count per file, to fill or check the list (no judgement)
+        for (path, n) in &spawning {
+            println!("COUNT {path}\t{n}");
+        }
+        for h in &hidden {
+            println!("HIDDEN {h}");
+        }
+        return 0;
     }
     let mut bad = hidden;
     bad.extend(judge(&spawning, &list, base_list.as_deref()));
@@ -537,6 +560,7 @@ mod tests {
         assert_eq!(hid("fn a() { <Command>::new(\"x\"); }"), 1);
         assert_eq!(hid("fn a() { <std::process::Command>::new(\"x\"); }"), 1);
         assert_eq!(hid("fn a() { m!(<Command>::new(\"x\")); }"), 1);
+        assert_eq!(hid("fn a() { m!(Option<Command>, Vec<Command>); }"), 0);
         assert_eq!(
             hid("macro_rules! m { () => { use std::process::Command as C; } }"),
             1

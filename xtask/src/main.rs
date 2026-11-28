@@ -386,7 +386,7 @@ fn usage() -> ExitCode {
          | tidy-scan [--json] [--root R] [--baseline FILE] [--nodes FILE] \
          | ci-scope [--json] [--root R] EVENT BASE HEAD \
          | no-new-python --base <ref> [--head <ref>] [--exceptions-from <ref>] \
-         | aibd-spawn [--root DIR] [--base REF [--bootstrap]] \
+         | aibd-spawn [--root DIR] (--base REF [--bootstrap] | --counts) \
          | ui-words --base <ref> [--head <ref>] [--list-from <ref>] [--all]"
     );
     eprintln!("       {KNIFE_AFFECTED_USAGE}");
