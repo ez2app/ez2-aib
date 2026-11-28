@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SO1–SO9 (08de5 11-28, IFACE-seat-account-order-08de5-1128 r1, council seatacct + 3e53b D1): a
+# SO1–SO12 (08de5 11-28, IFACE-seat-account-order-08de5-1128 r1, council seatacct + 3e53b D1): a
 # seat's own account order is read in one place, checked, written alone, cleared when the seat is
 # archived, and used at the open and the relay. Each, broken, turns its own test red. Run from the
 # repo root.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 # knife-anchors reads only $1..$9 of a function: one wrapper per file and test target
+si() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --test seat_acct_order "$3"; }
 so() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" --expect-fail "account_relay::tests::$3" \
   -- cargo test -p aibd --locked --lib "account_relay::tests::$3"; }
 # SO1 the seat's order is not read
@@ -45,3 +47,15 @@ so '            .pick_for(family_name, Some(seat_id), t, |id| usable(home, id))'
 so '            .find(|id| id != from && !self.full(id, now) && usable(id.as_str()))' \
    '            .find(|id| id != from && !self.full(id, now) && (usable(id.as_str()) || true)) // knife' \
    a_relay_takes_the_first_free_account_in_the_seat_s_order
+# SO10 archiving a seat keeps its order
+si '                tokio::task::spawn_blocking(move || crate::account_relay::forget_seat_order(&sid))' \
+   '                tokio::task::spawn_blocking(move || drop(sid)) // knife' \
+   a_seat_s_own_account_order_is_set_by_the_page_and_goes_with_the_seat
+# SO11 the page's order is not handed to the open
+si '                req.account_order.as_deref(),' \
+   '                req.account_order.as_deref().filter(|_| false), // knife' \
+   a_seat_s_own_account_order_is_set_by_the_page_and_goes_with_the_seat
+# SO12 an order naming no account opens a seat
+si '        if let Err(reason) = crate::account_relay::seat_order_check(&book, &req.provider, ids) {' \
+   '        if let Err(reason) = crate::account_relay::seat_order_check(&book, &req.provider, ids).or_else(|_| Ok::<(), &'\''static str>(())) { // knife' \
+   a_seat_s_own_account_order_is_set_by_the_page_and_goes_with_the_seat
