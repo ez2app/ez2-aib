@@ -28,7 +28,7 @@ k '    repo_gh_token: (b) => ['\''存 GitHub 權杖'\'', [['\''倉'\'', b.repo],
 # PGFC10
 k '    if (F) return `<span class="trs" data-trustwait>${FP_SEE}</span>`;' '    if (F) return `<span class="trs" data-trustwait>請在這台 Mac 按指紋 · 還有 ${F.left | 0} 秒 · ${FINGER_BEHIND}</span>`;'
 # PGFC11
-k '<div class="fph dim">${o.code || o.codeWait ? '\''系統視窗上的<b>對照碼</b>跟這張卡一樣才按;動作、對象以系統視窗為準（以系統框為準）。對照碼不一樣就按取消。'\'' : '\''這台算不出對照碼:動作、對象以系統視窗為準（以系統框為準）,看不懂就按取消。'\''}</div>' ' '
+k '<div class="fph dim">${o.code || o.codeWait ? '\''系統視窗上的<b>對照碼</b>跟這張卡一樣才按;動作、對象以系統視窗為準。對照碼不一樣就按取消。'\'' : '\''這台算不出對照碼:動作、對象以系統視窗為準,看不懂就按取消。'\''}</div>' ' '
 # PGFK1 (8b09a REVIEW-fpcard M1:卡上對照碼 = aibd pair_code(fc7f9 疊在鏈頂))
 k '<div class="fpcode">對照碼 <b data-fpcode>${o.code ? esc(o.code) : o.codeWait ? '\''…'\'' : '\''算不出來'\''}</b></div>' ' '
 # PGFK2 (8b09a REVIEW-fpcard M1:卡上對照碼 = aibd pair_code(fc7f9 疊在鏈頂))
@@ -36,7 +36,7 @@ k 'Array.from(h.slice(0, 2), (b)' 'Array.from(h.slice(1, 3), (b)'
 # PGFK3 (8b09a REVIEW-fpcard M1:卡上對照碼 = aibd pair_code(fc7f9 疊在鏈頂))
 k 'code: FP_CODE_RE.test(given) ? given : '\'''\''' 'code: '\'''\'''
 # PGFK4 (8b09a REVIEW-fpcard M1:卡上對照碼 = aibd pair_code(fc7f9 疊在鏈頂))
-k '系統視窗上的<b>對照碼</b>跟這張卡一樣才按;動作、對象以系統視窗為準（以系統框為準）。' '系統視窗上的字跟這張卡一樣才按（以系統框為準）。'
+k '系統視窗上的<b>對照碼</b>跟這張卡一樣才按;動作、對象以系統視窗為準。' '系統視窗上的字跟這張卡一樣才按。'
 # PGFK5 (8b09a REVIEW-fpcard M1:卡上對照碼 = aibd pair_code(fc7f9 疊在鏈頂))
 k '${o.code || o.codeWait ? '\''系統視窗' '${1 ? '\''系統視窗'
 # PGFN1 (8b09a REVIEW-fpcard N1:卡上截字要說共幾字)
