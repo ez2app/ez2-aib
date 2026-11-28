@@ -18,7 +18,9 @@ cr '    if ids.len() > RED_MAX {' '    if ids.len() > RED_MAX + 1 { // knife' th
 # CR3 a green / blue / orange id rides along with the red ones
 cr '        if others.contains(id) || !red.rows.iter().any(|(r, _)| r == id) {' '        if (others.contains(id) || !red.rows.iter().any(|(r, _)| r == id)) && false { // knife' a_red_ask_with_any_other_level_is_refused_whole
 # CR4 the red ask is the green batch's operation (its ticket opens a red clean)
-cr 'pub const OP_APPLY_RED: &str = "clean.apply_red";' 'pub const OP_APPLY_RED: &str = "clean.apply"; // knife' the_red_ask_is_its_own_operation_and_binds_the_risk_text
+# (11-28 22:3x: the constant made equal to OP_APPLY left an unreachable match arm in owner_ok, a build error
+# under -D warnings and no test failing: 90856 b1r CR4 rc=101 failed=[]; the ask is mutated instead)
+cr '        operation: OP_APPLY_RED,' '        operation: dc::OP_APPLY, // knife' the_red_ask_is_its_own_operation_and_binds_the_risk_text
 # the fingerprint does not bind the risk text the window showed
 cr '            "body_sha256": crate::owner_ok::params_sha256(body.as_bytes()),' '            "body_sha256": crate::owner_ok::params_sha256(b""), // knife' the_red_ask_is_its_own_operation_and_binds_the_risk_text
 # CR5 (M3) a VM image is picked and moved while its app runs

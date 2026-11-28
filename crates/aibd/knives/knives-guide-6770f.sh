@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the guide's integration test and its link test are cfg(unix)
-# GD1–GD25 (6770f IFACE-guide-6770f-1126 r3–r4b; 3e53b DECISION-onboarding-bounds r3b; f163c PREREAD 1–13):
+# GD1–GD29 (6770f IFACE-guide-6770f-1126 r3–r4b; 3e53b DECISION-onboarding-bounds r3b; f163c PREREAD 1–13):
 # GET /api/v1/guide answers booleans and fixed words from what aibd already has, says nothing but "pair next"
 # before pairing, writes nothing and starts nothing; act guide_done takes no value, waits for a seat's first
 # answer and writes once; nothing else reads the guide. Each, broken, turns its own test red.
@@ -23,7 +23,7 @@ gi crates/aibd/src/guide.rs '        Caller::Page(p) => p.confirmed,' '        C
 # GD3 (d) the claude step is fixed done
 gl '        Some(f.claude == "ok"),' '        Some(true), // knife' each_step_follows_what_was_read
 # GD4 (d) host_add is fixed done
-gl '        Some(false) => step("host_add", Some(false), "none", Some("add_host")),' '        Some(false) => step("host_add", Some(true), "none", Some("add_host")), // knife' only_host_add_is_read_in_the_second_list
+gl '        Some(false) => step("host_add", Some(false), "none", Some("add_server")),' '        Some(false) => step("host_add", Some(true), "none", Some("add_server")), // knife' only_host_add_is_read_in_the_second_list
 # GD5 (e) a why carries a word from outside the file
 gl '                step("pair", Some(true), "paired", None),' '                step("pair", Some(true), &format!("paired {}", std::env::consts::OS), None), // knife' every_why_is_a_fixed_word
 # GD6 (a) a seat open reads the guide's record
@@ -43,9 +43,9 @@ gl '            first_done,' '            false, // knife' an_unreadable_record_
 # GD13 (m) host_add reads another list than aibd's pinned one
 gl '        .join(crate::trusted_hosts::DIR)' '        .join(".ez2-aib") // knife' host_add_reads_the_pinned_list_only
 # GD14 (n / p) the GET path starts a program
-gl '        hosts: pinned(data),' '        hosts: { let _ = std::process::Command::new("true"); pinned(data) }, // knife' the_guide_starts_nothing_and_connects_nowhere
-# GD15 (o) a next_version step is done
-gl '            .map(|id| step(id, Some(false), "next_version", None)),' '            .map(|id| step(id, Some(true), "next_version", None)), // knife' only_host_add_is_read_in_the_second_list
+gl '        hosts: pinned(data).map(|t| t || servers.as_ref().is_ok_and(|s| !s.is_empty())),' '        hosts: { let _ = std::process::Command::new("true"); pinned(data) }.map(|t| t || servers.as_ref().is_ok_and(|s| !s.is_empty())), // knife' the_guide_starts_nothing_and_connects_nowhere
+# GD15 (o; B3 11-28) host_handoff is fixed done
+gl '        step("host_handoff", handoff_done, handoff_why, handoff_next),' '        step("host_handoff", handoff_done.map(|_| true), handoff_why, handoff_next), // knife' only_host_add_is_read_in_the_second_list
 # GD16 (409) the act writes before a seat answered
 gi crates/aibd/src/guide.rs '            if spoken(&store) != Some(true) {' '            if spoken(&store) != Some(true) && false { // knife'
 # GD17 a guide folder that is a link is written through
@@ -70,4 +70,12 @@ python3 -I scripts/knife.py crates/aib-store/src/sessions.rs \
   -- cargo test -p aib-store --locked --test sessions a_seat_is_open_only_while_a_seats_session_runs
 # GD25 (r7) the GET never asks whether a seat is open
 gi crates/aibd/src/guide.rs '        open: store.a_seat_is_open().unwrap_or(false),' '        open: store.a_seat_is_open().unwrap_or(false) && false, // knife'
-echo "guide knives: 25/25 bite"
+# GD26 (22:13) the button goes back to the test machine list
+gl '        Some(false) => step("host_add", Some(false), "none", Some("add_server")),' '        Some(false) => step("host_add", Some(false), "none", Some("add_host")), // knife' only_host_add_is_read_in_the_second_list
+# GD27 (B4 11-28) site_first is never done
+gl '        step("site_first", site_done, site_why, site_next),' '        step("site_first", site_done.map(|_| false), site_why, site_next), // knife' only_host_add_is_read_in_the_second_list
+# GD28 (B4 11-28) the site's address is not passed on
+gl '        "site_url": f.site_url,' '        "site_url": f.site_url.as_ref().filter(|_| false), // knife' only_host_add_is_read_in_the_second_list
+# GD29 (B4 11-28, fc7f9 22:21) the waiting receipt's code is not passed on
+gl '        "site_code": f.site_code,' '        "site_code": f.site_code.as_ref().filter(|_| false), // knife' only_host_add_is_read_in_the_second_list
+echo "guide knives: 29/29 bite"

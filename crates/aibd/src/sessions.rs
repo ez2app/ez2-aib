@@ -2434,6 +2434,8 @@ impl Sessions {
             if !still {
                 crate::seat_token::tokens().revoke(seat);
                 crate::seat_now::board().forget(seat);
+                // B3 slice 4 (3e53b 21:41): a closed seat's host runs stop with it
+                crate::host_exec::stop_seat(seat);
             }
         }
         if let (Some(a), Some(seat)) = (self.alive.get(), rec.seat_id.as_deref()) {

@@ -695,7 +695,12 @@ mod tests {
         /// A push that is refused in between moves nothing and is asked again.
         #[test]
         fn a_sent_branch_goes_all_the_way_and_main_never_moves() {
-            let keep = tempfile::tempdir().unwrap();
+            // a fixed root with no blank, not TMPDIR: the remote is a local folder and
+            // repo_push::remote_kind refuses any remote with a blank (tsp1 11-29)
+            let keep = tempfile::Builder::new()
+                .prefix("aibd-sent-trail-")
+                .tempdir_in("/tmp")
+                .unwrap();
             let root = std::fs::canonicalize(keep.path()).unwrap();
             let (data, repo, remote) = (
                 root.join("data"),

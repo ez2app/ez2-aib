@@ -486,6 +486,36 @@ pub async fn diff(
 mod tests {
     use super::*;
 
+    /// `p` for sh, in single quotes (a test folder may hold a blank: TMPDIR under
+    /// `Application Support`, 90856 hl4); the mark goes to the program as `$1`, never into it.
+    fn sq(p: &Path) -> String {
+        format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
+    }
+
+    /// The program text that touches `p` (as `$1`), for a git setting that runs it via sh.
+    fn touch_prog(p: &Path) -> String {
+        format!("sh -c 'touch \"$1\"' sh {}", sq(p))
+    }
+
+    /// 3e53b N1 on 59f7ff9359: the same text, run by sh, does make the mark in a folder with a
+    /// blank and a quote (if the quoting breaks, the "never runs" tests above go green falsely).
+    #[cfg(unix)]
+    #[test]
+    fn the_mark_program_makes_the_mark_in_a_folder_with_a_blank() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("a b'c");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mark = dir.join("ran");
+        let ok = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(touch_prog(&mark))
+            .stdin(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok && mark.exists(), "reason: mark_not_made");
+    }
+
     fn git(dir: &Path, args: &[&str]) {
         let ok = std::process::Command::new("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
@@ -601,14 +631,7 @@ mod tests {
         git(&repo, &["commit", "-qam", "change a"]);
         // a repo that names an external diff program: never run
         let marker = d.path().join("ran");
-        git(
-            &repo,
-            &[
-                "config",
-                "diff.external",
-                &format!("sh -c 'touch {}'", marker.display()),
-            ],
-        );
+        git(&repo, &["config", "diff.external", &touch_prog(&marker)]);
         let log = log_of(&repo, &base, "HEAD", &hooks).expect("log");
         assert_eq!(log.len(), 1, "reason: log_not_since_base {log:?}");
         assert_eq!(log[0]["subject"], "change a");
@@ -646,7 +669,7 @@ mod tests {
         std::fs::write(tree.join("wip.txt"), "not committed").expect("w");
         // last: the copy's config names a program three ways; any git run in the copy runs one
         let marker = d.path().join("ran");
-        let touch = format!("sh -c 'touch {}' --", marker.display());
+        let touch = touch_prog(&marker);
         std::fs::write(tree.join(".gitattributes"), "* filter=x diff=x\n").expect("w");
         for (k, v) in [
             ("core.fsmonitor", touch.as_str()),

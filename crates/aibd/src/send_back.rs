@@ -656,6 +656,46 @@ mod tests {
     use crate::seat_worktree::{open_clone, tree_path};
     use std::process::Command;
 
+    /// `p` for sh, in single quotes (a test folder may hold a blank: TMPDIR under
+    /// `Application Support`, 90856 hl4); the mark goes to the program as `$1`, never into it.
+    fn sq(p: &Path) -> String {
+        format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
+    }
+
+    /// The program text that touches `p` (as `$1`), for a git setting that runs it via sh.
+    fn touch_prog(p: &Path) -> String {
+        format!("sh -c 'touch \"$1\"' sh {}", sq(p))
+    }
+
+    /// A hook script's body that touches `p`.
+    fn touch_hook(p: &Path) -> String {
+        format!("touch {}", sq(p))
+    }
+
+    /// 3e53b N1 on 59f7ff9359: the same text, run by sh, does make the mark in a folder with a
+    /// blank and a quote (if the quoting breaks, the "never runs" tests above go green falsely).
+    #[cfg(unix)]
+    #[test]
+    fn the_mark_program_makes_the_mark_in_a_folder_with_a_blank() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("a b'c");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (i, prog) in [touch_prog as fn(&Path) -> String, touch_hook]
+            .into_iter()
+            .enumerate()
+        {
+            let mark = dir.join(format!("ran{i}"));
+            let ok = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(prog(&mark))
+                .stdin(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok && mark.exists(), "reason: mark_not_made {i}");
+        }
+    }
+
     fn g(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")
             .arg("-C")
@@ -888,7 +928,7 @@ mod tests {
         let f = fix();
         let sha = f.commit("a.txt", "a");
         let mark = f.data.path().join("ran");
-        let prog = format!("touch {}", mark.display());
+        let prog = touch_prog(&mark);
         g(&f.tree, &["config", "core.alternateRefsCommand", &prog]);
         g(&f.tree, &["config", "core.fsmonitor", &prog]);
         g(&f.tree, &["config", "uploadpack.packObjectsHook", &prog]);
@@ -981,7 +1021,7 @@ mod tests {
             .join("hooks")
             .join("reference-transaction");
         std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-        std::fs::write(&hook, format!("#!/bin/sh\ntouch {}\n", mark.display())).unwrap();
+        std::fs::write(&hook, format!("#!/bin/sh\n{}\n", touch_hook(&mark))).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

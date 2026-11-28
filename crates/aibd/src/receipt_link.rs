@@ -51,6 +51,11 @@ pub fn key_path(data: &Path) -> PathBuf {
 
 /// A public key line as `ssh-keygen` writes it for this key: `ssh-ed25519 <base64> <comment>`.
 pub fn public_ok(line: &str) -> bool {
+    public_ok_as(line, COMMENT)
+}
+
+/// [`public_ok`] for another key of aibd's, ending in its own `comment`.
+pub fn public_ok_as(line: &str, comment_of_key: &str) -> bool {
     let mut w = line.trim_end().split(' ');
     let (kind, blob, comment, more) = (w.next(), w.next(), w.next(), w.next());
     kind == Some("ssh-ed25519")
@@ -59,7 +64,7 @@ pub fn public_ok(line: &str) -> bool {
                 && b.bytes()
                     .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/' || c == b'=')
         })
-        && comment == Some(COMMENT)
+        && comment == Some(comment_of_key)
         && more.is_none()
 }
 
@@ -127,9 +132,21 @@ fn private_file_ok(p: &Path) -> bool {
 /// file is a link or readable by others; `keygen_failed`: no pair could be made;
 /// `bad_public_key`: the `.pub` beside it is not this key's.
 pub fn ensure_key(data: &Path, keygen: &Path) -> Result<String, &'static str> {
+    ensure_key_as(data, keygen, KEY, COMMENT)
+}
+
+/// [`ensure_key`] for another key of aibd's: `<data>/trusted/<file>`, its comment `comment`
+/// (the B2 reach key, DESIGN-host-steps r1). The same rules: made once by the system's
+/// ssh-keygen, no passphrase, a private plain file, its `.pub` this key's line.
+pub fn ensure_key_as(
+    data: &Path,
+    keygen: &Path,
+    file: &str,
+    comment: &str,
+) -> Result<String, &'static str> {
     let dir = trusted(data);
-    let key = key_path(data);
-    let public = dir.join(format!("{KEY}.pub"));
+    let key = dir.join(file);
+    let public = dir.join(format!("{file}.pub"));
     if std::fs::symlink_metadata(&key).is_err() {
         std::fs::create_dir_all(&dir).map_err(|_| "keygen_failed")?;
         #[cfg(unix)]
@@ -139,7 +156,7 @@ pub fn ensure_key(data: &Path, keygen: &Path) -> Result<String, &'static str> {
         }
         // no passphrase: aibd uses it unattended; nothing of the key is on a command line
         let made = Command::new(keygen)
-            .args(["-q", "-t", "ed25519", "-N", "", "-C", COMMENT, "-f"])
+            .args(["-q", "-t", "ed25519", "-N", "", "-C", comment, "-f"])
             .arg(&key)
             .env_clear()
             .stdin(Stdio::null())
@@ -155,43 +172,81 @@ pub fn ensure_key(data: &Path, keygen: &Path) -> Result<String, &'static str> {
         return Err("key_unsafe");
     }
     let line = std::fs::read_to_string(&public).map_err(|_| "bad_public_key")?;
-    if !public_ok(&line) {
+    if !public_ok_as(&line, comment) {
         return Err("bad_public_key");
     }
     Ok(line.trim_end().to_owned())
 }
 
-/// The delegate key's ssh.
+/// The delegate key's ssh (or another key of aibd's, [`SshLink::with_key`]).
 pub struct SshLink {
     data: PathBuf,
     ssh: PathBuf,
+    key: &'static str,
+    known: &'static str,
+    /// The machines its known hosts are written from; none: the receipt list.
+    hosts: Option<Vec<TrustedHost>>,
 }
 
 impl SshLink {
     /// `data` is aibd's data folder; `ssh` the program (the system's).
     pub fn new(data: PathBuf, ssh: PathBuf) -> Self {
-        Self { data, ssh }
+        Self {
+            data,
+            ssh,
+            key: KEY,
+            known: KNOWN_HOSTS,
+            hosts: None,
+        }
+    }
+
+    /// The same ssh with another key of aibd's, `<data>/trusted/<key>`, for the machines `hosts`
+    /// only (their host keys written to `<data>/trusted/<known>`, never the receipt list's).
+    pub fn with_key(
+        data: PathBuf,
+        ssh: PathBuf,
+        key: &'static str,
+        known: &'static str,
+        hosts: Vec<TrustedHost>,
+    ) -> Self {
+        Self {
+            data,
+            ssh,
+            key,
+            known,
+            hosts: Some(hosts),
+        }
+    }
+
+    fn key_file(&self) -> PathBuf {
+        trusted(&self.data).join(self.key)
     }
 
     fn known_hosts(&self) -> Option<PathBuf> {
-        let list = trusted(&self.data).join(crate::trusted_hosts::FILE);
-        let (hosts, _) = crate::trusted_hosts::load(&list).ok()?;
-        let p = trusted(&self.data).join(KNOWN_HOSTS);
-        std::fs::write(&p, crate::trusted_hosts::known_hosts_text(&hosts)).ok()?;
+        let text = match &self.hosts {
+            Some(h) => crate::trusted_hosts::known_hosts_text(h),
+            None => {
+                let list = trusted(&self.data).join(crate::trusted_hosts::FILE);
+                let (hosts, _) = crate::trusted_hosts::load(&list).ok()?;
+                crate::trusted_hosts::known_hosts_text(&hosts)
+            }
+        };
+        let p = trusted(&self.data).join(self.known);
+        std::fs::write(&p, text).ok()?;
         Some(p)
     }
 }
 
 impl Link for SshLink {
     fn ready(&self) -> bool {
-        private_file_ok(&key_path(&self.data)) && self.ssh.is_file()
+        private_file_ok(&self.key_file()) && self.ssh.is_file()
     }
 
     fn say(&self, host: &TrustedHost, line: &str, stdin: Option<&Path>, secs: u64) -> Vec<u8> {
         let Some(known) = self.known_hosts() else {
             return Vec::new();
         };
-        let key = key_path(&self.data);
+        let key = self.key_file();
         let Ok(args) = crate::trusted_hosts::ssh_args_file_key(host, &known, &key, CONNECT_SECS)
         else {
             return Vec::new();
@@ -411,6 +466,67 @@ mod tests {
         assert!(!key_path(d2.path()).exists());
     }
 
+    /// DESIGN-host-steps r1 B2: another key of aibd's (the reach key) is made and used the
+    /// same way, for its own machines only: its own file and comment, its known hosts from its
+    /// own list (never the receipt list's), the delegate key untouched.
+    #[cfg(unix)]
+    #[test]
+    fn another_key_is_its_own_file_for_its_own_machines() {
+        const REACH_PUB: &str =
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl aibd-reach";
+        let d = data_with_hosts();
+        let tools = tempfile::tempdir().unwrap();
+        let keygen = script(
+            tools.path(),
+            "keygen",
+            &format!(
+                "for f; do :; done\numask 077\necho PRIVATE > \"$f\"\necho '{REACH_PUB}' > \"$f.pub\""
+            ),
+        );
+        // a line ending in another key's comment is not this key's
+        assert_eq!(
+            ensure_key_as(d.path(), &keygen, "reach_ed25519", COMMENT),
+            Err("bad_public_key"),
+            "reason: comment_unchecked"
+        );
+        assert_eq!(
+            ensure_key_as(d.path(), &keygen, "reach_ed25519", "aibd-reach").unwrap(),
+            REACH_PUB
+        );
+        assert!(!key_path(d.path()).exists(), "reason: delegate_key_made");
+        let seen = tools.path().join("seen");
+        let ssh = script(
+            tools.path(),
+            "ssh",
+            &format!(
+                "printf '%s\\n' \"$@\" > '{0}.args'\necho 'OK reach'",
+                seen.display()
+            ),
+        );
+        let mut srv = lin(d.path());
+        srv.name = "srv-a".into();
+        srv.hostname = "198.51.100.7".into();
+        let link = SshLink::with_key(
+            d.path().to_path_buf(),
+            ssh,
+            "reach_ed25519",
+            "reach_known_hosts",
+            vec![srv.clone()],
+        );
+        assert!(link.ready());
+        assert_eq!(link.say(&srv, "reach", None, 20), b"OK reach\n");
+        let args = std::fs::read_to_string(format!("{}.args", seen.display())).unwrap();
+        let key = trusted(d.path()).join("reach_ed25519");
+        assert!(
+            args.lines()
+                .any(|a| a == format!("IdentityFile=\"{}\"", key.display())),
+            "reason: other_key_not_used"
+        );
+        let known = std::fs::read_to_string(trusted(d.path()).join("reach_known_hosts")).unwrap();
+        assert!(known.starts_with("srv-a "));
+        assert!(!known.contains("lin "), "reason: receipt_list_known");
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_line_is_said_with_the_file_key_and_the_bundle_on_standard_input() {
@@ -448,7 +564,7 @@ mod tests {
             "reason: account_ssh_config_read"
         );
         let key = key_path(d.path());
-        assert!(args.contains(&format!("IdentityFile={}", key.display()).as_str()));
+        assert!(args.contains(&format!("IdentityFile=\"{}\"", key.display()).as_str()));
         assert!(args.contains(&"IdentityAgent=none"), "reason: agent_asked");
         assert!(args.contains(&"StrictHostKeyChecking=yes"));
         // the line is the last word, whole

@@ -885,8 +885,18 @@ mod tests {
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
+    /// A test folder under a fixed root with no blank, not under TMPDIR: the remote is a local
+    /// folder, and remote_kind refuses any remote with a blank (tsp1 11-29: TMPDIR may sit in
+    /// `Application Support`; the product check is not changed for a test).
+    fn no_blank_dir() -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix("aibd-repo-push-")
+            .tempdir_in("/tmp")
+            .unwrap()
+    }
+
     fn world() -> World {
-        let keep = tempfile::tempdir().unwrap();
+        let keep = no_blank_dir();
         let root = std::fs::canonicalize(keep.path()).unwrap();
         let (data, repo, remote) = (
             root.join("data"),

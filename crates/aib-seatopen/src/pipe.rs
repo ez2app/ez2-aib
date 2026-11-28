@@ -29,7 +29,7 @@ impl fmt::Display for PipeRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PipeRefused::Provider(p) => write!(f, "{p} cannot be started over pipes yet"),
-            PipeRefused::Mode => f.write_str("mode must be dgrs or safe"),
+            PipeRefused::Mode => f.write_str("mode must be dgrs, safe, work or host"),
             PipeRefused::Model => f.write_str("model has the wrong shape"),
             PipeRefused::SessionId => f.write_str("session id is not a uuid"),
             PipeRefused::ProviderMode(p, m) => write!(f, "{p} cannot be started in {m} mode yet"),
@@ -45,7 +45,10 @@ pub const PIPE_PROVIDERS: &[&str] = &["claude", "codex", "grok", "copilot", "agy
 /// The modes each of [`PIPE_PROVIDERS`] starts in (GET version's capabilities).
 pub fn pipe_modes(provider: &str) -> &'static [&'static str] {
     match provider {
-        "claude" => &["dgrs", "safe", "work"],
+        // host (B3 slice 3): claude only, and not on Windows until W6 (claude `--tools ""`
+        // leaves no built-in there) is measured on Windows hardware
+        "claude" if cfg!(windows) => &["dgrs", "safe", "work"],
+        "claude" => &["dgrs", "safe", "work", "host"],
         // S89-live-2 r3: a dgrs codex seat still reads the user's ~/.codex/AGENTS.md (the 1.x
         // seat start-up it then runs); only a seat CODEX_HOME keeps it out, and how that
         // home shares the login is not measured yet. A safe seat has no tool to run it with.
@@ -530,9 +533,16 @@ fn argv_with(
             // tools" was not true. `--tools ""` takes every built-in away (this Mac, claude
             // 2.1.326: init tools [] ); aibd's own MCP tools are not built-ins and stay. It goes
             // before --session-id: --tools takes the words after it up to the next flag.
-            if mode == "safe" {
+            // host (B3 slice 3, 3e53b PRE-READ-host-b2b4 r1): no built-in either, and no
+            // project / local settings file (a hook there would run with no tool list)
+            if mode == "safe" || mode == "host" {
                 let at = a.iter().position(|w| w == id_flag).unwrap_or(a.len());
                 a.splice(at..at, ["--tools".to_owned(), String::new()]);
+            }
+            if mode == "host" {
+                if let Some(i) = a.iter().position(|w| w == "--setting-sources") {
+                    a[i + 1] = String::new();
+                }
             }
             // W1 (DESIGN-seat-work-tier-a9136-1119; flags checked on claude 2.1.327 --help, and
             // --permission-prompt-tool parsed): --restricted keeps the file tools inside the
@@ -939,6 +949,48 @@ mod tests {
         assert!(!d.iter().any(|w| w == "--tools"), "{d:?}");
     }
 
+    /// B3 slice 3 (3e53b PRE-READ-host-b2b4 r1, the two branches that would turn dangerous):
+    /// a host seat gets no built-in tool, loads no settings file and has no permission flag,
+    /// opened or resumed (revive goes through the same function, L3).
+    #[cfg(not(windows))]
+    #[test]
+    fn a_host_claude_seat_gets_no_built_in_tool_and_no_settings_file() {
+        for a in [
+            pipe_argv("claude", "host", None, ID).unwrap(),
+            resume_argv("claude", "host", None, ID).unwrap(),
+        ] {
+            let at = a
+                .iter()
+                .position(|w| w == "--tools")
+                .expect("reason: host_seat_keeps_built_in_tools");
+            assert_eq!(
+                a[at + 1],
+                "",
+                "reason: host_seat_keeps_built_in_tools {a:?}"
+            );
+            let s = a
+                .iter()
+                .position(|w| w == "--setting-sources")
+                .expect("reason: no_setting_sources");
+            assert_eq!(a[s + 1], "", "reason: host_seat_loads_settings {a:?}");
+            assert!(
+                a.iter().any(|w| w == NO_CONNECTORS),
+                "reason: host_seat_gets_connectors {a:?}"
+            );
+            assert!(
+                !a.iter()
+                    .any(|w| w.contains("dangerously") || w == "--restricted"),
+                "{a:?}"
+            );
+        }
+        for p in ["codex", "grok", "copilot", "agy"] {
+            assert!(
+                pipe_argv(p, "host", None, ID).is_err(),
+                "reason: host_not_claude {p}"
+            );
+        }
+    }
+
     #[test]
     fn a_provider_not_measured_is_refused() {
         for p in ["gemini", "nope"] {
@@ -1054,7 +1106,16 @@ mod tests {
         assert_eq!(pipe_modes("codex"), ["safe", "work"]);
         #[cfg(not(target_os = "macos"))]
         assert_eq!(pipe_modes("codex"), ["safe"]);
+        #[cfg(not(windows))]
+        assert_eq!(pipe_modes("claude"), ["dgrs", "safe", "work", "host"]);
+        #[cfg(windows)]
         assert_eq!(pipe_modes("claude"), ["dgrs", "safe", "work"]);
+        for p in ["codex", "grok", "copilot", "agy"] {
+            assert!(
+                !pipe_modes(p).contains(&"host"),
+                "reason: host_not_claude {p}"
+            );
+        }
         assert_eq!(pipe_modes("agy"), ["safe"]);
         assert!(pipe_modes("gemini").is_empty());
     }

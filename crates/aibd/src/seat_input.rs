@@ -67,6 +67,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_move::UNMOVE,
     crate::handoff_latest::KIND,
     crate::test_host_web::LIST,
+    crate::managed_host_web::LIST,
+    crate::managed_host_web::CANDIDATES,
     crate::time_saved::KIND,
     crate::account_usage::KIND,
     crate::relogin_browser::LIST,
@@ -79,6 +81,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::plugins_page::TIER_SET,
     crate::disk_clean::SCAN,
     crate::disk_clean_progress::KIND,
+    crate::host_reach::KIND,
     crate::disk_clean::APPLY,
     crate::disk_clean::EMPTY,
     crate::disk_clean::LOG,
@@ -91,6 +94,9 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::LABEL,
     crate::account_relay::SEAT_ORDER,
     crate::test_host_web::ADD,
+    crate::managed_host_web::ADD,
+    crate::managed_host_web::REMOVE,
+    crate::site_register::KIND,
     crate::test_host_web::REMOVE,
     crate::net_card_web::LIST,
     crate::net_card_web::ANSWER,
@@ -213,10 +219,11 @@ pub fn dgrs_input_on() -> bool {
 pub const DGRS_DENIED_ENV: [&str; 2] = ["SSH_AUTH_SOCK", "NODE_OPTIONS"];
 
 /// The modes whose seats take input now: `safe` and `work` (W1: its tools are a fixed list,
-/// refused beyond it, 519d0 11-19 10:44), and `dgrs` when this machine turned it on.
+/// refused beyond it, 519d0 11-19 10:44), `host` (B3 slice 3: no tool on this computer, only
+/// aibd's host tools on its assigned containers), and `dgrs` when this machine turned it on.
 pub fn mode_takes_input(mode: Option<&str>, dgrs_on: bool) -> bool {
     match mode {
-        Some("safe" | "work") => true,
+        Some("safe" | "work" | "host") => true,
         Some("dgrs") => dgrs_on,
         _ => false,
     }
@@ -364,6 +371,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     );
                 };
                 return crate::asks::seat_act(st, &seat, body).await;
+            }
+            // B3 slice 4: a host seat lists its hosts and runs a command on one; the seat is
+            // the token's, never the body's, and its mode is read from its record
+            if crate::host_exec::is_seat_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::host_exec::seat_act(st, &seat, body).await;
             }
             // G4 (DESIGN-trusted-g1g4 §1): a trusted seat reads a PR, its checks or a run
             if crate::gh_view::is_seat_act(&body) {
@@ -805,6 +824,21 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             return Json(crate::disk_clean_progress::SCAN.json()).into_response();
         }
+        // 「AIB 連得上那台」(DESIGN-host-steps-6770f-1128 r1 B2): it connects to the owner's
+        // machines, so the built-in page in this pairing only (a seat's token never gets here:
+        // its arm above ends in seat_send); read only, no fingerprint (the key it uses can only
+        // ask the receipt gate there)
+        Some(crate::host_reach::KIND) => {
+            let reach_as_user_page = held_as_user_page(&page).await || page.carried;
+            if reach_as_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the test machines are checked from the built-in page only",
+                );
+            }
+            return crate::host_reach::act(&st, &body).await;
+        }
         // the clean log names the home folder's paths as the scan does: the built-in page only
         Some(crate::disk_clean::LOG) => {
             let log_as_user_page = held_as_user_page(&page).await;
@@ -1005,6 +1039,37 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::test_host_web::ADD => crate::test_host_web::add(st, body, by).await,
                 _ => crate::test_host_web::remove(st, body, by).await,
             };
+        }
+        // 「把主機交給一位夥伴管」(B3 slices 1–2, IFACE-host-handoff-c2f0b-1128): the built-in
+        // page in this pairing only; handing a machine over or taking it back then needs the
+        // owner's fingerprint
+        Some(
+            k @ (crate::managed_host_web::LIST
+            | crate::managed_host_web::CANDIDATES
+            | crate::managed_host_web::ADD
+            | crate::managed_host_web::REMOVE),
+        ) => {
+            if held_as_user_page(&page).await || page.carried {
+                return crate::managed_host_web::refuse_page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return match k {
+                crate::managed_host_web::LIST => crate::managed_host_web::list(st).await,
+                crate::managed_host_web::CANDIDATES => {
+                    crate::managed_host_web::candidates(st, &body).await
+                }
+                crate::managed_host_web::ADD => crate::managed_host_web::add(st, body, by).await,
+                _ => crate::managed_host_web::remove(st, body, by).await,
+            };
+        }
+        // B4 (IFACE-site-first-6770f-1128 r1): the signed open-a-site sheet's container registered
+        // as a test container; the built-in page in this pairing only, then the owner's fingerprint
+        Some(crate::site_register::KIND) => {
+            if held_as_user_page(&page).await || page.carried {
+                return crate::site_register::page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::site_register::register(st, body, by).await;
         }
         // the network exception card (IFACE-netcard r1): the built-in page in this pairing only;
         // a yes that needs the owner then needs the owner's fingerprint
@@ -1253,7 +1318,10 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             // DECISION-council-webdev-8h (5d33a CHECK-preview-work-seat 8): a work seat opens
             // from the page without the dgrs switch inside a preview only
             let mode = body.get("mode").and_then(Value::as_str);
+            // B3 slice 3: a host seat has no tool on this computer and is always fingerprinted
+            // with its hosts (seats::host_open_check), so the dgrs switch does not hold it
             let opens_safe = mode == Some("safe")
+                || mode == Some("host")
                 || (mode == Some("work") && crate::preview::is_preview());
             if !opens_safe && !dgrs_input_on() {
                 return refuse(
@@ -1965,6 +2033,51 @@ mod tests {
             .find("if scans_as_user_page {\n                return refuse(")
             .expect("reason: a_user_page_scans");
         assert!(sgate < sarm.find("scan_act(&st)").expect("scan"));
+    }
+
+    /// DESIGN-host-steps r1 B2: host_reach connects to the owner's machines, so a user folder
+    /// page or a page carried from another pairing is refused before anything connects, and a
+    /// seat's token or MCP has no way to it.
+    #[test]
+    fn host_reach_answers_the_built_in_page_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find("        Some(crate::host_reach::KIND) => {")
+            .expect("reason: reach_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find("if reach_as_user_page {\n                return refuse(")
+            .expect("reason: a_user_page_reaches");
+        let act = arm
+            .find("crate::host_reach::act(&st, &body)")
+            .expect("reason: arm_does_not_reach");
+        assert!(gate < act, "reason: reached_before_the_gate");
+        assert!(
+            arm.contains("held_as_user_page(&page).await || page.carried;"),
+            "reason: a_carried_page_reaches"
+        );
+        assert!(PAGE_ACTS.contains(&crate::host_reach::KIND));
+        // 3e53b PRE-READ B2 condition 2: a seat's token and a seat's MCP never get to it
+        let seat_at = src
+            .find("        Caller::Seat(key) => {")
+            .expect("reason: seat_arm_moved");
+        let seat_end = seat_at
+            + src[seat_at..]
+                // built, not written whole: that line is another knife's anchor (knives-16 / 18)
+                .find(concat!(
+                    "            return crate::seat_send",
+                    "::act(st, key, body)"
+                ))
+                .expect("reason: seat_arm_end_moved");
+        let seat_arm = &src[seat_at..seat_end + 80];
+        assert!(
+            !seat_arm.contains("host_reach"),
+            "reason: a_seat_token_reaches"
+        );
+        assert!(
+            !include_str!("ctl.rs").contains("host_reach"),
+            "reason: mcp_reaches"
+        );
     }
 
     /// 紅級刪除 (3e53b PRE-READ-red-delete): clean_apply_red answers the built-in page in this

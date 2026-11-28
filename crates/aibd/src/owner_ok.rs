@@ -115,7 +115,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 41] = [
+pub const ACTIONS: [(&str, &str); 46] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -129,6 +129,14 @@ pub const ACTIONS: [(&str, &str); 41] = [
     (crate::receipt_runner::OP, "到測試機跑一份收據"),
     (crate::test_host_add::OP_ADD, "加一台測試機"),
     (crate::test_host_add::OP_REMOVE, "收回一台測試機"),
+    (crate::managed_host_web::OP_ADD, "把測試容器交給 AI 夥伴管"),
+    (crate::managed_host_web::OP_REMOVE, "從 AI 夥伴收回測試容器"),
+    (crate::managed_server::OP_ADD, "登記一台主機只給檢查連線用"),
+    (crate::site_register::OP, "登記開站簽核單建的測試容器"),
+    (
+        crate::managed_host_web::OP_OPEN_HOST,
+        "開一席管理測試容器的 AI 夥伴",
+    ),
     (crate::gh_token::OP, "存 GitHub 權杖"),
     (crate::provider_login::OP, "重新登入 AI"),
     (crate::session_policy_setup::OP, "允許 AIB 在這台開 AI 程式"),
@@ -388,6 +396,153 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 format!("從測試機 {at}收回 aibd 的收據鑰匙")
             }
         }
+        // B3 slice 2 (13.8 L5): the real address, the host key's fingerprint, and for a handover
+        // the partner key's fingerprint and the line's from=; a piece not its shape: no sentence
+        crate::managed_host_web::OP_ADD | crate::managed_host_web::OP_REMOVE => {
+            let fp_of = |k: &str| {
+                v[k].as_str().filter(|fp| {
+                    fp.len() <= 60
+                        && fp.strip_prefix("SHA256:").is_some_and(|b| {
+                            !b.is_empty()
+                                && b.bytes()
+                                    .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+                        })
+                })
+            };
+            let at = format!(
+                "{}({}@{} 埠 {},主機鑰匙 {})",
+                piece(&v, "name")?,
+                piece(&v, "user")?,
+                piece(&v, "hostname")?,
+                n("port")?,
+                fp_of("fingerprint")?
+            );
+            if operation == crate::managed_host_web::OP_ADD {
+                let line = v["line"].as_str()?;
+                if !crate::managed_test::valid_partner_line(line) {
+                    return None;
+                }
+                let from = line.split("from=\"").nth(1)?.split('"').next()?;
+                format!(
+                    "把測試容器 {at}交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 {},只收從 {from} 連進來的",
+                    fp_of("partner_fingerprint")?
+                )
+            } else {
+                format!("從測試容器 {at}收回 AI 夥伴的鑰匙")
+            }
+        }
+        // B3 slice 3: every host the seat may run on, each its address and host key
+        crate::managed_host_web::OP_OPEN_HOST => {
+            let hs = v["hosts"].as_array().filter(|h| !h.is_empty())?;
+            let mut each = Vec::new();
+            for h in hs {
+                let fp = h["fingerprint"].as_str().filter(|fp| {
+                    fp.len() <= 60
+                        && fp.strip_prefix("SHA256:").is_some_and(|b| {
+                            !b.is_empty()
+                                && b.bytes()
+                                    .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+                        })
+                })?;
+                each.push(format!(
+                    "{}({}@{} 埠 {},主機鑰匙 {fp})",
+                    piece(h, "name")?,
+                    piece(h, "user")?,
+                    piece(h, "addr")?,
+                    h["port"].as_u64()?
+                ));
+            }
+            format!(
+                "開一席管理測試容器的 AI 夥伴({},人格 {}):它能在這 {} 台跑任何指令:{}",
+                piece(&v, "provider")?,
+                piece(&v, "persona_uid")?,
+                each.len(),
+                each.join("、")
+            )
+        }
+        // a managed server by hand (6770f 11-28; 3e53b 22:00 conditions 1 and 5): what is done
+        // first, then where and the whole fingerprint, then what the key's source is worth
+        crate::managed_server::OP_ADD => {
+            let fp = v["fingerprint"].as_str().filter(|fp| {
+                fp.len() <= 60
+                    && fp.strip_prefix("SHA256:").is_some_and(|b| {
+                        !b.is_empty()
+                            && b.bytes()
+                                .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+                    })
+            })?;
+            let note = if v["key_known"].as_bool()? {
+                crate::managed_server::KNOWN_NOTE
+            } else {
+                crate::managed_server::UNKNOWN_NOTE
+            };
+            let from = if v["from_locked"] == false {
+                format!("。{}", crate::managed_server::FROM_NOTE)
+            } else {
+                String::new()
+            };
+            format!(
+                "{}:主機 {}({}@{} 埠 {},主機鑰匙 {fp})。{note}{from}",
+                crate::managed_server::DOES,
+                piece(&v, "name")?,
+                piece(&v, "user")?,
+                piece(&v, "hostname")?,
+                n("port")?,
+            )
+        }
+        // B4 (IFACE-site-first r1; 3e53b 22:1x M1 / L1): what is done, the container and its
+        // whole fingerprint beside the note that an AI can change the receipt, the server it is
+        // reached through, the site and the sheet, the checks as the receipt's own words
+        crate::site_register::OP => {
+            let fp = |k: &str| {
+                v[k].as_str()
+                    .filter(|fp| {
+                        fp.len() <= 60
+                            && fp.strip_prefix("SHA256:").is_some_and(|b| {
+                                !b.is_empty()
+                                    && b.bytes().all(|c| {
+                                        c.is_ascii_alphanumeric() || c == b'+' || c == b'/'
+                                    })
+                            })
+                    })
+                    .map(str::to_owned)
+            };
+            let addr = |k: &str| {
+                v[k].as_str()
+                    .filter(|a| a.parse::<std::net::IpAddr>().is_ok())
+                    .map(str::to_owned)
+            };
+            let checks = &v["checks"];
+            let all = ["unprivileged", "no_host_mount", "limits", "isolated"]
+                .iter()
+                .all(|k| checks[*k] == true);
+            if !all
+                || v["hop_user"] != crate::site_receipt::HOP_USER
+                || v["tenant"] != crate::site_receipt::TENANT
+            {
+                return None;
+            }
+            format!(
+                "{}:容器 {}({}@{} 埠 {},主機鑰匙 {})。{}。經主機 {}({},主機鑰匙 {})用 {} 跳過去。站 {}(租戶 {};{})。簽核單 {}(SHA256 {})。容器條件(非特權、無宿主掛載、資源上限、網路隔離)是{}",
+                crate::site_register::DOES,
+                piece(&v, "name")?,
+                piece(&v, "user")?,
+                addr("addr")?,
+                n("port")?,
+                fp("fingerprint")?,
+                crate::site_receipt::KEY_NOTE,
+                piece(&v, "via_name")?,
+                addr("via_addr")?,
+                fp("via_fingerprint")?,
+                crate::site_receipt::HOP_USER,
+                piece(&v, "domain")?,
+                crate::site_receipt::TENANT,
+                crate::site_register::SITE_NOTE,
+                piece(&v, "sign")?,
+                piece(&v, "sign_sha256")?,
+                crate::site_receipt::CHECKS_NOTE,
+            )
+        }
         crate::seat_trust::OP => {
             format!("讓席 {} 受信任 {} 小時", seat_code(&v)?, n("hours")?)
         }
@@ -643,6 +798,16 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::receipt_runner::OP, Idle::Unaudited),
     (crate::test_host_add::OP_ADD, Idle::Unaudited),
     (crate::test_host_add::OP_REMOVE, Idle::Unaudited),
+    // a machine already handed over is host_name_taken before the ask
+    (crate::managed_host_web::OP_ADD, Idle::Checked),
+    // a row not there is host_unknown before the ask; each press takes the line away
+    (crate::managed_host_web::OP_REMOVE, Idle::Changes),
+    // a name already listed is host_name_taken before the ask
+    (crate::managed_server::OP_ADD, Idle::Checked),
+    // a container already registered is site_registered / host_name_taken before the ask
+    (crate::site_register::OP, Idle::Checked),
+    // every press opens a seat
+    (crate::managed_host_web::OP_OPEN_HOST, Idle::Changes),
     (crate::net_card::OP_PRIVATE, Idle::Unaudited),
     (crate::net_card::OP_LOCAL_SELF, Idle::Unaudited),
     (crate::net_card::OP_NET_ALLOW_ALWAYS, Idle::Unaudited),
@@ -701,6 +866,17 @@ pub const WIRED: &[&str] = &[
     // real address and host key in the window (DESIGN-add-test-host-b4297-1121, 5d33a B1 L1)
     crate::test_host_add::OP_ADD,
     crate::test_host_add::OP_REMOVE,
+    // the partner's line written to / taken from a test machine through the owner's login, the
+    // window showing the real address, both fingerprints and the line (B3 slice 2, 13.8 L5 L6)
+    crate::managed_host_web::OP_ADD,
+    crate::managed_host_web::OP_REMOVE,
+    // a managed server registered by hand for the reach check only (6770f 11-28, ebab8 21:56)
+    crate::managed_server::OP_ADD,
+    // the signed open-a-site sheet's test container registered, every piece of its receipt and
+    // server row in the window (B4, IFACE-site-first r1; 3e53b M1 / L1)
+    crate::site_register::OP,
+    // a host seat opened with its test containers, every one in the window (B3 slice 3)
+    crate::managed_host_web::OP_OPEN_HOST,
     // a seat's held connection, answered on the network card (IFACE-netcard r1, 3e53b)
     crate::net_card::OP_PRIVATE,
     crate::net_card::OP_LOCAL_SELF,
@@ -2048,6 +2224,41 @@ mod tests {
                 "從測試機 owner@192.0.2.7 埠 2222(主機鑰匙 SHA256:ab)收回 aibd 的收據鑰匙",
             ),
             (
+                crate::managed_host_web::OP_ADD,
+                r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab+/Cd","partner_fingerprint":"SHA256:pq","line":"no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\"192.0.2.9\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 aib-partner"}"#,
+                "把測試容器 box-1(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab+/Cd)交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 SHA256:pq,只收從 192.0.2.9 連進來的",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"},{"id":"h_2","name":"box-2","addr":"192.0.2.11","port":2222,"user":"tester","fingerprint":"SHA256:cd"}]}"#,
+                "開一席管理測試容器的 AI 夥伴(claude,人格 abcdef):它能在這 2 台跑任何指令:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)、box-2(tester@192.0.2.11 埠 2222,主機鑰匙 SHA256:cd)",
+            ),
+            (
+                crate::managed_host_web::OP_REMOVE,
+                r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab"}"#,
+                "從測試容器 box-1(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab)收回 AI 夥伴的鑰匙",
+            ),
+            (
+                crate::managed_server::OP_ADD,
+                r#"{"name":"srv-a","hostname":"192.0.2.20","port":22,"user":"aibreach","fingerprint":"SHA256:ab+/Cd","key_known":false}"#,
+                "只登記給檢查連線用;AI 不能跑指令、不能交給夥伴:主機 srv-a(aibreach@192.0.2.20 埠 22,主機鑰匙 SHA256:ab+/Cd)。你這台電腦沒認過這台主機,請自己把完整 SHA256 指紋跟主機商後台 / 簽核單收據對一次",
+            ),
+            (
+                crate::managed_server::OP_ADD,
+                r#"{"name":"srv-a","hostname":"192.0.2.20","port":22,"user":"aibreach","fingerprint":"SHA256:ab+/Cd","key_known":true}"#,
+                "只登記給檢查連線用;AI 不能跑指令、不能交給夥伴:主機 srv-a(aibreach@192.0.2.20 埠 22,主機鑰匙 SHA256:ab+/Cd)。這是你電腦裡的紀錄,AI 也改得到,請跟主機商後台 / 簽核單收據對一次",
+            ),
+            (
+                crate::managed_server::OP_ADD,
+                r#"{"name":"srv-a","hostname":"192.0.2.20","port":22,"user":"aibreach","fingerprint":"SHA256:ab+/Cd","key_known":true,"from_locked":false}"#,
+                "只登記給檢查連線用;AI 不能跑指令、不能交給夥伴:主機 srv-a(aibreach@192.0.2.20 埠 22,主機鑰匙 SHA256:ab+/Cd)。這是你電腦裡的紀錄,AI 也改得到,請跟主機商後台 / 簽核單收據對一次。這把鑰匙沒鎖來源位址,因為這台的對外位址會變;它只能印一行 OK",
+            ),
+            (
+                crate::site_register::OP,
+                r#"{"name":"aibtest-s-abc123","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab+/Cd","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"aibhop","domain":"site-a.example.test","tenant":"aibtest","sign":"SIGN-site-open-s-abc123.sh","sign_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":true}}"#,
+                "把開站簽核單建的測試容器登記成之後可交給 AI 夥伴管的機器(不是宿主):容器 aibtest-s-abc123(aibpartner@10.255.0.7 埠 22,主機鑰匙 SHA256:ab+/Cd)。這是本機收據檔寫的,AI 也改得到;請跟你按開站簽核單時畫面印出的容器主機鑰匙指紋對一次。經主機 hostbox(192.0.2.10,主機鑰匙 SHA256:ef)用 aibhop 跳過去。站 site-a.example.test(租戶 aibtest;站網址與租戶也是收據檔寫的)。簽核單 SIGN-site-open-s-abc123.sh(SHA256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef)。容器條件(非特權、無宿主掛載、資源上限、網路隔離)是簽核單收據記載",
+            ),
+            (
                 crate::seat_rank::OP,
                 r#"{"what":"grant","seat_id":"seat_33ff9a0b1c2d3e4f","role_uid":"reviewer"}"#,
                 "給席 33ff9 角色 reviewer 的權級",
@@ -2074,6 +2285,19 @@ mod tests {
             (crate::repos::OP_REGISTER, r#"{"name":""}"#),
             (crate::repos::OP_REGISTER, r#"{"name":7}"#),
             (crate::repos::OP_REGISTER, "not json"),
+            // B4: a check the receipt says false, or another jump user: no sentence
+            (
+                crate::site_register::OP,
+                r#"{"name":"aibtest-s-abc123","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"aibhop","domain":"site-a.example.test","tenant":"aibtest","sign":"S.sh","sign_sha256":"00","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":false}}"#,
+            ),
+            (
+                crate::site_register::OP,
+                r#"{"name":"aibtest-s-abc123","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"root","domain":"site-a.example.test","tenant":"aibtest","sign":"S.sh","sign_sha256":"00","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":true}}"#,
+            ),
+            (
+                crate::site_register::OP,
+                r#"{"name":"aibtest-s-abc123","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"aibhop","domain":"site-a.example.test","tenant":"acme","sign":"S.sh","sign_sha256":"00","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":true}}"#,
+            ),
             (
                 crate::send_back::OP_SEND_BACK,
                 r#"{"repo":"demo","seat_id":"seat_33","commits":3,"files":5}"#,
@@ -2097,6 +2321,15 @@ mod tests {
             (
                 crate::test_host_add::OP_ADD,
                 r#"{"hostname":"192.0.2.7 x","port":22,"user":"owner","fingerprint":"SHA256:ab"}"#,
+            ),
+            // a handover whose line has a command= (not the partner shape): no sentence
+            (
+                crate::managed_host_web::OP_ADD,
+                r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab","partner_fingerprint":"SHA256:pq","line":"command=\"x\",no-agent-forwarding,no-port-forwarding,no-X11-forwarding,from=\"192.0.2.9\" ssh-ed25519 AAAA aib-partner"}"#,
+            ),
+            (
+                crate::managed_host_web::OP_ADD,
+                r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab","line":"no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\"192.0.2.9\" ssh-ed25519 AAAA aib-partner"}"#,
             ),
             ("no.such", r#"{"name":"demo"}"#),
         ] {

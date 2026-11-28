@@ -125,6 +125,11 @@ pub async fn run(
         0 => {}
         n => tracing::info!(left = n, "provider downloads of the last run removed"),
     }
+    // B3 slice 4 (3e53b REVIEW-hostexec L3): a host_exec run's files the last run left behind
+    match crate::host_jump::clear_stale(&crate::host_jump::run_files_dir(&dirs.data_dir())) {
+        0 => {}
+        n => tracing::info!(left = n, "host_exec run files of the last run removed"),
+    }
     let revive_policy =
         crate::alive::RevivePolicy::load(&dirs.data_dir()).map_err(StartError::RevivePolicy)?;
     tracing::info!(

@@ -89,7 +89,8 @@ pub fn candidates(trusted: &[TrustedHost], own: &[IpAddr], managed: &[&str]) -> 
             v
         })
         .collect();
-    serde_json::json!({ "items": items })
+    // the page reads `hosts` (ws.js hsCandLoad, IFACE-host-handoff-c2f0b-1128)
+    serde_json::json!({ "hosts": items })
 }
 
 /// `managed_host_add {from:"trusted", name}`: the trusted row it names, or why not.
@@ -106,6 +107,83 @@ pub fn from_trusted<'a>(
         Some(_) => Err("host_addr_refused"),
         None => Ok(h),
     }
+}
+
+/// B3 slice 2 (13.7 / 13.8 L5 L6): run through the owner's login by `/bin/sh` on the test
+/// machine, like `test_host_add`'s fixed commands. What the partner's line replaces nothing on:
+/// the machine's `~/.ssh/authorized_keys` as it is now (at most 60 KB, under what aibd reads of an answer), for the snapshot taken
+/// before the line is written.
+pub const AK_READ: &str = r#"F="$HOME/.ssh/authorized_keys"
+if [ -f "$F" ]; then head -c 60000 "$F"; fi
+exit 0"#;
+
+/// Add the partner line read from standard input once; prints `ADDED <n>`. Only the whole
+/// partner shape is written (HM17 on the machine's side too, 3e53b N1 on 358528e996): the
+/// fixed options, `from="<address>"`, then one space, `ssh-ed25519 <base64>` and the
+/// `aib-partner` mark, nothing in between (a later option would override an earlier `no-*`).
+pub const PARTNER_ADD: &str = r#"IFS= read -r L || exit 3
+P="no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\""
+case "$L" in "$P"*) ;; *) exit 3;; esac
+R="${L#"$P"}"
+A="${R%%\"*}"
+case "$A" in ""|*[!0-9A-Fa-f.:]*) exit 3;; esac
+R="${R#"$A"}"
+case "$R" in "\" ssh-ed25519 "*" aib-partner") ;; *) exit 3;; esac
+B="${R#"\" ssh-ed25519 "}"
+B="${B%" aib-partner"}"
+case "$B" in ""|*[!A-Za-z0-9+/=]*) exit 3;; esac
+umask 077
+mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" || exit 4
+F="$HOME/.ssh/authorized_keys"
+touch "$F" || exit 4
+if [ -s "$F" ] && [ -n "$(tail -c1 "$F")" ]; then printf "\n" >> "$F" || exit 4; fi
+grep -qxF -- "$L" "$F" || printf "%s\n" "$L" >> "$F" || exit 4
+chmod 600 "$F" || exit 4
+echo "ADDED $(grep -cxF -- "$L" "$F")""#;
+
+/// Take every `aib-partner` line of the partner key read from standard input
+/// (`ssh-ed25519 <base64>`) out of `~/.ssh/authorized_keys`, keep every other line, then print
+/// `REMOVED <such lines left>` (0 is success) and what the file holds now (at most 60 KB, under what aibd reads of an answer), for
+/// the comparison with the snapshot (L6).
+pub const PARTNER_REMOVE: &str = r#"IFS= read -r K || exit 3
+case "$K" in "ssh-ed25519 "*) ;; *) exit 3;; esac
+case "$K" in *" "*" "*) exit 3;; esac
+F="$HOME/.ssh/authorized_keys"
+[ -f "$F" ] || { echo "REMOVED 0"; exit 0; }
+M=" $K aib-partner"
+T="$F.aib.$$"
+grep -vF -- "$M" "$F" > "$T"
+r=$?
+[ "$r" -le 1 ] || { rm -f "$T"; exit 4; }
+chmod 600 "$T" && mv "$T" "$F" || { rm -f "$T"; exit 4; }
+echo "REMOVED $(grep -cF -- "$M" "$F")"
+head -c 60000 "$F""#;
+
+/// [`PARTNER_REMOVE`]'s answer: what the file holds after the removal, or `None` when a
+/// partner line is left (or the answer is not that shape).
+pub fn removed_then_file(out: &str) -> Option<&str> {
+    let (first, rest) = out.split_once('\n').unwrap_or((out, ""));
+    (first.trim() == "REMOVED 0").then_some(rest)
+}
+
+/// `ssh-ed25519 <base64>` of a public key line, its comment dropped (what a partner line holds
+/// and what [`PARTNER_REMOVE`] is given).
+pub fn key_words(public_line: &str) -> Option<String> {
+    let mut w = public_line.split_whitespace();
+    match (w.next(), w.next()) {
+        (Some("ssh-ed25519"), Some(b)) if valid_b64_key(b) => Some(format!("ssh-ed25519 {b}")),
+        _ => None,
+    }
+}
+
+/// The only kind of managed host that is ever offered, assigned to a seat or run on (3e53b
+/// PRE-READ-host-b2b4 r1, ebab8 11-28 21:50): a test container this flow made. A closed
+/// comparison: every other kind, `server` (the host it runs on) included, is never one.
+pub const KIND_TEST_CONTAINER: &str = "test_container";
+
+/// Whether a managed host of `kind` may be handed to a partner (offered, assigned, run on).
+pub fn handoff_target(kind: &str) -> bool {
+    kind == KIND_TEST_CONTAINER
 }
 
 pub const PARTNER_KEY_FILE: &str = "partner_test_ed25519";
@@ -146,6 +224,63 @@ pub fn partner_key_perms_ok(path: &Path) -> bool {
     {
         false
     }
+}
+
+/// The partner key's `.pub` line as the system's ssh-keygen writes it for this key:
+/// `ssh-ed25519 <base64> aib-partner`.
+fn partner_public_ok(line: &str) -> bool {
+    let mut w = line.trim_end().split(' ');
+    let (kind, blob, comment, more) = (w.next(), w.next(), w.next(), w.next());
+    kind == Some("ssh-ed25519")
+        && blob.is_some_and(|b| (40..=120).contains(&b.len()) && valid_b64_key(b))
+        && comment == Some(PARTNER_TAG)
+        && more.is_none()
+}
+
+/// B3 slice 1 (3e53b Q3, PRE-READ-host-b2b4-3e53b-1128): the partner key's public line, the
+/// pair made once by the system's ssh-keygen (absolute path, argv fixed, no passphrase: aibd
+/// uses it unattended). It is made only when neither file is there (a `.pub` left alone is
+/// `partner_key_half`, never overwritten); after that only a plain owner-only file is used
+/// (`key_unsafe`), and only a `.pub` of this key's shape is read (`bad_public_key`).
+pub fn ensure_partner_key(data: &Path, keygen: &Path) -> Result<String, &'static str> {
+    let key = partner_key_path(data);
+    let public = key.with_file_name(format!("{PARTNER_KEY_FILE}.pub"));
+    if std::fs::symlink_metadata(&key).is_err() {
+        if std::fs::symlink_metadata(&public).is_ok() {
+            return Err("partner_key_half");
+        }
+        let dir = key.parent().ok_or("keygen_failed")?;
+        std::fs::create_dir_all(dir).map_err(|_| "keygen_failed")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        }
+        let made = std::process::Command::new(keygen)
+            .args(["-q", "-t", "ed25519", "-N", "", "-C", PARTNER_TAG, "-f"])
+            .arg(&key)
+            .env_clear()
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !made {
+            return Err("keygen_failed");
+        }
+        // 3e53b REVIEW-hostb3 N1: Windows ssh-keygen leaves the folder's inherited ACL on the
+        // file; narrow it to the owner before it is checked (UNVERIFIED on Windows hardware)
+        #[cfg(windows)]
+        crate::platform::windows::restrict_file(&key).map_err(|_| "key_unsafe")?;
+    }
+    if !partner_key_perms_ok(&key) {
+        return Err("key_unsafe");
+    }
+    let line = std::fs::read_to_string(&public).map_err(|_| "bad_public_key")?;
+    if !partner_public_ok(&line) {
+        return Err("bad_public_key");
+    }
+    Ok(line.trim_end().to_owned())
 }
 
 fn valid_b64_key(b64: &str) -> bool {
@@ -300,14 +435,11 @@ pub fn revoke_and_diff(authorized_keys: &str, before_hashes: &[String]) -> Revok
     }
 }
 
-/// Choose the SSH private key path for a host kind: `"test"` uses `partner_test_ed25519`,
-/// otherwise `receipt_link::key_path` (`delegate_ed25519`).
-pub fn key_for_kind(data: &Path, kind: &str) -> PathBuf {
-    if kind == "test" {
-        partner_key_path(data)
-    } else {
-        crate::receipt_link::key_path(data)
-    }
+/// The SSH private key a host seat uses for a host kind: a handoff target ([`handoff_target`])
+/// uses `partner_test_ed25519`; any other kind gets none (3e53b B3-2 r2 N1: a server is only
+/// checked with its own reach key, never through this, and never with `delegate_ed25519`).
+pub fn key_for_kind(data: &Path, kind: &str) -> Option<PathBuf> {
+    handoff_target(kind).then(|| partner_key_path(data))
 }
 
 /// Persist the pre-handoff `~/.ssh/authorized_keys` line-hash snapshot in `aib_store`.
@@ -362,11 +494,178 @@ mod tests {
         ]
     }
 
+    /// B3 slice 2: the partner scripts as `/bin/sh` runs them on a home of their own: the line
+    /// goes in once and only in the partner shape; taking it away keeps every other line and
+    /// says what is left, so a line added in between is listed (HM18).
+    #[cfg(unix)]
+    #[test]
+    fn the_partner_line_goes_in_once_and_comes_out_alone() {
+        use std::io::Write;
+        const K: &str =
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPartnerPartnerPartnerPartnerPartnerAB";
+        let home = tempfile::tempdir().unwrap();
+        let ssh = home.path().join(".ssh");
+        std::fs::create_dir_all(&ssh).unwrap();
+        let file = ssh.join("authorized_keys");
+        std::fs::write(&file, "ssh-rsa AAAA owner").unwrap(); // no last newline
+        let run = |script: &str, input: &str| {
+            let mut c = std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(script)
+                .env_clear()
+                .env("HOME", home.path())
+                .env("PATH", "/usr/bin:/bin")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+            let o = c.wait_with_output().unwrap();
+            (
+                o.status.code(),
+                String::from_utf8_lossy(&o.stdout).into_owned(),
+            )
+        };
+        let before = run(AK_READ, "").1;
+        assert_eq!(before, "ssh-rsa AAAA owner");
+        let line = format_partner_line("192.0.2.9", K).unwrap();
+        assert_eq!(
+            run(PARTNER_ADD, &format!("{line}\n")),
+            (Some(0), "ADDED 1\n".to_owned())
+        );
+        assert_eq!(
+            run(PARTNER_ADD, &format!("{line}\n")),
+            (Some(0), "ADDED 1\n".to_owned()),
+            "reason: partner_added_twice"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            format!("ssh-rsa AAAA owner\n{line}\n"),
+            "reason: glued_to_the_last_line"
+        );
+        for bad in [
+            format!("command=\"/bin/sh\",{line}"),
+            line.replace("no-agent-forwarding,", ""),
+            line.replace(" aib-partner", " other"),
+            line.replace("no-user-rc,", "no-user-rc,command=\"x\","),
+            "ssh-rsa AAAA evil aib-partner".to_owned(),
+            line.replacen("\" ssh-ed25519", "\",command=\"x\" ssh-ed25519", 1),
+            line.replacen("\" ssh-ed25519", "\",permitopen=\"x:1\" ssh-ed25519", 1),
+            line.replacen("\" ssh-ed25519", "\",port-forwarding ssh-ed25519", 1),
+            line.replacen("\" ssh-ed25519", "\",agent-forwarding,pty ssh-ed25519", 1),
+            line.replacen("192.0.2.9", "192.0.2.9,10.0.0.1", 1),
+            line.replacen(" aib-partner", " x aib-partner", 1),
+        ] {
+            assert_eq!(
+                run(PARTNER_ADD, &format!("{bad}\n")).0,
+                Some(3),
+                "reason: other_shape_added {bad}"
+            );
+        }
+        // the partner adds a line of its own in between
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
+        writeln!(f, "ssh-ed25519 AAAAPARTNERSOWN mine").unwrap();
+        drop(f);
+        let (rc, out) = run(PARTNER_REMOVE, &format!("{K}\n"));
+        assert_eq!(rc, Some(0));
+        let now = removed_then_file(&out).expect("reason: not_removed");
+        assert_eq!(
+            now,
+            "ssh-rsa AAAA owner\nssh-ed25519 AAAAPARTNERSOWN mine\n"
+        );
+        let r = revoke_and_diff(now, &snapshot_lines(&before));
+        assert_eq!(
+            r.added,
+            vec!["ssh-ed25519 AAAAPARTNERSOWN mine".to_owned()],
+            "reason: added_line_not_listed"
+        );
+        assert_eq!(
+            removed_then_file("REMOVED 1\nx"),
+            None,
+            "reason: left_line_taken_as_removed"
+        );
+        assert_eq!(
+            run(PARTNER_REMOVE, "ssh-ed25519 A B C\n").0,
+            Some(3),
+            "reason: any_key_taken"
+        );
+        assert_eq!(key_words(&format!("{K} aib-partner")).as_deref(), Some(K));
+    }
+
+    /// B3 slice 1 (3e53b Q3): the partner pair is made once by the keygen it is given, with
+    /// aib-partner as its comment; an open key, a stray `.pub` or a failed keygen is refused.
+    #[cfg(unix)]
+    #[test]
+    fn the_partner_key_is_made_once_and_only_a_private_file_is_used() {
+        use std::os::unix::fs::PermissionsExt;
+        const PUB: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPartnerPartnerPartnerPartnerPartnerAB aib-partner";
+        let d = tempfile::tempdir().unwrap();
+        let tools = tempfile::tempdir().unwrap();
+        let keygen = tools.path().join("keygen");
+        std::fs::write(
+            &keygen,
+            format!("#!/bin/sh\nfor f; do :; done\numask 077\necho PRIVATE > \"$f\"\necho '{PUB}' > \"$f.pub\"\necho \"$*\" >> \"$f.count\"\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&keygen, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(ensure_partner_key(d.path(), &keygen).unwrap(), PUB);
+        assert_eq!(ensure_partner_key(d.path(), &keygen).unwrap(), PUB);
+        let key = partner_key_path(d.path());
+        let count =
+            std::fs::read_to_string(key.with_file_name(format!("{PARTNER_KEY_FILE}.count")))
+                .unwrap();
+        assert_eq!(count.lines().count(), 1, "reason: partner_key_made_twice");
+        assert!(
+            count.contains("-C aib-partner"),
+            "reason: partner_comment {count}"
+        );
+        // readable by others: not used
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(
+            ensure_partner_key(d.path(), &keygen),
+            Err("key_unsafe"),
+            "reason: open_partner_key_used"
+        );
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+        // a .pub of another key (the delegate's comment)
+        std::fs::write(
+            key.with_file_name(format!("{PARTNER_KEY_FILE}.pub")),
+            PUB.replace("aib-partner", "aibd-delegate"),
+        )
+        .unwrap();
+        assert_eq!(
+            ensure_partner_key(d.path(), &keygen),
+            Err("bad_public_key"),
+            "reason: other_pub_read"
+        );
+        // a .pub left without its key is never overwritten
+        let d2 = tempfile::tempdir().unwrap();
+        let k2 = partner_key_path(d2.path());
+        std::fs::create_dir_all(k2.parent().unwrap()).unwrap();
+        std::fs::write(k2.with_file_name(format!("{PARTNER_KEY_FILE}.pub")), "x\n").unwrap();
+        assert_eq!(
+            ensure_partner_key(d2.path(), &keygen),
+            Err("partner_key_half"),
+            "reason: half_pair_overwritten"
+        );
+        assert!(!k2.exists());
+        // a keygen that fails makes no key
+        let d3 = tempfile::tempdir().unwrap();
+        assert_eq!(
+            ensure_partner_key(d3.path(), Path::new("/usr/bin/false")),
+            Err("keygen_failed")
+        );
+        assert!(!partner_key_path(d3.path()).exists());
+    }
+
     #[test]
     fn candidates_say_name_os_and_why_not_never_where() {
         let own: Vec<IpAddr> = vec!["192.168.1.9".parse().unwrap()];
         let v = candidates(&list(), &own, &["andymini"]);
-        let items = v["items"].as_array().unwrap();
+        let items = v["hosts"].as_array().unwrap();
         assert_eq!(items.len(), 5);
         assert_eq!(items[0]["name"], "andymini");
         assert_eq!(items[0]["already"], true);
@@ -492,11 +791,23 @@ mod tests {
             args[1]
         );
         assert!(!args[1].contains("delegate_ed25519"));
-        assert_eq!(key_for_kind(data, "test"), partner_key_path(data));
         assert_eq!(
-            key_for_kind(data, "receipts"),
-            crate::receipt_link::key_path(data)
+            key_for_kind(data, KIND_TEST_CONTAINER),
+            Some(partner_key_path(data))
         );
+        for k in ["test", "server", "Test_container", "test_container ", ""] {
+            assert!(
+                !handoff_target(k),
+                "reason: not_a_container_handed_over {k:?}"
+            );
+        }
+        for k in ["receipts", "server", "test"] {
+            assert_eq!(
+                key_for_kind(data, k),
+                None,
+                "reason: a_non_container_gets_a_key {k}"
+            );
+        }
         // 0600 check on a real temp file
         let d = tempfile::tempdir().unwrap();
         let kp = d.path().join(PARTNER_KEY_FILE);

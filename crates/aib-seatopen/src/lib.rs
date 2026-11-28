@@ -79,7 +79,12 @@ pub const MODES: &[&str] = &["dgrs", "safe"];
 /// asked. Not a defense against a same-user AI (GUIDE-same-user-ai-threat-model): `node --test`
 /// on the list runs any test code the seat writes, and the folder's own `.git/config` is the
 /// seat's to write (5d33a N1 on ecf54f91d): it keeps a careful seat from slips, no more.
-pub const SEAT_MODES: &[&str] = &["dgrs", "safe", "work"];
+///
+/// `host` (B3 slice 3, DESIGN-hostmode-3e53b-1123 r5 §1, 3e53b PRE-READ-host-b2b4 r1): a
+/// claude seat with no built-in tool at all and no settings file (`--tools ""`,
+/// `--setting-sources ""`); its only reach is aibd's own tools, which run commands on the test
+/// containers the owner assigned it (fingerprint at open). Locally it is a safe seat.
+pub const SEAT_MODES: &[&str] = &["dgrs", "safe", "work", "host"];
 
 /// W1: the built-ins a `work` seat has (`--tools`).
 pub const WORK_TOOLS: &str = "Read,Glob,Grep,Edit,Write,Bash";
@@ -225,6 +230,7 @@ pub const WORK_FREE_ARGS: &[&str] = &[
 pub fn net_now(mode: &str, work_blocked: bool) -> (&'static str, &'static str) {
     match mode {
         "safe" => ("none", "不能上網(沒有任何工具)"),
+        "host" => ("host", "只能經 aibd 連指派給你的測試容器"),
         "work" if work_blocked => ("blocked", "不能上網(沙盒擋住)"),
         "work" => ("open", "可以上網"),
         "dgrs" => ("open", "可以上網"),
@@ -241,6 +247,9 @@ pub fn mode_note(mode: &str, work_blocked: bool) -> String {
     let (_, net) = net_now(mode, work_blocked);
     match mode {
         "safe" => format!("你這一席是【安全】模式:只能聊天,不能改檔、不能跑指令;{net}。"),
+        "host" => format!(
+            "你這一席是【管理主機】模式:這台電腦上沒有任何工具,不能改檔、不能跑指令;只能用 host_list / host_exec 對指派給你的測試容器下指令;{net}。"
+        ),
         "work" => format!(
             "你這一席是【工作】模式:只能在自己的資料夾改檔、只能跑下面列的指令;{net}。"
         ),

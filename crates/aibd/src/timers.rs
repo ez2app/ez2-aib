@@ -290,6 +290,15 @@ pub static GH_VIEW_WAIT: Timer = Timer::operation(
     "only during a trusted seat's gh_view act: re-check the one gh read until it exits, kill it at 20 s so a hung gh cannot hold the answer (DESIGN-trusted-g1g4 §1, 7b81e 11-20)",
 );
 
+/// B3 slice 4: one host seat's `host_exec` ssh run; at its time (the seat's, at most 600 s),
+/// a take-back or the seat's close its group is killed.
+pub static HOST_EXEC_WAIT: Timer = Timer::operation(
+    "host.exec_wait",
+    ms(200),
+    secs(crate::host_exec::TIMEOUT_MAX_S),
+    "only while a host seat's host_exec runs: re-check the one ssh run until it exits, kill its group at the seat's time (at most 600 s), when the host is taken back or the seat closes (B3 slice 4, c2f0b 11-28)",
+);
+
 /// G2: one git (a fetch of the remote's main, the push) or the leak scan for a push.
 pub static REPO_PUSH_WAIT: Timer = Timer::operation(
     "repo.push_wait",
@@ -474,6 +483,7 @@ pub static ALL: &[&Timer] = &[
     &HOSTS_PROBE_WAIT,
     &ACCOUNT_KEY_LOGIN,
     &GH_VIEW_WAIT,
+    &HOST_EXEC_WAIT,
     &REPO_PUSH_WAIT,
     &PREVIEW_PORT_WAIT,
     &PREVIEW_STOP_WAIT,

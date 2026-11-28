@@ -12,7 +12,7 @@
 //! The pinning is a defence (GUIDE-same-user-ai-threat-model: AI CLI options fixed by aibd);
 //! that a host seat cannot change these arguments rests on it having no tools (hostmode §1, D3).
 
-use crate::trusted_hosts::{path_ok, user_ok};
+use crate::trusted_hosts::{config_path_ok, user_ok};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
@@ -101,9 +101,8 @@ fn key_ok(p: &Path) -> bool {
         && !s.chars().any(|c| c.is_control() || c == '%')
 }
 
-/// The arguments after the program, the command last. `known_hosts` sits inside `-o`, so it
-/// must be one word ([`path_ok`]); a place with a blank is refused, not quoted (Windows OpenSSH
-/// quoting is not measured yet: hostmode W5).
+/// The arguments after the program, the command last. `known_hosts` sits inside `-o`, quoted
+/// ([`crate::trusted_hosts::ssh_quoted`], [`config_path_ok`]): a Mac's aibd folder is under `Application Support`.
 pub fn args(
     os: Os,
     t: &Target<'_>,
@@ -122,7 +121,7 @@ pub fn args(
     if !key_ok(t.key) {
         return Err("key_path");
     }
-    if !path_ok(known_hosts) {
+    if !config_path_ok(known_hosts) {
         return Err("known_hosts_path");
     }
     if command.is_empty() || command.len() > MAX_COMMAND || command.contains('\0') {
@@ -138,7 +137,10 @@ pub fn args(
         "UpdateHostKeys=no".into(),
         "CheckHostIP=no".into(),
         format!("HostKeyAlias={}", t.id),
-        format!("UserKnownHostsFile={}", known_hosts.display()),
+        format!(
+            "UserKnownHostsFile={}",
+            crate::trusted_hosts::ssh_quoted(known_hosts)
+        ),
         format!("GlobalKnownHostsFile={}", os.null()),
         "ForwardAgent=no".into(),
         "ForwardX11=no".into(),
@@ -204,16 +206,17 @@ mod tests {
             "{r}/Users/x/Library/Application Support/app.Ez2.AIB/run/hk/a1"
         ));
         let kh = kh.as_path();
-        // a known-hosts place with a blank is refused (it sits inside -o)
+        // a known-hosts place with a blank (Andy's Mac) is quoted inside -o; a quote is refused
+        let bad = PathBuf::from(format!("{r}/Users/x/a\"b/a1"));
         assert_eq!(
-            args(Os::Mac, &target(key), kh, "uptime"),
+            args(Os::Mac, &target(key), &bad, "uptime"),
             Err("known_hosts_path"),
-            "reason: blank_in_option"
+            "reason: quote_in_option"
         );
-        let kh = PathBuf::from(format!("{r}/Users/x/aibd/run/hk/a1"));
-        let kh = kh.as_path();
         let a = args(Os::Mac, &target(key), kh, "uptime; df -h").unwrap();
-        let kh_opt = format!("UserKnownHostsFile={r}/Users/x/aibd/run/hk/a1");
+        let kh_opt = format!(
+            "UserKnownHostsFile=\"{r}/Users/x/Library/Application Support/app.Ez2.AIB/run/hk/a1\""
+        );
         assert_eq!(&a[..5], ["-F", "none", "-T", "-e", "none"], "reason: head");
         for o in [
             "BatchMode=yes",
@@ -303,7 +306,7 @@ mod tests {
             assert!(opt(&a, "GlobalKnownHostsFile=NUL"), "reason: null_device");
             assert!(opt(
                 &a,
-                r"UserKnownHostsFile=C:\Users\AB\AppData\Local\Ez2\AIB\run\hk\a1"
+                r#"UserKnownHostsFile="C:\Users\AB\AppData\Local\Ez2\AIB\run\hk\a1""#
             ));
             assert!(
                 !a.iter().any(|w| w.starts_with("Control")),
