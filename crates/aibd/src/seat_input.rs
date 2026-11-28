@@ -95,6 +95,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::test_host_web::ADD,
     crate::managed_host_web::ADD,
     crate::managed_host_web::REMOVE,
+    crate::site_register::KIND,
     crate::test_host_web::REMOVE,
     crate::net_card_web::LIST,
     crate::net_card_web::ANSWER,
@@ -1045,6 +1046,15 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::managed_host_web::ADD => crate::managed_host_web::add(st, body, by).await,
                 _ => crate::managed_host_web::remove(st, body, by).await,
             };
+        }
+        // B4 (IFACE-site-first-6770f-1128 r1): the signed open-a-site sheet's container registered
+        // as a test container; the built-in page in this pairing only, then the owner's fingerprint
+        Some(crate::site_register::KIND) => {
+            if held_as_user_page(&page).await || page.carried {
+                return crate::site_register::page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::site_register::register(st, body, by).await;
         }
         // the network exception card (IFACE-netcard r1): the built-in page in this pairing only;
         // a yes that needs the owner then needs the owner's fingerprint

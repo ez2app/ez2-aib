@@ -164,6 +164,7 @@ pub mod session_policy_add;
 pub mod session_policy_setup;
 pub mod sessions;
 pub mod site_receipt;
+pub mod site_register;
 pub mod skills_page;
 pub mod slots;
 pub mod static_files;
