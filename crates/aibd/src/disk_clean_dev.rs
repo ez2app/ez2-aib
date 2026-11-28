@@ -851,10 +851,12 @@ mod tests {
                 .join("debug")
                 .join(".fingerprint"),
         );
-        mkdir(
+        put(
             &tri.join("x86_64-pc-windows-msvc")
                 .join("debug")
-                .join("deps"),
+                .join("deps")
+                .join("liby.rlib"),
+            &[b'x'; 1000],
         );
         // named target, no tag
         put(&home.join("c").join("target").join("debug").join("x"), b"x");
