@@ -1713,6 +1713,11 @@ pub fn same_set(book: &Book, family_name: &str, ids: &[String]) -> bool {
     unique && a == b
 }
 
+/// The order asked is the order kept already (f163c AUDIT-empty-finger #5): nothing to save.
+pub fn same_order(book: &Book, family_name: &str, ids: &[String]) -> bool {
+    book.ordered(family_name) == ids
+}
+
 pub async fn order_act(st: AppState, body: Value, by: String) -> Response {
     let Some((provider, ids, ticket)) = asked_order(&body) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_acct_order");
@@ -1727,6 +1732,10 @@ pub async fn order_act(st: AppState, body: Value, by: String) -> Response {
     let book = read_book(&home);
     if !same_set(&book, &provider, &ids) {
         return refuse(StatusCode::CONFLICT, "order_changed");
+    }
+    // the same order again: 200 nothing, no card, no fingerprint (ebab8 11-28 #8)
+    if same_order(&book, &provider, &ids) {
+        return crate::repos::nothing_to_do("order_unchanged");
     }
     let labels: Vec<String> = ids.iter().map(|i| book.label(i)).collect();
     let ask = crate::owner_ok::Ask {
@@ -2263,6 +2272,30 @@ mod tests {
             &["codex:a".into(), "codex:first".into()]
         ));
         assert!(!same_set(&b, "codex", &["codex:a".into()]));
+        // #5 (f163c AUDIT-empty-finger; ebab8 11-28 #8): the kept order again is nothing to save
+        assert!(
+            same_order(&b, "codex", &["codex:first".into(), "codex:a".into()]),
+            "reason: same_order_asked"
+        );
+        assert!(!same_order(
+            &b,
+            "codex",
+            &["codex:a".into(), "codex:first".into()]
+        ));
+        {
+            let src = include_str!("account_relay.rs").replace("\r\n", "\n");
+            let at = src
+                .find("pub async fn order_act(")
+                .expect("reason: act_moved");
+            let act = &src[at..at + src[at..].find("\n}\n").unwrap()];
+            let nothing = act
+                .find("if same_order(&book, &provider, &ids) {\n        return crate::repos::nothing_to_do(\"order_unchanged\");")
+                .expect("reason: same_order_not_nothing");
+            assert!(
+                nothing < act.find("crate::owner_ok::Ask {").expect("ask"),
+                "reason: same_order_after_ask"
+            );
+        }
         assert!(!same_set(
             &b,
             "codex",

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the folder, link and delete tests are cfg(unix)
-# AR1–AR20, CK1–CK4, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
+# AR1–AR22, CK1–CK4, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
 # folder opens a seat only with the first account's guard files, a key is taken once and only for
 # its own ask, a seat relays at most once in ten minutes, an account in use is not removed, deleting
 # never follows a link out, a full account is skipped, the login is never a guard file, accounts are
@@ -74,4 +74,8 @@ python3 -I scripts/knife.py crates/aib-sys/src/credstore.rs \
   '    !value.is_empty() && value.len() <= VALUE_MAX + 1 // knife' \
   --expect-fail credstore::tests::an_empty_or_too_long_secret_is_not_kept \
   -- cargo test -p aib-sys --locked --lib credstore::tests::an_empty_or_too_long_secret_is_not_kept
-echo "account-relay knives: 25/25 bite"
+# AR21 (f163c AUDIT-empty-finger #5; ebab8 #8) the kept order is taken as another order
+ar '    book.ordered(family_name) == ids' '    book.ordered(family_name) == ids && false // knife' an_account_a_live_seat_uses_is_not_removed
+# AR22 (#5) the same order again still shows the card and asks the fingerprint
+ar '    if same_order(&book, &provider, &ids) {' '    if same_order(&book, &provider, &ids) && false { // knife' an_account_a_live_seat_uses_is_not_removed
+echo "account-relay knives: 27/27 bite"

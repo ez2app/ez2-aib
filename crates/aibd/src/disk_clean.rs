@@ -12,7 +12,8 @@
 //!   scanned) and moved, by a rename on the same volume, into AIB's own trash. **The page sends
 //!   ids, never paths** (3e53b M1): a page, or a page an AI wrote into, cannot name what moves.
 //! - `{"type":"clean_empty","ticket"?}`: the owner's fingerprint, then the trash is emptied now;
-//!   a trash with no item is 409 `trash_empty` (no card, no fingerprint).
+//!   a trash with no item is 200 `{done, nothing, reason: "trash_empty"}` (no card, no fingerprint).
+//! - `clean_apply` naming no row of the scan is 200 `{done, nothing, reason: "nothing_to_clean"}`.
 //!
 //! The trash (`<AIB home>/state/disk-clean/trash/<unix>-<id>/`) is emptied of items older than
 //! [`PURGE_SECS`] at each scan and apply; until then an item can be moved back (`item.json` says
@@ -1132,6 +1133,14 @@ fn asked_shown(ask: &crate::owner_ok::Ask, shown: Value) -> Response {
 }
 
 /// `clean_apply`, for the built-in page `by`.
+/// How many of `ids` are rows of `scan` (f163c AUDIT-empty-finger #7): none ⇒ nothing to move,
+/// so no card and no fingerprint.
+pub fn known_ids(scan: &Scan, ids: &[String]) -> usize {
+    ids.iter()
+        .filter(|i| scan.rows.iter().any(|(r, _)| r == *i))
+        .count()
+}
+
 pub async fn apply_act(st: AppState, body: Value, by: String) -> Response {
     let Some((ids, ticket)) = asked_apply(&body) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_clean_apply");
@@ -1147,6 +1156,9 @@ pub async fn apply_act(st: AppState, body: Value, by: String) -> Response {
     let Some(scan) = scan.filter(|s| secs(now).saturating_sub(s.at) < SCAN_SECS) else {
         return refuse(StatusCode::CONFLICT, "scan_expired");
     };
+    if known_ids(&scan, &ids) == 0 {
+        return crate::repos::nothing_to_do("nothing_to_clean");
+    }
     let ask = apply_ask(&scan, &ids, by);
     let Some(ticket) = ticket else {
         return asked_shown(&ask, apply_shown(&scan, &ids));
@@ -1222,8 +1234,9 @@ fn empty_answer(this_list: bool, approved_some: impl FnOnce() -> bool) -> Result
     }
 }
 
-/// What emptying answers before any card or fingerprint (ebab8 11-28 派工): a trash with no
-/// item is `trash_empty`, never a 202 nor the owner's check for nothing.
+/// What emptying answers before any card or fingerprint (ebab8 11-28 派工; #8 §五): a trash with
+/// no item is `trash_empty` ([`crate::repos::nothing_to_do`]), never a 202 nor the owner's check
+/// for nothing.
 pub fn empty_refusal(listed: &[String]) -> Option<&'static str> {
     if listed.is_empty() {
         return Some("trash_empty");
@@ -1251,7 +1264,7 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
             .unwrap_or_default()
     };
     if let Some(why) = empty_refusal(&listed) {
-        return refuse(StatusCode::CONFLICT, why);
+        return crate::repos::nothing_to_do(why);
     }
     let ask = empty_ask(by, &listed);
     let Some(ticket) = ticket else {
@@ -1813,6 +1826,53 @@ mod tests {
         assert!(trash.join("README").exists());
     }
 
+    /// #7 (f163c AUDIT-empty-finger-f163c-1128; ebab8 11-28 #8): ids naming no row of the scan are
+    /// nothing to move: 200 nothing before the card, the owner's check and any move.
+    #[test]
+    fn ids_naming_no_row_of_the_scan_ask_nothing() {
+        let c = Cand {
+            rule: "claude-old",
+            why: "old_version",
+            path: PathBuf::from("/h/v/0"),
+            bytes: 1,
+            ident: Ident {
+                a: 0,
+                b: 0,
+                dir: true,
+            },
+        };
+        let scan = Scan {
+            id: "cs_1".into(),
+            at: 0,
+            rows: vec![("c_0".into(), c)],
+        };
+        assert_eq!(
+            known_ids(&scan, &["c_9".into(), "c_8".into()]),
+            0,
+            "reason: unknown_id_counted"
+        );
+        assert_eq!(known_ids(&scan, &["c_9".into(), "c_0".into()]), 1);
+        let src = include_str!("disk_clean.rs").replace("\r\n", "\n");
+        let at = src
+            .find("pub async fn apply_act(")
+            .expect("reason: act_moved");
+        let act = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        let nothing = act
+            .find("if known_ids(&scan, &ids) == 0 {\n        return crate::repos::nothing_to_do(\"nothing_to_clean\");")
+            .expect("reason: no_row_not_nothing");
+        for later in ["apply_ask(", "asked_shown(", "approved_for(", "apply("] {
+            assert!(
+                act[nothing..].contains(later),
+                "reason: nothing_after_{later}"
+            );
+        }
+        assert_eq!(
+            crate::repos::nothing_body("nothing_to_clean"),
+            json!({"done": true, "nothing": true, "reason": "nothing_to_clean"}),
+            "reason: nothing_shape"
+        );
+    }
+
     #[test]
     fn an_empty_trash_is_refused_before_the_card_and_the_fingerprint() {
         let t = tempfile::tempdir().expect("tmp");
@@ -1831,15 +1891,15 @@ mod tests {
             None,
             "reason: item_refused"
         );
-        // clean_empty answers it 409 before the 202 card, the owner's check and any delete
+        // clean_empty answers it 200 nothing before the 202 card, the owner's check and any delete
         let src = include_str!("disk_clean.rs").replace("\r\n", "\n");
         let at = src
             .find("pub async fn empty_act(")
             .expect("reason: act_moved");
         let act = &src[at..at + src[at..].find("\n}\n").unwrap()];
         let refused = act
-            .find("if let Some(why) = empty_refusal(&listed) {\n        return refuse(StatusCode::CONFLICT, why);")
-            .expect("reason: trash_empty_not_409");
+            .find("if let Some(why) = empty_refusal(&listed) {\n        return crate::repos::nothing_to_do(why);")
+            .expect("reason: trash_empty_not_nothing");
         for later in ["empty_ask(", "asked_shown(", "approved_for(", "purge_some("] {
             assert!(
                 refused < act.find(later).expect("later"),
