@@ -577,8 +577,76 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
             copilot_gate(&real, &req.argv, req.cwd.as_deref(), &env).map_err(refuse_copilot)?;
         req.argv.extend(off_words);
     }
+    // B4 (08de5 11-28, agy 1.5.19): an agy seat is checked where it starts, as grok is — the
+    // measured version only, the prompt on stdin and nothing that gives tools back or runs
+    // them without asking, and none of the user's own hooks, MCP servers or plugins
+    if crate::agy_wire::is_agy(&real) {
+        let refuse_agy = |why: String| Refusal {
+            error: ApiError::new(
+                ErrorCode::ProgramNotAllowed,
+                format!("agy seat not started: {why}"),
+            ),
+            program: name(&real),
+        };
+        let env = codex_list_env(&req, p, std::env::vars_os());
+        agy_gate(&real, &req.argv, req.cwd.as_deref(), &env).map_err(refuse_agy)?;
+    }
     req.argv[0] = real;
     Ok(req)
+}
+
+/// The agy seat's gate, at its start and again before every turn (agy starts anew each turn
+/// and reads its set-up again): `agy --version` is 1.5.19, the words pass
+/// [`aib_seatopen::agy_safe_refusal`], no `hooks.json` agy would run, `agy mcp list` lists
+/// none and `agy plugin list --json` has none on (each read with `env` in `cwd`, cut after
+/// [`MCP_LIST_WAIT`]).
+fn agy_gate(
+    real: &str,
+    argv: &[String],
+    cwd: Option<&std::path::Path>,
+    env: &[(std::ffi::OsString, std::ffi::OsString)],
+) -> Result<(), String> {
+    let printed = probe_listed(real, &["--version".to_owned()], cwd, env);
+    if !aib_seatopen::agy_version_ok(&printed) {
+        let said: String = printed
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(60)
+            .collect();
+        return Err(format!(
+            "Antigravity is now {said:?}, not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)"
+        ));
+    }
+    if let Some(why) = aib_seatopen::agy_safe_refusal(argv) {
+        return Err(format!("safety flag {why} (agy_safety_flags)"));
+    }
+    let root = crate::agy_wire::agy_root(env)
+        .ok_or_else(|| "agy's home folder is not known (agy_hooks)".to_owned())?;
+    let here = cwd
+        .map(std::path::Path::to_path_buf)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default();
+    crate::agy_wire::no_hooks(&root, &here).map_err(|why| format!("{why} (agy_hooks)"))?;
+    let mcp = probe_listed(real, &["mcp", "list"].map(String::from), cwd, env);
+    crate::agy_wire::no_mcp(&mcp).map_err(|why| format!("{why} (agy_mcp)"))?;
+    let plugins = probe_listed(
+        real,
+        &["plugin", "list", "--json"].map(String::from),
+        cwd,
+        env,
+    );
+    crate::agy_wire::no_plugins(&plugins).map_err(|why| format!("{why} (agy_plugins)"))
+}
+
+/// [`agy_gate`] on one turn's words, with the environment that turn starts with, in the
+/// seat's folder.
+pub(crate) fn agy_turn_check(spec: &Spec) -> Result<(), String> {
+    let env = seat_env(spec, std::env::vars_os());
+    let real = spec.argv.first().map(String::as_str).unwrap_or_default();
+    agy_gate(real, &spec.argv, Some(&spec.cwd), &env)
 }
 
 /// The grok seat's gate, at its start and again before every turn (3e53b REVIEW-grok M1: grok
@@ -1201,6 +1269,17 @@ impl Sessions {
         let _ = self.started.set(tx);
     }
 
+    /// The working folders of the sessions aibd has now, in any state still live and queued
+    /// (disk-clean: a build cache in one is in use; reads only memory).
+    pub fn live_cwds(&self) -> Vec<PathBuf> {
+        let g = lock(&self.inner);
+        g.live
+            .values()
+            .map(|e| PathBuf::from(&e.rec.cwd))
+            .chain(g.queue.iter().map(|q| q.cwd.clone()))
+            .collect()
+    }
+
     /// Seats with a running session now (A11; reads only memory).
     pub fn live_seats(&self) -> Vec<String> {
         live_seats_of(&lock(&self.inner))
@@ -1746,6 +1825,11 @@ impl Sessions {
             Some((
                 crate::copilot_wire::brand(),
                 copilot_turn_check as fn(&Spec) -> Result<(), String>,
+            ))
+        } else if crate::agy_wire::is_agy(first) {
+            Some((
+                crate::agy_wire::brand(),
+                agy_turn_check as fn(&Spec) -> Result<(), String>,
             ))
         } else {
             None
@@ -3092,6 +3176,7 @@ fn copilot_seat_env(
 ) {
     let aibds = |k: &str| {
         crate::copilot_wire::env_dropped(k)
+            || crate::copilot_wire::node_env(k)
             || crate::copilot_wire::OWN_ENV
                 .iter()
                 .any(|o| k.eq_ignore_ascii_case(o))
@@ -3884,6 +3969,48 @@ mod tests {
     /// DESIGN-copilot-seat-home + c2f0b PRE-READ L1: a copilot seat gets the home aibd made
     /// for it, and nothing that moves copilot's set-up or token, from the request or the
     /// policy; the gate admits that home only when aibd made it.
+    /// 3e53b REVIEW-copilotnode N6: a copilot seat's request has node's names dropped and its
+    /// policy's withheld (any case); another program's seat keeps them as before.
+    #[test]
+    fn a_copilot_seat_gets_no_node_names() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("c_0123456789abcdef");
+        let policy = SessionPolicy {
+            programs: Vec::new(),
+            env: vec!["NODE_OPTIONS".into(), "node_path".into(), "FOO".into()],
+            interpreters_ok: true,
+        };
+        let mut req = Request {
+            argv: vec!["copilot".into()],
+            cwd: None,
+            env: vec![
+                ("node_options".into(), "--require /x.js".into()),
+                ("NODE_PATH".into(), "/x".into()),
+                ("FOO".into(), "1".into()),
+            ],
+            timeout: None,
+            withhold: Vec::new(),
+            input: true,
+        };
+        copilot_seat_env(&mut req, &policy, &home, None);
+        assert!(
+            !req.env
+                .iter()
+                .any(|(k, _)| crate::copilot_wire::node_env(k)),
+            "reason: node_env_kept {:?}",
+            req.env
+        );
+        assert!(req.env.iter().any(|(k, _)| k == "FOO"));
+        for n in ["NODE_OPTIONS", "node_path"] {
+            assert!(
+                req.withhold.iter().any(|w| w == n),
+                "reason: node_env_passed {n} {:?}",
+                req.withhold
+            );
+        }
+        assert!(!req.withhold.iter().any(|w| w == "FOO"));
+    }
+
     #[test]
     fn a_copilot_seat_gets_its_own_home_and_nothing_that_moves_it() {
         let d = tempfile::tempdir().unwrap();

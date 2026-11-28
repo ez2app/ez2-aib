@@ -37,7 +37,8 @@ pub const BUILTIN: &[(&str, &str)] = &[
         r#"{"schema":"aib-plugin/v1","name":"disk-clean","version":"1.0.0",
         "summary":"清理空間:只列 AI 工具留下的舊版、下載快取與紀錄檔,你勾、你確認,才搬進 AIB 的垃圾桶(7 天後才真的刪)",
         "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
-        "platforms":["macos","windows"],"permissions":["files.delete.listed"],"updated":"2026-11-27"}"#,
+        "platforms":["macos","windows"],"permissions":["files.delete.listed"],"updated":"2026-11-27",
+        "icon":"broom"}"#,
     ),
     // ebab8 22:31: the file is here; its work (aib-sys priority, thermal switch) is c2f0b's, which
     // reads the switches for this very name
@@ -46,7 +47,8 @@ pub const BUILTIN: &[(&str, &str)] = &[
         r#"{"schema":"aib-plugin/v1","name":"perf-thermal","version":"1.0.0",
         "summary":"效能與溫度:熱或記憶體吃緊時只降 AIB 自己開的程式的優先順序、太熱時暫不開新席;優化鈕列出要做的事,你確認才做",
         "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
-        "platforms":["macos","windows"],"permissions":["processes.priority","seats.close.idle"],"updated":"2026-11-27"}"#,
+        "platforms":["macos","windows"],"permissions":["processes.priority","seats.close.idle"],"updated":"2026-11-27",
+        "icon":"thermo"}"#,
     ),
     // DESIGN-multi-account-plugin-ebab8-1127 r1 (6770f): accounts and relaying them
     (
@@ -54,7 +56,8 @@ pub const BUILTIN: &[(&str, &str)] = &[
         r#"{"schema":"aib-plugin/v1","name":"account-relay","version":"1.0.0",
         "summary":"多帳號接力:同一家 AI 先登入好幾組帳號,一組用到上限,新開的席自動改用下一組;加、刪、排順序都要你確認",
         "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
-        "platforms":["macos","windows"],"permissions":["accounts.relay"],"updated":"2026-11-27"}"#,
+        "platforms":["macos","windows"],"permissions":["accounts.relay"],"updated":"2026-11-27",
+        "icon":"key"}"#,
     ),
 ];
 
@@ -101,6 +104,18 @@ fn with_info(mut row: Value, m: &aib_plugin::Manifest, builtin: bool) -> Value {
         r.insert(
             "source".into(),
             Value::from(if builtin { "builtin" } else { "folder" }),
+        );
+        // DECISION-itemcard §六 1: the one card the page draws for plugins, themes and skills
+        // (the fields above stay for the page as it is)
+        let measured = aib_plugin::card::Measured::of_file(if builtin {
+            aib_plugin::card::Source::Builtin
+        } else {
+            aib_plugin::card::Source::Local
+        });
+        let card = aib_plugin::card::of_plugin(m);
+        r.insert(
+            "card".into(),
+            card.to_json(aib_plugin::card::DEFAULT_LANG, &measured, None),
         );
     }
     row
@@ -164,6 +179,21 @@ pub fn list(home: &Path, windows: bool) -> Value {
             }
         })
         .collect();
+    // Andy 09:3x: a folder plugin's own icon.svg only once the owner said yes (item_icons);
+    // a row with a problem has no name and no card
+    let store = crate::item_icons::store_of(home);
+    for row in &mut rows {
+        let Some(name) = row["name"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let folder = dir.join(&name);
+        let item = crate::item_icons::Item {
+            kind: aib_plugin::card::Kind::Plugin,
+            source: "local",
+            id: name,
+        };
+        crate::item_icons::add_to_card(&mut row["card"], &store, &item, &folder);
+    }
     rows.extend(builtin_rows);
     // names in the user's switches that are no installed plugin (a typo turns nothing off);
     // a built-in plugin's name is one
@@ -966,6 +996,14 @@ mod tests {
             assert_eq!(m.info.developer.as_deref(), Some("Ez2"));
             assert!(m.commands.is_empty(), "reason: builtin_runs_a_program");
         }
+        // DECISION-itemcard §十一: each built-in names its own icon
+        let icon = |n: &str| {
+            let (_, t) = BUILTIN.iter().find(|(b, _)| *b == n).unwrap();
+            aib_plugin::parse_builtin(t, n).unwrap().info.icon
+        };
+        assert_eq!(icon(crate::disk_clean::PLUGIN).as_deref(), Some("broom"));
+        assert_eq!(icon(PERF_THERMAL).as_deref(), Some("thermo"));
+        assert_eq!(icon(crate::account_relay::PLUGIN).as_deref(), Some("key"));
         assert_eq!(builtins().len(), BUILTIN.len());
         // a plugin folder may not leave out its commands; only aibd's own table may
         let t = BUILTIN[0].1;

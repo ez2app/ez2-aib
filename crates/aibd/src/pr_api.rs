@@ -394,6 +394,13 @@ impl PrApi for GitHub {
         item_of(slug).is_some_and(|(service, account)| self.secrets.has(&service, &account))
     }
 
+    fn existing(&self, slug: &str, head: &str) -> Option<u64> {
+        let (service, account) = item_of(slug)?;
+        let token = self.secrets.get(&service, &account)?;
+        let (status, open_list) = self.wire.send(&find_request(slug, head), &token).ok()?;
+        (status == 200).then(|| found(&open_list)).flatten()
+    }
+
     fn open(
         &self,
         slug: &str,
@@ -842,5 +849,26 @@ mod tests {
             assert!(Token::new(bad.to_vec()).is_none(), "reason: token_{bad:?}");
         }
         assert!(Token::new(vec![b'a'; TOKEN_MAX + 1]).is_none());
+    }
+
+    /// 建議 #8 #4: the open pull request of a branch, read before any window: its number; none
+    /// when GitHub lists none or does not answer.
+    #[test]
+    fn an_open_pull_request_is_found_before_asking() {
+        let (g, wire, _) = github(vec![ok(200, &json!([{"number": 41}]))]);
+        assert_eq!(
+            g.existing("ez2app/demo", "web/x"),
+            Some(41),
+            "reason: open_pr_not_found"
+        );
+        assert_eq!(wire.0.lock().unwrap()[0].0.method, "GET");
+        for answer in [
+            ok(200, &json!([])),
+            ok(500, &json!([{"number": 5}])),
+            Err("timeout"),
+        ] {
+            let (g, _, _) = github(vec![answer]);
+            assert_eq!(g.existing("ez2app/demo", "web/x"), None);
+        }
     }
 }

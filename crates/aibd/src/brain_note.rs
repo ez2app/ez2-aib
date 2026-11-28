@@ -647,11 +647,11 @@ fn icloud_desktop_on(home: &Path) -> bool {
             .is_dir()
 }
 
+/// The user's home, where iCloud keeps the Desktop: inside a preview the real one it was
+/// handed ([`crate::seats::home_dir`]), not its stand-in HOME, where iCloud is never on
+/// (ebab8 11-28 20:13).
 fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
+    crate::seats::home_dir(|k| std::env::var(k).ok())
 }
 
 /// The real paths a brain must not overlap (M1 b): aibd's data folder, every persona card's

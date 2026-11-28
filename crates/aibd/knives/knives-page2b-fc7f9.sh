@@ -15,7 +15,7 @@ k 'const at = qwWhen(w && w.resets_at), st = w && w.status ? QW_ST[w.status] || 
 # PGQA8 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k 'q.plan ? '\''方案 '\'' + String(q.plan) : '\'''\'',' ''\'''\'','
 # PGQA9 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
-k '<span>${esc(label)}</span>' '<span>${label}</span>'
+k '<span title="${esc(nm)}">${esc(label)}</span>' '<span title="${esc(nm)}">${label}</span>'
 # PGQA10 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k '${String(p.id).toLowerCase() === '\''claude'\'' ? '\''、等它跑完第一個回合'\'' : '\'''\''}' '、等它跑完第一個回合'
 # PGQA11 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))

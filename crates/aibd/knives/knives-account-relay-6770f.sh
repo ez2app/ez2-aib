@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the folder, link and delete tests are cfg(unix)
-# AR1–AR20, CK1–CK4, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
+# AR1–AR31, CK1–CK4, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
 # folder opens a seat only with the first account's guard files, a key is taken once and only for
 # its own ask, a seat relays at most once in ten minutes, an account in use is not removed, deleting
 # never follows a link out, a full account is skipped, the login is never a guard file, accounts are
@@ -74,4 +74,42 @@ python3 -I scripts/knife.py crates/aib-sys/src/credstore.rs \
   '    !value.is_empty() && value.len() <= VALUE_MAX + 1 // knife' \
   --expect-fail credstore::tests::an_empty_or_too_long_secret_is_not_kept \
   -- cargo test -p aib-sys --locked --lib credstore::tests::an_empty_or_too_long_secret_is_not_kept
-echo "account-relay knives: 25/25 bite"
+# AR21 (f163c AUDIT-empty-finger #5; ebab8 #8) the kept order is taken as another order
+ar '    book.ordered(family_name) == ids' '    book.ordered(family_name) == ids && false // knife' an_account_a_live_seat_uses_is_not_removed
+# AR22 (#5) the same order again still shows the card and asks the fingerprint
+ar '    if same_order(&book, &provider, &ids) {' '    if same_order(&book, &provider, &ids) && false { // knife' an_account_a_live_seat_uses_is_not_removed
+# AR23 (Andy 11-28 09:1x) acct_browser takes a browser that is not listed
+ar '    if browser.as_deref().is_some_and(|b| !browser_ok(b)) {' '    if browser.as_deref().is_some_and(|b| !browser_ok(b)) && false { // knife' each_account_keeps_its_own_browser_and_it_goes_first
+# AR24 the page's choice goes before the account's own browser
+ar '    account.or(asked)' '    asked.or(account) // knife' each_account_keeps_its_own_browser_and_it_goes_first
+# AR25 a browser is kept for an account that is not in the book
+ar '    family(fam).is_some() && book.ordered(fam).iter().any(|x| x == id)' '    family(fam).is_some() && !book.ordered(fam).is_empty() && !id.is_empty() // knife' each_account_keeps_its_own_browser_and_it_goes_first
+# AR26 the list does not say an account's browser
+ar '                    "browser": book.browsers.get(id.as_str()),' '                    "browser": Value::Null, // knife' each_account_keeps_its_own_browser_and_it_goes_first
+# AR27 acct_add keeps a browser that is not listed
+ar '            Some(v) => Some(v?).filter(|b| browser_ok(b)),' '            Some(v) => Some(v?), // knife' each_account_keeps_its_own_browser_and_it_goes_first
+# AR28 a user folder page or a carried pairing sets an account's browser
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
+  '            let browser_not_from_this_page = held_as_user_page(&page).await || page.carried;' \
+  '            let browser_not_from_this_page = held_as_user_page(&page).await || page.carried && false; // knife' \
+  --expect-fail seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only \
+  -- cargo test -p aibd --locked --lib seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only
+# AR29 (fc7f9 09:44) acct_label takes a name label_ok refuses
+ar '    let label = label_ok(o.get("label")?.as_str()?)?;' '    let label = o.get("label")?.as_str()?.to_owned(); // knife' an_account_is_renamed_and_the_first_one_too
+# AR30 the first account's new name is not kept
+ar '        book.first_labels.insert(id.to_owned(), label.to_owned());' '        book.first_labels.insert(id.to_owned(), label[..0].to_owned()); // knife' an_account_is_renamed_and_the_first_one_too
+# AR31 a user folder page or a carried pairing renames an account
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
+  '            let label_not_from_this_page = held_as_user_page(&page).await || page.carried;' \
+  '            let label_not_from_this_page = held_as_user_page(&page).await || page.carried && false; // knife' \
+  --expect-fail seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only \
+  -- cargo test -p aibd --locked --lib seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only
+# N2a (f163c REVIEW-chain 1b78) a name with a zero-width character is taken
+ar '    crate::allowlist::is_invisible_format(c) || matches!(' '    false && crate::allowlist::is_invisible_format(c) || false && matches!(' names_that_look_alike_are_refused_and_the_card_shows_which_one
+# N2b two accounts of one family may share a name
+ar '        Some(other.as_str()) != id && book.label(other).to_lowercase() == label.to_lowercase()' '        Some(other.as_str()) != id && book.label(other).to_lowercase() == label.to_lowercase() && false // knife' names_that_look_alike_are_refused_and_the_card_shows_which_one
+# N2c the delete card shows no end of the key or id
+ar '    s.chars().skip(n.saturating_sub(4)).collect()' '    s.chars().skip(n).collect() // knife' names_that_look_alike_are_refused_and_the_card_shows_which_one
+# r4 N7 (f163c REVIEW-chain-r4) `Work` and `work` taken as two names
+ar '        Some(other.as_str()) != id && book.label(other).to_lowercase() == label.to_lowercase()' '        Some(other.as_str()) != id && book.label(other) == label // knife' names_that_look_alike_are_refused_and_the_card_shows_which_one
+echo "account-relay knives: 40/40 bite"

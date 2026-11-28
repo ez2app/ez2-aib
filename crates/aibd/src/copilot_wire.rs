@@ -144,6 +144,18 @@ pub const DROPPED_ENV: &[&str] = &[
     "GH_HOST",
 ];
 
+/// Node's own names (3e53b REVIEW-copilotnode N6): the native copilot does not read them
+/// (1.0.103 with `--require`, 6770f and f163c r4), but its platform package is a node
+/// single-file build a later version may make read them. A copilot seat's request has them
+/// dropped and its policy's withheld, a copilot login has them taken out; unlike
+/// [`DROPPED_ENV`] a seat is not refused for them.
+pub const NODE_ENV: [&str; 2] = ["NODE_OPTIONS", "NODE_PATH"];
+
+/// Is `name` one of [`NODE_ENV`] (names compare without case, as Windows reads them)?
+pub fn node_env(name: &str) -> bool {
+    NODE_ENV.iter().any(|n| name.eq_ignore_ascii_case(n))
+}
+
 /// The `COPILOT_*` names a copilot seat gets, each written by aibd alone (3e53b 11-26): its
 /// own home, and the two that pin it to [`aib_seatopen::COPILOT_PINNED`]. Exact names only:
 /// every other `COPILOT_*`, whatever it starts with, is dropped.
@@ -295,7 +307,7 @@ pub fn pinned(env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Result<(), St
 pub fn pin_login(env: &mut Vec<(std::ffi::OsString, std::ffi::OsString)>, pin: Option<String>) {
     env.retain(|(k, _)| {
         let k = k.to_string_lossy();
-        !k.eq_ignore_ascii_case(PIN_UPDATE.0) && !k.eq_ignore_ascii_case(PIN_DIST)
+        !k.eq_ignore_ascii_case(PIN_UPDATE.0) && !k.eq_ignore_ascii_case(PIN_DIST) && !node_env(&k)
     });
     env.push((PIN_UPDATE.0.into(), PIN_UPDATE.1.into()));
     if let Some(p) = pin.filter(|p| Path::new(p).is_dir()) {
@@ -1045,6 +1057,28 @@ mod tests {
         // the package gone: the login still downloads nothing, and names no package
         pin_login(&mut login, Some(pkg.to_string_lossy().into_owned()));
         assert_eq!(login, want[..2], "reason: login_gone_pin {login:?}");
+    }
+
+    /// 3e53b REVIEW-copilotnode N6: node's names go from a copilot login whatever their case,
+    /// and are not ones a seat is refused for.
+    #[test]
+    fn node_names_go_from_copilot_without_refusing_it() {
+        let mut login = vec![
+            ("HOME".into(), "/u".into()),
+            ("NODE_OPTIONS".into(), "--require /x.js".into()),
+            ("node_path".into(), "/x".into()),
+        ];
+        pin_login(&mut login, None);
+        let want: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![
+            ("HOME".into(), "/u".into()),
+            (PIN_UPDATE.0.into(), PIN_UPDATE.1.into()),
+        ];
+        assert_eq!(login, want, "reason: login_node_env_kept {login:?}");
+        for n in ["NODE_OPTIONS", "Node_Path"] {
+            assert!(node_env(n), "reason: node_env_not_known {n}");
+            assert!(!env_dropped(n), "reason: node_env_refuses {n}");
+        }
+        assert!(!node_env("NODE_ENV") && !node_env("PATH"));
     }
 
     /// N3: what an earlier aibd left goes at start; nothing else in the folder does.

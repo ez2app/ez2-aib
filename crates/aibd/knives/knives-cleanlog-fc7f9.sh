@@ -1,0 +1,344 @@
+#!/usr/bin/env bash
+# fc7f9 清理卡「清理 | 記錄」分頁 + 四級分段 + 紅級另走(ebab8 11-28 15:01 / 15:43;DECISION-cleanup-catalog-ebab8-1128 r1 r3;6770f DESIGN-cleanlog;3e53b PRE-READ-cleanlog-patrol CL2 / CL5 / L1 / L4)
+# k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.
+# ebab8 / 90856 n=55 a1c:一把不咬不再停在那裡(set -e 讓後面 81 把沒跑)⇒ 每把都跑、最後彙總;有任何一把不咬 ⇒ 整檔 rc 1(判紅照舊)
+set -u
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
+kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.css: $1" >&2; }; }
+# CLP1 沒有 clean_log 也出記錄分頁
+k 'if (O.kind === '\''clean'\'' && hasAct('\''clean_log'\'') === true) {' 'if (O.kind === '\''clean'\'') {'
+# CLP2 讀記錄不看 act 有沒有
+k 'if (!O || O.kind !== '\''clean'\'' || hasAct('\''clean_log'\'') !== true) return;' 'if (!O || O.kind !== '\''clean'\'') return;'
+# CLP3 清空垃圾桶那筆又加一次總量
+k 'if (r.kind === '\''empty'\'' || r.kind === '\''empty_auto'\'') continue; // 清空垃圾桶' 'if (false) continue; // 清空垃圾桶'
+# CLP4 總數不分這台 / 其他主機
+k 'const o = clOther(r) ? b : a;' 'const o = a;'
+# CL5 搬進垃圾桶被算成已空出
+k 'else if (st === '\''trash'\'') o.trash += v; else if (st === '\''freed'\'') o.freed += v;' 'else if (st === '\''trash'\'') o.freed += v; else if (st === '\''freed'\'') o.freed += v;'
+# CLP5 讀不懂的列沒顯示
+k 'if (L.bad > 0) h +=' 'if (false) h +='
+# CLP6 讀不到記錄還畫 0 MB
+k 'if (L.err && !L.runs.length) return h +' 'if (false) return h +'
+# CLP7 aibd 給的總數不用
+k 'const T = L.tot, part = !(T && T.this);' 'const T = L.tot, part = true;'
+# CLP8 再載入沒帶 before
+k 'more ? { range: L.rng, before: L.next } : { range: L.rng }' 'more ? { range: L.rng } : { range: L.rng }'
+# CLP8b 還有更多卻不出再載入鈕
+k 'L.next = r && r.more === true && last && last.event ? String(last.event) : '\'''\'';' 'L.next = '\'''\'';'
+# CLP8c 巡查只列的算進清量
+k 'if (st === '\''listed'\'') o.listed += v; else if (st === '\''trash'\'')' 'if (st === '\''listed'\'') o.freed += v; else if (st === '\''trash'\'')'
+# CLP8d 收 unix 秒當毫秒
+k '(at < 1e12 ? at * 1000 : at)' '(at)'
+# CL2 記錄路徑不跳脫
+k '<span class="p">${dot}${esc(String((i && i.path) || '\'''\''))}</span>' '<span class="p">${dot}${String((i && i.path) || '\'''\'')}</span>'
+# CLP9 主機標籤不跳脫
+k '${clOther(r) ? `<span class="cltag host">${esc(String(r.host))}</span>` : '\'''\''}' '${clOther(r) ? `<span class="cltag host">${String(r.host)}</span>` : '\'''\''}'
+# CLP9b 這台也貼主機標籤
+k 'const clOther = (r) => !!(r && r.host && r.host !== '\''this'\'');' 'const clOther = (r) => !!(r && r.host);'
+# CLP10 狀態不明寫成已空出
+k 's0 === '\''freed'\'' ? '\''<span class="st-e">已空出</span>'\'' : s0 === '\''left'\'' ?' 'true ? '\''<span class="st-e">已空出</span>'\'' : s0 === '\''left'\'' ?'
+# CLP10b 略過原因不翻
+k '（${esc(clSkipWhy(rs))}）`; }' '（${esc(String(rs))}）`; }'
+# CLP11 要看一眼 / 個人資料也預設勾
+k '&& !(it.level >= 3)) picks[String(it.id)] = true;' ') picks[String(it.id)] = true;'
+# CLP12 個人資料混進一般確認
+k 'const pickedItems = (O.items || []).filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done && it.level !== 4);' 'const pickedItems = (O.items || []).filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done);'
+# CLP13 沒有 act 也能勾個人資料
+k '${lock || it.in_use || it.done || O.busy ? '\''disabled'\'' : '\'''\''}' '${it.in_use || it.done || O.busy ? '\''disabled'\'' : '\'''\''}'
+# CLP14 不認得的等級被預設勾
+k 'n === 4 ? n : 3; };' 'n === 4 ? n : 1; };'
+# CLP15 舊版 aibd 全變不勾
+k 'level: lvOn ? clLv(x.level) : 1,' 'level: lvOn ? clLv(x.level) : 3,'
+# CLP16 沒寫含幾項要看一眼
+k '${lookN ? `，含 ${lookN} 項要看一眼` : '\'''\''}' '${'\'''\''}'
+# CLP17 清單不收合
+k 'op = allOpen || !!open[id];' 'op = true;'
+# CLP18 四級順序亂
+k 'for (const lv of [1, 2, 3, 4]) {' 'for (const lv of [4, 3, 2, 1]) {'
+# CLP19 打開鈕不看 act
+k 'if (!O || hasAct('\''clean_reveal'\'') !== true) return;' 'if (!O) return;'
+# CLP20 清單列名不跳脫
+k '<span class="nm">${esc(nmx)}</span>' '<span class="nm">${nmx}</span>'
+# CLR1 沒有 clean_apply_red 也送
+k 'if (!R || R.busy || !clRedOn()) return;' 'if (!R || R.busy) return;'
+# CLR2 紅級混了別級一起送
+k '(O.items || []).filter((it) => it && it.level === 4 && O.picks' '(O.items || []).filter((it) => it && O.picks'
+# CLR3 紅色刪除沒走本人確認
+k 'const res = await fingerAct('\''clean_apply_red'\'',' 'const res = await act('\''clean_apply_red'\'','
+# CLR4 紅級送了頁面字串
+k '{ ids: L.map((it) => String(it.id)) }, () => { if (S.opt === O && O.red === R)' '{ ids: L.map((it) => String(it.id)), phrase: '\''紅色刪除'\'' }, () => { if (S.opt === O && O.red === R)'
+# CLR5 風險頁名稱不跳脫
+k '<b>${esc(clNm(it))}</b>' '<b>${clNm(it)}</b>'
+# CLR6 風險頁沒寫能否救回
+k '['\''能否救回'\'', '\''先搬進 AIB 垃圾桶，7 天內可救回;要立刻空出空間得再按「立刻清空垃圾桶」,清空後就救不回'\'']' '['\''能否救回'\'', '\'''\'']'
+# CLR7 沒有 act 也能勾紅級
+k 'lock = lv === 4 && !clRedOn(),' 'lock = false,'
+# CLR8 風險頁被一般清單蓋掉
+k 'if (O.kind === '\''clean'\'' && O.red) return h + clRedHtml(O) + '\''</div>'\'';' 'if (false) return h + clRedHtml(O) + '\''</div>'\'';'
+# CLR9 沒說打字在原生窗
+k '親手打「紅色刪除」,再按指紋才會搬'\'')}</div>`;' ''\'')}</div>`;'
+# CLP21 已不在垃圾桶算成已空出
+k 'else if (st === '\''left'\'') o.left += v; }' 'else if (st === '\''left'\'') o.freed += v; }'
+# CLP22 太大只讀一部分沒說
+k 'if (L.cut) h +=' 'if (false) h +='
+# CLP23 刪了會怎樣不翻封閉碼
+k 'after: x.if_deleted ? CL_IFDEL[x.if_deleted] || CL_IFDEL.unknown : String(x.after || '\'''\'')' 'after: String(x.if_deleted || x.after || '\'''\'')'
+# CLP24 只列的大小用了已清的量
+k ': b.estimated) || 0); };' ': 0) || 0); };'
+# CLP25 列沒有名字就空白
+k 'const nmx = clNm(it) || id;' 'const nmx = String(it.name || '\'''\'') || id;'
+# CLR10 紅級一批超過 5 項
+k 'const clRedBatch = (O) => clRedPicked(O).slice(0, CL_RED_MAX);' 'const clRedBatch = (O) => clRedPicked(O);'
+# CLR11 風險頁沒帶 aibd 的建議先做
+k ', advice: String(x.advice || '\'''\'') }));' ' }));'
+# CLR12 too_many_red 不翻字
+k 'too_many_red: '\''紅色刪除一次最多 5 項，請分批送'\'', ' ''
+# CLR13 沒說還有幾項要下一批
+k '+ (left ? `；還有 ${left} 項個人資料勾著，再按「紅色刪除」送下一批` : '\'''\'');' '+ '\'''\'';'
+# CLR14 風險頁列的不是這批
+k 'L = all.slice(0, CL_RED_MAX), tot =' 'L = all, tot ='
+# ADB1 沒設預設時沒有預設列
+k 'const pad = L.some((m) => m.dflt) ? '\'''\'' :' 'const pad = true ? '\'''\'' :'
+# ADB1b 預設列沒選中
+k '${cur !== null && !cur ? '\''selected'\'' : '\'''\''}>${esc(pre + '\''它自己的預設模型'\'')}' '${'\'''\''}>${esc(pre + '\''它自己的預設模型'\'')}'
+# ADB1c 每列都掛別名說明
+k 'label: String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '\'''\'').slice(0, 80)' 'label: String(m.label || m.id).slice(0, 80)'
+# ADB2 加購用量不翻
+k 'seven_day_overage_included: '\''七天 · 加購用量'\'', ' ''
+# ADB2b 長名字不截
+k 'return t.length > 16 ? t.slice(0, 16) + '\''…'\'' : t; };' 'return t; };'
+# ADB2c 名字欄壓到進度條
+kc '.qws .qw>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' '.qws .qw>span{}'
+# CLW1 why 碼沒翻寫原碼
+k 'const clWhy = (w) => (w ? CLEAN_WHY[w] || '\''其他'\'' : '\'''\'');' 'const clWhy = (w) => (w ? CLEAN_WHY[w] || w : '\'''\'');'
+# CLW2 綠收據樹不翻
+k 'green_done: '\''收據綠、跑完的樹'\'', ' ''
+# CLW3 記錄的 why 不走翻字
+k 'const why = i && i.why ? esc(clWhy(i.why)) + '\'' · '\'' : '\'''\'';' 'const why = i && i.why ? esc(String(i.why)) + '\'' · '\'' : '\'''\'';'
+# CLN1 垃圾桶 / 已空出的量取成估計值
+k 's === '\''freed'\'' ? b.freed || b.trashed : s === '\''trash'\'' || s === '\''left'\'' ? b.trashed : b.estimated' 's === '\''freed'\'' ? b.estimated : s === '\''trash'\'' || s === '\''left'\'' ? b.estimated : b.estimated'
+# LNX1 Linux 寫成 Finder
+k '/^linux/.test(clOs()) ? '\''檔案管理員'\'' : '\''Finder'\''' 'false ? '\''檔案管理員'\'' : '\''Finder'\'''
+# SPN1 Grok 印原碼
+k 'const SP_NAME = { claude: '\''Claude'\'', codex: '\''Codex'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'', agy: '\''Antigravity'\'' };' 'const SP_NAME = { claude: '\''Claude'\'', codex: '\''Codex'\'', copilot: '\''Copilot'\'', agy: '\''Antigravity'\'' };'
+# HST1 溫度點不跟等級
+k '<span class="hd ${dot}"${lvl ? ` title="溫度${esc(lvW)}"` : '\'''\''}></span><span class="hn">溫度</span>' '<span class="hd"${lvl ? ` title="溫度${esc(lvW)}"` : '\'''\''}></span><span class="hn">溫度</span>'
+# HST2 crit 不是紅
+k '/^crit|critical|nogo|red/i.test(lvl) ? '\''hr'\''' '/critical|nogo|red/i.test(lvl) ? '\''hr'\'''
+# HST3 等級寫原字
+k 'const lvW = { ok: '\''正常'\'', warn: '\''偏熱'\'', hot: '\''熱'\'', crit: '\''過熱'\'', unknown: '\''讀不到'\'' }[lvl.toLowerCase()] || lvl;' 'const lvW = lvl;'
+# CPN1 不是原生也當能用
+k 'return !!f && f.kind === '\''native'\'';' 'return !!f;'
+# CPN3 npm 版不寫 aibd 給的原因
+k '${esc(f.why || SP_NPM_WHY(spName(f.name)))}' '${esc(SP_NPM_WHY(spName(f.name)))}'
+# AGY1 登入卡沒有 Antigravity 名
+k 'const RELOG_NAME = { claude: '\''Claude'\'', codex: '\''Codex'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'', agy: '\''Antigravity'\'' };' 'const RELOG_NAME = { claude: '\''Claude'\'', codex: '\''Codex'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' };'
+# CLW4 閒置 / 紅收據 48 小時碼沒翻
+k ', idle_2h: '\''閒置超過 2 小時'\'', red_48h: '\''紅收據留滿 48 小時'\'' };' ' };'
+# AGY2 Antigravity 沒寫是 Google 的
+k 'grok: '\''xAI'\'', agy: '\''Google'\'' };' 'grok: '\''xAI'\'' };'
+# LOD1 量測中寫成別的
+k 'let v = '\''量測中'\'', tt = '\'''\'';' 'let v = '\'''\'', tt = '\'''\'';'
+# LOD2 程式名不跳脫
+k '<span class="hn">CPU 負載</span><span class="hv">${esc(v)}</span>' '<span class="hn">CPU 負載</span><span class="hv">${v}</span>'
+# LOD3 字串 host 會拋錯(f163c r6 N1)
+k 'if (H && typeof H === '\''object'\'' && '\''load'\'' in H) {' 'if (H && '\''load'\'' in H) {'
+# LOD3b 舊 aibd 也出列
+k 'if (H && typeof H === '\''object'\'' && '\''load'\'' in H) {' 'if (H && typeof H === '\''object'\'') {'
+# LOD4 沒有最吃的程式
+k 'if (t) { const pc = num(t.pct)' 'if (false) { const pc = num(t.pct)'
+# LOD5 沒說百分比是占整台
+k 'if (pc != null) tt = pc + '\''% 是占整台 CPU'\''; }' '}'
+# SPA1 can_add false 也出補登鈕
+k 'if (!(d.policy === '\''loaded'\'' && d.can_add === true && W.length && hasAct(SP_ADD) === true)) return msg;' 'if (!(d.policy === '\''loaded'\'' && W.length && hasAct(SP_ADD) === true)) return msg;'
+# SPA2 沒有 act 也出鈕
+k '&& W.length && hasAct(SP_ADD) === true)) return msg;' '&& W.length)) return msg;'
+# SPA3 路徑不跳脫
+k '<span class="sppath" title="${esc(w.path)}">(${esc(spPath(w.path))})</span>' '<span class="sppath" title="${esc(w.path)}">(${spPath(w.path)})</span>'
+# SPA4 沒寫現有的不動
+k '只加上面這幾個,現有的不動。' '只加上面這幾個。'
+# SPA5 拒絕碼不翻
+k 'text: Object.prototype.hasOwnProperty.call(SP_ADD_ERR, rc) ? SP_ADD_ERR[rc] : errText(e) };' 'text: errText(e) };'
+# SPA6 補登鈕沒接
+k 'if (S.add && x.closest('\''[data-spadd]'\'')) { spAdd(); return; }' 'if (S.add && x.closest('\''[data-spadd]'\'')) { return; }'
+# SPA7 開不了席的視窗沒有補登
+k '${spAddHtml()}${S.sp && S.sp.d && spNeed(S.sp.d) ? spCard(S.sp) :' '${S.sp && S.sp.d && spNeed(S.sp.d) ? spCard(S.sp) :'
+# SPA8 選品牌的視窗沒有補登
+k '${guideTourLine()}${spAddHtml()}' '${guideTourLine()}'
+# SPA9 結果字被藏
+k 'const msg = SP.amsg ? `<div class="${SP.amsg.bad ? '\''aerr'\'' : '\''aok'\''}"' 'const msg = false ? `<div class="${SP.amsg.bad ? '\''aerr'\'' : '\''aok'\''}"'
+# AGY3 Antigravity 沒說會上網搜尋
+k 'if (!(pv && (pv.key === '\''agy'\'' || pv.id === '\''agy'\''))) return base;' 'return base;'
+# AGY4 不能上網沒換掉
+k '|| base.includes('\''不能上網'\'') ? AGY_WEB' '? AGY_WEB'
+# SPA10 有簽章的列沒寫官方簽章
+k '${w.signer ? `<small>官方簽章${' '${w.signer ? `<small>${'
+# CIN1 上限字又寫秒數
+k ''\'','\'' + t.slice(0, 5) + '\'' 後再試'\''' ''\'','\'' + t + '\'' 後再試'\'''
+# CIN2 結果字又黏在鈕後面
+kc '.rlmsg{display:block;margin-top:4px}' '.rlmsg{margin-top:4px}'
+# CIN3 開不了席的標題沒有下一步
+k ''\''先登入下面任一家 AI,就能開始加夥伴。'\''' ''\''這台現在開不了任何 AI,所以不能加席。'\'''
+# CIN4 教學格又寫已登入
+k 'claude: '\''裝好 Claude 並登入'\''' 'claude: '\''找到 Claude 並已登入'\'''
+# CIN5 開席被擋又寫已過期
+k ''\'' 還沒登入,席沒有開。按下面「登入 '\''' ''\'' 沒登入或已過期,席沒有開。按下面「登入 '\'''
+# SPF1 灰列下一步不分是不是它都指到補登鈕
+k '&& hasAct(SP_ADD) === true && inW) return' ') return'
+# SPF2 這版沒有補登 act 也叫人按鈕
+k 'd.can_add === true && hasAct(SP_ADD) === true && inW)' 'd.can_add === true && inW)'
+# SPF3 沒找到程式又寫成要加設定
+k 'if (d && d.policy === '\''loaded'\'' && Array.isArray(d.would_add)) return '\''AIB' 'if (false) return '\''AIB'
+# SPF4 灰列又只寫這台沒設定
+k '(p.why === '\''這台沒設定'\'' ? '\'' · '\'' + spNextStep(p.key) : '\'''\'')' ''\'''\'''
+# SPF5 下拉下面那行沒接上
+k '點它看原因</div>${spNote(PV)}${tp ?' '點它看原因</div>${tp ?'
+# SPF6 一家都開不了的視窗沒寫下一步
+k ': p.why === '\''這台沒設定'\'' ? '\''。怎麼辦:'\'' + esc(spNextStep(p.key)) : '\'''\''}' ': '\'''\''}'
+# SPF7 下拉下面那行把沒裝的也列進來
+k 'filter((p) => !p.open && p.why === '\''這台沒設定'\'')' 'filter((p) => !p.open)'
+# SPF8 在補登清單裡但按不了又寫沒找到
+k 'if (d && inW) return' 'if (false) return'
+# CSK1 略過清單預設又整段展開
+k 'op = O.skipOpen === true,' 'op = true,'
+# CSK2 點了不會收合 / 展開
+k 'S.opt.skipOpen = !S.opt.skipOpen; return render();' 'return render();'
+# CSK3 正在用的版本又印碼
+k 'current: '\''正在用的版本'\'', ' 'current: '\''current'\'', '
+# CSK4 太大沒量又印碼
+k 'too_big_not_measured: '\''太大，來不及量'\'',' 'too_big_not_measured: '\''too_big_not_measured'\'','
+# CSK5 不認得的碼直接印出來
+k '(r ? CLEAN_SKIP[r] || '\''其他原因'\'' :' '(r ? CLEAN_SKIP[r] || r :'
+# CSK6 Mac 上也說 Windows 只量 npm
+k 'if (O.winUnmeasured && /^win/.test(clOs())) h +=' 'if (O.winUnmeasured) h +='
+# CSK7 路徑又擠成一行
+k '<li><span class="clskp">' '<span class="clskp">'
+# CSK8 掃描中不畫進度
+k 'if (O.loading) return h + (O.prog ?' 'if (O.loading) return h + (false ?'
+# CSK9 已掃數超過總數
+k 'return { done: Math.min(n(p.steps_done), tot), total: tot, now, dirs };' 'return { done: n(p.steps_done), total: tot, now, dirs };'
+# CSK10 掃完了還畫進度
+k 'if (!p || p.state !== '\''scanning'\'' || !(tot >= 0 && tot < 1e6)) return null;' 'if (!p || !(tot >= 0 && tot < 1e6)) return null;'
+# CSK11 這版沒有進度 act 也一直問
+k 'while (S.opt === O && O.loading && hasAct(CL_PROG) === true && typeof setTimeout' 'while (S.opt === O && O.loading && typeof setTimeout'
+# CSK12 開清理視窗沒問進度
+k 'if (kind === '\''clean'\'') { O.n0 = await clN0(); clProg(O); }' 'if (kind === '\''clean'\'') { O.n0 = await clN0(); }'
+# CSK14 現在掃哪又印規則 id
+k 'const now = p.now_kind ? clKind(p.now_kind) : CL_STAGE[p.stage] || '\'''\'';' 'const now = p.now || '\'''\'';'
+# CSK15 開發快取段不寫看了幾個資料夾
+k 'const dirs = p.stage === '\''build'\'' && n(p.build_dirs_max) > 0 ?' 'const dirs = false ?'
+# CSK16 另一份在掃時不等就報錯
+k 'if (busy(e) && (await clWaitOther(O)) && S.opt === O) { O.n0 = await clN0(); return scan(); }' 'if (false) { O.n0 = await clN0(); return scan(); }'
+# CSK17 等另一份時 done 了還在等
+k 'if (!p || p.state !== '\''scanning'\'') return true;' 'if (!p) return true;'
+# CSK18 已看資料夾數超過上限
+k 'seen: Math.min(n(p.build_dirs), n(p.build_dirs_max))' 'seen: n(p.build_dirs)'
+# CSK19 別頁的掃描也畫成這次的
+k 'if (typeof n0 === '\''number'\'' && Number(p.scan_no) !== n0 + 1) return null;' 'if (false) return null;'
+# CSK21 紅級段又寫成個人資料(6770f 19:56)
+k '(k === '\''red'\'' ? '\''標出要確認的大項目'\'' : CLEAN_WHY[k] || '\''其他'\'')' '(k === '\''red'\'' ? '\''個人資料'\'' : CLEAN_WHY[k] || '\''其他'\'')'
+# CSK22 送掃描前沒讀編號
+k '{ O.n0 = await clN0(); clProg(O); }' '{ clProg(O); }'
+# CSK23 等完另一份沒重讀編號
+k '{ O.n0 = await clN0(); return scan(); }' '{ return scan(); }'
+# CSK24 準備中(步數 0)也畫空進度條
+k '${O.prog.total ? `<progress max=' '${true ? `<progress max='
+# CSK25 不認得的分類碼印出來
+k 'CLEAN_WHY[k] || '\''其他'\''); // now_kind' 'CLEAN_WHY[k] || k); // now_kind'
+# CSK26 準備中又寫成正在掃
+k ': esc(O.prog.now || '\''掃描中'\'')}</div>' ': '\''正在掃:'\'' + esc(O.prog.now)}</div>'
+# CSK27 紅級段 stage 字又寫個人資料
+k "red: '標出要確認的大項目', done: '完成' };" "red: '找個人資料', done: '完成' };"
+# SPF9 灰列下一步又跟重新安裝同名(fc7f9 20:0x 預覽:印 [object Promise])
+k '  function spNextStep(key) {' '  function spFix(key) {'
+# DUP1 用量小圖跟校正曲線又同名(後者蓋前者)
+k '  function sparkPct(L) {' '  function spark(L) {'
+# CSK28 沒有上限的段又寫最多再 0 秒(6770f / f163c N3)
+k '${O.prog.dirs.left > 0 ? `,最多再' '${true ? `,最多再'
+# A403a 沿用配對的 403 又只寫通用錯
+k "if (rc === 'registry_built_in_page_only') return" "if (false) return"
+# A403b 配對沒確認完的 403 又只寫通用錯
+k "if (rc === 'act_needs_a_paired_page') return" "if (false) return"
+# SPL1 讀開席設定時補登框位置又什麼都不寫
+k 'if (!d) return SP && SP.busy ?' 'if (!d) return false ?'
+# SPL2 讀不到又整塊不見、不說原因
+k 'SP.err = e && e.status === 404 ? '\'''\'' : errText(e); return null;' 'return null;'
+# SPL3 舊 aibd 404 也寫讀不到
+k 'SP.err = e && e.status === 404 ? '\'''\'' : errText(e);' 'SP.err = errText(e);'
+# SPR1 簽章是留存的、重驗中卻沒註明(08de5 b4717a3847 N2)
+k "\${d.signatures_rechecking === true ? '(先前確認" "\${false ? '(先前確認"
+# AGF1 只看登入檔也叫他再登入
+k "p.reason === 'not_logged_in' && p.login_check === 'file_only');" "p.reason === 'not_logged_in' && false);"
+# AGF2 只看登入檔仍出登入鈕
+k "p.reason === 'not_logged_in') && !fo, fo, open:" "p.reason === 'not_logged_in'), fo, open:"
+# AGF3 只看登入檔時把登入鈕整個拿掉(真的沒登入的人沒得按)
+k "p.fo && RELOG_NAME[p.key] ? '。<small" "false ? '。<small"
+# AGF4 只看登入檔那家登入完不算在加夥伴裡
+k "p.key === pv && (p.nl || p.fo))));" "p.key === pv && (p.nl || false))));"
+# AGF5 次要登入鈕沒縮小
+kc '.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:12px;' '.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:inherit;'
+# BT1 拿掉品牌過濾:下拉又列全部品牌
+k 'data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${apPvOpts(tp, pv, A, true)}</select>' 'data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${PV.map((p) => apPvOpts(p, pv, A)).join('\'''\'')}</select>'
+# BT2 灰品牌分頁開著仍可按開
+k '|| !A.plan || tpGrey ? '\''disabled'\'' : '\'''\''' '|| !A.plan ? '\''disabled'\'' : '\'''\'''
+# BT3 doAdd 不擋灰品牌分頁
+k 'if (A.pvTab && !PV.some((p) => p.key === A.pvTab && p.open)) { A.msg' 'if (false) { A.msg'
+# BT4 單一模型也出下拉
+k ': apPvN(tp) > 1 ? `<select' ': apPvN(tp) > 0 ? `<select'
+# BT5 solo 仍帶品牌名
+k 'pre = solo ? '\'''\'' : p.name + '\'' · '\'';' 'pre = p.name + '\'' · '\'';'
+# BT6 換品牌不清模型
+k 'if (nw) { A.provider = p.key; A.model = '\'''\''; }' 'if (nw) { A.provider = p.key; }'
+# BT7 灰分頁也換掉送出品牌
+k 'const p = providers().find((x) => x.key === k && x.open), nw' 'const p = providers().find((x) => x.key === k), nw'
+# BT8 不記上次品牌
+k 'localStorage.setItem('\''ws.lastProvider'\'', pv.key);' ''
+# BT9 左右鍵不切
+k '(i + (e.key === '\''ArrowRight'\'' ? 1 : -1) + K.length) % K.length;' 'i;'
+# BT10 分頁不到 44px
+kc 'flex:1 1 auto;min-height:44px;' 'flex:1 1 auto;min-height:30px;'
+# BT11 預設模型列出現在別的品牌分頁(灰分頁也出)
+k '${!tpGrey && pv ? `${modelLine(A, pv)}<div' '${pv ? `${modelLine(A, pv)}<div'
+# BT12 登入卡又列所有品牌
+k 'const tpLogin = tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ?' 'const tpLogin = PV.filter((p) => p.nl && RELOG_NAME[p.key]).map((p) => addLoginCard(p.key)).join('\'''\'') || tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ?'
+# BT13 跨品牌那句不在分頁列下
+k '${tabs}<div class="apn">上面一排是這台 AIB 認得的 AI;灰的現在不能選,點它看原因</div>' '${tabs}'
+# BT14 分頁裡的次要登入鈕沒縮小
+kc '.adlg .aptp .anfo+.anlc .k,.adlg .aptp .anfo+.anlc button{font-size:12px;' '.adlg .aptp .anfo+.anlc .k,.adlg .aptp .anfo+.anlc button{font-size:inherit;'
+# BT15 灰品牌沒選時沒變淡
+kc '.adlg .aptabs button.off:not(.on){opacity:.5;' '.adlg .aptabs button.off:not(.on){opacity:1;'
+# BT16 灰品牌沒有不能選記號
+kc '.adlg .aptabs button.off::before{content:"⊘ ";' '.adlg .aptabs button.off::before{content:"";'
+# DM1 改回文字輸入
+k 'return `<div class="adm">預設模型:<select class="asel" data-dmsel="1" aria-label="${esc(pv.name)} 的預設模型"' 'return `<div class="adm">預設模型:<input class="apq" data-dmin="1" value="${esc(E.v)}"><select class="asel" data-dmsel="1" aria-label="${esc(pv.name)} 的預設模型"'
+# DM2 可送出清單外的值
+k 'if (v !== null && !(pv.models || []).some((m) => m && m.id === v)) { E.msg' 'if (false) { E.msg'
+# DM3 沒清單也出 [改](退回自由輸入)
+k 'if (!L.length) return `<div class="adm">預設模型:' 'if (false) return `<div class="adm">預設模型:'
+# DM4 清單外的舊值照樣當選中可存
+k '${inL ? "" : `<option value="" disabled selected>目前:' '${true ? "" : `<option value="" disabled selected>目前:'
+# DM5 選了不存
+k 'S.add.dm.v = String(e.target.value || '\'''\''); dmSave(!S.add.dm.v); return; }' 'S.add.dm.v = String(e.target.value || '\'''\''); return; }'
+# DM6 灰分頁原因與登入句又重複
+k 'tp.key ? tpGrey ? `<div class="apn anl">${addLoginCard(tp.key)}</div>` :' 'tp.key ? tpGrey ? `<div class="apn anl">這台的 ${esc(tp.name)} 還沒登入。${addLoginCard(tp.key)}</div>` :'
+# SPP1 進度事件不收
+k 'if (spProgEv(o)) { renderSoft(); continue; } }' 'if (false) { renderSoft(); continue; } }'
+# SPP2 收任何名字(不照五家常數)
+k '!SP_PROG_NAMES.includes(p.name) ||' ''
+# SPP3 已驗不改字
+k 'SP.prog[k] === '\''checked'\'' ? '\''✓ '\''' 'false ? '\''✓ '\'''
+# SPP4 補登結束不收進度
+k 'SP.busy = false; SP.prog = null; await spLoad();' 'SP.busy = false; await spLoad();'
+# SPP5 不在補登中也畫進度
+k 'const K = SP && SP.busy && SP.prog ?' 'const K = SP && SP.prog ?'
+# SPP6 指引改了的事件又對不到
+k '/"type":"guide[._]changed"/.test(blk)' '/guide_changed/.test(blk)'
+# 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
+if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-cleanlog-fc7f9: 全咬"

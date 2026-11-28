@@ -4,6 +4,7 @@
 //! every request; accept the startup token only as `Authorization: Bearer`;
 //! reject tokens in URLs; send no CORS headers; never log headers or queries.
 
+pub mod agy_wire;
 pub mod alive;
 pub mod allowlist;
 pub mod api;
@@ -46,6 +47,7 @@ pub mod net_card_web;
 // hostmode r3 §2 / sandboxnet r5 §3: which addresses aibd connects to for a seat (3e53b 11-23)
 pub mod host_addr;
 // hostmode r3 §3-4: the one pinned ssh command of host_exec (3e53b 11-23)
+pub mod clean_check;
 pub mod guide;
 pub mod handoff_latest;
 pub mod host_ssh;
@@ -58,6 +60,7 @@ pub mod install;
 pub mod ledger_cards;
 pub mod legacy_send;
 pub mod lineage;
+pub mod look_cache;
 pub mod mail_nudge;
 pub mod merge_acts;
 pub mod merge_find;
@@ -92,6 +95,9 @@ pub mod platform;
 pub mod plugins_page;
 // DESIGN-plugins-perf-clean-ebab8-1127 §C: the built-in plugin disk-clean (clean_scan / clean_apply / clean_empty)
 pub mod disk_clean;
+pub mod disk_clean_dev;
+pub mod disk_clean_progress;
+pub mod disk_clean_red;
 pub mod dryrun;
 // account-relay: more than one account of a family of AI, the next one when one is full (6770f)
 pub mod account_relay;
@@ -107,6 +113,8 @@ pub mod provider_login;
 /// only it can call the private `provider_fetch::run`; 3e53b / f163c REVIEW-l2-maker r3).
 pub use provider_fetch::maker as provider_maker;
 pub mod account_usage;
+pub mod item_icons;
+pub mod item_versions;
 pub mod proxy;
 pub mod receipt_bundle;
 pub mod receipt_check;
@@ -148,6 +156,7 @@ pub mod send_back;
 pub mod sent_trail;
 pub mod server;
 pub mod session_output;
+pub mod session_policy_add;
 pub mod session_policy_setup;
 pub mod sessions;
 pub mod skills_page;
@@ -162,7 +171,6 @@ pub mod time_saved;
 pub mod timers;
 pub mod token;
 pub mod touch;
-pub mod touch_hud;
 pub mod tree_read;
 pub mod trusted_hosts;
 pub mod trusted_seats;

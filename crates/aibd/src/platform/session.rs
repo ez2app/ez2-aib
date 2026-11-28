@@ -460,7 +460,7 @@ pub fn child_env(
             .filter(|(k, _)| !is_aibd_key(OsStr::new(k)))
             .map(|(k, v)| (OsString::from(k), OsString::from(v))),
     );
-    preview_seat_home(&mut out, &parent_preview);
+    preview_seat_home(&mut out, &parent_preview, &spec.env);
     out.push((OsString::from(SESSION_ENV), OsString::from(&spec.id)));
     out
 }
@@ -472,7 +472,14 @@ pub fn child_env(
 /// told it is a preview seat (`AIBD_PREVIEW=1`).
 pub const SEAT_HOME_ENV: &str = "AIBD_SEAT_HOME";
 
-fn preview_seat_home(out: &mut Vec<(OsString, OsString)>, parent: &[(OsString, OsString)]) {
+/// A home the seat itself was given (`asked`: account-relay's agy account, whose folder is the
+/// seat's HOME / USERPROFILE, DESIGN-agy-accounts-08de5-1128) is kept: it is that account's
+/// login, not the preview's own HOME.
+fn preview_seat_home(
+    out: &mut Vec<(OsString, OsString)>,
+    parent: &[(OsString, OsString)],
+    asked: &[(String, String)],
+) {
     let get = |k: &str| {
         parent
             .iter()
@@ -491,9 +498,15 @@ fn preview_seat_home(out: &mut Vec<(OsString, OsString)>, parent: &[(OsString, O
     } else {
         &["HOME"]
     };
+    let given = |h: &str| {
+        asked
+            .iter()
+            .any(|(a, _)| same_key(OsStr::new(a), OsStr::new(h)))
+    };
+    let keys: Vec<&str> = keys.iter().copied().filter(|h| !given(h)).collect();
     out.retain(|(k, _)| !keys.iter().any(|h| same_key(k, OsStr::new(h))));
     for k in keys {
-        out.push((OsString::from(*k), home.clone()));
+        out.push((OsString::from(k), home.clone()));
     }
     out.push((OsString::from("AIBD_PREVIEW"), OsString::from("1")));
 }
@@ -907,6 +920,29 @@ mod tests {
             ],
         );
         assert_eq!(get(&env, home_key).as_deref(), Some(own));
+        // a seat given its own home (an agy account folder) keeps it in a preview too
+        let acct = if cfg!(windows) {
+            r"C:\aib\state\accounts\agy-x"
+        } else {
+            "/aib/state/accounts/agy-x"
+        };
+        let mine = Spec {
+            env: vec![(home_key.to_owned(), acct.to_owned())],
+            ..spec.clone()
+        };
+        let mut preview = base();
+        preview.push(os("AIBD_PREVIEW", "1"));
+        let env = child_env(&mine, preview);
+        assert_eq!(
+            get(&env, home_key).as_deref(),
+            Some(acct),
+            "reason: account_home_replaced {env:?}"
+        );
+        assert_eq!(
+            env.iter().filter(|(k, _)| k == home_key).count(),
+            1,
+            "one home"
+        );
     }
 
     /// T80: aibd's secrets stay out of a child; the base set, `LC_*` (POSIX)

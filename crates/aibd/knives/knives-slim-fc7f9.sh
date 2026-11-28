@@ -46,7 +46,7 @@ k 'if (S.th && (S.th.list || S.th.err) && !S.th.loading' 'if (S.th && S.th.list 
 # TS6 重讀後忘了看 / 加的狀態
 k 'row: (S.th && S.th.row) || {}, open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }' 'row: (S.th && S.th.row) || {}, open: false, see: false }'
 # TS7 一行的英文沒換
-k "en: { sum: (k, p) => \`\${k} added · \${p} run receipts\`, see: 'Show ▸'" "en: { sum: (k, p) => \`\${k} 台 · 可跑收據 \${p}\`, see: '看 ▸'"
+k "en: { sum: (k, p) => \`\${k} added · \${p} run receipts\`, see: 'Show'" "en: { sum: (k, p) => \`\${k} 台 · 可跑收據 \${p}\`, see: '看'"
 # TR1 點樹上一項不收起別的
 k 'if (row) { S.sel = row.dataset.node; S.open = treePath(S.sel);' 'if (row) { S.sel = row.dataset.node; treePath(S.sel).forEach((i) => S.open.add(i));'
 # TR2 路徑少了自己
@@ -62,7 +62,7 @@ ks "<span class=\"hv \${nBad || nStuck || T.r.switches_readable === false ? 'bad
 # PL5 開關出錯時藏在一行裡
 ks 'if (!S.plgSee && !T.msg) return' 'if (!S.plgSee) return'
 # PL6 展開後沒有收起
-ks '      h = head.replace('\''</div>'\'', '\''<button type="button" class="k" data-plgsee="0">收起 ▴</button></div>'\'');' '      h = head;'
+ks '      h = head.replace('\''</div>'\'', `<button type="button" class="k" data-plgsee="0">收起 ${typeof chvSpan === '\''function'\'' ? chvSpan(true) : '\'''\''}</button></div>`);' '      h = head;'
 # TT1 節省時間又出五格
 ks '    if (S.tsSee === false) { const d = B.today;' '    if (false) { const d = B.today;'
 # TT2 一行少了今天的數字
@@ -70,7 +70,7 @@ ks '`<b>⏱ 節省時間</b><span class="hv">今天 ${esc(tsDur(d.clock_ms))}</s
 # TT3 今天沒數字也畫
 ks "if (!d || typeof d.clock_ms !== 'number') return head + '<div class=\"thr hv\">讀不到省時數字</div>';" ""
 # TT4 五格展開後沒有收起
-ks "let h = head.replace('</div>', '<button type=\"button\" class=\"k\" data-tssee=\"0\">收起 ▴</button></div>') + '<div class=\"tsb\">';" "let h = head + '<div class=\"tsb\">';"
+ks "let h = head.replace('</div>', \`<button type=\"button\" class=\"k\" data-tssee=\"0\">收起 \${typeof chvSpan === 'function' ? chvSpan(true) : ''}</button></div>\`) + '<div class=\"tsb\">';" "let h = head + '<div class=\"tsb\">';"
 # TS9 讀失敗後忘了看 / 加的狀態
 k 'errText(e), at: Date.now(), row: {}, open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }' 'errText(e), at: Date.now(), row: {} }'
 # TT5 節省時間預設又收成一行(Andy 21:0x 預設攤開三格)

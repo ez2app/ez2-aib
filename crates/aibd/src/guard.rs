@@ -186,22 +186,11 @@ pub const PUBLIC_PATHS: &[&str] = &[HEALTH, PAIR_REDEEM, PAIR_PREFS, PAIR_NEXT, 
 /// What an unconfirmed page credential may call (ADR 0006 §7); health is public anyway.
 const UNCONFIRMED_PATHS: &[&str] = &[PAIR_STATUS, PAIR_REVOKE, GUIDE];
 
-/// Routes whose path may appear in logs (a subset of `ROUTES`, tested). Anything else is
-/// logged as `UNMATCHED_PATH`, so a path like `/api/v1/<token>` never reaches the log.
-pub const LOGGED_ROUTES: &[&str] = &[
-    HEALTH,
-    EVENTS,
-    EVENTS_STREAM,
-    METRICS,
-    THERMAL,
-    PAIR_CODES,
-    PAIR_REDEEM,
-    PAIR_STATUS,
-    PAIR_REVOKE,
-    PAIR_PREFS,
-    PAIR_NEXT,
-    PAIR_PREVIEW,
-];
+/// Routes whose path may appear in logs: every route (08de5 11-28, n=55: every act was
+/// `<unmatched>`, a 403 could not be told from which call). A route with `{…}` is logged as
+/// its template, never the path's own segment ([`loggable_path`]). Anything else is logged as
+/// `UNMATCHED_PATH`, so a path like `/api/v1/<token>` never reaches the log.
+pub const LOGGED_ROUTES: &[&str] = ROUTES;
 pub const UNMATCHED_PATH: &str = "<unmatched>";
 
 /// Query parameter names that look like credentials; any of them is refused.
@@ -387,14 +376,46 @@ fn page_credential_in_url(cfg: &GuardConfig, path: &str, query: Option<&str>) ->
     false
 }
 
-/// The path as it may be logged: a known route, or a fixed placeholder.
+/// The path as it may be logged: a known route, a route's template (its `{…}` segments in
+/// place of the path's: an id or a name never reaches the log), or a fixed placeholder. A
+/// route without `{…}` is taken first (`/pair/redeem` is not `/pair/codes/{id}`'s).
 pub fn loggable_path(path: &str) -> &'static str {
     LOGGED_ROUTES
         .iter()
         .find(|r| **r == path)
+        .or_else(|| LOGGED_ROUTES.iter().find(|r| is_template_of(r, path)))
         .copied()
         .unwrap_or(UNMATCHED_PATH)
 }
+
+/// Is `path` `route` with each `{…}` segment one non-empty segment (and `route` has one)?
+fn is_template_of(route: &str, path: &str) -> bool {
+    let is_slot = |r: &str| r.len() > 2 && r.starts_with('{') && r.ends_with('}');
+    let (mut a, mut b) = (route.split('/'), path.split('/'));
+    let mut slots = 0;
+    loop {
+        match (a.next(), b.next()) {
+            (None, None) => return slots > 0,
+            (Some(r), Some(p)) if is_slot(r) => {
+                if p.is_empty() {
+                    return false;
+                }
+                slots += 1;
+            }
+            (Some(r), Some(p)) if r == p => {}
+            _ => return false,
+        }
+    }
+}
+
+/// The act a request was (a known act's name only), put on the response by the act route
+/// for the request's log line ([`guard`]).
+#[derive(Debug, Clone, Copy)]
+pub struct LoggedAct(pub &'static str);
+
+/// The code a request was refused with (a fixed word), put on the response for its log line.
+#[derive(Debug, Clone, Copy)]
+pub struct LoggedCode(pub &'static str);
 
 /// Placeholder for any non-standard HTTP method in logs.
 pub const OTHER_METHOD: &str = "<other>";
@@ -433,7 +454,11 @@ pub async fn guard(
     let raw_path = req.uri().path().to_string();
     let verdict = check(&cfg, &req);
     let mut resp = match verdict {
-        Err((code, msg)) => error_response(code, msg, &rid),
+        Err((code, msg)) => {
+            let mut r = error_response(code, msg, &rid);
+            r.extensions_mut().insert(LoggedCode(code.as_str()));
+            r
+        }
         Ok(caller) => {
             req.extensions_mut().insert(caller);
             req.extensions_mut().insert(cfg.pairing.clone());
@@ -441,7 +466,9 @@ pub async fn guard(
         }
     };
     crate::static_files::api_no_store(&raw_path, &mut resp);
-    tracing::info!(request_id = %rid, %method, %path, status = resp.status().as_u16(), "request");
+    let act = resp.extensions().get::<LoggedAct>().map_or("-", |a| a.0);
+    let code = resp.extensions().get::<LoggedCode>().map_or("-", |c| c.0);
+    tracing::info!(request_id = %rid, %method, %path, status = resp.status().as_u16(), act, code, "request");
     resp
 }
 
@@ -588,4 +615,46 @@ fn check(cfg: &GuardConfig, req: &Request<Body>) -> Result<Caller, (ErrorCode, &
         ));
     }
     Ok(Caller::Page(page))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 08de5 11-28 (n=55: every act and its 403 logged as `<unmatched>`): a route is logged as
+    /// itself, one with `{…}` as its template (never the path's segment), a route without one
+    /// first, anything else as the placeholder.
+    #[test]
+    fn a_path_is_logged_as_its_route_or_template_only() {
+        assert_eq!(loggable_path("/api/v1/act"), ACT, "reason: act_unmatched");
+        assert_eq!(loggable_path("/api/v1/session-policy"), SESSION_POLICY);
+        assert_eq!(
+            loggable_path("/api/v1/seats/s3cr3t-id"),
+            SEAT,
+            "reason: template_not_used"
+        );
+        assert_eq!(
+            loggable_path("/api/v1/seats/s3cr3t-id/tree/log"),
+            SEAT_TREE_LOG
+        );
+        assert_eq!(
+            loggable_path("/api/v1/pair/redeem"),
+            PAIR_REDEEM,
+            "reason: fixed_route_taken_as_template"
+        );
+        for p in [
+            "/api/v1/seats/",
+            "/api/v1/seats//tree",
+            "/api/v1/seats/a/b",
+            "/api/v1/nope",
+            "/api/v1/act/x",
+            "/api/v1/",
+        ] {
+            assert_eq!(loggable_path(p), UNMATCHED_PATH, "reason: matched {p}");
+        }
+        assert!(
+            !is_template_of(ACT, ACT),
+            "reason: route_without_slot_is_template"
+        );
+    }
 }

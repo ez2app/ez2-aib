@@ -84,6 +84,10 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 // ---------------------------------------------------------------- injected tools
 
 /// `/usr/bin/codesign`, behind a trait so tests never sign anything.
+/// A [`Codesign`] error that is no answer (the check did not start, or was killed at its
+/// bound): never kept as a "no" (DECISION-guide-nonblocking §二 2).
+pub const NO_ANSWER: &str = "codesign_no_answer";
+
 pub trait Codesign {
     /// The designated requirement of `p` as `codesign -d -r-` prints it. `Ok(None)` = only an
     /// implicit one (`# designated => cdhash …`: ad-hoc signed).

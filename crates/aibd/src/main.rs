@@ -26,6 +26,10 @@ fn main() -> ExitCode {
         };
     }
     match args.as_slice() {
+        // the clean-install check (DESIGN-clean-check-aibd-cmds-c2f0b-1128 §A): read only
+        ["setup", "--status"] | ["setup", "--status", "--json"] => {
+            return ExitCode::from(ctl::setup_status(args.len() == 3));
+        }
         ["setup"] | ["setup", "--uninstall" | "--rollback"] => {
             let mode = match args.get(1).copied() {
                 Some("--uninstall") => ctl::SetupMode::Uninstall,

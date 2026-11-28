@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the clean plan / run test is cfg(unix) (a link and the version folders)
-# DRK1–DRK22 (DESIGN-preview-dryrun-ebab8-1128 r1; 3e53b PRE-READ-preview-dryrun-3e53b-1128 M1–M3,
+# DRK1–DRK33 (DESIGN-preview-dryrun-ebab8-1128 r1; 3e53b PRE-READ-preview-dryrun-3e53b-1128 M1–M3,
 # DR2–DR10 DR13–DR15): a preview run dry raises no window, takes and counts no gate, never runs a dry
 # ticket (not even once the switch is off), only reads a real one; an act with no plan, a batch, a
 # key and a pairing are refused; the switch is a preview's own, for its own id, two hours; what an act
@@ -17,6 +17,10 @@ dc() { python3 -I scripts/knife.py crates/aibd/src/disk_clean.rs "$1" "$2" --exp
   -- cargo test -p aibd --locked --lib "disk_clean::tests::$3"; }
 pf() { python3 -I scripts/knife.py crates/aibd/src/perf_page.rs "$1" "$2" --expect-fail "perf_page::tests::$3" \
   -- cargo test -p aibd --locked --lib "perf_page::tests::$3"; }
+rd() { python3 -I scripts/knife.py crates/aibd/src/disk_clean_red.rs "$1" "$2" --expect-fail "disk_clean_red::tests::$3" \
+  -- cargo test -p aibd --locked --lib "disk_clean_red::tests::$3"; }
+sx() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" --expect-fail "dryrun::tests::$3" \
+  -- cargo test -p aibd --locked --lib "dryrun::tests::$3"; }
 # DRK1 (M1, DR2) a dry ticket's record matches like a real one
 ow '        && !rec.dry' '        && true // knife' a_dry_record_never_matches
 # DRK2 (M1, DR3) a real ticket sent while dry is used up and runs
@@ -61,4 +65,26 @@ dr '    dry && kind.is_some_and(|k| REFUSED_KINDS.contains(&k))' '    dry && kin
 ow '                    && v.rec.params_sha256 != params_sha256(&ask.params)' '                    && !v.rec.params_sha256.is_empty() // knife' a_dry_ticket_for_another_list_is_held_not_this_ones
 # DRK22 (N3) dry, another list answers not_approved, not the real run's trash_changed
 dc '        if let Err(why) = empty_answer(dry_this_list, || crate::owner_ok::dry_held(&ticket, &ask)) {' '        if let Err(why) = empty_answer(dry_this_list, || false) { // knife' a_dry_empty_answers_the_real_reason
-echo "KNIVES-OK dryrun 22"
+# DRK23 (3e53b PRE-READ-pvtry-rejoin M1) the dry check is only for asks without typing (as if left in Owner::ask): a red delete asked while dry raises its windows
+ow '        let ask_while_dry = (self.dry)();' '        let ask_while_dry = typed.is_none() && (self.dry)(); // knife' a_red_delete_asked_while_dry_raises_nothing
+# DRK24 (M1) a place that puts a ticket in the table does not read the switch first
+ow '        let child_while_dry = (self.dry)();' '        let child_while_dry = false; // knife' every_window_and_ticket_is_behind_the_dry_switch
+# DRK25 (M2) a batch approved for real before the switch is taken while dry
+ow '        let list_while_dry = (self.dry)();' '        let list_while_dry = false; // knife' a_real_batch_is_not_used_while_dry
+# DRK26 (M2) an item of a real batch gets its ticket while dry
+ow '        let child_while_dry = (self.dry)();' '        let child_while_dry = false; // knife' a_real_batch_is_not_used_while_dry
+# DRK27 (M3) the red delete moves without the owner's yes (a ticket sent while dry would run)
+rd '    if !crate::owner_ok::approved_for(&ticket, &ask) {' '    if !crate::owner_ok::approved_for(&ticket, &ask) && false { // knife' a_red_delete_moves_nothing_before_the_owners_yes
+# DRK28 (3e53b PRE-READ-pvtry-rejoin L1) an act not listed runs dry
+dr '    dry && !kind.is_some_and(|k| RUNS_DRY.contains(&k))' '    dry && !kind.is_some_and(|k| RUNS_DRY.contains(&k)) && false // knife' while_dry_only_the_listed_acts_run
+# DRK29 (L1) a write (a read mark) is listed as running dry
+dr '    crate::perf_page::PLAN,' '    crate::perf_page::PLAN, crate::messages::READ, // knife' while_dry_only_the_listed_acts_run
+# DRK30 (L1) a route that is not a read runs dry
+dr '    !read && !route.is_some_and(|r| DRY_WRITE_ROUTES.contains(&r))' '    let _ = (read, route); false // knife' while_dry_no_route_but_reads_and_acts_runs
+# DRK31 (L1) a seat's acts run dry
+sx '            if crate::dryrun::on() {' '            if crate::dryrun::on() && false { // knife' while_dry_only_the_listed_acts_run
+# DRK32 (L1) a dry scan deletes old trash
+dc '    if scan_while_dry {' '    if scan_while_dry && false { // knife' a_scan_deletes_no_trash_while_dry
+# DRK33 (L1) the patrol writes while dry
+dc '                if patrol_due(&home, now) && !crate::dryrun::on() {' '                if patrol_due(&home, now) { // knife' a_scan_deletes_no_trash_while_dry
+echo "KNIVES-OK dryrun 33"

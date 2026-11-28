@@ -287,8 +287,6 @@ pub async fn run(
                     tracing::warn!("the page may ask the owner's fingerprint (AIBD_OWNER_TOUCH=1)");
                 }
                 pairing.set_presence(p);
-                // pairing's windows get the countdown beside them too (Andy 11-21 01:42; 519d0 05:49)
-                crate::touch_hud::turn_on();
             }
             Ok(Err(why)) => tracing::warn!(why, "fingerprint pairing is refused at this start"),
             Err(_) => tracing::warn!("fingerprint pairing is refused: the key check did not end"),
@@ -474,6 +472,8 @@ pub async fn run(
     crate::seat_tick::ensure_started(state.clone());
     // account-relay: seats that wait at their limit are relayed (none waiting: no thread)
     crate::account_relay::ensure_started(Some(state.clone()));
+    // disk-clean: the six-hour patrol lists what a clean would take (plugin off: no thread)
+    crate::disk_clean::patrol_start(&state);
     // N-webonly 第 4 件: receipts that were under way when aibd stopped are fetched again
     // ... and the runner behind them, only with AIBD_RECEIPT_RUN=1 (b4297's half; without a
     // link it still refuses every request)
@@ -510,6 +510,8 @@ pub async fn run(
     }
     // 6770f IFACE-guide r3: someone who used AIB before the guide is not walked through it
     crate::guide::at_start(state.clone());
+    // guide.changed (§七 4): a change of a fact the guide reads is journalled
+    crate::guide::install(state.store.clone());
     let app = api::router(state, guard_cfg);
     tracing::info!(%addr, "aibd listening");
     on_started(Started {

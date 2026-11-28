@@ -56,6 +56,56 @@ pub const REFUSED_ROUTES: &[&str] = &[crate::guard::PAIR_CONFIRM, crate::guard::
 pub fn refused_kind(kind: Option<&str>, dry: bool) -> bool {
     dry && kind.is_some_and(|k| REFUSED_KINDS.contains(&k))
 }
+/// The page acts that run while dry (3e53b PRE-READ-pvtry-rejoin L1): reads, each checked to
+/// write nothing (08de5 11-28: no file, journal, read mark, cached plan, process or remote change),
+/// and the acts with a plan ([`PLANNED`]'s, and the scan they read, which deletes no trash while
+/// dry). Any other act answers 501 before it is looked at ([`refused_unlisted`]): what is not
+/// listed does not run. Left out as writing: `message_read` / `thread_read` (read marks),
+/// `receipt_read` (saves the run), `gh_view` and `net_allow_list` (journal), `verify_preview_get`
+/// (reaps), `merge_preview` (a plan a later run takes), `time_saved` (a plugin's program),
+/// `persona_proposals` / `net_card_list` (expire on read).
+pub const RUNS_DRY: &[&str] = &[
+    crate::persona_edit::PERSONA_READ,
+    crate::drive_switch::STATUS,
+    crate::handoff_latest::KIND,
+    crate::test_host_web::LIST,
+    crate::account_usage::KIND,
+    crate::relogin_browser::LIST,
+    crate::plugins_page::LIST,
+    crate::plugins_page::MARKETPLACE_LIST,
+    crate::plugins_page::TIER_GET,
+    crate::disk_clean::SCAN,
+    crate::disk_clean_progress::KIND,
+    crate::disk_clean::APPLY,
+    crate::disk_clean::EMPTY,
+    crate::disk_clean::LOG,
+    crate::account_relay::LIST,
+    crate::seat_rank::SHOW,
+    crate::brain_note::LIST,
+    crate::perm_tpl::LIST,
+    crate::perm_tpl::LOG,
+    crate::perm_apply::SEAT_LOG,
+    crate::merge_acts::MERGE_FIND,
+    crate::merge_acts::MERGE_LOG,
+    crate::passphrase_keep::STATE,
+    crate::receipt_run::LIST,
+    crate::verify_run::RECEIPT,
+    crate::verify_run::EVENTS,
+    crate::seat_tick::LIST,
+    crate::provider_login::RELOGIN_STATE,
+    crate::skills_page::LIST,
+    crate::skills_page::READ,
+    crate::skills_page::VERSIONS,
+    crate::skills_page::VERSION_READ,
+    crate::perf_page::PLAN,
+    crate::perf_page::APPLY,
+    STATE,
+];
+/// Whether a page act of `kind` is refused (501) before it is looked at: dry and not in
+/// [`RUNS_DRY`] (no type at all too).
+pub fn refused_unlisted(kind: Option<&str>, dry: bool) -> bool {
+    dry && !kind.is_some_and(|k| RUNS_DRY.contains(&k))
+}
 /// At most this many lines of one `would` go in [`LOG`].
 pub const LOG_WOULD_MAX: usize = 50;
 /// [`LOG`] is started again past this size (the previous one kept as `dryrun.jsonl.1`).
@@ -293,8 +343,8 @@ pub fn marked(status: StatusCode, mut v: Value) -> (StatusCode, Value) {
     (status, v)
 }
 
-/// Every route's layer: off, nothing is touched; dry, [`REFUSED_ROUTES`] answer 501 before they
-/// run and each JSON answer is [`marked`].
+/// Every route's layer: off, nothing is touched; dry, a route [`route_refused`] answers 501
+/// before it runs and each JSON answer is [`marked`].
 pub async fn mark(req: Request<Body>, next: Next) -> Response {
     if !on() {
         return next.run(req).await;
@@ -303,11 +353,25 @@ pub async fn mark(req: Request<Body>, next: Next) -> Response {
         .extensions()
         .get::<axum::extract::MatchedPath>()
         .map(|m| m.as_str().to_owned());
-    if route.is_some_and(|r| REFUSED_ROUTES.contains(&r.as_str())) {
+    if route_refused(req.method(), route.as_deref()) {
         drop(req);
         return unsupported();
     }
     marked_answer(next.run(req).await).await
+}
+
+/// The one route that is not a read and still runs while dry: the page's acts, each checked
+/// against [`RUNS_DRY`] there (3e53b PRE-READ-pvtry-rejoin L1: what is not listed does not run).
+pub const DRY_WRITE_ROUTES: &[&str] = &[crate::guard::ACT];
+
+/// Whether a request is answered 501 before it runs, while dry: [`REFUSED_ROUTES`], and every
+/// route that is not a read ([`DRY_WRITE_ROUTES`] aside), a route not matched too.
+pub fn route_refused(method: &axum::http::Method, route: Option<&str>) -> bool {
+    if route.is_some_and(|r| REFUSED_ROUTES.contains(&r)) {
+        return true;
+    }
+    let read = method == axum::http::Method::GET || method == axum::http::Method::HEAD;
+    !read && !route.is_some_and(|r| DRY_WRITE_ROUTES.contains(&r))
 }
 
 /// [`mark`] on an answer: a JSON one gets `dry_run` (and 403 unsupported turns 501); any other,
@@ -600,6 +664,98 @@ mod tests {
             refused < wiped && wiped < first_match && first_match < add,
             "reason: key_reached_the_act_while_dry"
         );
+    }
+
+    /// 3e53b PRE-READ-pvtry-rejoin L1: while dry only the listed acts run, each a page act;
+    /// the writes left out (read marks, a saved run, a journal, a reap, a kept plan, a red
+    /// delete, a seat's own order, a guide hidden, a card answered) are refused, any act with no
+    /// type too; off nothing is refused here.
+    #[test]
+    fn while_dry_only_the_listed_acts_run() {
+        for k in RUNS_DRY {
+            assert!(
+                crate::seat_input::PAGE_ACTS.contains(k),
+                "reason: listed_not_a_page_act {k}"
+            );
+            assert!(
+                !refused_unlisted(Some(k), true),
+                "reason: listed_refused {k}"
+            );
+        }
+        for k in [
+            crate::messages::READ,
+            crate::threads::READ,
+            crate::receipt_run::READ,
+            crate::gh_view::KIND,
+            crate::net_card_web::ALLOW_LIST,
+            crate::net_card_web::ANSWER,
+            crate::net_card_web::ALLOW_REVOKE,
+            crate::verify_preview::PREVIEW_GET,
+            crate::merge_acts::MERGE_PREVIEW,
+            crate::time_saved::KIND,
+            crate::persona_propose::LIST,
+            crate::session_policy_setup::KIND,
+            crate::session_policy_add::KIND,
+            crate::disk_clean_red::APPLY_RED,
+            crate::account_relay::ORDER,
+            crate::guide::HIDE_ACT,
+            crate::seat_input::KIND,
+        ] {
+            assert!(
+                refused_unlisted(Some(k), true),
+                "reason: write_runs_dry {k}"
+            );
+            assert!(
+                !refused_unlisted(Some(k), false),
+                "reason: refused_while_off {k}"
+            );
+        }
+        assert!(refused_unlisted(None, true), "reason: untyped_runs_dry");
+        // seat_input asks it before any act, and a seat's own acts (a send, its now) never run dry
+        let src = include_str!("seat_input.rs");
+        let body = &src[src.find("async fn act_typed(").expect("act")..];
+        let first_match = body.find("match kind.as_deref() {").expect("match");
+        let unlisted = body
+            .find("crate::dryrun::refused_unlisted(")
+            .expect("reason: unlisted_not_asked");
+        assert!(unlisted < first_match, "reason: act_before_the_list");
+        let seat = body.find("Caller::Seat(key) => {").expect("seat");
+        let seat_dry = body
+            .find(concat!(
+                "            if crate::dryrun::on() {\n",
+                "                drop(body);\n                return crate::dryrun::unsupported();"
+            ))
+            .expect("reason: seat_acts_run_dry");
+        let seat_first = body.find("crate::seat_now::act(").expect("seat_now");
+        assert!(
+            seat < seat_dry && seat_dry < seat_first,
+            "reason: seat_act_before_dry"
+        );
+    }
+
+    /// 3e53b PRE-READ-pvtry-rejoin L1: while dry every route that is not a read answers 501
+    /// before it runs, the page's acts aside (they meet [`RUNS_DRY`]); a read runs.
+    #[test]
+    fn while_dry_no_route_but_reads_and_acts_runs() {
+        use axum::http::Method;
+        let refused = |m: Method, r: Option<&str>| route_refused(&m, r);
+        assert!(!refused(Method::POST, Some(crate::guard::ACT)));
+        assert!(!refused(Method::GET, Some(crate::guard::SEATS)));
+        assert!(!refused(Method::HEAD, None));
+        assert!(
+            refused(Method::POST, Some(crate::guard::SEATS)),
+            "reason: seat_made_dry"
+        );
+        assert!(
+            refused(Method::DELETE, Some(crate::guard::SESSION)),
+            "reason: session_ended_dry"
+        );
+        assert!(
+            refused(Method::POST, Some(crate::guard::PAIR_CODES)),
+            "reason: pair_code_dry"
+        );
+        assert!(refused(Method::POST, None), "reason: unmatched_post_dry");
+        assert!(refused(Method::GET, Some(crate::guard::PAIR_CONFIRM)));
     }
 
     #[test]

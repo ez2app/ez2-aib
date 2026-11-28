@@ -172,3 +172,58 @@ async fn the_guide_reads_the_steps_and_its_record_changes_nothing_else() {
         aibd::guide::unpaired_body()
     );
 }
+
+/// §三 Q5 / §七 4 (ebab8 11-28 10:23): `guide_hide` takes only `hide`, writes a record of its own
+/// (never the tour's), the GET says it, and each write is journalled as `guide.changed`
+#[tokio::test(flavor = "multi_thread")]
+async fn hiding_the_guide_is_its_own_record_and_each_write_is_journalled() {
+    aibd::session_policy_setup::test_search_dirs(Some(vec![]));
+    let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
+    let d = Daemon::start_max(dir.path(), 8).await;
+    let page = d.page(true).await;
+    let r = guide(&d, &page).await;
+    assert_eq!(r.json["hidden"], false, "{}", r.body);
+    assert_eq!(r.json["alerts"], json!([]), "{}", r.body);
+
+    for bad in [
+        json!({"type": "guide_hide"}),
+        json!({"type": "guide_hide", "hide": "yes"}),
+        json!({"type": "guide_hide", "hide": true, "at": "2020-01-01T00:00:00Z"}),
+    ] {
+        let r = done(&d, &page, bad).await;
+        assert_eq!(r.code, 400, "reason: hide_bad_taken {}", r.body);
+    }
+    let r = done(&d, &page, json!({"type": "guide_hide", "hide": true})).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(r.json["hide"], true, "{}", r.body);
+    let r = guide(&d, &page).await;
+    assert_eq!(r.json["hidden"], true, "{}", r.body);
+    assert_eq!(
+        r.json["done_at"],
+        Value::Null,
+        "reason: hide_is_done {}",
+        r.body
+    );
+    assert!(!dir.path().join("data").join("guide").join("done").exists());
+    let r = done(&d, &page, json!({"type": "guide_hide", "hide": false})).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(guide(&d, &page).await.json["hidden"], false);
+
+    let r = d
+        .call("GET", "/api/v1/events?limit=500", Some(&page), None)
+        .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let nows: Vec<Value> = r.json["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["type"] == "guide.changed" && e["payload"]["fact"] == "record")
+        .map(|e| e["payload"]["now"].clone())
+        .collect();
+    assert_eq!(
+        nows,
+        [json!("hidden"), json!("shown")],
+        "reason: change_not_journalled {}",
+        r.body
+    );
+}

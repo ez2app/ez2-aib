@@ -5,7 +5,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256> | preview dryrun <preview-id> on|off";
+const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | pair-key remove --test-dir D | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256> | preview dryrun <preview-id> on|off";
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 
 struct Client {
@@ -2684,6 +2684,126 @@ fn setup_inner(mode: SetupMode, say: &mut dyn FnMut(&str)) -> Result<(), String>
     Ok(())
 }
 
+/// `aibd setup --status [--json]` (Windows): what the setup left on this account, read only
+/// ([`aibd::clean_check::status`]); the exit code (0 read, 1 could not read, 5 not Windows).
+pub fn setup_status(json: bool) -> u8 {
+    use aibd::install::Health;
+    if !cfg!(windows) {
+        eprintln!("aibd setup --status is the Windows installer's; on macOS use `aibd status`");
+        return 5;
+    }
+    let p = match aibd::winsetup::places(std::env::var_os("LOCALAPPDATA").as_deref()) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("aibd setup --status: {e}");
+            return 1;
+        }
+    };
+    // §G L2: health only, no token, the address from the run info (loopback only)
+    let running = aibd::platform::default_data_dir().is_some_and(|d| {
+        aibd::install::running(&d) || aibd::install::HttpHealth.instance(&d).is_some()
+    });
+    match aibd::clean_check::status(&p, &SetupOps, running) {
+        Ok(s) if json => {
+            println!("{}", s.json());
+            0
+        }
+        Ok(s) => {
+            for l in s.lines() {
+                println!("{l}");
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("aibd setup --status: {e}");
+            1
+        }
+    }
+}
+
+/// The machine side of [`aibd::clean_check::remove_test_key`].
+struct TestKeyOps;
+
+impl aibd::clean_check::KeyOps for TestKeyOps {
+    fn is_link(&self, p: &Path) -> bool {
+        aibd::winsetup::Ops::is_link(&SetupOps, p)
+    }
+    fn canonical(&self, p: &Path) -> Option<PathBuf> {
+        std::fs::canonicalize(p).ok()
+    }
+    fn marker(&self, data: &Path) -> Option<String> {
+        let t = std::fs::read_to_string(data.join(aibd::clean_check::MARKER)).ok()?;
+        t.lines().next().map(str::to_owned)
+    }
+    fn running(&self, data: &Path) -> bool {
+        use aibd::install::Health;
+        aibd::install::running(data) || aibd::install::HttpHealth.instance(data).is_some()
+    }
+    fn key_blob(&self, data: &Path) -> Result<Vec<u8>, &'static str> {
+        aibd::touch::load(&aibd::touch::key_dir(data)).map(|k| k.blob)
+    }
+    #[cfg(windows)]
+    fn delete_key(&self, blob: &[u8]) -> Result<(), String> {
+        aib_sys::hello_ncrypt::delete(blob).map_err(|e| aibd::winsetup::hello_error_line(&e))
+    }
+    #[cfg(not(windows))]
+    fn delete_key(&self, _: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+    #[cfg(windows)]
+    fn key_still_there(&self, blob: &[u8]) -> bool {
+        aib_sys::hello_ncrypt::public_key(blob).is_ok()
+    }
+    #[cfg(not(windows))]
+    fn key_still_there(&self, _: &[u8]) -> bool {
+        false
+    }
+    fn remove_files(&self, data: &Path) -> Result<(), String> {
+        let dir = aibd::touch::key_dir(data);
+        for f in ["key.blob", "key.pub"] {
+            std::fs::remove_file(dir.join(f)).map_err(|e| format!("{f}: {e}"))?;
+        }
+        let _ = std::fs::remove_dir(&dir);
+        Ok(())
+    }
+}
+
+/// `aibd ctl pair-key remove --test-dir D`: the clean-install check's test key, never another.
+fn pair_key_remove_test(d: &Path) -> Result<(), String> {
+    if !cfg!(any(target_os = "macos", windows)) {
+        return Err("pair-key remove: pairing keys are macOS / Windows only".into());
+    }
+    let env = std::env::var_os("AIBD_DATA_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    // 3e53b REVIEW L1: on macOS the account's own home, not $HOME (the check swaps HOME)
+    #[cfg(unix)]
+    let account_home = nix::unistd::User::from_uid(nix::unistd::getuid())
+        .ok()
+        .flatten()
+        .map(|u| u.dir);
+    #[cfg(not(unix))]
+    let account_home: Option<PathBuf> = None;
+    let default = aibd::clean_check::default_to_keep(
+        cfg!(target_os = "macos"),
+        account_home.as_deref(),
+        aibd::platform::default_data_dir(),
+    );
+    match aibd::clean_check::remove_test_key(
+        d,
+        env.as_deref(),
+        default.as_deref(),
+        cfg!(windows),
+        &TestKeyOps,
+    ) {
+        Ok(l) => {
+            println!("{l}");
+            Ok(())
+        }
+        Err(r) => Err(r.line()),
+    }
+}
+
 /// `aibd ctl owner-check probe`: one JSON line of what this Mac's owner check would be
 /// ([`aibd::owner_probe`]); no window, no key.
 #[cfg(target_os = "macos")]
@@ -2809,6 +2929,10 @@ fn run_here(args: &[&str]) -> Result<(), String> {
     }
     if args == ["pair-key", "init"] {
         return pair_key_init();
+    }
+    // the clean-install check's own test key (DESIGN-clean-check-aibd-cmds-c2f0b-1128 §B §G)
+    if let ["pair-key", "remove", "--test-dir", d] = args {
+        return pair_key_remove_test(Path::new(d));
     }
     // S10-2 measurement (DESIGN-persona-propose-osverify-c2f0b-1123 r3 §8): read only, asks nobody
     if args == ["owner-check", "probe"] {
@@ -3383,7 +3507,7 @@ fn policy_init() -> Result<(), String> {
         .replace('\'', "'\\''");
     let mut programs = Vec::new();
     let search = std::env::var_os("PATH").ok_or("PATH is missing")?;
-    for name in ["claude", "codex"] {
+    for name in aibd::session_policy_setup::PROVIDERS {
         let candidate = std::env::split_paths(&search)
             .map(|d| d.join(name))
             .find(|p| p.is_file());
@@ -3587,7 +3711,7 @@ fn windows_policy(
 ) -> Result<(Value, Vec<String>), String> {
     let mut programs = Vec::new();
     let mut notes = Vec::new();
-    for name in ["claude", "codex"] {
+    for name in aibd::session_policy_setup::PROVIDERS {
         match find_native_provider(name, dirs) {
             Found::Native(p) => {
                 let p = p

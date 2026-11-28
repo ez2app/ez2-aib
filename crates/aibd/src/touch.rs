@@ -113,8 +113,8 @@ pub fn object(who: &Who, user_page: bool) -> String {
 /// The whole pairing window, four lines as an approval's (ebab8 11-23 05:47; ORDER-touchhud 2),
 /// reordered by 3e53b TRIAGE-nohello-confirmed r5 (11-26) so the stop rule comes first and the
 /// code to compare sits where Hello does not cut it: [`ask_first`] (did you start this? if not,
-/// cancel), the code the page and the countdown show and until when (differs ⇒ cancel), what a
-/// yes does ([`plain`], the same words the countdown and the page card show) and for whom
+/// cancel), the code the page shows and until when (differs ⇒ cancel), what a
+/// yes does ([`plain`], the same words the page card shows) and for whom
 /// ([`object`]), then [`reason`] with the true source. The words are only shown; the key signs
 /// [`binding`], not these.
 pub fn window(who: &Who, short_code: &str, user_page: bool, until: &str, code: &str) -> String {

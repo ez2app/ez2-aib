@@ -13,6 +13,7 @@ members = [
     "crates/aib-cireuse",
     "crates/aib-release",
     "crates/aib-lease",
+    "crates/aib-cleanlog",
     "crates/aib-thermal",
     "crates/aib-flaky",
     "xtask",

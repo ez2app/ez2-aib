@@ -200,6 +200,9 @@ pub struct Round {
     pub input: Option<ChildStdin>,
     pub code_written: bool,
     pub ended: Option<Instant>,
+    /// account-relay: the account this round logs in (none = the first); its browser opens the
+    /// sign-in address (Andy 11-28 09:1x).
+    pub account_id: Option<String>,
 }
 
 type Rounds = Mutex<HashMap<&'static str, Round>>;
@@ -723,7 +726,8 @@ pub async fn relogin(st: AppState, body: Value, by: String) -> Response {
     if !crate::owner_ok::approved_for(&ticket, &ask) {
         return crate::repos::not_approved();
     }
-    match start_round(&st, provider, account, by).await {
+    let account_id = req.account_id.clone().filter(|_| account.is_some());
+    match start_round(&st, provider, account, account_id, by).await {
         Ok(v) => Json(v).into_response(),
         Err((s, why)) => refuse(s, why),
     }
@@ -735,6 +739,7 @@ pub(crate) async fn start_for(
     st: &AppState,
     provider: &str,
     account: Option<(&'static str, std::path::PathBuf)>,
+    account_id: Option<String>,
     by: String,
 ) -> Result<(String, Option<String>), (StatusCode, &'static str)> {
     let provider = gate(
@@ -743,7 +748,7 @@ pub(crate) async fn start_for(
         cfg!(windows),
         Instant::now(),
     )?;
-    let v = start_round(st, provider, account, by).await?;
+    let v = start_round(st, provider, account, account_id, by).await?;
     Ok((
         v["login_id"].as_str().unwrap_or_default().to_owned(),
         v["url"].as_str().map(str::to_owned),
@@ -755,6 +760,7 @@ async fn start_round(
     st: &AppState,
     provider: &'static str,
     account: Option<(&'static str, std::path::PathBuf)>,
+    account_id: Option<String>,
     by: String,
 ) -> Result<Value, (StatusCode, &'static str)> {
     let st = st.clone();
@@ -782,6 +788,7 @@ async fn start_round(
                 input: None,
                 code_written: false,
                 ended: None,
+                account_id,
             },
         );
     }
@@ -909,6 +916,17 @@ pub fn state_of(id: &str, by: &str) -> Option<(State, &'static str)> {
     g.values()
         .find(|r| r.id == id && r.by == by)
         .map(|r| (r.state.clone(), r.provider))
+}
+
+/// The account round `id` logs in, for the pairing `by` (`None`: no such round; `Some(None)`:
+/// the first account).
+pub fn account_of(id: &str, by: &str) -> Option<Option<String>> {
+    let g = rounds()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    g.values()
+        .find(|r| r.id == id && r.by == by)
+        .map(|r| r.account_id.clone())
 }
 
 /// `provider_relogin_code`, for the built-in page `by`.
@@ -1116,6 +1134,7 @@ mod tests {
                     input: None,
                     code_written: false,
                     ended,
+                    account_id: None,
                 },
             );
         };
@@ -1320,6 +1339,7 @@ mod tests {
                 input,
                 code_written: false,
                 ended: None,
+                account_id: None,
             },
         );
         assert_eq!(
