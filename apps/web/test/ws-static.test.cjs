@@ -2711,6 +2711,24 @@ lateChecks.push((async () => {
   lateChecks.push(boxTc.et().then(() => {
     ok(boxTc.S.opt.items.length === 1 && boxTc.S.opt.items[0].id === 'new_99' && boxTc.S.opt.picks.new_99 === true && !boxTc.S.opt.picks.old_1 && boxTc.S.opt.err === '垃圾桶內容變了,請重新確認', 'reason: trash_changed_must_refresh_items_and_picks');
   }));
+  // 垃圾桶 0 項 / 未知不出清空鈕、改寫「垃圾桶是空的」，optEmptyTrash 也擋 0 項
+  let fpCalled = 0;
+  const boxT0 = {
+    S: { opt: { kind: 'clean', src: 'disk', items: [], picks: {}, trash: { items: 0, bytes: 0 } } },
+    hasAct: () => true, render: () => 0, errText: (e) => String(e), FP_SEE: 'see', esc: (x) => String(x),
+    fingerAct: async () => { fpCalled++; return {}; },
+  };
+  vm.createContext(boxT0); vm.runInContext(ws.slice(sA, eA) + '\nthis.oh = optHtml; this.et = optEmptyTrash;', boxT0);
+  const h0 = boxT0.oh();
+  ok(!h0.includes('data-opttrash') && h0.includes('垃圾桶是空的'), 'reason: trash_empty_0_must_not_draw_btn');
+  boxT0.S.opt.trash = null;
+  ok(!boxT0.oh().includes('data-opttrash') && boxT0.oh().includes('垃圾桶是空的'), 'reason: trash_empty_unknown_must_not_draw_btn');
+  boxT0.S.opt.trash = { items: 2, bytes: 1024 };
+  ok(boxT0.oh().includes('data-opttrash="1"') && !boxT0.oh().includes('垃圾桶是空的'), 'reason: trash_nonempty_must_draw_btn');
+  boxT0.S.opt.trash = { items: 0, bytes: 0 };
+  lateChecks.push(boxT0.et().then(() => {
+    ok(fpCalled === 0, 'reason: trash_empty_0_must_not_call_fingeract');
+  }));
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), (e) => { console.error(e); process.exit(1); });
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
@@ -3069,6 +3087,6 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(fpBox.FPC.cur && fpBox.FPC.cur.lines.some((r) => r[1].includes('不能救回')), 'reason: fpcOpen_clean_empty_missing');
     fpBox.fpc('perf_apply', { items: [{ kind: 'lower', id: 's1' }, { kind: 'collect', seat: 'fc7f9' }] }, { ticket: 'ot_3', code: 'ABCD' }, Date.now() + 60000);
     ok(fpBox.FPC.cur && fpBox.FPC.cur.lines.some((r) => r[1].includes('降優先級 1 個') && r[1].includes('@fc7f9')), 'reason: fpcOpen_perf_apply_missing');
-    ok(ws.includes("const canEmpty = hasAct('clean_empty') === true;") && ws.includes('e.body && e.body.reason') && ws.includes("it.done ? '已降優先級'") && ws.includes("'seats.close.idle'") && !ws.includes("'ci.skipstop'") && ws.includes("trash_changed: '垃圾桶內容變了,請重新確認'"), 'reason: opt_n2_n3_n4_or_perm_missing');
+    ok(ws.includes("const canEmpty = hasAct('clean_empty') === true") && ws.includes('e.body && e.body.reason') && ws.includes("it.done ? '已降優先級'") && ws.includes("'seats.close.idle'") && !ws.includes("'ci.skipstop'") && ws.includes("trash_changed: '垃圾桶內容變了,請重新確認'"), 'reason: opt_n2_n3_n4_or_perm_missing');
   }
 }

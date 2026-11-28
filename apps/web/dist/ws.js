@@ -1880,7 +1880,8 @@
     render();
   }
   async function optEmptyTrash() {
-    const O = S.opt; if (!O || O.busy || hasAct('clean_empty') !== true) return;
+    const O = S.opt, trashN = Number(O && O.trash && O.trash.items) || 0;
+    if (!O || O.busy || hasAct('clean_empty') !== true || trashN <= 0) return;
     O.busy = true; O.err = ''; O.msg = ''; render();
     try {
       const res = await fingerAct('clean_empty', {}, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
@@ -1922,8 +1923,8 @@
       if (O.winUnmeasured) h += '<div class="thm">Windows 目前僅量測 npm 快取路徑</div>';
     }
     if (O.msg) h += `<div class="thm">${esc(O.msg)}</div>`;
-    const canEmpty = hasAct('clean_empty') === true;
-    const trashBtn = O.kind === 'clean' && canEmpty ? `<button type="button" class="k sm2" data-opttrash="1" ${O.busy ? 'disabled' : ''}>立刻清空垃圾桶</button>` : '';
+    const canEmpty = hasAct('clean_empty') === true, trashN = Number(O.trash && O.trash.items) || 0;
+    const trashBtn = O.kind === 'clean' && canEmpty ? (trashN > 0 ? `<button type="button" class="k sm2" data-opttrash="1" ${O.busy ? 'disabled' : ''}>立刻清空垃圾桶</button>` : '<span class="hv">垃圾桶是空的</span>') : '';
     h += `<div class="optfoot"><button type="button" class="k sm2" data-optclose="1">取消</button>${trashBtn}<button type="button" class="k g sm2" data-optapply="1" ${O.busy || !picked.length ? 'disabled' : ''}>${O.busy ? '確認中…' : '確認'}</button></div></div>`;
     return h;
   }

@@ -11,3 +11,7 @@ k '{ ids: pickedItems.map((it) => String(it.id)) }' '{ paths: pickedItems.map((i
 k "['注意', '7 天後才空出、可救回', true]" "['注意', '已刪除', true]"
 # PLG3 trash_changed 不重掃 => trash_changed_must_refresh_items_and_picks 紅
 k "if (rs === 'trash_changed') { await optOpen('clean', O.src);" "if (false) { await optOpen('clean', O.src);"
+# PLG4 垃圾桶 0 項仍畫清空鈕 => trash_empty_0_must_not_draw_btn 紅
+k "trashN > 0 ? \`<button type=\"button\" class=\"k sm2\" data-opttrash=\"1\"" "true ? \`<button type=\"button\" class=\"k sm2\" data-opttrash=\"1\""
+# PLG5 optEmptyTrash 拿掉 trashN <= 0 檢查 => trash_empty_0_must_not_call_fingeract 紅
+k "if (!O || O.busy || hasAct('clean_empty') !== true || trashN <= 0) return;" "if (!O || O.busy || hasAct('clean_empty') !== true) return;"
