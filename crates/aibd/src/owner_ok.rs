@@ -115,7 +115,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 40] = [
+pub const ACTIONS: [(&str, &str); 41] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -132,6 +132,7 @@ pub const ACTIONS: [(&str, &str); 40] = [
     (crate::gh_token::OP, "存 GitHub 權杖"),
     (crate::provider_login::OP, "重新登入 AI"),
     (crate::session_policy_setup::OP, "允許 AIB 在這台開 AI 程式"),
+    (crate::session_policy_add::OP, "補登新找到的 AI 程式"),
     (crate::drive_switch::OP, "打開自動推進派工"),
     (crate::persona_propose::OP_WRITE_BACK, "改寫人格卡"),
     (crate::net_card::OP_PRIVATE, "讓 AI 夥伴連內網的一個位址"),
@@ -633,6 +634,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::seat_tick::OP_RESUME, Idle::Unaudited),
     (crate::provider_login::OP, Idle::Unaudited),
     (crate::session_policy_setup::OP, Idle::Unaudited),
+    // every program found named already ⇒ policy_nothing_new before the ask
+    (crate::session_policy_add::OP, Idle::Checked),
     (crate::merge_acts::OP_PERSONA, Idle::Unaudited),
     (crate::merge_acts::OP_BRAIN, Idle::Unaudited),
     // AUDIT #10
@@ -664,6 +667,7 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::disk_clean::OP_APPLY, Idle::Unaudited),
     // AUDIT #2
     (crate::disk_clean::OP_EMPTY, Idle::Unaudited),
+    (crate::disk_clean_red::OP_APPLY_RED, Idle::Unaudited),
     (crate::account_relay::OP_ADD, Idle::Changes),
     (crate::account_relay::OP_REMOVE, Idle::Changes),
     // AUDIT #5
@@ -685,6 +689,8 @@ pub const WIRED: &[&str] = &[
     crate::provider_login::OP, // provider.login (重新登入)
     // session_policy.init (W-10: no hold, a fresh check each time)
     crate::session_policy_setup::OP,
+    // 補登: programs a look finds appended to a policy file already there (08de5 DESIGN-session-policy-add r1)
+    crate::session_policy_add::OP,
     crate::merge_acts::OP_PERSONA,
     crate::merge_acts::OP_BRAIN,
     crate::drive_switch::OP,
