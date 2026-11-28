@@ -2703,7 +2703,7 @@ mod tests {
         let (c, s) = scan_rule(
             &rel_rule("aib-old-build"),
             &r,
-            Some(&[running.clone()]),
+            Some(std::slice::from_ref(&running)),
             later(),
         );
         assert_eq!(names(&c), ["aibd.bak-d"], "reason: kept_build_listed {s:?}");

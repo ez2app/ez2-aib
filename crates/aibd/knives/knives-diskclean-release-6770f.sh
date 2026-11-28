@@ -10,8 +10,7 @@
 # aib-knives: os=unix   # the identity tests use hard links and inodes (cfg(unix))
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-F=crates/aibd/src/disk_clean.rs
-k() { python3 -I scripts/knife.py $F "$1" "$2" --expect-fail "disk_clean::tests::$3" \
+k() { python3 -I scripts/knife.py crates/aibd/src/disk_clean.rs "$1" "$2" --expect-fail "disk_clean::tests::$3" \
   -- cargo test -p aibd --locked --lib "disk_clean::tests::$3"; }
 RUN=what_runs_or_the_service_starts_is_never_listed
 # RL1 this aibd under another name (a hard link) is listed
