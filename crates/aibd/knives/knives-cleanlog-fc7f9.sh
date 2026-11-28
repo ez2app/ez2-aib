@@ -177,6 +177,8 @@ k 'const msg = SP.amsg ? `<div class="${SP.amsg.bad ? '\''aerr'\'' : '\''aok'\''
 k 'if (!(pv && (pv.key === '\''agy'\'' || pv.id === '\''agy'\''))) return base;' 'return base;'
 # AGY4 不能上網沒換掉
 k '|| base.includes('\''不能上網'\'') ? AGY_WEB' '? AGY_WEB'
+# SPA10 有簽章的列沒寫官方簽章
+k '${w.signer ? '\''<small>官方簽章</small>'\'' :' '${w.signer ? '\'''\'' :'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

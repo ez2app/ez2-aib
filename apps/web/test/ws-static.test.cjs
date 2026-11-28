@@ -2955,7 +2955,7 @@ lateChecks.push((async () => {
     const cs = vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.W = spWould; this.H = spAddHtml; this.E = SP_ADD_ERR;', cs);
     const D = (o) => Object.assign({ policy: 'loaded', programs: ['claude', 'codex'], can_add: true, would_add: [{ name: 'grok', path: '/opt/homebrew/bin/grok', signer: '5Y6N3AJ54S' }, { name: 'agy', path: '/opt/homebrew/bin/agy<x>', signer: null }, { name: 3, path: '/z' }] }, o);
     box.S.sp = { d: D({}) }; const h1 = cs.H();
-    ok(cs.W(box.S.sp.d).length === 2 && h1.includes('data-spadd="1"') && h1.includes('➕ Grok') && h1.includes('➕ Antigravity') && h1.includes('/opt/homebrew/bin/agy&lt;x>') && !h1.includes('agy<x>') && (h1.match(/只認安裝位置/g) || []).length === 1 && h1.includes('只加上面這幾個,現有的不動'), 'reason: sp_add_lists_would_add ' + h1.slice(0, 300));
+    ok(cs.W(box.S.sp.d).length === 2 && h1.includes('data-spadd="1"') && h1.includes('➕ Grok') && h1.includes('➕ Antigravity') && h1.includes('/opt/homebrew/bin/agy&lt;x>') && !h1.includes('agy<x>') && (h1.match(/只認安裝位置/g) || []).length === 1 && (h1.match(/<small>官方簽章<\/small>/g) || []).length === 1 && h1.includes('只加上面這幾個,現有的不動'), 'reason: sp_add_lists_would_add ' + h1.slice(0, 300));
     box.S.sp = { d: D({ can_add: false }) }; ok(!cs.H().includes('data-spadd'), 'reason: sp_add_hidden_when_cannot');
     box.S.sp = { d: D({ would_add: [] }) }; ok(!cs.H().includes('data-spadd'), 'reason: sp_add_hidden_nothing_new');
     box.S.sp = { d: D({ policy: 'missing' }) }; ok(!cs.H().includes('data-spadd'), 'reason: sp_add_not_for_missing');
