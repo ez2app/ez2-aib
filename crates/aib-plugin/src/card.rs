@@ -532,7 +532,7 @@ mod tests {
         let s = c.shown("zh-TW");
         assert_eq!((s.title.as_str(), s.summary.as_str()), ("示範", "示範用"));
         assert_eq!(c.shown("fr").title, "demo");
-        let bad = text.replace(r#""zh-TW":"示範"}"#, r#""zh-TW":"示‮範"}"#);
+        let bad = text.replace(r#""zh-TW":"示範"}"#, "\"zh-TW\":\"示\u{202e}範\"}");
         assert!(crate::parse(&bad, "demo").is_err());
         let not_map = text.replace(r#"{"zh-TW":"示範"}"#, r#""示範""#);
         assert!(crate::parse(&not_map, "demo").is_err());
