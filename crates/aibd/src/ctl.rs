@@ -4152,7 +4152,11 @@ mod tests {
                 "pending_write",
                 "seat_handoff",
                 "persona_propose",
-                "brain_note"
+                "brain_note",
+                // B3 slice 4: listed to every seat (3e53b REVIEW-hostexec N2); only a host
+                // seat's claude is let use them (--allowedTools) and aibd refuses any other
+                "host_list",
+                "host_exec"
             ],
             "reason: extra_tool"
         );
