@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# GK1–GK3, TD1–TD4 (08de5 11-29; ebab8 04:39 dispatch, Andy's n=60 try): the file grok's installer
+# links `grok` to is still grok (its checks run, one program a turn), a listed brand whose real
+# file is not known as that brand starts nothing; a turn's result with no time of its own says
+# the turn's, never 0, and one with its own keeps it.
+# Each rule, broken, turns its own test red. Run from the repo root.
+set -eo pipefail
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+# knife-anchors reads only $1..$9 of a function: one wrapper per file and test target
+gw() { python3 -I scripts/knife.py crates/aibd/src/grok_wire.rs "$1" "$2" --expect-fail "grok_wire::tests::$3" \
+  -- cargo test -p aibd --locked --lib "grok_wire::tests::$3"; }
+ss() { python3 -I scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" --expect-fail "sessions::tests::$3" \
+  -- cargo test -p aibd --locked --lib "sessions::tests::$3"; }
+tw() { python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs "$1" "$2" --expect-fail "turn_wire::tests::$3" \
+  -- cargo test -p aibd --locked --lib "turn_wire::tests::$3"; }
+# GK1 the installer's file is not taken as grok (the seat starts unchecked and stays open)
+gw '    versioned.is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))' \
+   '    versioned.is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit())) && false // knife' \
+   grok_binary_name_matches_plain_and_path
+# GK2 any name starting grok- is taken as grok
+gw '    versioned.is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))' \
+   '    versioned.is_some_and(|rest| !rest.is_empty()) // knife' \
+   grok_binary_name_matches_plain_and_path
+# GK3 a listed brand whose real file is not known as it starts all the same
+ss '    if let Some((brand, _)) = brands.iter().find(|(_, is)| is(argv0) && !is(&real)) {' \
+   '    if let Some((brand, _)) = brands.iter().find(|(_, is)| is(argv0) && !is(&real) && false) { // knife' \
+   a_grok_its_installer_links_is_still_checked_and_an_unknown_real_file_starts_nothing
+# TD1 a result with no time of its own is left without one
+tw '        Some(o) if is_result && !said => {' \
+   '        Some(o) if is_result && !said && false => { // knife' \
+   a_result_with_no_time_of_its_own_says_the_turn_s
+# TD2 a brand's own time is replaced
+tw '        Some(o) if is_result && !said => {' \
+   '        Some(o) if is_result && (!said || true) => { // knife' \
+   a_result_with_no_time_of_its_own_says_the_turn_s
+# TD3 a turn of no measurable time says 0 (the page reads 0 as none said)
+tw '            o.insert("duration_ms".to_owned(), json!(ms.max(1)));' \
+   '            o.insert("duration_ms".to_owned(), json!(ms)); // knife' \
+   a_result_with_no_time_of_its_own_says_the_turn_s
+# TD4 the brand's result line is written as it came, untimed
+tw '            write_line(out_w, &result_timed(&out_line, ms_since(began)));' \
+   '            write_line(out_w, &out_line); // knife' \
+   every_turn_goes_through_aibds_spawn_and_its_stop_is_reported
+echo "KNIVES-OK n60four 7"

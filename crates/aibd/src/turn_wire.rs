@@ -22,7 +22,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How a turn's prompt reaches the program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -266,6 +266,33 @@ fn error_line(why: &str) -> String {
     json!({"type":"result","subtype":"error","is_error":true,"result":why}).to_string()
 }
 
+/// `line`, and when it is a `result` with no `duration_ms` of its own, the same with
+/// `duration_ms` = `ms` (1 at least). The brands here end a turn with a result this module or
+/// their own wire builds, none with the time the turn took; the page then took the time from the
+/// turn's first shown line to its result, which a brand that writes its answer and its result
+/// together makes 0 (Andy 11-29, n=60: a Copilot seat's header read 「上一回合 0 秒」). `ms` is
+/// from the text reaching the seat to this line. A brand that says its own time keeps it; any
+/// other line is as it was.
+pub(crate) fn result_timed(line: &str, ms: u64) -> String {
+    let Ok(mut v) = serde_json::from_str::<Value>(line) else {
+        return line.to_owned();
+    };
+    let is_result = v.get("type").and_then(Value::as_str) == Some("result");
+    let said = v.get("duration_ms").is_some_and(Value::is_number);
+    match v.as_object_mut() {
+        Some(o) if is_result && !said => {
+            o.insert("duration_ms".to_owned(), json!(ms.max(1)));
+            v.to_string()
+        }
+        _ => line.to_owned(),
+    }
+}
+
+/// Milliseconds since `began`.
+fn ms_since(began: Instant) -> u64 {
+    u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
 /// A turn's prompt file, removed when the turn is over.
 struct PromptGuard(PathBuf);
 
@@ -310,6 +337,8 @@ pub(crate) fn open_new_private(path: &Path) -> std::io::Result<std::fs::File> {
 struct TurnWords<'a> {
     args: Vec<String>,
     stdin: Option<&'a str>,
+    /// When the turn's text reached the seat ([`result_timed`]).
+    began: Instant,
 }
 
 fn run_turn(
@@ -324,6 +353,7 @@ fn run_turn(
     let TurnWords {
         args,
         stdin: stdin_prompt,
+        began,
     } = words;
     let turn_spec = Spec {
         argv: std::iter::once(spec.argv[0].clone()).chain(args).collect(),
@@ -380,7 +410,7 @@ fn run_turn(
                 .ok()
                 .and_then(|v| v.get("type").and_then(Value::as_str).map(|t| t == "result"))
                 .unwrap_or(false);
-            write_line(out_w, &out_line);
+            write_line(out_w, &result_timed(&out_line, ms_since(began)));
         }
         line.clear();
         if brand.stop_turn() {
@@ -401,7 +431,7 @@ fn run_turn(
         if !emitted_result {
             write_line(
                 out_w,
-                &json!({"type":"result","subtype":"error","is_error":true,"result": format!("{} turn stopped", brand.name())}).to_string(),
+                &json!({"type":"result","subtype":"error","is_error":true,"result": format!("{} turn stopped", brand.name()),"duration_ms": ms_since(began).max(1)}).to_string(),
             );
         }
         return Ok(false);
@@ -422,7 +452,7 @@ fn run_turn(
     };
     if !emitted_result {
         for l in brand.finish() {
-            write_line(out_w, &l);
+            write_line(out_w, &result_timed(&l, ms_since(began)));
         }
         let msg = if exit_ok {
             String::new()
@@ -431,7 +461,7 @@ fn run_turn(
         };
         write_line(
             out_w,
-            &json!({"type":"result","subtype": if exit_ok { "success" } else { "error" },"is_error": !exit_ok,"result": msg}).to_string(),
+            &json!({"type":"result","subtype": if exit_ok { "success" } else { "error" },"is_error": !exit_ok,"result": msg,"duration_ms": ms_since(began).max(1)}).to_string(),
         );
     }
     Ok(exit_ok)
@@ -470,6 +500,7 @@ pub fn spawn(
                 let Some(text) = user_text(&raw_in) else {
                     continue;
                 };
+                let began = Instant::now();
                 let prompt = prompt_text(&turn_prompt(persona.as_deref(), &text, turn == 0));
                 let wrapped: String;
                 let (args, file, stdin_prompt) = match brand.prompt_by() {
@@ -480,7 +511,10 @@ pub fn spawn(
                         }
                         Err(_) => {
                             let why = format!("{} prompt write failed", brand.name());
-                            write_line(&mut out_w, &error_line(&why));
+                            write_line(
+                                &mut out_w,
+                                &result_timed(&error_line(&why), ms_since(began)),
+                            );
                             continue;
                         }
                     },
@@ -501,6 +535,7 @@ pub fn spawn(
                     TurnWords {
                         args,
                         stdin: stdin_prompt,
+                        began,
                     },
                     &mut out_w,
                     &err_w,
@@ -515,7 +550,10 @@ pub fn spawn(
                     break;
                 }
                 if let Err(why) = ran {
-                    write_line(&mut out_w, &error_line(&why));
+                    write_line(
+                        &mut out_w,
+                        &result_timed(&error_line(&why), ms_since(began)),
+                    );
                     continue;
                 }
                 turn += 1;
@@ -733,6 +771,32 @@ mod tests {
         }
     }
 
+    /// Andy 11-29 (n=60, a Copilot seat's 「上一回合 0 秒」): a result with no time of its own
+    /// says the turn's, never 0 (the page reads 0 as none said); one with its own keeps it, and
+    /// no other line changes.
+    #[test]
+    fn a_result_with_no_time_of_its_own_says_the_turn_s() {
+        let bare = r#"{"type":"result","subtype":"success","is_error":false,"result":""}"#;
+        let v: Value = serde_json::from_str(&result_timed(bare, 4200)).unwrap();
+        assert_eq!(v["duration_ms"], 4200, "reason: turn_time_not_said");
+        assert_eq!(v["subtype"], "success", "reason: result_changed");
+        let v: Value = serde_json::from_str(&result_timed(bare, 0)).unwrap();
+        assert_eq!(v["duration_ms"], 1, "reason: zero_said");
+        let own = r#"{"type":"result","duration_ms":77}"#;
+        assert_eq!(result_timed(own, 4200), own, "reason: own_time_replaced");
+        for other in [
+            r#"{"type":"assistant","message":{}}"#,
+            "not json",
+            r#"["result"]"#,
+        ] {
+            assert_eq!(
+                result_timed(other, 4200),
+                other,
+                "reason: other_line_changed"
+            );
+        }
+    }
+
     /// 3e53b REVIEW-agy bf196d8e M1: a brand that says stop ends the turn there: an error
     /// result, nothing after it written, the tree stopped (its report kept for the seat's stop).
     #[test]
@@ -767,6 +831,10 @@ mod tests {
         let v: Value = serde_json::from_str(&l).unwrap();
         assert_eq!(v["type"], "result");
         assert_eq!(v["is_error"], true, "{l}");
+        assert!(
+            v["duration_ms"].as_u64().is_some_and(|ms| ms >= 1),
+            "reason: stopped_turn_untimed {l}"
+        );
         assert!(!l.contains("LEAK"), "reason: line_after_stop_written");
         let stop = s.stop(Duration::from_millis(10));
         assert_eq!(
@@ -811,6 +879,11 @@ mod tests {
             seen.push_str(&l);
         }
         assert!(seen.contains("OK"), "{seen}");
+        // the brand's own result says no time: the turn's is on the line (Andy 11-29, 0 秒)
+        assert!(
+            seen.contains("\"duration_ms\":"),
+            "reason: turn_result_untimed {seen}"
+        );
         let mine = mine(dir);
         assert_eq!(mine.len(), 1, "reason: turn_not_through_spawn");
         (s, mine[0].clone())

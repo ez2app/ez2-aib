@@ -10,14 +10,26 @@ use crate::turn_wire::{Brand, PromptBy};
 use serde_json::{json, Value};
 use std::path::Path;
 
-/// Whether `prog` is the `grok` binary (`grok` or `/…/grok` or `grok.exe`).
+/// Whether `prog` is the `grok` binary: `grok`, `/…/grok`, `grok.exe`, or the file grok's own
+/// installer keeps and links `grok` to, `grok-<version>-<platform>`
+/// (`~/.grok/downloads/grok-1.0.70-macos-aarch64`). The gate asks this of the real path
+/// ([`crate::sessions::admit`] runs what the link names): with the plain name only, a grok
+/// installed its maker's way started with none of grok's checks and as a program that stays
+/// open, and never answered (Andy 11-29 04:3x, n=60).
 pub fn is_grok(prog: &str) -> bool {
     let base = prog.rsplit(['/', '\\']).next().unwrap_or(prog);
     let stem = base
         .strip_suffix(".exe")
         .or_else(|| base.strip_suffix(".EXE"))
         .unwrap_or(base);
-    stem.eq_ignore_ascii_case("grok")
+    if stem.eq_ignore_ascii_case("grok") {
+        return true;
+    }
+    let versioned = stem
+        .get(..5)
+        .filter(|head| head.eq_ignore_ascii_case("grok-"))
+        .and_then(|_| stem.get(5..));
+    versioned.is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 /// What `grok inspect --json` (1.0.70) lists that would run in a safe seat: none may be there.
@@ -239,6 +251,24 @@ mod tests {
         assert!(is_grok("/Users/u/.local/bin/grok"));
         assert!(is_grok(r"C:\bin\grok.exe"));
         assert!(!is_grok("claude"));
+        // the file its installer links `grok` to (Andy's Mac 11-29), and names that only start alike
+        assert!(
+            is_grok("/Users/u/.grok/downloads/grok-1.0.70-macos-aarch64"),
+            "reason: installer_file_not_grok"
+        );
+        assert!(is_grok(
+            r"C:\Users\u\.grok\downloads\grok-1.0.70-windows-x64.exe"
+        ));
+        for other in [
+            "grok-helper",
+            "grokx",
+            "grok-",
+            "groks-1.0",
+            "gro",
+            "grøk-1",
+        ] {
+            assert!(!is_grok(other), "reason: taken_as_grok {other}");
+        }
     }
 
     #[test]

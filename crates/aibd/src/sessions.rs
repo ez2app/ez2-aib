@@ -457,6 +457,29 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
         .into_os_string()
         .into_string()
         .map_err(|_| refuse(allowlist::Refused::Program, argv0))?;
+    // Each brand's checks below, and its way of taking a turn ([`Sessions::start_gated`]), are
+    // chosen by the real file's name. A listed path named as a brand whose real file is not
+    // known as that brand would start with none of them, as a program that stays open: refused,
+    // saying so (Andy 11-29, n=60: `grok` links to `grok-<version>-<platform>`; that seat
+    // started unchecked and never answered).
+    let brands: [(&str, fn(&str) -> bool); 4] = [
+        ("codex", crate::codex_wire::is_codex),
+        ("grok", crate::grok_wire::is_grok),
+        ("copilot", crate::copilot_wire::is_copilot),
+        ("agy", crate::agy_wire::is_agy),
+    ];
+    if let Some((brand, _)) = brands.iter().find(|(_, is)| is(argv0) && !is(&real)) {
+        return Err(Refusal {
+            error: ApiError::new(
+                ErrorCode::ProgramNotAllowed,
+                format!(
+                    "{brand} seat not started: the file its listed path leads to ({}) is not one AIB knows as {brand} (brand_unrecognised)",
+                    allowlist::audit_name(&name(&real))
+                ),
+            ),
+            program: name(&real),
+        });
+    }
     // S89-live-2: codex speaks a protocol aibd measured on one version (app-server is marked
     // experimental); another version is refused, saying which, before anything starts
     if crate::codex_wire::is_codex(&real) {
@@ -3776,6 +3799,96 @@ mod tests {
         assert!(
             e.contains("(grok_version)") && e.contains("1.0.71"),
             "reason: unmeasured_version_admitted {e}"
+        );
+    }
+
+    /// Andy 11-29 (n=60, a grok seat that never answered): grok's installer links `grok` to
+    /// `grok-<version>-<platform>`, and the gate runs the real file. That file is still grok —
+    /// its checks run and its turns go one program each — and a listed `grok` whose real file
+    /// is something else starts nothing, saying so, rather than start unchecked.
+    #[cfg(unix)]
+    #[test]
+    fn a_grok_its_installer_links_is_still_checked_and_an_unknown_real_file_starts_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let listing = d.path().join("inspect.json");
+        std::fs::write(
+            &listing,
+            r#"{"mcpServers":[],"hooks":[],"lspServers":[],"plugins":[]}"#,
+        )
+        .unwrap();
+        let stand_in = |file: &str, link_dir: &str| {
+            let real = d.path().join(file);
+            std::fs::write(
+                &real,
+                format!(
+                    "#!/bin/sh\ncase \"$1\" in --version) echo 'grok 1.0.70 (test)';; inspect) cat '{}';; esac\n",
+                    listing.display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let dir = d.path().join(link_dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let link = dir.join("grok");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            link
+        };
+        let ask = |link: &std::path::Path, drop_flag: bool| {
+            let policy = SessionPolicy {
+                programs: vec![allowlist::Program {
+                    name: "grok".into(),
+                    path: link.to_path_buf(),
+                    signer: None,
+                }],
+                env: Vec::new(),
+                interpreters_ok: true,
+            };
+            let mut argv = aib_seatopen::pipe_argv(
+                "grok",
+                "safe",
+                None,
+                "0f1e2d3c-4b5a-4968-8776-655443322110",
+            )
+            .unwrap();
+            argv[0] = link.to_string_lossy().into_owned();
+            if drop_flag {
+                let i = argv.iter().position(|w| w == "--no-subagents").unwrap();
+                argv.remove(i);
+            }
+            let r = Request {
+                argv,
+                cwd: Some(d.path().to_path_buf()),
+                env: Vec::new(),
+                timeout: None,
+                withhold: Vec::new(),
+                input: true,
+            };
+            admit(r, &policy)
+                .map(|r| r.argv[0].clone())
+                .map_err(|e| e.error.1)
+        };
+        let linked = stand_in("grok-1.0.70-macos-aarch64", "bin");
+        let ran = ask(&linked, false).expect("reason: installer_grok_refused");
+        assert!(
+            ran.ends_with("grok-1.0.70-macos-aarch64"),
+            "reason: not_the_real_file {ran}"
+        );
+        // what start_gated asks of the admitted words: one program a turn, each checked
+        assert!(
+            crate::grok_wire::is_grok(&ran),
+            "reason: installer_grok_stays_open"
+        );
+        let e = ask(&linked, true).unwrap_err();
+        assert!(
+            e.contains("missing:--no-subagents (grok_safety_flags)"),
+            "reason: installer_grok_unchecked {e}"
+        );
+        let other = stand_in("tool-9", "elsewhere");
+        let e = ask(&other, false).unwrap_err();
+        assert!(
+            e.contains("(brand_unrecognised)") && e.contains("tool-9"),
+            "reason: unknown_real_file_started {e}"
         );
     }
 
