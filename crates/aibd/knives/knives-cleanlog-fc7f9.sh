@@ -341,6 +341,32 @@ k 'const K = SP && SP.busy && SP.prog ?' 'const K = SP && SP.prog ?'
 k '/"type":"guide[._]changed"/.test(blk)' '/guide_changed/.test(blk)'
 # DMW1 後端清單外拒絕碼沒白話
 k 'const MODEL_ERR = { default_model_not_listed: ' 'const MODEL_ERR = { default_model_not_listed_x: '
+# HR1 沒有 host_reach act 也出檢查連線鈕(6770f IFACE-host-reach r0)
+k '    if (!s || s.id !== '\''host_reach'\'' || hasAct('\''host_reach'\'') !== true || s.why === '\''after_add'\'') return '\'''\'';' '    if (!s || s.id !== '\''host_reach'\'' || s.why === '\''after_add'\'') return '\'''\'';'
+# HR2 清單沒機器(after_add)也出鈕(6770f IFACE-host-reach r0)
+k '    if (!s || s.id !== '\''host_reach'\'' || hasAct('\''host_reach'\'') !== true || s.why === '\''after_add'\'') return '\'''\'';' '    if (!s || s.id !== '\''host_reach'\'' || hasAct('\''host_reach'\'') !== true) return '\'''\'';'
+# HR3 缺系統 ssh 跟缺鑰匙說同一句(6770f IFACE-host-reach r0)
+k 'w = h.code === '\''no_key'\'' && h.missing === '\''ssh'\'' ? R.no_ssh : R[h.code]' 'w = R[h.code]'
+# HR4 主機名稱不核形狀就畫(6770f IFACE-host-reach r0)
+k '!/^[a-z0-9-]{1,32}$/.test(h.name) || !HR_CODES' '!HR_CODES'
+# HR5 閘碼不核形狀就畫(6770f IFACE-host-reach r0)
+k 'typeof h.gate_code === '\''string'\'' && /^[a-z_]{1,40}$/.test(h.gate_code) ? ' 'typeof h.gate_code === '\''string'\'' ? '
+# HR6 host_reach 的 not_yet 借用導覽那句(6770f IFACE-host-reach r0)
+k '      const why = st === '\''checking'\'' ? '\''檢查中…'\'' : st === '\''unsure'\'' ? gW('\''unsure'\'') : gWhy(s);' '      const why = st === '\''checking'\'' ? '\''檢查中…'\'' : st === '\''unsure'\'' ? gW('\''unsure'\'') : gWord('\''why'\'', s.why);'
+# HR7 檢查連線鈕沒接點擊(6770f IFACE-host-reach r0)
+k '      if (x.closest('\''[data-greach]'\'')) return hrCheck();' '      if (x.closest('\''[data-greach-x]'\'')) return hrCheck();'
+# HR8 檢查中鈕沒停用(6770f IFACE-host-reach r0)
+k 'data-greach="1" ${H.busy ? '\''disabled'\'' : '\'''\''}>' 'data-greach="1" >'
+# HR9 檢查完不重讀指引(6770f IFACE-host-reach r0)
+k '    H.busy = false; render(); guideLoad().then(() => render()).catch(() => {}); // 讀回 reach_at / 打勾' '    H.busy = false; render(); // 讀回 reach_at / 打勾'
+# HR10 檢查失敗不說原因(6770f IFACE-host-reach r0)
+k '    try { const r = await act('\''host_reach'\'', {}); H.r = r && typeof r === '\''object'\'' ? r : null; } catch (e) { H.err = errText(e); }' '    try { const r = await act('\''host_reach'\'', {}); H.r = r && typeof r === '\''object'\'' ? r : null; } catch (e) { H.err = '\'''\''; }'
+# HR11 沒有主機不說(6770f IFACE-host-reach r0)
+k 'r && r.state === '\''no_hosts'\'' ? `<div class="stn">${esc(R.none)}</div>` : r && r.state === '\''list_error'\''' 'r && r.state === '\''list_error'\'''
+# HR12 不寫上次連得上的時間(6770f IFACE-host-reach r0)
+k '`<span class="stn">${esc(R.last + new Date(at * 1000).toTimeString().slice(0, 5))}</span>` : '\'''\''' ''\'''\'' : '\'''\'''
+# HR13 四語少 no_ssh 字(6770f IFACE-host-reach r0)
+k 'no_ssh: '\''這台電腦沒有系統的 ssh 程式'\'', no_answer: '\''連不到' 'no_answer: '\''連不到'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

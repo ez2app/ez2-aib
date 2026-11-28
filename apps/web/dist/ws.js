@@ -393,21 +393,25 @@
       tourLine: '現在全部開放了:可以選別的方案、人格、第二大腦、角色,也可以一次開多位夥伴。', hello: ['可能要 Windows Hello', '可能要 Touch ID 或密碼'],
       step: { health: 'AIB 已安裝並在執行', pair: '讓這個瀏覽器連上 AIB', claude: '裝好 Claude 並登入', allow: '允許 AIB 在這台開 Claude', first: '跟第一位 AI 夥伴說一句話', tour: '看看完整的選單', host_add: '加一台主機', host_reach: 'AIB 連得上那台', host_handoff: '交給一位夥伴管', site_first: '第一個網站' },
       go: { provider_install: '安裝 Claude', provider_relogin: '登入 Claude', session_policy_init: '打開開席設定', start_claude: '開始用 Claude', focus_chat: '去說一句', open_partner_panel: '打開「+ AI 夥伴」', add_host: '加一台主機' },
+      whyStep: { host_reach: { not_yet: '還沒檢查過,或上次連不上', after_add: '先加一台主機' } }, reach: { ok: '連得上', no_key: '這台電腦還沒有 AIB 的連線鑰匙', no_ssh: '這台電腦沒有系統的 ssh 程式', no_answer: '連不到(逾時,或那台的主機鑰匙不符)', refused: '那台拒絕了', unexpected: '回答不對', btn: '檢查連線', busy: '檢查中,每台最多 20 秒…', last: '上次連得上 ', none: '還沒有加任何主機', fail: '沒檢查成:' },
       why: { not_paired: '還沒配對', not_found: '這台找不到 Claude', npm_only: '這台的 Claude 是 npm 版,AIB 不能用', not_logged_in: 'Claude 還沒登入', login_unknown: '還不知道 Claude 登入了沒', no_policy: '還沒有開席設定', no_claude: '開席設定裡沒有 Claude', none_yet: '還沒跟夥伴說過話', seat_open: '夥伴開好了,到下面打一句話', not_yet: '還沒打開過完整選單', after_first: '先跟夥伴說一句話', none: '還沒有主機', source_error: 'AIB 這一項讀不到', unknown: '判不出來', write_failed: '沒記上,下次打開再試一次' } },
     en: { start: 'Get started with AIB', hosts: 'Manage sites / hosts', hostsOff: ' (opens after the steps above)', builtin: 'Guide', later: 'Next version', unsure: 'Can’t tell', skip: 'Skip the guide', again: 'Show again', dim: 'Opens after “Get started with AIB”', here: 'this page', pin: 'No Windows Hello? Set up a PIN first',
       tourLine: 'Everything is open now: you can pick other plans, personas, second brains and roles, or open several partners at once.', hello: ['May ask for Windows Hello', 'May ask for Touch ID or password'],
       step: { health: 'AIB is installed and running', pair: 'Connect this browser to AIB', claude: 'Install Claude and sign in', allow: 'Let AIB open Claude on this computer', first: 'Say one thing to your first AI partner', tour: 'See the full menu', host_add: 'Add a host', host_reach: 'AIB can reach it', host_handoff: 'Hand it to a partner', site_first: 'Your first site' },
       go: { provider_install: 'Install Claude', provider_relogin: 'Sign in to Claude', session_policy_init: 'Open seat settings', start_claude: 'Start with Claude', focus_chat: 'Say something', open_partner_panel: 'Open “+ AI partner”', add_host: 'Add a host' },
+      whyStep: { host_reach: { not_yet: 'Not checked yet, or the last check failed', after_add: 'Add a host first' } }, reach: { ok: 'Reachable', no_key: 'This computer has no AIB connection key yet', no_ssh: 'This computer has no system ssh program', no_answer: 'No answer (timed out, or that host’s key doesn’t match)', refused: 'That host refused', unexpected: 'Unexpected answer', btn: 'Check connection', busy: 'Checking, up to 20 seconds per host…', last: 'Last reachable ', none: 'No hosts added yet', fail: 'Check didn’t run: ' },
       why: { not_paired: 'Not paired yet', not_found: 'Claude isn’t on this computer', npm_only: 'This Claude is the npm version, which AIB can’t use', not_logged_in: 'Claude isn’t signed in yet', login_unknown: 'Not known yet whether Claude is signed in', no_policy: 'No seat settings yet', no_claude: 'Seat settings don’t include Claude', none_yet: 'You haven’t talked to a partner yet', seat_open: 'Your partner is ready, type a line below', not_yet: 'You haven’t opened the full menu yet', after_first: 'Say one thing to a partner first', none: 'No hosts yet', source_error: 'AIB couldn’t read this', unknown: 'Can’t tell', write_failed: 'Not recorded; it will try again next time' } },
     ja: { start: 'AIB をはじめる', hosts: 'サイト / ホストの管理', hostsOff: '（上の手順が終わると使えます）', builtin: 'ガイド', later: '次のバージョン', unsure: '判定できません', skip: 'ガイドをスキップ', again: 'もう一度見る', dim: '「AIB をはじめる」が終わると使えます', here: 'このページ', pin: 'Windows Hello 未設定?先に PIN を設定',
       tourLine: 'すべて使えるようになりました:ほかのプラン、人格、第二の脳、役割を選んだり、複数のパートナーを一度に開いたりできます。', hello: ['Windows Hello を求められることがあります', 'Touch ID またはパスワードを求められることがあります'],
       step: { health: 'AIB がインストールされ動いている', pair: 'このブラウザを AIB につなぐ', claude: 'Claude を入れてサインイン', allow: 'このパソコンで AIB が Claude を開くのを許可', first: '最初の AI パートナーにひとこと話す', tour: 'メニュー全体を見る', host_add: 'ホストを 1 台追加', host_reach: 'AIB がそのホストにつながる', host_handoff: 'パートナーに管理を任せる', site_first: '最初のサイト' },
       go: { provider_install: 'Claude をインストール', provider_relogin: 'Claude にサインイン', session_policy_init: '席の設定を開く', start_claude: 'Claude ではじめる', focus_chat: 'ひとこと話す', open_partner_panel: '「+ AI パートナー」を開く', add_host: 'ホストを追加' },
+      whyStep: { host_reach: { not_yet: 'まだ確認していないか、前回つながりませんでした', after_add: '先にホストを追加してください' } }, reach: { ok: 'つながります', no_key: 'このパソコンに AIB の接続キーがまだありません', no_ssh: 'このパソコンにシステムの ssh がありません', no_answer: '応答なし(タイムアウト、またはホストキー不一致)', refused: '相手が拒否しました', unexpected: '応答が想定外です', btn: '接続を確認', busy: '確認中、1 台最大 20 秒…', last: '前回つながった時刻 ', none: 'ホストがまだ追加されていません', fail: '確認できませんでした:' },
       why: { not_paired: 'まだペアリングしていません', not_found: 'このパソコンに Claude がありません', npm_only: 'この Claude は npm 版で、AIB では使えません', not_logged_in: 'Claude にまだサインインしていません', login_unknown: 'Claude のサインイン状態がまだ分かりません', no_policy: '席の設定がまだありません', no_claude: '席の設定に Claude がありません', none_yet: 'まだパートナーと話していません', seat_open: 'パートナーの準備ができました。下にひとこと入力してください', not_yet: 'まだメニュー全体を開いていません', after_first: '先にパートナーにひとこと話してください', none: 'ホストがまだありません', source_error: 'AIB がこの項目を読めません', unknown: '判定できません', write_failed: '記録できませんでした。次に開いたとき再試行します' } },
     ko: { start: 'AIB 시작하기', hosts: '사이트 / 호스트 관리', hostsOff: ' (위 단계를 마치면 열립니다)', builtin: '가이드', later: '다음 버전', unsure: '판단할 수 없음', skip: '안내 건너뛰기', again: '다시 보기', dim: '「AIB 시작하기」를 마치면 열립니다', here: '바로 이 페이지', pin: 'Windows Hello가 없나요? 먼저 PIN을 설정하세요',
       tourLine: '이제 모두 열렸습니다: 다른 플랜, 인격, 제2의 뇌, 역할을 고르거나 여러 파트너를 한 번에 열 수 있습니다.', hello: ['Windows Hello를 요청할 수 있음', 'Touch ID 또는 암호를 요청할 수 있음'],
       step: { health: 'AIB가 설치되어 실행 중', pair: '이 브라우저를 AIB에 연결', claude: 'Claude 설치 후 로그인', allow: '이 컴퓨터에서 AIB가 Claude를 열도록 허용', first: '첫 AI 파트너에게 한마디 하기', tour: '전체 메뉴 보기', host_add: '호스트 한 대 추가', host_reach: 'AIB가 그 호스트에 연결됨', host_handoff: '파트너에게 관리 맡기기', site_first: '첫 사이트' },
       go: { provider_install: 'Claude 설치', provider_relogin: 'Claude 로그인', session_policy_init: '좌석 설정 열기', start_claude: 'Claude로 시작', focus_chat: '한마디 하기', open_partner_panel: '「+ AI 파트너」 열기', add_host: '호스트 추가' },
+      whyStep: { host_reach: { not_yet: '아직 확인하지 않았거나 지난번에 연결되지 않음', after_add: '먼저 호스트를 추가하세요' } }, reach: { ok: '연결됨', no_key: '이 컴퓨터에 아직 AIB 연결 키가 없음', no_ssh: '이 컴퓨터에 시스템 ssh가 없음', no_answer: '응답 없음(시간 초과 또는 호스트 키 불일치)', refused: '상대가 거부함', unexpected: '예상과 다른 응답', btn: '연결 확인', busy: '확인 중, 한 대당 최대 20초…', last: '마지막 연결 ', none: '아직 추가한 호스트가 없음', fail: '확인하지 못함: ' },
       why: { not_paired: '아직 페어링하지 않음', not_found: '이 컴퓨터에 Claude가 없음', npm_only: '이 Claude는 npm 버전이라 AIB에서 쓸 수 없음', not_logged_in: 'Claude에 아직 로그인하지 않음', login_unknown: 'Claude 로그인 여부를 아직 모름', no_policy: '좌석 설정이 아직 없음', no_claude: '좌석 설정에 Claude가 없음', none_yet: '아직 파트너와 대화하지 않음', seat_open: '파트너가 준비됐어요. 아래에 한마디 입력하세요', not_yet: '아직 전체 메뉴를 열지 않음', after_first: '먼저 파트너에게 한마디 하세요', none: '아직 호스트가 없음', source_error: 'AIB가 이 항목을 읽지 못함', unknown: '판단할 수 없음', write_failed: '기록하지 못했습니다. 다음에 열 때 다시 시도합니다' } },
   };
   const gW = (k) => { const T = GUIDE_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || GUIDE_W['zh-TW']; return Object.prototype.hasOwnProperty.call(T, k) ? T[k] : GUIDE_W.en[k]; };
@@ -464,14 +468,37 @@
   // 真 AIB 實看 B1(fc7f9 13:58):開出 2.0 席後後端第 5 步仍回 start_claude,頂列一鍵鈕已不在 ⇒ 當 focus_chat(指輸入框,不是「+ AI 夥伴」)
   const gNa = (na) => (na === 'start_claude' && typeof present === 'function' && present().length > 0 ? 'focus_chat' : na);
   const gHello = (k) => (gOwn(GUIDE_GO, k) && GUIDE_GO[k].hello ? `<em class="ghello">${esc(gW('hello')[typeof fpWin === 'function' && fpWin() ? 0 : 1])}</em>` : '');
+  // 同一個 why 碼在不同步驟意思不同(host_reach 的 not_yet ≠ tour 的 not_yet)⇒ 先查這一步自己的字
+  const gWhy = (s) => { const T = gW('whyStep'), M = gOwn(T, s.id) ? T[s.id] : null; return M && gOwn(M, s.why) ? M[s.why] : gWord('why', s.why); };
+  // 6770f IFACE-host-reach r0 / DESIGN-host-steps r1 B2:「檢查連線」= act host_reach(唯讀、不要指紋);結果每台一行,只寫名稱 + 白話,不寫位址
+  const HR_CODES = ['ok', 'no_key', 'no_answer', 'refused', 'unexpected'];
+  function hrLine(h) {
+    if (!h || typeof h.name !== 'string' || !/^[a-z0-9-]{1,32}$/.test(h.name) || !HR_CODES.includes(h.code)) return '';
+    const R = gW('reach'), w = h.code === 'no_key' && h.missing === 'ssh' ? R.no_ssh : R[h.code], gc = h.code === 'refused' && typeof h.gate_code === 'string' && /^[a-z_]{1,40}$/.test(h.gate_code) ? '(' + h.gate_code + ')' : '';
+    return `<li class="${h.code === 'ok' ? 'hrok' : 'hrbad'}">${h.code === 'ok' ? '✓' : '✗'} <b>${esc(h.name)}</b>:${esc(w + gc)}</li>`;
+  }
+  function hrHtml(s) {
+    if (!s || s.id !== 'host_reach' || hasAct('host_reach') !== true || s.why === 'after_add') return '';
+    const H = S.hreach || {}, R = gW('reach'), at = Number(s.reach_at), r = H.r;
+    const last = Number.isFinite(at) && at > 0 ? `<span class="stn">${esc(R.last + new Date(at * 1000).toTimeString().slice(0, 5))}</span>` : '';
+    const list = r && Array.isArray(r.hosts) && r.hosts.length ? `<ul class="hrl">${r.hosts.map(hrLine).join('')}</ul>` : r && r.state === 'no_hosts' ? `<div class="stn">${esc(R.none)}</div>` : r && r.state === 'list_error' ? `<div class="stn">${esc(gWord('why', 'source_error'))}</div>` : '';
+    return `<div class="row d2 greach"><div class="nm"><button type="button" class="k g" data-greach="1" ${H.busy ? 'disabled' : ''}>${esc(H.busy ? R.busy : R.btn)}</button>${last}${H.err ? `<span class="aerr" role="alert">${esc(R.fail + H.err)}</span>` : ''}</div>${list}</div>`;
+  }
+  async function hrCheck() {
+    const H = S.hreach || (S.hreach = {}); if (H.busy) return;
+    H.busy = true; H.err = ''; render();
+    try { const r = await act('host_reach', {}); H.r = r && typeof r === 'object' ? r : null; } catch (e) { H.err = errText(e); }
+    H.busy = false; render(); guideLoad().then(() => render()).catch(() => {}); // 讀回 reach_at / 打勾
+  }
   function gRows(P, id, cur, out) {
     for (const s of gSteps(P, id)) {
       const st = gState(s), on = !!cur && cur.proj === id && cur.step === s, na = gNa(typeof s.next_act === 'string' ? s.next_act : '');
       const mark = on ? '▶' : st === 'ok' ? '✓' : st === 'lock' ? '🔒' : st === 'checking' ? '⏳' : st === 'unsure' ? '?' : '·';
-      const why = st === 'checking' ? '檢查中…' : st === 'unsure' ? gW('unsure') : gWord('why', s.why);
+      const why = st === 'checking' ? '檢查中…' : st === 'unsure' ? gW('unsure') : gWhy(s);
       const right = on && st === 'bad' && gOwn(GUIDE_GO, na) ? `<span class="gact"><button type="button" class="k g gbtn" data-ggo="${esc(na)}">${esc(gWord('go', na))}</button>${gHello(na)}</span>`
         : st === 'later' ? `<span class="stn">${esc(gW('later'))}</span>` : '<span></span>';
       out.push(`<div class="row d1 gstep g${st}${on ? ' gcur' : ''}" data-gstep="${esc(s.id)}"><div class="nm"><span class="tw">${mark}</span><span class="tx" title="${esc(why)}">${esc(gWord('step', s.id))}${st === 'checking' ? ' · 檢查中…' : st === 'unsure' ? ' · ' + esc(gW('unsure')) : ''}</span></div>${right}<div class="seats"></div></div>${on && why ? `<div class="apn gwhy">${esc(why)}</div>` : ''}`);
+      if (s.id === 'host_reach') out.push(hrHtml(s));
     }
   }
   // 左欄「專案」卡最上面:用現有專案列的畫法(.row / .nm / .tw / .lv / progress.mini),不加新版面
@@ -9819,6 +9846,7 @@
       if (x.closest('[data-addx]') || x.classList.contains('dlgbg')) { S.add = null; return render(); }
       if (x.closest('[data-addpv]')) { S.add = null; render(); await loadPreviews(); return pvListDlg(); }
       { const t = x.closest('[data-addptab]'); if (t && S.add) return apTab(t.dataset.addptab); }
+      if (x.closest('[data-greach]')) return hrCheck();
       if (x.closest('[data-addgo]')) return doAdd();
     }
     const sd = x.closest('[data-send]'); if (sd) return doSend(sd.dataset.send, sd.dataset.code);

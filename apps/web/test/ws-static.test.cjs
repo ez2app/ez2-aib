@@ -1053,7 +1053,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         act: async (t, f) => { c.sent.push([t, f]); if (c.fail) throw c.fail; return { ok: true, at: '2026-11-26T05:00:00Z', source: 'opened' }; },
         get: async () => { c.loads++; return c.next || null; }, soft: (p) => p, render: () => { c.renders++; }, localStorage: { m: {}, getItem(k) { return this.m[k] || null; }, setItem(k, v) { this.m[k] = v; }, removeItem(k) { delete this.m[k]; } } };
       vm.createContext(c);
-      vm.runInContext(ws.slice(g0, g1) + '\nthis.X = { GUIDE_W, GUIDE_GO, GUIDE_LIT, GUIDE_STEPS, gState, guideCur, guideNew, guideHtml, guidePreHtml, guideDim, guideOnPanel, guidePick, guideBlocked, guidePathD, gSkipped, guideSkip, gDown, guideLoad, guideRouteOn };', c);
+      vm.runInContext(ws.slice(g0, g1) + '\nthis.X = { GUIDE_W, GUIDE_GO, GUIDE_LIT, GUIDE_STEPS, gState, guideCur, guideNew, guideHtml, guidePreHtml, guideDim, guideOnPanel, guidePick, guideBlocked, guidePathD, gSkipped, guideSkip, gDown, guideLoad, guideRouteOn, hrCheck };', c);
       return c;
     };
     const st = (id, done, why, na) => Object.assign({ id, why }, done === undefined ? {} : { done }, na ? { next_act: na } : {});
@@ -1075,6 +1075,48 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     const W = X.GUIDE_W, steps = X.GUIDE_STEPS.start.concat(X.GUIDE_STEPS.hosts), gos = Object.keys(X.GUIDE_GO), whys = Object.keys(W['zh-TW'].why);
     ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => W[l] && steps.every((s) => W[l].step[s]) && gos.every((k) => W[l].go[k]) && whys.every((k) => W[l].why[k]) && W[l].dim && W[l].skip && W[l].again && W[l].hello.length === 2), 'reason: guide_four_langs');
     ok(!/指紋/.test(JSON.stringify(W)) && W['zh-TW'].hello[0] === '可能要 Windows Hello', 'reason: guide_windows_says_hello');
+    // 6770f IFACE-host-reach r0 / DESIGN-host-steps r1 B2:「AIB 連得上那台」照 aibd 的 why;「檢查連線」= act host_reach;結果每台一行只寫名稱 + 白話
+    lateChecks.push((async () => {
+      const FX0 = { checked: { state: 'ok', hosts: [{ name: 'lin-mini', code: 'ok', at: 1795870000, ms: 812 }, { name: 'andymini', code: 'refused', at: 1795870000, ms: 640, gate_code: 'bad_words' }] }, no_hosts: { state: 'no_hosts', hosts: [] }, list_error: { state: 'list_error', hosts: [] }, guide_reach_at: 1795870000, guide_step_done: { id: 'host_reach', done: true, why: 'ok' }, guide_step_not_yet: { id: 'host_reach', done: false, why: 'not_yet', next_act: 'check_reach' } };
+      // 共用夾具(6770f 4488b00aeb 帶進來);進同一顆合併頭後兩邊不准漂
+      const fxp = path.join(root, 'crates/aibd/src/host_reach.fixtures.json');
+      const FX = fs.existsSync(fxp) ? JSON.parse(fs.readFileSync(fxp, 'utf8')) : FX0;
+      ok(JSON.stringify(FX) === JSON.stringify(FX0), 'reason: host_reach_fixture_drift');
+      const r = mk(); r.acts = ['guide_done', 'host_reach']; r.errText = (e) => e.message; r.S.version = { dev: false };
+      const gHosts = (reach) => ({ panel_lit: true, projects: [{ id: 'start', lit: true, steps: [st('health', true, 'ok'), st('pair', true, 'paired'), cOk, aOk, fOk, tOk] },
+        { id: 'hosts', lit: true, steps: [st('host_add', true, 'ok'), reach, st('host_handoff', false, 'next_version'), st('site_first', false, 'next_version')] }] });
+      r.S.guide = gHosts(Object.assign({}, FX.guide_step_not_yet, { reach_at: null })); r.S.gOpen = { hosts: true };
+      let h = r.X.guideHtml();
+      ok(/data-greach="1"[^>]*>檢查連線</.test(h) && /title="還沒檢查過,或上次連不上"/.test(h) && !/還沒打開過完整選單/.test(h.slice(h.indexOf('data-gstep="host_reach"'))), 'reason: host_reach_not_yet_button_and_own_words ' + h.slice(h.indexOf('host_reach'), h.indexOf('host_reach') + 400));
+      r.acts = ['guide_done']; ok(!/data-greach/.test(r.X.guideHtml()), 'reason: host_reach_no_button_without_act');
+      r.acts = ['guide_done', 'host_reach'];
+      r.S.guide = gHosts(st('host_reach', false, 'after_add')); h = r.X.guideHtml();
+      ok(!/data-greach/.test(h) && /title="先加一台主機"/.test(h), 'reason: host_reach_after_add_no_button');
+      r.S.guide = gHosts(Object.assign({}, FX.guide_step_done, { reach_at: FX.guide_reach_at })); h = r.X.guideHtml();
+      ok(h.includes('上次連得上 ' + new Date(FX.guide_reach_at * 1000).toTimeString().slice(0, 5)), 'reason: host_reach_last_ok_time');
+      // 按「檢查連線」:送 host_reach、轉圈字、結果每台一行(✓ / ✗ + 名稱 + 白話),拒絕帶閘碼
+      r.S.guide = r.next = gHosts(FX.guide_step_not_yet); r.sent = []; let seen = ''; const l0 = r.loads; // 按完重讀指引(拿新的 reach_at / 打勾)
+      r.act = async (t, f) => { r.sent.push([t, f]); seen = r.X.guideHtml(); return JSON.parse(JSON.stringify(FX.checked)); };
+      await r.X.hrCheck(); h = r.X.guideHtml();
+      ok(JSON.stringify(r.sent) === '[["host_reach",{}]]' && /disabled>檢查中,每台最多 20 秒…</.test(seen) && /data-greach="1" >檢查連線</.test(h), 'reason: host_reach_check_sends_and_spins ' + JSON.stringify(r.sent));
+      ok(r.loads === l0 + 1, 'reason: host_reach_reloads_guide');
+      ok(h.includes('<li class="hrok">✓ <b>lin-mini</b>:連得上</li>') && h.includes('<li class="hrbad">✗ <b>andymini</b>:那台拒絕了(bad_words)</li>'), 'reason: host_reach_rows_per_host');
+      // 缺 ssh 跟缺鑰匙分開說;名稱 / 碼 / 閘碼不合形狀就不畫
+      r.act = async () => ({ state: 'ok', hosts: [{ name: 'a1', code: 'no_key', missing: 'ssh' }, { name: 'a2', code: 'no_key', missing: 'key' }, { name: '../x', code: 'ok' }, { name: 'a3', code: 'boom' }, { name: 'a4', code: 'refused', gate_code: 'Bad Code<' }, { name: 'a5', code: 'no_answer' }, { name: 'a6', code: 'unexpected' }] });
+      await r.X.hrCheck(); h = r.X.guideHtml();
+      ok(h.includes('<b>a1</b>:這台電腦沒有系統的 ssh 程式') && h.includes('<b>a2</b>:這台電腦還沒有 AIB 的連線鑰匙'), 'reason: host_reach_no_ssh_vs_no_key');
+      ok(!h.includes('../x') && !h.includes('<b>a3</b>') && h.includes('<b>a4</b>:那台拒絕了</li>') && !h.includes('Bad Code'), 'reason: host_reach_drops_bad_shapes');
+      ok(h.includes('<b>a5</b>:連不到(逾時,或那台的主機鑰匙不符)') && h.includes('<b>a6</b>:回答不對'), 'reason: host_reach_other_codes');
+      r.act = async () => JSON.parse(JSON.stringify(FX.no_hosts)); await r.X.hrCheck();
+      ok(r.X.guideHtml().includes('還沒有加任何主機'), 'reason: host_reach_no_hosts_words');
+      r.act = async () => JSON.parse(JSON.stringify(FX.list_error)); await r.X.hrCheck();
+      ok(r.X.guideHtml().includes('<div class="stn">AIB 這一項讀不到</div>'), 'reason: host_reach_list_error_words');
+      r.act = async () => { throw new Error('page_only'); }; await r.X.hrCheck(); h = r.X.guideHtml();
+      ok(/role="alert">沒檢查成:page_only</.test(h) && r.S.hreach.busy === false, 'reason: host_reach_error_shown');
+      // 四語都有這一步自己的字與結果字
+      ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => ['not_yet', 'after_add'].every((k) => r.X.GUIDE_W[l].whyStep.host_reach[k]) && ['ok', 'no_key', 'no_ssh', 'no_answer', 'refused', 'unexpected', 'btn', 'busy', 'last', 'none', 'fail'].every((k) => r.X.GUIDE_W[l].reach[k])), 'reason: host_reach_four_langs');
+    })());
+    ok(ws.includes("      if (x.closest('[data-greach]')) return hrCheck();"), 'reason: host_reach_click_wired');
     // 舊 aibd(404 ⇒ null):整塊不出、面板不動、配對頁不加
     c.S.guide = null;
     const panel = '<div class="apsrc">從這台 AIB 讀的</div><button type="button" class="apc on" data-apcat="life">生活</button><button type="button" class="apc" data-apcat="work">工作</button><button type="button" class="apc sub on" data-apsub="life:0">聊天陪伴</button><button type="button" class="apc sub" data-apsub="life:1">分身</button><button type="button" class="apc" data-aprc="design:0">設計</button><button type="button" class="aprh" data-aprow="brand" aria-expanded="false"><span>AI</span></button><button type="button" class="aprh" data-aprow="mode" aria-expanded="false"><span>模式與權限</span></button><button type="button" class="aprh" data-aprow="persona" aria-expanded="false"><span>人格</span></button><button type="button" class="apmh" data-apmine="1">我的 AI 夥伴</button><button type="button" class="go" data-addgo="1">開</button>';
