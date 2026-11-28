@@ -1799,6 +1799,17 @@ const fpcChecks = (async () => {
   calls.length = 0; state = 'approved';
   const r2 = await ctx.fingerAct('repo_push', { repo: 'r', branch: 'web/x' });
   ok(r2 && r2.ok && calls.length === 2 && calls[1][1].ticket === 'ot_1' && ctx.FPC.cur.st === 'ok', 'reason: fpc_approved_path');
+  { // ebab8 10:27(Andy 截圖):帶票重送回 409 但 body done:true ⇒ 是做了;卡變綠寫後半原因,呼叫端拿到 body,不准寫「什麼都沒改」
+    const a0 = ctx.act; calls.length = 0; state = 'approved';
+    ctx.act = async (type, b) => { calls.push([type, b]); if (!b.ticket) return { __status: 202, ticket: 'ot_1', expires_at: new Date(Date.now() + 120000).toISOString() }; throw Object.assign(new Error('409'), { status: 409, reason: 'login_in_parent', body: { done: true, id: 'claude:x9', login_reason: 'login_in_parent' } }); };
+    let r3 = null; try { r3 = await ctx.fingerAct('acct_add', { provider: 'claude', label: '家' }, undefined, undefined, (h) => '後半沒開始:' + h.login_reason); } catch (e) { r3 = { threw: String(e && e.reason) }; }
+    const h3 = ctx.fpcHtml(ctx.FPC.cur);
+    ok(r3 && r3.__partial === true && r3.done === true && r3.id === 'claude:x9' && r3.__status === 409 && ctx.FPC.cur.st === 'ok' && /已執行。後半沒開始:login_in_parent/.test(h3) && !/什麼都沒改/.test(h3), 'reason: fpc_done_in_409_said_nothing_changed ' + h3.slice(0, 200));
+    ctx.act = async (type, b) => { calls.push([type, b]); if (!b.ticket) return { __status: 202, ticket: 'ot_1', expires_at: new Date(Date.now() + 120000).toISOString() }; throw Object.assign(new Error('409'), { status: 409, reason: 'name_taken', body: { reason: 'name_taken' } }); };
+    let e4 = null; try { await ctx.fingerAct('acct_add', { provider: 'claude' }); } catch (e) { e4 = e; }
+    ok(e4 && e4.reason === 'name_taken' && ctx.FPC.cur.st === 'no', 'reason: fpc_plain_409_not_error');
+    ctx.act = a0;
+  }
   // 舊的單行倒數全換成「看那張卡」
   ok(!/還有 ' \+ sec|還有 \$\{[\w.]+\.left \| 0\} 秒/.test(ws) && (ws.match(/FP_SEE/g) || []).length >= 14, 'reason: fpc_old_countdown_left');
   ok(/\.fpcbox\{position:fixed;bottom:14px;left:50%;transform:translateX\(-50%\);width:min\(460px,calc\(100vw - 28px\)\)/.test(read('apps/web/dist/ws.css')) && !/\.fpcbox\{position:fixed;top:14px;right:14px/.test(read('apps/web/dist/ws.css')) && ws.includes('以系統視窗為準') && ws.includes('wEl.textContent ='), 'reason: fpcard_bottom_center_missing');
@@ -3127,6 +3138,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(!/data-ardel="claude:a1"/.test(hmu('claude:a1')) && /data-ardel="claude:a2"/.test(hmu('claude:a2')) && !/data-ardel="claude:a2"/.test(hmu('claude:a1')), 'reason: ar_menu_delete');
     ok(/data-armv="claude:a1:-1" disabled/.test(hmu('claude:a1')) && /data-armv="claude:a3:1" disabled/.test(hmu('claude:a3')) && /draggable="true" data-arrow="claude:a2"/.test(h), 'reason: ar_order_controls');
     ok(/data-arrelog="claude:a1"/.test(hmu('claude:a1')) && !/data-arrelog/.test(hmu('claude:a2')), 'reason: ar_relog_only_oauth');
+    c.loginNo = (pv) => (pv === 'claude' ? '預覽版不開瀏覽器登入' : ''); ok(/data-arrelog="claude:a1" disabled title="預覽版不開瀏覽器登入">重綁</.test(hmu('claude:a1')), 'reason: ar_relog_not_grey_when_login_not_allowed'); delete c.loginNo;
     ok(!/服務條款|第 1 組到上限/.test(h) && /data-arinfo="claude"/.test(h) && /data-aradd="claude"/.test(h), 'reason: ar_terms_always_shown');
     c.S.ar.info = 'claude'; ok(/請確認 Claude 的服務條款是否允許多帳號/.test(c.arHtml('claude')) && /第 1 組到上限,新開的席改用下一組/.test(c.arHtml('claude')), 'reason: ar_info_missing'); c.S.ar.info = '';
     ok(!/class="acq|acmb/.test(h), 'reason: ar_usage_bars_in_box');
@@ -3201,8 +3213,25 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     c.acts = ALL.concat('acct_browser'); c.arDlg('claude'); d.pick('oauth'); d.e('label').value = '家裡3'; d.e('browser').value = 'chrome'; await c.arAdd(); ok(c.relogins[2][1].body.browser === 'chrome', 'reason: ar_add_browser_not_sent');
     c.arDlg('claude'); d.pick('oauth'); d.e('label').value = '家裡4'; d.e('browser').value = 'page'; await c.arAdd(); ok(!('browser' in c.relogins[3][1].body) && c.relogins[3][1].browser === 'page', 'reason: ar_add_browser_page'); c.acts = ALL.slice(); c.relogins.length = 1;
     c.arDlg('gemini'); d.pick('oauth'); d.e('label').value = 'g'; await c.arAdd(); ok(/還不能從這裡登入/.test(d.e('archk').textContent) && c.relogins.length === 1, 'reason: ar_oauth_unsupported');
+    { const n0 = c.relogins.length; c.loginNo = () => '預覽版不開瀏覽器登入'; c.arDlg('claude'); d.pick('oauth'); d.e('label').value = '家裡5'; await c.arAdd(); delete c.loginNo;
+      ok(d.e('archk').textContent === 'OAuth 登入現在不能用:預覽版不開瀏覽器登入;可以改用 API Key' && c.relogins.length === n0, 'reason: ar_oauth_add_when_login_not_allowed ' + d.e('archk').textContent); }
   })());
   ok(ws.includes("for (let i = 0; !url && r && r.login_id && C && i < 20; i++) { await new Promise((ok) => setTimeout(ok, 1500)); const q = await act('provider_relogin_state', { login_id: String(r.login_id) }).catch(() => null); if (q && q.state === 'failed') break; url = okUrl(q && q.url); }"), 'reason: ar_oauth_late_url');
+  { // ebab8 10:27:加帳號已加入、登入沒開始的字;login_allowed=false 從三處讀
+    const i0 = ws.indexOf('  const RELOG_NAME = '), i1 = ws.indexOf('  const relogWhy = '), i2 = ws.indexOf('\n  };\n', i1) + 5, j0 = ws.indexOf('  function relogHalf('), j1 = ws.indexOf('  async function relogin(');
+    const rc = { FINGER_GONE: '單過期了', errText: (e) => String(e), S: {} }; vm.createContext(rc);
+    vm.runInContext(ws.slice(i0, i1).replace(/^  const /gm, '  var ') + ws.slice(i1, i2).replace('  const relogWhy', '  var relogWhy') + ws.slice(j0, j1) + '\nthis.relogHalf = relogHalf; this.loginNo = loginNo;', rc);
+    ok(rc.relogHalf({ type: 'acct_add', label: '家裡' }, { done: true, login_reason: 'login_in_parent' }) === '帳號「家裡」已加入;瀏覽器登入沒開始:預覽版不開瀏覽器登入,請到正式版 AIB 的 AI 登入按重綁', 'reason: ar_add_half_words ' + rc.relogHalf({ type: 'acct_add', label: '家裡' }, { login_reason: 'login_in_parent' }));
+    ok(/^帳號「家裡」已加入;瀏覽器登入沒開始:原因 AIB 沒給$/.test(rc.relogHalf({ type: 'acct_add', label: '家裡' }, { done: true })) && /^已送出,但瀏覽器登入沒開始:/.test(rc.relogHalf(null, { login_reason: 'login_in_parent' })), 'reason: ar_add_half_no_reason');
+    ok(rc.loginNo('claude') === '', 'reason: login_no_without_flag');
+    rc.S.ar = { d: { providers: [{ provider: 'claude', login_allowed: false, login_reason: 'login_in_parent' }, { provider: 'codex' }] } };
+    ok(/^預覽版不開瀏覽器登入/.test(rc.loginNo('claude')) && rc.loginNo('codex') === '', 'reason: login_no_provider_flag');
+    rc.S.ar = null; rc.S.version = { login_allowed: false }; ok(/^預覽版不開瀏覽器登入/.test(rc.loginNo('codex')), 'reason: login_no_version_flag');
+    rc.S.version = null; rc.S.ar = { d: { login_allowed: false, login_reason: 'login_running', providers: [] } }; ok(rc.loginNo('codex') === '已經有一輪登入在跑', 'reason: login_no_top_flag');
+  }
+  ok(ws.includes("if (r && r.__partial) { S.relog = { provider: pv, done: true, bad: true, half: true, msg: relogHalf(C, r) }; if (C && C.type === 'acct_add') arLoad(true); return render(); }") && ws.includes("}, undefined, (h) => relogHalf(C, h));"), 'reason: relogin_half_not_handled');
+  ok(ws.includes("${(S.relog && !S.relog.done) || no ? 'disabled' : ''}>重新登入 ${esc(N)}</button>${msg}") && ws.includes("title=\"${esc(no || (typeof fpSay === 'function'"), 'reason: relog_header_not_grey_when_login_not_allowed');
+  ok(ws.includes("relogHtml(k, true).replace(") && ws.includes("const msg = R && R.msg && !noMsg ?") && ws.includes("if (rlb && !(S.relog && !S.relog.done) && !(typeof loginNo === 'function' ? loginNo(rlb.dataset.relogin) : ''))") && ws.includes("if (a && !(typeof loginNo === 'function' ? loginNo(k.pv) : '') && !(S.relog && !S.relog.done)"), 'reason: login_not_allowed_click_or_header_msg');
   ok(ws.includes("const C = S.relogCall || null; S.relogCall = null;") && ws.includes("const r = await fingerAct(C ? C.type : 'provider_relogin', C ? C.body : { provider: pv }, ") && ws.includes("if (acct) { arLoad(true); return render(); }"), 'reason: ar_relogin_wiring');
   ok(ws.includes("S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv);") && ws.includes("if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }") && ws.includes("if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序');"), 'reason: ar_clicks_not_wired');
   ok(ws.includes("{ const b = x.closest('[data-armenu]'); if (b) { if (S.ar) S.ar.menu = S.ar.menu === b.dataset.armenu ? '' : b.dataset.armenu; return render(); } }") && ws.includes("{ const b = x.closest('[data-arinfo]'); if (b) { if (S.ar) S.ar.info = S.ar.info === b.dataset.arinfo ? '' : b.dataset.arinfo; return render(); } }") && ws.includes("if (a && inp) arRename(k.pv, a, inp.value); return; } }"), 'reason: ar_menu_info_rename_clicks');
@@ -3256,6 +3285,10 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok(/data-acuopen="claude"[^]*?已達上限/.test(h), 'reason: acu_full_without_reset_not_full');
   ok(/<span class="acq st"[^>]*><i>每週<\/i>/.test(h.slice(h.indexOf('data-acuopen="grok"'))), 'reason: acu_stale_not_grey');
   ok(h.includes('>重綁</button>') && !h.includes('>重新登入 Claude</button>'), 'reason: acu_relogin_label');
+  box.S.relog = { provider: 'claude', done: true, bad: true, msg: '沒送出:409' }; { const hn = box.f(), c0 = hn.slice(hn.indexOf('data-acuopen="claude"'), hn.indexOf('data-acuopen="codex"'));
+    ok(/<\/div><div class="acnote bad" role="alert">沒送出:409<\/div><div class="acsum">/.test(c0) && !/acbtn">[^]*?沒送出/.test(c0.split('class="acnote')[0]), 'reason: acu_relog_msg_not_card_line ' + c0.slice(-300)); }
+  box.S.relog = null; box.loginNo = (pv) => (pv === 'codex' ? '預覽版不開瀏覽器登入' : ''); { const hn = box.f(); ok(/data-acuopen="codex"[^]*?<div class="acnote">OAuth 登入先不能用:預覽版不開瀏覽器登入<\/div>/.test(hn) && (hn.match(/class="acnote/g) || []).length === 1, 'reason: acu_login_not_allowed_no_note'); }
+  delete box.loginNo;
   box.S.acuOpen = { claude: true }; const h2 = box.f();
   ok(/class="acc open"/.test(h2) && h2.includes('class="acl '), 'reason: acu_open_not_drawn');
   const th = ws.slice(ws.indexOf('function timeSavedHtml'), ws.indexOf('function timeSavedHtml') + 900);

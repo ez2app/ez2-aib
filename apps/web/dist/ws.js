@@ -1839,7 +1839,7 @@
       const relog = a.method !== 'api_key' && RELOG_NAME[pv] && arHas('provider_relogin');
       const m = [];
       if (canMove) m.push(`<button type="button" class="k" data-armv="${esc(key)}:-1"${i === 0 ? ' disabled' : busy}>往前</button><button type="button" class="k" data-armv="${esc(key)}:1"${i === L.length - 1 ? ' disabled' : busy}>往後</button>`);
-      if (relog) m.push(`<button type="button" class="k" data-arrelog="${esc(key)}"${S.relog && !S.relog.done ? ' disabled' : busy}>重綁</button>`);
+      if (relog) m.push(`<button type="button" class="k" data-arrelog="${esc(key)}"${S.relog && !S.relog.done ? ' disabled' : (typeof loginNo === 'function' ? loginNo(pv) : '') ? ` disabled title="${esc((typeof loginNo === 'function' ? loginNo(pv) : ''))}"` : busy}>重綁</button>`);
       if (arHas('acct_label')) m.push(`<button type="button" class="k" data-arren="${esc(key)}"${busy}>改名</button>`);
       if (!a.first && arHas('acct_remove')) m.push(`<button type="button" class="k" data-ardel="${esc(key)}"${busy}>刪除</button>`);
       const menu = A.menu === key && m.length ? `<span class="armenu" role="menu">${m.join('')}</span>` : '';
@@ -1882,6 +1882,7 @@
     if (!AR_NAME[pv]) return;
     if (!label) { chk.textContent = '名稱要寫(只給你自己看,用來分哪一組)'; return; }
     if (method === 'oauth') {
+      if ((typeof loginNo === 'function' ? loginNo(pv) : '')) { chk.textContent = 'OAuth 登入現在不能用:' + (typeof loginNo === 'function' ? loginNo(pv) : '') + (arKeyOk(pv) ? ';可以改用 API Key' : ''); return; }
       if (!RELOG_NAME[pv]) { chk.textContent = (AR_NAME[pv] || pv) + ' 還不能從這裡登入,請用 API Key 或開席登入'; return; }
       const bsel = d.querySelector('[data-arf="browser"]'), bv = bsel ? String(bsel.value || '') : '', body = { provider: pv, label, method: 'oauth' };
       if (bv && bv !== 'page' && arHas('acct_browser')) body.browser = bv; // 6770f 09:14:acct_add 可帶 browser,新帳號直接記住
@@ -1938,7 +1939,7 @@
       const full = fresh.some((r) => typeof r.used_pct === 'number' && r.used_pct >= 100 && !(r.resets_at && r.resets_at <= nowS) && nowS - Date.parse(r.observed_at) / 1000 <= 6 * 3600);
       const st = full ? '已達上限' : used.has(k) ? '使用中' : mine.length ? '已登入' : '未量到';
       const dot = full ? 'hr' : used.has(k) || mine.length ? 'hg' : '';
-      const btn = RELOG_NAME[k] ? relogHtml(k).replace('>重新登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>') : '<button type="button" class="k apic" data-add="1" title="開席 / 檢查">開席</button>';
+      const btn = RELOG_NAME[k] ? relogHtml(k, true).replace('>重新登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>') : '<button type="button" class="k apic" data-add="1" title="開席 / 檢查">開席</button>';
       const lines = fresh.length ? fresh.map((r) => acuLine(r, nowS)).join('') : `<div class="acl st"><span class="acm">${S.acu ? '還沒有用量紀錄' : '讀取中…'}</span></div>`;
       const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k); // ebab8 09:45:有帳號接力時標題列只留狀態字,瀏覽器與重綁只在每組那一列
       const pick = `<select class="acsel" data-rlbrowser="${esc(k)}" title="${RELOG_NAME[k] ? '重綁時用哪個瀏覽器開 ' + esc(nm) + ' 登入頁' : esc(nm) + ' 目前用「開席」登入,這個選擇先記著,等 ' + esc(nm) + ' 能從這裡重綁時就用它(Andy 21:3x 每家都要能選)'}" aria-label="${esc(nm)} 重綁用的瀏覽器"><option value="page"${cur === 'page' ? ' selected' : ''}>這個瀏覽器</option>${L.map((b) => `<option value="${esc(b.id)}"${cur === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
@@ -1950,7 +1951,9 @@
         const n = Math.min(10, Math.round(r.used_pct / 10));
         return `<span class="acq${old ? ' st' : r.used_pct >= 100 ? ' full' : r.used_pct >= 60 ? ' hi' : ''}" title="${old ? '過期(超過 6 小時沒量)' : ''}"><i>${w === '5h' ? '5小時' : '每週'}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`; };
       const sum = slot('5h') + slot('7d');
-      return `<div class="acc${open ? ' open' : ''}"><div class="ach"><button type="button" class="acx" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}" title="${open ? '收起' : '展開'}">${open ? '▾' : '▸'}</button><span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${relay ? '' : pick + `<span class="acbtn">${btn}</span>`}</div>${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;
+      const RL = S.relog && S.relog.provider === k ? S.relog : null, no = RELOG_NAME[k] ? (typeof loginNo === 'function' ? loginNo(k) : '') : ''; // ebab8 10:27:重綁結果寫成卡片裡一行白話,不擠在標題列按鈕底下
+      const note = RL && RL.msg ? `<div class="acnote${RL.bad ? ' bad' : ''}" role="${RL.bad ? 'alert' : 'status'}">${esc(RL.msg)}</div>` : no ? `<div class="acnote">OAuth 登入先不能用:${esc(no)}</div>` : '';
+      return `<div class="acc${open ? ' open' : ''}"><div class="ach"><button type="button" class="acx" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}" title="${open ? '收起' : '展開'}">${open ? '▾' : '▸'}</button><span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${relay ? '' : pick + `<span class="acbtn">${btn}</span>`}</div>${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;
     }).join('');
     return `<div class="acwrap">${cards}</div><div class="apin">用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入。每家右上角可選重綁時用哪個瀏覽器開</div>`;
   }
@@ -6145,7 +6148,7 @@
   // (只回給按的這一頁,不進事件)⇒ 開新分頁登入 ⇒ claude 把頁面給的碼貼回來 / codex 在登入頁輸入這裡顯示的碼 ⇒ 每 3 秒問結果
   const RELOG_NAME = { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot' };
   const RELOG_WHY = {
-    provider: '這個品牌還不能從頁面重新登入', login_in_parent: '預覽裡的席用母版的登入:請到母版頁按重新登入', login_not_tried_here: '這一版 AIB 在 Windows 先只支援 Claude,這一家要等下一版',
+    provider: '這個品牌還不能從頁面重新登入', login_in_parent: '預覽版不開瀏覽器登入,請到正式版 AIB 的 AI 登入按重綁', login_not_tried_here: '這一版 AIB 在 Windows 先只支援 Claude,這一家要等下一版',
     login_running: '已經有一輪登入在跑', login_cooling: '剛登入過,30 秒後再按', provider_not_listed: '這台的開席清單沒有這個品牌',
     login_not_started: '登入程式開不起來', url_host_refused: '登入程式給的網址不是官方登入頁,沒有轉給你', no_url: '登入程式 20 秒內沒給登入網址',
     relogin_built_in_page_only: '只有這台內建的頁面能重新登入', unknown_act_type: '這版 AIB 還不能從頁面重新登入',
@@ -6200,22 +6203,35 @@
     try { await navigator.clipboard.writeText(R.dcode); R.copied = true; } catch (_) { R.copied = false; }
     render();
   }
-  function relogHtml(pv) {
+  function relogHtml(pv, noMsg) {
     if (!RELOG_NAME[pv]) return '';
     const R = S.relog && S.relog.provider === pv ? S.relog : null, N = RELOG_NAME[pv];
-    const msg = R && R.msg ? `<span class="${R.bad ? 'bad' : 'trs on'}" role="status">${esc(R.msg)}</span>` : '';
-    if (!R || R.done) return `<button type="button" class="k g" data-relogin="${esc(pv)}" title="${esc((typeof fpSay === 'function' ? fpSay : (t) => t)('按這台的指紋,在瀏覽器重新登入 ' + N))}" ${S.relog && !S.relog.done ? 'disabled' : ''}>重新登入 ${esc(N)}</button>${msg}`;
+    const msg = R && R.msg && !noMsg ? `<span class="${R.bad ? 'bad' : 'trs on'}" role="status">${esc(R.msg)}</span>` : '';
+    const no = (typeof loginNo === 'function' ? loginNo(pv) : '');
+    if (!R || R.done) return `<button type="button" class="k g" data-relogin="${esc(pv)}" title="${esc(no || (typeof fpSay === 'function' ? fpSay : (t) => t)('按這台的指紋,在瀏覽器重新登入 ' + N))}" ${(S.relog && !S.relog.done) || no ? 'disabled' : ''}>重新登入 ${esc(N)}</button>${msg}`;
     if (!R.url) return `<span class="trs" data-relogwait>${FP_SEE}</span>${msg}`;
     const link = `<a class="k g" href="${esc(R.url)}" target="_blank" rel="noopener noreferrer">打開 ${esc(N)} 登入頁</a>`;
     if (R.mode === 'device') return relogCard(R, N, msg);
     const step = R.sent ? '<span class="trs">碼已送出,等登入完成…</span>' : `<span class="msw"><input class="apq" data-relogcode="1" value="${esc(R.v || '')}" placeholder="登入頁授權後給的碼,貼在這裡" aria-label="登入碼" autocomplete="off" spellcheck="false"><button type="button" class="k g" data-relogsend="1" ${R.busy ? 'disabled' : ''}>送出</button></span>`;
     return link + step + msg;
   }
+  // ebab8 10:27:加帳號回 409 + done:true + login_reason = 帳號已經加入,只是瀏覽器登入沒開始
+  function relogHalf(C, r) {
+    const why = r && r.login_reason ? relogWhy(String(r.login_reason)) : '原因 AIB 沒給';
+    return C && C.type === 'acct_add' ? '帳號「' + String(C.label || '') + '」已加入;瀏覽器登入沒開始:' + why : '已送出,但瀏覽器登入沒開始:' + why;
+  }
+  // ebab8 10:27:login_allowed=false(6770f)⇒ OAuth 加帳號 / 重綁先灰掉、寫原因,不讓人按到指紋;讀 acct_list 那一家、acct_list 頂層、version 三處
+  function loginNo(pv) {
+    const P = S.ar && S.ar.d && Array.isArray(S.ar.d.providers) ? S.ar.d.providers.find((p) => p && p.provider === pv) : null, D = S.ar && S.ar.d, V = S.version;
+    const o = [P, D, V].find((x) => x && x.login_allowed === false);
+    return o ? relogWhy(String(o.login_reason || 'login_in_parent')) : '';
+  }
   async function relogin(pv) {
     const C = S.relogCall || null; S.relogCall = null; // 多帳號接力:加一組 OAuth(acct_add)或重綁某一組(provider_relogin + account_id)走同一條
     S.relog = { provider: pv, left: 120, acct: C ? String(C.label || '') : '' }; render();
     try {
-      const r = await fingerAct(C ? C.type : 'provider_relogin', C ? C.body : { provider: pv }, (t, sec) => { if (S.relog && S.relog.provider === pv) { S.relog.left = sec; render(); } });
+      const r = await fingerAct(C ? C.type : 'provider_relogin', C ? C.body : { provider: pv }, (t, sec) => { if (S.relog && S.relog.provider === pv) { S.relog.left = sec; render(); } }, undefined, (h) => relogHalf(C, h));
+      if (r && r.__partial) { S.relog = { provider: pv, done: true, bad: true, half: true, msg: relogHalf(C, r) }; if (C && C.type === 'acct_add') arLoad(true); return render(); }
       const okUrl = (u) => (typeof u === 'string' && /^https:\/\/[a-z0-9.-]+\//.test(u) ? u : '');
       let url = okUrl(r && r.url);
       for (let i = 0; !url && r && r.login_id && C && i < 20; i++) { await new Promise((ok) => setTimeout(ok, 1500)); const q = await act('provider_relogin_state', { login_id: String(r.login_id) }).catch(() => null); if (q && q.state === 'failed') break; url = okUrl(q && q.url); } // 6770f r1:加帳號的 url 可能稍後才有
@@ -6650,7 +6666,7 @@
     const icon = o.st === 'ok' ? '✓' : o.st === 'no' ? '✕' : '👆';
     const off = o.st ? 0 : FP_C * (1 - left / o.total);
     const rows = o.lines.filter((x) => x[1]).map(([k, v, up]) => `<span class="k">${esc(k)}</span><span${up ? ' class="up"' : ''}>${esc(v)}</span>`).join('');
-    const foot = o.st === 'ok' ? '<div class="fph">已執行。</div>'
+    const foot = o.st === 'ok' ? `<div class="fph">已執行。${o.why ? esc(o.why) : ''}</div>`
       : o.st === 'no' ? `<div class="fph">${esc(o.why || '取消或逾時')} = 不執行,什麼都沒改。要做再按一次。</div><div class="fpa"><button type="button" class="k" data-fpcok="1">好</button></div>`
       : `<div class="fph">${(typeof fpWin === 'function' && fpWin()) ? '請在這台電腦跳出的 <b>Windows Hello</b> 視窗確認(輸入 PIN 就可以)。' : '請在這台電腦跳出的<b>系統視窗</b>按指紋;沒有指紋就輸入電腦登入密碼。'}視窗可能在其他視窗後面。</div><div class="fpcode">對照碼 <b data-fpcode>${o.code ? esc(o.code) : o.codeWait ? '…' : '算不出來'}</b></div><div class="fph dim">${o.code || o.codeWait ? '系統視窗上的<b>對照碼</b>跟這張卡一樣才按;動作、對象以系統視窗為準。對照碼不一樣就按取消。' : '這台算不出對照碼:動作、對象以系統視窗為準,看不懂就按取消。'}</div><div class="fpa"><button type="button" class="k" data-fpcx="1">取消這次</button></div>`;
     return `<div class="fpc ${o.st} ${!o.st && left <= 30 ? 'late' : ''} ${!o.st && left <= 10 ? 'urg' : ''}" role="status" aria-live="polite"><div class="fpl"><svg viewBox="0 0 56 56" class="ring" aria-hidden="true"><circle cx="28" cy="28" r="25" class="bg"/><circle cx="28" cy="28" r="25" class="fg" data-sty="stroke-dashoffset:${off.toFixed(1)}"/></svg><span class="fpi">${icon}</span>${o.st ? '' : `<span class="sec">還有 ${left} 秒</span>`}</div><div class="fpm"><b>${head}${esc(o.what)}</b>${rows ? `<div class="fpt">${rows}</div>` : ''}${foot}</div></div>`;
@@ -6804,7 +6820,7 @@
     return w;
   }
   const FP_NO = { finger_cancel: '你按了取消這次', finger_denied: '系統視窗按了拒絕', finger_expired: '時間到了', finger_timeout: '時間到了', owner_check_unavailable: '這台現在叫不出驗證視窗' };
-  async function fingerAct(type, body, wait, extra) {
+  async function fingerAct(type, body, wait, extra, extra2) {
     let r = await act(type, body);
     if (!(r && r.__status === 202 && r.ticket)) return r;
     const first = r, more = extra ? extra(first) : {};
@@ -6814,7 +6830,8 @@
     const left = () => Math.max(0, Math.ceil((until - Date.now()) / 1000));
     const card = fpcOpen(type, body, first, until);
     try { const out = await fingerWait(); fpcDone(card, true); return out; }
-    catch (e) { const rs = e && (e.reason || e.code || (e.body && e.body.reason)); fpcDone(card, false, (e && e.pageMsg) || FP_NO[rs] || (rs === 'owner_check_not_approved' ? '沒按到' : '沒有完成')); throw e; }
+    catch (e) { if (e && e.body && e.body.done === true) { const half = Object.assign({}, e.body, { __status: e.status, __partial: true }); fpcDone(card, true, typeof extra2 === 'function' ? extra2(half) : ''); return half; } // ebab8 10:27(Andy 截圖):409 但 done:true = 已經做了、只是後半沒開始 ⇒ 不准寫「什麼都沒改」
+      const rs = e && (e.reason || e.code || (e.body && e.body.reason)); fpcDone(card, false, (e && e.pageMsg) || FP_NO[rs] || (rs === 'owner_check_not_approved' ? '沒按到' : '沒有完成')); throw e; }
     async function fingerWait() {
     if (wait) wait(ticket, left(), first);
     // 7b81e 06:2x:G2 會有 GET /api/v1/owner/tickets/{ticket} ⇒ {state: pending|approved|denied|expired};有就先問狀態、過了才帶單重送一次(分得出拒絕);沒有(404)⇒ 照舊帶單重送
@@ -8886,7 +8903,7 @@
     { const b = x.closest('[data-armv]'); if (b) { const m = /^(.*):(-?1)$/.exec(b.dataset.armv), k = m && arKey(m[1]); if (k && arFind(k)) { const ids = arAccts(k.pv).L.map((a) => a.id); arMove(k.pv, k.id, ids.indexOf(k.id) + Number(m[2])); } return; } }
     { const b = x.closest('[data-arordsave]'); if (b) { const pv = b.dataset.arordsave, ids = S.ar && S.ar.ord[pv]; if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序'); return; } }
     { const b = x.closest('[data-arordundo]'); if (b) { if (S.ar) delete S.ar.ord[b.dataset.arordundo]; return render(); } }
-    { const b = x.closest('[data-arrelog]'); if (b) { const k = arKey(b.dataset.arrelog), a = arFind(k); if (a && !(S.relog && !S.relog.done) && !(S.ar && S.ar.busy)) { S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv); } return; } }
+    { const b = x.closest('[data-arrelog]'); if (b) { const k = arKey(b.dataset.arrelog), a = arFind(k); if (a && !(typeof loginNo === 'function' ? loginNo(k.pv) : '') && !(S.relog && !S.relog.done) && !(S.ar && S.ar.busy)) { S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv); } return; } }
     { const b = x.closest('[data-ardelok]'); if (b) { const k = arKey(b.dataset.ardelok), a = arFind(k); if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }, '已刪除帳號「' + (a.label || a.id) + '」'); return; } }
     { const b = x.closest('[data-ardel]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.del = b.dataset.ardel; S.ar.menu = ''; } return render(); } }
     { const b = x.closest('[data-armenu]'); if (b) { if (S.ar) S.ar.menu = S.ar.menu === b.dataset.armenu ? '' : b.dataset.armenu; return render(); } }
@@ -8894,7 +8911,7 @@
     { const b = x.closest('[data-arren]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.ren = b.dataset.arren; S.ar.renV = null; S.ar.menu = ''; } render(); const i = b.dataset.arren && document.querySelector('[data-arrenv]'); if (i) i.focus(); return; } }
     { const b = x.closest('[data-arrenok]'); if (b) { const k = arKey(b.dataset.arrenok), a = arFind(k), inp = document.querySelector('[data-arrenv]'); if (a && inp) arRename(k.pv, a, inp.value); return; } }
     if (lcClick(x)) return;
-    const rlb = x.closest('[data-relogin]'); if (rlb && !(S.relog && !S.relog.done)) return relogin(rlb.dataset.relogin);
+    const rlb = x.closest('[data-relogin]'); if (rlb && !(S.relog && !S.relog.done) && !(typeof loginNo === 'function' ? loginNo(rlb.dataset.relogin) : '')) return relogin(rlb.dataset.relogin);
     if (x.closest('[data-relogsend]')) return relogSend();
     if (x.closest('[data-relogcopy]')) return relogCopy();
     const mvb = x.closest('[data-move]'); if (mvb) { S.moveAsk = mvb.dataset.move; S.moveCode = ''; S.moveMsg = null; render(); const ci = document.querySelector('[data-movecode]'); if (ci) ci.focus(); return; }

@@ -183,3 +183,31 @@ k 'if (arf) { const ri = document.querySelector('\''[data-arrenv]'\'');' 'if (fa
 k 'S.ar.ren = '\'''\''; S.ar.renV = null;' 'S.ar.ren = '\'''\'';'
 # AR86 刪帳號卡沒寫代號
 k '[['\''代號'\'', String(b.id || '\'''\''), true], ['\'''\'', '\''這組的登入'\''' '[['\'''\'', '\''這組的登入'\'''
+# LH1 409 + done:true 當失敗(卡寫什麼都沒改)
+k 'if (e && e.body && e.body.done === true) {' 'if (false) {'
+# LH2 綠卡不寫後半原因
+k '已執行。${o.why ? esc(o.why) : '\'''\''}' '已執行。'
+# LH3 加帳號只加了一半當沒加
+k 'if (r && r.__partial) {' 'if (false) {'
+# LH4 一半的字變成沒有執行
+k ''\''帳號「'\'' + String(C.label || '\'''\'') + '\''」已加入;瀏覽器登入沒開始:'\''' ''\''沒有執行:'\'''
+# LH5 login_in_parent 舊字
+k 'login_in_parent: '\''預覽版不開瀏覽器登入,請到正式版 AIB 的 AI 登入按重綁'\''' 'login_in_parent: '\''預覽裡的席用母版的登入:請到母版頁按重新登入'\'''
+# LH6 不看那一家的 login_allowed
+k 'const o = [P, D, V].find(' 'const o = [D, V].find('
+# LH7 不看 version 的 login_allowed
+k 'const o = [P, D, V].find(' 'const o = [P, D].find('
+# LH8 標題列重綁不灰
+k '(S.relog && !S.relog.done) || no ? '\''disabled'\'' : '\'''\''' '(S.relog && !S.relog.done) ? '\''disabled'\'' : '\'''\'''
+# LH9 帳號列重綁不灰
+k ''\'' disabled'\'' : (typeof loginNo === '\''function'\'' ? loginNo(pv) : '\'''\'') ? ` disabled title=' ''\'' disabled'\'' : false ? ` disabled title='
+# LH10 加帳號 OAuth 不擋
+k 'if ((typeof loginNo === '\''function'\'' ? loginNo(pv) : '\'''\'')) { chk.textContent' 'if (false) { chk.textContent'
+# LH11 卡片沒有那一行白話
+k '${note}${open ?' '${open ?'
+# LH12 標題列又把訊息擠在按鈕下
+k 'relogHtml(k, true).replace(' 'relogHtml(k).replace('
+# LH13 不能登入時點重新登入照樣跳指紋
+k '&& !(typeof loginNo === '\''function'\'' ? loginNo(rlb.dataset.relogin) : '\'''\'')) return relogin(' ') return relogin('
+# LH14 帳號列點重綁照樣跳指紋
+k 'if (a && !(typeof loginNo === '\''function'\'' ? loginNo(k.pv) : '\'''\'') && !(S.relog' 'if (a && !(S.relog'
