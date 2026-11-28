@@ -167,6 +167,10 @@ pub const ACTIONS: [(&str, &str); 36] = [
         "清理空間:把勾選的舊版與快取搬進垃圾桶",
     ),
     (crate::disk_clean::OP_EMPTY, "立刻清空 AIB 垃圾桶"),
+    (
+        crate::disk_clean_red::OP_APPLY_RED,
+        "紅色刪除:把勾選的個人資料搬進垃圾桶",
+    ),
     (crate::account_relay::OP_ADD, "加入一組 AI 帳號(多帳號接力)"),
     (
         crate::account_relay::OP_REMOVE,
@@ -456,6 +460,11 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             n("count")?,
             crate::disk_clean::mb(n("bytes")?)
         ),
+        crate::disk_clean_red::OP_APPLY_RED => format!(
+            "紅色刪除 {} 項個人資料、共 {} 搬進垃圾桶(7 天後才真的刪)",
+            n("count")?,
+            crate::disk_clean::mb(n("bytes")?)
+        ),
         _ => return None,
     })
 }
@@ -596,6 +605,8 @@ pub const WIRED: &[&str] = &[
     // disk-clean: the listed entries moved into AIB's trash; the trash emptied now (3e53b PRE-READ r1 C)
     crate::disk_clean::OP_APPLY,
     crate::disk_clean::OP_EMPTY,
+    // 紅級刪除: typed in aibd's window first, then the fingerprint ([`TYPED_ONLY`])
+    crate::disk_clean_red::OP_APPLY_RED,
     // account-relay: an account added, removed, the order changed (6770f IFACE r1; 3e53b
     // PRE-READ-multi-account §3: relaying between added accounts asks nothing)
     crate::account_relay::OP_ADD,
@@ -901,6 +912,10 @@ pub struct Owner {
 /// What shows the typing window and says how it ended.
 pub type Typer = fn(&aib_sys::typed::Ask) -> aib_sys::typed::Answer;
 
+/// The operations asked only with the typing window first ([`ask_typed`]): a plain [`ask`] of
+/// one is `typed_only`, so no ticket of one is approved by the fingerprint alone (3e53b CR2).
+pub const TYPED_ONLY: &[&str] = &[crate::disk_clean_red::OP_APPLY_RED];
+
 /// 紅級刪除 (DECISION-cleanup-catalog r2, 3e53b PRE-READ-red-delete M1, PRE-READ-confirm-typed
 /// L1): before the fingerprint, on the same ticket and in the same window thread, the owner
 /// types `phrase` in aibd's own window under `body`. Only [`aib_sys::typed::Answer::Typed`] goes
@@ -1030,6 +1045,10 @@ impl Owner {
         spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
     ) -> Asked {
         let now = (self.clock)();
+        // CR2: an operation that is typed first opens no fingerprint-only ticket
+        if typed.is_none() && TYPED_ONLY.contains(&ask.operation) {
+            return Asked::Unavailable("typed_only");
+        }
         // a hold the operation does not give (or one it needs and lacks) raises no window
         if let Err(why) = crate::grants::hold_in(ask.operation, &ask.params) {
             return Asked::Unavailable(why);
@@ -2160,6 +2179,28 @@ mod tests {
             body: "刪了會失去什麼:x".into(),
             phrase: "紅色刪除",
         }
+    }
+
+    /// CR2 (3e53b PRE-READ-red-delete): a red delete is never asked with the fingerprint alone;
+    /// the plain ask of it opens no ticket (`typed_only`), the typed one does.
+    #[test]
+    fn a_red_delete_opens_no_fingerprint_only_ticket() {
+        use aib_sys::typed::Answer as A;
+        let _clock = clock();
+        let (o, heard) = typed_owner(A::Typed);
+        let x = Ask {
+            operation: crate::disk_clean_red::OP_APPLY_RED,
+            ..reg()
+        };
+        assert!(
+            matches!(o.ask(&x, inline), Asked::Unavailable("typed_only")),
+            "reason: fingerprint_only_red_ticket"
+        );
+        assert!(heard.0.lock().map(|h| h.is_empty()).unwrap_or(false));
+        assert!(matches!(
+            o.ask_with(&x, Some(red()), inline),
+            Asked::Ticket(_)
+        ));
     }
 
     /// CT2 / CT3 (3e53b PRE-READ-confirm-typed L1): only the phrase typed goes on to the

@@ -93,6 +93,7 @@ pub mod plugins_page;
 // DESIGN-plugins-perf-clean-ebab8-1127 §C: the built-in plugin disk-clean (clean_scan / clean_apply / clean_empty)
 pub mod disk_clean;
 pub mod disk_clean_dev;
+pub mod disk_clean_red;
 // account-relay: more than one account of a family of AI, the next one when one is full (6770f)
 pub mod account_relay;
 pub mod pr_api;

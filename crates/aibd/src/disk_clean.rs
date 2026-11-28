@@ -752,7 +752,7 @@ fn name_of_proc_word(s: &str) -> String {
 }
 
 /// Is a program of one of `busy`'s names running?
-fn app_running(procs: &[Proc], busy: &[&str]) -> bool {
+pub(crate) fn app_running(procs: &[Proc], busy: &[&str]) -> bool {
     procs.iter().any(|p| {
         busy.iter()
             .any(|b| name_of_proc_word(&p.name).eq_ignore_ascii_case(b))
@@ -789,7 +789,7 @@ pub(crate) fn under(a: &Path, base: &Path) -> bool {
         .all(|b| a.next().is_some_and(|x| fold(x) == fold(b)))
 }
 
-fn in_use(procs: &[Proc], entry: &Path) -> bool {
+pub(crate) fn in_use(procs: &[Proc], entry: &Path) -> bool {
     procs
         .iter()
         .any(|p| p.paths.iter().any(|a| under(a, entry)))
@@ -1365,7 +1365,12 @@ fn last() -> std::sync::MutexGuard<'static, Option<Scan>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn secs(t: SystemTime) -> u64 {
+/// The last scan, when one was made (the red clean tells its rows from the scan's other levels).
+pub(crate) fn last_scan() -> Option<Scan> {
+    last().clone()
+}
+
+pub(crate) fn secs(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
@@ -1540,6 +1545,40 @@ fn same_volume(a: &Path, b: &Path) -> Option<bool> {
     }
 }
 
+/// Moves `from` into the trash item `item_name` with its `record` (`item.json`): the same volume
+/// only, never copied. `move_failed` / `other_volume` when it is not moved; nothing is left.
+pub(crate) fn move_into(
+    trash: &Path,
+    item_name: &str,
+    from: &Path,
+    record: &Value,
+) -> Result<(), &'static str> {
+    if !trash_ready(trash) {
+        return Err("move_failed");
+    }
+    let item = trash.join(item_name);
+    if std::fs::create_dir(&item).is_err() {
+        return Err("move_failed");
+    }
+    let parent = from.parent().unwrap_or(from);
+    if same_volume(parent, &item) != Some(true) {
+        let _ = std::fs::remove_dir(&item);
+        return Err("other_volume");
+    }
+    let _ = std::fs::write(item.join("item.json"), format!("{record}\n"));
+    match std::fs::rename(from, item.join("moved")) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = std::fs::remove_file(item.join("item.json"));
+            let _ = std::fs::remove_dir(&item);
+            // EXDEV (18) on Unix, ERROR_NOT_SAME_DEVICE (17) on Windows: never copied
+            let other = matches!(e.raw_os_error(), Some(18) if cfg!(unix))
+                || matches!(e.raw_os_error(), Some(17) if cfg!(windows));
+            Err(if other { "other_volume" } else { "move_failed" })
+        }
+    }
+}
+
 /// Moves each id of `scan` into `trash`, each checked again first. `procs` and `roots` are read
 /// now by the caller, not taken from the scan.
 pub fn apply(
@@ -1608,40 +1647,17 @@ pub fn apply(
                 continue;
             }
         }
-        if !trash_ready(trash) {
-            out.push(skipped("move_failed"));
-            continue;
-        }
         let item_name = format!("{}-{}-{n}", secs(now), id);
-        let item = trash.join(&item_name);
-        if std::fs::create_dir(&item).is_err() {
-            out.push(skipped("move_failed"));
-            continue;
-        }
-        let parent = row.path.parent().unwrap_or(&row.path);
-        if same_volume(parent, &item) != Some(true) {
-            let _ = std::fs::remove_dir(&item);
-            out.push(skipped("other_volume"));
-            continue;
-        }
         let record =
             json!({"from": row.path, "rule": row.rule, "bytes": row.bytes, "at": secs(now)});
-        let _ = std::fs::write(item.join("item.json"), format!("{record}\n"));
-        match std::fs::rename(&row.path, item.join("moved")) {
+        match move_into(trash, &item_name, &row.path, &record) {
             Ok(()) => out.push(Done::Moved {
                 id: id.clone(),
                 path: row.path.clone(),
                 bytes: row.bytes,
                 item: item_name,
             }),
-            Err(e) => {
-                let _ = std::fs::remove_file(item.join("item.json"));
-                let _ = std::fs::remove_dir(&item);
-                // EXDEV (18) on Unix, ERROR_NOT_SAME_DEVICE (17) on Windows: never copied
-                let other = matches!(e.raw_os_error(), Some(18) if cfg!(unix))
-                    || matches!(e.raw_os_error(), Some(17) if cfg!(windows));
-                out.push(skipped(if other { "other_volume" } else { "move_failed" }));
-            }
+            Err(why) => out.push(skipped(why)),
         }
     }
     out
@@ -1649,7 +1665,7 @@ pub fn apply(
 
 // ---- the acts ----
 
-fn refuse(status: StatusCode, code: &str) -> Response {
+pub(crate) fn refuse(status: StatusCode, code: &str) -> Response {
     (
         status,
         Json(json!({ "code": code, "message": code, "request_id": crate::guard::request_id() })),
@@ -1705,22 +1721,25 @@ pub fn scan_now(home: &Path, rules: &[Rule], roots: &Roots, procs: Option<&[Proc
     };
     let big =
         crate::disk_clean_dev::big_list(places, roots.snapshots, crate::disk_clean_dev::BIG_LIMIT);
+    // 紅級 (disk_clean_red): the big items of level 4 aibd found itself, each its own id
+    let (red_rows, red) = crate::disk_clean_red::scan_red(&scan_id, &big, procs, now);
     let total: u64 = rows.iter().map(|(_, c)| c.bytes).sum();
     *last() = Some(Scan {
         id: scan_id.clone(),
         at: secs(now),
         rows,
     });
+    crate::disk_clean_red::remember(red);
     json!({
         "state": "ok", "scan_id": scan_id, "scanned_at": secs(now),
-        "rows": page_rows, "total_bytes": total, "big": big,
+        "rows": page_rows, "total_bytes": total, "big": big, "red": red_rows,
         "skipped": skips.iter().map(|s| json!({"rule": s.rule, "path": s.path, "reason": s.reason})).collect::<Vec<_>>(),
         "trash": trash_json(&trash),
         "windows_rules_measured": false,
     })
 }
 
-fn plugin_on() -> Option<(PathBuf, bool)> {
+pub(crate) fn plugin_on() -> Option<(PathBuf, bool)> {
     let h = home_now()?;
     let on = crate::plugins_page::builtin_on(&h, PLUGIN);
     Some((h, on))
@@ -2093,7 +2112,7 @@ fn log_by(by: &str) -> String {
     }
 }
 
-fn log_line(
+pub(crate) fn log_line(
     event: &str,
     at: u64,
     kind: &str,

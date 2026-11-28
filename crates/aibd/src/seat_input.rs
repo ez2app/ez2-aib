@@ -81,6 +81,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::disk_clean::APPLY,
     crate::disk_clean::EMPTY,
     crate::disk_clean::LOG,
+    crate::disk_clean_red::APPLY_RED,
     crate::account_relay::LIST,
     crate::account_relay::ADD,
     crate::account_relay::REMOVE,
@@ -764,6 +765,19 @@ pub async fn act(
                 );
             }
             return crate::disk_clean::log_act(body).await;
+        }
+        // 紅級刪除 (disk_clean_red): as clean_apply, the built-in page in this pairing only
+        Some(crate::disk_clean_red::APPLY_RED) => {
+            let red_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if red_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "red deletes are sent from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::disk_clean_red::apply_red_act(st, body, by).await;
         }
         Some(crate::disk_clean::APPLY | crate::disk_clean::EMPTY) => {
             let cleans_not_from_this_page = held_as_user_page(&page).await || page.carried;
@@ -1842,6 +1856,27 @@ mod tests {
             .find("if scans_as_user_page {\n                return refuse(")
             .expect("reason: a_user_page_scans");
         assert!(sgate < sarm.find("scan_act(&st)").expect("scan"));
+    }
+
+    /// 紅級刪除 (3e53b PRE-READ-red-delete): clean_apply_red answers the built-in page in this
+    /// pairing only, before anything is asked or moved.
+    #[test]
+    fn red_deletes_come_from_the_built_in_page_in_this_pairing_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find("        Some(crate::disk_clean_red::APPLY_RED) => {")
+            .expect("reason: red_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(&format!(
+                "held_as_user_page(&page).await || page.carried;\n            if {} {{\n                return refuse(",
+                "red_not_from_this_page"
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_deletes_red");
+        let moved = arm
+            .find("crate::disk_clean_red::apply_red_act(st, body, by).await")
+            .expect("reason: arm_does_not_apply_red");
+        assert!(gate < moved, "reason: red_before_the_gate");
     }
 
     /// account-relay (3e53b PRE-READ-multi-account 共通): accounts are added, removed and

@@ -24,3 +24,5 @@ to '            .store(false, std::sync::atomic::Ordering::SeqCst);' '          
 to '                left = (now + TICKET_SECS).saturating_sub((me.clock)());' '                left = TICKET_SECS.max((now + TICKET_SECS).saturating_sub((me.clock)())); // knife' the_fingerprint_gets_what_typing_left_of_the_ticket
 # 3e53b L1 a fingerprint window is raised when typing used the ticket up
 to '                if left == 0 {' '                if left == 0 && false { // knife' the_fingerprint_gets_what_typing_left_of_the_ticket
+# CR2 (3e53b PRE-READ-red-delete) a red delete is asked with the fingerprint alone
+to '        if typed.is_none() && TYPED_ONLY.contains(&ask.operation) {' '        if typed.is_none() && TYPED_ONLY.contains(&ask.operation) && false { // knife' a_red_delete_opens_no_fingerprint_only_ticket
