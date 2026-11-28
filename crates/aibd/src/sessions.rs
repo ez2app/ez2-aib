@@ -714,6 +714,10 @@ fn grok_gate(
     }
     let ask = ["inspect", "--json"].map(String::from);
     let listed = probe_listed(real, &ask, cwd, env);
+    // what grok says its switches turned off is left out only once that is proven for this
+    // version (grok_wire::PROVEN_1_0_70: not yet, so no home is given and all of it counts)
+    let home = crate::grok_wire::deduct_home(env);
+    let listed = crate::grok_wire::without_turned_off(&listed, home.as_deref());
     if let Err(why) = crate::grok_wire::nothing_loaded(&listed) {
         return Err(format!("{why} (grok_user_setup)"));
     }

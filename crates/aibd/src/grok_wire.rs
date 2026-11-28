@@ -148,6 +148,105 @@ pub fn nothing_loaded(listed: &str) -> Result<(), String> {
     }
 }
 
+/// Whether leaving out of the count what grok's own listing says the [`COMPAT_OFF`] switches
+/// turned off is proven for grok 1.0.70. It is not (3e53b 11-29 05:48). Measured in a home of
+/// its own with a stand-in hook and stand-in MCP servers (08de5 11-29, PLAN-n60four r21):
+/// with the switches off the listing says each cell `enabled: false`, `source: "env"`, and
+/// still lists Claude Code's and Cursor's entries, marked `disabled: true`,
+/// `compatibilityStatus: "disabled"`; with them on, a turn ran the hook and started both
+/// servers. That a turn with them off runs none was not seen (a turn needs a login). What
+/// the listing says of itself is a setting, not proof of what runs: until a turn is seen to
+/// run none, a grok seat on a computer with Claude Code's or Cursor's set-up stays refused.
+/// The proof is of one version and one file (its sha256): another grok is measured again.
+pub const PROVEN_1_0_70: bool = false;
+
+/// The home whose `.claude` and `.cursor` entries [`nothing_loaded_in`] may leave out for a
+/// grok starting with `env`: none while [`PROVEN_1_0_70`] is not so; else `HOME`
+/// (`USERPROFILE` on Windows) of `env`, when absolute.
+pub fn deduct_home(env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Option<std::path::PathBuf> {
+    if !PROVEN_1_0_70 {
+        return None;
+    }
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    env.iter()
+        .find(|(k, _)| k.to_str().is_some_and(|k| k.eq_ignore_ascii_case(name)))
+        .map(|(_, v)| std::path::PathBuf::from(v))
+        .filter(|h| h.is_absolute())
+}
+
+/// Whether the listing says every [`COMPAT_OFF`] cell is off, and off by the environment:
+/// each of the ten `(vendor, surface)` cells is there, and every cell of that name is
+/// `enabled: false` with `source: "env"` (3e53b 05:48 第 1 條). One cell on, off by a file, or
+/// missing: nothing is left out of the count.
+fn cells_off_by_env(v: &Value) -> bool {
+    let Some(cells) = v.pointer("/externalCompat/cells").and_then(Value::as_array) else {
+        return false;
+    };
+    ["claude", "cursor"].iter().all(|vendor| {
+        ["skills", "rules", "agents", "mcps", "hooks"]
+            .iter()
+            .all(|surface| {
+                let mut same = cells
+                    .iter()
+                    .filter(|c| c["vendor"] == *vendor && c["surface"] == *surface)
+                    .peekable();
+                same.peek().is_some() && same.all(|c| c["enabled"] == false && c["source"] == "env")
+            })
+    })
+}
+
+/// Whether the listed entry `e` is one the switches turned off: its `vendor` is Claude Code or
+/// Cursor, it is `disabled: true` and `compatibilityStatus: "disabled"` both (one without the
+/// other counts, 第 4 條), and its source's real path is inside that vendor's own place in
+/// `home` (`.claude/` or `.claude.json`; `.cursor/`). A path that does not resolve, or
+/// resolves outside (a link), counts (第 2 條); an entry with no source path counts.
+fn turned_off(e: &Value, home: &Path) -> bool {
+    if e["disabled"] != true || e["compatibilityStatus"] != "disabled" {
+        return false;
+    }
+    let Some(path) = e.pointer("/source/path").and_then(Value::as_str) else {
+        return false;
+    };
+    let (Ok(real), Ok(home)) = (std::fs::canonicalize(path), std::fs::canonicalize(home)) else {
+        return false;
+    };
+    match e["vendor"].as_str() {
+        Some("claude") => {
+            real.starts_with(home.join(".claude")) || real == home.join(".claude.json")
+        }
+        Some("cursor") => real.starts_with(home.join(".cursor")),
+        _ => false,
+    }
+}
+
+/// `listed` without the MCP servers and hooks grok's listing says the [`COMPAT_OFF`] switches
+/// turned off ([`cells_off_by_env`], [`turned_off`]), when `deduct` gives the user's home
+/// ([`deduct_home`]: `None` today, so the listing is as it came). A listing that is not read,
+/// or whose cells are not all off by the environment, is as it came too: nothing is left out
+/// on a guess. LSP servers and plugins have no such switch and are never taken out.
+pub fn without_turned_off(listed: &str, deduct: Option<&Path>) -> String {
+    let Some(home) = deduct else {
+        return listed.to_owned();
+    };
+    let Ok(mut v) = serde_json::from_str::<Value>(listed.trim()) else {
+        return listed.to_owned();
+    };
+    if !cells_off_by_env(&v) {
+        return listed.to_owned();
+    }
+    for key in ["mcpServers", "hooks"] {
+        if let Some(a) = v.get_mut(key).and_then(Value::as_array_mut) {
+            a.retain(|e| !turned_off(e, home));
+        }
+    }
+    v.to_string()
+}
+
+/// [`nothing_loaded`] of [`without_turned_off`].
+pub fn nothing_loaded_in(listed: &str, deduct: Option<&Path>) -> Result<(), String> {
+    nothing_loaded(&without_turned_off(listed, deduct))
+}
+
 pub use crate::turn_wire::{turn_prompt, user_text};
 
 /// The top-level keys `grok inspect --json` printed on 1.0.70 (08de5 11-25, this Mac signed in).
@@ -456,6 +555,152 @@ mod tests {
 
     /// grok 1.0.70 `inspect --json` on andymini-class Mac (08de5 11-25, trimmed to the keys read).
     const INSPECT_LOADED: &str = r#"{"grokVersion":"1.0.70","mcpServers":[{"name":"notebooks","transport":"stdio","target":"node","source":{"type":"mcpJson","path":"/Users/u/.cursor/mcp.json"},"compatibilityStatus":"enabled","vendor":"cursor"}],"hooks":[{"event":"(plugin)","hookType":"file","target":"/Users/u/.claude/plugins/cache/x/hooks/hooks.json"}],"plugins":[{"name":"rust-analyzer-lsp","scope":"user","enabled":true},{"name":"off","enabled":false}],"lspServers":[{"name":"rust-analyzer","command":"rust-analyzer","args":[]}],"skills":[{"name":"a"}]}"#;
+
+    /// 3e53b 11-29 05:48 (f163c r5): what the listing says the switches turned off is left
+    /// out only when the user's home is given (not today: [`PROVEN_1_0_70`]), all ten cells
+    /// are off by the environment, and the entry is Claude Code's or Cursor's, marked off both
+    /// ways, with its real path inside that program's own place. Anything else counts. The
+    /// shapes are grok 1.0.70's own listing (08de5 11-29, a home of its own).
+    #[test]
+    fn what_the_switches_turned_off_is_left_out_only_when_every_condition_holds() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        for dir in [".claude", ".cursor", ".grok/hooks"] {
+            std::fs::create_dir_all(home.join(dir)).unwrap();
+        }
+        let file = |rel: &str| {
+            let p = home.join(rel);
+            std::fs::write(&p, "{}").unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let (claude_mcp, cursor_mcp, claude_hook, own_hook) = (
+            file(".claude.json"),
+            file(".cursor/mcp.json"),
+            file(".claude/settings.json"),
+            file(".grok/hooks/x.json"),
+        );
+        let cells = |source: &str, enabled: bool| -> Vec<Value> {
+            ["cursor", "claude"]
+                .iter()
+                .flat_map(|vendor| {
+                    ["skills", "rules", "agents", "mcps", "hooks", "sessions"].map(|surface| {
+                        json!({"vendor": vendor, "surface": surface, "enabled": enabled,
+                            "source": source})
+                    })
+                })
+                .collect()
+        };
+        let entry = |vendor: &str, path: &str, off: bool| {
+            let mut e = json!({"name": "n", "vendor": vendor, "source": {"type": "t", "path": path},
+                "compatibilityStatus": if off { "disabled" } else { "enabled" }});
+            if off {
+                e["disabled"] = json!(true);
+            }
+            e
+        };
+        let listing = |cells: Vec<Value>, mcp: Vec<Value>, hooks: Vec<Value>| {
+            json!({"grokVersion": "1.0.70", "externalCompat": {"cells": cells},
+                "mcpServers": mcp, "hooks": hooks, "lspServers": [], "plugins": []})
+            .to_string()
+        };
+        let off_all = listing(
+            cells("env", false),
+            vec![
+                entry("claude", &claude_mcp, true),
+                entry("cursor", &cursor_mcp, true),
+            ],
+            vec![entry("claude", &claude_hook, true)],
+        );
+        // not proven: no home is given today, and everything listed counts
+        let env = vec![("HOME".into(), home.clone().into_os_string())];
+        assert_eq!(deduct_home(&env), None, "reason: unproven_deduction_on");
+        let e = nothing_loaded(&off_all).unwrap_err();
+        assert!(
+            e.contains("mcpServers 2") && e.contains("hooks 1"),
+            "reason: {e}"
+        );
+        // every condition holding: nothing left to count
+        assert_eq!(
+            nothing_loaded_in(&off_all, Some(&home)),
+            Ok(()),
+            "reason: off_entries_counted"
+        );
+        let counted = |text: String| nothing_loaded_in(&text, Some(&home)).unwrap_err();
+        // one cell not off by the environment (on, off by a file, or not there): all count
+        for bad in [cells("default", false), cells("env", true), Vec::new()] {
+            let e = counted(listing(
+                bad,
+                vec![entry("claude", &claude_mcp, true)],
+                vec![entry("claude", &claude_hook, true)],
+            ));
+            assert!(
+                e.contains("mcpServers 1") && e.contains("hooks 1"),
+                "reason: cells {e}"
+            );
+        }
+        let mut nine = cells("env", false);
+        nine.retain(|c| !(c["vendor"] == "cursor" && c["surface"] == "hooks"));
+        assert!(counted(listing(
+            nine,
+            vec![entry("claude", &claude_mcp, true)],
+            vec![]
+        ))
+        .contains("mcpServers 1"));
+        // an entry not marked off both ways, of another program, or with no path: counts
+        let mut half = entry("claude", &claude_mcp, true);
+        half["compatibilityStatus"] = json!("enabled");
+        let mut no_flag = entry("claude", &claude_mcp, true);
+        no_flag.as_object_mut().unwrap().remove("disabled");
+        let mut no_path = entry("claude", &claude_mcp, true);
+        no_path["source"] = json!({"type": "t"});
+        let e = counted(listing(
+            cells("env", false),
+            vec![
+                half,
+                no_flag,
+                no_path,
+                entry("claude", &claude_mcp, false),
+                entry("grok", &claude_mcp, true),
+                entry("cursor", &claude_mcp, true),
+            ],
+            vec![entry("claude", &own_hook, true)],
+        ));
+        assert!(
+            e.contains("mcpServers 6") && e.contains("hooks 1"),
+            "reason: entries {e}"
+        );
+        // a path that does not resolve counts; an LSP server always counts
+        let e = counted(listing(
+            cells("env", false),
+            vec![entry(
+                "claude",
+                &home.join(".claude/gone.json").to_string_lossy(),
+                true,
+            )],
+            vec![],
+        ));
+        assert!(
+            e.contains("mcpServers 1"),
+            "reason: unresolved_path_left_out {e}"
+        );
+        let mut with_lsp: Value = serde_json::from_str(&off_all).unwrap();
+        with_lsp["lspServers"] = json!([entry("claude", &claude_hook, true)]);
+        assert!(counted(with_lsp.to_string()).contains("lspServers 1"));
+        // a link out of the program's place counts
+        #[cfg(unix)]
+        {
+            let outside = d.path().join("outside.json");
+            std::fs::write(&outside, "{}").unwrap();
+            let link = home.join(".claude").join("linked.json");
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            let e = counted(listing(
+                cells("env", false),
+                vec![entry("claude", &link.to_string_lossy(), true)],
+                vec![],
+            ));
+            assert!(e.contains("mcpServers 1"), "reason: link_out_left_out {e}");
+        }
+    }
 
     #[test]
     fn a_grok_that_would_load_the_users_own_set_up_is_refused() {

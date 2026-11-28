@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW6, WY1–WY3, RC1–RC3, MS1–MS2, GE1–GE5, AP1–AP2 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
+# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW6, WY1–WY3, RC1–RC3, MS1–MS2, GE1–GE5, AP1–AP2, GD1–GD4 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
 # grok's installer links `grok` to is still grok (its checks run, one program a turn), a listed
 # brand whose real file is not known as that brand starts nothing; a turn's result with no time
 # of its own says the turn's, never 0, and one with its own keeps it; a codex seat's answer and
@@ -167,4 +167,20 @@ ag '        .take(PLUGIN_NAMES_MAX)' \
 ag '                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))' \
    '                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b) || true) // knife' \
    hooks_mcp_and_plugins_of_the_user_refuse
-echo "KNIVES-OK n60four 33"
+# GD1 what the listing marks off is left out although a cell is not off by the environment
+gw '    if !cells_off_by_env(&v) {' \
+   '    if !cells_off_by_env(&v) && false { // knife' \
+   what_the_switches_turned_off_is_left_out_only_when_every_condition_holds
+# GD2 an entry marked off one way only is left out
+gw '    if e["disabled"] != true || e["compatibilityStatus"] != "disabled" {' \
+   '    if e["disabled"] != true && e["compatibilityStatus"] != "disabled" { // knife' \
+   what_the_switches_turned_off_is_left_out_only_when_every_condition_holds
+# GD3 an entry of Cursor is left out wherever its file is
+gw '        Some("cursor") => real.starts_with(home.join(".cursor")),' \
+   '        Some("cursor") => !real.as_os_str().is_empty(), // knife' \
+   what_the_switches_turned_off_is_left_out_only_when_every_condition_holds
+# GD4 the leaving-out is on before a turn was seen to run none (the unproven constant flipped)
+gw 'pub const PROVEN_1_0_70: bool = false;' \
+   'pub const PROVEN_1_0_70: bool = true; // knife' \
+   what_the_switches_turned_off_is_left_out_only_when_every_condition_holds
+echo "KNIVES-OK n60four 37"
