@@ -36,7 +36,7 @@ ks '    if status.is_success() {' '    if status.is_success() || status.is_clien
 # GC7 claude's look in the guide is not watched
 kg '    noticed("claude", claude);' '    let _ = claude; // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
 # GC8 the background signature check that the guide waits on does not say it ended
-kp '        crate::guide::checked(name, l.kind.word());' '        let _ = l; // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
+kp '        crate::guide::checked(name, ended_word(l.kind, look_quick(name, &dirs).is_some()));' '        let _ = (l, ended_word); // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
 # GC9 claude's login is not watched
 kw '        crate::guide::noticed("login", if yes { "logged_in" } else { "logged_out" });' '        let _ = yes; // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
 # GC10 a seat open's outcome is not watched
@@ -61,4 +61,8 @@ kg '        if !m.is_file() {' '        if !m.is_file() && false { // knife' gui
 kg '        .and_then(|()| std::fs::rename(&tmp, &p))' '        .and_then(|()| std::fs::copy(&tmp, &p).map(|_| ())) // knife' guide::tests::the_hide_record_is_written_over_and_read_only_when_it_is_one
 # HD6 (through a real aibd) the act takes more than `hide`
 kgi '        Some(o) if o.keys().all(|k| k == "type" || k == "hide") => {' '        Some(o) => { // knife' hiding_the_guide_is_its_own_record_and_each_write_is_journalled
-echo "guide-changed knives: 20/20 bite"
+# N4 (f163c REVIEW-chain 1b78) the background check starts before `checking` is noted
+kp '    crate::guide::noticed(name, crate::guide::CHECKING);' '    let _ = name; // knife' guide::tests::checking_is_noted_before_the_check_starts
+# N6 (f163c REVIEW-chain 1b78) a check out of time ends as unsigned
+kp '    if kept {' '    if kept || matches!(kind, LookKind::Unsigned) { // knife' session_policy_setup::tests::a_check_out_of_time_ends_unknown_not_unsigned
+echo "guide-changed knives: 22/22 bite"

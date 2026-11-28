@@ -18,7 +18,7 @@ kd() { python3 -I scripts/knife.py crates/aibd/src/disk_clean.rs "$1" "$2" --exp
 # DC1 a tag that is not cargo's (pytest's) is taken for cargo's
 kv '        && head.windows(5).any(|w| w.eq_ignore_ascii_case(b"cargo"))' '        && (head.windows(5).any(|w| w.eq_ignore_ascii_case(b"cargo")) || !head.is_empty()) // knife' a_build_cache_is_told_by_cargos_marks_and_shape_never_by_its_name
 # DC12 a tag with no .fingerprint / deps is enough
-kv '    if !info || !built {' '    if !info && !built { // knife' a_build_cache_is_told_by_cargos_marks_and_shape_never_by_its_name
+kv '    if !info || !profiles.iter().any(|p| built(p)) {' '    if !info && !profiles.iter().any(|p| built(p)) { // knife' a_build_cache_is_told_by_cargos_marks_and_shape_never_by_its_name
 # DC13 a name cargo does not make at the first level is let through
 kv $'        } else {\n            return Err("not_cargo_shape");\n        }' '        }' a_build_cache_is_told_by_cargos_marks_and_shape_never_by_its_name
 # DC2 a tag that is a link is followed
@@ -40,11 +40,11 @@ kv '                Ok(m) if is_link(&m) || !m.is_file() => return true,' '     
 # DC17b a lock file that is not there is made
 kv '                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,' '                Err(e) if e.kind() == std::io::ErrorKind::NotFound => { let _ = std::fs::File::create(&f); continue } // knife' a_build_cache_changed_lately_or_in_use_is_left_alone
 # DC5 a process in the work tree (not the cache itself) does not hold it
-kv '            .any(|a| a.starts_with(t) || a.starts_with(place))' '            .any(|a| a.starts_with(t) || a.starts_with(place.join(".git"))) // knife' a_build_cache_changed_lately_or_in_use_is_left_alone
+kv '        .any(|p| p.paths.iter().any(|a| under(a, t) || under(a, place)))' '        .any(|p| p.paths.iter().any(|a| under(a, t) || under(a, &place.join(".git")))) // knife' a_build_cache_changed_lately_or_in_use_is_left_alone
 # DC5b the work tree is never found (only the cache itself is looked at)
 kv '        .find(|a| a.join(".git").symlink_metadata().is_ok())' '        .find(|a| a.join(".git").is_file()) // knife' a_build_cache_changed_lately_or_in_use_is_left_alone
 # DC6 an open seat in the work tree does not hold it
-kv '    }) || seats.iter().any(|s| s.starts_with(place))' '    }) || seats.iter().any(|s| s.starts_with(place) && s == place) // knife' a_build_cache_changed_lately_or_in_use_is_left_alone
+kv '        || seats.iter().any(|s| under(s, place))' '        || seats.iter().any(|s| under(s, place) && s == place) // knife' a_build_cache_changed_lately_or_in_use_is_left_alone
 # DC18 seats that cannot be read are taken as none open
 kv $'    let Some(seats) = seats else {\n        return (Vec::new(), vec![skip(None, "seats_unreadable")]);\n    };' '    let seats = seats.unwrap_or(&[]); // knife' unread_processes_or_seats_list_no_build_cache
 # DC18b at apply, seats that cannot be read are taken as none open
@@ -79,4 +79,6 @@ kd $'        5\n    } else {\n        3' $'        rows.len().min(3)\n    } else
 kv '            total = total.saturating_add(aib_sys::ondisk::bytes(&q, &m));' '            total = total.saturating_add(m.len()); // knife' a_sparse_disk_image_is_shown_by_what_it_holds
 # OD4 (same) a row of the other rules is sized by its length
 kd '            total = total.saturating_add(aib_sys::ondisk::bytes(&q, &m));' '            total = total.saturating_add(m.len()); // knife' disk_clean_dev::tests::a_sparse_disk_image_is_shown_by_what_it_holds
-echo "diskclean-dev knives: 32/32 bite"
+# N7 (f163c REVIEW-chain 1b78) a folder named like a triple with no build in it makes a build cache
+kv '            if !sub.iter().any(|s| built(s)) {' '            if !sub.iter().any(|s| built(s)) && false { // knife' a_build_cache_is_told_by_cargos_marks_and_shape_never_by_its_name
+echo "diskclean-dev knives: 33/33 bite"

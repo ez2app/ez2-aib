@@ -66,4 +66,6 @@ python3 -I scripts/knife.py crates/aibd/src/plugins_page.rs \
   '                with_info(row, m, m.info.developer.as_deref() == Some("Ez2")) // knife' \
   --expect-fail plugins_page::tests::a_third_party_that_writes_ez2_is_not_builtin_and_says_what_it_says \
   -- cargo test -p aibd --locked --lib plugins_page::tests::a_third_party_that_writes_ez2_is_not_builtin_and_says_what_it_says
-echo "disk-clean knives: 22/22 bite"
+# N8 (f163c REVIEW-chain 1b78) a path in another letter case is taken as another folder
+dc '        .all(|b| a.next().is_some_and(|x| fold(x) == fold(b)))' '        .all(|b| a.next().is_some_and(|x| fold(x) == fold(b) && x == b)) // knife' a_path_is_in_a_folder_whatever_its_letter_case
+echo "disk-clean knives: 23/23 bite"

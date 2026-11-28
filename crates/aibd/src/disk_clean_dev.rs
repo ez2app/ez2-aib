@@ -26,7 +26,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use crate::disk_clean::{Cand, Proc, Rule, Skip};
+use crate::disk_clean::{under, Cand, Proc, Rule, Skip};
 
 /// Why a build cache may go (the page's words).
 pub const BUILD_WHY: &str = "build_cache";
@@ -264,6 +264,11 @@ fn is_real_dir(p: &Path) -> bool {
         .is_ok_and(|m| !is_link(&m) && m.is_dir())
 }
 
+/// A profile folder cargo built into: its `.fingerprint` and `deps`.
+fn built(p: &Path) -> bool {
+    is_real_dir(&p.join(".fingerprint")) && is_real_dir(&p.join("deps"))
+}
+
 /// `t` is a folder cargo made (M1 a/b): its profile folders, or why not. `not_cargo`: the tag is
 /// someone else's (pytest leaves one too), never listed nor said.
 pub fn shape(t: &Path) -> Result<Vec<PathBuf>, &'static str> {
@@ -298,15 +303,22 @@ pub fn shape(t: &Path) -> Result<Vec<PathBuf>, &'static str> {
             let Ok(sub) = std::fs::read_dir(&p) else {
                 return Err("unreadable");
             };
-            profiles.extend(sub.flatten().map(|s| s.path()).filter(|s| is_real_dir(s)));
+            let sub: Vec<PathBuf> = sub
+                .flatten()
+                .map(|s| s.path())
+                .filter(|s| is_real_dir(s))
+                .collect();
+            // N7 (f163c REVIEW-chain 1b78): a triple folder holds a profile cargo built, not just
+            // a name of the shape
+            if !sub.iter().any(|s| built(s)) {
+                return Err("not_cargo_shape");
+            }
+            profiles.extend(sub);
         } else {
             return Err("not_cargo_shape");
         }
     }
-    let built = profiles
-        .iter()
-        .any(|p| is_real_dir(&p.join(".fingerprint")) && is_real_dir(&p.join("deps")));
-    if !info || !built {
+    if !info || !profiles.iter().any(|p| built(p)) {
         return Err("not_cargo_shape");
     }
     Ok(profiles)
@@ -372,11 +384,10 @@ fn tree_of(t: &Path, root: &Path) -> Option<PathBuf> {
 /// A running process shows a path in `t` or in its work tree, or an open seat works in it.
 fn used(t: &Path, tree: Option<&Path>, procs: &[Proc], seats: &[PathBuf]) -> bool {
     let place = tree.unwrap_or(t);
-    procs.iter().any(|p| {
-        p.paths
-            .iter()
-            .any(|a| a.starts_with(t) || a.starts_with(place))
-    }) || seats.iter().any(|s| s.starts_with(place))
+    procs
+        .iter()
+        .any(|p| p.paths.iter().any(|a| under(a, t) || under(a, place)))
+        || seats.iter().any(|s| under(s, place))
 }
 
 /// Whether `t` is a build cache that may be listed now, or why not.
@@ -885,6 +896,10 @@ mod tests {
         let extra = home.join("g").join("extra");
         cargo_target(&extra);
         put(&extra.join("notes.txt"), b"mine");
+        // N7: a name of a triple's shape with no build in it
+        let fake = home.join("h").join("fake");
+        cargo_target(&fake);
+        mkdir(&fake.join("my-own-notes").join("x"));
         let (c, s) = scan(home, &[], &[]);
         assert_eq!(listed(&c), vec!["my-target", "wincheck.noindex"]);
         assert_eq!(why(&s, "pycache"), None, "reason: someone_elses_tag_said");
@@ -892,6 +907,11 @@ mod tests {
         assert_eq!(why(&s, "nofp"), Some("not_cargo_shape"));
         assert_eq!(why(&s, "noinfo"), Some("not_cargo_shape"));
         assert_eq!(why(&s, "extra"), Some("not_cargo_shape"));
+        assert_eq!(
+            why(&s, "fake"),
+            Some("not_cargo_shape"),
+            "reason: triple_shape_taken"
+        );
         assert!(c.iter().all(|c| c.why == BUILD_WHY && c.bytes >= 1000));
     }
 

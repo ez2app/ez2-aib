@@ -760,10 +760,20 @@ fn app_running(procs: &[Proc], busy: &[&str]) -> bool {
 }
 
 /// Does a running process show a path inside `entry` (its program, its folder, an argument)?
+/// `a` is `base` or in it, part by part with the letter case set aside (N8, f163c REVIEW-chain
+/// 1b78): NTFS and APFS (by default) take `C:\Users` and `c:\users` as one folder; on a volume
+/// that does not, this keeps one more, never one less.
+pub(crate) fn under(a: &Path, base: &Path) -> bool {
+    let fold = |c: std::path::Component<'_>| c.as_os_str().to_string_lossy().to_lowercase();
+    let mut a = a.components();
+    base.components()
+        .all(|b| a.next().is_some_and(|x| fold(x) == fold(b)))
+}
+
 fn in_use(procs: &[Proc], entry: &Path) -> bool {
     procs
         .iter()
-        .any(|p| p.paths.iter().any(|a| a.starts_with(entry)))
+        .any(|p| p.paths.iter().any(|a| under(a, entry)))
 }
 
 /// Is `a` older than `b`: by version when both names are versions, else by the time changed.
@@ -2323,6 +2333,31 @@ mod tests {
         let (c, s) = scan_rule(&r, &roots(t.path()), None, later());
         assert!(c.is_empty(), "reason: procs_unread_listed");
         assert_eq!(s[0].reason, "procs_unreadable");
+    }
+
+    /// N8 (f163c REVIEW-chain 1b78): a path is in a folder part by part, the letter case set
+    /// aside (a seat typed `c:\users\…` works in `C:\Users\…`); a name that only starts the
+    /// same is not in it
+    #[test]
+    fn a_path_is_in_a_folder_whatever_its_letter_case() {
+        assert!(under(
+            Path::new("/Users/Andy/wt/x/target"),
+            Path::new("/users/andy/wt")
+        ));
+        assert!(under(Path::new("/a/b"), Path::new("/a/b")));
+        assert!(
+            !under(Path::new("/a/bc"), Path::new("/a/b")),
+            "reason: prefix_taken"
+        );
+        assert!(!under(Path::new("/a"), Path::new("/a/b")));
+        let proc = Proc {
+            paths: vec![PathBuf::from("/Work/Tree/Target/debug/x")],
+            ..Proc::default()
+        };
+        assert!(
+            in_use(&[proc], Path::new("/work/tree/target")),
+            "reason: case_missed"
+        );
     }
 
     /// FI2 (3e53b PRE-READ-fileid L1 3): a program that runs, or the service entry, whose file is

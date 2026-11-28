@@ -1243,8 +1243,30 @@ pub fn label_ok(s: &str) -> Option<String> {
     ((1..=LABEL_MAX).contains(&n)
         && !t
             .chars()
-            .any(|c| c.is_control() || aib_plugin::info::is_direction_control(c)))
+            .any(|c| c.is_control() || aib_plugin::info::is_direction_control(c) || hidden(c)))
     .then(|| t.to_owned())
+}
+
+/// A character that shows nothing (N2, f163c REVIEW-chain 1b78): zero-width and direction marks,
+/// joiners, the byte order mark, the soft hyphen, the Arabic letter mark and the Mongolian vowel
+/// separator; a name with one looks like another.
+fn hidden(c: char) -> bool {
+    crate::allowlist::is_invisible_format(c) || matches!(c, '\u{00ad}' | '\u{061c}' | '\u{180e}')
+}
+
+/// Another account of `family` (not `id`) already has the name `label` (N2): two that look the
+/// same cannot be told apart on a card.
+pub fn label_taken(book: &Book, family: &str, id: Option<&str>, label: &str) -> bool {
+    book.ordered(family)
+        .iter()
+        .any(|other| Some(other.as_str()) != id && book.label(other) == label)
+}
+
+/// The end of account `a`'s key or id, shown beside its name on a card (N2).
+fn tail(a: &Account) -> String {
+    let s = a.key_last4.clone().unwrap_or_else(|| a.id.clone());
+    let n = s.chars().count();
+    s.chars().skip(n.saturating_sub(4)).collect()
 }
 
 /// What `acct_add` asks.
@@ -1369,6 +1391,10 @@ pub async fn label_act(st: AppState, body: Value) -> Response {
     }
     if book.label(&id) == label {
         return crate::repos::nothing_to_do("label_unchanged");
+    }
+    let fam = id.split(':').next().unwrap_or_default();
+    if label_taken(&book, fam, Some(&id), &label) {
+        return refuse(StatusCode::CONFLICT, "label_taken");
     }
     let saved = with_book(&home, |b| set_label(b, &id, &label));
     if saved.is_err() {
@@ -1558,6 +1584,9 @@ pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
     }
     if read_book(&home).ordered(f.name).len() >= PER_FAMILY_MAX {
         return refuse(StatusCode::CONFLICT, "too_many");
+    }
+    if label_taken(&read_book(&home), f.name, None, &label) {
+        return refuse(StatusCode::CONFLICT, "label_taken");
     }
     let key_of = (req.provider.clone(), label.clone(), req.method.clone());
     let asked4 = match (&req.key, &req.ticket) {
@@ -1822,7 +1851,11 @@ pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
     let ask = crate::owner_ok::Ask {
         category: aib_approve::category::Category::DeleteData,
         operation: OP_REMOVE,
-        resource: format!("刪除 {provider} 帳號「{}」(登入一起刪,救不回來)", a.label),
+        resource: format!(
+            "刪除 {provider} 帳號「{}」(…{},登入一起刪,救不回來)",
+            a.label,
+            tail(a)
+        ),
         params: serde_json::to_vec(&json!({"provider": provider, "id": id})).unwrap_or_default(),
         by,
     };
@@ -2524,6 +2557,40 @@ mod tests {
             "reason: list_lost_browser"
         );
         assert_eq!(row("codex:first")["browser"], Value::Null);
+    }
+
+    /// N2 (f163c REVIEW-chain 1b78): a name with a character that shows nothing is refused; two
+    /// accounts of one family never share a name; the delete card shows the end of the key or id
+    #[test]
+    fn names_that_look_alike_are_refused_and_the_card_shows_which_one() {
+        for bad in [
+            "工\u{200b}作",
+            "a\u{00ad}b",
+            "a\u{feff}",
+            "a\u{2060}b",
+            "a\u{180e}b",
+        ] {
+            assert_eq!(label_ok(bad), None, "reason: hidden_char_taken {bad:?}");
+        }
+        assert_eq!(label_ok("工作 2").as_deref(), Some("工作 2"));
+        let b = Book {
+            accounts: vec![acct("codex:a", "第二組"), acct("claude:b", "第三組")],
+            ..Book::default()
+        };
+        assert!(
+            label_taken(&b, "codex", None, "第二組"),
+            "reason: same_name_taken"
+        );
+        assert!(label_taken(&b, "codex", None, "主帳號"));
+        assert!(!label_taken(&b, "codex", Some("codex:a"), "第二組"));
+        assert!(
+            !label_taken(&b, "codex", None, "第三組"),
+            "reason: other_family_counted"
+        );
+        let mut k = acct("codex:abcdef", "x");
+        assert_eq!(tail(&k), "cdef");
+        k.key_last4 = Some("9xyz".into());
+        assert_eq!(tail(&k), "9xyz");
     }
 
     /// fc7f9 09:44: an account is renamed, the first one too; a bad name is refused.

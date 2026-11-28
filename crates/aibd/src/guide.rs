@@ -1227,6 +1227,25 @@ mod tests {
         assert_eq!(FACTS, ["seat", "login", "claude", "record"]);
     }
 
+    /// N4 (f163c REVIEW-chain 1b78): the guide is said `checking` before the background check
+    /// starts, so a check that ends at once still finds `checking` and journals its end; and the
+    /// end found after `checking` is a change
+    #[test]
+    fn checking_is_noted_before_the_check_starts() {
+        let src = include_str!("session_policy_setup.rs").replace("\r\n", "\n");
+        let code = src.split("\nmod tests {").next().unwrap();
+        let noted = code
+            .find("    crate::guide::noticed(name, crate::guide::CHECKING);")
+            .expect("reason: checking_not_noted");
+        let started = code
+            .find("    let _ = start_once(&LOOKING, move || {")
+            .expect("start");
+        assert!(noted < started, "reason: check_started_before_checking");
+        let mut seen = std::collections::BTreeMap::new();
+        assert!(!differs(&mut seen, "claude", CHECKING));
+        assert!(settled(&mut seen, "claude"), "reason: quick_end_missed");
+    }
+
     /// §七 4: each fact the guide reads journals its change where it is learned
     #[test]
     fn each_fact_the_guide_reads_journals_its_change_where_it_is_learned() {
@@ -1239,7 +1258,7 @@ mod tests {
         };
         let me = code(include_str!("guide.rs"));
         for (src, want) in [
-            (code(include_str!("session_policy_setup.rs")), "crate::guide::checked(name, l.kind.word());"),
+            (code(include_str!("session_policy_setup.rs")), "crate::guide::checked(name, ended_word(l.kind, look_quick(name, &dirs).is_some()));"),
             (code(include_str!("workspace.rs")), "crate::guide::noticed(\"login\", if yes { \"logged_in\" } else { \"logged_out\" });"),
             (code(include_str!("seats.rs")), "crate::guide::noticed(\"seat\", now)"),
             (code(include_str!("seats.rs")), "let r = open_checked_inner(st, req, key, opened_by).await;"),

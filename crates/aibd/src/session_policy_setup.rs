@@ -154,13 +154,26 @@ pub fn look_or_check(name: &'static str, dirs: &[PathBuf]) -> Option<Look> {
     if let Some(l) = look_quick(name, dirs) {
         return Some(l);
     }
+    // the guide is `checking` before the check starts: one that ends at once still finds it
+    // so and journals its end (f163c REVIEW-chain 1b78 N4)
+    crate::guide::noticed(name, crate::guide::CHECKING);
     let dirs = dirs.to_vec();
     let _ = start_once(&LOOKING, move || {
         let l = look(name, &dirs);
         // the guide said `checking`: its check has ended (guide.changed, §七 4)
-        crate::guide::checked(name, l.kind.word());
+        crate::guide::checked(name, ended_word(l.kind, look_quick(name, &dirs).is_some()));
     });
     None
+}
+
+/// What a background check that ended says (N6, f163c REVIEW-chain 1b78): a check that kept
+/// no answer (the signature check ran out of time) is `unknown`, never `unsigned`.
+pub fn ended_word(kind: LookKind, kept: bool) -> &'static str {
+    if kept {
+        kind.word()
+    } else {
+        "unknown"
+    }
 }
 
 /// Run `job` on its own thread unless one started by `flag` still runs (single-flight): the
@@ -842,6 +855,19 @@ mod tests {
 
     fn file(d: &Path, name: &str, body: &[u8]) {
         std::fs::write(d.join(name), body).unwrap();
+    }
+
+    /// N6 (f163c REVIEW-chain 1b78): a background check that kept no answer (out of time) ends
+    /// as `unknown`, one that kept its answer says it
+    #[test]
+    fn a_check_out_of_time_ends_unknown_not_unsigned() {
+        assert_eq!(
+            ended_word(LookKind::Unsigned, false),
+            "unknown",
+            "reason: timeout_said_unsigned"
+        );
+        assert_eq!(ended_word(LookKind::Unsigned, true), "unsigned");
+        assert_eq!(ended_word(LookKind::Native, true), "native");
     }
 
     /// Stands in for codesign: a file with `UNSIGNED` in it is refused; otherwise signed by a

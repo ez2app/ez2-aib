@@ -332,7 +332,7 @@ pub static PROVIDER_LOGIN_WAIT: Timer = Timer::operation(
     "only while a login round runs: look whether the login program ended, kill its group at 10 min (DESIGN-relogin-card r2, a9136 11-21)",
 );
 
-/// 重新登入: the status asked after the login ended.
+/// One codesign check: how long it may take before its group is killed.
 pub static CODESIGN_WAIT: Timer = Timer::operation(
     "provider.codesign_wait",
     ms(100),
