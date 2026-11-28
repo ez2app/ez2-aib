@@ -714,6 +714,33 @@ mod tests {
         assert_eq!(o.stopped, Some("taken_back"));
     }
 
+    /// The two callers of the stop registry are wired: a take-back stops the host's runs once
+    /// it has left every seat, a seat's close stops its runs where its token is revoked
+    /// (`stop_host` / `stop_seat` themselves: a_run_is_capped_timed_and_stopped_from_outside).
+    #[test]
+    fn a_take_back_and_a_seat_close_stop_their_runs() {
+        let web = include_str!("managed_host_web.rs");
+        let (drop_at, stop_at) = (
+            web.find("        db.seat_hosts_drop_host(&row.id).map_err(|_| \"store\")?;"),
+            web.find("        crate::host_exec::stop_host(&row.id);"),
+        );
+        assert!(stop_at.is_some(), "reason: take_back_keeps_runs");
+        assert!(
+            drop_at < stop_at,
+            "reason: stopped_before_it_left_the_seats"
+        );
+        let ses = include_str!("sessions.rs");
+        let (revoke_at, stop_at) = (
+            ses.find("                crate::seat_token::tokens().revoke(seat);"),
+            ses.find("                crate::host_exec::stop_seat(seat);"),
+        );
+        assert!(stop_at.is_some(), "reason: close_keeps_runs");
+        assert!(
+            revoke_at.is_some() && revoke_at < stop_at,
+            "reason: stopped_before_the_token_goes"
+        );
+    }
+
     /// At most SEAT_MAX runs of one seat at once; one ending frees its place.
     #[test]
     fn a_seat_runs_at_most_four_at_once() {

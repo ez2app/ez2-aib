@@ -227,3 +227,11 @@ ta '        format!("IdentityFile={}", trusted_hosts::ssh_quoted(identity)),' ' 
 # HQ7 ssh_args' known-hosts option is unquoted (bites every_ssh_reads_only_the_list_and_trusts_only_its_keys)
 th '        format!("UserKnownHostsFile={}", ssh_quoted(known_hosts)),' '        format!("UserKnownHostsFile={}", known_hosts.display()),' \
   every_ssh_reads_only_the_list_and_trusts_only_its_keys
+# HX20 a take-back leaves the host's runs going (bites a_take_back_and_a_seat_close_stop_their_runs)
+python3 -I scripts/knife.py crates/aibd/src/managed_host_web.rs \
+  '        crate::host_exec::stop_host(&row.id);' '        let _ = &row.id;' \
+  --expect-fail "host_exec::tests::a_take_back_and_a_seat_close_stop_their_runs" -- cargo test -p aibd --locked --lib "host_exec::tests::a_take_back_and_a_seat_close_stop_their_runs"
+# HX21 a closed seat's runs keep going (bites a_take_back_and_a_seat_close_stop_their_runs)
+python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
+  '                crate::host_exec::stop_seat(seat);' '                let _ = seat;' \
+  --expect-fail "host_exec::tests::a_take_back_and_a_seat_close_stop_their_runs" -- cargo test -p aibd --locked --lib "host_exec::tests::a_take_back_and_a_seat_close_stop_their_runs"
