@@ -79,6 +79,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::plugins_page::TIER_SET,
     crate::disk_clean::SCAN,
     crate::disk_clean_progress::KIND,
+    crate::host_reach::KIND,
     crate::disk_clean::APPLY,
     crate::disk_clean::EMPTY,
     crate::disk_clean::LOG,
@@ -803,6 +804,20 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return Json(crate::disk_clean_progress::SCAN.json()).into_response();
+        }
+        // 「AIB 連得上那台」(DESIGN-host-steps-6770f-1128 B2): it connects to the owner's test
+        // machines, so the built-in page only; read only, no fingerprint (the key it uses can only
+        // ask the receipt gate there)
+        Some(crate::host_reach::KIND) => {
+            let reach_as_user_page = held_as_user_page(&page).await;
+            if reach_as_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the test machines are checked from the built-in page only",
+                );
+            }
+            return crate::host_reach::act(&st, &body).await;
         }
         // the clean log names the home folder's paths as the scan does: the built-in page only
         Some(crate::disk_clean::LOG) => {
@@ -1950,6 +1965,25 @@ mod tests {
             .find("if scans_as_user_page {\n                return refuse(")
             .expect("reason: a_user_page_scans");
         assert!(sgate < sarm.find("scan_act(&st)").expect("scan"));
+    }
+
+    /// DESIGN-host-steps B2: host_reach connects to the owner's test machines, so a user folder
+    /// page is refused before anything connects.
+    #[test]
+    fn host_reach_answers_the_built_in_page_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find("        Some(crate::host_reach::KIND) => {")
+            .expect("reason: reach_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find("if reach_as_user_page {\n                return refuse(")
+            .expect("reason: a_user_page_reaches");
+        let act = arm
+            .find("crate::host_reach::act(&st, &body)")
+            .expect("reason: arm_does_not_reach");
+        assert!(gate < act, "reason: reached_before_the_gate");
+        assert!(PAGE_ACTS.contains(&crate::host_reach::KIND));
     }
 
     /// 紅級刪除 (3e53b PRE-READ-red-delete): clean_apply_red answers the built-in page in this
