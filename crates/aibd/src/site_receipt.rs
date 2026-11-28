@@ -508,6 +508,11 @@ mod tests {
             "s-abc_12",
         ] {
             assert_eq!(edit(|r| r.code = c.into()), Err("code"), "reason: {c}");
+            // the file's name follows the code, so only the code's own shape is judged
+            let mut r = receipt();
+            r.code = c.into();
+            assert_eq!(shape(&r, c, &parent_of()), Err("code"), "reason: {c}");
+            assert!(!code_ok(c), "reason: {c}");
         }
         assert_eq!(edit(|r| r.tenant = "acme".into()), Err("tenant"));
         assert_eq!(edit(|r| r.tenant = String::new()), Err("tenant"));
@@ -671,10 +676,12 @@ mod tests {
         std::fs::create_dir(sites.join("s0010.json")).unwrap();
         assert_eq!(read_dir(d.path()).map(|v| v.len()), Err("not_plain"));
         std::fs::remove_dir(sites.join("s0010.json")).unwrap();
-        // seventeen receipts
-        for i in 0..17 {
+        // sixteen receipts (s-abc123 and fifteen more) are read; a seventeenth is too many
+        for i in 0..15 {
             write(&sites, &format!("s{:04}.json", 100 + i), b"{}");
         }
+        assert_ne!(read_dir(d.path()).map(|v| v.len()), Err("too_many"));
+        write(&sites, "s0115.json", b"{}");
         assert_eq!(read_dir(d.path()).map(|v| v.len()), Err("too_many"));
     }
 
