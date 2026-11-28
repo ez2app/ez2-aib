@@ -1168,6 +1168,9 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     const W = X.GUIDE_W, steps = X.GUIDE_STEPS.start.concat(X.GUIDE_STEPS.hosts), gos = Object.keys(X.GUIDE_GO), whys = Object.keys(W['zh-TW'].why);
     ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => W[l] && steps.every((s) => W[l].step[s]) && gos.every((k) => W[l].go[k]) && whys.every((k) => W[l].why[k]) && W[l].dim && W[l].skip && W[l].again && W[l].hello.length === 2), 'reason: guide_four_langs');
     ok(!/指紋/.test(JSON.stringify(W)) && W['zh-TW'].hello[0] === '可能要 Windows Hello', 'reason: guide_windows_says_hello');
+    // ebab8 11-29 07:37:指引的「檢查連線 / 複製要給 AI 的話 / 登記容器」三顆鈕的點擊不能寫在 if (S.add) { … } 裡(新增夥伴視窗沒開就不會動)
+    { const a1 = ws.indexOf("      if (x.closest('[data-addgo]')) return doAdd();\n    }\n"), a0 = ws.lastIndexOf('\n    if (S.add) {\n', a1), inAdd = a0 > 0 && a1 > a0 ? ws.slice(a0, a1) : null;
+      ok(inAdd !== null && !/data-greach|data-gsfcopy|data-gsfreg/.test(inAdd) && ws.includes("\n    if (x.closest('[data-greach]')) return hrCheck();\n") && ws.includes("\n    if (x.closest('[data-gsfcopy]')) return sfCopy();\n") && ws.includes("\n    if (x.closest('[data-gsfreg]')) return sfReg();\n"), 'reason: guide_buttons_only_when_add_dialog_open'); }
     // 6770f IFACE-host-reach r0 / DESIGN-host-steps r1 B2:「AIB 連得上那台」照 aibd 的 why;「檢查連線」= act host_reach;結果每台一行只寫名稱 + 白話
     lateChecks.push((async () => {
       const FX0 = { checked: { state: 'ok', hosts: [{ name: 'lin-mini', code: 'ok', at: 1795870000, ms: 812 }, { name: 'andymini', code: 'refused', at: 1795870000, ms: 640, gate_code: 'bad_words' }, { name: 'win-a', code: 'no_key', at: 1795870000, ms: 0, missing: 'ssh' }, { name: 'win-b', code: 'unexpected', at: 1795870000, ms: 700, len: 14 }] }, no_hosts: { state: 'no_hosts', hosts: [] }, list_error: { state: 'list_error', hosts: [] }, guide_reach_at: 1795870000, guide_step_done: { id: 'host_reach', done: true, why: 'ok' }, guide_step_not_yet: { id: 'host_reach', done: false, why: 'not_yet', next_act: 'check_reach' } };
@@ -1211,7 +1214,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       // 四語都有這一步自己的字與結果字
       ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => ['not_yet', 'after_add'].every((k) => r.X.GUIDE_W[l].whyStep.host_reach[k]) && ['ok', 'no_key', 'no_ssh', 'no_answer', 'refused', 'unexpected', 'btn', 'busy', 'last', 'none', 'fail'].every((k) => r.X.GUIDE_W[l].reach[k])), 'reason: host_reach_four_langs');
     })());
-    ok(ws.includes("      if (x.closest('[data-greach]')) return hrCheck();"), 'reason: host_reach_click_wired');
+    ok(ws.includes("\n    if (x.closest('[data-greach]')) return hrCheck();\n"), 'reason: host_reach_click_wired');
     ok(ws.includes("    if ((k === 'add_server' || k === 'add_host') && typeof srvOpen === 'function' && srvOpen()) return true;") && ws.includes("      th: (typeof srvHtml === 'function' ? srvHtml() : '') + testHostHtml(),"), 'reason: srv_guide_opens_form');
     // 6770f IFACE-site-first r0 §三:B3 host_handoff / B4 site_first 照 aibd 的 why 寫自己的字;howto 只給複製一句話(頁面不產簽核單、不寫真網域);站網址只在 ok 且形狀對才畫
     lateChecks.push((async () => {
@@ -1276,7 +1279,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => { const T = r.X.GUIDE_W[l]; return ['no_container', 'no_seat', 'source_error'].every((k) => T.whyStep.host_handoff[k]) && ['no_server', 'no_receipt', 'not_registered', 'source_error'].every((k) => T.whyStep.site_first[k]) && ['howto', 'copy', 'copied', 'prompt', 'open', 'winNo', 'reg', 'regBusy'].every((k) => T.site[k]) && T.go.open_host_seat; }), 'reason: site_first_four_langs');
       ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => /SHA256/.test(r.X.GUIDE_W[l].site.prompt)), 'reason: site_first_prompt_asks_sha256'); // 3e53b d1bc N1
     })());
-    ok(ws.includes("      if (x.closest('[data-gsfcopy]')) return sfCopy();") && ws.includes("      if (x.closest('[data-gsfreg]')) return sfReg();"), 'reason: site_first_copy_wired');
+    ok(ws.includes("\n    if (x.closest('[data-gsfcopy]')) return sfCopy();\n") && ws.includes("\n    if (x.closest('[data-gsfreg]')) return sfReg();\n"), 'reason: site_first_copy_wired');
     // 舊 aibd(404 ⇒ null):整塊不出、面板不動、配對頁不加
     c.S.guide = null;
     const panel = '<div class="apsrc">從這台 AIB 讀的</div><button type="button" class="apc on" data-apcat="life">生活</button><button type="button" class="apc" data-apcat="work">工作</button><button type="button" class="apc sub on" data-apsub="life:0">聊天陪伴</button><button type="button" class="apc sub" data-apsub="life:1">分身</button><button type="button" class="apc" data-aprc="design:0">設計</button><button type="button" class="aprh" data-aprow="brand" aria-expanded="false"><span>AI</span></button><button type="button" class="aprh" data-aprow="mode" aria-expanded="false"><span>模式與權限</span></button><button type="button" class="aprh" data-aprow="persona" aria-expanded="false"><span>人格</span></button><button type="button" class="apmh" data-apmine="1">我的 AI 夥伴</button><button type="button" class="go" data-addgo="1">開</button>';

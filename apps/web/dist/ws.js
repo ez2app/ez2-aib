@@ -10325,11 +10325,12 @@
       if (x.closest('[data-addpv]')) { S.add = null; render(); await loadPreviews(); return pvListDlg(); }
       { const t = x.closest('[data-addptab]'); if (t && S.add) return apTab(t.dataset.addptab); }
       { const t = x.closest('[data-soset]'); if (t && S.add) return soSet(t.dataset.soset); }
-      if (x.closest('[data-greach]')) return hrCheck();
-      if (x.closest('[data-gsfcopy]')) return sfCopy();
-      if (x.closest('[data-gsfreg]')) return sfReg();
       if (x.closest('[data-addgo]')) return doAdd();
     }
+    // ebab8 11-29 07:37(真預覽點了沒反應):指引這三顆鈕原本寫在「新增夥伴視窗開著」那一段裡,視窗沒開就不會動;搬出來
+    if (x.closest('[data-greach]')) return hrCheck();
+    if (x.closest('[data-gsfcopy]')) return sfCopy();
+    if (x.closest('[data-gsfreg]')) return sfReg();
     const sd = x.closest('[data-send]'); if (sd) return doSend(sd.dataset.send, sd.dataset.code);
     const cpy = x.closest('[data-copy]'); if (cpy) return doCopy(cpy);
     const dtg = x.closest('[data-drvtog]'); if (dtg) { DRV.open = DRV.open === dtg.dataset.drvtog ? null : dtg.dataset.drvtog; DRV.note = ''; return render(); }

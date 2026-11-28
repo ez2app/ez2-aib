@@ -357,7 +357,7 @@ k 'typeof h.gate_code === '\''string'\'' && /^[a-z_]{1,40}$/.test(h.gate_code) ?
 # HR6 host_reach 的 not_yet 借用導覽那句(6770f IFACE-host-reach r0)
 k '      const why = st === '\''checking'\'' ? '\''檢查中…'\'' : st === '\''unsure'\'' ? gW('\''unsure'\'') : gWhy(s);' '      const why = st === '\''checking'\'' ? '\''檢查中…'\'' : st === '\''unsure'\'' ? gW('\''unsure'\'') : gWord('\''why'\'', s.why);'
 # HR7 檢查連線鈕沒接點擊(6770f IFACE-host-reach r0)
-k '      if (x.closest('\''[data-greach]'\'')) return hrCheck();' '      if (x.closest('\''[data-greach-x]'\'')) return hrCheck();'
+k '    if (x.closest('\''[data-greach]'\'')) return hrCheck();' '    if (x.closest('\''[data-greach-x]'\'')) return hrCheck();'
 # HR8 檢查中鈕沒停用(6770f IFACE-host-reach r0)
 k 'data-greach="1" ${H.busy ? '\''disabled'\'' : '\'''\''}>' 'data-greach="1" >'
 # HR9 檢查完不重讀指引(6770f IFACE-host-reach r0)
@@ -451,7 +451,7 @@ k '/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,6
 # SF4 沒到 ok 也出站網址(6770f IFACE-site-first r0 §三)
 k '    if (s.why === '\''ok'\'' && u) return' '    if (u) return'
 # SF5 複製鈕沒接(6770f IFACE-site-first r0 §三)
-k '      if (x.closest('\''[data-gsfcopy]'\'')) return sfCopy();' '      if (x.closest('\''[data-gsfcopy-x]'\'')) return sfCopy();'
+k '    if (x.closest('\''[data-gsfcopy]'\'')) return sfCopy();' '    if (x.closest('\''[data-gsfcopy-x]'\'')) return sfCopy();'
 # SF6 Windows 不說還不能(6770f IFACE-site-first r0 §三)
 k 's.why === '\''no_seat'\'' && typeof hsWinWait === '\''function'\'' && hsWinWait() ?' 'false ?'
 # SF7 路線直接點進管理主機(6770f IFACE-site-first r0 §三)
@@ -517,7 +517,7 @@ k '${R.err ? `<span class="trm bad">${esc(R.err)}</span>` : '\'''\''}</div></div
 # SR5 取消也報錯(6770f 22:2x site_code / IFACE-site-first §二)
 k 'R.err = rc === '\''finger_cancel'\'' ? '\'''\'' :' 'R.err = rc === '\''x'\'' ? '\'''\'' :'
 # SR6 登記鈕沒接(6770f 22:2x site_code / IFACE-site-first §二)
-k '      if (x.closest('\''[data-gsfreg]'\'')) return sfReg();' '      if (x.closest('\''[data-gsfreg-x]'\'')) return sfReg();'
+k '    if (x.closest('\''[data-gsfreg]'\'')) return sfReg();' '    if (x.closest('\''[data-gsfreg-x]'\'')) return sfReg();'
 # SR7 驗證窗沒字(6770f 22:2x site_code / IFACE-site-first §二)
 k '    site_first_register: (b) => ['\''把測試站 '\''' '    site_first_register_x: (b) => ['\''把測試站 '\'''
 # NYW1 not_yet_windows 沒字(6770f 284d8ea527 夾具 / not_yet_windows)
@@ -913,6 +913,8 @@ k 'reset_lay_t: '\''기본 순서와 펼침 상태로 되돌리기'\'',' 'reset_
 k 'data-lfoldall="1" title="${esc(uiW('\''fold_all_t'\''))}">${esc(uiW('\''fold_all'\''))}</button>' 'data-lfoldall="1" title="全部收合">全收</button>'
 # FB5 事件欄的回預設鈕寫死中文
 k 'data-evreset="1" title="'\'' + esc(uiW('\''reset_lay_t'\'')) + '\''">'\'' + esc(uiW('\''reset_lay'\'')) + '\''</button>'\''' 'data-evreset="1" title="恢復預設順序與展開狀態">回預設</button>'\'''
+# GB1 指引三顆鈕又被寫回「新增夥伴視窗開著」那一段(ebab8 11-29 07:37 真預覽點了沒反應)
+k '      if (x.closest('\''[data-addgo]'\'')) return doAdd();' '      if (x.closest('\''[data-greach]'\'')) return hrCheck(); if (x.closest('\''[data-addgo]'\'')) return doAdd();'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
