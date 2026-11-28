@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# MS1–MS3 Mac first run, the signer (3e53b PLAN-mac-firstrun-c2f0b-1126 r1 f g, r2 h3 h4): the page writes only a native
+# MS1–MS5 Mac first run, the signer (3e53b PLAN-mac-firstrun-c2f0b-1126 r1 f g, r2 h3 h4): the page writes only a native
 # program its maker signed; a Team ID is 10 capitals or digits before it goes into a codesign requirement; the terminal
 # and the page check the same Team IDs. Each knife keeps the code warning-free (RUSTFLAGS -D warnings).
 set -uo pipefail
@@ -15,4 +15,8 @@ kn session_policy_setup.rs '        Kind::Native => signed(name, &real).map_err(
 kn allowlist.rs '    t.len() == 10' '    !t.is_empty()' allowlist::tests::a_team_id_is_ten_capitals_or_digits
 # MS3 codex checked against another team
 kn provider_fetch/maker.rs '("codex", "2DC432GLL2")' '("codex", "Q6L2SF6YDW")' provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id
+# MS4 (BUG-addai-picker B3) grok checked against another team
+kn provider_fetch/maker.rs '("grok", "5Y6N3AJ54S")' '("grok", "Q6L2SF6YDW")' provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id
+# MS5 (BUG-addai-picker B4) agy checked against another team
+kn provider_fetch/maker.rs '("agy", "EQHXZ8M8AV")' '("agy", "Q6L2SF6YDW")' provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id
 exit "$fail"

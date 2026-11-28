@@ -34,14 +34,19 @@ use std::sync::{Arc, Mutex};
 pub const KIND: &str = "session_policy_init";
 /// The owner-check operation (one act, one check: no hold in [`crate::grants`]).
 pub const OP: &str = "session_policy.init";
-/// The only programs looked for; the request cannot name another.
-pub const PROVIDERS: [&str; 2] = ["claude", "codex"];
+/// The only programs looked for; the request cannot name another. grok joined 11-28
+/// (BUG-addai-picker B3: Grok showed 「這台沒設定」 because nothing ever looked for it); copilot
+/// is an npm program and waits for its own design (6770f, ebab8 17:15); agy (Antigravity, Google
+/// LLC EQHXZ8M8AV, codesign checked on 1.5.19 08de5 11-28) joined with its pipe (B4).
+pub const PROVIDERS: [&str; 4] = ["claude", "codex", "grok", "agy"];
 
 /// The name shown for a provider (the page's own table says the same).
 pub fn brand(name: &str) -> Option<&'static str> {
     match name {
         "claude" => Some("Claude"),
         "codex" => Some("Codex"),
+        "grok" => Some("Grok"),
+        "agy" => Some("Antigravity"),
         _ => None,
     }
 }
@@ -598,10 +603,11 @@ pub async fn state(State(st): State<AppState>) -> Response {
         let dirs = search_dirs(&data);
         let found: Vec<Look> = PROVIDERS.iter().map(|n| look(n, &dirs)).collect();
         let found = placed_verified(found, &data, aib_seatopen::measured::this_platform(), false);
-        (file_state(&path), found, path)
+        let (can_add, would_add) = crate::session_policy_add::state_fields(&path, &found);
+        (file_state(&path), found, path, can_add, would_add)
     })
     .await;
-    let Ok((policy, found, path)) = looked else {
+    let Ok((policy, found, path, can_add, would_add)) = looked else {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "look failed");
     };
     let programs: Vec<String> = st
@@ -624,6 +630,9 @@ pub async fn state(State(st): State<AppState>) -> Response {
             "programs": programs,
             "found": rows,
             "can_write": writes_here() && found.iter().any(|l| l.kind == LookKind::Native),
+            // 補登: a file there, and programs a look finds it does not name (aibd decides)
+            "can_add": can_add,
+            "would_add": would_add,
             "policy_path": path.to_string_lossy(),
         })),
     )

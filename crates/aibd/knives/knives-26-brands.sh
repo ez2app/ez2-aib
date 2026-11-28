@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# N-ws-brands knives BR1–BR6 (b4297 11-18; 519d0 22:2x, SPEC-workspace-multiseat §22): GET
+# N-ws-brands knives BR1–BR7 (b4297 11-18; 519d0 22:2x, SPEC-workspace-multiseat §22): GET
 # version lists AIB 2.0's brands only, each with whether it opens on this machine and why not.
 # Each rule, broken, turns its own test red. Run from the repo root.
 set -eo pipefail
@@ -35,3 +35,7 @@ br '    if !aib_seatopen::PIPE_PROVIDERS.contains(&brand) {' \
 bw '    let mut body = version_body(crate::seat_input::dgrs_input_on(), &st.policy());' \
    '    let mut body = version_body(crate::seat_input::dgrs_input_on(), &crate::allowlist::SessionPolicy { programs: vec![], ..(*st.policy()).clone() }); // knife' \
    the_workspace_reads_the_tree_the_host_and_what_aibd_can_do
+# BR7 (BUG-addai-picker B4) agy's login is looked for under another name: a signed-in agy reads as not
+br '            .join("antigravity-oauth-token")' \
+   '            .join("antigravity-oauth-token-knife")' \
+   a_brand_without_a_login_under_the_seat_home_is_not_logged_in

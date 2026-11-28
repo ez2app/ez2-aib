@@ -1,0 +1,607 @@
+//! act `session_policy_add`「補登新找到的 AI」(DESIGN-session-policy-add-08de5-1128 r1; 3e53b
+//! PRE-READ-session-policy-add-3e53b-1128 0/0/1/3): a session policy file that is already there
+//! gets the programs a fresh look finds and it does not name yet, appended at the end of its
+//! `programs`. Nothing already in the file changes: every program, the env, any other key, the
+//! bytes themselves except at the one insertion point.
+//!
+//! - Why: W-10 `session_policy_init` never replaces a file (r3), so a computer set up before
+//!   grok / agy / copilot joined could never open them without the file deleted by hand.
+//! - The request is `type`, and `ticket` on the resend (as init). The owner approves the old
+//!   file's sha256 and the whole merged text together (A); a file that changed in between is not
+//!   written (`policy_changed`). The window lists each program added, with its signer or 「只認
+//!   位置」, and says the ones there stay as they are (B).
+//! - Two checks before any window (L1): the merged text parses as aibd's policy, and with the
+//!   added programs taken off again it is the old file's value, the old bytes being the merged
+//!   text's prefix and suffix around the insertion; either failing is `policy_merge_failed`.
+//! - The write: a temporary file beside it, synced, renamed over, the folder synced (N1); read
+//!   back it must be the approved text and load as aibd loads it at start, else the old bytes go
+//!   back the same way and the policy in force stays the old one.
+//! - A name already in the file is never changed, even when this look finds it elsewhere (N2:
+//!   replacing one entry is another act, still to come).
+//!
+//! Same-user file, as init: the owner check stops the AI on the page from pressing the button,
+//! not a local program from editing the file.
+
+use crate::allowlist::{self, SessionPolicy};
+use crate::api::AppState;
+use crate::session_policy_setup::{
+    look, placed_verified, policy_path, policy_text, search_dirs, writes_here, Look, PROVIDERS,
+};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+/// The page act.
+pub const KIND: &str = "session_policy_add";
+/// The owner-check operation.
+pub const OP: &str = "session_policy.add";
+
+/// Why nothing was written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddRefused {
+    /// No file: the page uses `session_policy_init`.
+    Missing,
+    /// A file aibd does not load: never mended here.
+    Invalid,
+    /// Every program found is in the file already: no window, the page hides the button.
+    NothingNew,
+    /// The merged text failed a check (L1).
+    MergeFailed,
+    /// The file is not the one the owner approved.
+    Changed,
+    WriteFailed,
+    /// This computer's policy is written by `aibd ctl policy init`.
+    NotHere,
+}
+
+impl AddRefused {
+    pub fn code(self) -> &'static str {
+        match self {
+            AddRefused::Missing => "policy_missing",
+            AddRefused::Invalid => "policy_invalid",
+            AddRefused::NothingNew => "policy_nothing_new",
+            AddRefused::MergeFailed => "policy_merge_failed",
+            AddRefused::Changed => "policy_changed",
+            AddRefused::WriteFailed => "policy_write_failed",
+            AddRefused::NotHere => "policy_not_here",
+        }
+    }
+    fn status(self) -> StatusCode {
+        match self {
+            AddRefused::MergeFailed | AddRefused::WriteFailed => StatusCode::INTERNAL_SERVER_ERROR,
+            _ => StatusCode::CONFLICT,
+        }
+    }
+    fn message(self) -> &'static str {
+        match self {
+            AddRefused::Missing => "no session policy file yet; set it up first",
+            AddRefused::Invalid => "the session policy file is not one aibd loads; nothing changed",
+            AddRefused::NothingNew => "every program found is in the policy already",
+            AddRefused::MergeFailed => "the programs could not be added safely; nothing changed",
+            AddRefused::Changed => "the policy file changed; nothing written",
+            AddRefused::WriteFailed => {
+                "the policy could not be written and read back; the old one stays"
+            }
+            AddRefused::NotHere => "this computer's policy is written by `aibd ctl policy init`",
+        }
+    }
+}
+
+fn refused(r: AddRefused) -> Response {
+    (
+        r.status(),
+        Json(
+            json!({"code": r.code(), "reason": r.code(), "message": r.message(),
+                    "request_id": crate::guard::request_id()}),
+        ),
+    )
+        .into_response()
+}
+
+/// Where the root object's `programs` array of `text` closes: the byte index of its `]`, and
+/// whether it holds anything. Strings (and their escapes) are skipped; only a key of the root
+/// object counts. `None` when there is no such array.
+pub fn programs_end(text: &str) -> Option<(usize, bool)> {
+    let b = text.as_bytes();
+    let mut i = 0;
+    let mut depth = 0usize;
+    // the end of a string starting at `b[at] == '"'`: the index after its closing quote
+    let string_end = |at: usize| -> Option<usize> {
+        let mut j = at + 1;
+        while j < b.len() {
+            match b[j] {
+                b'\\' => j += 2,
+                b'"' => return Some(j + 1),
+                _ => j += 1,
+            }
+        }
+        None
+    };
+    let skip_ws = |mut j: usize| {
+        while j < b.len() && b[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        j
+    };
+    while i < b.len() {
+        match b[i] {
+            b'"' => {
+                let end = string_end(i)?;
+                let after = skip_ws(end);
+                if depth == 1 && b.get(after) == Some(&b':') && &text[i..end] == "\"programs\"" {
+                    let open = skip_ws(after + 1);
+                    if b.get(open) != Some(&b'[') {
+                        return None;
+                    }
+                    // the matching `]`, strings skipped
+                    let mut d = 0usize;
+                    let mut j = open;
+                    let mut has = false;
+                    while j < b.len() {
+                        match b[j] {
+                            b'"' => {
+                                has = true;
+                                j = string_end(j)?;
+                                continue;
+                            }
+                            b'[' | b'{' => d += 1,
+                            b']' | b'}' => {
+                                d -= 1;
+                                if d == 0 {
+                                    return Some((j, has));
+                                }
+                            }
+                            c if !c.is_ascii_whitespace() && j != open => has = true,
+                            _ => {}
+                        }
+                        j += 1;
+                    }
+                    return None;
+                }
+                i = end;
+                continue;
+            }
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth = depth.checked_sub(1)?,
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The file's text with `found` (a [`policy_text`]) added: the programs whose name the file
+/// does not have, appended at the end of its `programs`, in the found order. `Ok(None)` when
+/// there is none. Checked (L1) before it is returned.
+pub fn merged(old: &str, found: &str) -> Result<Option<(String, Vec<Value>)>, AddRefused> {
+    let old_v: Value = serde_json::from_str(old).map_err(|_| AddRefused::Invalid)?;
+    let names: Vec<&str> = old_v["programs"]
+        .as_array()
+        .ok_or(AddRefused::Invalid)?
+        .iter()
+        .filter_map(|p| p["name"].as_str())
+        .collect();
+    let found_v: Value = serde_json::from_str(found).map_err(|_| AddRefused::MergeFailed)?;
+    let added: Vec<Value> = found_v["programs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["name"].as_str().is_some_and(|n| !names.contains(&n)))
+        .cloned()
+        .collect();
+    if added.is_empty() {
+        return Ok(None);
+    }
+    let (end, has) = programs_end(old).ok_or(AddRefused::MergeFailed)?;
+    let mut ins = String::new();
+    for (i, p) in added.iter().enumerate() {
+        if has || i > 0 {
+            ins.push(',');
+        }
+        ins.push_str(&p.to_string());
+    }
+    let text = format!("{}{ins}{}", &old[..end], &old[end..]);
+    if !merge_ok(old, &old_v, &text, &added, end) {
+        return Err(AddRefused::MergeFailed);
+    }
+    Ok(Some((text, added)))
+}
+
+/// L1: `text` loads as aibd's policy, is `old` with something put in at `at` only, and with
+/// the `added` programs taken off its end again is the old file's value.
+fn merge_ok(old: &str, old_v: &Value, text: &str, added: &[Value], at: usize) -> bool {
+    if allowlist::parse(text).is_err() {
+        return false;
+    }
+    let tail = &old[at..];
+    if text.len() <= old.len() || !text.starts_with(&old[..at]) || !text.ends_with(tail) {
+        return false;
+    }
+    let Ok(mut v) = serde_json::from_str::<Value>(text) else {
+        return false;
+    };
+    let Some(list) = v["programs"].as_array_mut() else {
+        return false;
+    };
+    let n = added.len();
+    if list.len() < n || list[list.len() - n..] != *added {
+        return false;
+    }
+    list.truncate(list.len() - n);
+    v == *old_v
+}
+
+static SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// `bytes` put in place of `path`'s file: a fresh temporary file beside it (0600 on POSIX; on
+/// Windows the folder's ACL), synced, renamed over the file, then the folder synced (N1).
+pub fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let bad = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, m.to_owned());
+    let parent = path.parent().ok_or_else(|| bad("policy has no parent"))?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| bad("policy has no file name"))?
+        .to_string_lossy();
+    let tmp = parent.join(format!(
+        ".{name}.add.{}.{}.tmp",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = options.open(&tmp).and_then(|mut f| {
+        f.write_all(bytes)?;
+        f.sync_all()
+    });
+    let renamed = written.and_then(|()| std::fs::rename(&tmp, path));
+    if let Err(e) = renamed {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    #[cfg(unix)]
+    std::fs::File::open(parent)?.sync_all()?;
+    Ok(())
+}
+
+/// The approved `text` written over the file that still is `old`, read back the way aibd reads
+/// it at start; otherwise the old bytes are put back and the old policy stays in force.
+pub fn replace_and_load(path: &Path, old: &[u8], text: &str) -> Result<SessionPolicy, AddRefused> {
+    if !path.is_absolute() {
+        return Err(AddRefused::WriteFailed);
+    }
+    if std::fs::read(path).map_err(|_| AddRefused::Changed)? != old {
+        return Err(AddRefused::Changed);
+    }
+    replace_file(path, text.as_bytes()).map_err(|_| AddRefused::WriteFailed)?;
+    let same = std::fs::read(path).is_ok_and(|b| b == text.as_bytes());
+    match (same, allowlist::from_file(path), allowlist::parse(text)) {
+        (true, Ok(_), Ok(p)) => Ok(p),
+        _ => {
+            let _ = replace_file(path, old);
+            Err(AddRefused::WriteFailed)
+        }
+    }
+}
+
+/// The window's object line: each program added with its signer, and that the rest stays.
+pub fn window_words(added: &[Value]) -> String {
+    let each: Vec<String> = added
+        .iter()
+        .map(|p| {
+            let who = p["signer"]
+                .as_str()
+                .map_or_else(|| "只認位置".to_owned(), |t| format!("簽章 Team ID {t}"));
+            format!("加上:{}({who})", p["path"].as_str().unwrap_or(""))
+        })
+        .collect();
+    format!("{};現有的不動", each.join("、"))
+}
+
+/// The file as it is and what a look adds to it (`Missing` / `Invalid` / `NothingNew`
+/// otherwise): `(old bytes, merged text, added programs)`.
+pub fn what_adds(path: &Path, found: &[Look]) -> Result<(Vec<u8>, String, Vec<Value>), AddRefused> {
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(AddRefused::Missing),
+        Err(_) => return Err(AddRefused::Invalid),
+        Ok(_) => {}
+    }
+    let old = std::fs::read(path).map_err(|_| AddRefused::Invalid)?;
+    allowlist::from_file(path).map_err(|_| AddRefused::Invalid)?;
+    let old_text = std::str::from_utf8(&old).map_err(|_| AddRefused::Invalid)?;
+    // env is the file's own: only programs are taken from the look
+    let found_text = policy_text(found, |_| false).ok_or(AddRefused::NothingNew)?;
+    let (text, added) = merged(old_text, &found_text)?.ok_or(AddRefused::NothingNew)?;
+    Ok((old, text, added))
+}
+
+/// `GET /api/v1/session-policy`'s two fields for the 「補登」 button (B): `can_add`, and each
+/// program it would add (`name`, `path`, `signer`); computed by aibd, never by the page.
+pub fn state_fields(path: &Path, found: &[Look]) -> (bool, Value) {
+    match what_adds(path, found) {
+        Ok((_, _, added)) if writes_here() => {
+            let rows: Vec<Value> = added
+                .iter()
+                .map(|p| json!({"name": p["name"], "path": p["path"], "signer": p["signer"]}))
+                .collect();
+            (true, Value::Array(rows))
+        }
+        _ => (false, json!([])),
+    }
+}
+
+/// What the owner approves (A): the old file's sha256 and the whole merged text, together.
+pub fn ask_params(old: &[u8], text: &str) -> Vec<u8> {
+    json!({"old_sha256": crate::brain_note::sha_hex(old), "text": text})
+        .to_string()
+        .into_bytes()
+}
+
+/// act `session_policy_add`: the caller checked it is the built-in page.
+pub async fn add(st: &AppState, body: Value, by: String) -> Response {
+    let bad = |m: &str| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(
+                json!({"code": "policy_bad_request", "reason": "policy_bad_request",
+                        "message": m, "request_id": crate::guard::request_id()}),
+            ),
+        )
+            .into_response()
+    };
+    let Some(o) = body.as_object() else {
+        return bad("body must be an object");
+    };
+    if o.keys().any(|k| k != "type" && k != "ticket") {
+        return bad("only type, and ticket on the resend");
+    }
+    let ticket = match o.get("ticket") {
+        None => None,
+        Some(Value::String(t)) => Some(t.clone()),
+        Some(_) => return bad("ticket is a string"),
+    };
+    if !writes_here() {
+        return refused(AddRefused::NotHere);
+    }
+    let data = crate::registry::data_of(st);
+    let path = policy_path(&data);
+    let p2 = path.clone();
+    let looked = tokio::task::spawn_blocking(move || {
+        let dirs = search_dirs(&data);
+        let found: Vec<Look> = PROVIDERS.iter().map(|n| look(n, &dirs)).collect();
+        let found = placed_verified(found, &data, aib_seatopen::measured::this_platform(), true);
+        what_adds(&p2, &found)
+    })
+    .await;
+    let (old, text, added) = match looked {
+        Ok(Ok(x)) => x,
+        Ok(Err(r)) => return refused(r),
+        Err(_) => return refused(AddRefused::WriteFailed),
+    };
+    // A: the owner approves from which file to which text
+    let ask = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP,
+        resource: window_words(&added),
+        params: ask_params(&old, &text),
+        by,
+    };
+    match ticket {
+        None => return crate::repos::asked(&ask),
+        Some(t) => {
+            if !crate::owner_ok::approved_for(&t, &ask) {
+                return crate::repos::not_approved();
+            }
+        }
+    }
+    let written = tokio::task::spawn_blocking(move || replace_and_load(&path, &old, &text)).await;
+    match written {
+        Ok(Ok(policy)) => {
+            let policy = Arc::new(policy);
+            st.sessions.set_policy(policy.clone());
+            crate::preview::replace_parent_policy(policy.clone());
+            let programs: Vec<String> = policy.programs.iter().map(|p| p.name.clone()).collect();
+            let names: Vec<&str> = added.iter().filter_map(|p| p["name"].as_str()).collect();
+            (
+                StatusCode::OK,
+                Json(
+                    json!({"done": true, "policy": "loaded", "programs": programs,
+                            "added": names}),
+                ),
+            )
+                .into_response()
+        }
+        Ok(Err(r)) => refused(r),
+        Err(_) => refused(AddRefused::WriteFailed),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    const OLD: &str = "{\"programs\": [\n  {\"name\": \"claude\", \"path\": \"/usr/local/bin/claude\"}\n ],\n \"env\": [\"HTTPS_PROXY\", \"ANTHROPIC_API_KEY\"]}\n";
+
+    fn found(names: &[(&str, &str)]) -> String {
+        let programs: Vec<Value> = names
+            .iter()
+            .map(|(n, p)| json!({"name": n, "path": p}))
+            .collect();
+        json!({"programs": programs, "env": ["HOME"]}).to_string()
+    }
+
+    #[test]
+    fn the_programs_array_end_is_found_past_strings_and_nesting() {
+        let (at, has) = programs_end(OLD).unwrap();
+        assert_eq!(&OLD[at..=at], "]");
+        assert!(has);
+        let empty = r#"{"env":[],"programs":[ ]}"#;
+        let (at, has) = programs_end(empty).unwrap();
+        assert_eq!(at, empty.len() - 2);
+        assert!(!has);
+        // a "programs" inside a string or a nested object is not the root's
+        let tricky =
+            r#"{"note":"\"programs\":[x]","x":{"programs":[1]},"programs":[{"name":"a]"}]}"#;
+        let (at, has) = programs_end(tricky).unwrap();
+        assert_eq!(at, tricky.len() - 2, "reason: wrong_programs_array");
+        assert!(has);
+        assert_eq!(programs_end(r#"{"env":[]}"#), None);
+        assert_eq!(programs_end(r#"{"programs":{}}"#), None);
+    }
+
+    /// A (3e53b PRE-READ): only the new names are added, at the end; everything else in the
+    /// file, the hand-added key name in env included, stays byte for byte.
+    #[test]
+    fn only_new_names_are_added_and_the_rest_stays_byte_for_byte() {
+        let f = found(&[
+            ("claude", "/elsewhere/claude"),
+            ("agy", "/opt/homebrew/bin/agy"),
+        ]);
+        let (text, added) = merged(OLD, &f).unwrap().unwrap();
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0]["name"], "agy");
+        let (at, _) = programs_end(OLD).unwrap();
+        assert!(text.starts_with(&OLD[..at]) && text.ends_with(&OLD[at..]));
+        assert_eq!(
+            &text[at..text.len() - (OLD.len() - at)],
+            r#",{"name":"agy","path":"/opt/homebrew/bin/agy"}"#
+        );
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            v["programs"][0]["path"], "/usr/local/bin/claude",
+            "reason: path_changed"
+        );
+        assert_eq!(
+            v["env"],
+            json!(["HTTPS_PROXY", "ANTHROPIC_API_KEY"]),
+            "reason: env_changed"
+        );
+        // nothing new: no text at all
+        assert_eq!(
+            merged(OLD, &found(&[("claude", "/x/claude")])).unwrap(),
+            None
+        );
+        // into an empty list: no leading comma
+        let (t, _) = merged(r#"{"programs":[],"env":[]}"#, &found(&[("agy", "/a")]))
+            .unwrap()
+            .unwrap();
+        assert_eq!(t, r#"{"programs":[{"name":"agy","path":"/a"}],"env":[]}"#);
+    }
+
+    /// L1: a merge that would land anywhere but the root's programs is refused.
+    #[test]
+    fn a_merge_that_does_not_come_back_to_the_old_file_is_refused() {
+        let old_v: Value = serde_json::from_str(OLD).unwrap();
+        let added = vec![json!({"name": "agy", "path": "/a"})];
+        let (at, _) = programs_end(OLD).unwrap();
+        let good = format!("{},{}{}", &OLD[..at], added[0], &OLD[at..]);
+        assert!(merge_ok(OLD, &old_v, &good, &added, at));
+        // one place off: inside the last program object
+        let off = format!("{},\"x\":1{}", &OLD[..at - 3], &OLD[at - 3..]);
+        assert!(
+            !merge_ok(OLD, &old_v, &off, &added, at - 3),
+            "reason: off_by_one_taken"
+        );
+        // something else changed too
+        let also = good.replace("HTTPS_PROXY", "HTTPS_PROXX");
+        assert!(!merge_ok(OLD, &old_v, &also, &added, at));
+        // a second root "programs" key: the first is where it would go, the second is what
+        // a reader keeps; refused either way
+        let dup = r#"{"programs":[],"programs":[{"name":"claude","path":"/c"}]}"#;
+        assert_eq!(
+            merged(dup, &found(&[("agy", "/a")])).err(),
+            Some(AddRefused::MergeFailed)
+        );
+    }
+
+    /// A: an approval of one old file is not one of another, nor of another text.
+    #[test]
+    fn the_approval_binds_the_old_file_and_the_text() {
+        let a = ask_params(OLD.as_bytes(), "T");
+        assert_ne!(a, ask_params(b"other", "T"), "reason: old_not_bound");
+        assert_ne!(a, ask_params(OLD.as_bytes(), "U"), "reason: text_not_bound");
+        let v: Value = serde_json::from_slice(&a).unwrap();
+        assert_eq!(v["old_sha256"].as_str().unwrap().len(), 64);
+    }
+
+    #[test]
+    fn the_window_lists_each_added_program_and_says_the_rest_stays() {
+        let w = window_words(&[
+            json!({"name": "agy", "path": "/opt/homebrew/bin/agy", "signer": "EQHXZ8M8AV"}),
+            json!({"name": "copilot", "path": "/x/npm-loader.js"}),
+        ]);
+        assert_eq!(
+            w,
+            "加上:/opt/homebrew/bin/agy(簽章 Team ID EQHXZ8M8AV)、加上:/x/npm-loader.js(只認位置);現有的不動"
+        );
+    }
+
+    #[cfg(unix)]
+    fn policy_file(d: &Path, text: &str) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let p = d.join("session-policy.json");
+        std::fs::write(&p, text).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+        p
+    }
+
+    /// A file changed after the approval is not written; a written one is read back as aibd
+    /// reads it; a text aibd would not load puts the old bytes back.
+    #[cfg(unix)]
+    #[test]
+    fn the_write_takes_only_the_approved_file_and_puts_the_old_one_back() {
+        let d = tempfile::tempdir().unwrap();
+        let p = policy_file(d.path(), OLD);
+        let (text, _) = merged(OLD, &found(&[("agy", "/opt/homebrew/bin/agy")]))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            replace_and_load(&p, b"{\"other\":1}", &text).err(),
+            Some(AddRefused::Changed),
+            "reason: changed_file_written"
+        );
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), OLD);
+        let pol = replace_and_load(&p, OLD.as_bytes(), &text).unwrap();
+        assert!(pol.programs.iter().any(|x| x.name == "agy"));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), text);
+        let left: Vec<_> = std::fs::read_dir(d.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "reason: temporary_left");
+        // a text aibd does not load: the old bytes are back
+        let p2 = policy_file(d.path(), OLD);
+        assert_eq!(
+            replace_and_load(&p2, OLD.as_bytes(), "{not json").err(),
+            Some(AddRefused::WriteFailed)
+        );
+        assert_eq!(
+            std::fs::read_to_string(&p2).unwrap(),
+            OLD,
+            "reason: old_not_put_back"
+        );
+    }
+
+    /// The button's fields: no file, or nothing new, is no button.
+    #[cfg(unix)]
+    #[test]
+    fn no_file_or_nothing_new_is_no_button() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("session-policy.json");
+        assert_eq!(what_adds(&p, &[]).err(), Some(AddRefused::Missing));
+        let p = policy_file(d.path(), OLD);
+        assert_eq!(what_adds(&p, &[]).err(), Some(AddRefused::NothingNew));
+        assert_eq!(state_fields(&p, &[]), (false, json!([])));
+    }
+}

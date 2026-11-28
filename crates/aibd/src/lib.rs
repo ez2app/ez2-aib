@@ -4,6 +4,7 @@
 //! every request; accept the startup token only as `Authorization: Bearer`;
 //! reject tokens in URLs; send no CORS headers; never log headers or queries.
 
+pub mod agy_wire;
 pub mod alive;
 pub mod allowlist;
 pub mod api;
@@ -151,6 +152,7 @@ pub mod send_back;
 pub mod sent_trail;
 pub mod server;
 pub mod session_output;
+pub mod session_policy_add;
 pub mod session_policy_setup;
 pub mod sessions;
 pub mod skills_page;

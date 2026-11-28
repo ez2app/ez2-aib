@@ -54,3 +54,7 @@ wl '    let same = std::fs::read(path).is_ok_and(|b| b == text.as_bytes());' \
 wl '    if let Err(e) = removed {' \
    '    if let Err(e) = removed { return Err(e); } if let Err(e) = std::io::Result::<()>::Ok(()) {' \
    a_temporary_file_held_by_someone_else_is_no_failure
+# W10-grok (BUG-addai-picker B3) grok is never looked for: the page keeps saying 「這台沒設定」
+wi 'pub const PROVIDERS: [&str; 4] = ["claude", "codex", "grok", "agy"];' 'pub const PROVIDERS: [&str; 3] = ["claude", "codex", "agy"]; // knife' the_page_writes_the_policy_once_after_a_fresh_owner_check
+# W10-agy (BUG-addai-picker B4) agy is never looked for: the fifth brand stays 「這台沒設定」
+wi 'pub const PROVIDERS: [&str; 4] = ["claude", "codex", "grok", "agy"];' 'pub const PROVIDERS: [&str; 3] = ["claude", "codex", "grok"]; // knife' the_page_writes_the_policy_once_after_a_fresh_owner_check
