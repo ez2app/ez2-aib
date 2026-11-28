@@ -238,7 +238,7 @@ impl Card {
             ),
         );
         let tree8: Option<String> = m.tree.as_ref().map(|t| t.chars().take(8).collect());
-        json!({
+        let mut card = json!({
             "kind": self.kind.word(),
             "id": self.id,
             "name": self.id,
@@ -255,8 +255,31 @@ impl Card {
             },
             "original": {"summary": self.original_summary},
             "refused": refused,
-        })
+        });
+        // a name off the list is not said at all (the page draws the first letter)
+        if let Some(i) = &self.info.icon {
+            card["icon"] = json!(i);
+        }
+        card
     }
+}
+
+/// AIB's own icons (DECISION-itemcard-council-ebab8-1128 §十一; the page draws each as its own
+/// inline SVG, fc7f9 holds the same list). Nothing is downloaded and no maker's SVG or picture
+/// is taken: an item only names one of these.
+pub const ICONS: &[&str] = &[
+    "chart", "broom", "thermo", "key", "book", "code", "globe", "brush", "shield", "bolt",
+    "folder", "terminal", "chat", "search", "image", "music", "clock", "calendar", "mail", "cloud",
+    "lock", "gear", "star", "puzzle",
+];
+
+/// The icon an item names, when it is one of [`ICONS`]; anything else (another name, not a
+/// string, a path, a URL, SVG text) is left out, not refused: the card is still shown.
+pub fn icon_of(o: &Map<String, Value>) -> Option<String> {
+    o.get("icon")
+        .and_then(Value::as_str)
+        .filter(|w| ICONS.contains(w))
+        .map(str::to_owned)
 }
 
 /// A plugin's card, from its file as [`crate::parse`] read it.
@@ -341,6 +364,9 @@ pub fn of_skill(
                 }
                 "updated" => {
                     o.insert("updated".into(), v);
+                }
+                "icon" => {
+                    o.insert("icon".into(), v);
                 }
                 "platforms" => {
                     let words: Vec<Value> =
@@ -556,5 +582,39 @@ mod tests {
             "\"version\":\"2.0\",\"version\":\"3\""
         ))
         .is_err());
+    }
+
+    /// DECISION-itemcard §十一: only a name on AIB's own list is said; any other name, a path, a
+    /// URL, SVG text or a non-string is left out and the card is still read.
+    #[test]
+    fn an_icon_is_only_one_of_aibs_own() {
+        assert_eq!(ICONS.len(), 24);
+        let mut seen = ICONS.to_vec();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), ICONS.len(), "reason: icon_twice");
+        let of = |v: Value| {
+            let mut o = Map::new();
+            o.insert("icon".into(), v);
+            icon_of(&o)
+        };
+        assert_eq!(of(json!("broom")).as_deref(), Some("broom"));
+        for bad in [
+            json!("Broom"),
+            json!("made-up"),
+            json!("https://example.com/i.png"),
+            json!("<svg onload=x>"),
+            json!("../broom"),
+            json!(["broom"]),
+            json!(1),
+        ] {
+            assert_eq!(of(bad.clone()), None, "reason: taken {bad}");
+        }
+        let c = of_skill("s", "d", None, &meta(&[("icon", "book")])).unwrap();
+        let j = c.to_json("zh-TW", &Measured::of_file(Source::Local), None);
+        assert_eq!(j["icon"], "book");
+        let c = of_skill("s", "d", None, &meta(&[("icon", "nope")])).unwrap();
+        let j = c.to_json("zh-TW", &Measured::of_file(Source::Local), None);
+        assert!(j.get("icon").is_none(), "reason: off_list_icon_said");
     }
 }

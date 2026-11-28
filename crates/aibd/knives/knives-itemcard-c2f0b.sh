@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# IC1–IC8, SV1–SV8, E1–E6 統一資訊卡片 1+2 + Skill 版本歷史 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
+# IC1–IC8, SV1–SV8, E1–E8 統一資訊卡片 1+2 + Skill 版本歷史 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
 # GS1–GS3): a SKILL.md front matter takes only name / description / license / metadata, a pasted text
 # too, a refused skill is not turned on and the list says why; the card's words are shown text and fall
 # back user → en → the thing's own; hidden characters (M6) and a description over 1024 (GS37) are refused;
@@ -63,4 +63,10 @@ oo '    (crate::skills_page::OP_SAVE, Idle::Checked),' '    // knife: skill.save
 sk '        "from_v": from_v, "to_v": to_v, "v": to_v.or(from_v), "shown": shown})' '        "from_v": Value::Null, "to_v": to_v, "v": to_v.or(from_v), "shown": shown})' a_version_ask_says_its_numbers_and_the_list_what_goes_next
 # E6 (fc7f9 r1 drop_next) the newest is named as the one dropped next
 sv '    i.versions.iter().map(|x| x.v).find(|v| Some(*v) != keep)' '    i.versions.iter().map(|x| x.v).rev().find(|v| Some(*v) != keep)' the_oldest_goes_but_never_the_last_confirmed_and_numbers_only_go_up
+# E7 (§十一) an icon off AIB's own list is said
+ck '        .filter(|w| ICONS.contains(w))' '        .filter(|w| !w.is_empty())' an_icon_is_only_one_of_aibs_own
+# E8 (§十一) the built-in perf-thermal names no icon
+pg() { python3 -I scripts/knife.py crates/aibd/src/plugins_page.rs "$1" "$2" --expect-fail "plugins_page::tests::$3" \
+        -- cargo test -p aibd --locked --lib "plugins_page::tests::$3" || fail=1; }
+pg '        "icon":"thermo"}"#,' '        "icon":"thermometer"}"#,' every_builtin_plugin_reads
 exit "$fail"
