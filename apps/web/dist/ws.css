@@ -544,8 +544,9 @@ progress.usep::-moz-progress-bar{background:var(--green)}
 .ecls.heat .hhint + .evctl{margin-left:4px}
 .evcb{font:inherit;font-size:11px;line-height:1;padding:2px 5px;border:1px solid var(--line);border-radius:5px;background:transparent;color:var(--mute);cursor:pointer}
 .evcb:hover{color:var(--text);border-color:var(--gold2)}
-.evdrag{display:inline-flex;align-items:center;padding:1px 4px;font-size:12px;line-height:1;color:var(--mute);cursor:grab;user-select:none;letter-spacing:-1px;border-radius:4px}
-.evdrag:hover{color:var(--text);background:var(--panel2)}
+.evdrag{display:inline-flex;align-items:center;justify-content:center;padding:3px 4px;color:var(--mute);cursor:grab;user-select:none;border-radius:4px}
+.evdrag::before{content:"";display:block;width:8px;height:12px;background-image:radial-gradient(circle,currentColor 1.1px,transparent 1.3px);background-size:4px 4px}
+.evdrag:hover,.layhdl:hover .evdrag,.arrow:hover .evdrag.argrip{color:var(--text);background:var(--panel2)}
 .evdrag:active{cursor:grabbing}
 [data-evblk].evdragging,[data-lblk].evdragging,[data-fblk].evdragging{opacity:.45}
 [data-evblk].evdrop,[data-lblk].evdrop,[data-fblk].evdrop{outline:2px dashed var(--gold);outline-offset:2px}
@@ -1488,10 +1489,10 @@ label.rvr{cursor:pointer}
 .drvsw{color:var(--dim);font-size:11px;margin-left:4px;white-space:nowrap}
 
 /* 「等你驗證」卡(fpbatch 頁面稿 r2 第 ①;Andy 11-23 02:0x 看過 verify-card 示意回 ok):每個要本人驗證的動作都用這一張。
-   掛在 body(或開著的 dialog)右上角;倒數圈 金 → 剩 30 秒橘 → 剩 10 秒紅;通過綠、取消 / 逾時紅 */
-.fpcbox{position:fixed;top:14px;right:14px;width:min(460px,calc(100vw - 28px));z-index:2147483000}
+   掛在 body(或開著的 dialog)下方置中;倒數圈 金 → 剩 30 秒橘 → 剩 10 秒紅;通過綠、取消 / 逾時紅 */
+.fpcbox{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);width:min(460px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow-y:auto;z-index:2147483000}
 .fpc{display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;align-items:center;border:1px solid var(--gold);border-radius:14px;padding:14px 14px 18px;background:var(--panel2);color:var(--text);box-shadow:0 10px 30px rgba(0,0,0,.45);animation:fpdrop .32s cubic-bezier(.2,.8,.2,1) both;font-size:13px;line-height:1.55}
-@keyframes fpdrop{from{transform:translateY(-6px);opacity:.3}to{transform:none;opacity:1}}
+@keyframes fpdrop{from{transform:translateY(10px);opacity:.3}to{transform:none;opacity:1}}
 .fpc .fpl{position:relative;width:64px;height:64px;display:grid;place-items:center}
 .fpc .ring{position:absolute;inset:0;transform:rotate(-90deg)}
 .fpc .ring circle{fill:none;stroke-width:3.5}

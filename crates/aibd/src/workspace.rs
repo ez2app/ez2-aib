@@ -154,6 +154,53 @@ pub fn copilot_users(path: &std::path::Path) -> bool {
 /// there? Its attributes only are asked (no `-g` / `-w`: the secret is never read) and the
 /// answer is dropped. Elsewhere: no (not tried there).
 pub fn copilot_token_stored(service: &str) -> bool {
+    kept_yes(
+        &TOKEN_SEEN,
+        service,
+        std::time::Instant::now(),
+        TOKEN_TTL,
+        || token_asked(service),
+    )
+}
+
+/// How long a stored copilot token is taken as there without asking the keychain again
+/// (DECISION-guide-nonblocking §六: `/version` asked `security` on every read). Only a yes is
+/// kept: a login just made is seen on the next read.
+pub const TOKEN_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
+type KeptYes = std::sync::Mutex<Option<HashMap<String, std::time::Instant>>>;
+static TOKEN_SEEN: KeptYes = std::sync::Mutex::new(None);
+
+/// `ask` for `key`, unless it said yes less than `ttl` before `now`; a no is never kept.
+fn kept_yes(
+    seen: &KeptYes,
+    key: &str,
+    now: std::time::Instant,
+    ttl: std::time::Duration,
+    ask: impl FnOnce() -> bool,
+) -> bool {
+    let fresh = seen
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(key).copied())
+        .is_some_and(|at| now.saturating_duration_since(at) < ttl);
+    if fresh {
+        return true;
+    }
+    let yes = ask();
+    let mut g = seen.lock().unwrap_or_else(|e| e.into_inner());
+    let m = g.get_or_insert_with(HashMap::new);
+    if yes {
+        m.insert(key.to_owned(), now);
+    } else {
+        m.remove(key);
+    }
+    yes
+}
+
+/// The keychain asked, every time: is a generic password of `service` there?
+fn token_asked(service: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
         let mut c = std::process::Command::new("/usr/bin/security");
@@ -184,7 +231,12 @@ pub fn login_now(brand: &str) -> bool {
     let codex_home = std::env::var("CODEX_HOME")
         .ok()
         .map(std::path::PathBuf::from);
-    seat_login_home().is_some_and(|h| logged_in(brand, &h, codex_home.as_deref()))
+    let yes = seat_login_home().is_some_and(|h| logged_in(brand, &h, codex_home.as_deref()));
+    // the guide reads claude's login: a change of it is journalled (guide.changed, §七 4)
+    if brand == "claude" {
+        crate::guide::noticed("login", if yes { "logged_in" } else { "logged_out" });
+    }
+    yes
 }
 
 pub fn version_body(dgrs_input: bool, policy: &crate::allowlist::SessionPolicy) -> Value {
@@ -320,7 +372,13 @@ pub fn version_body_with(
 }
 
 pub async fn version(State(st): State<AppState>) -> Response {
-    let mut body = version_body(crate::seat_input::dgrs_input_on(), &st.policy());
+    // the login looks read files and may ask the keychain: off the runtime (§六)
+    let dgrs = crate::seat_input::dgrs_input_on();
+    let policy = st.policy();
+    let mut body = match tokio::task::spawn_blocking(move || version_body(dgrs, &policy)).await {
+        Ok(b) => b,
+        Err(_) => version_body_with(dgrs, &st.policy(), &|_| false),
+    };
     // N-web-worktree: the registered repos a dgrs seat may be opened with, names only
     let p = st.sessions.private_dir();
     body["repos"] = Value::Array(crate::repos::names(p.parent().unwrap_or(p)));
@@ -1703,6 +1761,39 @@ mod tests {
                 .get("login_home")
                 .is_none(),
             "reason: open_row_noted"
+        );
+    }
+
+    /// §六: a stored copilot token is asked of the keychain once a minute, a missing one on
+    /// every read (a login just made is seen at once)
+    #[test]
+    fn a_stored_token_is_asked_once_a_minute_and_a_missing_one_every_time() {
+        static SEEN: KeptYes = std::sync::Mutex::new(None);
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let ask = |yes: bool| {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            yes
+        };
+        let count = || n.load(std::sync::atomic::Ordering::SeqCst);
+        let t0 = std::time::Instant::now();
+        assert!(!kept_yes(&SEEN, "s", t0, TOKEN_TTL, || ask(false)));
+        assert!(!kept_yes(&SEEN, "s", t0, TOKEN_TTL, || ask(false)));
+        assert_eq!(count(), 2, "reason: a_missing_token_was_kept");
+        assert!(kept_yes(&SEEN, "s", t0, TOKEN_TTL, || ask(true)));
+        assert!(kept_yes(&SEEN, "s", t0, TOKEN_TTL, || ask(false)));
+        assert_eq!(count(), 3, "reason: keychain_asked_on_every_read");
+        assert!(!kept_yes(&SEEN, "s", t0 + TOKEN_TTL, TOKEN_TTL, || ask(
+            false
+        )));
+        assert_eq!(count(), 4, "reason: kept_past_a_minute");
+        assert!(!kept_yes(&SEEN, "s", t0, TOKEN_TTL, || ask(false)));
+        assert_eq!(count(), 5, "reason: a_no_did_not_drop_the_yes");
+        // /version reads it off the runtime
+        let src = include_str!("workspace.rs").replace("\r\n", "\n");
+        let code = src.split("\nmod tests {").next().unwrap();
+        assert!(
+            code.contains("tokio::task::spawn_blocking(move || version_body(dgrs, &policy))"),
+            "reason: version_on_the_runtime"
         );
     }
 }

@@ -115,6 +115,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::merge_acts::MERGE_UNDO,
     crate::session_policy_setup::KIND,
     crate::guide::DONE_ACT,
+    crate::guide::HIDE_ACT,
     crate::gh_token::SET,
     crate::seats::PAGE_OPEN,
     RESTART,
@@ -626,6 +627,8 @@ pub async fn act(
         // 6770f IFACE-guide r3: the new-user guide's one record; no owner check (it opens
         // nothing and nothing reads it)
         Some(crate::guide::DONE_ACT) => return crate::guide::done_act(&st, body).await,
+        // §三 Q5: "don't remind me again", a preference; no owner check, no fingerprint
+        Some(crate::guide::HIDE_ACT) => return crate::guide::hide_act(&st, body).await,
         Some(
             crate::merge_acts::MERGE_FIND
             | crate::merge_acts::MERGE_PREVIEW

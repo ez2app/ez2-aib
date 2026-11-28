@@ -506,6 +506,8 @@ pub async fn run(
     }
     // 6770f IFACE-guide r3: someone who used AIB before the guide is not walked through it
     crate::guide::at_start(state.clone());
+    // guide.changed (§七 4): a change of a fact the guide reads is journalled
+    crate::guide::install(state.store.clone());
     let app = api::router(state, guard_cfg);
     tracing::info!(%addr, "aibd listening");
     on_started(Started {

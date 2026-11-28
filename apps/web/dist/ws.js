@@ -640,8 +640,8 @@
     ord.splice(fi, 1); ord.splice(ti, 0, fromId);
     saveFn(); render();
   }
-  const lBlkCtrl = (id) => `<span class="evctl"><button type="button" class="evcb" data-lfold="${esc(id)}" title="${lFold(id) ? '展開' : '收合'}">${lFold(id) ? '▾' : '▴'}</button><span class="evdrag" draggable="true" data-ldrag="${esc(id)}" title="拖曳調整順序">⋮⋮</span></span>`;
-  const fBlkCtrl = (id) => `<span class="evctl"><button type="button" class="evcb" data-ffold="${esc(id)}" title="${fFold(id) ? '展開' : '收合'}">${fFold(id) ? '▾' : '▴'}</button><span class="evdrag" draggable="true" data-fdrag="${esc(id)}" title="拖曳調整順序">⋮⋮</span></span>`;
+  const lBlkCtrl = (id) => `<span class="evctl"><button type="button" class="evcb" data-lfold="${esc(id)}" title="${lFold(id) ? '展開' : '收合'}">${lFold(id) ? '▾' : '▴'}</button><span class="evdrag" draggable="true" data-ldrag="${esc(id)}" title="拖曳調整順序" aria-label="拖曳調整順序"></span></span>`;
+  const fBlkCtrl = (id) => `<span class="evctl"><button type="button" class="evcb" data-ffold="${esc(id)}" title="${fFold(id) ? '展開' : '收合'}">${fFold(id) ? '▾' : '▴'}</button><span class="evdrag" draggable="true" data-fdrag="${esc(id)}" title="拖曳調整順序" aria-label="拖曳調整順序"></span></span>`;
   // 從根到這一項(含)的每一層;樹只展開這條路(工作台瘦身 MOCK-slim 第 4 點)
   function treePath(id) { const o = new Set(); for (let n = S.tree && S.tree.get(id), k = 0; n && k < 64; n = n.parent ? S.tree.get(n.parent) : null, k++) o.add(n.id); return o; }
   function treeHtml() {
@@ -1552,7 +1552,7 @@
       if (a.method !== 'api_key' && RELOG_NAME[pv] && arHas('provider_relogin')) b.push(`<button type="button" class="k" data-arrelog="${esc(key)}"${S.relog && !S.relog.done ? ' disabled' : busy}>重綁</button>`);
       if (!a.first && arHas('acct_remove')) b.push(A.del === key ? `<span class="skdel">確定刪除?這組的登入${a.method === 'api_key' ? '與金鑰' : ''}會真的刪掉,不能救回</span><button type="button" class="k n" data-ardelok="${esc(key)}"${busy}>確定刪除</button><button type="button" class="k" data-ardel="">取消</button>` : `<button type="button" class="k" data-ardel="${esc(key)}"${busy}>刪除</button>`);
       const use = (Number(a.seats_using) > 0 ? ` · ${Number(a.seats_using)} 席在用` : '') + (a.guard === 'differs' ? ' · 主設定改過,下次開席前會自動重連一次帳號夾' : a.guard === 'missing' ? ' · 守門設定缺了,下次開席前會自動補連' : '');
-      return `<div class="arrow" draggable="${arHas('acct_order') && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"><span class="argrip" aria-hidden="true">⋮⋮</span><span class="arn">${i + 1}</span><span class="hd ${dot}"></span><span class="arl"><b>${esc(a.label || (a.first ? '原本的登入' : a.id))}</b><i class="aw">${esc(how)}${a.first ? ' · 這台原本的登入' : ''} · ${esc(st)}${esc(use)}</i></span><span class="arq">${arSlot(a, '5h', nowS)}${arSlot(a, '7d', nowS)}</span><span class="skb">${b.join('')}</span></div>`;
+      return `<div class="arrow" draggable="${arHas('acct_order') && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"><span class="evdrag argrip" aria-hidden="true"></span><span class="arn">${i + 1}</span><span class="hd ${dot}"></span><span class="arl"><b>${esc(a.label || (a.first ? '原本的登入' : a.id))}</b><i class="aw">${esc(how)}${a.first ? ' · 這台原本的登入' : ''} · ${esc(st)}${esc(use)}</i></span><span class="arq">${arSlot(a, '5h', nowS)}${arSlot(a, '7d', nowS)}</span><span class="skb">${b.join('')}</span></div>`;
     }).join('');
     const full = P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
     const lrAt = P && P.last_relay ? (typeof P.last_relay.at === 'number' ? P.last_relay.at : Date.parse(P.last_relay.at) / 1000) : NaN; // f163c L1:6770f 送 unix 秒(同 earliest_reset);字串也收
@@ -1880,7 +1880,8 @@
     render();
   }
   async function optEmptyTrash() {
-    const O = S.opt; if (!O || O.busy || hasAct('clean_empty') !== true) return;
+    const O = S.opt, trashN = Number(O && O.trash && O.trash.items) || 0;
+    if (!O || O.busy || hasAct('clean_empty') !== true || trashN <= 0) return;
     O.busy = true; O.err = ''; O.msg = ''; render();
     try {
       const res = await fingerAct('clean_empty', {}, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
@@ -1922,8 +1923,9 @@
       if (O.winUnmeasured) h += '<div class="thm">Windows 目前僅量測 npm 快取路徑</div>';
     }
     if (O.msg) h += `<div class="thm">${esc(O.msg)}</div>`;
-    const canEmpty = hasAct('clean_empty') === true;
-    const trashBtn = O.kind === 'clean' && canEmpty ? `<button type="button" class="k sm2" data-opttrash="1" ${O.busy ? 'disabled' : ''}>立刻清空垃圾桶</button>` : '';
+    const canEmpty = hasAct('clean_empty') === true, trashN = Number(O.trash && O.trash.items) || 0;
+    const trashMsg = O.trash == null ? '沒掃到，再掃一次' : '垃圾桶是空的';
+    const trashBtn = O.kind === 'clean' && canEmpty ? (trashN > 0 ? `<button type="button" class="k sm2" data-opttrash="1" ${O.busy ? 'disabled' : ''}>立刻清空垃圾桶</button>` : `<span class="hv">${trashMsg}</span>`) : '';
     h += `<div class="optfoot"><button type="button" class="k sm2" data-optclose="1">取消</button>${trashBtn}<button type="button" class="k g sm2" data-optapply="1" ${O.busy || !picked.length ? 'disabled' : ''}>${O.busy ? '確認中…' : '確認'}</button></div></div>`;
     return h;
   }
@@ -2919,7 +2921,7 @@
   }
   function evBlkCtrl(id, noFold) {
     const f = evFold(id);
-    return `<span class="evctl">${noFold ? '' : `<button type="button" class="evcb" data-evfold="${esc(id)}" title="${f ? '展開' : '收合'}">${f ? '▾' : '▴'}</button>`}<span class="evdrag" draggable="true" data-evdrag="${esc(id)}" title="拖曳調整順序">⋮⋮</span></span>`;
+    return `<span class="evctl">${noFold ? '' : `<button type="button" class="evcb" data-evfold="${esc(id)}" title="${f ? '展開' : '收合'}">${f ? '▾' : '▴'}</button>`}<span class="evdrag" draggable="true" data-evdrag="${esc(id)}" title="拖曳調整順序" aria-label="拖曳調整順序"></span></span>`;
   }
   function evBox(k, G, solo) {
     const n = evCount(k, G);
@@ -6311,7 +6313,7 @@
     const rows = o.lines.filter((x) => x[1]).map(([k, v, up]) => `<span class="k">${esc(k)}</span><span${up ? ' class="up"' : ''}>${esc(v)}</span>`).join('');
     const foot = o.st === 'ok' ? '<div class="fph">已執行。</div>'
       : o.st === 'no' ? `<div class="fph">${esc(o.why || '取消或逾時')} = 不執行,什麼都沒改。要做再按一次。</div><div class="fpa"><button type="button" class="k" data-fpcok="1">好</button></div>`
-      : `<div class="fph">${(typeof fpWin === 'function' && fpWin()) ? '請在這台電腦跳出的 <b>Windows Hello</b> 視窗確認(輸入 PIN 就可以)。' : '請在這台電腦跳出的<b>系統視窗</b>按指紋;沒有指紋就輸入電腦登入密碼。'}視窗可能在其他視窗後面。</div><div class="fpcode">對照碼 <b data-fpcode>${o.code ? esc(o.code) : o.codeWait ? '…' : '算不出來'}</b></div><div class="fph dim">${o.code || o.codeWait ? '系統視窗上的<b>對照碼</b>跟這張卡一樣才按;動作、對象以系統視窗為準。對照碼不一樣就按取消。' : '這台算不出對照碼:動作、對象以系統視窗為準,看不懂就按取消。'}</div><div class="fpa"><button type="button" class="k" data-fpcx="1">取消這次</button></div>`;
+      : `<div class="fph">${(typeof fpWin === 'function' && fpWin()) ? '請在這台電腦跳出的 <b>Windows Hello</b> 視窗確認(輸入 PIN 就可以)。' : '請在這台電腦跳出的<b>系統視窗</b>按指紋;沒有指紋就輸入電腦登入密碼。'}視窗可能在其他視窗後面。</div><div class="fpcode">對照碼 <b data-fpcode>${o.code ? esc(o.code) : o.codeWait ? '…' : '算不出來'}</b></div><div class="fph dim">${o.code || o.codeWait ? '系統視窗上的<b>對照碼</b>跟這張卡一樣才按;動作、對象以系統視窗為準（以系統框為準）。對照碼不一樣就按取消。' : '這台算不出對照碼:動作、對象以系統視窗為準（以系統框為準）,看不懂就按取消。'}</div><div class="fpa"><button type="button" class="k" data-fpcx="1">取消這次</button></div>`;
     return `<div class="fpc ${o.st} ${!o.st && left <= 30 ? 'late' : ''} ${!o.st && left <= 10 ? 'urg' : ''}" role="status" aria-live="polite"><div class="fpl"><svg viewBox="0 0 56 56" class="ring" aria-hidden="true"><circle cx="28" cy="28" r="25" class="bg"/><circle cx="28" cy="28" r="25" class="fg" data-sty="stroke-dashoffset:${off.toFixed(1)}"/></svg><span class="fpi">${icon}</span>${o.st ? '' : `<span class="sec">還有 ${left} 秒</span>`}</div><div class="fpm"><b>${head}${esc(o.what)}</b>${rows ? `<div class="fpt">${rows}</div>` : ''}${foot}</div></div>`;
   }
   function fpcPaint() {
@@ -6336,6 +6338,7 @@
     const sec = box.querySelector('.sec'), fg = box.querySelector('.ring .fg');
     if (box.dataset.k === k && sec && fg) { sec.textContent = '還有 ' + left + ' 秒'; fg.style.strokeDashoffset = (FP_C * (1 - left / o.total)).toFixed(1); return; }
     box.dataset.k = k; box.innerHTML = fpcHtml(o);
+    const wEl = box.querySelector('.fpm > b'); if (wEl) wEl.textContent = (o.st === 'ok' ? '✓ 已驗證:' : o.st === 'no' ? '沒有執行:' : '等你驗證:') + String(o.what || '');
   }
   // AP26 W-7(c2f0b PAGE-WORDS-ap26-c2f0b-1125 r0 §2;ebab8 16:14,Andy:Windows 與沒有生物辨識的方案先上):aibd 回的碼 → 頁面那一句。
   // 頁面只照碼選字,不顯示請求或回應裡帶的任何字(唯一例外:解鎖時間只收 HH:MM:SS 形狀)。碼不存在就不會出現。
@@ -8238,7 +8241,7 @@
         : id === 'host' ? `<div class="box host${lFold('host') ? ' fold' : ''}" data-lblk="host">${funcHtml()}</div>`
         : id === 'ctr' ? ctrPanel
         : `<div class="box">${slotsHtml()}</div>`;
-      return S.layEdit ? `<div class="layblk" data-layblk="${id}"><div class="layhdl" draggable="true" data-laydrag="${id}">⋮⋮ ${esc(LAY_NAME[id] || id)}</div>${inner}</div>` : `<div class="layblk" data-layblk="${id}">${inner}</div>`;
+      return S.layEdit ? `<div class="layblk" data-layblk="${id}"><div class="layhdl" draggable="true" data-laydrag="${id}"><span class="evdrag" aria-hidden="true"></span>${esc(LAY_NAME[id] || id)}</div>${inner}</div>` : `<div class="layblk" data-layblk="${id}">${inner}</div>`;
     };
     const lay = layGet(), customLay = !!S.layEdit || !layIsDef();
     const lHeadCtrl = `<div class="box lcolhd"><b>左欄</b><span class="evbhc"><button type="button" class="k sm2" data-lfoldall="1" title="全部收合">全收</button><button type="button" class="k sm2" data-lfoldall="0" title="全部展開">全開</button>${lHasCustom() ? '<button type="button" class="k sm2" data-lreset="1" title="恢復預設順序與展開狀態">回預設</button>' : ''}${!customLay ? '<button type="button" class="k sm2" data-lmin="1" title="收起左欄">◀</button>' : ''}</span></div>`;

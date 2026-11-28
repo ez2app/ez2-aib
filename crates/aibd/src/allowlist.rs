@@ -779,7 +779,8 @@ fn signed_by(real: &Path, team: &str) -> Result<(), Refused> {
     }
     #[cfg(target_os = "macos")]
     {
-        crate::provider_maker::mac_signed_by_team(real, team).map_err(|_| Refused::Signer)
+        crate::provider_maker::mac_signed_by_team(real, team, crate::provider_maker::Strength::Open)
+            .map_err(|_| Refused::Signer)
     }
     #[cfg(not(target_os = "macos"))]
     {

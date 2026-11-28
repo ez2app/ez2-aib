@@ -333,6 +333,13 @@ pub static PROVIDER_LOGIN_WAIT: Timer = Timer::operation(
 );
 
 /// 重新登入: the status asked after the login ended.
+pub static CODESIGN_WAIT: Timer = Timer::operation(
+    "provider.codesign_wait",
+    ms(100),
+    secs(30),
+    "one macOS codesign --verify of a provider's program; at 30 s its group is killed and reaped (DECISION-guide-nonblocking-ebab8-1128 §二 2)",
+);
+
 pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
     "provider.login_status_wait",
     ms(200),
@@ -459,6 +466,7 @@ pub static ALL: &[&Timer] = &[
     &PROVIDER_LOGIN_URL_WAIT,
     &PROVIDER_LOGIN_WAIT,
     &PROVIDER_LOGIN_STATUS_WAIT,
+    &CODESIGN_WAIT,
     &PROVIDER_FETCH_WAIT,
     &DM_MIRROR,
     &SEAT_TICK,
