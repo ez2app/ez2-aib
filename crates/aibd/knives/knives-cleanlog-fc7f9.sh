@@ -874,6 +874,8 @@ k '&& /^[A-Za-z0-9 ._()/-]{1,64}$/.test(m.seen_id) ? '\'' · '\'' + m.seen_id : 
 k 'typeof m.seen_id === '\''string'\'' && m.seen_id !== m.id && /^' 'typeof m.seen_id === '\''string'\'' && /^'
 # MV4 seen 列用了 aibd 的 label(08de5 0d2bf29e8a seen_id 11-29)
 k 'label: (m.source === '\''seen'\'' ? m.id : String(' 'label: (false ? m.id : String('
+# MV5 seen 列沒標用過(ebab8 06:00)
+k 'used: m.used === true || m.source === '\''seen'\'' }))' 'used: m.used === true }))'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

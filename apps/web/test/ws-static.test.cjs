@@ -4346,6 +4346,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   const box = { p: { models: [{ id: 'opus', label: 'Opus(內建別名)', source: 'alias', seen_id: 'claude-opus-5-5', seen_at: 'x' }, { id: 'sonnet', label: 'sonnet', source: 'alias' }, { id: 'haiku', label: 'haiku', seen_id: 'haiku' }, { id: 'fable', label: 'fable', seen_id: 'x<b>' }, { id: 'grok-4.2', label: 'ignored label', source: 'seen', seen_at: 'y' }] } };
   vm.createContext(box); vm.runInContext(mr + '\n' + l + '\nthis.ms = ms;', box);
   ok(JSON.stringify(box.ms.map((m) => m.label)) === '["Opus · claude-opus-5-5","sonnet","haiku","fable","grok-4.2"]', 'reason: model_seen_id_label ' + JSON.stringify(box.ms.map((m) => m.label)));
+  ok(JSON.stringify(box.ms.map((m) => m.used)) === '[false,false,false,false,true]', 'reason: model_seen_row_marked_used');
 }
 
 // Andy 11-29 05:52「所有的ai logo 都跑位了」:品牌分頁鈕 flex 垂直置中、⊘ / 圖 / 字同中線;方框四邊同寬同色、固定 20px(不再只換右框色)
