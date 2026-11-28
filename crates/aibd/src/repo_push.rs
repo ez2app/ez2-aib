@@ -111,12 +111,6 @@ pub enum Kind {
 /// The remote's kind: `https://…`, `ssh://…` or `user@host:path` / `host:path`. A local path,
 /// `file://`, `git://`, `http://` or an option-looking word is none.
 pub fn remote_kind(remote: &str) -> Option<Kind> {
-    // a test's own folder remote, before the blank check: a test folder may hold a blank
-    // (TMPDIR under `Application Support`, tsp1 11-29); never built outside tests
-    #[cfg(test)]
-    if !remote.starts_with('-') && Path::new(remote).is_absolute() && Path::new(remote).is_dir() {
-        return Some(Kind::File);
-    }
     if remote.starts_with('-') || remote.chars().any(char::is_whitespace) {
         return None;
     }
@@ -125,6 +119,10 @@ pub fn remote_kind(remote: &str) -> Option<Kind> {
     }
     if remote.starts_with("ssh://") {
         return Some(Kind::Ssh);
+    }
+    #[cfg(test)]
+    if Path::new(remote).is_absolute() && Path::new(remote).is_dir() {
+        return Some(Kind::File);
     }
     if remote.contains("://") {
         return None;
@@ -887,8 +885,18 @@ mod tests {
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
+    /// A test folder under a fixed root with no blank, not under TMPDIR: the remote is a local
+    /// folder, and remote_kind refuses any remote with a blank (tsp1 11-29: TMPDIR may sit in
+    /// `Application Support`; the product check is not changed for a test).
+    fn no_blank_dir() -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix("aibd-repo-push-")
+            .tempdir_in("/tmp")
+            .unwrap()
+    }
+
     fn world() -> World {
-        let keep = tempfile::tempdir().unwrap();
+        let keep = no_blank_dir();
         let root = std::fs::canonicalize(keep.path()).unwrap();
         let (data, repo, remote) = (
             root.join("data"),

@@ -148,7 +148,8 @@ pub fn relay_path(msg: &str, state_root: &Path) -> Option<PathBuf> {
     let i = msg.find("請讀")?;
     let rest = msg[i + "請讀".len()..].trim_start_matches([':', '：']);
     let p = rest.lines().next()?.trim();
-    if p.is_empty() {
+    // a control character in it (a tab, a bell, …) is not a path aibd reads (ebab8 00:07 (a))
+    if p.is_empty() || p.chars().any(char::is_control) {
         return None;
     }
     let path = PathBuf::from(p);
@@ -1300,6 +1301,30 @@ mod tests {
         ] {
             assert_eq!(relay_path(&msg(&bad), &root), None, "reason: read {bad:?}");
         }
+        for ctl in ["RELAY-a\tb.txt", "RELAY-a\u{7}b.txt", "RELAY-a\u{1b}b.txt"] {
+            assert_eq!(
+                relay_path(&msg(&pend.join(ctl)), &root),
+                None,
+                "reason: control_char_read {ctl:?}"
+            );
+        }
+    }
+
+    /// The same on Windows, a user name with a blank (`C:\Users\First Last`).
+    #[cfg(windows)]
+    #[test]
+    fn a_relay_file_under_a_windows_user_name_with_a_blank_is_read_whole() {
+        let root = Path::new(r"C:\Users\First Last\.ez2-aib");
+        let f = root.join("pending").join("RELAY-dm-x-1.txt");
+        let msg = format!("長訊已落檔(9 位元組,來自 @519d0),請讀:{}", f.display());
+        assert_eq!(
+            relay_path(&msg, root),
+            Some(f.clone()),
+            "reason: windows_blank_cut"
+        );
+        let up = root.join("pending").join("..").join("RELAY-dm-x-2.txt");
+        let msg = format!("長訊已落檔(9 位元組),請讀:{}", up.display());
+        assert_eq!(relay_path(&msg, root), None, "reason: dotdot_read");
     }
 
     /// G5 信橋 (DESIGN-g5-bridge-7ebca-1121 r1 §2): a letter to a moved code lands once in the
