@@ -852,6 +852,12 @@ k ''\''zh-TW'\'': { brand: '\''AIB 多 AI 工作區'\'',' ''\''zh-TW'\'': { bran
 k 'en: { brand: '\''AIB Multi-AI Workspace'\'',' 'en: { brand: '\''Multi-Seat'\'','
 # BN3 分頁標題沒改(Andy 05:44 全改)
 ki '<title>AIB 多 AI 工作區</title>' '<title>多席工作台</title>'
+# LGA1 分頁鈕沒垂直置中(Andy 11-29 05:52 logo 跑位)
+kc '.adlg .aptabs button{display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1.2}' '.adlg .aptabs button{line-height:1.2}'
+# LGA2 方框又只換右框(Andy 11-29 05:52 logo 跑位)
+kc '.aptabs .lg.sm,.seg .lg{width:20px;height:20px;margin:0;padding:0;vertical-align:middle;border:1px solid rgba(255,255,255,.18);flex:none}' '.aptabs .lg.sm,.seg .lg{flex:none}'
+# LGA3 ⊘ 帶空白跑位(Andy 11-29 05:52 logo 跑位)
+kc '.adlg .aptabs button.off::before{content:"⊘";font-size:.9em;line-height:1;flex:none}' '.adlg .aptabs button.off::before{flex:none}'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

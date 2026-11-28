@@ -2196,3 +2196,8 @@ label.rvr{cursor:pointer}
 .spnosig{color:var(--gold);font-weight:700;font-size:inherit}
 .srw{color:#ff6b6b;font-size:12px;font-weight:700;white-space:normal}
 .aprc{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:12px}.aprc b{color:var(--gold)}.aprc small{flex-basis:100%;color:var(--dim)}
+/* Andy 11-29 05:52「所有的ai logo 都跑位了」:品牌分頁鈕改 flex 垂直置中;⊘ / 圖 / 字同一條中線;方框四邊同色同寬、固定 20px */
+.adlg .aptabs button{display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1.2}
+.adlg .aptabs button.off::before{content:"⊘";font-size:.9em;line-height:1;flex:none}
+.aptabs .lg.sm,.seg .lg{width:20px;height:20px;margin:0;padding:0;vertical-align:middle;border:1px solid rgba(255,255,255,.18);flex:none}
+.aptabs .lg.bk,.seg .lg.bk{border-color:rgba(0,0,0,.25)}
