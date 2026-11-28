@@ -1343,7 +1343,16 @@ pub fn scan_all(
 ) -> (Vec<Cand>, Vec<Skip>) {
     let (mut c, mut s) = (Vec::new(), Vec::new());
     for r in rules {
+        // the page's progress (disk_clean_progress): the build caches are their own stage
+        crate::disk_clean_progress::with(|p| {
+            if r.keep == Keep::Build {
+                p.stage("build", crate::disk_clean_dev::DEV_LIMIT);
+            } else {
+                p.stage("rules", Duration::ZERO);
+            }
+        });
         let (c1, s1) = scan_rule(r, roots, procs, now);
+        crate::disk_clean_progress::with(|p| p.step(r.id, r.why));
         c.extend(c1);
         s.extend(s1);
     }
@@ -1702,7 +1711,48 @@ fn trash_json(trash: &Path) -> Value {
 
 /// `clean_scan`: the scan, kept in aibd, and the page's list.
 pub fn scan_now(home: &Path, rules: &[Rule], roots: &Roots, procs: Option<&[Proc]>) -> Value {
-    let now = SystemTime::now();
+    scan_now_at(home, rules, roots, procs, SystemTime::now())
+}
+
+/// [`scan_now`] with its steps said to the progress `claimed` (the page's
+/// [`crate::disk_clean_progress::SCAN`]), which ends when the claim drops.
+pub fn scan_now_said(
+    home: &Path,
+    rules: &[Rule],
+    roots: &Roots,
+    procs: Option<&[Proc]>,
+    claimed: &crate::disk_clean_progress::Claimed,
+) -> Value {
+    let _on = crate::disk_clean_progress::on(claimed.progress());
+    scan_now_at(home, rules, roots, procs, SystemTime::now())
+}
+
+fn scan_now_at(
+    home: &Path,
+    rules: &[Rule],
+    roots: &Roots,
+    procs: Option<&[Proc]>,
+    now: SystemTime,
+) -> Value {
+    let places = if cfg!(windows) {
+        crate::disk_clean_dev::big_places_win(
+            roots.local_app_data.as_deref(),
+            roots.profile.as_deref(),
+            roots.videos.as_deref(),
+        )
+    } else {
+        roots
+            .home
+            .as_deref()
+            .map(crate::disk_clean_dev::big_places_mac)
+            .unwrap_or_default()
+    };
+    // every rule, every big place, the red level (disk_clean_progress)
+    let steps = rules.len() + places.len() + 1;
+    crate::disk_clean_progress::with(|p| {
+        p.total(u64::try_from(steps).unwrap_or(u64::MAX));
+        p.stage("purge", Duration::ZERO);
+    });
     let trash = trash_dir(home);
     let gone = purge_items(&trash, PURGE_SECS, now, None);
     log_emptied(home, "empty_auto", PURGE_BY, &trash, &gone, now);
@@ -1724,23 +1774,12 @@ pub fn scan_now(home: &Path, rules: &[Rule], roots: &Roots, procs: Option<&[Proc
             "level": aib_cleanlog::level_of(c.why)})
         })
         .collect();
-    let places = if cfg!(windows) {
-        crate::disk_clean_dev::big_places_win(
-            roots.local_app_data.as_deref(),
-            roots.profile.as_deref(),
-            roots.videos.as_deref(),
-        )
-    } else {
-        roots
-            .home
-            .as_deref()
-            .map(crate::disk_clean_dev::big_places_mac)
-            .unwrap_or_default()
-    };
     let big =
         crate::disk_clean_dev::big_list(places, roots.snapshots, crate::disk_clean_dev::BIG_LIMIT);
     // 紅級 (disk_clean_red): the big items of level 4 aibd found itself, each its own id
+    crate::disk_clean_progress::with(|p| p.stage("red", Duration::ZERO));
     let (red_rows, red) = crate::disk_clean_red::scan_red(&scan_id, &big, procs, now);
+    crate::disk_clean_progress::with(|p| p.step("red", "red"));
     let total: u64 = rows.iter().map(|(_, c)| c.bytes).sum();
     *last() = Some(Scan {
         id: scan_id.clone(),
@@ -1770,19 +1809,33 @@ pub async fn scan_act(st: &AppState) -> Response {
     let got = tokio::task::spawn_blocking(move || {
         let (h, on) = plugin_on()?;
         if !on {
-            return Some(Err(()));
+            return Some(Err("plugin_off"));
         }
+        // one scan at a time; the page reads its steps meanwhile (clean_scan_progress)
+        let Some(claimed) = crate::disk_clean_progress::claim(
+            &crate::disk_clean_progress::SCAN,
+            secs(SystemTime::now()),
+        ) else {
+            return Some(Err("scan_running"));
+        };
         let procs = procs_now();
         let roots = Roots {
             snapshots: crate::disk_clean_dev::snapshots_now(),
             ..Roots::here_with(&sessions)
         };
-        Some(Ok(scan_now(&h, &rules_here(), &roots, procs.as_deref())))
+        Some(Ok(scan_now_said(
+            &h,
+            &rules_here(),
+            &roots,
+            procs.as_deref(),
+            &claimed,
+        )))
     })
     .await;
     match got {
         Ok(Some(Ok(v))) => Json(v).into_response(),
-        Ok(Some(Err(()))) => refuse(StatusCode::CONFLICT, "plugin_off"),
+        Ok(Some(Err("scan_running"))) => refuse(StatusCode::CONFLICT, "scan_running"),
+        Ok(Some(Err(_))) => refuse(StatusCode::CONFLICT, "plugin_off"),
         _ => refuse(StatusCode::INTERNAL_SERVER_ERROR, "no_home"),
     }
 }

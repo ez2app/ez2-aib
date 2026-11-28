@@ -60,7 +60,7 @@ kv '        if Instant::now() >= until {' '        if Instant::now() >= until &&
 # DC19 a file with two links is counted twice
 kv '            if linked_file(&m).is_some_and(|k| !seen.insert(k)) {' '            if linked_file(&m).is_some_and(|k| !seen.insert(k)) && m.len() == 0 { // knife' the_search_and_the_sizes_are_bounded
 # DC9 a big item carries an id
-kv '            "key": format!("b_{}", b.key), "what": b.what.word(), "app": b.app, "path": p,' '            "key": format!("b_{}", b.key), "id": b.key, "what": b.what.word(), "app": b.app, "path": p, // knife' big_items_are_listed_with_no_id_a_clean_takes
+kv '        "key": format!("b_{}", b.key), "what": b.what.word(), "app": b.app, "path": p,' '        "key": format!("b_{}", b.key), "id": b.key, "what": b.what.word(), "app": b.app, "path": p, // knife' big_items_are_listed_with_no_id_a_clean_takes
 # DC10b a build cache does not say what deleting it does
 kv '        BUILD_WHY => "next_build_slower",' '        BUILD_WHY => "unknown", // knife' each_row_says_what_deleting_it_does
 # DC10 the page's rows do not say what deleting does

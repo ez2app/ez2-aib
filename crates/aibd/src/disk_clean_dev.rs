@@ -206,6 +206,7 @@ pub fn tagged_under(root: &Path, lim: &Limits, until: Instant) -> (Vec<PathBuf>,
     let mut queue: VecDeque<(PathBuf, usize)> = VecDeque::from([(root.to_path_buf(), 0)]);
     while let Some((dir, depth)) = queue.pop_front() {
         looked += 1;
+        crate::disk_clean_progress::with(|p| p.dir_seen());
         if looked > lim.dirs || Instant::now() >= until {
             return (found, false);
         }
@@ -714,31 +715,13 @@ fn vhdx_under(dir: &Path, depth: usize) -> Vec<PathBuf> {
 /// [`ROW_LIMIT`] each (`measured`: `ok` / `timeout` / `unreadable`; a timed-out size is at
 /// least what was counted), and the local snapshots' count. No `id` a clean takes (DC9).
 pub fn big_list(places: Vec<Big>, snapshots: Option<u64>, limit: Duration) -> Vec<Value> {
+    crate::disk_clean_progress::with(|p| p.stage("big", limit));
     let until = Instant::now() + limit;
     let mut out = Vec::new();
     for b in places {
-        let Some(p) = b.path.as_deref() else {
-            continue;
-        };
-        let Ok(m) = p.symlink_metadata() else {
-            continue;
-        };
-        if is_link(&m) {
-            continue;
-        }
-        let got = measure(p, (Instant::now() + ROW_LIMIT).min(until));
-        let measured = if got.complete {
-            "ok"
-        } else if got.bytes == 0 && Instant::now() < until {
-            "unreadable"
-        } else {
-            "timeout"
-        };
-        out.push(json!({
-            "key": format!("b_{}", b.key), "what": b.what.word(), "app": b.app, "path": p,
-            "bytes": got.bytes, "bytes_at_least": !got.complete, "measured": measured,
-            "where": b.clean_at,
-        }));
+        out.extend(big_one(&b, until));
+        // the page's progress: a place not there is a step done too
+        crate::disk_clean_progress::with(|pr| pr.step(&b.key, b.what.word()));
     }
     if let Some(n) = snapshots.filter(|n| *n > 0) {
         out.push(json!({
@@ -747,6 +730,28 @@ pub fn big_list(places: Vec<Big>, snapshots: Option<u64>, limit: Duration) -> Ve
         }));
     }
     out
+}
+
+/// One big place measured by `until` ([`big_list`]); none when it is not there or is a link.
+fn big_one(b: &Big, until: Instant) -> Option<Value> {
+    let p = b.path.as_deref()?;
+    let m = p.symlink_metadata().ok()?;
+    if is_link(&m) {
+        return None;
+    }
+    let got = measure(p, (Instant::now() + ROW_LIMIT).min(until));
+    let measured = if got.complete {
+        "ok"
+    } else if got.bytes == 0 && Instant::now() < until {
+        "unreadable"
+    } else {
+        "timeout"
+    };
+    Some(json!({
+        "key": format!("b_{}", b.key), "what": b.what.word(), "app": b.app, "path": p,
+        "bytes": got.bytes, "bytes_at_least": !got.complete, "measured": measured,
+        "where": b.clean_at,
+    }))
 }
 
 /// How many local snapshots macOS keeps of `/` (N1: `/usr/bin/tmutil`, empty environment,
@@ -1265,6 +1270,59 @@ mod tests {
         assert_eq!(v["rows"][0]["if_deleted"], "next_build_slower", "{v}");
         assert_eq!(v["rows"][0]["level"], 2, "reason: row_level {v}");
         assert!(!v.to_string().contains("安全"));
+    }
+
+    /// IFACE-diskclean-progress r0 (Andy 11-28 19:3x): a whole scan says every step: each rule,
+    /// each big place (there or not), the red level; the build caches' search counts its
+    /// folders; every stage it went through is timed; at the end the steps are all done.
+    #[test]
+    fn a_whole_scan_says_every_step_it_makes() {
+        static P: crate::disk_clean_progress::Progress =
+            crate::disk_clean_progress::Progress::new();
+        let h = tempfile::tempdir().expect("tmp");
+        let home = h.path().join("home");
+        cargo_target(&home.join("p").join("target"));
+        let r = roots(&home);
+        let rules = [build_rule()];
+        let c = crate::disk_clean_progress::claim(&P, 1).expect("claim");
+        let v = crate::disk_clean::scan_now_said(&home, &rules, &r, Some(&[]), &c);
+        assert_eq!(v["state"], "ok", "{v}");
+        assert_eq!(
+            P.json()["state"],
+            "scanning",
+            "reason: ended_before_the_claim"
+        );
+        drop(c);
+        let p = P.json();
+        let places = if cfg!(windows) {
+            big_places_win(
+                r.local_app_data.as_deref(),
+                r.profile.as_deref(),
+                r.videos.as_deref(),
+            )
+        } else {
+            big_places_mac(&home)
+        };
+        let total = (rules.len() + places.len() + 1) as u64;
+        assert_eq!(p["steps_total"], total, "{p}");
+        assert_eq!(p["steps_done"], total, "reason: steps_not_all_said {p}");
+        assert_eq!(p["state"], "done");
+        assert_eq!(p["now"], "red");
+        assert_eq!(p["now_kind"], "red");
+        assert!(
+            p["build_dirs"].as_u64().unwrap() >= 1,
+            "reason: dirs_not_counted {p}"
+        );
+        for s in ["start", "purge", "build", "big", "red"] {
+            assert!(
+                p["stage_ms"].get(s).is_some(),
+                "reason: stage_not_timed {s} {p}"
+            );
+        }
+        assert!(
+            p["stage_ms"].get("rules").is_none(),
+            "reason: build_said_as_rules {p}"
+        );
     }
 
     /// DC11 (r3 5): on Windows build caches are looked for under the profile Known Folder (never
