@@ -2604,7 +2604,7 @@ ok(ws.includes("msg: thErr(c) || (c === 'internal' && m && m !== c ? m : errText
   ok(ws.includes('const r = await fingerAct(SP_INIT, {});') && ws.includes("const r = await get('/api/v1/session-policy').catch((e) => { SP.err = e && e.status === 404 ? '' : errText(e); return null; });"), 'reason: w10_page_sends_no_names_and_reads_get');
   { // 08de5 20:07:session-policy 要幾秒(三家 codesign);讀的時候說在看、讀不到說原因,404(舊 aibd)才整塊不出
     const a = ws.indexOf('  async function spLoad() {'), b = ws.indexOf('\n  }\n', a) + 4, c = ws.indexOf('  function spAddHtml() {'), d = ws.indexOf('\n  }\n', c) + 4;
-    const lx = { S: {}, renders: [], ocLoad: () => 0, errText: (e) => 'E:' + e.code, esc: (x) => String(x).replace(/</g, '&lt;'), spWould: () => [], hasAct: () => true, SP_ADD: 'session_policy_add' };
+    const lx = { S: {}, renders: [], spProgHtml: () => '', ocLoad: () => 0, errText: (e) => 'E:' + e.code, esc: (x) => String(x).replace(/</g, '&lt;'), spWould: () => [], hasAct: () => true, SP_ADD: 'session_policy_add' };
     lx.render = () => lx.renders.push(lx.H()); lx.next = null; lx.get = async () => { const x = lx.next; if (x instanceof Error) throw x; return x; };
     vm.createContext(lx); vm.runInContext(ws.slice(a, b) + ws.slice(c, d) + '\nthis.L = spLoad; this.H = spAddHtml;', lx);
     lateChecks.push((async () => {
@@ -3061,6 +3061,25 @@ lateChecks.push((async () => {
     ok(l1 === '剛才按太多次指紋,18:48 後再試(10 分鐘最多 3 次、一小時最多 6 次)' && l2 === '剛才按太多次指紋,晚點再試(10 分鐘最多 3 次、一小時最多 6 次)' && !/指紋窗/.test(l1 + l2), 'reason: limit_plain_words ' + l1);
     ok(ws.includes("<span class=\"${R.bad ? 'bad' : 'trs on'} rlmsg\" role=\"status\">") && /\.rlmsg\{display:block/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: relog_msg_own_line');
     ok(ws.includes("${PV.some((p) => p.nl) ? '先登入下面任一家 AI,就能開始加夥伴。' : '還沒有能開的 AI:照下面任一家的「怎麼辦」弄好,就能開始加夥伴。'}") && ws.includes("claude: '裝好 Claude 並登入'") && !ws.includes('找到 Claude 並已登入') && !ws.includes('沒登入或已過期'), 'reason: clean_install_next_step_words');
+  }
+  { // 08de5 IFACE-spadd-progress r1:補登兩趟五家平行驗,事件 session_policy.checking {name, now};頁面逐家寫正在驗 / 已驗,act 回來收掉;只是進度
+    const FX = ['{"type":"session_policy.checking","aggregate_type":"session_policy","payload":{"name":"grok","now":"checking"}}', '{"type":"session_policy.checking","aggregate_type":"session_policy","payload":{"name":"grok","now":"checked"}}', '{"type":"session_policy.checking","aggregate_type":"session_policy","payload":{"name":"copilot","now":"checking"}}'].map((l) => JSON.parse(l)); /* IFACE 共用夾具三行 */
+    let fxDrift = ''; try { const ifc = fs.readFileSync(path.join(process.env.HOME || '', '.ez2-aib/pending/IFACE-spadd-progress-08de5-1128.md'), 'utf8'); for (const o of FX) if (!ifc.includes(JSON.stringify(o))) fxDrift += JSON.stringify(o); } catch (e) { /* 沒這份檔(CI)就只用內嵌副本 */ }
+    ok(!fxDrift, 'reason: sp_prog_fixture_drift ' + fxDrift);
+    const a = ws.indexOf('  const SP_PROG_NAMES = '), b = ws.indexOf('  function spNpm(k) {');
+    const px = { S: { sp: { busy: true, prog: {} } }, esc: (x) => String(x).replace(/</g, '&lt;'), spName: (k) => ({ grok: 'Grok', copilot: 'Copilot', agy: 'Antigravity' })[k] || k };
+    vm.createContext(px); vm.runInContext(ws.slice(a, b) + '\nthis.E = spProgEv; this.H = spProgHtml;', px);
+    const r0 = px.E(FX[0]), h0 = px.H(px.S.sp), r1 = px.E(FX[1]), r2 = px.E(FX[2]), h1 = px.H(px.S.sp);
+    ok(r0 && r1 && r2 && h0.includes('正在驗 Grok 簽章…') && h1.includes('✓ Grok 已驗') && h1.includes('正在驗 Copilot 簽章…') && !h1.includes('正在驗 Grok') && h1.indexOf('Grok') < h1.indexOf('Copilot') && h1.includes('role="status" aria-live="polite"'), 'reason: sp_prog_per_brand ' + h1);
+    const bad = [{ type: 'session_policy.checking', payload: { name: '<x>', now: 'checking' } }, { type: 'session_policy.checking', payload: { name: 'grok', now: 'done' } }, { type: 'guide.changed', payload: { name: 'grok', now: 'checking' } }, null];
+    ok(bad.every((o) => px.E(o) === false) && !px.H(px.S.sp).includes('&lt;x'), 'reason: sp_prog_only_fixed_words');
+    px.S.sp.busy = false; const hOff = px.H(px.S.sp); px.S.sp.busy = true; px.S.sp.prog = null; const rNull = px.E(FX[0]);
+    ok(hOff === '' && rNull === false, 'reason: sp_prog_only_while_adding');
+    ok(ws.includes("SP.busy = true; SP.amsg = null; SP.prog = {}; render();") && ws.includes("SP.busy = false; SP.prog = null; await spLoad();") && ws.includes('${spProgHtml(SP)}${msg}<div class="afoot">'), 'reason: sp_prog_wired_to_add');
+    const pl = ws.slice(ws.indexOf('  async function pushLoop() {'), ws.indexOf('  let lastTick = 0;'));
+    ok(pl.includes(`if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\\n')); }`) && pl.includes('if (spProgEv(o)) { renderSoft(); continue; } }'), 'reason: sp_prog_from_stream');
+    const gre = /\/"type":"guide\[\._\]changed"\/\.test\(blk\)/.test(pl) ? /"type":"guide[._]changed"/ : null;
+    ok(gre && gre.test('data: {"global_seq":3,"type":"guide.changed","payload":{}}') && !gre.test('data: {"type":"session_policy.checking"}'), 'reason: guide_changed_event_matched');
   }
   { // 08de5 214bba07a 補登:can_add + would_add 由 aibd 給;沒有 act / can_add false / 沒有 would_add ⇒ 不出鈕;窗字逐條 +「現有的不動」;拒絕碼翻白話
     const a = ws.indexOf('  const SP_KINDS = '), b = ws.indexOf('  function spCard(SP) {');

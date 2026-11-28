@@ -327,6 +327,18 @@ k '${inL ? "" : `<option value="" disabled selected>目前:' '${true ? "" : `<op
 k 'S.add.dm.v = String(e.target.value || '\'''\''); dmSave(!S.add.dm.v); return; }' 'S.add.dm.v = String(e.target.value || '\'''\''); return; }'
 # DM6 灰分頁原因與登入句又重複
 k 'tp.key ? tpGrey ? `<div class="apn anl">${addLoginCard(tp.key)}</div>` :' 'tp.key ? tpGrey ? `<div class="apn anl">這台的 ${esc(tp.name)} 還沒登入。${addLoginCard(tp.key)}</div>` :'
+# SPP1 進度事件不收
+k 'if (spProgEv(o)) { renderSoft(); continue; } }' 'if (false) { renderSoft(); continue; } }'
+# SPP2 收任何名字(不照五家常數)
+k '!SP_PROG_NAMES.includes(p.name) ||' ''
+# SPP3 已驗不改字
+k 'SP.prog[k] === '\''checked'\'' ? '\''✓ '\''' 'false ? '\''✓ '\'''
+# SPP4 補登結束不收進度
+k 'SP.busy = false; SP.prog = null; await spLoad();' 'SP.busy = false; await spLoad();'
+# SPP5 不在補登中也畫進度
+k 'const K = SP && SP.busy && SP.prog ?' 'const K = SP && SP.prog ?'
+# SPP6 指引改了的事件又對不到
+k '/"type":"guide[._]changed"/.test(blk)' '/guide_changed/.test(blk)'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

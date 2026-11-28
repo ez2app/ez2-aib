@@ -8131,7 +8131,18 @@
     const W = spWould(d);
     if (!(d.policy === 'loaded' && d.can_add === true && W.length && hasAct(SP_ADD) === true)) return msg;
     const li = W.map((w) => `<li>➕ ${esc(spName(w.name))}<span class="sppath" title="${esc(w.path)}">(${esc(spPath(w.path))})</span>${w.signer ? `<small>官方簽章${d.signatures_rechecking === true ? '(先前確認,重新確認中…)' : ''}</small>` : '<small>只認安裝位置</small>'}</li>`).join(''); // 08de5 b4717a3847:簽章是留存的、背景重驗中 ⇒ 註明,下次讀就是新的
-    return `<div class="spadd" role="region" aria-label="補登 AI 程式"><b>這台還有 AI 程式沒列進開席設定</b><ul class="anop">${li}</ul><div class="apn">只加上面這幾個,現有的不動。按了會跳 AIB 自己的確認窗,要你本人確認。</div>${msg}<div class="afoot"><button type="button" class="go" data-spadd="1" ${SP.busy ? 'disabled' : ''}>${SP.busy ? '補登中…' : '補登到開席設定'}</button></div></div>`;
+    return `<div class="spadd" role="region" aria-label="補登 AI 程式"><b>這台還有 AI 程式沒列進開席設定</b><ul class="anop">${li}</ul><div class="apn">只加上面這幾個,現有的不動。按了會跳 AIB 自己的確認窗,要你本人確認。</div>${spProgHtml(SP)}${msg}<div class="afoot"><button type="button" class="go" data-spadd="1" ${SP.busy ? 'disabled' : ''}>${SP.busy ? '補登中…' : '補登到開席設定'}</button></div></div>`;
+  }
+  // 08de5 IFACE-spadd-progress r1:補登那兩趟,五家平行驗簽章,每家 checking / checked 各一筆事件;只拿來顯示進度,act 回來就收掉
+  const SP_PROG_NAMES = ['claude', 'codex', 'grok', 'agy', 'copilot'];
+  function spProgEv(o) {
+    const SP = S.sp, p = o && o.type === 'session_policy.checking' && o.payload;
+    if (!SP || !SP.busy || !SP.prog || !p || !SP_PROG_NAMES.includes(p.name) || (p.now !== 'checking' && p.now !== 'checked')) return false;
+    SP.prog[p.name] = p.now; return true;
+  }
+  function spProgHtml(SP) {
+    const K = SP && SP.busy && SP.prog ? SP_PROG_NAMES.filter((k) => SP.prog[k]) : [];
+    return K.length ? `<ul class="spprog" role="status" aria-live="polite">${K.map((k) => `<li>${SP.prog[k] === 'checked' ? '✓ ' + esc(spName(k)) + ' 已驗' : '<i class="spn"></i> 正在驗 ' + esc(spName(k)) + ' 簽章…'}</li>`).join('')}</ul>` : '';
   }
   function spNpm(k) { return spFound(S.sp && S.sp.d).some((f) => f.name === k && f.kind === 'npm') ? SP_NPM_WHY(spName(k)) : ''; }
   function spNeed(d) { return !!d && (d.policy === 'missing' || d.policy === 'invalid' || !(Array.isArray(d.programs) && d.programs.length)); }
@@ -8215,14 +8226,14 @@
   }
   async function spAdd() {
     const SP = S.sp; if (!SP || !SP.d || SP.busy) return;
-    SP.busy = true; SP.amsg = null; render();
+    SP.busy = true; SP.amsg = null; SP.prog = {}; render();
     try {
       const r = await fingerAct(SP_ADD, {});
       const A = r && Array.isArray(r.added) ? r.added.filter((x) => typeof x === 'string' && x) : [];
       SP.amsg = { bad: false, text: '已補登:' + (A.length ? A.map(spName).join('、') : '(AIB 沒回名單)') + ';原本的照舊' };
       S.version = await soft(get('/api/v1/version')).catch(() => S.version);
     } catch (e) { const rc = e && (e.reason || e.code || (e.body && e.body.reason)); SP.amsg = { bad: true, text: Object.prototype.hasOwnProperty.call(SP_ADD_ERR, rc) ? SP_ADD_ERR[rc] : errText(e) }; }
-    SP.busy = false; await spLoad();
+    SP.busy = false; SP.prog = null; await spLoad();
   }
   // 「能改程式」開關(c2f0b ef615567db;3e53b PRE-READ-dgrs-switch D1–D8;ebab8 21:51 客戶 Windows 回報:紅字後沒地方開)
   // 開:dgrs_switch_set {on:true} 走本人確認(fingerAct);關:{on:false} 不用確認、立刻關;狀態:dgrs_switch_status {on, source, can_on, can_off, owner_check}
@@ -10356,7 +10367,11 @@
         while ((i = buf.indexOf('\n\n')) >= 0) {
           const blk = buf.slice(0, i); buf = buf.slice(i + 2);
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
-          if (/^data:/m.test(blk)) { if (/guide_changed/.test(blk)) guideLoad().then(() => renderSoft()).catch(() => {}); poke(); }
+          if (/^data:/m.test(blk)) {
+            if (/"type":"guide[._]changed"/.test(blk)) guideLoad().then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
+            if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }
+            poke();
+          }
         }
       }
     } catch (e) { /* 斷線:下面重連 */ }

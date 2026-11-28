@@ -2094,3 +2094,5 @@ label.rvr{cursor:pointer}
 .adlg .aptp .anfo{color:var(--mute)}.adlg .aptp .anfo+.anlc .k,.adlg .aptp .anfo+.anlc button{font-size:12px;min-height:44px;opacity:.85}
 /* ebab8 21:09:灰品牌沒選時要一眼看得出不能選 */
 .adlg .aptabs button.off:not(.on){opacity:.5;font-weight:400}.adlg .aptabs button.off::before{content:"⊘ ";font-size:.9em}
+/* 08de5 補登逐家進度 */
+.spadd .spprog{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--dim)}.spadd .spprog .spn{width:11px;height:11px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:rfspin .8s linear infinite;display:inline-block;vertical-align:-1px}
