@@ -768,6 +768,10 @@ mod tests {
             a
         }
         fn lines(&mut self, raw: &str) -> Vec<String> {
+            // `MADE {…}`: a line this brand's wire made, given on as it is
+            if let Some(made) = raw.strip_prefix("MADE ") {
+                return vec![made.trim().to_owned()];
+            }
             raw.strip_prefix("ANSWER ")
                 .map(|t| vec![json!({"type":"result","result":t.trim()}).to_string()])
                 .unwrap_or_default()
