@@ -1231,12 +1231,13 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(/title="先登記一台伺服器\(上面「加一台主機」\)"/.test(h), 'reason: site_first_no_server_words');
       // 6770f 22:2x:not_registered 時指引最上層帶 site_code;頁面只送 {code: site_code} 走驗證窗,不自己讀收據;沒 act / 沒站碼 / 形狀不對不畫
       { const nr = (sc) => gH(st('host_handoff', false, 'no_container', 'site_first_register'), st('site_first', false, 'not_registered', 'site_first_register'), { site_code: sc, site_url: 'https://site-a.example.test' });
-        r.S.guide = nr('s0007'); ok(!/data-gsfreg/.test(r.X.guideHtml()), 'reason: site_first_reg_needs_act');
+        r.S.guide = nr('s-abc123'); ok(!/data-gsfreg/.test(r.X.guideHtml()), 'reason: site_first_reg_needs_act');
         r.acts = ['guide_done', 'site_first_register']; h = r.X.guideHtml();
-        ok((h.match(/data-gsfreg="1"/g) || []).length === 1 && /data-gsfreg="1">登記這個測試容器<\/button><span class="stn">s0007<\/span>/.test(h), 'reason: site_first_reg_button');
-        for (const bad of [null, '', 's07', 'S0007', 's00071', '../x']) { r.S.guide = nr(bad); ok(!/data-gsfreg/.test(r.X.guideHtml()), 'reason: site_first_reg_code_shape ' + bad); }
-        r.S.guide = nr('s0007'); const fa = []; r.fingerAct = async (ty, b) => { fa.push([ty, b]); return { done: true }; }; r.guideLoad = async () => null;
-        await r.X.sfReg(); ok(fa.length === 1 && fa[0][0] === 'site_first_register' && JSON.stringify(fa[0][1]) === '{"code":"s0007"}' && !r.S.gsfReg.busy && !r.S.gsfReg.err, 'reason: site_first_reg_sends_code_only');
+        ok((h.match(/data-gsfreg="1"/g) || []).length === 1 && /data-gsfreg="1">登記這個測試容器<\/button><span class="stn">s-abc123<\/span>/.test(h), 'reason: site_first_reg_button');
+        for (const bad of [null, '', 's0007', '../s-abc123', 's-abc123/..', 'S-ABC123', 's-abc12', 's-abc1234', 's_abc123']) { r.S.guide = nr(bad); ok(!/data-gsfreg/.test(r.X.guideHtml()), 'reason: site_first_reg_code_shape ' + bad); }
+        r.S.guide = nr('s-abc123'); const fa = []; r.fingerAct = async (ty, b) => { fa.push([ty, b]); return { done: true }; }; r.guideLoad = async () => null;
+        await r.X.sfReg(); ok(fa.length === 1 && fa[0][0] === 'site_first_register' && JSON.stringify(fa[0][1]) === '{"code":"s-abc123"}' && !r.S.gsfReg.busy && !r.S.gsfReg.err, 'reason: site_first_reg_sends_code_only');
+        for (const bad of ['s0007', '../s-abc123']) { r.S.guide = nr(bad); fa.length = 0; await r.X.sfReg(); ok(fa.length === 0, 'reason: site_first_reg_send_checks_shape ' + bad); } r.S.guide = nr('s-abc123');
         r.errText = (e) => e.message; r.fingerAct = async () => { throw Object.assign(new Error('收據不見了'), { code: 'site_receipt_missing' }); }; await r.X.sfReg();
         ok(/<span class="trm bad">找不到這個測試站的開站收據/.test(r.X.guideHtml()), 'reason: site_first_reg_error_shown');
         r.fingerAct = async () => { throw Object.assign(new Error('原文'), { reason: 'toString' }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '原文', 'reason: site_first_reg_error_no_proto');
@@ -1261,7 +1262,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
             ok(sf.why === 'ok' || hx.includes(wt(sf, W.site_first)), 'reason: fx_site_first_words ' + C.case);
             ok(hh.why === 'ok' || hx.includes(wt(hh, W.host_handoff)), 'reason: fx_host_handoff_words ' + C.case);
             ok(/data-gsfcopy/.test(hx) === (sf.why === 'no_receipt'), 'reason: fx_howto_only_no_receipt ' + C.case);
-            ok(/data-gsfreg="1"[^>]*>[^<]*<\/button><span class="stn">s0007</.test(hx) === (sf.why === 'not_registered'), 'reason: fx_register_only_not_registered ' + C.case);
+            ok((sf.why !== 'not_registered' || /^s-[a-z0-9]{6}$/.test(C.site_code || '')) && new RegExp('data-gsfreg="1"[^>]*>[^<]*</button><span class="stn">' + (C.site_code || '\u0000') + '<').test(hx) === (sf.why === 'not_registered'), 'reason: fx_register_only_not_registered ' + C.case + ' ' + C.site_code);
             ok(hx.includes('href="' + D.site_url + '"') === (sf.why === 'ok'), 'reason: fx_site_url_only_ok ' + C.case);
             ok(/data-ggo="open_host_seat"/.test(hx) === (hh.next_act === 'open_host_seat'), 'reason: fx_open_host_seat ' + C.case); }
           ok(['no_server', 'no_receipt', 'not_registered', 'registered', 'windows', 'seat', 'unreadable'].every((k) => seen.includes(k)), 'reason: fx_cases_all ' + seen.join(','));
@@ -2025,7 +2026,7 @@ const fpcChecks = (async () => {
   vm.runInContext(blk + '\nthis.FPC = FPC; this.FP_WHAT = FP_WHAT; this.fpcOpen = fpcOpen; this.fpcDone = fpcDone; this.fpcHtml = fpcHtml; this.fingerAct = fingerAct; this.fpPairCode = fpPairCode;', ctx);
   // 字:表裡每一種都有動作句;權杖不上卡;aibd 給了 words / shown 就照它
   for (const [t, f] of Object.entries(ctx.FP_WHAT)) { const w = f({ name: 'n', path: '/p', mode: 'dgrs', seat_id: 'seat_a', repo: 'r', branch: 'web/x', title: 't', token: 'ghp_SECRET', provider: 'claude', old_code: 'abcde', why: 'y', every_min: 5, text: 'hi', persona_uid: 'p1' }, { plan: { head: '0123456789ab', branch: 'web/a' } }); ok(typeof w[0] === 'string' && w[0].length > 1 && Array.isArray(w[1]), 'reason: fpc_words ' + t); ok(!JSON.stringify(w).includes('ghp_SECRET'), 'reason: fpc_secret_on_card ' + t); }
-  { const w = ctx.FP_WHAT.site_first_register && ctx.FP_WHAT.site_first_register({ code: 's0007' }); ok(w && /測試站 s0007 的容器/.test(w[0]) && /不是宿主/.test(w[0]) && w[1].some(([k, v]) => k === '主機金鑰' && /SHA256/.test(v)), 'reason: fp_site_first_register_words'); } // 6770f IFACE-site-first §二
+  { const w = ctx.FP_WHAT.site_first_register && ctx.FP_WHAT.site_first_register({ code: 's-abc123' }); ok(w && /測試站 s-abc123 的容器/.test(w[0]) && /不是宿主/.test(w[0]) && w[1].some(([k, v]) => k === '主機金鑰' && /SHA256/.test(v)), 'reason: fp_site_first_register_words'); } // 6770f IFACE-site-first §二
   ok(ctx.FP_WHAT.seat_open({ mode: 'dgrs', persona_uid: 'p1', repo: 'ez2-aib' })[1].some(([k, v, up]) => k === '權限' && up === true && /跟你本人一樣/.test(v)), 'reason: fpc_dgrs_not_marked_up');
   { const w = ctx.FP_WHAT.persona_propose_approve({ request_id: 'pq9', diff_sha: 'f'.repeat(64) }); ok(w[0] === '把提案寫回人格卡「寫手」' && w[1].some(([k, v, up]) => k === '改動' && v === '+3 −1 行' && up) && w[1].some(([k, v, up]) => k === '對照碼' && v === 'abcdef012345' && up), 'reason: pp_fp_card ' + JSON.stringify(w)); }
   { const w = ctx.FP_WHAT.net_card_answer({ request_id: 'r9', choice: 'hour1' }); ok(w[0] === '讓 ' + w[1][0][1] + ' 連 nas.lan' && w[1].some(([k, v, up]) => k === '目的地' && v === '192.168.1.20:445' && up) && w[1].some(([k, v, up]) => k === '開放' && v === '1 小時' && up), 'reason: net_fp_card_words ' + JSON.stringify(w)); }

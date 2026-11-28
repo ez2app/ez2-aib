@@ -506,7 +506,7 @@ k '產簽核單給我審;簽核單要在畫面印出容器主機鑰匙的完整 
 # SR1 沒 act 也畫登記鈕(6770f 22:2x site_code / IFACE-site-first §二)
 k 'if (s.why === '\''not_registered'\'' && sc && hasAct('\''site_first_register'\'') === true) {' 'if (s.why === '\''not_registered'\'' && sc) {'
 # SR2 站碼不核形狀(6770f 22:2x site_code / IFACE-site-first §二)
-k '    const sc = G && typeof G.site_code === '\''string'\'' && /^s[0-9]{4}$/.test(G.site_code) ? G.site_code : '\'''\'';' '    const sc = G && typeof G.site_code === '\''string'\'' ? G.site_code : '\'''\'';'
+k '    const sc = G && typeof G.site_code === '\''string'\'' && SF_CODE.test(G.site_code) ? G.site_code : '\'''\'';' '    const sc = G && typeof G.site_code === '\''string'\'' ? G.site_code : '\'''\'';'
 # SR3 送出多帶欄位(6770f 22:2x site_code / IFACE-site-first §二)
 k 'await fingerAct('\''site_first_register'\'', { code: sc });' 'await fingerAct('\''site_first_register'\'', { code: sc, site_url: G.site_url });'
 # SR4 錯誤不顯示(6770f 22:2x site_code / IFACE-site-first §二)
@@ -581,6 +581,12 @@ k 'rest || rd ? '\'''\'' : '\''<div class="empty">現在沒有等你決定的</d
 k ', rest = all - n - (rd ? 1 : 0);' ', rest = all - n;'
 # HRF1 夾具 r1 的 win-a(缺系統 ssh)說成缺鑰匙(6770f host_reach r1 夾具同步)
 k 'h.code === '\''no_key'\'' && h.missing === '\''ssh'\'' ? R.no_ssh' 'h.code === '\''no_key'\'' && h.missing === '\''key'\'' ? R.no_ssh'
+# SFC1 站碼形狀放寬(任何字都送)(3e53b 22:58 站碼 s-xxxxxx)
+k '  const SF_CODE = /^s-[a-z0-9]{6}$/;' '  const SF_CODE = /^.+$/;'
+# SFC2 站碼舊形狀(s+4 碼)(3e53b 22:58 站碼 s-xxxxxx)
+k '  const SF_CODE = /^s-[a-z0-9]{6}$/;' '  const SF_CODE = /^s-?[a-z0-9]{4,6}$/;'
+# SFC3 送出時不核形狀(3e53b 22:58 站碼 s-xxxxxx)
+k 'sc = G && typeof G.site_code === '\''string'\'' && SF_CODE.test(G.site_code) ? G.site_code : '\'''\'', R' 'sc = G && typeof G.site_code === '\''string'\'' ? G.site_code : '\'''\'', R'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

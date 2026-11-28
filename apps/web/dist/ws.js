@@ -487,13 +487,15 @@
     return `<div class="row d2 greach"><div class="nm"><button type="button" class="k g" data-greach="1" ${H.busy ? 'disabled' : ''}>${esc(H.busy ? R.busy : R.btn)}</button>${last}${H.err ? `<span class="aerr" role="alert">${esc(R.fail + H.err)}</span>` : ''}</div>${list}</div>`;
   }
   // 6770f IFACE-site-first r0 §三:B3 / B4 這兩列。頁面不產簽核單(howto 只寫請 AI 席產 + 複製一句話);站網址只在 ok 時、只收 https://<小寫網域>
+  // 3e53b 22:58(對上 Rust aib-cloud-host):站碼 s- 加 6 個小寫英數;不合就不出登記鈕
+  const SF_CODE = /^s-[a-z0-9]{6}$/;
   function sfHtml(s, G) {
     const W = gW('site');
     if (s.id === 'host_handoff') return s.why === 'no_seat' && typeof hsWinWait === 'function' && hsWinWait() ? `<div class="row d2 gsite"><div class="nm"><span class="stn">${esc(W.winNo)}</span></div></div>` : '';
     if (s.why === 'no_receipt') return `<div class="row d2 gsite"><div class="nm"><span class="apn">${esc(W.howto)}</span><button type="button" class="k g" data-gsfcopy="1">${esc(S.gsfCopied ? W.copied : W.copy)}</button></div></div>`;
     const u = G && typeof G.site_url === 'string' && /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(G.site_url) && G.site_url.length <= 261 ? G.site_url : '';
     // 6770f 22:2x:站碼在指引最上層 site_code(只在 not_registered 有值);頁面只送它,不自己讀收據
-    const sc = G && typeof G.site_code === 'string' && /^s[0-9]{4}$/.test(G.site_code) ? G.site_code : '';
+    const sc = G && typeof G.site_code === 'string' && SF_CODE.test(G.site_code) ? G.site_code : '';
     if (s.why === 'not_registered' && sc && hasAct('site_first_register') === true) { const R = S.gsfReg || {}; return `<div class="row d2 gsite"><div class="nm"><button type="button" class="k g" data-gsfreg="1"${R.busy ? ' disabled' : ''}>${esc(R.busy ? W.regBusy : W.reg)}</button><span class="stn">${esc(sc)}</span>${R.err ? `<span class="trm bad">${esc(R.err)}</span>` : ''}</div></div>`; }
     if (s.why === 'ok' && u) return `<div class="row d2 gsite"><div class="nm"><a class="k g" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(W.open)}</a><span class="stn">${esc(u.slice(8))}</span></div></div>`;
     return '';
@@ -502,7 +504,7 @@
   const SF_REG_WHY = { site_receipt_missing: '找不到這個測試站的開站收據,請 AI 夥伴重跑開站簽核單的最後一步', site_registered: '這個測試容器已經登記過了', host_name_taken: '已經有一台同名的機器,先改掉或拿掉那一台', site_host_not_server: '收據寫的那台不是登記過的伺服器', site_domain_refused: '收據裡的網域不在設定的測試網域底下', site_receipt_bad: '開站收據的內容不對,請 AI 夥伴重產', bad_site_first_register: '這次送的內容不對,重新整理頁面再試', page_only: '只有這台 AIB 的內建頁能登記測試容器', store: 'AIB 寫不進機器清單,稍後再試', interfaces_unreadable: 'AIB 讀不到這台的網路介面,稍後再試' };
   // 6770f 382fd2404c:拒絕形狀 {code, field?};field 只收 [a-z_.] 才附在句尾
   async function sfReg() {
-    const G = S.guide, sc = G && typeof G.site_code === 'string' && /^s[0-9]{4}$/.test(G.site_code) ? G.site_code : '', R = S.gsfReg || (S.gsfReg = {});
+    const G = S.guide, sc = G && typeof G.site_code === 'string' && SF_CODE.test(G.site_code) ? G.site_code : '', R = S.gsfReg || (S.gsfReg = {});
     if (!sc || R.busy) return; R.busy = true; R.err = ''; render();
     try { await fingerAct('site_first_register', { code: sc }); } catch (e) { const rc = e && (e.reason || e.code || (e.body && (e.body.reason || e.body.code))), fd = e && e.body && typeof e.body.field === 'string' && /^[a-z_.]{1,40}$/.test(e.body.field) ? e.body.field : ''; R.err = rc === 'finger_cancel' ? '' : (typeof rc === 'string' && Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ? SF_REG_WHY[rc] + (rc === 'site_receipt_bad' && fd ? '(欄位 ' + fd + ')' : '') : errText(e)); }
     R.busy = false; render(); guideLoad().then(() => render()).catch(() => {});
