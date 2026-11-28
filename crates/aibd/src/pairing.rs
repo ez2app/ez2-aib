@@ -1899,7 +1899,10 @@ mod tests {
         let c = p.create_code().unwrap();
         let r = p.redeem_with(&c.code, false, true, None).unwrap();
         let short = p.view(&r.pair_id).unwrap().short_code.unwrap();
-        assert_eq!(p.ask_touch(&r.pair_id, &Who::Terminal), Ok(()));
+        assert_eq!(
+            p.ask_touch(&r.pair_id, &crate::touch::Who::Terminal),
+            Ok(())
+        );
         let asked = rec.asked.lock().unwrap().clone();
         assert_eq!(asked.len(), 1, "reason: not_one_window");
         let line = asked[0].0.lines().nth(1).unwrap_or_default().to_owned();
