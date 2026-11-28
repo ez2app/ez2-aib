@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# TA1–TA2, AG1–AG4 (08de5 11-28; 3e53b REVIEW 00aa N1, on 6770f ee41 token_ask; AG: agy 1.5.19 keeps its
+# TA1–TA2, AG1–AG6 (08de5 11-28; 3e53b REVIEW 00aa N1, on 6770f ee41 token_ask; AG: agy 1.5.19 keeps its
 # login in the keychain, ebab8 20:22 + 3e53b 20:22 four conditions): the keychain is asked for
 # the item's attributes only (never -g / -w), and with no seat HOME handed over this aibd's own
-# HOME is kept. Each, broken, turns its own test red. Run from the repo root.
+# HOME is kept. AG4–AG6 (08de5 11-28 21:3x, ebab8 21:29): agy's item is service gemini AND account
+# antigravity, both asked in one question. Each, broken, turns its own test red. Run from the repo root.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 # knife-anchors reads only $1..$9 of a function: one wrapper per file and test target
 ta() { python3 -I scripts/knife.py crates/aibd/src/workspace.rs "$1" "$2" --expect-fail "workspace::tests::$3" \
   -- cargo test -p aibd --locked --lib "workspace::tests::$3"; }
 # TA1 the secret itself is asked for
-ta '    c.args(["find-generic-password", flag, key]);' \
-   '    c.args(["find-generic-password", "-w", flag, key]); // knife' \
+ta '        c.args([flag, key]);' \
+   '        c.args(["-w", flag, key]); // knife' \
    a_brand_without_a_login_under_the_seat_home_is_not_logged_in
 # TA2 a HOME is set with none handed over
 ta '    if let Some(h) = home {' \
@@ -29,7 +30,15 @@ ta '        || (seat == Some(home) && keychain())' \
 ta '        KeyBy::Account => "-a",' \
    '        KeyBy::Account => "-s",' \
    a_brand_without_a_login_under_the_seat_home_is_not_logged_in
-# AG4 another key is asked
-ta 'pub const AGY_KEYCHAIN_KEY: &str = "jetski-standalone-oauth-token";' \
-   'pub const AGY_KEYCHAIN_KEY: &str = "antigravity-oauth-token";' \
+# AG4 another service is asked
+ta 'pub const AGY_KEYCHAIN_SERVICE: &str = "gemini";' \
+   'pub const AGY_KEYCHAIN_SERVICE: &str = "jetski-standalone-oauth-token";' \
+   a_brand_without_a_login_under_the_seat_home_is_not_logged_in
+# AG5 another account is asked
+ta 'pub const AGY_KEYCHAIN_ACCOUNT: &str = "antigravity";' \
+   'pub const AGY_KEYCHAIN_ACCOUNT: &str = "antigravity-oauth-token";' \
+   a_brand_without_a_login_under_the_seat_home_is_not_logged_in
+# AG6 only the service is asked (any other tool's gemini item would pass for agy's)
+ta '    (KeyBy::Account, AGY_KEYCHAIN_ACCOUNT),' \
+   '    // knife: account not asked' \
    a_brand_without_a_login_under_the_seat_home_is_not_logged_in

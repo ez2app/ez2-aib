@@ -148,13 +148,23 @@ pub fn agy_logged_in(
         || (seat == Some(home) && keychain())
 }
 
-/// agy's keychain item's key, from agy 1.5.19's own executable (next to its `Keyring %s timed
-/// out` words; 08de5 11-28, no keychain listed). Fixed here: never read from a file, the
-/// environment or a request.
-pub const AGY_KEYCHAIN_KEY: &str = "jetski-standalone-oauth-token";
+/// agy's keychain item: service `gemini`, account `antigravity` (agy 1.5.19 on Andy's Mac,
+/// 08de5 11-28 21:3x: n=58 read agy as not logged in, `jetski-standalone-oauth-token` was no
+/// item's service, account or label, rc 44; asked by candidate names only, attributes only, no
+/// `-g` / `-w` and no dump, 3e53b 21:26. The `gemini` + `antigravity` item was last written
+/// 20:43 that evening, while Gemini CLI's own login is its `oauth_creds.json`, unchanged since
+/// 11-20). Fixed here: never read from a file, the environment or a request.
+pub const AGY_KEYCHAIN_SERVICE: &str = "gemini";
+/// See [`AGY_KEYCHAIN_SERVICE`].
+pub const AGY_KEYCHAIN_ACCOUNT: &str = "antigravity";
+/// What agy's item is asked by: both names, one question.
+pub const AGY_KEYCHAIN_ITEM: &[(KeyBy, &str)] = &[
+    (KeyBy::Service, AGY_KEYCHAIN_SERVICE),
+    (KeyBy::Account, AGY_KEYCHAIN_ACCOUNT),
+];
 
-/// Is agy's item in the seat HOME's keychain? Its key is asked as the item's service and as its
-/// account (which of the two agy names it is not measured yet), attributes only, the answer
+/// Is agy's item in the seat HOME's keychain? Its service and account are asked together, so
+/// another `gemini` item (another tool's) is not taken for agy's; attributes only, the answer
 /// dropped; a yes kept as copilot's ([`TOKEN_TTL`]). Elsewhere: no (Windows' Credential
 /// Manager not measured).
 pub fn agy_token_stored() -> bool {
@@ -163,10 +173,7 @@ pub fn agy_token_stored() -> bool {
         "agy",
         std::time::Instant::now(),
         TOKEN_TTL,
-        || {
-            token_asked_by(KeyBy::Service, AGY_KEYCHAIN_KEY)
-                || token_asked_by(KeyBy::Account, AGY_KEYCHAIN_KEY)
-        },
+        || token_asked_by(AGY_KEYCHAIN_ITEM),
     )
 }
 
@@ -201,7 +208,7 @@ pub fn copilot_token_stored(service: &str) -> bool {
         service,
         std::time::Instant::now(),
         TOKEN_TTL,
-        || token_asked_by(KeyBy::Service, service),
+        || token_asked_by(&[(KeyBy::Service, service)]),
     )
 }
 
@@ -250,18 +257,18 @@ pub enum KeyBy {
     Account,
 }
 
-/// The keychain asked, every time: is a generic password named `key` (`by`) there?
-fn token_asked_by(by: KeyBy, key: &str) -> bool {
+/// The keychain asked, every time: is a generic password with every one of `names` there?
+fn token_asked_by(names: &[(KeyBy, &str)]) -> bool {
     #[cfg(target_os = "macos")]
     {
-        let c = token_ask_by(by, key, seat_login_home().as_deref());
+        let c = token_ask_by(names, seat_login_home().as_deref());
         let (code, _) =
             crate::gh_view::run_timed(c, &crate::timers::PROVIDER_LOGIN_STATUS_WAIT, None);
         code == Some(0)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (by, key);
+        let _ = names;
         false
     }
 }
@@ -269,7 +276,7 @@ fn token_asked_by(by: KeyBy, key: &str) -> bool {
 /// [`token_ask_by`] the item's service (the tests' name for it).
 #[cfg(test)]
 fn token_ask(service: &str, home: Option<&std::path::Path>) -> std::process::Command {
-    token_ask_by(KeyBy::Service, service, home)
+    token_ask_by(&[(KeyBy::Service, service)], home)
 }
 
 /// `security`'s question for `key`, asked in the keychains of `home`, the HOME the seat's
@@ -277,13 +284,16 @@ fn token_ask(service: &str, home: Option<&std::path::Path>) -> std::process::Com
 /// `security` finds no login keychain (rc 44): copilot read as not logged in on Andy's Mac
 /// though it was (ebab8 11-28 20:05 on n=56).
 #[cfg(any(target_os = "macos", test))]
-fn token_ask_by(by: KeyBy, key: &str, home: Option<&std::path::Path>) -> std::process::Command {
-    let flag = match by {
-        KeyBy::Service => "-s",
-        KeyBy::Account => "-a",
-    };
+fn token_ask_by(names: &[(KeyBy, &str)], home: Option<&std::path::Path>) -> std::process::Command {
     let mut c = std::process::Command::new("/usr/bin/security");
-    c.args(["find-generic-password", flag, key]);
+    c.arg("find-generic-password");
+    for &(by, key) in names {
+        let flag = match by {
+            KeyBy::Service => "-s",
+            KeyBy::Account => "-a",
+        };
+        c.args([flag, key]);
+    }
     if let Some(h) = home {
         c.env("HOME", h);
     }
@@ -1877,17 +1887,13 @@ mod tests {
             0,
             "reason: home_set_with_none"
         );
-        // agy (08de5 11-28): its key asked as the account the same way, attributes only
-        let a = token_ask_by(KeyBy::Account, AGY_KEYCHAIN_KEY, Some(h.path()));
+        // agy (08de5 11-28 21:3x): its item's service and account asked together, attributes only
+        let a = token_ask_by(AGY_KEYCHAIN_ITEM, Some(h.path()));
         let args: Vec<_> = a.get_args().collect();
         assert_eq!(
             args,
-            [
-                "find-generic-password",
-                "-a",
-                "jetski-standalone-oauth-token"
-            ],
-            "reason: agy_keychain_reads_secret"
+            ["find-generic-password", "-s", "gemini", "-a", "antigravity"],
+            "reason: agy_keychain_reads_secret_or_another_item"
         );
         // claude: the account named in ~/.claude.json (macOS keychain) or the credentials file
         std::fs::write(
