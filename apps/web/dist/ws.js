@@ -6280,7 +6280,7 @@
       if (b0.repo) { mb.repo = b0.repo; if (b0.base) mb.base = b0.base; }
       try {
         const r = await fingerAct('seat_open', mb, () => { if (S.add === A) { A.msg = FP_SEE; render(); } }); // 08de5 A11
-        const st = r.seat || {}, se = r.session || {}; g.nm = '@' + (st.display || st.name || st.code || String(st.seat_id || '').replace(/^seat_/, '').slice(0, 5) || g.nm); g.ok = true; g.why = se.state === 'pending' ? '排隊中' : '';
+        const st = r.seat || {}, se = r.session || {}; g.nm = '@' + (st.display || st.name || st.code || String(st.seat_id || '').replace(/^seat_/, '').slice(0, 5) || g.nm); g.ok = !(r.session_error && typeof r.session_error === 'object'); g.why = g.ok ? (se.state === 'pending' ? '排隊中' : '') : openWhy(r.session_error.why);
       } catch (e) { g.ok = false; g.why = mb.repo ? repoWhy(e) : addErr(e); K[u] = idem(); }
       g.run = false; A.msg = ''; render();
     }
@@ -7296,7 +7296,7 @@
     // W-10(c2f0b IFACE r2 第 3 點):窗字「允許 AIB 在這台開:Claude(完整路徑)」,兩家用、分隔;頁面抄剛讀到的 native,以系統窗為準
     session_policy_init: () => ['允許 AIB 在這台開', [['程式', typeof spFound === 'function' && typeof S !== 'undefined' ? spFound(S.sp && S.sp.d).filter((f) => spUsable(f)).map((f) => spName(f.name) + '(' + f.path + ')').join('、') : '', true], ['', '名單與路徑以系統窗為準(AIB 跳窗當下會再找一次)']]],
     // 08de5 214bba07a + 3e53b PRE-READ-session-policy-add B:窗上逐條列加上什麼 +「現有的不動」;名單抄 GET 的 would_add
-    session_policy_add: () => ['補登到開席設定', [['加上', typeof spWould === 'function' && typeof S !== 'undefined' ? spWould(S.sp && S.sp.d).map((w) => spName(w.name) + '(' + w.path + ')').join('、') : '', true], ['', '現有的不動;名單與路徑以系統窗為準']]],
+    session_policy_add: () => ['補登到開席設定', [['加上', typeof spWould === 'function' && typeof S !== 'undefined' ? spWould(S.sp && S.sp.d).map((w) => (w.replaces ? '換掉 ' + spName(w.name) + '(' + w.replaces + (w.was ? ' · ' + w.was : '') + ')→(' + w.path + (w.version ? ' · ' + w.version : '') + ')' : spName(w.name) + '(' + w.path + ')')).join('、') : '', true], ['', '現有的不動;名單與路徑以系統窗為準']]],
     // 3e53b IFACE-netcard:網路例外卡要驗證的選項(15 分鐘 / 1 小時 / 到這一位關掉 / 一直允許)
     // c2f0b S2-2:窗上(aibd 寫)是人格名 · +N −M 行 · 對照碼 diff12;卡上照同一份提案印
     persona_propose_approve: (b) => { const p = ppCard(b.request_id) || {}; return ['把提案寫回人格卡「' + String(p.persona_name || p.persona_uid || '') + '」', [['夥伴', p.seat_id ? fpAt(p.seat_id) : ''], ['改動', '+' + (Number(p.added) || 0) + ' −' + (Number(p.removed) || 0) + ' 行', true], ['對照碼', String(p.diff12 || String(b.diff_sha || '').slice(0, 12)), true]]]; },
@@ -7721,9 +7721,20 @@
     if (S.add === A) { A.pvBusy = false; A.pvRead = new Date().toTimeString().slice(0, 5); render(); }
   }
   // Andy 11-29 04:58「帶到網頁,由客戶自已按重置」(3e53b 05:01 條件):每家官方使用量頁寫死在這裡;只 https、主機名完全相等、不帶查詢字串與席位 / 帳號資料;
-  // 不收席位 / 外掛 / aibd / 設定檔給的網址;AIB 不代按、不叫任何重設 API。沒有查得到的官方網頁就不畫鈕(Codex / Antigravity 目前只在程式裡的設定頁)
-  const RESET_PAGE = { claude: ['claude.ai', '/settings/usage'], copilot: ['github.com', '/settings/copilot'], grok: ['grok.com', '/dashboard/billing'] };
-  const RESET_HOST = { claude: 'claude.ai', copilot: 'github.com', grok: 'grok.com' };
+  // 不收席位 / 外掛 / aibd / 設定檔給的網址;AIB 不代按、不叫任何重設 API。沒有查得到的官方網頁就不畫鈕(Antigravity 目前只在程式裡的設定頁)
+  // 08de5 1345c3d358 IFACE-open-refused-why:開席(session_error.why)與重開(restart_refused 的 message)同一張固定字詞表;表外的字詞照寫「開不起來(字詞)」,不叫人去翻紀錄(D9)
+  const SP_FIX = '按「補登到開席設定」(有新版時會列「換掉」)';
+  const OPEN_WHY = {
+    agy_version: '這台登記的 Antigravity 不是 AIB 驗過的版本;' + SP_FIX, grok_version: '這台登記的 Grok 不是 AIB 驗過的版本;' + SP_FIX, codex_version: '這台登記的 Codex 不是 AIB 驗過的版本;' + SP_FIX,
+    copilot_version: 'Copilot 不是 AIB 釘的版本;讓 AIB 重新安裝', brand_unrecognised: '登記的路徑指到的程式,AIB 認不出是哪一家;' + SP_FIX + ',還不行請聯絡我們',
+    grok_user_setup: '這台的 Grok 會載入你自己的 MCP / hooks / plugins / LSP;先在 Grok 自己的設定關掉',
+    grok_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們', copilot_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們', agy_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們',
+    copilot_mcp: '讀不到這台 Copilot 的工具伺服器清單;重開一次,還不行請聯絡我們', copilot_hooks: '這台的 Copilot 有 hooks;重開一次,還不行請聯絡我們', copilot_home: 'Copilot 席自己的家目錄不對;重開一次,還不行請聯絡我們', copilot_pin: 'Copilot 的釘版副本不對;重開一次,還不行請聯絡我們',
+    agy_hooks: '這台的 Antigravity 有你自己的 hooks;先在 Antigravity 自己的設定關掉', agy_mcp: '這台的 Antigravity 有你自己的 MCP;先在 Antigravity 自己的設定關掉', agy_plugins: '這台的 Antigravity 有你自己的 plugins;先在 Antigravity 自己的設定關掉',
+  };
+  function openWhy(w) { const r = typeof w === 'string' ? w.trim() : ''; if (r && Object.prototype.hasOwnProperty.call(OPEN_WHY, r)) return OPEN_WHY[r]; return /^[a-z0-9_]{1,48}$/.test(r) ? '開不起來(' + r + ')' : '開不起來'; }
+  const RESET_PAGE = { claude: ['claude.ai', '/settings/usage'], codex: ['chatgpt.com', '/codex/settings/usage'], copilot: ['github.com', '/settings/copilot'], grok: ['grok.com', '/dashboard/billing'] }; // ebab8 05:14:四個網址 Andy 各點過「正確,繼續」
+  const RESET_HOST = { claude: 'claude.ai', codex: 'chatgpt.com', copilot: 'github.com', grok: 'grok.com' };
   function resetHref(k) {
     const e = Object.prototype.hasOwnProperty.call(RESET_PAGE, k) ? RESET_PAGE[k] : null;
     if (!e || e[0] !== RESET_HOST[k] || !/^[a-z0-9.-]+$/.test(e[0]) || !/^\/[a-z0-9/_-]*$/.test(e[1])) return '';
@@ -8411,7 +8422,7 @@
     policy_not_here: '這台不能從網頁補登開席設定。',
   };
   function spWould(d) {
-    return (d && Array.isArray(d.would_add) ? d.would_add : []).filter((w) => w && typeof w.name === 'string' && w.name && typeof w.path === 'string').slice(0, 10).map((w) => ({ name: w.name, path: w.path, signer: typeof w.signer === 'string' && w.signer ? w.signer : null }));
+    return (d && Array.isArray(d.would_add) ? d.would_add : []).filter((w) => w && typeof w.name === 'string' && w.name && typeof w.path === 'string').slice(0, 10).map((w) => ({ name: w.name, path: w.path, signer: typeof w.signer === 'string' && w.signer ? w.signer : null, replaces: typeof w.replaces === 'string' && w.replaces ? w.replaces : null, version: typeof w.version === 'string' ? w.version.slice(0, 32) : '', was: typeof w.was_version === 'string' ? w.was_version.slice(0, 32) : '' })); // 08de5 9c6fa50bb4:有 replaces = 換掉舊筆
   }
   // 這台沒設定的下一步:補登框有出且列著它 ⇒ 指到鈕;aibd 讀過這台、補登清單沒有它 ⇒ 是這台沒找到它的程式;還沒讀到(舊 aibd / 讀不到)⇒ 照舊說要先加進設定
   function spNextStep(key) { // 不能叫 spFix:那是 unsigned 列的「重新安裝」(下面 async function spFix),同名後者蓋前者(fc7f9 20:0x 預覽實測)
@@ -8433,7 +8444,7 @@
     const msg = SP.amsg ? `<div class="${SP.amsg.bad ? 'aerr' : 'aok'}" role="${SP.amsg.bad ? 'alert' : 'status'}">${esc(SP.amsg.text)}</div>` : '';
     const W = spWould(d);
     if (!(d.policy === 'loaded' && d.can_add === true && W.length && hasAct(SP_ADD) === true)) return msg;
-    const li = W.map((w) => `<li>➕ ${esc(spName(w.name))}<span class="sppath" title="${esc(w.path)}">(${esc(spPath(w.path))})</span>${w.signer ? `<small>官方簽章${d.signatures_rechecking === true ? '(先前確認,重新確認中…)' : ''}</small>` : '<small>只認安裝位置</small>'}</li>`).join(''); // 08de5 b4717a3847:簽章是留存的、背景重驗中 ⇒ 註明,下次讀就是新的
+    const li = W.map((w) => `<li>${w.replaces ? `🔁 換掉 ${esc(spName(w.name))}<span class="sppath" title="${esc(w.replaces)}">(${esc(spPath(w.replaces))}${w.was ? ' · ' + esc(w.was) : ''})</span> → <span class="sppath" title="${esc(w.path)}">(${esc(spPath(w.path))}${w.version ? ' · ' + esc(w.version) : ''})</span>` : `➕ ${esc(spName(w.name))}<span class="sppath" title="${esc(w.path)}">(${esc(spPath(w.path))})</span>`}${w.signer ? `<small>官方簽章${d.signatures_rechecking === true ? '(先前確認,重新確認中…)' : ''}</small>` : '<small>只認安裝位置</small>'}</li>`).join(''); // 08de5 b4717a3847:簽章是留存的、背景重驗中 ⇒ 註明,下次讀就是新的
     return `<div class="spadd" role="region" aria-label="補登 AI 程式"><b>這台還有 AI 程式沒列進開席設定</b><ul class="anop">${li}</ul><div class="apn">只加上面這幾個,現有的不動。按了會跳 AIB 自己的確認窗,要你本人確認。</div>${spProgHtml(SP)}${msg}<div class="afoot"><button type="button" class="go" data-spadd="1" ${SP.busy ? 'disabled' : ''}>${SP.busy ? '補登中…' : '補登到開席設定'}</button></div></div>`;
   }
   // ebab8 22:39 派工 2(3e53b 21:06 替代 b):換版後補登卡。預覽第一次開頁讀一次開席設定;aibd 回的 would_add 不是空的 ⇒
@@ -9380,6 +9391,7 @@
       // 0eed7:提示寫名字(aibd 的 display / name),沒有才寫短碼
       const nm = seat.display || seat.name || seat.code || String(seat.seat_id || '').replace(/^seat_/, '').slice(0, 5) || '新席';
       const ss = r.session || {}, sq = ss.state === 'pending' ? (ss.queue || {}) : null;
+      if (r.session_error && typeof r.session_error === 'object') note += ';席建好了但程式沒開起來:' + openWhy(r.session_error.why); // 08de5 IFACE-open-refused-why 一
       if (sq && Number(sq.slots) > 0) S.maxRun = Number(sq.slots);
       if (sq) note += ';它在排隊:同時最多 ' + (Number(sq.slots) || S.maxRun || '幾') + ' 席在跑、都在用' + (sq.position ? ',排第 ' + sq.position + ' 位' : '') + ',停掉一席它就開始';
       let hoNote = '';
@@ -10172,7 +10184,7 @@
       }
       catch (er) {
         // a9136 00:00:拒絕的 JSON 是 {code, message, request_id};restart_refused 的原因在 message(8 個 snake_case 字)⇒ 換人話,認不得的照原字
-        const restartWhy = (e) => { const r = String((e && ((e.body && e.body.message) || e.message)) || '').trim(); const W = { folder_refused: '原本的資料夾不在了,或裡面有自己的 Claude 專案設定', persona_missing: '這一席的人格卡已經不在名單上', persona_text_unreadable: '這一席的人格卡讀不到', no_conversation_id: '找不到上一段對話的編號', provider_cannot_resume: '這個品牌不能接回上一段對話', no_mode: '這一席沒有記下模式', start_failed: '開不起來(看 AIB 的紀錄)', codex_folder_settings: '資料夾裡有 Codex 自己的專案設定(.codex),Codex 席不在這種資料夾開', codex_mcp_unlisted: '讀不到這台 Codex 的工具伺服器清單,先不開', codex_mcp_unnamed: '這台 Codex 有一個工具伺服器的名字關不掉,先不開', codex_mcp_aibd_taken: '這台 Codex 已有一個叫 aibd 的工具伺服器,跟這一席自己的撞名', codex_version: '這台的 Codex 版本還沒驗過(只收 0.167 版)', stop_unconfirmed: '上一段還沒確認停乾淨', dgrs_input_off: RS.dgrs_needs_switch }; return W[r] || r || '接回條件不合'; };
+        const restartWhy = (e) => { const r = String((e && ((e.body && e.body.message) || e.message)) || '').trim(); const W = { folder_refused: '原本的資料夾不在了,或裡面有自己的 Claude 專案設定', persona_missing: '這一席的人格卡已經不在名單上', persona_text_unreadable: '這一席的人格卡讀不到', no_conversation_id: '找不到上一段對話的編號', provider_cannot_resume: '這個品牌不能接回上一段對話', no_mode: '這一席沒有記下模式', start_failed: '開不起來(AIB 沒說原因)', codex_folder_settings: '資料夾裡有 Codex 自己的專案設定(.codex),Codex 席不在這種資料夾開', codex_mcp_unlisted: '讀不到這台 Codex 的工具伺服器清單,先不開', codex_mcp_unnamed: '這台 Codex 有一個工具伺服器的名字關不掉,先不開', codex_mcp_aibd_taken: '這台 Codex 已有一個叫 aibd 的工具伺服器,跟這一席自己的撞名', stop_unconfirmed: '上一段還沒確認停乾淨', dgrs_input_off: RS.dgrs_needs_switch }; return Object.prototype.hasOwnProperty.call(W, r) ? W[r] : r ? openWhy(r) : '接回條件不合'; };
         // a9136 532b54da 的回應碼
         const c = er && er.code, RS = { seat_not_found: '找不到這一席', seat_running: '這一席已經在跑了(或剛按過一次)', seat_archived: '這一席已封存,不能重開', restart_built_in_page_only: '用戶資料夾有自己的頁時不能重開席', dgrs_needs_switch: '這台還沒開「能改程式」的開關,這一席重開不了', dgrs_input_off: '這台還沒開「能改程式」的開關,這一席重開不了' };
         say(er && er.status === 400 && (c === 'unknown_act_type' || c === 'invalid_request') ? '這版 AIB 還不能從頁面重開這一席,等新版' : c === 'restart_refused' ? '重開被擋:' + restartWhy(er) : RS[c] || errText(er), 'err');

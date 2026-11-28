@@ -3379,8 +3379,8 @@ lateChecks.push((async () => {
   { // Andy 11-29 04:58 重設券鈕:帶到官方頁、客戶自己按(3e53b 05:01:寫死、只 https、主機名完全相等、無查詢字串、新分頁 noopener noreferrer)
     const i = ws.indexOf('  const RESET_PAGE = '), j = ws.indexOf('  function apPvUse(p) {', i), rx = { esc: (x) => String(x).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';') };
     vm.createContext(rx); vm.runInContext(ws.slice(i, j) + '\nthis.X = { RESET_PAGE, resetHref, resetRow };', rx); const X = rx.X;
-    ok(JSON.stringify(Object.keys(X.RESET_PAGE).map((k) => [k, X.resetHref(k)])) === '[["claude","https://claude.ai/settings/usage"],["copilot","https://github.com/settings/copilot"],["grok","https://grok.com/dashboard/billing"]]', 'reason: reset_page_table');
-    ok(['codex', 'agy', '', '__proto__', 'constructor'].every((k) => X.resetHref(k) === '' && X.resetRow(k, 'x') === ''), 'reason: reset_none_without_official_page');
+    ok(JSON.stringify(Object.keys(X.RESET_PAGE).map((k) => [k, X.resetHref(k)])) === '[["claude","https://claude.ai/settings/usage"],["codex","https://chatgpt.com/codex/settings/usage"],["copilot","https://github.com/settings/copilot"],["grok","https://grok.com/dashboard/billing"]]', 'reason: reset_page_table');
+    ok(['agy', '', '__proto__', 'constructor'].every((k) => X.resetHref(k) === '' && X.resetRow(k, 'x') === ''), 'reason: reset_none_without_official_page');
     X.RESET_PAGE.grok = ['grok.com.evil.test', '/x']; X.RESET_PAGE.claude = ['claude.ai', '/settings/usage?seat=s_1']; X.RESET_PAGE.copilot = ['GitHub.com', '/settings/copilot'];
     ok(X.resetHref('grok') === '' && X.resetHref('claude') === '' && X.resetHref('copilot') === '', 'reason: reset_host_exact_no_query');
     X.RESET_PAGE.claude = ['claude.ai', '/settings/usage'];
@@ -4300,6 +4300,23 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   vm.runInContext(ws.slice(t0, ws.indexOf('\n', t0)) + '\nthis.treePath = treePath;', tb);
   ok([...tb.treePath('a1')].sort().join(',') === 'a,a1,r' && [...tb.treePath('b')].sort().join(',') === 'b,r', 'reason: tree_path_wrong');
   ok(ws.includes("if (row) { S.sel = row.dataset.node; S.open = treePath(S.sel);"), 'reason: tree_select_keeps_others_open');
+}
+
+// 08de5 1345c3d358 IFACE-open-refused-why(Andy n=60:開席被擋頁面沒說原因):開席 session_error.why 與重開字詞同一張表;表外字詞寫「開不起來(字詞)」;補登換舊筆列「換掉 舊 → 新」
+{
+  const a = ws.indexOf("  const SP_FIX = "), b = ws.indexOf('  const RESET_PAGE = ', a);
+  ok(a > 0 && b > a, 'reason: open_why_block_found');
+  const box = {}; vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = openWhy; this.T = OPEN_WHY;', box);
+  const W15 = ['agy_version', 'grok_version', 'codex_version', 'copilot_version', 'brand_unrecognised', 'grok_user_setup', 'grok_safety_flags', 'copilot_safety_flags', 'agy_safety_flags', 'copilot_mcp', 'copilot_hooks', 'copilot_home', 'copilot_pin', 'agy_hooks', 'agy_mcp', 'agy_plugins'];
+  ok(W15.every((w) => box.f(w) === box.T[w] && box.T[w].length > 8 && !box.T[w].includes('看 AIB 的紀錄')), 'reason: open_why_word_missing ' + W15.filter((w) => box.f(w) !== box.T[w]).join(','));
+  ok(['agy_version', 'grok_version', 'codex_version', 'brand_unrecognised'].every((w) => box.f(w).includes('補登到開席設定')), 'reason: open_why_version_no_next_step');
+  ok(box.f('new_gate_x') === '開不起來(new_gate_x)' && box.f('<b>x</b>') === '開不起來' && box.f(undefined) === '開不起來' && box.f('__proto__') === '開不起來(__proto__)' && box.f('constructor') === '開不起來(constructor)', 'reason: open_why_unknown_word ' + box.f('constructor'));
+  ok(!ws.includes('看 AIB 的紀錄') && ws.includes("start_failed: '開不起來(AIB 沒說原因)'") && ws.includes("return Object.prototype.hasOwnProperty.call(W, r) ? W[r] : r ? openWhy(r) : '接回條件不合'; };"), 'reason: restart_why_not_using_table');
+  ok(ws.includes("if (r.session_error && typeof r.session_error === 'object') note += ';席建好了但程式沒開起來:' + openWhy(r.session_error.why);") && ws.includes("g.ok = !(r.session_error && typeof r.session_error === 'object'); g.why = g.ok ? (se.state === 'pending' ? '排隊中' : '') : openWhy(r.session_error.why);"), 'reason: seat_open_session_error_unread');
+  const s0 = ws.indexOf('  function spWould(d) {'), sb = { }; vm.createContext(sb); vm.runInContext(ws.slice(s0, ws.indexOf('\n  }\n', s0) + 4) + '\nthis.f = spWould;', sb);
+  const R = sb.f({ would_add: [{ name: 'agy', path: '/opt/homebrew/bin/agy', signer: 'T', replaces: '/Users/x/.local/bin/agy', version: '1.5.19', was_version: '1.2.17' }, { name: 'grok', path: '/usr/local/bin/grok', signer: null }, { name: 'codex', path: '/p', replaces: 5, version: 7 }] });
+  ok(R[0].replaces === '/Users/x/.local/bin/agy' && R[0].version === '1.5.19' && R[0].was === '1.2.17' && R[1].replaces === null && R[2].replaces === null && R[2].version === '', 'reason: sp_would_replaces_shape ' + JSON.stringify(R));
+  ok(ws.includes("`<li>${w.replaces ? `🔁 換掉 ${esc(spName(w.name))}") && ws.includes("(w.replaces ? '換掉 ' + spName(w.name) + '(' + w.replaces"), 'reason: sp_would_replaces_not_drawn');
 }
 
 // Andy 11-27 21:0x–21:3x(f163c REVIEW-evdq-3792bd21 N1):AI 登入卡 — 每家自己的瀏覽器鍵、預設收合、收合固定兩格、沒寫重置時間的 100% 也算滿;節省時間「設定」鈕在看板左邊

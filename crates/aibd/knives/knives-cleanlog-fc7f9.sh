@@ -777,6 +777,28 @@ k '${typeof ddHtml === '\''function'\'' ? `<span class="acgbl">重綁用</span>$
 k '['\''gemini'\'', '\''Antigravity'\'']' '['\''gemini'\'', '\''Gemini'\'']'
 # AG9 瀏覽器鍵沒擋怪字(Andy 11-29 05:04 AI 登入宮格)
 k 'if (!/^[a-z]+$/.test(pv)) return; S.rlBrowser[pv] = String(v);' 'S.rlBrowser[pv] = String(v);'
+# OW1 表內字詞沒查(08de5 IFACE-open-refused-why 11-29)
+k 'if (r && Object.prototype.hasOwnProperty.call(OPEN_WHY, r)) return OPEN_WHY[r];' 'if (false) return OPEN_WHY[r];'
+# OW2 表外字詞不寫字詞(08de5 IFACE-open-refused-why 11-29)
+k '/^[a-z0-9_]{1,48}$/.test(r) ? '\''開不起來('\'' + r + '\'')'\'' : '\''開不起來'\''' 'false ? '\''開不起來('\'' + r + '\'')'\'' : '\''開不起來'\'''
+# OW3 表外字詞不擋怪字(08de5 IFACE-open-refused-why 11-29)
+k '/^[a-z0-9_]{1,48}$/.test(r) ? '\''開不起來('\'' + r + '\'')'\''' '/./.test(r) ? '\''開不起來('\'' + r + '\'')'\'''
+# OW4 原型鍵當表內(08de5 IFACE-open-refused-why 11-29)
+k 'if (r && Object.prototype.hasOwnProperty.call(OPEN_WHY, r)) return OPEN_WHY[r];' 'if (r && OPEN_WHY[r]) return OPEN_WHY[r];'
+# OW5 重開表外不走 openWhy(08de5 IFACE-open-refused-why 11-29)
+k 'W[r] : r ? openWhy(r) : '\''接回條件不合'\''; };' 'W[r] : r ? r : '\''接回條件不合'\''; };'
+# OW6 開席沒讀 session_error(08de5 IFACE-open-refused-why 11-29)
+k 'note += '\'';席建好了但程式沒開起來:'\'' + openWhy(r.session_error.why);' 'note += '\'''\'';'
+# OW7 搭檔沒讀 session_error(08de5 IFACE-open-refused-why 11-29)
+k 'g.ok = !(r.session_error && typeof r.session_error === '\''object'\'');' 'g.ok = true;'
+# OW8 換舊筆鍵丟掉(08de5 IFACE-open-refused-why 11-29)
+k 'replaces: typeof w.replaces === '\''string'\'' && w.replaces ? w.replaces : null,' 'replaces: null,'
+# OW9 換舊筆鍵不驗型別(08de5 IFACE-open-refused-why 11-29)
+k 'replaces: typeof w.replaces === '\''string'\'' && w.replaces ? w.replaces : null,' 'replaces: w.replaces || null,'
+# OW10 版本表少一家(08de5 IFACE-open-refused-why 11-29)
+k 'agy_version: '\''這台登記的 Antigravity 不是 AIB 驗過的版本;'\'' + SP_FIX, ' ''
+# RS6 Codex 重設網址主機不比(ebab8 05:14 Andy 四網址正確)
+k 'codex: '\''chatgpt.com'\'', copilot:' 'codex: '\''openai.com'\'', copilot:'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
