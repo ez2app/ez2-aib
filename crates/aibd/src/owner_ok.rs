@@ -284,6 +284,19 @@ fn seat_code(v: &serde_json::Value) -> Option<String> {
 /// fixed sentence per operation, filled only from the ticket's own parameters, each piece a
 /// checked shape or a number. None for an operation with no sentence, or when a piece is not
 /// its shape: the line below still says everything.
+/// A skill save's or revert's window words for what it also does (3e53b PRE-READ r6 L13 and 1):
+/// the oldest version dropped, and turning the skill off.
+fn after_words(v: &serde_json::Value) -> String {
+    let mut s = String::new();
+    if let Some(d) = v["drop"].as_u64() {
+        s.push_str(&format!(" · 最舊的 v{d} 會刪掉(不能救回)"));
+    }
+    if v["disables"] == true {
+        s.push_str(" · 完成後會停用");
+    }
+    s
+}
+
 pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
     let v: serde_json::Value = serde_json::from_slice(params).ok()?;
     let n = |key: &str| v[key].as_u64();
@@ -420,17 +433,19 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             };
             // 3e53b OPINION-itemcard: the description is read by every seat
             format!(
-                "{what} {}(所有 AI 都會照這份指令做)· 所有席都會讀到這段說明 · 內文 {}",
+                "{what} {}(所有 AI 都會照這份指令做)· 所有席都會讀到這段說明 · 內文 {}{}",
                 piece(&v, "name")?,
-                piece(&v, "sha8")?
+                piece(&v, "sha8")?,
+                after_words(&v)
             )
         }
         crate::skills_page::OP_REVERT => format!(
-            "回退技能 {} v{}→v{}(所有 AI 都會照這份指令做)· 內文 {}",
+            "回退技能 {} v{}→v{}(所有 AI 都會照這份指令做)· 內文 {}{}",
             piece(&v, "name")?,
             v["from_v"].as_u64()?,
             v["v"].as_u64()?,
-            piece(&v, "sha8")?
+            piece(&v, "sha8")?,
+            after_words(&v)
         ),
         // Andy 09:3x: an item's own icon shown; the window names the item, the drawing's 8 and
         // its size (3e53b r5 L11)

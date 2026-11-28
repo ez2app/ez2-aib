@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# IC1–IC8, SV1–SV8, E1–E8, SG1–SG15 統一資訊卡片 1+2 + Skill 版本歷史 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
+# IC1–IC8, SV1–SV8, E1–E8, SG1–SG15, UV2 UV2b UV4 統一資訊卡片 1+2 + Skill 版本歷史 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
 # GS1–GS3): a SKILL.md front matter takes only name / description / license / metadata, a pasted text
 # too, a refused skill is not turned on and the list says why; the card's words are shown text and fall
 # back user → en → the thing's own; hidden characters (M6) and a description over 1024 (GS37) are refused;
@@ -104,4 +104,14 @@ ii '                    json!(base64::engine::general_purpose::STANDARD.encode(&
 ii '    if body["sha256"].as_str().is_some_and(|s| s != sha) {' '    if body["sha256"].as_str().is_some_and(|s| s.is_empty()) {' a_yes_is_for_that_item_and_that_drawing_only
 # SG15 (3e53b N2) a yes list past 1 MB is read
 ii '        Ok(n) if n as u64 > MAX_STORE => Err((StatusCode::CONFLICT, "icons_full")),' '        Ok(n) if n as u64 > MAX_STORE * 2 => Err((StatusCode::CONFLICT, "icons_full")),' a_yes_list_past_its_cap_is_not_read
+# UV2 (3e53b r6 1) a save / revert of a skill that is on does not say it turns it off
+sk '        disables: entry(r, name) == Entry::Ours,' '        disables: entry(r, name) == Entry::Local,' changing_the_text_of_a_skill_that_is_on_turns_it_off
+# UV2b the skill stays on after its text is changed
+sk '            remove_link(&link).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "link"))?;' '            let _ = &link;' changing_the_text_of_a_skill_that_is_on_turns_it_off
+# UV4 (r6 L13) the version a save drops is not bound to the ask
+sk '            "base_sha": base, "new": created, "drop": after.drop, "disables": after.disables}))' '            "base_sha": base, "new": created, "drop": Value::Null, "disables": after.disables}))' the_version_dropped_is_bound_to_the_ask
+# SC1 (fc7f9 IFACE §10) a file under scripts/ with no ending is not counted (Windows has no execute bit)
+sk '                .is_some_and(|c| c.as_os_str() == "scripts");' '                .is_some_and(|c| c.as_os_str() == "scripts-none");' each_listed_skill_has_its_card
+# UV2c (3e53b REVIEW-r6 r2 L1) a failure to turn it off is passed over and the text written
+sk '        let on = off_after_change(r, &k.name)?;' '        let on = off_after_change(r, &k.name).unwrap_or(true);' a_skill_that_cannot_be_turned_off_keeps_its_text
 exit "$fail"
