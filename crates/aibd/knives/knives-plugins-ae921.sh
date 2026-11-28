@@ -5,6 +5,9 @@ umask 022
 k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # PLG1 clean_apply 改送 path 而非只送 ids => opt_apply_payload_shape 紅
 k '{ ids: pickedItems.map((it) => String(it.id)) }' '{ paths: pickedItems.map((it) => String(it.path)) }'
 # PLG2 fpcOpen clean_apply 拿掉 7 天後才空出 / 可救回字樣 => fpcOpen_clean_apply_missing 紅
