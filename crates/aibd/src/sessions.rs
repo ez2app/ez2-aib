@@ -462,7 +462,8 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
     // known as that brand would start with none of them, as a program that stays open: refused,
     // saying so (Andy 11-29, n=60: `grok` links to `grok-<version>-<platform>`; that seat
     // started unchecked and never answered).
-    let brands: [(&str, fn(&str) -> bool); 4] = [
+    type IsBrand = fn(&str) -> bool;
+    let brands: [(&str, IsBrand); 4] = [
         ("codex", crate::codex_wire::is_codex),
         ("grok", crate::grok_wire::is_grok),
         ("copilot", crate::copilot_wire::is_copilot),
