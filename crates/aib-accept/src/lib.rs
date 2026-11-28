@@ -24,6 +24,8 @@
 //!
 //! Exit: 0 every check passed, 1 a check failed, 2 usage or a broken environment.
 
+pub mod host;
+
 use serde_json::Value;
 
 /// One HTTP answer: status, the raw header block (lower-cased names), the parsed body.
