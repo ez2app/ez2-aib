@@ -998,6 +998,17 @@ fn scan_release(
     // what is kept, and why; a class that cannot tell what to keep lists nothing
     let mut kept: Vec<(PathBuf, &'static str)> = Vec::new();
     match rel {
+        // ebab8 11-28 10:37: Windows has no check here that a build can roll back (no
+        // signature asked of a backup), so this class lists nothing there, said as such
+        Rel::Backup if rule.os == Os::Windows => {
+            return (
+                Vec::new(),
+                vec![skip(
+                    folder.to_path_buf(),
+                    "rollback_not_checked_on_windows",
+                )],
+            );
+        }
         Rel::Backup => match &roots.rollback_ok {
             // M2: only a build signed like this one can roll back; none ⇒ the class waits
             Some(ok) if !ok.is_empty() => {
@@ -1140,7 +1151,57 @@ pub fn previews_live(data: &Path) -> Option<Vec<String>> {
 fn rollback_ok_here(bin: Option<&Path>, own: Option<&Path>) -> Option<Vec<(PathBuf, Vec<u64>)>> {
     let (bin, own) = (bin?, own?);
     let cs = crate::platform::codesign();
-    rollback_ok_in(bin, own, &*cs, &|p| std::fs::read(p).ok())
+    rollback_ok_in(bin, own, &Kept(&*cs), &|p| std::fs::read(p).ok())
+}
+
+/// A signature check of builds kept by content (ebab8 11-28 10:37): N backups are not N
+/// codesigns at every scan. The same file (its metadata and its content's SHA-256,
+/// [`crate::provider_maker::content_stamp_at`]) gets the answer it got, a yes for ten minutes,
+/// a no for 30 seconds; an answer while the file changed, or no answer
+/// ([`crate::install::update::NO_ANSWER`]), is never kept. The platform's check is bounded
+/// itself (`platform::macos_codesign`).
+pub struct Kept<'a>(pub &'a dyn crate::install::update::Codesign);
+
+/// The kept requirement of the running aibd: one file, so one entry.
+type KeptRequirement = Option<(PathBuf, crate::provider_maker::Stamp, Option<String>)>;
+static OWN_REQUIREMENT: std::sync::Mutex<KeptRequirement> = std::sync::Mutex::new(None);
+
+impl crate::install::update::Codesign for Kept<'_> {
+    fn requirement_of(&self, p: &Path) -> Result<Option<String>, String> {
+        use crate::provider_maker::content_stamp_at;
+        let lock = || {
+            OWN_REQUIREMENT
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        };
+        let before = content_stamp_at(p);
+        if let (Some(st), Some((q, s, r))) = (&before, lock().as_ref()) {
+            if q == p && s == st {
+                return Ok(r.clone());
+            }
+        }
+        let r = self.0.requirement_of(p)?;
+        if let Some(st) = before.filter(|st| content_stamp_at(p).as_ref() == Some(st)) {
+            *lock() = Some((p.to_path_buf(), st, r.clone()));
+        }
+        Ok(r)
+    }
+    fn verify(&self, p: &Path, requirement: &str) -> Result<(), String> {
+        use crate::provider_maker::{checked_once, content_stamp_at, ERR_UNCHECKED};
+        checked_once(
+            "aibd_build",
+            requirement,
+            p,
+            || content_stamp_at(p),
+            std::time::Instant::now(),
+            || match self.0.verify(p, requirement) {
+                Ok(()) => Ok(()),
+                Err(e) if e == crate::install::update::NO_ANSWER => Err(ERR_UNCHECKED),
+                Err(_) => Err("not_trusted"),
+            },
+        )
+        .map_err(str::to_owned)
+    }
 }
 
 /// [`rollback_ok_here`] with the signature check and the file reading given.
@@ -2673,6 +2734,116 @@ mod tests {
                 ..Roots::default()
             }
         }
+    }
+
+    /// ebab8 11-28 10:37: a scan's signature checks are kept by content: the same build asks
+    /// the platform once, a build written over asks again, a no is kept, no answer never, and
+    /// the requirement is part of the question
+    #[test]
+    fn a_builds_signature_is_asked_once_until_it_changes_and_no_answer_is_never_kept() {
+        use crate::install::update::Codesign as _;
+        struct Counted {
+            asked: std::sync::Mutex<Vec<String>>,
+        }
+        impl crate::install::update::Codesign for Counted {
+            fn requirement_of(&self, p: &Path) -> Result<Option<String>, String> {
+                let n = p.file_name().unwrap().to_string_lossy();
+                self.asked.lock().unwrap().push(format!("req {n}"));
+                Ok(Some("anchor apple generic".into()))
+            }
+            fn verify(&self, p: &Path, _: &str) -> Result<(), String> {
+                let n = p.file_name().unwrap().to_string_lossy().into_owned();
+                self.asked.lock().unwrap().push(n.clone());
+                match n.as_str() {
+                    "ok" => Ok(()),
+                    "slow" => Err(crate::install::update::NO_ANSWER.into()),
+                    _ => Err("codesign -v rc 3".into()),
+                }
+            }
+        }
+        let d = tempfile::tempdir().unwrap();
+        let at = |n: &str| d.path().join(n);
+        for n in ["ok", "slow", "bad", "own"] {
+            std::fs::write(at(n), n).unwrap();
+        }
+        let fake = Counted {
+            asked: std::sync::Mutex::new(Vec::new()),
+        };
+        let cs = Kept(&fake);
+        let req = "anchor apple generic";
+        for _ in 0..2 {
+            assert_eq!(cs.verify(&at("ok"), req), Ok(()));
+            assert!(cs.verify(&at("bad"), req).is_err());
+            assert!(cs.verify(&at("slow"), req).is_err());
+            assert_eq!(cs.requirement_of(&at("own")), Ok(Some(req.into())));
+        }
+        let asked = fake.asked.lock().unwrap().clone();
+        assert_eq!(
+            asked,
+            ["ok", "bad", "slow", "req own", "slow"],
+            "reason: asked_again_or_no_answer_kept"
+        );
+        // written over in place, same size: its content is the key
+        std::fs::write(at("ok"), "ko").unwrap();
+        std::fs::write(at("own"), "nwo").unwrap();
+        assert_eq!(cs.verify(&at("ok"), req), Ok(()));
+        assert!(cs.requirement_of(&at("own")).is_ok());
+        let asked = fake.asked.lock().unwrap().clone();
+        assert_eq!(asked[5..], ["ok", "req own"], "reason: changed_build_kept");
+        assert_eq!(cs.verify(&at("ok"), "anchor apple"), Ok(()));
+        assert_eq!(
+            fake.asked.lock().unwrap().len(),
+            8,
+            "reason: requirement_not_in_question"
+        );
+        // the scan goes through it, and the platform's check is bounded and killed with its group
+        let src = include_str!("disk_clean.rs").replace("\r\n", "\n");
+        let code = src.split("\nmod tests {").next().unwrap();
+        assert!(code.contains("rollback_ok_in(bin, own, &Kept(&*cs), &|p| std::fs::read(p).ok())"));
+        let mac = include_str!("platform/macos_codesign.rs").replace("\r\n", "\n");
+        for want in [
+            "c.args(args).env_clear().process_group(0);",
+            "aib_sys::background::foreground_child(&mut c);",
+            "match crate::gh_view::run_timed(c, &crate::timers::CODESIGN_WAIT, None) {",
+            "(None, _) => Err(NO_ANSWER.to_owned()),",
+        ] {
+            assert!(mac.contains(want), "reason: codesign_unbounded {want}");
+        }
+        assert!(
+            !mac.contains(".output()"),
+            "reason: codesign_unbounded output"
+        );
+    }
+
+    /// ebab8 11-28 10:37: on Windows no build kept for a rollback is listed, whatever is known
+    /// of them, and the reason says it is Windows; the Mac class says its own
+    #[test]
+    fn a_backup_on_windows_is_never_listed_and_says_why() {
+        let b = Bin::new();
+        let st = exe_stem();
+        for n in ["bak-1", "bak-2", "bak-3"] {
+            put(&b.bin(&format!("{st}.{n}")), 10);
+        }
+        let mut r = b.roots();
+        let now = SystemTime::now();
+        for ok in [
+            Some(vec![(b.bin(&format!("{st}.bak-3")), vec![3])]),
+            Some(Vec::new()),
+            None,
+        ] {
+            r.rollback_ok = ok;
+            let (c, s) = scan_rule(&rel_rule("aib-old-build-win"), &r, Some(&[]), now);
+            assert!(c.is_empty(), "reason: windows_backup_listed");
+            let why: Vec<&str> = s.iter().map(|s| s.reason).collect();
+            assert_eq!(
+                why,
+                ["rollback_not_checked_on_windows"],
+                "reason: windows_reason"
+            );
+        }
+        r.rollback_ok = Some(Vec::new());
+        let (_, s) = scan_rule(&rel_rule("aib-old-build"), &r, Some(&[]), now);
+        assert_eq!(s[0].reason, "no_rollback_verified");
     }
 
     /// RL1–RL4 (M1): what runs, this aibd under another name (a hard link), what the service

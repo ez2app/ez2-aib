@@ -337,7 +337,7 @@ pub static CODESIGN_WAIT: Timer = Timer::operation(
     "provider.codesign_wait",
     ms(100),
     secs(30),
-    "one macOS codesign --verify of a provider's program; at 30 s its group is killed and reaped (DECISION-guide-nonblocking-ebab8-1128 §二 2)",
+    "one macOS codesign of a provider's program or of an aibd build; at 30 s its group is killed and reaped (DECISION-guide-nonblocking-ebab8-1128 §二 2; ebab8 11-28 10:37)",
 );
 
 pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
