@@ -180,7 +180,51 @@ pub fn view_with(
         // created seat reads back the same (igt1-de1b725cc: seats.rs:148 red, the read had
         // repo_copy and the create answer did not)
         "repo_copy": serde_json::Value::Null,
+        // filled by the list for a seat whose program was last refused at the gate for one of
+        // aibd's own reasons ([`start_refused_why`]); null here, as the two above
+        "start_refused_why": serde_json::Value::Null,
     })
+}
+
+/// Why each seat's program was last refused at the gate: one of aibd's own fixed words
+/// ([`crate::revive::START_REASONS`]), never a message (ebab8 11-29 05:17, 3e53b 05:15: a
+/// stopped seat still says why after the page is loaded again; Andy's n=60 try, an Antigravity
+/// seat that only read 已停). Kept while aibd runs; a seat started again after aibd starts is
+/// refused again and says it again.
+static START_REFUSED: std::sync::Mutex<Option<std::collections::HashMap<String, &'static str>>> =
+    std::sync::Mutex::new(None);
+
+/// The word [`START_REFUSED`] keeps for `seat_id`.
+pub(crate) fn start_refused_why(seat_id: &str) -> Option<&'static str> {
+    START_REFUSED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(seat_id).copied())
+}
+
+/// The gate answered for `seat_id`: `refused` (its `session_error`) with a `why` of aibd's own
+/// is kept; a refusal with none, or the gate passed (`None`), clears what was kept (that
+/// reason no longer holds).
+fn start_refused_note(seat_id: &str, refused: Option<&serde_json::Value>) {
+    let why = refused.and_then(|e| e["why"].as_str()).and_then(|w| {
+        crate::revive::START_REASONS
+            .iter()
+            .copied()
+            .find(|known| *known == w)
+    });
+    let mut kept = START_REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+    match why {
+        Some(w) => {
+            kept.get_or_insert_with(std::collections::HashMap::new)
+                .insert(seat_id.to_owned(), w);
+        }
+        None => {
+            if let Some(m) = kept.as_mut() {
+                m.remove(seat_id);
+            }
+        }
+    }
 }
 
 /// Every seat as the API shows it, oldest first: its open fields, its persona's name
@@ -382,7 +426,9 @@ pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value
             .map_or(serde_json::Value::Null, |m| {
                 crate::send_back::repo_copy_of(&m.cwd, st.sessions.in_turn(id))
             });
+        let why = start_refused_why(id).map_or(serde_json::Value::Null, |w| serde_json::json!(w));
         v["repo_copy"] = copy;
+        v["start_refused_why"] = why;
     }
     // second slice: what each such seat sent back and the step it stands at (sent_trail)
     let private = st.sessions.private_dir().to_path_buf();
@@ -3173,9 +3219,11 @@ pub(crate) async fn start_session(
         // S89-live-9: the provider reads its messages from stdin
         input: true,
     };
-    let (mut req, asked) = crate::sessions::gate(st, req)
+    let gated = crate::sessions::gate(st, req)
         .await
-        .map_err(|e| session_refused(&e))?;
+        .map_err(|e| session_refused(&e));
+    start_refused_note(seat_id, gated.as_ref().err());
+    let (mut req, asked) = gated?;
     // after the gate: a request may not set these, aibd does (allowlist::seat_owned); a
     // copilot seat keeps the home of its own the gate made for it, and its pin (3e53b 11-26)
     let own_home: Vec<(String, String)> = req
@@ -3860,6 +3908,56 @@ mod tests {
     /// Andy 11-29 (n=60; 3e53b 04:50): a gate's refusal carries `why`, one of aibd's own fixed
     /// words, when its message ends with one; any other refusal has no `why` (the page then
     /// says only that the seat did not start).
+    /// ebab8 11-29 05:17 (3e53b 05:15): a seat keeps the fixed word of its last gate refusal,
+    /// never its message; a refusal with no word of aibd's, a word that is not aibd's, or the
+    /// gate passing clears it; another seat's is its own.
+    #[test]
+    fn a_seat_keeps_why_its_program_was_last_refused_as_a_fixed_word_only() {
+        let (a, b) = ("seat_refused_why_a", "seat_refused_why_b");
+        let refused = |why: Option<&str>| {
+            let mut e = serde_json::json!({"code": "program_not_allowed",
+                "message": "agy seat not started: /Users/u (agy_version)"});
+            if let Some(w) = why {
+                e["why"] = serde_json::json!(w);
+            }
+            e
+        };
+        assert_eq!(start_refused_why(a), None);
+        start_refused_note(a, Some(&refused(Some("agy_version"))));
+        assert_eq!(
+            start_refused_why(a),
+            Some("agy_version"),
+            "reason: why_not_kept"
+        );
+        assert_eq!(start_refused_why(b), None, "reason: another_seats_why");
+        // a word that is not one of aibd's own is never kept (and clears)
+        start_refused_note(a, Some(&refused(Some("agy seat not started: /Users/u"))));
+        assert_eq!(start_refused_why(a), None, "reason: a_message_kept");
+        start_refused_note(a, Some(&refused(Some("grok_user_setup"))));
+        start_refused_note(a, Some(&refused(None)));
+        assert_eq!(
+            start_refused_why(a),
+            None,
+            "reason: old_why_left_after_another_refusal"
+        );
+        start_refused_note(a, Some(&refused(Some("brand_unrecognised"))));
+        start_refused_note(a, None);
+        assert_eq!(
+            start_refused_why(a),
+            None,
+            "reason: why_left_after_the_gate_passed"
+        );
+        // the list's own key is there from the first, null (a created seat reads back the same)
+        let src = include_str!("seats.rs");
+        assert!(
+            src.contains(concat!(
+                "\"start_refused_why\": serde_json::Value::",
+                "Null,"
+            )),
+            "reason: key_not_in_the_seats_view"
+        );
+    }
+
     #[test]
     fn a_gate_refusal_says_why_in_a_fixed_word() {
         let said = |m: &str| session_refused(&ApiError::new(ErrorCode::ProgramNotAllowed, m));

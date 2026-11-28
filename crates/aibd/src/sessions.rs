@@ -3178,6 +3178,16 @@ pub(crate) async fn gate(
                 let _ = std::fs::remove_dir_all(h);
             }
             audit.record_rejection(Instant::now(), TOKEN_ID_STARTUP, r.error.0, &r.program);
+            // the audit record names the code and the program only (its payload is fixed); the
+            // log also says which of aibd's own reasons it was, a fixed word (ebab8 11-29
+            // 05:17: Andy's Antigravity seat left `program_not_allowed` and nothing more)
+            if let Some(why) = crate::revive::start_reason(&r.error.1) {
+                tracing::warn!(
+                    code = r.error.0.as_str(),
+                    why,
+                    "session spawn rejected: why"
+                );
+            }
             r.error
         })
     };
