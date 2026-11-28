@@ -5,7 +5,9 @@
 //!
 //! - ssh: BatchMode, no agent or forwarding, connect timeout 5 s (`ssh_args_timeout`); each
 //!   child is killed at [`ROUND_LIMIT`] by the registered timer `hosts.probe_wait`, so a hung
-//!   machine never holds aibd. On Windows the system `ssh.exe` runs directly.
+//!   machine never holds aibd. The ssh is the system's own by absolute path
+//!   ([`crate::host_ssh::system_ssh`]: `/usr/bin/ssh`, Windows `<system dir>\OpenSSH\ssh.exe`),
+//!   never one found on `PATH`; none there ⇒ offline, [`NO_SYSTEM_SSH`] (ebab8 11-29 00:00).
 //! - One round at a time; a request that comes while one runs waits for it. The answer, a
 //!   failed one too, is kept [`CACHE`] (a page polling every 2 s asks at most once a minute).
 //! - The answer names machines by their hosts-file nickname only: no ssh target, user, jump or
@@ -30,6 +32,11 @@ pub const ROUND_LIMIT: Duration = Duration::from_secs(15);
 pub const CONNECT_S: u32 = 5;
 /// The most characters of a holder's `what` shown.
 pub const WHAT_MAX: usize = 120;
+/// `why` when this computer has no system ssh (ebab8 11-29 00:00: the system's own OpenSSH by
+/// absolute path, never one found on `PATH`, [`crate::host_ssh::system_ssh`]).
+pub const NO_SYSTEM_SSH: &str = "no system ssh on this computer";
+/// `why` when a machine did not answer within [`ROUND_LIMIT`].
+pub const NO_ANSWER: &str = "no answer in 15 s";
 
 static LAST: tokio::sync::Mutex<Option<(Instant, Value)>> = tokio::sync::Mutex::const_new(None);
 
@@ -80,14 +87,13 @@ pub fn body(views: &[HostView], asof: &str) -> Value {
     })
 }
 
-/// Run one ssh (or the local probe), at most [`ROUND_LIMIT`]; (exit code, stdout).
-fn run(mut cmd: Command) -> (Option<i32>, String) {
+/// Run one ssh (or the local probe), at most [`ROUND_LIMIT`]; (exit code, stdout), `None`
+/// when it did not start.
+fn run(mut cmd: Command) -> Option<(Option<i32>, String)> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let Ok(mut child) = cmd.spawn() else {
-        return (None, String::new());
-    };
+    let mut child = cmd.spawn().ok()?;
     // read while it runs, so a long answer cannot fill the pipe and hold the child
     let reader = child.stdout.take().map(|mut out| {
         std::thread::spawn(move || {
@@ -113,27 +119,51 @@ fn run(mut cmd: Command) -> (Option<i32>, String) {
         }
     };
     let out = reader.and_then(|r| r.join().ok()).unwrap_or_default();
-    (code, out)
+    Some((code, out))
+}
+
+/// The ssh to one machine through `jump`, by the system ssh's absolute path `ssh`.
+fn ssh_cmd(ssh: &std::path::Path, h: &HostCfg, jump: Option<&str>) -> Command {
+    let mut c = Command::new(ssh);
+    c.args(hosts::ssh_args_timeout(h, jump, CONNECT_S));
+    c
 }
 
 /// One machine, the way `aib-lease hosts` asks it (its fallback jump only after a network
-/// failure, rc 255), with aibd's own timeouts.
+/// failure, rc 255), with aibd's own timeouts, by this computer's system ssh.
 fn ask(h: &HostCfg) -> HostView {
+    ask_with(h, crate::host_ssh::system_ssh().ok())
+}
+
+/// [`ask`] with the system ssh given (`None`: this computer has none).
+fn ask_with(h: &HostCfg, ssh: Option<std::path::PathBuf>) -> HostView {
+    let not_started = || {
+        let mut v = hosts::view(&h.name, None, "");
+        v.why = Some(NO_SYSTEM_SSH.into());
+        v
+    };
     if h.ssh == "local" {
         let mut c = Command::new("sh");
         c.args(["-c", &hosts::remote_status_command()]);
-        let (rc, out) = run(c);
+        let Some((rc, out)) = run(c) else {
+            let mut v = hosts::view(&h.name, None, "");
+            v.why = Some("probe did not start".into());
+            return v;
+        };
         return hosts::view(&h.name, rc, &out);
     }
-    let go = |jump: Option<&str>| {
-        let mut c = Command::new("ssh");
-        c.args(hosts::ssh_args_timeout(h, jump, CONNECT_S));
-        run(c)
+    let Some(ssh) = ssh else {
+        return not_started();
     };
-    let mut got = go(h.jump.as_deref());
+    let go = |jump: Option<&str>| run(ssh_cmd(&ssh, h, jump));
+    let Some(mut got) = go(h.jump.as_deref()) else {
+        return not_started();
+    };
     if got.0 == Some(255) {
         if let Some(fb) = h.jump_fallback.as_deref() {
-            got = go(Some(fb));
+            if let Some(again) = go(Some(fb)) {
+                got = again;
+            }
         }
     }
     let mut v = if h.os == "windows" {
@@ -141,8 +171,9 @@ fn ask(h: &HostCfg) -> HostView {
     } else {
         hosts::view(&h.name, got.0, &got.1)
     };
-    if got.0.is_none() && v.why.is_none() {
-        v.why = Some("no answer in 15 s".into());
+    // started and killed at the limit: say so (view's own word is "no exit status")
+    if got.0.is_none() {
+        v.why = Some(NO_ANSWER.into());
     }
     v
 }
@@ -250,6 +281,50 @@ mod tests {
         ] {
             assert!(a.contains(want), "reason: ssh_{want} {a}");
         }
+    }
+
+    /// ebab8 11-29 00:00: the ssh to a machine is the system's own by absolute path, never
+    /// one found on `PATH` (a program put first on `PATH` would be run by aibd).
+    #[test]
+    fn the_ssh_is_the_systems_own_by_its_path_never_looked_up() {
+        let cfg =
+            hosts::parse_config(r#"{"hosts": [{"name": "m", "ssh": "u@m.invalid"}]}"#).unwrap();
+        let sys = std::path::Path::new("/usr/bin/ssh");
+        let c = ssh_cmd(sys, &cfg[0], None);
+        assert_eq!(
+            c.get_program(),
+            sys.as_os_str(),
+            "reason: ssh_looked_up_on_path"
+        );
+        let own = include_str!("hosts.rs");
+        let own = &own[..own.find("#[cfg(test)]").unwrap()];
+        assert!(
+            !own.contains(concat!("Command::new(", "\"ssh")),
+            "reason: ssh_by_name"
+        );
+    }
+
+    /// With no system ssh the machine is offline for that reason, and no ssh is tried.
+    #[test]
+    fn with_no_system_ssh_a_machine_is_offline_saying_so() {
+        let cfg =
+            hosts::parse_config(r#"{"hosts": [{"name": "m", "ssh": "u@m.invalid"}]}"#).unwrap();
+        let v = ask_with(&cfg[0], None);
+        assert_eq!(v.state.name(), "offline");
+        assert_eq!(
+            v.why.as_deref(),
+            Some(NO_SYSTEM_SSH),
+            "reason: missing_ssh_not_said"
+        );
+        // a program that is not there does not start (that is the not-started answer)
+        let nowhere = std::path::Path::new("/nonexistent-aib/ssh");
+        assert!(run(ssh_cmd(nowhere, &cfg[0], None)).is_none());
+        let v = ask_with(&cfg[0], Some(nowhere.to_path_buf()));
+        assert_eq!(
+            v.why.as_deref(),
+            Some(NO_SYSTEM_SSH),
+            "reason: not_started_not_said"
+        );
     }
 
     #[test]
