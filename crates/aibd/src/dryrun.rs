@@ -364,14 +364,78 @@ pub async fn mark(req: Request<Body>, next: Next) -> Response {
 /// against [`RUNS_DRY`] there (3e53b PRE-READ-pvtry-rejoin L1: what is not listed does not run).
 pub const DRY_WRITE_ROUTES: &[&str] = &[crate::guard::ACT];
 
-/// Whether a request is answered 501 before it runs, while dry: [`REFUSED_ROUTES`], and every
-/// route that is not a read ([`DRY_WRITE_ROUTES`] aside), a route not matched too.
+/// The GET routes that run while dry (3e53b REVIEW-pvtry59 L2; 08de5 11-28 audit of each
+/// handler): they read, and change nothing past an expiry by time. `seats` and `pair_status` drop
+/// expired network cards / pairs from memory (the guard does the same on every request);
+/// `version` and `guide` journal through [`crate::guide::noticed`], which is silent while dry.
+pub const GET_READS: &[&str] = &[
+    crate::guard::HEALTH,
+    crate::guard::EVENTS,
+    crate::guard::EVENTS_STREAM,
+    crate::guard::METRICS,
+    crate::guard::THERMAL,
+    crate::guard::SEATS,
+    crate::guard::CONTACTS,
+    crate::guard::FLOWS,
+    crate::guard::VERSION,
+    crate::guard::PERSONAS,
+    crate::guard::ROLES,
+    crate::guard::BRAINS,
+    crate::guard::BRAIN_CANDIDATES,
+    crate::guard::HOST,
+    crate::guard::ASSIGNMENTS,
+    crate::guard::NODE_ASSIGNMENTS,
+    crate::guard::NODE,
+    crate::guard::NODE_USAGE,
+    crate::guard::SEARCH,
+    crate::guard::PREVIEW_SWAP,
+    crate::guard::PREFS,
+    crate::guard::NOW,
+    crate::guard::THREAD_LIST,
+    crate::guard::THREADS,
+    crate::guard::SLOTS,
+    crate::guard::USAGE,
+    crate::guard::SEAT,
+    crate::guard::SEAT_SESSIONS,
+    crate::guard::SESSIONS,
+    crate::guard::SESSION,
+    crate::guard::SESSION_OUTPUT,
+    crate::guard::PAIR_STATUS,
+    crate::guard::PAIR_PREFS,
+    crate::guard::OWNER_TICKET,
+    crate::guard::SESSION_POLICY,
+    crate::guard::OWNER_CHECK,
+    crate::guard::GUIDE,
+];
+/// The GET routes refused while dry, each for what it writes: `tree` (a marker removed, an
+/// event), `node_preview_tree` / `preview_up` (folders made), `doc` (a read event), `previews`
+/// (reaps, starts a swap), the seat tree's three (a read event each), `pair_code` (mints a
+/// credential), `hosts` (runs a program on each test machine).
+pub const GET_WRITES: &[&str] = &[
+    crate::guard::TREE,
+    crate::guard::NODE_PREVIEW_TREE,
+    crate::guard::PREVIEW_UP,
+    crate::guard::DOC,
+    crate::guard::PREVIEW,
+    crate::guard::SEAT_TREE,
+    crate::guard::SEAT_TREE_LOG,
+    crate::guard::SEAT_TREE_DIFF,
+    crate::guard::PAIR_CODE,
+    crate::guard::HOSTS,
+];
+
+/// Whether a request is answered 501 before it runs, while dry: [`REFUSED_ROUTES`]; a read of a
+/// route not in [`GET_READS`] (a page's own file, matched by no route, is read); any other method
+/// but on [`DRY_WRITE_ROUTES`].
 pub fn route_refused(method: &axum::http::Method, route: Option<&str>) -> bool {
     if route.is_some_and(|r| REFUSED_ROUTES.contains(&r)) {
         return true;
     }
     let read = method == axum::http::Method::GET || method == axum::http::Method::HEAD;
-    !read && !route.is_some_and(|r| DRY_WRITE_ROUTES.contains(&r))
+    if read {
+        return route.is_some_and(|r| !GET_READS.contains(&r));
+    }
+    !route.is_some_and(|r| DRY_WRITE_ROUTES.contains(&r))
 }
 
 /// [`mark`] on an answer: a JSON one gets `dry_run` (and 403 unsupported turns 501); any other,
@@ -756,6 +820,59 @@ mod tests {
         );
         assert!(refused(Method::POST, None), "reason: unmatched_post_dry");
         assert!(refused(Method::GET, Some(crate::guard::PAIR_CONFIRM)));
+        for r in GET_WRITES {
+            assert!(
+                refused(Method::GET, Some(r)),
+                "reason: writing_get_runs_dry {r}"
+            );
+            assert!(!GET_READS.contains(r), "reason: both_lists {r}");
+        }
+        assert!(
+            refused(Method::GET, Some("/api/v1/not-listed")),
+            "reason: unlisted_get_runs_dry"
+        );
+    }
+
+    /// 3e53b REVIEW-pvtry59 L2: every GET route of the router is in [`GET_READS`] or
+    /// [`GET_WRITES`]: a new one turns this red until it is judged.
+    #[test]
+    fn every_get_route_is_judged() {
+        let api = include_str!("api.rs");
+        let me = include_str!("dryrun.rs");
+        let table = &api[api.find("Some(match path {").expect("router")..];
+        let table = &table[..table.find("_ => return None").expect("end")];
+        let mut n = 0;
+        for line in table.lines() {
+            let Some((name, rest)) = line.trim().split_once(" => ") else {
+                continue;
+            };
+            if !rest.starts_with("get(") {
+                continue;
+            }
+            n += 1;
+            let listed = format!("    crate::guard::{name},\n");
+            assert_eq!(
+                me.matches(listed.as_str()).count(),
+                1,
+                "reason: get_not_judged {name}"
+            );
+        }
+        assert_eq!(
+            n,
+            GET_READS.len() + GET_WRITES.len(),
+            "reason: lists_not_the_router"
+        );
+        // a look that journals keeps quiet while dry (the guide's, under version and guide)
+        let guide = include_str!("guide.rs");
+        let at = guide.find("pub fn noticed(fact").expect("noticed");
+        let body = &guide[at..at + guide[at..].find("\n}\n").expect("end")];
+        let quiet = body
+            .find(concat!("if guide_while_dry ", "{"))
+            .expect("reason: guide_journals_while_dry");
+        assert!(
+            quiet < body.find("differs(").expect("differs"),
+            "reason: guide_journals_while_dry"
+        );
     }
 
     #[test]

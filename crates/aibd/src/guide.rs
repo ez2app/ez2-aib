@@ -334,6 +334,12 @@ fn seen() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<&'static 
 
 /// `fact` is `now`: journalled when it changed. Blocking (a store write): off the runtime.
 pub fn noticed(fact: &'static str, now: &'static str) {
+    // 預覽試跑 (3e53b REVIEW-pvtry59 L2): a GET that looks journals nothing while dry, and keeps
+    // no "seen" either, so a change is journalled once the switch is off
+    let guide_while_dry = crate::dryrun::on();
+    if guide_while_dry {
+        return;
+    }
     let changed_now = differs(&mut seen(), fact, now);
     if changed_now {
         changed(fact, now);
@@ -350,6 +356,10 @@ pub fn noticed_in(store: &aib_store::Store, fact: &'static str, now: &'static st
 
 /// A check of `fact` that the guide answered `checking` for has ended with `now`. Blocking.
 pub fn checked(fact: &str, now: &str) {
+    let checked_while_dry = crate::dryrun::on();
+    if checked_while_dry {
+        return;
+    }
     let ended = settled(&mut seen(), fact);
     if ended {
         changed(fact, now);
