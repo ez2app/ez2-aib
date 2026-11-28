@@ -76,12 +76,17 @@ pub fn compat_off(env: &mut Vec<(String, String)>) {
 }
 
 /// Whether the environment a grok program is about to start with has every [`COMPAT_OFF`]
-/// switch off: each name there, with aibd's value. The gate asks it of the very environment
-/// it reads grok's listing with and the seat's program starts with.
+/// switch off: each name is there, and every entry of that name, in any case (Windows has one
+/// name whatever its case), has aibd's value (3e53b 05:36 on 0c7fa17e89: a second entry of the
+/// same name with another value is not "off", whichever the program would take). The gate asks
+/// it of the very environment it reads grok's listing with and the seat's program starts with.
 pub fn compat_is_off(env: &[(std::ffi::OsString, std::ffi::OsString)]) -> bool {
     COMPAT_OFF.iter().all(|n| {
-        env.iter()
-            .any(|(k, v)| k.to_str() == Some(*n) && v.to_str() == Some(COMPAT_OFF_VALUE))
+        let mut same = env
+            .iter()
+            .filter(|(k, _)| k.to_str().is_some_and(|k| k.eq_ignore_ascii_case(n)))
+            .peekable();
+        same.peek().is_some() && same.all(|(_, v)| v.to_str() == Some(COMPAT_OFF_VALUE))
     })
 }
 
@@ -331,6 +336,21 @@ mod tests {
             e.iter().map(|(k, v)| (k.into(), v.into())).collect()
         };
         assert!(compat_is_off(&os(&env)), "reason: off_not_seen");
+        // a second entry of one name, in any case, with another value: not off
+        for other in ["GROK_CURSOR_HOOKS_ENABLED", "grok_cursor_hooks_enabled"] {
+            let mut twice = env.clone();
+            twice.push((other.to_owned(), "true".to_owned()));
+            assert!(
+                !compat_is_off(&os(&twice)),
+                "reason: second_entry_on_is_off {other}"
+            );
+            let mut first = vec![(other.to_owned(), "true".to_owned())];
+            first.extend(env.clone());
+            assert!(
+                !compat_is_off(&os(&first)),
+                "reason: first_entry_on_is_off {other}"
+            );
+        }
         for gone in 1..env.len() {
             let mut less = env.clone();
             less.remove(gone);

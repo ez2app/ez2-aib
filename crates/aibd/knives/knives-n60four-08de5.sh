@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW6, WY1–WY3, RC1–RC3, MS1–MS2, GE1–GE4 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
+# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW6, WY1–WY3, RC1–RC3, MS1–MS2, GE1–GE5 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
 # grok's installer links `grok` to is still grok (its checks run, one program a turn), a listed
 # brand whose real file is not known as that brand starts nothing; a turn's result with no time
 # of its own says the turn's, never 0, and one with its own keeps it; a codex seat's answer and
@@ -153,4 +153,8 @@ gw '    env.retain(|(k, _)| !COMPAT_OFF.iter().any(|n| k.eq_ignore_ascii_case(n)
 gw '    "GROK_CURSOR_HOOKS_ENABLED",' \
    '    "GROK_CURSOR_HOOKS_ENABLED_", // knife' \
    a_grok_seat_turns_off_what_grok_takes_from_other_programs
-echo "KNIVES-OK n60four 30"
+# GE5 a switch given twice, once on, is taken for off
+gw '        same.peek().is_some() && same.all(|(_, v)| v.to_str() == Some(COMPAT_OFF_VALUE))' \
+   '        same.peek().is_some() && same.any(|(_, v)| v.to_str() == Some(COMPAT_OFF_VALUE)) // knife' \
+   a_grok_seat_turns_off_what_grok_takes_from_other_programs
+echo "KNIVES-OK n60four 31"
