@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW6, WY1–WY3, RC1–RC3 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
+# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW6, WY1–WY3, RC1–RC3, MS1–MS2 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
 # grok's installer links `grok` to is still grok (its checks run, one program a turn), a listed
 # brand whose real file is not known as that brand starts nothing; a turn's result with no time
 # of its own says the turn's, never 0, and one with its own keeps it; a codex seat's answer and
@@ -129,4 +129,12 @@ uq '        .take(RESET_CREDITS_MAX)' \
 uq '    if let Some(resets) = resets_of(v) {' \
    '    if let Some(resets) = resets_of(v).filter(|_| false) { // knife' \
    codex_says_its_reset_credits_by_kind_and_nothing_else_of_them
-echo "KNIVES-OK n60four 24"
+# MS1 a name that is not a plain model name is shown as it came
+uq '                let model = model_shape(u.model.as_deref()?)?;' \
+   '                let model = u.model.as_deref()?; // knife' \
+   a_seat_shows_the_model_its_own_program_said
+# MS2 a seat shows what an older session of it said
+uq '        rows.sort_by_key(|u| u.order);' \
+   '        rows.sort_by_key(|u| std::cmp::Reverse(u.order)); // knife' \
+   a_seat_shows_the_model_its_own_program_said
+echo "KNIVES-OK n60four 26"

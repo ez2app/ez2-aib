@@ -183,6 +183,10 @@ pub fn view_with(
         // filled by the list for a seat whose program was last refused at the gate for one of
         // aibd's own reasons ([`start_refused_why`]); null here, as the two above
         "start_refused_why": serde_json::Value::Null,
+        // filled by the list with the model the seat's own program said it runs
+        // ([`crate::usage::Board::seat_models`]); null here, as the three above, and for a
+        // seat that has not said (`model` is what it was opened with, an alias maybe)
+        "model_seen": serde_json::Value::Null,
     })
 }
 
@@ -416,6 +420,7 @@ pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value
             |(_, p)| serde_json::json!({"position": p, "limit": limit}),
         );
     }
+    let models = crate::usage::board().seat_models();
     // N-webonly-c6-merge (IFACE-web-merge r1 §1): a seat in its copy of a registered repo
     // (519d0 11-21: `sendable` follows the act, a seat in a turn is not; open and idle is)
     for v in &mut out {
@@ -427,8 +432,12 @@ pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value
                 crate::send_back::repo_copy_of(&m.cwd, st.sessions.in_turn(id))
             });
         let why = start_refused_why(id).map_or(serde_json::Value::Null, |w| serde_json::json!(w));
+        let seen = models
+            .get(id)
+            .map_or(serde_json::Value::Null, |m| serde_json::json!(m));
         v["repo_copy"] = copy;
         v["start_refused_why"] = why;
+        v["model_seen"] = seen;
     }
     // second slice: what each such seat sent back and the step it stands at (sent_trail)
     let private = st.sessions.private_dir().to_path_buf();
@@ -3955,6 +3964,12 @@ mod tests {
                 "Null,"
             )),
             "reason: key_not_in_the_seats_view"
+        );
+        // the model a seat's program said it runs is given the same way (null until it says)
+        assert!(
+            src.contains(concat!("\"model_seen\": serde_json::Value::", "Null,"))
+                && src.contains(concat!("v[\"model_seen\"] = ", "seen;")),
+            "reason: model_seen_not_in_the_seats_view"
         );
     }
 

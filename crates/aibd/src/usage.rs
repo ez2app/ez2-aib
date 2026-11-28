@@ -103,6 +103,16 @@ pub fn model_of(line: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// A model's name as a seat's row shows it (3e53b 11-29 05:00, `model_shape`): 1-64 ASCII
+/// letters, digits, spaces and `. - _ ( ) /`; anything else is no name (shown as not known,
+/// never as it came). Shown only, never judged.
+pub fn model_shape(s: &str) -> Option<&str> {
+    let ok = (1..=64).contains(&s.len())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || " .-_()/".contains(c));
+    ok.then_some(s)
+}
+
 /// 1.x: over the small window it can only be the large one.
 pub fn window_of(used: u64) -> u64 {
     if used > SMALL_WINDOW {
@@ -492,6 +502,23 @@ impl Board {
     pub fn all(&self) -> Vec<Usage> {
         let g = self.lock();
         g.1.values().cloned().collect()
+    }
+
+    /// The model each seat really runs, by seat: what its newest session that named one said
+    /// ([`model_of`]: claude's `system` line, codex's `thread/start` answer), when it is a
+    /// [`model_shape`]. Andy 11-29 (n=60): 「模型沒有版本數字」 — a seat opened as `opus` runs
+    /// `claude-opus-5-5`, and only the seat itself says so; nothing here is a table of aibd's.
+    pub fn seat_models(&self) -> BTreeMap<String, String> {
+        let g = self.lock();
+        let mut rows: Vec<&Usage> = g.1.values().collect();
+        rows.sort_by_key(|u| u.order);
+        // a newer session of the same seat is put over an older one
+        rows.into_iter()
+            .filter_map(|u| {
+                let model = model_shape(u.model.as_deref()?)?;
+                Some((u.seat_id.clone()?, model.to_owned()))
+            })
+            .collect()
     }
 }
 
@@ -992,6 +1019,46 @@ mod tests {
         // a list of another shape is no list
         line["result"]["rateLimitResetCredits"] = json!({"credits": "many"});
         assert!(quota_of(&line).unwrap().1.get("resets").is_none());
+    }
+
+    /// Andy 11-29 (n=60; 3e53b 05:00): a seat's row shows the model its own program said, the
+    /// newest session's; a seat that said none, a session of no seat, and a name that is not a
+    /// plain model name have none.
+    #[test]
+    fn a_seat_shows_the_model_its_own_program_said() {
+        let b = Board::default();
+        let said = |session: &str, seat: Option<&str>, model: &str| {
+            b.bind(session, seat);
+            let line = json!({"type": "system", "subtype": "init", "model": model}).to_string();
+            b.observe(session, line.as_bytes(), "2026-11-29T05:00:00Z");
+        };
+        said("s_old", Some("seat_a"), "claude-opus-5");
+        said("s_new", Some("seat_a"), "claude-opus-5-5");
+        said("s_odd", Some("seat_b"), "gpt<script>");
+        said("s_none", None, "claude-haiku-5-5");
+        b.bind("s_quiet", Some("seat_c"));
+        let codex = json!({"id": 2, "result": {"thread": {"id": "th"}, "model": "gpt-6.1-sol"}});
+        b.bind("s_cx", Some("seat_d"));
+        b.observe("s_cx", codex.to_string().as_bytes(), "2026-11-29T05:00:01Z");
+        let got = b.seat_models();
+        assert_eq!(
+            got.get("seat_a").map(String::as_str),
+            Some("claude-opus-5-5"),
+            "reason: older_sessions_model_shown"
+        );
+        assert_eq!(got.get("seat_d").map(String::as_str), Some("gpt-6.1-sol"));
+        assert_eq!(got.len(), 2, "reason: a_model_made_up {got:?}");
+        for (name, ok) in [
+            ("Gemini 3.8 Flash (Medium)", true),
+            ("openai/gpt-6.2_sol", true),
+            ("", false),
+            ("a\u{202e}b", false),
+            ("模型", false),
+            ("x\ny", false),
+        ] {
+            assert_eq!(model_shape(name).is_some(), ok, "reason: shape {name:?}");
+        }
+        assert!(model_shape(&"m".repeat(65)).is_none());
     }
 
     #[test]
