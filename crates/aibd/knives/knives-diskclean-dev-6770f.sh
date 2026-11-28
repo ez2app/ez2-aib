@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DC1–DC20 (6770f; DESIGN-diskclean-dev-big-6770f-1128 r1, 3e53b PRE-READ-diskclean-dev-big M1 /
+# DC1–DC20, OD3–OD4 (6770f; DESIGN-diskclean-dev-big-6770f-1128 r1, 3e53b PRE-READ-diskclean-dev-big M1 /
 # L1–L4 / N1–N2; rules DESIGN-diskclean-release-leftovers-ebab8-1128 r3): a build cache is told by
 # cargo's marks and shape, never its name; source trees, the home folder and links are never
 # listed; one changed in three days, locked, or used by a process or an open seat is left alone;
@@ -75,4 +75,8 @@ kd $'        Root::Profile,\n        &[],\n        Keep::Build,' $'        Root:
 kd '        resource.push_str(BUILD_TOLD);' '        resource.push_str(BUILD_TOLD.get(..0).unwrap_or_default()); // knife' disk_clean::tests::the_window_names_build_caches_full_paths_and_how_they_were_told
 # DC20b the window shows three paths with build caches among them
 kd $'        5\n    } else {\n        3' $'        rows.len().min(3)\n    } else {\n        3' disk_clean::tests::the_window_names_build_caches_full_paths_and_how_they_were_told
-echo "diskclean-dev knives: 30/30 bite"
+# OD3 (f163c REVIEW-chain-6770f-f163c-1b78c277 L2) a build row and a big item are sized by their length (a sparse image says terabytes)
+kv '            total = total.saturating_add(aib_sys::ondisk::bytes(&q, &m));' '            total = total.saturating_add(m.len()); // knife' a_sparse_disk_image_is_shown_by_what_it_holds
+# OD4 (same) a row of the other rules is sized by its length
+kd '            total = total.saturating_add(aib_sys::ondisk::bytes(&q, &m));' '            total = total.saturating_add(m.len()); // knife' disk_clean_dev::tests::a_sparse_disk_image_is_shown_by_what_it_holds
+echo "diskclean-dev knives: 32/32 bite"

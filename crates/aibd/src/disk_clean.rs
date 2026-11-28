@@ -729,7 +729,7 @@ pub fn size_of(p: &Path) -> u64 {
                 stack.extend(rd.filter_map(|e| e.ok().map(|e| e.path())));
             }
         } else if m.is_file() {
-            total = total.saturating_add(m.len());
+            total = total.saturating_add(aib_sys::ondisk::bytes(&q, &m));
         }
     }
     total
@@ -2179,7 +2179,7 @@ mod tests {
             .map(|c| c.path.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, ["2.0.1"], "reason: current_or_newer_listed");
-        assert_eq!(c[0].bytes, 1000);
+        assert!(c[0].bytes >= 1000, "reason: size_not_counted");
         let mut r = reasons(&s);
         r.sort();
         assert_eq!(
@@ -2346,7 +2346,7 @@ mod tests {
             later(),
         );
         assert!(
-            matches!(&done[0], Done::Moved { bytes: 1000, .. }),
+            matches!(&done[0], Done::Moved { bytes, .. } if *bytes >= 1000),
             "{done:?}"
         );
         assert_eq!(

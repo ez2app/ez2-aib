@@ -174,7 +174,7 @@ pub fn measure(p: &Path, until: Instant) -> Measured {
             if linked_file(&m).is_some_and(|k| !seen.insert(k)) {
                 continue;
             }
-            total = total.saturating_add(m.len());
+            total = total.saturating_add(aib_sys::ondisk::bytes(&q, &m));
         }
     }
     Measured {
@@ -773,6 +773,12 @@ mod tests {
         std::fs::write(p, body).expect("file");
     }
 
+    /// What the file `p` takes on disk (aib-sys ondisk), what sizes are counted in.
+    #[cfg(unix)]
+    fn on_disk(p: &Path) -> u64 {
+        aib_sys::ondisk::bytes(p, &p.symlink_metadata().expect("meta"))
+    }
+
     /// A build folder as cargo 1.99 leaves it (andymini / lin 11-28).
     fn cargo_target(t: &Path) {
         put(&t.join("CACHEDIR.TAG"), TAG.as_bytes());
@@ -1058,7 +1064,9 @@ mod tests {
             let d = home.join("hl");
             put(&d.join("a"), &[b'x'; 4096]);
             std::fs::hard_link(d.join("a"), d.join("b")).expect("hard link");
-            assert_eq!(measure(&d, Instant::now() + LIMITS.row).bytes, 4096);
+            let one = on_disk(&d.join("a"));
+            assert!(one >= 4096);
+            assert_eq!(measure(&d, Instant::now() + LIMITS.row).bytes, one);
         }
     }
 
@@ -1119,6 +1127,31 @@ mod tests {
         assert!(t.exists() && home.join("proj").join("was").exists());
     }
 
+    /// L2 (f163c REVIEW-chain-6770f-f163c-1b78c277): a sparse disk image says it is 16 GiB and
+    /// holds nothing: the big item and a build row show what it takes on disk, not its length
+    /// (Unix: a file made longer without writing is sparse; Windows: aib-sys ondisk's own test)
+    #[cfg(unix)]
+    #[test]
+    fn a_sparse_disk_image_is_shown_by_what_it_holds() {
+        let h = tempfile::tempdir().expect("tmp");
+        let home = h.path();
+        let img = home.join(".orbstack").join("data.img");
+        mkdir(img.parent().expect("parent"));
+        std::fs::File::create(&img)
+            .and_then(|f| f.set_len(1 << 34))
+            .expect("sparse");
+        let v = crate::disk_clean::scan_now(home, &[], &roots(home), Some(&[]));
+        let big = v["big"].as_array().expect("big");
+        let b = big
+            .iter()
+            .find(|b| b["key"] == "b_orbstack")
+            .and_then(|b| b["bytes"].as_u64())
+            .expect("b_orbstack");
+        assert!(b < 1_000_000, "reason: sparse_length_shown {b}");
+        assert!(measure(img.parent().expect("dir"), Instant::now() + LIMITS.row).bytes < 1_000_000);
+        assert!(crate::disk_clean::size_of(img.parent().expect("dir")) < 1_000_000);
+    }
+
     /// DC9 (r3 2): VM and container images, backups and videos are listed with their size,
     /// what they are and where they are cleaned, never as a row and with no id a clean takes;
     /// a backup folder is named, never walked into the list.
@@ -1141,10 +1174,16 @@ mod tests {
         let big = v["big"].as_array().expect("big");
         let key = |k: &str| big.iter().find(|b| b["key"] == k).cloned().expect(k);
         assert_eq!(key("b_orbstack")["what"], "vm_image");
-        assert_eq!(key("b_orbstack")["bytes"], 2048);
+        assert_eq!(
+            key("b_orbstack")["bytes"],
+            on_disk(&home.join(".orbstack").join("data.img"))
+        );
         assert_eq!(key("b_orbstack")["where"], "orbstack_settings");
         assert_eq!(key("b_movies")["what"], "video");
-        assert_eq!(key("b_backup_0")["bytes"], 10);
+        assert_eq!(
+            key("b_backup_0")["bytes"],
+            on_disk(&home.join("Ez2-backup.noindex").join("secret-name.db"))
+        );
         assert_eq!(key("b_snapshots")["count"], 3);
         assert!(big.iter().all(|b| b.get("id").is_none()));
         assert!(
