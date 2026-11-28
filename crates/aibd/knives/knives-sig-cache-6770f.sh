@@ -65,4 +65,6 @@ k $W '    if fresh {' '    if fresh && false { // knife' $TK
 k $W '        m.remove(key);' '        m.insert(key.to_owned(), now); // knife' $TK
 # TK3 /version asks on the runtime
 k $W '    let mut body = match tokio::task::spawn_blocking(move || version_body(dgrs, &policy)).await {' '    let mut body = match Ok::<_, tokio::task::JoinError>(version_body(dgrs, &policy)) { // knife' $TK
-echo "sig-cache knives: 21/21 bite"
+# GO7c codesign stays in the background tier (throttled I/O: 7-12 s against 2 s)
+k $M '    aib_sys::background::foreground_child(&mut c);' '    let _ = &mut c; // knife' provider_fetch::maker::tests::codesign_is_bounded_and_killed_with_its_group
+echo "sig-cache knives: 22/22 bite"

@@ -345,6 +345,9 @@ fn mac_codesign(path: &Path, requirement: &str) -> Result<(), &'static str> {
         .arg(path)
         .env_clear()
         .process_group(0);
+    // out of the darwin background tier aibd's children inherit: the same codesign took
+    // 7.2-12.3 s background against 1.8-2.0 s (6770f 11-28 10:40; ebab8 10:41, B1)
+    aib_sys::background::foreground_child(&mut c);
     // a bound, and at the bound its group is killed and reaped (DECISION-guide-nonblocking §二 2)
     let (code, _) = crate::gh_view::run_timed(c, &crate::timers::CODESIGN_WAIT, None);
     match code {
@@ -629,6 +632,7 @@ mod tests {
             ".process_group(0);",
             "crate::gh_view::run_timed(c, &crate::timers::CODESIGN_WAIT, None);",
             "None => Err(ERR_UNCHECKED),",
+            "aib_sys::background::foreground_child(&mut c);",
         ] {
             assert!(f.contains(want), "reason: codesign_unbounded {want}");
         }
