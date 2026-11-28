@@ -805,11 +805,12 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             return Json(crate::disk_clean_progress::SCAN.json()).into_response();
         }
-        // 「AIB 連得上那台」(DESIGN-host-steps-6770f-1128 B2): it connects to the owner's test
-        // machines, so the built-in page only; read only, no fingerprint (the key it uses can only
+        // 「AIB 連得上那台」(DESIGN-host-steps-6770f-1128 r1 B2): it connects to the owner's
+        // machines, so the built-in page in this pairing only (a seat's token never gets here:
+        // its arm above ends in seat_send); read only, no fingerprint (the key it uses can only
         // ask the receipt gate there)
         Some(crate::host_reach::KIND) => {
-            let reach_as_user_page = held_as_user_page(&page).await;
+            let reach_as_user_page = held_as_user_page(&page).await || page.carried;
             if reach_as_user_page {
                 return refuse(
                     StatusCode::FORBIDDEN,
@@ -1967,8 +1968,9 @@ mod tests {
         assert!(sgate < sarm.find("scan_act(&st)").expect("scan"));
     }
 
-    /// DESIGN-host-steps B2: host_reach connects to the owner's test machines, so a user folder
-    /// page is refused before anything connects.
+    /// DESIGN-host-steps r1 B2: host_reach connects to the owner's machines, so a user folder
+    /// page or a page carried from another pairing is refused before anything connects, and a
+    /// seat's token or MCP has no way to it.
     #[test]
     fn host_reach_answers_the_built_in_page_only() {
         let src = include_str!("seat_input.rs").replace("\r\n", "\n");
@@ -1983,7 +1985,28 @@ mod tests {
             .find("crate::host_reach::act(&st, &body)")
             .expect("reason: arm_does_not_reach");
         assert!(gate < act, "reason: reached_before_the_gate");
+        assert!(
+            arm.contains("held_as_user_page(&page).await || page.carried;"),
+            "reason: a_carried_page_reaches"
+        );
         assert!(PAGE_ACTS.contains(&crate::host_reach::KIND));
+        // 3e53b PRE-READ B2 condition 2: a seat's token and a seat's MCP never get to it
+        let seat_at = src
+            .find("        Caller::Seat(key) => {")
+            .expect("reason: seat_arm_moved");
+        let seat_end = seat_at
+            + src[seat_at..]
+                .find("            return crate::seat_send::act(st, key, body).await;")
+                .expect("reason: seat_arm_end_moved");
+        let seat_arm = &src[seat_at..seat_end + 80];
+        assert!(
+            !seat_arm.contains("host_reach"),
+            "reason: a_seat_token_reaches"
+        );
+        assert!(
+            !include_str!("ctl.rs").contains("host_reach"),
+            "reason: mcp_reaches"
+        );
     }
 
     /// 紅級刪除 (3e53b PRE-READ-red-delete): clean_apply_red answers the built-in page in this
