@@ -106,9 +106,9 @@ k '<span class="arst">${esc(st.w)}</span>${relog ?' '<span class="arst">${esc(st
 # AR77 動作沒收進 ⋯(常駐)
 k 'const menu = A.menu === key && m.length ?' 'const menu = m.length ?'
 # AR78 ⋯ 鈕不出
-k '${m.length ? `<button type="button" class="k armore"' '${false ? `<button type="button" class="k armore"'
+k '${m.length ? ` data-armenu="${esc(key)}" tabindex="0"' '${false ? ` data-armenu="${esc(key)}" tabindex="0"'
 # AR79 ⋯ 點了不開
-k 'S.ar.menu = S.ar.menu === b.dataset.armenu ? '\'''\'' : b.dataset.armenu;' 'S.ar.menu = '\'''\'';'
+k 'function arMenuTog(key) { if (!S.ar) return; S.ar.menu = S.ar.menu === key ? '\'''\'' : key; render(); }' 'function arMenuTog(key) { if (!S.ar) return; S.ar.menu = '\'''\''; render(); }'
 # AR80 說明常駐(沒收進 ⓘ)
 k 'const info = A.info === pv ?' 'const info = true ?'
 # AR81 ⓘ 點了不開
@@ -243,3 +243,11 @@ k ': full + rows + save + lr + msg}</div>`;' ': full + rows + save + lr + msg}${
 k '&& rc === '\''login_in_parent'\'' ? '\''帳號「'\''' '&& false ? '\''帳號「'\'''
 # LH16 加帳號被拒後不重讀
 k ': relogWhy(e) }; if (C && C.type === '\''acct_add'\'') arLoad(true); render(); }' ': relogWhy(e) }; render(); }'
+# AR87 點下拉 / 按鈕也展開
+k 'if (b && !x.closest('\''button, select, option, input, label, .armenu, .arsub, .argrip, .arbr'\'')) { arMenuTog' 'if (b) { arMenuTog'
+# AR88 鍵盤開不了
+k 'e.target.dataset.armenu && (e.key === '\''Enter'\'' || e.key === '\'' '\'')' 'e.target.dataset.armenu && (false)'
+# AR89 aria-expanded 不跟著
+k 'aria-expanded="${A.menu === key ? '\''true'\'' : '\''false'\''}" aria-label="${esc(name)}:點一下' 'aria-expanded="false" aria-label="${esc(name)}:點一下'
+# AR90 列尾沒有箭頭
+k '${m.length && typeof chvSpan === '\''function'\'' ? chvSpan(A.menu === key, '\''evchv archv'\'') : '\'''\''}${menu}' '${menu}'

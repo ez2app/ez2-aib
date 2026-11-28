@@ -1952,7 +1952,7 @@ label.rvr{cursor:pointer}
 .arrow .arhow,.arrow .arst{font-size:12px;color:var(--dim);white-space:nowrap}
 .arrow.on .arst{color:var(--gold2)}
 .arrow .arbr{background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 4px;font:inherit;font-size:12px;max-width:140px;width:auto}
-.arrow .armore{padding:0 8px;line-height:1.6}
+.arrow[data-armenu]{cursor:pointer}.arrow[data-armenu]:hover{background:var(--panel2)}.arrow[data-armenu]:focus-visible{outline:2px solid var(--gold);outline-offset:1px}.arrow .archv{flex:0 0 auto;color:var(--dim);display:inline-flex}
 .arrow .armenu,.arrow .arsub{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-left:24px}
 .arrow .armenu{justify-content:flex-end}
 .arrow .arwarn{font-size:12px;color:var(--red)}
