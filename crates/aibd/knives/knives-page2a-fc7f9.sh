@@ -146,6 +146,6 @@ k '    if (!q || !Array.isArray(q.windows)) return' '    if (!q) return'
 # PGQA3 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k 'const pct = Math.max(0, Math.min(100, Number(w && w.used_pct) || 0))' 'const pct = Number(w && w.used_pct) || 0'
 # PGQA4 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
-k ': QW_NAME[nm] || nm || '\''額度'\'';' ': nm || '\''額度'\'';'
+k ': QW_NAME[nm] || qwRaw(nm) || '\''額度'\'';' ': qwRaw(nm) || '\''額度'\'';'
 # PGQA5 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k '(wm % 1440 === 0 ? wm / 1440 + '\'' 天'\'' :' '('

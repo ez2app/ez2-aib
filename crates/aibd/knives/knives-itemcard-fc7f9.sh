@@ -319,14 +319,16 @@ k 'if (K.msg && /沒通過或取消了,什麼都沒改$/.test(K.msg) && K.msgT !
 kc '.icgrid.c4{grid-template-columns:repeat(4,minmax(0,1fr))}' ''
 # GP21 字首第二色不見
 kc '.icon.k-skill.ici.h1{background:#0e7490}' ''
-# GP22 主機 / AI登入 不是可切的分頁
-k ''\''skill'\'', '\''host'\'', '\''login'\'']; // ebab8' ''\''skill'\'']; // ebab8'
-# GP23 主機宮格沒接
-k 'if (hgrid) { const pg = ivPage('\''host'\'', hcards, '\''all'\'');' 'if (false) { const pg = ivPage('\''host'\'', hcards, '\''all'\'');'
-# GP24 主機卡沒版本
-k '<span class="ics1 hver">版本 ${esc(c.ver || '\''沒回報'\'')}</span>' '<span class="ics1 hver"></span>'
-# GP25 主機頁沒切換鈕
-k '<b>本機狀態</b>${typeof ivHtml === '\''function'\'' ? ivHtml('\''host'\'') : '\'''\''}' '<b>本機狀態</b>${'\'''\''}'
+# GP22 主機頁又加回宮格(Andy 17:23 只留清單)
+k 'const IV_TABS = ['\''ext'\'', '\''theme'\'', '\''skill'\'', '\''login'\''];' 'const IV_TABS = ['\''ext'\'', '\''theme'\'', '\''skill'\'', '\''host'\'', '\''login'\''];'
+# GP22b AI登入 不是可切的分頁
+k 'const IV_TABS = ['\''ext'\'', '\''theme'\'', '\''skill'\'', '\''login'\''];' 'const IV_TABS = ['\''ext'\'', '\''theme'\'', '\''skill'\''];'
+# GP23 本機版本不在滑鼠提示
+k 'let h = `<div class="hrow main"${myVer ? ` title="版本 ${esc(myVer)}"` : '\'''\''}>' 'let h = `<div class="hrow main">'
+# GP24 其他主機版本不在滑鼠提示
+k 'const tip = [typeof x.version === '\''string'\'' && x.version ? '\''版本 '\'' + x.version : '\'''\'',' 'const tip = ['
+# GP25 主機頁又出宮格切換鈕(Andy 17:23 只留清單)
+k '<b>本機狀態</b>${fBlkCtrl('\''sys'\'')}' '<b>本機狀態</b>${typeof ivHtml === '\''function'\'' ? ivHtml('\''host'\'') : '\'''\''}${fBlkCtrl('\''sys'\'')}'
 # GP26 AI登入不分頁
 k 'const pg = grid && typeof ivPage === '\''function'\'' ? ivPage('\''login'\'', cards, '\''all'\'') : { items: cards, nav: '\'''\'' };' 'const pg = { items: cards, nav: '\'''\'' };'
 # GP27 AI登入宮格卡沒用

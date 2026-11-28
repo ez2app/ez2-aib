@@ -75,6 +75,10 @@ for (const t of acts) {
   if (/^skill_(list|read|save|toggle|delete)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('DESIGN-skill-manage-ebab8-1127 r1') && ws.includes("if (hasAct('skill_list') !== true) return tabs +") && ws.includes("hasAct('skill_toggle') === true") && ws.includes("hasAct('skill_delete') === true") && ws.includes("hasAct('skill_read') === true && hasAct('skill_save') === true"), 'branch-only act is marked: ' + t); continue; }
   // c2f0b / 6770f DESIGN-plugins-perf-clean-ebab8-1127 才有 perf_plan / perf_apply / clean_scan / clean_apply / clean_empty;頁面看 version.acts 才呼叫。合進來後拿掉這行
   if (/^(perf_(plan|apply)|clean_(scan|apply|empty))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("hasAct('perf_plan') === true") && ws.includes("hasAct('clean_scan') === true") && ws.includes("hasAct('clean_empty') !== true"), 'branch-only act is marked: ' + t); continue; }
+  // 6770f 清理記錄(ebab8 11-28 15:01 派工;act 名照 6770f DESIGN-cleanlog r0 / r3:clean_log、clean_apply_red;clean_reveal 還是頁面暫名);頁面看 version.acts 才出記錄分頁。合進來後拿掉這行
+  if (t === 'clean_apply_red' && !rust.includes('"' + t + '"')) { ok(ws.includes("const clRedOn = () => hasAct('clean_apply_red') === true;") && ws.includes("if (!R || R.busy || !clRedOn()) return;"), 'reason: branch_only_act_ungated ' + t); continue; }
+  if (t === 'clean_reveal' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!O || hasAct('clean_reveal') !== true) return;") && ws.includes("${lv === 4 && hasAct('clean_reveal') === true ?"), 'reason: branch_only_act_ungated ' + t); continue; }
+  if (t === 'clean_log' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (O.kind === 'clean' && hasAct('clean_log') === true) {") && ws.includes("if (!O || O.kind !== 'clean' || hasAct('clean_log') !== true) return;"), 'reason: branch_only_act_ungated ' + t); continue; }
   // 6770f 同時做 acct_list / _add / _remove / _order(DESIGN-multi-account-plugin-ebab8-1127 r1;形狀 IFACE-acctrelay-page-fc7f9-1127);頁面看 version.acts 才呼叫、每顆鈕各看各的。合進來後拿掉這行
   // c2f0b DECISION-itemcard-council-ebab8-1128 片 1 + 4 + §八 才有 skill_versions / skill_version_* / skill_git_*(形狀 IFACE-itemcard-page-fc7f9-1128);頁面看 version.acts 才呼叫。合進來後拿掉這行
   // 6770f 09:14 才有 acct_browser(每組自己的瀏覽器)/ acct_label(改名);頁面看 version.acts 才呼叫。合進來後拿掉這行
@@ -1339,11 +1343,16 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     const h1 = cx.O(cl, cl, { provider: 'claude', model: 'sonnet' });
     ok(h1.includes('<optgroup label="Claude">') && h1.includes('<option value="claude|" >Claude · Opus &#60;x&#62;(預設)</option>') && h1.includes('<option value="claude|sonnet" selected>Claude · Sonnet(用過)</option>'), 'reason: s1f_models_listed');
     ok(/<optgroup label="Grok — 不能選:這版還不能開" disabled><option value="grok\|" disabled>Grok · 它自己的預設模型<\/option><\/optgroup>/.test(cx.O({ key: 'grok', id: 'grok', name: 'Grok', open: false, why: '這版還不能開' }, cl, {})), 'reason: s1f_closed_group');
+    // ebab8 BUG-addai-picker B1:清單沒有預設那列 ⇒ 補「它自己的預設模型」在最前面，沒設時選它
+    { const cn = { key: 'claude', id: 'claude', name: 'Claude', open: true, models: [{ id: 'fable', label: 'fable' }, { id: 'opus', label: 'opus' }] };
+      const b1 = cx.O(cn, cn, { provider: 'claude' }), b1m = cx.O(cn, cn, { provider: 'claude', model: 'opus' });
+      ok(b1.startsWith('<optgroup label="Claude"><option value="claude|" selected>Claude · 它自己的預設模型</option><option value="claude|fable" >') && b1m.includes('<option value="claude|" >Claude · 它自己的預設模型</option>') && b1m.includes('<option value="claude|opus" selected>') && !h1.includes('它自己的預設模型'), 'reason: b1_no_default_row ' + b1.slice(0, 200)); }
+    ok(ws.includes("label: String(m.label || m.id).replace(/\\([^()]*內建別名[^()]*\\)$/, '').slice(0, 80)"), 'reason: b1_alias_note_every_row');
     ok(cx.O({ key: 'claude', id: 'claude', name: 'Claude', open: true, models: null }, cl, { provider: 'claude' }) === '<option value="claude|" selected>Claude · opus</option>' && cx.M(cl, { provider: 'claude', model: 'haiku' }) === '', 'reason: s1f_no_list_fallback');
     ok(ws.includes("if (S.add.rowOpen === 'brand') apPvRefresh();") && ws.includes("render(); if (nw) apPvRefresh(); } return; }") && ws.includes("if (apPvModel(pv, A)) body.model = A.model;") && ws.includes("帳號額度:這一版 AIB 還沒有") && ws.includes("const [v, u] = await Promise.all([soft(get('/api/v1/version')).catch(() => null), soft(get('/api/v1/usage')).catch(() => null)]);"), 'reason: s1f_refresh_wired'); }
   // 08de5 A15:帳號額度只寫用了幾 %、何時重算;沒 providers = 這一版還沒有;沒看過 = 照實寫;名字不認得照原字;不會有餘額
   { const S = {}; const cq = vm.createContext({ S, esc: (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) });
-    vm.runInContext(['QW_NAME', 'QW_ST', 'qwWhen'].map((k) => (ws.match(new RegExp('  const ' + k + ' = [^\n]*\n')) || [''])[0]).join('') + fnSrc('apQuota') + '\nthis.apQuota = apQuota;', cq);
+    vm.runInContext(['QW_NAME', 'qwRaw', 'QW_ST', 'qwWhen'].map((k) => (ws.match(new RegExp('  const ' + k + ' = [^\n]*\n')) || [''])[0]).join('') + fnSrc('apQuota') + '\nthis.apQuota = apQuota;', cq);
     const CL = { id: 'claude', name: 'Claude' }, CX = { id: 'codex', name: 'Codex' };
     ok(cq.apQuota(CL).includes('帳號額度:這一版 AIB 還沒有'), 'reason: a15_no_providers');
     S.usage = { usage: [], providers: { claude: { quota: null, quota_reason: 'not_seen_yet' } } };
@@ -1352,8 +1361,12 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     S.usage.providers.claude = { quota: { source: 'claude_stream', status: 'allowed', seen_at: 1795400000, windows: [{ name: 'seven_day', used_pct: 42.5, resets_at: 1795400000, status: 'allowed' }, { name: 'five_hour', used_pct: 95 }, { name: 'weird_<x>', used_pct: 150 }] } };
     S.usage.providers.codex = { quota: { source: 'codex_app_server', plan: 'plus', windows: [{ name: 'primary', used_pct: 12, window_mins: 300 }, { name: 'zz', used_pct: 3, window_mins: 10080 }] } };
     const h = cq.apQuota(CL), x = cq.apQuota(CX);
-    ok(h.includes('<span>七天</span><progress class="usep" max="100" value="42.5"></progress><b>用了 42.5%</b>') && /重算 · 可用<\/i>/.test(h) && h.includes('qw red"><span>五小時</span>') && h.includes('<span>weird_&lt;x&gt;</span><progress class="usep" max="100" value="100">') && !/餘額 \d|剩 \d|\$/.test(h) && h.includes('沒有餘額'), 'reason: a15_windows ' + h.slice(0, 400));
-    ok(x.includes('<span>5 小時</span>') && !x.includes('主要額度') && x.includes('<span>7 天</span>') && x.includes('方案 plus'), 'reason: a15_codex_windows ' + x.slice(0, 300)); }
+    ok(h.includes('<span title="seven_day">七天</span><progress class="usep" max="100" value="42.5"></progress><b>用了 42.5%</b>') && /重算 · 可用<\/i>/.test(h) && h.includes('qw red"><span title="five_hour">五小時</span>') && h.includes('<span title="weird_&lt;x&gt;">weird &lt;x&gt;</span><progress class="usep" max="100" value="100">') && !/餘額 \d|剩 \d|\$/.test(h) && h.includes('沒有餘額'), 'reason: a15_windows ' + h.slice(0, 400));
+    // ebab8 BUG-addai-picker B2:seven_day_overage_included 要翻;不認得的長名字截 16 字、原字放 title、不壓進度條
+    S.usage.providers.claude.quota.windows = [{ name: 'seven_day_overage_included', used_pct: 5 }, { name: 'some_very_long_window_name_here', used_pct: 1 }];
+    { const b = cq.apQuota(CL); ok(b.includes('<span title="seven_day_overage_included">七天 · 加購用量</span>') && b.includes('<span title="some_very_long_window_name_here">some very long w…</span>'), 'reason: b2_quota_name ' + b.slice(0, 300)); }
+    ok(/\.qws \.qw>span\{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/.test(read('apps/web/dist/ws.css')), 'reason: b2_quota_name_overlaps_bar');
+    ok(x.includes('<span title="primary">5 小時</span>') && !x.includes('主要額度') && x.includes('<span title="zz">7 天</span>') && x.includes('方案 plus'), 'reason: a15_codex_windows ' + x.slice(0, 300)); }
   // 4. 存哪裡不再預設跟別的夥伴共用;同名人格先挑有常用第二大腦的
   ok(!/if \(WSO\.length\) A\.withSeat = WSO\[0\]\.seat_id;/.test(ws) && /if \(!A\.dflt && pv\) \{ A\.dflt = true; if \(canW\) A\.mode = 'work'; \}/.test(ws), 'reason: s1b_shared_folder_default');
   const B = { node: '', mode: 'safe' }; F.apPick(B, 'research:0'); ok(B.persona === 'u3', 'reason: s1b_persona_with_brain ' + B.persona);
@@ -2209,7 +2222,7 @@ const hsChecks = (async () => {
 {
   ok(/const COPILOT_LOGIN = '用 GitHub 帳號登入,不用金鑰';/.test(ws) && /copilot: '[^']*' \+ COPILOT_LOGIN \}/.test(ws), 'reason: copilot_key_wording_in_brand');
   // fc7f9 合第六版試用(ebab8 03:36):Andy 11-26 02:0x「不叫人去終端機」⇒ 沒登入改接頁面的重新登入卡,不再有「終端機打 copilot login」那行;要守的是不叫人填金鑰
-  ok(!/終端機打 (copilot|codex|claude)/.test(ws) && /grok: 'Grok', copilot: 'Copilot' \}/.test(ws), 'reason: copilot_key_wording_in_login');
+  ok(!/終端機打 (copilot|codex|claude)/.test(ws) && ws.includes("const RELOG_NAME = { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot', agy: 'Antigravity' };"), 'reason: copilot_key_wording_in_login');
   ok(!/COPILOT_GITHUB_TOKEN|GITHUB_COPILOT_TOKEN|api-key-copilot/.test(ws), 'reason: page_asks_copilot_key');
 }
 // c2f0b IFACE-provider-lifecycle §5b:開席被拒三個碼 = 這是什麼 + 怎麼辦 + 鈕(verify_failed / unmeasured 接 provider_install、path_linked 只說明),四語、沒有「略過照開」
@@ -2513,7 +2526,7 @@ ok(ws.includes("msg: thErr(c) || (c === 'internal' && m && m !== c ? m : errText
   ok(src && c.npm('codex') === '這台的是用 npm 裝的,AIB 不能用這種。npm 版其實是用 Node 執行的腳本,檔案任何程式都改得到,AIB 沒辦法確定開的是不是真的 Codex。請改用官方安裝程式(下面的連結),裝好後按「重新找」。' && c.npm('claude') === '', 'reason: w10_npm_brand_reason');
   ok(ws.includes("const npm = !(p && p.open) && typeof spNpm === 'function' && typeof S !== 'undefined' ? spNpm(k) : '';") && ws.includes('const why = (held && held.block) || npm || (!p ?'), 'reason: w10_npm_brand_greyed_in_menu');
   // c2f0b r2 第 3 點:窗字「允許 AIB 在這台開:Claude(完整路徑)」,兩家用、分隔
-  ok(ws.includes("session_policy_init: () => ['允許 AIB 在這台開', [['程式', typeof spFound === 'function' && typeof S !== 'undefined' ? spFound(S.sp && S.sp.d).filter((f) => f.kind === 'native').map((f) => spName(f.name) + '(' + f.path + ')').join('、') : '', true]"), 'reason: w10_fp_card_same_order_as_window');
+  ok(ws.includes("session_policy_init: () => ['允許 AIB 在這台開', [['程式', typeof spFound === 'function' && typeof S !== 'undefined' ? spFound(S.sp && S.sp.d).filter((f) => spUsable(f)).map((f) => spName(f.name) + '(' + f.path + ')').join('、') : '', true]"), 'reason: w10_fp_card_same_order_as_window');
   ok(ws.includes("${S.sp && S.sp.d && spNeed(S.sp.d) ? spCard(S.sp) : `<div class=\"aerr\" role=\"alert\">這台現在開不了任何 AI,所以不能加席。</div>"), 'reason: w10_card_replaces_cannot_open_line');
   ok(ws.includes('const r = await fingerAct(SP_INIT, {});') && ws.includes("const r = await soft(get('/api/v1/session-policy')).catch(() => null);"), 'reason: w10_page_sends_no_names_and_reads_get');
   ok(ws.includes('      S.sp = null; spLoad(); if (typeof dgLoad === \'function\') { S.dg = null; dgLoad(); } // W-10') && ws.includes("if (S.add && x.closest('[data-spok]')) { spInit(); return; }") && ws.includes("if (S.add && x.closest('[data-spre]')) { spLoad(); return; }"), 'reason: w10_open_reads_and_buttons_wired');
@@ -2794,6 +2807,142 @@ lateChecks.push((async () => {
   lateChecks.push(boxT0.et().then(() => {
     ok(fpCalled === 0, 'reason: trash_empty_0_must_not_call_fingeract');
   }));
+}
+// 清理記錄分頁(ebab8 11-28 15:01;草圖 MOCK-cleanlog-ebab8-1128;形狀 6770f REPLY-cleanlog-page-names / DESIGN-cleanlog r4;3e53b PRE-READ-cleanlog-patrol CL2 / CL5 / L1 / L4)
+{
+  const sA = ws.indexOf('  const PLG_RUNS ='), eA = ws.indexOf('  const MKT_ERR =');
+  const MB = 1048576, GB = 1073741824, calls = [];
+  const bt = (n, st) => ({ estimated: st === 'not_cleaned' ? n : n + 7 * MB, freed: st === 'freed' ? n : 0, trashed: st === 'in_trash' || st === 'left_trash' ? n : 0 }); // f163c N1:估計值跟實際不同，取錯欄位會紅
+  const ENT = [
+    { event: 'e1', at: 1795849000, kind: 'manual', host: 'this', items: [{ path: '~/a', bytes: bt(300 * MB, 'in_trash'), why: 'old_version', state: 'in_trash', until: 1796453800 }, { path: '~/b', bytes: bt(100 * MB, 'freed'), why: 'download_cache', state: 'freed', until: 0 }], skipped: [{ path: '~/c', why: 'old_version', reason: 'in_use' }] },
+    { event: 'e2', at: 1795830000, kind: 'empty', host: 'this', items: [{ path: '垃圾桶 3 項', bytes: bt(GB, 'freed'), state: 'freed' }] },
+    { event: 'e3', at: 1795790000, kind: 'merged_tree', host: 'lin', items: [{ path: '~/wt/x/target', bytes: bt(2 * GB, 'freed'), why: 'merged_tree', state: 'freed' }], more_items: 7 },
+    { event: 'e4', at: 1795780000, kind: 'patrol', host: 'this', items: [{ path: '~/wt/y', bytes: bt(5 * GB, 'not_cleaned'), state: 'not_cleaned', result: 'listed', reason: 'not_merged' }], skipped: [{ path: '~/wt/z', reason: 'merge_not_confirmed' }] },
+  ];
+  const box = {
+    S: { opt: { kind: 'clean', src: 'disk', items: [], picks: {}, trash: null } }, acts: ['clean_log'],
+    hasAct: (t) => box.acts.includes(t), render: () => 0, errText: (e) => String(e), FP_SEE: 'see', esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
+    tparts: (ms) => { const d = new Date(ms + 8 * 3600e3), z = (n) => String(n).padStart(2, '0'); return { mo: z(d.getUTCMonth() + 1), d: z(d.getUTCDate()), h: z(d.getUTCHours()), mi: z(d.getUTCMinutes()) }; },
+    act: async (t, b) => { calls.push([t, b]); if (box.fail) throw { body: { reason: 'nope' } }; if (box.empty) return { state: 'ok', cleans: [], more: false }; return b.before ? { state: 'ok', cleans: [{ event: 'e9', at: 1790000000, kind: 'manual', items: [] }], more: false, cut: true } : { state: 'ok', cleans: ENT, more: true, unreadable_lines: 2 }; },
+  };
+  vm.createContext(box); vm.runInContext(ws.slice(sA, eA) + '\nthis.oh = optHtml; this.cl = clLoad; this.clNew = clNew;', box);
+  box.acts = []; ok(!box.oh().includes('data-cltab'), 'reason: cl_tab_without_act'); box.acts = ['clean_log'];
+  ok(box.oh().includes('data-cltab="log"') && box.oh().includes('class="on" aria-selected="true" data-cltab="clean"'), 'reason: cl_tab_default_clean');
+  box.S.opt.tab = 'log'; box.S.opt.log = box.clNew('month');
+  lateChecks.push(box.cl().then(async () => {
+    ok(calls.length === 1 && calls[0][0] === 'clean_log' && JSON.stringify(calls[0][1]) === '{"range":"month"}', 'reason: cl_load_body ' + JSON.stringify(calls[0]));
+    let h = box.oh();
+    ok(!h.includes('optrow') && !h.includes('data-optapply'), 'reason: cl_log_tab_shows_clean_rows');
+    ok(h.includes('<span>本月總清量</span><b>2.4 GB</b><em>4 次</em>'), 'reason: cl_total_counts_empty_or_listed ' + (h.match(/總清量<\/span><b>[^<]*<\/b><em>[^<]*/) || [''])[0]);
+    ok(h.includes('已真的空出 2.1 GB') && h.includes('還在垃圾桶 300.0 MB'), 'reason: cl_green_orange_split');
+    ok(h.includes('<progress class="clo" max="1000" value="1000"></progress><progress class="clg" max="1000" value="877"></progress>'), 'reason: cl_bar_width');
+    ok(h.includes('<div class="t2">這台 400.0 MB · 其他主機 2.0 GB(只算已載入的)</div>'), 'reason: cl_this_other_split ' + (h.match(/這台[^<]*/) || [''])[0]);
+    ok(h.includes('巡查列出、還沒清 5.0 GB(不算清量)'), 'reason: cl_listed_line');
+    ok(h.includes('有 2 列讀不懂，已略過、沒算進總數'), 'reason: cl_bad_rows');
+    ok(h.includes('class="ct on" data-clrng="month">每月') && (h.match(/data-clrng=/g) || []).length === 5, 'reason: cl_range_tabs');
+    ok(!h.includes('class="cldet"') && (h.match(/aria-expanded="false"/g) || []).length === 4, 'reason: cl_rows_not_folded');
+    ok(h.includes('<span class="when">11-28 14:'), 'reason: cl_time_not_taipei ' + (h.match(/class="when">[^<]*/) || [''])[0]);
+    ok(h.includes('<span class="cltag auto">已合併的樹</span><span class="cltag host">lin</span>') && h.includes('<span class="cltag empty">清空垃圾桶</span>') && h.includes('<span class="cltag">手動清理</span>') && h.includes('<span class="cltag patrol">巡查(只列沒動)</span>') && !h.includes('cltag host">this'), 'reason: cl_tags');
+    ok(h.includes('data-clmore="1"'), 'reason: cl_more_btn_missing');
+    box.S.opt.log.open.e1 = true; box.S.opt.log.open.e4 = true; h = box.oh();
+    ok(h.includes('<span class="p">~/a</span><span class="b">300.0 MB</span><small>舊版本夾 · <span class="st-t">在垃圾桶，12-05 自動空出</span></small>') && h.includes('下載快取 · <span class="st-e">已空出</span>'), 'reason: cl_row_items');
+    ok(h.includes('略過 1 項：~/c（使用中）') && h.includes('~/wt/z（合併還沒經 GitHub 確認）') && h.includes('<span class="hv">只列出，沒動(還沒合)</span>'), 'reason: cl_row_skipped');
+    box.S.opt.log.open.e3 = true; ok(box.oh().includes('<div class="clskip">還有 7 項沒列出</div>') && box.oh().includes('已合併的工作樹 · <span class="st-e">已空出</span>'), 'reason: cl_more_items');
+    await box.cl(true);
+    ok(JSON.stringify(calls[1][1]) === '{"range":"month","before":"e4"}' && box.S.opt.log.runs.length === 5 && !box.S.opt.log.next && !box.oh().includes('data-clmore'), 'reason: cl_more_paging ' + JSON.stringify(calls[1]));
+    ok(box.oh().includes('記錄太大，只讀了比較新的部分'), 'reason: cl_cut_note');
+    box.S.opt.log.tot = { this: { freed: GB, in_trash: 3 * GB, left_trash: GB, listed: 0, items: 4, cleans: 6 }, others: { freed: 2 * GB, in_trash: 0, left_trash: 0, listed: GB, items: 1, cleans: 3 } };
+    ok(box.oh().includes('<b>7.0 GB</b><em>9 次</em>') && box.oh().includes('還在垃圾桶 3.0 GB') && box.oh().includes('已真的空出 3.0 GB') && box.oh().includes('已不在垃圾桶 1.0 GB(可能救回了或另外清掉，不算已空出)') && box.oh().includes('這台 5.0 GB · 其他主機 2.0 GB</div>') && box.oh().includes('巡查列出、還沒清 1.0 GB'), 'reason: cl_server_totals_ignored');
+    box.S.opt.log = box.clNew('day'); box.fail = true; await box.cl(); box.fail = false;
+    ok(box.oh().includes('class="thm bad"') && box.oh().includes('data-clrng="day">重讀</button>') && !box.oh().includes('總清量') && !box.oh().includes('這段期間沒有清理'), 'reason: cl_err_shows_zero');
+    box.S.opt.log = box.clNew('day'); box.empty = true; await box.cl(); box.empty = false;
+    ok(box.oh().includes('<span>今天總清量</span><b>0 MB</b><em>0 次</em>') && box.oh().includes('這段期間沒有清理') && !box.oh().includes('class="thm bad"'), 'reason: cl_empty_range');
+    box.S.opt.tab = 'clean'; ok(box.oh().includes('目前沒有可處理項目'), 'reason: cl_back_to_clean');
+  }));
+  // CL2 / CL5:記錄文字全跳脫、垃圾桶 / 狀態不明不算已空出
+  {
+    const b2 = { S: { opt: { kind: 'clean', tab: 'log', items: [], picks: {}, log: null } }, hasAct: () => true, render: () => 0, errText: (e) => String(e), esc: box.esc,
+      act: async () => ({ state: 'ok', cleans: [{ event: 'x"><img src=x onerror=alert(1)>', at: 1795849000, kind: 'receipt_tree', host: '<img src=x onerror=alert(2)>', items: [{ path: '<img src=x onerror=alert(3)>', bytes: { estimated: 130 * MB, freed: 0, trashed: 100 * MB }, why: '<b>w</b>', state: 'in_trash', level: 2 }, { path: '/p', bytes: 'x', state: 'freed' }, { path: '/q', bytes: { estimated: 60 * MB, freed: 50 * MB, trashed: 0 }, state: 'weird' }, { path: '/r', bytes: { estimated: 9 * MB, freed: 0, trashed: 0 }, state: 'not_cleaned', reason: '<u>' }, { path: '/s', bytes: { estimated: 25 * MB, freed: 0, trashed: 20 * MB }, state: 'left_trash' }], skipped: [{ path: '<svg onload=1>', reason: '<i>' }] }], more: false }) };
+    vm.createContext(b2); vm.runInContext(ws.slice(sA, eA) + '\nthis.oh = optHtml; this.cl = clLoad; this.clNew = clNew;', b2);
+    b2.S.opt.log = b2.clNew('month');
+    lateChecks.push(b2.cl().then(() => {
+      b2.S.opt.log.open['x"><img src=x onerror=alert(1)>'] = true; const h = b2.oh();
+      ok(!/<img|<svg|<b>w|<i>|<u>/.test(h) && h.includes('&lt;img src=x onerror=alert(3)>'), 'reason: cl_log_text_not_escaped');
+      ok(h.includes('還在垃圾桶 100.0 MB') && h.includes('已真的空出 0 MB') && h.includes('<b>120.0 MB</b>') && h.includes('已不在垃圾桶 20.0 MB(') && h.includes('<span class="hv">已不在垃圾桶</span>') && h.includes('<span class="hv">狀態不明</span>'), 'reason: cl_trash_counted_as_freed ' + (h.match(/已真的空出[^<]*/) || [''])[0]);
+      ok(h.includes('這台 0 MB · 其他主機 120.0 MB') && h.includes('<span class="cldot cllv2" title="開發產物">◆ 開發產物</span>') && h.includes('<span class="cltag auto">收據樹</span>'), 'reason: cl_host_or_level_dot');
+    }));
+  }
+  // 清理分頁四級(DECISION-cleanup-catalog-ebab8-1128 r1 + r3):分段 + 色條圖示字、每條收合、🟠 不預勾、🔴 不混批、另走 clean_apply_red
+  {
+    const fp = [], b3 = { S: { version: { os: 'macos' } }, hasAct: (t) => t !== 'clean_log', render: () => 0, errText: (e) => String(e), FP_SEE: 'see', esc: box.esc,
+      act: async (t, b) => (t === 'clean_scan' ? { rows: [{ id: 'a', path: '~/.npm/_cacache', bytes: 20 * MB, why: 'download_cache', level: 1, name: 'npm 下載快取', after: '下次安裝重新下載' }, { id: 'b', path: '~/wt/t/', bytes: 4 * GB, why: 'merged', level: 2, if_deleted: 'next_build_slower' }, { id: 'c', path: '~/wt/p06i', bytes: 2 * GB, level: 3, name: '紅收據樹' }, { id: 'd', path: '~/OrbStack', bytes: 131 * GB, level: 4, name: 'OrbStack <img src=x onerror=1>', after: '裡面的系統與資料全部消失', advice: '先在 OrbStack 匯出要留的機器' }, { id: 'e', path: '/x', bytes: 1, level: 9, name: '<img src=x onerror=1>' }], trash: { items: 0, bytes: 0 } } : (fp.push([t, b]), {})),
+      fingerAct: async (t, b) => { fp.push([t, b]); return { moved: [], moved_bytes: 0 }; } };
+    vm.createContext(b3); vm.runInContext(ws.slice(sA, eA) + '\nthis.oo = optOpen; this.oh = optHtml; this.oa = optApply; this.rv = clReveal; this.rg = clRedGo;', b3);
+    lateChecks.push(b3.oo('clean', 'disk').then(async () => {
+      const P = b3.S.opt.picks;
+      ok(P.a === true && P.b === true && !P.c && !P.d && !P.e, 'reason: cl_level_default_picks ' + JSON.stringify(P));
+      let h = b3.oh();
+      ok(['● 安全', '◆ 開發產物', '△ 要看一眼', '■ 個人資料'].every((w) => h.replace(/<[^>]*>/g, '').includes(w)) && h.indexOf('cllvh cllv1') < h.indexOf('cllvh cllv2') && h.indexOf('cllvh cllv3') < h.indexOf('cllvh cllv4'), 'reason: cl_level_sections');
+      ok(!h.includes('<img') && h.includes('&lt;img src=x onerror=1>'), 'reason: cl_row_name_not_escaped');
+      ok(h.includes('<small>2 項 · 2.0 GB</small>') && h.includes('<small>1 項 · 131.0 GB</small>'), 'reason: cl_level_subtotal');
+      ok(!h.includes('class="cldet"') && (h.match(/data-clci=/g) || []).length === 5, 'reason: cl_rows_not_folded');
+      ok(!/data-optchk="d"[^>]*(disabled|checked)/.test(h), 'reason: cl_red_locked_with_act');
+      b3.S.opt.picks.d = true; b3.S.opt.picks.c = true; h = b3.oh();
+      ok(h.includes('已選 3 項') && h.includes('含 1 項要看一眼') && h.includes('■ 另勾了 1 項個人資料（131.0 GB）') && h.includes('data-clredopen="1" >紅色刪除 1 項…</button>'), 'reason: cl_red_counted_or_look_note ' + (h.match(/已選[^<]*/) || [''])[0]);
+      await b3.oa(); ok(fp.length === 1 && fp[0][0] === 'clean_apply' && JSON.stringify(fp[0][1].ids) === '["a","b","c"]', 'reason: cl_red_sent_to_apply ' + JSON.stringify(fp[0]));
+      b3.S.opt.ciOpen = { d: true }; h = b3.oh();
+      ok(h.includes('<dt>救回</dt><dd>要另外走「紅色刪除」;先進垃圾桶，7 天內可救回</dd>') && h.includes('data-clreveal="d">在 Finder 打開</button>'), 'reason: cl_red_detail');
+      b3.S.version.os = 'windows'; ok(b3.oh().includes('在 檔案總管 打開'), 'reason: cl_reveal_words_win'); b3.S.version.os = 'linux'; ok(b3.oh().includes('在 檔案管理員 打開'), 'reason: cl_reveal_words_linux'); b3.S.version.os = 'macos';
+      b3.S.opt.ciOpen = { a: true }; h = b3.oh();
+      ok(h.includes('<dt>刪了會怎樣</dt><dd>下次安裝重新下載</dd>') && h.includes('<dd>進垃圾桶，7 天內可救回</dd>') && !h.includes('data-clreveal'), 'reason: cl_safe_detail');
+      b3.S.opt.ciOpen = { b: true }; h = b3.oh(); ok(h.includes('<span class="nm">t</span>') && h.includes('<dt>刪了會怎樣</dt><dd>下次編譯會比較慢</dd>'), 'reason: cl_ifdel_or_name_fallback');
+      b3.S.opt.ciAll = true; ok((b3.oh().match(/class="cldet"/g) || []).length === 5 && b3.oh().includes('data-clall="1">全部收合'), 'reason: cl_expand_all');
+      await b3.rv('d'); ok(fp.length === 2 && fp[1][0] === 'clean_reveal' && fp[1][1].id === 'd', 'reason: cl_reveal_call');
+      // r3:風險摘要 + 「送出紅級」;打字在 aibd 原生窗，網頁沒有打字框、不送字串
+      b3.S.opt.ciAll = false; b3.S.opt.picks = { a: true, d: true }; b3.S.opt.red = { busy: false, err: '', msg: '' };
+      h = b3.oh();
+      ok(h.includes('紅色刪除 · 個人資料 1 項<small>131.0 GB</small>') && h.includes('<dt>會失去</dt><dd>裡面的系統與資料全部消失</dd>') && h.includes('<dt>能否救回</dt><dd>先搬進 AIB 垃圾桶，7 天內可救回;要立刻空出空間得再按「立刻清空垃圾桶」,清空後就救不回</dd>') && h.includes('<dt>建議先做</dt><dd>先在 OrbStack 匯出要留的機器</dd>') && !h.includes('data-optapply') && !h.includes('<img'), 'reason: cl_red_risk_page');
+      ok(!/<input[^>]*type="text"/.test(h) && h.includes('親手打「紅色刪除」') && h.includes('data-clredgo="1" >送出紅級</button>'), 'reason: cl_red_typing_box_on_page');
+      b3.fingerAct = async (t, b) => { fp.push([t, b]); return { moved: [{ id: 'd' }], moved_bytes: 131 * GB }; };
+      await b3.rg(); ok(fp.length === 3 && fp[2][0] === 'clean_apply_red' && JSON.stringify(fp[2][1]) === '{"ids":["d"]}', 'reason: cl_red_body ' + JSON.stringify(fp[2]));
+      ok(b3.S.opt.red === null && !b3.S.opt.picks.d && b3.S.opt.picks.a && b3.S.opt.msg.startsWith('已把 1 項個人資料搬進垃圾桶'), 'reason: cl_red_after');
+      b3.hasAct = (t) => t !== 'clean_log' && t !== 'clean_apply_red'; b3.S.opt.items.push({ id: 'd2', path: '/d2', bytes: 1, level: 4 }); b3.S.opt.picks.d2 = true;
+      h = b3.oh(); ok(/data-optchk="d2"[^>]*disabled/.test(h) && !h.includes('data-clredopen'), 'reason: cl_red_open_without_act');
+      b3.S.opt.red = { busy: false, err: '', msg: '' }; await b3.rg(); ok(fp.length === 3, 'reason: cl_red_sent_without_act');
+      // ebab8 16:16:一張票最多 5 項(aibd 超過拒 too_many_red),頁面分批，一批一張原生確認窗
+      b3.hasAct = (t) => t !== 'clean_log';
+      for (let k = 1; k <= 7; k++) { b3.S.opt.items.push({ id: 'r' + k, path: '/r' + k, bytes: MB, level: 4 }); b3.S.opt.picks['r' + k] = true; }
+      delete b3.S.opt.picks.d2; b3.S.opt.red = { busy: false, err: '', msg: '' };
+      h = b3.oh(); ok(h.includes('紅色刪除 · 個人資料 5 項') && h.includes('一次最多 5 項：這次先送上面 5 項，另外 2 項留著勾，下一批再送'), 'reason: cl_red_batch_page');
+      b3.fingerAct = async (t, b) => { fp.push([t, b]); return { moved: b.ids.map((id) => ({ id })), moved_bytes: b.ids.length * MB }; };
+      await b3.rg(); ok(fp.length === 4 && JSON.stringify(fp[3][1].ids) === '["r1","r2","r3","r4","r5"]' && b3.S.opt.picks.r6 && b3.S.opt.picks.r7 && b3.S.opt.msg.includes('還有 2 項個人資料勾著'), 'reason: cl_red_batch_over_5 ' + JSON.stringify(fp[3] && fp[3][1]));
+      b3.fingerAct = async () => { throw { body: { reason: 'too_many_red' } }; }; b3.S.opt.red = { busy: false, err: '', msg: '' };
+      await b3.rg(); ok(b3.S.opt.red && b3.S.opt.red.err === '紅色刪除一次最多 5 項，請分批送', 'reason: cl_red_err_words');
+    }));
+    const b4 = { S: {}, hasAct: () => true, render: () => 0, errText: (e) => String(e), esc: (x) => String(x), act: async () => ({ rows: [{ id: 'a', path: '/a', bytes: 5 }, { id: 'b', path: '/b', bytes: 5 }] }) };
+    vm.createContext(b4); vm.runInContext(ws.slice(sA, eA) + '\nthis.oo = optOpen;', b4);
+    lateChecks.push(b4.oo('clean', 'disk').then(() => ok(b4.S.opt.picks.a && b4.S.opt.picks.b && b4.S.opt.items.every((it) => it.level === 1), 'reason: cl_old_aibd_picks')));
+  }
+  { // f163c r2 L1:aibd aib-cleanlog LEVELS 的 why 碼逐一都要有字;不認得寫「其他」不印碼;kind 不混進 why
+    const cw = vm.createContext({}); vm.runInContext((ws.match(/  const CLEAN_WHY = \{[\s\S]*?\};\n/) || [''])[0] + (ws.match(/  const clWhy = [^\n]*\n/) || [''])[0] + 'this.W = CLEAN_WHY; this.f = clWhy;', cw);
+    const LV = ['build_cache', 'green_done', 'emergency', 'node_modules', 'test_browser_profile', 'xcode_cache', 'old_bundle', 'container_image', 'snapshot', 'old_evidence', 'unmerged_tree', 'backup', 'vm_image', 'video', 'browser_data', 'device_backup', 'trash_emptied', 'trash_seven_days', 'merged_tree', 'idle_2h', 'red_48h']; // f163c r3 L1:aib-cleanlog LEVELS 26 碼(LEVELS 在 6770f 分支，這裡照抄)
+    const miss = LV.filter((k) => !cw.W[k] || /[a-z]_[a-z]/.test(cw.W[k]));
+    ok(!miss.length && cw.f('zz_new') === '其他' && cw.f('') === '' && !('receipt_tree' in cw.W) && !('target' in cw.W) && !('red_receipt' in cw.W), 'reason: cl_why_codes_untranslated ' + miss.join(','));
+  }
+  { // 08de5 B3:開席設定 found 多 grok / copilot / agy ⇒ 顯示品牌名、不印原碼
+    const cs = vm.createContext({}); vm.runInContext((ws.match(/  const SP_NAME = [^\n]*\n/) || [''])[0] + 'this.N = SP_NAME;', cs);
+    ok(cs.N.grok === 'Grok' && cs.N.copilot === 'Copilot' && cs.N.agy === 'Antigravity' && cs.N.claude === 'Claude', 'reason: sp_name_new_brands');
+  }
+  { // Andy 17:15 五家上線;6770f ffaab95da5:Copilot found kind node(照用，words 由 aibd 給)/ npm(不能用，why 寫原因)
+    const a = ws.indexOf('  const SP_KINDS = '), b = ws.indexOf('  function spCard(SP) {');
+    const cs = vm.createContext({ S: {}, esc: (x) => String(x).replace(/</g, '&lt;'), lcHas: () => false, lcNeeds: () => false }); vm.runInContext(ws.slice(a, b) + '\nthis.F = spFound; this.U = spUsable; this.R = spRow;', cs);
+    const d = { found: [{ name: 'copilot', kind: 'node', path: '/opt/homebrew/bin/copilot', signer: null, words: 'Copilot 是用 node 跑的，沒有開發者簽章;AIB 只認它的安裝位置<x>' }, { name: 'copilot', kind: 'npm', path: '/x/copilot', signer: null, why: '沒有官方 node' }, { name: 'copilot', kind: 'node', path: '/y' }] };
+    const [f1, f2, f3] = cs.F(d);
+    ok(cs.U(f1) && !cs.U(f2) && cs.R(f1).includes('✅ Copilot:找到了') && cs.R(f1).includes('Copilot 是用 node 跑的，沒有開發者簽章;AIB 只認它的安裝位置&lt;x>') && cs.R(f2).includes('⚠️ Copilot:沒有官方 node') && cs.U(f3) && cs.R(f3).includes('Copilot 是用 node 跑的'), 'reason: sp_copilot_node_usable ' + cs.R(f1));
+    ok(ws.includes("canW = d.policy === 'missing' && d.can_write === true && F.some((f) => spUsable(f))"), 'reason: sp_canw_node');
+  }
+  ok(!ws.includes('data-clredtyped') && !ws.includes("'beforeinput'") && !ws.includes('S.opt.red = { typed:'), 'reason: cl_red_typing_box_on_page_src');
+  ok(ws.includes("const clT = x.closest('[data-cltab]');") && ws.includes("const clR = x.closest('[data-clrng]'); if (clR && S.opt) { S.opt.log = clNew(clR.dataset.clrng); return clLoad(); }") && ws.includes("if (x.closest('[data-clmore]')) return clLoad(true);") && ws.includes("if (x.closest('[data-clredgo]')) return clRedGo();"), 'reason: cl_clicks_not_wired');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), (e) => { console.error(e); process.exit(1); });
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
@@ -3087,8 +3236,8 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
       c.ivColsSet('skill', 4); c.ivColsSet('skill', 5); c.ivColsSet('nope', 2); ok(c.ivColsSaved('skill') === 4 && LS2['aib.ws.cols.skill'] === '4' && !('aib.ws.cols.nope' in LS2) && c.ivColsSaved('ext') === 3, 'reason: iv_cols_set_per_tab');
       // f163c N1:存的欄數不是 2 / 3 / 4(被改壞、舊版)⇒ 退回 3
       { const ivc0 = c.S.ivc; for (const bad of ['7', '0', '1', 'x', '3.5']) { LS2['aib.ws.cols.theme'] = bad; c.S.ivc = {}; ok(c.ivColsSaved('theme') === 3, 'reason: iv_cols_saved_bad_kept ' + bad); } LS2['aib.ws.cols.theme'] = '2'; c.S.ivc = {}; ok(c.ivColsSaved('theme') === 2, 'reason: iv_cols_saved_good_lost'); delete LS2['aib.ws.cols.theme']; c.S.ivc = ivc0; }
-      // ebab8 11:59:主機、AI登入 也要宮格 + 2/3/4 + 分頁,各自記
-      c.ivSet('host', 'grid'); c.ivColsSet('host', 2); c.ivSet('login', 'grid'); c.ivColsSet('login', 4); ok(LS2['aib.ws.view.host'] === 'grid' && LS2['aib.ws.cols.host'] === '2' && LS2['aib.ws.view.login'] === 'grid' && LS2['aib.ws.cols.login'] === '4' && c.ivColsSaved('skill') === 4 && /data-iccols="host:2" aria-pressed="true"/.test(c.ivHtml('host')), 'reason: iv_host_login_not_tabs');
+      // ebab8 11:59:AI登入 也要宮格 + 2/3/4 + 分頁,各自記;Andy 11-28 17:23:主機頁只留清單(ivSet('host') 不記)
+      c.ivSet('host', 'grid'); c.ivSet('login', 'grid'); c.ivColsSet('login', 4); ok(!('aib.ws.view.host' in LS2) && LS2['aib.ws.view.login'] === 'grid' && LS2['aib.ws.cols.login'] === '4' && c.ivColsSaved('skill') === 4 && /data-iccols="login:4" aria-pressed="true"/.test(c.ivHtml('login')), 'reason: iv_host_login_not_tabs');
       const many = Array.from({ length: 40 }, (_, i) => ({ name: 's' + i, kind: 'linked', enabled_for: ['claude'] }));
       let g = c.ivPage('skill', many, 'on'); ok(g.items.length === 16 && g.items[0].name === 's0' && g.nav.includes('第 1 / 3 頁') && /data-icpg="skill:-1" disabled/.test(g.nav) && /data-icpg="skill:1">下一頁 ›/.test(g.nav), 'reason: iv_page_first ' + g.nav);
       c.ivGo('skill', 2); g = c.ivPage('skill', many, 'on'); ok(g.items.length === 8 && g.items[0].name === 's32' && g.nav.includes('第 3 / 3 頁') && /data-icpg="skill:3" disabled/.test(g.nav), 'reason: iv_page_last');
@@ -3114,7 +3263,16 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
       ok(q.length === 1 && q[0][1] >= 3000 && q[0][1] <= 10000, 'reason: finger_msg_no_timer'); q[0][0](); ok(c.S.sk.msg === '', 'reason: finger_msg_stays');
       c.S.sk = { list: [], msg: '別的訊息' }; q.length = 0; c.skillHtml(); ok(q.length === 0, 'reason: other_msg_cleared'); c.setTimeout = st0;
       ok(ws.includes("{ const b = x.closest('[data-iccols]'); if (b) { const m = /^(\\w+):([234])$/.exec(b.dataset.iccols); if (m) ivColsSet(m[1], Number(m[2])); return; } }") && ws.includes("{ const b = x.closest('[data-icpg]'); if (b) { const m = /^(\\w+):(\\d+)$/.exec(b.dataset.icpg); if (m && !b.disabled) ivGo(m[1], Number(m[2])); return; } }"), 'reason: iv_cols_page_wiring');
-      ok(ws.includes("if (hgrid) { const pg = ivPage('host', hcards, 'all'); h += `<div class=\"${ivGridCls('host')}\">") && ws.includes("let h = hgrid ? '' : `<div class=\"hrow main\">") && ws.includes("if (!hgrid) h += `<div class=\"hrow\"") && ws.includes("<span class=\"ics1 hver\">版本 ${esc(c.ver || '沒回報')}</span>") && ws.includes("<b>本機狀態</b>${typeof ivHtml === 'function' ? ivHtml('host') : ''}"), 'reason: host_grid_wiring');
+      ok(!/hgrid|hcards|ivPage\('host'|ivGridCls\('host'\)|ivHtml\('host'\)/.test(ws) && ws.includes("<b>本機狀態</b>${fBlkCtrl('sys')}") && ws.includes("const IV_TABS = ['ext', 'theme', 'skill', 'login'];") && ws.includes("let h = `<div class=\"hrow main\"${myVer ? ` title=\"版本 ${esc(myVer)}\"` : ''}>") && ws.includes("const tip = [typeof x.version === 'string' && x.version ? '版本 ' + x.version : '',") && ws.includes("LC_MAKER = { claude: 'Anthropic', codex: 'OpenAI', copilot: 'GitHub', grok: 'xAI', agy: 'Google' };"), 'reason: host_grid_wiring');
+      { // Andy 17:23:溫度點跟等級一致(ok 綠 / warn·hot 橘 / crit 紅 / 讀不到灰),等級字翻白話
+        const src = ws.slice(ws.indexOf('  function hostHtml() {'), ws.indexOf('\n  }\n', ws.indexOf('  function hostHtml() {')) + 4);
+        const lv = (l) => { const c = vm.createContext({ S: { thermal: { guard: { last: { level: l } } }, metrics: { thermal: { last: { avg: 55.4, max: 56 } } }, sessions: [], hosts: [] }, esc: (x) => String(x), hasAct: () => false, plgOn: () => false, optHtml: () => '', fBlkCtrl: () => '', seatName: (x) => x.name, seatById: () => null, setTimeout: () => 0, plgLoad: () => 0, testHostHtml: () => '', fOrder: () => ['sys'], fFold: () => false, F_BLK_NAME: {} }); vm.runInContext(src + '\nthis.H = hostHtml;', c); return c.H(); };
+        const ok1 = lv('ok'), cr = lv('crit'), hot = lv('hot'), un = lv('unknown');
+        const ld = (H) => { const c = vm.createContext({ S: { host: H, thermal: null, metrics: null, sessions: [], hosts: [] }, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;'), hasAct: () => false, plgOn: () => false, optHtml: () => '', fBlkCtrl: () => '', seatName: (x) => x.name, seatById: () => null, setTimeout: () => 0, plgLoad: () => 0, testHostHtml: () => '', fOrder: () => ['sys'], fFold: () => false, F_BLK_NAME: {} }); vm.runInContext(src + '\nthis.H = hostHtml;', c); return c.H(); };
+        const l1 = ld({ load: { busy_cores: 9.4, cores: 10, top: [{ name: 'rustc', pct: 85.2 }, { name: 'node', pct: 40 }] } }), l2 = ld({ load: null }), l3 = ld({}), l4 = ld({ load: { busy_cores: 2, cores: 8, top: [{ name: '<img src=x>', pct: 12 }] } }), l5 = ld({ load: { cores: 'x', top: [] } });
+        ok(!l2.includes('占整台') && l1.includes('<div class="hrow" title="85% 是占整台 CPU"><span class="hd"></span><span class="hn">CPU 負載</span><span class="hv">10 核中 9 核在忙 · 最吃 rustc 85%</span>') && l2.includes('<span class="hn">CPU 負載</span><span class="hv">量測中</span>') && !l3.includes('CPU 負載') && l4.includes('最吃 &lt;img src=x> 12%') && !l4.includes('<img') && l5.includes('<span class="hv">讀不到</span>'), 'reason: host_cpu_load_row ' + l1.slice(0, 400));
+        ok(/<span class="hd hg" title="溫度正常"><\/span><span class="hn">溫度<\/span>/.test(ok1) && ok1.includes('溫度正常') && !ok1.includes('溫度等級 ok') && /<span class="hd hr"[^>]*><\/span><span class="hn">溫度/.test(cr) && cr.includes('溫度過熱') && /<span class="hd hq"[^>]*><\/span><span class="hn">溫度/.test(hot) && /<span class="hd " title="溫度讀不到"><\/span><span class="hn">溫度/.test(un), 'reason: host_temp_dot_level ' + ok1.slice(0, 300));
+      }
       ok(ws.includes("const pg = grid && typeof ivPage === 'function' ? ivPage('login', cards, 'all') : { items: cards, nav: '' };") && ws.includes("<div class=\"acwrap${grid ? ' acg ' + ivGridCls('login') : ''}\">${pg.items.join('')}</div>${pg.nav}") && ws.includes("if (grid) return `<div class=\"acc acgc") && ws.includes("<div class=\"thh\"><b>AI 登入</b>${ivHtml('login')}</div>"), 'reason: login_grid_wiring');
       ok(ws.includes("ivPage('theme', S.themeCards, sub)") && ws.includes("const extra = sub === 'on' ? themeCardsHtml(tpg.items, grid) + tpg.nav : '';"), 'reason: theme_cards_not_paged');
       ok(ws.includes("${icIcon(iconFor(card, nm), 'plugin', nm, true)}${typeof icTtl === 'function' ? icTtl(ttl, clash, same, nm) : `<b class=\"ict1\">${esc(ttl)}</b>`}") && ws.includes("icLine1((card && typeof icPick === 'function' ? icPick(card, 'summary').text : '') || plgSum(p)) || '外掛'") && ws.includes("${ico}${typeof icTtl === 'function' ? icTtl(ttl, clash, same, id) : `<b class=\"ict1\">${esc(ttl)}</b>`}") && ws.includes("sm = typeof icLine1 === 'function' ? icLine1(sm0) || '佈景' : sm0;"), 'reason: plg_theme_grid_title_line');
@@ -3601,6 +3759,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     // 清理發版殘留: old_release 類別與 9 個略過白話原因
     {
       const cSrc = ws.slice(ws.indexOf('  const CLEAN_WHY ='), ws.indexOf('  const plgOn ='))
+        + '\n' + ws.slice(ws.indexOf('  const clChv ='), ws.indexOf('  async function clLoad(')) // 清理分頁四級(fc7f9 cleanlog)的 helper
         + '\n' + ws.slice(ws.indexOf('  function optHtml()'), ws.indexOf('  const PLG_ICON ='));
       const cBox = { S: { opt: null }, esc: (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), optSize: (b) => `${b} B`, hasAct: () => true, Array, Number, String, Math };
       vm.createContext(cBox);
@@ -3612,7 +3771,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
         items: [{ id: '1', path: '/tmp/aibd.bak-1', bytes: 1024, why: cBox.CLEAN_WHY.old_release }],
         picks: { '1': true },
         skipped: skips.map((r, i) => ({ path: `/tmp/k${i}`, reason: r })),
-        trash: { items: 0, bytes: 0 },
+        trash: { items: 0, bytes: 0 }, ciAll: true, // Andy 15:1x:每條收合，原因在細節裡 ⇒ 全部展開再看字
       };
       const h = cBox.optHtml();
       ok(h.includes('AIB 舊版殘留') && h.includes('正在用') && h.includes('開機自動啟動指的那支') && h.includes('留著當退版') && h.includes('沒有驗得過簽章的備份，先不清') && h.includes('無法確認哪一份可退版，先不清') && h.includes('正在換版') && h.includes('最新一份留著') && h.includes('預覽還在清單上') && h.includes('預覽清單讀不到，先不清'), 'reason: clean_old_release_words_missing');
