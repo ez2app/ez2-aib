@@ -915,8 +915,13 @@ pub fn launch_argv(argv: &[String]) -> Result<Vec<String>, Refused> {
         .into_os_string()
         .into_string()
         .map_err(|_| Refused::Program)?;
+    // the entry checked, not the words given (3e53b REVIEW-copilotnode N1)
+    let entry = exec_path(real)
+        .into_os_string()
+        .into_string()
+        .map_err(|_| Refused::Program)?;
     Ok(std::iter::once(node)
-        .chain(std::iter::once(first.clone()))
+        .chain(std::iter::once(entry))
         .chain(rest.iter().cloned())
         .collect())
 }

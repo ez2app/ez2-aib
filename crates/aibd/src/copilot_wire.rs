@@ -152,6 +152,10 @@ pub const DROPPED_ENV: &[&str] = &[
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
     "GH_HOST",
+    // node runs copilot (allowlist launch_argv): these would load other code into it (3e53b
+    // REVIEW-copilotnode N3)
+    "NODE_OPTIONS",
+    "NODE_PATH",
 ];
 
 /// The `COPILOT_*` names a copilot seat gets, each written by aibd alone (3e53b 11-26): its
@@ -886,6 +890,8 @@ mod tests {
             "GH_TOKEN",
             "GITHUB_TOKEN",
             "GH_HOST",
+            "NODE_OPTIONS",
+            "node_path",
         ] {
             assert!(env_dropped(name), "reason: env_kept {name}");
             let mut e = env.clone();
