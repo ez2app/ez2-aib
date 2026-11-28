@@ -76,6 +76,8 @@ for (const t of acts) {
   // c2f0b / 6770f DESIGN-plugins-perf-clean-ebab8-1127 才有 perf_plan / perf_apply / clean_scan / clean_apply / clean_empty;頁面看 version.acts 才呼叫。合進來後拿掉這行
   if (/^(perf_(plan|apply)|clean_(scan|apply|empty))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("hasAct('perf_plan') === true") && ws.includes("hasAct('clean_scan') === true") && ws.includes("hasAct('clean_empty') !== true"), 'branch-only act is marked: ' + t); continue; }
   // 6770f 同時做 acct_list / _add / _remove / _order(DESIGN-multi-account-plugin-ebab8-1127 r1;形狀 IFACE-acctrelay-page-fc7f9-1127);頁面看 version.acts 才呼叫、每顆鈕各看各的。合進來後拿掉這行
+  // c2f0b DECISION-itemcard-council-ebab8-1128 片 1 + 4 + §八 才有 skill_versions / skill_version_* / skill_git_*(形狀 IFACE-itemcard-page-fc7f9-1128);頁面看 version.acts 才呼叫。合進來後拿掉這行
+  if (/^skill_(versions|version_(read|revert|delete)|git_(preview|add))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('skill_versions') !== true || !SK_NAME_RE.test(n)) return;") && ws.includes("hasAct('skill_git_preview') !== true) return;") && ws.includes("can = (t) => hasAct(t) === true"), 'reason: branch_only_act_ungated ' + t); continue; }
   if (/^acct_(list|add|remove|order)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('DESIGN-multi-account-plugin-ebab8-1127 r1') && ws.includes("if (!arHas('acct_list')) return;") && ws.includes("if (!arHas('acct_list') || !S.ar || !S.ar.d) return '';") && ws.includes("if (!a.first && arHas('acct_remove'))") && ws.includes("if (arHas('acct_order') && L.length > 1)") && ws.includes("const add = arHas('acct_add') && (!P || P.supported !== false) ?"), 'branch-only act is marked: ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
@@ -2856,6 +2858,112 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   })());
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.skform textarea\{[^}]*monospace/.test(css) && /\.skrow \.skb\{/.test(css), 'reason: sk_css_missing');
+}
+// 統一資訊卡 + Skill 版本歷史 + 從 git 讀入骨架(Andy 11-28 08:3x / 08:4x;DECISION-itemcard-council-ebab8-1128 r1 §一 §六 §八;形狀 IFACE-itemcard-page-fc7f9-1128)
+// 作者寫的 / AIB 量到的分開、語系退回、外來字一律 esc、https 才是連結;版本清單、回退 / 刪版走本人驗證、超過 10 版先講;git 預覽內容當純文字、加入走驗證
+{
+  const a = ws.indexOf('  const SK_NAME_RE = '), b = ws.indexOf('  // Andy 11-27 20:2x:AI 登入改成', a);
+  const E = (x) => String(x == null ? '' : x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ALL = ['skill_list', 'skill_read', 'skill_save', 'skill_toggle', 'skill_delete', 'skill_versions', 'skill_version_read', 'skill_version_revert', 'skill_version_delete', 'skill_git_preview', 'skill_git_add'];
+  const calls = [], c = { S: { skTab: 'on' }, esc: E, subTabsHtml: () => '', render: () => {}, setTimeout: () => 0, TextEncoder, crypto: require('crypto').webcrypto, Uint8Array, lang: 'zh-TW', askLang: () => c.lang,
+    errText: (e) => 'ERR:' + ((e && (e.pageMsg || e.code)) || ''), acts: ALL.slice(), hasAct: (t) => c.acts.includes(t),
+    act: async (t, body) => { calls.push([t, body]); if (c.fail && c.failOn === t) throw c.fail; return typeof c.reply[t] === 'function' ? c.reply[t](body) : c.reply[t]; }, reply: {},
+    fingerAct: async (t, body) => { calls.push(['finger:' + t, JSON.parse(JSON.stringify(body)), JSON.parse(JSON.stringify(c.S.skvPend || null))]); if (c.fail && c.failOn === 'finger') throw c.fail; return c.fres || { done: true }; },
+    document: { getElementById: (id) => (id === 'skdlg' ? c.dlg || null : null), createElement: () => ({}), body: { appendChild: () => {} } } };
+  vm.createContext(c);
+  vm.runInContext(ws.slice(a, b) + '\nthis.icHtml = icHtml; this.icHead = icHead; this.icPick = icPick; this.skillHtml = skillHtml; this.skvLoad = skvLoad; this.skvHtml = skvHtml; this.skvSee = skvSee; this.skvWrite = skvWrite; this.skvDiff = skvDiff; this.skgHtml = skgHtml; this.skgGo = skgGo; this.skgAdd = skgAdd; this.skgMount = skgMount;', c);
+  const card = { kind: 'skill', id: 'ab12cd34:pdf', name: 'pdf-tool', author: { title: { 'zh-TW': '<b>PDF 工具</b>', en: 'PDF tool' }, summary: { en: 'Reads <PDF>' }, by: 'A<i>uthor</i>', source_url: 'javascript:alert(1)', version: '1.2', license: 'MIT', platforms: ['macos', 'windows'], permissions: ['<net>'] },
+    measured: { source: { type: 'git', host: 'github.com', repo: 'o/<r>', subdir: 'skills/pdf', sha8: '1a2b3c4d', ref: 'main' }, files: 3, scripts: 1, tree8: '5e6f7a8b', local_changed: true, wants: ['allowed-tools'], invisible: 2, folder_suffix: '-2' } };
+  // 標題 / 簡述:使用者語系 → 譯文 → en → 原始名稱;esc
+  let h = c.icHead(card, 'pdf-tool', 'old');
+  ok(h.startsWith('<span class="ict">&lt;b&gt;PDF 工具&lt;/b&gt;') && /<span class="icfrom">github\.com\/o\/&lt;r&gt;<\/span>/.test(h) && h.includes('<i class="aw">Reads &lt;PDF&gt;</i>') && !/<b>PDF/.test(h), 'reason: ic_head_lang_or_esc ' + h);
+  c.lang = 'ja'; ok(c.icHead(card, 'pdf-tool', '').startsWith('<span class="ict">PDF tool'), 'reason: ic_title_no_en_fallback');
+  card.i18n = { ja: { title: 'PDF ツール', summary: '<s>読む</s>', by: 'machine' } }; h = c.icHead(card, 'pdf-tool', '');
+  ok(/^<span class="ict">PDF ツール<span class="ictag">機器翻譯<\/span>/.test(h) && h.includes('&lt;s&gt;読む&lt;/s&gt;(機器翻譯)'), 'reason: ic_machine_translation_not_marked ' + h);
+  card.i18n.ja.by = 'hand'; ok(/手改譯文/.test(c.icHead(card, 'x', '')), 'reason: ic_hand_translation_not_marked');
+  c.lang = 'ko'; const bare = { name: 'only-name', author: {} }; ok(c.icHead(bare, 'n', '') === '<span class="ict">only-name</span>' && !/class="aw"/.test(c.icHead(bare, 'n', '')), 'reason: ic_empty_title_or_summary_box');
+  ok(c.icHead({ author: { title: { ko: '   ' } } }, 'fallback-n', '') === '<span class="ict">fallback-n</span>', 'reason: ic_blank_title');
+  ok(c.icHead(null, '<n>', '<d>') === '&lt;n&gt;<i class="aw">&lt;d&gt;</i>', 'reason: ic_no_card_changed_old_row');
+  c.lang = 'zh-TW';
+  // 卡片兩塊:作者寫的 / AIB 量到的;javascript: 不做成連結;https 才是
+  h = c.icHtml(card);
+  ok(/<b>作者寫的<\/b>/.test(h) && /<b>AIB 量到的<\/b>/.test(h) && h.indexOf('作者寫的') < h.indexOf('AIB 量到的'), 'reason: ic_two_blocks_missing');
+  ok(!/<a /.test(h) && h.includes('javascript:alert(1)') && h.includes('A&lt;i&gt;uthor&lt;/i&gt;') && h.includes('權限(作者自述)') && h.includes('&lt;net&gt;') && h.includes('macOS · Windows'), 'reason: ic_author_block ' + h);
+  card.author.source_url = 'https://x.test/a"b'; ok(!/<a /.test(c.icHtml(card)), 'reason: ic_link_with_quote');
+  card.author.source_url = 'https://github.com/o/r'; ok(c.icHtml(card).includes('<a href="https://github.com/o/r" target="_blank" rel="noopener noreferrer">'), 'reason: ic_https_not_linked');
+  ok(h.includes('github.com/o/&lt;r&gt; · 子資料夾 skills/pdf · main → 1a2b3c4d') && h.includes('3 個(含腳本 1 個,AIB 不執行)') && h.includes('5e6f7a8b') && /本機改過/.test(h) && h.includes('allowed-tools') && /隱形字元/.test(h) && h.includes('尾碼 -2'), 'reason: ic_measured_block ' + h);
+  ok(/作者沒寫/.test(c.icHtml({ name: 'n' })) && c.icHtml(null) === '', 'reason: ic_empty_card');
+  // Skill 列接卡:標題換成卡上的、詳情鈕、版本鈕看 act
+  c.S.sk = { list: [{ name: 'pdf-tool', kind: 'linked', enabled_for: ['claude'], description: 'd', card }, { name: 'old', kind: 'linked', enabled_for: ['claude'], description: 'plain' }], state: 'ok' };
+  h = c.skillHtml();
+  ok(h.includes('<span class="hn"><span class="ict">&lt;b&gt;PDF 工具') && h.includes('<span class="hn">old<i class="aw">plain</i></span>') && /data-skinfo="pdf-tool"/.test(h) && !/data-skinfo="old"/.test(h), 'reason: ic_skill_row ' + h);
+  ok(/data-skver="pdf-tool"/.test(h) && /data-skver="old"/.test(h), 'reason: skv_button_missing');
+  c.acts = ALL.filter((t) => t !== 'skill_versions'); ok(!/data-skver/.test(c.skillHtml()), 'reason: skv_button_without_act'); c.acts = ALL.slice();
+  c.S.skInfo = 'pdf-tool'; ok(/<div class="skinfo"><div class="icard">/.test(c.skillHtml()), 'reason: ic_info_not_opened'); c.S.skInfo = '';
+  lateChecks.push((async () => {
+  // 版本清單
+  const T0 = Date.UTC(2026, 10, 28, 1, 5) / 1000; // 台北 09:05
+  const vers = (k) => Array.from({ length: k }, (_, i) => ({ v: k - i, author_version: i === 0 ? '1.2' : null, at: T0 - i * 3600, source: i === 1 ? { type: 'git', sha8: 'aaaa1111' } : i === 2 ? { type: 'revert', from_v: 3 } : { type: 'paste' }, hash8: 'h' + (k - i), add: 3, del: 1, current: i === 0 }));
+  c.reply.skill_versions = { max: 10, versions: vers(4).concat([{ v: 'x' }, null]) };
+  await c.skvLoad('pdf-tool'); ok(calls.at(-1)[0] === 'skill_versions' && calls.at(-1)[1].name === 'pdf-tool' && c.S.skv.list.length === 4, 'reason: skv_load');
+  h = c.skvHtml('pdf-tool');
+  ok(h.includes('4 / 10 版') && !/會刪掉/.test(h) && /<span class="skvv">v4 · 1\.2 · 現用<\/span><span class="hv">2026\/11\/28 09:05 · 自己貼上 · \+3 −1 · h4<\/span>/.test(h), 'reason: skv_row_words ' + h);
+  ok(h.includes('git aaaa1111') && h.includes('回退自 v3') && !/data-skvback="4"/.test(h) && !/data-skvdel="4"/.test(h) && /data-skvback="3"/.test(h) && /data-skvdel="3"/.test(h) && /data-skvsee="4"/.test(h) && /data-skvdiff="3"/.test(h) && !/data-skvdiff="4"/.test(h), 'reason: skv_current_buttons ' + h);
+  c.acts = ALL.filter((t) => t !== 'skill_version_revert' && t !== 'skill_version_delete' && t !== 'skill_version_read'); h = c.skvHtml('pdf-tool'); ok(!/data-skvback|data-skvdel|data-skvsee/.test(h), 'reason: skv_buttons_without_act'); c.acts = ALL.slice();
+  ok(c.skvHtml('other') === '', 'reason: skv_other_skill_list');
+  c.reply.skill_versions = { max: 10, versions: vers(10) }; await c.skvLoad('pdf-tool'); h = c.skvHtml('pdf-tool');
+  ok(h.includes('10 / 10 版;再存、更新或回退一次,最舊的 v1 會刪掉,不能救回'), 'reason: skv_ten_not_warned ' + h);
+  // 刪版:頁面內再按一次;回退 / 刪版走驗證,卡上帶從哪版到哪版 + 雜湊
+  { const keep = c.S.skv.list; c.S.skv.list = vers(10).map((x) => Object.assign({}, x, { current: x.v === 1 })); ok(/最舊的 v2 會刪掉/.test(c.skvHtml('pdf-tool')), 'reason: skv_drop_would_be_current'); c.S.skv.list = keep; }
+  c.S.skv.del = 3; h = c.skvHtml('pdf-tool'); ok(/刪掉 v3\?不能救回/.test(h) && /data-skvdelok="3"/.test(h), 'reason: skv_delete_two_step');
+  c.fres = { done: true, dropped_v: 1 };
+  await c.skvWrite('skill_version_revert', 'pdf-tool', 3, '已回退到 v3');
+  let f = calls.find((x) => x[0] === 'finger:skill_version_revert');
+  ok(f && f[1].name === 'pdf-tool' && f[1].v === 3 && f[2].from === 10 && f[2].hash8 === 'h3' && f[2].drop === 1 && /最舊的 v1 已刪掉/.test(c.S.sk.msg) && c.S.skvPend === null, 'reason: skv_revert ' + JSON.stringify(f) + c.S.sk.msg);
+  c.fres = null; c.reply.skill_versions = { max: 10, versions: vers(4) }; await c.skvLoad('pdf-tool');
+  await c.skvWrite('skill_version_delete', 'pdf-tool', 2, '已刪掉 v2'); f = calls.filter((x) => x[0] === 'finger:skill_version_delete').at(-1);
+  ok(f && f[1].v === 2 && f[2].drop === 0 && f[2].hash8 === 'h2', 'reason: skv_delete ' + JSON.stringify(f));
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  ok(Array.isArray(c.S.skv.list) && c.S.skv.list.length === 4, 'reason: skv_reload_after_write');
+  const n0 = calls.length; await c.skvWrite('skill_version_delete', 'pdf-tool', 99, 'x'); ok(calls.length === n0, 'reason: skv_write_unknown_version');
+  c.fail = Object.assign(new Error('x'), { body: { reason: 'current_kept' } }); c.failOn = 'finger'; await c.skvWrite('skill_version_delete', 'pdf-tool', 3, 'x'); ok(c.S.sk.msg === '現用版不能刪,先回退到別版', 'reason: skv_err_words ' + c.S.sk.msg); c.fail = null;
+  // 看內容 / 比對:純文字、隱形字元標出來、差異 + / −
+  c.reply.skill_version_read = (q) => ({ v: q.v, text: q.v === 4 ? 'a\nb\nnew<x>' : 'a‮b\nb\nold' });
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); // 寫完會自己重讀版本清單,等它讀完
+  await c.skvSee('pdf-tool', 2, false); h = c.skvHtml('pdf-tool');
+  ok(h.includes('<pre class="skvpre">a<mark class="skinv">[U+202E]</mark>b\nb\nold</pre>') && /v2 的內容/.test(h), 'reason: skv_view ' + h);
+  await c.skvSee('pdf-tool', 2, true); h = c.skvHtml('pdf-tool');
+  ok(h.includes('<span class="skdd">- a<mark class="skinv">[U+202E]</mark>b</span>') && h.includes('<span class="skda">+ new&lt;x&gt;</span>') && !h.includes('<span class="skd">b') && /v2 → 現用 v4/.test(h), 'reason: skv_diff ' + h);
+  ok(JSON.stringify(c.skvDiff('x\ny', 'x\ny')) === '[]' && /太長/.test(c.skvDiff('a\n'.repeat(3000), 'b\n'.repeat(3000))[0][1]), 'reason: skv_diff_edges');
+  // 從 git 讀入:沒 act 不掛;網址檢查;預覽純文字;加入走驗證只帶 preview_id
+  const box = { innerHTML: '' }, form = { insertAdjacentHTML: (w, x) => { form.ins = x; } }, dlg = { dataset: {}, open: true, close() { dlg.open = false; }, addEventListener(k, fn) { dlg.l = fn; }, querySelector: (s) => (s === '.skform' ? form : s === '[data-skgbox]' ? box : /data-skgf="url"/.test(s) ? dlg.u : /data-skgf="sub"/.test(s) ? dlg.s : null), u: { value: '' }, s: { value: '' } };
+  c.dlg = dlg; c.acts = ALL.filter((t) => t !== 'skill_git_preview'); c.skgMount(dlg); ok(!form.ins && !dlg.l, 'reason: skg_shown_without_act');
+  c.acts = ALL.slice(); c.skgMount(dlg); ok(form.ins === '<div data-skgbox></div>' && /從 git 讀入/.test(box.innerHTML) && /data-skggo/.test(box.innerHTML) && typeof dlg.l === 'function', 'reason: skg_not_mounted');
+  dlg.u.value = 'http://github.com/o/r'; const n1 = calls.length; await c.skgGo(); ok(calls.length === n1 && /https:\/\//.test(box.innerHTML), 'reason: skg_http_sent');
+  dlg.u.value = 'https://github.com/o/r'; dlg.s.value = 'a/../b'; await c.skgGo(); ok(calls.length === n1 && /不能有 \.\./.test(box.innerHTML), 'reason: skg_dotdot_sent');
+  c.reply.skill_git_preview = { preview_id: 'pv_1', card, files: [{ path: 'SKILL.md', lines: 20 }, { path: 'scripts/<run>.sh', lines: 4, script: true }], skipped: [{ path: 'evil', why: 'link' }, { path: 'z', why: 'weird' }], skill_md: '---\nname: x\n---\n<script>alert(1)</script>​' };
+  dlg.s.value = '/skills/pdf/'; await c.skgGo();
+  ok(calls.at(-1)[0] === 'skill_git_preview' && calls.at(-1)[1].url === 'https://github.com/o/r' && calls.at(-1)[1].subdir === 'skills/pdf', 'reason: skg_preview_request ' + JSON.stringify(calls.at(-1)));
+  h = box.innerHTML;
+  ok(h.includes('scripts/&lt;run&gt;.sh<span class="hv">4 行 · 腳本(不執行)') && h.includes('evil<span class="hv">略過:連結檔') && h.includes('略過:不安全') && h.includes('&lt;script&gt;alert(1)&lt;/script&gt;<mark class="skinv">[U+200B]</mark>') && !/<script>/.test(h) && /<div class="icard">/.test(h) && /data-skgadd/.test(h) && h.includes('<div class="skgt hn"><span class="ict">&lt;b&gt;PDF 工具&lt;/b&gt;'), 'reason: skg_preview_html ' + h);
+  c.S.sk = c.S.sk || {}; await c.skgAdd(); f = calls.filter((x) => x[0] === 'finger:skill_git_add').at(-1);
+  ok(f && JSON.stringify(f[1]) === '{"preview_id":"pv_1"}' && dlg.open === false && c.S.skg === null && /先停用/.test(c.S.sk.msg), 'reason: skg_add ' + JSON.stringify(f));
+  c.skgMount(dlg); dlg.u.value = 'https://github.com/o/r'; dlg.s.value = ''; c.fail = Object.assign(new Error('x'), { body: { reason: 'url_private' } }); c.failOn = 'skill_git_preview'; await c.skgGo(); c.fail = null;
+  ok(/指到本機或內網/.test(box.innerHTML) && !calls.at(-1)[1].subdir, 'reason: skg_err_words');
+  // 存檔驗證卡:已滿 10 版要講最舊那版會刪(卡片當程式跑)
+  { const i0 = ws.indexOf('  const FP_WHAT = {'), i1 = ws.indexOf('  // 8b09a REVIEW-fpcard N1', i0); const fx = { S: { skPend: { op: 'edit', sha8: 'abcd1234', drop: 1 } } }; vm.createContext(fx); vm.runInContext(ws.slice(i0, i1) + '\nthis.W = FP_WHAT;', fx);
+    const r = fx.W.skill_save({ name: 'pdf-tool' }, { sha8: 'abcd1234' }); ok(JSON.stringify(r[1].at(-1)) === '["","已有 10 版:存了之後最舊的 v1 會刪掉,不能救回"]', 'reason: skv_save_card_no_drop ' + JSON.stringify(r));
+    fx.S.skPend.drop = 0; ok(!/會刪掉/.test(JSON.stringify(fx.W.skill_save({ name: 'p' }, {}))), 'reason: skv_save_card_drop_when_not_full');
+    const rv = fx.W.skill_version_revert({ name: 'p', v: 3 }); fx.S.skvPend = { from: 9, hash8: 'h3', drop: 2 }; const rv2 = JSON.stringify(fx.W.skill_version_revert({ name: 'p', v: 3 }));
+    ok(rv[0] === '技能 p 回退到 v3' && rv2.includes('"v9(現用)"') && rv2.includes('v3(內容雜湊前 8 h3)') && rv2.includes('最舊的 v2 會刪掉'), 'reason: skv_revert_card ' + rv2);
+    ok(/只刪這一版,不能救回/.test(JSON.stringify(fx.W.skill_version_delete({ name: 'p', v: 3 }))) && JSON.stringify(fx.W.skill_version_delete({ name: 'p', v: 3 })).includes('h3'), 'reason: skv_delete_card'); }
+  // 存檔前:改寫時順便讀版本,滿了就把要刪的那版帶給驗證卡
+  ok(ws.includes("if (dv) S.skPend.drop = Number(dv.v); }") && ws.includes("else if (hasAct('skill_versions') === true && !(S.skv && S.skv.name === o.name)) skvLoad(o.name);"), 'reason: skv_save_drop_wiring');
+  // 接線 + CSS
+  ok(ws.includes("    if (isNew) skgMount(d);") && ws.includes("{ const b = x.closest('[data-skvdelok]'); if (b && S.skv) {") && ws.includes("const more = (S.skInfo === n && icObj(x.card)"), 'reason: ic_wiring');
+  const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+  ok(/\.icard\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(240px,1fr\)\)/.test(css) && /\.hn \.ictag,\.hn \.icfrom\{display:inline-block/.test(css) && /\.skvpre\{white-space:pre-wrap/.test(css) && /\.skinv\{/.test(css), 'reason: ic_css_missing');
+  })());
 }
 // 多帳號接力頁面(Andy 11-27 23:4x;DESIGN-multi-account-plugin-ebab8-1127 r1 + 3e53b PRE-READ;形狀 IFACE-acctrelay-page-fc7f9-1127):
 // 每顆鈕看各自的 act、名稱純文字、API Key 只送一次(202 後送出物件裡沒有 key)、框不留、只顯示末 4 碼、順序拖曳只改草稿、存順序 / 刪除 / 加入走本人驗證

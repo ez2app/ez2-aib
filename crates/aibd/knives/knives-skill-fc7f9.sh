@@ -12,9 +12,9 @@ kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 
 # SK1 說明當 HTML 畫(K6)
-k '<i class="aw">${esc(x.description || '\'''\'')}</i>' '<i class="aw">${x.description || '\'''\''}</i>'
+k '<i class="aw">${esc(desc || '\'''\'')}</i>`;' '<i class="aw">${desc || '\'''\''}</i>`;'  # 11-28 搬進 icHead(沒有 card 的列照舊)
 # SK2 名字當 HTML 畫
-k '<span class="hn">${esc(n)}<i class="aw">' '<span class="hn">${n}<i class="aw">'
+k 'if (!icObj(card)) return `${esc(name)}<i class="aw">' 'if (!icObj(card)) return `${name}<i class="aw">'  # 11-28 搬進 icHead
 # SK3 舊 aibd 也去呼叫 skill_list
 k 'if (hasAct('\''skill_list'\'') !== true) return tabs +' 'if (false) return tabs +'
 # SK4 沒有 skill_delete 也出刪除鈕
