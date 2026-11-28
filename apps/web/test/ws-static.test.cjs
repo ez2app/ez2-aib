@@ -2925,7 +2925,7 @@ lateChecks.push((async () => {
   }
   { // f163c r2 L1:aibd aib-cleanlog LEVELS 的 why 碼逐一都要有字;不認得寫「其他」不印碼;kind 不混進 why
     const cw = vm.createContext({}); vm.runInContext((ws.match(/  const CLEAN_WHY = \{[\s\S]*?\};\n/) || [''])[0] + (ws.match(/  const clWhy = [^\n]*\n/) || [''])[0] + 'this.W = CLEAN_WHY; this.f = clWhy;', cw);
-    const LV = ['build_cache', 'green_done', 'emergency', 'node_modules', 'test_browser_profile', 'xcode_cache', 'old_bundle', 'container_image', 'snapshot', 'old_evidence', 'unmerged_tree', 'backup', 'vm_image', 'video', 'browser_data', 'device_backup', 'trash_emptied', 'trash_seven_days', 'merged_tree'];
+    const LV = ['build_cache', 'green_done', 'emergency', 'node_modules', 'test_browser_profile', 'xcode_cache', 'old_bundle', 'container_image', 'snapshot', 'old_evidence', 'unmerged_tree', 'backup', 'vm_image', 'video', 'browser_data', 'device_backup', 'trash_emptied', 'trash_seven_days', 'merged_tree', 'idle_2h', 'red_48h']; // f163c r3 L1:aib-cleanlog LEVELS 26 碼(LEVELS 在 6770f 分支，這裡照抄)
     const miss = LV.filter((k) => !cw.W[k] || /[a-z]_[a-z]/.test(cw.W[k]));
     ok(!miss.length && cw.f('zz_new') === '其他' && cw.f('') === '' && !('receipt_tree' in cw.W) && !('target' in cw.W) && !('red_receipt' in cw.W), 'reason: cl_why_codes_untranslated ' + miss.join(','));
   }

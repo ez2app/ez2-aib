@@ -2302,7 +2302,7 @@
   const PLG_PERM = { 'processes.priority': '調整 AIB 行程優先級', 'files.delete.listed': '清理表內指定快取檔', 'seats.close.idle': '收起閒置 AI 席位' };
   // why = 為什麼是候選(6770f aib-cleanlog LEVELS 封閉碼;receipt_tree / target / red_receipt 是 kind 不是 why);不認得的寫「其他」,不印碼
   const CLEAN_WHY = { old_version: '舊版本夾', old_release: 'AIB 舊版殘留', download_cache: '下載快取', app_cache: '應用程式快取', log: '紀錄檔', merged_tree: '已合併的工作樹',
-    build_cache: '編譯快取', green_done: '收據綠、跑完的樹', emergency: '緊急清理', node_modules: '套件夾(npm 套件)', test_browser_profile: '測試用瀏覽器資料', xcode_cache: 'Xcode 快取', old_bundle: '舊的交件包', container_image: '容器映像', snapshot: '系統快照', old_evidence: '舊的證據檔', unmerged_tree: '還沒合的工作樹', backup: '備份', vm_image: '虛擬機映像', video: '影片', browser_data: '瀏覽器資料', device_backup: '手機 / 裝置備份', trash_emptied: '垃圾桶清空', trash_seven_days: '垃圾桶滿 7 天' };
+    build_cache: '編譯快取', green_done: '收據綠、跑完的樹', emergency: '緊急清理', node_modules: '套件夾(npm 套件)', test_browser_profile: '測試用瀏覽器資料', xcode_cache: 'Xcode 快取', old_bundle: '舊的交件包', container_image: '容器映像', snapshot: '系統快照', old_evidence: '舊的證據檔', unmerged_tree: '還沒合的工作樹', backup: '備份', vm_image: '虛擬機映像', video: '影片', browser_data: '瀏覽器資料', device_backup: '手機 / 裝置備份', trash_emptied: '垃圾桶清空', trash_seven_days: '垃圾桶滿 7 天', idle_2h: '閒置超過 2 小時', red_48h: '紅收據留滿 48 小時' };
   const clWhy = (w) => (w ? CLEAN_WHY[w] || '其他' : '');
   // 刪了會怎樣(6770f if_deleted 封閉碼)
   const CL_IFDEL = { next_build_slower: '下次編譯會比較慢', app_rebuilds_cache: 'App 會自己重建快取', downloaded_again: '下次要用時重新下載', log_gone: '舊紀錄就看不到了', no_rollback_to_it: '不能再退回這一版', old_version_gone: '舊版本就沒了', unknown: '不確定' };

@@ -137,3 +137,5 @@ k '(f.kind === '\''node'\'' && !!f.install && f.install !== '\''elsewhere'\'')' 
 k '&& f.install !== '\''elsewhere'\''));' '));'
 # AGY1 登入卡沒有 Antigravity 名
 k 'const RELOG_NAME = { claude: '\''Claude'\'', codex: '\''Codex'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'', agy: '\''Antigravity'\'' };' 'const RELOG_NAME = { claude: '\''Claude'\'', codex: '\''Codex'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' };'
+# CLW4 閒置 / 紅收據 48 小時碼沒翻
+k ', idle_2h: '\''閒置超過 2 小時'\'', red_48h: '\''紅收據留滿 48 小時'\'' };' ' };'
