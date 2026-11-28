@@ -6283,7 +6283,7 @@
       if (b0.repo) { mb.repo = b0.repo; if (b0.base) mb.base = b0.base; }
       try {
         const r = await fingerAct('seat_open', mb, () => { if (S.add === A) { A.msg = FP_SEE; render(); } }); // 08de5 A11
-        const st = r.seat || {}, se = r.session || {}; g.nm = '@' + (st.display || st.name || st.code || String(st.seat_id || '').replace(/^seat_/, '').slice(0, 5) || g.nm); g.ok = !(r.session_error && typeof r.session_error === 'object'); g.why = g.ok ? (se.state === 'pending' ? '排隊中' : '') : openWhy(r.session_error.why);
+        const st = r.seat || {}, se = r.session || {}; g.nm = '@' + (st.display || st.name || st.code || String(st.seat_id || '').replace(/^seat_/, '').slice(0, 5) || g.nm); g.ok = !(r.session_error && typeof r.session_error === 'object'); g.why = g.ok ? (se.state === 'pending' ? '排隊中' : '') : openWhy(r.session_error.why, r.session_error.message);
       } catch (e) { g.ok = false; g.why = mb.repo ? repoWhy(e) : addErr(e); K[u] = idem(); }
       g.run = false; A.msg = ''; render();
     }
@@ -7734,9 +7734,11 @@
     grok_compat_env: 'Grok 席要關掉別家設定的開關沒設齊(AIB 的問題),請聯絡我們', // 08de5 0c7fa17e89
     grok_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們', copilot_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們', agy_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們',
     copilot_mcp: '讀不到這台 Copilot 的工具伺服器清單;重開一次,還不行請聯絡我們', copilot_hooks: '這台的 Copilot 有 hooks;重開一次,還不行請聯絡我們', copilot_home: 'Copilot 席自己的家目錄不對;重開一次,還不行請聯絡我們', copilot_pin: 'Copilot 的釘版副本不對;重開一次,還不行請聯絡我們',
-    agy_hooks: '這台的 Antigravity 有你自己的 hooks;先在 Antigravity 自己的設定關掉', agy_mcp: '這台的 Antigravity 有你自己的 MCP;先在 Antigravity 自己的設定關掉', agy_plugins: '這台的 Antigravity 有你自己的 plugins;先在 Antigravity 自己的設定關掉',
+    agy_hooks: '這台的 Antigravity 有你自己的 hooks;先在 Antigravity 自己的設定關掉', agy_mcp: '這台的 Antigravity 有你自己的 MCP;先在 Antigravity 自己的設定關掉', agy_plugins: '這台的 Antigravity 有你自己的外掛;到 Antigravity 的設定頁關掉這些外掛',
   };
-  function openWhy(w) { const r = typeof w === 'string' ? w.trim() : ''; if (r && Object.prototype.hasOwnProperty.call(OPEN_WHY, r)) return OPEN_WHY[r]; return /^[a-z0-9_]{1,48}$/.test(r) ? '開不起來(' + r + ')' : '開不起來'; }
+  // 08de5 8dd67724f9:agy_plugins 的 message 帶「own: 名字, 名字;」(aibd 已白名單);頁面再驗一次、最多 8 個;重開回應沒有 message ⇒ 只有白話
+  function agyPlugNames(m) { const x = typeof m === 'string' ? /own: ([^;]{1,600});/.exec(m) : null; return x ? x[1].split(', ').filter((n) => /^[A-Za-z0-9._-]{1,64}$/.test(n)).slice(0, 8) : []; }
+  function openWhy(w, msg) { const r = typeof w === 'string' ? w.trim() : ''; if (r === 'agy_plugins') { const N = agyPlugNames(msg); if (N.length) return '這台的 Antigravity 會載入你自己的外掛:' + N.join('、') + ';到 Antigravity 的設定頁關掉這些外掛'; } if (r && Object.prototype.hasOwnProperty.call(OPEN_WHY, r)) return OPEN_WHY[r]; return /^[a-z0-9_]{1,48}$/.test(r) ? '開不起來(' + r + ')' : '開不起來'; }
   const RESET_PAGE = { claude: ['claude.ai', '/settings/usage'], codex: ['chatgpt.com', '/codex/settings/usage'], copilot: ['github.com', '/settings/copilot'], grok: ['grok.com', '/dashboard/billing'] }; // ebab8 05:14:四個網址 Andy 各點過「正確,繼續」
   const RESET_HOST = { claude: 'claude.ai', codex: 'chatgpt.com', copilot: 'github.com', grok: 'grok.com' };
   function resetHref(k) {
@@ -9406,7 +9408,7 @@
       // 0eed7:提示寫名字(aibd 的 display / name),沒有才寫短碼
       const nm = seat.display || seat.name || seat.code || String(seat.seat_id || '').replace(/^seat_/, '').slice(0, 5) || '新席';
       const ss = r.session || {}, sq = ss.state === 'pending' ? (ss.queue || {}) : null;
-      if (r.session_error && typeof r.session_error === 'object') note += ';席建好了但程式沒開起來:' + openWhy(r.session_error.why); // 08de5 IFACE-open-refused-why 一
+      if (r.session_error && typeof r.session_error === 'object') note += ';席建好了但程式沒開起來:' + openWhy(r.session_error.why, r.session_error.message); // 08de5 IFACE-open-refused-why 一
       if (sq && Number(sq.slots) > 0) S.maxRun = Number(sq.slots);
       if (sq) note += ';它在排隊:同時最多 ' + (Number(sq.slots) || S.maxRun || '幾') + ' 席在跑、都在用' + (sq.position ? ',排第 ' + sq.position + ' 位' : '') + ',停掉一席它就開始';
       let hoNote = '';

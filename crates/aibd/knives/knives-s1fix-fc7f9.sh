@@ -120,7 +120,7 @@ k 'safe: { chat: 1, persona: '\''p'\'', net: '\''n'\'' }' 'safe: { chat: 1, pers
 # PGSF57
 k 'const r = await fingerAct('\''seat_open'\'', mb, () =>' 'const r = await act('\''seat_open'\'', mb, () =>'
 # PGSF58
-k 'g.why = g.ok ? (se.state === '\''pending'\'' ? '\''排隊中'\'' : '\'''\'') : openWhy(r.session_error.why);' 'g.why = g.ok ? '\'''\'' : openWhy(r.session_error.why);'
+k 'g.why = g.ok ? (se.state === '\''pending'\'' ? '\''排隊中'\'' : '\'''\'') : openWhy(r.session_error.why, r.session_error.message);' 'g.why = g.ok ? '\'''\'' : openWhy(r.session_error.why, r.session_error.message);'
 # PGSF59
 k 'if (how === '\''go'\'') { A.chat.push({ who: '\''ai'\'', t: CH_GO_NO }); A.chEnd = true; return; }' 'if (how === '\''go'\'') { A.chat.push({ who: '\''ai'\'', t: CH_GO_NO }); A.chEnd = true; }'
 # PGSF60

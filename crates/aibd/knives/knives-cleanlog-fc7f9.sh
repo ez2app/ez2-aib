@@ -788,7 +788,7 @@ k 'if (r && Object.prototype.hasOwnProperty.call(OPEN_WHY, r)) return OPEN_WHY[r
 # OW5 重開表外不走 openWhy(08de5 IFACE-open-refused-why 11-29)
 k 'W[r] : r ? openWhy(r) : '\''接回條件不合'\''; };' 'W[r] : r ? r : '\''接回條件不合'\''; };'
 # OW6 開席沒讀 session_error(08de5 IFACE-open-refused-why 11-29)
-k 'note += '\'';席建好了但程式沒開起來:'\'' + openWhy(r.session_error.why);' 'note += '\'''\'';'
+k 'note += '\'';席建好了但程式沒開起來:'\'' + openWhy(r.session_error.why, r.session_error.message);' 'note += '\'''\'';'
 # OW7 搭檔沒讀 session_error(08de5 IFACE-open-refused-why 11-29)
 k 'g.ok = !(r.session_error && typeof r.session_error === '\''object'\'');' 'g.ok = true;'
 # OW8 換舊筆鍵丟掉(08de5 IFACE-open-refused-why 11-29)
@@ -835,6 +835,14 @@ k 'col_l: '\''功能'\'', func: '\''模組'\'',' 'col_l: '\''左欄'\'', func: '
 k 'col_l: '\''功能'\'', func: '\''模組'\'',' 'col_l: '\''功能'\'', func: '\''功能'\'','
 # COL4 英文模組字缺(Andy 11-29 05:39 / 05:41)
 k 'col_l: '\''Features'\'', func: '\''Modules'\'',' 'col_l: '\''Features'\'', func: '\''Features'\'','
+# OW16 agy 外掛名字沒列(08de5 8dd67724f9 11-29)
+k 'if (r === '\''agy_plugins'\'') { const N = agyPlugNames(msg); if (N.length)' 'if (r === '\''agy_plugins'\'') { const N = []; if (N.length)'
+# OW17 外掛名字不驗白名單(08de5 8dd67724f9 11-29)
+k '.filter((n) => /^[A-Za-z0-9._-]{1,64}$/.test(n)).slice(0, 8)' '.slice(0, 8)'
+# OW18 外掛名字不限 8 個(08de5 8dd67724f9 11-29)
+k '.test(n)).slice(0, 8) : []; }' '.test(n)) : []; }'
+# OW19 開席沒把 message 帶進去(08de5 8dd67724f9 11-29)
+k '程式沒開起來:'\'' + openWhy(r.session_error.why, r.session_error.message);' '程式沒開起來:'\'' + openWhy(r.session_error.why);'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
