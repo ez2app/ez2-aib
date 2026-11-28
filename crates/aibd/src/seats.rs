@@ -444,6 +444,9 @@ pub const VERIFY_TOOL: &str = "mcp__aibd__seat_verify";
 /// was opened bound to; aibd refuses every other mode and a seat with no brain bound.
 pub const BRAIN_TOOL: &str = "mcp__aibd__brain_note";
 
+/// host_list / host_exec (B3 slice 4): a host seat's tools on its assigned test containers.
+pub const HOST_TOOLS: [&str; 2] = ["mcp__aibd__host_list", "mcp__aibd__host_exec"];
+
 /// Whether a claude seat of `mode` is allowed [`RECEIPT_TOOL`].
 pub fn receipt_tool_for(mode: &str) -> bool {
     crate::receipt_run::mode_may_ask(Some(mode))
@@ -614,6 +617,10 @@ pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> 
     }
     if crate::brain_note::mode_may_note(Some(mode)) {
         allowed.push(BRAIN_TOOL);
+    }
+    // B3 slice 4: a host seat's two tools, and only a host seat's
+    if crate::host_exec::mode_may_exec(Some(mode)) {
+        allowed.extend(HOST_TOOLS);
     }
     if mode == "work" {
         allowed.extend(aib_seatopen::WORK_ALLOWED);
@@ -3469,6 +3476,23 @@ mod tests {
             !talk_args_with(p.to_str().unwrap(), "dgrs", true)[3].contains("brain_note"),
             "reason: dgrs_seat_gets_brain_tool"
         );
+        // B3 slice 4: the host tools are a host seat's only, and it gets no pending, receipt
+        // or brain tool
+        let h = talk_args_with(p.to_str().unwrap(), "host", true);
+        assert!(
+            h[3].ends_with(",mcp__aibd__host_list,mcp__aibd__host_exec"),
+            "reason: host_seat_lacks_host_tools {}",
+            h[3]
+        );
+        for t in ["pending_", "seat_receipt", "brain_note", "seat_verify"] {
+            assert!(!h[3].contains(t), "reason: host_seat_gets {t}");
+        }
+        for m in ["safe", "work", "dgrs"] {
+            assert!(
+                !talk_args_with(p.to_str().unwrap(), m, true)[3].contains("host_exec"),
+                "reason: {m}_seat_gets_host_exec"
+            );
+        }
         let d = talk_args_with(p.to_str().unwrap(), "dgrs", true);
         assert!(
             d[3].ends_with(",mcp__aibd__seat_receipt"),

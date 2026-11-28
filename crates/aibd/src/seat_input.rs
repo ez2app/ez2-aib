@@ -370,6 +370,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 };
                 return crate::asks::seat_act(st, &seat, body).await;
             }
+            // B3 slice 4: a host seat lists its hosts and runs a command on one; the seat is
+            // the token's, never the body's, and its mode is read from its record
+            if crate::host_exec::is_seat_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::host_exec::seat_act(st, &seat, body).await;
+            }
             // G4 (DESIGN-trusted-g1g4 §1): a trusted seat reads a PR, its checks or a run
             if crate::gh_view::is_seat_act(&body) {
                 let Some(seat) = crate::seat_token::tokens().seat(&key) else {

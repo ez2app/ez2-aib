@@ -455,6 +455,9 @@ pub fn version_body_with(
             // B3 slice 3: Windows host seats wait for W5 / W6 measured on Windows hardware
             // (ws.js hsWinWait greys the mode; pipe_modes leaves it out there too)
             "host_windows_verified": false,
+            // ebab8 / 3e53b 22:07: on Windows the mode is shown greyed, "這版 Windows 還不能(要先量
+            // W6)", never left out; "on" where it opens now
+            "host_mode": host_mode_here(),
             "routes": crate::guard::ROUTES,
             // 1a93b GAP §8: the act types a confirmed page may send (crate::seat_input::PAGE_ACTS)
             "acts": crate::seat_input::PAGE_ACTS,
@@ -1366,6 +1369,16 @@ pub fn import_at_start(db: &aib_store::WorkspaceDb, store: &aib_store::Store, da
     }
 }
 
+/// B3 slice 4: whether a host seat opens on this computer: `on`, or `not_yet_windows` until
+/// W6 is measured on Windows hardware (ssh path, the run file's ACL read by Windows OpenSSH,
+/// claude.exe with no built-in tool, the Job Object kill, the run files removed).
+pub fn host_mode_here() -> &'static str {
+    if aib_seatopen::pipe_modes("claude").contains(&"host") {
+        "on"
+    } else {
+        "not_yet_windows"
+    }
+}
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
@@ -1710,6 +1723,14 @@ mod tests {
             json!(["safe", "work", "host"])
         );
         assert_eq!(v["capabilities"]["host_windows_verified"], false);
+        assert_eq!(
+            v["capabilities"]["host_mode"],
+            if cfg!(windows) {
+                "not_yet_windows"
+            } else {
+                "on"
+            }
+        );
         // DESIGN-sandboxnet 16.2: the page's network words come from here
         assert_eq!(
             v["capabilities"]["net"],

@@ -173,3 +173,13 @@ st '        if command.len() > LOG_COMMAND_MAX {' '        if command.len() > us
 # HX11 a seat reads more than 20 runs (bites a_run_keeps_the_command_start_and_how_it_ended_only)
 st '        let n = i64::try_from(limit.clamp(1, LOG_LIST_MAX)).unwrap_or(1);' '        let n = i64::try_from(limit.max(1)).unwrap_or(1);' \
   a_run_keeps_the_command_start_and_how_it_ended_only
+# ---- B3 slice 4 part 3: the seat act and the tools ----
+# HX12 every seat gets the host tools (bites a_seat_gets_aibds_one_server_and_its_two_tools_only)
+se '    if crate::host_exec::mode_may_exec(Some(mode)) {' '    if !mode.is_empty() {' \
+  a_seat_gets_aibds_one_server_and_its_two_tools_only
+# HX13 a seat of any mode runs host commands (bites the_body_is_host_command_and_time_only_for_a_host_seat)
+hx '    mode == Some("host")' '    mode.is_some()' \
+  the_body_is_host_command_and_time_only_for_a_host_seat
+# HX14 the body may name another seat (bites the_body_is_host_command_and_time_only_for_a_host_seat)
+hx '        .all(|k| matches!(k.as_str(), "type" | "host" | "command" | "timeout_s"))' '        .all(|k| !k.is_empty())' \
+  the_body_is_host_command_and_time_only_for_a_host_seat

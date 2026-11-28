@@ -1408,6 +1408,25 @@ fn mcp_tools() -> Value {
                 "additionalProperties": false,
             },
         },
+        {
+            "name": "host_list",
+            "description": "List the test containers assigned to you (管理主機 seats only): name, address:port, user. Only these can be run on.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+        },
+        {
+            "name": "host_exec",
+            "description": "Run one shell command on a test container assigned to you (管理主機 seats only), by its name from host_list. Returns rc, stdout and stderr (each at most 256 KB, the rest counted in truncated_bytes). Stopped at timeout_s (default 120, at most 600) or when the owner takes the container back. aibd keeps the command's first 2 KB, never the output.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "host": {"type": "string"},
+                    "command": {"type": "string", "description": "at most 8 KB"},
+                    "timeout_s": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                "required": ["host", "command"],
+                "additionalProperties": false,
+            },
+        },
     ])
 }
 
@@ -1772,6 +1791,43 @@ fn brain_note(c: &Client, args: &Value) -> Result<String, String> {
     ))
 }
 
+/// `host_list`: one line a container.
+fn host_list(c: &Client) -> Result<String, String> {
+    let r = c.request(
+        "POST",
+        "/api/v1/act",
+        Some(json!({"type": aibd::host_exec::LIST})),
+    )?;
+    let rows = r["hosts"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if rows.is_empty() {
+        return Ok("沒有指派給你的測試容器".to_owned());
+    }
+    Ok(rows
+        .iter()
+        .map(|h| {
+            format!(
+                "{} {} {}",
+                h["name"].as_str().unwrap_or("?"),
+                h["addr"].as_str().unwrap_or("?"),
+                h["user"].as_str().unwrap_or("?")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+/// `host_exec`: the run's answer as aibd gave it (JSON text: rc, stdout, stderr, ...).
+fn host_exec(c: &Client, args: &Value) -> Result<String, String> {
+    let host = args["host"].as_str().ok_or("host_exec needs host")?;
+    let command = args["command"].as_str().ok_or("host_exec needs command")?;
+    let mut body = json!({"type": aibd::host_exec::EXEC, "host": host, "command": command});
+    if let Some(t) = args["timeout_s"].as_u64() {
+        body["timeout_s"] = json!(t);
+    }
+    let r = c.request("POST", "/api/v1/act", Some(body))?;
+    Ok(r.to_string())
+}
+
 fn seat_handoff(c: &Client, args: &Value) -> Result<String, String> {
     let path = args["path"].as_str().ok_or("seat_handoff needs path")?;
     let mut body = json!({"type": aibd::seat_now::HANDOFF, "path": path});
@@ -2057,6 +2113,8 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
                 Some("pending_read") => pending_read(c, args),
                 Some("pending_write") => pending_write(c, args),
                 Some("brain_note") => brain_note(c, args),
+                Some("host_list") => host_list(c),
+                Some("host_exec") => host_exec(c, args),
                 Some("dm_waiting") => dm_act(c, json!({"type": "dm_waiting"})),
                 Some("dm_show") => dm_act(c, json!({"type": "dm_show", "id": args["id"]})),
                 Some("dm_done") => dm_done(c, args),

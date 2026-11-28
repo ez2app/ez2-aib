@@ -354,6 +354,103 @@ pub fn list(db: &aib_store::MessageDb, seat_id: &str) -> Result<Value, &'static 
     Ok(json!({"hosts": out}))
 }
 
+/// The seat act types (seat token only; never a page).
+pub const EXEC: &str = "host_exec";
+pub const LIST: &str = "host_list";
+
+pub fn is_seat_act(body: &Value) -> bool {
+    matches!(body.get("type").and_then(Value::as_str), Some(EXEC | LIST))
+}
+
+/// A `host_exec` body: `{type, host, command, timeout_s?}` and nothing else.
+pub fn parse(body: &Value) -> Result<(String, String, Option<u64>), &'static str> {
+    let o = body.as_object().ok_or("invalid_request")?;
+    if !o
+        .keys()
+        .all(|k| matches!(k.as_str(), "type" | "host" | "command" | "timeout_s"))
+    {
+        return Err("unknown_field");
+    }
+    let host = o.get("host").and_then(Value::as_str).ok_or("host")?;
+    let command = o.get("command").and_then(Value::as_str).ok_or("command")?;
+    let timeout = match o.get("timeout_s") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_u64().ok_or("timeout")?),
+    };
+    Ok((host.to_owned(), command.to_owned(), timeout))
+}
+
+/// Whether a seat opened in `mode` has the host tools: a host seat only.
+pub fn mode_may_exec(mode: Option<&str>) -> bool {
+    mode == Some("host")
+}
+
+fn refuse(status: axum::http::StatusCode, code: &str) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    (
+        status,
+        axum::Json(
+            json!({ "code": code, "message": code, "request_id": crate::guard::request_id() }),
+        ),
+    )
+        .into_response()
+}
+
+/// The seat act: the seat is the token's (never the body's) and must be a host seat.
+pub async fn seat_act(
+    st: crate::api::AppState,
+    seat_id: &str,
+    body: Value,
+) -> axum::response::Response {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    let (store, sid) = (st.store.clone(), seat_id.to_owned());
+    let meta = tokio::task::spawn_blocking(move || store.seat_meta(&sid).ok().flatten())
+        .await
+        .ok()
+        .flatten();
+    let Some(meta) = meta else {
+        return refuse(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    if !mode_may_exec(meta.mode.as_deref()) {
+        return refuse(StatusCode::FORBIDDEN, "host_mode_only");
+    }
+    let db = st.messages.clone();
+    let sid = seat_id.to_owned();
+    if body.get("type").and_then(Value::as_str) == Some(LIST) {
+        return match tokio::task::spawn_blocking(move || list(&db, &sid)).await {
+            Ok(Ok(v)) => axum::Json(v).into_response(),
+            _ => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+        };
+    }
+    let (host, command, timeout) = match parse(&body) {
+        Ok(p) => p,
+        Err(c) => return refuse(StatusCode::BAD_REQUEST, c),
+    };
+    let data = crate::registry::data_of(&st);
+    let done = tokio::task::spawn_blocking(move || {
+        let ssh = crate::host_ssh::system_ssh()?;
+        let own = crate::host_addr::own_addresses()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+        let env = Env {
+            data: &data,
+            ssh: &ssh,
+            own: &own,
+            now,
+        };
+        exec(&db, &env, &sid, &host, &command, timeout)
+    })
+    .await;
+    match done {
+        Ok(Ok(v)) => axum::Json(v).into_response(),
+        Ok(Err(c)) if c == UNKNOWN => refuse(StatusCode::NOT_FOUND, c),
+        Ok(Err(c)) => refuse(StatusCode::BAD_REQUEST, c),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
@@ -383,6 +480,32 @@ mod tests {
             added_by: "page:00".into(),
             via: None,
             hop_user: None,
+        }
+    }
+
+    /// The body takes host, command and timeout_s only; the tools are a host seat's only.
+    #[test]
+    fn the_body_is_host_command_and_time_only_for_a_host_seat() {
+        let ok = json!({"type": EXEC, "host": "box", "command": "uptime", "timeout_s": 30});
+        assert_eq!(
+            parse(&ok).unwrap(),
+            ("box".into(), "uptime".into(), Some(30))
+        );
+        assert_eq!(
+            parse(&json!({"type": EXEC, "host": "box", "command": "x", "seat": "other"}))
+                .unwrap_err(),
+            "unknown_field",
+            "reason: seat_from_the_body"
+        );
+        assert_eq!(
+            parse(&json!({"type": EXEC, "host": "box", "command": "x", "timeout_s": -1}))
+                .unwrap_err(),
+            "timeout"
+        );
+        assert!(is_seat_act(&json!({"type": LIST})) && !is_seat_act(&json!({"type": "seat_send"})));
+        assert!(mode_may_exec(Some("host")));
+        for m in [Some("dgrs"), Some("work"), Some("safe"), None] {
+            assert!(!mode_may_exec(m), "reason: host_tools_for {m:?}");
         }
     }
 
