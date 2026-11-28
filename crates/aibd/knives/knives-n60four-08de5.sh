@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# N4GK1–3, N4TD1–4, N4CX1–5, N4SW1–6, N4WY1–3, N4RC1–3, N4MS1–2, N4GE1–5, N4AP1–2, N4GD1–5, N4MN1–5, N4CM1–2 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
+# N4GK1–3, N4TD1–4, N4CX1–5, N4SW1–6, N4WY1–3, N4RC1–3, N4MS1–2, N4GE1–5, N4AP1–2, N4GD1–5, N4MN1–7, N4CM1–2 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
 # grok's installer links `grok` to is still grok (its checks run, one program a turn), a listed
 # brand whose real file is not known as that brand starts nothing; a turn's result with no time
 # of its own says the turn's, never 0, and one with its own keeps it; a codex seat's answer and
@@ -209,6 +209,14 @@ mn '            while b.ids.len() > MAX_IDS {' \
 mn '        .map(Seen::checked)' \
    '        .map(|s| if s.brands.is_empty() { s.checked() } else { s }) // knife' \
    the_kept_models_are_capped_and_a_file_is_read_checked
+# N4MN6 a model's name an open would refuse is offered in the picker
+mn '            if !aib_seatopen::model_shape(id) || models.iter().any(|m| m["id"] == id.as_str()) {' \
+   '            if models.iter().any(|m| m["id"] == id.as_str()) { // knife' \
+   what_seats_said_they_run_is_kept_by_brand_and_by_the_name_they_were_opened_as
+# N4MN7 a file's entry with any text for its time is read
+mn '                    .filter(|(i, at)| plain(i) && time_shape(at))' \
+   '                    .filter(|(i, at)| plain(i) && (time_shape(at) || true)) // knife' \
+   the_kept_models_are_capped_and_a_file_is_read_checked
 cp() { python3 -I scripts/knife.py crates/aibd/src/copilot_wire.rs "$1" "$2" --expect-fail "copilot_wire::tests::$3" \
   -- cargo test -p aibd --locked --lib "copilot_wire::tests::$3"; }
 # N4CM1 the model copilot says a message came from is dropped (the seat's row shows no model)
@@ -219,4 +227,4 @@ cp '                out["message"]["model"] = json!(model);' \
 cp '                .and_then(crate::usage::model_shape)' \
    '                .map(|m| crate::usage::model_shape(m).unwrap_or(m)) // knife' \
    the_model_copilot_says_a_message_came_from_is_passed_on
-echo "KNIVES-OK n60four 45"
+echo "KNIVES-OK n60four 47"

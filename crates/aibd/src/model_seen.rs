@@ -58,6 +58,14 @@ fn plain(s: &str) -> bool {
     crate::usage::model_shape(s).is_some()
 }
 
+/// A time as aibd writes one (RFC 3339): at most 40 of digits and `- : . T Z +` (3e53b 06:00
+/// N2: a file changed by something else shows no other text as a time).
+fn time_shape(s: &str) -> bool {
+    (1..=40).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || b"-:.TZ+".contains(&b))
+}
+
 impl Seen {
     /// A seat of `brand`, opened as `opened` (when it was given a model), said it runs `id` at
     /// `at`. Whether anything changed. A brand aibd does not open, or an id (or name) that is
@@ -114,13 +122,13 @@ impl Seen {
                 opened_as: b
                     .opened_as
                     .into_iter()
-                    .filter(|(n, s)| plain(n) && plain(&s.id))
+                    .filter(|(n, s)| plain(n) && plain(&s.id) && time_shape(&s.at))
                     .take(MAX_OPENED)
                     .collect(),
                 ids: b
                     .ids
                     .into_iter()
-                    .filter(|(i, _)| plain(i))
+                    .filter(|(i, at)| plain(i) && time_shape(at))
                     .take(MAX_IDS)
                     .collect(),
             };
@@ -237,7 +245,9 @@ pub fn add_to(v: &mut Value, seen: &Seen) {
         said.sort_by(|x, y| y.1.cmp(x.1).then(x.0.cmp(y.0)));
         let mut added = false;
         for (id, at) in said {
-            if models.iter().any(|m| m["id"] == id.as_str()) {
+            // a row is one a seat can be opened with: the name must also be one the open
+            // takes (3e53b 06:00 N1: a row listed that the open refuses helps nobody)
+            if !aib_seatopen::model_shape(id) || models.iter().any(|m| m["id"] == id.as_str()) {
                 continue;
             }
             models.push(json!({"id": id, "label": id, "source": SOURCE_SEEN, "seen_at": at}));
@@ -331,6 +341,9 @@ mod tests {
             {"id": "copilot", "models_source": "default_only", "models": []},
             {"id": "codex", "models_source": "codex_cache", "models": [{"id": "gpt-6.1-sol"}]}]}});
         s.learn("codex", None, "gpt-6.2-sol", "2026-11-29T05:06:00Z");
+        // a model's name a seat said that an open would not take is kept, and not offered
+        assert!(s.learn("grok", None, "Grok 4.7 (fast)", "2026-11-29T05:07:00Z"));
+        assert!(!aib_seatopen::model_shape("Grok 4.7 (fast)"));
         add_to(&mut body, &s);
         let p = &body["capabilities"]["providers"];
         assert_eq!(
@@ -403,9 +416,9 @@ mod tests {
         }
         std::fs::write(
             &path,
-            r#"{"brands":{"claude":{"opened_as":{"opus":{"id":"<img>","at":"x"},
-                "ok":{"id":"claude-opus-5-5","at":"x"}},"ids":{"a b":"x","<x>":"y"}},
-                "other":{"ids":{"m":"x"}}},"more":1}"#,
+            r#"{"brands":{"claude":{"opened_as":{"opus":{"id":"<img>","at":"2026-11-29T05:00:00Z"},
+                "ok":{"id":"claude-opus-5-5","at":"2026-11-29T05:00:00Z"}},"ids":{"a b":"2026-11-29T05:00:00Z","<x>":"2026-11-29T05:00:00Z"}},
+                "other":{"ids":{"m":"2026-11-29T05:00:00Z"}}},"more":1}"#,
         )
         .unwrap();
         let got = load(&path);
@@ -420,6 +433,20 @@ mod tests {
             c.ids.keys().collect::<Vec<_>>(),
             ["a b"],
             "reason: odd_model_read"
+        );
+        // a time that is not a time's shape: that entry is not read
+        std::fs::write(
+            &path,
+            r#"{"brands":{"grok":{"opened_as":{"fast":{"id":"grok-4.7","at":"<b>now</b>"}},
+                "ids":{"grok-4.7":"2026-11-29T05:02:00Z","grok-4.6":"yesterday!"}}}}"#,
+        )
+        .unwrap();
+        let g = load(&path).brands["grok"].clone();
+        assert!(g.opened_as.is_empty(), "reason: odd_time_read");
+        assert_eq!(
+            g.ids.keys().collect::<Vec<_>>(),
+            ["grok-4.7"],
+            "reason: odd_time_read"
         );
         std::fs::write(&path, vec![b' '; (MAX_FILE_BYTES + 1) as usize]).unwrap();
         assert_eq!(load(&path), Seen::default(), "reason: large_file_read");
