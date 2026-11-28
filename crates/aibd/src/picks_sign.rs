@@ -211,6 +211,11 @@ mod tests {
         let a = item_seed(&s, "github:owner/repo");
         assert_eq!(a, item_seed(&s, "github:owner/repo"));
         assert_ne!(a, item_seed(&s, "github:owner/other"));
+        // two ids of the same length still give two keys (the id itself goes in, not its size)
+        assert_ne!(
+            item_seed(&s, "github:owner/aaaa"),
+            item_seed(&s, "github:owner/bbbb")
+        );
         assert_ne!(a, item_seed(&[0x12u8; 32], "github:owner/repo"));
         assert_ne!(a, s, "reason: the_secret_itself_is_the_key");
         assert_eq!(
