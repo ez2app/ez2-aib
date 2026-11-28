@@ -855,6 +855,11 @@ pub async fn archive_as(st: AppState, id: String, by: &'static str) -> Response 
             ApiError::new(ErrorCode::SeatNotFound, "no such seat").into_response()
         }
         Ok(Ok(_)) => {
+            // council seatacct D1: a seat's own account order goes with it
+            let sid = id.clone();
+            let _ =
+                tokio::task::spawn_blocking(move || crate::account_relay::forget_seat_order(&sid))
+                    .await;
             if let Some((dir, base, repo)) = tree {
                 collect_tree(&st, &id, dir, base, repo).await;
             }
@@ -1195,6 +1200,11 @@ struct RawOpen {
     handoff: Option<String>,
     #[serde(default)]
     mempack: Option<String>,
+    /// A page's `account_order` (IFACE-seat-account-order-08de5-1128 §3), checked before the
+    /// seat is made and kept with its account; never read from a body (a seat's own token
+    /// cannot give its order).
+    #[serde(skip)]
+    account_order: Option<Vec<String>>,
 }
 
 /// A refused open: `invalid_request` with a stable `reason` a screen picks its words by
@@ -1729,6 +1739,10 @@ struct PageOpen {
     /// With `tpl_uid`: the revision the page showed (another: `template_changed`).
     #[serde(default)]
     rev: Option<i64>,
+    /// The seat's own order of its family's accounts (IFACE-seat-account-order-08de5-1128 §3);
+    /// left out: the family's order.
+    #[serde(default)]
+    account_order: Option<Vec<String>>,
 }
 
 /// `POST /api/v1/act {type: "seat_open", provider, mode, persona_uid, model?, idem_key}` from a
@@ -1763,6 +1777,20 @@ pub async fn page_open(
             "idem_key must be 1-128 of A-Z a-z 0-9 - _ . :",
         )
         .into_response();
+    }
+    // a seat's own account order (IFACE-seat-account-order §3): checked before anything is
+    // made, with the same fixed reasons as seat_acct_order
+    if let Some(ids) = req.account_order.as_deref() {
+        let book = crate::plugins_page::home_now()
+            .map(|h| crate::account_relay::read_book(&h))
+            .unwrap_or_default();
+        if let Err(reason) = crate::account_relay::seat_order_check(&book, &req.provider, ids) {
+            return Refusal(
+                reason,
+                "account_order: accounts of this brand now, each once, 1 to 8 (claude, codex only); no seat was made",
+            )
+            .into_response();
+        }
     }
     // N-ws-codex-work (5d33a PREREAD-codexwork-1a40bef6 L1): refused before a tree is opened
     // (own_tree / repo register one in the person's .git/worktrees); check_open says it again
@@ -1992,6 +2020,7 @@ pub async fn page_open(
         perm,
         handoff: None,
         mempack: None,
+        account_order: req.account_order,
     };
     let raw = RawOpen {
         cwd: tree_cwd.or(raw.cwd),
@@ -2796,7 +2825,11 @@ async fn open_checked_inner(
             // Its errors said, not dropped (council seatacct A, 08de5 11-28): a book not written
             // starts nothing (the seat would run on an account no one chose); every account
             // full since the check above is said in the answer
-            match crate::account_relay::assign(&seat_id, &req.provider) {
+            match crate::account_relay::assign(
+                &seat_id,
+                &req.provider,
+                req.account_order.as_deref(),
+            ) {
                 Ok(()) => {}
                 Err(crate::account_relay::AssignError::Full(until)) => {
                     response["accounts_all_limited_until"] = serde_json::json!(until);
@@ -3596,6 +3629,7 @@ mod tests {
             perm: None,
             handoff: None,
             mempack: None,
+            account_order: None,
         }
     }
 

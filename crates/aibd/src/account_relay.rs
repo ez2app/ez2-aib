@@ -38,6 +38,11 @@ pub const LABEL: &str = "acct_label";
 pub const OP_ADD: &str = "acct.add";
 pub const OP_REMOVE: &str = "acct.remove";
 pub const OP_ORDER: &str = "acct.order";
+/// A seat's own account order (IFACE-seat-account-order-08de5-1128 r1): the built-in page of
+/// this pairing only, no fingerprint (only accounts the owner already added are put in order).
+pub const SEAT_ORDER: &str = "seat_acct_order";
+/// The families a seat may have an order of its own in (first version: claude, codex).
+pub const SEAT_ORDER_FAMILIES: [&str; 2] = ["claude", "codex"];
 
 /// Accounts of one family at most (the first one included).
 pub const PER_FAMILY_MAX: usize = 8;
@@ -170,6 +175,10 @@ pub struct Book {
     /// The first account's own name, when the owner renamed it (`acct_label`; none = 主帳號).
     #[serde(default)]
     pub first_labels: BTreeMap<String, String>,
+    /// A seat's own order of its family's accounts, as the owner listed them (none = the
+    /// family's order; read through [`Book::ordered_with`]). Cleared when the seat is archived.
+    #[serde(default)]
+    pub seat_order: BTreeMap<String, Vec<String>>,
 }
 
 impl Book {
@@ -200,6 +209,69 @@ impl Book {
             }
         }
         out
+    }
+
+    /// `family`'s accounts in the order `seat` uses: the ids the seat listed that are still
+    /// accounts of the family first (each once, in its order), then the rest in the family's
+    /// order. No seat, or none listed: [`Book::ordered`]. The one place a seat's order is read.
+    pub fn ordered_with(&self, family: &str, seat: Option<&str>) -> Vec<String> {
+        let base = self.ordered(family);
+        let Some(mine) = seat.and_then(|s| self.seat_order.get(s)) else {
+            return base;
+        };
+        let mut out: Vec<String> = Vec::with_capacity(base.len());
+        for id in mine {
+            if base.contains(id) && !out.contains(id) {
+                out.push(id.clone());
+            }
+        }
+        for id in base {
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        out
+    }
+
+    /// The account `seat` opens with: the first in [`Book::ordered_with`] not at its limit that
+    /// `usable` says can be used; else the first not at its limit; `Err(until)` when every one
+    /// is.
+    pub fn pick_for(
+        &self,
+        family: &str,
+        seat: Option<&str>,
+        now: u64,
+        usable: impl Fn(&str) -> bool,
+    ) -> Result<String, u64> {
+        let order = self.ordered_with(family, seat);
+        let free_and_usable = |id: &&String| !self.full(id, now) && usable(id.as_str());
+        if let Some(id) = order.iter().find(free_and_usable) {
+            return Ok(id.clone());
+        }
+        if let Some(id) = order.iter().find(|id| !self.full(id, now)) {
+            return Ok(id.clone());
+        }
+        Err(order
+            .iter()
+            .filter_map(|id| self.limits.get(id).map(|l| l.until))
+            .min()
+            .unwrap_or(now))
+    }
+
+    /// The account `seat` relays to from `from` (council seatacct D): the first in
+    /// [`Book::ordered_with`] that is not `from`, not at its limit and usable, so an account the
+    /// seat (or the family) put first is taken again once it frees.
+    pub fn relay_to(
+        &self,
+        family: &str,
+        seat: &str,
+        from: &str,
+        now: u64,
+        usable: impl Fn(&str) -> bool,
+    ) -> Option<String> {
+        self.ordered_with(family, Some(seat))
+            .into_iter()
+            .find(|id| id != from && !self.full(id, now) && usable(id.as_str()))
     }
 
     pub fn account(&self, id: &str) -> Option<&Account> {
@@ -251,12 +323,7 @@ impl Book {
         now: u64,
         usable: impl Fn(&str) -> bool,
     ) -> Result<String, u64> {
-        let order = self.ordered(family);
-        let free_and_usable = |id: &&String| !self.full(id, now) && usable(id.as_str());
-        if let Some(id) = order.iter().find(free_and_usable) {
-            return Ok(id.clone());
-        }
-        self.pick(family, now)
+        self.pick_for(family, None, now, usable)
     }
 
     /// [`Book::next_after`] among the accounts `usable` says can be used: a seat never relays
@@ -695,12 +762,16 @@ pub enum AssignError {
 /// At a seat's open: which account it uses (written in the book). The plugin off, or a family
 /// without accounts: the first one, as today. A book that cannot be written is an error, not the
 /// first account said as chosen (council seatacct A, 08de5 11-28).
-pub fn assign(seat_id: &str, family_name: &str) -> Result<(), AssignError> {
+pub fn assign(
+    seat_id: &str,
+    family_name: &str,
+    order: Option<&[String]>,
+) -> Result<(), AssignError> {
     let Some(home) = crate::plugins_page::home_now() else {
         return Ok(());
     };
     let on = crate::plugins_page::builtin_on(&home, PLUGIN) && family(family_name).is_some();
-    assign_in(&home, on, seat_id, family_name, now())
+    assign_in(&home, on, seat_id, family_name, order, now())
 }
 
 /// [`assign`] in `home`, the plugin `on` or not, at `t`.
@@ -709,6 +780,7 @@ fn assign_in(
     on: bool,
     seat_id: &str,
     family_name: &str,
+    order: Option<&[String]>,
     t: u64,
 ) -> Result<(), AssignError> {
     // nothing written when nothing changes: the plugin off and no book entry for this seat
@@ -720,8 +792,13 @@ fn assign_in(
         if !on {
             return Ok(());
         }
+        // the order the page opened it with (checked before the seat was made), kept first so
+        // the account below is picked by it
+        if let Some(o) = order {
+            b.seat_order.insert(seat_id.to_owned(), o.to_vec());
+        }
         let id = b
-            .pick_usable(family_name, t, |id| usable(home, id))
+            .pick_for(family_name, Some(seat_id), t, |id| usable(home, id))
             .map_err(AssignError::Full)?;
         if id != first_id(family_name) {
             b.seats.insert(seat_id.to_owned(), id);
@@ -839,7 +916,7 @@ pub fn relay_pick(home: &Path, seat: &str, family_name: &str, t: u64) -> Option<
             .get(seat)
             .cloned()
             .unwrap_or_else(|| first_id(family_name));
-        let to = b.next_after_usable(family_name, &from, t, |id| usable(home, id))?;
+        let to = b.relay_to(family_name, seat, &from, t, |id| usable(home, id))?;
         if to == first_id(family_name) {
             b.seats.remove(seat);
         } else {
@@ -1044,7 +1121,8 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
     let (queued, unclosed) = crate::seat_clear::mail_counts(&rows);
     relay_ready(
         may_relay(&book, seat_id, t),
-        book.next_after(fam.name, &from, t).is_some(),
+        book.relay_to(fam.name, seat_id, &from, t, |_| true)
+            .is_some(),
         meta.mode.as_deref() == Some("dgrs"),
         handoff.is_some(),
         queued,
@@ -1282,7 +1360,24 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
             "last_relay": book.last_relay.get(*name).cloned(),
         }));
     }
+    // each seat with an order of its own: as kept (ids no longer accounts left out) and as used
+    let mut seat_orders = serde_json::Map::new();
+    for (seat, ids) in &book.seat_order {
+        let Some(fam) = SEAT_ORDER_FAMILIES.iter().find(|f| {
+            ids.first()
+                .is_some_and(|i| i.split(':').next() == Some(**f))
+        }) else {
+            continue;
+        };
+        let all = book.ordered(fam);
+        let custom: Vec<&String> = ids.iter().filter(|i| all.contains(i)).collect();
+        seat_orders.insert(
+            seat.clone(),
+            json!({"provider": fam, "custom": custom, "order": book.ordered_with(fam, Some(seat))}),
+        );
+    }
     json!({"state": "ok", "plugin_on": on, "providers": providers,
+        "seat_orders": seat_orders,
         "terms_note": "請確認各家服務條款是否允許多帳號"})
 }
 
@@ -2090,6 +2185,169 @@ pub async fn order_act(st: AppState, body: Value, by: String) -> Response {
     )
     .await;
     Json(json!({"done": true})).into_response()
+}
+
+// ---- a seat's own account order (IFACE-seat-account-order-08de5-1128 r1) ----
+
+/// A seat's order as asked: every id an account of `family_name` now, each once, 1 to
+/// [`PER_FAMILY_MAX`]; only [`SEAT_ORDER_FAMILIES`]. The refusal's fixed reason when not.
+pub fn seat_order_check(
+    book: &Book,
+    family_name: &str,
+    ids: &[String],
+) -> Result<(), &'static str> {
+    if !SEAT_ORDER_FAMILIES.contains(&family_name) || family(family_name).is_none() {
+        return Err("not_supported");
+    }
+    if ids.is_empty() {
+        return Err("seat_order_empty");
+    }
+    if ids.len() > PER_FAMILY_MAX {
+        return Err("seat_order_too_long");
+    }
+    if ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
+        return Err("seat_order_duplicate");
+    }
+    let accounts = book.ordered(family_name);
+    if ids.iter().any(|id| !accounts.contains(id)) {
+        return Err("order_changed");
+    }
+    Ok(())
+}
+
+/// The HTTP status of a [`seat_order_check`] reason.
+pub fn seat_order_status(reason: &str) -> StatusCode {
+    match reason {
+        "not_supported" | "order_changed" => StatusCode::CONFLICT,
+        _ => StatusCode::BAD_REQUEST,
+    }
+}
+
+/// What [`set_seat_order`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SeatOrderSet {
+    /// The same as kept: nothing changed.
+    Unchanged,
+    /// Changed from `old` to `new` (`None` = the family's order).
+    Changed {
+        old: Option<Vec<String>>,
+        new: Option<Vec<String>>,
+    },
+}
+
+/// Sets (`Some`) or clears (`None`) `seat`'s order in the book, checked again under the book's
+/// lock; nothing else in the book is touched (3e53b D1).
+pub fn set_seat_order(
+    home: &Path,
+    seat: &str,
+    family_name: &str,
+    ids: Option<Vec<String>>,
+) -> std::io::Result<Result<SeatOrderSet, &'static str>> {
+    with_book(home, |b| {
+        if let Some(i) = &ids {
+            seat_order_check(b, family_name, i)?;
+        }
+        let old = b.seat_order.get(seat).cloned();
+        if old == ids {
+            return Ok(SeatOrderSet::Unchanged);
+        }
+        match &ids {
+            Some(i) => b.seat_order.insert(seat.to_owned(), i.clone()),
+            None => b.seat_order.remove(seat),
+        };
+        Ok(SeatOrderSet::Changed { old, new: ids })
+    })
+}
+
+/// A seat archived: its own order goes with it (council seatacct D1). Nothing written when it
+/// had none.
+pub fn forget_seat_order(seat: &str) {
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    forget_seat_order_in(&home, seat);
+}
+
+fn forget_seat_order_in(home: &Path, seat: &str) {
+    if !read_book(home).seat_order.contains_key(seat) {
+        return;
+    }
+    if with_book(home, |b| b.seat_order.remove(seat)).is_err() {
+        tracing::warn!(seat_id = %seat, "a seat's account order could not be cleared");
+    }
+}
+
+/// `seat_acct_order`'s body: `(seat_id, ids)`, `ids` `None` = back to the family's order.
+pub fn asked_seat_order(body: &Value) -> Option<(String, Option<Vec<String>>)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "seat_id" | "ids"))
+    {
+        return None;
+    }
+    let seat = o.get("seat_id")?.as_str()?.to_owned();
+    let ids = match o.get("ids")? {
+        Value::Null => None,
+        Value::Array(a) => Some(
+            a.iter()
+                .map(|v| v.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()?,
+        ),
+        _ => return None,
+    };
+    Some((seat, ids))
+}
+
+/// `act seat_acct_order` (the caller, [`crate::seat_input`], let only this pairing's built-in
+/// page through): a seat's own order, or back to the family's; takes effect the next time the
+/// seat picks an account (a relay or an open), never stopping a turn.
+pub async fn seat_order_act(st: AppState, body: Value) -> Response {
+    let Some((seat_id, ids)) = asked_seat_order(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_seat_acct_order");
+    };
+    let (store, id) = (st.store.clone(), seat_id.clone());
+    let read = tokio::task::spawn_blocking(move || -> aib_store::Result<_> {
+        Ok((store.seat(&id)?, store.seat_meta(&id)?))
+    })
+    .await;
+    let Ok(Ok((seat, meta))) = read else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "seat_not_read");
+    };
+    let (Some(seat), Some(meta)) = (seat, meta) else {
+        return refuse(StatusCode::NOT_FOUND, "seat_not_found");
+    };
+    if aib_store::ARCHIVED == seat.state {
+        return refuse(StatusCode::NOT_FOUND, "seat_not_found");
+    }
+    if !SEAT_ORDER_FAMILIES.contains(&meta.provider.as_str()) {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    }
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let (h, sid, fam, asked) = (home.clone(), seat_id.clone(), meta.provider.clone(), ids);
+    let set = tokio::task::spawn_blocking(move || set_seat_order(&h, &sid, &fam, asked)).await;
+    let changed = match set {
+        Ok(Ok(Ok(c))) => c,
+        Ok(Ok(Err(reason))) => return refuse(seat_order_status(reason), reason),
+        Ok(Err(_)) | Err(_) => {
+            return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written")
+        }
+    };
+    let order = read_book(&home).ordered_with(&meta.provider, Some(&seat_id));
+    let SeatOrderSet::Changed { old, new } = changed else {
+        return Json(json!({"done": true, "unchanged": true, "order": order})).into_response();
+    };
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.seat_ordered",
+        json!({"seat": crate::seats::seat_code(&seat_id), "provider": meta.provider,
+            "old": old, "new": new}),
+    )
+    .await;
+    Json(json!({"done": true, "order": order})).into_response()
 }
 
 /// The folder of `account_id` for `provider_relogin` (none = the first account): `Err` when it
@@ -2908,15 +3166,167 @@ mod tests {
     #[test]
     fn an_account_book_not_written_is_an_error_not_the_first_account() {
         let h = tempfile::tempdir().unwrap();
-        assert_eq!(assign_in(h.path(), true, "s1", "claude", 100), Ok(()));
+        assert_eq!(assign_in(h.path(), true, "s1", "claude", None, 100), Ok(()));
         assert!(book_file(h.path()).is_file(), "reason: book_not_written");
         let bad = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(bad.path().join("state")).unwrap();
         std::fs::write(root(bad.path()), b"not a folder").unwrap();
         assert_eq!(
-            assign_in(bad.path(), true, "s1", "claude", 100),
+            assign_in(bad.path(), true, "s1", "claude", None, 100),
             Err(AssignError::Unwritten),
             "reason: unwritten_book_taken_as_chosen"
+        );
+    }
+
+    // ---- a seat's own account order (IFACE-seat-account-order-08de5-1128 r1) ----
+
+    /// The shared fixture (the page's tests read the same file).
+    fn so_fixture() -> Value {
+        serde_json::from_str(include_str!("../tests/fixtures/seat_acct_order.json")).unwrap()
+    }
+
+    fn so_book(f: &Value) -> Book {
+        serde_json::from_value(f["book"].clone()).unwrap()
+    }
+
+    fn strs(v: &Value) -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// §2: listed ids still accounts first, then the family's order; gone ids left out.
+    #[test]
+    fn a_seat_s_order_puts_its_listed_accounts_first_and_the_rest_after() {
+        let f = so_fixture();
+        let b = so_book(&f);
+        for c in f["ordered_with"].as_array().unwrap() {
+            let fam = c["family"].as_str().unwrap();
+            let got = b.ordered_with(fam, c["seat"].as_str());
+            assert_eq!(got, strs(&c["want"]), "reason: seat_order_misread {c}");
+        }
+        let custom = b.pick_for("codex", Some("s_custom"), 100, |_| true);
+        assert_eq!(
+            custom,
+            Ok("codex:b2".into()),
+            "reason: open_ignores_seat_order"
+        );
+    }
+
+    /// §4: each refusal of the table, the order that results, and nothing but the seat's own
+    /// entry changed (3e53b D1).
+    #[test]
+    fn a_seat_s_order_is_checked_and_only_its_own_entry_is_written() {
+        let f = so_fixture();
+        for c in f["seat_acct_order"].as_array().unwrap() {
+            let h = tempfile::tempdir().unwrap();
+            let before = so_book(&f);
+            write_book(h.path(), &before).unwrap();
+            let fam = c["provider"].as_str().unwrap();
+            let ids = (!c["ids"].is_null()).then(|| strs(&c["ids"]));
+            let got = set_seat_order(h.path(), "s_new", fam, ids.clone()).unwrap();
+            let after = read_book(h.path());
+            match c["code"].as_str() {
+                Some(code) => {
+                    assert_eq!(got, Err(code), "reason: seat_order_not_refused {c}");
+                    assert_eq!(after, before, "reason: refused_but_written {c}");
+                }
+                None => {
+                    assert!(got.is_ok(), "{c} {got:?}");
+                    assert_eq!(
+                        after.ordered_with(fam, Some("s_new")),
+                        strs(&c["order"]),
+                        "reason: seat_order_not_used {c}"
+                    );
+                    let (mut a, mut b) = (after.clone(), before.clone());
+                    a.seat_order.remove("s_new");
+                    b.seat_order.remove("s_new");
+                    assert_eq!(a, b, "reason: other_fields_changed {c}");
+                }
+            }
+        }
+        // the same again: unchanged
+        let h = tempfile::tempdir().unwrap();
+        write_book(h.path(), &so_book(&f)).unwrap();
+        let one = Some(vec!["codex:a1".to_owned()]);
+        assert!(matches!(
+            set_seat_order(h.path(), "s1", "codex", one.clone()).unwrap(),
+            Ok(SeatOrderSet::Changed { .. })
+        ));
+        assert_eq!(
+            set_seat_order(h.path(), "s1", "codex", one).unwrap(),
+            Ok(SeatOrderSet::Unchanged)
+        );
+    }
+
+    /// D1: an archived seat's order goes with it; another seat's stays.
+    #[test]
+    fn an_archived_seat_s_order_is_cleared() {
+        let f = so_fixture();
+        let h = tempfile::tempdir().unwrap();
+        write_book(h.path(), &so_book(&f)).unwrap();
+        forget_seat_order_in(h.path(), "s_custom");
+        let b = read_book(h.path());
+        assert!(
+            !b.seat_order.contains_key("s_custom"),
+            "reason: archived_order_kept"
+        );
+        assert!(
+            b.seat_order.contains_key("s_gone"),
+            "reason: other_seat_cleared"
+        );
+    }
+
+    /// D: a relay takes the first in the seat's order that is not the account it leaves, not
+    /// full and usable: an account put first is taken again once it frees.
+    #[test]
+    fn a_relay_takes_the_first_free_account_in_the_seat_s_order() {
+        let f = so_fixture();
+        let mut b = so_book(&f);
+        assert_eq!(
+            b.relay_to("codex", "s_none", "codex:a1", 100, |_| true),
+            Some("codex:first".into()),
+            "reason: relay_goes_round_not_first"
+        );
+        assert_eq!(
+            b.relay_to("codex", "s_custom", "codex:b2", 100, |_| true),
+            Some("codex:first".into())
+        );
+        b.limits.insert("codex:first".into(), Limit { until: 500 });
+        assert_eq!(
+            b.relay_to("codex", "s_custom", "codex:b2", 100, |_| true),
+            Some("codex:a1".into()),
+            "reason: full_one_relayed_to"
+        );
+        assert_eq!(
+            b.relay_to("codex", "s_custom", "codex:b2", 100, |_| false),
+            None
+        );
+    }
+
+    /// §3: a seat opened with an order keeps it and opens on its first account.
+    #[test]
+    fn an_open_with_an_order_keeps_it_and_takes_its_first_account() {
+        let f = so_fixture();
+        let h = tempfile::tempdir().unwrap();
+        write_book(h.path(), &so_book(&f)).unwrap();
+        let order = vec!["codex:b2".to_owned()];
+        assert_eq!(
+            assign_in(h.path(), true, "s9", "codex", Some(&order), 100),
+            Ok(())
+        );
+        let b = read_book(h.path());
+        assert_eq!(
+            b.seats.get("s9").map(String::as_str),
+            Some("codex:b2"),
+            "reason: open_ignores_seat_order"
+        );
+        assert_eq!(
+            b.seat_order.get("s9"),
+            Some(&order),
+            "reason: order_not_kept"
         );
     }
 }
