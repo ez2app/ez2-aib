@@ -217,7 +217,9 @@ pub fn body(f: &Facts) -> Value {
     let start_done = f.claude == "ok" && f.allow == "ok" && first_done && panel_lit;
     let host_add = match f.hosts {
         Some(true) => step("host_add", Some(true), "ok", None),
-        Some(false) => step("host_add", Some(false), "none", Some("add_host")),
+        // ebab8 11-28 22:13: the button opens the 「登記一台伺服器」 form (managed_host_add
+        // from:"manual", kind server), not the test machine list
+        Some(false) => step("host_add", Some(false), "none", Some("add_server")),
         // §二 3 (Codex): a list that cannot be read does not send anyone to add a host
         None => step("host_add", None, "source_error", None),
     };
@@ -1061,7 +1063,7 @@ mod tests {
         assert_eq!(ids, HOSTS);
         assert_eq!(of(&s, "host_add")["done"], false);
         assert_eq!(of(&s, "host_add")["why"], "none");
-        assert_eq!(of(&s, "host_add")["next_act"], "add_host");
+        assert_eq!(of(&s, "host_add")["next_act"], "add_server");
         f.hosts = Some(true);
         let s = steps(&body(&f), 1);
         assert_eq!(of(&s, "host_add")["done"], true, "reason: host_add_fixed");
