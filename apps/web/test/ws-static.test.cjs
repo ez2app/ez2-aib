@@ -1250,6 +1250,15 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       vm.runInContext(ws.slice(ws.indexOf('  function renderSoft()'), ws.indexOf('  function render()')) + '\nthis.rs = renderSoft;', rsBox);
       rsBox.rs(); ok(rCalls === 0, 'reason: rendersoft_must_skip_when_add_open');
       rsBox.S.add = null; rsBox.rs(); ok(rCalls === 1, 'reason: rendersoft_must_render_when_idle');
+      // act() 輪詢類不重讀 guideLoad()、只有會改指引事實的 act 才重讀
+      let agCalls = 0;
+      const aBox = { S: { gInit: true }, call: () => Promise.resolve({ ok: true }), guideLoad: () => { agCalls++; return Promise.resolve(); }, renderSoft: () => {}, Object };
+      vm.createContext(aBox);
+      vm.runInContext(ws.slice(ws.indexOf('  const GUIDE_ACTS ='), ws.indexOf('  const soft =')) + '\nthis.act = act;', aBox);
+      lateChecks.push(Promise.all([aBox.act('thread_read', {}), aBox.act('provider_relogin_state', {})]).then(() => {
+        ok(agCalls === 0, 'reason: act_must_not_trigger_guide_on_poll');
+        return aBox.act('seat_open', {}).then(() => { ok(agCalls === 1, 'reason: act_must_trigger_guide_on_state_change'); });
+      }));
     }
     ok(/\$\{S\.add \? guideDim\(addHtml\(\)\) : ''\}/.test(ws) && /<div class="apsrc">\$\{esc\(apSrc\(\)\)\}<\/div>\$\{guideTourLine\(\)\}/.test(ws) && /\$\{guidePreHtml\(\)\}\$\{pairHtml\(\)\}/.test(ws) && /<b>專案<\/b><small>唯讀<\/small><\/div>\$\{guideHtml\(\)\}/.test(ws), 'reason: guide_placed_in_existing_screens');
     ok(/if \(!R \|\| !R\.to\) \{ if \(old\) old\.remove\(\); return; \}/.test(ws) && /if \(!\(guideNew\(G\) \|\| \(S\.gTourHere && cur\.proj === 'hosts'\)\)\) return null;/.test(ws) && /if \(!gOwn\(GUIDE_GO, na\) \|\| guideBlocked\(document\)\) return null;/.test(ws), 'reason: guide_layer_not_built_when_done');

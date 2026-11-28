@@ -36,8 +36,9 @@
     return j;
   }
   const get = (p, opt) => call('GET', p, undefined, opt);
+  const GUIDE_ACTS = /^((seat|session_policy|acct|repo|skill|host|test_host)_|provider_relogin$)/;
   const act = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f)).then((r) => {
-    if (type !== 'guide_done' && S.gInit && typeof guideLoad === 'function') guideLoad().then(() => renderSoft()).catch(() => {});
+    if (GUIDE_ACTS.test(type) && S.gInit && typeof guideLoad === 'function') guideLoad().then(() => renderSoft()).catch(() => {});
     return r;
   });
   const soft = (p) => p.catch((e) => (e && (e.status === 404 || e.status === 403) ? null : Promise.reject(e)));
@@ -139,6 +140,14 @@
 
   // ---------- 讀資料 ----------
   let coreAc = null;
+  const bgOpt = (sig) => {
+    try {
+      const ts = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(10000) : null;
+      if (ts && sig && AbortSignal.any) return { signal: AbortSignal.any([sig, ts]) };
+      if (ts) return { signal: ts };
+    } catch (_) {}
+    return sig ? { signal: sig } : undefined;
+  };
   function bumpGen() {
     S.gen = (S.gen || 0) + 1; S.gInit = false; S.gBusy = null; S.bgBusy = false; S.slotsDone = false;
     if (coreAc) { try { coreAc.abort(); } catch (_) {} coreAc = null; }
@@ -163,17 +172,18 @@
     // 總收件匣 / version / 次要資訊改背景載入、不擋首屏,回來走 renderSoft()
     if (!S.bgBusy) {
       S.bgBusy = true;
-      soft(get('/api/v1/inbox?scope=all', opt)).then((ib) => {
+      const bopt = bgOpt(sig);
+      soft(get('/api/v1/inbox?scope=all', bopt)).then((ib) => {
         if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
         S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null;
         S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : '';
         if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
         renderSoft();
       }).catch(() => {});
-      if (S.version === undefined) soft(get('/api/v1/version', opt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; S.version = v; renderSoft(); }).catch(() => {});
+      if (S.version === undefined) soft(get('/api/v1/version', bopt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; S.version = v; renderSoft(); }).catch(() => {});
       Promise.allSettled([
-        soft(get('/api/v1/thermal', opt)), soft(get('/api/v1/metrics', opt)), soft(get('/api/v1/contacts', opt)), soft(get('/api/v1/host', opt)),
-        soft(get('/api/v1/slots', opt)), soft(get('/api/v1/usage', opt)), soft(get('/api/v1/hosts', opt)),
+        soft(get('/api/v1/thermal', bopt)), soft(get('/api/v1/metrics', bopt)), soft(get('/api/v1/contacts', bopt)), soft(get('/api/v1/host', bopt)),
+        soft(get('/api/v1/slots', bopt)), soft(get('/api/v1/usage', bopt)), soft(get('/api/v1/hosts', bopt)),
       ]).then((res) => {
         S.bgBusy = false;
         if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
