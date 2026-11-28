@@ -1421,10 +1421,9 @@
   function skTogBtn(x, dis) { const n = String(x.name), on = skOn(x), rf = icRefused(x.card || { refused: x.refused }); return `<button type="button" class="k" data-sktog="${esc(n)}" data-skon="${on ? '0' : '1'}"${dis}${!on && rf ? ' disabled title="' + esc(rf) + '"' : ''}>${on ? '關閉' : '啟用'}</button>`; }
   function skGrid(rows) { // 宮格:48px 圖示 · 標題 · 一行簡述 · 開關;點卡片在格子下面開詳情(同直列那一列)
     const K = S.sk || {}, dis = K.busy ? ' disabled' : '';
-    const cells = rows.map((x) => { const n = String(x.name), local = x.kind !== 'linked' && x.kind !== 'source_only', t = icPick(x.card, 'title').text || n, sm = icPick(x.card, 'summary').text || String(x.description || '');
-      return `<div class="iccell${S.skInfo === n ? ' on' : ''}"><button type="button" class="icopen" data-skcard="${esc(n)}" aria-expanded="${S.skInfo === n}">${icIcon(x.card, 'skill', n, true)}<b class="ict1">${esc(t)}</b><span class="ics1">${esc(sm)}</span></button>${!local && hasAct('skill_toggle') === true ? `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span>${skTogBtn(x, dis)}</span>` : ''}</div>`; }).join('');
-    const sel = rows.find((x) => String(x.name) === S.skInfo);
-    return `<div class="icgrid">${cells}</div>${sel ? `<div class="icdet">${skRow(sel)}</div>` : ''}`;
+    const cells = rows.map((x) => { const n = String(x.name), det = S.skInfo === n ? `<div class="icdet" role="region" aria-label="詳情">${skRow(x)}</div>` : '', local = x.kind !== 'linked' && x.kind !== 'source_only', t = icPick(x.card, 'title').text || n, sm = icPick(x.card, 'summary').text || String(x.description || '');
+      return `<div class="iccell${S.skInfo === n ? ' on' : ''}"><button type="button" class="icopen" data-skcard="${esc(n)}" aria-expanded="${S.skInfo === n}">${icIcon(x.card, 'skill', n, true)}<b class="ict1">${esc(t)}</b><span class="ics1">${esc(sm)}</span></button>${!local && hasAct('skill_toggle') === true ? `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span>${skTogBtn(x, dis)}</span>` : ''}</div>${det}`; }).join('');
+    return `<div class="icgrid">${cells}</div>`; // ebab8 10:0x:詳情開在被點那張所在那一排下面(格子 dense 排,詳情佔滿一排緊接在那張後面)
   }
   function skRow(x) {
     const K = S.sk || {}, n = String(x.name), on = skOn(x), local = x.kind !== 'linked' && x.kind !== 'source_only', dis = K.busy ? ' disabled' : '', b = [];
@@ -1528,7 +1527,7 @@
     if (icStr(M.en)) return { text: icStr(M.en), how: '' };
     return { text: key === 'title' ? icStr(C.name) : '', how: '' };
   }
-  const IC_ICONS = { chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', broom: 'M19 3l-7 7M9 10l5 5M4 21c1-4 2-8 5-11l5 5c-3 3-7 4-10 6z', thermo: 'M10 14V4a2 2 0 0 1 4 0v10a4 4 0 1 1-4 0z', key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4', book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5', code: 'M16 18l6-6-6-6M8 6l-6 6 6 6', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20', brush: 'M9 15a3 3 0 0 0-3 3c0 1.5-1 2-2 2 1 1 2.5 1.5 4 1.5a3.5 3.5 0 0 0 3.5-3.5 3 3 0 0 0-2.5-3zM14 13l7-7a2 2 0 0 0-3-3l-7 7', shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', bolt: 'M13 2L3 14h9l-1 8 10-12h-9l1-8z', folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', terminal: 'M4 17l6-6-6-6M12 19h8', chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.35-4.35', image: 'M3 3h18v18H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21', music: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2', calendar: 'M3 4h18v18H3zM16 2v4M8 2v4M3 10h18', mail: 'M4 4h16v16H4zM4 6l8 7 8-7', cloud: 'M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z', lock: 'M5 11h14v11H5zM7 11V7a5 5 0 0 1 10 0v4', gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1', star: 'M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z', puzzle: 'M10 3h4v2a2 2 0 1 0 4 0V3h3v7h-2a2 2 0 1 0 0 4h2v7h-7v-2a2 2 0 1 0-4 0v2H3v-7h2a2 2 0 1 0 0-4H3V3z' }; // 名單同後端 aib_plugin::card::ICONS(c2f0b 13f20abdfc),要增刪兩邊同一顆頭改
+  const IC_ICONS = { chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', broom: 'M19 3l-7 7M9 10l5 5M4 21c1-4 2-8 5-11l5 5c-3 3-7 4-10 6z', thermo: 'M10 14V4a2 2 0 0 1 4 0v10a4 4 0 1 1-4 0z', key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4', book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5', code: 'M16 18l6-6-6-6M8 6l-6 6 6 6', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20', brush: 'M9 15a3 3 0 0 0-3 3c0 1.5-1 2-2 2 1 1 2.5 1.5 4 1.5a3.5 3.5 0 0 0 3.5-3.5 3 3 0 0 0-2.5-3zM14 13l7-7a2 2 0 0 0-3-3l-7 7', shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', bolt: 'M13 2L3 14h9l-1 8 10-12h-9l1-8z', folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', console: 'M4 17l6-6-6-6M12 19h8', chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.35-4.35', image: 'M3 3h18v18H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21', music: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2', calendar: 'M3 4h18v18H3zM16 2v4M8 2v4M3 10h18', mail: 'M4 4h16v16H4zM4 6l8 7 8-7', cloud: 'M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z', lock: 'M5 11h14v11H5zM7 11V7a5 5 0 0 1 10 0v4', gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1', star: 'M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z', puzzle: 'M10 3h4v2a2 2 0 1 0 4 0V3h3v7h-2a2 2 0 1 0 0 4h2v7h-7v-2a2 2 0 1 0-4 0v2H3v-7h2a2 2 0 1 0 0-4H3V3z' }; // 名單同後端 aib_plugin::card::ICONS(c2f0b 13f20abdfc),要增刪兩邊同一顆頭改
   // Andy 11-28 09:2x(定稿 §十一):card.icon = 內建圖示名稱(白名單 24 個,我們自己畫的 inline SVG,currentColor);不收作者給的 SVG / 圖檔。沒寫或不在名單 ⇒ 字首方塊,底色依種類
   const IC_KIND = { plugin: '外掛', theme: '佈景', skill: 'Skill' };
   function icIcon(card, kind, name, big) {
@@ -1542,7 +1541,7 @@
   const IV_TABS = ['ext', 'theme', 'skill'];
   function ivGet(tab) { if (!S.iv) S.iv = {}; if (S.iv[tab] !== 'list' && S.iv[tab] !== 'grid') { let v = ''; try { v = localStorage.getItem('aib.ws.view.' + tab) || ''; } catch (_) { /* 讀不到:直列 */ } S.iv[tab] = v === 'grid' ? 'grid' : 'list'; } return S.iv[tab]; }
   function ivSet(tab, v) { if (!IV_TABS.includes(tab) || (v !== 'list' && v !== 'grid')) return; if (!S.iv) S.iv = {}; S.iv[tab] = v; try { localStorage.setItem('aib.ws.view.' + tab, v); } catch (_) { /* 存不了:這次有效 */ } render(); }
-  function ivHtml(tab) { const v = ivGet(tab); return `<span class="ivsw" role="group" aria-label="排法"><button type="button" class="k${v === 'list' ? ' on' : ''}" data-icview="${tab}:list" aria-pressed="${v === 'list'}" title="直列">☰</button><button type="button" class="k${v === 'grid' ? ' on' : ''}" data-icview="${tab}:grid" aria-pressed="${v === 'grid'}" title="宮格">▦</button></span>`; }
+  function ivHtml(tab) { const v = ivGet(tab); return `<span class="ivsw" role="group" aria-label="排法"><button type="button" class="k${v === 'list' ? ' on' : ''}" data-icview="${tab}:list" aria-pressed="${v === 'list'}" title="直列" aria-label="直列"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></button><button type="button" class="k${v === 'grid' ? ' on' : ''}" data-icview="${tab}:grid" aria-pressed="${v === 'grid'}" title="宮格" aria-label="宮格"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></button></span>`; }
   function icFrom(card) { // 同名不同源要分得出來:host/repo 或「本機」
     const s = icObj(icObj(card) && icObj(card.measured) && card.measured.source) || {};
     return s.type === 'git' && icStr(s.repo) ? (icStr(s.host) ? icStr(s.host) + '/' : '') + icStr(s.repo) : IC_SRC[s.type] || '';
@@ -1809,7 +1808,7 @@
       if (!a.first && arHas('acct_remove')) m.push(`<button type="button" class="k" data-ardel="${esc(key)}"${busy}>刪除</button>`);
       const menu = A.menu === key && m.length ? `<span class="armenu" role="menu">${m.join('')}</span>` : '';
       const del = A.del === key ? `<div class="arsub"><span class="skdel">確定刪除「${esc(name)}」?這組的登入${a.method === 'api_key' ? '與金鑰' : ''}會真的刪掉,不能救回</span><button type="button" class="k n" data-ardelok="${esc(key)}"${busy}>確定刪除</button><button type="button" class="k" data-ardel="">取消</button></div>` : '';
-      const ren = A.ren === key ? `<div class="arsub"><input class="skin" data-arrenv="${esc(key)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="新名稱" value="${esc(a.label || '')}"><button type="button" class="k g" data-arrenok="${esc(key)}"${busy}>存名稱</button><button type="button" class="k" data-arren="">取消</button></div>` : '';
+      const ren = A.ren === key ? `<div class="arsub"><input class="skin" data-arrenv="${esc(key)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="新名稱" value="${esc(typeof A.renV === 'string' ? A.renV : a.label || '')}"><button type="button" class="k g" data-arrenok="${esc(key)}"${busy}>存名稱</button><button type="button" class="k" data-arren="">取消</button></div>` : '';
       const grip = canMove ? '<span class="evdrag argrip" aria-hidden="true"></span>' : '';
       return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${tip ? ` title="${esc(tip)}"` : ''}>${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length ? `<button type="button" class="k armore" data-armenu="${esc(key)}" aria-label="${esc(name)} 的動作" aria-expanded="${A.menu === key ? 'true' : 'false'}">⋯</button>` : ''}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
     }).join('');
@@ -1876,7 +1875,7 @@
     if (!label) { S.ar.msg[pv] = '名稱要寫(只給你自己看)'; return render(); }
     if (label === String(a.label || '')) { S.ar.ren = ''; S.ar.msg[pv] = '名稱沒變,沒有存'; return render(); }
     S.ar.busy = true; render();
-    try { const r = await act('acct_label', { id: a.id, label }); S.ar.ren = ''; S.ar.msg[pv] = r && r.nothing === true ? '名稱沒變,沒有存' : '已改名為「' + label + '」'; }
+    try { const r = await act('acct_label', { id: a.id, label }); S.ar.ren = ''; S.ar.renV = null; S.ar.msg[pv] = r && r.nothing === true ? '名稱沒變,沒有存' : '已改名為「' + label + '」'; }
     catch (e) { S.ar.msg[pv] = arErr(e); }
     finally { S.ar.busy = false; arLoad(true); render(); }
   }
@@ -6525,7 +6524,7 @@
   const FP_WHAT = {
     // 多帳號接力(3e53b PRE-READ M2):卡上寫「加入 <家> API Key(…末 4)」;aibd 202 有 shown 就以 aibd 為準
     acct_add: (b, first) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''), l4 = String((first && first.key_last4) || (typeof S !== 'undefined' && S.arPend && S.arPend.last4) || '').slice(-4); return [b.method === 'api_key' ? '加入 ' + nm + ' API Key(…' + l4 + ')' : '加入 ' + nm + ' 帳號(OAuth 登入)', [['名稱', String(b.label || ''), true], ['', '用到上限時,新開的席會改用下一組帳號']]]; },
-    acct_remove: (b) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''), a = typeof arFind === 'function' ? arFind({ pv: b.provider, id: b.id }) : null; return ['刪除 ' + nm + ' 帳號「' + String((a && a.label) || b.id || '') + '」', [['', '這組的登入' + (a && a.method === 'api_key' ? '與金鑰' : '') + '會真的刪掉,不能救回']]]; },
+    acct_remove: (b) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''), a = typeof arFind === 'function' ? arFind({ pv: b.provider, id: b.id }) : null; return ['刪除 ' + nm + ' 帳號「' + String((a && a.label) || b.id || '') + '」', [['代號', String(b.id || ''), true], ['', '這組的登入' + (a && a.method === 'api_key' ? '與金鑰' : '') + '會真的刪掉,不能救回']]]; },
     acct_order: (b) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''); const lab = (b.ids || []).map((id) => { const a = typeof arFind === 'function' ? arFind({ pv: b.provider, id }) : null; return String((a && (a.label || (a.first ? '原本的登入' : ''))) || id); }); return ['改 ' + nm + ' 帳號接替順序', [['順序', lab.join(' → '), true], ['', '第 1 組到上限時,新開的席改用下一組']]]; },
     // Skill 管理(3e53b PRE-READ 1a):卡上寫做什麼 + 名字 + 內文 sha256 前 8(頁面編輯框同一個 8 碼)+ 一句所有 AI 都會照做
     skill_save: (b, first) => { const P = (typeof S !== 'undefined' && S.skPend) || {}, a8 = String((first && first.sha8) || ''), h8 = a8 || String(P.sha8 || ''); return [(P.op === 'new' ? '新增技能 ' : '改寫技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', h8, true], ['', a8 && P.sha8 && a8 !== P.sha8 ? '⚠️ 跟頁面上的 ' + P.sha8 + ' 不一樣,按取消' : '所有 AI 都會照這份指令做']]]; },
@@ -8513,6 +8512,7 @@
     const inp = document.getElementById('inp');
     const focus = inp && document.activeElement === inp ? { a: inp.selectionStart, b: inp.selectionEnd } : null;
     const dwf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-drvwhy]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
+    const arf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-arrenv]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null; // f163c L1:改名框重畫後焦點回來
     const ghf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ghnum]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
     const sqe = document.getElementById('sq'), sqF = sqe && document.activeElement === sqe ? { a: sqe.selectionStart, b: sqe.selectionEnd } : null;
     const ae = document.activeElement, ansF = ae && ae.dataset && ae.dataset.ansfor ? { card: ae.dataset.ansfor, a: ae.selectionStart } : null;
@@ -8565,6 +8565,7 @@
     heatMount(); // 即時熱度:常駐節點放回位子
     ctPaint(el);
     if (dwf) { const di = document.querySelector('[data-drvwhy]'); if (di) { di.focus(); try { di.setSelectionRange(dwf.a, dwf.b); } catch (e) { /* 舊瀏覽器 */ } } }
+    if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { ri.focus(); try { ri.setSelectionRange(arf.a, arf.b); } catch (e) { /* 不給設就算了 */ } } }
     if (ghf) { const gi = document.querySelector('[data-ghnum]'); if (gi) { gi.focus(); try { gi.setSelectionRange(ghf.a, ghf.b); } catch (e) { /* 數字框不給設 */ } } }
     if (focus) { const i = document.getElementById('inp'); if (i) { i.focus(); i.setSelectionRange(focus.a, focus.b); } }
     if (sqF) { const i = document.getElementById('sq'); if (i) { i.focus(); try { i.setSelectionRange(sqF.a, sqF.b); } catch (e) { /* type=search 某些瀏覽器不給 */ } } }
@@ -8840,7 +8841,7 @@
     { const b = x.closest('[data-ardel]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.del = b.dataset.ardel; S.ar.menu = ''; } return render(); } }
     { const b = x.closest('[data-armenu]'); if (b) { if (S.ar) S.ar.menu = S.ar.menu === b.dataset.armenu ? '' : b.dataset.armenu; return render(); } }
     { const b = x.closest('[data-arinfo]'); if (b) { if (S.ar) S.ar.info = S.ar.info === b.dataset.arinfo ? '' : b.dataset.arinfo; return render(); } }
-    { const b = x.closest('[data-arren]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.ren = b.dataset.arren; S.ar.menu = ''; } return render(); } }
+    { const b = x.closest('[data-arren]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.ren = b.dataset.arren; S.ar.renV = null; S.ar.menu = ''; } render(); const i = b.dataset.arren && document.querySelector('[data-arrenv]'); if (i) i.focus(); return; } }
     { const b = x.closest('[data-arrenok]'); if (b) { const k = arKey(b.dataset.arrenok), a = arFind(k), inp = document.querySelector('[data-arrenv]'); if (a && inp) arRename(k.pv, a, inp.value); return; } }
     if (lcClick(x)) return;
     const rlb = x.closest('[data-relogin]'); if (rlb && !(S.relog && !S.relog.done)) return relogin(rlb.dataset.relogin);
@@ -9408,6 +9409,7 @@
     if (e.target.dataset && e.target.dataset.addnf && S.add && S.add.newf) { S.add.newf[e.target.dataset.addnf] = e.target.value; return; }
     if (e.target.dataset && e.target.dataset.chin && S.add) { S.add.chDraft = e.target.value; return; } // 草稿記著,重畫不丟
     if (e.target.dataset && e.target.dataset.apmq && S.add) { S.add.mq = e.target.value; const l = document.getElementById('addml'); if (l) l.innerHTML = mateRows(S.add); return; } // 只換清單,輸入框不重畫
+    if (e.target.dataset && e.target.dataset.arrenv && S.ar) { S.ar.renV = e.target.value; return; } // f163c L1:改名框邊打邊記,不重畫(重畫時照它填回)
     if (e.target.dataset && e.target.dataset.hsf && S.hs.f) { S.hs.f[e.target.dataset.hsf] = e.target.value; return; } // S2:邊打邊記,不重畫
     if (e.target.dataset && e.target.dataset.rgf && S.rg) { S.rg[e.target.dataset.rgf] = e.target.value; if (S.rg.review) { S.rg.review = false; const d = document.querySelector('.rgdiff'); if (d) d.remove(); } return; } // S4:邊打邊記,不重畫;看過差異後又改字 ⇒ 差異作廢、要再按存檔重看(看到的 = 送出的)
     if (e.target.dataset && e.target.dataset.ptf && S.pt.f) { S.pt.f[e.target.dataset.ptf] = e.target.value; return; } // S3:模板名稱邊打邊記,不重畫(不掉焦點)

@@ -722,7 +722,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
 // §28 D9 頁面不叫人開終端機(519d0 DECISION-council-driveweb r1;1a93b PREREAD-d9-noterminal)
 // 對人文字(非註解行)出現「終端機 / terminal / ターミナル / 터미널」只准在白名單:甲1 配對(甲2 開席登入 11-26 拿掉:改接重新登入卡)
 {
-  const allow = [/aib web/, /aibd ctl web/, /到終端機確認/, /chan === 'terminal-unverified' \? \(t\) => t/, /終端機會顯示同一組短碼/, /等終端機換一組新的/, /對一下終端機上的碼/, /'等你在終端機按 y'/, /\bterminal: 'M4 17l6-6-6-6M12 19h8', chat: '/]; // 最後一條:小圖示代號(同後端 aib_plugin::card::ICONS),不顯示給人看
+  const allow = [/aib web/, /aibd ctl web/, /到終端機確認/, /chan === 'terminal-unverified' \? \(t\) => t/, /終端機會顯示同一組短碼/, /等終端機換一組新的/, /對一下終端機上的碼/, /'等你在終端機按 y'/];
   const bad = [];
   for (const f of ['ws.js', 'app.js', 'copy.js', 'tree.js', 'index.html']) {
     read('apps/web/dist/' + f).split('\n').forEach((l, i) => {
@@ -2949,13 +2949,15 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(c.ivGet('skill') === 'list', 'reason: iv_default'); LS['aib.ws.view.ext'] = 'grid'; LS['aib.ws.view.theme'] = '<x>'; c.S.iv = undefined; ok(c.ivGet('ext') === 'grid' && c.ivGet('theme') === 'list', 'reason: iv_stored_or_junk');
     c.ivSet('skill', 'grid'); ok(c.ivGet('skill') === 'grid' && LS['aib.ws.view.skill'] === 'grid' && c.ivGet('ext') === 'grid', 'reason: iv_set');
     c.ivSet('bad', 'grid'); c.ivSet('skill', 'tiles'); ok(!('aib.ws.view.bad' in LS) && c.ivGet('skill') === 'grid', 'reason: iv_set_bad');
-    ok(/data-icview="skill:grid" aria-pressed="true"/.test(c.ivHtml('skill')) && /data-icview="skill:list" aria-pressed="false"/.test(c.ivHtml('skill')), 'reason: iv_buttons');
+    ok(/data-icview="skill:grid" aria-pressed="true"/.test(c.ivHtml('skill')) && /data-icview="skill:list" aria-pressed="false"/.test(c.ivHtml('skill')), 'reason: iv_buttons'); ok((c.ivHtml('skill').match(/<rect /g) || []).length === 4 && /aria-label="宮格"/.test(c.ivHtml('skill')) && /aria-label="直列"/.test(c.ivHtml('skill')), 'reason: iv_grid_button_not_2x2');
     c.localStorage = { getItem: () => { throw new Error('no'); }, setItem: () => { throw new Error('no'); } }; c.S.iv = undefined; ok(c.ivGet('skill') === 'list', 'reason: iv_storage_throws'); c.ivSet('skill', 'grid'); ok(c.ivGet('skill') === 'grid', 'reason: iv_set_when_storage_throws');
     const L0 = [{ name: 'pdf-tool', kind: 'linked', enabled_for: ['claude'], card: Object.assign({}, card, { icon: 'folder' }) }, { name: 'b-two', kind: 'linked', enabled_for: ['claude'], description: '<desc b>' }, { name: 'c-off', kind: 'linked', enabled_for: [] }];
     const keepSk = c.S.sk, keepInfo = c.S.skInfo; c.S.sk = { list: L0 }; c.S.skTab = 'on'; c.S.skInfo = ''; c.S.skv = null;
     let g = c.skillHtml(); ok(/<div class="icgrid">/.test(g) && (g.match(/class="iccell/g) || []).length === 2 && /data-skcard="pdf-tool"/.test(g) && /icon k-skill big svg/.test(g) && /icon k-skill big ici" aria-hidden="true">B</.test(g) && g.includes('&lt;desc b&gt;') && /data-sktog="b-two" data-skon="0"/.test(g) && !/icdet/.test(g) && /data-icview="skill:grid" aria-pressed="true"/.test(g), 'reason: sk_grid ' + g);
     ok(g.includes('<b class="ict1">&lt;b&gt;PDF 工具&lt;/b&gt;</b>'), 'reason: sk_grid_title_as_html');
-    c.S.skInfo = 'b-two'; g = c.skillHtml(); ok(/<div class="iccell on">/.test(g) && /<div class="icdet"><div class="hrow api skrow">/.test(g) && g.indexOf('icdet') > g.indexOf('icgrid'), 'reason: sk_grid_detail');
+    c.S.skInfo = 'b-two'; g = c.skillHtml(); ok(/<div class="iccell on">[^]*?<\/div><div class="icdet" role="region" aria-label="詳情"><div class="hrow api skrow">/.test(g) && g.indexOf('class="icdet"') > g.indexOf('data-skcard="b-two"') && g.indexOf('class="icdet"') < g.lastIndexOf('</div>') && (g.match(/class="icdet"/g) || []).length === 1 && g.indexOf('class="icdet"') < g.indexOf('data-skcard="pdf-tool"') === false, 'reason: sk_grid_detail ' + g.slice(g.indexOf('icgrid')));
+    { c.S.skInfo = 'pdf-tool'; const g2 = c.skillHtml(); ok(g2.indexOf('class="icdet"') > g2.indexOf('data-skcard="pdf-tool"') && g2.indexOf('class="icdet"') < g2.indexOf('data-skcard="b-two"'), 'reason: sk_grid_detail_not_after_its_card'); c.S.skInfo = 'b-two'; }
+    ok(/\.icgrid\{display:grid;grid-auto-flow:row dense;/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')) && /\.icdet\{grid-column:1\/-1;/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: sk_grid_detail_css');
     c.acts = c.acts.filter((x) => x !== 'skill_toggle'); ok(!/data-sktog/.test(c.skillHtml().split('icdet')[0]), 'reason: sk_grid_toggle_without_act'); c.acts = ALL.slice();
     c.S.skInfo = ''; c.ivSet('skill', 'list'); g = c.skillHtml(); ok(!/icgrid/.test(g) && /<span class="hd hg"><\/span><span class="icon k-skill svg"[^]*?<\/span><span class="hn">/.test(g), 'reason: sk_list_icon ' + g.slice(0, 400));
     c.S.sk = keepSk; c.S.skInfo = keepInfo; c.S.iv = undefined; delete c.localStorage; }
@@ -3109,7 +3111,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     c.S.ar.info = 'claude'; ok(/請確認 Claude 的服務條款是否允許多帳號/.test(c.arHtml('claude')) && /第 1 組到上限,新開的席改用下一組/.test(c.arHtml('claude')), 'reason: ar_info_missing'); c.S.ar.info = '';
     ok(!/class="acq|acmb/.test(h), 'reason: ar_usage_bars_in_box');
     ok(c.arOn('claude') && !c.arOn('gemini'), 'reason: ar_on'); { const k0 = c.reply.acct_list.plugin_on; c.S.ar.d.plugin_on = false; ok(!c.arOn('claude'), 'reason: ar_on_plugin_off'); c.S.ar.d.plugin_on = true; c.acts = ['other']; ok(!c.arOn('claude'), 'reason: ar_on_old_aibd'); c.acts = ALL.slice(); }
-    ok(/<span class="argrip evdrag" aria-hidden="true" title="拖曳調整順序">⋮⋮<\/span>/.test(h), 'reason: ar_grip_not_dots');
+    ok(/<span class="evdrag argrip" aria-hidden="true"><\/span>/.test(h) && !/⋮⋮/.test(h), 'reason: ar_grip_not_evdrag'); // ebab8 10:09 裁定:把手照 ae921(空 span + .evdrag::before 點陣)
     for (const [rc, w] of [['bad_acct_label', '1–40 字'], ['acct', '沒有這組帳號']]) ok(c.arErr({ body: { reason: rc } }).includes(w), 'reason: ar_label_err_words ' + rc);
     ok(/<span class="arst">使用中<\/span>/.test(h) && /<span class="arst">到上限<\/span>/.test(h) && /<span class="arst">要重綁<\/span>/.test(h) && /class="arrow on"[^>]*data-arrow="claude:a1"/.test(h), 'reason: ar_state_words ' + h);
     { const s0 = P.accounts[2].state; P.accounts[2].state = 'ok'; ok(/<span class="arst">待命<\/span>/.test(c.arHtml('claude')) && c.arInUse('claude').id === 'a1', 'reason: ar_standby'); P.accounts[0].state = 'limit'; ok(c.arInUse('claude').id === 'a3', 'reason: ar_in_use_next'); P.accounts[0].state = 'ok'; P.accounts[2].state = s0; }
@@ -3130,7 +3132,8 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
       calls.length = 0; await c.arRename('claude', a2, '<b>公司</b>'); ok(!calls.length && /名稱沒變/.test(c.S.ar.msg.claude), 'reason: ar_rename_unchanged_sent');
       await c.arRename('claude', a2, '  '); ok(!calls.length && /名稱要寫/.test(c.S.ar.msg.claude), 'reason: ar_rename_empty_sent');
       c.reply.acct_label = { done: true, nothing: true, reason: 'label_unchanged' }; await c.arRename('claude', a2, '另一個'); ok(c.S.ar.msg.claude === '名稱沒變,沒有存', 'reason: ar_rename_nothing_reply'); delete c.reply.acct_label; calls.length = 0;
-      await c.arRename('claude', a2, ' 新  名 '); ok(calls.length && calls[0][0] === 'acct_label' && calls[0][1].id === 'a2' && calls[0][1].label === '新 名' && c.S.ar.ren === '' && c.S.ar.msg.claude === '已改名為「新 名」', 'reason: ar_rename_sent ' + JSON.stringify(calls[0])); }
+      c.S.ar.ren = 'claude:a2'; c.S.ar.renV = '打到一半'; ok(/data-arrenv="claude:a2"[^>]*value="打到一半"/.test(c.arHtml('claude')), 'reason: ar_rename_typed_lost'); c.S.ar.renV = '';  ok(/value=""/.test(c.arHtml('claude').match(/data-arrenv[^>]*>/)[0]), 'reason: ar_rename_cleared_refilled'); c.S.ar.renV = '打過的字';
+      await c.arRename('claude', a2, ' 新  名 '); ok(calls.length && calls[0][0] === 'acct_label' && calls[0][1].id === 'a2' && calls[0][1].label === '新 名' && c.S.ar.ren === '' && c.S.ar.msg.claude === '已改名為「新 名」' && c.S.ar.renV === null, 'reason: ar_rename_sent ' + JSON.stringify(calls[0])); }
     c.acts = ALL.slice(); calls.length = 0;
     { const d3 = new Date((Math.floor(Date.now() / 1000) - 180) * 1000), hm3 = String(d3.getHours()).padStart(2, '0') + ':' + String(d3.getMinutes()).padStart(2, '0');
       ok(h.includes('<div class="arnote">' + hm3 + ' 從「原本」換到「&lt;i&gt;公司&lt;/i&gt;」(@ab12)') && !/NaN/.test(h), 'reason: ar_last_relay ' + h); }
@@ -3184,6 +3187,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok(ws.includes("S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv);") && ws.includes("if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }") && ws.includes("if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序');"), 'reason: ar_clicks_not_wired');
   ok(ws.includes("{ const b = x.closest('[data-armenu]'); if (b) { if (S.ar) S.ar.menu = S.ar.menu === b.dataset.armenu ? '' : b.dataset.armenu; return render(); } }") && ws.includes("{ const b = x.closest('[data-arinfo]'); if (b) { if (S.ar) S.ar.info = S.ar.info === b.dataset.arinfo ? '' : b.dataset.arinfo; return render(); } }") && ws.includes("if (a && inp) arRename(k.pv, a, inp.value); return; } }"), 'reason: ar_menu_info_rename_clicks');
   ok(ws.includes("<span class=\"acs\">${esc(st)}</span>${relay ? '' : pick + `<span class=\"acbtn\">${btn}</span>`}</div>") && ws.includes("const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k);"), 'reason: ar_header_still_has_browser_and_relogin');
+  ok(ws.includes("if (e.target.dataset && e.target.dataset.arrenv && S.ar) { S.ar.renV = e.target.value; return; }") && ws.includes("if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { ri.focus();") && ws.includes("matches('[data-arrenv]') ? { a: document.activeElement.selectionStart"), 'reason: ar_rename_typing_not_kept');
   ok(ws.includes("const brw = C && C.browser ? C.browser : rlBrowserNow(pv); let opened = false;") && ws.includes("if (t && t.dataset && t.dataset.arbrowser) { const k = arKey(t.dataset.arbrowser), a = arFind(k); if (a) arBrowserSet(k.pv, a, t.value); }"), 'reason: ar_browser_relogin_wiring');
   ok(ws.includes("el.addEventListener('drop', (e) => {") && ws.includes("if (f && t && f.pv === t.pv) e.preventDefault();") && ws.includes('${open ? lines + arHtml(k) :'), 'reason: ar_drag_or_card_not_wired');
   { // 驗證卡(aibd 沒給 shown 時)
@@ -3193,7 +3197,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     const flat = (w) => w[0] + '|' + w[1].map((x) => x[0] + '=' + x[1]).join('|');
     ok(flat(fc.W.acct_add({ provider: 'claude', method: 'api_key', label: 'L', key: 'x' }, { key_last4: 'WXYZ' })) === '加入 Claude API Key(…WXYZ)|名稱=L|=用到上限時,新開的席會改用下一組帳號', 'reason: ar_card_add_key');
     ok(/^加入 Claude API Key\(…9999\)/.test(flat(fc.W.acct_add({ provider: 'claude', method: 'api_key', label: 'L' }, {}))) && /^加入 Claude 帳號\(OAuth 登入\)/.test(flat(fc.W.acct_add({ provider: 'claude', method: 'oauth', label: 'L' }, {}))), 'reason: ar_card_add_other');
-    ok(flat(fc.W.acct_remove({ provider: 'claude', id: 'a2' })) === '刪除 Claude 帳號「公司」|=這組的登入與金鑰會真的刪掉,不能救回', 'reason: ar_card_remove');
+    ok(flat(fc.W.acct_remove({ provider: 'claude', id: 'a2' })) === '刪除 Claude 帳號「公司」|代號=a2|=這組的登入與金鑰會真的刪掉,不能救回', 'reason: ar_card_remove ' + flat(fc.W.acct_remove({ provider: 'claude', id: 'a2' })));
     ok(flat(fc.W.acct_order({ provider: 'claude', ids: ['a2', 'a1'] })) === '改 Claude 帳號接替順序|順序=公司 → 原本的登入|=第 1 組到上限時,新開的席改用下一組', 'reason: ar_card_order');
   }
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');

@@ -156,7 +156,7 @@ k 'const label = String(raw || '\'''\'').replace(/\s+/g, '\'' '\'').trim();' 'co
 # AR66 沒有 acct_label 也出改名
 k 'if (arHas('\''acct_label'\'')) m.push(' 'if (true) m.push('
 # AR67 改名框把名稱當 HTML
-k 'aria-label="新名稱" value="${esc(a.label || '\'''\'')}">' 'aria-label="新名稱" value="${a.label || '\'''\''}">'
+k 'value="${esc(typeof A.renV === '\''string'\'' ? A.renV : a.label || '\'''\'')}">' 'value="${typeof A.renV === '\''string'\'' ? A.renV : a.label || '\'''\''}">'
 # AR68 刪除確認沒寫哪一組
 k '確定刪除「${esc(name)}」?' '確定刪除?'
 # AR69 守門警告沒顯示
@@ -168,8 +168,18 @@ k 'S.ar && S.ar.d && S.ar.d.plugin_on && arAccts(pv).L.length);' 'S.ar && S.ar.d
 # AR72 舊後端也當有帳號接力
 k 'const arOn = (pv) => !!(arHas('\''acct_list'\'') &&' 'const arOn = (pv) => !!(true &&'
 # AR73 把手不是點陣
-k '<span class="argrip evdrag" aria-hidden="true" title="拖曳調整順序">⋮⋮</span>' '<span class="argrip" aria-hidden="true">⋮⋮</span>'
+k '<span class="evdrag argrip" aria-hidden="true"></span>' '<span class="argrip" aria-hidden="true">⋮⋮</span>'
 # AR74 改名後端說沒變仍說已改
 k 'S.ar.msg[pv] = r && r.nothing === true ? '\''名稱沒變,沒有存'\'' :' 'S.ar.msg[pv] = false ? '\''名稱沒變,沒有存'\'' :'
 # AR75 改名不合沒白話
 k 'bad_acct_label: '\''名稱不能用' 'bad_acct_labelx: '\''名稱不能用'
+# AR82 改名框打的字沒記
+k 'if (e.target.dataset && e.target.dataset.arrenv && S.ar) { S.ar.renV = e.target.value; return; }' ''
+# AR83 改名框重畫用舊名蓋回
+k 'typeof A.renV === '\''string'\'' ? A.renV : a.label || '\'''\''' 'a.label || '\'''\'''
+# AR84 改名框重畫掉焦點
+k 'if (arf) { const ri = document.querySelector('\''[data-arrenv]'\'');' 'if (false) { const ri = document.querySelector('\''[data-arrenv]'\'');'
+# AR85 改名存完沒清打的字
+k 'S.ar.ren = '\'''\''; S.ar.renV = null;' 'S.ar.ren = '\'''\'';'
+# AR86 刪帳號卡沒寫代號
+k '[['\''代號'\'', String(b.id || '\'''\''), true], ['\'''\'', '\''這組的登入'\''' '[['\'''\'', '\''這組的登入'\'''

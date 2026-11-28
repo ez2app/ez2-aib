@@ -198,11 +198,11 @@ k '<span class="sknote">改動不會自動推上共用倉</span>${ivHtml('\''ski
 # IV15 選宮格仍畫直列
 k '(ivGet('\''skill'\'') === '\''grid'\'' ? skGrid(rows) : rows.map(skRow).join('\'''\''))' '(rows.map(skRow).join('\'''\''))'
 # IV16 宮格點了沒詳情
-k '${sel ? `<div class="icdet">${skRow(sel)}</div>` : '\'''\''}' '${'\'''\''}'
+k 'det = S.skInfo === n ? `<div class="icdet"' 'det = false ? `<div class="icdet"'
 # IV17 宮格標題當 HTML
 k '<b class="ict1">${esc(t)}</b>' '<b class="ict1">${t}</b>'
 # IV18 宮格簡述當 HTML
-k '<span class="ics1">${esc(sm)}</span>' '<span class="ics1">${sm}</span>'
+k '<b class="ict1">${esc(t)}</b><span class="ics1">${esc(sm)}</span></button>${!local' '<b class="ict1">${esc(t)}</b><span class="ics1">${sm}</span></button>${!local'
 # IV19 宮格開關不看 act
 k '${!local && hasAct('\''skill_toggle'\'') === true ? `<span class="icsw">' '${!local ? `<span class="icsw">'
 # IV20 直列沒圖示
@@ -210,4 +210,10 @@ k '<span class="hd ${on ? '\''hg'\'' : '\'''\''}"></span>${icIcon(x.card, '\''sk
 # IV21 被拒的技能在宮格也能啟用
 k '${dis}${!on && rf ? '\'' disabled title="'\'' + esc(rf) + '\''"'\'' : '\'''\''}>${on ? '\''關閉'\'' : '\''啟用'\''}' '${dis}>${on ? '\''關閉'\'' : '\''啟用'\''}'
 # IV22 圖示名單跟後端對不上(少一個)
-k 'terminal: '\''M4 17l6-6-6-6M12 19h8'\'', ' ''
+k 'console: '\''M4 17l6-6-6-6M12 19h8'\'', ' ''
+# IV23 詳情不在被點那張那一排下(格子不 dense)
+kc '.icgrid{display:grid;grid-auto-flow:row dense;' '.icgrid{display:grid;'
+# IV24 詳情沒佔滿一排
+kc '.icdet{grid-column:1/-1;' '.icdet{'
+# IV25 宮格鈕不是 2×2 小格
+k '<rect x="9" y="9" width="5" height="5" rx="1"/></svg></button>' '</svg></button>'
