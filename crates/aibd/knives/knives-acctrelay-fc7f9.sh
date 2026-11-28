@@ -250,4 +250,8 @@ k 'e.target.dataset.armenu && (e.key === '\''Enter'\'' || e.key === '\'' '\'')' 
 # AR89 aria-expanded 不跟著
 k 'aria-expanded="${A.menu === key ? '\''true'\'' : '\''false'\''}" aria-label="${esc(name)}:點一下' 'aria-expanded="false" aria-label="${esc(name)}:點一下'
 # AR90 列尾沒有箭頭
-k '${m.length && typeof chvSpan === '\''function'\'' ? chvSpan(A.menu === key, '\''evchv archv'\'') : '\'''\''}${menu}' '${menu}'
+k '${m.length && typeof chvSpan === '\''function'\'' ? chvSpan(A.menu === key, '\''evchv archv'\'') : '\'''\''}</span>${menu}' '</span>${menu}'
+# AR91 收起的列沒包成一行(下拉掉到第二行)
+kc '.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:nowrap;' '.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:wrap;'
+# AR92 被 … 切掉的字滑過看不到
+k '<span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join('\'' · '\''))}">' '<span class="arline">'

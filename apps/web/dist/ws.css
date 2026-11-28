@@ -1948,10 +1948,10 @@ label.rvr{cursor:pointer}
 .arrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 2px;border-radius:8px}.arrow[draggable="true"]{cursor:grab}
 .arrow .argrip{color:var(--dim);font-size:12px}
 .arrow.on{background:color-mix(in srgb,var(--gold) 7%,transparent)}
-.arrow .arnm{flex:1;min-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.arrow .arnm{flex:1 1 40px;min-width:40px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .arrow .arhow,.arrow .arst{font-size:12px;color:var(--dim);white-space:nowrap}
 .arrow.on .arst{color:var(--gold2)}
-.arrow .arbr{background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 4px;font:inherit;font-size:12px;max-width:140px;width:auto}
+.arrow .arbr{background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 4px;font:inherit;font-size:12px;max-width:110px;min-width:0;flex:0 1 auto;width:auto}
 .arrow[data-armenu]{cursor:pointer}.arrow[data-armenu]:hover{background:var(--panel2)}.arrow[data-armenu]:focus-visible{outline:2px solid var(--gold);outline-offset:1px}.arrow .archv{flex:0 0 auto;color:var(--dim);display:inline-flex}
 .arrow .armenu,.arrow .arsub{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-left:24px}
 .arrow .armenu{justify-content:flex-end}
@@ -2000,3 +2000,7 @@ label.rvr{cursor:pointer}
 .arbox.fold{padding-bottom:6px}
 .acwrap.acg{display:grid;gap:8px}.acg .acc{min-width:0;display:flex;flex-direction:column;gap:6px}.acg .acc.open{grid-column:1/-1}.acg .ach{display:flex;align-items:center;gap:6px;min-width:0}.acg .ach b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.acg .acgs{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim)}.acg .acc:not(.open) .acsum{display:flex;flex-direction:column;align-items:stretch;gap:4px}.acg .acgb{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.acg .acgb .acsel{max-width:100%;min-width:0;flex:1 1 90px}
 .hcard{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:10px;border:1px solid var(--line2);border-radius:10px;background:var(--panel)}.hcard .ics1{display:flex;align-items:center;gap:6px}.hcard .hver{color:var(--dim);font-variant-numeric:tabular-nums}.hcard .ics1,.hcard .ict1{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+/* ebab8 12:28:收起的接力列一行放完(瀏覽器下拉跟名稱同一行);名稱 / 狀態太長就 …,窄到放不下先藏 OAuth / Key,再窄才換行 */
+.arbox{container-type:inline-size}.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:nowrap;align-items:center;gap:6px}.arline .arnm{flex:0 1 auto;min-width:4em}.arline .arst{min-width:2em;overflow:hidden;text-overflow:ellipsis;flex:0 3 auto}.arline .arbr{flex:0 2 auto;min-width:64px;max-width:110px}.arline .archv{margin-left:auto}
+@container (max-width:340px){.arrow .arline .arhow{display:none}}
+@container (max-width:230px){.arrow .arline{flex-wrap:wrap}}

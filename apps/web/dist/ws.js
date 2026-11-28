@@ -1425,9 +1425,9 @@
     const cells = cards.filter((t) => t && typeof t === 'object').map((t) => {
       const id = String(t.id || t.name || ''), card = typeof icObj === 'function' ? icObj(t.card) : null;
       const ttl = card && typeof icPick === 'function' ? (icPick(card, 'title').text || id) : id;
-      const sm = card && typeof icPick === 'function' ? (icPick(card, 'summary').text || String(t.desc || '')) : String(t.desc || '');
+      const sm0 = card && typeof icPick === 'function' ? (icPick(card, 'summary').text || String(t.desc || '')) : String(t.desc || ''), sm = typeof icLine1 === 'function' ? icLine1(sm0) || '佈景' : sm0;
       const ico = typeof icIcon === 'function' ? icIcon(card, 'theme', id, true) : '';
-      return `<div class="iccell${S.thPick === id ? ' on' : ''}"><button type="button" class="icopen" data-thcard="${esc(id)}" aria-expanded="${S.thPick === id}">${ico}<b class="ict1">${esc(ttl)}</b><span class="ics1">${esc(sm)}</span></button></div>`;
+      return `<div class="iccell${S.thPick === id ? ' on' : ''}"><button type="button" class="icopen" data-thcard="${esc(id)}" aria-expanded="${S.thPick === id}">${ico}${typeof icTtl === 'function' ? icTtl(ttl) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button></div>`;
     }).join('');
     const sel = cards.find((t) => t && String(t.id || t.name || '') === S.thPick);
     return `<div class="${ivGridCls('theme')}">${cells}</div>${sel ? `<div class="icdet">${themeCardRow(sel)}</div>` : ''}`;
@@ -1489,8 +1489,8 @@
   function skTogBtn(x, dis) { const n = String(x.name), on = skOn(x), rf = icRefused(x.card || { refused: x.refused }); return `<button type="button" class="k" data-sktog="${esc(n)}" data-skon="${on ? '0' : '1'}"${dis}${!on && rf ? ' disabled title="' + esc(rf) + '"' : ''}>${on ? '關閉' : '啟用'}</button>`; }
   function skGrid(rows) { // 宮格:48px 圖示 · 標題 · 一行簡述 · 開關;點卡片在格子下面開詳情(同直列那一列)
     const K = S.sk || {}, dis = K.busy ? ' disabled' : '';
-    const cells = rows.map((x) => { const n = String(x.name), det = S.skInfo === n ? `<div class="icdet" role="region" aria-label="詳情">${skRow(x)}</div>` : '', local = x.kind !== 'linked' && x.kind !== 'source_only', t = icPick(x.card, 'title').text || n, sm = icPick(x.card, 'summary').text || String(x.description || '');
-      return `<div class="iccell${S.skInfo === n ? ' on' : ''}"><button type="button" class="icopen" data-skcard="${esc(n)}" aria-expanded="${S.skInfo === n}">${icIcon(x.card, 'skill', n, true)}<b class="ict1">${esc(t)}</b><span class="ics1">${esc(sm)}</span></button>${!local && hasAct('skill_toggle') === true ? `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span>${skTogBtn(x, dis)}</span>` : `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span><span class="hv" title="${esc(SK_STATE_WHY[x.kind === 'local' ? 'local' : 'other'])}">${esc(skState(x))}</span></span>`}</div>${det}`; }).join('');
+    const cells = rows.map((x) => { const n = String(x.name), det = S.skInfo === n ? `<div class="icdet" role="region" aria-label="詳情">${skRow(x)}</div>` : '', local = x.kind !== 'linked' && x.kind !== 'source_only', t = icPick(x.card, 'title').text || n, sm = icLine1(icPick(x.card, 'summary').text) || icLine1(x.description) || '技能';
+      return `<div class="iccell${S.skInfo === n ? ' on' : ''}"><button type="button" class="icopen" data-skcard="${esc(n)}" aria-expanded="${S.skInfo === n}">${icIcon(x.card, 'skill', n, true)}${icTtl(t)}<span class="ics1">${esc(sm)}</span></button>${!local && hasAct('skill_toggle') === true ? `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span>${skTogBtn(x, dis)}</span>` : `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span><span class="hv" title="${esc(SK_STATE_WHY[x.kind === 'local' ? 'local' : 'other'])}">${esc(skState(x))}</span></span>`}</div>${det}`; }).join('');
     return `<div class="${ivGridCls('skill')}">${cells}</div>`; // ebab8 10:0x:詳情開在被點那張所在那一排下面(格子 dense 排,詳情佔滿一排緊接在那張後面)
   }
   function skRow(x) {
@@ -1605,7 +1605,7 @@
   }
   const IC_ICONS = { chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', broom: 'M19 3l-7 7M9 10l5 5M4 21c1-4 2-8 5-11l5 5c-3 3-7 4-10 6z', thermo: 'M10 14V4a2 2 0 0 1 4 0v10a4 4 0 1 1-4 0z', key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4', book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5', code: 'M16 18l6-6-6-6M8 6l-6 6 6 6', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20', brush: 'M9 15a3 3 0 0 0-3 3c0 1.5-1 2-2 2 1 1 2.5 1.5 4 1.5a3.5 3.5 0 0 0 3.5-3.5 3 3 0 0 0-2.5-3zM14 13l7-7a2 2 0 0 0-3-3l-7 7', shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', bolt: 'M13 2L3 14h9l-1 8 10-12h-9l1-8z', folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', console: 'M4 17l6-6-6-6M12 19h8', chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.35-4.35', image: 'M3 3h18v18H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21', music: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2', calendar: 'M3 4h18v18H3zM16 2v4M8 2v4M3 10h18', mail: 'M4 4h16v16H4zM4 6l8 7 8-7', cloud: 'M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z', lock: 'M5 11h14v11H5zM7 11V7a5 5 0 0 1 10 0v4', gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1', star: 'M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z', puzzle: 'M10 3h4v2a2 2 0 1 0 4 0V3h3v7h-2a2 2 0 1 0 0 4h2v7h-7v-2a2 2 0 1 0-4 0v2H3v-7h2a2 2 0 1 0 0-4H3V3z' }; // 名單同後端 aib_plugin::card::ICONS(c2f0b 13f20abdfc),要增刪兩邊同一顆頭改
   // Andy 11-28 09:2x(定稿 §十一):card.icon = 內建圖示名稱(白名單 24 個,我們自己畫的 inline SVG,currentColor);不收作者給的 SVG / 圖檔。沒寫或不在名單 ⇒ 字首方塊,底色依種類
-  const IC_PREFIX = /^(?:ez2app|ez2|aib2|aib)[-_ .]+/i;
+  const IC_PREFIX = /^(?:(?:ez2app|ez2|aib2|aib)[-_ .]+)+/i;
   const icHue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return h % 6; }; // 同種類色系裡 6 個底色,照名稱雜湊
   const IC_KIND = { plugin: '外掛', theme: '佈景', skill: 'Skill' };
   const IC_IMG = new Map();
@@ -1619,6 +1619,9 @@
     return `<span class="${cls} ici h${icHue(String(C.id || name || t0))}" aria-hidden="true">${esc(/[a-z]/.test(ch) ? ch.toUpperCase() : ch)}</span>`;
   }
   // 直列 / 宮格(§十一):外掛、佈景、SKILL 三個分頁各一個切換,各自記住;壞了預設直列。ae921 外掛 / 佈景分頁接同一組:ivGet('ext') / ivHtml('ext')
+  // ebab8 12:28:宮格標題去 ez2- / aib- 前綴(滑過看全名);第二行是說明的第一行,沒有說明才寫種類
+  const icTtl = (t) => { const s0 = String(t || '').trim(), r = s0.replace(IC_PREFIX, '') || s0; return `<b class="ict1" title="${esc(s0)}">${esc(r)}</b>`; };
+  const icLine1 = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).find(Boolean) || '';
   const IV_TABS = ['ext', 'theme', 'skill', 'host', 'login']; // ebab8 11:59:功能區五個分頁都要宮格 + 分頁,各自記
   function ivGet(tab) { if (!S.iv) S.iv = {}; if (S.iv[tab] !== 'list' && S.iv[tab] !== 'grid') { let v = ''; try { v = localStorage.getItem('aib.ws.view.' + tab) || ''; } catch (_) { /* 讀不到:直列 */ } S.iv[tab] = v === 'grid' ? 'grid' : 'list'; } return S.iv[tab]; }
   function ivSet(tab, v) { if (!IV_TABS.includes(tab) || (v !== 'list' && v !== 'grid')) return; if (!S.iv) S.iv = {}; S.iv[tab] = v; try { localStorage.setItem('aib.ws.view.' + tab, v); } catch (_) { /* 存不了:這次有效 */ } render(); }
@@ -1998,7 +2001,7 @@
       const del = A.del === key ? `<div class="arsub"><span class="skdel">確定刪除「${esc(name)}」?這組的登入${a.method === 'api_key' ? '與金鑰' : ''}會真的刪掉,不能救回</span><button type="button" class="k n" data-ardelok="${esc(key)}"${busy}>確定刪除</button><button type="button" class="k" data-ardel="">取消</button></div>` : '';
       const ren = A.ren === key ? `<div class="arsub"><input class="skin" data-arrenv="${esc(key)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="新名稱" value="${esc(typeof A.renV === 'string' ? A.renV : a.label || '')}"><button type="button" class="k g" data-arrenok="${esc(key)}"${busy}>存名稱</button><button type="button" class="k" data-arren="">取消</button></div>` : '';
       const grip = canMove ? '<span class="evdrag argrip" aria-hidden="true"></span>' : '';
-      return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}>${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
+      return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
     }).join('');
     const full = P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
     const lrAt = P && P.last_relay ? (typeof P.last_relay.at === 'number' ? P.last_relay.at : Date.parse(P.last_relay.at) / 1000) : NaN; // f163c L1:6770f 送 unix 秒(同 earliest_reset);字串也收
@@ -2479,9 +2482,9 @@
         const card = typeof icObj === 'function' ? icObj(p.card) : null, ref = card ? icRefused(card) : '';
         const dot = ref ? 'hr' : okRun && on ? 'hg' : on ? 'hr' : '';
         const ttl = card && typeof icPick === 'function' ? (icPick(card, 'title').text || nm) : nm;
-        const sm = ref || (card && typeof icPick === 'function' ? icPick(card, 'summary').text : '') || plgSum(p) || '';
+        const sm = ref || (typeof icLine1 === 'function' ? icLine1((card && typeof icPick === 'function' ? icPick(card, 'summary').text : '') || plgSum(p)) || '外掛' : (card && typeof icPick === 'function' ? icPick(card, 'summary').text : '') || plgSum(p) || '');
         const btn = canSet && p.on !== null ? `<button type="button" class="k ${on ? '' : 'g'}" data-plgset="${esc(nm)}" data-plgon="${on ? '0' : '1'}" ${T.busy || (!on && ref) ? 'disabled' : ''}>${on ? '關閉' : '打開'}</button>` : '';
-        return `<div class="iccell${S.plgPick === nm ? ' on' : ''}"><button type="button" class="icopen" data-plgcard="${esc(nm)}" aria-expanded="${S.plgPick === nm}">${icIcon(iconFor(card, nm), 'plugin', nm, true)}<b class="ict1">${esc(ttl)}</b><span class="ics1">${esc(sm)}</span></button>${btn ? `<span class="icsw"><span class="hd ${dot}"></span>${btn}</span>` : ''}</div>`;
+        return `<div class="iccell${S.plgPick === nm ? ' on' : ''}"><button type="button" class="icopen" data-plgcard="${esc(nm)}" aria-expanded="${S.plgPick === nm}">${icIcon(iconFor(card, nm), 'plugin', nm, true)}${typeof icTtl === 'function' ? icTtl(ttl) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button>${btn ? `<span class="icsw"><span class="hd ${dot}"></span>${btn}</span>` : ''}</div>`;
       }).join('');
       const sel = list.find((p) => !p.problem && String(p.name || '') === S.plgPick);
       h += `<div class="${typeof ivGridCls === 'function' ? ivGridCls('ext') : 'icgrid'}">${cells}</div>${sel && pg.items.includes(sel) ? `<div class="icdet">${plgRow(sel)}</div>` : ''}${pg.nav}`;

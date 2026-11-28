@@ -200,9 +200,9 @@ k 'return (ivGet('\''skill'\'') === '\''grid'\'' ? skGrid(g.items) : g.items.map
 # IV16 宮格點了沒詳情
 k 'det = S.skInfo === n ? `<div class="icdet"' 'det = false ? `<div class="icdet"'
 # IV17 宮格標題當 HTML
-k '<b class="ict1">${esc(t)}</b>' '<b class="ict1">${t}</b>'
+k 'title="${esc(s0)}">${esc(r)}</b>`; };' 'title="${esc(s0)}">${r}</b>`; };'
 # IV18 宮格簡述當 HTML
-k '<b class="ict1">${esc(t)}</b><span class="ics1">${esc(sm)}</span></button>${!local' '<b class="ict1">${esc(t)}</b><span class="ics1">${sm}</span></button>${!local'
+k '${icTtl(t)}<span class="ics1">${esc(sm)}</span></button>${!local' '${icTtl(t)}<span class="ics1">${sm}</span></button>${!local'
 # IV19 宮格開關不看 act
 k '${!local && hasAct('\''skill_toggle'\'') === true ? `<span class="icsw">' '${!local ? `<span class="icsw">'
 # IV20 直列沒圖示
@@ -379,3 +379,21 @@ k 'front_matter_key: '\''AIB 不收要求權限的技能(SKILL.md 開頭有 allo
 k 'msg: r && r.same === true ? '\''已經是最新('\'' + icStr(r.sha8) + '\'',剛剛查過)'\'' :' 'msg: false ? '\'''\'' :'
 # UG20 回退後不講停用
 k 'Number(r.dropped_v) ? '\'';最舊的 v'\'' + Number(r.dropped_v) + '\'' 已刪掉'\'' : '\'''\'') + skOffSay(wasOn, r);' 'Number(r.dropped_v) ? '\'';最舊的 v'\'' + Number(r.dropped_v) + '\'' 已刪掉'\'' : '\'''\'');'
+# GP31 標題不去前綴
+k 'const s0 = String(t || '\'''\'').trim(), r = s0.replace(IC_PREFIX, '\'''\'') || s0;' 'const s0 = String(t || '\'''\'').trim(), r = s0;'
+# GP32 前綴只去一層(ez2-aib- 剩 aib-)
+k '/^(?:(?:ez2app|ez2|aib2|aib)[-_ .]+)+/i' '/^(?:(?:ez2app|ez2|aib2|aib)[-_ .]+)/i'
+# GP33 說明整段不取第一行
+k 'String(s || '\'''\'').split(/\r?\n/).map((x) => x.trim()).find(Boolean) || '\'''\'';' 'String(s || '\'''\'').trim();'
+# GP34 沒說明時空著不寫種類
+k 'icLine1(x.description) || '\''技能'\'';' 'icLine1(x.description) || '\'''\'';'
+# GP35 SKILL 宮格沒用去前綴標題
+k '${icIcon(x.card, '\''skill'\'', n, true)}${icTtl(t)}' '${icIcon(x.card, '\''skill'\'', n, true)}<b class="ict1">${esc(t)}</b>'
+# GP36 外掛宮格標題不去前綴
+k '${icIcon(iconFor(card, nm), '\''plugin'\'', nm, true)}${typeof icTtl === '\''function'\'' ? icTtl(ttl) : `<b class="ict1">${esc(ttl)}</b>`}' '${icIcon(iconFor(card, nm), '\''plugin'\'', nm, true)}${false ? icTtl(ttl) : `<b class="ict1">${esc(ttl)}</b>`}'
+# GP37 外掛沒說明時空著
+k 'icLine1((card && typeof icPick === '\''function'\'' ? icPick(card, '\''summary'\'').text : '\'''\'') || plgSum(p)) || '\''外掛'\''' 'icLine1((card && typeof icPick === '\''function'\'' ? icPick(card, '\''summary'\'').text : '\'''\'') || plgSum(p)) || '\'''\'''
+# GP38 佈景宮格標題不去前綴
+k '${ico}${typeof icTtl === '\''function'\'' ? icTtl(ttl) : `<b class="ict1">${esc(ttl)}</b>`}' '${ico}${false ? icTtl(ttl) : `<b class="ict1">${esc(ttl)}</b>`}'
+# GP39 佈景說明不取第一行
+k 'sm = typeof icLine1 === '\''function'\'' ? icLine1(sm0) || '\''佈景'\'' : sm0;' 'sm = sm0;'
