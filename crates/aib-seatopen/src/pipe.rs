@@ -111,19 +111,30 @@ pub fn agy_version_ok(out: &str) -> bool {
 }
 
 /// What an agy safe seat must be started with, each exactly once (agy 1.5.19): the prompt
-/// read from stdin as stream-json, the output as stream-json. `--print=` (empty) is checked by
-/// [`agy_safe_refusal`] itself: it is the only print word, and empty.
+/// read from stdin as stream-json, the output as stream-json, no slash command or skill
+/// expanded from a prompt. `--print=` (empty) and `--settings=` [`AGY_SAFE_SETTINGS`] are
+/// checked by [`agy_safe_refusal`] itself.
 pub const AGY_SAFE_REQUIRED: &[(&str, Option<&str>)] = &[
     ("--input-format", Some("stream-json")),
     ("--output-format", Some("stream-json")),
+    ("--disable-slash-commands", None),
 ];
+
+/// The settings an agy safe seat runs with, given as this one `--settings=` word (this session
+/// only, never saved). Measured 08de5 11-28 on 1.5.19: without it a print turn's tools run
+/// unasked (`request-review` writes the workspace and runs commands, `--sandbox` and
+/// `--mode=plan` too); with it `write_file`, `run_command`, `read_file` and a subagent's tools
+/// all come back `ERROR` "matches user-configured deny rule", even over a user settings.json of
+/// `always-proceed` + allow everything, and `init` says `permission_mode` `strict`. Left on:
+/// `search_web` (Google's search, nothing on this machine).
+pub const AGY_SAFE_SETTINGS: &str = r#"{"toolPermission":"strict","agentMode":"","permissions":{"allow":[],"ask":[],"deny":["read_file(*)","write_file(*)","command(*)","read_url(*)","execute_url(*)","mcp(*)","unsandboxed(*)"]}}"#;
 
 /// Words that would give an agy safe seat tools that run without asking, another folder,
 /// agent, project or remote, settings of its own, or a conversation aibd did not name.
 pub const AGY_SAFE_FORBIDDEN: &[&str] = &[
     "--dangerously-skip-permissions",
     "--mode",
-    "--settings",
+    "--sandbox",
     "--add-dir",
     "--agent",
     "--remote-agent",
@@ -143,21 +154,29 @@ pub const AGY_SAFE_FORBIDDEN: &[&str] = &[
     "--log-file",
 ];
 
-/// The first reason an agy argv is not a safe seat's: [`safe_refusal`] with agy's lists, and
-/// `--print=` given exactly once and empty (the prompt comes on stdin, never in argv).
+/// The first reason an agy argv is not a safe seat's: [`safe_refusal`] with agy's lists,
+/// `--print=` given exactly once and empty (the prompt comes on stdin, never in argv), and
+/// `--settings=` given exactly once as [`AGY_SAFE_SETTINGS`] (no file path, no other JSON).
 pub fn agy_safe_refusal(argv: &[String]) -> Option<String> {
     if let Some(why) = safe_refusal(argv, AGY_SAFE_REQUIRED, AGY_SAFE_FORBIDDEN) {
         return Some(why);
     }
     let words = argv.get(1..).unwrap_or_default();
-    let print: Vec<&String> = words
-        .iter()
-        .filter(|w| w.split_once('=').map_or(w.as_str(), |(n, _)| n) == "--print")
-        .collect();
-    match print.as_slice() {
-        [w] if w.as_str() == "--print=" => None,
-        [] => Some("missing:--print=".to_owned()),
-        _ => Some("prompt:--print".to_owned()),
+    let named = |flag: &str| -> Vec<&String> {
+        words
+            .iter()
+            .filter(|w| w.split_once('=').map_or(w.as_str(), |(n, _)| n) == flag)
+            .collect()
+    };
+    match named("--print").as_slice() {
+        [w] if w.as_str() == "--print=" => {}
+        [] => return Some("missing:--print=".to_owned()),
+        _ => return Some("prompt:--print".to_owned()),
+    }
+    match named("--settings").as_slice() {
+        [w] if w.strip_prefix("--settings=") == Some(AGY_SAFE_SETTINGS) => None,
+        [] => Some("missing:--settings".to_owned()),
+        _ => Some("settings:--settings".to_owned()),
     }
 }
 
@@ -630,10 +649,12 @@ fn argv_with(
                 "--output-format",
                 "stream-json",
                 "--print=",
+                "--disable-slash-commands",
             ]
             .iter()
             .map(|s| (*s).to_owned())
             .collect();
+            a.push(format!("--settings={AGY_SAFE_SETTINGS}"));
             if let Some(m) = model {
                 a.push("--model".into());
                 a.push(m.into());
@@ -1042,6 +1063,7 @@ mod tests {
     fn agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back() {
         // B4 (agy 1.5.19, 08de5 11-28): the prompt a stream-json line on stdin, never argv
         let a = pipe_argv("agy", "safe", Some("gemini-3.8-flash-low"), ID).unwrap();
+        let settings = format!("--settings={AGY_SAFE_SETTINGS}");
         assert_eq!(
             a,
             [
@@ -1051,11 +1073,50 @@ mod tests {
                 "--output-format",
                 "stream-json",
                 "--print=",
+                "--disable-slash-commands",
+                settings.as_str(),
                 "--model",
                 "gemini-3.8-flash-low"
             ]
         );
         assert_eq!(agy_safe_refusal(&a), None);
+        // the deny list is every local action agy 1.5.19 names, and nothing is allowed
+        for action in [
+            "read_file",
+            "write_file",
+            "command",
+            "read_url",
+            "execute_url",
+            "mcp",
+            "unsandboxed",
+        ] {
+            assert!(
+                AGY_SAFE_SETTINGS.contains(&format!("\"{action}(*)\"")),
+                "{action}"
+            );
+        }
+        assert!(AGY_SAFE_SETTINGS.contains(r#""toolPermission":"strict""#));
+        assert!(AGY_SAFE_SETTINGS.contains(r#""allow":[]"#));
+        let without = |flag: &str| -> Vec<String> {
+            a.iter().filter(|w| !w.starts_with(flag)).cloned().collect()
+        };
+        assert_eq!(
+            agy_safe_refusal(&without("--settings")).as_deref(),
+            Some("missing:--settings")
+        );
+        assert_eq!(
+            agy_safe_refusal(&without("--disable-slash-commands")).as_deref(),
+            Some("missing:--disable-slash-commands")
+        );
+        for other in ["--settings={}", "--settings=/tmp/s.json", "--settings"] {
+            let mut w = without("--settings");
+            w.push(other.into());
+            assert_eq!(
+                agy_safe_refusal(&w).as_deref(),
+                Some("settings:--settings"),
+                "{other}"
+            );
+        }
         assert_eq!(
             pipe_argv("agy", "dgrs", None, ID),
             Err(PipeRefused::ProviderMode("agy".into(), "dgrs".into()))
@@ -1074,7 +1135,7 @@ mod tests {
         );
         assert_eq!(
             with(&["--settings={}"]).as_deref(),
-            Some("forbidden:--settings")
+            Some("settings:--settings")
         );
         assert_eq!(with(&["--print=hi"]).as_deref(), Some("prompt:--print"));
         let no_print: Vec<String> = a.iter().filter(|w| *w != "--print=").cloned().collect();

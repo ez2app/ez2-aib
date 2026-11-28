@@ -31,9 +31,11 @@ pub fn user_line(prompt: &str) -> String {
     json!({"event": "user", "message": {"role": "user", "content": prompt}}).to_string()
 }
 
-/// The permission mode a seat's `init` line must show: every tool asks first. agy prints
-/// `always-proceed` under `--dangerously-skip-permissions` (measured 1.5.19).
-pub const ASKS_FIRST: &str = "request-review";
+/// The permission mode a seat's `init` line must show: `strict`, which the seat's
+/// `--settings` (`aib_seatopen::AGY_SAFE_SETTINGS`) gives. Measured 1.5.19 (08de5 11-28): the
+/// default `request-review` runs a print turn's workspace writes and commands unasked, and
+/// `--dangerously-skip-permissions` prints `always-proceed`; both end the turn.
+pub const ASKS_FIRST: &str = "strict";
 
 /// Why an agy turn failed, for the page: `logged_out` (measured: `authentication failed or
 /// timed out`), `quota` (`Individual quota reached …` / `RESOURCE_EXHAUSTED`), else `other`.
@@ -271,7 +273,7 @@ mod tests {
     fn a_result_becomes_assistant_then_result_with_the_conversation() {
         let mut c = None;
         let init = format!(
-            r#"{{"event":"init","conversation_id":"{ID}","init":{{"cwd":"/w","tools":["run_command"],"permission_mode":"request-review"}}}}"#
+            r#"{{"event":"init","conversation_id":"{ID}","init":{{"cwd":"/w","tools":["run_command"],"permission_mode":"strict"}}}}"#
         );
         assert!(translate_line(&init, &mut c).is_empty());
         assert_eq!(c.as_deref(), Some(ID));
@@ -325,6 +327,15 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("agy_permission_mode"));
+        // agy's own default, measured to write and run commands in a print turn unasked
+        let l = format!(
+            r#"{{"event":"init","conversation_id":"{ID}","init":{{"tools":[],"permission_mode":"request-review"}}}}"#
+        );
+        assert_eq!(
+            translate_line(&l, &mut c).len(),
+            1,
+            "request-review is refused"
+        );
         let l = format!(r#"{{"event":"init","conversation_id":"{ID}","init":{{}}}}"#);
         assert_eq!(
             translate_line(&l, &mut c).len(),
@@ -341,7 +352,7 @@ mod tests {
         );
         assert!(translate_line(&l, &mut c).is_empty());
         assert!(translate_line("not json", &mut c).is_empty());
-        let l = r#"{"event":"init","conversation_id":"--add-dir=/","init":{"permission_mode":"request-review"}}"#;
+        let l = r#"{"event":"init","conversation_id":"--add-dir=/","init":{"permission_mode":"strict"}}"#;
         translate_line(l, &mut c);
         assert_eq!(c, None, "only a uuid goes back into the words");
     }
