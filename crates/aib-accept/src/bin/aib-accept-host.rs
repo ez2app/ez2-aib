@@ -15,9 +15,10 @@
 //!   the same machine under a wrong host key ⇒ `no_answer` both ways; after `test_host_remove`
 //!   the key no longer gets in (own ssh `no_answer`) and the guide is back to `after_add`.
 //!
-//! Only machines of the owner's ssh config that `test_host_list` offers are used: test machines,
-//! never a customer's or a production server (pass one of those as `--target` and the add asks
-//! the owner for a machine he would refuse). Every ssh it runs carries `-F none`,
+//! Only a machine of the owner's ssh config that `test_host_list` offers is used, and only the one
+//! named by `--target` (the owner's choice; without it nothing connects anywhere). What it says
+//! there is the one read-only line of the check; it writes nothing on the machine itself (the
+//! add and the removal are aibd's, through the owner's card). Every ssh it runs carries `-F none`,
 //! `ForwardAgent=no` and `ClearAllForwardings=yes` ([`aib_accept::host::hardened`]).
 //!
 //! Exit: 0 every check passed; 1 a check failed; 2 usage or a broken environment; 3 nothing
@@ -34,7 +35,7 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "aib-accept-host --aibd PATH [--target NAME [--keep-host]] [--keep]\n  \
     --aibd       the aibd binary to accept (a CI or release build of the head under test)\n  \
-    --target     a test machine of the owner's ssh config (lin-macmini, andymini): the live\n               \
+    --target     a machine of the owner's ssh config that test_host_list offers: the live\n               \
                  part; the owner presses the fingerprint to add it and again to remove it\n  \
     --keep-host  leave the machine added (one fingerprint; the script's data folder is kept)\n  \
     --keep       keep the work folder (aibd logs, data) and print where it is";
@@ -566,14 +567,44 @@ fn b2_without_machine(d: &Aibd, r: &mut Receipt) -> Result<(), String> {
         host::step_is(&d.guide()?, "host_reach", Some(false), "not_yet"),
     );
 
-    // RH2: a machine taken off the list leaves no result behind
-    d.set_list(Some(Vec::new()))?;
+    // RH2: a machine taken off the list leaves no kept row behind (a list is 1 to 16 machines:
+    // "taken off" is another machine in its place, then no list at all)
+    d.set_list(Some(vec![host::void_entry("accept-other")]))?;
+    let a = d.act(&json!({"type": "host_reach"}), REACH_ONE_S)?;
+    let rows = host::reach_rows(&a.json).map(|(_, rows)| rows);
+    let kept = kept_names(d);
     r.check(
         "B2-4 taken off",
-        host::step_is(&d.guide()?, "host_reach", Some(false), "after_add"),
+        match (rows, kept) {
+            (Ok(rows), Ok(kept))
+                if rows.len() == 1 && rows[0].0 == "accept-other" && kept == ["accept-other"] =>
+            {
+                Ok("answer and reach.json name accept-other only".into())
+            }
+            (rows, kept) => Err(format!("answer {rows:?}, reach.json {kept:?}")),
+        },
     );
     d.set_list(None)?;
+    r.check(
+        "B2-4 no list",
+        host::step_is(&d.guide()?, "host_reach", Some(false), "after_add"),
+    );
     Ok(())
+}
+
+/// The machine names `<data>/trusted/reach.json` keeps (none there: none).
+fn kept_names(d: &Aibd) -> Result<Vec<String>, String> {
+    let p = d.data.join("trusted").join("reach.json");
+    match std::fs::read(&p) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("read reach.json: {e}")),
+        Ok(b) => {
+            let v: Value = serde_json::from_slice(&b).map_err(|e| format!("reach.json: {e}"))?;
+            Ok(v.as_object()
+                .map(|o| o.keys().cloned().collect())
+                .unwrap_or_default())
+        }
+    }
 }
 
 fn b2_on_machine(
@@ -685,6 +716,25 @@ fn b2_on_machine(
         .map_err(|e| format!("restore list: {e}"))?;
     r.check(
         "B2-L4 guide still ok",
+        host::step_is(&d.guide()?, "host_reach", Some(true), "ok"),
+    );
+
+    // f163c L1 / 6770f pin: the same name put back for another address is not reached until
+    // checked again (the guide reads only; nothing connects here)
+    let moved = Pinned {
+        hostname: host::VOID_ADDR.into(),
+        ..real.clone()
+    };
+    d.set_list(Some(vec![host::entry(&moved)]))?;
+    r.check(
+        "B2-L4b same name, other address",
+        host::step_is(&d.guide()?, "host_reach", Some(false), "not_yet"),
+    );
+    std::fs::write(&tmp, &list_bytes)
+        .and_then(|()| std::fs::rename(&tmp, &p))
+        .map_err(|e| format!("restore list: {e}"))?;
+    r.check(
+        "B2-L4b list back",
         host::step_is(&d.guide()?, "host_reach", Some(true), "ok"),
     );
 
