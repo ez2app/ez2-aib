@@ -120,18 +120,54 @@ pub fn logged_in(
             .join("auth.json")
             .is_file(),
         "grok" => home.join(".grok").join("auth.json").is_file(),
-        // agy 1.5.19 (08de5 11-28): the login is a file under its own folder (not read)
-        "agy" => home
-            .join(".gemini")
-            .join("antigravity-cli")
-            .join("antigravity-oauth-token")
-            .is_file(),
+        "agy" => agy_logged_in(home, seat_login_home().as_deref(), agy_token_stored),
         "copilot" => {
             copilot_users(&home.join(".copilot").join("config.json"))
                 && copilot_token_stored("copilot-cli")
         }
         _ => true,
     }
+}
+
+/// agy 1.5.19 (08de5 11-28; Andy 20:21 「打 agy 可以進」 but read 這台還沒登入): its login goes to
+/// the system keychain first and to `~/.gemini/antigravity-cli/antigravity-oauth-token` only
+/// when no keychain can be used (its own notes: SSH, Keychain Not Found, a write refused) — a
+/// HOME with no login keychain, as every account after the first (5B: an account's folder is
+/// its HOME). So: the file under `home` (not read), or, for the seat's own HOME (`seat`, where
+/// the login keychain is) only, `keychain` (the item there). An item there says it signed in
+/// once, not that the login still works.
+pub fn agy_logged_in(
+    home: &std::path::Path,
+    seat: Option<&std::path::Path>,
+    keychain: impl FnOnce() -> bool,
+) -> bool {
+    home.join(".gemini")
+        .join("antigravity-cli")
+        .join("antigravity-oauth-token")
+        .is_file()
+        || (seat == Some(home) && keychain())
+}
+
+/// agy's keychain item's key, from agy 1.5.19's own executable (next to its `Keyring %s timed
+/// out` words; 08de5 11-28, no keychain listed). Fixed here: never read from a file, the
+/// environment or a request.
+pub const AGY_KEYCHAIN_KEY: &str = "jetski-standalone-oauth-token";
+
+/// Is agy's item in the seat HOME's keychain? Its key is asked as the item's service and as its
+/// account (which of the two agy names it is not measured yet), attributes only, the answer
+/// dropped; a yes kept as copilot's ([`TOKEN_TTL`]). Elsewhere: no (Windows' Credential
+/// Manager not measured).
+pub fn agy_token_stored() -> bool {
+    kept_yes(
+        &TOKEN_SEEN,
+        "agy",
+        std::time::Instant::now(),
+        TOKEN_TTL,
+        || {
+            token_asked_by(KeyBy::Service, AGY_KEYCHAIN_KEY)
+                || token_asked_by(KeyBy::Account, AGY_KEYCHAIN_KEY)
+        },
+    )
 }
 
 /// copilot's `config.json` (comment lines first) names who signed in under `loggedInUsers`;
@@ -165,7 +201,7 @@ pub fn copilot_token_stored(service: &str) -> bool {
         service,
         std::time::Instant::now(),
         TOKEN_TTL,
-        || token_asked(service),
+        || token_asked_by(KeyBy::Service, service),
     )
 }
 
@@ -205,30 +241,49 @@ fn kept_yes(
     yes
 }
 
-/// The keychain asked, every time: is a generic password of `service` there?
-fn token_asked(service: &str) -> bool {
+/// Which of a keychain item's names [`token_ask_by`] asks by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyBy {
+    /// `-s`: the item's service
+    Service,
+    /// `-a`: the item's account
+    Account,
+}
+
+/// The keychain asked, every time: is a generic password named `key` (`by`) there?
+fn token_asked_by(by: KeyBy, key: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
-        let c = token_ask(service, seat_login_home().as_deref());
+        let c = token_ask_by(by, key, seat_login_home().as_deref());
         let (code, _) =
             crate::gh_view::run_timed(c, &crate::timers::PROVIDER_LOGIN_STATUS_WAIT, None);
         code == Some(0)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = service;
+        let _ = (by, key);
         false
     }
 }
 
-/// `security`'s question for `service`, asked in the keychains of `home`, the HOME the seat's
+/// [`token_ask_by`] the item's service (the tests' name for it).
+#[cfg(test)]
+fn token_ask(service: &str, home: Option<&std::path::Path>) -> std::process::Command {
+    token_ask_by(KeyBy::Service, service, home)
+}
+
+/// `security`'s question for `key`, asked in the keychains of `home`, the HOME the seat's
 /// copilot logs in with ([`seat_login_home`]). A preview aibd's own HOME is its folder's, where
 /// `security` finds no login keychain (rc 44): copilot read as not logged in on Andy's Mac
 /// though it was (ebab8 11-28 20:05 on n=56).
 #[cfg(any(target_os = "macos", test))]
-fn token_ask(service: &str, home: Option<&std::path::Path>) -> std::process::Command {
+fn token_ask_by(by: KeyBy, key: &str, home: Option<&std::path::Path>) -> std::process::Command {
+    let flag = match by {
+        KeyBy::Service => "-s",
+        KeyBy::Account => "-a",
+    };
     let mut c = std::process::Command::new("/usr/bin/security");
-    c.args(["find-generic-password", "-s", service]);
+    c.args(["find-generic-password", flag, key]);
     if let Some(h) = home {
         c.env("HOME", h);
     }
@@ -1725,6 +1780,41 @@ mod tests {
     }
 
     #[test]
+    fn agy_is_logged_in_by_its_file_or_by_the_seat_home_s_keychain_only() {
+        let t = tempfile::tempdir().unwrap();
+        let first = t.path().join("real");
+        let second = t.path().join("accounts").join("2");
+        let asked = std::cell::Cell::new(0);
+        let yes = || {
+            asked.set(asked.get() + 1);
+            true
+        };
+        // the seat's own HOME: the keychain item is the login (agy 1.5.19 on macOS)
+        assert!(
+            agy_logged_in(&first, Some(&first), yes),
+            "reason: agy_keychain_login_not_seen"
+        );
+        assert!(
+            !agy_logged_in(&first, Some(&first), || false),
+            "reason: agy_no_login_seen"
+        );
+        // an account after the first has no login keychain: the seat's item is not its login
+        assert!(
+            !agy_logged_in(&second, Some(&first), yes),
+            "reason: agy_other_account_took_seat_keychain"
+        );
+        assert_eq!(asked.get(), 1, "reason: agy_keychain_asked_for_other_home");
+        // its file there (the keychain not asked)
+        let d = second.join(".gemini").join("antigravity-cli");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("antigravity-oauth-token"), b"x").unwrap();
+        assert!(
+            agy_logged_in(&second, Some(&first), || unreachable!()),
+            "reason: agy_file_login_not_seen"
+        );
+    }
+
+    #[test]
     fn a_brand_without_a_login_under_the_seat_home_is_not_logged_in() {
         let h = tempfile::tempdir().unwrap();
         assert!(!logged_in("claude", h.path(), None));
@@ -1786,6 +1876,18 @@ mod tests {
             token_ask("copilot-cli", None).get_envs().count(),
             0,
             "reason: home_set_with_none"
+        );
+        // agy (08de5 11-28): its key asked as the account the same way, attributes only
+        let a = token_ask_by(KeyBy::Account, AGY_KEYCHAIN_KEY, Some(h.path()));
+        let args: Vec<_> = a.get_args().collect();
+        assert_eq!(
+            args,
+            [
+                "find-generic-password",
+                "-a",
+                "jetski-standalone-oauth-token"
+            ],
+            "reason: agy_keychain_reads_secret"
         );
         // claude: the account named in ~/.claude.json (macOS keychain) or the credentials file
         std::fs::write(
