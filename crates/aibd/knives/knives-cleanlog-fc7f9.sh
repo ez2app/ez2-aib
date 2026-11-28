@@ -522,11 +522,17 @@ k 'not_yet_windows: '\''這版 Windows 還不能,量過就開'\'', source_error:
 # FX2 howto 不看 why(6770f 284d8ea527 夾具 / not_yet_windows)
 k 'if (s.why === '\''no_receipt'\'') return' 'if (s.why !== '\''ok'\'') return'
 # SR8 錯碼不翻白話(6770f IFACE-site-first r1 錯碼)
-k 'Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ? SF_REG_WHY[rc] : errText(e)' 'false ? SF_REG_WHY[rc] : errText(e)'
+k 'Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ? SF_REG_WHY[rc] +' 'false ? SF_REG_WHY[rc] +'
 # SR9 錯碼不讀 body.reason(6770f IFACE-site-first r1 錯碼)
-k 'const rc = e && (e.reason || e.code || (e.body && e.body.reason)); R.err' 'const rc = e && (e.reason || e.code); R.err'
+k 'const rc = e && (e.reason || e.code || (e.body && (e.body.reason || e.body.code))), fd' 'const rc = e && (e.reason || e.code), fd'
 # SR10 錯碼表沒用 hasOwn(6770f IFACE-site-first r1 錯碼)
 k 'typeof rc === '\''string'\'' && Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ?' 'typeof rc === '\''string'\'' && SF_REG_WHY[rc] ?'
+# SR11 欄位不附(6770f 382fd2404c 拒絕形狀 {code, field})
+k '(rc === '\''site_receipt_bad'\'' && fd ? '\''(欄位 '\'' + fd + '\'')'\'' : '\'''\'')' ''\'''\'''
+# SR12 欄位不核形狀(6770f 382fd2404c 拒絕形狀 {code, field})
+k 'typeof e.body.field === '\''string'\'' && /^[a-z_.]{1,40}$/.test(e.body.field) ? e.body.field : '\'''\''' 'typeof e.body.field === '\''string'\'' ? e.body.field : '\'''\'''
+# SR13 page_only 沒字(6770f 382fd2404c 拒絕形狀 {code, field})
+k 'page_only: '\''只有這台 AIB 的內建頁能登記測試容器'\'', ' ''
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

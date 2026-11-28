@@ -499,11 +499,12 @@
     return '';
   }
   // 6770f IFACE-site-first r1 末段 site_first_register 錯碼 ⇒ 白話(其他照 errText)
-  const SF_REG_WHY = { site_receipt_missing: '找不到這個測試站的開站收據,請 AI 夥伴重跑開站簽核單的最後一步', site_registered: '這個測試容器已經登記過了', host_name_taken: '已經有一台同名的機器,先改掉或拿掉那一台', site_host_not_server: '收據寫的那台不是登記過的伺服器', site_domain_refused: '收據裡的網域不在設定的測試網域底下', site_receipt_bad: '開站收據的內容不對,請 AI 夥伴重產', bad_site_first_register: '這次送的內容不對,重新整理頁面再試' };
+  const SF_REG_WHY = { site_receipt_missing: '找不到這個測試站的開站收據,請 AI 夥伴重跑開站簽核單的最後一步', site_registered: '這個測試容器已經登記過了', host_name_taken: '已經有一台同名的機器,先改掉或拿掉那一台', site_host_not_server: '收據寫的那台不是登記過的伺服器', site_domain_refused: '收據裡的網域不在設定的測試網域底下', site_receipt_bad: '開站收據的內容不對,請 AI 夥伴重產', bad_site_first_register: '這次送的內容不對,重新整理頁面再試', page_only: '只有這台 AIB 的內建頁能登記測試容器', store: 'AIB 寫不進機器清單,稍後再試', interfaces_unreadable: 'AIB 讀不到這台的網路介面,稍後再試' };
+  // 6770f 382fd2404c:拒絕形狀 {code, field?};field 只收 [a-z_.] 才附在句尾
   async function sfReg() {
     const G = S.guide, sc = G && typeof G.site_code === 'string' && /^s[0-9]{4}$/.test(G.site_code) ? G.site_code : '', R = S.gsfReg || (S.gsfReg = {});
     if (!sc || R.busy) return; R.busy = true; R.err = ''; render();
-    try { await fingerAct('site_first_register', { code: sc }); } catch (e) { const rc = e && (e.reason || e.code || (e.body && e.body.reason)); R.err = rc === 'finger_cancel' ? '' : (typeof rc === 'string' && Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ? SF_REG_WHY[rc] : errText(e)); }
+    try { await fingerAct('site_first_register', { code: sc }); } catch (e) { const rc = e && (e.reason || e.code || (e.body && (e.body.reason || e.body.code))), fd = e && e.body && typeof e.body.field === 'string' && /^[a-z_.]{1,40}$/.test(e.body.field) ? e.body.field : ''; R.err = rc === 'finger_cancel' ? '' : (typeof rc === 'string' && Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ? SF_REG_WHY[rc] + (rc === 'site_receipt_bad' && fd ? '(欄位 ' + fd + ')' : '') : errText(e)); }
     R.busy = false; render(); guideLoad().then(() => render()).catch(() => {});
   }
   async function sfCopy() { const W = gW('site'); try { await navigator.clipboard.writeText(W.prompt); S.gsfCopied = true; } catch (e) { S.gsfCopied = false; } render(); }

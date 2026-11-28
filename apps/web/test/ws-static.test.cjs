@@ -1209,6 +1209,10 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         ok(/<span class="trm bad">找不到這個測試站的開站收據/.test(r.X.guideHtml()), 'reason: site_first_reg_error_shown');
         r.fingerAct = async () => { throw Object.assign(new Error('原文'), { reason: 'toString' }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '原文', 'reason: site_first_reg_error_no_proto');
         r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 409, body: { reason: 'site_registered' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '這個測試容器已經登記過了', 'reason: site_first_reg_error_body_reason');
+        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 400, body: { code: 'site_receipt_bad', field: 'container.addr' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '開站收據的內容不對,請 AI 夥伴重產(欄位 container.addr)', 'reason: site_first_reg_error_field ' + r.S.gsfReg.err);
+        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 400, body: { code: 'site_receipt_bad', field: '<b>x' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '開站收據的內容不對,請 AI 夥伴重產', 'reason: site_first_reg_error_field_shape');
+        { const i0 = ws.indexOf('  const SF_REG_WHY = '), M = vm.runInNewContext('(' + ws.slice(ws.indexOf('{', i0), ws.indexOf('};', i0) + 1) + ')');
+          ok(['site_receipt_missing', 'site_registered', 'host_name_taken', 'site_host_not_server', 'site_domain_refused', 'site_receipt_bad', 'bad_site_first_register', 'page_only', 'store', 'interfaces_unreadable'].every((k) => typeof M[k] === 'string' && M[k].length > 4), 'reason: site_first_reg_every_code_words'); }
         r.fingerAct = async () => { throw Object.assign(new Error('x'), { code: 'finger_cancel' }); }; await r.X.sfReg(); ok(!r.S.gsfReg.err, 'reason: site_first_reg_cancel_quiet');
         r.S.gsfReg = null; r.acts = ['guide_done']; delete r.guideLoad; }
       // 6770f 284d8ea527:頁面測試讀 aibd 同一份夾具 crates/aibd/src/site_first.fixtures.json(7 個指引情境);夾具跟 6770f B4 頭一起進,這棵樹還沒有時跳過(合進來後就會跑)
