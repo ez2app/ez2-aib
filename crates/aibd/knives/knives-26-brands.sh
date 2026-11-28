@@ -36,6 +36,6 @@ bw '    let policy = st.policy();' \
    '    let policy = crate::allowlist::SessionPolicy { programs: vec![], ..(*st.policy()).clone() }; // knife' \
    the_workspace_reads_the_tree_the_host_and_what_aibd_can_do
 # BR7 (BUG-addai-picker B4) agy's login is looked for under another name: a signed-in agy reads as not
-br '            .join("antigravity-oauth-token")' \
-   '            .join("antigravity-oauth-token-knife")' \
+br '        .join("antigravity-oauth-token")' \
+   '        .join("antigravity-oauth-token-knife")' \
    a_brand_without_a_login_under_the_seat_home_is_not_logged_in
