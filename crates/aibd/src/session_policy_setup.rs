@@ -647,7 +647,8 @@ thread_local! {
 /// REVIEW-copilotnode r7 L1: the policy's writing, the one check of revocation; a kept yes is
 /// keyed by metadata the same account can put back). The answers are kept for the looks after.
 /// This thread only (3e53b r8 N1): a look `f` hands to another thread checks from what is kept,
-/// so the policy's looks stay on the thread that calls this (today one `spawn_blocking`).
+/// so the policy's looks stay on the thread that calls this (today one `spawn_blocking`), or go
+/// through [`look_all`], whose threads each take this route again.
 pub fn writing<T>(f: impl FnOnce() -> T) -> T {
     struct Back(bool);
     impl Drop for Back {
@@ -657,6 +658,88 @@ pub fn writing<T>(f: impl FnOnce() -> T) -> T {
     }
     let _back = Back(WRITING.with(|w| w.replace(true)));
     f()
+}
+
+/// Whether a signature [`signed`] asks for on this thread is checked now ([`writing`]).
+pub fn checks_now() -> bool {
+    route() == Route::Now
+}
+
+/// `f` on this thread under `r` (a thread [`look_all`] starts takes its caller's), and whether
+/// it showed a kept answer past its time.
+fn in_route<T>(r: Route, f: impl FnOnce() -> T) -> (T, bool) {
+    match r {
+        Route::Now => (writing(f), false),
+        Route::Kept => showing(f),
+        Route::Look => (f(), false),
+    }
+}
+
+/// Where one provider's look in [`look_all`] is: fixed words, said with the provider's name
+/// only, never a path (3e53b PRE-READ-spadd-speed 第 3 點).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Checking,
+    Checked,
+}
+
+impl Step {
+    pub fn word(self) -> &'static str {
+        match self {
+            Step::Checking => "checking",
+            Step::Checked => "checked",
+        }
+    }
+}
+
+/// A provider whose look did not end (its thread panicked): not usable, never another's answer.
+fn unended_look(name: &str) -> Look {
+    Look {
+        name: name.to_owned(),
+        kind: LookKind::Unsigned,
+        path: None,
+        why: "its check did not finish".to_string(),
+        signer: None,
+    }
+}
+
+/// Every provider's [`look`], each on its own thread, all joined before this returns, in
+/// [`all_providers`]' order (08de5 11-28, ebab8 21:05: one 補登 waited for five codesigns in a
+/// row, 4.0-4.4 s a round on Andy's Mac, 2.1-2.5 s side by side). Each thread looks under its
+/// caller's route ([`writing`] checks now on every one, [`showing`] takes kept answers; 3e53b r8
+/// N1: a thread does not inherit a thread-local), and each provider's answer is its own, ended
+/// within its own codesign bound (3e53b PRE-READ-spadd-speed 第 1 點): a look that panics is
+/// [`unended_look`], a thread that cannot start looks on this one. `step` hears each
+/// provider's start and end.
+pub fn look_all(dirs: &[PathBuf], step: &(dyn Fn(&'static str, Step) + Sync)) -> Vec<Look> {
+    let r = route();
+    let one = move |n: &'static str| {
+        step(n, Step::Checking);
+        let got = in_route(r, || look(n, dirs));
+        step(n, Step::Checked);
+        got
+    };
+    let got: Vec<(Look, bool)> = std::thread::scope(|s| {
+        let started: Vec<_> = all_providers()
+            .map(|n| {
+                let t = std::thread::Builder::new()
+                    .name(format!("look-{n}"))
+                    .spawn_scoped(s, move || one(n));
+                (n, t)
+            })
+            .collect();
+        started
+            .into_iter()
+            .map(|(n, t)| match t {
+                Ok(h) => h.join().unwrap_or_else(|_| (unended_look(n), false)),
+                Err(_) => one(n),
+            })
+            .collect()
+    });
+    if got.iter().any(|(_, old)| *old) {
+        SHOWN_OLD.with(|o| o.set(true));
+    }
+    got.into_iter().map(|(l, _)| l).collect()
 }
 
 /// [`signed_here`] made now ([`writing`]).
@@ -1254,7 +1337,7 @@ pub async fn init(st: &AppState, body: Value, by: String) -> Response {
         let exists = !matches!(std::fs::symlink_metadata(&p2),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound);
         let dirs = search_dirs(&data);
-        let found: Vec<Look> = writing(|| all_providers().map(|n| look(n, &dirs)).collect());
+        let found: Vec<Look> = writing(|| look_all(&dirs, &|_, _| {}));
         let found = placed_verified(found, &data, aib_seatopen::measured::this_platform(), true);
         (
             exists,
@@ -1358,6 +1441,19 @@ mod tests {
     /// Stands in for codesign: a file with `UNSIGNED` in it is refused; otherwise signed by a
     /// made-up Team ID on macOS, no signer elsewhere (as [`signed`] answers there).
     fn fake_signed(_: &str, real: &Path) -> Result<Option<String>, String> {
+        // look_all's test: a file marked ROUTED is signed by whichever Team ID the route says
+        if std::fs::read(real)
+            .unwrap_or_default()
+            .windows(6)
+            .any(|w| w == b"ROUTED")
+        {
+            let team = if checks_now() {
+                "NOWTEAM000"
+            } else {
+                "KEPTTEAM00"
+            };
+            return Ok(Some(team.to_owned()));
+        }
         if std::fs::read(real)
             .unwrap_or_default()
             .windows(8)
@@ -1370,6 +1466,53 @@ mod tests {
 
     fn hook() {
         test_signed(Some(fake_signed));
+    }
+
+    /// 08de5 11-28 (ebab8 21:05, 3e53b PRE-READ-spadd-speed 第 1 / 3 點): every provider is
+    /// looked at on its own thread under its caller's route, each answer its own and in order,
+    /// each provider's start and end said once.
+    #[test]
+    fn every_provider_is_looked_at_side_by_side_under_its_caller_s_route() {
+        hook();
+        let d = tempfile::tempdir().unwrap();
+        let dirs = vec![d.path().to_path_buf()];
+        for n in all_providers() {
+            if cfg!(windows) {
+                file(d.path(), &format!("{n}.exe"), b"MZ\x90\x00ROUTED");
+            } else {
+                file(d.path(), n, b"\x7fELF\x02\x01\x01\0ROUTED");
+            }
+        }
+        let heard = Mutex::new(Vec::new());
+        let step = |n: &'static str, s: Step| heard.lock().unwrap().push((n, s.word()));
+        let names: Vec<&str> = all_providers().collect();
+        for (now, team) in [(true, "NOWTEAM000"), (false, "KEPTTEAM00")] {
+            let got = if now {
+                writing(|| look_all(&dirs, &step))
+            } else {
+                showing(|| look_all(&dirs, &step)).0
+            };
+            let seen: Vec<(&str, LookKind, Option<&str>)> = got
+                .iter()
+                .map(|l| (l.name.as_str(), l.kind, l.signer.as_deref()))
+                .collect();
+            let want: Vec<(&str, LookKind, Option<&str>)> = names
+                .iter()
+                .map(|n| (*n, LookKind::Native, Some(team)))
+                .collect();
+            assert_eq!(
+                seen, want,
+                "reason: route_not_taken_or_answers_swapped now={now}"
+            );
+        }
+        let heard = heard.into_inner().unwrap();
+        for n in &names {
+            for w in ["checking", "checked"] {
+                let c = heard.iter().filter(|(a, b)| a == n && *b == w).count();
+                assert_eq!(c, 2, "reason: step_not_said {n} {w} {heard:?}");
+            }
+        }
+        assert_eq!(heard.len(), 4 * names.len(), "{heard:?}");
     }
 
     /// WIN4-3 (moved from ctl.rs with the look): a launcher, a node script named `.exe`, a text
