@@ -24,7 +24,7 @@
 //! Exit: 0 every check passed; 1 a check failed; 2 usage or a broken environment; 3 nothing
 //! failed but the aibd under test does not build B2 yet (`next_version`): not a pass.
 
-use aib_accept::daemon::{self, wait_for, work_root, Aibd};
+use aib_accept::daemon::{self, wait_for, Aibd};
 use aib_accept::host::{self, Pinned};
 use aib_accept::{Answer, Receipt};
 use serde_json::{json, Value};
@@ -551,7 +551,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let work = work_root().join(format!("aib-accept-host-{}", std::process::id()));
+    // a space in the path on purpose (ebab8 22:33): the owner's data folder has one
+    let work = daemon::spaced_root().join(format!("aib-accept-host-{}", std::process::id()));
+    println!("WORK {}", work.display());
     // ebab8 11-28 21:55: the AIB home of this run is printed and must be apart from the owner's;
     // if it is not (or the owner's cannot be read), no aibd is started
     if let Err(e) = daemon::home_check(&work) {
@@ -646,8 +648,16 @@ mod tests {
         } else {
             "/Users/someone"
         });
-        assert!(host::home_is_apart(&run_home(&work_root().join("x")), Some(&real)).is_ok());
+        assert!(
+            host::home_is_apart(&run_home(&daemon::work_root().join("x")), Some(&real)).is_ok()
+        );
         daemon::homes_in(&work, &env).unwrap();
+        let spaced = daemon::spaced_root();
+        assert!(
+            spaced.to_string_lossy().contains(' ') && spaced.starts_with(daemon::work_root()),
+            "reason: work_folder_has_no_space {}",
+            spaced.display()
+        );
         let mut moved = env.clone();
         for (k, v) in moved.iter_mut() {
             if *k == "CODEX_HOME" {

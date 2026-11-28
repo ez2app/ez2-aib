@@ -43,6 +43,18 @@ pub fn work_root() -> PathBuf {
     }
 }
 
+/// [`work_root`] under a folder whose name has a space, the shape of the owner's real data folder
+/// (`~/Library/Application Support/app.Ez2.AIB`, a Windows profile `C:\\Users\\First Last`):
+/// a path aibd hands to ssh that cannot hold a space fails here, not first on the owner's
+/// machine (ebab8 22:33, 3e53b trusted_hosts::path_ok).
+pub fn spaced_root() -> PathBuf {
+    work_root().join(if cfg!(windows) {
+        "First Last"
+    } else {
+        "Application Support"
+    })
+}
+
 /// The run's own home (HOME / USERPROFILE / the AIB home all under it).
 pub fn run_home(work: &Path) -> PathBuf {
     work.join("home")
