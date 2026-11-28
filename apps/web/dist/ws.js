@@ -1544,11 +1544,15 @@
     d.querySelector('[data-sksha]').textContent = h ? '內文 sha256 前 8:' + h + '(驗證卡上要是同一個)' : '';
     d.querySelector('[data-sksave]').disabled = !h;
     if (skSame(E, o)) { d.querySelector('[data-skchk]').textContent = '沒有改動,不用存'; d.querySelector('[data-sksave]').disabled = true; }
+    else if (skvWait(E)) { d.querySelector('[data-skchk]').textContent = '版本清單還在讀,讀完才能存(要先知道會不會刪掉最舊那版)'; d.querySelector('[data-sksave]').disabled = true; } // f163c N4
+    else if (E.mode === 'edit' && h && S.skv && S.skv.name === E.name && S.skv.err) d.querySelector('[data-skchk]').textContent = '版本清單讀不到:存了之後,如果已滿 10 版,最舊那版可能會被刪掉';
   }
+  const skvWait = (E) => !!(E && E.mode === 'edit' && hasAct('skill_versions') === true && (!S.skv || S.skv.name !== E.name || S.skv.loading));
   const skSame = (E, o) => !!(E && o && E.mode === 'edit' && typeof E.orig === 'string' && o.text === E.orig);
   async function skSave() {
     const d = document.getElementById('skdlg'), E = S.skEd, o = skDlgVal(); if (!d || !E || !o || E.busy || (S.sk && S.sk.busy) || skBad(o)) return;
     if (skSame(E, o)) { d.querySelector('[data-skchk]').textContent = '沒有改動,不用存'; return; }
+    if (skvWait(E)) return; // f163c N4:版本清單沒讀回來不存
     const h = await skSha8(o.text); if (!h || S.skEd !== E || E.busy) return;
     E.busy = true; S.sk = Object.assign(S.sk || {}, { busy: true, msg: '' });
     // 送出的就是這一份(aibd 存下、確認後只寫它);等驗證時框鎖住,看到的 = 送出的
@@ -1668,12 +1672,13 @@
   const skvAt = (t) => { const x = Number(t); if (!Number.isFinite(x) || x <= 0) return ''; const d = new Date(x * 1000), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; }; // 3e53b r3:存 UTC(unix 秒)、顯示用這台的時區到分(不用 toLocaleString:各版插的空白不同)
   const skvSrc = (s) => { const o = icObj(s) || {}; return o.type === 'git' ? 'git ' + icStr(o.sha8) : o.type === 'revert' ? '回退自 v' + (Number(o.from_v) || '?') : IC_SRC[o.type] || '—'; };
   const skvOk = (v) => v && Number.isInteger(Number(v.v)) && Number(v.v) > 0;
+  const skvOf = (n, r) => ({ name: n, max: Number(r && r.max) > 0 ? Number(r.max) : 10, dropNext: Number(r && r.drop_next) || 0, external: !!(r && r.external === true), list: (Array.isArray(r && r.versions) ? r.versions : []).filter(skvOk) });
   async function skvLoad(n) {
     if (hasAct('skill_versions') !== true || !SK_NAME_RE.test(n)) return;
     S.skv = { name: n, loading: true }; render();
-    try { const r = await act('skill_versions', { name: n }); if (!S.skv || S.skv.name !== n) return; S.skv = { name: n, max: Number(r && r.max) > 0 ? Number(r.max) : 10, dropNext: Number(r && r.drop_next) || 0, external: !!(r && r.external === true), list: (Array.isArray(r && r.versions) ? r.versions : []).filter(skvOk) }; }
+    try { const r = await act('skill_versions', { name: n }); if (!S.skv || S.skv.name !== n) return; S.skv = skvOf(n, r); }
     catch (e) { if (S.skv && S.skv.name === n) S.skv = { name: n, err: skvErr(e) }; }
-    render();
+    render(); if (S.skEd && S.skEd.name === n && typeof skDlgCheck === 'function') skDlgCheck(); // f163c N4:改寫框在等這份清單才能存
   }
   const skvLastOk = (V) => { const c = (V && Array.isArray(V.list) ? V.list : []).filter((x) => x.last_confirmed === true || x.confirmed === true).map((x) => Number(x.v)); return c.length ? Math.max(...c) : 0; }; // c2f0b:每版 confirmed;最後確認版 = 最大的那個(3e53b L6)
   const skvCur = (V) => (V && Array.isArray(V.list) ? V.list.find((x) => x.current === true) : null);
@@ -1747,9 +1752,10 @@
     let out = '';
     if (P) {
       const files = Array.isArray(P.files) ? P.files : [], skip = Array.isArray(P.skipped) ? P.skipped : [];
-      const fl = files.slice(0, 200).map((f) => `<div class="skgf">${esc(String((f && f.path) || ''))}<span class="hv">${Number(f && f.lines) || 0} 行${f && f.script ? ' · 腳本(不執行)' : ''}</span></div>`).join('');
-      const sl = skip.map((f) => `<div class="skgf off">${esc(String((f && f.path) || ''))}<span class="hv">略過:${esc(SKG_SKIP[f && f.why] || '不安全')}</span></div>`).join('');
-      out = `<div class="skgt hn">${icHead(P.card, String((icObj(P.card) && P.card.name) || ''), '')}</div>${icHtml(P.card)}<div class="skgl"><b>會加入的檔(${files.length})</b>${fl}${sl ? `<b>略過的檔(${skip.length})</b>${sl}` : ''}</div><div class="skgl"><b>SKILL.md 全文(AI 會照這份做)</b><pre class="skvpre">${skvShow(String(P.skill_md || ''))}</pre></div><div class="skfoot"><span class="sknote">加入後先停用,看過再到清單啟用</span><button type="button" class="k g" data-skgadd="1"${dis}>加入(要本人驗證)</button></div>`;
+      const SKG_MAX = 200, more = (n) => (n > SKG_MAX ? `<div class="skgf off">另 ${n - SKG_MAX} 個沒列出</div>` : ''); // f163c N3:會加入 / 略過兩張清單都最多列 200 個
+      const fl = files.slice(0, SKG_MAX).map((f) => `<div class="skgf">${esc(String((f && f.path) || ''))}<span class="hv">${Number(f && f.lines) || 0} 行${f && f.script ? ' · 腳本(不執行)' : ''}</span></div>`).join('');
+      const sl = skip.slice(0, SKG_MAX).map((f) => `<div class="skgf off">${esc(String((f && f.path) || ''))}<span class="hv">略過:${esc(SKG_SKIP[f && f.why] || '不安全')}</span></div>`).join('');
+      out = `<div class="skgt hn">${icHead(P.card, String((icObj(P.card) && P.card.name) || ''), '')}</div>${icHtml(P.card)}<div class="skgl"><b>會加入的檔(${files.length})</b>${fl}${more(files.length)}${sl ? `<b>略過的檔(${skip.length})</b>${sl}${more(skip.length)}` : ''}</div><div class="skgl"><b>SKILL.md 全文(AI 會照這份做)</b><pre class="skvpre">${skvShow(String(P.skill_md || ''))}</pre></div><div class="skfoot"><span class="sknote">加入後先停用,看過再到清單啟用</span><button type="button" class="k g" data-skgadd="1"${dis}>加入(要本人驗證)</button></div>`;
     }
     return `<div class="skg"><b>從 git 讀入</b><div class="skgrow"><input class="skin" data-skgf="url" placeholder="https://github.com/作者/倉庫" autocomplete="off" spellcheck="false" maxlength="400" value="${esc(G.url || '')}"><input class="skin" data-skgf="sub" placeholder="子資料夾(可不填)" autocomplete="off" spellcheck="false" maxlength="200" value="${esc(G.sub || '')}"><button type="button" class="k" data-skggo="1"${dis}>讀取預覽</button></div><div class="skchk" data-skgchk>${esc(G.msg || '')}</div><div data-skgout>${out}</div><div class="sknote">或在下面自己貼上</div></div>`;
   }

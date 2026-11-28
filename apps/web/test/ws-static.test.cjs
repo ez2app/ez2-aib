@@ -2922,6 +2922,14 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     await c.skDlgCheck(); ok(d.e('sksave').disabled && d.e('skchk').textContent === '沒有改動,不用存', 'reason: sk_unchanged_save_enabled ' + d.e('skchk').textContent);
     { const n0 = calls.length; await c.skSave(); ok(calls.length === n0 && d.open, 'reason: sk_unchanged_asks_finger'); }
     d.f('text').value = '---\nname: pixel-studio\n---\nold '; await c.skDlgCheck(); ok(!d.e('sksave').disabled && d.e('skchk').textContent === '', 'reason: sk_changed_blocked');
+    { // f163c N4:版本清單還沒讀回來不能存(存之前要知道會不會擠掉最舊那版);讀不到照樣可存但先講
+      const a0 = c.acts, v0 = c.S.skv; c.acts = a0.concat('skill_versions'); c.S.skv = { name: 'pixel-studio', loading: true }; await c.skDlgCheck();
+      ok(d.e('sksave').disabled && d.e('skchk').textContent === '版本清單還在讀,讀完才能存(要先知道會不會刪掉最舊那版)', 'reason: skv_save_before_list ' + d.e('skchk').textContent);
+      { const n0 = calls.length; await c.skSave(); ok(calls.length === n0, 'reason: skv_save_sent_before_list'); }
+      c.S.skv = { name: 'other', list: [] }; await c.skDlgCheck(); ok(d.e('sksave').disabled, 'reason: skv_save_with_other_list');
+      c.S.skv = { name: 'pixel-studio', err: 'x' }; await c.skDlgCheck(); ok(!d.e('sksave').disabled && /版本清單讀不到/.test(d.e('skchk').textContent), 'reason: skv_save_list_err_no_word');
+      c.S.skv = { name: 'pixel-studio', max: 10, list: [] }; await c.skDlgCheck(); ok(!d.e('sksave').disabled && d.e('skchk').textContent === '', 'reason: skv_save_after_list');
+      c.acts = a0; c.S.skv = v0; }
     { const fa0 = c.fingerAct, n0 = calls.length; c.fingerAct = async () => ({ done: true, nothing: true }); await c.skSave(); c.fingerAct = fa0; ok(c.S.sk.msg === '沒有改動,沒有存(也沒叫驗證)', 'reason: sk_nothing_reply_said_saved ' + c.S.sk.msg);
       c.fingerAct = async () => ({ done: true, v: 12, dropped_v: 2 }); await c.skOpen('pixel-studio'); d.f('text').value = '---\nname: pixel-studio\n---\nnew2'; await c.skSave(); c.fingerAct = fa0; ok(/= v12;最舊的 v2 已刪掉/.test(c.S.sk.msg), 'reason: sk_save_version_words ' + c.S.sk.msg); calls.length = n0; }
     await c.skOpen('pixel-studio');
@@ -3124,6 +3132,8 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok(calls.at(-1)[0] === 'skill_git_preview' && calls.at(-1)[1].url === 'https://github.com/o/r' && calls.at(-1)[1].subdir === 'skills/pdf', 'reason: skg_preview_request ' + JSON.stringify(calls.at(-1)));
   h = box.innerHTML;
   ok(h.includes('scripts/&lt;run&gt;.sh<span class="hv">4 行 · 腳本(不執行)') && h.includes('evil<span class="hv">略過:連結檔') && h.includes('略過:不安全') && h.includes('&lt;script&gt;alert(1)&lt;/script&gt;<mark class="skinv">[U+200B]</mark>') && !/<script>/.test(h) && /<div class="icard">/.test(h) && /data-skgadd/.test(h) && h.includes('<div class="skgt hn"><span class="ict">&lt;b&gt;PDF 工具&lt;/b&gt;'), 'reason: skg_preview_html ' + h);
+  { const p0 = c.S.skg.p; c.S.skg.p = Object.assign({}, p0, { files: Array.from({ length: 205 }, (_, i) => ({ path: 'f' + i, lines: 1 })), skipped: Array.from({ length: 203 }, (_, i) => ({ path: 's' + i, why: 'link' })) }); const hc = c.skgHtml(); c.S.skg.p = p0; // f163c N3:兩張清單都最多列 200
+    ok((hc.match(/<div class="skgf">/g) || []).length === 200 && (hc.match(/略過:連結檔/g) || []).length === 200 && hc.includes('<b>會加入的檔(205)</b>') && hc.includes('<b>略過的檔(203)</b>') && hc.includes('<div class="skgf off">另 5 個沒列出</div>') && hc.includes('<div class="skgf off">另 3 個沒列出</div>') && !/另 \d+ 個沒列出/.test(c.skgHtml()), 'reason: skg_lists_no_cap'); }
   c.S.sk = c.S.sk || {}; await c.skgAdd(); f = calls.filter((x) => x[0] === 'finger:skill_git_add').at(-1);
   ok(f && JSON.stringify(f[1]) === '{"preview_id":"pv_1"}' && dlg.open === false && c.S.skg === null && /先停用/.test(c.S.sk.msg), 'reason: skg_add ' + JSON.stringify(f));
   c.skgMount(dlg); dlg.u.value = 'https://github.com/o/r'; dlg.s.value = ''; c.fail = Object.assign(new Error('x'), { body: { reason: 'url_private' } }); c.failOn = 'skill_git_preview'; await c.skgGo(); c.fail = null;
@@ -3148,11 +3158,13 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
       ok(JSON.stringify(fx.W.skill_version_revert({ name: 'p', v: 3 }, { sha8: 'ss22' })).includes('內容雜湊前 8 ss22') && JSON.stringify(fx.W.skill_version_delete({ name: 'p', v: 3 }, { sha8: 'ss22' })).includes('內容雜湊前 8 ss22'), 'reason: skv_cards_ignore_sha8');
       const d1 = JSON.stringify(fx.W.skill_version_delete({ name: 'p', v: 3 }, { hash8: 'qq11' })); ok(d1.includes('內容雜湊前 8 qq11') && /⚠️ 跟頁面上的雜湊/.test(d1) && !/⚠️/.test(JSON.stringify(fx.W.skill_version_delete({ name: 'p', v: 3 }, { hash8: 'h3' }))), 'reason: skv_delete_card_ignores_aibd ' + d1); } }
   // 存檔前:改寫時順便讀版本,滿了就把要刪的那版帶給驗證卡
+  ok(ws.includes("render(); if (S.skEd && S.skEd.name === n && typeof skDlgCheck === 'function') skDlgCheck();"), 'reason: skv_loaded_dialog_not_rechecked');
   ok(ws.includes("if (dv) S.skPend.drop = Number(dv.v); }") && ws.includes("else if (hasAct('skill_versions') === true && !(S.skv && S.skv.name === o.name)) skvLoad(o.name);"), 'reason: skv_save_drop_wiring');
   // 接線 + CSS
   ok(ws.includes("    if (isNew) skgMount(d);") && ws.includes("{ const b = x.closest('[data-skvdelok]'); if (b && S.skv) {") && ws.includes("(S.skInfo === n && icObj(x.card) ? `<div class=\"skinfo\">${icHtml(x.card)}</div>` : '') + skvHtml(n);") && ws.includes("{ const b = x.closest('[data-iccopy]'); if (b) { const u = b.dataset.iccopy;"), 'reason: ic_wiring');
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
-  { const cf = (x) => [...x].filter((ch) => /\p{Cf}/u.test(ch)).map((ch) => 'U+' + ch.codePointAt(0).toString(16).toUpperCase()); ok(!cf(ws).length && !cf(css).length, 'reason: dist_has_invisible_format_chars ' + cf(ws).concat(cf(css)).join(' ')); } // f163c L1:審的人看到的就是跑的
+  // f163c N1:刀檔放不了真的隱形字元(knife-anchors 不收 $'' 、真字元會把它帶回倉),所以先證偵測器自己抓得到
+  { const cf = (x) => [...x].filter((ch) => /\p{Cf}/u.test(ch)).map((ch) => 'U+' + ch.codePointAt(0).toString(16).toUpperCase()); ok(cf('a' + String.fromCodePoint(0x200b) + 'b' + String.fromCodePoint(0x202e)).join() === 'U+200B,U+202E' && cf('ab\u4e2d').length === 0, 'reason: dist_cf_detector_blind'); ok(!cf(ws).length && !cf(css).length, 'reason: dist_has_invisible_format_chars ' + cf(ws).concat(cf(css)).join(' ')); } // f163c L1:審的人看到的就是跑的
   ok(/\.icard\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(240px,1fr\)\)/.test(css) && /\.hn \.ictag,\.hn \.icfrom\{display:inline-block/.test(css) && /\.skvpre\{white-space:pre-wrap/.test(css) && /\.skinv\{/.test(css), 'reason: ic_css_missing');
   })());
 }

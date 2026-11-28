@@ -88,7 +88,7 @@ k '<pre class="skvpre">${skvShow(String(P.skill_md || '\'''\''))}</pre>' '<pre c
 # GI6 檔名沒 esc
 k '`<div class="skgf">${esc(String((f && f.path) || '\'''\''))}' '`<div class="skgf">${(String((f && f.path) || '\'''\''))}'
 # GI7 略過的檔沒列
-k '${sl ? `<b>略過的檔(${skip.length})</b>${sl}` : '\'''\''}' '${'\'''\''}'
+k '${sl ? `<b>略過的檔(${skip.length})</b>${sl}${more(skip.length)}` : '\'''\''}' '${'\'''\''}'
 # GI8 腳本沒標
 k '${f && f.script ? '\'' · 腳本(不執行)'\'' : '\'''\''}' '${'\'''\''}'
 # GI9 加入沒走驗證
@@ -261,3 +261,19 @@ k 'S.icAsk = { key, msg: r && r.nothing ? '\''這張圖已經核准過,照常顯
 kc '.icon.img img{width:100%;height:100%;object-fit:contain;display:block}' ''
 # SI13 等指紋時可以再按一次
 k '|| (S.icAsk && S.icAsk.busy)) return;' ') return;'
+# NS1 會加入的檔沒上限
+k 'files.slice(0, SKG_MAX).map(' 'files.map('
+# NS2 略過的檔沒上限
+k 'skip.slice(0, SKG_MAX).map(' 'skip.map('
+# NS3 超過上限沒說另幾個
+k '${fl}${more(files.length)}' '${fl}'
+# NS4 版本清單沒讀完存檔鈕照樣可按
+k 'else if (skvWait(E)) {' 'else if (false) {'
+# NS5 版本清單沒讀完照樣送
+k 'if (skvWait(E)) return; // f163c N4' '// f163c N4'
+# NS6 讀版本中不算沒讀完
+k '|| S.skv.name !== E.name || S.skv.loading));' '|| S.skv.name !== E.name));'
+# NS7 版本清單讀不到不先講
+k 'else if (E.mode === '\''edit'\'' && h && S.skv && S.skv.name === E.name && S.skv.err)' 'else if (false)'
+# NS8 清單讀回來不重核存檔鈕
+k 'render(); if (S.skEd && S.skEd.name === n && typeof skDlgCheck === '\''function'\'') skDlgCheck();' 'render();'
