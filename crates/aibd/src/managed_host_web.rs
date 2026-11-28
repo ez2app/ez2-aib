@@ -137,6 +137,9 @@ fn refuse(status: StatusCode, reason: &str) -> Response {
         "page_only" => {
             "machines are handed to a partner from the built-in page in this pairing only"
         }
+        "pair_carried" => {
+            "this page's pairing was carried over an update: pair this page again, then send it again"
+        }
         "kind" => "body must be {type, kind}; kind is \"test\" in this version",
         "add_body" => "body must be {type, from:\"trusted\", name, ticket?}",
         "remove_body" => "body must be {type, id, ticket?}",
@@ -169,6 +172,21 @@ fn refuse(status: StatusCode, reason: &str) -> Response {
 
 pub(crate) fn refuse_page_only() -> Response {
     refuse(StatusCode::FORBIDDEN, "page_only")
+}
+
+/// The built-in page whose pairing was carried over an update (ebab8 11-29 07:35: Andy pressed
+/// 登記 once for nothing, `page_only` read as 「不是內建頁」): refused as before, with a reason
+/// of its own, so the page can say 「重新配對」. It says only that this pairing is from before
+/// the update, which `GET pair/status` (`carried`) already tells this same page; a page held
+/// as a user folder page is still told `page_only` and nothing more.
+pub(crate) fn refuse_pair_carried() -> Response {
+    refuse(StatusCode::FORBIDDEN, "pair_carried")
+}
+
+/// Whether a refusal of `page` is [`refuse_pair_carried`]'s: its pairing was carried over an
+/// update and it is not held as a user folder page.
+pub(crate) fn only_carried(user_page: bool, carried: bool) -> bool {
+    carried && !user_page
 }
 
 /// One `managed_hosts` row as the page is told it. `via` is the jump's row id (a `server` row
