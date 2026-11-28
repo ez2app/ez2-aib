@@ -18,7 +18,6 @@ crates/aibd/src/seats.rs	act	1	start_session → init_work_repo git init
 crates/aibd/src/test_host_web.rs	act	1	POST act test_host_add / remove (fingerprint)
 crates/aibd/src/receipt_link.rs	act	2	act receipt_* ssh; bg thread aibd-receipt-poll; boot ssh-keygen
 crates/aibd/src/touch.rs	act	2	date for fingerprint window text on act / pair POSTs
-crates/aibd/src/touch_hud.rs	act	1	osascript countdown on fingerprint ask
 crates/aibd/src/drive_wake.rs	bg	2	threads aibd-drive-wake (600 s) / aibd-drive-refresh (300 s)
 crates/aibd/src/ctl.rs	boot	5	aibd ctl client
 crates/aibd/src/platform/mod.rs	boot	3	open_in_browser from aibd ctl web
@@ -28,3 +27,5 @@ crates/aibd/src/install/update.rs	boot	1	aibd update selfcheck of the new exe
 crates/aibd/src/platform/check_tree.rs	boot	1	hidden __check-tree mode
 crates/aibd/src/platform/windows.rs	unsure	2	whoami / icacls via restrict_dir / write_private_file (~20 callers, a first write during a GET not ruled out)
 crates/aibd/src/provider_fetch.rs	unsure	1	Curl::fetch only reached from tests today
+crates/aibd/src/relogin_browser.rs	act	1	POST /act provider_relogin_open (seat_input act; built-in page of this pairing, its own running login round) → the chosen browser
+crates/aibd/src/account_relay.rs	act	1	POST /act account add (add_act → spawn_blocking codex login --with-api-key, key on stdin)
