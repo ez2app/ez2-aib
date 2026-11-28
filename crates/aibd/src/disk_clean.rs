@@ -65,6 +65,11 @@ pub enum Root {
     Home,
     /// `FOLDERID_LocalAppData` (Windows).
     LocalAppData,
+    /// AIB's own program folder: `~/.ez2-aib/bin` (macOS), `%LOCALAPPDATA%\AIB` (Windows).
+    AibBin,
+    /// aibd's data folder (the OS default: `~/Library/Application Support/app.Ez2.AIB`,
+    /// `%LOCALAPPDATA%\Ez2\AIB\data`).
+    AibData,
 }
 
 /// Which entries of a rule's folder are kept.
@@ -78,6 +83,28 @@ pub enum Keep {
     Link(&'static [&'static str]),
     /// The folder itself is the one entry (a cache or a log folder).
     Whole,
+    /// AIB's own release leftovers ([`Rel`]): what is kept is told by the running processes,
+    /// the service entry, signatures and names, never by one file a program can write
+    /// (DESIGN-diskclean-release-leftovers-ebab8-1128 r1, 3e53b PRE-READ M1–M3 / L1–L2).
+    Release(Rel),
+}
+
+/// Which leftovers of AIB's own releases a [`Keep::Release`] rule lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rel {
+    /// `aibd.bak-*` / `aibd.prev-*` (`aibd.exe.…` on Windows): hand-kept older builds. Never
+    /// the updater's own `aibd.prev`; the newest one that can roll back is kept (M2).
+    Backup,
+    /// `aibd.*-staged`: a build put beside before a swap; never while an update runs (L2).
+    Staged,
+    /// `<prefix>*` folders of aibd's data (`install-backup-*`, `web.off-*`): the newest by the
+    /// time in the name and the newest by the time changed are both kept (L1).
+    NewestTwo(&'static str),
+    /// `previews/<id>`: a preview that is no longer on the list (or retired) and that no
+    /// process runs in (M3).
+    PreviewEnded,
+    /// `previews/<id>/ctlweb-*.log` older than a day.
+    PreviewLog,
 }
 
 /// One line of the fixed table.
@@ -306,7 +333,119 @@ pub const RULES: &[Rule] = &[
         "download_cache",
         NPM,
     ),
+    // AIB's own release leftovers (DESIGN-diskclean-release-leftovers-ebab8-1128 r1)
+    r(
+        "aib-old-build",
+        Os::Mac,
+        Root::AibBin,
+        &[],
+        Keep::Release(Rel::Backup),
+        OLD_RELEASE,
+        &[],
+    ),
+    r(
+        "aib-staged",
+        Os::Mac,
+        Root::AibBin,
+        &[],
+        Keep::Release(Rel::Staged),
+        OLD_RELEASE,
+        &[],
+    ),
+    r(
+        "aib-install-backup",
+        Os::Mac,
+        Root::AibData,
+        &[],
+        Keep::Release(Rel::NewestTwo("install-backup-")),
+        OLD_RELEASE,
+        &[],
+    ),
+    r(
+        "aib-web-off",
+        Os::Mac,
+        Root::AibData,
+        &[],
+        Keep::Release(Rel::NewestTwo("web.off-")),
+        OLD_RELEASE,
+        &[],
+    ),
+    r(
+        "aib-preview-ended",
+        Os::Mac,
+        Root::AibData,
+        &[crate::preview::DIR],
+        Keep::Release(Rel::PreviewEnded),
+        OLD_RELEASE,
+        &[],
+    ),
+    r(
+        "aib-preview-log",
+        Os::Mac,
+        Root::AibData,
+        &[crate::preview::DIR],
+        Keep::Release(Rel::PreviewLog),
+        OLD_RELEASE,
+        &[],
+    ),
+    r(
+        "aib-old-build-win",
+        Os::Windows,
+        Root::AibBin,
+        &[],
+        Keep::Release(Rel::Backup),
+        OLD_RELEASE,
+        &[],
+    ),
+    r(
+        "aib-staged-win",
+        Os::Windows,
+        Root::AibBin,
+        &[],
+        Keep::Release(Rel::Staged),
+        OLD_RELEASE,
+        &[],
+    ),
+    r(
+        "aib-install-backup-win",
+        Os::Windows,
+        Root::AibData,
+        &[],
+        Keep::Release(Rel::NewestTwo("install-backup-")),
+        OLD_RELEASE,
+        &[],
+    ),
+    r(
+        "aib-web-off-win",
+        Os::Windows,
+        Root::AibData,
+        &[],
+        Keep::Release(Rel::NewestTwo("web.off-")),
+        OLD_RELEASE,
+        &[],
+    ),
+    r(
+        "aib-preview-ended-win",
+        Os::Windows,
+        Root::AibData,
+        &[crate::preview::DIR],
+        Keep::Release(Rel::PreviewEnded),
+        OLD_RELEASE,
+        &[],
+    ),
+    r(
+        "aib-preview-log-win",
+        Os::Windows,
+        Root::AibData,
+        &[crate::preview::DIR],
+        Keep::Release(Rel::PreviewLog),
+        OLD_RELEASE,
+        &[],
+    ),
 ];
+
+/// Why AIB's own release leftovers may go (the page's words).
+pub const OLD_RELEASE: &str = "old_release";
 
 /// The rules of this system.
 pub fn rules_here() -> Vec<Rule> {
@@ -319,6 +458,23 @@ pub fn rules_here() -> Vec<Rule> {
 pub struct Roots {
     pub home: Option<PathBuf>,
     pub local_app_data: Option<PathBuf>,
+    /// [`Root::AibBin`].
+    pub aib_bin: Option<PathBuf>,
+    /// [`Root::AibData`].
+    pub aib_data: Option<PathBuf>,
+    /// This aibd's own executable (only ever more kept: M1).
+    pub own_exe: Option<PathBuf>,
+    /// What the service entry starts (the launchd plist's program / the Run value `AIB`): kept,
+    /// never a reason to list anything (M1).
+    pub service: Vec<PathBuf>,
+    /// The backups of [`Rel::Backup`] signed like the running aibd, with the version marked in
+    /// them (read, never run: M2); `None`: it could not be checked (the class lists nothing).
+    pub rollback_ok: Option<Vec<(PathBuf, Vec<u64>)>>,
+    /// An update is under way (its record `<data>/install/update.json` is there: L2).
+    pub update_running: bool,
+    /// The previews on `previews.json` that are not retired; `None`: the list cannot be read
+    /// (then no preview folder is listed). The list only ever adds candidates (M3).
+    pub previews_live: Option<Vec<String>>,
 }
 
 impl Roots {
@@ -326,22 +482,54 @@ impl Roots {
         match r {
             Root::Home => self.home.as_deref(),
             Root::LocalAppData => self.local_app_data.as_deref(),
+            Root::AibBin => self.aib_bin.as_deref(),
+            Root::AibData => self.aib_data.as_deref(),
         }
     }
 
-    /// This machine's roots: the home folder on macOS; LocalAppData asked of the OS on Windows.
+    /// This machine's roots: the home folder on macOS; LocalAppData asked of the OS on Windows;
+    /// and what AIB's own release rules read (its folders, the service entry, the signatures).
     pub fn here() -> Self {
-        if cfg!(windows) {
+        let mut r = if cfg!(windows) {
+            let local = aib_sys::winshortcut::program_folder("LOCALAPPDATA");
             Roots {
-                home: None,
-                local_app_data: aib_sys::winshortcut::program_folder("LOCALAPPDATA"),
+                aib_bin: local.as_ref().map(|l| l.join(crate::winsetup::DIR_NAME)),
+                local_app_data: local,
+                ..Roots::default()
             }
         } else {
+            let home = crate::seats::home_dir(|k| std::env::var(k).ok());
             Roots {
-                home: crate::seats::home_dir(|k| std::env::var(k).ok()),
-                local_app_data: None,
+                aib_bin: home.as_ref().map(|h| h.join(".ez2-aib").join("bin")),
+                service: home
+                    .as_deref()
+                    .and_then(mac_service_program)
+                    .into_iter()
+                    .collect(),
+                home,
+                ..Roots::default()
             }
+        };
+        #[cfg(windows)]
+        {
+            r.service = aib_sys::winrun::run_get(crate::winsetup::RUN_NAME)
+                .ok()
+                .flatten()
+                .map(|v| PathBuf::from(v.trim().trim_matches('"')))
+                .into_iter()
+                .collect();
         }
+        r.aib_data = crate::platform::default_data_dir();
+        r.own_exe = std::env::current_exe().ok();
+        r.update_running = r.aib_data.as_ref().is_some_and(|d| {
+            d.join(crate::install::RECORD_DIR)
+                .join(crate::install::update::UPDATE_FILE)
+                .symlink_metadata()
+                .is_ok()
+        });
+        r.previews_live = r.aib_data.as_deref().and_then(previews_live);
+        r.rollback_ok = rollback_ok_here(r.aib_bin.as_deref(), r.own_exe.as_deref());
+        r
     }
 }
 
@@ -351,6 +539,8 @@ impl Roots {
 pub struct Proc {
     pub name: String,
     pub paths: Vec<PathBuf>,
+    /// Its executable, as the system reports it (M1: what runs is kept).
+    pub exe: Option<PathBuf>,
 }
 
 /// The processes running now; `None` = they could not be read (then nothing is moved).
@@ -381,6 +571,7 @@ pub fn procs_now() -> Option<Vec<Proc>> {
             Proc {
                 name: p.name().to_string_lossy().into_owned(),
                 paths,
+                exe: p.exe().map(Path::to_path_buf),
             }
         })
         .collect();
@@ -567,6 +758,9 @@ pub fn scan_rule(
     if app_running(procs, rule.busy) {
         return (Vec::new(), vec![skip(Some(folder), "app_running")]);
     }
+    if let Keep::Release(rel) = rule.keep {
+        return scan_release(rule, rel, &folder, roots, procs, now);
+    }
     let now_secs = now
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -597,7 +791,8 @@ pub fn scan_rule(
     }
     // which entry is current, by the rule's own way; not told ⇒ nothing of the rule moves
     let current: Option<String> = match rule.keep {
-        Keep::Whole => None,
+        // a release rule was answered above
+        Keep::Whole | Keep::Release(_) => None,
         Keep::Newest => entries
             .iter()
             .filter_map(|(_, n, _)| version(n).map(|v| (v, n.clone())))
@@ -661,6 +856,325 @@ pub fn scan_rule(
         }
     }
     (cands, skips)
+}
+
+// ---- AIB's own release leftovers (DESIGN-diskclean-release-leftovers-ebab8-1128 r1) ----
+
+/// The program's file name here: `aibd` (macOS), `aibd.exe` (Windows).
+pub fn exe_stem() -> &'static str {
+    if cfg!(windows) {
+        "aibd.exe"
+    } else {
+        "aibd"
+    }
+}
+
+/// `<stem>.bak-<x>` / `<stem>.prev-<x>`, `x` not empty (N1: only these, never `aibd*`; the
+/// updater's own `<stem>.prev` is not one).
+pub fn backup_name(name: &str, stem: &str) -> bool {
+    name.strip_prefix(stem)
+        .and_then(|r| r.strip_prefix(".bak-").or_else(|| r.strip_prefix(".prev-")))
+        .is_some_and(|x| !x.is_empty())
+}
+
+/// `<stem>.<x>-staged`, `x` not empty, and not a backup's name.
+pub fn staged_name(name: &str, stem: &str) -> bool {
+    !backup_name(name, stem)
+        && name
+            .strip_prefix(stem)
+            .and_then(|r| r.strip_prefix('.'))
+            .and_then(|r| r.strip_suffix("-staged"))
+            .is_some_and(|x| !x.is_empty())
+}
+
+/// The numbers of a name or a version, in order (`web.off-1118` ⇒ `[1118]`,
+/// `0.1.61-preview.8` ⇒ `[0, 1, 61, 8]`): what "newest by its name" compares.
+pub fn digits(s: &str) -> Vec<u64> {
+    s.split(|c: char| !c.is_ascii_digit())
+        .filter(|p| !p.is_empty())
+        .map(|p| p.parse().unwrap_or(u64::MAX))
+        .collect()
+}
+
+/// The identity of what `p` leads to (links followed: a service entry may name a link).
+fn ident_at(p: &Path) -> Option<Ident> {
+    std::fs::metadata(p).ok().map(|m| ident(&m))
+}
+
+/// M1: what is kept whatever its name — every running program, this aibd, what the service
+/// entry starts — by identity (a hard link or a renamed copy is the same file), with the
+/// signal that keeps it.
+fn kept_by_identity(procs: &[Proc], roots: &Roots) -> Vec<(Ident, &'static str)> {
+    let mut out: Vec<(Ident, &'static str)> = Vec::new();
+    for p in procs.iter().filter_map(|p| p.exe.as_deref()) {
+        out.extend(ident_at(p).map(|i| (i, "running")));
+    }
+    out.extend(
+        roots
+            .own_exe
+            .as_deref()
+            .and_then(ident_at)
+            .map(|i| (i, "running")),
+    );
+    for s in &roots.service {
+        out.extend(ident_at(s).map(|i| (i, "service")));
+    }
+    out
+}
+
+/// The newest of `items` by the numbers in its name and the newest by the time changed: both
+/// kept when they differ (L1: a time a program can set keeps one more, never one less).
+fn newest_two(items: &[(PathBuf, String, Option<u64>)]) -> Vec<PathBuf> {
+    let by_name = items
+        .iter()
+        .max_by(|a, b| digits(&a.1).cmp(&digits(&b.1)).then_with(|| a.1.cmp(&b.1)));
+    let by_time = items.iter().filter(|i| i.2.is_some()).max_by_key(|i| i.2);
+    by_name
+        .into_iter()
+        .chain(by_time)
+        .map(|i| i.0.clone())
+        .collect()
+}
+
+/// [`scan_rule`] for a [`Keep::Release`] rule; `folder` is the rule's own, resolved.
+fn scan_release(
+    rule: &Rule,
+    rel: Rel,
+    folder: &Path,
+    roots: &Roots,
+    procs: &[Proc],
+    now: SystemTime,
+) -> (Vec<Cand>, Vec<Skip>) {
+    let skip = |path: PathBuf, reason| Skip {
+        rule: rule.id,
+        path: Some(path),
+        reason,
+    };
+    let now_secs = secs(now);
+    let stem = exe_stem();
+    // (path, name, metadata) of the entries this rule is about; links set aside
+    let mut entries: Vec<(PathBuf, String, std::fs::Metadata)> = Vec::new();
+    let mut skips: Vec<Skip> = Vec::new();
+    let dirs: Vec<PathBuf> = if rel == Rel::PreviewLog {
+        std::fs::read_dir(folder)
+            .map(|rd| {
+                rd.flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.symlink_metadata().is_ok_and(|m| m.is_dir()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        vec![folder.to_path_buf()]
+    };
+    for d in &dirs {
+        let Ok(rd) = std::fs::read_dir(d) else {
+            skips.push(skip(d.clone(), "unreadable"));
+            continue;
+        };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let ours = match rel {
+                Rel::Backup => backup_name(&name, stem),
+                Rel::Staged => staged_name(&name, stem),
+                Rel::NewestTwo(prefix) => name.len() > prefix.len() && name.starts_with(prefix),
+                Rel::PreviewEnded => e.file_type().is_ok_and(|t| t.is_dir()),
+                Rel::PreviewLog => name.starts_with("ctlweb-") && name.ends_with(".log"),
+            };
+            if !ours {
+                continue;
+            }
+            let p = e.path();
+            let Ok(m) = p.symlink_metadata() else {
+                continue;
+            };
+            if m.is_symlink() {
+                skips.push(skip(p, "link"));
+                continue;
+            }
+            entries.push((p, name, m));
+        }
+    }
+    // what is kept, and why; a class that cannot tell what to keep lists nothing
+    let mut kept: Vec<(PathBuf, &'static str)> = Vec::new();
+    match rel {
+        Rel::Backup => match &roots.rollback_ok {
+            // M2: only a build signed like this one can roll back; none ⇒ the class waits
+            Some(ok) if !ok.is_empty() => {
+                let mine: Vec<&(PathBuf, Vec<u64>)> = ok
+                    .iter()
+                    .filter(|(p, _)| p.parent() == Some(folder))
+                    .collect();
+                let items: Vec<(PathBuf, String, Option<u64>)> = entries
+                    .iter()
+                    .filter_map(|(p, _, m)| {
+                        let (_, v) = mine.iter().find(|(q, _)| q == p)?;
+                        let v = v
+                            .iter()
+                            .map(|n| format!("{n:020}"))
+                            .collect::<Vec<_>>()
+                            .join(".");
+                        Some((p.clone(), v, modified_secs(m)))
+                    })
+                    .collect();
+                if items.is_empty() {
+                    return (
+                        Vec::new(),
+                        vec![skip(folder.to_path_buf(), "no_rollback_verified")],
+                    );
+                }
+                kept.extend(
+                    newest_two(&items)
+                        .into_iter()
+                        .map(|p| (p, "rollback_newest")),
+                );
+            }
+            Some(_) => {
+                return (
+                    Vec::new(),
+                    vec![skip(folder.to_path_buf(), "no_rollback_verified")],
+                );
+            }
+            None => {
+                return (
+                    Vec::new(),
+                    vec![skip(folder.to_path_buf(), "rollback_unknown")],
+                )
+            }
+        },
+        // L2: never under an update on its way
+        Rel::Staged if roots.update_running => {
+            return (
+                Vec::new(),
+                vec![skip(folder.to_path_buf(), "update_running")],
+            );
+        }
+        Rel::Staged | Rel::PreviewLog => {}
+        Rel::NewestTwo(_) => {
+            let items: Vec<(PathBuf, String, Option<u64>)> = entries
+                .iter()
+                .map(|(p, n, m)| (p.clone(), n.clone(), modified_secs(m)))
+                .collect();
+            kept.extend(newest_two(&items).into_iter().map(|p| (p, "newest")));
+        }
+        Rel::PreviewEnded => match &roots.previews_live {
+            Some(live) => kept.extend(
+                entries
+                    .iter()
+                    .filter(|(_, n, _)| live.iter().any(|l| l == n))
+                    .map(|(p, _, _)| (p.clone(), "listed")),
+            ),
+            None => {
+                return (
+                    Vec::new(),
+                    vec![skip(folder.to_path_buf(), "previews_unreadable")],
+                )
+            }
+        },
+    }
+    let by_identity = kept_by_identity(procs, roots);
+    let age = if rel == Rel::PreviewLog {
+        86_400
+    } else {
+        RECENT_SECS
+    };
+    let mut cands = Vec::new();
+    for (p, _, m) in entries {
+        let id = ident(&m);
+        let reason = by_identity
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, why)| *why)
+            .or_else(|| kept.iter().find(|(k, _)| *k == p).map(|(_, why)| *why))
+            .or_else(|| match modified_secs(&m) {
+                Some(t) if now_secs.saturating_sub(t) >= age => None,
+                _ => Some("recent"),
+            })
+            .or_else(|| in_use(procs, &p).then_some("in_use"));
+        match reason {
+            Some(r) => skips.push(skip(p, r)),
+            None => cands.push(Cand {
+                rule: rule.id,
+                why: rule.why,
+                bytes: size_of(&p),
+                ident: id,
+                path: p,
+            }),
+        }
+    }
+    (cands, skips)
+}
+
+/// The program the launchd plist of aibd starts (`~/Library/LaunchAgents/app.ez2.aibd.plist`).
+fn mac_service_program(home: &Path) -> Option<PathBuf> {
+    let plist = home
+        .join("Library")
+        .join("LaunchAgents")
+        .join(format!("{}.plist", crate::install::DEFAULT_LABEL));
+    let text = std::fs::read_to_string(plist).ok()?;
+    let v = crate::install::parse_plist(&text).ok()?;
+    crate::install::seen(&v).program0.map(PathBuf::from)
+}
+
+/// The previews on `<data>/previews.json` that are not retired; `None` when it cannot be read.
+pub fn previews_live(data: &Path) -> Option<Vec<String>> {
+    let p = data.join(crate::preview::REGISTRY);
+    let b = match std::fs::read(&p) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+        Err(_) => return None,
+    };
+    let v: Value = serde_json::from_slice(&b).ok()?;
+    let rows = v.get("previews")?.as_array()?;
+    Some(
+        rows.iter()
+            .filter(|r| r.get("retired").and_then(Value::as_bool) != Some(true))
+            .filter_map(|r| r.get("id").and_then(Value::as_str).map(str::to_owned))
+            .collect(),
+    )
+}
+
+/// M2: the backups in `bin` signed like the running aibd (`own`), each with the version
+/// marked in it, read and never run. `None` when it cannot be checked (no signature to compare
+/// with: an ad-hoc build, or no codesign here).
+fn rollback_ok_here(bin: Option<&Path>, own: Option<&Path>) -> Option<Vec<(PathBuf, Vec<u64>)>> {
+    let (bin, own) = (bin?, own?);
+    let cs = crate::platform::codesign();
+    rollback_ok_in(bin, own, &*cs, &|p| std::fs::read(p).ok())
+}
+
+/// [`rollback_ok_here`] with the signature check and the file reading given.
+pub fn rollback_ok_in(
+    bin: &Path,
+    own: &Path,
+    cs: &dyn crate::install::update::Codesign,
+    read: &dyn Fn(&Path) -> Option<Vec<u8>>,
+) -> Option<Vec<(PathBuf, Vec<u64>)>> {
+    let stem = exe_stem();
+    let rd = std::fs::read_dir(bin).ok()?;
+    let backups: Vec<PathBuf> = rd
+        .flatten()
+        .filter(|e| backup_name(&e.file_name().to_string_lossy(), stem))
+        .map(|e| e.path())
+        .filter(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()))
+        .collect();
+    // nothing to check: no signature asked of anything
+    if backups.is_empty() {
+        return Some(Vec::new());
+    }
+    let requirement = cs.requirement_of(own).ok()??;
+    let mut out = Vec::new();
+    for p in backups {
+        if cs.verify(&p, &requirement).is_err() {
+            continue;
+        }
+        let version = read(&p)
+            .and_then(|b| crate::install::update::version_in(&b).ok())
+            .map(|v| digits(&v))
+            .unwrap_or_default();
+        out.push((p, version));
+    }
+    Some(out)
 }
 
 /// Every rule, scanned.
@@ -1331,6 +1845,7 @@ mod tests {
         Roots {
             home: Some(home.to_path_buf()),
             local_app_data: Some(home.join("lad")),
+            ..Roots::default()
         }
     }
 
@@ -1424,17 +1939,32 @@ mod tests {
             assert!(
                 matches!(
                     r.why,
-                    "old_version" | "download_cache" | "app_cache" | "log"
+                    "old_version" | "download_cache" | "app_cache" | "log" | "old_release"
                 ),
                 "{}",
                 r.id
             );
         }
         // Windows rules are asked of the OS's Known Folders, never the home folder's environment
+        // (AIB's own folders are LocalAppData's, and the data folder the OS default gives)
         assert!(RULES
             .iter()
             .filter(|r| r.os == Os::Windows)
-            .all(|r| r.root == Root::LocalAppData));
+            .all(|r| matches!(r.root, Root::LocalAppData | Root::AibBin | Root::AibData)));
+        // AIB's own release rules: the same on both systems (DESIGN-diskclean-release §分工)
+        let rel = |os| {
+            RULES
+                .iter()
+                .filter(|r| r.os == os && matches!(r.keep, Keep::Release(_)))
+                .map(|r| (r.id.trim_end_matches("-win"), r.root, r.parent, r.keep))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            rel(Os::Mac),
+            rel(Os::Windows),
+            "reason: release_rules_one_platform"
+        );
+        assert_eq!(rel(Os::Mac).len(), 6);
         // each id once per system
         for r in RULES {
             assert_eq!(
@@ -1564,6 +2094,7 @@ mod tests {
         let p = Proc {
             name: "node".into(),
             paths: vec![t.path().join(".npm/_npx/abc/node_modules/x.js")],
+            ..Proc::default()
         };
         let (c, s) = scan_rule(
             &r,
@@ -1577,6 +2108,7 @@ mod tests {
         let npm = Proc {
             name: "node".into(),
             paths: vec![PathBuf::from("/opt/x/lib/node_modules/npm/bin/npm-cli.js")],
+            ..Proc::default()
         };
         let (c, s) = scan_rule(
             &r,
@@ -1702,6 +2234,7 @@ mod tests {
         let user = Proc {
             name: "claude".into(),
             paths: vec![p.clone()],
+            ..Proc::default()
         };
         let done = apply(
             &scan,
@@ -2049,5 +2582,446 @@ mod tests {
         let e = empty_shown(3, 2 * 1_048_576);
         assert_eq!(e[1]["v"], "2.0 MB");
         assert!(e[2]["v"].as_str().unwrap().contains("救不回來"));
+    }
+
+    // ---- AIB's own release leftovers (3e53b PRE-READ-diskclean-release RL1–RL15) ----
+
+    fn aged(p: &Path, secs_ago: u64) {
+        let f = std::fs::File::options().write(true).open(p).expect("open");
+        f.set_modified(SystemTime::now() - std::time::Duration::from_secs(secs_ago))
+            .expect("mtime");
+    }
+
+    fn rel_rule(id: &str) -> Rule {
+        rule(id)
+    }
+
+    fn names(c: &[Cand]) -> Vec<String> {
+        let mut v: Vec<String> = c
+            .iter()
+            .map(|c| c.path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// N1: only the three shapes, never the updater's own `.prev`, never `aibd*` at large
+    #[test]
+    fn only_the_three_shapes_of_a_kept_build_are_ours() {
+        let st = "aibd";
+        for yes in [
+            "aibd.bak-1127-preview8",
+            "aibd.prev-pv8-1122",
+            "aibd.bak-sha-2e4b2e26",
+        ] {
+            assert!(backup_name(yes, st), "{yes}");
+        }
+        assert!(staged_name("aibd.official-preview8-staged", st));
+        for no in [
+            "aibd",
+            "aibd.prev",
+            "aibd.bak-",
+            "aibd.sqlite",
+            "aibd.sqlite-wal",
+            "aibd-staged",
+            "aibd.-staged",
+            "aibdx.bak-1",
+            "aib",
+            "aibd.exe.new",
+        ] {
+            assert!(
+                !backup_name(no, st) && !staged_name(no, st),
+                "reason: not_ours_matched {no}"
+            );
+        }
+        assert!(
+            !staged_name("aibd.bak-x-staged", st),
+            "a backup is not staged too"
+        );
+        assert!(backup_name("aibd.exe.bak-1", "aibd.exe"));
+        assert!(!backup_name("aibd.exe.prev", "aibd.exe"));
+        assert_eq!(
+            digits("install-backup-bak-preview7-local-1122-0333"),
+            [7, 1122, 333]
+        );
+        assert_eq!(digits("0.1.61-preview.8"), [0, 1, 61, 8]);
+    }
+
+    struct Bin {
+        t: tempfile::TempDir,
+    }
+
+    impl Bin {
+        fn new() -> Self {
+            let t = tempfile::tempdir().expect("tmp");
+            mkdir(&t.path().join("bin"));
+            mkdir(&t.path().join("data").join(crate::preview::DIR));
+            Bin { t }
+        }
+        fn bin(&self, n: &str) -> PathBuf {
+            self.t.path().join("bin").join(n)
+        }
+        fn data(&self, n: &str) -> PathBuf {
+            self.t.path().join("data").join(n)
+        }
+        fn roots(&self) -> Roots {
+            Roots {
+                aib_bin: Some(self.t.path().join("bin")),
+                aib_data: Some(self.t.path().join("data")),
+                rollback_ok: Some(Vec::new()),
+                previews_live: Some(Vec::new()),
+                ..Roots::default()
+            }
+        }
+    }
+
+    /// RL1–RL4 (M1): what runs, this aibd under another name (a hard link), what the service
+    /// entry starts: kept by identity; a service entry moved elsewhere keeps what runs anyway
+    #[cfg(unix)]
+    #[test]
+    fn what_runs_or_the_service_starts_is_never_listed() {
+        let b = Bin::new();
+        for n in [
+            "aibd",
+            "aibd.bak-b",
+            "aibd.prev-c",
+            "aibd.bak-d",
+            "aibd.bak-z",
+        ] {
+            put(&b.bin(n), 10);
+        }
+        std::fs::hard_link(b.bin("aibd"), b.bin("aibd.bak-a")).expect("link");
+        let mut r = b.roots();
+        r.own_exe = Some(b.bin("aibd"));
+        r.service = vec![b.bin("aibd.bak-b")];
+        // only z can roll back (so nothing else is kept by M2)
+        r.rollback_ok = Some(vec![(b.bin("aibd.bak-z"), vec![9])]);
+        let running = Proc {
+            exe: Some(b.bin("aibd.prev-c")),
+            ..Proc::default()
+        };
+        let (c, s) = scan_rule(
+            &rel_rule("aib-old-build"),
+            &r,
+            Some(&[running.clone()]),
+            later(),
+        );
+        assert_eq!(names(&c), ["aibd.bak-d"], "reason: kept_build_listed {s:?}");
+        let mut why = reasons(&s);
+        why.sort();
+        assert_eq!(
+            why,
+            [
+                ("aibd.bak-a".to_string(), "running"),
+                ("aibd.bak-b".to_string(), "service"),
+                ("aibd.bak-z".to_string(), "rollback_newest"),
+                ("aibd.prev-c".to_string(), "running"),
+            ]
+        );
+        // RL3: the service entry made to name something else: what runs is still kept
+        r.service = vec![PathBuf::from("/nonexistent/aibd")];
+        let (c, _) = scan_rule(&rel_rule("aib-old-build"), &r, Some(&[running]), later());
+        assert_eq!(
+            names(&c),
+            ["aibd.bak-b", "aibd.bak-d"],
+            "reason: running_listed"
+        );
+        // the program itself is never one of ours
+        assert!(!c.iter().any(|c| c.path == b.bin("aibd")));
+    }
+
+    /// RL5: processes that cannot be read ⇒ the class lists nothing
+    #[test]
+    fn unread_processes_list_no_kept_build() {
+        let b = Bin::new();
+        put(&b.bin("aibd.bak-d"), 10);
+        let (c, s) = scan_rule(&rel_rule("aib-old-build"), &b.roots(), None, later());
+        assert!(c.is_empty(), "reason: listed_without_processes");
+        assert_eq!(s[0].reason, "procs_unreadable");
+    }
+
+    /// RL6 / RL7 (M2): only a build that can roll back counts as the one kept; a newer-looking
+    /// one that cannot is listed; none that can ⇒ nothing; not checkable ⇒ nothing
+    #[cfg(unix)]
+    #[test]
+    fn the_kept_build_is_one_that_can_roll_back() {
+        let b = Bin::new();
+        for n in ["aibd.bak-old", "aibd.bak-real", "aibd.bak-fake"] {
+            put(&b.bin(n), 10);
+        }
+        aged(&b.bin("aibd.bak-old"), 30 * 86_400);
+        aged(&b.bin("aibd.bak-real"), 20 * 86_400);
+        aged(&b.bin("aibd.bak-fake"), 2 * 86_400);
+        let mut r = b.roots();
+        r.rollback_ok = Some(vec![
+            (b.bin("aibd.bak-old"), vec![0, 1, 60]),
+            (b.bin("aibd.bak-real"), vec![0, 1, 61]),
+        ]);
+        let now = SystemTime::now();
+        let (c, s) = scan_rule(&rel_rule("aib-old-build"), &r, Some(&[]), now);
+        assert_eq!(
+            names(&c),
+            ["aibd.bak-fake", "aibd.bak-old"],
+            "reason: fake_newest_kept {s:?}"
+        );
+        assert_eq!(
+            reasons(&s),
+            [("aibd.bak-real".to_string(), "rollback_newest")]
+        );
+        r.rollback_ok = Some(Vec::new());
+        let (c, s) = scan_rule(&rel_rule("aib-old-build"), &r, Some(&[]), now);
+        assert!(c.is_empty(), "reason: no_rollback_listed");
+        assert_eq!(s[0].reason, "no_rollback_verified");
+        // signed builds elsewhere only: none here can roll back
+        r.rollback_ok = Some(vec![(PathBuf::from("/elsewhere/aibd.bak-x"), vec![9])]);
+        let (c, s) = scan_rule(&rel_rule("aib-old-build"), &r, Some(&[]), now);
+        assert!(c.is_empty(), "reason: none_here_can_roll_back_listed");
+        assert_eq!(s[0].reason, "no_rollback_verified");
+        r.rollback_ok = None;
+        let (c, s) = scan_rule(&rel_rule("aib-old-build"), &r, Some(&[]), now);
+        assert!(c.is_empty());
+        assert_eq!(s[0].reason, "rollback_unknown");
+    }
+
+    struct FakeSign {
+        asked: std::sync::Mutex<Vec<PathBuf>>,
+        requirement: Option<String>,
+    }
+
+    impl crate::install::update::Codesign for FakeSign {
+        fn requirement_of(&self, p: &Path) -> Result<Option<String>, String> {
+            self.asked.lock().unwrap().push(p.to_path_buf());
+            Ok(self.requirement.clone())
+        }
+        fn verify(&self, p: &Path, _: &str) -> Result<(), String> {
+            self.asked.lock().unwrap().push(p.to_path_buf());
+            if p.to_string_lossy().contains("unsigned") {
+                Err("no".into())
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    /// RL8 (M2): the backups are checked by signature and their version read from their bytes;
+    /// nothing is run (no program is started from this module), an ad-hoc build checks nothing
+    #[test]
+    fn a_kept_build_is_checked_and_read_never_run() {
+        let b = Bin::new();
+        let mark = |v: &str| {
+            let mut m = crate::install::update::MARK_HEAD.to_vec();
+            m.extend_from_slice(crate::install::update::MARK_TAIL);
+            m.extend_from_slice(v.as_bytes());
+            m.push(crate::install::update::MARK_END);
+            m
+        };
+        let st = exe_stem();
+        std::fs::write(b.bin(st), b"x").unwrap();
+        std::fs::write(b.bin(&format!("{st}.bak-1")), mark("0.1.61-preview.8")).unwrap();
+        std::fs::write(b.bin(&format!("{st}.bak-unsigned")), mark("0.1.99")).unwrap();
+        std::fs::write(b.bin(&format!("{st}.other")), b"x").unwrap();
+        let cs = FakeSign {
+            asked: std::sync::Mutex::new(Vec::new()),
+            requirement: Some("anchor apple generic".into()),
+        };
+        let got = rollback_ok_in(&b.t.path().join("bin"), &b.bin(st), &cs, &|p| {
+            std::fs::read(p).ok()
+        })
+        .unwrap();
+        assert_eq!(got, [(b.bin(&format!("{st}.bak-1")), vec![0, 1, 61, 8])]);
+        let mut asked = cs.asked.lock().unwrap().clone();
+        asked.sort();
+        let mut want = vec![
+            b.bin(st),
+            b.bin(&format!("{st}.bak-1")),
+            b.bin(&format!("{st}.bak-unsigned")),
+        ];
+        want.sort();
+        assert_eq!(asked, want, "reason: checked_something_else");
+        let adhoc = FakeSign {
+            asked: std::sync::Mutex::new(Vec::new()),
+            requirement: None,
+        };
+        assert_eq!(
+            rollback_ok_in(&b.t.path().join("bin"), &b.bin(st), &adhoc, &|_| None),
+            None,
+            "reason: adhoc_build_checked"
+        );
+        let src = include_str!("disk_clean.rs").replace("\r\n", "\n");
+        let code = src.split("\nmod tests {").next().unwrap();
+        assert!(
+            !code.contains("Command::new"),
+            "reason: disk_clean_runs_a_program"
+        );
+    }
+
+    /// RL9 / RL10 (M3): a preview is kept while it is listed (and not retired) or anything runs
+    /// in its folder; off the list and idle ⇒ listed; a list that cannot be read ⇒ nothing
+    #[test]
+    fn a_preview_is_listed_only_off_the_list_and_idle() {
+        let b = Bin::new();
+        let pv = b.data(crate::preview::DIR);
+        for id in ["pv_live", "pv_busy", "pv_gone", "pv_old"] {
+            put(&pv.join(id).join("aibd"), 10);
+        }
+        put(&pv.join("stray-file"), 1);
+        let mut r = b.roots();
+        r.previews_live = Some(vec!["pv_live".into()]);
+        let busy = Proc {
+            paths: vec![pv.join("pv_busy").join("data")],
+            exe: Some(pv.join("pv_busy").join("aibd")),
+            ..Proc::default()
+        };
+        let (c, s) = scan_rule(&rel_rule("aib-preview-ended"), &r, Some(&[busy]), later());
+        assert_eq!(
+            names(&c),
+            ["pv_gone", "pv_old"],
+            "reason: running_preview_listed {s:?}"
+        );
+        let mut why = reasons(&s);
+        why.sort();
+        assert_eq!(
+            why,
+            [
+                ("pv_busy".to_string(), "in_use"),
+                ("pv_live".to_string(), "listed")
+            ]
+        );
+        r.previews_live = None;
+        let (c, s) = scan_rule(&rel_rule("aib-preview-ended"), &r, Some(&[]), later());
+        assert!(c.is_empty(), "reason: unread_list_listed");
+        assert_eq!(s[0].reason, "previews_unreadable");
+        // the list read: retired ones are not live
+        std::fs::write(
+            b.data(crate::preview::REGISTRY),
+            br#"{"previews":[{"id":"pv_live","retired":false},{"id":"pv_old","retired":true}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            previews_live(&b.t.path().join("data")),
+            Some(vec!["pv_live".to_string()])
+        );
+        std::fs::write(b.data(crate::preview::REGISTRY), b"{").unwrap();
+        assert_eq!(previews_live(&b.t.path().join("data")), None);
+    }
+
+    /// RL11 (L2): a staged build is never listed while an update runs, nor within its hour
+    #[test]
+    fn a_staged_build_waits_for_the_update_and_its_hour() {
+        let b = Bin::new();
+        put(&b.bin(&format!("{}.official-staged", exe_stem())), 10);
+        let mut r = b.roots();
+        let (c, _) = scan_rule(&rel_rule("aib-staged"), &r, Some(&[]), later());
+        assert_eq!(c.len(), 1, "reason: old_staged_kept");
+        let (c, s) = scan_rule(&rel_rule("aib-staged"), &r, Some(&[]), SystemTime::now());
+        assert!(c.is_empty(), "reason: new_staged_listed");
+        assert_eq!(s[0].reason, "recent");
+        r.update_running = true;
+        let (c, s) = scan_rule(&rel_rule("aib-staged"), &r, Some(&[]), later());
+        assert!(c.is_empty(), "reason: staged_listed_under_update");
+        assert_eq!(s[0].reason, "update_running");
+    }
+
+    /// RL12 (L1): the newest by name and the newest by time are both kept
+    #[test]
+    fn the_newest_by_name_and_by_time_are_both_kept() {
+        let b = Bin::new();
+        for (n, ago) in [
+            ("install-backup-1122", 10u64),
+            ("install-backup-1118", 1),
+            ("install-backup-1001", 20),
+            ("web.off-1118", 3),
+            ("web.off-1001", 9),
+        ] {
+            put(&b.data(n), 10);
+            aged(&b.data(n), ago * 86_400);
+        }
+        let r = b.roots();
+        let now = SystemTime::now();
+        let (c, s) = scan_rule(&rel_rule("aib-install-backup"), &r, Some(&[]), now);
+        assert_eq!(
+            names(&c),
+            ["install-backup-1001"],
+            "reason: newest_listed {s:?}"
+        );
+        let mut why = reasons(&s);
+        why.sort();
+        assert_eq!(
+            why,
+            [
+                ("install-backup-1118".to_string(), "newest"),
+                ("install-backup-1122".to_string(), "newest")
+            ]
+        );
+        let (c, _) = scan_rule(&rel_rule("aib-web-off"), &r, Some(&[]), now);
+        assert_eq!(names(&c), ["web.off-1001"]);
+    }
+
+    /// rule 5: a preview's pairing logs older than a day
+    #[test]
+    fn a_previews_old_pairing_logs_are_listed() {
+        let b = Bin::new();
+        let pv = b.data(crate::preview::DIR).join("pv_live");
+        for (n, ago) in [
+            ("ctlweb-1.log", 2 * 86_400u64),
+            ("ctlweb-2.log", 7_200),
+            ("aibd.log", 9 * 86_400),
+        ] {
+            put(&pv.join(n), 10);
+            aged(&pv.join(n), ago);
+        }
+        let (c, s) = scan_rule(
+            &rel_rule("aib-preview-log"),
+            &b.roots(),
+            Some(&[]),
+            SystemTime::now(),
+        );
+        assert_eq!(
+            names(&c),
+            ["ctlweb-1.log"],
+            "reason: young_or_other_log_listed {s:?}"
+        );
+        assert_eq!(reasons(&s), [("ctlweb-2.log".to_string(), "recent")]);
+    }
+
+    /// RL15: at the move, a listed build that has become what runs is not moved
+    #[cfg(unix)]
+    #[test]
+    fn a_build_that_runs_by_the_move_is_not_moved() {
+        let b = Bin::new();
+        put(&b.bin("aibd.bak-d"), 10);
+        put(&b.bin("aibd.bak-z"), 10);
+        let mut r = b.roots();
+        r.rollback_ok = Some(vec![(b.bin("aibd.bak-z"), vec![9])]);
+        let (c, _) = scan_rule(&rel_rule("aib-old-build"), &r, Some(&[]), later());
+        assert_eq!(names(&c), ["aibd.bak-d"]);
+        let scan = Scan {
+            id: "cs_1".into(),
+            at: secs(later()),
+            rows: vec![("c_1".into(), c[0].clone())],
+        };
+        let now_runs = Proc {
+            exe: Some(b.bin("aibd.bak-d")),
+            ..Proc::default()
+        };
+        let trash = b.t.path().join("trash");
+        let done = apply(
+            &scan,
+            &["c_1".into()],
+            &[rel_rule("aib-old-build")],
+            &r,
+            Some(&[now_runs]),
+            &trash,
+            later(),
+        );
+        assert_eq!(
+            done,
+            [Done::Skipped {
+                id: "c_1".into(),
+                reason: "running"
+            }],
+            "reason: running_build_moved"
+        );
+        assert!(b.bin("aibd.bak-d").exists());
     }
 }
