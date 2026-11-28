@@ -203,7 +203,6 @@
 15	crates/aibd/knives/knives-43-codex-restart.sh
 11	crates/aibd/knives/knives-44-review-in-thread.sh
 16	crates/aibd/knives/knives-45-notmember-next-step.sh
-83	crates/aibd/knives/knives-45-touch-hud-r2.sh
 47	crates/aibd/knives/knives-46-ask-kinds.sh
 123	crates/aibd/knives/knives-46-hostmode-core.sh
 36	crates/aibd/knives/knives-47-codex-work.sh
@@ -308,7 +307,6 @@
 119	crates/aibd/knives/knives-test-host-add.sh
 60	crates/aibd/knives/knives-time-saved.sh
 36	crates/aibd/knives/knives-touch-close.sh
-107	crates/aibd/knives/knives-touch-hud.sh
 44	crates/aibd/knives/knives-touch-limited.sh
 20	crates/aibd/knives/knives-touch-pair.sh
 46	crates/aibd/knives/knives-touch-words.sh
