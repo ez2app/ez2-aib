@@ -164,9 +164,8 @@ hx '        if let Some(why) = stop.reason() {' '        if let Some(why) = stop
 # HX8 the run's files stay (bites a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only)
 hx '    drop(files);' '    std::mem::forget(files);' \
   a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only
-# HX9 the log keeps the output (bites a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only)
-hx '        command: command.to_owned(),' '        command: String::from_utf8_lossy(&o.stdout).into_owned(),' \
-  a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only
+# HX9 retired (3e53b REVIEW-hostexec L2): the row is written before the run and its end sets
+# rc / stopped only (host_exec_log_end), so no output can reach it; the test still checks it
 # HX10 the log keeps the whole command (bites a_run_keeps_the_command_start_and_how_it_ended_only)
 st '        if command.len() > LOG_COMMAND_MAX {' '        if command.len() > usize::MAX - 1 {' \
   a_run_keeps_the_command_start_and_how_it_ended_only
@@ -183,3 +182,20 @@ hx '    mode == Some("host")' '    mode.is_some()' \
 # HX14 the body may name another seat (bites the_body_is_host_command_and_time_only_for_a_host_seat)
 hx '        .all(|k| matches!(k.as_str(), "type" | "host" | "command" | "timeout_s"))' '        .all(|k| !k.is_empty())' \
   the_body_is_host_command_and_time_only_for_a_host_seat
+# ---- 3e53b REVIEW-hostexec L1-L3 / N1 ----
+# HX15 a run stopped while being got ready starts anyway (bites a_run_is_capped_timed_and_stopped_from_outside)
+hx '        return none(Some(why), false);' '        let _ = why;' \
+  a_run_is_capped_timed_and_stopped_from_outside
+# HX16 a seat runs more than four at once (bites a_seat_runs_at_most_four_at_once)
+hx '        if mine >= SEAT_MAX || r.len() >= ALL_MAX {' '        if r.len() >= ALL_MAX {' \
+  a_seat_runs_at_most_four_at_once
+# HX17 the run is registered without its host, a take-back misses it (bites a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only)
+hx '    reg.set_host(&first.target.id);' '    let _ = &first.target.id;' \
+  a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only
+# HX18 the row is not written as running before the run (bites a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only)
+hx '            stopped: Some(RUNNING_WORD.to_owned()),' '            stopped: None,' \
+  a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only
+# HX19 a stopped run's files are not cleared at start-up (bites aibd_clears_left_run_files_at_start_up)
+python3 -I scripts/knife.py crates/aibd/src/server.rs \
+  '    match crate::host_jump::clear_stale(&crate::host_jump::run_files_dir(&dirs.data_dir())) {' '    match 0usize {' \
+  --expect-fail "host_jump::tests::aibd_clears_left_run_files_at_start_up" -- cargo test -p aibd --locked --lib "host_jump::tests::aibd_clears_left_run_files_at_start_up"

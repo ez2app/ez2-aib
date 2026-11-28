@@ -33,6 +33,9 @@ pub const TIMEOUT_MAX_S: u64 = 600;
 /// A run's time when the seat names none.
 pub const TIMEOUT_DEFAULT_S: u64 = 120;
 
+/// A log row's `stopped` while its run goes (or when aibd stopped mid-run).
+pub const RUNNING_WORD: &str = "running";
+
 /// The one word for a host this seat may not reach, whatever the reason (H4).
 pub const UNKNOWN: &str = "host_unknown";
 
@@ -97,6 +100,8 @@ pub struct Outcome {
     pub cut_bytes: u64,
     /// `timeout` / `taken_back` / `seat_closed`; `None` when it ended by itself.
     pub stopped: Option<&'static str>,
+    /// Whether the program was started at all (a run stopped before it never starts it).
+    pub started: bool,
 }
 
 /// A run that may be stopped from outside: the reason, set once.
@@ -121,21 +126,41 @@ impl Stop {
     }
 }
 
-type Running = Vec<(String, String, Arc<Stop>)>;
-static RUNNING: Mutex<Running> = Mutex::new(Vec::new());
+/// Runs one seat may have at once (3e53b REVIEW-hostexec N1).
+pub const SEAT_MAX: usize = 4;
+/// Runs this computer may have at once.
+pub const ALL_MAX: usize = 16;
 
-/// Registered while a run goes; removed when dropped.
+/// One registered run: its seat, its host (set once resolved), how to stop it.
+type Entry = (String, Arc<Mutex<String>>, Arc<Stop>);
+static RUNNING: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+
+/// Registered while a run goes (from before its host is read, 3e53b L1); removed when dropped.
 pub struct Registered {
+    host: Arc<Mutex<String>>,
     stop: Arc<Stop>,
 }
 
 impl Registered {
-    pub fn new(seat_id: &str, host_id: &str) -> Registered {
-        let stop = Arc::new(Stop::default());
-        if let Ok(mut r) = RUNNING.lock() {
-            r.push((seat_id.to_owned(), host_id.to_owned(), stop.clone()));
+    /// A run of `seat_id`, its host not known yet; `None` past [`SEAT_MAX`] / [`ALL_MAX`].
+    pub fn try_new(seat_id: &str) -> Option<Registered> {
+        let mut r = RUNNING.lock().ok()?;
+        let mine = r.iter().filter(|(s, _, _)| s == seat_id).count();
+        if mine >= SEAT_MAX || r.len() >= ALL_MAX {
+            return None;
         }
-        Registered { stop }
+        let (host, stop) = (
+            Arc::new(Mutex::new(String::new())),
+            Arc::new(Stop::default()),
+        );
+        r.push((seat_id.to_owned(), host.clone(), stop.clone()));
+        Some(Registered { host, stop })
+    }
+    /// The run's host, once read; a take-back from now on stops it.
+    pub fn set_host(&self, host_id: &str) {
+        if let Ok(mut h) = self.host.lock() {
+            host_id.clone_into(&mut h);
+        }
     }
     pub fn stop(&self) -> &Stop {
         &self.stop
@@ -156,7 +181,8 @@ fn stop_where(pick: impl Fn(&str, &str) -> bool, why: &'static str) -> usize {
     };
     let mut n = 0;
     for (seat, host, s) in r.iter() {
-        if pick(seat, host) {
+        let h = host.lock().map(|h| h.clone()).unwrap_or_default();
+        if pick(seat, &h) {
             s.set(why);
             n += 1;
         }
@@ -197,15 +223,20 @@ pub fn run(prog: &Path, args: &[String], timeout_s: u64, stop: &Stop) -> Outcome
         use std::os::unix::process::CommandExt;
         c.process_group(0);
     }
-    let none = |why| Outcome {
+    let none = |why, started| Outcome {
         rc: None,
         stdout: Vec::new(),
         stderr: Vec::new(),
         cut_bytes: 0,
         stopped: why,
+        started,
     };
+    // stopped while it was being got ready (taken back, seat closed): never started (3e53b L1)
+    if let Some(why) = stop.reason() {
+        return none(Some(why), false);
+    }
     let Ok(mut child) = c.spawn() else {
-        return none(None);
+        return none(None, false);
     };
     let out = child.stdout.take().map(capped);
     let err = child.stderr.take().map(capped);
@@ -244,7 +275,7 @@ pub fn run(prog: &Path, args: &[String], timeout_s: u64, stop: &Stop) -> Outcome
         }
         let _ = child.kill();
         let _ = child.wait();
-        return none(stopped);
+        return none(stopped, true);
     }
     let _ = child.wait();
     let (stdout, a) = out.and_then(|h| h.join().ok()).unwrap_or_default();
@@ -255,6 +286,7 @@ pub fn run(prog: &Path, args: &[String], timeout_s: u64, stop: &Stop) -> Outcome
         stderr,
         cut_bytes: a + b,
         stopped: None,
+        started: true,
     }
 }
 
@@ -276,6 +308,20 @@ pub fn exec(
     command: &str,
     timeout_s: Option<u64>,
 ) -> Result<Value, &'static str> {
+    exec_between(db, env, seat_id, host, command, timeout_s, &|| {})
+}
+
+/// [`exec`] with `between` called once the run is registered, read and logged, just before the
+/// program would start (a test stops it there).
+fn exec_between(
+    db: &aib_store::MessageDb,
+    env: &Env<'_>,
+    seat_id: &str,
+    host: &str,
+    command: &str,
+    timeout_s: Option<u64>,
+    between: &dyn Fn(),
+) -> Result<Value, &'static str> {
     if command.is_empty() || command.len() > crate::host_ssh::MAX_COMMAND || command.contains('\0')
     {
         return Err("command");
@@ -284,7 +330,12 @@ pub fn exec(
     if timeout == 0 || timeout > TIMEOUT_MAX_S {
         return Err("timeout");
     }
-    let route = resolve(db, seat_id, host)?;
+    // registered before the host is read (3e53b L1): a take-back or a close from here on
+    // either finds the run or happened before the second read, which then refuses it
+    let reg = Registered::try_new(seat_id).ok_or("host_busy")?;
+    let first = resolve(db, seat_id, host)?;
+    reg.set_host(&first.target.id);
+    let route = resolve(db, seat_id, &first.target.id)?;
     let key = crate::managed_test::key_for_kind(env.data, &route.target.kind).ok_or(UNKNOWN)?;
     let t_ip = address(&route.target, env.own)?;
     let h_ip = route
@@ -310,7 +361,19 @@ pub fn exec(
         _ => None,
     };
     let dir = crate::host_jump::run_dir(env.data)?;
-    let reg = Registered::new(seat_id, &route.target.id);
+    // logged before it runs (3e53b L2): a row that cannot be written runs nothing; aibd
+    // stopping mid-run leaves the row saying running
+    let log_id = db
+        .host_exec_log_add(&HostExecLog {
+            at: env.now,
+            seat_id: seat_id.to_owned(),
+            host_id: route.target.id.clone(),
+            command: command.to_owned(),
+            rc: None,
+            stopped: Some(RUNNING_WORD.to_owned()),
+        })
+        .map_err(|_| "store")?;
+    between();
     let files = crate::host_jump::write_run(
         &dir,
         crate::host_ssh::Os::here(),
@@ -323,16 +386,13 @@ pub fn exec(
     let o = run(env.ssh, &args, timeout, reg.stop());
     drop(files);
     drop(reg);
-    db.host_exec_log_add(&HostExecLog {
-        at: env.now,
-        seat_id: seat_id.to_owned(),
-        host_id: route.target.id.clone(),
-        command: command.to_owned(),
-        rc: o.rc.map(i64::from),
-        stopped: o.stopped.map(str::to_owned),
-    })
-    .map_err(|_| "store")?;
+    // the command ran: its answer is given even when the row cannot be finished
+    let logged = db
+        .host_exec_log_end(log_id, o.rc.map(i64::from), o.stopped)
+        .is_ok();
     Ok(json!({
+        "logged": logged,
+        "started": o.started,
         "host": route.target.name,
         "rc": o.rc,
         "stdout": String::from_utf8_lossy(&o.stdout),
@@ -607,13 +667,34 @@ mod tests {
             "reason: not_stopped_at_its_time"
         );
         assert!(t0.elapsed().as_secs() < 10);
-        let reg = Registered::new("seat_s", "h_s");
-        // taken back (another seat's run on another host is not touched)
-        let other = Registered::new("seat_o", "h_o");
-        assert_eq!(stop_host("h_s"), 1);
+        // taken back while it runs (another seat's run on another host is not touched)
+        let reg = Registered::try_new("seat_s").unwrap();
+        reg.set_host("h_s");
+        let other = Registered::try_new("seat_o").unwrap();
+        other.set_host("h_o");
+        let d = tempfile::tempdir().unwrap();
+        let (mark, mark2) = (d.path().join("m"), d.path().join("m2"));
+        let mk = mark.clone();
+        let stopper = std::thread::spawn(move || {
+            while !mk.exists() {
+                std::thread::yield_now();
+            }
+            stop_host("h_s")
+        });
         let t1 = std::time::Instant::now();
-        let o = run(sh, &["-c".into(), "/bin/sleep 30".into()], 30, reg.stop());
-        assert!(t1.elapsed().as_secs() < 10);
+        let cmd = format!("/usr/bin/touch {}; /bin/sleep 30", mark.display());
+        let o = run(sh, &["-c".into(), cmd], 30, reg.stop());
+        assert_eq!(stopper.join().unwrap(), 1);
+        assert!(
+            t1.elapsed().as_secs() < 10,
+            "reason: taken_back_not_stopped"
+        );
+        assert_eq!(
+            o.stopped,
+            Some("taken_back"),
+            "reason: taken_back_not_stopped"
+        );
+        assert!(o.started);
         assert!(
             other.stop().reason().is_none(),
             "reason: another_run_stopped"
@@ -621,13 +702,32 @@ mod tests {
         assert_eq!(stop_seat("seat_o"), 1);
         assert_eq!(other.stop().reason(), Some("seat_closed"));
         drop(other);
-        assert_eq!(
-            o.stopped,
-            Some("taken_back"),
-            "reason: taken_back_not_stopped"
-        );
         drop(reg);
         assert_eq!(stop_host("h_s"), 0, "reason: run_kept_registered");
+        // stopped before it starts: never started
+        let pre = Registered::try_new("seat_p").unwrap();
+        pre.set_host("h_p");
+        assert_eq!(stop_host("h_p"), 1);
+        let cmd2 = format!("/usr/bin/touch {}", mark2.display());
+        let o = run(sh, &["-c".into(), cmd2], 30, pre.stop());
+        assert!(!o.started && !mark2.exists(), "reason: started_after_stop");
+        assert_eq!(o.stopped, Some("taken_back"));
+    }
+
+    /// At most SEAT_MAX runs of one seat at once; one ending frees its place.
+    #[test]
+    fn a_seat_runs_at_most_four_at_once() {
+        let regs: Vec<_> = (0..SEAT_MAX)
+            .map(|_| Registered::try_new("seat_n").unwrap())
+            .collect();
+        assert!(
+            Registered::try_new("seat_n").is_none(),
+            "reason: more_than_seat_max"
+        );
+        let other = Registered::try_new("seat_n2");
+        assert!(other.is_some(), "reason: another_seat_held_back");
+        drop(regs);
+        assert!(Registered::try_new("seat_n").is_some());
     }
 
     /// The whole run: the program gets only `-F <this run's file>`, the file is gone after,
@@ -679,6 +779,27 @@ mod tests {
             !format!("{log:?}").contains("SECRET-OUTPUT"),
             "reason: output_logged"
         );
+        // taken back after it is read and logged, before ssh starts: it never starts, and the
+        // row said running until then
+        let between = || {
+            let rows = m.host_exec_log_of("seat_a", 1).unwrap();
+            assert_eq!(
+                rows[0].stopped.as_deref(),
+                Some(RUNNING_WORD),
+                "reason: not_logged_before_it_runs"
+            );
+            assert_eq!(
+                stop_host("h_c1"),
+                1,
+                "reason: run_not_registered_before_it_starts"
+            );
+        };
+        let v = exec_between(&m, &env, "seat_a", "n-h_c1", "reboot", None, &between).unwrap();
+        assert_eq!(v["started"], false);
+        assert_eq!(v["stopped"], "taken_back");
+        let rows = m.host_exec_log_of("seat_a", 1).unwrap();
+        assert_eq!(rows[0].command, "reboot");
+        assert_eq!(rows[0].stopped.as_deref(), Some("taken_back"));
         assert_eq!(
             exec(&m, &env, "seat_b", "n-h_c1", "uptime", None).unwrap_err(),
             UNKNOWN
@@ -689,7 +810,7 @@ mod tests {
         );
         assert_eq!(
             m.host_exec_log_of("seat_a", 5).unwrap().len(),
-            1,
+            2,
             "reason: refused_run_logged"
         );
     }

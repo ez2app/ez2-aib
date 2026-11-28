@@ -241,7 +241,7 @@ impl MessageDb {
 
     /// One `host_exec` run (B3 slice 4; 3e53b PRE-READ r1 N1): the command's first
     /// [`LOG_COMMAND_MAX`] bytes (cut on a character) and how it ended, never its output.
-    pub fn host_exec_log_add(&self, e: &HostExecLog) -> Result<()> {
+    pub fn host_exec_log_add(&self, e: &HostExecLog) -> Result<i64> {
         let mut command = e.command.clone();
         if command.len() > LOG_COMMAND_MAX {
             let mut cut = LOG_COMMAND_MAX;
@@ -259,7 +259,23 @@ impl MessageDb {
                 "INSERT INTO host_exec_log (at, seat_id, host_id, command, rc, stopped) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![e.at, e.seat_id, e.host_id, e.command, e.rc, e.stopped],
             )?;
-            Ok(())
+            Ok(conn.last_insert_rowid())
+        })
+    }
+
+    /// A run's row finished: its exit code and how it ended (`None`: by itself).
+    pub fn host_exec_log_end(&self, id: i64, rc: Option<i64>, stopped: Option<&str>) -> Result<()> {
+        let stopped = stopped.map(str::to_owned);
+        self.write(move |conn| {
+            let n = conn.execute(
+                "UPDATE host_exec_log SET rc = ?2, stopped = ?3 WHERE id = ?1",
+                params![id, rc, stopped],
+            )?;
+            if n == 1 {
+                Ok(())
+            } else {
+                Err(StoreError::Invalid("host_exec_log_row"))
+            }
         })
     }
 

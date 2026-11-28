@@ -222,9 +222,14 @@ fn write_new_private(dir: &Path, name: &str, text: &str) -> Result<PathBuf, &'st
     Ok(p)
 }
 
+/// Where the run files are (not made).
+pub fn run_files_dir(data: &Path) -> PathBuf {
+    data.join(RUN_DIR[0]).join(RUN_DIR[1])
+}
+
 /// The run folder, made owner-only when missing.
 pub fn run_dir(data: &Path) -> Result<PathBuf, &'static str> {
-    let d = data.join(RUN_DIR[0]).join(RUN_DIR[1]);
+    let d = run_files_dir(data);
     std::fs::create_dir_all(&d).map_err(|_| "run_dir")?;
     #[cfg(unix)]
     {
@@ -378,6 +383,19 @@ mod tests {
             ]
         );
         assert!(argv(Path::new("/d/run/hk/cf-01"), "").is_err());
+    }
+
+    /// 3e53b REVIEW-hostexec L3: aibd clears a stopped run's files at start-up, before it
+    /// serves anything.
+    #[test]
+    fn aibd_clears_left_run_files_at_start_up() {
+        let src = include_str!("server.rs");
+        let call = "match crate::host_jump::clear_stale(&crate::host_jump::run_files_dir(&dirs.data_dir())) {";
+        assert_eq!(src.matches(call).count(), 1, "reason: left_run_files_kept");
+        assert!(
+            src.find(call) < src.find("RevivePolicy::load"),
+            "reason: cleared_after_start"
+        );
     }
 
     /// The files are new, owner-only, hold what ssh reads, and go when the run ends; ssh reads
