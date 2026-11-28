@@ -140,7 +140,7 @@
     // 總收件匣第 1 期(DESIGN-web-inbox-page-1a93b r2 / 7ebca §4):只給內建頁本次配對;403 / 404 ⇒ null,頂列不顯示「📥 信」
     { const ib = await soft(get('/api/v1/inbox?scope=all')).catch(() => null); S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null; S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : ''; if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg(); }
     S.hosts = hosts && Array.isArray(hosts.hosts) ? hosts.hosts : null;
-    if (!S.gAt || Date.now() - S.gAt > 8000) await guideLoad(); // 新用戶指引:舊 aibd 404 ⇒ null,整塊不出
+    if (!S.gAt || Date.now() - S.gAt > 8000) guideLoad().then(() => { if (!S.pair) render(); }); // 新用戶指引:背景載入不擋 loadCore,回來再畫指引
     // 7ebca 事件卡槽 + 用量(第二波);這版 aibd 沒有 ⇒ null,事件欄照頁面自己算
     if (S.version === undefined) S.version = await soft(get('/api/v1/version')).catch(() => null);
     S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
