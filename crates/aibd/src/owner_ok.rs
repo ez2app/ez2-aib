@@ -115,7 +115,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 43] = [
+pub const ACTIONS: [(&str, &str); 44] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -131,6 +131,10 @@ pub const ACTIONS: [(&str, &str); 43] = [
     (crate::test_host_add::OP_REMOVE, "收回一台測試機"),
     (crate::managed_host_web::OP_ADD, "把測試容器交給 AI 夥伴管"),
     (crate::managed_host_web::OP_REMOVE, "從 AI 夥伴收回測試容器"),
+    (
+        crate::managed_host_web::OP_OPEN_HOST,
+        "開一席管理測試容器的 AI 夥伴",
+    ),
     (crate::gh_token::OP, "存 GitHub 權杖"),
     (crate::provider_login::OP, "重新登入 AI"),
     (crate::session_policy_setup::OP, "允許 AIB 在這台開 AI 程式"),
@@ -425,6 +429,35 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 format!("從測試容器 {at}收回 AI 夥伴的鑰匙")
             }
         }
+        // B3 slice 3: every host the seat may run on, each its address and host key
+        crate::managed_host_web::OP_OPEN_HOST => {
+            let hs = v["hosts"].as_array().filter(|h| !h.is_empty())?;
+            let mut each = Vec::new();
+            for h in hs {
+                let fp = h["fingerprint"].as_str().filter(|fp| {
+                    fp.len() <= 60
+                        && fp.strip_prefix("SHA256:").is_some_and(|b| {
+                            !b.is_empty()
+                                && b.bytes()
+                                    .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+                        })
+                })?;
+                each.push(format!(
+                    "{}({}@{} 埠 {},主機鑰匙 {fp})",
+                    piece(h, "name")?,
+                    piece(h, "user")?,
+                    piece(h, "addr")?,
+                    h["port"].as_u64()?
+                ));
+            }
+            format!(
+                "開一席管理測試容器的 AI 夥伴({},人格 {}):它能在這 {} 台跑任何指令:{}",
+                piece(&v, "provider")?,
+                piece(&v, "persona_uid")?,
+                each.len(),
+                each.join("、")
+            )
+        }
         crate::seat_trust::OP => {
             format!("讓席 {} 受信任 {} 小時", seat_code(&v)?, n("hours")?)
         }
@@ -684,6 +717,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::managed_host_web::OP_ADD, Idle::Checked),
     // a row not there is host_unknown before the ask; each press takes the line away
     (crate::managed_host_web::OP_REMOVE, Idle::Changes),
+    // every press opens a seat
+    (crate::managed_host_web::OP_OPEN_HOST, Idle::Changes),
     (crate::net_card::OP_PRIVATE, Idle::Unaudited),
     (crate::net_card::OP_LOCAL_SELF, Idle::Unaudited),
     (crate::net_card::OP_NET_ALLOW_ALWAYS, Idle::Unaudited),
@@ -746,6 +781,8 @@ pub const WIRED: &[&str] = &[
     // window showing the real address, both fingerprints and the line (B3 slice 2, 13.8 L5 L6)
     crate::managed_host_web::OP_ADD,
     crate::managed_host_web::OP_REMOVE,
+    // a host seat opened with its test containers, every one in the window (B3 slice 3)
+    crate::managed_host_web::OP_OPEN_HOST,
     // a seat's held connection, answered on the network card (IFACE-netcard r1, 3e53b)
     crate::net_card::OP_PRIVATE,
     crate::net_card::OP_LOCAL_SELF,
@@ -2096,6 +2133,11 @@ mod tests {
                 crate::managed_host_web::OP_ADD,
                 r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab+/Cd","partner_fingerprint":"SHA256:pq","line":"no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\"192.0.2.9\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 aib-partner"}"#,
                 "把測試容器 box-1(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab+/Cd)交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 SHA256:pq,只收從 192.0.2.9 連進來的",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"},{"id":"h_2","name":"box-2","addr":"192.0.2.11","port":2222,"user":"tester","fingerprint":"SHA256:cd"}]}"#,
+                "開一席管理測試容器的 AI 夥伴(claude,人格 abcdef):它能在這 2 台跑任何指令:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)、box-2(tester@192.0.2.11 埠 2222,主機鑰匙 SHA256:cd)",
             ),
             (
                 crate::managed_host_web::OP_REMOVE,

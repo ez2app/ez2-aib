@@ -130,7 +130,7 @@ async fn the_workspace_reads_the_tree_the_host_and_what_aibd_can_do() {
     assert_eq!(
         core,
         vec![
-            serde_json::json!({"id": "claude", "open": true, "modes": ["dgrs", "safe", "work"]}),
+            serde_json::json!({"id": "claude", "open": true, "modes": aib_seatopen::pipe_modes("claude")}),
             // N-ws-codex-work: a codex work seat only where its sandbox profile was measured
             serde_json::json!({"id": "codex", "open": true, "modes": if cfg!(target_os = "macos") {
                 serde_json::json!(["safe", "work"])

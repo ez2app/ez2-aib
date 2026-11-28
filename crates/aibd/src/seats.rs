@@ -1173,6 +1173,10 @@ struct RawOpen {
     handoff: Option<String>,
     #[serde(default)]
     mempack: Option<String>,
+    /// B3 slice 3: a host seat's managed hosts, checked and fingerprinted by [`page_open`]
+    /// (closed comparison `test_container`); never from a body, so the token path opens none.
+    #[serde(skip)]
+    hosts: Vec<String>,
 }
 
 /// A refused open: `invalid_request` with a stable `reason` a screen picks its words by
@@ -1707,6 +1711,11 @@ struct PageOpen {
     /// With `tpl_uid`: the revision the page showed (another: `template_changed`).
     #[serde(default)]
     rev: Option<i64>,
+    /// B3 slice 3: with `mode: "host"`, the managed host ids (`managed_host_list`) the seat may
+    /// run on; each must be a test container this flow made. The owner's fingerprint names
+    /// every one (its ticket comes back in `ticket`).
+    #[serde(default)]
+    hosts: Vec<String>,
 }
 
 /// `POST /api/v1/act {type: "seat_open", provider, mode, persona_uid, model?, idem_key}` from a
@@ -1818,6 +1827,13 @@ pub async fn page_open(
     }
     if req.base.is_some() && req.repo.is_none() {
         return Refusal("base", "base goes with repo").into_response();
+    }
+    // B3 slice 3 (3e53b PRE-READ-host-b2b4 r1 L2): a host seat names its hosts, nothing else of
+    // a folder or a template, and is always asked, the ticket bound to the whole open
+    if req.mode == "host" || !req.hosts.is_empty() {
+        if let Err(r) = host_open_check(&st, &req, &opened_by).await {
+            return *r;
+        }
     }
     // A11 (SPEC-ai-partner-open r2 §3.1「完全權限:每次開都要驗證」): a dgrs seat with no repo
     // asks the owner before anything is opened; with a repo, repo_tree asks (once)
@@ -1970,6 +1986,7 @@ pub async fn page_open(
         perm,
         handoff: None,
         mempack: None,
+        hosts: req.hosts,
     };
     let raw = RawOpen {
         cwd: tree_cwd.or(raw.cwd),
@@ -1983,6 +2000,90 @@ pub async fn page_open(
     )
     .await
 }
+
+/// B3 slice 3: a page's host seat. `hosts` 1–8 distinct ids, only with `mode: "host"`, no
+/// repo / template / shared folder / carried handoff; each row read now and a test container
+/// this flow made (closed comparison); then the owner's fingerprint bound to the brand, model,
+/// persona, mode and every host's id, address and host key. `Err` is the response.
+async fn host_open_check(
+    st: &AppState,
+    req: &PageOpen,
+    opened_by: &serde_json::Value,
+) -> Result<(), Box<Response>> {
+    let refuse = |why: &'static str, msg: &'static str| Box::new(Refusal(why, msg).into_response());
+    if req.mode != "host" {
+        return Err(refuse("hosts", "hosts go with mode host only"));
+    }
+    if req.hosts.is_empty() {
+        return Err(refuse(
+            "hosts_missing",
+            "a host seat names at least one managed host",
+        ));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    if req.hosts.len() > MAX_HOSTS_PER_SEAT || !req.hosts.iter().all(|h| seen.insert(h.as_str())) {
+        return Err(refuse("hosts", "hosts are 1-8 distinct managed host ids"));
+    }
+    if req.repo.is_some()
+        || req.tpl_uid.is_some()
+        || req.with_seat.is_some()
+        || req.own_tree
+        || req.handoff.is_some()
+        || req.mempack.is_some()
+    {
+        return Err(refuse(
+            "host_seat_alone",
+            "a host seat opens in its own folder with no repo, template, shared folder or handoff",
+        ));
+    }
+    let (db, ids) = (st.messages.clone(), req.hosts.clone());
+    let rows = tokio::task::spawn_blocking(move || {
+        ids.iter()
+            .map(|id| db.managed_host_get(id).ok().flatten())
+            .collect::<Option<Vec<_>>>()
+    })
+    .await
+    .ok()
+    .flatten()
+    .filter(|rows| crate::managed_host_web::all_handoff_targets(rows));
+    let Some(rows) = rows else {
+        return Err(refuse(
+            "host_unknown",
+            "every host must be a test container on the managed host list",
+        ));
+    };
+    let name = persona_name_or_uid(st, &req.persona_uid).await;
+    let pairing = opened_by["pairing"].as_str().unwrap_or("").to_owned();
+    let a = crate::managed_host_web::open_host_ask(
+        &req.provider,
+        req.model.as_deref(),
+        &req.persona_uid,
+        &name,
+        &rows,
+        format!("page:{pairing}"),
+    );
+    let Some(t) = req.ticket.as_deref() else {
+        return Err(Box::new(crate::repos::asked(&a)));
+    };
+    if !crate::owner_ok::approved_for(t, &a) {
+        return Err(Box::new(crate::repos::not_approved()));
+    }
+    Ok(())
+}
+
+/// B3 slice 3: whether an open of `mode` may go on: a host seat only from the built-in page
+/// (`from_page`, its hosts checked and fingerprinted there) and with hosts; any other mode
+/// with none (hosts are never given to another mode).
+pub fn host_open_allowed(mode: &str, from_page: bool, hosts: usize) -> bool {
+    if mode == "host" {
+        from_page && hosts > 0
+    } else {
+        hosts == 0
+    }
+}
+
+/// The most managed hosts one host seat is given.
+pub const MAX_HOSTS_PER_SEAT: usize = 8;
 
 /// N-web-worktree (DESIGN r3 §1.2): a page's dgrs seat with a registered repo. A dgrs seat
 /// only, not sharing another seat's folder, a name the registry has; then the owner's
@@ -2328,6 +2429,15 @@ async fn open_checked_inner(
     );
     if let Err(e) = check_open(&req) {
         return e.into_response();
+    }
+    // B3 slice 3: a host seat is opened by the built-in page only (its hosts were checked and
+    // fingerprinted there); the token path never opens one
+    if !host_open_allowed(&req.mode, opened_by.is_some(), req.hosts.len()) {
+        return Refusal(
+            "host_page_only",
+            "a host seat is opened from the built-in page with its hosts and the owner's fingerprint",
+        )
+        .into_response();
     }
     // §8 8b-2 (6770f): an old persona uid merged into another opens as that one; an archived
     // persona does not open
@@ -2710,6 +2820,31 @@ async fn open_checked_inner(
                 work_opened(&st, payload).await;
             }
             let (seat_id, card, cwd) = started;
+            // B3 slice 3: a host seat's hosts are kept before it starts; not kept ⇒ it does not
+            // start (its host tools would find none: hold less, never more)
+            if req.mode == "host" {
+                let (db, id, hs) = (st.messages.clone(), seat_id.clone(), req.hosts.clone());
+                let by = format!("page:{}", key.as_ref().map_or("-", |k| k.key.as_str()));
+                let at = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+                let kept =
+                    tokio::task::spawn_blocking(move || db.seat_hosts_set(&id, &hs, at, &by)).await;
+                if !matches!(kept, Ok(Ok(()))) {
+                    let store = st.store.clone();
+                    let sid = seat_id.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        store.archive_seat(
+                            &sid,
+                            format!("hosts_fail_{sid}"),
+                            now_rfc3339(),
+                            "aibd:seat_hosts_failed",
+                        )
+                    })
+                    .await;
+                    return internal();
+                }
+            }
             // aibd §7 7b: what the template gave is kept before the seat starts (its acts read
             // it); not kept ⇒ the seat does not start (hold less, never more)
             if let Some(p) = &req.perm {
@@ -3556,7 +3691,28 @@ mod tests {
             perm: None,
             handoff: None,
             mempack: None,
+            hosts: Vec::new(),
         }
+    }
+
+    /// B3 slice 3: the token path never opens a host seat, a page opens one only with hosts,
+    /// and no other mode carries hosts.
+    #[test]
+    fn a_host_seat_opens_from_the_page_with_hosts_only() {
+        assert!(host_open_allowed("host", true, 1));
+        assert!(
+            !host_open_allowed("host", false, 1),
+            "reason: token_path_opens_host"
+        );
+        assert!(
+            !host_open_allowed("host", true, 0),
+            "reason: host_seat_without_hosts"
+        );
+        assert!(host_open_allowed("safe", false, 0));
+        assert!(
+            !host_open_allowed("dgrs", true, 1),
+            "reason: hosts_given_to_another_mode"
+        );
     }
 
     /// 519d0 IFACE r5: a cwd that is missing or is a file is refused with reason `cwd`.

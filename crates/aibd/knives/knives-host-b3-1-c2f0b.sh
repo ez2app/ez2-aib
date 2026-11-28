@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# B3 slice 1「把主機交給一位夥伴管」slices 1-2 (c2f0b 11-28; IFACE-host-handoff-c2f0b-1128,
+# B3 slice 1「把主機交給一位夥伴管」slices 1-3 (c2f0b 11-28; IFACE-host-handoff-c2f0b-1128,
 # 3e53b PRE-READ-host-b2b4-3e53b-1128 Q3): managed_hosts table, the partner key made by the
 # system's ssh-keygen, managed_host_list / managed_host_candidates.
 set -euo pipefail
@@ -71,3 +71,32 @@ mw 'pub const TRUSTED_HANDOFF_OPEN: bool = false;' 'pub const TRUSTED_HANDOFF_OP
 # HB17 a user folder page / carried pairing reads the managed hosts (bites managed_hosts_answer_the_built_in_page_in_this_pairing_only)
 sin '                return crate::managed_host_web::refuse_page_only();' '                let _ = crate::managed_host_web::refuse_page_only();' \
   managed_hosts_answer_the_built_in_page_in_this_pairing_only
+# ---- B3 slice 3: host seats (claude only, no built-in, no settings file, fingerprinted with every host) ----
+so() { python3 -I scripts/knife.py crates/aib-seatopen/src/pipe.rs "$1" "$2" \
+  --expect-fail "pipe::tests::$3" -- cargo test -p aib-seatopen --locked --lib "pipe::tests::$3"; }
+se() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" \
+  --expect-fail "seats::tests::$3" -- cargo test -p aibd --locked --lib "seats::tests::$3"; }
+# HB18 a host seat keeps claude's built-in tools (bites a_host_claude_seat_gets_no_built_in_tool_and_no_settings_file)
+so '            if mode == "safe" || mode == "host" {' '            if mode == "safe" {' \
+  a_host_claude_seat_gets_no_built_in_tool_and_no_settings_file
+# HB19 a host seat loads project / local settings (bites a_host_claude_seat_gets_no_built_in_tool_and_no_settings_file)
+so '                    a[i + 1] = String::new();' '                    let _ = i;' \
+  a_host_claude_seat_gets_no_built_in_tool_and_no_settings_file
+# HB20 a seat's hosts are added to after its open (bites a_seat_gets_its_hosts_once_and_loses_one_taken_back)
+st '            if had > 0 {' '            if had > 99 {' \
+  a_seat_gets_its_hosts_once_and_loses_one_taken_back
+# HB21 a host taken back stays with a seat (bites a_seat_gets_its_hosts_once_and_loses_one_taken_back)
+st '            conn.execute("DELETE FROM seat_hosts WHERE host_id = ?1", [&id])?;' '            let _ = &id;' \
+  a_seat_gets_its_hosts_once_and_loses_one_taken_back
+# HB22 the open's ticket is not bound to every host (bites a_host_seat_ask_is_bound_to_every_host_and_the_whole_open)
+mw '        "persona_name": persona_name, "mode": "host", "hosts": hs,' '        "persona_name": persona_name, "mode": "host", "hosts": hs.len(),' \
+  a_host_seat_ask_is_bound_to_every_host_and_the_whole_open
+# HB23 a server row (the host) is assigned to a seat (bites a_host_seat_ask_is_bound_to_every_host_and_the_whole_open)
+mw '            .all(|h| crate::managed_test::handoff_target(&h.kind))' '            .any(|h| crate::managed_test::handoff_target(&h.kind))' \
+  a_host_seat_ask_is_bound_to_every_host_and_the_whole_open
+# HB24 the window names only one of the hosts (bites the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead)
+ow '                each.join("、")' '                each.first().cloned().unwrap_or_default()' \
+  the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead
+# HB25 the token path opens a host seat (bites a_host_seat_opens_from_the_page_with_hosts_only)
+se '        from_page && hosts > 0' '        hosts > 0' \
+  a_host_seat_opens_from_the_page_with_hosts_only

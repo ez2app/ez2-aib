@@ -216,10 +216,11 @@ pub fn dgrs_input_on() -> bool {
 pub const DGRS_DENIED_ENV: [&str; 2] = ["SSH_AUTH_SOCK", "NODE_OPTIONS"];
 
 /// The modes whose seats take input now: `safe` and `work` (W1: its tools are a fixed list,
-/// refused beyond it, 519d0 11-19 10:44), and `dgrs` when this machine turned it on.
+/// refused beyond it, 519d0 11-19 10:44), `host` (B3 slice 3: no tool on this computer, only
+/// aibd's host tools on its assigned containers), and `dgrs` when this machine turned it on.
 pub fn mode_takes_input(mode: Option<&str>, dgrs_on: bool) -> bool {
     match mode {
-        Some("safe" | "work") => true,
+        Some("safe" | "work" | "host") => true,
         Some("dgrs") => dgrs_on,
         _ => false,
     }
@@ -1264,7 +1265,10 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             // DECISION-council-webdev-8h (5d33a CHECK-preview-work-seat 8): a work seat opens
             // from the page without the dgrs switch inside a preview only
             let mode = body.get("mode").and_then(Value::as_str);
+            // B3 slice 3: a host seat has no tool on this computer and is always fingerprinted
+            // with its hosts (seats::host_open_check), so the dgrs switch does not hold it
             let opens_safe = mode == Some("safe")
+                || mode == Some("host")
                 || (mode == Some("work") && crate::preview::is_preview());
             if !opens_safe && !dgrs_input_on() {
                 return refuse(

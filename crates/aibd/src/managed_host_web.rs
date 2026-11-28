@@ -42,6 +42,52 @@ pub const OP_ADD: &str = "host.partner_add";
 /// The owner operation that takes it away (13.8 L6).
 pub const OP_REMOVE: &str = "host.partner_remove";
 
+/// B3 slice 3: every row a host seat is opened with is a handoff target (closed comparison).
+pub fn all_handoff_targets(rows: &[aib_store::managed_test::ManagedHost]) -> bool {
+    !rows.is_empty()
+        && rows
+            .iter()
+            .all(|h| crate::managed_test::handoff_target(&h.kind))
+}
+
+/// The owner operation that opens a host seat with its hosts (B3 slice 3).
+pub const OP_OPEN_HOST: &str = "seat.open_host";
+
+/// The window's ask for a host seat (3e53b PRE-READ-host-b2b4 r1 L2): the ticket is bound to
+/// the brand, the model, the persona, the mode and every host's id, address and host key
+/// fingerprint, so another host, model or persona is another ask.
+pub fn open_host_ask(
+    provider: &str,
+    model: Option<&str>,
+    persona_uid: &str,
+    persona_name: &str,
+    hosts: &[aib_store::managed_test::ManagedHost],
+    by: String,
+) -> crate::owner_ok::Ask {
+    let hs: Vec<Value> = hosts
+        .iter()
+        .map(|h| {
+            json!({"id": h.id, "name": h.name, "addr": h.addr, "port": h.port, "user": h.user,
+                "fingerprint": crate::test_host_add::fingerprint(&h.hostkey).unwrap_or_default()})
+        })
+        .collect();
+    let params = json!({
+        "kind": "open_host", "provider": provider, "model": model, "persona_uid": persona_uid,
+        "persona_name": persona_name, "mode": "host", "hosts": hs,
+    });
+    let n = hosts.len().to_string();
+    crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_OPEN_HOST,
+        resource: crate::owner_ok::fixed_then_name(
+            &[provider, persona_uid, "管理主機", n.as_str(), "台"],
+            persona_name,
+        ),
+        params: serde_json::to_vec(&params).unwrap_or_default(),
+        by,
+    }
+}
+
 /// One add or removal at a time (the row and the machine's file stay in step).
 static ROW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -425,6 +471,8 @@ pub async fn remove(st: AppState, body: Value, by: String) -> Response {
         let outcome = crate::managed_test::revoke_and_diff_from_db(&db, &row.name, now)
             .map_err(|_| "store")?;
         db.managed_host_remove(&row.id).map_err(|_| "store")?;
+        // B3 slice 3: it leaves every seat it was assigned to
+        db.seat_hosts_drop_host(&row.id).map_err(|_| "store")?;
         Ok(outcome.added)
     })
     .await
@@ -502,6 +550,69 @@ mod tests {
             .find("crate::managed_host_web::list(st)")
             .expect("reason: arm_does_not_list");
         assert!(gate < read, "reason: listed_before_the_gate");
+    }
+
+    /// B3 slice 3 (3e53b L2): the open's ticket is bound to every host's id, address and host
+    /// key fingerprint and to the brand, model and persona: change one and it is another ask.
+    #[test]
+    fn a_host_seat_ask_is_bound_to_every_host_and_the_whole_open() {
+        let mk = |id: &str, addr: &str| aib_store::managed_test::ManagedHost {
+            id: id.into(),
+            name: format!("box-{id}"),
+            addr: addr.into(),
+            port: 22,
+            user: "tester".into(),
+            hostkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExam"
+                .into(),
+            kind: "test_container".into(),
+            source: "trusted".into(),
+            key_path: "/d/k".into(),
+            added_at: 1,
+            added_by: "page:00".into(),
+        };
+        let base = [mk("h_1", "192.0.2.10"), mk("h_2", "192.0.2.11")];
+        assert!(all_handoff_targets(&base));
+        let mut server = mk("h_3", "192.0.2.12");
+        server.kind = "server".into();
+        assert!(
+            !all_handoff_targets(&[base[0].clone(), server]),
+            "reason: server_assigned_to_a_seat"
+        );
+        assert!(!all_handoff_targets(&[]), "reason: no_hosts_assigned");
+        let a = open_host_ask("claude", None, "abcdef", "名", &base, "page:00".into());
+        let v: Value = serde_json::from_slice(&a.params).unwrap();
+        assert_eq!(v["mode"], "host");
+        assert_eq!(
+            v["hosts"].as_array().unwrap().len(),
+            2,
+            "reason: a_host_left_out_of_the_ticket"
+        );
+        assert!(
+            v["hosts"][0]["fingerprint"]
+                .as_str()
+                .unwrap()
+                .starts_with("SHA256:"),
+            "reason: no_fingerprint"
+        );
+        let other = [mk("h_1", "192.0.2.10"), mk("h_2", "192.0.2.99")];
+        for b in [
+            open_host_ask("claude", None, "abcdef", "名", &base[..1], "page:00".into()),
+            open_host_ask("claude", None, "abcdef", "名", &other, "page:00".into()),
+            open_host_ask(
+                "claude",
+                Some("opus"),
+                "abcdef",
+                "名",
+                &base,
+                "page:00".into(),
+            ),
+            open_host_ask("claude", None, "zzzzzz", "名", &base, "page:00".into()),
+        ] {
+            assert_ne!(
+                a.params, b.params,
+                "reason: ticket_not_bound_to_the_whole_open"
+            );
+        }
     }
 
     /// B3 slice 2: a machine whose host key is not the pinned one is not handed over (a key of

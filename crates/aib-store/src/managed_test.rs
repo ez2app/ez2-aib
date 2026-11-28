@@ -27,6 +27,13 @@ pub(crate) fn add_tables(conn: &Connection) -> Result<()> {
             key_path TEXT NOT NULL,
             added_at INTEGER NOT NULL,
             added_by TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS seat_hosts (
+            seat_id TEXT NOT NULL,
+            host_id TEXT NOT NULL,
+            assigned_at INTEGER NOT NULL,
+            assigned_by TEXT NOT NULL,
+            PRIMARY KEY (seat_id, host_id)
         );",
     )?;
     Ok(())
@@ -141,6 +148,61 @@ impl MessageDb {
         })
     }
 
+    /// B3 slice 3: the managed hosts a host seat may run on, written once when the seat is
+    /// opened (after the owner's fingerprint); a seat that has rows is never given more here.
+    pub fn seat_hosts_set(
+        &self,
+        seat_id: &str,
+        host_ids: &[String],
+        now: i64,
+        by: &str,
+    ) -> Result<()> {
+        if seat_id.is_empty() || host_ids.is_empty() || host_ids.iter().any(String::is_empty) {
+            return Err(StoreError::Invalid("seat_hosts_fields"));
+        }
+        let (sid, ids, by) = (seat_id.to_owned(), host_ids.to_vec(), by.to_owned());
+        self.write(move |conn| {
+            let had: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM seat_hosts WHERE seat_id = ?1",
+                [&sid],
+                |r| r.get(0),
+            )?;
+            if had > 0 {
+                return Err(StoreError::Invalid("seat_hosts_already_set"));
+            }
+            for h in &ids {
+                conn.execute(
+                    "INSERT INTO seat_hosts (seat_id, host_id, assigned_at, assigned_by) VALUES (?1, ?2, ?3, ?4)",
+                    params![sid, h, now, by],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The managed host ids assigned to `seat_id`, in order.
+    pub fn seat_hosts_of(&self, seat_id: &str) -> Result<Vec<String>> {
+        let conn = self.read()?;
+        let mut st =
+            conn.prepare("SELECT host_id FROM seat_hosts WHERE seat_id = ?1 ORDER BY host_id")?;
+        let rows = st.query_map([seat_id], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// A host taken back: it leaves every seat it was assigned to; the seats it left.
+    pub fn seat_hosts_drop_host(&self, host_id: &str) -> Result<Vec<String>> {
+        let id = host_id.to_owned();
+        self.write(move |conn| {
+            let seats: Vec<String> = {
+                let mut st = conn.prepare("SELECT seat_id FROM seat_hosts WHERE host_id = ?1")?;
+                let rows = st.query_map([&id], |r| r.get::<_, String>(0))?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            conn.execute("DELETE FROM seat_hosts WHERE host_id = ?1", [&id])?;
+            Ok(seats)
+        })
+    }
+
     pub fn test_host_snapshot_set(
         &self,
         host_name: &str,
@@ -245,5 +307,32 @@ mod tests {
         assert!(m.managed_host_remove("h_a").unwrap());
         assert!(!m.managed_host_remove("h_a").unwrap());
         assert!(m.managed_host_list().unwrap().is_empty());
+    }
+
+    /// B3 slice 3: a seat's hosts are written once (a second write never adds one), read back,
+    /// and a host taken back leaves every seat.
+    #[test]
+    fn a_seat_gets_its_hosts_once_and_loses_one_taken_back() {
+        let (_d, m) = db();
+        let ids = vec!["h_a".to_owned(), "h_b".to_owned()];
+        assert!(
+            m.seat_hosts_set("seat_1", &[], 1, "page:00").is_err(),
+            "reason: no_hosts_set"
+        );
+        m.seat_hosts_set("seat_1", &ids, 1, "page:00").unwrap();
+        assert!(
+            matches!(
+                m.seat_hosts_set("seat_1", &["h_c".to_owned()], 2, "page:00"),
+                Err(StoreError::Invalid("seat_hosts_already_set"))
+            ),
+            "reason: host_added_after_open"
+        );
+        assert_eq!(m.seat_hosts_of("seat_1").unwrap(), ids);
+        m.seat_hosts_set("seat_2", &["h_a".to_owned()], 1, "page:00")
+            .unwrap();
+        let left = m.seat_hosts_drop_host("h_a").unwrap();
+        assert_eq!(left.len(), 2, "reason: host_kept_by_a_seat");
+        assert_eq!(m.seat_hosts_of("seat_1").unwrap(), vec!["h_b".to_owned()]);
+        assert!(m.seat_hosts_of("seat_2").unwrap().is_empty());
     }
 }
