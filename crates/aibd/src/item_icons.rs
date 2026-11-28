@@ -34,6 +34,8 @@ pub const OP: &str = "item.icon_approve";
 /// The icon file in an item's folder.
 pub const FILE: &str = "icon.svg";
 const STORE: &str = "approved.json";
+/// The most of `approved.json` read (3e53b REVIEW-itemicon N2): past it nothing is taken as said.
+pub const MAX_STORE: u64 = 1024 * 1024;
 const NOT_APPROVED: &str = "owner_check_not_approved";
 
 type Fail = (StatusCode, &'static str);
@@ -82,10 +84,14 @@ fn load(store: &Path) -> Result<Vec<Value>, Fail> {
     if std::fs::symlink_metadata(store).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err((StatusCode::CONFLICT, "icons_link"));
     }
-    match std::fs::read(store.join(STORE)) {
+    let mut b = Vec::new();
+    let got = std::fs::File::open(store.join(STORE))
+        .and_then(|f| f.take(MAX_STORE + 1).read_to_end(&mut b));
+    match got {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(_) => Err((StatusCode::CONFLICT, "icons_index")),
-        Ok(b) => serde_json::from_slice::<Value>(&b)
+        Ok(n) if n as u64 > MAX_STORE => Err((StatusCode::CONFLICT, "icons_full")),
+        Ok(_) => serde_json::from_slice::<Value>(&b)
             .ok()
             .and_then(|v| v["approved"].as_array().cloned())
             .ok_or((StatusCode::CONFLICT, "icons_index")),
@@ -527,6 +533,28 @@ mod tests {
         assert!(
             !j["shown"].to_string().contains("PHN2Zz4="),
             "reason: picture_on_card"
+        );
+    }
+
+    /// 3e53b REVIEW-itemicon N2: a yes list past 1 MB is not read, so nothing in it is shown.
+    #[test]
+    fn a_yes_list_past_its_cap_is_not_read() {
+        let t = tmp();
+        std::fs::write(t.0.join("a").join(FILE), SVG).unwrap();
+        yes(&t, "a", &json!({})).unwrap();
+        assert!(fields(&t, "a").get("icon_data").is_some());
+        let store = t.0.join("store").join(STORE);
+        let mut text = std::fs::read_to_string(&store).unwrap();
+        let pad = " ".repeat(MAX_STORE as usize - text.len() + 1);
+        text.push_str(&pad);
+        std::fs::write(&store, text).unwrap();
+        assert!(
+            fields(&t, "a").get("icon_data").is_none(),
+            "reason: read_past_cap"
+        );
+        assert_eq!(
+            load(&t.0.join("store")).unwrap_err(),
+            (StatusCode::CONFLICT, "icons_full")
         );
     }
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# IC1–IC8, SV1–SV8, E1–E8, SG1–SG14 統一資訊卡片 1+2 + Skill 版本歷史 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
+# IC1–IC8, SV1–SV8, E1–E8, SG1–SG15 統一資訊卡片 1+2 + Skill 版本歷史 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
 # GS1–GS3): a SKILL.md front matter takes only name / description / license / metadata, a pasted text
 # too, a refused skill is not turned on and the list says why; the card's words are shown text and fall
 # back user → en → the thing's own; hidden characters (M6) and a description over 1024 (GS37) are refused;
@@ -102,4 +102,6 @@ ii '    if !approved(ticket, &a) {' '    if !approved(ticket, &a) && ticket.is_e
 ii '                    json!(base64::engine::general_purpose::STANDARD.encode(&bytes)),' '                    json!(base64::engine::general_purpose::STANDARD.encode(sha.as_bytes())),' an_icon_is_shown_only_once_said_and_as_its_own_bytes
 # SG14 the page's sha is not held to the file's
 ii '    if body["sha256"].as_str().is_some_and(|s| s != sha) {' '    if body["sha256"].as_str().is_some_and(|s| s.is_empty()) {' a_yes_is_for_that_item_and_that_drawing_only
+# SG15 (3e53b N2) a yes list past 1 MB is read
+ii '        Ok(n) if n as u64 > MAX_STORE => Err((StatusCode::CONFLICT, "icons_full")),' '        Ok(n) if n as u64 > MAX_STORE * 2 => Err((StatusCode::CONFLICT, "icons_full")),' a_yes_list_past_its_cap_is_not_read
 exit "$fail"

@@ -269,7 +269,7 @@ impl Card {
 /// is taken: an item only names one of these.
 pub const ICONS: &[&str] = &[
     "chart", "broom", "thermo", "key", "book", "code", "globe", "brush", "shield", "bolt",
-    "folder", "terminal", "chat", "search", "image", "music", "clock", "calendar", "mail", "cloud",
+    "folder", "console", "chat", "search", "image", "music", "clock", "calendar", "mail", "cloud",
     "lock", "gear", "star", "puzzle",
 ];
 
