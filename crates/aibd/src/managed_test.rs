@@ -435,14 +435,11 @@ pub fn revoke_and_diff(authorized_keys: &str, before_hashes: &[String]) -> Revok
     }
 }
 
-/// Choose the SSH private key path for a host kind: a handoff target ([`handoff_target`]) uses
-/// `partner_test_ed25519`, otherwise `receipt_link::key_path` (`delegate_ed25519`).
-pub fn key_for_kind(data: &Path, kind: &str) -> PathBuf {
-    if handoff_target(kind) {
-        partner_key_path(data)
-    } else {
-        crate::receipt_link::key_path(data)
-    }
+/// The SSH private key a host seat uses for a host kind: a handoff target ([`handoff_target`])
+/// uses `partner_test_ed25519`; any other kind gets none (3e53b B3-2 r2 N1: a server is only
+/// checked with its own reach key, never through this, and never with `delegate_ed25519`).
+pub fn key_for_kind(data: &Path, kind: &str) -> Option<PathBuf> {
+    handoff_target(kind).then(|| partner_key_path(data))
 }
 
 /// Persist the pre-handoff `~/.ssh/authorized_keys` line-hash snapshot in `aib_store`.
@@ -796,7 +793,7 @@ mod tests {
         assert!(!args[1].contains("delegate_ed25519"));
         assert_eq!(
             key_for_kind(data, KIND_TEST_CONTAINER),
-            partner_key_path(data)
+            Some(partner_key_path(data))
         );
         for k in ["test", "server", "Test_container", "test_container ", ""] {
             assert!(
@@ -804,10 +801,13 @@ mod tests {
                 "reason: not_a_container_handed_over {k:?}"
             );
         }
-        assert_eq!(
-            key_for_kind(data, "receipts"),
-            crate::receipt_link::key_path(data)
-        );
+        for k in ["receipts", "server", "test"] {
+            assert_eq!(
+                key_for_kind(data, k),
+                None,
+                "reason: a_non_container_gets_a_key {k}"
+            );
+        }
         // 0600 check on a real temp file
         let d = tempfile::tempdir().unwrap();
         let kp = d.path().join(PARTNER_KEY_FILE);

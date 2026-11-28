@@ -100,3 +100,33 @@ ow '                each.join("、")' '                each.first().cloned().unw
 # HB25 the token path opens a host seat (bites a_host_seat_opens_from_the_page_with_hosts_only)
 se '        from_page && hosts > 0' '        hosts > 0' \
   a_host_seat_opens_from_the_page_with_hosts_only
+# ---- B3 slice 4 (part 1): the jump configuration file (3e53b 11-28 21:52) and N1 ----
+hj() { python3 -I scripts/knife.py crates/aibd/src/host_jump.rs "$1" "$2" \
+  --expect-fail "host_jump::tests::$3" -- cargo test -p aibd --locked --lib "host_jump::tests::$3"; }
+# HB26 the jump's ssh may use the agent (bites both_blocks_pin_what_a_direct_connection_pins)
+hj '        "IdentityAgent none".into(),' '        "IdentityAgent SSH_AUTH_SOCK".into(),' \
+  both_blocks_pin_what_a_direct_connection_pins
+# HB27 the agent is forwarded through the jump (bites both_blocks_pin_what_a_direct_connection_pins)
+hj '        "ForwardAgent no".into(),' '        "ForwardAgent yes".into(),' \
+  both_blocks_pin_what_a_direct_connection_pins
+# HB28 the jump's block may take a proxy command from elsewhere (bites both_blocks_pin_what_a_direct_connection_pins)
+hj '            o.push("ProxyCommand none".into());' '            o.push("Compression no".into());' \
+  both_blocks_pin_what_a_direct_connection_pins
+# HB29 the container is reached straight, not through the jump (bites both_blocks_pin_what_a_direct_connection_pins)
+hj '        Some(j) => o.push(format!("ProxyJump {j}")),' '        Some(j) => o.push(format!("ProxyJump none # {j}")),' \
+  both_blocks_pin_what_a_direct_connection_pins
+# HB30 a run file is written over an existing one (bites a_run_writes_private_files_ssh_reads_alone_and_removes_them)
+hj '    o.write(true).create_new(true);' '    o.write(true).create(true).truncate(true);' \
+  a_run_writes_private_files_ssh_reads_alone_and_removes_them
+# HB31 a run file others can read (bites a_run_writes_private_files_ssh_reads_alone_and_removes_them)
+hj '        o.mode(0o600);' '        o.mode(0o644);' \
+  a_run_writes_private_files_ssh_reads_alone_and_removes_them
+# HB32 the config file stays after the run (bites a_run_writes_private_files_ssh_reads_alone_and_removes_them)
+hj '        let _ = std::fs::remove_file(&self.config);' '        let _ = &self.config;' \
+  a_run_writes_private_files_ssh_reads_alone_and_removes_them
+# HB33 the run file's known hosts is not the one-run file (bites both_blocks_pin_what_a_direct_connection_pins)
+hj '        format!("UserKnownHostsFile {}", known_hosts.display()),' '        "UserKnownHostsFile ~/.ssh/known_hosts".to_owned(),' \
+  both_blocks_pin_what_a_direct_connection_pins
+# HB34 a non-container kind gets the partner key (bites hm19_test_host_uses_dedicated_partner_key)
+mt '    handoff_target(kind).then(|| partner_key_path(data))' '    Some(partner_key_path(data))' \
+  hm19_test_host_uses_dedicated_partner_key
