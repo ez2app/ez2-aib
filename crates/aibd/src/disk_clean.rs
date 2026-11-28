@@ -1409,6 +1409,24 @@ fn item_at(name: &str) -> Option<u64> {
 
 /// The trash's items by name, sorted: what emptying it now deletes, and what the owner's
 /// fingerprint for emptying it binds (3e53b / f163c REVIEW-diskclean-337d57e9 N1).
+/// A trash item a red clean moved (its record says level 4, disk_clean_red): the owner's empty
+/// leaves it (3e53b REVIEW-reddelete L1: one fingerprint would delete it for good); its own
+/// seven days take it.
+pub fn red_item(trash: &Path, name: &str) -> bool {
+    std::fs::read_to_string(trash.join(name).join("item.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .is_some_and(|v| v["level"] == crate::disk_clean_red::RED)
+}
+
+/// The items the owner's empty names and deletes: every trash item but the red ones.
+pub fn emptied_items(trash: &Path) -> Vec<String> {
+    trash_items(trash)
+        .into_iter()
+        .filter(|n| !red_item(trash, n))
+        .collect()
+}
+
 pub fn trash_items(trash: &Path) -> Vec<String> {
     if !trash_is_real(trash) {
         return Vec::new();
@@ -2045,7 +2063,7 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
     let trash = trash_dir(&home);
     let listed = {
         let trash = trash.clone();
-        tokio::task::spawn_blocking(move || trash_items(&trash))
+        tokio::task::spawn_blocking(move || emptied_items(&trash))
             .await
             .unwrap_or_default()
     };

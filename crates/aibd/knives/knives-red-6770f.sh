@@ -39,3 +39,9 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   '            let red_not_from_this_page = held_as_user_page(&page).await || page.carried && false; // knife' \
   --expect-fail seat_input::tests::red_deletes_come_from_the_built_in_page_in_this_pairing_only \
   -- cargo test -p aibd --locked --lib seat_input::tests::red_deletes_come_from_the_built_in_page_in_this_pairing_only
+# 3e53b REVIEW-reddelete L1: the owner's empty deletes red items with one fingerprint
+python3 -I scripts/knife.py crates/aibd/src/disk_clean.rs \
+  '        .is_some_and(|v| v["level"] == crate::disk_clean_red::RED)' \
+  '        .is_some_and(|v| v["level"] == crate::disk_clean_red::RED && false) // knife' \
+  --expect-fail disk_clean_red::tests::a_red_item_changed_since_the_scan_is_left_and_the_same_one_is_trashed \
+  -- cargo test -p aibd --locked --lib disk_clean_red::tests::a_red_item_changed_since_the_scan_is_left_and_the_same_one_is_trashed

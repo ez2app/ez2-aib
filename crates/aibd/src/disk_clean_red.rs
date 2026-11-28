@@ -733,6 +733,17 @@ mod tests {
         assert_eq!(rec["level"], 4);
         assert_eq!(rec["confirmed"], "typed+fingerprint");
         assert!(trash.join(item).join("moved").join("data.img").exists());
+        // 3e53b REVIEW-reddelete L1: the owner's empty leaves a red item, takes the others
+        let green = trash.join("1-c_g-0");
+        std::fs::create_dir_all(&green).expect("green");
+        std::fs::write(green.join("item.json"), r#"{"from":"/x","rule":"log"}"#).expect("rec");
+        let names = dc::emptied_items(&trash);
+        assert!(
+            !names.contains(item),
+            "reason: red_item_emptied_with_one_fingerprint"
+        );
+        assert!(names.contains(&"1-c_g-0".to_string()));
+        assert!(dc::trash_items(&trash).contains(item));
     }
 
     /// The red rows are only what aibd found itself: a backup folder by its name (never walked
