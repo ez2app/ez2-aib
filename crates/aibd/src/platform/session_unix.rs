@@ -96,7 +96,12 @@ impl Running for UnixRunning {
 /// The child's environment is `session::child_env` (aibd's own minus every
 /// `AIBD_*`, the request's `env`, `AIBD_SESSION` last), from an empty one.
 pub fn spawn(spec: &Spec, lineage: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
-    let (program, args) = match spec.argv.split_first() {
+    // copilot's npm entry runs with an official node, never by its `#!` line (allowlist)
+    let argv = crate::allowlist::launch_argv(&spec.argv).map_err(|_| SpawnFail {
+        tag: "provider_install".into(),
+        left_running: None,
+    })?;
+    let (program, args) = match argv.split_first() {
         Some((p, a)) => (p.into(), a.iter().map(OsString::from).collect()),
         None => {
             return Err(SpawnFail {

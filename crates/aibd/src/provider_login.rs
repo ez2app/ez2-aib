@@ -299,11 +299,20 @@ pub fn env_of(pass: &[String]) -> Vec<(std::ffi::OsString, std::ffi::OsString)> 
         .collect()
 }
 
+/// `prog args`, with copilot's npm entry run by an official node (allowlist `launch_argv`);
+/// one that cannot be is not started.
 fn command(
     prog: &std::path::Path,
     args: &[&str],
     env: &[(std::ffi::OsString, std::ffi::OsString)],
-) -> Command {
+) -> Result<Command, &'static str> {
+    let argv = crate::allowlist::launch_argv(
+        &std::iter::once(prog.to_str().ok_or("login_not_started")?.to_owned())
+            .chain(args.iter().map(|a| (*a).to_owned()))
+            .collect::<Vec<_>>(),
+    )
+    .map_err(|_| "login_not_started")?;
+    let (prog, args) = argv.split_first().ok_or("login_not_started")?;
     let mut c = Command::new(prog);
     c.args(args)
         .env_clear()
@@ -317,7 +326,7 @@ fn command(
         // its own group: at the end the whole group is killed
         c.process_group(0);
     }
-    c
+    Ok(c)
 }
 
 /// Where the login runs: `HOME`; on Windows `USERPROFILE` (c2f0b W-10 b: the user's profile,
@@ -364,7 +373,7 @@ impl Proc {
     ) -> Result<(Proc, Option<ChildStdin>), &'static str> {
         #[cfg(unix)]
         {
-            let mut cmd = command(prog, args, env);
+            let mut cmd = command(prog, args, env)?;
             cmd.stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
@@ -382,10 +391,14 @@ impl Proc {
         {
             // a path that is not text is not guessed at: the policy's exe is a plain path
             let exe = prog.to_str().ok_or("login_not_started")?;
-            let spec = aib_sys::session::Spec {
-                argv: std::iter::once(exe.to_owned())
+            let argv = crate::allowlist::launch_argv(
+                &std::iter::once(exe.to_owned())
                     .chain(args.iter().map(|a| (*a).to_owned()))
-                    .collect(),
+                    .collect::<Vec<_>>(),
+            )
+            .map_err(|_| "login_not_started")?;
+            let spec = aib_sys::session::Spec {
+                argv,
                 cwd: home_of(env, true).map(std::path::PathBuf::from),
                 env: env.to_vec(),
                 clear_env: true,
@@ -534,11 +547,11 @@ pub fn logged_in(
         }
         return false;
     };
-    let (code, out) = crate::gh_view::run_timed(
-        command(prog, args, env),
-        &crate::timers::PROVIDER_LOGIN_STATUS_WAIT,
-        None,
-    );
+    let Ok(cmd) = command(prog, args, env) else {
+        return false;
+    };
+    let (code, out) =
+        crate::gh_view::run_timed(cmd, &crate::timers::PROVIDER_LOGIN_STATUS_WAIT, None);
     match provider {
         "claude" => {
             code == Some(0)

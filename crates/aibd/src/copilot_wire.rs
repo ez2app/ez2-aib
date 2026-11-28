@@ -13,14 +13,24 @@ use crate::turn_wire::{Brand, PromptBy};
 use serde_json::{json, Value};
 use std::path::Path;
 
-/// Whether `prog` is the `copilot` binary (`copilot` or `/…/copilot` or `copilot.exe`).
+/// Whether `prog` is the `copilot` binary (`copilot` or `/…/copilot` or `copilot.exe`), or
+/// the entry file of its npm package (`…/@github/copilot/npm-loader.js`: the real path aibd
+/// runs with node, [`crate::allowlist::launch_argv`]).
 pub fn is_copilot(prog: &str) -> bool {
     let base = prog.rsplit(['/', '\\']).next().unwrap_or(prog);
     let stem = base
         .strip_suffix(".exe")
         .or_else(|| base.strip_suffix(".EXE"))
         .unwrap_or(base);
-    stem.eq_ignore_ascii_case("copilot")
+    stem.eq_ignore_ascii_case("copilot") || is_copilot_entry(prog)
+}
+
+/// `prog` ends in `@github/copilot/npm-loader.js` (either separator, any case).
+pub fn is_copilot_entry(prog: &str) -> bool {
+    let mut parts = prog.rsplit(['/', '\\']);
+    ["npm-loader.js", "copilot", "@github"]
+        .iter()
+        .all(|want| parts.next().is_some_and(|p| p.eq_ignore_ascii_case(want)))
 }
 
 /// The words that turn off every MCP server `copilot mcp list --json` lists (each
@@ -1138,5 +1148,20 @@ mod tests {
                 "reason: prompt_flag_in_words {a:?}"
             );
         }
+    }
+
+    /// copilot's npm entry is copilot (the real path aibd runs with node); another package's
+    /// loader or another file of the package is not.
+    #[test]
+    fn copilot_s_npm_entry_is_copilot() {
+        assert!(is_copilot(
+            "/opt/homebrew/lib/node_modules/@github/copilot/npm-loader.js"
+        ));
+        assert!(is_copilot(
+            r"C:\Users\a\AppData\Roaming\npm\node_modules\@github\copilot\npm-loader.js"
+        ));
+        assert!(!is_copilot("/x/node_modules/copilot/npm-loader.js"));
+        assert!(!is_copilot("/x/@github/copilot/index.js"));
+        assert!(!is_copilot("/x/@github/other/npm-loader.js"));
     }
 }

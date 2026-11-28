@@ -73,6 +73,12 @@ async fn the_page_writes_the_policy_once_after_a_fresh_owner_check() {
     std::fs::write(bin.join("claude"), b"\x7fELF\x02\x01\x01\0").unwrap();
     std::fs::write(bin.join("codex.cmd"), b"@node codex.js %*").unwrap();
     aibd::session_policy_setup::test_search_dirs(Some(vec![bin.clone()]));
+    // copilot's official places stand empty: this machine's own Homebrew / npm is not looked at
+    aibd::allowlist::test_node_places(Some(aibd::allowlist::NodePlaces {
+        candidates: vec![],
+        node: vec![],
+        npm: vec![],
+    }));
     // codesign stands in: a fake ELF is no maker's; macOS answers a made-up Team ID
     aibd::session_policy_setup::test_signed(Some(|_, _| {
         Ok(cfg!(target_os = "macos").then(|| "TESTTEAM00".to_owned()))
@@ -107,7 +113,9 @@ async fn the_page_writes_the_policy_once_after_a_fresh_owner_check() {
             ("claude".to_owned(), "native".to_owned()),
             ("codex".to_owned(), "npm".to_owned()),
             // B3: grok is looked for too; nothing here
-            ("grok".to_owned(), "not_found".to_owned())
+            ("grok".to_owned(), "not_found".to_owned()),
+            // copilot as npm installs it (Andy 11-28 17:07); nothing here
+            ("copilot".to_owned(), "not_found".to_owned())
         ],
         "{}",
         r.body

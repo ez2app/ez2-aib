@@ -39,12 +39,25 @@ pub const OP: &str = "session_policy.init";
 /// is an npm program and waits for its own design (node signer + pinned dist), agy for its pipe.
 pub const PROVIDERS: [&str; 3] = ["claude", "codex", "grok"];
 
+/// The providers that run through node as they install (Andy 11-28 17:07): copilot only,
+/// looked for by [`look_node`], written with no signer.
+pub const NODE_PROVIDERS: [&str; 1] = ["copilot"];
+
+/// What the window and the page say for a node provider (3e53b REVIEW-addai 末段 1, 2).
+pub const NODE_WORDS: &str = "Copilot 是用 node 跑的，沒有開發者簽章;AIB 只認它的安裝位置";
+
+/// Every provider looked for: the native ones, then the node ones.
+pub fn all_providers() -> impl Iterator<Item = &'static str> {
+    PROVIDERS.into_iter().chain(NODE_PROVIDERS)
+}
+
 /// The name shown for a provider (the page's own table says the same).
 pub fn brand(name: &str) -> Option<&'static str> {
     match name {
         "claude" => Some("Claude"),
         "codex" => Some("Codex"),
         "grok" => Some("Grok"),
+        "copilot" => Some("Copilot"),
         _ => None,
     }
 }
@@ -83,6 +96,9 @@ pub enum LookKind {
     Interpreter,
     /// macOS: a native executable not signed by its maker's Team ID ([`signed`]).
     Unsigned,
+    /// copilot's npm package in npm's global folder, with a node installed the official way
+    /// ([`look_node`]): no signer to check (Andy 11-28 17:07; 3e53b REVIEW-addai 末段).
+    Node,
     NotFound,
 }
 
@@ -94,6 +110,7 @@ impl LookKind {
             LookKind::Script => "script",
             LookKind::Interpreter => "interpreter",
             LookKind::Unsigned => "unsigned",
+            LookKind::Node => "node",
             LookKind::NotFound => "not_found",
         }
     }
@@ -118,7 +135,93 @@ const SHIMS: [&str; 3] = ["cmd", "bat", "ps1"];
 
 /// [`look_in`] with this platform's file names.
 pub fn look(name: &str, dirs: &[PathBuf]) -> Look {
+    if NODE_PROVIDERS.contains(&name) {
+        // and where npm puts its links in the official places (aibd's PATH under launchd may
+        // not name Homebrew's bin): `<root>/bin`, on Windows npm's global folder itself
+        let places = allowlist::NodePlaces::here();
+        let mut d = dirs.to_vec();
+        if cfg!(windows) {
+            d.extend(places.npm.iter().cloned());
+        } else {
+            d.extend(places.node.iter().map(|r| r.join("bin")));
+        }
+        return look_node(name, &d, cfg!(windows), &places);
+    }
     look_in(name, dirs, cfg!(windows))
+}
+
+/// copilot as npm installs it: in a folder of `dirs`, its link (`copilot`, to the package's
+/// entry) or, when `windows`, its launcher (`copilot.cmd`, beside `node_modules`); taken when
+/// the entry is in npm's global folder of `places` and a node of `places` is there to run it
+/// (allowlist `copilot_entry_in`, `node_in`). The path written is the link, or on Windows the
+/// entry file itself (the launcher is a script aibd never runs).
+pub fn look_node(
+    name: &str,
+    dirs: &[PathBuf],
+    windows: bool,
+    places: &allowlist::NodePlaces,
+) -> Look {
+    let mut first: Option<Look> = None;
+    for d in dirs.iter().filter(|d| d.is_absolute()) {
+        let listed = if windows {
+            let shim = d.join(format!("{name}.cmd"));
+            if !shim.is_file() {
+                continue;
+            }
+            allowlist::COPILOT_ENTRY
+                .iter()
+                .fold(d.clone(), |p, part| p.join(part))
+        } else {
+            d.join(name)
+        };
+        let Ok(real) = std::fs::canonicalize(&listed) else {
+            continue;
+        };
+        let mut head = Vec::with_capacity(512);
+        if std::fs::File::open(&real)
+            .and_then(|f| f.take(512).read_to_end(&mut head))
+            .is_err()
+        {
+            continue;
+        }
+        let why = if kind_of(&real, &head) != Kind::Node {
+            Some("not copilot's npm package")
+        } else if !allowlist::copilot_entry_in(&real, places) {
+            Some("not in npm's global folder of an official node install (Homebrew / nodejs.org)")
+        } else if allowlist::node_in(places).is_none() {
+            Some("no node installed the official way (Homebrew / nodejs.org)")
+        } else {
+            None
+        };
+        match why {
+            None => {
+                return Look {
+                    name: name.to_owned(),
+                    kind: LookKind::Node,
+                    path: Some(listed),
+                    why: String::new(),
+                    signer: None,
+                }
+            }
+            Some(why) if first.is_none() => {
+                first = Some(Look {
+                    name: name.to_owned(),
+                    kind: LookKind::Npm,
+                    why: format!("{}: {why}", listed.display()),
+                    path: Some(listed),
+                    signer: None,
+                });
+            }
+            Some(_) => {}
+        }
+    }
+    first.unwrap_or(Look {
+        name: name.to_owned(),
+        kind: LookKind::NotFound,
+        path: None,
+        why: "not found".into(),
+        signer: None,
+    })
 }
 
 /// The first `name` (`name.exe` when `windows`) in `dirs` that aibd's own gate would start:
@@ -434,6 +537,16 @@ pub fn policy_text(looks: &[Look], is_set: impl Fn(&str) -> bool) -> Option<Stri
         }
         programs.push(o);
     }
+    // copilot as npm installs it: no signer on any system (allowlist: its places, not a signer)
+    for l in looks
+        .iter()
+        .filter(|l| l.kind == LookKind::Node && NODE_PROVIDERS.contains(&l.name.as_str()))
+    {
+        let Some(p) = l.path.as_ref().and_then(|p| p.to_str()) else {
+            continue;
+        };
+        programs.push(json!({"name": l.name, "path": p}));
+    }
     if programs.is_empty() {
         return None;
     }
@@ -569,15 +682,20 @@ pub fn loaded_as_written(path: &Path, text: &str) -> Result<SessionPolicy, InitR
 /// The window's object line: the paths to be written, in order.
 fn object_words(text: &str) -> String {
     let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
-    v["programs"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|p| p["path"].as_str())
-                .collect::<Vec<_>>()
-                .join("、")
-        })
-        .unwrap_or_default()
+    let programs = v["programs"].as_array().cloned().unwrap_or_default();
+    let mut words = programs
+        .iter()
+        .filter_map(|p| p["path"].as_str())
+        .collect::<Vec<_>>()
+        .join("、");
+    // 3e53b REVIEW-addai 末段 2: the owner reads in the system window that copilot has no signer
+    if programs
+        .iter()
+        .any(|p| NODE_PROVIDERS.contains(&p["name"].as_str().unwrap_or_default()))
+    {
+        words.push_str(&format!("({NODE_WORDS})"));
+    }
+    words
 }
 
 fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
@@ -599,7 +717,7 @@ pub async fn state(State(st): State<AppState>) -> Response {
     let path = policy_path(&data);
     let looked = tokio::task::spawn_blocking(move || {
         let dirs = search_dirs(&data);
-        let found: Vec<Look> = PROVIDERS.iter().map(|n| look(n, &dirs)).collect();
+        let found: Vec<Look> = all_providers().map(|n| look(n, &dirs)).collect();
         let found = placed_verified(found, &data, aib_seatopen::measured::this_platform(), false);
         (file_state(&path), found, path)
     })
@@ -617,7 +735,9 @@ pub async fn state(State(st): State<AppState>) -> Response {
         .iter()
         .map(|l| {
             json!({"name": l.name, "kind": l.kind.word(),
-                   "path": l.path.as_ref().map(|p| p.to_string_lossy().into_owned())})
+                   "path": l.path.as_ref().map(|p| p.to_string_lossy().into_owned()),
+                   "signer": l.signer,
+                   "words": (l.kind == LookKind::Node).then_some(NODE_WORDS)})
         })
         .collect();
     (
@@ -626,7 +746,10 @@ pub async fn state(State(st): State<AppState>) -> Response {
             "policy": policy,
             "programs": programs,
             "found": rows,
-            "can_write": writes_here() && found.iter().any(|l| l.kind == LookKind::Native),
+            "can_write": writes_here()
+                && found
+                    .iter()
+                    .any(|l| matches!(l.kind, LookKind::Native | LookKind::Node)),
             "policy_path": path.to_string_lossy(),
         })),
     )
@@ -675,7 +798,7 @@ pub async fn init(st: &AppState, body: Value, by: String) -> Response {
         let exists = !matches!(std::fs::symlink_metadata(&p2),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound);
         let dirs = search_dirs(&data);
-        let found: Vec<Look> = PROVIDERS.iter().map(|n| look(n, &dirs)).collect();
+        let found: Vec<Look> = all_providers().map(|n| look(n, &dirs)).collect();
         let found = placed_verified(found, &data, aib_seatopen::measured::this_platform(), true);
         (
             exists,
@@ -1159,5 +1282,75 @@ mod tests {
         assert_eq!(file_state(&p), "missing");
         std::fs::write(&p, b"{").unwrap();
         assert_eq!(file_state(&p), "invalid");
+    }
+
+    /// Andy 11-28 17:07 + 3e53b REVIEW-addai 末段 1–3: copilot as npm installs it is found as
+    /// `node` (its link; on Windows its entry beside the launcher) when its package is in npm's
+    /// folder of an official place and an official node is there; written with no signer on any
+    /// system, the window saying it has none; out of the place it is `npm` and not written.
+    #[cfg(unix)]
+    #[test]
+    fn copilot_as_npm_installs_it_is_found_and_written_with_no_signer() {
+        let t = tempfile::tempdir().unwrap();
+        let r = std::fs::canonicalize(t.path()).unwrap();
+        let put = |p: &Path, body: &[u8]| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, body).unwrap();
+        };
+        let node = r.join("node").join("bin").join("node");
+        put(&node, b"\xcf\xfa\xed\xfe\0\0\0\0");
+        let lib = r.join("npm").join("lib");
+        let entry = allowlist::COPILOT_ENTRY
+            .iter()
+            .fold(lib.clone(), |p, part| p.join(part));
+        put(&entry, b"#!/usr/bin/env node\n");
+        let bin = r.join("npm").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::os::unix::fs::symlink(&entry, bin.join("copilot")).unwrap();
+        let places = allowlist::NodePlaces {
+            candidates: vec![node],
+            node: vec![r.join("node")],
+            npm: vec![lib.clone()],
+        };
+        let l = look_node("copilot", &[bin.clone()], false, &places);
+        assert_eq!(l.kind, LookKind::Node, "reason: copilot_not_found {l:?}");
+        assert_eq!(l.path.as_deref(), Some(bin.join("copilot").as_path()));
+        assert_eq!(l.kind.word(), "node");
+        let text = policy_text(std::slice::from_ref(&l), |_| false).expect("written");
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["programs"][0]["name"], "copilot");
+        assert!(v["programs"][0].get("signer").is_none());
+        assert!(
+            object_words(&text).contains(NODE_WORDS),
+            "reason: window_hides_no_signer"
+        );
+        // Windows: the launcher beside node_modules, the entry written
+        let w = look_node(
+            "copilot",
+            &[lib.clone()],
+            true,
+            &allowlist::NodePlaces {
+                npm: vec![lib.clone()],
+                ..places.clone()
+            },
+        );
+        assert_eq!(w.kind, LookKind::NotFound, "no launcher, nothing");
+        put(&lib.join("copilot.cmd"), b"@node x");
+        let w = look_node("copilot", &[lib.clone()], true, &places);
+        assert_eq!(w.kind, LookKind::Node, "{w:?}");
+        assert_eq!(w.path.as_deref(), Some(entry.as_path()));
+        // out of the place: npm, and nothing written
+        let away = allowlist::NodePlaces {
+            npm: vec![r.join("elsewhere")],
+            ..places
+        };
+        std::fs::create_dir_all(r.join("elsewhere")).unwrap();
+        let o = look_node("copilot", &[bin], false, &away);
+        assert_eq!(
+            o.kind,
+            LookKind::Npm,
+            "reason: copilot_taken_outside_its_place"
+        );
+        assert!(policy_text(&[o], |_| false).is_none());
     }
 }
