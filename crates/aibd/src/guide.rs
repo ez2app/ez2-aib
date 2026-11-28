@@ -363,13 +363,22 @@ pub fn changed_event(fact: &str, now: &str) -> Option<aib_store::NewEvent> {
     })
 }
 
-/// Journal `{fact, now}` (the store wakes every open event stream). Blocking.
+/// Journal `{fact, now}` in the store of the aibd that runs (the store wakes every open event
+/// stream). Blocking. Where the caller has its own aibd's store, [`changed_in`] (tests start
+/// several aibd in one process: the hooked one may be another's).
 pub fn changed(fact: &str, now: &str) {
     let store = STORE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
-    let (Some(store), Some(ev)) = (store, changed_event(fact, now)) else {
+    if let Some(store) = store {
+        changed_in(&store, fact, now);
+    }
+}
+
+/// Journal `{fact, now}` in `store`. Blocking.
+pub fn changed_in(store: &aib_store::Store, fact: &str, now: &str) {
+    let Some(ev) = changed_event(fact, now) else {
         return;
     };
     if store.append(vec![ev]).is_err() {
@@ -552,7 +561,7 @@ async fn journal(st: &AppState, source: &str) {
     if !matches!(
         tokio::task::spawn_blocking(move || {
             let r = store.append(vec![ev]);
-            changed("record", "done");
+            changed_in(&store, "record", "done");
             r
         })
         .await,
@@ -581,9 +590,10 @@ pub async fn hide_act(st: &AppState, body: Value) -> Response {
     let data = crate::registry::data_of(st);
     let at = crate::sessions::now_rfc3339();
     let at2 = at.clone();
+    let store = st.store.clone();
     let wrote = tokio::task::spawn_blocking(move || {
         write_hide(&data, &at2, hide)?;
-        changed("record", if hide { "hidden" } else { "shown" });
+        changed_in(&store, "record", if hide { "hidden" } else { "shown" });
         Ok::<(), &'static str>(())
     })
     .await;
@@ -1236,8 +1246,9 @@ mod tests {
             (code(include_str!("server.rs")), "crate::guide::install(state.store.clone());"),
             (code(include_str!("seat_input.rs")), "Some(crate::guide::HIDE_ACT) => return crate::guide::hide_act(&st, body).await,"),
             (me.clone(), "    noticed(\"claude\", claude);"),
-            (me.clone(), "            changed(\"record\", \"done\");"),
-            (me.clone(), "        changed(\"record\", if hide { \"hidden\" } else { \"shown\" });"),
+            (me.clone(), "            changed_in(&store, \"record\", \"done\");"),
+            (me.clone(), "        changed_in(&store, \"record\", if hide { \"hidden\" } else { \"shown\" });"),
+            (me.clone(), "    let store = st.store.clone();\n    let wrote = tokio::task::spawn_blocking(move || {\n        write_hide("),
         ] {
             assert!(src.contains(want), "reason: change_not_journalled {want}");
         }

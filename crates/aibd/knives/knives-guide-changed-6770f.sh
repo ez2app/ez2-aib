@@ -42,7 +42,7 @@ kw '        crate::guide::noticed("login", if yes { "logged_in" } else { "logged
 # GC10 a seat open's outcome is not watched
 ks '        let _ = tokio::task::spawn_blocking(move || crate::guide::noticed("seat", now)).await;' '        let _ = now; // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
 # GC11 the tour's record is written and no change is journalled
-kg '            changed("record", "done");' '            // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
+kg '            changed_in(&store, "record", "done");' '            // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
 # GC12 nothing is journalled: the store is never hooked
 kv '    crate::guide::install(state.store.clone());' '    let _ = &state; // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
 # GO6 "don't remind me again" puts away a security warning
