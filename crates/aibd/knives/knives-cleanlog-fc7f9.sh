@@ -91,3 +91,13 @@ k 'after: x.if_deleted ? CL_IFDEL[x.if_deleted] || CL_IFDEL.unknown : String(x.a
 k ': b.estimated) || 0); };' ': 0) || 0); };'
 # CLP25 列沒有名字就空白
 k 'const nmx = clNm(it) || id;' 'const nmx = String(it.name || '\'''\'') || id;'
+# CLR10 紅級一批超過 5 項
+k 'const clRedBatch = (O) => clRedPicked(O).slice(0, CL_RED_MAX);' 'const clRedBatch = (O) => clRedPicked(O);'
+# CLR11 風險頁沒帶 aibd 的建議先做
+k ', advice: String(x.advice || '\'''\'') }));' ' }));'
+# CLR12 too_many_red 不翻字
+k 'too_many_red: '\''紅色刪除一次最多 5 項，請分批送'\'', ' ''
+# CLR13 沒說還有幾項要下一批
+k '+ (left ? `；還有 ${left} 項個人資料勾著，再按「紅色刪除」送下一批` : '\'''\'');' '+ '\'''\'';'
+# CLR14 風險頁列的不是這批
+k 'L = all.slice(0, CL_RED_MAX), tot =' 'L = all, tot ='

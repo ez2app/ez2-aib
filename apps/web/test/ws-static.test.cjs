@@ -2866,7 +2866,7 @@ lateChecks.push((async () => {
   // 清理分頁四級(DECISION-cleanup-catalog-ebab8-1128 r1 + r3):分段 + 色條圖示字、每條收合、🟠 不預勾、🔴 不混批、另走 clean_apply_red
   {
     const fp = [], b3 = { S: { version: { os: 'macos' } }, hasAct: (t) => t !== 'clean_log', render: () => 0, errText: (e) => String(e), FP_SEE: 'see', esc: box.esc,
-      act: async (t, b) => (t === 'clean_scan' ? { rows: [{ id: 'a', path: '~/.npm/_cacache', bytes: 20 * MB, why: 'download_cache', level: 1, name: 'npm 下載快取', after: '下次安裝重新下載' }, { id: 'b', path: '~/wt/t/', bytes: 4 * GB, why: 'merged', level: 2, if_deleted: 'next_build_slower' }, { id: 'c', path: '~/wt/p06i', bytes: 2 * GB, level: 3, name: '紅收據樹' }, { id: 'd', path: '~/OrbStack', bytes: 131 * GB, level: 4, name: 'OrbStack <img src=x onerror=1>', after: '裡面的系統與資料全部消失' }, { id: 'e', path: '/x', bytes: 1, level: 9, name: '<img src=x onerror=1>' }], trash: { items: 0, bytes: 0 } } : (fp.push([t, b]), {})),
+      act: async (t, b) => (t === 'clean_scan' ? { rows: [{ id: 'a', path: '~/.npm/_cacache', bytes: 20 * MB, why: 'download_cache', level: 1, name: 'npm 下載快取', after: '下次安裝重新下載' }, { id: 'b', path: '~/wt/t/', bytes: 4 * GB, why: 'merged', level: 2, if_deleted: 'next_build_slower' }, { id: 'c', path: '~/wt/p06i', bytes: 2 * GB, level: 3, name: '紅收據樹' }, { id: 'd', path: '~/OrbStack', bytes: 131 * GB, level: 4, name: 'OrbStack <img src=x onerror=1>', after: '裡面的系統與資料全部消失', advice: '先在 OrbStack 匯出要留的機器' }, { id: 'e', path: '/x', bytes: 1, level: 9, name: '<img src=x onerror=1>' }], trash: { items: 0, bytes: 0 } } : (fp.push([t, b]), {})),
       fingerAct: async (t, b) => { fp.push([t, b]); return { moved: [], moved_bytes: 0 }; } };
     vm.createContext(b3); vm.runInContext(ws.slice(sA, eA) + '\nthis.oo = optOpen; this.oh = optHtml; this.oa = optApply; this.rv = clReveal; this.rg = clRedGo;', b3);
     lateChecks.push(b3.oo('clean', 'disk').then(async () => {
@@ -2892,7 +2892,7 @@ lateChecks.push((async () => {
       // r3:風險摘要 + 「送出紅級」;打字在 aibd 原生窗，網頁沒有打字框、不送字串
       b3.S.opt.ciAll = false; b3.S.opt.picks = { a: true, d: true }; b3.S.opt.red = { busy: false, err: '', msg: '' };
       h = b3.oh();
-      ok(h.includes('紅色刪除 · 個人資料 1 項<small>131.0 GB</small>') && h.includes('<dt>會失去</dt><dd>裡面的系統與資料全部消失</dd>') && h.includes('<dt>能否救回</dt><dd>先搬進 AIB 垃圾桶，7 天內可救回;要立刻空出空間得再按「立刻清空垃圾桶」,清空後就救不回</dd>') && h.includes('<dt>建議先做</dt>') && !h.includes('data-optapply') && !h.includes('<img'), 'reason: cl_red_risk_page');
+      ok(h.includes('紅色刪除 · 個人資料 1 項<small>131.0 GB</small>') && h.includes('<dt>會失去</dt><dd>裡面的系統與資料全部消失</dd>') && h.includes('<dt>能否救回</dt><dd>先搬進 AIB 垃圾桶，7 天內可救回;要立刻空出空間得再按「立刻清空垃圾桶」,清空後就救不回</dd>') && h.includes('<dt>建議先做</dt><dd>先在 OrbStack 匯出要留的機器</dd>') && !h.includes('data-optapply') && !h.includes('<img'), 'reason: cl_red_risk_page');
       ok(!/<input[^>]*type="text"/.test(h) && h.includes('親手打「紅色刪除」') && h.includes('data-clredgo="1" >送出紅級</button>'), 'reason: cl_red_typing_box_on_page');
       b3.fingerAct = async (t, b) => { fp.push([t, b]); return { moved: [{ id: 'd' }], moved_bytes: 131 * GB }; };
       await b3.rg(); ok(fp.length === 3 && fp[2][0] === 'clean_apply_red' && JSON.stringify(fp[2][1]) === '{"ids":["d"]}', 'reason: cl_red_body ' + JSON.stringify(fp[2]));
@@ -2900,12 +2900,21 @@ lateChecks.push((async () => {
       b3.hasAct = (t) => t !== 'clean_log' && t !== 'clean_apply_red'; b3.S.opt.items.push({ id: 'd2', path: '/d2', bytes: 1, level: 4 }); b3.S.opt.picks.d2 = true;
       h = b3.oh(); ok(/data-optchk="d2"[^>]*disabled/.test(h) && !h.includes('data-clredopen'), 'reason: cl_red_open_without_act');
       b3.S.opt.red = { busy: false, err: '', msg: '' }; await b3.rg(); ok(fp.length === 3, 'reason: cl_red_sent_without_act');
+      // ebab8 16:16:一張票最多 5 項(aibd 超過拒 too_many_red),頁面分批，一批一張原生確認窗
+      b3.hasAct = (t) => t !== 'clean_log';
+      for (let k = 1; k <= 7; k++) { b3.S.opt.items.push({ id: 'r' + k, path: '/r' + k, bytes: MB, level: 4 }); b3.S.opt.picks['r' + k] = true; }
+      delete b3.S.opt.picks.d2; b3.S.opt.red = { busy: false, err: '', msg: '' };
+      h = b3.oh(); ok(h.includes('紅色刪除 · 個人資料 5 項') && h.includes('一次最多 5 項：這次先送上面 5 項，另外 2 項留著勾，下一批再送'), 'reason: cl_red_batch_page');
+      b3.fingerAct = async (t, b) => { fp.push([t, b]); return { moved: b.ids.map((id) => ({ id })), moved_bytes: b.ids.length * MB }; };
+      await b3.rg(); ok(fp.length === 4 && JSON.stringify(fp[3][1].ids) === '["r1","r2","r3","r4","r5"]' && b3.S.opt.picks.r6 && b3.S.opt.picks.r7 && b3.S.opt.msg.includes('還有 2 項個人資料勾著'), 'reason: cl_red_batch_over_5 ' + JSON.stringify(fp[3] && fp[3][1]));
+      b3.fingerAct = async () => { throw { body: { reason: 'too_many_red' } }; }; b3.S.opt.red = { busy: false, err: '', msg: '' };
+      await b3.rg(); ok(b3.S.opt.red && b3.S.opt.red.err === '紅色刪除一次最多 5 項，請分批送', 'reason: cl_red_err_words');
     }));
     const b4 = { S: {}, hasAct: () => true, render: () => 0, errText: (e) => String(e), esc: (x) => String(x), act: async () => ({ rows: [{ id: 'a', path: '/a', bytes: 5 }, { id: 'b', path: '/b', bytes: 5 }] }) };
     vm.createContext(b4); vm.runInContext(ws.slice(sA, eA) + '\nthis.oo = optOpen;', b4);
     lateChecks.push(b4.oo('clean', 'disk').then(() => ok(b4.S.opt.picks.a && b4.S.opt.picks.b && b4.S.opt.items.every((it) => it.level === 1), 'reason: cl_old_aibd_picks')));
   }
-  ok(!ws.includes('data-clredtyped') && !ws.includes("'beforeinput'"), 'reason: cl_red_typing_box_on_page_src');
+  ok(!ws.includes('data-clredtyped') && !ws.includes("'beforeinput'") && !ws.includes('S.opt.red = { typed:'), 'reason: cl_red_typing_box_on_page_src');
   ok(ws.includes("const clT = x.closest('[data-cltab]');") && ws.includes("const clR = x.closest('[data-clrng]'); if (clR && S.opt) { S.opt.log = clNew(clR.dataset.clrng); return clLoad(); }") && ws.includes("if (x.closest('[data-clmore]')) return clLoad(true);") && ws.includes("if (x.closest('[data-clredgo]')) return clRedGo();"), 'reason: cl_clicks_not_wired');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), (e) => { console.error(e); process.exit(1); });

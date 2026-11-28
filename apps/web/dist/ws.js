@@ -2321,7 +2321,7 @@
     red_receipt: '收據是紅的，留著查', verdict_unreadable: '讀不到收據結果，當紅留著', seat_open: '席位還開著', recent: '剛用過', kept_by_owner: '你說要保留', changed: '掃描後有變動', other_volume: '在別的磁碟', unknown_state: '狀態不明', app_running: '擁有它的 App 還在跑',
   };
   const plgOn = (id) => !!(S.plg && S.plg.r && Array.isArray(S.plg.r.plugins) && S.plg.r.plugins.some((p) => p && p.name === id && p.on === true && (p.runs === 'ok' || p.runs === 'builtin')));
-  const OPT_ERR = { plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對', trash_changed: '垃圾桶內容變了,請重新確認' };
+  const OPT_ERR = { too_many_red: '紅色刪除一次最多 5 項，請分批送', mixed_levels: '紅色刪除不能跟其他級混在一起送', plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對', trash_changed: '垃圾桶內容變了,請重新確認' };
   const optSize = (b) => { const n = Number(b) || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
   const optErr = (e) => { const rs = e && ((e.body && e.body.reason) || e.reason || e.code); return OPT_ERR[rs] || errText(e); };
   async function optOpen(kind, src) {
@@ -2342,7 +2342,7 @@
       } else {
         const rows = Array.isArray(r && r.rows) ? r.rows : [];
         const lvOn = rows.some((x) => x && x.level != null); // aibd 給等級(DECISION-cleanup-catalog r1 §2 常數表);整批都沒有 = 舊版 aibd,只會掃 C 類 ⇒ 當 1
-        items = rows.map((x) => ({ id: String(x.id || ''), path: String(x.path || ''), bytes: Number(x.bytes) || 0, why: CLEAN_WHY[x.why] || String(x.why || ''), rule: String(x.rule || ''), level: lvOn ? clLv(x.level) : 1, name: String(x.name || ''), last: x.last_used ? String(x.last_used) : '', after: x.if_deleted ? CL_IFDEL[x.if_deleted] || CL_IFDEL.unknown : String(x.after || '') }));
+        items = rows.map((x) => ({ id: String(x.id || ''), path: String(x.path || ''), bytes: Number(x.bytes) || 0, why: CLEAN_WHY[x.why] || String(x.why || ''), rule: String(x.rule || ''), level: lvOn ? clLv(x.level) : 1, name: String(x.name || ''), last: x.last_used ? String(x.last_used) : '', after: x.if_deleted ? CL_IFDEL[x.if_deleted] || CL_IFDEL.unknown : String(x.after || ''), advice: String(x.advice || '') }));
         O.skipped = Array.isArray(r && r.skipped) ? r.skipped : [];
         O.trash = r && r.trash ? r.trash : null;
         O.winUnmeasured = !!(r && r.windows_rules_measured === false);
@@ -2412,13 +2412,16 @@
   // 打「紅色刪除」與風險內容在 aibd 自己的原生確認窗，跟指紋同一張票;網頁不放打字框(同帳號 AI 打得出來)。頁面只給風險摘要 + 「送出紅級」
   const clRedOn = () => hasAct('clean_apply_red') === true;
   const clRedPicked = (O) => (O.items || []).filter((it) => it && it.level === 4 && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done);
+  const CL_RED_MAX = 5; // aibd 一張票最多 5 項(超過拒 too_many_red);一批一張原生確認窗，剩下的留著勾、再按一次
+  const clRedBatch = (O) => clRedPicked(O).slice(0, CL_RED_MAX);
   function clRedHtml(O) {
-    const R = O.red, L = clRedPicked(O), tot = L.reduce((a, it) => a + (Number(it.bytes) || 0), 0);
+    const R = O.red, all = clRedPicked(O), L = all.slice(0, CL_RED_MAX), tot = L.reduce((a, it) => a + (Number(it.bytes) || 0), 0);
     let h = `<div class="clrisk"><div class="cllvh cllv4"><span class="bar2" aria-hidden="true"></span><span class="ic" aria-hidden="true">■</span> 紅色刪除 · 個人資料 ${L.length} 項<small>${clSize(tot)}</small></div>`;
     for (const it of L) {
       const dd = [['路徑', it.path], ['會失去', it.after || '這裡面的檔案'], ['能否救回', '先搬進 AIB 垃圾桶，7 天內可救回;要立刻空出空間得再按「立刻清空垃圾桶」,清空後就救不回'], ['建議先做', it.advice || '先確認裡面沒有你還要的東西']];
       h += `<div class="clri"><div class="clrin"><b>${esc(clNm(it))}</b><span>${clSize(it.bytes)}</span></div><dl>${dd.map(([k, v]) => `<dt>${k}</dt><dd>${esc(String(v))}</dd>`).join('')}</dl></div>`;
     }
+    if (all.length > L.length) h += `<div class="thm">一次最多 ${CL_RED_MAX} 項：這次先送上面 ${L.length} 項，另外 ${all.length - L.length} 項留著勾，下一批再送</div>`;
     h += `<div class="thm cllv4">${(typeof fpSay === 'function' ? fpSay : (t) => t)('按「送出紅級」後,AIB 會跳出自己的確認窗：再列一次風險、要你親手打「紅色刪除」,再按指紋才會搬')}</div>`;
     if (R.err) h += `<div class="thm bad">${esc(R.err)}</div>`;
     if (R.msg) h += `<div class="thm">${esc(R.msg)}</div>`;
@@ -2426,7 +2429,7 @@
   }
   async function clRedGo() {
     const O = S.opt, R = O && O.red; if (!R || R.busy || !clRedOn()) return;
-    const L = clRedPicked(O); if (!L.length) return;
+    const L = clRedBatch(O); if (!L.length) return;
     R.busy = true; R.err = ''; R.msg = ''; render();
     try {
       const res = await fingerAct('clean_apply_red', { ids: L.map((it) => String(it.id)) }, () => { if (S.opt === O && O.red === R) { R.msg = FP_SEE; render(); } });
@@ -2436,7 +2439,8 @@
       for (const it of L) delete O.picks[String(it.id)];
       if (res && res.trash) O.trash = res.trash;
       O.red = null;
-      O.msg = `已把 ${mv.length} 項個人資料搬進垃圾桶（${optSize((res && res.moved_bytes) || 0)}），7 天內可救回` + (sk.length ? `；略過 ${sk.length} 項` : '');
+      const left = clRedPicked(O).length;
+      O.msg = `已把 ${mv.length} 項個人資料搬進垃圾桶（${optSize((res && res.moved_bytes) || 0)}），7 天內可救回` + (sk.length ? `；略過 ${sk.length} 項` : '') + (left ? `；還有 ${left} 項個人資料勾著，再按「紅色刪除」送下一批` : '');
       if (typeof loadHost === 'function') loadHost();
     } catch (e) { if (S.opt === O && O.red === R) { R.busy = false; R.err = optErr(e); } }
     render();
@@ -9335,7 +9339,7 @@
     const clR = x.closest('[data-clrng]'); if (clR && S.opt) { S.opt.log = clNew(clR.dataset.clrng); return clLoad(); }
     const clC = x.closest('[data-clci]'); if (clC && S.opt) { const m = S.opt.ciOpen || (S.opt.ciOpen = {}), k = clC.dataset.clci; if (S.opt.ciAll) { S.opt.ciAll = false; for (const it of S.opt.items || []) m[String(it.id)] = true; } m[k] = !m[k]; return render(); }
     if (x.closest('[data-clall]') && S.opt) { S.opt.ciAll = !S.opt.ciAll; if (!S.opt.ciAll) S.opt.ciOpen = {}; return render(); }
-    if (x.closest('[data-clredopen]') && S.opt && clRedOn() && clRedPicked(S.opt).length) { S.opt.red = { typed: '', busy: false, err: '', msg: '' }; return render(); }
+    if (x.closest('[data-clredopen]') && S.opt && clRedOn() && clRedPicked(S.opt).length) { S.opt.red = { busy: false, err: '', msg: '' }; return render(); }
     if (x.closest('[data-clredback]') && S.opt && S.opt.red && !S.opt.red.busy) { S.opt.red = null; return render(); }
     if (x.closest('[data-clredgo]')) return clRedGo();
     const clV = x.closest('[data-clreveal]'); if (clV) return clReveal(clV.dataset.clreveal);
