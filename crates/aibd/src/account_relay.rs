@@ -1854,7 +1854,7 @@ pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
         resource: format!(
             "刪除 {provider} 帳號「{}」(…{},登入一起刪,救不回來)",
             a.label,
-            tail(a)
+            tail(&a)
         ),
         params: serde_json::to_vec(&json!({"provider": provider, "id": id})).unwrap_or_default(),
         by,
