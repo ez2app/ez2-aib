@@ -1379,6 +1379,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(H.includes("|| !A.plan || tpGrey ? 'disabled' : ''") && H.includes('${!tpGrey && pv ? `${modelLine(A, pv)}<div class="apn">'), 'reason: brand_tab_grey_no_send');
       ok(H.includes("last = localStorage.getItem('ws.lastProvider') || '';") && ws.includes("localStorage.setItem('ws.lastProvider', pv.key);"), 'reason: brand_tab_last_used');
       ok(/\.adlg \.aptabs button\{font:inherit;flex:1 1 auto;min-height:44px;/.test(read('apps/web/dist/ws.css')), 'reason: brand_tab_44px');
+      ok(read('apps/web/dist/ws.css').includes('.adlg .aptabs button.off:not(.on){opacity:.5;font-weight:400}.adlg .aptabs button.off::before{content:"⊘ ";'), 'reason: brand_tab_grey_marked');
       // Andy 21:03「把預設模型也放到對應的 tab 中」(ebab8 21:04):預設模型列、說明、用量、登入只在自己的分頁;跨品牌那句在分頁列下一次
       const mlN = H.split('modelLine(A, pv)').length - 1, tb = H.slice(H.indexOf('    const tpBody = '), H.indexOf('\n', H.indexOf('    const tpBody = ')));
       ok(mlN === 1 && tb.includes('${!tpGrey && pv ? `${modelLine(A, pv)}<div class="apn">${esc(BRAND_WHAT[pv.key]') && tb.includes('${apPvUse(pv)}'), 'reason: brand_tab_default_model_in_own_tab');

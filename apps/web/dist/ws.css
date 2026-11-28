@@ -2092,3 +2092,5 @@ label.rvr{cursor:pointer}
 .adlg .aptabs button:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}
 .adlg .aptp{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--gold);border-radius:12px;background:var(--bg)}
 .adlg .aptp .anfo{color:var(--mute)}.adlg .aptp .anfo+.anlc .k,.adlg .aptp .anfo+.anlc button{font-size:12px;min-height:44px;opacity:.85}
+/* ebab8 21:09:灰品牌沒選時要一眼看得出不能選 */
+.adlg .aptabs button.off:not(.on){opacity:.5;font-weight:400}.adlg .aptabs button.off::before{content:"⊘ ";font-size:.9em}
