@@ -675,15 +675,34 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let (mark, mark2) = (d.path().join("m"), d.path().join("m2"));
         let mk = mark.clone();
+        // a bounded wait: a mark that never comes is a red test, not a hung one (90856 hl4)
         let stopper = std::thread::spawn(move || {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
             while !mk.exists() {
+                if std::time::Instant::now() > until {
+                    return 0;
+                }
                 std::thread::yield_now();
             }
             stop_host("h_s")
         });
         let t1 = std::time::Instant::now();
-        let cmd = format!("/usr/bin/touch {}; /bin/sleep 30", mark.display());
-        let o = run(sh, &["-c".into(), cmd], 30, reg.stop());
+        // the path goes as its own argument ($1), never into the script: a test folder with a
+        // blank (Application Support) stays one word (90856 hl4)
+        let touch = |script: &str, p: &std::path::Path| -> Vec<String> {
+            vec![
+                "-c".into(),
+                script.into(),
+                "sh".into(),
+                p.display().to_string(),
+            ]
+        };
+        let o = run(
+            sh,
+            &touch("/usr/bin/touch \"$1\"; /bin/sleep 30", &mark),
+            30,
+            reg.stop(),
+        );
         assert_eq!(stopper.join().unwrap(), 1);
         assert!(
             t1.elapsed().as_secs() < 10,
@@ -708,8 +727,7 @@ mod tests {
         let pre = Registered::try_new("seat_p").unwrap();
         pre.set_host("h_p");
         assert_eq!(stop_host("h_p"), 1);
-        let cmd2 = format!("/usr/bin/touch {}", mark2.display());
-        let o = run(sh, &["-c".into(), cmd2], 30, pre.stop());
+        let o = run(sh, &touch("/usr/bin/touch \"$1\"", &mark2), 30, pre.stop());
         assert!(!o.started && !mark2.exists(), "reason: started_after_stop");
         assert_eq!(o.stopped, Some("taken_back"));
     }
