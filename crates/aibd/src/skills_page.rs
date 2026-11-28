@@ -292,7 +292,14 @@ pub fn is_invisible(c: char) -> bool {
         | '\u{202A}'..='\u{202E}'
         | '\u{2060}'..='\u{2064}'
         | '\u{2066}'..='\u{2069}'
-        | '\u{FEFF}')
+        | '\u{FEFF}'
+        // f163c REVIEW-itemcard N1: the Arabic letter mark, the Mongolian vowel separator, the
+        // soft hyphen, the line and paragraph separators
+        | '\u{061C}'
+        | '\u{180E}'
+        | '\u{00AD}'
+        | '\u{2028}'
+        | '\u{2029}')
 }
 
 /// How many such characters `n` has (a BOM at the very start is not counted).
@@ -849,6 +856,10 @@ pub enum Done {
         say: &'static str,
         name: String,
         sha8: String,
+        /// For a revert, the version it goes from and to; for deleting a version, that one
+        /// (`from_v`): the window's and card's words come from aibd (f163c REVIEW L3).
+        from_v: Option<u64>,
+        to_v: Option<u64>,
     },
     Saved {
         name: String,
@@ -969,6 +980,8 @@ pub fn save(
     }
     Ok(Done::Asked {
         asked,
+        from_v: None,
+        to_v: None,
         what: if created {
             "新增技能"
         } else {
@@ -1028,6 +1041,8 @@ pub fn toggle(
     let Some(ticket) = body["ticket"].as_str() else {
         return Ok(Done::Asked {
             asked: ask(&a),
+            from_v: None,
+            to_v: None,
             what: if on { "啟用技能" } else { "關閉技能" },
             say: if on {
                 "Claude 會照這份指令做"
@@ -1125,6 +1140,8 @@ pub fn delete(
     let Some(ticket) = body["ticket"].as_str() else {
         return Ok(Done::Asked {
             asked: ask(&a),
+            from_v: None,
+            to_v: None,
             what: "刪除技能",
             say: "搬到垃圾桶、拿掉 Claude 的連結",
             name: name.to_owned(),
@@ -1239,12 +1256,14 @@ pub fn versions(r: &Roots, body: &Value) -> Result<Value, Fail> {
                 "v": x.v, "author_version": x.author_version, "at": x.at, "source": source,
                 "hash8": sha8(&x.sha256), "add": x.add, "del": x.del, "bytes": x.bytes,
                 "current": i.current == Some(x.v), "confirmed": i.confirmed == Some(x.v),
+                "last_confirmed": i.confirmed == Some(x.v),
             })
         })
         .collect();
     Ok(
+        // what the next save or revert drops (both are confirmed: only the new one is kept back)
         json!({"name": name, "max": sv::MAX_VERSIONS, "current": i.current,
-        "external": external, "versions": list}),
+        "external": external, "drop_next": sv::drop_next(&i, true), "versions": list}),
     )
 }
 
@@ -1352,6 +1371,8 @@ pub fn revert(
     }
     Ok(Done::Asked {
         asked,
+        from_v: Some(from),
+        to_v: Some(v),
         what: "回退技能",
         say: "所有 AI 都會照這份指令做",
         name: name.to_owned(),
@@ -1388,6 +1409,8 @@ pub fn version_delete(
     let Some(ticket) = body["ticket"].as_str() else {
         return Ok(Done::Asked {
             asked: ask(&a),
+            from_v: Some(v),
+            to_v: None,
             what: "刪除技能版本",
             say: "這一版刪了不能救回",
             name: name.to_owned(),
@@ -1506,6 +1529,31 @@ pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Resp
     }
 }
 
+/// The 202 of an ask: the page's card rows (ws.js fingerAct: [{k, v, up}]; f163c N2), a
+/// version's numbers and the text's 8 from aibd, not from the page's own list (f163c
+/// REVIEW-itemcard L3).
+fn asked_json(
+    t: &str,
+    what: &str,
+    say: &str,
+    name: &str,
+    sha8: &str,
+    from_v: Option<u64>,
+    to_v: Option<u64>,
+) -> Value {
+    let mut shown = vec![json!({"k": "技能", "v": name})];
+    match (from_v, to_v) {
+        (Some(f), Some(t)) => shown.push(json!({"k": "版本", "v": format!("v{f} → v{t}")})),
+        (Some(f), None) => shown.push(json!({"k": "版本", "v": format!("v{f}")})),
+        _ => {}
+    }
+    shown.push(json!({"k": "內文", "v": sha8, "up": true}));
+    shown.push(json!({"k": "", "v": say}));
+    json!({"done": false, "ticket": t, "reason": "owner_check_pending",
+        "name": name, "sha8": sha8, "hash8": sha8, "words": what,
+        "from_v": from_v, "to_v": to_v, "v": to_v.or(from_v), "shown": shown})
+}
+
 async fn answer(st: &AppState, d: Done, by: &str) -> Response {
     let (kind, v) = match d {
         Done::Asked {
@@ -1514,17 +1562,13 @@ async fn answer(st: &AppState, d: Done, by: &str) -> Response {
             say,
             name,
             sha8,
+            from_v,
+            to_v,
         } => {
             return match asked {
                 Asked::Ticket(t) => (
                     StatusCode::ACCEPTED,
-                    Json(
-                        json!({"done": false, "ticket": t, "reason": "owner_check_pending",
-                        "name": name, "sha8": sha8, "words": what,
-                        // the page's card rows (ws.js fingerAct: [{k, v, up}]; f163c N2)
-                        "shown": [{"k": "技能", "v": name}, {"k": "內文", "v": sha8, "up": true},
-                            {"k": "", "v": say}]}),
-                    ),
+                    Json(asked_json(&t, what, say, &name, &sha8, from_v, to_v)),
                 )
                     .into_response(),
                 Asked::Unavailable(why) => {
@@ -2291,6 +2335,11 @@ mod tests {
             '\u{202E}',
             '\u{2066}',
             '\u{FEFF}',
+            '\u{061C}',
+            '\u{180E}',
+            '\u{00AD}',
+            '\u{2028}',
+            '\u{2029}',
         ] {
             let t = format!("---\nname: a\ndescription: d\n---\n\nrun{c} this\n");
             assert_eq!(
@@ -2666,5 +2715,73 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(d, Done::Asked { .. }), "{d:?}");
+    }
+
+    /// f163c REVIEW-itemcard L3: the 202 of a revert and of deleting a version carries the
+    /// version numbers and the text's 8 from aibd; fc7f9 r1: the list says what the next one drops.
+    #[test]
+    fn a_version_ask_says_its_numbers_and_the_list_what_goes_next() {
+        let a = text("s", "first");
+        let (_h, r) = home_with(&[("s", &a)]);
+        saved(&r, "s", &text("s", "second"), Some(sha(a.as_bytes())));
+        let seen = Mutex::new(Vec::new());
+        let d = revert(
+            &r,
+            &json!({"name": "s", "v": 1}),
+            BY,
+            asker(&seen),
+            |_, _| unreachable!(),
+        )
+        .unwrap();
+        let Done::Asked {
+            what,
+            say,
+            name,
+            sha8,
+            from_v,
+            to_v,
+            asked: Asked::Ticket(t),
+        } = d
+        else {
+            panic!("reason: not_asked")
+        };
+        assert_eq!((from_v, to_v), (Some(2), Some(1)));
+        let j = asked_json(&t, what, say, &name, &sha8, from_v, to_v);
+        assert_eq!(
+            (j["from_v"].as_u64(), j["to_v"].as_u64(), j["v"].as_u64()),
+            (Some(2), Some(1), Some(1))
+        );
+        assert_eq!(j["hash8"], sha(a.as_bytes())[..8]);
+        assert_eq!(j["shown"][1], json!({"k": "版本", "v": "v2 → v1"}));
+        let seen2 = Mutex::new(Vec::new());
+        let d = version_delete(
+            &r,
+            &json!({"name": "s", "v": 1}),
+            BY,
+            asker(&seen2),
+            |_, _| unreachable!(),
+        )
+        .unwrap();
+        let Done::Asked { from_v, to_v, .. } = d else {
+            panic!("reason: not_asked")
+        };
+        assert_eq!((from_v, to_v), (Some(1), None));
+        assert_eq!(
+            versions_of(&r, "s")["drop_next"],
+            Value::Null,
+            "reason: room_left_but_drop_named"
+        );
+        for k in 3..=10 {
+            let cur = read(&r, &json!({"name": "s"})).unwrap()["sha256"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            saved(&r, "s", &text("s", &format!("number {k}")), Some(cur));
+        }
+        let v = versions_of(&r, "s");
+        assert_eq!(v["versions"].as_array().map(Vec::len), Some(10));
+        // ten now: the next save drops the oldest, v1 (the found one)
+        assert_eq!(v["drop_next"], 1);
+        assert_eq!(v["versions"][0]["last_confirmed"], true);
     }
 }

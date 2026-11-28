@@ -246,6 +246,17 @@ pub fn room_for(root: &Path, name: &str, bytes: usize) -> Result<(), &'static st
     Ok(())
 }
 
+/// The version one more would drop (L6: never the new current one, nor the last confirmed
+/// one); `None` while there is room. `confirmed_new` = the new one is confirmed (it then becomes
+/// the last confirmed, and nothing older is kept back).
+pub fn drop_next(i: &Index, confirmed_new: bool) -> Option<u64> {
+    if i.versions.len() < MAX_VERSIONS {
+        return None;
+    }
+    let keep = if confirmed_new { None } else { i.confirmed };
+    i.versions.iter().map(|x| x.v).find(|v| Some(*v) != keep)
+}
+
 /// Adds a version and makes it the current one: its number, and the number dropped to keep
 /// [`MAX_VERSIONS`] (L6: never the current or the last confirmed one).
 pub fn add(root: &Path, name: &str, n: &New) -> Result<(u64, Option<u64>), &'static str> {
@@ -361,6 +372,10 @@ mod tests {
             add(&root, "s", &new(&[b'x', k], false)).unwrap();
         }
         assert_eq!(count(&root, "s"), 10);
+        let i = load(&root, "s").unwrap();
+        // what one more would drop, said before it is added
+        assert_eq!(drop_next(&i, false), Some(2));
+        assert_eq!(drop_next(&i, true), Some(1));
         let (v, dropped) = add(&root, "s", &new(b"eleven", false)).unwrap();
         assert_eq!(v, 11);
         // v1 is the last confirmed: v2 goes instead

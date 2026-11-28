@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# IC1–IC8, SV1–SV8, E1–E4 統一資訊卡片 1+2 + Skill 版本歷史 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
+# IC1–IC8, SV1–SV8, E1–E6 統一資訊卡片 1+2 + Skill 版本歷史 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
 # GS1–GS3): a SKILL.md front matter takes only name / description / license / metadata, a pasted text
 # too, a refused skill is not turned on and the list says why; the card's words are shown text and fall
 # back user → en → the thing's own; hidden characters (M6) and a description over 1024 (GS37) are refused;
@@ -59,4 +59,8 @@ pf '    let chosen: Vec<&Proc> = chosen.into_iter().filter(|p| !p.lowered).colle
 oo() { python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs "$1" "$2" --expect-fail "owner_ok::tests::$3" \
         -- cargo test -p aibd --locked --lib "owner_ok::tests::$3" || fail=1; }
 oo '    (crate::skills_page::OP_SAVE, Idle::Checked),' '    // knife: skill.save left out' every_wired_operation_says_whether_it_can_ask_for_nothing
+# E5 (f163c REVIEW-itemcard L3) the 202 does not say the version a revert goes from
+sk '        "from_v": from_v, "to_v": to_v, "v": to_v.or(from_v), "shown": shown})' '        "from_v": Value::Null, "to_v": to_v, "v": to_v.or(from_v), "shown": shown})' a_version_ask_says_its_numbers_and_the_list_what_goes_next
+# E6 (fc7f9 r1 drop_next) the newest is named as the one dropped next
+sv '    i.versions.iter().map(|x| x.v).find(|v| Some(*v) != keep)' '    i.versions.iter().map(|x| x.v).rev().find(|v| Some(*v) != keep)' the_oldest_goes_but_never_the_last_confirmed_and_numbers_only_go_up
 exit "$fail"
