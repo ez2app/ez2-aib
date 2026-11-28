@@ -89,7 +89,8 @@ pub fn candidates(trusted: &[TrustedHost], own: &[IpAddr], managed: &[&str]) -> 
             v
         })
         .collect();
-    serde_json::json!({ "items": items })
+    // the page reads `hosts` (ws.js hsCandLoad, IFACE-host-handoff-c2f0b-1128)
+    serde_json::json!({ "hosts": items })
 }
 
 /// `managed_host_add {from:"trusted", name}`: the trusted row it names, or why not.
@@ -146,6 +147,59 @@ pub fn partner_key_perms_ok(path: &Path) -> bool {
     {
         false
     }
+}
+
+/// The partner key's `.pub` line as the system's ssh-keygen writes it for this key:
+/// `ssh-ed25519 <base64> aib-partner`.
+fn partner_public_ok(line: &str) -> bool {
+    let mut w = line.trim_end().split(' ');
+    let (kind, blob, comment, more) = (w.next(), w.next(), w.next(), w.next());
+    kind == Some("ssh-ed25519")
+        && blob.is_some_and(|b| (40..=120).contains(&b.len()) && valid_b64_key(b))
+        && comment == Some(PARTNER_TAG)
+        && more.is_none()
+}
+
+/// B3 slice 1 (3e53b Q3, PRE-READ-host-b2b4-3e53b-1128): the partner key's public line, the
+/// pair made once by the system's ssh-keygen (absolute path, argv fixed, no passphrase: aibd
+/// uses it unattended). It is made only when neither file is there (a `.pub` left alone is
+/// `partner_key_half`, never overwritten); after that only a plain owner-only file is used
+/// (`key_unsafe`), and only a `.pub` of this key's shape is read (`bad_public_key`).
+pub fn ensure_partner_key(data: &Path, keygen: &Path) -> Result<String, &'static str> {
+    let key = partner_key_path(data);
+    let public = key.with_file_name(format!("{PARTNER_KEY_FILE}.pub"));
+    if std::fs::symlink_metadata(&key).is_err() {
+        if std::fs::symlink_metadata(&public).is_ok() {
+            return Err("partner_key_half");
+        }
+        let dir = key.parent().ok_or("keygen_failed")?;
+        std::fs::create_dir_all(dir).map_err(|_| "keygen_failed")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        }
+        let made = std::process::Command::new(keygen)
+            .args(["-q", "-t", "ed25519", "-N", "", "-C", PARTNER_TAG, "-f"])
+            .arg(&key)
+            .env_clear()
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !made {
+            return Err("keygen_failed");
+        }
+    }
+    if !partner_key_perms_ok(&key) {
+        return Err("key_unsafe");
+    }
+    let line = std::fs::read_to_string(&public).map_err(|_| "bad_public_key")?;
+    if !partner_public_ok(&line) {
+        return Err("bad_public_key");
+    }
+    Ok(line.trim_end().to_owned())
 }
 
 fn valid_b64_key(b64: &str) -> bool {
@@ -362,11 +416,77 @@ mod tests {
         ]
     }
 
+    /// B3 slice 1 (3e53b Q3): the partner pair is made once by the keygen it is given, with
+    /// aib-partner as its comment; an open key, a stray `.pub` or a failed keygen is refused.
+    #[cfg(unix)]
+    #[test]
+    fn the_partner_key_is_made_once_and_only_a_private_file_is_used() {
+        use std::os::unix::fs::PermissionsExt;
+        const PUB: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPartnerPartnerPartnerPartnerPartnerAB aib-partner";
+        let d = tempfile::tempdir().unwrap();
+        let tools = tempfile::tempdir().unwrap();
+        let keygen = tools.path().join("keygen");
+        std::fs::write(
+            &keygen,
+            format!("#!/bin/sh\nfor f; do :; done\numask 077\necho PRIVATE > \"$f\"\necho '{PUB}' > \"$f.pub\"\necho \"$*\" >> \"$f.count\"\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&keygen, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(ensure_partner_key(d.path(), &keygen).unwrap(), PUB);
+        assert_eq!(ensure_partner_key(d.path(), &keygen).unwrap(), PUB);
+        let key = partner_key_path(d.path());
+        let count =
+            std::fs::read_to_string(key.with_file_name(format!("{PARTNER_KEY_FILE}.count")))
+                .unwrap();
+        assert_eq!(count.lines().count(), 1, "reason: partner_key_made_twice");
+        assert!(
+            count.contains("-C aib-partner"),
+            "reason: partner_comment {count}"
+        );
+        // readable by others: not used
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(
+            ensure_partner_key(d.path(), &keygen),
+            Err("key_unsafe"),
+            "reason: open_partner_key_used"
+        );
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+        // a .pub of another key (the delegate's comment)
+        std::fs::write(
+            key.with_file_name(format!("{PARTNER_KEY_FILE}.pub")),
+            PUB.replace("aib-partner", "aibd-delegate"),
+        )
+        .unwrap();
+        assert_eq!(
+            ensure_partner_key(d.path(), &keygen),
+            Err("bad_public_key"),
+            "reason: other_pub_read"
+        );
+        // a .pub left without its key is never overwritten
+        let d2 = tempfile::tempdir().unwrap();
+        let k2 = partner_key_path(d2.path());
+        std::fs::create_dir_all(k2.parent().unwrap()).unwrap();
+        std::fs::write(k2.with_file_name(format!("{PARTNER_KEY_FILE}.pub")), "x\n").unwrap();
+        assert_eq!(
+            ensure_partner_key(d2.path(), &keygen),
+            Err("partner_key_half"),
+            "reason: half_pair_overwritten"
+        );
+        assert!(!k2.exists());
+        // a keygen that fails makes no key
+        let d3 = tempfile::tempdir().unwrap();
+        assert_eq!(
+            ensure_partner_key(d3.path(), Path::new("/usr/bin/false")),
+            Err("keygen_failed")
+        );
+        assert!(!partner_key_path(d3.path()).exists());
+    }
+
     #[test]
     fn candidates_say_name_os_and_why_not_never_where() {
         let own: Vec<IpAddr> = vec!["192.168.1.9".parse().unwrap()];
         let v = candidates(&list(), &own, &["andymini"]);
-        let items = v["items"].as_array().unwrap();
+        let items = v["hosts"].as_array().unwrap();
         assert_eq!(items.len(), 5);
         assert_eq!(items[0]["name"], "andymini");
         assert_eq!(items[0]["already"], true);
