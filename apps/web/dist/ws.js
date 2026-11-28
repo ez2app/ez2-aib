@@ -1528,7 +1528,7 @@
     if (icStr(M.en)) return { text: icStr(M.en), how: '' };
     return { text: key === 'title' ? icStr(C.name) : '', how: '' };
   }
-  const IC_ICONS = { chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', broom: 'M19 3l-7 7M9 10l5 5M4 21c1-4 2-8 5-11l5 5c-3 3-7 4-10 6z', thermo: 'M10 14V4a2 2 0 0 1 4 0v10a4 4 0 1 1-4 0z', key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4', book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5', code: 'M16 18l6-6-6-6M8 6l-6 6 6 6', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20', brush: 'M9 15a3 3 0 0 0-3 3c0 1.5-1 2-2 2 1 1 2.5 1.5 4 1.5a3.5 3.5 0 0 0 3.5-3.5 3 3 0 0 0-2.5-3zM14 13l7-7a2 2 0 0 0-3-3l-7 7', shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', bolt: 'M13 2L3 14h9l-1 8 10-12h-9l1-8z', puzzle: 'M10 3h4v2a2 2 0 1 0 4 0V3h3v7h-2a2 2 0 1 0 0 4h2v7h-7v-2a2 2 0 1 0-4 0v2H3v-7h2a2 2 0 1 0 0-4H3V3z', image: 'M3 3h18v18H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21', mail: 'M4 4h16v16H4zM4 6l8 7 8-7', calendar: 'M3 4h18v18H3zM16 2v4M8 2v4M3 10h18', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.35-4.35', cloud: 'M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z', database: 'M12 2c5 0 9 1.3 9 3s-4 3-9 3-9-1.3-9-3 4-3 9-3zM21 12c0 1.7-4 3-9 3s-9-1.3-9-3M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5', lock: 'M5 11h14v11H5zM7 11V7a5 5 0 0 1 10 0v4', gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1', chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', doc: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8', rocket: 'M12 2c3 2.5 4.5 6 4.5 10L15 16H9l-1.5-4C7.5 8 9 4.5 12 2zM9 16l-3 3.5h3.5M15 16l3 3.5h-3.5M12 16v5M12 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z', star: 'M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z', map: 'M1 6v16l7-4 8 4 7-4V2l-7 4-8-4zM8 2v16M16 6v16' };
+  const IC_ICONS = { chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', broom: 'M19 3l-7 7M9 10l5 5M4 21c1-4 2-8 5-11l5 5c-3 3-7 4-10 6z', thermo: 'M10 14V4a2 2 0 0 1 4 0v10a4 4 0 1 1-4 0z', key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4', book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5', code: 'M16 18l6-6-6-6M8 6l-6 6 6 6', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20', brush: 'M9 15a3 3 0 0 0-3 3c0 1.5-1 2-2 2 1 1 2.5 1.5 4 1.5a3.5 3.5 0 0 0 3.5-3.5 3 3 0 0 0-2.5-3zM14 13l7-7a2 2 0 0 0-3-3l-7 7', shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', bolt: 'M13 2L3 14h9l-1 8 10-12h-9l1-8z', folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', terminal: 'M4 17l6-6-6-6M12 19h8', chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.35-4.35', image: 'M3 3h18v18H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21', music: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2', calendar: 'M3 4h18v18H3zM16 2v4M8 2v4M3 10h18', mail: 'M4 4h16v16H4zM4 6l8 7 8-7', cloud: 'M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z', lock: 'M5 11h14v11H5zM7 11V7a5 5 0 0 1 10 0v4', gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1', star: 'M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z', puzzle: 'M10 3h4v2a2 2 0 1 0 4 0V3h3v7h-2a2 2 0 1 0 0 4h2v7h-7v-2a2 2 0 1 0-4 0v2H3v-7h2a2 2 0 1 0 0-4H3V3z' }; // 名單同後端 aib_plugin::card::ICONS(c2f0b 13f20abdfc),要增刪兩邊同一顆頭改
   // Andy 11-28 09:2x(定稿 §十一):card.icon = 內建圖示名稱(白名單 24 個,我們自己畫的 inline SVG,currentColor);不收作者給的 SVG / 圖檔。沒寫或不在名單 ⇒ 字首方塊,底色依種類
   const IC_KIND = { plugin: '外掛', theme: '佈景', skill: 'Skill' };
   function icIcon(card, kind, name, big) {
@@ -1737,7 +1737,7 @@
   const AR_ERR = { in_use: '有席正在用這組帳號,先收掉那一席再刪', first: '第 1 組是這台原本的登入,不能從這裡刪', order_changed: '帳號剛有變動,順序重新讀過了,再排一次', bad_key: 'API Key 格式不對(前綴或長度)', keychain: '系統鑰匙圈寫不進去,沒有加',
     no_account: '沒有這組帳號(可能剛被刪掉)', plugin_off: '「多帳號接力」外掛關著,先到「外掛」打開', page_only: '只有這台 AIB 的內建頁能改帳號', guard_mismatch: '這組帳號的守門設定跟主設定不同,為了安全不開', not_supported: '這家還不能用 API Key(AIB 量不到金鑰會不會漏給 AI),請用 OAuth 登入',
     too_many: '每家最多 8 組帳號', ticket: '這次驗證過期或用過了,再按一次', key_expired: '等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加', bad_acct_add: '送出的內容不對,關掉重新加一次', bad_acct_order: '送出的順序不對,重新讀過再排',
-    key_format: 'API Key 格式不對(Claude 要 sk-ant- 開頭,長度 20–300)', key_store: '系統鑰匙圈存不進去,沒有加(帳號夾也一併刪了)', key_login_timeout: 'Codex 登入 API Key 60 秒沒結束,沒有加', bad_acct_remove: '這組帳號的代號不對,重新讀過再刪', provider_not_supported: '這家還不能加第 2 組帳號', key_helper: '這一組 API Key 帳號的席開不了' }; // 6770f IFACE r3 / r4 // 6770f IFACE-account-relay r1 另加的三個
+    key_format: 'API Key 格式不對(Claude 要 sk-ant- 開頭,長度 20–300)', key_store: '系統鑰匙圈存不進去,沒有加(帳號夾也一併刪了)', key_login_timeout: 'Codex 登入 API Key 60 秒沒結束,沒有加', bad_acct_remove: '這組帳號的代號不對,重新讀過再刪', provider_not_supported: '這家還不能加第 2 組帳號', key_helper: '這一組 API Key 帳號的席開不了', bad_acct_label: '名稱不能用(1–40 字,不能有控制字元或方向字元)', acct: '沒有這組帳號(可能剛被刪掉)' }; // 6770f IFACE r3 / r4 // 6770f IFACE-account-relay r1 另加的三個
   const arErr = (e) => { const rc = e && ((e.body && e.body.reason) || e.reason || e.code); return AR_ERR[rc] || errText(e); };
   const arHas = (t) => typeof hasAct === 'function' && hasAct(t) === true; // 測試把 AI 登入卡單獨切出來跑時沒有 hasAct = 當舊 aibd
   async function arLoad(force) {
@@ -1765,6 +1765,7 @@
   const arHm = (sec) => { const d = new Date(sec * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   // ebab8 09:13 派工(Andy 09:1x「保留外框、只去重複」):用量條與重綁只在上面那組(使用中);框內每組一行 順序 · 名稱 · 方式 · 狀態 · 瀏覽器 · ⋯;說明收進 ⓘ
   // Andy 09:1x「每一個子帳號也應該要能選定自己獨立的瀏覽器」:每組存自己的瀏覽器(頁面 localStorage + 6770f acct_browser),重綁 / 加帳號開網址用這組的
+  const arOn = (pv) => !!(arHas('acct_list') && S.ar && S.ar.d && S.ar.d.plugin_on && arAccts(pv).L.length); // 這家有帳號接力的清單
   function arInUse(pv) { const P = arAccts(pv).P, L = P ? P.accounts.filter((a) => a && typeof a.id === 'string') : []; return L.find((a) => a.state === 'ok') || null; }
   function arReset(a, nowS) { const t = (Array.isArray(a.usage) ? a.usage : []).filter((x) => x && typeof x.used_pct === 'number' && x.used_pct >= 100 && Number(x.resets_at) > nowS).map((x) => Number(x.resets_at)); return t.length ? Math.max(...t) : 0; }
   function arState(a, inUse, nowS) {
@@ -1818,7 +1819,7 @@
     const save = changed ? `<div class="arord"><button type="button" class="k g" data-arordsave="${esc(pv)}"${busy}>存順序(要本人驗證)</button><button type="button" class="k" data-arordundo="${esc(pv)}"${busy}>還原</button></div>` : '';
     const msg = A.msg[pv] ? `<div class="apin skmsg">${esc(A.msg[pv])}</div>` : '';
     const add = arHas('acct_add') && (!P || P.supported !== false) ? `<button type="button" class="k g" data-aradd="${esc(pv)}"${busy}>+ 加帳號</button>` : '';
-    const info = A.info === pv ? `<div class="arinfo">第 1 組到上限,新開的席改用下一組(已開的席不換)。${canMove ? '拖曳左邊把手或 ⋯ 裡的往前 / 往後改順序,改完按「存順序」。' : ''}每組可以選重綁時用哪個瀏覽器開。請確認 ${esc(nm)} 的服務條款是否允許多帳號;AIB 不替你判斷。</div>` : '';
+    const info = A.info === pv ? `<div class="arinfo">第 1 組到上限,新開的席改用下一組(已開的席不換)。${canMove ? '拖曳左邊的點,或用 ⋯ 裡的往前 / 往後改順序,改完按「存順序」。' : ''}每組可以選重綁時用哪個瀏覽器開。請確認 ${esc(nm)} 的服務條款是否允許多帳號;AIB 不替你判斷。</div>` : '';
     return `<div class="arbox"><div class="arh"><b>帳號接力</b><button type="button" class="arib" data-arinfo="${esc(pv)}" aria-label="帳號接力說明" aria-expanded="${A.info === pv ? 'true' : 'false'}">ⓘ</button><span class="arsp"></span>${add}</div>${info}${full}${rows}${save}${lr}${msg}</div>`;
   }
   function arDlg(pv) {
@@ -1875,7 +1876,7 @@
     if (!label) { S.ar.msg[pv] = '名稱要寫(只給你自己看)'; return render(); }
     if (label === String(a.label || '')) { S.ar.ren = ''; S.ar.msg[pv] = '名稱沒變,沒有存'; return render(); }
     S.ar.busy = true; render();
-    try { await act('acct_label', { id: a.id, label }); S.ar.ren = ''; S.ar.msg[pv] = '已改名為「' + label + '」'; }
+    try { const r = await act('acct_label', { id: a.id, label }); S.ar.ren = ''; S.ar.msg[pv] = r && r.nothing === true ? '名稱沒變,沒有存' : '已改名為「' + label + '」'; }
     catch (e) { S.ar.msg[pv] = arErr(e); }
     finally { S.ar.busy = false; arLoad(true); render(); }
   }
@@ -1904,7 +1905,7 @@
       const dot = full ? 'hr' : used.has(k) || mine.length ? 'hg' : '';
       const btn = RELOG_NAME[k] ? relogHtml(k).replace('>重新登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>') : '<button type="button" class="k apic" data-add="1" title="開席 / 檢查">開席</button>';
       const lines = fresh.length ? fresh.map((r) => acuLine(r, nowS)).join('') : `<div class="acl st"><span class="acm">${S.acu ? '還沒有用量紀錄' : '讀取中…'}</span></div>`;
-      const iu = typeof arInUse === 'function' && S.ar && S.ar.d && S.ar.d.plugin_on ? arInUse(k) : null, cur = iu ? arBrowserNow(k, iu) : rlBrowserNow(k); // ebab8 09:1x:卡頭那個 = 使用中那組的
+      const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k); // ebab8 09:45:有帳號接力時標題列只留狀態字,瀏覽器與重綁只在每組那一列
       const pick = `<select class="acsel" data-rlbrowser="${esc(k)}" title="${RELOG_NAME[k] ? '重綁時用哪個瀏覽器開 ' + esc(nm) + ' 登入頁' : esc(nm) + ' 目前用「開席」登入,這個選擇先記著,等 ' + esc(nm) + ' 能從這裡重綁時就用它(Andy 21:3x 每家都要能選)'}" aria-label="${esc(nm)} 重綁用的瀏覽器"><option value="page"${cur === 'page' ? ' selected' : ''}>這個瀏覽器</option>${L.map((b) => `<option value="${esc(b.id)}"${cur === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
       const open = S.acuOpen[k] === true;
       // Andy 21:3x「整齊一致」:收合時固定兩格 5 小時 / 每週(只看共用額度),沒有就「—」;滿了紅、過期灰
@@ -1914,7 +1915,7 @@
         const n = Math.min(10, Math.round(r.used_pct / 10));
         return `<span class="acq${old ? ' st' : r.used_pct >= 100 ? ' full' : r.used_pct >= 60 ? ' hi' : ''}" title="${old ? '過期(超過 6 小時沒量)' : ''}"><i>${w === '5h' ? '5小時' : '每週'}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`; };
       const sum = slot('5h') + slot('7d');
-      return `<div class="acc${open ? ' open' : ''}"><div class="ach"><button type="button" class="acx" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}" title="${open ? '收起' : '展開'}">${open ? '▾' : '▸'}</button><span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${pick}<span class="acbtn">${btn}</span></div>${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;
+      return `<div class="acc${open ? ' open' : ''}"><div class="ach"><button type="button" class="acx" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}" title="${open ? '收起' : '展開'}">${open ? '▾' : '▸'}</button><span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${relay ? '' : pick + `<span class="acbtn">${btn}</span>`}</div>${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;
     }).join('');
     return `<div class="acwrap">${cards}</div><div class="apin">用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入。每家右上角可選重綁時用哪個瀏覽器開</div>`;
   }
@@ -8842,7 +8843,7 @@
     { const b = x.closest('[data-arren]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.ren = b.dataset.arren; S.ar.menu = ''; } return render(); } }
     { const b = x.closest('[data-arrenok]'); if (b) { const k = arKey(b.dataset.arrenok), a = arFind(k), inp = document.querySelector('[data-arrenv]'); if (a && inp) arRename(k.pv, a, inp.value); return; } }
     if (lcClick(x)) return;
-    const rlb = x.closest('[data-relogin]'); if (rlb && !(S.relog && !S.relog.done)) { const pv = rlb.dataset.relogin, iu = S.ar && S.ar.d && S.ar.d.plugin_on && arHas('acct_list') ? arInUse(pv) : null; if (iu && !iu.first && iu.method !== 'api_key') S.relogCall = { type: 'provider_relogin', body: { provider: pv, account_id: iu.id }, label: iu.label || iu.id, browser: arBrowserNow(pv, iu) }; return relogin(pv); } // ebab8 09:13:上面那組 = 使用中那組
+    const rlb = x.closest('[data-relogin]'); if (rlb && !(S.relog && !S.relog.done)) return relogin(rlb.dataset.relogin);
     if (x.closest('[data-relogsend]')) return relogSend();
     if (x.closest('[data-relogcopy]')) return relogCopy();
     const mvb = x.closest('[data-move]'); if (mvb) { S.moveAsk = mvb.dataset.move; S.moveCode = ''; S.moveMsg = null; render(); const ci = document.querySelector('[data-movecode]'); if (ci) ci.focus(); return; }
@@ -9635,7 +9636,7 @@
   }
   fileSig().then((f) => { if (!VER.files) VER.files = f; }).catch(() => {});
   document.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('[data-reload]')) location.reload(); });
-  document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.rlbrowser) { const pv = t.dataset.rlbrowser, iu = S.ar && S.ar.d && S.ar.d.plugin_on ? arInUse(pv) : null; if (iu && arBrowserOf(pv, iu)) { arBrowserSet(pv, iu, t.value); return; } S.rlBrowser[pv] = t.value; try { localStorage.setItem('aib.ws.rlBrowser.' + pv, t.value); } catch (_) { /* 存不了:這次有效 */ } } });
+  document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.rlbrowser) { const pv = t.dataset.rlbrowser; S.rlBrowser[pv] = t.value; try { localStorage.setItem('aib.ws.rlBrowser.' + pv, t.value); } catch (_) { /* 存不了:這次有效 */ } } });
   document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.arbrowser) { const k = arKey(t.dataset.arbrowser), a = arFind(k); if (a) arBrowserSet(k.pv, a, t.value); } });
   async function verCheck() {
     if (VER.busy || S.newVer || Date.now() - VER.at < 30000) return;

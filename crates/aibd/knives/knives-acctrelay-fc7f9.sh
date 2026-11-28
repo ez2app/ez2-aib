@@ -98,20 +98,20 @@ k 'key_login_timeout: '\''Codex' 'key_login_timeoutx: '\''Codex'
 # AR43 bad_acct_remove 沒白話
 k 'bad_acct_remove: '\''這組帳號' 'bad_acct_removex: '\''這組帳號'
 # AR44 加帳號錯誤表 key_helper 沒白話
-k 'key_helper: '\''這一組 API Key 帳號的席開不了'\'' };' 'key_helperx: '\''這一組 API Key 帳號的席開不了'\'' };'
+k 'key_helper: '\''這一組 API Key 帳號的席開不了'\'',' 'key_helperx: '\''這一組 API Key 帳號的席開不了'\'','
 # AR45 開席 key_helper 沒白話
 k 'if (e.code === '\''key_helper'\'') return' 'if (e.code === '\''key_helperx'\'') return'
-# AR40 框內又畫用量條
+# AR76 框內又畫用量條
 k '<span class="arst">${esc(st.w)}</span>${relog ?' '<span class="arst">${esc(st.w)}</span>${arSlot(a, '\''5h'\'', nowS)}${relog ?'
-# AR41 動作沒收進 ⋯(常駐)
+# AR77 動作沒收進 ⋯(常駐)
 k 'const menu = A.menu === key && m.length ?' 'const menu = m.length ?'
-# AR42 ⋯ 鈕不出
+# AR78 ⋯ 鈕不出
 k '${m.length ? `<button type="button" class="k armore"' '${false ? `<button type="button" class="k armore"'
-# AR43 ⋯ 點了不開
+# AR79 ⋯ 點了不開
 k 'S.ar.menu = S.ar.menu === b.dataset.armenu ? '\'''\'' : b.dataset.armenu;' 'S.ar.menu = '\'''\'';'
-# AR44 說明常駐(沒收進 ⓘ)
+# AR80 說明常駐(沒收進 ⓘ)
 k 'const info = A.info === pv ?' 'const info = true ?'
-# AR45 ⓘ 點了不開
+# AR81 ⓘ 點了不開
 k 'S.ar.info = S.ar.info === b.dataset.arinfo ? '\'''\'' : b.dataset.arinfo;' 'S.ar.info = '\'''\'';'
 # AR46 狀態:使用中認錯(不看是不是第一個可用)
 k 'inUse && inUse.id === a.id ? { w: '\''使用中'\'', dot: '\''hg'\'' }' 'true ? { w: '\''使用中'\'', dot: '\''hg'\'' }'
@@ -161,5 +161,15 @@ k 'aria-label="新名稱" value="${esc(a.label || '\'''\'')}">' 'aria-label="新
 k '確定刪除「${esc(name)}」?' '確定刪除?'
 # AR69 守門警告沒顯示
 k '${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : '\'''\''}' '${'\'''\''}'
-# AR70 頂端重綁打到原本的登入(不是使用中那組)
-k 'if (iu && !iu.first && iu.method !== '\''api_key'\'') S.relogCall =' 'if (false) S.relogCall ='
+# AR70 有帳號接力時標題列仍有瀏覽器與重綁
+k '${relay ? '\'''\'' : pick + `<span class="acbtn">${btn}</span>`}' '${pick + `<span class="acbtn">${btn}</span>`}'
+# AR71 帳號接力開關看錯(外掛關也當開)
+k 'S.ar && S.ar.d && S.ar.d.plugin_on && arAccts(pv).L.length);' 'S.ar && S.ar.d && arAccts(pv).L.length);'
+# AR72 舊後端也當有帳號接力
+k 'const arOn = (pv) => !!(arHas('\''acct_list'\'') &&' 'const arOn = (pv) => !!(true &&'
+# AR73 把手不是點陣
+k '<span class="argrip evdrag" aria-hidden="true" title="拖曳調整順序">⋮⋮</span>' '<span class="argrip" aria-hidden="true">⋮⋮</span>'
+# AR74 改名後端說沒變仍說已改
+k 'S.ar.msg[pv] = r && r.nothing === true ? '\''名稱沒變,沒有存'\'' :' 'S.ar.msg[pv] = false ? '\''名稱沒變,沒有存'\'' :'
+# AR75 改名不合沒白話
+k 'bad_acct_label: '\''名稱不能用' 'bad_acct_labelx: '\''名稱不能用'

@@ -1943,8 +1943,6 @@ label.rvr{cursor:pointer}
 .arbox .arnote{font-size:12px;color:var(--dim)}.arbox .arfull{font-size:12px;color:var(--red)}
 .arrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 2px;border-radius:8px}.arrow[draggable="true"]{cursor:grab}
 .arrow .argrip{color:var(--dim);font-size:12px}
-.arrow .argrip{visibility:hidden;cursor:grab}
-.arrow:hover .argrip,.arrow:focus-within .argrip{visibility:visible}
 .arrow.on{background:color-mix(in srgb,var(--gold) 7%,transparent)}
 .arrow .arnm{flex:1;min-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .arrow .arhow,.arrow .arst{font-size:12px;color:var(--dim);white-space:nowrap}

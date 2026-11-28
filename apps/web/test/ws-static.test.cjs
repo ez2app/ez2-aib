@@ -722,7 +722,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
 // §28 D9 頁面不叫人開終端機(519d0 DECISION-council-driveweb r1;1a93b PREREAD-d9-noterminal)
 // 對人文字(非註解行)出現「終端機 / terminal / ターミナル / 터미널」只准在白名單:甲1 配對(甲2 開席登入 11-26 拿掉:改接重新登入卡)
 {
-  const allow = [/aib web/, /aibd ctl web/, /到終端機確認/, /chan === 'terminal-unverified' \? \(t\) => t/, /終端機會顯示同一組短碼/, /等終端機換一組新的/, /對一下終端機上的碼/, /'等你在終端機按 y'/];
+  const allow = [/aib web/, /aibd ctl web/, /到終端機確認/, /chan === 'terminal-unverified' \? \(t\) => t/, /終端機會顯示同一組短碼/, /等終端機換一組新的/, /對一下終端機上的碼/, /'等你在終端機按 y'/, /\bterminal: 'M4 17l6-6-6-6M12 19h8', chat: '/]; // 最後一條:小圖示代號(同後端 aib_plugin::card::ICONS),不顯示給人看
   const bad = [];
   for (const f of ['ws.js', 'app.js', 'copy.js', 'tree.js', 'index.html']) {
     read('apps/web/dist/' + f).split('\n').forEach((l, i) => {
@@ -2951,7 +2951,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     c.ivSet('bad', 'grid'); c.ivSet('skill', 'tiles'); ok(!('aib.ws.view.bad' in LS) && c.ivGet('skill') === 'grid', 'reason: iv_set_bad');
     ok(/data-icview="skill:grid" aria-pressed="true"/.test(c.ivHtml('skill')) && /data-icview="skill:list" aria-pressed="false"/.test(c.ivHtml('skill')), 'reason: iv_buttons');
     c.localStorage = { getItem: () => { throw new Error('no'); }, setItem: () => { throw new Error('no'); } }; c.S.iv = undefined; ok(c.ivGet('skill') === 'list', 'reason: iv_storage_throws'); c.ivSet('skill', 'grid'); ok(c.ivGet('skill') === 'grid', 'reason: iv_set_when_storage_throws');
-    const L0 = [{ name: 'pdf-tool', kind: 'linked', enabled_for: ['claude'], card: Object.assign({}, card, { icon: 'doc' }) }, { name: 'b-two', kind: 'linked', enabled_for: ['claude'], description: '<desc b>' }, { name: 'c-off', kind: 'linked', enabled_for: [] }];
+    const L0 = [{ name: 'pdf-tool', kind: 'linked', enabled_for: ['claude'], card: Object.assign({}, card, { icon: 'folder' }) }, { name: 'b-two', kind: 'linked', enabled_for: ['claude'], description: '<desc b>' }, { name: 'c-off', kind: 'linked', enabled_for: [] }];
     const keepSk = c.S.sk, keepInfo = c.S.skInfo; c.S.sk = { list: L0 }; c.S.skTab = 'on'; c.S.skInfo = ''; c.S.skv = null;
     let g = c.skillHtml(); ok(/<div class="icgrid">/.test(g) && (g.match(/class="iccell/g) || []).length === 2 && /data-skcard="pdf-tool"/.test(g) && /icon k-skill big svg/.test(g) && /icon k-skill big ici" aria-hidden="true">B</.test(g) && g.includes('&lt;desc b&gt;') && /data-sktog="b-two" data-skon="0"/.test(g) && !/icdet/.test(g) && /data-icview="skill:grid" aria-pressed="true"/.test(g), 'reason: sk_grid ' + g);
     ok(g.includes('<b class="ict1">&lt;b&gt;PDF 工具&lt;/b&gt;</b>'), 'reason: sk_grid_title_as_html');
@@ -3083,7 +3083,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     fingerAct: async (t, body, wait, extra) => { calls.push(['finger:' + t, JSON.parse(JSON.stringify(body))]); if (extra) extra({ ticket: 't1' }); calls.push(['resend:' + t, JSON.parse(JSON.stringify(body))]); if (c.fail) throw c.fail; return c.fres || { done: true }; },
     document: { getElementById: (id) => (id === 'ardlg' ? c.dlg || null : null), createElement: () => (c.dlg = mkDlg()), body: { appendChild: () => {} } } };
   vm.createContext(c);
-  vm.runInContext(ws.slice(a, b) + '\nthis.arHtml = arHtml; this.arLoad = arLoad; this.arMove = arMove; this.arWrite = arWrite; this.arDlg = arDlg; this.arAdd = arAdd; this.arFind = arFind; this.arErr = arErr; this.arInUse = arInUse; this.arBrowserSet = arBrowserSet; this.arBrowserNow = arBrowserNow; this.arRename = arRename;', c);
+  vm.runInContext(ws.slice(a, b) + '\nthis.arHtml = arHtml; this.arLoad = arLoad; this.arMove = arMove; this.arWrite = arWrite; this.arDlg = arDlg; this.arAdd = arAdd; this.arFind = arFind; this.arErr = arErr; this.arInUse = arInUse; this.arBrowserSet = arBrowserSet; this.arBrowserNow = arBrowserNow; this.arRename = arRename; this.arOn = arOn;', c);
   c.acts = ['other']; c.S.ar = undefined; ok(c.arHtml('claude') === '', 'reason: ar_old_aibd_shows');
   const iso = (m) => new Date(Date.now() - m * 60000).toISOString(), soon = Math.floor(Date.now() / 1000) + 5400;
   const P = { provider: 'claude', all_full: false, accounts: [
@@ -3108,6 +3108,9 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(!/服務條款|第 1 組到上限/.test(h) && /data-arinfo="claude"/.test(h) && /data-aradd="claude"/.test(h), 'reason: ar_terms_always_shown');
     c.S.ar.info = 'claude'; ok(/請確認 Claude 的服務條款是否允許多帳號/.test(c.arHtml('claude')) && /第 1 組到上限,新開的席改用下一組/.test(c.arHtml('claude')), 'reason: ar_info_missing'); c.S.ar.info = '';
     ok(!/class="acq|acmb/.test(h), 'reason: ar_usage_bars_in_box');
+    ok(c.arOn('claude') && !c.arOn('gemini'), 'reason: ar_on'); { const k0 = c.reply.acct_list.plugin_on; c.S.ar.d.plugin_on = false; ok(!c.arOn('claude'), 'reason: ar_on_plugin_off'); c.S.ar.d.plugin_on = true; c.acts = ['other']; ok(!c.arOn('claude'), 'reason: ar_on_old_aibd'); c.acts = ALL.slice(); }
+    ok(/<span class="argrip evdrag" aria-hidden="true" title="拖曳調整順序">⋮⋮<\/span>/.test(h), 'reason: ar_grip_not_dots');
+    for (const [rc, w] of [['bad_acct_label', '1–40 字'], ['acct', '沒有這組帳號']]) ok(c.arErr({ body: { reason: rc } }).includes(w), 'reason: ar_label_err_words ' + rc);
     ok(/<span class="arst">使用中<\/span>/.test(h) && /<span class="arst">到上限<\/span>/.test(h) && /<span class="arst">要重綁<\/span>/.test(h) && /class="arrow on"[^>]*data-arrow="claude:a1"/.test(h), 'reason: ar_state_words ' + h);
     { const s0 = P.accounts[2].state; P.accounts[2].state = 'ok'; ok(/<span class="arst">待命<\/span>/.test(c.arHtml('claude')) && c.arInUse('claude').id === 'a1', 'reason: ar_standby'); P.accounts[0].state = 'limit'; ok(c.arInUse('claude').id === 'a3', 'reason: ar_in_use_next'); P.accounts[0].state = 'ok'; P.accounts[2].state = s0; }
     { const r1 = Math.floor(Date.now() / 1000) + 3600, r2 = r1 + 1800, d2 = new Date(r2 * 1000), w2 = String(d2.getHours()).padStart(2, '0') + ':' + String(d2.getMinutes()).padStart(2, '0'); P.accounts[1].usage = [{ window: '5h', used_pct: 100, resets_at: r1 }, { window: '7d', used_pct: 100, resets_at: r2 }, { window: '7d', used_pct: 50, resets_at: r2 + 9999 }];
@@ -3126,6 +3129,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     { const a2 = c.arFind({ pv: 'claude', id: 'a2' }); c.S.ar.ren = 'claude:a2'; ok(/data-arrenv="claude:a2"[^>]*value="&lt;b&gt;公司&lt;\/b&gt;"/.test(c.arHtml('claude')), 'reason: ar_rename_box');
       calls.length = 0; await c.arRename('claude', a2, '<b>公司</b>'); ok(!calls.length && /名稱沒變/.test(c.S.ar.msg.claude), 'reason: ar_rename_unchanged_sent');
       await c.arRename('claude', a2, '  '); ok(!calls.length && /名稱要寫/.test(c.S.ar.msg.claude), 'reason: ar_rename_empty_sent');
+      c.reply.acct_label = { done: true, nothing: true, reason: 'label_unchanged' }; await c.arRename('claude', a2, '另一個'); ok(c.S.ar.msg.claude === '名稱沒變,沒有存', 'reason: ar_rename_nothing_reply'); delete c.reply.acct_label; calls.length = 0;
       await c.arRename('claude', a2, ' 新  名 '); ok(calls.length && calls[0][0] === 'acct_label' && calls[0][1].id === 'a2' && calls[0][1].label === '新 名' && c.S.ar.ren === '' && c.S.ar.msg.claude === '已改名為「新 名」', 'reason: ar_rename_sent ' + JSON.stringify(calls[0])); }
     c.acts = ALL.slice(); calls.length = 0;
     { const d3 = new Date((Math.floor(Date.now() / 1000) - 180) * 1000), hm3 = String(d3.getHours()).padStart(2, '0') + ':' + String(d3.getMinutes()).padStart(2, '0');
@@ -3179,8 +3183,8 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok(ws.includes("const C = S.relogCall || null; S.relogCall = null;") && ws.includes("const r = await fingerAct(C ? C.type : 'provider_relogin', C ? C.body : { provider: pv }, ") && ws.includes("if (acct) { arLoad(true); return render(); }"), 'reason: ar_relogin_wiring');
   ok(ws.includes("S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv);") && ws.includes("if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }") && ws.includes("if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序');"), 'reason: ar_clicks_not_wired');
   ok(ws.includes("{ const b = x.closest('[data-armenu]'); if (b) { if (S.ar) S.ar.menu = S.ar.menu === b.dataset.armenu ? '' : b.dataset.armenu; return render(); } }") && ws.includes("{ const b = x.closest('[data-arinfo]'); if (b) { if (S.ar) S.ar.info = S.ar.info === b.dataset.arinfo ? '' : b.dataset.arinfo; return render(); } }") && ws.includes("if (a && inp) arRename(k.pv, a, inp.value); return; } }"), 'reason: ar_menu_info_rename_clicks');
-  ok(ws.includes("if (iu && !iu.first && iu.method !== 'api_key') S.relogCall = { type: 'provider_relogin', body: { provider: pv, account_id: iu.id }, label: iu.label || iu.id, browser: arBrowserNow(pv, iu) }; return relogin(pv); }"), 'reason: ar_top_relogin_not_in_use');
-  ok(ws.includes("const brw = C && C.browser ? C.browser : rlBrowserNow(pv); let opened = false;") && ws.includes("if (t && t.dataset && t.dataset.arbrowser) { const k = arKey(t.dataset.arbrowser), a = arFind(k); if (a) arBrowserSet(k.pv, a, t.value); }") && ws.includes("cur = iu ? arBrowserNow(k, iu) : rlBrowserNow(k);"), 'reason: ar_browser_relogin_wiring');
+  ok(ws.includes("<span class=\"acs\">${esc(st)}</span>${relay ? '' : pick + `<span class=\"acbtn\">${btn}</span>`}</div>") && ws.includes("const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k);"), 'reason: ar_header_still_has_browser_and_relogin');
+  ok(ws.includes("const brw = C && C.browser ? C.browser : rlBrowserNow(pv); let opened = false;") && ws.includes("if (t && t.dataset && t.dataset.arbrowser) { const k = arKey(t.dataset.arbrowser), a = arFind(k); if (a) arBrowserSet(k.pv, a, t.value); }"), 'reason: ar_browser_relogin_wiring');
   ok(ws.includes("el.addEventListener('drop', (e) => {") && ws.includes("if (f && t && f.pv === t.pv) e.preventDefault();") && ws.includes('${open ? lines + arHtml(k) :'), 'reason: ar_drag_or_card_not_wired');
   { // 驗證卡(aibd 沒給 shown 時)
     const lines = ['acct_add', 'acct_remove', 'acct_order'].map((k) => (ws.match(new RegExp('\\n    ' + k + ': \\(b(, first)?\\) => .*')) || [''])[0]);

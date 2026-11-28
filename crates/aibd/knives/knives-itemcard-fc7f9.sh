@@ -209,3 +209,5 @@ k '${!local && hasAct('\''skill_toggle'\'') === true ? `<span class="icsw">' '${
 k '<span class="hd ${on ? '\''hg'\'' : '\'''\''}"></span>${icIcon(x.card, '\''skill'\'', n)}<span class="hn">' '<span class="hd ${on ? '\''hg'\'' : '\'''\''}"></span><span class="hn">'
 # IV21 被拒的技能在宮格也能啟用
 k '${dis}${!on && rf ? '\'' disabled title="'\'' + esc(rf) + '\''"'\'' : '\'''\''}>${on ? '\''關閉'\'' : '\''啟用'\''}' '${dis}>${on ? '\''關閉'\'' : '\''啟用'\''}'
+# IV22 圖示名單跟後端對不上(少一個)
+k 'terminal: '\''M4 17l6-6-6-6M12 19h8'\'', ' ''
