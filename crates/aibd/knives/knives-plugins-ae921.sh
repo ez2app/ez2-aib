@@ -22,7 +22,11 @@ k "if (!O || O.busy || hasAct('clean_empty') !== true || trashN <= 0) return;" "
 k "const trashMsg = O.trash == null ? '沒掃到，再掃一次' : '垃圾桶是空的';" "const trashMsg = '垃圾桶是空的';"
 # FPC1 .fpcbox 改回右上角 => fpcard_bottom_center_missing 紅
 kc '.fpcbox{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);width:min(460px,calc(100vw - 28px));' '.fpcbox{position:fixed;top:14px;right:14px;width:min(460px,calc(100vw - 28px));'
-# PLGIC1 pluginsHtml 不接 p.card 統一資訊卡 => plg_itemcard_missing 紅
-k "const card = typeof icObj === 'function' ? icObj(p.card) : null, ref = card ? icRefused(card) : '';" "const card = null, ref = '';"
+# PLGIC1 pluginsHtml 詳情不接 icHtml(card) => plg_itemcard_missing 紅
+k 'detHtml = `<div class="plgdet">${icHtml(card)}</div>`;' "detHtml = '';"
 # PLGIC2 pluginsHtml 拿掉 ivHtml('ext') 切換鈕 => plg_s11_icon_grid_missing 紅
 k "const iv = typeof ivHtml === 'function' ? ivHtml('ext') : '';" "const iv = '';"
+# PLGIC3 外掛宮格簡述當 HTML => plg_grid_render_missing 紅
+k '<b class="ict1">${esc(ttl)}</b><span class="ics1">${esc(sm)}</span></button>${btn ? `<span class="icsw">' '<b class="ict1">${esc(ttl)}</b><span class="ics1">${sm}</span></button>${btn ? `<span class="icsw">'
+# THG1 佈景宮格簡述當 HTML => theme_grid_render_missing 紅
+k 'data-thcard="${esc(id)}" aria-expanded="${S.thPick === id}">${ico}<b class="ict1">${esc(ttl)}</b><span class="ics1">${esc(sm)}</span>' 'data-thcard="${esc(id)}" aria-expanded="${S.thPick === id}">${ico}<b class="ict1">${esc(ttl)}</b><span class="ics1">${sm}</span>'

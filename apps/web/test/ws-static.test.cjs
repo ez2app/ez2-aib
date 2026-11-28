@@ -3306,11 +3306,11 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
         { name: 'third-ez2', version: '1.0.0', developer: 'Ez2', builtin: false, on: true, runs: 'ok', summary: 'test', platforms: ['macos'], permissions: [{ word: 'files.delete.listed', known: true }, { word: 'x.y', known: false }], homepage: 'https://example.com', updated: '2026-11-27' },
         { name: 'disk-clean', version: '0.1.0', developer: 'Ez2', builtin: true, on: true, runs: 'builtin', summary: 'clean' },
         { name: 'perf-thermal', version: '0.1.0', developer: 'Ez2', builtin: true, on: false, runs: 'off', summary: 'perf' },
-        { name: 'card-plg', version: '2.0.0', developer: 'Ez2', builtin: false, paid: true, on: true, runs: 'ok', card: { kind: 'plugin', name: 'card-plg', author: { title: { 'zh-TW': '卡片外掛' }, summary: { 'zh-TW': '統一卡片測試' }, source_url: 'https://example.com/p', permissions: [{ word: 'foo.bar', known: false }] }, measured: { source: { type: 'git', host: 'github.com', repo: 'o/r' } } } },
+        { name: 'card-plg', version: '2.0.0', developer: 'Ez2', builtin: false, paid: true, on: true, runs: 'ok', card: { kind: 'plugin', name: 'card-plg', author: { title: { 'zh-TW': '卡片外掛' }, summary: { 'zh-TW': '統一卡片測試<s>x</s>' }, source_url: 'https://example.com/p', permissions: [{ word: 'foo.bar', known: false }] }, measured: { source: { type: 'git', host: 'github.com', repo: 'o/r' } } } },
         { name: 'bad-plg', version: '1.0.0', developer: 'X', builtin: false, on: false, runs: 'off', card: { kind: 'plugin', name: 'bad-plg', refused: 'front_matter_key:allowed-tools', author: { title: { en: 'Bad Plg' } } } }
       ] } }, plgDet: { 'third-ez2': true, 'card-plg': true }, theme: 'gold', thTab: 'on', thDet: { 'th-card': true },
-        themeCards: [{ id: 'th-card', on: true, card: { kind: 'theme', name: 'th-card', author: { title: { 'zh-TW': '金箔佈景' }, source_url: 'https://example.com/t' } } }] },
-      hasAct: () => true, esc: (x) => String(x), askLang: () => 'zh-TW', render: () => 0, act: async () => ({}), fingerAct: async () => ({}), FP_SEE: 'see',
+        themeCards: [{ id: 'th-card', on: true, card: { kind: 'theme', name: 'th-card', author: { title: { 'zh-TW': '金箔佈景' }, summary: { 'zh-TW': '<s>t</s>' }, source_url: 'https://example.com/t' } } }] },
+      hasAct: () => true, esc: (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), askLang: () => 'zh-TW', render: () => 0, act: async () => ({}), fingerAct: async () => ({}), FP_SEE: 'see',
       subTabsHtml: () => '', uiW: () => 'tip', THEMES: [['gold', '金色']], localStorage: { getItem: () => null, setItem: () => {} },
     };
     vm.createContext(boxP); vm.runInContext(ws.slice(sIc, eIc) + '\n' + ws.slice(sTh, eTh) + '\n' + ws.slice(sA, eA) + '\nthis.f = pluginsHtml; this.on = plgOn; this.th = themeHtml;', boxP);
@@ -3325,8 +3325,8 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(hp.includes('data-icview="ext:list"') && hp.includes('data-icview="ext:grid"') && hp.includes('icon k-plugin') && hTh.includes('data-icview="theme:grid"'), 'reason: plg_s11_icon_grid_missing');
     boxP.S.iv = { ext: 'grid', theme: 'grid' }; boxP.S.plgPick = 'card-plg'; boxP.S.thPick = 'th-card';
     const hpG = boxP.f('on'), hThG = boxP.th();
-    ok(hpG.includes('<div class="icgrid">') && hpG.includes('data-plgcard="card-plg"') && hpG.includes('icon k-plugin big') && hpG.includes('<div class="icdet">'), 'reason: plg_grid_render_missing');
-    ok(hThG.includes('<div class="icgrid">') && hThG.includes('data-thcard="th-card"') && hThG.includes('<div class="icdet">'), 'reason: theme_grid_render_missing');
+    ok(hpG.includes('<div class="icgrid">') && hpG.includes('data-plgcard="card-plg"') && hpG.includes('icon k-plugin big') && hpG.includes('<div class="icdet">') && !hpG.includes('<s>x</s>'), 'reason: plg_grid_render_missing');
+    ok(hThG.includes('<div class="icgrid">') && hThG.includes('data-thcard="th-card"') && hThG.includes('<div class="icdet">') && !hThG.includes('<s>t</s>'), 'reason: theme_grid_render_missing');
     // f163c L1 + N1-N4: 實跑 fpcOpen 與 optHtml / optErr / clean_empty 閘門
     const sF = ws.indexOf('  const FP_WHAT = {'), eF = ws.indexOf('  const FPC = {');
     const fpBox = {

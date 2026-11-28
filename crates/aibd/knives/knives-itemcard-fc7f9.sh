@@ -202,7 +202,7 @@ k '${sel ? `<div class="icdet">${skRow(sel)}</div>` : '\'''\''}' '${'\'''\''}'
 # IV17 宮格標題當 HTML
 k '<b class="ict1">${esc(t)}</b>' '<b class="ict1">${t}</b>'
 # IV18 宮格簡述當 HTML
-k '<span class="ics1">${esc(sm)}</span>' '<span class="ics1">${sm}</span>'
+k '<b class="ict1">${esc(t)}</b><span class="ics1">${esc(sm)}</span>' '<b class="ict1">${esc(t)}</b><span class="ics1">${sm}</span>'
 # IV19 宮格開關不看 act
 k '${!local && hasAct('\''skill_toggle'\'') === true ? `<span class="icsw">' '${!local ? `<span class="icsw">'
 # IV20 直列沒圖示
