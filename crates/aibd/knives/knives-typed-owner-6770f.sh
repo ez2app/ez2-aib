@@ -20,3 +20,7 @@ to '            Some(_) if self.typing.swap(true, std::sync::atomic::Ordering::S
 to '        A::Unavailable("no_timer") => Some("typed_no_timer"),' '        A::Unavailable("no_timer") => None, // knife' only_the_phrase_typed_goes_on_to_the_fingerprint
 # L1 the typing slot is never given back (every later red ask typed_busy)
 to '            .store(false, std::sync::atomic::Ordering::SeqCst);' '            .store(true, std::sync::atomic::Ordering::SeqCst); // knife' only_the_phrase_typed_goes_on_to_the_fingerprint
+# 3e53b L1 the fingerprint gets the whole ticket again after a slow typing (outlives it)
+to '                left = (now + TICKET_SECS).saturating_sub((me.clock)());' '                left = TICKET_SECS.max((now + TICKET_SECS).saturating_sub((me.clock)())); // knife' the_fingerprint_gets_what_typing_left_of_the_ticket
+# 3e53b L1 a fingerprint window is raised when typing used the ticket up
+to '                if left == 0 {' '                if left == 0 && false { // knife' the_fingerprint_gets_what_typing_left_of_the_ticket

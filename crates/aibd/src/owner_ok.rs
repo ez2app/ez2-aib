@@ -2239,6 +2239,71 @@ mod tests {
         );
     }
 
+    /// The fingerprint window's time limits, kept.
+    struct Limits(std::sync::Mutex<Vec<std::time::Duration>>);
+    impl crate::touch::Presence for Limits {
+        fn ask(&self, _reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+            Ok(())
+        }
+        fn ask_until(
+            &self,
+            _reason: &str,
+            _msg: &[u8],
+            limit: std::time::Duration,
+        ) -> Result<(), &'static str> {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(limit);
+            Ok(())
+        }
+    }
+
+    /// 3e53b REVIEW-typed L1 (e8387f6140): after a slow typing the fingerprint window gets only
+    /// what is left of the ticket, and none at all when typing used it up; the pair of windows
+    /// never outlives the ticket (TC1 on the red path).
+    #[test]
+    fn the_fingerprint_gets_what_typing_left_of_the_ticket() {
+        use aib_sys::typed::Answer as A;
+        let _clock = clock();
+        let slow: Typer = |_| {
+            at(1000 + TICKET_SECS - 5);
+            A::Typed
+        };
+        let all: Typer = |_| {
+            at(1000 + TICKET_SECS);
+            A::Typed
+        };
+        for (typer, want) in [(slow, Some(5)), (all, None)] {
+            at(1000);
+            let heard = std::sync::Arc::new(Limits(std::sync::Mutex::default()));
+            let o = std::sync::Arc::new(
+                Owner::new(heard.clone(), std::sync::Arc::new(AlwaysOpen), now).typed_by(typer),
+            );
+            let x = reg();
+            let t = ticket(o.ask_with(&x, Some(red()), inline));
+            let limits = heard
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            match want {
+                Some(secs) => assert_eq!(
+                    limits,
+                    vec![std::time::Duration::from_secs(secs)],
+                    "reason: fingerprint_outlives_ticket"
+                ),
+                None => {
+                    assert!(
+                        limits.is_empty(),
+                        "reason: fingerprint_after_time_up {limits:?}"
+                    );
+                    assert!(!o.approved_for(&t, &x), "reason: approved_after_time_up");
+                }
+            }
+        }
+    }
+
     /// N2: one typing window at a time; the slot comes back when the window pair ends. An ask
     /// without typing is not held up by it.
     #[test]
