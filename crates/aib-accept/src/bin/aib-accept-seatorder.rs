@@ -36,8 +36,13 @@ const USAGE: &str = "aib-accept-seatorder --aibd PATH --fixture PATH [--keep]\n 
     --fixture  crates/aibd/tests/fixtures/seat_acct_order.json of the same tree\n  \
     --keep     keep the work folder (aibd logs, data) and print where it is";
 
-/// The persona the seats are opened with (the aibd integration test's).
-const PERSONA: &str = "un0eba";
+/// The persona the seats are opened with: aibd's built-in one (personas::BUILTIN_UID), listed
+/// when there is no cards file, so the run's home needs none (andywin 23:10 persona_missing;
+/// 08de5 NOTE-seatorder-accept-fakehome r1 option a). What the run's home holds, all of it:
+/// the login shapes ([`LOGIN_SHAPES`]), the account-relay switch, the fixture's book; no cards
+/// file. A seat that then cannot start (no program, not allowed) is a `session_error` inside a
+/// 201, not a refusal: S2 on only reads HTTP codes and the book.
+const PERSONA: &str = "aib000";
 
 struct Args {
     aibd: PathBuf,
