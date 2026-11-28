@@ -248,7 +248,9 @@ impl Book {
         if let Some(id) = order.iter().find(free_and_usable) {
             return Ok(id.clone());
         }
-        if let Some(id) = order.iter().find(|id| !self.full(id, now)) {
+        // free though not usable here: still better than one at its limit
+        let free = |id: &&String| !self.full(id, now);
+        if let Some(id) = order.iter().find(free) {
             return Ok(id.clone());
         }
         Err(order
