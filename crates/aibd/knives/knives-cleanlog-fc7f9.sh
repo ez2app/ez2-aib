@@ -776,7 +776,7 @@ k '${typeof ddHtml === '\''function'\'' ? `<span class="acgbl">重綁用</span>$
 # AG8 宮格第三家又叫 Gemini(Andy 11-29 05:04 AI 登入宮格)
 k '['\''gemini'\'', '\''Antigravity'\'']' '['\''gemini'\'', '\''Gemini'\'']'
 # AG9 瀏覽器鍵沒擋怪字(Andy 11-29 05:04 AI 登入宮格)
-k 'if (!/^[a-z]+$/.test(pv)) return; S.rlBrowser[pv] = String(v);' 'S.rlBrowser[pv] = String(v);'
+k 'if (!['\''claude'\'', '\''codex'\'', '\''gemini'\'', '\''copilot'\'', '\''grok'\''].includes(pv)) return; S.rlBrowser[pv] = String(v);' 'S.rlBrowser[pv] = String(v);'
 # OW1 表內字詞沒查(08de5 IFACE-open-refused-why 11-29)
 k 'if (r && Object.prototype.hasOwnProperty.call(OPEN_WHY, r)) return OPEN_WHY[r];' 'if (false) return OPEN_WHY[r];'
 # OW2 表外字詞不寫字詞(08de5 IFACE-open-refused-why 11-29)
@@ -799,6 +799,8 @@ k 'replaces: typeof w.replaces === '\''string'\'' && w.replaces ? w.replaces : n
 k 'agy_version: '\''這台登記的 Antigravity 不是 AIB 驗過的版本;'\'' + SP_FIX, ' ''
 # RS6 Codex 重設網址主機不比(ebab8 05:14 Andy 四網址正確)
 k 'codex: '\''chatgpt.com'\'', copilot:' 'codex: '\''openai.com'\'', copilot:'
+# OW11 無簽章列不醒目(ebab8 05:17)
+kc '.spnosig{color:var(--gold);font-weight:700}' '.spnosig{}'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

@@ -3438,7 +3438,7 @@
     return false;
   }
   function ddPick(key, v) {
-    if (key.startsWith('rlb:')) { const pv = key.slice(4); if (!/^[a-z]+$/.test(pv)) return; S.rlBrowser[pv] = String(v); try { localStorage.setItem('aib.ws.rlBrowser.' + pv, String(v)); } catch (_) { /* 存不了:這次有效 */ } return; } // 宮格展開區的瀏覽器(跟清單的 select 存同一處)
+    if (key.startsWith('rlb:')) { const pv = key.slice(4); if (!['claude', 'codex', 'gemini', 'copilot', 'grok'].includes(pv)) return; S.rlBrowser[pv] = String(v); try { localStorage.setItem('aib.ws.rlBrowser.' + pv, String(v)); } catch (_) { /* 存不了:這次有效 */ } return; } // 宮格展開區的瀏覽器(跟清單的 select 存同一處)
     if (key === 'addp') return apPickModel(v);
     if (key === 'dm') { const A = S.add, pv = A && providers().find((y) => y.key === A.provider && y.open); if (!pv || (A.dm && A.dm.busy)) return; A.dm = { p: pv.id, v: String(v || '') }; return dmSave(!A.dm.v); }
   }
@@ -8444,7 +8444,7 @@
     const msg = SP.amsg ? `<div class="${SP.amsg.bad ? 'aerr' : 'aok'}" role="${SP.amsg.bad ? 'alert' : 'status'}">${esc(SP.amsg.text)}</div>` : '';
     const W = spWould(d);
     if (!(d.policy === 'loaded' && d.can_add === true && W.length && hasAct(SP_ADD) === true)) return msg;
-    const li = W.map((w) => `<li>${w.replaces ? `🔁 換掉 ${esc(spName(w.name))}<span class="sppath" title="${esc(w.replaces)}">(${esc(spPath(w.replaces))}${w.was ? ' · ' + esc(w.was) : ''})</span> → <span class="sppath" title="${esc(w.path)}">(${esc(spPath(w.path))}${w.version ? ' · ' + esc(w.version) : ''})</span>` : `➕ ${esc(spName(w.name))}<span class="sppath" title="${esc(w.path)}">(${esc(spPath(w.path))})</span>`}${w.signer ? `<small>官方簽章${d.signatures_rechecking === true ? '(先前確認,重新確認中…)' : ''}</small>` : '<small>只認安裝位置</small>'}</li>`).join(''); // 08de5 b4717a3847:簽章是留存的、背景重驗中 ⇒ 註明,下次讀就是新的
+    const li = W.map((w) => `<li>${w.replaces ? `🔁 換掉 ${esc(spName(w.name))}<span class="sppath" title="${esc(w.replaces)}">(${esc(spPath(w.replaces))}${w.was ? ' · ' + esc(w.was) : ''})</span> → <span class="sppath" title="${esc(w.path)}">(${esc(spPath(w.path))}${w.version ? ' · ' + esc(w.version) : ''})</span>` : `➕ ${esc(spName(w.name))}<span class="sppath" title="${esc(w.path)}">(${esc(spPath(w.path))})</span>`}${w.signer ? `<small>官方簽章${d.signatures_rechecking === true ? '(先前確認,重新確認中…)' : ''}</small>` : '<small class="spnosig">⚠️ 只認安裝位置(這個平台沒有簽章可核)</small>'}</li>`).join(''); // 08de5 b4717a3847:簽章是留存的、背景重驗中 ⇒ 註明,下次讀就是新的
     return `<div class="spadd" role="region" aria-label="補登 AI 程式"><b>這台還有 AI 程式沒列進開席設定</b><ul class="anop">${li}</ul><div class="apn">只加上面這幾個,現有的不動。按了會跳 AIB 自己的確認窗,要你本人確認。</div>${spProgHtml(SP)}${msg}<div class="afoot"><button type="button" class="go" data-spadd="1" ${SP.busy ? 'disabled' : ''}>${SP.busy ? '補登中…' : '補登到開席設定'}</button></div></div>`;
   }
   // ebab8 22:39 派工 2(3e53b 21:06 替代 b):換版後補登卡。預覽第一次開頁讀一次開席設定;aibd 回的 would_add 不是空的 ⇒

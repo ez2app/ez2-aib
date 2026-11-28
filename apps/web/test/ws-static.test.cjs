@@ -4316,7 +4316,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   const s0 = ws.indexOf('  function spWould(d) {'), sb = { }; vm.createContext(sb); vm.runInContext(ws.slice(s0, ws.indexOf('\n  }\n', s0) + 4) + '\nthis.f = spWould;', sb);
   const R = sb.f({ would_add: [{ name: 'agy', path: '/opt/homebrew/bin/agy', signer: 'T', replaces: '/Users/x/.local/bin/agy', version: '1.5.19', was_version: '1.2.17' }, { name: 'grok', path: '/usr/local/bin/grok', signer: null }, { name: 'codex', path: '/p', replaces: 5, version: 7 }] });
   ok(R[0].replaces === '/Users/x/.local/bin/agy' && R[0].version === '1.5.19' && R[0].was === '1.2.17' && R[1].replaces === null && R[2].replaces === null && R[2].version === '', 'reason: sp_would_replaces_shape ' + JSON.stringify(R));
-  ok(ws.includes("`<li>${w.replaces ? `🔁 換掉 ${esc(spName(w.name))}") && ws.includes("(w.replaces ? '換掉 ' + spName(w.name) + '(' + w.replaces"), 'reason: sp_would_replaces_not_drawn');
+  ok(ws.includes("'<small class=\"spnosig\">⚠️ 只認安裝位置(這個平台沒有簽章可核)</small>'") && fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8').includes('.spnosig{color:var(--gold);font-weight:700}') && ws.includes("`<li>${w.replaces ? `🔁 換掉 ${esc(spName(w.name))}") && ws.includes("(w.replaces ? '換掉 ' + spName(w.name) + '(' + w.replaces"), 'reason: sp_would_replaces_not_drawn');
 }
 
 // Andy 11-27 21:0x–21:3x(f163c REVIEW-evdq-3792bd21 N1):AI 登入卡 — 每家自己的瀏覽器鍵、預設收合、收合固定兩格、沒寫重置時間的 100% 也算滿;節省時間「設定」鈕在看板左邊
@@ -4365,7 +4365,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     box.S.relog = { provider: 'grok', done: true, bad: true, msg: 'x' }; box.S.acuGrid = null; const g3 = box.f(); box.S.relog = null;
     ok(g3.includes('class="acgt relog" data-acgt="grok"') && g3.slice(g3.indexOf('data-acgt="grok"')).includes('<span class="acgd relog" aria-hidden="true">↻</span>'), 'reason: login_grid_relog_shape');
     box.ivGet = () => 'list'; ok(box.f().includes('data-acuopen="claude"'), 'reason: login_list_unchanged');
-    ok(ws.includes("const gt = x.closest('[data-acgt]'); if (gt) { const k = gt.dataset.acgt; S.acuGrid = S.acuGrid === k ? null : k;") && ws.includes("if (key.startsWith('rlb:')) { const pv = key.slice(4); if (!/^[a-z]+$/.test(pv)) return; S.rlBrowser[pv] = String(v);"), 'reason: login_grid_click_wired');
+    ok(ws.includes("const gt = x.closest('[data-acgt]'); if (gt) { const k = gt.dataset.acgt; S.acuGrid = S.acuGrid === k ? null : k;") && ws.includes("if (key.startsWith('rlb:')) { const pv = key.slice(4); if (!['claude', 'codex', 'gemini', 'copilot', 'grok'].includes(pv)) return; S.rlBrowser[pv] = String(v);"), 'reason: login_grid_click_wired');
     const css2 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
     ok(css2.includes('.acgn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;') && css2.includes('.acgp{font-variant-numeric:tabular-nums;white-space:nowrap;') && css2.includes('@media (hover:hover){.acgt:hover .acgtip{display:flex}}') && css2.includes('.acgt:focus-visible .acgtip{display:flex}'), 'reason: login_grid_css_no_overflow');
   }
