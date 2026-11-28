@@ -15,6 +15,7 @@ dependencies = [
 name = "aib-accept"
 version = "0.2.0-preview.9"
 dependencies = [
+ "aib-seatopen",
  "serde_json",
 ]
 
