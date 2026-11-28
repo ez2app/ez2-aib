@@ -231,7 +231,12 @@ pub fn login_now(brand: &str) -> bool {
     let codex_home = std::env::var("CODEX_HOME")
         .ok()
         .map(std::path::PathBuf::from);
-    seat_login_home().is_some_and(|h| logged_in(brand, &h, codex_home.as_deref()))
+    let yes = seat_login_home().is_some_and(|h| logged_in(brand, &h, codex_home.as_deref()));
+    // the guide reads claude's login: a change of it is journalled (guide.changed, §七 4)
+    if brand == "claude" {
+        crate::guide::noticed("login", if yes { "logged_in" } else { "logged_out" });
+    }
+    yes
 }
 
 pub fn version_body(dgrs_input: bool, policy: &crate::allowlist::SessionPolicy) -> Value {

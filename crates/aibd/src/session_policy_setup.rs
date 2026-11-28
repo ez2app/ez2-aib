@@ -156,7 +156,9 @@ pub fn look_or_check(name: &'static str, dirs: &[PathBuf]) -> Option<Look> {
     }
     let dirs = dirs.to_vec();
     let _ = start_once(&LOOKING, move || {
-        let _ = look(name, &dirs);
+        let l = look(name, &dirs);
+        // the guide said `checking`: its check has ended (guide.changed, §七 4)
+        crate::guide::checked(name, l.kind.word());
     });
     None
 }
