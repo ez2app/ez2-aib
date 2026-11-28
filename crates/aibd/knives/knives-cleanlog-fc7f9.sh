@@ -825,6 +825,8 @@ k 's.model].filter(Boolean).join('\'' '\''), modelSeen(s)].filter(Boolean)' 's.m
 k '/^[A-Za-z0-9 ._()/-]{1,64}$/.test(s.model_seen) && s.model_seen !== s.model' 'true && s.model_seen !== s.model'
 # PMS3 相同時寫兩次(08de5 f581e82143 model_seen 11-29)
 k '&& s.model_seen !== s.model ? s.model_seen : '\'''\'');' '? s.model_seen : '\'''\'');'
+# OW15 grok_compat_env 沒白話(08de5 0c7fa17e89)
+k "    grok_compat_env: 'Grok 席要關掉別家設定的開關沒設齊(AIB 的問題),請聯絡我們', // 08de5 0c7fa17e89" ''
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

@@ -7731,6 +7731,7 @@
     agy_version: '這台登記的 Antigravity 不是 AIB 驗過的版本;' + SP_FIX, grok_version: '這台登記的 Grok 不是 AIB 驗過的版本;' + SP_FIX, codex_version: '這台登記的 Codex 不是 AIB 驗過的版本;' + SP_FIX,
     copilot_version: 'Copilot 不是 AIB 釘的版本;讓 AIB 重新安裝', brand_unrecognised: '登記的路徑指到的程式,AIB 認不出是哪一家;' + SP_FIX + ',還不行請聯絡我們',
     grok_user_setup: '這台的 Grok 會載入你自己的 MCP / hooks / plugins / LSP;先在 Grok 自己的設定關掉',
+    grok_compat_env: 'Grok 席要關掉別家設定的開關沒設齊(AIB 的問題),請聯絡我們', // 08de5 0c7fa17e89
     grok_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們', copilot_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們', agy_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們',
     copilot_mcp: '讀不到這台 Copilot 的工具伺服器清單;重開一次,還不行請聯絡我們', copilot_hooks: '這台的 Copilot 有 hooks;重開一次,還不行請聯絡我們', copilot_home: 'Copilot 席自己的家目錄不對;重開一次,還不行請聯絡我們', copilot_pin: 'Copilot 的釘版副本不對;重開一次,還不行請聯絡我們',
     agy_hooks: '這台的 Antigravity 有你自己的 hooks;先在 Antigravity 自己的設定關掉', agy_mcp: '這台的 Antigravity 有你自己的 MCP;先在 Antigravity 自己的設定關掉', agy_plugins: '這台的 Antigravity 有你自己的 plugins;先在 Antigravity 自己的設定關掉',
