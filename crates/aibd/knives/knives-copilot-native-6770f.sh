@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the tests make links and fake executables (cfg(unix))
-# CN1–CN11 (6770f 11-28; CN8 the Windows leaf O; CN9 copilot not counted on Windows; CN10 CN11 node's names dropped, 3e53b N6; f163c NARROW-copilot-install-ways andywin + this Mac's codesign; 3e53b REVIEW-copilotnode r4 N1):
+# CN1–CN13 (6770f 11-28; CN8 the Windows leaf O; CN9 copilot not counted on Windows; CN10 CN11 node's names dropped, 3e53b N6; CN12 CN13 native first and npm's entry tail, f163c r4 N3; f163c NARROW-copilot-install-ways andywin + this Mac's codesign; 3e53b REVIEW-copilotnode r4 N1):
 # copilot by any of its maker's ways is a native file: npm's install runs its platform package's GitHub-signed native file
 # (Team ID VEKTX9H2N7), found from npm's entry in npm's global folder, its real path inside the entry's @github, checked as
 # any native's; refused, nothing else is taken; node never runs copilot. Each rule broken turns its test red. Run from the repo root.
@@ -63,3 +63,15 @@ python3 -I scripts/knife.py crates/aibd/src/copilot_wire.rs \
   '        !k.eq_ignore_ascii_case(PIN_UPDATE.0) && !k.eq_ignore_ascii_case(PIN_DIST) && !node_env("none") // knife' \
   --expect-fail copilot_wire::tests::node_names_go_from_copilot_without_refusing_it \
   -- cargo test -p aibd --locked --lib copilot_wire::tests::node_names_go_from_copilot_without_refusing_it
+# CN12 npm's copilot taken before a native one found
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '    if native.kind == LookKind::Native {' \
+  '    if native.kind == LookKind::Native && places.npm.is_empty() { // knife' \
+  --expect-fail session_policy_setup::tests::a_native_copilot_is_found_before_the_npm_one \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::a_native_copilot_is_found_before_the_npm_one
+# CN13 another .js beside npm's entry taken as the entry
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '        && tail.iter().rev().zip(COPILOT_ENTRY).all(|(a, b)| a == b);' \
+  '        && tail.iter().rev().zip(COPILOT_ENTRY).all(|(a, b)| a == b || b.ends_with(".js")); // knife' \
+  --expect-fail session_policy_setup::tests::npm_s_entry_is_its_whole_tail_inside_npm_s_folder \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::npm_s_entry_is_its_whole_tail_inside_npm_s_folder

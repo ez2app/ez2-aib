@@ -1728,7 +1728,8 @@ mod tests {
     }
 
     /// f163c REVIEW-copilot-node L1: copilot installed natively (Homebrew cask, script, WinGet)
-    /// is found as a native program, before and instead of the npm one.
+    /// is found as a native program, before and instead of the npm one (f163c r4 N3: with npm's
+    /// one there too).
     #[cfg(unix)]
     #[test]
     fn a_native_copilot_is_found_before_the_npm_one() {
@@ -1747,6 +1748,78 @@ mod tests {
             "reason: native_copilot_not_found {l:?}"
         );
         assert_eq!(l.path.as_deref(), Some(d.join("copilot").as_path()));
+        // npm's copilot installed too, its package's native file found: the native one still
+        let n = tempfile::tempdir().unwrap();
+        let r = std::fs::canonicalize(n.path()).unwrap();
+        let lib = r.join("npm").join("lib");
+        let entry = COPILOT_ENTRY
+            .iter()
+            .fold(lib.clone(), |p, part| p.join(part));
+        std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        std::fs::write(&entry, b"#!/usr/bin/env node\n").unwrap();
+        let bin = r.join("npm").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::os::unix::fs::symlink(&entry, bin.join("copilot")).unwrap();
+        let at = npm_platform();
+        let package = entry
+            .parent()
+            .unwrap()
+            .join("node_modules")
+            .join("@github")
+            .join(format!("copilot-{}-{}", at.0, at.1));
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(package.join("copilot"), b"\xcf\xfa\xed\xfe\0\0\0\0").unwrap();
+        let both = NpmPlaces {
+            npm: vec![lib],
+            bin: vec![],
+        };
+        let npm_only = look_copilot("copilot", std::slice::from_ref(&bin), false, &both);
+        assert_eq!(
+            npm_only.path.as_deref(),
+            Some(package.join("copilot").as_path()),
+            "reason: npm_copilot_not_found {npm_only:?}"
+        );
+        let l = look_copilot("copilot", &[d.clone(), bin], false, &both);
+        assert_eq!(
+            l.path.as_deref(),
+            Some(d.join("copilot").as_path()),
+            "reason: npm_before_native {l:?}"
+        );
+    }
+
+    /// f163c r4 N3: npm's entry is its whole tail `node_modules/@github/copilot/npm-loader.js`
+    /// (any case), inside npm's global folder; another file there, or the same tail elsewhere,
+    /// is not.
+    #[test]
+    fn npm_s_entry_is_its_whole_tail_inside_npm_s_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let r = std::fs::canonicalize(t.path()).unwrap();
+        let places = NpmPlaces {
+            npm: vec![r.join("lib")],
+            bin: vec![],
+        };
+        std::fs::create_dir_all(r.join("lib")).unwrap();
+        let under = |parts: &[&str]| parts.iter().fold(r.join("lib"), |p, s| p.join(s));
+        assert!(copilot_entry_in(&under(&COPILOT_ENTRY), &places));
+        assert!(copilot_entry_in(
+            &under(&["node_modules", "@GitHub", "Copilot", "npm-loader.JS"]),
+            &places
+        ));
+        for wrong in [
+            ["node_modules", "@github", "copilot", "index.js"],
+            ["node_modules", "@github", "copilot2", "npm-loader.js"],
+            ["node_modules", "@evil", "copilot", "npm-loader.js"],
+            ["other_modules", "@github", "copilot", "npm-loader.js"],
+        ] {
+            assert!(
+                !copilot_entry_in(&under(&wrong), &places),
+                "reason: not_entry_taken {wrong:?}"
+            );
+        }
+        let out = COPILOT_ENTRY
+            .iter()
+            .fold(r.join("elsewhere"), |p, s| p.join(s));
+        assert!(!copilot_entry_in(&out, &places), "reason: entry_out_of_npm");
     }
 
     /// f163c NARROW-copilot-install-ways (andywin) + this Mac: npm's copilot is GitHub's signed
