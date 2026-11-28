@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW6, WY1–WY3 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
+# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW6, WY1–WY3, RC1–RC3 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
 # grok's installer links `grok` to is still grok (its checks run, one program a turn), a listed
 # brand whose real file is not known as that brand starts nothing; a turn's result with no time
 # of its own says the turn's, never 0, and one with its own keeps it; a codex seat's answer and
@@ -115,4 +115,18 @@ se '                .insert(seat_id.to_owned(), w);' \
 se '            .find(|known| *known == w)' \
    '            .find(|known| *known == w || true) // knife' \
    a_seat_keeps_why_its_program_was_last_refused_as_a_fixed_word_only
-echo "KNIVES-OK n60four 21"
+uq() { python3 -I scripts/knife.py crates/aibd/src/usage.rs "$1" "$2" --expect-fail "usage::tests::$3" \
+  -- cargo test -p aibd --locked --lib "usage::tests::$3"; }
+# RC1 a reset credit already redeemed is counted as available
+uq '        .filter(|c| c.status.as_deref() == Some("available"))' \
+   '        .filter(|c| c.status.as_deref() == Some("available") || true) // knife' \
+   codex_says_its_reset_credits_by_kind_and_nothing_else_of_them
+# RC2 every credit listed is read, however many
+uq '        .take(RESET_CREDITS_MAX)' \
+   '        .take(usize::MAX) // knife' \
+   codex_says_its_reset_credits_by_kind_and_nothing_else_of_them
+# RC3 the reset credits never reach the page
+uq '    if let Some(resets) = resets_of(v) {' \
+   '    if let Some(resets) = resets_of(v).filter(|_| false) { // knife' \
+   codex_says_its_reset_credits_by_kind_and_nothing_else_of_them
+echo "KNIVES-OK n60four 24"
