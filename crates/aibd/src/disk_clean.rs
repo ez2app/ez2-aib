@@ -3116,7 +3116,10 @@ mod tests {
             trash.join(format!("{}-c_b-0", secs(now))).exists(),
             "reason: fresh_item_purged"
         );
-        assert_eq!(purge(&trash, 0, now), (1, 6));
+        // what the disk gives back, not the 6 bytes written (lin APFS: 4096; 17088 lin gate)
+        let fresh = size_of(&trash.join(format!("{}-c_b-0", secs(now))));
+        assert!(fresh >= 6);
+        assert_eq!(purge(&trash, 0, now), (1, fresh));
         assert!(trash.join("README").exists());
         // a trash that is a link deletes nothing
         #[cfg(unix)]
