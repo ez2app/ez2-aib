@@ -389,6 +389,8 @@ pub async fn add(st: AppState, body: Value, by: String) -> Response {
             key_path: key_path.to_string_lossy().into_owned(),
             added_at: now_unix(),
             added_by: by.clone(),
+            via: None,
+            hop_user: None,
         };
         let saved = crate::managed_test::save_snapshot(&db, &h.name, &before, row.added_at)
             .and_then(|()| db.managed_host_add(&row));
@@ -522,6 +524,8 @@ mod tests {
             key_path: "/d/k".into(),
             added_at: 1,
             added_by: "page:00".into(),
+            via: None,
+            hop_user: None,
         };
         let v = container_candidates(&[
             mk("box-1", "test_container"),
@@ -577,6 +581,8 @@ mod tests {
             key_path: "/d/k".into(),
             added_at: 1,
             added_by: "page:00".into(),
+            via: None,
+            hop_user: None,
         };
         let base = [mk("h_1", "192.0.2.10"), mk("h_2", "192.0.2.11")];
         assert!(all_handoff_targets(&base));
@@ -664,6 +670,8 @@ mod tests {
             key_path: "/d/trusted/partner_test_ed25519".into(),
             added_at: 1,
             added_by: "page:00".into(),
+            via: None,
+            hop_user: None,
         };
         let v = row(&h);
         assert_eq!(v["addr"], "192.0.2.10");

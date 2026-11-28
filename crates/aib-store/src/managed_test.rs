@@ -23,10 +23,14 @@ pub(crate) fn add_tables(conn: &Connection) -> Result<()> {
             user TEXT NOT NULL,
             hostkey TEXT NOT NULL,
             kind TEXT NOT NULL CHECK (kind IN ('test_container', 'server')),
-            source TEXT NOT NULL CHECK (source IN ('trusted', 'manual')),
+            source TEXT NOT NULL CHECK (source IN ('trusted', 'manual', 'site')),
             key_path TEXT NOT NULL,
             added_at INTEGER NOT NULL,
-            added_by TEXT NOT NULL
+            added_by TEXT NOT NULL,
+            via TEXT,
+            hop_user TEXT,
+            CHECK ((via IS NULL AND hop_user IS NULL)
+                OR (via IS NOT NULL AND hop_user IS NOT NULL AND kind = 'test_container'))
         );
         CREATE TABLE IF NOT EXISTS seat_hosts (
             seat_id TEXT NOT NULL,
@@ -53,15 +57,20 @@ pub struct ManagedHost {
     /// `test_container` (a test container this flow made, the only kind ever handed to a
     /// partner) / `server` (never handed over: 3e53b PRE-READ-host-b2b4 r1 closed comparison).
     pub kind: String,
-    /// `trusted` / `manual`.
+    /// `trusted` / `manual` / `site` (a test container the signed open-a-site flow made, B4).
     pub source: String,
     pub key_path: String,
     pub added_at: i64,
     pub added_by: String,
+    /// A test container reached through a jump: the jump's row id (a `server` row, read
+    /// again each run); `None` = reached straight (IFACE-host-handoff r1).
+    pub via: Option<String>,
+    /// The jump's user for this container (`aibhop`), with `via` only.
+    pub hop_user: Option<String>,
 }
 
 const HOST_COLS: &str =
-    "id, name, addr, port, user, hostkey, kind, source, key_path, added_at, added_by";
+    "id, name, addr, port, user, hostkey, kind, source, key_path, added_at, added_by, via, hop_user";
 
 fn host_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<ManagedHost> {
     let port: i64 = r.get(3)?;
@@ -77,6 +86,8 @@ fn host_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<ManagedHost> {
         key_path: r.get(8)?,
         added_at: r.get(9)?,
         added_by: r.get(10)?,
+        via: r.get(11)?,
+        hop_user: r.get(12)?,
     })
 }
 
@@ -98,8 +109,17 @@ impl MessageDb {
             if taken.is_some() {
                 return Err(StoreError::Invalid("host_name_taken"));
             }
+            // a jump is a server row already there (closed comparison), never another container
+            if let Some(v) = &h.via {
+                let k: Option<String> = conn
+                    .query_row("SELECT kind FROM managed_hosts WHERE id = ?1", [v], |r| r.get(0))
+                    .optional()?;
+                if k.as_deref() != Some("server") {
+                    return Err(StoreError::Invalid("via_not_a_server"));
+                }
+            }
             conn.execute(
-                &format!("INSERT INTO managed_hosts ({HOST_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"),
+                &format!("INSERT INTO managed_hosts ({HOST_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"),
                 params![
                     h.id,
                     h.name,
@@ -111,7 +131,9 @@ impl MessageDb {
                     h.source,
                     h.key_path,
                     h.added_at,
-                    h.added_by
+                    h.added_by,
+                    h.via,
+                    h.hop_user
                 ],
             )?;
             Ok(())
@@ -279,6 +301,8 @@ mod tests {
             key_path: "/d/trusted/partner_test_ed25519".into(),
             added_at: 1,
             added_by: "page:00".into(),
+            via: None,
+            hop_user: None,
         }
     }
 
@@ -307,6 +331,54 @@ mod tests {
         assert!(m.managed_host_remove("h_a").unwrap());
         assert!(!m.managed_host_remove("h_a").unwrap());
         assert!(m.managed_host_list().unwrap().is_empty());
+    }
+
+    /// IFACE-host-handoff r1: a container's jump is a server row already listed, given with
+    /// its jump user; a server never has a jump; a container made by the site flow is `site`.
+    #[test]
+    fn a_container_jumps_only_through_a_listed_server() {
+        let (_d, m) = db();
+        let mut hop = host("h_hop", "hop");
+        hop.kind = "server".into();
+        hop.source = "manual".into();
+        m.managed_host_add(&hop).unwrap();
+        let mut c = host("h_c1", "c1");
+        c.source = "site".into();
+        c.via = Some("h_hop".into());
+        c.hop_user = Some("aibhop".into());
+        m.managed_host_add(&c).unwrap();
+        let back = m.managed_host_get("h_c1").unwrap().unwrap();
+        assert_eq!(back.via.as_deref(), Some("h_hop"));
+        assert_eq!(back.hop_user.as_deref(), Some("aibhop"));
+        assert_eq!(back.source, "site");
+        // through a container, or a row not there: refused
+        let mut c2 = host("h_c2", "c2");
+        c2.via = Some("h_c1".into());
+        c2.hop_user = Some("aibhop".into());
+        assert!(
+            m.managed_host_add(&c2).is_err(),
+            "reason: jump_through_a_container"
+        );
+        c2.via = Some("h_none".into());
+        assert!(
+            m.managed_host_add(&c2).is_err(),
+            "reason: jump_through_nothing"
+        );
+        // a jump without its user, or a server with a jump
+        c2.via = Some("h_hop".into());
+        c2.hop_user = None;
+        assert!(
+            m.managed_host_add(&c2).is_err(),
+            "reason: jump_without_user"
+        );
+        let mut s2 = host("h_s2", "s2");
+        s2.kind = "server".into();
+        s2.via = Some("h_hop".into());
+        s2.hop_user = Some("aibhop".into());
+        assert!(
+            m.managed_host_add(&s2).is_err(),
+            "reason: server_with_a_jump"
+        );
     }
 
     /// B3 slice 3: a seat's hosts are written once (a second write never adds one), read back,

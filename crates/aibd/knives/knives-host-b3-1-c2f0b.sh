@@ -130,3 +130,10 @@ hj '        format!("UserKnownHostsFile {}", known_hosts.display()),' '        "
 # HB34 a non-container kind gets the partner key (bites hm19_test_host_uses_dedicated_partner_key)
 mt '    handoff_target(kind).then(|| partner_key_path(data))' '    Some(partner_key_path(data))' \
   hm19_test_host_uses_dedicated_partner_key
+# ---- IFACE-host-handoff r1: a container's jump (via / hop_user) ----
+# HB35 a container jumps through another container (bites a_container_jumps_only_through_a_listed_server)
+st '                if k.as_deref() != Some("server") {' '                if k.is_none() {' \
+  a_container_jumps_only_through_a_listed_server
+# HB36 a server is stored with a jump (bites a_container_jumps_only_through_a_listed_server)
+st "                OR (via IS NOT NULL AND hop_user IS NOT NULL AND kind = 'test_container'))" "                OR (via IS NOT NULL AND hop_user IS NOT NULL))" \
+  a_container_jumps_only_through_a_listed_server

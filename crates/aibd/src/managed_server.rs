@@ -310,6 +310,8 @@ pub async fn add(st: AppState, body: Value, by: String) -> Response {
         key_path: key_path.to_string_lossy().into_owned(),
         added_at: now_unix(),
         added_by: by.clone(),
+        via: None,
+        hop_user: None,
     };
     let id = row.id.clone();
     let saved = tokio::task::spawn_blocking(move || db.managed_host_add(&row))
@@ -514,6 +516,8 @@ mod tests {
             key_path: "/d/trusted/reach_ed25519".into(),
             added_at: 1,
             added_by: "page:x".into(),
+            via: None,
+            hop_user: None,
         };
         let rows = vec![row("srv-a", "server"), row("aibtest-1", "test_container")];
         let s = servers(&rows);
