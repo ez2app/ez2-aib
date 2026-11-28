@@ -750,7 +750,7 @@ pub async fn act(
                     "disk-clean is used from the built-in page only",
                 );
             }
-            return crate::disk_clean::scan_act().await;
+            return crate::disk_clean::scan_act(&st).await;
         }
         Some(crate::disk_clean::APPLY | crate::disk_clean::EMPTY) => {
             let cleans_not_from_this_page = held_as_user_page(&page).await || page.carried;
@@ -1828,7 +1828,7 @@ mod tests {
         let sgate = sarm
             .find("if scans_as_user_page {\n                return refuse(")
             .expect("reason: a_user_page_scans");
-        assert!(sgate < sarm.find("scan_act()").expect("scan"));
+        assert!(sgate < sarm.find("scan_act(&st)").expect("scan"));
     }
 
     /// account-relay (3e53b PRE-READ-multi-account 共通): accounts are added, removed and

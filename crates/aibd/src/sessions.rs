@@ -1201,6 +1201,17 @@ impl Sessions {
         let _ = self.started.set(tx);
     }
 
+    /// The working folders of the sessions aibd has now, in any state still live and queued
+    /// (disk-clean: a build cache in one is in use; reads only memory).
+    pub fn live_cwds(&self) -> Vec<PathBuf> {
+        let g = lock(&self.inner);
+        g.live
+            .values()
+            .map(|e| PathBuf::from(&e.rec.cwd))
+            .chain(g.queue.iter().map(|q| q.cwd.clone()))
+            .collect()
+    }
+
     /// Seats with a running session now (A11; reads only memory).
     pub fn live_seats(&self) -> Vec<String> {
         live_seats_of(&lock(&self.inner))

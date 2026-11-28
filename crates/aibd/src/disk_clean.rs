@@ -70,6 +70,8 @@ pub enum Root {
     /// aibd's data folder (the OS default: `~/Library/Application Support/app.Ez2.AIB`,
     /// `%LOCALAPPDATA%\Ez2\AIB\data`).
     AibData,
+    /// `FOLDERID_Profile` (Windows): where build caches are looked for.
+    Profile,
 }
 
 /// Which entries of a rule's folder are kept.
@@ -87,6 +89,9 @@ pub enum Keep {
     /// the service entry, signatures and names, never by one file a program can write
     /// (DESIGN-diskclean-release-leftovers-ebab8-1128 r1, 3e53b PRE-READ M1–M3 / L1–L2).
     Release(Rel),
+    /// Build caches cargo made, looked for under the root ([`crate::disk_clean_dev`]): each one
+    /// is an entry, told by its marks and shape, never by its name (3e53b PRE-READ-dev-big M1).
+    Build,
 }
 
 /// Which leftovers of AIB's own releases a [`Keep::Release`] rule lists.
@@ -442,6 +447,26 @@ pub const RULES: &[Rule] = &[
         OLD_RELEASE,
         &[],
     ),
+    // the developer class (DESIGN-diskclean-release-leftovers-ebab8-1128 r3 1, 5): it lists only
+    // where cargo left a build cache
+    r(
+        "dev-build",
+        Os::Mac,
+        Root::Home,
+        &[],
+        Keep::Build,
+        crate::disk_clean_dev::BUILD_WHY,
+        &[],
+    ),
+    r(
+        "dev-build-win",
+        Os::Windows,
+        Root::Profile,
+        &[],
+        Keep::Build,
+        crate::disk_clean_dev::BUILD_WHY,
+        &[],
+    ),
 ];
 
 /// Why AIB's own release leftovers may go (the page's words).
@@ -475,6 +500,15 @@ pub struct Roots {
     /// The previews on `previews.json` that are not retired; `None`: the list cannot be read
     /// (then no preview folder is listed). The list only ever adds candidates (M3).
     pub previews_live: Option<Vec<String>>,
+    /// [`Root::Profile`] (Windows).
+    pub profile: Option<PathBuf>,
+    /// The Videos Known Folder (Windows; macOS has `~/Movies`): a big item, listed only.
+    pub videos: Option<PathBuf>,
+    /// The working folders of the open seats; `None` = they could not be read (then no build
+    /// cache is listed: 3e53b PRE-READ-dev-big L3).
+    pub seat_dirs: Option<Vec<PathBuf>>,
+    /// How many local snapshots macOS keeps (a big item, counted only: N1).
+    pub snapshots: Option<u64>,
 }
 
 impl Roots {
@@ -484,6 +518,7 @@ impl Roots {
             Root::LocalAppData => self.local_app_data.as_deref(),
             Root::AibBin => self.aib_bin.as_deref(),
             Root::AibData => self.aib_data.as_deref(),
+            Root::Profile => self.profile.as_deref(),
         }
     }
 
@@ -495,6 +530,8 @@ impl Roots {
             Roots {
                 aib_bin: local.as_ref().map(|l| l.join(crate::winsetup::DIR_NAME)),
                 local_app_data: local,
+                profile: aib_sys::winshortcut::profile_folder(),
+                videos: aib_sys::winshortcut::videos_folder(),
                 ..Roots::default()
             }
         } else {
@@ -530,6 +567,15 @@ impl Roots {
         r.previews_live = r.aib_data.as_deref().and_then(previews_live);
         r.rollback_ok = rollback_ok_here(r.aib_bin.as_deref(), r.own_exe.as_deref());
         r
+    }
+
+    /// [`Self::here`] with the working folders of the sessions aibd runs now (a build cache in
+    /// one of them is in use).
+    pub fn here_with(sessions: &crate::sessions::Sessions) -> Self {
+        Roots {
+            seat_dirs: Some(sessions.live_cwds()),
+            ..Self::here()
+        }
     }
 }
 
@@ -588,7 +634,7 @@ pub struct Ident {
 }
 
 #[cfg(unix)]
-fn ident(m: &std::fs::Metadata) -> Ident {
+pub(crate) fn ident(m: &std::fs::Metadata) -> Ident {
     use std::os::unix::fs::MetadataExt;
     Ident {
         a: m.dev(),
@@ -598,7 +644,7 @@ fn ident(m: &std::fs::Metadata) -> Ident {
 }
 
 #[cfg(windows)]
-fn ident(m: &std::fs::Metadata) -> Ident {
+pub(crate) fn ident(m: &std::fs::Metadata) -> Ident {
     use std::os::windows::fs::MetadataExt;
     Ident {
         a: m.creation_time(),
@@ -758,6 +804,16 @@ pub fn scan_rule(
     if app_running(procs, rule.busy) {
         return (Vec::new(), vec![skip(Some(folder), "app_running")]);
     }
+    if rule.keep == Keep::Build {
+        return crate::disk_clean_dev::scan_build(
+            rule,
+            &folder,
+            procs,
+            roots.seat_dirs.as_deref(),
+            now,
+            &crate::disk_clean_dev::LIMITS,
+        );
+    }
     if let Keep::Release(rel) = rule.keep {
         return scan_release(rule, rel, &folder, roots, procs, now);
     }
@@ -791,8 +847,8 @@ pub fn scan_rule(
     }
     // which entry is current, by the rule's own way; not told ⇒ nothing of the rule moves
     let current: Option<String> = match rule.keep {
-        // a release rule was answered above
-        Keep::Whole | Keep::Release(_) => None,
+        // a release or build rule was answered above
+        Keep::Whole | Keep::Release(_) | Keep::Build => None,
         Keep::Newest => entries
             .iter()
             .filter_map(|(_, n, _)| version(n).map(|v| (v, n.clone())))
@@ -1458,13 +1514,32 @@ pub fn apply(
             out.push(skipped("not_candidate"));
             continue;
         };
-        let (cands, skips) = scan_rule(rule, roots, procs, now);
-        if !cands.iter().any(|c| c.path == row.path) {
-            let why = skips
-                .iter()
-                .find(|s| s.path.as_deref().is_none_or(|sp| row.path.starts_with(sp)))
-                .map(|s| s.reason)
-                .unwrap_or("not_candidate");
+        // a build cache is checked again where it is (L1), not looked for again under the home
+        let fresh = if rule.keep == Keep::Build {
+            match (roots.of(rule.root), procs) {
+                (Some(root), Some(p)) => crate::disk_clean_dev::still(
+                    root,
+                    &row.path,
+                    p,
+                    roots.seat_dirs.as_deref(),
+                    now,
+                ),
+                (None, _) => Err("not_candidate"),
+                (_, None) => Err("procs_unreadable"),
+            }
+        } else {
+            let (cands, skips) = scan_rule(rule, roots, procs, now);
+            if cands.iter().any(|c| c.path == row.path) {
+                Ok(())
+            } else {
+                Err(skips
+                    .iter()
+                    .find(|s| s.path.as_deref().is_none_or(|sp| row.path.starts_with(sp)))
+                    .map(|s| s.reason)
+                    .unwrap_or("not_candidate"))
+            }
+        };
+        if let Err(why) = fresh {
             out.push(skipped(why));
             continue;
         }
@@ -1553,8 +1628,26 @@ pub fn scan_now(home: &Path, rules: &[Rule], roots: &Roots, procs: Option<&[Proc
     let scan_id = crate::sessions::new_id("cs_").unwrap_or_default();
     let page_rows: Vec<Value> = rows
         .iter()
-        .map(|(id, c)| json!({"id": id, "rule": c.rule, "why": c.why, "path": c.path, "bytes": c.bytes}))
+        .map(|(id, c)| {
+            json!({"id": id, "rule": c.rule, "why": c.why, "path": c.path, "bytes": c.bytes,
+            "if_deleted": crate::disk_clean_dev::if_deleted(c.why)})
+        })
         .collect();
+    let places = if cfg!(windows) {
+        crate::disk_clean_dev::big_places_win(
+            roots.local_app_data.as_deref(),
+            roots.profile.as_deref(),
+            roots.videos.as_deref(),
+        )
+    } else {
+        roots
+            .home
+            .as_deref()
+            .map(crate::disk_clean_dev::big_places_mac)
+            .unwrap_or_default()
+    };
+    let big =
+        crate::disk_clean_dev::big_list(places, roots.snapshots, crate::disk_clean_dev::BIG_LIMIT);
     let total: u64 = rows.iter().map(|(_, c)| c.bytes).sum();
     *last() = Some(Scan {
         id: scan_id.clone(),
@@ -1563,7 +1656,7 @@ pub fn scan_now(home: &Path, rules: &[Rule], roots: &Roots, procs: Option<&[Proc
     });
     json!({
         "state": "ok", "scan_id": scan_id, "scanned_at": secs(now),
-        "rows": page_rows, "total_bytes": total,
+        "rows": page_rows, "total_bytes": total, "big": big,
         "skipped": skips.iter().map(|s| json!({"rule": s.rule, "path": s.path, "reason": s.reason})).collect::<Vec<_>>(),
         "trash": trash_json(&trash),
         "windows_rules_measured": false,
@@ -1576,19 +1669,19 @@ fn plugin_on() -> Option<(PathBuf, bool)> {
     Some((h, on))
 }
 
-pub async fn scan_act() -> Response {
-    let got = tokio::task::spawn_blocking(|| {
+pub async fn scan_act(st: &AppState) -> Response {
+    let sessions = st.sessions.clone();
+    let got = tokio::task::spawn_blocking(move || {
         let (h, on) = plugin_on()?;
         if !on {
             return Some(Err(()));
         }
         let procs = procs_now();
-        Some(Ok(scan_now(
-            &h,
-            &rules_here(),
-            &Roots::here(),
-            procs.as_deref(),
-        )))
+        let roots = Roots {
+            snapshots: crate::disk_clean_dev::snapshots_now(),
+            ..Roots::here_with(&sessions)
+        };
+        Some(Ok(scan_now(&h, &rules_here(), &roots, procs.as_deref())))
     })
     .await;
     match got {
@@ -1603,6 +1696,26 @@ pub(crate) fn mb(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / 1_048_576.0)
 }
 
+/// How a build cache was told, on the fingerprint window and the card (3e53b PRE-READ-dev-big M1 c:
+/// the owner reads the paths, not only 「可重建」).
+pub const BUILD_TOLD: &str = "(編譯暫存，依 cargo 留下的標記判斷，請看路徑)";
+
+/// A build cache is among the rows.
+fn told_by_marks(rows: &[&Cand]) -> bool {
+    rows.iter()
+        .any(|c| c.why == crate::disk_clean_dev::BUILD_WHY)
+}
+
+/// How many full paths the window and the card show: five when a build cache is among them (M1
+/// c), else three.
+fn shown_paths(rows: &[&Cand]) -> usize {
+    if told_by_marks(rows) {
+        5
+    } else {
+        3
+    }
+}
+
 /// The fingerprint window's ask for moving `ids` of `scan`: count, total, the first paths.
 fn apply_ask(scan: &Scan, ids: &[String], by: String) -> crate::owner_ok::Ask {
     let rows: Vec<&Cand> = ids
@@ -1612,7 +1725,7 @@ fn apply_ask(scan: &Scan, ids: &[String], by: String) -> crate::owner_ok::Ask {
     let total: u64 = rows.iter().map(|c| c.bytes).sum();
     let first: Vec<String> = rows
         .iter()
-        .take(3)
+        .take(shown_paths(&rows))
         .map(|c| c.path.to_string_lossy().into_owned())
         .collect();
     let more = rows.len().saturating_sub(first.len());
@@ -1620,6 +1733,9 @@ fn apply_ask(scan: &Scan, ids: &[String], by: String) -> crate::owner_ok::Ask {
     let mut resource = first.join("、");
     if more > 0 {
         resource.push_str(&format!(" 另 {more} 條"));
+    }
+    if told_by_marks(&rows) {
+        resource.push_str(BUILD_TOLD);
     }
     let mut sorted = ids.to_vec();
     sorted.sort();
@@ -1658,12 +1774,16 @@ pub fn apply_shown(scan: &Scan, ids: &[String]) -> Value {
         json!({"k": "條數", "v": format!("{} 條", rows.len())}),
         json!({"k": "合計", "v": mb(total), "up": true}),
     ];
-    for c in rows.iter().take(3) {
+    let n = shown_paths(&rows);
+    for c in rows.iter().take(n) {
         out.push(json!({"k": "路徑", "v": c.path.to_string_lossy()}));
     }
-    let more = rows.len().saturating_sub(3);
+    let more = rows.len().saturating_sub(n);
     if more > 0 {
         out.push(json!({"k": "另", "v": format!("{more} 條")}));
+    }
+    if told_by_marks(&rows) {
+        out.push(json!({"k": "", "v": BUILD_TOLD.trim()}));
     }
     out.push(json!({"k": "", "v": format!(
         "搬進 AIB 垃圾桶,{} 天後才真的空出來(之前可救回)",
@@ -1741,6 +1861,7 @@ pub async fn apply_act(st: AppState, body: Value, by: String) -> Response {
     if !crate::owner_ok::approved_for(&ticket, &ask) {
         return crate::repos::not_approved();
     }
+    let sessions = st.sessions.clone();
     let done = tokio::task::spawn_blocking(move || {
         let trash = trash_dir(&home);
         let procs = procs_now();
@@ -1748,7 +1869,7 @@ pub async fn apply_act(st: AppState, body: Value, by: String) -> Response {
             &scan,
             &ids,
             &rules_here(),
-            &Roots::here(),
+            &Roots::here_with(&sessions),
             procs.as_deref(),
             &trash,
             SystemTime::now(),
@@ -2000,7 +2121,12 @@ mod tests {
             assert!(
                 matches!(
                     r.why,
-                    "old_version" | "download_cache" | "app_cache" | "log" | "old_release"
+                    "old_version"
+                        | "download_cache"
+                        | "app_cache"
+                        | "log"
+                        | "old_release"
+                        | "build_cache"
                 ),
                 "{}",
                 r.id
@@ -2011,7 +2137,10 @@ mod tests {
         assert!(RULES
             .iter()
             .filter(|r| r.os == Os::Windows)
-            .all(|r| matches!(r.root, Root::LocalAppData | Root::AibBin | Root::AibData)));
+            .all(|r| matches!(
+                r.root,
+                Root::LocalAppData | Root::AibBin | Root::AibData | Root::Profile
+            )));
         // AIB's own release rules: the same on both systems (DESIGN-diskclean-release §分工)
         let rel = |os| {
             RULES
@@ -2643,6 +2772,43 @@ mod tests {
         let e = empty_shown(3, 2 * 1_048_576);
         assert_eq!(e[1]["v"], "2.0 MB");
         assert!(e[2]["v"].as_str().unwrap().contains("救不回來"));
+    }
+
+    /// DC20 (3e53b PRE-READ-dev-big M1 c): with a build cache among them, the window and the card
+    /// name the first five full paths and say they were told by cargo's marks.
+    #[test]
+    fn the_window_names_build_caches_full_paths_and_how_they_were_told() {
+        let mk = |n: u64| Cand {
+            rule: "dev-build",
+            why: crate::disk_clean_dev::BUILD_WHY,
+            path: PathBuf::from(format!("/h/wt/p{n}/target")),
+            bytes: 1_048_576,
+            ident: Ident {
+                a: n,
+                b: n,
+                dir: true,
+            },
+        };
+        let scan = Scan {
+            id: "cs_1".into(),
+            at: 0,
+            rows: (0..7).map(|n| (format!("c_{n}"), mk(n))).collect(),
+        };
+        let ids: Vec<String> = (0..7).map(|n| format!("c_{n}")).collect();
+        let a = apply_ask(&scan, &ids, "page:x".into());
+        assert!(a.resource.contains("/h/wt/p4/target") && !a.resource.contains("/h/wt/p5/"));
+        assert!(a.resource.contains("另 2 條"));
+        assert!(
+            a.resource.contains("依 cargo 留下的標記判斷"),
+            "{}",
+            a.resource
+        );
+        let s = apply_shown(&scan, &ids).to_string();
+        assert!(
+            s.contains("/h/wt/p4/target") && s.contains("依 cargo 留下的標記判斷"),
+            "{s}"
+        );
+        assert!(!s.contains("安全"));
     }
 
     // ---- AIB's own release leftovers (3e53b PRE-READ-diskclean-release RL1–RL15) ----

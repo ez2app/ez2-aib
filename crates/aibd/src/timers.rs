@@ -340,6 +340,14 @@ pub static CODESIGN_WAIT: Timer = Timer::operation(
     "one macOS codesign of a provider's program or of an aibd build; at 30 s its group is killed and reaped (DECISION-guide-nonblocking-ebab8-1128 §二 2; ebab8 11-28 10:37)",
 );
 
+/// disk-clean: the local snapshots counted.
+pub static SNAPSHOT_COUNT_WAIT: Timer = Timer::operation(
+    "disk.snapshot_count_wait",
+    ms(100),
+    secs(10),
+    "only during a clean_scan on macOS: re-check the one /usr/bin/tmutil listlocalsnapshots / (empty environment) until it exits, kill it at 10 s; only the count is kept (3e53b PRE-READ-diskclean-dev-big N1, 6770f 11-28)",
+);
+
 pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
     "provider.login_status_wait",
     ms(200),
@@ -467,6 +475,7 @@ pub static ALL: &[&Timer] = &[
     &PROVIDER_LOGIN_WAIT,
     &PROVIDER_LOGIN_STATUS_WAIT,
     &CODESIGN_WAIT,
+    &SNAPSHOT_COUNT_WAIT,
     &PROVIDER_FETCH_WAIT,
     &DM_MIRROR,
     &SEAT_TICK,
