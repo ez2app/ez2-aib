@@ -8520,7 +8520,12 @@
   AP_MODE.host = ['管理主機', '高'];
   FP_MODE.host = '管理主機';
   const HS_SHELL = '代連 = 把那台主機的 shell 交給這位 AI,不是唯讀。';
-  const HS_WHY = { host_not_in_list: '這台不在測試機清單裡(伺服器要用「加一台」填位址)', test_host_busy: '這台測試機正在跑收據,跑完才能交給夥伴', unknown_act_type: '這一版 AIB 還沒有管理主機', host_addr_refused: '這個位址不能加(本機、這台自己、link-local 或保留段)', host_name_taken: '名稱跟另一台重複', host_unknown: '找不到這台(可能別的分頁拿掉了)', host_key_unreachable: '連不到這台,拿不到主機金鑰', host_user: '使用者只能英數、點、底線、減號,不能 - 開頭', host_key_path: '金鑰路徑不對(要完整路徑、不能 - 開頭)', hosts_missing: '管理主機要至少勾一台', host_verify_failed: '主機驗證沒過(主機金鑰對不上,或那台拒絕登入)', host_ssh_missing: '這台 Windows 沒有內建 OpenSSH,管理主機開不了' };
+  const HS_WHY = { host_not_in_list: '這台不在測試機清單裡(伺服器要用「加一台」填位址)', test_host_busy: '這台測試機正在跑收據,跑完才能交給夥伴', unknown_act_type: '這一版 AIB 還沒有管理主機', host_addr_refused: '這個位址不能加(本機、這台自己、link-local 或保留段)', host_name_taken: '這台已經交給一位夥伴了', host_unknown: '找不到這台(可能別的分頁拿掉了)', host_key_unreachable: '用你的登入連那台沒有回應', host_user: '使用者只能英數、點、底線、減號,不能 - 開頭', host_key_path: '金鑰路徑不對(要完整路徑、不能 - 開頭)', hosts_missing: '管理主機要至少勾一台', host_verify_failed: '主機驗證沒過(主機金鑰對不上,或那台拒絕登入)', host_ssh_missing: '這台 Windows 沒有內建 OpenSSH,管理主機開不了',
+    // c2f0b B3 第 1–3 顆(3927a323ce):後端拒絕原因(回 {code, reason},hsCode 先讀 reason)
+    page_only: '只有這台 AIB 的內建頁、這次配對,才能把主機交給夥伴', host_page_only: '管理主機的席只能從這台 AIB 的內建頁開', host_seat_alone: '管理主機的席要開在自己的資料夾:不能同時選倉、模板、跟別席同資料夾或交接單',
+    handoff_target_pending: '這一版還不能交:交給夥伴的對象是這條流程建好的測試容器,要等容器那一步做好', write_failed: '那台寫不進夥伴的登入行,沒有交出去', remove_failed: '那台的夥伴登入行拿不掉;這台先別再交給別人,重按一次「收回」',
+    kind: '這一版只能交測試機', add_body: '送出的內容不對,關掉重新選一次', remove_body: '送出的內容不對,重新讀過再收回', store: 'AIB 讀不到已交出的主機清單', no_home: 'AIB 找不到自己的資料夾,夥伴鑰匙放不進去', system_dir_unreadable: 'AIB 讀不到系統資料夾,夥伴鑰匙放不進去',
+    keygen_failed: '夥伴鑰匙沒做出來(系統的 ssh-keygen 沒成功)', key_unsafe: '夥伴鑰匙檔的權限不安全(別的帳號讀得到),為了安全不用它', bad_public_key: '夥伴鑰匙的公鑰檔壞了,為了安全不用它', partner_key_half: '夥伴鑰匙只剩公鑰、私鑰不見了;AIB 不會覆蓋,先別交管,這件請找管理這台 AIB 的人' };
   const HS_ADDR = { loopback: '本機位址(127.x / ::1)', link_local: 'link-local 位址', this_computer: '這台電腦自己', reserved: '保留段位址', multicast: '多播位址', unspecified: '0.0.0.0 這類未指定位址', no_address: '查不到這個名稱的位址' };
   const hsHas = (op) => hasAct(HS_ACTS[op]) === true;
   const hsCan = (pv) => !!pv && Array.isArray(pv.modes) && pv.modes.includes('host') && hsHas('list');
@@ -8959,6 +8964,7 @@
     const mpPath = String(A.mp || '').trim();
     if (mpPath && (!hoPath || !mpPathOk(mpPath))) { A.msg = hoPath ? '記憶包要是完整路徑、檔名 MEMPACK-<5 碼席碼>-<月日>.md(一行、不超過 400 字)' : '填了記憶包也要填交接單'; A.err = true; return render(); }
     if (hoPath && !hoPathOk(hoPath)) { A.msg = '交接單要是完整路徑、檔名 HANDOFF-….md(一行、不超過 400 字)'; A.err = true; return render(); }
+    if (A.mode === 'host' && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_alone; A.err = true; return render(); } // c2f0b 52cee67861:管理主機的席不帶交接單,送了 aibd 回 host_seat_alone
     try { localStorage.setItem('ws.lastPersona', persona); localStorage.setItem('ws.lastProvider', pv.key); } catch (e) { /* 記不住就下次再選 */ }
     A.busy = true; A.step = 1; A.msg = ''; A.grp = null; A.refuse = null; render();
     let body0 = null;

@@ -411,6 +411,16 @@ k '${soHasUse(a) ? '\'''\'' : '\''<i class="sonouse">這個帳號還沒開過席
 k 'return r ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : ' 'return false ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : '
 # SOP18 開席拒絕不讀 reason(IFACE r2:400 invalid_request + reason)
 k '  const soErr = (e) => { const c = [rgCode(e), e && e.code]' '  const soErr = (e) => { const c = [e && e.code]'
+# HSB1 管理主機的席拒絕沒白話(c2f0b B3 3927a323ce)
+k 'host_seat_alone: '\''管理主機的席要開在自己的資料夾:' 'host_seat_alone_x: '\''管理主機的席要開在自己的資料夾:'
+# HSB2 夥伴鑰匙只剩一半沒白話(c2f0b B3 3927a323ce)
+k 'partner_key_half: '\''夥伴鑰匙只剩公鑰、私鑰不見了;' 'partner_key_half_x: '\''夥伴鑰匙只剩公鑰、私鑰不見了;'
+# HSB3 已交給夥伴照舊說名稱重複(c2f0b B3 3927a323ce)
+k 'host_name_taken: '\''這台已經交給一位夥伴了'\''' 'host_name_taken: '\''名稱跟另一台重複'\'''
+# HSB4 交管對象未到沒白話(c2f0b B3 3927a323ce)
+k 'handoff_target_pending: '\''這一版還不能交:' 'handoff_target_pending_x: '\''這一版還不能交:'
+# HSB5 管理主機的席照樣帶交接單送出(c2f0b B3)
+k "    if (A.mode === 'host' && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_alone;" "    if (false && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_alone;"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

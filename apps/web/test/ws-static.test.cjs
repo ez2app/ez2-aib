@@ -2360,6 +2360,13 @@ const hsChecks = (async () => {
   // IFACE-page2 r2 C(3e53b 04:03):host_addr_refused 的 reason 寫出來、拿掉回 stopped 數、做過什麼(managed_host_log,只在 version.acts 有才讀)
   { const ae = (code, reason) => Object.assign(new Error(code), { status: 400, code: '', body: { error: { code, reason } } });
     ok(F.hsWhy(ae('host_addr_refused', 'this_computer')) === '這個位址不能加:這台電腦自己' && F.hsWhy(ae('host_addr_refused', 'weird')) === F.HS_WHY.host_addr_refused && /OpenSSH/.test(F.hsWhy(ae('host_ssh_missing'))) && /主機驗證沒過/.test(F.hsWhy(ae('host_verify_failed'))), 'reason: hs_r2_errors');
+    // c2f0b B3 第 1–3 顆(3927a323ce):後端回 {code: conflict…, reason};每個原因都有白話、不露英文
+    { const be = (code, reason) => Object.assign(new Error('x'), { status: 409, code, reason, body: { code, reason } });
+      const R = ['page_only', 'host_page_only', 'host_seat_alone', 'handoff_target_pending', 'write_failed', 'remove_failed', 'kind', 'add_body', 'remove_body', 'store', 'no_home', 'system_dir_unreadable', 'keygen_failed', 'key_unsafe', 'bad_public_key', 'partner_key_half', 'host_not_in_list', 'host_addr_refused', 'host_name_taken', 'host_unknown', 'host_key_unreachable', 'host_verify_failed'];
+      const bad = R.filter((r) => { const w = F.hsWhy(be('conflict', r)); return !w || w === 'x' || /[a-z]{4,}_/.test(w) || w !== F.HS_WHY[r]; });
+      ok(!bad.length, 'reason: hs_b3_reasons_have_words ' + bad.join(','));
+      ok(ws.includes("    if (A.mode === 'host' && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_alone; A.err = true; return render(); }") && (() => { const d0 = ws.indexOf('  async function doAdd('), d = ws.slice(d0, ws.indexOf('\n  }\n', d0)); return d.indexOf("if (A.mode === 'host' && (hoPath || mpPath))") > 0 && d.indexOf("if (A.mode === 'host' && (hoPath || mpPath))") < d.indexOf("const r = await fingerAct('seat_open'"); })(), 'reason: hs_b3_host_seat_no_handoff');
+      ok(F.HS_WHY.host_name_taken === '這台已經交給一位夥伴了' && F.HS_WHY.host_key_unreachable === '用你的登入連那台沒有回應' && /不會覆蓋/.test(F.HS_WHY.partner_key_half) && /內建頁/.test(F.HS_WHY.host_page_only) && !/終端機/.test(JSON.stringify(F.HS_WHY)), 'reason: hs_b3_words_match_backend'); }
     store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops', hostkey_sha256: 'SHA256:abc' }] }; await F.hsLoad();
     store.reply.managed_host_remove = { done: true, stopped: 2 }; await F.hsClick(mk('[data-hsdel]', { hsdel: 'h1' })); await F.hsClick(mk('[data-hsdelok]', { hsdelok: 'h1' }));
     ok(/正在跑的已停\(2 個\)/.test(S.hs.msg.text), 'reason: hs_r2_stopped');
