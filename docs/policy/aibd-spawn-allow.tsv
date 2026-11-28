@@ -1,0 +1,30 @@
+# aib-xtask aibd-spawn (DECISION-guide-nonblocking-ebab8-1128 §七-3, 90856 11-28): every file under crates/aibd/src that builds
+# a Command::new outside test code, path<TAB>category<TAB>reason. get = on a GET path today (debt, rows only go away).
+crates/aibd/src/hosts.rs	get	GET /api/v1/hosts → list → spawn_blocking(probe) → ssh per host; 60 s cache, stale ⇒ up to 15 s in the request
+crates/aibd/src/workspace.rs	get	GET /api/v1/version → login_now → copilot_token_stored → /usr/bin/security, on the async thread, every call
+crates/aibd/src/seat_worktree.rs	get	GET /api/v1/seats, /seats/{id}, /search (read_all → tree_state git per own-tree seat) and /seats/{id}/tree{,/log,/diff}
+crates/aibd/src/preview_tree.rs	get	GET /api/v1/nodes/{id}/preview-tree, /preview_up → in_any git merge-base per head × preview
+crates/aibd/src/preview_up.rs	get	same two GETs → expand_heads → git rev-parse per head; cargo build only from act preview_up
+crates/aibd/src/provider_fetch/maker.rs	get	GET /api/v1/guide and /session-policy → look → codesign --verify per native program, every call (guide p50 9.1 s 11-28)
+crates/aibd/src/preview.rs	get	GET /api/v1/previews → auto_swap_now → detached spawn of a preview aibd (not waited on); also act preview_start / update
+crates/aibd/src/gh_view.rs	act	POST act gh_view; run_timed shared helper
+crates/aibd/src/time_saved.rs	act	POST act time_saved (read-only, cached)
+crates/aibd/src/provider_login.rs	act	POST act provider_relogin (fingerprint)
+crates/aibd/src/repo_push.rs	act	POST act repo_push (fingerprint)
+crates/aibd/src/pr_api.rs	act	act pr_open (switch off by default)
+crates/aibd/src/sessions.rs	act	POST sessions / seat open gate; dequeue thread; grok/copilot turn check
+crates/aibd/src/platform/tree.rs	act	start_tree: the seat program (sessions launch); selfcheck at boot
+crates/aibd/src/seats.rs	act	start_session → init_work_repo git init
+crates/aibd/src/test_host_web.rs	act	POST act test_host_add / remove (fingerprint)
+crates/aibd/src/receipt_link.rs	act	act receipt_* ssh; bg thread aibd-receipt-poll; boot ssh-keygen
+crates/aibd/src/touch.rs	act	date for fingerprint window text on act / pair POSTs
+crates/aibd/src/touch_hud.rs	act	osascript countdown on fingerprint ask
+crates/aibd/src/drive_wake.rs	bg	threads aibd-drive-wake (600 s) / aibd-drive-refresh (300 s)
+crates/aibd/src/ctl.rs	boot	aibd ctl client
+crates/aibd/src/platform/mod.rs	boot	open_in_browser from aibd ctl web
+crates/aibd/src/platform/macos_launchd.rs	boot	install / start / stop CLI
+crates/aibd/src/platform/macos_codesign.rs	boot	aibd update CLI
+crates/aibd/src/install/update.rs	boot	aibd update selfcheck of the new exe
+crates/aibd/src/platform/check_tree.rs	boot	hidden __check-tree mode
+crates/aibd/src/platform/windows.rs	unsure	whoami / icacls via restrict_dir / write_private_file (~20 callers, a first write during a GET not ruled out)
+crates/aibd/src/provider_fetch.rs	unsure	Curl::fetch only reached from tests today
