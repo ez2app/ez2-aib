@@ -1466,10 +1466,10 @@
   const applyTheme = (t) => { const v = THEMES.some(([k]) => k === t) ? t : 'gold'; S.theme = v; try { localStorage.setItem(THEME_KEY, v); } catch (e) {} if (typeof document !== 'undefined' && document.documentElement) { if (v === 'gold') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; } };
   try { applyTheme(localStorage.getItem(THEME_KEY) || 'gold'); } catch (e) {}
   const UI_W = {
-    'zh-TW': { brand: '多席工作台', inbox: '📥 待審區', col_l: '功能', func: '模組', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', themeTip: '選擇畫面配色主題（即時切換、自動記住）' },
-    en: { brand: 'Multi-Seat', inbox: '📥 Inbox', col_l: 'Features', func: 'Modules', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', themeTip: 'Pick a color theme (instant switch, saved locally)' },
-    ja: { brand: 'マルチ席', inbox: '📥 受信箱', col_l: '機能', func: 'モジュール', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', themeTip: '配色テーマを選択（即時反映）' },
-    ko: { brand: '멀티 좌석', inbox: '📥 수신함', col_l: '기능', func: '모듈', tab_host: '호스트', tab_theme: '테마', tab_ext: '플러그인', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', themeTip: '색상 테마 선택(즉시 적용)' },
+    'zh-TW': { brand: 'AIB 多 AI 工作區', inbox: '📥 待審區', col_l: '功能', func: '模組', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', themeTip: '選擇畫面配色主題（即時切換、自動記住）' },
+    en: { brand: 'AIB Multi-AI Workspace', inbox: '📥 Inbox', col_l: 'Features', func: 'Modules', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', themeTip: 'Pick a color theme (instant switch, saved locally)' },
+    ja: { brand: 'AIB マルチAIワークスペース', inbox: '📥 受信箱', col_l: '機能', func: 'モジュール', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', themeTip: '配色テーマを選択（即時反映）' },
+    ko: { brand: 'AIB 멀티 AI 워크스페이스', inbox: '📥 수신함', col_l: '기능', func: '모듈', tab_host: '호스트', tab_theme: '테마', tab_ext: '플러그인', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', themeTip: '색상 테마 선택(즉시 적용)' },
   };
   const uiW = (k) => { const T = UI_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || UI_W['zh-TW']; return T[k] || UI_W['zh-TW'][k] || k; };
   const langPref = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { return 'auto'; } };

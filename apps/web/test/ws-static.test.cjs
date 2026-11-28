@@ -4336,6 +4336,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
 {
   const a = ws.indexOf('  const UI_W = {'), b = ws.indexOf('\n  };\n', a) + 5, box = {}; vm.createContext(box); vm.runInContext(ws.slice(a, b) + 'this.W = UI_W;', box);
   ok(JSON.stringify(['zh-TW', 'en', 'ja', 'ko'].map((l) => [box.W[l].col_l, box.W[l].func])) === '[["功能","模組"],["Features","Modules"],["機能","モジュール"],["기능","모듈"]]', 'reason: col_l_and_module_words');
+  ok(JSON.stringify(['zh-TW', 'en', 'ja', 'ko'].map((l) => box.W[l].brand)) === '["AIB 多 AI 工作區","AIB Multi-AI Workspace","AIB マルチAIワークスペース","AIB 멀티 AI 워크스페이스"]' && fs.readFileSync(path.join(__dirname, '..', 'dist', 'index.html'), 'utf8').includes('<title>AIB 多 AI 工作區</title>') && !['index.html', 'contacts.html', 'saved.html', 'ws.js', 'app.js', 'saved.js'].some((n) => fs.readFileSync(path.join(__dirname, '..', 'dist', n), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\/\*)/.test(l)).join('\n').includes('多席工作台')), 'reason: brand_name_aib_workspace'); // Andy 05:42「AIB多AI工作區」、05:44「是,全改」
   ok(ws.includes("const lHeadCtrl = `<div class=\"box lcolhd\"><b>${esc(uiW('col_l'))}</b>") && !ws.includes('<b>左欄</b>') && ws.includes("return `<div class=\"bh\"><b>${esc(uiW('func'))}</b>${lBlkCtrl('host')}</div>"), 'reason: col_l_header_not_wired');
 }
 

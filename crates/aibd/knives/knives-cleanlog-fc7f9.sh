@@ -11,6 +11,9 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.css: $1" >&2; }; }
+ki() { python3 -I scripts/knife.py apps/web/dist/index.html "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS index.html: $1" >&2; }; }
 # CLP1 沒有 clean_log 也出記錄分頁
 k 'if (O.kind === '\''clean'\'' && hasAct('\''clean_log'\'') === true) {' 'if (O.kind === '\''clean'\'') {'
 # CLP2 讀記錄不看 act 有沒有
@@ -843,6 +846,12 @@ k '.filter((n) => /^[A-Za-z0-9._-]{1,64}$/.test(n)).slice(0, 8)' '.slice(0, 8)'
 k '.test(n)).slice(0, 8) : []; }' '.test(n)) : []; }'
 # OW19 開席沒把 message 帶進去(08de5 8dd67724f9 11-29)
 k '程式沒開起來:'\'' + openWhy(r.session_error.why, r.session_error.message);' '程式沒開起來:'\'' + openWhy(r.session_error.why);'
+# BN1 頂列鈕還叫多席工作台(Andy 05:42 / 05:44)
+k ''\''zh-TW'\'': { brand: '\''AIB 多 AI 工作區'\'',' ''\''zh-TW'\'': { brand: '\''多席工作台'\'','
+# BN2 英文名沒改(Andy 05:44 全改)
+k 'en: { brand: '\''AIB Multi-AI Workspace'\'',' 'en: { brand: '\''Multi-Seat'\'','
+# BN3 分頁標題沒改(Andy 05:44 全改)
+ki '<title>AIB 多 AI 工作區</title>' '<title>多席工作台</title>'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
