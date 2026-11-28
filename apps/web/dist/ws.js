@@ -326,7 +326,7 @@
       if (!r.ok && file && r.status === 400) { bad = '這版 AIB 還不能照檔名開文件:' + file; throw 0; }
       // 7ebca dfb4e1b9d:只認現在開著的帳本卡指的那份,其他 404 doc_not_found
       if (!r.ok && file && r.status === 404) { bad = '這張卡已經不在了(處理掉或檔已移走),讀不到:' + file; throw 0; }
-      if (r.ok) text = await r.text(); else { let j = {}; try { j = await r.json(); } catch (e) { /* 不是 json */ } bad = r.status === 404 ? '這份文件讀不到(可能還沒有這個介面,或檔已不在)' : r.status === 403 ? (j.code === 'doc_refused' || j.code === 'doc_kind_not_listed' ? '這份文件不能打開(不在可開的文件種類裡,或是連結檔)' : '這個配對不能讀文件' + (j.code ? '(' + j.code + ')' : '')) : '讀不到(' + r.status + ')'; }
+      if (r.ok) text = await r.text(); else { let j = {}; try { j = await r.json(); } catch (e) { /* 不是 json */ } bad = r.status === 501 && j.reason === 'dry_run_unsupported' ? '試跑中不能開文件(開文件會留讀取紀錄);試跑結束再開' : r.status === 404 ? '這份文件讀不到(可能還沒有這個介面,或檔已不在)' : r.status === 403 ? (j.code === 'doc_refused' || j.code === 'doc_kind_not_listed' ? '這份文件不能打開(不在可開的文件種類裡,或是連結檔)' : '這個配對不能讀文件' + (j.code ? '(' + j.code + ')' : '')) : '讀不到(' + r.status + ')'; }
     } catch (e) { if (!bad) bad = '連不上 AIB'; }
     let d = document.getElementById('docdlg');
     if (!d) { d = document.createElement('dialog'); d.id = 'docdlg'; d.className = 'cdlg'; document.body.appendChild(d); d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-dclose]')) d.close(); }); }
@@ -364,7 +364,7 @@
       // 7b81e:先讀 GET /api/v1/tree(<data>/tree.json,欄位 station);這版 aibd 沒有這條或沒放檔
       // ⇒ 退回用戶資料夾的 /tree.json(欄位 status)。兩形都收成 status
       let d = null;
-      try { d = await get('/api/v1/tree'); } catch (e) { if (!(e && (e.status === 404 || e.status === 405 || e.status === 503))) throw e; }
+      try { d = await get('/api/v1/tree'); } catch (e) { if (!(e && (e.status === 404 || e.status === 405 || e.status === 503 || e.reason === 'dry_run_unsupported'))) throw e; } // 08de5 6e5aa L2:試跑中這條回 501 ⇒ 跟沒有這條一樣退回用戶資料夾
       if (!d || d.source === 'none') {
         const r = await fetch('/tree.json', { cache: 'no-store', credentials: 'omit' });
         if (!r.ok) return;

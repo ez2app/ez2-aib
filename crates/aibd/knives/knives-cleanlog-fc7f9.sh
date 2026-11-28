@@ -695,6 +695,12 @@ k '    if (x.closest('\''.gpwrap,.gpin'\'') && typeof gpClick' '    if (x.closes
 k '(!sel.length ? '\''大小未知(這頁沒有掃描清單)'\'' : typeof optSize' '(false ? '\''大小未知(這頁沒有掃描清單)'\'' : typeof optSize'
 # DRP19 試跑中途結束仍猜計畫(3e53b 9c971 N1)
 k '      if (!(out && out.dry_run === true)) { fpcDone(card, false,' '      if (false) { fpcDone(card, false,'
+# DRG1 試跑中進度樹 501 就丟錯(08de5 6e5aa L2)
+k ' || e.status === 503 || e.reason === '\''dry_run_unsupported'\''))) throw e; } // 08de5' ' || e.status === 503))) throw e; } // 08de5'
+# DRG2 試跑中開文件沒白話
+k 'bad = r.status === 501 && j.reason === '\''dry_run_unsupported'\'' ?' 'bad = false ?'
+# DRG3 主機清單搬出 allSettled
+k 'soft(get('\''/api/v1/usage'\'', bopt)), soft(get('\''/api/v1/hosts'\'', bopt)),' 'soft(get('\''/api/v1/usage'\'', bopt)),'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

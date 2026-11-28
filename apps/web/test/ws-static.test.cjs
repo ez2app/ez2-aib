@@ -3322,6 +3322,14 @@ lateChecks.push((async () => {
     ok(ws.includes("<span class=\"${R.bad ? 'bad' : 'trs on'} rlmsg\" role=\"status\">") && /\.rlmsg\{display:block/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: relog_msg_own_line');
     ok(ws.includes("${PV.some((p) => p.nl) ? '先登入下面任一家 AI,就能開始加夥伴。' : '還沒有能開的 AI:照下面任一家的「怎麼辦」弄好,就能開始加夥伴。'}") && ws.includes("claude: '裝好 Claude 並登入'") && !ws.includes('找到 Claude 並已登入') && !ws.includes('沒登入或已過期'), 'reason: clean_install_next_step_words');
   }
+  lateChecks.push((async () => { // 08de5 6e5aa6c3c6 L2:試跑中 10 條 GET 回 501 —— 進度樹退回用戶資料夾、開文件寫白話;主機清單在 allSettled 裡,被拒只是不換
+    const lt = 'async function loadTree() {' + (ws.split('  async function loadTree() {')[1] || '').split('\n  }\n')[0] + '\n}';
+    const tx = { S: {}, fetched: [], get: async () => { const e = new Error('x'); e.status = 501; e.reason = 'dry_run_unsupported'; throw e; }, fetch: async (p) => { tx.fetched.push(p); return { ok: false }; }, render: () => 0, renderSoft: () => 0, console };
+    vm.createContext(tx); let thrown = null; try { vm.runInContext(lt + '\nthis.lt = loadTree;', tx); await tx.lt(); } catch (e) { thrown = e; }
+    ok(!thrown && JSON.stringify(tx.fetched) === '["/tree.json"]', 'reason: dry_tree_falls_back ' + (thrown && thrown.message) + JSON.stringify(tx.fetched));
+    ok(ws.includes("bad = r.status === 501 && j.reason === 'dry_run_unsupported' ? '試跑中不能開文件(開文件會留讀取紀錄);試跑結束再開'"), 'reason: dry_doc_words');
+    ok(/Promise\.allSettled\(\[\n[^\n]*\n[^\n]*soft\(get\('\/api\/v1\/hosts', bopt\)\),\n      \]\)/.test(ws), 'reason: hosts_read_in_allsettled');
+  })());
   lateChecks.push((async () => { // 08de5 預覽試跑 3895d9fb18a(fc7f9 NOTE-pvtry-takeover §二):色帶只照 aibd、試跑直送拿 would、不支援的不送、結果卡寫沒有寫入
     // 色帶
     const a = ws.indexOf('  // 預覽試跑(DESIGN-preview-dryrun'), b = ws.indexOf('  const pvBar = () => wlBar() + dryBar() + pvBar0();', a);
