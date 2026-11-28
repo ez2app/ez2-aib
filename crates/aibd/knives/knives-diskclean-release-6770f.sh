@@ -12,15 +12,14 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 k() { python3 -I scripts/knife.py crates/aibd/src/disk_clean.rs "$1" "$2" --expect-fail "disk_clean::tests::$3" \
   -- cargo test -p aibd --locked --lib "disk_clean::tests::$3"; }
-RUN=what_runs_or_the_service_starts_is_never_listed
 # RL1 this aibd under another name (a hard link) is listed
-k '            .map(|i| (i, "running")),' '            .filter(|_| false).map(|i| (i, "running")), // knife' $RUN
+k '            .map(|i| (i, "running")),' '            .filter(|_| false).map(|i| (i, "running")), // knife' what_runs_or_the_service_starts_is_never_listed
 # RL4 a build another process runs (a preview's aibd) is listed
-k '        out.extend(ident_at(p).map(|i| (i, "running")));' '        out.extend(ident_at(p).filter(|_| false).map(|i| (i, "running"))); // knife' $RUN
+k '        out.extend(ident_at(p).map(|i| (i, "running")));' '        out.extend(ident_at(p).filter(|_| false).map(|i| (i, "running"))); // knife' what_runs_or_the_service_starts_is_never_listed
 # RL2 what the service entry starts is listed
-k '        out.extend(ident_at(s).map(|i| (i, "service")));' '        out.extend(ident_at(s).filter(|_| false).map(|i| (i, "service"))); // knife' $RUN
+k '        out.extend(ident_at(s).map(|i| (i, "service")));' '        out.extend(ident_at(s).filter(|_| false).map(|i| (i, "service"))); // knife' what_runs_or_the_service_starts_is_never_listed
 # RL3 a service entry, once there, takes the place of what runs
-k '    for s in &roots.service {' '    out.retain(|_| roots.service.is_empty()); for s in &roots.service { // knife' $RUN
+k '    for s in &roots.service {' '    out.retain(|_| roots.service.is_empty()); for s in &roots.service { // knife' what_runs_or_the_service_starts_is_never_listed
 # RL5 processes that cannot be read are taken as none
 k '    let Some(procs) = procs else {' '    let Some(procs) = procs.or(Some(&[][..])) else { // knife' unread_processes_list_no_kept_build
 # RL6 a build that cannot roll back counts as the one kept

@@ -2832,7 +2832,11 @@ mod tests {
             None,
         ] {
             r.rollback_ok = ok;
-            let (c, s) = scan_rule(&rel_rule("aib-old-build-win"), &r, Some(&[]), now);
+            let win = *RULES
+                .iter()
+                .find(|r| r.id == "aib-old-build-win" && r.os == Os::Windows)
+                .expect("rule");
+            let (c, s) = scan_rule(&win, &r, Some(&[]), now);
             assert!(c.is_empty(), "reason: windows_backup_listed");
             let why: Vec<&str> = s.iter().map(|s| s.reason).collect();
             assert_eq!(

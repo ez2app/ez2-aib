@@ -21,48 +21,44 @@ kv() { python3 -I scripts/knife.py crates/aibd/src/server.rs "$1" "$2" --expect-
   -- cargo test -p aibd --locked --lib "$3"; }
 kw() { python3 -I scripts/knife.py crates/aibd/src/workspace.rs "$1" "$2" --expect-fail "$3" \
   -- cargo test -p aibd --locked --lib "$3"; }
-CH=guide::tests::a_fact_is_journalled_when_it_changes_and_a_check_that_ends_is_a_change
-WI=guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
-HG=guide::tests::hiding_the_guide_is_its_own_field_and_never_puts_away_a_warning
-HR=guide::tests::the_hide_record_is_written_over_and_read_only_when_it_is_one
 # GC1 a fact's first sight is a change (a guide.changed at every start)
-kg '    seen.insert(fact, now).is_some_and(|was| was != now)' '    seen.insert(fact, now).is_none_or(|was| was != now) // knife' $CH
+kg '    seen.insert(fact, now).is_some_and(|was| was != now)' '    seen.insert(fact, now).is_none_or(|was| was != now) // knife' guide::tests::a_fact_is_journalled_when_it_changes_and_a_check_that_ends_is_a_change
 # GC2 the same again is a change
-kg '    seen.insert(fact, now).is_some_and(|was| was != now)' '    seen.insert(fact, now).is_some() // knife' $CH
+kg '    seen.insert(fact, now).is_some_and(|was| was != now)' '    seen.insert(fact, now).is_some() // knife' guide::tests::a_fact_is_journalled_when_it_changes_and_a_check_that_ends_is_a_change
 # GC3 a check that ends is not a change (the page shows `checking` until it reads again)
-kg '    if seen.get(fact) == Some(&CHECKING) {' '    if seen.get(fact) == Some(&CHECKING) && false { // knife' $CH
+kg '    if seen.get(fact) == Some(&CHECKING) {' '    if seen.get(fact) == Some(&CHECKING) && false { // knife' guide::tests::a_fact_is_journalled_when_it_changes_and_a_check_that_ends_is_a_change
 # GC4 a check that ended is taken as ending again
-kg '        seen.remove(fact);' '        let _ = &seen; // knife' $CH
+kg '        seen.remove(fact);' '        let _ = &seen; // knife' guide::tests::a_fact_is_journalled_when_it_changes_and_a_check_that_ends_is_a_change
 # GC5 the event is not guide.changed
-kg '        event_type: CHANGED.into(),' '        event_type: EVENT.into(), // knife' $CH
+kg '        event_type: CHANGED.into(),' '        event_type: EVENT.into(), // knife' guide::tests::a_fact_is_journalled_when_it_changes_and_a_check_that_ends_is_a_change
 # GC6 a refused seat open is taken as opened
-ks '    if status.is_success() {' '    if status.is_success() || status.is_client_error() { // knife' $CH
+ks '    if status.is_success() {' '    if status.is_success() || status.is_client_error() { // knife' guide::tests::a_fact_is_journalled_when_it_changes_and_a_check_that_ends_is_a_change
 # GC7 claude's look in the guide is not watched
-kg '    noticed("claude", claude);' '    let _ = claude; // knife' $WI
+kg '    noticed("claude", claude);' '    let _ = claude; // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
 # GC8 the background signature check that the guide waits on does not say it ended
-kp '        crate::guide::checked(name, l.kind.word());' '        let _ = l; // knife' $WI
+kp '        crate::guide::checked(name, l.kind.word());' '        let _ = l; // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
 # GC9 claude's login is not watched
-kw '        crate::guide::noticed("login", if yes { "logged_in" } else { "logged_out" });' '        let _ = yes; // knife' $WI
+kw '        crate::guide::noticed("login", if yes { "logged_in" } else { "logged_out" });' '        let _ = yes; // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
 # GC10 a seat open's outcome is not watched
-ks '        let _ = tokio::task::spawn_blocking(move || crate::guide::noticed("seat", now)).await;' '        let _ = now; // knife' $WI
+ks '        let _ = tokio::task::spawn_blocking(move || crate::guide::noticed("seat", now)).await;' '        let _ = now; // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
 # GC11 the tour's record is written and no change is journalled
-kg '            changed("record", "done");' '            // knife' $WI
+kg '            changed("record", "done");' '            // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
 # GC12 nothing is journalled: the store is never hooked
-kv '    crate::guide::install(state.store.clone());' '    let _ = &state; // knife' $WI
+kv '    crate::guide::install(state.store.clone());' '    let _ = &state; // knife' guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
 # GO6 "don't remind me again" puts away a security warning
-kg '        "alerts": f.alerts,' '        "alerts": (if f.hidden == Some(true) { Vec::new() } else { f.alerts.clone() }), // knife' $HG
+kg '        "alerts": f.alerts,' '        "alerts": (if f.hidden == Some(true) { Vec::new() } else { f.alerts.clone() }), // knife' guide::tests::hiding_the_guide_is_its_own_field_and_never_puts_away_a_warning
 # GO6b a claude not signed by its maker carries no warning
-kg '        Some(LookKind::Unsigned) => vec!["claude_unsigned"],' '        Some(LookKind::Unsigned) => Vec::new(), // knife' $HG
+kg '        Some(LookKind::Unsigned) => vec!["claude_unsigned"],' '        Some(LookKind::Unsigned) => Vec::new(), // knife' guide::tests::hiding_the_guide_is_its_own_field_and_never_puts_away_a_warning
 # HD1 the GET does not say whether the guide is hidden
-kg '        "hidden": f.hidden,' '        "hidden": f.hidden.map(|_| false), // knife' $HG
+kg '        "hidden": f.hidden,' '        "hidden": f.hidden.map(|_| false), // knife' guide::tests::hiding_the_guide_is_its_own_field_and_never_puts_away_a_warning
 # HD2 a record not of its shape is read as one
-kg '    is_time(v.get("at")?.as_str()?).then_some(())?;' '    let _ = is_time(v.get("at")?.as_str()?); // knife' $HR
+kg '    is_time(v.get("at")?.as_str()?).then_some(())?;' '    let _ = is_time(v.get("at")?.as_str()?); // knife' guide::tests::the_hide_record_is_written_over_and_read_only_when_it_is_one
 # HD3 hiding writes the tour's record
-kg $'    let p = hide_path(data);\n    if let Ok(m)' $'    let p = record_path(data); // knife\n    if let Ok(m)' $HR
+kg $'    let p = hide_path(data);\n    if let Ok(m)' $'    let p = record_path(data); // knife\n    if let Ok(m)' guide::tests::the_hide_record_is_written_over_and_read_only_when_it_is_one
 # HD4 a link at the record is written through
-kg '        if !m.is_file() {' '        if !m.is_file() && false { // knife' $HR
+kg '        if !m.is_file() {' '        if !m.is_file() && false { // knife' guide::tests::the_hide_record_is_written_over_and_read_only_when_it_is_one
 # HD5 the record is written in place of a temporary one moved over it (a half-written record)
-kg '        .and_then(|()| std::fs::rename(&tmp, &p))' '        .and_then(|()| std::fs::copy(&tmp, &p).map(|_| ())) // knife' $HR
+kg '        .and_then(|()| std::fs::rename(&tmp, &p))' '        .and_then(|()| std::fs::copy(&tmp, &p).map(|_| ())) // knife' guide::tests::the_hide_record_is_written_over_and_read_only_when_it_is_one
 # HD6 (through a real aibd) the act takes more than `hide`
 kgi '        Some(o) if o.keys().all(|k| k == "type" || k == "hide") => {' '        Some(o) => { // knife' hiding_the_guide_is_its_own_record_and_each_write_is_journalled
 echo "guide-changed knives: 20/20 bite"
