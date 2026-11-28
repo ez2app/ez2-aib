@@ -4343,6 +4343,9 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
 // Andy 11-29 05:52「所有的ai logo 都跑位了」:品牌分頁鈕 flex 垂直置中、⊘ / 圖 / 字同中線;方框四邊同寬同色、固定 20px(不再只換右框色)
 {
   const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8'), last = (sel) => { const i = css.lastIndexOf(sel + '{'); return i < 0 ? '' : css.slice(i, css.indexOf('}', i)); };
+  ok(css.includes('.lg.bc,.lg.bx,.lg.bg,.lg.bk,.lg.bp,.lg.bn{background:#0c0d10;border-color:rgba(255,255,255,.18);border-radius:50%;overflow:hidden}') && css.includes('.apmav.lg{width:26px;height:26px;border-radius:50%;') && !/\.lg[^{]*\{[^}]*border-radius:(6|8)px/.test(css.replace(/\.lg \.oldb\{[^}]*\}/, '')), 'reason: avatar_round_again'); // Andy 05:56「我們明明是圓的」
+  { const vis = (n) => fs.readFileSync(path.join(__dirname, '..', 'dist', n), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\/\*)/.test(l)).map((l) => l.replace(/\/\/ .*$/, '')).join('\n');
+    ok(['saved.html', 'saved.js', 'ws.js', 'index.html'].every((n) => !vis(n).includes('工作台')) && vis('saved.html').includes('回工作區') && vis('ws.js').includes("progStart('打開工作區'"), 'reason: workspace_short_name'); } // Andy 05:54「名稱同意一起修正」
   ok(last('.adlg .aptabs button').includes('display:inline-flex;align-items:center;justify-content:center;gap:6px') && last('.adlg .aptabs button.off::before').includes('content:"⊘";') && last('.aptabs .lg.sm,.seg .lg').includes('width:20px;height:20px;margin:0;padding:0;vertical-align:middle;border:1px solid rgba(255,255,255,.18)'), 'reason: brand_tab_logo_centered');
 }
 

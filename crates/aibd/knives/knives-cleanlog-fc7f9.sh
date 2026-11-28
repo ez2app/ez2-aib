@@ -858,6 +858,14 @@ kc '.adlg .aptabs button{display:inline-flex;align-items:center;justify-content:
 kc '.aptabs .lg.sm,.seg .lg{width:20px;height:20px;margin:0;padding:0;vertical-align:middle;border:1px solid rgba(255,255,255,.18);flex:none}' '.aptabs .lg.sm,.seg .lg{flex:none}'
 # LGA3 ⊘ 帶空白跑位(Andy 11-29 05:52 logo 跑位)
 kc '.adlg .aptabs button.off::before{content:"⊘";font-size:.9em;line-height:1;flex:none}' '.adlg .aptabs button.off::before{flex:none}'
+# RND1 頭像又變方底圓角(Andy 11-29 05:54 / 05:56)
+kc 'border-color:rgba(255,255,255,.18);border-radius:50%;overflow:hidden}' 'border-color:rgba(255,255,255,.18);border-radius:6px;overflow:hidden}'
+# RND2 新增夥伴列頭像方角(Andy 11-29 05:54 / 05:56)
+kc '.apmav.lg{width:26px;height:26px;border-radius:50%;' '.apmav.lg{width:26px;height:26px;border-radius:8px;'
+# WS1 打開工作台(Andy 11-29 05:54 / 05:56)
+k 'progStart('\''打開工作區'\'', LOAD,' 'progStart('\''打開工作台'\'', LOAD,'
+# WS2 配對好了正在打開工作台(Andy 11-29 05:54 / 05:56)
+k '<span>配對好了,正在打開工作區…</span>' '<span>配對好了,正在打開工作台…</span>'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

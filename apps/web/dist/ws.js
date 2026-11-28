@@ -9567,7 +9567,7 @@
   function pairHtml() {
     const P = S.pair;
     if (P.view === 'code') loadPairPrefs();
-    if (P.view === 'busy' || (P.view === 'wait' && P.opening)) return `<div class="pairbox">${bootBar() || `<div class="boot"><div class="bt"><i data-sty="width:40%"></i></div><span>配對好了,正在打開工作台…</span></div>`}</div>`;
+    if (P.view === 'busy' || (P.view === 'wait' && P.opening)) return `<div class="pairbox">${bootBar() || `<div class="boot"><div class="bt"><i data-sty="width:40%"></i></div><span>配對好了,正在打開工作區…</span></div>`}</div>`;
     if (P.view === 'wait') {
       // f163c 1a7f49de N1:AIB 設成終端機確認(channel terminal-unverified)時確認真的在終端機按 y ⇒ 等確認框照原字,不換成 Windows Hello
       return pairWaitSay(P.chan, P.kk)(`<div class="pairbox"><h2>到終端機確認</h2><p>終端機會顯示同一組短碼,一樣就在終端機按 <b>y</b>。</p>${P.short ? `<div class="short">${esc(P.short)}</div>` : ''}<p class="st">確認後這一頁自己會打開(${esc(P.left != null ? P.left + ' 秒內' : '')})。</p><button type="button" class="ib" data-repair="1">重新輸入配對碼</button></div>`);
@@ -10754,7 +10754,7 @@
   function progClose() { clearTimeout(PROG.t); if (PROG.el) PROG.el.remove(); PROG.el = null; PROG.done = true; }
   // 載入出錯的一句話:aibd 回的錯照 errText;頁面自己的程式錯(TypeError…)寫名字與訊息,截圖就看得到原因
   function loadErr(e) { return e instanceof ApiError || (e && e.status != null) ? '讀不到:' + errText(e) : '頁面出錯:' + ((e && e.name) || 'Error') + ' ' + String((e && e.message) || e).slice(0, 120); }
-  const bootOpen = () => progStart('打開工作台', LOAD, () => location.reload()); // 再試一次 = 重新載入(憑證在分頁裡,不用再配對)
+  const bootOpen = () => progStart('打開工作區', LOAD, () => location.reload()); // 再試一次 = 重新載入(憑證在分頁裡,不用再配對)
   // 跑載入清單:need 的平行(照 after),每項超過 5 秒寫原因;need 的都好了彈窗收;need:false 背景續載
   async function loadAll() {
     bootOpen(); progSet('pair', 'ok');
