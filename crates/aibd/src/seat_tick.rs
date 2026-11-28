@@ -582,6 +582,12 @@ fn entry_sha(t: &Tick) -> String {
     }
 }
 
+/// 建議 #8 #9 (f163c AUDIT-empty-finger): letting a paused list go again is asked of the owner
+/// only when it has an entry that would start sending; stopping, and an empty list, ask no one.
+pub fn resume_needs_owner(paused: bool, on: bool, entries: usize) -> bool {
+    paused && !on && entries > 0
+}
+
 /// What the owner is asked to let a paused list go again: every entry's seat, period and text
 /// hash are the parameters.
 pub fn resume_ask(list: &[Tick], by: String) -> crate::owner_ok::Ask {
@@ -1051,14 +1057,19 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
     let (list, paused) = load_all();
     if kind == PAUSE {
         let on = body.get("on").and_then(Value::as_bool).unwrap_or(true);
-        // stopping is the safe way and needs no one; going again is the owner's
+        // stopping is the safe way and needs no one; going again is the owner's, unless the list
+        // is empty (建議 #8 #9: nothing would start sending)
         if paused && !on {
+            let needs = resume_needs_owner(paused, on, list.len());
             let ask = resume_ask(&list, by);
-            let Some(ticket) = ticket else {
-                return crate::repos::asked(&ask);
-            };
-            if !crate::owner_ok::approved_for(ticket, &ask) {
-                return crate::repos::not_approved();
+            match (needs, ticket) {
+                (false, _) => {}
+                (true, None) => return crate::repos::asked(&ask),
+                (true, Some(ticket)) => {
+                    if !crate::owner_ok::approved_for(ticket, &ask) {
+                        return crate::repos::not_approved();
+                    }
+                }
             }
         }
         if let Err(e) = save(&list, on) {
@@ -2138,5 +2149,21 @@ mod tests {
             (&v[0]["last_at"], &v[0]["next_at"]),
             (&Value::Null, &Value::Null)
         );
+    }
+
+    /// 建議 #8 #9 (f163c AUDIT-empty-finger): a paused list with nothing in it goes again with no
+    /// window; one with an entry asks the owner; pausing never asks.
+    #[test]
+    fn an_empty_paused_list_goes_again_without_asking() {
+        assert!(
+            !resume_needs_owner(true, false, 0),
+            "reason: empty_list_asked"
+        );
+        assert!(
+            resume_needs_owner(true, false, 1),
+            "reason: list_with_an_entry_not_asked"
+        );
+        assert!(!resume_needs_owner(false, true, 3), "reason: pause_asked");
+        assert!(!resume_needs_owner(false, false, 3));
     }
 }
