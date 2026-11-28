@@ -59,7 +59,7 @@ python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs \
   --expect-fail "test_host_add::tests::the_window_and_its_ticket_hold_the_real_address_and_host_key" \
   -- cargo test -p aibd --locked --lib "test_host_add::tests::the_window_and_its_ticket_hold_the_real_address_and_host_key"
 # TW-N2 a child keeps aibd's whole environment
-python3 -I scripts/knife.py crates/aibd/src/test_host_web.rs \
+python3 -I scripts/knife.py crates/aibd/src/host_ssh.rs \
   '    cmd.env_clear();' \
   '    cmd.env("AIBD_KNIFE", "1"); // knife' \
   --expect-fail "test_host_web::tests::a_child_keeps_no_environment_but_windows_system_names" \
