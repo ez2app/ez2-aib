@@ -340,6 +340,14 @@ pub fn noticed(fact: &'static str, now: &'static str) {
     }
 }
 
+/// [`noticed`], journalled in `store` (the caller's own aibd: tests start several in one process).
+pub fn noticed_in(store: &aib_store::Store, fact: &'static str, now: &'static str) {
+    let changed_now = differs(&mut seen(), fact, now);
+    if changed_now {
+        changed_in(store, fact, now);
+    }
+}
+
 /// A check of `fact` that the guide answered `checking` for has ended with `now`. Blocking.
 pub fn checked(fact: &str, now: &str) {
     let ended = settled(&mut seen(), fact);
@@ -1267,7 +1275,7 @@ mod tests {
         for (src, want) in [
             (code(include_str!("session_policy_setup.rs")), "crate::guide::checked(name, ended_word(l.kind, look_quick(name, &dirs).is_some()));"),
             (code(include_str!("workspace.rs")), "crate::guide::noticed(\"login\", if yes { \"logged_in\" } else { \"logged_out\" });"),
-            (code(include_str!("seats.rs")), "crate::guide::noticed(\"seat\", now)"),
+            (code(include_str!("seats.rs")), "crate::guide::noticed_in(&store, \"seat\", now)"),
             (code(include_str!("seats.rs")), "let r = open_checked_inner(st, req, key, opened_by).await;"),
             (code(include_str!("server.rs")), "crate::guide::install(state.store.clone());"),
             (code(include_str!("seat_input.rs")), "Some(crate::guide::HIDE_ACT) => return crate::guide::hide_act(&st, body).await,"),

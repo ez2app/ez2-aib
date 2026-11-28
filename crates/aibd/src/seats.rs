@@ -2292,12 +2292,14 @@ async fn open_checked(
     opened_by: Option<serde_json::Value>,
 ) -> Response {
     let dry = req.dry_run;
+    let store = st.store.clone();
     let r = open_checked_inner(st, req, key, opened_by).await;
-    // a seat open's outcome is a fact the guide reads (guide.changed, §七 4); a dry run opens
-    // nothing
-    if !dry {
+    // a seat open's outcome is a fact the guide reads (guide.changed, §七 4), journalled in this
+    // aibd's own store; a dry run opens nothing, a request refused as invalid tried no open
+    if !dry && r.status() != StatusCode::BAD_REQUEST {
         let now = open_word(r.status());
-        let _ = tokio::task::spawn_blocking(move || crate::guide::noticed("seat", now)).await;
+        let _ = tokio::task::spawn_blocking(move || crate::guide::noticed_in(&store, "seat", now))
+            .await;
     }
     r
 }
