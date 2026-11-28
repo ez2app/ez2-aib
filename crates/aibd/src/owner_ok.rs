@@ -1297,6 +1297,20 @@ impl Owner {
             })
     }
 
+    /// [`dry_held`] for this owner: read only.
+    pub fn dry_held(&self, ticket: &str, ask: &Ask) -> bool {
+        let now = (self.clock)();
+        (self.dry)()
+            && self.slots().get(ticket).is_some_and(|v| {
+                v.by == ask.by
+                    && !v.rec.used
+                    && now < v.rec.expires_at
+                    && v.rec.category == ask.category
+                    && v.rec.operation == ask.operation
+                    && v.rec.params_sha256 != params_sha256(&ask.params)
+            })
+    }
+
     /// Approved, not used, not expired, the same page and the same act: used up here.
     pub fn approved_for(&self, ticket: &str, ask: &Ask) -> bool {
         self.take(ticket, ask).is_some()
@@ -1432,6 +1446,13 @@ pub fn ask_dry(ask: &Ask) -> Asked {
 /// real one asked before the switch); nothing is used up. Off: no.
 pub fn dry_for(ticket: &str, ask: &Ask) -> bool {
     OWNER.get().is_some_and(|o| o.dry_for(ticket, ask))
+}
+
+/// 預覽試跑 (3e53b REVIEW-dryrun N3): whether `ticket` is this page's for this act, not used and
+/// in time, but asked for other params (the trash changed since): the dry answer is then the
+/// real one's reason (`trash_changed`), not `not_approved`. Nothing is used up. Off: no.
+pub fn dry_held(ticket: &str, ask: &Ask) -> bool {
+    OWNER.get().is_some_and(|o| o.dry_held(ticket, ask))
 }
 
 /// The owner check's answers and done acts go to aibd's event journal (server start).
@@ -2927,6 +2948,24 @@ mod dry_tests {
             Asked::Ticket(t) => t,
             other => panic!("reason: no_ticket {other:?}"),
         }
+    }
+
+    /// N3: a dry ticket for another list is held (the page hears trash_changed), not this one's.
+    #[test]
+    fn a_dry_ticket_for_another_list_is_held_not_this_ones() {
+        set_dry(true);
+        let (o, _, _) = made();
+        let t = ticket(o.ask_dry(&clean()));
+        let mut other = clean();
+        other.params = br#"{"scan":"s2","ids":["c2"],"count":1,"bytes":3}"#.to_vec();
+        assert!(!o.dry_for(&t, &other));
+        assert!(o.dry_held(&t, &other), "reason: another_list_not_held");
+        assert!(
+            !o.dry_held(&t, &clean()),
+            "reason: this_list_held_as_another"
+        );
+        set_dry(false);
+        assert!(!o.dry_held(&t, &other), "reason: held_after_off");
     }
 
     /// DR2 DR4 DR9 DR10: a dry ticket raises no window, takes and counts no gate, and is never

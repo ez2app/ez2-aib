@@ -470,11 +470,7 @@ pub async fn act(
     let kind = body.get("type").and_then(Value::as_str).map(str::to_owned);
     // 預覽試跑 (3e53b M3): a batch and adding a key never run dry; what was sent (a key among it)
     // is wiped before the refusal, kept nowhere
-    if kind
-        .as_deref()
-        .is_some_and(|k| crate::dryrun::REFUSED_KINDS.contains(&k))
-        && crate::dryrun::on()
-    {
+    if crate::dryrun::refused_kind(kind.as_deref(), crate::dryrun::on()) {
         crate::dryrun::wipe(body);
         return crate::dryrun::unsupported();
     }

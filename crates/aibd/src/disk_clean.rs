@@ -1416,8 +1416,14 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
     };
     // 預覽試跑 (3e53b M1 M2): the items the run deletes, nothing deleted
     if dry {
-        if !crate::owner_ok::dry_for(&ticket, &ask) {
-            return crate::repos::not_approved();
+        // the same reason as the real run's: another list is trash_changed (3e53b N3)
+        let dry_this_list = crate::owner_ok::dry_for(&ticket, &ask);
+        if let Err(why) = empty_answer(dry_this_list, || crate::owner_ok::dry_held(&ticket, &ask)) {
+            return if why == "trash_changed" {
+                refuse(StatusCode::CONFLICT, why)
+            } else {
+                crate::repos::not_approved()
+            };
         }
         let plan = tokio::task::spawn_blocking(move || {
             purge_plan(&trash, 0, SystemTime::now(), Some(&listed))
@@ -2172,6 +2178,24 @@ mod tests {
     }
 
     /// 預覽試跑 DR8: emptying deletes the plan's items, an item named nowhere else stays.
+    /// 3e53b REVIEW-dryrun N3: dry, a ticket for another list answers trash_changed as the
+    /// real run does, not not_approved.
+    #[test]
+    fn a_dry_empty_answers_the_real_reason() {
+        let src = include_str!("disk_clean.rs");
+        let body = &src[src.find("pub async fn empty_act(").expect("empty_act")..];
+        let dry = body
+            .find("    if dry {\n        // the same reason")
+            .expect("dry branch");
+        let real = body
+            .find("let this_list = crate::owner_ok::approved_for(")
+            .expect("real");
+        assert!(
+            body[dry..real].contains("empty_answer(dry_this_list, || crate::owner_ok::dry_held("),
+            "reason: dry_empty_not_the_real_reason"
+        );
+    }
+
     #[test]
     fn emptying_runs_the_plan_it_showed() {
         let t = tempfile::tempdir().expect("tmp");

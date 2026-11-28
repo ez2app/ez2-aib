@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the clean plan / run test is cfg(unix) (a link and the version folders)
-# DRK1–DRK17 (DESIGN-preview-dryrun-ebab8-1128 r1; 3e53b PRE-READ-preview-dryrun-3e53b-1128 M1–M3,
+# DRK1–DRK22 (DESIGN-preview-dryrun-ebab8-1128 r1; 3e53b PRE-READ-preview-dryrun-3e53b-1128 M1–M3,
 # DR2–DR10 DR13–DR15): a preview run dry raises no window, takes and counts no gate, never runs a dry
 # ticket (not even once the switch is off), only reads a real one; an act with no plan, a batch, a
 # key and a pairing are refused; the switch is a preview's own, for its own id, two hours; what an act
@@ -51,4 +51,14 @@ dc '            Planned::Skip { id, reason } => skips.push(json!({"id": id, "rea
 dc "        if item_at(name).is_none() || name.contains(['/', '\\\\']) {" '        if false { // knife' emptying_runs_the_plan_it_showed
 # DRK17 (M2, DR8) the perf would is not the run's list
 pf '        .map(|p| json!({"id": p.id, "seat": p.seat}))' '        .filter(|_| false).map(|p| json!({"id": p.id, "seat": p.seat})) // knife' the_dry_plan_is_what_the_run_lowers
-echo "KNIVES-OK dryrun 17"
+# DRK18 (3e53b REVIEW N1) a switch left from before stays at a preview's start
+dr '        let _ = std::fs::remove_file(p);' '        let _ = p; // knife' a_left_switch_is_gone_at_start
+# DRK19 (N4) a JSON answer past the cap is read whole and turns into a 500
+dr '    if body.size_hint().lower() > MARK_MAX as u64 {' '    if body.size_hint().lower() > u64::MAX - 1 { // knife' a_long_answer_goes_on_unmarked
+# DRK20 (N2, DR7) adding a key is not refused while dry
+dr '    dry && kind.is_some_and(|k| REFUSED_KINDS.contains(&k))' '    dry && kind.is_some_and(|k| k == crate::owner_batch::KIND) // knife' a_key_added_while_dry_never_reaches_the_act
+# DRK21 (N3) a dry ticket for this very list reads as held for another
+ow '                    && v.rec.params_sha256 != params_sha256(&ask.params)' '                    && !v.rec.params_sha256.is_empty() // knife' a_dry_ticket_for_another_list_is_held_not_this_ones
+# DRK22 (N3) dry, another list answers not_approved, not the real run's trash_changed
+dc '        if let Err(why) = empty_answer(dry_this_list, || crate::owner_ok::dry_held(&ticket, &ask)) {' '        if let Err(why) = empty_answer(dry_this_list, || false) { // knife' a_dry_empty_answers_the_real_reason
+echo "KNIVES-OK dryrun 22"

@@ -51,11 +51,17 @@ pub const PLANNED: &[&str] = &[
 pub const REFUSED_KINDS: &[&str] = &[crate::owner_batch::KIND, crate::account_relay::ADD];
 /// Routes refused while dry before they run (M3): confirming a pairing again or for the first time.
 pub const REFUSED_ROUTES: &[&str] = &[crate::guard::PAIR_CONFIRM, crate::guard::PAIR_RECONFIRM];
+/// Whether a page act of `kind` is refused (501) before it is looked at: dry and in
+/// [`REFUSED_KINDS`].
+pub fn refused_kind(kind: Option<&str>, dry: bool) -> bool {
+    dry && kind.is_some_and(|k| REFUSED_KINDS.contains(&k))
+}
 /// At most this many lines of one `would` go in [`LOG`].
 pub const LOG_WOULD_MAX: usize = 50;
 /// [`LOG`] is started again past this size (the previous one kept as `dryrun.jsonl.1`).
 pub const LOG_MAX_BYTES: u64 = 1_048_576;
-/// A JSON answer longer than this is passed on unmarked rather than read whole.
+/// A JSON answer known to be longer than this is passed on unmarked rather than read whole; one
+/// of unknown length that turns out longer is a 500 (3e53b REVIEW-dryrun N4).
 const MARK_MAX: usize = 4 * 1_048_576;
 
 /// When the switch in `text` turns off, if it is on for this build: a preview (`preview`), the
@@ -121,10 +127,16 @@ fn read_small(p: &Path) -> Option<String> {
 /// At a preview's start: a switch left from before (another build of the same id, or another id)
 /// is removed, so a swapped build starts off (3e53b N1).
 pub fn at_start() {
-    if crate::preview::is_preview() {
-        if let Some(p) = crate::workspace::data_file(FILE) {
-            let _ = std::fs::remove_file(p);
-        }
+    left_cleared(
+        crate::preview::is_preview(),
+        crate::workspace::data_file(FILE).as_deref(),
+    );
+}
+
+/// [`at_start`]'s work: in a preview the switch file `p` is removed; a release build leaves it.
+fn left_cleared(preview: bool, p: Option<&std::path::Path>) {
+    if let (true, Some(p)) = (preview, p) {
+        let _ = std::fs::remove_file(p);
     }
 }
 
@@ -295,7 +307,13 @@ pub async fn mark(req: Request<Body>, next: Next) -> Response {
         drop(req);
         return unsupported();
     }
-    let resp = next.run(req).await;
+    marked_answer(next.run(req).await).await
+}
+
+/// [`mark`] on an answer: a JSON one gets `dry_run` (and 403 unsupported turns 501); any other,
+/// or one known to be past [`MARK_MAX`], goes on as it is.
+async fn marked_answer(resp: Response) -> Response {
+    use axum::body::HttpBody as _;
     let json = resp
         .headers()
         .get(header::CONTENT_TYPE)
@@ -305,6 +323,9 @@ pub async fn mark(req: Request<Body>, next: Next) -> Response {
         return resp;
     }
     let (parts, body) = resp.into_parts();
+    if body.size_hint().lower() > MARK_MAX as u64 {
+        return Response::from_parts(parts, body);
+    }
     let Ok(bytes) = axum::body::to_bytes(body, MARK_MAX).await else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "answer too long").into_response();
     };
@@ -516,6 +537,69 @@ mod tests {
             "reason: pairing_reconfirmed_while_dry"
         );
         assert_eq!(PLANNED.len(), 3, "reason: planned_grew_without_a_plan");
+    }
+
+    /// 3e53b REVIEW-dryrun N1: a switch left from before is gone at a preview's start (so a
+    /// swapped build starts off); a release build leaves the file alone.
+    #[test]
+    fn a_left_switch_is_gone_at_start() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join(FILE);
+        std::fs::write(&f, switch_text("pv_a", 1_000)).unwrap();
+        left_cleared(false, Some(&f));
+        assert!(f.exists(), "reason: release_build_touched_the_file");
+        left_cleared(true, Some(&f));
+        assert!(!f.exists(), "reason: left_switch_kept_at_start");
+        let text = std::fs::read_to_string(&f).ok();
+        assert_eq!(on_in(true, Some("pv_a"), text.as_deref(), 1_000), None);
+    }
+
+    /// 3e53b REVIEW-dryrun N4: a JSON answer past the cap is passed on whole, unmarked, not a
+    /// 500; a small one is marked.
+    #[tokio::test]
+    async fn a_long_answer_goes_on_unmarked() {
+        let big = format!("{{\"x\":\"{}\"}}", "a".repeat(MARK_MAX + 10));
+        let resp = ([(header::CONTENT_TYPE, "application/json")], big.clone()).into_response();
+        let out = marked_answer(resp).await;
+        assert_eq!(out.status(), StatusCode::OK, "reason: long_answer_500");
+        let got = axum::body::to_bytes(out.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(got.len(), big.len(), "reason: long_answer_cut");
+        let small = Json(json!({"a": 1})).into_response();
+        let out = marked_answer(small).await;
+        let got = axum::body::to_bytes(out.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_slice(&got).unwrap();
+        assert_eq!(v["dry_run"], true, "reason: small_answer_unmarked");
+    }
+
+    /// DR7 (3e53b REVIEW-dryrun N2): dry, adding a key is refused before seat_input reaches any
+    /// act (add_act, so the credstore, is after the refusal in the source); off it goes on.
+    #[test]
+    fn a_key_added_while_dry_never_reaches_the_act() {
+        assert!(refused_kind(Some(crate::account_relay::ADD), true));
+        assert!(refused_kind(Some(crate::owner_batch::KIND), true));
+        assert!(!refused_kind(Some(crate::account_relay::ADD), false));
+        assert!(!refused_kind(Some(crate::account_relay::LIST), true));
+        assert!(!refused_kind(None, true));
+        let src = include_str!("seat_input.rs");
+        let body = &src[src.find("pub async fn act(").expect("act")..];
+        let refused = body
+            .find("crate::dryrun::refused_kind(")
+            .expect("reason: no_refusal");
+        let wiped = body
+            .find("crate::dryrun::wipe(body);")
+            .expect("reason: not_wiped");
+        let first_match = body.find("match kind.as_deref() {").expect("match");
+        let add = body
+            .find("crate::account_relay::add_act(")
+            .expect("add_act");
+        assert!(
+            refused < wiped && wiped < first_match && first_match < add,
+            "reason: key_reached_the_act_while_dry"
+        );
     }
 
     #[test]
