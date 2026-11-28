@@ -136,9 +136,11 @@ fn a_full_file_goes_on_in_the_next_and_then_stops() {
     big.set_len(FILE_MAX).expect("len");
     assert_eq!(append(t.path(), &l), Ok(dir.join("2026-11-2.jsonl")));
     for p in 2..=PARTS_MAX {
+        // write, not append: Windows refuses set_len on a handle opened for appending
         let f = std::fs::OpenOptions::new()
             .create(true)
-            .append(true)
+            .truncate(false)
+            .write(true)
             .open(dir.join(format!("2026-11-{p}.jsonl")))
             .expect("f");
         f.set_len(FILE_MAX).expect("len");

@@ -2253,6 +2253,9 @@ fn totals_json(t: &aib_cleanlog::Totals) -> Value {
         "listed": t.listed, "items": t.items, "cleans": t.events})
 }
 
+/// One clean in the answer: (newest time, event, host) and its lines.
+type Clean<'a> = ((u64, String, String), Vec<&'a aib_cleanlog::Line>);
+
 /// The `clean_log` answer for lines `since` on, before the clean `before`; `trash_has` = a trash
 /// item is there now. Cleans newest first, grouped by event and host; totals for this host and
 /// for the others apart (L1); unreadable lines counted (L4).
@@ -2265,7 +2268,7 @@ pub fn log_answer(
     let mut others = Vec::new();
     let mut unreadable = 0usize;
     // (at, event, host) ⇒ lines
-    let mut cleans: Vec<((u64, String, String), Vec<&aib_cleanlog::Line>)> = Vec::new();
+    let mut cleans: Vec<Clean<'_>> = Vec::new();
     let mut at_of: std::collections::HashMap<(&str, &str), usize> =
         std::collections::HashMap::new();
     for (host, r) in hosts {
@@ -4115,7 +4118,10 @@ mod tests {
                 if p.is_dir() {
                     stack.push(p);
                 } else if p.extension().is_some_and(|x| x == "rs") {
-                    let src = std::fs::read_to_string(&p).expect("read");
+                    // a Windows checkout has CRLF: the split below is on LF
+                    let src = std::fs::read_to_string(&p)
+                        .expect("read")
+                        .replace("\r\n", "\n");
                     // the program, not its tests (which read back what they wrote)
                     let prog = src.split("\n#[cfg(test)]\nmod tests").next().unwrap_or("");
                     found += prog.matches(&format!("aib_cleanlog::{}", "read")).count();
