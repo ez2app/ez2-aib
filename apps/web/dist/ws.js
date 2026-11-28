@@ -2165,8 +2165,9 @@
       if (O.winUnmeasured) h += '<div class="thm">Windows 目前僅量測 npm 快取路徑</div>';
     }
     if (O.msg) h += `<div class="thm">${esc(O.msg)}</div>`;
-    const canEmpty = hasAct('clean_empty') === true;
-    const trashBtn = O.kind === 'clean' && canEmpty ? `<button type="button" class="k sm2" data-opttrash="1" ${O.busy ? 'disabled' : ''}>立刻清空垃圾桶</button>` : '';
+    const canEmpty = hasAct('clean_empty') === true, trashN = Number(O.trash && O.trash.items) || 0;
+    const trashMsg = O.trash == null ? '沒掃到，再掃一次' : '垃圾桶是空的';
+    const trashBtn = O.kind === 'clean' && canEmpty ? (trashN > 0 ? `<button type="button" class="k sm2" data-opttrash="1" ${O.busy ? 'disabled' : ''}>立刻清空垃圾桶</button>` : `<span class="hv">${trashMsg}</span>`) : '';
     h += `<div class="optfoot"><button type="button" class="k sm2" data-optclose="1">取消</button>${trashBtn}<button type="button" class="k g sm2" data-optapply="1" ${O.busy || !picked.length ? 'disabled' : ''}>${O.busy ? '確認中…' : '確認'}</button></div></div>`;
     return h;
   }
@@ -6558,7 +6559,7 @@
     const rows = o.lines.filter((x) => x[1]).map(([k, v, up]) => `<span class="k">${esc(k)}</span><span${up ? ' class="up"' : ''}>${esc(v)}</span>`).join('');
     const foot = o.st === 'ok' ? '<div class="fph">已執行。</div>'
       : o.st === 'no' ? `<div class="fph">${esc(o.why || '取消或逾時')} = 不執行,什麼都沒改。要做再按一次。</div><div class="fpa"><button type="button" class="k" data-fpcok="1">好</button></div>`
-      : `<div class="fph">${(typeof fpWin === 'function' && fpWin()) ? '請在這台電腦跳出的 <b>Windows Hello</b> 視窗確認(輸入 PIN 就可以)。' : '請在這台電腦跳出的<b>系統視窗</b>按指紋;沒有指紋就輸入電腦登入密碼。'}視窗可能在其他視窗後面。</div><div class="fpcode">對照碼 <b data-fpcode>${o.code ? esc(o.code) : o.codeWait ? '…' : '算不出來'}</b></div><div class="fph dim">${o.code || o.codeWait ? '系統視窗上的<b>對照碼</b>跟這張卡一樣才按;動作、對象以系統視窗為準。對照碼不一樣就按取消。' : '這台算不出對照碼:動作、對象以系統視窗為準,看不懂就按取消。'}</div><div class="fpa"><button type="button" class="k" data-fpcx="1">取消這次</button></div>`;
+      : `<div class="fph">${(typeof fpWin === 'function' && fpWin()) ? '請在這台電腦跳出的 <b>Windows Hello</b> 視窗確認(輸入 PIN 就可以)。' : '請在這台電腦跳出的<b>系統視窗</b>按指紋;沒有指紋就輸入電腦登入密碼。'}視窗可能在其他視窗後面。</div><div class="fpcode">對照碼 <b data-fpcode>${o.code ? esc(o.code) : o.codeWait ? '…' : '算不出來'}</b></div><div class="fph dim">${o.code || o.codeWait ? '系統視窗上的<b>對照碼</b>跟這張卡一樣才按;動作、對象以系統視窗為準（以系統框為準）。對照碼不一樣就按取消。' : '這台算不出對照碼:動作、對象以系統視窗為準（以系統框為準）,看不懂就按取消。'}</div><div class="fpa"><button type="button" class="k" data-fpcx="1">取消這次</button></div>`;
     return `<div class="fpc ${o.st} ${!o.st && left <= 30 ? 'late' : ''} ${!o.st && left <= 10 ? 'urg' : ''}" role="status" aria-live="polite"><div class="fpl"><svg viewBox="0 0 56 56" class="ring" aria-hidden="true"><circle cx="28" cy="28" r="25" class="bg"/><circle cx="28" cy="28" r="25" class="fg" data-sty="stroke-dashoffset:${off.toFixed(1)}"/></svg><span class="fpi">${icon}</span>${o.st ? '' : `<span class="sec">還有 ${left} 秒</span>`}</div><div class="fpm"><b>${head}${esc(o.what)}</b>${rows ? `<div class="fpt">${rows}</div>` : ''}${foot}</div></div>`;
   }
   function fpcPaint() {
@@ -6583,6 +6584,7 @@
     const sec = box.querySelector('.sec'), fg = box.querySelector('.ring .fg');
     if (box.dataset.k === k && sec && fg) { sec.textContent = '還有 ' + left + ' 秒'; fg.style.strokeDashoffset = (FP_C * (1 - left / o.total)).toFixed(1); return; }
     box.dataset.k = k; box.innerHTML = fpcHtml(o);
+    const wEl = box.querySelector('.fpm > b'); if (wEl) wEl.textContent = (o.st === 'ok' ? '✓ 已驗證:' : o.st === 'no' ? '沒有執行:' : '等你驗證:') + String(o.what || '');
   }
   // AP26 W-7(c2f0b PAGE-WORDS-ap26-c2f0b-1125 r0 §2;ebab8 16:14,Andy:Windows 與沒有生物辨識的方案先上):aibd 回的碼 → 頁面那一句。
   // 頁面只照碼選字,不顯示請求或回應裡帶的任何字(唯一例外:解鎖時間只收 HH:MM:SS 形狀)。碼不存在就不會出現。

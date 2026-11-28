@@ -1768,6 +1768,7 @@ const fpcChecks = (async () => {
   ok(r2 && r2.ok && calls.length === 2 && calls[1][1].ticket === 'ot_1' && ctx.FPC.cur.st === 'ok', 'reason: fpc_approved_path');
   // 舊的單行倒數全換成「看那張卡」
   ok(!/還有 ' \+ sec|還有 \$\{[\w.]+\.left \| 0\} 秒/.test(ws) && (ws.match(/FP_SEE/g) || []).length >= 14, 'reason: fpc_old_countdown_left');
+  ok(/\.fpcbox\{position:fixed;bottom:14px;left:50%;transform:translateX\(-50%\);width:min\(460px,calc\(100vw - 28px\)\)/.test(read('apps/web/dist/ws.css')) && !/\.fpcbox\{position:fixed;top:14px;right:14px/.test(read('apps/web/dist/ws.css')) && ws.includes('以系統框為準') && ws.includes('wEl.textContent ='), 'reason: fpcard_bottom_center_missing');
   ok(/\.fpcbox\{position:fixed/.test(read('apps/web/dist/ws.css')) && /prefers-reduced-motion:reduce\)\{\.fpc,\.fpc \.fpi\{animation:none\}/.test(read('apps/web/dist/ws.css')), 'reason: fpc_css');
 })();
 
@@ -2714,6 +2715,24 @@ lateChecks.push((async () => {
   vm.createContext(boxTc); vm.runInContext(ws.slice(sA, eA) + '\nthis.et = optEmptyTrash;', boxTc);
   lateChecks.push(boxTc.et().then(() => {
     ok(boxTc.S.opt.items.length === 1 && boxTc.S.opt.items[0].id === 'new_99' && boxTc.S.opt.picks.new_99 === true && !boxTc.S.opt.picks.old_1 && boxTc.S.opt.err === '垃圾桶內容變了,請重新確認', 'reason: trash_changed_must_refresh_items_and_picks');
+  }));
+  // 垃圾桶 0 項 / 未知不出清空鈕、改寫「垃圾桶是空的」，optEmptyTrash 也擋 0 項
+  let fpCalled = 0;
+  const boxT0 = {
+    S: { opt: { kind: 'clean', src: 'disk', items: [], picks: {}, trash: { items: 0, bytes: 0 } } },
+    hasAct: () => true, render: () => 0, errText: (e) => String(e), FP_SEE: 'see', esc: (x) => String(x),
+    fingerAct: async () => { fpCalled++; return {}; },
+  };
+  vm.createContext(boxT0); vm.runInContext(ws.slice(sA, eA) + '\nthis.oh = optHtml; this.et = optEmptyTrash;', boxT0);
+  const h0 = boxT0.oh();
+  ok(!h0.includes('data-opttrash') && h0.includes('垃圾桶是空的'), 'reason: trash_empty_0_must_not_draw_btn');
+  boxT0.S.opt.trash = null;
+  ok(!boxT0.oh().includes('data-opttrash') && boxT0.oh().includes('沒掃到，再掃一次') && !boxT0.oh().includes('垃圾桶是空的'), 'reason: trash_empty_unknown_must_not_draw_btn');
+  boxT0.S.opt.trash = { items: 2, bytes: 1024 };
+  ok(boxT0.oh().includes('data-opttrash="1"') && !boxT0.oh().includes('垃圾桶是空的'), 'reason: trash_nonempty_must_draw_btn');
+  boxT0.S.opt.trash = { items: 0, bytes: 0 };
+  lateChecks.push(boxT0.et().then(() => {
+    ok(fpCalled === 0, 'reason: trash_empty_0_must_not_call_fingeract');
   }));
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), (e) => { console.error(e); process.exit(1); });
