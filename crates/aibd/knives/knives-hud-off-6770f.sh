@@ -3,7 +3,8 @@
 # beside the fingerprint window gone, every system window still says its code and until when, each ask still
 # raises its one window, and nothing of the countdown is back in aibd. HU4 / TH2–TH5 come over from the
 # retired knives-touch-hud.sh / knives-45-touch-hud-r2.sh: they guard the system window's own words (N1).
-# Each, broken, turns its own test red. Run from the repo root.
+# Each, broken, turns its own test red, and still builds under -D warnings (keep the use, give a
+# wrong value). Run from the repo root.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 ho() { python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs "$1" "$2" --expect-fail "owner_ok::tests::$3" \
@@ -11,13 +12,13 @@ ho() { python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs "$1" "$2" --expec
 hp() { python3 -I scripts/knife.py crates/aibd/src/pairing.rs "$1" "$2" --expect-fail "pairing::tests::$3" \
         -- cargo test -p aibd --locked --lib "pairing::tests::$3"; }
 # HO1 the system window loses the ticket's code
-ho '        pair_code(ticket)' '        pair_code("") // knife' with_no_countdown_each_ask_shows_one_system_window_with_its_code_and_until
+ho '        pair_code(ticket)' '        pair_code(&ticket[..0]) // knife' with_no_countdown_each_ask_shows_one_system_window_with_its_code_and_until
 # HO2 the system window loses until when
 ho '        "對照碼 {} · {until},過了這張就作廢{hold}",' '        "對照碼 {} · {until:.0},過了這張就作廢{hold}", // knife' with_no_countdown_each_ask_shows_one_system_window_with_its_code_and_until
 # HO3 a terminal pairing's window loses its short code
 hp '        let why = crate::touch::window(' '        let short = String::new(); let why = crate::touch::window( // knife' with_no_countdown_pairing_windows_still_say_their_code_and_until
 # HO3b a carried pairing's re-confirm window loses its code
-hp '            &code,' '            "", // knife' with_no_countdown_pairing_windows_still_say_their_code_and_until
+hp '            &code,' '            &code[..0], // knife' with_no_countdown_pairing_windows_still_say_their_code_and_until
 # HO4 a terminal pairing is confirmed with no window
 hp '        let asked = presence.ask_until(&why, &msg, TOUCH_WINDOW);' '        let asked: Result<(), &'"'"'static str> = { let _ = (&why, &msg, &presence); Ok(()) }; // knife' with_no_countdown_pairing_windows_still_say_their_code_and_until
 # HO4b a list is approved with no window
