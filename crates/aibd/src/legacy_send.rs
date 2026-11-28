@@ -507,7 +507,7 @@ pub async fn act(
         .unwrap_or_else(|| aib_dmq::header::HUMAN_NAME.to_owned());
     let here = crate::pairing::ConfirmChannel::from_env_here(
         std::env::var("AIBD_PAIRING").ok().as_deref(),
-        cfg!(windows),
+        crate::pairing::presence_os(std::env::consts::OS),
     );
     let channel = channel_label(Some(here.as_str()));
     let who = label(&crate::dm_import::clean(&name), channel, &pair8);

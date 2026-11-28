@@ -259,11 +259,12 @@ pub async fn run(
     });
     platform::write_private_file(&run_info_path, info.to_string().as_bytes())?;
 
-    // pairing (ADR 0006 §7) is opt-in: the terminal confirmation is not an independent
+    // pairing (ADR 0006 §7): Windows / macOS pair through the owner's Hello / fingerprint unless
+    // AIBD_PAIRING says otherwise; the weak terminal y stays opt-in, since it is not an independent
     // channel against a same-account AI (see crate::pairing)
     let channel = crate::pairing::ConfirmChannel::from_env_here(
         std::env::var("AIBD_PAIRING").ok().as_deref(),
-        cfg!(windows),
+        crate::pairing::presence_os(std::env::consts::OS),
     );
     if channel == crate::pairing::ConfirmChannel::TouchId {
         tracing::info!("pairing is on; the owner's fingerprint confirms it (crate::touch)");
@@ -301,10 +302,12 @@ pub async fn run(
                 // a63 (Andy 11-20): the page's owner asks use the same key, only when switched on
                 if crate::owner_ok::switch_on_here(
                     std::env::var(crate::owner_ok::SWITCH).ok(),
-                    cfg!(windows),
+                    crate::pairing::presence_os(std::env::consts::OS),
                 ) {
                     crate::owner_ok::set_presence(p.clone(), pairing.clone());
-                    tracing::warn!("the page may ask the owner's fingerprint (AIBD_OWNER_TOUCH=1)");
+                    tracing::warn!(
+                        "the page may ask the owner's fingerprint (AIBD_OWNER_TOUCH unset or 1)"
+                    );
                 }
                 // the fingerprint-or-password choice signs with this key (PLAN-owner-method r3)
                 crate::owner_method::set_owner(p.clone(), pairing.clone());

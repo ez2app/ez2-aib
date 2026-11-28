@@ -18,8 +18,9 @@
 //! failures per [`FAILURE_WINDOW`] per aibd, then every redeem / confirm answers
 //! rate-limited.
 //!
-//! Off by default ([`ConfirmChannel::Off`]): the only confirmation built so far is
-//! `aib web` asking y/N in the terminal, which an AI on the same account can answer (it
+//! On Windows and macOS an unset `AIBD_PAIRING` is the owner's Hello / fingerprint
+//! ([`ConfirmChannel::from_env_here`], ebab8 11-28); elsewhere off ([`ConfirmChannel::Off`]).
+//! The weak terminal channel is never a default: it is `aib web` asking y/N in the terminal, which an AI on the same account can answer (it
 //! can read the token file and call confirm itself). ADR 0006 §7 calls relying on that a
 //! risk acceptance that needs Andy's explicit consent, so it is opt-in
 //! (`AIBD_PAIRING=terminal-unverified`) and never described as authentication. The
@@ -124,10 +125,19 @@ impl PairState {
     }
 }
 
+/// Whether aibd on `os` (`std::env::consts::OS`) can prove the owner is there: Windows Hello,
+/// or the Mac's Secure Enclave key (fingerprint, or the login password on a Mac without Touch
+/// ID). There an unset `AIBD_PAIRING` / `AIBD_OWNER_TOUCH` means on
+/// ([`ConfirmChannel::from_env_here`], [`crate::owner_ok::switch_on_here`]).
+pub fn presence_os(os: &str) -> bool {
+    matches!(os, "windows" | "macos")
+}
+
 /// Which confirmation channel unlocks a credential.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ConfirmChannel {
-    /// Pairing is off: no code is issued (the default).
+    /// Pairing is off: no code is issued (the default of a bare [`Pairing`], and of an aibd
+    /// where [`presence_os`] is false).
     #[default]
     Off,
     /// `aib web` asks y/N in the terminal and calls confirm with the start-up token.
@@ -150,13 +160,15 @@ impl ConfirmChannel {
         }
     }
 
-    /// What this aibd pairs with (Andy 11-26 03:1x, PLAN-win-customer-today-c2f0b-1126): with
-    /// `AIBD_PAIRING` unset, a Windows aibd pairs through Windows Hello, so a customer starts it
-    /// with no `set`; a value given still decides (`off`, `0`, anything unknown: off). Elsewhere
-    /// unset stays off.
-    pub fn from_env_here(v: Option<&str>, windows: bool) -> ConfirmChannel {
+    /// What this aibd pairs with (Andy 11-26 03:1x, PLAN-win-customer-today-c2f0b-1126; macOS:
+    /// ebab8 11-28 18:42, 3e53b PRE-READ-mac-default-touchid): with `AIBD_PAIRING` unset, an
+    /// aibd on a system that can prove the owner ([`presence_os`]: Windows Hello, the Mac's
+    /// Secure Enclave key) pairs through it, so a customer starts it with nothing set; a value
+    /// given still decides (`off`, `0`, anything unknown: off). Never the weak terminal y by
+    /// default. Elsewhere (Linux) unset stays off.
+    pub fn from_env_here(v: Option<&str>, presence_os: bool) -> ConfirmChannel {
         match v {
-            None if windows => ConfirmChannel::TouchId,
+            None if presence_os => ConfirmChannel::TouchId,
             _ => ConfirmChannel::from_env_value(v),
         }
     }
@@ -1699,12 +1711,12 @@ mod tests {
     fn a_windows_aibd_pairs_through_hello_unless_told_otherwise() {
         // Andy 11-26 03:1x: a customer starts aibd.exe with no `set`
         assert_eq!(
-            ConfirmChannel::from_env_here(None, true),
+            ConfirmChannel::from_env_here(None, presence_os("windows")),
             ConfirmChannel::TouchId,
             "reason: windows_unset_not_hello"
         );
         assert_eq!(
-            ConfirmChannel::from_env_here(None, false),
+            ConfirmChannel::from_env_here(None, presence_os("linux")),
             ConfirmChannel::Off,
             "reason: other_platform_unset_turned_on"
         );
@@ -1722,6 +1734,37 @@ mod tests {
                     "reason: given_value_not_decisive {v:?} {windows}"
                 );
             }
+        }
+    }
+
+    /// ebab8 11-28 18:42 / 3e53b PRE-READ-mac-default-touchid K1 K3 K4: a Mac aibd with
+    /// `AIBD_PAIRING` unset pairs through its fingerprint key, like Windows; a value given still
+    /// decides; unset is never the weak terminal pairing on any system.
+    #[test]
+    fn a_mac_aibd_pairs_through_its_fingerprint_unless_told_otherwise() {
+        assert!(presence_os("macos"), "reason: mac_not_a_presence_os");
+        assert!(presence_os("windows"));
+        for os in ["linux", "freebsd", "", "Macos"] {
+            assert!(!presence_os(os), "reason: presence_os_too_wide {os:?}");
+        }
+        assert_eq!(
+            ConfirmChannel::from_env_here(None, presence_os("macos")),
+            ConfirmChannel::TouchId,
+            "reason: mac_unset_not_touchid"
+        );
+        for v in ["off", "0", "", "no"] {
+            assert_eq!(
+                ConfirmChannel::from_env_here(Some(v), presence_os("macos")),
+                ConfirmChannel::Off,
+                "reason: mac_given_off_not_decisive {v:?}"
+            );
+        }
+        for os in ["macos", "windows", "linux"] {
+            assert_ne!(
+                ConfirmChannel::from_env_here(None, presence_os(os)),
+                ConfirmChannel::TerminalUnverified,
+                "reason: unset_is_weak {os}"
+            );
         }
     }
 

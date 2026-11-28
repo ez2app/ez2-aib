@@ -107,43 +107,22 @@ mkdir -p ~/.ez2-aib/drive && echo "$HOME/<你的 clone 路徑>" > ~/.ez2-aib/dri
 ```
 沒有這個檔,掃描會被拒,清單裡 PR 那幾層一直是 unknown,`open_review` / `notify_fix` 開了也沒有信可發。
 
-接著讓 aibd 開機自動啟動、並打開自動推進。這段會寫出 `~/Library/LaunchAgents/app.ez2.aibd.plist`:
+接著讓 aibd 開機自動啟動、並打開自動推進。`aibd install` 會寫出 `~/Library/LaunchAgents/app.ez2.aibd.plist` 並啟動它:
 
 ```sh
-mkdir -p ~/Library/LaunchAgents ~/Library/Logs
-P=~/Library/LaunchAgents/app.ez2.aibd.plist
-cat > "$P" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>app.ez2.aibd</string>
-  <key>ProgramArguments</key><array><string>$HOME/.local/bin/aibd</string></array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>AIBD_DRIVE_WAKE</key><string>1</string>
-    <key>AIB_DRIVE</key><string>$HOME/.local/bin/aib-drive</string>
-    <key>AIBD_LOG</key><string>info</string>
-    <key>PATH</key><string>$HOME/.local/bin:$HOME/.ez2-aib/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
-  </dict>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
-  <key>ThrottleInterval</key><integer>30</integer>
-  <key>ProcessType</key><string>Standard</string>
-  <key>StandardOutPath</key><string>$HOME/Library/Logs/ez2-aibd.log</string>
-  <key>StandardErrorPath</key><string>$HOME/Library/Logs/ez2-aibd.log</string>
-</dict>
-</plist>
-EOF
-launchctl bootout gui/$(id -u)/app.ez2.aibd 2>/dev/null || true
-plutil -lint "$P" && launchctl bootstrap gui/$(id -u) "$P" && launchctl list | grep app.ez2.aibd
+~/.local/bin/aibd install \
+  --env AIBD_DRIVE_WAKE=1 \
+  --env AIB_DRIVE="$HOME/.local/bin/aib-drive" \
+  --env AIBD_LOG=info \
+  --env PATH="$HOME/.local/bin:$HOME/.ez2-aib/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 ```
 
-再跑一次(升級)時會先停掉正在跑的 aibd,載入的才是新檔。
+第一次裝時 macOS 會請你按一次指紋(沒有 Touch ID 的 Mac 改輸入登入密碼):這是建 aibd 用來確認「頁面那頭是你本人」的配對金鑰。之後再裝只核對金鑰，不再問。
+macOS 和 Windows 預設就開著配對與頁面上的本人確認，不用另外設定;要關掉配對就加 `--env AIBD_PAIRING=off`。
 
-裡面兩行最重要:
-- `ProcessType` 是 `Standard`。寫成 `Background` 的話,macOS 會把 aibd 和它叫起來的程式降到很慢,一輪跑到逾時。
-- `PATH` 最前面是 `~/.local/bin`(`aib` 在這裡)。少了它,aibd 那一輪找不到 `aib`,開關打開也一封信都送不出去。
+再跑一次(升級)時，會先停掉正在跑的 aibd,保留 plist 裡原有的每個變數(要拿掉一個用 `--unset-env 名稱`),再載入新檔。它寫的 `ProcessType` 是 `Standard`(寫成 `Background` 的話,macOS 會把 aibd 和它叫起來的程式降到很慢，一輪跑到逾時)。
+
+`PATH` 最前面是 `~/.local/bin`(`aib` 在這裡)。少了它,aibd 那一輪找不到 `aib`,開關打開也一封信都送不出去。
 
 確認有在跑:10 分鐘內 `~/.ez2-aib/drive/act-dryrun.jsonl` 會多一行,而且
 `~/.local/bin/aib-drive next --json` 的來源沒有 `unknown`(`partial` 可以:新裝的機器上有幾層資料還不全，是正常的)。
@@ -160,18 +139,20 @@ plutil -lint "$P" && launchctl bootstrap gui/$(id -u) "$P" && launchctl list | g
 
 - 只停一種信:`aib-drive switch <名稱> off --by <席碼> --why "<為什麼>"`。
 - 暫停新工作、開關保持原樣:`aib-drive switch paused on --by <席碼> --why "<為什麼>"`(恢復用 `paused off`)。開審查、修正通知先不寄，提醒照寄;要全部不寄就把各開關關掉。
-- 停掉 aibd 本身(到下次登入前):`launchctl bootout gui/$(id -u)/app.ez2.aibd`。
+- 停掉 aibd 本身(到下次登入前):`~/.local/bin/aibd stop`。
 
 ### 移除
 
 ```sh
-launchctl bootout gui/$(id -u)/app.ez2.aibd
-rm ~/Library/LaunchAgents/app.ez2.aibd.plist ~/.local/bin/aib-drive ~/.local/bin/aib-slice
+~/.local/bin/aibd uninstall --yes
+rm ~/.local/bin/aib-drive ~/.local/bin/aib-slice
 ```
+`aibd uninstall --yes` 會停掉 aibd、刪掉它的 plist 和 `~/.local/bin/aibd`;aibd 的資料夾會留著。
 `~/.ez2-aib/drive/` 裡的紀錄會留著;不要了再自己刪掉那個資料夾。
 
 Windows:這個預覽版的自動推進只會列清單(`aib-drive next`),不發信,也不會開機自動啟動。
 
 ## 移除
 
-macOS:有裝自動推進的話先照上面停掉並移除,再 `rm ~/.local/bin/aibd` · Windows:先跑 `& "$env:LOCALAPPDATA\AIB\aibd.exe" setup --uninstall`(拿掉登入自動啟動、「AIB」捷徑、PATH 那一段和「設定 > 應用程式」裡的項目),在工作管理員結束 `aibd.exe`,再刪 `%LOCALAPPDATA%\AIB` 和 `%LOCALAPPDATA%\aibd`(資料夾 `%LOCALAPPDATA%\Ez2\AIB\data` 不在其中、會留著)
+macOS:`~/.local/bin/aibd uninstall --yes`(有裝自動推進的話，也照上面移除)· Windows:`Remove-Item -Recurse "$env:LOCALAPPDATA\aibd"`
+ · Windows:先跑 `& "$env:LOCALAPPDATA\AIB\aibd.exe" setup --uninstall`(拿掉登入自動啟動、「AIB」捷徑、PATH 那一段和「設定 > 應用程式」裡的項目),在工作管理員結束 `aibd.exe`,再刪 `%LOCALAPPDATA%\AIB` 和 `%LOCALAPPDATA%\aibd`(資料夾 `%LOCALAPPDATA%\Ez2\AIB\data` 不在其中、會留著)

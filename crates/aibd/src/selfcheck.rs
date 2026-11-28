@@ -507,10 +507,12 @@ fn reaping_row(r: &ChildReaping) -> Row {
 /// not the running aibd's, which a service may have started with another value (5d33a
 /// REVIEW-pweak L1); the row says so (`source=this_shell`). A weak pairing is `unverified`
 /// with the plain sentence; it never fails the check.
-/// `windows`: this aibd runs on Windows, where an unset value is Hello ([`crate::pairing::ConfirmChannel::from_env_here`]).
-pub fn pairing_row(env_value: Option<&str>, windows: bool) -> Row {
+/// `os`: the system this aibd runs on (`std::env::consts::OS`); on Windows and macOS an unset
+/// value is the owner's Hello / fingerprint ([`crate::pairing::ConfirmChannel::from_env_here`]).
+pub fn pairing_row(env_value: Option<&str>, os: &str) -> Row {
     use crate::pairing::ConfirmChannel;
-    let ch = ConfirmChannel::from_env_here(env_value, windows);
+    let windows = os == "windows";
+    let ch = ConfirmChannel::from_env_here(env_value, crate::pairing::presence_os(os));
     let mut row = match ch {
         ConfirmChannel::Off => Row::new("pairing", Status::Ok, "off"),
         // the owner's fingerprint / Windows Hello, never the weak y (f163c / 3e53b N1)
@@ -608,23 +610,31 @@ pub fn render_json(rows: &[Row]) -> serde_json::Value {
 mod tests {
     #[test]
     fn the_pairing_row_names_a_weak_pairing_and_never_fails() {
-        let off = pairing_row(None, false);
+        let off = pairing_row(None, "linux");
         assert_eq!(off.detail, "off");
         // f163c / 3e53b N1 (c2904f8cfa): the row names the channel this aibd really uses; on
         // Windows an unset value is Hello, and Touch ID / Hello is never called off or weak
-        let hello = pairing_row(None, true);
+        let hello = pairing_row(None, "windows");
         assert_eq!(
             (hello.status.clone(), hello.detail.as_str()),
             (Status::Ok, "Windows Hello")
         );
-        let touch = pairing_row(Some("touchid"), false);
+        let touch = pairing_row(Some("touchid"), "linux");
         assert_eq!(
             (touch.status.clone(), touch.detail.as_str()),
             (Status::Ok, "Touch ID")
         );
-        assert_eq!(pairing_row(Some("off"), true).detail, "off");
+        // ebab8 11-28 18:42: a Mac with nothing set says Touch ID, not off
+        let mac = pairing_row(None, "macos");
+        assert_eq!(
+            (mac.status.clone(), mac.detail.as_str()),
+            (Status::Ok, "Touch ID"),
+            "reason: mac_unset_row_off"
+        );
+        assert_eq!(pairing_row(Some("off"), "windows").detail, "off");
+        assert_eq!(pairing_row(Some("off"), "macos").detail, "off");
         assert_eq!((off.name, off.status.clone()), ("pairing", Status::Ok));
-        let asked = pairing_row(Some("terminal-unverified"), true);
+        let asked = pairing_row(Some("terminal-unverified"), "windows");
         // a20 r3b: weak and named so on every platform
         assert_eq!(asked.status, Status::Unverified);
         assert!(asked.detail.contains("not the person"), "{}", asked.detail);

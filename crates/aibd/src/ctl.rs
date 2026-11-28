@@ -462,13 +462,15 @@ fn timeout_s_arg(n: &str) -> Result<u64, String> {
 /// How often `web` asks whether the page has redeemed the code.
 const WEB_POLL: Duration = Duration::from_secs(1);
 
-/// What `aib web` says when aibd answers that pairing is off (a20). On Windows the terminal
-/// pairing exists as a **weak** pairing; elsewhere it is not in this build.
+/// What `aib web` says when aibd answers that pairing is off (a20). On Windows and macOS that
+/// means AIBD_PAIRING was set to off (unset is Windows Hello / Touch ID, ebab8 11-28), so the
+/// first way named is taking it out; the terminal pairing is named as **weak**.
 fn pairing_off_hint() -> String {
-    "pairing is off: start aibd with AIBD_PAIRING=terminal-unverified. This is a weak \
-     pairing: the y/N answer below only means someone on this account agreed, not you \
-     proving you are there (an AI running as your account can answer it; ADR 0006 §7). \
-     It goes away when Windows Hello / Touch ID pairing lands."
+    "pairing is off: AIBD_PAIRING is set to off. Take it out and aibd pairs through \
+     Touch ID / Windows Hello (macOS: aibd install --unset-env AIBD_PAIRING; Windows: \
+     remove it from the environment aibd starts with). AIBD_PAIRING=terminal-unverified is a weak pairing: the y/N answer below \
+     only means someone on this account agreed, not you proving you are there (an AI \
+     running as your account can answer it; ADR 0006 §7)."
         .to_string()
 }
 
@@ -797,7 +799,7 @@ fn pair(c: &Client, input: &mut dyn std::io::BufRead, keep: &Path) -> Result<(),
     let created = c.request("POST", "/api/v1/pair/codes", None).map_err(|e| {
         // pairing off ⇒ the code route is not mounted (404)
         if e.split_whitespace().take(2).eq(["HTTP", "404"]) {
-            "pairing is off: start aibd with AIBD_PAIRING=terminal-unverified".to_string()
+            "pairing is off: AIBD_PAIRING is set to off (take it out; macOS: aibd install --unset-env AIBD_PAIRING)".to_string()
         } else {
             e
         }
@@ -5445,6 +5447,8 @@ mod tests {
         let w = pairing_off_hint();
         assert!(w.contains("AIBD_PAIRING=terminal-unverified"), "{w}");
         assert!(w.contains("not you proving you are there"), "{w}");
+        // ebab8 11-28: off on a Mac / Windows now means set to off; the way back is unsetting it
+        assert!(w.contains("--unset-env AIBD_PAIRING"), "{w}");
     }
 
     #[test]
