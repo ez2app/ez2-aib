@@ -243,6 +243,28 @@ fn state_str(s: SeatState) -> String {
         .unwrap_or_default()
 }
 
+/// A seat made but not started (its persona or its account could not be settled) is archived as
+/// a failed template is (3e53b REVIEW-seatacct-a L1, 08de5 11-28): no seat row left that never
+/// ran. An archive that fails is logged and said as an event.
+async fn archive_unstarted(st: &AppState, seat_id: &str, why: &'static str, by: &'static str) {
+    let store = st.store.clone();
+    let sid = seat_id.to_owned();
+    let arch = tokio::task::spawn_blocking(move || {
+        store.archive_seat(&sid, format!("{why}_{sid}"), now_rfc3339(), by)
+    })
+    .await;
+    if !matches!(arch, Ok(Ok(_))) {
+        tracing::warn!(seat_id = %seat_id, why, ?arch, "archive_seat after a failed start failed");
+        side_event(
+            st,
+            "seat_open",
+            "seat.open_archive_failed",
+            serde_json::json!({"seat_id": seat_id, "why": why}),
+        )
+        .await;
+    }
+}
+
 fn internal() -> Response {
     ApiError::new(ErrorCode::Internal, "internal error").into_response()
 }
@@ -2763,7 +2785,11 @@ async fn open_checked_inner(
                     Ok(Ok(t)) => st
                         .sessions
                         .set_persona(&seat_id, codex_instructions(&req.mode, t.as_deref())),
-                    _ => return internal(),
+                    _ => {
+                        archive_unstarted(&st, &seat_id, "persona_unread", "aibd:persona_unread")
+                            .await;
+                        return internal();
+                    }
                 }
             }
             // account-relay: the account this seat uses, written before it starts (none = first).
@@ -2777,6 +2803,8 @@ async fn open_checked_inner(
                 }
                 Err(crate::account_relay::AssignError::Unwritten) => {
                     tracing::error!("seat open: the account book could not be written");
+                    archive_unstarted(&st, &seat_id, "account_unwritten", "aibd:account_unwritten")
+                        .await;
                     return internal();
                 }
             }
