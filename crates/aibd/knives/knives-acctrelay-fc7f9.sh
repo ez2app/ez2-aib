@@ -204,7 +204,7 @@ k ''\'' disabled'\'' : (typeof loginNo === '\''function'\'' ? loginNo(pv) : '\''
 # LH10 加帳號 OAuth 不擋
 k 'if ((typeof loginNo === '\''function'\'' ? loginNo(pv) : '\'''\'')) { chk.textContent' 'if (false) { chk.textContent'
 # LH11 卡片沒有那一行白話
-k '${note}${open ?' '${open ?'
+k '${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;' '${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;'
 # LH12 標題列又把訊息擠在按鈕下
 k 'relogHtml(k, true).replace(' 'relogHtml(k).replace('
 # LH13 不能登入時點重新登入照樣跳指紋

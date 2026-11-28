@@ -1439,7 +1439,8 @@
     if (sub === 'dl') return tabs + bar + '<div class="hrow api"><span class="hd"></span><span class="hn">賽博霓虹<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div><div class="hrow api"><span class="hd"></span><span class="hn">極簡純白<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div>';
     const list = sub === 'on' ? THEMES : [];
     const built = list.length ? (grid ? `<div class="${ivGridCls('theme')}">${list.map(([k, n]) => `<div class="iccell${cur === k ? ' on' : ''}"><button type="button" class="icopen" data-theme="${k}" aria-pressed="${cur === k}">${typeof icIcon === 'function' ? icIcon({ icon: 'brush' }, 'theme', n, true) : `<i class="thdot ${k}"></i>`}<b class="ict1">${esc(n)}</b><span class="ics1">${cur === k ? '使用中' : '內建佈景'}</span></button></div>`).join('')}</div>` : `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>`) : '<div class="apin">目前沒有未啟用的佈景（內建 4 款皆可於「已啟用」直接切換）</div>';
-    const extra = sub === 'on' ? themeCardsHtml(S.themeCards, grid) : '';
+    const tpg = sub === 'on' && Array.isArray(S.themeCards) && typeof ivPage === 'function' ? ivPage('theme', S.themeCards, sub) : { items: S.themeCards, nav: '' }; // 內建 4 款固定;外加的佈景卡分頁
+    const extra = sub === 'on' ? themeCardsHtml(tpg.items, grid) + tpg.nav : '';
     return tabs + bar + built + extra + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
   }
   // Andy 11-27 22:0x:Skill 要「新增」,每個技能能 編輯 / 啟用 / 關閉 / 刪除(DESIGN-skill-manage-ebab8-1127 r1 + 3e53b PRE-READ)
@@ -1614,7 +1615,7 @@
     return `<span class="${cls} ici h${icHue(String(C.id || name || t0))}" aria-hidden="true">${esc(/[a-z]/.test(ch) ? ch.toUpperCase() : ch)}</span>`;
   }
   // 直列 / 宮格(§十一):外掛、佈景、SKILL 三個分頁各一個切換,各自記住;壞了預設直列。ae921 外掛 / 佈景分頁接同一組:ivGet('ext') / ivHtml('ext')
-  const IV_TABS = ['ext', 'theme', 'skill'];
+  const IV_TABS = ['ext', 'theme', 'skill', 'host', 'login']; // ebab8 11:59:功能區五個分頁都要宮格 + 分頁,各自記
   function ivGet(tab) { if (!S.iv) S.iv = {}; if (S.iv[tab] !== 'list' && S.iv[tab] !== 'grid') { let v = ''; try { v = localStorage.getItem('aib.ws.view.' + tab) || ''; } catch (_) { /* 讀不到:直列 */ } S.iv[tab] = v === 'grid' ? 'grid' : 'list'; } return S.iv[tab]; }
   function ivSet(tab, v) { if (!IV_TABS.includes(tab) || (v !== 'list' && v !== 'grid')) return; if (!S.iv) S.iv = {}; S.iv[tab] = v; try { localStorage.setItem('aib.ws.view.' + tab, v); } catch (_) { /* 存不了:這次有效 */ } render(); }
   // Andy 11-28 11:51(SKILL 宮格截圖)「宮格可選 2、3、4 格,然後要能分頁」:欄數三個分頁各自記;手機寬一律 2 欄。每頁 = 欄數 × 4 列(宮格)/ 20(直列)
@@ -2039,7 +2040,7 @@
     const P = [['claude', 'Claude'], ['codex', 'Codex'], ['gemini', 'Gemini'], ['copilot', 'Copilot'], ['grok', 'Grok']];
     const used = new Set((S.seats || []).map((s) => String(s.provider || '').toLowerCase()));
     const rows = (S.acu && S.acu.rows) || [], nowS = Math.floor(Date.now() / 1000);
-    const L = S.rlList || [];
+    const L = S.rlList || [], grid = typeof ivGet === 'function' && ivGet('login') === 'grid';
     const cards = P.map(([k, nm]) => {
       const mine = rows.filter((r) => r.engine === ACU_ENGINE[k]);
       const fresh = mine.filter((r) => r.tier === 'shared' || (r.observed_at && nowS - Date.parse(r.observed_at) / 1000 < 7 * 86400));
@@ -2061,9 +2062,14 @@
       const sum = slot('5h') + slot('7d');
       const RL = S.relog && S.relog.provider === k ? S.relog : null, no = RELOG_NAME[k] ? (typeof loginNo === 'function' ? loginNo(k) : '') : ''; // ebab8 10:27:重綁結果寫成卡片裡一行白話,不擠在標題列按鈕底下
       const note = RL && RL.msg ? `<div class="acnote${RL.bad ? ' bad' : ''}" role="${RL.bad ? 'alert' : 'status'}">${esc(RL.msg)}</div>` : no ? `<div class="acnote">OAuth 登入先不能用:${esc(no)}</div>` : '';
+      // 宮格卡:圖示 + 名稱 / 狀態 / 用量兩格直排 / 瀏覽器 + 重綁(按鈕行為不變);打開時佔整排、內容同直列
+      if (grid) return `<div class="acc acgc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}${typeof icIcon === 'function' ? icIcon({}, 'plugin', nm) : ''}<b>${esc(nm)}</b></div><div class="acgs"><span class="hd ${dot}"></span><span class="acs">${esc(st)}</span></div>${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${relay ? '' : `<div class="acgb">${pick}<span class="acbtn">${btn}</span></div>`}</div>`;
       return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${relay ? '' : pick + `<span class="acbtn">${btn}</span>`}</div>${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;
-    }).join('');
-    return `<div class="acwrap">${cards}</div><div class="apin">用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入。每家右上角可選重綁時用哪個瀏覽器開</div>`;
+    });
+    // 宮格:卡 = 圖示 / 狀態 / 兩格用量;打開的那張佔整排。直列照舊
+    const pg = grid && typeof ivPage === 'function' ? ivPage('login', cards, 'all') : { items: cards, nav: '' };
+    const bar = typeof ivHtml === 'function' ? `<div class="thh"><b>AI 登入</b>${ivHtml('login')}</div>` : '';
+    return `${bar}<div class="acwrap${grid ? ' acg ' + ivGridCls('login') : ''}">${pg.items.join('')}</div>${pg.nav}<div class="apin">用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入。每家右上角可選重綁時用哪個瀏覽器開</div>`;
   }
   function apiHtml() {
     const ST = { off: '未連接', on: '已連接', error: '連線出錯' };
@@ -2080,7 +2086,10 @@
     if (!S.plg && hasAct('plugin_list') === true) setTimeout(plgLoad, 0);
     const canPerf = plgOn('perf-thermal') && hasAct('perf_plan') === true;
     const canClean = plgOn('disk-clean') && hasAct('clean_scan') === true;
-    let h = `<div class="hrow main"><span class="hd ${dot}"></span><span class="hn">本機</span><span class="hv">${esc(lvl ? '溫度等級 ' + lvl : '')}</span></div>`;
+    const hgrid = typeof ivGet === 'function' && ivGet('host') === 'grid', hcards = []; // 宮格:本機 + 每台主機一張卡(名稱 / 連線狀態 / 版本),細項列照舊
+    const myVer = S.version && (S.version.version || S.version.git_sha) ? String(S.version.version || String(S.version.git_sha).slice(0, 9)) : '';
+    hcards.push({ name: '本機', dot: dot || 'hg', st: '連線中' + (lvl ? ' · 溫度等級 ' + lvl : ''), ver: myVer, tip: '' });
+    let h = hgrid ? '' : `<div class="hrow main"><span class="hd ${dot}"></span><span class="hn">本機</span><span class="hv">${esc(lvl ? '溫度等級 ' + lvl : '')}</span></div>`;
     if (last && typeof last.avg === 'number') h += `<div class="hrow"><span class="hd"></span><span class="hn">溫度</span>${canPerf ? '<button type="button" class="k sm2 optb" data-optopen="perf:temp">優化</button>' : ''}<span class="hv">平均 ${Math.round(last.avg)}°C${typeof last.max === 'number' ? ' · 最高 ' + Math.round(last.max) + '°C' : ''}</span></div>`;
     const H = S.host, gb = (b) => (b / 1073741824).toFixed(b < 10737418240 ? 1 : 0);
     if (H && H.memory && H.memory.total_bytes) h += `<div class="hrow"><span class="hd"></span><span class="hn">記憶體</span>${canPerf ? '<button type="button" class="k sm2 optb" data-optopen="perf:mem">優化</button>' : ''}<span class="hv">可用 ${gb(H.memory.available_bytes)} / ${gb(H.memory.total_bytes)} GB</span></div>`;
@@ -2099,10 +2108,12 @@
       const flags = [x.hot ? '熱' : '', x.low_disk ? '磁碟快滿' : '', x.unleased_busy ? '沒租約在忙' : ''].filter(Boolean);
       if (flags.length) v += ' · ' + flags.join('、');
       const tip = [typeof x.what === 'string' ? x.what : '', typeof x.run_id === 'string' ? x.run_id : '', typeof x.why === 'string' ? x.why : ''].filter(Boolean).join('\n');
-      h += `<div class="hrow"${tip ? ` title="${esc(tip)}"` : ''}><span class="hd ${dot}"></span><span class="hn">${esc(String(x.name || '?'))}</span><span class="hv">${esc(v)}</span></div>`;
+      hcards.push({ name: String(x.name || '?'), dot, st: v, ver: typeof x.version === 'string' ? x.version : '', tip });
+      if (!hgrid) h += `<div class="hrow"${tip ? ` title="${esc(tip)}"` : ''}><span class="hd ${dot}"></span><span class="hn">${esc(String(x.name || '?'))}</span><span class="hv">${esc(v)}</span></div>`;
     }
+    if (hgrid) { const pg = ivPage('host', hcards, 'all'); h += `<div class="${ivGridCls('host')}">${pg.items.map((c) => `<div class="iccell hcard"${c.tip ? ` title="${esc(c.tip)}"` : ''}>${typeof icIcon === 'function' ? icIcon({}, 'plugin', c.name, true) : ''}<b class="ict1">${esc(c.name)}</b><span class="ics1"><span class="hd ${c.dot}"></span>${esc(c.st)}</span><span class="ics1 hver">版本 ${esc(c.ver || '沒回報')}</span></div>`).join('')}</div>` + pg.nav; }
     const m = {
-      sys: `<div class="thh"><b>本機狀態</b>${fBlkCtrl('sys')}</div>${h}`,
+      sys: `<div class="thh"><b>本機狀態</b>${typeof ivHtml === 'function' ? ivHtml('host') : ''}${fBlkCtrl('sys')}</div>${h}`,
       th: testHostHtml(),
     };
     return fOrder().filter((id) => m[id]).map((id) => {
