@@ -25,6 +25,7 @@
 //! | F1 | `CreateFileW(FILE_READ_ATTRIBUTES, share read \| write \| delete, FILE_FLAG_BACKUP_SEMANTICS [\| FILE_FLAG_OPEN_REPARSE_POINT])`, `GetFileInformationByHandleEx(FileIdInfo, FileBasicInfo)` on that handle ([`fileid`], Windows; `lstat` / `stat` on Unix): which file or folder a path names now, by its volume and 128-bit id, never its creation time (disk-clean; 3e53b PRE-READ-fileid-3e53b-1128) | **public** (`fileapi.h`, `winbase.h`) |
 //! | F2 | `GetCompressedFileSizeW` ([`ondisk`], Windows; `st_blocks` on Unix): how much of the disk a file takes, so a sparse disk image is not shown as terabytes (disk-clean sizes; f163c REVIEW-chain-6770f-f163c-1b78c277 L2) | **public** (`fileapi.h`) |
 //! | B1 | `setpriority(PRIO_DARWIN_PROCESS, 0, 0)` in a child before `exec` (`background`, macOS only): the child leaves the background tier aibd's launchd job puts it in | **public** (`sys/resource.h`) |
+//! | D1 | `CFUserNotificationCreate` with one text field, `CFUserNotificationReceiveResponse`, `CFUserNotificationGetResponseValue` (macOS); `CreateWindowExW` (topmost: text, edit box, OK / Cancel), `SetWindowLongPtrW(GWLP_WNDPROC)` on the edit box so paste does nothing, `SetTimer`, `IsDialogMessageW`, `CreateFontW`, `ProcessIdToSessionId` (Windows) ([`typed`]): the red-level delete's own window where the owner types a fixed phrase before the fingerprint (DECISION-cleanup-catalog r2, 3e53b PRE-READ-confirm-typed-3e53b-1128). Not a wall: a same-user program can send keys; the fingerprint after it is | public (`CFUserNotification.h`, `winuser.h`, `wingdi.h`) |
 //!
 //! T1 / T2 feed thermal protection (R1); their rules are in [`thermal`]. Unlike M1, a wrong
 //! T1 reading would cause an action, so it fails closed (error, never 0 or a guess).
@@ -105,6 +106,7 @@ mod test_only_calls;
 pub mod thermal;
 #[cfg(target_os = "macos")]
 mod thermal_macos;
+pub mod typed;
 pub mod winlink;
 pub mod winrun;
 pub mod winshortcut;
