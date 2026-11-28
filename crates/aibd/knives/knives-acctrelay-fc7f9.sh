@@ -193,10 +193,10 @@ k 'if (r && r.__partial) {' 'if (false) {'
 k ''\''帳號「'\'' + String(C.label || '\'''\'') + '\''」已加入;瀏覽器登入沒開始:'\''' ''\''沒有執行:'\'''
 # LH5 login_in_parent 舊字
 k 'login_in_parent: '\''預覽版不開瀏覽器登入,請到正式版 AIB 的 AI 登入按重綁'\''' 'login_in_parent: '\''預覽裡的席用母版的登入:請到母版頁按重新登入'\'''
-# LH6 不看那一家的 login_allowed
-k 'const o = [P, D, V].find(' 'const o = [D, V].find('
-# LH7 不看 version 的 login_allowed
-k 'const o = [P, D, V].find(' 'const o = [P, D].find('
+# LH6 不看 version 的 login_allowed
+k 'return V && V.login_allowed === false ?' 'return false ?'
+# LH7 不照 login_reason 寫
+k 'relogWhy(String(V.login_reason || '\''login_in_parent'\''))' 'relogWhy('\''login_in_parent'\'')'
 # LH8 標題列重綁不灰
 k '(S.relog && !S.relog.done) || no ? '\''disabled'\'' : '\'''\''' '(S.relog && !S.relog.done) ? '\''disabled'\'' : '\'''\'''
 # LH9 帳號列重綁不灰
@@ -239,3 +239,7 @@ k 'const dot = L.some((a) => a.state === '\''relogin'\'') ? '\''hr'\'' :' 'const
 k 'if (AR_NAME[pv]) arFoldSet(pv, b.getAttribute('\''aria-expanded'\'') === '\''true'\''); return; } }' 'return; } }'
 # AF14 收合還是畫每組那一行
 k ': full + rows + save + lr + msg}</div>`;' ': full + rows + save + lr + msg}${fold ? rows : '\'''\''}</div>`;'
+# LH15 預覽版加帳號被拒寫成重綁的字
+k '&& rc === '\''login_in_parent'\'' ? '\''帳號「'\''' '&& false ? '\''帳號「'\'''
+# LH16 加帳號被拒後不重讀
+k ': relogWhy(e) }; if (C && C.type === '\''acct_add'\'') arLoad(true); render(); }' ': relogWhy(e) }; render(); }'

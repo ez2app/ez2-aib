@@ -3308,11 +3308,12 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(rc.relogHalf({ type: 'acct_add', label: '家裡' }, { done: true, login_reason: 'login_in_parent' }) === '帳號「家裡」已加入;瀏覽器登入沒開始:預覽版不開瀏覽器登入,請到正式版 AIB 的 AI 登入按重綁', 'reason: ar_add_half_words ' + rc.relogHalf({ type: 'acct_add', label: '家裡' }, { login_reason: 'login_in_parent' }));
     ok(/^帳號「家裡」已加入;瀏覽器登入沒開始:原因 AIB 沒給$/.test(rc.relogHalf({ type: 'acct_add', label: '家裡' }, { done: true })) && /^已送出,但瀏覽器登入沒開始:/.test(rc.relogHalf(null, { login_reason: 'login_in_parent' })), 'reason: ar_add_half_no_reason');
     ok(rc.loginNo('claude') === '', 'reason: login_no_without_flag');
-    rc.S.ar = { d: { providers: [{ provider: 'claude', login_allowed: false, login_reason: 'login_in_parent' }, { provider: 'codex' }] } };
-    ok(/^預覽版不開瀏覽器登入/.test(rc.loginNo('claude')) && rc.loginNo('codex') === '', 'reason: login_no_provider_flag');
-    rc.S.ar = null; rc.S.version = { login_allowed: false }; ok(/^預覽版不開瀏覽器登入/.test(rc.loginNo('codex')), 'reason: login_no_version_flag');
-    rc.S.version = null; rc.S.ar = { d: { login_allowed: false, login_reason: 'login_running', providers: [] } }; ok(rc.loginNo('codex') === '已經有一輪登入在跑', 'reason: login_no_top_flag');
+    rc.S.ar = { d: { login_allowed: false, providers: [{ provider: 'claude', login_allowed: false, login_reason: 'login_in_parent' }] } }; ok(rc.loginNo('claude') === '', 'reason: login_no_reads_acct_list'); // 6770f 10:54:只在 version
+    rc.S.ar = null; rc.S.version = { login_allowed: false, login_reason: null }; ok(/^預覽版不開瀏覽器登入/.test(rc.loginNo('codex')), 'reason: login_no_version_flag');
+    rc.S.version = { login_allowed: false, login_reason: 'login_running' }; ok(rc.loginNo('codex') === '已經有一輪登入在跑', 'reason: login_no_version_reason');
+    rc.S.version = { login_allowed: true, login_reason: null }; ok(rc.loginNo('codex') === '', 'reason: login_no_when_allowed'); rc.S.version = null;
   }
+  ok(ws.includes("msg: C && C.type === 'acct_add' && rc === 'login_in_parent' ? '帳號「' + String(C.label || '') + '」沒有加入:預覽版不能在這裡用 OAuth 登入,請到正式版 AIB 加(API Key 這裡照常可以加)' : relogWhy(e) }; if (C && C.type === 'acct_add') arLoad(true); render(); }"), 'reason: ar_add_refused_in_preview_words');
   ok(ws.includes("if (r && r.__partial) { S.relog = { provider: pv, done: true, bad: true, half: true, msg: relogHalf(C, r) }; if (C && C.type === 'acct_add') arLoad(true); return render(); }") && ws.includes("}, undefined, (h) => relogHalf(C, h));"), 'reason: relogin_half_not_handled');
   ok(ws.includes("${(S.relog && !S.relog.done) || no ? 'disabled' : ''}>重新登入 ${esc(N)}</button>${msg}") && ws.includes("title=\"${esc(no || (typeof fpSay === 'function'"), 'reason: relog_header_not_grey_when_login_not_allowed');
   ok(ws.includes("relogHtml(k, true).replace(") && ws.includes("const msg = R && R.msg && !noMsg ?") && ws.includes("if (rlb && !(S.relog && !S.relog.done) && !(typeof loginNo === 'function' ? loginNo(rlb.dataset.relogin) : ''))") && ws.includes("if (a && !(typeof loginNo === 'function' ? loginNo(k.pv) : '') && !(S.relog && !S.relog.done)"), 'reason: login_not_allowed_click_or_header_msg');

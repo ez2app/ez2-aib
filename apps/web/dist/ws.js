@@ -6317,11 +6317,10 @@
     const why = r && r.login_reason ? relogWhy(String(r.login_reason)) : '原因 AIB 沒給';
     return C && C.type === 'acct_add' ? '帳號「' + String(C.label || '') + '」已加入;瀏覽器登入沒開始:' + why : '已送出,但瀏覽器登入沒開始:' + why;
   }
-  // ebab8 10:27:login_allowed=false(6770f)⇒ OAuth 加帳號 / 重綁先灰掉、寫原因,不讓人按到指紋;讀 acct_list 那一家、acct_list 頂層、version 三處
-  function loginNo(pv) {
-    const P = S.ar && S.ar.d && Array.isArray(S.ar.d.providers) ? S.ar.d.providers.find((p) => p && p.provider === pv) : null, D = S.ar && S.ar.d, V = S.version;
-    const o = [P, D, V].find((x) => x && x.login_allowed === false);
-    return o ? relogWhy(String(o.login_reason || 'login_in_parent')) : '';
+  // ebab8 10:27:login_allowed=false ⇒ OAuth 加帳號 / 重綁先灰掉、寫原因,不讓人按到指紋;6770f 10:54(1333cf2010):只放在 GET /api/v1/version 最上層,每家一樣
+  function loginNo() {
+    const V = S.version;
+    return V && V.login_allowed === false ? relogWhy(String(V.login_reason || 'login_in_parent')) : '';
   }
   async function relogin(pv) {
     const C = S.relogCall || null; S.relogCall = null; // 多帳號接力:加一組 OAuth(acct_add)或重綁某一組(provider_relogin + account_id)走同一條
@@ -6339,7 +6338,7 @@
       if (brw !== 'page') opened = !!(await act('provider_relogin_open', { login_id: String(r.login_id), url, browser: brw }).catch(() => null));
       if (!opened) { try { window.open(url, '_blank', 'noopener,noreferrer'); } catch (_) { /* 擋了就按上面的連結 */ } }
       render(); relogPoll(pv, S.relog.id, Date.now() + 610000);
-    } catch (e) { S.relog = { provider: pv, done: true, bad: true, msg: relogWhy(e) }; render(); }
+    } catch (e) { const rc = e && ((e.body && e.body.reason) || e.reason); S.relog = { provider: pv, done: true, bad: true, msg: C && C.type === 'acct_add' && rc === 'login_in_parent' ? '帳號「' + String(C.label || '') + '」沒有加入:預覽版不能在這裡用 OAuth 登入,請到正式版 AIB 加(API Key 這裡照常可以加)' : relogWhy(e) }; if (C && C.type === 'acct_add') arLoad(true); render(); } // 6770f 10:54:預覽版 OAuth 加帳號在 202 前就 409 login_in_parent,帳本不變
   }
   async function relogPoll(pv, id, until) {
     for (;;) {
