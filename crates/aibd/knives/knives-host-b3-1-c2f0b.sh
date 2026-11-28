@@ -125,7 +125,7 @@ hj '        o.mode(0o600);' '        o.mode(0o644);' \
 hj '        let _ = std::fs::remove_file(&self.config);' '        let _ = &self.config;' \
   a_run_writes_private_files_ssh_reads_alone_and_removes_them
 # HB33 the run file's known hosts is not the one-run file (bites both_blocks_pin_what_a_direct_connection_pins)
-hj '        format!("UserKnownHostsFile {}", ssh_quoted(known_hosts)),' '        "UserKnownHostsFile ~/.ssh/known_hosts".to_owned(),' \
+hj '        format!("UserKnownHostsFile {}", ssh_quoted(known_hosts)),' '        format!("UserKnownHostsFile ~/.ssh/known_hosts{}", if known_hosts.as_os_str().is_empty() { "x" } else { "" }),' \
   both_blocks_pin_what_a_direct_connection_pins
 # HB34 a non-container kind gets the partner key (bites hm19_test_host_uses_dedicated_partner_key)
 mt '    handoff_target(kind).then(|| partner_key_path(data))' '    (handoff_target(kind) || !kind.is_empty()).then(|| partner_key_path(data))' \
@@ -187,7 +187,7 @@ hx '        .all(|k| matches!(k.as_str(), "type" | "host" | "command" | "timeout
 hx '        return none(Some(why), false);' '        let _ = why;' \
   a_run_is_capped_timed_and_stopped_from_outside
 # HX16 a seat runs more than four at once (bites a_seat_runs_at_most_four_at_once)
-hx '        if mine >= SEAT_MAX || r.len() >= ALL_MAX {' '        if r.len() >= ALL_MAX {' \
+hx '        if mine >= SEAT_MAX || r.len() >= ALL_MAX {' '        if mine == usize::MAX || r.len() >= ALL_MAX {' \
   a_seat_runs_at_most_four_at_once
 # HX17 the run is registered without its host, a take-back misses it (bites a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only)
 hx '    reg.set_host(&first.target.id);' '    let _ = &first.target.id;' \
