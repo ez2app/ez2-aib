@@ -597,13 +597,16 @@ mod tests {
 
     #[test]
     fn a_run_value_not_ours_is_said_so() {
-        // an absolute folder on the platform the test runs on (places refuses a relative one)
-        let base = if cfg!(windows) {
-            r"C:\Users\t\AppData\Local"
-        } else {
-            "/Users/t/AppData/Local"
+        // the Windows places written out, so the Run value (a quoted Windows path) is the same
+        // on every platform the test runs on
+        let w = |s: &str| PathBuf::from(format!(r"C:\Users\t\AppData\Local{s}"));
+        let p = crate::winsetup::Places {
+            base: w(""),
+            dir: w(r"\AIB"),
+            exe: w(r"\AIB\aibd.exe"),
+            new: w(r"\AIB\aibd.exe.new"),
+            prev: w(r"\AIB\aibd.exe.prev"),
         };
-        let p = crate::winsetup::places(Some(std::ffi::OsStr::new(base))).unwrap();
         let ours = crate::winsetup::run_command(&p).unwrap();
         let s = status(
             &p,
