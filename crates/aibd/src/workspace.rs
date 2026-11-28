@@ -157,7 +157,9 @@ pub fn agy_logged_in(
 pub const AGY_KEYCHAIN_SERVICE: &str = "gemini";
 /// See [`AGY_KEYCHAIN_SERVICE`].
 pub const AGY_KEYCHAIN_ACCOUNT: &str = "antigravity";
-/// What agy's item is asked by: both names, one question.
+/// What agy's item is asked by: both names, one question. agy can split a long token over
+/// several items (its executable names `healSplitKeyringToken`); only whether this main item is
+/// there is asked: no part of any item is read, and no parts are put back together.
 pub const AGY_KEYCHAIN_ITEM: &[(KeyBy, &str)] = &[
     (KeyBy::Service, AGY_KEYCHAIN_SERVICE),
     (KeyBy::Account, AGY_KEYCHAIN_ACCOUNT),
