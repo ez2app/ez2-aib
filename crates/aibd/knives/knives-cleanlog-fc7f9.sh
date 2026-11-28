@@ -273,6 +273,10 @@ k 'SP.err = e && e.status === 404 ? '\'''\'' : errText(e); return null;' 'return
 k 'SP.err = e && e.status === 404 ? '\'''\'' : errText(e);' 'SP.err = errText(e);'
 # SPR1 簽章是留存的、重驗中卻沒註明(08de5 b4717a3847 N2)
 k "\${d.signatures_rechecking === true ? '(先前確認" "\${false ? '(先前確認"
+# AGF1 只看登入檔也叫他再登入
+k "p.reason === 'not_logged_in' && p.login_check === 'file_only');" "p.reason === 'not_logged_in' && false);"
+# AGF2 只看登入檔仍出登入鈕
+k "p.reason === 'not_logged_in') && !fo, open:" "p.reason === 'not_logged_in'), open:"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

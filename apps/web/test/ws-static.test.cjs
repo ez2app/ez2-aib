@@ -366,6 +366,14 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   ok(/if \(S\.sbMsg && S\.sbMsg\.bad\) say\(S\.sbMsg\.text, 'err'\)/.test(ws), 'reason: send_back_error_only_in_seat_box');
   // Andy 11-26 02:0x「用那台既有的登入,過期或沒有一樣彈出綁定視窗」(TABLE-win-login-on-open-fc7f9-1126 §F,08de5 定案 1–4)
   ok(!/終端機打 (claude|codex)/.test(ws) && !/LOGIN\[p\.key\]/.test(ws) && /not_logged_in: '這台還沒登入' \};/.test(ws), 'reason: win_login_no_terminal');
+  { // 08de5 f04c0e6d3d:不在 Mac 只看登入檔(login_check file_only)⇒ 不叫再登入、不出登入鈕;沒這欄 / 別家照舊
+    const a = ws.indexOf('  function providers() {'), b = ws.indexOf('\n  }\n', a) + 4;
+    const px = { BRAND_ALIAS: { agy: 'agy', claude: 'claude' }, ADD_BRANDS: [['agy', 'Antigravity', ''], ['claude', 'Claude', '']], HOLD_BRANDS: {}, MODEL_RE: /./ };
+    vm.createContext(px); vm.runInContext(ws.slice(a, b) + '\nthis.P = providers;', px);
+    px.S = { version: { capabilities: { providers: [{ id: 'agy', open: false, reason: 'not_logged_in', login_check: 'file_only' }, { id: 'claude', open: false, reason: 'not_logged_in', login_check: 'file_only' }] } } }; const r1 = px.P();
+    px.S.version.capabilities.providers[0].login_check = undefined; const r2 = px.P();
+    ok(a > 0 && r1[0].why === '可能其實登入著:這台的 AIB 只看得到它的登入檔,認不出來' && r1[0].nl === false && r2[0].why === '這台還沒登入' && r2[0].nl === true, 'reason: agy_file_only_not_told_to_login ' + JSON.stringify([r1[0], r2[0]]));
+  }
   ok(/nl: !!\(p && !p\.open && p\.reason === 'not_logged_in'\)/.test(ws) && /\$\{p\.nl && RELOG_NAME\[p\.key\] \? '。' \+ addLoginCard\(p\.key\) :/.test(ws) && /PV\.filter\(\(p\) => \(p\.nl \|\| A\.needLogin === p\.key\) && RELOG_NAME\[p\.key\]\)\.map\(\(p\) => `<div class="apn anl">這台的 \$\{esc\(p\.name\)\} 還沒登入。\$\{addLoginCard\(p\.key\)\}<\/div>`\)/.test(ws) && /const addLoginCard = \(k\) => `<span class="anlc">\$\{relogHtml\(k\)\}<\/span>`;/.test(ws), 'reason: win_login_card_in_add_dialog');
   ok(/const nl = e && \(e\.code === 'not_logged_in' \|\| e\.reason === 'not_logged_in' \|\| \(e\.body && e\.body\.reason === 'not_logged_in'\)\);/.test(ws) && /if \(nl && RELOG_NAME\[A\.provider\]\) \{ A\.needLogin = A\.provider;/.test(ws), 'reason: win_login_409_card');
   ok(/S\.version = await soft\(get\('\/api\/v1\/version'\)\)\.catch\(\(\) => S\.version\); \/\/ 08de5 定案 4[^\n]*\n[^\n]*\n\s*if \(inAdd && S\.add === A\) \{ const snap = A\.needLogin === pv \? A\.nlSnap : null; A\.needLogin = null; A\.nlSnap = null; A\.msg = ''; A\.err = false; if \(snap\) return doAdd\(snap\); \}/.test(ws), 'reason: win_login_refetch_and_retry');
