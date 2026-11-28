@@ -115,7 +115,8 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 36] = [
+pub const ACTIONS: [(&str, &str); 39] = [
+    (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
     (crate::repos::OP_OPEN, "開能改程式的席(帶倉)"),
@@ -162,6 +163,11 @@ pub const ACTIONS: [(&str, &str); 36] = [
     (crate::skills_page::OP_SAVE, "寫技能(所有 AI 會照做的指令)"),
     (crate::skills_page::OP_TOGGLE, "啟用或關閉技能"),
     (crate::skills_page::OP_DELETE, "刪除技能(搬到垃圾桶)"),
+    (crate::skills_page::OP_REVERT, "把技能回退到舊版本"),
+    (
+        crate::skills_page::OP_VERSION_DELETE,
+        "刪除技能的一個舊版本",
+    ),
     (
         crate::disk_clean::OP_APPLY,
         "清理空間:把勾選的舊版與快取搬進垃圾桶",
@@ -412,12 +418,35 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             } else {
                 "改寫技能"
             };
+            // 3e53b OPINION-itemcard: the description is read by every seat
             format!(
-                "{what} {}(所有 AI 都會照這份指令做)· 內文 {}",
+                "{what} {}(所有 AI 都會照這份指令做)· 所有席都會讀到這段說明 · 內文 {}",
                 piece(&v, "name")?,
                 piece(&v, "sha8")?
             )
         }
+        crate::skills_page::OP_REVERT => format!(
+            "回退技能 {} v{}→v{}(所有 AI 都會照這份指令做)· 內文 {}",
+            piece(&v, "name")?,
+            v["from_v"].as_u64()?,
+            v["v"].as_u64()?,
+            piece(&v, "sha8")?
+        ),
+        // Andy 09:3x: an item's own icon shown; the window names the item, the drawing's 8 and
+        // its size (3e53b r5 L11)
+        crate::item_icons::OP => format!(
+            "顯示 {} {} 自帶的圖示(只當圖片顯示)· 圖示 {} · {} 位元組",
+            piece(&v, "kind")?,
+            piece(&v, "id")?,
+            piece(&v, "sha8")?,
+            n("bytes")?
+        ),
+        crate::skills_page::OP_VERSION_DELETE => format!(
+            "刪除技能 {} 的版本 v{}(刪了不能救回)· 內文 {}",
+            piece(&v, "name")?,
+            v["v"].as_u64()?,
+            piece(&v, "sha8")?
+        ),
         crate::skills_page::OP_TOGGLE => {
             let (name, s8) = (piece(&v, "name")?, piece(&v, "sha8")?);
             if v["on"] == true {
@@ -427,8 +456,9 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             }
         }
         crate::skills_page::OP_DELETE => format!(
-            "刪除技能 {}(搬到垃圾桶、拿掉 Claude 的連結)· 內文 {}",
+            "刪除技能 {}(搬到垃圾桶、拿掉 Claude 的連結,連同 {} 個版本)· 內文 {}",
             piece(&v, "name")?,
+            v["versions"].as_u64().unwrap_or(0),
             piece(&v, "sha8")?
         ),
         // D7a: the reason the owner typed is in the window's resource line (free text)
@@ -548,6 +578,74 @@ pub fn until_words(expires_at: u64) -> String {
 /// `repo.send_back` was merged without its line and every send back answered
 /// `owner_check_unavailable`). `every_operation_constant_is_wired` reads the source: an
 /// `operation: SOME_CONSTANT` anywhere in aibd that is not listed here fails it.
+/// Whether an operation can ask for a fingerprint when there is nothing to do
+/// (AUDIT-empty-finger-f163c-1128 §五 2): every [`WIRED`] operation is in [`IDLE`], so a new one
+/// is written down with an answer (`every_wired_operation_says_whether_it_can_ask_for_nothing`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Idle {
+    /// Nothing to do is found before the ask: 200 `{nothing:true}` (or `already` / `unchanged`).
+    Checked,
+    /// Every press changes something (adds, moves, takes away what is named).
+    Changes,
+    /// Not read yet (AUDIT §四, or a fix not made yet: §一 §二 numbers in the comment).
+    Unaudited,
+}
+
+/// [`Idle`] of each [`WIRED`] operation.
+pub const IDLE: &[(&str, Idle)] = &[
+    (crate::repos::OP_REGISTER, Idle::Unaudited),
+    (crate::repos::OP_OPEN, Idle::Unaudited),
+    (crate::seat_trust::OP, Idle::Checked),
+    (crate::seat_move::OP, Idle::Unaudited),
+    (crate::seat_rank::OP, Idle::Unaudited),
+    // AUDIT #3
+    (crate::repo_push::OP, Idle::Unaudited),
+    // AUDIT #4
+    (crate::pr_open::OP, Idle::Unaudited),
+    (crate::send_back::OP_SEND_BACK, Idle::Checked),
+    (crate::gh_token::OP, Idle::Unaudited),
+    (crate::seat_tick::OP_SET, Idle::Unaudited),
+    // AUDIT #9
+    (crate::seat_tick::OP_RESUME, Idle::Unaudited),
+    (crate::provider_login::OP, Idle::Unaudited),
+    (crate::session_policy_setup::OP, Idle::Unaudited),
+    (crate::merge_acts::OP_PERSONA, Idle::Unaudited),
+    (crate::merge_acts::OP_BRAIN, Idle::Unaudited),
+    // AUDIT #10
+    (crate::drive_switch::OP, Idle::Unaudited),
+    (crate::receipt_runner::OP, Idle::Unaudited),
+    (crate::test_host_add::OP_ADD, Idle::Unaudited),
+    (crate::test_host_add::OP_REMOVE, Idle::Unaudited),
+    (crate::net_card::OP_PRIVATE, Idle::Unaudited),
+    (crate::net_card::OP_LOCAL_SELF, Idle::Unaudited),
+    (crate::net_card::OP_NET_ALLOW_ALWAYS, Idle::Unaudited),
+    (crate::persona_edit::OP_SET, Idle::Unaudited),
+    (crate::perm_tpl::OP, Idle::Unaudited),
+    (crate::perm_apply::OP_OPEN, Idle::Unaudited),
+    (crate::perm_apply::OP_APPLY, Idle::Checked),
+    (crate::persona_propose::OP_WRITE_BACK, Idle::Unaudited),
+    // AUDIT #1 (c2f0b 11-28)
+    (crate::skills_page::OP_SAVE, Idle::Checked),
+    // AUDIT #6 (c2f0b 11-28)
+    (crate::skills_page::OP_TOGGLE, Idle::Checked),
+    (crate::skills_page::OP_DELETE, Idle::Changes),
+    // the current version is refused before the ask
+    (crate::skills_page::OP_REVERT, Idle::Checked),
+    (crate::skills_page::OP_VERSION_DELETE, Idle::Changes),
+    // AUDIT #8 (c2f0b 11-28)
+    (crate::perf_page::OP_APPLY, Idle::Checked),
+    // said already ⇒ nothing asked
+    (crate::item_icons::OP, Idle::Checked),
+    // AUDIT #7
+    (crate::disk_clean::OP_APPLY, Idle::Unaudited),
+    // AUDIT #2
+    (crate::disk_clean::OP_EMPTY, Idle::Unaudited),
+    (crate::account_relay::OP_ADD, Idle::Changes),
+    (crate::account_relay::OP_REMOVE, Idle::Changes),
+    // AUDIT #5
+    (crate::account_relay::OP_ORDER, Idle::Unaudited),
+];
+
 pub const WIRED: &[&str] = &[
     crate::repos::OP_REGISTER,
     crate::repos::OP_OPEN,
@@ -591,8 +689,13 @@ pub const WIRED: &[&str] = &[
     crate::skills_page::OP_SAVE,
     crate::skills_page::OP_TOGGLE,
     crate::skills_page::OP_DELETE,
+    // the skill's versions (DECISION-itemcard §八 §十): going back to one, taking one away
+    crate::skills_page::OP_REVERT,
+    crate::skills_page::OP_VERSION_DELETE,
     // perf-thermal: lowering aibd's own running sessions (DESIGN-plugins-perf-clean r1 §B)
     crate::perf_page::OP_APPLY,
+    // an item's own SVG icon shown (Andy 09:3x; 3e53b PRE-READ-item-card-git-skill r5)
+    crate::item_icons::OP,
     // disk-clean: the listed entries moved into AIB's trash; the trash emptied now (3e53b PRE-READ r1 C)
     crate::disk_clean::OP_APPLY,
     crate::disk_clean::OP_EMPTY,
@@ -2774,5 +2877,28 @@ mod tests {
             !o.approved_for(&t, &items[0]),
             "reason: batch_ticket_approves_an_act"
         );
+    }
+
+    /// AUDIT-empty-finger-f163c-1128 §五 2: every wired operation says whether it can ask for a
+    /// fingerprint with nothing to do; a new one is not wired without an answer.
+    #[test]
+    fn every_wired_operation_says_whether_it_can_ask_for_nothing() {
+        for op in WIRED {
+            let n = IDLE.iter().filter(|(o, _)| o == op).count();
+            assert_eq!(n, 1, "reason: idle_not_said {op}");
+        }
+        assert_eq!(
+            IDLE.len(),
+            WIRED.len(),
+            "reason: idle_names_an_unwired_operation"
+        );
+        let checked = |op: &str| IDLE.iter().any(|(o, i)| *o == op && *i == Idle::Checked);
+        for op in [
+            crate::skills_page::OP_SAVE,
+            crate::skills_page::OP_TOGGLE,
+            crate::perf_page::OP_APPLY,
+        ] {
+            assert!(checked(op), "reason: fixed_but_not_marked {op}");
+        }
     }
 }
