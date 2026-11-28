@@ -14,16 +14,15 @@
 //! - **D3** while dry, every JSON answer carries `dry_run: true`; a read act listed in RUNS_DRY
 //!   runs; an act not listed (`seat_open`), a refused kind (`owner_batch`), a write route
 //!   (`POST /api/v1/pair/codes`, a session `DELETE`) and the pairing confirm answer 501
-//!   `dry_run_unsupported` before they run; no seat is made. The page's reads (08de5 49a132cbe8
-//!   C1 (a)): tree / previews 200; hosts 200 `dry_run_not_asked` with no ssh started (C3). The
-//!   GETs that write (b): pair code, preview_up, doc, a seat's tree / log / diff answer 501.
+//!   `dry_run_unsupported` before they run; no seat is made. The page's reads (ebab8 23:34: cb11's
+//!   (a)) are served: tree / previews / preview_up 200, a doc / a seat's tree, log, diff answered
+//!   as off, hosts 200 (its round runs fixed read-only commands; the ssh count is printed);
+//!   only a pair code (it mints a credential) answers 501.
 //! - **D4** while dry nothing in the preview's data folder changes (each file's bytes and time),
 //!   the switch aside.
 //! - **D5** the switch for another preview id, turned on more than two hours ago, or in the
 //!   future, is off.
 //! - **D6** `off` removes it; the preview reads off and opens no 501 again.
-//! - **D7** off, the same hosts read starts an ssh to the run's one machine (a documentation
-//!   address): the watch that counted 0 in D3 can see one.
 //!
 //! Not measured here (named on the receipt): an act with a plan (clean / perf apply) asked while
 //! dry needs the owner's fingerprint key at start (owner_ok::set_presence); the unit tests and
@@ -397,8 +396,9 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
     // as the start-up token: a page may not DELETE at all (the guard's 403 comes first)
     let a = pv.call_token("DELETE", "/api/v1/sessions/ses_accept_none", None, 30)?;
     r.check("D3 a session DELETE", want_501(&a));
-    // 08de5 49a132cbe8 C1 (a): the page's reads are served while dry, their side writes wait
-    for path in ["/api/v1/tree", "/api/v1/previews"] {
+    // ebab8 23:34 (cb11's (a), 49a1's tables): the page's reads are served while dry, their side
+    // writes wait; only pair_code is refused
+    for path in ["/api/v1/tree", "/api/v1/previews", "/api/v1/preview_up"] {
         let a = pv.call("GET", path, None, 30)?;
         r.check(
             &format!("D3 GET {path} served"),
@@ -409,32 +409,40 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
             },
         );
     }
-    // C3: the hosts are read from what was kept, no round to the machines (no ssh)
-    let (a, n) = ssh_during(|| pv.call("GET", "/api/v1/hosts", None, 30))?;
-    let a = a?;
-    r.check(
-        "D3 GET /api/v1/hosts served, not asked",
-        if a.code == 200 && a.json["why"] == json!("dry_run_not_asked") && n == 0 {
-            marked(&a).map(|()| "http 200 why dry_run_not_asked, 0 ssh started".into())
-        } else {
-            Err(format!(
-                "http {} why {} ssh started {n}",
-                a.code, a.json["why"]
-            ))
-        },
-    );
-    // (b): refused before they run (a seat id that is not there: the route is matched first)
+    // a doc and a seat that are not there: answered as off (4xx), not refused while dry
     for path in [
-        "/api/v1/pair/codes/pc_accept_none",
-        "/api/v1/preview_up",
         "/api/v1/doc",
         "/api/v1/seats/seat_accept_none/tree",
         "/api/v1/seats/seat_accept_none/tree/log",
         "/api/v1/seats/seat_accept_none/tree/diff",
     ] {
-        let a = pv.call_token("GET", path, None, 30)?;
-        r.check(&format!("D3 GET {path} refused"), want_501(&a));
+        let a = pv.call("GET", path, None, 30)?;
+        r.check(
+            &format!("D3 GET {path} served"),
+            if a.code != 501 && reason(&a) != UNSUPPORTED {
+                marked(&a).map(|()| format!("http {} (not 501), dry_run: true", a.code))
+            } else {
+                Err(format!("http {} {}", a.code, a.json))
+            },
+        );
     }
+    // hosts: read as off (a round to the machines runs only fixed read-only commands, 3e53b
+    // 23:29); the folder is still compared in D4
+    let (a, n) = ssh_during(|| pv.call("GET", "/api/v1/hosts", None, 60))?;
+    let a = a?;
+    r.check(
+        "D3 GET /api/v1/hosts served",
+        if a.code == 200 {
+            marked(&a).map(|()| format!("http 200, dry_run: true, {n} ssh started"))
+        } else {
+            Err(format!("http {} {}", a.code, a.json))
+        },
+    );
+    let a = pv.call_token("GET", "/api/v1/pair/codes/pc_accept_none", None, 30)?;
+    r.check(
+        "D3 GET pair code refused (mints a credential)",
+        want_501(&a),
+    );
     r.note(
         "D3 node preview tree",
         "GET /api/v1/nodes/{id}/preview-tree needs a git worktree fixture: not measured here; preview_up::tests (08de5 DRK38)",
@@ -525,20 +533,6 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
             Ok("preview.dryrun × 3 (on, on, off)".into())
         } else {
             Err(format!("preview.dryrun × {n}, want 3"))
-        },
-    );
-    // D7: the ssh watch has teeth: off, the same read goes round the machine (one ssh)
-    let (a, n) = ssh_during(|| pv.call("GET", "/api/v1/hosts", None, 60))?;
-    let a = a?;
-    r.check(
-        "D7 off: hosts asks the machine (the ssh watch sees it)",
-        if n >= 1 && a.json.get("dry_run").is_none() {
-            Ok(format!("http {}, {n} ssh started", a.code))
-        } else {
-            Err(format!(
-                "http {} ssh started {n}: the D3 count of 0 proves nothing",
-                a.code
-            ))
         },
     );
     pv.finish();
