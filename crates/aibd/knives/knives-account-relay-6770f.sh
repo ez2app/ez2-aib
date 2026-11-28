@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the folder, link and delete tests are cfg(unix)
-# AR1–AR28, CK1–CK4, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
+# AR1–AR31, CK1–CK4, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
 # folder opens a seat only with the first account's guard files, a key is taken once and only for
 # its own ask, a seat relays at most once in ten minutes, an account in use is not removed, deleting
 # never follows a link out, a full account is skipped, the login is never a guard file, accounts are
@@ -94,4 +94,14 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   '            let browser_not_from_this_page = held_as_user_page(&page).await || page.carried && false; // knife' \
   --expect-fail seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only \
   -- cargo test -p aibd --locked --lib seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only
-echo "account-relay knives: 33/33 bite"
+# AR29 (fc7f9 09:44) acct_label takes a name label_ok refuses
+ar '    let label = label_ok(o.get("label")?.as_str()?)?;' '    let label = o.get("label")?.as_str()?.to_owned(); // knife' an_account_is_renamed_and_the_first_one_too
+# AR30 the first account's new name is not kept
+ar '        book.first_labels.insert(id.to_owned(), label.to_owned());' '        book.first_labels.insert(id.to_owned(), label[..0].to_owned()); // knife' an_account_is_renamed_and_the_first_one_too
+# AR31 a user folder page or a carried pairing renames an account
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
+  '            let label_not_from_this_page = held_as_user_page(&page).await || page.carried;' \
+  '            let label_not_from_this_page = held_as_user_page(&page).await || page.carried && false; // knife' \
+  --expect-fail seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only \
+  -- cargo test -p aibd --locked --lib seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only
+echo "account-relay knives: 36/36 bite"

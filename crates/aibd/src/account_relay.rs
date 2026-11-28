@@ -33,6 +33,8 @@ pub const REMOVE: &str = "acct_remove";
 pub const ORDER: &str = "acct_order";
 /// An account's browser: a preference, no fingerprint, the built-in page of this pairing only.
 pub const BROWSER: &str = "acct_browser";
+/// An account's name: only the owner's own word for it, no fingerprint, this pairing's page only.
+pub const LABEL: &str = "acct_label";
 pub const OP_ADD: &str = "acct.add";
 pub const OP_REMOVE: &str = "acct.remove";
 pub const OP_ORDER: &str = "acct.order";
@@ -142,6 +144,9 @@ pub struct Book {
     /// none = the page's own choice for the family; Andy 11-28 09:1x). The first account too.
     #[serde(default)]
     pub browsers: BTreeMap<String, String>,
+    /// The first account's own name, when the owner renamed it (`acct_label`; none = 主帳號).
+    #[serde(default)]
+    pub first_labels: BTreeMap<String, String>,
 }
 
 impl Book {
@@ -180,7 +185,11 @@ impl Book {
 
     pub fn label(&self, id: &str) -> String {
         if id.ends_with(":first") {
-            return "主帳號".to_owned();
+            return self
+                .first_labels
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| "主帳號".to_owned());
         }
         self.account(id)
             .map(|a| a.label.clone())
@@ -1323,6 +1332,58 @@ pub async fn browser_act(st: AppState, body: Value) -> Response {
     Json(json!({"done": true, "browser": browser})).into_response()
 }
 
+/// `acct_label`'s body: `{type, id, label}`, these keys and no other; the label as [`label_ok`].
+pub fn asked_label(body: &Value) -> Option<(String, String)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "id" | "label"))
+    {
+        return None;
+    }
+    let id = o.get("id")?.as_str()?.to_owned();
+    let label = label_ok(o.get("label")?.as_str()?)?;
+    Some((id, label))
+}
+
+/// Renames account `id` in `book` (the first account's name is kept beside the accounts).
+pub fn set_label(book: &mut Book, id: &str, label: &str) {
+    if id.ends_with(":first") {
+        book.first_labels.insert(id.to_owned(), label.to_owned());
+    } else if let Some(a) = book.accounts.iter_mut().find(|a| a.id == id) {
+        a.label = label.to_owned();
+    }
+}
+
+/// `acct_label`, for the built-in page of this pairing (no fingerprint: only a name).
+pub async fn label_act(st: AppState, body: Value) -> Response {
+    let Some((id, label)) = asked_label(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_label");
+    };
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let book = read_book(&home);
+    if !known_account(&book, &id) {
+        return refuse(StatusCode::NOT_FOUND, "acct");
+    }
+    if book.label(&id) == label {
+        return crate::repos::nothing_to_do("label_unchanged");
+    }
+    let saved = with_book(&home, |b| set_label(b, &id, &label));
+    if saved.is_err() {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written");
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.labeled",
+        json!({"id": id, "label": label}),
+    )
+    .await;
+    Json(json!({"done": true, "label": label})).into_response()
+}
+
 /// The browser account `id`'s sign-in opens in, as the book keeps it now.
 pub fn browser_of(id: &str) -> Option<String> {
     let home = crate::plugins_page::home_now()?;
@@ -2436,6 +2497,39 @@ mod tests {
             "reason: list_lost_browser"
         );
         assert_eq!(row("codex:first")["browser"], Value::Null);
+    }
+
+    /// fc7f9 09:44: an account is renamed, the first one too; a bad name is refused.
+    #[test]
+    fn an_account_is_renamed_and_the_first_one_too() {
+        assert_eq!(
+            asked_label(&json!({"type": "acct_label", "id": "codex:a", "label": "  工作用  "})),
+            Some(("codex:a".into(), "工作用".into())),
+            "reason: label_not_trimmed"
+        );
+        assert_eq!(
+            asked_label(&json!({"type": "acct_label", "id": "codex:a", "label": "   "})),
+            None,
+            "reason: empty_label_taken"
+        );
+        assert_eq!(
+            asked_label(
+                &json!({"type": "acct_label", "id": "codex:a", "label": "x".repeat(LABEL_MAX + 1)})
+            ),
+            None
+        );
+        let mut b = Book {
+            accounts: vec![acct("codex:a", "第二組")],
+            ..Book::default()
+        };
+        set_label(&mut b, "codex:a", "工作用");
+        assert_eq!(b.label("codex:a"), "工作用", "reason: rename_lost");
+        assert_eq!(b.label("codex:first"), "主帳號");
+        set_label(&mut b, "codex:first", "私人");
+        assert_eq!(b.label("codex:first"), "私人", "reason: first_rename_lost");
+        // a name for an account not in the book is never kept
+        set_label(&mut b, "codex:zz", "x");
+        assert!(b.accounts.iter().all(|a| a.id != "codex:zz"));
     }
 
     #[test]

@@ -85,6 +85,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::REMOVE,
     crate::account_relay::ORDER,
     crate::account_relay::BROWSER,
+    crate::account_relay::LABEL,
     crate::test_host_web::ADD,
     crate::test_host_web::REMOVE,
     crate::net_card_web::LIST,
@@ -800,6 +801,18 @@ pub async fn act(
                 );
             }
             return crate::account_relay::browser_act(st, body).await;
+        }
+        // an account's name (fc7f9 09:44): only the owner's word, no fingerprint, this page only
+        Some(crate::account_relay::LABEL) => {
+            let label_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if label_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an account's name is set from the built-in page in this pairing only",
+                );
+            }
+            return crate::account_relay::label_act(st, body).await;
         }
         // F2: the plugin's time-saved numbers; read only, nothing of the caller's is run
         Some(crate::time_saved::KIND) => {
@@ -1845,6 +1858,17 @@ mod tests {
         assert!(
             gate < arm.find("browser_act(st, body)").expect("act"),
             "reason: browser_set_before_the_gate"
+        );
+        let at = src
+            .find("        Some(crate::account_relay::LABEL) => {")
+            .expect("reason: label_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find("held_as_user_page(&page).await || page.carried;\n            if label_not_from_this_page {\n                return refuse(")
+            .expect("reason: a_user_page_or_a_carried_pairing_renames");
+        assert!(
+            gate < arm.find("label_act(st, body)").expect("act"),
+            "reason: renamed_before_the_gate"
         );
     }
 
