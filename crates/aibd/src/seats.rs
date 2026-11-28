@@ -3075,8 +3075,16 @@ pub fn withheld_for(mode: &str) -> Vec<String> {
     }
 }
 
+/// A gate's refusal as `session_error`: its code and message, and `why` when the message ends
+/// with one of aibd's own fixed words for it ([`crate::revive::start_reason`]: `agy_version`,
+/// `brand_unrecognised`, …), so the page says what to do without reading the message (Andy's
+/// n=60 try 11-29; 3e53b 04:50: fixed words only). `why` is left out otherwise.
 fn session_refused(e: &ApiError) -> serde_json::Value {
-    serde_json::json!({"code": e.0.as_str(), "message": e.1})
+    let mut v = serde_json::json!({"code": e.0.as_str(), "message": e.1});
+    if let Some(why) = crate::revive::start_reason(&e.1) {
+        v["why"] = serde_json::json!(why);
+    }
+    v
 }
 
 /// The env aibd sets for a seat's provider ([`crate::allowlist::SEAT_ENV`]): which seat,
@@ -3847,6 +3855,24 @@ mod tests {
                 && kept.contains(concat!("\"aibd:seat_hosts", "_failed\"")),
             "reason: hosts_fail_reason_changed"
         );
+    }
+
+    /// Andy 11-29 (n=60; 3e53b 04:50): a gate's refusal carries `why`, one of aibd's own fixed
+    /// words, when its message ends with one; any other refusal has no `why` (the page then
+    /// says only that the seat did not start).
+    #[test]
+    fn a_gate_refusal_says_why_in_a_fixed_word() {
+        let said = |m: &str| session_refused(&ApiError::new(ErrorCode::ProgramNotAllowed, m));
+        let v = said(
+            "agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)",
+        );
+        assert_eq!(v["why"], "agy_version", "reason: why_not_said {v}");
+        assert_eq!(v["code"], "program_not_allowed");
+        assert!(v["message"].as_str().is_some_and(|m| m.contains("1.2.17")));
+        let v = said("program not on the allowlist");
+        assert!(v.get("why").is_none(), "reason: why_made_up {v}");
+        let v = said("a folder named (agy_version) and more");
+        assert!(v.get("why").is_none(), "reason: why_from_the_middle {v}");
     }
 
     #[test]

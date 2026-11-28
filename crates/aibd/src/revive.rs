@@ -807,18 +807,43 @@ pub const START_REASONS: &[&str] = &[
     "codex_mcp_unnamed",
     "codex_mcp_aibd_taken",
     "codex_version",
+    // Andy's n=60 try 11-29 (an Antigravity seat refused for its version, the page saying only
+    // 開不起來): every brand's gate, and a listed brand whose real file is not known as it
+    "grok_version",
+    "grok_safety_flags",
+    "grok_user_setup",
+    "copilot_version",
+    "copilot_safety_flags",
+    "copilot_mcp",
+    "copilot_hooks",
+    "copilot_home",
+    "copilot_pin",
+    "agy_version",
+    "agy_safety_flags",
+    "agy_hooks",
+    "agy_mcp",
+    "agy_plugins",
+    "brand_unrecognised",
 ];
 
-/// [`Skip::Refused`] when the start's `session_error` message ends with one of
-/// [`START_REASONS`] as `(code)`, else [`Skip::Start`].
-fn start_skip(e: &serde_json::Value) -> Skip {
-    // only the code aibd puts last (5d33a PREREAD-restartwhy L1: a folder path earlier in the
-    // message may hold any text)
-    let m = e["message"].as_str().unwrap_or_default().trim_end();
+/// The one of [`START_REASONS`] a start's refusal `message` ends with as `(code)`, if any:
+/// only the code aibd puts last (5d33a PREREAD-restartwhy L1: a folder path earlier in the
+/// message may hold any text). A restart names it ([`Skip::Refused`]); an open says it as
+/// `session_error.why` ([`crate::seats::start_session`]), a fixed word the page words.
+pub(crate) fn start_reason(message: &str) -> Option<&'static str> {
+    let m = message.trim_end();
     START_REASONS
         .iter()
         .copied()
         .find(|c| m.ends_with(&format!("({c})")))
+}
+
+/// [`Skip::Refused`] when the start's `session_error` message ends with one of
+/// [`START_REASONS`] as `(code)`, else [`Skip::Start`].
+fn start_skip(e: &serde_json::Value) -> Skip {
+    e["message"]
+        .as_str()
+        .and_then(start_reason)
         .map_or(Skip::Start, Skip::Refused)
 }
 
@@ -875,6 +900,39 @@ mod tests {
             "reason: path_text_taken"
         );
         assert_eq!(said("(codex_version) in front only"), "start_failed");
+        // Andy 11-29 (n=60): the other brands' gates are named too, as the gate writes them
+        assert_eq!(
+            said("agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)"),
+            "agy_version",
+            "reason: agy_version_not_named"
+        );
+        assert_eq!(
+            said("grok seat not started: the file its listed path leads to (tool-9) is not one AIB knows as grok (brand_unrecognised)"),
+            "brand_unrecognised"
+        );
+        assert_eq!(
+            said("grok seat not started: mcpServers 1 (grok_user_setup)"),
+            "grok_user_setup"
+        );
+        // every code a gate in sessions.rs ends a refusal with is one a restart names
+        let gates = include_str!("sessions.rs");
+        let gates = gates.split("\nmod tests {").next().unwrap();
+        for brand in ["grok_", "copilot_", "agy_"] {
+            let mut rest = gates;
+            while let Some(at) = rest.find(&format!("({brand}")) {
+                let code: String = rest[at + 1..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_lowercase() || *c == '_')
+                    .collect();
+                if rest[at + 1 + code.len()..].starts_with(')') {
+                    assert!(
+                        START_REASONS.contains(&code.as_str()),
+                        "reason: gate_code_not_named {code}"
+                    );
+                }
+                rest = &rest[at + 1..];
+            }
+        }
         assert_eq!(said("program not on the allowlist"), "start_failed");
         assert_eq!(said("codex_mcp_unlisted without brackets"), "start_failed");
         assert_eq!(start_skip(&serde_json::json!({})).as_str(), "start_failed");
