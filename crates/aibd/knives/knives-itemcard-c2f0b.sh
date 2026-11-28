@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# IC1–IC8, SV1–SV8, E1–E8 統一資訊卡片 1+2 + Skill 版本歷史 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
+# IC1–IC8, SV1–SV8, E1–E8, SG1–SG14 統一資訊卡片 1+2 + Skill 版本歷史 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
 # GS1–GS3): a SKILL.md front matter takes only name / description / license / metadata, a pasted text
 # too, a refused skill is not turned on and the list says why; the card's words are shown text and fall
 # back user → en → the thing's own; hidden characters (M6) and a description over 1024 (GS37) are refused;
@@ -69,4 +69,37 @@ ck '        .filter(|w| ICONS.contains(w))' '        .filter(|w| !w.is_empty())'
 pg() { python3 -I scripts/knife.py crates/aibd/src/plugins_page.rs "$1" "$2" --expect-fail "plugins_page::tests::$3" \
         -- cargo test -p aibd --locked --lib "plugins_page::tests::$3" || fail=1; }
 pg '        "icon":"thermo"}"#,' '        "icon":"thermometer"}"#,' every_builtin_plugin_reads
+# SG1–SG14 作者自帶 SVG 圖示(Andy 09:3x;3e53b PRE-READ r5 M8 M9 L10 L11,其刀 IC1–IC14)
+sg() { python3 -I scripts/knife.py crates/aib-plugin/src/svg.rs "$1" "$2" --expect-fail "svg::tests::$3" \
+        -- cargo test -p aib-plugin --locked --lib "svg::tests::$3" || fail=1; }
+ii() { python3 -I scripts/knife.py crates/aibd/src/item_icons.rs "$1" "$2" --expect-fail "item_icons::tests::$3" \
+        -- cargo test -p aibd --locked --lib "item_icons::tests::$3" || fail=1; }
+# SG1 (r5 IC1 IC3 IC4 IC7) an element off the list is taken
+sg '        if !ELEMENTS.contains(&name) {' '        if name.is_empty() {' what_could_run_fetch_or_hide_is_refused
+# SG2 (IC5) an href outside the drawing is taken
+sg '        "href" | "xlink:href" if !local_ref(value) => return Err("href".into()),' '        "href" | "xlink:href" if value.is_empty() => return Err("href".into()),' what_could_run_fetch_or_hide_is_refused
+# SG3 (IC5) javascript: / data: in a value is taken
+sg '    if squeezed.contains("javascript:") || squeezed.contains("data:") {' '    if squeezed.starts_with("javascript:data:") {' what_could_run_fetch_or_hide_is_refused
+# SG4 an entity in a value is read
+sg "    if value.contains('&') {" '    if value.contains("&&") {' what_could_run_fetch_or_hide_is_refused
+# SG5 (IC6) ENTITY / CDATA is read
+sg '        if rest.starts_with("<!") {' '        if rest.starts_with("<!DOCTYPE") {' what_could_run_fetch_or_hide_is_refused
+# SG6 (IC8) more than 32 KB is taken
+sg '    if bytes.len() > MAX_BYTES {' '    if bytes.len() > MAX_BYTES * 2 {' too_big_too_many_too_deep_or_broken_is_refused
+# SG7 (IC9) hidden characters are taken
+sg '    if s.chars().any(is_invisible) {' '    if s.is_empty() && s.chars().any(is_invisible) {' what_could_run_fetch_or_hide_is_refused
+# SG8 nesting past 32 is taken
+sg '        if stack.len() + 1 > MAX_DEPTH {' '        if stack.len() > MAX_DEPTH {' too_big_too_many_too_deep_or_broken_is_refused
+# SG9 (IC11) shown before the owner said yes
+ii '            if load(store).is_ok_and(|l| is_approved(&l, item, &sha)) {' '            if load(store).is_ok() {' an_icon_is_shown_only_once_said_and_as_its_own_bytes
+# SG10 (IC13) a yes for one item shows the same drawing in another
+ii '            && a["id"] == item.id.as_str()' '            && a["id"].is_string()' a_yes_is_for_that_item_and_that_drawing_only
+# SG11 (IC12) a changed drawing is still shown
+ii '            && a["sha256"] == sha' '            && a["sha256"].is_string()' an_icon_is_shown_only_once_said_and_as_its_own_bytes
+# SG12 (IC14) a ticket for one item does for another
+ii '    if !approved(ticket, &a) {' '    if !approved(ticket, &a) && ticket.is_empty() {' a_yes_is_for_that_item_and_that_drawing_only
+# SG13 (IC10) what is shown is not the file's own bytes
+ii '                    json!(base64::engine::general_purpose::STANDARD.encode(&bytes)),' '                    json!(base64::engine::general_purpose::STANDARD.encode(sha.as_bytes())),' an_icon_is_shown_only_once_said_and_as_its_own_bytes
+# SG14 the page's sha is not held to the file's
+ii '    if body["sha256"].as_str().is_some_and(|s| s != sha) {' '    if body["sha256"].as_str().is_some_and(|s| s.is_empty()) {' a_yes_is_for_that_item_and_that_drawing_only
 exit "$fail"

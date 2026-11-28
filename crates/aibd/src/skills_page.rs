@@ -91,6 +91,9 @@ pub struct Roots {
     pub bin: PathBuf,
     /// `<home>/.ez2-aib/state/item-versions/skill` (may not exist yet; [`crate::item_versions`]).
     pub versions: PathBuf,
+    /// `<home>/.ez2-aib/state/item-icons`: the owner's yes to each skill's own icon
+    /// ([`crate::item_icons`]).
+    pub icons: PathBuf,
 }
 
 /// A skill name: `[a-z0-9][a-z0-9-]{0,63}`, not ending in `-`, not a name Windows keeps.
@@ -480,6 +483,7 @@ pub fn roots(home: &Path) -> Result<Roots, &'static str> {
         bin,
         source,
         versions: crate::item_versions::root_of(home, aib_plugin::card::Kind::Skill),
+        icons: crate::item_icons::store_of(&home.join(".ez2-aib")),
     })
 }
 
@@ -719,8 +723,18 @@ pub fn list(r: &Roots, lang: &str) -> Value {
                     }
                 }
             };
+            let mut card = card.to_json(lang, &measured, refused.as_deref());
+            // Andy 09:3x: its own icon.svg only once the owner said yes (item_icons)
+            if in_source {
+                let item = crate::item_icons::Item {
+                    kind: aib_plugin::card::Kind::Skill,
+                    source: "local",
+                    id: n.clone(),
+                };
+                crate::item_icons::add_to_card(&mut card, &r.icons, &item, &dir);
+            }
             json!({
-                "card": card.to_json(lang, &measured, refused.as_deref()),
+                "card": card,
                 "name": n,
                 "description": text.as_deref().map(|b| description_of(&String::from_utf8_lossy(b))),
                 "in_source": in_source,

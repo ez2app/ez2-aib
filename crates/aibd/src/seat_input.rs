@@ -174,6 +174,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::skills_page::VERSION_READ,
     crate::skills_page::VERSION_REVERT,
     crate::skills_page::VERSION_DELETE,
+    crate::item_icons::APPROVE,
     crate::perf_page::PLAN,
     crate::perf_page::APPLY,
 ];
@@ -911,6 +912,20 @@ pub async fn act(
                 crate::net_card_web::ALLOW_LIST => crate::net_card_web::allow_list(st, body).await,
                 _ => crate::net_card_web::allow_revoke(st, body, by).await,
             };
+        }
+        // an item's own SVG icon (Andy 09:3x; 3e53b PRE-READ-item-card-git-skill r5): the
+        // built-in page in this pairing only, and then the owner's fingerprint
+        Some(crate::item_icons::APPROVE) => {
+            let icon_from_user_page = held_as_user_page(&page).await;
+            if icon_from_user_page || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "icon_built_in_page_only",
+                    "an item's own icon is approved from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::item_icons::page_act(st, body, by).await;
         }
         // 外掛「效能與溫度」(DESIGN-plugins-perf-clean-ebab8-1127 r1 §B; 3e53b PRE-READ r1 共通):
         // the built-in page in this pairing only, as provider_relogin; perf_apply then needs the

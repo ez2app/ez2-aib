@@ -106,6 +106,7 @@ pub mod provider_login;
 /// only it can call the private `provider_fetch::run`; 3e53b / f163c REVIEW-l2-maker r3).
 pub use provider_fetch::maker as provider_maker;
 pub mod account_usage;
+pub mod item_icons;
 pub mod item_versions;
 pub mod proxy;
 pub mod receipt_bundle;

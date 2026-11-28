@@ -175,7 +175,20 @@ pub fn list(home: &Path, windows: bool) -> Value {
                     "on": switches.as_ref().ok().map(|s| aib_plugin::switched_on(m, s)),
                     "runs": runs,
                 });
-                with_info(row, m, false)
+                let mut row = with_info(row, m, false);
+                // Andy 09:3x: its own icon.svg only once the owner said yes (item_icons)
+                let item = crate::item_icons::Item {
+                    kind: aib_plugin::card::Kind::Plugin,
+                    source: "local",
+                    id: m.name.clone(),
+                };
+                crate::item_icons::add_to_card(
+                    &mut row["card"],
+                    &crate::item_icons::store_of(home),
+                    &item,
+                    &folder,
+                );
+                row
             }
         })
         .collect();
