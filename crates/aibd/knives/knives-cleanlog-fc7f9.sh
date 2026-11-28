@@ -886,6 +886,8 @@ k 'if (tw && errAt.length) {' 'if (false) {'
 k '${tw && typeof resetRow === '\''function'\'' ? resetRow(bk, bn) : '\'''\''}' '${'\'''\''}'
 # TQ5 上一回合的 stderr 混進來(ebab8 11-29 06:06)
 k '        errAt = [];' '        ;'
+# TQ6 被砍回合的 stderr 併進下一回合(3e53b N2)
+k '{ errAt = []; rows.push(' '{ rows.push('
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
