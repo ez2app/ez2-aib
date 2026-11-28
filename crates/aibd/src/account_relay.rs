@@ -1254,12 +1254,12 @@ fn hidden(c: char) -> bool {
     crate::allowlist::is_invisible_format(c) || matches!(c, '\u{00ad}' | '\u{061c}' | '\u{180e}')
 }
 
-/// Another account of `family` (not `id`) already has the name `label` (N2): two that look the
-/// same cannot be told apart on a card.
+/// Another account of `family` (not `id`) already has the name `label`, the letter case aside
+/// (N2; r4 N7 `Work` / `work`): two that look the same cannot be told apart on a card.
 pub fn label_taken(book: &Book, family: &str, id: Option<&str>, label: &str) -> bool {
-    book.ordered(family)
-        .iter()
-        .any(|other| Some(other.as_str()) != id && book.label(other) == label)
+    book.ordered(family).iter().any(|other| {
+        Some(other.as_str()) != id && book.label(other).to_lowercase() == label.to_lowercase()
+    })
 }
 
 /// The end of account `a`'s key or id, shown beside its name on a card (N2).
@@ -2586,6 +2586,14 @@ mod tests {
         assert!(
             !label_taken(&b, "codex", None, "第三組"),
             "reason: other_family_counted"
+        );
+        let w = Book {
+            accounts: vec![acct("codex:w", "Work")],
+            ..Book::default()
+        };
+        assert!(
+            label_taken(&w, "codex", None, "work"),
+            "reason: case_taken_as_other"
         );
         let mut k = acct("codex:abcdef", "x");
         assert_eq!(tail(&k), "cdef");

@@ -764,7 +764,20 @@ fn app_running(procs: &[Proc], busy: &[&str]) -> bool {
 /// 1b78): NTFS and APFS (by default) take `C:\Users` and `c:\users` as one folder; on a volume
 /// that does not, this keeps one more, never one less.
 pub(crate) fn under(a: &Path, base: &Path) -> bool {
-    let fold = |c: std::path::Component<'_>| c.as_os_str().to_string_lossy().to_lowercase();
+    use std::path::{Component, Prefix};
+    // a drive or share is the same with or without `\\?\` (r4 N6): `\\?\C:` and `C:` are one
+    let fold = |c: Component<'_>| match c {
+        Component::Prefix(p) => match p.kind() {
+            Prefix::VerbatimDisk(d) | Prefix::Disk(d) => {
+                format!("{}:", char::from(d)).to_lowercase()
+            }
+            Prefix::VerbatimUNC(s, h) | Prefix::UNC(s, h) => {
+                format!("unc:{}:{}", s.to_string_lossy(), h.to_string_lossy()).to_lowercase()
+            }
+            _ => c.as_os_str().to_string_lossy().to_lowercase(),
+        },
+        _ => c.as_os_str().to_string_lossy().to_lowercase(),
+    };
     let mut a = a.components();
     base.components()
         .all(|b| a.next().is_some_and(|x| fold(x) == fold(b)))
@@ -2333,6 +2346,22 @@ mod tests {
         let (c, s) = scan_rule(&r, &roots(t.path()), None, later());
         assert!(c.is_empty(), "reason: procs_unread_listed");
         assert_eq!(s[0].reason, "procs_unreadable");
+    }
+
+    /// r4 N6 (f163c REVIEW-chain-r4): on Windows a drive or share written with `\\?\` is the
+    /// same as without it
+    #[cfg(windows)]
+    #[test]
+    fn a_verbatim_drive_path_is_in_the_same_folder() {
+        assert!(
+            under(
+                Path::new(r"\\?\C:\Users\A\wt\target"),
+                Path::new(r"C:\users\a\wt")
+            ),
+            "reason: verbatim_taken_as_other"
+        );
+        assert!(under(Path::new(r"C:\Users\A"), Path::new(r"\\?\c:\users")));
+        assert!(!under(Path::new(r"D:\Users\A"), Path::new(r"C:\Users")));
     }
 
     /// N8 (f163c REVIEW-chain 1b78): a path is in a folder part by part, the letter case set

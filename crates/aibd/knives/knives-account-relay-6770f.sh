@@ -107,7 +107,9 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
 # N2a (f163c REVIEW-chain 1b78) a name with a zero-width character is taken
 ar '    crate::allowlist::is_invisible_format(c) || matches!(' '    false && crate::allowlist::is_invisible_format(c) || false && matches!(' names_that_look_alike_are_refused_and_the_card_shows_which_one
 # N2b two accounts of one family may share a name
-ar '        .any(|other| Some(other.as_str()) != id && book.label(other) == label)' '        .any(|other| Some(other.as_str()) != id && book.label(other) == label && false) // knife' names_that_look_alike_are_refused_and_the_card_shows_which_one
+ar '        Some(other.as_str()) != id && book.label(other).to_lowercase() == label.to_lowercase()' '        Some(other.as_str()) != id && book.label(other).to_lowercase() == label.to_lowercase() && false // knife' names_that_look_alike_are_refused_and_the_card_shows_which_one
 # N2c the delete card shows no end of the key or id
 ar '    s.chars().skip(n.saturating_sub(4)).collect()' '    s.chars().skip(n).collect() // knife' names_that_look_alike_are_refused_and_the_card_shows_which_one
-echo "account-relay knives: 39/39 bite"
+# r4 N7 (f163c REVIEW-chain-r4) `Work` and `work` taken as two names
+ar '        Some(other.as_str()) != id && book.label(other).to_lowercase() == label.to_lowercase()' '        Some(other.as_str()) != id && book.label(other) == label // knife' names_that_look_alike_are_refused_and_the_card_shows_which_one
+echo "account-relay knives: 40/40 bite"
