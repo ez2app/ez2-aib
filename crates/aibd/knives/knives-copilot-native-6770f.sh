@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the tests make links and fake executables (cfg(unix))
-# CN1–CN13 (6770f 11-28; CN8 the Windows leaf O; CN9 copilot not counted on Windows; CN10 CN11 node's names dropped, 3e53b N6; CN12 CN13 native first and npm's entry tail, f163c r4 N3; f163c NARROW-copilot-install-ways andywin + this Mac's codesign; 3e53b REVIEW-copilotnode r4 N1):
+# CN1–CN15 (6770f 11-28; CN8 the Windows leaf O; CN9 copilot not counted on Windows; CN10 CN11 node's names dropped, 3e53b N6; CN12 CN13 native first and npm's entry tail, f163c r4 N3; CN14 CN15 the policy's writing checks now, 3e53b r7 L1; f163c NARROW-copilot-install-ways andywin + this Mac's codesign; 3e53b REVIEW-copilotnode r4 N1):
 # copilot by any of its maker's ways is a native file: npm's install runs its platform package's GitHub-signed native file
 # (Team ID VEKTX9H2N7), found from npm's entry in npm's global folder, its real path inside the entry's @github, checked as
 # any native's; refused, nothing else is taken; node never runs copilot. Each rule broken turns its test red. Run from the repo root.
@@ -75,3 +75,15 @@ python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
   '        && tail.iter().rev().zip(COPILOT_ENTRY).all(|(a, b)| a == b || b.ends_with(".js")); // knife' \
   --expect-fail session_policy_setup::tests::npm_s_entry_is_its_whole_tail_inside_npm_s_folder \
   -- cargo test -p aibd --locked --lib session_policy_setup::tests::npm_s_entry_is_its_whole_tail_inside_npm_s_folder
+# CN14 the policy's writing takes a kept yes
+python3 -I scripts/knife.py crates/aibd/src/provider_fetch/maker.rs \
+  '        Some(before) => kept_check(what, who, path, before, &stamp, now, check),' \
+  '        Some(before) => cached_answer(what, who, path, &before, now).unwrap_or_else(|| kept_check(what, who, path, before.clone(), &stamp, now, check)), // knife' \
+  --expect-fail provider_fetch::maker::tests::a_check_made_now_takes_nothing_kept_and_keeps_its_answer \
+  -- cargo test -p aibd --locked --lib provider_fetch::maker::tests::a_check_made_now_takes_nothing_kept_and_keeps_its_answer
+# CN15 the policy's looks not made with every check now
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '    let _back = Back(WRITING.with(|w| w.replace(true)));' \
+  '    let _back = Back(WRITING.with(|w| w.replace(false))); // knife' \
+  --expect-fail session_policy_setup::tests::the_policy_s_looks_are_checked_now_and_only_inside \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::the_policy_s_looks_are_checked_now_and_only_inside

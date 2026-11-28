@@ -538,7 +538,55 @@ pub fn signed(name: &str, real: &Path) -> Result<Option<String>, String> {
     if let Some(f) = *TEST_SIGNED.lock().unwrap_or_else(|e| e.into_inner()) {
         return f(name, real);
     }
+    if WRITING.with(std::cell::Cell::get) {
+        return signed_now(name, real);
+    }
     signed_here(name, real)
+}
+
+thread_local! {
+    /// Set by [`writing`] on the thread that looks for the policy's writing.
+    static WRITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `f` with every signature it checks on this thread made now, never a kept answer (3e53b
+/// REVIEW-copilotnode r7 L1: the policy's writing, the one check of revocation; a kept yes is
+/// keyed by metadata the same account can put back). The answers are kept for the looks after.
+pub fn writing<T>(f: impl FnOnce() -> T) -> T {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            WRITING.with(|w| w.set(self.0));
+        }
+    }
+    let _back = Back(WRITING.with(|w| w.replace(true)));
+    f()
+}
+
+/// [`signed_here`] made now ([`writing`]).
+fn signed_now(name: &str, real: &Path) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    {
+        let Some(org) = crate::provider_maker::policy_org(name).filter(|o| !o.is_empty()) else {
+            return Ok(None);
+        };
+        crate::provider_maker::win_signed_by_org_now(real, org)
+            .map(|()| Some(org.to_owned()))
+            .map_err(|e| win_sign_words(org, e))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let team = crate::provider_maker::policy_team(name)
+            .ok_or_else(|| "no maker known for this program".to_string())?;
+        crate::provider_maker::mac_signed_by_team_now(real, team)
+            .map(|()| Some(team.to_owned()))
+            .map_err(|_| format!("not signed by its maker (Team ID {team})"))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (name, real);
+        Ok(None)
+    }
 }
 
 /// [`signed`] by this system's own check (no test stand-in).
@@ -1095,7 +1143,7 @@ pub async fn init(st: &AppState, body: Value, by: String) -> Response {
         let exists = !matches!(std::fs::symlink_metadata(&p2),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound);
         let dirs = search_dirs(&data);
-        let found: Vec<Look> = all_providers().map(|n| look(n, &dirs)).collect();
+        let found: Vec<Look> = writing(|| all_providers().map(|n| look(n, &dirs)).collect());
         let found = placed_verified(found, &data, aib_seatopen::measured::this_platform(), true);
         (
             exists,
@@ -1725,6 +1773,26 @@ mod tests {
             signed_cached_here("copilot", &real),
             Some(Ok(Some("GitHub, Inc.".to_owned()))),
             "reason: real_copilot_yes_not_kept"
+        );
+    }
+
+    /// 3e53b REVIEW-copilotnode r7 L1: the policy's looks are made with every check now; the
+    /// thread is back as it was after, even when the look panics.
+    #[test]
+    fn the_policy_s_looks_are_checked_now_and_only_inside() {
+        assert!(!WRITING.with(std::cell::Cell::get));
+        assert!(
+            writing(|| WRITING.with(std::cell::Cell::get)),
+            "reason: write_not_now"
+        );
+        assert!(writing(
+            || writing(|| true) && WRITING.with(std::cell::Cell::get)
+        ));
+        assert!(!WRITING.with(std::cell::Cell::get), "reason: now_left_on");
+        let _ = std::panic::catch_unwind(|| writing(|| panic!("look")));
+        assert!(
+            !WRITING.with(std::cell::Cell::get),
+            "reason: now_left_on_panic"
         );
     }
 
