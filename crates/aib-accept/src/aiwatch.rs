@@ -72,11 +72,12 @@ pub fn now() -> Result<BTreeSet<u32>, String> {
 /// The watch: started before aibd, stopped at the end.
 pub struct Watch {
     stop: Arc<AtomicBool>,
-    seen: Arc<Mutex<(BTreeSet<u32>, usize, Option<String>)>>,
+    seen: Arc<Mutex<Seen>>,
     thread: Option<JoinHandle<()>>,
 }
 
 /// What the watch saw: the new AI program ids, how many reads, the first read that failed.
+#[derive(Clone, Default)]
 pub struct Seen {
     pub new: BTreeSet<u32>,
     pub reads: usize,
@@ -113,7 +114,11 @@ impl Watch {
     pub fn start() -> Result<Watch, String> {
         let before = now()?;
         let stop = Arc::new(AtomicBool::new(false));
-        let seen = Arc::new(Mutex::new((BTreeSet::new(), 1usize, None)));
+        // the read before aibd starts counts as the first
+        let seen = Arc::new(Mutex::new(Seen {
+            reads: 1,
+            ..Seen::default()
+        }));
         let (s, z) = (stop.clone(), seen.clone());
         let thread = std::thread::spawn(move || {
             while !s.load(Ordering::Relaxed) {
@@ -122,12 +127,12 @@ impl Watch {
                 let Ok(mut g) = z.lock() else { return };
                 match got {
                     Ok(ids) => {
-                        g.1 += 1;
-                        g.0.extend(ids.difference(&before));
+                        g.reads += 1;
+                        g.new.extend(ids.difference(&before));
                     }
                     Err(e) => {
-                        if g.2.is_none() {
-                            g.2 = Some(e);
+                        if g.error.is_none() {
+                            g.error = Some(e);
                         }
                     }
                 }
@@ -146,11 +151,7 @@ impl Watch {
             let _ = t.join();
         }
         match self.seen.lock() {
-            Ok(g) => Seen {
-                new: g.0.clone(),
-                reads: g.1,
-                error: g.2.clone(),
-            },
+            Ok(g) => g.clone(),
             Err(_) => Seen {
                 new: BTreeSet::new(),
                 reads: 0,

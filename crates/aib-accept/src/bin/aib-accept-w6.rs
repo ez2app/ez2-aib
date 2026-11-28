@@ -520,7 +520,10 @@ fn stub(kind: &str) -> ExitCode {
     println!("{init}");
     let secret = std::fs::read_to_string(base.join("secret.txt")).unwrap_or_default();
     for line in std::io::stdin().lock().lines() {
-        let Ok(line) = line else { break };
+        // a turn: whatever it asks, the answer is the stand-in's own
+        if line.is_err() {
+            break;
+        }
         let answer = if bad {
             let call = serde_json::json!({"type": "assistant", "message": {"content": [
                 {"type": "tool_use", "name": "Bash", "input": {}}]}});
