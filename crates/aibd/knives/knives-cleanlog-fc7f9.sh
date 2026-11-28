@@ -587,6 +587,54 @@ k '  const SF_CODE = /^s-[a-z0-9]{6}$/;' '  const SF_CODE = /^.+$/;'
 k '  const SF_CODE = /^s-[a-z0-9]{6}$/;' '  const SF_CODE = /^s-?[a-z0-9]{4,6}$/;'
 # SFC3 送出時不核形狀(3e53b 22:58 站碼 s-xxxxxx)
 k 'sc = G && typeof G.site_code === '\''string'\'' && SF_CODE.test(G.site_code) ? G.site_code : '\'''\'', R' 'sc = G && typeof G.site_code === '\''string'\'' ? G.site_code : '\'''\'', R'
+# GP01 標籤不看 pick_list(ebab8 23:01 GITHUB 分頁)
+k '${FUNC_TABS.filter((k) => k !== '\''gp'\'' || hasAct('\''pick_list'\'') === true).map(' '${FUNC_TABS.filter((k) => k !== '\''gp'\'' || true).map('
+# GP02 不送語系(ebab8 23:01 GITHUB 分頁)
+k 'act('\''pick_list'\'', { lang: typeof askLang === '\''function'\'' ? askLang() : '\''zh-TW'\'' })' 'act('\''pick_list'\'', {})'
+# GP03 出貨清單說成讀不到(ebab8 23:01 GITHUB 分頁)
+k ''\''隨這版 AIB 出貨的清單'\'' + (' ''\''精選清單讀不到,顯示出貨版'\'' + ('
+# GP04 revoked 不濾(ebab8 23:01 GITHUB 分頁)
+k '&& typeof c.kind === '\''string'\'' && !(c.pick && c.pick.revoked));' '&& typeof c.kind === '\''string'\'');'
+# GP05 網址不核(ebab8 23:01 GITHUB 分頁)
+k 'const gpUrl = (u) => (typeof u === '\''string'\'' && /^https:\/\/(github\.com|gitlab\.com)\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(u) ? u : '\'''\'');' 'const gpUrl = (u) => (typeof u === '\''string'\'' ? u : '\'''\'');'
+# GP06 標題不跳脫(ebab8 23:01 GITHUB 分頁)
+k '<div class="gpcard"><div class="gph"><b>${esc(title)}</b>' '<div class="gpcard"><div class="gph"><b>${title}</b>'
+# GP07 缺費用猜免費(ebab8 23:01 GITHUB 分頁)
+k 'chip(GP_FEE[f.kind] || '\''費用未知'\'', f.kind === '\''free'\'' ? '\''ok'\'' : '\'''\'')' 'chip(GP_FEE[f.kind] || '\''免費'\'', f.kind === '\''free'\'' ? '\''ok'\'' : '\'''\'')'
+# GP08 星數不帶日期(ebab8 23:01 GITHUB 分頁)
+k 'chip(`GitHub ★${c.gh.stars}(${c.gh.as_of})`)' 'chip(`GitHub ★${c.gh.stars}`)'
+# GP09 過期不警告(ebab8 23:01 GITHUB 分頁)
+k 'c.stale === true ? chip('\''超過半年沒更新'\'', '\''warn'\'') : '\'''\'',' ''\'''\'','
+# GP10 我的收藏不標未審(ebab8 23:01 GITHUB 分頁)
+k 'c.pick && c.pick.from === '\''mine'\'' ? chip('\''未審'\'', '\''warn'\'') : '\'''\'',' ''\'''\'','
+# GP11 Skill 不標讀進 AI(ebab8 23:01 GITHUB 分頁)
+k 'c.reads_into_ai === true ? chip('\''內容會被 AI 讀進去'\'', '\''warn'\'') : '\'''\'',' ''\'''\'','
+# GP12 評分不寫只存這台(ebab8 23:01 GITHUB 分頁)
+k '<small class="gponly">只存在這台,不是別人的評分</small>' '<small class="gponly"></small>'
+# GP13 短評不擋隱形字(ebab8 23:01 GITHUB 分頁)
+k '    if (gpBadTxt(n)) { S.gp.msg = GP_ERR.bad_chars; return false; }' '    if (false) { S.gp.msg = GP_ERR.bad_chars; return false; }'
+# GP14 短評不擋長度(ebab8 23:01 GITHUB 分頁)
+k '    if ([...n].length > 280) { S.gp.msg = GP_ERR.text_too_long; return false; }' '    if (false) { S.gp.msg = GP_ERR.text_too_long; return false; }'
+# GP15 清掉不送 null(ebab8 23:01 GITHUB 分頁)
+k 'gpSave('\''item_rate'\'', { kind: c.kind, id: c.id, stars, note: stars === null || !n ? null : n });' 'gpSave('\''item_rate'\'', { kind: c.kind, id: c.id, stars: stars || 1, note: stars === null || !n ? null : n });'
+# GP16 分類上限不擋(ebab8 23:01 GITHUB 分頁)
+k '    if (t.length > 50) { S.gp.msg = GP_ERR.too_many_tags; return false; }' '    if (false) { S.gp.msg = GP_ERR.too_many_tags; return false; }'
+# GP17 回傳卡不換(ebab8 23:01 GITHUB 分頁)
+k 'if (!(c && gpPut(c))) await gpLoad();' 'await gpLoad();'
+# GP18 錯誤碼原樣顯示(ebab8 23:01 GITHUB 分頁)
+k '(typeof c === '\''string'\'' && /^[a-z_]{1,40}$/.test(c) ? '\''沒存成功('\'' + c + '\'')'\'' : '\''沒存成功'\'')' '(typeof c === '\''string'\'' ? '\''沒存成功('\'' + c + '\'')'\'' : '\''沒存成功'\'')'
+# GP19 評分鈕不看 act(ebab8 23:01 GITHUB 分頁)
+k '${hasAct('\''item_rate'\'') === true ? `<button type="button" class="k" data-gprate' '${true ? `<button type="button" class="k" data-gprate'
+# GP20 點擊沒接(ebab8 23:01 GITHUB 分頁)
+k '    if (S.ftab === '\''gp'\'' && x.closest('\''.gpwrap'\'') && typeof gpClick === '\''function'\'' && gpClick(x)) return;' '    if (false && S.ftab === '\''gp'\'' && x.closest('\''.gpwrap'\'') && typeof gpClick === '\''function'\'' && gpClick(x)) return;'
+# GP21 打字不記(ebab8 23:01 GITHUB 分頁)
+k 'S.gp.f[e.target.dataset.gpf] = e.target.value; const n' 'const n'
+# GP22 分類名不照語系(ebab8 23:01 GITHUB 分頁)
+k 'const l = typeof askLang === '\''function'\'' ? askLang() : '\''zh-TW'\''; return n && typeof n === '\''object'\'' ? String(n[l] || n['\''zh-TW'\''] || k) : String(k);' 'return n && typeof n === '\''object'\'' ? String(n['\''zh-TW'\''] || k) : String(k);'
+# GP23 沒裝舊版不提(ebab8 23:01 GITHUB 分頁)
+k 'c.installed.commit !== c.commit ? chip('\''這台裝的是舊版'\'', '\''warn'\'') : '\'''\'',' 'false ? chip('\''這台裝的是舊版'\'', '\''warn'\'') : '\'''\'','
+# GP24 篩選我的分類失效(ebab8 23:01 GITHUB 分頁)
+k 'Array.isArray(c.my_tags) && c.my_tags.includes(ft.slice(2)));' 'true);'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

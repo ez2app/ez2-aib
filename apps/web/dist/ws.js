@@ -1443,15 +1443,15 @@
   const applyTheme = (t) => { const v = THEMES.some(([k]) => k === t) ? t : 'gold'; S.theme = v; try { localStorage.setItem(THEME_KEY, v); } catch (e) {} if (typeof document !== 'undefined' && document.documentElement) { if (v === 'gold') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; } };
   try { applyTheme(localStorage.getItem(THEME_KEY) || 'gold'); } catch (e) {}
   const UI_W = {
-    'zh-TW': { brand: '多席工作台', inbox: '📥 待審區', func: '功能', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', tab_skill: 'SKILL', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', themeTip: '選擇畫面配色主題（即時切換、自動記住）' },
-    en: { brand: 'Multi-Seat', inbox: '📥 Inbox', func: 'Features', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', tab_skill: 'SKILL', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', themeTip: 'Pick a color theme (instant switch, saved locally)' },
-    ja: { brand: 'マルチ席', inbox: '📥 受信箱', func: '機能', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', tab_skill: 'SKILL', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', themeTip: '配色テーマを選択（即時反映）' },
-    ko: { brand: '멀티 좌석', inbox: '📥 수신함', func: '기능', tab_host: '호스트', tab_theme: '테마', tab_ext: '플러그인', tab_skill: 'SKILL', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', themeTip: '색상 테마 선택(즉시 적용)' },
+    'zh-TW': { brand: '多席工作台', inbox: '📥 待審區', func: '功能', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', themeTip: '選擇畫面配色主題（即時切換、自動記住）' },
+    en: { brand: 'Multi-Seat', inbox: '📥 Inbox', func: 'Features', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', themeTip: 'Pick a color theme (instant switch, saved locally)' },
+    ja: { brand: 'マルチ席', inbox: '📥 受信箱', func: '機能', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', themeTip: '配色テーマを選択（即時反映）' },
+    ko: { brand: '멀티 좌석', inbox: '📥 수신함', func: '기능', tab_host: '호스트', tab_theme: '테마', tab_ext: '플러그인', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', themeTip: '색상 테마 선택(즉시 적용)' },
   };
   const uiW = (k) => { const T = UI_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || UI_W['zh-TW']; return T[k] || UI_W['zh-TW'][k] || k; };
   const langPref = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { return 'auto'; } };
   const langSel = () => { const p = langPref(); return `<select class="langsel" data-langsel aria-label="語系" title="切換介面語系"><option value="auto"${p === 'auto' ? ' selected' : ''}>🌐 自動</option><option value="zh-TW"${p === 'zh-TW' ? ' selected' : ''}>繁中</option><option value="en"${p === 'en' ? ' selected' : ''}>EN</option><option value="ja"${p === 'ja' ? ' selected' : ''}>日本語</option><option value="ko"${p === 'ko' ? ' selected' : ''}>한국어</option></select>`; };
-  const FUNC_TABS = ['host', 'ext', 'theme', 'skill', 'login'];
+  const FUNC_TABS = ['host', 'ext', 'theme', 'skill', 'gp', 'login'];
   const SUB_TABS = ['on', 'off', 'dl'];
   S.ftab = (() => { try { const v = localStorage.getItem('aib.ws.ftab'); return FUNC_TABS.includes(v) ? v : 'host'; } catch (e) { return 'host'; } })();
   S.extTab = S.extTab || 'on'; S.thTab = S.thTab || 'on'; S.skTab = S.skTab || 'on';
@@ -1460,8 +1460,8 @@
   }
   function funcHtml() {
     const fold = lFold('host');
-    const tabs = `<div class="cats ftabs" role="tablist" aria-label="${esc(uiW('func'))}">${FUNC_TABS.map((k) => `<button type="button" class="ct ${S.ftab === k ? 'on' : ''}" data-ftab="${k}" role="tab" aria-selected="${S.ftab === k}">${esc(uiW('tab_' + k))}</button>`).join('')}</div>`;
-    const body = S.ftab === 'ext' ? extHtml() : S.ftab === 'theme' ? themeHtml() : S.ftab === 'skill' ? skillHtml() : S.ftab === 'login' ? aiLoginHtml() : hostHtml();
+    const tabs = `<div class="cats ftabs" role="tablist" aria-label="${esc(uiW('func'))}">${FUNC_TABS.filter((k) => k !== 'gp' || hasAct('pick_list') === true).map((k) => `<button type="button" class="ct ${S.ftab === k ? 'on' : ''}" data-ftab="${k}" role="tab" aria-selected="${S.ftab === k}">${esc(uiW('tab_' + k))}</button>`).join('')}</div>`;
+    const body = S.ftab === 'ext' ? extHtml() : S.ftab === 'theme' ? themeHtml() : S.ftab === 'skill' ? skillHtml() : S.ftab === 'gp' ? gpHtml() : S.ftab === 'login' ? aiLoginHtml() : hostHtml();
     return `<div class="bh"><b>${esc(uiW('func'))}</b>${lBlkCtrl('host')}</div>${fold ? '' : `${tabs}<div class="fbody">${body}</div>`}`;
   }
   function themeCardRow(t) {
@@ -1538,6 +1538,126 @@
     const msg = K.msg ? `<div class="apin skmsg">${esc(K.msg)}</div>` : '';
     const body = !L ? `<div class="apin">${esc(K.err || '讀取中…')}</div>` : K.state === 'no_folder' && !L.length ? '<div class="apin">這台還沒有技能資料夾,按「+ 新增」寫第一個</div>' : sub === 'dl' ? '<div class="apin">下載技能:下一版開放</div>' : rows.length ? (() => { const g = ivPage('skill', rows, sub); return (ivGet('skill') === 'grid' ? skGrid(g.items) : g.items.map(skRow).join('')) + g.nav; })() : `<div class="apin">${sub === 'on' ? '沒有已啟用的技能' : '沒有未啟用的技能'}</div>`;
     return tabs + head + msg + (L && K.err ? `<div class="apin">${esc(K.err)}</div>` : '') + body;
+  }
+  // ebab8 23:01(DECISION-github-picks r1;IFACE-github-picks-page-fc7f9 r0):GITHUB 分頁。只跟這台 aibd 說話(pick_list / item_rate / item_tag),
+  // 不直接打 picks Worker(驗章放 aibd);欄位缺 = 未知、不猜;每顆鈕看自己的 act;評分 / 分類只存在這台
+  const GP_FEE = { free: '免費', trial: '試用', partly_paid: '部分付費', paid: '付費', unknown: '費用未知' };
+  const GP_ERR = { text_too_long: '標籤最多 32 字、短評最多 280 字', bad_chars: '有看不見的字元或控制字元,拿掉再存', too_many_tags: '我的分類最多 50 個', not_builtin_page: '只有這台 AIB 的內建頁能改評分與分類', not_found: '找不到這一項(清單可能剛換過),重新整理再試', bad_stars: '星數要 1 到 5', rate_limited: 'GitHub 限流,等一下再試', not_github: '只收 GitHub 或 GitLab 的網址', repo_private_or_missing: '這個 repo 是私有的或不存在', already_added: '已經在我的收藏裡' };
+  const GP_SORTS = [['new', '新上架'], ['mine', '我的評分'], ['stars', 'GitHub 星數'], ['fit', '適合我']];
+  const GP_DAY = /^\d{4}-\d{2}-\d{2}$/, GP_SHA = /^[0-9a-f]{40}$/;
+  const gpBadTxt = (t) => /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(String(t || '').replace(/\n/g, ''));
+  const gpWhy = (e) => { const c = e && (e.reason || e.code || (e.body && (e.body.reason || e.body.code))); return GP_ERR[c] || (typeof c === 'string' && /^[a-z_]{1,40}$/.test(c) ? '沒存成功(' + c + ')' : '沒存成功'); };
+  const gpUrl = (u) => (typeof u === 'string' && /^https:\/\/(github\.com|gitlab\.com)\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(u) ? u : '');
+  const gpList = (a) => (Array.isArray(a) ? a : []).filter((c) => c && typeof c === 'object' && typeof c.id === 'string' && typeof c.kind === 'string' && !(c.pick && c.pick.revoked));
+  const gpKey = (c) => c.kind + '/' + c.id;
+  const gpTagName = (TN, k) => { const n = TN && TN[k]; const l = typeof askLang === 'function' ? askLang() : 'zh-TW'; return n && typeof n === 'object' ? String(n[l] || n['zh-TW'] || k) : String(k); };
+  async function gpLoad() {
+    if (hasAct('pick_list') !== true) return;
+    S.gp = Object.assign({}, S.gp, { loading: true });
+    try { const r = await act('pick_list', { lang: typeof askLang === 'function' ? askLang() : 'zh-TW' }); S.gp = Object.assign({}, S.gp, { d: r && typeof r === 'object' ? r : null, err: '', loading: false }); }
+    catch (e) { S.gp = Object.assign({}, S.gp, { err: '讀不到 GITHUB 清單(' + (typeof errText === 'function' ? errText(e) : '錯誤') + ')', loading: false }); }
+    render();
+  }
+  // 存完用回傳的 card 換掉同一張(builtin 或 mine),不整份重讀
+  function gpPut(card) {
+    const d = S.gp && S.gp.d; if (!d || !card || typeof card !== 'object' || typeof card.id !== 'string') return false;
+    let hit = false; for (const k of ['builtin', 'mine']) if (Array.isArray(d[k])) d[k] = d[k].map((c) => (c && gpKey(c) === gpKey(card) ? ((hit = true), card) : c));
+    return hit;
+  }
+  async function gpSave(kind, body) {
+    const G = S.gp; if (!G || G.busy) return;
+    G.busy = true; G.msg = ''; render();
+    try { const r = await act(kind, body); const c = r && (r.card || (r.kind ? r : null)); if (!(c && gpPut(c))) await gpLoad(); G.ed = null; G.msg = kind === 'item_rate' ? (body.stars === null ? '評分清掉了' : '評分存好了(只存在這台)') : '分類存好了'; }
+    catch (e) { G.msg = gpWhy(e); G.bad = true; }
+    G.busy = false; render();
+  }
+  function gpRate(c, stars, note) {
+    const n = note == null ? '' : String(note).trim();
+    if (stars !== null && !(Number.isInteger(stars) && stars >= 1 && stars <= 5)) { S.gp.msg = GP_ERR.bad_stars; return false; }
+    if ([...n].length > 280) { S.gp.msg = GP_ERR.text_too_long; return false; }
+    if (gpBadTxt(n)) { S.gp.msg = GP_ERR.bad_chars; return false; }
+    gpSave('item_rate', { kind: c.kind, id: c.id, stars, note: stars === null || !n ? null : n }); return true;
+  }
+  function gpTag(c, text) {
+    const t = [...new Set(String(text || '').split(/[,,、]/).map((x) => x.trim()).filter(Boolean))];
+    if (t.length > 50) { S.gp.msg = GP_ERR.too_many_tags; return false; }
+    if (t.some((x) => [...x].length > 32)) { S.gp.msg = GP_ERR.text_too_long; return false; }
+    if (t.some(gpBadTxt)) { S.gp.msg = GP_ERR.bad_chars; return false; }
+    gpSave('item_tag', { kind: c.kind, id: c.id, my_tags: t }); return true;
+  }
+  const gpStars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+  function gpCardHtml(c, TN) {
+    const G = S.gp, key = gpKey(c), ed = G.ed === key ? G.edMode : '', sh = c.shown && typeof c.shown === 'object' ? c.shown : {};
+    const title = String(sh.title || c.name || c.id), sum = String(sh.summary || ''), u = gpUrl(c.author && c.author.source_url);
+    const f = c.fee && typeof c.fee === 'object' ? c.fee : {}, li = c.license && typeof c.license === 'object' ? c.license : {};
+    const os = c.compat && Array.isArray(c.compat.os) ? c.compat.os.map((o) => (o === 'mac' ? 'Mac' : o === 'win' ? 'Windows' : '')).filter(Boolean) : [];
+    const chip = (t, cls) => `<span class="gpc${cls ? ' ' + cls : ''}">${esc(t)}</span>`;
+    const chips = [
+      chip(GP_FEE[f.kind] || '費用未知', f.kind === 'free' ? 'ok' : ''),
+      chip(f.needs_account === true ? '要自備帳號或 API Key' : f.needs_account === false ? '不用另外的帳號' : '要不要帳號:未知'),
+      chip((li.commercial === 'yes' ? '可商用' : li.commercial === 'no' ? '不可商用' : '商用:未知') + (typeof li.spdx === 'string' && /^[A-Za-z0-9.+-]{1,40}$/.test(li.spdx) ? '(' + li.spdx + ')' : ''), li.commercial === 'no' ? 'warn' : ''),
+      chip(os.length ? '相容 ' + os.join(' / ') : '相容:未知'),
+      chip(typeof c.updated_at === 'string' && GP_DAY.test(c.updated_at) ? '最後更新 ' + c.updated_at : '最後更新:未知'),
+      c.stale === true ? chip('超過半年沒更新', 'warn') : '',
+      chip(typeof c.commit === 'string' && GP_SHA.test(c.commit) ? '版本 ' + c.commit.slice(0, 8) : '版本:未知', 'mono'),
+      c.installed && typeof c.installed.commit === 'string' && GP_SHA.test(c.installed.commit) && c.installed.commit !== c.commit ? chip('這台裝的是舊版', 'warn') : '',
+      c.gh && Number.isInteger(c.gh.stars) && c.gh.stars >= 0 && typeof c.gh.as_of === 'string' && GP_DAY.test(c.gh.as_of) ? chip(`GitHub ★${c.gh.stars}(${c.gh.as_of})`) : '',
+      c.pick && c.pick.from === 'mine' ? chip('未審', 'warn') : '',
+      c.reads_into_ai === true ? chip('內容會被 AI 讀進去', 'warn') : '',
+    ].join('');
+    const tg = (Array.isArray(c.tags) ? c.tags : []).filter((k) => typeof k === 'string').map((k) => `<span class="gptag">${esc(gpTagName(TN, k))}</span>`).join('') + (Array.isArray(c.my_tags) ? c.my_tags : []).filter((k) => typeof k === 'string').map((k) => `<span class="gptag my">${esc(k)}</span>`).join('');
+    const r = c.my_rating && Number.isInteger(c.my_rating.stars) && c.my_rating.stars >= 1 && c.my_rating.stars <= 5 ? c.my_rating : null;
+    const mine = r ? `<div class="gpmine"><span class="gpst" aria-label="我的評分 ${r.stars} 顆星">${gpStars(r.stars)}</span>${typeof r.note === 'string' && r.note ? `<span class="gpnote">${esc(r.note)}</span>` : ''}</div>` : '';
+    const btns = ed ? '' : `<div class="gpbtns">${hasAct('item_rate') === true ? `<button type="button" class="k" data-gprate="${esc(key)}">${r ? '改我的評分' : '我的評分'}</button>` : ''}${hasAct('item_tag') === true ? `<button type="button" class="k" data-gptagb="${esc(key)}">我的分類</button>` : ''}</div>`;
+    let edh = '';
+    if (ed === 'rate') {
+      const st = Number.isInteger(G.st) ? G.st : 0, note = String(G.f && G.f.note != null ? G.f.note : '');
+      edh = `<div class="gped"><div class="gppick" role="radiogroup" aria-label="星數">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="gps${n <= st ? ' on' : ''}" data-gpstar="${n}" role="radio" aria-checked="${n === st}" aria-label="${n} 顆星">★</button>`).join('')}</div><textarea class="apq" data-gpf="note" rows="3" maxlength="400" placeholder="短評(選填,最多 280 字)">${esc(note)}</textarea><div class="gpfoot"><small class="gpcount" data-gpcount>${[...note].length} / 280</small><small class="gponly">只存在這台,不是別人的評分</small></div><div class="gpbtns"><button type="button" class="go" data-gpsave="rate"${G.busy || !st ? ' disabled' : ''}>${G.busy ? '存檔中…' : '存'}</button>${r ? `<button type="button" class="k" data-gpclear="1"${G.busy ? ' disabled' : ''}>清掉評分</button>` : ''}<button type="button" class="k" data-gpcancel="1">取消</button></div></div>`;
+    } else if (ed === 'tag') {
+      const tv = String(G.f && G.f.tags != null ? G.f.tags : (Array.isArray(c.my_tags) ? c.my_tags.join(', ') : ''));
+      edh = `<div class="gped"><input class="apq" data-gpf="tags" value="${esc(tv)}" placeholder="用逗號分開,例如:工作, 寫作"><small class="gponly">每個最多 32 字、最多 50 個;只存在這台</small><div class="gpbtns"><button type="button" class="go" data-gpsave="tag"${G.busy ? ' disabled' : ''}>${G.busy ? '存檔中…' : '存'}</button><button type="button" class="k" data-gpcancel="1">取消</button></div></div>`;
+    }
+    const msg = G.ed === key && G.msg ? `<div class="${G.bad ? 'aerr' : 'apin'}" role="${G.bad ? 'alert' : 'status'}">${esc(G.msg)}</div>` : '';
+    return `<div class="gpcard"><div class="gph"><b>${esc(title)}</b>${u ? `<a class="gprepo" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(c.id)}</a>` : `<span class="gprepo">${esc(c.id)}</span>`}</div>${sum ? `<div class="gpsum">${esc(sum)}</div>` : ''}<div class="gpchips">${chips}</div>${tg ? `<div class="gptags">${tg}</div>` : ''}${mine}${btns}${edh}${msg}</div>`;
+  }
+  function gpSorted(L, by) {
+    const day = (c) => (c.pick && typeof c.pick.added_at === 'string' ? c.pick.added_at : ''), st = (c) => (c.my_rating && Number.isInteger(c.my_rating.stars) ? c.my_rating.stars : 0), gs = (c) => (c.gh && Number.isInteger(c.gh.stars) ? c.gh.stars : -1);
+    const f = { new: (a, b) => day(b).localeCompare(day(a)), mine: (a, b) => st(b) - st(a), stars: (a, b) => gs(b) - gs(a), fit: (a, b) => (b.installed ? 1 : 0) - (a.installed ? 1 : 0) }[by];
+    return f ? L.slice().sort(f) : L;
+  }
+  function gpHtml() {
+    if (hasAct('pick_list') !== true) return '<div class="apin">GITHUB 推薦:這一版 AIB 還沒有(要新版 AIB)</div>';
+    if (!S.gp) { S.gp = { loading: true }; setTimeout(gpLoad, 0); }
+    const G = S.gp, d = G.d;
+    if (!d) return `<div class="apin">${esc(G.err || '讀取中…')}</div>`;
+    const TN = d.tag_names && typeof d.tag_names === 'object' ? d.tag_names : {}, B = gpList(d.builtin), M = gpList(d.mine), all = B.concat(M);
+    const src = d.source === 'signed' && Number.isInteger(d.seq) ? '線上清單 · 第 ' + d.seq + ' 版' : '隨這版 AIB 出貨的清單' + (typeof d.issued_at === 'string' && GP_DAY.test(d.issued_at) ? ' · ' + d.issued_at : '');
+    const keys = [...new Set(all.flatMap((c) => (Array.isArray(c.tags) ? c.tags : []).filter((k) => typeof k === 'string').map((k) => 't:' + k).concat((Array.isArray(c.my_tags) ? c.my_tags : []).filter((k) => typeof k === 'string').map((k) => 'm:' + k))))];
+    const ft = keys.includes(G.ft) ? G.ft : '';
+    const has = { new: all.some((c) => c.pick && c.pick.added_at), mine: all.some((c) => c.my_rating), stars: all.some((c) => c.gh && Number.isInteger(c.gh.stars)), fit: all.some((c) => c.installed) };
+    const sorts = GP_SORTS.filter(([k]) => has[k]), by = sorts.some(([k]) => k === G.by) ? G.by : '';
+    const pass = (c) => !ft || (ft[0] === 't' ? Array.isArray(c.tags) && c.tags.includes(ft.slice(2)) : Array.isArray(c.my_tags) && c.my_tags.includes(ft.slice(2)));
+    const bar = all.length ? `<div class="gpbar">${keys.length ? `<div class="cats gpfilt" role="group" aria-label="分類"><button type="button" class="ct${ft ? '' : ' on'}" data-gpft="">全部</button>${keys.map((k) => `<button type="button" class="ct${ft === k ? ' on' : ''}" data-gpft="${esc(k)}">${esc(k[0] === 't' ? gpTagName(TN, k.slice(2)) : '我的:' + k.slice(2))}</button>`).join('')}</div>` : ''}${sorts.length ? `<div class="cats gpsort" role="group" aria-label="排序">${sorts.map(([k, w]) => `<button type="button" class="ct${by === k ? ' on' : ''}" data-gpby="${k}">${esc(w)}</button>`).join('')}</div>` : ''}</div>` : '';
+    const sec = (L) => gpSorted(L.filter(pass), by).map((c) => gpCardHtml(c, TN)).join('');
+    const bEmpty = `<div class="gpempty"><div class="gpei" aria-hidden="true">🧭</div><b>精選清單這一版還沒有項目</b><p>之後這裡會放 AIB 審過的 GitHub 專案:每一項綁定一個版本,標好費用、要不要帳號、能不能商用。</p></div>`;
+    const mEmpty = `<div class="gpempty sm"><b>還沒有收藏</b>${hasAct('pick_add') === true ? '' : '<p>這一版還不能從頁面加,下一版開放。</p>'}</div>`;
+    const bs = sec(B), ms = sec(M);
+    return `<div class="gpwrap"><div class="gptop"><b>GITHUB</b><small class="gpsrc">${esc(src)}</small></div>${G.err ? `<div class="aerr">${esc(G.err)}</div>` : ''}${bar}<div class="gpsec"><div class="gpst2">內建精選</div>${B.length ? bs || '<div class="apin">這個分類沒有項目</div>' : bEmpty}</div><div class="gpsec"><div class="gpst2">我的收藏</div>${M.length ? ms || '<div class="apin">這個分類沒有項目</div>' : mEmpty}</div></div>`;
+  }
+  // 點擊:開評分 / 分類、選星、存、清掉、取消、篩選、排序
+  function gpFind(key) { const d = S.gp && S.gp.d; return d ? gpList(d.builtin).concat(gpList(d.mine)).find((c) => gpKey(c) === key) || null : null; }
+  function gpClick(x) {
+    const G = S.gp; if (!G) return false;
+    const r = x.closest('[data-gprate]'), t = x.closest('[data-gptagb]');
+    if (r || t) { const c = gpFind((r || t).dataset[r ? 'gprate' : 'gptagb']); if (!c) return true; G.ed = gpKey(c); G.edMode = r ? 'rate' : 'tag'; G.msg = ''; G.bad = false; G.st = c.my_rating && Number.isInteger(c.my_rating.stars) ? c.my_rating.stars : 0; G.f = { note: c.my_rating && typeof c.my_rating.note === 'string' ? c.my_rating.note : '', tags: Array.isArray(c.my_tags) ? c.my_tags.join(', ') : '' }; render(); return true; }
+    const s = x.closest('[data-gpstar]'); if (s) { G.st = Number(s.dataset.gpstar); render(); return true; }
+    if (x.closest('[data-gpcancel]')) { G.ed = null; G.msg = ''; render(); return true; }
+    const c = G.ed ? gpFind(G.ed) : null;
+    if (x.closest('[data-gpclear]')) { if (c) { G.bad = false; gpRate(c, null, null); render(); } return true; }
+    const sv = x.closest('[data-gpsave]'); if (sv) { if (c) { G.bad = true; const ok2 = sv.dataset.gpsave === 'rate' ? gpRate(c, G.st, G.f && G.f.note) : gpTag(c, G.f && G.f.tags); if (ok2) G.bad = false; render(); } return true; }
+    const f = x.closest('[data-gpft]'); if (f) { G.ft = f.dataset.gpft; render(); return true; }
+    const b = x.closest('[data-gpby]'); if (b) { G.by = G.by === b.dataset.gpby ? '' : b.dataset.gpby; render(); return true; }
+    return false;
   }
   // ebab8 11:52(c):沒有開關鈕的卡寫狀態,不空著 —— 本機副本 / 只在來源倉 / 這版 AIB 不能開關
   const skState = (x) => { const local = x.kind !== 'linked' && x.kind !== 'source_only'; return x.kind === 'local' ? '只有本機副本' : local ? '這頁不動它' : skOn(x) ? '啟用中' : '關閉'; };
@@ -9751,6 +9871,7 @@
     { const b = x.closest('[data-sktog]'); if (b) { const n = b.dataset.sktog, on = b.dataset.skon === '1'; skWrite('skill_toggle', { name: n, provider: 'claude', on }, (on ? '已啟用 ' : '已關閉 ') + n); return; } }
     { const b = x.closest('[data-skdelok]'); if (b) { const n = b.dataset.skdelok; skWrite('skill_delete', { name: n }, '已把 ' + n + ' 搬到垃圾桶(共用倉外,可以救回)'); return; } }
     { const b = x.closest('[data-skdel]'); if (b) { if (S.sk && !S.sk.busy) S.sk.del = b.dataset.skdel; return render(); } }
+    if (S.ftab === 'gp' && x.closest('.gpwrap') && typeof gpClick === 'function' && gpClick(x)) return; // ebab8 23:01 GITHUB 分頁
     const ft = x.closest('[data-ftab]'); if (ft) { S.ftab = ft.dataset.ftab; try { localStorage.setItem('aib.ws.ftab', S.ftab); } catch (e) { /* 存不了:這次有效就好 */ } return render(); }
     const ct = x.closest('[data-cat]'); if (ct) { S.cat = ct.dataset.cat; S.catThreads = null; return setMode('cat'); }
     const th = x.closest('[data-th]'); if (th) return openThread(th.dataset.th, th.dataset.tt);
@@ -10242,6 +10363,7 @@
     if (e.target.dataset && e.target.dataset.chin && S.add) { S.add.chDraft = e.target.value; return; } // 草稿記著,重畫不丟
     if (e.target.dataset && e.target.dataset.apmq && S.add) { S.add.mq = e.target.value; const l = document.getElementById('addml'); if (l) l.innerHTML = mateRows(S.add); return; } // 只換清單,輸入框不重畫
     if (e.target.dataset && e.target.dataset.arrenv && S.ar) { S.ar.renV = e.target.value; return; } // f163c L1:改名框邊打邊記,不重畫(重畫時照它填回)
+    if (e.target.dataset && e.target.dataset.gpf && S.gp && S.gp.f) { S.gp.f[e.target.dataset.gpf] = e.target.value; const n = document.querySelector('[data-gpcount]'); if (n && e.target.dataset.gpf === 'note') n.textContent = [...e.target.value.trim()].length + ' / 280'; return; } // GITHUB 評分:邊打邊記,不重畫
     if (e.target.dataset && e.target.dataset.hsf && S.hs.f) { S.hs.f[e.target.dataset.hsf] = e.target.value; return; } // S2:邊打邊記,不重畫
     if (e.target.dataset && e.target.dataset.rgf && S.rg) { S.rg[e.target.dataset.rgf] = e.target.value; if (S.rg.review) { S.rg.review = false; const d = document.querySelector('.rgdiff'); if (d) d.remove(); } return; } // S4:邊打邊記,不重畫;看過差異後又改字 ⇒ 差異作廢、要再按存檔重看(看到的 = 送出的)
     if (e.target.dataset && e.target.dataset.ptf && S.pt.f) { S.pt.f[e.target.dataset.ptf] = e.target.value; return; } // S3:模板名稱邊打邊記,不重畫(不掉焦點)

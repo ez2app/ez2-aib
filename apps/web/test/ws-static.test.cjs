@@ -90,6 +90,9 @@ for (const t of acts) {
   // 08de5 705ec730ab(seat_acct_order)合進來前:頁面只在 version.acts 有它(soCan)才畫已開席的帳號順序、才送。合進來後拿掉這行
   if (t === 'seat_acct_order' && !rust.includes('"' + t + '"')) { ok(ws.includes("const soCan = () => arHas('seat_acct_order') && arHas('acct_list');") && ws.includes("if (!s || isArch(s) || !SO_FAM.includes(k) || !soCan()) return '';"), 'reason: branch_only_act_not_gated ' + t); continue; }
   // 6770f B4 頭(site_first_register)合進來前:頁面只在 version.acts 有它、且指引給了站碼才畫鈕。合進來後拿掉這行
+  // c2f0b picks1–4(66a83e7a77)還沒進這條線:GITHUB 分頁標籤只在有 pick_list 時出;評分 / 分類鈕各看自己的 act
+  if (t === 'pick_list' && !rust.includes('"' + t + '"')) { ok(ws.includes("${FUNC_TABS.filter((k) => k !== 'gp' || hasAct('pick_list') === true).map(") && ws.includes("if (hasAct('pick_list') !== true) return '<div class=\"apin\">GITHUB 推薦:這一版 AIB 還沒有(要新版 AIB)</div>';"), 'reason: branch_only_act_not_gated ' + t); continue; }
+  if ((t === 'item_rate' || t === 'item_tag') && !rust.includes('"' + t + '"')) { ok(ws.includes("hasAct('" + t + "') === true ? `<button type=\"button\" class=\"k\" data-" + (t === 'item_rate' ? 'gprate' : 'gptagb')), 'reason: branch_only_act_not_gated ' + t); continue; }
   if (t === 'site_first_register' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (s.why === 'not_registered' && sc && hasAct('site_first_register') === true) {"), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
@@ -3317,6 +3320,63 @@ lateChecks.push((async () => {
     ok(ws.includes("<span class=\"${R.bad ? 'bad' : 'trs on'} rlmsg\" role=\"status\">") && /\.rlmsg\{display:block/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: relog_msg_own_line');
     ok(ws.includes("${PV.some((p) => p.nl) ? '先登入下面任一家 AI,就能開始加夥伴。' : '還沒有能開的 AI:照下面任一家的「怎麼辦」弄好,就能開始加夥伴。'}") && ws.includes("claude: '裝好 Claude 並登入'") && !ws.includes('找到 Claude 並已登入') && !ws.includes('沒登入或已過期'), 'reason: clean_install_next_step_words');
   }
+  lateChecks.push((async () => { // ebab8 23:01 GITHUB 分頁(IFACE-github-picks-page-fc7f9 r0;卡片形狀照 c2f0b picks4 card_of)
+    const a = ws.indexOf('  // ebab8 23:01(DECISION-github-picks r1'), b = ws.indexOf('  // ebab8 11:52(c):沒有開關鈕的卡寫狀態', a);
+    ok(a > 0 && b > a && !/fetch\(|XMLHttpRequest|https:\/\/aib|WebSocket/.test(ws.slice(a, b)), 'reason: gp_page_talks_to_aibd_only');
+    const C40 = '0123456789abcdef0123456789abcdef01234567', O40 = 'fedcba9876543210fedcba9876543210fedcba98';
+    const card = (o) => Object.assign({ kind: 'tool', id: 'ez2app/demo', name: 'ez2app/demo', author: { source_url: 'https://github.com/ez2app/demo' }, shown: { title: '示範 <b>', summary: '一句話說明' }, fee: { kind: 'free', needs_account: true }, license: { spdx: 'MIT', commercial: 'yes' }, gh: { repo: 'ez2app/demo', stars: 12, as_of: '2026-11-20' }, compat: { os: ['mac', 'win'], ai_cli: ['claude'], min_aib: null }, updated_at: '2026-01-02', commit: C40, pick: { from: 'builtin', reviewed: true, added_at: '2026-11-28', revoked: null }, tags: ['writing'], installed: { commit: O40 }, stale: true, my_tags: ['工作'], my_rating: null }, o || {});
+    const TN = { writing: { 'zh-TW': '寫作', en: 'Writing' }, coding: { 'zh-TW': '寫程式', en: 'Coding' } };
+    const sent = []; let reply = null, fail = null, langNow = 'zh-TW';
+    const gx = { S: {}, acts: ['pick_list', 'item_rate', 'item_tag'], esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), render: () => 0, askLang: () => langNow, errText: (e) => 'E:' + (e && e.code), setTimeout: () => 0,
+      act: async (ty, bd) => { sent.push([ty, JSON.parse(JSON.stringify(bd))]); if (fail) { const f = fail; fail = null; throw f; } return typeof reply === 'function' ? reply(ty, bd) : reply; } };
+    gx.hasAct = (x) => gx.acts.includes(x);
+    vm.createContext(gx); vm.runInContext(ws.slice(a, b) + '\nthis.X = { gpHtml, gpLoad, gpClick, gpRate, gpTag, gpCardHtml };', gx);
+    const X = gx.X, el = (attrs) => ({ dataset: attrs, closest: (sel) => (sel.split(',').some((q) => { const m = /^\[data-([a-z0-9]+)\]$/.exec(q.trim()); return m && m[1] in attrs; }) ? { dataset: attrs } : null) });
+    gx.acts = []; ok(X.gpHtml().includes('GITHUB 推薦:這一版 AIB 還沒有'), 'reason: gp_needs_pick_list'); gx.acts = ['pick_list', 'item_rate', 'item_tag'];
+    reply = { source: 'shipped', issued_at: '2026-11-28', tag_names: TN, builtin: [], mine: [] }; await X.gpLoad();
+    ok(JSON.stringify(sent[0]) === '["pick_list",{"lang":"zh-TW"}]', 'reason: gp_list_sends_lang ' + JSON.stringify(sent[0]));
+    let h = X.gpHtml();
+    ok(h.includes('隨這版 AIB 出貨的清單 · 2026-11-28') && !h.includes('讀不到') && h.includes('精選清單這一版還沒有項目') && h.includes('還沒有收藏') && h.includes('這一版還不能從頁面加') && !h.includes('data-gpby') && !h.includes('data-gpft'), 'reason: gp_empty_state ' + h.slice(0, 300));
+    gx.acts.push('pick_add'); ok(!X.gpHtml().includes('這一版還不能從頁面加'), 'reason: gp_empty_mine_says_add_when_act'); gx.acts.pop();
+    gx.S.gp.d = { source: 'signed', seq: 3, tag_names: TN, builtin: [], mine: [] }; ok(X.gpHtml().includes('線上清單 · 第 3 版'), 'reason: gp_source_signed_words');
+    const mineCard = card({ id: 'someone/tool', name: 'someone/tool', author: { source_url: 'javascript:alert(1)' }, pick: { from: 'mine', reviewed: false, added_at: '2026-11-27', revoked: null }, gh: { stars: 99, as_of: '2026-11-27' }, installed: null, tags: [], my_tags: [], kind: 'skill', reads_into_ai: true, stale: false, my_rating: { stars: 4, note: '好用 <i>', at: '2026-11-28' } });
+    const bare = { kind: 'tool', id: 'x/bare', shown: { title: 'Bare' }, fee: null, license: null, gh: null, compat: null, updated_at: null, commit: null, pick: { from: 'builtin', reviewed: true, added_at: '2026-11-01', revoked: null } };
+    gx.S.gp.d = { source: 'shipped', issued_at: '2026-11-28', tag_names: TN, builtin: [card(), bare, card({ id: 'gone/one', pick: { from: 'builtin', revoked: { reason: 'x', at: 'y' } } })], mine: [mineCard] };
+    h = X.gpHtml();
+    ok(h.includes('<b>示範 &lt;b&gt;</b>') && h.includes('href="https://github.com/ez2app/demo" target="_blank" rel="noopener noreferrer"') && !h.includes('javascript:') && !h.includes('gone/one'), 'reason: gp_card_title_link_revoked');
+    for (const w of ['免費', '要自備帳號或 API Key', '可商用(MIT)', '相容 Mac / Windows', '最後更新 2026-01-02', '超過半年沒更新', '版本 01234567', '這台裝的是舊版', 'GitHub ★12(2026-11-20)', '寫作', '工作', '未審', '內容會被 AI 讀進去', '★★★★☆', '好用 &lt;i&gt;']) ok(h.includes(w), 'reason: gp_card_shows ' + w);
+    const hb = X.gpCardHtml(bare, TN);
+    ok(['費用未知', '要不要帳號:未知', '商用:未知', '相容:未知', '最後更新:未知', '版本:未知'].every((w) => hb.includes(w)) && !hb.includes('GitHub ★') && !hb.includes('超過半年'), 'reason: gp_missing_is_unknown ' + hb);
+    ok(h.includes('data-gpft="t:writing">寫作</button>') && h.includes('data-gpft="m:工作">我的:工作</button>') && h.includes('data-gpby="new">新上架') && h.includes('data-gpby="mine">我的評分') && h.includes('data-gpby="stars">GitHub 星數') && h.includes('data-gpby="fit">適合我'), 'reason: gp_filter_sort_bar');
+    langNow = 'en'; ok(X.gpHtml().includes('data-gpft="t:writing">Writing</button>'), 'reason: gp_tag_names_follow_lang'); langNow = 'zh-TW';
+    X.gpClick(el({ gpft: 'm:工作' })); h = X.gpHtml(); ok(h.includes('ez2app/demo') && !h.includes('x/bare'), 'reason: gp_filter_my_tag');
+    X.gpClick(el({ gpft: '' })); X.gpClick(el({ gpby: 'stars' })); h = X.gpHtml(); const bs = h.slice(h.indexOf('內建精選'), h.indexOf('我的收藏'));
+    ok(bs.indexOf('ez2app/demo') < bs.indexOf('x/bare'), 'reason: gp_sort_by_stars');
+    // 評分:打開、選星、存 ⇒ item_rate,用回傳的卡換掉同一張
+    sent.length = 0; X.gpClick(el({ gprate: 'tool/ez2app/demo' })); h = X.gpHtml();
+    ok(/data-gpstar="5"/.test(h) && h.includes('只存在這台,不是別人的評分') && /data-gpsave="rate" disabled/.test(h), 'reason: gp_rate_editor_opens');
+    X.gpClick(el({ gpstar: '5' })); gx.S.gp.f.note = '  很好  ';
+    reply = (ty, bd) => ({ done: true, card: card({ my_rating: { stars: bd.stars, note: bd.note, at: '2026-11-28' } }) });
+    X.gpClick(el({ gpsave: 'rate' })); await new Promise((r) => setImmediate(r));
+    ok(JSON.stringify(sent) === '[["item_rate",{"kind":"tool","id":"ez2app/demo","stars":5,"note":"很好"}]]', 'reason: gp_rate_sends ' + JSON.stringify(sent));
+    h = X.gpHtml(); ok(h.includes('★★★★★') && h.includes('很好') && !h.includes('data-gpstar'), 'reason: gp_rate_puts_returned_card');
+    sent.length = 0; X.gpClick(el({ gprate: 'tool/ez2app/demo' })); X.gpClick(el({ gpclear: '1' })); await new Promise((r) => setImmediate(r));
+    ok(JSON.stringify(sent) === '[["item_rate",{"kind":"tool","id":"ez2app/demo","stars":null,"note":null}]]', 'reason: gp_rate_clear_sends_null');
+    sent.length = 0; X.gpClick(el({ gprate: 'tool/ez2app/demo' })); X.gpClick(el({ gpstar: '3' }));
+    for (const [n, w] of [['a‮b', '看不見的字元'], ['x'.repeat(281), '280 字'], ['a b', '看不見的字元']]) { gx.S.gp.f.note = n; X.gpClick(el({ gpsave: 'rate' })); ok(sent.length === 0 && X.gpHtml().includes(w), 'reason: gp_rate_checks_text ' + w); }
+    gx.S.gp.f.note = 'ok'; fail = { code: 'refused', reason: 'not_builtin_page' }; X.gpClick(el({ gpsave: 'rate' })); await new Promise((r) => setImmediate(r));
+    ok(X.gpHtml().includes('只有這台 AIB 的內建頁能改評分與分類') && X.gpHtml().includes('role="alert"'), 'reason: gp_rate_error_words');
+    fail = { reason: 'Weird<x>' }; X.gpClick(el({ gpsave: 'rate' })); await new Promise((r) => setImmediate(r)); ok(X.gpHtml().includes('>沒存成功</div>') && !X.gpHtml().includes('Weird'), 'reason: gp_unknown_code_shape');
+    // 分類:逗號分開、整組覆蓋;超過上限不送
+    sent.length = 0; X.gpClick(el({ gpcancel: '1' })); X.gpClick(el({ gptagb: 'tool/ez2app/demo' })); gx.S.gp.f.tags = '工作, 寫作,工作、git';
+    reply = (ty, bd) => ({ done: true, card: card({ my_tags: bd.my_tags }) }); X.gpClick(el({ gpsave: 'tag' })); await new Promise((r) => setImmediate(r));
+    ok(JSON.stringify(sent) === '[["item_tag",{"kind":"tool","id":"ez2app/demo","my_tags":["工作","寫作","git"]}]]', 'reason: gp_tag_sends ' + JSON.stringify(sent));
+    sent.length = 0; X.gpClick(el({ gptagb: 'tool/ez2app/demo' }));
+    for (const [v, w] of [[Array.from({ length: 51 }, (_, i) => 't' + i).join(','), '最多 50 個'], ['x'.repeat(33), '32 字']]) { gx.S.gp.f.tags = v; X.gpClick(el({ gpsave: 'tag' })); ok(sent.length === 0 && X.gpHtml().includes(w), 'reason: gp_tag_checks ' + w); }
+    // 沒有 item_rate / item_tag ⇒ 不出鈕
+    gx.S.gp.ed = null; gx.acts = ['pick_list']; h = X.gpHtml(); ok(!/data-gprate|data-gptagb/.test(h), 'reason: gp_buttons_need_acts');
+    ok(ws.includes("    if (S.ftab === 'gp' && x.closest('.gpwrap') && typeof gpClick === 'function' && gpClick(x)) return;") && ws.includes("S.ftab === 'gp' ? gpHtml() :") && ws.includes("if (e.target.dataset && e.target.dataset.gpf && S.gp && S.gp.f) { S.gp.f[e.target.dataset.gpf] = e.target.value;"), 'reason: gp_wired');
+  })());
   lateChecks.push((async () => { // ebab8 22:39 派工 2:換版後補登卡(預覽第一次開頁讀一次;would_add 不空 ⇒ 右欄「等你決定」一張卡;按了走同一個 spAdd;做完重讀、空了卡就不見;不記本機)
     const a = ws.indexOf('  // ebab8 22:39 派工 2'), b = ws.indexOf('  // 08de5 IFACE-spadd-progress r1', a), w0 = ws.indexOf('  function spWould(d) {'), w1 = ws.indexOf('\n  }\n', w0) + 4, s0 = ws.indexOf('  async function spAdd() {'), s1 = ws.indexOf('\n  }\n', s0) + 4, e0 = ws.indexOf('  const SP_ADD_ERR = {'), e1 = ws.indexOf('  };', e0) + 4;
     ok(a > 0 && b > a && !/localStorage|sessionStorage/.test(ws.slice(a, b)), 'reason: rd_card_no_local_store');
