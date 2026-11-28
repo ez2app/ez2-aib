@@ -79,11 +79,11 @@ k 'if (!ids.length) { A.busy = false; A.msg = HS_WHY.hosts_missing; A.err = true
 # PGHS5 (hs_open_body)
 k 'const r = await fingerAct('\''seat_open'\'', body, (t, sec) =>' 'const r = await act('\''seat_open'\'', body, (t, sec) =>'
 # PGHS6 (hs_check_lets user=-oProxyCommand=x)
-k '    if (!/^[A-Za-z0-9._][A-Za-z0-9._-]*$/.test(user)) return HS_WHY.host_user;' '    // knife HS6'
+k '    if (!/^[a-z_][a-z0-9_.-]{0,31}$/.test(user)) return HS_WHY.bad_user;' '    // knife HS6'
 # PGHS7 (hs_check_lets key=-i)
-k '    if (key.startsWith('\''-'\'') || /[\u0000-\u001f\u007f]/.test(key) || !/^(~\/|\/|[A-Za-z]:\\|%USERPROFILE%\\)/.test(key)) return HS_WHY.host_key_path;' '    // knife HS7'
+k '    if (hk && !/^ssh-ed25519 [A-Za-z0-9+/]{20,}={0,2}$/.test(hk)) return HS_WHY.bad_hostkey;' '    // knife HS7'
 # PGHS8 (hs_add_after)
-k '      H.f = null; H.msg = { text: '\''已加主機「'\'' + body.name + '\''」'\'' }; H.busy = false;' '      H.msg = { text: '\''已加主機「'\'' + body.name + '\''」'\'' }; H.busy = false;'
+k '      H.f = null; H.msg = { text: '\''已登記伺服器「'\'' + body.name + '\''」(只檢查連線)'\'' }; H.busy = false;' '      H.msg = { text: '\''已登記伺服器「'\'' + body.name + '\''」(只檢查連線)'\'' }; H.busy = false;'
 # PGHS9 (hs_shell_words)
 k '`<div class="ademo hswarn">${esc(HS_SHELL)}</div>' '`<div class="ademo hswarn"></div>'
 # PGHS10 (hs_row)
@@ -91,13 +91,13 @@ k '<b>${sel.includes(h.id) ? '\''☑'\'' : '\''☐'\''} ${esc(h.name)}</b>' '<b>
 # PGHS11 (hs_remove)
 k '      if (S.add) S.add.hosts = (S.add.hosts || []).filter((x) => x !== id);' '      // knife HS11'
 # PGHS12 (hs_click_not_wired)
-k '    if (x.closest('\''[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok]'\'') && await hsClick(x)) return;' '    // knife HS12'
+k '    if (x.closest('\''[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hscopy],[data-srvnew]'\'') && await hsClick(x)) return;' '    // knife HS12'
 # PGHS13 (hs_mode_not_reset)
 k '    if (A.mode === '\''host'\'' && (!hsCan(pv) || hsWinWait())) A.mode = '\''safe'\''; // S2' '    if (A.mode === '\''host'\'' && (!hsCan(pv))) A.mode = '\''safe'\''; // S2'
 # PGHS14 (hs_row_place)
 k '${A.mode === '\''host'\'' ? hsRow(A) : hsRowOff(A)}' '${hsRow(A)}'
 # PGHS15 (hs_check_lets port=70000)
-k '    if (port && !(/^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) return '\''埠要是 1–65535'\'';' '    // knife HS15'
+k '    if (port && !(/^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) return HS_WHY.bad_port;' '    // knife HS15'
 # PGHS16 (hs_windows_not_grey)
 k '    if (hsWinWait()) return `' '    if (false) return `'
 # PGPT18 (pt_ne_object_shape)

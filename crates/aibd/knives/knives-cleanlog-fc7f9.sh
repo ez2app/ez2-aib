@@ -339,6 +339,368 @@ k 'SP.busy = false; SP.prog = null; await spLoad();' 'SP.busy = false; await spL
 k 'const K = SP && SP.busy && SP.prog ?' 'const K = SP && SP.prog ?'
 # SPP6 指引改了的事件又對不到
 k '/"type":"guide[._]changed"/.test(blk)' '/guide_changed/.test(blk)'
+# DMW1 後端清單外拒絕碼沒白話
+k 'const MODEL_ERR = { default_model_not_listed: ' 'const MODEL_ERR = { default_model_not_listed_x: '
+# HR1 沒有 host_reach act 也出檢查連線鈕(6770f IFACE-host-reach r0)
+k '    if (!s || s.id !== '\''host_reach'\'' || hasAct('\''host_reach'\'') !== true || s.why === '\''after_add'\'') return '\'''\'';' '    if (!s || s.id !== '\''host_reach'\'' || s.why === '\''after_add'\'') return '\'''\'';'
+# HR2 清單沒機器(after_add)也出鈕(6770f IFACE-host-reach r0)
+k '    if (!s || s.id !== '\''host_reach'\'' || hasAct('\''host_reach'\'') !== true || s.why === '\''after_add'\'') return '\'''\'';' '    if (!s || s.id !== '\''host_reach'\'' || hasAct('\''host_reach'\'') !== true) return '\'''\'';'
+# HR3 缺系統 ssh 跟缺鑰匙說同一句(6770f IFACE-host-reach r0)
+k 'w = h.code === '\''no_key'\'' && h.missing === '\''ssh'\'' ? R.no_ssh : R[h.code]' 'w = R[h.code]'
+# HR4 主機名稱不核形狀就畫(6770f IFACE-host-reach r0)
+k '!/^[a-z0-9-]{1,32}$/.test(h.name) || !HR_CODES' '!HR_CODES'
+# HR5 閘碼不核形狀就畫(6770f IFACE-host-reach r0)
+k 'typeof h.gate_code === '\''string'\'' && /^[a-z_]{1,40}$/.test(h.gate_code) ? ' 'typeof h.gate_code === '\''string'\'' ? '
+# HR6 host_reach 的 not_yet 借用導覽那句(6770f IFACE-host-reach r0)
+k '      const why = st === '\''checking'\'' ? '\''檢查中…'\'' : st === '\''unsure'\'' ? gW('\''unsure'\'') : gWhy(s);' '      const why = st === '\''checking'\'' ? '\''檢查中…'\'' : st === '\''unsure'\'' ? gW('\''unsure'\'') : gWord('\''why'\'', s.why);'
+# HR7 檢查連線鈕沒接點擊(6770f IFACE-host-reach r0)
+k '      if (x.closest('\''[data-greach]'\'')) return hrCheck();' '      if (x.closest('\''[data-greach-x]'\'')) return hrCheck();'
+# HR8 檢查中鈕沒停用(6770f IFACE-host-reach r0)
+k 'data-greach="1" ${H.busy ? '\''disabled'\'' : '\'''\''}>' 'data-greach="1" >'
+# HR9 檢查完不重讀指引(6770f IFACE-host-reach r0)
+k '    H.busy = false; render(); guideLoad().then(() => render()).catch(() => {}); // 讀回 reach_at / 打勾' '    H.busy = false; render(); // 讀回 reach_at / 打勾'
+# HR10 檢查失敗不說原因(6770f IFACE-host-reach r0)
+k '    try { const r = await act('\''host_reach'\'', {}); H.r = r && typeof r === '\''object'\'' ? r : null; } catch (e) { H.err = errText(e); }' '    try { const r = await act('\''host_reach'\'', {}); H.r = r && typeof r === '\''object'\'' ? r : null; } catch (e) { H.err = '\'''\''; }'
+# HR11 沒有主機不說(6770f IFACE-host-reach r0)
+k 'r && r.state === '\''no_hosts'\'' ? `<div class="stn">${esc(R.none)}</div>` : r && r.state === '\''list_error'\''' 'r && r.state === '\''list_error'\'''
+# HR12 不寫上次連得上的時間(6770f IFACE-host-reach r0)
+k '`<span class="stn">${esc(R.last + new Date(at * 1000).toTimeString().slice(0, 5))}</span>` : '\'''\''' ''\'''\'' : '\'''\'''
+# HR13 四語少 no_ssh 字(6770f IFACE-host-reach r0)
+k 'no_ssh: '\''這台電腦沒有系統的 ssh 程式'\'', no_answer: '\''連不到' 'no_answer: '\''連不到'
+# SOP1 舊 aibd 也出帳號區(08de5 IFACE-seat-account-order r1)
+k '  const soCan = () => arHas('\''seat_acct_order'\'') && arHas('\''acct_list'\'');' '  const soCan = () => arHas('\''acct_list'\'');'
+# SOP2 沒排到的不接後面(08de5 IFACE-seat-account-order r1)
+k '    return a.concat(L.filter((x) => !a.includes(x)));' '    return a;'
+# SOP3 重複的排兩次(08de5 IFACE-seat-account-order r1)
+k 'if (x && !a.includes(x)) a.push(x); }' 'if (x) a.push(x); }'
+# SOP4 別家的排法也套用(08de5 IFACE-seat-account-order r1)
+k 'ids = A && A.so && A.so.k === k && Array.isArray(A.so.ids) ? A.so.ids : null;' 'ids = A && A.so && Array.isArray(A.so.ids) ? A.so.ids : null;'
+# SOP5 第一版多收一家(08de5 IFACE-seat-account-order r1)
+k '  const SO_FAM = ['\''claude'\'', '\''codex'\''];' '  const SO_FAM = ['\''claude'\'', '\''codex'\'', '\''grok'\''];'
+# SOP6 沒寫排第一不保留額度(08de5 IFACE-seat-account-order r1)
+k 'const facts = ['\''先用排第一的,它到上限才換下一組;排第一不等於替這一席保留額度'\''];' 'const facts = ['\''先用排第一的,它到上限才換下一組'\''];'
+# SOP7 沒寫 API Key 另計費(08de5 IFACE-seat-account-order r1)
+k '    if (O.some((a) => a.method === '\''api_key'\'')) facts.push('\''API Key 帳號照用量另外計費'\'');' '    if (O.some((a) => a.method === '\''api_key_x'\'')) facts.push('\''API Key 帳號照用量另外計費'\'');'
+# SOP8 往前越過第一個(08de5 IFACE-seat-account-order r1)
+k '    if (i < 0 || j < 0 || j >= ids.length) return;' '    if (i < 0 || j >= ids.length) return;'
+# SOP9 回到預設沒清掉(08de5 IFACE-seat-account-order r1)
+k 'if (!(A.so && A.so.k === k)) A.so = { k, ids: soAccts(k).map((a) => a.id) }; } else A.so = null;' 'if (!(A.so && A.so.k === k)) A.so = { k, ids: soAccts(k).map((a) => a.id) }; }'
+# SOP10 沒選自訂也帶順序(08de5 IFACE-seat-account-order r1)
+k '      if (A.so && A.so.k === pv.key && SO_FAM.includes(pv.key) && soCan()) body.account_order' '      if (SO_FAM.includes(pv.key) && soCan()) body.account_order'
+# SOP11 讀完帳號不重畫開席視窗(08de5 IFACE-seat-account-order r1)
+k '    if (S.ftab === '\''login'\'' || S.add || (S.pt && S.pt.seat)) render();' '    if (S.ftab === '\''login'\'' || (S.pt && S.pt.seat)) render();'
+# SOP12 沒帳號資料不去讀(08de5 IFACE-seat-account-order r1)
+k '    if (!S.ar || !S.ar.d) { arLoad(); return' '    if (!S.ar || !S.ar.d) { return'
+# SOP13 第一個還能往前(08de5 IFACE-seat-account-order r1)
+k 'aria-label="${esc(soName(a))} 往前"${i === 0 ? '\'' disabled'\'' : busy}>' 'aria-label="${esc(soName(a))} 往前"${busy}>'
+# SOP14 外掛關著也給排(08de5 IFACE-seat-account-order r1)
+k '    if (!S.ar.d.plugin_on || L.length < 2) return' '    if (L.length < 2) return'
+# SOP15 拒絕碼沒白話(08de5 IFACE-seat-account-order r1)
+k 'seat_order_duplicate: '\''同一組帳號排了兩次,重新排一次'\'', order_changed' 'order_changed'
+# SOP16 帳號變了不重讀(08de5 IFACE-seat-account-order r1)
+k 'if (soErr(e) === SO_ERR.order_changed) arLoad(true); }' 'if (soErr(e) === SO_ERR.order_changed) {} }'
+# SOP17 沒寫只有用完才換、不主動切回(3e53b N1 / ebab8 21:58)
+k '    facts.push('\''只有現在這個帳號用完才換;換的時候照順序從第一個能用的挑'\'');' '    facts.push('\'''\'');'
+# SOP19 每列沒有用量條(ebab8 21:58 Andy「使用量與上限」)
+k '${mv}${soUse(a, nowS)}</div>`;' '${mv}</div>`;'
+# SOP20 API Key 那列沒寫可能另計費
+k '${a.method === '\''api_key'\'' ? '\''<em class="sobill">可能另計費</em>'\'' : '\'''\''}' '${'\'''\''}'
+# SOP21 沒量的帳號不說為什麼
+k '${soHasUse(a) ? '\'''\'' : '\''<i class="sonouse">這個帳號還沒開過席,看不到用量</i>'\''}' '${'\'''\''}'
+# SOP22 不寫幾點重置
+k 'return r ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : ' 'return false ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : '
+# SOP18 開席拒絕不讀 reason(IFACE r2:400 invalid_request + reason)
+k '  const soErr = (e) => { const c = [rgCode(e), e && e.code]' '  const soErr = (e) => { const c = [e && e.code]'
+# HSB1 管理主機的席拒絕沒白話(c2f0b B3 3927a323ce)
+k 'host_seat_alone: '\''管理主機的席要開在自己的資料夾:' 'host_seat_alone_x: '\''管理主機的席要開在自己的資料夾:'
+# HSB2 夥伴鑰匙只剩一半沒白話(c2f0b B3 3927a323ce)
+k 'partner_key_half: '\''夥伴鑰匙只剩公鑰、私鑰不見了;' 'partner_key_half_x: '\''夥伴鑰匙只剩公鑰、私鑰不見了;'
+# HSB3 已交給夥伴照舊說名稱重複(c2f0b B3 3927a323ce)
+k 'host_name_taken: '\''這台已經交給一位夥伴了'\''' 'host_name_taken: '\''名稱跟另一台重複'\'''
+# HSB4 交管對象未到沒白話(c2f0b B3 3927a323ce)
+k 'handoff_target_pending: '\''這一版還不能交:' 'handoff_target_pending_x: '\''這一版還不能交:'
+# HSB5 管理主機的席照樣帶交接單送出(c2f0b B3)
+k "    if (A.mode === 'host' && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_alone;" "    if (false && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_alone;"
+# SRV1 伺服器也能勾給席(6770f 210c83ce9e 登記伺服器)
+k 'L = (H.list || []).filter((h) => h.kind !== '\''server'\''), SV' 'L = (H.list || []), SV'
+# SRV2 授權行不核形狀就畫(6770f 210c83ce9e 登記伺服器)
+k '/.test(r.reach_line) ? { name: body.name, line: r.reach_line, open:' '/.test(r.reach_line) || typeof r.reach_line === '\''string'\'' ? { name: body.name, line: r.reach_line, open:'
+# SRV3 不帶 from manual(6770f 210c83ce9e 登記伺服器)
+k 'const body = { from: '\''manual'\'', name: String(F.name).trim(), hostname:' 'const body = { name: String(F.name).trim(), hostname:'
+# SRV4 選填欄沒帶(6770f 210c83ce9e 登記伺服器)
+k 'if (hk) body.hostkey = hk; if (rf) body.reach_from = rf;' 'if (hk) body.hostkey = hk;'
+# SRV5 代號重複說成已交給夥伴(6770f 210c83ce9e 登記伺服器)
+k '(hsCode(e) === '\''host_name_taken'\'' ? '\''代號跟另一台重複'\'' : hsWhy(e))' '(hsWhy(e))'
+# SRV9 複製鈕沒接(6770f 210c83ce9e 登記伺服器)
+k 'if (x.closest('\''[data-hscopy]'\'')) { const R = H.reach;' 'if (x.closest('\''[data-hscopy-x]'\'')) { const R = H.reach;'
+# SRV10 授權行沒說由簽核單放(6770f 210c83ce9e 登記伺服器)
+k '由開站簽核單放上去(要本人驗證),AI 不會自己連過去放' 'AI 不會自己連過去放'
+# SRV6 位址不核 IP(6770f 210c83ce9e 登記伺服器)
+k '    if (!hsIp(addr)) return HS_WHY.host_addr_not_ip;' '    // knife SRV6'
+# SRV7 代號不核形狀(6770f 210c83ce9e 登記伺服器)
+k '    if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) return HS_WHY.bad_name;' '    // knife SRV7'
+# SRV8 出口 IP 不核(6770f 210c83ce9e 登記伺服器)
+k '    if (from && !hsIp(from)) return HS_WHY.bad_reach_from;' '    // knife SRV8'
+# SF1 B3/B4 列不畫子列(6770f IFACE-site-first r0 §三)
+k '      if (s.id === '\''host_handoff'\'' || s.id === '\''site_first'\'') out.push(sfHtml(s, S.guide));' '      if (s.id === '\''host_handoff_x'\'') out.push(sfHtml(s, S.guide));'
+# SF3 站網址不核形狀(6770f IFACE-site-first r0 §三)
+k '/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(G.site_url)' '/./.test(G.site_url)'
+# SF4 沒到 ok 也出站網址(6770f IFACE-site-first r0 §三)
+k '    if (s.why === '\''ok'\'' && u) return' '    if (u) return'
+# SF5 複製鈕沒接(6770f IFACE-site-first r0 §三)
+k '      if (x.closest('\''[data-gsfcopy]'\'')) return sfCopy();' '      if (x.closest('\''[data-gsfcopy-x]'\'')) return sfCopy();'
+# SF6 Windows 不說還不能(6770f IFACE-site-first r0 §三)
+k 's.why === '\''no_seat'\'' && typeof hsWinWait === '\''function'\'' && hsWinWait() ?' 'false ?'
+# SF7 路線直接點進管理主機(6770f IFACE-site-first r0 §三)
+k '    open_host_seat: { to: ['\''[data-add="1"]'\''] },' '    open_host_seat: { to: ['\''[data-add="1"]'\'', '\''.adlg [data-addm=host]'\''] },'
+# SF8 B3/B4 借用通用字(6770f IFACE-site-first r0 §三)
+k 'no_container: '\''還沒有可以交出去的測試容器(先完成「第一個網站」)'\'', ' 'no_container_x: '\''還沒有可以交出去的測試容器(先完成「第一個網站」)'\'', '
+# SF9 複製失敗也說已複製(6770f IFACE-site-first r0 §三)
+k 'S.gsfCopied = true; } catch (e) { S.gsfCopied = false; }' 'S.gsfCopied = true; } catch (e) { S.gsfCopied = true; }'
+# SV1 指引不直接開表(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k '    if ((k === '\''add_server'\'' || k === '\''add_host'\'') && typeof srvOpen === '\''function'\'' && srvOpen()) return true;' '    if ((k === '\''x'\'') && typeof srvOpen === '\''function'\'' && srvOpen()) return true;'
+# SV2 左欄不畫伺服器區(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k '      th: (typeof srvHtml === '\''function'\'' ? srvHtml() : '\'''\'') + testHostHtml(),' '      th: testHostHtml(),'
+# SV3 左欄混進測試機(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k 'const H = S.hs, SV = (H.list || []).filter((h) => h.kind === '\''server'\''), T =' 'const H = S.hs, SV = (H.list || []), T ='
+# SV4 開表不展開左欄(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k 'lm.host = false; fm.th = false; lSave();' 'lSave();'
+# SV5 結果畫兩處(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k '${H.at !== '\''rail'\'' ? msg : '\'''\''}`);' '${msg}`);'
+# SV6 對話框也畫左欄的表(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k 'const form = !hsHas('\''add'\'') ? '\'''\'' : H.f && H.at !== '\''rail'\'' ? hsFormHtml(H)' 'const form = !hsHas('\''add'\'') ? '\'''\'' : H.f ? hsFormHtml(H)'
+# SV7 新鈕沒接(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k '    if (x.closest('\''[data-srvnew]'\'')) return srvOpen();' '    if (x.closest('\''[data-srvnew-x]'\'')) return srvOpen();'
+# SV8 沒 act 也畫(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k '    if (!hsHas('\''add'\'')) return '\'''\''; // 沒有 managed_host_add 就整區不畫' '    if (false) return '\'''\''; // 沒有 managed_host_add 就整區不畫'
+# AS1 拿掉 add_server 路線(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k '    add_server: { to: ['\''[data-lrailgo="host"]'\'', '\''[data-srvnew="1"]'\''] },' '    add_server_x: { to: ['\''[data-lrailgo="host"]'\'', '\''[data-srvnew="1"]'\''] },'
+# AS2 add_server 不開登記表(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k '    if ((k === '\''add_server'\'' || k === '\''add_host'\'') && typeof srvOpen' '    if ((k === '\''add_host'\'') && typeof srvOpen'
+# AS3 add_server 沒字(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k 'add_host: '\''加一台主機'\'', add_server: '\''加一台主機'\'', open_host_seat' 'add_host: '\''加一台主機'\'', open_host_seat'
+# RL1 from 段又寫死要(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k '(?:,from="[0-9A-Fa-f:.]{2,45}")? ssh-ed25519' ',from="[0-9A-Fa-f:.]{2,45}" ssh-ed25519'
+# RL2 沒 from 不說不限來源(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k 'line: r.reach_line, open: !/,from="/.test(r.reach_line) }' 'line: r.reach_line, open: false }'
+# RL3 欄位又叫出口 IP(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k 'aria-label="這台的 tailnet 位址" autocomplete' 'aria-label="這台電腦的出口 IP" autocomplete'
+# RL4 不說不用自己貼(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k '。不用你自己貼到哪裡;「複製這一行」是給寫簽核單的 AI 夥伴用的</div>' '</div>'
+# FM1 欄位沒標籤(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k '<span class="hsl">${lab}${opt ?' '<span class="hsl">${opt ?'
+# FM2 tailnet 沒標選填(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k '${hsFl('\''這台的 tailnet 位址'\'', true,' '${hsFl('\''這台的 tailnet 位址'\'', false,'
+# FM3 說明不放欄位下方(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k '${help ? `<small class="hsh">${help}</small>` : '\'''\''}</label>`;' '</label>`;'
+# FM4 說明又併成一大塊(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k '<ul class="hsnote"><li>只登記給「檢查連線」用:AI 不能在它上面跑指令、不能交給夥伴</li><li>' '<div class="apn">只登記給「檢查連線」用:AI 不能在它上面跑指令、不能交給夥伴</li><li>'
+# FM5 清單名稱跟位址黏一起(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k '<span class="hn"><b>${esc(h.name)}</b></span><span class="hv">${esc(hsLine(h))}</span>' '<span class="hn">${esc(h.name)}${esc(hsLine(h))}</span><span class="hv"></span>'
+# HM1 不認 not_yet_windows(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k 'if (C && C.host_mode === '\''not_yet_windows'\'') return true;' 'if (C && C.host_mode === '\''x'\'') return true;'
+# HM2 不認 on(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k 'if (C && C.host_mode === '\''on'\'') return false;' 'if (C && C.host_mode === '\''x'\'') return false;'
+# SFN1 提示句不要 SHA256(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k '產簽核單給我審;簽核單要在畫面印出容器主機鑰匙的完整 SHA256,跑完' '產簽核單給我審,跑完'
+# SR1 沒 act 也畫登記鈕(6770f 22:2x site_code / IFACE-site-first §二)
+k 'if (s.why === '\''not_registered'\'' && sc && hasAct('\''site_first_register'\'') === true) {' 'if (s.why === '\''not_registered'\'' && sc) {'
+# SR2 站碼不核形狀(6770f 22:2x site_code / IFACE-site-first §二)
+k '    const sc = G && typeof G.site_code === '\''string'\'' && SF_CODE.test(G.site_code) ? G.site_code : '\'''\'';' '    const sc = G && typeof G.site_code === '\''string'\'' ? G.site_code : '\'''\'';'
+# SR3 送出多帶欄位(6770f 22:2x site_code / IFACE-site-first §二)
+k 'await fingerAct('\''site_first_register'\'', { code: sc });' 'await fingerAct('\''site_first_register'\'', { code: sc, site_url: G.site_url });'
+# SR4 錯誤不顯示(6770f 22:2x site_code / IFACE-site-first §二)
+k '${R.err ? `<span class="trm bad">${esc(R.err)}</span>` : '\'''\''}</div></div>`; }' '</div></div>`; }'
+# SR5 取消也報錯(6770f 22:2x site_code / IFACE-site-first §二)
+k 'R.err = rc === '\''finger_cancel'\'' ? '\'''\'' :' 'R.err = rc === '\''x'\'' ? '\'''\'' :'
+# SR6 登記鈕沒接(6770f 22:2x site_code / IFACE-site-first §二)
+k '      if (x.closest('\''[data-gsfreg]'\'')) return sfReg();' '      if (x.closest('\''[data-gsfreg-x]'\'')) return sfReg();'
+# SR7 驗證窗沒字(6770f 22:2x site_code / IFACE-site-first §二)
+k '    site_first_register: (b) => ['\''把測試站 '\''' '    site_first_register_x: (b) => ['\''把測試站 '\'''
+# NYW1 not_yet_windows 沒字(6770f 284d8ea527 夾具 / not_yet_windows)
+k 'not_yet_windows: '\''這版 Windows 還不能,量過就開'\'', source_error: '\''AIB 這一項讀不到'\''' 'source_error: '\''AIB 這一項讀不到'\'''
+# FX2 howto 不看 why(6770f 284d8ea527 夾具 / not_yet_windows)
+k 'if (s.why === '\''no_receipt'\'') return' 'if (s.why !== '\''ok'\'') return'
+# SR8 錯碼不翻白話(6770f IFACE-site-first r1 錯碼)
+k 'Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ? SF_REG_WHY[rc] +' 'false ? SF_REG_WHY[rc] +'
+# SR9 錯碼不讀 body.reason(6770f IFACE-site-first r1 錯碼)
+k 'const rc = e && (e.reason || e.code || (e.body && (e.body.reason || e.body.code))), fd' 'const rc = e && (e.reason || e.code), fd'
+# SR10 錯碼表沒用 hasOwn(6770f IFACE-site-first r1 錯碼)
+k 'typeof rc === '\''string'\'' && Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ?' 'typeof rc === '\''string'\'' && SF_REG_WHY[rc] ?'
+# SR11 欄位不附(6770f 382fd2404c 拒絕形狀 {code, field})
+k '(rc === '\''site_receipt_bad'\'' && fd ? '\''(欄位 '\'' + fd + '\'')'\'' : '\'''\'')' ''\'''\'''
+# SR12 欄位不核形狀(6770f 382fd2404c 拒絕形狀 {code, field})
+k 'typeof e.body.field === '\''string'\'' && /^[a-z_.]{1,40}$/.test(e.body.field) ? e.body.field : '\'''\''' 'typeof e.body.field === '\''string'\'' ? e.body.field : '\'''\'''
+# SR13 page_only 沒字(6770f 382fd2404c 拒絕形狀 {code, field})
+k 'page_only: '\''只有這台 AIB 的內建頁能登記測試容器'\'', ' ''
+# SSO1 送出別席的 seat_id(ebab8 22:39 已開席改帳號順序)
+k 'await act('\''seat_acct_order'\'', { seat_id: s.seat_id, ids });' 'await act('\''seat_acct_order'\'', { seat_id: S.seats[0].seat_id, ids });'
+# SSO2 改完沒重讀(ebab8 22:39 已開席改帳號順序)
+k '    S.soSeat = null; await arLoad(true); // 改完(或被拒)一定重讀' '    S.soSeat = null; // 改完(或被拒)一定重讀'
+# SSO3 歸檔的席也畫(ebab8 22:39 已開席改帳號順序)
+k '    if (!s || isArch(s) || !SO_FAM.includes(k) || !soCan()) return '\'''\'';' '    if (!s || !SO_FAM.includes(k) || !soCan()) return '\'''\'';'
+# SSO4 不是 Claude / Codex 也畫(ebab8 22:39 已開席改帳號順序)
+k '    if (!s || isArch(s) || !SO_FAM.includes(k) || !soCan()) return '\'''\'';' '    if (!s || isArch(s) || !soCan()) return '\'''\'';'
+# SSO5 沒寫下次才生效(ebab8 22:39 已開席改帳號順序)
+k '<div class="apn sonext">改了下次換帳號時生效,不會打斷現在這一輪</div>' '<div class="apn sonext"></div>'
+# SSO6 按到別席那格也送(ebab8 22:39 已開席改帳號順序)
+k 'const A = S.soSeat; if (!A || A.seat !== box.dataset.soseat || A.busy) return true;' 'const A = S.soSeat; if (!A || A.busy) return true;'
+# SSO7 別家的存檔也當這一位的(ebab8 22:39 已開席改帳號順序)
+k 'return r && r.provider === k && Array.isArray(r.custom)' 'return r && Array.isArray(r.custom)'
+# SSO8 沒改也出存檔鈕(ebab8 22:39 已開席改帳號順序)
+k 'const save = S.ar && S.ar.d && now !== was ?' 'const save = S.ar && S.ar.d ?'
+# SSO9 權限格沒放帳號順序(ebab8 22:39 已開席改帳號順序)
+k '${msg}${typeof soSeatHtml === '\''function'\'' ? soSeatHtml(s) : '\'''\''}${ptLogHtml(s.seat_id)}' '${msg}${ptLogHtml(s.seat_id)}'
+# SSO10 回到預設送空陣列(ebab8 22:39 已開席改帳號順序)
+k 'const soIds = (A, k) => (A.so ? soList(A, k).map((a) => a.id) : null);' 'const soIds = (A, k) => (A.so ? soList(A, k).map((a) => a.id) : []);'
+# SSO11 拒了不說原因(ebab8 22:39 已開席改帳號順序)
+k 'catch (e) { m = { bad: true, text: '\''沒有存:'\'' + (soErr(e) || errText(e)) }; }' 'catch (e) { m = { bad: true, text: '\''沒有存'\'' }; }'
+# RD1 預覽以外也讀(ebab8 22:39 換版補登卡)
+k '    if (S.rdTried || !inPreview() || hasAct(SP_ADD) !== true) return;' '    if (S.rdTried || hasAct(SP_ADD) !== true) return;'
+# RD2 每次畫都重讀(ebab8 22:39 換版補登卡)
+k '    S.rdTried = true; if (!(S.sp && (S.sp.d || S.sp.busy))) spLoad();' '    if (!(S.sp && (S.sp.d || S.sp.busy))) spLoad();'
+# RD3 can_add 不看(ebab8 22:39 換版補登卡)
+k 'd.policy !== '\''loaded'\'' || d.can_add !== true || !W.length' 'd.policy !== '\''loaded'\'' || !W.length'
+# RD4 清單空了卡還在(ebab8 22:39 換版補登卡)
+k 'd.can_add !== true || !W.length || hasAct(SP_ADD) !== true) return '\'''\'';' 'd.can_add !== true || hasAct(SP_ADD) !== true) return '\'''\'';'
+# RD5 卡不在等你決定(ebab8 22:39 換版補登卡)
+k '${evBlkCtrl('\''dq'\'', true)}</div>${rd}${open ? prog + body : '\'''\''}</div>`;' '${evBlkCtrl('\''dq'\'', true)}</div>${open ? prog + body : '\'''\''}</div>`;'
+# RD6 補登鈕沒接(ebab8 22:39 換版補登卡)
+k '    if (x.closest('\''[data-rdadd]'\'')) { if (typeof spAdd === '\''function'\'') spAdd(); return; }' '    if (x.closest('\''[data-rdadd-x]'\'')) { if (typeof spAdd === '\''function'\'') spAdd(); return; }'
+# RD7 開頁不叫(ebab8 22:39 換版補登卡)
+k 'S.version = v; renderSoft(); if (typeof rdInit === '\''function'\'') rdInit(); if (typeof dryCheck' 'S.version = v; renderSoft(); if (typeof dryCheck'
+# RD8 錯誤不顯示(ebab8 22:39 換版補登卡)
+k 'bad = SP.amsg && SP.amsg.bad ? `<div class="aerr" role="alert">${esc(SP.amsg.text)}</div>` : '\'''\'';' 'bad = '\'''\'';'
+# RD9 預覽以外也畫(ebab8 22:39 換版補登卡)
+k '    if (!inPreview() || !d || d.policy !== '\''loaded'\''' '    if (!d || d.policy !== '\''loaded'\'''
+# BG1 徽章不算補登卡(ebab8 22:48 補登卡算進徽章)
+k '+ (rd ? 1 : 0), rest = all - n - (rd ? 1 : 0);' ', rest = all - n - (rd ? 1 : 0);'
+# BG2 有卡還說沒有等你決定的(ebab8 22:48 補登卡算進徽章)
+k 'rest || rd ? '\'''\'' : '\''<div class="empty">現在沒有等你決定的</div>'\''' 'rest ? '\'''\'' : '\''<div class="empty">現在沒有等你決定的</div>'\'''
+# BG3 卡被算成下方的(ebab8 22:48 補登卡算進徽章)
+k ', rest = all - n - (rd ? 1 : 0);' ', rest = all - n;'
+# HRF1 夾具 r1 的 win-a(缺系統 ssh)說成缺鑰匙(6770f host_reach r1 夾具同步)
+k 'h.code === '\''no_key'\'' && h.missing === '\''ssh'\'' ? R.no_ssh' 'h.code === '\''no_key'\'' && h.missing === '\''key'\'' ? R.no_ssh'
+# SFC1 站碼形狀放寬(任何字都送)(3e53b 22:58 站碼 s-xxxxxx)
+k '  const SF_CODE = /^s-[a-z0-9]{6}$/;' '  const SF_CODE = /^.+$/;'
+# SFC2 站碼舊形狀(s+4 碼)(3e53b 22:58 站碼 s-xxxxxx)
+k '  const SF_CODE = /^s-[a-z0-9]{6}$/;' '  const SF_CODE = /^s-?[a-z0-9]{4,6}$/;'
+# SFC3 送出時不核形狀(3e53b 22:58 站碼 s-xxxxxx)
+k 'sc = G && typeof G.site_code === '\''string'\'' && SF_CODE.test(G.site_code) ? G.site_code : '\'''\'', R' 'sc = G && typeof G.site_code === '\''string'\'' ? G.site_code : '\'''\'', R'
+# GP01 標籤不看 pick_list(ebab8 23:01 GITHUB 分頁)
+k '${FUNC_TABS.filter((k) => k !== '\''gp'\'' || hasAct('\''pick_list'\'') === true).map(' '${FUNC_TABS.filter((k) => k !== '\''gp'\'' || true).map('
+# GP02 不送語系(ebab8 23:01 GITHUB 分頁)
+k 'act('\''pick_list'\'', { lang: typeof askLang === '\''function'\'' ? askLang() : '\''zh-TW'\'' })' 'act('\''pick_list'\'', {})'
+# GP03 出貨清單說成讀不到(ebab8 23:01 GITHUB 分頁)
+k ''\''隨這版 AIB 出貨的清單'\'' + (' ''\''精選清單讀不到,顯示出貨版'\'' + ('
+# GP04 revoked 不濾(ebab8 23:01 GITHUB 分頁)
+k '&& typeof c.kind === '\''string'\'' && !(c.pick && c.pick.revoked));' '&& typeof c.kind === '\''string'\'');'
+# GP05 網址不核(ebab8 23:01 GITHUB 分頁)
+k 'const gpUrl = (u) => (typeof u === '\''string'\'' && /^https:\/\/(github\.com|gitlab\.com)\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(u) ? u : '\'''\'');' 'const gpUrl = (u) => (typeof u === '\''string'\'' ? u : '\'''\'');'
+# GP06 標題不跳脫(ebab8 23:01 GITHUB 分頁)
+k '<div class="gpcard"><div class="gph"><b>${esc(title)}</b>' '<div class="gpcard"><div class="gph"><b>${title}</b>'
+# GP07 缺費用猜免費(ebab8 23:01 GITHUB 分頁)
+k 'chip(GP_FEE[f.kind] || '\''費用未知'\'', f.kind === '\''free'\'' ? '\''ok'\'' : '\'''\'')' 'chip(GP_FEE[f.kind] || '\''免費'\'', f.kind === '\''free'\'' ? '\''ok'\'' : '\'''\'')'
+# GP08 星數不帶日期(ebab8 23:01 GITHUB 分頁)
+k 'chip(`GitHub ★${c.gh.stars}(${c.gh.as_of})`)' 'chip(`GitHub ★${c.gh.stars}`)'
+# GP09 過期不警告(ebab8 23:01 GITHUB 分頁)
+k 'c.stale === true ? chip('\''超過半年沒更新'\'', '\''warn'\'') : '\'''\'',' ''\'''\'','
+# GP10 我的收藏不標未審(ebab8 23:01 GITHUB 分頁)
+k 'c.pick && c.pick.from === '\''mine'\'' ? chip('\''未審'\'', '\''warn'\'') : '\'''\'',' ''\'''\'','
+# GP11 Skill 不標讀進 AI(ebab8 23:01 GITHUB 分頁)
+k 'c.reads_into_ai === true ? chip('\''內容會被 AI 讀進去'\'', '\''warn'\'') : '\'''\'',' ''\'''\'','
+# GP12 評分不寫只存這台(ebab8 23:01 GITHUB 分頁)
+k '<small class="gponly">只存在這台,不是別人的評分</small>' '<small class="gponly"></small>'
+# GP13 短評不擋隱形字(ebab8 23:01 GITHUB 分頁)
+k '    if (gpBadTxt(n)) { S.gp.msg = GP_ERR.bad_chars; return false; }' '    if (false) { S.gp.msg = GP_ERR.bad_chars; return false; }'
+# GP14 短評不擋長度(ebab8 23:01 GITHUB 分頁)
+k '    if ([...n].length > 280) { S.gp.msg = GP_ERR.text_too_long; return false; }' '    if (false) { S.gp.msg = GP_ERR.text_too_long; return false; }'
+# GP15 清掉不送 null(ebab8 23:01 GITHUB 分頁)
+k 'gpSave('\''item_rate'\'', { kind: c.kind, id: c.id, stars, note: stars === null || !n ? null : n });' 'gpSave('\''item_rate'\'', { kind: c.kind, id: c.id, stars: stars || 1, note: stars === null || !n ? null : n });'
+# GP16 分類上限不擋(ebab8 23:01 GITHUB 分頁)
+k '    if (t.length > 50) { S.gp.msg = GP_ERR.too_many_tags; return false; }' '    if (false) { S.gp.msg = GP_ERR.too_many_tags; return false; }'
+# GP17 存完一律整份重讀(ebab8 23:01 GITHUB 分頁;c2f0b picks5 回 item 不是整張卡)
+k '    try { const r = await act(kind, body); if (!gpApply(r, body)) {' '    try { const r = await act(kind, body); if (true) {'
+# GP18 錯誤碼原樣顯示(ebab8 23:01 GITHUB 分頁)
+k '(typeof c === '\''string'\'' && /^[a-z_]{1,40}$/.test(c) ? '\''沒存成功('\'' + c + '\'')'\'' : '\''沒存成功'\'')' '(typeof c === '\''string'\'' ? '\''沒存成功('\'' + c + '\'')'\'' : '\''沒存成功'\'')'
+# GP19 評分鈕不看 act(ebab8 23:01 GITHUB 分頁)
+k '${hasAct('\''item_rate'\'') === true ? `<button type="button" class="k" data-gprate' '${true ? `<button type="button" class="k" data-gprate'
+# GP20 點擊沒接(ebab8 23:01 GITHUB 分頁)
+k '    if (x.closest('\''.gpwrap,.gpin'\'') && typeof gpClick === '\''function'\'' && gpClick(x)) return;' '    if (false && x.closest('\''.gpwrap,.gpin'\'') && typeof gpClick === '\''function'\'' && gpClick(x)) return;'
+# GP21 打字不記(ebab8 23:01 GITHUB 分頁)
+k 'S.gp.f[e.target.dataset.gpf] = e.target.value; const n' 'const n'
+# GP22 分類名不照語系(ebab8 23:01 GITHUB 分頁)
+k 'const l = typeof askLang === '\''function'\'' ? askLang() : '\''zh-TW'\''; return n && typeof n === '\''object'\'' ? String(n[l] || n['\''zh-TW'\''] || k) : String(k);' 'return n && typeof n === '\''object'\'' ? String(n['\''zh-TW'\''] || k) : String(k);'
+# GP23 沒裝舊版不提(ebab8 23:01 GITHUB 分頁)
+k 'c.installed.commit !== c.commit ? chip('\''這台裝的是舊版'\'', '\''warn'\'') : '\'''\'',' 'false ? chip('\''這台裝的是舊版'\'', '\''warn'\'') : '\'''\'','
+# GP24 篩選我的分類失效(ebab8 23:01 GITHUB 分頁)
+k 'Array.isArray(c.my_tags) && c.my_tags.includes(ft.slice(2)));' 'true);'
+# GP25 別張的結果也套(c2f0b picks5 回傳形狀)
+k 'const key = body.kind + '\''/'\'' + body.id, c = r.item === key ? gpFind(key) : null;' 'const key = body.kind + '\''/'\'' + body.id, c = gpFind(key);'
+# GP26 分類結果不套(c2f0b picks5 回傳形狀)
+k 'c.my_tags = r.my_tags.filter((t) => typeof t === '\''string'\''); return true; }' 'return false; }'
+# GP27 評分結果不套(c2f0b picks5 回傳形狀)
+k 'c.my_rating = r.my_rating && typeof r.my_rating === '\''object'\'' ? r.my_rating : null; return true; }' 'return false; }'
+# DRP1 回應不讀 dry_run(08de5 預覽試跑頁面)
+k 'if (j && typeof j === '\''object'\'' && !Array.isArray(j) && typeof dryNote === '\''function'\'') dryNote(j);' 'if (false) dryNote(j);'
+# DRP2 沒帶欄位就關色帶(08de5 預覽試跑頁面)
+k '    if (S.dryRun === true && !S.dryAsk) { S.dryAsk = setTimeout(() => { S.dryAsk = null; dryCheck(); }, 3000); }' '    if (S.dryRun === true) { S.dryRun = false; }'
+# DRP3 明說 false 不關(08de5 預覽試跑頁面)
+k '    if (j.dry_run === false) { const was = S.dryRun === true; S.dryRun = false;' '    if (j.dry_run === false) { const was = S.dryRun === true;'
+# DRP4 band 不濾隱形字(08de5 預覽試跑頁面)
+k 'typeof j.band === '\''string'\'' && j.band.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(j.band)' 'typeof j.band === '\''string'\'''
+# DRP5 沒 act 也問(08de5 預覽試跑頁面)
+k 'async function dryCheck() { if (hasAct('\''dryrun_state'\'') !== true) return;' 'async function dryCheck() {'
+# DRP6 開頁不問(08de5 預覽試跑頁面)
+k 'if (typeof dryCheck === '\''function'\'' && inPreview()) dryCheck(); }' '}'
+# DRP7 試跑也輪詢(08de5 預覽試跑頁面)
+k '    if (first.dry_run === true) {' '    if (false) {'
+# DRP8 試跑結果卡不帶 would(08de5 預覽試跑頁面)
+k '      fpcDone(card, true, '\'''\'', out.would && typeof out.would === '\''object'\'' ? out.would : {}); return out;' '      fpcDone(card, true, '\'''\''); return out;'
+# DRP9 不支援的也送(08de5 預覽試跑頁面)
+k '    if (S.dryRun === true && !DRY_ACTS.includes(type)) throw' '    if (false && S.dryRun === true && !DRY_ACTS.includes(type)) throw'
+# DRP10 等到一半切試跑寫已執行(08de5 預覽試跑頁面)
+k 'fpcDone(card, true, '\'''\'', dr ? (out.would && typeof out.would === '\''object'\'' ? out.would : {}) : null); return out; }' 'fpcDone(card, true, '\'''\'', null); return out; }'
+# DRP11 試跑卡 4 秒就收(08de5 預覽試跑頁面)
+k 'if (!(ok && o.would)) FPC.hide = setTimeout(' 'FPC.hide = setTimeout('
+# DRP12 would 路徑不跳脫(08de5 預覽試跑頁面)
+k 'return `<li>${esc(nm + ex)}</li>`; }).join('\'''\'');' 'return `<li>${nm + ex}</li>`; }).join('\'''\'');'
+# DRP13 理由碼原樣顯示(08de5 預覽試跑頁面)
+k 'ex = typeof rc === '\''string'\'' && /^[a-z_]{1,40}$/.test(rc) ? '\''('\'' + (DRY_WHY[rc] || rc) + '\'')'\''' 'ex = typeof rc === '\''string'\'' ? '\''('\'' + (DRY_WHY[rc] || rc) + '\'')'\'''
+# DRP14 不截 10 項(08de5 預覽試跑頁面)
+k 'a.slice(0, 10).map((x) =>' 'a.map((x) =>'
+# DRP15 空清單沒白話(08de5 預覽試跑頁面)
+k '    return parts || '\''<div class="fpdry"><b>這一次不會動到任何東西</b></div>'\'';' '    return parts;'
+# DRP16 試跑卡寫已執行(08de5 預覽試跑頁面)
+k '(o.would ? `<div class="fph"><b>試跑:沒有寫入。</b>' '(false ? `<div class="fph"><b>試跑:沒有寫入。</b>'
+# DRP17 清理試跑改畫面(08de5 預覽試跑頁面)
+k '      if (res && res.dry_run === true) { O.msg = DRY_MSG; render(); return; } // 試跑:畫面不動、不重讀主機' '      // knife DRP17'
+# DRP18 501 沒白話(08de5 預覽試跑頁面)
+k '  const OPT_ERR = { dry_run_unsupported: '\''試跑中,這個動作不會做'\'', already_lowered: '\''已經降過優先級'\'',' '  const OPT_ERR = {'
+# GQ1 舊 aibd 也出(ebab8 23:10 Q3 三分頁)
+k '    if (!C || !('\''my_rating'\'' in C) || !['\''plugin'\'', '\''skill'\'', '\''theme'\''].includes(C.kind)' '    if (!C || !['\''plugin'\'', '\''skill'\'', '\''theme'\''].includes(C.kind)'
+# GQ2 三分頁堆滿未知(ebab8 23:10 Q3 三分頁)
+k '    ].filter((x, i) => full || i < 3 || (x && !/:未知/.test(x))).join('\'''\'');' '    ].join('\'''\'');'
+# GQ3 卡沒記下(ebab8 23:10 Q3 三分頁)
+k '    (S.gpReg || (S.gpReg = {}))[gpKey(C)] = C;' '    S.gpReg = S.gpReg || {};'
+# GQ4 找卡不看三分頁(ebab8 23:10 Q3 三分頁)
+k 'return hit || (S.gpReg && S.gpReg[key]) || null; }' 'return hit || null; }'
+# GQ5 套不上不重讀那一頁(ebab8 23:10 Q3 三分頁)
+k 'const rl = body.kind === '\''skill'\'' ? skLoad : body.kind === '\''theme'\'' ? thLoad : body.kind === '\''plugin'\'' ? plgLoad : gpLoad;' 'const rl = gpLoad;'
+# GQ6 詳情沒接(ebab8 23:10 Q3 三分頁)
+k '<span class="pdv">—</span></div>'\''}</div>${typeof gpInHtml === '\''function'\'' ? gpInHtml(C) : '\'''\''}</div>`;' '<span class="pdv">—</span></div>'\''}</div></div>`;'
+# GQ7 三分頁點擊沒接(ebab8 23:10 Q3 三分頁)
+k '    if (x.closest('\''.gpwrap,.gpin'\'') && typeof gpClick' '    if (x.closest('\''.gpwrap'\'') && typeof gpClick'
+# CSZ1 沒掃描清單寫 0 MB(ebab8 23:16)
+k '(!sel.length ? '\''大小未知(這頁沒有掃描清單)'\'' : typeof optSize' '(false ? '\''大小未知(這頁沒有掃描清單)'\'' : typeof optSize'
+# DRP19 試跑中途結束仍猜計畫(3e53b 9c971 N1)
+k '      if (!(out && out.dry_run === true)) { fpcDone(card, false,' '      if (false) { fpcDone(card, false,'
+# DRG1 試跑中進度樹 501 就丟錯(08de5 6e5aa L2)
+k ' || e.status === 503 || e.reason === '\''dry_run_unsupported'\''))) throw e; } // 08de5' ' || e.status === 503))) throw e; } // 08de5'
+# DRG2 試跑中開文件沒白話
+k 'bad = r.status === 501 && j.reason === '\''dry_run_unsupported'\'' ?' 'bad = false ?'
+# DRG3 主機清單搬出 allSettled
+k 'soft(get('\''/api/v1/usage'\'', bopt)), soft(get('\''/api/v1/hosts'\'', bopt)),' 'soft(get('\''/api/v1/usage'\'', bopt)),'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

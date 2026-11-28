@@ -36,6 +36,7 @@
     try { r = await fetch(path, init); } catch (e) { throw new ApiError(0, 'offline', String(e)); }
     let j = {};
     try { j = await r.json(); } catch (e) { j = {}; }
+    if (j && typeof j === 'object' && !Array.isArray(j) && typeof dryNote === 'function') dryNote(j); // 08de5 預覽試跑:回應帶 dry_run 就亮色帶
     if (!r.ok) { const er = new ApiError(r.status, j.code, j.message); er.reason = j.reason || ''; er.body = j; throw er; }
     j.__status = r.status;
     return j;
@@ -194,7 +195,7 @@
         if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
         renderSoft();
       }).catch(() => {});
-      if (S.version === undefined) soft(get('/api/v1/version', bopt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; S.version = v; renderSoft(); }).catch(() => {});
+      if (S.version === undefined) soft(get('/api/v1/version', bopt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); if (typeof dryCheck === 'function' && inPreview()) dryCheck(); }).catch(() => {});
       Promise.allSettled([
         soft(get('/api/v1/thermal', bopt)), soft(get('/api/v1/metrics', bopt)), soft(get('/api/v1/contacts', bopt)), soft(get('/api/v1/host', bopt)),
         soft(get('/api/v1/slots', bopt)), soft(get('/api/v1/usage', bopt)), soft(get('/api/v1/hosts', bopt)),
@@ -325,7 +326,7 @@
       if (!r.ok && file && r.status === 400) { bad = '這版 AIB 還不能照檔名開文件:' + file; throw 0; }
       // 7ebca dfb4e1b9d:只認現在開著的帳本卡指的那份,其他 404 doc_not_found
       if (!r.ok && file && r.status === 404) { bad = '這張卡已經不在了(處理掉或檔已移走),讀不到:' + file; throw 0; }
-      if (r.ok) text = await r.text(); else { let j = {}; try { j = await r.json(); } catch (e) { /* 不是 json */ } bad = r.status === 404 ? '這份文件讀不到(可能還沒有這個介面,或檔已不在)' : r.status === 403 ? (j.code === 'doc_refused' || j.code === 'doc_kind_not_listed' ? '這份文件不能打開(不在可開的文件種類裡,或是連結檔)' : '這個配對不能讀文件' + (j.code ? '(' + j.code + ')' : '')) : '讀不到(' + r.status + ')'; }
+      if (r.ok) text = await r.text(); else { let j = {}; try { j = await r.json(); } catch (e) { /* 不是 json */ } bad = r.status === 501 && j.reason === 'dry_run_unsupported' ? '試跑中不能開文件(開文件會留讀取紀錄);試跑結束再開' : r.status === 404 ? '這份文件讀不到(可能還沒有這個介面,或檔已不在)' : r.status === 403 ? (j.code === 'doc_refused' || j.code === 'doc_kind_not_listed' ? '這份文件不能打開(不在可開的文件種類裡,或是連結檔)' : '這個配對不能讀文件' + (j.code ? '(' + j.code + ')' : '')) : '讀不到(' + r.status + ')'; }
     } catch (e) { if (!bad) bad = '連不上 AIB'; }
     let d = document.getElementById('docdlg');
     if (!d) { d = document.createElement('dialog'); d.id = 'docdlg'; d.className = 'cdlg'; document.body.appendChild(d); d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-dclose]')) d.close(); }); }
@@ -363,7 +364,7 @@
       // 7b81e:先讀 GET /api/v1/tree(<data>/tree.json,欄位 station);這版 aibd 沒有這條或沒放檔
       // ⇒ 退回用戶資料夾的 /tree.json(欄位 status)。兩形都收成 status
       let d = null;
-      try { d = await get('/api/v1/tree'); } catch (e) { if (!(e && (e.status === 404 || e.status === 405 || e.status === 503))) throw e; }
+      try { d = await get('/api/v1/tree'); } catch (e) { if (!(e && (e.status === 404 || e.status === 405 || e.status === 503 || e.reason === 'dry_run_unsupported'))) throw e; } // 08de5 6e5aa L2:試跑中這條回 501 ⇒ 跟沒有這條一樣退回用戶資料夾
       if (!d || d.source === 'none') {
         const r = await fetch('/tree.json', { cache: 'no-store', credentials: 'omit' });
         if (!r.ok) return;
@@ -392,22 +393,26 @@
     'zh-TW': { start: '開始使用 AIB', hosts: '管理網站 / 主機', hostsOff: '（完成上面後開放）', builtin: '教學', later: '下一版', unsure: '判不出來', skip: '略過指引', again: '再看一次', dim: '完成「開始使用 AIB」後開放', here: '就是這一頁', pin: '沒設 Windows Hello?先設一個 PIN',
       tourLine: '現在全部開放了:可以選別的方案、人格、第二大腦、角色,也可以一次開多位夥伴。', hello: ['可能要 Windows Hello', '可能要 Touch ID 或密碼'],
       step: { health: 'AIB 已安裝並在執行', pair: '讓這個瀏覽器連上 AIB', claude: '裝好 Claude 並登入', allow: '允許 AIB 在這台開 Claude', first: '跟第一位 AI 夥伴說一句話', tour: '看看完整的選單', host_add: '加一台主機', host_reach: 'AIB 連得上那台', host_handoff: '交給一位夥伴管', site_first: '第一個網站' },
-      go: { provider_install: '安裝 Claude', provider_relogin: '登入 Claude', session_policy_init: '打開開席設定', start_claude: '開始用 Claude', focus_chat: '去說一句', open_partner_panel: '打開「+ AI 夥伴」', add_host: '加一台主機' },
+      go: { provider_install: '安裝 Claude', provider_relogin: '登入 Claude', session_policy_init: '打開開席設定', start_claude: '開始用 Claude', focus_chat: '去說一句', open_partner_panel: '打開「+ AI 夥伴」', add_host: '加一台主機', add_server: '加一台主機', open_host_seat: '開一位管理主機的夥伴' },
+      whyStep: { host_handoff: { no_container: '還沒有可以交出去的測試容器(先完成「第一個網站」)', no_seat: '測試容器有了,還沒有一位管理主機的夥伴', not_yet_windows: '這版 Windows 還不能,量過就開', source_error: 'AIB 這一項讀不到' }, site_first: { no_server: '先登記一台伺服器(上面「加一台主機」)', no_receipt: '還沒開過測試站', not_registered: '測試站開好了,它的容器還沒登記給 AIB', source_error: '開站收據讀不到或形狀不對' }, host_reach: { not_yet: '還沒檢查過,或上次連不上', after_add: '先加一台主機' } }, site: { howto: '請 AI 夥伴照「開測試站」流程產簽核單,你看過再驗證;跑完回來這一頁', copy: '複製要給 AI 的話', copied: '已複製', prompt: '請照「開測試站」流程(ez2-cloud-site-manual),在我登記的那台伺服器上開一個測試子網域站;子網域用 AIB 設定裡那個。產簽核單給我審;簽核單要在畫面印出容器主機鑰匙的完整 SHA256,跑完把開站收據寫進 AIB 的 sites 資料夾', open: '打開測試站', winNo: '這版 Windows 還不能開管理主機的夥伴', reg: '登記這個測試容器', regBusy: '等你在驗證窗按…' }, reach: { ok: '連得上', no_key: '這台電腦還沒有 AIB 的連線鑰匙', no_ssh: '這台電腦沒有系統的 ssh 程式', no_answer: '連不到(逾時,或那台的主機鑰匙不符)', refused: '那台拒絕了', unexpected: '回答不對', btn: '檢查連線', busy: '檢查中,每台最多 20 秒…', last: '上次連得上 ', none: '還沒有加任何主機', fail: '沒檢查成:' },
       why: { not_paired: '還沒配對', not_found: '這台找不到 Claude', npm_only: '這台的 Claude 是 npm 版,AIB 不能用', not_logged_in: 'Claude 還沒登入', login_unknown: '還不知道 Claude 登入了沒', no_policy: '還沒有開席設定', no_claude: '開席設定裡沒有 Claude', none_yet: '還沒跟夥伴說過話', seat_open: '夥伴開好了,到下面打一句話', not_yet: '還沒打開過完整選單', after_first: '先跟夥伴說一句話', none: '還沒有主機', source_error: 'AIB 這一項讀不到', unknown: '判不出來', write_failed: '沒記上,下次打開再試一次' } },
     en: { start: 'Get started with AIB', hosts: 'Manage sites / hosts', hostsOff: ' (opens after the steps above)', builtin: 'Guide', later: 'Next version', unsure: 'Can’t tell', skip: 'Skip the guide', again: 'Show again', dim: 'Opens after “Get started with AIB”', here: 'this page', pin: 'No Windows Hello? Set up a PIN first',
       tourLine: 'Everything is open now: you can pick other plans, personas, second brains and roles, or open several partners at once.', hello: ['May ask for Windows Hello', 'May ask for Touch ID or password'],
       step: { health: 'AIB is installed and running', pair: 'Connect this browser to AIB', claude: 'Install Claude and sign in', allow: 'Let AIB open Claude on this computer', first: 'Say one thing to your first AI partner', tour: 'See the full menu', host_add: 'Add a host', host_reach: 'AIB can reach it', host_handoff: 'Hand it to a partner', site_first: 'Your first site' },
-      go: { provider_install: 'Install Claude', provider_relogin: 'Sign in to Claude', session_policy_init: 'Open seat settings', start_claude: 'Start with Claude', focus_chat: 'Say something', open_partner_panel: 'Open “+ AI partner”', add_host: 'Add a host' },
+      go: { provider_install: 'Install Claude', provider_relogin: 'Sign in to Claude', session_policy_init: 'Open seat settings', start_claude: 'Start with Claude', focus_chat: 'Say something', open_partner_panel: 'Open “+ AI partner”', add_host: 'Add a host', add_server: 'Add a host', open_host_seat: 'Open a host partner' },
+      whyStep: { host_handoff: { no_container: 'No test container to hand over yet (finish “First website” first)', no_seat: 'The test container is there; no host partner yet', not_yet_windows: 'Not on this Windows version yet; it opens once measured', source_error: 'AIB couldn’t read this' }, site_first: { no_server: 'Register a server first (“Add a host” above)', no_receipt: 'No test site opened yet', not_registered: 'The test site is up; its container isn’t registered with AIB yet', source_error: 'The site receipt is unreadable or malformed' }, host_reach: { not_yet: 'Not checked yet, or the last check failed', after_add: 'Add a host first' } }, site: { howto: 'Ask an AI partner to write the sign sheet with the “open a test site” steps; check it, then approve; come back here when it has run', copy: 'Copy the request for the AI', copied: 'Copied', prompt: 'Please follow the “open a test site” steps (ez2-cloud-site-manual) to open a test subdomain site on the server I registered, using the subdomain in AIB’s settings. Write the sign sheet for me to review; it must print the full SHA256 of the container’s host key on screen. When it has run, write the site receipt into AIB’s sites folder', open: 'Open the test site', winNo: 'This Windows version can’t open a host partner yet', reg: 'Register this test container', regBusy: 'Waiting for you in the approval window…' }, reach: { ok: 'Reachable', no_key: 'This computer has no AIB connection key yet', no_ssh: 'This computer has no system ssh program', no_answer: 'No answer (timed out, or that host’s key doesn’t match)', refused: 'That host refused', unexpected: 'Unexpected answer', btn: 'Check connection', busy: 'Checking, up to 20 seconds per host…', last: 'Last reachable ', none: 'No hosts added yet', fail: 'Check didn’t run: ' },
       why: { not_paired: 'Not paired yet', not_found: 'Claude isn’t on this computer', npm_only: 'This Claude is the npm version, which AIB can’t use', not_logged_in: 'Claude isn’t signed in yet', login_unknown: 'Not known yet whether Claude is signed in', no_policy: 'No seat settings yet', no_claude: 'Seat settings don’t include Claude', none_yet: 'You haven’t talked to a partner yet', seat_open: 'Your partner is ready, type a line below', not_yet: 'You haven’t opened the full menu yet', after_first: 'Say one thing to a partner first', none: 'No hosts yet', source_error: 'AIB couldn’t read this', unknown: 'Can’t tell', write_failed: 'Not recorded; it will try again next time' } },
     ja: { start: 'AIB をはじめる', hosts: 'サイト / ホストの管理', hostsOff: '（上の手順が終わると使えます）', builtin: 'ガイド', later: '次のバージョン', unsure: '判定できません', skip: 'ガイドをスキップ', again: 'もう一度見る', dim: '「AIB をはじめる」が終わると使えます', here: 'このページ', pin: 'Windows Hello 未設定?先に PIN を設定',
       tourLine: 'すべて使えるようになりました:ほかのプラン、人格、第二の脳、役割を選んだり、複数のパートナーを一度に開いたりできます。', hello: ['Windows Hello を求められることがあります', 'Touch ID またはパスワードを求められることがあります'],
       step: { health: 'AIB がインストールされ動いている', pair: 'このブラウザを AIB につなぐ', claude: 'Claude を入れてサインイン', allow: 'このパソコンで AIB が Claude を開くのを許可', first: '最初の AI パートナーにひとこと話す', tour: 'メニュー全体を見る', host_add: 'ホストを 1 台追加', host_reach: 'AIB がそのホストにつながる', host_handoff: 'パートナーに管理を任せる', site_first: '最初のサイト' },
-      go: { provider_install: 'Claude をインストール', provider_relogin: 'Claude にサインイン', session_policy_init: '席の設定を開く', start_claude: 'Claude ではじめる', focus_chat: 'ひとこと話す', open_partner_panel: '「+ AI パートナー」を開く', add_host: 'ホストを追加' },
+      go: { provider_install: 'Claude をインストール', provider_relogin: 'Claude にサインイン', session_policy_init: '席の設定を開く', start_claude: 'Claude ではじめる', focus_chat: 'ひとこと話す', open_partner_panel: '「+ AI パートナー」を開く', add_host: 'ホストを追加', add_server: 'ホストを追加', open_host_seat: 'ホスト管理のパートナーを開く' },
+      whyStep: { host_handoff: { no_container: '渡せるテストコンテナがまだありません(先に「最初のサイト」)', no_seat: 'テストコンテナはあります。ホスト管理のパートナーがまだいません', not_yet_windows: 'この Windows 版ではまだ使えません。計測が済めば開きます', source_error: 'AIB がこの項目を読めません' }, site_first: { no_server: '先にサーバーを登録してください(上の「ホストを追加」)', no_receipt: 'テストサイトをまだ開いていません', not_registered: 'テストサイトは開きました。そのコンテナがまだ AIB に登録されていません', source_error: '開設レシートが読めないか形が違います' }, host_reach: { not_yet: 'まだ確認していないか、前回つながりませんでした', after_add: '先にホストを追加してください' } }, site: { howto: 'AI パートナーに「テストサイト開設」手順で署名シートを作ってもらい、確認してから承認してください。終わったらこのページへ', copy: 'AI への依頼をコピー', copied: 'コピーしました', prompt: '「テストサイト開設」手順(ez2-cloud-site-manual)で、登録したサーバーにテスト用サブドメインのサイトを開いてください。サブドメインは AIB の設定のもの。署名シートを作って確認させてください。シートはコンテナのホスト鍵の完全な SHA256 を画面に表示すること。終わったら開設レシートを AIB の sites フォルダに書いてください', open: 'テストサイトを開く', winNo: 'この Windows 版ではまだホスト管理のパートナーを開けません', reg: 'このテストコンテナを登録', regBusy: '承認ウィンドウで押すのを待っています…' }, reach: { ok: 'つながります', no_key: 'このパソコンに AIB の接続キーがまだありません', no_ssh: 'このパソコンにシステムの ssh がありません', no_answer: '応答なし(タイムアウト、またはホストキー不一致)', refused: '相手が拒否しました', unexpected: '応答が想定外です', btn: '接続を確認', busy: '確認中、1 台最大 20 秒…', last: '前回つながった時刻 ', none: 'ホストがまだ追加されていません', fail: '確認できませんでした:' },
       why: { not_paired: 'まだペアリングしていません', not_found: 'このパソコンに Claude がありません', npm_only: 'この Claude は npm 版で、AIB では使えません', not_logged_in: 'Claude にまだサインインしていません', login_unknown: 'Claude のサインイン状態がまだ分かりません', no_policy: '席の設定がまだありません', no_claude: '席の設定に Claude がありません', none_yet: 'まだパートナーと話していません', seat_open: 'パートナーの準備ができました。下にひとこと入力してください', not_yet: 'まだメニュー全体を開いていません', after_first: '先にパートナーにひとこと話してください', none: 'ホストがまだありません', source_error: 'AIB がこの項目を読めません', unknown: '判定できません', write_failed: '記録できませんでした。次に開いたとき再試行します' } },
     ko: { start: 'AIB 시작하기', hosts: '사이트 / 호스트 관리', hostsOff: ' (위 단계를 마치면 열립니다)', builtin: '가이드', later: '다음 버전', unsure: '판단할 수 없음', skip: '안내 건너뛰기', again: '다시 보기', dim: '「AIB 시작하기」를 마치면 열립니다', here: '바로 이 페이지', pin: 'Windows Hello가 없나요? 먼저 PIN을 설정하세요',
       tourLine: '이제 모두 열렸습니다: 다른 플랜, 인격, 제2의 뇌, 역할을 고르거나 여러 파트너를 한 번에 열 수 있습니다.', hello: ['Windows Hello를 요청할 수 있음', 'Touch ID 또는 암호를 요청할 수 있음'],
       step: { health: 'AIB가 설치되어 실행 중', pair: '이 브라우저를 AIB에 연결', claude: 'Claude 설치 후 로그인', allow: '이 컴퓨터에서 AIB가 Claude를 열도록 허용', first: '첫 AI 파트너에게 한마디 하기', tour: '전체 메뉴 보기', host_add: '호스트 한 대 추가', host_reach: 'AIB가 그 호스트에 연결됨', host_handoff: '파트너에게 관리 맡기기', site_first: '첫 사이트' },
-      go: { provider_install: 'Claude 설치', provider_relogin: 'Claude 로그인', session_policy_init: '좌석 설정 열기', start_claude: 'Claude로 시작', focus_chat: '한마디 하기', open_partner_panel: '「+ AI 파트너」 열기', add_host: '호스트 추가' },
+      go: { provider_install: 'Claude 설치', provider_relogin: 'Claude 로그인', session_policy_init: '좌석 설정 열기', start_claude: 'Claude로 시작', focus_chat: '한마디 하기', open_partner_panel: '「+ AI 파트너」 열기', add_host: '호스트 추가', add_server: '호스트 추가', open_host_seat: '호스트 관리 파트너 열기' },
+      whyStep: { host_handoff: { no_container: '넘길 테스트 컨테이너가 아직 없음(먼저 「첫 웹사이트」)', no_seat: '테스트 컨테이너는 있음. 호스트 관리 파트너가 아직 없음', not_yet_windows: '이 Windows 버전은 아직 안 됨. 측정이 끝나면 열림', source_error: 'AIB가 이 항목을 읽지 못함' }, site_first: { no_server: '먼저 서버를 등록하세요(위의 「호스트 추가」)', no_receipt: '아직 테스트 사이트를 열지 않음', not_registered: '테스트 사이트는 열렸고, 그 컨테이너가 아직 AIB에 등록되지 않음', source_error: '개설 영수증을 읽을 수 없거나 형식이 다름' }, host_reach: { not_yet: '아직 확인하지 않았거나 지난번에 연결되지 않음', after_add: '먼저 호스트를 추가하세요' } }, site: { howto: 'AI 파트너에게 「테스트 사이트 개설」 절차로 서명 시트를 만들게 하고, 확인 후 승인하세요. 끝나면 이 페이지로 돌아오세요', copy: 'AI에게 줄 말 복사', copied: '복사됨', prompt: '「테스트 사이트 개설」 절차(ez2-cloud-site-manual)대로 내가 등록한 서버에 테스트 서브도메인 사이트를 열어 주세요. 서브도메인은 AIB 설정에 있는 것. 서명 시트를 만들어 검토받고, 시트는 컨테이너 호스트 키의 전체 SHA256을 화면에 출력해야 합니다. 끝나면 개설 영수증을 AIB의 sites 폴더에 써 주세요', open: '테스트 사이트 열기', winNo: '이 Windows 버전은 아직 호스트 관리 파트너를 열 수 없음', reg: '이 테스트 컨테이너 등록', regBusy: '승인 창에서 누르기를 기다리는 중…' }, reach: { ok: '연결됨', no_key: '이 컴퓨터에 아직 AIB 연결 키가 없음', no_ssh: '이 컴퓨터에 시스템 ssh가 없음', no_answer: '응답 없음(시간 초과 또는 호스트 키 불일치)', refused: '상대가 거부함', unexpected: '예상과 다른 응답', btn: '연결 확인', busy: '확인 중, 한 대당 최대 20초…', last: '마지막 연결 ', none: '아직 추가한 호스트가 없음', fail: '확인하지 못함: ' },
       why: { not_paired: '아직 페어링하지 않음', not_found: '이 컴퓨터에 Claude가 없음', npm_only: '이 Claude는 npm 버전이라 AIB에서 쓸 수 없음', not_logged_in: 'Claude에 아직 로그인하지 않음', login_unknown: 'Claude 로그인 여부를 아직 모름', no_policy: '좌석 설정이 아직 없음', no_claude: '좌석 설정에 Claude가 없음', none_yet: '아직 파트너와 대화하지 않음', seat_open: '파트너가 준비됐어요. 아래에 한마디 입력하세요', not_yet: '아직 전체 메뉴를 열지 않음', after_first: '먼저 파트너에게 한마디 하세요', none: '아직 호스트가 없음', source_error: 'AIB가 이 항목을 읽지 못함', unknown: '판단할 수 없음', write_failed: '기록하지 못했습니다. 다음에 열 때 다시 시도합니다' } },
   };
   const gW = (k) => { const T = GUIDE_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || GUIDE_W['zh-TW']; return Object.prototype.hasOwnProperty.call(T, k) ? T[k] : GUIDE_W.en[k]; };
@@ -421,7 +426,9 @@
     start_claude: { hello: true, to: ['[data-add="1"]', '.adlg.ap [data-apcat="life"]', '.adlg.ap [data-apsub="life:0"]', '.adlg.ap .afoot .go'] },
     focus_chat: { to: ['#inp'], hole: '.send' }, // 客戶 11-26 18:5x:只挖 #inp 時送出鈕在洞外被蓋層吞 ⇒ 洞是整個輸入列(含送出鈕)
     open_partner_panel: { to: ['[data-add="1"]'] },
-    add_host: { to: ['[data-thopen="1"]', '[data-lrailgo="host"]'] },
+    add_host: { to: ['[data-lrailgo="host"]', '[data-srvnew="1"]'] },
+    add_server: { to: ['[data-lrailgo="host"]', '[data-srvnew="1"]'] }, // 6770f 030a5ffbf1:host_add 的 next_act 改叫 add_server;add_host 留著給舊 aibd // ebab8 22:1x:指引「加一台主機」= 登記一台伺服器那張表(guideGo 直接開);測試機視窗不再從指引帶去
+    open_host_seat: { to: ['[data-add="1"]'] }, // 6770f IFACE-site-first r0 §三:B3 no_seat ⇒ 帶到「+ AI 夥伴」;「管理主機」模式危險度高,路線不替人點(guide_targets_whitelist)
   };
   // 新手期「+ AI 夥伴」只亮這一條路:聊天陪伴(= 開始用 Claude 那組)與 AI 那一列
   const GUIDE_LIT = { apcat: 'life', apsub: 'life:0', aprc: 'life:0', aprow: 'brand' };
@@ -464,14 +471,62 @@
   // 真 AIB 實看 B1(fc7f9 13:58):開出 2.0 席後後端第 5 步仍回 start_claude,頂列一鍵鈕已不在 ⇒ 當 focus_chat(指輸入框,不是「+ AI 夥伴」)
   const gNa = (na) => (na === 'start_claude' && typeof present === 'function' && present().length > 0 ? 'focus_chat' : na);
   const gHello = (k) => (gOwn(GUIDE_GO, k) && GUIDE_GO[k].hello ? `<em class="ghello">${esc(gW('hello')[typeof fpWin === 'function' && fpWin() ? 0 : 1])}</em>` : '');
+  // 同一個 why 碼在不同步驟意思不同(host_reach 的 not_yet ≠ tour 的 not_yet)⇒ 先查這一步自己的字
+  const gWhy = (s) => { const T = gW('whyStep'), M = gOwn(T, s.id) ? T[s.id] : null; return M && gOwn(M, s.why) ? M[s.why] : gWord('why', s.why); };
+  // 6770f IFACE-host-reach r0 / DESIGN-host-steps r1 B2:「檢查連線」= act host_reach(唯讀、不要指紋);結果每台一行,只寫名稱 + 白話,不寫位址
+  const HR_CODES = ['ok', 'no_key', 'no_answer', 'refused', 'unexpected'];
+  function hrLine(h) {
+    if (!h || typeof h.name !== 'string' || !/^[a-z0-9-]{1,32}$/.test(h.name) || !HR_CODES.includes(h.code)) return '';
+    const R = gW('reach'), w = h.code === 'no_key' && h.missing === 'ssh' ? R.no_ssh : R[h.code], gc = h.code === 'refused' && typeof h.gate_code === 'string' && /^[a-z_]{1,40}$/.test(h.gate_code) ? '(' + h.gate_code + ')' : '';
+    return `<li class="${h.code === 'ok' ? 'hrok' : 'hrbad'}">${h.code === 'ok' ? '✓' : '✗'} <b>${esc(h.name)}</b>:${esc(w + gc)}</li>`;
+  }
+  function hrHtml(s) {
+    if (!s || s.id !== 'host_reach' || hasAct('host_reach') !== true || s.why === 'after_add') return '';
+    const H = S.hreach || {}, R = gW('reach'), at = Number(s.reach_at), r = H.r;
+    const last = Number.isFinite(at) && at > 0 ? `<span class="stn">${esc(R.last + new Date(at * 1000).toTimeString().slice(0, 5))}</span>` : '';
+    const list = r && Array.isArray(r.hosts) && r.hosts.length ? `<ul class="hrl">${r.hosts.map(hrLine).join('')}</ul>` : r && r.state === 'no_hosts' ? `<div class="stn">${esc(R.none)}</div>` : r && r.state === 'list_error' ? `<div class="stn">${esc(gWord('why', 'source_error'))}</div>` : '';
+    return `<div class="row d2 greach"><div class="nm"><button type="button" class="k g" data-greach="1" ${H.busy ? 'disabled' : ''}>${esc(H.busy ? R.busy : R.btn)}</button>${last}${H.err ? `<span class="aerr" role="alert">${esc(R.fail + H.err)}</span>` : ''}</div>${list}</div>`;
+  }
+  // 6770f IFACE-site-first r0 §三:B3 / B4 這兩列。頁面不產簽核單(howto 只寫請 AI 席產 + 複製一句話);站網址只在 ok 時、只收 https://<小寫網域>
+  // 3e53b 22:58(對上 Rust aib-cloud-host):站碼 s- 加 6 個小寫英數;不合就不出登記鈕
+  const SF_CODE = /^s-[a-z0-9]{6}$/;
+  function sfHtml(s, G) {
+    const W = gW('site');
+    if (s.id === 'host_handoff') return s.why === 'no_seat' && typeof hsWinWait === 'function' && hsWinWait() ? `<div class="row d2 gsite"><div class="nm"><span class="stn">${esc(W.winNo)}</span></div></div>` : '';
+    if (s.why === 'no_receipt') return `<div class="row d2 gsite"><div class="nm"><span class="apn">${esc(W.howto)}</span><button type="button" class="k g" data-gsfcopy="1">${esc(S.gsfCopied ? W.copied : W.copy)}</button></div></div>`;
+    const u = G && typeof G.site_url === 'string' && /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(G.site_url) && G.site_url.length <= 261 ? G.site_url : '';
+    // 6770f 22:2x:站碼在指引最上層 site_code(只在 not_registered 有值);頁面只送它,不自己讀收據
+    const sc = G && typeof G.site_code === 'string' && SF_CODE.test(G.site_code) ? G.site_code : '';
+    if (s.why === 'not_registered' && sc && hasAct('site_first_register') === true) { const R = S.gsfReg || {}; return `<div class="row d2 gsite"><div class="nm"><button type="button" class="k g" data-gsfreg="1"${R.busy ? ' disabled' : ''}>${esc(R.busy ? W.regBusy : W.reg)}</button><span class="stn">${esc(sc)}</span>${R.err ? `<span class="trm bad">${esc(R.err)}</span>` : ''}</div></div>`; }
+    if (s.why === 'ok' && u) return `<div class="row d2 gsite"><div class="nm"><a class="k g" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(W.open)}</a><span class="stn">${esc(u.slice(8))}</span></div></div>`;
+    return '';
+  }
+  // 6770f IFACE-site-first r1 末段 site_first_register 錯碼 ⇒ 白話(其他照 errText)
+  const SF_REG_WHY = { site_receipt_missing: '找不到這個測試站的開站收據,請 AI 夥伴重跑開站簽核單的最後一步', site_registered: '這個測試容器已經登記過了', host_name_taken: '已經有一台同名的機器,先改掉或拿掉那一台', site_host_not_server: '收據寫的那台不是登記過的伺服器', site_domain_refused: '收據裡的網域不在設定的測試網域底下', site_receipt_bad: '開站收據的內容不對,請 AI 夥伴重產', bad_site_first_register: '這次送的內容不對,重新整理頁面再試', page_only: '只有這台 AIB 的內建頁能登記測試容器', store: 'AIB 寫不進機器清單,稍後再試', interfaces_unreadable: 'AIB 讀不到這台的網路介面,稍後再試' };
+  // 6770f 382fd2404c:拒絕形狀 {code, field?};field 只收 [a-z_.] 才附在句尾
+  async function sfReg() {
+    const G = S.guide, sc = G && typeof G.site_code === 'string' && SF_CODE.test(G.site_code) ? G.site_code : '', R = S.gsfReg || (S.gsfReg = {});
+    if (!sc || R.busy) return; R.busy = true; R.err = ''; render();
+    try { await fingerAct('site_first_register', { code: sc }); } catch (e) { const rc = e && (e.reason || e.code || (e.body && (e.body.reason || e.body.code))), fd = e && e.body && typeof e.body.field === 'string' && /^[a-z_.]{1,40}$/.test(e.body.field) ? e.body.field : ''; R.err = rc === 'finger_cancel' ? '' : (typeof rc === 'string' && Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ? SF_REG_WHY[rc] + (rc === 'site_receipt_bad' && fd ? '(欄位 ' + fd + ')' : '') : errText(e)); }
+    R.busy = false; render(); guideLoad().then(() => render()).catch(() => {});
+  }
+  async function sfCopy() { const W = gW('site'); try { await navigator.clipboard.writeText(W.prompt); S.gsfCopied = true; } catch (e) { S.gsfCopied = false; } render(); }
+  async function hrCheck() {
+    const H = S.hreach || (S.hreach = {}); if (H.busy) return;
+    H.busy = true; H.err = ''; render();
+    try { const r = await act('host_reach', {}); H.r = r && typeof r === 'object' ? r : null; } catch (e) { H.err = errText(e); }
+    H.busy = false; render(); guideLoad().then(() => render()).catch(() => {}); // 讀回 reach_at / 打勾
+  }
   function gRows(P, id, cur, out) {
     for (const s of gSteps(P, id)) {
       const st = gState(s), on = !!cur && cur.proj === id && cur.step === s, na = gNa(typeof s.next_act === 'string' ? s.next_act : '');
       const mark = on ? '▶' : st === 'ok' ? '✓' : st === 'lock' ? '🔒' : st === 'checking' ? '⏳' : st === 'unsure' ? '?' : '·';
-      const why = st === 'checking' ? '檢查中…' : st === 'unsure' ? gW('unsure') : gWord('why', s.why);
+      const why = st === 'checking' ? '檢查中…' : st === 'unsure' ? gW('unsure') : gWhy(s);
       const right = on && st === 'bad' && gOwn(GUIDE_GO, na) ? `<span class="gact"><button type="button" class="k g gbtn" data-ggo="${esc(na)}">${esc(gWord('go', na))}</button>${gHello(na)}</span>`
         : st === 'later' ? `<span class="stn">${esc(gW('later'))}</span>` : '<span></span>';
       out.push(`<div class="row d1 gstep g${st}${on ? ' gcur' : ''}" data-gstep="${esc(s.id)}"><div class="nm"><span class="tw">${mark}</span><span class="tx" title="${esc(why)}">${esc(gWord('step', s.id))}${st === 'checking' ? ' · 檢查中…' : st === 'unsure' ? ' · ' + esc(gW('unsure')) : ''}</span></div>${right}<div class="seats"></div></div>${on && why ? `<div class="apn gwhy">${esc(why)}</div>` : ''}`);
+      if (s.id === 'host_reach') out.push(hrHtml(s));
+      if (s.id === 'host_handoff' || s.id === 'site_first') out.push(sfHtml(s, S.guide));
     }
   }
   // 左欄「專案」卡最上面:用現有專案列的畫法(.row / .nm / .tw / .lv / progress.mini),不加新版面
@@ -519,6 +574,7 @@
   function guideGo(k) {
     if (!gOwn(GUIDE_GO, k)) return false;
     if (k === 'focus_chat') { const i = document.getElementById('inp'); if (i) i.focus(); return true; }
+    if ((k === 'add_server' || k === 'add_host') && typeof srvOpen === 'function' && srvOpen()) return true; // 直接打開「登記一台伺服器」表單
     const sel = guidePick(GUIDE_GO[k].to.filter((s) => !/^\.adlg/.test(s)), gHas, false);
     const e = sel && document.querySelector(sel); if (e) e.click();
     guideLoad().then(() => renderSoft()).catch(() => {});
@@ -904,7 +960,17 @@
   const pvNag = () => !!(S.pvNew && S.pvNewAt && Date.now() - S.pvNewAt >= (S.pvNagSecs || 1800) * 1000);
   // web-live(3e53b PRE-READ-web-live r1 第 4 條):開發版讀資料夾頁面檔時,頂端一條細提示
   const wlBar = () => (S.webLive !== true ? '' : `<div class="wlbar" role="status">開發即時頁 · 頁面檔從資料夾讀(改完 F5 就看到)· 這個版本不能發</div>`);
-  const pvBar = () => wlBar() + pvBar0();
+  // 預覽試跑(DESIGN-preview-dryrun-ebab8 r1;08de5 3895d9fb18a;fc7f9 NOTE-pvtry-takeover):色帶狀態只照 aibd 回的。
+  // 回應帶 dry_run:true ⇒ 亮;只有 dryrun_state 明說 false 才關(4 MB 以上的回應不帶這欄,不能拿「沒帶」當關);亮著時收到沒帶的回應 ⇒ 問一次 dryrun_state
+  const DRY_ACTS = ['clean_apply', 'clean_empty', 'perf_apply']; // 後端有計畫函式、能試跑的三個(IFACE-preview-dryrun §支援試跑)
+  function dryNote(j) {
+    if (j.dry_run === true) { const was = S.dryRun === true; S.dryRun = true; if (typeof j.band === 'string' && j.band.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(j.band)) S.dryBand = j.band; if (Number.isInteger(j.until)) S.dryUntil = j.until; if (!was && typeof renderSoft === 'function') setTimeout(renderSoft, 0); return; }
+    if (j.dry_run === false) { const was = S.dryRun === true; S.dryRun = false; S.dryBand = ''; S.dryUntil = null; if (was && typeof renderSoft === 'function') setTimeout(renderSoft, 0); return; }
+    if (S.dryRun === true && !S.dryAsk) { S.dryAsk = setTimeout(() => { S.dryAsk = null; dryCheck(); }, 3000); }
+  }
+  async function dryCheck() { if (hasAct('dryrun_state') !== true) return; try { await act('dryrun_state', {}); } catch (e) { /* 讀不到就照舊,不猜 */ } }
+  const dryBar = () => { if (S.dryRun !== true) return ''; const f = typeof fpSay === 'function' ? fpSay : (t) => t, hm = Number.isInteger(S.dryUntil) ? new Date(S.dryUntil * 1000).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''; return `<div class="drybar" role="status"><b>🧪 ${esc(f(S.dryBand || (typeof fpSay === 'function' ? fpSay : (t) => t)('試跑中:不會跳指紋、不會寫入')))}</b><span>只有清理、清空垃圾桶、優化能試跑;其他會寫東西的動作這段時間都不會做${hm ? ' · ' + esc(hm) + ' 自動關' : ''}</span></div>`; };
+  const pvBar = () => wlBar() + dryBar() + pvBar0();
   const pvBar0 = () => {
     if (!inPreview()) return '';
     const nag = pvNag(), bh = S.pvBehind > 0 ? `落後 ${S.pvBehind} 版 · ` : '';
@@ -1388,15 +1454,15 @@
   const applyTheme = (t) => { const v = THEMES.some(([k]) => k === t) ? t : 'gold'; S.theme = v; try { localStorage.setItem(THEME_KEY, v); } catch (e) {} if (typeof document !== 'undefined' && document.documentElement) { if (v === 'gold') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; } };
   try { applyTheme(localStorage.getItem(THEME_KEY) || 'gold'); } catch (e) {}
   const UI_W = {
-    'zh-TW': { brand: '多席工作台', inbox: '📥 待審區', func: '功能', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', tab_skill: 'SKILL', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', themeTip: '選擇畫面配色主題（即時切換、自動記住）' },
-    en: { brand: 'Multi-Seat', inbox: '📥 Inbox', func: 'Features', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', tab_skill: 'SKILL', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', themeTip: 'Pick a color theme (instant switch, saved locally)' },
-    ja: { brand: 'マルチ席', inbox: '📥 受信箱', func: '機能', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', tab_skill: 'SKILL', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', themeTip: '配色テーマを選択（即時反映）' },
-    ko: { brand: '멀티 좌석', inbox: '📥 수신함', func: '기능', tab_host: '호스트', tab_theme: '테마', tab_ext: '플러그인', tab_skill: 'SKILL', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', themeTip: '색상 테마 선택(즉시 적용)' },
+    'zh-TW': { brand: '多席工作台', inbox: '📥 待審區', func: '功能', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', themeTip: '選擇畫面配色主題（即時切換、自動記住）' },
+    en: { brand: 'Multi-Seat', inbox: '📥 Inbox', func: 'Features', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', themeTip: 'Pick a color theme (instant switch, saved locally)' },
+    ja: { brand: 'マルチ席', inbox: '📥 受信箱', func: '機能', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', themeTip: '配色テーマを選択（即時反映）' },
+    ko: { brand: '멀티 좌석', inbox: '📥 수신함', func: '기능', tab_host: '호스트', tab_theme: '테마', tab_ext: '플러그인', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', themeTip: '색상 테마 선택(즉시 적용)' },
   };
   const uiW = (k) => { const T = UI_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || UI_W['zh-TW']; return T[k] || UI_W['zh-TW'][k] || k; };
   const langPref = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { return 'auto'; } };
   const langSel = () => { const p = langPref(); return `<select class="langsel" data-langsel aria-label="語系" title="切換介面語系"><option value="auto"${p === 'auto' ? ' selected' : ''}>🌐 自動</option><option value="zh-TW"${p === 'zh-TW' ? ' selected' : ''}>繁中</option><option value="en"${p === 'en' ? ' selected' : ''}>EN</option><option value="ja"${p === 'ja' ? ' selected' : ''}>日本語</option><option value="ko"${p === 'ko' ? ' selected' : ''}>한국어</option></select>`; };
-  const FUNC_TABS = ['host', 'ext', 'theme', 'skill', 'login'];
+  const FUNC_TABS = ['host', 'ext', 'theme', 'skill', 'gp', 'login'];
   const SUB_TABS = ['on', 'off', 'dl'];
   S.ftab = (() => { try { const v = localStorage.getItem('aib.ws.ftab'); return FUNC_TABS.includes(v) ? v : 'host'; } catch (e) { return 'host'; } })();
   S.extTab = S.extTab || 'on'; S.thTab = S.thTab || 'on'; S.skTab = S.skTab || 'on';
@@ -1405,8 +1471,8 @@
   }
   function funcHtml() {
     const fold = lFold('host');
-    const tabs = `<div class="cats ftabs" role="tablist" aria-label="${esc(uiW('func'))}">${FUNC_TABS.map((k) => `<button type="button" class="ct ${S.ftab === k ? 'on' : ''}" data-ftab="${k}" role="tab" aria-selected="${S.ftab === k}">${esc(uiW('tab_' + k))}</button>`).join('')}</div>`;
-    const body = S.ftab === 'ext' ? extHtml() : S.ftab === 'theme' ? themeHtml() : S.ftab === 'skill' ? skillHtml() : S.ftab === 'login' ? aiLoginHtml() : hostHtml();
+    const tabs = `<div class="cats ftabs" role="tablist" aria-label="${esc(uiW('func'))}">${FUNC_TABS.filter((k) => k !== 'gp' || hasAct('pick_list') === true).map((k) => `<button type="button" class="ct ${S.ftab === k ? 'on' : ''}" data-ftab="${k}" role="tab" aria-selected="${S.ftab === k}">${esc(uiW('tab_' + k))}</button>`).join('')}</div>`;
+    const body = S.ftab === 'ext' ? extHtml() : S.ftab === 'theme' ? themeHtml() : S.ftab === 'skill' ? skillHtml() : S.ftab === 'gp' ? gpHtml() : S.ftab === 'login' ? aiLoginHtml() : hostHtml();
     return `<div class="bh"><b>${esc(uiW('func'))}</b>${lBlkCtrl('host')}</div>${fold ? '' : `${tabs}<div class="fbody">${body}</div>`}`;
   }
   function themeCardRow(t) {
@@ -1483,6 +1549,149 @@
     const msg = K.msg ? `<div class="apin skmsg">${esc(K.msg)}</div>` : '';
     const body = !L ? `<div class="apin">${esc(K.err || '讀取中…')}</div>` : K.state === 'no_folder' && !L.length ? '<div class="apin">這台還沒有技能資料夾,按「+ 新增」寫第一個</div>' : sub === 'dl' ? '<div class="apin">下載技能:下一版開放</div>' : rows.length ? (() => { const g = ivPage('skill', rows, sub); return (ivGet('skill') === 'grid' ? skGrid(g.items) : g.items.map(skRow).join('')) + g.nav; })() : `<div class="apin">${sub === 'on' ? '沒有已啟用的技能' : '沒有未啟用的技能'}</div>`;
     return tabs + head + msg + (L && K.err ? `<div class="apin">${esc(K.err)}</div>` : '') + body;
+  }
+  // ebab8 23:01(DECISION-github-picks r1;IFACE-github-picks-page-fc7f9 r0):GITHUB 分頁。只跟這台 aibd 說話(pick_list / item_rate / item_tag),
+  // 不直接打 picks Worker(驗章放 aibd);欄位缺 = 未知、不猜;每顆鈕看自己的 act;評分 / 分類只存在這台
+  const GP_FEE = { free: '免費', trial: '試用', partly_paid: '部分付費', paid: '付費', unknown: '費用未知' };
+  const GP_ERR = { text_too_long: '標籤最多 32 字、短評最多 280 字', bad_chars: '有看不見的字元或控制字元,拿掉再存', too_many_tags: '我的分類最多 50 個', not_builtin_page: '只有這台 AIB 的內建頁能改評分與分類', not_found: '找不到這一項(清單可能剛換過),重新整理再試', bad_stars: '星數要 1 到 5', rate_limited: 'GitHub 限流,等一下再試', not_github: '只收 GitHub 或 GitLab 的網址', repo_private_or_missing: '這個 repo 是私有的或不存在', already_added: '已經在我的收藏裡' };
+  const GP_SORTS = [['new', '新上架'], ['mine', '我的評分'], ['stars', 'GitHub 星數'], ['fit', '適合我']];
+  const GP_DAY = /^\d{4}-\d{2}-\d{2}$/, GP_SHA = /^[0-9a-f]{40}$/;
+  const gpBadTxt = (t) => /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(String(t || '').replace(/\n/g, ''));
+  const gpWhy = (e) => { const c = e && (e.reason || e.code || (e.body && (e.body.reason || e.body.code))); return GP_ERR[c] || (typeof c === 'string' && /^[a-z_]{1,40}$/.test(c) ? '沒存成功(' + c + ')' : '沒存成功'); };
+  const gpUrl = (u) => (typeof u === 'string' && /^https:\/\/(github\.com|gitlab\.com)\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(u) ? u : '');
+  const gpList = (a) => (Array.isArray(a) ? a : []).filter((c) => c && typeof c === 'object' && typeof c.id === 'string' && typeof c.kind === 'string' && !(c.pick && c.pick.revoked));
+  const gpKey = (c) => c.kind + '/' + c.id;
+  const gpTagName = (TN, k) => { const n = TN && TN[k]; const l = typeof askLang === 'function' ? askLang() : 'zh-TW'; return n && typeof n === 'object' ? String(n[l] || n['zh-TW'] || k) : String(k); };
+  async function gpLoad() {
+    if (hasAct('pick_list') !== true) return;
+    S.gp = Object.assign({}, S.gp, { loading: true });
+    try { const r = await act('pick_list', { lang: typeof askLang === 'function' ? askLang() : 'zh-TW' }); S.gp = Object.assign({}, S.gp, { d: r && typeof r === 'object' ? r : null, err: '', loading: false }); }
+    catch (e) { S.gp = Object.assign({}, S.gp, { err: '讀不到 GITHUB 清單(' + (typeof errText === 'function' ? errText(e) : '錯誤') + ')', loading: false }); }
+    render();
+  }
+  // 存完用回傳的 card 換掉同一張(builtin 或 mine),不整份重讀
+  function gpPut(card) {
+    const d = S.gp && S.gp.d; if (!d || !card || typeof card !== 'object' || typeof card.id !== 'string') return false;
+    let hit = false; for (const k of ['builtin', 'mine']) if (Array.isArray(d[k])) d[k] = d[k].map((c) => (c && gpKey(c) === gpKey(card) ? ((hit = true), card) : c));
+    return hit;
+  }
+  // aibd 回 {done, item, my_rating} / {done, item, my_tags}(c2f0b picks5 夾具);item 要是送出的那一張才套,不然整份重讀
+  function gpApply(r, body) {
+    if (!r || typeof r !== 'object') return false;
+    if (r.card && typeof r.card === 'object') return gpPut(r.card);
+    const key = body.kind + '/' + body.id, c = r.item === key ? gpFind(key) : null; if (!c) return false;
+    if (body.my_tags && Array.isArray(r.my_tags)) { c.my_tags = r.my_tags.filter((t) => typeof t === 'string'); return true; }
+    if (!body.my_tags && 'my_rating' in r) { c.my_rating = r.my_rating && typeof r.my_rating === 'object' ? r.my_rating : null; return true; }
+    return false;
+  }
+  async function gpSave(kind, body) {
+    const G = S.gp; if (!G || G.busy) return;
+    G.busy = true; G.msg = ''; render();
+    try { const r = await act(kind, body); if (!gpApply(r, body)) { const rl = body.kind === 'skill' ? skLoad : body.kind === 'theme' ? thLoad : body.kind === 'plugin' ? plgLoad : gpLoad; await (typeof rl === 'function' ? rl : gpLoad)(); } G.ed = null; G.msg = kind === 'item_rate' ? (body.stars === null ? '評分清掉了' : '評分存好了(只存在這台)') : '分類存好了'; }
+    catch (e) { G.msg = gpWhy(e); G.bad = true; }
+    G.busy = false; render();
+  }
+  function gpRate(c, stars, note) {
+    const n = note == null ? '' : String(note).trim();
+    if (stars !== null && !(Number.isInteger(stars) && stars >= 1 && stars <= 5)) { S.gp.msg = GP_ERR.bad_stars; return false; }
+    if ([...n].length > 280) { S.gp.msg = GP_ERR.text_too_long; return false; }
+    if (gpBadTxt(n)) { S.gp.msg = GP_ERR.bad_chars; return false; }
+    gpSave('item_rate', { kind: c.kind, id: c.id, stars, note: stars === null || !n ? null : n }); return true;
+  }
+  function gpTag(c, text) {
+    const t = [...new Set(String(text || '').split(/[,,、]/).map((x) => x.trim()).filter(Boolean))];
+    if (t.length > 50) { S.gp.msg = GP_ERR.too_many_tags; return false; }
+    if (t.some((x) => [...x].length > 32)) { S.gp.msg = GP_ERR.text_too_long; return false; }
+    if (t.some(gpBadTxt)) { S.gp.msg = GP_ERR.bad_chars; return false; }
+    gpSave('item_tag', { kind: c.kind, id: c.id, my_tags: t }); return true;
+  }
+  const gpStars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+  // 卡片元件(GITHUB 分頁 + 外掛 / SKILL / 佈景詳情共用;ebab8 23:10 Q3):費用等小標籤 + 我的評分 / 分類
+  // full = GITHUB 分頁那種完整一列;三分頁只放費用 / 帳號 / 商用(+ 有值才出的過期 / 舊版 / 星數),不堆一排「未知」
+  function gpChipsHtml(c, full) {
+    const f = c.fee && typeof c.fee === 'object' ? c.fee : {}, li = c.license && typeof c.license === 'object' ? c.license : {};
+    const os = c.compat && Array.isArray(c.compat.os) ? c.compat.os.map((o) => (o === 'mac' ? 'Mac' : o === 'win' ? 'Windows' : '')).filter(Boolean) : [];
+    const chip = (t, cls) => `<span class="gpc${cls ? ' ' + cls : ''}">${esc(t)}</span>`;
+    const chips = [
+      chip(GP_FEE[f.kind] || '費用未知', f.kind === 'free' ? 'ok' : ''),
+      chip(f.needs_account === true ? '要自備帳號或 API Key' : f.needs_account === false ? '不用另外的帳號' : '要不要帳號:未知'),
+      chip((li.commercial === 'yes' ? '可商用' : li.commercial === 'no' ? '不可商用' : '商用:未知') + (typeof li.spdx === 'string' && /^[A-Za-z0-9.+-]{1,40}$/.test(li.spdx) ? '(' + li.spdx + ')' : ''), li.commercial === 'no' ? 'warn' : ''),
+      chip(os.length ? '相容 ' + os.join(' / ') : '相容:未知'),
+      chip(typeof c.updated_at === 'string' && GP_DAY.test(c.updated_at) ? '最後更新 ' + c.updated_at : '最後更新:未知'),
+      c.stale === true ? chip('超過半年沒更新', 'warn') : '',
+      chip(typeof c.commit === 'string' && GP_SHA.test(c.commit) ? '版本 ' + c.commit.slice(0, 8) : '版本:未知', 'mono'),
+      c.installed && typeof c.installed.commit === 'string' && GP_SHA.test(c.installed.commit) && c.installed.commit !== c.commit ? chip('這台裝的是舊版', 'warn') : '',
+      c.gh && Number.isInteger(c.gh.stars) && c.gh.stars >= 0 && typeof c.gh.as_of === 'string' && GP_DAY.test(c.gh.as_of) ? chip(`GitHub ★${c.gh.stars}(${c.gh.as_of})`) : '',
+      c.pick && c.pick.from === 'mine' ? chip('未審', 'warn') : '',
+      c.reads_into_ai === true ? chip('內容會被 AI 讀進去', 'warn') : '',
+    ].filter((x, i) => full || i < 3 || (x && !/:未知/.test(x))).join('');
+    return chips;
+  }
+  function gpMineHtml(c, TN) {
+    const G = S.gp || (S.gp = {}), key = gpKey(c), ed = G.ed === key ? G.edMode : '';
+    const tg = (Array.isArray(c.tags) ? c.tags : []).filter((k) => typeof k === 'string').map((k) => `<span class="gptag">${esc(gpTagName(TN, k))}</span>`).join('') + (Array.isArray(c.my_tags) ? c.my_tags : []).filter((k) => typeof k === 'string').map((k) => `<span class="gptag my">${esc(k)}</span>`).join('');
+    const r = c.my_rating && Number.isInteger(c.my_rating.stars) && c.my_rating.stars >= 1 && c.my_rating.stars <= 5 ? c.my_rating : null;
+    const mine = r ? `<div class="gpmine"><span class="gpst" aria-label="我的評分 ${r.stars} 顆星">${gpStars(r.stars)}</span>${typeof r.note === 'string' && r.note ? `<span class="gpnote">${esc(r.note)}</span>` : ''}</div>` : '';
+    const btns = ed ? '' : `<div class="gpbtns">${hasAct('item_rate') === true ? `<button type="button" class="k" data-gprate="${esc(key)}">${r ? '改我的評分' : '我的評分'}</button>` : ''}${hasAct('item_tag') === true ? `<button type="button" class="k" data-gptagb="${esc(key)}">我的分類</button>` : ''}</div>`;
+    let edh = '';
+    if (ed === 'rate') {
+      const st = Number.isInteger(G.st) ? G.st : 0, note = String(G.f && G.f.note != null ? G.f.note : '');
+      edh = `<div class="gped"><div class="gppick" role="radiogroup" aria-label="星數">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="gps${n <= st ? ' on' : ''}" data-gpstar="${n}" role="radio" aria-checked="${n === st}" aria-label="${n} 顆星">★</button>`).join('')}</div><textarea class="apq" data-gpf="note" rows="3" maxlength="400" placeholder="短評(選填,最多 280 字)">${esc(note)}</textarea><div class="gpfoot"><small class="gpcount" data-gpcount>${[...note].length} / 280</small><small class="gponly">只存在這台,不是別人的評分</small></div><div class="gpbtns"><button type="button" class="go" data-gpsave="rate"${G.busy || !st ? ' disabled' : ''}>${G.busy ? '存檔中…' : '存'}</button>${r ? `<button type="button" class="k" data-gpclear="1"${G.busy ? ' disabled' : ''}>清掉評分</button>` : ''}<button type="button" class="k" data-gpcancel="1">取消</button></div></div>`;
+    } else if (ed === 'tag') {
+      const tv = String(G.f && G.f.tags != null ? G.f.tags : (Array.isArray(c.my_tags) ? c.my_tags.join(', ') : ''));
+      edh = `<div class="gped"><input class="apq" data-gpf="tags" value="${esc(tv)}" placeholder="用逗號分開,例如:工作, 寫作"><small class="gponly">每個最多 32 字、最多 50 個;只存在這台</small><div class="gpbtns"><button type="button" class="go" data-gpsave="tag"${G.busy ? ' disabled' : ''}>${G.busy ? '存檔中…' : '存'}</button><button type="button" class="k" data-gpcancel="1">取消</button></div></div>`;
+    }
+    const msg = G.ed === key && G.msg ? `<div class="${G.bad ? 'aerr' : 'apin'}" role="${G.bad ? 'alert' : 'status'}">${esc(G.msg)}</div>` : '';
+    return `${tg ? `<div class="gptags">${tg}</div>` : ''}${mine}${btns}${edh}${msg}`;
+  }
+  function gpCardHtml(c, TN) {
+    const sh = c.shown && typeof c.shown === 'object' ? c.shown : {}, title = String(sh.title || c.name || c.id), sum = String(sh.summary || ''), u = gpUrl(c.author && c.author.source_url);
+    return `<div class="gpcard"><div class="gph"><b>${esc(title)}</b>${u ? `<a class="gprepo" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(c.id)}</a>` : `<span class="gprepo">${esc(c.id)}</span>`}</div>${sum ? `<div class="gpsum">${esc(sum)}</div>` : ''}<div class="gpchips">${gpChipsHtml(c, true)}</div>${gpMineHtml(c, TN)}</div>`;
+  }
+  // 外掛 / SKILL / 佈景詳情:aibd 有評分欄(my_rating 這鍵在)才出;記下這張卡,存完就地套、套不上就重讀那一頁
+  function gpInHtml(C) {
+    if (!C || !('my_rating' in C) || !['plugin', 'skill', 'theme'].includes(C.kind) || typeof C.id !== 'string' || !C.id) return '';
+    (S.gpReg || (S.gpReg = {}))[gpKey(C)] = C;
+    return `<div class="icb gpin"><b>費用與我的評分</b><div class="gpchips">${gpChipsHtml(C, false)}</div>${gpMineHtml(C, null)}</div>`;
+  }
+  function gpSorted(L, by) {
+    const day = (c) => (c.pick && typeof c.pick.added_at === 'string' ? c.pick.added_at : ''), st = (c) => (c.my_rating && Number.isInteger(c.my_rating.stars) ? c.my_rating.stars : 0), gs = (c) => (c.gh && Number.isInteger(c.gh.stars) ? c.gh.stars : -1);
+    const f = { new: (a, b) => day(b).localeCompare(day(a)), mine: (a, b) => st(b) - st(a), stars: (a, b) => gs(b) - gs(a), fit: (a, b) => (b.installed ? 1 : 0) - (a.installed ? 1 : 0) }[by];
+    return f ? L.slice().sort(f) : L;
+  }
+  function gpHtml() {
+    if (hasAct('pick_list') !== true) return '<div class="apin">GITHUB 推薦:這一版 AIB 還沒有(要新版 AIB)</div>';
+    if (!S.gp) { S.gp = { loading: true }; setTimeout(gpLoad, 0); }
+    const G = S.gp, d = G.d;
+    if (!d) return `<div class="apin">${esc(G.err || '讀取中…')}</div>`;
+    const TN = d.tag_names && typeof d.tag_names === 'object' ? d.tag_names : {}, B = gpList(d.builtin), M = gpList(d.mine), all = B.concat(M);
+    const src = d.source === 'signed' && Number.isInteger(d.seq) ? '線上清單 · 第 ' + d.seq + ' 版' : '隨這版 AIB 出貨的清單' + (typeof d.issued_at === 'string' && GP_DAY.test(d.issued_at) ? ' · ' + d.issued_at : '');
+    const keys = [...new Set(all.flatMap((c) => (Array.isArray(c.tags) ? c.tags : []).filter((k) => typeof k === 'string').map((k) => 't:' + k).concat((Array.isArray(c.my_tags) ? c.my_tags : []).filter((k) => typeof k === 'string').map((k) => 'm:' + k))))];
+    const ft = keys.includes(G.ft) ? G.ft : '';
+    const has = { new: all.some((c) => c.pick && c.pick.added_at), mine: all.some((c) => c.my_rating), stars: all.some((c) => c.gh && Number.isInteger(c.gh.stars)), fit: all.some((c) => c.installed) };
+    const sorts = GP_SORTS.filter(([k]) => has[k]), by = sorts.some(([k]) => k === G.by) ? G.by : '';
+    const pass = (c) => !ft || (ft[0] === 't' ? Array.isArray(c.tags) && c.tags.includes(ft.slice(2)) : Array.isArray(c.my_tags) && c.my_tags.includes(ft.slice(2)));
+    const bar = all.length ? `<div class="gpbar">${keys.length ? `<div class="cats gpfilt" role="group" aria-label="分類"><button type="button" class="ct${ft ? '' : ' on'}" data-gpft="">全部</button>${keys.map((k) => `<button type="button" class="ct${ft === k ? ' on' : ''}" data-gpft="${esc(k)}">${esc(k[0] === 't' ? gpTagName(TN, k.slice(2)) : '我的:' + k.slice(2))}</button>`).join('')}</div>` : ''}${sorts.length ? `<div class="cats gpsort" role="group" aria-label="排序">${sorts.map(([k, w]) => `<button type="button" class="ct${by === k ? ' on' : ''}" data-gpby="${k}">${esc(w)}</button>`).join('')}</div>` : ''}</div>` : '';
+    const sec = (L) => gpSorted(L.filter(pass), by).map((c) => gpCardHtml(c, TN)).join('');
+    const bEmpty = `<div class="gpempty"><div class="gpei" aria-hidden="true">🧭</div><b>精選清單這一版還沒有項目</b><p>之後這裡會放 AIB 審過的 GitHub 專案:每一項綁定一個版本,標好費用、要不要帳號、能不能商用。</p></div>`;
+    const mEmpty = `<div class="gpempty sm"><b>還沒有收藏</b>${hasAct('pick_add') === true ? '' : '<p>這一版還不能從頁面加,下一版開放。</p>'}</div>`;
+    const bs = sec(B), ms = sec(M);
+    return `<div class="gpwrap"><div class="gptop"><b>GITHUB</b><small class="gpsrc">${esc(src)}</small></div>${G.err ? `<div class="aerr">${esc(G.err)}</div>` : ''}${bar}<div class="gpsec"><div class="gpst2">內建精選</div>${B.length ? bs || '<div class="apin">這個分類沒有項目</div>' : bEmpty}</div><div class="gpsec"><div class="gpst2">我的收藏</div>${M.length ? ms || '<div class="apin">這個分類沒有項目</div>' : mEmpty}</div></div>`;
+  }
+  // 點擊:開評分 / 分類、選星、存、清掉、取消、篩選、排序
+  function gpFind(key) { const d = S.gp && S.gp.d, hit = d ? gpList(d.builtin).concat(gpList(d.mine)).find((c) => gpKey(c) === key) : null; return hit || (S.gpReg && S.gpReg[key]) || null; }
+  function gpClick(x) {
+    const G = S.gp || (S.gp = {});
+    const r = x.closest('[data-gprate]'), t = x.closest('[data-gptagb]');
+    if (r || t) { const c = gpFind((r || t).dataset[r ? 'gprate' : 'gptagb']); if (!c) return true; G.ed = gpKey(c); G.edMode = r ? 'rate' : 'tag'; G.msg = ''; G.bad = false; G.st = c.my_rating && Number.isInteger(c.my_rating.stars) ? c.my_rating.stars : 0; G.f = { note: c.my_rating && typeof c.my_rating.note === 'string' ? c.my_rating.note : '', tags: Array.isArray(c.my_tags) ? c.my_tags.join(', ') : '' }; render(); return true; }
+    const s = x.closest('[data-gpstar]'); if (s) { G.st = Number(s.dataset.gpstar); render(); return true; }
+    if (x.closest('[data-gpcancel]')) { G.ed = null; G.msg = ''; render(); return true; }
+    const c = G.ed ? gpFind(G.ed) : null;
+    if (x.closest('[data-gpclear]')) { if (c) { G.bad = false; gpRate(c, null, null); render(); } return true; }
+    const sv = x.closest('[data-gpsave]'); if (sv) { if (c) { G.bad = true; const ok2 = sv.dataset.gpsave === 'rate' ? gpRate(c, G.st, G.f && G.f.note) : gpTag(c, G.f && G.f.tags); if (ok2) G.bad = false; render(); } return true; }
+    const f = x.closest('[data-gpft]'); if (f) { G.ft = f.dataset.gpft; render(); return true; }
+    const b = x.closest('[data-gpby]'); if (b) { G.by = G.by === b.dataset.gpby ? '' : b.dataset.gpby; render(); return true; }
+    return false;
   }
   // ebab8 11:52(c):沒有開關鈕的卡寫狀態,不空著 —— 本機副本 / 只在來源倉 / 這版 AIB 不能開關
   const skState = (x) => { const local = x.kind !== 'linked' && x.kind !== 'source_only'; return x.kind === 'local' ? '只有本機副本' : local ? '這頁不動它' : skOn(x) ? '啟用中' : '關閉'; };
@@ -1700,7 +1909,7 @@
     const me = [r('來源', esc(where)), r('檔案', n(M.files) !== null ? esc(n(M.files) + ' 個' + (n(M.scripts) ? '(含腳本 ' + n(M.scripts) + ' 個,AIB 不執行)' : '')) : ''), r('內容雜湊前 8', esc(icStr(M.tree8))),
       M.local_changed === true ? r('本機改過', '跟讀入時不一樣;更新前會先問你要留哪一份') : '', wants.length ? r('要求的權限', esc('AIB 不收要求權限的技能(' + wants.join('、') + ')')) : '', // 3e53b r6:Claude 直接讀 SKILL.md,留著就會給 ⇒ 整份拒收,不是「沒給」
       n(M.invisible) ? r('隱形字元', esc(n(M.invisible) + ' 個(看內容時會標出來)')) : '', icStr(M.folder_suffix) ? r('資料夾', esc('跟別的同名,存成尾碼 ' + icStr(M.folder_suffix))) : '', icRefused(C) ? r('不能啟用', esc(icRefused(C))) : '', r('自帶圖示', icSvgRow(C))].join('');
-    return `<div class="icard"><div class="icb"><b>作者寫的</b>${au || '<div class="pdr"><span class="pdv">作者沒寫</span></div>'}</div><div class="icb"><b>AIB 量到的</b>${me || '<div class="pdr"><span class="pdv">—</span></div>'}</div></div>`;
+    return `<div class="icard"><div class="icb"><b>作者寫的</b>${au || '<div class="pdr"><span class="pdv">作者沒寫</span></div>'}</div><div class="icb"><b>AIB 量到的</b>${me || '<div class="pdr"><span class="pdv">—</span></div>'}</div>${typeof gpInHtml === 'function' ? gpInHtml(C) : ''}</div>`;
   }
   // Andy 11-28 08:4x「每一個skill 要有版本與版本的日期時間、可以編輯、更新、回退、刪除(每一個skill最多10版)」(DECISION-itemcard-council r1 §八)
   // 版本清單:版本號 · 台北時間到分 · 來源 · 改動行數;看內容 / 跟現用版比對 / 回退 / 刪除(現用版不能刪);回退 / 刪除走本人驗證;超過 10 版最舊那版會刪掉,先講
@@ -1924,10 +2133,10 @@
     const A = S.ar || (S.ar = { ord: {}, msg: {}, del: '' });
     if (A.loading || (!force && A.at && Date.now() - A.at < 60000)) return;
     A.loading = true;
-    try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts)) : [] }; A.err = ''; }
+    try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts)) : [], seat_orders: r && r.seat_orders && typeof r.seat_orders === 'object' && !Array.isArray(r.seat_orders) ? r.seat_orders : {} }; A.err = ''; }
     catch (e) { A.err = arErr(e); }
     A.loading = false; A.at = Date.now();
-    if (S.ftab === 'login') render();
+    if (S.ftab === 'login' || S.add || (S.pt && S.pt.seat)) render(); // 開席視窗的帳號區(soHtml)與已開席的帳號順序(soSeatHtml)也讀這份
   }
   function arAccts(pv) {
     const P = S.ar && S.ar.d ? S.ar.d.providers.find((p) => p.provider === pv) : null, L = P ? P.accounts.filter((a) => a && typeof a.id === 'string') : [];
@@ -2182,7 +2391,7 @@
     }
     const m = {
       sys: `<div class="thh"><b>本機狀態</b>${fBlkCtrl('sys')}</div>${h}`,
-      th: testHostHtml(),
+      th: (typeof srvHtml === 'function' ? srvHtml() : '') + testHostHtml(),
     };
     return fOrder().filter((id) => m[id]).map((id) => {
       let b = m[id]; if (!b) return '';
@@ -2344,7 +2553,8 @@
     red_receipt: '收據是紅的，留著查', verdict_unreadable: '讀不到收據結果，當紅留著', seat_open: '席位還開著', recent: '剛用過', kept_by_owner: '你說要保留', changed: '掃描後有變動', other_volume: '在別的磁碟', unknown_state: '狀態不明', app_running: '擁有它的 App 還在跑',
   };
   const plgOn = (id) => !!(S.plg && S.plg.r && Array.isArray(S.plg.r.plugins) && S.plg.r.plugins.some((p) => p && p.name === id && p.on === true && (p.runs === 'ok' || p.runs === 'builtin')));
-  const OPT_ERR = { scan_running: '另一個掃描還在跑,等它跑完再開一次', too_many_red: '紅色刪除一次最多 5 項，請分批送', mixed_levels: '紅色刪除不能跟其他級混在一起送', plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對', trash_changed: '垃圾桶內容變了,請重新確認' };
+  const DRY_MSG = '試跑:沒有寫入,這一頁的清單照舊;會做什麼列在下方的驗證卡上';
+  const OPT_ERR = { dry_run_unsupported: '試跑中,這個動作不會做', already_lowered: '已經降過優先級', scan_running: '另一個掃描還在跑,等它跑完再開一次', too_many_red: '紅色刪除一次最多 5 項，請分批送', mixed_levels: '紅色刪除不能跟其他級混在一起送', plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對', trash_changed: '垃圾桶內容變了,請重新確認' };
   const optSize = (b) => { const n = Number(b) || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
   const optErr = (e) => { const rs = e && ((e.body && e.body.reason) || e.reason || e.code); return OPT_ERR[rs] || errText(e); };
   // ebab8 19:38 Andy:掃描太久沒回饋 ⇒ 掃描中每 500 ms 讀唯讀 act clean_scan_progress(6770f IFACE-diskclean-progress r1,aibd dc0a8b8328);
@@ -2428,6 +2638,7 @@
       const res = await fingerAct(type, body, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
       if (S.opt !== O) return;
       O.busy = false;
+      if (res && res.dry_run === true) { O.msg = DRY_MSG; render(); return; } // 試跑:畫面不動、不重讀主機
       if (O.kind === 'clean') {
         const mv = Array.isArray(res && res.moved) ? res.moved : [], mvIds = new Set(mv.map((m) => String(m.id || '')));
         const sk = Array.isArray(res && res.skipped) ? res.skipped : [];
@@ -2452,6 +2663,7 @@
       const res = await fingerAct('clean_empty', {}, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
       if (S.opt !== O) return;
       O.busy = false;
+      if (res && res.dry_run === true) { O.msg = DRY_MSG; render(); return; }
       const freed = Number(res && res.freed_bytes) || 0, n = Number(res && res.items) || 0;
       O.trash = { items: 0, bytes: 0, purge_days: 7 };
       O.msg = `已立刻清空垃圾桶 ${n} 項（釋放 ${optSize(freed)}）`;
@@ -2912,10 +3124,8 @@
   const thErr = (c) => (typeof fpSay === 'function' ? fpSay : (t) => t)(((TH_ERR_L[thL()] || {})[c]) || TH_ERR[c] || '');
   // ebab8 14:00 B5(真 AIB 實看):客戶走指引「加一台主機」時,這一行用客戶字;開發用說明留在鈕的提示
   const TH_G = { 'zh-TW': { title: '主機', open: '加一台主機' }, en: { title: 'Hosts', open: 'Add a host' }, ja: { title: 'ホスト', open: 'ホストを追加' }, ko: { title: '호스트', open: '호스트 추가' } };
-  const thGuide = () => { try { const G = S.guide, c = G && !gSkipped() && guideCur(G); return !!(c && c.proj === 'hosts' && c.step && c.step.id === 'host_add'); } catch (e) { return false; } };
-  const thClosed = (none, open) => { const g = thGuide() && (TH_G[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TH_G['zh-TW']);
-    return g ? `<div class="thh"><b>${esc(g.title)}</b><button type="button" class="k" data-thopen="1" title="${esc(none)}">${esc(g.open)}</button></div>`
-      : `<div class="thh"><b>${esc(thX().title)}</b><span class="hv">${esc(none)}</span><button type="button" class="k" data-thopen="1">${esc(open)}</button></div>`; };
+  // ebab8 22:1x:指引「加一台主機」改帶到「登記一台伺服器」(srvHtml);測試機這一行一律是開發用的字,不再借「主機 / 加一台主機」
+  const thClosed = (none, open) => `<div class="thh"><b>${esc(thX().title)}</b><span class="hv">${esc(none)}</span><button type="button" class="k" data-thopen="1">${esc(open)}</button></div>`;
   const thW = () => TH_L[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TH_L['zh-TW'];
   function testHostHtml() {
     if (hasAct('test_host_list') !== true || (typeof thDev === 'function' && !thDev())) return '';
@@ -3178,7 +3388,7 @@
   // 519d0 11-21 06:45 第 1 點:開席沒指定模型 ⇒ aibd 帶這個品牌的預設模型(version.default_models);第 2 點:額度用完的席換模型接著做
   const MODEL_RE = /^~?[0-9A-Za-z][0-9A-Za-z._:\/-]{0,63}$/;
   const dfltModel = (id) => { const m = S.version && S.version.default_models; const v = m && typeof m === "object" ? m[String(id || "").toLowerCase()] : ""; return typeof v === "string" ? v : ""; };
-  const MODEL_ERR = { default_model_shape: "模型名稱只能是英文、數字和 . _ : / -(最多 64 字)", seat_model_shape: "模型名稱只能是英文、數字和 . _ : / -(最多 64 字)", default_model_provider: "這個品牌不能設預設模型", default_model_built_in_page_only: "用戶資料夾有自己的頁時不能改預設模型", seat_model_built_in_page_only: "用戶資料夾有自己的頁時不能換模型", seat_busy: "這一席正在做事,等這一輪做完再換", stop_unconfirmed: "模型換好了,但舊的那段沒確定停掉;等它停了按「重開」", seat_not_found: "找不到這一席", seat_archived: "這一席已封存", seat_running: "這一席正在重開" };
+  const MODEL_ERR = { default_model_not_listed: "這個模型現在不在這家的清單裡,重開視窗讀新清單再選", default_model_shape: "模型名稱只能是英文、數字和 . _ : / -(最多 64 字)", seat_model_shape: "模型名稱只能是英文、數字和 . _ : / -(最多 64 字)", default_model_provider: "這個品牌不能設預設模型", default_model_built_in_page_only: "用戶資料夾有自己的頁時不能改預設模型", seat_model_built_in_page_only: "用戶資料夾有自己的頁時不能換模型", seat_busy: "這一席正在做事,等這一輪做完再換", stop_unconfirmed: "模型換好了,但舊的那段沒確定停掉;等它停了按「重開」", seat_not_found: "找不到這一席", seat_archived: "這一席已封存", seat_running: "這一席正在重開" };
   // Andy 21:12「預設的模型,也應該是下拉式的指定,而不是用輸入的」(ebab8 21:12):[改] 出下拉,選項 = 這家的模型清單(跟上面同一份)+ 不指定;選了就存;沒清單不出 [改]、不退回自由輸入
   function modelLine(A, pv) {
     if (hasAct("default_model_set") !== true) return "";
@@ -4016,8 +4226,9 @@
     const L = dqItems(), n = L.length, prog = dqProgress();
     // 519d0 06:45 第 3 點(0eed7 VERIFY-pv6 L):頂端件數與右欄「待人決策」讀同一份數(evCount(1));
     // 這裡列的是 andy: 卡,右欄另有的(席開的卡、要指紋的建議…)寫一行帶過去
-    const all = Math.max(n, evCount(1, evByCls())), rest = all - n;
-    if (!all && !S.dqDone.length && !prog && !present().length) return '';
+    const rd = typeof rdCardHtml === 'function' ? rdCardHtml() : ''; // ebab8 22:48:補登卡也算一件,徽章數字要算進去
+    const all = Math.max(n, evCount(1, evByCls())) + (rd ? 1 : 0), rest = all - n - (rd ? 1 : 0);
+    if (!all && !S.dqDone.length && !prog && !present().length && !rd) return '';
     const open = S.dqOpen === true;
     const act = L.filter((x) => x.tag === '決定' || x.tag === '出手').length;
     const P = present(); let busyN = 0, idleN = 0;
@@ -4027,8 +4238,8 @@
     const more = n > DQ_SHOW ? `<button type="button" class="more" data-dqmore="1">${S.dqMore ? '收回' : '還有 ' + (n - DQ_SHOW) + ' 則'} ${typeof chvSpan === 'function' ? chvSpan(!!S.dqMore) : ''}</button>` : '';
     const done = S.dqDone.length ? `<button type="button" class="more past" data-dqdone="1">已答 ${S.dqDone.length} 則 ${typeof chvSpan === 'function' ? chvSpan(!!S.dqDoneOpen) : ''}</button>${S.dqDoneOpen ? `<div class="dqdl">${S.dqDone.map((y) => `<div class="dqd"><span class="et" title="${esc(y.text)}">${esc(y.text)}</span><span class="dqda">→ ${esc(y.answer)}</span><span class="ew">${esc(ago(y.at))}</span></div>`).join('')}</div>` : ''}` : '';
     const restRow = rest > 0 ? `<button type="button" class="more" data-evtab="1">另有 ${rest} 則在下方「待人決策」</button>` : '';
-    const body = open ? (n ? shown.map(dqRow).join('') + more : rest ? '' : '<div class="empty">現在沒有等你決定的</div>') + restRow + done : '';
-    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1" data-evblk="dq">${open ? top3(L) : ''}<div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${typeof chvSpan === 'function' ? chvSpan(open) : ''}</span></button>${evBlkCtrl('dq', true)}</div>${open ? prog + body : ''}</div>`;
+    const body = open ? (n ? shown.map(dqRow).join('') + more : rest || rd ? '' : '<div class="empty">現在沒有等你決定的</div>') + restRow + done : '';
+    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1" data-evblk="dq">${open ? top3(L) : ''}<div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${typeof chvSpan === 'function' ? chvSpan(open) : ''}</span></button>${evBlkCtrl('dq', true)}</div>${rd}${open ? prog + body : ''}</div>`;
   }
 
   // ---------- 中:標題與七站 ----------
@@ -7054,7 +7265,9 @@
     seat_tick_pause: () => ['恢復自動送字', [['範圍', '全部夥伴的定時送字', true]]],
     // S2(fc7f9):加主機;開 host 席那張在 seat_open 多一行主機
     // 3e53b DESIGN-hostmode 13.3 / 13.6 / 13.7:{from: trusted, name} = 把這台的測試機交給夥伴管(只收 hosts 名)
-    managed_host_add: (b) => b.from === 'trusted' ? ['把測試機「' + b.name + '」交給夥伴管', [['來源', '這台的測試機清單'], ['之後', '可以指派給連主機的夥伴;代連 = 交出 shell'], ['收據', TH_EVID, true], ['指紋', '機器與金鑰指紋以系統視窗為準']]] : ['加一台可管的主機「' + b.name + '」', [['位址', String(b.addr) + ':' + b.port], ['使用者', b.user], ['金鑰檔', b.key_path], ['指紋', '機器與金鑰指紋以系統視窗為準'], ['之後', '可以指派給連主機的夥伴;代連 = 交出 shell', true]]],
+    managed_host_add: (b) => b.from === 'trusted' ? ['把測試機「' + b.name + '」交給夥伴管', [['來源', '這台的測試機清單'], ['之後', '可以指派給連主機的夥伴;代連 = 交出 shell'], ['收據', TH_EVID, true], ['指紋', '機器與金鑰指紋以系統視窗為準']]] : ['登記一台伺服器「' + b.name + '」(只檢查連線)', [['位址', String(b.hostname) + ':' + b.port], ['使用者', b.user], ['主機金鑰', b.hostkey ? '你貼的那把(系統視窗列它完整的 SHA256 值,請跟主機商後台對)' : '用你這台電腦認得的那把'], ['指紋', '機器與金鑰指紋以系統視窗為準'], ['做什麼', '只登記給檢查連線用;AI 不能跑指令、不能交給夥伴', true]]],
+    // 6770f IFACE-site-first r0 §二:把開站收據的容器登記成可交管的測試容器(頁面只送站碼;窗裡的容器 / 金鑰以系統視窗為準)
+    site_first_register: (b) => ['把測試站 ' + b.code + ' 的容器登記成可以交給夥伴管的機器(不是宿主)', [['站碼', b.code], ['之後', '可以指派給管理主機的夥伴'], ['主機金鑰', '系統視窗列出完整 SHA256 值,請跟開站簽核單印出的那個對過再按', true]]],
     // S4(fc7f9):人格 / 大腦 / 角色的改與封存(act 名照 RG_ACTS,08de5 §1 定了再對)
     persona_set: (b) => { const u = b.persona_uid || b.uid, o = S.rg && S.rg.uid === u && S.rg.orig, pn = ((personas().find(([x]) => x === u) || [])[1]) || ''; const L = (t) => Array.from(String(t || '')).length, ch = o ? [['name', '名稱'], ...RG_CARD].filter(([k]) => b[k] !== undefined && String(b[k]) !== String(o[k] || '')).map(([k, n]) => k === 'name' ? n : n + '(原 ' + L(o[k]) + ' 字 → ' + L(b[k]) + ' 字)').join('、') : ''; return ['修改人格「' + (b.name || pn || u) + '」', [['人格', pn && pn !== b.name ? pn + '(' + u + ')' : u, true], ['改了', o ? ch || '沒有改動' : ''], ['新名稱', b.name], ['說明', b.what]]]; },
     persona_archive: (b) => ['封存人格', [['人格', b.uid, true], ['之後', '不再出現在清單,編號保留、可以還原']]],
@@ -7070,7 +7283,7 @@
     perm_template_set: (b) => { const o = ptOf(b.tpl_uid), w = o ? ptItems(o.items) : {}; return ['改權限模板「' + b.name + '」', [['底', FP_MODE[b.base] || b.base], ['開的項目', ptWords(b.items) || '什麼都不開'], ['這次多開', PT_ITEMS.filter(([k]) => b.items && b.items[k] && !w[k]).map(([, nm]) => nm).join('、') + (o && o.base !== b.base ? (PT_ITEMS.some(([k]) => b.items && b.items[k] && !w[k]) ? '、' : '') + '底 ' + (FP_MODE[o.base] || o.base) + ' → ' + (FP_MODE[b.base] || b.base) : ''), true], ['已開的夥伴', '不會跟著變,要重新套用']]]; },
     perm_template_apply: (b) => { const o = ptOf(b.tpl_uid); return [fpAt(b.seat_id) + ' 套用權限模板「' + (o ? o.name : b.tpl_uid) + '」', [['對象', fpAt(b.seat_id)], ['底', o ? FP_MODE[o.base] || o.base : ''], ['開的項目', o ? ptWords(ptItems(o.items)) : '(AIB 會列)', true], ['生效', '重開這一位之後']]]; },
     perf_apply: (b) => { const its = Array.isArray(b.items) ? b.items : [], cols = its.filter((x) => x && x.kind === 'collect'), lows = its.filter((x) => x && x.kind !== 'collect'); const actStr = [lows.length ? '降優先級 ' + lows.length + ' 個 AIB 行程' : '', cols.length ? '收起閒置席 ' + cols.map((x) => '@' + String(x.seat || '')).join('、') : ''].filter(Boolean).join('；'); return ['執行效能與溫度優化', [['動作', actStr || '優化處理', true], ['範圍', '只限 AIB 自己的行程或閒置席']]]; },
-    clean_apply: (b) => { const ids = new Set(Array.isArray(b.ids) ? b.ids.map(String) : []), O = typeof S !== 'undefined' && S.opt && S.opt.kind === 'clean' ? S.opt : null, sel = O ? (O.items || []).filter((it) => ids.has(String(it.id))) : [], tot = sel.reduce((a, it) => a + (Number(it.bytes) || 0), 0), paths = sel.slice(0, 3).map((it) => String(it.path || '')).join('、') + (sel.length > 3 ? '…(共 ' + sel.length + ' 條)' : ''); return ['搬移清理項目進垃圾桶', [['條數與大小', String(ids.size) + ' 條 · ' + (typeof optSize === 'function' ? optSize(tot) : tot + ' B'), true], ['前幾條路徑', paths || '(依掃描項目編號)', true], ['注意', '7 天後才空出、可救回', true]]]; },
+    clean_apply: (b) => { const ids = new Set(Array.isArray(b.ids) ? b.ids.map(String) : []), O = typeof S !== 'undefined' && S.opt && S.opt.kind === 'clean' ? S.opt : null, sel = O ? (O.items || []).filter((it) => ids.has(String(it.id))) : [], tot = sel.reduce((a, it) => a + (Number(it.bytes) || 0), 0), paths = sel.slice(0, 3).map((it) => String(it.path || '')).join('、') + (sel.length > 3 ? '…(共 ' + sel.length + ' 條)' : ''); return ['搬移清理項目進垃圾桶', [['條數與大小', String(ids.size) + ' 條 · ' + (!sel.length ? '大小未知(這頁沒有掃描清單)' : typeof optSize === 'function' ? optSize(tot) : tot + ' B'), true], ['前幾條路徑', paths || '(依掃描項目編號)', true], ['注意', '7 天後才空出、可救回', true]]]; },
     clean_empty: () => { const T = typeof S !== 'undefined' && S.opt && S.opt.trash ? S.opt.trash : null; return ['立刻清空 AIB 垃圾桶', [['範圍', T ? String(T.items || 0) + ' 項 · ' + (typeof optSize === 'function' ? optSize(T.bytes || 0) : '') : '垃圾桶全部項目', true], ['警告', '永久清除、不能救回', true]]]; },
   };
   { const f0 = FP_WHAT.skill_save; FP_WHAT.skill_save = (b, first) => { const r = f0(b, first), P = (typeof S !== 'undefined' && S.skPend) || {}; if (Number(P.drop) > 0) r[1].push(['', '已有 10 版:存了之後最舊的 v' + Number(P.drop) + ' 會刪掉,不能救回']); r[1].push(['', '說明(description)所有席每次對話開頭都會讀到']); return r; }; } // 3e53b r2 // Andy 11-28 08:4x 最多 10 版
@@ -7099,18 +7312,28 @@
     if (!o.code && first && first.ticket) { o.codeWait = true; o.codeDone = fpPairCode(first.ticket).catch(() => '').then((c) => { o.code = FP_CODE_RE.test(c) ? c : ''; o.codeWait = false; if (FPC.cur === o) fpcPaint(); }); }
     fpcPaint(); return o;
   }
-  function fpcDone(o, ok, why) {
+  function fpcDone(o, ok, why, would) {
     if (!o || FPC.cur !== o) return;
-    o.st = ok ? 'ok' : 'no'; o.why = why || ''; fpcPaint();
-    clearTimeout(FPC.hide); FPC.hide = setTimeout(() => { if (FPC.cur === o) { FPC.cur = null; fpcPaint(); } }, ok ? 4000 : 12000);
+    o.st = ok ? 'ok' : 'no'; o.why = why || ''; o.would = would || null; fpcPaint();
+    clearTimeout(FPC.hide); if (!(ok && o.would)) FPC.hide = setTimeout(() => { if (FPC.cur === o) { FPC.cur = null; fpcPaint(); } }, ok ? 4000 : 12000); // 試跑結果卡留著,按「好」才收
+  }
+  // 試跑結果:would 照 aibd 計畫函式回的分段列;每段最多 10 列;名稱 / 理由全過 esc,理由碼只收 [a-z_] 並翻白話
+  const DRY_SEC = [['move', '會搬進垃圾桶'], ['purge', '會順手清掉(滿 7 天的舊項目)'], ['delete', '會永久清掉'], ['lower', '會降優先級'], ['skip', '會略過']];
+  const DRY_WHY = { already_lowered: '已經降過', not_running: '已經沒在跑', not_ours: '不是 AIB 的行程', in_use: '正在使用', pinned: '釘住的版本', current: '現在用的版本', changed: '掃描後改過', link: '是捷徑' };
+  function dryWouldHtml(w) {
+    if (!w || typeof w !== 'object') return '';
+    const parts = DRY_SEC.map(([k, lbl]) => { const a = Array.isArray(w[k]) ? w[k].filter((x) => x && typeof x === 'object') : []; if (!a.length) return '';
+      const li = a.slice(0, 10).map((x) => { const nm = String(x.path || x.item || (x.seat ? '@' + x.seat : '') || x.id || ''), rc = x.reason || x.why, ex = typeof rc === 'string' && /^[a-z_]{1,40}$/.test(rc) ? '(' + (DRY_WHY[rc] || rc) + ')' : Number.isFinite(x.bytes) ? '(' + optSize(x.bytes) + ')' : ''; return `<li>${esc(nm + ex)}</li>`; }).join('');
+      return `<div class="fpdry"><b>${lbl} ${a.length} 項</b><ul>${li}${a.length > 10 ? `<li>還有 ${a.length - 10} 項沒列出</li>` : ''}</ul></div>`; }).join('');
+    return parts || '<div class="fpdry"><b>這一次不會動到任何東西</b></div>';
   }
   function fpcHtml(o) {
     const left = Math.max(0, Math.ceil((o.until - Date.now()) / 1000));
-    const head = o.st === 'ok' ? '✓ 已驗證:' : o.st === 'no' ? '沒有執行:' : '等你驗證:';
-    const icon = o.st === 'ok' ? '✓' : o.st === 'no' ? '✕' : '👆';
+    const head = o.st === 'ok' ? (o.would ? '🧪 試跑:' : '✓ 已驗證:') : o.st === 'no' ? '沒有執行:' : '等你驗證:';
+    const icon = o.st === 'ok' ? (o.would ? '🧪' : '✓') : o.st === 'no' ? '✕' : '👆';
     const off = o.st ? 0 : FP_C * (1 - left / o.total);
     const rows = o.lines.filter((x) => x[1]).map(([k, v, up]) => `<span class="k">${esc(k)}</span><span${up ? ' class="up"' : ''}>${esc(v)}</span>`).join('');
-    const foot = o.st === 'ok' ? `<div class="fph">已執行。${o.why ? esc(o.why) : ''}</div>`
+    const foot = o.st === 'ok' ? (o.would ? `<div class="fph"><b>試跑:沒有寫入。</b>真的做會是下面這份清單(同一份計畫)。${o.why ? esc(o.why) : ''}</div>${dryWouldHtml(o.would)}<div class="fpa"><button type="button" class="k" data-fpcok="1">好</button></div>` : `<div class="fph">已執行。${o.why ? esc(o.why) : ''}</div>`)
       : o.st === 'no' ? `<div class="fph">${esc(o.why || '取消或逾時')} = 不執行,什麼都沒改。要做再按一次。</div><div class="fpa"><button type="button" class="k" data-fpcok="1">好</button></div>`
       : `<div class="fph">${(typeof fpWin === 'function' && fpWin()) ? '請在這台電腦跳出的 <b>Windows Hello</b> 視窗確認(輸入 PIN 就可以)。' : '請在這台電腦跳出的<b>系統視窗</b>按指紋;沒有指紋就輸入電腦登入密碼。'}視窗可能在其他視窗後面。</div><div class="fpcode">對照碼 <b data-fpcode>${o.code ? esc(o.code) : o.codeWait ? '…' : '算不出來'}</b></div><div class="fph dim">${o.code || o.codeWait ? '系統視窗上的<b>對照碼</b>跟這張卡一樣才按;動作、對象以系統視窗為準。對照碼不一樣就按取消。' : '這台算不出對照碼:動作、對象以系統視窗為準,看不懂就按取消。'}</div><div class="fpa"><button type="button" class="k" data-fpcx="1">取消這次</button></div>`;
     return `<div class="fpc ${o.st} ${!o.st && left <= 30 ? 'late' : ''} ${!o.st && left <= 10 ? 'urg' : ''}" role="status" aria-live="polite"><div class="fpl"><svg viewBox="0 0 56 56" class="ring" aria-hidden="true"><circle cx="28" cy="28" r="25" class="bg"/><circle cx="28" cy="28" r="25" class="fg" data-sty="stroke-dashoffset:${off.toFixed(1)}"/></svg><span class="fpi">${icon}</span>${o.st ? '' : `<span class="sec">還有 ${left} 秒</span>`}</div><div class="fpm"><b>${head}${esc(o.what)}</b>${rows ? `<div class="fpt">${rows}</div>` : ''}${foot}</div></div>`;
@@ -7137,7 +7360,7 @@
     const sec = box.querySelector('.sec'), fg = box.querySelector('.ring .fg');
     if (box.dataset.k === k && sec && fg) { sec.textContent = '還有 ' + left + ' 秒'; fg.style.strokeDashoffset = (FP_C * (1 - left / o.total)).toFixed(1); return; }
     box.dataset.k = k; box.innerHTML = fpcHtml(o);
-    const wEl = box.querySelector('.fpm > b'); if (wEl) wEl.textContent = (o.st === 'ok' ? '✓ 已驗證:' : o.st === 'no' ? '沒有執行:' : '等你驗證:') + String(o.what || '');
+    const wEl = box.querySelector('.fpm > b'); if (wEl) wEl.textContent = (o.st === 'ok' ? (o.would ? '🧪 試跑:' : '✓ 已驗證:') : o.st === 'no' ? '沒有執行:' : '等你驗證:') + String(o.what || '');
   }
   // AP26 W-7(c2f0b PAGE-WORDS-ap26-c2f0b-1125 r0 §2;ebab8 16:14,Andy:Windows 與沒有生物辨識的方案先上):aibd 回的碼 → 頁面那一句。
   // 頁面只照碼選字,不顯示請求或回應裡帶的任何字(唯一例外:解鎖時間只收 HH:MM:SS 形狀)。碼不存在就不會出現。
@@ -7265,15 +7488,22 @@
   }
   const FP_NO = { finger_cancel: '你按了取消這次', finger_denied: '系統視窗按了拒絕', finger_expired: '時間到了', finger_timeout: '時間到了', owner_check_unavailable: '這台現在叫不出驗證視窗' };
   async function fingerAct(type, body, wait, extra, extra2) {
+    if (S.dryRun === true && !DRY_ACTS.includes(type)) throw Object.assign(new Error('dry_run_unsupported'), { code: 'not_implemented', reason: 'dry_run_unsupported', body: { reason: 'dry_run_unsupported', dry_run: true } }); // 試跑中這個動作不送(aibd 也會回 501)
     let r = await act(type, body);
     if (!(r && r.__status === 202 && r.ticket)) return r;
     const first = r, more = extra ? extra(first) : {};
+    // 試跑:202 帶 dry_run ⇒ 不跳窗、不輪詢,直接帶單號重送一次拿 would(這張單號永遠不能執行)
+    if (first.dry_run === true) {
+      const card = fpcOpen(type, body, first, Date.now() + 12000), out = await act(type, Object.assign({}, body, more, { ticket: String(first.ticket) }));
+      if (!(out && out.dry_run === true)) { fpcDone(card, false, '試跑剛好結束,這次沒有執行,請再按一次'); return out; } // 3e53b N1:重送回來沒帶 dry_run ⇒ 不猜計畫
+      fpcDone(card, true, '', out.would && typeof out.would === 'object' ? out.would : {}); return out;
+    }
     // 519d0 19:2x:等到 aibd 單號實際到期(expires_at);沒給到期就等 10 分(原本寫死 2 分,轉信慢的窗會先過期)
     const exp = Date.parse(String(r.expires_at || '')), ticket = String(r.ticket), until = Number.isFinite(exp) && exp > Date.now() ? Math.min(exp, Date.now() + 900000) : Date.now() + 600000; // 最多等 15 分(5d33a N2)
     // 7b81e IFACE-owner-touch r0(1a93b 11-20):每 1 秒問一次、到單號到期為止;每一輪把剩幾秒交給畫面倒數;unavailable 直接停
     const left = () => Math.max(0, Math.ceil((until - Date.now()) / 1000));
     const card = fpcOpen(type, body, first, until);
-    try { const out = await fingerWait(); fpcDone(card, true); return out; }
+    try { const out = await fingerWait(); const dr = !!(out && out.dry_run === true); fpcDone(card, true, '', dr ? (out.would && typeof out.would === 'object' ? out.would : {}) : null); return out; } // 指紋等到一半切成試跑:照試跑結果寫,不寫已執行
     catch (e) { if (e && e.body && e.body.done === true) { const half = Object.assign({}, e.body, { __status: e.status, __partial: true }); fpcDone(card, true, typeof extra2 === 'function' ? extra2(half) : ''); return half; } // ebab8 10:27(Andy 截圖):409 但 done:true = 已經做了、只是後半沒開始 ⇒ 不准寫「什麼都沒改」
       const rs = e && (e.reason || e.code || (e.body && e.body.reason)); fpcDone(card, false, (e && e.pageMsg) || FP_NO[rs] || (rs === 'owner_check_not_approved' ? '沒按到' : '沒有完成')); throw e; }
     async function fingerWait() {
@@ -8133,6 +8363,18 @@
     const li = W.map((w) => `<li>➕ ${esc(spName(w.name))}<span class="sppath" title="${esc(w.path)}">(${esc(spPath(w.path))})</span>${w.signer ? `<small>官方簽章${d.signatures_rechecking === true ? '(先前確認,重新確認中…)' : ''}</small>` : '<small>只認安裝位置</small>'}</li>`).join(''); // 08de5 b4717a3847:簽章是留存的、背景重驗中 ⇒ 註明,下次讀就是新的
     return `<div class="spadd" role="region" aria-label="補登 AI 程式"><b>這台還有 AI 程式沒列進開席設定</b><ul class="anop">${li}</ul><div class="apn">只加上面這幾個,現有的不動。按了會跳 AIB 自己的確認窗,要你本人確認。</div>${spProgHtml(SP)}${msg}<div class="afoot"><button type="button" class="go" data-spadd="1" ${SP.busy ? 'disabled' : ''}>${SP.busy ? '補登中…' : '補登到開席設定'}</button></div></div>`;
   }
+  // ebab8 22:39 派工 2(3e53b 21:06 替代 b):換版後補登卡。預覽第一次開頁讀一次開席設定;aibd 回的 would_add 不是空的 ⇒
+  // 右欄「等你決定」最上面一張卡;按了走同一個 spAdd(含逐家進度),做完重讀、清單空了卡就不見。不自動按、不記在本機,每次照 aibd 回的畫
+  function rdInit() {
+    if (S.rdTried || !inPreview() || hasAct(SP_ADD) !== true) return;
+    S.rdTried = true; if (!(S.sp && (S.sp.d || S.sp.busy))) spLoad();
+  }
+  function rdCardHtml() {
+    const SP = S.sp, d = SP && SP.d, W = spWould(d);
+    if (!inPreview() || !d || d.policy !== 'loaded' || d.can_add !== true || !W.length || hasAct(SP_ADD) !== true) return '';
+    const bad = SP.amsg && SP.amsg.bad ? `<div class="aerr" role="alert">${esc(SP.amsg.text)}</div>` : '';
+    return `<div class="rdcard" role="region" aria-label="這版預覽還沒列入的 AI 程式"><b>這版預覽還沒列入:${esc(W.map((w) => spName(w.name)).join(' / '))}</b><div class="apn">只加這幾家,現有的設定不動;按了會跳 AIB 自己的確認窗</div>${spProgHtml(SP)}${bad}<div class="afoot"><button type="button" class="go" data-rdadd="1"${SP.busy ? ' disabled' : ''}>${esc(SP.busy ? '補登中…' : (typeof fpSay === 'function' ? fpSay : (t) => t)('補登(要指紋)'))}</button></div></div>`;
+  }
   // 08de5 IFACE-spadd-progress r1:補登那兩趟,五家平行驗簽章,每家 checking / checked 各一筆事件;只拿來顯示進度,act 回來就收掉
   const SP_PROG_NAMES = ['claude', 'codex', 'grok', 'agy', 'copilot'];
   function spProgEv(o) {
@@ -8338,6 +8580,92 @@
   // 新增視窗裡的重新登入:同一張卡(relogHtml);登入完重抓 version,開席時被 409 擋下的那一次自動再送
   const addLoginCard = (k) => `<span class="anlc">${relogHtml(k)}</span>`;
   const addSnap = (b) => JSON.stringify(Object.assign({}, b, { idem_key: '' })); // 開席 body 快照(idem_key 每次新的,不算)
+  // 08de5 IFACE-seat-account-order r1(DECISION-council-seatacct-ebab8 r1;Andy 21:27「正確」、21:50 開始):品牌分頁最下面「帳號」區,
+  // 開席時可替這一席排帳號先後(送 account_order);第一版只 Claude / Codex。順序是先後不是白名單:沒排到的照預設接在後面、刪掉的不算
+  const SO_FAM = ['claude', 'codex'];
+  const soCan = () => arHas('seat_acct_order') && arHas('acct_list'); // 同一顆 aibd 才收 account_order;舊 aibd 帶了會整個開席被拒
+  const SO_ERR = { bad_seat_acct_order: '送出的帳號順序不對,重新排一次', not_supported: '這家還不能替一席排帳號', seat_order_empty: '這一席自訂的順序是空的,至少留一組', seat_order_too_long: '每家最多排 8 組帳號', seat_order_duplicate: '同一組帳號排了兩次,重新排一次', order_changed: '帳號剛有變動,已重新讀過,再看一次順序', book_not_written: 'AIB 寫不進帳號簿', seat_not_found: '這一位已經不在了(關掉或歸檔了)', seat_not_read: 'AIB 讀不到這一位,稍後再試', page_only: '只有這台 AIB 的內建頁能改帳號順序' };
+  const soErr = (e) => { const c = [rgCode(e), e && e.code].find((x) => x && Object.prototype.hasOwnProperty.call(SO_ERR, x)); return c ? SO_ERR[c] : ''; };
+  function soAccts(k) { const P = S.ar && S.ar.d ? S.ar.d.providers.find((p) => p && p.provider === k) : null; return P ? P.accounts.filter((a) => a && typeof a.id === 'string') : []; }
+  // 跟 aibd ordered_with 同一條:排到且還在的先、其餘照這家預設順序接後面
+  function soList(A, k) {
+    const L = soAccts(k), ids = A && A.so && A.so.k === k && Array.isArray(A.so.ids) ? A.so.ids : null;
+    if (!ids) return L;
+    const a = []; for (const id of ids) { const x = L.find((y) => y.id === id); if (x && !a.includes(x)) a.push(x); }
+    return a.concat(L.filter((x) => !a.includes(x)));
+  }
+  const soName = (a) => a.label || (a.first ? '原本的登入' : a.id);
+  // ebab8 21:58(Andy「該帳號的使用量與上限」):每列重用帳號接力的十格條 + 百分比(5 小時 / 每週)+ 幾點重置;沒資料灰格 +「—」
+  const soHasUse = (a) => Array.isArray(a.usage) && a.usage.some((x) => x && typeof x.used_pct === 'number');
+  function soUse(a, nowS) {
+    const rs = (w) => { const r = (Array.isArray(a.usage) ? a.usage : []).find((x) => x && x.window === w && typeof x.used_pct === 'number' && Number(x.resets_at) > nowS); return r ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : '<i class="sorst"></i>'; }; // 沒重置時間也佔一格,每週那條才對齊
+    return `<span class="souse">${arSlot(a, '5h', nowS)}${rs('5h')}${arSlot(a, '7d', nowS)}${rs('7d')}${soHasUse(a) ? '' : '<i class="sonouse">這個帳號還沒開過席,看不到用量</i>'}</span>`;
+  }
+  function soHtml(A, k) {
+    if (!soCan()) return '';
+    const head = '<div class="soh"><b>帳號</b>';
+    if (!S.ar || !S.ar.d) { arLoad(); return `${head}<span class="apn">${S.ar && S.ar.err ? '讀不到這家的帳號:' + esc(S.ar.err) : '正在讀這家的帳號…'}</span></div>`; }
+    const L = soAccts(k);
+    if (!SO_FAM.includes(k)) return `${head}<span class="apn">用${L[0] ? '「' + esc(soName(L[0])) + '」' : '這台原本的登入'};這家還不能加第二個帳號,也不能替一席排帳號</span></div>`;
+    if (!S.ar.d.plugin_on || L.length < 2) return `${head}<span class="apn">${L.length ? '用「' + esc(soName(L[0])) + '」' : '用這台原本的登入'};${S.ar.d.plugin_on ? '到「AI 登入」多加一組帳號後,可以替這一席排先後' : '要多組帳號輪流用,先到「外掛」打開「多帳號接力」'}</span></div>`;
+    const own = !!(A.so && A.so.k === k), O = soList(A, k), nowS = Math.floor(Date.now() / 1000), inUse = arInUse(k), busy = A.busy ? ' disabled' : '';
+    const seg = `<div class="seg sosel" role="radiogroup" aria-label="這一席用帳號的先後"><button type="button" role="radio" class="${own ? '' : 'on'}" aria-checked="${!own}" data-soset="def"${busy}>跟預設順序</button><button type="button" role="radio" class="${own ? 'on' : ''}" aria-checked="${own}" data-soset="own"${busy}>這一席自訂</button></div>`;
+    const rows = O.map((a, i) => {
+      const how = a.method === 'api_key' ? 'Key' + (a.key_last4 ? '…' + String(a.key_last4).slice(-4) : '') : 'OAuth', st = arState(a, inUse, nowS);
+      const mv = own ? `<span class="somv"><button type="button" class="k" data-somv="${esc(a.id)}:-1" aria-label="${esc(soName(a))} 往前"${i === 0 ? ' disabled' : busy}>↑</button><button type="button" class="k" data-somv="${esc(a.id)}:1" aria-label="${esc(soName(a))} 往後"${i === O.length - 1 ? ' disabled' : busy}>↓</button></span>` : '';
+      return `<div class="arrow sorow" data-sorow="${esc(a.id)}"><span class="arn">${i + 1}</span><span class="arnm">${esc(soName(a))}</span><span class="arhow">${esc(how)}</span>${a.method === 'api_key' ? '<em class="sobill">可能另計費</em>' : ''}<span class="arst">${st.dot ? `<span class="hd ${st.dot}" aria-hidden="true"></span>` : ''}${esc(st.w)}</span>${mv}${soUse(a, nowS)}</div>`;
+    }).join('');
+    const facts = ['先用排第一的,它到上限才換下一組;排第一不等於替這一席保留額度'];
+    if (O.some((a) => a.method === 'api_key')) facts.push('API Key 帳號照用量另外計費');
+    facts.push('只有現在這個帳號用完才換;換的時候照順序從第一個能用的挑'); // 3e53b N1 / 21:55 接力三條(ebab8 21:58 定字)
+    return `${head}${seg}</div><div class="arbox soacct">${rows}</div><div class="apn sofact">${esc(facts.join('。'))}。${own ? '' : '要改這一席先用哪組,點「這一席自訂」。'}</div>`;
+  }
+  function soSet(v) { const A = S.add; if (!A || A.busy) return; const k = A.pvTab || A.provider; if (v === 'own') { if (!(A.so && A.so.k === k)) A.so = { k, ids: soAccts(k).map((a) => a.id) }; } else A.so = null; A.key = idem(); render(); }
+  function soMove(id, d) {
+    const A = S.add; if (!A || A.busy || !A.so) return;
+    const ids = soList(A, A.so.k).map((a) => a.id), i = ids.indexOf(id), j = i + d;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]]; A.so.ids = ids; A.key = idem(); render();
+    const b = document.querySelector(`[data-somv="${CSS.escape(id + ':' + d)}"]:not([disabled])`) || document.querySelector(`[data-sorow="${CSS.escape(id)}"] [data-somv]:not([disabled])`); if (b) b.focus(); // 按完焦點留在同一組
+  }
+  // ebab8 22:39 派工 1(定稿第二版):已開的席事後改帳號順序。放在席位「權限模板」那格,重用同一個 soHtml(同一份 ordered_with 排法);
+  // 存 = act seat_acct_order {seat_id, ids|null}(08de5 IFACE r2 §4),下次換帳號時才生效;只 Claude / Codex;存完一定重讀 acct_list
+  function soSaved(s, k) {
+    const O = S.ar && S.ar.d && S.ar.d.seat_orders, r = O && Object.prototype.hasOwnProperty.call(O, s.seat_id) ? O[s.seat_id] : null;
+    return r && r.provider === k && Array.isArray(r.custom) && r.custom.length ? r.custom.filter((x) => typeof x === 'string') : null;
+  }
+  function soSeatA(s) {
+    const k = String(s.provider || '').toLowerCase();
+    if (!S.soSeat || S.soSeat.seat !== s.seat_id || S.soSeat.k !== k) { const sv = soSaved(s, k); S.soSeat = { seat: s.seat_id, k, so: sv ? { k, ids: sv.slice() } : null, busy: false, msg: null }; }
+    return S.soSeat;
+  }
+  const soIds = (A, k) => (A.so ? soList(A, k).map((a) => a.id) : null);
+  function soSeatHtml(s) {
+    const k = s ? String(s.provider || '').toLowerCase() : '';
+    if (!s || isArch(s) || !SO_FAM.includes(k) || !soCan()) return '';
+    const A = soSeatA(s), sv = soSaved(s, k), now = JSON.stringify(soIds(A, k)), was = JSON.stringify(sv ? soIds({ so: { k, ids: sv } }, k) : null);
+    const save = S.ar && S.ar.d && now !== was ? `<div class="ptact"><button type="button" class="go" data-sosave="1"${A.busy ? ' disabled' : ''}>${A.busy ? '存檔中…' : A.so ? '存這一位的順序' : '回到預設'}</button></div>` : '';
+    const msg = A.msg ? `<div class="trm${A.msg.bad ? ' bad' : ''}" data-somsg>${esc(A.msg.text)}</div>` : '';
+    return `<div class="soseat" data-soseat="${esc(s.seat_id)}">${soHtml(A, k)}<div class="apn sonext">改了下次換帳號時生效,不會打斷現在這一輪</div>${save}${msg}</div>`;
+  }
+  async function soSeatSave() {
+    const A = S.soSeat; if (!A || A.busy) return;
+    const s = seatById(A.seat); if (!s || isArch(s)) return;
+    const ids = soIds(A, A.k); A.busy = true; A.msg = null; render();
+    let m;
+    try { const r = await act('seat_acct_order', { seat_id: s.seat_id, ids }); m = { text: r && r.unchanged ? '跟原本一樣,沒有改' : ids ? '存好了;下次換帳號時照這個順序' : '回到預設順序了;下次換帳號時生效' }; }
+    catch (e) { m = { bad: true, text: '沒有存:' + (soErr(e) || errText(e)) }; }
+    S.soSeat = null; await arLoad(true); // 改完(或被拒)一定重讀,畫面照 aibd 存的
+    const B = soSeatA(s); B.msg = m; render();
+  }
+  async function soSeatClick(x) {
+    const box = x.closest('[data-soseat]'); if (!box) return false;
+    const A = S.soSeat; if (!A || A.seat !== box.dataset.soseat || A.busy) return true;
+    const t = x.closest('[data-soset]'); if (t) { if (t.dataset.soset === 'own') { if (!A.so) A.so = { k: A.k, ids: soAccts(A.k).map((a) => a.id) }; } else A.so = null; A.msg = null; render(); return true; }
+    const mv = x.closest('[data-somv]'); if (mv && A.so) { const v = mv.dataset.somv, p = v.lastIndexOf(':'), id = v.slice(0, p), d = Number(v.slice(p + 1)), ids = soIds(A, A.k), i = ids.indexOf(id), j = i + d; if (i >= 0 && j >= 0 && j < ids.length) { [ids[i], ids[j]] = [ids[j], ids[i]]; A.so.ids = ids; A.msg = null; render(); } return true; }
+    if (x.closest('[data-sosave]')) { await soSeatSave(); return true; }
+    return true;
+  }
   function addHtml() {
     const A = S.add, PV = providers();
     if (!A.pvTried) { A.pvTried = true; if (!A.provider) { let last = ''; try { last = localStorage.getItem('ws.lastProvider') || ''; } catch (e) { /* 記不住就用 Claude */ } if (last) A.provider = last; } } // Andy 21:01 第 3 點:預設停在上次用的品牌
@@ -8377,7 +8705,7 @@
     const mdl = !tp ? '' : tpGrey ? `<div class="apn apgrey" role="status">${esc(tp.name)} 現在不能選:${esc(apPvWhy(tp))}</div>` : apPvN(tp) > 1 ? `<select class="asel apsel" data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${apPvOpts(tp, pv, A, true)}</select>` : `<div class="apn apone">模型:${esc(apPvLabel(tp).slice(tp.name.length + 3))}</div>`;
     // Andy 21:03「把預設模型也放到對應的 tab 中」:分頁 = 一整塊;模型、這家的預設模型列、說明 / 用量 / 登入只在自己的分頁出現(ebab8 21:04)
     const tpLogin = tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ? tpGrey ? `<div class="apn anl">${addLoginCard(tp.key)}</div>` : `<div class="apn anl">這台的 ${esc(tp.name)} 還沒登入。${addLoginCard(tp.key)}</div>` : tp.fo ? `<div class="apn anl"><small class="anfo">如果你確定沒登入過,按這裡登入:</small>${addLoginCard(tp.key)}</div>` : '') : '';
-    const tpBody = !tp ? '' : `${mdl}${!tpGrey && pv ? `${modelLine(A, pv)}<div class="apn">${esc(BRAND_WHAT[pv.key] || '')}${pv.why ? ' · ' + esc(pv.why) : ''}</div>${apPvUse(pv)}` : ''}${tpLogin}${tpGrey && lcNeeds(tp.key) ? `<div class="apn anl">${lcCard(tp.key)}</div>` : ''}`;
+    const tpBody = !tp ? '' : `${mdl}${!tpGrey && pv ? `${modelLine(A, pv)}<div class="apn">${esc(BRAND_WHAT[pv.key] || '')}${pv.why ? ' · ' + esc(pv.why) : ''}</div>${apPvUse(pv)}` : ''}${tpLogin}${tpGrey && lcNeeds(tp.key) ? `<div class="apn anl">${lcCard(tp.key)}</div>` : ''}${!tpGrey && pv ? soHtml(A, pv.key) : ''}`;
     const brand = `${tabs}<div class="apn">上面一排是這台 AIB 認得的 AI;灰的現在不能選,點它看原因</div>${spNote(PV)}${tp ? `<div class="aptp" role="tabpanel" aria-label="${esc(tp.name)}">${tpBody}</div>` : ''}`;
     const mode = `<button type="button" class="amd ${A.mode !== 'dgrs' && A.mode !== 'work' && A.mode !== 'host' ? 'on' : ''}" data-addm="safe"><span class="amh">${ICO_SAFE}<b>討論研究</b></span><i>不碰檔案、不跑指令${apNetWords(pv, 'safe') ? ';' + esc(apNetWords(pv, 'safe')) : ''}</i><em class="adang d1">危險程度:低</em></button><button type="button" class="amd ${A.mode === 'work' ? 'on' : ''} ${canW ? '' : 'off'}" data-addm="work" ${canW ? '' : 'disabled'}><span class="amh">${ICO_WORK}<b>沙盒開發</b></span><i>${canW ? '只動自己的資料夾,不推送' + (apNetWords(pv, 'work') ? ';' + esc(apNetWords(pv, 'work')) : '') : winHost ? 'Windows 上還沒有沙盒,先不能開' : pv && PV.some((p) => p.open && p.modes.includes('work')) ? esc(pv.name) + ' 還不能開做事席' : '這版 AIB 還不能開'}</i><em class="adang d2">危險程度:中</em></button>${hsModeBtn(A, pv) || apHostCard(A, pv)}<button type="button" class="amd warn ${A.mode === 'dgrs' ? 'on' : ''} ${canD && !inPreview() ? '' : 'off'}" data-addm="dgrs" ${canD && !inPreview() ? '' : 'disabled aria-disabled="true"'}><span class="amh">${ICO_DGRS}<b>完全權限</b></span><i>${inPreview() ? '預覽區不能開完全權限,到正式版才行' : canD ? '跟你本人一樣,每次開都要驗證' + (apNetWords(pv, 'dgrs') ? ';' + esc(apNetWords(pv, 'dgrs')) : '') : '這個品牌在這台只能開討論研究'}</i><em class="adang d4">危險程度:最高</em></button>`; // S1b 5(Andy 11-23 03:01「只有二個」):開不了也畫出來、變灰寫原因,不要整顆消失
     const pers = PS.length ? `<div class="aps"><input class="apq" data-addq="1" value="${esc(A.pq || '')}" placeholder="找人格" aria-label="找人格" autocomplete="off"><div class="apl" id="addpl">${personaRows(A)}</div></div>` : `<input class="apq" data-addf="persona" value="${esc(A.persona || '')}" placeholder="人格 uid" aria-label="人格">`;
@@ -8445,7 +8773,15 @@
   AP_MODE.host = ['管理主機', '高'];
   FP_MODE.host = '管理主機';
   const HS_SHELL = '代連 = 把那台主機的 shell 交給這位 AI,不是唯讀。';
-  const HS_WHY = { host_not_in_list: '這台不在測試機清單裡(伺服器要用「加一台」填位址)', test_host_busy: '這台測試機正在跑收據,跑完才能交給夥伴', unknown_act_type: '這一版 AIB 還沒有管理主機', host_addr_refused: '這個位址不能加(本機、這台自己、link-local 或保留段)', host_name_taken: '名稱跟另一台重複', host_unknown: '找不到這台(可能別的分頁拿掉了)', host_key_unreachable: '連不到這台,拿不到主機金鑰', host_user: '使用者只能英數、點、底線、減號,不能 - 開頭', host_key_path: '金鑰路徑不對(要完整路徑、不能 - 開頭)', hosts_missing: '管理主機要至少勾一台', host_verify_failed: '主機驗證沒過(主機金鑰對不上,或那台拒絕登入)', host_ssh_missing: '這台 Windows 沒有內建 OpenSSH,管理主機開不了' };
+  const HS_WHY = { host_not_in_list: '這台不在測試機清單裡(伺服器要用「加一台」填位址)', test_host_busy: '這台測試機正在跑收據,跑完才能交給夥伴', unknown_act_type: '這一版 AIB 還沒有管理主機', host_addr_refused: '這個位址不能加(本機、這台自己、link-local 或保留段)', host_name_taken: '這台已經交給一位夥伴了', host_unknown: '找不到這台(可能別的分頁拿掉了)', host_key_unreachable: '用你的登入連那台沒有回應', host_user: '使用者只能英數、點、底線、減號,不能 - 開頭', host_key_path: '金鑰路徑不對(要完整路徑、不能 - 開頭)', hosts_missing: '管理主機要至少勾一台', host_verify_failed: '主機驗證沒過(主機金鑰對不上,或那台拒絕登入)', host_ssh_missing: '這台 Windows 沒有內建 OpenSSH,管理主機開不了',
+    // c2f0b B3 第 1–3 顆(3927a323ce):後端拒絕原因(回 {code, reason},hsCode 先讀 reason)
+    page_only: '只有這台 AIB 的內建頁、這次配對,才能把主機交給夥伴', host_page_only: '管理主機的席只能從這台 AIB 的內建頁開', host_seat_alone: '管理主機的席要開在自己的資料夾:不能同時選倉、模板、跟別席同資料夾或交接單',
+    handoff_target_pending: '這一版還不能交:交給夥伴的對象是這條流程建好的測試容器,要等容器那一步做好', write_failed: '那台寫不進夥伴的登入行,沒有交出去', remove_failed: '那台的夥伴登入行拿不掉;這台先別再交給別人,重按一次「收回」',
+    kind: '這一版只能交測試機', add_body: '送出的內容不對,關掉重新選一次', remove_body: '送出的內容不對,重新讀過再收回', store: 'AIB 讀不到已交出的主機清單', no_home: 'AIB 找不到自己的資料夾,夥伴鑰匙放不進去', system_dir_unreadable: 'AIB 讀不到系統資料夾,夥伴鑰匙放不進去',
+    // 6770f 210c83ce9e managed_host_add {from:"manual"}(登記伺服器,只檢查連線)
+    host_addr_not_ip: '位址要填 IP(例如 192.0.2.20),不收網域名', bad_name: '代號只能小寫英數和 -(1–32 字,不能 - 開頭)', bad_port: '埠要是 1–65535', bad_user: '使用者要小寫英數、_ . -,開頭是小寫字母或 _', bad_reach_from: '「這台的 tailnet 位址」要是一個 IP;沒有就留空', bad_hostkey: '主機金鑰要是一行 ssh-ed25519 開頭的公鑰',
+    host_key_needed: '你這台電腦沒認過這台主機:請把主機商後台給的主機金鑰(ssh-ed25519 開頭那行)貼進來', host_key_mismatch: '你貼的主機金鑰跟這台電腦認得的不一樣,為了安全沒有加;請跟主機商後台再對一次', host_key_conflict: '這台電腦對這個位址記了不只一把金鑰,判不出哪把才對,沒有加', host_key_revoked: '這把主機金鑰在你電腦裡被標成撤銷,沒有加', interfaces_unreadable: 'AIB 讀不到這台電腦的網路位址,判不出那個位址能不能加',
+    keygen_failed: '夥伴鑰匙沒做出來(系統的 ssh-keygen 沒成功)', key_unsafe: '夥伴鑰匙檔的權限不安全(別的帳號讀得到),為了安全不用它', bad_public_key: '夥伴鑰匙的公鑰檔壞了,為了安全不用它', partner_key_half: '夥伴鑰匙只剩公鑰、私鑰不見了;AIB 不會覆蓋,先別交管,這件請找管理這台 AIB 的人' };
   const HS_ADDR = { loopback: '本機位址(127.x / ::1)', link_local: 'link-local 位址', this_computer: '這台電腦自己', reserved: '保留段位址', multicast: '多播位址', unspecified: '0.0.0.0 這類未指定位址', no_address: '查不到這個名稱的位址' };
   const hsHas = (op) => hasAct(HS_ACTS[op]) === true;
   const hsCan = (pv) => !!pv && Array.isArray(pv.modes) && pv.modes.includes('host') && hsHas('list');
@@ -8467,12 +8803,13 @@
   const hsOk = (h) => h && typeof h.id === 'string' && h.id && typeof h.name === 'string';
   // 模式那一排的第四顆;不能開就整顆不畫(不放灰的)
   // Windows:W5 / W6 沒實機量過前灰掉、寫「Windows 待驗」(aibd 量過會帶 capabilities.host_windows_verified: true;欄位名見 IFACE-page2-fc7f9-1123)
-  const hsWinWait = () => /^win/.test(String((S.version && (S.version.os || (S.version.capabilities && S.version.capabilities.os))) || '').toLowerCase()) && !(S.version && S.version.capabilities && S.version.capabilities.host_windows_verified === true);
+  const hsWinWait = () => { const C = S.version && S.version.capabilities; if (C && C.host_mode === 'not_yet_windows') return true; if (C && C.host_mode === 'on') return false; return hsWinOld(); }; // c2f0b dc6b0916e0:aibd 直接說;舊 aibd 沒這欄照舊判
+  const hsWinOld = () => /^win/.test(String((S.version && (S.version.os || (S.version.capabilities && S.version.capabilities.os))) || '').toLowerCase()) && !(S.version && S.version.capabilities && S.version.capabilities.host_windows_verified === true);
   // Andy 05:5x DECISION 十七:Windows 上完全權限以外的夥伴能上網,沒有對等沙盒 ⇒ 只是提示(取代原本「沙盒前不能上網」);aibd 給了 capabilities.net 就照它畫、不顯示這句
   const HS_WIN_NET = 'Windows:沒有對等的沙盒,網路規則只是提示、擋不住(跟完全權限同一句)';
   function hsModeBtn(A, pv) {
     if (!hsCan(pv)) return '';
-    if (hsWinWait()) return `<button type="button" class="amd off" data-addm="host" disabled aria-disabled="true"><span class="amh">${ICO_HOST}<b>管理主機</b></span><i>Windows 待驗</i><em class="adang d3">危險程度:高</em></button>`;
+    if (hsWinWait()) return `<button type="button" class="amd off" data-addm="host" disabled aria-disabled="true"><span class="amh">${ICO_HOST}<b>管理主機</b></span><i>這版 Windows 還不能,量過就開</i><em class="adang d3">危險程度:高</em></button>`;
     return `<button type="button" class="amd ${A.mode === 'host' ? 'on' : ''}" data-addm="host"><span class="amh">${ICO_HOST}<b>管理主機</b></span><i>只管你選的主機,每台驗證一次</i><em class="adang d3">危險程度:高</em></button>`;
   }
   async function hsLoad() {
@@ -8525,46 +8862,73 @@
     const msg = A.hsOffMsg ? `<div class="trm bad" data-hsoffmsg>${esc(A.hsOffMsg)}</div>` : '';
     return apRow(A, 'hosts', '可管的主機', '<em class="apex">不開(看不到也碰不到任何主機)</em>', `<div class="apn">預設不開:這一位看不到、也連不到任何主機。注意:代連 = 把那台主機的 shell 交給這位 AI,不是唯讀</div><div class="aplab apgold">伺服器</div>${chips}${hsTestChips()}${msg}`);
   }
+  // ebab8 22:1x:同一張「登記一台伺服器」表,開席視窗(管理主機)與左欄 功能 › 主機 兩處叫;H.at 記開在哪一處,不會兩處同時畫
+  // ebab8 22:21:Andy 早上第一個要用的畫面 ⇒ 每格上面有標籤、選填標出來、說明放欄位下方小字、整段說明拆三條
+  const hsFl = (lab, opt, inp, help) => `<label class="hsfl"><span class="hsl">${lab}${opt ? '<em class="hsopt">選填</em>' : ''}</span>${inp}${help ? `<small class="hsh">${help}</small>` : ''}</label>`;
+  function hsFormHtml(H) { const F = H.f; return `<div class="ptf hsform"><b class="hsft">登記一台伺服器(只檢查連線)</b>
+      ${hsFl('代號', false, `<input class="apq" data-hsf="name" value="${esc(F.name)}" maxlength="32" placeholder="web-1" aria-label="伺服器代號" autocomplete="off" spellcheck="false">`, '小寫英數和 -,1–32 字')}
+      ${hsFl('位址', false, `<input class="apq" data-hsf="addr" value="${esc(F.addr)}" maxlength="45" placeholder="192.0.2.20" aria-label="位址" autocomplete="off" spellcheck="false">`, '只收 IP,不收網域名')}
+      ${hsFl('埠', false, `<input class="apq" data-hsf="port" value="${esc(F.port)}" maxlength="5" inputmode="numeric" placeholder="22" aria-label="埠" autocomplete="off">`, '沒填就是 22')}
+      ${hsFl('使用者', false, `<input class="apq" data-hsf="user" value="${esc(F.user)}" maxlength="32" placeholder="aibreach" aria-label="使用者" autocomplete="off" spellcheck="false">`, '小寫,開頭是字母或 _')}
+      ${hsFl('主機金鑰', true, `<input class="apq" data-hsf="hostkey" value="${esc(F.hostkey || '')}" maxlength="200" placeholder="ssh-ed25519 …" aria-label="主機金鑰" autocomplete="off" spellcheck="false">`, '這台電腦沒連過它才要填')}
+      ${hsFl('這台的 tailnet 位址', true, `<input class="apq" data-hsf="from" value="${esc(F.from || '')}" maxlength="45" placeholder="100.64.0.10" aria-label="這台的 tailnet 位址" autocomplete="off" spellcheck="false">`, '同一個 tailnet 才填,沒有就留空;填了,授權行只准從它連進來')}
+      <ul class="hsnote"><li>只登記給「檢查連線」用:AI 不能在它上面跑指令、不能交給夥伴</li><li>這一步不會連過去;本機、這台自己、link-local 的位址不能加</li><li>主機金鑰:驗證窗會列出它完整的 SHA256 值,請跟主機商後台對過再按</li></ul>
+      <div class="ptact"><button type="button" class="go" data-hsok="1" ${H.busy ? 'disabled' : ''}>登記</button><button type="button" class="k" data-hsno="1">取消</button></div></div>`; }
+  function hsReachHtml(H) { return H.reach ? `<div class="hsreach"><div class="apn">「${esc(H.reach.name)}」登記好了。下面這一行要放進那台主機的 authorized_keys,才檢查得到連線:由開站簽核單放上去(要本人驗證),AI 不會自己連過去放。放好後到指引按「檢查連線」。不用你自己貼到哪裡;「複製這一行」是給寫簽核單的 AI 夥伴用的</div>${H.reach.open ? '<div class="apn">沒填 tailnet 位址:這一行不限從哪裡連進來,但仍只准跑「檢查連線」那一個指令</div>' : ''}<code class="hsrl">${esc(H.reach.line)}</code><button type="button" class="k" data-hscopy="1">${H.reach.copied ? '已複製' : '複製這一行'}</button></div>` : ''; }
+  function srvOpen() {
+    if (!hsHas('add')) return false;
+    const H = S.hs; H.f = { name: '', addr: '', port: '', user: '', hostkey: '', from: '' }; H.at = 'rail'; H.msg = null; H.reach = null;
+    S.lMin = false; const lm = lFoldMap(), fm = fFoldMap(); lm.host = false; fm.th = false; lSave(); if (H.list === null && hsHas('list')) hsLoad();
+    render(); const i = document.querySelector('[data-hsf="name"]'); if (i) i.focus(); return true;
+  }
+  // 左欄 功能 › 主機:伺服器(只檢查連線)一行一台 + 「+ 登記一台伺服器」;測試機(開發用)照舊接在下面
+  function srvHtml() {
+    if (!hsHas('add')) return ''; // 沒有 managed_host_add 就整區不畫
+    const H = S.hs, SV = (H.list || []).filter((h) => h.kind === 'server'), T = TH_G[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TH_G['zh-TW'];
+    const rows = SV.map((h) => `<div class="hrow hssrv"><span class="hd"></span><span class="hn"><b>${esc(h.name)}</b></span><span class="hv">${esc(hsLine(h))}</span></div>`).join('');
+    const form = H.f && H.at === 'rail' ? hsFormHtml(H) : `<div class="ptact"><button type="button" class="k" data-srvnew="1">+ 登記一台伺服器</button></div>`;
+    const msg = H.at === 'rail' && H.msg ? `<div class="trm${H.msg.bad ? ' bad' : ''}" data-hsmsg>${esc(H.msg.text)}</div>` : '';
+    return `<div class="thh"><b>${esc(T.title)}</b></div><div class="apn">伺服器只登記給「檢查連線」用:AI 不能在上面跑指令、不能交給夥伴</div>${rows}${H.at === 'rail' ? hsReachHtml(H) : ''}${form}${msg}`;
+  }
   function hsRow(A) {
-    const H = S.hs, L = H.list || [], sel = (A.hosts || []).filter((id) => L.some((h) => h.id === id));
+    const H = S.hs, L = (H.list || []).filter((h) => h.kind !== 'server'), SV = (H.list || []).filter((h) => h.kind === 'server'), sel = (A.hosts || []).filter((id) => L.some((h) => h.id === id));
     const sum = sel.length ? sel.map((id) => (L.find((h) => h.id === id) || {}).name).join('、') : '還沒選';
     const rows = H.list === null ? '<div class="apn">讀取中…</div>' : L.length ? `<div class="apl">${L.map((h) => H.del === h.id
       ? `<div class="cfm rgc">從清單拿掉「${esc(h.name)}」?立刻生效:用它的夥伴之後連不到,正在跑的會被停掉。<span class="ptact"><button type="button" class="k" data-hsdelno="1">不拿掉</button><button type="button" class="go danger" data-hsdelok="${esc(h.id)}" ${H.busy ? 'disabled' : ''}>拿掉</button></span></div>`
       : `<div class="rgr"><button type="button" class="apr ${sel.includes(h.id) ? 'on' : ''}" data-hspick="${esc(h.id)}" role="checkbox" aria-checked="${sel.includes(h.id)}"><b>${sel.includes(h.id) ? '☑' : '☐'} ${esc(h.name)}</b><i>${esc(hsLine(h))}</i></button>${hsHas('remove') ? `<span class="pta"><button type="button" class="ptx" title="從清單拿掉" aria-label="拿掉主機 ${esc(h.name)}" data-hsdel="${esc(h.id)}">🗑</button></span>` : ''}</div>`).join('')}</div>` : '<div class="apn">清單上還沒有主機</div>';
-    const F = H.f;
-    const form = !hsHas('add') ? '' : F ? `<div class="ptf"><b>加一台主機</b>
-      <input class="apq" data-hsf="name" value="${esc(F.name)}" maxlength="40" placeholder="名稱,例如:測試機一號" aria-label="主機名稱" autocomplete="off">
-      <input class="apq" data-hsf="addr" value="${esc(F.addr)}" maxlength="253" placeholder="IP 或主機名" aria-label="位址" autocomplete="off" spellcheck="false">
-      <input class="apq" data-hsf="port" value="${esc(F.port)}" maxlength="5" inputmode="numeric" placeholder="埠(預設 22)" aria-label="埠" autocomplete="off">
-      <input class="apq" data-hsf="user" value="${esc(F.user)}" maxlength="32" placeholder="使用者" aria-label="使用者" autocomplete="off" spellcheck="false">
-      <input class="apq" data-hsf="key" value="${esc(F.key)}" maxlength="400" placeholder="金鑰檔完整路徑,例如 ~/.ssh/id_ed25519" aria-label="金鑰檔路徑" autocomplete="off" spellcheck="false">
-      <div class="apn">加的時候 AIB 會先連一次拿主機金鑰,驗證窗列出指紋、真的 IP:埠、使用者、金鑰路徑,你對過再按。AIB 不讀 ~/.ssh/config;本機、這台自己、link-local 的位址不能加</div>
-      <div class="ptact"><button type="button" class="go" data-hsok="1" ${H.busy ? 'disabled' : ''}>加</button><button type="button" class="k" data-hsno="1">取消</button></div></div>`
-      : '<div class="ptact"><button type="button" class="k" data-hsnew="1">+ 加一台主機</button></div>';
+    const form = !hsHas('add') ? '' : H.f && H.at !== 'rail' ? hsFormHtml(H)
+      : '<div class="ptact"><button type="button" class="k" data-hsnew="1">+ 登記一台伺服器(只檢查連線)</button></div>';
+    const svl = SV.length ? `<div class="apn hssv">只檢查連線的伺服器(不能勾給夥伴):${esc(SV.map((h) => h.name).join('、'))}</div>` : '';
+    const rl = H.at !== 'rail' ? hsReachHtml(H) : '';
     const msg = H.msg ? `<div class="trm${H.msg.bad ? ' bad' : ''}" data-hsmsg>${esc(H.msg.text)}</div>` : '';
-    return apRow(A, 'hosts', '可管的主機', esc(sum), `<div class="ademo hswarn">${esc(HS_SHELL)}</div><div class="apn">這一位只看得到、只連得到你勾的這幾台;拿不到金鑰,由 AIB 代連,每條指令都留紀錄</div><div class="aplab apgold">伺服器</div>${rows}${form}${hsTestChips()}${A.hsOffMsg ? `<div class="trm bad" data-hsoffmsg>${esc(A.hsOffMsg)}</div>` : ''}${msg}`);
+    return apRow(A, 'hosts', '可管的主機', esc(sum), `<div class="ademo hswarn">${esc(HS_SHELL)}</div><div class="apn">這一位只看得到、只連得到你勾的這幾台;拿不到金鑰,由 AIB 代連,每條指令都留紀錄</div><div class="aplab apgold">伺服器</div>${rows}${svl}${rl}${form}${hsTestChips()}${A.hsOffMsg ? `<div class="trm bad" data-hsoffmsg>${esc(A.hsOffMsg)}</div>` : ''}${H.at !== 'rail' ? msg : ''}`);
   }
+  const hsIp = (v) => /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(v) || (/^[0-9A-Fa-f:.]{2,45}$/.test(v) && v.includes(':'));
   function hsCheck(F) {
-    const name = String(F.name || '').trim(), addr = String(F.addr || '').trim(), user = String(F.user || '').trim(), key = String(F.key || '').trim(), port = String(F.port || '').trim();
-    if (!name || !addr || !user || !key) return '名稱、位址、使用者、金鑰路徑都要填';
-    if (/[\u0000-\u001f\u007f\s]/.test(addr) || addr.startsWith('-')) return '位址不能有空白,也不能 - 開頭';
-    if (!/^[A-Za-z0-9._][A-Za-z0-9._-]*$/.test(user)) return HS_WHY.host_user;
-    if (key.startsWith('-') || /[\u0000-\u001f\u007f]/.test(key) || !/^(~\/|\/|[A-Za-z]:\\|%USERPROFILE%\\)/.test(key)) return HS_WHY.host_key_path;
-    if (port && !(/^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) return '埠要是 1–65535';
+    // 6770f 210c83ce9e:跟 aibd 同一套形狀(name_ok / user_ok / IP 字面 / ssh-ed25519);頁面先擋,aibd 照樣再核
+    const name = String(F.name || '').trim(), addr = String(F.addr || '').trim(), user = String(F.user || '').trim(), port = String(F.port || '').trim(), hk = String(F.hostkey || '').trim(), from = String(F.from || '').trim();
+    if (!name || !addr || !user) return '代號、位址、使用者都要填';
+    if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) return HS_WHY.bad_name;
+    if (!hsIp(addr)) return HS_WHY.host_addr_not_ip;
+    if (port && !(/^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) return HS_WHY.bad_port;
+    if (!/^[a-z_][a-z0-9_.-]{0,31}$/.test(user)) return HS_WHY.bad_user;
+    if (hk && !/^ssh-ed25519 [A-Za-z0-9+/]{20,}={0,2}$/.test(hk)) return HS_WHY.bad_hostkey;
+    if (from && !hsIp(from)) return HS_WHY.bad_reach_from;
     return '';
   }
   async function hsAdd() {
     const H = S.hs, F = H.f; if (!F || H.busy) return;
     const bad = hsCheck(F); if (bad) { H.msg = { bad: true, text: bad }; return render(); }
-    const body = { name: String(F.name).trim(), addr: String(F.addr).trim(), port: Number(String(F.port || '').trim() || 22), user: String(F.user).trim(), key_path: String(F.key).trim() };
+    const body = { from: 'manual', name: String(F.name).trim(), hostname: String(F.addr).trim(), port: Number(String(F.port || '').trim() || 22), user: String(F.user).trim() };
+    const hk = String(F.hostkey || '').trim(), rf = String(F.from || '').trim(); if (hk) body.hostkey = hk; if (rf) body.reach_from = rf;
     H.busy = true; H.msg = { text: FP_SEE }; render();
     try {
       const r = await fingerAct(HS_ACTS.add, body);
       if (!rgOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' });
-      H.f = null; H.msg = { text: '已加主機「' + body.name + '」' }; H.busy = false;
-      if (S.add && r.id) S.add.hosts = (S.add.hosts || []).concat(String(r.id));
+      H.f = null; H.msg = { text: '已登記伺服器「' + body.name + '」(只檢查連線)' }; H.busy = false;
+      H.reach = typeof r.reach_line === 'string' && /^restrict,command="[^"\n]{1,80}"(?:,from="[0-9A-Fa-f:.]{2,45}")? ssh-ed25519 [A-Za-z0-9+/]+={0,2} [A-Za-z0-9._-]{1,40}$/.test(r.reach_line) ? { name: body.name, line: r.reach_line, open: !/,from="/.test(r.reach_line) } : null; // 伺服器不勾給席(只檢查連線)
       return hsLoad();
-    } catch (e) { H.msg = { bad: true, text: '沒有加:' + hsWhy(e) }; }
+    } catch (e) { H.msg = { bad: true, text: '沒有加:' + (hsCode(e) === 'host_name_taken' ? '代號跟另一台重複' : hsWhy(e)) }; }
     H.busy = false; render();
   }
   async function hsRemove(id) {
@@ -8583,7 +8947,9 @@
   async function hsClick(x) {
     const H = S.hs, A = S.add;
     const pk = x.closest('[data-hspick]'); if (pk && A) { const id = pk.dataset.hspick, L = A.hosts || []; A.hosts = L.includes(id) ? L.filter((y) => y !== id) : L.concat(id); A.key = idem(); render(); return true; }
-    if (x.closest('[data-hsnew]')) { H.f = { name: '', addr: '', port: '', user: '', key: '' }; H.msg = null; render(); const i = document.querySelector('[data-hsf="name"]'); if (i) i.focus(); return true; }
+    if (x.closest('[data-hscopy]')) { const R = H.reach; if (R) { try { await navigator.clipboard.writeText(R.line); R.copied = true; } catch (e) { R.copied = false; } render(); } return true; } // 複製不了:字還在畫面上
+    if (x.closest('[data-srvnew]')) return srvOpen();
+    if (x.closest('[data-hsnew]')) { H.f = { name: '', addr: '', port: '', user: '', hostkey: '', from: '' }; H.at = 'add'; H.msg = null; H.reach = null; render(); const i = document.querySelector('[data-hsf="name"]'); if (i) i.focus(); return true; }
     if (x.closest('[data-hsno]')) { H.f = null; H.msg = null; render(); return true; }
     if (x.closest('[data-hsok]')) { await hsAdd(); return true; }
     const dl = x.closest('[data-hsdel]'); if (dl) { H.del = dl.dataset.hsdel; render(); return true; }
@@ -8762,7 +9128,7 @@
     else if (!P.list) inner = '<div class="apn">讀取中…</div>';
     else if (!P.list.length) inner = '<div class="apn">還沒有模板;到「+ AI 夥伴」→ 模式與權限 新增</div>';
     else inner = `<div class="ptl">${P.list.map((t) => { const it = ptItems(t.items), ne = ptNeWords(t.not_enforceable); return `<div class="ptc"><button type="button" class="ptp" data-ptap="${esc(t.tpl_uid)}" ${P.busy ? 'disabled' : ''}><b>${esc(t.name)}</b><em>底 ${esc(FP_MODE[t.base] || t.base)}</em><i>${esc(ptWords(it) || '什麼都不開')}</i>${ne ? `<i class="ptne">${esc(ne)}</i>` : ''}</button></div>`; }).join('')}</div><div class="apn">調高要驗證;不論調高調低,都是重開這一位之後才生效。之後改了模板不會自動套過來,要再套一次</div>`;
-    return `<div class="ptseat">${inner}${msg}${ptLogHtml(s.seat_id)}</div>`;
+    return `<div class="ptseat">${inner}${msg}${typeof soSeatHtml === 'function' ? soSeatHtml(s) : ''}${ptLogHtml(s.seat_id)}</div>`;
   }
   async function ptApply(seatId, uid) {
     const P = S.pt, t = ptOf(uid); if (!t || !seatId || P.busy) return;
@@ -8794,7 +9160,7 @@
     if (x.closest('[data-ptno]')) { P.f = null; P.msg = null; render(); return true; }
     if (x.closest('[data-ptok]')) { await ptSave(); return true; }
     const pk = x.closest('[data-ptpick]'); if (pk) { const t = ptOf(pk.dataset.ptpick); if (A && t && hasAct('perm_template_apply') === true) { A.tpl = A.tpl === t.tpl_uid ? '' : t.tpl_uid; if (A.tpl) A.mode = t.base; A.noRepoAsk = false; A.key = idem(); } render(); return true; }
-    const sa = x.closest('[data-ptsa]'); if (sa) { P.seat = P.seat === sa.dataset.ptsa ? '' : sa.dataset.ptsa; P.seatMsg = null; render(); if (P.seat && !P.list && !P.off) await ptLoad(); if (P.seat && hasAct('seat_perm_log') === true) await ptLogLoad(P.seat); return true; }
+    const sa = x.closest('[data-ptsa]'); if (sa) { P.seat = P.seat === sa.dataset.ptsa ? '' : sa.dataset.ptsa; P.seatMsg = null; render(); if (P.seat && !P.list && !P.off) await ptLoad(); if (P.seat && hasAct('seat_perm_log') === true) await ptLogLoad(P.seat); if (P.seat && typeof soCan === 'function' && soCan()) { S.soSeat = null; await arLoad(true); } return true; }
     const rv = x.closest('[data-ptrv]'); if (rv) { await ptRevoke(P.seat, rv.dataset.ptrv); return true; }
     const ap = x.closest('[data-ptap]'); if (ap) { await ptApply(P.seat, ap.dataset.ptap); return true; }
     return false;
@@ -8884,6 +9250,7 @@
     const mpPath = String(A.mp || '').trim();
     if (mpPath && (!hoPath || !mpPathOk(mpPath))) { A.msg = hoPath ? '記憶包要是完整路徑、檔名 MEMPACK-<5 碼席碼>-<月日>.md(一行、不超過 400 字)' : '填了記憶包也要填交接單'; A.err = true; return render(); }
     if (hoPath && !hoPathOk(hoPath)) { A.msg = '交接單要是完整路徑、檔名 HANDOFF-….md(一行、不超過 400 字)'; A.err = true; return render(); }
+    if (A.mode === 'host' && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_alone; A.err = true; return render(); } // c2f0b 52cee67861:管理主機的席不帶交接單,送了 aibd 回 host_seat_alone
     try { localStorage.setItem('ws.lastPersona', persona); localStorage.setItem('ws.lastProvider', pv.key); } catch (e) { /* 記不住就下次再選 */ }
     A.busy = true; A.step = 1; A.msg = ''; A.grp = null; A.refuse = null; render();
     let body0 = null;
@@ -8891,6 +9258,7 @@
       // brain 只在清單是 aibd 給的才送(示意的 uid 不送;舊 aibd 不認這一欄)
       const body = (body0 = { provider: pv.id, mode: A.mode || 'safe', persona_uid: persona, idem_key: A.key });
       if (apPvModel(pv, A)) body.model = A.model;
+      if (A.so && A.so.k === pv.key && SO_FAM.includes(pv.key) && soCan()) body.account_order = soList(A, pv.key).map((a) => a.id); // 只有選「這一席自訂」才帶
       if (A.brain && S.reg && S.reg.brainsLive) body.brain = A.brain;
       if (body.mode === 'work' && A.withSeat && A.provider !== 'codex' && !curRepo(A)) { body.with_seat = A.withSeat; if (ownTree(A, S.seats.filter((x) => x && x.mode === 'work' && !isArch(x) && (S.sessions || []).some((se) => se.seat_id === x.seat_id && (se.state === 'running' || se.state === 'pending'))))) body.own_tree = true; }
       // a9136 feaa1c1bb:跟某席同資料夾 / 自己一棵樹時選了「審查」⇒ 開席就帶 role:reviewer(讀得到作者的樹);不帶 = observer
@@ -8947,6 +9315,7 @@
       A.dgNeed = rgCode(e) === 'dgrs_needs_switch'; // 紅字後接開關鈕(dgHtml)
       if (nl && RELOG_NAME[A.provider]) { A.needLogin = A.provider; A.msg = '這台的 ' + RELOG_NAME[A.provider] + ' 還沒登入,席沒有開。按下面「登入 ' + RELOG_NAME[A.provider] + '」,登入完會自動再開一次'; A.err = true; A.key = idem(); }
       else if (rfOwn(rgCode(e))) { A.refuse = { code: rgCode(e), provider: A.provider }; A.msg = ''; A.err = true; A.key = idem(); }
+      else if (body0 && body0.account_order && soErr(e)) { A.msg = '沒開成:' + soErr(e); A.err = true; A.key = idem(); if (soErr(e) === SO_ERR.order_changed) arLoad(true); } // 帳號剛變:重讀,畫面照新的(刪掉的不算、新加的接後面)
       else { A.msg = body0 && body0.repo ? '沒開成:' + repoWhy(e) : addErr(e); A.err = true; A.key = idem(); } // 沒開成 ⇒ 下一次是新的一席,換新的 idem_key
     }
     A.busy = false; render();
@@ -9190,6 +9559,7 @@
   }
   function errText(e) { return (typeof fpSay === 'function' ? fpSay : (t) => t)(errText0(e)); }
   function errText0(e) {
+    if (e && (e.reason === 'dry_run_unsupported' || (e.body && e.body.reason === 'dry_run_unsupported'))) return '試跑中,這個動作不會做(預覽試跑只讓清理、清空垃圾桶、優化走一遍,不寫入)';
     if (!e) return '出錯了';
     if (gateWhy(e)) return gateWhy(e);
     if (e.pageMsg) return e.pageMsg;
@@ -9418,8 +9788,10 @@
     const gdo = x.closest('[data-ggo]'); if (gdo) return guideGo(gdo.dataset.ggo);
     const gtw = x.closest('[data-gtw]'); if (gtw) { const O = S.gOpen || (S.gOpen = {}), k = gtw.dataset.gtw, P = gProj(S.guide, k); O[k] = !(gOwn(O, k) ? O[k] : !(P && gSteps(P, k).every((s) => ['ok', 'later'].includes(gState(s))))); return render(); }
     if (x.closest('[data-gagain]')) return guideSkip(false);
-    if (x.closest('[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok]') && await hsClick(x)) return; // S2 管理主機
+    if (x.closest('[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hscopy],[data-srvnew]') && await hsClick(x)) return; // S2 管理主機
     if (x.closest('[data-rgedit],[data-rgdel],[data-rgno],[data-rgok],[data-rgback],[data-rgdelok],[data-rgundo],[data-rgao],[data-rgrs]') && await rgClick(x)) return; // S4 人格 / 大腦 / 角色
+    if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; } // ebab8 22:39:換版補登卡
+    if (x.closest('[data-soseat]') && typeof soSeatClick === 'function' && await soSeatClick(x)) return; // ebab8 22:39:已開席的帳號順序
     if (x.closest('[data-ptnew],[data-ptfine],[data-ptedit],[data-ptdel],[data-ptdelno],[data-ptdelok],[data-ptbase],[data-ptit],[data-ptno],[data-ptok],[data-ptpick],[data-ptsa],[data-ptap],[data-ptrv]') && await ptClick(x)) return; // S3 權限模板
     // c44:這一輪模型沒有回應 ⇒ 把你最後一句 @ 它的話再送一次(同一串、只送它)
     const hob = x.closest('[data-handoff]'); if (hob && !S.sending) return hoAsk(hob.dataset.handoff);
@@ -9554,6 +9926,7 @@
     { const b = x.closest('[data-sktog]'); if (b) { const n = b.dataset.sktog, on = b.dataset.skon === '1'; skWrite('skill_toggle', { name: n, provider: 'claude', on }, (on ? '已啟用 ' : '已關閉 ') + n); return; } }
     { const b = x.closest('[data-skdelok]'); if (b) { const n = b.dataset.skdelok; skWrite('skill_delete', { name: n }, '已把 ' + n + ' 搬到垃圾桶(共用倉外,可以救回)'); return; } }
     { const b = x.closest('[data-skdel]'); if (b) { if (S.sk && !S.sk.busy) S.sk.del = b.dataset.skdel; return render(); } }
+    if (x.closest('.gpwrap,.gpin') && typeof gpClick === 'function' && gpClick(x)) return; // ebab8 23:01 GITHUB 分頁;23:10 Q3 三分頁詳情同一套
     const ft = x.closest('[data-ftab]'); if (ft) { S.ftab = ft.dataset.ftab; try { localStorage.setItem('aib.ws.ftab', S.ftab); } catch (e) { /* 存不了:這次有效就好 */ } return render(); }
     const ct = x.closest('[data-cat]'); if (ct) { S.cat = ct.dataset.cat; S.catThreads = null; return setMode('cat'); }
     const th = x.closest('[data-th]'); if (th) return openThread(th.dataset.th, th.dataset.tt);
@@ -9819,6 +10192,11 @@
       if (x.closest('[data-addx]') || x.classList.contains('dlgbg')) { S.add = null; return render(); }
       if (x.closest('[data-addpv]')) { S.add = null; render(); await loadPreviews(); return pvListDlg(); }
       { const t = x.closest('[data-addptab]'); if (t && S.add) return apTab(t.dataset.addptab); }
+      { const t = x.closest('[data-soset]'); if (t && S.add) return soSet(t.dataset.soset); }
+      { const t = x.closest('[data-somv]'); if (t && S.add) { const v = t.dataset.somv, p = v.lastIndexOf(':'); return soMove(v.slice(0, p), Number(v.slice(p + 1))); } }
+      if (x.closest('[data-greach]')) return hrCheck();
+      if (x.closest('[data-gsfcopy]')) return sfCopy();
+      if (x.closest('[data-gsfreg]')) return sfReg();
       if (x.closest('[data-addgo]')) return doAdd();
     }
     const sd = x.closest('[data-send]'); if (sd) return doSend(sd.dataset.send, sd.dataset.code);
@@ -10040,6 +10418,7 @@
     if (e.target.dataset && e.target.dataset.chin && S.add) { S.add.chDraft = e.target.value; return; } // 草稿記著,重畫不丟
     if (e.target.dataset && e.target.dataset.apmq && S.add) { S.add.mq = e.target.value; const l = document.getElementById('addml'); if (l) l.innerHTML = mateRows(S.add); return; } // 只換清單,輸入框不重畫
     if (e.target.dataset && e.target.dataset.arrenv && S.ar) { S.ar.renV = e.target.value; return; } // f163c L1:改名框邊打邊記,不重畫(重畫時照它填回)
+    if (e.target.dataset && e.target.dataset.gpf && S.gp && S.gp.f) { S.gp.f[e.target.dataset.gpf] = e.target.value; const n = document.querySelector('[data-gpcount]'); if (n && e.target.dataset.gpf === 'note') n.textContent = [...e.target.value.trim()].length + ' / 280'; return; } // GITHUB 評分:邊打邊記,不重畫
     if (e.target.dataset && e.target.dataset.hsf && S.hs.f) { S.hs.f[e.target.dataset.hsf] = e.target.value; return; } // S2:邊打邊記,不重畫
     if (e.target.dataset && e.target.dataset.rgf && S.rg) { S.rg[e.target.dataset.rgf] = e.target.value; if (S.rg.review) { S.rg.review = false; const d = document.querySelector('.rgdiff'); if (d) d.remove(); } return; } // S4:邊打邊記,不重畫;看過差異後又改字 ⇒ 差異作廢、要再按存檔重看(看到的 = 送出的)
     if (e.target.dataset && e.target.dataset.ptf && S.pt.f) { S.pt.f[e.target.dataset.ptf] = e.target.value; return; } // S3:模板名稱邊打邊記,不重畫(不掉焦點)

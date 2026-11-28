@@ -122,7 +122,7 @@ k '    const client = chClient(text, PS.map((p) => p.name).concat(BR.map((b) => 
 # PGAN15 (f163c page2r10 N3 / N4:大段不算 LCS、手動主機卡指紋行)
 k '    if (n * m > 160000) return A.map((l) => ['\''-'\'', l]).concat(B.map((l) => ['\''+'\'', l]));' ' '
 # PGAN16 (f163c page2r10 N3 / N4:大段不算 LCS、手動主機卡指紋行)
-k '['\''金鑰檔'\'', b.key_path], ['\''指紋'\'', '\''機器與金鑰指紋以系統視窗為準'\''],' '['\''金鑰檔'\'', b.key_path],'
+k '['\''指紋'\'', '\''機器與金鑰指紋以系統視窗為準'\''], ['\''做什麼'\'',' '['\''做什麼'\'','
 # PGFA1 (08de5 A11 / 90856 整合預檢:dgrs 席 seat_open / restart / model_set / clear 都走指紋)
 k 'await fingerAct('\''seat_restart'\'', { seat_id: rs.dataset.restart, idem_key: idem() });' 'await act('\''seat_restart'\'', { seat_id: rs.dataset.restart, idem_key: idem() });'
 # PGFA2 (08de5 A11 / 90856 整合預檢:dgrs 席 seat_open / restart / model_set / clear 都走指紋)

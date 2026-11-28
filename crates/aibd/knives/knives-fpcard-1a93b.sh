@@ -12,7 +12,7 @@ k '    const card = fpcOpen(type, body, first, until);' '    const card = { abor
 # PGFC2
 k '      if (card.abort) throw Object.assign(new Error('\''finger_cancel'\''), { code: '\''finger_cancel'\'', reason: '\''finger_cancel'\'', ticket });' '      // knife FC2'
 # PGFC3
-k '    try { const out = await fingerWait(); fpcDone(card, true); return out; }' '    try { const out = await fingerWait(); return out; }'
+k 'try { const out = await fingerWait(); const dr = !!(out && out.dry_run === true); fpcDone(card, true, '\'''\'', dr ?' 'try { const out = await fingerWait(); const dr = !!(out && out.dry_run === true); (() => 0)(card, true, '\'''\'', dr ?'
 # PGFC4
 k '      const rs = e && (e.reason || e.code || (e.body && e.body.reason)); fpcDone(card, false, (e && e.pageMsg) || FP_NO[rs] || (rs === '\''owner_check_not_approved'\'' ? '\''沒按到'\'' : '\''沒有完成'\'')); throw e; }' '      const rs = e && (e.reason || e.code || (e.body && e.body.reason)); fpcDone(null, false, (e && e.pageMsg) || FP_NO[rs] || (rs === '\''owner_check_not_approved'\'' ? '\''沒按到'\'' : '\''沒有完成'\'')); throw e; }'
 # PGFC5

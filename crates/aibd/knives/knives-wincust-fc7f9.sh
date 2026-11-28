@@ -31,7 +31,7 @@ k '{ thWantSet(false); S.th = null; return render(); }' '{ thWantSet(true); S.th
 # CU12 記住過的開發機重整後不自己讀(ebab8 12:00;11-27 工作台瘦身後 thWant 只管自動讀、不再攤開,攤開那半由 slim TS1 核)
 k '    if (!T && !thWant()) return thClosed(thW().none, thW().open);' '    if (!T) return thClosed(thW().none, thW().open);'
 # CU13 標題寫死中文(f163c 5d00 N1)
-k ': `<div class="thh"><b>${esc(thX().title)}</b><span class="hv">' ': `<div class="thh"><b>測試機</b><span class="hv">'
+k '=> `<div class="thh"><b>${esc(thX().title)}</b><span class="hv">' '=> `<div class="thh"><b>測試機</b><span class="hv">'
 # CU14 收據可用 / 重讀寫死中文(f163c 5d00 N1)
 k 'esc(thX().recv + T.pinned' 'esc('\''收據可用 '\'' + T.pinned'
 # CU15 列鈕寫死中文(f163c 5d00 N1)
