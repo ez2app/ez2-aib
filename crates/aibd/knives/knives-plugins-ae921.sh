@@ -18,5 +18,7 @@ k "if (rs === 'trash_changed') { await optOpen('clean', O.src);" "if (false) { a
 k "trashN > 0 ? \`<button type=\"button\" class=\"k sm2\" data-opttrash=\"1\"" "true ? \`<button type=\"button\" class=\"k sm2\" data-opttrash=\"1\""
 # PLG5 optEmptyTrash 拿掉 trashN <= 0 檢查 => trash_empty_0_must_not_call_fingeract 紅
 k "if (!O || O.busy || hasAct('clean_empty') !== true || trashN <= 0) return;" "if (!O || O.busy || hasAct('clean_empty') !== true) return;"
+# PLG6 掃描失敗 O.trash==null 誤寫「垃圾桶是空的」=> trash_empty_unknown_must_not_draw_btn 紅
+k "const trashMsg = O.trash == null ? '沒掃到，再掃一次' : '垃圾桶是空的';" "const trashMsg = '垃圾桶是空的';"
 # FPC1 .fpcbox 改回右上角 => fpcard_bottom_center_missing 紅
 kc '.fpcbox{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);width:min(460px,calc(100vw - 28px));' '.fpcbox{position:fixed;top:14px;right:14px;width:min(460px,calc(100vw - 28px));'
