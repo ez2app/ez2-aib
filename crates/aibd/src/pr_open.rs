@@ -62,6 +62,11 @@ pub trait PrApi: Send + Sync {
     fn ready(&self, _slug: &str) -> bool {
         true
     }
+    /// 建議 #8 #4: the number of the open pull request `head` has in `slug` already, read before
+    /// any window; none when there is none or it cannot be told (then the owner is asked).
+    fn existing(&self, _slug: &str, _head: &str) -> Option<u64> {
+        None
+    }
     fn open(
         &self,
         slug: &str,
@@ -193,6 +198,28 @@ pub fn open(
     }
 }
 
+/// 建議 #8 #4: the open pull request `t`'s branch has in `slug` already, asked before any window.
+pub fn open_already(api: &dyn PrApi, slug: &str, t: &Target) -> Option<u64> {
+    api.existing(slug, &t.branch)
+}
+
+/// 建議 #8 #4 N1 (3e53b): a branch's open pull request, looked up at most once in 30 s.
+static OPEN_PRS: std::sync::LazyLock<crate::look_cache::Looks<Option<u64>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// 建議 #8 #4: the answer when the branch has open pull request `n` already (409 `pr_exists`,
+/// with its number, as after a window; and `nothing`: no window was raised).
+pub fn exists_answer(n: u64) -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(
+            json!({"code": "conflict", "reason": "pr_exists", "number": n, "nothing": true,
+            "message": words("pr_exists"), "request_id": request_id()}),
+        ),
+    )
+        .into_response()
+}
+
 fn words(reason: &str) -> &'static str {
     match reason {
         "pr_open_off" => "opening pull requests is off on this machine (pr_open in bridge.json)",
@@ -302,6 +329,21 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     }
     let ask = open_ask(&t, &slug, &title, &text, by.clone());
     let Some(ticket) = req.ticket else {
+        // 建議 #8 #4 (f163c AUDIT-empty-finger): the branch has an open pull request already:
+        // nothing to open, no window
+        let (a, s, there) = (api.clone(), slug.clone(), t.clone());
+        let had = tokio::task::spawn_blocking(move || {
+            // N1 (3e53b): at most once in 30 s for one repo and branch
+            let key = format!("{s}\n{}", there.branch);
+            OPEN_PRS.get_or(&key, crate::look_cache::now(), || {
+                open_already(a.as_ref(), &s, &there)
+            })
+        })
+        .await
+        .unwrap_or(None);
+        if let Some(n) = had {
+            return exists_answer(n);
+        }
         return crate::repos::asked(&ask);
     };
     if !crate::owner_ok::approved_for(&ticket, &ask) {
@@ -585,5 +627,36 @@ mod tests {
             shown.ends_with("草稿 PR web/ab12-1120-1 0123456789ab → ez2app/demo main"),
             "reason: facts_cut {shown}"
         );
+    }
+
+    /// 建議 #8 #4 (f163c AUDIT-empty-finger): a branch that has an open pull request is told so
+    /// before any window; one that has none, or cannot be told, is asked as before.
+    #[test]
+    fn a_branch_with_an_open_pull_request_asks_no_one() {
+        struct Has(Option<u64>);
+        impl PrApi for Has {
+            fn existing(&self, _slug: &str, head: &str) -> Option<u64> {
+                assert_eq!(head, target().branch, "precondition: head");
+                self.0
+            }
+            fn open(
+                &self,
+                _: &str,
+                _: &str,
+                _: &str,
+                _: &str,
+                _: &str,
+                _: bool,
+            ) -> Result<Opened, PrError> {
+                unreachable!("reason: opened_before_any_window")
+            }
+        }
+        assert_eq!(
+            open_already(&Has(Some(7)), "ez2app/demo", &target()),
+            Some(7),
+            "reason: open_pr_asked_again"
+        );
+        assert_eq!(open_already(&Has(None), "ez2app/demo", &target()), None);
+        assert_eq!(exists_answer(7).status(), StatusCode::CONFLICT);
     }
 }
