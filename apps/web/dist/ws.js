@@ -1977,10 +1977,10 @@
     const A = S.ar || (S.ar = { ord: {}, msg: {}, del: '' });
     if (A.loading || (!force && A.at && Date.now() - A.at < 60000)) return;
     A.loading = true;
-    try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts)) : [] }; A.err = ''; }
+    try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts)) : [], seat_orders: r && r.seat_orders && typeof r.seat_orders === 'object' && !Array.isArray(r.seat_orders) ? r.seat_orders : {} }; A.err = ''; }
     catch (e) { A.err = arErr(e); }
     A.loading = false; A.at = Date.now();
-    if (S.ftab === 'login' || S.add) render(); // 開席視窗的帳號區(soHtml)也讀這份
+    if (S.ftab === 'login' || S.add || (S.pt && S.pt.seat)) render(); // 開席視窗的帳號區(soHtml)與已開席的帳號順序(soSeatHtml)也讀這份
   }
   function arAccts(pv) {
     const P = S.ar && S.ar.d ? S.ar.d.providers.find((p) => p.provider === pv) : null, L = P ? P.accounts.filter((a) => a && typeof a.id === 'string') : [];
@@ -8395,7 +8395,7 @@
   // 開席時可替這一席排帳號先後(送 account_order);第一版只 Claude / Codex。順序是先後不是白名單:沒排到的照預設接在後面、刪掉的不算
   const SO_FAM = ['claude', 'codex'];
   const soCan = () => arHas('seat_acct_order') && arHas('acct_list'); // 同一顆 aibd 才收 account_order;舊 aibd 帶了會整個開席被拒
-  const SO_ERR = { bad_seat_acct_order: '送出的帳號順序不對,重新排一次', not_supported: '這家還不能替一席排帳號', seat_order_empty: '這一席自訂的順序是空的,至少留一組', seat_order_too_long: '每家最多排 8 組帳號', seat_order_duplicate: '同一組帳號排了兩次,重新排一次', order_changed: '帳號剛有變動,已重新讀過,再看一次順序', book_not_written: 'AIB 寫不進帳號簿' };
+  const SO_ERR = { bad_seat_acct_order: '送出的帳號順序不對,重新排一次', not_supported: '這家還不能替一席排帳號', seat_order_empty: '這一席自訂的順序是空的,至少留一組', seat_order_too_long: '每家最多排 8 組帳號', seat_order_duplicate: '同一組帳號排了兩次,重新排一次', order_changed: '帳號剛有變動,已重新讀過,再看一次順序', book_not_written: 'AIB 寫不進帳號簿', seat_not_found: '這一位已經不在了(關掉或歸檔了)', seat_not_read: 'AIB 讀不到這一位,稍後再試', page_only: '只有這台 AIB 的內建頁能改帳號順序' };
   const soErr = (e) => { const c = [rgCode(e), e && e.code].find((x) => x && Object.prototype.hasOwnProperty.call(SO_ERR, x)); return c ? SO_ERR[c] : ''; };
   function soAccts(k) { const P = S.ar && S.ar.d ? S.ar.d.providers.find((p) => p && p.provider === k) : null; return P ? P.accounts.filter((a) => a && typeof a.id === 'string') : []; }
   // 跟 aibd ordered_with 同一條:排到且還在的先、其餘照這家預設順序接後面
@@ -8438,6 +8438,44 @@
     if (i < 0 || j < 0 || j >= ids.length) return;
     [ids[i], ids[j]] = [ids[j], ids[i]]; A.so.ids = ids; A.key = idem(); render();
     const b = document.querySelector(`[data-somv="${CSS.escape(id + ':' + d)}"]:not([disabled])`) || document.querySelector(`[data-sorow="${CSS.escape(id)}"] [data-somv]:not([disabled])`); if (b) b.focus(); // 按完焦點留在同一組
+  }
+  // ebab8 22:39 派工 1(定稿第二版):已開的席事後改帳號順序。放在席位「權限模板」那格,重用同一個 soHtml(同一份 ordered_with 排法);
+  // 存 = act seat_acct_order {seat_id, ids|null}(08de5 IFACE r2 §4),下次換帳號時才生效;只 Claude / Codex;存完一定重讀 acct_list
+  function soSaved(s, k) {
+    const O = S.ar && S.ar.d && S.ar.d.seat_orders, r = O && Object.prototype.hasOwnProperty.call(O, s.seat_id) ? O[s.seat_id] : null;
+    return r && r.provider === k && Array.isArray(r.custom) && r.custom.length ? r.custom.filter((x) => typeof x === 'string') : null;
+  }
+  function soSeatA(s) {
+    const k = String(s.provider || '').toLowerCase();
+    if (!S.soSeat || S.soSeat.seat !== s.seat_id || S.soSeat.k !== k) { const sv = soSaved(s, k); S.soSeat = { seat: s.seat_id, k, so: sv ? { k, ids: sv.slice() } : null, busy: false, msg: null }; }
+    return S.soSeat;
+  }
+  const soIds = (A, k) => (A.so ? soList(A, k).map((a) => a.id) : null);
+  function soSeatHtml(s) {
+    const k = s ? String(s.provider || '').toLowerCase() : '';
+    if (!s || isArch(s) || !SO_FAM.includes(k) || !soCan()) return '';
+    const A = soSeatA(s), sv = soSaved(s, k), now = JSON.stringify(soIds(A, k)), was = JSON.stringify(sv ? soIds({ so: { k, ids: sv } }, k) : null);
+    const save = S.ar && S.ar.d && now !== was ? `<div class="ptact"><button type="button" class="go" data-sosave="1"${A.busy ? ' disabled' : ''}>${A.busy ? '存檔中…' : A.so ? '存這一位的順序' : '回到預設'}</button></div>` : '';
+    const msg = A.msg ? `<div class="trm${A.msg.bad ? ' bad' : ''}" data-somsg>${esc(A.msg.text)}</div>` : '';
+    return `<div class="soseat" data-soseat="${esc(s.seat_id)}">${soHtml(A, k)}<div class="apn sonext">改了下次換帳號時生效,不會打斷現在這一輪</div>${save}${msg}</div>`;
+  }
+  async function soSeatSave() {
+    const A = S.soSeat; if (!A || A.busy) return;
+    const s = seatById(A.seat); if (!s || isArch(s)) return;
+    const ids = soIds(A, A.k); A.busy = true; A.msg = null; render();
+    let m;
+    try { const r = await act('seat_acct_order', { seat_id: s.seat_id, ids }); m = { text: r && r.unchanged ? '跟原本一樣,沒有改' : ids ? '存好了;下次換帳號時照這個順序' : '回到預設順序了;下次換帳號時生效' }; }
+    catch (e) { m = { bad: true, text: '沒有存:' + (soErr(e) || errText(e)) }; }
+    S.soSeat = null; await arLoad(true); // 改完(或被拒)一定重讀,畫面照 aibd 存的
+    const B = soSeatA(s); B.msg = m; render();
+  }
+  async function soSeatClick(x) {
+    const box = x.closest('[data-soseat]'); if (!box) return false;
+    const A = S.soSeat; if (!A || A.seat !== box.dataset.soseat || A.busy) return true;
+    const t = x.closest('[data-soset]'); if (t) { if (t.dataset.soset === 'own') { if (!A.so) A.so = { k: A.k, ids: soAccts(A.k).map((a) => a.id) }; } else A.so = null; A.msg = null; render(); return true; }
+    const mv = x.closest('[data-somv]'); if (mv && A.so) { const v = mv.dataset.somv, p = v.lastIndexOf(':'), id = v.slice(0, p), d = Number(v.slice(p + 1)), ids = soIds(A, A.k), i = ids.indexOf(id), j = i + d; if (i >= 0 && j >= 0 && j < ids.length) { [ids[i], ids[j]] = [ids[j], ids[i]]; A.so.ids = ids; A.msg = null; render(); } return true; }
+    if (x.closest('[data-sosave]')) { await soSeatSave(); return true; }
+    return true;
   }
   function addHtml() {
     const A = S.add, PV = providers();
@@ -8901,7 +8939,7 @@
     else if (!P.list) inner = '<div class="apn">讀取中…</div>';
     else if (!P.list.length) inner = '<div class="apn">還沒有模板;到「+ AI 夥伴」→ 模式與權限 新增</div>';
     else inner = `<div class="ptl">${P.list.map((t) => { const it = ptItems(t.items), ne = ptNeWords(t.not_enforceable); return `<div class="ptc"><button type="button" class="ptp" data-ptap="${esc(t.tpl_uid)}" ${P.busy ? 'disabled' : ''}><b>${esc(t.name)}</b><em>底 ${esc(FP_MODE[t.base] || t.base)}</em><i>${esc(ptWords(it) || '什麼都不開')}</i>${ne ? `<i class="ptne">${esc(ne)}</i>` : ''}</button></div>`; }).join('')}</div><div class="apn">調高要驗證;不論調高調低,都是重開這一位之後才生效。之後改了模板不會自動套過來,要再套一次</div>`;
-    return `<div class="ptseat">${inner}${msg}${ptLogHtml(s.seat_id)}</div>`;
+    return `<div class="ptseat">${inner}${msg}${typeof soSeatHtml === 'function' ? soSeatHtml(s) : ''}${ptLogHtml(s.seat_id)}</div>`;
   }
   async function ptApply(seatId, uid) {
     const P = S.pt, t = ptOf(uid); if (!t || !seatId || P.busy) return;
@@ -8933,7 +8971,7 @@
     if (x.closest('[data-ptno]')) { P.f = null; P.msg = null; render(); return true; }
     if (x.closest('[data-ptok]')) { await ptSave(); return true; }
     const pk = x.closest('[data-ptpick]'); if (pk) { const t = ptOf(pk.dataset.ptpick); if (A && t && hasAct('perm_template_apply') === true) { A.tpl = A.tpl === t.tpl_uid ? '' : t.tpl_uid; if (A.tpl) A.mode = t.base; A.noRepoAsk = false; A.key = idem(); } render(); return true; }
-    const sa = x.closest('[data-ptsa]'); if (sa) { P.seat = P.seat === sa.dataset.ptsa ? '' : sa.dataset.ptsa; P.seatMsg = null; render(); if (P.seat && !P.list && !P.off) await ptLoad(); if (P.seat && hasAct('seat_perm_log') === true) await ptLogLoad(P.seat); return true; }
+    const sa = x.closest('[data-ptsa]'); if (sa) { P.seat = P.seat === sa.dataset.ptsa ? '' : sa.dataset.ptsa; P.seatMsg = null; render(); if (P.seat && !P.list && !P.off) await ptLoad(); if (P.seat && hasAct('seat_perm_log') === true) await ptLogLoad(P.seat); if (P.seat && typeof soCan === 'function' && soCan()) { S.soSeat = null; await arLoad(true); } return true; }
     const rv = x.closest('[data-ptrv]'); if (rv) { await ptRevoke(P.seat, rv.dataset.ptrv); return true; }
     const ap = x.closest('[data-ptap]'); if (ap) { await ptApply(P.seat, ap.dataset.ptap); return true; }
     return false;
@@ -9562,6 +9600,7 @@
     if (x.closest('[data-gagain]')) return guideSkip(false);
     if (x.closest('[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hscopy],[data-srvnew]') && await hsClick(x)) return; // S2 管理主機
     if (x.closest('[data-rgedit],[data-rgdel],[data-rgno],[data-rgok],[data-rgback],[data-rgdelok],[data-rgundo],[data-rgao],[data-rgrs]') && await rgClick(x)) return; // S4 人格 / 大腦 / 角色
+    if (x.closest('[data-soseat]') && typeof soSeatClick === 'function' && await soSeatClick(x)) return; // ebab8 22:39:已開席的帳號順序
     if (x.closest('[data-ptnew],[data-ptfine],[data-ptedit],[data-ptdel],[data-ptdelno],[data-ptdelok],[data-ptbase],[data-ptit],[data-ptno],[data-ptok],[data-ptpick],[data-ptsa],[data-ptap],[data-ptrv]') && await ptClick(x)) return; // S3 權限模板
     // c44:這一輪模型沒有回應 ⇒ 把你最後一句 @ 它的話再送一次(同一串、只送它)
     const hob = x.closest('[data-handoff]'); if (hob && !S.sending) return hoAsk(hob.dataset.handoff);

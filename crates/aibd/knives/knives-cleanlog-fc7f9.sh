@@ -388,7 +388,7 @@ k 'if (!(A.so && A.so.k === k)) A.so = { k, ids: soAccts(k).map((a) => a.id) }; 
 # SOP10 沒選自訂也帶順序(08de5 IFACE-seat-account-order r1)
 k '      if (A.so && A.so.k === pv.key && SO_FAM.includes(pv.key) && soCan()) body.account_order' '      if (SO_FAM.includes(pv.key) && soCan()) body.account_order'
 # SOP11 讀完帳號不重畫開席視窗(08de5 IFACE-seat-account-order r1)
-k '    if (S.ftab === '\''login'\'' || S.add) render();' '    if (S.ftab === '\''login'\'') render();'
+k '    if (S.ftab === '\''login'\'' || S.add || (S.pt && S.pt.seat)) render();' '    if (S.ftab === '\''login'\'' || (S.pt && S.pt.seat)) render();'
 # SOP12 沒帳號資料不去讀(08de5 IFACE-seat-account-order r1)
 k '    if (!S.ar || !S.ar.d) { arLoad(); return' '    if (!S.ar || !S.ar.d) { return'
 # SOP13 第一個還能往前(08de5 IFACE-seat-account-order r1)
@@ -533,6 +533,28 @@ k '(rc === '\''site_receipt_bad'\'' && fd ? '\''(欄位 '\'' + fd + '\'')'\'' : 
 k 'typeof e.body.field === '\''string'\'' && /^[a-z_.]{1,40}$/.test(e.body.field) ? e.body.field : '\'''\''' 'typeof e.body.field === '\''string'\'' ? e.body.field : '\'''\'''
 # SR13 page_only 沒字(6770f 382fd2404c 拒絕形狀 {code, field})
 k 'page_only: '\''只有這台 AIB 的內建頁能登記測試容器'\'', ' ''
+# SSO1 送出別席的 seat_id(ebab8 22:39 已開席改帳號順序)
+k 'await act('\''seat_acct_order'\'', { seat_id: s.seat_id, ids });' 'await act('\''seat_acct_order'\'', { seat_id: S.seats[0].seat_id, ids });'
+# SSO2 改完沒重讀(ebab8 22:39 已開席改帳號順序)
+k '    S.soSeat = null; await arLoad(true); // 改完(或被拒)一定重讀' '    S.soSeat = null; // 改完(或被拒)一定重讀'
+# SSO3 歸檔的席也畫(ebab8 22:39 已開席改帳號順序)
+k '    if (!s || isArch(s) || !SO_FAM.includes(k) || !soCan()) return '\'''\'';' '    if (!s || !SO_FAM.includes(k) || !soCan()) return '\'''\'';'
+# SSO4 不是 Claude / Codex 也畫(ebab8 22:39 已開席改帳號順序)
+k '    if (!s || isArch(s) || !SO_FAM.includes(k) || !soCan()) return '\'''\'';' '    if (!s || isArch(s) || !soCan()) return '\'''\'';'
+# SSO5 沒寫下次才生效(ebab8 22:39 已開席改帳號順序)
+k '<div class="apn sonext">改了下次換帳號時生效,不會打斷現在這一輪</div>' '<div class="apn sonext"></div>'
+# SSO6 按到別席那格也送(ebab8 22:39 已開席改帳號順序)
+k 'const A = S.soSeat; if (!A || A.seat !== box.dataset.soseat || A.busy) return true;' 'const A = S.soSeat; if (!A || A.busy) return true;'
+# SSO7 別家的存檔也當這一位的(ebab8 22:39 已開席改帳號順序)
+k 'return r && r.provider === k && Array.isArray(r.custom)' 'return r && Array.isArray(r.custom)'
+# SSO8 沒改也出存檔鈕(ebab8 22:39 已開席改帳號順序)
+k 'const save = S.ar && S.ar.d && now !== was ?' 'const save = S.ar && S.ar.d ?'
+# SSO9 權限格沒放帳號順序(ebab8 22:39 已開席改帳號順序)
+k '${msg}${typeof soSeatHtml === '\''function'\'' ? soSeatHtml(s) : '\'''\''}${ptLogHtml(s.seat_id)}' '${msg}${ptLogHtml(s.seat_id)}'
+# SSO10 回到預設送空陣列(ebab8 22:39 已開席改帳號順序)
+k 'const soIds = (A, k) => (A.so ? soList(A, k).map((a) => a.id) : null);' 'const soIds = (A, k) => (A.so ? soList(A, k).map((a) => a.id) : []);'
+# SSO11 拒了不說原因(ebab8 22:39 已開席改帳號順序)
+k 'catch (e) { m = { bad: true, text: '\''沒有存:'\'' + (soErr(e) || errText(e)) }; }' 'catch (e) { m = { bad: true, text: '\''沒有存'\'' }; }'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

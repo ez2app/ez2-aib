@@ -87,6 +87,8 @@ for (const t of acts) {
   if (/^skill_(versions|version_(read|revert|delete)|git_(preview|add))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('skill_versions') !== true || !SK_NAME_RE.test(n)) return;") && ws.includes("hasAct('skill_git_preview') !== true) return;") && ws.includes("can = (t) => hasAct(t) === true"), 'reason: branch_only_act_ungated ' + t); continue; }
   if (/^skill_git_(check|update)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('skill_git_check') !== true || !SK_NAME_RE.test(n) || (S.sk && S.sk.busy)) return;") && ws.includes("if (!local && skGit(x) && hasAct('skill_git_check') === true) b.push("), 'reason: branch_only_act_ungated ' + t); continue; } // IFACE-skill-import-versions r3:片 4 後端還沒寫;update 只從 check 的結果才能按
   if (/^acct_(list|add|remove|order)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('DESIGN-multi-account-plugin-ebab8-1127 r1') && ws.includes("if (!arHas('acct_list')) return;") && ws.includes("if (!arHas('acct_list') || !S.ar || !S.ar.d) return '';") && ws.includes("if (!a.first && arHas('acct_remove'))") && ws.includes("if (arHas('acct_order') && L.length > 1)") && ws.includes("const add = arHas('acct_add') && (!P || P.supported !== false) ?"), 'branch-only act is marked: ' + t); continue; }
+  // 08de5 705ec730ab(seat_acct_order)合進來前:頁面只在 version.acts 有它(soCan)才畫已開席的帳號順序、才送。合進來後拿掉這行
+  if (t === 'seat_acct_order' && !rust.includes('"' + t + '"')) { ok(ws.includes("const soCan = () => arHas('seat_acct_order') && arHas('acct_list');") && ws.includes("if (!s || isArch(s) || !SO_FAM.includes(k) || !soCan()) return '';"), 'reason: branch_only_act_not_gated ' + t); continue; }
   // 6770f B4 頭(site_first_register)合進來前:頁面只在 version.acts 有它、且指引給了站碼才畫鈕。合進來後拿掉這行
   if (t === 'site_first_register' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (s.why === 'not_registered' && sc && hasAct('site_first_register') === true) {"), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
@@ -1060,7 +1062,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       CSS: { escape: (x) => x }, document: { querySelector: () => ({ focus: () => c.focus.push(1) }) } };
     c.arHas = (t) => c.acts.includes(t);
     vm.createContext(c); { const r0 = ws.indexOf('  const rgCode = '); vm.runInContext(ws.slice(r0, ws.indexOf('\n', r0)), c); } { const s0 = ws.indexOf('  function arSlot('); vm.runInContext(ws.slice(s0, ws.indexOf('\n  }\n', s0) + 4), c); } // 用頁面真的十格條 // 用頁面真的 rgCode(IFACE r2:開席拒 = 400 invalid_request + reason)
-    vm.runInContext(ws.slice(a0, a1) + '\nthis.X = { SO_FAM, SO_ERR, soCan, soErr, soList, soHtml, soSet, soMove };', c);
+    vm.runInContext(ws.slice(a0, a1) + '\nthis.X = { SO_FAM, SO_ERR, soCan, soErr, soList, soHtml, soSet, soMove, soSeatHtml, soSeatClick, soSaved };', c);
     const X = c.X, ids = (L) => L.map((a) => a.id);
     // 夾具的 ordered_with:沒排 = 預設;排了 = 排到且還在的先,其餘接後;刪掉的不算
     for (const w of FX0.ordered_with) { const so = w.seat && FX0.book.seat_order[w.seat] ? { k: w.family, ids: FX0.book.seat_order[w.seat] } : null; ok(JSON.stringify(ids(X.soList({ so }, w.family))) === JSON.stringify(w.want), 'reason: seat_order_same_as_ordered_with ' + JSON.stringify([w, ids(X.soList({ so }, w.family))])); }
@@ -1089,12 +1091,40 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(['bad_seat_acct_order', 'not_supported', 'seat_order_empty', 'seat_order_too_long', 'seat_order_duplicate', 'order_changed', 'book_not_written'].every((k) => X.soErr({ code: k }) === X.SO_ERR[k] && X.SO_ERR[k]) && X.soErr({ code: 'boom' }) === '', 'reason: seat_order_error_words');
     ok(X.soErr({ status: 400, code: 'invalid_request', reason: 'seat_order_empty' }) === X.SO_ERR.seat_order_empty && X.soErr({ status: 400, code: 'refused', body: { code: 'refused', reason: 'order_changed' } }) === X.SO_ERR.order_changed && X.soErr({ status: 400, code: 'invalid_request', reason: 'persona_missing' }) === '', 'reason: seat_order_reads_reason');
     ok(JSON.stringify(X.SO_FAM) === '["claude","codex"]', 'reason: seat_order_first_version_two_brands');
+    // ebab8 22:39 派工 1:已開的席事後改帳號順序(席位「權限模板」那格);存 = seat_acct_order {seat_id, ids|null};存完一定重讀;只 Claude / Codex
+    { c.S.seats = [{ seat_id: 's_a', provider: 'codex', state: 'running' }, { seat_id: 's_b', provider: 'codex', state: 'idle' }, { seat_id: 's_c', provider: 'grok' }, { seat_id: 's_x', provider: 'codex', state: 'archived' }, { seat_id: 's_d', provider: 'claude' }];
+      c.isArch = (s) => !!s && s.state === 'archived'; c.seatById = (id) => c.S.seats.find((s) => s.seat_id === id); c.errText = (e) => e.message || '錯';
+      c.S.ar.d.seat_orders = { s_b: { provider: 'codex', custom: ['codex:b2'], order: ['codex:b2', 'codex:first', 'codex:a1'] }, s_d: { provider: 'codex', custom: ['codex:b2'] } };
+      const sent = []; let fail = null; c.act = async (ty, b) => { sent.push([ty, JSON.parse(JSON.stringify(b))]); if (fail) throw fail; if (b.seat_id && b.ids) c.S.ar.d.seat_orders[b.seat_id] = { provider: 'codex', custom: b.ids }; else delete c.S.ar.d.seat_orders[b.seat_id]; return { done: true }; };
+      const el = (m) => ({ closest: (sel) => { const k = (/^\[data-([a-z]+)\]$/.exec(sel) || [])[1]; return k && Object.prototype.hasOwnProperty.call(m, k) ? { dataset: { [k]: m[k] } } : null; } });
+      const sv = (id) => c.seatById(id);
+      let h = X.soSeatHtml(sv('s_a'));
+      ok(/<div class="soseat" data-soseat="s_a"><div class="soh"><b>帳號<\/b>/.test(h) && /class="on" aria-checked="true" data-soset="def"/.test(h) && h.includes('改了下次換帳號時生效,不會打斷現在這一輪') && !/data-sosave/.test(h), 'reason: seat_order_seat_default');
+      ok(X.soSeatHtml(sv('s_c')) === '' && X.soSeatHtml(sv('s_x')) === '', 'reason: seat_order_seat_only_claude_codex_live');
+      ok(X.soSaved(sv('s_d'), 'claude') === null && X.soSaved(sv('s_b'), 'codex') !== null, 'reason: seat_order_seat_saved_same_brand');
+      c.acts = ['acct_list']; ok(X.soSeatHtml(sv('s_a')) === '', 'reason: seat_order_seat_old_aibd'); c.acts = ['acct_list', 'seat_acct_order'];
+      h = X.soSeatHtml(sv('s_a')); await X.soSeatClick(el({ soseat: 's_a', soset: 'own' })); h = X.soSeatHtml(sv('s_a'));
+      ok(/data-sosave="1">存這一位的順序</.test(h), 'reason: seat_order_seat_save_button');
+      await X.soSeatClick(el({ soseat: 's_a', somv: 'codex:b2:-1' })); await X.soSeatClick(el({ soseat: 's_a', somv: 'codex:b2:-1' }));
+      const l0 = c.loads; await X.soSeatClick(el({ soseat: 's_a', sosave: '1' }));
+      ok(sent.length === 1 && sent[0][0] === 'seat_acct_order' && JSON.stringify(sent[0][1]) === '{"seat_id":"s_a","ids":["codex:b2","codex:first","codex:a1"]}', 'reason: seat_order_seat_sends ' + JSON.stringify(sent));
+      ok(c.loads === l0 + 1 && /data-somsg>存好了;下次換帳號時照這個順序</.test(X.soSeatHtml(sv('s_a'))) && !/data-sosave/.test(X.soSeatHtml(sv('s_a'))), 'reason: seat_order_seat_rereads_after_save');
+      // 換到 s_b(已自訂):畫它自己的;回到預設 = ids null;按到別席那格的鈕不送
+      h = X.soSeatHtml(sv('s_b')); ok(/aria-checked="true" data-soset="own"/.test(h) && h.indexOf('data-sorow="codex:b2"') < h.indexOf('data-sorow="codex:first"'), 'reason: seat_order_seat_shows_saved');
+      sent.length = 0; await X.soSeatClick(el({ soseat: 's_a', sosave: '1' })); ok(sent.length === 0, 'reason: seat_order_seat_other_box_ignored');
+      await X.soSeatClick(el({ soseat: 's_b', soset: 'def' })); ok(/data-sosave="1">回到預設</.test(X.soSeatHtml(sv('s_b'))), 'reason: seat_order_seat_back_default_button');
+      await X.soSeatClick(el({ soseat: 's_b', sosave: '1' })); ok(sent.length === 1 && JSON.stringify(sent[0][1]) === '{"seat_id":"s_b","ids":null}', 'reason: seat_order_seat_default_sends_null ' + JSON.stringify(sent));
+      // 拒了:白話 + 一樣重讀
+      fail = Object.assign(new Error('x'), { code: 'refused', reason: 'seat_not_found' }); await X.soSeatClick(el({ soseat: 's_b', soset: 'own' })); const l1 = c.loads; await X.soSeatClick(el({ soseat: 's_b', sosave: '1' }));
+      ok(c.loads === l1 + 1 && X.soSeatHtml(sv('s_b')).includes('沒有存:這一位已經不在了(關掉或歸檔了)'), 'reason: seat_order_seat_refused_words');
+      c.S.seats = []; c.S.ar.d.seat_orders = {}; c.S.soSeat = null; }
   })());
   // 開席:只有選「這一席自訂」且 aibd 認得才帶 account_order;拒了照白話、帳號變了重讀;點擊接上
   ok(ws.includes("      if (A.so && A.so.k === pv.key && SO_FAM.includes(pv.key) && soCan()) body.account_order = soList(A, pv.key).map((a) => a.id);"), 'reason: seat_order_open_sends');
   ok(ws.includes("      else if (body0 && body0.account_order && soErr(e)) { A.msg = '沒開成:' + soErr(e);") && ws.includes("if (soErr(e) === SO_ERR.order_changed) arLoad(true); }"), 'reason: seat_order_open_errors');
   ok(ws.includes("${!tpGrey && pv ? soHtml(A, pv.key) : ''}`;") && ws.includes("if (t && S.add) return soSet(t.dataset.soset); }") && ws.includes("return soMove(v.slice(0, p), Number(v.slice(p + 1))); } }"), 'reason: seat_order_wired');
-  ok(ws.includes("    if (S.ftab === 'login' || S.add) render();"), 'reason: seat_order_add_dialog_repaints');
+  ok(ws.includes("    if (S.ftab === 'login' || S.add || (S.pt && S.pt.seat)) render();"), 'reason: seat_order_add_dialog_repaints');
+  ok(ws.includes("${msg}${typeof soSeatHtml === 'function' ? soSeatHtml(s) : ''}${ptLogHtml(s.seat_id)}") && ws.includes("    if (x.closest('[data-soseat]') && typeof soSeatClick === 'function' && await soSeatClick(x)) return;"), 'reason: seat_order_seat_wired');
   // 新用戶指引(fc7f9 11-26;SPEC-onboarding-projects-ebab8-1126 r6、IFACE-guide-6770f-1126 r4b、3e53b DECISION r4、f163c PREREAD 1–16):
   // 勾只照 aibd 回的 done;404 整塊不出;新手期面板只亮聊天陪伴;路線終點只從頁面寫死表;別的對話框 / 錯誤出現就拆;走完且非專案二剛亮不建層
   {
