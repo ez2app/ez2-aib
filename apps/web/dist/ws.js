@@ -2298,7 +2298,10 @@
   const PLG_SUM_ZH = { 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.': '略過不必重跑的檢查、提早擋下必敗步驟，並記錄省下的時間。' };
   const plgSum = (p) => { const s = String((p && p.summary) || ''); return (typeof askLang === 'function' ? askLang() : 'zh-TW') === 'zh-TW' ? (PLG_SUM_ZH[s] || s) : s; };
   const PLG_PERM = { 'processes.priority': '調整 AIB 行程優先級', 'files.delete.listed': '清理表內指定快取檔', 'seats.close.idle': '收起閒置 AI 席位' };
-  const CLEAN_WHY = { old_version: '舊版本夾', old_release: 'AIB 舊版殘留', download_cache: '下載快取', app_cache: '應用程式快取', log: '紀錄檔', receipt_tree: '跑完的收據樹', target: '編譯暫存', red_receipt: '紅收據樹', merged_tree: '已合併的工作樹' };
+  // why = 為什麼是候選(6770f aib-cleanlog LEVELS 封閉碼;receipt_tree / target / red_receipt 是 kind 不是 why);不認得的寫「其他」,不印碼
+  const CLEAN_WHY = { old_version: '舊版本夾', old_release: 'AIB 舊版殘留', download_cache: '下載快取', app_cache: '應用程式快取', log: '紀錄檔', merged_tree: '已合併的工作樹',
+    build_cache: '編譯快取', green_done: '收據綠、跑完的樹', emergency: '緊急清理', node_modules: '套件夾(npm 套件)', test_browser_profile: '測試用瀏覽器資料', xcode_cache: 'Xcode 快取', old_bundle: '舊的交件包', container_image: '容器映像', snapshot: '系統快照', old_evidence: '舊的證據檔', unmerged_tree: '還沒合的工作樹', backup: '備份', vm_image: '虛擬機映像', video: '影片', browser_data: '瀏覽器資料', device_backup: '手機 / 裝置備份', trash_emptied: '垃圾桶清空', trash_seven_days: '垃圾桶滿 7 天' };
+  const clWhy = (w) => (w ? CLEAN_WHY[w] || '其他' : '');
   // 刪了會怎樣(6770f if_deleted 封閉碼)
   const CL_IFDEL = { next_build_slower: '下次編譯會比較慢', app_rebuilds_cache: 'App 會自己重建快取', downloaded_again: '下次要用時重新下載', log_gone: '舊紀錄就看不到了', no_rollback_to_it: '不能再退回這一版', old_version_gone: '舊版本就沒了', unknown: '不確定' };
   const clNm = (it) => String((it && it.name) || String((it && it.path) || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || (it && it.id) || '');
@@ -2342,7 +2345,7 @@
       } else {
         const rows = Array.isArray(r && r.rows) ? r.rows : [];
         const lvOn = rows.some((x) => x && x.level != null); // aibd 給等級(DECISION-cleanup-catalog r1 §2 常數表);整批都沒有 = 舊版 aibd,只會掃 C 類 ⇒ 當 1
-        items = rows.map((x) => ({ id: String(x.id || ''), path: String(x.path || ''), bytes: Number(x.bytes) || 0, why: CLEAN_WHY[x.why] || String(x.why || ''), rule: String(x.rule || ''), level: lvOn ? clLv(x.level) : 1, name: String(x.name || ''), last: x.last_used ? String(x.last_used) : '', after: x.if_deleted ? CL_IFDEL[x.if_deleted] || CL_IFDEL.unknown : String(x.after || ''), advice: String(x.advice || '') }));
+        items = rows.map((x) => ({ id: String(x.id || ''), path: String(x.path || ''), bytes: Number(x.bytes) || 0, why: clWhy(x.why), rule: String(x.rule || ''), level: lvOn ? clLv(x.level) : 1, name: String(x.name || ''), last: x.last_used ? String(x.last_used) : '', after: x.if_deleted ? CL_IFDEL[x.if_deleted] || CL_IFDEL.unknown : String(x.after || ''), advice: String(x.advice || '') }));
         O.skipped = Array.isArray(r && r.skipped) ? r.skipped : [];
         O.trash = r && r.trash ? r.trash : null;
         O.winUnmeasured = !!(r && r.windows_rules_measured === false);
@@ -2532,7 +2535,7 @@
         h += '<div class="cldet">' + items.map((i) => {
           const s0 = clSt(i && i.state), un = Number(i && i.until) > 0 ? clDay(i.until) : '';
           const st = s0 === 'trash' ? `<span class="st-t">在垃圾桶，${un ? esc(un) + ' ' : '7 天後'}自動空出</span>` : s0 === 'freed' ? '<span class="st-e">已空出</span>' : s0 === 'left' ? '<span class="hv">已不在垃圾桶</span>' : s0 === 'listed' ? `<span class="hv">只列出，沒動${i && i.reason ? '(' + esc(CLEAN_SKIP[i.reason] || String(i.reason)) + ')' : ''}</span>` : '<span class="hv">狀態不明</span>';
-          const why = i && i.why ? esc(CLEAN_WHY[i.why] || String(i.why)) + ' · ' : '';
+          const why = i && i.why ? esc(clWhy(i.why)) + ' · ' : '';
           const lv = i && i.level != null ? clLv(i.level) : 0, dot = lv ? `<span class="cldot cllv${lv}" title="${CL_LV[lv][1]}">${CL_LV[lv][0]} ${CL_LV[lv][1]}</span> ` : '';
           return `<div class="cldi"><span class="p">${dot}${esc(String((i && i.path) || ''))}</span><span class="b">${clSize(clIb(i))}</span><small>${why}${st}</small></div>`;
         }).join('');
@@ -5890,7 +5893,7 @@
       const npm = !(p && p.open) && typeof spNpm === 'function' && typeof S !== 'undefined' ? spNpm(k) : ''; // W-10 c2f0b 第 5 點
       const why = (held && held.block) || npm || (!p ? '這版還不能開' : p.open ? (held && held.note) || '' : R[p.reason] || '這台還不能開');
       const modes = ((p && p.modes) || ['safe']).filter((m) => !held || !held.modes || held.modes.includes(m));
-      const ms = p && Array.isArray(p.models) ? p.models.filter((m) => m && typeof m.id === 'string' && m.id && MODEL_RE.test(m.id)).slice(0, 40).map((m) => ({ id: m.id, label: String(m.label || m.id).slice(0, 80), dflt: m.default === true, used: m.used === true })) : null;
+      const ms = p && Array.isArray(p.models) ? p.models.filter((m) => m && typeof m.id === 'string' && m.id && MODEL_RE.test(m.id)).slice(0, 40).map((m) => ({ id: m.id, label: String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '').slice(0, 80), dflt: m.default === true, used: m.used === true })) : null;
       return { id: p ? p.id : k, key: k, name, b, nl: !!(p && !p.open && p.reason === 'not_logged_in'), open: !(held && held.block) && !!(p && p.open), modes: modes.length ? modes : ['safe'], why, models: ms, msrc: p && typeof p.models_source === 'string' ? p.models_source : '', mat: p && typeof p.models_fetched_at === 'string' ? p.models_fetched_at : '' };
     });
   }
@@ -7323,7 +7326,9 @@
     const L = p.models && p.models.length ? p.models : null, cur = pv && p.key === pv.key ? apPvModel(p, A) : null;
     if (!p.open) return `<optgroup label="${esc(p.name)} — 不能選:${esc(p.why || '這台還不能開')}" disabled><option value="${esc(p.key)}|" disabled>${esc(apPvLabel(p))}</option></optgroup>`;
     if (!L) return `<option value="${esc(p.key)}|" ${cur !== null ? 'selected' : ''}>${esc(apPvLabel(p))}</option>`;
-    return `<optgroup label="${esc(p.name)}">${L.map((m) => `<option value="${esc(p.key)}|${m.dflt ? '' : esc(m.id)}" ${cur !== null && (m.dflt ? !cur : cur === m.id) ? 'selected' : ''}>${esc(p.name + ' · ' + m.label)}${m.dflt ? '(預設)' : ''}${m.used ? '(用過)' : ''}</option>`).join('')}</optgroup>`;
+    // ebab8 BUG-addai-picker B1:沒設預設時 aibd 清單沒有 default 那列 ⇒ 沒有 option selected、瀏覽器顯示第一個(跟表頭「它自己的預設模型」不一致)⇒ 補一列預設列
+    const pad = L.some((m) => m.dflt) ? '' : `<option value="${esc(p.key)}|" ${cur !== null && !cur ? 'selected' : ''}>${esc(p.name + ' · 它自己的預設模型')}</option>`;
+    return `<optgroup label="${esc(p.name)}">${pad}${L.map((m) => `<option value="${esc(p.key)}|${m.dflt ? '' : esc(m.id)}" ${cur !== null && (m.dflt ? !cur : cur === m.id) ? 'selected' : ''}>${esc(p.name + ' · ' + m.label)}${m.dflt ? '(預設)' : ''}${m.used ? '(用過)' : ''}</option>`).join('')}</optgroup>`;
   }
   // Andy 05:1x:「每一次按下對應的新增 AI 品牌時,就應該要自動更新最新的 AI 模型與使用量」⇒ 開品牌那一列、或換一家時重讀 version 與 usage(3 秒內不重讀)
   // aibd 的用量只有每位夥伴的脈絡用量(usage.rs:used / window / pct / model);帳號還剩多少額度它沒有 ⇒ 寫這一版還沒有
@@ -7342,7 +7347,9 @@
   }
   // 08de5 A15(IFACE-a1-a15,頭 308171af95):GET /api/v1/usage 多 providers.{claude|codex}.quota = {windows:[{name, used_pct, resets_at?, status?, window_mins?}], source, status?, plan?, seen_at};
   // 沒看過 = {quota:null, quota_reason:'not_seen_yet'};不會有餘額 / 金額 ⇒ 只寫「用了幾 %、何時重算」;名字 / 狀態是 [a-z_] 小字,頁面自己翻,不認得照原字
-  const QW_NAME = { five_hour: '五小時', seven_day: '七天', seven_day_opus: '七天 · Opus', seven_day_sonnet: '七天 · Sonnet', primary: '主要額度', secondary: '次要額度' };
+  const QW_NAME = { five_hour: '五小時', seven_day: '七天', seven_day_opus: '七天 · Opus', seven_day_sonnet: '七天 · Sonnet', seven_day_overage_included: '七天 · 加購用量', primary: '主要額度', secondary: '次要額度' };
+  // 不認得的名字：底線換空白、最多 16 字 + 省略號(原字放 title),不准壓到進度條
+  const qwRaw = (nm) => { const t = String(nm || '').replace(/_+/g, ' ').trim(); return t.length > 16 ? t.slice(0, 16) + '…' : t; };
   const QW_ST = { allowed: '可用', allowed_warning: '快到上限', rejected: '已到上限' };
   const qwWhen = (sec) => { const n = Number(sec); if (!Number.isFinite(n) || n <= 0) return ''; const d = new Date(n * 1000), now = new Date(); return (d.toDateString() === now.toDateString() ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + d.toTimeString().slice(0, 5); };
   function apQuota(p) {
@@ -7353,9 +7360,9 @@
     const W = q.windows.slice(0, 8).map((w) => {
       const pct = Math.max(0, Math.min(100, Number(w && w.used_pct) || 0)), nm = String((w && w.name) || ''), wm = Number(w && w.window_mins);
       // f163c A15 N1:有 window_mins 就以長度為準(codex primary 300 = 5 小時),沒有才翻名字
-      const label = Number.isFinite(wm) && wm > 0 ? (wm % 1440 === 0 ? wm / 1440 + ' 天' : wm % 60 === 0 ? wm / 60 + ' 小時' : wm + ' 分') : QW_NAME[nm] || nm || '額度';
+      const label = Number.isFinite(wm) && wm > 0 ? (wm % 1440 === 0 ? wm / 1440 + ' 天' : wm % 60 === 0 ? wm / 60 + ' 小時' : wm + ' 分') : QW_NAME[nm] || qwRaw(nm) || '額度';
       const at = qwWhen(w && w.resets_at), st = w && w.status ? QW_ST[w.status] || String(w.status) : '';
-      return `<div class="qw${pct >= 90 ? ' red' : pct >= 70 ? ' warn' : ''}"><span>${esc(label)}</span><progress class="usep" max="100" value="${pct}"></progress><b>用了 ${esc(String(Math.round(pct * 10) / 10))}%</b><i>${at ? esc(at) + ' 重算' : ''}${st ? (at ? ' · ' : '') + esc(st) : ''}</i></div>`;
+      return `<div class="qw${pct >= 90 ? ' red' : pct >= 70 ? ' warn' : ''}"><span title="${esc(nm)}">${esc(label)}</span><progress class="usep" max="100" value="${pct}"></progress><b>用了 ${esc(String(Math.round(pct * 10) / 10))}%</b><i>${at ? esc(at) + ' 重算' : ''}${st ? (at ? ' · ' : '') + esc(st) : ''}</i></div>`;
     }).join('');
     const seen = qwWhen(q.seen_at), tail = [q.plan ? '方案 ' + String(q.plan) : '', q.status ? QW_ST[q.status] || String(q.status) : '', seen ? '看到於 ' + seen : ''].filter(Boolean).join(' · ');
     return `<div class="apn">帳號額度(AIB 從 ${esc(p.name)} 自己回報的數字讀,只有用了幾 %,沒有餘額)${tail ? ' · ' + esc(tail) : ''}</div><div class="qws">${W || '<div class="apn">沒有額度視窗</div>'}</div>`;

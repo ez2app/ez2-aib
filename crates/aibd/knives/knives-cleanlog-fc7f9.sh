@@ -101,3 +101,23 @@ k 'too_many_red: '\''紅色刪除一次最多 5 項，請分批送'\'', ' ''
 k '+ (left ? `；還有 ${left} 項個人資料勾著，再按「紅色刪除」送下一批` : '\'''\'');' '+ '\'''\'';'
 # CLR14 風險頁列的不是這批
 k 'L = all.slice(0, CL_RED_MAX), tot =' 'L = all, tot ='
+# ADB1 沒設預設時沒有預設列
+k 'const pad = L.some((m) => m.dflt) ? '\'''\'' :' 'const pad = true ? '\'''\'' :'
+# ADB1b 預設列沒選中
+k '${cur !== null && !cur ? '\''selected'\'' : '\'''\''}>${esc(p.name + '\'' · 它自己的預設模型'\'')}' '${'\'''\''}>${esc(p.name + '\'' · 它自己的預設模型'\'')}'
+# ADB1c 每列都掛別名說明
+k 'label: String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '\'''\'').slice(0, 80)' 'label: String(m.label || m.id).slice(0, 80)'
+# ADB2 加購用量不翻
+k 'seven_day_overage_included: '\''七天 · 加購用量'\'', ' ''
+# ADB2b 長名字不截
+k 'return t.length > 16 ? t.slice(0, 16) + '\''…'\'' : t; };' 'return t; };'
+# ADB2c 名字欄壓到進度條
+kc '.qws .qw>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' '.qws .qw>span{}'
+# CLW1 why 碼沒翻寫原碼
+k 'const clWhy = (w) => (w ? CLEAN_WHY[w] || '\''其他'\'' : '\'''\'');' 'const clWhy = (w) => (w ? CLEAN_WHY[w] || w : '\'''\'');'
+# CLW2 綠收據樹不翻
+k 'green_done: '\''收據綠、跑完的樹'\'', ' ''
+# CLW3 記錄的 why 不走翻字
+k 'const why = i && i.why ? esc(clWhy(i.why)) + '\'' · '\'' : '\'''\'';' 'const why = i && i.why ? esc(String(i.why)) + '\'' · '\'' : '\'''\'';'
+# CLN1 垃圾桶 / 已空出的量取成估計值
+k 's === '\''freed'\'' ? b.freed || b.trashed : s === '\''trash'\'' || s === '\''left'\'' ? b.trashed : b.estimated' 's === '\''freed'\'' ? b.estimated : s === '\''trash'\'' || s === '\''left'\'' ? b.estimated : b.estimated'

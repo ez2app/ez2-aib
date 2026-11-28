@@ -1343,11 +1343,16 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     const h1 = cx.O(cl, cl, { provider: 'claude', model: 'sonnet' });
     ok(h1.includes('<optgroup label="Claude">') && h1.includes('<option value="claude|" >Claude · Opus &#60;x&#62;(預設)</option>') && h1.includes('<option value="claude|sonnet" selected>Claude · Sonnet(用過)</option>'), 'reason: s1f_models_listed');
     ok(/<optgroup label="Grok — 不能選:這版還不能開" disabled><option value="grok\|" disabled>Grok · 它自己的預設模型<\/option><\/optgroup>/.test(cx.O({ key: 'grok', id: 'grok', name: 'Grok', open: false, why: '這版還不能開' }, cl, {})), 'reason: s1f_closed_group');
+    // ebab8 BUG-addai-picker B1:清單沒有預設那列 ⇒ 補「它自己的預設模型」在最前面，沒設時選它
+    { const cn = { key: 'claude', id: 'claude', name: 'Claude', open: true, models: [{ id: 'fable', label: 'fable' }, { id: 'opus', label: 'opus' }] };
+      const b1 = cx.O(cn, cn, { provider: 'claude' }), b1m = cx.O(cn, cn, { provider: 'claude', model: 'opus' });
+      ok(b1.startsWith('<optgroup label="Claude"><option value="claude|" selected>Claude · 它自己的預設模型</option><option value="claude|fable" >') && b1m.includes('<option value="claude|" >Claude · 它自己的預設模型</option>') && b1m.includes('<option value="claude|opus" selected>') && !h1.includes('它自己的預設模型'), 'reason: b1_no_default_row ' + b1.slice(0, 200)); }
+    ok(ws.includes("label: String(m.label || m.id).replace(/\\([^()]*內建別名[^()]*\\)$/, '').slice(0, 80)"), 'reason: b1_alias_note_every_row');
     ok(cx.O({ key: 'claude', id: 'claude', name: 'Claude', open: true, models: null }, cl, { provider: 'claude' }) === '<option value="claude|" selected>Claude · opus</option>' && cx.M(cl, { provider: 'claude', model: 'haiku' }) === '', 'reason: s1f_no_list_fallback');
     ok(ws.includes("if (S.add.rowOpen === 'brand') apPvRefresh();") && ws.includes("render(); if (nw) apPvRefresh(); } return; }") && ws.includes("if (apPvModel(pv, A)) body.model = A.model;") && ws.includes("帳號額度:這一版 AIB 還沒有") && ws.includes("const [v, u] = await Promise.all([soft(get('/api/v1/version')).catch(() => null), soft(get('/api/v1/usage')).catch(() => null)]);"), 'reason: s1f_refresh_wired'); }
   // 08de5 A15:帳號額度只寫用了幾 %、何時重算;沒 providers = 這一版還沒有;沒看過 = 照實寫;名字不認得照原字;不會有餘額
   { const S = {}; const cq = vm.createContext({ S, esc: (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) });
-    vm.runInContext(['QW_NAME', 'QW_ST', 'qwWhen'].map((k) => (ws.match(new RegExp('  const ' + k + ' = [^\n]*\n')) || [''])[0]).join('') + fnSrc('apQuota') + '\nthis.apQuota = apQuota;', cq);
+    vm.runInContext(['QW_NAME', 'qwRaw', 'QW_ST', 'qwWhen'].map((k) => (ws.match(new RegExp('  const ' + k + ' = [^\n]*\n')) || [''])[0]).join('') + fnSrc('apQuota') + '\nthis.apQuota = apQuota;', cq);
     const CL = { id: 'claude', name: 'Claude' }, CX = { id: 'codex', name: 'Codex' };
     ok(cq.apQuota(CL).includes('帳號額度:這一版 AIB 還沒有'), 'reason: a15_no_providers');
     S.usage = { usage: [], providers: { claude: { quota: null, quota_reason: 'not_seen_yet' } } };
@@ -1356,8 +1361,12 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     S.usage.providers.claude = { quota: { source: 'claude_stream', status: 'allowed', seen_at: 1795400000, windows: [{ name: 'seven_day', used_pct: 42.5, resets_at: 1795400000, status: 'allowed' }, { name: 'five_hour', used_pct: 95 }, { name: 'weird_<x>', used_pct: 150 }] } };
     S.usage.providers.codex = { quota: { source: 'codex_app_server', plan: 'plus', windows: [{ name: 'primary', used_pct: 12, window_mins: 300 }, { name: 'zz', used_pct: 3, window_mins: 10080 }] } };
     const h = cq.apQuota(CL), x = cq.apQuota(CX);
-    ok(h.includes('<span>七天</span><progress class="usep" max="100" value="42.5"></progress><b>用了 42.5%</b>') && /重算 · 可用<\/i>/.test(h) && h.includes('qw red"><span>五小時</span>') && h.includes('<span>weird_&lt;x&gt;</span><progress class="usep" max="100" value="100">') && !/餘額 \d|剩 \d|\$/.test(h) && h.includes('沒有餘額'), 'reason: a15_windows ' + h.slice(0, 400));
-    ok(x.includes('<span>5 小時</span>') && !x.includes('主要額度') && x.includes('<span>7 天</span>') && x.includes('方案 plus'), 'reason: a15_codex_windows ' + x.slice(0, 300)); }
+    ok(h.includes('<span title="seven_day">七天</span><progress class="usep" max="100" value="42.5"></progress><b>用了 42.5%</b>') && /重算 · 可用<\/i>/.test(h) && h.includes('qw red"><span title="five_hour">五小時</span>') && h.includes('<span title="weird_&lt;x&gt;">weird &lt;x&gt;</span><progress class="usep" max="100" value="100">') && !/餘額 \d|剩 \d|\$/.test(h) && h.includes('沒有餘額'), 'reason: a15_windows ' + h.slice(0, 400));
+    // ebab8 BUG-addai-picker B2:seven_day_overage_included 要翻;不認得的長名字截 16 字、原字放 title、不壓進度條
+    S.usage.providers.claude.quota.windows = [{ name: 'seven_day_overage_included', used_pct: 5 }, { name: 'some_very_long_window_name_here', used_pct: 1 }];
+    { const b = cq.apQuota(CL); ok(b.includes('<span title="seven_day_overage_included">七天 · 加購用量</span>') && b.includes('<span title="some_very_long_window_name_here">some very long w…</span>'), 'reason: b2_quota_name ' + b.slice(0, 300)); }
+    ok(/\.qws \.qw>span\{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/.test(read('apps/web/dist/ws.css')), 'reason: b2_quota_name_overlaps_bar');
+    ok(x.includes('<span title="primary">5 小時</span>') && !x.includes('主要額度') && x.includes('<span title="zz">7 天</span>') && x.includes('方案 plus'), 'reason: a15_codex_windows ' + x.slice(0, 300)); }
   // 4. 存哪裡不再預設跟別的夥伴共用;同名人格先挑有常用第二大腦的
   ok(!/if \(WSO\.length\) A\.withSeat = WSO\[0\]\.seat_id;/.test(ws) && /if \(!A\.dflt && pv\) \{ A\.dflt = true; if \(canW\) A\.mode = 'work'; \}/.test(ws), 'reason: s1b_shared_folder_default');
   const B = { node: '', mode: 'safe' }; F.apPick(B, 'research:0'); ok(B.persona === 'u3', 'reason: s1b_persona_with_brain ' + B.persona);
@@ -2803,7 +2812,7 @@ lateChecks.push((async () => {
 {
   const sA = ws.indexOf('  const PLG_RUNS ='), eA = ws.indexOf('  const MKT_ERR =');
   const MB = 1048576, GB = 1073741824, calls = [];
-  const bt = (n, st) => ({ estimated: n, freed: st === 'freed' ? n : 0, trashed: st === 'in_trash' || st === 'left_trash' ? n : 0 });
+  const bt = (n, st) => ({ estimated: st === 'not_cleaned' ? n : n + 7 * MB, freed: st === 'freed' ? n : 0, trashed: st === 'in_trash' || st === 'left_trash' ? n : 0 }); // f163c N1:估計值跟實際不同，取錯欄位會紅
   const ENT = [
     { event: 'e1', at: 1795849000, kind: 'manual', host: 'this', items: [{ path: '~/a', bytes: bt(300 * MB, 'in_trash'), why: 'old_version', state: 'in_trash', until: 1796453800 }, { path: '~/b', bytes: bt(100 * MB, 'freed'), why: 'download_cache', state: 'freed', until: 0 }], skipped: [{ path: '~/c', why: 'old_version', reason: 'in_use' }] },
     { event: 'e2', at: 1795830000, kind: 'empty', host: 'this', items: [{ path: '垃圾桶 3 項', bytes: bt(GB, 'freed'), state: 'freed' }] },
@@ -2853,7 +2862,7 @@ lateChecks.push((async () => {
   // CL2 / CL5:記錄文字全跳脫、垃圾桶 / 狀態不明不算已空出
   {
     const b2 = { S: { opt: { kind: 'clean', tab: 'log', items: [], picks: {}, log: null } }, hasAct: () => true, render: () => 0, errText: (e) => String(e), esc: box.esc,
-      act: async () => ({ state: 'ok', cleans: [{ event: 'x"><img src=x onerror=alert(1)>', at: 1795849000, kind: 'receipt_tree', host: '<img src=x onerror=alert(2)>', items: [{ path: '<img src=x onerror=alert(3)>', bytes: { estimated: 100 * MB, freed: 0, trashed: 100 * MB }, why: '<b>w</b>', state: 'in_trash', level: 2 }, { path: '/p', bytes: 'x', state: 'freed' }, { path: '/q', bytes: { estimated: 50 * MB, freed: 50 * MB, trashed: 0 }, state: 'weird' }, { path: '/r', bytes: { estimated: 9 * MB, freed: 0, trashed: 0 }, state: 'not_cleaned', reason: '<u>' }, { path: '/s', bytes: { estimated: 20 * MB, freed: 0, trashed: 20 * MB }, state: 'left_trash' }], skipped: [{ path: '<svg onload=1>', reason: '<i>' }] }], more: false }) };
+      act: async () => ({ state: 'ok', cleans: [{ event: 'x"><img src=x onerror=alert(1)>', at: 1795849000, kind: 'receipt_tree', host: '<img src=x onerror=alert(2)>', items: [{ path: '<img src=x onerror=alert(3)>', bytes: { estimated: 130 * MB, freed: 0, trashed: 100 * MB }, why: '<b>w</b>', state: 'in_trash', level: 2 }, { path: '/p', bytes: 'x', state: 'freed' }, { path: '/q', bytes: { estimated: 60 * MB, freed: 50 * MB, trashed: 0 }, state: 'weird' }, { path: '/r', bytes: { estimated: 9 * MB, freed: 0, trashed: 0 }, state: 'not_cleaned', reason: '<u>' }, { path: '/s', bytes: { estimated: 25 * MB, freed: 0, trashed: 20 * MB }, state: 'left_trash' }], skipped: [{ path: '<svg onload=1>', reason: '<i>' }] }], more: false }) };
     vm.createContext(b2); vm.runInContext(ws.slice(sA, eA) + '\nthis.oh = optHtml; this.cl = clLoad; this.clNew = clNew;', b2);
     b2.S.opt.log = b2.clNew('month');
     lateChecks.push(b2.cl().then(() => {
@@ -2913,6 +2922,12 @@ lateChecks.push((async () => {
     const b4 = { S: {}, hasAct: () => true, render: () => 0, errText: (e) => String(e), esc: (x) => String(x), act: async () => ({ rows: [{ id: 'a', path: '/a', bytes: 5 }, { id: 'b', path: '/b', bytes: 5 }] }) };
     vm.createContext(b4); vm.runInContext(ws.slice(sA, eA) + '\nthis.oo = optOpen;', b4);
     lateChecks.push(b4.oo('clean', 'disk').then(() => ok(b4.S.opt.picks.a && b4.S.opt.picks.b && b4.S.opt.items.every((it) => it.level === 1), 'reason: cl_old_aibd_picks')));
+  }
+  { // f163c r2 L1:aibd aib-cleanlog LEVELS 的 why 碼逐一都要有字;不認得寫「其他」不印碼;kind 不混進 why
+    const cw = vm.createContext({}); vm.runInContext((ws.match(/  const CLEAN_WHY = \{[\s\S]*?\};\n/) || [''])[0] + (ws.match(/  const clWhy = [^\n]*\n/) || [''])[0] + 'this.W = CLEAN_WHY; this.f = clWhy;', cw);
+    const LV = ['build_cache', 'green_done', 'emergency', 'node_modules', 'test_browser_profile', 'xcode_cache', 'old_bundle', 'container_image', 'snapshot', 'old_evidence', 'unmerged_tree', 'backup', 'vm_image', 'video', 'browser_data', 'device_backup', 'trash_emptied', 'trash_seven_days', 'merged_tree'];
+    const miss = LV.filter((k) => !cw.W[k] || /[a-z]_[a-z]/.test(cw.W[k]));
+    ok(!miss.length && cw.f('zz_new') === '其他' && cw.f('') === '' && !('receipt_tree' in cw.W) && !('target' in cw.W) && !('red_receipt' in cw.W), 'reason: cl_why_codes_untranslated ' + miss.join(','));
   }
   ok(!ws.includes('data-clredtyped') && !ws.includes("'beforeinput'") && !ws.includes('S.opt.red = { typed:'), 'reason: cl_red_typing_box_on_page_src');
   ok(ws.includes("const clT = x.closest('[data-cltab]');") && ws.includes("const clR = x.closest('[data-clrng]'); if (clR && S.opt) { S.opt.log = clNew(clR.dataset.clrng); return clLoad(); }") && ws.includes("if (x.closest('[data-clmore]')) return clLoad(true);") && ws.includes("if (x.closest('[data-clredgo]')) return clRedGo();"), 'reason: cl_clicks_not_wired');
