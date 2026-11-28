@@ -134,7 +134,7 @@
   // 用登入卡同一份官方檔(RELOG_LOGO,docs/design/BRAND-LOGOS-login-card.md 來源與 sha256),中性底、不染色;舊的自畫示意與「查不到就當 Claude」拿掉
   const PV_KEY = { claude: 'claude', anthropic: 'claude', codex: 'codex', openai: 'codex', grok: 'grok', xai: 'grok', copilot: 'copilot', github: 'copilot', agy: 'agy', antigravity: 'agy', gemini: 'agy' };
   const BRAND = { claude: 'bc', codex: 'bx', agy: 'bg', grok: 'bk', copilot: 'bp' };
-  const pvKey = (p) => PV_KEY[String(p || '').toLowerCase()] || '';
+  const pvKey = (p) => { const x = String(p || '').toLowerCase(); return Object.prototype.hasOwnProperty.call(PV_KEY, x) ? PV_KEY[x] : ''; }; // 3e53b a0939 N1:__proto__ / constructor 不准拿到原型
   // 沒有官方檔的(Antigravity 等 Andy 同意抓檔;不認得的家)⇒ 中性底 + 字樣,不畫假 logo
   const BRAND_TXT = { agy: 'Ag' };
   function brandMark(k) {

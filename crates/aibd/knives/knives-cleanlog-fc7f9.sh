@@ -719,6 +719,8 @@ k '${typeof brandBox === '\''function'\'' ? brandBox(p.key) : '\'''\''}${esc(p.n
 k '${typeof brandBox === '\''function'\'' ? brandBox(x.provider, '\''apmav'\'') :' '${false ? brandBox(x.provider, '\''apmav'\'') :'
 # BRL9 兩家同一格(ebab8 11-29 04:42 品牌 Logo)
 k '  const BRAND = { claude: '\''bc'\'', codex: '\''bx'\'', agy: '\''bg'\'', grok: '\''bk'\'', copilot: '\''bp'\'' };' '  const BRAND = { claude: '\''bc'\'', codex: '\''bx'\'', agy: '\''bg'\'', grok: '\''bk'\'', copilot: '\''bc'\'' };'
+# BRL10 對照取到原型(3e53b a0939 N1)
+k 'return Object.prototype.hasOwnProperty.call(PV_KEY, x) ? PV_KEY[x] : '\'''\''; }; // 3e53b' 'return PV_KEY[x] || '\'''\''; }; // 3e53b'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

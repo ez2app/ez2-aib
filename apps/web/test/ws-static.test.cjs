@@ -3330,6 +3330,7 @@ lateChecks.push((async () => {
     ok(a > 0 && b > a && X && X.R, 'reason: brand_block_found');
     for (const [p, k] of [['claude', 'claude'], ['codex', 'codex'], ['grok', 'grok'], ['copilot', 'copilot'], ['Copilot', 'copilot'], ['openai', 'codex'], ['github', 'copilot']]) ok(X.pvKey(p) === k && src(X.brandMark(X.pvKey(p))) === X.R[k], 'reason: brand_official_logo ' + p);
     for (const p of ['agy', 'antigravity', 'gemini']) ok(X.pvKey(p) === 'agy' && X.brandMark('agy') === '<b class="lgt">Ag</b>', 'reason: brand_agy_text_until_file ' + p);
+    ok(['__proto__', 'constructor', 'toString', 'hasOwnProperty'].every((p) => X.pvKey(p) === ''), 'reason: brand_key_own_only');
     ok(X.pvKey('mystery') === '' && X.brandMark('') === '<b class="lgt">?</b>' && !X.brandMark('').includes(X.R.claude), 'reason: brand_unknown_not_claude');
     const keys = ['claude', 'codex', 'agy', 'grok', 'copilot'].map((k) => X.BRAND[k]); ok(new Set(keys).size === 5 && keys.every(Boolean), 'reason: brand_five_distinct ' + JSON.stringify(keys));
     ok(X.brandBox('copilot', 'apmav') === '<span class="lg sm bp apmav" aria-hidden="true">' + X.brandMark('copilot') + '</span>' && X.brandBox('nope').startsWith('<span class="lg sm bn"'), 'reason: brand_box');
