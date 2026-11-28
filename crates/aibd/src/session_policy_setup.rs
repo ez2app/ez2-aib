@@ -184,7 +184,23 @@ pub fn look_node(
         {
             continue;
         }
-        let why = if kind_of(&real, &head) != Kind::Node {
+        let kind = kind_of(&real, &head);
+        if kind == Kind::Native && first.is_none() {
+            // f163c REVIEW-copilot-node N3: a native copilot is not taken until its maker's Team
+            // ID is in POLICY_TEAMS (as grok's); said so, not called an npm install
+            first = Some(Look {
+                name: name.to_owned(),
+                kind: LookKind::Unsigned,
+                why: format!(
+                    "{}: a native copilot; AIB does not know its maker's signature yet",
+                    listed.display()
+                ),
+                path: Some(listed),
+                signer: None,
+            });
+            continue;
+        }
+        let why = if kind != Kind::Node {
             Some("not copilot's npm package")
         } else if !allowlist::copilot_entry_in(&real, places) {
             Some("not in npm's global folder of an official node install (Homebrew / nodejs.org)")
@@ -737,6 +753,8 @@ pub async fn state(State(st): State<AppState>) -> Response {
             json!({"name": l.name, "kind": l.kind.word(),
                    "path": l.path.as_ref().map(|p| p.to_string_lossy().into_owned()),
                    "signer": l.signer,
+                   // why a provider found is not one aibd starts (fc7f9 / 3e53b REVIEW-cleanpage N6)
+                   "why": l.why,
                    "words": (l.kind == LookKind::Node).then_some(NODE_WORDS)})
         })
         .collect();

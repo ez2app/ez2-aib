@@ -1573,6 +1573,9 @@ mod tests {
             node: vec![r.join("node")],
             npm: vec![r.join("npm").join("lib")],
         };
+        let _guard = PLACES_TEST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         test_node_places(Some(places.clone()));
         let policy = |name: &str, path: &Path, signer: Option<&str>| SessionPolicy {
             programs: vec![Program {
@@ -1641,4 +1644,61 @@ mod tests {
         // a native program is started as it is
         assert_eq!(launch_argv(&[s(&node)]), Ok(vec![s(&node)]));
     }
+
+    /// f163c REVIEW-copilot-node N4: with no links (every system, Windows among them), copilot's
+    /// entry in npm's folder is started as `<official node> <entry>`, the real paths as the
+    /// system spells them; out of the place, or with no node, it is not started.
+    #[test]
+    fn launch_argv_runs_copilot_s_entry_with_the_official_node_everywhere() {
+        let t = tempfile::tempdir().unwrap();
+        let r = std::fs::canonicalize(t.path()).unwrap();
+        let put = |p: &Path, body: &[u8]| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, body).unwrap();
+        };
+        let node = r
+            .join("nodejs")
+            .join(if cfg!(windows) { "node.exe" } else { "node" });
+        put(&node, b"MZ\0\0\0\0\0\0\0\0\0\0");
+        let entry = COPILOT_ENTRY
+            .iter()
+            .fold(r.join("npm"), |p, part| p.join(part));
+        put(&entry, b"#!/usr/bin/env node\n");
+        let places = NodePlaces {
+            candidates: vec![node.clone()],
+            node: vec![r.join("nodejs")],
+            npm: vec![r.join("npm")],
+        };
+        let shown = |p: &Path| {
+            exec_path(std::fs::canonicalize(p).unwrap())
+                .to_str()
+                .unwrap()
+                .to_owned()
+        };
+        assert!(copilot_entry_in(
+            &std::fs::canonicalize(&entry).unwrap(),
+            &places
+        ));
+        assert_eq!(node_in(&places).as_deref(), Some(Path::new(&shown(&node))));
+        let _guard = PLACES_TEST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        test_node_places(Some(places.clone()));
+        let got = launch_argv(&[shown(&entry), "-p".into()]);
+        let away = r.join("away").join("x.js");
+        put(&away, b"#!/usr/bin/env node\n");
+        let away_got = launch_argv(&[shown(&away)]);
+        test_node_places(Some(NodePlaces {
+            candidates: vec![],
+            ..places
+        }));
+        let none_got = launch_argv(&[shown(&entry)]);
+        test_node_places(None);
+        assert_eq!(got, Ok(vec![shown(&node), shown(&entry), "-p".into()]));
+        assert_eq!(away_got, Err(Refused::ProviderInstall));
+        assert_eq!(none_got, Err(Refused::ProviderInstall));
+    }
+
+    /// The tests that set the node places one at a time (3e53b REVIEW-copilotnode N4).
+    static PLACES_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 }
