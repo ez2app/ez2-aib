@@ -15,4 +15,10 @@ ks() { python3 -I scripts/knife.py crates/aibd/src/host_ssh.rs "$1" "$2" --expec
         -- cargo test -p aibd --locked --test host_exec_tree_windows "$3" || fail=1; }
 # HW2 (3e53b REVIEW-hostwin4 N2) ssh.exe is started with no environment at all: it ends at once, no host run connects (bites the_system_ssh_reaches_the_network_with_systemroot_alone)
 ks '        cmd.env("SystemRoot", root);' '        let _ = root;' the_system_ssh_reaches_the_network_with_systemroot_alone
+kr() { python3 -I scripts/knife.py crates/aibd/src/receipt_link.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "$3" || fail=1; }
+# HW3 the receipts key's ssh-keygen is started with no environment again (bites receipt_link::tests::windows_ssh_keygen_makes_the_receipts_key: receipts_key_not_made)
+kr '        let made = crate::host_ssh::system_env(&mut Command::new(keygen))' '        let made = Command::new(keygen).env_clear()' receipt_link::tests::windows_ssh_keygen_makes_the_receipts_key
+# HW4 (3e53b REVIEW-hostwin4 L1) a receipts key others may read is used on Windows (bites the same test: open_key_taken)
+kr '        && crate::platform::windows::verify_owner_only(p).is_ok()' '        && (crate::platform::windows::verify_owner_only(p).is_ok() || p.exists())' receipt_link::tests::windows_ssh_keygen_makes_the_receipts_key
 exit "$fail"

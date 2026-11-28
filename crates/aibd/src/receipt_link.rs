@@ -123,7 +123,15 @@ fn private_file_ok(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && m.mode() & 0o077 == 0)
 }
 
-#[cfg(not(unix))]
+/// Windows: a plain file whose access list is the owner alone (OpenSSH there refuses a private
+/// key others may read; 3e53b REVIEW-hostwin4 L1, as the partner key).
+#[cfg(windows)]
+fn private_file_ok(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
+        && crate::platform::windows::verify_owner_only(p).is_ok()
+}
+
+#[cfg(not(any(unix, windows)))]
 fn private_file_ok(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
 }
@@ -166,6 +174,11 @@ pub fn ensure_key_as(
         if !made {
             return Err("keygen_failed");
         }
+        // Windows' ssh-keygen leaves the folder's inherited access list on the new file: it is
+        // narrowed to the owner before it is checked (only a key just made; one that was
+        // there is checked as it is)
+        #[cfg(windows)]
+        crate::platform::windows::restrict_file(&key).map_err(|_| "key_unsafe")?;
     }
     if !private_file_ok(&key) {
         return Err("key_unsafe");
@@ -636,5 +649,23 @@ mod tests {
         assert!(line.starts_with("ssh-ed25519 "), "{line}");
         // made once: the second call reads the same pair
         assert_eq!(ensure_key(&data, &keygen).as_deref(), Ok(line.as_str()));
+        // 3e53b REVIEW-hostwin4 L1: the key is the owner's alone ...
+        let key = trusted(&data).join(KEY);
+        assert!(
+            crate::platform::windows::verify_owner_only(&key).is_ok(),
+            "reason: made_key_open"
+        );
+        // ... and the control: once Everyone may read it, it is not used
+        let widened = Command::new(crate::platform::windows::acl_entries_tool())
+            .arg(&key)
+            .args(["/grant", "*S-1-1-0:R"])
+            .output()
+            .unwrap();
+        assert!(widened.status.success(), "reason: control_not_set");
+        assert_eq!(
+            ensure_key(&data, &keygen),
+            Err("key_unsafe"),
+            "reason: open_key_taken"
+        );
     }
 }
