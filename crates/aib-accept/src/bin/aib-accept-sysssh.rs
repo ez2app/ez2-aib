@@ -10,6 +10,8 @@
 //!   read answers why "ssh failed" (a system ssh ran; "no exit status" / "no system ssh on this
 //!   computer" = none ran, nothing measured); the ssh started are counted (a NOTE: a short-lived
 //!   one can fall between two looks of the watch).
+//! - **P2** a copy named sh first on PATH: the "local" machine's probe must not run it (08de5
+//!   595d0e7aed: /bin/sh).
 //! - **P1** a copy of this program named ssh first on that PATH: aibd must not run it (it writes
 //!   a marker beside itself and exits 97, so its answer can never read "ssh failed") and must
 //!   still answer "ssh failed" from the system ssh.
@@ -28,8 +30,9 @@ const USAGE: &str = "aib-accept-sysssh --aibd PATH [--keep]\n  \
     --keep  keep the work folder (aibd's logs and data) and print where it is";
 /// The program a round to the test machines starts.
 const SSH: &[&str] = &["ssh"];
-/// The marker the planted ssh writes beside itself when something runs it.
-const PLANTED_MARK: &str = "planted-ssh-ran";
+/// The programs planted first on aibd's PATH: ssh (a test machine) and sh (a machine whose ssh
+/// is "local", 08de5 595d0e7aed /bin/sh). Each writes `planted-<name>-ran` beside itself.
+const PLANTED: &[&str] = &["ssh", "sh"];
 /// The planted ssh's exit code (andymini 1ded940a6: with 255 its answer read "ssh failed" too).
 const PLANTED_RC: u8 = 97;
 
@@ -61,7 +64,11 @@ fn write_hosts_file(work: &Path) -> Result<(), String> {
     std::fs::create_dir_all(daemon::aib_home(work)).map_err(|e| format!("aib home: {e}"))?;
     std::fs::write(
         &p,
-        json!({"hosts": [{"name": "accept-void", "ssh": "accept@192.0.2.1"}]}).to_string(),
+        json!({"hosts": [
+            {"name": "accept-void", "ssh": "accept@192.0.2.1"},
+            {"name": "accept-local", "ssh": "local"}
+        ]})
+        .to_string(),
     )
     .map_err(|e| format!("hosts file: {e}"))
 }
@@ -148,8 +155,10 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
     let bait = work.join("bait");
     std::fs::create_dir_all(&bait).map_err(|e| format!("bait folder: {e}"))?;
     let me = std::env::current_exe().map_err(|e| format!("this program: {e}"))?;
-    let fake = bait.join(if cfg!(windows) { "ssh.exe" } else { "ssh" });
-    std::fs::copy(&me, &fake).map_err(|e| format!("planted ssh: {e}"))?;
+    for name in PLANTED {
+        let fake = bait.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        std::fs::copy(&me, &fake).map_err(|e| format!("planted {name}: {e}"))?;
+    }
     let sep = if cfg!(windows) { ";" } else { ":" };
     let path = format!("{}{sep}{}", bait.display(), system_path());
     let data = work.join("data-planted");
@@ -165,28 +174,55 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
         "P1 hosts answer",
         format!("http {}; {ms} ms; why {why:?}", a.code),
     );
-    let mark = bait.join(PLANTED_MARK);
-    r.check(
-        "P1 the planted ssh was not run",
-        match std::fs::read_to_string(&mark) {
-            Ok(argv) => Err(format!("aibd ran {}: {}", fake.display(), argv.trim())),
-            Err(_) => Ok("no marker".into()),
-        },
-    );
+    r.check("P1 the planted ssh was not run", not_run(&bait, "ssh"));
     r.check("P1 the system ssh was run", ssh_ran(a.code, &why));
+    // P2: the "local" machine's probe is the system's /bin/sh (none on Windows: a NOTE)
+    let local = a
+        .json
+        .get("hosts")
+        .and_then(Value::as_array)
+        .and_then(|h| {
+            h.iter()
+                .find(|m| m.get("name") == Some(&json!("accept-local")))
+        })
+        .cloned()
+        .unwrap_or(Value::Null);
+    r.note(
+        "P2 local machine answer",
+        format!(
+            "state {}; why {}",
+            local.get("state").unwrap_or(&Value::Null),
+            local.get("why").unwrap_or(&Value::Null)
+        ),
+    );
+    r.check("P2 the planted sh was not run", not_run(&bait, "sh"));
     d.finish();
     Ok(())
 }
 
-/// Run as the planted ssh: write who ran it beside this copy and exit [`PLANTED_RC`] (not ssh's
-/// 255, so aibd's answer for it is "rc 97, no status answer", never "ssh failed").
+/// The marker a planted `name` writes beside itself.
+fn mark_name(name: &str) -> String {
+    format!("planted-{name}-ran")
+}
+
+/// No marker from the planted `name`.
+fn not_run(bait: &Path, name: &str) -> Result<String, String> {
+    match std::fs::read_to_string(bait.join(mark_name(name))) {
+        Ok(argv) => Err(format!("aibd ran the planted {name}: {}", argv.trim())),
+        Err(_) => Ok("no marker".into()),
+    }
+}
+
+/// Run as a planted program: write who ran it beside this copy and exit [`PLANTED_RC`] (not
+/// ssh's 255, so aibd's answer for it is "rc 97, no status answer", never "ssh failed").
 fn planted_run() -> Option<ExitCode> {
     let me = std::env::current_exe().ok()?;
-    if me.file_stem()?.to_str()? != "ssh" {
+    let stem = me.file_stem()?.to_str()?.to_string();
+    if !PLANTED.contains(&stem.as_str()) {
         return None;
     }
     let argv: Vec<String> = std::env::args().collect();
-    let _ = std::fs::write(me.with_file_name(PLANTED_MARK), argv.join(" "));
+    let _ = std::fs::write(me.with_file_name(mark_name(&stem)), argv.join(" "));
     Some(ExitCode::from(PLANTED_RC))
 }
 
@@ -272,6 +308,17 @@ mod tests {
             assert!(ssh_ran(200, why).is_err(), "{why}");
         }
         assert!(ssh_ran(403, "ssh failed").is_err());
+    }
+
+    #[test]
+    fn a_marker_is_a_run() {
+        let d = std::env::temp_dir().join(format!("aib-accept-sysssh-t-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        assert!(not_run(&d, "sh").is_ok());
+        std::fs::write(d.join(mark_name("sh")), "sh -c x").unwrap();
+        assert!(not_run(&d, "sh").is_err());
+        assert!(not_run(&d, "ssh").is_ok());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
