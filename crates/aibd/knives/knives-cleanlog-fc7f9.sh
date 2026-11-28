@@ -53,3 +53,25 @@ k 'for (const lv of [1, 2, 3, 4]) {' 'for (const lv of [4, 3, 2, 1]) {'
 k 'if (!O || hasAct('\''clean_reveal'\'') !== true) return;' 'if (!O) return;'
 # CLP20 清單列名不跳脫
 k '<span class="nm">${esc(nmx)}</span>' '<span class="nm">${nmx}</span>'
+# CLR1 不打字也能刪
+k 'if (!R || R.busy || R.typed !== CL_RED_WORD || !clRedOn()) return;' 'if (!R || R.busy || !clRedOn()) return;'
+# CLR2 刪除鈕不看打字
+k '${ok && !R.busy && L.length ? '\'''\'' : '\''disabled'\''}' '${!R.busy && L.length ? '\'''\'' : '\''disabled'\''}'
+# CLR3 打的字沒送給 aibd 核對
+k '{ ids: L.map((it) => String(it.id)), typed: R.typed }' '{ ids: L.map((it) => String(it.id)) }'
+# CLR4 紅色刪除沒走本人確認
+k 'const res = await fingerAct('\''clean_red_apply'\'',' 'const res = await act('\''clean_red_apply'\'','
+# CLR5 紅級跟其他級混批
+k '(O.items || []).filter((it) => it && it.level === 4 && O.picks' '(O.items || []).filter((it) => it && O.picks'
+# CLR6 打字框收貼上
+k 'if (ev !== '\''beforeinput'\'' || /^insertFrom(Paste|Drop|PasteAsQuotation)$/.test(String(e.inputType || '\'''\''))) e.preventDefault();' 'if (false) e.preventDefault();'
+# CLR7 打字時刪除鈕不跟著變
+k 'if (b) b.disabled = S.opt.red.typed !== CL_RED_WORD ||' 'if (b) b.disabled = false ||'
+# CLR8 風險頁名稱不跳脫
+k '<b>${esc(String(it.name || it.path || it.id))}</b><span>${clSize(it.bytes)}</span>' '<b>${String(it.name || it.path || it.id)}</b><span>${clSize(it.bytes)}</span>'
+# CLR9 風險頁沒寫能否救回
+k '['\''能否救回'\'', '\''先搬進 AIB 垃圾桶，7 天內可救回;要立刻空出空間得再按「立刻清空垃圾桶」,清空後就救不回'\'']' '['\''能否救回'\'', '\'''\'']'
+# CLR10 沒有 act 也能勾紅級
+k 'lock = lv === 4 && !clRedOn(),' 'lock = false,'
+# CLR11 紅色刪除送了一般確認鈕
+k 'if (O.kind === '\''clean'\'' && O.red) return h + clRedHtml(O) + '\''</div>'\'';' 'if (false) return h + clRedHtml(O) + '\''</div>'\'';'

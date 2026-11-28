@@ -2395,12 +2395,47 @@
   // 總清量 = 這段期間搬進垃圾桶或直接刪掉的位元組;「清空垃圾桶」那列不再加一次(那些位元組搬進去時已經算過),只把它們從橘變綠
   // 四級(DECISION-cleanup-catalog-ebab8-1128 r1 §3):色條 + 圖示 + 字三者都有，色盲也分得出;等級只照 aibd 給的，頁面不自己算
   const clChv = (open) => (typeof chvSpan === 'function' ? chvSpan(open, 'evchv tw') : ''); // 收合箭頭照頁面 SVG(evfold_no_text_arrows)
-  const CL_LV = { 1: ['●', '安全', '刪了會自己重新產生'], 2: ['◆', '開發產物', '可重建，下次編譯會慢'], 3: ['△', '要看一眼', '可能還有用，預設不勾'], 4: ['■', '個人資料', 'AIB 只列不刪，請自己決定'] };
+  const CL_LV = { 1: ['●', '安全', '刪了會自己重新產生'], 2: ['◆', '開發產物', '可重建，下次編譯會慢'], 3: ['△', '要看一眼', '可能還有用，預設不勾'], 4: ['■', '個人資料', '刪了要走紅色刪除'] };
   const clLv = (v) => { const n = Number(v); return n === 1 || n === 2 || n === 3 || n === 4 ? n : 3; }; // 不認得的等級當「要看一眼」:不預設勾
   const clWinOs = () => /^win/.test(String((S.version && (S.version.os || (S.version.capabilities && S.version.capabilities.os))) || '').toLowerCase());
   async function clReveal(id) { // 🔴 只給「打開」:aibd clean_reveal(6770f 定名前暫名)只打開所在資料夾，不刪不搬
     const O = S.opt; if (!O || hasAct('clean_reveal') !== true) return;
     try { await act('clean_reveal', { id: String(id) }); } catch (e) { if (S.opt === O) { O.err = optErr(e); render(); } }
+  }
+  // r2(Andy 15:3x):🔴 可以刪，但逐項勾 → 風險頁 → 打字「紅色刪除」(不能貼上)→ 指紋;不跟其他級混批;一樣先進 AIB 垃圾桶。
+  // 打字只是讓人停下來讀風險，不是防線:字跟 ids 一起送，aibd 跟指紋同一張單核對(clean_red_apply 是 6770f 定名前暫名)
+  const CL_RED_WORD = '紅色刪除';
+  const clRedOn = () => hasAct('clean_red_apply') === true;
+  const clRedPicked = (O) => (O.items || []).filter((it) => it && it.level === 4 && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done);
+  function clRedHtml(O) {
+    const R = O.red, L = clRedPicked(O), tot = L.reduce((a, it) => a + (Number(it.bytes) || 0), 0), ok = R.typed === CL_RED_WORD;
+    let h = `<div class="clrisk"><div class="cllvh cllv4"><span class="bar2" aria-hidden="true"></span><span class="ic" aria-hidden="true">■</span> 紅色刪除 · 個人資料 ${L.length} 項<small>${clSize(tot)}</small></div>`;
+    for (const it of L) {
+      const dd = [['路徑', it.path], ['會失去', it.after || '這裡面的檔案'], ['能否救回', '先搬進 AIB 垃圾桶，7 天內可救回;要立刻空出空間得再按「立刻清空垃圾桶」,清空後就救不回'], ['建議先做', it.advice || '先確認裡面沒有你還要的東西']];
+      h += `<div class="clri"><div class="clrin"><b>${esc(String(it.name || it.path || it.id))}</b><span>${clSize(it.bytes)}</span></div><dl>${dd.map(([k, v]) => `<dt>${k}</dt><dd>${esc(String(v))}</dd>`).join('')}</dl></div>`;
+    }
+    h += `<label class="clredl">讀完上面的風險，請自己打「${CL_RED_WORD}」四個字(不能貼上)<input type="text" class="clredin" data-clredtyped="1" autocomplete="off" spellcheck="false" maxlength="8" value="${esc(R.typed)}" ${R.busy ? 'disabled' : ''}></label>`;
+    h += `<div class="thm">${(typeof fpSay === 'function' ? fpSay : (t) => t)('按「刪除」後會跳本人確認(指紋);打的字跟指紋同一張單，由 AIB 核對')}</div>`;
+    if (R.err) h += `<div class="thm bad">${esc(R.err)}</div>`;
+    if (R.msg) h += `<div class="thm">${esc(R.msg)}</div>`;
+    return h + `<div class="optfoot"><button type="button" class="k sm2" data-clredback="1" ${R.busy ? 'disabled' : ''}>返回</button><button type="button" class="k sm2 clredgo" data-clredgo="1" ${ok && !R.busy && L.length ? '' : 'disabled'}>${R.busy ? '確認中…' : '刪除'}</button></div></div>`;
+  }
+  async function clRedGo() {
+    const O = S.opt, R = O && O.red; if (!R || R.busy || R.typed !== CL_RED_WORD || !clRedOn()) return;
+    const L = clRedPicked(O); if (!L.length) return;
+    R.busy = true; R.err = ''; R.msg = ''; render();
+    try {
+      const res = await fingerAct('clean_red_apply', { ids: L.map((it) => String(it.id)), typed: R.typed }, () => { if (S.opt === O && O.red === R) { R.msg = FP_SEE; render(); } });
+      if (S.opt !== O || O.red !== R) return;
+      const mv = Array.isArray(res && res.moved) ? res.moved : [], mvIds = new Set(mv.map((m) => String(m.id || ''))), sk = Array.isArray(res && res.skipped) ? res.skipped : [];
+      O.items = (O.items || []).filter((it) => !mvIds.has(String(it.id)));
+      for (const it of L) delete O.picks[String(it.id)];
+      if (res && res.trash) O.trash = res.trash;
+      O.red = null;
+      O.msg = `已把 ${mv.length} 項個人資料搬進垃圾桶（${optSize((res && res.moved_bytes) || 0)}），7 天內可救回` + (sk.length ? `；略過 ${sk.length} 項` : '');
+      if (typeof loadHost === 'function') loadHost();
+    } catch (e) { if (S.opt === O && O.red === R) { R.busy = false; R.err = optErr(e); } }
+    render();
   }
   function clRowsHtml(O, items) {
     const open = O.ciOpen || {}, allOpen = !!O.ciAll, fm = clWinOs() ? '檔案總管' : 'Finder';
@@ -2410,13 +2445,13 @@
       const [ic, nm, tip] = CL_LV[lv], sub = L.reduce((a, it) => a + (Number(it.bytes) || 0), 0);
       h += `<div class="cllvh cllv${lv}"><span class="bar2" aria-hidden="true"></span><span class="ic" aria-hidden="true">${ic}</span> ${nm} · ${tip}<small>${L.length} 項 · ${clSize(sub)}</small></div>`;
       for (const it of L) {
-        const id = String(it.id || ''), lock = lv === 4, op = allOpen || !!open[id];
+        const id = String(it.id || ''), lock = lv === 4 && !clRedOn(), op = allOpen || !!open[id];
         const chk = !lock && !!(O.picks && O.picks[id]) && !it.in_use && !it.done;
         const nmx = String(it.name || it.path || id);
-        h += `<div class="clci cllv${lv}${lock ? ' lock' : ''}${op ? ' open' : ''}"><div class="clcis"><input type="checkbox" class="optchk" data-optchk="${esc(id)}" aria-label="${esc(nmx)}" ${chk ? 'checked' : ''} ${lock || it.in_use || it.done || O.busy ? 'disabled' : ''}${lock ? ' title="AIB 只列不刪"' : ''}><button type="button" class="clcib" data-clci="${esc(id)}" aria-expanded="${op}">${clChv(op)}<span class="nm">${esc(nmx)}</span><span class="sz">${clSize(it.bytes)}</span></button></div>`;
+        h += `<div class="clci cllv${lv}${lock ? ' lock' : ''}${op ? ' open' : ''}"><div class="clcis"><input type="checkbox" class="optchk" data-optchk="${esc(id)}" aria-label="${esc(nmx)}" ${chk ? 'checked' : ''} ${lock || it.in_use || it.done || O.busy ? 'disabled' : ''}${lock ? ' title="這一版還不能刪個人資料"' : ''}><button type="button" class="clcib" data-clci="${esc(id)}" aria-expanded="${op}">${clChv(op)}<span class="nm">${esc(nmx)}</span><span class="sz">${clSize(it.bytes)}</span></button></div>`;
         if (op) {
-          const dd = [['路徑', it.path], ['為何可清', it.why], ['最後使用', it.last ? clWhen(it.last) || it.last : ''], ['刪了會怎樣', it.after], ['救回', lock ? `AIB 不刪，請自己在 ${fm} 處理` : '進垃圾桶，7 天內可救回']].filter(([, v]) => v);
-          h += `<div class="cldet"><dl>${dd.map(([k, v]) => `<dt>${k}</dt><dd>${esc(String(v))}</dd>`).join('')}</dl>${lock && hasAct('clean_reveal') === true ? `<button type="button" class="k sm2" data-clreveal="${esc(id)}">在 ${fm} 打開</button>` : ''}</div>`;
+          const dd = [['路徑', it.path], ['為何可清', it.why], ['最後使用', it.last ? clWhen(it.last) || it.last : ''], ['刪了會怎樣', it.after], ['救回', lock ? `這一版還不能刪，請自己在 ${fm} 處理` : lv === 4 ? '要另外走「紅色刪除」;先進垃圾桶，7 天內可救回' : '進垃圾桶，7 天內可救回']].filter(([, v]) => v);
+          h += `<div class="cldet"><dl>${dd.map(([k, v]) => `<dt>${k}</dt><dd>${esc(String(v))}</dd>`).join('')}</dl>${lv === 4 && hasAct('clean_reveal') === true ? `<button type="button" class="k sm2" data-clreveal="${esc(id)}">在 ${fm} 打開</button>` : ''}</div>`;
         }
         h += '</div>';
       }
@@ -2493,6 +2528,7 @@
       h += `<div class="seg clseg" role="tablist"><button type="button" role="tab" class="${lg ? '' : 'on'}" aria-selected="${!lg}" data-cltab="clean">清理</button><button type="button" role="tab" class="${lg ? 'on' : ''}" aria-selected="${lg}" data-cltab="log">記錄</button></div>`;
       if (lg) return h + clLogHtml(O) + '</div>';
     }
+    if (O.kind === 'clean' && O.red) return h + clRedHtml(O) + '</div>';
     if (O.loading) return h + '<div class="hv">掃描可處理項目中…</div></div>';
     if (O.err) h += `<div class="thm bad">${esc(O.err)}</div>`;
     const items = Array.isArray(O.items) ? O.items : [];
@@ -2521,12 +2557,15 @@
         h += `<div class="thm">略過 ${O.skipped.length} 項：${skList}${O.skipped.length > 12 ? `（另 ${O.skipped.length - 12} 項）` : ''}</div>`;
       }
       if (O.winUnmeasured) h += '<div class="thm">Windows 目前僅量測 npm 快取路徑</div>';
+      const redL = clRedPicked(O);
+      if (redL.length) h += `<div class="thm cllv4">■ 另勾了 ${redL.length} 項個人資料（${optSize(redL.reduce((a, it) => a + (Number(it.bytes) || 0), 0))}）:不跟上面一起清，要按「紅色刪除」另外走</div>`;
     }
     if (O.msg) h += `<div class="thm">${esc(O.msg)}</div>`;
     const canEmpty = hasAct('clean_empty') === true, trashN = Number(O.trash && O.trash.items) || 0;
     const trashMsg = O.trash == null ? '沒掃到，再掃一次' : '垃圾桶是空的';
     const trashBtn = O.kind === 'clean' && canEmpty ? (trashN > 0 ? `<button type="button" class="k sm2" data-opttrash="1" ${O.busy ? 'disabled' : ''}>立刻清空垃圾桶</button>` : `<span class="hv">${trashMsg}</span>`) : '';
-    h += `<div class="optfoot"><button type="button" class="k sm2" data-optclose="1">取消</button>${trashBtn}<button type="button" class="k g sm2" data-optapply="1" ${O.busy || !picked.length ? 'disabled' : ''}>${O.busy ? '確認中…' : '確認'}</button></div></div>`;
+    const redN = O.kind === 'clean' && clRedOn() ? clRedPicked(O).length : 0;
+    h += `<div class="optfoot"><button type="button" class="k sm2" data-optclose="1">取消</button>${trashBtn}${redN ? `<button type="button" class="k sm2 clredbtn" data-clredopen="1" ${O.busy ? 'disabled' : ''}>紅色刪除 ${redN} 項…</button>` : ''}<button type="button" class="k g sm2" data-optapply="1" ${O.busy || !picked.length ? 'disabled' : ''}>${O.busy ? '確認中…' : '確認'}</button></div></div>`;
     return h;
   }
   const PLG_ICON = { 'perf-thermal': 'thermo', 'disk-clean': 'broom', 'account-relay': 'key' };
@@ -9273,6 +9312,9 @@
     const clR = x.closest('[data-clrng]'); if (clR && S.opt) { S.opt.log = clNew(clR.dataset.clrng); return clLoad(); }
     const clC = x.closest('[data-clci]'); if (clC && S.opt) { const m = S.opt.ciOpen || (S.opt.ciOpen = {}), k = clC.dataset.clci; if (S.opt.ciAll) { S.opt.ciAll = false; for (const it of S.opt.items || []) m[String(it.id)] = true; } m[k] = !m[k]; return render(); }
     if (x.closest('[data-clall]') && S.opt) { S.opt.ciAll = !S.opt.ciAll; if (!S.opt.ciAll) S.opt.ciOpen = {}; return render(); }
+    if (x.closest('[data-clredopen]') && S.opt && clRedOn() && clRedPicked(S.opt).length) { S.opt.red = { typed: '', busy: false, err: '', msg: '' }; return render(); }
+    if (x.closest('[data-clredback]') && S.opt && S.opt.red && !S.opt.red.busy) { S.opt.red = null; return render(); }
+    if (x.closest('[data-clredgo]')) return clRedGo();
     const clV = x.closest('[data-clreveal]'); if (clV) return clReveal(clV.dataset.clreveal);
     const clL = x.closest('[data-cllog]'); if (clL && S.opt && S.opt.log) { const m = S.opt.log.open, k = clL.dataset.cllog; m[k] = !m[k]; return render(); }
     if (x.closest('[data-clmore]')) return clLoad(true);
@@ -9767,7 +9809,10 @@
   el.addEventListener('dragover', (e) => { const r = e.target.closest && e.target.closest('[data-arrow]'), f = arKey(S.arDrag), t = r && arKey(r.dataset.arrow); if (f && t && f.pv === t.pv) e.preventDefault(); });
   el.addEventListener('drop', (e) => { const r = e.target.closest && e.target.closest('[data-arrow]'), f = arKey(S.arDrag), t = r && arKey(r.dataset.arrow); S.arDrag = null; if (!f || !t || f.pv !== t.pv) return; e.preventDefault(); arMove(f.pv, f.id, arAccts(t.pv).L.map((a) => a.id).indexOf(t.id)); });
   el.addEventListener('dragend', () => { S.arDrag = null; });
+  // 紅色刪除的打字框不收貼上 / 拖放(r2「不能貼上」);只是讓人停下來讀，真正核對在 aibd
+  for (const ev of ['paste', 'drop', 'beforeinput']) el.addEventListener(ev, (e) => { const t = e.target; if (!(t && t.matches && t.matches('[data-clredtyped]'))) return; if (ev !== 'beforeinput' || /^insertFrom(Paste|Drop|PasteAsQuotation)$/.test(String(e.inputType || ''))) e.preventDefault(); }, true);
   el.addEventListener('input', (e) => {
+    if (e.target.matches && e.target.matches('[data-clredtyped]') && S.opt && S.opt.red) { S.opt.red.typed = e.target.value; const b = el.querySelector('[data-clredgo]'); if (b) b.disabled = S.opt.red.typed !== CL_RED_WORD || S.opt.red.busy || !clRedPicked(S.opt).length; return; }
     if (e.target.dataset && 'drvwhy' in e.target.dataset) { DRV.why = e.target.value; return; }
     if (e.target.dataset && 'fvq' in e.target.dataset) { CT.favQ = e.target.value; const box = e.target.closest('.ctfavpop'); if (box) { const tmp = document.createElement('div'); tmp.innerHTML = ctFavHtml(); const nb = tmp.firstElementChild; for (const n of [...box.querySelectorAll('.fvr,.empty')]) n.remove(); const tail = box.querySelector('.cthf'); for (const n of [...nb.querySelectorAll('.fvr,.empty')]) box.insertBefore(n, tail); } return; }
     if (e.target.dataset && 'fvnewinp' in e.target.dataset) { CT.favNew = e.target.value; return; }

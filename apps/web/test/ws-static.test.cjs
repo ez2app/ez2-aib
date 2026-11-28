@@ -76,7 +76,8 @@ for (const t of acts) {
   // c2f0b / 6770f DESIGN-plugins-perf-clean-ebab8-1127 才有 perf_plan / perf_apply / clean_scan / clean_apply / clean_empty;頁面看 version.acts 才呼叫。合進來後拿掉這行
   if (/^(perf_(plan|apply)|clean_(scan|apply|empty))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("hasAct('perf_plan') === true") && ws.includes("hasAct('clean_scan') === true") && ws.includes("hasAct('clean_empty') !== true"), 'branch-only act is marked: ' + t); continue; }
   // 6770f 清理記錄(ebab8 11-28 15:01 派工;act 名還沒定，頁面先叫 clean_log,形狀 IFACE-cleanlog-fc7f9-1128);頁面看 version.acts 才出記錄分頁。合進來後拿掉這行
-  if (t === 'clean_reveal' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!O || hasAct('clean_reveal') !== true) return;") && ws.includes("${lock && hasAct('clean_reveal') === true ?"), 'reason: branch_only_act_ungated ' + t); continue; }
+  if (t === 'clean_red_apply' && !rust.includes('"' + t + '"')) { ok(ws.includes("const clRedOn = () => hasAct('clean_red_apply') === true;") && ws.includes("if (!R || R.busy || R.typed !== CL_RED_WORD || !clRedOn()) return;"), 'reason: branch_only_act_ungated ' + t); continue; }
+  if (t === 'clean_reveal' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!O || hasAct('clean_reveal') !== true) return;") && ws.includes("${lv === 4 && hasAct('clean_reveal') === true ?"), 'reason: branch_only_act_ungated ' + t); continue; }
   if (t === 'clean_log' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (O.kind === 'clean' && hasAct('clean_log') === true) {") && ws.includes("if (!O || O.kind !== 'clean' || hasAct('clean_log') !== true) return;"), 'reason: branch_only_act_ungated ' + t); continue; }
   // 6770f 同時做 acct_list / _add / _remove / _order(DESIGN-multi-account-plugin-ebab8-1127 r1;形狀 IFACE-acctrelay-page-fc7f9-1127);頁面看 version.acts 才呼叫、每顆鈕各看各的。合進來後拿掉這行
   // c2f0b DECISION-itemcard-council-ebab8-1128 片 1 + 4 + §八 才有 skill_versions / skill_version_* / skill_git_*(形狀 IFACE-itemcard-page-fc7f9-1128);頁面看 version.acts 才呼叫。合進來後拿掉這行
@@ -2862,9 +2863,9 @@ lateChecks.push((async () => {
   // 清理分頁四級(DECISION-cleanup-catalog-ebab8-1128 r1):分段 + 色條圖示字、每條收合、🟠 不預勾、🔴 不能勾只給打開
   {
     const fp = [], b3 = { S: { version: { os: 'macos' } }, hasAct: (t) => t !== 'clean_log', render: () => 0, errText: (e) => String(e), FP_SEE: 'see', esc: (x) => String(x).replace(/</g, '&lt;').replace(/"/g, '&quot;'),
-      act: async (t, b) => (t === 'clean_scan' ? { rows: [{ id: 'a', path: '~/.npm/_cacache', bytes: 20 * 1048576, why: 'download_cache', level: 1, name: 'npm 下載快取', after: '下次安裝重新下載' }, { id: 'b', path: '~/wt/t', bytes: 4 * 1073741824, why: 'merged', level: 2, name: '編譯暫存' }, { id: 'c', path: '~/wt/p06i', bytes: 2 * 1073741824, level: 3, name: '紅收據樹' }, { id: 'd', path: '~/OrbStack', bytes: 131 * 1073741824, level: 4, name: 'OrbStack' }, { id: 'e', path: '/x', bytes: 1, level: 9, name: '<img src=x onerror=1>' }], trash: { items: 0, bytes: 0 } } : (fp.push([t, b]), {})),
+      act: async (t, b) => (t === 'clean_scan' ? { rows: [{ id: 'a', path: '~/.npm/_cacache', bytes: 20 * 1048576, why: 'download_cache', level: 1, name: 'npm 下載快取', after: '下次安裝重新下載' }, { id: 'b', path: '~/wt/t', bytes: 4 * 1073741824, why: 'merged', level: 2, name: '編譯暫存' }, { id: 'c', path: '~/wt/p06i', bytes: 2 * 1073741824, level: 3, name: '紅收據樹' }, { id: 'd', path: '~/OrbStack', bytes: 131 * 1073741824, level: 4, name: 'OrbStack <img src=x onerror=1>', after: '裡面的系統與資料全部消失' }, { id: 'e', path: '/x', bytes: 1, level: 9, name: '<img src=x onerror=1>' }], trash: { items: 0, bytes: 0 } } : (fp.push([t, b]), {})),
       fingerAct: async (t, b) => { fp.push([t, b]); return { moved: [], moved_bytes: 0 }; } };
-    vm.createContext(b3); vm.runInContext(ws.slice(sA, eA) + '\nthis.oo = optOpen; this.oh = optHtml; this.oa = optApply; this.rv = clReveal;', b3);
+    vm.createContext(b3); vm.runInContext(ws.slice(sA, eA) + '\nthis.oo = optOpen; this.oh = optHtml; this.oa = optApply; this.rv = clReveal; this.rg = clRedGo;', b3);
     lateChecks.push(b3.oo('clean', 'disk').then(async () => {
       const P = b3.S.opt.picks;
       ok(P.a === true && P.b === true && !P.c && !P.d && !P.e, 'reason: cl_level_default_picks ' + JSON.stringify(P));
@@ -2873,23 +2874,40 @@ lateChecks.push((async () => {
       ok(!h.includes('<img') && h.includes('&lt;img src=x onerror=1>'), 'reason: cl_row_name_not_escaped');
       ok(h.includes('<small>2 項 · 2.0 GB</small>') && h.includes('<small>1 項 · 131.0 GB</small>'), 'reason: cl_level_subtotal');
       ok(!h.includes('class="cldet"') && (h.match(/data-clci=/g) || []).length === 5, 'reason: cl_rows_not_folded');
-      ok(/data-optchk="d"[^>]*disabled/.test(h) && !/data-optchk="d"[^>]*checked/.test(h), 'reason: cl_red_checkable');
+      ok(!/data-optchk="d"[^>]*(disabled|checked)/.test(h), 'reason: cl_red_locked_with_act');
       b3.S.opt.picks.d = true; b3.S.opt.picks.c = true; h = b3.oh();
-      ok(h.includes('已選 3 項') && h.includes('含 1 項要看一眼'), 'reason: cl_red_counted_or_look_note ' + (h.match(/已選[^<]*/) || [''])[0]);
+      ok(h.includes('已選 3 項') && h.includes('含 1 項要看一眼') && h.includes('■ 另勾了 1 項個人資料（131.0 GB）') && h.includes('data-clredopen="1" >紅色刪除 1 項…</button>'), 'reason: cl_red_counted_or_look_note ' + (h.match(/已選[^<]*/) || [''])[0]);
       await b3.oa(); ok(fp.length === 1 && JSON.stringify(fp[0][1].ids) === '["a","b","c"]', 'reason: cl_red_sent_to_apply ' + JSON.stringify(fp[0]));
       b3.S.opt.ciOpen = { d: true }; h = b3.oh();
-      ok(h.includes('<dt>救回</dt><dd>AIB 不刪，請自己在 Finder 處理</dd>') && h.includes('data-clreveal="d">在 Finder 打開</button>'), 'reason: cl_red_detail');
+      ok(h.includes('<dt>救回</dt><dd>要另外走「紅色刪除」;先進垃圾桶，7 天內可救回</dd>') && h.includes('data-clreveal="d">在 Finder 打開</button>'), 'reason: cl_red_detail');
       b3.S.version.os = 'windows'; ok(b3.oh().includes('在 檔案總管 打開'), 'reason: cl_reveal_words_win'); b3.S.version.os = 'macos';
       b3.S.opt.ciOpen = { a: true }; h = b3.oh();
       ok(h.includes('<dt>刪了會怎樣</dt><dd>下次安裝重新下載</dd>') && h.includes('<dd>進垃圾桶，7 天內可救回</dd>') && !h.includes('data-clreveal'), 'reason: cl_safe_detail');
       b3.S.opt.ciAll = true; ok((b3.oh().match(/class="cldet"/g) || []).length === 5 && b3.oh().includes('data-clall="1">全部收合'), 'reason: cl_expand_all');
       await b3.rv('d'); ok(fp.length === 2 && fp[1][0] === 'clean_reveal' && fp[1][1].id === 'd', 'reason: cl_reveal_call');
+      // r2 紅色刪除：風險頁 → 打字 → 指紋;字跟 ids 一起送，只送紅級
+      b3.S.opt.ciAll = false; b3.S.opt.picks = { a: true, d: true }; b3.S.opt.red = { typed: '', busy: false, err: '', msg: '' };
+      h = b3.oh();
+      ok(!h.includes('<img'), 'reason: cl_red_name_not_escaped');
+      ok(h.includes('紅色刪除 · 個人資料 1 項<small>131.0 GB</small>') && h.includes('<dt>能否救回</dt><dd>先搬進 AIB 垃圾桶，7 天內可救回;要立刻空出空間得再按「立刻清空垃圾桶」,清空後就救不回</dd>') && h.includes('<dt>建議先做</dt>') && !h.includes('data-optapply'), 'reason: cl_red_risk_page');
+      ok(/data-clredgo="1" disabled/.test(h), 'reason: cl_red_go_enabled_without_typing');
+      b3.S.opt.red.typed = '紅色刪'; ok(/data-clredgo="1" disabled/.test(b3.oh()), 'reason: cl_red_go_enabled_wrong_word');
+      await b3.rg(); ok(fp.length === 2, 'reason: cl_red_go_sent_wrong_word');
+      b3.S.opt.red.typed = '紅色刪除'; ok(/data-clredgo="1" >刪除/.test(b3.oh()), 'reason: cl_red_go_not_enabled');
+      b3.fingerAct = async (t, b) => { fp.push([t, b]); return { moved: [{ id: 'd' }], moved_bytes: 131 * 1073741824 }; };
+      await b3.rg(); ok(fp.length === 3 && fp[2][0] === 'clean_red_apply' && JSON.stringify(fp[2][1]) === '{"ids":["d"],"typed":"紅色刪除"}', 'reason: cl_red_body ' + JSON.stringify(fp[2]));
+      ok(b3.S.opt.red === null && !b3.S.opt.picks.d && b3.S.opt.picks.a && b3.S.opt.msg.startsWith('已把 1 項個人資料搬進垃圾桶'), 'reason: cl_red_after');
+      // 沒有 clean_red_apply:紅級照舊不能勾、沒有紅色刪除鈕
+      b3.hasAct = (t) => t !== 'clean_log' && t !== 'clean_red_apply'; b3.S.opt.items.push({ id: 'd2', path: '/d2', bytes: 1, level: 4 }); b3.S.opt.picks.d2 = true;
+      h = b3.oh(); ok(/data-optchk="d2"[^>]*disabled/.test(h) && !h.includes('data-clredopen'), 'reason: cl_red_open_without_act');
+
     }));
     // 舊版 aibd(列都沒有 level)照舊全勾、放在安全段
     const b4 = { S: {}, hasAct: () => true, render: () => 0, errText: (e) => String(e), esc: (x) => String(x), act: async () => ({ rows: [{ id: 'a', path: '/a', bytes: 5 }, { id: 'b', path: '/b', bytes: 5 }] }) };
     vm.createContext(b4); vm.runInContext(ws.slice(sA, eA) + '\nthis.oo = optOpen;', b4);
     lateChecks.push(b4.oo('clean', 'disk').then(() => ok(b4.S.opt.picks.a && b4.S.opt.picks.b && b4.S.opt.items.every((it) => it.level === 1), 'reason: cl_old_aibd_picks')));
   }
+  ok(ws.includes("for (const ev of ['paste', 'drop', 'beforeinput']) el.addEventListener(ev, (e) => { const t = e.target; if (!(t && t.matches && t.matches('[data-clredtyped]'))) return; if (ev !== 'beforeinput' || /^insertFrom(Paste|Drop|PasteAsQuotation)$/.test(String(e.inputType || ''))) e.preventDefault(); }, true);") && ws.includes("if (b) b.disabled = S.opt.red.typed !== CL_RED_WORD || S.opt.red.busy || !clRedPicked(S.opt).length; return; }"), 'reason: cl_red_paste_not_blocked');
   ok(ws.includes("const clT = x.closest('[data-cltab]');") && ws.includes("const clR = x.closest('[data-clrng]'); if (clR && S.opt) { S.opt.log = clNew(clR.dataset.clrng); return clLoad(); }") && ws.includes("if (x.closest('[data-clmore]')) return clLoad(true);"), 'reason: cl_clicks_not_wired');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), (e) => { console.error(e); process.exit(1); });
