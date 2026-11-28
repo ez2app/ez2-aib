@@ -2030,6 +2030,13 @@ impl Sessions {
             // after `session.started`, so the first line comes after it on
             // the global cursor; the readers never take `inner`
             let pipe = g.live.get(&id).and_then(|e| e.input.clone());
+            // a codex seat's answer and turn's end, said again as the page draws them
+            // (crate::codex_wire::Shown; ebab8 11-29 04:53)
+            let more = pipe.as_ref().is_some_and(|p| p.codex.is_some()).then(|| {
+                let shown = crate::codex_wire::Shown::default();
+                Box::new(move |line: &[u8], cut: bool| shown.lines(line, cut))
+                    as crate::session_output::More
+            });
             let on_stdout = rec.seat_id.clone().map(|seat| {
                 // a new session is not in a turn; its result lines end its turns
                 self.turns.ended(&seat);
@@ -2079,7 +2086,7 @@ impl Sessions {
                     }
                 }) as crate::session_output::OnLine
             });
-            crate::session_output::start_with(self.store.clone(), &id, out, on_stdout);
+            crate::session_output::start_with(self.store.clone(), &id, out, on_stdout, more);
         }
         if shutting {
             // H3: shutdown began while this spawn ran; it must not escape the

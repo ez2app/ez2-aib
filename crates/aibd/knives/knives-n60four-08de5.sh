@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# GK1–GK3, TD1–TD4 (08de5 11-29; ebab8 04:39 dispatch, Andy's n=60 try): the file grok's installer
-# links `grok` to is still grok (its checks run, one program a turn), a listed brand whose real
-# file is not known as that brand starts nothing; a turn's result with no time of its own says
-# the turn's, never 0, and one with its own keeps it.
+# GK1–GK3, TD1–TD4, CX1–CX5 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
+# grok's installer links `grok` to is still grok (its checks run, one program a turn), a listed
+# brand whose real file is not known as that brand starts nothing; a turn's result with no time
+# of its own says the turn's, never 0, and one with its own keeps it; a codex seat's answer and
+# its turn's end are kept again in the shape the page draws, right after codex's own lines.
 # Each rule, broken, turns its own test red. Run from the repo root.
 set -eo pipefail
 set -eu
@@ -43,4 +44,30 @@ tw '            o.insert("duration_ms".to_owned(), json!(ms.max(1)));' \
 tw '            write_line(out_w, &result_timed(&out_line, ms_since(began)));' \
    '            write_line(out_w, &out_line); // knife' \
    every_turn_goes_through_aibds_spawn_and_its_stop_is_reported
-echo "KNIVES-OK n60four 7"
+cw() { python3 -I scripts/knife.py crates/aibd/src/codex_wire.rs "$1" "$2" --expect-fail "codex_wire::tests::$3" \
+  -- cargo test -p aibd --locked --lib "codex_wire::tests::$3"; }
+so() { python3 -I scripts/knife.py crates/aibd/src/session_output.rs "$1" "$2" --expect-fail "session_output::tests::$3" \
+  -- cargo test -p aibd --locked --lib "session_output::tests::$3"; }
+sc() { python3 -I scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --test seat_codex "$3"; }
+# CX1 the model's finished message is not shown
+cw '                if text.is_empty() {' \
+   '                if text.is_empty() || true { // knife' \
+   a_codex_answer_is_shown_as_every_other_brands
+# CX2 the turn's end is not shown (the page never sees the turn over)
+cw '            Some("turn/completed") => {' \
+   '            Some("turn/completed") if false => { // knife' \
+   a_codex_answer_is_shown_as_every_other_brands
+# CX3 a request of codex's own (it has an id) is shown as the model's answer
+cw '        if v.get("id").is_some() {' \
+   '        if v.get("id").is_some() && false { // knife' \
+   a_codex_answer_is_shown_as_every_other_brands
+# CX4 what is made of a line is not kept
+so '            self.keep(&mut st, stream, l.as_bytes(), l.len() + 1, false);' \
+   '            let _ = l; // knife' \
+   what_more_makes_of_a_stdout_line_is_kept_right_after_it
+# CX5 a codex seat's output is started without the lines made for the page
+sc '            let more = pipe.as_ref().is_some_and(|p| p.codex.is_some()).then(|| {' \
+   '            let more = pipe.as_ref().is_some_and(|p| p.codex.is_some() && false).then(|| { // knife' \
+   a_codex_seat_is_spoken_to_in_its_protocol
+echo "KNIVES-OK n60four 12"
