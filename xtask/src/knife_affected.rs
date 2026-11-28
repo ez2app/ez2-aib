@@ -86,6 +86,8 @@ pub const EXTRA_INPUTS: &[(&str, &str)] = &[
     ("aib-dmq-store", "aib/src/cockpit/dmq-route.sh"),
     ("aib-lease", "aib/tools/governance/host_lease.py"),
     ("aib-plan", "aib/src/cockpit/"),
+    // card.rs a_theme_file_gives_its_card_and_the_shipped_theme_reads: the shipped theme
+    ("aib-plugin", "aib/themes/"),
     ("aib-seatopen", "aib/src/cockpit/"),
     ("aib-seatops", "aib/src/cockpit/"),
     ("aib-store", "migrations/"),
