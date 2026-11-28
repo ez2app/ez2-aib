@@ -280,6 +280,30 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
 
+    /// fc7f9 IFACE-github-picks-page Q2: the page's tests read the same fixture; what aibd
+    /// answers for its inputs is what the fixture says, field for field.
+    #[test]
+    fn the_shared_fixture_is_what_aibd_answers() {
+        let fx: Value =
+            serde_json::from_str(include_str!("../../aib-plugin/src/picks.fixtures.json")).unwrap();
+        let input = &fx["input"];
+        let now = input["now"].as_i64().unwrap();
+        let lang = input["lang"].as_str().unwrap();
+        let empty = picks::parse(&input["empty_list"].to_string()).unwrap();
+        assert_eq!(
+            list(&empty, &Map::new(), lang, now),
+            fx["pick_list_empty"],
+            "reason: empty_list_drifted"
+        );
+        let shipped = picks::parse(&input["list"].to_string()).unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let store = d.path().join("picks");
+        let rated = rate(&store, &input["rate"], &shipped, now).unwrap();
+        assert_eq!(rated, fx["item_rate"], "reason: item_rate_drifted");
+        let got = list(&shipped, &mine_at(&store), lang, now);
+        assert_eq!(got, fx["pick_list"], "reason: pick_list_drifted {got}");
+    }
+
     struct Tmp(PathBuf);
     impl Drop for Tmp {
         fn drop(&mut self) {
