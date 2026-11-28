@@ -1206,7 +1206,9 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         r.S.guide = nr('s0007'); const fa = []; r.fingerAct = async (ty, b) => { fa.push([ty, b]); return { done: true }; }; r.guideLoad = async () => null;
         await r.X.sfReg(); ok(fa.length === 1 && fa[0][0] === 'site_first_register' && JSON.stringify(fa[0][1]) === '{"code":"s0007"}' && !r.S.gsfReg.busy && !r.S.gsfReg.err, 'reason: site_first_reg_sends_code_only');
         r.errText = (e) => e.message; r.fingerAct = async () => { throw Object.assign(new Error('收據不見了'), { code: 'site_receipt_missing' }); }; await r.X.sfReg();
-        ok(/<span class="trm bad">收據不見了<\/span>/.test(r.X.guideHtml()), 'reason: site_first_reg_error_shown');
+        ok(/<span class="trm bad">找不到這個測試站的開站收據/.test(r.X.guideHtml()), 'reason: site_first_reg_error_shown');
+        r.fingerAct = async () => { throw Object.assign(new Error('原文'), { reason: 'toString' }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '原文', 'reason: site_first_reg_error_no_proto');
+        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 409, body: { reason: 'site_registered' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '這個測試容器已經登記過了', 'reason: site_first_reg_error_body_reason');
         r.fingerAct = async () => { throw Object.assign(new Error('x'), { code: 'finger_cancel' }); }; await r.X.sfReg(); ok(!r.S.gsfReg.err, 'reason: site_first_reg_cancel_quiet');
         r.S.gsfReg = null; r.acts = ['guide_done']; delete r.guideLoad; }
       // 6770f 284d8ea527:頁面測試讀 aibd 同一份夾具 crates/aibd/src/site_first.fixtures.json(7 個指引情境);夾具跟 6770f B4 頭一起進,這棵樹還沒有時跳過(合進來後就會跑)

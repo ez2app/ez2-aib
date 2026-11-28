@@ -512,7 +512,7 @@ k 'await fingerAct('\''site_first_register'\'', { code: sc });' 'await fingerAct
 # SR4 錯誤不顯示(6770f 22:2x site_code / IFACE-site-first §二)
 k '${R.err ? `<span class="trm bad">${esc(R.err)}</span>` : '\'''\''}</div></div>`; }' '</div></div>`; }'
 # SR5 取消也報錯(6770f 22:2x site_code / IFACE-site-first §二)
-k 'R.err = (e && e.code === '\''finger_cancel'\'') ? '\'''\'' : errText(e);' 'R.err = errText(e);'
+k 'R.err = rc === '\''finger_cancel'\'' ? '\'''\'' :' 'R.err = rc === '\''x'\'' ? '\'''\'' :'
 # SR6 登記鈕沒接(6770f 22:2x site_code / IFACE-site-first §二)
 k '      if (x.closest('\''[data-gsfreg]'\'')) return sfReg();' '      if (x.closest('\''[data-gsfreg-x]'\'')) return sfReg();'
 # SR7 驗證窗沒字(6770f 22:2x site_code / IFACE-site-first §二)
@@ -521,6 +521,12 @@ k '    site_first_register: (b) => ['\''把測試站 '\''' '    site_first_regis
 k 'not_yet_windows: '\''這版 Windows 還不能,量過就開'\'', source_error: '\''AIB 這一項讀不到'\''' 'source_error: '\''AIB 這一項讀不到'\'''
 # FX2 howto 不看 why(6770f 284d8ea527 夾具 / not_yet_windows)
 k 'if (s.why === '\''no_receipt'\'') return' 'if (s.why !== '\''ok'\'') return'
+# SR8 錯碼不翻白話(6770f IFACE-site-first r1 錯碼)
+k 'Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ? SF_REG_WHY[rc] : errText(e)' 'false ? SF_REG_WHY[rc] : errText(e)'
+# SR9 錯碼不讀 body.reason(6770f IFACE-site-first r1 錯碼)
+k 'const rc = e && (e.reason || e.code || (e.body && e.body.reason)); R.err' 'const rc = e && (e.reason || e.code); R.err'
+# SR10 錯碼表沒用 hasOwn(6770f IFACE-site-first r1 錯碼)
+k 'typeof rc === '\''string'\'' && Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ?' 'typeof rc === '\''string'\'' && SF_REG_WHY[rc] ?'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

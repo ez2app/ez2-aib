@@ -498,10 +498,12 @@
     if (s.why === 'ok' && u) return `<div class="row d2 gsite"><div class="nm"><a class="k g" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(W.open)}</a><span class="stn">${esc(u.slice(8))}</span></div></div>`;
     return '';
   }
+  // 6770f IFACE-site-first r1 末段 site_first_register 錯碼 ⇒ 白話(其他照 errText)
+  const SF_REG_WHY = { site_receipt_missing: '找不到這個測試站的開站收據,請 AI 夥伴重跑開站簽核單的最後一步', site_registered: '這個測試容器已經登記過了', host_name_taken: '已經有一台同名的機器,先改掉或拿掉那一台', site_host_not_server: '收據寫的那台不是登記過的伺服器', site_domain_refused: '收據裡的網域不在設定的測試網域底下', site_receipt_bad: '開站收據的內容不對,請 AI 夥伴重產', bad_site_first_register: '這次送的內容不對,重新整理頁面再試' };
   async function sfReg() {
     const G = S.guide, sc = G && typeof G.site_code === 'string' && /^s[0-9]{4}$/.test(G.site_code) ? G.site_code : '', R = S.gsfReg || (S.gsfReg = {});
     if (!sc || R.busy) return; R.busy = true; R.err = ''; render();
-    try { await fingerAct('site_first_register', { code: sc }); } catch (e) { R.err = (e && e.code === 'finger_cancel') ? '' : errText(e); }
+    try { await fingerAct('site_first_register', { code: sc }); } catch (e) { const rc = e && (e.reason || e.code || (e.body && e.body.reason)); R.err = rc === 'finger_cancel' ? '' : (typeof rc === 'string' && Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ? SF_REG_WHY[rc] : errText(e)); }
     R.busy = false; render(); guideLoad().then(() => render()).catch(() => {});
   }
   async function sfCopy() { const W = gW('site'); try { await navigator.clipboard.writeText(W.prompt); S.gsfCopied = true; } catch (e) { S.gsfCopied = false; } render(); }
