@@ -258,6 +258,25 @@ pub fn code_for(v: &Value, name: &str) -> Result<String, String> {
         .ok_or_else(|| format!("no row for {name}: {v}"))
 }
 
+/// The home a run gives its aibd is apart from the person's: absolute, not the real home, not
+/// under it, not above it (3e53b L1, ebab8: the script never touches the owner's `~/.ez2-aib`,
+/// account book or plugin switches). `real_home` is the home this script was started with.
+pub fn home_is_apart(run_home: &Path, real_home: Option<&Path>) -> Result<(), String> {
+    if !run_home.is_absolute() {
+        return Err(format!("run home {} is not absolute", run_home.display()));
+    }
+    if let Some(h) = real_home.filter(|h| !h.as_os_str().is_empty()) {
+        if run_home.starts_with(h) || h.starts_with(run_home) {
+            return Err(format!(
+                "run home {} is inside or above the real home {}",
+                run_home.display(),
+                h.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,5 +426,26 @@ mod tests {
             Ok(("no_hosts".into(), 0))
         );
         assert!(reach_rows(&json!({"state": "fine", "hosts": []})).is_err());
+    }
+
+    #[test]
+    fn the_run_home_is_never_the_owner_s() {
+        let real = PathBuf::from("/Users/someone");
+        assert!(home_is_apart(
+            &PathBuf::from("/var/tmp/aib-accept-host-1/home"),
+            Some(&real)
+        )
+        .is_ok());
+        assert!(home_is_apart(&PathBuf::from("/Users/someone"), Some(&real)).is_err());
+        assert!(
+            home_is_apart(&PathBuf::from("/Users/someone/.ez2-aib"), Some(&real)).is_err(),
+            "reason: the real AIB home"
+        );
+        assert!(
+            home_is_apart(&PathBuf::from("/Users"), Some(&real)).is_err(),
+            "reason: above it"
+        );
+        assert!(home_is_apart(&PathBuf::from("rel/home"), Some(&real)).is_err());
+        assert!(home_is_apart(&PathBuf::from("/tmp/x"), None).is_ok());
     }
 }

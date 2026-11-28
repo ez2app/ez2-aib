@@ -35,8 +35,10 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "aib-accept-host --aibd PATH [--target NAME [--keep-host]] [--keep]\n  \
     --aibd       the aibd binary to accept (a CI or release build of the head under test)\n  \
-    --target     a machine of the owner's ssh config that test_host_list offers: the live\n               \
-                 part; the owner presses the fingerprint to add it and again to remove it\n  \
+    --target     a machine test_host_list offers: the live part (the owner presses the\n               \
+                 fingerprint to add it and again to remove it). The aibd runs under the\n               \
+                 script's own home, so the owner's ssh config is not read: until the EU02\n               \
+                 reach step lands this part finds no machine and says so\n  \
     --keep-host  leave the machine added (one fingerprint; the script's data folder is kept)\n  \
     --keep       keep the work folder (aibd logs, data) and print where it is";
 
@@ -138,6 +140,56 @@ fn null_file() -> &'static str {
     }
 }
 
+/// The folder a run works in: the system's temp folder, except on Windows, where that is under
+/// the person's profile (`%LOCALAPPDATA%\\Temp`): there a folder at the system drive's root.
+fn work_root() -> PathBuf {
+    if cfg!(windows) {
+        let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        PathBuf::from(format!("{drive}\\")).join("aib-accept")
+    } else {
+        std::env::temp_dir()
+    }
+}
+
+/// The run's own home (HOME / USERPROFILE / the AIB home all under it).
+fn run_home(work: &Path) -> PathBuf {
+    work.join("home")
+}
+
+/// The whole environment of the aibd under test: a system PATH, and every home it may read
+/// pointed into the work folder.
+fn run_env(work: &Path) -> Vec<(&'static str, std::ffi::OsString)> {
+    let home = run_home(work);
+    let aib = home.join(".ez2-aib");
+    let tmp = work.join("tmp");
+    let mut e: Vec<(&'static str, std::ffi::OsString)> = vec![
+        ("HOME", home.clone().into()),
+        ("USERPROFILE", home.clone().into()),
+        ("EZ2_AIB_STATE_ROOT", aib.clone().into()),
+        ("EZ2_AIB_HOME", aib.into()),
+        ("TMPDIR", tmp.clone().into()),
+        ("TEMP", tmp.clone().into()),
+        ("TMP", tmp.into()),
+        ("USER", "accept".into()),
+        ("USERNAME", "accept".into()),
+        ("LANG", "C".into()),
+    ];
+    if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let sys32 = PathBuf::from(&root).join("System32");
+        let mut path = sys32.into_os_string();
+        path.push(";");
+        path.push(&root);
+        e.push(("SystemRoot", root));
+        e.push(("PATH", path));
+        e.push(("LOCALAPPDATA", home.join("AppData").join("Local").into()));
+        e.push(("APPDATA", home.join("AppData").join("Roaming").into()));
+    } else {
+        e.push(("PATH", "/usr/bin:/bin:/usr/sbin:/sbin".into()));
+    }
+    e
+}
+
 /// The start-up line's address (a loopback port) and the token its file holds.
 fn start_line(info: &Value) -> Result<(SocketAddr, String), String> {
     let addr: SocketAddr = info["listening"]
@@ -171,12 +223,24 @@ struct Aibd {
 impl Aibd {
     fn start(exe: &Path, work: &Path) -> Result<Aibd, String> {
         let data = work.join("data");
-        std::fs::create_dir_all(&data).map_err(|e| format!("data folder: {e}"))?;
+        for d in [
+            data.clone(),
+            run_home(work).join(".ez2-aib"),
+            work.join("tmp"),
+        ] {
+            std::fs::create_dir_all(&d).map_err(|e| format!("folder {}: {e}", d.display()))?;
+        }
         let out_path = work.join("aibd.out");
         let out = std::fs::File::create(&out_path).map_err(|e| format!("log file: {e}"))?;
         let err =
             std::fs::File::create(work.join("aibd.err")).map_err(|e| format!("log file: {e}"))?;
-        let mut child = Command::new(exe)
+        let mut child = Command::new(exe);
+        // 3e53b L1: nothing of the owner's environment; every home the aibd may read is the run's
+        child.env_clear();
+        for (k, v) in run_env(work) {
+            child.env(k, v);
+        }
+        let mut child = child
             .env("AIBD_BIND", "127.0.0.1:0")
             .env("AIBD_DATA_DIR", &data)
             .env("AIBD_PAIRING", "terminal-unverified")
@@ -837,7 +901,17 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let work = std::env::temp_dir().join(format!("aib-accept-host-{}", std::process::id()));
+    let work = work_root().join(format!("aib-accept-host-{}", std::process::id()));
+    let real_home =
+        std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    // ebab8 11-28 21:55: the AIB home of this run is printed and must be apart from the owner's;
+    // if it is not, no aibd is started
+    println!("AIB home {}", run_home(&work).join(".ez2-aib").display());
+    if let Err(e) = host::home_is_apart(&run_home(&work), real_home.as_deref()) {
+        eprintln!("refused: {e}");
+        println!("ACCEPT_FAIL environment");
+        return ExitCode::from(2);
+    }
     if let Err(e) = std::fs::create_dir_all(&work) {
         eprintln!("work folder: {e}");
         return ExitCode::from(2);
@@ -866,10 +940,58 @@ fn main() -> ExitCode {
         println!("ACCEPT_NOT_BUILT B2");
     }
     // a live run that did not pass keeps its folder: the key a machine may still accept is there
+    if let (Some(t), true) = (&args.target, code != 0) {
+        println!(
+            "如果 {t} 已經加上(授權行還在那台):到頁面「加一台測試機」按收回;鑰匙在下面這個資料夾"
+        );
+    }
     if args.keep || (args.target.is_some() && code != 0) {
         println!("kept {}", work.display());
     } else {
         let _ = std::fs::remove_dir_all(&work);
     }
     ExitCode::from(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 3e53b L1 / ebab8 21:55: every home the aibd under test may read is inside the work
+    /// folder, and nothing else of the person's environment is handed over
+    #[test]
+    fn the_aibd_gets_only_the_run_s_homes() {
+        let work = PathBuf::from("/var/tmp/aib-accept-host-7");
+        let env = run_env(&work);
+        for k in [
+            "HOME",
+            "USERPROFILE",
+            "EZ2_AIB_STATE_ROOT",
+            "EZ2_AIB_HOME",
+            "TMPDIR",
+            "TEMP",
+            "TMP",
+        ] {
+            let v = env
+                .iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| PathBuf::from(v))
+                .unwrap_or_else(|| panic!("reason: {k} not set"));
+            assert!(
+                v.starts_with(&work),
+                "reason: {k} outside the work folder: {}",
+                v.display()
+            );
+        }
+        let names: Vec<&str> = env.iter().map(|(n, _)| *n).collect();
+        for never in [
+            "SSH_AUTH_SOCK",
+            "CLAUDE_CONFIG_DIR",
+            "AIB_SEAT_TOKEN",
+            "XDG_CONFIG_HOME",
+        ] {
+            assert!(!names.contains(&never), "reason: {never} handed over");
+        }
+        assert!(host::home_is_apart(&run_home(&work_root().join("x")), None).is_ok());
+    }
 }
