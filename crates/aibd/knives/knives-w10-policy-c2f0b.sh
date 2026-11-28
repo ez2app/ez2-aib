@@ -11,8 +11,8 @@ wi() { python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs "$1" 
 wl() { python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs "$1" "$2" --expect-fail "session_policy_setup::tests::$3" \
   -- cargo test -p aibd --locked --lib "session_policy_setup::tests::$3"; }
 # WP1 a node script or text file named like the program is taken as native
-wl '            match check(name, &exe) {' \
-   '            match check(name, &exe).or(Ok::<Option<String>, (LookKind, String)>(None)) { // knife' \
+wl '            match check_with(name, &exe, sign)? {' \
+   '            match check_with(name, &exe, sign)?.or(Ok::<Option<String>, (LookKind, String)>(None)) { // knife' \
    a_look_takes_only_a_native_executable
 # WP2 an npm launcher (or anything found but not native) is written
 wi '    for l in looks.iter().filter(|l| l.kind == LookKind::Native) {' \
