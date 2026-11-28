@@ -2165,5 +2165,22 @@ mod tests {
         );
         assert!(!resume_needs_owner(false, true, 3), "reason: pause_asked");
         assert!(!resume_needs_owner(false, false, 3));
+        // 3e53b REVIEW-emptyfinger N2: going again approves nothing. An entry put in the list
+        // afterwards without the owner's signature is not sent: each entry needs its own
+        let k = key(4);
+        let v = |m: &[u8], s: &[u8]| k.verify(m, s);
+        let c = Check {
+            now: 1001,
+            verify: &v,
+            revoked: &[],
+        };
+        let added = approved_tick("seat_a", 20, "繼續", String::new());
+        assert_eq!(
+            held(&added, &now_of(&added), &c),
+            Some(UNSIGNED),
+            "reason: unsigned_entry_sent_after_going_again"
+        );
+        let signed_one = sign(approved_tick("seat_a", 20, "繼續", String::new()), &k, 1000);
+        assert_eq!(held(&signed_one, &now_of(&signed_one), &c), None);
     }
 }

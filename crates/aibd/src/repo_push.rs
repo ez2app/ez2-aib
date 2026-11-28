@@ -515,6 +515,16 @@ pub fn remote_head_is(
     // (a batch being collected writes nothing, owner_batch_collect_all); no repository above `/`
     // is read either. Windows never comes here (no `/usr/bin`: NO_PROGRAMS before any ask).
     let _ = data_dir;
+    remote_heads(hooks, t, cred).is_some_and(|out| already_at(&out, &t.branch, &t.sha))
+}
+
+/// What `git ls-remote --heads` says of `t`'s branch on its remote (none: it could not be told).
+pub fn remote_heads(
+    hooks: &Path,
+    t: &Target,
+    cred: Option<&crate::gh_token::Cred>,
+) -> Option<String> {
+    let kind = remote_kind(&t.remote)?;
     let want = format!("refs/heads/{}", t.branch);
     let (rc, out) = net(
         kind,
@@ -523,8 +533,13 @@ pub fn remote_head_is(
         cred,
         &["ls-remote", "--heads", t.remote.as_str(), want.as_str()],
     );
-    rc == Some(0) && already_at(&out, &t.branch, &t.sha)
+    (rc == Some(0)).then_some(out)
 }
+
+/// 建議 #8 #3 N1 (3e53b): the remote's heads, looked up at most once in 30 s for one remote and
+/// branch.
+static REMOTE_HEADS: std::sync::LazyLock<crate::look_cache::Looks<Option<String>>> =
+    std::sync::LazyLock::new(Default::default);
 
 /// The push itself. The caller has the owner's fingerprint for `approved`; nothing here asks.
 /// `leak` is the scan to run (none: refused).
@@ -741,8 +756,13 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
         // (it cannot be told: asked as before)
         let (d, h, there) = (data.clone(), hooks.clone(), t.clone());
         let same = tokio::task::spawn_blocking(move || {
-            let cred = crate::gh_token::push_cred(&there.remote).ok().flatten();
-            remote_head_is(&d, &h, &there, cred.as_ref())
+            let _ = d;
+            let key = format!("{}\n{}", there.remote, there.branch);
+            let heads = REMOTE_HEADS.get_or(&key, crate::look_cache::now(), || {
+                let cred = crate::gh_token::push_cred(&there.remote).ok().flatten();
+                remote_heads(&h, &there, cred.as_ref())
+            });
+            heads.is_some_and(|out| already_at(&out, &there.branch, &there.sha))
         })
         .await
         .unwrap_or(false);

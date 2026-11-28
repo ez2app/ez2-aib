@@ -203,6 +203,10 @@ pub fn open_already(api: &dyn PrApi, slug: &str, t: &Target) -> Option<u64> {
     api.existing(slug, &t.branch)
 }
 
+/// 建議 #8 #4 N1 (3e53b): a branch's open pull request, looked up at most once in 30 s.
+static OPEN_PRS: std::sync::LazyLock<crate::look_cache::Looks<Option<u64>>> =
+    std::sync::LazyLock::new(Default::default);
+
 /// 建議 #8 #4: the answer when the branch has open pull request `n` already (409 `pr_exists`,
 /// with its number, as after a window; and `nothing`: no window was raised).
 pub fn exists_answer(n: u64) -> Response {
@@ -328,9 +332,15 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
         // 建議 #8 #4 (f163c AUDIT-empty-finger): the branch has an open pull request already:
         // nothing to open, no window
         let (a, s, there) = (api.clone(), slug.clone(), t.clone());
-        let had = tokio::task::spawn_blocking(move || open_already(a.as_ref(), &s, &there))
-            .await
-            .unwrap_or(None);
+        let had = tokio::task::spawn_blocking(move || {
+            // N1 (3e53b): at most once in 30 s for one repo and branch
+            let key = format!("{s}\n{}", there.branch);
+            OPEN_PRS.get_or(&key, crate::look_cache::now(), || {
+                open_already(a.as_ref(), &s, &there)
+            })
+        })
+        .await
+        .unwrap_or(None);
         if let Some(n) = had {
             return exists_answer(n);
         }
