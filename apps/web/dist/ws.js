@@ -130,17 +130,24 @@
   const qText = (q) => '同時最多 ' + (q.slots || '幾') + ' 席在跑,都在用' + (q.pos ? ';它排第 ' + q.pos + ' 位' : '') + '。停掉一席它就開始;排到之前說的話它收不到';
   const isStopped = (s) => !!s && !isLegacy(s) && (() => { const x = lastSession(s.seat_id); return !x || !(x.state === 'running' || x.state === 'pending'); })();
   const present = () => S.seats.filter((s) => { if (isLegacy(s)) return s.alive !== false; const x = lastSession(s.seat_id); return x && (x.state === 'running' || x.state === 'pending'); });
-  const BRAND = { claude: 'bc', codex: 'bx', gemini: 'bg', grok: 'bk' };
-  const ICON = {
-    bc: '<svg viewBox="0 0 24 24"><g stroke="#000" stroke-width="2.6" stroke-linecap="round"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></g></svg>',
-    bx: '<svg viewBox="0 0 24 24"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z" fill="none" stroke="#000" stroke-width="2.4" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.4" fill="#000"/></svg>',
-    bg: '<svg viewBox="0 0 24 24"><path d="M12 2c.9 5.4 4.6 9.1 10 10-5.4.9-9.1 4.6-10 10-.9-5.4-4.6-9.1-10-10 5.4-.9 9.1-4.6 10-10z" fill="#000"/></svg>',
-    bk: '<svg viewBox="0 0 24 24"><g stroke="#000" stroke-width="2.8" stroke-linecap="round"><path d="M5 19L19 5M6 6l5 5M13.5 13.5L18 18"/></g></svg>',
-  };
+  // ebab8 11-29 04:42(Andy 截圖「對應的 AI品牌Logo 都沒有出現」):頭像 / 訊息列 / 席窗抬頭 / 新增夥伴分頁共用一個標誌,
+  // 用登入卡同一份官方檔(RELOG_LOGO,docs/design/BRAND-LOGOS-login-card.md 來源與 sha256),中性底、不染色;舊的自畫示意與「查不到就當 Claude」拿掉
+  const PV_KEY = { claude: 'claude', anthropic: 'claude', codex: 'codex', openai: 'codex', grok: 'grok', xai: 'grok', copilot: 'copilot', github: 'copilot', agy: 'agy', antigravity: 'agy', gemini: 'agy' };
+  const BRAND = { claude: 'bc', codex: 'bx', agy: 'bg', grok: 'bk', copilot: 'bp' };
+  const pvKey = (p) => PV_KEY[String(p || '').toLowerCase()] || '';
+  // 沒有官方檔的(Antigravity 等 Andy 同意抓檔;不認得的家)⇒ 中性底 + 字樣,不畫假 logo
+  const BRAND_TXT = { agy: 'Ag' };
+  function brandMark(k) {
+    const src = typeof RELOG_LOGO !== 'undefined' && Object.prototype.hasOwnProperty.call(RELOG_LOGO, k) ? RELOG_LOGO[k] : '';
+    if (src) return `<img class="lgi lgi-${k}" src="${src}" alt="" draggable="false">`;
+    return `<b class="lgt">${esc(BRAND_TXT[k] || '?')}</b>`;
+  }
+  // 不是席位標誌(沒有提示 / 外框)的單純品牌方塊:新增夥伴分頁、權限視窗的席清單
+  const brandBox = (p, cls) => { const k = pvKey(p); return `<span class="lg sm ${BRAND[k] || 'bn'}${cls ? ' ' + cls : ''}" aria-hidden="true">${brandMark(k)}</span>`; };
   const modelText = (s) => [s.provider ? s.provider[0].toUpperCase() + s.provider.slice(1) : '', s.model].filter(Boolean).join(' ');
   // 一個標誌:品牌色 + 外框(綠 = 在跑,金 = 等回應 / 等你決定);滑過看席位與模型;雙擊切到該席
   function logo(s, size, extra, tipOverride) {
-    const b = BRAND[s.provider] || 'bc';
+    const k = pvKey(s.provider), b = BRAND[k] || 'bn';
     const n = nowOf(s.seat_id);
     const ring = n && (n.state === 'reply' || n.state === 'decide') ? 'wq' : running(s.seat_id) ? 'lit' : '';
     // 0eed7 L3 / r4:同名的席滑過也分得出 ⇒ 帶席碼前 5 碼(跟 aibd 同名加的尾碼同一種);名字已帶就不再加
@@ -150,7 +157,7 @@
     const tip = tipOverride || ('@' + nm + (extraParts.length ? ' · ' + extraParts.join(' · ') : '') + (isLegacy(s) ? ' · 舊式席(不是網頁開的)' : ''));
  // 0eed7 L4:能改程式(dgrs)的席加紅角標,仍是同一個標誌
     const dg = s.mode === 'dgrs' ? 'dgm' : '';
-    return `<span class="lg ${size || ''} ${b} ${ring} ${dg} ${extra || ''}" tabindex="0" data-seat="${esc(s.seat_id)}" aria-label="${esc(tip)}">${ICON[b]}${isLegacy(s) ? '<i class="oldb" aria-hidden="true">舊</i>' : ''}<span class="tip">${esc(tip)}</span></span>`;
+    return `<span class="lg ${size || ''} ${b} ${ring} ${dg} ${extra || ''}" tabindex="0" data-seat="${esc(s.seat_id)}" aria-label="${esc(tip)}">${brandMark(k)}${isLegacy(s) ? '<i class="oldb" aria-hidden="true">舊</i>' : ''}<span class="tip">${esc(tip)}</span></span>`;
   }
 
   // ---------- 讀資料 ----------
@@ -695,7 +702,7 @@
       const right = share ? `<progress class="mini" max="${share[1]}" value="${share[0]}" data-card="${esc(n.id)}" title="驗過 ${share[0]} / ${share[1]}"></progress>`
         : si != null ? `<span class="stn s${si + 1}" data-card="${esc(n.id)}" title="打開這張卡">${si + 1} ${esc(STATIONS[si])}</span>` : n.status ? `<span class="stn" data-card="${esc(n.id)}" title="打開這張卡">${esc(n.status)}</span>` : '<span></span>';
       const who = [n.owner].concat(n.with || []).filter((x) => x && /^[0-9a-f]{5}$/.test(x));
-      const seats = who.map((c) => `<span class="lg sm bc off" title="@${esc(c)}(舊版席)">${ICON.bc}</span>`).join('');
+      const seats = who.map((c) => `<span class="lg sm bc off" title="@${esc(c)}(舊版席)">${brandMark('claude')}</span>`).join('');
       out.push(`<div class="row d${Math.min(depth, 3)} ${S.sel === n.id ? 'sel' : ''}" data-node="${esc(n.id)}">
         <div class="nm"><span class="tw" data-tw="${esc(n.id)}">${kids ? (typeof chvSpan === 'function' ? chvSpan(isOpen) : '') : '·'}</span><span class="lv ${depth === 0 ? 'a' : ''}" data-card="${esc(n.id)}" title="打開這張卡">${esc(lv)}</span><span class="tx" title="${esc(n.id + ' ' + (n.title || ''))}">${esc(n.title || n.id)}</span></div>
         ${right}<div class="seats">${upTag(n.id, 'sm')}${upBtn(n.id, 'sm')}${seats}</div></div>`);
@@ -7952,7 +7959,7 @@
   function apMine(A) {
     const L = present().filter((x) => !isArch(x)), open = !!A.mine;
     const rows = L.map((x) => { const id = x.seat_id, on = A.mineSeat === id, m = AP_MODE[x.mode] ? x.mode : 'safe';
-      return `<div class="apmst ${on ? 'open' : ''}"><button type="button" class="apmrh" data-apms="${esc(id)}" aria-expanded="${on}"><span class="apmav" aria-hidden="true">✳</span><span class="apmnm"><b>@${esc(seatShort(x))}</b><i>${esc(x.persona_name || '')}</i></span><em class="adang d${m === 'dgrs' ? 4 : m === 'work' ? 2 : 1}">${esc(AP_MODE[m][0])}</em><i class="apchev" aria-hidden="true">⌄</i></button>${mgNextHtml(x)}${on ? `<div class="apmrb">${apCmp({ mode: m }, { ro: true })}${m === 'host' ? hsLogHtml(id) : ''}<div class="aplab">套用我的權限模板</div>${ptSeatBox(x) || `<div class="apn apwarn">${esc(AP_MINE_NO)}</div>`}<div class="aplab">一直允許的位址</div>${netAllowHtml(id)}</div>` : ''}</div>`; }).join('');
+      return `<div class="apmst ${on ? 'open' : ''}"><button type="button" class="apmrh" data-apms="${esc(id)}" aria-expanded="${on}">${typeof brandBox === 'function' ? brandBox(x.provider, 'apmav') : '<span class="apmav" aria-hidden="true">✳</span>'}<span class="apmnm"><b>@${esc(seatShort(x))}</b><i>${esc(x.persona_name || '')}</i></span><em class="adang d${m === 'dgrs' ? 4 : m === 'work' ? 2 : 1}">${esc(AP_MODE[m][0])}</em><i class="apchev" aria-hidden="true">⌄</i></button>${mgNextHtml(x)}${on ? `<div class="apmrb">${apCmp({ mode: m }, { ro: true })}${m === 'host' ? hsLogHtml(id) : ''}<div class="aplab">套用我的權限模板</div>${ptSeatBox(x) || `<div class="apn apwarn">${esc(AP_MINE_NO)}</div>`}<div class="aplab">一直允許的位址</div>${netAllowHtml(id)}</div>` : ''}</div>`; }).join('');
     return `<div class="apmine ${open ? 'open' : ''}"><button type="button" class="apmh" data-apmine="1" aria-expanded="${open}"><b>我的 AI 夥伴 · 隨時改權限</b>${netDot()}<span class="apex">${L.length} 位在工作</span><i class="apchev" aria-hidden="true">⌄</i></button>${open ? `<div class="apmb"><div class="apask"><div class="aplab">⚠️ 需要你決定</div>${netAskHtml()}</div><div class="apask"><div class="aplab">✍️ 夥伴想改自己的人格卡</div>${ppHtml()}</div><div class="apask"><div class="aplab">🔑 密語備援</div>${pwHtml()}</div>${rows || '<div class="apn">現在沒有在工作的夥伴</div>'}</div>` : ''}</div>`;
   }
   // 合併類似(示意 mergeBtn / mergePanel / mergePreview):人格 / 第二大腦 / 角色,自動找出名字很像的,一組一組選要留哪個、哪些不併,再看預覽。
@@ -8701,7 +8708,7 @@
     const nodeT = (S.tree && node && S.tree.get(node)) ? S.tree.get(node).title || node : '';
     // S1b 3(Andy 11-23 03:00「不同品牌的AI 設計的不好」):跟其他選項同一套橫向按鈕;沒有原因的寫這家能做什麼
     const tabK = PV.some((p) => p.key === A.pvTab) ? A.pvTab : pv ? pv.key : PV.length ? PV[0].key : '', tp = PV.find((p) => p.key === tabK) || null, tpGrey = !!(tp && !tp.open);
-    const tabs = `<div class="seg aptabs" role="tablist" aria-label="用哪一家 AI">${PV.map((p) => `<button type="button" role="tab" class="${p.key === tabK ? 'on' : ''}${p.open ? '' : ' off'}" aria-selected="${p.key === tabK}" tabindex="${p.key === tabK ? 0 : -1}" data-addptab="${esc(p.key)}"${p.open ? '' : ' aria-disabled="true"'}>${esc(p.name)}</button>`).join('')}</div>`;
+    const tabs = `<div class="seg aptabs" role="tablist" aria-label="用哪一家 AI">${PV.map((p) => `<button type="button" role="tab" class="${p.key === tabK ? 'on' : ''}${p.open ? '' : ' off'}" aria-selected="${p.key === tabK}" tabindex="${p.key === tabK ? 0 : -1}" data-addptab="${esc(p.key)}"${p.open ? '' : ' aria-disabled="true"'}>${typeof brandBox === 'function' ? brandBox(p.key) : ''}${esc(p.name)}</button>`).join('')}</div>`;
     const mdl = !tp ? '' : tpGrey ? `<div class="apn apgrey" role="status">${esc(tp.name)} 現在不能選:${esc(apPvWhy(tp))}</div>` : apPvN(tp) > 1 ? `<select class="asel apsel" data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${apPvOpts(tp, pv, A, true)}</select>` : `<div class="apn apone">模型:${esc(apPvLabel(tp).slice(tp.name.length + 3))}</div>`;
     // Andy 21:03「把預設模型也放到對應的 tab 中」:分頁 = 一整塊;模型、這家的預設模型列、說明 / 用量 / 登入只在自己的分頁出現(ebab8 21:04)
     const tpLogin = tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ? tpGrey ? `<div class="apn anl">${addLoginCard(tp.key)}</div>` : `<div class="apn anl">這台的 ${esc(tp.name)} 還沒登入。${addLoginCard(tp.key)}</div>` : tp.fo ? `<div class="apn anl"><small class="anfo">如果你確定沒登入過,按這裡登入:</small>${addLoginCard(tp.key)}</div>` : '') : '';

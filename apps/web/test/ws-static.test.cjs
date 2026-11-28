@@ -3322,6 +3322,23 @@ lateChecks.push((async () => {
     ok(ws.includes("<span class=\"${R.bad ? 'bad' : 'trs on'} rlmsg\" role=\"status\">") && /\.rlmsg\{display:block/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: relog_msg_own_line');
     ok(ws.includes("${PV.some((p) => p.nl) ? '先登入下面任一家 AI,就能開始加夥伴。' : '還沒有能開的 AI:照下面任一家的「怎麼辦」弄好,就能開始加夥伴。'}") && ws.includes("claude: '裝好 Claude 並登入'") && !ws.includes('找到 Claude 並已登入') && !ws.includes('沒登入或已過期'), 'reason: clean_install_next_step_words');
   }
+  { // ebab8 11-29 04:42(Andy 截圖「對應的 AI品牌Logo 都沒有出現」):五家都用自己的標誌、官方檔同登入卡那份;沒檔的寫字、不認得的不當 Claude
+    const a = ws.indexOf('  const PV_KEY = {'), b = ws.indexOf('  const modelText = (s) =>', a);
+    const lgx = { esc: (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) };
+    vm.createContext(lgx); vm.runInContext((ws.match(/  const RELOG_LOGO = \{[\s\S]*?\n  \};\n/) || [''])[0] + ws.slice(a, b) + '\nthis.X = { pvKey, brandMark, brandBox, BRAND, R: RELOG_LOGO };', lgx);
+    const X = lgx.X, src = (h) => (/<img class="lgi lgi-[a-z]+" src="([^"]+)"/.exec(h) || [])[1];
+    ok(a > 0 && b > a && X && X.R, 'reason: brand_block_found');
+    for (const [p, k] of [['claude', 'claude'], ['codex', 'codex'], ['grok', 'grok'], ['copilot', 'copilot'], ['Copilot', 'copilot'], ['openai', 'codex'], ['github', 'copilot']]) ok(X.pvKey(p) === k && src(X.brandMark(X.pvKey(p))) === X.R[k], 'reason: brand_official_logo ' + p);
+    for (const p of ['agy', 'antigravity', 'gemini']) ok(X.pvKey(p) === 'agy' && X.brandMark('agy') === '<b class="lgt">Ag</b>', 'reason: brand_agy_text_until_file ' + p);
+    ok(X.pvKey('mystery') === '' && X.brandMark('') === '<b class="lgt">?</b>' && !X.brandMark('').includes(X.R.claude), 'reason: brand_unknown_not_claude');
+    const keys = ['claude', 'codex', 'agy', 'grok', 'copilot'].map((k) => X.BRAND[k]); ok(new Set(keys).size === 5 && keys.every(Boolean), 'reason: brand_five_distinct ' + JSON.stringify(keys));
+    ok(X.brandBox('copilot', 'apmav') === '<span class="lg sm bp apmav" aria-hidden="true">' + X.brandMark('copilot') + '</span>' && X.brandBox('nope').startsWith('<span class="lg sm bn"'), 'reason: brand_box');
+    ok(ws.includes("    const k = pvKey(s.provider), b = BRAND[k] || 'bn';") && ws.includes('aria-label="${esc(tip)}">${brandMark(k)}${isLegacy(s) ?'), 'reason: brand_logo_uses_mark');
+    ok(ws.includes("${typeof brandBox === 'function' ? brandBox(p.key) : ''}${esc(p.name)}</button>`") && ws.includes("${typeof brandBox === 'function' ? brandBox(x.provider, 'apmav') :"), 'reason: brand_tabs_and_seat_list');
+    ok(!/(?<![A-Z_])ICON[\[.]/.test(ws) && !/\|\| 'bc'/.test(ws), 'reason: brand_old_glyphs_gone');
+    const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+    ok(/\.lg\.bc,\.lg\.bx,\.lg\.bg,\.lg\.bk,\.lg\.bp,\.lg\.bn\{background:#0c0d10;/.test(css) && /\.lg\.bk\{background:#fff;/.test(css) && /\.lg \.lgi-codex\{width:128%;height:128%;max-width:none\}/.test(css), 'reason: brand_css_neutral_square');
+  }
   lateChecks.push((async () => { // 08de5 6e5aa6c3c6 L2:試跑中 10 條 GET 回 501 —— 進度樹退回用戶資料夾、開文件寫白話;主機清單在 allSettled 裡,被拒只是不換
     const lt = 'async function loadTree() {' + (ws.split('  async function loadTree() {')[1] || '').split('\n  }\n')[0] + '\n}';
     const tx = { S: {}, fetched: [], get: async () => { const e = new Error('x'); e.status = 501; e.reason = 'dry_run_unsupported'; throw e; }, fetch: async (p) => { tx.fetched.push(p); return { ok: false }; }, render: () => 0, renderSoft: () => 0, console };

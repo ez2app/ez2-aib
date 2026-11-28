@@ -2129,3 +2129,20 @@ label.rvr{cursor:pointer}
 /* 08de5 預覽試跑:色帶 + 試跑結果卡 */
 .drybar{position:sticky;top:0;z-index:51;display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:4px 12px;padding:8px 14px;background:#6d28d9;color:#fff;text-align:center}.drybar b{font-size:15px;letter-spacing:.02em}.drybar span{font-size:12.5px;opacity:.92}
 .fpdry{margin-top:6px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,#7c3aed 14%,var(--panel));font-size:12.5px;line-height:1.5}.fpdry b{display:block}.fpdry ul{margin:4px 0 0 18px;padding:0}.fpdry li{word-break:break-all}
+
+/* ebab8 11-29 04:42 品牌標誌:官方檔放中性底(同登入卡 .rlclogo),不染家色;標誌本體約佔 64%(Codex 檔本體只佔一半 ⇒ 放大;Grok 寬 2.6:1) */
+.lg.bc,.lg.bx,.lg.bg,.lg.bk,.lg.bp,.lg.bn{background:#0c0d10;border-color:rgba(255,255,255,.18);border-radius:6px;overflow:hidden}
+.lg.bk{background:#fff;border-color:rgba(0,0,0,.25)}
+.lg .lgi{width:64%;height:64%;object-fit:contain;display:block;pointer-events:none}
+.lg .lgi-codex{width:128%;height:128%;max-width:none}
+.lg .lgi-grok{width:80%;height:80%}
+.lg .lgt{font:700 9px/1 system-ui,sans-serif;color:#e8eaed;letter-spacing:-.02em}
+.lg.big .lgt{font-size:11px}
+.lg.sm .lgt{font-size:7px}
+.aptabs .lg.sm,.seg .lg{padding:0;border-right:1px solid rgba(255,255,255,.18);width:18px;height:18px;margin-right:6px;vertical-align:-4px;color:inherit}
+.aptabs .lg.bk{border-right-color:rgba(0,0,0,.25)}
+.lg.sm .lgi{width:78%;height:78%}
+.lg.sm .lgi-codex{width:150%;height:150%}
+.lg.sm .lgi-grok{width:92%;height:92%}
+.apmav.lg{width:26px;height:26px;border-radius:8px;font-size:12px}
+.apmav.lg .lgt{font-size:10px}
