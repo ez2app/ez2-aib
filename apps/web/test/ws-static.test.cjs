@@ -1106,7 +1106,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         act: async (t, f) => { c.sent.push([t, f]); if (c.fail) throw c.fail; return { ok: true, at: '2026-11-26T05:00:00Z', source: 'opened' }; },
         get: async () => { c.loads++; return c.next || null; }, soft: (p) => p, render: () => { c.renders++; }, localStorage: { m: {}, getItem(k) { return this.m[k] || null; }, setItem(k, v) { this.m[k] = v; }, removeItem(k) { delete this.m[k]; } } };
       vm.createContext(c);
-      vm.runInContext(ws.slice(g0, g1) + '\nthis.X = { GUIDE_W, GUIDE_GO, GUIDE_LIT, GUIDE_STEPS, gState, guideCur, guideNew, guideHtml, guidePreHtml, guideDim, guideOnPanel, guidePick, guideBlocked, guidePathD, gSkipped, guideSkip, gDown, guideLoad, guideRouteOn, hrCheck, sfCopy, sfReg };', c);
+      vm.runInContext(ws.slice(g0, g1) + '\nthis.X = { GUIDE_W, GUIDE_GO, GUIDE_LIT, GUIDE_STEPS, gState, guideCur, guideNew, guideHtml, guidePreHtml, guideDim, guideOnPanel, guidePick, guideBlocked, guidePathD, gSkipped, guideSkip, gDown, guideLoad, guideRouteOn, hrCheck, sfCopy, sfReg, guideGo };', c);
       return c;
     };
     const st = (id, done, why, na) => Object.assign({ id, why }, done === undefined ? {} : { done }, na ? { next_act: na } : {});
@@ -1125,6 +1125,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(m.X.gState(st('host_add', true, 'ok', 'add_host')) === 'ok', 'reason: guide_host_add_done_shows_done');
       // 6770f 030a5ffbf1:host_add 的 next_act 改 add_server ⇒ 鈕照畫、字同「加一台主機」、四語都有;舊 add_host 仍認
       const sv = G(cOk, aOk, fOk, tOk, true); sv.projects[1].steps[0] = st('host_add', false, 'none', 'add_server'); m.S.guide = sv;
+      { const op = []; m.srvOpen = () => { op.push(1); return true; }; m.renderSoft = () => 0; m.document = { querySelector: () => null }; ok(m.X.guideGo('add_server') === true && m.X.guideGo('add_host') === true && op.length === 2, 'reason: guide_add_server_click_opens_form ' + op.length); delete m.srvOpen; delete m.document; }
       ok(/data-ggo="add_server"[^>]*>加一台主機</.test(m.X.guideHtml()) && ['zh-TW', 'en', 'ja', 'ko'].every((l) => m.X.GUIDE_W[l].go.add_server) && m.X.GUIDE_GO.add_server && m.X.GUIDE_GO.add_host, 'reason: guide_add_server_button'); }
 
     const X = c.X;
