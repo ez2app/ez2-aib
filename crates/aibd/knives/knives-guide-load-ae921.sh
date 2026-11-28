@@ -6,8 +6,12 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # GLD1 loadCore 改回 await guideLoad() => loadcore_must_not_await_guide 紅
-k 'if (!S.gBusy && (!S.gAt || Date.now() - S.gAt > 8000)) guideLoad().then(() => { if (!S.pair && !S.add) render(); }).catch(() => {});' 'if (!S.gBusy && (!S.gAt || Date.now() - S.gAt > 8000)) await guideLoad();'
-# GLD2 loadCore 背景 guideLoad().then 拿掉 !S.add => loadcore_must_not_await_guide 紅
-k 'guideLoad().then(() => { if (!S.pair && !S.add) render(); }).catch(() => {});' 'guideLoad().then(() => { if (!S.pair) render(); }).catch(() => {});'
+k 'if (!S.gInit && !S.gBusy) { S.gInit = true; guideLoad().then(() => renderSoft()).catch(() => {}); }' 'if (!S.gInit && !S.gBusy) { S.gInit = true; await guideLoad(); }'
+# GLD2 loadCore 背景 guideLoad().then 不走 renderSoft => loadcore_must_not_await_guide 紅
+k 'guideLoad().then(() => renderSoft()).catch(() => {}); } // 只在開頁' 'guideLoad().then(() => render()).catch(() => {}); } // 只在開頁'
 # GLD3 guideLoad 拿掉 S.gBusy 去重 => guideload_inflight_dedup 紅
 k 'if (S.gBusy) return S.gBusy;' 'if (false) return S.gBusy;'
+# GLD4 guideCur 跳過 checking / unsure 挑後面步驟 => guide_checking_must_not_skip 紅
+k "const s = gSteps(P, id).find((x) => { const st = gState(x); return st !== 'ok' && st !== 'later'; });" "const s = gSteps(P, id).find((x) => gState(x) === 'bad');"
+# GLD5 renderSoft 在 S.add 開著時仍叫 render() => rendersoft_must_skip_when_add_open 紅
+k "if (S.pair || S.add || (typeof document !== 'undefined' && document.querySelector && document.querySelector('dialog[open]'))) {" "if (S.pair) {"
