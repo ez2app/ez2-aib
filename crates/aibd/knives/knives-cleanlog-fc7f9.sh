@@ -555,6 +555,24 @@ k '${msg}${typeof soSeatHtml === '\''function'\'' ? soSeatHtml(s) : '\'''\''}${p
 k 'const soIds = (A, k) => (A.so ? soList(A, k).map((a) => a.id) : null);' 'const soIds = (A, k) => (A.so ? soList(A, k).map((a) => a.id) : []);'
 # SSO11 拒了不說原因(ebab8 22:39 已開席改帳號順序)
 k 'catch (e) { m = { bad: true, text: '\''沒有存:'\'' + (soErr(e) || errText(e)) }; }' 'catch (e) { m = { bad: true, text: '\''沒有存'\'' }; }'
+# RD1 預覽以外也讀(ebab8 22:39 換版補登卡)
+k '    if (S.rdTried || !inPreview() || hasAct(SP_ADD) !== true) return;' '    if (S.rdTried || hasAct(SP_ADD) !== true) return;'
+# RD2 每次畫都重讀(ebab8 22:39 換版補登卡)
+k '    S.rdTried = true; if (!(S.sp && (S.sp.d || S.sp.busy))) spLoad();' '    if (!(S.sp && (S.sp.d || S.sp.busy))) spLoad();'
+# RD3 can_add 不看(ebab8 22:39 換版補登卡)
+k 'd.policy !== '\''loaded'\'' || d.can_add !== true || !W.length' 'd.policy !== '\''loaded'\'' || !W.length'
+# RD4 清單空了卡還在(ebab8 22:39 換版補登卡)
+k 'd.can_add !== true || !W.length || hasAct(SP_ADD) !== true) return '\'''\'';' 'd.can_add !== true || hasAct(SP_ADD) !== true) return '\'''\'';'
+# RD5 卡不在等你決定(ebab8 22:39 換版補登卡)
+k '${evBlkCtrl('\''dq'\'', true)}</div>${rd}${open ? prog + body : '\'''\''}</div>`;' '${evBlkCtrl('\''dq'\'', true)}</div>${open ? prog + body : '\'''\''}</div>`;'
+# RD6 補登鈕沒接(ebab8 22:39 換版補登卡)
+k '    if (x.closest('\''[data-rdadd]'\'')) { if (typeof spAdd === '\''function'\'') spAdd(); return; }' '    if (x.closest('\''[data-rdadd-x]'\'')) { if (typeof spAdd === '\''function'\'') spAdd(); return; }'
+# RD7 開頁不叫(ebab8 22:39 換版補登卡)
+k 'S.version = v; renderSoft(); if (typeof rdInit === '\''function'\'') rdInit(); }' 'S.version = v; renderSoft(); }'
+# RD8 錯誤不顯示(ebab8 22:39 換版補登卡)
+k 'bad = SP.amsg && SP.amsg.bad ? `<div class="aerr" role="alert">${esc(SP.amsg.text)}</div>` : '\'''\'';' 'bad = '\'''\'';'
+# RD9 預覽以外也畫(ebab8 22:39 換版補登卡)
+k '    if (!inPreview() || !d || d.policy !== '\''loaded'\''' '    if (!d || d.policy !== '\''loaded'\'''
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

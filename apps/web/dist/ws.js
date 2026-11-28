@@ -194,7 +194,7 @@
         if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
         renderSoft();
       }).catch(() => {});
-      if (S.version === undefined) soft(get('/api/v1/version', bopt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; S.version = v; renderSoft(); }).catch(() => {});
+      if (S.version === undefined) soft(get('/api/v1/version', bopt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); }).catch(() => {});
       Promise.allSettled([
         soft(get('/api/v1/thermal', bopt)), soft(get('/api/v1/metrics', bopt)), soft(get('/api/v1/contacts', bopt)), soft(get('/api/v1/host', bopt)),
         soft(get('/api/v1/slots', bopt)), soft(get('/api/v1/usage', bopt)), soft(get('/api/v1/hosts', bopt)),
@@ -4068,7 +4068,8 @@
     // 519d0 06:45 第 3 點(0eed7 VERIFY-pv6 L):頂端件數與右欄「待人決策」讀同一份數(evCount(1));
     // 這裡列的是 andy: 卡,右欄另有的(席開的卡、要指紋的建議…)寫一行帶過去
     const all = Math.max(n, evCount(1, evByCls())), rest = all - n;
-    if (!all && !S.dqDone.length && !prog && !present().length) return '';
+    const rd = typeof rdCardHtml === 'function' ? rdCardHtml() : '';
+    if (!all && !S.dqDone.length && !prog && !present().length && !rd) return '';
     const open = S.dqOpen === true;
     const act = L.filter((x) => x.tag === '決定' || x.tag === '出手').length;
     const P = present(); let busyN = 0, idleN = 0;
@@ -4079,7 +4080,7 @@
     const done = S.dqDone.length ? `<button type="button" class="more past" data-dqdone="1">已答 ${S.dqDone.length} 則 ${typeof chvSpan === 'function' ? chvSpan(!!S.dqDoneOpen) : ''}</button>${S.dqDoneOpen ? `<div class="dqdl">${S.dqDone.map((y) => `<div class="dqd"><span class="et" title="${esc(y.text)}">${esc(y.text)}</span><span class="dqda">→ ${esc(y.answer)}</span><span class="ew">${esc(ago(y.at))}</span></div>`).join('')}</div>` : ''}` : '';
     const restRow = rest > 0 ? `<button type="button" class="more" data-evtab="1">另有 ${rest} 則在下方「待人決策」</button>` : '';
     const body = open ? (n ? shown.map(dqRow).join('') + more : rest ? '' : '<div class="empty">現在沒有等你決定的</div>') + restRow + done : '';
-    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1" data-evblk="dq">${open ? top3(L) : ''}<div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${typeof chvSpan === 'function' ? chvSpan(open) : ''}</span></button>${evBlkCtrl('dq', true)}</div>${open ? prog + body : ''}</div>`;
+    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1" data-evblk="dq">${open ? top3(L) : ''}<div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${typeof chvSpan === 'function' ? chvSpan(open) : ''}</span></button>${evBlkCtrl('dq', true)}</div>${rd}${open ? prog + body : ''}</div>`;
   }
 
   // ---------- 中:標題與七站 ----------
@@ -8186,6 +8187,18 @@
     const li = W.map((w) => `<li>➕ ${esc(spName(w.name))}<span class="sppath" title="${esc(w.path)}">(${esc(spPath(w.path))})</span>${w.signer ? `<small>官方簽章${d.signatures_rechecking === true ? '(先前確認,重新確認中…)' : ''}</small>` : '<small>只認安裝位置</small>'}</li>`).join(''); // 08de5 b4717a3847:簽章是留存的、背景重驗中 ⇒ 註明,下次讀就是新的
     return `<div class="spadd" role="region" aria-label="補登 AI 程式"><b>這台還有 AI 程式沒列進開席設定</b><ul class="anop">${li}</ul><div class="apn">只加上面這幾個,現有的不動。按了會跳 AIB 自己的確認窗,要你本人確認。</div>${spProgHtml(SP)}${msg}<div class="afoot"><button type="button" class="go" data-spadd="1" ${SP.busy ? 'disabled' : ''}>${SP.busy ? '補登中…' : '補登到開席設定'}</button></div></div>`;
   }
+  // ebab8 22:39 派工 2(3e53b 21:06 替代 b):換版後補登卡。預覽第一次開頁讀一次開席設定;aibd 回的 would_add 不是空的 ⇒
+  // 右欄「等你決定」最上面一張卡;按了走同一個 spAdd(含逐家進度),做完重讀、清單空了卡就不見。不自動按、不記在本機,每次照 aibd 回的畫
+  function rdInit() {
+    if (S.rdTried || !inPreview() || hasAct(SP_ADD) !== true) return;
+    S.rdTried = true; if (!(S.sp && (S.sp.d || S.sp.busy))) spLoad();
+  }
+  function rdCardHtml() {
+    const SP = S.sp, d = SP && SP.d, W = spWould(d);
+    if (!inPreview() || !d || d.policy !== 'loaded' || d.can_add !== true || !W.length || hasAct(SP_ADD) !== true) return '';
+    const bad = SP.amsg && SP.amsg.bad ? `<div class="aerr" role="alert">${esc(SP.amsg.text)}</div>` : '';
+    return `<div class="rdcard" role="region" aria-label="這版預覽還沒列入的 AI 程式"><b>這版預覽還沒列入:${esc(W.map((w) => spName(w.name)).join(' / '))}</b><div class="apn">只加這幾家,現有的設定不動;按了會跳 AIB 自己的確認窗</div>${spProgHtml(SP)}${bad}<div class="afoot"><button type="button" class="go" data-rdadd="1"${SP.busy ? ' disabled' : ''}>${esc(SP.busy ? '補登中…' : (typeof fpSay === 'function' ? fpSay : (t) => t)('補登(要指紋)'))}</button></div></div>`;
+  }
   // 08de5 IFACE-spadd-progress r1:補登那兩趟,五家平行驗簽章,每家 checking / checked 各一筆事件;只拿來顯示進度,act 回來就收掉
   const SP_PROG_NAMES = ['claude', 'codex', 'grok', 'agy', 'copilot'];
   function spProgEv(o) {
@@ -9600,6 +9613,7 @@
     if (x.closest('[data-gagain]')) return guideSkip(false);
     if (x.closest('[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hscopy],[data-srvnew]') && await hsClick(x)) return; // S2 管理主機
     if (x.closest('[data-rgedit],[data-rgdel],[data-rgno],[data-rgok],[data-rgback],[data-rgdelok],[data-rgundo],[data-rgao],[data-rgrs]') && await rgClick(x)) return; // S4 人格 / 大腦 / 角色
+    if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; } // ebab8 22:39:換版補登卡
     if (x.closest('[data-soseat]') && typeof soSeatClick === 'function' && await soSeatClick(x)) return; // ebab8 22:39:已開席的帳號順序
     if (x.closest('[data-ptnew],[data-ptfine],[data-ptedit],[data-ptdel],[data-ptdelno],[data-ptdelok],[data-ptbase],[data-ptit],[data-ptno],[data-ptok],[data-ptpick],[data-ptsa],[data-ptap],[data-ptrv]') && await ptClick(x)) return; // S3 權限模板
     // c44:這一輪模型沒有回應 ⇒ 把你最後一句 @ 它的話再送一次(同一串、只送它)

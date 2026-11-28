@@ -3314,6 +3314,27 @@ lateChecks.push((async () => {
     ok(ws.includes("<span class=\"${R.bad ? 'bad' : 'trs on'} rlmsg\" role=\"status\">") && /\.rlmsg\{display:block/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: relog_msg_own_line');
     ok(ws.includes("${PV.some((p) => p.nl) ? '先登入下面任一家 AI,就能開始加夥伴。' : '還沒有能開的 AI:照下面任一家的「怎麼辦」弄好,就能開始加夥伴。'}") && ws.includes("claude: '裝好 Claude 並登入'") && !ws.includes('找到 Claude 並已登入') && !ws.includes('沒登入或已過期'), 'reason: clean_install_next_step_words');
   }
+  lateChecks.push((async () => { // ebab8 22:39 派工 2:換版後補登卡(預覽第一次開頁讀一次;would_add 不空 ⇒ 右欄「等你決定」一張卡;按了走同一個 spAdd;做完重讀、空了卡就不見;不記本機)
+    const a = ws.indexOf('  // ebab8 22:39 派工 2'), b = ws.indexOf('  // 08de5 IFACE-spadd-progress r1', a), w0 = ws.indexOf('  function spWould(d) {'), w1 = ws.indexOf('\n  }\n', w0) + 4, s0 = ws.indexOf('  async function spAdd() {'), s1 = ws.indexOf('\n  }\n', s0) + 4, e0 = ws.indexOf('  const SP_ADD_ERR = {'), e1 = ws.indexOf('  };', e0) + 4;
+    ok(a > 0 && b > a && !/localStorage|sessionStorage/.test(ws.slice(a, b)), 'reason: rd_card_no_local_store');
+    let loads = 0, pv = false; const sent = [];
+    const rx = { S: {}, SP_ADD: 'session_policy_add', inPreview: () => pv, acts: ['session_policy_add'], esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), spName: (k) => ({ grok: 'Grok', copilot: 'Copilot', agy: 'Antigravity' })[k] || k,
+      spProgHtml: () => '', render: () => 0, soft: (p) => p, get: async () => ({}), errText: (e) => 'E:' + (e && e.code), fpSay: (t) => t,
+      spLoad: async () => { loads++; if (rx.next) { rx.S.sp = rx.S.sp || {}; rx.S.sp.d = rx.next; } }, fingerAct: async (ty, bd) => { sent.push([ty, bd]); if (rx.fail) throw rx.fail; return { added: ['grok'] }; } };
+    rx.hasAct = (x) => rx.acts.includes(x);
+    vm.createContext(rx); vm.runInContext(ws.slice(e0, e1) + ws.slice(w0, w1) + ws.slice(s0, s1) + ws.slice(a, b) + '\nthis.X = { rdInit, rdCardHtml, spAdd };', rx);
+    const X = rx.X, D = (wa, extra) => Object.assign({ policy: 'loaded', can_add: true, would_add: wa.map((n) => ({ name: n, path: '/Applications/' + n })) }, extra || {});
+    X.rdInit(); ok(loads === 0 && !rx.S.rdTried, 'reason: rd_card_only_in_preview');
+    pv = true; X.rdInit(); X.rdInit(); ok(loads === 1 && rx.S.rdTried === true, 'reason: rd_card_loads_once');
+    rx.S.sp = { d: D(['grok', 'copilot', 'agy']) }; let h = X.rdCardHtml();
+    ok(h.includes('<b>這版預覽還沒列入:Grok / Copilot / Antigravity</b>') && /data-rdadd="1">補登\(要指紋\)</.test(h) && h.includes('現有的設定不動'), 'reason: rd_card_shows_would_add ' + h);
+    for (const [nm, d, ac] of [['cant_add', D(['grok'], { can_add: false }), true], ['empty', D([]), true], ['no_act', D(['grok']), false], ['not_loaded', D(['grok'], { policy: 'missing' }), true]]) { rx.S.sp = { d }; rx.acts = ac ? ['session_policy_add'] : []; ok(X.rdCardHtml() === '', 'reason: rd_card_hidden_' + nm); }
+    rx.acts = ['session_policy_add']; pv = false; rx.S.sp = { d: D(['grok']) }; ok(X.rdCardHtml() === '', 'reason: rd_card_hidden_out_of_preview'); pv = true;
+    rx.next = D([]); await X.spAdd(); ok(sent.length === 1 && sent[0][0] === 'session_policy_add' && JSON.stringify(sent[0][1]) === '{}' && X.rdCardHtml() === '', 'reason: rd_card_gone_after_add');
+    rx.S.sp = { d: D(['grok']) }; rx.next = D(['grok']); rx.fail = Object.assign(new Error('x'), { code: 'refused', reason: 'policy_changed' }); await X.spAdd();
+    ok(X.rdCardHtml().includes('開席設定檔剛被改過,沒有動任何東西') && /data-rdadd="1"/.test(X.rdCardHtml()), 'reason: rd_card_error_stays');
+    ok(ws.includes("S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); }") && ws.includes("${evBlkCtrl('dq', true)}</div>${rd}${open ? prog + body : ''}</div>`;") && ws.includes("    if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; }"), 'reason: rd_card_wired');
+  })());
   { // 08de5 IFACE-spadd-progress r1:補登兩趟五家平行驗,事件 session_policy.checking {name, now};頁面逐家寫正在驗 / 已驗,act 回來收掉;只是進度
     const FX = ['{"type":"session_policy.checking","aggregate_type":"session_policy","payload":{"name":"grok","now":"checking"}}', '{"type":"session_policy.checking","aggregate_type":"session_policy","payload":{"name":"grok","now":"checked"}}', '{"type":"session_policy.checking","aggregate_type":"session_policy","payload":{"name":"copilot","now":"checking"}}'].map((l) => JSON.parse(l)); /* IFACE 共用夾具三行 */
     let fxDrift = ''; try { const ifc = fs.readFileSync(path.join(process.env.HOME || '', '.ez2-aib/pending/IFACE-spadd-progress-08de5-1128.md'), 'utf8'); for (const o of FX) if (!ifc.includes(JSON.stringify(o))) fxDrift += JSON.stringify(o); } catch (e) { /* 沒這份檔(CI)就只用內嵌副本 */ }
