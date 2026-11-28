@@ -79,18 +79,49 @@ fn read_book(work: &Path) -> Result<Value, String> {
     serde_json::from_slice(&b).map_err(|e| format!("book: {e}"))
 }
 
-/// The fake book and the plugin switch, in the run's own AIB home, before aibd starts.
+/// What the run's own home holds so aibd reads claude and codex as logged in (its
+/// `workspace::logged_in`: `.claude.json` with an `oauthAccount` object, `.codex/auth.json`
+/// there). Shapes only: no token, no account; nothing is ever sent with them (andywin 22:19,
+/// ebab8 NARROW-andywin-ebab8-seatorder-accept-3bdb6d0113: without them S2 is 409
+/// not_logged_in).
+const LOGIN_SHAPES: [(&str, &str); 2] = [
+    (
+        ".claude.json",
+        "{\"oauthAccount\":{\"note\":\"aib-accept fixture: a shape, no token\"}}\n",
+    ),
+    (
+        ".codex/auth.json",
+        "{\"note\":\"aib-accept fixture: a shape, no token\"}\n",
+    ),
+];
+
+/// The fake book, the plugin switch and [`LOGIN_SHAPES`], in the run's own homes, before aibd
+/// starts.
 fn prepare(work: &Path, fixture: &Value) -> Result<(), String> {
     let book = book_path(work);
     let switches = aib_home(work)
         .join("state")
         .join("aib-plugin")
         .join("switches.json");
-    for d in [book.parent(), switches.parent()].into_iter().flatten() {
+    let logins: Vec<PathBuf> = LOGIN_SHAPES
+        .iter()
+        .map(|(rel, _)| {
+            rel.split('/')
+                .fold(daemon::run_home(work), |p, w| p.join(w))
+        })
+        .collect();
+    for d in [book.parent(), switches.parent()]
+        .into_iter()
+        .chain(logins.iter().map(|p| p.parent()))
+        .flatten()
+    {
         std::fs::create_dir_all(d).map_err(|e| format!("folder {}: {e}", d.display()))?;
     }
     let b = fixture.get("book").ok_or("fixture has no book")?;
     std::fs::write(&book, b.to_string()).map_err(|e| format!("write book: {e}"))?;
+    for (p, (_, body)) in logins.iter().zip(LOGIN_SHAPES) {
+        std::fs::write(p, body).map_err(|e| format!("write {}: {e}", p.display()))?;
+    }
     std::fs::write(&switches, "{\"account-relay\":\"on\"}\n")
         .map_err(|e| format!("write switches: {e}"))
 }
@@ -435,6 +466,21 @@ mod tests {
         )
         .unwrap();
         assert_eq!(sw.trim(), "{\"account-relay\":\"on\"}");
+        let home = daemon::run_home(&work);
+        let claude: Value =
+            serde_json::from_slice(&std::fs::read(home.join(".claude.json")).unwrap()).unwrap();
+        assert!(
+            claude["oauthAccount"].is_object(),
+            "reason: claude_not_read_logged_in"
+        );
+        assert!(home.join(".codex").join("auth.json").is_file());
+        for (_, body) in LOGIN_SHAPES {
+            let low = body.to_ascii_lowercase();
+            assert!(
+                !low.contains("access") && !low.contains("refresh") && !low.contains("key"),
+                "reason: shape_holds_a_credential_name {body}"
+            );
+        }
         let _ = std::fs::remove_dir_all(&work);
     }
 }
