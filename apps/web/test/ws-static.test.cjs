@@ -1051,13 +1051,13 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     const a0 = ws.indexOf('  // 08de5 IFACE-seat-account-order r1'), a1 = ws.indexOf('  function addHtml() {', a0);
     ok(a0 > 0 && a1 > a0, 'reason: seat_order_slice');
     // acct_list 的樣子:家順序(主帳號在 book.order 裡)
-    const acc = (fam) => { const ord = FX0.book.order[fam] || [fam + ':first'].concat(FX0.book.accounts.filter((a) => a.family === fam).map((a) => a.id)); return ord.map((id) => Object.assign({ state: 'ok' }, id.endsWith(':first') ? { id, first: true, method: 'oauth' } : FX0.book.accounts.find((a) => a.id === id))); };
+    const acc = (fam) => { const ord = FX0.book.order[fam] || [fam + ':first'].concat(FX0.book.accounts.filter((a) => a.family === fam).map((a) => a.id)); return ord.map((id) => Object.assign({ state: 'ok' }, id.endsWith(':first') ? { id, first: true, method: 'oauth', usage: [{ window: '5h', used_pct: 40, resets_at: 4102455600, observed_at: new Date().toISOString() }] } : FX0.book.accounts.find((a) => a.id === id))); };
     const c = { S: { ar: { d: { plugin_on: true, providers: [{ provider: 'codex', accounts: acc('codex') }, { provider: 'claude', accounts: acc('claude') }, { provider: 'grok', accounts: [{ id: 'grok:first', first: true }] }] } }, add: { provider: 'codex', key: 'k0' } },
       acts: ['acct_list', 'seat_acct_order'], loads: 0, renders: 0, focus: [], esc: (x) => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
-      idem: () => 'k' + Math.random(), render: () => { c.renders++; }, arLoad: () => { c.loads++; }, arInUse: () => null, arState: (a) => ({ w: a.state === 'limit' ? '到上限' : '待命', dot: '' }),
+      idem: () => 'k' + Math.random(), render: () => { c.renders++; }, arLoad: () => { c.loads++; }, arInUse: () => null, arState: (a) => ({ w: a.state === 'limit' ? '到上限' : '待命', dot: '' }), arHm: (sec) => (sec === 4102455600 ? '03:00' : 'x'),
       CSS: { escape: (x) => x }, document: { querySelector: () => ({ focus: () => c.focus.push(1) }) } };
     c.arHas = (t) => c.acts.includes(t);
-    vm.createContext(c); { const r0 = ws.indexOf('  const rgCode = '); vm.runInContext(ws.slice(r0, ws.indexOf('\n', r0)), c); } // 用頁面真的 rgCode(IFACE r2:開席拒 = 400 invalid_request + reason)
+    vm.createContext(c); { const r0 = ws.indexOf('  const rgCode = '); vm.runInContext(ws.slice(r0, ws.indexOf('\n', r0)), c); } { const s0 = ws.indexOf('  function arSlot('); vm.runInContext(ws.slice(s0, ws.indexOf('\n  }\n', s0) + 4), c); } // 用頁面真的十格條 // 用頁面真的 rgCode(IFACE r2:開席拒 = 400 invalid_request + reason)
     vm.runInContext(ws.slice(a0, a1) + '\nthis.X = { SO_FAM, SO_ERR, soCan, soErr, soList, soHtml, soSet, soMove };', c);
     const X = c.X, ids = (L) => L.map((a) => a.id);
     // 夾具的 ordered_with:沒排 = 預設;排了 = 排到且還在的先,其餘接後;刪掉的不算
@@ -1067,7 +1067,9 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     // 預設:兩個選項、列出三組、沒有往前往後;照實字
     let h = X.soHtml(c.S.add, 'codex');
     ok(/data-soset="def"[^>]*>跟預設順序/.test(h) && /class="on" aria-checked="true" data-soset="def"/.test(h) && !/data-somv/.test(h) && (h.match(/data-sorow=/g) || []).length === 3, 'reason: seat_order_default_view');
-    ok(h.includes('排第一不等於替這一席保留額度') && h.includes('有的帳號 AIB 看不到用量') && h.includes('API Key 帳號照用量另外計費') && h.includes('Key…9xQz') && h.includes('排在前面的帳號額度回來了,下一次換帳號會先回到它'), 'reason: seat_order_plain_facts');
+    ok(h.includes('排第一不等於替這一席保留額度') && h.includes('API Key 帳號照用量另外計費') && h.includes('Key…9xQz') && h.includes('只有現在這個帳號用完才換;前面的帳號額度回來不會主動切回去'), 'reason: seat_order_plain_facts');
+    { const r1 = h.slice(h.indexOf('data-sorow="codex:first"'), h.indexOf('data-sorow="codex:a1"')), r3 = h.slice(h.indexOf('data-sorow="codex:b2"'));
+      ok(r1.includes('<b>40%</b>') && r1.includes('03:00 重置') && !r1.includes('看不到用量') && r3.includes('<b>—</b>') && r3.includes('這個帳號還沒開過席,看不到用量') && r3.includes('可能另計費') && !r1.includes('可能另計費'), 'reason: seat_order_usage_per_row ' + r1.slice(0, 300)); }
     // 自訂:往前往後;第一個不能往前、最後一個不能往後
     c.S.add.pvTab = 'codex'; X.soSet('own'); h = X.soHtml(c.S.add, 'codex');
     ok(c.S.add.so && c.S.add.so.k === 'codex' && /data-somv="codex:first:-1"[^>]*disabled/.test(h) && /data-somv="codex:b2:1"[^>]*disabled/.test(h) && /class="on" aria-checked="true" data-soset="own"/.test(h), 'reason: seat_order_own_view');

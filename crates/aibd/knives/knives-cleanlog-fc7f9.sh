@@ -399,8 +399,16 @@ k '    if (!S.ar.d.plugin_on || L.length < 2) return' '    if (L.length < 2) ret
 k 'seat_order_duplicate: '\''同一組帳號排了兩次,重新排一次'\'', order_changed' 'order_changed'
 # SOP16 帳號變了不重讀(08de5 IFACE-seat-account-order r1)
 k 'if (soErr(e) === SO_ERR.order_changed) arLoad(true); }' 'if (soErr(e) === SO_ERR.order_changed) {} }'
-# SOP17 沒寫跟預設時會回到前面的帳號(3e53b N1)
-k 'if (!own) facts.push('\''跟預設時,排在前面的帳號額度回來了,下一次換帳號會先回到它'\'');' 'if (!own) facts.push('\'''\'');'
+# SOP17 沒寫只有用完才換、不主動切回(3e53b N1 / ebab8 21:58)
+k '    facts.push('\''只有現在這個帳號用完才換;前面的帳號額度回來不會主動切回去,下一次換帳號時才先挑它'\'');' '    facts.push('\'''\'');'
+# SOP19 每列沒有用量條(ebab8 21:58 Andy「使用量與上限」)
+k '${mv}${soUse(a, nowS)}</div>`;' '${mv}</div>`;'
+# SOP20 API Key 那列沒寫可能另計費
+k '${a.method === '\''api_key'\'' ? '\''<em class="sobill">可能另計費</em>'\'' : '\'''\''}' '${'\'''\''}'
+# SOP21 沒量的帳號不說為什麼
+k '${soHasUse(a) ? '\'''\'' : '\''<i class="sonouse">這個帳號還沒開過席,看不到用量</i>'\''}' '${'\'''\''}'
+# SOP22 不寫幾點重置
+k 'return r ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : ' 'return false ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : '
 # SOP18 開席拒絕不讀 reason(IFACE r2:400 invalid_request + reason)
 k '  const soErr = (e) => { const c = [rgCode(e), e && e.code]' '  const soErr = (e) => { const c = [e && e.code]'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)

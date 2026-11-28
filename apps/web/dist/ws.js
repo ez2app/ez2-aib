@@ -8380,6 +8380,12 @@
     return a.concat(L.filter((x) => !a.includes(x)));
   }
   const soName = (a) => a.label || (a.first ? '原本的登入' : a.id);
+  // ebab8 21:58(Andy「該帳號的使用量與上限」):每列重用帳號接力的十格條 + 百分比(5 小時 / 每週)+ 幾點重置;沒資料灰格 +「—」
+  const soHasUse = (a) => Array.isArray(a.usage) && a.usage.some((x) => x && typeof x.used_pct === 'number');
+  function soUse(a, nowS) {
+    const rs = (w) => { const r = (Array.isArray(a.usage) ? a.usage : []).find((x) => x && x.window === w && typeof x.used_pct === 'number' && Number(x.resets_at) > nowS); return r ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : '<i class="sorst"></i>'; }; // 沒重置時間也佔一格,每週那條才對齊
+    return `<span class="souse">${arSlot(a, '5h', nowS)}${rs('5h')}${arSlot(a, '7d', nowS)}${rs('7d')}${soHasUse(a) ? '' : '<i class="sonouse">這個帳號還沒開過席,看不到用量</i>'}</span>`;
+  }
   function soHtml(A, k) {
     if (!soCan()) return '';
     const head = '<div class="soh"><b>帳號</b>';
@@ -8392,12 +8398,11 @@
     const rows = O.map((a, i) => {
       const how = a.method === 'api_key' ? 'Key' + (a.key_last4 ? '…' + String(a.key_last4).slice(-4) : '') : 'OAuth', st = arState(a, inUse, nowS);
       const mv = own ? `<span class="somv"><button type="button" class="k" data-somv="${esc(a.id)}:-1" aria-label="${esc(soName(a))} 往前"${i === 0 ? ' disabled' : busy}>↑</button><button type="button" class="k" data-somv="${esc(a.id)}:1" aria-label="${esc(soName(a))} 往後"${i === O.length - 1 ? ' disabled' : busy}>↓</button></span>` : '';
-      return `<div class="arrow sorow" data-sorow="${esc(a.id)}"><span class="arn">${i + 1}</span><span class="arnm">${esc(soName(a))}</span><span class="arhow">${esc(how)}</span><span class="arst">${st.dot ? `<span class="hd ${st.dot}" aria-hidden="true"></span>` : ''}${esc(st.w)}</span>${mv}</div>`;
+      return `<div class="arrow sorow" data-sorow="${esc(a.id)}"><span class="arn">${i + 1}</span><span class="arnm">${esc(soName(a))}</span><span class="arhow">${esc(how)}</span>${a.method === 'api_key' ? '<em class="sobill">可能另計費</em>' : ''}<span class="arst">${st.dot ? `<span class="hd ${st.dot}" aria-hidden="true"></span>` : ''}${esc(st.w)}</span>${mv}${soUse(a, nowS)}</div>`;
     }).join('');
     const facts = ['先用排第一的,它到上限才換下一組;排第一不等於替這一席保留額度'];
-    if (O.some((a) => !(Array.isArray(a.usage) && a.usage.some((x) => x && typeof x.used_pct === 'number')))) facts.push('有的帳號 AIB 看不到用量');
     if (O.some((a) => a.method === 'api_key')) facts.push('API Key 帳號照用量另外計費');
-    if (!own) facts.push('跟預設時,排在前面的帳號額度回來了,下一次換帳號會先回到它'); // 3e53b N1(IFACE r1 §2 接力改法)
+    facts.push('只有現在這個帳號用完才換;前面的帳號額度回來不會主動切回去,下一次換帳號時才先挑它'); // 3e53b N1 / 21:55 接力三條(ebab8 21:58 定字)
     return `${head}${seg}</div><div class="arbox soacct">${rows}</div><div class="apn sofact">${esc(facts.join('。'))}。${own ? '' : '要改這一席先用哪組,點「這一席自訂」。'}</div>`;
   }
   function soSet(v) { const A = S.add; if (!A || A.busy) return; const k = A.pvTab || A.provider; if (v === 'own') { if (!(A.so && A.so.k === k)) A.so = { k, ids: soAccts(k).map((a) => a.id) }; } else A.so = null; A.key = idem(); render(); }
