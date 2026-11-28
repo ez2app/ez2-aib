@@ -332,7 +332,7 @@ k '<b>本機狀態</b>${fBlkCtrl('\''sys'\'')}' '<b>本機狀態</b>${typeof ivH
 # GP26 AI登入不分頁
 k 'const pg = grid && typeof ivPage === '\''function'\'' ? ivPage('\''login'\'', cards, '\''all'\'') : { items: cards, nav: '\'''\'' };' 'const pg = { items: cards, nav: '\'''\'' };'
 # GP27 AI登入宮格卡沒用
-k 'if (grid) return `<div class="acc acgc' 'if (false) return `<div class="acc acgc'
+k '      if (grid) {' '      if (false) {'
 # GP28 AI登入沒切換鈕
 k '<div class="thh"><b>AI 登入</b>${ivHtml('\''login'\'')}</div>' '<div class="thh"><b>AI 登入</b></div>'
 # GP29 佈景卡不分頁

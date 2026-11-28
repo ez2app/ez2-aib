@@ -761,6 +761,22 @@ k '|| !/^\/[a-z0-9/_-]*$/.test(e[1])) return '\'''\'';' '|| !/^\/[a-z0-9/_?=-]*$
 k 'target="_blank" rel="noopener noreferrer">到 ${esc(name)} 官方頁' 'target="_blank">到 ${esc(name)} 官方頁'
 # RS5 品牌分頁沒接鈕(Andy 11-29 04:58 重設券鈕)
 k '+ apQuota(p) + (typeof resetRow === '\''function'\'' && typeof pvKey === '\''function'\'' ? resetRow(pvKey(p.id), p.name) : '\'''\'');' '+ apQuota(p);'
+# AG2 燈只靠顏色(字形一樣)(Andy 11-29 05:04 AI 登入宮格)
+k 'full: ['\''已達上限'\'', '\''!'\''], relog: ['\''要重登'\'', '\''↻'\''],' 'full: ['\''已達上限'\'', '\''●'\''], relog: ['\''要重登'\'', '\''●'\''],'
+# AG3 詳情畫在格子裡(不在宮格下方)(Andy 11-29 05:04 AI 登入宮格)
+k '${pg.items.join('\'''\'')}</div>${grid ? acgDetail : '\'''\''}${pg.nav}' '${pg.items.join('\'''\'')}${grid ? acgDetail : '\'''\''}</div>${pg.nav}'
+# AG4 同時展開多家(Andy 11-29 05:04 AI 登入宮格)
+k 'S.acuGrid = S.acuGrid === k ? null : k; render();' 'S.acuGrid = k; render();'
+# AG5 長提示跑回格子(Andy 11-29 05:04 AI 登入宮格)
+k '<span class="acgi">${typeof brandBox === '\''function'\'' ? brandBox(k) : '\'''\''}<span class="acgd' '${note}<span class="acgi">${typeof brandBox === '\''function'\'' ? brandBox(k) : '\'''\''}<span class="acgd'
+# AG6 名字沒截斷會撐格(Andy 11-29 05:04 AI 登入宮格)
+kc '.acgn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' '.acgn{'
+# AG7 宮格瀏覽器回原生 select(Andy 11-29 05:04 AI 登入宮格)
+k '${typeof ddHtml === '\''function'\'' ? `<span class="acgbl">重綁用</span>${ddHtml(' '${false ? `<span class="acgbl">重綁用</span>${ddHtml('
+# AG8 宮格第三家又叫 Gemini(Andy 11-29 05:04 AI 登入宮格)
+k '['\''gemini'\'', '\''Antigravity'\'']' '['\''gemini'\'', '\''Gemini'\'']'
+# AG9 瀏覽器鍵沒擋怪字(Andy 11-29 05:04 AI 登入宮格)
+k 'if (!/^[a-z]+$/.test(pv)) return; S.rlBrowser[pv] = String(v);' 'S.rlBrowser[pv] = String(v);'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

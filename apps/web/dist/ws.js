@@ -2314,10 +2314,11 @@
   const arFind = (k) => (k ? arAccts(k.pv).L.find((a) => a.id === k.id) : null);
   function aiLoginHtml() {
     acuLoad(false); arLoad(false);
-    const P = [['claude', 'Claude'], ['codex', 'Codex'], ['gemini', 'Gemini'], ['copilot', 'Copilot'], ['grok', 'Grok']];
+    const P = [['claude', 'Claude'], ['codex', 'Codex'], ['gemini', 'Antigravity'], ['copilot', 'Copilot'], ['grok', 'Grok']]; // ebab8 11-29 05:1x:同一頁只叫 Antigravity(key 照舊 gemini)
     const used = new Set((S.seats || []).map((s) => String(s.provider || '').toLowerCase()));
     const rows = (S.acu && S.acu.rows) || [], nowS = Math.floor(Date.now() / 1000);
     const L = S.rlList || [], grid = typeof ivGet === 'function' && ivGet('login') === 'grid';
+    let acgDetail = '';
     const cards = P.map(([k, nm]) => {
       const mine = rows.filter((r) => r.engine === ACU_ENGINE[k]);
       const fresh = mine.filter((r) => r.tier === 'shared' || (r.observed_at && nowS - Date.parse(r.observed_at) / 1000 < 7 * 86400));
@@ -2339,14 +2340,25 @@
       const sum = slot('5h') + slot('7d');
       const RL = S.relog && S.relog.provider === k ? S.relog : null, no = RELOG_NAME[k] ? (typeof loginNo === 'function' ? loginNo(k) : '') : ''; // ebab8 10:27:重綁結果寫成卡片裡一行白話,不擠在標題列按鈕底下
       const note = RL && RL.msg ? `<div class="acnote${RL.bad ? ' bad' : ''}" role="${RL.bad ? 'alert' : 'status'}">${esc(RL.msg)}</div>` : no ? `<div class="acnote">OAuth 登入先不能用:${esc(no)}</div>` : '';
-      // 宮格卡:圖示 + 名稱 / 狀態 / 用量兩格直排 / 瀏覽器 + 重綁(按鈕行為不變);打開時佔整排、內容同直列
-      if (grid) return `<div class="acc acgc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}${typeof icIcon === 'function' ? icIcon({}, 'plugin', nm) : ''}<b>${esc(nm)}</b></div><div class="acgs"><span class="hd ${dot}"></span><span class="acs">${esc(st)}</span></div>${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${relay ? '' : `<div class="acgb">${pick}<span class="acbtn">${btn}</span></div>`}</div>`;
+      // Andy 11-29 05:04「宮格顯示很差…不用有向下箭頭,點擊圖示可展開、簡單狀況用hover」(ebab8 05:1x 核草圖):
+      // 一格 = 官方品牌圖 + 狀態燈(色 + 形狀,色弱也分得出)+ 名字一行 + 5 小時 %;整格是鈕,點了在宮格下方展開(同時一家);滑過 / focus 出小卡
+      if (grid) {
+        const gst = full ? 'full' : RL && RL.bad ? 'relog' : used.has(k) ? 'use' : mine.length ? 'in' : 'none';
+        const GL = { full: ['已達上限', '!'], relog: ['要重登', '↻'], use: ['使用中', '●'], in: ['已登入', '●'], none: ['未量到', '○'] }[gst];
+        const pick5 = (w) => fresh.find((x) => x.window === w && x.tier === 'shared') || fresh.find((x) => x.window === w);
+        const p5 = pick5('5h'), p7 = pick5('7d'), pc = (r) => (r && typeof r.used_pct === 'number' ? Math.round(r.used_pct) + '%' : '—'), at = (r) => (r && Number(r.resets_at) > nowS && typeof arHm === 'function' ? ' · ' + arHm(Number(r.resets_at)) + ' 重算' : '');
+        const acct = typeof arInUse === 'function' ? arInUse(k) : null, an = acct ? acct.label || (acct.first ? '原本的登入' : acct.id) : '';
+        const tip = [nm + (k === 'gemini' ? '(Google · Gemini 模型)' : ''), [an, GL[0]].filter(Boolean).join(' · '), '5 小時 ' + pc(p5) + at(p5), '每週 ' + pc(p7) + at(p7)];
+        const on = S.acuGrid === k;
+        if (on) acgDetail = `<div class="acgx" id="acgx" role="region" aria-label="${esc(nm)} 詳情"><div class="acgxh">${typeof brandBox === 'function' ? brandBox(k) : ''}<b>${esc(nm)}</b><span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span><span class="acs">${esc(GL[0])}</span></div>${note}${lines}${arHtml(k)}${typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(k), nm) : ''}${relay ? '' : `<div class="acgb">${typeof ddHtml === 'function' ? `<span class="acgbl">重綁用</span>${ddHtml('rlb:' + k, nm + ' 重綁用的瀏覽器', [{ v: 'page', t: '這個瀏覽器', sel: cur === 'page' }].concat(L.map((b) => ({ v: b.id, t: b.name, sel: cur === b.id }))))}` : pick}<span class="acbtn">${btn}</span></div>`}</div>`;
+        return `<button type="button" class="acgt ${gst}${on ? ' on' : ''}" data-acgt="${esc(k)}" aria-expanded="${on}" aria-controls="acgx" aria-label="${esc(tip.join(';'))}"><span class="acgi">${typeof brandBox === 'function' ? brandBox(k) : ''}<span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span></span><b class="acgn">${esc(nm)}</b><span class="acgp">${esc(pc(p5))}</span><span class="acgtip" aria-hidden="true">${tip.map((t) => `<span>${esc(t)}</span>`).join('')}</span></button>`;
+      }
       return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${relay ? '' : pick + `<span class="acbtn">${btn}</span>`}</div>${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;
     });
     // 宮格:卡 = 圖示 / 狀態 / 兩格用量;打開的那張佔整排。直列照舊
     const pg = grid && typeof ivPage === 'function' ? ivPage('login', cards, 'all') : { items: cards, nav: '' };
     const bar = typeof ivHtml === 'function' ? `<div class="thh"><b>AI 登入</b>${ivHtml('login')}</div>` : '';
-    return `${bar}<div class="acwrap${grid ? ' acg ' + ivGridCls('login') : ''}">${pg.items.join('')}</div>${pg.nav}<div class="apin">用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入。每家右上角可選重綁時用哪個瀏覽器開</div>`;
+    return `${bar}<div class="acwrap${grid ? ' acg acgg ' + ivGridCls('login') : ''}">${pg.items.join('')}</div>${grid ? acgDetail : ''}${pg.nav}<div class="apin">${grid ? '用量每分鐘重讀;點圖示看那一家的帳號、用量、重綁與瀏覽器,滑過看簡要' : '用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入。每家右上角可選重綁時用哪個瀏覽器開'}</div>`;
   }
   function apiHtml() {
     const ST = { off: '未連接', on: '已連接', error: '連線出錯' };
@@ -3426,6 +3438,7 @@
     return false;
   }
   function ddPick(key, v) {
+    if (key.startsWith('rlb:')) { const pv = key.slice(4); if (!/^[a-z]+$/.test(pv)) return; S.rlBrowser[pv] = String(v); try { localStorage.setItem('aib.ws.rlBrowser.' + pv, String(v)); } catch (_) { /* 存不了:這次有效 */ } return; } // 宮格展開區的瀏覽器(跟清單的 select 存同一處)
     if (key === 'addp') return apPickModel(v);
     if (key === 'dm') { const A = S.add, pv = A && providers().find((y) => y.key === A.provider && y.open); if (!pv || (A.dm && A.dm.busy)) return; A.dm = { p: pv.id, v: String(v || '') }; return dmSave(!A.dm.v); }
   }
@@ -9945,6 +9958,7 @@
     if (x.closest('[data-thopen]')) { thWantSet(true); if (!S.th || !S.th.list) await thLoad(); if (S.th) S.th.open = true; return render(); }
     { const ts = x.closest('[data-thsee]'); if (ts && S.th) { S.th.see = ts.dataset.thsee === '1'; return render(); } }
     { const ps = x.closest('[data-plgsee]'); if (ps) { S.plgSee = ps.dataset.plgsee === '1'; return render(); } }
+    { const gt = x.closest('[data-acgt]'); if (gt) { const k = gt.dataset.acgt; S.acuGrid = S.acuGrid === k ? null : k; render(); const b = document.querySelector(`[data-acgt="${CSS.escape(k)}"]`); if (b) b.focus(); return; } }
     { const ao = x.closest('[data-acuopen]'); if (ao) { const k = ao.dataset.acuopen; S.acuOpen[k] = !S.acuOpen[k]; try { localStorage.setItem('aib.ws.acuOpen', JSON.stringify(S.acuOpen)); } catch (_) { /* 這次有效 */ } return render(); } }
     if (x.closest('[data-tsset]')) { S.tsSetOpen = !S.tsSetOpen; return render(); }
     { const tz = x.closest('[data-tssee]'); if (tz) { S.tsSee = tz.dataset.tssee === '1'; return render(); } }

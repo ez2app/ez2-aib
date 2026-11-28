@@ -2172,3 +2172,24 @@ label.rvr{cursor:pointer}
 .aphx .apn:empty{display:none}
 .aprst{margin:6px 0 2px}
 .aprst a.k{display:inline-flex;align-items:center;min-height:36px;text-decoration:none}
+/* Andy 11-29 05:04 AI 登入宮格:一格 = 圖 + 燈 + 名字 + 一個數字;等高、不溢出;詳情在宮格下方 */
+.acgg{gap:8px}
+.acgt{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;min-height:96px;padding:10px 6px;border:1px solid var(--line2);border-radius:12px;background:var(--panel);color:var(--text);font:inherit;cursor:pointer}
+.acgt:hover,.acgt:focus-visible{border-color:var(--gold);outline:none}
+.acgt.on{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
+.acgi{position:relative;display:inline-flex}
+.acgi .lg.sm{width:32px;height:32px}
+.acgd{position:absolute;top:-6px;right:-8px;min-width:16px;height:16px;border-radius:8px;font:700 10px/16px system-ui,sans-serif;text-align:center;color:#0c0d10;background:var(--dim);padding:0 3px}
+.acgd.use,.acgd.in{background:#3ecf8e}.acgd.full{background:#ff6b6b;color:#fff}.acgd.relog{background:var(--gold);color:var(--gold-ink)}.acgd.none{background:transparent;color:var(--dim);border:1px solid var(--line2)}
+.acgn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.acgp{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:13px;font-weight:700}
+.acgt.full .acgp{color:#ff6b6b}
+.acgtip{display:none;position:absolute;z-index:40;left:50%;top:calc(100% + 6px);transform:translateX(-50%);min-width:180px;max-width:240px;padding:8px 10px;border:1px solid var(--line2);border-radius:10px;background:var(--panel);box-shadow:0 8px 24px rgba(0,0,0,.35);text-align:left;font-size:12px;font-weight:400;color:var(--text);flex-direction:column;gap:2px;pointer-events:none}
+.acgtip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (hover:hover){.acgt:hover .acgtip{display:flex}}
+.acgt:focus-visible .acgtip{display:flex}
+.acgx{margin-top:8px;padding:10px 12px;border:1px solid var(--gold);border-radius:12px;background:var(--panel);display:flex;flex-direction:column;gap:6px}
+.acgxh{display:flex;align-items:center;gap:8px}.acgxh .acgd{position:static}
+.acgx .acnote{white-space:normal;writing-mode:horizontal-tb}
+.acgx .acgb{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.acgbl{font-size:12px;color:var(--dim)}
