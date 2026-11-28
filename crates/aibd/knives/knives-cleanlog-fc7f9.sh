@@ -106,7 +106,7 @@ k 'L = all.slice(0, CL_RED_MAX), tot =' 'L = all, tot ='
 # ADB1 沒設預設時沒有預設列
 k 'const pad = L.some((m) => m.dflt) ? '\'''\'' :' 'const pad = true ? '\'''\'' :'
 # ADB1b 預設列沒選中
-k '${cur !== null && !cur ? '\''selected'\'' : '\'''\''}>${esc(p.name + '\'' · 它自己的預設模型'\'')}' '${'\'''\''}>${esc(p.name + '\'' · 它自己的預設模型'\'')}'
+k '${cur !== null && !cur ? '\''selected'\'' : '\'''\''}>${esc(pre + '\''它自己的預設模型'\'')}' '${'\'''\''}>${esc(pre + '\''它自己的預設模型'\'')}'
 # ADB1c 每列都掛別名說明
 k 'label: String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '\'''\'').slice(0, 80)' 'label: String(m.label || m.id).slice(0, 80)'
 # ADB2 加購用量不翻
@@ -198,7 +198,7 @@ k 'if (d && d.policy === '\''loaded'\'' && Array.isArray(d.would_add)) return '\
 # SPF4 灰列又只寫這台沒設定
 k '(p.why === '\''這台沒設定'\'' ? '\'' · '\'' + spNextStep(p.key) : '\'''\'')' ''\'''\'''
 # SPF5 下拉下面那行沒接上
-k '後面寫原因</div>${spNote(PV)}${modelLine' '後面寫原因</div>${modelLine'
+k '點它看原因</div>${spNote(PV)}${modelLine' '點它看原因</div>${modelLine'
 # SPF6 一家都開不了的視窗沒寫下一步
 k ': p.why === '\''這台沒設定'\'' ? '\''。怎麼辦:'\'' + esc(spNextStep(p.key)) : '\'''\''}' ': '\'''\''}'
 # SPF7 下拉下面那行把沒裝的也列進來
@@ -283,6 +283,26 @@ k "p.fo && RELOG_NAME[p.key] ? '。<small" "false ? '。<small"
 k "p.key === pv && (p.nl || p.fo))));" "p.key === pv && (p.nl || false))));"
 # AGF5 次要登入鈕沒縮小
 kc '.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:12px;' '.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:inherit;'
+# BT1 拿掉品牌過濾:下拉又列全部品牌
+k 'data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${apPvOpts(tp, pv, A, true)}</select>' 'data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${PV.map((p) => apPvOpts(p, pv, A)).join('\'''\'')}</select>'
+# BT2 灰品牌分頁開著仍可按開
+k '|| !A.plan || tpGrey ? '\''disabled'\'' : '\'''\''' '|| !A.plan ? '\''disabled'\'' : '\'''\'''
+# BT3 doAdd 不擋灰品牌分頁
+k 'if (A.pvTab && !PV.some((p) => p.key === A.pvTab && p.open)) { A.msg' 'if (false) { A.msg'
+# BT4 單一模型也出下拉
+k ': apPvN(tp) > 1 ? `<select' ': apPvN(tp) > 0 ? `<select'
+# BT5 solo 仍帶品牌名
+k 'pre = solo ? '\'''\'' : p.name + '\'' · '\'';' 'pre = p.name + '\'' · '\'';'
+# BT6 換品牌不清模型
+k 'if (nw) { A.provider = p.key; A.model = '\'''\''; }' 'if (nw) { A.provider = p.key; }'
+# BT7 灰分頁也換掉送出品牌
+k 'const p = providers().find((x) => x.key === k && x.open), nw' 'const p = providers().find((x) => x.key === k), nw'
+# BT8 不記上次品牌
+k 'localStorage.setItem('\''ws.lastProvider'\'', pv.key);' ''
+# BT9 左右鍵不切
+k '(i + (e.key === '\''ArrowRight'\'' ? 1 : -1) + K.length) % K.length;' 'i;'
+# BT10 分頁不到 44px
+kc 'flex:1 1 auto;min-height:44px;' 'flex:1 1 auto;min-height:30px;'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

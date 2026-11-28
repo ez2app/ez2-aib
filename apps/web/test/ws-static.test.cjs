@@ -961,7 +961,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   const noS2 = ws.replace(/ {2}\/\/ -{10} S2 管理主機[\s\S]*?(?= {2}\/\/ -{10} S3 權限模板)/, '');
   ok(noS2.length < ws.length - 8000 && !/共 4 種/.test(ws) && /<button type="button" class="amd off" data-addm="host" disabled aria-disabled="true">[^\n]*這一版還沒有/.test(noS2) && (noS2.match(/data-addm="host"/g) || []).length === 1, 'reason: s1_host_mode_or_scale_shown');
   // 由上而下:接回 → 最近 / 大分類 → 帶出的設定 → 開;還沒選方案不能開
-  ok(/\$\{apBack\(A\)\}\$\{apTop\(A\)\}\$\{set\}/.test(addH) && /disabled.*!A\.plan|!A\.plan \? 'disabled'/.test(addH) || /A\.busy \|\| !pv \|\| !A\.plan \? 'disabled' : ''/.test(addH), 'reason: s1_order_or_gate');
+  ok(/\$\{apBack\(A\)\}\$\{apTop\(A\)\}\$\{set\}/.test(addH) && /disabled.*!A\.plan|!A\.plan \? 'disabled'/.test(addH) || /A\.busy \|\| !pv \|\| !A\.plan \|\| tpGrey \? 'disabled' : ''/.test(addH), 'reason: s1_order_or_gate');
   for (const k of ['brand', 'mode', 'persona', 'brain', 'role', 'node', 'ho']) ok(new RegExp("apRow\\(A, '" + k + "', ").test(addH), 'reason: s1_row_missing ' + k);
   ok(/repoBlk\.trim\(\) \? apRow\(A, 'repo', '存哪裡'/.test(addH), 'reason: s1_row_missing repo');
   ok(/'專注已有專案', esc\(nodeT \|\| node \|\| '不指定'\)/.test(addH), 'reason: s1_node_default_word');
@@ -1364,6 +1364,33 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       const b1 = cx.O(cn, cn, { provider: 'claude' }), b1m = cx.O(cn, cn, { provider: 'claude', model: 'opus' });
       ok(b1.startsWith('<optgroup label="Claude"><option value="claude|" selected>Claude · 它自己的預設模型</option><option value="claude|fable" >') && b1m.includes('<option value="claude|" >Claude · 它自己的預設模型</option>') && b1m.includes('<option value="claude|opus" selected>') && !h1.includes('它自己的預設模型'), 'reason: b1_no_default_row ' + b1.slice(0, 200)); }
     ok(ws.includes("label: String(m.label || m.id).replace(/\\([^()]*內建別名[^()]*\\)$/, '').slice(0, 80)"), 'reason: b1_alias_note_every_row');
+    { // Andy 21:01(n=57 一個下拉 19 列「這個太長了」):品牌分頁 + 只列這一家的模型;值照舊 品牌|模型
+      const so = cx.O(cl, cl, { provider: 'claude', model: 'sonnet' }, true);
+      ok(!so.includes('optgroup') && so.includes('<option value="claude|" >Opus &#60;x&#62;(預設)</option>') && so.includes('<option value="claude|sonnet" selected>Sonnet(用過)</option>') && !so.includes('Claude · '), 'reason: brand_tab_solo_models ' + so);
+      ok(h1.includes('<optgroup label="Claude">') && h1.includes('Claude · Sonnet'), 'reason: brand_tab_old_opts_kept');
+      const i0 = ws.indexOf('  const apPvN = '), nx = vm.createContext({}); vm.runInContext(ws.slice(i0, ws.indexOf('\n', i0) + 1) + 'this.N = apPvN;', nx);
+      ok(nx.N({ models: null }) === 1 && nx.N({ models: [{ id: 'a', dflt: true }] }) === 1 && nx.N({ models: [{ id: 'a' }] }) === 2 && nx.N(cl) === 2, 'reason: brand_tab_model_count');
+    }
+    { const a = ws.indexOf('  function addHtml() {'), b = ws.indexOf('\n  }\n', a), H = ws.slice(a, b);
+      ok(H.includes('<select class="asel apsel" data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${apPvOpts(tp, pv, A, true)}</select>') && !H.includes('PV.map((p) => apPvOpts('), 'reason: brand_tab_one_brand_only');
+      ok(H.includes(": apPvN(tp) > 1 ? `<select") && H.includes('`<div class="apn apone">模型:'), 'reason: brand_tab_single_model_line');
+      ok(H.includes("data-addptab=\"${esc(p.key)}\"${p.open ? '' : ' aria-disabled=\"true\"'}") && H.includes("tabindex=\"${p.key === tabK ? 0 : -1}\"") && H.includes('role="tablist" aria-label="用哪一家 AI"'), 'reason: brand_tab_markup');
+      ok(H.includes("|| !A.plan || tpGrey ? 'disabled' : ''") && H.includes('${pv && !tpGrey ? `<div class="apn">'), 'reason: brand_tab_grey_no_send');
+      ok(H.includes("last = localStorage.getItem('ws.lastProvider') || '';") && ws.includes("localStorage.setItem('ws.lastProvider', pv.key);"), 'reason: brand_tab_last_used');
+      ok(/\.adlg \.aptabs button\{font:inherit;flex:1 1 auto;min-height:44px;/.test(read('apps/web/dist/ws.css')), 'reason: brand_tab_44px');
+    }
+    { // 分頁:亮的換品牌(模型回預設、模式退回)、灰的只切過去;doAdd 在灰分頁時不送;左右鍵
+      const a = ws.indexOf('  function apTab(k, focus) {'), b = ws.indexOf('\n  }\n', a) + 4;
+      const tx = { S: { add: { provider: 'claude', model: 'opus', mode: 'dgrs', key: 'k0' } }, n: 0, refreshed: 0, idem: () => 'k1', document: { querySelectorAll: () => [] } };
+      tx.providers = () => [{ key: 'claude', open: true, modes: ['safe', 'dgrs'] }, { key: 'codex', open: true, modes: ['safe'] }, { key: 'grok', open: false, modes: ['safe'] }];
+      tx.render = () => { tx.n++; }; tx.apPvRefresh = () => { tx.refreshed++; };
+      vm.createContext(tx); vm.runInContext(ws.slice(a, b) + '\nthis.T = apTab;', tx);
+      tx.T('grok'); const g = Object.assign({}, tx.S.add); tx.T('codex'); const c = Object.assign({}, tx.S.add);
+      ok(g.provider === 'claude' && g.model === 'opus' && g.pvTab === 'grok' && c.provider === 'codex' && c.model === '' && c.mode === 'safe' && c.key === 'k1' && tx.refreshed === 1 && tx.n === 2, 'reason: brand_tab_switch ' + JSON.stringify([g, c]));
+      const d = ws.indexOf('  async function doAdd(onlySnap) {'), D = ws.slice(d, ws.indexOf('\n  }\n', d));
+      ok(D.includes("if (A.pvTab && !PV.some((p) => p.key === A.pvTab && p.open)) { A.msg = '這一家現在不能選,先點上面亮著的品牌'; A.err = true; return render(); }") && D.indexOf('A.pvTab && !PV.some') < D.indexOf('A.busy = true;'), 'reason: brand_tab_doadd_grey_refused');
+      ok(ws.includes("if (e.target.dataset && e.target.dataset.addptab && S.add && /^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)") && ws.includes("(i + (e.key === 'ArrowRight' ? 1 : -1) + K.length) % K.length; if (K.length) apTab(K[n], true); return; }") && ws.includes("{ const t = x.closest('[data-addptab]'); if (t && S.add) return apTab(t.dataset.addptab); }"), 'reason: brand_tab_keys_click');
+    }
     ok(cx.O({ key: 'claude', id: 'claude', name: 'Claude', open: true, models: null }, cl, { provider: 'claude' }) === '<option value="claude|" selected>Claude · opus</option>' && cx.M(cl, { provider: 'claude', model: 'haiku' }) === '', 'reason: s1f_no_list_fallback');
     ok(ws.includes("if (S.add.rowOpen === 'brand') apPvRefresh();") && ws.includes("render(); if (nw) apPvRefresh(); } return; }") && ws.includes("if (apPvModel(pv, A)) body.model = A.model;") && ws.includes("帳號額度:這一版 AIB 還沒有") && ws.includes("const [v, u] = await Promise.all([soft(get('/api/v1/version')).catch(() => null), soft(get('/api/v1/usage')).catch(() => null)]);"), 'reason: s1f_refresh_wired'); }
   // 08de5 A15:帳號額度只寫用了幾 %、何時重算;沒 providers = 這一版還沒有;沒看過 = 照實寫;名字不認得照原字;不會有餘額
@@ -3001,7 +3028,7 @@ lateChecks.push((async () => {
     ok(fx.W(cop) === '這台沒設定 · 按視窗上面的「補登到開席設定」' && fx.W({ why: '這版還不能開' }) === '這版還不能開' && fx.W({}) === '這台還不能開', 'reason: sp_grey_row_next ' + fx.W(cop));
     const n = fx.N([{ key: 'claude', name: 'Claude', open: true }, grok, cop, { key: 'agy', name: 'Antigravity', open: false, why: '這台沒設定' }, { key: 'codex', name: 'Codex', open: false, why: '這台沒裝' }]);
     ok(n === '<div class="apn anext" role="status">Grok、Antigravity:這台沒設定 · AIB 在這台沒找到它的程式,裝好後重開這個視窗</div><div class="apn anext" role="status">Copilot:這台沒設定 · 按視窗上面的「補登到開席設定」</div>' && fx.N([{ key: 'claude', open: true }]) === '', 'reason: sp_note_under_picker ' + n);
-    ok(ws.includes("開不了的也列著、不能選,後面寫原因</div>${spNote(PV)}${modelLine(A, pv)}") && ws.includes(" — 不能選:${esc(apPvWhy(p))}\" disabled>"), 'reason: sp_note_wired');
+    ok(ws.includes("灰的現在不能選,點它看原因</div>${spNote(PV)}${modelLine(A, pv)}") && ws.includes(" 現在不能選:${esc(apPvWhy(tp))}</div>"), 'reason: sp_note_wired');
   }
   { // ebab8 18:41 乾淨安裝截圖三條:頻率上限白話 + 時分、結果獨立一行、開不了席的標題改下一步導向、教學格「裝好 Claude 並登入」
     const g = vm.createContext({ REPO_WHY: {} }); vm.runInContext(ws.slice(ws.indexOf('  function gateWhy(e) {'), ws.indexOf('\n  }\n', ws.indexOf('  function gateWhy(e) {')) + 4) + '\nthis.G = gateWhy;', g);

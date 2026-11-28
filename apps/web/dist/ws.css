@@ -2082,3 +2082,11 @@ label.rvr{cursor:pointer}
 .rlmsg{display:block;margin-top:4px}.anext{font-weight:600;font-size:15px}
 /* 3e53b 20:36:只看登入檔(file_only)那家,登入鈕降成次要 */
 .anop .anfo{color:var(--mute)}.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:12px;min-height:44px;opacity:.85}
+/* Andy 21:01:新增夥伴「AI」欄 = 品牌分頁 + 這一家的模型 */
+.adlg .aptabs{flex-wrap:wrap;width:100%;margin:0 0 8px;border-radius:12px;font-size:14px}
+.adlg .aptabs button{font:inherit;flex:1 1 auto;min-height:44px;border:0;border-right:1px solid var(--gold);background:var(--panel);color:var(--gold2);padding:6px 14px;cursor:pointer}
+.adlg .aptabs button:last-child{border-right:0}
+.adlg .aptabs button.on{background:var(--gold);color:var(--gold-ink);font-weight:700}
+.adlg .aptabs button.off{color:var(--dim);background:var(--panel2,var(--panel))}
+.adlg .aptabs button.off.on{background:var(--line2);color:var(--ink,inherit)}
+.adlg .aptabs button:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}

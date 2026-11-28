@@ -7392,16 +7392,28 @@
   const apPvModel = (p, A) => (A && A.provider === p.key && A.model && (p.models || []).some((m) => m.id === A.model) ? A.model : '');
   // ebab8 19:22 Andy n=55 截圖:灰列只寫「這台沒設定」、沒說下一步按哪 ⇒ 灰列後面接下一步(spFix)
   const apPvWhy = (p) => (p.why || '這台還不能開') + (p.why === '這台沒設定' ? ' · ' + spNextStep(p.key) : '');
-  function apPvOpts(p, pv, A) {
-    const L = p.models && p.models.length ? p.models : null, cur = pv && p.key === pv.key ? apPvModel(p, A) : null;
+  // Andy 21:01(n=57 一個下拉 19 列「這個太長了」):先選品牌分頁、再選它的模型 ⇒ solo = 只列這一家、不分組、字不帶品牌名
+  const apPvN = (p) => (p.models && p.models.length ? p.models.length + (p.models.some((m) => m.dflt) ? 0 : 1) : 1);
+  function apPvOpts(p, pv, A, solo) {
+    const L = p.models && p.models.length ? p.models : null, cur = pv && p.key === pv.key ? apPvModel(p, A) : null, pre = solo ? '' : p.name + ' · ';
     if (!p.open) return `<optgroup label="${esc(p.name)} — 不能選:${esc(apPvWhy(p))}" disabled><option value="${esc(p.key)}|" disabled>${esc(apPvLabel(p))}</option></optgroup>`;
     if (!L) return `<option value="${esc(p.key)}|" ${cur !== null ? 'selected' : ''}>${esc(apPvLabel(p))}</option>`;
     // ebab8 BUG-addai-picker B1:沒設預設時 aibd 清單沒有 default 那列 ⇒ 沒有 option selected、瀏覽器顯示第一個(跟表頭「它自己的預設模型」不一致)⇒ 補一列預設列
-    const pad = L.some((m) => m.dflt) ? '' : `<option value="${esc(p.key)}|" ${cur !== null && !cur ? 'selected' : ''}>${esc(p.name + ' · 它自己的預設模型')}</option>`;
-    return `<optgroup label="${esc(p.name)}">${pad}${L.map((m) => `<option value="${esc(p.key)}|${m.dflt ? '' : esc(m.id)}" ${cur !== null && (m.dflt ? !cur : cur === m.id) ? 'selected' : ''}>${esc(p.name + ' · ' + m.label)}${m.dflt ? '(預設)' : ''}${m.used ? '(用過)' : ''}</option>`).join('')}</optgroup>`;
+    const pad = L.some((m) => m.dflt) ? '' : `<option value="${esc(p.key)}|" ${cur !== null && !cur ? 'selected' : ''}>${esc(pre + '它自己的預設模型')}</option>`;
+    const os = `${pad}${L.map((m) => `<option value="${esc(p.key)}|${m.dflt ? '' : esc(m.id)}" ${cur !== null && (m.dflt ? !cur : cur === m.id) ? 'selected' : ''}>${esc(pre + m.label)}${m.dflt ? '(預設)' : ''}${m.used ? '(用過)' : ''}</option>`).join('')}`;
+    return solo ? os : `<optgroup label="${esc(p.name)}">${os}</optgroup>`;
   }
   // Andy 05:1x:「每一次按下對應的新增 AI 品牌時,就應該要自動更新最新的 AI 模型與使用量」⇒ 開品牌那一列、或換一家時重讀 version 與 usage(3 秒內不重讀)
   // aibd 的用量只有每位夥伴的脈絡用量(usage.rs:used / window / pct / model);帳號還剩多少額度它沒有 ⇒ 寫這一版還沒有
+  // 品牌分頁:亮的 = 換品牌(跟下拉換品牌同一套:模型回預設、模式不支援退回討論研究、重讀清單);灰的 = 只切過去看原因,送出值不變
+  function apTab(k, focus) {
+    const A = S.add; if (!A) return; A.pvTab = k;
+    const p = providers().find((x) => x.key === k && x.open), nw = !!(p && A.provider !== p.key);
+    if (p) { if (nw) { A.provider = p.key; A.model = ''; } A.noRepoAsk = false; A.key = idem(); if (!p.modes.includes(A.mode)) A.mode = 'safe'; }
+    render();
+    if (focus) { const tb = [...document.querySelectorAll('[data-addptab]')].find((e) => e.dataset.addptab === k); if (tb) tb.focus(); }
+    if (nw) apPvRefresh();
+  }
   async function apPvRefresh() {
     const A = S.add; if (!A || Date.now() - (A.pvAt || 0) < 3000) return;
     A.pvAt = Date.now(); A.pvBusy = true; render();
@@ -8311,6 +8323,7 @@
   const addSnap = (b) => JSON.stringify(Object.assign({}, b, { idem_key: '' })); // 開席 body 快照(idem_key 每次新的,不算)
   function addHtml() {
     const A = S.add, PV = providers();
+    if (!A.pvTried) { A.pvTried = true; if (!A.provider) { let last = ''; try { last = localStorage.getItem('ws.lastProvider') || ''; } catch (e) { /* 記不住就用 Claude */ } if (last) A.provider = last; } } // Andy 21:01 第 3 點:預設停在上次用的品牌
     let pv = PV.find((p) => p.key === A.provider && p.open) || PV.find((p) => p.key === 'claude' && p.open) || PV.find((p) => p.open) || null;
     if (pv) A.provider = pv.key;
     const canD = !inPreview() && !!(pv && pv.modes.includes('dgrs'));
@@ -8342,7 +8355,10 @@
     const NO = nodeOpts(); const node = A.node || ''; // S0-3:不默默帶左樹選中的那項,要用戶自己選
     const nodeT = (S.tree && node && S.tree.get(node)) ? S.tree.get(node).title || node : '';
     // S1b 3(Andy 11-23 03:00「不同品牌的AI 設計的不好」):跟其他選項同一套橫向按鈕;沒有原因的寫這家能做什麼
-    const brand = `<select class="asel apsel" data-addpsel="1" aria-label="用哪一個 AI">${PV.map((p) => apPvOpts(p, pv, A)).join('')}</select>${pv ? `<div class="apn">${esc(BRAND_WHAT[pv.key] || '')}${pv.why ? ' · ' + esc(pv.why) : ''}</div>${apPvUse(pv)}` : ''}${PV.filter((p) => (p.nl || A.needLogin === p.key) && RELOG_NAME[p.key]).map((p) => `<div class="apn anl">這台的 ${esc(p.name)} 還沒登入。${addLoginCard(p.key)}</div>`).join('')}${PV.filter((p) => !p.open && lcNeeds(p.key)).map((p) => `<div class="apn anl">${lcCard(p.key)}</div>`).join('')}`;
+    const tabK = PV.some((p) => p.key === A.pvTab) ? A.pvTab : pv ? pv.key : PV.length ? PV[0].key : '', tp = PV.find((p) => p.key === tabK) || null, tpGrey = !!(tp && !tp.open);
+    const tabs = `<div class="seg aptabs" role="tablist" aria-label="用哪一家 AI">${PV.map((p) => `<button type="button" role="tab" class="${p.key === tabK ? 'on' : ''}${p.open ? '' : ' off'}" aria-selected="${p.key === tabK}" tabindex="${p.key === tabK ? 0 : -1}" data-addptab="${esc(p.key)}"${p.open ? '' : ' aria-disabled="true"'}>${esc(p.name)}</button>`).join('')}</div>`;
+    const mdl = !tp ? '' : tpGrey ? `<div class="apn apgrey" role="status">${esc(tp.name)} 現在不能選:${esc(apPvWhy(tp))}</div>` : apPvN(tp) > 1 ? `<select class="asel apsel" data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${apPvOpts(tp, pv, A, true)}</select>` : `<div class="apn apone">模型:${esc(apPvLabel(tp).slice(tp.name.length + 3))}</div>`;
+    const brand = `${tabs}${mdl}${pv && !tpGrey ? `<div class="apn">${esc(BRAND_WHAT[pv.key] || '')}${pv.why ? ' · ' + esc(pv.why) : ''}</div>${apPvUse(pv)}` : ''}${PV.filter((p) => (p.nl || A.needLogin === p.key) && RELOG_NAME[p.key]).map((p) => `<div class="apn anl">這台的 ${esc(p.name)} 還沒登入。${addLoginCard(p.key)}</div>`).join('')}${PV.filter((p) => !p.open && lcNeeds(p.key)).map((p) => `<div class="apn anl">${lcCard(p.key)}</div>`).join('')}`;
     const mode = `<button type="button" class="amd ${A.mode !== 'dgrs' && A.mode !== 'work' && A.mode !== 'host' ? 'on' : ''}" data-addm="safe"><span class="amh">${ICO_SAFE}<b>討論研究</b></span><i>不碰檔案、不跑指令${apNetWords(pv, 'safe') ? ';' + esc(apNetWords(pv, 'safe')) : ''}</i><em class="adang d1">危險程度:低</em></button><button type="button" class="amd ${A.mode === 'work' ? 'on' : ''} ${canW ? '' : 'off'}" data-addm="work" ${canW ? '' : 'disabled'}><span class="amh">${ICO_WORK}<b>沙盒開發</b></span><i>${canW ? '只動自己的資料夾,不推送' + (apNetWords(pv, 'work') ? ';' + esc(apNetWords(pv, 'work')) : '') : winHost ? 'Windows 上還沒有沙盒,先不能開' : pv && PV.some((p) => p.open && p.modes.includes('work')) ? esc(pv.name) + ' 還不能開做事席' : '這版 AIB 還不能開'}</i><em class="adang d2">危險程度:中</em></button>${hsModeBtn(A, pv) || apHostCard(A, pv)}<button type="button" class="amd warn ${A.mode === 'dgrs' ? 'on' : ''} ${canD && !inPreview() ? '' : 'off'}" data-addm="dgrs" ${canD && !inPreview() ? '' : 'disabled aria-disabled="true"'}><span class="amh">${ICO_DGRS}<b>完全權限</b></span><i>${inPreview() ? '預覽區不能開完全權限,到正式版才行' : canD ? '跟你本人一樣,每次開都要驗證' + (apNetWords(pv, 'dgrs') ? ';' + esc(apNetWords(pv, 'dgrs')) : '') : '這個品牌在這台只能開討論研究'}</i><em class="adang d4">危險程度:最高</em></button>`; // S1b 5(Andy 11-23 03:01「只有二個」):開不了也畫出來、變灰寫原因,不要整顆消失
     const pers = PS.length ? `<div class="aps"><input class="apq" data-addq="1" value="${esc(A.pq || '')}" placeholder="找人格" aria-label="找人格" autocomplete="off"><div class="apl" id="addpl">${personaRows(A)}</div></div>` : `<input class="apq" data-addf="persona" value="${esc(A.persona || '')}" placeholder="人格 uid" aria-label="人格">`;
     const RL = roleList();
@@ -8372,7 +8388,7 @@
     const roN = A.role ? ((roleList().find((r) => r.uid === A.role) || {}).name || A.role) : '不掛';
     const hoN = A.ho ? String(A.ho).split(/[\\/]/).pop() : '不帶';
     const set = A.plan ? `<div class="apblk apset"><div class="aplab"><span class="apstep">${apRecent().length ? 3 : 2}</span><b>帶出的設定</b>點任一列展開、直接改</div>
-      ${apRow(A, 'brand', 'AI', esc(apPvModel(pv, A) ? pv.name + ' · ' + ((pv.models.find((m) => m.id === A.model) || {}).label || A.model) : apPvLabel(pv)), `${brand}<div class="apn">選單列的是這台 AIB 現在能開的 AI;開不了的也列著、不能選,後面寫原因</div>${spNote(PV)}${modelLine(A, pv)}`)}
+      ${apRow(A, 'brand', 'AI', esc(apPvModel(pv, A) ? pv.name + ' · ' + ((pv.models.find((m) => m.id === A.model) || {}).label || A.model) : apPvLabel(pv)), `${brand}<div class="apn">上面一排是這台 AIB 認得的 AI;灰的現在不能選,點它看原因</div>${spNote(PV)}${modelLine(A, pv)}`)}
       ${apRow(A, 'mode', '模式與權限', (A.tpl && ptOf(A.tpl) ? esc(ptOf(A.tpl).name) + ' <em class="ptex">我的模板 · 底 ' + esc((AP_MODE[A.mode] || AP_MODE.safe)[0]) + '</em> ' : esc((AP_MODE[A.mode] || AP_MODE.safe)[0])) + ` <em class="adang d${A.mode === 'dgrs' ? 4 : A.mode === 'host' ? 3 : A.mode === 'work' ? 2 : 1}">危險程度:${esc((AP_MODE[A.mode] || AP_MODE.safe)[1])}</em>`, `<div class="amds">${mode}</div>${winHost && !(S.version && S.version.capabilities && (S.version.capabilities.net || S.version.capabilities.mode_net)) ? `<div class="apn">${esc(HS_WIN_NET)}</div>` : ''}${ptBlock(A)}${apCmp(A, { work: canW, dgrs: canD && !inPreview(), host: hsCan(pv) && !hsWinWait(), net: pv })}${ptFine(A)}`)}
       ${A.mode === 'host' ? hsRow(A) : hsRowOff(A)}
       ${repoBlk.trim() ? apRow(A, 'repo', '存哪裡', esc(curRepo(A) || (A.withSeat ? '跟 @' + seatShort(seatById(A.withSeat) || { seat_id: A.withSeat }) + ' 同一個資料夾' : '系統新開的資料夾')), repoBlk) : ''}
@@ -8391,7 +8407,7 @@
       ${A.msg ? `<div class="aerr" role="alert">${esc(A.msg)}</div>` : ''}${typeof dgHtml === 'function' ? dgHtml(A) : ''}${rfHtml(A)}${A.refuse && A.refuse.err ? `<div class="aerr" role="alert">${esc(A.refuse.err)}</div>` : ''}
       ${(() => { const mx = S.maxRun || Number(S.version && (S.version.max_sessions || (S.version.sessions && S.version.sessions.max))) || 0; const run = (S.sessions || []).filter((x) => x.state === 'running' || x.state === 'starting').length; return mx && run >= mx ? `<div class="qwarn">現在已經有 ${run} 席在跑,同時最多 ${mx} 席;這一席開了會先排隊,停掉一席它才開始</div>` : ''; })()}
       ${apGrp(A)}
-      <div class="afoot">${!addNoRepo(A) ? `<span class="apsum">${esc(A.plan && pv ? apSum(A, pv) : '先選一個方案')}</span>` : ''}${addNoRepo(A) ? `<span class="anorepo" role="alert">${esc(NO_REPO)}${A.noRepoAsk ? ';確定要開就再按一次' : ''}</span>` : ''}<button type="button" class="k" data-addx="1">取消</button><button type="button" class="go ${A.busy ? 'busy' : ''}" data-addgo="1" ${A.busy || !pv || !A.plan ? 'disabled' : ''}>${A.busy ? '<i class="spn"></i>' : ''}${esc(addNoRepo(A) && A.noRepoAsk && !A.busy ? '確定不用倉,開' : !A.busy && (A.mates || []).length ? `開這一組(${(A.mates || []).length + 1} 位)` : step)}</button></div></div></div>`;
+      <div class="afoot">${!addNoRepo(A) ? `<span class="apsum">${esc(A.plan && pv ? apSum(A, pv) : '先選一個方案')}</span>` : ''}${addNoRepo(A) ? `<span class="anorepo" role="alert">${esc(NO_REPO)}${A.noRepoAsk ? ';確定要開就再按一次' : ''}</span>` : ''}<button type="button" class="k" data-addx="1">取消</button><button type="button" class="go ${A.busy ? 'busy' : ''}" data-addgo="1" ${A.busy || !pv || !A.plan || tpGrey ? 'disabled' : ''}>${A.busy ? '<i class="spn"></i>' : ''}${esc(addNoRepo(A) && A.noRepoAsk && !A.busy ? '確定不用倉,開' : !A.busy && (A.mates || []).length ? `開這一組(${(A.mates || []).length + 1} 位)` : step)}</button></div></div></div>`;
   }
   // S0-5(2e2cd 11-23,BRIEF-seatopen-ui P1 / D2;11-22 21:06、21:08 兩個空資料夾席):做事 / 全開席、這台有登記過的倉、
   // 「在哪裡改」那段有出來、卻選了「系統新開的資料夾」(也沒有跟別席同一個資料夾)⇒ 這一席沒有程式倉
@@ -8842,12 +8858,13 @@
     const A = S.add, PV = providers(), pv = PV.find((p) => p.key === A.provider && p.open) || PV.find((p) => p.open);
     const persona = A.persona;
     if (!pv || !persona) { A.msg = pv ? '先選一個人格(這一席的個性與專長)' : '要選品牌和人格'; A.err = true; return render(); }
+    if (A.pvTab && !PV.some((p) => p.key === A.pvTab && p.open)) { A.msg = '這一家現在不能選,先點上面亮著的品牌'; A.err = true; return render(); } // 灰品牌分頁開著時不送(送出去的會是別家)
     if (addNoRepo(A) && !A.noRepoAsk) { A.noRepoAsk = true; return render(); } // S0-5:第一下只出提醒,再按一次才開
     const hoPath = String(A.ho || '').trim();
     const mpPath = String(A.mp || '').trim();
     if (mpPath && (!hoPath || !mpPathOk(mpPath))) { A.msg = hoPath ? '記憶包要是完整路徑、檔名 MEMPACK-<5 碼席碼>-<月日>.md(一行、不超過 400 字)' : '填了記憶包也要填交接單'; A.err = true; return render(); }
     if (hoPath && !hoPathOk(hoPath)) { A.msg = '交接單要是完整路徑、檔名 HANDOFF-….md(一行、不超過 400 字)'; A.err = true; return render(); }
-    try { localStorage.setItem('ws.lastPersona', persona); } catch (e) { /* 記不住就下次再選 */ }
+    try { localStorage.setItem('ws.lastPersona', persona); localStorage.setItem('ws.lastProvider', pv.key); } catch (e) { /* 記不住就下次再選 */ }
     A.busy = true; A.step = 1; A.msg = ''; A.grp = null; A.refuse = null; render();
     let body0 = null;
     try {
@@ -9783,6 +9800,7 @@
       const am = x.closest('[data-addm]'); if (am) { S.add.mode = am.dataset.addm; S.add.tpl = ''; S.add.noRepoAsk = false; S.add.key = idem(); return render(); }
       if (x.closest('[data-addx]') || x.classList.contains('dlgbg')) { S.add = null; return render(); }
       if (x.closest('[data-addpv]')) { S.add = null; render(); await loadPreviews(); return pvListDlg(); }
+      { const t = x.closest('[data-addptab]'); if (t && S.add) return apTab(t.dataset.addptab); }
       if (x.closest('[data-addgo]')) return doAdd();
     }
     const sd = x.closest('[data-send]'); if (sd) return doSend(sd.dataset.send, sd.dataset.code);
@@ -10032,6 +10050,7 @@
   });
   imeWire(document, render);
   el.addEventListener('keydown', (e) => {
+    if (e.target.dataset && e.target.dataset.addptab && S.add && /^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key) && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const K = providers().map((p) => p.key), i = K.indexOf(e.target.dataset.addptab), n = e.key === 'Home' ? 0 : e.key === 'End' ? K.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + K.length) % K.length; if (K.length) apTab(K[n], true); return; }
     if (e.target.dataset && e.target.dataset.armenu && (e.key === 'Enter' || e.key === ' ') && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const k = e.target.dataset.armenu; arMenuTog(k); const r = [...document.querySelectorAll('[data-armenu]')].find((n) => n.dataset.armenu === k); if (r) r.focus(); return; } // 鍵盤 Enter / 空白也能開
     if (e.target.dataset && e.target.dataset.chin && S.add && e.key === 'Enter' && !e.shiftKey && !imeBusy(e)) { e.preventDefault(); chSend(S.add, e.target.value); render(); chEnd(); const t = document.querySelector('[data-chin]'); if (t) t.focus(); return; }
     // ↑ 送出紀錄:游標在第一行才叫出;開著時 ↑↓ 選、Enter 放回、Esc 關(未送草稿留著)
