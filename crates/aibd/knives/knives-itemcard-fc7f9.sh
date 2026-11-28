@@ -38,7 +38,7 @@ k ''\''(含腳本 '\'' + n(M.scripts) + '\'' 個,AIB 不執行)'\''' ''\'''\'''
 # IC14 本機改過沒標
 k 'M.local_changed === true ? r('\''本機改過'\'',' 'false ? r('\''本機改過'\'','
 # IC15 想要的權限沒列
-k 'wants.length ? r('\''想要的權限(沒給)'\'', esc(wants.join('\''、'\''))) : '\'''\''' ''\'''\'''
+k 'wants.length ? r('\''要求的權限'\'', esc('\''AIB 不收要求權限的技能('\'' + wants.join('\''、'\'') + '\'')'\'')) : '\'''\''' ''\'''\'''
 # SV1 版本鈕不看 act
 k 'if (!local && hasAct('\''skill_versions'\'') === true) b.push(`<button type="button" class="k" data-skver=' 'if (!local) b.push(`<button type="button" class="k" data-skver='
 # SV2 版本壞列沒濾
@@ -150,7 +150,7 @@ k 'version_changed: '\''這一版的檔案被改過' 'version_changedx: '\''這�
 # SV31 current 沒白話
 k 'current: '\''這一版已經是現用版,不用回退'\''' 'currentx: '\''這一版已經是現用版,不用回退'\'''
 # SV32 存檔沒講新版號 / 刪掉的版
-k '+ (r && Number(r.dropped_v) > 0 ? '\'';最舊的 v'\'' + Number(r.dropped_v) + '\'' 已刪掉'\'' : '\'''\'') + '\''· 改動不會自動推上共用倉'\''' '+ '\''· 改動不會自動推上共用倉'\'''
+k '+ (r && Number(r.dropped_v) > 0 ? '\'';最舊的 v'\'' + Number(r.dropped_v) + '\'' 已刪掉'\'' : '\'''\'') + skOffSay(wasOn, r) + '\''· 改動不會自動推上共用倉'\''' '+ skOffSay(wasOn, r) + '\''· 改動不會自動推上共用倉'\'''
 # IC24 refused card 沒白話
 k 'card: '\''開頭 metadata 底下的卡片欄位有不收的字'\'', no_text:' 'cardx: '\''開頭 metadata 底下的卡片欄位有不收的字'\'', no_text:'
 # EF1 沒改字也能按存
@@ -337,3 +337,45 @@ k '<div class="thh"><b>AI 登入</b>${ivHtml('\''login'\'')}</div>' '<div class=
 k 'const extra = sub === '\''on'\'' ? themeCardsHtml(tpg.items, grid) + tpg.nav : '\'''\'';' 'const extra = sub === '\''on'\'' ? themeCardsHtml(S.themeCards, grid) : '\'''\'';'
 # GP30 存的欄數不驗(7 也照用)
 k 'S.ivc[tab] = IV_COLS.includes(v) ? v : 3; }' 'S.ivc[tab] = v || 3; }'
+# UG1 要求權限的技能預覽照樣出讀入鈕
+k '${no ? '\'''\'' : `<div class="skfoot">' '${'\'''\'' ? '\'''\'' : `<div class="skfoot">'
+# UG2 要求權限照樣送讀入
+k '|| G.busy || (Array.isArray(G.p.refused_keys) && G.p.refused_keys.length)) return;' '|| G.busy) return;'
+# UG3 預覽沒列來源
+k 'const top = [skgFrom(so) ?' 'const top = [false ?'
+# UG4 腳本數不講
+k '        nsc ? `<div class="skgf warn">腳本 ${nsc} 個' '        0 ? `<div class="skgf warn">腳本 ${nsc} 個'
+# UG5 同名資料夾不講
+k 'P.name_taken === true || (icStr(P.folder)' 'false && (icStr(P.folder)'
+# UG6 gitlab 寫成 github
+k '(h === '\''gitlab'\'' ? '\''gitlab.com/'\'' :' '(false ? '\''gitlab.com/'\'' :'
+# UG7 不是 git 來源也出查新版
+k 'if (!local && skGit(x) && hasAct('\''skill_git_check'\'') === true)' 'if (!local && hasAct('\''skill_git_check'\'') === true)'
+# UG8 沒有 act 也出查新版
+k 'if (!local && skGit(x) && hasAct('\''skill_git_check'\'') === true)' 'if (!local && skGit(x))'
+# UG9 本機改過不給選
+k 'else if (R.local_changed === true) foot =' 'else if (false) foot ='
+# UG10 新版要求權限照樣可更新
+k '    if (rk.length) foot = `<div class="apin skrf">⚠️ 新版要求權限' '    if (false) foot = `<div class="apin skrf">⚠️ 新版要求權限'
+# UG11 要求權限照樣送更新
+k '|| typeof R.preview_id !== '\''string'\'' || (Array.isArray(R.refused_keys) && R.refused_keys.length)) return;' '|| typeof R.preview_id !== '\''string'\'') return;'
+# UG12 更新沒帶現裝版雜湊
+k 'expect_local_hash8: icStr(R.local_hash8) }' 'expect_local_hash8: '\'''\'' }'
+# UG13 新腳本不標
+k '${x.script ? '\'' · '\'' + (x.status === '\''added'\'' ? '\''新腳本'\'' : '\''腳本'\'') : '\'''\''}' '${x.script ? '\'' · 腳本'\'' : '\'''\''}'
+# UG14 SKILL.md 不比差異
+k 'const md = skvDiff(String(R.skill_md_old || '\'''\''), String(R.skill_md_new || '\'''\''))' 'const md = []'
+# UG15 換掉內容後不講停用
+k '(wasOn && r && r.on === false ? '\'';已停用,看過再到清單啟用'\'' : '\'''\'')' '('\'''\'')'
+# UG16 aibd 會刪最舊那句被頁面蓋掉
+k 'if (skX.length) { const dropIn' 'if (false) { const dropIn'
+# UG17 git 卡不用 aibd shown
+k 'if (/^skill_/.test(type) && !/^skill_git_/.test(type) && FP_WHAT[type] && first && first.shown) first' 'if (/^skill_/.test(type) && FP_WHAT[type] && first && first.shown) first'
+# UG18 保留我的照樣送
+k 'S.sku = null; skSay('\''保留你的 '\'' + n' 'skuGo(); skSay('\''保留你的 '\'' + n'
+# UG19 新的錯誤字沒配
+k 'front_matter_key: '\''AIB 不收要求權限的技能(SKILL.md 開頭有 allowed-tools 這類設定)'\'',' 'front_matter_kex: '\'''\'','
+# UG21 已經最新不講
+k 'msg: r && r.same === true ? '\''已經是最新('\'' + icStr(r.sha8) + '\'',剛剛查過)'\'' :' 'msg: false ? '\'''\'' :'
+# UG20 回退後不講停用
+k 'Number(r.dropped_v) ? '\'';最舊的 v'\'' + Number(r.dropped_v) + '\'' 已刪掉'\'' : '\'''\'') + skOffSay(wasOn, r);' 'Number(r.dropped_v) ? '\'';最舊的 v'\'' + Number(r.dropped_v) + '\'' 已刪掉'\'' : '\'''\'');'
