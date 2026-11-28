@@ -1195,6 +1195,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       r.S.guide = gH(st('host_handoff', null, 'source_error'), st('site_first', false, 'no_server')); h = r.X.guideHtml();
       ok(/title="先登記一台伺服器\(上面「加一台主機」\)"/.test(h), 'reason: site_first_no_server_words');
       ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => { const T = r.X.GUIDE_W[l]; return ['no_container', 'no_seat', 'source_error'].every((k) => T.whyStep.host_handoff[k]) && ['no_server', 'no_receipt', 'not_registered', 'source_error'].every((k) => T.whyStep.site_first[k]) && ['howto', 'copy', 'copied', 'prompt', 'open', 'winNo'].every((k) => T.site[k]) && T.go.open_host_seat; }), 'reason: site_first_four_langs');
+      ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => /SHA256/.test(r.X.GUIDE_W[l].site.prompt)), 'reason: site_first_prompt_asks_sha256'); // 3e53b d1bc N1
     })());
     ok(ws.includes("      if (x.closest('[data-gsfcopy]')) return sfCopy();"), 'reason: site_first_copy_wired');
     // 舊 aibd(404 ⇒ null):整塊不出、面板不動、配對頁不加
@@ -2321,8 +2322,11 @@ const hsChecks = (async () => {
   ok(F.hsModeBtn({}, pvN) === '' && /data-addm="host"[^>]*>[\s\S]*<b>管理主機<\/b><\/span><i>[^<]*<\/i><em class="adang d3">危險程度:高<\/em>/.test(F.hsModeBtn({ mode: 'host' }, pvH)) && /class="amd on"/.test(F.hsModeBtn({ mode: 'host' }, pvH)), 'reason: hs_mode_button');
   // Windows 沒量過 ⇒ 灰掉寫「Windows 待驗」、不能選;量過(host_windows_verified)才放開;Windows 上模式列寫完全權限以外不能上網
   S.version = { os: 'windows', capabilities: {} };
-  ok(F.hsWinWait() && /class="amd off" data-addm="host" disabled[\s\S]*<i>Windows 待驗<\/i>/.test(F.hsModeBtn({}, pvH)), 'reason: hs_windows_not_grey');
+  ok(F.hsWinWait() && /class="amd off" data-addm="host" disabled[\s\S]*<i>這版 Windows 還不能,量過就開<\/i>/.test(F.hsModeBtn({}, pvH)), 'reason: hs_windows_not_grey');
   S.version.capabilities.host_windows_verified = true; ok(!F.hsWinWait() && !/disabled/.test(F.hsModeBtn({}, pvH)), 'reason: hs_windows_verified_still_grey');
+  // c2f0b dc6b0916e0:capabilities.host_mode 由 aibd 直接說;not_yet_windows ⇒ 照畫、灰掉(不消失);on ⇒ 放開;舊 aibd 沒這欄照舊判
+  S.version.capabilities.host_mode = 'not_yet_windows'; ok(F.hsWinWait() && /class="amd off" data-addm="host" disabled[\s\S]*<b>管理主機<\/b>/.test(F.hsModeBtn({}, pvH)), 'reason: hs_host_mode_not_yet_grey');
+  S.version = { os: 'windows', capabilities: { host_mode: 'on' } }; ok(!F.hsWinWait() && !/disabled/.test(F.hsModeBtn({}, pvH)), 'reason: hs_host_mode_on_open');
   S.version = { os: 'macos', capabilities: {} };
   ok(F.HS_WIN_NET === 'Windows:沒有對等的沙盒,網路規則只是提示、擋不住(跟完全權限同一句)' && ws.includes('${winHost && !(S.version && S.version.capabilities && (S.version.capabilities.net || S.version.capabilities.mode_net)) ? `<div class="apn">${esc(HS_WIN_NET)}</div>` : \'\'}${ptBlock(A)}') && !ws.includes('可以查網頁'), 'reason: hs_windows_net_words');
   { // 3e53b DESIGN-hostmode 13.3 / 13.6:測試機交給夥伴管
@@ -2384,7 +2388,13 @@ const hsChecks = (async () => {
       const hn = F.hsRow(S.add); ok(S.hs.reach && S.hs.reach.line === RN && hn.includes('<code class="hsrl">') && hn.includes('這一行不限從哪裡連進來') && /data-hscopy="1"/.test(hn), 'reason: hs_server_reach_no_from');
       store.reply.managed_host_add = { done: true, id: 'h6', reach_line: RL }; await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good); await F.hsClick(mk('[data-hsok]')); ok(!F.hsRow(S.add).includes('不限從哪裡連進來') && F.hsRow(S.add).includes('不用你自己貼到哪裡'), 'reason: hs_server_reach_from_note_only_without_from'); }
     // 3e53b L2:欄位是 tailnet 位址,不是出口 IP(Starlink 出口會變)
-    ok(ws.includes('placeholder="這台的 tailnet 位址(選填;同一個 tailnet 才填,沒有就留空)"') && !/出口 IP/.test(ws.slice(ws.indexOf('  const HS_WHY'), ws.indexOf('  function hsRow('))), 'reason: hs_server_from_is_tailnet');
+    // ebab8 22:21:每格有標籤、選填兩格標出來、說明在欄位下方、整段說明拆三條;清單名稱粗體跟位址分開
+    { await F.hsClick(mk('[data-hsnew]')); const fh = F.hsRow(S.add);
+      const labs = [...fh.matchAll(/<label class="hsfl"><span class="hsl">([^<]+)(<em class="hsopt">選填<\/em>)?<\/span><input class="apq" data-hsf="(\w+)"[^>]*>(?:<small class="hsh">[^<]+<\/small>)?<\/label>/g)].map((m) => m[3] + ':' + m[1] + (m[2] ? '*' : ''));
+      ok(labs.join(',') === 'name:代號,addr:位址,port:埠,user:使用者,hostkey:主機金鑰*,from:這台的 tailnet 位址*', 'reason: hs_form_labels ' + labs.join(','));
+      ok(/data-hsf="from"[^>]*><small class="hsh">同一個 tailnet 才填,沒有就留空/.test(fh) && /<ul class="hsnote">(<li>[^<]+<\/li>){3}<\/ul>/.test(fh), 'reason: hs_form_help_below_and_list');
+      S.hs.f = null; }
+    ok(ws.includes('aria-label="這台的 tailnet 位址"') && !/出口 IP/.test(ws.slice(ws.indexOf('  const HS_WHY'), ws.indexOf('  function hsRow('))), 'reason: hs_server_from_is_tailnet');
     const L0 = store.reply.managed_host_list; store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops', kind: 'test' }, { id: 's1', name: 'srv-a', addr: '192.0.2.20', port: 22, user: 'aibreach', kind: 'server' }] }; await F.hsLoad();
     hh = F.hsRow(S.add); ok(/data-hspick="h1"/.test(hh) && !/data-hspick="s1"/.test(hh) && hh.includes('只檢查連線的伺服器(不能勾給夥伴):srv-a'), 'reason: hs_server_not_pickable');
     store.reply.managed_host_list = L0; await F.hsLoad();
@@ -2397,7 +2407,7 @@ const hsChecks = (async () => {
     // ebab8 22:1x:左欄 功能 › 主機 也有同一張表(srvOpen 一個入口、兩處叫);開在哪一處就只畫在那一處
     const LM = {}, FM = {}; let saved = 0; ctx.lFoldMap = () => LM; ctx.fFoldMap = () => FM; ctx.lSave = () => { saved++; }; ctx.TH_G = { 'zh-TW': { title: '主機' } }; ctx.askLang = () => 'zh-TW';
     store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops', kind: 'test' }, { id: 's1', name: 'srv-a', addr: '192.0.2.20', port: 22, user: 'aibreach', kind: 'server' }] }; await F.hsLoad();
-    let rv = F.srvHtml(); ok(/<b>主機<\/b>/.test(rv) && rv.includes('<span class="hn">srv-a</span>') && !rv.includes('測試機') && /data-srvnew="1">\+ 登記一台伺服器</.test(rv) && !/data-hsf=/.test(rv), 'reason: srv_rail_block');
+    let rv = F.srvHtml(); ok(/<b>主機<\/b>/.test(rv) && rv.includes('<span class="hn"><b>srv-a</b></span><span class="hv">') && !rv.includes('測試機') && /data-srvnew="1">\+ 登記一台伺服器</.test(rv) && !/data-hsf=/.test(rv), 'reason: srv_rail_block');
     LM.host = true; FM.th = true; S.lMin = true; await F.hsClick(mk('[data-srvnew]'));
     ok(S.hs.at === 'rail' && S.hs.f && LM.host === false && FM.th === false && S.lMin === false && saved > 0 && /data-hsf="name"/.test(F.srvHtml()) && !/data-hsf="name"/.test(F.hsRow(S.add)), 'reason: srv_open_from_rail');
     Object.assign(S.hs.f, good); store.reply.managed_host_add = { done: true, id: 's2', reach_line: RL }; await F.hsClick(mk('[data-hsok]'));

@@ -484,9 +484,25 @@ k '(?:,from="[0-9A-Fa-f:.]{2,45}")? ssh-ed25519' ',from="[0-9A-Fa-f:.]{2,45}" ss
 # RL2 沒 from 不說不限來源(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
 k 'line: r.reach_line, open: !/,from="/.test(r.reach_line) }' 'line: r.reach_line, open: false }'
 # RL3 欄位又叫出口 IP(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
-k 'placeholder="這台的 tailnet 位址(選填;同一個 tailnet 才填,沒有就留空)"' 'placeholder="這台電腦的出口 IP(選填;授權行只准從它來)"'
+k 'aria-label="這台的 tailnet 位址" autocomplete' 'aria-label="這台電腦的出口 IP" autocomplete'
 # RL4 不說不用自己貼(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
 k '。不用你自己貼到哪裡;「複製這一行」是給寫簽核單的 AI 夥伴用的</div>' '</div>'
+# FM1 欄位沒標籤(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k '<span class="hsl">${lab}${opt ?' '<span class="hsl">${opt ?'
+# FM2 tailnet 沒標選填(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k '${hsFl('\''這台的 tailnet 位址'\'', true,' '${hsFl('\''這台的 tailnet 位址'\'', false,'
+# FM3 說明不放欄位下方(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k '${help ? `<small class="hsh">${help}</small>` : '\'''\''}</label>`;' '</label>`;'
+# FM4 說明又併成一大塊(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k '<ul class="hsnote"><li>只登記給「檢查連線」用:AI 不能在它上面跑指令、不能交給夥伴</li><li>' '<div class="apn">只登記給「檢查連線」用:AI 不能在它上面跑指令、不能交給夥伴</li><li>'
+# FM5 清單名稱跟位址黏一起(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k '<span class="hn"><b>${esc(h.name)}</b></span><span class="hv">${esc(hsLine(h))}</span>' '<span class="hn">${esc(h.name)}${esc(hsLine(h))}</span><span class="hv"></span>'
+# HM1 不認 not_yet_windows(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k 'if (C && C.host_mode === '\''not_yet_windows'\'') return true;' 'if (C && C.host_mode === '\''x'\'') return true;'
+# HM2 不認 on(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k 'if (C && C.host_mode === '\''on'\'') return false;' 'if (C && C.host_mode === '\''x'\'') return false;'
+# SFN1 提示句不要 SHA256(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
+k '產簽核單給我審;簽核單要在畫面印出容器主機鑰匙的完整 SHA256,跑完' '產簽核單給我審,跑完'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
