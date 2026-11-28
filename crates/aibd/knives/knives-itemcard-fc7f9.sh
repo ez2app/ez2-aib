@@ -25,8 +25,8 @@ k '${sum ? `<i class="aw">${esc(sum)}' '${sum ? `<i class="aw">${(sum)}'
 k '${from ? `<span class="icfrom">${esc(from)}</span>` : '\'''\''}' '${'\'''\''}'
 # IC8 沒卡時舊列變了
 k 'if (!icObj(card)) return `${esc(name)}<i class="aw">${esc(desc || '\'''\'')}</i>`;' 'if (!icObj(card)) return `${esc(name)}`;'
-# IC9 非 https 也做成連結
-k 'link = /^https:\/\/[^\s"'\''<>]+$/.test(url) ?' 'link = /./.test(url) ?'
+# IC9 非 https 也給複製
+k 'link = url ? esc(url) + (/^https:\/\/[^\s"'\''<>]+$/.test(url) ?' 'link = url ? esc(url) + (/./.test(url) ?'
 # IC10 作者名沒 esc
 k 'r('\''作者'\'', esc(icStr(A.by)))' 'r('\''作者'\'', (icStr(A.by)))'
 # IC11 權限沒標作者自述
@@ -43,12 +43,12 @@ k 'wants.length ? r('\''想要的權限(沒給)'\'', esc(wants.join('\''、'\'')
 k 'if (!local && hasAct('\''skill_versions'\'') === true) b.push(`<button type="button" class="k" data-skver=' 'if (!local) b.push(`<button type="button" class="k" data-skver='
 # SV2 版本壞列沒濾
 k 'const skvOk = (v) => v && Number.isInteger(Number(v.v)) && Number(v.v) > 0;' 'const skvOk = (v) => true;'
-# SV3 台北時間錯
-k 'new Date((x + 8 * 3600) * 1000)' 'new Date((x) * 1000)'
+# SV3 版本時間不是這台時區
+k '${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; }; // 3e53b r3' '${p(d.getDate())} ${p(d.getUTCHours())}:${p(d.getMinutes())}`; }; // 3e53b r3'
 # SV4 滿 10 版沒講
 k 'if (!V || !Array.isArray(V.list) || V.list.length < V.max) return null;' 'return null;'
-# SV5 滿 10 版會擠掉現用版
-k 'const old = V.list.filter((x) => x.current !== true).sort(' 'const old = V.list.filter((x) => true).sort('
+# SV5 自己算時會擠掉最後確認版
+k 'const old = V.list.filter((x) => x.current !== true && x.last_confirmed !== true).sort(' 'const old = V.list.filter((x) => x.current !== true).sort('
 # SV6 現用版可回退
 k 'if (can('\''skill_version_revert'\'') && x.current !== true) b.push(' 'if (can('\''skill_version_revert'\'')) b.push('
 # SV7 現用版可刪
@@ -103,3 +103,31 @@ k '    if (isNew) skgMount(d); // 定稿' '    if (false) skgMount(d); // 定稿
 kc '.icard{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));' '.icard{display:block;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));'
 # IC17 來源小標被撐成整列
 kc '.hn .ictag,.hn .icfrom{display:inline-block;width:auto;' '.hn .ictag,.hn .icfrom{display:block;width:auto;'
+# IC18 來源網址做成可跳的連結
+k '<button type="button" class="k sm2" data-iccopy="${esc(url)}">' '<a href="${esc(url)}" data-iccopy="${esc(url)}">'
+# IC19 權限物件沒認
+k 'icObj(x) ? (x.known === false ? '\''未知('\'' + String(x.word || '\'''\'') + '\'')'\'' : PW[x.word] || String(x.word || '\'''\''))' 'icObj(x) ? String(x)'
+# IC20 refused 沒列
+k 'icRefused(C) ? r('\''不能啟用'\'', esc(icRefused(C))) : '\'''\''].join('\'''\'');' ''\'''\''].join('\'''\'');'
+# IC21 refused 仍可啟用
+k '${!on && icRefused(x.card || { refused: x.refused }) ? '\'' disabled title=' '${false ? '\'' disabled title='
+# IC22 refused 列上沒講
+k 'const rf = icRefused(x.card || { refused: x.refused }), more = (rf ?' 'const rf = '\'''\'', more = (rf ?'
+# IC23 front_matter_key 原因沒拆
+k 'return m ? '\''開頭有不准的設定 '\'' + m[1] + '\''(會讓技能拿到額外權限)'\'' : IC_REFUSED[r] || r; }' 'return IC_REFUSED[r] || r; }'
+# SV19 aibd drop_next 沒照
+k 'if (Number(V.dropNext) > 0) return V.list.find(' 'if (false) return V.list.find('
+# SV20 草稿版沒標
+k '${x.draft === true ? '\'' · 草稿(沒換上)'\'' : '\'''\''}' '${'\'''\''}'
+# SV21 存檔卡沒說所有席都讀說明
+k 'r[1].push(['\'''\'', '\''說明(description)所有席每次對話開頭都會讀到'\'']); return r; }; }' 'return r; }; }'
+# SK37 貼上隱形字元照收
+k 'if (SK_INVIS.test(o.text) || (o.desc && SK_INVIS.test(o.desc))) return' 'if (false) return'
+# SK38 BOM 不分開頭
+k '|(?!^)\uFEFF|' '|\uFEFF|'
+# SK39 說明超過 1024 照收
+k 'if (o.desc !== undefined && Array.from(o.desc).length > 1024) return' 'if (false) return'
+# SK40 零寬連接字沒擋
+k '[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069]|(?!^)' '[\u200B-\u200F\u202A-\u202E\u2066-\u2069]|(?!^)'
+# GI13 front_matter_key 沒白話
+k 'front_matter_key: '\''開頭有不准的設定(例 allowed-tools、hooks)' 'front_matter_keyx: '\''開頭有不准的設定(例 allowed-tools、hooks)'

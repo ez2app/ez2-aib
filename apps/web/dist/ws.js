@@ -1357,11 +1357,13 @@
   const SK_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
   const SK_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
   const SK_MAX = 256 * 1024;
+  const SK_INVIS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069]|(?!^)\uFEFF|\uDB40[\uDC00-\uDC7F]/; // 3e53b M6:Unicode tag、零寬、雙向控制、非開頭的 BOM
   const SK_SAVE = '存(要本人驗證)';
   // c2f0b 3df519ceeb 的 reason(同 repos:未核准是 owner_check_not_approved,由 errText 說)
   const SK_ERR = { skills_built_in_page_only: '只有這台 AIB 的內建頁能改技能', page_only: '只有這台 AIB 的內建頁能改技能', name: '名字只能用小寫英文、數字與 -,不能用系統保留名', text: '內文有不能存的字元(要是 UTF-8、不能有空字元)', front_matter: '開頭要是 ---、name: 名字;description 要加引號(冒號、# 或 [ * 開頭會讓 AI 讀不到這個技能)', too_big: '內文超過 256 KB',
     base_sha_needed: '這份技能已經有內容,要先打開最新版再改', changed: '別人剛改過這份技能,關掉重新打開再改', exists: '已經有同名的技能或東西,沒有蓋掉', local_copy: '這是舊的本機副本(不是連結),這頁不動它', not_ours: '那個位置不是 AIB 建的連結,沒有動它',
-    root_is_link: '技能資料夾本身是連結,為了安全不寫', no_skill: '沒有這個技能(可能剛被刪掉),重新讀清單', not_a_folder: '那個位置不是一般資料夾,沒有動它', ticket: '這次驗證單過期或用過了,再按一次', provider: '這一版只能開關 Claude 的技能', bin_move: '搬到垃圾桶失敗,沒有刪' };
+    root_is_link: '技能資料夾本身是連結,為了安全不寫', no_skill: '沒有這個技能(可能剛被刪掉),重新讀清單', not_a_folder: '那個位置不是一般資料夾,沒有動它', ticket: '這次驗證單過期或用過了,再按一次', provider: '這一版只能開關 Claude 的技能', bin_move: '搬到垃圾桶失敗,沒有刪',
+    front_matter_key: '開頭有不准的設定(例 allowed-tools、hooks),會讓技能拿到額外權限,沒有存 / 不能啟用', card: '開頭 metadata 底下的卡片欄位有不收的字', invisible: '有看不見的控制字元,整份不收', description_too_long: '說明最多 1024 字' }; // c2f0b 片 1+2 / 3e53b M6
   const skErr = (e) => { const rc = e && ((e.body && e.body.reason) || e.reason || e.code); return SK_ERR[rc] || (e && e.status === 409 ? '別人剛改過這份技能,或名字已經有人用;重新讀再試' : errText(e)); };
   const skOn = (x) => Array.isArray(x && x.enabled_for) && x.enabled_for.includes('claude');
   const skFind = (n) => (S.sk && Array.isArray(S.sk.list) ? S.sk.list.find((x) => x.name === n) : null);
@@ -1391,12 +1393,12 @@
   function skRow(x) {
     const K = S.sk || {}, n = String(x.name), on = skOn(x), local = x.kind !== 'linked' && x.kind !== 'source_only', dis = K.busy ? ' disabled' : '', b = [];
     if (!local && hasAct('skill_read') === true && hasAct('skill_save') === true) b.push(`<button type="button" class="k" data-skedit="${esc(n)}"${dis}>編輯</button>`);
-    if (!local && hasAct('skill_toggle') === true) b.push(`<button type="button" class="k" data-sktog="${esc(n)}" data-skon="${on ? '0' : '1'}"${dis}>${on ? '關閉' : '啟用'}</button>`);
+    if (!local && hasAct('skill_toggle') === true) b.push(`<button type="button" class="k" data-sktog="${esc(n)}" data-skon="${on ? '0' : '1'}"${dis}${!on && icRefused(x.card || { refused: x.refused }) ? ' disabled title="' + esc(icRefused(x.card || { refused: x.refused })) + '"' : ''}>${on ? '關閉' : '啟用'}</button>`);
     if (!local && hasAct('skill_delete') === true) b.push(K.del === n ? `<span class="skdel">確定刪除?會搬到共用倉外的垃圾桶,可以救回</span><button type="button" class="k n" data-skdelok="${esc(n)}"${dis}>確定刪除</button><button type="button" class="k" data-skdel="">取消</button>` : `<button type="button" class="k" data-skdel="${esc(n)}"${dis}>刪除</button>`);
     const st = x.kind === 'local' ? '只有本機副本' : local ? '這頁不動它' : on ? '啟用中' : '關閉';
     if (icObj(x.card)) b.unshift(`<button type="button" class="k" data-skinfo="${esc(n)}">${S.skInfo === n ? '詳情 ▴' : '詳情 ▾'}</button>`);
     if (!local && hasAct('skill_versions') === true) b.push(`<button type="button" class="k" data-skver="${esc(n)}"${dis}>${S.skv && S.skv.name === n ? '版本 ▴' : '版本'}</button>`);
-    const more = (S.skInfo === n && icObj(x.card) ? `<div class="skinfo">${icHtml(x.card)}</div>` : '') + skvHtml(n);
+    const rf = icRefused(x.card || { refused: x.refused }), more = (rf ? `<div class="apin skrf">⚠️ 不能啟用:${esc(rf)}</div>` : '') + (S.skInfo === n && icObj(x.card) ? `<div class="skinfo">${icHtml(x.card)}</div>` : '') + skvHtml(n);
     return `<div class="hrow api skrow"><span class="hd ${on ? 'hg' : ''}"></span><span class="hn">${icHead(x.card, n, x.description)}</span><span class="hv">${esc(st)}</span>${b.length ? `<span class="skb">${b.join('')}</span>` : ''}</div>${more}`;
   }
   function skSay(m) { if (S.sk) S.sk.msg = m; render(); }
@@ -1429,6 +1431,8 @@
     if (SK_RESERVED.test(o.name)) return '這個名字是系統保留名,換一個';
     if (o.desc !== undefined && !o.desc) return '說明要寫一句(AI 靠它判斷什麼時候用這個技能)';
     if (o.text.includes('\0')) return '內文有不能存的字元';
+    if (SK_INVIS.test(o.text) || (o.desc && SK_INVIS.test(o.desc))) return '有看不見的控制字元(零寬 / 方向控制 / 標籤字元),整份不收;請刪掉再存'; // 3e53b M6
+    if (o.desc !== undefined && Array.from(o.desc).length > 1024) return '說明最多 1024 字(每一席每次對話開頭都會讀到)';
     if (new TextEncoder().encode(o.text).length > SK_MAX) return '內文超過 256 KB';
     if (!o.text.replace(/\r\n/g, '\n').startsWith('---\nname: ' + o.name + '\n')) return '全文開頭要是 ---,下一行 name: ' + o.name;
     return '';
@@ -1493,38 +1497,42 @@
     const t = icPick(card, 'title'), s = icPick(card, 'summary'), from = icFrom(card), sum = s.text || icStr(desc);
     return `<span class="ict">${esc(t.text || name)}${t.how ? `<span class="ictag">${IC_HOW[t.how]}</span>` : ''}${from ? `<span class="icfrom">${esc(from)}</span>` : ''}</span>${sum ? `<i class="aw">${esc(sum)}${s.how ? '(' + IC_HOW[s.how] + ')' : ''}</i>` : ''}`;
   }
+  // c2f0b(採 fc7f9 形狀,另加 refused):前置區塊有白名單外的鍵、隱形字元(3e53b M6 整份拒)、說明太長 ⇒ 列出原因、不能啟用、不能存
+  const IC_REFUSED = { invisible: '內文有看不見的控制字元(零寬 / 方向控制 / 標籤字元)', description_too_long: '說明超過 1024 字(每一席每次對話開頭都會讀到)', front_matter: '開頭的設定看不懂' };
+  function icRefused(card) { const C = icObj(card); const r = C && icStr(C.refused); if (!r) return ''; const m = /^front_matter_key:(.+)$/.exec(r); return m ? '開頭有不准的設定 ' + m[1] + '(會讓技能拿到額外權限)' : IC_REFUSED[r] || r; }
   function icHtml(card) {
     const C = icObj(card); if (!C) return '';
     const A = icObj(C.author) || {}, M = icObj(C.measured) || {}, src = icObj(M.source) || {}, r = (k, v) => (v ? `<div class="pdr"><span class="pdk">${esc(k)}</span><span class="pdv">${v}</span></div>` : '');
-    const url = icStr(A.source_url), link = /^https:\/\/[^\s"'<>]+$/.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>` : esc(url);
+    const url = icStr(A.source_url), link = url ? esc(url) + (/^https:\/\/[^\s"'<>]+$/.test(url) ? `<button type="button" class="k sm2" data-iccopy="${esc(url)}">${S.icCopied === url ? '已複製' : '複製'}</button>` : '') : ''; // ae921 / 3e53b:來源網址只顯示純文字 + 複製,不跳轉
     const plats = Array.isArray(A.platforms) ? A.platforms.map((x) => IC_PLAT[x] || String(x)).join(' · ') : '';
-    const perms = Array.isArray(A.permissions) ? A.permissions.map(String).join('、') : '';
+    const PW = typeof PLG_PERM !== 'undefined' ? PLG_PERM : {}, perms = Array.isArray(A.permissions) ? A.permissions.map((x) => (icObj(x) ? (x.known === false ? '未知(' + String(x.word || '') + ')' : PW[x.word] || String(x.word || '')) : PW[x] || String(x))).join('、') : ''; // 字串或 {word, known}(ae921)
     const au = [r('作者', esc(icStr(A.by))), r('來源網址', link), r('版本', esc(icStr(A.version))), r('更新日期', esc(icStr(A.updated))), r('授權', esc(icStr(A.license))), r('支援平台', esc(plats)), r('權限(作者自述)', esc(perms))].join('');
     const where = src.type === 'git' ? [icFrom(C), icStr(src.subdir) ? '子資料夾 ' + icStr(src.subdir) : '', icStr(src.ref) && icStr(src.sha8) ? icStr(src.ref) + ' → ' + icStr(src.sha8) : icStr(src.sha8)].filter(Boolean).join(' · ') : IC_SRC[src.type] || '';
     const n = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null), wants = Array.isArray(M.wants) ? M.wants.map(String) : [];
     const me = [r('來源', esc(where)), r('檔案', n(M.files) !== null ? esc(n(M.files) + ' 個' + (n(M.scripts) ? '(含腳本 ' + n(M.scripts) + ' 個,AIB 不執行)' : '')) : ''), r('內容雜湊前 8', esc(icStr(M.tree8))),
       M.local_changed === true ? r('本機改過', '跟讀入時不一樣;更新前會先問你要留哪一份') : '', wants.length ? r('想要的權限(沒給)', esc(wants.join('、'))) : '',
-      n(M.invisible) ? r('隱形字元', esc(n(M.invisible) + ' 個(看內容時會標出來)')) : '', icStr(M.folder_suffix) ? r('資料夾', esc('跟別的同名,存成尾碼 ' + icStr(M.folder_suffix))) : ''].join('');
+      n(M.invisible) ? r('隱形字元', esc(n(M.invisible) + ' 個(看內容時會標出來)')) : '', icStr(M.folder_suffix) ? r('資料夾', esc('跟別的同名,存成尾碼 ' + icStr(M.folder_suffix))) : '', icRefused(C) ? r('不能啟用', esc(icRefused(C))) : ''].join('');
     return `<div class="icard"><div class="icb"><b>作者寫的</b>${au || '<div class="pdr"><span class="pdv">作者沒寫</span></div>'}</div><div class="icb"><b>AIB 量到的</b>${me || '<div class="pdr"><span class="pdv">—</span></div>'}</div></div>`;
   }
   // Andy 11-28 08:4x「每一個skill 要有版本與版本的日期時間、可以編輯、更新、回退、刪除(每一個skill最多10版)」(DECISION-itemcard-council r1 §八)
   // 版本清單:版本號 · 台北時間到分 · 來源 · 改動行數;看內容 / 跟現用版比對 / 回退 / 刪除(現用版不能刪);回退 / 刪除走本人驗證;超過 10 版最舊那版會刪掉,先講
   const SKV_ERR = { current_kept: '現用版不能刪,先回退到別版', no_version: '沒有這一版(可能剛被刪掉),重新讀', changed: '這份技能剛被改過,版本清單重新讀過了,再選一次' };
   const skvErr = (e) => { const rc = e && ((e.body && e.body.reason) || e.reason || e.code); return SKV_ERR[rc] || skErr(e); };
-  const skvAt = (t) => { const x = Number(t); if (!Number.isFinite(x) || x <= 0) return ''; const d = new Date((x + 8 * 3600) * 1000), p = (n) => String(n).padStart(2, '0'); return `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`; }; // 台北時間 = UTC+8(不用 toLocaleString:各版 Node / 瀏覽器插的空白不同)
+  const skvAt = (t) => { const x = Number(t); if (!Number.isFinite(x) || x <= 0) return ''; const d = new Date(x * 1000), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; }; // 3e53b r3:存 UTC(unix 秒)、顯示用這台的時區到分(不用 toLocaleString:各版插的空白不同)
   const skvSrc = (s) => { const o = icObj(s) || {}; return o.type === 'git' ? 'git ' + icStr(o.sha8) : o.type === 'revert' ? '回退自 v' + (Number(o.from_v) || '?') : IC_SRC[o.type] || '—'; };
   const skvOk = (v) => v && Number.isInteger(Number(v.v)) && Number(v.v) > 0;
   async function skvLoad(n) {
     if (hasAct('skill_versions') !== true || !SK_NAME_RE.test(n)) return;
     S.skv = { name: n, loading: true }; render();
-    try { const r = await act('skill_versions', { name: n }); if (!S.skv || S.skv.name !== n) return; S.skv = { name: n, max: Number(r && r.max) > 0 ? Number(r.max) : 10, list: (Array.isArray(r && r.versions) ? r.versions : []).filter(skvOk) }; }
+    try { const r = await act('skill_versions', { name: n }); if (!S.skv || S.skv.name !== n) return; S.skv = { name: n, max: Number(r && r.max) > 0 ? Number(r.max) : 10, dropNext: Number(r && r.drop_next) || 0, list: (Array.isArray(r && r.versions) ? r.versions : []).filter(skvOk) }; }
     catch (e) { if (S.skv && S.skv.name === n) S.skv = { name: n, err: skvErr(e) }; }
     render();
   }
   const skvCur = (V) => (V && Array.isArray(V.list) ? V.list.find((x) => x.current === true) : null);
-  function skvDrop(V) { // 再多一版就會刪掉的那一版(最舊、不是現用)
+  function skvDrop(V) { // 再多一版就會刪掉的那一版:aibd 給 drop_next 就照它(3e53b L6 跳過最後確認版);沒給才自己算最舊、不是現用、不是最後確認版
     if (!V || !Array.isArray(V.list) || V.list.length < V.max) return null;
-    const old = V.list.filter((x) => x.current !== true).sort((a, b) => Number(a.v) - Number(b.v));
+    if (Number(V.dropNext) > 0) return V.list.find((x) => Number(x.v) === Number(V.dropNext)) || null;
+    const old = V.list.filter((x) => x.current !== true && x.last_confirmed !== true).sort((a, b) => Number(a.v) - Number(b.v));
     return old.length ? old[0] : null;
   }
   function skvHtml(n) {
@@ -1540,7 +1548,7 @@
       if (can('skill_version_revert') && x.current !== true) b.push(`<button type="button" class="k" data-skvback="${v}"${dis}>回退到這版</button>`);
       if (can('skill_version_delete') && x.current !== true) b.push(V.del === v ? `<span class="skdel">刪掉 v${v}?不能救回</span><button type="button" class="k n" data-skvdelok="${v}"${dis}>確定刪除</button><button type="button" class="k" data-skvdel="0">取消</button>` : `<button type="button" class="k" data-skvdel="${v}"${dis}>刪除</button>`);
       const add = Number(x.add) || 0, del = Number(x.del) || 0, av = icStr(x.author_version);
-      return `<div class="skvr${x.current === true ? ' on' : ''}"><span class="skvv">v${v}${av ? ' · ' + esc(av) : ''}${x.current === true ? ' · 現用' : ''}</span><span class="hv">${esc(skvAt(x.at))} · ${esc(skvSrc(x.source))} · +${add} −${del} · ${esc(icStr(x.hash8))}</span>${b.length ? `<span class="skb">${b.join('')}</span>` : ''}</div>`;
+      return `<div class="skvr${x.current === true ? ' on' : ''}"><span class="skvv">v${v}${av ? ' · ' + esc(av) : ''}${x.current === true ? ' · 現用' : ''}${x.draft === true ? ' · 草稿(沒換上)' : ''}${x.last_confirmed === true ? ' · 最後確認版' : ''}</span><span class="hv">${esc(skvAt(x.at))} · ${esc(skvSrc(x.source))} · +${add} −${del} · ${esc(icStr(x.hash8))}</span>${b.length ? `<span class="skb">${b.join('')}</span>` : ''}</div>`;
     }).join('');
     const view = V.view ? `<div class="skvview"><div class="skvh"><b>${esc(V.view.title)}</b><button type="button" class="k" data-skvclose="1">關掉</button></div><pre class="skvpre">${V.view.html}</pre></div>` : '';
     return `<div class="skv">${head}${rows || '<div class="apin">還沒有版本紀錄</div>'}${view}</div>`;
@@ -6436,7 +6444,7 @@
     clean_apply: (b) => { const ids = new Set(Array.isArray(b.ids) ? b.ids.map(String) : []), O = typeof S !== 'undefined' && S.opt && S.opt.kind === 'clean' ? S.opt : null, sel = O ? (O.items || []).filter((it) => ids.has(String(it.id))) : [], tot = sel.reduce((a, it) => a + (Number(it.bytes) || 0), 0), paths = sel.slice(0, 3).map((it) => String(it.path || '')).join('、') + (sel.length > 3 ? '…(共 ' + sel.length + ' 條)' : ''); return ['搬移清理項目進垃圾桶', [['條數與大小', String(ids.size) + ' 條 · ' + (typeof optSize === 'function' ? optSize(tot) : tot + ' B'), true], ['前幾條路徑', paths || '(依掃描項目編號)', true], ['注意', '7 天後才空出、可救回', true]]]; },
     clean_empty: () => { const T = typeof S !== 'undefined' && S.opt && S.opt.trash ? S.opt.trash : null; return ['立刻清空 AIB 垃圾桶', [['範圍', T ? String(T.items || 0) + ' 項 · ' + (typeof optSize === 'function' ? optSize(T.bytes || 0) : '') : '垃圾桶全部項目', true], ['警告', '永久清除、不能救回', true]]]; },
   };
-  { const f0 = FP_WHAT.skill_save; FP_WHAT.skill_save = (b, first) => { const r = f0(b, first), P = (typeof S !== 'undefined' && S.skPend) || {}; if (Number(P.drop) > 0) r[1].push(['', '已有 10 版:存了之後最舊的 v' + Number(P.drop) + ' 會刪掉,不能救回']); return r; }; } // Andy 11-28 08:4x 最多 10 版
+  { const f0 = FP_WHAT.skill_save; FP_WHAT.skill_save = (b, first) => { const r = f0(b, first), P = (typeof S !== 'undefined' && S.skPend) || {}; if (Number(P.drop) > 0) r[1].push(['', '已有 10 版:存了之後最舊的 v' + Number(P.drop) + ' 會刪掉,不能救回']); r[1].push(['', '說明(description)所有席每次對話開頭都會讀到']); return r; }; } // 3e53b r2 // Andy 11-28 08:4x 最多 10 版
   // 8b09a REVIEW-fpcard N1:卡上只放前 N 字時說共幾字,讓人知道沒看完
   function fpClip(t, n) { const a = Array.from(t); return a.length > n ? a.slice(0, n).join('') + '…(共 ' + a.length + ' 字)' : t; }
   const FPC = { cur: null, hide: 0 };
@@ -8754,6 +8762,7 @@
     const fsb = x.closest('[data-fsub]'); if (fsb) { const [k, v] = fsb.dataset.fsub.split(':'); S[k] = v; return render(); }
     const thb = x.closest('button[data-theme]'); if (thb) { applyTheme(thb.dataset.theme); return render(); }
     if (x.closest('[data-sknew]')) { if (!(S.sk && S.sk.busy) && hasAct('skill_save') === true) skDlg({ mode: 'new' }); return; }
+    { const b = x.closest('[data-iccopy]'); if (b) { const u = b.dataset.iccopy; try { if (navigator.clipboard) navigator.clipboard.writeText(u); } catch (e) { /* 不能複製:字還在畫面上 */ } S.icCopied = u; return render(); } }
     { const b = x.closest('[data-skinfo]'); if (b) { S.skInfo = S.skInfo === b.dataset.skinfo ? '' : b.dataset.skinfo; return render(); } }
     { const b = x.closest('[data-skver]'); if (b) { const n = b.dataset.skver; if (S.skv && S.skv.name === n) { S.skv = null; return render(); } return skvLoad(n); } }
     if (x.closest('[data-skvx]')) { S.skv = null; return render(); }
