@@ -1165,7 +1165,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(!/指紋/.test(JSON.stringify(W)) && W['zh-TW'].hello[0] === '可能要 Windows Hello', 'reason: guide_windows_says_hello');
     // 6770f IFACE-host-reach r0 / DESIGN-host-steps r1 B2:「AIB 連得上那台」照 aibd 的 why;「檢查連線」= act host_reach;結果每台一行只寫名稱 + 白話
     lateChecks.push((async () => {
-      const FX0 = { checked: { state: 'ok', hosts: [{ name: 'lin-mini', code: 'ok', at: 1795870000, ms: 812 }, { name: 'andymini', code: 'refused', at: 1795870000, ms: 640, gate_code: 'bad_words' }] }, no_hosts: { state: 'no_hosts', hosts: [] }, list_error: { state: 'list_error', hosts: [] }, guide_reach_at: 1795870000, guide_step_done: { id: 'host_reach', done: true, why: 'ok' }, guide_step_not_yet: { id: 'host_reach', done: false, why: 'not_yet', next_act: 'check_reach' } };
+      const FX0 = { checked: { state: 'ok', hosts: [{ name: 'lin-mini', code: 'ok', at: 1795870000, ms: 812 }, { name: 'andymini', code: 'refused', at: 1795870000, ms: 640, gate_code: 'bad_words' }, { name: 'win-a', code: 'no_key', at: 1795870000, ms: 0, missing: 'ssh' }, { name: 'win-b', code: 'unexpected', at: 1795870000, ms: 700, len: 14 }] }, no_hosts: { state: 'no_hosts', hosts: [] }, list_error: { state: 'list_error', hosts: [] }, guide_reach_at: 1795870000, guide_step_done: { id: 'host_reach', done: true, why: 'ok' }, guide_step_not_yet: { id: 'host_reach', done: false, why: 'not_yet', next_act: 'check_reach' } };
       // 共用夾具(6770f 4488b00aeb 帶進來);進同一顆合併頭後兩邊不准漂
       const fxp = path.join(root, 'crates/aibd/src/host_reach.fixtures.json');
       const FX = fs.existsSync(fxp) ? JSON.parse(fs.readFileSync(fxp, 'utf8')) : FX0;
@@ -1189,6 +1189,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(JSON.stringify(r.sent) === '[["host_reach",{}]]' && /disabled>檢查中,每台最多 20 秒…</.test(seen) && /data-greach="1" >檢查連線</.test(h), 'reason: host_reach_check_sends_and_spins ' + JSON.stringify(r.sent));
       ok(r.loads === l0 + 1, 'reason: host_reach_reloads_guide');
       ok(h.includes('<li class="hrok">✓ <b>lin-mini</b>:連得上</li>') && h.includes('<li class="hrbad">✗ <b>andymini</b>:那台拒絕了(bad_words)</li>'), 'reason: host_reach_rows_per_host');
+      // 6770f host_reach r1 夾具多兩列:win-a 缺系統 ssh、win-b 回答不對(帶 len,頁面不顯示長度)
+      ok(h.includes('<b>win-a</b>:這台電腦沒有系統的 ssh 程式') && h.includes('<b>win-b</b>:回答不對</li>') && !/14/.test(h.slice(h.indexOf('<b>win-b</b>'), h.indexOf('</li>', h.indexOf('<b>win-b</b>')))), 'reason: host_reach_fixture_r1_rows');
       // 缺 ssh 跟缺鑰匙分開說;名稱 / 碼 / 閘碼不合形狀就不畫
       r.act = async () => ({ state: 'ok', hosts: [{ name: 'a1', code: 'no_key', missing: 'ssh' }, { name: 'a2', code: 'no_key', missing: 'key' }, { name: '../x', code: 'ok' }, { name: 'a3', code: 'boom' }, { name: 'a4', code: 'refused', gate_code: 'Bad Code<' }, { name: 'a5', code: 'no_answer' }, { name: 'a6', code: 'unexpected' }] });
       await r.X.hrCheck(); h = r.X.guideHtml();

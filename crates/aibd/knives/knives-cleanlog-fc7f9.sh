@@ -579,6 +579,8 @@ k '+ (rd ? 1 : 0), rest = all - n - (rd ? 1 : 0);' ', rest = all - n - (rd ? 1 :
 k 'rest || rd ? '\'''\'' : '\''<div class="empty">現在沒有等你決定的</div>'\''' 'rest ? '\'''\'' : '\''<div class="empty">現在沒有等你決定的</div>'\'''
 # BG3 卡被算成下方的(ebab8 22:48 補登卡算進徽章)
 k ', rest = all - n - (rd ? 1 : 0);' ', rest = all - n;'
+# HRF1 夾具 r1 的 win-a(缺系統 ssh)說成缺鑰匙(6770f host_reach r1 夾具同步)
+k 'h.code === '\''no_key'\'' && h.missing === '\''ssh'\'' ? R.no_ssh' 'h.code === '\''no_key'\'' && h.missing === '\''key'\'' ? R.no_ssh'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
