@@ -1,0 +1,525 @@
+//! 預覽試跑模式 (DESIGN-preview-dryrun-ebab8-1128 r1; 3e53b PRE-READ-preview-dryrun-3e53b-1128,
+//! Andy 11-28 09:0x 建議 #9): a preview build can run the acts that need the owner's fingerprint
+//! without the system window and without writing anything, so the flow is walked before Andy is
+//! shown it.
+//!
+//! - The switch is `<pv>/data/dryrun` (`{"id": <preview id>, "on_at": <unix>}`), written only by
+//!   `aibd ctl preview dryrun <id> on|off` through the parent ([`ctl_act`], start-up token only).
+//!   Only a preview reads it ([`on_in`]): outside a preview, for another preview id, past
+//!   [`ON_SECS`], or before this build started (a start removes it, [`at_start`]) it is off.
+//! - **None of that is a guard** (3e53b: the env and the file are a same-account AI's to write).
+//!   The guard is that a dry path cannot do anything: a ticket asked while dry is marked dry and is
+//!   never approved ([`crate::owner_ok::ask_dry`]); while dry no ticket at all is used up, so even
+//!   a real one sent again only answers what it would do (M1).
+//! - An act answers what it would do only from its real plan, the very list its run takes
+//!   ([`PLANNED`], M2); every other act asking the fingerprint answers 501 [`UNSUPPORTED`], and
+//!   pairing, re-confirming, grants, a batch and adding a key are refused before they start (M3).
+//! - While dry every JSON answer carries `dry_run: true` ([`mark`]); the page reads that, and
+//!   [`STATE`], never a note of its own. What each dry act would do goes to [`LOG`]: the act, the
+//!   params' hash, `shown` and `would`, never the params themselves (L2).
+
+use std::path::Path;
+
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+
+/// The switch's file name in the preview's data folder.
+pub const FILE: &str = "dryrun";
+/// What each dry act would have done, one JSON line each.
+pub const LOG: &str = "dryrun.jsonl";
+/// The switch turns itself off this long after it was turned on (3e53b L1: not left on overnight).
+pub const ON_SECS: u64 = 2 * 3_600;
+/// The answer of an act that has no plan of its own yet, or that may never run dry.
+pub const UNSUPPORTED: &str = "dry_run_unsupported";
+/// The page's act reading the switch.
+pub const STATE: &str = "dryrun_state";
+/// The band's words (3e53b L1).
+pub const BAND: &str = "試跑中:不會跳指紋、不會寫入";
+/// The result card's words (3e53b L1).
+pub const DONE_WORDS: &str = "試跑:沒有寫入";
+/// The owner checks whose act has a plan the run takes as it is (first version, ebab8 09:03).
+pub const PLANNED: &[&str] = &[
+    crate::disk_clean::OP_APPLY,
+    crate::disk_clean::OP_EMPTY,
+    crate::perf_page::OP_APPLY,
+];
+/// Page acts refused while dry before they are looked at (M3): a batch, adding a key.
+pub const REFUSED_KINDS: &[&str] = &[crate::owner_batch::KIND, crate::account_relay::ADD];
+/// Routes refused while dry before they run (M3): confirming a pairing again or for the first time.
+pub const REFUSED_ROUTES: &[&str] = &[crate::guard::PAIR_CONFIRM, crate::guard::PAIR_RECONFIRM];
+/// At most this many lines of one `would` go in [`LOG`].
+pub const LOG_WOULD_MAX: usize = 50;
+/// [`LOG`] is started again past this size (the previous one kept as `dryrun.jsonl.1`).
+pub const LOG_MAX_BYTES: u64 = 1_048_576;
+/// A JSON answer longer than this is passed on unmarked rather than read whole.
+const MARK_MAX: usize = 4 * 1_048_576;
+
+/// When the switch in `text` turns off, if it is on for this build: a preview (`preview`), the
+/// same preview id, turned on at most [`ON_SECS`] before `now` and not in the future.
+pub fn on_in(preview: bool, my_id: Option<&str>, text: Option<&str>, now: u64) -> Option<u64> {
+    if !preview {
+        return None;
+    }
+    let v: Value = serde_json::from_str(text?).ok()?;
+    let id = v.get("id")?.as_str()?;
+    let at = v.get("on_at")?.as_u64()?;
+    let until = at.checked_add(ON_SECS)?;
+    (Some(id) == my_id && at <= now && now < until).then_some(until)
+}
+
+/// The switch's text for preview `id` turned on at `at`.
+pub fn switch_text(id: &str, at: u64) -> String {
+    format!("{}\n", json!({"id": id, "on_at": at}))
+}
+
+#[cfg(test)]
+thread_local! {
+    static FORCE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// A unit test's switch on this thread (`Some(until)`), else the file's.
+#[cfg(test)]
+pub fn test_force(until: Option<u64>) {
+    FORCE.with(|f| f.set(until));
+}
+
+/// When the switch of this build turns off; none when it is off.
+pub fn until() -> Option<u64> {
+    #[cfg(test)]
+    if let Some(u) = FORCE.with(|f| f.get()) {
+        return Some(u);
+    }
+    if !crate::preview::is_preview() {
+        return None;
+    }
+    let text = crate::workspace::data_file(FILE).and_then(|p| read_small(&p));
+    on_in(
+        true,
+        crate::preview::preview_id().as_deref(),
+        text.as_deref(),
+        crate::owner_ok::unix_now(),
+    )
+}
+
+/// Whether this build runs dry now.
+pub fn on() -> bool {
+    until().is_some()
+}
+
+fn read_small(p: &Path) -> Option<String> {
+    let m = p.symlink_metadata().ok()?;
+    if !m.is_file() || m.len() > 4_096 {
+        return None;
+    }
+    std::fs::read_to_string(p).ok()
+}
+
+/// At a preview's start: a switch left from before (another build of the same id, or another id)
+/// is removed, so a swapped build starts off (3e53b N1).
+pub fn at_start() {
+    if crate::preview::is_preview() {
+        if let Some(p) = crate::workspace::data_file(FILE) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+/// The 202 of a dry ask ([`crate::owner_ok::ask_dry`]): as the real one, plus `dry_run` and the
+/// band's words; no window opened. An act that cannot run dry: 501; any other refusal as the
+/// real ask's.
+pub fn asked(ask: &crate::owner_ok::Ask, shown: Value) -> Response {
+    match crate::owner_ok::ask_dry(ask) {
+        crate::owner_ok::Asked::Ticket(t) => {
+            let sha = crate::owner_ok::params_sha256(&ask.params);
+            let words = crate::owner_ok::plain_words(ask.operation, &ask.params)
+                .unwrap_or_else(|| crate::owner_ok::action_words(ask.operation).to_string());
+            (
+                StatusCode::ACCEPTED,
+                Json(
+                    json!({"done": false, "ticket": t, "reason": "owner_check_pending",
+                    "sha8": sha.get(..8), "words": words, "shown": shown,
+                    "dry_run": true, "band": BAND}),
+                ),
+            )
+                .into_response()
+        }
+        crate::owner_ok::Asked::Unavailable(UNSUPPORTED) => unsupported(),
+        crate::owner_ok::Asked::Unavailable(why) => {
+            let mut v = crate::owner_ok::refusal(why);
+            v["request_id"] = json!(crate::guard::request_id());
+            v["dry_run"] = json!(true);
+            (StatusCode::FORBIDDEN, Json(v)).into_response()
+        }
+    }
+}
+
+/// The 200 of a dry act sent again with its ticket: what it would do, nothing done; written to
+/// [`LOG`] with the act, the params' hash and `shown`.
+pub fn would(act: &str, params_sha256: &str, shown: Value, would: Value) -> Response {
+    log_line(act, params_sha256, &shown, &would);
+    Json(
+        json!({"done": false, "dry_run": true, "would": would, "words": DONE_WORDS,
+        "shown": shown}),
+    )
+    .into_response()
+}
+
+/// The 501 of an act that cannot run dry.
+pub fn unsupported() -> Response {
+    (
+        StatusCode::NOT_IMPLEMENTED,
+        Json(json!({"code": "not_implemented", "reason": UNSUPPORTED,
+            "message": "這個動作還不支援試跑", "dry_run": true,
+            "request_id": crate::guard::request_id()})),
+    )
+        .into_response()
+}
+
+/// One [`LOG`] line: `would`'s first [`LOG_WOULD_MAX`] lines and how many there were.
+pub fn log_value(act: &str, params_sha256: &str, shown: &Value, would: &Value, at: u64) -> Value {
+    let cut = |v: &Value| match v {
+        Value::Array(a) => Value::Array(a.iter().take(LOG_WOULD_MAX).cloned().collect()),
+        Value::Object(o) => Value::Object(
+            o.iter()
+                .map(|(k, x)| {
+                    let x = match x {
+                        Value::Array(a) => {
+                            Value::Array(a.iter().take(LOG_WOULD_MAX).cloned().collect())
+                        }
+                        other => other.clone(),
+                    };
+                    (k.clone(), x)
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    };
+    json!({"at": at, "act": act, "params_sha256": params_sha256, "shown": shown,
+        "would": cut(would)})
+}
+
+/// Appends `line` to `log`, starting it again (the last kept as `.1`) past [`LOG_MAX_BYTES`].
+pub fn append_log(log: &Path, line: &Value) {
+    use std::io::Write;
+    if log
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink())
+    {
+        return;
+    }
+    if log.metadata().is_ok_and(|m| m.len() > LOG_MAX_BYTES) {
+        let _ = std::fs::rename(log, log.with_extension("jsonl.1"));
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+    {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+fn log_line(act: &str, params_sha256: &str, shown: &Value, would: &Value) {
+    if let Some(p) = crate::workspace::data_file(LOG) {
+        let v = log_value(
+            act,
+            params_sha256,
+            shown,
+            would,
+            crate::owner_ok::unix_now(),
+        );
+        append_log(&p, &v);
+    }
+}
+
+/// The page's [`STATE`]: whether this build runs dry, until when, and the band's words.
+pub fn state_value(until: Option<u64>) -> Value {
+    match until {
+        Some(u) => json!({"dry_run": true, "until": u, "band": BAND}),
+        None => json!({"dry_run": false}),
+    }
+}
+
+/// Every string of `v` overwritten with zero bytes, then dropped (M3: a key sent while dry is
+/// kept nowhere).
+pub fn wipe(v: Value) {
+    match v {
+        Value::String(s) => {
+            let mut b = s.into_bytes();
+            b.fill(0);
+            std::hint::black_box(&b);
+        }
+        Value::Array(a) => a.into_iter().for_each(wipe),
+        Value::Object(o) => o.into_iter().for_each(|(k, x)| {
+            wipe(Value::String(k));
+            wipe(x);
+        }),
+        _ => {}
+    }
+}
+
+/// A JSON answer of this build while dry, marked: `dry_run: true` added to an object, and a
+/// refusal [`UNSUPPORTED`] (a 403 from [`crate::owner_ok::refusal`]) made the 501 it is.
+pub fn marked(status: StatusCode, mut v: Value) -> (StatusCode, Value) {
+    let unsupported = v.get("reason").and_then(Value::as_str) == Some(UNSUPPORTED);
+    if let Some(o) = v.as_object_mut() {
+        o.insert("dry_run".into(), Value::Bool(true));
+        if unsupported {
+            o.insert("code".into(), json!("not_implemented"));
+            o.insert("message".into(), json!("這個動作還不支援試跑"));
+        }
+    }
+    let status = if unsupported {
+        StatusCode::NOT_IMPLEMENTED
+    } else {
+        status
+    };
+    (status, v)
+}
+
+/// Every route's layer: off, nothing is touched; dry, [`REFUSED_ROUTES`] answer 501 before they
+/// run and each JSON answer is [`marked`].
+pub async fn mark(req: Request<Body>, next: Next) -> Response {
+    if !on() {
+        return next.run(req).await;
+    }
+    let route = req
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map(|m| m.as_str().to_owned());
+    if route.is_some_and(|r| REFUSED_ROUTES.contains(&r.as_str())) {
+        drop(req);
+        return unsupported();
+    }
+    let resp = next.run(req).await;
+    let json = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|c| c.starts_with("application/json"));
+    if !json {
+        return resp;
+    }
+    let (parts, body) = resp.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, MARK_MAX).await else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "answer too long").into_response();
+    };
+    let Ok(v) = serde_json::from_slice::<Value>(&bytes) else {
+        return Response::from_parts(parts, Body::from(bytes));
+    };
+    let (status, v) = marked(parts.status, v);
+    let mut out = Json(v).into_response();
+    *out.status_mut() = status;
+    for (k, x) in parts.headers.iter() {
+        if k != header::CONTENT_LENGTH && k != header::CONTENT_TYPE {
+            out.headers_mut().insert(k.clone(), x.clone());
+        }
+    }
+    out
+}
+
+/// `POST /api/v1/previews/{id}/dryrun` `{"on": bool}`: the start-up token only, from the parent
+/// (never inside a preview); writes or removes `<pv>/data/dryrun` and the event
+/// `preview.dryrun`.
+pub async fn ctl_act(
+    axum::extract::State(st): axum::extract::State<crate::api::AppState>,
+    axum::Extension(c): axum::Extension<crate::guard::Caller>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let refuse = |status: StatusCode, code: &str| {
+        (status, Json(json!({"code": code, "message": code}))).into_response()
+    };
+    if let Some((status, code)) = ctl_problem(&c, crate::preview::is_preview(), &body) {
+        return refuse(status, code);
+    }
+    let Some(dir) = crate::preview::preview_dir(&id) else {
+        return refuse(StatusCode::BAD_REQUEST, "id_bad");
+    };
+    if !dir.join("data").is_dir() {
+        return refuse(StatusCode::NOT_FOUND, "no_preview");
+    }
+    let on = body["on"].as_bool().unwrap_or(false);
+    let file = dir.join("data").join(FILE);
+    let now = crate::owner_ok::unix_now();
+    let done = if on {
+        std::fs::write(&file, switch_text(&id, now))
+    } else {
+        match std::fs::remove_file(&file) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            r => r,
+        }
+    };
+    if done.is_err() {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "write_failed");
+    }
+    crate::preview::record(
+        &st.store,
+        "preview.dryrun",
+        json!({"id": id, "on": on, "by": crate::preview::BY_CTL, "at": now}),
+    );
+    let until = on.then_some(now + ON_SECS);
+    Json(json!({"id": id, "dry_run": on, "until": until})).into_response()
+}
+
+/// Why `aibd ctl preview dryrun` is refused before anything is looked at.
+pub fn ctl_problem(
+    c: &crate::guard::Caller,
+    in_preview: bool,
+    body: &Value,
+) -> Option<(StatusCode, &'static str)> {
+    if !matches!(c, crate::guard::Caller::StartupToken) {
+        return Some((StatusCode::FORBIDDEN, "preview_dryrun_terminal_only"));
+    }
+    if in_preview {
+        return Some((StatusCode::CONFLICT, "in_preview"));
+    }
+    let Some(o) = body.as_object() else {
+        return Some((StatusCode::BAD_REQUEST, "invalid_request"));
+    };
+    if o.keys().any(|k| k != "on") || !o.get("on").is_some_and(Value::is_boolean) {
+        return Some((StatusCode::BAD_REQUEST, "invalid_request"));
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// DR13 DR14 DR15 (3e53b N1, L1): only a preview, only its own id, only for two hours.
+    #[test]
+    fn the_switch_is_on_only_in_its_own_preview_for_two_hours() {
+        let t = switch_text("pv_a", 1_000);
+        assert_eq!(
+            on_in(true, Some("pv_a"), Some(&t), 1_000),
+            Some(1_000 + 7_200)
+        );
+        assert_eq!(
+            on_in(false, Some("pv_a"), Some(&t), 1_000),
+            None,
+            "reason: dry_outside_a_preview"
+        );
+        assert_eq!(
+            on_in(true, Some("pv_b"), Some(&t), 1_000),
+            None,
+            "reason: dry_for_another_preview_id"
+        );
+        assert_eq!(on_in(true, None, Some(&t), 1_000), None);
+        assert_eq!(
+            on_in(true, Some("pv_a"), Some(&t), 1_000 + 7_200),
+            None,
+            "reason: dry_past_two_hours"
+        );
+        assert_eq!(on_in(true, Some("pv_a"), Some(&t), 999), None);
+        assert_eq!(on_in(true, Some("pv_a"), None, 1_000), None);
+        assert_eq!(on_in(true, Some("pv_a"), Some("on"), 1_000), None);
+    }
+
+    /// L2: the log keeps the act, the hash, shown and a cut would; never a param.
+    #[test]
+    fn the_log_keeps_the_hash_and_a_cut_would() {
+        let many: Vec<Value> = (0..80).map(|i| json!({"id": format!("c{i}")})).collect();
+        let v = log_value(
+            "clean.apply",
+            "ab12",
+            &json!([]),
+            &json!({"move": many, "purge": []}),
+            7,
+        );
+        assert_eq!(
+            v["would"]["move"].as_array().map(Vec::len),
+            Some(LOG_WOULD_MAX)
+        );
+        assert_eq!(v["params_sha256"], "ab12");
+        assert!(v.get("params").is_none(), "reason: params_in_log");
+        let d = tempfile::tempdir().unwrap();
+        let log = d.path().join(LOG);
+        append_log(&log, &v);
+        append_log(&log, &v);
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(text.lines().count(), 2);
+    }
+
+    /// DR5 DR12: dry, an object answer says so and an unsupported refusal is a 501.
+    #[test]
+    fn a_dry_answer_is_marked_and_unsupported_is_501() {
+        let (s, v) = marked(StatusCode::OK, json!({"state": "ok"}));
+        assert_eq!((s, v["dry_run"].clone()), (StatusCode::OK, json!(true)));
+        let (s, v) = marked(
+            StatusCode::FORBIDDEN,
+            crate::owner_ok::refusal_at(UNSUPPORTED, None),
+        );
+        assert_eq!(
+            s,
+            StatusCode::NOT_IMPLEMENTED,
+            "reason: unsupported_not_501"
+        );
+        assert_eq!(v["reason"], UNSUPPORTED);
+        let (s, _) = marked(StatusCode::FORBIDDEN, json!({"reason": "not_approved"}));
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        assert_eq!(state_value(None), json!({"dry_run": false}));
+        assert_eq!(state_value(Some(9))["band"], BAND);
+    }
+
+    /// ctl: the start-up token from the parent only, `{"on": bool}` only.
+    #[test]
+    fn only_the_terminal_turns_it_on_from_the_parent() {
+        use crate::guard::Caller;
+        let ok = json!({"on": true});
+        assert_eq!(ctl_problem(&Caller::StartupToken, false, &ok), None);
+        assert_eq!(
+            ctl_problem(&Caller::Anonymous, false, &ok).map(|x| x.1),
+            Some("preview_dryrun_terminal_only")
+        );
+        assert_eq!(
+            ctl_problem(&Caller::StartupToken, true, &ok).map(|x| x.1),
+            Some("in_preview")
+        );
+        assert_eq!(
+            ctl_problem(&Caller::StartupToken, false, &json!({"on": "yes"})).map(|x| x.1),
+            Some("invalid_request")
+        );
+        assert_eq!(
+            ctl_problem(
+                &Caller::StartupToken,
+                false,
+                &json!({"on": true, "id": "x"})
+            )
+            .map(|x| x.1),
+            Some("invalid_request")
+        );
+    }
+
+    /// DR6 DR7 (M3): a batch and adding a key are refused while dry before they are looked at,
+    /// and so are confirming a pairing and confirming it again; only the planned acts run dry.
+    #[test]
+    fn trust_acts_never_run_dry() {
+        assert!(
+            REFUSED_KINDS.contains(&crate::account_relay::ADD),
+            "reason: key_added_while_dry"
+        );
+        assert!(
+            REFUSED_KINDS.contains(&crate::owner_batch::KIND),
+            "reason: batch_while_dry"
+        );
+        assert!(
+            REFUSED_ROUTES.contains(&crate::guard::PAIR_CONFIRM),
+            "reason: pairing_confirmed_while_dry"
+        );
+        assert!(
+            REFUSED_ROUTES.contains(&crate::guard::PAIR_RECONFIRM),
+            "reason: pairing_reconfirmed_while_dry"
+        );
+        assert_eq!(PLANNED.len(), 3, "reason: planned_grew_without_a_plan");
+    }
+
+    #[test]
+    fn a_key_is_wiped() {
+        wipe(json!({"key": "sk-ant-xxxx", "list": ["a"]}));
+    }
+}

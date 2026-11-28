@@ -94,6 +94,8 @@ pub fn router(state: AppState, guard_cfg: Arc<GuardConfig>) -> Router {
     }
     r.fallback(crate::static_files::fallback)
         .with_state(state)
+        // 預覽試跑: inside the guard (a caller is checked first); off, nothing is touched
+        .layer(axum::middleware::from_fn(crate::dryrun::mark))
         .layer(axum::middleware::from_fn_with_state(
             guard_cfg,
             guard::guard,
@@ -108,9 +110,10 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         GUIDE, HEALTH, HOST, HOSTS, METRICS, NODE, NODES_PLAN, NODE_ASSIGNMENTS, NODE_PREVIEW_TREE,
         NODE_USAGE, NOW, OWNER_CHECK, OWNER_TICKET, PAIR_CODE, PAIR_CODES, PAIR_CONFIRM, PAIR_NEXT,
         PAIR_PREFS, PAIR_PREVIEW, PAIR_RECONFIRM, PAIR_REDEEM, PAIR_REVOKE, PAIR_STATUS, PERSONAS,
-        PREFS, PREVIEW, PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS,
-        SEATS_OPEN, SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION, SESSIONS,
-        SESSION_OUTPUT, SESSION_POLICY, SLOTS, THERMAL, THREADS, THREAD_LIST, TREE, USAGE, VERSION,
+        PREFS, PREVIEW, PREVIEW_DRYRUN, PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH,
+        SEAT, SEATS, SEATS_OPEN, SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION,
+        SESSIONS, SESSION_OUTPUT, SESSION_POLICY, SLOTS, THERMAL, THREADS, THREAD_LIST, TREE,
+        USAGE, VERSION,
     };
     let nope = sessions::method_not_allowed;
     Some(match path {
@@ -145,6 +148,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         PREVIEW_SWAP => get(crate::preview_swap::state)
             .post(crate::preview_swap::ask)
             .fallback(nope),
+        PREVIEW_DRYRUN => post(crate::dryrun::ctl_act).fallback(nope),
         PREVIEW_HANDOFF => post(crate::preview_swap::handoff).fallback(nope),
         PREFS => get(crate::contacts_api::prefs).fallback(nope),
         NOW => get(crate::seat_now::list).fallback(nope),

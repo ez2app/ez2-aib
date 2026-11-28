@@ -364,6 +364,8 @@ pub async fn run(
         "web-live DEV build: page files may be read from a folder; never ship this build"
     );
     crate::workspace::set_data_dir(dirs.data_dir());
+    // 預覽試跑 (3e53b N1): a switch left from an earlier build is not this build's
+    crate::dryrun::at_start();
     let sessions_dir = dirs.data_dir().join("sessions");
     platform::create_private_dir(&sessions_dir)?;
     // 3e53b REVIEW-copilot e3d07aff N3: copilot seat homes an earlier aibd left, before any seat

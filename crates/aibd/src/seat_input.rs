@@ -172,6 +172,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::skills_page::DELETE,
     crate::perf_page::PLAN,
     crate::perf_page::APPLY,
+    crate::dryrun::STATE,
 ];
 
 /// S89-dgrs: whether a dgrs seat takes input on this machine (`AIBD_SEAT_INPUT_DGRS`, read once
@@ -467,8 +468,22 @@ pub async fn act(
     };
     // S89-talk-2b: the contact center's two writes are act types too (a confirmed page only)
     let kind = body.get("type").and_then(Value::as_str).map(str::to_owned);
+    // 預覽試跑 (3e53b M3): a batch and adding a key never run dry; what was sent (a key among it)
+    // is wiped before the refusal, kept nowhere
+    if kind
+        .as_deref()
+        .is_some_and(|k| crate::dryrun::REFUSED_KINDS.contains(&k))
+        && crate::dryrun::on()
+    {
+        crate::dryrun::wipe(body);
+        return crate::dryrun::unsupported();
+    }
     match kind.as_deref() {
         Some(KIND) => {}
+        // 預覽試跑: whether this build runs dry, for the page's band (aibd's word, not the page's)
+        Some(crate::dryrun::STATE) => {
+            return Json(crate::dryrun::state_value(crate::dryrun::until())).into_response();
+        }
         // aibd §3 brain_note: the notes work seats wrote are listed and taken back from the
         // built-in page in this pairing (no fingerprint: a take-back only lowers)
         Some(k @ (crate::brain_note::LIST | crate::brain_note::DELETE)) => {
