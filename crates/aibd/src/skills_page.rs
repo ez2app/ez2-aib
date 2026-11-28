@@ -378,7 +378,14 @@ pub fn walk(dir: &Path) -> Walked {
                 .extension()
                 .and_then(|x| x.to_str())
                 .is_some_and(|x| ENDS.contains(&x.to_ascii_lowercase().as_str()));
-            if by_end || executable(&m) {
+            // fc7f9 IFACE-skill-import-versions §10: anything under the skill's own scripts/ is
+            // one too, on both systems (Windows has no execute bit)
+            let in_scripts = p
+                .strip_prefix(dir)
+                .ok()
+                .and_then(|r| r.components().next())
+                .is_some_and(|c| c.as_os_str() == "scripts");
+            if by_end || in_scripts || executable(&m) {
                 out.scripts += 1;
             }
             let rel = p
@@ -859,6 +866,40 @@ fn write_file(dir: &Path, text: &[u8]) -> Result<(), Fail> {
     Ok(())
 }
 
+/// What a save or a revert does besides writing (3e53b PRE-READ-item-card-git-skill r6): the
+/// oldest version it drops (L13: in the ask's params, so a change before the press refuses it)
+/// and whether it turns the skill off (r6 1: the text Claude was given is no longer the one
+/// turned on).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct After {
+    pub drop: Option<u64>,
+    pub disables: bool,
+}
+
+/// [`After`] of a save or a revert of `name` now.
+fn after_of(r: &Roots, name: &str) -> Result<After, Fail> {
+    let i = crate::item_versions::load(&r.versions, name).map_err(|w| (StatusCode::CONFLICT, w))?;
+    Ok(After {
+        drop: crate::item_versions::drop_next(&i, true),
+        disables: entry(r, name) == Entry::Ours,
+    })
+}
+
+/// r6 1: once the text Claude reads is changed, aibd's link is taken away (turned on again by
+/// the owner); whether it is still on after (an old copy that is not aibd's stays).
+fn off_after_change(r: &Roots, name: &str) -> Result<bool, Fail> {
+    match entry(r, name) {
+        Entry::Ours => {
+            let claude = plain_root(&r.claude).map_err(|w| (StatusCode::CONFLICT, w))?;
+            let link = claude.join(name);
+            remove_link(&link).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "link"))?;
+            Ok(false)
+        }
+        Entry::Local => Ok(true),
+        Entry::Empty | Entry::Other => Ok(false),
+    }
+}
+
 /// What a request did.
 #[derive(Debug)]
 pub enum Done {
@@ -874,6 +915,7 @@ pub enum Done {
         /// (`from_v`): the window's and card's words come from aibd (f163c REVIEW L3).
         from_v: Option<u64>,
         to_v: Option<u64>,
+        after: After,
     },
     Saved {
         name: String,
@@ -882,6 +924,8 @@ pub enum Done {
         /// The version it made, and the one dropped to keep ten.
         v: u64,
         dropped: Option<u64>,
+        /// Still on after (r6 1: aibd's link is taken away).
+        on: bool,
     },
     Reverted {
         name: String,
@@ -889,6 +933,7 @@ pub enum Done {
         v: u64,
         from_v: u64,
         dropped: Option<u64>,
+        on: bool,
     },
     VersionDeleted {
         name: String,
@@ -915,14 +960,21 @@ pub enum Done {
 
 const NOT_APPROVED: &str = "owner_check_not_approved";
 
-fn save_ask(by: &str, name: &str, sha256: &str, base: Option<&str>, created: bool) -> Ask {
+fn save_ask(
+    by: &str,
+    name: &str,
+    sha256: &str,
+    base: Option<&str>,
+    created: bool,
+    after: After,
+) -> Ask {
     let s8 = sha8(sha256);
     Ask {
         category: aib_approve::category::Category::Command,
         operation: OP_SAVE,
         resource: format!("技能 {name} · 內文 {s8}"),
         params: serde_json::to_vec(&json!({"name": name, "sha256": sha256, "sha8": s8,
-            "base_sha": base, "new": created}))
+            "base_sha": base, "new": created, "drop": after.drop, "disables": after.disables}))
         .unwrap_or_default(),
         by: by.to_owned(),
     }
@@ -939,7 +991,9 @@ pub fn save(
     if let Some(ticket) = body["ticket"].as_str() {
         let k = kept_for(ticket, by).ok_or((StatusCode::NOT_FOUND, "ticket"))?;
         let created = check_save(r, &k.name, k.base.as_deref())?;
-        let a = save_ask(by, &k.name, &k.sha256, k.base.as_deref(), created);
+        // L13: what it drops and whether it turns off, as the ask said
+        let after = after_of(r, &k.name)?;
+        let a = save_ask(by, &k.name, &k.sha256, k.base.as_deref(), created, after);
         if !approved(ticket, &a) {
             return Err((StatusCode::FORBIDDEN, NOT_APPROVED));
         }
@@ -954,12 +1008,14 @@ pub fn save(
         let text = &k.text;
         let (v, dropped) = record(r, &k.name, &dir, text, NewFrom::Paste)?;
         write_file(&dir, text)?;
+        let on = off_after_change(r, &k.name)?;
         return Ok(Done::Saved {
             name: k.name,
             sha8: sha8(&sha(text)),
             created,
             v,
             dropped,
+            on,
         });
     }
     let name = checked_name(body)?;
@@ -977,7 +1033,8 @@ pub fn save(
             reason: "unchanged",
         });
     }
-    let asked = ask(&save_ask(by, name, &full, base, created));
+    let after = after_of(r, name)?;
+    let asked = ask(&save_ask(by, name, &full, base, created, after));
     if let Asked::Ticket(t) = &asked {
         keep(
             t.clone(),
@@ -996,6 +1053,7 @@ pub fn save(
         asked,
         from_v: None,
         to_v: None,
+        after,
         what: if created {
             "新增技能"
         } else {
@@ -1057,6 +1115,7 @@ pub fn toggle(
             asked: ask(&a),
             from_v: None,
             to_v: None,
+            after: After::default(),
             what: if on { "啟用技能" } else { "關閉技能" },
             say: if on {
                 "Claude 會照這份指令做"
@@ -1156,6 +1215,7 @@ pub fn delete(
             asked: ask(&a),
             from_v: None,
             to_v: None,
+            after: After::default(),
             what: "刪除技能",
             say: "搬到垃圾桶、拿掉 Claude 的連結",
             name: name.to_owned(),
@@ -1299,14 +1359,16 @@ pub fn version_read(r: &Roots, body: &Value) -> Result<Value, Fail> {
     Ok(json!({"name": name, "v": v, "hash8": sha8(&sha(text.as_bytes())), "text": text}))
 }
 
-fn revert_ask(by: &str, name: &str, v: u64, from: u64, sha256: &str, cur: &str) -> Ask {
+fn revert_ask(by: &str, name: &str, v: (u64, u64), sha256: &str, cur: &str, after: After) -> Ask {
+    let (v, from) = v;
     let s8 = sha8(sha256);
     Ask {
         category: aib_approve::category::Category::Command,
         operation: OP_REVERT,
         resource: format!("技能 {name} · 回退 v{from}→v{v} · 內文 {s8}"),
         params: serde_json::to_vec(&json!({"name": name, "v": v, "from_v": from,
-            "sha256": sha256, "sha8": s8, "current_sha": cur}))
+            "sha256": sha256, "sha8": s8, "current_sha": cur, "drop": after.drop,
+            "disables": after.disables}))
         .unwrap_or_default(),
         by: by.to_owned(),
     }
@@ -1334,7 +1396,8 @@ pub fn revert(
         let i = sv::load(&r.versions, &k.name).map_err(busy)?;
         let from = i.current.unwrap_or(0);
         let cur = k.base.clone().unwrap_or_default();
-        let a = revert_ask(by, &k.name, v, from, &k.sha256, &cur);
+        let after = after_of(r, &k.name)?;
+        let a = revert_ask(by, &k.name, (v, from), &k.sha256, &cur, after);
         if !approved(ticket, &a) {
             return Err((StatusCode::FORBIDDEN, NOT_APPROVED));
         }
@@ -1346,12 +1409,14 @@ pub fn revert(
         drop_kept(ticket);
         let (new_v, dropped) = record(r, &k.name, &dir, &k.text, NewFrom::Revert(v))?;
         write_file(&dir, &k.text)?;
+        let on = off_after_change(r, &k.name)?;
         return Ok(Done::Reverted {
             name: k.name,
             sha8: sha8(&k.sha256),
             v: new_v,
             from_v: v,
             dropped,
+            on,
         });
     }
     let name = checked_name(body)?;
@@ -1368,7 +1433,8 @@ pub fn revert(
     let full = sha(&b);
     let cur = current_sha(r, name)?;
     let from = i.current.unwrap_or(0);
-    let asked = ask(&revert_ask(by, name, v, from, &full, &cur));
+    let after = after_of(r, name)?;
+    let asked = ask(&revert_ask(by, name, (v, from), &full, &cur, after));
     if let Asked::Ticket(t) = &asked {
         keep(
             t.clone(),
@@ -1387,6 +1453,7 @@ pub fn revert(
         asked,
         from_v: Some(from),
         to_v: Some(v),
+        after,
         what: "回退技能",
         say: "所有 AI 都會照這份指令做",
         name: name.to_owned(),
@@ -1425,6 +1492,7 @@ pub fn version_delete(
             asked: ask(&a),
             from_v: Some(v),
             to_v: None,
+            after: After::default(),
             what: "刪除技能版本",
             say: "這一版刪了不能救回",
             name: name.to_owned(),
@@ -1552,9 +1620,10 @@ fn asked_json(
     say: &str,
     name: &str,
     sha8: &str,
-    from_v: Option<u64>,
-    to_v: Option<u64>,
+    v: (Option<u64>, Option<u64>),
+    after: After,
 ) -> Value {
+    let (from_v, to_v) = v;
     let mut shown = vec![json!({"k": "技能", "v": name})];
     match (from_v, to_v) {
         (Some(f), Some(t)) => shown.push(json!({"k": "版本", "v": format!("v{f} → v{t}")})),
@@ -1563,7 +1632,17 @@ fn asked_json(
     }
     shown.push(json!({"k": "內文", "v": sha8, "up": true}));
     shown.push(json!({"k": "", "v": say}));
-    json!({"done": false, "ticket": t, "reason": "owner_check_pending",
+    // 3e53b r6 L13 / r6 1: what cannot be undone and what it turns off, said by aibd
+    if let Some(d) = after.drop {
+        shown.push(json!({"k": "", "v": format!(
+            "已有 {} 版：最舊的 v{d} 會刪掉，不能救回",
+            crate::item_versions::MAX_VERSIONS
+        )}));
+    }
+    if after.disables {
+        shown.push(json!({"k": "", "v": "完成後會停用，要再按啟用"}));
+    }
+    json!({"done": false, "drop_v": after.drop, "disables": after.disables, "ticket": t, "reason": "owner_check_pending",
         "name": name, "sha8": sha8, "hash8": sha8, "words": what,
         "from_v": from_v, "to_v": to_v, "v": to_v.or(from_v), "shown": shown})
 }
@@ -1578,11 +1657,20 @@ async fn answer(st: &AppState, d: Done, by: &str) -> Response {
             sha8,
             from_v,
             to_v,
+            after,
         } => {
             return match asked {
                 Asked::Ticket(t) => (
                     StatusCode::ACCEPTED,
-                    Json(asked_json(&t, what, say, &name, &sha8, from_v, to_v)),
+                    Json(asked_json(
+                        &t,
+                        what,
+                        say,
+                        &name,
+                        &sha8,
+                        (from_v, to_v),
+                        after,
+                    )),
                 )
                     .into_response(),
                 Asked::Unavailable(why) => {
@@ -1598,10 +1686,11 @@ async fn answer(st: &AppState, d: Done, by: &str) -> Response {
             created,
             v,
             dropped,
+            on,
         } => (
             "skill.saved",
             json!({"done": true, "name": name, "sha8": sha8, "created": created, "note": NOTE,
-                "v": v, "dropped_v": dropped}),
+                "v": v, "dropped_v": dropped, "on": on}),
         ),
         Done::Reverted {
             name,
@@ -1609,10 +1698,11 @@ async fn answer(st: &AppState, d: Done, by: &str) -> Response {
             v,
             from_v,
             dropped,
+            on,
         } => (
             "skill.reverted",
             json!({"done": true, "name": name, "sha8": sha8, "v_new": v, "from_v": from_v,
-                "dropped_v": dropped, "note": NOTE}),
+                "dropped_v": dropped, "on": on, "note": NOTE}),
         ),
         Done::Nothing { name, reason } => {
             return Json(json!({"done": true, "nothing": true, "reason": reason, "name": name}))
@@ -2185,6 +2275,8 @@ mod tests {
         let arm = &src[at..at + src[at..].find("page_act(").expect("reason: no_call")];
         for want in [
             "| crate::skills_page::DELETE\n",
+            "| crate::skills_page::VERSIONS\n",
+            "| crate::skills_page::VERSION_READ\n",
             "| crate::skills_page::VERSION_REVERT\n",
             "| crate::skills_page::VERSION_DELETE,",
             "held_as_user_page(&page).await",
@@ -2321,6 +2413,8 @@ mod tests {
         let (_h, r) = home_with(&[("s", t)]);
         std::fs::create_dir(r.source.join("s").join("scripts")).unwrap();
         std::fs::write(r.source.join("s").join("scripts").join("go.sh"), "echo").unwrap();
+        // under scripts/ with no ending is one too (Windows has no execute bit to tell)
+        std::fs::write(r.source.join("s").join("scripts").join("run"), "echo").unwrap();
         std::fs::write(r.source.join("s").join("notes.md"), "x").unwrap();
         let c = &list(&r, "zh-TW")["skills"][0]["card"];
         assert_eq!(c["kind"], "skill");
@@ -2331,8 +2425,8 @@ mod tests {
             "https://github.com/ez2app/skills"
         );
         assert_eq!(c["measured"]["source"]["type"], "local");
-        assert_eq!(c["measured"]["scripts"], 1);
-        assert_eq!(c["measured"]["files"], 3);
+        assert_eq!(c["measured"]["scripts"], 2);
+        assert_eq!(c["measured"]["files"], 4);
         assert_eq!(c["measured"]["tree8"].as_str().map(str::len), Some(8));
         // the folder's sum changes with any file in it
         let before = c["measured"]["tree8"].clone();
@@ -2759,13 +2853,14 @@ mod tests {
             sha8,
             from_v,
             to_v,
+            after,
             asked: Asked::Ticket(t),
         } = d
         else {
             panic!("reason: not_asked")
         };
         assert_eq!((from_v, to_v), (Some(2), Some(1)));
-        let j = asked_json(&t, what, say, &name, &sha8, from_v, to_v);
+        let j = asked_json(&t, what, say, &name, &sha8, (from_v, to_v), after);
         assert_eq!(
             (j["from_v"].as_u64(), j["to_v"].as_u64(), j["v"].as_u64()),
             (Some(2), Some(1), Some(1))
@@ -2802,5 +2897,89 @@ mod tests {
         // ten now: the next save drops the oldest, v1 (the found one)
         assert_eq!(v["drop_next"], 1);
         assert_eq!(v["versions"][0]["last_confirmed"], true);
+    }
+
+    /// 3e53b PRE-READ r6 1 (UV2) and M7: saving or reverting a skill that is on turns it off
+    /// (the text Claude was given is not the one turned on), and the ask says so.
+    #[test]
+    fn changing_the_text_of_a_skill_that_is_on_turns_it_off() {
+        let a = text("s", "first");
+        let (_h, r) = home_with(&[("s", &a)]);
+        toggled(&r, "s", true).unwrap();
+        let seen = Mutex::new(Vec::new());
+        let body = json!({"name": "s", "text": text("s", "second"), "base_sha": sha(a.as_bytes())});
+        let d = save(&r, &body, BY, asker(&seen), |_, _| true).unwrap();
+        let Done::Asked { after, .. } = &d else {
+            panic!("reason: not_asked")
+        };
+        assert!(after.disables, "reason: turning_off_not_said");
+        let p: Value = serde_json::from_slice(&seen.lock().unwrap()[0].params).unwrap();
+        assert_eq!(p["disables"], true);
+        let done = save(
+            &r,
+            &json!({"ticket": ticket_of(&d)}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        )
+        .unwrap();
+        assert!(matches!(done, Done::Saved { on: false, .. }), "{done:?}");
+        assert_eq!(entry(&r, "s"), Entry::Empty, "reason: still_on_after_save");
+        toggled(&r, "s", true).unwrap();
+        let (t, _) = revert_ask_for(&r, "s", 1);
+        let done = revert(
+            &r,
+            &json!({"ticket": t, "v": 1}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        )
+        .unwrap();
+        assert!(matches!(done, Done::Reverted { on: false, .. }), "{done:?}");
+        assert_eq!(
+            entry(&r, "s"),
+            Entry::Empty,
+            "reason: still_on_after_revert"
+        );
+    }
+
+    /// 3e53b r6 L13 (UV4): the version a save drops is in the ask; when another one would go at
+    /// the press, the press is refused.
+    #[test]
+    fn the_version_dropped_is_bound_to_the_ask() {
+        let a = text("s", "number 1");
+        let (_h, r) = home_with(&[("s", &a)]);
+        let mut cur = sha(a.as_bytes());
+        for k in 2..=10 {
+            let t = text("s", &format!("number {k}"));
+            saved(&r, "s", &t, Some(cur));
+            cur = sha(t.as_bytes());
+        }
+        let seen = Mutex::new(Vec::new());
+        let body = json!({"name": "s", "text": text("s", "eleven"), "base_sha": cur});
+        let d = save(&r, &body, BY, asker(&seen), |_, _| true).unwrap();
+        let Done::Asked { after, .. } = &d else {
+            panic!("reason: not_asked")
+        };
+        assert_eq!(after.drop, Some(1));
+        let asked = seen.lock().unwrap()[0].clone();
+        let p: Value = serde_json::from_slice(&asked.params).unwrap();
+        assert_eq!(p["drop"], 1);
+        let j = asked_json("t", "改寫技能", "x", "s", "abcd1234", (None, None), *after);
+        assert!(
+            j["shown"].to_string().contains("最舊的 v1 會刪掉"),
+            "reason: drop_not_on_card"
+        );
+        // before the press v1 is taken away: nothing would be dropped now, not what was asked
+        crate::item_versions::delete(&r.versions, "s", 1).unwrap();
+        let e = save(
+            &r,
+            &json!({"ticket": ticket_of(&d)}),
+            BY,
+            |_| unreachable!(),
+            |_, a| a.params == asked.params,
+        )
+        .unwrap_err();
+        assert_eq!(e, (StatusCode::FORBIDDEN, NOT_APPROVED));
     }
 }
