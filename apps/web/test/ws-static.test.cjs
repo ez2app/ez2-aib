@@ -2879,7 +2879,7 @@ lateChecks.push((async () => {
   }
   // 清理分頁四級(DECISION-cleanup-catalog-ebab8-1128 r1 + r3):分段 + 色條圖示字、每條收合、🟠 不預勾、🔴 不混批、另走 clean_apply_red
   {
-    const fp = [], b3 = { S: { version: { os: 'macos' } }, hasAct: (t) => t !== 'clean_log', render: () => 0, errText: (e) => String(e), FP_SEE: 'see', esc: box.esc,
+    const fp = [], b3 = { S: { version: { os: 'macos' } }, hasAct: (t) => t !== 'clean_log' && t !== 'clean_scan_progress', render: () => 0, errText: (e) => String(e), FP_SEE: 'see', esc: box.esc,
       act: async (t, b) => (t === 'clean_scan' ? { rows: [{ id: 'a', path: '~/.npm/_cacache', bytes: 20 * MB, why: 'download_cache', level: 1, name: 'npm 下載快取', after: '下次安裝重新下載' }, { id: 'b', path: '~/wt/t/', bytes: 4 * GB, why: 'merged', level: 2, if_deleted: 'next_build_slower' }, { id: 'c', path: '~/wt/p06i', bytes: 2 * GB, level: 3, name: '紅收據樹' }, { id: 'd', path: '~/OrbStack', bytes: 131 * GB, level: 4, name: 'OrbStack <img src=x onerror=1>', after: '裡面的系統與資料全部消失', advice: '先在 OrbStack 匯出要留的機器' }, { id: 'e', path: '/x', bytes: 1, level: 9, name: '<img src=x onerror=1>' }], trash: { items: 0, bytes: 0 } } : (fp.push([t, b]), {})),
       fingerAct: async (t, b) => { fp.push([t, b]); return { moved: [], moved_bytes: 0 }; } };
     vm.createContext(b3); vm.runInContext(ws.slice(sA, eA) + '\nthis.oo = optOpen; this.oh = optHtml; this.oa = optApply; this.rv = clReveal; this.rg = clRedGo;', b3);
@@ -2924,7 +2924,7 @@ lateChecks.push((async () => {
       b3.fingerAct = async () => { throw { body: { reason: 'too_many_red' } }; }; b3.S.opt.red = { busy: false, err: '', msg: '' };
       await b3.rg(); ok(b3.S.opt.red && b3.S.opt.red.err === '紅色刪除一次最多 5 項，請分批送', 'reason: cl_red_err_words');
     }));
-    const b4 = { S: {}, hasAct: () => true, render: () => 0, errText: (e) => String(e), esc: (x) => String(x), act: async () => ({ rows: [{ id: 'a', path: '/a', bytes: 5 }, { id: 'b', path: '/b', bytes: 5 }] }) };
+    const b4 = { S: {}, hasAct: (t) => t !== 'clean_scan_progress', render: () => 0, errText: (e) => String(e), esc: (x) => String(x), act: async () => ({ rows: [{ id: 'a', path: '/a', bytes: 5 }, { id: 'b', path: '/b', bytes: 5 }] }) };
     vm.createContext(b4); vm.runInContext(ws.slice(sA, eA) + '\nthis.oo = optOpen;', b4);
     lateChecks.push(b4.oo('clean', 'disk').then(() => ok(b4.S.opt.picks.a && b4.S.opt.picks.b && b4.S.opt.items.every((it) => it.level === 1), 'reason: cl_old_aibd_picks')));
   }
@@ -3848,32 +3848,49 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
         ok(c1.includes('aria-expanded="true">略過 4 項 · 收起') && c1.includes('<li><span class="clskp">/v/copilot/1.0.2</span><span class="clskr">正在用的版本</span></li>') && c1.includes('<span class="clskr">太大，來不及量</span>') && c1.includes('<span class="clskr">其他原因</span>') && c1.includes('<span class="clskr">剛用過</span>') && !/current|too_big_not_measured|zz_new_code/.test(c1) && c1.includes('Windows 目前僅量測 npm 快取路徑'), 'reason: cl_skip_open_words ' + c1.slice(-600));
         dBox.S.opt = Object.assign({}, base, { loading: true, prog: { done: 3, total: 12, now: '開發用的快取', dirs: { seen: 8000, max: 20000, left: 61 } } }); const c2 = dBox.optHtml();
         dBox.S.opt = Object.assign({}, base, { loading: true }); const c3 = dBox.optHtml();
+        dBox.S.opt = Object.assign({}, base, { loading: true, prog: { done: 0, total: 0, now: '準備中', dirs: null } }); const c4 = dBox.optHtml();
+        ok(c4.includes('<div class="clprog" role="status"><div class="hv">準備中</div></div>') && !c4.includes('<progress'), 'reason: cl_prog_start_no_bar ' + c4.slice(-200));
         ok(c2.includes('<progress max="12" value="3"></progress><div class="hv">正在掃:開發用的快取(第 3 / 共 12 項)</div><div class="hv">已看 8000 / 20000 個資料夾,最多再 61 秒</div>') && !c3.includes('<progress') && c3.includes('掃描可處理項目中…'), 'reason: cl_scan_progress_frame');
       }
       { // clProg / clProgOf:照 6770f IFACE r1(dc0a8b8328 Progress::json 的平形狀);夾具三份 = scanning(build 段)/ done / idle
-        const FX = {
-          scanning: { state: 'scanning', scan_no: 3, started_at: 1764330000, stage: 'build', steps_done: 7, steps_total: 21, now: 'npm-cache', build_dirs: 25000, build_dirs_max: 20000, deadline_s: 61, stage_ms: { start: 820, purge: 40, rules: 5300 } },
-          done: { state: 'done', scan_no: 3, started_at: 1764330000, stage: 'done', steps_done: 21, steps_total: 21, now: 'red', build_dirs: 20000, build_dirs_max: 20000, deadline_s: 0, stage_ms: { start: 820, build: 90000 } },
-          idle: { state: 'idle', scan_no: 0, started_at: 0, stage: 'start', steps_done: 0, steps_total: 0, now: '', build_dirs: 0, build_dirs_max: 20000, deadline_s: 0, stage_ms: {} },
-        };
+        // 夾具正本 = 6770f crates/aibd/src/disk_clean_progress.fixtures.json(aibd 測試核欄位);這棵樹還沒有那檔時用同一份內嵌副本,有檔就逐字比
+        const FX_IN = {"idle":{"state":"idle","scan_no":0,"started_at":0,"stage":"","steps_done":0,"steps_total":0,"now":"","now_kind":"","build_dirs":0,"build_dirs_max":20000,"deadline_s":0,"stage_ms":{}},"scanning":{"state":"scanning","scan_no":3,"started_at":1795866000,"stage":"build","steps_done":24,"steps_total":32,"now":"aib-preview-log","now_kind":"log","build_dirs":11873,"build_dirs_max":20000,"deadline_s":71,"stage_ms":{"start":412,"purge":9,"rules":6380}},"done":{"state":"done","scan_no":3,"started_at":1795866000,"stage":"done","steps_done":32,"steps_total":32,"now":"red","now_kind":"red","build_dirs":20000,"build_dirs_max":20000,"deadline_s":0,"stage_ms":{"start":412,"purge":9,"rules":6911,"build":41020,"big":2210,"red":3}}};
+        const fxPath = path.join(root, 'crates/aibd/src/disk_clean_progress.fixtures.json'), FX = fs.existsSync(fxPath) ? JSON.parse(fs.readFileSync(fxPath, 'utf8')) : FX_IN;
+        ok(JSON.stringify(FX) === JSON.stringify(FX_IN), 'reason: cl_prog_fixture_copy_drift');
         const pa = ws.indexOf('  const CL_STAGE = '), pb = ws.indexOf('  async function optOpen(kind, src) {');
-        const pBox = { S: {}, CLEAN_WHY: { download_cache: '下載快取' }, has: true, calls: [], render: () => 0, setTimeout: (f) => f(), R: [] };
+        const pBox = { S: {}, CLEAN_WHY: { download_cache: '下載快取', log: '紀錄檔' }, has: true, calls: [], render: () => 0, setTimeout: (f) => f(), R: [] };
         pBox.hasAct = (n) => n === 'clean_scan_progress' && pBox.has;
         pBox.act = async (t) => { pBox.calls.push(t); const x = pBox.R.shift(); if (pBox.calls.length > 6) pBox.O.loading = false; /* 變種不停問也會結束 */ return x; };
         vm.createContext(pBox); vm.runInContext(ws.slice(pa, pb) + '\nthis.Of = clProgOf; this.P = clProg; this.Wt = clWaitOther;', pBox);
-        const g1 = JSON.stringify(pBox.Of(FX.scanning)), g2 = pBox.Of(FX.done), g3 = pBox.Of(FX.idle), g4 = pBox.Of(Object.assign({}, FX.scanning, { stage: 'rules', now_kind: 'download_cache', steps_done: 99 }));
-        ok(g1 === '{"done":7,"total":21,"now":"開發用的快取","dirs":{"seen":20000,"max":20000,"left":61}}' && g2 === null && g3 === null && g4.now === '下載快取' && g4.done === 21 && g4.dirs === null && !/npm-cache/.test(g1), 'reason: cl_prog_of ' + g1 + ' ' + JSON.stringify(g4));
+        const g1 = JSON.stringify(pBox.Of(FX.scanning, 2)), g2 = pBox.Of(FX.done, 2), g3 = pBox.Of(FX.idle, null), g5 = pBox.Of(FX.scanning, 3), g6 = JSON.stringify(pBox.Of(FX.scanning, null));
+        const g4 = pBox.Of(Object.assign({}, FX.scanning, { stage: 'rules', now_kind: 'zz_new', steps_done: 99 }), 2), g7 = pBox.Of(Object.assign({}, FX.scanning, { stage: 'start', steps_total: 0, steps_done: 0, now_kind: '' }), 2);
+        const g8 = pBox.Of(Object.assign({}, FX.scanning, { now_kind: 'red', stage: 'red' }), 2), g9 = pBox.Of(Object.assign({}, FX.scanning, { now_kind: '', stage: 'big' }), 2);
+        ok(g1 === '{"done":24,"total":32,"now":"紀錄檔","dirs":{"seen":11873,"max":20000,"left":71}}' && g6 === g1 && g2 === null && g3 === null && g5 === null && g4.now === '其他' && g4.done === 32 && g4.dirs === null && !/aib-preview-log/.test(g1), 'reason: cl_prog_of ' + g1 + ' ' + JSON.stringify(g4));
+        ok(JSON.stringify(g7) === '{"done":0,"total":0,"now":"準備中","dirs":null}' && g8.now === '個人資料' && g9.now === '量大項目', 'reason: cl_prog_start_red_stage ' + JSON.stringify([g7, g8.now, g9.now]));
+        const g10 = pBox.Of(Object.assign({}, FX.scanning, { build_dirs: 25000 }), 2);
+        ok(g10.dirs.seen === 20000 && g10.dirs.max === 20000, 'reason: cl_prog_dirs_capped ' + JSON.stringify(g10.dirs));
         const O = { loading: true }; pBox.O = O; pBox.S.opt = O; const snaps = []; pBox.render = () => snaps.push(O.prog ? O.prog.done + '/' + O.prog.total : 'null');
-        pBox.R = [FX.scanning, FX.done, null];
+        O.n0 = 2; pBox.R = [FX.scanning, FX.done, null];
         lateChecks.push((async () => {
           const pr = pBox.P(O);
           await pr; // 夾具用完後 act 回空;問到第 7 次 stub 把 loading 關掉,迴圈結束
-          ok(snaps[0] === '7/21' && snaps[1] === 'null' && pBox.calls.every((t) => t === 'clean_scan_progress') && pBox.calls.length >= 2, 'reason: cl_prog_poll ' + snaps.join('|') + ' ' + pBox.calls.length);
+          ok(snaps[0] === '24/32' && snaps[1] === 'null' && pBox.calls.every((t) => t === 'clean_scan_progress') && pBox.calls.length >= 2, 'reason: cl_prog_poll ' + snaps.join('|') + ' ' + pBox.calls.length);
           pBox.has = false; pBox.calls.length = 0; O.loading = true; await pBox.P(O); ok(pBox.calls.length === 0, 'reason: cl_prog_no_act_no_call');
           pBox.has = true; pBox.calls.length = 0; pBox.R = [FX.scanning, FX.scanning, FX.done]; const w1 = await pBox.Wt(O);
           ok(w1 === true && pBox.calls.length === 3, 'reason: cl_wait_other_scan ' + pBox.calls.length);
         })());
-        ok(ws.includes("const clS = x.closest('[data-clskip]'); if (clS && S.opt) { S.opt.skipOpen = !S.opt.skipOpen; return render(); }") && ws.includes("    render();\n    if (kind === 'clean') clProg(O);") && ws.includes("const r = await scan().catch(async (e) => { if (busy(e) && (await clWaitOther(O)) && S.opt === O) return scan(); throw e; });") && ws.includes("=== 'scan_running';") && ws.includes("return `${esc(String((x && x.path) || ''))}（${esc(clSkipWhy(rs))}）`; }"), 'reason: cl_skip_prog_wired');
+        { // optOpen:有進度 act ⇒ 先讀 scan_no 當 n0、再送 clean_scan;409 scan_running ⇒ 等那份不是 scanning、重讀 n0、再送一次
+          const sA = ws.indexOf('  const PLG_RUNS ='), eA = ws.indexOf('  const MKT_ERR =');
+          const calls = [], seq = { clean_scan_progress: [{ state: 'done', scan_no: 5 }, { state: 'scanning', scan_no: 6 }, { state: 'done', scan_no: 6 }, { state: 'done', scan_no: 6 }] };
+          let busy = 1;
+          const ob = { S: {}, hasAct: () => true, render: () => 0, errText: (e) => String(e), esc: (x) => String(x), setTimeout: (f) => f(),
+            act: async (t) => { calls.push(t); if (t === 'clean_scan') { if (busy-- > 0) { const e = new Error('409'); e.status = 409; e.body = { reason: 'scan_running' }; throw e; } return { rows: [] }; } const q = seq[t] || []; return q.length ? q.shift() : { state: 'done', scan_no: 6 }; } };
+          vm.createContext(ob); vm.runInContext(ws.slice(sA, eA) + '\nthis.oo = optOpen;', ob);
+          lateChecks.push((async () => { await ob.oo('clean', 'disk');
+            const iScan = calls.indexOf('clean_scan'), iScan2 = calls.lastIndexOf('clean_scan');
+            ok(calls[0] === 'clean_scan_progress' && iScan > 0 && iScan2 > iScan && calls.slice(iScan + 1, iScan2).includes('clean_scan_progress') && ob.S.opt && ob.S.opt.n0 === 6 && !ob.S.opt.err, 'reason: cl_open_reads_n0_then_waits ' + calls.join(',') + ' n0=' + (ob.S.opt && ob.S.opt.n0)); })());
+        }
+        ok(ws.includes("const clS = x.closest('[data-clskip]'); if (clS && S.opt) { S.opt.skipOpen = !S.opt.skipOpen; return render(); }") && ws.includes("      if (kind === 'clean') { O.n0 = await clN0(); clProg(O); }") && ws.includes("const r = await scan().catch(async (e) => { if (busy(e) && (await clWaitOther(O)) && S.opt === O) { O.n0 = await clN0(); return scan(); } throw e; });") && ws.includes("=== 'scan_running';") && ws.includes("return `${esc(String((x && x.path) || ''))}（${esc(clSkipWhy(rs))}）`; }"), 'reason: cl_skip_prog_wired');
       }
     }
   }

@@ -2348,14 +2348,16 @@
   const optSize = (b) => { const n = Number(b) || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
   const optErr = (e) => { const rs = e && ((e.body && e.body.reason) || e.reason || e.code); return OPT_ERR[rs] || errText(e); };
   // ebab8 19:38 Andy:掃描太久沒回饋 ⇒ 掃描中每 500 ms 讀唯讀 act clean_scan_progress(6770f IFACE-diskclean-progress r1,aibd dc0a8b8328);
-  // 回應是平的:{state idle|scanning|done, scan_no, stage, steps_done, steps_total, now, now_kind?, build_dirs, build_dirs_max, deadline_s, stage_ms}
-  // 這版沒有這個 act ⇒ 不問、照舊只寫「掃描中」;不是 scanning 或沒 steps_total ⇒ 不畫進度條(不假裝有進度)
-  const CL_STAGE = { start: '準備中(看哪些程式在跑)', purge: '清掉垃圾桶裡到期的', rules: '各類快取與舊版本', build: '開發用的快取', big: '大項目(影片、虛擬機…)', red: '個人資料', done: '收尾' };
+  // IFACE r2 定案(6770f 86bc812ca9,夾具 crates/aibd/src/disk_clean_progress.fixtures.json):回應是平的 {state idle|scanning|done, scan_no, stage, steps_done, steps_total, now, now_kind, build_dirs, build_dirs_max, deadline_s, stage_ms}
+  // 這版沒有這個 act ⇒ 不問、照舊只寫「掃描中」;只畫「這次」(送 clean_scan 前讀到 scan_no = n0 ⇒ 只認 n0 + 1);start 段 steps_total 還是 0 ⇒ 只寫準備中、不畫條
+  const CL_STAGE = { start: '準備中', purge: '清舊垃圾桶', rules: '掃快取與舊版', build: '找編譯暫存', big: '量大項目', red: '找個人資料', done: '完成' };
+  const clKind = (k) => (k === 'red' ? '個人資料' : CLEAN_WHY[k] || '其他'); // now_kind 封閉碼 = 掃描列 why + 大項目 what + red;不認得寫其他、不印碼
   const CL_PROG = 'clean_scan_progress';
-  function clProgOf(p) {
+  function clProgOf(p, n0) {
     const tot = p ? Math.floor(Number(p.steps_total)) : 0;
-    if (!p || p.state !== 'scanning' || !(tot > 0 && tot < 1e6)) return null;
-    const now = (p.now_kind && CLEAN_WHY[p.now_kind]) || CL_STAGE[p.stage] || ''; // now 是規則 id(不翻、不印);now_kind 有給就用掃描列 why 那套字(IFACE r2)
+    if (!p || p.state !== 'scanning' || !(tot >= 0 && tot < 1e6)) return null;
+    if (typeof n0 === 'number' && Number(p.scan_no) !== n0 + 1) return null; // 不是這次按的那份(別頁的)⇒ 不畫
+    const now = p.now_kind ? clKind(p.now_kind) : CL_STAGE[p.stage] || ''; // now 是規則 id(不翻、不印)
     const n = (x) => Math.max(0, Math.floor(Number(x) || 0));
     const dirs = p.stage === 'build' && n(p.build_dirs_max) > 0 ? { seen: Math.min(n(p.build_dirs), n(p.build_dirs_max)), max: n(p.build_dirs_max), left: n(p.deadline_s) } : null;
     return { done: Math.min(n(p.steps_done), tot), total: tot, now, dirs };
@@ -2365,11 +2367,13 @@
       while (S.opt === O && O.loading && hasAct(CL_PROG) === true && typeof setTimeout === 'function') {
         const p = await act(CL_PROG, {}).catch(() => null);
         if (S.opt !== O || !O.loading) return;
-        O.prog = clProgOf(p); render();
+        O.prog = clProgOf(p, O.n0); render();
         await new Promise((ok) => setTimeout(ok, 500));
       }
     } catch { /* 進度只是提示:讀壞了就不畫,掃描照跑 */ }
   }
+  // 送 clean_scan 前讀一次 scan_no(沒有這個 act / 讀不到 ⇒ null,不靠編號擋)
+  const clN0 = async () => { if (hasAct(CL_PROG) !== true) return null; const p = await act(CL_PROG, {}).catch(() => null); const n = p ? Number(p.scan_no) : NaN; return Number.isFinite(n) && n >= 0 ? n : null; };
   // 另一份掃描在跑(409 scan_running)⇒ 照畫進度、等它不是 scanning 再自己送一次(最多等 3 分)
   async function clWaitOther(O) {
     for (let i = 0; i < 360 && S.opt === O && hasAct(CL_PROG) === true && typeof setTimeout === 'function'; i++) {
@@ -2382,11 +2386,11 @@
   async function optOpen(kind, src) {
     const O = (S.opt = { kind, src, loading: true, items: [], skipped: [], trash: null, winUnmeasured: false, picks: {}, restore: '', err: '', msg: '', busy: false });
     render();
-    if (kind === 'clean') clProg(O);
     try {
+      if (kind === 'clean') { O.n0 = await clN0(); clProg(O); }
       const scan = () => act(kind === 'perf' ? 'perf_plan' : 'clean_scan', {});
       const busy = (e) => kind === 'clean' && ((e && e.body && e.body.reason) || (e && e.code)) === 'scan_running';
-      const r = await scan().catch(async (e) => { if (busy(e) && (await clWaitOther(O)) && S.opt === O) return scan(); throw e; });
+      const r = await scan().catch(async (e) => { if (busy(e) && (await clWaitOther(O)) && S.opt === O) { O.n0 = await clN0(); return scan(); } throw e; });
       if (S.opt !== O) return;
       let items = [];
       if (kind === 'perf') {
@@ -2617,7 +2621,7 @@
       if (lg) return h + clLogHtml(O) + '</div>';
     }
     if (O.kind === 'clean' && O.red) return h + clRedHtml(O) + '</div>';
-    if (O.loading) return h + (O.prog ? `<div class="clprog" role="status"><progress max="${O.prog.total}" value="${O.prog.done}"></progress><div class="hv">${O.prog.now ? '正在掃:' + esc(O.prog.now) : '掃描中'}(第 ${O.prog.done} / 共 ${O.prog.total} 項)</div>${O.prog.dirs ? `<div class="hv">已看 ${O.prog.dirs.seen} / ${O.prog.dirs.max} 個資料夾,最多再 ${O.prog.dirs.left} 秒</div>` : ''}</div>` : '<div class="hv">掃描可處理項目中…</div>') + '</div>';
+    if (O.loading) return h + (O.prog ? `<div class="clprog" role="status">${O.prog.total ? `<progress max="${O.prog.total}" value="${O.prog.done}"></progress>` : ''}<div class="hv">${O.prog.total ? `${O.prog.now ? '正在掃:' + esc(O.prog.now) : '掃描中'}(第 ${O.prog.done} / 共 ${O.prog.total} 項)` : esc(O.prog.now || '掃描中')}</div>${O.prog.dirs ? `<div class="hv">已看 ${O.prog.dirs.seen} / ${O.prog.dirs.max} 個資料夾,最多再 ${O.prog.dirs.left} 秒</div>` : ''}</div>` : '<div class="hv">掃描可處理項目中…</div>') + '</div>';
     if (O.err) h += `<div class="thm bad">${esc(O.err)}</div>`;
     const items = Array.isArray(O.items) ? O.items : [];
     const picked = items.filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done && it.level !== 4);

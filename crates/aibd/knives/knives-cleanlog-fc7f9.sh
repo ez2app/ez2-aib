@@ -219,26 +219,40 @@ k '(r ? CLEAN_SKIP[r] || '\''其他原因'\'' :' '(r ? CLEAN_SKIP[r] || r :'
 k 'if (O.winUnmeasured && /^win/.test(clOs())) h +=' 'if (O.winUnmeasured) h +='
 # CSK7 路徑又擠成一行
 k '<li><span class="clskp">' '<span class="clskp">'
-# CSK8 掃描中不畫進度條
+# CSK8 掃描中不畫進度
 k 'if (O.loading) return h + (O.prog ?' 'if (O.loading) return h + (false ?'
 # CSK9 已掃數超過總數
 k 'return { done: Math.min(n(p.steps_done), tot), total: tot, now, dirs };' 'return { done: n(p.steps_done), total: tot, now, dirs };'
-# CSK10 掃完了還畫進度條
-k 'if (!p || p.state !== '\''scanning'\'' || !(tot > 0 && tot < 1e6)) return null;' 'if (!p || !(tot > 0 && tot < 1e6)) return null;'
+# CSK10 掃完了還畫進度
+k 'if (!p || p.state !== '\''scanning'\'' || !(tot >= 0 && tot < 1e6)) return null;' 'if (!p || !(tot >= 0 && tot < 1e6)) return null;'
 # CSK11 這版沒有進度 act 也一直問
 k 'while (S.opt === O && O.loading && hasAct(CL_PROG) === true && typeof setTimeout' 'while (S.opt === O && O.loading && typeof setTimeout'
 # CSK12 開清理視窗沒問進度
-k '    if (kind === '\''clean'\'') clProg(O);' '    if (false) clProg(O);'
+k 'if (kind === '\''clean'\'') { O.n0 = await clN0(); clProg(O); }' 'if (kind === '\''clean'\'') { O.n0 = await clN0(); }'
 # CSK14 現在掃哪又印規則 id
-k 'const now = (p.now_kind && CLEAN_WHY[p.now_kind]) || CL_STAGE[p.stage] || '\'''\'';' 'const now = p.now || '\'''\'';'
+k 'const now = p.now_kind ? clKind(p.now_kind) : CL_STAGE[p.stage] || '\'''\'';' 'const now = p.now || '\'''\'';'
 # CSK15 開發快取段不寫看了幾個資料夾
 k 'const dirs = p.stage === '\''build'\'' && n(p.build_dirs_max) > 0 ?' 'const dirs = false ?'
 # CSK16 另一份在掃時不等就報錯
-k 'if (busy(e) && (await clWaitOther(O)) && S.opt === O) return scan();' 'if (false) return scan();'
+k 'if (busy(e) && (await clWaitOther(O)) && S.opt === O) { O.n0 = await clN0(); return scan(); }' 'if (false) { O.n0 = await clN0(); return scan(); }'
 # CSK17 等另一份時 done 了還在等
 k 'if (!p || p.state !== '\''scanning'\'') return true;' 'if (!p) return true;'
 # CSK18 已看資料夾數超過上限
 k 'seen: Math.min(n(p.build_dirs), n(p.build_dirs_max))' 'seen: n(p.build_dirs)'
+# CSK19 別頁的掃描也畫成這次的
+k 'if (typeof n0 === '\''number'\'' && Number(p.scan_no) !== n0 + 1) return null;' 'if (false) return null;'
+# CSK21 紅級又寫其他
+k '(k === '\''red'\'' ? '\''個人資料'\'' : CLEAN_WHY[k] || '\''其他'\'')' '(CLEAN_WHY[k] || '\''其他'\'')'
+# CSK22 送掃描前沒讀編號
+k '{ O.n0 = await clN0(); clProg(O); }' '{ clProg(O); }'
+# CSK23 等完另一份沒重讀編號
+k '{ O.n0 = await clN0(); return scan(); }' '{ return scan(); }'
+# CSK24 準備中(步數 0)也畫空進度條
+k '${O.prog.total ? `<progress max=' '${true ? `<progress max='
+# CSK25 不認得的分類碼印出來
+k 'CLEAN_WHY[k] || '\''其他'\''); // now_kind' 'CLEAN_WHY[k] || k); // now_kind'
+# CSK26 準備中又寫成正在掃
+k ': esc(O.prog.now || '\''掃描中'\'')}</div>' ': '\''正在掃:'\'' + esc(O.prog.now)}</div>'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
