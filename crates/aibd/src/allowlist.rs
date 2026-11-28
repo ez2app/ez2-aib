@@ -808,14 +808,13 @@ impl NodePlaces {
             return p;
         }
         if cfg!(windows) {
-            let nodejs = PathBuf::from(r"C:\Program Files\nodejs");
-            let npm = std::env::var_os("APPDATA")
-                .map(PathBuf::from)
-                .filter(|a| a.is_absolute())
-                .map(|a| a.join("npm"));
+            // asked of the OS, never read from the environment (3e53b REVIEW-copilotnode N2)
+            let nodejs =
+                aib_sys::winshortcut::program_folder("ProgramFiles").map(|p| p.join("nodejs"));
+            let npm = aib_sys::winshortcut::program_folder("APPDATA").map(|a| a.join("npm"));
             NodePlaces {
-                candidates: vec![nodejs.join("node.exe")],
-                node: vec![nodejs],
+                candidates: nodejs.iter().map(|n| n.join("node.exe")).collect(),
+                node: nodejs.into_iter().collect(),
                 npm: npm.into_iter().collect(),
             }
         } else if cfg!(target_os = "macos") {
