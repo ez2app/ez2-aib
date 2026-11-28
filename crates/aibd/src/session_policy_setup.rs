@@ -1430,7 +1430,7 @@ mod tests {
             npm: vec![],
             bin: vec![],
         };
-        let l = look_copilot("copilot", &[d.clone()], false, &places);
+        let l = look_copilot("copilot", std::slice::from_ref(&d), false, &places);
         assert_eq!(
             l.kind,
             LookKind::Native,
@@ -1476,7 +1476,7 @@ mod tests {
             .join(&package)
             .join("copilot");
         put(&nested, b"\xcf\xfa\xed\xfe\0\0\0\0");
-        let l = look_npm_native("copilot", &[bin.clone()], false, &places, at);
+        let l = look_npm_native("copilot", std::slice::from_ref(&bin), false, &places, at);
         assert_eq!(
             l.kind,
             LookKind::Native,
@@ -1490,7 +1490,7 @@ mod tests {
         // Windows: under npm's folder itself, `copilot.exe`
         let exe = nested.with_file_name("copilot.exe");
         put(&exe, b"MZ\x90\0\x03\0\0\0");
-        let w = look_npm_native("copilot", &[lib.clone()], true, &places, at);
+        let w = look_npm_native("copilot", std::slice::from_ref(&lib), true, &places, at);
         assert_eq!(w.kind, LookKind::Native, "{w:?}");
         assert_eq!(w.path.as_deref(), Some(exe.as_path()));
         std::fs::remove_file(&exe).unwrap();
@@ -1500,31 +1500,43 @@ mod tests {
             bin: vec![],
         };
         std::fs::create_dir_all(r.join("elsewhere")).unwrap();
-        let e = look_npm_native("copilot", &[bin.clone()], false, &away_places, at);
+        let e = look_npm_native(
+            "copilot",
+            std::slice::from_ref(&bin),
+            false,
+            &away_places,
+            at,
+        );
         assert_eq!(
             e.kind,
             LookKind::NotFound,
             "reason: entry_outside_npm_taken {e:?}"
         );
         // another system's package is not this one's
-        let other = look_npm_native("copilot", &[bin.clone()], false, &places, ("plan9", "mips"));
+        let other = look_npm_native(
+            "copilot",
+            std::slice::from_ref(&bin),
+            false,
+            &places,
+            ("plan9", "mips"),
+        );
         assert_eq!(other.kind, LookKind::NotFound, "{other:?}");
         // beside the entry (npm hoisting it)
         std::fs::remove_file(&nested).unwrap();
         let beside = own.parent().unwrap().join(&package).join("copilot");
         put(&beside, b"\xcf\xfa\xed\xfe\0\0\0\0");
-        let b = look_npm_native("copilot", &[bin.clone()], false, &places, at);
+        let b = look_npm_native("copilot", std::slice::from_ref(&bin), false, &places, at);
         assert_eq!(b.kind, LookKind::Native, "{b:?}");
         assert_eq!(b.path.as_deref(), Some(beside.as_path()));
         // signed by another: refused, and nothing else taken instead
         put(&beside, b"\xcf\xfa\xed\xfe\0\0\0\0UNSIGNED");
-        let u = look_npm_native("copilot", &[bin.clone()], false, &places, at);
+        let u = look_npm_native("copilot", std::slice::from_ref(&bin), false, &places, at);
         assert_eq!(
             u.kind,
             LookKind::Unsigned,
             "reason: unsigned_npm_native_taken {u:?}"
         );
-        let c = look_copilot("copilot", &[bin.clone()], false, &places);
+        let c = look_copilot("copilot", std::slice::from_ref(&bin), false, &places);
         assert_eq!(
             c.kind,
             LookKind::Unsigned,
