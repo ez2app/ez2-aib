@@ -1344,26 +1344,38 @@
     const body = S.ftab === 'ext' ? extHtml() : S.ftab === 'theme' ? themeHtml() : S.ftab === 'skill' ? skillHtml() : S.ftab === 'login' ? aiLoginHtml() : hostHtml();
     return `<div class="bh"><b>${esc(uiW('func'))}</b>${lBlkCtrl('host')}</div>${fold ? '' : `${tabs}<div class="fbody">${body}</div>`}`;
   }
-  function themeCardsHtml(cards) {
+  function themeCardRow(t) {
+    if (!t || typeof t !== 'object') return '';
+    const det = S.thDet || {}, id = String(t.id || t.name || ''), card = typeof icObj === 'function' ? icObj(t.card) : null, ref = card ? icRefused(card) : '';
+    const dot = ref ? 'hr' : t.on ? 'hg' : '', st = ref ? '❌ 不能啟用' : t.on ? '✅ 開著' : '已關閉';
+    const ico = typeof icIcon === 'function' ? icIcon(card, 'theme', id) : '';
+    const head = card ? icHead(card, id, t.desc || '') : `${esc(id)}<i class="aw">${esc(t.desc || '')}</i>`;
+    const detBtn = card ? `<button type="button" class="k sm2" data-thdet="${esc(id)}">${det[id] ? '詳情 ▴' : '詳情 ▾'}</button>` : '';
+    const detHtml = card && det[id] ? `<div class="plgdet">${icHtml(card)}</div>` : '';
+    return `<div class="thr"><span class="hd ${dot}"></span>${ico}<span class="hn">${head}</span><span class="hv">${esc(st)}</span>${detBtn}${ref ? `<div class="thm bad">${esc(ref)}</div>` : ''}${detHtml}</div>`;
+  }
+  function themeCardsHtml(cards, grid) {
     if (!Array.isArray(cards) || !cards.length) return '';
-    const det = S.thDet || {};
-    return cards.map((t) => {
-      if (!t || typeof t !== 'object') return '';
-      const id = String(t.id || t.name || ''), card = typeof icObj === 'function' ? icObj(t.card) : null, ref = card ? icRefused(card) : '';
-      const dot = ref ? 'hr' : t.on ? 'hg' : '', st = ref ? '❌ 不能啟用' : t.on ? '✅ 開著' : '已關閉';
-      const head = card ? icHead(card, id, t.desc || '') : `${esc(id)}<i class="aw">${esc(t.desc || '')}</i>`;
-      const detBtn = card ? `<button type="button" class="k sm2" data-thdet="${esc(id)}">${det[id] ? '詳情 ▴' : '詳情 ▾'}</button>` : '';
-      const detHtml = card && det[id] ? `<div class="plgdet">${icHtml(card)}</div>` : '';
-      return `<div class="thr"><span class="hd ${dot}"></span><span class="hn">${head}</span><span class="hv">${esc(st)}</span>${detBtn}${ref ? `<div class="thm bad">${esc(ref)}</div>` : ''}${detHtml}</div>`;
+    if (!grid) return cards.map(themeCardRow).join('');
+    const cells = cards.filter((t) => t && typeof t === 'object').map((t) => {
+      const id = String(t.id || t.name || ''), card = typeof icObj === 'function' ? icObj(t.card) : null;
+      const ttl = card && typeof icPick === 'function' ? (icPick(card, 'title').text || id) : id;
+      const sm = card && typeof icPick === 'function' ? (icPick(card, 'summary').text || String(t.desc || '')) : String(t.desc || '');
+      const ico = typeof icIcon === 'function' ? icIcon(card, 'theme', id, true) : '';
+      return `<div class="iccell${S.thPick === id ? ' on' : ''}"><button type="button" class="icopen" data-thcard="${esc(id)}" aria-expanded="${S.thPick === id}">${ico}<b class="ict1">${esc(ttl)}</b><span class="ics1">${esc(sm)}</span></button></div>`;
     }).join('');
+    const sel = cards.find((t) => t && String(t.id || t.name || '') === S.thPick);
+    return `<div class="icgrid">${cells}</div>${sel ? `<div class="icdet">${themeCardRow(sel)}</div>` : ''}`;
   }
   function themeHtml() {
-    const cur = S.theme || 'gold', sub = S.thTab || 'on';
+    const cur = S.theme || 'gold', sub = S.thTab || 'on', grid = typeof ivGet === 'function' && ivGet('theme') === 'grid';
     const tabs = subTabsHtml('thTab', sub);
-    if (sub === 'dl') return tabs + '<div class="hrow api"><span class="hd"></span><span class="hn">賽博霓虹<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div><div class="hrow api"><span class="hd"></span><span class="hn">極簡純白<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div>';
+    const bar = `<div class="thh"><b>佈景</b>${typeof ivHtml === 'function' ? ivHtml('theme') : ''}</div>`;
+    if (sub === 'dl') return tabs + bar + '<div class="hrow api"><span class="hd"></span><span class="hn">賽博霓虹<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div><div class="hrow api"><span class="hd"></span><span class="hn">極簡純白<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div>';
     const list = sub === 'on' ? THEMES : [];
-    const extra = sub === 'on' ? themeCardsHtml(S.themeCards) : '';
-    return tabs + (list.length ? `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>` : '<div class="apin">目前沒有未啟用的佈景（內建 4 款皆可於「已啟用」直接切換）</div>') + extra + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
+    const built = list.length ? (grid ? `<div class="icgrid">${list.map(([k, n]) => `<div class="iccell${cur === k ? ' on' : ''}"><button type="button" class="icopen" data-theme="${k}" aria-pressed="${cur === k}">${typeof icIcon === 'function' ? icIcon({ icon: 'brush' }, 'theme', n, true) : `<i class="thdot ${k}"></i>`}<b class="ict1">${esc(n)}</b><span class="ics1">${cur === k ? '使用中' : '內建佈景'}</span></button></div>`).join('')}</div>` : `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>`) : '<div class="apin">目前沒有未啟用的佈景（內建 4 款皆可於「已啟用」直接切換）</div>';
+    const extra = sub === 'on' ? themeCardsHtml(S.themeCards, grid) : '';
+    return tabs + bar + built + extra + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
   }
   // Andy 11-27 22:0x:Skill 要「新增」,每個技能能 編輯 / 啟用 / 關閉 / 刪除(DESIGN-skill-manage-ebab8-1127 r1 + 3e53b PRE-READ)
   // 名字 / 說明 / 全文是別人寫得到的字(同帳號程式、git pull 進來的改動)⇒ 一律 esc / textContent / .value,不當 HTML、不轉 Markdown
@@ -1804,7 +1816,7 @@
     const save = changed ? `<div class="arord"><button type="button" class="k g" data-arordsave="${esc(pv)}"${busy}>存順序(要本人驗證)</button><button type="button" class="k" data-arordundo="${esc(pv)}"${busy}>還原</button></div>` : '';
     const msg = A.msg[pv] ? `<div class="apin skmsg">${esc(A.msg[pv])}</div>` : '';
     const add = arHas('acct_add') && (!P || P.supported !== false) ? `<button type="button" class="k g" data-aradd="${esc(pv)}"${busy}>+ 加帳號</button>` : '';
-    const info = A.info === pv ? `<div class="arinfo">第 1 組到上限,新開的席改用下一組(已開的席不換)。${canMove ? '拖曳左邊 ⋮⋮ 或 ⋯ 裡的往前 / 往後改順序,改完按「存順序」。' : ''}每組可以選重綁時用哪個瀏覽器開。請確認 ${esc(nm)} 的服務條款是否允許多帳號;AIB 不替你判斷。</div>` : '';
+    const info = A.info === pv ? `<div class="arinfo">第 1 組到上限,新開的席改用下一組(已開的席不換)。${canMove ? '拖曳左邊把手或 ⋯ 裡的往前 / 往後改順序,改完按「存順序」。' : ''}每組可以選重綁時用哪個瀏覽器開。請確認 ${esc(nm)} 的服務條款是否允許多帳號;AIB 不替你判斷。</div>` : '';
     return `<div class="arbox"><div class="arh"><b>帳號接力</b><button type="button" class="arib" data-arinfo="${esc(pv)}" aria-label="帳號接力說明" aria-expanded="${A.info === pv ? 'true' : 'false'}">ⓘ</button><span class="arsp"></span>${add}</div>${info}${full}${rows}${save}${lr}${msg}</div>`;
   }
   function arDlg(pv) {
@@ -2186,11 +2198,13 @@
     h += `<div class="optfoot"><button type="button" class="k sm2" data-optclose="1">取消</button>${trashBtn}<button type="button" class="k g sm2" data-optapply="1" ${O.busy || !picked.length ? 'disabled' : ''}>${O.busy ? '確認中…' : '確認'}</button></div></div>`;
     return h;
   }
+  const PLG_ICON = { 'perf-thermal': 'thermo', 'disk-clean': 'broom', 'account-relay': 'key' };
   function pluginsHtml(mode) {
     if (hasAct('plugin_list') !== true) return '';
     const T = S.plg;
     if (!T || (!T.r && !T.err)) { if (!T || !T.loading) setTimeout(plgLoad, 0); return '<div class="thh"><b>外掛</b><span class="hv">讀取中…</span></div>'; }
-    const head = '<div class="thh"><b>外掛</b><button type="button" class="k" data-plgreload="1" title="重讀外掛區">重讀</button></div>';
+    const iv = typeof ivHtml === 'function' ? ivHtml('ext') : '';
+    const head = `<div class="thh"><b>外掛</b>${iv}<button type="button" class="k" data-plgreload="1" title="重讀外掛區">重讀</button></div>`;
     if (T.err) return head + `<div class="thr bad">${esc(T.err)}</div>`;
     if (T.r.state !== 'ok' || !Array.isArray(T.r.plugins)) return head + '<div class="thr hv">外掛區讀不到</div>';
     if (!T.r.plugins.length) return head + '<div class="thr hv">還沒有裝任何外掛</div>';
@@ -2206,8 +2220,9 @@
     }
     const canSet = hasAct('plugin_set') === true;
     const detMap = S.plgDet || (S.plgDet = {});
-    for (const p of list) {
-      if (p.problem) { h += `<div class="thr"><span class="hd hr"></span><span class="hn">${esc(String(p.folder || ''))}</span><span class="hv">${p.problem === 'name_of_builtin' ? '❌ 與內建外掛同名，已停用' : '❌ 說明檔讀不懂'}</span></div>`; continue; }
+    const iconFor = (card, nm) => (card && card.icon ? card : PLG_ICON[nm] ? Object.assign({}, card || {}, { icon: PLG_ICON[nm] }) : card);
+    const plgRow = (p) => {
+      if (p.problem) return `<div class="thr"><span class="hd hr"></span><span class="hn">${esc(String(p.folder || ''))}</span><span class="hv">${p.problem === 'name_of_builtin' ? '❌ 與內建外掛同名，已停用' : '❌ 說明檔讀不懂'}</span></div>`;
       const nm = String(p.name || ''), on = p.on === true, runs = String(p.runs || ''), okRun = runs === 'ok' || runs === 'builtin', openDet = !!detMap[nm];
       const card = typeof icObj === 'function' ? icObj(p.card) : null, ref = card ? icRefused(card) : '';
       const dot = ref ? 'hr' : okRun && on ? 'hg' : on ? 'hr' : '';
@@ -2228,10 +2243,27 @@
           detHtml = `<div class="plgdet"><div class="pdr"><span class="pdk">說明</span><span class="pdv">${esc(plgSum(p) || '—')}</span></div><div class="pdr"><span class="pdk">支援平台</span><span class="pdv">${esc(plats)}</span></div><div class="pdr"><span class="pdk">授權</span><span class="pdv">${esc(p.license ? String(p.license) : '—')}</span></div><div class="pdr"><span class="pdk">外掛說它需要</span><span class="pdv">${esc(perms)}</span></div><div class="pdr"><span class="pdk">網址</span>${hpHtml}</div><div class="pdr"><span class="pdk">更新日期</span><span class="pdv">${esc(p.updated ? String(p.updated) : '—')}</span></div></div>`;
         }
       }
+      const ico = typeof icIcon === 'function' ? icIcon(iconFor(card, nm), 'plugin', nm) : '';
       const meta = `${String(p.version || '—')} · ${dev}${p.paid ? ' · 付費' : ''}`;
-      const head = card ? icHead(card, nm, '') + badge + `<i class="aw">${esc(meta)}</i>` : `${esc(nm)}${badge}<i class="aw">${esc(meta)}</i>`;
+      const headHtml = card ? icHead(card, nm, '') + badge + `<i class="aw">${esc(meta)}</i>` : `${esc(nm)}${badge}<i class="aw">${esc(meta)}</i>`;
       const subNote = ref ? `<div class="thm bad">${esc(ref)}</div>` : card ? '' : `<div class="thm">${esc(plgSum(p))}</div>`;
-      h += `<div class="thr"><span class="hd ${dot}"></span><span class="hn">${head}</span><span class="hv">${esc(st)}</span>${detBtn}${btn}${subNote}${perfNote}${detHtml}</div>`;
+      return `<div class="thr"><span class="hd ${dot}"></span>${ico}<span class="hn">${headHtml}</span><span class="hv">${esc(st)}</span>${detBtn}${btn}${subNote}${perfNote}${detHtml}</div>`;
+    };
+    if (typeof ivGet === 'function' && ivGet('ext') === 'grid') {
+      const cells = list.map((p) => {
+        if (p.problem) { const fn = String(p.folder || ''); return `<div class="iccell"><div class="icopen">${icIcon(null, 'plugin', fn, true)}<b class="ict1">${esc(fn)}</b><span class="ics1">${p.problem === 'name_of_builtin' ? '❌ 與內建外掛同名' : '❌ 說明檔讀不懂'}</span></div></div>`; }
+        const nm = String(p.name || ''), on = p.on === true, runs = String(p.runs || ''), okRun = runs === 'ok' || runs === 'builtin';
+        const card = typeof icObj === 'function' ? icObj(p.card) : null, ref = card ? icRefused(card) : '';
+        const dot = ref ? 'hr' : okRun && on ? 'hg' : on ? 'hr' : '';
+        const ttl = card && typeof icPick === 'function' ? (icPick(card, 'title').text || nm) : nm;
+        const sm = ref || (card && typeof icPick === 'function' ? icPick(card, 'summary').text : '') || plgSum(p) || '';
+        const btn = canSet && p.on !== null ? `<button type="button" class="k ${on ? '' : 'g'}" data-plgset="${esc(nm)}" data-plgon="${on ? '0' : '1'}" ${T.busy || (!on && ref) ? 'disabled' : ''}>${on ? '關閉' : '打開'}</button>` : '';
+        return `<div class="iccell${S.plgPick === nm ? ' on' : ''}"><button type="button" class="icopen" data-plgcard="${esc(nm)}" aria-expanded="${S.plgPick === nm}">${icIcon(iconFor(card, nm), 'plugin', nm, true)}<b class="ict1">${esc(ttl)}</b><span class="ics1">${esc(sm)}</span></button>${btn ? `<span class="icsw"><span class="hd ${dot}"></span>${btn}</span>` : ''}</div>`;
+      }).join('');
+      const sel = list.find((p) => !p.problem && String(p.name || '') === S.plgPick);
+      h += `<div class="icgrid">${cells}</div>${sel ? `<div class="icdet">${plgRow(sel)}</div>` : ''}`;
+    } else {
+      for (const p of list) h += plgRow(p);
     }
     if (T.r.switches_readable === false) h += '<div class="thr bad">開關檔讀不懂:所有外掛都當成關,而且這裡改不了;請修好或刪掉那個檔</div>';
     if (Array.isArray(T.r.stray) && T.r.stray.length) h += `<div class="thr hv">開關檔裡有沒裝的名字:${esc(T.r.stray.join('、'))}</div>`;
@@ -8872,6 +8904,8 @@
     { const b = x.closest('[data-iccopy]'); if (b) { const u = b.dataset.iccopy; try { if (navigator.clipboard) navigator.clipboard.writeText(u); } catch (e) { /* 不能複製:字還在畫面上 */ } S.icCopied = u; return render(); } }
     { const b = x.closest('[data-skinfo]'); if (b) { S.skInfo = S.skInfo === b.dataset.skinfo ? '' : b.dataset.skinfo; return render(); } }
     { const b = x.closest('[data-skcard]'); if (b) { S.skInfo = S.skInfo === b.dataset.skcard ? '' : b.dataset.skcard; return render(); } }
+    { const b = x.closest('[data-plgcard]'); if (b) { const k = b.dataset.plgcard; S.plgPick = S.plgPick === k ? '' : k; if (S.plgPick) (S.plgDet || (S.plgDet = {}))[k] = true; return render(); } }
+    { const b = x.closest('[data-thcard]'); if (b) { const k = b.dataset.thcard; S.thPick = S.thPick === k ? '' : k; if (S.thPick) (S.thDet || (S.thDet = {}))[k] = true; return render(); } }
     { const b = x.closest('[data-icview]'); if (b) { const m = /^(\w+):(list|grid)$/.exec(b.dataset.icview); if (m) ivSet(m[1], m[2]); return; } }
     { const b = x.closest('[data-skver]'); if (b) { const n = b.dataset.skver; if (S.skv && S.skv.name === n) { S.skv = null; return render(); } return skvLoad(n); } }
     if (x.closest('[data-skvx]')) { S.skv = null; return render(); }

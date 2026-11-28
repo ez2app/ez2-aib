@@ -3272,7 +3272,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   {
     const sIc = ws.indexOf('  const icObj ='), eIc = ws.indexOf('\n  function ', ws.indexOf('  function icHtml('));
     const sA = ws.indexOf('  const PLG_RUNS ='), eA = ws.indexOf('  const MKT_ERR =');
-    const sTh = ws.indexOf('  function themeCardsHtml('), eTh = ws.indexOf('  // Andy 11-27 22:0x:Skill');
+    const sTh = ws.indexOf('  function themeCardRow('), eTh = ws.indexOf('  // Andy 11-27 22:0x:Skill');
     const boxP = {
       S: { plg: { r: { state: 'ok', plugins: [
         { name: 'third-ez2', version: '1.0.0', developer: 'Ez2', builtin: false, on: true, runs: 'ok', summary: 'test', platforms: ['macos'], permissions: [{ word: 'files.delete.listed', known: true }, { word: 'x.y', known: false }], homepage: 'https://example.com', updated: '2026-11-27' },
@@ -3283,7 +3283,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
       ] } }, plgDet: { 'third-ez2': true, 'card-plg': true }, theme: 'gold', thTab: 'on', thDet: { 'th-card': true },
         themeCards: [{ id: 'th-card', on: true, card: { kind: 'theme', name: 'th-card', author: { title: { 'zh-TW': '金箔佈景' }, source_url: 'https://example.com/t' } } }] },
       hasAct: () => true, esc: (x) => String(x), askLang: () => 'zh-TW', render: () => 0, act: async () => ({}), fingerAct: async () => ({}), FP_SEE: 'see',
-      subTabsHtml: () => '', uiW: () => 'tip', THEMES: [['gold', '金色']],
+      subTabsHtml: () => '', uiW: () => 'tip', THEMES: [['gold', '金色']], localStorage: { getItem: () => null, setItem: () => {} },
     };
     vm.createContext(boxP); vm.runInContext(ws.slice(sIc, eIc) + '\n' + ws.slice(sTh, eTh) + '\n' + ws.slice(sA, eA) + '\nthis.f = pluginsHtml; this.on = plgOn; this.th = themeHtml;', boxP);
     const hp = boxP.f('on'), hOff = boxP.f('off'), hTh = boxP.th();
@@ -3294,6 +3294,11 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(hOff.includes('perf-thermal<span class="tag">內建</span>') && hOff.includes('之後開的行程不再降優先級') && !hOff.includes('已還原'), 'reason: perf_off_note_or_builtin_badge');
     ok(hOff.includes('❌ 不能啟用') && hOff.includes('開頭有不准的設定 allowed-tools') && /data-plgset="bad-plg"[^>]*disabled/.test(hOff), 'reason: plg_itemcard_refused_must_disable');
     ok(hTh.includes('data-theme="gold"') && hTh.includes('<span class="ict">金箔佈景</span>') && hTh.includes('data-iccopy="https://example.com/t"'), 'reason: theme_itemcard_missing');
+    ok(hp.includes('data-icview="ext:list"') && hp.includes('data-icview="ext:grid"') && hp.includes('icon k-plugin') && hTh.includes('data-icview="theme:grid"'), 'reason: plg_s11_icon_grid_missing');
+    boxP.S.iv = { ext: 'grid', theme: 'grid' }; boxP.S.plgPick = 'card-plg'; boxP.S.thPick = 'th-card';
+    const hpG = boxP.f('on'), hThG = boxP.th();
+    ok(hpG.includes('<div class="icgrid">') && hpG.includes('data-plgcard="card-plg"') && hpG.includes('icon k-plugin big') && hpG.includes('<div class="icdet">'), 'reason: plg_grid_render_missing');
+    ok(hThG.includes('<div class="icgrid">') && hThG.includes('data-thcard="th-card"') && hThG.includes('<div class="icdet">'), 'reason: theme_grid_render_missing');
     // f163c L1 + N1-N4: 實跑 fpcOpen 與 optHtml / optErr / clean_empty 閘門
     const sF = ws.indexOf('  const FP_WHAT = {'), eF = ws.indexOf('  const FPC = {');
     const fpBox = {

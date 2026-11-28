@@ -24,3 +24,5 @@ k "const trashMsg = O.trash == null ? '沒掃到，再掃一次' : '垃圾桶是
 kc '.fpcbox{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);width:min(460px,calc(100vw - 28px));' '.fpcbox{position:fixed;top:14px;right:14px;width:min(460px,calc(100vw - 28px));'
 # PLGIC1 pluginsHtml 不接 p.card 統一資訊卡 => plg_itemcard_missing 紅
 k "const card = typeof icObj === 'function' ? icObj(p.card) : null, ref = card ? icRefused(card) : '';" "const card = null, ref = '';"
+# PLGIC2 pluginsHtml 拿掉 ivHtml('ext') 切換鈕 => plg_s11_icon_grid_missing 紅
+k "const iv = typeof ivHtml === 'function' ? ivHtml('ext') : '';" "const iv = '';"
