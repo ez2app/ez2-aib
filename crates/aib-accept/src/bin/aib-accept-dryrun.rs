@@ -15,8 +15,8 @@
 //!   runs; an act not listed (`seat_open`), a refused kind (`owner_batch`), a write route
 //!   (`POST /api/v1/pair/codes`, a session `DELETE`) and the pairing confirm answer 501
 //!   `dry_run_unsupported` before they run; no seat is made. The page's reads (ebab8 23:34: cb11's
-//!   (a)) are served: tree / previews / preview_up 200, a doc / a seat's tree, log, diff answered
-//!   as off, hosts 200 (its round runs fixed read-only commands; the ssh count is printed);
+//!   (a)) are served: tree / previews 200; preview_up of a missing node, a doc, a seat's tree, log,
+//!   diff answered as off, hosts 200 (its round runs fixed read-only commands; the ssh count is printed);
 //!   only a pair code (it mints a credential) answers 501.
 //! - **D4** while dry nothing in the preview's data folder changes (each file's bytes and time),
 //!   the switch aside.
@@ -398,7 +398,7 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
     r.check("D3 a session DELETE", want_501(&a));
     // ebab8 23:34 (cb11's (a), 49a1's tables): the page's reads are served while dry, their side
     // writes wait; only pair_code is refused
-    for path in ["/api/v1/tree", "/api/v1/previews", "/api/v1/preview_up"] {
+    for path in ["/api/v1/tree", "/api/v1/previews"] {
         let a = pv.call("GET", path, None, 30)?;
         r.check(
             &format!("D3 GET {path} served"),
@@ -409,8 +409,10 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
             },
         );
     }
-    // a doc and a seat that are not there: answered as off (4xx), not refused while dry
+    // a node, a doc and a seat that are not there: answered as off (4xx), not refused while dry
+    // (preview_up needs ?node=: without it axum's own 400 is plain text)
     for path in [
+        "/api/v1/preview_up?node=node_accept_none",
         "/api/v1/doc",
         "/api/v1/seats/seat_accept_none/tree",
         "/api/v1/seats/seat_accept_none/tree/log",
