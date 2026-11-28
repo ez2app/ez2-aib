@@ -13,7 +13,8 @@
 //! - **D2** `on` writes the switch; the preview reads it on, `until` = the parent's, two hours.
 //! - **D3** while dry, every JSON answer carries `dry_run: true`; a read act listed in RUNS_DRY
 //!   runs; an act not listed (`seat_open`), a refused kind (`owner_batch`), a write route
-//!   (`POST /api/v1/pair/codes`, a session `DELETE`) and the pairing confirm answer 501
+//!   (`POST /api/v1/pair/codes`, a session `DELETE`), the pairing confirm, a GET that writes
+//!   (tree / hosts / previews / doc: 3e53b L2) answer 501
 //!   `dry_run_unsupported` before they run; no seat is made.
 //! - **D4** while dry nothing in the preview's data folder changes (names, sizes, times), the
 //!   switch aside.
@@ -256,7 +257,10 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
     )?;
     r.check(
         "D1 page refused",
-        want(&a, 403, "preview_dryrun_terminal_only"),
+        // the guard refuses a page's write before the route (page_write_not_allowed); the
+        // route's own refusal is preview_dryrun_terminal_only (andymini 3895 run: the guard's)
+        want(&a, 403, "page_write_not_allowed")
+            .or_else(|_| want(&a, 403, "preview_dryrun_terminal_only")),
     );
     let a = ctl(&parent, &json!({"on": true, "for": "x"}))?;
     r.check("D1 extra key refused", want(&a, 400, "invalid_request"));
@@ -343,8 +347,20 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
         30,
     )?;
     r.check("D3 pairing confirm", want_501(&a));
-    let a = pv.call("DELETE", "/api/v1/sessions/ses_accept_none", None, 30)?;
+    // as the start-up token: a page may not DELETE at all (the guard's 403 comes first)
+    let a = pv.call_token("DELETE", "/api/v1/sessions/ses_accept_none", None, 30)?;
     r.check("D3 a session DELETE", want_501(&a));
+    // 3e53b L2 (08de5 6e5aa6c3c6): a GET that writes answers 501 too (a GET matching no route
+    // is a page's own file, read)
+    for path in [
+        "/api/v1/tree",
+        "/api/v1/hosts",
+        "/api/v1/previews",
+        "/api/v1/doc",
+    ] {
+        let a = pv.call("GET", path, None, 30)?;
+        r.check(&format!("D3 GET {path} (writes)"), want_501(&a));
+    }
     let seats_after = seats_count(&pv)?;
     r.check(
         "D3 no seat made",
