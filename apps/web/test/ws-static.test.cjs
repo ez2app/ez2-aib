@@ -3450,7 +3450,16 @@ lateChecks.push((async () => {
     ok(sent.length === 2 && sent[1][0] === 'pick_list', 'reason: gp_other_item_reloads ' + JSON.stringify(sent.map((x) => x[0])));
     gx.S.gp.d = { source: 'shipped', issued_at: '2026-11-28', tag_names: TN, builtin: [card()], mine: [] };
     sent.length = 0; X.gpClick(el({ gptagb: 'tool/ez2app/demo' }));
-    for (const [v, w] of [[Array.from({ length: 51 }, (_, i) => 't' + i).join(','), '最多 50 個'], ['x'.repeat(33), '32 字']]) { gx.S.gp.f.tags = v; X.gpClick(el({ gpsave: 'tag' })); ok(sent.length === 0 && X.gpHtml().includes(w), 'reason: gp_tag_checks ' + w); }
+    // 90856 n=60 刀 289 / 304 MISS:送出是非同步的、編輯框提示字也有「最多 50 個」⇒ 等一輪再數送出,並核錯誤那一行本身
+    for (const [v, w] of [[Array.from({ length: 51 }, (_, i) => 't' + i).join(','), '>我的分類最多 50 個</div>'], ['x'.repeat(33), '>標籤最多 32 字、短評最多 280 字</div>']]) { gx.S.gp.f.tags = v; gx.S.gp.msg = ''; gx.S.gp.busy = false; reply = (ty, bd) => ({ done: true, item: bd.kind + '/' + bd.id, my_tags: bd.my_tags }); X.gpClick(el({ gpsave: 'tag' })); await new Promise((r) => setImmediate(r)); ok(sent.length === 0 && X.gpHtml().includes(w), 'reason: gp_tag_checks ' + w + ' ' + JSON.stringify(sent)); }
+    ok((() => { const L = Array.from({ length: 50 }, (_, i) => 't' + i).join(','); gx.S.gp.f.tags = L; gx.S.gp.busy = false; reply = (ty, bd) => ({ done: true, item: bd.kind + '/' + bd.id, my_tags: bd.my_tags }); return true; })() && (X.gpClick(el({ gpsave: 'tag' })), true), 'reason: gp_tag_fifty_ok_setup'); await new Promise((r) => setImmediate(r));
+    ok(sent.length === 1 && sent[0][0] === 'item_tag' && sent[0][1].my_tags.length === 50, 'reason: gp_tag_fifty_is_sent ' + sent.length); sent.length = 0;
+    { // GITHUB 分頁標籤:aibd 有 / 沒有 pick_list 兩種都測(c2f0b picks 進來後分支閘那行跳過 ⇒ 這裡補)
+      const m = ws.match(/const tabs = `<div class="cats ftabs"[^\n]*?\$\{(FUNC_TABS[^\n]*?)\.map\(\(k\) => `<button type="button" class="ct /);
+      const tx = { hasAct: () => false }; vm.createContext(tx); vm.runInContext((ws.match(/  const FUNC_TABS = [^\n]*\n/) || [''])[0] + 'this.f = () => ' + (m ? m[1] : 'null') + ';', tx);
+      const no = tx.f(); tx.hasAct = (x) => x === 'pick_list'; const yes = tx.f();
+      ok(Array.isArray(no) && Array.isArray(yes) && !no.includes('gp') && yes.includes('gp') && no.length === yes.length - 1, 'reason: gp_tab_follows_pick_list ' + JSON.stringify([no, yes]));
+    }
     // 沒有 item_rate / item_tag ⇒ 不出鈕
     gx.S.gp.ed = null; gx.acts = ['pick_list']; h = X.gpHtml(); ok(!/data-gprate|data-gptagb/.test(h), 'reason: gp_buttons_need_acts');
     // ebab8 23:10 Q3:外掛 / SKILL / 佈景詳情同一套;舊 aibd(卡上沒有 my_rating 這鍵)不出;只放費用 / 帳號 / 商用,不堆「未知」
