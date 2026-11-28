@@ -1422,12 +1422,13 @@
   function themeCardsHtml(cards, grid) {
     if (!Array.isArray(cards) || !cards.length) return '';
     if (!grid) return cards.map(themeCardRow).join('');
+    const clash = typeof icClash === 'function' ? icClash((Array.isArray(S.themeCards) ? S.themeCards : cards).filter((t) => t && typeof t === 'object').map((t) => { const cd = typeof icObj === 'function' ? icObj(t.card) : null; return (cd && typeof icPick === 'function' ? icPick(cd, 'title').text : '') || String(t.id || t.name || ''); })) : null;
     const cells = cards.filter((t) => t && typeof t === 'object').map((t) => {
       const id = String(t.id || t.name || ''), card = typeof icObj === 'function' ? icObj(t.card) : null;
       const ttl = card && typeof icPick === 'function' ? (icPick(card, 'title').text || id) : id;
       const sm0 = card && typeof icPick === 'function' ? (icPick(card, 'summary').text || String(t.desc || '')) : String(t.desc || ''), sm = typeof icLine1 === 'function' ? icLine1(sm0) || '佈景' : sm0;
       const ico = typeof icIcon === 'function' ? icIcon(card, 'theme', id, true) : '';
-      return `<div class="iccell${S.thPick === id ? ' on' : ''}"><button type="button" class="icopen" data-thcard="${esc(id)}" aria-expanded="${S.thPick === id}">${ico}${typeof icTtl === 'function' ? icTtl(ttl) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button></div>`;
+      return `<div class="iccell${S.thPick === id ? ' on' : ''}"><button type="button" class="icopen" data-thcard="${esc(id)}" aria-expanded="${S.thPick === id}">${ico}${typeof icTtl === 'function' ? icTtl(ttl, clash) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button></div>`;
     }).join('');
     const sel = cards.find((t) => t && String(t.id || t.name || '') === S.thPick);
     return `<div class="${ivGridCls('theme')}">${cells}</div>${sel ? `<div class="icdet">${themeCardRow(sel)}</div>` : ''}`;
@@ -1489,8 +1490,9 @@
   function skTogBtn(x, dis) { const n = String(x.name), on = skOn(x), rf = icRefused(x.card || { refused: x.refused }); return `<button type="button" class="k" data-sktog="${esc(n)}" data-skon="${on ? '0' : '1'}"${dis}${!on && rf ? ' disabled title="' + esc(rf) + '"' : ''}>${on ? '關閉' : '啟用'}</button>`; }
   function skGrid(rows) { // 宮格:48px 圖示 · 標題 · 一行簡述 · 開關;點卡片在格子下面開詳情(同直列那一列)
     const K = S.sk || {}, dis = K.busy ? ' disabled' : '';
-    const cells = rows.map((x) => { const n = String(x.name), det = S.skInfo === n ? `<div class="icdet" role="region" aria-label="詳情">${skRow(x)}</div>` : '', local = x.kind !== 'linked' && x.kind !== 'source_only', t = icPick(x.card, 'title').text || n, sm = icLine1(icPick(x.card, 'summary').text) || icLine1(x.description) || '技能';
-      return `<div class="iccell${S.skInfo === n ? ' on' : ''}"><button type="button" class="icopen" data-skcard="${esc(n)}" aria-expanded="${S.skInfo === n}">${icIcon(x.card, 'skill', n, true)}${icTtl(t)}<span class="ics1">${esc(sm)}</span></button>${!local && hasAct('skill_toggle') === true ? `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span>${skTogBtn(x, dis)}</span>` : `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span><span class="hv" title="${esc(SK_STATE_WHY[x.kind === 'local' ? 'local' : 'other'])}">${esc(skState(x))}</span></span>`}</div>${det}`; }).join('');
+    const clash = icClash(((S.sk && Array.isArray(S.sk.list) && S.sk.list) || rows).map((x) => icPick(x.card, 'title').text || String(x.name)));
+    const cells = rows.map((x) => { const n = String(x.name), det = S.skInfo === n ? `<div class="icdet" role="region" aria-label="詳情">${skRow(x)}</div>` : '', local = x.kind !== 'linked' && x.kind !== 'source_only', t = icPick(x.card, 'title').text || n, gs = typeof skGit === 'function' ? skGit(x) : null, gsrc = gs && typeof skgFrom === 'function' ? skgFrom(gs) : '', sm = gsrc || icLine1(icPick(x.card, 'summary').text) || icLine1(x.description) || '技能'; // 3e53b N1:git 讀入的第二行固定寫來源 owner/repo(撞名、同名不同源分得出來)
+      return `<div class="iccell${S.skInfo === n ? ' on' : ''}"><button type="button" class="icopen" data-skcard="${esc(n)}" aria-expanded="${S.skInfo === n}">${icIcon(x.card, 'skill', n, true)}${icTtl(t, clash)}<span class="ics1">${esc(sm)}</span></button>${!local && hasAct('skill_toggle') === true ? `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span>${skTogBtn(x, dis)}</span>` : `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span><span class="hv" title="${esc(SK_STATE_WHY[x.kind === 'local' ? 'local' : 'other'])}">${esc(skState(x))}</span></span>`}</div>${det}`; }).join('');
     return `<div class="${ivGridCls('skill')}">${cells}</div>`; // ebab8 10:0x:詳情開在被點那張所在那一排下面(格子 dense 排,詳情佔滿一排緊接在那張後面)
   }
   function skRow(x) {
@@ -1620,7 +1622,10 @@
   }
   // 直列 / 宮格(§十一):外掛、佈景、SKILL 三個分頁各一個切換,各自記住;壞了預設直列。ae921 外掛 / 佈景分頁接同一組:ivGet('ext') / ivHtml('ext')
   // ebab8 12:28:宮格標題去 ez2- / aib- 前綴(滑過看全名);第二行是說明的第一行,沒有說明才寫種類
-  const icTtl = (t) => { const s0 = String(t || '').trim(), r = s0.replace(IC_PREFIX, '') || s0; return `<b class="ict1" title="${esc(s0)}">${esc(r)}</b>`; };
+  // 3e53b N1(06453c2512):去前綴後撞名(ez2-foo 與 foo)⇒ 同一張清單裡撞到的都顯示原名
+  const icShort = (t) => { const s0 = String(t || '').trim(); return s0.replace(IC_PREFIX, '') || s0; };
+  const icClash = (names) => { const n = new Map(); for (const t of names || []) { const k = icShort(t).toLowerCase(); n.set(k, (n.get(k) || 0) + 1); } return new Set([...n].filter(([, c]) => c > 1).map(([k]) => k)); };
+  const icTtl = (t, clash) => { const s0 = String(t || '').trim(), r = icShort(s0), show = clash && clash.has(r.toLowerCase()) ? s0 : r; return `<b class="ict1" title="${esc(s0)}">${esc(show)}</b>`; };
   const icLine1 = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).find(Boolean) || '';
   const IV_TABS = ['ext', 'theme', 'skill', 'host', 'login']; // ebab8 11:59:功能區五個分頁都要宮格 + 分頁,各自記
   function ivGet(tab) { if (!S.iv) S.iv = {}; if (S.iv[tab] !== 'list' && S.iv[tab] !== 'grid') { let v = ''; try { v = localStorage.getItem('aib.ws.view.' + tab) || ''; } catch (_) { /* 讀不到:直列 */ } S.iv[tab] = v === 'grid' ? 'grid' : 'list'; } return S.iv[tab]; }
@@ -2476,6 +2481,7 @@
     };
     if (typeof ivGet === 'function' && ivGet('ext') === 'grid') {
       const pg = typeof ivPage === 'function' ? ivPage('ext', list, mode || 'all') : { items: list, nav: '' };
+      const clash = typeof icClash === 'function' ? icClash(list.map((p) => { const cd = typeof icObj === 'function' ? icObj(p.card) : null; return (cd && typeof icPick === 'function' ? icPick(cd, 'title').text : '') || String(p.name || ''); })) : null;
       const cells = pg.items.map((p) => {
         if (p.problem) { const fn = String(p.folder || ''); return `<div class="iccell"><div class="icopen">${icIcon(null, 'plugin', fn, true)}<b class="ict1">${esc(fn)}</b><span class="ics1">${p.problem === 'name_of_builtin' ? '❌ 與內建外掛同名' : '❌ 說明檔讀不懂'}</span></div></div>`; }
         const nm = String(p.name || ''), on = p.on === true, runs = String(p.runs || ''), okRun = runs === 'ok' || runs === 'builtin';
@@ -2484,7 +2490,7 @@
         const ttl = card && typeof icPick === 'function' ? (icPick(card, 'title').text || nm) : nm;
         const sm = ref || (typeof icLine1 === 'function' ? icLine1((card && typeof icPick === 'function' ? icPick(card, 'summary').text : '') || plgSum(p)) || '外掛' : (card && typeof icPick === 'function' ? icPick(card, 'summary').text : '') || plgSum(p) || '');
         const btn = canSet && p.on !== null ? `<button type="button" class="k ${on ? '' : 'g'}" data-plgset="${esc(nm)}" data-plgon="${on ? '0' : '1'}" ${T.busy || (!on && ref) ? 'disabled' : ''}>${on ? '關閉' : '打開'}</button>` : '';
-        return `<div class="iccell${S.plgPick === nm ? ' on' : ''}"><button type="button" class="icopen" data-plgcard="${esc(nm)}" aria-expanded="${S.plgPick === nm}">${icIcon(iconFor(card, nm), 'plugin', nm, true)}${typeof icTtl === 'function' ? icTtl(ttl) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button>${btn ? `<span class="icsw"><span class="hd ${dot}"></span>${btn}</span>` : ''}</div>`;
+        return `<div class="iccell${S.plgPick === nm ? ' on' : ''}"><button type="button" class="icopen" data-plgcard="${esc(nm)}" aria-expanded="${S.plgPick === nm}">${icIcon(iconFor(card, nm), 'plugin', nm, true)}${typeof icTtl === 'function' ? icTtl(ttl, clash) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button>${btn ? `<span class="icsw"><span class="hd ${dot}"></span>${btn}</span>` : ''}</div>`;
       }).join('');
       const sel = list.find((p) => !p.problem && String(p.name || '') === S.plgPick);
       h += `<div class="${typeof ivGridCls === 'function' ? ivGridCls('ext') : 'icgrid'}">${cells}</div>${sel && pg.items.includes(sel) ? `<div class="icdet">${plgRow(sel)}</div>` : ''}${pg.nav}`;
