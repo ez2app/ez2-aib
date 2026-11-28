@@ -8,55 +8,61 @@
 # broken, turns its own test red and still builds under -D warnings. Run from the repo root.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-k() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
-  -- cargo test -p aibd --locked --lib "$4"; }
-ki() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
-  -- cargo test -p aibd --locked --test guide "$4"; }
-G=crates/aibd/src/guide.rs
+# knife-anchors reads only $1..$9 of a function: one wrapper per file and test target
+kg() { python3 -I scripts/knife.py crates/aibd/src/guide.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --lib "$3"; }
+kgi() { python3 -I scripts/knife.py crates/aibd/src/guide.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --test guide "$3"; }
+kp() { python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --lib "$3"; }
+ks() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --lib "$3"; }
+kv() { python3 -I scripts/knife.py crates/aibd/src/server.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --lib "$3"; }
+kw() { python3 -I scripts/knife.py crates/aibd/src/workspace.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --lib "$3"; }
 CH=guide::tests::a_fact_is_journalled_when_it_changes_and_a_check_that_ends_is_a_change
 WI=guide::tests::each_fact_the_guide_reads_journals_its_change_where_it_is_learned
 HG=guide::tests::hiding_the_guide_is_its_own_field_and_never_puts_away_a_warning
 HR=guide::tests::the_hide_record_is_written_over_and_read_only_when_it_is_one
 # GC1 a fact's first sight is a change (a guide.changed at every start)
-k $G '    seen.insert(fact, now).is_some_and(|was| was != now)' '    seen.insert(fact, now).is_none_or(|was| was != now) // knife' $CH
+kg '    seen.insert(fact, now).is_some_and(|was| was != now)' '    seen.insert(fact, now).is_none_or(|was| was != now) // knife' $CH
 # GC2 the same again is a change
-k $G '    seen.insert(fact, now).is_some_and(|was| was != now)' '    seen.insert(fact, now).is_some() // knife' $CH
+kg '    seen.insert(fact, now).is_some_and(|was| was != now)' '    seen.insert(fact, now).is_some() // knife' $CH
 # GC3 a check that ends is not a change (the page shows `checking` until it reads again)
-k $G '    if seen.get(fact) == Some(&CHECKING) {' '    if seen.get(fact) == Some(&CHECKING) && false { // knife' $CH
+kg '    if seen.get(fact) == Some(&CHECKING) {' '    if seen.get(fact) == Some(&CHECKING) && false { // knife' $CH
 # GC4 a check that ended is taken as ending again
-k $G '        seen.remove(fact);' '        let _ = &seen; // knife' $CH
+kg '        seen.remove(fact);' '        let _ = &seen; // knife' $CH
 # GC5 the event is not guide.changed
-k $G '        event_type: CHANGED.into(),' '        event_type: EVENT.into(), // knife' $CH
+kg '        event_type: CHANGED.into(),' '        event_type: EVENT.into(), // knife' $CH
 # GC6 a refused seat open is taken as opened
-k crates/aibd/src/seats.rs '    if status.is_success() {' '    if status.is_success() || status.is_client_error() { // knife' $CH
+ks '    if status.is_success() {' '    if status.is_success() || status.is_client_error() { // knife' $CH
 # GC7 claude's look in the guide is not watched
-k $G '    noticed("claude", claude);' '    let _ = claude; // knife' $WI
+kg '    noticed("claude", claude);' '    let _ = claude; // knife' $WI
 # GC8 the background signature check that the guide waits on does not say it ended
-k crates/aibd/src/session_policy_setup.rs '        crate::guide::checked(name, l.kind.word());' '        let _ = l; // knife' $WI
+kp '        crate::guide::checked(name, l.kind.word());' '        let _ = l; // knife' $WI
 # GC9 claude's login is not watched
-k crates/aibd/src/workspace.rs '        crate::guide::noticed("login", if yes { "logged_in" } else { "logged_out" });' '        let _ = yes; // knife' $WI
+kw '        crate::guide::noticed("login", if yes { "logged_in" } else { "logged_out" });' '        let _ = yes; // knife' $WI
 # GC10 a seat open's outcome is not watched
-k crates/aibd/src/seats.rs '        let _ = tokio::task::spawn_blocking(move || crate::guide::noticed("seat", now)).await;' '        let _ = now; // knife' $WI
+ks '        let _ = tokio::task::spawn_blocking(move || crate::guide::noticed("seat", now)).await;' '        let _ = now; // knife' $WI
 # GC11 the tour's record is written and no change is journalled
-k $G '            changed("record", "done");' '            // knife' $WI
+kg '            changed("record", "done");' '            // knife' $WI
 # GC12 nothing is journalled: the store is never hooked
-k crates/aibd/src/server.rs '    crate::guide::install(state.store.clone());' '    let _ = &state; // knife' $WI
+kv '    crate::guide::install(state.store.clone());' '    let _ = &state; // knife' $WI
 # GO6 "don't remind me again" puts away a security warning
-k $G '        "alerts": f.alerts,' '        "alerts": (if f.hidden == Some(true) { Vec::new() } else { f.alerts.clone() }), // knife' $HG
+kg '        "alerts": f.alerts,' '        "alerts": (if f.hidden == Some(true) { Vec::new() } else { f.alerts.clone() }), // knife' $HG
 # GO6b a claude not signed by its maker carries no warning
-k $G '        Some(LookKind::Unsigned) => vec!["claude_unsigned"],' '        Some(LookKind::Unsigned) => Vec::new(), // knife' $HG
+kg '        Some(LookKind::Unsigned) => vec!["claude_unsigned"],' '        Some(LookKind::Unsigned) => Vec::new(), // knife' $HG
 # HD1 the GET does not say whether the guide is hidden
-k $G '        "hidden": f.hidden,' '        "hidden": f.hidden.map(|_| false), // knife' $HG
+kg '        "hidden": f.hidden,' '        "hidden": f.hidden.map(|_| false), // knife' $HG
 # HD2 a record not of its shape is read as one
-k $G '    is_time(v.get("at")?.as_str()?).then_some(())?;' '    let _ = is_time(v.get("at")?.as_str()?); // knife' $HR
+kg '    is_time(v.get("at")?.as_str()?).then_some(())?;' '    let _ = is_time(v.get("at")?.as_str()?); // knife' $HR
 # HD3 hiding writes the tour's record
-k $G '    let p = hide_path(data);
-    if let Ok(m)' '    let p = record_path(data); // knife
-    if let Ok(m)' $HR
+kg $'    let p = hide_path(data);\n    if let Ok(m)' $'    let p = record_path(data); // knife\n    if let Ok(m)' $HR
 # HD4 a link at the record is written through
-k $G '        if !m.is_file() {' '        if !m.is_file() && false { // knife' $HR
+kg '        if !m.is_file() {' '        if !m.is_file() && false { // knife' $HR
 # HD5 the record is written in place of a temporary one moved over it (a half-written record)
-k $G '        .and_then(|()| std::fs::rename(&tmp, &p))' '        .and_then(|()| std::fs::copy(&tmp, &p).map(|_| ())) // knife' $HR
+kg '        .and_then(|()| std::fs::rename(&tmp, &p))' '        .and_then(|()| std::fs::copy(&tmp, &p).map(|_| ())) // knife' $HR
 # HD6 (through a real aibd) the act takes more than `hide`
-ki $G '        Some(o) if o.keys().all(|k| k == "type" || k == "hide") => {' '        Some(o) => { // knife' hiding_the_guide_is_its_own_record_and_each_write_is_journalled
+kgi '        Some(o) if o.keys().all(|k| k == "type" || k == "hide") => {' '        Some(o) => { // knife' hiding_the_guide_is_its_own_record_and_each_write_is_journalled
 echo "guide-changed knives: 20/20 bite"

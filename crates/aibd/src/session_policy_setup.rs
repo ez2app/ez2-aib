@@ -1350,7 +1350,7 @@ mod tests {
         for want in [
             "look_in_with(name, dirs, cfg!(windows), &signed_cached)",
             "crate::provider_maker::mac_signed_by_team_cached(real, team)",
-            "let _ = start_once(&LOOKING, move || {\n        let _ = look(name, &dirs);",
+            "let _ = start_once(&LOOKING, move || {\n        let l = look(name, &dirs);",
         ] {
             assert!(
                 code.contains(want),
