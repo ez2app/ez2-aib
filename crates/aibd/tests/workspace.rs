@@ -141,6 +141,8 @@ async fn the_workspace_reads_the_tree_the_host_and_what_aibd_can_do() {
             serde_json::json!({"id": "grok", "open": false, "modes": ["safe"]}),
             // 08de5 11-25: copilot opens safe seats; this test's policy lists no copilot program
             serde_json::json!({"id": "copilot", "open": false, "modes": ["safe"]}),
+            // B4 (Andy 11-28): the fifth brand listed greyed until aibd drives it
+            serde_json::json!({"id": "agy", "open": false, "modes": []}),
         ],
         "reason: brands_not_aib2_only {}",
         r.body

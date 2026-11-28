@@ -84,7 +84,13 @@ pub fn signed_by_maker(provider: &str, path: &Path, file: &File) -> Result<(), &
 /// The macOS Team ID each program a session policy may name is signed with (the values `aibd
 /// ctl policy init` has always checked; claude's is also [`MAKERS`]'). 3e53b PLAN-mac-firstrun
 /// r1 f: one table for the terminal and the page.
-pub const POLICY_TEAMS: [(&str, &str); 2] = [("claude", "Q6L2SF6YDW"), ("codex", "2DC432GLL2")];
+/// grok (BUG-addai-picker B3, 08de5 11-28): xAI's Team ID, read off this Mac's grok 1.0.70 with
+/// `codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = …"`.
+pub const POLICY_TEAMS: [(&str, &str); 3] = [
+    ("claude", "Q6L2SF6YDW"),
+    ("codex", "2DC432GLL2"),
+    ("grok", "5Y6N3AJ54S"),
+];
 
 /// `name`'s Team ID in [`POLICY_TEAMS`].
 pub fn policy_team(name: &str) -> Option<&'static str> {
@@ -239,7 +245,9 @@ mod tests {
     fn a_policy_program_has_its_makers_team_id() {
         assert_eq!(policy_team("claude"), Some("Q6L2SF6YDW"));
         assert_eq!(policy_team("codex"), Some("2DC432GLL2"));
-        for other in ["sh", "grok", "Claude", ""] {
+        // B3 (08de5 11-28): grok is checked against xAI's team, not left unchecked
+        assert_eq!(policy_team("grok"), Some("5Y6N3AJ54S"));
+        for other in ["sh", "copilot", "agy", "Grok", "Claude", ""] {
             assert_eq!(policy_team(other), None, "{other}");
         }
         for (_, t) in POLICY_TEAMS {

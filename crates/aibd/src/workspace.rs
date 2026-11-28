@@ -271,6 +271,8 @@ pub fn version_body_with(
 ) -> Value {
     let providers: Vec<Value> = aib_seatopen::AIB2_BRANDS
         .iter()
+        // B4: the fifth brand is listed greyed (`not_built`) until aibd drives it
+        .chain(aib_seatopen::AIB2_SOON)
         .map(|p| {
             // S89-live-2: and in which modes (codex: safe only)
             let modes = aib_seatopen::pipe_modes(p);
@@ -1528,6 +1530,7 @@ mod tests {
                 json!({"id": "codex", "open": false, "modes": aib_seatopen::pipe_modes("codex"), "reason": "not_installed"}),
                 json!({"id": "grok", "open": false, "modes": aib_seatopen::pipe_modes("grok"), "reason": "not_set_up"}),
                 json!({"id": "copilot", "open": false, "modes": aib_seatopen::pipe_modes("copilot"), "reason": "not_set_up"}),
+                json!({"id": "agy", "open": false, "modes": aib_seatopen::pipe_modes("agy"), "reason": "not_built"}),
             ],
             "reason: brands_are_aib2_only_each_ready_or_why"
         );
@@ -1587,7 +1590,7 @@ mod tests {
             .collect();
         assert_eq!(
             ids,
-            ["claude", "codex", "grok", "copilot"],
+            ["claude", "codex", "grok", "copilot", "agy"],
             "reason: brands_not_aib2_only"
         );
         for old in [
@@ -1605,6 +1608,29 @@ mod tests {
         assert_eq!(brand_ready("grok", &policy_with(&[])), Err("not_set_up"));
         assert_eq!(brand_ready("copilot", &policy_with(&[])), Err("not_set_up"));
         assert_eq!(brand_ready("agy", &policy_with(&[])), Err("not_built"));
+    }
+
+    #[test]
+    fn a_brand_not_built_yet_is_listed_greyed() {
+        // B4 (Andy 11-28 「應該支援五種」): agy is on the page, greyed, never dropped; even with a
+        // program listed for it and logged in, it does not open until aibd drives it
+        let dir = tempfile::tempdir().unwrap();
+        let agy = dir.path().join("agy");
+        std::fs::write(&agy, b"").unwrap();
+        let v = version_body_with(false, &policy_with(&[("agy", agy)]), &|_| true);
+        let ps = v["capabilities"]["providers"].as_array().unwrap();
+        let soon: Vec<&Value> = ps.iter().filter(|p| p["id"] == "agy").collect();
+        assert_eq!(
+            soon,
+            vec![&json!({"id": "agy", "open": false, "modes": [], "reason": "not_built"})],
+            "reason: fifth_brand_not_listed_greyed"
+        );
+        for b in aib_seatopen::AIB2_SOON {
+            assert!(
+                !aib_seatopen::AIB2_BRANDS.contains(b),
+                "reason: soon_brand_also_opens {b}"
+            );
+        }
     }
 
     #[test]

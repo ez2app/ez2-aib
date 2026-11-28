@@ -105,7 +105,9 @@ async fn the_page_writes_the_policy_once_after_a_fresh_owner_check() {
         kinds,
         [
             ("claude".to_owned(), "native".to_owned()),
-            ("codex".to_owned(), "npm".to_owned())
+            ("codex".to_owned(), "npm".to_owned()),
+            // B3: grok is looked for too; nothing here
+            ("grok".to_owned(), "not_found".to_owned())
         ],
         "{}",
         r.body

@@ -69,6 +69,12 @@ pub const PROVIDERS: &[&str] = &[
 /// [`PROVIDERS`] stays the 1.x list the old command line reads; it is never shown on a page.
 pub const AIB2_BRANDS: &[&str] = &["claude", "codex", "grok", "copilot"];
 
+/// The brands a page lists that aibd cannot open yet (BUG-addai-picker B4, Andy 11-28 16:4x
+/// 「應該支援五種」): GET version answers each as `not_built`, so the page shows it greyed
+/// instead of leaving the brand out. One moves to [`AIB2_BRANDS`] when its pipe is done; only
+/// [`AIB2_BRANDS`] is ever read to open, default, relay or count a seat.
+pub const AIB2_SOON: &[&str] = &["agy"];
+
 /// 1.x `MODES` (:148): `dgrs` = the AI changes files and runs commands without asking.
 pub const MODES: &[&str] = &["dgrs", "safe"];
 

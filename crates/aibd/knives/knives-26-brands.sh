@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# N-ws-brands knives BR1–BR6 (b4297 11-18; 519d0 22:2x, SPEC-workspace-multiseat §22): GET
+# N-ws-brands knives BR1–BR7 (b4297 11-18; 519d0 22:2x, SPEC-workspace-multiseat §22): GET
 # version lists AIB 2.0's brands only, each with whether it opens on this machine and why not.
 # Each rule, broken, turns its own test red. Run from the repo root.
 set -eo pipefail
@@ -35,3 +35,7 @@ br '    if !aib_seatopen::PIPE_PROVIDERS.contains(&brand) {' \
 bw '    let mut body = version_body(crate::seat_input::dgrs_input_on(), &st.policy());' \
    '    let mut body = version_body(crate::seat_input::dgrs_input_on(), &crate::allowlist::SessionPolicy { programs: vec![], ..(*st.policy()).clone() }); // knife' \
    the_workspace_reads_the_tree_the_host_and_what_aibd_can_do
+# BR7 (BUG-addai-picker B4) the fifth brand is left off the page instead of listed greyed
+br '        .chain(aib_seatopen::AIB2_SOON)' \
+   '        .chain(aib_seatopen::AIB2_SOON.iter().take(0)) // knife' \
+   a_brand_not_built_yet_is_listed_greyed

@@ -34,14 +34,17 @@ use std::sync::{Arc, Mutex};
 pub const KIND: &str = "session_policy_init";
 /// The owner-check operation (one act, one check: no hold in [`crate::grants`]).
 pub const OP: &str = "session_policy.init";
-/// The only programs looked for; the request cannot name another.
-pub const PROVIDERS: [&str; 2] = ["claude", "codex"];
+/// The only programs looked for; the request cannot name another. grok joined 11-28
+/// (BUG-addai-picker B3: Grok showed 「這台沒設定」 because nothing ever looked for it); copilot
+/// is an npm program and waits for its own design (node signer + pinned dist), agy for its pipe.
+pub const PROVIDERS: [&str; 3] = ["claude", "codex", "grok"];
 
 /// The name shown for a provider (the page's own table says the same).
 pub fn brand(name: &str) -> Option<&'static str> {
     match name {
         "claude" => Some("Claude"),
         "codex" => Some("Codex"),
+        "grok" => Some("Grok"),
         _ => None,
     }
 }
