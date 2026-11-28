@@ -131,10 +131,8 @@ k '<span class="hd ${dot}"${lvl ? ` title="溫度${esc(lvW)}"` : '\'''\''}></spa
 k '/^crit|critical|nogo|red/i.test(lvl) ? '\''hr'\''' '/critical|nogo|red/i.test(lvl) ? '\''hr'\'''
 # HST3 等級寫原字
 k 'const lvW = { ok: '\''正常'\'', warn: '\''偏熱'\'', hot: '\''熱'\'', crit: '\''過熱'\'', unknown: '\''讀不到'\'' }[lvl.toLowerCase()] || lvl;' 'const lvW = lvl;'
-# CPN1 Copilot node 版不能用
-k 'return !!f && (f.kind === '\''native'\'' || f.kind === '\''node'\'');' 'return !!f && (f.kind === '\''native'\'');'
-# CPN2 aibd 的說明字不跳脫
-k '<small>${esc(f.words || spName(f.name)' '<small>${(f.words || spName(f.name)'
+# CPN1 不是原生也當能用
+k 'return !!f && f.kind === '\''native'\'';' 'return !!f;'
 # CPN3 npm 版不寫 aibd 給的原因
 k '${esc(f.why || SP_NPM_WHY(spName(f.name)))}' '${esc(SP_NPM_WHY(spName(f.name)))}'
 # AGY1 登入卡沒有 Antigravity 名

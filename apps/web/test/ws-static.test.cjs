@@ -2933,13 +2933,13 @@ lateChecks.push((async () => {
     const cs = vm.createContext({}); vm.runInContext((ws.match(/  const SP_NAME = [^\n]*\n/) || [''])[0] + 'this.N = SP_NAME;', cs);
     ok(cs.N.grok === 'Grok' && cs.N.copilot === 'Copilot' && cs.N.agy === 'Antigravity' && cs.N.claude === 'Claude', 'reason: sp_name_new_brands');
   }
-  { // Andy 17:15 五家上線;6770f ffaab95da5:Copilot found kind node(照用，words 由 aibd 給)/ npm(不能用，why 寫原因)
+  { // 6770f 5caeae62d6:Copilot 跑原生檔(kind native、signer Team ID),node 退路拿掉;npm 列顯示 aibd 的 why
     const a = ws.indexOf('  const SP_KINDS = '), b = ws.indexOf('  function spCard(SP) {');
     const cs = vm.createContext({ S: {}, esc: (x) => String(x).replace(/</g, '&lt;'), lcHas: () => false, lcNeeds: () => false }); vm.runInContext(ws.slice(a, b) + '\nthis.F = spFound; this.U = spUsable; this.R = spRow;', cs);
-    const d = { found: [{ name: 'copilot', kind: 'node', path: '/opt/homebrew/bin/copilot', signer: null, words: 'Copilot 是用 node 跑的，沒有開發者簽章;AIB 只認它的安裝位置<x>' }, { name: 'copilot', kind: 'npm', path: '/x/copilot', signer: null, why: '沒有官方 node' }, { name: 'copilot', kind: 'node', path: '/y' }] };
-    const [f1, f2, f3] = cs.F(d);
-    ok(cs.U(f1) && !cs.U(f2) && cs.R(f1).includes('✅ Copilot:找到了') && cs.R(f1).includes('Copilot 是用 node 跑的，沒有開發者簽章;AIB 只認它的安裝位置&lt;x>') && cs.R(f2).includes('⚠️ Copilot:沒有官方 node') && cs.U(f3) && cs.R(f3).includes('Copilot 是用 node 跑的'), 'reason: sp_copilot_node_usable ' + cs.R(f1));
-    ok(ws.includes("canW = d.policy === 'missing' && d.can_write === true && F.some((f) => spUsable(f))"), 'reason: sp_canw_node');
+    const d = { found: [{ name: 'copilot', kind: 'native', path: '/opt/homebrew/bin/copilot', signer: 'VEKTX9H2N7', why: '' }, { name: 'copilot', kind: 'npm', path: '/x/copilot', signer: null, why: '沒有平台包<x>' }, { name: 'copilot', kind: 'node', path: '/y', words: 'w' }] };
+    const F = cs.F(d), [f1, f2] = F;
+    ok(F.length === 2 && cs.U(f1) && !cs.U(f2) && cs.R(f1).includes('✅ Copilot:找到了') && !/node|簽章/.test(cs.R(f1)) && cs.R(f2).includes('⚠️ Copilot:沒有平台包&lt;x>') && !cs.U({ kind: 'node' }), 'reason: sp_copilot_native ' + cs.R(f1));
+    ok(ws.includes("canW = d.policy === 'missing' && d.can_write === true && F.some((f) => spUsable(f))") && !ws.includes('是用 node 跑的'), 'reason: sp_canw_native');
   }
   ok(!ws.includes('data-clredtyped') && !ws.includes("'beforeinput'") && !ws.includes('S.opt.red = { typed:'), 'reason: cl_red_typing_box_on_page_src');
   ok(ws.includes("const clT = x.closest('[data-cltab]');") && ws.includes("const clR = x.closest('[data-clrng]'); if (clR && S.opt) { S.opt.log = clNew(clR.dataset.clrng); return clLoad(); }") && ws.includes("if (x.closest('[data-clmore]')) return clLoad(true);") && ws.includes("if (x.closest('[data-clredgo]')) return clRedGo();"), 'reason: cl_clicks_not_wired');

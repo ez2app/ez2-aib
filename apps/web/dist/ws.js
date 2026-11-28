@@ -7995,7 +7995,7 @@
   // 讀 GET /api/v1/session-policy(不跳窗,每次讀 aibd 都重找);頁面不送任何名字或路徑,寫哪些由 aibd 自己從 found 挑 kind = native
   // 寫設定走既有 act 流程(c2f0b IFACE r2:type = session_policy_init,202 + ticket;body 只有 type,多帶欄位 aibd 回 400)— 舊 aibd 沒有 GET ⇒ 不出卡,照舊那一句
   const SP_INIT = 'session_policy_init';
-  const SP_KINDS = ['native', 'node', 'npm', 'script', 'interpreter', 'not_found', 'unsigned']; // c2f0b dc4e963b56:Mac 找到但不是官方簽章 = unsigned
+  const SP_KINDS = ['native', 'npm', 'script', 'interpreter', 'not_found', 'unsigned']; // c2f0b dc4e963b56:Mac 找到但不是官方簽章 = unsigned
   const SP_NAME = { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot', agy: 'Antigravity' }; // 08de5 237ec5943a:found 多 grok(之後 copilot / agy)
   const SP_INSTALL_NA = '官方安裝說明的連結:這一版 AIB 還沒有';
   const SP_NPM_WHY = (n) => `這台的是用 npm 裝的,AIB 不能用這種。npm 版其實是用 Node 執行的腳本,檔案任何程式都改得到,AIB 沒辦法確定開的是不是真的 ${n}。請改用官方安裝程式(下面的連結),裝好後按「重新找」。`;
@@ -8008,18 +8008,17 @@
   }
   // 只收 IFACE 形狀:name / path 字串、kind 在五種裡;不合的整列不畫
   function spFound(d) {
-    return (d && Array.isArray(d.found) ? d.found : []).filter((f) => f && typeof f.name === 'string' && f.name && SP_KINDS.includes(f.kind)).slice(0, 10).map((f) => ({ name: f.name, kind: f.kind, path: typeof f.path === 'string' ? f.path : '', words: typeof f.words === 'string' ? f.words.slice(0, 160) : '', why: typeof f.why === 'string' ? f.why.slice(0, 160) : '' }));
+    return (d && Array.isArray(d.found) ? d.found : []).filter((f) => f && typeof f.name === 'string' && f.name && SP_KINDS.includes(f.kind)).slice(0, 10).map((f) => ({ name: f.name, kind: f.kind, path: typeof f.path === 'string' ? f.path : '', why: typeof f.why === 'string' ? f.why.slice(0, 160) : '' }));
   }
-  // Andy 17:07 / 17:15:別家 AI 用它原生的裝法(Copilot 就是 node 版)⇒ 6770f ffaab95da5:kind node = 官方位置 + 官方 node,照用;npm = 位置不對 / 沒有官方 node(why 寫原因);can_write = 有 native 或 node
+  // 6770f 5caeae62d6:Copilot 也跑原生檔(Mac 核 Team ID VEKTX9H2N7),node 退路整條拿掉 ⇒ 能用 = native,跟另外三家一樣
   function spUsable(f) {
-    return !!f && (f.kind === 'native' || f.kind === 'node');
+    return !!f && f.kind === 'native';
   }
   function spNpm(k) { return spFound(S.sp && S.sp.d).some((f) => f.name === k && f.kind === 'npm') ? SP_NPM_WHY(spName(k)) : ''; }
   function spNeed(d) { return !!d && (d.policy === 'missing' || d.policy === 'invalid' || !(Array.isArray(d.programs) && d.programs.length)); }
   function spRow(f) {
     const n = esc(spName(f.name)), pt = f.path ? `<span class="sppath" title="${esc(f.path)}">${esc(spPath(f.path))}</span>` : '';
     if (f.kind === 'native') return `<li class="spok">✅ ${n}:找到了${pt ? '(' + pt + ')' : ''}</li>`;
-    if (f.kind === 'node') return `<li class="spok">✅ ${n}:找到了${pt ? '(' + pt + ')' : ''}<br><small>${esc(f.words || spName(f.name) + ' 是用 node 跑的，沒有開發者簽章;AIB 只認它的安裝位置')}</small></li>`;
     if (f.kind === 'npm') return `<li class="spwarn">⚠️ ${n}:${esc(f.why || SP_NPM_WHY(spName(f.name)))}${pt ? '<br>' + pt : ''}</li>`;
     // c2f0b 20:01 定字(fc7f9 版):缺什麼 AIB 自己裝,只在有 provider_install 時給鈕;沒有才叫人照官方步驟
     const inst = typeof lcHas === 'function' && lcHas('provider_install'), busy = S.sp && S.sp.fix === f.name;
