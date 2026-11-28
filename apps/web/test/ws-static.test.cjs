@@ -4028,8 +4028,10 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   { // f163c e1927 N1:查新版 / 比對帶前後 2 行沒改的,中間省略寫行數;不帶 ctx 照舊只列改動
     const A = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'].join('\n'), B = ['a', 'b', 'c', 'd', 'E', 'f', 'g', 'h', 'i', 'j', 'k', 'L'].join('\n');
     const d2 = c.skvDiff(A, B, 2).map(([k, t]) => k + t).join('|');
-    ok(d2 === ' c| d|-e|+E| f| g|…2 行沒改| j| k|-l|+L', 'reason: skv_diff_no_context ' + d2);
+    ok(d2 === '…2 行沒改| c| d|-e|+E| f| g|…2 行沒改| j| k|-l|+L', 'reason: skv_diff_no_context ' + d2);
     ok(c.skvDiff(A, B).map(([k, t]) => k + t).join('|') === '-e|+E|-l|+L' && JSON.stringify(c.skvDiff('x\ny', 'x\ny', 2)) === '[]', 'reason: skv_diff_old_shape_changed');
+    { const d3 = c.skvDiff(['a', 'X', 'b', 'c', 'd', 'e', 'f'].join('\n'), ['a', 'Y', 'b', 'c', 'd', 'e', 'f'].join('\n'), 2).map(([k, t]) => k + t).join('|'); ok(d3 === ' a|-X|+Y| b| c|…3 行沒改', 'reason: skv_diff_tail_not_marked ' + d3); }
+    ok(!/還有 ' \+ \([A-Za-z]+\.length - 400\) \+ ' 行差異/.test(ws) && (ws.match(/行沒顯示'/g) || []).length === 2, 'reason: skv_more_rows_word');
     ok(ws.includes("const D = skvDiff(r.text, c.text, 2), rows") && ws.includes("const md = skvDiff(String(R.skill_md_old || ''), String(R.skill_md_new || ''), 2), mdh") && (ws.match(/k === '…' \? ' gap' : ''/g) || []).length === 2, 'reason: skv_diff_context_not_wired');
     ok(c.icTtl('PDF', null, c.icSame(['PDF', 'pdf']), 'pdf') === '<b class="ict1" title="PDF">PDF</b>', 'reason: ic_same_title_case_folder'); }
   // 從 git 讀入:沒 act 不掛;網址檢查;預覽純文字;加入走驗證只帶 preview_id

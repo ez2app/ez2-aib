@@ -1980,7 +1980,8 @@
     const k = Number.isInteger(ctx) && ctx > 0 ? ctx : 0, keep = all.map(() => false);
     all.forEach(([t], x) => { if (t !== ' ') for (let y = Math.max(0, x - k); y <= Math.min(all.length - 1, x + k); y++) keep[y] = true; });
     const out = []; let skip = 0;
-    all.forEach((d, x) => { if (keep[x]) { if (skip && out.length && k) out.push(['…', skip + ' 行沒改']); skip = 0; out.push(d); } else skip++; });
+    all.forEach((d, x) => { if (keep[x]) { if (skip && k) out.push(['…', skip + ' 行沒改']); skip = 0; out.push(d); } else skip++; });
+    if (skip && k && out.length) out.push(['…', skip + ' 行沒改']); // 3e53b 3b159cee33 N1:開頭、結尾沒改的也標
     return out;
   }
   async function skvSee(n, v, diff) {
@@ -1993,7 +1994,7 @@
       const c = await act('skill_version_read', { name: n, v: Number(cur.v) });
       if (!c || typeof c.text !== 'string') throw Object.assign(new Error('x'), { pageMsg: '讀不到現用版的內容' });
       const D = skvDiff(r.text, c.text, 2), rows = D.slice(0, 400).map(([k, t]) => `<span class="skd${k === '+' ? 'a' : k === '-' ? 'd' : k === '…' ? ' gap' : ''}">${k === '=' || k === '…' ? '' : k + ' '}${skvShow(t)}</span>`).join('\n');
-      V.view = { title: 'v' + v + ' → 現用 v' + Number(cur.v) + '(− 是 v' + v + ' 有、現用版沒有)', html: (D.length ? rows : '兩版內容一樣') + (D.length > 400 ? '\n…還有 ' + (D.length - 400) + ' 行差異' : '') };
+      V.view = { title: 'v' + v + ' → 現用 v' + Number(cur.v) + '(− 是 v' + v + ' 有、現用版沒有)', html: (D.length ? rows : '兩版內容一樣') + (D.length > 400 ? '\n…還有 ' + (D.length - 400) + ' 行沒顯示' : '') };
     } catch (e) { V.view = { title: '讀不到', html: esc(skvErr(e)) }; }
     render();
   }
@@ -2024,7 +2025,7 @@
     if (!R) return `<div class="skv">${head}</div>`;
     const F = icObj(R.from) || {}, T = icObj(R.to) || {}, D = Array.isArray(R.diff) ? R.diff.filter((x) => x && typeof x.path === 'string') : [], rk = Array.isArray(R.refused_keys) ? R.refused_keys.map(String).filter(Boolean) : [];
     const fl = D.slice(0, 200).map((x) => `<div class="skgf${x.status === 'removed' ? ' off' : ''}">${esc(x.path)}<span class="hv">${esc(SKU_ST[x.status] || '改了')} · +${Number(x.add) || 0} −${Number(x.del) || 0}${x.script ? ' · ' + (x.status === 'added' ? '新腳本' : '腳本') : ''}</span></div>`).join('') + (D.length > 200 ? `<div class="skgf off">另 ${D.length - 200} 個沒列出</div>` : '');
-    const md = skvDiff(String(R.skill_md_old || ''), String(R.skill_md_new || ''), 2), mdh = md.slice(0, 400).map(([k, t]) => `<span class="skd${k === '+' ? 'a' : k === '-' ? 'd' : k === '…' ? ' gap' : ''}">${k === '=' || k === '…' ? '' : k + ' '}${skvShow(t)}</span>`).join('\n') + (md.length > 400 ? '\n…還有 ' + (md.length - 400) + ' 行差異' : '');
+    const md = skvDiff(String(R.skill_md_old || ''), String(R.skill_md_new || ''), 2), mdh = md.slice(0, 400).map(([k, t]) => `<span class="skd${k === '+' ? 'a' : k === '-' ? 'd' : k === '…' ? ' gap' : ''}">${k === '=' || k === '…' ? '' : k + ' '}${skvShow(t)}</span>`).join('\n') + (md.length > 400 ? '\n…還有 ' + (md.length - 400) + ' 行沒顯示' : '');
     const sc = Number(R.scripts) || 0, sa = Number(R.scripts_added) || 0;
     const sum = `<div class="skgf">版本 <b>${esc(icStr(F.sha8) || '?')}</b> → <b>${esc(icStr(T.sha8) || '?')}</b>${icStr(T.ref) ? '(' + esc(icStr(T.ref)) + ')' : ''} · ${D.length} 個檔有改動${sc ? ' · 腳本 ' + sc + ' 個' + (sa ? '(新增 ' + sa + ')' : '') : ''}</div>`;
     let foot;
