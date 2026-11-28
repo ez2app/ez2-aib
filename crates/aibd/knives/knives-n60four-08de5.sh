@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW6, WY1–WY3, RC1–RC3, MS1–MS2, GE1–GE5, AP1–AP2, GD1–GD4 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
+# N4GK1–3, N4TD1–4, N4CX1–5, N4SW1–6, N4WY1–3, N4RC1–3, N4MS1–2, N4GE1–5, N4AP1–2, N4GD1–4 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
 # grok's installer links `grok` to is still grok (its checks run, one program a turn), a listed
 # brand whose real file is not known as that brand starts nothing; a turn's result with no time
 # of its own says the turn's, never 0, and one with its own keeps it; a codex seat's answer and
@@ -19,31 +19,31 @@ ss() { python3 -I scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" --expec
   -- cargo test -p aibd --locked --lib "sessions::tests::$3"; }
 tw() { python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs "$1" "$2" --expect-fail "turn_wire::tests::$3" \
   -- cargo test -p aibd --locked --lib "turn_wire::tests::$3"; }
-# GK1 the installer's file is not taken as grok (the seat starts unchecked and stays open)
+# N4GK1 the installer's file is not taken as grok (the seat starts unchecked and stays open)
 gw '    versioned.is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))' \
    '    versioned.is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit())) && false // knife' \
    grok_binary_name_matches_plain_and_path
-# GK2 any name starting grok- is taken as grok
+# N4GK2 any name starting grok- is taken as grok
 gw '    versioned.is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))' \
    '    versioned.is_some_and(|rest| !rest.is_empty()) // knife' \
    grok_binary_name_matches_plain_and_path
-# GK3 a listed brand whose real file is not known as it starts all the same
+# N4GK3 a listed brand whose real file is not known as it starts all the same
 ss '    if let Some((brand, _)) = brands.iter().find(|(_, is)| is(argv0) && !is(&real)) {' \
    '    if let Some((brand, _)) = brands.iter().find(|(_, is)| is(argv0) && !is(&real) && false) { // knife' \
    a_grok_its_installer_links_is_still_checked_and_an_unknown_real_file_starts_nothing
-# TD1 a result with no time of its own is left without one
+# N4TD1 a result with no time of its own is left without one
 tw '        Some(o) if is_result && !said => {' \
    '        Some(o) if is_result && !said && false => { // knife' \
    a_result_with_no_time_of_its_own_says_the_turn_s
-# TD2 a brand's own time is replaced
+# N4TD2 a brand's own time is replaced
 tw '        Some(o) if is_result && !said => {' \
    '        Some(o) if is_result && (!said || true) => { // knife' \
    a_result_with_no_time_of_its_own_says_the_turn_s
-# TD3 a turn of no measurable time says 0 (the page reads 0 as none said)
+# N4TD3 a turn of no measurable time says 0 (the page reads 0 as none said)
 tw '            o.insert("duration_ms".to_owned(), json!(ms.max(1)));' \
    '            o.insert("duration_ms".to_owned(), json!(ms)); // knife' \
    a_result_with_no_time_of_its_own_says_the_turn_s
-# TD4 the brand's result line is written as it came, untimed
+# N4TD4 the brand's result line is written as it came, untimed
 tw '            write_line(out_w, &result_timed(&out_line, ms_since(began)));' \
    '            write_line(out_w, &out_line); // knife' \
    every_turn_goes_through_aibds_spawn_and_its_stop_is_reported
@@ -53,23 +53,23 @@ so() { python3 -I scripts/knife.py crates/aibd/src/session_output.rs "$1" "$2" -
   -- cargo test -p aibd --locked --lib "session_output::tests::$3"; }
 sc() { python3 -I scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" --expect-fail "$3" \
   -- cargo test -p aibd --locked --test seat_codex "$3"; }
-# CX1 the model's finished message is not shown
+# N4CX1 the model's finished message is not shown
 cw '                if text.is_empty() {' \
    '                if text.is_empty() || true { // knife' \
    a_codex_answer_is_shown_as_every_other_brands
-# CX2 the turn's end is not shown (the page never sees the turn over)
+# N4CX2 the turn's end is not shown (the page never sees the turn over)
 cw '            Some("turn/completed") => {' \
    '            Some("turn/completed") if false => { // knife' \
    a_codex_answer_is_shown_as_every_other_brands
-# CX3 a request of codex's own (it has an id) is shown as the model's answer
+# N4CX3 a request of codex's own (it has an id) is shown as the model's answer
 cw '        if v.get("id").is_some() {' \
    '        if v.get("id").is_some() && false { // knife' \
    a_codex_answer_is_shown_as_every_other_brands
-# CX4 what is made of a line is not kept
+# N4CX4 what is made of a line is not kept
 so '            self.keep(&mut st, stream, l.as_bytes(), l.len() + 1, false);' \
    '            let _ = l; // knife' \
    what_more_makes_of_a_stdout_line_is_kept_right_after_it
-# CX5 a codex seat's output is started without the lines made for the page
+# N4CX5 a codex seat's output is started without the lines made for the page
 sc '            let more = pipe.as_ref().is_some_and(|p| p.codex.is_some()).then(|| {' \
    '            let more = pipe.as_ref().is_some_and(|p| p.codex.is_some() && false).then(|| { // knife' \
    a_codex_seat_is_spoken_to_in_its_protocol
@@ -77,109 +77,109 @@ sw() { python3 -I scripts/knife.py crates/aibd/src/session_policy_swap.rs "$1" "
   -- cargo test -p aibd --locked --lib "session_policy_swap::tests::$3"; }
 sa() { python3 -I scripts/knife.py crates/aibd/src/session_policy_add.rs "$1" "$2" --expect-fail "session_policy_add::tests::$3" \
   -- cargo test -p aibd --locked --lib "session_policy_add::tests::$3"; }
-# SW1 a candidate that is not its maker's is taken (and run)
+# N4SW1 a candidate that is not its maker's is taken (and run)
 sw '            if (ask.signed)(name, &real).ok()?.as_deref() != signer {' \
    '            if false && (ask.signed)(name, &real).ok()?.as_deref() != signer { // knife' \
    an_entry_of_an_unmeasured_version_is_swapped_for_the_measured_one_in_a_fixed_folder
-# SW2 a version is asked with aibd's own environment
+# N4SW2 a version is asked with aibd's own environment
 sw '        .env_clear()' \
    '        .env_remove("AIBD_KNIFE") // knife' \
    a_version_is_asked_with_an_empty_environment_and_a_home_of_its_own
-# SW3 an add leaves the entry of an unmeasured version as it is
+# N4SW3 an add leaves the entry of an unmeasured version as it is
 sa '    let swaps = crate::session_policy_swap::find(old_text, fixed, cfg!(windows), ask);' \
    '    let swaps: Vec<crate::session_policy_swap::Swap> = Vec::new(); // knife' \
    an_entry_of_an_unmeasured_version_is_changed_in_the_same_add
-# SW4 a program the look met as an older one is added as that older one
+# N4SW4 a program the look met as an older one is added as that older one
 sa '    let found = crate::session_policy_swap::prefer(found, fixed, cfg!(windows), ask);' \
    '    let found = found.to_vec(); // knife' \
    an_entry_of_an_unmeasured_version_is_changed_in_the_same_add
-# SW5 a program that never answers is run again at every asking
+# N4SW5 a program that never answers is run again at every asking
 sw '    if tries >= VERSION_TRIES {' \
    '    if tries >= VERSION_TRIES && false { // knife' \
    a_version_is_asked_once_and_a_silent_program_is_given_up
-# SW6 a version that was printed is not kept (the program runs at every read of the state)
+# N4SW6 a version that was printed is not kept (the program runs at every read of the state)
 sw '        keep(&VERSIONS, key, &printed);' \
    '        let _ = (&VERSIONS, key); // knife' \
    a_version_is_asked_once_and_a_silent_program_is_given_up
 se() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "seats::tests::$3" \
   -- cargo test -p aibd --locked --lib "seats::tests::$3"; }
-# WY1 an open's refusal does not say why (the page can only say it did not start)
+# N4WY1 an open's refusal does not say why (the page can only say it did not start)
 se '    if let Some(why) = crate::revive::start_reason(&e.1) {' \
    '    if let Some(why) = crate::revive::start_reason(&e.1).filter(|_| false) { // knife' \
    a_gate_refusal_says_why_in_a_fixed_word
-# WY2 a seat does not keep why its program was refused (a stopped seat says nothing once the page is loaded again)
+# N4WY2 a seat does not keep why its program was refused (a stopped seat says nothing once the page is loaded again)
 se '                .insert(seat_id.to_owned(), w);' \
    '                .remove(seat_id).map(|_| w); // knife' \
    a_seat_keeps_why_its_program_was_last_refused_as_a_fixed_word_only
-# WY3 a word that is not aibd's own is kept as the reason
+# N4WY3 a word that is not aibd's own is kept as the reason
 se '            .find(|known| *known == w)' \
    '            .find(|known| *known == w || true) // knife' \
    a_seat_keeps_why_its_program_was_last_refused_as_a_fixed_word_only
 uq() { python3 -I scripts/knife.py crates/aibd/src/usage.rs "$1" "$2" --expect-fail "usage::tests::$3" \
   -- cargo test -p aibd --locked --lib "usage::tests::$3"; }
-# RC1 a reset credit already redeemed is counted as available
+# N4RC1 a reset credit already redeemed is counted as available
 uq '        .filter(|c| c.status.as_deref() == Some("available"))' \
    '        .filter(|c| c.status.as_deref() == Some("available") || true) // knife' \
    codex_says_its_reset_credits_by_kind_and_nothing_else_of_them
-# RC2 every credit listed is read, however many
+# N4RC2 every credit listed is read, however many
 uq '        .take(RESET_CREDITS_MAX)' \
    '        .take(usize::MAX) // knife' \
    codex_says_its_reset_credits_by_kind_and_nothing_else_of_them
-# RC3 the reset credits never reach the page
+# N4RC3 the reset credits never reach the page
 uq '    if let Some(resets) = resets_of(v) {' \
    '    if let Some(resets) = resets_of(v).filter(|_| false) { // knife' \
    codex_says_its_reset_credits_by_kind_and_nothing_else_of_them
-# MS1 a name that is not a plain model name is shown as it came
+# N4MS1 a name that is not a plain model name is shown as it came
 uq '                let model = model_shape(u.model.as_deref()?)?;' \
    '                let model = u.model.as_deref()?; // knife' \
    a_seat_shows_the_model_its_own_program_said
-# MS2 a seat shows what an older session of it said
+# N4MS2 a seat shows what an older session of it said
 uq '        rows.sort_by_key(|u| u.order);' \
    '        rows.sort_by_key(|u| std::cmp::Reverse(u.order)); // knife' \
    a_seat_shows_the_model_its_own_program_said
-# GE1 a grok seat starts with one of grok's switches for other programs' set-up left on
+# N4GE1 a grok seat starts with one of grok's switches for other programs' set-up left on
 ss '    if !crate::grok_wire::compat_is_off(env) {' \
    '    if !crate::grok_wire::compat_is_off(env) && false { // knife' \
    a_grok_seat_is_checked_at_the_gate
-# GE2 one switch off is taken for all of them off
+# N4GE2 one switch off is taken for all of them off
 gw '    COMPAT_OFF.iter().all(|n| {' \
    '    COMPAT_OFF.iter().any(|n| { // knife' \
    a_grok_seat_turns_off_what_grok_takes_from_other_programs
-# GE3 a request's own value for a switch is kept beside aibd's
+# N4GE3 a request's own value for a switch is kept beside aibd's
 gw '    env.retain(|(k, _)| !COMPAT_OFF.iter().any(|n| k.eq_ignore_ascii_case(n)));' \
    '    env.retain(|(k, _)| !COMPAT_OFF.contains(&k.as_str())); // knife' \
    a_grok_seat_turns_off_what_grok_takes_from_other_programs
-# GE4 one of the ten switches is not given (Cursor's hooks stay on)
+# N4GE4 one of the ten switches is not given (Cursor's hooks stay on)
 gw '    "GROK_CURSOR_HOOKS_ENABLED",' \
    '    "GROK_CURSOR_HOOKS_ENABLED_", // knife' \
    a_grok_seat_turns_off_what_grok_takes_from_other_programs
-# GE5 a switch given twice, once on, is taken for off
+# N4GE5 a switch given twice, once on, is taken for off
 gw '        same.peek().is_some() && same.all(|(_, v)| v.to_str() == Some(COMPAT_OFF_VALUE))' \
    '        same.peek().is_some() && same.any(|(_, v)| v.to_str() == Some(COMPAT_OFF_VALUE)) // knife' \
    a_grok_seat_turns_off_what_grok_takes_from_other_programs
 ag() { python3 -I scripts/knife.py crates/aibd/src/agy_wire.rs "$1" "$2" --expect-fail "agy_wire::tests::$3" \
   -- cargo test -p aibd --locked --lib "agy_wire::tests::$3"; }
-# AP1 every plugin that is on is named, however many
+# N4AP1 every plugin that is on is named, however many
 ag '        .take(PLUGIN_NAMES_MAX)' \
    '        .take(usize::MAX) // knife' \
    hooks_mcp_and_plugins_of_the_user_refuse
-# AP2 a name that is not a plain name is listed as it came
+# N4AP2 a name that is not a plain name is listed as it came
 ag '                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))' \
    '                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b) || true) // knife' \
    hooks_mcp_and_plugins_of_the_user_refuse
-# GD1 what the listing marks off is left out although a cell is not off by the environment
+# N4GD1 what the listing marks off is left out although a cell is not off by the environment
 gw '    if !cells_off_by_env(&v) {' \
    '    if !cells_off_by_env(&v) && false { // knife' \
    what_the_switches_turned_off_is_left_out_only_when_every_condition_holds
-# GD2 an entry marked off one way only is left out
+# N4GD2 an entry marked off one way only is left out
 gw '    if e["disabled"] != true || e["compatibilityStatus"] != "disabled" {' \
    '    if e["disabled"] != true && e["compatibilityStatus"] != "disabled" { // knife' \
    what_the_switches_turned_off_is_left_out_only_when_every_condition_holds
-# GD3 an entry of Cursor is left out wherever its file is
+# N4GD3 an entry of Cursor is left out wherever its file is
 gw '        Some("cursor") => real.starts_with(home.join(".cursor")),' \
    '        Some("cursor") => !real.as_os_str().is_empty(), // knife' \
    what_the_switches_turned_off_is_left_out_only_when_every_condition_holds
-# GD4 the leaving-out is on before a turn was seen to run none (the unproven constant flipped)
+# N4GD4 the leaving-out is on before a turn was seen to run none (the unproven constant flipped)
 gw 'pub const PROVEN_1_0_70: bool = false;' \
    'pub const PROVEN_1_0_70: bool = true; // knife' \
    what_the_switches_turned_off_is_left_out_only_when_every_condition_holds
