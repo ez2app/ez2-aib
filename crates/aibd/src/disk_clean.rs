@@ -37,6 +37,8 @@ pub const PLUGIN: &str = "disk-clean";
 pub const SCAN: &str = "clean_scan";
 pub const APPLY: &str = "clean_apply";
 pub const EMPTY: &str = "clean_empty";
+/// The clean log, for the page (DESIGN-cleanlog-6770f-1128 r1).
+pub const LOG: &str = "clean_log";
 /// The owner's fingerprint for moving the listed entries into the trash.
 pub const OP_APPLY: &str = "clean.apply";
 /// The owner's fingerprint for emptying the trash now.
@@ -1437,14 +1439,25 @@ pub fn purge(trash: &Path, age: u64, now: SystemTime) -> (u64, u64) {
 /// [`purge`] of only the items named in `only` (the ones the owner's window named; an item
 /// moved in after it is kept).
 pub fn purge_some(trash: &Path, age: u64, now: SystemTime, only: Option<&[String]>) -> (u64, u64) {
+    let gone = purge_items(trash, age, now, only);
+    (gone.len() as u64, gone.iter().map(|(_, b)| b).sum())
+}
+
+/// [`purge_some`], each item deleted and its size (for the clean log).
+pub fn purge_items(
+    trash: &Path,
+    age: u64,
+    now: SystemTime,
+    only: Option<&[String]>,
+) -> Vec<(String, u64)> {
+    let mut out = Vec::new();
     if !trash_is_real(trash) {
-        return (0, 0);
+        return out;
     }
     let Ok(rd) = std::fs::read_dir(trash) else {
-        return (0, 0);
+        return out;
     };
     let now = secs(now);
-    let (mut n, mut bytes) = (0, 0);
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(at) = item_at(&name) else {
@@ -1467,11 +1480,10 @@ pub fn purge_some(trash: &Path, age: u64, now: SystemTime, only: Option<&[String
             std::fs::remove_file(&p)
         };
         if gone.is_ok() {
-            n += 1;
-            bytes += size;
+            out.push((name, size));
         }
     }
-    (n, bytes)
+    out
 }
 
 /// What `clean_apply` asks: ids only (and the ticket). A path, or any other key, is refused.
@@ -1505,6 +1517,8 @@ pub enum Done {
         id: String,
         path: PathBuf,
         bytes: u64,
+        /// The trash item it went into (`<unix>-<id>-<n>`), for the clean log.
+        item: String,
     },
     Skipped {
         id: String,
@@ -1598,7 +1612,8 @@ pub fn apply(
             out.push(skipped("move_failed"));
             continue;
         }
-        let item = trash.join(format!("{}-{}-{n}", secs(now), id));
+        let item_name = format!("{}-{}-{n}", secs(now), id);
+        let item = trash.join(&item_name);
         if std::fs::create_dir(&item).is_err() {
             out.push(skipped("move_failed"));
             continue;
@@ -1617,6 +1632,7 @@ pub fn apply(
                 id: id.clone(),
                 path: row.path.clone(),
                 bytes: row.bytes,
+                item: item_name,
             }),
             Err(e) => {
                 let _ = std::fs::remove_file(item.join("item.json"));
@@ -1654,7 +1670,8 @@ fn trash_json(trash: &Path) -> Value {
 pub fn scan_now(home: &Path, rules: &[Rule], roots: &Roots, procs: Option<&[Proc]>) -> Value {
     let now = SystemTime::now();
     let trash = trash_dir(home);
-    purge(&trash, PURGE_SECS, now);
+    let gone = purge_items(&trash, PURGE_SECS, now, None);
+    log_emptied(home, "empty_auto", PURGE_BY, &trash, &gone, now);
     let (cands, skips) = scan_all(rules, roots, procs, now);
     let mut rows = Vec::new();
     for c in cands {
@@ -1900,6 +1917,7 @@ pub async fn apply_act(st: AppState, body: Value, by: String) -> Response {
         return crate::repos::not_approved();
     }
     let sessions = st.sessions.clone();
+    let log_by = ask.by.clone();
     let done = tokio::task::spawn_blocking(move || {
         let trash = trash_dir(&home);
         let procs = procs_now();
@@ -1912,7 +1930,16 @@ pub async fn apply_act(st: AppState, body: Value, by: String) -> Response {
             &trash,
             SystemTime::now(),
         );
-        purge(&trash, PURGE_SECS, SystemTime::now());
+        log_applied(&home, &log_by, &scan, &done, SystemTime::now());
+        let gone = purge_items(&trash, PURGE_SECS, SystemTime::now(), None);
+        log_emptied(
+            &home,
+            "empty_auto",
+            PURGE_BY,
+            &trash,
+            &gone,
+            SystemTime::now(),
+        );
         (done, trash_json(&trash))
     })
     .await;
@@ -1924,7 +1951,9 @@ pub async fn apply_act(st: AppState, body: Value, by: String) -> Response {
     let mut bytes = 0u64;
     for d in &done {
         match d {
-            Done::Moved { id, path, bytes: b } => {
+            Done::Moved {
+                id, path, bytes: b, ..
+            } => {
                 bytes += b;
                 moved.push(json!({"id": id, "path": path, "bytes": b}));
             }
@@ -2000,7 +2029,7 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
     if let Some(why) = empty_refusal(&listed) {
         return crate::repos::nothing_to_do(why);
     }
-    let ask = empty_ask(by, &listed);
+    let ask = empty_ask(by.clone(), &listed);
     let Some(ticket) = ticket else {
         let names = listed.clone();
         let bytes = tokio::task::spawn_blocking(move || {
@@ -2022,7 +2051,9 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
         Err(_) => return crate::repos::not_approved(),
     }
     let got = tokio::task::spawn_blocking(move || {
-        purge_some(&trash, 0, SystemTime::now(), Some(&listed))
+        let gone = purge_items(&trash, 0, SystemTime::now(), Some(&listed));
+        log_emptied(&home, "empty", &by, &trash, &gone, SystemTime::now());
+        (gone.len() as u64, gone.iter().map(|(_, b)| b).sum::<u64>())
     })
     .await;
     let Ok((items, bytes)) = got else {
@@ -2036,6 +2067,294 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
     )
     .await;
     Json(json!({"state": "ok", "freed_bytes": bytes, "items": items})).into_response()
+}
+
+// ---- the clean log (DESIGN-cleanlog-6770f-1128 r1; 3e53b PRE-READ-cleanlog-patrol M1): written
+// here, shown by `clean_log`. Nothing that moves, deletes or decides reads it: `aib_cleanlog::read`
+// is in `log_read` only (a test counts it). ----
+
+/// Who empties the trash at seven days.
+pub const PURGE_BY: &str = "aibd:trash_seven_days";
+
+/// `by` as the log takes it (the page's `page:<hex>`); anything else is `page`.
+fn log_by(by: &str) -> String {
+    let ok = by.len() <= 120
+        && by
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'));
+    if ok {
+        by.to_string()
+    } else {
+        "page".into()
+    }
+}
+
+fn log_line(
+    event: &str,
+    at: u64,
+    kind: &str,
+    by: &str,
+    path: &Path,
+    why: &str,
+) -> aib_cleanlog::Line {
+    aib_cleanlog::Line {
+        event: event.into(),
+        at,
+        host: "this".into(),
+        scope: "B".into(),
+        kind: kind.into(),
+        path: path.to_string_lossy().into_owned(),
+        by: log_by(by),
+        why: why.into(),
+        ..aib_cleanlog::Line::default()
+    }
+}
+
+/// The clean log lines of one `clean_apply`: each moved item (`trashed`, its trash item) and each
+/// item left (`skipped`, its reason). An id not in the scan names no path and is not written.
+pub fn log_applied(home: &Path, by: &str, scan: &Scan, done: &[Done], now: SystemTime) {
+    let event = aib_cleanlog::event_id(now);
+    let at = secs(now);
+    for d in done {
+        let line = match d {
+            Done::Moved {
+                id,
+                path,
+                bytes,
+                item,
+            } => {
+                let why = scan
+                    .rows
+                    .iter()
+                    .find(|(i, _)| i == id)
+                    .map_or("unknown", |(_, c)| c.why);
+                let mut l = log_line(&event, at, "manual", by, path, why);
+                l.result = "trashed".into();
+                l.bytes.trashed = *bytes;
+                l.trash_item = item.clone();
+                l.restore = "trash".into();
+                l
+            }
+            Done::Skipped { id, reason } => {
+                let Some((_, c)) = scan.rows.iter().find(|(i, _)| i == id) else {
+                    continue;
+                };
+                let mut l = log_line(&event, at, "manual", by, &c.path, c.why);
+                l.result = "skipped".into();
+                l.reason = (*reason).into();
+                l.bytes.estimated = c.bytes;
+                l
+            }
+        };
+        // shown only: a line not written leaves the clean as it was
+        let _ = aib_cleanlog::append(home, &line);
+    }
+}
+
+/// The clean log lines of emptying `gone` (the trash items deleted and their sizes): `empty` by
+/// the owner, `empty_auto` at seven days.
+pub fn log_emptied(
+    home: &Path,
+    kind: &str,
+    by: &str,
+    trash: &Path,
+    gone: &[(String, u64)],
+    now: SystemTime,
+) {
+    if gone.is_empty() {
+        return;
+    }
+    let event = aib_cleanlog::event_id(now);
+    let at = secs(now);
+    let why = if kind == "empty" {
+        "trash_emptied"
+    } else {
+        "trash_seven_days"
+    };
+    for (name, bytes) in gone {
+        let mut l = log_line(&event, at, kind, by, &trash.join(name), why);
+        l.result = "removed".into();
+        l.bytes.freed = *bytes;
+        l.trash_item = name.clone();
+        let _ = aib_cleanlog::append(home, &l);
+    }
+}
+
+/// `clean_log` asks for a range (`day` / `week` / `month` / `year` / `all`) and, to page back,
+/// the last event the page has (`before`).
+pub fn asked_log(body: &Value) -> Option<(u64, Option<String>)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "range" | "before"))
+    {
+        return None;
+    }
+    let days = match o.get("range").map_or(Some("month"), Value::as_str)? {
+        "day" => 1,
+        "week" => 7,
+        "month" => 30,
+        "year" => 365,
+        "all" => 0,
+        _ => return None,
+    };
+    let before = match o.get("before") {
+        None => None,
+        Some(v) => Some(v.as_str().filter(|s| s.len() <= 40)?.to_string()),
+    };
+    Some((days, before))
+}
+
+/// The most cleans one `clean_log` answer lists, and the most items it shows of one clean.
+pub const LOG_PAGE: usize = 50;
+pub const LOG_ITEMS: usize = 200;
+
+/// One host's lines read back: this host's own log, or a copy of another's (`remote/<name>/`,
+/// labelled by the folder it was copied to, never by the line's own `host`: 3e53b L1).
+fn log_read(home: &Path, since: u64) -> Vec<(String, aib_cleanlog::Read)> {
+    let mut out = vec![("this".to_string(), aib_cleanlog::read(home, since))];
+    let remote = home.join("state").join("disk-clean").join("remote");
+    if let Ok(rd) = std::fs::read_dir(&remote) {
+        let mut names: Vec<String> = rd
+            .flatten()
+            .filter_map(|e| e.file_name().to_str().map(str::to_string))
+            .filter(|n| {
+                !n.is_empty()
+                    && n.len() <= 40
+                    && n != "this"
+                    && n.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            })
+            .collect();
+        names.sort();
+        for n in names {
+            let r = aib_cleanlog::read_dir(home, &remote.join(&n), since);
+            out.push((n, r));
+        }
+    }
+    out
+}
+
+fn line_json(l: &aib_cleanlog::Line, state: &str) -> Value {
+    // a trashed item empties itself seven days after it was moved in
+    let until = if l.result == "trashed" {
+        l.at + PURGE_SECS
+    } else {
+        0
+    };
+    json!({"path": l.path, "why": l.why, "result": l.result, "reason": l.reason,
+        "bytes": {"estimated": l.bytes.estimated, "freed": l.bytes.freed, "trashed": l.bytes.trashed},
+        "state": state, "until": until})
+}
+
+fn totals_json(t: &aib_cleanlog::Totals) -> Value {
+    json!({"freed": t.freed, "in_trash": t.in_trash, "left_trash": t.left_trash,
+        "listed": t.listed, "items": t.items, "cleans": t.events})
+}
+
+/// The `clean_log` answer for lines `since` on, before the clean `before`; `trash_has` = a trash
+/// item is there now. Cleans newest first, grouped by event and host; totals for this host and
+/// for the others apart (L1); unreadable lines counted (L4).
+pub fn log_answer(
+    hosts: &[(String, aib_cleanlog::Read)],
+    before: Option<&str>,
+    trash_has: &dyn Fn(&str) -> bool,
+) -> Value {
+    let mut this = Vec::new();
+    let mut others = Vec::new();
+    let mut unreadable = 0usize;
+    // (at, event, host) ⇒ lines
+    let mut cleans: Vec<((u64, String, String), Vec<&aib_cleanlog::Line>)> = Vec::new();
+    let mut at_of: std::collections::HashMap<(&str, &str), usize> =
+        std::collections::HashMap::new();
+    for (host, r) in hosts {
+        unreadable += r.unreadable;
+        for l in &r.lines {
+            if host == "this" {
+                this.push(l.clone());
+            } else {
+                others.push(l.clone());
+            }
+            match at_of.get(&(l.event.as_str(), host.as_str())) {
+                Some(&i) => {
+                    let (k, v) = &mut cleans[i];
+                    k.0 = k.0.max(l.at);
+                    v.push(l);
+                }
+                None => {
+                    at_of.insert((l.event.as_str(), host.as_str()), cleans.len());
+                    cleans.push(((l.at, l.event.clone(), host.clone()), vec![l]));
+                }
+            }
+        }
+    }
+    cleans.sort_by(|a, b| b.0.cmp(&a.0));
+    let start = before
+        .and_then(|b| cleans.iter().position(|(k, _)| k.1 == b))
+        .map_or(0, |i| i + 1);
+    let shown: Vec<Value> = cleans[start.min(cleans.len())..]
+        .iter()
+        .take(LOG_PAGE)
+        .map(|((at, event, host), ls)| {
+            let state = |l: &aib_cleanlog::Line| match l.result.as_str() {
+                "trashed" if host == "this" && trash_has(&l.trash_item) => "in_trash",
+                "trashed" => "left_trash",
+                "removed" => "freed",
+                _ => "not_cleaned",
+            };
+            let (done, left): (Vec<&aib_cleanlog::Line>, Vec<_>) = ls
+                .iter()
+                .copied()
+                .partition(|l| matches!(l.result.as_str(), "trashed" | "removed"));
+            json!({
+                "event": event, "at": at, "host": host, "kind": ls[0].kind, "by": ls[0].by,
+                "items": done.iter().take(LOG_ITEMS).map(|&l| line_json(l, state(l))).collect::<Vec<_>>(),
+                "skipped": left.iter().take(LOG_ITEMS).map(|&l| line_json(l, state(l))).collect::<Vec<_>>(),
+                "more_items": (done.len() + left.len()).saturating_sub(done.len().min(LOG_ITEMS) + left.len().min(LOG_ITEMS)),
+            })
+        })
+        .collect();
+    let more = cleans.len() > start + shown.len();
+    json!({
+        "state": "ok",
+        "cleans": shown,
+        "more": more,
+        "totals": {
+            "this": totals_json(&aib_cleanlog::totals(&this, trash_has)),
+            // another host's trash is not looked at from here: its trashed lines are not freed
+            "others": totals_json(&aib_cleanlog::totals(&others, |_| false)),
+        },
+        "unreadable_lines": unreadable,
+    })
+}
+
+/// `clean_log`, for the built-in page.
+pub async fn log_act(body: Value) -> Response {
+    let Some((days, before)) = asked_log(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_clean_log");
+    };
+    let Some((home, on)) = plugin_on() else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "no_home");
+    };
+    if !on {
+        return refuse(StatusCode::CONFLICT, "plugin_off");
+    }
+    let got = tokio::task::spawn_blocking(move || {
+        let now = secs(SystemTime::now());
+        let since = if days == 0 {
+            0
+        } else {
+            now.saturating_sub(days * 86_400)
+        };
+        let hosts = log_read(&home, since);
+        let items: std::collections::HashSet<String> =
+            trash_items(&trash_dir(&home)).into_iter().collect();
+        log_answer(&hosts, before.as_deref(), &|n| items.contains(n))
+    })
+    .await;
+    match got {
+        Ok(v) => Json(v).into_response(),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "clean_log_failed"),
+    }
 }
 
 #[doc(hidden)]
@@ -2765,7 +3084,12 @@ mod tests {
         let refused = act
             .find("if let Some(why) = empty_refusal(&listed) {\n        return crate::repos::nothing_to_do(why);")
             .expect("reason: trash_empty_not_nothing");
-        for later in ["empty_ask(", "asked_shown(", "approved_for(", "purge_some("] {
+        for later in [
+            "empty_ask(",
+            "asked_shown(",
+            "approved_for(",
+            "purge_items(",
+        ] {
             assert!(
                 refused < act.find(later).expect("later"),
                 "reason: trash_empty_after_{later}"
@@ -2793,7 +3117,7 @@ mod tests {
                 "Err(\"trash_changed\") => return refuse(StatusCode::CONFLICT, \"trash_changed\"),",
             )
             .expect("reason: trash_changed_not_409");
-        assert!(answered < act.find("purge_some(").expect("purge"));
+        assert!(answered < act.find("purge_items(").expect("purge"));
         // the count the scan and apply show is the items the window lists
         let t = tempfile::tempdir().expect("tmp");
         let trash = t.path().join("trash");
@@ -3509,5 +3833,252 @@ mod tests {
             "reason: running_build_moved"
         );
         assert!(b.bin("aibd.bak-d").exists());
+    }
+
+    // ---- the clean log (DESIGN-cleanlog-6770f-1128 r1) ----
+
+    /// CL: a clean writes each moved item (`trashed`, its trash item) and each one left
+    /// (`skipped`, its reason) under one event; the answer shows it in the trash, then freed once
+    /// the trash is emptied (not twice: CL10), and an id the scan never had names no path.
+    #[cfg(unix)]
+    #[test]
+    fn a_clean_and_an_emptying_are_logged_and_counted_once() {
+        let t = claude_home();
+        let rules = [rule("claude-old")];
+        let scan = scan_of(t.path(), &rules);
+        let trash = trash_dir(t.path());
+        let mut done = apply(
+            &scan,
+            &["c_0".into()],
+            &rules,
+            &roots(t.path()),
+            Some(&[]),
+            &trash,
+            later(),
+        );
+        done.push(Done::Skipped {
+            id: "c_0".into(),
+            reason: "in_use",
+        });
+        done.push(Done::Skipped {
+            id: "c_nope".into(),
+            reason: "unknown_id",
+        });
+        log_applied(t.path(), "page:00ff", &scan, &done, later());
+        let r = aib_cleanlog::read(t.path(), 0);
+        assert_eq!(r.unreadable, 0);
+        let results: Vec<_> = r
+            .lines
+            .iter()
+            .map(|l| (l.result.as_str(), l.reason.as_str()))
+            .collect();
+        assert_eq!(results.len(), 2, "reason: unknown_id_written {results:?}");
+        assert!(results.contains(&("trashed", "")) && results.contains(&("skipped", "in_use")));
+        let moved = r
+            .lines
+            .iter()
+            .find(|l| l.result == "trashed")
+            .expect("moved");
+        assert_eq!(
+            moved.path,
+            versions(t.path()).join("2.0.1").to_string_lossy()
+        );
+        assert_eq!(moved.why, "old_version");
+        assert!(
+            trash.join(&moved.trash_item).is_dir(),
+            "reason: trash_item_not_the_item"
+        );
+        let names = trash_items(&trash);
+        let a = log_answer(
+            &[("this".into(), aib_cleanlog::read(t.path(), 0))],
+            None,
+            &|n| names.iter().any(|x| x == n),
+        );
+        assert_eq!(a["totals"]["this"]["in_trash"], json!(moved.bytes.trashed));
+        assert_eq!(
+            a["totals"]["this"]["freed"],
+            json!(0),
+            "reason: trash_counted_freed"
+        );
+        assert_eq!(a["cleans"][0]["items"][0]["state"], json!("in_trash"));
+        assert_eq!(a["cleans"][0]["skipped"][0]["reason"], json!("in_use"));
+        // emptied: freed once
+        let gone = purge_items(&trash, 0, later(), None);
+        log_emptied(
+            t.path(),
+            "empty",
+            "page:00ff",
+            &trash,
+            &gone,
+            test_after(3 * RECENT_SECS),
+        );
+        let a = log_answer(
+            &[("this".into(), aib_cleanlog::read(t.path(), 0))],
+            None,
+            &|_| false,
+        );
+        assert_eq!(
+            a["totals"]["this"]["freed"],
+            json!(moved.bytes.trashed),
+            "reason: counted_twice"
+        );
+        assert_eq!(a["totals"]["this"]["in_trash"], json!(0));
+        assert_eq!(a["totals"]["this"]["cleans"], json!(2));
+        assert_eq!(
+            a["cleans"][0]["kind"],
+            json!("empty"),
+            "reason: newest_first"
+        );
+    }
+
+    /// L1 / CL7: another host's lines are labelled by the folder they were copied to, not by the
+    /// host they name; their totals are apart from this host's, and their trash is not looked at.
+    #[test]
+    fn another_hosts_lines_are_labelled_by_where_they_came_from() {
+        let t = tempfile::tempdir().expect("tmp");
+        let mut l = aib_cleanlog::Line {
+            event: "1795849000-0001".into(),
+            at: 1_795_849_000,
+            host: "this".into(),
+            scope: "A".into(),
+            kind: "receipt_tree".into(),
+            path: "/Users/someone/wt.noindex/x-tree".into(),
+            by: "seat:90856".into(),
+            why: "green_done".into(),
+            result: "removed".into(),
+            ..aib_cleanlog::Line::default()
+        };
+        l.bytes.freed = 35_000;
+        let remote = t.path().join("state/disk-clean/remote/lin-macmini");
+        // the copy is written as the host wrote it: its own log format under remote/<name>/
+        let other_home = t.path().join("other");
+        aib_cleanlog::append(&other_home, &l).expect("append");
+        std::fs::create_dir_all(remote.parent().expect("p")).expect("dir");
+        std::fs::rename(aib_cleanlog::log_dir(&other_home), &remote).expect("mv");
+        let hosts = log_read(t.path(), 0);
+        let a = log_answer(&hosts, None, &|_| true);
+        assert_eq!(
+            a["cleans"][0]["host"],
+            json!("lin-macmini"),
+            "reason: host_from_line"
+        );
+        assert_eq!(
+            a["totals"]["this"]["freed"],
+            json!(0),
+            "reason: other_host_counted_here"
+        );
+        assert_eq!(a["totals"]["others"]["freed"], json!(35_000));
+    }
+
+    /// M1 / CL1: the log is read in `log_read` only: nothing that moves, deletes or decides
+    /// reads it.
+    #[test]
+    fn the_clean_log_is_read_for_the_page_only() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut found = 0;
+        let mut stack = vec![dir];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).expect("src").flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let src = std::fs::read_to_string(&p).expect("read");
+                    // the program, not its tests (which read back what they wrote)
+                    let prog = src.split("\n#[cfg(test)]\nmod tests").next().unwrap_or("");
+                    found += prog.matches(&format!("aib_cleanlog::{}", "read")).count();
+                }
+            }
+        }
+        let src = include_str!("disk_clean.rs").replace("\r\n", "\n");
+        let at = src.find("fn log_read(").expect("reason: log_read_moved");
+        let body = &src[at..at + src[at..].find("\n}\n").expect("end")];
+        let here = body.matches(&format!("aib_cleanlog::{}", "read")).count();
+        assert_eq!(here, 2, "reason: log_read_reads_both");
+        assert_eq!(found, here, "reason: log_read_elsewhere");
+    }
+
+    /// M2 / CL8: every reason a clean leaves an item with is one the log takes.
+    #[test]
+    fn every_skip_reason_is_one_the_log_takes() {
+        let mut missing = Vec::new();
+        for src in [
+            include_str!("disk_clean.rs"),
+            include_str!("disk_clean_dev.rs"),
+        ] {
+            for pat in ["skipped(\"", "reason: \"", "skip(None, \"", "Err(\""] {
+                for (i, _) in src.match_indices(pat) {
+                    let rest = &src[i + pat.len()..];
+                    let code = &rest[..rest.find('"').unwrap_or(0)];
+                    let a_code = !code.is_empty()
+                        && code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+                    // not a skip: the acts' answers and the log's own checks
+                    let answer = matches!(
+                        code,
+                        "trash_changed"
+                            | "not_approved"
+                            | "trash_empty"
+                            | "nothing_to_clean"
+                            | "no"
+                    ) || code.starts_with("bad_")
+                        || code.ends_with("_moved");
+                    if a_code && !answer && !aib_cleanlog::REASONS.contains(&code) {
+                        missing.push(code.to_string());
+                    }
+                }
+            }
+        }
+        missing.sort();
+        missing.dedup();
+        assert!(
+            missing.is_empty(),
+            "reason: skip_reason_not_in_log {missing:?}"
+        );
+    }
+
+    /// `clean_log` takes a range and a clean to page back from, nothing else.
+    #[test]
+    fn clean_log_takes_a_range_only() {
+        assert_eq!(asked_log(&json!({"type": LOG})), Some((30, None)));
+        assert_eq!(
+            asked_log(&json!({"type": LOG, "range": "day"})),
+            Some((1, None))
+        );
+        assert_eq!(
+            asked_log(&json!({"type": LOG, "range": "all"})),
+            Some((0, None))
+        );
+        assert_eq!(
+            asked_log(&json!({"type": LOG, "range": "week", "before": "1795849000-0a1b"})),
+            Some((7, Some("1795849000-0a1b".into())))
+        );
+        for bad in [
+            json!({"type": LOG, "range": "decade"}),
+            json!({"type": LOG, "path": "/"}),
+            json!({"type": LOG, "range": 7}),
+        ] {
+            assert_eq!(asked_log(&bad), None, "{bad}");
+        }
+    }
+
+    /// The seven-day emptying is logged as `empty_auto`, an emptying of nothing writes nothing.
+    #[test]
+    fn the_seven_day_emptying_is_logged() {
+        let t = tempfile::tempdir().expect("tmp");
+        let trash = trash_dir(t.path());
+        let now = SystemTime::now();
+        let old = secs(now) - PURGE_SECS - 1;
+        put(&trash.join(format!("{old}-c_a-0/moved/f")), 4);
+        log_emptied(t.path(), "empty_auto", PURGE_BY, &trash, &[], now);
+        assert!(aib_cleanlog::read(t.path(), 0).lines.is_empty());
+        let gone = purge_items(&trash, PURGE_SECS, now, None);
+        log_emptied(t.path(), "empty_auto", PURGE_BY, &trash, &gone, now);
+        let r = aib_cleanlog::read(t.path(), 0);
+        assert_eq!(r.lines.len(), 1);
+        assert_eq!(
+            (r.lines[0].kind.as_str(), r.lines[0].result.as_str()),
+            ("empty_auto", "removed")
+        );
+        assert_eq!(r.lines[0].trash_item, format!("{old}-c_a-0"));
     }
 }

@@ -80,6 +80,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::disk_clean::SCAN,
     crate::disk_clean::APPLY,
     crate::disk_clean::EMPTY,
+    crate::disk_clean::LOG,
     crate::account_relay::LIST,
     crate::account_relay::ADD,
     crate::account_relay::REMOVE,
@@ -751,6 +752,18 @@ pub async fn act(
                 );
             }
             return crate::disk_clean::scan_act(&st).await;
+        }
+        // the clean log names the home folder's paths as the scan does: the built-in page only
+        Some(crate::disk_clean::LOG) => {
+            let reads_as_user_page = held_as_user_page(&page).await;
+            if reads_as_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the clean log is read from the built-in page only",
+                );
+            }
+            return crate::disk_clean::log_act(body).await;
         }
         Some(crate::disk_clean::APPLY | crate::disk_clean::EMPTY) => {
             let cleans_not_from_this_page = held_as_user_page(&page).await || page.carried;
