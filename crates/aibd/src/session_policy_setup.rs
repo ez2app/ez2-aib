@@ -217,7 +217,7 @@ pub fn signed(name: &str, real: &Path) -> Result<Option<String>, String> {
     {
         let team = crate::provider_maker::policy_team(name)
             .ok_or_else(|| "no maker known for this program".to_string())?;
-        crate::provider_maker::mac_signed_by_team(real, team)
+        crate::provider_maker::mac_signed_by_team(real, team, crate::provider_maker::Strength::Look)
             .map(|()| Some(team.to_owned()))
             .map_err(|_| format!("not signed by its maker (Team ID {team})"))
     }

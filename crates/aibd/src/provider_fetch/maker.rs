@@ -64,8 +64,9 @@ pub fn signed_by_maker(provider: &str, path: &Path, file: &File) -> Result<(), &
     let Some((org, team)) = maker(provider) else {
         return Err(ERR_NOT_OFFERED);
     };
-    // the open file's own metadata: the very file checked, once until it changes
-    let stamp = || file.metadata().ok().map(|m| stamp_of(&m));
+    // the open file's own metadata and content: the very file checked, once until it changes
+    // (3e53b M10: content, not only times, for a check that lets a program run)
+    let stamp = || content_stamp_of(file);
     #[cfg(windows)]
     {
         let _ = team;
@@ -124,17 +125,77 @@ pub fn policy_team(name: &str) -> Option<&'static str> {
 /// through Apple's root with a Developer ID leaf of `team`, in one codesign call with the
 /// requirement (3e53b r1 f g: not `--verify` then reading `-dv`, which a self-signed file
 /// passes). `Err("not_trusted")` otherwise.
+///
+/// One codesign per file until it changes (ebab8 11-28 09:54: GET /guide took 7-15 s). `Look`
+/// (the page's and the guide's look) keys the file by its metadata; `Open` (a seat open, the
+/// check that stands) by its content's SHA-256 too, so a file rewritten in place with its times
+/// put back is checked again (3e53b OPINION-guide M10). The two never share an answer.
 #[cfg(target_os = "macos")]
-pub fn mac_signed_by_team(path: &Path, team: &str) -> Result<(), &'static str> {
-    // one codesign per file until it changes (ebab8 11-28 09:54: GET /guide took 7-15 s)
-    checked_once(
-        "mac_team",
-        team,
-        path,
-        || std::fs::metadata(path).ok().map(|m| stamp_of(&m)),
-        std::time::Instant::now(),
-        || mac_codesign(path, &mac_requirement(team)),
-    )
+pub fn mac_signed_by_team(path: &Path, team: &str, strength: Strength) -> Result<(), &'static str> {
+    let check = || mac_codesign(path, &mac_requirement(team));
+    let now = std::time::Instant::now();
+    match strength {
+        Strength::Look => checked_once(
+            "mac_team_look",
+            team,
+            path,
+            || std::fs::metadata(path).ok().map(|m| stamp_of(&m)),
+            now,
+            check,
+        ),
+        Strength::Open => checked_once(
+            "mac_team_open",
+            team,
+            path,
+            || content_stamp_at(path),
+            now,
+            check,
+        ),
+    }
+}
+
+/// How a signature check's answer is kept ([`mac_signed_by_team`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Strength {
+    /// The file's metadata: a look that shows, never one that lets a program run.
+    Look,
+    /// The metadata and the content's SHA-256: what a seat open (the check that stands) uses.
+    Open,
+}
+
+/// [`stamp_of`] with the SHA-256 of everything `r` gives (the file's content).
+pub fn content_stamp(m: &std::fs::Metadata, r: &mut impl std::io::Read) -> Option<Stamp> {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let k = r.read(&mut buf).ok()?;
+        if k == 0 {
+            break;
+        }
+        h.update(buf.get(..k)?);
+    }
+    let mut s = stamp_of(m);
+    s.sha = Some(h.finalize().into());
+    Some(s)
+}
+
+/// [`content_stamp`] of the file at `path`.
+pub fn content_stamp_at(path: &Path) -> Option<Stamp> {
+    let mut f = File::open(path).ok()?;
+    let m = f.metadata().ok()?;
+    content_stamp(&m, &mut f)
+}
+
+/// [`content_stamp`] of an open file, read from its start and put back at its start.
+pub fn content_stamp_of(file: &File) -> Option<Stamp> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = file;
+    f.seek(SeekFrom::Start(0)).ok()?;
+    let m = f.metadata().ok()?;
+    let s = content_stamp(&m, &mut f);
+    f.seek(SeekFrom::Start(0)).ok()?;
+    s
 }
 
 /// How long a signature found good is taken as good for the very same file (ebab8 11-28 09:54).
@@ -150,6 +211,8 @@ pub struct Stamp {
     a: u64,
     b: u64,
     c: i64,
+    /// The content's SHA-256 ([`content_stamp`]); none for a look ([`Strength::Look`]).
+    sha: Option<[u8; 32]>,
 }
 
 /// [`Stamp`] of a file's metadata.
@@ -165,6 +228,7 @@ pub fn stamp_of(m: &std::fs::Metadata) -> Stamp {
             c: m.ctime()
                 .wrapping_mul(1_000_000_000)
                 .wrapping_add(m.ctime_nsec()),
+            sha: None,
         }
     }
     #[cfg(windows)]
@@ -176,6 +240,7 @@ pub fn stamp_of(m: &std::fs::Metadata) -> Stamp {
             a: m.creation_time(),
             b: m.last_write_time(),
             c: 0,
+            sha: None,
         }
     }
     #[cfg(not(any(unix, windows)))]
@@ -186,6 +251,7 @@ pub fn stamp_of(m: &std::fs::Metadata) -> Stamp {
             a: 0,
             b: 0,
             c: 0,
+            sha: None,
         }
     }
 }
@@ -362,6 +428,55 @@ mod tests {
     /// ebab8 11-28 09:54: a signature is checked once per file; the same file again (the
     /// guide's next GET, a seat open) starts no check; a changed or replaced file, ten minutes
     /// later, or a no checks again.
+    /// GO1 (3e53b 11-28 10:01, OPINION-guide M10): a file rewritten in place with its write time
+    /// put back keeps every metadata field a program can set; the content key still differs, so
+    /// a seat open checks it again. A look's answer is never a seat open's.
+    #[test]
+    fn a_file_rewritten_in_place_with_its_time_put_back_is_checked_again_at_open() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("claude");
+        std::fs::write(&p, b"aaaa").unwrap();
+        let m = std::fs::metadata(&p).unwrap();
+        // the same metadata, other bytes: other keys
+        let a = content_stamp(&m, &mut &b"aaaa"[..]).unwrap();
+        let b = content_stamp(&m, &mut &b"bbbb"[..]).unwrap();
+        assert_ne!(a, b, "reason: content_not_in_the_key");
+        assert_eq!(a, content_stamp(&m, &mut &b"aaaa"[..]).unwrap());
+        assert_ne!(a, stamp_of(&m), "reason: look_key_is_an_open_key");
+        // the real file: rewritten in place, its write time put back
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let yes = || {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        };
+        let st = || content_stamp_at(&p);
+        let t0 = std::time::Instant::now();
+        checked_once("test_go1", "T", &p, st, t0, yes).unwrap();
+        let was = m.modified().unwrap();
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().write(true).open(&p).unwrap();
+            f.write_all(b"bbbb").unwrap();
+            f.set_modified(was).unwrap();
+        }
+        assert_eq!(std::fs::metadata(&p).unwrap().modified().unwrap(), was);
+        checked_once("test_go1", "T", &p, st, t0, yes).unwrap();
+        assert_eq!(
+            n.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "reason: rewritten_file_not_checked_again"
+        );
+        // an open file is read from its start and left at its start
+        let f = std::fs::File::open(&p).unwrap();
+        assert!(content_stamp_of(&f).is_some());
+        {
+            use std::io::Read;
+            let mut back = String::new();
+            (&f).read_to_string(&mut back).unwrap();
+            assert_eq!(back, "bbbb", "reason: file_left_past_its_start");
+        }
+    }
+
     #[test]
     fn a_signature_is_checked_once_per_file_until_it_changes() {
         let t = tempfile::tempdir().unwrap();
@@ -422,7 +537,8 @@ mod tests {
         // the maker check with Windows Authenticode)
         let src = include_str!("maker.rs").replace("\r\n", "\n");
         for want in [
-            "checked_once(\n        \"mac_team\",",
+            "Strength::Open => checked_once(\n            \"mac_team_open\",\n            team,\n            path,\n            || content_stamp_at(path),",
+            "let stamp = || content_stamp_of(file);",
             "checked_once(\n            \"win_org\",",
             "checked_once(\n            \"mac_maker\",",
         ] {
