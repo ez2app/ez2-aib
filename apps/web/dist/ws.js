@@ -36,9 +36,18 @@
     return j;
   }
   const get = (p, opt) => call('GET', p, undefined, opt);
-  const GUIDE_ACTS = /^((seat|session_policy|acct|repo|skill|host|test_host)_|provider_relogin$)/;
+  const GUIDE_ACTS = new Set([
+    'seat_open', 'seat_start', 'seat_restart', 'seat_archive', 'seat_clear',
+    'session_policy_set', 'perm_template_apply', 'perm_template_set', 'perm_template_add',
+    'provider_install', 'provider_update', 'provider_relogin', 'provider_relogin_code',
+    'acct_add', 'acct_remove', 'acct_label',
+    'repo_register', 'repo_add',
+    'skill_save', 'skill_git_add', 'skill_toggle',
+    'test_host_add', 'test_host_remove', 'host_add', 'host_remove',
+    'thread_send', 'message_send',
+  ]);
   const act = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f)).then((r) => {
-    if (GUIDE_ACTS.test(type) && S.gInit && typeof guideLoad === 'function') guideLoad().then(() => renderSoft()).catch(() => {});
+    if (GUIDE_ACTS.has(type) && S.gInit && typeof guideLoad === 'function') guideLoad().then(() => renderSoft()).catch(() => {});
     return r;
   });
   const soft = (p) => p.catch((e) => (e && (e.status === 404 || e.status === 403) ? null : Promise.reject(e)));
