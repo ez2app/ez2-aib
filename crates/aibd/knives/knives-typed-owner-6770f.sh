@@ -16,3 +16,7 @@ to '            if let Some(no) = typed_refusal(said) {' '            if let Som
 to '            if let Some(ty) = typed {' '            if let Some(ty) = typed.filter(|_| false) { // knife' only_the_phrase_typed_goes_on_to_the_fingerprint
 # N2 a second typing window while one is open
 to '            Some(_) if self.typing.swap(true, std::sync::atomic::Ordering::SeqCst) => {' '            Some(_) if self.typing.swap(true, std::sync::atomic::Ordering::SeqCst) && false => { // knife' one_typing_window_at_a_time
+# L1 (3e53b REVIEW-typed) a window that could not get its time limit is taken as typed
+to '        A::Unavailable("no_timer") => Some("typed_no_timer"),' '        A::Unavailable("no_timer") => None, // knife' only_the_phrase_typed_goes_on_to_the_fingerprint
+# L1 the typing slot is never given back (every later red ask typed_busy)
+to '            .store(false, std::sync::atomic::Ordering::SeqCst);' '            .store(true, std::sync::atomic::Ordering::SeqCst); // knife' only_the_phrase_typed_goes_on_to_the_fingerprint

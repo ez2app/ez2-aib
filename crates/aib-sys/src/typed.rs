@@ -46,7 +46,8 @@ pub enum Answer {
     Mistyped,
     Cancelled,
     TimedOut,
-    /// No window could be shown here (`no_gui`, `no_window`, `no_subclass`, `unsupported`).
+    /// No window could be shown here (`no_gui`, `no_window`, `no_subclass`, `no_timer`,
+    /// `unsupported`).
     Unavailable(&'static str),
 }
 
@@ -628,7 +629,14 @@ mod imp {
         EDIT_PROC.with(|p| p.set(old_proc));
         let ms = u32::try_from(ask.timeout.as_millis()).unwrap_or(u32::MAX);
         // SAFETY: a timer on our live window, no callback (WM_TIMER comes to wnd_proc)
-        unsafe { SetTimer(win, TIMER, ms, None) };
+        let timer = unsafe { SetTimer(win, TIMER, ms, None) };
+        if timer == 0 {
+            // no time limit: a window nobody answers would hold the one typing slot for good
+            // (3e53b REVIEW-typed-6770f-3e53b-9ff94a48 L1)
+            // SAFETY: our live window
+            unsafe { DestroyWindow(win) };
+            return Answer::Unavailable("no_timer");
+        }
         // SAFETY: our own window; Windows may refuse a background process the foreground
         unsafe { SetForegroundWindow(win) };
         // SAFETY: the edit control of our window takes the keys

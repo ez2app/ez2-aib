@@ -925,6 +925,7 @@ pub fn typed_refusal(a: aib_sys::typed::Answer) -> Option<&'static str> {
         A::TimedOut => Some("typed_timeout"),
         A::Unavailable("no_gui") => Some("typed_no_gui"),
         A::Unavailable("no_subclass") => Some("typed_no_subclass"),
+        A::Unavailable("no_timer") => Some("typed_no_timer"),
         A::Unavailable(_) => Some("typed_unavailable"),
     }
 }
@@ -978,8 +979,9 @@ impl Owner {
         }
     }
 
-    /// Another typing window (tests).
-    pub fn typed_by(mut self, typer: Typer) -> Owner {
+    /// Another typing window (tests only: 3e53b REVIEW-typed N1).
+    #[cfg(test)]
+    pub(crate) fn typed_by(mut self, typer: Typer) -> Owner {
         self.typer = typer;
         self
     }
@@ -2138,6 +2140,7 @@ mod tests {
             A::Cancelled => |_| A::Cancelled,
             A::TimedOut => |_| A::TimedOut,
             A::Unavailable("no_subclass") => |_| A::Unavailable("no_subclass"),
+            A::Unavailable("no_timer") => |_| A::Unavailable("no_timer"),
             A::Unavailable(_) => |_| A::Unavailable("no_gui"),
         }
     }
@@ -2168,6 +2171,7 @@ mod tests {
             (A::TimedOut, "typed_timeout"),
             (A::Unavailable("no_gui"), "typed_no_gui"),
             (A::Unavailable("no_subclass"), "typed_no_subclass"),
+            (A::Unavailable("no_timer"), "typed_no_timer"),
         ] {
             let (o, heard) = typed_owner(a);
             let x = reg();
@@ -2178,6 +2182,12 @@ mod tests {
                 "reason: typed_not_refused {a:?}"
             );
             assert!(!o.approved_for(&t, &x), "reason: approved_untyped {a:?}");
+            // the typing slot is back after a refusal (3e53b REVIEW-typed L1: else typed_busy
+            // for good)
+            assert!(
+                matches!(o.ask_with(&x, Some(red()), inline), Asked::Ticket(_)),
+                "reason: slot_kept_after_refusal {a:?}"
+            );
             assert!(
                 heard
                     .0
