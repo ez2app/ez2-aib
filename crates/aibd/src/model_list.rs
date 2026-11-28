@@ -231,6 +231,16 @@ pub fn models_of(
     (out, source)
 }
 
+/// Is `model` one of the models the page offers for `brand` now (its list, not the default row)?
+/// claude: its aliases; codex: its own cache; grok, copilot and agy have no list in this version,
+/// so none (fc7f9 21:12, 3e53b L: a default is set from the list or cleared, nothing else).
+pub fn listed(brand: &str, model: &str, codex: Option<&Codex>) -> bool {
+    models_of(brand, None, &[], codex)
+        .0
+        .iter()
+        .any(|r| r["id"] == model)
+}
+
 /// Adds `default_model`, `models`, `models_source` (codex: `models_fetched_at`) to every
 /// provider row of a version body.
 pub fn add_to(
@@ -317,6 +327,31 @@ mod tests {
             parse_codex(long.as_bytes()).unwrap().models.is_empty(),
             "reason: long_id_listed"
         );
+    }
+
+    /// A default may be set to a listed model only (fc7f9 21:12): claude's aliases, codex's own
+    /// cache; a brand with no list (grok, copilot, agy) none; a default not in the list is not
+    /// taken as listed.
+    #[test]
+    fn a_default_may_be_set_to_a_listed_model_only() {
+        assert!(listed("claude", "sonnet", None));
+        assert!(!listed("claude", "foo", None), "reason: unlisted_taken");
+        let c = parse_codex(CACHE.as_bytes()).unwrap();
+        assert!(listed("codex", "gpt-6.2-sol", Some(&c)));
+        assert!(
+            !listed("codex", "gpt-reserve", Some(&c)),
+            "reason: hidden_taken"
+        );
+        assert!(
+            !listed("codex", "gpt-6.2-sol", None),
+            "reason: no_cache_taken"
+        );
+        for b in ["grok", "copilot", "agy"] {
+            assert!(
+                !listed(b, "grok-4", None),
+                "reason: listless_brand_taken {b}"
+            );
+        }
     }
 
     /// A13-2: the default first; claude says its list is aibd's aliases; used is marked.
