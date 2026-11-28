@@ -5,7 +5,9 @@
 //! the one record that the person went through the first list.
 //!
 //! Nothing decides anything from this module or its record (knife a): no gate, no act and no
-//! seat open reads them. The GET writes nothing and starts nothing (knives b, n, p); before the
+//! seat open reads them. The GET writes nothing and starts nothing (knives b, n, p) but the
+//! session policy's own signature look, off the request and one at a time (DECISION-guide-
+//! nonblocking-ebab8-1128 §二 2: `checking` until it is known); before the
 //! page is paired it says only that aibd is up and pairing is next (knives c, f); every `why`
 //! is a word of this file, never a path, an account, a machine or a program's output (knives e,
 //! q).
@@ -35,10 +37,14 @@ pub const START: [&str; 6] = ["health", "pair", "claude", "allow", "first", "tou
 /// The second list (r4 / r4b: only `host_add` is read in this version).
 pub const HOSTS: [&str; 4] = ["host_add", "host_reach", "host_handoff", "site_first"];
 
+/// The `claude` step while its signature is being checked off the request (DECISION-guide-
+/// nonblocking-ebab8-1128 §二 2): not done, not failed, no button (§二 3).
+pub const CHECKING: &str = "checking";
+
 /// What the GET reads, gathered once, off the runtime.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
-    /// ok / not_found / npm_only / not_logged_in
+    /// ok / not_found / npm_only / not_logged_in / checking ([`CHECKING`])
     pub claude: &'static str,
     /// ok / no_policy / no_claude
     pub allow: &'static str,
@@ -104,6 +110,12 @@ pub fn body(f: &Facts) -> Value {
             _ => Some("provider_install"),
         },
     );
+    // §二 3: "?" says a neutral word and never decides a button; never shown as passed
+    let claude = if f.claude == CHECKING {
+        step("claude", None, CHECKING, None)
+    } else {
+        claude
+    };
     let allow = step(
         "allow",
         Some(f.allow == "ok"),
@@ -115,7 +127,8 @@ pub fn body(f: &Facts) -> Value {
         // r7 (fc7f9 B1): a seat is there and has not spoken ⇒ the chat, not another seat
         Some(false) if f.open => step("first", Some(false), "seat_open", Some("focus_chat")),
         Some(false) => step("first", Some(false), "none_yet", Some("start_claude")),
-        None => step("first", Some(false), "source_error", Some("start_claude")),
+        // §二 3 (Codex): a store that cannot say does not send anyone to open Claude
+        None => step("first", None, "source_error", None),
     };
     let first_done = f.first == Some(true);
     let (tour, panel_lit, done_at) = match &f.record {
@@ -141,7 +154,8 @@ pub fn body(f: &Facts) -> Value {
     let host_add = match f.hosts {
         Some(true) => step("host_add", Some(true), "ok", None),
         Some(false) => step("host_add", Some(false), "none", Some("add_host")),
-        None => step("host_add", Some(false), "source_error", Some("add_host")),
+        // §二 3 (Codex): a list that cannot be read does not send anyone to add a host
+        None => step("host_add", None, "source_error", None),
     };
     let mut hosts = vec![host_add];
     // r4b: nothing reads these yet; they are never done in this version
@@ -216,17 +230,23 @@ pub fn pinned(data: &Path) -> Option<bool> {
 /// Everything the GET answers from; reads only.
 pub fn gather(data: &Path, store: &aib_store::Store, programs: &[String]) -> Facts {
     use crate::session_policy_setup as sp;
-    // the session policy's own look (with L2 + C, placed copy checked at its measured size)
+    // the session policy's own look (with L2 + C, placed copy checked at its measured size);
+    // a signature not known yet is checked off this request, once at a time, and is
+    // `checking` until then (DECISION-guide-nonblocking §二 2)
     let dirs = sp::search_dirs(data);
-    let kind = sp::placed_verified(
-        vec![sp::look("claude", &dirs)],
-        data,
-        aib_seatopen::measured::this_platform(),
-        false,
-    )[0]
-    .kind;
+    let kind = sp::look_or_check("claude", &dirs).map(|l| {
+        sp::placed_verified(
+            vec![l],
+            data,
+            aib_seatopen::measured::this_platform(),
+            false,
+        )[0]
+        .kind
+    });
     Facts {
-        claude: claude_word(kind, || crate::workspace::login_now("claude")),
+        claude: kind.map_or(CHECKING, |k| {
+            claude_word(k, || crate::workspace::login_now("claude"))
+        }),
         allow: allow_word(programs),
         first: spoken(store),
         open: store.a_seat_is_open().unwrap_or(false),
@@ -547,8 +567,46 @@ mod tests {
         let mut f = facts();
         f.first = None;
         let s = steps(&body(&f), 0);
-        assert_eq!(of(&s, "first")["done"], false);
+        assert_eq!(
+            of(&s, "first")["done"],
+            Value::Null,
+            "reason: unknown_first_decided"
+        );
         assert_eq!(of(&s, "first")["why"], "source_error");
+        assert!(
+            of(&s, "first").get("next_act").is_none(),
+            "reason: unknown_first_has_a_button"
+        );
+    }
+
+    /// GO4 / GO5 (3e53b; DECISION-guide-nonblocking §二 3): a claude being checked, a store or
+    /// a host list that cannot say, is never shown done and carries no button; the panel and
+    /// the second list stay dark on it
+    #[test]
+    fn a_fact_not_known_yet_is_neither_done_nor_a_button() {
+        let mut f = facts();
+        f.claude = CHECKING;
+        let v = body(&f);
+        let s = steps(&v, 0);
+        assert_eq!(
+            of(&s, "claude")["done"],
+            Value::Null,
+            "reason: checking_passed"
+        );
+        assert_eq!(of(&s, "claude")["why"], "checking");
+        assert!(
+            of(&s, "claude").get("next_act").is_none(),
+            "reason: checking_has_a_button"
+        );
+        assert_eq!(v["projects"][1]["lit"], false, "reason: checking_lit_hosts");
+        let mut f = facts();
+        f.hosts = None;
+        let s = steps(&body(&f), 1);
+        assert_eq!(of(&s, "host_add")["done"], Value::Null);
+        assert!(
+            of(&s, "host_add").get("next_act").is_none(),
+            "reason: unknown_hosts_has_a_button"
+        );
     }
 
     /// r2 / r3: the last step waits for the first answer, then for the press
@@ -626,6 +684,7 @@ mod tests {
         }
         f.hosts = None;
         assert_eq!(of(&steps(&body(&f), 1), "host_add")["why"], "source_error");
+        assert_eq!(of(&steps(&body(&f), 1), "host_add")["done"], Value::Null);
     }
 
     /// knife e / q: every word the answer carries is one of this file's
@@ -648,9 +707,10 @@ mod tests {
             "after_first",
             "none",
             "next_version",
+            "checking",
         ];
         let mut all = vec![unpaired_body()];
-        for claude in ["ok", "not_found", "npm_only", "not_logged_in"] {
+        for claude in ["ok", "not_found", "npm_only", "not_logged_in", CHECKING] {
             for record in [Record::None, Record::Unreadable, facts().record] {
                 for hosts in [Some(true), Some(false), None] {
                     all.push(body(&Facts {

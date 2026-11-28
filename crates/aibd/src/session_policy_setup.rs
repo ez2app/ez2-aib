@@ -123,6 +123,76 @@ pub fn look(name: &str, dirs: &[PathBuf]) -> Look {
 /// name. A launcher is never taken; it is only reported (an npm `claude.cmd` runs node, which
 /// aibd refuses with `provider_install_unsupported`). Otherwise the first reason met.
 pub fn look_in(name: &str, dirs: &[PathBuf], windows: bool) -> Look {
+    look_in_with(name, dirs, windows, &|n, r| Some(signed(n, r)))
+        .unwrap_or_else(|| not_found_look(name))
+}
+
+fn not_found_look(name: &str) -> Look {
+    Look {
+        name: name.to_owned(),
+        kind: LookKind::NotFound,
+        path: None,
+        why: "not found".into(),
+        signer: None,
+    }
+}
+
+/// [`look`] that never waits for a signature check (DECISION-guide-nonblocking-ebab8-1128 §二
+/// 2): only a kept answer ([`signed_cached`]) is used; `None` when a native program was found
+/// whose signature is not known yet (the caller checks it off its own thread and says
+/// `checking`).
+pub fn look_quick(name: &str, dirs: &[PathBuf]) -> Option<Look> {
+    look_in_with(name, dirs, cfg!(windows), &signed_cached)
+}
+
+/// One background look at a time (DECISION-guide-nonblocking §二 2).
+static LOOKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// [`look_quick`], or `None` ("checking") after starting the full [`look`] off this thread so
+/// its answer is kept for the next read; while one runs, another is not started.
+pub fn look_or_check(name: &'static str, dirs: &[PathBuf]) -> Option<Look> {
+    if let Some(l) = look_quick(name, dirs) {
+        return Some(l);
+    }
+    let dirs = dirs.to_vec();
+    let _ = start_once(&LOOKING, move || {
+        let _ = look(name, &dirs);
+    });
+    None
+}
+
+/// Run `job` on its own thread unless one started by `flag` still runs (single-flight): the
+/// thread, or `None` when one runs or no thread could start. `flag` is freed when `job` ends,
+/// panics or never starts.
+pub fn start_once(
+    flag: &'static std::sync::atomic::AtomicBool,
+    job: impl FnOnce() + Send + 'static,
+) -> Option<std::thread::JoinHandle<()>> {
+    use std::sync::atomic::Ordering;
+    struct Free(&'static std::sync::atomic::AtomicBool);
+    impl Drop for Free {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::Release);
+        }
+    }
+    if flag.swap(true, Ordering::AcqRel) {
+        return None;
+    }
+    let free = Free(flag);
+    std::thread::Builder::new()
+        .name("aibd-look".into())
+        .spawn(move || {
+            let _free = free;
+            job();
+        })
+        .ok()
+}
+
+/// The signer of a native program, sign by `sign` (`None` from it: not known yet).
+type SignFn<'a> = &'a dyn Fn(&str, &Path) -> Option<Result<Option<String>, String>>;
+
+/// [`look_in`] with the signature from `sign`; `None` when `sign` does not know yet.
+fn look_in_with(name: &str, dirs: &[PathBuf], windows: bool, sign: SignFn<'_>) -> Option<Look> {
     let file = if windows {
         format!("{name}.exe")
     } else {
@@ -132,15 +202,15 @@ pub fn look_in(name: &str, dirs: &[PathBuf], windows: bool) -> Look {
     for d in dirs.iter().filter(|d| d.is_absolute()) {
         let exe = d.join(&file);
         if exe.is_file() {
-            match check(name, &exe) {
+            match check_with(name, &exe, sign)? {
                 Ok(signer) => {
-                    return Look {
+                    return Some(Look {
                         name: name.to_owned(),
                         kind: LookKind::Native,
                         path: Some(exe),
                         why: String::new(),
                         signer,
-                    }
+                    })
                 }
                 Err((kind, why)) => {
                     if first.is_none() {
@@ -171,27 +241,29 @@ pub fn look_in(name: &str, dirs: &[PathBuf], windows: bool) -> Look {
             }
         }
     }
-    first.unwrap_or(Look {
-        name: name.to_owned(),
-        kind: LookKind::NotFound,
-        path: None,
-        why: "not found".into(),
-        signer: None,
-    })
+    Some(first.unwrap_or_else(|| not_found_look(name)))
 }
 
-fn check(name: &str, exe: &Path) -> Result<Option<String>, (LookKind, String)> {
-    let real = std::fs::canonicalize(exe)
-        .map_err(|e| (LookKind::NotFound, format!("cannot resolve: {e}")))?;
+type Checked = Result<Option<String>, (LookKind, String)>;
+
+/// What [`look_in_with`] makes of `exe`; `None` when its signature is not known yet.
+fn check_with(name: &str, exe: &Path, sign: SignFn<'_>) -> Option<Checked> {
+    let real = match std::fs::canonicalize(exe) {
+        Ok(r) => r,
+        Err(e) => return Some(Err((LookKind::NotFound, format!("cannot resolve: {e}")))),
+    };
     if is_interpreter(&real) || is_interpreter(exe) {
-        return Err((LookKind::Interpreter, "a shell or interpreter".to_string()));
+        return Some(Err((
+            LookKind::Interpreter,
+            "a shell or interpreter".to_string(),
+        )));
     }
     let mut head = Vec::with_capacity(512);
-    std::fs::File::open(&real)
-        .and_then(|f| f.take(512).read_to_end(&mut head))
-        .map_err(|e| (LookKind::NotFound, format!("cannot read: {e}")))?;
-    match kind_of(&real, &head) {
-        Kind::Native => signed(name, &real).map_err(|why| (LookKind::Unsigned, why)),
+    if let Err(e) = std::fs::File::open(&real).and_then(|f| f.take(512).read_to_end(&mut head)) {
+        return Some(Err((LookKind::NotFound, format!("cannot read: {e}"))));
+    }
+    Some(match kind_of(&real, &head) {
+        Kind::Native => sign(name, &real)?.map_err(|why| (LookKind::Unsigned, why)),
         Kind::Script => Err((
             LookKind::Script,
             "a script, not a native executable".to_string(),
@@ -200,7 +272,7 @@ fn check(name: &str, exe: &Path) -> Result<Option<String>, (LookKind, String)> {
             LookKind::Npm,
             "runs through node; install the native build".to_string(),
         )),
-    }
+    })
 }
 
 /// The signature a native program must carry before the page may write it (3e53b
@@ -226,6 +298,43 @@ pub fn signed(name: &str, real: &Path) -> Result<Option<String>, String> {
         let _ = (name, real);
         Ok(None)
     }
+}
+
+/// [`signed`] from a kept answer only (the look of the guide; DECISION-guide-nonblocking §二 2):
+/// `None` ⇒ not known yet. The same answer [`signed`] keeps (`mac_team_look`), never a seat
+/// open's (3e53b M10).
+pub fn signed_cached(name: &str, real: &Path) -> Option<Result<Option<String>, String>> {
+    if let Some(f) = *TEST_SIGNED.lock().unwrap_or_else(|e| e.into_inner()) {
+        return Some(f(name, real));
+    }
+    if let Some(f) = *TEST_SIGNED_CACHED.lock().unwrap_or_else(|e| e.into_inner()) {
+        return f(name, real);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let Some(team) = crate::provider_maker::policy_team(name) else {
+            return Some(Err("no maker known for this program".to_string()));
+        };
+        crate::provider_maker::mac_signed_by_team_cached(real, team).map(|got| {
+            got.map(|()| Some(team.to_owned()))
+                .map_err(|_| format!("not signed by its maker (Team ID {team})"))
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (name, real);
+        Some(Ok(None))
+    }
+}
+
+type SignedCachedFn = fn(&str, &Path) -> Option<Result<Option<String>, String>>;
+static TEST_SIGNED_CACHED: Mutex<Option<SignedCachedFn>> = Mutex::new(None);
+
+/// Tests only: answer [`signed_cached`] with `f`. Rust code sets it; no request, file or env
+/// var can.
+#[doc(hidden)]
+pub fn test_signed_cached(f: Option<SignedCachedFn>) {
+    *TEST_SIGNED_CACHED.lock().unwrap_or_else(|e| e.into_inner()) = f;
 }
 
 type SignedFn = fn(&str, &Path) -> Result<Option<String>, String>;
@@ -1156,5 +1265,100 @@ mod tests {
         assert_eq!(file_state(&p), "missing");
         std::fs::write(&p, b"{").unwrap();
         assert_eq!(file_state(&p), "invalid");
+    }
+
+    /// GO2 (3e53b): while one background look runs, another is not started; once it ends
+    /// (or panics) the next one may start
+    #[test]
+    fn two_reads_at_once_start_one_check() {
+        static ONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        static STARTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let first = start_once(&ONE, move || {
+            STARTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = wait.recv();
+        });
+        assert!(first.is_some(), "reason: no_check_started");
+        assert!(
+            start_once(&ONE, || {
+                STARTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            })
+            .is_none(),
+            "reason: second_check_started"
+        );
+        go.send(()).unwrap();
+        first.unwrap().join().unwrap();
+        assert_eq!(STARTS.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let p = start_once(&ONE, || panic!("a check that fails")).unwrap();
+        assert!(p.join().is_err());
+        let again = start_once(&ONE, || {
+            STARTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        again
+            .expect("reason: flag_held_after_a_panic")
+            .join()
+            .unwrap();
+        assert_eq!(STARTS.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    /// GO3 / GO5 (3e53b): a native program whose signature is not known yet is `None`
+    /// ("checking"): not a failure (not unsigned, not missing) and never a pass; a launcher or
+    /// a script is still answered at once
+    #[test]
+    fn a_signature_not_known_yet_is_checking_not_a_failure_and_not_a_pass() {
+        type Signed = Option<Result<Option<String>, String>>;
+        let d = tempfile::tempdir().unwrap();
+        let dirs = vec![d.path().to_path_buf()];
+        let unknown = |_: &str, _: &Path| -> Signed { None };
+        file(d.path(), "claude.exe", b"MZ\x90\x00");
+        assert_eq!(
+            look_in_with("claude", &dirs, true, &unknown),
+            None,
+            "reason: unknown_signature_answered"
+        );
+        // known: the kept answer is what is said
+        let yes = |_: &str, _: &Path| -> Signed { Some(Ok(Some("TESTTEAM00".to_owned()))) };
+        let l = look_in_with("claude", &dirs, true, &yes).unwrap();
+        assert_eq!(l.kind, LookKind::Native);
+        let no = |_: &str, _: &Path| -> Signed { Some(Err("not signed".to_owned())) };
+        assert_eq!(
+            look_in_with("claude", &dirs, true, &no).unwrap().kind,
+            LookKind::Unsigned
+        );
+        // nothing to sign: answered at once
+        std::fs::remove_file(d.path().join("claude.exe")).unwrap();
+        file(d.path(), "claude.cmd", b"@node cli.js");
+        assert_eq!(
+            look_in_with("claude", &dirs, true, &unknown).unwrap().kind,
+            LookKind::Npm
+        );
+        std::fs::remove_file(d.path().join("claude.cmd")).unwrap();
+        assert_eq!(
+            look_in_with("claude", &dirs, true, &unknown).unwrap().kind,
+            LookKind::NotFound
+        );
+    }
+
+    /// the guide's look takes kept answers only, the guide's own key (never a seat open's,
+    /// 3e53b M10), and its full look runs off the request
+    #[test]
+    fn the_quick_look_reads_the_kept_look_answer_only() {
+        let src = include_str!("session_policy_setup.rs").replace("\r\n", "\n");
+        let code = src.split("\nmod tests {").next().unwrap();
+        for want in [
+            "look_in_with(name, dirs, cfg!(windows), &signed_cached)",
+            "crate::provider_maker::mac_signed_by_team_cached(real, team)",
+            "let _ = start_once(&LOOKING, move || {\n        let _ = look(name, &dirs);",
+        ] {
+            assert!(
+                code.contains(want),
+                "reason: quick_look_wired_otherwise {want}"
+            );
+        }
+        let maker = include_str!("provider_fetch/maker.rs").replace("\r\n", "\n");
+        assert!(
+            maker.contains("cached_answer(\"mac_team_look\", team, path, &st,"),
+            "reason: quick_look_reads_another_key"
+        );
     }
 }

@@ -154,6 +154,17 @@ pub fn mac_signed_by_team(path: &Path, team: &str, strength: Strength) -> Result
     }
 }
 
+/// [`mac_signed_by_team`] `Look` from what is kept only: `None` ⇒ not known yet (the caller
+/// checks off its own thread and answers `checking`; DECISION-guide-nonblocking §二 2). A file
+/// that cannot be read is a no.
+#[cfg(target_os = "macos")]
+pub fn mac_signed_by_team_cached(path: &Path, team: &str) -> Option<Result<(), &'static str>> {
+    let Some(st) = std::fs::metadata(path).ok().map(|m| stamp_of(&m)) else {
+        return Some(Err("not_trusted"));
+    };
+    cached_answer("mac_team_look", team, path, &st, std::time::Instant::now())
+}
+
 /// How a signature check's answer is kept ([`mac_signed_by_team`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Strength {
@@ -257,14 +268,41 @@ pub fn stamp_of(m: &std::fs::Metadata) -> Stamp {
 }
 
 type SeenKey = (&'static str, String, PathBuf);
-type Seen = std::collections::HashMap<SeenKey, (Stamp, std::time::Instant)>;
+type Seen =
+    std::collections::HashMap<SeenKey, (Stamp, std::time::Instant, Result<(), &'static str>)>;
 static SIG_SEEN: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
 
-/// `check` (a signature check of `path` for signer `who`) once per file: a yes is kept for
-/// [`SIG_TTL`] while the file's [`Stamp`] (read by `stamp`) is the same; another file, a
-/// changed one or a later time checks again. A no is never kept (the next ask checks again),
-/// and a file that changed while it was checked is not kept either. Not a looser check: the
-/// same file gets the same answer the platform gave it.
+/// How long a no is answered again without a new check (DECISION-guide-nonblocking §二 2: a
+/// broken program is not checked on every read; it is still a no, never a yes).
+pub const NO_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The kept answer for `path` whose stamp is `now_stamp`: a yes younger than [`SIG_TTL`], a no
+/// younger than [`NO_TTL`]; none ⇒ it has to be checked.
+pub fn cached_answer(
+    what: &'static str,
+    who: &str,
+    path: &Path,
+    now_stamp: &Stamp,
+    now: std::time::Instant,
+) -> Option<Result<(), &'static str>> {
+    let key = (what, who.to_owned(), path.to_path_buf());
+    let g = SIG_SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, at, got) = g.as_ref()?.get(&key)?;
+    let age = now.saturating_duration_since(*at);
+    let fresh = if got.is_ok() {
+        age < SIG_TTL
+    } else {
+        age < NO_TTL
+    };
+    (*s == *now_stamp && fresh).then_some(*got)
+}
+
+/// `check` (a signature check of `path` for signer `who`) once per file: the answer is kept
+/// while the file's [`Stamp`] (read by `stamp`) is the same, a yes for [`SIG_TTL`], a no for
+/// [`NO_TTL`]; another file, a changed one or a later time checks again, and a file that
+/// changed while it was checked, or a check that gave no answer ([`ERR_UNCHECKED`]), is not
+/// kept. Not a looser check: the same file gets the same
+/// answer the platform gave it.
 pub fn checked_once(
     what: &'static str,
     who: &str,
@@ -276,22 +314,19 @@ pub fn checked_once(
     let Some(before) = stamp() else {
         return check();
     };
-    let key = (what, who.to_owned(), path.to_path_buf());
-    {
-        let g = SIG_SEEN.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((s, at)) = g.as_ref().and_then(|m| m.get(&key)) {
-            if *s == before && now.saturating_duration_since(*at) < SIG_TTL {
-                return Ok(());
-            }
-        }
+    if let Some(got) = cached_answer(what, who, path, &before, now) {
+        return got;
     }
     let got = check();
-    if got.is_ok() && stamp().as_ref() == Some(&before) {
+    if got != Err(ERR_UNCHECKED) && stamp().as_ref() == Some(&before) {
         SIG_SEEN
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get_or_insert_with(Default::default)
-            .insert(key, (before, now));
+            .insert(
+                (what, who.to_owned(), path.to_path_buf()),
+                (before, now, got),
+            );
     }
     got
 }
@@ -301,25 +336,28 @@ pub fn checked_once(
 /// narrowing, IFACE §3.3, said as is.)
 #[cfg(target_os = "macos")]
 fn mac_codesign(path: &Path, requirement: &str) -> Result<(), &'static str> {
-    let ok = std::process::Command::new("/usr/bin/codesign")
-        .arg("--verify")
+    use std::os::unix::process::CommandExt;
+    let mut c = std::process::Command::new("/usr/bin/codesign");
+    c.arg("--verify")
         .arg("--strict")
         .arg(format!("-R={requirement}"))
         .arg("--")
         .arg(path)
         .env_clear()
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if ok {
-        Ok(())
-    } else {
-        Err("not_trusted")
+        .process_group(0);
+    // a bound, and at the bound its group is killed and reaped (DECISION-guide-nonblocking §二 2)
+    let (code, _) = crate::gh_view::run_timed(c, &crate::timers::CODESIGN_WAIT, None);
+    match code {
+        Some(0) => Ok(()),
+        Some(_) => Err("not_trusted"),
+        // not started, or killed at the bound: no answer, never kept as a no
+        None => Err(ERR_UNCHECKED),
     }
 }
+
+/// A signature check that gave no answer (not started, or killed at its bound): a refusal
+/// where it is asked, never kept by [`checked_once`] (a slow check is not a broken program).
+pub const ERR_UNCHECKED: &str = "not_checked";
 
 /// The refusal when a program in aibd's providers folder has no row in the measured table.
 pub const ERR_UNMEASURED: &str = "provider_unmeasured";
@@ -511,7 +549,7 @@ mod tests {
         // ten minutes on: checked again
         checked_once("test_once", "T1", &p, st, t0 + SIG_TTL, yes).unwrap();
         assert_eq!(count(), 5, "reason: kept_past_the_ttl");
-        // a no is never kept
+        // a no is kept for NO_TTL only (DECISION-guide-nonblocking §二 2), and still a no
         let m = std::sync::atomic::AtomicUsize::new(0);
         let no = || {
             m.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -530,8 +568,37 @@ mod tests {
         );
         assert_eq!(
             m.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "reason: a_no_checked_on_every_read"
+        );
+        assert_eq!(
+            checked_once("test_once", "T1", &r, st2, t0 + NO_TTL, no),
+            Err("not_trusted")
+        );
+        assert_eq!(
+            m.load(std::sync::atomic::Ordering::SeqCst),
             2,
-            "reason: a_no_was_kept"
+            "reason: a_no_kept_past_its_ttl"
+        );
+        // a check with no answer (killed at its bound) is never kept, not even as a no
+        let k = std::sync::atomic::AtomicUsize::new(0);
+        let unchecked = || {
+            k.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(ERR_UNCHECKED)
+        };
+        let u = t.path().join("slow");
+        std::fs::write(&u, b"s").unwrap();
+        let st3 = || std::fs::metadata(&u).ok().map(|m| stamp_of(&m));
+        for _ in 0..2 {
+            assert_eq!(
+                checked_once("test_once", "T1", &u, st3, t0, unchecked),
+                Err(ERR_UNCHECKED)
+            );
+        }
+        assert_eq!(
+            k.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "reason: an_unanswered_check_was_kept"
         );
         // the production checks go through it (macOS codesign for the policy and seat open,
         // the maker check with Windows Authenticode)
@@ -544,6 +611,37 @@ mod tests {
         ] {
             assert!(src.contains(want), "reason: check_not_cached {want}");
         }
+    }
+
+    /// GO7 (3e53b): codesign runs in its own group under a registered bound; at the bound the
+    /// group is killed and reaped by `run_timed` (its kill is proved in gh_view's
+    /// a_child_left_holding_the_output_is_killed_at_the_limit) and the answer is "no answer"
+    #[test]
+    fn codesign_is_bounded_and_killed_with_its_group() {
+        let src = include_str!("maker.rs").replace("\r\n", "\n");
+        let code = src.split("#[cfg(test)]").next().unwrap();
+        let f = code
+            .split("fn mac_codesign(")
+            .nth(1)
+            .and_then(|s| s.split("\n}\n").next())
+            .unwrap();
+        for want in [
+            ".process_group(0);",
+            "crate::gh_view::run_timed(c, &crate::timers::CODESIGN_WAIT, None);",
+            "None => Err(ERR_UNCHECKED),",
+        ] {
+            assert!(f.contains(want), "reason: codesign_unbounded {want}");
+        }
+        assert!(
+            !f.contains(".output()") && !f.contains(".status()"),
+            "reason: codesign_waits_unbounded"
+        );
+        assert!(
+            crate::timers::ALL
+                .iter()
+                .any(|t| std::ptr::eq(*t, &crate::timers::CODESIGN_WAIT)),
+            "reason: codesign_timer_unregistered"
+        );
     }
     use sha2::{Digest, Sha256};
 
