@@ -301,20 +301,21 @@ impl Brand for Agy {
         if self.stop {
             return Vec::new();
         }
-        if !self.seen_init {
+        let is_init = serde_json::from_str::<Value>(raw.trim())
+            .ok()
+            .is_some_and(|v| v.get("event").and_then(Value::as_str) == Some("init"));
+        if !self.seen_init && !is_init {
             if raw.trim().is_empty() {
                 return Vec::new();
             }
-            let is_init = serde_json::from_str::<Value>(raw.trim())
-                .ok()
-                .is_some_and(|v| v.get("event").and_then(Value::as_str) == Some("init"));
-            if !is_init {
-                self.stop = true;
-                return vec![no_init_result()];
-            }
+            self.stop = true;
+            return vec![no_init_result()];
+        }
+        if is_init {
+            // the first one, and any later one in the turn (3e53b N4): not strict ends it there
             self.seen_init = true;
             let out = translate_line(raw, &mut self.conv);
-            // an init says something only when its mode is not strict: the turn ends there
+            // an init says something only when its mode is not strict
             if !out.is_empty() {
                 self.stop = true;
             }
@@ -455,6 +456,14 @@ mod tests {
         assert!(!b.stop_turn(), "reason: strict_stopped");
         assert_eq!(b.lines(&answer).len(), 2, "assistant, then result");
         assert!(!b.stop_turn());
+        // N4: a second init in the turn that is not strict stops it there too
+        b.turn_args(&base, 3, None);
+        assert!(b.lines(&strict).is_empty());
+        let out = b.lines(&asks);
+        assert_eq!(out.len(), 1);
+        assert!(out[0].contains("agy_permission_mode"));
+        assert!(b.stop_turn(), "reason: second_init_goes_on");
+        assert!(b.lines(&answer).is_empty());
     }
 
     #[test]

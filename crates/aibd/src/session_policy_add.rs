@@ -8,7 +8,8 @@
 //!   grok / agy / copilot joined could never open them without the file deleted by hand.
 //! - The request is `type`, and `ticket` on the resend (as init). The owner approves the old
 //!   file's sha256 and the whole merged text together (A); a file that changed in between is not
-//!   written (`policy_changed`). The window lists each program added, with its signer or 「只認
+//!   written (`policy_changed`). The window lists each program added, with its signer (a Team
+//!   ID on macOS, a company name on Windows) or 「只認
 //!   位置」, and says the ones there stay as they are (B).
 //! - Two checks before any window (L1): the merged text parses as aibd's policy, and with the
 //!   added programs taken off again it is the old file's value, the old bytes being the merged
@@ -300,7 +301,7 @@ pub fn window_words(added: &[Value]) -> String {
         .map(|p| {
             let who = p["signer"]
                 .as_str()
-                .map_or_else(|| "只認位置".to_owned(), |t| format!("簽章 Team ID {t}"));
+                .map_or_else(|| "只認位置".to_owned(), |t| format!("簽章 {t}"));
             format!("加上:{}({who})", p["path"].as_str().unwrap_or(""))
         })
         .collect();
@@ -542,7 +543,7 @@ mod tests {
         ]);
         assert_eq!(
             w,
-            "加上:/opt/homebrew/bin/agy(簽章 Team ID EQHXZ8M8AV)、加上:/x/npm-loader.js(只認位置);現有的不動"
+            "加上:/opt/homebrew/bin/agy(簽章 EQHXZ8M8AV)、加上:/x/npm-loader.js(只認位置);現有的不動"
         );
     }
 
