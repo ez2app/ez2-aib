@@ -997,6 +997,30 @@ mod tests {
         format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
     }
 
+    /// The program text that touches `p` (as `$1`) and passes its input through (a filter).
+    fn touch_cat(p: &Path) -> String {
+        format!("sh -c 'touch \"$1\"; cat' sh {}", sq(p))
+    }
+
+    /// 3e53b N1 on 59f7ff9359: the same text, run by sh, does make the mark in a folder with a
+    /// blank and a quote (if the quoting breaks, the "never runs" tests above go green falsely).
+    #[cfg(unix)]
+    #[test]
+    fn the_mark_program_makes_the_mark_in_a_folder_with_a_blank() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("a b'c");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mark = dir.join("ran");
+        let ok = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(touch_cat(&mark))
+            .stdin(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok && mark.exists(), "reason: mark_not_made");
+    }
+
     fn g(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")
             .arg("-C")
@@ -1179,7 +1203,7 @@ mod tests {
         g(&tree, &["add", "-A"]);
         g(&tree, &["commit", "-q", "-m", "a"]);
         let mark = data.path().join("ran");
-        let prog = format!("sh -c 'touch \"$1\"; cat' sh {}", sq(&mark));
+        let prog = touch_cat(&mark);
         g(r.path(), &["config", "filter.x.clean", &prog]);
         std::fs::write(r.path().join(".gitattributes"), "* filter=x\n").unwrap();
         let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid").unwrap();
@@ -1578,7 +1602,7 @@ mod tests {
             "reason: plain_author_refused"
         );
         let marker = data.path().join("ran");
-        let touch = format!("sh -c 'touch \"$1\"; cat' sh {}", sq(&marker));
+        let touch = touch_cat(&marker);
         g(r.path(), &["config", "filter.x.clean", &touch]);
         g(r.path(), &["config", "core.alternateRefsCommand", &touch]);
         std::fs::write(r.path().join(".git/info/attributes"), "* filter=x\n").unwrap();
@@ -1621,11 +1645,7 @@ mod tests {
         let marker = data.path().join("ran");
         g(
             fake.path(),
-            &[
-                "config",
-                "filter.x.clean",
-                &format!("sh -c 'touch \"$1\"; cat' sh {}", sq(&marker)),
-            ],
+            &["config", "filter.x.clean", &touch_cat(&marker)],
         );
         std::fs::write(fake.path().join(".git/info/attributes"), "* filter=x\n").unwrap();
         std::fs::write(
