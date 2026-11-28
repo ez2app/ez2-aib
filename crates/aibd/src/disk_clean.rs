@@ -624,33 +624,30 @@ pub fn procs_now() -> Option<Vec<Proc>> {
     (!out.is_empty()).then_some(out)
 }
 
-/// What says an entry is the same one that was scanned: device and inode on Unix; on Windows
-/// the creation time (std has no stable file index), with the kind.
+/// What says an entry is the same one that was scanned (F1, `aib_sys::fileid`): its volume and
+/// its id there — device and inode on Unix, the volume serial and the 128-bit file id on
+/// Windows (never the creation time, which a program can set) — with the kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ident {
     a: u64,
-    b: u64,
+    b: u128,
     dir: bool,
 }
 
-#[cfg(unix)]
-pub(crate) fn ident(m: &std::fs::Metadata) -> Ident {
-    use std::os::unix::fs::MetadataExt;
-    Ident {
-        a: m.dev(),
-        b: m.ino(),
-        dir: m.is_dir(),
+impl From<aib_sys::fileid::FileId> for Ident {
+    fn from(f: aib_sys::fileid::FileId) -> Self {
+        Ident {
+            a: f.volume,
+            b: f.id,
+            dir: f.dir,
+        }
     }
 }
 
-#[cfg(windows)]
-pub(crate) fn ident(m: &std::fs::Metadata) -> Ident {
-    use std::os::windows::fs::MetadataExt;
-    Ident {
-        a: m.creation_time(),
-        b: 0,
-        dir: m.is_dir(),
-    }
+/// The identity of the entry `p` names itself (a link is the link; on Windows a reparse point
+/// gives none): `None` when it cannot be read, which callers take as "not the same".
+pub(crate) fn ident(p: &Path) -> Option<Ident> {
+    aib_sys::fileid::of(p, false).ok().map(Ident::from)
 }
 
 /// One entry that may be moved.
@@ -900,15 +897,16 @@ pub fn scan_rule(
             _ => Some("recent"),
         });
         let reason = reason.or_else(|| in_use(procs, &p).then_some("in_use"));
-        match reason {
-            Some(r) => skips.push(skip(Some(p), r)),
-            None => cands.push(Cand {
+        // an entry whose identity cannot be read is never listed: a move needs it to match
+        match (reason, ident(&p)) {
+            (None, Some(ident)) => cands.push(Cand {
                 rule: rule.id,
                 why: rule.why,
                 bytes: size_of(&p),
-                ident: ident(&m),
+                ident,
                 path: p,
             }),
+            (r, _) => skips.push(skip(Some(p), r.unwrap_or("ident_unreadable"))),
         }
     }
     (cands, skips)
@@ -952,30 +950,33 @@ pub fn digits(s: &str) -> Vec<u64> {
         .collect()
 }
 
-/// The identity of what `p` leads to (links followed: a service entry may name a link).
-fn ident_at(p: &Path) -> Option<Ident> {
-    std::fs::metadata(p).ok().map(|m| ident(&m))
+/// The identity of what `p` leads to (links followed: a service entry may name a link):
+/// `Ok(None)` when nothing is there (a program whose file was taken away), `Err` when it is
+/// there but cannot be read.
+fn ident_at(p: &Path) -> Result<Option<Ident>, ()> {
+    match aib_sys::fileid::of(p, true) {
+        Ok(f) => Ok(Some(f.into())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(()),
+    }
 }
 
 /// M1: what is kept whatever its name — every running program, this aibd, what the service
 /// entry starts — by identity (a hard link or a renamed copy is the same file), with the
-/// signal that keeps it.
-fn kept_by_identity(procs: &[Proc], roots: &Roots) -> Vec<(Ident, &'static str)> {
+/// signal that keeps it. `None` when one of them is there but its identity cannot be read: then
+/// nothing of the class is listed (3e53b PRE-READ-fileid L1 3).
+fn kept_by_identity(procs: &[Proc], roots: &Roots) -> Option<Vec<(Ident, &'static str)>> {
     let mut out: Vec<(Ident, &'static str)> = Vec::new();
     for p in procs.iter().filter_map(|p| p.exe.as_deref()) {
-        out.extend(ident_at(p).map(|i| (i, "running")));
+        out.extend(ident_at(p).ok()?.map(|i| (i, "running")));
     }
-    out.extend(
-        roots
-            .own_exe
-            .as_deref()
-            .and_then(ident_at)
-            .map(|i| (i, "running")),
-    );
+    if let Some(e) = roots.own_exe.as_deref() {
+        out.extend(ident_at(e).ok()?.map(|i| (i, "running")));
+    }
     for s in &roots.service {
-        out.extend(ident_at(s).map(|i| (i, "service")));
+        out.extend(ident_at(s).ok()?.map(|i| (i, "service")));
     }
-    out
+    Some(out)
 }
 
 /// The newest of `items` by the numbers in its name and the newest by the time changed: both
@@ -1139,7 +1140,12 @@ fn scan_release(
             }
         },
     }
-    let by_identity = kept_by_identity(procs, roots);
+    let Some(by_identity) = kept_by_identity(procs, roots) else {
+        return (
+            Vec::new(),
+            vec![skip(folder.to_path_buf(), "ident_unreadable")],
+        );
+    };
     let age = if rel == Rel::PreviewLog {
         86_400
     } else {
@@ -1147,7 +1153,10 @@ fn scan_release(
     };
     let mut cands = Vec::new();
     for (p, _, m) in entries {
-        let id = ident(&m);
+        let Some(id) = ident(&p) else {
+            skips.push(skip(p, "ident_unreadable"));
+            continue;
+        };
         let reason = by_identity
             .iter()
             .find(|(i, _)| *i == id)
@@ -1550,7 +1559,7 @@ pub fn apply(
                 out.push(skipped("link"));
                 continue;
             }
-            Ok(m) if ident(&m) == row.ident => {}
+            Ok(_) if ident(&row.path) == Some(row.ident) => {}
             _ => {
                 out.push(skipped("changed"));
                 continue;
@@ -2314,6 +2323,60 @@ mod tests {
         assert_eq!(s[0].reason, "procs_unreadable");
     }
 
+    /// FI2 (3e53b PRE-READ-fileid L1 3): a program that runs, or the service entry, whose file is
+    /// there but whose identity cannot be read ⇒ the class lists nothing, said as
+    /// ident_unreadable; one whose file was taken away keeps nothing and blocks nothing
+    #[cfg(unix)]
+    #[test]
+    fn a_kept_program_whose_identity_cannot_be_read_lists_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let b = Bin::new();
+        put(&b.bin("aibd.bak-d"), 10);
+        put(&b.bin("aibd.bak-z"), 10);
+        let mut r = b.roots();
+        r.rollback_ok = Some(vec![(b.bin("aibd.bak-z"), vec![9])]);
+        // a folder that can be listed but not entered: what is in it cannot be looked at
+        let shut = b.t.path().join("shut");
+        mkdir(&shut);
+        put(&shut.join("aibd"), 10);
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+        let unread = std::fs::metadata(shut.join("aibd")).is_err();
+        let hidden = Proc {
+            exe: Some(shut.join("aibd")),
+            ..Proc::default()
+        };
+        let (c, s) = scan_rule(
+            &rel_rule("aib-old-build"),
+            &r,
+            Some(std::slice::from_ref(&hidden)),
+            later(),
+        );
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+        if unread {
+            // (a test run as root reads it anyway: then there is nothing to show here)
+            assert!(c.is_empty(), "reason: unread_identity_listed {c:?}");
+            assert_eq!(s.len(), 1);
+            assert_eq!(s[0].reason, "ident_unreadable");
+        }
+        // the same for the service entry
+        r.service = vec![shut.join("aibd")];
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+        let (c, s) = scan_rule(&rel_rule("aib-old-build"), &r, Some(&[]), later());
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+        if unread {
+            assert!(c.is_empty(), "reason: unread_service_listed {c:?}");
+            assert_eq!(s[0].reason, "ident_unreadable");
+        }
+        // a program whose file is gone: nothing to keep, the rest is listed
+        r.service = Vec::new();
+        let gone = Proc {
+            exe: Some(b.t.path().join("gone").join("aibd")),
+            ..Proc::default()
+        };
+        let (c, _) = scan_rule(&rel_rule("aib-old-build"), &r, Some(&[gone]), later());
+        assert_eq!(names(&c), ["aibd.bak-d"], "reason: gone_program_blocks");
+    }
+
     #[cfg(unix)]
     fn scan_of(home: &Path, rules: &[Rule]) -> Scan {
         let (c, _) = scan_all(rules, &roots(home), Some(&[]), later());
@@ -2722,7 +2785,7 @@ mod tests {
             bytes: 1_048_576,
             ident: Ident {
                 a: n,
-                b: n,
+                b: n.into(),
                 dir: true,
             },
         };
@@ -2785,7 +2848,7 @@ mod tests {
             bytes: 1_048_576,
             ident: Ident {
                 a: n,
-                b: n,
+                b: n.into(),
                 dir: true,
             },
         };

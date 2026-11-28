@@ -17,7 +17,7 @@ dc '            if m.file_type().is_symlink() {' '            if m.file_type().i
 # DC3 (C3) the table reaches a login file
 dc '        &[".npm", "_cacache"],' '        &[".npm", "auth.json"], // knife' every_rule_stays_away_from_logins_and_settings
 # DC4 an entry swapped after the scan is moved
-dc '            Ok(m) if ident(&m) == row.ident => {}' '            Ok(m) if ident(&m) == row.ident || !m.file_type().is_symlink() => {} // knife' an_entry_replaced_after_the_scan_is_not_moved
+dc '            Ok(_) if ident(&row.path) == Some(row.ident) => {}' '            Ok(m) if ident(&row.path) == Some(row.ident) || !m.file_type().is_symlink() => {} // knife' an_entry_replaced_after_the_scan_is_not_moved
 # DC5 the trash is emptied before seven days
 dc 'pub const PURGE_SECS: u64 = 7 * 86_400;' 'pub const PURGE_SECS: u64 = 0; // knife' the_trash_keeps_an_item_seven_days_and_empties_on_ask
 # DC6 the current version is listed

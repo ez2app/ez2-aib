@@ -66,7 +66,7 @@ kv '        BUILD_WHY => "next_build_slower",' '        BUILD_WHY => "unknown", 
 # DC10 the page's rows do not say what deleting does
 kd '            "if_deleted": crate::disk_clean_dev::if_deleted(c.why)})' '            "if_deleted": crate::disk_clean_dev::if_deleted(c.rule)}) // knife' disk_clean_dev::tests::each_row_says_what_deleting_it_does
 # DC16 a build cache swapped after the scan is moved
-kd '            Ok(m) if ident(&m) == row.ident => {}' '            Ok(m) if ident(&m) == row.ident || row.why == crate::disk_clean_dev::BUILD_WHY => {} // knife' disk_clean_dev::tests::a_build_cache_swapped_after_the_scan_is_not_moved
+kd '            Ok(_) if ident(&row.path) == Some(row.ident) => {}' '            Ok(_) if ident(&row.path) == Some(row.ident) || row.why == crate::disk_clean_dev::BUILD_WHY => {} // knife' disk_clean_dev::tests::a_build_cache_swapped_after_the_scan_is_not_moved
 # DC11 Windows reads the profile folder from the environment
 kd '                profile: aib_sys::winshortcut::profile_folder(),' '                profile: std::env::var_os("USERPROFILE").map(PathBuf::from), // knife' disk_clean_dev::tests::windows_looks_under_the_profile_known_folder_and_finds_the_disk_images
 # DC11b the Windows build caches are looked for under LocalAppData

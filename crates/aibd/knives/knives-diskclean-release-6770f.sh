@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# RL1–RL12, RL15, N1 (6770f; DESIGN-diskclean-release-leftovers-ebab8-1128 r1; 3e53b
+# RL1–RL12, RL15, N1, FI2 (6770f; DESIGN-diskclean-release-leftovers-ebab8-1128 r1; 3e53b
 # PRE-READ-diskclean-release-3e53b-1128 M1–M3, L1–L2, N1): AIB's own release leftovers are
 # listed only when nothing says keep them — what runs, this aibd, what the service entry starts
 # (by identity), the newest build that can roll back (signed like the running one, read and
@@ -13,11 +13,11 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 k() { python3 -I scripts/knife.py crates/aibd/src/disk_clean.rs "$1" "$2" --expect-fail "disk_clean::tests::$3" \
   -- cargo test -p aibd --locked --lib "disk_clean::tests::$3"; }
 # RL1 this aibd under another name (a hard link) is listed
-k '            .map(|i| (i, "running")),' '            .filter(|_| false).map(|i| (i, "running")), // knife' what_runs_or_the_service_starts_is_never_listed
+k '        out.extend(ident_at(e).ok()?.map(|i| (i, "running")));' '        out.extend(ident_at(e).ok()?.filter(|_| false).map(|i| (i, "running"))); // knife' what_runs_or_the_service_starts_is_never_listed
 # RL4 a build another process runs (a preview's aibd) is listed
-k '        out.extend(ident_at(p).map(|i| (i, "running")));' '        out.extend(ident_at(p).filter(|_| false).map(|i| (i, "running"))); // knife' what_runs_or_the_service_starts_is_never_listed
+k '        out.extend(ident_at(p).ok()?.map(|i| (i, "running")));' '        out.extend(ident_at(p).ok()?.filter(|_| false).map(|i| (i, "running"))); // knife' what_runs_or_the_service_starts_is_never_listed
 # RL2 what the service entry starts is listed
-k '        out.extend(ident_at(s).map(|i| (i, "service")));' '        out.extend(ident_at(s).filter(|_| false).map(|i| (i, "service"))); // knife' what_runs_or_the_service_starts_is_never_listed
+k '        out.extend(ident_at(s).ok()?.map(|i| (i, "service")));' '        out.extend(ident_at(s).ok()?.filter(|_| false).map(|i| (i, "service"))); // knife' what_runs_or_the_service_starts_is_never_listed
 # RL3 a service entry, once there, takes the place of what runs
 k '    for s in &roots.service {' '    out.retain(|_| roots.service.is_empty()); for s in &roots.service { // knife' what_runs_or_the_service_starts_is_never_listed
 # RL5 processes that cannot be read are taken as none
@@ -50,4 +50,6 @@ k '        86_400' '        RECENT_SECS // knife' a_previews_old_pairing_logs_ar
 k '        let (cands, skips) = scan_rule(rule, roots, procs, now);' '        let (cands, skips) = scan_rule(rule, roots, procs.map(|_| &[][..]), now); // knife' a_build_that_runs_by_the_move_is_not_moved
 # N1 any `aibd.<x>` is taken for a kept build (aibd.sqlite among them)
 k '        .and_then(|r| r.strip_prefix(".bak-").or_else(|| r.strip_prefix(".prev-")))' '        .and_then(|r| r.strip_prefix(".").or_else(|| r.strip_prefix(".prev-"))) // knife' only_the_three_shapes_of_a_kept_build_are_ours
-echo "diskclean release knives: 19/19 bite"
+# FI2 (DESIGN-fileid-6770f-1128, 3e53b PRE-READ-fileid L1 3) a running program whose identity cannot be read is skipped as if it were not there
+k '        out.extend(ident_at(p).ok()?.map(|i| (i, "running")));' '        out.extend(ident_at(p).ok().flatten().map(|i| (i, "running"))); // knife' a_kept_program_whose_identity_cannot_be_read_lists_nothing
+echo "diskclean release knives: 20/20 bite"

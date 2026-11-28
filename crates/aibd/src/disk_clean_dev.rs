@@ -449,14 +449,15 @@ pub fn scan_build(
             skips.push(skip(Some(t), "too_big_not_measured"));
             continue;
         }
-        let Ok(md) = t.symlink_metadata() else {
+        let Some(ident) = crate::disk_clean::ident(&t) else {
+            skips.push(skip(Some(t), "ident_unreadable"));
             continue;
         };
         cands.push(Cand {
             rule: rule.id,
             why: rule.why,
             bytes: m.bytes,
-            ident: crate::disk_clean::ident(&md),
+            ident,
             path: t,
         });
     }
