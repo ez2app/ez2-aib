@@ -4270,6 +4270,9 @@ mod tests {
                             | "trash_empty"
                             | "nothing_to_clean"
                             | "no"
+                            // clean_scan's refusals (409), not a row's skip
+                            | "plugin_off"
+                            | "scan_running"
                     ) || code.starts_with("bad_")
                         || code.ends_with("_moved");
                     if a_code && !answer && !aib_cleanlog::REASONS.contains(&code) {
