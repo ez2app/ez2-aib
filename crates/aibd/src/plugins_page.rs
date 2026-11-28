@@ -104,15 +104,11 @@ fn with_info(mut row: Value, m: &aib_plugin::Manifest, builtin: bool) -> Value {
         );
         // DECISION-itemcard §六 1: the one card the page draws for plugins, themes and skills
         // (the fields above stay for the page as it is)
-        let measured = aib_plugin::card::Measured {
-            source: if builtin {
-                aib_plugin::card::Source::Builtin
-            } else {
-                aib_plugin::card::Source::Folder
-            },
-            sha256: None,
-            scripts: 0,
-        };
+        let measured = aib_plugin::card::Measured::of_file(if builtin {
+            aib_plugin::card::Source::Builtin
+        } else {
+            aib_plugin::card::Source::Local
+        });
         let card = aib_plugin::card::of_plugin(m);
         r.insert(
             "card".into(),

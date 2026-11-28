@@ -170,6 +170,10 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::skills_page::SAVE,
     crate::skills_page::TOGGLE,
     crate::skills_page::DELETE,
+    crate::skills_page::VERSIONS,
+    crate::skills_page::VERSION_READ,
+    crate::skills_page::VERSION_REVERT,
+    crate::skills_page::VERSION_DELETE,
     crate::perf_page::PLAN,
     crate::perf_page::APPLY,
 ];
@@ -958,7 +962,11 @@ pub async fn act(
             | crate::skills_page::READ
             | crate::skills_page::SAVE
             | crate::skills_page::TOGGLE
-            | crate::skills_page::DELETE,
+            | crate::skills_page::DELETE
+            | crate::skills_page::VERSIONS
+            | crate::skills_page::VERSION_READ
+            | crate::skills_page::VERSION_REVERT
+            | crate::skills_page::VERSION_DELETE,
         ) => {
             let skills_from_user_page = held_as_user_page(&page).await;
             if skills_from_user_page || page.carried {

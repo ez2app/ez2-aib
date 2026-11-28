@@ -50,16 +50,26 @@ pub const READ: &str = "skill_read";
 pub const SAVE: &str = "skill_save";
 pub const TOGGLE: &str = "skill_toggle";
 pub const DELETE: &str = "skill_delete";
+/// A skill's versions (DECISION-itemcard §八; [`crate::item_versions`]).
+pub const VERSIONS: &str = "skill_versions";
+pub const VERSION_READ: &str = "skill_version_read";
+pub const VERSION_REVERT: &str = "skill_version_revert";
+pub const VERSION_DELETE: &str = "skill_version_delete";
 /// The operations the owner approves.
 pub const OP_SAVE: &str = "skill.save";
 pub const OP_TOGGLE: &str = "skill.toggle";
 pub const OP_DELETE: &str = "skill.delete";
+pub const OP_REVERT: &str = "skill.revert";
+pub const OP_VERSION_DELETE: &str = "skill.version_delete";
 /// The most of a `SKILL.md` read or written.
 pub const MAX_TEXT: usize = 256 * 1024;
 /// The most skills listed.
 pub const MAX_SKILLS: usize = 500;
 /// The most of a description listed (characters).
 pub const MAX_DESCRIPTION: usize = 300;
+/// The most a description may be (characters): it is read at the start of every seat's every
+/// conversation (3e53b OPINION-itemcard M / GS37).
+pub const MAX_DESCRIPTION_TEXT: usize = 1024;
 /// The most texts kept for a fingerprint at once (oldest dropped).
 pub const MAX_KEPT: usize = 16;
 /// The one provider with a skills folder aibd links today (DESIGN: others when they have one).
@@ -79,6 +89,8 @@ pub struct Roots {
     pub claude: PathBuf,
     /// `<home>/.agents/.skills-trash` (may not exist yet).
     pub bin: PathBuf,
+    /// `<home>/.ez2-aib/state/item-versions/skill` (may not exist yet; [`crate::item_versions`]).
+    pub versions: PathBuf,
 }
 
 /// A skill name: `[a-z0-9][a-z0-9-]{0,63}`, not ending in `-`, not a name Windows keeps.
@@ -118,8 +130,8 @@ pub fn text_ok(name: &str, text: &str) -> Result<(), &'static str> {
     if !front_matter_ok(&n) {
         return Err("front_matter");
     }
-    // 3e53b PRE-READ-item-card M1: a pasted text is held to the same keys as one read in
-    card_of(name, &n).map(|_| ()).map_err(|r| r.word())
+    // 3e53b PRE-READ-item-card M1 M6: a pasted text is held to the same rules as one read in
+    checked(name, &n).map(|_| ()).map_err(|r| r.word())
 }
 
 /// The top-level keys a `SKILL.md` front matter may have (3e53b PRE-READ-item-card M1). Any
@@ -146,6 +158,10 @@ pub enum Refused {
     Shape,
     /// A card word that is not shown text (`aib_plugin::card`).
     Card,
+    /// A character people do not see and the AI reads (M6, [`is_invisible`]).
+    Invisible,
+    /// A description longer than [`MAX_DESCRIPTION_TEXT`].
+    DescriptionTooLong,
 }
 
 impl Refused {
@@ -154,6 +170,8 @@ impl Refused {
             Refused::Key(_) => "front_matter_key",
             Refused::Shape => "front_matter",
             Refused::Card => "card",
+            Refused::Invisible => "invisible",
+            Refused::DescriptionTooLong => "description_too_long",
         }
     }
 
@@ -265,46 +283,112 @@ pub fn card_of(name: &str, n: &str) -> Result<aib_plugin::card::Card, Refused> {
         .map_err(|_| Refused::Card)
 }
 
+/// A character a person does not see and a model reads (3e53b OPINION-itemcard M6: "ASCII
+/// smuggling" with tag characters, zero-width and direction controls, a BOM past the start).
+pub fn is_invisible(c: char) -> bool {
+    matches!(c,
+        '\u{E0000}'..='\u{E007F}'
+        | '\u{200B}'..='\u{200F}'
+        | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{2064}'
+        | '\u{2066}'..='\u{2069}'
+        | '\u{FEFF}')
+}
+
+/// How many such characters `n` has (a BOM at the very start is not counted).
+pub fn invisible_count(n: &str) -> usize {
+    n.strip_prefix('\u{FEFF}')
+        .unwrap_or(n)
+        .chars()
+        .filter(|c| is_invisible(*c))
+        .count()
+}
+
+/// The whole text's rules (M1 keys, M6 hidden characters, the description's length, the card's
+/// words): the card, or why the skill is refused.
+pub fn checked(name: &str, n: &str) -> Result<aib_plugin::card::Card, Refused> {
+    if invisible_count(n) > 0 {
+        return Err(Refused::Invisible);
+    }
+    if description_full(n).chars().count() > MAX_DESCRIPTION_TEXT {
+        return Err(Refused::DescriptionTooLong);
+    }
+    card_of(name, n)
+}
+
 /// The most entries looked at when counting a skill's scripts.
 const MAX_WALK: usize = 2000;
 
-/// How many files under `dir` are scripts (by their ending) or, on unix, executables; links are
-/// not followed and at most [`MAX_WALK`] entries are looked at (DECISION-itemcard §四 2: the AI
-/// that follows the skill may run them).
-pub fn scripts_in(dir: &Path) -> usize {
+/// What [`walk`] counted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Walked {
+    pub files: usize,
+    pub scripts: usize,
+    /// The SHA-256 over every file's path and sum, in path order; `None` when the folder was
+    /// not read whole (more than [`MAX_WALK`] entries, a file over [`MAX_TEXT`] × 16, or one
+    /// that could not be read).
+    pub tree: Option<String>,
+}
+
+/// The files under `dir`: how many, how many are scripts (by their ending) or, on unix,
+/// executables (DECISION-itemcard §四 2: the AI that follows the skill may run them), and the
+/// folder's content sum. Links are not followed; at most [`MAX_WALK`] entries are looked at.
+pub fn walk(dir: &Path) -> Walked {
     const ENDS: [&str; 8] = ["sh", "bash", "zsh", "ps1", "py", "js", "bat", "cmd"];
     let mut todo = vec![dir.to_path_buf()];
-    let (mut seen, mut n) = (0usize, 0usize);
+    let mut seen = 0usize;
+    let mut out = Walked::default();
+    let mut sums: Vec<(String, String)> = Vec::new();
+    let mut whole = true;
     while let Some(d) = todo.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else {
+            whole = false;
             continue;
         };
         for e in rd.flatten() {
             seen += 1;
             if seen > MAX_WALK {
-                return n;
+                return Walked { tree: None, ..out };
             }
-            let Ok(m) = std::fs::symlink_metadata(e.path()) else {
+            let p = e.path();
+            let Ok(m) = std::fs::symlink_metadata(&p) else {
+                whole = false;
                 continue;
             };
             if m.is_dir() {
-                todo.push(e.path());
+                todo.push(p);
                 continue;
             }
             if !m.is_file() {
+                whole = false;
                 continue;
             }
-            let by_end = e
-                .path()
+            out.files += 1;
+            let by_end = p
                 .extension()
                 .and_then(|x| x.to_str())
                 .is_some_and(|x| ENDS.contains(&x.to_ascii_lowercase().as_str()));
             if by_end || executable(&m) {
-                n += 1;
+                out.scripts += 1;
+            }
+            let rel = p
+                .strip_prefix(dir)
+                .ok()
+                .and_then(|r| r.to_str())
+                .map(|r| r.replace('\\', "/"));
+            let small = m.len() <= (MAX_TEXT as u64) * 16;
+            match (rel, small.then(|| std::fs::read(&p).ok()).flatten()) {
+                (Some(r), Some(b)) => sums.push((r, sha(&b))),
+                _ => whole = false,
             }
         }
     }
-    n
+    if whole {
+        sums.sort();
+        let joined: String = sums.iter().map(|(p, h)| format!("{p}\0{h}\n")).collect();
+        out.tree = Some(sha(joined.as_bytes()));
+    }
+    out
 }
 
 #[cfg(unix)]
@@ -388,6 +472,7 @@ pub fn roots(home: &Path) -> Result<Roots, &'static str> {
         claude: home.join(".claude").join("skills"),
         bin,
         source,
+        versions: crate::item_versions::root_of(home, aib_plugin::card::Kind::Skill),
     })
 }
 
@@ -518,6 +603,14 @@ fn current_sha(r: &Roots, name: &str) -> Result<String, Fail> {
 
 /// The description in a text's front matter, cut to [`MAX_DESCRIPTION`] characters.
 pub fn description_of(text: &str) -> String {
+    description_full(text)
+        .chars()
+        .take(MAX_DESCRIPTION)
+        .collect()
+}
+
+/// The description in a text's front matter, whole (a block's lines joined by spaces).
+pub fn description_full(text: &str) -> String {
     let text = text.replace("\r\n", "\n");
     let Some(body) = text.strip_prefix("---\n") else {
         return String::new();
@@ -538,7 +631,7 @@ pub fn description_of(text: &str) -> String {
     } else {
         v.trim_matches(|c| c == '"' || c == '\'').to_owned()
     };
-    out.chars().take(MAX_DESCRIPTION).collect()
+    out
 }
 
 /// The language a list is shown in when the page names none.
@@ -591,16 +684,21 @@ pub fn list(r: &Roots, lang: &str) -> Value {
             let n_text = text
                 .as_deref()
                 .map(|b| String::from_utf8_lossy(b).replace("\r\n", "\n"));
-            let measured = aib_plugin::card::Measured {
-                source: if in_source {
-                    aib_plugin::card::Source::Folder
-                } else {
-                    aib_plugin::card::Source::Local
-                },
-                sha256: text.as_deref().map(sha),
-                scripts: scripts_in(&dir),
+            let w = walk(&dir);
+            let got = n_text.as_deref().map(|t| checked(n, t));
+            let wants = match &got {
+                Some(Err(Refused::Key(k))) => vec![k.clone()],
+                _ => Vec::new(),
             };
-            let (card, refused) = match n_text.as_deref().map(|t| card_of(n, t)) {
+            let measured = aib_plugin::card::Measured {
+                source: aib_plugin::card::Source::Local,
+                files: w.files,
+                scripts: w.scripts,
+                tree: w.tree,
+                invisible: n_text.as_deref().map_or(0, invisible_count),
+                wants,
+            };
+            let (card, refused) = match got {
                 Some(Ok(c)) => (c, None),
                 got => {
                     let why = match got {
@@ -658,6 +756,8 @@ pub struct Kept {
     pub text: Vec<u8>,
     pub sha256: String,
     pub base: Option<String>,
+    /// For a revert: the version whose bytes these are.
+    pub v: Option<u64>,
     pub at: Instant,
 }
 
@@ -754,6 +854,21 @@ pub enum Done {
         name: String,
         sha8: String,
         created: bool,
+        /// The version it made, and the one dropped to keep ten.
+        v: u64,
+        dropped: Option<u64>,
+    },
+    Reverted {
+        name: String,
+        sha8: String,
+        v: u64,
+        from_v: u64,
+        dropped: Option<u64>,
+    },
+    VersionDeleted {
+        name: String,
+        sha8: String,
+        v: u64,
     },
     Toggled {
         name: String,
@@ -807,11 +922,14 @@ pub fn save(
             })?;
         }
         let text = &k.text;
+        let (v, dropped) = record(r, &k.name, &dir, text, NewFrom::Paste)?;
         write_file(&dir, text)?;
         return Ok(Done::Saved {
             name: k.name,
             sha8: sha8(&sha(text)),
             created,
+            v,
+            dropped,
         });
     }
     let name = checked_name(body)?;
@@ -832,6 +950,7 @@ pub fn save(
                 text: text.as_bytes().to_vec(),
                 sha256: full.clone(),
                 base: base.map(str::to_owned),
+                v: None,
                 at: Instant::now(),
             },
         );
@@ -933,7 +1052,7 @@ pub fn toggle(
 fn refuse_to_enable(dir: &Path, name: &str) -> Result<(), Fail> {
     let b = read_file(dir)?.ok_or((StatusCode::NOT_FOUND, "no_skill"))?;
     let n = String::from_utf8_lossy(&b).replace("\r\n", "\n");
-    card_of(name, &n)
+    checked(name, &n)
         .map(|_| ())
         .map_err(|w| (StatusCode::CONFLICT, w.word()))
 }
@@ -974,8 +1093,9 @@ pub fn delete(
         category: aib_approve::category::Category::DeleteData,
         operation: OP_DELETE,
         resource: format!("技能 {name} · 內文 {s8}"),
-        params: serde_json::to_vec(&json!({"name": name, "sha256": full, "sha8": s8}))
-            .unwrap_or_default(),
+        params: serde_json::to_vec(&json!({"name": name, "sha256": full, "sha8": s8,
+            "versions": crate::item_versions::count(&r.versions, name)}))
+        .unwrap_or_default(),
         by: by.to_owned(),
     };
     let Some(ticket) = body["ticket"].as_str() else {
@@ -997,6 +1117,10 @@ pub fn delete(
     let bin = plain_root(&r.bin).map_err(|w| (StatusCode::CONFLICT, w))?;
     let to = bin_name(r, name).ok_or((StatusCode::CONFLICT, "bin"))?;
     std::fs::rename(&dir, bin.join(&to)).map_err(|_| (StatusCode::CONFLICT, "bin_move"))?;
+    // SV12: its versions go to the bin beside it (a version left behind would come back with a
+    // new skill of the same name)
+    crate::item_versions::move_all(&r.versions, name, &bin.join(format!("{to}.versions")))
+        .map_err(|w| (StatusCode::CONFLICT, w))?;
     let claude = match was {
         // 3e53b REVIEW-skills4 N2: through a plain Claude root only
         Entry::Ours => match plain_root(&r.claude).map(|c| remove_link(&c.join(name))) {
@@ -1012,6 +1136,248 @@ pub fn delete(
         sha8: s8,
         bin: to,
         claude,
+    })
+}
+
+/// What a new version comes from.
+enum NewFrom {
+    Paste,
+    Revert(u64),
+}
+
+/// Keeps `text` as `name`'s next version before it is written to `dir` (DECISION §八): the
+/// text there now is kept first as a `found` version when there are none yet, so the first
+/// edit can be undone. Taken after the owner's fingerprint (save, revert), so it is confirmed.
+fn record(
+    r: &Roots,
+    name: &str,
+    dir: &Path,
+    text: &[u8],
+    from: NewFrom,
+) -> Result<(u64, Option<u64>), Fail> {
+    use crate::item_versions as sv;
+    let busy = |w: &'static str| (StatusCode::CONFLICT, w);
+    let i = sv::load(&r.versions, name).map_err(busy)?;
+    sv::room_for(&r.versions, name, text.len()).map_err(busy)?;
+    let at = sv::now();
+    if i.versions.is_empty() {
+        if let Some(was) = read_file(dir).ok().flatten() {
+            let found = sv::New {
+                bytes: &was,
+                source: sv::FROM_FOUND,
+                from_v: None,
+                confirmed: false,
+                author_version: author_version(name, &was),
+                at,
+            };
+            sv::add(&r.versions, name, &found).map_err(busy)?;
+        }
+    }
+    let (source, from_v) = match from {
+        NewFrom::Paste => (sv::FROM_PASTE, None),
+        NewFrom::Revert(v) => (sv::FROM_REVERT, Some(v)),
+    };
+    let new = sv::New {
+        bytes: text,
+        source,
+        from_v,
+        confirmed: true,
+        author_version: author_version(name, text),
+        at,
+    };
+    sv::add(&r.versions, name, &new).map_err(busy)
+}
+
+/// The maker's version word in a text (`metadata: version:`).
+fn author_version(name: &str, b: &[u8]) -> Option<String> {
+    let n = String::from_utf8_lossy(b).replace("\r\n", "\n");
+    card_of(name, &n).ok().and_then(|c| c.version)
+}
+
+/// `skill_versions`: newest first. `external` = the text in the folder is not the current
+/// version (changed from outside aibd: shown, never kept as a version, SV10).
+pub fn versions(r: &Roots, body: &Value) -> Result<Value, Fail> {
+    use crate::item_versions as sv;
+    let name = checked_name(body)?;
+    let i = sv::load(&r.versions, name).map_err(|w| (StatusCode::CONFLICT, w))?;
+    let now = current_sha(r, name)?;
+    let external = i.current_version().is_some_and(|c| c.sha256 != now);
+    let list: Vec<Value> = i
+        .versions
+        .iter()
+        .rev()
+        .map(|x| {
+            let mut source = json!({"type": x.source});
+            if let Some(f) = x.from_v {
+                source["from_v"] = json!(f);
+            }
+            json!({
+                "v": x.v, "author_version": x.author_version, "at": x.at, "source": source,
+                "hash8": sha8(&x.sha256), "add": x.add, "del": x.del, "bytes": x.bytes,
+                "current": i.current == Some(x.v), "confirmed": i.confirmed == Some(x.v),
+            })
+        })
+        .collect();
+    Ok(
+        json!({"name": name, "max": sv::MAX_VERSIONS, "current": i.current,
+        "external": external, "versions": list}),
+    )
+}
+
+fn version_of(body: &Value) -> Result<u64, Fail> {
+    body["v"]
+        .as_u64()
+        .filter(|v| *v > 0)
+        .ok_or((StatusCode::BAD_REQUEST, "v"))
+}
+
+/// `skill_version_read`: one version's text, checked against its sum (SV3).
+pub fn version_read(r: &Roots, body: &Value) -> Result<Value, Fail> {
+    use crate::item_versions as sv;
+    let name = checked_name(body)?;
+    let v = version_of(body)?;
+    let i = sv::load(&r.versions, name).map_err(|w| (StatusCode::CONFLICT, w))?;
+    let b = sv::read_version(&r.versions, name, &i, v).map_err(|w| (StatusCode::CONFLICT, w))?;
+    let text = String::from_utf8(b).map_err(|_| (StatusCode::CONFLICT, "text"))?;
+    Ok(json!({"name": name, "v": v, "hash8": sha8(&sha(text.as_bytes())), "text": text}))
+}
+
+fn revert_ask(by: &str, name: &str, v: u64, from: u64, sha256: &str, cur: &str) -> Ask {
+    let s8 = sha8(sha256);
+    Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_REVERT,
+        resource: format!("技能 {name} · 回退 v{from}→v{v} · 內文 {s8}"),
+        params: serde_json::to_vec(&json!({"name": name, "v": v, "from_v": from,
+            "sha256": sha256, "sha8": s8, "current_sha": cur}))
+        .unwrap_or_default(),
+        by: by.to_owned(),
+    }
+}
+
+/// `skill_version_revert`: without a ticket, read the version's bytes, check them (sum, and the
+/// rules a pasted text is held to), keep them and ask; with one, write the kept bytes when the
+/// text there is still the one seen at the ask (SV2, SV9), as a new version.
+pub fn revert(
+    r: &Roots,
+    body: &Value,
+    by: &str,
+    ask: impl FnOnce(&Ask) -> Asked,
+    approved: impl FnOnce(&str, &Ask) -> bool,
+) -> Result<Done, Fail> {
+    use crate::item_versions as sv;
+    let busy = |w: &'static str| (StatusCode::CONFLICT, w);
+    if let Some(ticket) = body["ticket"].as_str() {
+        let k = kept_for(ticket, by).ok_or((StatusCode::NOT_FOUND, "ticket"))?;
+        let v = k.v.ok_or((StatusCode::NOT_FOUND, "ticket"))?;
+        // SV5: a ticket for one version is not one for another
+        if body.get("v").is_some_and(|x| x.as_u64() != Some(v)) {
+            return Err((StatusCode::BAD_REQUEST, "ticket"));
+        }
+        let i = sv::load(&r.versions, &k.name).map_err(busy)?;
+        let from = i.current.unwrap_or(0);
+        let cur = k.base.clone().unwrap_or_default();
+        let a = revert_ask(by, &k.name, v, from, &k.sha256, &cur);
+        if !approved(ticket, &a) {
+            return Err((StatusCode::FORBIDDEN, NOT_APPROVED));
+        }
+        // SV9: the text there must still be the one the ask saw
+        let dir = source_dir(r, &k.name)?;
+        if current_sha(r, &k.name)? != cur {
+            return Err((StatusCode::CONFLICT, "changed"));
+        }
+        drop_kept(ticket);
+        let (new_v, dropped) = record(r, &k.name, &dir, &k.text, NewFrom::Revert(v))?;
+        write_file(&dir, &k.text)?;
+        return Ok(Done::Reverted {
+            name: k.name,
+            sha8: sha8(&k.sha256),
+            v: new_v,
+            from_v: v,
+            dropped,
+        });
+    }
+    let name = checked_name(body)?;
+    let v = version_of(body)?;
+    source_dir(r, name)?;
+    let i = sv::load(&r.versions, name).map_err(busy)?;
+    if i.current == Some(v) {
+        return Err((StatusCode::CONFLICT, "current"));
+    }
+    let b = sv::read_version(&r.versions, name, &i, v).map_err(busy)?;
+    let text = String::from_utf8(b.clone()).map_err(|_| (StatusCode::CONFLICT, "text"))?;
+    // an old version is held to today's rules (M1 M6)
+    text_ok(name, &text).map_err(|w| (StatusCode::CONFLICT, w))?;
+    let full = sha(&b);
+    let cur = current_sha(r, name)?;
+    let from = i.current.unwrap_or(0);
+    let asked = ask(&revert_ask(by, name, v, from, &full, &cur));
+    if let Asked::Ticket(t) = &asked {
+        keep(
+            t.clone(),
+            Kept {
+                by: by.to_owned(),
+                name: name.to_owned(),
+                text: b,
+                sha256: full.clone(),
+                base: Some(cur),
+                v: Some(v),
+                at: Instant::now(),
+            },
+        );
+    }
+    Ok(Done::Asked {
+        asked,
+        what: "回退技能",
+        say: "所有 AI 都會照這份指令做",
+        name: name.to_owned(),
+        sha8: sha8(&full),
+    })
+}
+
+/// `skill_version_delete`: one version taken away (never the current one, SV6).
+pub fn version_delete(
+    r: &Roots,
+    body: &Value,
+    by: &str,
+    ask: impl FnOnce(&Ask) -> Asked,
+    approved: impl FnOnce(&str, &Ask) -> bool,
+) -> Result<Done, Fail> {
+    use crate::item_versions as sv;
+    let busy = |w: &'static str| (StatusCode::CONFLICT, w);
+    let name = checked_name(body)?;
+    let v = version_of(body)?;
+    let i = sv::load(&r.versions, name).map_err(busy)?;
+    if i.current == Some(v) {
+        return Err((StatusCode::CONFLICT, "current_kept"));
+    }
+    let x = i.get(v).ok_or((StatusCode::NOT_FOUND, "no_version"))?;
+    let s8 = sha8(&x.sha256);
+    let a = Ask {
+        category: aib_approve::category::Category::DeleteData,
+        operation: OP_VERSION_DELETE,
+        resource: format!("技能 {name} · 刪除版本 v{v} · 內文 {s8}"),
+        params: serde_json::to_vec(&json!({"name": name, "v": v, "sha256": x.sha256, "sha8": s8}))
+            .unwrap_or_default(),
+        by: by.to_owned(),
+    };
+    let Some(ticket) = body["ticket"].as_str() else {
+        return Ok(Done::Asked {
+            asked: ask(&a),
+            what: "刪除技能版本",
+            say: "這一版刪了不能救回",
+            name: name.to_owned(),
+            sha8: s8,
+        });
+    };
+    if !approved(ticket, &a) {
+        return Err((StatusCode::FORBIDDEN, NOT_APPROVED));
+    }
+    sv::delete(&r.versions, name, v).map_err(busy)?;
+    Ok(Done::VersionDeleted {
+        name: name.to_owned(),
+        sha8: s8,
+        v,
     })
 }
 
@@ -1045,11 +1411,36 @@ pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Resp
                 Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "read"),
             };
         }
-        READ => {
-            return match read(&r, &body) {
+        READ | VERSIONS | VERSION_READ => {
+            let got = match kind {
+                READ => read(&r, &body),
+                VERSIONS => versions(&r, &body),
+                _ => version_read(&r, &body),
+            };
+            return match got {
                 Ok(v) => Json(v).into_response(),
                 Err((s, w)) => refuse(s, w),
-            }
+            };
+        }
+        VERSION_REVERT => {
+            let _w = write_lock();
+            revert(
+                &r,
+                &body,
+                &by,
+                crate::owner_ok::ask,
+                crate::owner_ok::approved_for,
+            )
+        }
+        VERSION_DELETE => {
+            let _w = write_lock();
+            version_delete(
+                &r,
+                &body,
+                &by,
+                crate::owner_ok::ask,
+                crate::owner_ok::approved_for,
+            )
         }
         // the ask is made here, not on a blocking thread: a batch of asks is collected per task
         SAVE => {
@@ -1123,9 +1514,27 @@ async fn answer(st: &AppState, d: Done, by: &str) -> Response {
             name,
             sha8,
             created,
+            v,
+            dropped,
         } => (
             "skill.saved",
-            json!({"done": true, "name": name, "sha8": sha8, "created": created, "note": NOTE}),
+            json!({"done": true, "name": name, "sha8": sha8, "created": created, "note": NOTE,
+                "v": v, "dropped_v": dropped}),
+        ),
+        Done::Reverted {
+            name,
+            sha8,
+            v,
+            from_v,
+            dropped,
+        } => (
+            "skill.reverted",
+            json!({"done": true, "name": name, "sha8": sha8, "v_new": v, "from_v": from_v,
+                "dropped_v": dropped, "note": NOTE}),
+        ),
+        Done::VersionDeleted { name, sha8, v } => (
+            "skill.version_deleted",
+            json!({"done": true, "name": name, "sha8": sha8, "v": v}),
         ),
         Done::Toggled { name, on, sha8 } => (
             "skill.toggled",
@@ -1143,7 +1552,8 @@ async fn answer(st: &AppState, d: Done, by: &str) -> Response {
         ),
     };
     // names, who and the 8 only: never the text (DESIGN r1, 3e53b 其他)
-    let ev = json!({"name": v["name"], "by": by, "sha8": v["sha8"], "on": v.get("on")});
+    let ev = json!({"name": v["name"], "by": by, "sha8": v["sha8"], "on": v.get("on"),
+        "v": v.get("v").or_else(|| v.get("v_new"))});
     crate::seats::side_event(st, "skills", kind, ev).await;
     Json(v).into_response()
 }
@@ -1822,11 +2232,333 @@ mod tests {
         assert_eq!(c["kind"], "skill");
         assert_eq!(c["shown"]["title"], "推送串");
         assert_eq!(c["shown"]["summary"], "Push chains");
-        assert_eq!(c["source_url"], "https://github.com/ez2app/skills");
-        assert_eq!(c["measured"]["source"], "folder");
+        assert_eq!(
+            c["author"]["source_url"],
+            "https://github.com/ez2app/skills"
+        );
+        assert_eq!(c["measured"]["source"]["type"], "local");
         assert_eq!(c["measured"]["scripts"], 1);
-        assert_eq!(c["measured"]["sha256"], sha(t.as_bytes()));
+        assert_eq!(c["measured"]["files"], 3);
+        assert_eq!(c["measured"]["tree8"].as_str().map(str::len), Some(8));
+        // the folder's sum changes with any file in it
+        let before = c["measured"]["tree8"].clone();
+        std::fs::write(r.source.join("s").join("notes.md"), "y").unwrap();
+        let c2 = &list(&r, "zh-TW")["skills"][0]["card"];
+        assert_ne!(c2["measured"]["tree8"], before);
         assert_eq!(c["refused"], Value::Null);
         assert_eq!(list(&r, "ja")["skills"][0]["card"]["shown"]["title"], "s");
+    }
+
+    /// GS35 GS36 (M6): a hidden character anywhere refuses the text, pasted or in the folder; a
+    /// BOM at the very start is not one. GS37: a description over 1024 characters is refused.
+    #[test]
+    fn hidden_characters_and_a_long_description_refuse_the_text() {
+        for c in [
+            '\u{E0041}',
+            '\u{200B}',
+            '\u{2060}',
+            '\u{202E}',
+            '\u{2066}',
+            '\u{FEFF}',
+        ] {
+            let t = format!("---\nname: a\ndescription: d\n---\n\nrun{c} this\n");
+            assert_eq!(
+                text_ok("a", &t),
+                Err("invisible"),
+                "reason: taken U+{:04X}",
+                c as u32
+            );
+        }
+        assert_eq!(invisible_count("\u{FEFF}x"), 0);
+        let long = format!(
+            "---\nname: a\ndescription: {}\n---\n",
+            "x".repeat(MAX_DESCRIPTION_TEXT + 1)
+        );
+        assert_eq!(text_ok("a", &long), Err("description_too_long"));
+        let fits = format!(
+            "---\nname: a\ndescription: {}\n---\n",
+            "x".repeat(MAX_DESCRIPTION_TEXT)
+        );
+        assert_eq!(text_ok("a", &fits), Ok(()));
+        let hid = "---\nname: s\ndescription: d\n---\n\u{E0041}\n";
+        let (_h, r) = home_with(&[("s", hid)]);
+        let c = &list(&r, DEFAULT_LANG)["skills"][0]["card"];
+        assert_eq!(
+            (c["refused"].as_str(), c["measured"]["invisible"].as_u64()),
+            (Some("invisible"), Some(1))
+        );
+        let e = toggle(
+            &r,
+            &json!({"name": "s", "provider": "claude", "on": true}),
+            BY,
+            |_| panic!("reason: asked_to_enable_hidden_text"),
+            |_, _| true,
+        );
+        assert_eq!(e.unwrap_err(), (StatusCode::CONFLICT, "invisible"));
+    }
+
+    fn saved(r: &Roots, name: &str, t: &str, base: Option<String>) -> Done {
+        let mut body = json!({"name": name, "text": t});
+        if let Some(b) = base {
+            body["base_sha"] = json!(b);
+        }
+        let seen = Mutex::new(Vec::new());
+        let d = save(r, &body, BY, asker(&seen), |_, _| true).unwrap();
+        save(
+            r,
+            &json!({"ticket": ticket_of(&d)}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        )
+        .unwrap()
+    }
+
+    fn versions_of(r: &Roots, name: &str) -> Value {
+        versions(r, &json!({"name": name})).unwrap()
+    }
+
+    /// DECISION §八: a save makes a version; the text there before the first is kept as `found`;
+    /// SV10: a text changed from outside is shown, not kept.
+    #[test]
+    fn a_save_makes_a_version_and_the_first_keeps_what_was_there() {
+        let a = text("s", "first");
+        let (_h, r) = home_with(&[("s", &a)]);
+        let b = text("s", "second");
+        let d = saved(&r, "s", &b, Some(sha(a.as_bytes())));
+        assert!(
+            matches!(
+                d,
+                Done::Saved {
+                    v: 2,
+                    dropped: None,
+                    ..
+                }
+            ),
+            "{d:?}"
+        );
+        let v = versions_of(&r, "s");
+        assert_eq!(v["current"], 2);
+        assert_eq!(v["versions"][0]["v"], 2);
+        assert_eq!(v["versions"][0]["source"]["type"], "paste");
+        assert_eq!(v["versions"][0]["confirmed"], true);
+        assert_eq!(v["versions"][1]["source"]["type"], "found");
+        assert_eq!(v["versions"][1]["confirmed"], false);
+        assert_eq!(v["external"], false);
+        std::fs::write(r.source.join("s").join(FILE), text("s", "outside")).unwrap();
+        let v = versions_of(&r, "s");
+        assert_eq!(v["external"], true, "reason: outside_change_not_shown");
+        assert_eq!(
+            v["versions"].as_array().map(Vec::len),
+            Some(2),
+            "reason: outside_change_kept"
+        );
+        let read = version_read(&r, &json!({"name": "s", "v": 1})).unwrap();
+        assert_eq!(read["text"], a);
+    }
+
+    fn revert_ask_for(r: &Roots, name: &str, v: u64) -> (String, Ask) {
+        let seen = Mutex::new(Vec::new());
+        let d = revert(
+            r,
+            &json!({"name": name, "v": v}),
+            BY,
+            asker(&seen),
+            |_, _| panic!("reason: approved_at_ask"),
+        )
+        .unwrap();
+        let a = seen.lock().unwrap()[0].clone();
+        (ticket_of(&d), a)
+    }
+
+    /// SV2 SV4 SV5: a revert writes the bytes read at the ask, needs the fingerprint, and a
+    /// ticket for one version is not one for another; it is a new version.
+    #[test]
+    fn a_revert_writes_the_bytes_read_at_the_ask_as_a_new_version() {
+        let a = text("s", "first");
+        let (_h, r) = home_with(&[("s", &a)]);
+        let b = text("s", "second");
+        saved(&r, "s", &b, Some(sha(a.as_bytes())));
+        let (t, asked) = revert_ask_for(&r, "s", 1);
+        assert_eq!(asked.operation, OP_REVERT);
+        let top = crate::owner_ok::top_words(&asked);
+        assert!(top.starts_with("回退技能 s v2→v1"), "{top}");
+        assert!(top.ends_with(&sha(a.as_bytes())[..8]), "{top}");
+        // SV4: no fingerprint, nothing written
+        let no = revert(
+            &r,
+            &json!({"ticket": t}),
+            BY,
+            |_| unreachable!(),
+            |_, _| false,
+        );
+        assert_eq!(no.unwrap_err(), (StatusCode::FORBIDDEN, NOT_APPROVED));
+        // SV5: the ticket names v1, not v2
+        let wrong = revert(
+            &r,
+            &json!({"ticket": t, "v": 2}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        );
+        assert_eq!(wrong.unwrap_err(), (StatusCode::BAD_REQUEST, "ticket"));
+        // SV2: the version file changed after the ask: what is written is what was read then
+        std::fs::write(r.versions.join("s").join("v1.md"), text("s", "swapped")).unwrap();
+        let ok = |tk: &str, x: &Ask| tk == t && x.params == asked.params;
+        let d = revert(&r, &json!({"ticket": t}), BY, |_| unreachable!(), ok).unwrap();
+        assert!(
+            matches!(
+                d,
+                Done::Reverted {
+                    v: 3,
+                    from_v: 1,
+                    ..
+                }
+            ),
+            "{d:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(r.source.join("s").join(FILE)).unwrap(),
+            a
+        );
+        let v = versions_of(&r, "s");
+        assert_eq!(
+            (
+                v["current"].as_u64(),
+                v["versions"][0]["source"]["from_v"].as_u64()
+            ),
+            (Some(3), Some(1))
+        );
+        // SV3: the changed v1 is now refused when read
+        let e = revert(
+            &r,
+            &json!({"name": "s", "v": 1}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        );
+        assert_eq!(e.unwrap_err(), (StatusCode::CONFLICT, "version_changed"));
+    }
+
+    /// SV9: two pages revert at once: the second finds the text changed (CAS).
+    #[test]
+    fn of_two_reverts_at_once_the_second_is_refused() {
+        let a = text("s", "first");
+        let (_h, r) = home_with(&[("s", &a)]);
+        saved(&r, "s", &text("s", "second"), Some(sha(a.as_bytes())));
+        saved(
+            &r,
+            "s",
+            &text("s", "third"),
+            Some(sha(text("s", "second").as_bytes())),
+        );
+        let (t1, _) = revert_ask_for(&r, "s", 1);
+        let (t2, _) = revert_ask_for(&r, "s", 2);
+        revert(
+            &r,
+            &json!({"ticket": t1}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        )
+        .unwrap();
+        let e = revert(
+            &r,
+            &json!({"ticket": t2}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        );
+        assert_eq!(e.unwrap_err(), (StatusCode::CONFLICT, "changed"));
+    }
+
+    /// M1 M6 hold for an old version too: one that would be refused today is not reverted to.
+    #[test]
+    fn an_old_version_is_held_to_todays_rules() {
+        let a = text("s", "first");
+        let (_h, r) = home_with(&[("s", &a)]);
+        saved(&r, "s", &text("s", "second"), Some(sha(a.as_bytes())));
+        // v1 as it would be if written by an older AIB: rewrite it and its sum in the index
+        let bad = "---\nname: s\ndescription: d\nallowed-tools: Bash\n---\n";
+        std::fs::write(r.versions.join("s").join("v1.md"), bad).unwrap();
+        let ix = r.versions.join("s").join("index.json");
+        let mut i: Value = serde_json::from_slice(&std::fs::read(&ix).unwrap()).unwrap();
+        i["versions"][0]["sha256"] = json!(sha(bad.as_bytes()));
+        std::fs::write(&ix, serde_json::to_vec(&i).unwrap()).unwrap();
+        let e = revert(
+            &r,
+            &json!({"name": "s", "v": 1}),
+            BY,
+            |_| panic!("reason: asked"),
+            |_, _| true,
+        );
+        assert_eq!(e.unwrap_err(), (StatusCode::CONFLICT, "front_matter_key"));
+    }
+
+    /// SV6: the current version is not deleted; another one is, with the fingerprint.
+    #[test]
+    fn the_current_version_is_kept_and_another_is_deleted_with_the_fingerprint() {
+        let a = text("s", "first");
+        let (_h, r) = home_with(&[("s", &a)]);
+        saved(&r, "s", &text("s", "second"), Some(sha(a.as_bytes())));
+        let cur = version_delete(
+            &r,
+            &json!({"name": "s", "v": 2}),
+            BY,
+            |_| panic!("reason: asked"),
+            |_, _| true,
+        );
+        assert_eq!(cur.unwrap_err(), (StatusCode::CONFLICT, "current_kept"));
+        let seen = Mutex::new(Vec::new());
+        let d = version_delete(
+            &r,
+            &json!({"name": "s", "v": 1}),
+            BY,
+            asker(&seen),
+            |_, _| true,
+        )
+        .unwrap();
+        assert_eq!(seen.lock().unwrap()[0].operation, OP_VERSION_DELETE);
+        let mut b = json!({"name": "s", "v": 1});
+        b["ticket"] = json!(ticket_of(&d));
+        let no = version_delete(&r, &b, BY, |_| unreachable!(), |_, _| false);
+        assert_eq!(no.unwrap_err(), (StatusCode::FORBIDDEN, NOT_APPROVED));
+        version_delete(&r, &b, BY, |_| unreachable!(), |_, _| true).unwrap();
+        assert_eq!(
+            versions_of(&r, "s")["versions"].as_array().map(Vec::len),
+            Some(1)
+        );
+    }
+
+    /// SV12: deleting the skill moves its versions to the bin beside it; the window says how many.
+    #[test]
+    fn deleting_a_skill_moves_its_versions_to_the_bin() {
+        let a = text("s", "first");
+        let (_h, r) = home_with(&[("s", &a)]);
+        saved(&r, "s", &text("s", "second"), Some(sha(a.as_bytes())));
+        let seen = Mutex::new(Vec::new());
+        let d = delete(&r, &json!({"name": "s"}), BY, asker(&seen), |_, _| true).unwrap();
+        let top = crate::owner_ok::top_words(&seen.lock().unwrap()[0]);
+        assert!(top.contains("連同 2 個版本"), "{top}");
+        let d = delete(
+            &r,
+            &json!({"name": "s", "ticket": ticket_of(&d)}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        )
+        .unwrap();
+        let Done::Deleted { bin, .. } = d else {
+            panic!("reason: not_deleted")
+        };
+        assert!(r
+            .bin
+            .join(format!("{bin}.versions"))
+            .join("index.json")
+            .is_file());
+        assert!(
+            !r.versions.join("s").exists(),
+            "reason: versions_left_behind"
+        );
     }
 }

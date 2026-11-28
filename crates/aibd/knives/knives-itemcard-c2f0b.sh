@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# IC1–IC6 統一資訊卡片 1+2 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
+# IC1–IC8, SV1–SV8 統一資訊卡片 1+2 + Skill 版本歷史 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
 # GS1–GS3): a SKILL.md front matter takes only name / description / license / metadata, a pasted text
 # too, a refused skill is not turned on and the list says why; the card's words are shown text and fall
-# back user → en → the thing's own. Every knife keeps the code warning-free (RUSTFLAGS -D warnings).
+# back user → en → the thing's own; hidden characters (M6) and a description over 1024 (GS37) are refused;
+# versions (DECISION §八 §十, PRE-READ r3 SV2 SV3 SV6 SV7 SV8 SV9 SV11 SV12). Every knife keeps the code warning-free (RUSTFLAGS -D warnings).
 set -uo pipefail
 umask 022
 cd "$(git rev-parse --show-toplevel)" || exit 2
@@ -15,7 +16,7 @@ ck() { python3 -I scripts/knife.py crates/aib-plugin/src/card.rs "$1" "$2" --exp
 # IC1 (GS1 GS2) a key outside the four is read as one of them
 sk '        let Some(key) = FRONT_KEYS.iter().copied().find(|f| *f == k) else {' '        let Some(key) = FRONT_KEYS.iter().copied().find(|f| *f == k || !k.is_empty()) else {' a_front_matter_key_outside_the_four_is_refused_when_pasted
 # IC2 (GS3) a pasted text is not held to the keys
-sk '    card_of(name, &n).map(|_| ()).map_err(|r| r.word())' '    card_of(name, &n).map(|_| ()).or(Ok(()))' a_front_matter_key_outside_the_four_is_refused_when_pasted
+sk '    checked(name, &n).map(|_| ()).map_err(|r| r.word())' '    checked(name, &n).map(|_| ()).or(Ok(()))' a_front_matter_key_outside_the_four_is_refused_when_pasted
 # IC3 a refused skill is turned on
 sk '        .map_err(|w| (StatusCode::CONFLICT, w.word()))' '        .or(Ok(()))' a_skill_with_a_refused_key_is_listed_with_why_and_not_turned_on
 # IC4 the list does not say which key
@@ -24,4 +25,26 @@ sk '            Refused::Key(k) => format!("front_matter_key:{k}"),' '          
 ck '            Some(s) if info::shown_text_ok(s, max) => {' '            Some(s) if !s.is_empty() || info::shown_text_ok(s, max) => {' card_words_that_would_draw_themselves_as_something_else_are_refused
 # IC6 no fall back to en
 ck '        let lang = [want, FALLBACK_LANG]' '        let lang = [want, want]' the_shown_words_fall_back_to_english_then_to_the_things_own
+# IC7 (GS35 GS36) a hidden character is let through
+sk '    if invisible_count(n) > 0 {' '    if invisible_count(n) > 0 && n.is_empty() {' hidden_characters_and_a_long_description_refuse_the_text
+# IC8 (GS37) a description of any length is let through
+sk '    if description_full(n).chars().count() > MAX_DESCRIPTION_TEXT {' '    if description_full(n).chars().count() > MAX_DESCRIPTION_TEXT * 2 {' hidden_characters_and_a_long_description_refuse_the_text
+# SV1 (SV2) the revert writes the version file as it is at the press, not the bytes read at the ask
+sk '        write_file(&dir, &k.text)?;' '        write_file(&dir, &std::fs::read(r.versions.join(&k.name).join(format!("v{v}.md"))).unwrap_or_default())?;' a_revert_writes_the_bytes_read_at_the_ask_as_a_new_version
+# SV2 (SV9) no check that the text is still the one the ask saw
+sk '        if current_sha(r, &k.name)? != cur {' '        if current_sha(r, &k.name)? != cur && cur.is_empty() {' of_two_reverts_at_once_the_second_is_refused
+# SV3 (SV12) deleting a skill leaves its versions behind
+sk '    crate::item_versions::move_all(&r.versions, name, &bin.join(format!("{to}.versions")))' '    Ok::<bool, &str>(false)' deleting_a_skill_moves_its_versions_to_the_bin
+sv() { python3 -I scripts/knife.py crates/aibd/src/item_versions.rs "$1" "$2" --expect-fail "item_versions::tests::$3" \
+        -- cargo test -p aibd --locked --lib "item_versions::tests::$3" || fail=1; }
+# SV4 (SV6) the current version is deleted
+sv '        return Err("current_kept");' '        let _ = "current_kept";' the_current_one_stays_and_a_changed_file_is_refused
+# SV5 (SV7, L6) the last confirmed version is dropped like any other
+sv '        let keep = [i.current, i.confirmed];' '        let keep = [i.current, i.current];' the_oldest_goes_but_never_the_last_confirmed_and_numbers_only_go_up
+# SV6 (SV8, L7) a deleted number is given again
+sv '    let v = i.next;' '    let v = i.versions.len() as u64 + 1;' the_oldest_goes_but_never_the_last_confirmed_and_numbers_only_go_up
+# SV7 (SV3) a version file changed since is read as it is
+sv '    if sha(&b) != want.sha256 {' '    if sha(&b) != want.sha256 && b.is_empty() {' the_current_one_stays_and_a_changed_file_is_refused
+# SV8 (SV11) a link on the versions path is followed
+sv '    d.ancestors().take(5).any(is_link)' '    d.ancestors().take(5).any(is_link) && d.as_os_str().is_empty()' a_link_on_the_versions_path_is_refused
 exit "$fail"

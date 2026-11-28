@@ -63,9 +63,8 @@ impl Kind {
 pub enum Source {
     /// Built into aibd.
     Builtin,
-    /// In AIB's own folder for its kind.
-    Folder,
-    /// An old copy in the AI program's own folder.
+    /// On this machine: in AIB's own folder for its kind, or a copy in the AI program's folder
+    /// (both are `local` to the page, IFACE-itemcard-page-fc7f9-1128 r0).
     Local,
 }
 
@@ -73,7 +72,6 @@ impl Source {
     pub fn word(self) -> &'static str {
         match self {
             Source::Builtin => "builtin",
-            Source::Folder => "folder",
             Source::Local => "local",
         }
     }
@@ -83,11 +81,32 @@ impl Source {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Measured {
     pub source: Source,
-    /// The SHA-256 of its main text (a skill's `SKILL.md`), when it has one.
-    pub sha256: Option<String>,
-    /// How many files in its folder are scripts or executables (a skill's `scripts/` is run by
-    /// the AI that follows it, DECISION §四 2).
+    /// Files in its folder (0 for a plugin or theme read from one file).
+    pub files: usize,
+    /// How many of them are scripts or executables (a skill's `scripts/` is run by the AI that
+    /// follows it, DECISION §四 2).
     pub scripts: usize,
+    /// The whole folder's content sum (paths and bytes), when it was read whole.
+    pub tree: Option<String>,
+    /// Hidden characters found (M6: a text with any is refused; a count is shown for one that
+    /// was already there).
+    pub invisible: usize,
+    /// Front-matter keys refused (M1), shown, never in effect.
+    pub wants: Vec<String>,
+}
+
+impl Measured {
+    /// A thing read from one file: nothing counted.
+    pub fn of_file(source: Source) -> Measured {
+        Measured {
+            source,
+            files: 0,
+            scripts: 0,
+            tree: None,
+            invisible: 0,
+            wants: Vec::new(),
+        }
+    }
 }
 
 /// One card.
@@ -182,31 +201,59 @@ impl Card {
         }
     }
 
-    /// The card as the page reads it (IFACE-itemcard-card-c2f0b-1128 r0). `refused` is why aibd
-    /// will not turn the thing on or write it (a word, already checked by the caller).
+    /// The card as the page reads it (IFACE-itemcard-page-fc7f9-1128 r0: `author` is what the
+    /// maker wrote, each key left out when not said; `measured` is AIB's own; `i18n` is kept
+    /// translations, none in this version). `shown` is the words already picked for `want`.
+    /// `refused` is why aibd will not turn the thing on or write it (a word from the caller).
     pub fn to_json(&self, want: &str, m: &Measured, refused: Option<&str>) -> Value {
         let s = self.shown(want);
         let i = &self.info;
+        let mut author = Map::new();
+        let mut put = |k: &str, v: Value| {
+            let said = match &v {
+                Value::Null => false,
+                Value::Array(a) => !a.is_empty(),
+                Value::Object(o) => !o.is_empty(),
+                _ => true,
+            };
+            if said {
+                author.insert(k.to_owned(), v);
+            }
+        };
+        put("title", json!(i.titles));
+        put("summary", json!(i.summaries));
+        put("by", json!(i.developer));
+        put("source_url", json!(i.homepage));
+        put("version", json!(self.version));
+        put("updated", json!(i.updated));
+        put("license", json!(i.license));
+        put("platforms", json!(i.platforms));
+        put(
+            "permissions",
+            Value::Array(
+                i.permissions
+                    .iter()
+                    .map(|w| json!({"word": w, "known": info::permission_known(w)}))
+                    .collect(),
+            ),
+        );
+        let tree8: Option<String> = m.tree.as_ref().map(|t| t.chars().take(8).collect());
         json!({
             "kind": self.kind.word(),
             "id": self.id,
+            "name": self.id,
+            "author": author,
+            "measured": {
+                "source": {"type": m.source.word()},
+                "files": m.files, "scripts": m.scripts, "tree8": tree8,
+                "local_changed": false, "wants": m.wants, "invisible": m.invisible,
+            },
+            "i18n": {},
             "shown": {
                 "title": s.title, "summary": s.summary, "lang": s.lang,
                 "from": if s.lang.is_some() { "author" } else { "original" },
             },
-            "title": i.titles,
-            "summary": i.summaries,
-            "original": {"title": self.id, "summary": self.original_summary},
-            "author": i.developer,
-            "source_url": i.homepage,
-            "version": self.version,
-            "updated": i.updated,
-            "license": i.license,
-            "platforms": i.platforms,
-            "permissions": i.permissions.iter()
-                .map(|w| json!({"word": w, "known": info::permission_known(w)}))
-                .collect::<Vec<_>>(),
-            "measured": {"source": m.source.word(), "sha256": m.sha256, "scripts": m.scripts},
+            "original": {"summary": self.original_summary},
             "refused": refused,
         })
     }
@@ -392,18 +439,10 @@ mod tests {
             (s.title.as_str(), s.summary.as_str(), s.lang),
             ("ship", "Push chains", None)
         );
-        assert_eq!(
-            bare.to_json(
-                "zh-TW",
-                &Measured {
-                    source: Source::Folder,
-                    sha256: None,
-                    scripts: 0
-                },
-                None
-            )["shown"]["from"],
-            "original"
-        );
+        let j = bare.to_json("zh-TW", &Measured::of_file(Source::Local), None);
+        assert_eq!(j["shown"]["from"], "original");
+        // nothing said: no key in `author` (the page tells "not said" by the key being absent)
+        assert_eq!(j["author"], json!({}));
     }
 
     #[test]
@@ -430,20 +469,23 @@ mod tests {
         assert_eq!(c.info.license.as_deref(), Some("MIT"));
         assert_eq!(c.info.platforms, ["macos", "windows"]);
         assert_eq!(c.version.as_deref(), Some("1.2.0"));
-        let j = c.to_json(
-            "en",
-            &Measured {
-                source: Source::Folder,
-                sha256: Some("ab".into()),
-                scripts: 2,
-            },
-            None,
-        );
+        let mut m = Measured::of_file(Source::Local);
+        m.scripts = 2;
+        m.tree = Some("0123456789abcdef".into());
+        let j = c.to_json("en", &m, None);
         // GS33: what the maker says and what AIB measured are two parts
-        assert_eq!(j["source_url"], "https://github.com/ez2app/skills");
-        assert_eq!(j["measured"]["source"], "folder");
+        assert_eq!(
+            j["author"]["source_url"],
+            "https://github.com/ez2app/skills"
+        );
+        assert_eq!(j["author"]["by"], "Ez2");
+        assert_eq!(j["measured"]["source"]["type"], "local");
         assert_eq!(j["measured"]["scripts"], 2);
-        assert_eq!(j["kind"], "skill");
+        assert_eq!(j["measured"]["tree8"], "01234567");
+        assert_eq!(
+            (j["kind"].as_str(), j["name"].as_str()),
+            (Some("skill"), Some("ship"))
+        );
     }
 
     #[test]

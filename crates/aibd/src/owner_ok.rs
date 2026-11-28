@@ -162,6 +162,11 @@ pub const ACTIONS: [(&str, &str); 36] = [
     (crate::skills_page::OP_SAVE, "寫技能(所有 AI 會照做的指令)"),
     (crate::skills_page::OP_TOGGLE, "啟用或關閉技能"),
     (crate::skills_page::OP_DELETE, "刪除技能(搬到垃圾桶)"),
+    (crate::skills_page::OP_REVERT, "把技能回退到舊版本"),
+    (
+        crate::skills_page::OP_VERSION_DELETE,
+        "刪除技能的一個舊版本",
+    ),
     (
         crate::disk_clean::OP_APPLY,
         "清理空間:把勾選的舊版與快取搬進垃圾桶",
@@ -412,12 +417,26 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             } else {
                 "改寫技能"
             };
+            // 3e53b OPINION-itemcard: the description is read by every seat
             format!(
-                "{what} {}(所有 AI 都會照這份指令做)· 內文 {}",
+                "{what} {}(所有 AI 都會照這份指令做)· 所有席都會讀到這段說明 · 內文 {}",
                 piece(&v, "name")?,
                 piece(&v, "sha8")?
             )
         }
+        crate::skills_page::OP_REVERT => format!(
+            "回退技能 {} v{}→v{}(所有 AI 都會照這份指令做)· 內文 {}",
+            piece(&v, "name")?,
+            v["from_v"].as_u64()?,
+            v["v"].as_u64()?,
+            piece(&v, "sha8")?
+        ),
+        crate::skills_page::OP_VERSION_DELETE => format!(
+            "刪除技能 {} 的版本 v{}(刪了不能救回)· 內文 {}",
+            piece(&v, "name")?,
+            v["v"].as_u64()?,
+            piece(&v, "sha8")?
+        ),
         crate::skills_page::OP_TOGGLE => {
             let (name, s8) = (piece(&v, "name")?, piece(&v, "sha8")?);
             if v["on"] == true {
@@ -427,8 +446,9 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             }
         }
         crate::skills_page::OP_DELETE => format!(
-            "刪除技能 {}(搬到垃圾桶、拿掉 Claude 的連結)· 內文 {}",
+            "刪除技能 {}(搬到垃圾桶、拿掉 Claude 的連結,連同 {} 個版本)· 內文 {}",
             piece(&v, "name")?,
+            v["versions"].as_u64().unwrap_or(0),
             piece(&v, "sha8")?
         ),
         // D7a: the reason the owner typed is in the window's resource line (free text)
@@ -591,6 +611,9 @@ pub const WIRED: &[&str] = &[
     crate::skills_page::OP_SAVE,
     crate::skills_page::OP_TOGGLE,
     crate::skills_page::OP_DELETE,
+    // the skill's versions (DECISION-itemcard §八 §十): going back to one, taking one away
+    crate::skills_page::OP_REVERT,
+    crate::skills_page::OP_VERSION_DELETE,
     // perf-thermal: lowering aibd's own running sessions (DESIGN-plugins-perf-clean r1 §B)
     crate::perf_page::OP_APPLY,
     // disk-clean: the listed entries moved into AIB's trash; the trash emptied now (3e53b PRE-READ r1 C)
