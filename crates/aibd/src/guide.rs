@@ -79,8 +79,6 @@ pub struct Facts {
     /// The `host_reach` step ([`crate::host_reach::guide_word`]): done, why, next act, and when
     /// a listed machine was last reached.
     pub reach: crate::host_reach::Word,
-    /// The `host_handoff` step ([`handoff_word`]): done, why, next act.
-    pub handoff: HandoffWord,
     /// "Don't remind me again" is on; `None`: its record cannot be read.
     pub hidden: Option<bool>,
     /// Security warnings (L13): never put away by `hidden` (GO6).
@@ -105,40 +103,6 @@ fn step(id: &str, done: Option<bool>, why: &str, next: Option<&str>) -> Value {
         v["next_act"] = json!(n);
     }
     v
-}
-
-/// The `host_handoff` step: done / why / next act.
-pub type HandoffWord = (Option<bool>, &'static str, Option<&'static str>);
-
-/// B3 slice 5: the `host_handoff` step, read from the managed list (never connects): done once
-/// a test container is assigned to a seat; a listed container with no seat yet points at
-/// opening one; none listed waits for one to be added; Windows says not yet (W6) whatever the
-/// list holds; a list that cannot be read sends no one anywhere.
-pub fn handoff_word(windows_on: bool, listed: Option<(usize, usize)>) -> HandoffWord {
-    match (windows_on, listed) {
-        (false, _) => (Some(false), "not_yet_windows", None),
-        (true, None) => (None, "source_error", None),
-        (true, Some((_, assigned))) if assigned > 0 => (Some(true), "ok", None),
-        (true, Some((0, _))) => (Some(false), "after_add", None),
-        (true, Some(_)) => (Some(false), "none", Some("open_host_seat")),
-    }
-}
-
-/// How many test containers are listed and how many of them are assigned to a seat.
-pub fn containers_in(messages: &aib_store::MessageDb) -> Option<(usize, usize)> {
-    let rows = messages.managed_host_list().ok()?;
-    let assigned = messages.seat_hosts_assigned().ok()?;
-    let c: Vec<&str> = rows
-        .iter()
-        .filter(|h| crate::managed_test::handoff_target(&h.kind))
-        .map(|h| h.id.as_str())
-        .collect();
-    Some((
-        c.len(),
-        c.iter()
-            .filter(|id| assigned.iter().any(|a| a == *id))
-            .count(),
-    ))
 }
 
 fn locked(id: &str) -> Value {
@@ -226,15 +190,13 @@ pub fn body(f: &Facts) -> Value {
     // B2 (DESIGN-host-steps-6770f-1128): what the last `host_reach` check kept; the GET never
     // connects
     let (reach_done, reach_why, reach_next, reach_at) = f.reach;
-    let (handoff_done, handoff_why, handoff_next) = f.handoff;
     let mut hosts = vec![
         host_add,
         step("host_reach", reach_done, reach_why, reach_next),
-        step("host_handoff", handoff_done, handoff_why, handoff_next),
     ];
     // r4b: nothing reads these yet; they are never done in this version
     hosts.extend(
-        HOSTS[3..]
+        HOSTS[2..]
             .iter()
             .map(|id| step(id, Some(false), "next_version", None)),
     );
@@ -340,10 +302,6 @@ pub fn gather(
         // a receipt test machine or a managed server added by hand (EU02, 6770f 11-28)
         hosts: pinned(data).map(|t| t || servers.as_ref().is_ok_and(|s| !s.is_empty())),
         reach: crate::host_reach::guide_facts(data, servers),
-        handoff: handoff_word(
-            crate::workspace::host_mode_here() == "on",
-            containers_in(messages),
-        ),
         hidden: read_hide(data),
         alerts: alerts_of(kind),
     }
@@ -803,7 +761,6 @@ mod tests {
             },
             hosts: Some(false),
             reach: (Some(false), "after_add", None, None),
-            handoff: (Some(false), "after_add", None),
             hidden: Some(false),
             alerts: Vec::new(),
         }
@@ -999,60 +956,6 @@ mod tests {
         assert_eq!(v["reach_at"], Value::Null);
     }
 
-    /// B3 slice 5: host_handoff is done once a test container is assigned to a seat; Windows
-    /// says not yet whatever the list holds; an unread list sends no one anywhere.
-    #[test]
-    fn the_handoff_step_is_done_once_a_container_has_a_seat() {
-        assert_eq!(handoff_word(true, Some((2, 1))), (Some(true), "ok", None));
-        assert_eq!(
-            handoff_word(true, Some((2, 0))),
-            (Some(false), "none", Some("open_host_seat"))
-        );
-        assert_eq!(
-            handoff_word(true, Some((0, 0))),
-            (Some(false), "after_add", None)
-        );
-        assert_eq!(handoff_word(true, None), (None, "source_error", None));
-        assert_eq!(
-            handoff_word(false, Some((2, 1))),
-            (Some(false), "not_yet_windows", None),
-            "reason: windows_handoff_done"
-        );
-        let mut f = facts();
-        f.handoff = handoff_word(true, Some((1, 1)));
-        assert_eq!(of(&steps(&body(&f), 1), "host_handoff")["done"], true);
-        // the list: a server row and an unassigned container count as nothing handed over
-        let d = tempfile::tempdir().unwrap();
-        let m = aib_store::MessageDb::open(&d.path().join("m.db")).unwrap();
-        let row = |id: &str, kind: &str| aib_store::managed_test::ManagedHost {
-            id: id.into(),
-            name: id.into(),
-            addr: "10.0.3.7".into(),
-            port: 22,
-            user: "partner".into(),
-            hostkey: "ssh-ed25519 AAAA".into(),
-            kind: kind.into(),
-            source: "manual".into(),
-            key_path: "/d/k".into(),
-            added_at: 1,
-            added_by: "page:00".into(),
-            via: None,
-            hop_user: None,
-        };
-        m.managed_host_add(&row("h_s", "server")).unwrap();
-        m.managed_host_add(&row("h_c", "test_container")).unwrap();
-        m.seat_hosts_set("seat_x", &["h_s".into()], 1, "page:00")
-            .unwrap();
-        assert_eq!(
-            containers_in(&m),
-            Some((1, 0)),
-            "reason: server_counted_as_handed_over"
-        );
-        m.seat_hosts_set("seat_a", &["h_c".into()], 1, "page:00")
-            .unwrap();
-        assert_eq!(containers_in(&m), Some((1, 1)));
-    }
-
     /// knife o (r4b): host_add and host_reach are read; the last two are never done in this
     /// version
     #[test]
@@ -1067,7 +970,7 @@ mod tests {
         f.hosts = Some(true);
         let s = steps(&body(&f), 1);
         assert_eq!(of(&s, "host_add")["done"], true, "reason: host_add_fixed");
-        for id in &HOSTS[3..] {
+        for id in &HOSTS[2..] {
             assert_eq!(of(&s, id)["done"], false, "reason: next_version_done {id}");
             assert_eq!(of(&s, id)["why"], "next_version");
         }
@@ -1098,7 +1001,6 @@ mod tests {
             "none",
             "next_version",
             "checking",
-            "not_yet_windows",
         ];
         let mut all = vec![unpaired_body()];
         for claude in ["ok", "not_found", "npm_only", "not_logged_in", CHECKING] {
@@ -1112,7 +1014,6 @@ mod tests {
                         record: record.clone(),
                         hosts,
                         reach: (None, "source_error", None, None),
-                        handoff: handoff_word(hosts.is_some(), None),
                         hidden: None,
                         alerts: Vec::new(),
                     }));

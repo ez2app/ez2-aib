@@ -183,15 +183,3 @@ hx '    mode == Some("host")' '    mode.is_some()' \
 # HX14 the body may name another seat (bites the_body_is_host_command_and_time_only_for_a_host_seat)
 hx '        .all(|k| matches!(k.as_str(), "type" | "host" | "command" | "timeout_s"))' '        .all(|k| !k.is_empty())' \
   the_body_is_host_command_and_time_only_for_a_host_seat
-# ---- B3 slice 5: the guide's host_handoff step ----
-gd() { python3 -I scripts/knife.py crates/aibd/src/guide.rs "$1" "$2" \
-  --expect-fail "guide::tests::$3" -- cargo test -p aibd --locked --lib "guide::tests::$3"; }
-# HG1 a container with a seat is not taken as handed over (bites the_handoff_step_is_done_once_a_container_has_a_seat)
-gd '        (true, Some((_, assigned))) if assigned > 0 => (Some(true), "ok", None),' '        (true, Some((_, assigned))) if assigned > 99 => (Some(true), "ok", None),' \
-  the_handoff_step_is_done_once_a_container_has_a_seat
-# HG2 Windows says handed over before W6 (bites the_handoff_step_is_done_once_a_container_has_a_seat)
-gd '        (false, _) => (Some(false), "not_yet_windows", None),' '        (false, _) => (Some(true), "ok", None),' \
-  the_handoff_step_is_done_once_a_container_has_a_seat
-# HG3 a server given to a seat counts as a container handed over (bites the_handoff_step_is_done_once_a_container_has_a_seat)
-gd '        .filter(|h| crate::managed_test::handoff_target(&h.kind))' '        .filter(|h| !h.kind.is_empty())' \
-  the_handoff_step_is_done_once_a_container_has_a_seat
