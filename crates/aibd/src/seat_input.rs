@@ -84,6 +84,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::ADD,
     crate::account_relay::REMOVE,
     crate::account_relay::ORDER,
+    crate::account_relay::BROWSER,
     crate::test_host_web::ADD,
     crate::test_host_web::REMOVE,
     crate::net_card_web::LIST,
@@ -786,6 +787,19 @@ pub async fn act(
                 }
                 _ => crate::account_relay::order_act(st, body, by).await,
             };
+        }
+        // an account's browser (Andy 11-28 09:1x): a preference, no fingerprint, but the built-in
+        // page in this pairing only, as every account change
+        Some(crate::account_relay::BROWSER) => {
+            let browser_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if browser_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an account's browser is set from the built-in page in this pairing only",
+                );
+            }
+            return crate::account_relay::browser_act(st, body).await;
         }
         // F2: the plugin's time-saved numbers; read only, nothing of the caller's is run
         Some(crate::time_saved::KIND) => {
@@ -1820,6 +1834,18 @@ mod tests {
             .find("crate::account_relay::add_act(st, body, by).await")
             .expect("reason: arm_does_not_add");
         assert!(gate < acted, "reason: changed_before_the_gate");
+        // an account's browser: the same gate, before the book is written (Andy 11-28 09:1x)
+        let at = src
+            .find("        Some(crate::account_relay::BROWSER) => {")
+            .expect("reason: browser_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find("held_as_user_page(&page).await || page.carried;\n            if browser_not_from_this_page {\n                return refuse(")
+            .expect("reason: a_user_page_or_a_carried_pairing_sets_a_browser");
+        assert!(
+            gate < arm.find("browser_act(st, body)").expect("act"),
+            "reason: browser_set_before_the_gate"
+        );
     }
 
     #[test]

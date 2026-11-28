@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the folder, link and delete tests are cfg(unix)
-# AR1–AR22, CK1–CK4, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
+# AR1–AR28, CK1–CK4, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
 # folder opens a seat only with the first account's guard files, a key is taken once and only for
 # its own ask, a seat relays at most once in ten minutes, an account in use is not removed, deleting
 # never follows a link out, a full account is skipped, the login is never a guard file, accounts are
@@ -78,4 +78,20 @@ python3 -I scripts/knife.py crates/aib-sys/src/credstore.rs \
 ar '    book.ordered(family_name) == ids' '    book.ordered(family_name) == ids && false // knife' an_account_a_live_seat_uses_is_not_removed
 # AR22 (#5) the same order again still shows the card and asks the fingerprint
 ar '    if same_order(&book, &provider, &ids) {' '    if same_order(&book, &provider, &ids) && false { // knife' an_account_a_live_seat_uses_is_not_removed
-echo "account-relay knives: 27/27 bite"
+# AR23 (Andy 11-28 09:1x) acct_browser takes a browser that is not listed
+ar '    if browser.as_deref().is_some_and(|b| !browser_ok(b)) {' '    if browser.as_deref().is_some_and(|b| !browser_ok(b)) && false { // knife' each_account_keeps_its_own_browser_and_it_goes_first
+# AR24 the page's choice goes before the account's own browser
+ar '    account.or(asked)' '    asked.or(account) // knife' each_account_keeps_its_own_browser_and_it_goes_first
+# AR25 a browser is kept for an account that is not in the book
+ar '    family(fam).is_some() && book.ordered(fam).iter().any(|x| x == id)' '    family(fam).is_some() // knife' each_account_keeps_its_own_browser_and_it_goes_first
+# AR26 the list does not say an account's browser
+ar '                    "browser": book.browsers.get(id.as_str()),' '                    "browser": Value::Null, // knife' each_account_keeps_its_own_browser_and_it_goes_first
+# AR27 acct_add keeps a browser that is not listed
+ar '            Some(v) => Some(v?).filter(|b| browser_ok(b)),' '            Some(v) => Some(v?), // knife' each_account_keeps_its_own_browser_and_it_goes_first
+# AR28 a user folder page or a carried pairing sets an account's browser
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
+  '            let browser_not_from_this_page = held_as_user_page(&page).await || page.carried;' \
+  '            let browser_not_from_this_page = held_as_user_page(&page).await || page.carried && false; // knife' \
+  --expect-fail seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only \
+  -- cargo test -p aibd --locked --lib seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only
+echo "account-relay knives: 33/33 bite"

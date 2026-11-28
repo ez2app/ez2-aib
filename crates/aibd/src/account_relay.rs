@@ -31,6 +31,8 @@ pub const LIST: &str = "acct_list";
 pub const ADD: &str = "acct_add";
 pub const REMOVE: &str = "acct_remove";
 pub const ORDER: &str = "acct_order";
+/// An account's browser: a preference, no fingerprint, the built-in page of this pairing only.
+pub const BROWSER: &str = "acct_browser";
 pub const OP_ADD: &str = "acct.add";
 pub const OP_REMOVE: &str = "acct.remove";
 pub const OP_ORDER: &str = "acct.order";
@@ -136,6 +138,10 @@ pub struct Book {
     /// Seats at their limit that could not relay yet (`等接替`).
     #[serde(default)]
     pub waiting: BTreeMap<String, u64>,
+    /// The browser each account's sign-in opens in (a [`crate::relogin_browser::BROWSERS`] id;
+    /// none = the page's own choice for the family; Andy 11-28 09:1x). The first account too.
+    #[serde(default)]
+    pub browsers: BTreeMap<String, String>,
 }
 
 impl Book {
@@ -1164,6 +1170,7 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     "seats_using": using,
                     "usage": usage.get(id.as_str()).cloned().unwrap_or_else(|| json!([])),
                     "guard": guard,
+                    "browser": book.browsers.get(id.as_str()),
                 })
             })
             .collect();
@@ -1239,6 +1246,87 @@ pub struct AddAsk {
     pub method: String,
     pub key: Option<String>,
     pub ticket: Option<String>,
+    /// The browser the new account's sign-in opens in ([`browser_ok`]).
+    pub browser: Option<String>,
+}
+
+/// A browser id aibd can open ([`crate::relogin_browser::BROWSERS`]).
+pub fn browser_ok(id: &str) -> bool {
+    crate::relogin_browser::BROWSERS.iter().any(|b| b.id == id)
+}
+
+/// The browser a sign-in of an account opens in: the account's own when it has one, else the
+/// one the page asked (its choice for the family); none of either ⇒ none.
+pub fn pick_browser<'a>(account: Option<&'a str>, asked: Option<&'a str>) -> Option<&'a str> {
+    account.or(asked)
+}
+
+/// `acct_browser`'s body: `{type, id, browser: <id> | null}`, these keys and no other.
+pub fn asked_browser(body: &Value) -> Option<(String, Option<String>)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "id" | "browser"))
+    {
+        return None;
+    }
+    let id = o.get("id")?.as_str()?.to_owned();
+    let browser = match o.get("browser")? {
+        Value::Null => None,
+        v => Some(v.as_str()?.to_owned()),
+    };
+    if browser.as_deref().is_some_and(|b| !browser_ok(b)) {
+        return None;
+    }
+    Some((id, browser))
+}
+
+/// Is `id` an account of a family aibd relays (its first account included)?
+pub fn known_account(book: &Book, id: &str) -> bool {
+    let fam = id.split(':').next().unwrap_or_default();
+    family(fam).is_some() && book.ordered(fam).iter().any(|x| x == id)
+}
+
+/// `acct_browser`, for the built-in page of this pairing (no fingerprint: only a preference).
+pub async fn browser_act(st: AppState, body: Value) -> Response {
+    let Some((id, browser)) = asked_browser(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_browser");
+    };
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let book = read_book(&home);
+    if !known_account(&book, &id) {
+        return refuse(StatusCode::NOT_FOUND, "acct");
+    }
+    if book.browsers.get(&id) == browser.as_ref() {
+        return crate::repos::nothing_to_do("browser_unchanged");
+    }
+    let saved = with_book(&home, |b| match &browser {
+        Some(w) => {
+            b.browsers.insert(id.clone(), w.clone());
+        }
+        None => {
+            b.browsers.remove(&id);
+        }
+    });
+    if saved.is_err() {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written");
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.browser",
+        json!({"id": id, "browser": browser}),
+    )
+    .await;
+    Json(json!({"done": true, "browser": browser})).into_response()
+}
+
+/// The browser account `id`'s sign-in opens in, as the book keeps it now.
+pub fn browser_of(id: &str) -> Option<String> {
+    let home = crate::plugins_page::home_now()?;
+    read_book(&home).browsers.get(id).cloned()
 }
 
 /// `acct_add`'s body: these keys and no other; a key only with `api_key` and no ticket.
@@ -1247,7 +1335,7 @@ pub fn asked_add(body: &Value) -> Option<AddAsk> {
     if o.keys().any(|k| {
         !matches!(
             k.as_str(),
-            "type" | "provider" | "label" | "method" | "key" | "ticket"
+            "type" | "provider" | "label" | "method" | "key" | "ticket" | "browser"
         )
     }) {
         return None;
@@ -1265,7 +1353,14 @@ pub fn asked_add(body: &Value) -> Option<AddAsk> {
             None => None,
             Some(v) => Some(v?),
         },
+        browser: match s("browser") {
+            None => None,
+            Some(v) => Some(v?).filter(|b| browser_ok(b)),
+        },
     };
+    if o.contains_key("browser") && ask.browser.is_none() {
+        return None;
+    }
     match (ask.method.as_str(), &ask.key, &ask.ticket) {
         ("oauth", None, _) | ("api_key", None, Some(_)) | ("api_key", Some(_), None) => Some(ask),
         _ => None,
@@ -1479,8 +1574,12 @@ pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
         key_last4: l4.clone(),
         added_at: t,
     };
+    let browser = req.browser.clone();
     let saved = with_book(&home, |b| {
         let mut order = b.ordered(f.name);
+        if let Some(w) = browser {
+            b.browsers.insert(id.clone(), w);
+        }
         b.accounts.push(account);
         order.push(id.clone());
         b.order.insert(f.name.to_owned(), order);
@@ -1500,7 +1599,9 @@ pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
         return Json(json!({"done": true, "id": id, "key_last4": l4})).into_response();
     }
     // OAuth: the login into this account's folder starts now, under this yes
-    match crate::provider_login::start_for(&st, f.name, Some((f.env, dir)), by).await {
+    match crate::provider_login::start_for(&st, f.name, Some((f.env, dir)), Some(id.clone()), by)
+        .await
+    {
         Ok((login_id, url)) => {
             Json(json!({"done": true, "id": id, "login_id": login_id, "url": url})).into_response()
         }
@@ -1655,6 +1756,7 @@ pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
             o.retain(|x| *x != id);
         }
         b.limits.remove(&id);
+        b.browsers.remove(&id);
         b.seats.retain(|_, x| *x != id);
         true
     });
@@ -2250,6 +2352,90 @@ mod tests {
         assert_eq!(label_ok("  工作  ").as_deref(), Some("工作"));
         assert_eq!(label_ok("a\u{202e}b"), None);
         assert_eq!(label_ok(""), None);
+    }
+
+    /// Andy 11-28 09:1x: each account keeps its own browser; the account's goes before the
+    /// page's choice for the family; only a listed browser, only a known account; the list says it.
+    #[test]
+    fn each_account_keeps_its_own_browser_and_it_goes_first() {
+        assert_eq!(
+            asked_browser(
+                &json!({"type": "acct_browser", "id": "codex:ab12", "browser": "firefox"})
+            ),
+            Some(("codex:ab12".into(), Some("firefox".into())))
+        );
+        assert_eq!(
+            asked_browser(&json!({"type": "acct_browser", "id": "codex:ab12", "browser": null})),
+            Some(("codex:ab12".into(), None))
+        );
+        assert_eq!(
+            asked_browser(
+                &json!({"type": "acct_browser", "id": "codex:ab12", "browser": "/bin/sh"})
+            ),
+            None,
+            "reason: unlisted_browser_taken"
+        );
+        assert_eq!(
+            asked_browser(&json!({"type": "acct_browser", "id": "codex:ab12"})),
+            None
+        );
+        // acct_add takes a listed browser only
+        let add = |b: Value| {
+            asked_add(
+                &json!({"type": "acct_add", "provider": "codex", "label": "A",
+                "method": "oauth", "browser": b}),
+            )
+        };
+        assert_eq!(
+            add(json!("chrome")).unwrap().browser.as_deref(),
+            Some("chrome")
+        );
+        assert!(
+            add(json!("/bin/sh")).is_none(),
+            "reason: add_takes_unlisted_browser"
+        );
+        // the account's own first, then the page's
+        assert_eq!(
+            pick_browser(Some("firefox"), Some("chrome")),
+            Some("firefox")
+        );
+        assert_eq!(pick_browser(None, Some("chrome")), Some("chrome"));
+        assert_eq!(pick_browser(None, None), None);
+        let mut b = Book {
+            accounts: vec![acct("codex:a", "第二組")],
+            ..Book::default()
+        };
+        assert!(known_account(&b, "codex:a") && known_account(&b, "codex:first"));
+        assert!(
+            !known_account(&b, "codex:zz"),
+            "reason: unknown_account_kept"
+        );
+        b.browsers.insert("codex:a".into(), "firefox".into());
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join("state/accounts")).unwrap();
+        with_book(t.path(), |x| *x = b.clone()).unwrap();
+        let body = list_body(t.path(), true, &[], &json!({}), 10);
+        let codex = body["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["provider"] == "codex")
+            .unwrap();
+        let row = |id: &str| {
+            codex["accounts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == id)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(
+            row("codex:a")["browser"],
+            "firefox",
+            "reason: list_lost_browser"
+        );
+        assert_eq!(row("codex:first")["browser"], Value::Null);
     }
 
     #[test]
