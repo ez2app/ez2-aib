@@ -421,6 +421,26 @@ k 'host_name_taken: '\''這台已經交給一位夥伴了'\''' 'host_name_taken:
 k 'handoff_target_pending: '\''這一版還不能交:' 'handoff_target_pending_x: '\''這一版還不能交:'
 # HSB5 管理主機的席照樣帶交接單送出(c2f0b B3)
 k "    if (A.mode === 'host' && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_alone;" "    if (false && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_alone;"
+# SRV1 伺服器也能勾給席(6770f 210c83ce9e 登記伺服器)
+k 'L = (H.list || []).filter((h) => h.kind !== '\''server'\''), SV' 'L = (H.list || []), SV'
+# SRV2 授權行不核形狀就畫(6770f 210c83ce9e 登記伺服器)
+k '/.test(r.reach_line) ? { name: body.name, line: r.reach_line } : null;' '/.test(r.reach_line) || typeof r.reach_line === '\''string'\'' ? { name: body.name, line: r.reach_line } : null;'
+# SRV3 不帶 from manual(6770f 210c83ce9e 登記伺服器)
+k 'const body = { from: '\''manual'\'', name: String(F.name).trim(), hostname:' 'const body = { name: String(F.name).trim(), hostname:'
+# SRV4 選填欄沒帶(6770f 210c83ce9e 登記伺服器)
+k 'if (hk) body.hostkey = hk; if (rf) body.reach_from = rf;' 'if (hk) body.hostkey = hk;'
+# SRV5 代號重複說成已交給夥伴(6770f 210c83ce9e 登記伺服器)
+k '(hsCode(e) === '\''host_name_taken'\'' ? '\''代號跟另一台重複'\'' : hsWhy(e))' '(hsWhy(e))'
+# SRV9 複製鈕沒接(6770f 210c83ce9e 登記伺服器)
+k 'if (x.closest('\''[data-hscopy]'\'')) { const R = H.reach;' 'if (x.closest('\''[data-hscopy-x]'\'')) { const R = H.reach;'
+# SRV10 授權行沒說由簽核單放(6770f 210c83ce9e 登記伺服器)
+k '由開站簽核單放上去(要本人驗證),AI 不會自己連過去放' 'AI 不會自己連過去放'
+# SRV6 位址不核 IP(6770f 210c83ce9e 登記伺服器)
+k '    if (!hsIp(addr)) return HS_WHY.host_addr_not_ip;' '    // knife SRV6'
+# SRV7 代號不核形狀(6770f 210c83ce9e 登記伺服器)
+k '    if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) return HS_WHY.bad_name;' '    // knife SRV7'
+# SRV8 出口 IP 不核(6770f 210c83ce9e 登記伺服器)
+k '    if (from && !hsIp(from)) return HS_WHY.bad_reach_from;' '    // knife SRV8'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

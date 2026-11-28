@@ -7081,7 +7081,7 @@
     seat_tick_pause: () => ['恢復自動送字', [['範圍', '全部夥伴的定時送字', true]]],
     // S2(fc7f9):加主機;開 host 席那張在 seat_open 多一行主機
     // 3e53b DESIGN-hostmode 13.3 / 13.6 / 13.7:{from: trusted, name} = 把這台的測試機交給夥伴管(只收 hosts 名)
-    managed_host_add: (b) => b.from === 'trusted' ? ['把測試機「' + b.name + '」交給夥伴管', [['來源', '這台的測試機清單'], ['之後', '可以指派給連主機的夥伴;代連 = 交出 shell'], ['收據', TH_EVID, true], ['指紋', '機器與金鑰指紋以系統視窗為準']]] : ['加一台可管的主機「' + b.name + '」', [['位址', String(b.addr) + ':' + b.port], ['使用者', b.user], ['金鑰檔', b.key_path], ['指紋', '機器與金鑰指紋以系統視窗為準'], ['之後', '可以指派給連主機的夥伴;代連 = 交出 shell', true]]],
+    managed_host_add: (b) => b.from === 'trusted' ? ['把測試機「' + b.name + '」交給夥伴管', [['來源', '這台的測試機清單'], ['之後', '可以指派給連主機的夥伴;代連 = 交出 shell'], ['收據', TH_EVID, true], ['指紋', '機器與金鑰指紋以系統視窗為準']]] : ['登記一台伺服器「' + b.name + '」(只檢查連線)', [['位址', String(b.hostname) + ':' + b.port], ['使用者', b.user], ['主機金鑰', b.hostkey ? '你貼的那把(系統視窗列它完整的 SHA256 值,請跟主機商後台對)' : '用你這台電腦認得的那把'], ['指紋', '機器與金鑰指紋以系統視窗為準'], ['做什麼', '只登記給檢查連線用;AI 不能跑指令、不能交給夥伴', true]]],
     // S4(fc7f9):人格 / 大腦 / 角色的改與封存(act 名照 RG_ACTS,08de5 §1 定了再對)
     persona_set: (b) => { const u = b.persona_uid || b.uid, o = S.rg && S.rg.uid === u && S.rg.orig, pn = ((personas().find(([x]) => x === u) || [])[1]) || ''; const L = (t) => Array.from(String(t || '')).length, ch = o ? [['name', '名稱'], ...RG_CARD].filter(([k]) => b[k] !== undefined && String(b[k]) !== String(o[k] || '')).map(([k, n]) => k === 'name' ? n : n + '(原 ' + L(o[k]) + ' 字 → ' + L(b[k]) + ' 字)').join('、') : ''; return ['修改人格「' + (b.name || pn || u) + '」', [['人格', pn && pn !== b.name ? pn + '(' + u + ')' : u, true], ['改了', o ? ch || '沒有改動' : ''], ['新名稱', b.name], ['說明', b.what]]]; },
     persona_archive: (b) => ['封存人格', [['人格', b.uid, true], ['之後', '不再出現在清單,編號保留、可以還原']]],
@@ -8525,6 +8525,9 @@
     page_only: '只有這台 AIB 的內建頁、這次配對,才能把主機交給夥伴', host_page_only: '管理主機的席只能從這台 AIB 的內建頁開', host_seat_alone: '管理主機的席要開在自己的資料夾:不能同時選倉、模板、跟別席同資料夾或交接單',
     handoff_target_pending: '這一版還不能交:交給夥伴的對象是這條流程建好的測試容器,要等容器那一步做好', write_failed: '那台寫不進夥伴的登入行,沒有交出去', remove_failed: '那台的夥伴登入行拿不掉;這台先別再交給別人,重按一次「收回」',
     kind: '這一版只能交測試機', add_body: '送出的內容不對,關掉重新選一次', remove_body: '送出的內容不對,重新讀過再收回', store: 'AIB 讀不到已交出的主機清單', no_home: 'AIB 找不到自己的資料夾,夥伴鑰匙放不進去', system_dir_unreadable: 'AIB 讀不到系統資料夾,夥伴鑰匙放不進去',
+    // 6770f 210c83ce9e managed_host_add {from:"manual"}(登記伺服器,只檢查連線)
+    host_addr_not_ip: '位址要填 IP(例如 192.0.2.20),不收網域名', bad_name: '代號只能小寫英數和 -(1–32 字,不能 - 開頭)', bad_port: '埠要是 1–65535', bad_user: '使用者要小寫英數、_ . -,開頭是小寫字母或 _', bad_reach_from: '「這台的出口 IP」要是一個 IP', bad_hostkey: '主機金鑰要是一行 ssh-ed25519 開頭的公鑰',
+    host_key_needed: '你這台電腦沒認過這台主機:請把主機商後台給的主機金鑰(ssh-ed25519 開頭那行)貼進來', host_key_mismatch: '你貼的主機金鑰跟這台電腦認得的不一樣,為了安全沒有加;請跟主機商後台再對一次', host_key_conflict: '這台電腦對這個位址記了不只一把金鑰,判不出哪把才對,沒有加', host_key_revoked: '這把主機金鑰在你電腦裡被標成撤銷,沒有加', interfaces_unreadable: 'AIB 讀不到這台電腦的網路位址,判不出那個位址能不能加',
     keygen_failed: '夥伴鑰匙沒做出來(系統的 ssh-keygen 沒成功)', key_unsafe: '夥伴鑰匙檔的權限不安全(別的帳號讀得到),為了安全不用它', bad_public_key: '夥伴鑰匙的公鑰檔壞了,為了安全不用它', partner_key_half: '夥伴鑰匙只剩公鑰、私鑰不見了;AIB 不會覆蓋,先別交管,這件請找管理這台 AIB 的人' };
   const HS_ADDR = { loopback: '本機位址(127.x / ::1)', link_local: 'link-local 位址', this_computer: '這台電腦自己', reserved: '保留段位址', multicast: '多播位址', unspecified: '0.0.0.0 這類未指定位址', no_address: '查不到這個名稱的位址' };
   const hsHas = (op) => hasAct(HS_ACTS[op]) === true;
@@ -8606,45 +8609,53 @@
     return apRow(A, 'hosts', '可管的主機', '<em class="apex">不開(看不到也碰不到任何主機)</em>', `<div class="apn">預設不開:這一位看不到、也連不到任何主機。注意:代連 = 把那台主機的 shell 交給這位 AI,不是唯讀</div><div class="aplab apgold">伺服器</div>${chips}${hsTestChips()}${msg}`);
   }
   function hsRow(A) {
-    const H = S.hs, L = H.list || [], sel = (A.hosts || []).filter((id) => L.some((h) => h.id === id));
+    const H = S.hs, L = (H.list || []).filter((h) => h.kind !== 'server'), SV = (H.list || []).filter((h) => h.kind === 'server'), sel = (A.hosts || []).filter((id) => L.some((h) => h.id === id));
     const sum = sel.length ? sel.map((id) => (L.find((h) => h.id === id) || {}).name).join('、') : '還沒選';
     const rows = H.list === null ? '<div class="apn">讀取中…</div>' : L.length ? `<div class="apl">${L.map((h) => H.del === h.id
       ? `<div class="cfm rgc">從清單拿掉「${esc(h.name)}」?立刻生效:用它的夥伴之後連不到,正在跑的會被停掉。<span class="ptact"><button type="button" class="k" data-hsdelno="1">不拿掉</button><button type="button" class="go danger" data-hsdelok="${esc(h.id)}" ${H.busy ? 'disabled' : ''}>拿掉</button></span></div>`
       : `<div class="rgr"><button type="button" class="apr ${sel.includes(h.id) ? 'on' : ''}" data-hspick="${esc(h.id)}" role="checkbox" aria-checked="${sel.includes(h.id)}"><b>${sel.includes(h.id) ? '☑' : '☐'} ${esc(h.name)}</b><i>${esc(hsLine(h))}</i></button>${hsHas('remove') ? `<span class="pta"><button type="button" class="ptx" title="從清單拿掉" aria-label="拿掉主機 ${esc(h.name)}" data-hsdel="${esc(h.id)}">🗑</button></span>` : ''}</div>`).join('')}</div>` : '<div class="apn">清單上還沒有主機</div>';
     const F = H.f;
     const form = !hsHas('add') ? '' : F ? `<div class="ptf"><b>加一台主機</b>
-      <input class="apq" data-hsf="name" value="${esc(F.name)}" maxlength="40" placeholder="名稱,例如:測試機一號" aria-label="主機名稱" autocomplete="off">
-      <input class="apq" data-hsf="addr" value="${esc(F.addr)}" maxlength="253" placeholder="IP 或主機名" aria-label="位址" autocomplete="off" spellcheck="false">
+      <input class="apq" data-hsf="name" value="${esc(F.name)}" maxlength="32" placeholder="代號(小寫英數和 -,例如 web-1)" aria-label="伺服器代號" autocomplete="off" spellcheck="false">
+      <input class="apq" data-hsf="addr" value="${esc(F.addr)}" maxlength="45" placeholder="IP(例如 192.0.2.20)" aria-label="位址" autocomplete="off" spellcheck="false">
       <input class="apq" data-hsf="port" value="${esc(F.port)}" maxlength="5" inputmode="numeric" placeholder="埠(預設 22)" aria-label="埠" autocomplete="off">
-      <input class="apq" data-hsf="user" value="${esc(F.user)}" maxlength="32" placeholder="使用者" aria-label="使用者" autocomplete="off" spellcheck="false">
-      <input class="apq" data-hsf="key" value="${esc(F.key)}" maxlength="400" placeholder="金鑰檔完整路徑,例如 ~/.ssh/id_ed25519" aria-label="金鑰檔路徑" autocomplete="off" spellcheck="false">
-      <div class="apn">加的時候 AIB 會先連一次拿主機金鑰,驗證窗列出指紋、真的 IP:埠、使用者、金鑰路徑,你對過再按。AIB 不讀 ~/.ssh/config;本機、這台自己、link-local 的位址不能加</div>
+      <input class="apq" data-hsf="user" value="${esc(F.user)}" maxlength="32" placeholder="使用者(小寫,例如 aibreach)" aria-label="使用者" autocomplete="off" spellcheck="false">
+      <input class="apq" data-hsf="hostkey" value="${esc(F.hostkey || '')}" maxlength="200" placeholder="主機金鑰 ssh-ed25519 …(這台電腦沒連過它才要填)" aria-label="主機金鑰" autocomplete="off" spellcheck="false">
+      <input class="apq" data-hsf="from" value="${esc(F.from || '')}" maxlength="45" placeholder="這台電腦的出口 IP(選填;授權行只准從它來)" aria-label="這台電腦的出口 IP" autocomplete="off" spellcheck="false">
+      <div class="apn">只登記給「檢查連線」用:AI 不能在它上面跑指令、不能交給夥伴。這一步不會連過去;主機金鑰先用你電腦認得的那把,沒有才用你貼的,驗證窗列出它完整的 SHA256 值,請跟主機商後台對過再按。本機、這台自己、link-local 的位址不能加</div>
       <div class="ptact"><button type="button" class="go" data-hsok="1" ${H.busy ? 'disabled' : ''}>加</button><button type="button" class="k" data-hsno="1">取消</button></div></div>`
-      : '<div class="ptact"><button type="button" class="k" data-hsnew="1">+ 加一台主機</button></div>';
+      : '<div class="ptact"><button type="button" class="k" data-hsnew="1">+ 登記一台伺服器(只檢查連線)</button></div>';
+    const svl = SV.length ? `<div class="apn hssv">只檢查連線的伺服器(不能勾給夥伴):${esc(SV.map((h) => h.name).join('、'))}</div>` : '';
+    const rl = H.reach ? `<div class="hsreach"><div class="apn">「${esc(H.reach.name)}」登記好了。下面這一行要放進那台主機的 authorized_keys,才檢查得到連線:由開站簽核單放上去(要本人驗證),AI 不會自己連過去放。放好後到指引按「檢查連線」</div><code class="hsrl">${esc(H.reach.line)}</code><button type="button" class="k" data-hscopy="1">${H.reach.copied ? '已複製' : '複製這一行'}</button></div>` : '';
     const msg = H.msg ? `<div class="trm${H.msg.bad ? ' bad' : ''}" data-hsmsg>${esc(H.msg.text)}</div>` : '';
-    return apRow(A, 'hosts', '可管的主機', esc(sum), `<div class="ademo hswarn">${esc(HS_SHELL)}</div><div class="apn">這一位只看得到、只連得到你勾的這幾台;拿不到金鑰,由 AIB 代連,每條指令都留紀錄</div><div class="aplab apgold">伺服器</div>${rows}${form}${hsTestChips()}${A.hsOffMsg ? `<div class="trm bad" data-hsoffmsg>${esc(A.hsOffMsg)}</div>` : ''}${msg}`);
+    return apRow(A, 'hosts', '可管的主機', esc(sum), `<div class="ademo hswarn">${esc(HS_SHELL)}</div><div class="apn">這一位只看得到、只連得到你勾的這幾台;拿不到金鑰,由 AIB 代連,每條指令都留紀錄</div><div class="aplab apgold">伺服器</div>${rows}${svl}${rl}${form}${hsTestChips()}${A.hsOffMsg ? `<div class="trm bad" data-hsoffmsg>${esc(A.hsOffMsg)}</div>` : ''}${msg}`);
   }
+  const hsIp = (v) => /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(v) || (/^[0-9A-Fa-f:.]{2,45}$/.test(v) && v.includes(':'));
   function hsCheck(F) {
-    const name = String(F.name || '').trim(), addr = String(F.addr || '').trim(), user = String(F.user || '').trim(), key = String(F.key || '').trim(), port = String(F.port || '').trim();
-    if (!name || !addr || !user || !key) return '名稱、位址、使用者、金鑰路徑都要填';
-    if (/[\u0000-\u001f\u007f\s]/.test(addr) || addr.startsWith('-')) return '位址不能有空白,也不能 - 開頭';
-    if (!/^[A-Za-z0-9._][A-Za-z0-9._-]*$/.test(user)) return HS_WHY.host_user;
-    if (key.startsWith('-') || /[\u0000-\u001f\u007f]/.test(key) || !/^(~\/|\/|[A-Za-z]:\\|%USERPROFILE%\\)/.test(key)) return HS_WHY.host_key_path;
-    if (port && !(/^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) return '埠要是 1–65535';
+    // 6770f 210c83ce9e:跟 aibd 同一套形狀(name_ok / user_ok / IP 字面 / ssh-ed25519);頁面先擋,aibd 照樣再核
+    const name = String(F.name || '').trim(), addr = String(F.addr || '').trim(), user = String(F.user || '').trim(), port = String(F.port || '').trim(), hk = String(F.hostkey || '').trim(), from = String(F.from || '').trim();
+    if (!name || !addr || !user) return '代號、位址、使用者都要填';
+    if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) return HS_WHY.bad_name;
+    if (!hsIp(addr)) return HS_WHY.host_addr_not_ip;
+    if (port && !(/^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) return HS_WHY.bad_port;
+    if (!/^[a-z_][a-z0-9_.-]{0,31}$/.test(user)) return HS_WHY.bad_user;
+    if (hk && !/^ssh-ed25519 [A-Za-z0-9+/]{20,}={0,2}$/.test(hk)) return HS_WHY.bad_hostkey;
+    if (from && !hsIp(from)) return HS_WHY.bad_reach_from;
     return '';
   }
   async function hsAdd() {
     const H = S.hs, F = H.f; if (!F || H.busy) return;
     const bad = hsCheck(F); if (bad) { H.msg = { bad: true, text: bad }; return render(); }
-    const body = { name: String(F.name).trim(), addr: String(F.addr).trim(), port: Number(String(F.port || '').trim() || 22), user: String(F.user).trim(), key_path: String(F.key).trim() };
+    const body = { from: 'manual', name: String(F.name).trim(), hostname: String(F.addr).trim(), port: Number(String(F.port || '').trim() || 22), user: String(F.user).trim() };
+    const hk = String(F.hostkey || '').trim(), rf = String(F.from || '').trim(); if (hk) body.hostkey = hk; if (rf) body.reach_from = rf;
     H.busy = true; H.msg = { text: FP_SEE }; render();
     try {
       const r = await fingerAct(HS_ACTS.add, body);
       if (!rgOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' });
-      H.f = null; H.msg = { text: '已加主機「' + body.name + '」' }; H.busy = false;
-      if (S.add && r.id) S.add.hosts = (S.add.hosts || []).concat(String(r.id));
+      H.f = null; H.msg = { text: '已登記伺服器「' + body.name + '」(只檢查連線)' }; H.busy = false;
+      H.reach = typeof r.reach_line === 'string' && /^restrict,command="[^"\n]{1,80}",from="[0-9A-Fa-f:.]{2,45}" ssh-ed25519 [A-Za-z0-9+/]+={0,2} [A-Za-z0-9._-]{1,40}$/.test(r.reach_line) ? { name: body.name, line: r.reach_line } : null; // 伺服器不勾給席(只檢查連線)
       return hsLoad();
-    } catch (e) { H.msg = { bad: true, text: '沒有加:' + hsWhy(e) }; }
+    } catch (e) { H.msg = { bad: true, text: '沒有加:' + (hsCode(e) === 'host_name_taken' ? '代號跟另一台重複' : hsWhy(e)) }; }
     H.busy = false; render();
   }
   async function hsRemove(id) {
@@ -8663,7 +8674,8 @@
   async function hsClick(x) {
     const H = S.hs, A = S.add;
     const pk = x.closest('[data-hspick]'); if (pk && A) { const id = pk.dataset.hspick, L = A.hosts || []; A.hosts = L.includes(id) ? L.filter((y) => y !== id) : L.concat(id); A.key = idem(); render(); return true; }
-    if (x.closest('[data-hsnew]')) { H.f = { name: '', addr: '', port: '', user: '', key: '' }; H.msg = null; render(); const i = document.querySelector('[data-hsf="name"]'); if (i) i.focus(); return true; }
+    if (x.closest('[data-hscopy]')) { const R = H.reach; if (R) { try { await navigator.clipboard.writeText(R.line); R.copied = true; } catch (e) { R.copied = false; } render(); } return true; } // 複製不了:字還在畫面上
+    if (x.closest('[data-hsnew]')) { H.f = { name: '', addr: '', port: '', user: '', hostkey: '', from: '' }; H.msg = null; H.reach = null; render(); const i = document.querySelector('[data-hsf="name"]'); if (i) i.focus(); return true; }
     if (x.closest('[data-hsno]')) { H.f = null; H.msg = null; render(); return true; }
     if (x.closest('[data-hsok]')) { await hsAdd(); return true; }
     const dl = x.closest('[data-hsdel]'); if (dl) { H.del = dl.dataset.hsdel; render(); return true; }
@@ -9501,7 +9513,7 @@
     const gdo = x.closest('[data-ggo]'); if (gdo) return guideGo(gdo.dataset.ggo);
     const gtw = x.closest('[data-gtw]'); if (gtw) { const O = S.gOpen || (S.gOpen = {}), k = gtw.dataset.gtw, P = gProj(S.guide, k); O[k] = !(gOwn(O, k) ? O[k] : !(P && gSteps(P, k).every((s) => ['ok', 'later'].includes(gState(s))))); return render(); }
     if (x.closest('[data-gagain]')) return guideSkip(false);
-    if (x.closest('[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok]') && await hsClick(x)) return; // S2 管理主機
+    if (x.closest('[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hscopy]') && await hsClick(x)) return; // S2 管理主機
     if (x.closest('[data-rgedit],[data-rgdel],[data-rgno],[data-rgok],[data-rgback],[data-rgdelok],[data-rgundo],[data-rgao],[data-rgrs]') && await rgClick(x)) return; // S4 人格 / 大腦 / 角色
     if (x.closest('[data-ptnew],[data-ptfine],[data-ptedit],[data-ptdel],[data-ptdelno],[data-ptdelok],[data-ptbase],[data-ptit],[data-ptno],[data-ptok],[data-ptpick],[data-ptsa],[data-ptap],[data-ptrv]') && await ptClick(x)) return; // S3 權限模板
     // c44:這一輪模型沒有回應 ⇒ 把你最後一句 @ 它的話再送一次(同一串、只送它)

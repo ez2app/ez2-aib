@@ -1942,7 +1942,7 @@ const fpcChecks = (async () => {
   ok(/系統視窗上的<b>對照碼<\/b>跟這張卡一樣才按;動作、對象以系統視窗為準/.test(h) && /沒有指紋就輸入電腦登入密碼。/.test(h) && !/Windows/.test(h.split('fph')[1] || '') && /data-fpcx="1">取消這次/.test(h) && /還有 60 秒|還有 59 秒/.test(h), 'reason: fpc_wait_words');
   ok(!/late|urg/.test(h.split('"')[1]), 'reason: fpc_late_too_early');
   { const w = ctx.FP_WHAT.managed_host_add({ from: 'trusted', name: 'test-a' }); ok(w[0] === '把測試機「test-a」交給夥伴管' && w[1].some(([k, v, up]) => k === '收據' && v === '收據不算' && up) && w[1].some(([k, v]) => k === '指紋' && v === '機器與金鑰指紋以系統視窗為準'), 'reason: fpc_test_host_card'); }
-  { const w = ctx.FP_WHAT.managed_host_add({ name: 'h1', addr: '192.0.2.1', port: 22, user: 'u', key_path: '~/.ssh/k' }); ok(w[1].some(([k, v]) => k === '指紋' && v === '機器與金鑰指紋以系統視窗為準'), 'reason: fpc_manual_host_fp_line'); }
+  { const w = ctx.FP_WHAT.managed_host_add({ from: 'manual', name: 'h1', hostname: '192.0.2.1', port: 22, user: 'u' }); ok(w[1].some(([k, v]) => k === '指紋' && v === '機器與金鑰指紋以系統視窗為準'), 'reason: fpc_manual_host_fp_line'); }
   { // f163c REVIEW-page2r8 L1:改人格卡看得到改誰、改了哪幾欄
     ctx.S.rg = { uid: 'p1', orig: { name: '頁面工程師', duty: 'a', redlines: 'b', knowledge: 'c' } };
     const w = ctx.FP_WHAT.persona_set({ persona_uid: 'p1', base_sha: 'x', duty: 'a2', knowledge: 'c2' });
@@ -2331,15 +2331,34 @@ const hsChecks = (async () => {
   // 加主機:表單檢查(user 形狀、金鑰路徑完整、不能 - 開頭、埠範圍);送 name / addr / port / user / key_path,走驗證,done 才算
   store.has.managed_host_add = true; store.has.managed_host_remove = true;
   ok(/data-hsnew="1"/.test(F.hsRow(S.add)) && /data-hsdel="h1"/.test(F.hsRow(S.add)), 'reason: hs_add_remove_buttons');
-  const good = { name: 'n', addr: 'h.example', port: '', user: 'ops', key: '~/.ssh/id_ed25519' };
-  ok(F.hsCheck(good) === '', 'reason: hs_check_good');
-  for (const [k, v] of [['user', '-oProxyCommand=x'], ['user', 'a b'], ['key', '-i'], ['key', 'id_ed25519'], ['addr', '-oX'], ['addr', 'a b'], ['port', '70000'], ['name', '']]) ok(F.hsCheck(Object.assign({}, good, { [k]: v })) !== '', 'reason: hs_check_lets ' + k + '=' + v);
+  // 6770f 210c83ce9e managed_host_add {from:"manual"}:代號 / IP 字面 / 使用者 / 選填主機金鑰與出口 IP,跟 aibd 同一套形狀
+  const good = { name: 'srv-a', addr: '192.0.2.20', port: '', user: 'aibreach', hostkey: '', from: '' };
+  ok(F.hsCheck(good) === '' && F.hsCheck(Object.assign({}, good, { addr: '2001:db8::1', hostkey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexample', from: '198.51.100.7' })) === '', 'reason: hs_check_good');
+  for (const [k, v] of [['user', '-oProxyCommand=x'], ['user', 'a b'], ['user', 'Ops'], ['name', 'Srv A'], ['name', '-x'], ['addr', 'host.example'], ['addr', '-oX'], ['addr', '999.1.1.1'], ['port', '70000'], ['port', '0'], ['hostkey', 'ssh-rsa AAAA'], ['from', '192.0.2.*'], ['name', '']]) ok(F.hsCheck(Object.assign({}, good, { [k]: v })) !== '', 'reason: hs_check_lets ' + k + '=' + v);
   await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good, { port: '2222' });
   store.reply.managed_host_add = { done: true, id: 'h2' }; store.acts.length = 0;
   await F.hsClick(mk('[data-hsok]'));
   const ad = store.acts.find(([t]) => t === 'managed_host_add');
-  ok(ad && JSON.stringify(ad[1]) === JSON.stringify({ name: 'n', addr: 'h.example', port: 2222, user: 'ops', key_path: '~/.ssh/id_ed25519' }), 'reason: hs_add_body ' + JSON.stringify(ad));
-  ok(S.hs.f === null && S.add.hosts.includes('h2') && store.acts.some(([t]) => t === 'managed_host_list'), 'reason: hs_add_after');
+  ok(ad && JSON.stringify(ad[1]) === JSON.stringify({ from: 'manual', name: 'srv-a', hostname: '192.0.2.20', port: 2222, user: 'aibreach' }), 'reason: hs_add_body ' + JSON.stringify(ad));
+  ok(S.hs.f === null && !S.add.hosts.includes('h2') && store.acts.some(([t]) => t === 'managed_host_list') && S.hs.reach === null, 'reason: hs_add_after');
+  { // 登記好:回 reach_line 就畫出來 + 複製鈕(形狀不對不畫);伺服器在清單裡不能勾給席
+    const RL = 'restrict,command="echo OK reach",from="198.51.100.7" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexample aibd-reach';
+    await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good, { hostkey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexample', from: '198.51.100.7' }); store.reply.managed_host_add = { done: true, id: 'h3', reach_line: RL }; store.acts.length = 0;
+    await F.hsClick(mk('[data-hsok]')); const ad2 = store.acts.find(([t]) => t === 'managed_host_add');
+    ok(ad2 && ad2[1].hostkey === 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexample' && ad2[1].reach_from === '198.51.100.7' && S.hs.reach && S.hs.reach.line === RL, 'reason: hs_server_reach_line ' + JSON.stringify(ad2));
+    let hh = F.hsRow(S.add); ok(hh.includes('<code class="hsrl">' + RL.replace(/"/g, '&quot;') + '</code>') && /data-hscopy="1">複製這一行</.test(hh) && hh.includes('由開站簽核單放上去') && !/終端機/.test(hh), 'reason: hs_server_reach_shown');
+    store.reply.managed_host_add = { done: true, id: 'h4', reach_line: 'restrict,command="x",from="1.2.3.4" ssh-rsa AAAA evil\nmore' }; await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good); await F.hsClick(mk('[data-hsok]'));
+    ok(S.hs.reach === null && !/hsrl/.test(F.hsRow(S.add)), 'reason: hs_server_reach_shape_checked');
+    const L0 = store.reply.managed_host_list; store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops', kind: 'test' }, { id: 's1', name: 'srv-a', addr: '192.0.2.20', port: 22, user: 'aibreach', kind: 'server' }] }; await F.hsLoad();
+    hh = F.hsRow(S.add); ok(/data-hspick="h1"/.test(hh) && !/data-hspick="s1"/.test(hh) && hh.includes('只檢查連線的伺服器(不能勾給夥伴):srv-a'), 'reason: hs_server_not_pickable');
+    store.reply.managed_host_list = L0; await F.hsLoad();
+    // 代號重複(這裡的 host_name_taken = 名稱撞,不是「已交給夥伴」);複製鈕複製那一行
+    store.reply.managed_host_add = Object.assign(new Error('x'), { status: 409, code: 'host_name_taken', reason: '', body: { code: 'host_name_taken' } }); await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good); await F.hsClick(mk('[data-hsok]'));
+    ok(S.hs.msg && S.hs.msg.text === '沒有加:代號跟另一台重複', 'reason: hs_server_name_taken_words ' + JSON.stringify(S.hs.msg));
+    let cp = ''; ctx.navigator = { clipboard: { writeText: async (x) => { cp = x; } } }; S.hs.reach = { name: 'srv-a', line: RL };
+    await F.hsClick(mk('[data-hscopy]')); ok(cp === RL && S.hs.reach.copied === true && /data-hscopy="1">已複製</.test(F.hsRow(S.add)), 'reason: hs_server_copy');
+    S.hs.reach = null; S.hs.f = null;
+    store.reply.managed_host_add = { done: true, id: 'h5' }; }
   store.reply.managed_host_add = {}; await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good); await F.hsClick(mk('[data-hsok]'));
   ok(S.hs.f && S.hs.msg.bad && /沒有加/.test(S.hs.msg.text), 'reason: hs_add_claims_without_done');
   // 拿掉:先問(寫立刻生效、正在跑的會停)、不用驗證、拿掉後也從這次勾選拿掉
@@ -2356,7 +2375,7 @@ const hsChecks = (async () => {
     S.add = A; store.acts.length = 0; await F.hsClick(mk('[data-hsoff]', { hsoff: 'h1' })); S.add = null;
     ok(store.acts.length === 0 && !A.hosts, 'reason: s1d_hosts_off_sends'); }
   ok(ws.includes("const hso = x.closest('[data-hsoff]'); if (hso) { S.add.hsOffMsg = HS_OTHER_NO; return render(); }") && ws.includes("S.pt.seat = S.add.mineSeat; S.pt.seatMsg = null;") && ws.includes("<div class=\"aplab\">套用我的權限模板</div>${ptSeatBox(x) || "), 'reason: s1d_mine_wired');
-  ok(ws.includes("${chips}${hsTestChips()}${msg}") && ws.includes("${rows}${form}${hsTestChips()}") && ws.includes("if (x.closest('[data-hstest]')) { S.add.hsOffMsg = thX().testNo; return render(); }") && !ws.includes('猜 managed_host_list'), 'reason: s1f_hosts_groups');
+  ok(ws.includes("${chips}${hsTestChips()}${msg}") && ws.includes("${rows}${svl}${rl}${form}${hsTestChips()}") && ws.includes("if (x.closest('[data-hstest]')) { S.add.hsOffMsg = thX().testNo; return render(); }") && !ws.includes('猜 managed_host_list'), 'reason: s1f_hosts_groups');
   // IFACE-page2 r2 C(3e53b 04:03):host_addr_refused 的 reason 寫出來、拿掉回 stopped 數、做過什麼(managed_host_log,只在 version.acts 有才讀)
   { const ae = (code, reason) => Object.assign(new Error(code), { status: 400, code: '', body: { error: { code, reason } } });
     ok(F.hsWhy(ae('host_addr_refused', 'this_computer')) === '這個位址不能加:這台電腦自己' && F.hsWhy(ae('host_addr_refused', 'weird')) === F.HS_WHY.host_addr_refused && /OpenSSH/.test(F.hsWhy(ae('host_ssh_missing'))) && /主機驗證沒過/.test(F.hsWhy(ae('host_verify_failed'))), 'reason: hs_r2_errors');
@@ -2385,7 +2404,7 @@ const hsChecks = (async () => {
   ok(/\['可管的主機', Array\.isArray\(b\.hosts\)/.test(ws) && /managed_host_add: \(b\) =>/.test(ws), 'reason: hs_card_words');
   ok(/\.adlg \.adang\.d3\{color:var\(--orange\)\}/.test(read('apps/web/dist/ws.css')), 'reason: hs_css');
   const mainClick = (ws.split('  async function onMainClick(e) {')[1] || '').slice(0, 1500);
-  ok(/if \(x\.closest\('\[data-hspick\],\[data-hsnew\],\[data-hsno\],\[data-hsok\],\[data-hsdel\],\[data-hsdelno\],\[data-hsdelok\]'\) && await hsClick\(x\)\) return;/.test(mainClick), 'reason: hs_click_not_wired');
+  ok(/if \(x\.closest\('\[data-hspick\],\[data-hsnew\],\[data-hsno\],\[data-hsok\],\[data-hsdel\],\[data-hsdelno\],\[data-hsdelok\],\[data-hscopy\]'\) && await hsClick\(x\)\) return;/.test(mainClick), 'reason: hs_click_not_wired');
   ok(/if \(x\.closest\('\[data-ptnew\],\[data-ptfine\],\[data-ptedit\],\[data-ptdel\],\[data-ptdelno\],\[data-ptdelok\],\[data-ptbase\],\[data-ptit\],\[data-ptno\],\[data-ptok\],\[data-ptpick\],\[data-ptsa\],\[data-ptap\],\[data-ptrv\]'\) && await ptClick\(x\)\) return;/.test(mainClick), 'reason: pt_click_not_wired');
 })();
 
