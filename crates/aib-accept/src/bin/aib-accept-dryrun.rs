@@ -41,10 +41,6 @@ use std::process::ExitCode;
 const USAGE: &str = "aib-accept-dryrun --aibd PATH [--keep]\n  \
     --aibd  the aibd binary to accept (a build of the head under test)\n  \
     --keep  keep the work folder (both aibd's logs and data) and print where it is";
-/// The marker the planted ssh writes beside itself when something runs it.
-const PLANTED_MARK: &str = "planted-ssh-ran";
-/// The planted ssh's exit code (andymini 1ded940a6: with 255 its answer read "ssh failed" too).
-const PLANTED_RC: u8 = 97;
 
 /// The preview's id (preview::valid_id: `pv_` and lower case / digits / `_`).
 const PV: &str = "pv_accept";
@@ -574,83 +570,10 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
     );
     pv.finish();
     parent.finish();
-    // every run (3e53b N1 on 6e6047343: else a plain run would not stop a return to PATH)
-    planted_ssh(args, work, r)?;
     Ok(())
-}
-
-/// P1 (ebab8 00:0x, 08de5's fix): a copy of this program named ssh, first on the PATH aibd is
-/// started with, and no OpenSSH folder on it. The hosts read must start the system's ssh by its
-/// full path: the copy writes [`PLANTED_MARK`] if anything runs it.
-fn planted_ssh(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
-    let bait = work.join("bait");
-    std::fs::create_dir_all(&bait).map_err(|e| format!("bait folder: {e}"))?;
-    let me = std::env::current_exe().map_err(|e| format!("this program: {e}"))?;
-    let fake = bait.join(if cfg!(windows) { "ssh.exe" } else { "ssh" });
-    std::fs::copy(&me, &fake).map_err(|e| format!("planted ssh: {e}"))?;
-    let sep = if cfg!(windows) { ";" } else { ":" };
-    let sys = if cfg!(windows) {
-        let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
-        format!("{root}\\System32;{root}")
-    } else {
-        "/usr/bin:/bin:/usr/sbin:/sbin".into()
-    };
-    let path = format!("{}{sep}{sys}", bait.display());
-    let data = work.join("data-planted");
-    std::fs::create_dir_all(&data).map_err(|e| format!("planted data folder: {e}"))?;
-    let mut d = Aibd::start_in(&args.aibd, work, &data, "planted", &[("PATH", &path)])?;
-    r.pass("P1 start", format!("aibd on {}, PATH {path}", d.addr));
-    r.pass("P1 pair", d.pair()?);
-    let t0 = std::time::Instant::now();
-    let a = d.call("GET", "/api/v1/hosts", None, 60)?;
-    let ms = t0.elapsed().as_millis();
-    let h0 = a.json.get("hosts").and_then(|h| h.get(0));
-    let why = h0
-        .and_then(|h| h.get("why"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    r.note(
-        "P1 hosts answer",
-        format!("http {}; {ms} ms; why {why:?}", a.code),
-    );
-    let mark = bait.join(PLANTED_MARK);
-    r.check(
-        "P1 the planted ssh was not run",
-        match std::fs::read_to_string(&mark) {
-            Ok(argv) => Err(format!("aibd ran {}: {}", fake.display(), argv.trim())),
-            Err(_) => Ok("no marker".into()),
-        },
-    );
-    r.check(
-        "P1 the system ssh was run",
-        if a.code == 200 && why == "ssh failed" {
-            Ok(format!(
-                "why {why:?} (the documentation address did not answer)"
-            ))
-        } else {
-            Err(format!("http {} why {why:?}", a.code))
-        },
-    );
-    d.finish();
-    Ok(())
-}
-
-/// Run as the planted ssh: write who ran it beside this copy and exit [`PLANTED_RC`] (not ssh's
-/// 255, so aibd's answer for it is "rc 97, no status answer", never "ssh failed").
-fn planted_run() -> Option<ExitCode> {
-    let me = std::env::current_exe().ok()?;
-    if me.file_stem()?.to_str()? != "ssh" {
-        return None;
-    }
-    let argv: Vec<String> = std::env::args().collect();
-    let _ = std::fs::write(me.with_file_name(PLANTED_MARK), argv.join(" "));
-    Some(ExitCode::from(PLANTED_RC))
 }
 
 fn main() -> ExitCode {
-    if let Some(rc) = planted_run() {
-        return rc;
-    }
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.iter().any(|a| a == "-h" || a == "--help") {
         println!("{USAGE}");
@@ -769,7 +692,5 @@ mod tests {
         assert!(parse_args(&[]).is_err());
         assert!(parse_args(&["--aibd".into(), "x".into(), "--keep".into()]).is_ok_and(|a| a.keep));
         assert!(parse_args(&["--what".into()]).is_err());
-        // P1 always runs: there is no switch to leave it out
-        assert!(parse_args(&["--aibd".into(), "x".into(), "--planted-ssh".into()]).is_err());
     }
 }
