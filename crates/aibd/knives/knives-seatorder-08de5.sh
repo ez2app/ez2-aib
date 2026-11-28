@@ -76,7 +76,8 @@ so '        (Some(f), Some(t)) if t < f => "back",' \
 sp '            let order_not_from_this_page = held_as_user_page(&page).await || page.carried;' \
    '            let order_not_from_this_page = page.carried && held_as_user_page(&page).await; // knife' \
    a_seat_s_own_account_order_is_set_by_the_page_and_goes_with_the_seat
-# SO16 the account step does not get the page's order (a host seat's, or any); the field stays read
-# (None here leaves OpenReq.account_order never read: dead_code under -D warnings, a compile-error
-# bite; 90856 n=60 22b4)
-sl '                req.account_order.as_deref(),' '                req.account_order.as_deref().filter(|_| false), // knife' a_host_seat_takes_its_account_order_and_does_not_start_unwritten
+# SO16 the account step does not get the page's order (a host seat's, or any). The field stays read
+# (None alone leaves OpenReq.account_order never read: dead_code under -D warnings, a compile-error
+# bite; 90856 n=60 22b4) and the text loses `as_deref()`, which the test reads (a mutant keeping it
+# would pass)
+sl '                req.account_order.as_deref(),' '                req.account_order.as_ref().map(Vec::as_slice).filter(|_| false), // knife' a_host_seat_takes_its_account_order_and_does_not_start_unwritten
