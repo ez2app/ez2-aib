@@ -23,6 +23,11 @@
 //!   shown by the guide; nothing that guards a machine (handing it to a partner, a host seat,
 //!   host_exec) may take a kept `ok` as given: it connects again there.
 //! - The guide's GET only reads what was kept: it never connects (it waits for nothing).
+//! - A managed server (DESIGN-host-steps r1, 3e53b PRE-READ r1: the hosting machine itself) is
+//!   asked another way ([`SERVER`]): through aibd's **reach key** (`<data>/trusted/reach_ed25519`,
+//!   never the delegate key), whose line there is [`reach_line`]: `restrict`, one fixed command
+//!   that prints [`REACH_EXPECT`] whatever is sent, from this machine only, put by the owner's
+//!   signed sheet for a user without sudo. A server is only ever reached, never given a command.
 
 use crate::receipt_runner::Link;
 use crate::trusted_hosts::TrustedHost;
@@ -50,6 +55,45 @@ const MAX_FILE: u64 = 64 * 1024;
 const HASHED: usize = 4096;
 /// The kind of machine in a [`pin`]: the receipt test machines of `trusted/hosts.json`.
 pub const KIND_TEST: &str = "test";
+/// The kind of a managed server (`managed_hosts` kind `server`).
+pub const KIND_SERVER: &str = "server";
+/// The reach key's file under `<data>/trusted/`.
+pub const REACH_KEY: &str = "reach_ed25519";
+/// The reach key's comment: what its line on a server ends with.
+pub const REACH_COMMENT: &str = "aibd-reach";
+/// The reach key's known hosts file under `<data>/trusted/` (the servers' host keys only).
+pub const REACH_KNOWN: &str = "reach_known_hosts";
+/// The one command a reach key's line runs on a server.
+pub const REACH_COMMAND: &str = "echo OK reach";
+/// What is said to a server (the line's command replaces it; it is only never empty).
+pub const REACH_SAY: &str = "reach";
+/// What [`REACH_COMMAND`] prints, exactly.
+pub const REACH_EXPECT: &[u8] = b"OK reach\n";
+
+/// How one kind of machine is asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Probe {
+    /// [`KIND_TEST`] or [`KIND_SERVER`]: in each kept row's [`pin`].
+    pub kind: &'static str,
+    /// The line said.
+    pub say: &'static str,
+    /// The one answer that is `ok`.
+    pub expect: &'static [u8],
+}
+
+/// A receipt test machine: its gate's `status` of a run never made.
+pub const TEST: Probe = Probe {
+    kind: KIND_TEST,
+    say: PROBE,
+    expect: EXPECT,
+};
+
+/// A managed server: the reach key's fixed command.
+pub const SERVER: Probe = Probe {
+    kind: KIND_SERVER,
+    say: REACH_SAY,
+    expect: REACH_EXPECT,
+};
 
 /// One machine's last check.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,12 +133,17 @@ fn hex16(d: &[u8]) -> String {
     d.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-/// What a list entry is, for the kept rows: the first 16 hex of the SHA-256 of its kind, name,
-/// address, port, user and host key, each ended by a zero byte.
+/// What a receipt test machine's list entry is, for the kept rows ([`pin_as`] of [`KIND_TEST`]).
 pub fn pin(h: &TrustedHost) -> String {
+    pin_as(KIND_TEST, h)
+}
+
+/// What a list entry of `kind` is, for the kept rows: the first 16 hex of the SHA-256 of its
+/// kind, name, address, port, user and host key, each ended by a zero byte.
+pub fn pin_as(kind: &str, h: &TrustedHost) -> String {
     let mut d = Sha256::new();
     let port = h.port.to_string();
-    for part in [KIND_TEST, &h.name, &h.hostname, &port, &h.user, &h.hostkey] {
+    for part in [kind, &h.name, &h.hostname, &port, &h.user, &h.hostkey] {
         d.update(part.as_bytes());
         d.update([0u8]);
     }
@@ -131,10 +180,10 @@ fn said(code: &'static str) -> Said {
     }
 }
 
-/// What a machine's answer says: `missing` is what keeps the link from being ready (`key` or
-/// `ssh`; none: ready), `out` what it printed (nothing: it did not answer in time or could not be
-/// reached).
-pub fn code_of(missing: Option<&'static str>, out: &[u8]) -> Said {
+/// What a machine's answer says: `expect` is the one `ok` answer, `missing` what keeps the link
+/// from being ready (`key` or `ssh`; none: ready), `out` what it printed (nothing: it did not
+/// answer in time or could not be reached).
+pub fn code_of(expect: &[u8], missing: Option<&'static str>, out: &[u8]) -> Said {
     if missing.is_some() {
         return Said {
             missing,
@@ -144,7 +193,7 @@ pub fn code_of(missing: Option<&'static str>, out: &[u8]) -> Said {
     if out.is_empty() {
         return said("no_answer");
     }
-    if out == EXPECT {
+    if out == expect {
         return said("ok");
     }
     if let Some(rest) = out.strip_prefix(b"ERR ") {
@@ -166,9 +215,22 @@ pub fn code_of(missing: Option<&'static str>, out: &[u8]) -> Said {
     }
 }
 
-/// Checks `hosts` (only `name` when given) one after the other through `link`, at `now`;
-/// `ssh_there`: the system's ssh is found (a link not ready then lacks aibd's key).
+/// Checks receipt test machines ([`check_as`] with [`TEST`]).
 pub fn check(
+    link: &dyn Link,
+    hosts: &[TrustedHost],
+    name: Option<&str>,
+    now: u64,
+    ssh_there: bool,
+) -> Vec<(String, Seen)> {
+    check_as(&TEST, link, hosts, name, now, ssh_there)
+}
+
+/// Checks `hosts` of one kind (`probe`; only `name` when given) one after the other through
+/// `link`, at `now`; `ssh_there`: the system's ssh is found (a link not ready then lacks aibd's
+/// key).
+pub fn check_as(
+    probe: &Probe,
     link: &dyn Link,
     hosts: &[TrustedHost],
     name: Option<&str>,
@@ -187,11 +249,11 @@ pub fn check(
         .map(|h| {
             let t = Instant::now();
             let out = if ready {
-                link.say(h, PROBE, None, WAIT_S)
+                link.say(h, probe.say, None, WAIT_S)
             } else {
                 Vec::new()
             };
-            let s = code_of(missing, &out);
+            let s = code_of(probe.expect, missing, &out);
             let ms = u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX);
             (
                 h.name.clone(),
@@ -203,11 +265,42 @@ pub fn check(
                     missing: s.missing.map(str::to_owned),
                     len: s.len,
                     sha: s.sha,
-                    pin: pin(h),
+                    pin: pin_as(probe.kind, h),
                 },
             )
         })
         .collect()
+}
+
+/// The reach key's public line, making the pair first (the system's ssh-keygen, as the delegate
+/// key: [`crate::receipt_link::ensure_key_as`]).
+pub fn reach_key(data: &Path, keygen: &Path) -> Result<String, &'static str> {
+    crate::receipt_link::ensure_key_as(data, keygen, REACH_KEY, REACH_COMMENT)
+}
+
+/// The line the owner's signed sheet puts in a server's `authorized_keys` (for a user without
+/// sudo, 3e53b PRE-READ r1 L1): the reach key may only print [`REACH_EXPECT`] (`restrict` also
+/// takes forwarding, a terminal and `~/.ssh/rc` away), and only from this machine's address.
+pub fn reach_line(public_line: &str, from_ip: &str) -> Result<String, &'static str> {
+    if !crate::receipt_link::public_ok_as(public_line, REACH_COMMENT) {
+        return Err("bad_public_key");
+    }
+    if !crate::receipt_link::from_ok(from_ip) {
+        return Err("bad_from_address");
+    }
+    Ok(format!(
+        "restrict,command=\"{REACH_COMMAND}\",from=\"{from_ip}\" {}",
+        public_line.trim_end()
+    ))
+}
+
+/// The reach key's ssh for `servers` only (their host keys, never the receipt list's).
+pub fn server_link(
+    data: PathBuf,
+    ssh: PathBuf,
+    servers: Vec<TrustedHost>,
+) -> crate::receipt_link::SshLink {
+    crate::receipt_link::SshLink::with_key(data, ssh, REACH_KEY, REACH_KNOWN, servers)
 }
 
 /// `<data>/trusted/reach.json`.
@@ -460,30 +553,30 @@ mod tests {
     /// and a hash, never its text (3e53b L2).
     #[test]
     fn only_the_gate_s_exact_answer_is_reached() {
-        assert_eq!(code_of(None, EXPECT), said("ok"));
-        assert_eq!(code_of(None, b""), said("no_answer"));
-        let k = code_of(Some("key"), EXPECT);
+        assert_eq!(code_of(EXPECT, None, EXPECT), said("ok"));
+        assert_eq!(code_of(EXPECT, None, b""), said("no_answer"));
+        let k = code_of(EXPECT, Some("key"), EXPECT);
         assert_eq!((k.code, k.missing), ("no_key", Some("key")));
-        assert_eq!(code_of(Some("ssh"), b"").missing, Some("ssh"));
-        let r = code_of(None, b"ERR verb_unknown\n");
+        assert_eq!(code_of(EXPECT, Some("ssh"), b"").missing, Some("ssh"));
+        let r = code_of(EXPECT, None, b"ERR verb_unknown\n");
         assert_eq!(
             (r.code, r.gate_code),
             ("refused", Some("verb_unknown".into()))
         );
-        assert_eq!(code_of(None, b"ERR Bad Code!\n").gate_code, None);
+        assert_eq!(code_of(EXPECT, None, b"ERR Bad Code!\n").gate_code, None);
         assert_eq!(
-            code_of(None, b"OK status\nstate done\n").code,
+            code_of(EXPECT, None, b"OK status\nstate done\n").code,
             "unexpected",
             "reason: any_answer_reached"
         );
         let text = b"Last login: x\n";
-        let u = code_of(None, text);
+        let u = code_of(EXPECT, None, text);
         assert_eq!(u.code, "unexpected");
         assert_eq!(u.len, Some(14));
         assert_eq!(u.sha.as_deref(), Some(&hex16(&Sha256::digest(text))[..]));
         // only the first 4 KB are hashed; the length is the whole
         let long = vec![b'x'; HASHED + 10];
-        let l = code_of(None, &long);
+        let l = code_of(EXPECT, None, &long);
         assert_eq!(l.len, Some(4106));
         assert_eq!(
             l.sha.as_deref(),
@@ -666,6 +759,71 @@ mod tests {
                 "reason: hash_answered"
             );
         }
+    }
+
+    /// DESIGN-host-steps r1 B2: a managed server is said the reach line and only its fixed
+    /// command's answer is `ok`: a receipt gate's answer there is not (the kinds never cross),
+    /// and its kept row is pinned as a server's.
+    #[test]
+    fn a_server_is_reached_by_its_own_fixed_answer_only() {
+        let hosts = [host("srv-a")];
+        let f = fake(true, REACH_EXPECT);
+        let rows = check_as(&SERVER, &f, &hosts, None, 7, true);
+        assert_eq!(rows[0].1.code, "ok");
+        assert_eq!(f.said.lock().unwrap()[0].1, REACH_SAY);
+        assert_eq!(rows[0].1.pin, pin_as(KIND_SERVER, &hosts[0]));
+        assert_ne!(
+            rows[0].1.pin,
+            pin(&hosts[0]),
+            "reason: server_pinned_as_test"
+        );
+        let gate = fake(true, EXPECT);
+        assert_eq!(
+            check_as(&SERVER, &gate, &hosts, None, 7, true)[0].1.code,
+            "unexpected",
+            "reason: gate_answer_reaches_server"
+        );
+        let srv = fake(true, REACH_EXPECT);
+        assert_eq!(
+            check(&srv, &hosts, None, 7, true)[0].1.code,
+            "unexpected",
+            "reason: server_answer_reaches_test"
+        );
+    }
+
+    /// DESIGN-host-steps r1 B2 + 3e53b PRE-READ r1: the server's line lets the reach key print
+    /// its one answer from this machine only, nothing else.
+    #[test]
+    fn the_reach_line_only_prints_ok_from_here() {
+        const PUB: &str =
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl aibd-reach";
+        let line = reach_line(PUB, "192.0.2.7").unwrap();
+        assert_eq!(
+            line,
+            format!("restrict,command=\"echo OK reach\",from=\"192.0.2.7\" {PUB}")
+        );
+        assert!(
+            line.starts_with("restrict,"),
+            "reason: shell_or_forwarding_left"
+        );
+        for bad in ["*", "192.0.2.*", "host.example", "", "192.0.2.7,*"] {
+            assert_eq!(reach_line(PUB, bad), Err("bad_from_address"), "{bad:?}");
+        }
+        // the delegate key, or any other line, is not the reach key
+        let delegate = PUB.replace("aibd-reach", "aibd-delegate");
+        assert_eq!(
+            reach_line(&delegate, "192.0.2.7"),
+            Err("bad_public_key"),
+            "reason: delegate_key_on_server"
+        );
+        assert_eq!(
+            reach_line(&format!("command=\"sh\" {PUB}"), "192.0.2.7"),
+            Err("bad_public_key")
+        );
+        assert_eq!(
+            REACH_EXPECT,
+            format!("{}\n", REACH_COMMAND.trim_start_matches("echo ")).as_bytes()
+        );
     }
 
     /// The body is the type and maybe one name; anything else is refused.
