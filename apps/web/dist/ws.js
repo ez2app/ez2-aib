@@ -1587,7 +1587,7 @@
   async function gpSave(kind, body) {
     const G = S.gp; if (!G || G.busy) return;
     G.busy = true; G.msg = ''; render();
-    try { const r = await act(kind, body); if (!gpApply(r, body)) await gpLoad(); G.ed = null; G.msg = kind === 'item_rate' ? (body.stars === null ? '評分清掉了' : '評分存好了(只存在這台)') : '分類存好了'; }
+    try { const r = await act(kind, body); if (!gpApply(r, body)) { const rl = body.kind === 'skill' ? skLoad : body.kind === 'theme' ? thLoad : body.kind === 'plugin' ? plgLoad : gpLoad; await (typeof rl === 'function' ? rl : gpLoad)(); } G.ed = null; G.msg = kind === 'item_rate' ? (body.stars === null ? '評分清掉了' : '評分存好了(只存在這台)') : '分類存好了'; }
     catch (e) { G.msg = gpWhy(e); G.bad = true; }
     G.busy = false; render();
   }
@@ -1606,9 +1606,9 @@
     gpSave('item_tag', { kind: c.kind, id: c.id, my_tags: t }); return true;
   }
   const gpStars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
-  function gpCardHtml(c, TN) {
-    const G = S.gp, key = gpKey(c), ed = G.ed === key ? G.edMode : '', sh = c.shown && typeof c.shown === 'object' ? c.shown : {};
-    const title = String(sh.title || c.name || c.id), sum = String(sh.summary || ''), u = gpUrl(c.author && c.author.source_url);
+  // 卡片元件(GITHUB 分頁 + 外掛 / SKILL / 佈景詳情共用;ebab8 23:10 Q3):費用等小標籤 + 我的評分 / 分類
+  // full = GITHUB 分頁那種完整一列;三分頁只放費用 / 帳號 / 商用(+ 有值才出的過期 / 舊版 / 星數),不堆一排「未知」
+  function gpChipsHtml(c, full) {
     const f = c.fee && typeof c.fee === 'object' ? c.fee : {}, li = c.license && typeof c.license === 'object' ? c.license : {};
     const os = c.compat && Array.isArray(c.compat.os) ? c.compat.os.map((o) => (o === 'mac' ? 'Mac' : o === 'win' ? 'Windows' : '')).filter(Boolean) : [];
     const chip = (t, cls) => `<span class="gpc${cls ? ' ' + cls : ''}">${esc(t)}</span>`;
@@ -1624,7 +1624,11 @@
       c.gh && Number.isInteger(c.gh.stars) && c.gh.stars >= 0 && typeof c.gh.as_of === 'string' && GP_DAY.test(c.gh.as_of) ? chip(`GitHub ★${c.gh.stars}(${c.gh.as_of})`) : '',
       c.pick && c.pick.from === 'mine' ? chip('未審', 'warn') : '',
       c.reads_into_ai === true ? chip('內容會被 AI 讀進去', 'warn') : '',
-    ].join('');
+    ].filter((x, i) => full || i < 3 || (x && !/:未知/.test(x))).join('');
+    return chips;
+  }
+  function gpMineHtml(c, TN) {
+    const G = S.gp || (S.gp = {}), key = gpKey(c), ed = G.ed === key ? G.edMode : '';
     const tg = (Array.isArray(c.tags) ? c.tags : []).filter((k) => typeof k === 'string').map((k) => `<span class="gptag">${esc(gpTagName(TN, k))}</span>`).join('') + (Array.isArray(c.my_tags) ? c.my_tags : []).filter((k) => typeof k === 'string').map((k) => `<span class="gptag my">${esc(k)}</span>`).join('');
     const r = c.my_rating && Number.isInteger(c.my_rating.stars) && c.my_rating.stars >= 1 && c.my_rating.stars <= 5 ? c.my_rating : null;
     const mine = r ? `<div class="gpmine"><span class="gpst" aria-label="我的評分 ${r.stars} 顆星">${gpStars(r.stars)}</span>${typeof r.note === 'string' && r.note ? `<span class="gpnote">${esc(r.note)}</span>` : ''}</div>` : '';
@@ -1638,7 +1642,17 @@
       edh = `<div class="gped"><input class="apq" data-gpf="tags" value="${esc(tv)}" placeholder="用逗號分開,例如:工作, 寫作"><small class="gponly">每個最多 32 字、最多 50 個;只存在這台</small><div class="gpbtns"><button type="button" class="go" data-gpsave="tag"${G.busy ? ' disabled' : ''}>${G.busy ? '存檔中…' : '存'}</button><button type="button" class="k" data-gpcancel="1">取消</button></div></div>`;
     }
     const msg = G.ed === key && G.msg ? `<div class="${G.bad ? 'aerr' : 'apin'}" role="${G.bad ? 'alert' : 'status'}">${esc(G.msg)}</div>` : '';
-    return `<div class="gpcard"><div class="gph"><b>${esc(title)}</b>${u ? `<a class="gprepo" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(c.id)}</a>` : `<span class="gprepo">${esc(c.id)}</span>`}</div>${sum ? `<div class="gpsum">${esc(sum)}</div>` : ''}<div class="gpchips">${chips}</div>${tg ? `<div class="gptags">${tg}</div>` : ''}${mine}${btns}${edh}${msg}</div>`;
+    return `${tg ? `<div class="gptags">${tg}</div>` : ''}${mine}${btns}${edh}${msg}`;
+  }
+  function gpCardHtml(c, TN) {
+    const sh = c.shown && typeof c.shown === 'object' ? c.shown : {}, title = String(sh.title || c.name || c.id), sum = String(sh.summary || ''), u = gpUrl(c.author && c.author.source_url);
+    return `<div class="gpcard"><div class="gph"><b>${esc(title)}</b>${u ? `<a class="gprepo" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(c.id)}</a>` : `<span class="gprepo">${esc(c.id)}</span>`}</div>${sum ? `<div class="gpsum">${esc(sum)}</div>` : ''}<div class="gpchips">${gpChipsHtml(c, true)}</div>${gpMineHtml(c, TN)}</div>`;
+  }
+  // 外掛 / SKILL / 佈景詳情:aibd 有評分欄(my_rating 這鍵在)才出;記下這張卡,存完就地套、套不上就重讀那一頁
+  function gpInHtml(C) {
+    if (!C || !('my_rating' in C) || !['plugin', 'skill', 'theme'].includes(C.kind) || typeof C.id !== 'string' || !C.id) return '';
+    (S.gpReg || (S.gpReg = {}))[gpKey(C)] = C;
+    return `<div class="icb gpin"><b>費用與我的評分</b><div class="gpchips">${gpChipsHtml(C, false)}</div>${gpMineHtml(C, null)}</div>`;
   }
   function gpSorted(L, by) {
     const day = (c) => (c.pick && typeof c.pick.added_at === 'string' ? c.pick.added_at : ''), st = (c) => (c.my_rating && Number.isInteger(c.my_rating.stars) ? c.my_rating.stars : 0), gs = (c) => (c.gh && Number.isInteger(c.gh.stars) ? c.gh.stars : -1);
@@ -1665,9 +1679,9 @@
     return `<div class="gpwrap"><div class="gptop"><b>GITHUB</b><small class="gpsrc">${esc(src)}</small></div>${G.err ? `<div class="aerr">${esc(G.err)}</div>` : ''}${bar}<div class="gpsec"><div class="gpst2">內建精選</div>${B.length ? bs || '<div class="apin">這個分類沒有項目</div>' : bEmpty}</div><div class="gpsec"><div class="gpst2">我的收藏</div>${M.length ? ms || '<div class="apin">這個分類沒有項目</div>' : mEmpty}</div></div>`;
   }
   // 點擊:開評分 / 分類、選星、存、清掉、取消、篩選、排序
-  function gpFind(key) { const d = S.gp && S.gp.d; return d ? gpList(d.builtin).concat(gpList(d.mine)).find((c) => gpKey(c) === key) || null : null; }
+  function gpFind(key) { const d = S.gp && S.gp.d, hit = d ? gpList(d.builtin).concat(gpList(d.mine)).find((c) => gpKey(c) === key) : null; return hit || (S.gpReg && S.gpReg[key]) || null; }
   function gpClick(x) {
-    const G = S.gp; if (!G) return false;
+    const G = S.gp || (S.gp = {});
     const r = x.closest('[data-gprate]'), t = x.closest('[data-gptagb]');
     if (r || t) { const c = gpFind((r || t).dataset[r ? 'gprate' : 'gptagb']); if (!c) return true; G.ed = gpKey(c); G.edMode = r ? 'rate' : 'tag'; G.msg = ''; G.bad = false; G.st = c.my_rating && Number.isInteger(c.my_rating.stars) ? c.my_rating.stars : 0; G.f = { note: c.my_rating && typeof c.my_rating.note === 'string' ? c.my_rating.note : '', tags: Array.isArray(c.my_tags) ? c.my_tags.join(', ') : '' }; render(); return true; }
     const s = x.closest('[data-gpstar]'); if (s) { G.st = Number(s.dataset.gpstar); render(); return true; }
@@ -1895,7 +1909,7 @@
     const me = [r('來源', esc(where)), r('檔案', n(M.files) !== null ? esc(n(M.files) + ' 個' + (n(M.scripts) ? '(含腳本 ' + n(M.scripts) + ' 個,AIB 不執行)' : '')) : ''), r('內容雜湊前 8', esc(icStr(M.tree8))),
       M.local_changed === true ? r('本機改過', '跟讀入時不一樣;更新前會先問你要留哪一份') : '', wants.length ? r('要求的權限', esc('AIB 不收要求權限的技能(' + wants.join('、') + ')')) : '', // 3e53b r6:Claude 直接讀 SKILL.md,留著就會給 ⇒ 整份拒收,不是「沒給」
       n(M.invisible) ? r('隱形字元', esc(n(M.invisible) + ' 個(看內容時會標出來)')) : '', icStr(M.folder_suffix) ? r('資料夾', esc('跟別的同名,存成尾碼 ' + icStr(M.folder_suffix))) : '', icRefused(C) ? r('不能啟用', esc(icRefused(C))) : '', r('自帶圖示', icSvgRow(C))].join('');
-    return `<div class="icard"><div class="icb"><b>作者寫的</b>${au || '<div class="pdr"><span class="pdv">作者沒寫</span></div>'}</div><div class="icb"><b>AIB 量到的</b>${me || '<div class="pdr"><span class="pdv">—</span></div>'}</div></div>`;
+    return `<div class="icard"><div class="icb"><b>作者寫的</b>${au || '<div class="pdr"><span class="pdv">作者沒寫</span></div>'}</div><div class="icb"><b>AIB 量到的</b>${me || '<div class="pdr"><span class="pdv">—</span></div>'}</div>${typeof gpInHtml === 'function' ? gpInHtml(C) : ''}</div>`;
   }
   // Andy 11-28 08:4x「每一個skill 要有版本與版本的日期時間、可以編輯、更新、回退、刪除(每一個skill最多10版)」(DECISION-itemcard-council r1 §八)
   // 版本清單:版本號 · 台北時間到分 · 來源 · 改動行數;看內容 / 跟現用版比對 / 回退 / 刪除(現用版不能刪);回退 / 刪除走本人驗證;超過 10 版最舊那版會刪掉,先講
@@ -7269,7 +7283,7 @@
     perm_template_set: (b) => { const o = ptOf(b.tpl_uid), w = o ? ptItems(o.items) : {}; return ['改權限模板「' + b.name + '」', [['底', FP_MODE[b.base] || b.base], ['開的項目', ptWords(b.items) || '什麼都不開'], ['這次多開', PT_ITEMS.filter(([k]) => b.items && b.items[k] && !w[k]).map(([, nm]) => nm).join('、') + (o && o.base !== b.base ? (PT_ITEMS.some(([k]) => b.items && b.items[k] && !w[k]) ? '、' : '') + '底 ' + (FP_MODE[o.base] || o.base) + ' → ' + (FP_MODE[b.base] || b.base) : ''), true], ['已開的夥伴', '不會跟著變,要重新套用']]]; },
     perm_template_apply: (b) => { const o = ptOf(b.tpl_uid); return [fpAt(b.seat_id) + ' 套用權限模板「' + (o ? o.name : b.tpl_uid) + '」', [['對象', fpAt(b.seat_id)], ['底', o ? FP_MODE[o.base] || o.base : ''], ['開的項目', o ? ptWords(ptItems(o.items)) : '(AIB 會列)', true], ['生效', '重開這一位之後']]]; },
     perf_apply: (b) => { const its = Array.isArray(b.items) ? b.items : [], cols = its.filter((x) => x && x.kind === 'collect'), lows = its.filter((x) => x && x.kind !== 'collect'); const actStr = [lows.length ? '降優先級 ' + lows.length + ' 個 AIB 行程' : '', cols.length ? '收起閒置席 ' + cols.map((x) => '@' + String(x.seat || '')).join('、') : ''].filter(Boolean).join('；'); return ['執行效能與溫度優化', [['動作', actStr || '優化處理', true], ['範圍', '只限 AIB 自己的行程或閒置席']]]; },
-    clean_apply: (b) => { const ids = new Set(Array.isArray(b.ids) ? b.ids.map(String) : []), O = typeof S !== 'undefined' && S.opt && S.opt.kind === 'clean' ? S.opt : null, sel = O ? (O.items || []).filter((it) => ids.has(String(it.id))) : [], tot = sel.reduce((a, it) => a + (Number(it.bytes) || 0), 0), paths = sel.slice(0, 3).map((it) => String(it.path || '')).join('、') + (sel.length > 3 ? '…(共 ' + sel.length + ' 條)' : ''); return ['搬移清理項目進垃圾桶', [['條數與大小', String(ids.size) + ' 條 · ' + (typeof optSize === 'function' ? optSize(tot) : tot + ' B'), true], ['前幾條路徑', paths || '(依掃描項目編號)', true], ['注意', '7 天後才空出、可救回', true]]]; },
+    clean_apply: (b) => { const ids = new Set(Array.isArray(b.ids) ? b.ids.map(String) : []), O = typeof S !== 'undefined' && S.opt && S.opt.kind === 'clean' ? S.opt : null, sel = O ? (O.items || []).filter((it) => ids.has(String(it.id))) : [], tot = sel.reduce((a, it) => a + (Number(it.bytes) || 0), 0), paths = sel.slice(0, 3).map((it) => String(it.path || '')).join('、') + (sel.length > 3 ? '…(共 ' + sel.length + ' 條)' : ''); return ['搬移清理項目進垃圾桶', [['條數與大小', String(ids.size) + ' 條 · ' + (!sel.length ? '大小未知(這頁沒有掃描清單)' : typeof optSize === 'function' ? optSize(tot) : tot + ' B'), true], ['前幾條路徑', paths || '(依掃描項目編號)', true], ['注意', '7 天後才空出、可救回', true]]]; },
     clean_empty: () => { const T = typeof S !== 'undefined' && S.opt && S.opt.trash ? S.opt.trash : null; return ['立刻清空 AIB 垃圾桶', [['範圍', T ? String(T.items || 0) + ' 項 · ' + (typeof optSize === 'function' ? optSize(T.bytes || 0) : '') : '垃圾桶全部項目', true], ['警告', '永久清除、不能救回', true]]]; },
   };
   { const f0 = FP_WHAT.skill_save; FP_WHAT.skill_save = (b, first) => { const r = f0(b, first), P = (typeof S !== 'undefined' && S.skPend) || {}; if (Number(P.drop) > 0) r[1].push(['', '已有 10 版:存了之後最舊的 v' + Number(P.drop) + ' 會刪掉,不能救回']); r[1].push(['', '說明(description)所有席每次對話開頭都會讀到']); return r; }; } // 3e53b r2 // Andy 11-28 08:4x 最多 10 版
@@ -7481,7 +7495,8 @@
     // 試跑:202 帶 dry_run ⇒ 不跳窗、不輪詢,直接帶單號重送一次拿 would(這張單號永遠不能執行)
     if (first.dry_run === true) {
       const card = fpcOpen(type, body, first, Date.now() + 12000), out = await act(type, Object.assign({}, body, more, { ticket: String(first.ticket) }));
-      fpcDone(card, true, out && out.dry_run === true ? '' : '試跑:沒有寫入', out && out.dry_run === true ? (out.would && typeof out.would === 'object' ? out.would : {}) : {}); return out;
+      if (!(out && out.dry_run === true)) { fpcDone(card, false, '試跑剛好結束,這次沒有執行,請再按一次'); return out; } // 3e53b N1:重送回來沒帶 dry_run ⇒ 不猜計畫
+      fpcDone(card, true, '', out.would && typeof out.would === 'object' ? out.would : {}); return out;
     }
     // 519d0 19:2x:等到 aibd 單號實際到期(expires_at);沒給到期就等 10 分(原本寫死 2 分,轉信慢的窗會先過期)
     const exp = Date.parse(String(r.expires_at || '')), ticket = String(r.ticket), until = Number.isFinite(exp) && exp > Date.now() ? Math.min(exp, Date.now() + 900000) : Date.now() + 600000; // 最多等 15 分(5d33a N2)
@@ -9911,7 +9926,7 @@
     { const b = x.closest('[data-sktog]'); if (b) { const n = b.dataset.sktog, on = b.dataset.skon === '1'; skWrite('skill_toggle', { name: n, provider: 'claude', on }, (on ? '已啟用 ' : '已關閉 ') + n); return; } }
     { const b = x.closest('[data-skdelok]'); if (b) { const n = b.dataset.skdelok; skWrite('skill_delete', { name: n }, '已把 ' + n + ' 搬到垃圾桶(共用倉外,可以救回)'); return; } }
     { const b = x.closest('[data-skdel]'); if (b) { if (S.sk && !S.sk.busy) S.sk.del = b.dataset.skdel; return render(); } }
-    if (S.ftab === 'gp' && x.closest('.gpwrap') && typeof gpClick === 'function' && gpClick(x)) return; // ebab8 23:01 GITHUB 分頁
+    if (x.closest('.gpwrap,.gpin') && typeof gpClick === 'function' && gpClick(x)) return; // ebab8 23:01 GITHUB 分頁;23:10 Q3 三分頁詳情同一套
     const ft = x.closest('[data-ftab]'); if (ft) { S.ftab = ft.dataset.ftab; try { localStorage.setItem('aib.ws.ftab', S.ftab); } catch (e) { /* 存不了:這次有效就好 */ } return render(); }
     const ct = x.closest('[data-cat]'); if (ct) { S.cat = ct.dataset.cat; S.catThreads = null; return setMode('cat'); }
     const th = x.closest('[data-th]'); if (th) return openThread(th.dataset.th, th.dataset.tt);

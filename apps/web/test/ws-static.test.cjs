@@ -3356,10 +3356,14 @@ lateChecks.push((async () => {
     ok(out && out.dry_run === true && calls.length === 2 && calls[1][1].ticket === 'dt_1' && !gets.length, 'reason: dry_finger_resends_no_poll ' + JSON.stringify(calls) + gets.length);
     ok(h.includes('🧪 試跑:') && h.includes('試跑:沒有寫入。') && !h.includes('已執行') && h.includes('會搬進垃圾桶 1 項') && h.includes('/x/&lt;b&gt;(2.0 KB)') && h.includes('會順手清掉(滿 7 天的舊項目) 1 項') && h.includes('c(已經降過)') && h.includes('<li>d</li>') && !h.includes('Bad') && h.includes('data-fpcok="1"'), 'reason: dry_card_would ' + h.slice(0, 600));
     ok(!tms.includes(4000), 'reason: dry_card_stays_until_ok ' + JSON.stringify(tms));
+    ok(h.includes('3 條 · 大小未知') === false && fx.fpcHtml(fx.FPC.cur).includes('1 條 · 大小未知(這頁沒有掃描清單)'), 'reason: clean_card_no_list_not_zero'); // ebab8 23:16:沒有掃描清單時不寫 0 MB
+    fx.S.opt = { kind: 'clean', items: [{ id: 'a', path: '/x', bytes: 2048 }] }; ok((fx.FP_WHAT_C || vm.runInContext('FP_WHAT', fx)).clean_apply({ ids: ['a'] })[1][0][1] === '1 條 · 2.0 KB', 'reason: clean_card_sums_list'); fx.S.opt = undefined;
     calls.length = 0; script = [{ __status: 202, ticket: 'dt_2', dry_run: true }, { done: false, dry_run: true, would: { move: Array.from({ length: 11 }, (_, i) => ({ id: 'i' + i, path: '/p' + i })) } }]; await fx.fingerAct('clean_apply', { ids: ['x'] });
     ok(fx.fpcHtml(fx.FPC.cur).includes('還有 1 項沒列出') && !fx.fpcHtml(fx.FPC.cur).includes('/p10'), 'reason: dry_card_ten_then_more');
     script = [{ __status: 202, ticket: 'dt_3', dry_run: true }, { done: false, dry_run: true, would: {} }]; await fx.fingerAct('clean_empty', {});
     ok(fx.fpcHtml(fx.FPC.cur).includes('這一次不會動到任何東西'), 'reason: dry_card_empty_words');
+    script = [{ __status: 202, ticket: 'dt_5', dry_run: true }, { __status: 202, ticket: 'ot_5' }]; await fx.fingerAct('clean_empty', {}); h = fx.fpcHtml(fx.FPC.cur);
+    ok(h.includes('試跑剛好結束,這次沒有執行,請再按一次') && !h.includes('這一次不會動到任何東西') && !h.includes('試跑:沒有寫入。'), 'reason: dry_ended_midway_no_guess ' + h.slice(0, 300)); // 3e53b 9c971 N1
     // 試跑中:不支援的不送;支援的照送
     calls.length = 0; fx.S.dryRun = true; let er = null; try { await fx.fingerAct('seat_trust', { seat_id: 's' }); } catch (e) { er = e; }
     ok(er && er.reason === 'dry_run_unsupported' && calls.length === 0, 'reason: dry_unsupported_not_sent');
@@ -3378,10 +3382,10 @@ lateChecks.push((async () => {
     const card = (o) => Object.assign({ kind: 'tool', id: 'ez2app/demo', name: 'ez2app/demo', author: { source_url: 'https://github.com/ez2app/demo' }, shown: { title: '示範 <b>', summary: '一句話說明' }, fee: { kind: 'free', needs_account: true }, license: { spdx: 'MIT', commercial: 'yes' }, gh: { repo: 'ez2app/demo', stars: 12, as_of: '2026-11-20' }, compat: { os: ['mac', 'win'], ai_cli: ['claude'], min_aib: null }, updated_at: '2026-01-02', commit: C40, pick: { from: 'builtin', reviewed: true, added_at: '2026-11-28', revoked: null }, tags: ['writing'], installed: { commit: O40 }, stale: true, my_tags: ['工作'], my_rating: null }, o || {});
     const TN = { writing: { 'zh-TW': '寫作', en: 'Writing' }, coding: { 'zh-TW': '寫程式', en: 'Coding' } };
     const sent = []; let reply = null, fail = null, langNow = 'zh-TW';
-    const gx = { S: {}, acts: ['pick_list', 'item_rate', 'item_tag'], esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), render: () => 0, askLang: () => langNow, errText: (e) => 'E:' + (e && e.code), setTimeout: () => 0,
+    const gx = { S: {}, acts: ['pick_list', 'item_rate', 'item_tag'], esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), render: () => 0, askLang: () => langNow, errText: (e) => 'E:' + (e && e.code), setTimeout: () => 0, reloads: [], plgLoad: async () => { gx.reloads.push('plg'); }, skLoad: async () => { gx.reloads.push('sk'); }, thLoad: async () => { gx.reloads.push('th'); },
       act: async (ty, bd) => { sent.push([ty, JSON.parse(JSON.stringify(bd))]); if (fail) { const f = fail; fail = null; throw f; } return typeof reply === 'function' ? reply(ty, bd) : reply; } };
     gx.hasAct = (x) => gx.acts.includes(x);
-    vm.createContext(gx); vm.runInContext(ws.slice(a, b) + '\nthis.X = { gpHtml, gpLoad, gpClick, gpRate, gpTag, gpCardHtml };', gx);
+    vm.createContext(gx); vm.runInContext(ws.slice(a, b) + '\nthis.X = { gpHtml, gpLoad, gpClick, gpRate, gpTag, gpCardHtml, gpInHtml };', gx);
     // c2f0b picks5 997c62b66a 共用夾具:aibd 測試拿 input 實跑、逐欄等於它;頁面讀同一份(這條線還沒有就跳過,印 SKIP)
     const pfx = path.join(root, 'crates/aib-plugin/src/picks.fixtures.json');
     const PF = fs.existsSync(pfx) ? JSON.parse(fs.readFileSync(pfx, 'utf8')) : null; if (!PF) console.log('SKIP gp shared fixture: crates/aib-plugin/src/picks.fixtures.json not on this line (c2f0b picks5)');
@@ -3441,7 +3445,20 @@ lateChecks.push((async () => {
     for (const [v, w] of [[Array.from({ length: 51 }, (_, i) => 't' + i).join(','), '最多 50 個'], ['x'.repeat(33), '32 字']]) { gx.S.gp.f.tags = v; X.gpClick(el({ gpsave: 'tag' })); ok(sent.length === 0 && X.gpHtml().includes(w), 'reason: gp_tag_checks ' + w); }
     // 沒有 item_rate / item_tag ⇒ 不出鈕
     gx.S.gp.ed = null; gx.acts = ['pick_list']; h = X.gpHtml(); ok(!/data-gprate|data-gptagb/.test(h), 'reason: gp_buttons_need_acts');
-    ok(ws.includes("    if (S.ftab === 'gp' && x.closest('.gpwrap') && typeof gpClick === 'function' && gpClick(x)) return;") && ws.includes("S.ftab === 'gp' ? gpHtml() :") && ws.includes("if (e.target.dataset && e.target.dataset.gpf && S.gp && S.gp.f) { S.gp.f[e.target.dataset.gpf] = e.target.value;"), 'reason: gp_wired');
+    // ebab8 23:10 Q3:外掛 / SKILL / 佈景詳情同一套;舊 aibd(卡上沒有 my_rating 這鍵)不出;只放費用 / 帳號 / 商用,不堆「未知」
+    gx.acts = ['pick_list', 'item_rate', 'item_tag']; gx.S.gp = null;
+    const pc = { kind: 'plugin', id: 'demo', fee: null, license: null, gh: null, compat: null, updated_at: null, commit: null, stale: null, installed: null, my_rating: null, my_tags: [], tags: [] };
+    ok(X.gpInHtml({ kind: 'plugin', id: 'old' }) === '' && X.gpInHtml(Object.assign({}, pc, { kind: 'tool' })) === '' && X.gpInHtml(Object.assign({}, pc, { id: '' })) === '', 'reason: gp_in_needs_rating_key');
+    let hi = X.gpInHtml(pc);
+    ok(hi.includes('<div class="icb gpin"><b>費用與我的評分</b>') && hi.includes('費用未知') && hi.includes('要不要帳號:未知') && hi.includes('商用:未知') && !/相容:未知|最後更新:未知|版本:未知/.test(hi) && hi.includes('data-gprate="plugin/demo"') && hi.includes('data-gptagb="plugin/demo"'), 'reason: gp_in_three_chips ' + hi);
+    ok(X.gpInHtml(Object.assign({}, pc, { kind: 'skill', id: 'sk1', stale: true, gh: { stars: 5, as_of: '2026-11-01' } })).includes('超過半年沒更新') && X.gpInHtml(Object.assign({}, pc, { kind: 'skill', id: 'sk1', gh: { stars: 5, as_of: '2026-11-01' } })).includes('GitHub ★5(2026-11-01)'), 'reason: gp_in_shows_known_extras');
+    sent.length = 0; X.gpClick(el({ gprate: 'plugin/demo' })); ok(X.gpInHtml(pc).includes('data-gpstar="4"') && !!(gx.S.gp && gx.S.gp.f), 'reason: gp_in_rate_opens'); X.gpClick(el({ gpstar: '4' })); if (gx.S.gp.f) gx.S.gp.f.note = '順手';
+    reply = (ty, bd) => ({ done: true, item: bd.kind + '/' + bd.id, my_rating: { stars: bd.stars, note: bd.note, at: '2026-11-28' } }); X.gpClick(el({ gpsave: 'rate' })); await new Promise((r) => setImmediate(r));
+    hi = X.gpInHtml(pc); ok(JSON.stringify(sent) === '[["item_rate",{"kind":"plugin","id":"demo","stars":4,"note":"順手"}]]' && pc.my_rating && pc.my_rating.stars === 4 && hi.includes('★★★★☆') && hi.includes('順手') && !gx.reloads.length, 'reason: gp_in_rate_applies ' + JSON.stringify(sent));
+    const sc = Object.assign({}, pc, { kind: 'skill', id: 'sk2' }); X.gpInHtml(sc); X.gpClick(el({ gprate: 'skill/sk2' })); X.gpClick(el({ gpstar: '2' })); reply = () => ({ done: true, item: 'skill/other' }); X.gpClick(el({ gpsave: 'rate' })); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
+    ok(JSON.stringify(gx.reloads) === '["sk"]', 'reason: gp_in_reload_own_tab ' + JSON.stringify(gx.reloads));
+    ok(ws.includes("<div class=\"icb\"><b>AIB 量到的</b>${me || '<div class=\"pdr\"><span class=\"pdv\">—</span></div>'}</div>${typeof gpInHtml === 'function' ? gpInHtml(C) : ''}</div>`;"), 'reason: gp_in_wired_to_card_detail');
+    ok(ws.includes("    if (x.closest('.gpwrap,.gpin') && typeof gpClick === 'function' && gpClick(x)) return;") && ws.includes("S.ftab === 'gp' ? gpHtml() :") && ws.includes("if (e.target.dataset && e.target.dataset.gpf && S.gp && S.gp.f) { S.gp.f[e.target.dataset.gpf] = e.target.value;"), 'reason: gp_wired');
   })());
   lateChecks.push((async () => { // ebab8 22:39 派工 2:換版後補登卡(預覽第一次開頁讀一次;would_add 不空 ⇒ 右欄「等你決定」一張卡;按了走同一個 spAdd;做完重讀、空了卡就不見;不記本機)
     const a = ws.indexOf('  // ebab8 22:39 派工 2'), b = ws.indexOf('  // 08de5 IFACE-spadd-progress r1', a), w0 = ws.indexOf('  function spWould(d) {'), w1 = ws.indexOf('\n  }\n', w0) + 4, s0 = ws.indexOf('  async function spAdd() {'), s1 = ws.indexOf('\n  }\n', s0) + 4, e0 = ws.indexOf('  const SP_ADD_ERR = {'), e1 = ws.indexOf('  };', e0) + 4;

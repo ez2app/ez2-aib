@@ -620,13 +620,13 @@ k 'gpSave('\''item_rate'\'', { kind: c.kind, id: c.id, stars, note: stars === nu
 # GP16 分類上限不擋(ebab8 23:01 GITHUB 分頁)
 k '    if (t.length > 50) { S.gp.msg = GP_ERR.too_many_tags; return false; }' '    if (false) { S.gp.msg = GP_ERR.too_many_tags; return false; }'
 # GP17 存完一律整份重讀(ebab8 23:01 GITHUB 分頁;c2f0b picks5 回 item 不是整張卡)
-k '    try { const r = await act(kind, body); if (!gpApply(r, body)) await gpLoad();' '    try { const r = await act(kind, body); await gpLoad();'
+k '    try { const r = await act(kind, body); if (!gpApply(r, body)) {' '    try { const r = await act(kind, body); if (true) {'
 # GP18 錯誤碼原樣顯示(ebab8 23:01 GITHUB 分頁)
 k '(typeof c === '\''string'\'' && /^[a-z_]{1,40}$/.test(c) ? '\''沒存成功('\'' + c + '\'')'\'' : '\''沒存成功'\'')' '(typeof c === '\''string'\'' ? '\''沒存成功('\'' + c + '\'')'\'' : '\''沒存成功'\'')'
 # GP19 評分鈕不看 act(ebab8 23:01 GITHUB 分頁)
 k '${hasAct('\''item_rate'\'') === true ? `<button type="button" class="k" data-gprate' '${true ? `<button type="button" class="k" data-gprate'
 # GP20 點擊沒接(ebab8 23:01 GITHUB 分頁)
-k '    if (S.ftab === '\''gp'\'' && x.closest('\''.gpwrap'\'') && typeof gpClick === '\''function'\'' && gpClick(x)) return;' '    if (false && S.ftab === '\''gp'\'' && x.closest('\''.gpwrap'\'') && typeof gpClick === '\''function'\'' && gpClick(x)) return;'
+k '    if (x.closest('\''.gpwrap,.gpin'\'') && typeof gpClick === '\''function'\'' && gpClick(x)) return;' '    if (false && x.closest('\''.gpwrap,.gpin'\'') && typeof gpClick === '\''function'\'' && gpClick(x)) return;'
 # GP21 打字不記(ebab8 23:01 GITHUB 分頁)
 k 'S.gp.f[e.target.dataset.gpf] = e.target.value; const n' 'const n'
 # GP22 分類名不照語系(ebab8 23:01 GITHUB 分頁)
@@ -656,7 +656,7 @@ k 'if (typeof dryCheck === '\''function'\'' && inPreview()) dryCheck(); }' '}'
 # DRP7 試跑也輪詢(08de5 預覽試跑頁面)
 k '    if (first.dry_run === true) {' '    if (false) {'
 # DRP8 試跑結果卡不帶 would(08de5 預覽試跑頁面)
-k 'fpcDone(card, true, out && out.dry_run === true ? '\'''\'' : '\''試跑:沒有寫入'\'', out && out.dry_run === true ? (out.would && typeof out.would === '\''object'\'' ? out.would : {}) : {}); return out;' 'fpcDone(card, true, '\'''\''); return out;'
+k '      fpcDone(card, true, '\'''\'', out.would && typeof out.would === '\''object'\'' ? out.would : {}); return out;' '      fpcDone(card, true, '\'''\''); return out;'
 # DRP9 不支援的也送(08de5 預覽試跑頁面)
 k '    if (S.dryRun === true && !DRY_ACTS.includes(type)) throw' '    if (false && S.dryRun === true && !DRY_ACTS.includes(type)) throw'
 # DRP10 等到一半切試跑寫已執行(08de5 預覽試跑頁面)
@@ -677,6 +677,24 @@ k '(o.would ? `<div class="fph"><b>試跑:沒有寫入。</b>' '(false ? `<div c
 k '      if (res && res.dry_run === true) { O.msg = DRY_MSG; render(); return; } // 試跑:畫面不動、不重讀主機' '      // knife DRP17'
 # DRP18 501 沒白話(08de5 預覽試跑頁面)
 k '  const OPT_ERR = { dry_run_unsupported: '\''試跑中,這個動作不會做'\'', already_lowered: '\''已經降過優先級'\'',' '  const OPT_ERR = {'
+# GQ1 舊 aibd 也出(ebab8 23:10 Q3 三分頁)
+k '    if (!C || !('\''my_rating'\'' in C) || !['\''plugin'\'', '\''skill'\'', '\''theme'\''].includes(C.kind)' '    if (!C || !['\''plugin'\'', '\''skill'\'', '\''theme'\''].includes(C.kind)'
+# GQ2 三分頁堆滿未知(ebab8 23:10 Q3 三分頁)
+k '    ].filter((x, i) => full || i < 3 || (x && !/:未知/.test(x))).join('\'''\'');' '    ].join('\'''\'');'
+# GQ3 卡沒記下(ebab8 23:10 Q3 三分頁)
+k '    (S.gpReg || (S.gpReg = {}))[gpKey(C)] = C;' '    S.gpReg = S.gpReg || {};'
+# GQ4 找卡不看三分頁(ebab8 23:10 Q3 三分頁)
+k 'return hit || (S.gpReg && S.gpReg[key]) || null; }' 'return hit || null; }'
+# GQ5 套不上不重讀那一頁(ebab8 23:10 Q3 三分頁)
+k 'const rl = body.kind === '\''skill'\'' ? skLoad : body.kind === '\''theme'\'' ? thLoad : body.kind === '\''plugin'\'' ? plgLoad : gpLoad;' 'const rl = gpLoad;'
+# GQ6 詳情沒接(ebab8 23:10 Q3 三分頁)
+k '<span class="pdv">—</span></div>'\''}</div>${typeof gpInHtml === '\''function'\'' ? gpInHtml(C) : '\'''\''}</div>`;' '<span class="pdv">—</span></div>'\''}</div></div>`;'
+# GQ7 三分頁點擊沒接(ebab8 23:10 Q3 三分頁)
+k '    if (x.closest('\''.gpwrap,.gpin'\'') && typeof gpClick' '    if (x.closest('\''.gpwrap'\'') && typeof gpClick'
+# CSZ1 沒掃描清單寫 0 MB(ebab8 23:16)
+k '(!sel.length ? '\''大小未知(這頁沒有掃描清單)'\'' : typeof optSize' '(false ? '\''大小未知(這頁沒有掃描清單)'\'' : typeof optSize'
+# DRP19 試跑中途結束仍猜計畫(3e53b 9c971 N1)
+k '      if (!(out && out.dry_run === true)) { fpcDone(card, false,' '      if (false) { fpcDone(card, false,'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
