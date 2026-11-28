@@ -321,6 +321,11 @@ fn swap_in(
 ) -> Result<(), String> {
     let tmp = exe.with_extension(format!("tmp-{}", std::process::id()));
     std::fs::copy(src, &tmp).map_err(|e| format!("copy {}: {e}", src.display()))?;
+    // flushed before the hash, so the approved hash is checked against what is on the disk
+    if let Err(e) = crate::platform::sync_file(&tmp) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("flush {}: {e}", tmp.display()));
+    }
     let got = sha256_file(&tmp).map_err(|e| format!("read {}: {e}", tmp.display()))?;
     if got != want {
         let _ = std::fs::remove_file(&tmp);
@@ -335,7 +340,7 @@ fn swap_in(
         ));
     }
     make_executable(&tmp).map_err(|e| format!("chmod {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, exe).map_err(|e| {
+    crate::platform::replace_file(&tmp, exe).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         format!("rename into {}: {e}", exe.display())
     })
@@ -355,7 +360,8 @@ fn roll_back(
     let _ = unload(&rec.label, data, svc, out, true);
     let prev = prev_of(&exe);
     if prev.exists() {
-        std::fs::rename(&prev, &exe).map_err(|e| format!("put {} back: {e}", prev.display()))?;
+        crate::platform::rename_file(&prev, &exe)
+            .map_err(|e| format!("put {} back: {e}", prev.display()))?;
         out.say(format!("RESTORED {}", exe.display()));
     }
     if t.db_backed_up {
@@ -505,7 +511,8 @@ pub fn update(h: &Host, o: &Opts, svc: &Svc, u: &Upd) -> Result<Out, String> {
             Err(Out::fail(RC_REFUSED, format!("aibd update: {e}; {tail}"))),
         ));
     }
-    std::fs::rename(&exe, &prev).map_err(|e| format!("rename {} to .prev: {e}", exe.display()))?;
+    crate::platform::rename_file(&exe, &prev)
+        .map_err(|e| format!("rename {} to .prev: {e}", exe.display()))?;
     let signer = |p: &Path| u.cs.verify(p, &req);
     let after: Result<(), String> = swap_in(&file, &exe, &expect.sha256, &signer)
         .and_then(|()| {

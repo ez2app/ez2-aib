@@ -182,6 +182,29 @@ pub fn create_private_dir(p: &Path) -> std::io::Result<()> {
     imp::restrict_dir(p)
 }
 
+/// Put `tmp` at `dst` so a power cut cannot leave half of it: flush `tmp`, rename, flush the
+/// folder (Windows: MoveFileExW WRITE_THROUGH). DESIGN-durable-replace-c2f0b-1128. A failed
+/// folder flush is only logged (the file is in place; 3e53b Q1).
+pub fn replace_file(tmp: &Path, dst: &Path) -> std::io::Result<()> {
+    aib_sys::durable::replace(tmp, dst).map(|p| warn_dir_sync(dst, p))
+}
+
+/// [`replace_file`] for a file whose bytes did not change (a name change only).
+pub fn rename_file(from: &Path, dst: &Path) -> std::io::Result<()> {
+    aib_sys::durable::rename(from, dst).map(|p| warn_dir_sync(dst, p))
+}
+
+/// Flush `p`'s bytes to the disk (opened for writing: Windows refuses a read-only flush).
+pub fn sync_file(p: &Path) -> std::io::Result<()> {
+    aib_sys::durable::sync_file(p)
+}
+
+fn warn_dir_sync(dst: &Path, p: aib_sys::durable::Placed) {
+    if let Some(e) = p.dir_sync {
+        tracing::warn!(path = %dst.display(), error = %e, "folder flush after rename failed (the file is in place)");
+    }
+}
+
 /// Write a file readable only by the current user, replacing any old one.
 pub fn write_private_file(p: &Path, contents: &[u8]) -> std::io::Result<()> {
     let tmp = p.with_extension("tmp");
@@ -199,7 +222,8 @@ pub fn write_private_file(p: &Path, contents: &[u8]) -> std::io::Result<()> {
     f.write_all(contents)?;
     f.sync_all()?;
     drop(f);
-    std::fs::rename(&tmp, p)
+    // the temp file keeps the owner-only ACL / mode it was given above (3e53b Q2)
+    replace_file(&tmp, p)
 }
 
 /// The store's database file, owner only before SQLite writes anything to
@@ -347,6 +371,49 @@ mod tests {
             h.join(".config/systemd/user")
         };
         assert!(v.contains(&start), "reason: no_sign_in_folder {v:?}");
+    }
+
+    /// The code part of a source file (before its test module).
+    fn code_of(src: &'static str) -> &'static str {
+        // by "mod tests {", not by line ends (a Windows checkout may have CRLF)
+        src.find("mod tests {").map_or(src, |i| &src[..i])
+    }
+
+    /// DESIGN-durable-replace-c2f0b-1128: the places that put a new file in place go through
+    /// replace_file / rename_file, and an executable is flushed before its hash is checked.
+    #[test]
+    fn files_put_in_place_are_flushed_and_renamed_durably() {
+        let srcs = [
+            ("platform/mod.rs", code_of(include_str!("mod.rs"))),
+            ("install.rs", code_of(include_str!("../install.rs"))),
+            (
+                "install/update.rs",
+                code_of(include_str!("../install/update.rs")),
+            ),
+            ("ctl.rs", code_of(include_str!("../ctl.rs"))),
+        ];
+        for (name, code) in srcs {
+            assert!(
+                !code.contains("std::fs::rename("),
+                "{name}: a plain rename (use platform::replace_file / rename_file)"
+            );
+        }
+        for (name, code) in [srcs[1], srcs[2]] {
+            let flush = code.find("crate::platform::sync_file(&tmp)");
+            let hash = code.find("sha256_file(&tmp)");
+            assert!(
+                flush.is_some() && flush < hash,
+                "{name}: the copied executable is flushed before its hash is checked"
+            );
+        }
+        assert!(
+            srcs[3].1.contains("w.sync_all()"),
+            "ctl.rs: setup's copy is flushed"
+        );
+        assert!(
+            code_of(include_str!("mod.rs")).contains(concat!("    replace_", "file(&tmp, p)")),
+            "write_private_file puts its file in place durably"
+        );
     }
 
     #[test]

@@ -861,7 +861,7 @@ pub fn running(data_dir: &Path) -> bool {
 fn write_atomic(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = p.with_extension(format!("tmp-{}", std::process::id()));
     std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, p).inspect_err(|_| {
+    crate::platform::replace_file(&tmp, p).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
 }
@@ -1623,13 +1623,18 @@ fn install_steps(
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let tmp = dir.join(format!(".{}.tmp-{}", exe_name(), std::process::id()));
         std::fs::copy(&h.exe, &tmp).map_err(|e| format!("copy to {}: {e}", tmp.display()))?;
+        // flushed before the hash, so the hash is of what is on the disk
+        if let Err(e) = crate::platform::sync_file(&tmp) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("flush {}: {e}", tmp.display()));
+        }
         let copied = sha256_file(&tmp).map_err(|e| e.to_string())?;
         if copied != me {
             let _ = std::fs::remove_file(&tmp);
             return Err("the copy does not hash like this executable".into());
         }
         make_executable(&tmp).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &target).map_err(|e| {
+        crate::platform::replace_file(&tmp, &target).map_err(|e| {
             let _ = std::fs::remove_file(&tmp);
             format!("rename into {target_s}: {e}")
         })?;

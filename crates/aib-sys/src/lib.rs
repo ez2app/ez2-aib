@@ -70,6 +70,8 @@
 #[cfg(target_os = "macos")]
 pub mod background;
 pub mod credstore;
+// DESIGN-durable-replace-c2f0b-1128: flush, then rename (Windows MoveFileExW WRITE_THROUGH)
+pub mod durable;
 pub mod fake;
 pub mod fileid;
 #[cfg(target_os = "macos")]

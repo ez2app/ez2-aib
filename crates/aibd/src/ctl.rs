@@ -2585,8 +2585,12 @@ impl aibd::winsetup::Ops for SetupOps {
             .create_new(true)
             .open(to)
             .map_err(|e| format!("{}: {e}", to.display()))?;
-        sha256_copy(&mut r, Some(&mut w as &mut dyn Write))
-            .map_err(|e| format!("{}: {e}", to.display()))
+        let sha = sha256_copy(&mut r, Some(&mut w as &mut dyn Write))
+            .map_err(|e| format!("{}: {e}", to.display()))?;
+        // the copy on the disk before setup hashes it again and renames it in
+        w.sync_all()
+            .map_err(|e| format!("flush {}: {e}", to.display()))?;
+        Ok(sha)
     }
     fn hash(&self, p: &Path) -> Result<String, String> {
         let mut r = open_share_read(p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -2596,7 +2600,9 @@ impl aibd::winsetup::Ops for SetupOps {
         let _ = std::fs::remove_file(p);
     }
     fn rename(&self, from: &Path, to: &Path) -> Result<(), String> {
-        std::fs::rename(from, to).map_err(|e| e.to_string())
+        // MoveFileExW WRITE_THROUGH on Windows (DESIGN-durable-replace-c2f0b-1128); the bytes
+        // were flushed by copy_new
+        crate::platform::rename_file(from, to).map_err(|e| e.to_string())
     }
     fn hello_ready(&self) -> Result<(), String> {
         // B2: Windows Hello is a gesture asked at each owner action; nothing is made here
