@@ -992,6 +992,11 @@ mod tests {
         ] {
             assert!(!names.contains(&never), "reason: {never} handed over");
         }
-        assert!(host::home_is_apart(&run_home(&work_root().join("x")), None).is_ok());
+        let real = PathBuf::from(if cfg!(windows) {
+            "C:\\Users\\someone"
+        } else {
+            "/Users/someone"
+        });
+        assert!(host::home_is_apart(&run_home(&work_root().join("x")), Some(&real)).is_ok());
     }
 }

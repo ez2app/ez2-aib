@@ -260,19 +260,22 @@ pub fn code_for(v: &Value, name: &str) -> Result<String, String> {
 
 /// The home a run gives its aibd is apart from the person's: absolute, not the real home, not
 /// under it, not above it (3e53b L1, ebab8: the script never touches the owner's `~/.ez2-aib`,
-/// account book or plugin switches). `real_home` is the home this script was started with.
+/// account book or plugin switches). `real_home` is the home this script was started with; none
+/// or empty is refused (fail closed).
 pub fn home_is_apart(run_home: &Path, real_home: Option<&Path>) -> Result<(), String> {
     if !run_home.is_absolute() {
         return Err(format!("run home {} is not absolute", run_home.display()));
     }
-    if let Some(h) = real_home.filter(|h| !h.as_os_str().is_empty()) {
-        if run_home.starts_with(h) || h.starts_with(run_home) {
-            return Err(format!(
-                "run home {} is inside or above the real home {}",
-                run_home.display(),
-                h.display()
-            ));
-        }
+    // ebab8 22:01: a real home that cannot be read is no proof of being apart: refused
+    let h = real_home
+        .filter(|h| !h.as_os_str().is_empty())
+        .ok_or("the real home cannot be read (HOME / USERPROFILE): nothing is started")?;
+    if run_home.starts_with(h) || h.starts_with(run_home) {
+        return Err(format!(
+            "run home {} is inside or above the real home {}",
+            run_home.display(),
+            h.display()
+        ));
     }
     Ok(())
 }
@@ -446,6 +449,13 @@ mod tests {
             "reason: above it"
         );
         assert!(home_is_apart(&PathBuf::from("rel/home"), Some(&real)).is_err());
-        assert!(home_is_apart(&PathBuf::from("/tmp/x"), None).is_ok());
+        assert!(
+            home_is_apart(&PathBuf::from("/tmp/x"), None).is_err(),
+            "reason: no real home"
+        );
+        assert!(
+            home_is_apart(&PathBuf::from("/tmp/x"), Some(&PathBuf::from(""))).is_err(),
+            "reason: empty real home"
+        );
     }
 }
