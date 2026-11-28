@@ -2146,7 +2146,7 @@
     if (last && typeof last.avg === 'number') h += `<div class="hrow"><span class="hd ${dot}"${lvl ? ` title="溫度${esc(lvW)}"` : ''}></span><span class="hn">溫度</span>${canPerf ? '<button type="button" class="k sm2 optb" data-optopen="perf:temp">優化</button>' : ''}<span class="hv">平均 ${Math.round(last.avg)}°C${typeof last.max === 'number' ? ' · 最高 ' + Math.round(last.max) + '°C' : ''}</span></div>`;
     const H = S.host, gb = (b) => (b / 1073741824).toFixed(b < 10737418240 ? 1 : 0);
     // ebab8 17:50(後端 fec369a2db):GET /api/v1/host load {busy_cores, cores, top:[{name, pct}]};null = 量測中;舊 aibd 沒這欄 ⇒ 不出列。程式名可能是別的帳號的，一律 esc
-    if (H && 'load' in H) {
+    if (H && typeof H === 'object' && 'load' in H) {
       const Ld = H.load, num = (x) => (typeof x === 'number' && isFinite(x) && x >= 0 ? x : null);
       let v = '量測中', tt = '';
       if (Ld && typeof Ld === 'object') {

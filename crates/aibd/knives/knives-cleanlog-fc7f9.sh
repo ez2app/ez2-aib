@@ -147,8 +147,10 @@ k 'grok: '\''xAI'\'', agy: '\''Google'\'' };' 'grok: '\''xAI'\'' };'
 k 'let v = '\''量測中'\'', tt = '\'''\'';' 'let v = '\'''\'', tt = '\'''\'';'
 # LOD2 程式名不跳脫
 k '<span class="hn">CPU 負載</span><span class="hv">${esc(v)}</span>' '<span class="hn">CPU 負載</span><span class="hv">${v}</span>'
-# LOD3 舊 aibd 也出列
-k 'if (H && '\''load'\'' in H) {' 'if (H) {'
+# LOD3 字串 host 會拋錯(f163c r6 N1)
+k 'if (H && typeof H === '\''object'\'' && '\''load'\'' in H) {' 'if (H && '\''load'\'' in H) {'
+# LOD3b 舊 aibd 也出列
+k 'if (H && typeof H === '\''object'\'' && '\''load'\'' in H) {' 'if (H && typeof H === '\''object'\'') {'
 # LOD4 沒有最吃的程式
 k 'if (t) { const pc = num(t.pct)' 'if (false) { const pc = num(t.pct)'
 # LOD5 沒說百分比是占整台
