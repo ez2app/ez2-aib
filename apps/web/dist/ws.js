@@ -69,6 +69,9 @@
   };
   const el = document.getElementById('app');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const CHV_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
+  const evFoldBtn = (attr, id, fold, cls = 'evfold') => `<button type="button" class="${cls}" ${attr}="${esc(id)}" aria-expanded="${!fold}" aria-label="${fold ? '展開' : '收合'}" title="${fold ? '展開' : '收合'}">${CHV_SVG}</button>`;
+  const chvSpan = (open, cls = 'evchv') => `<span class="${cls}${open ? '' : ' fold'}" aria-hidden="true">${CHV_SVG}</span>`;
   // 時間一律照顯示時區(519d0 11-18 21:2x 裁:照 board-config tz_name = Asia/Taipei,不用這台本機時區;aibd 之後給設定就換)
   const DISP_TZ = 'Asia/Taipei', DISP_TZL = '台北';
   const TP = (() => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: DISP_TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }); } catch (e) { return null; } })();
@@ -456,7 +459,7 @@
       if (id === 'hosts' && P.lit !== true) { out.push(`<div class="row d0 gproj goff" data-gproj="hosts" aria-disabled="true"><div class="nm"><span class="tw">🔒</span><span class="lv a">${esc(gW('builtin'))}</span><span class="tx">${esc(gW('hosts'))}${esc(gW('hostsOff'))}</span></div><span></span><div class="seats"></div></div>`); continue; }
       const L = gSteps(P, id), tot = L.filter((s) => gState(s) !== 'later').length, okN = L.filter((s) => gState(s) === 'ok').length, all = tot > 0 && okN === tot;
       const open = gOwn(O, id) ? O[id] : !all, again = gSkipped() && cur && cur.proj === id;
-      out.push(`<div class="row d0 gproj${all ? ' gok' : ''}" data-gproj="${id}"><div class="nm"><span class="tw" data-gtw="${id}">${L.length ? (open ? '▾' : '▸') : '·'}</span><span class="lv a">${esc(gW('builtin'))}</span><span class="tx">${esc(gW(id))}${all ? ` ✅ ${okN}/${tot}` : ''}</span></div>${tot ? `<progress class="mini" max="${tot}" value="${okN}" title="${okN} / ${tot}"></progress>` : '<span></span>'}<div class="seats">${again ? `<button type="button" class="k gagain" data-gagain="1">${esc(gW('again'))}</button>` : ''}</div></div>`);
+      out.push(`<div class="row d0 gproj${all ? ' gok' : ''}" data-gproj="${id}"><div class="nm"><span class="tw" data-gtw="${id}">${L.length ? (typeof chvSpan === 'function' ? chvSpan(open) : '') : '·'}</span><span class="lv a">${esc(gW('builtin'))}</span><span class="tx">${esc(gW(id))}${all ? ` ✅ ${okN}/${tot}` : ''}</span></div>${tot ? `<progress class="mini" max="${tot}" value="${okN}" title="${okN} / ${tot}"></progress>` : '<span></span>'}<div class="seats">${again ? `<button type="button" class="k gagain" data-gagain="1">${esc(gW('again'))}</button>` : ''}</div></div>`);
       if (open) gRows(P, id, cur, out);
     }
     return `<div class="gbox">${typeof omCard === 'function' ? omCard() : ''}${out.join('')}</div>`;
@@ -614,7 +617,7 @@
       const who = [n.owner].concat(n.with || []).filter((x) => x && /^[0-9a-f]{5}$/.test(x));
       const seats = who.map((c) => `<span class="lg sm bc off" title="@${esc(c)}(舊版席)">${ICON.bc}</span>`).join('');
       out.push(`<div class="row d${Math.min(depth, 3)} ${S.sel === n.id ? 'sel' : ''}" data-node="${esc(n.id)}">
-        <div class="nm"><span class="tw" data-tw="${esc(n.id)}">${kids ? (isOpen ? '▾' : '▸') : '·'}</span><span class="lv ${depth === 0 ? 'a' : ''}" data-card="${esc(n.id)}" title="打開這張卡">${esc(lv)}</span><span class="tx" title="${esc(n.id + ' ' + (n.title || ''))}">${esc(n.title || n.id)}</span></div>
+        <div class="nm"><span class="tw" data-tw="${esc(n.id)}">${kids ? (typeof chvSpan === 'function' ? chvSpan(isOpen) : '') : '·'}</span><span class="lv ${depth === 0 ? 'a' : ''}" data-card="${esc(n.id)}" title="打開這張卡">${esc(lv)}</span><span class="tx" title="${esc(n.id + ' ' + (n.title || ''))}">${esc(n.title || n.id)}</span></div>
         ${right}<div class="seats">${upTag(n.id, 'sm')}${upBtn(n.id, 'sm')}${seats}</div></div>`);
       if (kids && isOpen) treeRows(n.id, depth + 1, out);
     }
@@ -678,8 +681,8 @@
     ord.splice(fi, 1); ord.splice(ti, 0, fromId);
     saveFn(); render();
   }
-  const lBlkCtrl = (id) => `<span class="evctl"><button type="button" class="evcb" data-lfold="${esc(id)}" title="${lFold(id) ? '展開' : '收合'}">${lFold(id) ? '▾' : '▴'}</button><span class="evdrag" draggable="true" data-ldrag="${esc(id)}" title="拖曳調整順序" aria-label="拖曳調整順序"></span></span>`;
-  const fBlkCtrl = (id) => `<span class="evctl"><button type="button" class="evcb" data-ffold="${esc(id)}" title="${fFold(id) ? '展開' : '收合'}">${fFold(id) ? '▾' : '▴'}</button><span class="evdrag" draggable="true" data-fdrag="${esc(id)}" title="拖曳調整順序" aria-label="拖曳調整順序"></span></span>`;
+  const lBlkCtrl = (id) => `<span class="evctl">${typeof evFoldBtn === 'function' ? evFoldBtn('data-lfold', id, lFold(id)) : ''}<span class="evdrag" draggable="true" data-ldrag="${esc(id)}" title="拖曳調整順序" aria-label="拖曳調整順序"></span></span>`;
+  const fBlkCtrl = (id) => `<span class="evctl">${typeof evFoldBtn === 'function' ? evFoldBtn('data-ffold', id, fFold(id)) : ''}<span class="evdrag" draggable="true" data-fdrag="${esc(id)}" title="拖曳調整順序" aria-label="拖曳調整順序"></span></span>`;
   // 從根到這一項(含)的每一層;樹只展開這條路(工作台瘦身 MOCK-slim 第 4 點)
   function treePath(id) { const o = new Set(); for (let n = S.tree && S.tree.get(id), k = 0; n && k < 64; n = n.parent ? S.tree.get(n.parent) : null, k++) o.add(n.id); return o; }
   function treeHtml() {
@@ -840,7 +843,7 @@
       const ch = (r.changes || []).map((c) => `<li><span>${esc(c.text || '')}</span>${c.seat ? `<span class="pvby">@${esc(c.seat)}</span>` : ''}${c.card ? `<span class="ecd">${esc(c.card)}</span>` : ''}</li>`).join('');
       return `<div class="pgur"><div class="pgu1">${r.from ? `<code>${esc(String(r.from).slice(0, 9))}</code> → ` : ''}<code>${esc(String(r.to).slice(0, 9))}</code><span class="pgw2">${esc(r.at ? evTime(r.at) : '')}</span><span class="upt ${r.how === 'manual' ? 'u5' : r.how === 'start' ? 'u1' : 'u2'} sm">${r.how === 'manual' ? '手動' : r.how === 'start' ? '開啟' : '自動'}</span>${who}${r.demo ? '<span class="pvdemo" title="AIB 還沒給這次更新的紀錄;版本與改了什麼是真的,其他欄還沒有">示意</span>' : ''}</div>${r.state === 'conflict' || r.state === 'build_failed' ? `<div class="pgerr">${r.state === 'conflict' ? '合不進去' : '編不過'}${r.error ? ':' + esc(typeof r.error === 'string' ? r.error : [r.error.node, r.error.head && String(r.error.head).slice(0, 9), r.error.file, r.error.line || r.error.message].filter(Boolean).join(' · ')) : ''}</div>` : ch ? `<ul class="pguc">${ch}</ul>` : '<div class="na">這次改了什麼還沒寫</div>'}</div>`;
     };
-    return shown.map(one).join('') + (more > 0 ? `<button type="button" class="more pgmore" data-pgmore="1">再看 ${more} 次 ▾</button>` : '');
+    return shown.map(one).join('') + (more > 0 ? `<button type="button" class="more pgmore" data-pgmore="1">再看 ${more} 次 ${chvSpan(false)}</button>` : '');
   }
   // 載入彈窗多一塊「這次更新」;有這塊時彈窗至少停 2 秒,點一下就不自己收(按「知道了」才收)
   const PG_UPD_MIN = 2200;
@@ -964,7 +967,7 @@
     const pills = ['urg', 'ask', 'say', 'blk'].filter((k) => n[k]).map((k) => `<span class="cpill c${k}">${CINB_W[k]} ${n[k]}</span>`).join('');
     const rows = L.slice(0, 5).map((m) => `<div class="cit"><span class="ck c${cinbKind(m)}"></span><span class="ct"><b>${esc(who(m.from_seat))} → ${esc(who(m.to_seat))}</b> ${esc(String(m.first_line || '').slice(0, 80))}</span><small class="ca">${esc(st(m))}</small>${btn(m)}</div>`).join('');
     const more = L.length > 5 ? `<button type="button" class="cmore" data-inbox="1">還有 ${L.length - 5} 封,到待審區看全部</button>` : '';
-    return `<div class="cinb${open ? ' open' : ''}"><button type="button" class="cbar" data-cinbtog="${esc(s.seat_id)}"><b>待審</b>${pills}${demo ? '<span class="pvdemo" title="這台 AIB 還沒有待審 API(GET /api/v1/inbox);這幾列是假資料,答案不會送出">示意</span>' : ''}<span class="cr">只列跟 @${esc(seatName(s))} 有關的 · ${open ? '收起 ▴' : '點開 ▾'}</span></button>${open ? `<div class="clist">${rows}${more}</div>` : ''}</div>`;
+    return `<div class="cinb${open ? ' open' : ''}"><button type="button" class="cbar" data-cinbtog="${esc(s.seat_id)}"><b>待審</b>${pills}${demo ? '<span class="pvdemo" title="這台 AIB 還沒有待審 API(GET /api/v1/inbox);這幾列是假資料,答案不會送出">示意</span>' : ''}<span class="cr">只列跟 @${esc(seatName(s))} 有關的 · ${open ? '收起' : '點開'} ${chvSpan(open)}</span></button>${open ? `<div class="clist">${rows}${more}</div>` : ''}</div>`;
   }
   function cinbCtx(s) {
     const A = S.cinbAns;
@@ -1388,7 +1391,7 @@
     const dot = ref ? 'hr' : t.on ? 'hg' : '', st = ref ? '❌ 不能啟用' : t.on ? '✅ 開著' : '已關閉';
     const ico = typeof icIcon === 'function' ? icIcon(card, 'theme', id) : '';
     const head = card ? icHead(card, id, t.desc || '') : `${esc(id)}<i class="aw">${esc(t.desc || '')}</i>`;
-    const detBtn = card ? `<button type="button" class="k sm2" data-thdet="${esc(id)}">${det[id] ? '詳情 ▴' : '詳情 ▾'}</button>` : '';
+    const detBtn = card ? `<button type="button" class="k sm2" data-thdet="${esc(id)}">詳情 ${typeof chvSpan === 'function' ? chvSpan(!!det[id]) : ''}</button>` : '';
     const detHtml = card && det[id] ? `<div class="plgdet">${icHtml(card)}</div>` : '';
     return `<div class="thr"><span class="hd ${dot}"></span>${ico}<span class="hn">${head}</span><span class="hv">${esc(st)}</span>${detBtn}${ref ? `<div class="thm bad">${esc(ref)}</div>` : ''}${detHtml}</div>`;
   }
@@ -1468,8 +1471,8 @@
     if (!local && hasAct('skill_toggle') === true) b.push(skTogBtn(x, dis));
     if (!local && hasAct('skill_delete') === true) b.push(K.del === n ? `<span class="skdel">確定刪除?會搬到共用倉外的垃圾桶,可以救回</span><button type="button" class="k n" data-skdelok="${esc(n)}"${dis}>確定刪除</button><button type="button" class="k" data-skdel="">取消</button>` : `<button type="button" class="k" data-skdel="${esc(n)}"${dis}>刪除</button>`);
     const st = x.kind === 'local' ? '只有本機副本' : local ? '這頁不動它' : on ? '啟用中' : '關閉';
-    if (icObj(x.card)) b.unshift(`<button type="button" class="k" data-skinfo="${esc(n)}">${S.skInfo === n ? '詳情 ▴' : '詳情 ▾'}</button>`);
-    if (!local && hasAct('skill_versions') === true) b.push(`<button type="button" class="k" data-skver="${esc(n)}"${dis}>${S.skv && S.skv.name === n ? '版本 ▴' : '版本'}</button>`);
+    if (icObj(x.card)) b.unshift(`<button type="button" class="k" data-skinfo="${esc(n)}">詳情 ${typeof chvSpan === 'function' ? chvSpan(S.skInfo === n) : ''}</button>`);
+    if (!local && hasAct('skill_versions') === true) b.push(`<button type="button" class="k" data-skver="${esc(n)}"${dis}>版本${S.skv && S.skv.name === n && typeof chvSpan === 'function' ? ' ' + chvSpan(true) : ''}</button>`);
     const rf = icRefused(x.card || { refused: x.refused }), more = (rf ? `<div class="apin skrf">⚠️ 不能啟用:${esc(rf)}</div>` : '') + (S.skInfo === n && icObj(x.card) ? `<div class="skinfo">${icHtml(x.card)}</div>` : '') + skvHtml(n);
     return `<div class="hrow api skrow"><span class="hd ${on ? 'hg' : ''}"></span>${icIcon(x.card, 'skill', n)}<span class="hn">${icHead(x.card, n, x.description)}</span><span class="hv">${esc(st)}</span>${b.length ? `<span class="skb">${b.join('')}</span>` : ''}</div>${more}`;
   }
@@ -1950,7 +1953,7 @@
         const n = Math.min(10, Math.round(r.used_pct / 10));
         return `<span class="acq${old ? ' st' : r.used_pct >= 100 ? ' full' : r.used_pct >= 60 ? ' hi' : ''}" title="${old ? '過期(超過 6 小時沒量)' : ''}"><i>${w === '5h' ? '5小時' : '每週'}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`; };
       const sum = slot('5h') + slot('7d');
-      return `<div class="acc${open ? ' open' : ''}"><div class="ach"><button type="button" class="acx" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}" title="${open ? '收起' : '展開'}">${open ? '▾' : '▸'}</button><span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${pick}<span class="acbtn">${btn}</span></div>${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;
+      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${pick}<span class="acbtn">${btn}</span></div>${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;
     }).join('');
     return `<div class="acwrap">${cards}</div><div class="apin">用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入。每家右上角可選重綁時用哪個瀏覽器開</div>`;
   }
@@ -2060,8 +2063,8 @@
     const B = (T.r.saved && T.r.saved.boxes) || {};
     // 工作台瘦身(Andy 20:0x 准):預設一行「今天 X」+ 看板;按「看」才出五格
     if (S.tsSee === false) { const d = B.today; /* Andy 21:0x:預設攤開三格,按「收起」才收成一行 */ if (!d || typeof d.clock_ms !== 'number') return head + '<div class="thr hv">讀不到省時數字</div>';
-      return head.replace('<b>⏱ 節省時間</b>', `<b>⏱ 節省時間</b><span class="hv">今天 ${esc(tsDur(d.clock_ms))}</span>`).replace('</div>', '<button type="button" class="k" data-tssee="1">看 ▸</button></div>'); }
-    let h = head.replace('</div>', '<button type="button" class="k" data-tssee="0">收起 ▴</button></div>') + '<div class="tsb">';
+      return head.replace('<b>⏱ 節省時間</b>', `<b>⏱ 節省時間</b><span class="hv">今天 ${esc(tsDur(d.clock_ms))}</span>`).replace('</div>', `<button type="button" class="k" data-tssee="1">看 ${typeof chvSpan === 'function' ? chvSpan(false) : ''}</button></div>`); }
+    let h = head.replace('</div>', `<button type="button" class="k" data-tssee="0">收起 ${typeof chvSpan === 'function' ? chvSpan(true) : ''}</button></div>`) + '<div class="tsb">';
     for (const [k, name] of TS_BOX) {
       const b = B[k];
       if (!b || typeof b.clock_ms !== 'number') return head + '<div class="thr hv">讀不到省時數字</div>';
@@ -2096,7 +2099,7 @@
       return `<div class="tschrow ${pre ? 'pre' : 'sh'}"><span class="ic">⏱</span><div class="tb"><b>${esc(title)}</b>${tag}<div class="ta">${esc(x.avoided || '')}</div><small>${esc(x.basis || '')}</small></div></div>`;
     }).join('');
     const emptyMsg = rec.length ? '這類還沒有紀錄' : `今天已省下 ${esc(tsDur(todayMs))}，暫無逐筆明細`;
-    return `<div class="tschat${open ? ' open' : ''}"><button type="button" class="cbar" data-tschattog="1"><b>⏱ 節省時間</b>${pill}${rec.length ? `<span class="cpill">${rec.length} 筆</span>` : ''}<span class="cr">${open ? '收起 ▴' : '點開 ▾'}</span></button>${open ? `<div class="tschlist">${chips}${rows || `<div class="empty">${emptyMsg}</div>`}</div>` : ''}</div>`;
+    return `<div class="tschat${open ? ' open' : ''}"><button type="button" class="cbar" data-tschattog="1"><b>⏱ 節省時間</b>${pill}${rec.length ? `<span class="cpill">${rec.length} 筆</span>` : ''}<span class="cr">${open ? '收起' : '點開'} ${typeof chvSpan === 'function' ? chvSpan(open) : ''}</span></button>${open ? `<div class="tschlist">${chips}${rows || `<div class="empty">${emptyMsg}</div>`}</div>` : ''}</div>`;
   }
   // c5d88 PLAN-skipstop H1b:外掛區(~/.ez2-aib/plugins)。列出裝了哪些、開著還是關著、現在能不能跑;開關是使用者的,蓋過外掛自己的預設。
   // 這裡不安裝、不移除、不執行外掛
@@ -2253,8 +2256,8 @@
       // 工作台瘦身(Andy 11-27 10:25「外掛一排紅叉」/ 20:0x 准):預設一行「外掛 N 個 · 開著 M · K 個讀不到」,按「看」才逐個列
       const P = T.r.plugins, nBad = P.filter((p) => p.problem).length, nOn = P.filter((p) => !p.problem && p.runs === 'ok').length, nStuck = P.filter((p) => !p.problem && p.on === true && p.runs !== 'ok').length;
       const sumw = [`${P.length} 個`, `開著 ${nOn}`, nBad ? `${nBad} 個讀不到` : '', nStuck ? `${nStuck} 個不能跑` : '', T.r.switches_readable === false ? '開關檔讀不懂' : ''].filter(Boolean).join(' · ');
-      if (!S.plgSee && !T.msg) return `<div class="thh thsum"><b>外掛</b><span class="hv ${nBad || nStuck || T.r.switches_readable === false ? 'bad' : ''}">${esc(sumw)}</span><button type="button" class="k" data-plgsee="1">看 ▸</button></div>`;
-      h = head.replace('</div>', '<button type="button" class="k" data-plgsee="0">收起 ▴</button></div>');
+      if (!S.plgSee && !T.msg) return `<div class="thh thsum"><b>外掛</b><span class="hv ${nBad || nStuck || T.r.switches_readable === false ? 'bad' : ''}">${esc(sumw)}</span><button type="button" class="k" data-plgsee="1">看 ${typeof chvSpan === 'function' ? chvSpan(false) : ''}</button></div>`;
+      h = head.replace('</div>', `<button type="button" class="k" data-plgsee="0">收起 ${typeof chvSpan === 'function' ? chvSpan(true) : ''}</button></div>`);
     }
     const canSet = hasAct('plugin_set') === true;
     const detMap = S.plgDet || (S.plgDet = {});
@@ -2266,7 +2269,7 @@
       const dot = ref ? 'hr' : okRun && on ? 'hg' : on ? 'hr' : '';
       const st = ref ? '❌ 不能啟用' : okRun && on ? '✅ 開著' : on ? '⚠️ ' + (PLG_RUNS[runs] || '不能跑') : (PLG_RUNS[runs] || '已關閉');
       const dev = p.developer ? String(p.developer) : '—', badge = p.builtin === true ? '<span class="tag">內建</span>' : '';
-      const detBtn = `<button type="button" class="k sm2" data-plgdet="${esc(nm)}">${openDet ? '詳情 ▴' : '詳情 ▾'}</button>`;
+      const detBtn = `<button type="button" class="k sm2" data-plgdet="${esc(nm)}">詳情 ${typeof chvSpan === 'function' ? chvSpan(openDet) : ''}</button>`;
       const btn = canSet && p.on !== null ? `<button type="button" class="k ${on ? '' : 'g'}" data-plgset="${esc(nm)}" data-plgon="${on ? '0' : '1'}" ${T.busy || (!on && ref) ? 'disabled' : ''}>${on ? '關閉' : '打開'}</button>` : '';
       const perfNote = nm === 'perf-thermal' && !on ? '<div class="thm">已關閉：之後開的行程不再降優先級（已降的需等該行程重開）</div>' : '';
       let detHtml = '';
@@ -2445,10 +2448,10 @@
   // ebab8 11:56(客戶 Windows 截圖):客戶 ssh 設定裡的 9 台全列、8 台紅叉,客戶以為壞了,還把他的主機名與位址印在畫面上
   // ⇒ 沒有登記過的測試機時整塊收成一行 + 「從這台的 ssh 設定加」;按了才列 AIB 能用的那幾台;不能用的不列名字、不出紅叉,只寫幾台
   const TH_L = {
-    'zh-TW': { sum: (k, p) => `${k} 台 · 可跑收據 ${p}`, see: '看 ▸', hide: '收起 ▴', none: '開發用的功能,按了才讀這台的 ssh 設定', open: '從這台的 ssh 設定加', close: '收起', bad: (n) => `另有 ${n} 台不能用(ssh 設定看不懂或要經跳板),沒有列出`, empty: '這台的 ssh 設定裡沒有 AIB 能用的機器' },
-    en: { sum: (k, p) => `${k} added · ${p} run receipts`, see: 'Show ▸', hide: 'Hide ▴', none: "A developer feature; this computer's ssh settings are read only when you press the button", open: "Add from this computer's ssh settings", close: 'Hide', bad: (n) => `${n} more can't be used (ssh settings not understood, or reached through a jump host); not listed`, empty: "This computer's ssh settings have no machine AIB can use" },
-    ja: { sum: (k, p) => `${k} 台 · レシート可 ${p}`, see: '表示 ▸', hide: '閉じる ▴', none: '開発者向けの機能です。ボタンを押したときだけこのパソコンの ssh 設定を読みます', open: 'このパソコンの ssh 設定から追加', close: '閉じる', bad: (n) => `ほかに ${n} 台は使えません(ssh 設定が読めない、または踏み台経由)。一覧には出していません`, empty: 'このパソコンの ssh 設定には AIB が使えるマシンがありません' },
-    ko: { sum: (k, p) => `${k}대 · 영수증 가능 ${p}`, see: '보기 ▸', hide: '접기 ▴', none: '개발자용 기능입니다. 버튼을 눌렀을 때만 이 컴퓨터의 ssh 설정을 읽습니다', open: '이 컴퓨터의 ssh 설정에서 추가', close: '접기', bad: (n) => `그 밖에 ${n}대는 쓸 수 없습니다(ssh 설정을 읽을 수 없거나 점프 호스트 경유). 목록에 넣지 않았습니다`, empty: '이 컴퓨터의 ssh 설정에는 AIB가 쓸 수 있는 기기가 없습니다' },
+    'zh-TW': { sum: (k, p) => `${k} 台 · 可跑收據 ${p}`, see: '看', hide: '收起', none: '開發用的功能,按了才讀這台的 ssh 設定', open: '從這台的 ssh 設定加', close: '收起', bad: (n) => `另有 ${n} 台不能用(ssh 設定看不懂或要經跳板),沒有列出`, empty: '這台的 ssh 設定裡沒有 AIB 能用的機器' },
+    en: { sum: (k, p) => `${k} added · ${p} run receipts`, see: 'Show', hide: 'Hide', none: "A developer feature; this computer's ssh settings are read only when you press the button", open: "Add from this computer's ssh settings", close: 'Hide', bad: (n) => `${n} more can't be used (ssh settings not understood, or reached through a jump host); not listed`, empty: "This computer's ssh settings have no machine AIB can use" },
+    ja: { sum: (k, p) => `${k} 台 · レシート可 ${p}`, see: '表示', hide: '閉じる', none: '開発者向けの機能です。ボタンを押したときだけこのパソコンの ssh 設定を読みます', open: 'このパソコンの ssh 設定から追加', close: '閉じる', bad: (n) => `ほかに ${n} 台は使えません(ssh 設定が読めない、または踏み台経由)。一覧には出していません`, empty: 'このパソコンの ssh 設定には AIB が使えるマシンがありません' },
+    ko: { sum: (k, p) => `${k}대 · 영수증 가능 ${p}`, see: '보기', hide: '접기', none: '개발자용 기능입니다. 버튼을 눌렀을 때만 이 컴퓨터의 ssh 설정을 읽습니다', open: '이 컴퓨터의 ssh 설정에서 추가', close: '접기', bad: (n) => `그 밖에 ${n}대는 쓸 수 없습니다(ssh 설정을 읽을 수 없거나 점프 호스트 경유). 목록에 넣지 않았습니다`, empty: '이 컴퓨터의 ssh 설정에는 AIB가 쓸 수 있는 기기가 없습니다' },
   };
   function thHalf(T, m) {
     const R = T.row[String(m.name || '')] || {};
@@ -2498,8 +2501,8 @@
     const kept = T.list.filter((m) => m.pinned || isHalf(m)), canAdd = T.list.filter((m) => m.usable && !m.pinned && !isHalf(m)), nBad = T.list.length - kept.length - canAdd.length;
     if (!kept.length && !open) return thClosed(W.none, W.open);
     // 有加過的機器:預設一行「測試機 N 台 · 可跑收據 M · 看」,不在主畫面列名字與位址;按「看」才列
-    if (!open && !T.see) return `<div class="thh thsum"><b>${esc(thX().title)}</b><span class="hv">${esc(W.sum(kept.length, kept.filter((m) => m.pinned).length))}</span><button type="button" class="k" data-thsee="1">${esc(W.see)}</button></div>`;
-    if (!open) h = h.replace('</div>', `<button type="button" class="k" data-thsee="0">${esc(W.hide)}</button></div>`);
+    if (!open && !T.see) return `<div class="thh thsum"><b>${esc(thX().title)}</b><span class="hv">${esc(W.sum(kept.length, kept.filter((m) => m.pinned).length))}</span><button type="button" class="k" data-thsee="1">${esc(W.see)} ${typeof chvSpan === 'function' ? chvSpan(false) : ''}</button></div>`;
+    if (!open) h = h.replace('</div>', `<button type="button" class="k" data-thsee="0">${esc(W.hide)} ${typeof chvSpan === 'function' ? chvSpan(true) : ''}</button></div>`);
     const shown = open ? kept.concat(canAdd) : kept;
     if (open) h += `<div class="thr hv">${esc(shown.length ? '' : W.empty)}${nBad > 0 ? esc((shown.length ? '' : ' · ') + W.bad(nBad)) : ''}<button type="button" class="k" data-thclose="1">${esc(W.close)}</button></div>`;
     for (const m of shown) {
@@ -2997,7 +3000,7 @@
     let mailN = 0;
     for (const c of (S.aslots || [])) if (c && ids.has(c.seat_id) && (c.kind === 'message.unclosed' || c.kind === 'message.unread')) { const d = /(\d+)\s*封/.exec(String(c.item || '')); mailN += d ? Number(d[1]) : 1; }
     const sub = open ? '在做什麼 · 等誰 · 幾封信沒結' : `${P.length} 席在跑${mailN ? ' · ' + mailN + ' 封待看' : ''}`;
-    return `<div class="snb${open ? '' : ' fold'}" data-seatnowbox><button type="button" class="snh snhb" data-sntog="1" aria-expanded="${open ? 'true' : 'false'}"><span>各席現在 <small>${sub}</small></span><span class="snarr">${open ? '▴' : '▾'}</span></button>${open ? P.map(seatNowLine).join('') + ghBox() : ''}</div>`;
+    return `<div class="snb${open ? '' : ' fold'}" data-seatnowbox><button type="button" class="snh snhb" data-sntog="1" aria-expanded="${open ? 'true' : 'false'}"><span>各席現在 <small>${sub}</small></span><span class="snarr">${chvSpan(open)}</span></button>${open ? P.map(seatNowLine).join('') + ghBox() : ''}</div>`;
   }
   // 519d0 10:07 第 3 點:席卡標明它動的是哪裡。aibd 只說得出「登記倉的副本」(repo_copy);其他做事席開在自己的新資料夾,不是你的倉
   function repoTag(s) {
@@ -3256,7 +3259,7 @@
   }
   function evBlkCtrl(id, noFold) {
     const f = evFold(id);
-    return `<span class="evctl">${noFold ? '' : `<button type="button" class="evcb" data-evfold="${esc(id)}" title="${f ? '展開' : '收合'}">${f ? '▾' : '▴'}</button>`}<span class="evdrag" draggable="true" data-evdrag="${esc(id)}" title="拖曳調整順序" aria-label="拖曳調整順序"></span></span>`;
+    return `<span class="evctl">${noFold || typeof evFoldBtn !== 'function' ? '' : evFoldBtn('data-evfold', id, f)}<span class="evdrag" draggable="true" data-evdrag="${esc(id)}" title="拖曳調整順序" aria-label="拖曳調整順序"></span></span>`;
   }
   function evBox(k, G, solo) {
     const n = evCount(k, G);
@@ -3269,14 +3272,14 @@
       if (!open) {
         const peek = (S.slotCounts && G[k].length < Math.min(n, EV_PEEK) ? evPage(k, G).items : G[k]).filter((x) => !isPast(x));
         body = peek.slice(0, EV_PEEK).map((x) => evCard(x, k)).join('');
-        if (n > EV_PEEK) foot = `<button type="button" class="more" data-evcls="${k}">還有 ${n - EV_PEEK} 則 ▾</button>`;
+        if (n > EV_PEEK) foot = `<button type="button" class="more" data-evcls="${k}">還有 ${n - EV_PEEK} 則 ${chvSpan(false)}</button>`;
       } else {
         const P = evPage(k, G);
         const now = P.items.filter((x) => !isPast(x));
         body = now.length ? now.map((x) => evCard(x, k)).join('') : `<div class="empty">${P.loading ? '讀取中…' : P.err ? '這一頁讀不到' : k === 1 ? '現在沒有要你按的' : '沒有事件'}</div>`;
-        foot = (P.newer ? `<button type="button" class="more" data-evnew="1">有 ${P.newer} 則新事件,點了看最新</button>` : '') + evPager(k, P) + (!solo && n > EV_PEEK ? `<button type="button" class="more" data-evcls="${k}">收回兩則 ▴</button>` : '');
+        foot = (P.newer ? `<button type="button" class="more" data-evnew="1">有 ${P.newer} 則新事件,點了看最新</button>` : '') + evPager(k, P) + (!solo && n > EV_PEEK ? `<button type="button" class="more" data-evcls="${k}">收回兩則 ${chvSpan(true)}</button>` : '');
       }
-      if (past.length) foot += `<button type="button" class="more past" data-evpast="1">以前的題目 ${past.length} 則(舊系統匯入,不算件數)${S.evPast ? ' ▴' : ' ▾'}</button>${S.evPast ? `<div class="evpast">${past.map((x) => evCard(x, k)).join('')}</div>` : ''}`;
+      if (past.length) foot += `<button type="button" class="more past" data-evpast="1">以前的題目 ${past.length} 則(舊系統匯入,不算件數) ${chvSpan(!!S.evPast)}</button>${S.evPast ? `<div class="evpast">${past.map((x) => evCard(x, k)).join('')}</div>` : ''}`;
     }
     return `<div class="ecls${fold ? ' fold' : ''}" data-cls="${k}" data-evblk="${id}">${solo ? '' : `<div class="ecl"><span class="ek ${TAG_K[LV_TAG[k]] || 'k3'}">${esc(EV_NAME[k])}</span><b>${n}</b>${evBlkCtrl(id)}</div>`}${body}${foot}</div>`;
   }
@@ -3289,7 +3292,7 @@
     if (!n && !solo) return '';
     const open = solo || S.dmOpen;
     const rows = open ? [...M.values()].map((x) => `<div class="dmr"><span class="et" title="${esc(x.text)}">${esc(x.text)}</span><button type="button" class="k sm2" data-undm="${esc(x.card)}" title="移回事件框">移回</button></div>`).join('') || `<div class="empty">${n ? '讀取中…' : '沒有暫不處理的事件'}</div>` : '';
-    const head = solo ? '' : `<div class="ecl dmwrap"><button type="button" class="ecl dmh" data-dmopen="1" aria-expanded="${open ? 'true' : 'false'}"><span class="ek k0">暫不處理</span><b>${n}</b><span class="dmc">${open ? '▴' : '▾'}</span></button>${evBlkCtrl('dm', true)}</div>`;
+    const head = solo ? '' : `<div class="ecl dmwrap"><button type="button" class="ecl dmh" data-dmopen="1" aria-expanded="${open ? 'true' : 'false'}"><span class="ek k0">暫不處理</span><b>${n}</b><span class="dmc">${chvSpan(open)}</span></button>${evBlkCtrl('dm', true)}</div>`;
     return `<div class="ecls dm ${open ? 'open' : 'fold'}" data-evblk="dm">${head}${rows}</div>`;
   }
   async function loadDismissed() {
@@ -3588,11 +3591,11 @@
     for (const s0 of P) { const n0 = nowOf(s0.seat_id), st = stallOf(s0.seat_id); if (st && st.none) continue; if (n0 && (n0.state === 'busy' || n0.state === 'reply' || n0.state === 'decide')) busyN++; else idleN++; }
     const sum = open ? '' : `<span class="dqs">出手 ${act} · ${busyN} 在做 / ${idleN} 閒</span>`;
     const shown = S.dqMore ? L : L.slice(0, DQ_SHOW);
-    const more = n > DQ_SHOW ? `<button type="button" class="more" data-dqmore="1">${S.dqMore ? '收回 ▴' : '還有 ' + (n - DQ_SHOW) + ' 則 ▾'}</button>` : '';
-    const done = S.dqDone.length ? `<button type="button" class="more past" data-dqdone="1">已答 ${S.dqDone.length} 則${S.dqDoneOpen ? ' ▴' : ' ▾'}</button>${S.dqDoneOpen ? `<div class="dqdl">${S.dqDone.map((y) => `<div class="dqd"><span class="et" title="${esc(y.text)}">${esc(y.text)}</span><span class="dqda">→ ${esc(y.answer)}</span><span class="ew">${esc(ago(y.at))}</span></div>`).join('')}</div>` : ''}` : '';
+    const more = n > DQ_SHOW ? `<button type="button" class="more" data-dqmore="1">${S.dqMore ? '收回' : '還有 ' + (n - DQ_SHOW) + ' 則'} ${typeof chvSpan === 'function' ? chvSpan(!!S.dqMore) : ''}</button>` : '';
+    const done = S.dqDone.length ? `<button type="button" class="more past" data-dqdone="1">已答 ${S.dqDone.length} 則 ${typeof chvSpan === 'function' ? chvSpan(!!S.dqDoneOpen) : ''}</button>${S.dqDoneOpen ? `<div class="dqdl">${S.dqDone.map((y) => `<div class="dqd"><span class="et" title="${esc(y.text)}">${esc(y.text)}</span><span class="dqda">→ ${esc(y.answer)}</span><span class="ew">${esc(ago(y.at))}</span></div>`).join('')}</div>` : ''}` : '';
     const restRow = rest > 0 ? `<button type="button" class="more" data-evtab="1">另有 ${rest} 則在下方「待人決策」</button>` : '';
     const body = open ? (n ? shown.map(dqRow).join('') + more : rest ? '' : '<div class="empty">現在沒有等你決定的</div>') + restRow + done : '';
-    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1" data-evblk="dq">${open ? top3(L) : ''}<div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${open ? '▴' : '▾'}</span></button>${evBlkCtrl('dq', true)}</div>${open ? prog + body : ''}</div>`;
+    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1" data-evblk="dq">${open ? top3(L) : ''}<div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${typeof chvSpan === 'function' ? chvSpan(open) : ''}</span></button>${evBlkCtrl('dq', true)}</div>${open ? prog + body : ''}</div>`;
   }
 
   // ---------- 中:標題與七站 ----------
@@ -3626,7 +3629,7 @@
       if (!res) body = '<div class="wkr na">還沒有結果</div>';
       else {
         const L = String(res.text || '').split('\n'), n = all ? WK_MAX : WK_HEAD, more = L.length - n;
-        body = `<pre class="wkr ${res.err ? 'err' : ''}">${esc(L.slice(0, n).join('\n') || '(沒有輸出)')}</pre>${more > 0 ? `<button type="button" class="more wkmore" data-wkall="${esc(id)}">${all ? '只顯示到 ' + WK_MAX + ' 行(還有 ' + more + ' 行沒顯示)' : '再看 ' + Math.min(more, WK_MAX - WK_HEAD) + ' 行 ▾'}</button>` : ''}`;
+        body = `<pre class="wkr ${res.err ? 'err' : ''}">${esc(L.slice(0, n).join('\n') || '(沒有輸出)')}</pre>${more > 0 ? `<button type="button" class="more wkmore" data-wkall="${esc(id)}">${all ? '只顯示到 ' + WK_MAX + ' 行(還有 ' + more + ' 行沒顯示)' : '再看 ' + Math.min(more, WK_MAX - WK_HEAD) + ' 行 ' + chvSpan(false)}</button>` : ''}`;
       }
     }
     return `<div class="wkb ${open ? 'open' : ''}"><button type="button" class="wk wkx ${/^(Bash)$/.test(c.name) ? 'v' : ''}${res && res.err ? ' err' : ''}" data-wk="${esc(id)}" aria-expanded="${open ? 'true' : 'false'}"><span>${esc(toolLine(c))}</span>${st}</button>${body}</div>`;
@@ -4102,7 +4105,7 @@
     const msgPv = (txt) => String(txt || '').replace(/\s+/g, ' ').trim();
     const msgCard = (o, open) => {
       const pv = msgPv(o.pv), tm = o.tm || '';
-      const whoExtra = `<span class="msg-pv">${esc(pv)}</span>${tm ? `<span class="msg-tm">${esc(tm)}</span>` : ''}<span class="msg-chv" aria-hidden="true">▸</span>`;
+      const whoExtra = `<span class="msg-pv">${esc(pv)}</span>${tm ? `<span class="msg-tm">${esc(tm)}</span>` : ''}<span class="msg-chv" aria-hidden="true">${CHV_SVG}</span>`;
       return `<div class="msg ${open ? '' : 'fold '}${o.cls || ''}"${o.pid ? ` data-pid="${esc(o.pid)}"` : ''} data-mkey="${esc(o.key)}">${o.pre || ''}<div class="who">${o.who}${whoExtra}</div><div class="msg-det"><div class="msg-det-in">${o.det}</div></div></div>`;
     };
     const foldMsgList = (rows, scope) => {
@@ -4134,7 +4137,7 @@
     });
     const noteRows = (S.autoNotes || []).map((n) => {
       const s = seatById(n.seat) || { seat_id: n.seat, provider: 'claude' };
-      return { t: n.t, key: 'an:' + n.t + ':' + n.seat, mk: (open) => `<div class="msg ${open ? '' : 'fold '}auto fail" data-mkey="an:${esc(n.t)}:${esc(n.seat)}"><div class="who">${logo(s, 'sm')}<b class="wn">${esc(seatShort(s))}</b><span class="autot bad">已自動停止</span><span class="msg-pv">${esc(n.msg)}</span><span class="msg-tm">${esc(hhmm(n.t))}</span><span class="msg-chv" aria-hidden="true">▸</span></div><div class="msg-det"><div class="msg-det-in"><div class="body">${esc(n.msg)}</div><div class="tm">${esc(hhmm(n.t))}</div></div></div></div>` };
+      return { t: n.t, key: 'an:' + n.t + ':' + n.seat, mk: (open) => `<div class="msg ${open ? '' : 'fold '}auto fail" data-mkey="an:${esc(n.t)}:${esc(n.seat)}"><div class="who">${logo(s, 'sm')}<b class="wn">${esc(seatShort(s))}</b><span class="autot bad">已自動停止</span><span class="msg-pv">${esc(n.msg)}</span><span class="msg-tm">${esc(hhmm(n.t))}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in"><div class="body">${esc(n.msg)}</div><div class="tm">${esc(hhmm(n.t))}</div></div></div></div>` };
     });
     const allRows = direct.concat(itemRows(), pairRows(), noteRows, tickRows(), runRows(), actRows()).sort((a, b) => a.t.localeCompare(b.t));
     return foldMsgList(allRows, 'shared').join('');
@@ -4150,7 +4153,7 @@
       const tm = hhmm(m.created);
       const who = `${logo(sOf(m.from_seat), 'sm')}<span class="at">→</span>${logo(sOf(m.to_seat), 'sm')}`;
       const det = `<div class="body">${body}</div><div class="tm">${esc(tm)}</div>`;
-      out.push({ t: String(m.created || ''), key, mk: (open) => `<div class="msg ${open ? '' : 'fold '}pr" data-mkey="${esc(key)}"><div class="who">${who}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${esc(tm)}</span><span class="msg-chv" aria-hidden="true">▸</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` });
+      out.push({ t: String(m.created || ''), key, mk: (open) => `<div class="msg ${open ? '' : 'fold '}pr" data-mkey="${esc(key)}"><div class="who">${who}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${esc(tm)}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` });
     }
     return out;
   }
@@ -4187,7 +4190,7 @@
       const pre = p._shared ? '' : `<div class="ith" data-node="${esc(p._node)}" title="打開這一項的對話">📌 ${esc(String(p._title).slice(0, 40))}</div>`;
       const whoHtml = `${who}${autoTag(p)}${copyBtn('p:' + pid, p.body)}${favBtn('p:' + pid, p.body, p.from_seat || (p.sender_kind === 'human' ? 'human:' : ''), p.created, { thread_id: p._tid || (S.nt && S.nt.thread_id) || '', message_id: pid })}`;
       const det = `<div class="body">${body}</div>${mine || !p._shared ? '' : workLine(p.from_seat, p.created)}${docLink(p)}<div class="tm">${esc(tm)}</div>${calls ? `<div class="seen"><span class="at">@</span>${calls}</div>` : ''}`;
-      return { t: String(p.created || ''), key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}it ${mine ? 'me' : ''}${AUTO_CLS[autoOf(p)] || ''}" data-pid="${esc(pid)}" data-mkey="${esc(key)}">${pre}<div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${esc(tm)}</span><span class="msg-chv" aria-hidden="true">▸</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
+      return { t: String(p.created || ''), key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}it ${mine ? 'me' : ''}${AUTO_CLS[autoOf(p)] || ''}" data-pid="${esc(pid)}" data-mkey="${esc(key)}">${pre}<div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${esc(tm)}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
     });
   }
   // 0eed7 VERIFY-humanthread L1:內文提到的 @ 也會送 ⇒ 輸入框下面即時列「會送給誰」,送出前看得到
@@ -4323,7 +4326,7 @@
     const O = (S.openDays = S.openDays || {});
     return G.map((g, i) => {
       const recent = i >= G.length - 2, k = (tid || '') + '|' + g.d, open = recent ? O[k] !== false : O[k] === true;
-      return `<button type="button" class="dayh ${open ? 'on' : ''}" data-day="${esc(k)}" data-last="${recent ? 1 : 0}">${esc(g.d)} · ${g.r.length} 則 ${open ? '▾' : '▸'}</button>${open ? g.r.join('') : ''}`;
+      return `<button type="button" class="dayh ${open ? 'on' : ''}" data-day="${esc(k)}" data-last="${recent ? 1 : 0}">${esc(g.d)} · ${g.r.length} 則 ${chvSpan(open)}</button>${open ? g.r.join('') : ''}`;
     }).join('');
   }
   // 舊帳狀態篩選(r3 §3b):待放行 / 未讀 / 進行中 / 做完 / 歷史,各帶件數;預設只開前三種(那串前三種一則都沒有就全開)
@@ -4790,7 +4793,7 @@
       const tm = hhmm(p.created);
       const whoHtml = `${im && /seat:import$/.test(String(p.from_seat || p.from_key || '')) ? '<span class="lg sm imp" title="寄件人不明(匯入)">匯</span>' : who}${im}${autoTag(p)}${copyBtn('p:' + pid, p.body)}${favBtn('p:' + pid, p.body, p.from_seat || (p.sender_kind === 'human' ? 'human:' : ''), p.created, { thread_id: p._tid || (S.nt && S.nt.thread_id) || '', message_id: pid })}`;
       const det = `<div class="body">${body}</div>${docLink(p)}${im ? dmFoot(p) : ''}<div class="tm">${esc(tm)}</div>${calls ? `<div class="seen">${calls}</div>` : ''}${rb ? `<div class="seen rb"><span class="st">讀過</span>${rb}</div>` : ''}`;
-      return { key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}${mine ? 'me' : ''}${im ? ' imp' : ''}${AUTO_CLS[autoOf(p)] || ''}${S.hlPid && S.hlPid === pid ? ' hl' : ''}" data-pid="${esc(pid)}" data-mkey="${esc(key)}"><div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${esc(tm)}</span><span class="msg-chv" aria-hidden="true">▸</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
+      return { key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}${mine ? 'me' : ''}${im ? ' imp' : ''}${AUTO_CLS[autoOf(p)] || ''}${S.hlPid && S.hlPid === pid ? ' hl' : ''}" data-pid="${esc(pid)}" data-mkey="${esc(key)}"><div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${esc(tm)}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
     });
     let lastKey = '';
     for (let i = items.length - 1; i >= 0; i--) if (items[i].key) { lastKey = items[i].key; break; }
@@ -5467,7 +5470,7 @@
     const tabs = ['all'].concat(Object.keys(REC)).map((k) => `<button type="button" data-ctab="${k}" class="${S.card.tab === k ? 'on' : ''}" ${k !== 'all' && !cnt[k] ? 'disabled' : ''}>${k === 'all' ? '全部' : (typeof fpSay === 'function' ? fpSay : (t) => t)(REC[k])} <i>${k === 'all' ? recs.length : cnt[k] || 0}</i></button>`).join('');
     const shownAll = recs.filter((r) => S.card.tab === 'all' || (r.ks || [r.k]).includes(S.card.tab));
     const REC_MAX = 6, shown = S.card.recAll ? shownAll : shownAll.slice(0, REC_MAX);
-    const recMore = shownAll.length > REC_MAX ? `<button type="button" class="more" data-recall="1">${S.card.recAll ? '收起 ▴' : '再看 ' + (shownAll.length - REC_MAX) + ' 筆 ▾'}</button>` : '';
+    const recMore = shownAll.length > REC_MAX ? `<button type="button" class="more" data-recall="1">${S.card.recAll ? '收起' : '再看 ' + (shownAll.length - REC_MAX) + ' 筆'} ${chvSpan(!!S.card.recAll)}</button>` : '';
     const stepMs = shown.length ? Math.min(520, Math.round(7000 / shown.length)) : 0;
     const tl = shown.length ? shown.map((r, i) => `<div class="te ${i === 0 ? 'new' : ''}" data-sty="--d:${(shown.length - 1 - i) * stepMs}ms;"><time>${esc(r.at || '沒有寫時間')}${(r.ks || [r.k]).filter((k) => k && k !== 'dev').map((k) => `<b class="kt kt-${k}">${esc((typeof fpSay === 'function' ? fpSay : (t) => t)(REC[k]))}</b>`).join('')}</time><p>${r.by ? seatLogos(r.by) + ' ' : ''}${esc(r.t)}</p></div>`).join('') : '<div class="none">還沒有紀錄</div>';
     const kids = (Array.isArray(n.children) && n.children.length ? n.children : null) || (S.kids && S.kids.get(n.id)) || []; // 空陣列的 children 不蓋過樹裡的子項
@@ -5836,7 +5839,7 @@
   function rgArchHtml(kind) {
     const L = (S.arch && S.arch[kind]) || []; if (!L.length || !rgHas(kind, 'restore')) return '';
     const open = !!(S.archOpen && S.archOpen[kind]);
-    return `<div class="rgarch"><button type="button" class="k" data-rgao="${kind}" aria-expanded="${open}">已${RG_WORD[kind][1]}的${RG_WORD[kind][0]} ${L.length} 個 ${open ? '▴' : '▾'}</button>${open ? L.map(([u, nm]) => `<div class="rgr"><span class="apn"><b>${esc(nm)}</b> <i>${esc(u.slice(-6))}</i></span><button type="button" class="k" data-rgrs="${kind}:${esc(u)}" ${S.rgArchBusy ? 'disabled' : ''}>↺ 還原</button></div>`).join('') : ''}</div>`;
+    return `<div class="rgarch"><button type="button" class="k" data-rgao="${kind}" aria-expanded="${open}">已${RG_WORD[kind][1]}的${RG_WORD[kind][0]} ${L.length} 個 ${typeof chvSpan === 'function' ? chvSpan(open) : ''}</button>${open ? L.map(([u, nm]) => `<div class="rgr"><span class="apn"><b>${esc(nm)}</b> <i>${esc(u.slice(-6))}</i></span><button type="button" class="k" data-rgrs="${kind}:${esc(u)}" ${S.rgArchBusy ? 'disabled' : ''}>↺ 還原</button></div>`).join('') : ''}</div>`;
   }
   async function rgRestoreArch(kind, uid) {
     const L = (S.arch && S.arch[kind]) || [], it = L.find(([u]) => u === uid); if (!it || !rgHas(kind, 'restore') || S.rgArchBusy) return;

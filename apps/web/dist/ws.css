@@ -128,7 +128,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .msg-det{display:grid;grid-template-rows:1fr;opacity:1;transition:grid-template-rows .42s cubic-bezier(.22,1,.36,1),opacity .34s ease}
 .msg-det-in{overflow:hidden;min-height:0}
 .msg .who .msg-pv,.msg .who .msg-tm{display:none}
-.msg .who .msg-chv{margin-left:4px;font-size:11px;color:var(--dim);display:inline-block;transition:transform .38s cubic-bezier(.22,1,.36,1),color .25s ease;transform:rotate(90deg);flex-shrink:0;user-select:none}
+.msg .who .msg-chv{margin-left:4px;color:var(--dim);display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;transition:transform .15s ease,color .25s ease;transform:rotate(0deg);flex-shrink:0;user-select:none}
 .msg.fold{padding:6px 12px;cursor:pointer}
 .msg.fold:hover{border-color:color-mix(in srgb,var(--gold) 45%,var(--line2))}
 .msg.fold .msg-det{grid-template-rows:0fr;opacity:0}
@@ -136,7 +136,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .msg.fold .who .cpy,.msg.fold .who .autot,.msg.fold .who .impb,.msg.fold .who .rl{display:none}
 .msg.fold .who .msg-pv{display:block;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim);font-size:12.5px}
 .msg.fold .who .msg-tm{display:inline;font-size:11px;color:var(--mute);flex-shrink:0}
-.msg.fold .who .msg-chv{transform:rotate(0deg)}
+.msg.fold .who .msg-chv{transform:rotate(180deg)}
 .msg.fold:hover .who .msg-chv{color:var(--gold2)}
 .rl{border-radius:4px;padding:0 5px;font-size:10px;background:#000;border:1px solid var(--line2);color:var(--dim)}
 .to{background:#000;border:1px solid var(--line2);border-radius:999px;padding:0 7px;font-size:11px;color:var(--gold2)}
@@ -540,11 +540,15 @@ progress.usep::-moz-progress-bar{background:var(--green)}
 .pvd .pvh{font-size:12px;color:var(--dim);margin-left:6px}
 .evbox .bh{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .evbhc{margin-left:auto;display:inline-flex;align-items:center;gap:4px}
-.evctl{margin-left:auto;display:inline-flex;align-items:center;gap:2px;flex:none}
+.evctl{margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:none}
 .ecls.heat .hhint + .evctl{margin-left:4px}
-.evcb{font:inherit;font-size:11px;line-height:1;padding:2px 5px;border:1px solid var(--line);border-radius:5px;background:transparent;color:var(--mute);cursor:pointer}
-.evcb:hover{color:var(--text);border-color:var(--gold2)}
-.evdrag{display:inline-flex;align-items:center;justify-content:center;padding:3px 4px;color:var(--mute);cursor:grab;user-select:none;border-radius:4px}
+.evfold{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--mute);cursor:pointer}
+.evfold:hover{color:var(--text);background:var(--panel2)}
+.evfold svg,.evchv svg{display:block;transition:transform .15s ease}
+.evfold[aria-expanded="false"] svg,.evchv.fold svg{transform:rotate(180deg)}
+.evchv{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;margin-left:2px}
+@media (prefers-reduced-motion:reduce){.evfold svg,.evchv svg,.msg .who .msg-chv{transition:none}}
+.evdrag{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;color:var(--mute);cursor:grab;user-select:none;border-radius:6px}
 .evdrag::before{content:"";display:block;width:8px;height:12px;background-image:radial-gradient(circle,currentColor 1.1px,transparent 1.3px);background-size:4px 4px}
 .evdrag:hover,.layhdl:hover .evdrag,.arrow:hover .evdrag.argrip{color:var(--text);background:var(--panel2)}
 @media (forced-colors:active){.evdrag::before{background-image:none;border-left:2px dotted CanvasText;border-right:2px dotted CanvasText;width:2px;height:10px}}
