@@ -2080,3 +2080,5 @@ label.rvr{cursor:pointer}
 @container (max-width:230px){.arrow .arline{flex-wrap:wrap}}
 .skd.gap{color:var(--dim);font-style:italic}
 .rlmsg{display:block;margin-top:4px}.anext{font-weight:600;font-size:15px}
+/* 3e53b 20:36:只看登入檔(file_only)那家,登入鈕降成次要 */
+.anop .anfo{color:var(--mute)}.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:12px;min-height:44px;opacity:.85}

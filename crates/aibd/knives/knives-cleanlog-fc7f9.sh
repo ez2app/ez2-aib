@@ -276,7 +276,13 @@ k "\${d.signatures_rechecking === true ? '(先前確認" "\${false ? '(先前確
 # AGF1 只看登入檔也叫他再登入
 k "p.reason === 'not_logged_in' && p.login_check === 'file_only');" "p.reason === 'not_logged_in' && false);"
 # AGF2 只看登入檔仍出登入鈕
-k "p.reason === 'not_logged_in') && !fo, open:" "p.reason === 'not_logged_in'), open:"
+k "p.reason === 'not_logged_in') && !fo, fo, open:" "p.reason === 'not_logged_in'), fo, open:"
+# AGF3 只看登入檔時把登入鈕整個拿掉(真的沒登入的人沒得按)
+k "p.fo && RELOG_NAME[p.key] ? '。<small" "false ? '。<small"
+# AGF4 只看登入檔那家登入完不算在加夥伴裡
+k "p.key === pv && (p.nl || p.fo))));" "p.key === pv && (p.nl || false))));"
+# AGF5 次要登入鈕沒縮小
+kc '.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:12px;' '.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:inherit;'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
