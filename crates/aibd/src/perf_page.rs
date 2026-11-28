@@ -150,16 +150,20 @@ pub struct Proc {
     pub id: String,
     pub seat: Option<String>,
     pub started_at: String,
+    /// aibd lowered it already (AUDIT-empty-finger-f163c-1128 #8: not asked for again).
+    pub lowered: bool,
 }
 
 /// The running sessions of `list`.
 pub fn running_of(list: &[crate::sessions::Session]) -> Vec<Proc> {
+    let low = lowered().clone();
     list.iter()
         .filter(|s| s.state == "running" && s.pid != 0)
         .map(|s| Proc {
             id: s.id.clone(),
             seat: s.seat_id.clone(),
             started_at: s.started_at.clone(),
+            lowered: low.contains(&s.id),
         })
         .collect()
 }
@@ -242,6 +246,10 @@ pub enum Done {
         skipped: Vec<(String, &'static str)>,
         processes: usize,
     },
+    /// Nothing to do: no fingerprint asked (AUDIT-empty-finger §五 1).
+    Nothing {
+        reason: &'static str,
+    },
 }
 
 const NOT_APPROVED: &str = "owner_check_not_approved";
@@ -264,6 +272,14 @@ pub fn apply(
     let chosen: Vec<&Proc> = running.iter().filter(|p| ids.contains(&p.id)).collect();
     if chosen.is_empty() {
         return Err((StatusCode::CONFLICT, "not_running"));
+    }
+    // AUDIT-empty-finger-f163c-1128 #8: those aibd lowered already are not asked for again;
+    // none left ⇒ nothing to do, and no fingerprint
+    let chosen: Vec<&Proc> = chosen.into_iter().filter(|p| !p.lowered).collect();
+    if chosen.is_empty() {
+        return Ok(Done::Nothing {
+            reason: "already_lowered",
+        });
     }
     let chosen_ids: Vec<&str> = chosen.iter().map(|p| p.id.as_str()).collect();
     let a = Ask {
@@ -371,6 +387,9 @@ pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Resp
                 "processes": processes, "restore": restore_word()}))
             .into_response()
         }
+        Ok(Done::Nothing { reason }) => {
+            Json(json!({"done": true, "nothing": true, "reason": reason})).into_response()
+        }
         Err((_, NOT_APPROVED)) => crate::repos::not_approved(),
         Err((s, w)) => refuse(s, w),
     }
@@ -402,8 +421,56 @@ mod tests {
                 id: (*id).to_owned(),
                 seat: Some(format!("seat_s{i}abc")),
                 started_at: "2026-11-27T14:00:00Z".into(),
+                lowered: false,
             })
             .collect()
+    }
+
+    /// AUDIT-empty-finger #8: every chosen one lowered already ⇒ nothing to do, nothing asked;
+    /// some lowered ⇒ only the others are asked for.
+    #[test]
+    fn those_lowered_already_are_not_asked_for_again() {
+        let mut running = procs(&["s_a", "s_b"]);
+        running[0].lowered = true;
+        let only_a = json!({"items": [{"kind": "lower", "id": "s_a"}]});
+        let d = apply(
+            true,
+            &running,
+            &only_a,
+            BY,
+            |_| panic!("reason: asked_for_nothing"),
+            |_, _| unreachable!(),
+            |_| unreachable!(),
+        )
+        .unwrap();
+        assert!(
+            matches!(
+                d,
+                Done::Nothing {
+                    reason: "already_lowered"
+                }
+            ),
+            "{d:?}"
+        );
+        let both =
+            json!({"items": [{"kind": "lower", "id": "s_a"}, {"kind": "lower", "id": "s_b"}]});
+        let seen = Mutex::new(Vec::new());
+        let d = apply(
+            true,
+            &running,
+            &both,
+            BY,
+            |a| {
+                seen.lock().unwrap().push(a.clone());
+                Asked::Ticket("t_1".into())
+            },
+            |_, _| unreachable!(),
+            |_| unreachable!(),
+        )
+        .unwrap();
+        assert!(matches!(d, Done::Asked { count: 1, .. }), "{d:?}");
+        let p: Value = serde_json::from_slice(&seen.lock().unwrap()[0].params).unwrap();
+        assert_eq!(p["ids"], json!(["s_b"]));
     }
 
     fn one() -> Result<Lowered, &'static str> {

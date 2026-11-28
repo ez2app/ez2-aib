@@ -34,8 +34,10 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+pub mod card;
 pub mod info;
 pub mod marketplace;
+pub mod svg;
 
 pub const SCHEMA: &str = "aib-plugin/v1";
 
