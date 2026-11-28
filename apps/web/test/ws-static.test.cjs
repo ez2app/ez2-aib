@@ -1217,11 +1217,11 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(hit({}) === 1 && hit({ key: 'Enter' }) === 0, 'reason: guide_esc_plain_does_not_close'); }
     // 接線(靜態):暗格點了不動作、指引鈕走原本那顆、打開面板記第 6 步、畫完重算路線、讀 guide、面板套暗格、配對頁加清單
     ok(/async function onMainClick\(e\) \{\n    const x = e\.target;\n    if \(x\.closest\('\.gdim'\)\) return;/.test(ws), 'reason: guide_dim_click_does_nothing');
-    ok(/S\.rg = null; S\.rgMsg = null;\n      guideOnPanel\(\);\n      render\(\);/.test(ws) && /function render\(\) \{\n    guidePaintSoon\(\);/.test(ws) && /if \(!S\.gInit && !S\.gBusy\) \{ S\.gInit = true; guideLoad\(\)\.then\(\(\) => renderSoft\(\)\)\.catch\(\(\) => \{\}\); \}/.test(ws), 'reason: guide_wired');
-    // loadCore 不得 await guideLoad()、首屏只等 seats/sessions/now、用 AbortController + gen、砍 8 秒重讀
+    ok(/S\.rg = null; S\.rgMsg = null;\n      guideOnPanel\(\);\n      render\(\);/.test(ws) && /function render\(\) \{\n    guidePaintSoon\(\);/.test(ws) && /if \(\(!S\.gInit \|\| prevN !== nextN\) && !S\.gBusy\) \{ S\.gInit = true; guideLoad\(\)\.then\(\(\) => renderSoft\(\)\)\.catch\(\(\) => \{\}\); \}/.test(ws), 'reason: guide_wired');
+    // loadCore 不得 await guideLoad()、首屏只等 seats/sessions/now、用 bumpGen AbortController + gen、背景 Promise.allSettled、slotsDone 才 loadRejoin
     {
       const lcBody = ws.slice(ws.indexOf('  async function loadCore()'), ws.indexOf('  async function loadOut('));
-      ok(!/await\s+guideLoad\s*\(/.test(lcBody) && !/8000/.test(lcBody) && /coreAc\.abort\(\)/.test(lcBody) && /gen !== \(S\.gen \|\| 0\)/.test(lcBody) && /guideLoad\(\)\.then\(\(\) => renderSoft\(\)\)/.test(lcBody), 'reason: loadcore_must_not_await_guide');
+      ok(!/await\s+guideLoad\s*\(/.test(lcBody) && !/8000/.test(lcBody) && /Promise\.allSettled\(/.test(lcBody) && /gen !== \(S\.gen \|\| 0\)/.test(lcBody) && /guideLoad\(\)\.then\(\(\) => renderSoft\(\)\)/.test(lcBody) && ws.includes('S.slotsDone && !S.aslots'), 'reason: loadcore_must_not_await_guide');
       const firstAwait = lcBody.slice(lcBody.indexOf('await Promise.all(['), lcBody.indexOf(']);', lcBody.indexOf('await Promise.all([')));
       ok(firstAwait.includes('/api/v1/seats') && firstAwait.includes('/api/v1/sessions') && firstAwait.includes('/api/v1/now') && !/inbox|version|thermal|metrics|contacts|slots|usage|hosts/.test(firstAwait), 'reason: loadcore_first_paint_only_three');
       let gCalls = 0, gRes = null;

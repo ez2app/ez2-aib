@@ -36,7 +36,10 @@
     return j;
   }
   const get = (p, opt) => call('GET', p, undefined, opt);
-  const act = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f));
+  const act = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f)).then((r) => {
+    if (type !== 'guide_done' && S.gInit && typeof guideLoad === 'function') guideLoad().then(() => renderSoft()).catch(() => {});
+    return r;
+  });
   const soft = (p) => p.catch((e) => (e && (e.status === 404 || e.status === 403) ? null : Promise.reject(e)));
 
   // ---------- 狀態 ----------
@@ -134,13 +137,13 @@
   // ---------- 讀資料 ----------
   let coreAc = null;
   function bumpGen() {
-    S.gen = (S.gen || 0) + 1; S.gInit = false; S.gBusy = null;
+    S.gen = (S.gen || 0) + 1; S.gInit = false; S.gBusy = null; S.bgBusy = false; S.slotsDone = false;
     if (coreAc) { try { coreAc.abort(); } catch (_) {} coreAc = null; }
   }
   async function loadCore() {
-    if (coreAc) { try { coreAc.abort(); } catch (_) {} }
-    try { coreAc = new AbortController(); } catch (_) { coreAc = null; }
+    if (!coreAc || coreAc.signal.aborted) { try { coreAc = new AbortController(); } catch (_) { coreAc = null; } }
     const sig = coreAc ? coreAc.signal : undefined, gen = S.gen || 0, opt = sig ? { signal: sig } : undefined;
+    const prevN = S.seats.length + ':' + S.sessions.length;
     const [seats, sessions, now] = await Promise.all([
       get('/api/v1/seats', opt), soft(get('/api/v1/sessions', opt)), soft(get('/api/v1/now', opt)),
     ]);
@@ -155,33 +158,44 @@
     // 1a93b d756e6d3b3(GAP §6):席用 seat_handoff 工具報的交接單 [{seat_id, path, at}];舊 aibd 沒這欄 ⇒ 空
     S.handoffs = (now && Array.isArray(now.handoffs)) ? now.handoffs : [];
     // 總收件匣 / version / 次要資訊改背景載入、不擋首屏,回來走 renderSoft()
-    soft(get('/api/v1/inbox?scope=all', opt)).then((ib) => {
-      if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
-      S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null;
-      S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : '';
-      if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
-      renderSoft();
-    }).catch(() => {});
-    if (S.version === undefined) soft(get('/api/v1/version', opt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; S.version = v; renderSoft(); }).catch(() => {});
-    Promise.all([
-      soft(get('/api/v1/thermal', opt)), soft(get('/api/v1/metrics', opt)), soft(get('/api/v1/contacts', opt)), soft(get('/api/v1/host', opt)),
-      soft(get('/api/v1/slots', opt)), soft(get('/api/v1/usage', opt)), soft(get('/api/v1/hosts', opt)),
-    ]).then(([thermal, metrics, contacts, host, slotsR, usage, hosts]) => {
-      if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
-      S.hosts = hosts && Array.isArray(hosts.hosts) ? hosts.hosts : null;
-      S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
-      S.slotCounts = slotsR && slotsR.counts && typeof slotsR.counts === 'object' ? slotsR.counts : null;
-      { const cn = slotsR && ((slotsR.counts_now && typeof slotsR.counts_now === 'object' && slotsR.counts_now) || (slotsR.meta && typeof slotsR.meta.counts_now === 'object' && slotsR.meta.counts_now)); S.slotCountsNow = cn || null; }
-      const cKey = S.slotCounts ? JSON.stringify(S.slotCounts) : '';
-      if (S.slotCounts && slotsR.as_of && (!S.slotAsOf || cKey !== S.slotCKey)) S.slotAsOf = String(slotsR.as_of);
-      S.slotCKey = cKey;
-      S.usage = usage && Array.isArray(usage.usage) ? usage : null;
-      S.thermal = thermal; S.metrics = metrics; S.host = host;
-      const me = contacts && (contacts.contacts || []).find((c) => c.kind === 'human' && c.self);
-      S.me = me ? me.key : null;
-      renderSoft();
-    }).catch(() => {});
-    if (!S.gInit && !S.gBusy) { S.gInit = true; guideLoad().then(() => renderSoft()).catch(() => {}); } // 只在開頁 / guide_changed / 指引動作後讀
+    if (!S.bgBusy) {
+      S.bgBusy = true;
+      soft(get('/api/v1/inbox?scope=all', opt)).then((ib) => {
+        if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
+        S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null;
+        S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : '';
+        if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
+        renderSoft();
+      }).catch(() => {});
+      if (S.version === undefined) soft(get('/api/v1/version', opt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; S.version = v; renderSoft(); }).catch(() => {});
+      Promise.allSettled([
+        soft(get('/api/v1/thermal', opt)), soft(get('/api/v1/metrics', opt)), soft(get('/api/v1/contacts', opt)), soft(get('/api/v1/host', opt)),
+        soft(get('/api/v1/slots', opt)), soft(get('/api/v1/usage', opt)), soft(get('/api/v1/hosts', opt)),
+      ]).then((res) => {
+        S.bgBusy = false;
+        if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
+        const val = (i) => (res[i] && res[i].status === 'fulfilled' ? res[i].value : null);
+        const thermal = val(0), metrics = val(1), contacts = val(2), host = val(3), slotsR = val(4), usage = val(5), hosts = val(6);
+        S.slotsDone = true;
+        if (hosts) S.hosts = Array.isArray(hosts.hosts) ? hosts.hosts : null;
+        if (slotsR || (res[4] && res[4].status === 'fulfilled')) {
+          S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
+          S.slotCounts = slotsR && slotsR.counts && typeof slotsR.counts === 'object' ? slotsR.counts : null;
+          { const cn = slotsR && ((slotsR.counts_now && typeof slotsR.counts_now === 'object' && slotsR.counts_now) || (slotsR.meta && typeof slotsR.meta.counts_now === 'object' && slotsR.meta.counts_now)); S.slotCountsNow = cn || null; }
+          const cKey = S.slotCounts ? JSON.stringify(S.slotCounts) : '';
+          if (S.slotCounts && slotsR.as_of && (!S.slotAsOf || cKey !== S.slotCKey)) S.slotAsOf = String(slotsR.as_of);
+          S.slotCKey = cKey;
+        }
+        if (usage) S.usage = Array.isArray(usage.usage) ? usage : null;
+        if (thermal !== null) S.thermal = thermal;
+        if (metrics !== null) S.metrics = metrics;
+        if (host !== null) S.host = host;
+        if (contacts) { const me = (contacts.contacts || []).find((c) => c.kind === 'human' && c.self); S.me = me ? me.key : null; }
+        renderSoft();
+      }).catch(() => { S.bgBusy = false; });
+    }
+    const nextN = S.seats.length + ':' + S.sessions.length;
+    if ((!S.gInit || prevN !== nextN) && !S.gBusy) { S.gInit = true; guideLoad().then(() => renderSoft()).catch(() => {}); } // 開頁 / guide_changed / 指引動作 / act / 席數變才讀
   }
   // 席的輸出:每一行是 Claude Code stream-json 的一筆;只往後讀(after = next)
   async function loadOut(seatId) {
@@ -9582,7 +9596,7 @@
   loadReg({ key: 'tree', label: lw('ui.load.tree'), order: 20, why: '專案項目還沒讀回來', run: () => (S.kids ? null : loadTree()) });
   loadReg({ key: 'core', label: lw('ui.load.core'), order: 30, why: '席位與事件還沒讀回來', run: () => loadCore() });
   loadReg({ key: 'talk', label: lw('ui.load.talk'), order: 40, why: '對話還沒讀回來', after: ['core'], run: async () => { if (S.mode === 'node') await loadNode(); else if (S.mode !== 'shared' && S.mode !== 'cat') await loadOut(S.mode); await loadThreads(); last = Date.now(); } }); // 工具摘要要的各席輸出不在開頁這一步等(0eed7 VERIFY L2):下一輪 tick 才讀
-  loadReg({ key: 'rejoin', label: lw('ui.load.rejoin'), order: 60, need: false, after: ['core'], run: () => (S.aslots ? null : loadRejoin()) });
+  loadReg({ key: 'rejoin', label: lw('ui.load.rejoin'), order: 60, need: false, after: ['core'], run: () => (S.slotsDone && !S.aslots ? loadRejoin() : null) });
   loadReg({ key: 'previews', label: '預覽清單', order: 65, need: false, after: ['core'], run: () => loadPreviews().then(() => render()) });
   loadReg({ key: 'read', label: lw('ui.load.read'), order: 70, need: false, after: ['talk'], run: () => markRead() });
 
@@ -9712,7 +9726,7 @@
       verCheck();
       loadTicks();
       if (S.boot) render();
-      if (!S.aslots) await loadRejoin();
+      if (S.slotsDone && !S.aslots) await loadRejoin();
       loadWorktree();
       if (S.mode === 'node') await loadNode(); else if (S.mode !== 'shared' && S.mode !== 'cat') await loadOut(S.mode);
       if (S.mode === 'shared' || S.mode === 'cat' || force || Date.now() - last > 6000) { await loadThreads(); last = Date.now(); }

@@ -18,7 +18,7 @@ k 'if (s.why === '\''locked'\'' || !Object.prototype.hasOwnProperty.call(s, '\''
 # GD4 下一版的步驟不標下一版
 k 'if (s.why === '\''next_version'\'') return '\''later'\'';' 'if (false) return '\''later'\'';'
 # GD5 每個沒完成的步驟都出鈕(不是一次一顆)
-k 'const right = on && gOwn(GUIDE_GO, na) ?' 'const right = st === '\''bad'\'' && gOwn(GUIDE_GO, na) ?'
+k 'const right = on && st === '\''bad'\'' && gOwn(GUIDE_GO, na) ?' 'const right = st === '\''bad'\'' && gOwn(GUIDE_GO, na) ?'
 # GD6 next_act 不只當表的鍵(繼承來的名字也出鈕)
 k 'const gOwn = (o, k) => !!o && typeof k === '\''string'\'' && Object.prototype.hasOwnProperty.call(o, k);' 'const gOwn = (o, k) => !!o && typeof k === '\''string'\'' && k in o;'
 # GD7 新手期面板什麼都沒調暗
