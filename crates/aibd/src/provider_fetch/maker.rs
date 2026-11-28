@@ -64,20 +64,46 @@ pub fn signed_by_maker(provider: &str, path: &Path, file: &File) -> Result<(), &
     let Some((org, team)) = maker(provider) else {
         return Err(ERR_NOT_OFFERED);
     };
+    // the open file's own metadata: the very file checked, once until it changes
+    let stamp = || file.metadata().ok().map(|m| stamp_of(&m));
     #[cfg(windows)]
     {
         let _ = team;
-        aib_sys::wintrust::signed_by_org(path, file, org, aib_sys::wintrust::Revocation::WholeChain)
+        checked_once(
+            "win_org",
+            org,
+            path,
+            stamp,
+            std::time::Instant::now(),
+            || {
+                aib_sys::wintrust::signed_by_org(
+                    path,
+                    file,
+                    org,
+                    aib_sys::wintrust::Revocation::WholeChain,
+                )
+            },
+        )
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = (org, file);
-        mac_codesign(path, &mac_requirement(team))
+        let _ = org;
+        checked_once(
+            "mac_maker",
+            team,
+            path,
+            stamp,
+            std::time::Instant::now(),
+            || mac_codesign(path, &mac_requirement(team)),
+        )
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        let _ = (org, team, path, file);
-        Err(ERR_NOT_OFFERED)
+        // no check here: a no, never kept
+        let _ = (org, team);
+        checked_once("none", "", path, stamp, std::time::Instant::now(), || {
+            Err(ERR_NOT_OFFERED)
+        })
     }
 }
 
@@ -100,7 +126,108 @@ pub fn policy_team(name: &str) -> Option<&'static str> {
 /// passes). `Err("not_trusted")` otherwise.
 #[cfg(target_os = "macos")]
 pub fn mac_signed_by_team(path: &Path, team: &str) -> Result<(), &'static str> {
-    mac_codesign(path, &mac_requirement(team))
+    // one codesign per file until it changes (ebab8 11-28 09:54: GET /guide took 7-15 s)
+    checked_once(
+        "mac_team",
+        team,
+        path,
+        || std::fs::metadata(path).ok().map(|m| stamp_of(&m)),
+        std::time::Instant::now(),
+        || mac_codesign(path, &mac_requirement(team)),
+    )
+}
+
+/// How long a signature found good is taken as good for the very same file (ebab8 11-28 09:54).
+pub const SIG_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// What tells one file from another for [`checked_once`]: its size and last write, and on
+/// unix its inode, device and status-change time (ctime: set by the system on any write,
+/// rename or mode change, not by a program); on Windows its creation and last write times.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    a: u64,
+    b: u64,
+    c: i64,
+}
+
+/// [`Stamp`] of a file's metadata.
+pub fn stamp_of(m: &std::fs::Metadata) -> Stamp {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Stamp {
+            len: m.len(),
+            modified: m.modified().ok(),
+            a: m.ino(),
+            b: m.dev(),
+            c: m.ctime()
+                .wrapping_mul(1_000_000_000)
+                .wrapping_add(m.ctime_nsec()),
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        Stamp {
+            len: m.len(),
+            modified: m.modified().ok(),
+            a: m.creation_time(),
+            b: m.last_write_time(),
+            c: 0,
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Stamp {
+            len: m.len(),
+            modified: m.modified().ok(),
+            a: 0,
+            b: 0,
+            c: 0,
+        }
+    }
+}
+
+type SeenKey = (&'static str, String, PathBuf);
+type Seen = std::collections::HashMap<SeenKey, (Stamp, std::time::Instant)>;
+static SIG_SEEN: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
+
+/// `check` (a signature check of `path` for signer `who`) once per file: a yes is kept for
+/// [`SIG_TTL`] while the file's [`Stamp`] (read by `stamp`) is the same; another file, a
+/// changed one or a later time checks again. A no is never kept (the next ask checks again),
+/// and a file that changed while it was checked is not kept either. Not a looser check: the
+/// same file gets the same answer the platform gave it.
+pub fn checked_once(
+    what: &'static str,
+    who: &str,
+    path: &Path,
+    stamp: impl Fn() -> Option<Stamp>,
+    now: std::time::Instant,
+    check: impl FnOnce() -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    let Some(before) = stamp() else {
+        return check();
+    };
+    let key = (what, who.to_owned(), path.to_path_buf());
+    {
+        let g = SIG_SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((s, at)) = g.as_ref().and_then(|m| m.get(&key)) {
+            if *s == before && now.saturating_duration_since(*at) < SIG_TTL {
+                return Ok(());
+            }
+        }
+    }
+    let got = check();
+    if got.is_ok() && stamp().as_ref() == Some(&before) {
+        SIG_SEEN
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(Default::default)
+            .insert(key, (before, now));
+    }
+    got
 }
 
 /// `/usr/bin/codesign --verify --strict -R=<requirement> <path>`, empty environment, nothing
@@ -231,6 +358,77 @@ pub fn fetch_measured(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ebab8 11-28 09:54: a signature is checked once per file; the same file again (the
+    /// guide's next GET, a seat open) starts no check; a changed or replaced file, ten minutes
+    /// later, or a no checks again.
+    #[test]
+    fn a_signature_is_checked_once_per_file_until_it_changes() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("claude");
+        std::fs::write(&p, b"a").unwrap();
+        let st = || std::fs::metadata(&p).ok().map(|m| stamp_of(&m));
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let yes = || {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        };
+        let count = || n.load(std::sync::atomic::Ordering::SeqCst);
+        let t0 = std::time::Instant::now();
+        assert_eq!(checked_once("test_once", "T1", &p, st, t0, yes), Ok(()));
+        assert_eq!(checked_once("test_once", "T1", &p, st, t0, yes), Ok(()));
+        assert_eq!(count(), 1, "reason: checked_again_for_the_same_file");
+        // another signer is its own answer
+        checked_once("test_once", "T2", &p, st, t0, yes).unwrap();
+        assert_eq!(count(), 2, "reason: other_signer_taken_from_cache");
+        // a file put in its place (same size, another file) is checked again
+        let q = t.path().join("new");
+        std::fs::write(&q, b"b").unwrap();
+        std::fs::rename(&q, &p).unwrap();
+        checked_once("test_once", "T1", &p, st, t0, yes).unwrap();
+        assert_eq!(count(), 3, "reason: replaced_file_taken_from_cache");
+        // a longer one too
+        std::fs::write(&p, b"bigger").unwrap();
+        checked_once("test_once", "T1", &p, st, t0, yes).unwrap();
+        assert_eq!(count(), 4, "reason: changed_file_taken_from_cache");
+        checked_once("test_once", "T1", &p, st, t0, yes).unwrap();
+        assert_eq!(count(), 4);
+        // ten minutes on: checked again
+        checked_once("test_once", "T1", &p, st, t0 + SIG_TTL, yes).unwrap();
+        assert_eq!(count(), 5, "reason: kept_past_the_ttl");
+        // a no is never kept
+        let m = std::sync::atomic::AtomicUsize::new(0);
+        let no = || {
+            m.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err("not_trusted")
+        };
+        let r = t.path().join("other");
+        std::fs::write(&r, b"x").unwrap();
+        let st2 = || std::fs::metadata(&r).ok().map(|m| stamp_of(&m));
+        assert_eq!(
+            checked_once("test_once", "T1", &r, st2, t0, no),
+            Err("not_trusted")
+        );
+        assert_eq!(
+            checked_once("test_once", "T1", &r, st2, t0, no),
+            Err("not_trusted")
+        );
+        assert_eq!(
+            m.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "reason: a_no_was_kept"
+        );
+        // the production checks go through it (macOS codesign for the policy and seat open,
+        // the maker check with Windows Authenticode)
+        let src = include_str!("maker.rs").replace("\r\n", "\n");
+        for want in [
+            "checked_once(\n        \"mac_team\",",
+            "checked_once(\n            \"win_org\",",
+            "checked_once(\n            \"mac_maker\",",
+        ] {
+            assert!(src.contains(want), "reason: check_not_cached {want}");
+        }
+    }
     use sha2::{Digest, Sha256};
 
     /// 3e53b PLAN-mac-firstrun r1 f: the terminal and the page check the same Team IDs, each
