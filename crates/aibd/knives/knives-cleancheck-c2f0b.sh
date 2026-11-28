@@ -11,7 +11,7 @@ fail=0
 cc() { python3 -I scripts/knife.py crates/aibd/src/clean_check.rs "$1" "$2" --expect-fail "clean_check::tests::$3" \
         -- cargo test -p aibd --locked --lib "clean_check::tests::$3" || fail=1; }
 # GC1 the default folder (or a folder in it, or above it) is taken as a test folder
-cc '        if within(&here, &def) || within(&def, &here) {' '        if within(&here, &def) && within(&def, &here) && here.as_os_str().is_empty() {' the_default_folder_is_never_a_test_folder
+cc '    if within(&here, &def) || within(&def, &here) {' '    if within(&here, &def) && within(&def, &here) && here.as_os_str().is_empty() {' the_default_folder_is_never_a_test_folder
 # GC2 --test-dir alone is enough (AIBD_DATA_DIR not checked)
 cc '    if !env.as_deref().is_some_and(|e| same(e, &here)) {' '    if env.as_deref().is_some_and(|e| same(e, &here) && e.as_os_str().is_empty()) {' the_folder_must_be_named_twice
 # GC3 a marker with no run id counts
@@ -19,7 +19,7 @@ cc '            .is_some_and(|rid| !rid.trim().is_empty())' '            .is_som
 # GC4 the key of a folder an aibd still runs on is removed
 cc '    if ops.running(&here) {' '    if ops.running(&here) && here.as_os_str().is_empty() {' a_running_aibd_keeps_its_key
 # GC5 (§G L1) a test key.blob carrying the real key's name deletes the real key
-cc '        if ops.key_blob(def).is_ok_and(|real| real == blob) {' '        if ops.key_blob(def).is_ok_and(|real| real == blob && real.is_empty()) {' a_test_key_named_like_the_real_one_is_refused
+cc '    if ops.key_blob(default).is_ok_and(|real| real == blob) {' '    if ops.key_blob(default).is_ok_and(|real| real == blob && real.is_empty()) {' a_test_key_named_like_the_real_one_is_refused
 # GC6 a key still there after the delete is taken as gone
 cc '        if ops.key_still_there(&blob) {' '        if ops.key_still_there(&blob) && blob.is_empty() {' a_key_still_there_after_delete_is_a_failure
 # GC7 somebody else's Run value is said to be ours
