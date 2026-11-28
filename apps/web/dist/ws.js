@@ -1627,7 +1627,7 @@
   const icClash = (names) => { const n = new Map(); for (const t of names || []) { const k = icShort(t).toLowerCase(); n.set(k, (n.get(k) || 0) + 1); } return new Set([...n].filter(([, c]) => c > 1).map(([k]) => k)); };
   const icTtl = (t, clash) => { const s0 = String(t || '').trim(), r = icShort(s0), show = clash && clash.has(r.toLowerCase()) ? s0 : r; return `<b class="ict1" title="${esc(s0)}">${esc(show)}</b>`; };
   const icLine1 = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).find(Boolean) || '';
-  const IV_TABS = ['ext', 'theme', 'skill', 'host', 'login']; // ebab8 11:59:功能區五個分頁都要宮格 + 分頁,各自記
+  const IV_TABS = ['ext', 'theme', 'skill', 'login']; // Andy 17:23:主機頁只留清單 // ebab8 11:59:功能區五個分頁都要宮格 + 分頁,各自記
   function ivGet(tab) { if (!S.iv) S.iv = {}; if (S.iv[tab] !== 'list' && S.iv[tab] !== 'grid') { let v = ''; try { v = localStorage.getItem('aib.ws.view.' + tab) || ''; } catch (_) { /* 讀不到:直列 */ } S.iv[tab] = v === 'grid' ? 'grid' : 'list'; } return S.iv[tab]; }
   function ivSet(tab, v) { if (!IV_TABS.includes(tab) || (v !== 'list' && v !== 'grid')) return; if (!S.iv) S.iv = {}; S.iv[tab] = v; try { localStorage.setItem('aib.ws.view.' + tab, v); } catch (_) { /* 存不了:這次有效 */ } render(); }
   // Andy 11-28 11:51(SKILL 宮格截圖)「宮格可選 2、3、4 格,然後要能分頁」:欄數三個分頁各自記;手機寬一律 2 欄。每頁 = 欄數 × 4 列(宮格)/ 20(直列)
@@ -2140,10 +2140,9 @@
     if (!S.plg && hasAct('plugin_list') === true) setTimeout(plgLoad, 0);
     const canPerf = plgOn('perf-thermal') && hasAct('perf_plan') === true;
     const canClean = plgOn('disk-clean') && hasAct('clean_scan') === true;
-    const hgrid = false, hcards = []; // Andy 17:23:本機狀態卡只留清單，不出宮格 // 宮格:本機 + 每台主機一張卡(名稱 / 連線狀態 / 版本),細項列照舊
     const myVer = S.version && (S.version.version || S.version.git_sha) ? String(S.version.version || String(S.version.git_sha).slice(0, 9)) : '';
-    hcards.push({ name: '本機', dot: dot || 'hg', st: '連線中' + (lvl ? ' · 溫度' + lvW : ''), ver: myVer, tip: '' });
-    let h = hgrid ? '' : `<div class="hrow main"><span class="hd ${dot}"></span><span class="hn">本機</span><span class="hv">${esc(lvl ? '溫度' + lvW : '')}</span></div>`;
+    // Andy 17:23:本機狀態卡只留清單(宮格拿掉);版本原本只在宮格，改放列的滑鼠提示
+    let h = `<div class="hrow main"${myVer ? ` title="版本 ${esc(myVer)}"` : ''}><span class="hd ${dot}"></span><span class="hn">本機</span><span class="hv">${esc(lvl ? '溫度' + lvW : '')}</span></div>`;
     if (last && typeof last.avg === 'number') h += `<div class="hrow"><span class="hd ${dot}"${lvl ? ` title="溫度${esc(lvW)}"` : ''}></span><span class="hn">溫度</span>${canPerf ? '<button type="button" class="k sm2 optb" data-optopen="perf:temp">優化</button>' : ''}<span class="hv">平均 ${Math.round(last.avg)}°C${typeof last.max === 'number' ? ' · 最高 ' + Math.round(last.max) + '°C' : ''}</span></div>`;
     const H = S.host, gb = (b) => (b / 1073741824).toFixed(b < 10737418240 ? 1 : 0);
     if (H && H.memory && H.memory.total_bytes) h += `<div class="hrow"><span class="hd"></span><span class="hn">記憶體</span>${canPerf ? '<button type="button" class="k sm2 optb" data-optopen="perf:mem">優化</button>' : ''}<span class="hv">可用 ${gb(H.memory.available_bytes)} / ${gb(H.memory.total_bytes)} GB</span></div>`;
@@ -2161,11 +2160,9 @@
       if (x.queue_len) v += ' · ' + x.queue_len + ' 排隊';
       const flags = [x.hot ? '熱' : '', x.low_disk ? '磁碟快滿' : '', x.unleased_busy ? '沒租約在忙' : ''].filter(Boolean);
       if (flags.length) v += ' · ' + flags.join('、');
-      const tip = [typeof x.what === 'string' ? x.what : '', typeof x.run_id === 'string' ? x.run_id : '', typeof x.why === 'string' ? x.why : ''].filter(Boolean).join('\n');
-      hcards.push({ name: String(x.name || '?'), dot, st: v, ver: typeof x.version === 'string' ? x.version : '', tip });
-      if (!hgrid) h += `<div class="hrow"${tip ? ` title="${esc(tip)}"` : ''}><span class="hd ${dot}"></span><span class="hn">${esc(String(x.name || '?'))}</span><span class="hv">${esc(v)}</span></div>`;
+      const tip = [typeof x.version === 'string' && x.version ? '版本 ' + x.version : '', typeof x.what === 'string' ? x.what : '', typeof x.run_id === 'string' ? x.run_id : '', typeof x.why === 'string' ? x.why : ''].filter(Boolean).join('\n');
+      h += `<div class="hrow"${tip ? ` title="${esc(tip)}"` : ''}><span class="hd ${dot}"></span><span class="hn">${esc(String(x.name || '?'))}</span><span class="hv">${esc(v)}</span></div>`;
     }
-    if (hgrid) { const pg = ivPage('host', hcards, 'all'); h += `<div class="${ivGridCls('host')}">${pg.items.map((c) => `<div class="iccell hcard"${c.tip ? ` title="${esc(c.tip)}"` : ''}>${typeof icIcon === 'function' ? icIcon({}, 'plugin', c.name, true) : ''}<b class="ict1">${esc(c.name)}</b><span class="ics1"><span class="hd ${c.dot}"></span>${esc(c.st)}</span><span class="ics1 hver">版本 ${esc(c.ver || '沒回報')}</span></div>`).join('')}</div>` + pg.nav; }
     const m = {
       sys: `<div class="thh"><b>本機狀態</b>${fBlkCtrl('sys')}</div>${h}`,
       th: testHostHtml(),
@@ -6641,7 +6638,7 @@
   // 登入(next = login)交給既有的登入卡 relogHtml。GET 讀不到(舊 aibd)或 acts 沒有那一項 ⇒ 照舊寫「這一版 AIB 還沒有」,不送。「先不要」只記在頁面記憶體(r1-6 2)。
   const LC_URL = '/api/v1/providers/lifecycle';
   const LC_NAME = { claude: 'Claude', codex: 'Codex', copilot: 'GitHub Copilot', grok: 'Grok', agy: 'Antigravity' };
-  const LC_MAKER = { claude: 'Anthropic', codex: 'OpenAI', copilot: 'GitHub', grok: 'xAI' };
+  const LC_MAKER = { claude: 'Anthropic', codex: 'OpenAI', copilot: 'GitHub', grok: 'xAI', agy: 'Google' };
   const LC_W = {
     'zh-TW': {
       tag: { install: '安裝', update: '換版' }, go: { install: '同意並安裝', update: '換版' }, again: '再按一次', no: '先不要', cancel: '取消', na: '這一版 AIB 還沒有',
