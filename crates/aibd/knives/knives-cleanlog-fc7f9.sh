@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # fc7f9 清理卡「清理 | 記錄」分頁 + 四級分段 + 紅級另走(ebab8 11-28 15:01 / 15:43;DECISION-cleanup-catalog-ebab8-1128 r1 r3;6770f DESIGN-cleanlog;3e53b PRE-READ-cleanlog-patrol CL2 / CL5 / L1 / L4)
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.
-set -eu
+# ebab8 / 90856 n=55 a1c:一把不咬不再停在那裡(set -e 讓後面 81 把沒跑)⇒ 每把都跑、最後彙總;有任何一把不咬 ⇒ 整檔 rc 1(判紅照舊)
+set -u
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+KNIFE_MISS=
 k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
-  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
 kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
-  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.css: $1" >&2; }; }
 # CLP1 沒有 clean_log 也出記錄分頁
 k 'if (O.kind === '\''clean'\'' && hasAct('\''clean_log'\'') === true) {' 'if (O.kind === '\''clean'\'') {'
 # CLP2 讀記錄不看 act 有沒有
@@ -175,3 +177,6 @@ k 'const msg = SP.amsg ? `<div class="${SP.amsg.bad ? '\''aerr'\'' : '\''aok'\''
 k 'if (!(pv && (pv.key === '\''agy'\'' || pv.id === '\''agy'\''))) return base;' 'return base;'
 # AGY4 不能上網沒換掉
 k '|| base.includes('\''不能上網'\'') ? AGY_WEB' '? AGY_WEB'
+# 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
+if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-cleanlog-fc7f9: 全咬"
