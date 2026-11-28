@@ -3,7 +3,8 @@
 //! DECISION-guide-nonblocking-ebab8-1128 §七-3 (90856): a page request must not wait on a child
 //! program (11-28 GET /api/v1/guide p50 9.1 s = codesign per program, every call). Every file
 //! under `crates/aibd/src` that builds a `Command::new` outside test code needs a row in
-//! [`LIST`]: `path<TAB>category<TAB>reason`. Categories:
+//! [`LIST`]: `path<TAB>category<TAB>n<TAB>reason`, n = how many it builds (a file listed as `act`
+//! cannot add a GET-path spawn unseen: the count changes, 3e53b L1). Categories:
 //!   get    on a GET path today (known debt: the row names the route; it may only go away)
 //!   act    only from a POST action  ·  bg  only from a timer / thread (the request reads a cache)
 //!   boot   CLI, ctl client, install  ·  unsure  not traced to the end yet
@@ -11,7 +12,8 @@
 //! the list follows the code. With `--base REF` a `get` row that REF's list did not have as
 //! `get` is refused too: a pull request cannot add a new GET-path spawn by listing it.
 //! Only `Command::new` is counted: `thread::Builder::spawn` / `tokio::spawn` start no program,
-//! and every program start builds a `Command` first.
+//! and every program start builds a `Command` first. A name that hides it (`use … Command as C`,
+//! `type C = Command`, `<Command>::new`) is refused outright, wherever it is (3e53b L2).
 //!
 //! exit: 0 the list matches, 1 refused, 2 cannot tell (unreadable file, bad line, git failed).
 
@@ -33,9 +35,10 @@ pub const CATEGORIES: &[&str] = &["get", "act", "bg", "boot", "unsure"];
 pub struct Row {
     pub path: String,
     pub category: String,
+    pub n: usize,
 }
 
-/// `path<TAB>category<TAB>reason`; `#` comments and blank lines ignored, anything else is an
+/// `path<TAB>category<TAB>n<TAB>reason`; `#` comments and blank lines ignored, anything else is an
 /// error (a typo must not pass a spawn).
 pub fn parse_list(text: &str) -> Result<Vec<Row>, String> {
     let mut out: Vec<Row> = Vec::new();
@@ -46,8 +49,11 @@ pub fn parse_list(text: &str) -> Result<Vec<Row>, String> {
         }
         let f: Vec<&str> = t.split('\t').collect();
         match f.as_slice() {
-            [path, cat, why]
-                if !path.is_empty() && CATEGORIES.contains(cat) && !why.trim().is_empty() =>
+            [path, cat, n, why]
+                if !path.is_empty()
+                    && CATEGORIES.contains(cat)
+                    && n.parse::<usize>().is_ok_and(|n| n > 0)
+                    && !why.trim().is_empty() =>
             {
                 if out.iter().any(|r| r.path == *path) {
                     return Err(format!("{LIST}:{}: {path} is listed twice", i + 1));
@@ -55,11 +61,12 @@ pub fn parse_list(text: &str) -> Result<Vec<Row>, String> {
                 out.push(Row {
                     path: (*path).to_string(),
                     category: (*cat).to_string(),
+                    n: n.parse().unwrap_or(0),
                 });
             }
             _ => {
                 return Err(format!(
-                    "{LIST}:{}: want path<TAB>{}<TAB>reason, got {t:?}",
+                    "{LIST}:{}: want path<TAB>{}<TAB>n<TAB>reason, got {t:?}",
                     i + 1,
                     CATEGORIES.join("|")
                 ))
@@ -90,6 +97,28 @@ fn test_only(m: &syn::Meta) -> bool {
     }
 }
 
+/// `Command as …` or `< Command >` anywhere in a token stream (macro bodies): a name that hides
+/// a `Command::new` from the count (3e53b L2).
+fn tokens_hide(ts: TokenStream) -> usize {
+    let toks: Vec<TokenTree> = ts.into_iter().collect();
+    let mut n = 0;
+    for (i, t) in toks.iter().enumerate() {
+        match t {
+            TokenTree::Ident(id) if id == "Command" => {
+                let after_as = matches!(toks.get(i + 1), Some(TokenTree::Ident(x)) if x == "as");
+                let in_angle =
+                    matches!(toks.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '>');
+                if after_as || in_angle {
+                    n += 1;
+                }
+            }
+            TokenTree::Group(g) => n += tokens_hide(g.stream()),
+            _ => {}
+        }
+    }
+    n
+}
+
 /// `Command :: new` anywhere in a token stream (macro bodies).
 fn tokens_spawn(ts: TokenStream) -> usize {
     let toks: Vec<TokenTree> = ts.into_iter().collect();
@@ -112,10 +141,28 @@ fn tokens_spawn(ts: TokenStream) -> usize {
     n
 }
 
+/// What one file builds outside test code.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct Scan {
+    /// `Command::new` calls.
+    pub n: usize,
+    /// Names that hide one (`use … as`, `type` alias, `<Command>::new`): refused.
+    pub hidden: Vec<String>,
+}
+
+fn ends_command(t: &syn::Type) -> bool {
+    matches!(t, syn::Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "Command"))
+}
+
 #[derive(Default)]
-struct Count(usize);
+struct Count(Scan);
 
 impl<'a> Visit<'a> for Count {
+    fn visit_item_use(&mut self, u: &'a syn::ItemUse) {
+        if !is_cfg_test(&u.attrs) {
+            syn::visit::visit_item_use(self, u);
+        }
+    }
     fn visit_item_mod(&mut self, m: &'a syn::ItemMod) {
         if !is_cfg_test(&m.attrs) {
             syn::visit::visit_item_mod(self, m);
@@ -144,7 +191,26 @@ impl<'a> Visit<'a> for Count {
         }
         syn::visit::visit_stmt(self, s);
     }
+    fn visit_use_rename(&mut self, r: &'a syn::UseRename) {
+        if r.ident == "Command" {
+            self.0.hidden.push(format!("use Command as {}", r.rename));
+        }
+        syn::visit::visit_use_rename(self, r);
+    }
+    fn visit_item_type(&mut self, t: &'a syn::ItemType) {
+        if !is_cfg_test(&t.attrs) {
+            if ends_command(&t.ty) {
+                self.0.hidden.push(format!("type {} = Command", t.ident));
+            }
+            syn::visit::visit_item_type(self, t);
+        }
+    }
     fn visit_expr_path(&mut self, p: &'a syn::ExprPath) {
+        if let Some(q) = &p.qself {
+            if ends_command(&q.ty) {
+                self.0.hidden.push("<Command>::…".to_string());
+            }
+        }
         let s: Vec<String> = p
             .path
             .segments
@@ -152,20 +218,33 @@ impl<'a> Visit<'a> for Count {
             .map(|x| x.ident.to_string())
             .collect();
         if s.len() >= 2 && s[s.len() - 2] == "Command" && s[s.len() - 1] == "new" {
-            self.0 += 1;
+            self.0.n += 1;
         }
         syn::visit::visit_expr_path(self, p);
     }
     fn visit_macro(&mut self, m: &'a syn::Macro) {
-        self.0 += tokens_spawn(m.tokens.clone());
+        self.0.n += tokens_spawn(m.tokens.clone());
+        for _ in 0..tokens_hide(m.tokens.clone()) {
+            self.0
+                .hidden
+                .push(format!("Command renamed inside {}!", path_name(&m.path)));
+        }
     }
 }
 
-/// How many `Command::new` the file builds outside `#[cfg(test)]` / `#[test]` code.
-pub fn count_spawns(src: &str) -> Result<usize, String> {
+fn path_name(p: &syn::Path) -> String {
+    p.segments
+        .iter()
+        .map(|s| s.ident.to_string())
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+/// What the file builds outside `#[cfg(test)]` / `#[test]` code.
+pub fn count_spawns(src: &str) -> Result<Scan, String> {
     let f = syn::parse_file(src).map_err(|e| e.to_string())?;
     if is_cfg_test(&f.attrs) {
-        return Ok(0);
+        return Ok(Scan::default());
     }
     let mut c = Count::default();
     c.visit_file(&f);
@@ -199,11 +278,16 @@ pub fn judge(
         }
     }
     for r in list {
-        if !spawning.contains_key(&r.path) {
-            bad.push(format!(
+        match spawning.get(&r.path) {
+            None => bad.push(format!(
                 "{}: listed in {LIST} but builds no Command::new any more; remove the row",
                 r.path
-            ));
+            )),
+            Some(n) if *n != r.n => bad.push(format!(
+                "{}: builds {n} Command::new, the row says {}; a new one needs its own look (category) before the count is changed",
+                r.path, r.n
+            )),
+            Some(_) => {}
         }
         if let Some(b) = base {
             let was_get = b.iter().any(|x| x.path == r.path && x.category == "get");
@@ -216,6 +300,25 @@ pub fn judge(
         }
     }
     bad
+}
+
+fn git_ok(root: &Path, args: &[&str]) -> Result<(), String> {
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()
+        .map_err(|e| format!("git: {e}"))?;
+    if o.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "git {}: rc {:?} {}",
+            args.join(" "),
+            o.status.code(),
+            String::from_utf8_lossy(&o.stderr).trim()
+        ))
+    }
 }
 
 fn git_show(root: &Path, rev: &str, path: &str) -> Result<String, String> {
@@ -258,6 +361,22 @@ pub fn run(root: &Path, args: &[String]) -> u8 {
             return 2;
         }
     };
+    // an unknown base is "cannot tell", not "the base has no list" (that would take this list as
+    // the start and let every get row through)
+    if let Some(b) = base.as_deref() {
+        if let Err(e) = git_ok(
+            &root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{b}^{{commit}}"),
+            ],
+        ) {
+            eprintln!("aibd-spawn: base {b} is not a commit here: {e}");
+            return 2;
+        }
+    }
     let base_list = match base.as_deref().map(|b| git_show(&root, b, LIST)) {
         None => None,
         Some(Ok(t)) => match parse_list(&t) {
@@ -268,7 +387,14 @@ pub fn run(root: &Path, args: &[String]) -> u8 {
             }
         },
         // the base has no list yet (the pull request that adds it): this list is the start
-        Some(Err(_)) => Some(list.clone()),
+        Some(Err(_)) => {
+            println!(
+                "aibd-spawn: base {} has no {LIST}: this list is the start ({} get rows taken as they are)",
+                base.as_deref().unwrap_or(""),
+                list.iter().filter(|r| r.category == "get").count()
+            );
+            Some(list.clone())
+        }
     };
     let mut files = Vec::new();
     if let Err(e) = rs_files(&root.join(SRC), &mut files) {
@@ -277,27 +403,34 @@ pub fn run(root: &Path, args: &[String]) -> u8 {
     }
     files.sort();
     let mut spawning = BTreeMap::new();
+    let mut hidden = Vec::new();
     for f in &files {
         let rel = f
             .strip_prefix(&root)
             .unwrap_or(f)
             .to_string_lossy()
             .replace('\\', "/");
-        let n = match std::fs::read_to_string(f)
+        let scan = match std::fs::read_to_string(f)
             .map_err(|e| e.to_string())
             .and_then(|s| count_spawns(&s))
         {
-            Ok(n) => n,
+            Ok(s) => s,
             Err(e) => {
                 eprintln!("aibd-spawn: {rel}: {e}");
                 return 2;
             }
         };
-        if n > 0 {
-            spawning.insert(rel, n);
+        for h in &scan.hidden {
+            hidden.push(format!(
+                "{rel}: {h} hides a Command::new from this count; write Command::new"
+            ));
+        }
+        if scan.n > 0 {
+            spawning.insert(rel, scan.n);
         }
     }
-    let bad = judge(&spawning, &list, base_list.as_deref());
+    let mut bad = hidden;
+    bad.extend(judge(&spawning, &list, base_list.as_deref()));
     let gets = list.iter().filter(|r| r.category == "get").count();
     for b in &bad {
         println!("REFUSED {b}");
@@ -330,32 +463,68 @@ mod tests {
             #[test]
             fn t2() { Command::new("t"); }
         "#;
-        assert_eq!(count_spawns(src).unwrap(), 4);
+        assert_eq!(count_spawns(src).unwrap().n, 4);
         assert_eq!(
-            count_spawns("#![cfg(test)]\nfn a() { Command::new(\"x\"); }").unwrap(),
+            count_spawns("#![cfg(test)]\nfn a() { Command::new(\"x\"); }")
+                .unwrap()
+                .n,
             0
         );
         assert_eq!(
-            count_spawns("fn a() { tokio::spawn(async {}); }").unwrap(),
+            count_spawns("fn a() { tokio::spawn(async {}); }")
+                .unwrap()
+                .n,
             0
         );
     }
 
     #[test]
-    fn the_list_has_three_fields_a_known_category_and_no_twice() {
-        let ok = parse_list("# c\n\na.rs\tget\tGET /x\nb.rs\tboot\tcli\n").unwrap();
-        assert_eq!(ok.len(), 2);
-        assert_eq!(ok[0].category, "get");
-        assert!(parse_list("a.rs\tget\n").is_err());
-        assert!(parse_list("a.rs\tfast\twhy\n").is_err());
-        assert!(parse_list("a.rs\tget\t \n").is_err());
-        assert!(parse_list("a.rs\tget\tx\na.rs\tact\ty\n").is_err());
+    fn a_name_that_hides_command_is_refused() {
+        let hid = |s: &str| count_spawns(s).unwrap().hidden.len();
+        assert_eq!(
+            hid("use std::process::Command as C;\nfn a() { C::new(\"x\"); }"),
+            1
+        );
+        assert_eq!(hid("use std::process::{Command as C, Stdio};"), 1);
+        assert_eq!(hid("type C = std::process::Command;"), 1);
+        assert_eq!(hid("fn a() { <Command>::new(\"x\"); }"), 1);
+        assert_eq!(hid("fn a() { <std::process::Command>::new(\"x\"); }"), 1);
+        assert_eq!(hid("fn a() { m!(<Command>::new(\"x\")); }"), 1);
+        assert_eq!(
+            hid("macro_rules! m { () => { use std::process::Command as C; } }"),
+            1
+        );
+        assert_eq!(
+            hid("use std::process::Command;\nfn a() { Command::new(\"x\"); }"),
+            0
+        );
+        assert_eq!(
+            hid("#[cfg(test)]\nmod t { use std::process::Command as C; }"),
+            0
+        );
+        assert_eq!(hid("#[cfg(test)]\nuse std::process::Command as C;"), 0);
     }
 
-    fn row(p: &str, c: &str) -> Row {
+    #[test]
+    fn the_list_has_four_fields_a_known_category_a_count_and_no_twice() {
+        let ok = parse_list("# c\n\na.rs\tget\t2\tGET /x\nb.rs\tboot\t1\tcli\n").unwrap();
+        assert_eq!(ok.len(), 2);
+        assert_eq!(ok[0].category, "get");
+        assert_eq!(ok[0].n, 2);
+        assert!(parse_list("a.rs\tget\tx\n").is_err());
+        assert!(parse_list("a.rs\tget\t1\n").is_err());
+        assert!(parse_list("a.rs\tfast\t1\twhy\n").is_err());
+        assert!(parse_list("a.rs\tget\t1\t \n").is_err());
+        assert!(parse_list("a.rs\tget\t0\twhy\n").is_err());
+        assert!(parse_list("a.rs\tget\ttwo\twhy\n").is_err());
+        assert!(parse_list("a.rs\tget\t1\tx\na.rs\tact\t1\ty\n").is_err());
+    }
+
+    fn row(p: &str, c: &str, n: usize) -> Row {
         Row {
             path: p.into(),
             category: c.into(),
+            n,
         }
     }
 
@@ -363,8 +532,14 @@ mod tests {
     fn an_unlisted_spawn_a_stale_row_and_a_new_get_row_are_refused() {
         let spawning: BTreeMap<String, usize> =
             [("a.rs".to_string(), 1), ("b.rs".to_string(), 2)].into();
-        let list = vec![row("a.rs", "act"), row("b.rs", "get")];
+        let list = vec![row("a.rs", "act", 1), row("b.rs", "get", 2)];
         assert!(judge(&spawning, &list, None).is_empty());
+        // a.rs (act) builds one more: refused until the row is looked at again
+        let mut one_more = spawning.clone();
+        one_more.insert("a.rs".into(), 2);
+        let bad = judge(&one_more, &list, None);
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].starts_with("a.rs: builds 2"), "{bad:?}");
         // a new spawning file
         let mut more = spawning.clone();
         more.insert("c.rs".into(), 1);
@@ -377,9 +552,9 @@ mod tests {
         assert_eq!(bad.len(), 1);
         assert!(bad[0].starts_with("b.rs:"), "{bad:?}");
         // b.rs was get in the base: kept; a.rs turned get: refused
-        let base = vec![row("a.rs", "act"), row("b.rs", "get")];
+        let base = vec![row("a.rs", "act", 1), row("b.rs", "get", 2)];
         assert!(judge(&spawning, &list, Some(&base)).is_empty());
-        let now = vec![row("a.rs", "get"), row("b.rs", "get")];
+        let now = vec![row("a.rs", "get", 1), row("b.rs", "get", 2)];
         let bad = judge(&spawning, &now, Some(&base));
         assert_eq!(bad.len(), 1);
         assert!(bad[0].starts_with("a.rs:"), "{bad:?}");

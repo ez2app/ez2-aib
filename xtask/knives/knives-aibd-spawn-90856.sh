@@ -10,16 +10,30 @@ ns() { python3 -I scripts/knife.py xtask/src/aibd_spawn.rs "$1" "$2" --expect-fa
 # NS1 a spawn in a test module counts (every file with tests would need a row)
 ns '        if !is_cfg_test(&m.attrs) {' '        if !is_cfg_test(&[]) {' test_code_does_not_count_and_a_macro_body_does
 # NS2 a Command::new inside a macro body is not seen
-ns '        self.0 += tokens_spawn(m.tokens.clone());' '        self.0 += tokens_spawn(m.tokens.clone().into_iter().take(0).collect());' test_code_does_not_count_and_a_macro_body_does
+ns '        self.0.n += tokens_spawn(m.tokens.clone());' '        self.0.n += tokens_spawn(m.tokens.clone().into_iter().take(0).collect());' test_code_does_not_count_and_a_macro_body_does
 # NS3 a new spawning file without a row passes
 ns '        if !list.iter().any(|r| &r.path == path) {' '        if list.is_empty() && !list.iter().any(|r| &r.path == path) {' an_unlisted_spawn_a_stale_row_and_a_new_get_row_are_refused
 # NS4 a row for a file that no longer spawns stays
-ns '        if !spawning.contains_key(&r.path) {' '        if spawning.is_empty() && !spawning.contains_key(&r.path) {' an_unlisted_spawn_a_stale_row_and_a_new_get_row_are_refused
+ns '        match spawning.get(&r.path) {' '        match spawning.get(&r.path).or(Some(&r.n)) {' an_unlisted_spawn_a_stale_row_and_a_new_get_row_are_refused
 # NS5 a pull request lists its own new GET-path spawn as get
 ns '            if r.category == "get" && !was_get {' '            if r.category == "get" && !was_get && b.is_empty() {' an_unlisted_spawn_a_stale_row_and_a_new_get_row_are_refused
 # NS6 any word is a category
-ns '                if !path.is_empty() && CATEGORIES.contains(cat) && !why.trim().is_empty() =>' '                if !path.is_empty() && !cat.is_empty() && !why.trim().is_empty() =>' the_list_has_three_fields_a_known_category_and_no_twice
+ns '                    && CATEGORIES.contains(cat)' '                    && !cat.is_empty()' the_list_has_four_fields_a_known_category_a_count_and_no_twice
 # NS7 a file listed twice (two categories) is taken
-ns '                if out.iter().any(|r| r.path == *path) {' '                if out.is_empty() && out.iter().any(|r| r.path == *path) {' the_list_has_three_fields_a_known_category_and_no_twice
+ns '                if out.iter().any(|r| r.path == *path) {' '                if out.is_empty() && out.iter().any(|r| r.path == *path) {' the_list_has_four_fields_a_known_category_a_count_and_no_twice
 # NS8 test code under cfg(all(test, ...)) counts (11-28 seat_fetch.rs tests)
 ns '        syn::Meta::List(l) if l.path.is_ident("all") => l' '        syn::Meta::List(l) if l.path.is_ident("all_never") => l' test_code_does_not_count_and_a_macro_body_does
+# NS9 an act / bg row whose file builds one more Command::new passes (3e53b L1)
+ns '            Some(n) if *n != r.n => bad.push(format!(' '            Some(n) if *n != r.n && list.is_empty() => bad.push(format!(' an_unlisted_spawn_a_stale_row_and_a_new_get_row_are_refused
+# NS10 the count may be missing, zero or a word
+ns '                    && n.parse::<usize>().is_ok_and(|n| n > 0)' '                    && !n.is_empty()' the_list_has_four_fields_a_known_category_a_count_and_no_twice
+# NS11 use … Command as C hides the count (3e53b L2)
+ns '        if r.ident == "Command" {' '        if r.ident == "Command_never" {' a_name_that_hides_command_is_refused
+# NS12 type C = Command hides the count
+ns '            if ends_command(&t.ty) {' '            if ends_command(&t.ty) && t.ident == "never" {' a_name_that_hides_command_is_refused
+# NS13 <Command>::new hides the count
+ns '            if ends_command(&q.ty) {' '            if ends_command(&q.ty) && q.position > 9 {' a_name_that_hides_command_is_refused
+# NS14 a rename inside a macro body hides the count
+ns '                if after_as || in_angle {' '                if after_as && in_angle {' a_name_that_hides_command_is_refused
+# NS15 a cfg(test) use … as C outside a test module is refused (test code needs no row)
+ns '        if !is_cfg_test(&u.attrs) {' '        if !is_cfg_test(&[]) {' a_name_that_hides_command_is_refused
