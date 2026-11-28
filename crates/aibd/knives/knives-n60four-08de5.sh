@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# N4GK1–3, N4TD1–4, N4CX1–5, N4SW1–6, N4WY1–3, N4RC1–3, N4MS1–2, N4GE1–5, N4AP1–2, N4GD1–5 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
+# N4GK1–3, N4TD1–4, N4CX1–5, N4SW1–6, N4WY1–3, N4RC1–3, N4MS1–2, N4GE1–5, N4AP1–2, N4GD1–5, N4MN1–5 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
 # grok's installer links `grok` to is still grok (its checks run, one program a turn), a listed
 # brand whose real file is not known as that brand starts nothing; a turn's result with no time
 # of its own says the turn's, never 0, and one with its own keeps it; a codex seat's answer and
@@ -187,4 +187,26 @@ gw 'pub const PROVEN_1_0_70: bool = false;' \
 gw '            let in_own = real.starts_with(&own) && !real.starts_with(own.join("plugins"));' \
    '            let in_own = real.starts_with(&own) && (!real.starts_with(own.join("plugins")) || true); // knife' \
    what_the_switches_turned_off_is_left_out_only_when_every_condition_holds
-echo "KNIVES-OK n60four 38"
+mn() { python3 -I scripts/knife.py crates/aibd/src/model_seen.rs "$1" "$2" --expect-fail "model_seen::tests::$3" \
+  -- cargo test -p aibd --locked --lib "model_seen::tests::$3"; }
+# N4MN1 a name that is not a plain model name is kept as a model a seat said
+mn '        if !aib_seatopen::AIB2_BRANDS.contains(&brand) || !plain(id) {' \
+   '        if !aib_seatopen::AIB2_BRANDS.contains(&brand) || (!plain(id) && false) { // knife' \
+   what_seats_said_they_run_is_kept_by_brand_and_by_the_name_they_were_opened_as
+# N4MN2 a name keeps the first thing a seat opened as it said, whatever a later one says
+mn '            let known = b.opened_as.get(name).is_some_and(|s| s.id == id);' \
+   '            let known = b.opened_as.get(name).is_some_and(|s| s.id == id || true); // knife' \
+   what_seats_said_they_run_is_kept_by_brand_and_by_the_name_they_were_opened_as
+# N4MN3 the picker's row does not say what a seat opened as that name runs
+mn '                m["seen_id"] = json!(s.id);' \
+   '                m["seen_id"] = json!(""); // knife' \
+   what_seats_said_they_run_is_kept_by_brand_and_by_the_name_they_were_opened_as
+# N4MN4 every model ever said is kept
+mn '            while b.ids.len() > MAX_IDS {' \
+   '            while b.ids.len() > MAX_IDS * 2 { // knife' \
+   the_kept_models_are_capped_and_a_file_is_read_checked
+# N4MN5 a file holding other brands or odd names is read as it is
+mn '        .map(Seen::checked)' \
+   '        .map(|s| if s.brands.is_empty() { s.checked() } else { s }) // knife' \
+   the_kept_models_are_capped_and_a_file_is_read_checked
+echo "KNIVES-OK n60four 43"

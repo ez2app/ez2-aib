@@ -1,0 +1,429 @@
+//! The models seats on this computer said they run, kept across starts (Andy 11-29 05:52, the
+//! third time that night: 「其他的 ai模型數字還是沒出現」; ebab8 05:54). A seat is opened as
+//! `opus`; only the seat itself says it runs `claude-opus-5-5`. The page's model picker shows
+//! what was said: beside a name a seat was opened as, the model a seat opened so said last
+//! (`seen_id`); for a brand aibd has no list of (grok, copilot, agy), the models its seats said.
+//!
+//! - Nothing here is a table of aibd's: every id is what a seat's own program said
+//!   ([`crate::usage::model_of`]), and a name no seat was opened as has no `seen_id`.
+//! - Only plain model names are kept ([`crate::usage::model_shape`], 3e53b 11-29 05:00), at most
+//!   [`MAX_IDS`] a brand and [`MAX_OPENED`] names; shown, never judged. A seat's start is not
+//!   refused or changed by anything here.
+//! - Written when a seat says its model ([`said`], from the seat's output), never by a read:
+//!   `GET /api/v1/version` only reads the file ([`load`]). The file is aibd's own, in its data
+//!   folder ([`FILE`]), owner only; one that is not read is as none.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// The file in aibd's data folder.
+pub const FILE: &str = "models-seen.json";
+/// A file larger than this is not read.
+pub const MAX_FILE_BYTES: u64 = 64 * 1024;
+/// At most this many models are kept for a brand (the one said longest ago leaves).
+pub const MAX_IDS: usize = 16;
+/// At most this many names seats were opened as are kept for a brand.
+pub const MAX_OPENED: usize = 16;
+
+/// What a seat opened as a name said it runs, and when.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Said {
+    pub id: String,
+    pub at: String,
+}
+
+/// One brand's models.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Brand {
+    /// The name a seat was opened as → what it said it runs (the newest saying).
+    #[serde(default)]
+    pub opened_as: BTreeMap<String, Said>,
+    /// Every model a seat of the brand said it runs → when it was first said.
+    #[serde(default)]
+    pub ids: BTreeMap<String, String>,
+}
+
+/// The file's content.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seen {
+    #[serde(default)]
+    pub brands: BTreeMap<String, Brand>,
+}
+
+/// A name or id that may be kept: a plain model name.
+fn plain(s: &str) -> bool {
+    crate::usage::model_shape(s).is_some()
+}
+
+impl Seen {
+    /// A seat of `brand`, opened as `opened` (when it was given a model), said it runs `id` at
+    /// `at`. Whether anything changed. A brand aibd does not open, or an id (or name) that is
+    /// not a plain model name, changes nothing.
+    pub fn learn(&mut self, brand: &str, opened: Option<&str>, id: &str, at: &str) -> bool {
+        if !aib_seatopen::AIB2_BRANDS.contains(&brand) || !plain(id) {
+            return false;
+        }
+        let b = self.brands.entry(brand.to_owned()).or_default();
+        let mut changed = false;
+        if !b.ids.contains_key(id) {
+            b.ids.insert(id.to_owned(), at.to_owned());
+            changed = true;
+            while b.ids.len() > MAX_IDS {
+                let Some(oldest) = b
+                    .ids
+                    .iter()
+                    .min_by(|x, y| x.1.cmp(y.1).then(x.0.cmp(y.0)))
+                    .map(|(k, _)| k.clone())
+                else {
+                    break;
+                };
+                b.ids.remove(&oldest);
+            }
+        }
+        // a name that is the id itself says nothing more
+        if let Some(name) = opened.filter(|n| plain(n) && *n != id) {
+            let known = b.opened_as.get(name).is_some_and(|s| s.id == id);
+            let room = b.opened_as.contains_key(name) || b.opened_as.len() < MAX_OPENED;
+            if !known && room {
+                b.opened_as.insert(
+                    name.to_owned(),
+                    Said {
+                        id: id.to_owned(),
+                        at: at.to_owned(),
+                    },
+                );
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// What was read from a file, with everything that may not be kept left out (a file
+    /// edited by hand, or by anything else that can write it, shows nothing that is not a
+    /// plain model name of a brand aibd opens).
+    fn checked(self) -> Seen {
+        let mut out = Seen::default();
+        for (brand, b) in self.brands {
+            if !aib_seatopen::AIB2_BRANDS.contains(&brand.as_str()) {
+                continue;
+            }
+            let kept = Brand {
+                opened_as: b
+                    .opened_as
+                    .into_iter()
+                    .filter(|(n, s)| plain(n) && plain(&s.id))
+                    .take(MAX_OPENED)
+                    .collect(),
+                ids: b
+                    .ids
+                    .into_iter()
+                    .filter(|(i, _)| plain(i))
+                    .take(MAX_IDS)
+                    .collect(),
+            };
+            out.brands.insert(brand, kept);
+        }
+        out
+    }
+}
+
+/// The file at `path`, checked; nothing when it is not there, too large, a link, or not read.
+pub fn load(path: &Path) -> Seen {
+    let Ok(m) = std::fs::symlink_metadata(path) else {
+        return Seen::default();
+    };
+    if !m.is_file() || m.len() > MAX_FILE_BYTES {
+        return Seen::default();
+    }
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Seen>(&b).ok())
+        .map(Seen::checked)
+        .unwrap_or_default()
+}
+
+/// `seen` written to `path`: a new file beside it (owner only on POSIX), renamed over.
+pub fn save(path: &Path, seen: &Seen) -> std::io::Result<()> {
+    let text = serde_json::to_vec(seen).map_err(std::io::Error::other)?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("no file name"))?
+        .to_string_lossy()
+        .into_owned();
+    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+    let written = crate::turn_wire::open_new_private(&tmp).and_then(|mut f| {
+        use std::io::Write;
+        f.write_all(&text)?;
+        f.sync_all()
+    });
+    let renamed = written.and_then(|()| std::fs::rename(&tmp, path));
+    if renamed.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    renamed
+}
+
+/// Where [`said`] finds a seat's brand and what it was opened as, and the file it writes.
+static HOME: OnceLock<(Arc<aib_store::Store>, PathBuf)> = OnceLock::new();
+/// One writer at a time.
+static WRITING: Mutex<()> = Mutex::new(());
+
+/// aibd started: seats' sayings are kept in `data`'s [`FILE`] from now on.
+pub fn install(store: Arc<aib_store::Store>, data: &Path) {
+    let _ = HOME.set((store, data.join(FILE)));
+}
+
+/// The seat `seat_id` said it runs `model` (its output's own line): kept, with what the seat
+/// was opened as. Called from the seat's output reader when a session's model changes, so once
+/// a session; nothing happens before [`install`] or for a seat the store does not know.
+pub fn said(seat_id: &str, model: &str) {
+    let Some((store, path)) = HOME.get() else {
+        return;
+    };
+    let Ok(metas) = store.seat_metas() else {
+        return;
+    };
+    let Some(meta) = metas.iter().find(|m| m.seat_id == seat_id) else {
+        return;
+    };
+    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut seen = load(path);
+    let at = crate::sessions::now_rfc3339();
+    if seen.learn(&meta.provider, meta.model.as_deref(), model, &at) && save(path, &seen).is_err() {
+        tracing::warn!("model_seen: the models seats said are not written");
+    }
+}
+
+/// What is kept in `data`'s [`FILE`].
+pub fn kept(data: &Path) -> Seen {
+    load(&data.join(FILE))
+}
+
+/// The word `models_source` has for a brand whose list is the models its seats said.
+pub const SOURCE_SEEN: &str = "seen";
+
+/// Adds to every provider row of a version body what `seen` has for it: `seen_id` (and
+/// `seen_at`) on a model row whose id is a name a seat was opened as; and, for a brand whose
+/// list is only its default (`models_source: "default_only"`), a row for each model its seats
+/// said that is not listed yet (`source: "seen"`, the newest saying first), `models_source`
+/// then [`SOURCE_SEEN`].
+pub fn add_to(v: &mut Value, seen: &Seen) {
+    let Some(rows) = v["capabilities"]["providers"].as_array_mut() else {
+        return;
+    };
+    for r in rows.iter_mut() {
+        let Some(b) = r["id"].as_str().and_then(|brand| seen.brands.get(brand)) else {
+            continue;
+        };
+        let only_default = r["models_source"] == "default_only";
+        let Some(models) = r["models"].as_array_mut() else {
+            continue;
+        };
+        for m in models.iter_mut() {
+            let said = m["id"].as_str().and_then(|id| b.opened_as.get(id)).cloned();
+            if let Some(s) = said {
+                m["seen_id"] = json!(s.id);
+                m["seen_at"] = json!(s.at);
+            }
+        }
+        if !only_default {
+            continue;
+        }
+        let mut said: Vec<(&String, &String)> = b.ids.iter().collect();
+        said.sort_by(|x, y| y.1.cmp(x.1).then(x.0.cmp(y.0)));
+        let mut added = false;
+        for (id, at) in said {
+            if models.iter().any(|m| m["id"] == id.as_str()) {
+                continue;
+            }
+            models.push(json!({"id": id, "label": id, "source": SOURCE_SEEN, "seen_at": at}));
+            added = true;
+        }
+        if added {
+            r["models_source"] = json!(SOURCE_SEEN);
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// Andy 11-29 05:52: a name a seat was opened as shows what that seat said it runs, the
+    /// newest saying; a brand with no list shows the models its seats said; nothing is made up
+    /// for a name no seat was opened as, and nothing that is not a plain model name is kept.
+    #[test]
+    fn what_seats_said_they_run_is_kept_by_brand_and_by_the_name_they_were_opened_as() {
+        let mut s = Seen::default();
+        assert!(s.learn(
+            "claude",
+            Some("opus"),
+            "claude-opus-5",
+            "2026-11-28T10:00:00Z"
+        ));
+        assert!(s.learn(
+            "claude",
+            Some("opus"),
+            "claude-opus-5-5",
+            "2026-11-29T05:00:00Z"
+        ));
+        assert!(
+            !s.learn(
+                "claude",
+                Some("opus"),
+                "claude-opus-5-5",
+                "2026-11-29T06:00:00Z"
+            ),
+            "reason: same_saying_written_again"
+        );
+        assert!(s.learn("claude", None, "claude-haiku-5-5", "2026-11-29T05:01:00Z"));
+        assert!(s.learn("grok", None, "grok-4.7", "2026-11-29T05:02:00Z"));
+        assert!(s.learn("grok", Some("grok-4.6"), "grok-4.6", "2026-11-29T05:03:00Z"));
+        for (brand, opened, id) in [
+            ("gemini", None, "gemini-3"),
+            ("claude", None, "<script>"),
+            ("claude", None, ""),
+            ("claude", None, "a\u{202e}b"),
+        ] {
+            assert!(
+                !s.learn(brand, opened, id, "2026-11-29T05:04:00Z"),
+                "reason: kept {brand} {id:?}"
+            );
+        }
+        assert!(
+            s.learn(
+                "claude",
+                Some("<b>"),
+                "claude-sonnet-5-5",
+                "2026-11-29T05:05:00Z"
+            ),
+            "reason: id_of_an_odd_name_not_kept"
+        );
+        let c = &s.brands["claude"];
+        assert_eq!(
+            c.opened_as["opus"].id, "claude-opus-5-5",
+            "reason: older_saying_shown"
+        );
+        assert_eq!(
+            c.opened_as.len(),
+            1,
+            "reason: odd_name_kept {:?}",
+            c.opened_as
+        );
+        assert_eq!(c.ids.len(), 4);
+        assert!(
+            s.brands["grok"].opened_as.is_empty(),
+            "reason: a_name_that_is_the_id_kept"
+        );
+        assert!(!s.brands.contains_key("gemini"));
+
+        let mut body = json!({"capabilities": {"providers": [
+            {"id": "claude", "models_source": "alias", "models": [
+                {"id": "opus", "label": "opus", "source": "alias"},
+                {"id": "fable", "label": "fable", "source": "alias"}]},
+            {"id": "grok", "models_source": "default_only", "models": [
+                {"id": "grok-4.6", "label": "grok-4.6", "source": "default", "default": true}]},
+            {"id": "copilot", "models_source": "default_only", "models": []},
+            {"id": "codex", "models_source": "codex_cache", "models": [{"id": "gpt-6.1-sol"}]}]}});
+        s.learn("codex", None, "gpt-6.2-sol", "2026-11-29T05:06:00Z");
+        add_to(&mut body, &s);
+        let p = &body["capabilities"]["providers"];
+        assert_eq!(
+            p[0]["models"][0]["seen_id"], "claude-opus-5-5",
+            "reason: no_seen_id"
+        );
+        assert_eq!(p[0]["models"][0]["seen_at"], "2026-11-29T05:00:00Z");
+        assert!(
+            p[0]["models"][1].get("seen_id").is_none(),
+            "reason: seen_id_made_up"
+        );
+        assert_eq!(
+            p[0]["models"].as_array().unwrap().len(),
+            2,
+            "reason: listed_brand_grew"
+        );
+        assert_eq!(p[0]["models_source"], "alias");
+        // a brand with only its default: the models its seats said, the default row kept first
+        assert_eq!(p[1]["models_source"], SOURCE_SEEN);
+        assert_eq!(
+            p[1]["models"],
+            json!([
+                {"id": "grok-4.6", "label": "grok-4.6", "source": "default", "default": true},
+                {"id": "grok-4.7", "label": "grok-4.7", "source": "seen",
+                 "seen_at": "2026-11-29T05:02:00Z"}]),
+            "reason: said_models_not_listed"
+        );
+        // no seat of it said anything: as it was
+        assert_eq!(p[2]["models_source"], "default_only");
+        // a brand with a list of its own is not added to
+        assert_eq!(
+            p[3]["models"].as_array().unwrap().len(),
+            1,
+            "reason: own_list_grew"
+        );
+    }
+
+    /// At most [`MAX_IDS`] models a brand, the one said longest ago leaving; the file is read
+    /// back as written, and one that holds anything else is read without it.
+    #[test]
+    fn the_kept_models_are_capped_and_a_file_is_read_checked() {
+        let mut s = Seen::default();
+        for i in 0..MAX_IDS + 3 {
+            s.learn(
+                "copilot",
+                None,
+                &format!("m-{i:02}"),
+                &format!("2026-11-29T05:{i:02}:00Z"),
+            );
+        }
+        let ids = &s.brands["copilot"].ids;
+        assert_eq!(ids.len(), MAX_IDS, "reason: uncapped");
+        assert!(
+            !ids.contains_key("m-00") && !ids.contains_key("m-02"),
+            "reason: newest_left"
+        );
+        assert!(ids.contains_key("m-03") && ids.contains_key(&format!("m-{:02}", MAX_IDS + 2)));
+
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join(FILE);
+        assert_eq!(load(&path), Seen::default());
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path), s, "reason: not_read_back");
+        save(&path, &s).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "reason: file_not_private");
+        }
+        std::fs::write(
+            &path,
+            r#"{"brands":{"claude":{"opened_as":{"opus":{"id":"<img>","at":"x"},
+                "ok":{"id":"claude-opus-5-5","at":"x"}},"ids":{"a b":"x","<x>":"y"}},
+                "other":{"ids":{"m":"x"}}},"more":1}"#,
+        )
+        .unwrap();
+        let got = load(&path);
+        assert_eq!(got.brands.len(), 1, "reason: unknown_brand_read");
+        let c = &got.brands["claude"];
+        assert_eq!(
+            c.opened_as.keys().collect::<Vec<_>>(),
+            ["ok"],
+            "reason: odd_id_read"
+        );
+        assert_eq!(
+            c.ids.keys().collect::<Vec<_>>(),
+            ["a b"],
+            "reason: odd_model_read"
+        );
+        std::fs::write(&path, vec![b' '; (MAX_FILE_BYTES + 1) as usize]).unwrap();
+        assert_eq!(load(&path), Seen::default(), "reason: large_file_read");
+        std::fs::write(&path, "not json").unwrap();
+        assert_eq!(load(&path), Seen::default());
+    }
+}

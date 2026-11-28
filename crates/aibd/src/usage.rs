@@ -495,8 +495,18 @@ impl Board {
 
     /// One stdout line of a session.
     pub fn observe(&self, session: &str, raw: &[u8], at: &str) {
-        let mut g = self.lock();
-        apply(Self::row(&mut g, session), raw, at);
+        let said = {
+            let mut g = self.lock();
+            let row = Self::row(&mut g, session);
+            let before = row.model.clone();
+            apply(row, raw, at);
+            (row.model != before).then(|| (row.seat_id.clone(), row.model.clone()))
+        };
+        // a seat's session said its model, or another one: kept for the page's model picker
+        // (crate::model_seen), after the board is let go
+        if let Some((Some(seat), Some(model))) = said {
+            crate::model_seen::said(&seat, &model);
+        }
     }
 
     pub fn all(&self) -> Vec<Usage> {

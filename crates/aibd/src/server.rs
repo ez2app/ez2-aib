@@ -515,6 +515,9 @@ pub async fn run(
     crate::guide::at_start(state.clone());
     // guide.changed (§七 4): a change of a fact the guide reads is journalled
     crate::guide::install(state.store.clone());
+    // the models seats say they run are kept in aibd's data folder (the page's model picker)
+    let private = state.sessions.private_dir();
+    crate::model_seen::install(state.store.clone(), private.parent().unwrap_or(private));
     let app = api::router(state, guard_cfg);
     tracing::info!(%addr, "aibd listening");
     on_started(Started {

@@ -73,6 +73,7 @@ pub mod merge_notes;
 pub mod merge_plan;
 pub mod messages;
 pub mod model_list;
+pub mod model_seen;
 pub mod net_allow;
 pub mod nodes;
 pub mod now_gate;
