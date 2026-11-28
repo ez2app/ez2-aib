@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the tests make links and fake executables (cfg(unix))
-# CN1–CN15 (6770f 11-28; CN8 the Windows leaf O; CN9 copilot not counted on Windows; CN10 CN11 node's names dropped, 3e53b N6; CN12 CN13 native first and npm's entry tail, f163c r4 N3; CN14 CN15 the policy's writing checks now, 3e53b r7 L1; f163c NARROW-copilot-install-ways andywin + this Mac's codesign; 3e53b REVIEW-copilotnode r4 N1):
+# CN1–CN16 (6770f 11-28; CN16 the keychain asked in the seat HOME, ebab8 n=56; CN8 the Windows leaf O; CN9 copilot not counted on Windows; CN10 CN11 node's names dropped, 3e53b N6; CN12 CN13 native first and npm's entry tail, f163c r4 N3; CN14 CN15 the policy's writing checks now, 3e53b r7 L1; f163c NARROW-copilot-install-ways andywin + this Mac's codesign; 3e53b REVIEW-copilotnode r4 N1):
 # copilot by any of its maker's ways is a native file: npm's install runs its platform package's GitHub-signed native file
 # (Team ID VEKTX9H2N7), found from npm's entry in npm's global folder, its real path inside the entry's @github, checked as
 # any native's; refused, nothing else is taken; node never runs copilot. Each rule broken turns its test red. Run from the repo root.
@@ -87,3 +87,9 @@ python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
   '    let _back = Back(WRITING.with(|w| w.replace(false))); // knife' \
   --expect-fail session_policy_setup::tests::the_policy_s_looks_are_checked_now_and_only_inside \
   -- cargo test -p aibd --locked --lib session_policy_setup::tests::the_policy_s_looks_are_checked_now_and_only_inside
+# CN16 copilot's keychain asked in this aibd's own HOME (a preview's is its folder's: not logged in; ebab8 20:05 n=56)
+python3 -I scripts/knife.py crates/aibd/src/workspace.rs \
+  '    if let Some(h) = home {' \
+  '    if let Some(h) = home.filter(|_| false) { // knife' \
+  --expect-fail workspace::tests::a_brand_without_a_login_under_the_seat_home_is_not_logged_in \
+  -- cargo test -p aibd --locked --lib workspace::tests::a_brand_without_a_login_under_the_seat_home_is_not_logged_in
