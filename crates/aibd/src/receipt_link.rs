@@ -519,7 +519,7 @@ mod tests {
         let key = trusted(d.path()).join("reach_ed25519");
         assert!(
             args.lines()
-                .any(|a| a == format!("IdentityFile={}", key.display())),
+                .any(|a| a == format!("IdentityFile=\"{}\"", key.display())),
             "reason: other_key_not_used"
         );
         let known = std::fs::read_to_string(trusted(d.path()).join("reach_known_hosts")).unwrap();
@@ -564,7 +564,7 @@ mod tests {
             "reason: account_ssh_config_read"
         );
         let key = key_path(d.path());
-        assert!(args.contains(&format!("IdentityFile={}", key.display()).as_str()));
+        assert!(args.contains(&format!("IdentityFile=\"{}\"", key.display()).as_str()));
         assert!(args.contains(&"IdentityAgent=none"), "reason: agent_asked");
         assert!(args.contains(&"StrictHostKeyChecking=yes"));
         // the line is the last word, whole

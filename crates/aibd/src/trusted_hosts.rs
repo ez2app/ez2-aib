@@ -169,6 +169,29 @@ pub fn path_ok(p: &Path) -> bool {
             .any(|c| c.is_whitespace() || c.is_control() || "%$\"'#".contains(c))
 }
 
+/// A path ssh reads as one option value, written in double quotes ([`ssh_quoted`]): absolute,
+/// blanks allowed (a Mac's `~/Library/Application Support/…`, a Windows user name with a blank:
+/// 3e53b / ebab8 11-28, widening 5d33a's one-word rule for blanks only). Still refused, not
+/// escaped: a quote of either kind, a control character, `%` / `$` (ssh's expansions), `#`, a
+/// leading `~`, and a backslash that ssh's word splitting would read as an escape (`\\`, or
+/// one at the end, which would eat the closing quote).
+pub fn config_path_ok(p: &Path) -> bool {
+    let Some(s) = p.to_str() else {
+        return false;
+    };
+    p.is_absolute()
+        && !s.starts_with('~')
+        && !s.ends_with('\\')
+        && !s.contains("\\\\")
+        && !s.chars().any(|c| c.is_control() || "%$\"'#".contains(c))
+}
+
+/// `p` as one ssh option value (`-o K="…"` or a config line): in double quotes, which ssh's
+/// word splitting takes off. Only for a path [`config_path_ok`] passed.
+pub fn ssh_quoted(p: &Path) -> String {
+    format!("\"{}\"", p.display())
+}
+
 /// aibd's own key for a delegate: the one-use agent socket holding it and its public key file
 /// (which tells ssh the one key to offer).
 pub struct OwnKey<'a> {
@@ -191,17 +214,17 @@ pub fn ssh_args(
         paths.push(k.agent);
         paths.push(k.public);
     }
-    if !paths.iter().all(|p| path_ok(p)) {
+    if !paths.iter().all(|p| config_path_ok(p)) {
         return Err("path_not_one_word");
     }
-    let shown = |p: Option<&Path>| p.map_or_else(|| "none".to_owned(), |p| p.display().to_string());
+    let shown = |p: Option<&Path>| p.map_or_else(|| "none".to_owned(), ssh_quoted);
     let mut a: Vec<String> = vec!["-F".into(), "none".into()];
     let opts = [
         format!("HostName={}", h.hostname),
         format!("Port={}", h.port),
         format!("User={}", h.user),
         format!("HostKeyAlias={}", h.name),
-        format!("UserKnownHostsFile={}", known_hosts.display()),
+        format!("UserKnownHostsFile={}", ssh_quoted(known_hosts)),
         format!("GlobalKnownHostsFile={}", null_file()),
         "StrictHostKeyChecking=yes".into(),
         "UpdateHostKeys=no".into(),
@@ -236,7 +259,7 @@ pub fn ssh_args_file_key(
     private_key: &Path,
     connect_s: u32,
 ) -> Result<Vec<String>, &'static str> {
-    if !path_ok(private_key) {
+    if !config_path_ok(private_key) {
         return Err("path_not_one_word");
     }
     let mut a = ssh_args(h, known_hosts, None, connect_s)?;
@@ -244,7 +267,7 @@ pub fn ssh_args_file_key(
         .iter_mut()
         .find(|w| *w == "IdentityFile=none")
         .ok_or("no_identity_option")?;
-    *slot = format!("IdentityFile={}", private_key.display());
+    *slot = format!("IdentityFile={}", ssh_quoted(private_key));
     Ok(a)
 }
 
@@ -344,7 +367,7 @@ mod tests {
             "Port=22".into(),
             "User=receipts".into(),
             "HostKeyAlias=lin".into(),
-            format!("UserKnownHostsFile={}", known.display()),
+            format!("UserKnownHostsFile=\"{}\"", known.display()),
             "StrictHostKeyChecking=yes".to_owned(),
             "UpdateHostKeys=no".into(),
             "ProxyCommand=none".to_owned(),
@@ -354,8 +377,8 @@ mod tests {
             "PermitLocalCommand=no".into(),
             "BatchMode=yes".into(),
             "IdentitiesOnly=yes".into(),
-            format!("IdentityAgent={}", agent.display()),
-            format!("IdentityFile={}", public.display()),
+            format!("IdentityAgent=\"{}\"", agent.display()),
+            format!("IdentityFile=\"{}\"", public.display()),
             "ConnectTimeout=5".into(),
         ];
         for want in &wants {
@@ -383,9 +406,10 @@ mod tests {
             none.iter().any(|x| x == "IdentityFile=none"),
             "reason: default_keys_tried"
         );
-        // a path ssh would split or expand is refused (5d33a L1)
+        // a path ssh would expand or that would break the quotes is refused (5d33a L1); a blank
+        // is quoted, not refused (11-28)
         for bad in [
-            r("/Users/A B/known"),
+            r("/Users/A\"B/known"),
             r("/k/%h"),
             PathBuf::from("relative/known"),
             PathBuf::from("~/known"),
@@ -398,14 +422,16 @@ mod tests {
                 bad.display()
             );
         }
-        let spaced_pub = r("/Users/A B/aibd.pub");
+        let spaced_pub = r("/Users/A B/Library/Application Support/app.Ez2.AIB/aibd.pub");
         let spaced = OwnKey {
             agent: &agent,
             public: &spaced_pub,
         };
+        let a = ssh_args(&h, &known, Some(&spaced), 5).unwrap();
         assert!(
-            ssh_args(&h, &known, Some(&spaced), 5).is_err(),
-            "reason: key_path_taken"
+            a.iter()
+                .any(|x| *x == format!("IdentityFile=\"{}\"", spaced_pub.display())),
+            "reason: blank_path_not_quoted"
         );
         assert_eq!(known_hosts_text(&[h]), format!("lin {KEY}\n"));
     }
@@ -436,6 +462,73 @@ mod tests {
         }
     }
 
+    /// 3e53b / ebab8 11-28: a Mac's aibd folder is under `Application Support` and a Windows
+    /// user name may hold a blank; such a path is taken, quoted, and nothing else is.
+    #[test]
+    fn a_path_with_a_blank_is_quoted_and_a_quote_is_refused() {
+        let r = |s: &str| PathBuf::from(format!("{}{s}", if cfg!(windows) { "C:" } else { "" }));
+        let mac = r("/Users/First Last/Library/Application Support/app.Ez2.AIB/run/hk/kh-01");
+        assert!(config_path_ok(&mac), "reason: blank_refused");
+        assert_eq!(ssh_quoted(&mac), format!("\"{}\"", mac.display()));
+        if cfg!(windows) {
+            assert!(config_path_ok(Path::new(
+                r"C:\Users\First Last\AppData\Local\Ez2\AIB\run\hk\kh-01"
+            )));
+        }
+        for bad in [
+            r("/a\"b"),
+            r("/a'b"),
+            r("/a%h"),
+            r("/a$HOME"),
+            r("/a#b"),
+            r("/a\nb"),
+            r("/a\\"),
+            r("/a\\\\b"),
+            PathBuf::from("~/k"),
+            PathBuf::from("rel/k"),
+        ] {
+            assert!(!config_path_ok(&bad), "reason: taken {bad:?}");
+        }
+    }
+
+    /// ssh itself reads the quoted values back as one path each (`ssh -G`, nothing connects):
+    /// unquoted, a key path with a blank is "extra arguments" to ssh.
+    #[cfg(unix)]
+    #[test]
+    fn ssh_reads_a_quoted_path_with_a_blank_as_one_path() {
+        let d = tempfile::tempdir().unwrap();
+        let base = d
+            .path()
+            .join("Library")
+            .join("Application Support")
+            .join("app.Ez2.AIB");
+        let (kh, key) = (base.join("known hosts"), base.join("delegate key"));
+        let l = parse(&list(vec![host("lin")])).unwrap();
+        let a = ssh_args_file_key(&l[0], &kh, &key, 20).unwrap();
+        let o = std::process::Command::new("/usr/bin/ssh")
+            .arg("-G")
+            .args(&a)
+            .env_clear()
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&o.stdout);
+        assert!(
+            o.status.success(),
+            "reason: ssh_refused {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert!(
+            out.lines()
+                .any(|l| l == format!("identityfile {}", key.display())),
+            "reason: key_path_split {out}"
+        );
+        assert!(
+            out.lines()
+                .any(|l| l == format!("userknownhostsfile {}", kh.display())),
+            "reason: known_hosts_path_split {out}"
+        );
+    }
+
     #[test]
     fn the_file_key_is_the_one_key_offered_and_no_agent_is_asked() {
         let l = parse(&list(vec![host("lin")])).unwrap();
@@ -448,7 +541,7 @@ mod tests {
         let a = ssh_args_file_key(&l[0], &kh, &key, 20).unwrap();
         let has = |o: &str| a.windows(2).any(|w| w[0] == "-o" && w[1] == o);
         assert!(
-            has(&format!("IdentityFile={}", key.display())),
+            has(&format!("IdentityFile=\"{}\"", key.display())),
             "reason: key_not_offered"
         );
         assert!(has("IdentityAgent=none"), "reason: agent_asked");
@@ -457,11 +550,11 @@ mod tests {
         assert!(!a.iter().any(|w| w == "IdentityFile=none"));
         assert_eq!(&a[..2], ["-F", "none"]);
         assert_eq!(a.last().map(String::as_str), Some("lin"));
-        // a key path that needs quoting is refused, not escaped
+        // a key path that would break the quotes is refused, not escaped
         let bad = PathBuf::from(if cfg!(windows) {
-            "C:\\d x\\k"
+            "C:\\d\"x\\k"
         } else {
-            "/d x/k"
+            "/d\"x/k"
         });
         assert_eq!(
             ssh_args_file_key(&l[0], &kh, &bad, 20),

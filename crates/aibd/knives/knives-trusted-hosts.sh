@@ -19,8 +19,8 @@ th '        format!("IdentityAgent={}", shown(key.map(|k| k.agent))),' '        
 # TH11 ~/.ssh/id_* are tried beside aibd's key (5d33a PREREAD-trustedhosts M1)
 th '        format!("IdentityFile={}", shown(key.map(|k| k.public))),' '        "AddKeysToAgent=no".into(), // knife' \
    every_ssh_reads_only_the_list_and_trusts_only_its_keys
-# TH12 a path with a blank or % is passed to ssh (5d33a PREREAD-trustedhosts L1)
-th '    if !paths.iter().all(|p| path_ok(p)) {' '    if paths.is_empty() { // knife' \
+# TH12 a path with a quote or % is passed to ssh (5d33a PREREAD-trustedhosts L1; blanks quoted since 11-28)
+th '    if !paths.iter().all(|p| config_path_ok(p)) {' '    if paths.is_empty() { // knife' \
    every_ssh_reads_only_the_list_and_trusts_only_its_keys
 # TH5 a host name that is an ssh option is taken
 th "        && s.as_bytes()[0] != b'-'" '        && true // knife' \

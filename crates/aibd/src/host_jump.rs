@@ -17,7 +17,7 @@
 //! What is written is checked shape by shape (no blank, quote, `%`, `~` or control character
 //! in a value ssh would read), not quoted.
 use crate::host_ssh::{Os, Target};
-use crate::trusted_hosts::{path_ok, user_ok};
+use crate::trusted_hosts::{config_path_ok, ssh_quoted, user_ok};
 use std::path::{Path, PathBuf};
 
 /// The jump's alias in the file.
@@ -79,7 +79,7 @@ fn block(
     if !user_ok(t.user) {
         return Err("user");
     }
-    if !path_ok(t.key) {
+    if !config_path_ok(t.key) {
         return Err("key_path");
     }
     let null = if os == Os::Windows {
@@ -91,11 +91,11 @@ fn block(
         format!("HostName {}", t.ip),
         format!("Port {}", t.port),
         format!("User {}", t.user),
-        format!("IdentityFile {}", t.key.display()),
+        format!("IdentityFile {}", ssh_quoted(t.key)),
         "IdentitiesOnly yes".into(),
         "IdentityAgent none".into(),
         format!("HostKeyAlias {a}"),
-        format!("UserKnownHostsFile {}", known_hosts.display()),
+        format!("UserKnownHostsFile {}", ssh_quoted(known_hosts)),
         format!("GlobalKnownHostsFile {null}"),
         "StrictHostKeyChecking yes".into(),
         "UpdateHostKeys no".into(),
@@ -137,7 +137,7 @@ pub fn config_text(
     target: &Target<'_>,
     known_hosts: &Path,
 ) -> Result<String, &'static str> {
-    if !path_ok(known_hosts) {
+    if !config_path_ok(known_hosts) {
         return Err("known_hosts_path");
     }
     Ok(match hop {
@@ -152,7 +152,7 @@ pub fn config_text(
 
 /// The arguments after the program: this run's file and nothing else of ssh's configuration.
 pub fn argv(config: &Path, command: &str) -> Result<Vec<String>, &'static str> {
-    if !path_ok(config) {
+    if !config_path_ok(config) {
         return Err("config_path");
     }
     if command.is_empty() || command.len() > crate::host_ssh::MAX_COMMAND || command.contains('\0')
@@ -300,8 +300,16 @@ mod tests {
     /// (the jump's too), and the container's block jumps through the jump only.
     #[test]
     fn both_blocks_pin_what_a_direct_connection_pins() {
-        let key = Path::new("/d/trusted/partner_test_ed25519");
-        let kh = Path::new("/d/run/hk/kh-01");
+        // Path::is_absolute is this platform's rule: on Windows the same places get a drive
+        // (andywin 030a5ffbf1: "/d/…" is relative there); the folder holds a blank like a
+        // Mac's Application Support
+        let r = |s: &str| PathBuf::from(format!("{}{s}", if cfg!(windows) { "C:" } else { "" }));
+        let (key, kh) = (
+            r("/Users/First Last/Application Support/AIB/trusted/partner_test_ed25519"),
+            r("/Users/First Last/Application Support/AIB/run/hk/kh-01"),
+        );
+        let (key, kh) = (key.as_path(), kh.as_path());
+        assert!(text_has_quoted(key, kh), "reason: blank_path_not_quoted");
         let hop = t("h_hop", "192.0.2.1", "aibhop", key);
         let box1 = t("h_box", "10.0.3.7", "partner", key);
         let text = config_text(Os::Mac, Some(&hop), &box1, kh).unwrap();
@@ -346,8 +354,9 @@ mod tests {
         );
         assert!(a.contains("    HostKeyAlias h-hop\n") && b.contains("    HostKeyAlias h-box\n"));
         assert!(a.contains("    User aibhop\n") && b.contains("    User partner\n"));
-        // a value ssh would expand or split is refused, not quoted
-        for bad in [Path::new("/d/a b"), Path::new("~/k"), Path::new("/d/%h")] {
+        // a value ssh would expand, or that would break the quotes, is refused
+        let (q, p) = (r("/d/a\"b"), r("/d/%h"));
+        for bad in [q.as_path(), Path::new("~/k"), p.as_path()] {
             assert!(
                 config_text(
                     Os::Mac,
@@ -369,11 +378,12 @@ mod tests {
             .is_err(),
             "reason: alias_written"
         );
+        let cf = r("/Users/First Last/Application Support/AIB/run/hk/cf-01");
         assert_eq!(
-            argv(Path::new("/d/run/hk/cf-01"), "uptime").unwrap(),
+            argv(&cf, "uptime").unwrap(),
             [
                 "-F",
-                "/d/run/hk/cf-01",
+                cf.to_str().unwrap(),
                 "-T",
                 "-e",
                 "none",
@@ -382,7 +392,15 @@ mod tests {
                 "uptime"
             ]
         );
-        assert!(argv(Path::new("/d/run/hk/cf-01"), "").is_err());
+        assert!(argv(&cf, "").is_err());
+    }
+
+    /// Both path lines of a block are written in double quotes.
+    fn text_has_quoted(key: &Path, kh: &Path) -> bool {
+        let box1 = t("h_box", "10.0.3.7", "partner", key);
+        let text = config_text(Os::Mac, None, &box1, kh).unwrap();
+        text.contains(&format!("    IdentityFile \"{}\"\n", key.display()))
+            && text.contains(&format!("    UserKnownHostsFile \"{}\"\n", kh.display()))
     }
 
     /// 3e53b REVIEW-hostexec L3: aibd clears a stopped run's files at start-up, before it
@@ -405,8 +423,10 @@ mod tests {
     fn a_run_writes_private_files_ssh_reads_alone_and_removes_them() {
         use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
-        let dir = run_dir(d.path()).unwrap();
-        let key = d.path().join("partner_test_ed25519");
+        // Andy's Mac: the aibd folder is under "Application Support" (3e53b / ebab8 11-28)
+        let data = d.path().join("Application Support").join("app.Ez2.AIB");
+        let dir = run_dir(&data).unwrap();
+        let key = data.join("partner test_ed25519");
         let hop = t("h_hop", "192.0.2.1", "aibhop", &key);
         let box1 = t("h_box", "10.0.3.7", "partner", &key);
         let files = write_run(&dir, Os::Mac, Some((&hop, KEY)), (&box1, KEY)).unwrap();
@@ -445,6 +465,9 @@ mod tests {
                     "identitiesonly yes\n".to_owned(),
                     "batchmode yes\n".to_owned(),
                     "clearallforwardings yes\n".to_owned(),
+                    // one path each, blank and all (unquoted, ssh refuses the key line)
+                    format!("identityfile {}\n", key.display()).to_lowercase(),
+                    format!("userknownhostsfile {}\n", files.known_hosts.display()).to_lowercase(),
                 ] {
                     assert!(
                         out.contains(&want),

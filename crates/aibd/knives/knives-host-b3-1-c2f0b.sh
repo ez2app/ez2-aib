@@ -125,7 +125,7 @@ hj '        o.mode(0o600);' '        o.mode(0o644);' \
 hj '        let _ = std::fs::remove_file(&self.config);' '        let _ = &self.config;' \
   a_run_writes_private_files_ssh_reads_alone_and_removes_them
 # HB33 the run file's known hosts is not the one-run file (bites both_blocks_pin_what_a_direct_connection_pins)
-hj '        format!("UserKnownHostsFile {}", known_hosts.display()),' '        "UserKnownHostsFile ~/.ssh/known_hosts".to_owned(),' \
+hj '        format!("UserKnownHostsFile {}", ssh_quoted(known_hosts)),' '        "UserKnownHostsFile ~/.ssh/known_hosts".to_owned(),' \
   both_blocks_pin_what_a_direct_connection_pins
 # HB34 a non-container kind gets the partner key (bites hm19_test_host_uses_dedicated_partner_key)
 mt '    handoff_target(kind).then(|| partner_key_path(data))' '    (handoff_target(kind) || !kind.is_empty()).then(|| partner_key_path(data))' \
@@ -199,3 +199,31 @@ hx '            stopped: Some(RUNNING_WORD.to_owned()),' '            stopped: N
 python3 -I scripts/knife.py crates/aibd/src/server.rs \
   '    match crate::host_jump::clear_stale(&crate::host_jump::run_files_dir(&dirs.data_dir())) {' '    match 0usize {' \
   --expect-fail "host_jump::tests::aibd_clears_left_run_files_at_start_up" -- cargo test -p aibd --locked --lib "host_jump::tests::aibd_clears_left_run_files_at_start_up"
+# ---- paths with a blank (3e53b / ebab8 11-28: a Mac's aibd folder is under Application Support) ----
+th() { python3 -I scripts/knife.py crates/aibd/src/trusted_hosts.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "trusted_hosts::tests::$3"; }
+hs() { python3 -I scripts/knife.py crates/aibd/src/host_ssh.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "host_ssh::tests::$3"; }
+ta() { python3 -I scripts/knife.py crates/aibd/src/test_host_add.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "test_host_add::tests::$3"; }
+# HQ1 a path is handed to ssh without quotes (bites ssh_reads_a_quoted_path_with_a_blank_as_one_path)
+th '    format!("\"{}\"", p.display())' '    p.display().to_string()' \
+  ssh_reads_a_quoted_path_with_a_blank_as_one_path
+# HQ2 a double quote in a path is taken, breaking out of the quotes (bites a_path_with_a_blank_is_quoted_and_a_quote_is_refused)
+th "        && !s.chars().any(|c| c.is_control() || \"%\$\\\"'#\".contains(c))" "        && !s.chars().any(|c| c.is_control() || \"%\$'#\".contains(c))" \
+  a_path_with_a_blank_is_quoted_and_a_quote_is_refused
+# HQ3 a trailing backslash (which eats the closing quote) is taken (bites a_path_with_a_blank_is_quoted_and_a_quote_is_refused)
+th "        && !s.ends_with('\\\\')" "        && !s.is_empty()" \
+  a_path_with_a_blank_is_quoted_and_a_quote_is_refused
+# HQ4 the jump file's key line is unquoted (bites a_run_writes_private_files_ssh_reads_alone_and_removes_them)
+hj '        format!("IdentityFile {}", ssh_quoted(t.key)),' '        format!("IdentityFile {}", t.key.display()),' \
+  a_run_writes_private_files_ssh_reads_alone_and_removes_them
+# HQ5 host_ssh's known-hosts option is unquoted (bites the_ssh_command_is_pinned_and_goes_to_the_checked_address)
+hs '            crate::trusted_hosts::ssh_quoted(known_hosts)' '            known_hosts.display()' \
+  the_ssh_command_is_pinned_and_goes_to_the_checked_address
+# HQ6 the owner login's key option is unquoted (bites the_login_takes_no_config_and_spells_every_value_out)
+ta '        format!("IdentityFile={}", trusted_hosts::ssh_quoted(identity)),' '        format!("IdentityFile={}", m.identity_file),' \
+  the_login_takes_no_config_and_spells_every_value_out
+# HQ7 ssh_args' known-hosts option is unquoted (bites every_ssh_reads_only_the_list_and_trusts_only_its_keys)
+th '        format!("UserKnownHostsFile={}", ssh_quoted(known_hosts)),' '        format!("UserKnownHostsFile={}", known_hosts.display()),' \
+  every_ssh_reads_only_the_list_and_trusts_only_its_keys
