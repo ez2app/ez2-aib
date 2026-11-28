@@ -57,6 +57,8 @@ pub fn run_env(work: &Path) -> Vec<(&'static str, std::ffi::OsString)> {
     let mut e: Vec<(&'static str, std::ffi::OsString)> = vec![
         ("HOME", home.clone().into()),
         ("USERPROFILE", home.clone().into()),
+        // codex's login is read at CODEX_HOME before HOME/.codex (ebab8 / 08de5 22:20)
+        ("CODEX_HOME", home.join(".codex").into()),
         ("EZ2_AIB_STATE_ROOT", aib.clone().into()),
         ("EZ2_AIB_HOME", aib.into()),
         ("TMPDIR", tmp.clone().into()),
@@ -406,5 +408,39 @@ pub fn home_check(work: &Path) -> Result<(), String> {
     let real =
         std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
     println!("AIB home {}", aib_home(work).display());
-    crate::host::home_is_apart(&run_home(work), real.as_deref())
+    crate::host::home_is_apart(&run_home(work), real.as_deref())?;
+    homes_in(work, &run_env(work))
+}
+
+/// The names in aibd's environment that say where a home is.
+pub const HOME_NAMES: &[&str] = &[
+    "HOME",
+    "USERPROFILE",
+    "CODEX_HOME",
+    "EZ2_AIB_STATE_ROOT",
+    "EZ2_AIB_HOME",
+    "LOCALAPPDATA",
+    "APPDATA",
+];
+
+/// Every home `env` names is inside `work` (ebab8 22:20: HOME / USERPROFILE / CODEX_HOME all in
+/// the work folder, or the run stops); prints which were checked.
+pub fn homes_in(work: &Path, env: &[(&'static str, std::ffi::OsString)]) -> Result<(), String> {
+    let mut seen = Vec::new();
+    for (k, v) in env.iter().filter(|(k, _)| HOME_NAMES.contains(k)) {
+        if !Path::new(v).starts_with(work) {
+            return Err(format!(
+                "{k} is not in the work folder: {}",
+                Path::new(v).display()
+            ));
+        }
+        seen.push(*k);
+    }
+    for must in ["HOME", "USERPROFILE", "CODEX_HOME"] {
+        if !seen.contains(&must) {
+            return Err(format!("{must} is not set for aibd"));
+        }
+    }
+    println!("HOMES IN WORK FOLDER {}", seen.join(" "));
+    Ok(())
 }

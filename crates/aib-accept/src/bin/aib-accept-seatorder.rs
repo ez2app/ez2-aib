@@ -26,7 +26,7 @@
 //! Exit: 0 every check passed; 1 a check failed; 2 usage or a broken environment.
 
 use aib_accept::daemon::{self, aib_home, work_root, Aibd};
-use aib_accept::{Answer, Receipt};
+use aib_accept::{aiwatch, Answer, Receipt};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -421,13 +421,33 @@ fn main() -> ExitCode {
         args.aibd.display()
     );
     let mut r = Receipt::default();
-    let code = match run(&args, &work, &mut r) {
+    // ebab8 22:20: no real claude / codex is reached (the seats' login is a fake shape)
+    let watch = match aiwatch::Watch::start() {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("process list: {e}");
+            println!("ACCEPT_FAIL environment");
+            return ExitCode::from(2);
+        }
+    };
+    let ran = run(&args, &work, &mut r);
+    let (line, none) = watch.finish().line();
+    println!("{line}");
+    let code = match ran {
         Err(e) => {
             r.fail("environment", e);
             2
         }
-        Ok(()) if r.failed > 0 => 1,
-        Ok(()) => 0,
+        Ok(()) => {
+            if !none {
+                r.fail("no AI program started", &line);
+            }
+            if r.failed > 0 {
+                1
+            } else {
+                0
+            }
+        }
     };
     println!("{}", r.last_line());
     if args.keep || code != 0 {

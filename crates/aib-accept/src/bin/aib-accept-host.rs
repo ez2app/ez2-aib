@@ -614,6 +614,7 @@ mod tests {
         for k in [
             "HOME",
             "USERPROFILE",
+            "CODEX_HOME",
             "EZ2_AIB_STATE_ROOT",
             "EZ2_AIB_HOME",
             "TMPDIR",
@@ -646,5 +647,26 @@ mod tests {
             "/Users/someone"
         });
         assert!(host::home_is_apart(&run_home(&work_root().join("x")), Some(&real)).is_ok());
+        daemon::homes_in(&work, &env).unwrap();
+        let mut moved = env.clone();
+        for (k, v) in moved.iter_mut() {
+            if *k == "CODEX_HOME" {
+                *v = real.join(".codex").into();
+            }
+        }
+        assert!(
+            daemon::homes_in(&work, &moved)
+                .unwrap_err()
+                .contains("CODEX_HOME"),
+            "reason: codex_home_outside_passed"
+        );
+        let short: Vec<_> = env
+            .into_iter()
+            .filter(|(k, _)| *k != "USERPROFILE")
+            .collect();
+        assert!(
+            daemon::homes_in(&work, &short).is_err(),
+            "reason: missing_home_passed"
+        );
     }
 }
