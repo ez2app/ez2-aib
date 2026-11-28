@@ -1765,17 +1765,6 @@ struct PageOpen {
     hosts: Vec<String>,
 }
 
-/// A seat's own account order is for the seats on this computer's own accounts: a host seat
-/// (B3, `mode: "host"`) takes its family's order in this first version (n=60 merge, ebab8
-/// 11-29 00:12; c2f0b told), refused before anything is made.
-fn account_order_mode_ok(mode: &str) -> Result<(), &'static str> {
-    if mode == "host" {
-        Err("account_order_host")
-    } else {
-        Ok(())
-    }
-}
-
 /// `POST /api/v1/act {type: "seat_open", provider, mode, persona_uid, model?, idem_key}` from a
 /// confirmed built-in page. The caller ([`crate::seat_input`]) already refused a user folder
 /// page and a dgrs seat without this machine's switch (B1); here the open takes the same
@@ -1812,13 +1801,6 @@ pub async fn page_open(
     // a seat's own account order (IFACE-seat-account-order §3): checked before anything is
     // made, with the same fixed reasons as seat_acct_order
     if let Some(ids) = req.account_order.as_deref() {
-        if let Err(reason) = account_order_mode_ok(&req.mode) {
-            return Refusal(
-                reason,
-                "account_order: a host seat takes its family's order (first version: work, safe and dgrs seats); no seat was made",
-            )
-            .into_response();
-        }
         let book = crate::plugins_page::home_now()
             .map(|h| crate::account_relay::read_book(&h))
             .unwrap_or_default();
@@ -3817,22 +3799,23 @@ mod tests {
 
     /// B3 slice 3: the token path never opens a host seat, a page opens one only with hosts,
     /// and no other mode carries hosts.
-    /// n=60 merge (ebab8 11-29 00:12): a host seat gives no account order of its own (first
-    /// version); a work, safe or dgrs seat does.
+    /// n=60 merge (ebab8 11-29 00:15, c2f0b 00:13): a host seat is a claude seat with other
+    /// tools, on the same accounts: its account order is taken and its account written like any
+    /// seat's (1); a book not written archives it before it starts (2); a host list not kept
+    /// archives it under its own reason first (3). The open's order: hosts kept, account
+    /// written, started.
     #[test]
-    fn a_host_seat_takes_its_familys_account_order() {
-        assert_eq!(account_order_mode_ok("host"), Err("account_order_host"));
-        for m in ["work", "safe", "dgrs"] {
-            assert_eq!(account_order_mode_ok(m), Ok(()), "reason: refused_{m}");
-        }
-    }
-
-    /// n=60 merge: a host seat's open goes through the same account step as any other: its
-    /// hosts are kept first, then the account written, and a book not written archives it
-    /// before it starts (no host seat runs on an account no one chose).
-    #[test]
-    fn a_host_seat_does_not_start_when_its_account_is_not_written() {
+    fn a_host_seat_takes_its_account_order_and_does_not_start_unwritten() {
         let src = include_str!("seats.rs");
+        // (1) the page's order is checked with no word of the mode, and given to the account
+        // step for every seat
+        let page = &src[src.find("pub async fn page_open(").unwrap()..];
+        let page = &page[..page.find("\n}\n").unwrap()];
+        let check = &page[page
+            .find("if let Some(ids) = req.account_order")
+            .expect("check")..];
+        let check = &check[..check.find("seat_order_check(").expect("checked")];
+        assert!(!check.contains("host"), "reason: host_order_refused");
         let open = &src[src.find("async fn open_checked_inner(").unwrap()..];
         let open = &open[..open.find("\n}\n").unwrap()];
         let hosts = open.find("db.seat_hosts_set(").expect("hosts kept");
@@ -3841,18 +3824,28 @@ mod tests {
             .expect("account step");
         let start = open.find("start_session(").expect("start");
         assert!(hosts < assign && assign < start, "reason: order");
-        let arm = &open[assign..start];
+        let step = &open[assign..start];
         assert!(
-            arm.contains("AssignError::Unwritten")
-                && arm.contains("archive_unstarted(")
-                && arm.contains("return internal();"),
+            step.contains("req.account_order.as_deref()"),
+            "reason: order_not_given"
+        );
+        // (2) not written: archived before it starts, for a host seat as for any
+        assert!(
+            step.contains("AssignError::Unwritten")
+                && step.contains("archive_unstarted(")
+                && step.contains("return internal();"),
             "reason: unwritten_starts"
         );
-        // the account step is not inside a branch a host seat skips
-        let before = &open[hosts..assign];
         assert!(
-            !before.contains(concat!("if req.mode != ", "\"host\"")),
+            !open[hosts..assign].contains(concat!("req.mode != ", "\"host\"")),
             "reason: host_skips_account"
+        );
+        // (3) the host list not kept: its own reason and who, before the account step
+        let kept = &open[hosts..assign];
+        assert!(
+            kept.contains(concat!("format!(\"hosts_fail_", "{sid}\")"))
+                && kept.contains(concat!("\"aibd:seat_hosts", "_failed\"")),
+            "reason: hosts_fail_reason_changed"
         );
     }
 
