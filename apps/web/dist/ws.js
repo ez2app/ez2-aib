@@ -2151,10 +2151,10 @@
       let v = '量測中';
       if (Ld && typeof Ld === 'object') {
         const c = num(Ld.cores), b = num(Ld.busy_cores), t = Array.isArray(Ld.top) ? Ld.top.find((x) => x && typeof x.name === 'string' && x.name) : null;
-        v = c != null && b != null ? `${Math.round(c)} 核在忙 ${Math.min(Math.round(b), Math.round(c))} 核` : '讀不到';
+        v = c != null && b != null ? `${Math.round(c)} 核中 ${Math.min(Math.round(b), Math.round(c))} 核在忙` : '讀不到';
         if (t) v += ` · 最吃 ${String(t.name).slice(0, 40)}${num(t.pct) != null ? ' ' + Math.round(t.pct) + '%' : ''}`;
       }
-      h += `<div class="hrow"><span class="hd"></span><span class="hn">CPU 負載</span><span class="hv">${esc(v)}</span></div>`;
+      h += `<div class="hrow" title="百分比是占整台 CPU 的比例"><span class="hd"></span><span class="hn">CPU 負載</span><span class="hv">${esc(v)}</span></div>`;
     }
     if (H && H.memory && H.memory.total_bytes) h += `<div class="hrow"><span class="hd"></span><span class="hn">記憶體</span>${canPerf ? '<button type="button" class="k sm2 optb" data-optopen="perf:mem">優化</button>' : ''}<span class="hv">可用 ${gb(H.memory.available_bytes)} / ${gb(H.memory.total_bytes)} GB</span></div>`;
     if (H && H.disk && H.disk.total_bytes) h += `<div class="hrow"><span class="hd"></span><span class="hn">磁碟</span>${canClean ? '<button type="button" class="k sm2 optb" data-optopen="clean:disk">優化</button>' : ''}<span class="hv">可用 ${gb(H.disk.available_bytes)} / ${gb(H.disk.total_bytes)} GB</span></div>`;
