@@ -1209,6 +1209,23 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         ok(/<span class="trm bad">收據不見了<\/span>/.test(r.X.guideHtml()), 'reason: site_first_reg_error_shown');
         r.fingerAct = async () => { throw Object.assign(new Error('x'), { code: 'finger_cancel' }); }; await r.X.sfReg(); ok(!r.S.gsfReg.err, 'reason: site_first_reg_cancel_quiet');
         r.S.gsfReg = null; r.acts = ['guide_done']; delete r.guideLoad; }
+      // 6770f 284d8ea527:頁面測試讀 aibd 同一份夾具 crates/aibd/src/site_first.fixtures.json(7 個指引情境);夾具跟 6770f B4 頭一起進,這棵樹還沒有時跳過(合進來後就會跑)
+      { const fx = path.join(__dirname, '../../../crates/aibd/src/site_first.fixtures.json');
+        if (fs.existsSync(fx)) { const D = JSON.parse(fs.readFileSync(fx, 'utf8')); r.acts = ['guide_done', 'site_first_register'];
+          const seen = [];
+          for (const C of D.guide) { seen.push(C.case);
+            const hh = Object.assign({ id: 'host_handoff' }, C.host_handoff), sf = Object.assign({ id: 'site_first' }, C.site_first);
+            r.S.version = { dev: false, os: C.host_mode ? 'windows' : 'macos', capabilities: C.host_mode ? { host_mode: C.host_mode } : {} };
+            r.S.guide = gH(hh, sf, { site_code: C.site_code || null, site_url: sf.why === 'ok' ? D.site_url : null }); const hx = r.X.guideHtml(), W = r.X.GUIDE_W['zh-TW'].whyStep, UN = r.X.GUIDE_W['zh-TW'].unsure, wt = (x, M) => 'title="' + (x.done === null ? UN : M[x.why]) + '"';
+            ok(sf.why === 'ok' || hx.includes(wt(sf, W.site_first)), 'reason: fx_site_first_words ' + C.case);
+            ok(hh.why === 'ok' || hx.includes(wt(hh, W.host_handoff)), 'reason: fx_host_handoff_words ' + C.case);
+            ok(/data-gsfcopy/.test(hx) === (sf.why === 'no_receipt'), 'reason: fx_howto_only_no_receipt ' + C.case);
+            ok(/data-gsfreg="1"[^>]*>[^<]*<\/button><span class="stn">s0007</.test(hx) === (sf.why === 'not_registered'), 'reason: fx_register_only_not_registered ' + C.case);
+            ok(hx.includes('href="' + D.site_url + '"') === (sf.why === 'ok'), 'reason: fx_site_url_only_ok ' + C.case);
+            ok(/data-ggo="open_host_seat"/.test(hx) === (hh.next_act === 'open_host_seat'), 'reason: fx_open_host_seat ' + C.case); }
+          ok(['no_server', 'no_receipt', 'not_registered', 'registered', 'windows', 'seat', 'unreadable'].every((k) => seen.includes(k)), 'reason: fx_cases_all ' + seen.join(','));
+          r.acts = ['guide_done']; r.S.version = { dev: false }; } }
+      ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => r.X.GUIDE_W[l].whyStep.host_handoff.not_yet_windows), 'reason: host_handoff_not_yet_windows_words');
       ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => { const T = r.X.GUIDE_W[l]; return ['no_container', 'no_seat', 'source_error'].every((k) => T.whyStep.host_handoff[k]) && ['no_server', 'no_receipt', 'not_registered', 'source_error'].every((k) => T.whyStep.site_first[k]) && ['howto', 'copy', 'copied', 'prompt', 'open', 'winNo', 'reg', 'regBusy'].every((k) => T.site[k]) && T.go.open_host_seat; }), 'reason: site_first_four_langs');
       ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => /SHA256/.test(r.X.GUIDE_W[l].site.prompt)), 'reason: site_first_prompt_asks_sha256'); // 3e53b d1bc N1
     })());

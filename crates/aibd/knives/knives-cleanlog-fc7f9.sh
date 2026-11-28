@@ -517,6 +517,10 @@ k 'R.err = (e && e.code === '\''finger_cancel'\'') ? '\'''\'' : errText(e);' 'R.
 k '      if (x.closest('\''[data-gsfreg]'\'')) return sfReg();' '      if (x.closest('\''[data-gsfreg-x]'\'')) return sfReg();'
 # SR7 驗證窗沒字(6770f 22:2x site_code / IFACE-site-first §二)
 k '    site_first_register: (b) => ['\''把測試站 '\''' '    site_first_register_x: (b) => ['\''把測試站 '\'''
+# NYW1 not_yet_windows 沒字(6770f 284d8ea527 夾具 / not_yet_windows)
+k 'not_yet_windows: '\''這版 Windows 還不能,量過就開'\'', source_error: '\''AIB 這一項讀不到'\''' 'source_error: '\''AIB 這一項讀不到'\'''
+# FX2 howto 不看 why(6770f 284d8ea527 夾具 / not_yet_windows)
+k 'if (s.why === '\''no_receipt'\'') return' 'if (s.why !== '\''ok'\'') return'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
