@@ -310,7 +310,7 @@ pub fn file(data: &Path) -> PathBuf {
 
 /// The kept answers; none yet is an empty map; `Err`: there but not readable as the file aibd
 /// writes (too big, not a plain file, another shape).
-pub fn read(p: &Path) -> Result<BTreeMap<String, Seen>, ()> {
+pub(crate) fn read(p: &Path) -> Result<BTreeMap<String, Seen>, ()> {
     let meta = match std::fs::symlink_metadata(p) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
         Err(_) => return Err(()),
@@ -345,11 +345,26 @@ pub fn merged(
     m
 }
 
-/// Writes `m` to `p` whole (a temporary file renamed over it).
+/// Writes `m` to `p` whole: a temporary file of a random name, made new (never one already
+/// there, 3e53b REVIEW N1), renamed over it.
 pub fn write(p: &Path, m: &BTreeMap<String, Seen>) -> std::io::Result<()> {
-    let tmp = p.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(m)?)?;
-    std::fs::rename(&tmp, p)
+    use std::io::Write as _;
+    let mut r = [0u8; 8];
+    getrandom::fill(&mut r).map_err(|_| std::io::Error::other("no random"))?;
+    let tmp = p.with_extension(format!("json.{}.tmp", hex16(&r)));
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)?;
+    let written = f
+        .write_all(&serde_json::to_vec(m)?)
+        .and_then(|()| f.sync_all());
+    drop(f);
+    if let Err(e) = written.and_then(|()| std::fs::rename(&tmp, p)) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// The guide's `host_reach` step from the machines on the list (`listed`) and what was kept
@@ -428,7 +443,7 @@ pub fn answer(rows: &[(String, Seen)]) -> Value {
 }
 
 /// The body asks all machines or one by `name`; nothing else.
-pub fn asked(body: &Value) -> Result<Option<String>, ()> {
+pub(crate) fn asked(body: &Value) -> Result<Option<String>, ()> {
     let o = body.as_object().ok_or(())?;
     if o.keys().any(|k| k != "type" && k != "name") {
         return Err(());
@@ -674,6 +689,11 @@ mod tests {
         assert_eq!(m["a"].code, "ok");
         write(&p, &m).unwrap();
         assert_eq!(read(&p), Ok(m));
+        assert_eq!(
+            std::fs::read_dir(d.path()).unwrap().count(),
+            1,
+            "reason: temporary_left"
+        );
         std::fs::write(&p, br#"{"a":{"code":"maybe","at":1,"ms":1}}"#).unwrap();
         assert_eq!(read(&p), Err(()), "reason: unknown_code_read");
         std::fs::write(

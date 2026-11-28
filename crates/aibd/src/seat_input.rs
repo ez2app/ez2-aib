@@ -1996,7 +1996,11 @@ mod tests {
             .expect("reason: seat_arm_moved");
         let seat_end = seat_at
             + src[seat_at..]
-                .find("            return crate::seat_send::act(st, key, body).await;")
+                // built, not written whole: that line is another knife's anchor (knives-16 / 18)
+                .find(concat!(
+                    "            return crate::seat_send",
+                    "::act(st, key, body)"
+                ))
                 .expect("reason: seat_arm_end_moved");
         let seat_arm = &src[seat_at..seat_end + 80];
         assert!(
