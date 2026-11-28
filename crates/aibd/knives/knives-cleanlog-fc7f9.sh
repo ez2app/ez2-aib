@@ -707,8 +707,8 @@ k 'copilot: '\''copilot'\'', github: '\''copilot'\'', agy:' 'github: '\''copilot
 k 'agy: '\''agy'\'', antigravity: '\''agy'\'', gemini: '\''agy'\'' };' 'antigravity: '\''agy'\'', gemini: '\''agy'\'' };'
 # BRL3 不用官方檔(ebab8 11-29 04:42 品牌 Logo)
 k '    if (src) return `<img class="lgi lgi-${k}" src="${src}" alt="" draggable="false">`;' '    if (false) return `<img class="lgi lgi-${k}" src="${src}" alt="" draggable="false">`;'
-# BRL4 沒檔的不寫字(ebab8 11-29 04:42 品牌 Logo)
-k '  const BRAND_TXT = { agy: '\''Ag'\'' };' '  const BRAND_TXT = {};'
+# BRL4 Antigravity 沒接官方檔(ebab8 11-29 04:53)
+k '    agy: '\''data:image/svg+xml;base64,' '    agz: '\''data:image/svg+xml;base64,'
 # BRL5 查不到就當 Claude(ebab8 11-29 04:42 品牌 Logo)
 
 # BRL6 頭像沒接標誌(ebab8 11-29 04:42 品牌 Logo)
