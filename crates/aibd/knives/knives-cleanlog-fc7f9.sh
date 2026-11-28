@@ -888,6 +888,10 @@ k '${tw && typeof resetRow === '\''function'\'' ? resetRow(bk, bn) : '\'''\''}' 
 k '        errAt = [];' '        ;'
 # TQ6 被砍回合的 stderr 併進下一回合(3e53b N2)
 k '{ errAt = []; rows.push(' '{ rows.push('
+# BNM1 抬頭又寫 Agy(f163c N / ebab8 11-29 06:11)
+k 'agy: '\''Antigravity'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' }; // f163c N' 'agy: '\''Agy'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' }; // f163c N'
+# BNM2 原型鍵當品牌名(f163c N / ebab8 11-29 06:11)
+k 'return Object.prototype.hasOwnProperty.call(BRAND_NAME, k) ? BRAND_NAME[k] :' 'return BRAND_NAME[k] ? BRAND_NAME[k] :'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
