@@ -472,6 +472,11 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   { // 6770f IFACE r4:開席碰到這一組 API Key 帳號接不上取金鑰的方式 ⇒ 409 key_helper,要有白話(不是「沒送出:key_helper」)
     const i0 = ws.indexOf('  function errText0(e) {'), i1 = ws.indexOf('\n  }\n', i0); const cx = { gateWhy: () => '', ownerWhy: () => '', inPreview: () => false, PV_CARRIED: '' }; vm.createContext(cx);
     vm.runInContext(ws.slice(i0, i1 + 4) + '\nthis.f = errText0;', cx); const w = cx.f({ code: 'key_helper', status: 409 });
+    { // 08de5 20:05:act 403 兩種碼翻白話(n=56 補登 10 次 403 頁面只寫通用錯)
+      const a1 = cx.f({ code: 'registry_built_in_page_only', status: 403 }), a2 = cx.f({ code: 'act_needs_a_paired_page', status: 403 }), a3 = cx.f({ status: 403, body: { reason: 'act_needs_a_paired_page' } });
+      cx.inPreview = () => true; cx.PV_CARRIED = 'PVC'; const a4 = cx.f({ code: 'registry_built_in_page_only', status: 403 }); cx.inPreview = () => false; cx.PV_CARRIED = '';
+      ok(a1 === '這個分頁還在用換版前的配對,只能看、不能改;請重新輸入配對碼再按' && a2 === '這個分頁的配對還沒確認完,請重新輸入配對碼、照畫面確認完再按' && a3 === a2 && a4 === 'PVC', 'reason: act_403_codes_plain ' + [a1, a2, a3, a4].join('|'));
+    }
     ok(i0 > 0 && /^這一組 API Key 帳號的席開不了/.test(w) && cx.f({ code: 'nope_x' }) === '沒送出:nope_x', 'reason: seat_open_key_helper_words ' + w); }
   ok(/const rgWhy = \(e\) => \{ const c = rgCode\(e\); return \(typeof fpSay === 'function' \? fpSay : \(t\) => t\)\(RG_WHY\[c\]/.test(ws) && /const repoWhy = \(e\) => \{ const rs = [^\n]*return \(typeof fpSay === 'function' \? fpSay : \(t\) => t\)\(gateWhy\(e\)/.test(ws) && /return \(typeof fpSay === 'function' \? fpSay : \(t\) => t\)\(\(typeof rs === 'string' && Object\.prototype\.hasOwnProperty\.call\(RELOG_WHY, rs\)/.test(ws), 'reason: why_helpers_not_platform_words');
   const c = ws.indexOf('  const REG_ADD_OPEN = '), d = ws.indexOf('  async function regAdd() {');
