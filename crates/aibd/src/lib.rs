@@ -46,6 +46,7 @@ pub mod net_card_web;
 // hostmode r3 §2 / sandboxnet r5 §3: which addresses aibd connects to for a seat (3e53b 11-23)
 pub mod host_addr;
 // hostmode r3 §3-4: the one pinned ssh command of host_exec (3e53b 11-23)
+pub mod clean_check;
 pub mod guide;
 pub mod handoff_latest;
 pub mod host_ssh;
