@@ -296,7 +296,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(/okbox/.test(h) && /可跑收據/.test(h) && /data-thsee="0"/.test(h) && !/srv-|data-thopen/.test(h), 'reason: th_see_not_listing ' + h.slice(0, 300));
     { const o = box.S.th; box.S.th = { list: [Object.assign({}, list[3], { pinned: true }), { name: 'halfbox', address: 'z', usable: true, pinned: false, half: true }], pinned: 1, max: 16, row: {} };
       const hh = box.testHostHtml(); ok(/2 台 · 可跑收據 1</.test(hh), 'reason: th_sum_counts_half_as_ready ' + hh); box.S.th = o; }
-    box.navigator.languages = ['en-US']; box.S.th.see = false; h = box.testHostHtml(); ok(/1 added · 1 run receipts/.test(h) && /Show ▸/.test(h) && !/[\u4e00-\u9fff]/.test(h), 'reason: th_sum_not_english ' + h); box.navigator.languages = ['zh-TW'];
+    box.navigator.languages = ['en-US']; box.S.th.see = false; h = box.testHostHtml(); ok(/1 added · 1 run receipts/.test(h) && /Show/.test(h) && !/[\u4e00-\u9fff]/.test(h), 'reason: th_sum_not_english ' + h); box.navigator.languages = ['zh-TW'];
     ok(ws.includes("if (S.th && (S.th.list || S.th.err) && !S.th.loading && Date.now() - (S.th.at || 0) > 30000) thLoad();") && ws.includes("row: (S.th && S.th.row) || {}, open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }") && ws.includes("errText(e), at: Date.now(), row: {}, open: !!(S.th && S.th.open), see: !!(S.th && S.th.see) }"), 'reason: th_never_rereads_so_new_host_missing');
     box.navigator.languages = ['en-US']; box.S.th = { list: [bad(1)], pinned: 0, max: 16, row: {} }; h = box.testHostHtml();
     ok(/A developer feature/.test(h) && /Add from this computer/.test(h), 'reason: th_collapse_not_english ' + h.slice(0, 200));
@@ -1250,6 +1250,15 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       vm.runInContext(ws.slice(ws.indexOf('  function renderSoft()'), ws.indexOf('  function render()')) + '\nthis.rs = renderSoft;', rsBox);
       rsBox.rs(); ok(rCalls === 0, 'reason: rendersoft_must_skip_when_add_open');
       rsBox.S.add = null; rsBox.rs(); ok(rCalls === 1, 'reason: rendersoft_must_render_when_idle');
+      // act() 輪詢類不重讀 guideLoad()、只有會改指引事實的 act 才重讀
+      let agCalls = 0;
+      const aBox = { S: { gInit: true }, call: () => Promise.resolve({ ok: true }), guideLoad: () => { agCalls++; return Promise.resolve(); }, renderSoft: () => {}, Object };
+      vm.createContext(aBox);
+      vm.runInContext(ws.slice(ws.indexOf('  const GUIDE_ACTS ='), ws.indexOf('  const soft =')) + '\nthis.act = act;', aBox);
+      lateChecks.push(Promise.all([aBox.act('thread_read', {}), aBox.act('provider_relogin_state', {})]).then(() => {
+        ok(agCalls === 0, 'reason: act_must_not_trigger_guide_on_poll');
+        return aBox.act('seat_open', {}).then(() => { ok(agCalls === 1, 'reason: act_must_trigger_guide_on_state_change'); });
+      }));
     }
     ok(/\$\{S\.add \? guideDim\(addHtml\(\)\) : ''\}/.test(ws) && /<div class="apsrc">\$\{esc\(apSrc\(\)\)\}<\/div>\$\{guideTourLine\(\)\}/.test(ws) && /\$\{guidePreHtml\(\)\}\$\{pairHtml\(\)\}/.test(ws) && /<b>專案<\/b><small>唯讀<\/small><\/div>\$\{guideHtml\(\)\}/.test(ws), 'reason: guide_placed_in_existing_screens');
     ok(/if \(!R \|\| !R\.to\) \{ if \(old\) old\.remove\(\); return; \}/.test(ws) && /if \(!\(guideNew\(G\) \|\| \(S\.gTourHere && cur\.proj === 'hosts'\)\)\) return null;/.test(ws) && /if \(!gOwn\(GUIDE_GO, na\) \|\| guideBlocked\(document\)\) return null;/.test(ws), 'reason: guide_layer_not_built_when_done');
@@ -1458,9 +1467,9 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     S.arch = { persona: arch, brain: [['b7', '舊腦']], role: [] };
     ok(ca.F.rgArchHtml('persona') === '', 'reason: rg_arch_without_restore_not_drawn');
     S.version.capabilities.acts = ['persona_restore', 'brain_restore', 'role_restore'];
-    const h0 = ca.F.rgArchHtml('persona'); ok(h0 === '<div class="rgarch"><button type="button" class="k" data-rgao="persona" aria-expanded="false">已封存的人格 2 個 ▾</button></div>' && ca.F.rgArchHtml('role') === '' && ca.F.rgArchHtml('brain').includes('已移除的第二大腦 1 個'), 'reason: rg_arch_collapsed ' + h0);
+    const h0 = ca.F.rgArchHtml('persona'); ok(h0.startsWith('<div class="rgarch"><button type="button" class="k" data-rgao="persona" aria-expanded="false">已封存的人格 2 個') && ca.F.rgArchHtml('role') === '' && ca.F.rgArchHtml('brain').includes('已移除的第二大腦 1 個'), 'reason: rg_arch_collapsed ' + h0);
     S.archOpen = { persona: true }; const h1 = ca.F.rgArchHtml('persona');
-    ok(h1.includes('<b>舊 &lt;寫手&gt;</b> <i>xxxxxx</i>') && h1.includes('data-rgrs="persona:p9xxxxxx"') && h1.includes('data-rgrs="persona:p8"') && h1.includes('已封存的人格 2 個 ▴'), 'reason: rg_arch_rows ' + h1.slice(0, 300));
+    ok(h1.includes('<b>舊 &lt;寫手&gt;</b> <i>xxxxxx</i>') && h1.includes('data-rgrs="persona:p9xxxxxx"') && h1.includes('data-rgrs="persona:p8"') && h1.includes('已封存的人格 2 個'), 'reason: rg_arch_rows ' + h1.slice(0, 300));
     await ca.F.rgRestoreArch('persona', 'p8');
     ok(sent.length === 1 && sent[0][0] === 'persona_restore' && JSON.stringify(sent[0][1]) === '{"uid":"p8"}' && S.arch.persona.length === 1 && S.personaList.some(([u, n]) => u === 'p8' && n === '乙') && S.rgMsg.text === '已還原人格「乙」,清單裡又有了' && S.rgMsgKind === 'persona' && !S.rgArchBusy && regLoads === 0, 'reason: rg_arch_restore_persona ' + JSON.stringify(S.rgMsg));
     await ca.F.rgRestoreArch('brain', 'b7'); ok(sent.length === 2 && sent[1][0] === 'brain_restore' && S.arch.brain.length === 0 && regLoads === 1, 'reason: rg_arch_restore_brain_reloads');
@@ -2801,7 +2810,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok((h.match(/data-ansfor=/g) || []).length === 1 && /data-ansfor="andy:c1"/.test(h) && /class="dqr dqon"/.test(h) && /data-pick="照建議:照做"/.test(h) && /data-dqans="">收起</.test(h), 'reason: dq_answer_not_only_that_one ' + h.slice(0, 500));
   db.S.aslots = []; db.P = []; ok(db.decideHtml() === '', 'reason: dq_shown_with_nothing_to_decide'); db.P = seats;
   db.S.aslots = Array.from({ length: 19 }, (_, i) => ({ card_id: 'andy:n' + i, tag: '決定', text: 't' + i, since: day(i / 10) })); db.S.dqAns = null; h = db.decideHtml();
-  ok((h.match(/class="dqr dq1"/g) || []).length === 8 && /還有 11 則 ▾/.test(h), 'reason: dq_open_not_eight_then_more');
+  ok((h.match(/class="dqr dq1"/g) || []).length === 8 && /還有 11 則/.test(h), 'reason: dq_open_not_eight_then_more');
   ok(ws.includes("if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }") && ws.includes("const da = x.closest('[data-dqans]'); if (da) { S.dqAns = da.dataset.dqans || null;"), 'reason: dq_clicks_not_wired');
   // 頂端不放等你決定(Andy 13:3x:正上方留給動畫)
   ok(!/\$\{decideHtml\(\)\}[^\n]*<div class="upper">/.test(ws), 'reason: dq_back_at_the_top');
@@ -3275,6 +3284,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
       rlList: [{ id: 'firefox', name: 'Firefox' }, { id: 'chrome', name: 'Chrome' }], seats: [], ftab: 'x' },
     esc: (x) => String(x), localStorage: { getItem: (k) => (k in LS ? LS[k] : null) }, act: async () => null, render: () => 0,
     RELOG_NAME: { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot' },
+    evFoldBtn: (attr, id, fold, cls) => `<button type="button" class="${cls}" ${attr}="${id}" aria-expanded="${!fold}"></button>`,
     relogHtml: (pv) => `<button type="button" class="k g" data-relogin="${pv}" title="在瀏覽器重新登入 ${box.RELOG_NAME[pv]}">重新登入 ${box.RELOG_NAME[pv]}</button>` };
   vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = aiLoginHtml; this.now = rlBrowserNow;', box);
   const h = box.f();
@@ -3387,5 +3397,10 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(!ws.includes('⋮⋮') && css.includes('.evdrag::before') && css.includes('background-size:4px 4px'), 'reason: drag_dots_must_not_use_char');
     // 訊息泡泡 @ 與 @all 選單 @ 共用 --lg-sm 且去掉 .allg 外圓框
     ok(css.includes('--lg-sm:15px') && css.includes('.lg.sm{width:var(--lg-sm);height:var(--lg-sm)') && css.includes('.at{color:var(--gold2);font-weight:700;display:inline-grid;place-items:center;width:var(--lg-sm);height:var(--lg-sm);font-size:var(--lg-sm)') && css.includes('.atpop .allg{background:none;border:0;border-radius:0;color:var(--gold2);font-weight:700;font-size:var(--lg-sm);line-height:1}'), 'reason: at_size_must_match_lg_sm');
+    // 收合鈕 .evfold 共用 inline SVG 折角箭頭，收合語意文字箭頭 = 0
+    {
+      const codeOnly = ws.split('\n').filter((ln) => !/HEAT_GAP|wkst|DOING\(c\)|^\s*\/\//.test(ln) && !ln.includes("replace(/^▸") && !ln.includes('別的收起(▸')).join('\n');
+      ok(!/[▴▾▸▲▼]/.test(codeOnly) && css.includes('.evfold{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px') && css.includes('.evdrag{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px') && css.includes('.evfold svg,.evchv svg{display:block;transition:transform .15s ease}') && ws.includes('const evFoldBtn ='), 'reason: evfold_no_text_arrows');
+    }
   }
 }

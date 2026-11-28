@@ -15,3 +15,5 @@ k 'if (S.gBusy) return S.gBusy;' 'if (false) return S.gBusy;'
 k "const s = gSteps(P, id).find((x) => { const st = gState(x); return st !== 'ok' && st !== 'later'; });" "const s = gSteps(P, id).find((x) => gState(x) === 'bad');"
 # GLD5 renderSoft 在 S.add 開著時仍叫 render() => rendersoft_must_skip_when_add_open 紅
 k "if (S.pair || S.add || (typeof document !== 'undefined' && document.querySelector && document.querySelector('dialog[open]'))) {" "if (S.pair) {"
+# GLD6 act() 輪詢類也觸發 guideLoad() => act_must_not_trigger_guide_on_poll 紅
+k "if (GUIDE_ACTS.test(type) && S.gInit && typeof guideLoad === 'function')" "if (type !== 'guide_done' && S.gInit && typeof guideLoad === 'function')"
