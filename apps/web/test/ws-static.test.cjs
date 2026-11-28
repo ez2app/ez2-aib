@@ -2549,6 +2549,10 @@ ok(ws.includes("msg: thErr(c) || (c === 'internal' && m && m !== c ? m : errText
       const busyH = lx.renders[0], errH = lx.H();
       ok(busyH.includes('正在看這台裝了哪些 AI 程式') && errH.includes('讀不到這台的開席設定:E:nope&lt;b>') && errH.includes('data-spre="1"') && !errH.includes('<b>'), 'reason: sp_load_busy_and_err ' + errH);
       lx.next = Object.assign(new Error('nf'), { status: 404, code: 'not_found' }); await lx.L(); ok(lx.H() === '', 'reason: sp_load_404_silent ' + lx.H());
+      lx.spWould = (d) => d.would_add; lx.spName = (n) => n; lx.spPath = (p) => p;
+      lx.S.sp = { d: { policy: 'loaded', can_add: true, would_add: [{ name: 'grok', path: '/p/grok', signer: 'X' }], signatures_rechecking: true } }; const r1 = lx.H();
+      lx.S.sp.d.signatures_rechecking = false; const r2 = lx.H();
+      ok(r1.includes('<small>官方簽章(先前確認,重新確認中…)</small>') && r2.includes('<small>官方簽章</small>') && !r2.includes('重新確認中'), 'reason: sp_sig_rechecking_note ' + r1.slice(0, 300));
     })());
   }
   ok(ws.includes('      S.sp = null; spLoad(); if (typeof dgLoad === \'function\') { S.dg = null; dgLoad(); } // W-10') && ws.includes("if (S.add && x.closest('[data-spok]')) { spInit(); return; }") && ws.includes("if (S.add && x.closest('[data-spre]')) { spLoad(); return; }"), 'reason: w10_open_reads_and_buttons_wired');
