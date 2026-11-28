@@ -320,9 +320,9 @@ kc '.icgrid.c4{grid-template-columns:repeat(4,minmax(0,1fr))}' ''
 # GP21 字首第二色不見
 kc '.icon.k-skill.ici.h1{background:#0e7490}' ''
 # GP22 主機頁又加回宮格(Andy 17:23 只留清單)
+k 'const IV_TABS = ['\''ext'\'', '\''theme'\'', '\''skill'\'', '\''login'\''];' 'const IV_TABS = ['\''ext'\'', '\''theme'\'', '\''skill'\'', '\''host'\'', '\''login'\''];'
 # GP22b AI登入 不是可切的分頁
 k 'const IV_TABS = ['\''ext'\'', '\''theme'\'', '\''skill'\'', '\''login'\''];' 'const IV_TABS = ['\''ext'\'', '\''theme'\'', '\''skill'\''];'
-k 'const IV_TABS = ['\''ext'\'', '\''theme'\'', '\''skill'\'', '\''login'\''];' 'const IV_TABS = ['\''ext'\'', '\''theme'\'', '\''skill'\'', '\''host'\'', '\''login'\''];'
 # GP23 本機版本不在滑鼠提示
 k 'let h = `<div class="hrow main"${myVer ? ` title="版本 ${esc(myVer)}"` : '\'''\''}>' 'let h = `<div class="hrow main">'
 # GP24 其他主機版本不在滑鼠提示
