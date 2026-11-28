@@ -31,9 +31,9 @@ gs '    PAGE_ACTS.iter().find(|a| **a == k).copied()' \
 gs '    r.extensions_mut().insert(crate::guard::LoggedCode(code));' \
    '    r.extensions_mut().insert(crate::guard::LoggedCode("-")); // knife' \
    only_a_known_act_is_named_in_the_log
-# GL6 (3e53b REVIEW-guardlog N1) a refused act's name does not reach its log line (whole HTTP call)
+# GL6 (3e53b REVIEW-guardlog N1) a refused act's name does not reach its log line (whole HTTP call; r's mut still used)
 python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   '        r.extensions_mut().insert(crate::guard::LoggedAct(a));' \
-  '        let _ = a; // knife' \
+  '        let _ = a; r.extensions_mut().insert(crate::guard::LoggedAct("-")); // knife' \
   --expect-fail logs_never_contain_token_raw_method_path_or_query \
   -- cargo test -p aibd --locked --test guard_log logs_never_contain_token_raw_method_path_or_query

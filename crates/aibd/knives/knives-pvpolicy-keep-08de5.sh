@@ -8,9 +8,9 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 # knife-spec reads only $1..$9 of a function: one wrapper per file and test target
 pk() { python3 -I scripts/knife.py crates/aibd/src/preview.rs "$1" "$2" --expect-fail "preview::tests::$3" \
   -- cargo test -p aibd --locked --lib "preview::tests::$3"; }
-# PK1 what the preview added is dropped at the swap (q still used: no unused-variable compile error)
+# PK1 what the preview added is dropped at the swap (q and out's mut still used: -D warnings would fake the bite; 90856 11-28)
 pk '                out.programs.push(q);' \
-   '                let _ = q; // knife' \
+   '                let _ = q; out.programs.shrink_to_fit(); // knife' \
    a_swap_keeps_what_the_preview_added_after_the_parents_policy
 # PK2 a name both have is taken from the preview's file too (the parent's no longer first and alone)
 pk '            if !out.programs.iter().any(|x| x.name == q.name) {' \
