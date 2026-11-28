@@ -207,6 +207,9 @@ fn month_names() {
         "2026-11-10.jsonl",
         "x.jsonl",
         "2026-11.json",
+        // f163c L1: nine bytes cut inside a character
+        "2026-1\u{e9}x.jsonl",
+        "\u{e9}026-11-2.jsonl",
     ] {
         assert_eq!(month_of_name(bad), None, "{bad}");
     }

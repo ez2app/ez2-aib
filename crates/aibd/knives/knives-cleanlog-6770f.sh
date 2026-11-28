@@ -25,4 +25,10 @@ lg '        l.reason = "list_only".into();' '        l.reason = "list_only".into
 # P2 the same item is written every patrol
 lg '            .is_some_and(|&t| at.saturating_sub(t) < PATROL_AGAIN_SECS)' '            .is_some_and(|&t| at.saturating_sub(t) < PATROL_AGAIN_SECS && false) // knife' the_patrol_lists_and_moves_nothing
 # P4 the next patrol is due at twelve hours
-lg '    at.is_none_or(|at| secs(now).saturating_sub(at) >= PATROL_SECS)' '    at.is_none_or(|at| secs(now).saturating_sub(at) >= PATROL_SECS * 2) // knife' the_patrol_lists_and_moves_nothing
+lg '    at.is_none_or(|at| at > now || now - at >= PATROL_SECS)' '    at.is_none_or(|at| at > now || now - at >= PATROL_SECS * 2) // knife' the_patrol_lists_and_moves_nothing
+# f163c N3 a last patrol after now is never due
+lg '    at.is_none_or(|at| at > now || now - at >= PATROL_SECS)' '    at.is_none_or(|at| at <= now && now - at >= PATROL_SECS) // knife' the_patrol_lists_and_moves_nothing
+# f163c N5 a link in place of patrol.json is read
+lg '    let plain = f.symlink_metadata().is_ok_and(|m| m.file_type().is_file());' '    let plain = f.metadata().is_ok_and(|m| m.file_type().is_file()); // knife' the_patrol_lists_and_moves_nothing
+# 3e53b N1 patrol.json written through a link
+lg '        .is_none_or(|m| m.file_type().is_file());' '        .is_none_or(|m| m.file_type().is_file() || m.file_type().is_symlink()); // knife' the_patrol_lists_and_moves_nothing

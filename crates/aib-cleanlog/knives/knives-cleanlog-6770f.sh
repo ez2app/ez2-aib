@@ -27,5 +27,7 @@ cl '            Ok(m) if m.len().saturating_add(add) > FILE_MAX => continue,' ' 
 cl '    if !no_link_below(home, &dir) {' '    if !no_link_below(home, &dir) && false { // knife' a_link_on_the_way_writes_and_reads_nothing
 # L3 a trashed line carrying freed bytes is taken
 cl '        "trashed" => b.freed == 0,' '        "trashed" => b.freed == 0 || b.freed > 0, // knife' the_three_sizes_stay_apart
+# f163c L1 a log file name cut inside a character panics the read (the log page 500s)
+cl '        9 => (stem.get(..7)?, Some(stem.get(7..)?)),' '        9 => (&stem[..7], Some(&stem[7..])), // knife' month_names
 # the level is not the table's (an unknown kind read as safe)
 cl '        .map_or(3, |(_, l)| *l)' '        .map_or(1, |(_, l)| *l) // knife' the_level_is_the_tables_not_the_lines

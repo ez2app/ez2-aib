@@ -108,7 +108,8 @@ pub const REASONS: &[&str] = &[
 
 /// How much a kind of item matters (DECISION-cleanup-catalog-ebab8-1128 r1 定案 3): 1 safe
 /// (comes back by itself), 2 build output (can be rebuilt, slower next time), 3 look first, 4 the
-/// owner's own (AIB lists it only). Decided here by the rule's `why`, never by the page or by a
+/// owner's own (deleted only one at a time after the risk page, the typed phrase and the
+/// fingerprint: DECISION-cleanup-catalog r2, Andy 15:3x; `clean_apply_red`). Decided here by the rule's `why`, never by the page or by a
 /// line's own word (OPINION-cleancatalog-6770f §總原則); a `why` not in the table is 3.
 pub const LEVELS: &[(&str, u8)] = &[
     // 🟢 1 safe: C1–C6
@@ -396,7 +397,8 @@ fn month_of_name(name: &str) -> Option<(u64, u64)> {
     let stem = name.strip_suffix(".jsonl")?;
     let (ym, part) = match stem.len() {
         7 => (stem, None),
-        9 => (&stem[..7], Some(&stem[7..])),
+        // f163c REVIEW-cleanlog L1: by `get`, never a byte index (a name cut inside a character)
+        9 => (stem.get(..7)?, Some(stem.get(7..)?)),
         _ => return None,
     };
     if let Some(p) = part {
@@ -475,7 +477,13 @@ pub struct Read {
     pub lines: Vec<Line>,
     /// Lines that did not read (shown as a count, never added to a total).
     pub unreadable: usize,
+    /// Older files left unread: [`READ_MAX`] was reached (newest months are read first).
+    pub cut: bool,
 }
+
+/// The most bytes one read takes in (f163c REVIEW-cleanlog N4: 24 months of nine full files is
+/// about 1 GB).
+pub const READ_MAX: u64 = 64 * 1024 * 1024;
 
 /// The lines at `since` or later in the log folder `dir` under `top` (this host's: [`log_dir`];
 /// another host's: the folder it was copied to); a link on the way reads nothing.
@@ -500,9 +508,14 @@ pub fn read_dir(top: &Path, dir: &Path, since: u64) -> Read {
     let mut months: Vec<(u64, u64)> = files.iter().map(|(ym, _)| *ym).collect();
     months.dedup();
     let keep = &months[months.len().saturating_sub(MONTHS_READ)..];
-    for (ym, name) in &files {
+    let mut taken: u64 = 0;
+    for (ym, name) in files.iter().rev() {
         if !keep.contains(ym) {
             continue;
+        }
+        if taken >= READ_MAX {
+            out.cut = true;
+            break;
         }
         let f = dir.join(name);
         if !f.symlink_metadata().is_ok_and(|m| m.file_type().is_file()) {
@@ -513,13 +526,11 @@ pub fn read_dir(top: &Path, dir: &Path, since: u64) -> Read {
         };
         let mut buf = Vec::new();
         // a file made bigger than any this module writes is read only as far as one could be
-        if file
-            .take(FILE_MAX + LINE_MAX as u64)
-            .read_to_end(&mut buf)
-            .is_err()
-        {
+        let room = (FILE_MAX + LINE_MAX as u64).min(READ_MAX - taken);
+        if file.take(room).read_to_end(&mut buf).is_err() {
             continue;
         }
+        taken = taken.saturating_add(buf.len() as u64);
         for raw in buf.split(|b| *b == b'\n') {
             if raw.is_empty() {
                 continue;

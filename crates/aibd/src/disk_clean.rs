@@ -2271,8 +2271,10 @@ pub fn log_answer(
     let mut cleans: Vec<Clean<'_>> = Vec::new();
     let mut at_of: std::collections::HashMap<(&str, &str), usize> =
         std::collections::HashMap::new();
+    let mut cut = false;
     for (host, r) in hosts {
         unreadable += r.unreadable;
+        cut |= r.cut;
         for l in &r.lines {
             if host == "this" {
                 this.push(l.clone());
@@ -2329,6 +2331,8 @@ pub fn log_answer(
             "others": totals_json(&aib_cleanlog::totals(&others, |_| false)),
         },
         "unreadable_lines": unreadable,
+        // older files left unread (aib_cleanlog::READ_MAX): the totals are of what was read
+        "cut": cut,
     })
 }
 
@@ -2369,6 +2373,8 @@ pub async fn log_act(body: Value) -> Response {
 
 /// How often the patrol looks ([`crate::timers::CLEAN_PATROL`]).
 pub const PATROL_SECS: u64 = 6 * 3_600;
+/// How often the patrol's timer looks whether [`PATROL_SECS`] have passed.
+pub const PATROL_LOOK_SECS: u64 = 10 * 60;
 /// The same item left for the same reason is written again a day later, not every six hours.
 pub const PATROL_AGAIN_SECS: u64 = 86_400;
 /// Who patrols.
@@ -2383,11 +2389,17 @@ fn patrol_file(home: &Path) -> PathBuf {
 /// When the last patrol ran (`state/disk-clean/patrol.json`): a restart does not patrol again
 /// before six hours have passed.
 pub fn patrol_due(home: &Path, now: SystemTime) -> bool {
-    let at = std::fs::read(patrol_file(home))
-        .ok()
+    let f = patrol_file(home);
+    // a link in its place is not read (f163c N5, 3e53b REVIEW N1): due
+    let plain = f.symlink_metadata().is_ok_and(|m| m.file_type().is_file());
+    let at = plain
+        .then(|| std::fs::read(&f).ok())
+        .flatten()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         .and_then(|v| v.get("at").and_then(Value::as_u64));
-    at.is_none_or(|at| secs(now).saturating_sub(at) >= PATROL_SECS)
+    // a time after now (a clock set back, a file written by hand) is due, not never (f163c N3)
+    let now = secs(now);
+    at.is_none_or(|at| at > now || now - at >= PATROL_SECS)
 }
 
 /// One patrol: each candidate the scan finds is `listed` (`list_only`), each entry it left is
@@ -2440,8 +2452,13 @@ pub fn patrol_once(
         }
     }
     seen.retain(|_, t| at.saturating_sub(*t) < PATROL_AGAIN_SECS);
-    if no_link_above(&trash_dir(home)) {
-        let _ = std::fs::write(patrol_file(home), format!("{}\n", json!({"at": at})));
+    let f = patrol_file(home);
+    let no_link_there = f
+        .symlink_metadata()
+        .ok()
+        .is_none_or(|m| m.file_type().is_file());
+    if no_link_above(&trash_dir(home)) && no_link_there {
+        let _ = std::fs::write(&f, format!("{}\n", json!({"at": at})));
     }
     n
 }
@@ -2463,7 +2480,13 @@ pub fn patrol_start(st: &AppState) {
         .spawn(move || {
             let op = crate::timers::CLEAN_PATROL.begin(None);
             let mut seen = std::collections::HashMap::new();
-            while let Some(home) = home_now().filter(|h| on(h)) {
+            // the timer looks every 10 minutes and patrols when six hours have passed since the
+            // last one (patrol.json): the first patrol 10 minutes after start, and a restart
+            // waits at most six hours and 10 minutes (f163c N1 N2)
+            while op.tick() {
+                let Some(home) = home_now().filter(|h| on(h)) else {
+                    break;
+                };
                 let now = SystemTime::now();
                 if patrol_due(&home, now) {
                     let procs = procs_now();
@@ -2477,9 +2500,6 @@ pub fn patrol_start(st: &AppState) {
                         &mut seen,
                     );
                     tracing::info!(lines = n, "clean patrol: listed");
-                }
-                if !op.tick() {
-                    break;
                 }
             }
             PATROLLING.store(false, Ordering::SeqCst);
@@ -4281,6 +4301,30 @@ mod tests {
             t.path(),
             test_after(2 * RECENT_SECS + PATROL_SECS - 60)
         ));
+        // f163c N3: a last patrol after now is due, not never
+        let f = patrol_file(t.path());
+        std::fs::write(&f, format!("{}\n", json!({"at": secs(later()) + 86_400}))).expect("w");
+        assert!(patrol_due(t.path(), later()), "reason: future_never_due");
+        // f163c N5 / 3e53b N1: a link in its place is neither read nor written through
+        let elsewhere = t.path().join("elsewhere.json");
+        std::fs::write(&elsewhere, format!("{}\n", json!({"at": secs(later())}))).expect("w");
+        std::fs::remove_file(&f).expect("rm");
+        std::os::unix::fs::symlink(&elsewhere, &f).expect("link");
+        assert!(patrol_due(t.path(), later()), "reason: read_through_link");
+        seen.clear();
+        patrol_once(
+            t.path(),
+            &rules,
+            &roots(t.path()),
+            Some(&[]),
+            test_after(2 * RECENT_SECS + PATROL_SECS),
+            &mut seen,
+        );
+        assert_eq!(
+            std::fs::read_to_string(&elsewhere).expect("r"),
+            format!("{}\n", json!({"at": secs(later())})),
+            "reason: written_through_link"
+        );
     }
 
     /// M2: the patrol asks the scan and judges, moves or deletes nothing of its own; it runs every
@@ -4306,11 +4350,13 @@ mod tests {
         ] {
             assert!(!body.contains(touch), "reason: patrol_touches {touch}");
         }
+        // looks every 10 minutes, patrols every six hours (f163c N1: a restart waits at most
+        // six hours and one look)
         assert_eq!(
             crate::timers::CLEAN_PATROL.period,
-            Duration::from_secs(PATROL_SECS)
+            Duration::from_secs(PATROL_LOOK_SECS)
         );
-        assert_eq!(PATROL_SECS, 6 * 3_600);
+        assert_eq!((PATROL_LOOK_SECS, PATROL_SECS), (600, 6 * 3_600));
     }
 
     /// Every rule's `why` has a level in the clean log's table (none falls to "look first" by a

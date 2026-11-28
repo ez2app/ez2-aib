@@ -451,8 +451,8 @@ pub static TIME_SAVED_WAIT: Timer = Timer::operation(
 /// DESIGN-cleanlog-6770f-1128 r1 §三: the six-hour patrol of what disk-clean would clean.
 pub static CLEAN_PATROL: Timer = Timer::resident(
     "clean.patrol",
-    secs(6 * 3600),
-    "only while the disk-clean plugin is on: every 6 hours write to the clean log what its scan would clean and why the rest was left, the same scan the page asks; lists only, moves and deletes nothing (DESIGN-cleanlog r1, 6770f 11-28)",
+    secs(crate::disk_clean::PATROL_LOOK_SECS),
+    "only while the disk-clean plugin is on: looks every 10 minutes, and once 6 hours have passed since the last patrol (state/disk-clean/patrol.json) writes to the clean log what its scan would clean and why the rest was left, the same scan the page asks; lists only, moves and deletes nothing (DESIGN-cleanlog r1, 6770f 11-28)",
 );
 
 pub static ALL: &[&Timer] = &[
