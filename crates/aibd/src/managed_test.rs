@@ -841,6 +841,62 @@ mod tests {
         }
     }
 
+    /// GAP-hostmode-windows-c2f0b-1129 item 4(b) (3e53b REVIEW-hostb3 N1, till now UNVERIFIED
+    /// on Windows): the pair Windows' own ssh-keygen.exe makes is narrowed to the owner, so
+    /// OpenSSH loads it (it refuses a private key others may read: UNPROTECTED PRIVATE KEY
+    /// FILE). The control: once anybody else may read the file, aibd stops using it, and
+    /// OpenSSH refuses it too.
+    #[cfg(windows)]
+    #[test]
+    fn windows_ssh_takes_the_partner_key_only_while_it_is_the_owners_alone() {
+        let sys = aib_sys::sysdir::system_dir().expect("reason: system_dir_unreadable");
+        let keygen = sys.join("OpenSSH").join("ssh-keygen.exe");
+        assert!(keygen.is_file(), "reason: ssh_keygen_missing");
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().join("Application Support");
+        let public = ensure_partner_key(&data, &keygen).expect("reason: partner_key_not_made");
+        let key = partner_key_path(&data);
+        assert!(partner_key_perms_ok(&key), "reason: made_key_open");
+        // -y: the private file is loaded (its permissions checked) and its public half printed
+        let load = || {
+            let o = std::process::Command::new(&keygen)
+                .arg("-y")
+                .arg("-f")
+                .arg(&key)
+                .env_clear()
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            (
+                o.status.success(),
+                String::from_utf8_lossy(&o.stdout).into_owned(),
+                String::from_utf8_lossy(&o.stderr).into_owned(),
+            )
+        };
+        let (ok, out, err) = load();
+        assert!(ok, "reason: ssh_refuses_the_partner_key {err}");
+        let blob = public.split(' ').nth(1).unwrap();
+        assert!(out.contains(blob), "reason: another_key_read {out}");
+        // the control: Everyone may read it
+        let widened = std::process::Command::new(crate::platform::windows::acl_entries_tool())
+            .arg(&key)
+            .args(["/grant", "*S-1-1-0:R"])
+            .output()
+            .unwrap();
+        assert!(widened.status.success(), "reason: control_not_set");
+        assert!(!partner_key_perms_ok(&key), "reason: open_key_taken");
+        assert_eq!(
+            ensure_partner_key(&data, &keygen),
+            Err("key_unsafe"),
+            "reason: open_key_taken"
+        );
+        let (ok, _, err) = load();
+        assert!(
+            !ok && err.contains("UNPROTECTED"),
+            "reason: control_ssh_takes_an_open_key {err}"
+        );
+    }
+
     #[test]
     fn hm18_db_snapshot_roundtrip_and_revoke_diff() {
         let d = tempfile::tempdir().unwrap();

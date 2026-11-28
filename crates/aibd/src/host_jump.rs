@@ -535,6 +535,81 @@ mod tests {
         assert!(dir.join("keep.txt").exists());
     }
 
+    /// GAP-hostmode-windows-c2f0b-1129 item 4(a) (DESIGN-hostmode §5 W5): Windows' own ssh.exe
+    /// takes this run's file whole (every pinned option, `NUL`, both blocks, the jump) and
+    /// reads both paths back, blanks and backslashes kept (`ssh -G`, nothing connects). The
+    /// two files are the owner's alone.
+    #[cfg(windows)]
+    #[test]
+    fn windows_ssh_reads_the_whole_run_file_alone() {
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().join("Application Support").join("app.Ez2.AIB");
+        let dir = run_dir(&data).unwrap();
+        let key = data.join("partner test_ed25519");
+        let hop = t("h_hop", "192.0.2.1", "aibhop", &key);
+        let box1 = t("h_box", "10.0.3.7", "partner", &key);
+        let files = write_run(&dir, Os::Windows, Some((&hop, KEY)), (&box1, KEY)).unwrap();
+        for p in [&files.config, &files.known_hosts] {
+            assert!(
+                crate::platform::windows::verify_owner_only(p).is_ok(),
+                "reason: run_file_open {p:?}"
+            );
+        }
+        let ssh = crate::host_ssh::system_ssh().expect("reason: ssh_missing");
+        // as ssh.exe prints a path: compared in lower case, either slash
+        let same = |s: &str| s.to_lowercase().replace('\\', "/");
+        let g = |host: &str| {
+            let o = std::process::Command::new(&ssh)
+                .arg("-G")
+                .arg("-F")
+                .arg(&files.config)
+                .arg(host)
+                .env_clear()
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            assert!(
+                o.status.success(),
+                "reason: ssh_refuses_the_run_file {host} {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
+            same(&String::from_utf8_lossy(&o.stdout)).replace("\r\n", "\n")
+        };
+        let (h, b) = (g(HOP), g(TARGET));
+        for (out, ip, user, al) in [
+            (&h, "192.0.2.1", "aibhop", "h-hop"),
+            (&b, "10.0.3.7", "partner", "h-box"),
+        ] {
+            for want in [
+                format!("hostname {ip}\n"),
+                format!("user {user}\n"),
+                format!("hostkeyalias {al}\n"),
+                "forwardagent no\n".to_owned(),
+                "identityagent none\n".to_owned(),
+                "identitiesonly yes\n".to_owned(),
+                "batchmode yes\n".to_owned(),
+                "clearallforwardings yes\n".to_owned(),
+                "stricthostkeychecking yes\n".to_owned(),
+                "globalknownhostsfile nul\n".to_owned(),
+                same(&format!("identityfile {}\n", key.display())),
+                same(&format!(
+                    "userknownhostsfile {}\n",
+                    files.known_hosts.display()
+                )),
+            ] {
+                assert!(
+                    out.contains(&want),
+                    "reason: ssh_reads_other {want} in {out}"
+                );
+            }
+        }
+        assert!(
+            b.contains(&format!("proxyjump {}\n", HOP.to_lowercase())),
+            "reason: target_not_through_the_jump {b}"
+        );
+        assert!(!h.contains("proxyjump aib"), "reason: jump_jumps");
+    }
+
     /// ebab8 11-29 10:36 (Andy's first host_exec: rc 255, "Can't open user config file
     /// /Users/someone/Library/Application"): a real ssh, started the way host_exec starts it,
     /// in a run folder under "Application Support", through the jump. Nothing listens on the

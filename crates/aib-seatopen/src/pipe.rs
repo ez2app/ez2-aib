@@ -952,7 +952,6 @@ mod tests {
     /// B3 slice 3 (3e53b PRE-READ-host-b2b4 r1, the two branches that would turn dangerous):
     /// a host seat gets no built-in tool, loads no settings file and has no permission flag,
     /// opened or resumed (revive goes through the same function, L3).
-    #[cfg(not(windows))]
     #[test]
     fn a_host_claude_seat_gets_no_built_in_tool_and_no_settings_file() {
         for a in [

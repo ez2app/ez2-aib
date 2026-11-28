@@ -1,0 +1,170 @@
+//! DESIGN-hostmode-3e53b-1123 §5 W4 (GAP-hostmode-windows-c2f0b-1129 item 1): on Windows a
+//! stopped host run ends with everything it started. `child.kill()` alone ends ssh.exe only;
+//! the second ssh a ProxyJump starts would keep its connection through the jump host after a
+//! take-back. `host_exec::run` starts the run inside its own Job Object, so the stop ends the
+//! whole tree.
+//!
+//! The program run here is this test binary again (`helper --exact role=...`): `mid` stands
+//! for ssh.exe, `leaf` for the ssh it starts for the jump. The role is an argument, not a
+//! variable: `run` clears the environment.
+#![cfg(windows)]
+#![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+
+use aib_sys::job::Process;
+use aibd::host_exec::{run, stop_host, Registered};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+const MID: &str = "role=mid=";
+const LEAF: &str = "role=leaf=";
+/// A helper left alone ends by itself after this long (a red run leaves nothing for good).
+const PARK: Duration = Duration::from_secs(60);
+
+fn helper_args(role: &str, dir: &Path) -> Vec<String> {
+    vec![
+        "helper".into(),
+        "--exact".into(),
+        "--nocapture".into(),
+        "--test-threads".into(),
+        "1".into(),
+        format!("{role}{}", dir.display()),
+    ]
+}
+
+/// The helper entry point; a no-op in a normal test run (no `role=` argument).
+#[test]
+#[allow(clippy::disallowed_methods)] // ADR 0005 named exception: a test helper parks in sleep
+fn helper() {
+    let Some(arg) = std::env::args().find(|a| a.starts_with("role=")) else {
+        return;
+    };
+    if let Some(dir) = arg.strip_prefix(MID) {
+        let dir = PathBuf::from(dir);
+        // left running on purpose: it is the grandchild under test
+        #[allow(clippy::zombie_processes)]
+        let leaf = Command::new(std::env::current_exe().unwrap())
+            .args(helper_args(LEAF, &dir))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        // written whole, then renamed: the reader never sees half a line
+        let tmp = dir.join("pids.tmp");
+        std::fs::write(&tmp, format!("{} {}", std::process::id(), leaf.id())).unwrap();
+        std::fs::rename(&tmp, dir.join("pids")).unwrap();
+    } else if arg.strip_prefix(LEAF).is_none() {
+        return;
+    }
+    std::thread::sleep(PARK);
+}
+
+/// A take-back while the run is going: the program and the program it started are both gone
+/// when `run` answers.
+#[test]
+fn a_stop_kills_the_whole_tree() {
+    let d = tempfile::tempdir().unwrap();
+    let reg = Registered::try_new("seat_w4").unwrap();
+    reg.set_host("h_w4");
+    let pids = d.path().join("pids");
+    // a bounded wait: a tree that never shows is a red test, not a hung one
+    let watcher = std::thread::spawn(move || {
+        let until = Instant::now() + Duration::from_secs(30);
+        let (mid, leaf) = loop {
+            let read = std::fs::read_to_string(&pids).ok().and_then(|s| {
+                let mut it = s.split_whitespace().map(str::parse::<u32>);
+                Some((it.next()?.ok()?, it.next()?.ok()?))
+            });
+            if let Some(p) = read {
+                break p;
+            }
+            if Instant::now() > until {
+                return None;
+            }
+            std::thread::yield_now();
+        };
+        // the handles are opened while both run, so "gone" below is about these two processes
+        let (mid, leaf) = (Process::open(mid).ok()?, Process::open(leaf).ok()?);
+        if !matches!(mid.wait(Duration::ZERO), Ok(false))
+            || !matches!(leaf.wait(Duration::ZERO), Ok(false))
+        {
+            return None;
+        }
+        Some((mid, leaf, stop_host("h_w4")))
+    });
+    let t0 = Instant::now();
+    let exe = std::env::current_exe().unwrap();
+    let o = run(&exe, &helper_args(MID, d.path()), 45, reg.stop());
+    let (mid, leaf, stopped) = watcher
+        .join()
+        .unwrap()
+        .expect("reason: tree_not_seen_running");
+    assert_eq!(stopped, 1, "reason: run_not_registered");
+    assert_eq!(o.stopped, Some("taken_back"), "reason: not_stopped");
+    assert!(o.started);
+    assert!(
+        t0.elapsed() < Duration::from_secs(40),
+        "reason: not_stopped"
+    );
+    let mid_gone = matches!(mid.wait(Duration::from_secs(5)), Ok(true));
+    let leaf_gone = matches!(leaf.wait(Duration::from_secs(5)), Ok(true));
+    if !leaf_gone {
+        // a red run does not leave the helper behind
+        if let Ok(p) = Process::open_terminable(leaf.pid()) {
+            let _ = p.terminate(1);
+        }
+    }
+    assert!(mid_gone, "reason: stopped_run_left_running");
+    assert!(leaf_gone, "reason: jump_child_left_running");
+}
+
+/// `run` gives the program no environment at all (not even SystemRoot). Windows' own ssh.exe,
+/// started that way inside the run's Job, still opens a connection: to a port nobody listens
+/// on, it says the connection was refused, not that it has no network.
+#[test]
+fn the_system_ssh_reaches_the_network_without_an_environment() {
+    let ssh = aibd::host_ssh::system_ssh().expect("reason: ssh_missing");
+    let port = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let args: Vec<String> = [
+        "-F",
+        "none",
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=5",
+        "-o",
+        "IdentityAgent=none",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ClearAllForwardings=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "UserKnownHostsFile=NUL",
+        "-o",
+        "GlobalKnownHostsFile=NUL",
+        "-p",
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .chain([port.to_string(), "nobody@127.0.0.1".into(), "true".into()])
+    .collect();
+    let reg = Registered::try_new("seat_w5").unwrap();
+    let o = run(&ssh, &args, 30, reg.stop());
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        o.started && o.stopped.is_none(),
+        "reason: ssh_not_run {err}"
+    );
+    assert_eq!(o.rc, Some(255), "reason: ssh_not_run {err}");
+    assert!(
+        err.contains(&format!("connect to host 127.0.0.1 port {port}")),
+        "reason: ssh_without_environment_has_no_network {err}"
+    );
+}
