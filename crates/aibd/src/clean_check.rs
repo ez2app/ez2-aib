@@ -347,17 +347,25 @@ mod tests {
         }
     }
 
-    const TEST: &str = "/w/clean-1/data";
-    const REAL: &str = "/home/me/AIB";
+    /// An absolute path on the platform the test runs on (Windows needs a drive).
+    fn abs(p: &str) -> String {
+        format!("{}{p}", if cfg!(windows) { "C:" } else { "" })
+    }
+    fn test_dir() -> String {
+        abs("/w/clean-1/data")
+    }
+    fn real_dir() -> String {
+        abs("/home/me/AIB")
+    }
     const TEST_KEY: &[u8] = b"aibd-pair-00112233445566778899aabbccddeeff";
     const REAL_KEY: &[u8] = b"aibd-pair-ffeeddccbbaa99887766554433221100";
 
     fn ready() -> Fake {
         let mut f = Fake::default();
         f.markers
-            .insert(TEST.into(), format!("{MARKER_HEAD}1128-170000-1"));
-        f.blobs.insert(TEST.into(), TEST_KEY.to_vec());
-        f.blobs.insert(REAL.into(), REAL_KEY.to_vec());
+            .insert(test_dir().into(), format!("{MARKER_HEAD}1128-170000-1"));
+        f.blobs.insert(test_dir().into(), TEST_KEY.to_vec());
+        f.blobs.insert(real_dir().into(), REAL_KEY.to_vec());
         f.keys.borrow_mut().insert(TEST_KEY.to_vec());
         f.keys.borrow_mut().insert(REAL_KEY.to_vec());
         f
@@ -367,7 +375,7 @@ mod tests {
         remove_test_key(
             Path::new(d),
             env.map(Path::new),
-            Some(Path::new(REAL)),
+            Some(Path::new(&real_dir())),
             win,
             f,
         )
@@ -377,15 +385,15 @@ mod tests {
     fn a_test_key_is_deleted_looked_for_and_then_its_files_go() {
         let f = ready();
         assert_eq!(
-            go(&f, TEST, Some(TEST), true).unwrap(),
+            go(&f, &test_dir(), Some(&test_dir()), true).unwrap(),
             "PAIR-KEY removed (test folder)"
         );
         assert_eq!(*f.deleted.borrow(), vec![TEST_KEY.to_vec()]);
-        assert_eq!(*f.removed.borrow(), vec![PathBuf::from(TEST)]);
+        assert_eq!(*f.removed.borrow(), vec![PathBuf::from(test_dir())]);
         assert!(f.keys.borrow().contains(REAL_KEY));
         // macOS: only the files (the Secure Enclave key is not kept anywhere)
         let f = ready();
-        assert!(go(&f, TEST, Some(TEST), false).is_ok());
+        assert!(go(&f, &test_dir(), Some(&test_dir()), false).is_ok());
         assert!(f.deleted.borrow().is_empty());
         assert_eq!(f.removed.borrow().len(), 1);
     }
@@ -394,23 +402,27 @@ mod tests {
     fn the_default_folder_is_never_a_test_folder() {
         let mut f = ready();
         f.markers
-            .insert(REAL.into(), format!("{MARKER_HEAD}planted"));
-        for d in [REAL, "/home/me/AIB/sub", "/home/me"] {
+            .insert(real_dir().into(), format!("{MARKER_HEAD}planted"));
+        for d in [real_dir(), abs("/home/me/AIB/sub"), abs("/home/me")] {
+            let d = d.as_str();
             let mut g = ready();
             g.markers.insert(d.into(), format!("{MARKER_HEAD}planted"));
             g.blobs.insert(d.into(), TEST_KEY.to_vec());
             assert_eq!(go(&g, d, Some(d), true), Err(Refused::IsDefault), "{d}");
             assert!(g.removed.borrow().is_empty() && g.deleted.borrow().is_empty());
         }
-        assert_eq!(go(&f, REAL, Some(REAL), false), Err(Refused::IsDefault));
+        assert_eq!(
+            go(&f, &real_dir(), Some(&real_dir()), false),
+            Err(Refused::IsDefault)
+        );
     }
 
     #[test]
     fn the_folder_must_be_named_twice() {
         let f = ready();
-        assert_eq!(go(&f, TEST, None, true), Err(Refused::NotNamedTwice));
+        assert_eq!(go(&f, &test_dir(), None, true), Err(Refused::NotNamedTwice));
         assert_eq!(
-            go(&f, TEST, Some("/w/clean-2/data"), true),
+            go(&f, &test_dir(), Some(&abs("/w/clean-2/data")), true),
             Err(Refused::NotNamedTwice)
         );
         assert!(f.removed.borrow().is_empty());
@@ -420,20 +432,32 @@ mod tests {
     fn no_marker_no_removal() {
         let mut f = ready();
         f.markers.clear();
-        assert_eq!(go(&f, TEST, Some(TEST), true), Err(Refused::NoMarker));
-        f.markers.insert(TEST.into(), MARKER_HEAD.to_string());
-        assert_eq!(go(&f, TEST, Some(TEST), true), Err(Refused::NoMarker));
+        assert_eq!(
+            go(&f, &test_dir(), Some(&test_dir()), true),
+            Err(Refused::NoMarker)
+        );
+        f.markers.insert(test_dir().into(), MARKER_HEAD.to_string());
+        assert_eq!(
+            go(&f, &test_dir(), Some(&test_dir()), true),
+            Err(Refused::NoMarker)
+        );
         f.markers
-            .insert(TEST.into(), "aib clean install test 1".to_string());
-        assert_eq!(go(&f, TEST, Some(TEST), true), Err(Refused::NoMarker));
+            .insert(test_dir().into(), "aib clean install test 1".to_string());
+        assert_eq!(
+            go(&f, &test_dir(), Some(&test_dir()), true),
+            Err(Refused::NoMarker)
+        );
         assert!(f.removed.borrow().is_empty());
     }
 
     #[test]
     fn a_running_aibd_keeps_its_key() {
         let mut f = ready();
-        f.running.insert(TEST.into());
-        assert_eq!(go(&f, TEST, Some(TEST), true), Err(Refused::Running));
+        f.running.insert(test_dir().into());
+        assert_eq!(
+            go(&f, &test_dir(), Some(&test_dir()), true),
+            Err(Refused::Running)
+        );
         assert!(f.deleted.borrow().is_empty() && f.removed.borrow().is_empty());
     }
 
@@ -445,34 +469,43 @@ mod tests {
             Err(Refused::NotAbsolute)
         );
         let mut f = ready();
-        f.links.insert("/w".into());
+        f.links.insert(abs("/w").into());
         assert_eq!(
-            go(&f, TEST, Some(TEST), true),
-            Err(Refused::Link("/w".into()))
+            go(&f, &test_dir(), Some(&test_dir()), true),
+            Err(Refused::Link(abs("/w").into()))
         );
     }
 
     #[test]
     fn a_test_key_named_like_the_real_one_is_refused() {
         let mut f = ready();
-        f.blobs.insert(TEST.into(), REAL_KEY.to_vec());
+        f.blobs.insert(test_dir().into(), REAL_KEY.to_vec());
         for win in [true, false] {
-            assert_eq!(go(&f, TEST, Some(TEST), win), Err(Refused::SameAsReal));
+            assert_eq!(
+                go(&f, &test_dir(), Some(&test_dir()), win),
+                Err(Refused::SameAsReal)
+            );
         }
         assert!(f.deleted.borrow().is_empty() && f.removed.borrow().is_empty());
         assert!(f.keys.borrow().contains(REAL_KEY));
         // a Windows key name that is not one aibd makes
         let mut f = ready();
         f.blobs
-            .insert(TEST.into(), b"Microsoft Passport key".to_vec());
-        assert_eq!(go(&f, TEST, Some(TEST), true), Err(Refused::BadKeyName));
+            .insert(test_dir().into(), b"Microsoft Passport key".to_vec());
+        assert_eq!(
+            go(&f, &test_dir(), Some(&test_dir()), true),
+            Err(Refused::BadKeyName)
+        );
     }
 
     #[test]
     fn a_key_still_there_after_delete_is_a_failure() {
         let mut f = ready();
         f.sticky = true;
-        assert_eq!(go(&f, TEST, Some(TEST), true), Err(Refused::StillThere));
+        assert_eq!(
+            go(&f, &test_dir(), Some(&test_dir()), true),
+            Err(Refused::StillThere)
+        );
         // the files stay, so the check can say what is left
         assert!(f.removed.borrow().is_empty());
     }
