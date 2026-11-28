@@ -1352,7 +1352,7 @@ pub fn scan_all(
             }
         });
         let (c1, s1) = scan_rule(r, roots, procs, now);
-        crate::disk_clean_progress::with(|p| p.step(r.id));
+        crate::disk_clean_progress::with(|p| p.step(r.id, r.why));
         c.extend(c1);
         s.extend(s1);
     }
@@ -1779,7 +1779,7 @@ fn scan_now_at(
     // 紅級 (disk_clean_red): the big items of level 4 aibd found itself, each its own id
     crate::disk_clean_progress::with(|p| p.stage("red", Duration::ZERO));
     let (red_rows, red) = crate::disk_clean_red::scan_red(&scan_id, &big, procs, now);
-    crate::disk_clean_progress::with(|p| p.step("red"));
+    crate::disk_clean_progress::with(|p| p.step("red", "red"));
     let total: u64 = rows.iter().map(|(_, c)| c.bytes).sum();
     *last() = Some(Scan {
         id: scan_id.clone(),

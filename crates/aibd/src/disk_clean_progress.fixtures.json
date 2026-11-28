@@ -1,0 +1,10 @@
+{
+  "idle": {"state": "idle", "scan_no": 0, "started_at": 0, "stage": "", "steps_done": 0, "steps_total": 0,
+           "now": "", "now_kind": "", "build_dirs": 0, "build_dirs_max": 20000, "deadline_s": 0, "stage_ms": {}},
+  "scanning": {"state": "scanning", "scan_no": 3, "started_at": 1795866000, "stage": "build", "steps_done": 24,
+               "steps_total": 32, "now": "aib-preview-log", "now_kind": "log", "build_dirs": 11873,
+               "build_dirs_max": 20000, "deadline_s": 71, "stage_ms": {"start": 412, "purge": 9, "rules": 6380}},
+  "done": {"state": "done", "scan_no": 3, "started_at": 1795866000, "stage": "done", "steps_done": 32,
+           "steps_total": 32, "now": "red", "now_kind": "red", "build_dirs": 20000, "build_dirs_max": 20000,
+           "deadline_s": 0, "stage_ms": {"start": 412, "purge": 9, "rules": 6911, "build": 41020, "big": 2210, "red": 3}}
+}

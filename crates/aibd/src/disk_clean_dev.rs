@@ -721,7 +721,7 @@ pub fn big_list(places: Vec<Big>, snapshots: Option<u64>, limit: Duration) -> Ve
     for b in places {
         out.extend(big_one(&b, until));
         // the page's progress: a place not there is a step done too
-        crate::disk_clean_progress::with(|pr| pr.step(&b.key));
+        crate::disk_clean_progress::with(|pr| pr.step(&b.key, b.what.word()));
     }
     if let Some(n) = snapshots.filter(|n| *n > 0) {
         out.push(json!({
@@ -1308,6 +1308,7 @@ mod tests {
         assert_eq!(p["steps_done"], total, "reason: steps_not_all_said {p}");
         assert_eq!(p["state"], "done");
         assert_eq!(p["now"], "red");
+        assert_eq!(p["now_kind"], "red");
         assert!(
             p["build_dirs"].as_u64().unwrap() >= 1,
             "reason: dirs_not_counted {p}"

@@ -35,6 +35,7 @@ struct Inner {
     steps_done: u64,
     steps_total: u64,
     now: String,
+    now_kind: &'static str,
     build_dirs: u64,
     stage_ms: Vec<(&'static str, u64)>,
 }
@@ -89,11 +90,13 @@ impl Progress {
         g.deadline = deadline;
     }
 
-    /// One step done; `now` is its fixed name (a rule id, a big place's key), never a path.
-    pub fn step(&self, now: &str) {
+    /// One step done; `now` is its fixed name (a rule id, a big place's key), never a path, and
+    /// `kind` its closed code (a row's `why`, a big item's `what`, `red`), the one the page words.
+    pub fn step(&self, now: &str, kind: &'static str) {
         let mut g = self.lock();
         g.steps_done += 1;
         g.now = now.to_owned();
+        g.now_kind = kind;
     }
 
     /// The build caches' search looked in one more folder.
@@ -133,7 +136,7 @@ impl Progress {
         json!({
             "state": state, "scan_no": g.scan_no, "started_at": g.started_at,
             "stage": g.stage, "steps_done": g.steps_done, "steps_total": g.steps_total,
-            "now": g.now, "build_dirs": g.build_dirs,
+            "now": g.now, "now_kind": g.now_kind, "build_dirs": g.build_dirs,
             "build_dirs_max": crate::disk_clean_dev::DIRS_MAX, "deadline_s": left,
             "stage_ms": ms,
         })
@@ -151,6 +154,7 @@ const fn fresh(scanning: bool, scan_no: u64, started_at: u64) -> Inner {
         steps_done: 0,
         steps_total: 0,
         now: String::new(),
+        now_kind: "",
         build_dirs: 0,
         stage_ms: Vec::new(),
     }
@@ -235,7 +239,7 @@ mod tests {
         assert!(!p.claim(101), "reason: two_scans_at_once");
         p.total(3);
         p.stage("rules", Duration::ZERO);
-        p.step("caches");
+        p.step("caches", "app_cache");
         p.stage("build", Duration::from_secs(90));
         p.dir_seen();
         p.dir_seen();
@@ -247,6 +251,7 @@ mod tests {
         assert_eq!(v["steps_done"], 1, "reason: step_not_counted");
         assert_eq!(v["steps_total"], 3);
         assert_eq!(v["now"], "caches");
+        assert_eq!(v["now_kind"], "app_cache");
         assert_eq!(v["build_dirs"], 2);
         assert!(v["deadline_s"].as_u64().unwrap() <= 90 && v["deadline_s"].as_u64().unwrap() >= 89);
         assert!(
@@ -257,9 +262,9 @@ mod tests {
             v["stage_ms"].get("build").is_none(),
             "reason: open_stage_timed"
         );
-        p.step("build");
+        p.step("build", "build_cache");
         p.stage("rules", Duration::ZERO);
-        p.step("logs");
+        p.step("logs", "log");
         p.end();
         let v = p.json();
         assert_eq!(v["state"], "done");
@@ -276,6 +281,38 @@ mod tests {
         assert_eq!(v["scan_no"], 2);
         assert_eq!(v["steps_done"], 0, "reason: old_steps_kept");
         assert_eq!(v["build_dirs"], 0);
+    }
+
+    /// IFACE-diskclean-progress r1: the three shared fixtures (the page's tests read the same
+    /// file) have exactly the fields aibd sends, in each state.
+    #[test]
+    fn the_fixtures_have_the_fields_aibd_sends() {
+        let f: Value =
+            serde_json::from_str(include_str!("disk_clean_progress.fixtures.json")).expect("json");
+        let p = Progress::new();
+        let keys = |v: &Value| {
+            let mut k: Vec<String> = v.as_object().expect("object").keys().cloned().collect();
+            k.sort();
+            k
+        };
+        let idle = p.json();
+        assert_eq!(keys(&f["idle"]), keys(&idle), "reason: fixture_fields");
+        assert!(p.claim(1));
+        p.total(2);
+        p.stage("build", Duration::from_secs(90));
+        assert_eq!(keys(&f["scanning"]), keys(&p.json()));
+        p.step("dev-build", "build_cache");
+        p.end();
+        assert_eq!(keys(&f["done"]), keys(&p.json()));
+        for (state, v) in [
+            ("idle", &f["idle"]),
+            ("scanning", &f["scanning"]),
+            ("done", &f["done"]),
+        ] {
+            assert_eq!(v["state"], state);
+            assert!(STAGES.contains(&v["stage"].as_str().unwrap()) || v["stage"] == "");
+        }
+        assert_eq!(idle["build_dirs_max"], f["idle"]["build_dirs_max"]);
     }
 
     /// A claimed scan ends when its claim drops, a panic too; while it runs another is refused.
@@ -299,15 +336,15 @@ mod tests {
     #[test]
     fn steps_reach_this_thread_s_progress_only() {
         static P: Progress = Progress::new();
-        with(|p| p.step("nowhere"));
+        with(|p| p.step("nowhere", "log"));
         {
             let _on = on(&P);
-            with(|p| p.step("here"));
-            std::thread::spawn(|| with(|p| p.step("other_thread")))
+            with(|p| p.step("here", "log"));
+            std::thread::spawn(|| with(|p| p.step("other_thread", "log")))
                 .join()
                 .unwrap();
         }
-        with(|p| p.step("after"));
+        with(|p| p.step("after", "log"));
         let v = P.json();
         assert_eq!(v["now"], "here");
         assert_eq!(v["steps_done"], 1, "reason: step_reached_elsewhere {v}");
