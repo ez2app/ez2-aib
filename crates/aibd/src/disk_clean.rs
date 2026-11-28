@@ -617,7 +617,11 @@ pub fn procs_now() -> Option<Vec<Proc>> {
             Proc {
                 name: p.name().to_string_lossy().into_owned(),
                 paths,
-                exe: p.exe().map(Path::to_path_buf),
+                // Windows gives an empty path for system processes: no file to look at
+                exe: p
+                    .exe()
+                    .filter(|e| !e.as_os_str().is_empty())
+                    .map(Path::to_path_buf),
             }
         })
         .collect();

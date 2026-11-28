@@ -1167,11 +1167,17 @@ mod tests {
         assert!(bad.is_empty(), "reason: guide_read_elsewhere {bad:?}");
         // api.rs 1, seat_input.rs 4 (two list entries, two arms), server.rs 2 (start-up, hook)
         assert!(hits.len() <= 7, "reason: guide_used_more {hits:?}");
-        // the facts it is told: a seat open's outcome, claude's login, a signature check ended
+        // the facts it is told: a seat open's outcome, claude's login, a signature check that
+        // starts (`checking`, N4) and ends
         told.sort();
         assert_eq!(
             told,
-            ["seats.rs", "session_policy_setup.rs", "workspace.rs"],
+            [
+                "seats.rs",
+                "session_policy_setup.rs",
+                "session_policy_setup.rs",
+                "workspace.rs"
+            ],
             "reason: guide_told_elsewhere"
         );
         // and what tells it answers nothing back
