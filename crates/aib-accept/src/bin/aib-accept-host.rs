@@ -24,14 +24,14 @@
 //! Exit: 0 every check passed; 1 a check failed; 2 usage or a broken environment; 3 nothing
 //! failed but the aibd under test does not build B2 yet (`next_version`): not a pass.
 
+use aib_accept::daemon::{self, wait_for, work_root, Aibd};
 use aib_accept::host::{self, Pinned};
-use aib_accept::{parse_response, Answer, Receipt};
+use aib_accept::{Answer, Receipt};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::Instant;
 
 const USAGE: &str = "aib-accept-host --aibd PATH [--target NAME [--keep-host]] [--keep]\n  \
     --aibd       the aibd binary to accept (a CI or release build of the head under test)\n  \
@@ -93,26 +93,6 @@ fn parse_args(a: &[String]) -> Result<Args, String> {
     })
 }
 
-// ADR 0005 names one exception for one-shot command-line tools with no timer registry (same as
-// aib-accept): this program's only clock is "poll again in a moment, until a deadline".
-#[allow(clippy::disallowed_methods)]
-fn pause(ms: u64) {
-    std::thread::sleep(Duration::from_millis(ms));
-}
-
-fn wait_for<T>(secs: u64, mut f: impl FnMut() -> Option<T>) -> Option<T> {
-    let end = Instant::now() + Duration::from_secs(secs);
-    loop {
-        if let Some(v) = f() {
-            return Some(v);
-        }
-        if Instant::now() >= end {
-            return None;
-        }
-        pause(200);
-    }
-}
-
 /// The system's ssh, never one found on PATH. On Windows the system folder the OS was started
 /// with (`SystemRoot`): this script is a check, not a defence, and says which one it ran.
 fn system_ssh() -> Result<PathBuf, String> {
@@ -137,336 +117,6 @@ fn null_file() -> &'static str {
         "NUL"
     } else {
         "/dev/null"
-    }
-}
-
-/// The folder a run works in: the system's temp folder, except on Windows, where that is under
-/// the person's profile (`%LOCALAPPDATA%\\Temp`): there a folder at the system drive's root.
-fn work_root() -> PathBuf {
-    if cfg!(windows) {
-        let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-        PathBuf::from(format!("{drive}\\")).join("aib-accept")
-    } else {
-        std::env::temp_dir()
-    }
-}
-
-/// The run's own home (HOME / USERPROFILE / the AIB home all under it).
-fn run_home(work: &Path) -> PathBuf {
-    work.join("home")
-}
-
-/// The whole environment of the aibd under test: a system PATH, and every home it may read
-/// pointed into the work folder.
-fn run_env(work: &Path) -> Vec<(&'static str, std::ffi::OsString)> {
-    let home = run_home(work);
-    let aib = home.join(".ez2-aib");
-    let tmp = work.join("tmp");
-    let mut e: Vec<(&'static str, std::ffi::OsString)> = vec![
-        ("HOME", home.clone().into()),
-        ("USERPROFILE", home.clone().into()),
-        ("EZ2_AIB_STATE_ROOT", aib.clone().into()),
-        ("EZ2_AIB_HOME", aib.into()),
-        ("TMPDIR", tmp.clone().into()),
-        ("TEMP", tmp.clone().into()),
-        ("TMP", tmp.into()),
-        ("USER", "accept".into()),
-        ("USERNAME", "accept".into()),
-        ("LANG", "C".into()),
-    ];
-    if cfg!(windows) {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        let sys32 = PathBuf::from(&root).join("System32");
-        let mut path = sys32.into_os_string();
-        path.push(";");
-        path.push(&root);
-        e.push(("SystemRoot", root));
-        e.push(("PATH", path));
-        e.push(("LOCALAPPDATA", home.join("AppData").join("Local").into()));
-        e.push(("APPDATA", home.join("AppData").join("Roaming").into()));
-    } else {
-        e.push(("PATH", "/usr/bin:/bin:/usr/sbin:/sbin".into()));
-    }
-    e
-}
-
-/// The start-up line's address (a loopback port) and the token its file holds.
-fn start_line(info: &Value) -> Result<(SocketAddr, String), String> {
-    let addr: SocketAddr = info["listening"]
-        .as_str()
-        .and_then(|s| s.parse().ok())
-        .ok_or("start-up line: bad address")?;
-    if !addr.ip().is_loopback() || addr.port() == 0 {
-        return Err(format!("aibd listens on {addr}, not a loopback port"));
-    }
-    let token = info["token_file"]
-        .as_str()
-        .ok_or("start-up line: no token_file")
-        .and_then(|p| std::fs::read_to_string(p).map_err(|_| "token file unreadable"))?
-        .trim()
-        .to_string();
-    if token.is_empty() {
-        return Err("empty token".into());
-    }
-    Ok((addr, token))
-}
-
-/// The aibd under test, on the script's own data folder.
-struct Aibd {
-    child: Child,
-    addr: SocketAddr,
-    token: String,
-    cred: Option<String>,
-    data: PathBuf,
-}
-
-impl Aibd {
-    fn start(exe: &Path, work: &Path) -> Result<Aibd, String> {
-        let data = work.join("data");
-        for d in [
-            data.clone(),
-            run_home(work).join(".ez2-aib"),
-            work.join("tmp"),
-        ] {
-            std::fs::create_dir_all(&d).map_err(|e| format!("folder {}: {e}", d.display()))?;
-        }
-        let out_path = work.join("aibd.out");
-        let out = std::fs::File::create(&out_path).map_err(|e| format!("log file: {e}"))?;
-        let err =
-            std::fs::File::create(work.join("aibd.err")).map_err(|e| format!("log file: {e}"))?;
-        let mut child = Command::new(exe);
-        // 3e53b L1: nothing of the owner's environment; every home the aibd may read is the run's
-        child.env_clear();
-        for (k, v) in run_env(work) {
-            child.env(k, v);
-        }
-        let mut child = child
-            .env("AIBD_BIND", "127.0.0.1:0")
-            .env("AIBD_DATA_DIR", &data)
-            .env("AIBD_PAIRING", "terminal-unverified")
-            // the receipt switch makes aibd's own key at start (receipt_link): what host_reach uses
-            .env("AIBD_RECEIPT_RUN", "1")
-            .env_remove("AIBD_ALLOWED_ORIGINS")
-            .stdin(Stdio::null())
-            .stdout(out)
-            .stderr(err)
-            .spawn()
-            .map_err(|e| format!("start aibd: {e}"))?;
-        let line = wait_for(30, || {
-            if matches!(child.try_wait(), Ok(Some(_))) {
-                return Some(None);
-            }
-            let text = std::fs::read_to_string(&out_path).ok()?;
-            text.lines()
-                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-                .find(|v| v["listening"].is_string())
-                .map(Some)
-        });
-        let info = match line {
-            Some(Some(v)) => v,
-            other => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(match other {
-                    Some(None) => format!("aibd exited at start (see {})", work.display()),
-                    _ => "no start-up line within 30 s".into(),
-                });
-            }
-        };
-        let parsed = start_line(&info);
-        match parsed {
-            Ok((addr, token)) => Ok(Aibd {
-                child,
-                addr,
-                token,
-                cred: None,
-                data,
-            }),
-            Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                Err(e)
-            }
-        }
-    }
-
-    /// One request; `bearer` goes in a header only, never in the URL.
-    fn raw(
-        &self,
-        method: &str,
-        path: &str,
-        bearer: Option<&str>,
-        headers: &str,
-        body: &[u8],
-        read_s: u64,
-    ) -> Result<Vec<u8>, String> {
-        let mut s = TcpStream::connect_timeout(&self.addr, Duration::from_secs(5))
-            .map_err(|e| format!("{method} {path}: connect: {e}"))?;
-        s.set_read_timeout(Some(Duration::from_secs(read_s)))
-            .map_err(|e| e.to_string())?;
-        let auth = bearer
-            .map(|b| format!("Authorization: Bearer {b}\r\n"))
-            .unwrap_or_default();
-        let head = format!(
-            "{method} {path} HTTP/1.1\r\nHost: {}\r\n{auth}Connection: close\r\n{headers}\
-             Content-Length: {}\r\n\r\n",
-            self.addr,
-            body.len()
-        );
-        s.write_all(head.as_bytes())
-            .and_then(|()| s.write_all(body))
-            .map_err(|e| format!("{method} {path}: send: {e}"))?;
-        let mut raw = Vec::new();
-        s.take(16 * 1024 * 1024)
-            .read_to_end(&mut raw)
-            .map_err(|e| format!("{method} {path}: read: {e}"))?;
-        Ok(raw)
-    }
-
-    /// A JSON call as the start-up token (pairing) or, once paired, as the page.
-    fn call(
-        &self,
-        method: &str,
-        path: &str,
-        body: Option<&Value>,
-        read_s: u64,
-    ) -> Result<Answer, String> {
-        let b = body.map(Value::to_string).unwrap_or_default();
-        let who = self.cred.as_deref().unwrap_or(&self.token);
-        let raw = self.raw(
-            method,
-            path,
-            Some(who),
-            "Content-Type: application/json\r\n",
-            b.as_bytes(),
-            read_s,
-        )?;
-        parse_response(&raw).map_err(|e| format!("{method} {path}: {e}"))
-    }
-
-    /// `aibd ctl pair`'s steps, answered by the script: this aibd is its own.
-    fn pair(&mut self) -> Result<String, String> {
-        let made = self.call("POST", "/api/v1/pair/codes", None, 30)?;
-        if made.code != 200 && made.code != 201 {
-            return Err(format!("pair code: http {} {}", made.code, made.json));
-        }
-        let id = made.json["pair_id"]
-            .as_str()
-            .ok_or("no pair_id")?
-            .to_owned();
-        let code = made.json["code"].as_str().ok_or("no code")?.to_owned();
-        if !id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-        {
-            return Err("pair_id is not one word".into());
-        }
-        let headers = format!(
-            "Origin: http://{}\r\nContent-Type: application/x-www-form-urlencoded\r\n",
-            self.addr
-        );
-        let html = self.raw(
-            "POST",
-            "/api/v1/pair/redeem",
-            None,
-            &headers,
-            format!("code={code}").as_bytes(),
-            30,
-        )?;
-        let html = String::from_utf8_lossy(&html);
-        let key = "setItem('aib.page_credential','";
-        let cred = html
-            .find(key)
-            .map(|i| &html[i + key.len()..])
-            .and_then(|r| r.split('\'').next())
-            .filter(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_graphic()))
-            .ok_or("the code was not redeemed")?
-            .to_owned();
-        let path = format!("/api/v1/pair/codes/{id}");
-        let short = self.call("GET", &path, None, 30)?.json["short_code"]
-            .as_str()
-            .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
-            .ok_or("no short code")?
-            .to_owned();
-        let c = self.call(
-            "POST",
-            &format!("{path}/confirm"),
-            Some(&json!({"short_code": short})),
-            30,
-        )?;
-        if c.code >= 300 {
-            return Err(format!("confirm: http {} {}", c.code, c.json));
-        }
-        self.cred = Some(cred);
-        Ok(format!(
-            "paired (pair {id}), terminal-unverified, own data folder"
-        ))
-    }
-
-    fn act(&self, body: &Value, read_s: u64) -> Result<Answer, String> {
-        self.call("POST", "/api/v1/act", Some(body), read_s)
-    }
-
-    fn guide(&self) -> Result<Value, String> {
-        let a = self.call("GET", "/api/v1/guide", None, 60)?;
-        if a.code != 200 {
-            return Err(format!("guide: http {} {}", a.code, a.json));
-        }
-        Ok(a.json)
-    }
-
-    fn list_path(&self) -> PathBuf {
-        self.data.join("trusted").join("hosts.json")
-    }
-
-    fn key_path(&self) -> PathBuf {
-        self.data.join("trusted").join("delegate_ed25519")
-    }
-
-    /// Write the pinned list of the script's own aibd (beside, then renamed over: aibd never
-    /// reads half a file). `None` removes it.
-    fn set_list(&self, hosts: Option<Vec<Value>>) -> Result<(), String> {
-        let p = self.list_path();
-        match hosts {
-            None => match std::fs::remove_file(&p) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    Err(format!("remove list: {e}"))
-                }
-                _ => Ok(()),
-            },
-            Some(h) => {
-                if let Some(d) = p.parent() {
-                    std::fs::create_dir_all(d).map_err(|e| format!("trusted folder: {e}"))?;
-                }
-                let tmp = p.with_extension("json.accept");
-                std::fs::write(&tmp, json!({ "hosts": h }).to_string())
-                    .and_then(|()| std::fs::rename(&tmp, &p))
-                    .map_err(|e| format!("write list: {e}"))
-            }
-        }
-    }
-
-    fn finish(mut self) {
-        #[cfg(not(windows))]
-        {
-            let _ = Command::new("kill")
-                .args(["-INT", &self.child.id().to_string()])
-                .status();
-            if wait_for(10, || self.child.try_wait().ok().flatten()).is_some() {
-                return;
-            }
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-impl Drop for Aibd {
-    fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None)) {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-        }
     }
 }
 
@@ -902,12 +552,9 @@ fn main() -> ExitCode {
         }
     };
     let work = work_root().join(format!("aib-accept-host-{}", std::process::id()));
-    let real_home =
-        std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
     // ebab8 11-28 21:55: the AIB home of this run is printed and must be apart from the owner's;
-    // if it is not, no aibd is started
-    println!("AIB home {}", run_home(&work).join(".ez2-aib").display());
-    if let Err(e) = host::home_is_apart(&run_home(&work), real_home.as_deref()) {
+    // if it is not (or the owner's cannot be read), no aibd is started
+    if let Err(e) = daemon::home_check(&work) {
         eprintln!("refused: {e}");
         println!("ACCEPT_FAIL environment");
         return ExitCode::from(2);
@@ -956,6 +603,7 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aib_accept::daemon::{run_env, run_home};
 
     /// 3e53b L1 / ebab8 21:55: every home the aibd under test may read is inside the work
     /// folder, and nothing else of the person's environment is handed over
