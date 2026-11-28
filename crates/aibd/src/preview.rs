@@ -829,6 +829,12 @@ pub(crate) fn record(store: &aib_store::Store, kind: &str, payload: Value) {
 pub(crate) fn reap(store: &aib_store::Store, id: &str) -> Option<(u16, String, String, String)> {
     let mut g = live();
     let ended = g.get_mut(id)?.child.try_wait().ok().flatten();
+    // 預覽試跑 (ebab8 23:20 (a)): an ended build reads as not running; it is noted and let go of
+    // once the switch is off (the child keeps its exit status till then)
+    let reap_while_dry = crate::dryrun::on();
+    if ended.is_some() && reap_while_dry {
+        return None;
+    }
     if let Some(status) = ended {
         let l = g.remove(id);
         drop(g);

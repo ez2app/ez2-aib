@@ -866,7 +866,10 @@ pub async fn tree(
     };
     let read = tokio::task::spawn_blocking(move || {
         // L2: a write aibd did not make lets go of the tree before it is read
-        if let Some(p) = tree_path() {
+        // 預覽試跑 (ebab8 23:20 (a)): the tree is read as it is; the outside-write check (it lets
+        // go of the tree and journals) waits for the switch off
+        let tree_while_dry = crate::dryrun::on();
+        if let Some(p) = tree_path().filter(|_| !tree_while_dry) {
             crate::plan_route::check_outside(&p, Some(&*st.store));
         }
         // once the nodes are in aibd (AIBD_TREE_IN_DB at a start), the table is the tree

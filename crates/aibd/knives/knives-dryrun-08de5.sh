@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the clean plan / run test is cfg(unix) (a link and the version folders)
-# DRK1–DRK36 (DESIGN-preview-dryrun-ebab8-1128 r1; 3e53b PRE-READ-preview-dryrun-3e53b-1128 M1–M3,
+# DRK1–DRK41 (DESIGN-preview-dryrun-ebab8-1128 r1; 3e53b PRE-READ-preview-dryrun-3e53b-1128 M1–M3,
 # DR2–DR10 DR13–DR15): a preview run dry raises no window, takes and counts no gate, never runs a dry
 # ticket (not even once the switch is off), only reads a real one; an act with no plan, a batch, a
 # key and a pairing are refused; the switch is a preview's own, for its own id, two hours; what an act
@@ -22,6 +22,16 @@ rd() { python3 -I scripts/knife.py crates/aibd/src/disk_clean_red.rs "$1" "$2" -
 sx() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" --expect-fail "dryrun::tests::$3" \
   -- cargo test -p aibd --locked --lib "dryrun::tests::$3"; }
 gd() { python3 -I scripts/knife.py crates/aibd/src/guide.rs "$1" "$2" --expect-fail "dryrun::tests::$3" \
+  -- cargo test -p aibd --locked --lib "dryrun::tests::$3"; }
+wsk() { python3 -I scripts/knife.py crates/aibd/src/workspace.rs "$1" "$2" --expect-fail "dryrun::tests::$3" \
+  -- cargo test -p aibd --locked --lib "dryrun::tests::$3"; }
+puk() { python3 -I scripts/knife.py crates/aibd/src/preview_up.rs "$1" "$2" --expect-fail "preview_up::tests::$3" \
+  -- cargo test -p aibd --locked --lib "preview_up::tests::$3"; }
+dok() { python3 -I scripts/knife.py crates/aibd/src/docs.rs "$1" "$2" --expect-fail "dryrun::tests::$3" \
+  -- cargo test -p aibd --locked --lib "dryrun::tests::$3"; }
+pvk() { python3 -I scripts/knife.py crates/aibd/src/preview.rs "$1" "$2" --expect-fail "dryrun::tests::$3" \
+  -- cargo test -p aibd --locked --lib "dryrun::tests::$3"; }
+trk() { python3 -I scripts/knife.py crates/aibd/src/tree_read.rs "$1" "$2" --expect-fail "dryrun::tests::$3" \
   -- cargo test -p aibd --locked --lib "dryrun::tests::$3"; }
 # DRK1 (M1, DR2) a dry ticket's record matches like a real one
 ow '        && !rec.dry' '        && true // knife' a_dry_record_never_matches
@@ -91,8 +101,18 @@ dc '    if scan_while_dry {' '    if scan_while_dry && false { // knife' a_scan_
 dc '                if patrol_due(&home, now) && !crate::dryrun::on() {' '                if patrol_due(&home, now) { // knife' a_scan_deletes_no_trash_while_dry
 # DRK34 (3e53b REVIEW-pvtry59 L2) a GET route not judged a read runs dry
 dr '        return route.is_some_and(|r| !GET_READS.contains(&r));' '        return route.is_some_and(|r| !GET_READS.contains(&r)) && false; // knife' while_dry_no_route_but_reads_and_acts_runs
-# DRK35 (L2) a GET that writes (a read event) is listed as a read
-dr '    crate::guard::GUIDE,' '    crate::guard::GUIDE, crate::guard::DOC, // knife' while_dry_no_route_but_reads_and_acts_runs
+# DRK35 (L2) a GET that is a write (pair_code mints a credential) is listed as a read
+dr '    crate::guard::GUIDE,' '    crate::guard::GUIDE, crate::guard::PAIR_CODE, // knife' while_dry_no_route_but_reads_and_acts_runs
 # DRK36 (L2) the guide journals while dry (under version / guide)
 gd '    if guide_while_dry {' '    if guide_while_dry && false { // knife' every_get_route_is_judged
-echo "KNIVES-OK dryrun 36"
+# DRK37 (ebab8 23:20 (a)) a dry tree read runs the outside-write check (lets go, journals)
+wsk '        if let Some(p) = tree_path().filter(|_| !tree_while_dry) {' '        if let Some(p) = tree_path().filter(|_| !tree_while_dry || true) { // knife' while_dry_a_read_skips_its_side_write
+# DRK38 (a) a dry preview-tree read makes its scratch folders
+puk '    if !dirs_while_dry {' '    if !dirs_while_dry || true { // knife' heads_merge_into_the_previews_own_worktree
+# DRK39 (a) a dry doc read writes its read event
+dok '    let ev = ev.filter(|_| !doc_while_dry);' '    let ev = ev.filter(|_| !doc_while_dry || true); // knife' while_dry_a_read_skips_its_side_write
+# DRK40 (a) a dry previews read reaps an ended build (and journals it)
+pvk '    if ended.is_some() && reap_while_dry {' '    if ended.is_some() && reap_while_dry && false { // knife' while_dry_a_read_skips_its_side_write
+# DRK41 (a) a dry seat tree read writes its read event
+trk '    if journal_while_dry {' '    if journal_while_dry && false { // knife' while_dry_a_read_skips_its_side_write
+echo "KNIVES-OK dryrun 41"

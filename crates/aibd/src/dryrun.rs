@@ -365,9 +365,14 @@ pub async fn mark(req: Request<Body>, next: Next) -> Response {
 pub const DRY_WRITE_ROUTES: &[&str] = &[crate::guard::ACT];
 
 /// The GET routes that run while dry (3e53b REVIEW-pvtry59 L2; 08de5 11-28 audit of each
-/// handler): they read, and change nothing past an expiry by time. `seats` and `pair_status` drop
-/// expired network cards / pairs from memory (the guard does the same on every request);
-/// `version` and `guide` journal through [`crate::guide::noticed`], which is silent while dry.
+/// handler; ebab8 23:20: a dry run is looked at as usual, so a read is served and only what it
+/// writes on the side waits). They read, and change nothing past an expiry by time: `seats` and
+/// `pair_status` drop expired network cards / pairs from memory (the guard does the same on every
+/// request); `version` and `guide` journal through [`crate::guide::noticed`], silent while dry.
+/// Read with their side write skipped while dry: `tree` (the outside-write check), the preview
+/// tree and `preview_up` (their scratch folders), `doc` and the seat tree's three (the read
+/// event), `previews` (an ended build is noted once off; no auto swap inside a preview).
+/// `hosts` runs `aib lease status --json` on each test machine: a status read there.
 pub const GET_READS: &[&str] = &[
     crate::guard::HEALTH,
     crate::guard::EVENTS,
@@ -383,11 +388,17 @@ pub const GET_READS: &[&str] = &[
     crate::guard::BRAINS,
     crate::guard::BRAIN_CANDIDATES,
     crate::guard::HOST,
+    crate::guard::TREE,
     crate::guard::ASSIGNMENTS,
     crate::guard::NODE_ASSIGNMENTS,
     crate::guard::NODE,
+    crate::guard::HOSTS,
     crate::guard::NODE_USAGE,
+    crate::guard::NODE_PREVIEW_TREE,
+    crate::guard::PREVIEW_UP,
+    crate::guard::DOC,
     crate::guard::SEARCH,
+    crate::guard::PREVIEW,
     crate::guard::PREVIEW_SWAP,
     crate::guard::PREFS,
     crate::guard::NOW,
@@ -396,6 +407,9 @@ pub const GET_READS: &[&str] = &[
     crate::guard::SLOTS,
     crate::guard::USAGE,
     crate::guard::SEAT,
+    crate::guard::SEAT_TREE,
+    crate::guard::SEAT_TREE_LOG,
+    crate::guard::SEAT_TREE_DIFF,
     crate::guard::SEAT_SESSIONS,
     crate::guard::SESSIONS,
     crate::guard::SESSION,
@@ -407,22 +421,9 @@ pub const GET_READS: &[&str] = &[
     crate::guard::OWNER_CHECK,
     crate::guard::GUIDE,
 ];
-/// The GET routes refused while dry, each for what it writes: `tree` (a marker removed, an
-/// event), `node_preview_tree` / `preview_up` (folders made), `doc` (a read event), `previews`
-/// (reaps, starts a swap), the seat tree's three (a read event each), `pair_code` (mints a
-/// credential), `hosts` (runs a program on each test machine).
-pub const GET_WRITES: &[&str] = &[
-    crate::guard::TREE,
-    crate::guard::NODE_PREVIEW_TREE,
-    crate::guard::PREVIEW_UP,
-    crate::guard::DOC,
-    crate::guard::PREVIEW,
-    crate::guard::SEAT_TREE,
-    crate::guard::SEAT_TREE_LOG,
-    crate::guard::SEAT_TREE_DIFF,
-    crate::guard::PAIR_CODE,
-    crate::guard::HOSTS,
-];
+/// The GET routes refused while dry, being a write: `pair_code` mints a credential (the
+/// start-up token's, never the page's).
+pub const GET_WRITES: &[&str] = &[crate::guard::PAIR_CODE];
 
 /// Whether a request is answered 501 before it runs, while dry: [`REFUSED_ROUTES`]; a read of a
 /// route not in [`GET_READS`] (a page's own file, matched by no route, is read); any other method
@@ -833,12 +834,61 @@ mod tests {
         );
     }
 
+    /// ebab8 23:20 (a): a GET that writes on the side while it reads is served while dry, its
+    /// write skipped: each such write waits on the switch, read before it.
+    #[test]
+    fn while_dry_a_read_skips_its_side_write() {
+        for (name, src, gate, write) in [
+            (
+                "tree",
+                include_str!("workspace.rs"),
+                concat!(
+                    "        if let Some(p) = tree_path().filter(|_| !tree_",
+                    "while_dry) {"
+                ),
+                "crate::plan_route::check_outside(&p",
+            ),
+            (
+                "preview_tree",
+                include_str!("preview_up.rs"),
+                concat!("    if !dirs_", "while_dry {"),
+                "std::fs::create_dir_all(&home).ok()?",
+            ),
+            (
+                "doc",
+                include_str!("docs.rs"),
+                concat!("    let ev = ev.filter(|_| !doc_", "while_dry);"),
+                "store.append(vec![ev])",
+            ),
+            (
+                "previews",
+                include_str!("preview.rs"),
+                concat!("    if ended.is_some() && reap_", "while_dry {"),
+                "\"preview.exited\",",
+            ),
+            (
+                "seat_tree",
+                include_str!("tree_read.rs"),
+                concat!("    if journal_", "while_dry {"),
+                "\"worktree.read\",",
+            ),
+        ] {
+            let at = src
+                .find(gate)
+                .unwrap_or_else(|| panic!("reason: side_write_while_dry {name}"));
+            let w = src.find(write).expect(write);
+            assert!(at < w, "reason: side_write_before_the_switch {name}");
+        }
+    }
+
     /// 3e53b REVIEW-pvtry59 L2: every GET route of the router is in [`GET_READS`] or
     /// [`GET_WRITES`]: a new one turns this red until it is judged.
     #[test]
     fn every_get_route_is_judged() {
         let api = include_str!("api.rs");
         let me = include_str!("dryrun.rs");
+        let lists = &me[me.find("pub const GET_READS").expect("reads")..];
+        let lists = &lists[..lists.find("pub fn route_refused").expect("end")];
         let table = &api[api.find("Some(match path {").expect("router")..];
         let table = &table[..table.find("_ => return None").expect("end")];
         let mut n = 0;
@@ -850,12 +900,11 @@ mod tests {
                 continue;
             }
             n += 1;
-            let listed = format!("    crate::guard::{name},\n");
-            assert_eq!(
-                me.matches(listed.as_str()).count(),
-                1,
-                "reason: get_not_judged {name}"
-            );
+            let named = [",", "]"]
+                .iter()
+                .map(|end| lists.matches(&format!("crate::guard::{name}{end}")).count())
+                .sum::<usize>();
+            assert_eq!(named, 1, "reason: get_not_judged {name}");
         }
         assert_eq!(
             n,
