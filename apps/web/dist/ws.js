@@ -20,11 +20,12 @@
   class ApiError extends Error {
     constructor(status, code, message) { super(message || code || String(status)); this.status = status; this.code = code || ''; }
   }
-  async function call(method, path, body) {
+  async function call(method, path, body, opt) {
     const h = { Accept: 'application/json' };
     const t = token();
     if (t) h.Authorization = 'Bearer ' + t;
     const init = { method, headers: h, cache: 'no-store', credentials: 'omit' };
+    if (opt && opt.signal) init.signal = opt.signal;
     if (body !== undefined) { h['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
     let r;
     try { r = await fetch(path, init); } catch (e) { throw new ApiError(0, 'offline', String(e)); }
@@ -34,8 +35,11 @@
     j.__status = r.status;
     return j;
   }
-  const get = (p) => call('GET', p);
-  const act = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f));
+  const get = (p, opt) => call('GET', p, undefined, opt);
+  const act = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f)).then((r) => {
+    if (type !== 'guide_done' && S.gInit && typeof guideLoad === 'function') guideLoad().then(() => renderSoft()).catch(() => {});
+    return r;
+  });
   const soft = (p) => p.catch((e) => (e && (e.status === 404 || e.status === 403) ? null : Promise.reject(e)));
 
   // ---------- 狀態 ----------
@@ -61,7 +65,7 @@
     drafts: { shared: '' }, atOpen: false, sentText: {}, pairs: {},
     paired: false, pair: null,
     nt: null, posts: [], ntOff: false,
-    stopArm: null, rejoin: {}, q: '', sr: null, card: null, itemTalk: [], itemOff: false, cat: '', catCounts: null, catThreads: null, evOpen: undefined, evAll: false, answered: {}, ansDraft: {}, version: undefined, add: null, aslots: null, usage: null, dismissed: new Set(), readSent: new Set(), readOff: false, ntReadOff: false,
+    stopArm: null, rejoin: {}, q: '', sr: null, card: null, itemTalk: [], itemOff: false, cat: '', catCounts: null, catThreads: null, evOpen: undefined, evAll: false, answered: {}, ansDraft: {}, version: undefined, add: null, aslots: null, usage: null, dismissed: new Set(), readSent: new Set(), readOff: false, ntReadOff: false, gen: 0,
   };
   const el = document.getElementById('app');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -131,40 +135,67 @@
   }
 
   // ---------- 讀資料 ----------
+  let coreAc = null;
+  function bumpGen() {
+    S.gen = (S.gen || 0) + 1; S.gInit = false; S.gBusy = null; S.bgBusy = false; S.slotsDone = false;
+    if (coreAc) { try { coreAc.abort(); } catch (_) {} coreAc = null; }
+  }
   async function loadCore() {
-    const [seats, sessions, now, thermal, metrics, contacts, host, slotsR, usage, hosts] = await Promise.all([
-      get('/api/v1/seats'), soft(get('/api/v1/sessions')), soft(get('/api/v1/now')),
-      soft(get('/api/v1/thermal')), soft(get('/api/v1/metrics')), soft(get('/api/v1/contacts')), soft(get('/api/v1/host')),
-      soft(get('/api/v1/slots')), soft(get('/api/v1/usage')), soft(get('/api/v1/hosts')),
+    if (!coreAc || coreAc.signal.aborted) { try { coreAc = new AbortController(); } catch (_) { coreAc = null; } }
+    const sig = coreAc ? coreAc.signal : undefined, gen = S.gen || 0, opt = sig ? { signal: sig } : undefined;
+    const prevN = S.seats.length + ':' + S.sessions.length;
+    const [seats, sessions, now] = await Promise.all([
+      get('/api/v1/seats', opt), soft(get('/api/v1/sessions', opt)), soft(get('/api/v1/now', opt)),
     ]);
-    // 總收件匣第 1 期(DESIGN-web-inbox-page-1a93b r2 / 7ebca §4):只給內建頁本次配對;403 / 404 ⇒ null,頂列不顯示「📥 信」
-    { const ib = await soft(get('/api/v1/inbox?scope=all')).catch(() => null); S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null; S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : ''; if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg(); }
-    S.hosts = hosts && Array.isArray(hosts.hosts) ? hosts.hosts : null;
-    if (!S.gBusy && (!S.gAt || Date.now() - S.gAt > 8000)) guideLoad().then(() => { if (!S.pair && !S.add) render(); }).catch(() => {}); // 新用戶指引:背景載入不擋 loadCore,回來再畫指引
-    // 7ebca 事件卡槽 + 用量(第二波);這版 aibd 沒有 ⇒ null,事件欄照頁面自己算
-    if (S.version === undefined) S.version = await soft(get('/api/v1/version')).catch(() => null);
-    S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
-    // 7ebca §21:counts 有 ⇒ 這版 aibd 會分頁(slot / page / per / as_of);件數與 as_of 每輪即時
-    S.slotCounts = slotsR && slotsR.counts && typeof slotsR.counts === 'object' ? slotsR.counts : null;
-    // a9136 37bc78ceb:每張卡 origin = history | now,counts_now 只算 now(頂層或 meta 底下都收);沒有就照頁面自己的分法
-    { const cn = slotsR && ((slotsR.counts_now && typeof slotsR.counts_now === 'object' && slotsR.counts_now) || (slotsR.meta && typeof slotsR.meta.counts_now === 'object' && slotsR.meta.counts_now)); S.slotCountsNow = cn || null; }
-    // 5d33a bdb4fde64 L2:件數變了就換 as_of,第 2 頁以後跟第 1 頁同一個時點(不然被擠下去的舊卡兩頁都看不到)
-    const cKey = S.slotCounts ? JSON.stringify(S.slotCounts) : '';
-    if (S.slotCounts && slotsR.as_of && (!S.slotAsOf || cKey !== S.slotCKey)) S.slotAsOf = String(slotsR.as_of);
-    S.slotCKey = cKey;
-    S.usage = usage && Array.isArray(usage.usage) ? usage : null;
+    if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
     S.seats = (seats && seats.seats) || [];
     netSeen(seats && seats.net_cards); // 3e53b net_cards 張數
     S.sessions = (sessions && sessions.sessions) || [];
     // 519d0 自測 r3 M3:排隊中的場次(state pending)清單不帶位置;逐個讀 GET sessions/<id> 的 queue {position, slots},記下上限
     S.qv = S.qv || {};
-    for (const x of S.sessions) if (x.state === 'pending' && x.id) soft(get('/api/v1/sessions/' + encodeURIComponent(x.id))).then((r) => { const q = r && (r.queue || (r.session && r.session.queue)); if (q) { S.qv[x.id] = q; if (Number(q.slots) > 0) S.maxRun = Number(q.slots); } }).catch(() => {});
+    for (const x of S.sessions) if (x.state === 'pending' && x.id) soft(get('/api/v1/sessions/' + encodeURIComponent(x.id), opt)).then((r) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; const q = r && (r.queue || (r.session && r.session.queue)); if (q) { S.qv[x.id] = q; if (Number(q.slots) > 0) S.maxRun = Number(q.slots); } }).catch(() => {});
     S.now = (now && now.now) || [];
     // 1a93b d756e6d3b3(GAP §6):席用 seat_handoff 工具報的交接單 [{seat_id, path, at}];舊 aibd 沒這欄 ⇒ 空
     S.handoffs = (now && Array.isArray(now.handoffs)) ? now.handoffs : [];
-    S.thermal = thermal; S.metrics = metrics; S.host = host;
-    const me = contacts && (contacts.contacts || []).find((c) => c.kind === 'human' && c.self);
-    S.me = me ? me.key : null;
+    // 總收件匣 / version / 次要資訊改背景載入、不擋首屏,回來走 renderSoft()
+    if (!S.bgBusy) {
+      S.bgBusy = true;
+      soft(get('/api/v1/inbox?scope=all', opt)).then((ib) => {
+        if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
+        S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null;
+        S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : '';
+        if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
+        renderSoft();
+      }).catch(() => {});
+      if (S.version === undefined) soft(get('/api/v1/version', opt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; S.version = v; renderSoft(); }).catch(() => {});
+      Promise.allSettled([
+        soft(get('/api/v1/thermal', opt)), soft(get('/api/v1/metrics', opt)), soft(get('/api/v1/contacts', opt)), soft(get('/api/v1/host', opt)),
+        soft(get('/api/v1/slots', opt)), soft(get('/api/v1/usage', opt)), soft(get('/api/v1/hosts', opt)),
+      ]).then((res) => {
+        S.bgBusy = false;
+        if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
+        const val = (i) => (res[i] && res[i].status === 'fulfilled' ? res[i].value : null);
+        const thermal = val(0), metrics = val(1), contacts = val(2), host = val(3), slotsR = val(4), usage = val(5), hosts = val(6);
+        S.slotsDone = true;
+        if (hosts) S.hosts = Array.isArray(hosts.hosts) ? hosts.hosts : null;
+        if (slotsR || (res[4] && res[4].status === 'fulfilled')) {
+          S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
+          S.slotCounts = slotsR && slotsR.counts && typeof slotsR.counts === 'object' ? slotsR.counts : null;
+          { const cn = slotsR && ((slotsR.counts_now && typeof slotsR.counts_now === 'object' && slotsR.counts_now) || (slotsR.meta && typeof slotsR.meta.counts_now === 'object' && slotsR.meta.counts_now)); S.slotCountsNow = cn || null; }
+          const cKey = S.slotCounts ? JSON.stringify(S.slotCounts) : '';
+          if (S.slotCounts && slotsR.as_of && (!S.slotAsOf || cKey !== S.slotCKey)) S.slotAsOf = String(slotsR.as_of);
+          S.slotCKey = cKey;
+        }
+        if (usage) S.usage = Array.isArray(usage.usage) ? usage : null;
+        if (thermal !== null) S.thermal = thermal;
+        if (metrics !== null) S.metrics = metrics;
+        if (host !== null) S.host = host;
+        if (contacts) { const me = (contacts.contacts || []).find((c) => c.kind === 'human' && c.self); S.me = me ? me.key : null; }
+        renderSoft();
+      }).catch(() => { S.bgBusy = false; });
+    }
+    const nextN = S.seats.length + ':' + S.sessions.length;
+    if ((!S.gInit || prevN !== nextN) && !S.gBusy) { S.gInit = true; guideLoad().then(() => renderSoft()).catch(() => {}); } // 開頁 / guide_changed / 指引動作 / act / 席數變才讀
   }
   // 席的輸出:每一行是 Claude Code stream-json 的一筆;只往後讀(after = next)
   async function loadOut(seatId) {
@@ -377,14 +408,16 @@
   function gState(s) {
     if (!s) return 'bad';
     if (s.why === 'next_version') return 'later'; // ebab8 21:51:Windows 還沒有客戶用的「加主機」(那顆鈕接的是開發用測試機)⇒ 標下一版,不出鈕
+    if (s.why === 'checking') return 'checking';
     if (s.why === 'locked' || !Object.prototype.hasOwnProperty.call(s, 'done')) return 'lock';
     return s.done === true ? 'ok' : s.done === null ? 'unsure' : 'bad';
   }
-  // 現在那一步:專案一第一個沒完成的;專案一走完、專案二亮著 ⇒ 專案二第一個沒完成的
+  // 現在那一步:碰到 checking / unsure / lock 停住,不跳到後面步驟或專案二
   function guideCur(G) {
     for (const id of ['start', 'hosts']) {
       const P = gProj(G, id); if (!P || (id === 'hosts' && P.lit !== true)) continue;
-      const s = gSteps(P, id).find((x) => gState(x) === 'bad'); if (s) return { proj: id, step: s };
+      const s = gSteps(P, id).find((x) => { const st = gState(x); return st !== 'ok' && st !== 'later'; });
+      if (s) return gState(s) === 'bad' ? { proj: id, step: s } : null;
     }
     return null;
   }
@@ -393,10 +426,12 @@
     S.gSkip = on !== false; try { if (S.gSkip) localStorage.setItem(GUIDE_SKIP, '1'); else localStorage.removeItem(GUIDE_SKIP); } catch (e) { /* 只存本機偏好,存不了就只記這一頁 */ } render(); }
   function guideLoad() {
     if (S.gBusy) return S.gBusy;
+    const gen = S.gen || 0;
+    let ac = null; try { ac = new AbortController(); } catch (_) {}
     S.gAt = Date.now();
     // f163c b0abe2097a N1:配對前沒有權杖 ⇒ aibd 回 401;回得了 401 就是 AIB 在跑 ⇒ 配對頁照實畫 1 打勾、2 配對、其他鎖著(不推其他步)
-    return (S.gBusy = soft(get('/api/v1/guide')).catch((e) => (e && e.status === 401 && S.pair ? GUIDE_UNPAIRED : null))
-      .then((r) => { S.guide = r && typeof r === 'object' && Array.isArray(r.projects) ? r : null; })
+    return (S.gBusy = soft(get('/api/v1/guide', ac ? { signal: ac.signal } : undefined)).catch((e) => (e && e.status === 401 && S.pair ? GUIDE_UNPAIRED : null))
+      .then((r) => { if (gen !== (S.gen || 0)) return; S.guide = r && typeof r === 'object' && Array.isArray(r.projects) ? r : null; })
       .finally(() => { S.gBusy = null; S.gAt = Date.now(); }));
   }
   // 真 AIB 實看 B1(fc7f9 13:58):開出 2.0 席後後端第 5 步仍回 start_claude,頂列一鍵鈕已不在 ⇒ 當 focus_chat(指輸入框,不是「+ AI 夥伴」)
@@ -405,11 +440,11 @@
   function gRows(P, id, cur, out) {
     for (const s of gSteps(P, id)) {
       const st = gState(s), on = !!cur && cur.proj === id && cur.step === s, na = gNa(typeof s.next_act === 'string' ? s.next_act : '');
-      const mark = on ? '▶' : st === 'ok' ? '✓' : st === 'lock' ? '🔒' : st === 'unsure' ? '?' : '·';
-      const why = st === 'unsure' ? gW('unsure') : gWord('why', s.why);
-      const right = on && gOwn(GUIDE_GO, na) ? `<span class="gact"><button type="button" class="k g gbtn" data-ggo="${esc(na)}">${esc(gWord('go', na))}</button>${gHello(na)}</span>`
+      const mark = on ? '▶' : st === 'ok' ? '✓' : st === 'lock' ? '🔒' : st === 'checking' ? '⏳' : st === 'unsure' ? '?' : '·';
+      const why = st === 'checking' ? '檢查中…' : st === 'unsure' ? gW('unsure') : gWord('why', s.why);
+      const right = on && st === 'bad' && gOwn(GUIDE_GO, na) ? `<span class="gact"><button type="button" class="k g gbtn" data-ggo="${esc(na)}">${esc(gWord('go', na))}</button>${gHello(na)}</span>`
         : st === 'later' ? `<span class="stn">${esc(gW('later'))}</span>` : '<span></span>';
-      out.push(`<div class="row d1 gstep g${st}${on ? ' gcur' : ''}" data-gstep="${esc(s.id)}"><div class="nm"><span class="tw">${mark}</span><span class="tx" title="${esc(why)}">${esc(gWord('step', s.id))}${st === 'unsure' ? ' · ' + esc(gW('unsure')) : ''}</span></div>${right}<div class="seats"></div></div>${on && why ? `<div class="apn gwhy">${esc(why)}</div>` : ''}`);
+      out.push(`<div class="row d1 gstep g${st}${on ? ' gcur' : ''}" data-gstep="${esc(s.id)}"><div class="nm"><span class="tw">${mark}</span><span class="tx" title="${esc(why)}">${esc(gWord('step', s.id))}${st === 'checking' ? ' · 檢查中…' : st === 'unsure' ? ' · ' + esc(gW('unsure')) : ''}</span></div>${right}<div class="seats"></div></div>${on && why ? `<div class="apn gwhy">${esc(why)}</div>` : ''}`);
     }
   }
   // 左欄「專案」卡最上面:用現有專案列的畫法(.row / .nm / .tw / .lv / progress.mini),不加新版面
@@ -459,6 +494,7 @@
     if (k === 'focus_chat') { const i = document.getElementById('inp'); if (i) i.focus(); return true; }
     const sel = guidePick(GUIDE_GO[k].to.filter((s) => !/^\.adlg/.test(s)), gHas, false);
     const e = sel && document.querySelector(sel); if (e) e.click();
+    guideLoad().then(() => renderSoft()).catch(() => {});
     return true;
   }
   // 候選終點由前到後,取最後一個「在畫面上、沒 disabled、(有對話框時)在對話框裡」的
@@ -8493,6 +8529,20 @@
     }
     return pairSay(`<form class="pairbox" id="pairf" method="post" action="/api/v1/pair/redeem"><h2>配對這一頁</h2>${P.code || CODE.cur || PREFILL ? '<p>在終端機跑 <code>aib web</code>(或 <code>aibd ctl web</code>),把它給的配對碼打在這裡。</p>' : PAIR_NOCODE + pairHowHtml(P.how)}${P.msg ? `<p class="bad">${esc(P.msg)}</p>` : ''}${P.ok ? `<p class="aok" role="status">${esc(P.ok)}</p>` : ''}${PAIR_RE.no ? '' : `<button type="button" class="ib" data-pairre="1" ${PAIR_RE.busy || PAIRING.on ? 'disabled' : ''}>${PAIR_RE.busy ? '取得中…' : '重新取得配對碼'}</button>`}<p class="pcd" id="pcd" aria-live="polite">${esc(cdText())}</p><input class="pcode" name="code" id="pcode" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required placeholder="ABCDE-FGHJK" maxlength="40" value="${esc(P.code || CODE.cur || PREFILL)}" ${P.code || CODE.cur || PREFILL ? 'autofocus' : ''}>${S.pairNew ? `<label class="cip"><input type="checkbox" class="ck" id="pcip" ${S.cip === false ? '' : 'checked'}> 在這一頁確認,終端機不用按 y</label>` : ''}<button type="submit" class="go" ${PAIRING.on ? 'disabled' : ''}>${PAIRING.on ? '配對中…' : '配對'}</button></form>`);
   }
+  function renderSoft() {
+    if (S.pair || S.add || (typeof document !== 'undefined' && document.querySelector && document.querySelector('dialog[open]'))) {
+      const gb = typeof document !== 'undefined' && document.querySelector && document.querySelector('.gbox');
+      if (gb && typeof guideHtml === 'function') { const h = guideHtml(); if (h) gb.outerHTML = h; }
+      return;
+    }
+    const ae = typeof document !== 'undefined' ? document.activeElement : null;
+    if (ae && ae.id !== 'inp' && ae.id !== 'sq' && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) {
+      const gb = document.querySelector('.gbox');
+      if (gb && typeof guideHtml === 'function') { const h = guideHtml(); if (h) gb.outerHTML = h; }
+      return;
+    }
+    render();
+  }
   function render() {
     guidePaintSoon(); // 新用戶指引路線層:畫完下一格重算(不產生就拆掉)
     try { askNotice(); } catch (e) { /* 標題提醒壞了不擋畫面 */ }
@@ -8778,7 +8828,7 @@
       const i = r.ok ? t.indexOf(k) : -1;
       const cred = i >= 0 ? t.slice(i + k.length).split("'")[0] : '';
       if (cred && /^[A-Za-z0-9_.~-]+$/.test(cred)) {
-        sessionStorage.setItem(KEY, cred); S.paired = false; S.pair = { view: 'wait', opening: cip }; PAIRING.on = false; if (!cip) bootEnd(false);
+        sessionStorage.setItem(KEY, cred); bumpGen(); S.paired = false; S.pair = { view: 'wait', opening: cip }; PAIRING.on = false; if (!cip) bootEnd(false);
         const pc = document.getElementById('pcode'); if (pc) pc.value = '';
         render(); return tick(true);
       }
@@ -9549,7 +9599,7 @@
   loadReg({ key: 'tree', label: lw('ui.load.tree'), order: 20, why: '專案項目還沒讀回來', run: () => (S.kids ? null : loadTree()) });
   loadReg({ key: 'core', label: lw('ui.load.core'), order: 30, why: '席位與事件還沒讀回來', run: () => loadCore() });
   loadReg({ key: 'talk', label: lw('ui.load.talk'), order: 40, why: '對話還沒讀回來', after: ['core'], run: async () => { if (S.mode === 'node') await loadNode(); else if (S.mode !== 'shared' && S.mode !== 'cat') await loadOut(S.mode); await loadThreads(); last = Date.now(); } }); // 工具摘要要的各席輸出不在開頁這一步等(0eed7 VERIFY L2):下一輪 tick 才讀
-  loadReg({ key: 'rejoin', label: lw('ui.load.rejoin'), order: 60, need: false, after: ['core'], run: () => (S.aslots ? null : loadRejoin()) });
+  loadReg({ key: 'rejoin', label: lw('ui.load.rejoin'), order: 60, need: false, after: ['core'], run: () => (S.slotsDone && !S.aslots ? loadRejoin() : null) });
   loadReg({ key: 'previews', label: '預覽清單', order: 65, need: false, after: ['core'], run: () => loadPreviews().then(() => render()) });
   loadReg({ key: 'read', label: lw('ui.load.read'), order: 70, need: false, after: ['talk'], run: () => markRead() });
 
@@ -9679,7 +9729,7 @@
       verCheck();
       loadTicks();
       if (S.boot) render();
-      if (!S.aslots) await loadRejoin();
+      if (S.slotsDone && !S.aslots) await loadRejoin();
       loadWorktree();
       if (S.mode === 'node') await loadNode(); else if (S.mode !== 'shared' && S.mode !== 'cat') await loadOut(S.mode);
       if (S.mode === 'shared' || S.mode === 'cat' || force || Date.now() - last > 6000) { await loadThreads(); last = Date.now(); }
@@ -9735,7 +9785,7 @@
         while ((i = buf.indexOf('\n\n')) >= 0) {
           const blk = buf.slice(0, i); buf = buf.slice(i + 2);
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
-          if (/^data:/m.test(blk)) poke();
+          if (/^data:/m.test(blk)) { if (/guide_changed/.test(blk)) guideLoad().then(() => renderSoft()).catch(() => {}); poke(); }
         }
       }
     } catch (e) { /* 斷線:下面重連 */ }
@@ -9755,7 +9805,7 @@
       const r = await fetch('/api/v1/pair/preview', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'pass=' + m[1], credentials: 'omit', cache: 'no-store' });
       const t = await r.text(), k = "setItem('" + KEY + "','", i = r.ok ? t.indexOf(k) : -1;
       const cred = i >= 0 ? t.slice(i + k.length).split("'")[0] : '';
-      if (cred && /^[A-Za-z0-9_.~-]+$/.test(cred)) { sessionStorage.setItem(KEY, cred); return; }
+      if (cred && /^[A-Za-z0-9_.~-]+$/.test(cred)) { sessionStorage.setItem(KEY, cred); bumpGen(); return; }
     } catch (e) { /* 連不上:照舊打碼 */ }
     S.pair = Object.assign(S.pair || {}, { msg: '這張預覽的開門票用過或過期了,請照常打配對碼(或回母體再按一次「打開」)' });
   }

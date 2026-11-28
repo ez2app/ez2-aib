@@ -1040,10 +1040,10 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok((h.match(/data-ggo="/g) || []).length === 1 && /data-ggo="provider_relogin">重新登入 Claude</.test(h) && (h.match(/<span class="tw">✓<\/span>/g) || []).length === 2 && /Claude 還沒登入或已過期/.test(h) && /<em class="ghello">可能要 Touch ID 或密碼<\/em>/.test(h), 'reason: guide_one_button_at_a_time ' + h);
     ok(/<progress class="mini" max="6" value="2"/.test(h) && /管理網站 \/ 主機（完成上面後開放）/.test(h) && !/data-gstep="host_add"/.test(h), 'reason: guide_hosts_grey_until_done ' + h);
     ok(mk('zh-TW', true).X && /可能要 Windows Hello/.test((() => { const w = mk('zh-TW', true); w.S.guide = c.S.guide; return w.X.guideHtml(); })()), 'reason: guide_hello_word_on_windows');
-    // 判不出(done null)不打勾、不擋後面
+    // 判不出(done null)不打勾、不出按鈕且不跳到後面步驟(DECISION-guide-nonblocking §二 3)
     c.S.guide = G(st('claude', null, 'login_unknown', 'provider_relogin'), st('allow', false, 'no_policy', 'session_policy_init'), st('first', false, 'none_yet', 'start_claude'), st('tour', false, 'after_first', 'open_partner_panel'));
     h = X.guideHtml();
-    ok(/data-gstep="claude"><div class="nm"><span class="tw">\?<\/span>/.test(h) && /data-ggo="session_policy_init"/.test(h) && X.guideCur(c.S.guide).step.id === 'allow', 'reason: guide_unsure_not_ticked ' + h);
+    ok(/data-gstep="claude"><div class="nm"><span class="tw">\?<\/span>/.test(h) && !/data-ggo=/.test(h) && X.guideCur(c.S.guide) === null, 'reason: guide_unsure_not_ticked ' + h);
     // 新手期面板:只有聊天陪伴那條路與 AI 那一列可按;字一個都沒少,多一行提示
     const d = X.guideDim(panel), lit = [...d.matchAll(/<button type="button" class="([^"]*)"[^>]*? data-(ap[a-z]+)="([^"]*)"/g)].filter((m) => !/\bgdim\b/.test(m[1])).map((m) => m[2] + '=' + m[3]);
     ok(JSON.stringify(lit) === JSON.stringify(['apcat=life', 'apsub=life:0', 'aprow=brand']) && /data-addgo="1">開</.test(d) && !/class="go gdim"/.test(d), 'reason: guide_panel_only_chat_lit ' + JSON.stringify(lit));
@@ -1217,19 +1217,39 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(hit({}) === 1 && hit({ key: 'Enter' }) === 0, 'reason: guide_esc_plain_does_not_close'); }
     // 接線(靜態):暗格點了不動作、指引鈕走原本那顆、打開面板記第 6 步、畫完重算路線、讀 guide、面板套暗格、配對頁加清單
     ok(/async function onMainClick\(e\) \{\n    const x = e\.target;\n    if \(x\.closest\('\.gdim'\)\) return;/.test(ws), 'reason: guide_dim_click_does_nothing');
-    ok(/S\.rg = null; S\.rgMsg = null;\n      guideOnPanel\(\);\n      render\(\);/.test(ws) && /function render\(\) \{\n    guidePaintSoon\(\);/.test(ws) && /if \(!S\.gBusy && \(!S\.gAt \|\| Date\.now\(\) - S\.gAt > 8000\)\) guideLoad\(\)\.then\(\(\) => \{ if \(!S\.pair && !S\.add\) render\(\); \}\)\.catch\(\(\) => \{\}\);/.test(ws), 'reason: guide_wired');
-    // loadCore 不得 await guideLoad(),必須背景載入、回來再畫指引(且 S.gBusy 去重、S.add 開著時不重畫)
+    ok(/S\.rg = null; S\.rgMsg = null;\n      guideOnPanel\(\);\n      render\(\);/.test(ws) && /function render\(\) \{\n    guidePaintSoon\(\);/.test(ws) && /if \(\(!S\.gInit \|\| prevN !== nextN\) && !S\.gBusy\) \{ S\.gInit = true; guideLoad\(\)\.then\(\(\) => renderSoft\(\)\)\.catch\(\(\) => \{\}\); \}/.test(ws), 'reason: guide_wired');
+    // loadCore 不得 await guideLoad()、首屏只等 seats/sessions/now、用 bumpGen AbortController + gen、背景 Promise.allSettled、slotsDone 才 loadRejoin
     {
       const lcBody = ws.slice(ws.indexOf('  async function loadCore()'), ws.indexOf('  async function loadOut('));
-      ok(!/await\s+guideLoad\s*\(/.test(lcBody) && /!S\.gBusy && .*guideLoad\(\)\.then\(\(\) => \{ if \(!S\.pair && !S\.add\) render\(\); \}\)\.catch\(/.test(lcBody), 'reason: loadcore_must_not_await_guide');
+      ok(!/await\s+guideLoad\s*\(/.test(lcBody) && !/8000/.test(lcBody) && /Promise\.allSettled\(/.test(lcBody) && /gen !== \(S\.gen \|\| 0\)/.test(lcBody) && /guideLoad\(\)\.then\(\(\) => renderSoft\(\)\)/.test(lcBody) && ws.includes('S.slotsDone && !S.aslots'), 'reason: loadcore_must_not_await_guide');
+      const firstAwait = lcBody.slice(lcBody.indexOf('await Promise.all(['), lcBody.indexOf(']);', lcBody.indexOf('await Promise.all([')));
+      ok(firstAwait.includes('/api/v1/seats') && firstAwait.includes('/api/v1/sessions') && firstAwait.includes('/api/v1/now') && !/inbox|version|thermal|metrics|contacts|slots|usage|hosts/.test(firstAwait), 'reason: loadcore_first_paint_only_three');
       let gCalls = 0, gRes = null;
-      const gBox = { S: {}, soft: (p) => p, get: () => { gCalls++; return new Promise((r) => { gRes = r; }); }, GUIDE_UNPAIRED: null, Date, Array };
+      const gBox = { S: { gen: 1 }, soft: (p) => p, get: () => { gCalls++; return new Promise((r) => { gRes = r; }); }, GUIDE_UNPAIRED: null, AbortController, Date, Array };
       vm.createContext(gBox);
       vm.runInContext(ws.slice(ws.indexOf('  function guideLoad()'), ws.indexOf('  // 真 AIB 實看 B1')) + '\nthis.gl = guideLoad;', gBox);
       const p1 = gBox.gl(), p2 = gBox.gl();
       ok(gCalls === 1 && p1 === p2 && !!gBox.S.gBusy, 'reason: guideload_inflight_dedup');
-      gRes({ projects: [] });
-      lateChecks.push(p1.then(() => { ok(gBox.S.gBusy === null, 'reason: guideload_inflight_clear'); }));
+      gRes({ projects: [{ id: 'start', steps: [] }] });
+      lateChecks.push(p1.then(() => { ok(gBox.S.gBusy === null && !!gBox.S.guide, 'reason: guideload_inflight_clear'); }));
+      // checking 與 ? 不出按鈕且 guideCur 不跳到後面步驟
+      const cBox = mk();
+      const gChk = G(st('claude', false, 'checking', 'provider_install'), aOk, st('first', false, 'none_yet', 'start_claude'), st('tour', false, 'after_first', 'open_partner_panel'));
+      ok(cBox.X.guideCur(gChk) === null, 'reason: guide_checking_must_not_skip');
+      cBox.S.guide = gChk;
+      const hChk = cBox.X.guideHtml();
+      ok(hChk.includes('檢查中…') && !hChk.includes('data-ggo='), 'reason: guide_checking_must_not_render_btn');
+      const gUns = G(st('claude', null, 'unknown', 'provider_install'), aOk, st('first', false, 'none_yet', 'start_claude'), st('tour', false, 'after_first', 'open_partner_panel'));
+      ok(cBox.X.guideCur(gUns) === null, 'reason: guide_unsure_must_not_skip');
+      cBox.S.guide = gUns;
+      ok(!cBox.X.guideHtml().includes('data-ggo='), 'reason: guide_unsure_must_not_render_btn');
+      // renderSoft: S.add 或 dialog[open] 開著時不呼叫 render()
+      let rCalls = 0;
+      const rsBox = { S: { add: { step: 1 } }, render: () => { rCalls++; }, guideHtml: () => '<div class="gbox">ok</div>', document: { querySelector: () => null, activeElement: null } };
+      vm.createContext(rsBox);
+      vm.runInContext(ws.slice(ws.indexOf('  function renderSoft()'), ws.indexOf('  function render()')) + '\nthis.rs = renderSoft;', rsBox);
+      rsBox.rs(); ok(rCalls === 0, 'reason: rendersoft_must_skip_when_add_open');
+      rsBox.S.add = null; rsBox.rs(); ok(rCalls === 1, 'reason: rendersoft_must_render_when_idle');
     }
     ok(/\$\{S\.add \? guideDim\(addHtml\(\)\) : ''\}/.test(ws) && /<div class="apsrc">\$\{esc\(apSrc\(\)\)\}<\/div>\$\{guideTourLine\(\)\}/.test(ws) && /\$\{guidePreHtml\(\)\}\$\{pairHtml\(\)\}/.test(ws) && /<b>專案<\/b><small>唯讀<\/small><\/div>\$\{guideHtml\(\)\}/.test(ws), 'reason: guide_placed_in_existing_screens');
     ok(/if \(!R \|\| !R\.to\) \{ if \(old\) old\.remove\(\); return; \}/.test(ws) && /if \(!\(guideNew\(G\) \|\| \(S\.gTourHere && cur\.proj === 'hosts'\)\)\) return null;/.test(ws) && /if \(!gOwn\(GUIDE_GO, na\) \|\| guideBlocked\(document\)\) return null;/.test(ws), 'reason: guide_layer_not_built_when_done');
@@ -3294,11 +3314,11 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
         { name: 'third-ez2', version: '1.0.0', developer: 'Ez2', builtin: false, on: true, runs: 'ok', summary: 'test', platforms: ['macos'], permissions: [{ word: 'files.delete.listed', known: true }, { word: 'x.y', known: false }], homepage: 'https://example.com', updated: '2026-11-27' },
         { name: 'disk-clean', version: '0.1.0', developer: 'Ez2', builtin: true, on: true, runs: 'builtin', summary: 'clean' },
         { name: 'perf-thermal', version: '0.1.0', developer: 'Ez2', builtin: true, on: false, runs: 'off', summary: 'perf' },
-        { name: 'card-plg', version: '2.0.0', developer: 'Ez2', builtin: false, paid: true, on: true, runs: 'ok', card: { kind: 'plugin', name: 'card-plg', author: { title: { 'zh-TW': '卡片外掛' }, summary: { 'zh-TW': '統一卡片測試' }, source_url: 'https://example.com/p', permissions: [{ word: 'foo.bar', known: false }] }, measured: { source: { type: 'git', host: 'github.com', repo: 'o/r' } } } },
+        { name: 'card-plg', version: '2.0.0', developer: 'Ez2', builtin: false, paid: true, on: true, runs: 'ok', card: { kind: 'plugin', name: 'card-plg', author: { title: { 'zh-TW': '卡片外掛' }, summary: { 'zh-TW': '統一卡片測試<s>x</s>' }, source_url: 'https://example.com/p', permissions: [{ word: 'foo.bar', known: false }] }, measured: { source: { type: 'git', host: 'github.com', repo: 'o/r' } } } },
         { name: 'bad-plg', version: '1.0.0', developer: 'X', builtin: false, on: false, runs: 'off', card: { kind: 'plugin', name: 'bad-plg', refused: 'front_matter_key:allowed-tools', author: { title: { en: 'Bad Plg' } } } }
       ] } }, plgDet: { 'third-ez2': true, 'card-plg': true }, theme: 'gold', thTab: 'on', thDet: { 'th-card': true },
-        themeCards: [{ id: 'th-card', on: true, card: { kind: 'theme', name: 'th-card', author: { title: { 'zh-TW': '金箔佈景' }, source_url: 'https://example.com/t' } } }] },
-      hasAct: () => true, esc: (x) => String(x), askLang: () => 'zh-TW', render: () => 0, act: async () => ({}), fingerAct: async () => ({}), FP_SEE: 'see',
+        themeCards: [{ id: 'th-card', on: true, card: { kind: 'theme', name: 'th-card', author: { title: { 'zh-TW': '金箔佈景' }, summary: { 'zh-TW': '<s>t</s>' }, source_url: 'https://example.com/t' } } }] },
+      hasAct: () => true, esc: (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), askLang: () => 'zh-TW', render: () => 0, act: async () => ({}), fingerAct: async () => ({}), FP_SEE: 'see',
       subTabsHtml: () => '', uiW: () => 'tip', THEMES: [['gold', '金色']], localStorage: { getItem: () => null, setItem: () => {} },
     };
     vm.createContext(boxP); vm.runInContext(ws.slice(sIc, eIc) + '\n' + ws.slice(sTh, eTh) + '\n' + ws.slice(sA, eA) + '\nthis.f = pluginsHtml; this.on = plgOn; this.th = themeHtml;', boxP);
@@ -3313,8 +3333,8 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(hp.includes('data-icview="ext:list"') && hp.includes('data-icview="ext:grid"') && hp.includes('icon k-plugin') && hTh.includes('data-icview="theme:grid"'), 'reason: plg_s11_icon_grid_missing');
     boxP.S.iv = { ext: 'grid', theme: 'grid' }; boxP.S.plgPick = 'card-plg'; boxP.S.thPick = 'th-card';
     const hpG = boxP.f('on'), hThG = boxP.th();
-    ok(hpG.includes('<div class="icgrid">') && hpG.includes('data-plgcard="card-plg"') && hpG.includes('icon k-plugin big') && hpG.includes('<div class="icdet">'), 'reason: plg_grid_render_missing');
-    ok(hThG.includes('<div class="icgrid">') && hThG.includes('data-thcard="th-card"') && hThG.includes('<div class="icdet">'), 'reason: theme_grid_render_missing');
+    ok(hpG.includes('<div class="icgrid">') && hpG.includes('data-plgcard="card-plg"') && hpG.includes('icon k-plugin big') && hpG.includes('<div class="icdet">') && !hpG.includes('<s>x</s>'), 'reason: plg_grid_render_missing');
+    ok(hThG.includes('<div class="icgrid">') && hThG.includes('data-thcard="th-card"') && hThG.includes('<div class="icdet">') && !hThG.includes('<s>t</s>'), 'reason: theme_grid_render_missing');
     // f163c L1 + N1-N4: 實跑 fpcOpen 與 optHtml / optErr / clean_empty 閘門
     const sF = ws.indexOf('  const FP_WHAT = {'), eF = ws.indexOf('  const FPC = {');
     const fpBox = {

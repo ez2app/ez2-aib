@@ -467,8 +467,8 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
 /// the request, and [`object_shown`] keeps it from saying anything of the window's own.
 ///
 /// r2 (3e53b 11-23, ORDER-touchhud-ebab8-3e53b-1123 第 2 項; Andy 「1+2 都可以」): one thing a
-/// line, always [`WINDOW_LINES`] lines, in the order the page card and the countdown use:
-/// 1. what is done ([`top_words`], the same words the countdown's first line shows)
+/// line, always [`WINDOW_LINES`] lines, in the order the page card uses:
+/// 1. what is done ([`top_words`])
 /// 2. `對象:` the object ([`object_shown`]: the only line ever cut, start and end kept)
 /// 3. `對照碼 XXXX · 請在 … 前按,過了這張就作廢`, then `· <Hold::words>` when
 ///    `grants::hold_in` gives the operation a hold (never from the request's own words; f163c M1)
@@ -514,14 +514,14 @@ pub const WINDOW_LINES: usize = 4;
 /// The window's first words: the plain sentence, or the operation's name when it has none.
 pub fn top_words(ask: &Ask) -> String {
     // how long it stays open is not here: the system window's third line says it, from
-    // grants::hold_in (3e53b touch_hud; f163c REVIEW-touchhud M1: one place only). The hold
+    // grants::hold_in (f163c REVIEW-touchhud M1: one place only). The hold
     // is still in the parameters the owner approves (their sha), so another hold is refused.
     plain_words(ask.operation, &ask.params)
         .unwrap_or_else(|| action_words(ask.operation).to_owned())
 }
 
-/// Four characters of the ticket's hash, shown by the system's window and by the countdown
-/// beside it (5d33a PREREAD-touchcountdown L1): the person presses only when the two agree.
+/// Four characters of the ticket's hash, shown by the system's window and by the page's card
+/// (5d33a PREREAD-touchcountdown L1): the person presses only when the two agree.
 /// The ticket is aibd's own random word; nothing of the request reaches it.
 pub fn pair_code(ticket: &str) -> String {
     params_sha256(ticket.as_bytes())[..4].to_ascii_uppercase()
@@ -651,8 +651,6 @@ pub fn available() -> bool {
 pub fn set_presence(p: crate::touch::SharedPresence, gate: std::sync::Arc<dyn WindowGate>) {
     let o = Owner::new(p, gate, unix_now).marked(mark_for(crate::preview::is_preview()));
     let _ = OWNER.set(std::sync::Arc::new(o));
-    // the countdown beside the system's window (DESIGN-touch-countdown-7b81e-1121)
-    crate::touch_hud::turn_on();
 }
 
 /// The one gate every fingerprint window of this aibd passes ([`crate::pairing::Pairing`]).
@@ -988,14 +986,9 @@ impl Owner {
         let why = format!("{}{words}", self.mark);
         let msg = binding(&ticket, ask);
         let t = ticket.clone();
-        let (hud_words, hud_until, hud_code) = (
-            format!("{}{}", self.mark, top_words(ask)),
-            now + TICKET_SECS,
-            pair_code(&ticket),
-        );
+        // no countdown beside it (Andy 11-28 08:3x「把上方的取消」; 3e53b PRE-READ-hud-off):
+        // the system window alone says the code and until when
         spawn(Box::new(move || {
-            // lives as long as the window below; only shows (crate::touch_hud)
-            let _hud = crate::touch_hud::Hud::show(&hud_words, hud_until, &hud_code);
             // the window lives as long as the ticket: past that it closes by itself, and a
             // window nobody answered is not a no (0eed7 VERIFY-ownertouch-andy M1)
             let mut sig = Vec::new();
@@ -1108,10 +1101,8 @@ impl Owner {
             b.lines.join("\n")
         );
         let msg = crate::owner_batch::binding(&b.ticket, &b.batch_sha, &b.by);
-        let hud_words = format!("{}一次簽 {n} 項", self.mark);
         let t = b.ticket.clone();
         spawn(Box::new(move || {
-            let _hud = crate::touch_hud::Hud::show(&hud_words, now + TICKET_SECS, &code);
             let mut sig = Vec::new();
             let limit = std::time::Duration::from_secs(TICKET_SECS);
             let got = me.presence.ask_until_keep(&why, &msg, limit, &mut sig);
@@ -1738,7 +1729,7 @@ mod tests {
             )) && w.ends_with("|repo.register"),
             "reason: window_words {w}"
         );
-        // the code the countdown beside the window shows too: four of the ticket's own hash
+        // the code the page's card shows too: four of the ticket's own hash
         let code = pair_code("ot_1");
         assert!(
             code.len() == 4
@@ -2646,6 +2637,58 @@ mod tests {
 
     /// r4 §2c §2d: one window lists every line and the key signs the list's hash; the list is
     /// taken once; each item gets a one-use ticket bound to the ask it gave, only after that.
+    #[test]
+    fn with_no_countdown_each_ask_shows_one_system_window_with_its_code_and_until() {
+        // HO1 / HO2 / HO4 (3e53b PRE-READ-hud-off-3e53b-1128): the countdown is gone; one ask and
+        // one list each still raise exactly one system window, and it says the ticket's code and
+        // until when, as before
+        static HNOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(7000);
+        fn hnow() -> u64 {
+            HNOW.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        let w = std::sync::Arc::new(Window {
+            shown: std::sync::Mutex::default(),
+        });
+        let o = std::sync::Arc::new(Owner::new(w.clone(), gate(), hnow));
+        let t = ticket(o.ask(&push_ask("web/one"), inline));
+        let items = [push_ask("web/a"), push_ask("web/b")];
+        let b = ticket(o.ask_batch(
+            BatchAsk {
+                ticket: "ot_batch_nohud".into(),
+                batch_sha: crate::owner_batch::batch_sha(&items),
+                lines: crate::owner_batch::window_lines(&items),
+                by: "page:0123abcd".into(),
+                answered: Box::new(|_, _| {}),
+            },
+            inline,
+        ));
+        let shown = w.shown.lock().unwrap().clone();
+        assert_eq!(shown.len(), 2, "reason: not_one_window_each");
+        let until = until_words(hnow() + TICKET_SECS);
+        for (words, tk) in [(&shown[0].0, &t), (&shown[1].0, &b)] {
+            assert!(
+                words.contains(&format!("對照碼 {}", pair_code(tk))),
+                "reason: window_lost_its_code {words}"
+            );
+            assert!(words.contains(&until), "reason: window_lost_until {words}");
+        }
+        // HO6: nothing of the countdown is left in aibd's own code
+        let gone = ["touch_hud", "Hud::show", "hud_words"];
+        for (name, src) in [
+            ("owner_ok.rs", include_str!("owner_ok.rs")),
+            ("pairing.rs", include_str!("pairing.rs")),
+            ("server.rs", include_str!("server.rs")),
+            ("lib.rs", include_str!("lib.rs")),
+        ] {
+            for g in gone {
+                let n = src.matches(g).count();
+                // this test names each once, in the list above
+                let allowed = usize::from(name == "owner_ok.rs");
+                assert!(n <= allowed, "reason: countdown_back {name} {g}");
+            }
+        }
+    }
+
     #[test]
     fn one_window_for_a_list_then_one_ticket_an_item() {
         // a clock of its own: the shared one moves under the other tests

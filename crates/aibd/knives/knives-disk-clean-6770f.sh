@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the link, replaced-entry and older-version tests are cfg(unix)
-# DC1–DC16, DA1–DA2 (6770f IFACE-disk-clean-6770f-1127 r1; 3e53b PRE-READ-plugins-perf-clean r1 C1–C3 / A1–A2):
+# DC1–DC18, DA1–DA2 (6770f IFACE-disk-clean-6770f-1127 r1; 3e53b PRE-READ-plugins-perf-clean r1 C1–C3 / A1–A2):
 # the built-in plugin disk-clean lists only what its fixed table names, keeps the current / pinned / newer /
 # running ones, never a link, takes ids and never paths, moves only the very entry it scanned, keeps the trash
 # seven days and empties only what the window named; a plugin file's text cannot draw itself as something else and built-in is never its developer word.
@@ -40,6 +40,10 @@ dc '            .is_ok_and(|m| m.file_type().is_symlink())' '            .is_ok_
 dc '    if approved_some() {' '    if approved_some() && false { // knife' a_yes_for_another_list_asks_again
 # DC16 (N1) the trash count takes a file that is no item
 dc '    let items = trash_items(trash);' '    let items: Vec<String> = std::fs::read_dir(trash).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default(); // knife' a_yes_for_another_list_asks_again
+# DC17 (ebab8 11-28) an empty trash still shows the card and asks the fingerprint
+dc '    if listed.is_empty() {' '    if listed.is_empty() && false { // knife' an_empty_trash_is_refused_before_the_card_and_the_fingerprint
+# DC18 an empty trash is answered, but with another reason than trash_empty
+dc '        return Some("trash_empty");' '        return Some("trash_changed"); // knife' an_empty_trash_is_refused_before_the_card_and_the_fingerprint
 # DC11 (共通) a user folder page or a carried pairing moves or empties
 python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   '            let cleans_not_from_this_page = held_as_user_page(&page).await || page.carried;' \
@@ -58,4 +62,4 @@ python3 -I scripts/knife.py crates/aibd/src/plugins_page.rs \
   '                with_info(row, m, m.info.developer.as_deref() == Some("Ez2")) // knife' \
   --expect-fail plugins_page::tests::a_third_party_that_writes_ez2_is_not_builtin_and_says_what_it_says \
   -- cargo test -p aibd --locked --lib plugins_page::tests::a_third_party_that_writes_ez2_is_not_builtin_and_says_what_it_says
-echo "disk-clean knives: 18/18 bite"
+echo "disk-clean knives: 20/20 bite"

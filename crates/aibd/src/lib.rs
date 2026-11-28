@@ -161,7 +161,6 @@ pub mod time_saved;
 pub mod timers;
 pub mod token;
 pub mod touch;
-pub mod touch_hud;
 pub mod tree_read;
 pub mod trusted_hosts;
 pub mod trusted_seats;

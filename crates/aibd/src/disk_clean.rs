@@ -11,7 +11,8 @@
 //!   is checked again (still in the table, still a candidate, not a link, the same folder as
 //!   scanned) and moved, by a rename on the same volume, into AIB's own trash. **The page sends
 //!   ids, never paths** (3e53b M1): a page, or a page an AI wrote into, cannot name what moves.
-//! - `{"type":"clean_empty","ticket"?}`: the owner's fingerprint, then the trash is emptied now.
+//! - `{"type":"clean_empty","ticket"?}`: the owner's fingerprint, then the trash is emptied now;
+//!   a trash with no item is 409 `trash_empty` (no card, no fingerprint).
 //!
 //! The trash (`<AIB home>/state/disk-clean/trash/<unix>-<id>/`) is emptied of items older than
 //! [`PURGE_SECS`] at each scan and apply; until then an item can be moved back (`item.json` says
@@ -1221,6 +1222,15 @@ fn empty_answer(this_list: bool, approved_some: impl FnOnce() -> bool) -> Result
     }
 }
 
+/// What emptying answers before any card or fingerprint (ebab8 11-28 派工): a trash with no
+/// item is `trash_empty`, never a 202 nor the owner's check for nothing.
+pub fn empty_refusal(listed: &[String]) -> Option<&'static str> {
+    if listed.is_empty() {
+        return Some("trash_empty");
+    }
+    None
+}
+
 /// `clean_empty`, for the built-in page `by`.
 pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
     let Some(ticket) = asked_empty(&body) else {
@@ -1240,6 +1250,9 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
             .await
             .unwrap_or_default()
     };
+    if let Some(why) = empty_refusal(&listed) {
+        return refuse(StatusCode::CONFLICT, why);
+    }
     let ask = empty_ask(by, &listed);
     let Some(ticket) = ticket else {
         let names = listed.clone();
@@ -1798,6 +1811,41 @@ mod tests {
             "reason: item_moved_in_after_the_window_deleted"
         );
         assert!(trash.join("README").exists());
+    }
+
+    #[test]
+    fn an_empty_trash_is_refused_before_the_card_and_the_fingerprint() {
+        let t = tempfile::tempdir().expect("tmp");
+        let trash = t.path().join("state/disk-clean/trash");
+        // no trash folder yet, then a trash holding only a file that is no item
+        assert_eq!(empty_refusal(&trash_items(&trash)), Some("trash_empty"));
+        put(&trash.join("README"), 1);
+        assert_eq!(
+            empty_refusal(&trash_items(&trash)),
+            Some("trash_empty"),
+            "reason: empty_trash_asks_the_fingerprint"
+        );
+        put(&trash.join("1-c_a-0/moved/f"), 4);
+        assert_eq!(
+            empty_refusal(&trash_items(&trash)),
+            None,
+            "reason: item_refused"
+        );
+        // clean_empty answers it 409 before the 202 card, the owner's check and any delete
+        let src = include_str!("disk_clean.rs").replace("\r\n", "\n");
+        let at = src
+            .find("pub async fn empty_act(")
+            .expect("reason: act_moved");
+        let act = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        let refused = act
+            .find("if let Some(why) = empty_refusal(&listed) {\n        return refuse(StatusCode::CONFLICT, why);")
+            .expect("reason: trash_empty_not_409");
+        for later in ["empty_ask(", "asked_shown(", "approved_for(", "purge_some("] {
+            assert!(
+                refused < act.find(later).expect("later"),
+                "reason: trash_empty_after_{later}"
+            );
+        }
     }
 
     #[test]
