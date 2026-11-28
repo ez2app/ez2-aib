@@ -1468,7 +1468,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     S.arch = { persona: arch, brain: [['b7', '舊腦']], role: [] };
     ok(ca.F.rgArchHtml('persona') === '', 'reason: rg_arch_without_restore_not_drawn');
     S.version.capabilities.acts = ['persona_restore', 'brain_restore', 'role_restore'];
-    const h0 = ca.F.rgArchHtml('persona'); ok(h0.startsWith('<div class="rgarch"><button type="button" class="k" data-rgao="persona" aria-expanded="false">已封存的人格 2 個') && ca.F.rgArchHtml('role') === '' && ca.F.rgArchHtml('brain').includes('已移除的第二大腦 1 個'), 'reason: rg_arch_collapsed ' + h0);
+    const h0 = ca.F.rgArchHtml('persona'); ok(h0.startsWith('<div class="rgarch"><button type="button" class="k" data-rgao="persona" aria-expanded="false">已封存的人格 2 個') && !/data-rgrs=|class="rgr"/.test(h0) && ca.F.rgArchHtml('role') === '' && ca.F.rgArchHtml('brain').includes('已移除的第二大腦 1 個'), 'reason: rg_arch_collapsed ' + h0); // ae921 9d774d4d5d 改成 startsWith 後,收著也列出還原那幾行不會紅(PGAR3);補回
     S.archOpen = { persona: true }; const h1 = ca.F.rgArchHtml('persona');
     ok(h1.includes('<b>舊 &lt;寫手&gt;</b> <i>xxxxxx</i>') && h1.includes('data-rgrs="persona:p9xxxxxx"') && h1.includes('data-rgrs="persona:p8"') && h1.includes('已封存的人格 2 個'), 'reason: rg_arch_rows ' + h1.slice(0, 300));
     await ca.F.rgRestoreArch('persona', 'p8');
@@ -3173,7 +3173,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     fingerAct: async (t, body, wait, extra) => { calls.push(['finger:' + t, JSON.parse(JSON.stringify(body))]); if (extra) extra({ ticket: 't1' }); calls.push(['resend:' + t, JSON.parse(JSON.stringify(body))]); if (c.fail) throw c.fail; return c.fres || { done: true }; },
     document: { getElementById: (id) => (id === 'ardlg' ? c.dlg || null : null), createElement: () => (c.dlg = mkDlg()), body: { appendChild: () => {} } } };
   vm.createContext(c);
-  vm.runInContext(ws.slice(a, b) + '\nthis.arHtml = arHtml; this.arLoad = arLoad; this.arMove = arMove; this.arWrite = arWrite; this.arDlg = arDlg; this.arAdd = arAdd; this.arFind = arFind; this.arErr = arErr; this.arInUse = arInUse; this.arBrowserSet = arBrowserSet; this.arBrowserNow = arBrowserNow; this.arRename = arRename; this.arOn = arOn;', c);
+  vm.runInContext(ws.slice(a, b) + '\nthis.arHtml = arHtml; this.arFoldSet = arFoldSet; this.arLoad = arLoad; this.arMove = arMove; this.arWrite = arWrite; this.arDlg = arDlg; this.arAdd = arAdd; this.arFind = arFind; this.arErr = arErr; this.arInUse = arInUse; this.arBrowserSet = arBrowserSet; this.arBrowserNow = arBrowserNow; this.arRename = arRename; this.arOn = arOn;', c);
   c.acts = ['other']; c.S.ar = undefined; ok(c.arHtml('claude') === '', 'reason: ar_old_aibd_shows');
   const iso = (m) => new Date(Date.now() - m * 60000).toISOString(), soon = Math.floor(Date.now() / 1000) + 5400;
   const P = { provider: 'claude', all_full: false, accounts: [
@@ -3188,6 +3188,30 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(/到「外掛」打開「多帳號接力」/.test(h) && !/data-aradd/.test(h), 'reason: ar_plugin_off ' + h);
     c.reply.acct_list.plugin_on = true; await c.arLoad(true); h = c.arHtml('claude');
     ok(!h.includes('<b>公司</b>') && h.includes('&lt;b&gt;公司&lt;/b&gt;') && !h.includes('<i>公司</i>'), 'reason: ar_label_as_html');
+    { // Andy 10:3x / ebab8 10:36:帳號接力可收合(evFoldBtn、1 組預設收 / ≥2 組預設開、每家記住、新狀況自動開一次、收合時 + 加帳號仍在)
+      c.evFoldBtn = (attr, id, fold, cls) => `<button type="button" class="${cls}" ${attr}="${id}" aria-expanded="${!fold}">v</button>`;
+      const X = { provider: 'codex', accounts: [{ id: 'x1', first: true, method: 'oauth', state: 'ok' }] }; c.S.ar.d.providers.push(X);
+      let f = c.arHtml('codex');
+      ok(/^<div class="arbox fold"><div class="arh"><b>帳號接力<\/b>[^]*data-aradd="codex"[^]*<button type="button" class="evfold arfold" data-arfold="codex" aria-expanded="false">v<\/button><\/div><div class="arsum"><span>帳號接力 · 1 組 · 使用中:原本的登入<\/span><\/div><\/div>$/.test(f) && !/data-arrow/.test(f), 'reason: acr_one_not_folded_by_default ' + f);
+      X.accounts.push({ id: 'x2', label: 'B', method: 'oauth', state: 'ok' }, { id: 'x3', label: 'C', method: 'oauth', state: 'ok' }); f = c.arHtml('codex');
+      ok(/^<div class="arbox">/.test(f) && /data-arfold="codex" aria-expanded="true"/.test(f) && (f.match(/data-arrow=/g) || []).length === 3, 'reason: acr_two_not_open_by_default');
+      c.arFoldSet('codex', true); f = c.arHtml('codex');
+      ok(LS['aib.acr.fold.codex'] === '1' && /<div class="arsum"><span>帳號接力 · 3 組 · 使用中:原本的登入 · 下一組:B<\/span><\/div>/.test(f) && /data-aradd="codex"/.test(f), 'reason: acr_fold_not_kept_or_summary ' + f);
+      c.S.ar.fold = {}; ok(/arbox fold/.test(c.arHtml('codex')), 'reason: acr_fold_not_from_storage');
+      X.accounts[0].state = 'limit'; f = c.arHtml('codex');
+      ok(/^<div class="arbox">/.test(f) && LS['aib.acr.fold.codex'] === '0' && JSON.parse(LS['aib.acr.seen.codex']).includes('x1:limit'), 'reason: acr_new_state_not_opened ' + LS['aib.acr.seen.codex']);
+      c.arFoldSet('codex', true); f = c.arHtml('codex'); c.S.ar.fold = {}; const f2 = c.arHtml('codex');
+      ok(/arbox fold/.test(f) && /arbox fold/.test(f2) && /<div class="arsum"><span class="hd hq" aria-hidden="true"><\/span><span>帳號接力 · 3 組 · 使用中:B · 下一組:C<\/span>/.test(f2), 'reason: acr_reopens_same_state_or_dot ' + f2);
+      X.accounts[2].state = 'relogin'; f = c.arHtml('codex'); c.arFoldSet('codex', true); f = c.arHtml('codex');
+      ok(/<span class="hd hr" aria-hidden="true"><\/span><span>帳號接力 · 3 組 · 使用中:B<\/span>/.test(f), 'reason: acr_relogin_red_or_no_next ' + f);
+      X.accounts[0].state = 'ok'; X.accounts[2].state = 'ok'; c.arHtml('codex'); X.accounts[0].state = 'limit'; ok(!/arbox fold/.test(c.arHtml('codex')), 'reason: acr_same_thing_again_not_new');
+      X.last_relay = { at: Math.floor(Date.now() / 1000) - 5, from_label: 'a', to_label: 'b' }; c.arFoldSet('codex', true); c.arHtml('codex'); c.arFoldSet('codex', true); ok(/arbox fold/.test(c.arHtml('codex')), 'reason: acr_relay_reopens_forever');
+      X.last_relay.at += 60; ok(!/arbox fold/.test(c.arHtml('codex')), 'reason: acr_new_relay_not_opened');
+      const L0 = c.localStorage; c.localStorage = { getItem: () => { throw new Error('x'); }, setItem: () => { throw new Error('x'); } }; c.S.ar.fold = {}; X.accounts.length = 1; X.accounts[0].state = 'ok'; delete X.last_relay;
+      ok(/arbox fold/.test(c.arHtml('codex')), 'reason: acr_storage_broken'); c.localStorage = L0;
+      c.S.ar.d.providers.pop(); c.S.ar.fold = {}; delete c.evFoldBtn;
+      ok(ws.includes("{ const b = x.closest('[data-arfold]'); if (b) { const pv = b.dataset.arfold; if (AR_NAME[pv]) arFoldSet(pv, b.getAttribute('aria-expanded') === 'true'); return; } }"), 'reason: acr_fold_click');
+    }
     // ebab8 09:13(Andy 09:1x「保留外框、只去重複」):每組一行 順序 · 名稱 · 方式 · 狀態;動作收進 ⋯;說明收進 ⓘ;框內沒有用量條
     const hmu = (k) => { c.S.ar.menu = k; const x = c.arHtml('claude'); c.S.ar.menu = ''; return x; };
     ok(/<span class="arhow">Key…WXYZ<\/span>/.test(h) && /<span class="arhow">OAuth<\/span>/.test(h) && /title="這台原本的登入 · 2 席在用"/.test(h), 'reason: ar_rows ' + h.slice(0, 600));

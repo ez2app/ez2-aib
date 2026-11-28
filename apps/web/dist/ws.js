@@ -1874,6 +1874,27 @@
     const L = S.rlList || [], cur = arBrowserOf(pv, a), defId = rlBrowserNow(pv), defNm = defId === 'page' ? '這個瀏覽器' : ((L.find((x) => x.id === defId) || {}).name || defId);
     return `<select class="acsel arbr" data-arbrowser="${esc(pv + ':' + a.id)}" aria-label="${esc(nm)} 這組重綁用的瀏覽器" title="這組重綁時用哪個瀏覽器開登入頁"><option value=""${cur ? '' : ' selected'}>預設(${esc(defNm)})</option><option value="page"${cur === 'page' ? ' selected' : ''}>這個瀏覽器</option>${L.map((b) => `<option value="${esc(b.id)}"${cur === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
   }
+  // Andy 10:3x「帳號接力也應該可以收合」(ebab8 10:36):1 組預設收、≥2 組預設開;每家記在 aib.acr.fold.<家>(壞了照預設);
+  // 有新狀況(剛換組 / 到上限 / 要重綁)自動打開一次,看過的狀況記在 aib.acr.seen.<家>,之後使用者再收就照他的
+  const arLsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+  const arLsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* 存不了:這次有效 */ } };
+  function arFolded(pv, L, P) {
+    const news = L.filter((a) => a.state === 'limit' || a.state === 'relogin').map((a) => a.id + ':' + a.state);
+    const rat = P && P.last_relay ? P.last_relay.at : null, lr = typeof rat === 'number' ? rat : Date.parse(String(rat)) / 1000; if (Number.isFinite(lr) && lr > 0) news.push('relay:' + lr);
+    let seen = []; try { const v = JSON.parse(arLsGet('aib.acr.seen.' + pv) || '[]'); if (Array.isArray(v)) seen = v.map(String); } catch (_) { /* 壞了當沒看過 */ }
+    if (news.some((x) => !seen.includes(x))) { arLsSet('aib.acr.fold.' + pv, '0'); arLsSet('aib.acr.seen.' + pv, JSON.stringify(news)); if (S.ar) { if (!S.ar.fold) S.ar.fold = {}; S.ar.fold[pv] = false; } return false; }
+    if (news.length !== seen.length) arLsSet('aib.acr.seen.' + pv, JSON.stringify(news)); // 狀況解除了也記,下次同樣的事再發生才算新
+    if (S.ar && S.ar.fold && typeof S.ar.fold[pv] === 'boolean') return S.ar.fold[pv];
+    const v = arLsGet('aib.acr.fold.' + pv); return v === '1' ? true : v === '0' ? false : L.length < 2;
+  }
+  function arFoldSet(pv, fold) { if (!S.ar) return; if (!S.ar.fold) S.ar.fold = {}; S.ar.fold[pv] = !!fold; arLsSet('aib.acr.fold.' + pv, fold ? '1' : '0'); render(); }
+  function arSum(pv, L, inUse) {
+    const nm = (a) => (a ? a.label || (a.first ? '原本的登入' : a.id) : ''), i = inUse ? L.indexOf(inUse) : -1;
+    const next = L.slice(i + 1).concat(L.slice(0, Math.max(0, i))).find((a) => a !== inUse && a.state === 'ok');
+    const dot = L.some((a) => a.state === 'relogin') ? 'hr' : L.some((a) => a.state === 'limit') ? 'hq' : '';
+    const w = ['帳號接力', L.length + ' 組', inUse ? '使用中:' + nm(inUse) : '沒有可用的', next ? '下一組:' + nm(next) : ''].filter(Boolean).join(' · ');
+    return `<div class="arsum">${dot ? `<span class="hd ${dot}" aria-hidden="true"></span>` : ''}<span>${esc(w)}</span></div>`;
+  }
   function arHtml(pv) {
     if (!arHas('acct_list') || !S.ar || !S.ar.d) return '';
     if (!S.ar.d.plugin_on) return '<div class="arbox off"><span class="arnote">要先登入好多組帳號、用到上限自動接替:到「外掛」打開「多帳號接力」</span></div>';
@@ -1903,7 +1924,8 @@
     const msg = A.msg[pv] ? `<div class="apin skmsg">${esc(A.msg[pv])}</div>` : '';
     const add = arHas('acct_add') && (!P || P.supported !== false) ? `<button type="button" class="k g" data-aradd="${esc(pv)}"${busy}>+ 加帳號</button>` : '';
     const info = A.info === pv ? `<div class="arinfo">第 1 組到上限,新開的席改用下一組(已開的席不換)。${canMove ? '拖曳左邊的點,或用 ⋯ 裡的往前 / 往後改順序,改完按「存順序」。' : ''}每組可以選重綁時用哪個瀏覽器開。請確認 ${esc(nm)} 的服務條款是否允許多帳號;AIB 不替你判斷。</div>` : '';
-    return `<div class="arbox"><div class="arh"><b>帳號接力</b><button type="button" class="arib" data-arinfo="${esc(pv)}" aria-label="帳號接力說明" aria-expanded="${A.info === pv ? 'true' : 'false'}">ⓘ</button><span class="arsp"></span>${add}</div>${info}${full}${rows}${save}${lr}${msg}</div>`;
+    const fold = arFolded(pv, L, P), fb = typeof evFoldBtn === 'function' ? evFoldBtn('data-arfold', pv, fold, 'evfold arfold') : '';
+    return `<div class="arbox${fold ? ' fold' : ''}"><div class="arh"><b>帳號接力</b><button type="button" class="arib" data-arinfo="${esc(pv)}" aria-label="帳號接力說明" aria-expanded="${A.info === pv ? 'true' : 'false'}">ⓘ</button><span class="arsp"></span>${add}${fb}</div>${info}${fold ? arSum(pv, L, inUse) + msg : full + rows + save + lr + msg}</div>`;
   }
   function arDlg(pv) {
     let d = document.getElementById('ardlg');
@@ -8958,6 +8980,7 @@
     { const b = x.closest('[data-ardelok]'); if (b) { const k = arKey(b.dataset.ardelok), a = arFind(k); if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }, '已刪除帳號「' + (a.label || a.id) + '」'); return; } }
     { const b = x.closest('[data-ardel]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.del = b.dataset.ardel; S.ar.menu = ''; } return render(); } }
     { const b = x.closest('[data-armenu]'); if (b) { if (S.ar) S.ar.menu = S.ar.menu === b.dataset.armenu ? '' : b.dataset.armenu; return render(); } }
+    { const b = x.closest('[data-arfold]'); if (b) { const pv = b.dataset.arfold; if (AR_NAME[pv]) arFoldSet(pv, b.getAttribute('aria-expanded') === 'true'); return; } }
     { const b = x.closest('[data-arinfo]'); if (b) { if (S.ar) S.ar.info = S.ar.info === b.dataset.arinfo ? '' : b.dataset.arinfo; return render(); } }
     { const b = x.closest('[data-arren]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.ren = b.dataset.arren; S.ar.renV = null; S.ar.menu = ''; } render(); const i = b.dataset.arren && document.querySelector('[data-arrenv]'); if (i) i.focus(); return; } }
     { const b = x.closest('[data-arrenok]'); if (b) { const k = arKey(b.dataset.arrenok), a = arFind(k), inp = document.querySelector('[data-arrenv]'); if (a && inp) arRename(k.pv, a, inp.value); return; } }

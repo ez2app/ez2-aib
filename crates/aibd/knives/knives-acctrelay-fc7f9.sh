@@ -211,3 +211,31 @@ k 'relogHtml(k, true).replace(' 'relogHtml(k).replace('
 k '&& !(typeof loginNo === '\''function'\'' ? loginNo(rlb.dataset.relogin) : '\'''\'')) return relogin(' ') return relogin('
 # LH14 帳號列點重綁照樣跳指紋
 k 'if (a && !(typeof loginNo === '\''function'\'' ? loginNo(k.pv) : '\'''\'') && !(S.relog' 'if (a && !(S.relog'
+# AF1 預設不分 1 組 / 多組
+k ': v === '\''0'\'' ? false : L.length < 2;' ': v === '\''0'\'' ? false : false;'
+# AF2 不讀記住的收合
+k 'const v = arLsGet('\''aib.acr.fold.'\'' + pv); return v === '\''1'\'' ? true' 'const v = null; return v === '\''1'\'' ? true'
+# AF3 收合不記
+k 'arLsSet('\''aib.acr.fold.'\'' + pv, fold ? '\''1'\'' : '\''0'\''); render(); }' 'render(); }'
+# AF4 新狀況不自動打開
+k 'if (news.some((x) => !seen.includes(x))) {' 'if (false) {'
+# AF5 同樣狀況一直打開
+k 'let seen = []; try { const v = JSON.parse(arLsGet('\''aib.acr.seen.'\'' + pv) || '\''[]'\'');' 'let seen = []; try { const v = JSON.parse('\''[]'\'');'
+# AF6 狀況解除不記(同一件再發生不算新)
+k 'if (news.length !== seen.length) arLsSet(' 'if (false) arLsSet('
+# AF7 剛換組不算新狀況
+k 'if (Number.isFinite(lr) && lr > 0) news.push('\''relay:'\'' + lr);' ''
+# AF8 收合時沒有摘要
+k '${fold ? arSum(pv, L, inUse) + msg :' '${fold ? msg :'
+# AF9 收合鈕不見
+k '${add}${fb}</div>${info}' '${add}</div>${info}'
+# AF10 摘要沒有下一組
+k 'next ? '\''下一組:'\'' + nm(next) : '\'''\''' ''\'''\'''
+# AF11 到上限不亮黃點
+k ': L.some((a) => a.state === '\''limit'\'') ? '\''hq'\'' : '\'''\'';' ': '\'''\'';'
+# AF12 要重綁不亮紅點
+k 'const dot = L.some((a) => a.state === '\''relogin'\'') ? '\''hr'\'' :' 'const dot = false ? '\''hr'\'' :'
+# AF13 點收合鈕沒反應
+k 'if (AR_NAME[pv]) arFoldSet(pv, b.getAttribute('\''aria-expanded'\'') === '\''true'\''); return; } }' 'return; } }'
+# AF14 收合還是畫每組那一行
+k ': full + rows + save + lr + msg}</div>`;' ': full + rows + save + lr + msg}${fold ? rows : '\'''\''}</div>`;'
