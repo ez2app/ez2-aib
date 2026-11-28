@@ -3306,5 +3306,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(ws.includes("const canEmpty = hasAct('clean_empty') === true") && ws.includes('e.body && e.body.reason') && ws.includes("it.done ? '已降優先級'") && ws.includes("'seats.close.idle'") && !ws.includes("'ci.skipstop'") && ws.includes("trash_changed: '垃圾桶內容變了,請重新確認'"), 'reason: opt_n2_n3_n4_or_perm_missing');
     // 拖曳把手六點改純 CSS 2x3 點陣，ws.js 不再有 ⋮⋮ 字元
     ok(!ws.includes('⋮⋮') && css.includes('.evdrag::before') && css.includes('background-size:4px 4px'), 'reason: drag_dots_must_not_use_char');
+    // 訊息泡泡 @ 與 @all 選單 @ 共用 --lg-sm 且去掉 .allg 外圓框
+    ok(css.includes('--lg-sm:15px') && css.includes('.lg.sm{width:var(--lg-sm);height:var(--lg-sm)') && css.includes('.at{color:var(--gold2);font-weight:700;display:inline-grid;place-items:center;width:var(--lg-sm);height:var(--lg-sm);font-size:var(--lg-sm)') && css.includes('.atpop .allg{background:none;border:0;border-radius:0;color:var(--gold2);font-weight:700;font-size:var(--lg-sm);line-height:1}'), 'reason: at_size_must_match_lg_sm');
   }
 }

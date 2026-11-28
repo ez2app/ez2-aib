@@ -3,7 +3,7 @@
   --bg:#0c0d10; --panel:#15171c; --panel2:#1b1e25; --card:#17181d; --line:#2a2e38; --line2:#3a3f4c;
   --text:#e9e6dc; --dim:#8d8a80; --gold:#e8b93a; --gold2:#f6d778; --gold-ink:#1a1405;
   --green:#58c78b; --red:#e2605a; --blue:#6aa6f0; --purple:#a98bf0; --orange:#f0a04a;
-  --ai:#22262f; --me:#1d3350;
+  --ai:#22262f; --me:#1d3350; --lg-sm:15px;
 }
 :root[data-theme="ocean"]{
   --bg:#09111a; --panel:#101a27; --panel2:#162233; --card:#121e2d; --line:#223349; --line2:#314866;
@@ -200,7 +200,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .lg{position:relative;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1px solid rgba(0,0,0,.75);flex:none;vertical-align:middle;cursor:default}
 .lg svg{width:12px;height:12px;display:block}
 .lg.big{width:26px;height:26px}.lg.big svg{width:15px;height:15px}
-.lg.sm{width:15px;height:15px;border-width:1px}.lg.sm svg{width:9px;height:9px}
+.lg.sm{width:var(--lg-sm);height:var(--lg-sm);border-width:1px}.lg.sm svg{width:9px;height:9px}
 .lg.lit{box-shadow:0 0 0 1.5px var(--green),0 0 6px rgba(34,197,94,.45)}
 .lg.wq{box-shadow:0 0 0 1.5px var(--gold),0 0 6px rgba(245,158,11,.45)}
 .lg.you{background:var(--me);border-color:#2f5688;color:var(--text);font-size:12px;font-weight:700}
@@ -215,7 +215,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .mode{display:flex;gap:6px;margin-bottom:10px}
 .md{border:1px solid var(--line2);border-radius:8px;padding:3px 12px;font-size:13px;background:var(--panel2);display:flex;align-items:center;gap:6px}
 .md.on{background:var(--gold);color:var(--gold-ink);font-weight:700;border:2px solid #000}
-.at{color:var(--gold2);font-weight:700;font-size:12px;line-height:1;margin-right:2px}
+.at{color:var(--gold2);font-weight:700;display:inline-grid;place-items:center;width:var(--lg-sm);height:var(--lg-sm);font-size:var(--lg-sm);line-height:1;vertical-align:middle;margin-right:2px}
 .seen{display:flex;gap:7px;justify-content:flex-end;align-items:center;margin-top:5px;font-size:11px;color:var(--dim)}
 .calli{position:relative;display:inline-flex;align-items:center}
 .calli .cbg{position:absolute;right:-2.5px;bottom:-2.5px;width:10px;height:10px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--panel);box-shadow:0 1px 2px rgba(0,0,0,.4);pointer-events:none}
@@ -228,7 +228,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .msg:not(.me) .seen{justify-content:flex-start}
 .atpop{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:6px;width:100%;border:1px solid var(--gold2);background:#17150d;border-radius:10px;padding:8px;margin:8px 0 2px;box-sizing:border-box}
 .atpop .all{border:1px solid var(--gold2);border-radius:8px;padding:7px 10px;color:var(--gold2);font-size:12px}
-.atpop .allg{background:color-mix(in srgb,var(--gold) 22%,transparent);color:var(--gold2);border:1px solid var(--gold2);font-weight:700}
+.atpop .allg{background:none;border:0;border-radius:0;color:var(--gold2);font-weight:700;font-size:var(--lg-sm);line-height:1}
 .inp b{color:var(--gold2)}
 .lg.pick{box-shadow:0 0 0 2px var(--gold2)}
 .sh{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
