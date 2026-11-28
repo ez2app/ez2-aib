@@ -259,6 +259,8 @@ k "red: '標出要確認的大項目', done: '完成' };" "red: '找個人資料
 k '  function spNextStep(key) {' '  function spFix(key) {'
 # DUP1 用量小圖跟校正曲線又同名(後者蓋前者)
 k '  function sparkPct(L) {' '  function spark(L) {'
+# CSK28 沒有上限的段又寫最多再 0 秒(6770f / f163c N3)
+k '${O.prog.dirs.left > 0 ? `,最多再' '${true ? `,最多再'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

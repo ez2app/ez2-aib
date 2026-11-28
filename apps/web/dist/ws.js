@@ -2621,7 +2621,7 @@
       if (lg) return h + clLogHtml(O) + '</div>';
     }
     if (O.kind === 'clean' && O.red) return h + clRedHtml(O) + '</div>';
-    if (O.loading) return h + (O.prog ? `<div class="clprog" role="status">${O.prog.total ? `<progress max="${O.prog.total}" value="${O.prog.done}"></progress>` : ''}<div class="hv">${O.prog.total ? `${O.prog.now ? '正在掃:' + esc(O.prog.now) : '掃描中'}(第 ${O.prog.done} / 共 ${O.prog.total} 項)` : esc(O.prog.now || '掃描中')}</div>${O.prog.dirs ? `<div class="hv">已看 ${O.prog.dirs.seen} / ${O.prog.dirs.max} 個資料夾,最多再 ${O.prog.dirs.left} 秒</div>` : ''}</div>` : '<div class="hv">掃描可處理項目中…</div>') + '</div>';
+    if (O.loading) return h + (O.prog ? `<div class="clprog" role="status">${O.prog.total ? `<progress max="${O.prog.total}" value="${O.prog.done}"></progress>` : ''}<div class="hv">${O.prog.total ? `${O.prog.now ? '正在掃:' + esc(O.prog.now) : '掃描中'}(第 ${O.prog.done} / 共 ${O.prog.total} 項)` : esc(O.prog.now || '掃描中')}</div>${O.prog.dirs ? `<div class="hv">已看 ${O.prog.dirs.seen} / ${O.prog.dirs.max} 個資料夾${O.prog.dirs.left > 0 ? `,最多再 ${O.prog.dirs.left} 秒` : ''}</div>` : ''}</div>` : '<div class="hv">掃描可處理項目中…</div>') + '</div>';
     if (O.err) h += `<div class="thm bad">${esc(O.err)}</div>`;
     const items = Array.isArray(O.items) ? O.items : [];
     const picked = items.filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done && it.level !== 4);

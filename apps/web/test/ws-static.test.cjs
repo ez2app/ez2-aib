@@ -3855,6 +3855,8 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
         ok(c1.includes('aria-expanded="true">略過 4 項 · 收起') && c1.includes('<li><span class="clskp">/v/copilot/1.0.2</span><span class="clskr">正在用的版本</span></li>') && c1.includes('<span class="clskr">太大，來不及量</span>') && c1.includes('<span class="clskr">其他原因</span>') && c1.includes('<span class="clskr">剛用過</span>') && !/current|too_big_not_measured|zz_new_code/.test(c1) && c1.includes('Windows 目前僅量測 npm 快取路徑'), 'reason: cl_skip_open_words ' + c1.slice(-600));
         dBox.S.opt = Object.assign({}, base, { loading: true, prog: { done: 3, total: 12, now: '開發用的快取', dirs: { seen: 8000, max: 20000, left: 61 } } }); const c2 = dBox.optHtml();
         dBox.S.opt = Object.assign({}, base, { loading: true }); const c3 = dBox.optHtml();
+        dBox.S.opt = Object.assign({}, base, { loading: true, prog: { done: 3, total: 12, now: '找編譯暫存', dirs: { seen: 9, max: 20000, left: 0 } } }); const c5 = dBox.optHtml();
+        ok(c5.includes('<div class="hv">已看 9 / 20000 個資料夾</div>') && !/最多再/.test(c5), 'reason: cl_prog_no_zero_deadline');
         dBox.S.opt = Object.assign({}, base, { loading: true, prog: { done: 0, total: 0, now: '準備中', dirs: null } }); const c4 = dBox.optHtml();
         ok(c4.includes('<div class="clprog" role="status"><div class="hv">準備中</div></div>') && !c4.includes('<progress'), 'reason: cl_prog_start_no_bar ' + c4.slice(-200));
         ok(c2.includes('<progress max="12" value="3"></progress><div class="hv">正在掃:開發用的快取(第 3 / 共 12 項)</div><div class="hv">已看 8000 / 20000 個資料夾,最多再 61 秒</div>') && !c3.includes('<progress') && c3.includes('掃描可處理項目中…'), 'reason: cl_scan_progress_frame');
