@@ -932,4 +932,79 @@ mod tests {
         assert_eq!(asked(&json!({"type": KIND, "addr": "192.0.2.10"})), Err(()));
         assert_eq!(asked(&json!({"type": KIND, "name": 3})), Err(()));
     }
+
+    /// RH22 (ebab8 / 3e53b 22:33): aibd's folder on a Mac is under `Application Support` (a
+    /// space): the reach check is run from the folder's own paths up to the ssh command, which
+    /// holds the key and the known hosts whole (quoted), the server's fixed answer is read, and
+    /// the system ssh reads both options back as one path each (`ssh -G`, nothing connects)
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_with_a_space_reaches_the_ssh_command_whole() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().join("Application Support").join("app.Ez2.AIB");
+        std::fs::create_dir_all(data.join(crate::trusted_hosts::DIR)).unwrap();
+        let out = d.path().join("argv.txt");
+        let fake = d.path().join("ssh");
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{}'\nprintf 'OK reach\\n'\n",
+                out.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let srv = TrustedHost {
+            name: "hostbox".into(),
+            hostname: "192.0.2.10".into(),
+            port: 22,
+            user: "aibreach".into(),
+            hostkey:
+                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+                    .into(),
+            os: "linux".into(),
+        };
+        let link = server_link(data.clone(), fake, vec![srv.clone()]);
+        let said = link.say(&srv, "reach", None, 5);
+        assert_eq!(said, REACH_EXPECT, "reason: space_path_refused_before_ssh");
+        let argv: Vec<String> = std::fs::read_to_string(&out)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        let key = data.join(crate::trusted_hosts::DIR).join(REACH_KEY);
+        let known = data.join(crate::trusted_hosts::DIR).join(REACH_KNOWN);
+        assert!(
+            argv.contains(&format!("IdentityFile=\"{}\"", key.display())),
+            "reason: key_not_whole {argv:?}"
+        );
+        assert!(
+            argv.contains(&format!("UserKnownHostsFile=\"{}\"", known.display())),
+            "reason: known_not_whole {argv:?}"
+        );
+        assert_eq!(argv.last().map(String::as_str), Some("reach"));
+        // the system ssh reads the options back as one path each (-G: nothing connects)
+        let ssh = crate::host_ssh::system_ssh().unwrap_or_default();
+        if ssh.is_file() {
+            let g = std::process::Command::new(&ssh)
+                .arg("-G")
+                .args(&argv[..argv.len() - 1])
+                .env_clear()
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&g.stdout).to_lowercase();
+            let want = |p: &Path| p.display().to_string().to_lowercase();
+            assert!(
+                text.lines()
+                    .any(|l| l.starts_with("identityfile ") && l.contains(&want(&key))),
+                "reason: ssh_reads_key_split {text}"
+            );
+            assert!(
+                text.lines()
+                    .any(|l| l.starts_with("userknownhostsfile ") && l.contains(&want(&known))),
+                "reason: ssh_reads_known_split {text}"
+            );
+        }
+    }
 }
