@@ -57,8 +57,20 @@ pub struct Family {
     pub api_key: bool,
 }
 
-/// The families with accounts (r1: claude, codex). Every other family keeps one.
-pub const FAMILIES: [Family; 2] = [
+/// agy's home variable: agy 1.5.19 reads its folder as `.gemini` in it and from nowhere else
+/// (08de5 11-28: `GEMINI_CLI_HOME` is not read), so an agy account's folder is a home of its
+/// own (DESIGN-agy-accounts-08de5-1128, 3e53b PRE-READ-agy-multiaccount A1).
+pub const AGY_HOME_ENV: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
+/// Where agy keeps its login in a home (looked at, never read).
+pub fn agy_login_file(home: &Path) -> PathBuf {
+    home.join(".gemini")
+        .join("antigravity-cli")
+        .join("antigravity-oauth-token")
+}
+
+/// The families with accounts (r1: claude, codex; agy 11-28). Every other family keeps one.
+pub const FAMILIES: [Family; 3] = [
     Family {
         name: "claude",
         env: "CLAUDE_CONFIG_DIR",
@@ -82,6 +94,17 @@ pub const FAMILIES: [Family; 2] = [
         folder: ".codex",
         guard: &["config.toml", "hooks.json", "AGENTS.md", "rules", "prompts"],
         api_key: true,
+    },
+    // Andy 11-28 17:37: agy accounts relay too. Its first account is the user's own home
+    // (`~/.gemini` never moved, copied or deleted); a second one is a home of its own. No guard
+    // links (A2): the seat's gate looks at that account's hooks / MCP / plugins every turn and
+    // the seat's --settings denies every local tool. Google OAuth only.
+    Family {
+        name: "agy",
+        env: AGY_HOME_ENV,
+        folder: "",
+        guard: &[],
+        api_key: false,
     },
 ];
 
@@ -202,13 +225,55 @@ impl Book {
     /// The account after `from` in order that is not at its limit (wrapping round, never
     /// `from` itself).
     pub fn next_after(&self, family: &str, from: &str, now: u64) -> Option<String> {
+        self.next_after_usable(family, from, now, |_| true)
+    }
+
+    /// [`Book::pick`] among the accounts `usable` says can be used (agy: logged in); when none
+    /// is, the plain pick (the seat then says it is not logged in).
+    pub fn pick_usable(
+        &self,
+        family: &str,
+        now: u64,
+        usable: impl Fn(&str) -> bool,
+    ) -> Result<String, u64> {
+        let order = self.ordered(family);
+        let free_and_usable = |id: &&String| !self.full(id, now) && usable(id.as_str());
+        if let Some(id) = order.iter().find(free_and_usable) {
+            return Ok(id.clone());
+        }
+        self.pick(family, now)
+    }
+
+    /// [`Book::next_after`] among the accounts `usable` says can be used: a seat never relays
+    /// to an account that is not logged in.
+    pub fn next_after_usable(
+        &self,
+        family: &str,
+        from: &str,
+        now: u64,
+        usable: impl Fn(&str) -> bool,
+    ) -> Option<String> {
         let order = self.ordered(family);
         let at = order.iter().position(|id| id == from).unwrap_or(0);
         (1..order.len())
             .map(|i| &order[(at + i) % order.len()])
-            .find(|id| !self.full(id, now))
+            .find(|id| !self.full(id, now) && usable(id.as_str()))
             .cloned()
     }
+}
+
+/// Can account `id` be used: an agy account only when its login file is there (5B: logged in
+/// by hand into its folder; the file is never read). Every other family: yes.
+pub fn usable(home: &Path, id: &str) -> bool {
+    if !id.starts_with("agy:") {
+        return true;
+    }
+    let dir = if id == first_id("agy") {
+        family("agy").and_then(first_folder_now)
+    } else {
+        folder_of(home, id)
+    };
+    dir.is_some_and(|d| agy_login_file(&d).is_file())
 }
 
 /// May `seat` relay now (A4: once in [`RELAY_EVERY_S`])?
@@ -621,7 +686,7 @@ pub fn assign(seat_id: &str, family_name: &str) -> Result<(), u64> {
         if !on {
             return Ok(());
         }
-        let id = b.pick(family_name, t)?;
+        let id = b.pick_usable(family_name, t, |id| usable(&home, id))?;
         if id != first_id(family_name) {
             b.seats.insert(seat_id.to_owned(), id);
         }
@@ -738,7 +803,7 @@ pub fn relay_pick(home: &Path, seat: &str, family_name: &str, t: u64) -> Option<
             .get(seat)
             .cloned()
             .unwrap_or_else(|| first_id(family_name));
-        let to = b.next_after(family_name, &from, t)?;
+        let to = b.next_after_usable(family_name, &from, t, |id| usable(home, id))?;
         if to == first_id(family_name) {
             b.seats.remove(seat);
         } else {
@@ -1164,6 +1229,8 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     "seats_using": using,
                     "usage": usage.get(id.as_str()).cloned().unwrap_or_else(|| json!([])),
                     "guard": guard,
+                    // agy (5B): logged in by hand into its folder; null for the others
+                    "logged_in": (*name == "agy").then(|| usable(home, id)),
                 })
             })
             .collect();
@@ -1498,6 +1565,13 @@ pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
     .await;
     if req.method == "api_key" {
         return Json(json!({"done": true, "id": id, "key_last4": l4})).into_response();
+    }
+    // 5B (ebab8 11-28 17:56): agy has no login command; its first login is done by hand with
+    // this account's folder as HOME / USERPROFILE (`<AIB home>/state/accounts/agy-<id>`; the
+    // answer names no folder, as acct_list), the page shows the address and the code box. The
+    // account is used once its login file is there ([`usable`]).
+    if f.name == "agy" {
+        return Json(json!({"done": true, "id": id, "login": "by_hand"})).into_response();
     }
     // OAuth: the login into this account's folder starts now, under this yes
     match crate::provider_login::start_for(&st, f.name, Some((f.env, dir)), by).await {
@@ -2141,10 +2215,61 @@ mod tests {
         assert!(!acct.join("CLAUDE.md").exists());
     }
 
+    /// 5B (ebab8 11-28 17:56): an agy account is picked, and relayed to, only once its login
+    /// file is there; with none logged in the plain order stands.
+    #[test]
+    fn an_agy_account_is_used_only_when_logged_in() {
+        let mut b = Book::default();
+        b.accounts.push(acct("agy:b", "B"));
+        b.accounts.push(acct("agy:c", "C"));
+        let only_c = |id: &str| id == "agy:c";
+        assert_eq!(b.pick_usable("agy", 100, only_c), Ok("agy:c".into()));
+        assert_eq!(
+            b.next_after_usable("agy", "agy:first", 100, only_c),
+            Some("agy:c".into())
+        );
+        assert_eq!(
+            b.next_after_usable("agy", "agy:c", 100, only_c),
+            None,
+            "reason: relayed_to_not_logged_in"
+        );
+        let none = |_: &str| false;
+        assert_eq!(b.pick_usable("agy", 100, none), Ok("agy:first".into()));
+        b.limits.insert("agy:c".into(), Limit { until: 200 });
+        assert_eq!(b.pick_usable("agy", 100, only_c), Ok("agy:first".into()));
+        assert_eq!(b.next_after("agy", "agy:first", 100), Some("agy:b".into()));
+        assert!(usable(Path::new("/nowhere"), "claude:x"), "other families");
+    }
+
+    /// A1: an agy account's folder is its seat's home; the login file is looked for, never read.
+    #[cfg(unix)]
+    #[test]
+    fn an_agy_account_folder_is_the_seats_home_and_its_login_is_looked_at() {
+        let d = tempfile::tempdir().unwrap();
+        let f = family("agy").unwrap();
+        assert_eq!(f.env, AGY_HOME_ENV);
+        assert!(!f.api_key);
+        let first = d.path().join("me");
+        std::fs::create_dir_all(&first).unwrap();
+        assert_eq!(first_folder(f, &first, None), first.join(""));
+        let acct = d.path().join("state").join("accounts").join("agy-b");
+        make_folder(f, &acct, &first).unwrap();
+        assert_eq!(
+            env_for(f, &acct, &first),
+            Ok((AGY_HOME_ENV.to_owned(), acct.to_string_lossy().into_owned()))
+        );
+        assert_eq!(folder_of(d.path(), "agy:b"), Some(acct.clone()));
+        assert!(!usable(d.path(), "agy:b"), "reason: no_login_taken");
+        put(&agy_login_file(&acct), "x");
+        assert!(usable(d.path(), "agy:b"));
+        assert!(agy_login_file(&acct).ends_with(".gemini/antigravity-cli/antigravity-oauth-token"));
+    }
+
     #[test]
     fn every_family_lists_its_settings_and_never_a_login() {
         for f in &FAMILIES {
-            assert!(!f.guard.is_empty());
+            // agy (A2): no links; its seat's gate looks at that account's own set-up
+            assert!(!f.guard.is_empty() || f.name == "agy", "{}", f.name);
             for g in f.guard {
                 let l = g.to_ascii_lowercase();
                 assert!(
