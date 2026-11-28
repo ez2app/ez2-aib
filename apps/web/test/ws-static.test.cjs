@@ -1217,6 +1217,9 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         r.S.gsfReg = null; r.acts = ['guide_done']; delete r.guideLoad; }
       // 6770f 284d8ea527:頁面測試讀 aibd 同一份夾具 crates/aibd/src/site_first.fixtures.json(7 個指引情境);夾具跟 6770f B4 頭一起進,這棵樹還沒有時跳過(合進來後就會跑)
       { const fx = path.join(__dirname, '../../../crates/aibd/src/site_first.fixtures.json');
+        // 3e53b c582 N1:不准靜默變綠 —— aibd 已有 site_first_register(6770f B4 頭已進)而夾具不在 ⇒ 紅;還沒進 ⇒ 印 SKIP 讓人看得到
+        ok(fs.existsSync(fx) || !rust.includes('"site_first_register"'), 'reason: fx_site_first_fixture_missing ' + fx);
+        if (!fs.existsSync(fx)) console.log('SKIP site_first 夾具走查:' + path.relative(path.join(__dirname, '../../..'), fx) + ' 不在(6770f B4 頭還沒進)');
         if (fs.existsSync(fx)) { const D = JSON.parse(fs.readFileSync(fx, 'utf8')); r.acts = ['guide_done', 'site_first_register'];
           const seen = [];
           for (const C of D.guide) { seen.push(C.case);
