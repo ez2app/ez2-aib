@@ -45,6 +45,8 @@ const USAGE: &str = "aib-accept-dryrun --aibd PATH [--keep] [--planted-ssh]\n  \
                    read (ebab8 00:0x; red until aibd takes the system ssh by full path)";
 /// The marker the planted ssh writes beside itself when something runs it.
 const PLANTED_MARK: &str = "planted-ssh-ran";
+/// The planted ssh's exit code (andymini 1ded940a6: with 255 its answer read "ssh failed" too).
+const PLANTED_RC: u8 = 97;
 
 /// The preview's id (preview::valid_id: `pv_` and lower case / digits / `_`).
 const PV: &str = "pv_accept";
@@ -628,7 +630,8 @@ fn planted_ssh(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> 
     Ok(())
 }
 
-/// Run as the planted ssh: write who ran it beside this copy and fail as ssh does.
+/// Run as the planted ssh: write who ran it beside this copy and exit [`PLANTED_RC`] (not ssh's
+/// 255, so aibd's answer for it is "rc 97, no status answer", never "ssh failed").
 fn planted_run() -> Option<ExitCode> {
     let me = std::env::current_exe().ok()?;
     if me.file_stem()?.to_str()? != "ssh" {
@@ -636,7 +639,7 @@ fn planted_run() -> Option<ExitCode> {
     }
     let argv: Vec<String> = std::env::args().collect();
     let _ = std::fs::write(me.with_file_name(PLANTED_MARK), argv.join(" "));
-    Some(ExitCode::from(255))
+    Some(ExitCode::from(PLANTED_RC))
 }
 
 fn main() -> ExitCode {
