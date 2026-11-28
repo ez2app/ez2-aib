@@ -240,12 +240,12 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const mx = { hasAct: () => true, dfltModel: (id) => mx.cur[id] || '', cur: {}, esc: (x) => String(x).replace(/</g, '&lt;'), sent: [], said: [], renders: 0, S: { add: { provider: 'claude' }, version: {} } };
     mx.render = () => { mx.renders++; }; mx.say = (t) => mx.said.push(t); mx.act = async (n, body) => { mx.sent.push([n, body]); return { default_models: {} }; }; mx.MODEL_ERR = {}; mx.actRefused = () => ''; mx.errText = () => 'E';
     const cl = { key: 'claude', id: 'claude', name: 'Claude', open: true, msrc: 'alias', models: [{ id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }] }, gk = { key: 'grok', id: 'grok', name: 'Grok', open: true, models: null };
-    mx.providers = () => [cl, gk]; vm.createContext(mx); vm.runInContext(ws.slice(a, b) + ws.slice(c, d) + '\nthis.ML = modelLine; this.DS = dmSave;', mx);
+    mx.providers = () => [cl, gk]; mx.chvSpan = () => '<i>v</i>'; const dA = ws.indexOf('  function ddHtml('), dB = ws.indexOf('\n  }\n', dA) + 4; vm.createContext(mx); vm.runInContext(ws.slice(dA, dB) + ws.slice(a, b) + ws.slice(c, d) + '\nthis.ML = modelLine; this.DS = dmSave;', mx);
     const v0 = mx.ML({}, cl), vg = mx.ML({}, gk);
-    mx.cur.claude = 'sonnet'; const ve = mx.ML({ dm: { p: 'claude', v: 'sonnet' } }, cl), vx = mx.ML({ dm: { p: 'claude', v: 'foo' } }, cl);
-    ok(v0.includes('data-dmedit="1"') && !vg.includes('data-dmedit') && vg.includes('只有它自己的預設模型') && vg.includes('這一版 AIB 沒給 Grok 的模型清單'), 'reason: dm_one_model_no_edit ' + vg);
-    ok(ve.includes('<div class="adm">預設模型:<select class="asel" data-dmsel="1" aria-label="Claude 的預設模型"') && ve.includes('<option value="" >不指定(用 Claude 自己的預設)</option>') && ve.includes('<option value="sonnet" selected>Sonnet</option>') && !/<input/.test(ve + vx), 'reason: dm_edit_is_select ' + ve);
-    ok(vx.includes('<option value="" disabled selected>目前:foo(不在清單裡,請改選)</option>'), 'reason: dm_stray_value_not_kept ' + vx);
+    mx.cur.claude = 'sonnet'; const vs = mx.ML({}, cl); mx.S.dd = 'dm'; const ve = mx.ML({ dm: { p: 'claude', v: 'sonnet' } }, cl), vx = mx.ML({ dm: { p: 'claude', v: 'foo' } }, cl), vb = mx.ML({ dm: { p: 'claude', v: 'opus', busy: true } }, cl); mx.S.dd = null;
+    ok(v0.includes('data-ddk="dm" aria-haspopup="listbox" aria-expanded="false" aria-label="Claude 的預設模型"><span class="ddv">不指定(用 Claude 自己的預設)</span>') && !v0.includes('role="listbox"') && vs.includes('<span class="ddv">Sonnet</span>') && !vg.includes('data-ddk') && vg.includes('只有它自己的預設模型') && vg.includes('這一版 AIB 沒給 Grok 的模型清單'), 'reason: dm_one_model_no_edit ' + vg);
+    ok(ve.includes('<div class="adm">預設模型 <span class="dd open">') && ve.includes('role="listbox" aria-label="Claude 的預設模型"') && ve.includes('aria-selected="false" data-ddpick="dm" data-ddv="">不指定(用 Claude 自己的預設)</button>') && ve.includes('class="ddo on" aria-selected="true" data-ddpick="dm" data-ddv="sonnet">Sonnet</button>') && !/<input|<select/.test(ve + vx) && vb.includes('disabled><span class="ddv">Opus</span>') && !vb.includes('role="listbox"') && vb.includes('存檔中…'), 'reason: dm_edit_is_select ' + ve);
+    ok(vx.includes('aria-selected="true" data-ddpick="dm" data-ddv="" disabled>目前:foo(不在清單裡,請改選)</button>'), 'reason: dm_stray_value_not_kept ' + vx);
     lateChecks.push((async () => {
       const d1 = { p: 'claude', v: 'foo' }; mx.S.add.dm = d1; await mx.DS(false); const m1 = d1.msg, n1 = mx.sent.length;
       mx.S.add.dm = { p: 'claude', v: 'opus' }; await mx.DS(false); mx.S.add.dm = { p: 'claude', v: '' }; await mx.DS(true);
@@ -255,7 +255,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       const d2 = { p: 'claude', v: 'opus' }; mx.S.add.dm = d2; await mx.DS(false);
       ok(d2.msg === '這個模型現在不在這家的清單裡,重開視窗讀新清單再選' && d2.busy === false, 'reason: dm_not_listed_words ' + d2.msg);
     })());
-    ok(ws.includes("if (e.target.dataset && e.target.dataset.dmsel && S.add && S.add.dm && !S.add.dm.busy) { S.add.dm.v = String(e.target.value || ''); dmSave(!S.add.dm.v); return; }") && !ws.includes('data-dmin') && ws.includes("const i = document.querySelector('[data-dmsel]'); if (i) i.focus();"), 'reason: dm_select_saves_on_pick');
+    ok(ws.includes("if (key === 'dm') { const A = S.add, pv = A && providers().find((y) => y.key === A.provider && y.open); if (!pv || (A.dm && A.dm.busy)) return; A.dm = { p: pv.id, v: String(v || '') }; return dmSave(!A.dm.v); }") && !ws.includes('data-dmin') && !ws.includes('data-dmsel') && !ws.includes('data-dmedit'), 'reason: dm_select_saves_on_pick');
   }
   ok(/quota: lv === 3 && str\(c\.why\) === '額度'/.test(ws), 'reason: quota_card_not_read');
   ok(/if \(x\.quota && hasAct\('seat_model_set'\) === true\)/.test(ws), 'reason: swap_shown_without_act');
@@ -1067,7 +1067,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       CSS: { escape: (x) => x }, document: { querySelector: () => ({ focus: () => c.focus.push(1) }) } };
     c.arHas = (t) => c.acts.includes(t);
     vm.createContext(c); { const r0 = ws.indexOf('  const rgCode = '); vm.runInContext(ws.slice(r0, ws.indexOf('\n', r0)), c); } { const s0 = ws.indexOf('  function arSlot('); vm.runInContext(ws.slice(s0, ws.indexOf('\n  }\n', s0) + 4), c); } // 用頁面真的十格條 // 用頁面真的 rgCode(IFACE r2:開席拒 = 400 invalid_request + reason)
-    vm.runInContext(ws.slice(a0, a1) + '\nthis.X = { SO_FAM, SO_ERR, soCan, soErr, soList, soHtml, soSet, soMove, soSeatHtml, soSeatClick, soSaved };', c);
+    vm.runInContext(ws.slice(a0, a1) + '\nthis.X = { SO_FAM, SO_ERR, soCan, soErr, soList, soHtml, soSet, soMove, soPut, soOwner, soSeatHtml, soSeatClick, soSaved };', c);
     const X = c.X, ids = (L) => L.map((a) => a.id);
     // 夾具的 ordered_with:沒排 = 預設;排了 = 排到且還在的先,其餘接後;刪掉的不算
     for (const w of FX0.ordered_with) { const so = w.seat && FX0.book.seat_order[w.seat] ? { k: w.family, ids: FX0.book.seat_order[w.seat] } : null; ok(JSON.stringify(ids(X.soList({ so }, w.family))) === JSON.stringify(w.want), 'reason: seat_order_same_as_ordered_with ' + JSON.stringify([w, ids(X.soList({ so }, w.family))])); }
@@ -1075,13 +1075,13 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(JSON.stringify(ids(X.soList({ so: { k: 'claude', ids: ['codex:b2'] } }, 'codex'))) === '["codex:first","codex:a1","codex:b2"]', 'reason: seat_order_other_brand_ignored');
     // 預設:兩個選項、列出三組、沒有往前往後;照實字
     let h = X.soHtml(c.S.add, 'codex');
-    ok(/data-soset="def"[^>]*>跟預設順序/.test(h) && /class="on" aria-checked="true" data-soset="def"/.test(h) && !/data-somv/.test(h) && (h.match(/data-sorow=/g) || []).length === 3, 'reason: seat_order_default_view');
+    ok(/data-soset="def"[^>]*>跟預設順序/.test(h) && /class="on" aria-checked="true" data-soset="def"/.test(h) && !/data-sogrip/.test(h) && (h.match(/data-sorow=/g) || []).length === 3, 'reason: seat_order_default_view');
     ok(h.includes('排第一不等於替這一席保留額度') && h.includes('API Key 帳號照用量另外計費') && h.includes('Key…9xQz') && h.includes('只有現在這個帳號用完才換;換的時候照順序從第一個能用的挑'), 'reason: seat_order_plain_facts');
     { const r1 = h.slice(h.indexOf('data-sorow="codex:first"'), h.indexOf('data-sorow="codex:a1"')), r3 = h.slice(h.indexOf('data-sorow="codex:b2"'));
       ok(r1.includes('<b>40%</b>') && r1.includes('03:00 重置') && !r1.includes('看不到用量') && r3.includes('<b>—</b>') && r3.includes('這個帳號還沒開過席,看不到用量') && r3.includes('可能另計費') && !r1.includes('可能另計費'), 'reason: seat_order_usage_per_row ' + r1.slice(0, 300)); }
     // 自訂:往前往後;第一個不能往前、最後一個不能往後
     c.S.add.pvTab = 'codex'; X.soSet('own'); h = X.soHtml(c.S.add, 'codex');
-    ok(c.S.add.so && c.S.add.so.k === 'codex' && /data-somv="codex:first:-1"[^>]*disabled/.test(h) && /data-somv="codex:b2:1"[^>]*disabled/.test(h) && /class="on" aria-checked="true" data-soset="own"/.test(h), 'reason: seat_order_own_view');
+    ok(c.S.add.so && c.S.add.so.k === 'codex' && (h.match(/class="evdrag argrip sogrip" role="button" tabindex="0" data-sogrip="/g) || []).length === 3 && h.includes('data-sogrip="codex:first" aria-label="原本的登入,第 1 位,共 3 位;拖曳排序,或按上下鍵"') && !/[↑↓]|data-somv/.test(h) && /class="on" aria-checked="true" data-soset="own"/.test(h), 'reason: seat_order_own_view');
     X.soMove('codex:b2', -1); X.soMove('codex:b2', -1);
     ok(JSON.stringify(ids(X.soList(c.S.add, 'codex'))) === '["codex:b2","codex:first","codex:a1"]' && c.focus.length === 2, 'reason: seat_order_move');
     X.soMove('codex:b2', -1); ok(JSON.stringify(c.S.add.so.ids) === '["codex:b2","codex:first","codex:a1"]', 'reason: seat_order_move_past_top');
@@ -1110,7 +1110,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       c.acts = ['acct_list']; ok(X.soSeatHtml(sv('s_a')) === '', 'reason: seat_order_seat_old_aibd'); c.acts = ['acct_list', 'seat_acct_order'];
       h = X.soSeatHtml(sv('s_a')); await X.soSeatClick(el({ soseat: 's_a', soset: 'own' })); h = X.soSeatHtml(sv('s_a'));
       ok(/data-sosave="1">存這一位的順序</.test(h), 'reason: seat_order_seat_save_button');
-      await X.soSeatClick(el({ soseat: 's_a', somv: 'codex:b2:-1' })); await X.soSeatClick(el({ soseat: 's_a', somv: 'codex:b2:-1' }));
+      ok(X.soPut(c.S.soSeat, 'codex:b2', 1) && X.soPut(c.S.soSeat, 'codex:b2', 0) && !X.soPut(c.S.soSeat, 'codex:b2', 0) && !X.soPut(c.S.soSeat, 'codex:b2', 3) && !X.soPut(c.S.soSeat, 'nope', 1), 'reason: seat_order_seat_put');
       const l0 = c.loads; await X.soSeatClick(el({ soseat: 's_a', sosave: '1' }));
       ok(sent.length === 1 && sent[0][0] === 'seat_acct_order' && JSON.stringify(sent[0][1]) === '{"seat_id":"s_a","ids":["codex:b2","codex:first","codex:a1"]}', 'reason: seat_order_seat_sends ' + JSON.stringify(sent));
       ok(c.loads === l0 + 1 && /data-somsg>存好了;下次換帳號時照這個順序</.test(X.soSeatHtml(sv('s_a'))) && !/data-sosave/.test(X.soSeatHtml(sv('s_a'))), 'reason: seat_order_seat_rereads_after_save');
@@ -1127,7 +1127,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // 開席:只有選「這一席自訂」且 aibd 認得才帶 account_order;拒了照白話、帳號變了重讀;點擊接上
   ok(ws.includes("      if (A.so && A.so.k === pv.key && SO_FAM.includes(pv.key) && soCan()) body.account_order = soList(A, pv.key).map((a) => a.id);"), 'reason: seat_order_open_sends');
   ok(ws.includes("      else if (body0 && body0.account_order && soErr(e)) { A.msg = '沒開成:' + soErr(e);") && ws.includes("if (soErr(e) === SO_ERR.order_changed) arLoad(true); }"), 'reason: seat_order_open_errors');
-  ok(ws.includes("${!tpGrey && pv ? soHtml(A, pv.key) : ''}`;") && ws.includes("if (t && S.add) return soSet(t.dataset.soset); }") && ws.includes("return soMove(v.slice(0, p), Number(v.slice(p + 1))); } }"), 'reason: seat_order_wired');
+  ok(ws.includes("${!tpGrey && pv ? soHtml(A, pv.key) : ''}`;") && ws.includes("if (t && S.add) return soSet(t.dataset.soset); }") && ws.includes("if (soPut(A, id, i + (e.key === 'ArrowDown' ? 1 : -1))) { render(); soGripFocus(A, id); }") && ws.includes("ok = r && soOwner(r) === A && A.so && soPut(A, D.id, soList(A, A.so.k).map((a) => a.id).indexOf(r.dataset.sorow));") && !ws.includes('data-somv'), 'reason: seat_order_wired');
   ok(ws.includes("    if (S.ftab === 'login' || S.add || (S.pt && S.pt.seat)) render();"), 'reason: seat_order_add_dialog_repaints');
   ok(ws.includes("${msg}${typeof soSeatHtml === 'function' ? soSeatHtml(s) : ''}${ptLogHtml(s.seat_id)}") && ws.includes("    if (x.closest('[data-soseat]') && typeof soSeatClick === 'function' && await soSeatClick(x)) return;"), 'reason: seat_order_seat_wired');
   // 新用戶指引(fc7f9 11-26;SPEC-onboarding-projects-ebab8-1126 r6、IFACE-guide-6770f-1126 r4b、3e53b DECISION r4、f163c PREREAD 1–16):
@@ -1579,8 +1579,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // Andy 04:4x(ORDER-s1fix 第 6 條):品牌改下拉,一項 = 品牌 · aibd 給的預設模型;開不了的列著、disabled、寫原因;選了才換、不支援的模式退回討論研究
   ok(ws.includes("const p = providers().find((x) => x.key === k && x.open);") && ws.includes("if (!p.modes.includes(S.add.mode)) S.add.mode = 'safe';") && /\.adlg \.apsel\{width:100%;min-height:42px/.test(css), 'reason: s1d_brand_select');
   // S1f(08de5 A13 + Andy 05:1x):下拉逐個列 aibd 給的模型(預設第一),沒有清單才只列預設;開不了整組灰寫原因;值 = 品牌|模型;開品牌列或換一家就重讀 version + usage
-  { const src = ['  const apPvLabel = ', '  const apPvModel = ', '  const apPvWhy = ', '  function apPvOpts('].map((h) => { const i = ws.indexOf(h); return i < 0 ? '' : h.startsWith('  function') ? ws.slice(i, ws.indexOf('\n  }\n', i) + 4) : ws.slice(i, ws.indexOf('\n', i) + 1); }).join('');
-    const cx = vm.createContext({ esc: (x) => String(x).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';'), dfltModel: (id) => (id === 'claude' ? 'opus' : '') }); vm.runInContext(src + '\nthis.O = apPvOpts; this.M = apPvModel;', cx);
+  { const src = ['  const apPvLabel = ', '  const apPvModel = ', '  const apPvWhy = ', '  function apPvOpts(', '  function apPvItems('].map((h) => { const i = ws.indexOf(h); return i < 0 ? '' : h.startsWith('  function') ? ws.slice(i, ws.indexOf('\n  }\n', i) + 4) : ws.slice(i, ws.indexOf('\n', i) + 1); }).join('');
+    const cx = vm.createContext({ esc: (x) => String(x).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';'), dfltModel: (id) => (id === 'claude' ? 'opus' : '') }); vm.runInContext(src + '\nthis.O = apPvOpts; this.M = apPvModel; this.I = apPvItems;', cx);
     const cl = { key: 'claude', id: 'claude', name: 'Claude', open: true, models: [{ id: 'opus', label: 'Opus <x>', dflt: true }, { id: 'sonnet', label: 'Sonnet', used: true }] };
     const h1 = cx.O(cl, cl, { provider: 'claude', model: 'sonnet' });
     ok(h1.includes('<optgroup label="Claude">') && h1.includes('<option value="claude|" >Claude · Opus &#60;x&#62;(預設)</option>') && h1.includes('<option value="claude|sonnet" selected>Claude · Sonnet(用過)</option>'), 'reason: s1f_models_listed');
@@ -1594,22 +1594,27 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       const so = cx.O(cl, cl, { provider: 'claude', model: 'sonnet' }, true);
       ok(!so.includes('optgroup') && so.includes('<option value="claude|" >Opus &#60;x&#62;(預設)</option>') && so.includes('<option value="claude|sonnet" selected>Sonnet(用過)</option>') && !so.includes('Claude · '), 'reason: brand_tab_solo_models ' + so);
       ok(h1.includes('<optgroup label="Claude">') && h1.includes('Claude · Sonnet'), 'reason: brand_tab_old_opts_kept');
+      { // 自製選單的清單 = 原本 solo select 同一套值、字、選中
+        const it = cx.I(cl, cl, { provider: 'claude', model: 'sonnet' }), fromOpts = [...so.matchAll(/<option value="([^"]*)" (selected)?>([^<]*)<\/option>/g)].map((m) => [m[1], m[3], !!m[2]]);
+        const dec = (x) => String(x).replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+        ok(JSON.stringify(it.map((o) => [o.v, o.t, !!o.sel])) === JSON.stringify(fromOpts.map(([v, t, s]) => [dec(v), dec(t), s])) && it.length >= 2, 'reason: brand_tab_items_match_opts ' + JSON.stringify(it));
+      }
       const i0 = ws.indexOf('  const apPvN = '), nx = vm.createContext({}); vm.runInContext(ws.slice(i0, ws.indexOf('\n', i0) + 1) + 'this.N = apPvN;', nx);
       ok(nx.N({ models: null }) === 1 && nx.N({ models: [{ id: 'a', dflt: true }] }) === 1 && nx.N({ models: [{ id: 'a' }] }) === 2 && nx.N(cl) === 2, 'reason: brand_tab_model_count');
     }
     { const a = ws.indexOf('  function addHtml() {'), b = ws.indexOf('\n  }\n', a), H = ws.slice(a, b);
-      ok(H.includes('<select class="asel apsel" data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${apPvOpts(tp, pv, A, true)}</select>') && !H.includes('PV.map((p) => apPvOpts('), 'reason: brand_tab_one_brand_only');
-      ok(H.includes(": apPvN(tp) > 1 ? `<select") && H.includes('`<div class="apn apone">模型:'), 'reason: brand_tab_single_model_line');
+      ok(H.includes('<div class="adm apmdl">模型 ${ddHtml(\'addp\', tp.name + \' 用哪一個模型\', apPvItems(tp, pv, A))}</div>') && !H.includes('PV.map((p) => apPvOpts(') && !H.includes('<select'), 'reason: brand_tab_one_brand_only');
+      ok(H.includes(": apPvN(tp) > 1 ? `<div class=\"adm apmdl\">模型 ${ddHtml(") && H.includes('`<div class="apn apone">模型:'), 'reason: brand_tab_single_model_line');
       ok(H.includes("data-addptab=\"${esc(p.key)}\"${p.open ? '' : ' aria-disabled=\"true\"'}") && H.includes("tabindex=\"${p.key === tabK ? 0 : -1}\"") && H.includes('role="tablist" aria-label="用哪一家 AI"'), 'reason: brand_tab_markup');
-      ok(H.includes("|| !A.plan || tpGrey ? 'disabled' : ''") && H.includes('${!tpGrey && pv ? `${modelLine(A, pv)}<div class="apn">'), 'reason: brand_tab_grey_no_send');
+      ok(H.includes("|| !A.plan || tpGrey ? 'disabled' : ''") && H.includes('${!tpGrey && pv ? `${modelLine(A, pv)}${(typeof apTip === \'function\' ? apTip : String)(`<div class="apn">'), 'reason: brand_tab_grey_no_send');
       ok(H.includes("last = localStorage.getItem('ws.lastProvider') || '';") && ws.includes("localStorage.setItem('ws.lastProvider', pv.key);"), 'reason: brand_tab_last_used');
       ok(/\.adlg \.aptabs button\{font:inherit;flex:1 1 auto;min-height:44px;/.test(read('apps/web/dist/ws.css')), 'reason: brand_tab_44px');
       ok(read('apps/web/dist/ws.css').includes('.adlg .aptabs button.off:not(.on){opacity:.5;font-weight:400}.adlg .aptabs button.off::before{content:"⊘ ";'), 'reason: brand_tab_grey_marked');
       // Andy 21:03「把預設模型也放到對應的 tab 中」(ebab8 21:04):預設模型列、說明、用量、登入只在自己的分頁;跨品牌那句在分頁列下一次
-      const mlN = H.split('modelLine(A, pv)').length - 1, tb = H.slice(H.indexOf('    const tpBody = '), H.indexOf('\n', H.indexOf('    const tpBody = ')));
-      ok(mlN === 1 && tb.includes('${!tpGrey && pv ? `${modelLine(A, pv)}<div class="apn">${esc(BRAND_WHAT[pv.key]') && tb.includes('${apPvUse(pv)}'), 'reason: brand_tab_default_model_in_own_tab');
+      const mlN = H.split('modelLine(A, pv)').length - 1, tb = H.slice(H.indexOf('      tpBody = !tp'), H.indexOf('\n', H.indexOf('      tpBody = !tp')));
+      ok(mlN === 1 && tb.includes('${!tpGrey && pv ? `${modelLine(A, pv)}${(typeof apTip === \'function\' ? apTip : String)(`<div class="apn">${esc(BRAND_WHAT[pv.key]') && tb.includes('${apPvUse(pv)}'), 'reason: brand_tab_default_model_in_own_tab');
       ok(H.includes("const tpLogin = tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ?") && !H.includes('PV.filter((p) => (p.nl || A.needLogin === p.key)') && !H.includes('PV.filter((p) => !p.open && lcNeeds(p.key))') && H.includes('${tpGrey && lcNeeds(tp.key) ?'), 'reason: brand_tab_login_only_own_tab');
-      ok(H.includes('const brand = `${tabs}<div class="apn">上面一排是這台 AIB 認得的 AI;灰的現在不能選,點它看原因</div>${spNote(PV)}${tp ? `<div class="aptp" role="tabpanel"') && H.split('上面一排是這台 AIB 認得的 AI').length === 2, 'reason: brand_tab_cross_line_once');
+      ok(H.includes("apHelpSink = ['<div class=\"apn\">上面一排是這台 AIB 認得的 AI;灰的現在不能選,點它看原因</div>'];") && H.includes('const brand = `${tabs}${spNote(PV)}${tp ? `<div class="aptp" role="tabpanel"') && H.split('上面一排是這台 AIB 認得的 AI').length === 2, 'reason: brand_tab_cross_line_once');
     }
     { // 分頁:亮的換品牌(模型回預設、模式退回)、灰的只切過去;doAdd 在灰分頁時不送;左右鍵
       const a = ws.indexOf('  function apTab(k, focus) {'), b = ws.indexOf('\n  }\n', a) + 4;
@@ -1624,7 +1629,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(ws.includes("if (e.target.dataset && e.target.dataset.addptab && S.add && /^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)") && ws.includes("(i + (e.key === 'ArrowRight' ? 1 : -1) + K.length) % K.length; if (K.length) apTab(K[n], true); return; }") && ws.includes("{ const t = x.closest('[data-addptab]'); if (t && S.add) return apTab(t.dataset.addptab); }"), 'reason: brand_tab_keys_click');
     }
     ok(cx.O({ key: 'claude', id: 'claude', name: 'Claude', open: true, models: null }, cl, { provider: 'claude' }) === '<option value="claude|" selected>Claude · opus</option>' && cx.M(cl, { provider: 'claude', model: 'haiku' }) === '', 'reason: s1f_no_list_fallback');
-    ok(ws.includes("if (S.add.rowOpen === 'brand') apPvRefresh();") && ws.includes("render(); if (nw) apPvRefresh(); } return; }") && ws.includes("if (apPvModel(pv, A)) body.model = A.model;") && ws.includes("帳號額度:這一版 AIB 還沒有") && ws.includes("const [v, u] = await Promise.all([soft(get('/api/v1/version')).catch(() => null), soft(get('/api/v1/usage')).catch(() => null)]);"), 'reason: s1f_refresh_wired'); }
+    ok(ws.includes("if (S.add.rowOpen === 'brand') apPvRefresh();") && ws.includes("render(); if (nw) apPvRefresh(); }\n  }\n  // 點選單鈕開關") && ws.includes("if (apPvModel(pv, A)) body.model = A.model;") && ws.includes("帳號額度:這一版 AIB 還沒有") && ws.includes("const [v, u] = await Promise.all([soft(get('/api/v1/version')).catch(() => null), soft(get('/api/v1/usage')).catch(() => null)]);"), 'reason: s1f_refresh_wired'); }
   // 08de5 A15:帳號額度只寫用了幾 %、何時重算;沒 providers = 這一版還沒有;沒看過 = 照實寫;名字不認得照原字;不會有餘額
   { const S = {}; const cq = vm.createContext({ S, esc: (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) });
     vm.runInContext(['QW_NAME', 'qwRaw', 'QW_ST', 'qwWhen'].map((k) => (ws.match(new RegExp('  const ' + k + ' = [^\n]*\n')) || [''])[0]).join('') + fnSrc('apQuota') + '\nthis.apQuota = apQuota;', cq);
@@ -3313,7 +3318,7 @@ lateChecks.push((async () => {
     ok(fx.W(cop) === '這台沒設定 · 按視窗上面的「補登到開席設定」' && fx.W({ why: '這版還不能開' }) === '這版還不能開' && fx.W({}) === '這台還不能開', 'reason: sp_grey_row_next ' + fx.W(cop));
     const n = fx.N([{ key: 'claude', name: 'Claude', open: true }, grok, cop, { key: 'agy', name: 'Antigravity', open: false, why: '這台沒設定' }, { key: 'codex', name: 'Codex', open: false, why: '這台沒裝' }]);
     ok(n === '<div class="apn anext" role="status">Grok、Antigravity:這台沒設定 · AIB 在這台沒找到它的程式,裝好後重開這個視窗</div><div class="apn anext" role="status">Copilot:這台沒設定 · 按視窗上面的「補登到開席設定」</div>' && fx.N([{ key: 'claude', open: true }]) === '', 'reason: sp_note_under_picker ' + n);
-    ok(ws.includes("灰的現在不能選,點它看原因</div>${spNote(PV)}${tp ? `<div class=\"aptp\" role=\"tabpanel\"") && ws.includes(" 現在不能選:${esc(apPvWhy(tp))}</div>"), 'reason: sp_note_wired');
+    ok(ws.includes("${tabs}${spNote(PV)}${tp ? `<div class=\"aptp\" role=\"tabpanel\"") && ws.includes(" 現在不能選:${esc(apPvWhy(tp))}</div>"), 'reason: sp_note_wired');
   }
   { // ebab8 18:41 乾淨安裝截圖三條:頻率上限白話 + 時分、結果獨立一行、開不了席的標題改下一步導向、教學格「裝好 Claude 並登入」
     const g = vm.createContext({ REPO_WHY: {} }); vm.runInContext(ws.slice(ws.indexOf('  function gateWhy(e) {'), ws.indexOf('\n  }\n', ws.indexOf('  function gateWhy(e) {')) + 4) + '\nthis.G = gateWhy;', g);
@@ -3345,6 +3350,31 @@ lateChecks.push((async () => {
     ok(!/(?<![A-Z_])ICON[\[.]/.test(ws) && !/\|\| 'bc'/.test(ws), 'reason: brand_old_glyphs_gone');
     const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
     ok(/\.lg\.bc,\.lg\.bx,\.lg\.bg,\.lg\.bk,\.lg\.bp,\.lg\.bn\{background:#0c0d10;/.test(css) && /\.lg\.bk\{background:#fff;/.test(css) && /\.lg \.lgi-codex\{width:128%;height:128%;max-width:none\}/.test(css), 'reason: brand_css_neutral_square');
+  }
+  { // ebab8 11-29 04:47(Andy:下拉醜、排序要能拖、說明收合):自製選單 / 說明收合 / 拖曳把手
+    const fx = (h) => { const i = ws.indexOf(h); return ws.slice(i, ws.indexOf('\n  }\n', i) + 4); }, ln = (h) => { const i = ws.indexOf(h); return ws.slice(i, ws.indexOf('\n', i) + 1); };
+    const dx = { S: {}, esc: (x) => String(x).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';'), chvSpan: (o) => (o ? '<i>^</i>' : '<i>v</i>'), picked: [], renders: 0, focus: [] };
+    dx.render = () => { dx.renders++; }; dx.ddFocus = (k, l) => dx.focus.push(k + ':' + l); dx.ddPick = (k, v) => dx.picked.push([k, v]);
+    vm.createContext(dx); vm.runInContext(fx('  function ddHtml(') + fx('  function ddClick(') + ln('  const apTip = ') + 'let apHelpSink = null;\nthis.X = { ddHtml, ddClick, apTip, sink: (v) => { apHelpSink = v; }, get: () => apHelpSink };', dx);
+    const X = dx.X, it = [{ v: 'a', t: 'A<b>' }, { v: 'b', t: 'B', sel: true }, { v: 'c', t: 'C', off: true }];
+    const shut = X.ddHtml('m', '模型', it), open0 = (dx.S.dd = 'm', X.ddHtml('m', '模型', it)), dis = X.ddHtml('m', '模型', it, true); dx.S.dd = null;
+    ok(shut.includes('<button type="button" class="k ddb" data-ddk="m" aria-haspopup="listbox" aria-expanded="false" aria-label="模型"><span class="ddv">B</span>') && !shut.includes('role="listbox"') && !/<select/.test(shut + open0), 'reason: dd_closed_shows_picked');
+    ok(open0.includes('aria-expanded="true"') && open0.includes('role="listbox" aria-label="模型"') && open0.includes('aria-selected="false" data-ddpick="m" data-ddv="a">A&#60;b&#62;</button>') && open0.includes('class="ddo on" aria-selected="true" data-ddpick="m" data-ddv="b">B</button>') && open0.includes('data-ddv="c" disabled>C</button>'), 'reason: dd_open_lists_options');
+    ok(dis.includes(' disabled><span class="ddv">B</span>') && !dis.includes('role="listbox"'), 'reason: dd_disabled_no_list');
+    const el = (m, inDd) => ({ closest: (sel) => { const k = (/^\[data-([a-z]+)\]$/.exec(sel) || [])[1]; if (sel === '.dd') return inDd ? {} : null; return k && Object.prototype.hasOwnProperty.call(m, k) ? Object.assign({ dataset: { [k]: m[k] } }, m.dis ? { disabled: true } : {}, m.v != null ? { dataset: { [k]: m[k], ddv: m.v } } : {}) : null; } });
+    ok(X.ddClick(el({ ddk: 'm' })) === true && dx.S.dd === 'm' && dx.focus.pop() === 'm:true' && X.ddClick(el({ ddk: 'm' })) === true && dx.S.dd === null && dx.focus.pop() === 'm:false', 'reason: dd_button_toggles');
+    dx.S.dd = 'm'; ok(X.ddClick(el({ ddpick: 'm', v: 'b' }, true)) === true && dx.S.dd === null && JSON.stringify(dx.picked) === '[["m","b"]]', 'reason: dd_pick_calls_pick ' + JSON.stringify(dx.picked));
+    dx.S.dd = 'm'; ok(X.ddClick(el({ ddpick: 'm', v: 'c', dis: 1 }, true)) === true && dx.picked.length === 1 && dx.S.dd === 'm', 'reason: dd_disabled_option_not_picked');
+    const r0 = dx.renders; ok(X.ddClick(el({ other: 1 })) === false && dx.S.dd === null && dx.renders === r0 + 1 && X.ddClick(el({ other: 1 })) === false && dx.renders === r0 + 1, 'reason: dd_click_outside_closes');
+    ok(ws.includes("    if (ddClick(x)) return;\n") && ws.includes("if (S.dd && e.key === 'Escape') { const k = S.dd; S.dd = null;") && ws.includes("if (e.target.dataset && e.target.dataset.ddk && /^(ArrowDown|ArrowUp)$/.test(e.key)") && ws.includes("const j = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;"), 'reason: dd_keyboard_wired');
+    // 說明收合:收的時候不畫、交給說明;沒在收(席位面板)照畫
+    X.sink(null); ok(X.apTip('<i>x</i>') === '<i>x</i>' && X.apTip('') === '', 'reason: help_inline_when_not_collecting');
+    const H = []; X.sink(H); ok(X.apTip('<i>x</i>') === '' && JSON.stringify(H) === '["<i>x</i>"]', 'reason: help_collected'); X.sink(null);
+    const ad = fx('  function addHtml() {');
+    ok(ad.includes("const helpBox = `<div class=\"aphelp${S.apHelp ? ' open' : ''}\"><button type=\"button\" class=\"k sm2 aphb\" data-aphelp=\"1\" aria-expanded=\"${!!S.apHelp}\">${chvSpan(!!S.apHelp)}說明</button>${S.apHelp ? `<div class=\"aphx\">${apH.join('')}</div>` : ''}</div>`;") && ad.includes("} finally { apH = apHelpSink || []; apHelpSink = null; }") && ws.includes("if (x.closest('[data-aphelp]')) { S.apHelp = !S.apHelp; render();"), 'reason: help_folded_by_default');
+    ok(['帳號額度(AIB 從 ${esc(p.name)} 自己回報', '<div class="apn sofact">', 'BRAND_WHAT[pv.key]', '沒另外指定模型的席都用這個'].every((k) => { const i = ws.indexOf(k); return i > 0 && ws.lastIndexOf("(typeof apTip === 'function' ? apTip : String)(", i) > ws.lastIndexOf('\n', i); }), 'reason: help_long_words_collected');
+    // 拖曳:把手 pointer 事件,放開那一列 = 新位置;鍵盤在把手上 ↑↓
+    ok(ws.includes("const g = e.target.closest && e.target.closest('[data-sogrip]'); if (!g || (e.pointerType === 'mouse' && e.button !== 0)) return;") && ws.includes("e.preventDefault(); S.soDrag = { id: g.dataset.sogrip, A };") && /\.sorow \.sogrip\{touch-action:none;min-width:44px;min-height:44px/.test(read('apps/web/dist/ws.css')), 'reason: so_drag_pointer_wired');
   }
   lateChecks.push((async () => { // 08de5 6e5aa6c3c6 L2:試跑中 10 條 GET 回 501 —— 進度樹退回用戶資料夾、開文件寫白話;主機清單在 allSettled 裡,被拒只是不換
     const lt = 'async function loadTree() {' + (ws.split('  async function loadTree() {')[1] || '').split('\n  }\n')[0] + '\n}';

@@ -140,7 +140,7 @@ k 'return Number.isFinite(t) ? new Date(t).toLocaleString('\''zh-TW'\'', { hour1
 # PGCN4 (f163c page2r11 N1:客戶名取原文位置)
 k 'if (src.slice(i, j).toLowerCase() === best) return src.slice(i, j);' 'if (src.slice(i, j).toLowerCase() === best) return src.toLowerCase().slice(i, j);'
 # PGQA1 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
-k '    if (!P || typeof P !== '\''object'\'') return '\''<div class="apn">帳號額度:這一版 AIB 還沒有</div>'\'';' ' '
+k '    if (!P || typeof P !== '\''object'\'') return (typeof apTip === '\''function'\'' ? apTip : String)('\''<div class="apn">帳號額度:這一版 AIB 還沒有</div>'\'');' ' '
 # PGQA2 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k '    if (!q || !Array.isArray(q.windows)) return' '    if (!q) return'
 # PGQA3 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))

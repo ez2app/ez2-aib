@@ -2146,3 +2146,27 @@ label.rvr{cursor:pointer}
 .lg.sm .lgi-grok{width:92%;height:92%}
 .apmav.lg{width:26px;height:26px;border-radius:8px;font-size:12px}
 .apmav.lg .lgt{font-size:10px}
+.aphelp{margin-top:8px}
+.aphb{display:inline-flex;align-items:center;gap:4px}
+.aphb .evchv{display:inline-flex;transition:none}
+.aphx{margin-top:4px;padding:6px 10px;border-left:2px solid var(--line2);}
+/* 自製選單鈕(ebab8 11-29 04:47):跟頁面的 .k 鈕同一套,浮出清單用 .armenu */
+.dd{position:relative;display:inline-block;vertical-align:middle;max-width:100%}
+.ddb{display:inline-flex;align-items:center;gap:8px;min-height:36px;max-width:100%;padding:4px 10px 4px 12px;text-align:left}
+.ddb .ddv{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ddb .ddc{margin-left:auto;opacity:.75}
+.dd .ddm{position:absolute;left:0;top:calc(100% + 4px);z-index:30;display:flex;flex-direction:column;min-width:100%;max-height:280px;overflow:auto;padding:4px}
+.ddm .ddo{text-align:left;white-space:nowrap;border:0;background:transparent;color:var(--text);font:inherit;padding:7px 10px;border-radius:6px;cursor:pointer;min-height:36px}
+.ddm .ddo:hover,.ddm .ddo:focus-visible{background:var(--line);outline:none}
+.ddm .ddo.on{color:var(--gold2);font-weight:700}
+.ddm .ddo.on::before{content:"✓ ";}
+.ddm .ddo[disabled]{opacity:.5;cursor:default}
+.adm.apmdl{display:flex;align-items:center;gap:8px}
+.apmdl .dd{flex:1 1 auto}.apmdl .ddb{width:100%}
+.dd .ddm{background:var(--panel);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.sorow .sogrip{touch-action:none;min-width:44px;min-height:44px;flex:0 0 auto}
+.sorow .sogrip:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.sorow .sogrip[aria-disabled="true"]{opacity:.4;cursor:default}
+.sorow.sodrop{box-shadow:inset 0 3px 0 var(--gold)}
+.aphx .apn{margin:2px 0;line-height:1.5}
+.aphx .apn:empty{display:none}

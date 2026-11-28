@@ -198,7 +198,7 @@ k 'if (d && d.policy === '\''loaded'\'' && Array.isArray(d.would_add)) return '\
 # SPF4 灰列又只寫這台沒設定
 k '(p.why === '\''這台沒設定'\'' ? '\'' · '\'' + spNextStep(p.key) : '\'''\'')' ''\'''\'''
 # SPF5 下拉下面那行沒接上
-k '點它看原因</div>${spNote(PV)}${tp ?' '點它看原因</div>${tp ?'
+k '${tabs}${spNote(PV)}${tp ?' '${tabs}${tp ?'
 # SPF6 一家都開不了的視窗沒寫下一步
 k ': p.why === '\''這台沒設定'\'' ? '\''。怎麼辦:'\'' + esc(spNextStep(p.key)) : '\'''\''}' ': '\'''\''}'
 # SPF7 下拉下面那行把沒裝的也列進來
@@ -284,13 +284,13 @@ k "p.key === pv && (p.nl || p.fo))));" "p.key === pv && (p.nl || false))));"
 # AGF5 次要登入鈕沒縮小
 kc '.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:12px;' '.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:inherit;'
 # BT1 拿掉品牌過濾:下拉又列全部品牌
-k 'data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${apPvOpts(tp, pv, A, true)}</select>' 'data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${PV.map((p) => apPvOpts(p, pv, A)).join('\'''\'')}</select>'
+k 'ddHtml('\''addp'\'', tp.name + '\'' 用哪一個模型'\'', apPvItems(tp, pv, A))' 'ddHtml('\''addp'\'', tp.name + '\'' 用哪一個模型'\'', [].concat(...PV.map((p) => apPvItems(p, pv, A))))'
 # BT2 灰品牌分頁開著仍可按開
 k '|| !A.plan || tpGrey ? '\''disabled'\'' : '\'''\''' '|| !A.plan ? '\''disabled'\'' : '\'''\'''
 # BT3 doAdd 不擋灰品牌分頁
 k 'if (A.pvTab && !PV.some((p) => p.key === A.pvTab && p.open)) { A.msg' 'if (false) { A.msg'
 # BT4 單一模型也出下拉
-k ': apPvN(tp) > 1 ? `<select' ': apPvN(tp) > 0 ? `<select'
+k ': apPvN(tp) > 1 ? `<div class="adm apmdl">' ': apPvN(tp) > 0 ? `<div class="adm apmdl">'
 # BT5 solo 仍帶品牌名
 k 'pre = solo ? '\'''\'' : p.name + '\'' · '\'';' 'pre = p.name + '\'' · '\'';'
 # BT6 換品牌不清模型
@@ -304,11 +304,11 @@ k '(i + (e.key === '\''ArrowRight'\'' ? 1 : -1) + K.length) % K.length;' 'i;'
 # BT10 分頁不到 44px
 kc 'flex:1 1 auto;min-height:44px;' 'flex:1 1 auto;min-height:30px;'
 # BT11 預設模型列出現在別的品牌分頁(灰分頁也出)
-k '${!tpGrey && pv ? `${modelLine(A, pv)}<div' '${pv ? `${modelLine(A, pv)}<div'
+k '${!tpGrey && pv ? `${modelLine(A, pv)}${(typeof apTip' '${pv ? `${modelLine(A, pv)}${(typeof apTip'
 # BT12 登入卡又列所有品牌
 k 'const tpLogin = tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ?' 'const tpLogin = PV.filter((p) => p.nl && RELOG_NAME[p.key]).map((p) => addLoginCard(p.key)).join('\'''\'') || tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ?'
 # BT13 跨品牌那句不在分頁列下
-k '${tabs}<div class="apn">上面一排是這台 AIB 認得的 AI;灰的現在不能選,點它看原因</div>' '${tabs}'
+k '    apHelpSink = ['\''<div class="apn">上面一排是這台 AIB 認得的 AI;灰的現在不能選,點它看原因</div>'\''];' '    apHelpSink = [];'
 # BT14 分頁裡的次要登入鈕沒縮小
 kc '.adlg .aptp .anfo+.anlc .k,.adlg .aptp .anfo+.anlc button{font-size:12px;' '.adlg .aptp .anfo+.anlc .k,.adlg .aptp .anfo+.anlc button{font-size:inherit;'
 # BT15 灰品牌沒選時沒變淡
@@ -316,15 +316,15 @@ kc '.adlg .aptabs button.off:not(.on){opacity:.5;' '.adlg .aptabs button.off:not
 # BT16 灰品牌沒有不能選記號
 kc '.adlg .aptabs button.off::before{content:"⊘ ";' '.adlg .aptabs button.off::before{content:"";'
 # DM1 改回文字輸入
-k 'return `<div class="adm">預設模型:<select class="asel" data-dmsel="1" aria-label="${esc(pv.name)} 的預設模型"' 'return `<div class="adm">預設模型:<input class="apq" data-dmin="1" value="${esc(E.v)}"><select class="asel" data-dmsel="1" aria-label="${esc(pv.name)} 的預設模型"'
+k 'return `<div class="adm">預設模型 ${ddHtml('\''dm'\'',' 'return `<div class="adm">預設模型 <input class="apq" data-dmin="1" value="">${ddHtml('\''dm'\'','
 # DM2 可送出清單外的值
 k 'if (v !== null && !(pv.models || []).some((m) => m && m.id === v)) { E.msg' 'if (false) { E.msg'
 # DM3 沒清單也出 [改](退回自由輸入)
 k 'if (!L.length) return `<div class="adm">預設模型:' 'if (false) return `<div class="adm">預設模型:'
 # DM4 清單外的舊值照樣當選中可存
-k '${inL ? "" : `<option value="" disabled selected>目前:' '${true ? "" : `<option value="" disabled selected>目前:'
+k 't: '\''目前:'\'' + v + '\''(不在清單裡,請改選)'\'', sel: true, off: true }]' 't: '\''目前:'\'' + v + '\''(不在清單裡,請改選)'\'', sel: true, off: false }]'
 # DM5 選了不存
-k 'S.add.dm.v = String(e.target.value || '\'''\''); dmSave(!S.add.dm.v); return; }' 'S.add.dm.v = String(e.target.value || '\'''\''); return; }'
+k 'A.dm = { p: pv.id, v: String(v || '\'''\'') }; return dmSave(!A.dm.v); }' 'A.dm = { p: pv.id, v: String(v || '\'''\'') }; return; }'
 # DM6 灰分頁原因與登入句又重複
 k 'tp.key ? tpGrey ? `<div class="apn anl">${addLoginCard(tp.key)}</div>` :' 'tp.key ? tpGrey ? `<div class="apn anl">這台的 ${esc(tp.name)} 還沒登入。${addLoginCard(tp.key)}</div>` :'
 # SPP1 進度事件不收
@@ -382,7 +382,7 @@ k 'const facts = ['\''先用排第一的,它到上限才換下一組;排第一�
 # SOP7 沒寫 API Key 另計費(08de5 IFACE-seat-account-order r1)
 k '    if (O.some((a) => a.method === '\''api_key'\'')) facts.push('\''API Key 帳號照用量另外計費'\'');' '    if (O.some((a) => a.method === '\''api_key_x'\'')) facts.push('\''API Key 帳號照用量另外計費'\'');'
 # SOP8 往前越過第一個(08de5 IFACE-seat-account-order r1)
-k '    if (i < 0 || j < 0 || j >= ids.length) return;' '    if (i < 0 || j >= ids.length) return;'
+k '    if (i < 0 || j < 0 || j >= ids.length || i === j) return false;' '    if (i < 0 || j >= ids.length || i === j) return false;'
 # SOP9 回到預設沒清掉(08de5 IFACE-seat-account-order r1)
 k 'if (!(A.so && A.so.k === k)) A.so = { k, ids: soAccts(k).map((a) => a.id) }; } else A.so = null;' 'if (!(A.so && A.so.k === k)) A.so = { k, ids: soAccts(k).map((a) => a.id) }; }'
 # SOP10 沒選自訂也帶順序(08de5 IFACE-seat-account-order r1)
@@ -392,7 +392,7 @@ k '    if (S.ftab === '\''login'\'' || S.add || (S.pt && S.pt.seat)) render();' 
 # SOP12 沒帳號資料不去讀(08de5 IFACE-seat-account-order r1)
 k '    if (!S.ar || !S.ar.d) { arLoad(); return' '    if (!S.ar || !S.ar.d) { return'
 # SOP13 第一個還能往前(08de5 IFACE-seat-account-order r1)
-k 'aria-label="${esc(soName(a))} 往前"${i === 0 ? '\'' disabled'\'' : busy}>' 'aria-label="${esc(soName(a))} 往前"${busy}>'
+k ',第 ${i + 1} 位,共 ${O.length} 位;拖曳排序' ',第 ${i} 位,共 ${O.length} 位;拖曳排序'
 # SOP14 外掛關著也給排(08de5 IFACE-seat-account-order r1)
 k '    if (!S.ar.d.plugin_on || L.length < 2) return' '    if (L.length < 2) return'
 # SOP15 拒絕碼沒白話(08de5 IFACE-seat-account-order r1)
@@ -402,7 +402,7 @@ k 'if (soErr(e) === SO_ERR.order_changed) arLoad(true); }' 'if (soErr(e) === SO_
 # SOP17 沒寫只有用完才換、不主動切回(3e53b N1 / ebab8 21:58)
 k '    facts.push('\''只有現在這個帳號用完才換;換的時候照順序從第一個能用的挑'\'');' '    facts.push('\'''\'');'
 # SOP19 每列沒有用量條(ebab8 21:58 Andy「使用量與上限」)
-k '${mv}${soUse(a, nowS)}</div>`;' '${mv}</div>`;'
+k '${esc(st.w)}</span>${soUse(a, nowS)}</div>`;' '${esc(st.w)}</span></div>`;'
 # SOP20 API Key 那列沒寫可能另計費
 k '${a.method === '\''api_key'\'' ? '\''<em class="sobill">可能另計費</em>'\'' : '\'''\''}' '${'\'''\''}'
 # SOP21 沒量的帳號不說為什麼
@@ -729,6 +729,30 @@ k 'aria-label="${esc(tip)}">${av.mark}${isLegacy(s) ?' 'aria-label="${esc(tip)}"
 k '    const av = seatAvatar(s), b = av.cls;' '    const av = brandAvatar(s.provider), b = av.cls;'
 # BRL12 入口不給官方圖
 k '  const brandAvatar = (p) => { const k = pvKey(p); return { key: k, cls: BRAND[k] || '\''bn'\'', mark: brandMark(k) }; };' '  const brandAvatar = (p) => { const k = pvKey(p); return { key: k, cls: BRAND[k] || '\''bn'\'', mark: brandMark('\'''\'') }; };'
+# DD1 選單關著也列清單(ebab8 11-29 04:47 品牌分頁重做)
+k 'const open = S.dd === key && !dis, cur' 'const open = !dis, cur'
+# DD2 選中那項沒標(ebab8 11-29 04:47 品牌分頁重做)
+k 'class="ddo${o.sel ? '\'' on'\'' : '\'''\''}" aria-selected="${!!o.sel}"' 'class="ddo" aria-selected="false"'
+# DD3 灰的那項也能選(ebab8 11-29 04:47 品牌分頁重做)
+k '    const o = x.closest('\''[data-ddpick]'\''); if (o) { if (!o.disabled) {' '    const o = x.closest('\''[data-ddpick]'\''); if (o) { if (true) {'
+# DD4 點別處不收(ebab8 11-29 04:47 品牌分頁重做)
+k '    if (S.dd && !x.closest('\''.dd'\'')) { S.dd = null; render(); }' '    if (false) { S.dd = null; render(); }'
+# DD5 選了沒交給 ddPick(ebab8 11-29 04:47 品牌分頁重做)
+k 'S.dd = null; ddPick(k, o.dataset.ddv); render(); ddFocus(k, false);' 'S.dd = null; render(); ddFocus(k, false);'
+# DD6 選單裡上下鍵不動(ebab8 11-29 04:47 品牌分頁重做)
+k '(i + (e.key === '\''ArrowDown'\'' ? 1 : -1) + n) % n;' 'i;'
+# HL1 說明沒收(照畫在分頁裡)(ebab8 11-29 04:47 品牌分頁重做)
+k 'if (Array.isArray(apHelpSink)) { apHelpSink.push(h); return '\'''\''; } return h;' 'return h;'
+# HL2 說明預設展開(ebab8 11-29 04:47 品牌分頁重做)
+k '${S.apHelp ? `<div class="aphx">${apH.join('\'''\'')}</div>` : '\'''\''}</div>`;' '${`<div class="aphx">${apH.join('\'''\'')}</div>`}</div>`;'
+# HL3 席位面板也被收走(ebab8 11-29 04:47 品牌分頁重做)
+k '} finally { apH = apHelpSink || []; apHelpSink = null; }' '} finally { apH = apHelpSink || []; }'
+# SG1 拖曳不看右鍵(ebab8 11-29 04:47 品牌分頁重做)
+k 'if (!g || (e.pointerType === '\''mouse'\'' && e.button !== 0)) return;' 'if (!g) return;'
+# SG2 把手沒擋觸控捲動(ebab8 11-29 04:47 品牌分頁重做)
+kc '.sorow .sogrip{touch-action:none;' '.sorow .sogrip{'
+# SG3 把手上下鍵方向反了(ebab8 11-29 04:47 品牌分頁重做)
+k 'if (soPut(A, id, i + (e.key === '\''ArrowDown'\'' ? 1 : -1))) { render(); soGripFocus(A, id); }' 'if (soPut(A, id, i + (e.key === '\''ArrowDown'\'' ? -1 : 1))) { render(); soGripFocus(A, id); }'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
