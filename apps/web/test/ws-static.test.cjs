@@ -1251,14 +1251,17 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       vm.runInContext(ws.slice(ws.indexOf('  function renderSoft()'), ws.indexOf('  function render()')) + '\nthis.rs = renderSoft;', rsBox);
       rsBox.rs(); ok(rCalls === 0, 'reason: rendersoft_must_skip_when_add_open');
       rsBox.S.add = null; rsBox.rs(); ok(rCalls === 1, 'reason: rendersoft_must_render_when_idle');
-      // act() 輪詢類不重讀 guideLoad()、只有會改指引事實的 act 才重讀
+      // act() 輪詢/讀取/輸入類不重讀 guideLoad()、只有會改指引事實的寫入 act 才重讀
       let agCalls = 0;
-      const aBox = { S: { gInit: true }, call: () => Promise.resolve({ ok: true }), guideLoad: () => { agCalls++; return Promise.resolve(); }, renderSoft: () => {}, Object };
+      const aBox = { S: { gInit: true }, call: () => Promise.resolve({ ok: true }), guideLoad: () => { agCalls++; return Promise.resolve(); }, renderSoft: () => {}, Object, Set };
       vm.createContext(aBox);
       vm.runInContext(ws.slice(ws.indexOf('  const GUIDE_ACTS ='), ws.indexOf('  const soft =')) + '\nthis.act = act;', aBox);
-      lateChecks.push(Promise.all([aBox.act('thread_read', {}), aBox.act('provider_relogin_state', {})]).then(() => {
+      const noGuideActs = ['thread_read', 'provider_relogin_state', 'seat_tick_list', 'test_host_list', 'acct_list', 'skill_list', 'skill_read', 'seat_input'];
+      lateChecks.push(Promise.all(noGuideActs.map((t) => aBox.act(t, {}))).then(() => {
         ok(agCalls === 0, 'reason: act_must_not_trigger_guide_on_poll');
-        return aBox.act('seat_open', {}).then(() => { ok(agCalls === 1, 'reason: act_must_trigger_guide_on_state_change'); });
+        return Promise.all([aBox.act('seat_open', {}), aBox.act('provider_relogin_code', {})]).then(() => {
+          ok(agCalls === 2, 'reason: act_must_trigger_guide_on_state_change');
+        });
       }));
     }
     ok(/\$\{S\.add \? guideDim\(addHtml\(\)\) : ''\}/.test(ws) && /<div class="apsrc">\$\{esc\(apSrc\(\)\)\}<\/div>\$\{guideTourLine\(\)\}/.test(ws) && /\$\{guidePreHtml\(\)\}\$\{pairHtml\(\)\}/.test(ws) && /<b>專案<\/b><small>唯讀<\/small><\/div>\$\{guideHtml\(\)\}/.test(ws), 'reason: guide_placed_in_existing_screens');
@@ -3473,6 +3476,25 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     {
       const codeOnly = ws.split('\n').filter((ln) => !/HEAT_GAP|wkst|DOING\(c\)|^\s*\/\//.test(ln) && !ln.includes("replace(/^▸") && !ln.includes('別的收起(▸')).join('\n');
       ok(!/[▴▾▸▲▼]/.test(codeOnly) && css.includes('.evfold{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px') && css.includes('.evdrag{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px') && css.includes('.evfold svg,.evchv svg{display:block;transition:transform .15s ease}') && ws.includes('const evFoldBtn ='), 'reason: evfold_no_text_arrows');
+    }
+    // 清理發版殘留: old_release 類別與 9 個略過白話原因
+    {
+      const cSrc = ws.slice(ws.indexOf('  const CLEAN_WHY ='), ws.indexOf('  const plgOn ='))
+        + '\n' + ws.slice(ws.indexOf('  function optHtml()'), ws.indexOf('  const PLG_ICON ='));
+      const cBox = { S: { opt: null }, esc: (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), optSize: (b) => `${b} B`, hasAct: () => true, Array, Number, String, Math };
+      vm.createContext(cBox);
+      vm.runInContext(cSrc + '\nthis.CLEAN_WHY = CLEAN_WHY; this.optHtml = optHtml;', cBox);
+      ok(cBox.CLEAN_WHY.old_release === 'AIB 舊版殘留', 'reason: clean_old_release_why_missing');
+      const skips = ['running', 'service', 'rollback_newest', 'no_rollback_verified', 'rollback_unknown', 'update_running', 'newest', 'listed', 'previews_unreadable'];
+      cBox.S.opt = {
+        kind: 'clean', src: 'disk', loading: false, err: '', msg: '', busy: false,
+        items: [{ id: '1', path: '/tmp/aibd.bak-1', bytes: 1024, why: cBox.CLEAN_WHY.old_release }],
+        picks: { '1': true },
+        skipped: skips.map((r, i) => ({ path: `/tmp/k${i}`, reason: r })),
+        trash: { items: 0, bytes: 0 },
+      };
+      const h = cBox.optHtml();
+      ok(h.includes('AIB 舊版殘留') && h.includes('正在用') && h.includes('開機自動啟動指的那支') && h.includes('留著當退版') && h.includes('沒有驗得過簽章的備份，先不清') && h.includes('無法確認哪一份可退版，先不清') && h.includes('正在換版') && h.includes('最新一份留著') && h.includes('預覽還在清單上') && h.includes('預覽清單讀不到，先不清'), 'reason: clean_old_release_words_missing');
     }
   }
 }
