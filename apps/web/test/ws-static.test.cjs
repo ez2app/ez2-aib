@@ -3329,7 +3329,7 @@ lateChecks.push((async () => {
     const X = lgx.X, src = (h) => (/<img class="lgi lgi-[a-z]+" src="([^"]+)"/.exec(h) || [])[1];
     ok(a > 0 && b > a && X && X.R, 'reason: brand_block_found');
     for (const [p, k] of [['claude', 'claude'], ['codex', 'codex'], ['grok', 'grok'], ['copilot', 'copilot'], ['agy', 'agy'], ['antigravity', 'agy'], ['gemini', 'agy'], ['Copilot', 'copilot'], ['openai', 'codex'], ['github', 'copilot']]) ok(X.pvKey(p) === k && src(X.brandMark(X.pvKey(p))) === X.R[k], 'reason: brand_official_logo ' + p);
-    ok(X.R.agy && require('crypto').createHash('sha256').update(Buffer.from(X.R.agy.split(',')[1], 'base64')).digest('hex') === 'de7911c3d206a3d2fe3d5b4e76e84b185c581d7a259406f64db247b5b824f02e', 'reason: brand_agy_official_bytes');
+    ok(X.R.agy && require('crypto').createHash('sha256').update(Buffer.from(X.R.agy.split(',')[1], 'base64')).digest('hex') === '193ba1805de11c23cd0c7a1df92aa0a886708e57350f6f7766100afe5befed73' && X.R.agy.startsWith('data:image/png;base64,'), 'reason: brand_agy_official_bytes');
     ok(['__proto__', 'constructor', 'toString', 'hasOwnProperty'].every((p) => X.pvKey(p) === ''), 'reason: brand_key_own_only');
     ok(X.pvKey('mystery') === '' && X.brandMark('') === '<b class="lgt">?</b>' && !X.brandMark('').includes(X.R.claude), 'reason: brand_unknown_not_claude');
     const keys = ['claude', 'codex', 'agy', 'grok', 'copilot'].map((k) => X.BRAND[k]); ok(new Set(keys).size === 5 && keys.every(Boolean), 'reason: brand_five_distinct ' + JSON.stringify(keys));
@@ -3823,7 +3823,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     c.fingerAct = f0; c.acts = ALL.slice(); c.IC_IMG.clear();
   })());
   { // IC15 / IC17 / IC18 靜態:圖只經 img.src 設;載入不問;沒有 svg 路由 / object / embed
-    const lines = ws.split('\n').filter((l) => /icon_data|first\.preview|IC_IMG|icimg/.test(l)), brand = ws.split('\n').filter((l) => /data:image\/svg\+xml/.test(l) && !/^    (codex|copilot|claude|grok|agy): 'data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+',?$/.test(l));
+    const lines = ws.split('\n').filter((l) => /icon_data|first\.preview|IC_IMG|icimg/.test(l)), brand = ws.split('\n').filter((l) => /data:image\/svg\+xml/.test(l) && !/^    (codex|copilot|claude|grok): 'data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+',?$/.test(l));
     ok(lines.length >= 6 && lines.every((l) => !/innerHTML|insertAdjacentHTML|outerHTML|document\.write/.test(l)) && brand.length === 1 && ws.includes("if (icImgOk(d)) e.src = 'data:image/svg+xml;base64,' + d;"), 'reason: ic15_icon_data_not_only_img_src');
     ok(!/<object|<embed|<iframe[^>]*svg|\/api\/v1\/[^'"`\s]*svg/i.test(ws), 'reason: ic15_ic18_object_embed_or_svg_route');
     ok((ws.match(/icSvgAsk\(/g) || []).length === 2 && ws.includes("{ const b = x.closest('[data-icsvg]'); if (b) { icSvgAsk(") && (ws.match(/'item_icon_approve'/g) || []).length === 3 && !/act\('item_icon_approve'/.test(ws), 'reason: ic17_icon_ask_not_only_on_click');
