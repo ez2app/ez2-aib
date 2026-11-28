@@ -56,6 +56,12 @@ pub trait Brand: Send + 'static {
     fn stdin_text(&self, prompt: &str) -> String {
         prompt.to_owned()
     }
+    /// The turn must end now (asked after each output line): its tree is stopped and the rest
+    /// of its output dropped (3e53b REVIEW-agy bf196d8e M1: agy's first event is not a
+    /// `strict` init, so its tools may run unasked).
+    fn stop_turn(&self) -> bool {
+        false
+    }
 }
 
 /// How a turn's program is started: through aibd's own spawn, never a bare `Command`
@@ -365,6 +371,7 @@ fn run_turn(
         }
     });
     let mut emitted_result = false;
+    let mut cut = false;
     let mut br = BufReader::new(stdout);
     let mut line = String::new();
     while br.read_line(&mut line).unwrap_or(0) > 0 {
@@ -376,6 +383,28 @@ fn run_turn(
             write_line(out_w, &out_line);
         }
         line.clear();
+        if brand.stop_turn() {
+            cut = true;
+            break;
+        }
+    }
+    if cut {
+        // M1: the whole tree stopped now, nothing more of its output read or written
+        if let Some(mut r) = locked(&st.active).take() {
+            let s = r.stop(TURN_GRACE);
+            if !matches!(s.status, StopStatus::Clean) {
+                *locked(&st.left) = Some(s);
+            }
+        }
+        drop(br);
+        let _ = err_copy.join();
+        if !emitted_result {
+            write_line(
+                out_w,
+                &json!({"type":"result","subtype":"error","is_error":true,"result": format!("{} turn stopped", brand.name())}).to_string(),
+            );
+        }
+        return Ok(false);
     }
     let _ = err_copy.join();
     // the output closed: the root's exit, then the turn's tree stopped and reaped; a stop
@@ -662,6 +691,89 @@ mod tests {
         fn finish(&mut self) -> Vec<String> {
             Vec::new()
         }
+    }
+
+    /// M1's turn: a line the brand stops on, then an answer that must never be written.
+    fn cut_spawn(spec: &Spec, _l: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
+        let input = spec.input.then(|| Box::new(Vec::<u8>::new()) as Input);
+        Ok(Box::new(FakeTurn(
+            Some(Output {
+                stdout: Box::new(std::io::Cursor::new(b"STOP\nANSWER LEAK\n".to_vec())),
+                stderr: Box::new(std::io::Cursor::new(Vec::new())),
+            }),
+            input,
+        )))
+    }
+
+    /// A brand that asks the turn to stop once it read `STOP`.
+    struct StopBrand(bool);
+    impl Brand for StopBrand {
+        fn name(&self) -> &'static str {
+            "stopper"
+        }
+        fn prompt_by(&self) -> PromptBy {
+            PromptBy::Stdin
+        }
+        fn turn_args(&mut self, base: &[String], _turn: usize, _f: Option<&Path>) -> Vec<String> {
+            self.0 = false;
+            base.iter().skip(1).cloned().collect()
+        }
+        fn lines(&mut self, raw: &str) -> Vec<String> {
+            if raw.trim() == "STOP" {
+                self.0 = true;
+                return Vec::new();
+            }
+            TestBrand(PromptBy::Stdin).lines(raw)
+        }
+        fn finish(&mut self) -> Vec<String> {
+            Vec::new()
+        }
+        fn stop_turn(&self) -> bool {
+            self.0
+        }
+    }
+
+    /// 3e53b REVIEW-agy bf196d8e M1: a brand that says stop ends the turn there: an error
+    /// result, nothing after it written, the tree stopped (its report kept for the seat's stop).
+    #[test]
+    fn a_brand_that_says_stop_ends_the_turn_and_drops_the_rest() {
+        let d = tempfile::tempdir().unwrap();
+        let spec = Spec {
+            id: "s_0123456789abcdef".into(),
+            argv: vec!["/bin/brand".into(), "--safe".into()],
+            cwd: d.path().into(),
+            env: Vec::new(),
+            pass: Vec::new(),
+            input: true,
+        };
+        let turns = Turns {
+            spawn: cut_spawn,
+            lineage: None,
+            prompt_dir: d.path().join("turn-prompts"),
+            check: folder_check,
+            own_dir: None,
+        };
+        let mut s = spawn(&spec, None, turns, Box::new(StopBrand(false))).unwrap();
+        let mut input = s.take_input().unwrap();
+        let mut out = BufReader::new(s.take_output().unwrap().stdout);
+        writeln!(
+            input,
+            "{}",
+            json!({"type":"user","message":{"role":"user","content":"hi"}})
+        )
+        .unwrap();
+        let mut l = String::new();
+        assert!(out.read_line(&mut l).unwrap() > 0);
+        let v: Value = serde_json::from_str(&l).unwrap();
+        assert_eq!(v["type"], "result");
+        assert_eq!(v["is_error"], true, "{l}");
+        assert!(!l.contains("LEAK"), "reason: line_after_stop_written");
+        let stop = s.stop(Duration::from_millis(10));
+        assert_eq!(
+            stop.status,
+            StopStatus::TreeNotClean,
+            "reason: cut_turn_not_stopped"
+        );
     }
 
     fn one_turn(by: PromptBy, dir: &Path) -> (Box<dyn Running>, (Spec, String, String)) {

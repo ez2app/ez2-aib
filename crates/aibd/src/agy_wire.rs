@@ -265,6 +265,23 @@ pub fn no_plugins(listed: &str) -> Result<(), String> {
 #[derive(Default)]
 struct Agy {
     conv: Option<String>,
+    /// This turn's first event was a `strict` init.
+    seen_init: bool,
+    /// This turn must end (3e53b M1): its first event was not a `strict` init.
+    stop: bool,
+}
+
+/// The error a turn ends with when agy's first event is not an `init` (a result first, a
+/// step, a changed output): the `strict` check never ran, so nothing of the turn is kept.
+fn no_init_result() -> String {
+    json!({
+        "type": "result",
+        "subtype": "error",
+        "is_error": true,
+        "result": "agy did not say its permission mode first (agy_no_init)",
+        "error_kind": "other",
+    })
+    .to_string()
 }
 
 impl Brand for Agy {
@@ -275,10 +292,38 @@ impl Brand for Agy {
         PromptBy::Stdin
     }
     fn turn_args(&mut self, base: &[String], _turn: usize, _file: Option<&Path>) -> Vec<String> {
+        // a new program each turn: its first event is checked again
+        self.seen_init = false;
+        self.stop = false;
         turn_args(base, self.conv.as_deref())
     }
     fn lines(&mut self, raw: &str) -> Vec<String> {
+        if self.stop {
+            return Vec::new();
+        }
+        if !self.seen_init {
+            if raw.trim().is_empty() {
+                return Vec::new();
+            }
+            let is_init = serde_json::from_str::<Value>(raw.trim())
+                .ok()
+                .is_some_and(|v| v.get("event").and_then(Value::as_str) == Some("init"));
+            if !is_init {
+                self.stop = true;
+                return vec![no_init_result()];
+            }
+            self.seen_init = true;
+            let out = translate_line(raw, &mut self.conv);
+            // an init says something only when its mode is not strict: the turn ends there
+            if !out.is_empty() {
+                self.stop = true;
+            }
+            return out;
+        }
         translate_line(raw, &mut self.conv)
+    }
+    fn stop_turn(&self) -> bool {
+        self.stop
     }
     fn finish(&mut self) -> Vec<String> {
         Vec::new()
@@ -373,6 +418,43 @@ mod tests {
         assert!(lim["rate_limit_info"]["resetsAt"].as_u64().unwrap() > 1_795_000_000);
         assert_eq!(error_kind("RESOURCE_EXHAUSTED (code 429): x"), "quota");
         assert_eq!(error_kind("something else"), "other");
+    }
+
+    /// 3e53b REVIEW-agy bf196d8e M1: the turn stops at a first event that is not a strict
+    /// init, and nothing after it is said, the answer included.
+    #[test]
+    fn a_turn_whose_first_event_is_not_a_strict_init_stops_there() {
+        let base: Vec<String> = vec!["agy".into()];
+        let strict = format!(
+            r#"{{"event":"init","conversation_id":"{ID}","init":{{"tools":[],"permission_mode":"strict"}}}}"#
+        );
+        let asks = strict.replace("strict", "request-review");
+        let answer = format!(
+            r#"{{"event":"result","result":{{"conversation_id":"{ID}","status":"SUCCESS","response":"LEAK"}}}}"#
+        );
+        let mut b = Agy::default();
+        b.turn_args(&base, 0, None);
+        let out = b.lines(&asks);
+        assert_eq!(out.len(), 1);
+        assert!(out[0].contains("agy_permission_mode"));
+        assert!(b.stop_turn(), "reason: request_review_goes_on");
+        assert!(b.lines(&answer).is_empty(), "reason: answer_after_stop");
+        // a result first: the init check never ran
+        b.turn_args(&base, 1, None);
+        assert!(!b.stop_turn(), "a new turn is checked again");
+        let out = b.lines(&answer);
+        assert_eq!(out.len(), 1);
+        assert!(out[0].contains("agy_no_init"), "{out:?}");
+        assert!(!out[0].contains("LEAK"));
+        assert!(b.stop_turn(), "reason: no_init_goes_on");
+        // a blank line is not the first event; a strict init lets the turn go on
+        b.turn_args(&base, 2, None);
+        assert!(b.lines("\n").is_empty());
+        assert!(!b.stop_turn());
+        assert!(b.lines(&strict).is_empty());
+        assert!(!b.stop_turn(), "reason: strict_stopped");
+        assert_eq!(b.lines(&answer).len(), 2, "assistant, then result");
+        assert!(!b.stop_turn());
     }
 
     #[test]

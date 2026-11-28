@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# AG1–AG12, AQ1–AQ4 (BUG-addai-picker B4, DESIGN-agy-wire-08de5-1128; agy 1.5.19 measured 08de5 11-28): an agy
+# AG1–AG15, AQ1–AQ4 (BUG-addai-picker B4, DESIGN-agy-wire-08de5-1128; agy 1.5.19 measured 08de5 11-28): an agy
 # safe seat starts only on the measured version, with the prompt on stdin (never argv), nothing that
 # gives tools back or runs them without asking, none of the user's own hooks / MCP servers / plugins,
 # and only a uuid agy named goes back into the next turn's words. Each, broken, turns its own test red.
@@ -11,6 +11,8 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 sp() { python3 -I scripts/knife.py crates/aib-seatopen/src/pipe.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-seatopen --locked --lib "$3"; }
 aw() { python3 -I scripts/knife.py crates/aibd/src/agy_wire.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "$3"; }
+tw() { python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "$3"; }
 us() { python3 -I scripts/knife.py crates/aibd/src/usage.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "$3"; }
@@ -78,3 +80,15 @@ aw "            'h' => 3_600," \
 aw '        .find(|(n, _)| n == home_var)' \
    '        .find(|(n, _)| n == home_var || n == "HOME" || n == "USERPROFILE")' \
    agy_wire::tests::hooks_mcp_and_plugins_of_the_user_refuse
+# AG13 (3e53b M1) a brand that says stop: the turn reads on and writes what came after
+tw '        if brand.stop_turn() {' \
+   '        if brand.stop_turn() && brand.name().is_empty() {' \
+   turn_wire::tests::a_brand_that_says_stop_ends_the_turn_and_drops_the_rest
+# AG14 (M1) agy's result comes first (no init): the answer is taken
+aw '            if !is_init {' \
+   '            if !is_init && self.conv.is_some() {' \
+   agy_wire::tests::a_turn_whose_first_event_is_not_a_strict_init_stops_there
+# AG15 (M1) an init that is not strict says so but the turn goes on
+aw '            if !out.is_empty() {' \
+   '            if !out.is_empty() && self.conv.is_none() {' \
+   agy_wire::tests::a_turn_whose_first_event_is_not_a_strict_init_stops_there
