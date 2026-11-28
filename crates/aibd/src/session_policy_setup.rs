@@ -379,6 +379,9 @@ pub fn look_quick(name: &str, dirs: &[PathBuf]) -> Option<Look> {
     look_in_with(name, dirs, cfg!(windows), &signed_cached)
 }
 
+/// One background look again at a time, for [`state`]'s answers past their time ([`showing`]).
+static RELOOKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// One background look at a time (DECISION-guide-nonblocking §二 2).
 static LOOKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -538,10 +541,101 @@ pub fn signed(name: &str, real: &Path) -> Result<Option<String>, String> {
     if let Some(f) = *TEST_SIGNED.lock().unwrap_or_else(|e| e.into_inner()) {
         return f(name, real);
     }
-    if WRITING.with(std::cell::Cell::get) {
-        return signed_now(name, real);
+    match route() {
+        Route::Now => signed_now(name, real),
+        Route::Kept => match signed_kept_here(name, real) {
+            Some((got, fresh)) => {
+                if !fresh {
+                    SHOWN_OLD.with(|o| o.set(true));
+                }
+                got
+            }
+            None => signed_here(name, real),
+        },
+        Route::Look => signed_here(name, real),
     }
-    signed_here(name, real)
+}
+
+/// Which check [`signed`] makes on this thread (3e53b REVIEW-spshown N1: the stand-in answers
+/// before it, so the order is its own function).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Route {
+    /// made now ([`writing`]); first, so a writing inside a showing still checks now
+    Now,
+    /// a kept answer whatever its age ([`showing`])
+    Kept,
+    /// a kept answer within its time, else checked
+    Look,
+}
+
+fn route() -> Route {
+    if WRITING.with(std::cell::Cell::get) {
+        Route::Now
+    } else if SHOWING.with(std::cell::Cell::get) {
+        Route::Kept
+    } else {
+        Route::Look
+    }
+}
+
+thread_local! {
+    /// Set by [`showing`] on the thread that looks for what a page shows.
+    static SHOWING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A kept answer past its time was shown on this thread ([`showing`]).
+    static SHOWN_OLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `f` with every signature it checks on this thread taken from a kept answer of the very same
+/// file whatever its age, checked now only when none is kept (08de5 11-28, n=55: the page's GET
+/// session-policy waited seconds for codesign each time the 10 minutes were up, Andy saw no
+/// 補登 box). What a page shows only: the policy's writing ([`writing`]) and its 補登 check
+/// now, a seat open by content. `true` with it: an answer past its time was shown, so the
+/// caller looks again off this thread ([`start_once`]) for the next read.
+pub fn showing<T>(f: impl FnOnce() -> T) -> (T, bool) {
+    struct Back(bool, bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            SHOWING.with(|w| w.set(self.0));
+            SHOWN_OLD.with(|w| w.set(self.1));
+        }
+    }
+    let _back = Back(
+        SHOWING.with(|w| w.replace(true)),
+        SHOWN_OLD.with(|w| w.replace(false)),
+    );
+    let got = f();
+    (got, SHOWN_OLD.with(std::cell::Cell::get))
+}
+
+/// [`signed_here`]'s kept answer whatever its age, and whether it is fresh ([`showing`]).
+fn signed_kept_here(name: &str, real: &Path) -> Option<(Result<Option<String>, String>, bool)> {
+    #[cfg(windows)]
+    {
+        let org = crate::provider_maker::policy_org(name)?;
+        crate::provider_maker::win_signed_by_org_kept(real, org).map(|(got, fresh)| {
+            (
+                got.map(|()| Some(org.to_owned()))
+                    .map_err(|e| win_sign_words(org, e)),
+                fresh,
+            )
+        })
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let team = crate::provider_maker::policy_team(name)?;
+        crate::provider_maker::mac_signed_by_team_kept(real, team).map(|(got, fresh)| {
+            (
+                got.map(|()| Some(team.to_owned()))
+                    .map_err(|_| format!("not signed by its maker (Team ID {team})")),
+                fresh,
+            )
+        })
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (name, real);
+        None
+    }
 }
 
 thread_local! {
@@ -1054,13 +1148,23 @@ pub async fn state(State(st): State<AppState>) -> Response {
     let path = policy_path(&data);
     let looked = tokio::task::spawn_blocking(move || {
         let dirs = search_dirs(&data);
-        let found: Vec<Look> = all_providers().map(|n| look(n, &dirs)).collect();
+        let (found, old): (Vec<Look>, bool) =
+            showing(|| all_providers().map(|n| look(n, &dirs)).collect());
+        if old {
+            // the kept answers past their time are checked again for the next read
+            let again = dirs.clone();
+            let _ = start_once(&RELOOKING, move || {
+                for n in all_providers() {
+                    let _ = look(n, &again);
+                }
+            });
+        }
         let found = placed_verified(found, &data, aib_seatopen::measured::this_platform(), false);
         let (can_add, would_add) = crate::session_policy_add::state_fields(&path, &found);
-        (file_state(&path), found, path, can_add, would_add)
+        (file_state(&path), found, path, can_add, would_add, old)
     })
     .await;
-    let Ok((policy, found, path, can_add, would_add)) = looked else {
+    let Ok((policy, found, path, can_add, would_add, rechecking)) = looked else {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "look failed");
     };
     let programs: Vec<String> = st
@@ -1098,6 +1202,8 @@ pub async fn state(State(st): State<AppState>) -> Response {
             "can_add": can_add,
             "would_add": would_add,
             "policy_path": path.to_string_lossy(),
+            // a signer shown is one kept past its time, checked again now (3e53b N2)
+            "signatures_rechecking": rechecking,
         })),
     )
         .into_response()
@@ -1795,6 +1901,45 @@ mod tests {
         assert!(
             !WRITING.with(std::cell::Cell::get),
             "reason: now_left_on_panic"
+        );
+    }
+
+    /// 08de5 11-28 (n=55 GET session-policy slow): what a page shows takes kept answers, says
+    /// when one past its time was shown, and leaves this thread as it was (a panic too); a
+    /// writing inside it still checks now.
+    #[test]
+    fn a_shown_look_says_an_old_answer_was_used_and_is_left_after() {
+        assert_eq!(
+            showing(|| SHOWING.with(std::cell::Cell::get)),
+            (true, false)
+        );
+        assert!(
+            !SHOWING.with(std::cell::Cell::get),
+            "reason: showing_left_on"
+        );
+        assert_eq!(
+            showing(|| SHOWN_OLD.with(|o| o.set(true))),
+            ((), true),
+            "reason: old_answer_not_told"
+        );
+        assert!(!SHOWN_OLD.with(std::cell::Cell::get), "reason: old_left_on");
+        assert!(
+            showing(|| writing(|| WRITING.with(std::cell::Cell::get))).0,
+            "reason: write_inside_show_not_now"
+        );
+        assert_eq!(route(), Route::Look);
+        assert_eq!(showing(route).0, Route::Kept, "reason: show_not_kept");
+        assert_eq!(writing(route), Route::Now);
+        assert_eq!(
+            showing(|| writing(route)).0,
+            Route::Now,
+            "reason: write_inside_show_took_kept"
+        );
+        assert_eq!(writing(|| showing(route).0), Route::Now);
+        let _ = std::panic::catch_unwind(|| showing(|| panic!("look")));
+        assert!(
+            !SHOWING.with(std::cell::Cell::get),
+            "reason: showing_left_on_panic"
         );
     }
 

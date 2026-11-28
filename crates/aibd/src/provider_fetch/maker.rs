@@ -261,6 +261,24 @@ pub fn mac_signed_by_team_cached(path: &Path, team: &str) -> Option<Result<(), &
     cached_answer("mac_team_look", team, path, &st, std::time::Instant::now())
 }
 
+/// [`mac_signed_by_team`] `Look`'s kept answer whatever its age, and whether it is fresh
+/// ([`kept_answer_any_age`]: what a page shows only). `None` ⇒ never checked, or the file changed.
+#[cfg(target_os = "macos")]
+pub fn mac_signed_by_team_kept(
+    path: &Path,
+    team: &str,
+) -> Option<(Result<(), &'static str>, bool)> {
+    let st = std::fs::metadata(path).ok().map(|m| stamp_of(&m))?;
+    kept_answer_any_age("mac_team_look", team, path, &st, std::time::Instant::now())
+}
+
+/// [`win_signed_by_org_look`]'s kept answer whatever its age ([`mac_signed_by_team_kept`]).
+#[cfg(windows)]
+pub fn win_signed_by_org_kept(path: &Path, org: &str) -> Option<(Result<(), &'static str>, bool)> {
+    let st = std::fs::metadata(path).ok().map(|m| stamp_of(&m))?;
+    kept_answer_any_age("win_org_look", org, path, &st, std::time::Instant::now())
+}
+
 /// How a signature check's answer is kept ([`mac_signed_by_team`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Strength {
@@ -383,7 +401,17 @@ pub fn cached_answer(
 ) -> Option<Result<(), &'static str>> {
     let key = (what, who.to_owned(), path.to_path_buf());
     let g = SIG_SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, at, got) = g.as_ref()?.get(&key)?;
+    cached_answer_in(g.as_ref(), &key, now_stamp, now)
+}
+
+/// [`cached_answer`] in `seen` (its lock held by the caller).
+fn cached_answer_in(
+    seen: Option<&Seen>,
+    key: &SeenKey,
+    now_stamp: &Stamp,
+    now: std::time::Instant,
+) -> Option<Result<(), &'static str>> {
+    let (s, at, got) = seen?.get(key)?;
     let age = now.saturating_duration_since(*at);
     let fresh = if got.is_ok() {
         age < SIG_TTL
@@ -391,6 +419,30 @@ pub fn cached_answer(
         age < NO_TTL
     };
     (*s == *now_stamp && fresh).then_some(*got)
+}
+
+/// The kept answer for `path` whose stamp is `now_stamp` whatever its age, and whether it is
+/// still within [`SIG_TTL`] / [`NO_TTL`] (08de5 11-28, n=55: the page's GET session-policy
+/// waited seconds for codesign once the 10 minutes were up). For what a page shows only, never
+/// for what is written or run: the policy's writing checks now ([`checked_now`]), a seat open by
+/// content ([`Strength::Open`]). Another file, or this one changed, has no answer.
+pub fn kept_answer_any_age(
+    what: &'static str,
+    who: &str,
+    path: &Path,
+    now_stamp: &Stamp,
+    now: std::time::Instant,
+) -> Option<(Result<(), &'static str>, bool)> {
+    let key = (what, who.to_owned(), path.to_path_buf());
+    let g = SIG_SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, _, got) = g.as_ref()?.get(&key)?;
+    if *s != *now_stamp {
+        return None;
+    }
+    Some((
+        *got,
+        cached_answer_in(g.as_ref(), &key, now_stamp, now).is_some(),
+    ))
 }
 
 /// `check` (a signature check of `path` for signer `who`) once per file: the answer is kept
@@ -674,6 +726,41 @@ mod tests {
             cached_answer("test_now", "T1", &p, &s, t0),
             Some(Err("not_trusted")),
             "reason: write_answer_not_kept"
+        );
+    }
+
+    /// 08de5 11-28 (n=55 GET session-policy slow): a kept answer past its time is still the
+    /// very same file's (fresh false), and none at all once the file changed.
+    #[test]
+    fn a_shown_answer_past_its_time_is_the_same_files_only() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("grok");
+        std::fs::write(&p, b"a").unwrap();
+        let st = || std::fs::metadata(&p).ok().map(|m| stamp_of(&m));
+        let t0 = std::time::Instant::now();
+        assert_eq!(
+            kept_answer_any_age("test_any", "T1", &p, &st().unwrap(), t0),
+            None,
+            "reason: answer_never_checked"
+        );
+        checked_once("test_any", "T1", &p, st, t0, || Ok(())).unwrap();
+        let s = st().unwrap();
+        assert_eq!(
+            kept_answer_any_age("test_any", "T1", &p, &s, t0),
+            Some((Ok(()), true))
+        );
+        let late = t0 + SIG_TTL + std::time::Duration::from_secs(1);
+        assert_eq!(cached_answer("test_any", "T1", &p, &s, late), None);
+        assert_eq!(
+            kept_answer_any_age("test_any", "T1", &p, &s, late),
+            Some((Ok(()), false)),
+            "reason: stale_answer_not_shown"
+        );
+        std::fs::write(&p, b"bb").unwrap();
+        assert_eq!(
+            kept_answer_any_age("test_any", "T1", &p, &st().unwrap(), late),
+            None,
+            "reason: changed_file_shown_old_answer"
         );
     }
 
