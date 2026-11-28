@@ -83,7 +83,7 @@ ar '    if browser.as_deref().is_some_and(|b| !browser_ok(b)) {' '    if browser
 # AR24 the page's choice goes before the account's own browser
 ar '    account.or(asked)' '    asked.or(account) // knife' each_account_keeps_its_own_browser_and_it_goes_first
 # AR25 a browser is kept for an account that is not in the book
-ar '    family(fam).is_some() && book.ordered(fam).iter().any(|x| x == id)' '    family(fam).is_some() // knife' each_account_keeps_its_own_browser_and_it_goes_first
+ar '    family(fam).is_some() && book.ordered(fam).iter().any(|x| x == id)' '    family(fam).is_some() && !book.ordered(fam).is_empty() && !id.is_empty() // knife' each_account_keeps_its_own_browser_and_it_goes_first
 # AR26 the list does not say an account's browser
 ar '                    "browser": book.browsers.get(id.as_str()),' '                    "browser": Value::Null, // knife' each_account_keeps_its_own_browser_and_it_goes_first
 # AR27 acct_add keeps a browser that is not listed

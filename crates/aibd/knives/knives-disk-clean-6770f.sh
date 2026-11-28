@@ -45,7 +45,7 @@ dc '    if listed.is_empty() {' '    if listed.is_empty() && false { // knife' a
 # DC18 an empty trash is answered, but with another reason than trash_empty
 dc '        return Some("trash_empty");' '        return Some("trash_changed"); // knife' an_empty_trash_is_refused_before_the_card_and_the_fingerprint
 # DC19 (f163c AUDIT-empty-finger #7; ebab8 #8) ids naming no row of the scan count as rows
-dc '        .filter(|i| scan.rows.iter().any(|(r, _)| r == *i))' '        .filter(|_| true) // knife' ids_naming_no_row_of_the_scan_ask_nothing
+dc '        .filter(|i| scan.rows.iter().any(|(r, _)| r == *i))' '        .filter(|_| scan.at < u64::MAX) // knife' ids_naming_no_row_of_the_scan_ask_nothing
 # DC20 (#7) clean_apply naming no row still shows the card and asks the fingerprint
 dc '    if known_ids(&scan, &ids) == 0 {' '    if known_ids(&scan, &ids) == 0 && false { // knife' ids_naming_no_row_of_the_scan_ask_nothing
 # DC11 (共通) a user folder page or a carried pairing moves or empties
