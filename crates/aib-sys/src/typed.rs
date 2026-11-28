@@ -291,16 +291,23 @@ mod imp {
         GetMessageW, GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, IsDialogMessageW,
         KillTimer, PostQuitMessage, RegisterClassW, SendMessageW, SetForegroundWindow, SetTimer,
         SetWindowLongPtrW, TranslateMessage, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, ES_AUTOHSCROLL,
-        GWLP_WNDPROC, HMENU, MSG, SM_CXSCREEN, SM_CYSCREEN, WM_CHAR, WM_CLOSE, WM_COMMAND,
-        WM_CONTEXTMENU, WM_DESTROY, WM_KEYDOWN, WM_PASTE, WM_SETFONT, WM_TIMER, WNDCLASSW, WNDPROC,
-        WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_CONTROLPARENT, WS_EX_DLGMODALFRAME, WS_EX_TOPMOST,
-        WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_WNDPROC, HMENU, MSG, SM_CXSCREEN,
+        SM_CYSCREEN, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_KEYDOWN,
+        WM_PASTE, WM_SETFONT, WM_TIMER, WNDCLASSW, WNDPROC, WS_BORDER, WS_CAPTION, WS_CHILD,
+        WS_EX_CONTROLPARENT, WS_EX_DLGMODALFRAME, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_TABSTOP,
+        WS_VISIBLE, WS_VSCROLL,
     };
 
     /// `IDOK` / `IDCANCEL`: what IsDialogMessageW sends for Enter / Esc.
     const ID_OK: usize = 1;
     const ID_CANCEL: usize = 2;
     const ID_EDIT: usize = 3;
+    const ID_BODY: usize = 4;
+
+    /// The risks' box: many lines, read only, a scroll bar (never cut off).
+    pub(super) fn body_style() -> u32 {
+        WS_BORDER | WS_VSCROLL | WS_TABSTOP | (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32
+    }
     const TIMER: usize = 1;
     /// Ctrl+V as a character.
     const CTRL_V: usize = 0x16;
@@ -569,15 +576,23 @@ mod imp {
             ask.body.replace('\n', "\r\n"),
             ask.phrase
         );
-        child(
+        // a read-only box that scrolls, so every risk can be read before typing (f163c
+        // REVIEW-cleanlog-r3 L1: a fixed STATIC cut the third item off)
+        let shown = child(
             win,
-            "STATIC",
+            "EDIT",
             &body,
-            0,
+            body_style(),
             [20, 16, w - 50, hgt - 170],
-            0,
+            ID_BODY,
             font,
         );
+        if shown.is_null() {
+            // the risks not shown: nothing to type under
+            // SAFETY: our live window
+            unsafe { DestroyWindow(win) };
+            return Answer::Unavailable("no_window");
+        }
         let edit_style = WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32;
         let edit = child(
             win,
@@ -614,7 +629,7 @@ mod imp {
             return Answer::Unavailable("no_window");
         }
         EDIT.with(|e| e.set(edit));
-        let mine = edit_proc as usize as isize;
+        let mine = edit_proc as *const () as isize;
         // SAFETY: `edit` is our live edit control; its procedure is replaced by ours, which passes
         // every message but paste on to the saved one
         let old = unsafe { SetWindowLongPtrW(edit, GWLP_WNDPROC, mine) };
@@ -713,6 +728,21 @@ mod tests {
         );
     }
 
+    /// The risks' box scrolls and cannot be typed in (f163c REVIEW-cleanlog-r3 L1).
+    #[cfg(windows)]
+    #[test]
+    fn the_risks_box_scrolls_and_is_read_only() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ES_MULTILINE, ES_READONLY, WS_VSCROLL};
+        let st = imp::body_style();
+        for (bit, why) in [
+            (ES_MULTILINE as u32, "multiline"),
+            (ES_READONLY as u32, "read_only"),
+            (WS_VSCROLL, "scroll_bar"),
+        ] {
+            assert_eq!(st & bit, bit, "reason: risks_box_not_{why}");
+        }
+    }
+
     /// The window itself, by hand on a Mac / Windows desktop (f163c H10): type it, mistype it,
     /// cancel, wait two minutes, paste (Windows: nothing; macOS: pasted, then OK ⇒ typed).
     #[test]
@@ -720,7 +750,11 @@ mod tests {
     fn the_window_by_hand() {
         let a = confirm_typed(&Ask {
             title: "紅色刪除 1 項(測試)",
-            body: "刪了會失去什麼:測試\n能不能救回:7 天內可從 AIB 垃圾桶救回\n建議先做:沒有",
+            // ten items: the box scrolls to the last one (f163c REVIEW-cleanlog-r3 L1)
+            body: &(1..=10)
+                .map(|i| format!("{i}. 刪了會失去什麼:測試 {i}\n   能不能救回:7 天內可從 AIB 垃圾桶救回\n   建議先做:沒有"))
+                .collect::<Vec<_>>()
+                .join("\n"),
             phrase: "紅色刪除",
             timeout: Duration::from_secs(60),
         });
