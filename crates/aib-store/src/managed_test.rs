@@ -32,6 +32,16 @@ pub(crate) fn add_tables(conn: &Connection) -> Result<()> {
             CHECK ((via IS NULL AND hop_user IS NULL)
                 OR (via IS NOT NULL AND hop_user IS NOT NULL AND kind = 'test_container'))
         );
+        CREATE TABLE IF NOT EXISTS host_exec_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            at INTEGER NOT NULL,
+            seat_id TEXT NOT NULL,
+            host_id TEXT NOT NULL,
+            command TEXT NOT NULL,
+            rc INTEGER,
+            stopped TEXT
+        );
+        CREATE INDEX IF NOT EXISTS host_exec_log_seat ON host_exec_log (seat_id, id);
         CREATE TABLE IF NOT EXISTS seat_hosts (
             seat_id TEXT NOT NULL,
             host_id TEXT NOT NULL,
@@ -67,6 +77,24 @@ pub struct ManagedHost {
     pub via: Option<String>,
     /// The jump's user for this container (`aibhop`), with `via` only.
     pub hop_user: Option<String>,
+}
+
+/// The most of a command a `host_exec_log` row keeps.
+pub const LOG_COMMAND_MAX: usize = 2048;
+/// The most rows `host_exec_log_of` gives.
+pub const LOG_LIST_MAX: usize = 20;
+
+/// One `host_exec` run as it is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostExecLog {
+    pub at: i64,
+    pub seat_id: String,
+    pub host_id: String,
+    pub command: String,
+    /// The exit code; `None` when there was none (stopped, or it did not start).
+    pub rc: Option<i64>,
+    /// Why it was stopped (`timeout` / `taken_back` / `seat_closed`), `None` when it ended.
+    pub stopped: Option<String>,
 }
 
 const HOST_COLS: &str =
@@ -211,6 +239,50 @@ impl MessageDb {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// One `host_exec` run (B3 slice 4; 3e53b PRE-READ r1 N1): the command's first
+    /// [`LOG_COMMAND_MAX`] bytes (cut on a character) and how it ended, never its output.
+    pub fn host_exec_log_add(&self, e: &HostExecLog) -> Result<()> {
+        let mut command = e.command.clone();
+        if command.len() > LOG_COMMAND_MAX {
+            let mut cut = LOG_COMMAND_MAX;
+            while !command.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            command.truncate(cut);
+        }
+        let e = HostExecLog {
+            command,
+            ..e.clone()
+        };
+        self.write(move |conn| {
+            conn.execute(
+                "INSERT INTO host_exec_log (at, seat_id, host_id, command, rc, stopped) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![e.at, e.seat_id, e.host_id, e.command, e.rc, e.stopped],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// A seat's latest runs, newest first, at most [`LOG_LIST_MAX`].
+    pub fn host_exec_log_of(&self, seat_id: &str, limit: usize) -> Result<Vec<HostExecLog>> {
+        let n = i64::try_from(limit.clamp(1, LOG_LIST_MAX)).unwrap_or(1);
+        let conn = self.read()?;
+        let mut st = conn.prepare(
+            "SELECT at, seat_id, host_id, command, rc, stopped FROM host_exec_log WHERE seat_id = ?1 ORDER BY id DESC LIMIT ?2",
+        )?;
+        let rows = st.query_map(params![seat_id, n], |r| {
+            Ok(HostExecLog {
+                at: r.get(0)?,
+                seat_id: r.get(1)?,
+                host_id: r.get(2)?,
+                command: r.get(3)?,
+                rc: r.get(4)?,
+                stopped: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// A host taken back: it leaves every seat it was assigned to; the seats it left.
     pub fn seat_hosts_drop_host(&self, host_id: &str) -> Result<Vec<String>> {
         let id = host_id.to_owned();
@@ -331,6 +403,47 @@ mod tests {
         assert!(m.managed_host_remove("h_a").unwrap());
         assert!(!m.managed_host_remove("h_a").unwrap());
         assert!(m.managed_host_list().unwrap().is_empty());
+    }
+
+    /// B3 slice 4 (3e53b N1): a run keeps the command's first 2 KB, never more; a seat
+    /// reads its own runs, newest first, at most 20.
+    #[test]
+    fn a_run_keeps_the_command_start_and_how_it_ended_only() {
+        let (_d, m) = db();
+        let long = format!("{}é{}", "a".repeat(LOG_COMMAND_MAX - 1), "b".repeat(5000));
+        for i in 0..25 {
+            m.host_exec_log_add(&HostExecLog {
+                at: i,
+                seat_id: if i == 3 {
+                    "seat_b".into()
+                } else {
+                    "seat_a".into()
+                },
+                host_id: "h_1".into(),
+                command: if i == 24 {
+                    long.clone()
+                } else {
+                    format!("echo {i}")
+                },
+                rc: if i == 24 { None } else { Some(0) },
+                stopped: (i == 24).then(|| "timeout".into()),
+            })
+            .unwrap();
+        }
+        let a = m.host_exec_log_of("seat_a", 99).unwrap();
+        assert_eq!(a.len(), LOG_LIST_MAX, "reason: more_rows_than_the_cap");
+        assert_eq!(a[0].at, 24, "reason: not_newest_first");
+        assert!(
+            a[0].command.len() <= LOG_COMMAND_MAX,
+            "reason: command_kept_whole"
+        );
+        assert!(a[0].command.starts_with("aaa") && !a[0].command.contains('b'));
+        assert_eq!(a[0].stopped.as_deref(), Some("timeout"));
+        assert!(
+            a.iter().all(|e| e.seat_id == "seat_a"),
+            "reason: another_seat_read"
+        );
+        assert_eq!(m.host_exec_log_of("seat_b", 5).unwrap().len(), 1);
     }
 
     /// IFACE-host-handoff r1: a container's jump is a server row already listed, given with

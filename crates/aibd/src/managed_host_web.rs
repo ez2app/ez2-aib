@@ -477,8 +477,9 @@ pub async fn remove(st: AppState, body: Value, by: String) -> Response {
         let outcome = crate::managed_test::revoke_and_diff_from_db(&db, &row.name, now)
             .map_err(|_| "store")?;
         db.managed_host_remove(&row.id).map_err(|_| "store")?;
-        // B3 slice 3: it leaves every seat it was assigned to
+        // B3 slice 3: it leaves every seat it was assigned to; slice 4: its runs are stopped
         db.seat_hosts_drop_host(&row.id).map_err(|_| "store")?;
+        crate::host_exec::stop_host(&row.id);
         Ok(outcome.added)
     })
     .await

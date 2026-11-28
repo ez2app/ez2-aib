@@ -48,10 +48,14 @@ fn hostkey_ok(k: &str) -> bool {
     )
 }
 
-/// The known-hosts text of one run: the jump's and the container's keys under their aliases.
-pub fn known_hosts_text(hop: (&str, &str), target: (&str, &str)) -> Result<String, &'static str> {
+/// The known-hosts text of one run: the jump's (when there is one) and the container's keys
+/// under their aliases.
+pub fn known_hosts_text(
+    hop: Option<(&str, &str)>,
+    target: (&str, &str),
+) -> Result<String, &'static str> {
     let mut s = String::new();
-    for (id, key) in [hop, target] {
+    for (id, key) in hop.into_iter().chain([target]) {
         let a = alias(id).ok_or("id")?;
         if !hostkey_ok(key) {
             return Err("hostkey");
@@ -125,21 +129,25 @@ fn block(
     Ok(s)
 }
 
-/// The whole file: the jump's block, then the container's, which jumps through it.
+/// The whole file: the jump's block, then the container's, which jumps through it; with no
+/// jump, the container's block alone, reached straight (`ProxyJump none`).
 pub fn config_text(
     os: Os,
-    hop: &Target<'_>,
+    hop: Option<&Target<'_>>,
     target: &Target<'_>,
     known_hosts: &Path,
 ) -> Result<String, &'static str> {
     if !path_ok(known_hosts) {
         return Err("known_hosts_path");
     }
-    Ok(format!(
-        "{}{}",
-        block(os, HOP, hop, known_hosts, None)?,
-        block(os, TARGET, target, known_hosts, Some(HOP))?
-    ))
+    Ok(match hop {
+        Some(h) => format!(
+            "{}{}",
+            block(os, HOP, h, known_hosts, None)?,
+            block(os, TARGET, target, known_hosts, Some(HOP))?
+        ),
+        None => block(os, TARGET, target, known_hosts, None)?,
+    })
 }
 
 /// The arguments after the program: this run's file and nothing else of ssh's configuration.
@@ -222,17 +230,17 @@ pub fn run_dir(data: &Path) -> Result<PathBuf, &'static str> {
 pub fn write_run(
     dir: &Path,
     os: Os,
-    hop: (&Target<'_>, &str),
+    hop: Option<(&Target<'_>, &str)>,
     target: (&Target<'_>, &str),
 ) -> Result<RunFiles, &'static str> {
-    let kh_text = known_hosts_text((hop.0.id, hop.1), (target.0.id, target.1))?;
+    let kh_text = known_hosts_text(hop.map(|h| (h.0.id, h.1)), (target.0.id, target.1))?;
     let known_hosts = write_new_private(dir, &random_name("kh")?, &kh_text)?;
     // from here on a failure removes what was written (the drop)
     let mut files = RunFiles {
         config: PathBuf::new(),
         known_hosts,
     };
-    let text = config_text(os, hop.0, target.0, &files.known_hosts)?;
+    let text = config_text(os, hop.map(|h| h.0), target.0, &files.known_hosts)?;
     files.config = write_new_private(dir, &random_name("cf")?, &text)?;
     Ok(files)
 }
@@ -280,7 +288,7 @@ mod tests {
         let kh = Path::new("/d/run/hk/kh-01");
         let hop = t("h_hop", "192.0.2.1", "aibhop", key);
         let box1 = t("h_box", "10.0.3.7", "partner", key);
-        let text = config_text(Os::Mac, &hop, &box1, kh).unwrap();
+        let text = config_text(Os::Mac, Some(&hop), &box1, kh).unwrap();
         let (a, b) = text.split_once(&format!("Host {TARGET}\n")).unwrap();
         let direct =
             crate::host_ssh::args(Os::Mac, &t("h-box", "10.0.3.7", "partner", key), kh, "true")
@@ -298,6 +306,20 @@ mod tests {
             assert!(b.contains(&line), "reason: target_block_misses {line}");
         }
         assert!(a.contains("    ProxyJump none\n") && a.contains("    ProxyCommand none\n"));
+        // no jump: the container's block alone, reached straight, its key alone known
+        let direct_text = config_text(Os::Mac, None, &box1, kh).unwrap();
+        assert!(
+            direct_text.starts_with(&format!("Host {TARGET}\n")) && !direct_text.contains(HOP),
+            "reason: a_jump_without_one"
+        );
+        assert!(
+            direct_text.contains("    ProxyJump none\n")
+                && direct_text.contains("    ProxyCommand none\n")
+        );
+        assert_eq!(
+            known_hosts_text(None, ("h_box", KEY)).unwrap(),
+            format!("h-box {KEY}\n")
+        );
         assert!(
             b.contains(&format!("    ProxyJump {HOP}\n")),
             "reason: target_not_through_the_jump"
@@ -311,12 +333,24 @@ mod tests {
         // a value ssh would expand or split is refused, not quoted
         for bad in [Path::new("/d/a b"), Path::new("~/k"), Path::new("/d/%h")] {
             assert!(
-                config_text(Os::Mac, &t("h_hop", "192.0.2.1", "aibhop", bad), &box1, kh).is_err(),
+                config_text(
+                    Os::Mac,
+                    Some(&t("h_hop", "192.0.2.1", "aibhop", bad)),
+                    &box1,
+                    kh
+                )
+                .is_err(),
                 "reason: key_path_written {bad:?}"
             );
         }
         assert!(
-            config_text(Os::Mac, &t("h_HOP", "192.0.2.1", "aibhop", key), &box1, kh).is_err(),
+            config_text(
+                Os::Mac,
+                Some(&t("h_HOP", "192.0.2.1", "aibhop", key)),
+                &box1,
+                kh
+            )
+            .is_err(),
             "reason: alias_written"
         );
         assert_eq!(
@@ -346,7 +380,7 @@ mod tests {
         let key = d.path().join("partner_test_ed25519");
         let hop = t("h_hop", "192.0.2.1", "aibhop", &key);
         let box1 = t("h_box", "10.0.3.7", "partner", &key);
-        let files = write_run(&dir, Os::Mac, (&hop, KEY), (&box1, KEY)).unwrap();
+        let files = write_run(&dir, Os::Mac, Some((&hop, KEY)), (&box1, KEY)).unwrap();
         for p in [&files.config, &files.known_hosts] {
             let mode = std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600, "reason: run_file_open {p:?}");

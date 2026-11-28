@@ -137,3 +137,39 @@ st '                if k.as_deref() != Some("server") {' '                if k.i
 # HB36 a server is stored with a jump (bites a_container_jumps_only_through_a_listed_server)
 st "                OR (via IS NOT NULL AND hop_user IS NOT NULL AND kind = 'test_container'))" "                OR (via IS NOT NULL AND hop_user IS NOT NULL))" \
   a_container_jumps_only_through_a_listed_server
+# ---- B3 slice 4 part 2: host_exec (resolve, address, run, files, log) ----
+hx() { python3 -I scripts/knife.py crates/aibd/src/host_exec.rs "$1" "$2" \
+  --expect-fail "host_exec::tests::$3" -- cargo test -p aibd --locked --lib "host_exec::tests::$3"; }
+# HX1 a server assigned to a seat is reached (bites a_seat_reaches_its_own_containers_only_and_through_a_listed_server)
+hx '        if !crate::managed_test::handoff_target(&row.kind) {' '        if row.kind.is_empty() {' \
+  a_seat_reaches_its_own_containers_only_and_through_a_listed_server
+# HX2 a container is reached through a jump that is no longer a server (bites a_seat_reaches_its_own_containers_only_and_through_a_listed_server)
+hx '                if h.kind != "server" {' '                if h.kind.is_empty() {' \
+  a_seat_reaches_its_own_containers_only_and_through_a_listed_server
+# HX3 any of the seat's hosts answers for any name (bites a_seat_reaches_its_own_containers_only_and_through_a_listed_server)
+hx '        if row.id != host && row.name != host {' '        if row.id.is_empty() {' \
+  a_seat_reaches_its_own_containers_only_and_through_a_listed_server
+# HX4 the address is not checked again (bites a_seat_reaches_its_own_containers_only_and_through_a_listed_server)
+hx '    crate::host_addr::host_ok(ip, own).map_err(|_| "host_addr_refused")?;' '    let _ = (ip, own);' \
+  a_seat_reaches_its_own_containers_only_and_through_a_listed_server
+# HX5 the output is not capped (bites a_run_is_capped_timed_and_stopped_from_outside)
+hx '        let _ = r.by_ref().take(OUT_CAP as u64).read_to_end(&mut b);' '        let _ = r.by_ref().take(u64::MAX).read_to_end(&mut b);' \
+  a_run_is_capped_timed_and_stopped_from_outside
+# HX6 a run is not stopped at its time (bites a_run_is_capped_timed_and_stopped_from_outside)
+hx '            break Some("timeout");' '            continue;' \
+  a_run_is_capped_timed_and_stopped_from_outside
+# HX7 a take-back does not stop the run (bites a_run_is_capped_timed_and_stopped_from_outside)
+hx '        if let Some(why) = stop.reason() {' '        if let Some(why) = stop.reason().filter(|_| false) {' \
+  a_run_is_capped_timed_and_stopped_from_outside
+# HX8 the run's files stay (bites a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only)
+hx '    drop(files);' '    std::mem::forget(files);' \
+  a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only
+# HX9 the log keeps the output (bites a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only)
+hx '        command: command.to_owned(),' '        command: String::from_utf8_lossy(&o.stdout).into_owned(),' \
+  a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only
+# HX10 the log keeps the whole command (bites a_run_keeps_the_command_start_and_how_it_ended_only)
+st '        if command.len() > LOG_COMMAND_MAX {' '        if command.len() > usize::MAX - 1 {' \
+  a_run_keeps_the_command_start_and_how_it_ended_only
+# HX11 a seat reads more than 20 runs (bites a_run_keeps_the_command_start_and_how_it_ended_only)
+st '        let n = i64::try_from(limit.clamp(1, LOG_LIST_MAX)).unwrap_or(1);' '        let n = i64::try_from(limit.max(1)).unwrap_or(1);' \
+  a_run_keeps_the_command_start_and_how_it_ended_only

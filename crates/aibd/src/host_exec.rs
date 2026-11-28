@@ -1,0 +1,573 @@
+//! `host_exec`: a host seat runs one command on a test container assigned to it (B3 slice 4;
+//! DESIGN-hostmode-3e53b-1123 r5 §3-4; IFACE-host-handoff-c2f0b-1128 r1; 3e53b PRE-READ r1
+//! L1 / N1 and IFACE r1 L1). Every run, in this order, each step refusing the run:
+//!
+//! 1. the host is one of this seat's (`seat_hosts`); not one ⇒ `host_unknown`, the same word as
+//!    a host that does not exist (H4);
+//! 2. its row is read again and is a test container (closed comparison,
+//!    [`crate::managed_test::handoff_target`]); a jump (`via`) is read again too and must be a
+//!    `server` row with its jump user; a row gone or changed ⇒ `host_unknown`;
+//! 3. both addresses are checked again ([`crate::host_addr::host_ok`]: never this computer,
+//!    never a reserved range);
+//! 4. one run's ssh configuration and known hosts ([`crate::host_jump`]): the pinned host keys
+//!    only, `StrictHostKeyChecking yes`, the partner key only, no agent, no forwarding;
+//! 5. the system ssh ([`crate::host_ssh::system_ssh`]) `-F <file> -T -e none -- aib-target
+//!    <command>`, stdout and stderr each kept to [`OUT_CAP`] bytes, stopped at the seat's
+//!    timeout (at most [`TIMEOUT_MAX_S`]), when the host is taken back or the seat closes
+//!    ([`stop_host`] / [`stop_seat`]);
+//! 6. the run files removed; one `host_exec_log` row: the command's first 2 KB and how it
+//!    ended, never the output.
+use aib_store::managed_test::{HostExecLog, ManagedHost};
+use serde_json::{json, Value};
+use std::io::Read;
+use std::net::IpAddr;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// The most of stdout, and of stderr, a run gives back.
+pub const OUT_CAP: usize = 256 * 1024;
+/// The longest a seat may ask a run to take.
+pub const TIMEOUT_MAX_S: u64 = 600;
+/// A run's time when the seat names none.
+pub const TIMEOUT_DEFAULT_S: u64 = 120;
+
+/// The one word for a host this seat may not reach, whatever the reason (H4).
+pub const UNKNOWN: &str = "host_unknown";
+
+/// The container and, when it is reached through one, its jump, both read now.
+#[derive(Debug, Clone)]
+pub struct Route {
+    pub target: ManagedHost,
+    pub hop: Option<ManagedHost>,
+}
+
+/// Step 1–2: `host` (a row's id or name) as this seat may reach it now.
+pub fn resolve(
+    db: &aib_store::MessageDb,
+    seat_id: &str,
+    host: &str,
+) -> Result<Route, &'static str> {
+    let mine = db.seat_hosts_of(seat_id).map_err(|_| "store")?;
+    for id in mine {
+        let Some(row) = db.managed_host_get(&id).map_err(|_| "store")? else {
+            continue;
+        };
+        if row.id != host && row.name != host {
+            continue;
+        }
+        if !crate::managed_test::handoff_target(&row.kind) {
+            return Err(UNKNOWN);
+        }
+        let hop = match (&row.via, &row.hop_user) {
+            (None, None) => None,
+            (Some(v), Some(_)) => {
+                let h = db
+                    .managed_host_get(v)
+                    .map_err(|_| "store")?
+                    .ok_or(UNKNOWN)?;
+                if h.kind != "server" {
+                    return Err(UNKNOWN);
+                }
+                Some(h)
+            }
+            _ => return Err(UNKNOWN),
+        };
+        return Ok(Route { target: row, hop });
+    }
+    Err(UNKNOWN)
+}
+
+/// Step 3: the pinned address, checked again.
+pub fn address(h: &ManagedHost, own: &[IpAddr]) -> Result<IpAddr, &'static str> {
+    let ip: IpAddr = h.addr.parse().map_err(|_| "host_addr_refused")?;
+    crate::host_addr::host_ok(ip, own).map_err(|_| "host_addr_refused")?;
+    Ok(ip)
+}
+
+/// How a run ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    /// The exit code; `None` when it was stopped or did not start.
+    pub rc: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    /// Bytes past [`OUT_CAP`] that were read and dropped (stdout + stderr).
+    pub cut_bytes: u64,
+    /// `timeout` / `taken_back` / `seat_closed`; `None` when it ended by itself.
+    pub stopped: Option<&'static str>,
+}
+
+/// A run that may be stopped from outside: the reason, set once.
+#[derive(Default)]
+pub struct Stop {
+    flag: AtomicBool,
+    why: Mutex<Option<&'static str>>,
+}
+
+impl Stop {
+    pub fn set(&self, why: &'static str) {
+        if let Ok(mut w) = self.why.lock() {
+            w.get_or_insert(why);
+        }
+        self.flag.store(true, Ordering::SeqCst);
+    }
+    fn reason(&self) -> Option<&'static str> {
+        if !self.flag.load(Ordering::SeqCst) {
+            return None;
+        }
+        self.why.lock().ok().and_then(|w| *w)
+    }
+}
+
+type Running = Vec<(String, String, Arc<Stop>)>;
+static RUNNING: Mutex<Running> = Mutex::new(Vec::new());
+
+/// Registered while a run goes; removed when dropped.
+pub struct Registered {
+    stop: Arc<Stop>,
+}
+
+impl Registered {
+    pub fn new(seat_id: &str, host_id: &str) -> Registered {
+        let stop = Arc::new(Stop::default());
+        if let Ok(mut r) = RUNNING.lock() {
+            r.push((seat_id.to_owned(), host_id.to_owned(), stop.clone()));
+        }
+        Registered { stop }
+    }
+    pub fn stop(&self) -> &Stop {
+        &self.stop
+    }
+}
+
+impl Drop for Registered {
+    fn drop(&mut self) {
+        if let Ok(mut r) = RUNNING.lock() {
+            r.retain(|(_, _, s)| !Arc::ptr_eq(s, &self.stop));
+        }
+    }
+}
+
+fn stop_where(pick: impl Fn(&str, &str) -> bool, why: &'static str) -> usize {
+    let Ok(r) = RUNNING.lock() else {
+        return 0;
+    };
+    let mut n = 0;
+    for (seat, host, s) in r.iter() {
+        if pick(seat, host) {
+            s.set(why);
+            n += 1;
+        }
+    }
+    n
+}
+
+/// A host taken back: every run on it is stopped.
+pub fn stop_host(host_id: &str) -> usize {
+    stop_where(|_, h| h == host_id, "taken_back")
+}
+
+/// A seat closed: every run of it is stopped.
+pub fn stop_seat(seat_id: &str) -> usize {
+    stop_where(|s, _| s == seat_id, "seat_closed")
+}
+
+fn capped(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<(Vec<u8>, u64)> {
+    std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = r.by_ref().take(OUT_CAP as u64).read_to_end(&mut b);
+        // the rest is read and dropped (counted), so the program never waits on a full pipe
+        let rest = std::io::copy(&mut r, &mut std::io::sink()).unwrap_or(0);
+        (b, rest)
+    })
+}
+
+/// Step 5: run `prog args`, its own process group (unix), stopped at `timeout_s` or by `stop`.
+pub fn run(prog: &Path, args: &[String], timeout_s: u64, stop: &Stop) -> Outcome {
+    let mut c = Command::new(prog);
+    c.args(args)
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        c.process_group(0);
+    }
+    let none = |why| Outcome {
+        rc: None,
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+        cut_bytes: 0,
+        stopped: why,
+    };
+    let Ok(mut child) = c.spawn() else {
+        return none(None);
+    };
+    let out = child.stdout.take().map(capped);
+    let err = child.stderr.take().map(capped);
+    let deadline = std::time::Instant::now().checked_add(std::time::Duration::from_secs(
+        timeout_s.clamp(1, TIMEOUT_MAX_S),
+    ));
+    let op = crate::timers::HOST_EXEC_WAIT.begin(deadline);
+    let mut ended: Option<Option<i32>> = None;
+    let stopped = loop {
+        if ended.is_none() {
+            ended = crate::gh_view::ended_unreaped(&mut child);
+        }
+        let read = out
+            .as_ref()
+            .is_none_or(std::thread::JoinHandle::is_finished)
+            && err
+                .as_ref()
+                .is_none_or(std::thread::JoinHandle::is_finished);
+        if ended.is_some() && read {
+            break None;
+        }
+        if let Some(why) = stop.reason() {
+            break Some(why);
+        }
+        if !op.tick() {
+            break Some("timeout");
+        }
+    };
+    if stopped.is_some() {
+        #[cfg(unix)]
+        if let Ok(pid) = i32::try_from(child.id()) {
+            let _ = nix::sys::signal::killpg(
+                nix::unistd::Pid::from_raw(pid),
+                nix::sys::signal::Signal::SIGKILL,
+            );
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        return none(stopped);
+    }
+    let _ = child.wait();
+    let (stdout, a) = out.and_then(|h| h.join().ok()).unwrap_or_default();
+    let (stderr, b) = err.and_then(|h| h.join().ok()).unwrap_or_default();
+    Outcome {
+        rc: ended.flatten(),
+        stdout,
+        stderr,
+        cut_bytes: a + b,
+        stopped: None,
+    }
+}
+
+/// What one run needs from aibd: its data folder, the ssh program and this computer's
+/// addresses (a test gives its own).
+pub struct Env<'a> {
+    pub data: &'a Path,
+    pub ssh: &'a Path,
+    pub own: &'a [IpAddr],
+    pub now: i64,
+}
+
+/// The whole run for a seat: steps 1–6; the answer the seat's tool shows.
+pub fn exec(
+    db: &aib_store::MessageDb,
+    env: &Env<'_>,
+    seat_id: &str,
+    host: &str,
+    command: &str,
+    timeout_s: Option<u64>,
+) -> Result<Value, &'static str> {
+    if command.is_empty() || command.len() > crate::host_ssh::MAX_COMMAND || command.contains('\0')
+    {
+        return Err("command");
+    }
+    let timeout = timeout_s.unwrap_or(TIMEOUT_DEFAULT_S);
+    if timeout == 0 || timeout > TIMEOUT_MAX_S {
+        return Err("timeout");
+    }
+    let route = resolve(db, seat_id, host)?;
+    let key = crate::managed_test::key_for_kind(env.data, &route.target.kind).ok_or(UNKNOWN)?;
+    let t_ip = address(&route.target, env.own)?;
+    let h_ip = route
+        .hop
+        .as_ref()
+        .map(|h| address(h, env.own))
+        .transpose()?;
+    let target = crate::host_ssh::Target {
+        id: &route.target.id,
+        ip: t_ip,
+        port: route.target.port,
+        user: &route.target.user,
+        key: &key,
+    };
+    let hop = match (&route.hop, h_ip) {
+        (Some(h), Some(ip)) => Some(crate::host_ssh::Target {
+            id: &h.id,
+            ip,
+            port: h.port,
+            user: route.target.hop_user.as_deref().ok_or(UNKNOWN)?,
+            key: &key,
+        }),
+        _ => None,
+    };
+    let dir = crate::host_jump::run_dir(env.data)?;
+    let reg = Registered::new(seat_id, &route.target.id);
+    let files = crate::host_jump::write_run(
+        &dir,
+        crate::host_ssh::Os::here(),
+        hop.as_ref()
+            .zip(route.hop.as_ref())
+            .map(|(t, h)| (t, h.hostkey.as_str())),
+        (&target, &route.target.hostkey),
+    )?;
+    let args = crate::host_jump::argv(&files.config, command)?;
+    let o = run(env.ssh, &args, timeout, reg.stop());
+    drop(files);
+    drop(reg);
+    db.host_exec_log_add(&HostExecLog {
+        at: env.now,
+        seat_id: seat_id.to_owned(),
+        host_id: route.target.id.clone(),
+        command: command.to_owned(),
+        rc: o.rc.map(i64::from),
+        stopped: o.stopped.map(str::to_owned),
+    })
+    .map_err(|_| "store")?;
+    Ok(json!({
+        "host": route.target.name,
+        "rc": o.rc,
+        "stdout": String::from_utf8_lossy(&o.stdout),
+        "stderr": String::from_utf8_lossy(&o.stderr),
+        "truncated_bytes": o.cut_bytes,
+        "stopped": o.stopped,
+    }))
+}
+
+/// `host_list`: this seat's hosts as the tool shows them (name, address:port, user), the rows
+/// that are still test containers only.
+pub fn list(db: &aib_store::MessageDb, seat_id: &str) -> Result<Value, &'static str> {
+    let mut out = Vec::new();
+    for id in db.seat_hosts_of(seat_id).map_err(|_| "store")? {
+        if let Ok(r) = resolve(db, seat_id, &id) {
+            out.push(json!({"name": r.target.name, "addr": format!("{}:{}", r.target.addr, r.target.port), "user": r.target.user}));
+        }
+    }
+    Ok(json!({"hosts": out}))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+    use super::*;
+
+    const KEY: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExam";
+
+    fn db() -> (tempfile::TempDir, aib_store::MessageDb) {
+        let d = tempfile::tempdir().unwrap();
+        let m = aib_store::MessageDb::open(&d.path().join("m.db")).unwrap();
+        (d, m)
+    }
+
+    fn row(id: &str, kind: &str, addr: &str) -> ManagedHost {
+        ManagedHost {
+            id: id.into(),
+            name: format!("n-{id}"),
+            addr: addr.into(),
+            port: 22,
+            user: "partner".into(),
+            hostkey: KEY.into(),
+            kind: kind.into(),
+            source: if kind == "server" { "manual" } else { "site" }.into(),
+            key_path: "/d/k".into(),
+            added_at: 1,
+            added_by: "page:00".into(),
+            via: None,
+            hop_user: None,
+        }
+    }
+
+    /// A seat reaches only its own test containers, through a jump that is still a server;
+    /// anything else is the one word `host_unknown`.
+    #[test]
+    fn a_seat_reaches_its_own_containers_only_and_through_a_listed_server() {
+        let (_d, m) = db();
+        m.managed_host_add(&row("h_hop", "server", "10.0.3.1"))
+            .unwrap();
+        let mut c1 = row("h_c1", "test_container", "10.0.3.7");
+        c1.via = Some("h_hop".into());
+        c1.hop_user = Some("aibhop".into());
+        m.managed_host_add(&c1).unwrap();
+        m.managed_host_add(&row("h_c2", "test_container", "10.0.3.8"))
+            .unwrap();
+        m.seat_hosts_set("seat_a", &["h_c1".into()], 1, "page:00")
+            .unwrap();
+        let r = resolve(&m, "seat_a", "n-h_c1").unwrap();
+        assert_eq!(r.target.id, "h_c1");
+        assert_eq!(r.hop.unwrap().id, "h_hop");
+        assert_eq!(resolve(&m, "seat_a", "h_c1").unwrap().target.id, "h_c1");
+        // another seat's container, a container never assigned, the server itself: one word
+        for h in ["h_c2", "n-h_c2", "h_hop", "nothing"] {
+            assert_eq!(
+                resolve(&m, "seat_a", h).unwrap_err(),
+                UNKNOWN,
+                "reason: reached {h}"
+            );
+        }
+        assert_eq!(
+            resolve(&m, "seat_b", "h_c1").unwrap_err(),
+            UNKNOWN,
+            "reason: another_seat_reached"
+        );
+        // a server assigned to a seat (never by the page) is still not reached
+        m.seat_hosts_set("seat_x", &["h_hop".into()], 1, "page:00")
+            .unwrap();
+        assert_eq!(
+            resolve(&m, "seat_x", "h_hop").unwrap_err(),
+            UNKNOWN,
+            "reason: server_reached"
+        );
+        // the jump taken back: its containers are not reached
+        m.managed_host_remove("h_hop").unwrap();
+        // nor when a container takes the jump's id
+        m.managed_host_add(&row("h_hop", "test_container", "10.0.3.1"))
+            .unwrap();
+        assert_eq!(
+            resolve(&m, "seat_a", "h_c1").unwrap_err(),
+            UNKNOWN,
+            "reason: jump_through_a_container"
+        );
+        m.managed_host_remove("h_hop").unwrap();
+        assert_eq!(
+            resolve(&m, "seat_a", "h_c1").unwrap_err(),
+            UNKNOWN,
+            "reason: jump_gone_still_reached"
+        );
+        assert_eq!(list(&m, "seat_a").unwrap()["hosts"], json!([]));
+        // an address of this computer, or a reserved one, is never reached
+        let own: Vec<IpAddr> = vec!["10.0.3.7".parse().unwrap()];
+        assert!(
+            address(&row("x", "test_container", "10.0.3.7"), &own).is_err(),
+            "reason: own_address_reached"
+        );
+        assert!(
+            address(&row("x", "test_container", "127.0.0.1"), &[]).is_err(),
+            "reason: loopback_reached"
+        );
+        assert!(address(&row("x", "test_container", "10.0.3.9"), &own).is_ok());
+    }
+
+    /// The output is kept to its cap, the rest counted; a run is stopped at its time and by a
+    /// take-back, its whole group with it.
+    #[cfg(unix)]
+    #[test]
+    fn a_run_is_capped_timed_and_stopped_from_outside() {
+        let sh = Path::new("/bin/sh");
+        let big = format!(
+            "/usr/bin/head -c {} /dev/zero; echo err >&2; exit 3",
+            OUT_CAP + 100
+        );
+        let o = run(sh, &["-c".into(), big], 30, &Stop::default());
+        assert_eq!(o.rc, Some(3));
+        assert_eq!(o.stdout.len(), OUT_CAP, "reason: output_not_capped");
+        assert_eq!(o.cut_bytes, 100);
+        assert_eq!(o.stderr, b"err\n");
+        let t0 = std::time::Instant::now();
+        let o = run(
+            sh,
+            &["-c".into(), "/bin/sleep 30 & /bin/sleep 30".into()],
+            1,
+            &Stop::default(),
+        );
+        assert_eq!(
+            o.stopped,
+            Some("timeout"),
+            "reason: not_stopped_at_its_time"
+        );
+        assert!(t0.elapsed().as_secs() < 10);
+        let reg = Registered::new("seat_s", "h_s");
+        // taken back (another seat's run on another host is not touched)
+        let other = Registered::new("seat_o", "h_o");
+        assert_eq!(stop_host("h_s"), 1);
+        let t1 = std::time::Instant::now();
+        let o = run(sh, &["-c".into(), "/bin/sleep 30".into()], 30, reg.stop());
+        assert!(t1.elapsed().as_secs() < 10);
+        assert!(
+            other.stop().reason().is_none(),
+            "reason: another_run_stopped"
+        );
+        assert_eq!(stop_seat("seat_o"), 1);
+        assert_eq!(other.stop().reason(), Some("seat_closed"));
+        drop(other);
+        assert_eq!(
+            o.stopped,
+            Some("taken_back"),
+            "reason: taken_back_not_stopped"
+        );
+        drop(reg);
+        assert_eq!(stop_host("h_s"), 0, "reason: run_kept_registered");
+    }
+
+    /// The whole run: the program gets only `-F <this run's file>`, the file is gone after,
+    /// and the log keeps the command, not the output.
+    #[cfg(unix)]
+    #[test]
+    fn a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let (d, m) = db();
+        let data = d.path().join("data");
+        std::fs::create_dir_all(data.join("trusted")).unwrap();
+        m.managed_host_add(&row("h_c1", "test_container", "10.0.3.7"))
+            .unwrap();
+        m.seat_hosts_set("seat_a", &["h_c1".into()], 1, "page:00")
+            .unwrap();
+        // a stand-in ssh: says its arguments and the file's first line, then the secret output
+        let fake = d.path().join("ssh");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\necho \"$@\"\n/usr/bin/head -1 \"$2\"\necho SECRET-OUTPUT\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let env = Env {
+            data: &data,
+            ssh: &fake,
+            own: &[],
+            now: 7,
+        };
+        let v = exec(&m, &env, "seat_a", "n-h_c1", "uptime", None).unwrap();
+        let out = v["stdout"].as_str().unwrap();
+        assert!(
+            out.starts_with("-F ") && out.contains(" -T -e none -- aib-target uptime\n"),
+            "reason: other_arguments {out}"
+        );
+        assert!(
+            out.contains("Host aib-target\n"),
+            "reason: not_this_runs_file {out}"
+        );
+        assert_eq!(v["rc"], 0);
+        let left: Vec<_> = std::fs::read_dir(data.join("run").join("hk"))
+            .unwrap()
+            .collect();
+        assert!(left.is_empty(), "reason: run_files_kept");
+        let log = m.host_exec_log_of("seat_a", 5).unwrap();
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].command, "uptime");
+        assert!(
+            !format!("{log:?}").contains("SECRET-OUTPUT"),
+            "reason: output_logged"
+        );
+        assert_eq!(
+            exec(&m, &env, "seat_b", "n-h_c1", "uptime", None).unwrap_err(),
+            UNKNOWN
+        );
+        assert_eq!(
+            exec(&m, &env, "seat_a", "n-h_c1", "uptime", Some(601)).unwrap_err(),
+            "timeout"
+        );
+        assert_eq!(
+            m.host_exec_log_of("seat_a", 5).unwrap().len(),
+            1,
+            "reason: refused_run_logged"
+        );
+    }
+}
