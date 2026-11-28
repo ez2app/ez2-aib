@@ -113,7 +113,19 @@ fn tokens_hide(ts: TokenStream) -> usize {
                 let punct = |k: usize, c: char| matches!(toks.get(k), Some(TokenTree::Punct(p)) if p.as_char() == c);
                 // `<Command>::` only: `Option<Command>` in a macro body is a type, not a call
                 // (f163c r2 N3)
-                let in_angle = i > 0 && punct(i - 1, '<') && punct(i + 1, '>') && punct(i + 2, ':');
+                // walk back over a path (`std :: process ::`, a leading `::` too) to its `<`
+                let mut k = i;
+                while k >= 3
+                    && punct(k - 1, ':')
+                    && punct(k - 2, ':')
+                    && matches!(toks.get(k - 3), Some(TokenTree::Ident(_)))
+                {
+                    k -= 3;
+                }
+                if k >= 2 && punct(k - 1, ':') && punct(k - 2, ':') {
+                    k -= 2;
+                }
+                let in_angle = k > 0 && punct(k - 1, '<') && punct(i + 1, '>') && punct(i + 2, ':');
                 if after_as || in_angle {
                     n += 1;
                 }
@@ -561,6 +573,16 @@ mod tests {
         assert_eq!(hid("fn a() { <std::process::Command>::new(\"x\"); }"), 1);
         assert_eq!(hid("fn a() { m!(<Command>::new(\"x\")); }"), 1);
         assert_eq!(hid("fn a() { m!(Option<Command>, Vec<Command>); }"), 0);
+        // a path inside the angle brackets (3e53b r3 N1: the token before Command is `:`)
+        assert_eq!(
+            hid("fn a() { m!(<std::process::Command>::new(\"x\")); }"),
+            1
+        );
+        assert_eq!(
+            hid("fn a() { m!(<::std::process::Command>::new(\"x\")); }"),
+            1
+        );
+        assert_eq!(hid("fn a() { m!(Option<std::process::Command>); }"), 0);
         assert_eq!(
             hid("macro_rules! m { () => { use std::process::Command as C; } }"),
             1
