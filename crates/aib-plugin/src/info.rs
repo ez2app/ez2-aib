@@ -44,6 +44,11 @@ pub struct Info {
     pub permissions: Vec<String>,
     /// `YYYY-MM-DD`, a real day.
     pub updated: Option<String>,
+    /// The title in each language the maker wrote (`titles`: `{"<lang>": "…"}`,
+    /// [`crate::card`]); empty = only the name.
+    pub titles: std::collections::BTreeMap<String, String>,
+    /// The summary in each language the maker wrote (`summaries`).
+    pub summaries: std::collections::BTreeMap<String, String>,
 }
 
 /// A direction control (U+202A–U+202E, U+2066–U+2069, and the marks U+200E, U+200F, U+061C):
@@ -177,6 +182,8 @@ pub fn read(o: &Map<String, Value>) -> Result<Info, String> {
         platforms,
         permissions,
         updated: opt_text(o, "updated", day_ok)?,
+        titles: crate::card::by_lang(o, "titles", crate::card::TITLE_MAX)?,
+        summaries: crate::card::by_lang(o, "summaries", crate::card::SUMMARY_MAX)?,
     })
 }
 

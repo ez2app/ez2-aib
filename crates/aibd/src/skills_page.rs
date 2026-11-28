@@ -118,7 +118,204 @@ pub fn text_ok(name: &str, text: &str) -> Result<(), &'static str> {
     if !front_matter_ok(&n) {
         return Err("front_matter");
     }
-    Ok(())
+    // 3e53b PRE-READ-item-card M1: a pasted text is held to the same keys as one read in
+    card_of(name, &n).map(|_| ()).map_err(|r| r.word())
+}
+
+/// The top-level keys a `SKILL.md` front matter may have (3e53b PRE-READ-item-card M1). Any
+/// other (`allowed-tools`: tools the AI may use without asking; `hooks`: commands run around
+/// it; `model`, `context`, `agent`, …) makes aibd refuse the skill: writing it, turning it on.
+pub const FRONT_KEYS: [&str; 4] = ["name", "description", "license", "metadata"];
+/// The most `metadata:` lines read.
+pub const MAX_METADATA: usize = 64;
+
+/// What the front matter says besides the name and description.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Front {
+    pub license: Option<String>,
+    /// `metadata:` as `key ⇒ value`, one indented line each.
+    pub metadata: std::collections::BTreeMap<String, String>,
+}
+
+/// Why a skill's text is refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refused {
+    /// A top-level key outside [`FRONT_KEYS`] (its name, cut to plain characters).
+    Key(String),
+    /// A line that is not of the plain shape this reader takes.
+    Shape,
+    /// A card word that is not shown text (`aib_plugin::card`).
+    Card,
+}
+
+impl Refused {
+    pub fn word(&self) -> &'static str {
+        match self {
+            Refused::Key(_) => "front_matter_key",
+            Refused::Shape => "front_matter",
+            Refused::Card => "card",
+        }
+    }
+
+    /// The word and what it is about, as the list shows it (`front_matter_key:allowed-tools`).
+    pub fn detail(&self) -> String {
+        match self {
+            Refused::Key(k) => format!("front_matter_key:{k}"),
+            _ => self.word().to_owned(),
+        }
+    }
+}
+
+/// A key's name as it may be shown: `a-z A-Z 0-9 _ -`, at most 32, else `other`.
+fn key_shown(k: &str) -> String {
+    let plain = !k.is_empty()
+        && k.len() <= 32
+        && k.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    if plain {
+        k.to_owned()
+    } else {
+        "other".to_owned()
+    }
+}
+
+/// A one-line YAML value as written: `"…"` / `'…'` unquoted, a plain one only when YAML reads
+/// it as the same text (the rule [`front_matter_ok`] holds a description to).
+fn scalar(v: &str) -> Option<String> {
+    let v = v.trim();
+    for q in ['"', '\''] {
+        if v.starts_with(q) {
+            let inner = v.strip_prefix(q)?.strip_suffix(q)?;
+            return (!inner.contains(q) && !inner.contains('\\')).then(|| inner.to_owned());
+        }
+    }
+    let bad_start = v
+        .chars()
+        .next()
+        .is_none_or(|c| "[]{}*&!%@`,#?:|>-'\"".contains(c));
+    (!bad_start && !v.contains(": ") && !v.contains(" #") && !v.ends_with(':'))
+        .then(|| v.to_owned())
+}
+
+/// The front matter of `n` (`\n` line ends) read line by line: a top-level line is `key:` with
+/// the key in [`FRONT_KEYS`] and each at most once; an indented line belongs to `description`
+/// (a block) or to `metadata` (`  key: value`, two spaces, one line); blank lines and `#`
+/// comments are passed over. Nothing of YAML beyond that is taken (no anchors, no flow maps,
+/// no quoted keys: a key YAML would read and this reader cannot is refused, not guessed).
+pub fn front(n: &str) -> Result<Front, Refused> {
+    let body = n.strip_prefix("---\n").ok_or(Refused::Shape)?;
+    let end = body
+        .find("\n---\n")
+        .or_else(|| body.strip_suffix("\n---").map(str::len))
+        .ok_or(Refused::Shape)?;
+    let mut out = Front::default();
+    let mut seen: Vec<&str> = Vec::new();
+    let mut under = "";
+    for line in body[..end].lines() {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('\t') {
+            return Err(Refused::Shape);
+        }
+        if line.starts_with(' ') {
+            match under {
+                "description" => {}
+                "metadata" => {
+                    let kv = line.strip_prefix("  ").ok_or(Refused::Shape)?;
+                    let (k, v) = kv.split_once(':').ok_or(Refused::Shape)?;
+                    let key_ok = !k.is_empty()
+                        && k.len() <= 64
+                        && k.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+                    if !key_ok || out.metadata.len() >= MAX_METADATA {
+                        return Err(Refused::Shape);
+                    }
+                    let v = scalar(v).ok_or(Refused::Shape)?;
+                    if out.metadata.insert(k.to_owned(), v).is_some() {
+                        return Err(Refused::Shape);
+                    }
+                }
+                _ => return Err(Refused::Shape),
+            }
+            continue;
+        }
+        let (k, v) = line.split_once(':').ok_or(Refused::Shape)?;
+        let Some(key) = FRONT_KEYS.iter().copied().find(|f| *f == k) else {
+            return Err(Refused::Key(key_shown(k)));
+        };
+        if seen.contains(&key) {
+            return Err(Refused::Shape);
+        }
+        seen.push(key);
+        under = key;
+        match key {
+            "license" => out.license = Some(scalar(v).ok_or(Refused::Shape)?),
+            "metadata" if !v.trim().is_empty() => return Err(Refused::Shape),
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// The card of the skill `name` whose text is `n` (`\n` line ends), or why it is refused.
+pub fn card_of(name: &str, n: &str) -> Result<aib_plugin::card::Card, Refused> {
+    let f = front(n)?;
+    aib_plugin::card::of_skill(name, &description_of(n), f.license.as_deref(), &f.metadata)
+        .map_err(|_| Refused::Card)
+}
+
+/// The most entries looked at when counting a skill's scripts.
+const MAX_WALK: usize = 2000;
+
+/// How many files under `dir` are scripts (by their ending) or, on unix, executables; links are
+/// not followed and at most [`MAX_WALK`] entries are looked at (DECISION-itemcard §四 2: the AI
+/// that follows the skill may run them).
+pub fn scripts_in(dir: &Path) -> usize {
+    const ENDS: [&str; 8] = ["sh", "bash", "zsh", "ps1", "py", "js", "bat", "cmd"];
+    let mut todo = vec![dir.to_path_buf()];
+    let (mut seen, mut n) = (0usize, 0usize);
+    while let Some(d) = todo.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            seen += 1;
+            if seen > MAX_WALK {
+                return n;
+            }
+            let Ok(m) = std::fs::symlink_metadata(e.path()) else {
+                continue;
+            };
+            if m.is_dir() {
+                todo.push(e.path());
+                continue;
+            }
+            if !m.is_file() {
+                continue;
+            }
+            let by_end = e
+                .path()
+                .extension()
+                .and_then(|x| x.to_str())
+                .is_some_and(|x| ENDS.contains(&x.to_ascii_lowercase().as_str()));
+            if by_end || executable(&m) {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+#[cfg(unix)]
+fn executable(m: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    m.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn executable(_m: &std::fs::Metadata) -> bool {
+    false
 }
 
 /// The front matter (`\n` line ends) closes with a `---` line and its description is one the
@@ -344,8 +541,11 @@ pub fn description_of(text: &str) -> String {
     out.chars().take(MAX_DESCRIPTION).collect()
 }
 
-/// `skill_list`.
-pub fn list(r: &Roots) -> Value {
+/// The language a list is shown in when the page names none.
+pub const DEFAULT_LANG: &str = aib_plugin::card::DEFAULT_LANG;
+
+/// `skill_list`; `lang` is the page's language for each `card`'s shown words.
+pub fn list(r: &Roots, lang: &str) -> Value {
     let mut names = std::collections::BTreeSet::new();
     let mut from_source = std::collections::BTreeSet::new();
     for (root, is_source) in [(&r.source, true), (&r.claude, false)] {
@@ -388,7 +588,34 @@ pub fn list(r: &Roots) -> Value {
                 Entry::Other => "other",
             };
             let on = matches!(e, Entry::Ours | Entry::Local);
+            let n_text = text
+                .as_deref()
+                .map(|b| String::from_utf8_lossy(b).replace("\r\n", "\n"));
+            let measured = aib_plugin::card::Measured {
+                source: if in_source {
+                    aib_plugin::card::Source::Folder
+                } else {
+                    aib_plugin::card::Source::Local
+                },
+                sha256: text.as_deref().map(sha),
+                scripts: scripts_in(&dir),
+            };
+            let (card, refused) = match n_text.as_deref().map(|t| card_of(n, t)) {
+                Some(Ok(c)) => (c, None),
+                got => {
+                    let why = match got {
+                        Some(Err(w)) => w.detail(),
+                        _ => "no_text".to_owned(),
+                    };
+                    let bare = aib_plugin::card::of_skill(n, "", None, &Default::default());
+                    match bare {
+                        Ok(c) => (c, Some(why)),
+                        Err(_) => return json!({"name": n, "kind": "other"}),
+                    }
+                }
+            };
             json!({
+                "card": card.to_json(lang, &measured, refused.as_deref()),
                 "name": n,
                 "description": text.as_deref().map(|b| description_of(&String::from_utf8_lossy(b))),
                 "in_source": in_source,
@@ -638,6 +865,11 @@ pub fn toggle(
         .as_bool()
         .ok_or((StatusCode::BAD_REQUEST, "on"))?;
     let target = source_dir(r, name)?;
+    // at the ask and again at the press (this runs on both): a text changed in between is
+    // read again here
+    if on {
+        refuse_to_enable(&target, name)?;
+    }
     let full = current_sha(r, name)?;
     let s8 = sha8(&full);
     let words = if on { "啟用" } else { "關閉" };
@@ -694,6 +926,16 @@ pub fn toggle(
         on,
         sha8: s8,
     })
+}
+
+/// A skill is turned on only when its text has a front matter aibd takes (M1: it would give the
+/// AI tools or hooks the owner did not see); turning off and the bin stay open to any.
+fn refuse_to_enable(dir: &Path, name: &str) -> Result<(), Fail> {
+    let b = read_file(dir)?.ok_or((StatusCode::NOT_FOUND, "no_skill"))?;
+    let n = String::from_utf8_lossy(&b).replace("\r\n", "\n");
+    card_of(name, &n)
+        .map(|_| ())
+        .map_err(|w| (StatusCode::CONFLICT, w.word()))
 }
 
 /// The bin folder's name for `name` now: `<name>-<UTC>` (`-2` … when that second has one).
@@ -793,10 +1035,15 @@ pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Resp
     };
     let done = match kind {
         LIST => {
-            return match tokio::task::spawn_blocking(move || list(&r)).await {
+            let lang = body["lang"]
+                .as_str()
+                .filter(|l| aib_plugin::card::lang_ok(l))
+                .unwrap_or(DEFAULT_LANG)
+                .to_owned();
+            return match tokio::task::spawn_blocking(move || list(&r, &lang)).await {
                 Ok(v) => Json(v).into_response(),
                 Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "read"),
-            }
+            };
         }
         READ => {
             return match read(&r, &body) {
@@ -1410,7 +1657,7 @@ mod tests {
         toggled(&r, "on", true).unwrap();
         std::fs::create_dir_all(r.claude.join("old")).unwrap();
         std::fs::write(r.claude.join("old").join(FILE), text("old", "copy")).unwrap();
-        let v = list(&r);
+        let v = list(&r, DEFAULT_LANG);
         let s = v["skills"].as_array().unwrap();
         let names: Vec<&str> = s.iter().map(|x| x["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["off", "old", "on"]);
@@ -1460,5 +1707,126 @@ mod tests {
             |_, _| true,
         );
         assert_eq!(e.unwrap_err(), (StatusCode::BAD_REQUEST, "provider"));
+    }
+
+    /// GS1 GS2 GS3 (3e53b PRE-READ-item-card M1): a front matter with a key outside the four
+    /// is refused when pasted, whatever the key; a quoted or odd-shaped key is refused too, not
+    /// guessed.
+    #[test]
+    fn a_front_matter_key_outside_the_four_is_refused_when_pasted() {
+        for (bad, key) in [
+            (
+                "---\nname: a\ndescription: d\nallowed-tools: Bash(rm:*)\n---\n",
+                "allowed-tools",
+            ),
+            (
+                "---\nname: a\ndescription: d\nhooks:\n  PreToolUse: x\n---\n",
+                "hooks",
+            ),
+            ("---\nname: a\ndescription: d\nmodel: opus\n---\n", "model"),
+            (
+                "---\nname: a\ndescription: d\n\"allowed-tools\": Bash\n---\n",
+                "other",
+            ),
+            ("---\nname: a\ndescription: d\n<<: *x\n---\n", "other"),
+        ] {
+            assert_eq!(
+                text_ok("a", bad),
+                Err("front_matter_key"),
+                "reason: taken {bad:?}"
+            );
+            let n = bad.to_owned();
+            assert_eq!(front(&n), Err(Refused::Key(key.to_owned())), "{bad:?}");
+        }
+        let (_h, r) = home_with(&[]);
+        let bad = "---\nname: new-one\ndescription: d\nallowed-tools: Bash\n---\n";
+        let e = save(
+            &r,
+            &json!({"name": "new-one", "text": bad}),
+            BY,
+            |_| panic!("reason: asked_for_a_refused_text"),
+            |_, _| true,
+        );
+        assert_eq!(
+            e.unwrap_err(),
+            (StatusCode::BAD_REQUEST, "front_matter_key")
+        );
+        for shape in [
+            "---\nname: a\ndescription: d\nlicense: MIT\nlicense: MIT\n---\n",
+            "---\nname: a\ndescription: d\nmetadata: {x: 1}\n---\n",
+            "---\nname: a\ndescription: d\nmetadata:\n\tauthor: x\n---\n",
+            "---\nname: a\ndescription: d\nmetadata:\n    author: x\n---\n",
+            "---\nname: a\ndescription: d\nmetadata:\n  author: a: b\n---\n",
+            "---\nname: a\n  more: x\ndescription: d\n---\n",
+        ] {
+            assert_eq!(
+                text_ok("a", shape),
+                Err("front_matter"),
+                "reason: taken {shape:?}"
+            );
+        }
+        let good = "---\nname: a\ndescription: d\nlicense: MIT\n# a comment\nmetadata:\n  title.zh-TW: 推送串\n  author: \"Ez2\"\n---\n";
+        assert_eq!(text_ok("a", good), Ok(()));
+        let f = front(good).unwrap();
+        assert_eq!(f.license.as_deref(), Some("MIT"));
+        assert_eq!(f.metadata["author"], "Ez2");
+        // a card word that is not shown text refuses the text too
+        let rtl = "---\nname: a\ndescription: d\nmetadata:\n  title.en: x\u{202E}y\n---\n";
+        assert_eq!(text_ok("a", rtl), Err("card"));
+    }
+
+    /// M1: a skill already in the folder with such a key is listed with why, and is not turned
+    /// on; turning it off and the bin stay open.
+    #[test]
+    fn a_skill_with_a_refused_key_is_listed_with_why_and_not_turned_on() {
+        let bad = "---\nname: s\ndescription: d\nallowed-tools: Bash\n---\n";
+        let (_h, r) = home_with(&[("s", bad)]);
+        let v = list(&r, DEFAULT_LANG);
+        let row = &v["skills"][0];
+        assert_eq!(
+            row["card"]["refused"], "front_matter_key:allowed-tools",
+            "{row}"
+        );
+        let e = toggle(
+            &r,
+            &json!({"name": "s", "provider": "claude", "on": true}),
+            BY,
+            |_| panic!("reason: asked_to_enable_a_refused_skill"),
+            |_, _| true,
+        );
+        assert_eq!(e.unwrap_err(), (StatusCode::CONFLICT, "front_matter_key"));
+        assert_eq!(entry(&r, "s"), Entry::Empty);
+        // the text is changed to a refused one after the ask: the take refuses it as well
+        let (_h2, r2) = home_with(&[("s", &text("s", "d"))]);
+        let seen = Mutex::new(Vec::new());
+        let body = json!({"name": "s", "provider": "claude", "on": true});
+        let d = toggle(&r2, &body, BY, asker(&seen), |_, _| true).unwrap();
+        std::fs::write(r2.source.join("s").join(FILE), bad).unwrap();
+        let mut b2 = body.clone();
+        b2["ticket"] = json!(ticket_of(&d));
+        let e = toggle(&r2, &b2, BY, |_| unreachable!(), |_, _| true);
+        assert_eq!(e.unwrap_err(), (StatusCode::CONFLICT, "front_matter_key"));
+        assert_eq!(entry(&r2, "s"), Entry::Empty);
+    }
+
+    /// DECISION-itemcard §六 1: each row has its card, shown in the page's language, with what
+    /// aibd measured apart from what the text says.
+    #[test]
+    fn each_listed_skill_has_its_card() {
+        let t = "---\nname: s\ndescription: Push chains\nmetadata:\n  title.zh-TW: 推送串\n  source_url: https://github.com/ez2app/skills\n---\n";
+        let (_h, r) = home_with(&[("s", t)]);
+        std::fs::create_dir(r.source.join("s").join("scripts")).unwrap();
+        std::fs::write(r.source.join("s").join("scripts").join("go.sh"), "echo").unwrap();
+        std::fs::write(r.source.join("s").join("notes.md"), "x").unwrap();
+        let c = &list(&r, "zh-TW")["skills"][0]["card"];
+        assert_eq!(c["kind"], "skill");
+        assert_eq!(c["shown"]["title"], "推送串");
+        assert_eq!(c["shown"]["summary"], "Push chains");
+        assert_eq!(c["source_url"], "https://github.com/ez2app/skills");
+        assert_eq!(c["measured"]["source"], "folder");
+        assert_eq!(c["measured"]["scripts"], 1);
+        assert_eq!(c["measured"]["sha256"], sha(t.as_bytes()));
+        assert_eq!(c["refused"], Value::Null);
+        assert_eq!(list(&r, "ja")["skills"][0]["card"]["shown"]["title"], "s");
     }
 }
