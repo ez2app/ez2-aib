@@ -339,6 +339,8 @@ k 'SP.busy = false; SP.prog = null; await spLoad();' 'SP.busy = false; await spL
 k 'const K = SP && SP.busy && SP.prog ?' 'const K = SP && SP.prog ?'
 # SPP6 指引改了的事件又對不到
 k '/"type":"guide[._]changed"/.test(blk)' '/guide_changed/.test(blk)'
+# DMW1 後端清單外拒絕碼沒白話
+k 'const MODEL_ERR = { default_model_not_listed: ' 'const MODEL_ERR = { default_model_not_listed_x: '
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

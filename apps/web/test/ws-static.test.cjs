@@ -241,6 +241,10 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       const d1 = { p: 'claude', v: 'foo' }; mx.S.add.dm = d1; await mx.DS(false); const m1 = d1.msg, n1 = mx.sent.length;
       mx.S.add.dm = { p: 'claude', v: 'opus' }; await mx.DS(false); mx.S.add.dm = { p: 'claude', v: '' }; await mx.DS(true);
       ok(m1 === '只能選清單裡的模型' && n1 === 0 && JSON.stringify(mx.sent) === '[["default_model_set",{"provider":"claude","model":"opus"}],["default_model_set",{"provider":"claude","model":null}]]', 'reason: dm_out_of_list_not_sent ' + JSON.stringify([m1, mx.sent]));
+      const i = ws.indexOf('  const MODEL_ERR = '); const ME = vm.runInContext('(' + ws.slice(ws.indexOf('{', i), ws.indexOf('};', i) + 1) + ')', vm.createContext({}));
+      mx.MODEL_ERR = ME; mx.act = async () => { throw Object.assign(new Error('x'), { status: 400, code: 'default_model_not_listed' }); };
+      const d2 = { p: 'claude', v: 'opus' }; mx.S.add.dm = d2; await mx.DS(false);
+      ok(d2.msg === '這個模型現在不在這家的清單裡,重開視窗讀新清單再選' && d2.busy === false, 'reason: dm_not_listed_words ' + d2.msg);
     })());
     ok(ws.includes("if (e.target.dataset && e.target.dataset.dmsel && S.add && S.add.dm && !S.add.dm.busy) { S.add.dm.v = String(e.target.value || ''); dmSave(!S.add.dm.v); return; }") && !ws.includes('data-dmin') && ws.includes("const i = document.querySelector('[data-dmsel]'); if (i) i.focus();"), 'reason: dm_select_saves_on_pick');
   }
