@@ -3182,6 +3182,13 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   await c.skvSee('pdf-tool', 2, true); h = c.skvHtml('pdf-tool');
   ok(h.includes('<span class="skdd">- a<mark class="skinv">[U+202E]</mark>b</span>') && h.includes('<span class="skda">+ new&lt;x&gt;</span>') && !h.includes('<span class="skd">b') && /v2 → 現用 v4/.test(h), 'reason: skv_diff ' + h);
   ok(JSON.stringify(c.skvDiff('x\ny', 'x\ny')) === '[]' && /太長/.test(c.skvDiff('a\n'.repeat(3000), 'b\n'.repeat(3000))[0][1]), 'reason: skv_diff_edges');
+  { // f163c e1927 N1:查新版 / 比對帶前後 2 行沒改的,中間省略寫行數;不帶 ctx 照舊只列改動
+    const A = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'].join('\n'), B = ['a', 'b', 'c', 'd', 'E', 'f', 'g', 'h', 'i', 'j', 'k', 'L'].join('\n');
+    const d2 = c.skvDiff(A, B, 2).map(([k, t]) => k + t).join('|');
+    ok(d2 === ' c| d|-e|+E| f| g|…2 行沒改| j| k|-l|+L', 'reason: skv_diff_no_context ' + d2);
+    ok(c.skvDiff(A, B).map(([k, t]) => k + t).join('|') === '-e|+E|-l|+L' && JSON.stringify(c.skvDiff('x\ny', 'x\ny', 2)) === '[]', 'reason: skv_diff_old_shape_changed');
+    ok(ws.includes("const D = skvDiff(r.text, c.text, 2), rows") && ws.includes("const md = skvDiff(String(R.skill_md_old || ''), String(R.skill_md_new || ''), 2), mdh") && (ws.match(/k === '…' \? ' gap' : ''/g) || []).length === 2, 'reason: skv_diff_context_not_wired');
+    ok(c.icTtl('PDF', null, c.icSame(['PDF', 'pdf']), 'pdf') === '<b class="ict1" title="PDF">PDF</b>', 'reason: ic_same_title_case_folder'); }
   // 從 git 讀入:沒 act 不掛;網址檢查;預覽純文字;加入走驗證只帶 preview_id
   const box = { innerHTML: '' }, form = { insertAdjacentHTML: (w, x) => { form.ins = x; } }, dlg = { dataset: {}, open: true, close() { dlg.open = false; }, addEventListener(k, fn) { dlg.l = fn; }, querySelector: (s) => (s === '.skform' ? form : s === '[data-skgbox]' ? box : /data-skgf="url"/.test(s) ? dlg.u : /data-skgf="sub"/.test(s) ? dlg.s : null), u: { value: '' }, s: { value: '' } };
   c.dlg = dlg; c.acts = ALL.filter((t) => t !== 'skill_git_preview'); c.skgMount(dlg); ok(!form.ins && !dlg.l, 'reason: skg_shown_without_act');

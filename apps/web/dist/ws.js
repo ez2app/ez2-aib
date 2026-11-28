@@ -1627,7 +1627,7 @@
   const icClash = (names) => { const n = new Map(); for (const t of names || []) { const k = icShort(t).toLowerCase(); n.set(k, (n.get(k) || 0) + 1); } return new Set([...n].filter(([, c]) => c > 1).map(([k]) => k)); };
   // 3e53b db173a5fa1 N1:標題本身就一樣(兩張都叫 foo)⇒ 後面補(資料夾名)
   const icSame = (names) => { const n = new Map(); for (const t of names || []) { const k = String(t || '').trim().toLowerCase(); n.set(k, (n.get(k) || 0) + 1); } return new Set([...n].filter(([, c]) => c > 1).map(([k]) => k)); };
-  const icTtl = (t, clash, same, id) => { const s0 = String(t || '').trim(), r = icShort(s0), show = clash && clash.has(r.toLowerCase()) ? s0 : r, tail = same && id && same.has(s0.toLowerCase()) && String(id) !== s0 ? ' (' + String(id) + ')' : ''; return `<b class="ict1" title="${esc(s0 + tail)}">${esc(show + tail)}</b>`; };
+  const icTtl = (t, clash, same, id) => { const s0 = String(t || '').trim(), r = icShort(s0), show = clash && clash.has(r.toLowerCase()) ? s0 : r, tail = same && id && same.has(s0.toLowerCase()) && String(id).toLowerCase() !== s0.toLowerCase() ? ' (' + String(id) + ')' : ''; return `<b class="ict1" title="${esc(s0 + tail)}">${esc(show + tail)}</b>`; };
   const icLine1 = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).find(Boolean) || '';
   const IV_TABS = ['ext', 'theme', 'skill', 'host', 'login']; // ebab8 11:59:功能區五個分頁都要宮格 + 分頁,各自記
   function ivGet(tab) { if (!S.iv) S.iv = {}; if (S.iv[tab] !== 'list' && S.iv[tab] !== 'grid') { let v = ''; try { v = localStorage.getItem('aib.ws.view.' + tab) || ''; } catch (_) { /* 讀不到:直列 */ } S.iv[tab] = v === 'grid' ? 'grid' : 'list'; } return S.iv[tab]; }
@@ -1746,14 +1746,18 @@
   }
   // 內文當純文字;隱形字元(雙向控制 / 零寬 / 標籤字元)換成看得到的記號
   const skvShow = (t) => esc(String(t)).replace(/[\u00AD\u061C\u180E\u200B-\u200F\u2028\u2029\u202A-\u202E\u2060-\u2069\uFEFF]|\uDB40[\uDC00-\uDC7F]/g, (c) => `<mark class="skinv">[U+${c.codePointAt(0).toString(16).toUpperCase()}]</mark>`); // 全用 \u 跳脫:dist 檔裡不放真的隱形字元(f163c L1);另標 U+00AD / 061C / 180E / 2028 / 2029(f163c N)
-  function skvDiff(a, b) { // 行差異(LCS);太長就只說行數
+  function skvDiff(a, b, ctx) { // 行差異(LCS);太長就只說行數。ctx = 改動前後各留幾行沒改的(f163c e1927 N1:帶上下文才看得懂)
     const A = String(a).split('\n'), B = String(b).split('\n');
     if (A.length * B.length > 4e6) return [['=', `兩版太長(${A.length} / ${B.length} 行),這裡不逐行比`]];
     const m = A.length, n = B.length, L = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
     for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-    const out = []; let i = 0, j = 0;
-    while (i < m && j < n) { if (A[i] === B[j]) { i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) out.push(['-', A[i++]]); else out.push(['+', B[j++]]); }
-    while (i < m) out.push(['-', A[i++]]); while (j < n) out.push(['+', B[j++]]);
+    const all = []; let i = 0, j = 0;
+    while (i < m && j < n) { if (A[i] === B[j]) { all.push([' ', A[i]]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) all.push(['-', A[i++]]); else all.push(['+', B[j++]]); }
+    while (i < m) all.push(['-', A[i++]]); while (j < n) all.push(['+', B[j++]]);
+    const k = Number.isInteger(ctx) && ctx > 0 ? ctx : 0, keep = all.map(() => false);
+    all.forEach(([t], x) => { if (t !== ' ') for (let y = Math.max(0, x - k); y <= Math.min(all.length - 1, x + k); y++) keep[y] = true; });
+    const out = []; let skip = 0;
+    all.forEach((d, x) => { if (keep[x]) { if (skip && out.length && k) out.push(['…', skip + ' 行沒改']); skip = 0; out.push(d); } else skip++; });
     return out;
   }
   async function skvSee(n, v, diff) {
@@ -1765,7 +1769,7 @@
       if (!diff) { V.view = { title: 'v' + v + ' 的內容(純文字)', html: skvShow(r.text) }; return render(); }
       const c = await act('skill_version_read', { name: n, v: Number(cur.v) });
       if (!c || typeof c.text !== 'string') throw Object.assign(new Error('x'), { pageMsg: '讀不到現用版的內容' });
-      const D = skvDiff(r.text, c.text), rows = D.slice(0, 400).map(([k, t]) => `<span class="skd${k === '+' ? 'a' : k === '-' ? 'd' : ''}">${k === '=' ? '' : k + ' '}${skvShow(t)}</span>`).join('\n');
+      const D = skvDiff(r.text, c.text, 2), rows = D.slice(0, 400).map(([k, t]) => `<span class="skd${k === '+' ? 'a' : k === '-' ? 'd' : k === '…' ? ' gap' : ''}">${k === '=' || k === '…' ? '' : k + ' '}${skvShow(t)}</span>`).join('\n');
       V.view = { title: 'v' + v + ' → 現用 v' + Number(cur.v) + '(− 是 v' + v + ' 有、現用版沒有)', html: (D.length ? rows : '兩版內容一樣') + (D.length > 400 ? '\n…還有 ' + (D.length - 400) + ' 行差異' : '') };
     } catch (e) { V.view = { title: '讀不到', html: esc(skvErr(e)) }; }
     render();
@@ -1797,7 +1801,7 @@
     if (!R) return `<div class="skv">${head}</div>`;
     const F = icObj(R.from) || {}, T = icObj(R.to) || {}, D = Array.isArray(R.diff) ? R.diff.filter((x) => x && typeof x.path === 'string') : [], rk = Array.isArray(R.refused_keys) ? R.refused_keys.map(String).filter(Boolean) : [];
     const fl = D.slice(0, 200).map((x) => `<div class="skgf${x.status === 'removed' ? ' off' : ''}">${esc(x.path)}<span class="hv">${esc(SKU_ST[x.status] || '改了')} · +${Number(x.add) || 0} −${Number(x.del) || 0}${x.script ? ' · ' + (x.status === 'added' ? '新腳本' : '腳本') : ''}</span></div>`).join('') + (D.length > 200 ? `<div class="skgf off">另 ${D.length - 200} 個沒列出</div>` : '');
-    const md = skvDiff(String(R.skill_md_old || ''), String(R.skill_md_new || '')), mdh = md.slice(0, 400).map(([k, t]) => `<span class="skd${k === '+' ? 'a' : k === '-' ? 'd' : ''}">${k === '=' ? '' : k + ' '}${skvShow(t)}</span>`).join('\n') + (md.length > 400 ? '\n…還有 ' + (md.length - 400) + ' 行差異' : '');
+    const md = skvDiff(String(R.skill_md_old || ''), String(R.skill_md_new || ''), 2), mdh = md.slice(0, 400).map(([k, t]) => `<span class="skd${k === '+' ? 'a' : k === '-' ? 'd' : k === '…' ? ' gap' : ''}">${k === '=' || k === '…' ? '' : k + ' '}${skvShow(t)}</span>`).join('\n') + (md.length > 400 ? '\n…還有 ' + (md.length - 400) + ' 行差異' : '');
     const sc = Number(R.scripts) || 0, sa = Number(R.scripts_added) || 0;
     const sum = `<div class="skgf">版本 <b>${esc(icStr(F.sha8) || '?')}</b> → <b>${esc(icStr(T.sha8) || '?')}</b>${icStr(T.ref) ? '(' + esc(icStr(T.ref)) + ')' : ''} · ${D.length} 個檔有改動${sc ? ' · 腳本 ' + sc + ' 個' + (sa ? '(新增 ' + sa + ')' : '') : ''}</div>`;
     let foot;

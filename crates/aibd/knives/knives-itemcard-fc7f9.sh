@@ -60,7 +60,7 @@ k 'const skvShow = (t) => esc(String(t)).replace(' 'const skvShow = (t) => (Stri
 # SV10 隱形字元沒標
 k '(c) => `<mark class="skinv">[U+${c.codePointAt(0).toString(16).toUpperCase()}]</mark>`); // 全用' '(c) => c); // 全用'
 # SV11 差異方向反了
-k 'else if (L[i + 1][j] >= L[i][j + 1]) out.push(['\''-'\'', A[i++]]); else out.push(['\''+'\'', B[j++]]);' 'else if (L[i + 1][j] >= L[i][j + 1]) out.push(['\''+'\'', A[i++]]); else out.push(['\''-'\'', B[j++]]);'
+k 'else if (L[i + 1][j] >= L[i][j + 1]) all.push(['\''-'\'', A[i++]]); else all.push(['\''+'\'', B[j++]]);' 'else if (L[i + 1][j] >= L[i][j + 1]) all.push(['\''+'\'', A[i++]]); else all.push(['\''-'\'', B[j++]]);'
 # SV12 回退沒走驗證
 k 'try { const r = await fingerAct(type, { name: n, v }); S.sk.msg' 'try { const r = await act(type, { name: n, v }); S.sk.msg'
 # SV13 回退卡沒帶雜湊
@@ -364,7 +364,7 @@ k 'expect_local_hash8: icStr(R.local_hash8) }' 'expect_local_hash8: '\'''\'' }'
 # UG13 新腳本不標
 k '${x.script ? '\'' · '\'' + (x.status === '\''added'\'' ? '\''新腳本'\'' : '\''腳本'\'') : '\'''\''}' '${x.script ? '\'' · 腳本'\'' : '\'''\''}'
 # UG14 SKILL.md 不比差異
-k 'const md = skvDiff(String(R.skill_md_old || '\'''\''), String(R.skill_md_new || '\'''\''))' 'const md = []'
+k 'const md = skvDiff(String(R.skill_md_old || '\'''\''), String(R.skill_md_new || '\'''\''), 2)' 'const md = []'
 # UG15 換掉內容後不講停用
 k '(wasOn && r && r.on === false ? '\'';已停用,看過再到清單啟用'\'' : '\'''\'')' '('\'''\'')'
 # UG16 aibd 會刪最舊那句被頁面蓋掉
@@ -411,6 +411,18 @@ k 'sm = gsrc || icLine1(icPick(x.card, '\''summary'\'').text)' 'sm = icLine1(icP
 # GP45 標題相同沒補資料夾名(SKILL)
 k ', clash = icClash(allT), same = icSame(allT);' ', clash = icClash(allT), same = null;'
 # GP46 標題相同時補的不是資料夾名
-k 'tail = same && id && same.has(s0.toLowerCase()) && String(id) !== s0 ? '\'' ('\'' + String(id) + '\'')'\'' : '\'''\'';' 'tail = '\'''\'';'
+k 'tail = same && id && same.has(s0.toLowerCase()) && String(id).toLowerCase() !== s0.toLowerCase() ? '\'' ('\'' + String(id) + '\'')'\'' : '\'''\'';' 'tail = '\'''\'';'
 # GP47 自架 git 主機的 .com 被砍掉
 k 'const h = icStr(o && o.host).toLowerCase(), w = [icStr' 'const h = icStr(o && o.host).toLowerCase().replace(/\.(com)$/, '\'''\''), w = [icStr'
+# SD1 差異不帶上下文
+k 'const k = Number.isInteger(ctx) && ctx > 0 ? ctx : 0, keep' 'const k = 0, keep'
+# SD2 省略行不寫幾行
+k 'if (skip && out.length && k) out.push(['\''…'\'', skip + '\'' 行沒改'\'']);' 'if (false) out.push(['\''…'\'', skip + '\'' 行沒改'\'']);'
+# SD3 不帶 ctx 也插省略行
+k 'if (skip && out.length && k) out.push' 'if (skip && out.length) out.push'
+# SD4 版本比對沒帶 2 行
+k 'const D = skvDiff(r.text, c.text, 2), rows' 'const D = skvDiff(r.text, c.text), rows'
+# SD5 查新版沒帶 2 行
+k 'String(R.skill_md_new || '\'''\''), 2), mdh' 'String(R.skill_md_new || '\'''\'')), mdh'
+# GP48 資料夾名只差大小寫也補
+k 'String(id).toLowerCase() !== s0.toLowerCase() ?' 'String(id) !== s0 ?'
