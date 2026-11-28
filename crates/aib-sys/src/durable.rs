@@ -3,9 +3,12 @@
 //! target and renames it over; without a flush the rename can reach the disk before the bytes do,
 //! and without a folder flush the rename itself can be lost.
 //!
-//! - [`sync_file`]: the file's bytes to the disk. Opened for writing (not truncated, not
-//!   created): Windows' `FlushFileBuffers` needs `GENERIC_WRITE` and refuses a read-only handle
-//!   (3e53b L1). On macOS std's `sync_all` is `F_FULLFSYNC` (past the drive's cache).
+//! - [`sync_file`]: the file's bytes to the disk. Unix: opened read-only (`fsync` needs no write
+//!   access; a copy of a 0555 executable is 0555, 3e53b code-read L1). Windows: `FlushFileBuffers`
+//!   needs `GENERIC_WRITE` and refuses a read-only handle (3e53b pre-read L1), so the file is
+//!   opened for writing (not truncated, not created), its read-only attribute cleared first (a
+//!   `fs::copy` of a read-only file is read-only, and a read-only file could not be replaced by
+//!   the next update either). On macOS std's `sync_all` is `F_FULLFSYNC` (past the drive's cache).
 //! - [`replace`]: [`sync_file`] on the temp file, then the rename. Unix: `rename`, then the
 //!   folder is flushed. Windows: `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING |
 //!   MOVEFILE_WRITE_THROUGH` (returns once the move is on the disk; Windows has no folder flush).
@@ -30,7 +33,24 @@ pub struct Placed {
 pub fn sync_file(p: &Path) -> io::Result<()> {
     #[cfg(test)]
     seen::note("file", p);
-    std::fs::OpenOptions::new().write(true).open(p)?.sync_all()
+    open_to_flush(p)?.sync_all()
+}
+
+#[cfg(not(windows))]
+fn open_to_flush(p: &Path) -> io::Result<std::fs::File> {
+    std::fs::File::open(p)
+}
+
+#[cfg(windows)]
+fn open_to_flush(p: &Path) -> io::Result<std::fs::File> {
+    let mut perm = std::fs::metadata(p)?.permissions();
+    if perm.readonly() {
+        // Windows: clears the read-only attribute only (no ACL change)
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(false);
+        std::fs::set_permissions(p, perm)?;
+    }
+    std::fs::OpenOptions::new().write(true).open(p)
 }
 
 /// Flush `tmp`, then put it at `dst` (replacing what is there). On an error `tmp` is left for the
@@ -162,24 +182,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    // 3e53b L1: the flush opens for writing. On Windows a read-only handle cannot be flushed
-    // (FlushFileBuffers needs GENERIC_WRITE), so a plain file must flush, and a file marked
-    // read-only is refused instead of looking flushed. Windows only: as root on Unix a read-only
-    // mode does not stop the open.
-    #[cfg(windows)]
+    /// 3e53b code-read L1: a temp copy of a read-only executable (0555 / the read-only
+    /// attribute) is still flushed and put in place. Windows: also the pre-read L1 (a write
+    /// handle; the attribute is cleared, so the next update can replace it).
     #[test]
-    fn a_read_only_open_is_not_what_sync_uses() {
+    fn a_read_only_copy_is_flushed_and_put_in_place() {
         let d = tmpdir("ro");
-        let p = d.join("ro");
-        std::fs::write(&p, b"x").unwrap();
-        let mut perm = std::fs::metadata(&p).unwrap().permissions();
-        perm.set_readonly(true);
-        std::fs::set_permissions(&p, perm.clone()).unwrap();
-        assert!(sync_file(&p).is_err());
-        #[allow(clippy::permissions_set_readonly_false)]
-        perm.set_readonly(false);
-        std::fs::set_permissions(&p, perm).unwrap();
-        assert!(sync_file(&p).is_ok());
+        let (tmp, dst) = (d.join("ro.tmp"), d.join("ro"));
+        std::fs::write(&dst, b"old").unwrap();
+        std::fs::write(&tmp, b"new").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o555)).unwrap();
+        }
+        #[cfg(windows)]
+        {
+            let mut perm = std::fs::metadata(&tmp).unwrap().permissions();
+            perm.set_readonly(true);
+            std::fs::set_permissions(&tmp, perm).unwrap();
+        }
+        replace(&tmp, &dst).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"new");
+        #[cfg(windows)]
+        assert!(!std::fs::metadata(&dst).unwrap().permissions().readonly());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&dst).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o555, "the mode is not changed on Unix");
+            std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 
