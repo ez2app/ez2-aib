@@ -86,10 +86,14 @@ pub fn signed_by_maker(provider: &str, path: &Path, file: &File) -> Result<(), &
 /// r1 f: one table for the terminal and the page.
 /// grok (BUG-addai-picker B3, 08de5 11-28): xAI's Team ID, read off this Mac's grok 1.0.70 with
 /// `codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = …"`.
-pub const POLICY_TEAMS: [(&str, &str); 3] = [
+/// copilot (6770f 11-28, f163c NARROW-copilot-install-ways): GitHub's, read the same way off
+/// this Mac's npm install's own native file, `@github/copilot-darwin-arm64/copilot` 1.0.97
+/// (Developer ID Application: GitHub (VEKTX9H2N7)); npm's `npm-loader.js` only spawns it.
+pub const POLICY_TEAMS: [(&str, &str); 4] = [
     ("claude", "Q6L2SF6YDW"),
     ("codex", "2DC432GLL2"),
     ("grok", "5Y6N3AJ54S"),
+    ("copilot", "VEKTX9H2N7"),
 ];
 
 /// `name`'s Team ID in [`POLICY_TEAMS`].
@@ -247,7 +251,9 @@ mod tests {
         assert_eq!(policy_team("codex"), Some("2DC432GLL2"));
         // B3 (08de5 11-28): grok is checked against xAI's team, not left unchecked
         assert_eq!(policy_team("grok"), Some("5Y6N3AJ54S"));
-        for other in ["sh", "copilot", "agy", "Grok", "Claude", ""] {
+        // copilot's native file is GitHub's, however it was installed (npm among them)
+        assert_eq!(policy_team("copilot"), Some("VEKTX9H2N7"));
+        for other in ["sh", "agy", "Grok", "Claude", "Copilot", ""] {
             assert_eq!(policy_team(other), None, "{other}");
         }
         for (_, t) in POLICY_TEAMS {

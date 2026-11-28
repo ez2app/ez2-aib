@@ -38,3 +38,30 @@ python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
   '        } else if !allowlist::copilot_entry_in(&real, places) && false { // knife' \
   --expect-fail session_policy_setup::tests::copilot_as_npm_installs_it_is_found_and_written_with_no_signer \
   -- cargo test -p aibd --locked --lib session_policy_setup::tests::copilot_as_npm_installs_it_is_found_and_written_with_no_signer
+# CN9–CN13 (6770f 11-28 17:5x; f163c NARROW-copilot-install-ways andywin + this Mac's codesign): npm's copilot runs
+# its platform package's GitHub-signed native file (Team ID VEKTX9H2N7), taken as a native, never by node
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '            let inside = std::fs::canonicalize(&exe).is_ok_and(|r| r.starts_with(github));' \
+  '            let inside = std::fs::canonicalize(&exe).is_ok_and(|r| r.starts_with(github) || !r.as_os_str().is_empty()); // knife' \
+  --expect-fail session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '    if packaged.kind != LookKind::NotFound {' \
+  '    if packaged.kind == LookKind::Native { // knife' \
+  --expect-fail session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '            && p["path"].as_str().is_some_and(runs_by_node)' \
+  '            && p["path"].as_str().is_some_and(|p| runs_by_node(p) || !p.is_empty()) // knife' \
+  --expect-fail session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '    let package = format!("{name}-{os}-{arch}");' \
+  '    let package = format!("{name}-{arch}-{os}"); // knife' \
+  --expect-fail session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node
+python3 -I scripts/knife.py crates/aibd/src/provider_fetch/maker.rs \
+  '    ("copilot", "VEKTX9H2N7"),' \
+  '    ("copilot", "5Y6N3AJ54S"), // knife' \
+  --expect-fail provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id \
+  -- cargo test -p aibd --locked --lib provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id

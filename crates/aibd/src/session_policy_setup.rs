@@ -174,11 +174,124 @@ pub fn look_copilot(
     if native.kind == LookKind::Native {
         return native;
     }
+    // npm's install runs its platform package's native file (f163c NARROW-copilot-install-ways
+    // andywin: npm-loader.js only spawns it): that file, its maker's signature checked as any
+    // native's; found and refused, node never runs it instead
+    let packaged = look_npm_native(name, dirs, windows, places, npm_platform());
+    if packaged.kind != LookKind::NotFound {
+        return packaged;
+    }
     let node = look_node(name, dirs, windows, places);
     if node.kind == LookKind::Node || native.kind != LookKind::Unsigned {
         return node;
     }
     native
+}
+
+/// npm's names for this system and processor (`process.platform`, `process.arch`), which name
+/// copilot's platform package `@github/copilot-<platform>-<arch>`.
+pub fn npm_platform() -> (&'static str, &'static str) {
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        o => o,
+    };
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        a => a,
+    };
+    (os, arch)
+}
+
+/// copilot's native file in the platform package beside npm's entry (`<os>`, `<arch>` as
+/// [`npm_platform`]): the entry found as [`look_node`] finds it, in npm's global folder of
+/// `places`; the file `copilot` (`copilot.exe` when `windows`) of
+/// `@github/copilot-<os>-<arch>`, in the entry's own `node_modules` or beside it, its real file
+/// still under the entry's `@github`; then taken as any native one is ([`check`]: on macOS
+/// GitHub's Team ID). The path written is that file, never node or the entry. No entry, or no
+/// package, is `NotFound`.
+pub fn look_npm_native(
+    name: &str,
+    dirs: &[PathBuf],
+    windows: bool,
+    places: &allowlist::NodePlaces,
+    (os, arch): (&str, &str),
+) -> Look {
+    let package = format!("{name}-{os}-{arch}");
+    let file = if windows {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    };
+    let mut first: Option<Look> = None;
+    for d in dirs.iter().filter(|d| d.is_absolute()) {
+        let listed = if windows {
+            allowlist::COPILOT_ENTRY
+                .iter()
+                .fold(d.clone(), |p, part| p.join(part))
+        } else {
+            d.join(name)
+        };
+        let Ok(entry) = std::fs::canonicalize(&listed) else {
+            continue;
+        };
+        if !allowlist::copilot_entry_in(&entry, places) {
+            continue;
+        }
+        // …/node_modules/@github/copilot/npm-loader.js
+        let (Some(own), Some(github)) = (entry.parent(), entry.parent().and_then(Path::parent))
+        else {
+            continue;
+        };
+        let spots = [
+            own.join("node_modules").join("@github").join(&package),
+            github.join(&package),
+        ];
+        for exe in spots.iter().map(|p| p.join(&file)).filter(|e| e.is_file()) {
+            let inside = std::fs::canonicalize(&exe).is_ok_and(|r| r.starts_with(github));
+            let looked = if inside {
+                check(name, &exe)
+            } else {
+                Err((
+                    LookKind::NotFound,
+                    "copilot's platform package links out of npm's folder".to_string(),
+                ))
+            };
+            match looked {
+                Ok(signer) => {
+                    return Look {
+                        name: name.to_owned(),
+                        kind: LookKind::Native,
+                        path: Some(exe),
+                        why: String::new(),
+                        signer,
+                    }
+                }
+                Err((kind, why)) if first.is_none() => {
+                    first = Some(Look {
+                        name: name.to_owned(),
+                        kind: if kind == LookKind::NotFound {
+                            LookKind::Unsigned
+                        } else {
+                            kind
+                        },
+                        why: format!("{}: {why}", exe.display()),
+                        path: Some(exe),
+                        signer: None,
+                    });
+                }
+                Err(_) => {}
+            }
+        }
+    }
+    first.unwrap_or(Look {
+        name: name.to_owned(),
+        kind: LookKind::NotFound,
+        path: None,
+        why: "not found".into(),
+        signer: None,
+    })
 }
 
 /// copilot as npm installs it: in a folder of `dirs`, its link (`copilot`, to the package's
@@ -726,6 +839,13 @@ pub fn loaded_as_written(path: &Path, text: &str) -> Result<SessionPolicy, InitR
     }
 }
 
+/// `path` (links resolved) is npm's entry, which node runs: not a native file.
+fn runs_by_node(path: &str) -> bool {
+    let real = std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
+    real.file_name()
+        .is_some_and(|f| f.eq_ignore_ascii_case(allowlist::COPILOT_ENTRY[3]))
+}
+
 /// The window's object line: the paths to be written, in order.
 fn object_words(text: &str) -> String {
     let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
@@ -735,11 +855,12 @@ fn object_words(text: &str) -> String {
         .filter_map(|p| p["path"].as_str())
         .collect::<Vec<_>>()
         .join("、");
-    // 3e53b REVIEW-addai 末段 2: the owner reads in the system window that copilot has no signer
-    if programs
-        .iter()
-        .any(|p| NODE_PROVIDERS.contains(&p["name"].as_str().unwrap_or_default()))
-    {
+    // 3e53b REVIEW-addai 末段 2: the owner reads in the system window that copilot has no signer;
+    // only when it is node's (its entry written), not its native file
+    if programs.iter().any(|p| {
+        NODE_PROVIDERS.contains(&p["name"].as_str().unwrap_or_default())
+            && p["path"].as_str().is_some_and(runs_by_node)
+    }) {
         words.push_str(&format!("({NODE_WORDS})"));
     }
     words
@@ -1424,5 +1545,96 @@ mod tests {
             "reason: native_copilot_not_found {l:?}"
         );
         assert_eq!(l.path.as_deref(), Some(d.join("copilot").as_path()));
+    }
+
+    /// f163c NARROW-copilot-install-ways (andywin) + this Mac: npm's copilot is GitHub's signed
+    /// native file in `@github/copilot-<os>-<arch>`, npm-loader.js only spawning it. That file is
+    /// found and written (its maker's signature checked), never node or the entry, with no
+    /// node-words; in the entry's own node_modules or beside it. Signed by another, it is
+    /// refused and node does not run it instead; a package linking out of npm's folder is
+    /// refused.
+    #[cfg(unix)]
+    #[test]
+    fn npm_s_copilot_runs_its_own_signed_native_file_not_node() {
+        hook();
+        let t = tempfile::tempdir().unwrap();
+        let r = std::fs::canonicalize(t.path()).unwrap();
+        let put = |p: &Path, body: &[u8]| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, body).unwrap();
+        };
+        let node = r.join("node").join("bin").join("node");
+        put(&node, b"\xcf\xfa\xed\xfe\0\0\0\0");
+        let lib = r.join("npm").join("lib");
+        let entry = allowlist::COPILOT_ENTRY
+            .iter()
+            .fold(lib.clone(), |p, part| p.join(part));
+        put(&entry, b"#!/usr/bin/env node\n");
+        let bin = r.join("npm").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::os::unix::fs::symlink(&entry, bin.join("copilot")).unwrap();
+        let places = allowlist::NodePlaces {
+            candidates: vec![node],
+            node: vec![r.join("node")],
+            npm: vec![lib.clone()],
+        };
+        let at = npm_platform();
+        let package = format!("copilot-{}-{}", at.0, at.1);
+        let own = entry.parent().unwrap();
+        let nested = own
+            .join("node_modules")
+            .join("@github")
+            .join(&package)
+            .join("copilot");
+        put(&nested, b"\xcf\xfa\xed\xfe\0\0\0\0");
+        let l = look_npm_native("copilot", &[bin.clone()], false, &places, at);
+        assert_eq!(
+            l.kind,
+            LookKind::Native,
+            "reason: npm_native_not_found {l:?}"
+        );
+        assert_eq!(l.path.as_deref(), Some(nested.as_path()));
+        let text = policy_text(std::slice::from_ref(&l), |_| false).expect("written");
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["programs"][0]["path"], nested.to_str().unwrap());
+        assert!(
+            !object_words(&text).contains(NODE_WORDS),
+            "reason: native_said_node"
+        );
+        // another system's package is not this one's
+        let other = look_npm_native("copilot", &[bin.clone()], false, &places, ("plan9", "mips"));
+        assert_eq!(other.kind, LookKind::NotFound, "{other:?}");
+        // beside the entry (npm hoisting it)
+        std::fs::remove_file(&nested).unwrap();
+        let beside = own.parent().unwrap().join(&package).join("copilot");
+        put(&beside, b"\xcf\xfa\xed\xfe\0\0\0\0");
+        let b = look_npm_native("copilot", &[bin.clone()], false, &places, at);
+        assert_eq!(b.kind, LookKind::Native, "{b:?}");
+        assert_eq!(b.path.as_deref(), Some(beside.as_path()));
+        // signed by another: refused, and node does not run it instead
+        put(&beside, b"\xcf\xfa\xed\xfe\0\0\0\0UNSIGNED");
+        let u = look_npm_native("copilot", &[bin.clone()], false, &places, at);
+        assert_eq!(
+            u.kind,
+            LookKind::Unsigned,
+            "reason: unsigned_npm_native_taken {u:?}"
+        );
+        let c = look_copilot("copilot", &[bin.clone()], false, &places);
+        assert_ne!(
+            c.kind,
+            LookKind::Node,
+            "reason: node_runs_refused_native {c:?}"
+        );
+        // the package a link out of npm's folder: refused
+        std::fs::remove_file(&beside).unwrap();
+        let away = r.join("away").join("copilot");
+        put(&away, b"\xcf\xfa\xed\xfe\0\0\0\0");
+        std::os::unix::fs::symlink(&away, &beside).unwrap();
+        let o = look_npm_native("copilot", &[bin], false, &places, at);
+        assert_ne!(
+            o.kind,
+            LookKind::Native,
+            "reason: npm_native_linked_out_taken {o:?}"
+        );
     }
 }
