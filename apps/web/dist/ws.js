@@ -36,6 +36,7 @@
     try { r = await fetch(path, init); } catch (e) { throw new ApiError(0, 'offline', String(e)); }
     let j = {};
     try { j = await r.json(); } catch (e) { j = {}; }
+    if (j && typeof j === 'object' && !Array.isArray(j) && typeof dryNote === 'function') dryNote(j); // 08de5 預覽試跑:回應帶 dry_run 就亮色帶
     if (!r.ok) { const er = new ApiError(r.status, j.code, j.message); er.reason = j.reason || ''; er.body = j; throw er; }
     j.__status = r.status;
     return j;
@@ -194,7 +195,7 @@
         if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
         renderSoft();
       }).catch(() => {});
-      if (S.version === undefined) soft(get('/api/v1/version', bopt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); }).catch(() => {});
+      if (S.version === undefined) soft(get('/api/v1/version', bopt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); if (typeof dryCheck === 'function' && inPreview()) dryCheck(); }).catch(() => {});
       Promise.allSettled([
         soft(get('/api/v1/thermal', bopt)), soft(get('/api/v1/metrics', bopt)), soft(get('/api/v1/contacts', bopt)), soft(get('/api/v1/host', bopt)),
         soft(get('/api/v1/slots', bopt)), soft(get('/api/v1/usage', bopt)), soft(get('/api/v1/hosts', bopt)),
@@ -959,7 +960,17 @@
   const pvNag = () => !!(S.pvNew && S.pvNewAt && Date.now() - S.pvNewAt >= (S.pvNagSecs || 1800) * 1000);
   // web-live(3e53b PRE-READ-web-live r1 第 4 條):開發版讀資料夾頁面檔時,頂端一條細提示
   const wlBar = () => (S.webLive !== true ? '' : `<div class="wlbar" role="status">開發即時頁 · 頁面檔從資料夾讀(改完 F5 就看到)· 這個版本不能發</div>`);
-  const pvBar = () => wlBar() + pvBar0();
+  // 預覽試跑(DESIGN-preview-dryrun-ebab8 r1;08de5 3895d9fb18a;fc7f9 NOTE-pvtry-takeover):色帶狀態只照 aibd 回的。
+  // 回應帶 dry_run:true ⇒ 亮;只有 dryrun_state 明說 false 才關(4 MB 以上的回應不帶這欄,不能拿「沒帶」當關);亮著時收到沒帶的回應 ⇒ 問一次 dryrun_state
+  const DRY_ACTS = ['clean_apply', 'clean_empty', 'perf_apply']; // 後端有計畫函式、能試跑的三個(IFACE-preview-dryrun §支援試跑)
+  function dryNote(j) {
+    if (j.dry_run === true) { const was = S.dryRun === true; S.dryRun = true; if (typeof j.band === 'string' && j.band.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(j.band)) S.dryBand = j.band; if (Number.isInteger(j.until)) S.dryUntil = j.until; if (!was && typeof renderSoft === 'function') setTimeout(renderSoft, 0); return; }
+    if (j.dry_run === false) { const was = S.dryRun === true; S.dryRun = false; S.dryBand = ''; S.dryUntil = null; if (was && typeof renderSoft === 'function') setTimeout(renderSoft, 0); return; }
+    if (S.dryRun === true && !S.dryAsk) { S.dryAsk = setTimeout(() => { S.dryAsk = null; dryCheck(); }, 3000); }
+  }
+  async function dryCheck() { if (hasAct('dryrun_state') !== true) return; try { await act('dryrun_state', {}); } catch (e) { /* 讀不到就照舊,不猜 */ } }
+  const dryBar = () => { if (S.dryRun !== true) return ''; const f = typeof fpSay === 'function' ? fpSay : (t) => t, hm = Number.isInteger(S.dryUntil) ? new Date(S.dryUntil * 1000).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''; return `<div class="drybar" role="status"><b>🧪 ${esc(f(S.dryBand || (typeof fpSay === 'function' ? fpSay : (t) => t)('試跑中:不會跳指紋、不會寫入')))}</b><span>只有清理、清空垃圾桶、優化能試跑;其他會寫東西的動作這段時間都不會做${hm ? ' · ' + esc(hm) + ' 自動關' : ''}</span></div>`; };
+  const pvBar = () => wlBar() + dryBar() + pvBar0();
   const pvBar0 = () => {
     if (!inPreview()) return '';
     const nag = pvNag(), bh = S.pvBehind > 0 ? `落後 ${S.pvBehind} 版 · ` : '';
@@ -2528,7 +2539,8 @@
     red_receipt: '收據是紅的，留著查', verdict_unreadable: '讀不到收據結果，當紅留著', seat_open: '席位還開著', recent: '剛用過', kept_by_owner: '你說要保留', changed: '掃描後有變動', other_volume: '在別的磁碟', unknown_state: '狀態不明', app_running: '擁有它的 App 還在跑',
   };
   const plgOn = (id) => !!(S.plg && S.plg.r && Array.isArray(S.plg.r.plugins) && S.plg.r.plugins.some((p) => p && p.name === id && p.on === true && (p.runs === 'ok' || p.runs === 'builtin')));
-  const OPT_ERR = { scan_running: '另一個掃描還在跑,等它跑完再開一次', too_many_red: '紅色刪除一次最多 5 項，請分批送', mixed_levels: '紅色刪除不能跟其他級混在一起送', plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對', trash_changed: '垃圾桶內容變了,請重新確認' };
+  const DRY_MSG = '試跑:沒有寫入,這一頁的清單照舊;會做什麼列在下方的驗證卡上';
+  const OPT_ERR = { dry_run_unsupported: '試跑中,這個動作不會做', already_lowered: '已經降過優先級', scan_running: '另一個掃描還在跑,等它跑完再開一次', too_many_red: '紅色刪除一次最多 5 項，請分批送', mixed_levels: '紅色刪除不能跟其他級混在一起送', plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對', trash_changed: '垃圾桶內容變了,請重新確認' };
   const optSize = (b) => { const n = Number(b) || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
   const optErr = (e) => { const rs = e && ((e.body && e.body.reason) || e.reason || e.code); return OPT_ERR[rs] || errText(e); };
   // ebab8 19:38 Andy:掃描太久沒回饋 ⇒ 掃描中每 500 ms 讀唯讀 act clean_scan_progress(6770f IFACE-diskclean-progress r1,aibd dc0a8b8328);
@@ -2612,6 +2624,7 @@
       const res = await fingerAct(type, body, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
       if (S.opt !== O) return;
       O.busy = false;
+      if (res && res.dry_run === true) { O.msg = DRY_MSG; render(); return; } // 試跑:畫面不動、不重讀主機
       if (O.kind === 'clean') {
         const mv = Array.isArray(res && res.moved) ? res.moved : [], mvIds = new Set(mv.map((m) => String(m.id || '')));
         const sk = Array.isArray(res && res.skipped) ? res.skipped : [];
@@ -2636,6 +2649,7 @@
       const res = await fingerAct('clean_empty', {}, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
       if (S.opt !== O) return;
       O.busy = false;
+      if (res && res.dry_run === true) { O.msg = DRY_MSG; render(); return; }
       const freed = Number(res && res.freed_bytes) || 0, n = Number(res && res.items) || 0;
       O.trash = { items: 0, bytes: 0, purge_days: 7 };
       O.msg = `已立刻清空垃圾桶 ${n} 項（釋放 ${optSize(freed)}）`;
@@ -7284,18 +7298,28 @@
     if (!o.code && first && first.ticket) { o.codeWait = true; o.codeDone = fpPairCode(first.ticket).catch(() => '').then((c) => { o.code = FP_CODE_RE.test(c) ? c : ''; o.codeWait = false; if (FPC.cur === o) fpcPaint(); }); }
     fpcPaint(); return o;
   }
-  function fpcDone(o, ok, why) {
+  function fpcDone(o, ok, why, would) {
     if (!o || FPC.cur !== o) return;
-    o.st = ok ? 'ok' : 'no'; o.why = why || ''; fpcPaint();
-    clearTimeout(FPC.hide); FPC.hide = setTimeout(() => { if (FPC.cur === o) { FPC.cur = null; fpcPaint(); } }, ok ? 4000 : 12000);
+    o.st = ok ? 'ok' : 'no'; o.why = why || ''; o.would = would || null; fpcPaint();
+    clearTimeout(FPC.hide); if (!(ok && o.would)) FPC.hide = setTimeout(() => { if (FPC.cur === o) { FPC.cur = null; fpcPaint(); } }, ok ? 4000 : 12000); // 試跑結果卡留著,按「好」才收
+  }
+  // 試跑結果:would 照 aibd 計畫函式回的分段列;每段最多 10 列;名稱 / 理由全過 esc,理由碼只收 [a-z_] 並翻白話
+  const DRY_SEC = [['move', '會搬進垃圾桶'], ['purge', '會順手清掉(滿 7 天的舊項目)'], ['delete', '會永久清掉'], ['lower', '會降優先級'], ['skip', '會略過']];
+  const DRY_WHY = { already_lowered: '已經降過', not_running: '已經沒在跑', not_ours: '不是 AIB 的行程', in_use: '正在使用', pinned: '釘住的版本', current: '現在用的版本', changed: '掃描後改過', link: '是捷徑' };
+  function dryWouldHtml(w) {
+    if (!w || typeof w !== 'object') return '';
+    const parts = DRY_SEC.map(([k, lbl]) => { const a = Array.isArray(w[k]) ? w[k].filter((x) => x && typeof x === 'object') : []; if (!a.length) return '';
+      const li = a.slice(0, 10).map((x) => { const nm = String(x.path || x.item || (x.seat ? '@' + x.seat : '') || x.id || ''), rc = x.reason || x.why, ex = typeof rc === 'string' && /^[a-z_]{1,40}$/.test(rc) ? '(' + (DRY_WHY[rc] || rc) + ')' : Number.isFinite(x.bytes) ? '(' + optSize(x.bytes) + ')' : ''; return `<li>${esc(nm + ex)}</li>`; }).join('');
+      return `<div class="fpdry"><b>${lbl} ${a.length} 項</b><ul>${li}${a.length > 10 ? `<li>還有 ${a.length - 10} 項沒列出</li>` : ''}</ul></div>`; }).join('');
+    return parts || '<div class="fpdry"><b>這一次不會動到任何東西</b></div>';
   }
   function fpcHtml(o) {
     const left = Math.max(0, Math.ceil((o.until - Date.now()) / 1000));
-    const head = o.st === 'ok' ? '✓ 已驗證:' : o.st === 'no' ? '沒有執行:' : '等你驗證:';
-    const icon = o.st === 'ok' ? '✓' : o.st === 'no' ? '✕' : '👆';
+    const head = o.st === 'ok' ? (o.would ? '🧪 試跑:' : '✓ 已驗證:') : o.st === 'no' ? '沒有執行:' : '等你驗證:';
+    const icon = o.st === 'ok' ? (o.would ? '🧪' : '✓') : o.st === 'no' ? '✕' : '👆';
     const off = o.st ? 0 : FP_C * (1 - left / o.total);
     const rows = o.lines.filter((x) => x[1]).map(([k, v, up]) => `<span class="k">${esc(k)}</span><span${up ? ' class="up"' : ''}>${esc(v)}</span>`).join('');
-    const foot = o.st === 'ok' ? `<div class="fph">已執行。${o.why ? esc(o.why) : ''}</div>`
+    const foot = o.st === 'ok' ? (o.would ? `<div class="fph"><b>試跑:沒有寫入。</b>真的做會是下面這份清單(同一份計畫)。${o.why ? esc(o.why) : ''}</div>${dryWouldHtml(o.would)}<div class="fpa"><button type="button" class="k" data-fpcok="1">好</button></div>` : `<div class="fph">已執行。${o.why ? esc(o.why) : ''}</div>`)
       : o.st === 'no' ? `<div class="fph">${esc(o.why || '取消或逾時')} = 不執行,什麼都沒改。要做再按一次。</div><div class="fpa"><button type="button" class="k" data-fpcok="1">好</button></div>`
       : `<div class="fph">${(typeof fpWin === 'function' && fpWin()) ? '請在這台電腦跳出的 <b>Windows Hello</b> 視窗確認(輸入 PIN 就可以)。' : '請在這台電腦跳出的<b>系統視窗</b>按指紋;沒有指紋就輸入電腦登入密碼。'}視窗可能在其他視窗後面。</div><div class="fpcode">對照碼 <b data-fpcode>${o.code ? esc(o.code) : o.codeWait ? '…' : '算不出來'}</b></div><div class="fph dim">${o.code || o.codeWait ? '系統視窗上的<b>對照碼</b>跟這張卡一樣才按;動作、對象以系統視窗為準。對照碼不一樣就按取消。' : '這台算不出對照碼:動作、對象以系統視窗為準,看不懂就按取消。'}</div><div class="fpa"><button type="button" class="k" data-fpcx="1">取消這次</button></div>`;
     return `<div class="fpc ${o.st} ${!o.st && left <= 30 ? 'late' : ''} ${!o.st && left <= 10 ? 'urg' : ''}" role="status" aria-live="polite"><div class="fpl"><svg viewBox="0 0 56 56" class="ring" aria-hidden="true"><circle cx="28" cy="28" r="25" class="bg"/><circle cx="28" cy="28" r="25" class="fg" data-sty="stroke-dashoffset:${off.toFixed(1)}"/></svg><span class="fpi">${icon}</span>${o.st ? '' : `<span class="sec">還有 ${left} 秒</span>`}</div><div class="fpm"><b>${head}${esc(o.what)}</b>${rows ? `<div class="fpt">${rows}</div>` : ''}${foot}</div></div>`;
@@ -7322,7 +7346,7 @@
     const sec = box.querySelector('.sec'), fg = box.querySelector('.ring .fg');
     if (box.dataset.k === k && sec && fg) { sec.textContent = '還有 ' + left + ' 秒'; fg.style.strokeDashoffset = (FP_C * (1 - left / o.total)).toFixed(1); return; }
     box.dataset.k = k; box.innerHTML = fpcHtml(o);
-    const wEl = box.querySelector('.fpm > b'); if (wEl) wEl.textContent = (o.st === 'ok' ? '✓ 已驗證:' : o.st === 'no' ? '沒有執行:' : '等你驗證:') + String(o.what || '');
+    const wEl = box.querySelector('.fpm > b'); if (wEl) wEl.textContent = (o.st === 'ok' ? (o.would ? '🧪 試跑:' : '✓ 已驗證:') : o.st === 'no' ? '沒有執行:' : '等你驗證:') + String(o.what || '');
   }
   // AP26 W-7(c2f0b PAGE-WORDS-ap26-c2f0b-1125 r0 §2;ebab8 16:14,Andy:Windows 與沒有生物辨識的方案先上):aibd 回的碼 → 頁面那一句。
   // 頁面只照碼選字,不顯示請求或回應裡帶的任何字(唯一例外:解鎖時間只收 HH:MM:SS 形狀)。碼不存在就不會出現。
@@ -7450,15 +7474,21 @@
   }
   const FP_NO = { finger_cancel: '你按了取消這次', finger_denied: '系統視窗按了拒絕', finger_expired: '時間到了', finger_timeout: '時間到了', owner_check_unavailable: '這台現在叫不出驗證視窗' };
   async function fingerAct(type, body, wait, extra, extra2) {
+    if (S.dryRun === true && !DRY_ACTS.includes(type)) throw Object.assign(new Error('dry_run_unsupported'), { code: 'not_implemented', reason: 'dry_run_unsupported', body: { reason: 'dry_run_unsupported', dry_run: true } }); // 試跑中這個動作不送(aibd 也會回 501)
     let r = await act(type, body);
     if (!(r && r.__status === 202 && r.ticket)) return r;
     const first = r, more = extra ? extra(first) : {};
+    // 試跑:202 帶 dry_run ⇒ 不跳窗、不輪詢,直接帶單號重送一次拿 would(這張單號永遠不能執行)
+    if (first.dry_run === true) {
+      const card = fpcOpen(type, body, first, Date.now() + 12000), out = await act(type, Object.assign({}, body, more, { ticket: String(first.ticket) }));
+      fpcDone(card, true, out && out.dry_run === true ? '' : '試跑:沒有寫入', out && out.dry_run === true ? (out.would && typeof out.would === 'object' ? out.would : {}) : {}); return out;
+    }
     // 519d0 19:2x:等到 aibd 單號實際到期(expires_at);沒給到期就等 10 分(原本寫死 2 分,轉信慢的窗會先過期)
     const exp = Date.parse(String(r.expires_at || '')), ticket = String(r.ticket), until = Number.isFinite(exp) && exp > Date.now() ? Math.min(exp, Date.now() + 900000) : Date.now() + 600000; // 最多等 15 分(5d33a N2)
     // 7b81e IFACE-owner-touch r0(1a93b 11-20):每 1 秒問一次、到單號到期為止;每一輪把剩幾秒交給畫面倒數;unavailable 直接停
     const left = () => Math.max(0, Math.ceil((until - Date.now()) / 1000));
     const card = fpcOpen(type, body, first, until);
-    try { const out = await fingerWait(); fpcDone(card, true); return out; }
+    try { const out = await fingerWait(); const dr = !!(out && out.dry_run === true); fpcDone(card, true, '', dr ? (out.would && typeof out.would === 'object' ? out.would : {}) : null); return out; } // 指紋等到一半切成試跑:照試跑結果寫,不寫已執行
     catch (e) { if (e && e.body && e.body.done === true) { const half = Object.assign({}, e.body, { __status: e.status, __partial: true }); fpcDone(card, true, typeof extra2 === 'function' ? extra2(half) : ''); return half; } // ebab8 10:27(Andy 截圖):409 但 done:true = 已經做了、只是後半沒開始 ⇒ 不准寫「什麼都沒改」
       const rs = e && (e.reason || e.code || (e.body && e.body.reason)); fpcDone(card, false, (e && e.pageMsg) || FP_NO[rs] || (rs === 'owner_check_not_approved' ? '沒按到' : '沒有完成')); throw e; }
     async function fingerWait() {
@@ -9514,6 +9544,7 @@
   }
   function errText(e) { return (typeof fpSay === 'function' ? fpSay : (t) => t)(errText0(e)); }
   function errText0(e) {
+    if (e && (e.reason === 'dry_run_unsupported' || (e.body && e.body.reason === 'dry_run_unsupported'))) return '試跑中,這個動作不會做(預覽試跑只讓清理、清空垃圾桶、優化走一遍,不寫入)';
     if (!e) return '出錯了';
     if (gateWhy(e)) return gateWhy(e);
     if (e.pageMsg) return e.pageMsg;

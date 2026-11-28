@@ -2126,3 +2126,6 @@ label.rvr{cursor:pointer}
 .gppick{display:flex;gap:4px}.gps{font-size:26px;line-height:1;min-width:44px;min-height:44px;border:0;background:transparent;color:var(--line2);cursor:pointer}.gps.on{color:var(--gold)}.gps:focus-visible{outline:2px solid var(--gold);border-radius:8px}
 .gpfoot{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.gpcount,.gponly{font-size:12px;color:var(--dim)}
 .gpempty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:22px 16px;border:1px dashed var(--line2);border-radius:14px;background:var(--panel)}.gpempty .gpei{font-size:34px}.gpempty b{font-size:15px}.gpempty p{margin:0;font-size:13px;color:var(--dim);max-width:36em;line-height:1.55}.gpempty.sm{padding:14px}
+/* 08de5 預覽試跑:色帶 + 試跑結果卡 */
+.drybar{position:sticky;top:0;z-index:51;display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:4px 12px;padding:8px 14px;background:#6d28d9;color:#fff;text-align:center}.drybar b{font-size:15px;letter-spacing:.02em}.drybar span{font-size:12.5px;opacity:.92}
+.fpdry{margin-top:6px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,#7c3aed 14%,var(--panel));font-size:12.5px;line-height:1.5}.fpdry b{display:block}.fpdry ul{margin:4px 0 0 18px;padding:0}.fpdry li{word-break:break-all}

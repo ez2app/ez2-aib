@@ -90,6 +90,8 @@ for (const t of acts) {
   // 08de5 705ec730ab(seat_acct_order)合進來前:頁面只在 version.acts 有它(soCan)才畫已開席的帳號順序、才送。合進來後拿掉這行
   if (t === 'seat_acct_order' && !rust.includes('"' + t + '"')) { ok(ws.includes("const soCan = () => arHas('seat_acct_order') && arHas('acct_list');") && ws.includes("if (!s || isArch(s) || !SO_FAM.includes(k) || !soCan()) return '';"), 'reason: branch_only_act_not_gated ' + t); continue; }
   // 6770f B4 頭(site_first_register)合進來前:頁面只在 version.acts 有它、且指引給了站碼才畫鈕。合進來後拿掉這行
+  // 08de5 預覽試跑 3895d9fb18a 還沒進這條線:dryrun_state 只在有 act 時問,讀不到照舊
+  if (t === 'dryrun_state' && !rust.includes('"' + t + '"')) { ok(ws.includes("async function dryCheck() { if (hasAct('dryrun_state') !== true) return;"), 'reason: branch_only_act_not_gated ' + t); continue; }
   // c2f0b picks1–4(66a83e7a77)還沒進這條線:GITHUB 分頁標籤只在有 pick_list 時出;評分 / 分類鈕各看自己的 act
   if (t === 'pick_list' && !rust.includes('"' + t + '"')) { ok(ws.includes("${FUNC_TABS.filter((k) => k !== 'gp' || hasAct('pick_list') === true).map(") && ws.includes("if (hasAct('pick_list') !== true) return '<div class=\"apin\">GITHUB 推薦:這一版 AIB 還沒有(要新版 AIB)</div>';"), 'reason: branch_only_act_not_gated ' + t); continue; }
   if ((t === 'item_rate' || t === 'item_tag') && !rust.includes('"' + t + '"')) { ok(ws.includes("hasAct('" + t + "') === true ? `<button type=\"button\" class=\"k\" data-" + (t === 'item_rate' ? 'gprate' : 'gptagb')), 'reason: branch_only_act_not_gated ' + t); continue; }
@@ -3320,6 +3322,55 @@ lateChecks.push((async () => {
     ok(ws.includes("<span class=\"${R.bad ? 'bad' : 'trs on'} rlmsg\" role=\"status\">") && /\.rlmsg\{display:block/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: relog_msg_own_line');
     ok(ws.includes("${PV.some((p) => p.nl) ? '先登入下面任一家 AI,就能開始加夥伴。' : '還沒有能開的 AI:照下面任一家的「怎麼辦」弄好,就能開始加夥伴。'}") && ws.includes("claude: '裝好 Claude 並登入'") && !ws.includes('找到 Claude 並已登入') && !ws.includes('沒登入或已過期'), 'reason: clean_install_next_step_words');
   }
+  lateChecks.push((async () => { // 08de5 預覽試跑 3895d9fb18a(fc7f9 NOTE-pvtry-takeover §二):色帶只照 aibd、試跑直送拿 would、不支援的不送、結果卡寫沒有寫入
+    // 色帶
+    const a = ws.indexOf('  // 預覽試跑(DESIGN-preview-dryrun'), b = ws.indexOf('  const pvBar = () => wlBar() + dryBar() + pvBar0();', a);
+    ok(a > 0 && b > a, 'reason: dry_block_found');
+    const tm = [], dsent = []; const dx = { S: {}, acts: ['dryrun_state'], esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;'), fpSay: (t) => t, renderSoft: () => 0, setTimeout: (f, ms) => { tm.push(ms); return 1; }, act: async (ty, bd) => { dsent.push(ty); return { dry_run: false }; } };
+    dx.hasAct = (x) => dx.acts.includes(x);
+    vm.createContext(dx); vm.runInContext(ws.slice(a, b) + '\nthis.X = { dryNote, dryCheck, dryBar, DRY_ACTS };', dx);
+    const D = dx.X;
+    ok(D.dryBar() === '', 'reason: dry_bar_off_by_default');
+    D.dryNote({ dry_run: true, band: '試跑中:不會跳指紋、不會寫入', until: 1795870000 }); let h = D.dryBar();
+    ok(dx.S.dryRun === true && h.includes('role="status"') && h.includes('🧪 試跑中:不會跳指紋、不會寫入') && h.includes('只有清理、清空垃圾桶、優化能試跑') && /\d{2}:\d{2} 自動關/.test(h), 'reason: dry_bar_on ' + h);
+    tm.length = 0; D.dryNote({ any: 1 }); D.dryNote({ other: 2 }); ok(dx.S.dryRun === true && tm.filter((x) => x === 3000).length === 1, 'reason: dry_missing_field_asks_not_off ' + JSON.stringify(tm));
+    D.dryNote({ dry_run: true, band: 'a‮b' }); ok(!D.dryBar().includes('a‮b'), 'reason: dry_band_bad_chars_dropped');
+    D.dryNote({ dry_run: false }); ok(dx.S.dryRun === false && D.dryBar() === '', 'reason: dry_off_only_when_said');
+    await D.dryCheck(); dx.acts = []; await D.dryCheck(); ok(JSON.stringify(dsent) === '["dryrun_state"]', 'reason: dry_check_needs_act ' + JSON.stringify(dsent));
+    ok(JSON.stringify(D.DRY_ACTS) === '["clean_apply","clean_empty","perf_apply"]', 'reason: dry_acts_three');
+    ok(ws.includes("if (j && typeof j === 'object' && !Array.isArray(j) && typeof dryNote === 'function') dryNote(j);") && ws.indexOf('dryNote(j);') < ws.indexOf("if (!r.ok) { const er = new ApiError(") && ws.includes("if (typeof dryCheck === 'function' && inPreview()) dryCheck();"), 'reason: dry_wired_to_every_answer');
+    // fingerAct 試跑
+    const blk = 'const FP_MODE' + (ws.split('  const FP_MODE')[1] || '').split('  const REPO_WHY = {')[0];
+    const calls = [], gets = [], tms = []; let script = [];
+    const nodes = {}, mk = () => ({ id: '', className: '', innerHTML: '', parentNode: null, dataset: {}, querySelector: () => null, remove() { delete nodes[this.id]; }, addEventListener() {} });
+    const body = { appendChild(x) { x.parentNode = body; nodes[x.id] = x; } };
+    const fx = vm.createContext({ document: { body, getElementById: (id) => nodes[id] || null, querySelector: () => null, createElement: () => mk() }, Date, Math, Number, String, Array, JSON, Object, Error, Promise, crypto: globalThis.crypto, TextEncoder, Uint8Array,
+      setTimeout: (f, ms) => { tms.push(ms); return ms >= 1000 && ms < 3000 ? Promise.resolve().then(f) : 0; }, clearTimeout: () => {}, esc: (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])),
+      S: {}, seatById: () => null, seatShort: (x) => String(x), personas: () => [], REPO_WHY: {}, soft: (p) => p, get: async (p) => { gets.push(p); return { state: 'approved' }; }, optSize: (n) => (n / 1024).toFixed(1) + ' KB',
+      act: async (ty, bd) => { calls.push([ty, JSON.parse(JSON.stringify(bd))]); return script.shift(); } });
+    vm.runInContext(blk + '\nthis.FPC = FPC; this.fpcHtml = fpcHtml; this.fingerAct = fingerAct; this.fpcDone = fpcDone;', fx);
+    fx.DRY_ACTS = D.DRY_ACTS;
+    const W = { move: [{ id: 'a', path: '/x/<b>', bytes: 2048 }], purge: [{ item: 'old-1', bytes: 1024 }], skip: [{ id: 'c', reason: 'already_lowered' }, { id: 'd', reason: 'Bad<x>' }] };
+    script = [{ __status: 202, ticket: 'dt_1', dry_run: true, band: 'b' }, { done: false, dry_run: true, words: '試跑:沒有寫入', would: W }];
+    const out = await fx.fingerAct('clean_apply', { ids: ['a'] }); h = fx.fpcHtml(fx.FPC.cur);
+    ok(out && out.dry_run === true && calls.length === 2 && calls[1][1].ticket === 'dt_1' && !gets.length, 'reason: dry_finger_resends_no_poll ' + JSON.stringify(calls) + gets.length);
+    ok(h.includes('🧪 試跑:') && h.includes('試跑:沒有寫入。') && !h.includes('已執行') && h.includes('會搬進垃圾桶 1 項') && h.includes('/x/&lt;b&gt;(2.0 KB)') && h.includes('會順手清掉(滿 7 天的舊項目) 1 項') && h.includes('c(已經降過)') && h.includes('<li>d</li>') && !h.includes('Bad') && h.includes('data-fpcok="1"'), 'reason: dry_card_would ' + h.slice(0, 600));
+    ok(!tms.includes(4000), 'reason: dry_card_stays_until_ok ' + JSON.stringify(tms));
+    calls.length = 0; script = [{ __status: 202, ticket: 'dt_2', dry_run: true }, { done: false, dry_run: true, would: { move: Array.from({ length: 11 }, (_, i) => ({ id: 'i' + i, path: '/p' + i })) } }]; await fx.fingerAct('clean_apply', { ids: ['x'] });
+    ok(fx.fpcHtml(fx.FPC.cur).includes('還有 1 項沒列出') && !fx.fpcHtml(fx.FPC.cur).includes('/p10'), 'reason: dry_card_ten_then_more');
+    script = [{ __status: 202, ticket: 'dt_3', dry_run: true }, { done: false, dry_run: true, would: {} }]; await fx.fingerAct('clean_empty', {});
+    ok(fx.fpcHtml(fx.FPC.cur).includes('這一次不會動到任何東西'), 'reason: dry_card_empty_words');
+    // 試跑中:不支援的不送;支援的照送
+    calls.length = 0; fx.S.dryRun = true; let er = null; try { await fx.fingerAct('seat_trust', { seat_id: 's' }); } catch (e) { er = e; }
+    ok(er && er.reason === 'dry_run_unsupported' && calls.length === 0, 'reason: dry_unsupported_not_sent');
+    script = [{ __status: 202, ticket: 'dt_4', dry_run: true }, { done: false, dry_run: true, would: {} }]; await fx.fingerAct('perf_apply', { items: [] }); ok(calls.length === 2, 'reason: dry_supported_still_sent');
+    // 指紋等到一半切成試跑:寫試跑,不寫已執行
+    fx.S.dryRun = false; calls.length = 0; script = [{ __status: 202, ticket: 'ot_9', expires_at: new Date(Date.now() + 60000).toISOString() }, { done: false, dry_run: true, would: { lower: [{ id: 'p1', seat: 'ab12c' }] } }];
+    await fx.fingerAct('perf_apply', { items: [] }); h = fx.fpcHtml(fx.FPC.cur); ok(h.includes('🧪 試跑:') && h.includes('@ab12c') && !h.includes('已執行'), 'reason: dry_mid_wait_says_dry ' + h.slice(0, 300));
+    // 清理 / 清空 / 優化:試跑回來畫面不動;501 白話
+    ok((ws.match(/if \(res && res\.dry_run === true\) \{ O\.msg = DRY_MSG; render\(\); return; \}/g) || []).length === 2 && ws.includes("  const DRY_MSG = '試跑:沒有寫入,這一頁的清單照舊;會做什麼列在下方的驗證卡上';"), 'reason: dry_opt_screen_unchanged');
+    ok(ws.includes("OPT_ERR = { dry_run_unsupported: '試跑中,這個動作不會做', already_lowered: '已經降過優先級',") && ws.includes("if (e && (e.reason === 'dry_run_unsupported' || (e.body && e.body.reason === 'dry_run_unsupported'))) return '試跑中,這個動作不會做"), 'reason: dry_501_words');
+  })());
   lateChecks.push((async () => { // ebab8 23:01 GITHUB 分頁(IFACE-github-picks-page-fc7f9 r0;卡片形狀照 c2f0b picks4 card_of)
     const a = ws.indexOf('  // ebab8 23:01(DECISION-github-picks r1'), b = ws.indexOf('  // ebab8 11:52(c):沒有開關鈕的卡寫狀態', a);
     ok(a > 0 && b > a && !/fetch\(|XMLHttpRequest|https:\/\/aib|WebSocket/.test(ws.slice(a, b)), 'reason: gp_page_talks_to_aibd_only');
@@ -3411,7 +3462,7 @@ lateChecks.push((async () => {
     rx.next = D([]); await X.spAdd(); ok(sent.length === 1 && sent[0][0] === 'session_policy_add' && JSON.stringify(sent[0][1]) === '{}' && X.rdCardHtml() === '', 'reason: rd_card_gone_after_add');
     rx.S.sp = { d: D(['grok']) }; rx.next = D(['grok']); rx.fail = Object.assign(new Error('x'), { code: 'refused', reason: 'policy_changed' }); await X.spAdd();
     ok(X.rdCardHtml().includes('開席設定檔剛被改過,沒有動任何東西') && /data-rdadd="1"/.test(X.rdCardHtml()), 'reason: rd_card_error_stays');
-    ok(ws.includes("S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); }") && ws.includes("${evBlkCtrl('dq', true)}</div>${rd}${open ? prog + body : ''}</div>`;") && ws.includes("    if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; }"), 'reason: rd_card_wired');
+    ok(ws.includes("S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); if (typeof dryCheck") && ws.includes("${evBlkCtrl('dq', true)}</div>${rd}${open ? prog + body : ''}</div>`;") && ws.includes("    if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; }"), 'reason: rd_card_wired');
   })());
   { // 08de5 IFACE-spadd-progress r1:補登兩趟五家平行驗,事件 session_policy.checking {name, now};頁面逐家寫正在驗 / 已驗,act 回來收掉;只是進度
     const FX = ['{"type":"session_policy.checking","aggregate_type":"session_policy","payload":{"name":"grok","now":"checking"}}', '{"type":"session_policy.checking","aggregate_type":"session_policy","payload":{"name":"grok","now":"checked"}}', '{"type":"session_policy.checking","aggregate_type":"session_policy","payload":{"name":"copilot","now":"checking"}}'].map((l) => JSON.parse(l)); /* IFACE 共用夾具三行 */

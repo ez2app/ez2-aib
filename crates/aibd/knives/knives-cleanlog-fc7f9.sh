@@ -568,7 +568,7 @@ k '${evBlkCtrl('\''dq'\'', true)}</div>${rd}${open ? prog + body : '\'''\''}</di
 # RD6 補登鈕沒接(ebab8 22:39 換版補登卡)
 k '    if (x.closest('\''[data-rdadd]'\'')) { if (typeof spAdd === '\''function'\'') spAdd(); return; }' '    if (x.closest('\''[data-rdadd-x]'\'')) { if (typeof spAdd === '\''function'\'') spAdd(); return; }'
 # RD7 開頁不叫(ebab8 22:39 換版補登卡)
-k 'S.version = v; renderSoft(); if (typeof rdInit === '\''function'\'') rdInit(); }' 'S.version = v; renderSoft(); }'
+k 'S.version = v; renderSoft(); if (typeof rdInit === '\''function'\'') rdInit(); if (typeof dryCheck' 'S.version = v; renderSoft(); if (typeof dryCheck'
 # RD8 錯誤不顯示(ebab8 22:39 換版補登卡)
 k 'bad = SP.amsg && SP.amsg.bad ? `<div class="aerr" role="alert">${esc(SP.amsg.text)}</div>` : '\'''\'';' 'bad = '\'''\'';'
 # RD9 預覽以外也畫(ebab8 22:39 換版補登卡)
@@ -641,6 +641,42 @@ k 'const key = body.kind + '\''/'\'' + body.id, c = r.item === key ? gpFind(key)
 k 'c.my_tags = r.my_tags.filter((t) => typeof t === '\''string'\''); return true; }' 'return false; }'
 # GP27 評分結果不套(c2f0b picks5 回傳形狀)
 k 'c.my_rating = r.my_rating && typeof r.my_rating === '\''object'\'' ? r.my_rating : null; return true; }' 'return false; }'
+# DRP1 回應不讀 dry_run(08de5 預覽試跑頁面)
+k 'if (j && typeof j === '\''object'\'' && !Array.isArray(j) && typeof dryNote === '\''function'\'') dryNote(j);' 'if (false) dryNote(j);'
+# DRP2 沒帶欄位就關色帶(08de5 預覽試跑頁面)
+k '    if (S.dryRun === true && !S.dryAsk) { S.dryAsk = setTimeout(() => { S.dryAsk = null; dryCheck(); }, 3000); }' '    if (S.dryRun === true) { S.dryRun = false; }'
+# DRP3 明說 false 不關(08de5 預覽試跑頁面)
+k '    if (j.dry_run === false) { const was = S.dryRun === true; S.dryRun = false;' '    if (j.dry_run === false) { const was = S.dryRun === true;'
+# DRP4 band 不濾隱形字(08de5 預覽試跑頁面)
+k 'typeof j.band === '\''string'\'' && j.band.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(j.band)' 'typeof j.band === '\''string'\'''
+# DRP5 沒 act 也問(08de5 預覽試跑頁面)
+k 'async function dryCheck() { if (hasAct('\''dryrun_state'\'') !== true) return;' 'async function dryCheck() {'
+# DRP6 開頁不問(08de5 預覽試跑頁面)
+k 'if (typeof dryCheck === '\''function'\'' && inPreview()) dryCheck(); }' '}'
+# DRP7 試跑也輪詢(08de5 預覽試跑頁面)
+k '    if (first.dry_run === true) {' '    if (false) {'
+# DRP8 試跑結果卡不帶 would(08de5 預覽試跑頁面)
+k 'fpcDone(card, true, out && out.dry_run === true ? '\'''\'' : '\''試跑:沒有寫入'\'', out && out.dry_run === true ? (out.would && typeof out.would === '\''object'\'' ? out.would : {}) : {}); return out;' 'fpcDone(card, true, '\'''\''); return out;'
+# DRP9 不支援的也送(08de5 預覽試跑頁面)
+k '    if (S.dryRun === true && !DRY_ACTS.includes(type)) throw' '    if (false && S.dryRun === true && !DRY_ACTS.includes(type)) throw'
+# DRP10 等到一半切試跑寫已執行(08de5 預覽試跑頁面)
+k 'fpcDone(card, true, '\'''\'', dr ? (out.would && typeof out.would === '\''object'\'' ? out.would : {}) : null); return out; }' 'fpcDone(card, true, '\'''\'', null); return out; }'
+# DRP11 試跑卡 4 秒就收(08de5 預覽試跑頁面)
+k 'if (!(ok && o.would)) FPC.hide = setTimeout(' 'FPC.hide = setTimeout('
+# DRP12 would 路徑不跳脫(08de5 預覽試跑頁面)
+k 'return `<li>${esc(nm + ex)}</li>`; }).join('\'''\'');' 'return `<li>${nm + ex}</li>`; }).join('\'''\'');'
+# DRP13 理由碼原樣顯示(08de5 預覽試跑頁面)
+k 'ex = typeof rc === '\''string'\'' && /^[a-z_]{1,40}$/.test(rc) ? '\''('\'' + (DRY_WHY[rc] || rc) + '\'')'\''' 'ex = typeof rc === '\''string'\'' ? '\''('\'' + (DRY_WHY[rc] || rc) + '\'')'\'''
+# DRP14 不截 10 項(08de5 預覽試跑頁面)
+k 'a.slice(0, 10).map((x) =>' 'a.map((x) =>'
+# DRP15 空清單沒白話(08de5 預覽試跑頁面)
+k '    return parts || '\''<div class="fpdry"><b>這一次不會動到任何東西</b></div>'\'';' '    return parts;'
+# DRP16 試跑卡寫已執行(08de5 預覽試跑頁面)
+k '(o.would ? `<div class="fph"><b>試跑:沒有寫入。</b>' '(false ? `<div class="fph"><b>試跑:沒有寫入。</b>'
+# DRP17 清理試跑改畫面(08de5 預覽試跑頁面)
+k '      if (res && res.dry_run === true) { O.msg = DRY_MSG; render(); return; } // 試跑:畫面不動、不重讀主機' '      // knife DRP17'
+# DRP18 501 沒白話(08de5 預覽試跑頁面)
+k '  const OPT_ERR = { dry_run_unsupported: '\''試跑中,這個動作不會做'\'', already_lowered: '\''已經降過優先級'\'',' '  const OPT_ERR = {'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
