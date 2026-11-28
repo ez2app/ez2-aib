@@ -2538,7 +2538,19 @@ ok(ws.includes("msg: thErr(c) || (c === 'internal' && m && m !== c ? m : errText
   // c2f0b r2 第 3 點:窗字「允許 AIB 在這台開:Claude(完整路徑)」,兩家用、分隔
   ok(ws.includes("session_policy_init: () => ['允許 AIB 在這台開', [['程式', typeof spFound === 'function' && typeof S !== 'undefined' ? spFound(S.sp && S.sp.d).filter((f) => spUsable(f)).map((f) => spName(f.name) + '(' + f.path + ')').join('、') : '', true]"), 'reason: w10_fp_card_same_order_as_window');
   ok(ws.includes("${S.sp && S.sp.d && spNeed(S.sp.d) ? spCard(S.sp) : `<div class=\"apn anext\" role=\"status\">${PV.some((p) => p.nl) ? '先登入下面任一家 AI,就能開始加夥伴。' : '還沒有能開的 AI:照下面任一家的「怎麼辦」弄好,就能開始加夥伴。'}</div>") && !ws.includes('開不了任何 AI,所以不能加席'), 'reason: w10_card_replaces_cannot_open_line');
-  ok(ws.includes('const r = await fingerAct(SP_INIT, {});') && ws.includes("const r = await soft(get('/api/v1/session-policy')).catch(() => null);"), 'reason: w10_page_sends_no_names_and_reads_get');
+  ok(ws.includes('const r = await fingerAct(SP_INIT, {});') && ws.includes("const r = await get('/api/v1/session-policy').catch((e) => { SP.err = e && e.status === 404 ? '' : errText(e); return null; });"), 'reason: w10_page_sends_no_names_and_reads_get');
+  { // 08de5 20:07:session-policy 要幾秒(三家 codesign);讀的時候說在看、讀不到說原因,404(舊 aibd)才整塊不出
+    const a = ws.indexOf('  async function spLoad() {'), b = ws.indexOf('\n  }\n', a) + 4, c = ws.indexOf('  function spAddHtml() {'), d = ws.indexOf('\n  }\n', c) + 4;
+    const lx = { S: {}, renders: [], ocLoad: () => 0, errText: (e) => 'E:' + e.code, esc: (x) => String(x).replace(/</g, '&lt;'), spWould: () => [], hasAct: () => true, SP_ADD: 'session_policy_add' };
+    lx.render = () => lx.renders.push(lx.H()); lx.next = null; lx.get = async () => { const x = lx.next; if (x instanceof Error) throw x; return x; };
+    vm.createContext(lx); vm.runInContext(ws.slice(a, b) + ws.slice(c, d) + '\nthis.L = spLoad; this.H = spAddHtml;', lx);
+    lateChecks.push((async () => {
+      const e403 = Object.assign(new Error('x'), { status: 403, code: 'nope<b>' }); lx.next = e403; await lx.L();
+      const busyH = lx.renders[0], errH = lx.H();
+      ok(busyH.includes('正在看這台裝了哪些 AI 程式') && errH.includes('讀不到這台的開席設定:E:nope&lt;b>') && errH.includes('data-spre="1"') && !errH.includes('<b>'), 'reason: sp_load_busy_and_err ' + errH);
+      lx.next = Object.assign(new Error('nf'), { status: 404, code: 'not_found' }); await lx.L(); ok(lx.H() === '', 'reason: sp_load_404_silent ' + lx.H());
+    })());
+  }
   ok(ws.includes('      S.sp = null; spLoad(); if (typeof dgLoad === \'function\') { S.dg = null; dgLoad(); } // W-10') && ws.includes("if (S.add && x.closest('[data-spok]')) { spInit(); return; }") && ws.includes("if (S.add && x.closest('[data-spre]')) { spLoad(); return; }"), 'reason: w10_open_reads_and_buttons_wired');
   const ow = ws.slice(ws.indexOf('  const OWNER_WHY = {'), ws.indexOf('\n  };', ws.indexOf('  const OWNER_WHY = {')));
   ok(ow.includes("policy_no_native: '這台沒找到可以用的 AI 程式本體,沒寫設定。請用官方安裝程式裝好後按「重新找」。'") && ow.includes("policy_exists: '這台的開席安全設定已經設好了,AIB 不會改掉它。'") && ow.includes("policy_write_failed: 'AIB 寫不進開席設定檔,沒有動任何東西。可以再按一次。'") && ow.includes("policy_bad_request: '頁面送出的請求格式不對,沒有動任何東西;請重新整理頁面再試。'"), 'reason: w10_policy_refusals_said');
