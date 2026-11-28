@@ -48,7 +48,7 @@ k '${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; }; // 3e53b r3' '
 # SV4 滿 10 版沒講
 k 'if (!V || !Array.isArray(V.list) || V.list.length < V.max) return null;' 'return null;'
 # SV5 自己算時會擠掉最後確認版
-k 'const old = V.list.filter((x) => x.current !== true && x.last_confirmed !== true).sort(' 'const old = V.list.filter((x) => x.current !== true).sort('
+k 'const lc = skvLastOk(V), old = V.list.filter((x) => x.current !== true && Number(x.v) !== lc).sort(' 'const lc = skvLastOk(V), old = V.list.filter((x) => x.current !== true).sort('
 # SV6 現用版可回退
 k 'if (can('\''skill_version_revert'\'') && x.current !== true) b.push(' 'if (can('\''skill_version_revert'\'')) b.push('
 # SV7 現用版可刪
@@ -58,7 +58,7 @@ k 'b.push(V.del === v ? `<span class="skdel">刪掉 v${v}?不能救回</span>' '
 # SV9 版本內容沒 esc
 k 'const skvShow = (t) => esc(String(t)).replace(' 'const skvShow = (t) => (String(t)).replace('
 # SV10 隱形字元沒標
-k '(c) => `<mark class="skinv">[U+${c.codePointAt(0).toString(16).toUpperCase()}]</mark>`);' '(c) => c);'
+k '(c) => `<mark class="skinv">[U+${c.codePointAt(0).toString(16).toUpperCase()}]</mark>`); // 全用' '(c) => c); // 全用'
 # SV11 差異方向反了
 k 'else if (L[i + 1][j] >= L[i][j + 1]) out.push(['\''-'\'', A[i++]]); else out.push(['\''+'\'', B[j++]]);' 'else if (L[i + 1][j] >= L[i][j + 1]) out.push(['\''+'\'', A[i++]]); else out.push(['\''-'\'', B[j++]]);'
 # SV12 回退沒走驗證
@@ -66,7 +66,7 @@ k 'try { const r = await fingerAct(type, { name: n, v }); S.sk.msg' 'try { const
 # SV13 回退卡沒帶雜湊
 k 'hash8: icStr(x.hash8), drop: type === '\''skill_version_revert'\''' 'hash8: '\'''\'', drop: type === '\''skill_version_revert'\'''
 # SV14 回退卡沒說會刪最舊
-k '['\'''\'', '\''回退會產生新的一版'\'' + (P.drop ? '\'';最舊的 v'\'' + P.drop + '\'' 會刪掉,不能救回'\'' : '\'''\'')]' '['\'''\'', '\''回退會產生新的一版'\'']'
+k ': '\''回退會產生新的一版'\'' + (P.drop ? '\'';最舊的 v'\'' + P.drop + '\'' 會刪掉,不能救回'\'' : '\'''\'')]]]; }, //' ': '\''回退會產生新的一版'\'']]]; }, //'
 # SV15 存檔卡沒說會刪最舊
 k 'if (Number(P.drop) > 0) r[1].push(' 'if (false) r[1].push('
 # SV16 存檔沒帶要刪的版
@@ -131,3 +131,41 @@ k 'if (o.desc !== undefined && Array.from(o.desc).length > 1024) return' 'if (fa
 k '[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069]|(?!^)' '[\u200B-\u200F\u202A-\u202E\u2066-\u2069]|(?!^)'
 # GI13 front_matter_key 沒白話
 k 'front_matter_key: '\''開頭有不准的設定(例 allowed-tools、hooks)' 'front_matter_keyx: '\''開頭有不准的設定(例 allowed-tools、hooks)'
+# SV22 最後確認版取錯(取最小)
+k 'return c.length ? Math.max(...c) : 0; }; // c2f0b' 'return c.length ? Math.min(...c) : 0; }; // c2f0b'
+# SV23 confirmed 沒認
+k '(x) => x.last_confirmed === true || x.confirmed === true).map(' '(x) => x.last_confirmed === true).map('
+# SV24 external 沒講
+k 'const ext = V.external ? '\''<div class="apin skrf">' 'const ext = false ? '\''<div class="apin skrf">'
+# SV25 回退卡不看 aibd 的 from_v
+k 'from = fv || P.from, h8 = fh || P.hash8,' 'from = P.from, h8 = fh || P.hash8,'
+# SV26 回退卡不看 aibd 的 hash8
+k 'from = fv || P.from, h8 = fh || P.hash8, odd' 'from = fv || P.from, h8 = P.hash8, odd'
+# SV27 回退卡不一樣沒警告
+k '['\'''\'', odd ? '\''⚠️ 跟頁面上的版本 / 雜湊不一樣(別處剛改過),按取消重新讀'\'' :' '['\'''\'', false ? '\''⚠️ 跟頁面上的版本 / 雜湊不一樣(別處剛改過),按取消重新讀'\'' :'
+# SV28 刪版卡不看 aibd 的 hash8
+k 'h8 = fh || P.hash8; return ['\''刪除技能 '\''' 'h8 = P.hash8; return ['\''刪除技能 '\'''
+# SV29 刪版卡不一樣沒警告
+k '['\'''\'', fh && P.hash8 && fh !== P.hash8 ? '\''⚠️ 跟頁面上的雜湊不一樣' '['\'''\'', false ? '\''⚠️ 跟頁面上的雜湊不一樣'
+# SV30 version_changed 沒白話
+k 'version_changed: '\''這一版的檔案被改過' 'version_changedx: '\''這一版的檔案被改過'
+# SV31 current 沒白話
+k 'current: '\''這一版已經是現用版,不用回退'\''' 'currentx: '\''這一版已經是現用版,不用回退'\'''
+# SV32 存檔沒講新版號 / 刪掉的版
+k '+ (r && Number(r.dropped_v) > 0 ? '\'';最舊的 v'\'' + Number(r.dropped_v) + '\'' 已刪掉'\'' : '\'''\'') + '\''· 改動不會自動推上共用倉'\''' '+ '\''· 改動不會自動推上共用倉'\'''
+# IC24 refused card 沒白話
+k 'card: '\''開頭 metadata 底下的卡片欄位有不收的字'\'', no_text:' 'cardx: '\''開頭 metadata 底下的卡片欄位有不收的字'\'', no_text:'
+# EF1 沒改字也能按存
+k 'if (skSame(E, o)) { d.querySelector('\''[data-skchk]'\'').textContent = '\''沒有改動,不用存'\''; d.querySelector('\''[data-sksave]'\'').disabled = true; }' 'if (false) { d.querySelector('\''[data-skchk]'\'').textContent = '\''沒有改動,不用存'\''; d.querySelector('\''[data-sksave]'\'').disabled = true; }'
+# EF2 沒改字按存仍叫指紋
+k 'if (skSame(E, o)) { d.querySelector('\''[data-skchk]'\'').textContent = '\''沒有改動,不用存'\''; return; }' 'if (false) { d.querySelector('\''[data-skchk]'\'').textContent = '\''沒有改動,不用存'\''; return; }'
+# EF3 沒改字的判斷壞掉
+k 'const skSame = (E, o) => !!(E && o && E.mode === '\''edit'\'' && typeof E.orig === '\''string'\'' && o.text === E.orig);' 'const skSame = (E, o) => false;'
+# EF4 沒記原文
+k 'if (!isNew) S.skEd.orig = String(o.text || '\'''\'');' 'if (!isNew) S.skEd.orig = undefined;'
+# EF5 aibd 回沒事可做仍說已存
+k 'skSay(r && (r.nothing === true || r.unchanged === true) ? '\''沒有改動,沒有存(也沒叫驗證)'\'' :' 'skSay(false ? '\''沒有改動,沒有存(也沒叫驗證)'\'' :'
+# SV33 回退卡不認 aibd 的 sha8
+k 'fh = typeof F.hash8 === '\''string'\'' ? F.hash8 : typeof F.sha8 === '\''string'\'' ? F.sha8 : '\'''\'',' 'fh = typeof F.hash8 === '\''string'\'' ? F.hash8 : false ? F.sha8 : '\'''\'','
+# SV34 刪版卡不認 aibd 的 sha8
+k 'first && typeof first.sha8 === '\''string'\'' ? first.sha8 : '\'''\'', h8 = fh || P.hash8;' 'false ? first.sha8 : '\'''\'', h8 = fh || P.hash8;'

@@ -2838,6 +2838,14 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     const base = 'ab'.repeat(32); c.reply.skill_read = { text: '---\nname: pixel-studio\n---\nold', sha256: base };
     await c.skOpen('pixel-studio');
     ok(d.open && d.e('skt').textContent === '改寫技能 pixel-studio' && d.f('text').value === '---\nname: pixel-studio\n---\nold', 'reason: sk_edit_dialog');
+    // f163c AUDIT-empty-finger #1:沒改字 ⇒ 存檔鈕灰、寫「沒有改動」、按了也不叫指紋
+    await c.skDlgCheck(); ok(d.e('sksave').disabled && d.e('skchk').textContent === '沒有改動,不用存', 'reason: sk_unchanged_save_enabled ' + d.e('skchk').textContent);
+    { const n0 = calls.length; await c.skSave(); ok(calls.length === n0 && d.open, 'reason: sk_unchanged_asks_finger'); }
+    d.f('text').value = '---\nname: pixel-studio\n---\nold '; await c.skDlgCheck(); ok(!d.e('sksave').disabled && d.e('skchk').textContent === '', 'reason: sk_changed_blocked');
+    { const fa0 = c.fingerAct, n0 = calls.length; c.fingerAct = async () => ({ done: true, nothing: true }); await c.skSave(); c.fingerAct = fa0; ok(c.S.sk.msg === '沒有改動,沒有存(也沒叫驗證)', 'reason: sk_nothing_reply_said_saved ' + c.S.sk.msg);
+      c.fingerAct = async () => ({ done: true, v: 12, dropped_v: 2 }); await c.skOpen('pixel-studio'); d.f('text').value = '---\nname: pixel-studio\n---\nnew2'; await c.skSave(); c.fingerAct = fa0; ok(/= v12;最舊的 v2 已刪掉/.test(c.S.sk.msg), 'reason: sk_save_version_words ' + c.S.sk.msg); calls.length = n0; }
+    await c.skOpen('pixel-studio');
+    d.f('text').value = '---\nname: pixel-studio\n---\nold';
     d.f('text').value = '---\nname: other\n---\nx'; await c.skDlgCheck();
     ok(d.e('sksave').disabled && /name: pixel-studio/.test(d.e('skchk').textContent), 'reason: sk_edit_rename_allowed');
     d.f('text').value = '---\r\nname: pixel-studio\r\n---\nnew'; await c.skDlgCheck(); ok(!d.e('sksave').disabled, 'reason: sk_crlf_refused');
@@ -2923,6 +2931,13 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   { const keep = c.S.skv; c.S.skv = Object.assign({}, keep, { dropNext: 3 }); ok(/最舊的 v3 會刪掉/.test(c.skvHtml('pdf-tool')), 'reason: skv_drop_next_ignored');
     c.S.skv = Object.assign({}, keep, { list: keep.list.map((x) => Object.assign({}, x, { last_confirmed: x.v === 1, draft: x.v === 2 })) }); const hd = c.skvHtml('pdf-tool');
     ok(/最舊的 v2 會刪掉/.test(hd) && hd.includes('v1 · 最後確認版') && hd.includes('v2 · 草稿(沒換上)'), 'reason: skv_last_confirmed_or_draft ' + hd); c.S.skv = keep; }
+  { const keep = c.S.skv; c.S.skv = Object.assign({}, keep, { list: vers(10).map((x) => Object.assign({}, x, { confirmed: x.v === 1 || x.v === 3 })) }); const hc = c.skvHtml('pdf-tool');
+    ok(hc.includes('v3 · 最後確認版') && !hc.includes('v1 · 最後確認版') && /最舊的 v1 會刪掉/.test(hc), 'reason: skv_confirmed_max ' + hc);
+    c.S.skv = Object.assign({}, keep, { list: vers(10).map((x) => Object.assign({}, x, { confirmed: x.v === 1 })) }); ok(/最舊的 v2 會刪掉/.test(c.skvHtml('pdf-tool')), 'reason: skv_drop_last_confirmed');
+    c.S.skv = Object.assign({}, keep, { external: true }); ok(/被這頁以外的地方改過/.test(c.skvHtml('pdf-tool')), 'reason: skv_external_not_said'); c.S.skv = keep; }
+  for (const [rc, w] of [['current', '已經是現用版'], ['version_changed', '檔案被改過'], ['changed', '另一頁剛回退']]) { c.fail = Object.assign(new Error('x'), { body: { reason: rc } }); c.failOn = 'finger'; await c.skvWrite('skill_version_revert', 'pdf-tool', 3, 'x'); ok(c.S.sk.msg.includes(w), 'reason: skv_err_words ' + rc + ' ' + c.S.sk.msg); for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); }
+  c.fail = null;
+  ok(/卡片欄位/.test(c.icHtml(Object.assign({}, card, { refused: 'card' }))) && /讀不到內文/.test(c.icHtml(Object.assign({}, card, { refused: 'no_text' }))), 'reason: ic_refused_card_no_text');
   // 刪版:頁面內再按一次;回退 / 刪版走驗證,卡上帶從哪版到哪版 + 雜湊
   { const keep = c.S.skv.list; c.S.skv.list = vers(10).map((x) => Object.assign({}, x, { current: x.v === 1 })); ok(/最舊的 v2 會刪掉/.test(c.skvHtml('pdf-tool')), 'reason: skv_drop_would_be_current'); c.S.skv.list = keep; }
   c.S.skv.del = 3; h = c.skvHtml('pdf-tool'); ok(/刪掉 v3\?不能救回/.test(h) && /data-skvdelok="3"/.test(h), 'reason: skv_delete_two_step');
@@ -2973,12 +2988,18 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(JSON.stringify(fx.W.skill_save({ name: 'p' }, {})).includes('說明(description)所有席每次對話開頭都會讀到'), 'reason: sk_save_card_all_seats_read');
     const rv = fx.W.skill_version_revert({ name: 'p', v: 3 }); fx.S.skvPend = { from: 9, hash8: 'h3', drop: 2 }; const rv2 = JSON.stringify(fx.W.skill_version_revert({ name: 'p', v: 3 }));
     ok(rv[0] === '技能 p 回退到 v3' && rv2.includes('"v9(現用)"') && rv2.includes('v3(內容雜湊前 8 h3)') && rv2.includes('最舊的 v2 會刪掉'), 'reason: skv_revert_card ' + rv2);
-    ok(/只刪這一版,不能救回/.test(JSON.stringify(fx.W.skill_version_delete({ name: 'p', v: 3 }))) && JSON.stringify(fx.W.skill_version_delete({ name: 'p', v: 3 })).includes('h3'), 'reason: skv_delete_card'); }
+    ok(/只刪這一版,不能救回/.test(JSON.stringify(fx.W.skill_version_delete({ name: 'p', v: 3 }))) && JSON.stringify(fx.W.skill_version_delete({ name: 'p', v: 3 })).includes('h3'), 'reason: skv_delete_card');
+    // f163c L3:aibd 202 給的 from_v / hash8 優先;跟頁面不同出 ⚠️
+    { const a1 = JSON.stringify(fx.W.skill_version_revert({ name: 'p', v: 3 }, { from_v: 9, hash8: 'h3' })), a2 = JSON.stringify(fx.W.skill_version_revert({ name: 'p', v: 3 }, { from_v: 11, hash8: 'zz99' }));
+      ok(!/⚠️/.test(a1) && a2.includes('"v11(現用)"') && a2.includes('內容雜湊前 8 zz99') && /⚠️ 跟頁面上的版本/.test(a2), 'reason: skv_revert_card_ignores_aibd ' + a2);
+      ok(JSON.stringify(fx.W.skill_version_revert({ name: 'p', v: 3 }, { sha8: 'ss22' })).includes('內容雜湊前 8 ss22') && JSON.stringify(fx.W.skill_version_delete({ name: 'p', v: 3 }, { sha8: 'ss22' })).includes('內容雜湊前 8 ss22'), 'reason: skv_cards_ignore_sha8');
+      const d1 = JSON.stringify(fx.W.skill_version_delete({ name: 'p', v: 3 }, { hash8: 'qq11' })); ok(d1.includes('內容雜湊前 8 qq11') && /⚠️ 跟頁面上的雜湊/.test(d1) && !/⚠️/.test(JSON.stringify(fx.W.skill_version_delete({ name: 'p', v: 3 }, { hash8: 'h3' }))), 'reason: skv_delete_card_ignores_aibd ' + d1); } }
   // 存檔前:改寫時順便讀版本,滿了就把要刪的那版帶給驗證卡
   ok(ws.includes("if (dv) S.skPend.drop = Number(dv.v); }") && ws.includes("else if (hasAct('skill_versions') === true && !(S.skv && S.skv.name === o.name)) skvLoad(o.name);"), 'reason: skv_save_drop_wiring');
   // 接線 + CSS
   ok(ws.includes("    if (isNew) skgMount(d);") && ws.includes("{ const b = x.closest('[data-skvdelok]'); if (b && S.skv) {") && ws.includes("(S.skInfo === n && icObj(x.card) ? `<div class=\"skinfo\">${icHtml(x.card)}</div>` : '') + skvHtml(n);") && ws.includes("{ const b = x.closest('[data-iccopy]'); if (b) { const u = b.dataset.iccopy;"), 'reason: ic_wiring');
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+  { const cf = (x) => [...x].filter((ch) => /\p{Cf}/u.test(ch)).map((ch) => 'U+' + ch.codePointAt(0).toString(16).toUpperCase()); ok(!cf(ws).length && !cf(css).length, 'reason: dist_has_invisible_format_chars ' + cf(ws).concat(cf(css)).join(' ')); } // f163c L1:審的人看到的就是跑的
   ok(/\.icard\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(240px,1fr\)\)/.test(css) && /\.hn \.ictag,\.hn \.icfrom\{display:inline-block/.test(css) && /\.skvpre\{white-space:pre-wrap/.test(css) && /\.skinv\{/.test(css), 'reason: ic_css_missing');
   })());
 }
