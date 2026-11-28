@@ -140,7 +140,7 @@
     // 總收件匣第 1 期(DESIGN-web-inbox-page-1a93b r2 / 7ebca §4):只給內建頁本次配對;403 / 404 ⇒ null,頂列不顯示「📥 信」
     { const ib = await soft(get('/api/v1/inbox?scope=all')).catch(() => null); S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null; S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : ''; if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg(); }
     S.hosts = hosts && Array.isArray(hosts.hosts) ? hosts.hosts : null;
-    if (!S.gAt || Date.now() - S.gAt > 8000) guideLoad().then(() => { if (!S.pair && !S.add) render(); }).catch(() => {}); // 新用戶指引:背景載入不擋 loadCore,回來再畫指引
+    if (!S.gBusy && (!S.gAt || Date.now() - S.gAt > 8000)) guideLoad().then(() => { if (!S.pair && !S.add) render(); }).catch(() => {}); // 新用戶指引:背景載入不擋 loadCore,回來再畫指引
     // 7ebca 事件卡槽 + 用量(第二波);這版 aibd 沒有 ⇒ null,事件欄照頁面自己算
     if (S.version === undefined) S.version = await soft(get('/api/v1/version')).catch(() => null);
     S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
@@ -391,11 +391,13 @@
   const gSkipped = () => { try { if (localStorage.getItem(GUIDE_SKIP) === '1') return true; } catch (e) { /* 本機偏好讀不到 ⇒ 看這一頁的 */ } return !!S.gSkip; };
   function guideSkip(on) { try { const i = document.getElementById('inp'); if (i && !i.disabled && S.drafts) S.drafts[S.mode] = i.value; } catch (e) { /* 沒有輸入框就不存 */ } // 客戶 11-26:關指引後字不見
     S.gSkip = on !== false; try { if (S.gSkip) localStorage.setItem(GUIDE_SKIP, '1'); else localStorage.removeItem(GUIDE_SKIP); } catch (e) { /* 只存本機偏好,存不了就只記這一頁 */ } render(); }
-  async function guideLoad() {
+  function guideLoad() {
+    if (S.gBusy) return S.gBusy;
     S.gAt = Date.now();
     // f163c b0abe2097a N1:配對前沒有權杖 ⇒ aibd 回 401;回得了 401 就是 AIB 在跑 ⇒ 配對頁照實畫 1 打勾、2 配對、其他鎖著(不推其他步)
-    const r = await soft(get('/api/v1/guide')).catch((e) => (e && e.status === 401 && S.pair ? GUIDE_UNPAIRED : null));
-    S.guide = r && typeof r === 'object' && Array.isArray(r.projects) ? r : null;
+    return (S.gBusy = soft(get('/api/v1/guide')).catch((e) => (e && e.status === 401 && S.pair ? GUIDE_UNPAIRED : null))
+      .then((r) => { S.guide = r && typeof r === 'object' && Array.isArray(r.projects) ? r : null; })
+      .finally(() => { S.gBusy = null; S.gAt = Date.now(); }));
   }
   // 真 AIB 實看 B1(fc7f9 13:58):開出 2.0 席後後端第 5 步仍回 start_claude,頂列一鍵鈕已不在 ⇒ 當 focus_chat(指輸入框,不是「+ AI 夥伴」)
   const gNa = (na) => (na === 'start_claude' && typeof present === 'function' && present().length > 0 ? 'focus_chat' : na);

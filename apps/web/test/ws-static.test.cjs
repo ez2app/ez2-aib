@@ -1217,11 +1217,19 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(hit({}) === 1 && hit({ key: 'Enter' }) === 0, 'reason: guide_esc_plain_does_not_close'); }
     // 接線(靜態):暗格點了不動作、指引鈕走原本那顆、打開面板記第 6 步、畫完重算路線、讀 guide、面板套暗格、配對頁加清單
     ok(/async function onMainClick\(e\) \{\n    const x = e\.target;\n    if \(x\.closest\('\.gdim'\)\) return;/.test(ws), 'reason: guide_dim_click_does_nothing');
-    ok(/S\.rg = null; S\.rgMsg = null;\n      guideOnPanel\(\);\n      render\(\);/.test(ws) && /function render\(\) \{\n    guidePaintSoon\(\);/.test(ws) && /if \(!S\.gAt \|\| Date\.now\(\) - S\.gAt > 8000\) guideLoad\(\)\.then\(\(\) => \{ if \(!S\.pair && !S\.add\) render\(\); \}\)\.catch\(\(\) => \{\}\);/.test(ws), 'reason: guide_wired');
-    // loadCore 不得 await guideLoad(),必須背景載入、回來再畫指引(且加一席面板 S.add 開著時不重畫)
+    ok(/S\.rg = null; S\.rgMsg = null;\n      guideOnPanel\(\);\n      render\(\);/.test(ws) && /function render\(\) \{\n    guidePaintSoon\(\);/.test(ws) && /if \(!S\.gBusy && \(!S\.gAt \|\| Date\.now\(\) - S\.gAt > 8000\)\) guideLoad\(\)\.then\(\(\) => \{ if \(!S\.pair && !S\.add\) render\(\); \}\)\.catch\(\(\) => \{\}\);/.test(ws), 'reason: guide_wired');
+    // loadCore 不得 await guideLoad(),必須背景載入、回來再畫指引(且 S.gBusy 去重、S.add 開著時不重畫)
     {
       const lcBody = ws.slice(ws.indexOf('  async function loadCore()'), ws.indexOf('  async function loadOut('));
-      ok(!/await\s+guideLoad\s*\(/.test(lcBody) && /guideLoad\(\)\.then\(\(\) => \{ if \(!S\.pair && !S\.add\) render\(\); \}\)\.catch\(/.test(lcBody), 'reason: loadcore_must_not_await_guide');
+      ok(!/await\s+guideLoad\s*\(/.test(lcBody) && /!S\.gBusy && .*guideLoad\(\)\.then\(\(\) => \{ if \(!S\.pair && !S\.add\) render\(\); \}\)\.catch\(/.test(lcBody), 'reason: loadcore_must_not_await_guide');
+      let gCalls = 0, gRes = null;
+      const gBox = { S: {}, soft: (p) => p, get: () => { gCalls++; return new Promise((r) => { gRes = r; }); }, GUIDE_UNPAIRED: null, Date, Array };
+      vm.createContext(gBox);
+      vm.runInContext(ws.slice(ws.indexOf('  function guideLoad()'), ws.indexOf('  // 真 AIB 實看 B1')) + '\nthis.gl = guideLoad;', gBox);
+      const p1 = gBox.gl(), p2 = gBox.gl();
+      ok(gCalls === 1 && p1 === p2 && !!gBox.S.gBusy, 'reason: guideload_inflight_dedup');
+      gRes({ projects: [] });
+      lateChecks.push(p1.then(() => { ok(gBox.S.gBusy === null, 'reason: guideload_inflight_clear'); }));
     }
     ok(/\$\{S\.add \? guideDim\(addHtml\(\)\) : ''\}/.test(ws) && /<div class="apsrc">\$\{esc\(apSrc\(\)\)\}<\/div>\$\{guideTourLine\(\)\}/.test(ws) && /\$\{guidePreHtml\(\)\}\$\{pairHtml\(\)\}/.test(ws) && /<b>專案<\/b><small>唯讀<\/small><\/div>\$\{guideHtml\(\)\}/.test(ws), 'reason: guide_placed_in_existing_screens');
     ok(/if \(!R \|\| !R\.to\) \{ if \(old\) old\.remove\(\); return; \}/.test(ws) && /if \(!\(guideNew\(G\) \|\| \(S\.gTourHere && cur\.proj === 'hosts'\)\)\) return null;/.test(ws) && /if \(!gOwn\(GUIDE_GO, na\) \|\| guideBlocked\(document\)\) return null;/.test(ws), 'reason: guide_layer_not_built_when_done');
