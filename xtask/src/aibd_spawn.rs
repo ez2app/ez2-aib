@@ -1,4 +1,4 @@
-//! `aib-xtask aibd-spawn [--root DIR] [--base REF]`
+//! `aib-xtask aibd-spawn [--root DIR] [--base REF [--bootstrap]]`
 //!
 //! DECISION-guide-nonblocking-ebab8-1128 §七-3 (90856): a page request must not wait on a child
 //! program (11-28 GET /api/v1/guide p50 9.1 s = codesign per program, every call). Every file
@@ -10,7 +10,8 @@
 //!   boot   CLI, ctl client, install  ·  unsure  not traced to the end yet
 //! A new spawning file without a row, or a row for a file that no longer spawns, is refused, so
 //! the list follows the code. With `--base REF` a `get` row that REF's list did not have as
-//! `get` is refused too: a pull request cannot add a new GET-path spawn by listing it.
+//! `get` is refused too: a pull request cannot add a new GET-path spawn by listing it. A base
+//! without the list counts as an empty list unless `--bootstrap` (the pull request adding it).
 //! Only `Command::new` is counted: `thread::Builder::spawn` / `tokio::spawn` start no program,
 //! and every program start builds a `Command` first. A name that hides it (`use … Command as C`,
 //! `type C = Command`, `<Command>::new`) is refused outright, wherever it is (3e53b L2).
@@ -302,51 +303,65 @@ pub fn judge(
     bad
 }
 
-fn git_ok(root: &Path, args: &[&str]) -> Result<(), String> {
+fn git_out(root: &Path, args: &[&str]) -> Result<String, String> {
     let o = Command::new("git")
         .arg("-C")
         .arg(root)
         .args(args)
         .output()
         .map_err(|e| format!("git: {e}"))?;
-    if o.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
+    if !o.status.success() {
+        return Err(format!(
             "git {}: rc {:?} {}",
             args.join(" "),
             o.status.code(),
-            String::from_utf8_lossy(&o.stderr).trim()
-        ))
-    }
-}
-
-fn git_show(root: &Path, rev: &str, path: &str) -> Result<String, String> {
-    let o = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["show", &format!("{rev}:{path}")])
-        .output()
-        .map_err(|e| format!("git: {e}"))?;
-    if !o.status.success() {
-        return Err(format!(
-            "git show {rev}:{path}: {}",
             String::from_utf8_lossy(&o.stderr).trim()
         ));
     }
     String::from_utf8(o.stdout).map_err(|e| e.to_string())
 }
 
+/// The list at `rev`: none when `rev` is a commit without the file. Any other git failure (a
+/// mistyped ref, a shallow clone without it) is an error, never "no list": that would let every
+/// get row through (3e53b L4, f163c L1).
+pub fn base_list_at(root: &Path, rev: &str) -> Result<Option<Vec<Row>>, String> {
+    git_out(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{rev}^{{commit}}"),
+        ],
+    )
+    .map_err(|e| format!("{rev} is not a commit here: {e}"))?;
+    let have = git_out(root, &["ls-tree", "--name-only", rev, "--", LIST])?;
+    if have.trim().is_empty() {
+        return Ok(None);
+    }
+    let text = git_out(root, &["show", &format!("{rev}:{LIST}")])?;
+    parse_list(&text).map(Some)
+}
+
 pub fn run(root: &Path, args: &[String]) -> u8 {
     let mut root = root.to_path_buf();
     let mut base: Option<String> = None;
+    let mut bootstrap = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        match (a.as_str(), it.next()) {
-            ("--root", Some(v)) => root = PathBuf::from(v),
-            ("--base", Some(v)) => base = Some(v.clone()),
+        let next = it.as_slice().first().cloned();
+        match (a.as_str(), next) {
+            ("--root", Some(v)) => {
+                root = PathBuf::from(v);
+                it.next();
+            }
+            ("--base", Some(v)) => {
+                base = Some(v);
+                it.next();
+            }
+            ("--bootstrap", _) => bootstrap = true,
             _ => {
-                eprintln!("usage: aib-xtask aibd-spawn [--root DIR] [--base REF]");
+                eprintln!("usage: aib-xtask aibd-spawn [--root DIR] [--base REF [--bootstrap]]");
                 return 2;
             }
         }
@@ -361,40 +376,30 @@ pub fn run(root: &Path, args: &[String]) -> u8 {
             return 2;
         }
     };
-    // an unknown base is "cannot tell", not "the base has no list" (that would take this list as
-    // the start and let every get row through)
-    if let Some(b) = base.as_deref() {
-        if let Err(e) = git_ok(
-            &root,
-            &[
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                &format!("{b}^{{commit}}"),
-            ],
-        ) {
-            eprintln!("aibd-spawn: base {b} is not a commit here: {e}");
-            return 2;
-        }
-    }
-    let base_list = match base.as_deref().map(|b| git_show(&root, b, LIST)) {
+    let base_list = match base.as_deref() {
         None => None,
-        Some(Ok(t)) => match parse_list(&t) {
-            Ok(l) => Some(l),
+        Some(b) => match base_list_at(&root, b) {
             Err(e) => {
                 eprintln!("aibd-spawn: base {e}");
                 return 2;
             }
+            Ok(Some(l)) => Some(l),
+            // the base has no list (the pull request that adds it): only --bootstrap takes this
+            // list as the start; without it the base list is empty and every get row is new
+            Ok(None) if bootstrap => {
+                println!(
+                    "aibd-spawn: base {b} has no {LIST}; --bootstrap: this list is the start ({} get rows taken as they are)",
+                    list.iter().filter(|r| r.category == "get").count()
+                );
+                Some(list.clone())
+            }
+            Ok(None) => {
+                println!(
+                    "aibd-spawn: base {b} has no {LIST}: the base list is empty, every get row is new (--bootstrap takes this list as the start)"
+                );
+                Some(Vec::new())
+            }
         },
-        // the base has no list yet (the pull request that adds it): this list is the start
-        Some(Err(_)) => {
-            println!(
-                "aibd-spawn: base {} has no {LIST}: this list is the start ({} get rows taken as they are)",
-                base.as_deref().unwrap_or(""),
-                list.iter().filter(|r| r.category == "get").count()
-            );
-            Some(list.clone())
-        }
     };
     let mut files = Vec::new();
     if let Err(e) = rs_files(&root.join(SRC), &mut files) {
@@ -476,6 +481,48 @@ mod tests {
                 .n,
             0
         );
+    }
+
+    #[test]
+    fn a_base_without_the_list_is_none_and_a_bad_ref_is_an_error() {
+        let d = std::env::temp_dir().join(format!("aibd-spawn-base-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("docs/policy")).unwrap();
+        let git = |a: &[&str]| {
+            let ok = Command::new("git")
+                .arg("-C")
+                .arg(&d)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(a)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {a:?}");
+        };
+        git(&["init", "-q"]);
+        std::fs::write(d.join("a.txt"), "a").unwrap();
+        git(&["add", "a.txt"]);
+        git(&["commit", "-qm", "no list"]);
+        assert_eq!(base_list_at(&d, "HEAD").unwrap(), None);
+        std::fs::write(d.join(LIST), "a.rs\tget\t1\tGET /a\n").unwrap();
+        git(&["add", LIST]);
+        git(&["commit", "-qm", "list"]);
+        let l = base_list_at(&d, "HEAD").unwrap().unwrap();
+        assert_eq!(l, vec![row("a.rs", "get", 1)]);
+        assert_eq!(base_list_at(&d, "HEAD~1").unwrap(), None);
+        assert!(base_list_at(&d, "no-such-ref").is_err());
+        // a tree is not a commit (ls-tree alone would read it)
+        assert!(base_list_at(&d, "HEAD^{tree}").is_err());
+        assert!(base_list_at(&d, "0000000000000000000000000000000000000000").is_err());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

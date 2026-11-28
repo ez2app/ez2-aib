@@ -37,3 +37,7 @@ ns '            if ends_command(&q.ty) {' '            if ends_command(&q.ty) &&
 ns '                if after_as || in_angle {' '                if after_as && in_angle {' a_name_that_hides_command_is_refused
 # NS15 a cfg(test) use … as C outside a test module is refused (test code needs no row)
 ns '        if !is_cfg_test(&u.attrs) {' '        if !is_cfg_test(&[]) {' a_name_that_hides_command_is_refused
+# NS16 a base that is not a commit is read anyway (3e53b L4)
+ns '            &format!("{rev}^{{commit}}"),' '            &format!("{rev}^{{}}"),' a_base_without_the_list_is_none_and_a_bad_ref_is_an_error
+# NS17 a base with the list is taken as one without (every get row through --bootstrap)
+ns '    if have.trim().is_empty() {' '    if !have.trim().is_empty() {' a_base_without_the_list_is_none_and_a_bad_ref_is_an_error
