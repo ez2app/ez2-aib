@@ -90,6 +90,8 @@ async fn the_page_writes_the_policy_once_after_a_fresh_owner_check() {
     assert_eq!(r.json["programs"], json!(["claude", "codex"]), "{}", r.body);
     assert_eq!(r.json["can_write"], true, "{}", r.body);
     assert_eq!(r.json["policy_path"], file.to_str().unwrap(), "{}", r.body);
+    // every signer here checked within its time (3e53b REVIEW-spshown N2)
+    assert_eq!(r.json["signatures_rechecking"], false, "{}", r.body);
     let kinds: Vec<(String, String)> = r.json["found"]
         .as_array()
         .unwrap()

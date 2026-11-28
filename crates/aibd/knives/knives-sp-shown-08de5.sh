@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SS1–SS4 (08de5 11-28; n=55: GET session-policy waited seconds for codesign each time the ten
+# SS1–SS5 (08de5 11-28; SS5 3e53b REVIEW-spshown N1; SS6 in knives-sp-shown-unix-08de5.sh; n=55: GET session-policy waited seconds for codesign each time the ten
 # minutes were up, Andy saw no 補登 box): what the page shows takes the very same file's kept
 # signature answer whatever its age and says so, a changed file never; the showing is left off
 # after (a panic too). The policy's writing and its 補登 still check now. Each, broken, turns
@@ -27,4 +27,8 @@ sp '            SHOWN_OLD.with(|w| w.set(self.1));' \
 # SS4 showing is never set (every look waits for codesign again)
 sp '        SHOWING.with(|w| w.replace(true)),' \
    '        SHOWING.with(|w| w.replace(false)),' \
+   a_shown_look_says_an_old_answer_was_used_and_is_left_after
+# SS5 (N1) a writing inside a showing takes the kept answer, not one made now
+sp '    if WRITING.with(std::cell::Cell::get) {' \
+   '    if WRITING.with(std::cell::Cell::get) && !SHOWING.with(std::cell::Cell::get) { // knife' \
    a_shown_look_says_an_old_answer_was_used_and_is_left_after

@@ -541,18 +541,41 @@ pub fn signed(name: &str, real: &Path) -> Result<Option<String>, String> {
     if let Some(f) = *TEST_SIGNED.lock().unwrap_or_else(|e| e.into_inner()) {
         return f(name, real);
     }
-    if WRITING.with(std::cell::Cell::get) {
-        return signed_now(name, real);
-    }
-    if SHOWING.with(std::cell::Cell::get) {
-        if let Some((got, fresh)) = signed_kept_here(name, real) {
-            if !fresh {
-                SHOWN_OLD.with(|o| o.set(true));
+    match route() {
+        Route::Now => signed_now(name, real),
+        Route::Kept => match signed_kept_here(name, real) {
+            Some((got, fresh)) => {
+                if !fresh {
+                    SHOWN_OLD.with(|o| o.set(true));
+                }
+                got
             }
-            return got;
-        }
+            None => signed_here(name, real),
+        },
+        Route::Look => signed_here(name, real),
     }
-    signed_here(name, real)
+}
+
+/// Which check [`signed`] makes on this thread (3e53b REVIEW-spshown N1: the stand-in answers
+/// before it, so the order is its own function).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Route {
+    /// made now ([`writing`]); first, so a writing inside a showing still checks now
+    Now,
+    /// a kept answer whatever its age ([`showing`])
+    Kept,
+    /// a kept answer within its time, else checked
+    Look,
+}
+
+fn route() -> Route {
+    if WRITING.with(std::cell::Cell::get) {
+        Route::Now
+    } else if SHOWING.with(std::cell::Cell::get) {
+        Route::Kept
+    } else {
+        Route::Look
+    }
 }
 
 thread_local! {
@@ -1138,10 +1161,10 @@ pub async fn state(State(st): State<AppState>) -> Response {
         }
         let found = placed_verified(found, &data, aib_seatopen::measured::this_platform(), false);
         let (can_add, would_add) = crate::session_policy_add::state_fields(&path, &found);
-        (file_state(&path), found, path, can_add, would_add)
+        (file_state(&path), found, path, can_add, would_add, old)
     })
     .await;
-    let Ok((policy, found, path, can_add, would_add)) = looked else {
+    let Ok((policy, found, path, can_add, would_add, rechecking)) = looked else {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "look failed");
     };
     let programs: Vec<String> = st
@@ -1179,6 +1202,8 @@ pub async fn state(State(st): State<AppState>) -> Response {
             "can_add": can_add,
             "would_add": would_add,
             "policy_path": path.to_string_lossy(),
+            // a signer shown is one kept past its time, checked again now (3e53b N2)
+            "signatures_rechecking": rechecking,
         })),
     )
         .into_response()
@@ -1902,6 +1927,15 @@ mod tests {
             showing(|| writing(|| WRITING.with(std::cell::Cell::get))).0,
             "reason: write_inside_show_not_now"
         );
+        assert_eq!(route(), Route::Look);
+        assert_eq!(showing(route).0, Route::Kept, "reason: show_not_kept");
+        assert_eq!(writing(route), Route::Now);
+        assert_eq!(
+            showing(|| writing(route)).0,
+            Route::Now,
+            "reason: write_inside_show_took_kept"
+        );
+        assert_eq!(writing(|| showing(route).0), Route::Now);
         let _ = std::panic::catch_unwind(|| showing(|| panic!("look")));
         assert!(
             !SHOWING.with(std::cell::Cell::get),
