@@ -424,7 +424,7 @@ k "    if (A.mode === 'host' && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_a
 # SRV1 伺服器也能勾給席(6770f 210c83ce9e 登記伺服器)
 k 'L = (H.list || []).filter((h) => h.kind !== '\''server'\''), SV' 'L = (H.list || []), SV'
 # SRV2 授權行不核形狀就畫(6770f 210c83ce9e 登記伺服器)
-k '/.test(r.reach_line) ? { name: body.name, line: r.reach_line } : null;' '/.test(r.reach_line) || typeof r.reach_line === '\''string'\'' ? { name: body.name, line: r.reach_line } : null;'
+k '/.test(r.reach_line) ? { name: body.name, line: r.reach_line, open:' '/.test(r.reach_line) || typeof r.reach_line === '\''string'\'' ? { name: body.name, line: r.reach_line, open:'
 # SRV3 不帶 from manual(6770f 210c83ce9e 登記伺服器)
 k 'const body = { from: '\''manual'\'', name: String(F.name).trim(), hostname:' 'const body = { name: String(F.name).trim(), hostname:'
 # SRV4 選填欄沒帶(6770f 210c83ce9e 登記伺服器)
@@ -457,6 +457,36 @@ k '    open_host_seat: { to: ['\''[data-add="1"]'\''] },' '    open_host_seat: {
 k 'no_container: '\''還沒有可以交出去的測試容器(先完成「第一個網站」)'\'', ' 'no_container_x: '\''還沒有可以交出去的測試容器(先完成「第一個網站」)'\'', '
 # SF9 複製失敗也說已複製(6770f IFACE-site-first r0 §三)
 k 'S.gsfCopied = true; } catch (e) { S.gsfCopied = false; }' 'S.gsfCopied = true; } catch (e) { S.gsfCopied = true; }'
+# SV1 指引不直接開表(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k '    if ((k === '\''add_server'\'' || k === '\''add_host'\'') && typeof srvOpen === '\''function'\'' && srvOpen()) return true;' '    if ((k === '\''x'\'') && typeof srvOpen === '\''function'\'' && srvOpen()) return true;'
+# SV2 左欄不畫伺服器區(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k '      th: (typeof srvHtml === '\''function'\'' ? srvHtml() : '\'''\'') + testHostHtml(),' '      th: testHostHtml(),'
+# SV3 左欄混進測試機(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k 'const H = S.hs, SV = (H.list || []).filter((h) => h.kind === '\''server'\''), T =' 'const H = S.hs, SV = (H.list || []), T ='
+# SV4 開表不展開左欄(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k 'lm.host = false; fm.th = false; lSave();' 'lSave();'
+# SV5 結果畫兩處(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k '${H.at !== '\''rail'\'' ? msg : '\'''\''}`);' '${msg}`);'
+# SV6 對話框也畫左欄的表(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k 'const form = !hsHas('\''add'\'') ? '\'''\'' : H.f && H.at !== '\''rail'\'' ? hsFormHtml(H)' 'const form = !hsHas('\''add'\'') ? '\'''\'' : H.f ? hsFormHtml(H)'
+# SV7 新鈕沒接(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k '    if (x.closest('\''[data-srvnew]'\'')) return srvOpen();' '    if (x.closest('\''[data-srvnew-x]'\'')) return srvOpen();'
+# SV8 沒 act 也畫(ebab8 22:1x 登記一台伺服器一個入口兩處叫)
+k '    if (!hsHas('\''add'\'')) return '\'''\''; // 沒有 managed_host_add 就整區不畫' '    if (false) return '\'''\''; // 沒有 managed_host_add 就整區不畫'
+# AS1 拿掉 add_server 路線(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k '    add_server: { to: ['\''[data-lrailgo="host"]'\'', '\''[data-srvnew="1"]'\''] },' '    add_server_x: { to: ['\''[data-lrailgo="host"]'\'', '\''[data-srvnew="1"]'\''] },'
+# AS2 add_server 不開登記表(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k '    if ((k === '\''add_server'\'' || k === '\''add_host'\'') && typeof srvOpen' '    if ((k === '\''add_host'\'') && typeof srvOpen'
+# AS3 add_server 沒字(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k 'add_host: '\''加一台主機'\'', add_server: '\''加一台主機'\'', open_host_seat' 'add_host: '\''加一台主機'\'', open_host_seat'
+# RL1 from 段又寫死要(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k '(?:,from="[0-9A-Fa-f:.]{2,45}")? ssh-ed25519' ',from="[0-9A-Fa-f:.]{2,45}" ssh-ed25519'
+# RL2 沒 from 不說不限來源(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k 'line: r.reach_line, open: !/,from="/.test(r.reach_line) }' 'line: r.reach_line, open: false }'
+# RL3 欄位又叫出口 IP(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k 'placeholder="這台的 tailnet 位址(選填;同一個 tailnet 才填,沒有就留空)"' 'placeholder="這台電腦的出口 IP(選填;授權行只准從它來)"'
+# RL4 不說不用自己貼(6770f 030a5ffbf1 / 3e53b 12d499e9dc L1 L2 / ebab8 22:17)
+k '。不用你自己貼到哪裡;「複製這一行」是給寫簽核單的 AI 夥伴用的</div>' '</div>'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

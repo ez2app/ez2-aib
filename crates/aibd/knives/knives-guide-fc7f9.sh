@@ -86,7 +86,7 @@ k '    provider_install: { hello: true, to: ['\''[data-add="1"]'\''] },' '    pr
 # GD43 終點指到重新登入(relogin,會跳本人確認)
 k '    provider_relogin: { hello: true, to: ['\''[data-add="1"]'\''] },' '    provider_relogin: { hello: true, to: ['\''[data-relogin="claude"]'\''] },'
 # GD44 終點指到加測試機(thadd,會跳本人確認)
-k '    add_host: { to: ['\''[data-thopen="1"]'\'', '\''[data-lrailgo="host"]'\''] },' '    add_host: { to: ['\''[data-thadd="x"]'\''] },'
+k '    add_host: { to: ['\''[data-lrailgo="host"]'\'', '\''[data-srvnew="1"]'\''] },' '    add_host: { to: ['\''[data-thadd="x"]'\''] },'
 # GD37 韓文少一個步驟字
 k 'host_handoff: '\''파트너에게 관리 맡기기'\'', site_first: '\''첫 사이트'\'' },' 'host_handoff: '\''파트너에게 관리 맡기기'\'' },'
 # GD38 剛走完的那一句沒放進面板
@@ -121,8 +121,8 @@ kc '.gstep.gcur .gact{grid-column:1/-1;' '.gstep.gcur .gact{'
 kc '.gskip{position:absolute;bottom:16px;right:16px;' '.gskip{position:absolute;top:12px;right:12px;'
 # GD50 後端回 why=seat_open 時中文那行空白(6770f 14:00)
 k ', seat_open: '\''夥伴開好了,到下面打一句話'\''' ''
-# GD51 客戶走「加一台主機」時測試機那行又是開發字(B5)
-k 'return !!(c && c.proj === '\''hosts'\'' && c.step && c.step.id === '\''host_add'\'');' 'return false;'
+# GD51 測試機那行又借「加一台主機」的字(ebab8 22:1x 改:指引帶到登記伺服器)
+k 'data-thopen="1">${esc(open)}</button></div>`;' 'data-thopen="1">加一台主機</button></div>`;'
 # GD52 指引鈕又寫「打開測試機」(B5)
 k 'add_host: '\''加一台主機'\''' 'add_host: '\''打開測試機'\'''
 # GD53 Windows 配對頁又叫人開終端機(B6)(11-27 合 main 後重錨:pairSay 兩平台都套表)

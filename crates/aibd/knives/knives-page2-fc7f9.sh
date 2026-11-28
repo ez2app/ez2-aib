@@ -91,7 +91,7 @@ k '<b>${sel.includes(h.id) ? '\''☑'\'' : '\''☐'\''} ${esc(h.name)}</b>' '<b>
 # PGHS11 (hs_remove)
 k '      if (S.add) S.add.hosts = (S.add.hosts || []).filter((x) => x !== id);' '      // knife HS11'
 # PGHS12 (hs_click_not_wired)
-k '    if (x.closest('\''[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hscopy]'\'') && await hsClick(x)) return;' '    // knife HS12'
+k '    if (x.closest('\''[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hscopy],[data-srvnew]'\'') && await hsClick(x)) return;' '    // knife HS12'
 # PGHS13 (hs_mode_not_reset)
 k '    if (A.mode === '\''host'\'' && (!hsCan(pv) || hsWinWait())) A.mode = '\''safe'\''; // S2' '    if (A.mode === '\''host'\'' && (!hsCan(pv))) A.mode = '\''safe'\''; // S2'
 # PGHS14 (hs_row_place)

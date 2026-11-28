@@ -392,25 +392,25 @@
     'zh-TW': { start: '開始使用 AIB', hosts: '管理網站 / 主機', hostsOff: '（完成上面後開放）', builtin: '教學', later: '下一版', unsure: '判不出來', skip: '略過指引', again: '再看一次', dim: '完成「開始使用 AIB」後開放', here: '就是這一頁', pin: '沒設 Windows Hello?先設一個 PIN',
       tourLine: '現在全部開放了:可以選別的方案、人格、第二大腦、角色,也可以一次開多位夥伴。', hello: ['可能要 Windows Hello', '可能要 Touch ID 或密碼'],
       step: { health: 'AIB 已安裝並在執行', pair: '讓這個瀏覽器連上 AIB', claude: '裝好 Claude 並登入', allow: '允許 AIB 在這台開 Claude', first: '跟第一位 AI 夥伴說一句話', tour: '看看完整的選單', host_add: '加一台主機', host_reach: 'AIB 連得上那台', host_handoff: '交給一位夥伴管', site_first: '第一個網站' },
-      go: { provider_install: '安裝 Claude', provider_relogin: '登入 Claude', session_policy_init: '打開開席設定', start_claude: '開始用 Claude', focus_chat: '去說一句', open_partner_panel: '打開「+ AI 夥伴」', add_host: '加一台主機', open_host_seat: '開一位管理主機的夥伴' },
+      go: { provider_install: '安裝 Claude', provider_relogin: '登入 Claude', session_policy_init: '打開開席設定', start_claude: '開始用 Claude', focus_chat: '去說一句', open_partner_panel: '打開「+ AI 夥伴」', add_host: '加一台主機', add_server: '加一台主機', open_host_seat: '開一位管理主機的夥伴' },
       whyStep: { host_handoff: { no_container: '還沒有可以交出去的測試容器(先完成「第一個網站」)', no_seat: '測試容器有了,還沒有一位管理主機的夥伴', source_error: 'AIB 這一項讀不到' }, site_first: { no_server: '先登記一台伺服器(上面「加一台主機」)', no_receipt: '還沒開過測試站', not_registered: '測試站開好了,它的容器還沒登記給 AIB', source_error: '開站收據讀不到或形狀不對' }, host_reach: { not_yet: '還沒檢查過,或上次連不上', after_add: '先加一台主機' } }, site: { howto: '請 AI 夥伴照「開測試站」流程產簽核單,你看過再驗證;跑完回來這一頁', copy: '複製要給 AI 的話', copied: '已複製', prompt: '請照「開測試站」流程(ez2-cloud-site-manual),在我登記的那台伺服器上開一個測試子網域站;子網域用 AIB 設定裡那個。產簽核單給我審,跑完把開站收據寫進 AIB 的 sites 資料夾', open: '打開測試站', winNo: '這版 Windows 還不能開管理主機的夥伴' }, reach: { ok: '連得上', no_key: '這台電腦還沒有 AIB 的連線鑰匙', no_ssh: '這台電腦沒有系統的 ssh 程式', no_answer: '連不到(逾時,或那台的主機鑰匙不符)', refused: '那台拒絕了', unexpected: '回答不對', btn: '檢查連線', busy: '檢查中,每台最多 20 秒…', last: '上次連得上 ', none: '還沒有加任何主機', fail: '沒檢查成:' },
       why: { not_paired: '還沒配對', not_found: '這台找不到 Claude', npm_only: '這台的 Claude 是 npm 版,AIB 不能用', not_logged_in: 'Claude 還沒登入', login_unknown: '還不知道 Claude 登入了沒', no_policy: '還沒有開席設定', no_claude: '開席設定裡沒有 Claude', none_yet: '還沒跟夥伴說過話', seat_open: '夥伴開好了,到下面打一句話', not_yet: '還沒打開過完整選單', after_first: '先跟夥伴說一句話', none: '還沒有主機', source_error: 'AIB 這一項讀不到', unknown: '判不出來', write_failed: '沒記上,下次打開再試一次' } },
     en: { start: 'Get started with AIB', hosts: 'Manage sites / hosts', hostsOff: ' (opens after the steps above)', builtin: 'Guide', later: 'Next version', unsure: 'Can’t tell', skip: 'Skip the guide', again: 'Show again', dim: 'Opens after “Get started with AIB”', here: 'this page', pin: 'No Windows Hello? Set up a PIN first',
       tourLine: 'Everything is open now: you can pick other plans, personas, second brains and roles, or open several partners at once.', hello: ['May ask for Windows Hello', 'May ask for Touch ID or password'],
       step: { health: 'AIB is installed and running', pair: 'Connect this browser to AIB', claude: 'Install Claude and sign in', allow: 'Let AIB open Claude on this computer', first: 'Say one thing to your first AI partner', tour: 'See the full menu', host_add: 'Add a host', host_reach: 'AIB can reach it', host_handoff: 'Hand it to a partner', site_first: 'Your first site' },
-      go: { provider_install: 'Install Claude', provider_relogin: 'Sign in to Claude', session_policy_init: 'Open seat settings', start_claude: 'Start with Claude', focus_chat: 'Say something', open_partner_panel: 'Open “+ AI partner”', add_host: 'Add a host', open_host_seat: 'Open a host partner' },
+      go: { provider_install: 'Install Claude', provider_relogin: 'Sign in to Claude', session_policy_init: 'Open seat settings', start_claude: 'Start with Claude', focus_chat: 'Say something', open_partner_panel: 'Open “+ AI partner”', add_host: 'Add a host', add_server: 'Add a host', open_host_seat: 'Open a host partner' },
       whyStep: { host_handoff: { no_container: 'No test container to hand over yet (finish “First website” first)', no_seat: 'The test container is there; no host partner yet', source_error: 'AIB couldn’t read this' }, site_first: { no_server: 'Register a server first (“Add a host” above)', no_receipt: 'No test site opened yet', not_registered: 'The test site is up; its container isn’t registered with AIB yet', source_error: 'The site receipt is unreadable or malformed' }, host_reach: { not_yet: 'Not checked yet, or the last check failed', after_add: 'Add a host first' } }, site: { howto: 'Ask an AI partner to write the sign sheet with the “open a test site” steps; check it, then approve; come back here when it has run', copy: 'Copy the request for the AI', copied: 'Copied', prompt: 'Please follow the “open a test site” steps (ez2-cloud-site-manual) to open a test subdomain site on the server I registered, using the subdomain in AIB’s settings. Write the sign sheet for me to review; when it has run, write the site receipt into AIB’s sites folder', open: 'Open the test site', winNo: 'This Windows version can’t open a host partner yet' }, reach: { ok: 'Reachable', no_key: 'This computer has no AIB connection key yet', no_ssh: 'This computer has no system ssh program', no_answer: 'No answer (timed out, or that host’s key doesn’t match)', refused: 'That host refused', unexpected: 'Unexpected answer', btn: 'Check connection', busy: 'Checking, up to 20 seconds per host…', last: 'Last reachable ', none: 'No hosts added yet', fail: 'Check didn’t run: ' },
       why: { not_paired: 'Not paired yet', not_found: 'Claude isn’t on this computer', npm_only: 'This Claude is the npm version, which AIB can’t use', not_logged_in: 'Claude isn’t signed in yet', login_unknown: 'Not known yet whether Claude is signed in', no_policy: 'No seat settings yet', no_claude: 'Seat settings don’t include Claude', none_yet: 'You haven’t talked to a partner yet', seat_open: 'Your partner is ready, type a line below', not_yet: 'You haven’t opened the full menu yet', after_first: 'Say one thing to a partner first', none: 'No hosts yet', source_error: 'AIB couldn’t read this', unknown: 'Can’t tell', write_failed: 'Not recorded; it will try again next time' } },
     ja: { start: 'AIB をはじめる', hosts: 'サイト / ホストの管理', hostsOff: '（上の手順が終わると使えます）', builtin: 'ガイド', later: '次のバージョン', unsure: '判定できません', skip: 'ガイドをスキップ', again: 'もう一度見る', dim: '「AIB をはじめる」が終わると使えます', here: 'このページ', pin: 'Windows Hello 未設定?先に PIN を設定',
       tourLine: 'すべて使えるようになりました:ほかのプラン、人格、第二の脳、役割を選んだり、複数のパートナーを一度に開いたりできます。', hello: ['Windows Hello を求められることがあります', 'Touch ID またはパスワードを求められることがあります'],
       step: { health: 'AIB がインストールされ動いている', pair: 'このブラウザを AIB につなぐ', claude: 'Claude を入れてサインイン', allow: 'このパソコンで AIB が Claude を開くのを許可', first: '最初の AI パートナーにひとこと話す', tour: 'メニュー全体を見る', host_add: 'ホストを 1 台追加', host_reach: 'AIB がそのホストにつながる', host_handoff: 'パートナーに管理を任せる', site_first: '最初のサイト' },
-      go: { provider_install: 'Claude をインストール', provider_relogin: 'Claude にサインイン', session_policy_init: '席の設定を開く', start_claude: 'Claude ではじめる', focus_chat: 'ひとこと話す', open_partner_panel: '「+ AI パートナー」を開く', add_host: 'ホストを追加', open_host_seat: 'ホスト管理のパートナーを開く' },
+      go: { provider_install: 'Claude をインストール', provider_relogin: 'Claude にサインイン', session_policy_init: '席の設定を開く', start_claude: 'Claude ではじめる', focus_chat: 'ひとこと話す', open_partner_panel: '「+ AI パートナー」を開く', add_host: 'ホストを追加', add_server: 'ホストを追加', open_host_seat: 'ホスト管理のパートナーを開く' },
       whyStep: { host_handoff: { no_container: '渡せるテストコンテナがまだありません(先に「最初のサイト」)', no_seat: 'テストコンテナはあります。ホスト管理のパートナーがまだいません', source_error: 'AIB がこの項目を読めません' }, site_first: { no_server: '先にサーバーを登録してください(上の「ホストを追加」)', no_receipt: 'テストサイトをまだ開いていません', not_registered: 'テストサイトは開きました。そのコンテナがまだ AIB に登録されていません', source_error: '開設レシートが読めないか形が違います' }, host_reach: { not_yet: 'まだ確認していないか、前回つながりませんでした', after_add: '先にホストを追加してください' } }, site: { howto: 'AI パートナーに「テストサイト開設」手順で署名シートを作ってもらい、確認してから承認してください。終わったらこのページへ', copy: 'AI への依頼をコピー', copied: 'コピーしました', prompt: '「テストサイト開設」手順(ez2-cloud-site-manual)で、登録したサーバーにテスト用サブドメインのサイトを開いてください。サブドメインは AIB の設定のもの。署名シートを作って確認させ、終わったら開設レシートを AIB の sites フォルダに書いてください', open: 'テストサイトを開く', winNo: 'この Windows 版ではまだホスト管理のパートナーを開けません' }, reach: { ok: 'つながります', no_key: 'このパソコンに AIB の接続キーがまだありません', no_ssh: 'このパソコンにシステムの ssh がありません', no_answer: '応答なし(タイムアウト、またはホストキー不一致)', refused: '相手が拒否しました', unexpected: '応答が想定外です', btn: '接続を確認', busy: '確認中、1 台最大 20 秒…', last: '前回つながった時刻 ', none: 'ホストがまだ追加されていません', fail: '確認できませんでした:' },
       why: { not_paired: 'まだペアリングしていません', not_found: 'このパソコンに Claude がありません', npm_only: 'この Claude は npm 版で、AIB では使えません', not_logged_in: 'Claude にまだサインインしていません', login_unknown: 'Claude のサインイン状態がまだ分かりません', no_policy: '席の設定がまだありません', no_claude: '席の設定に Claude がありません', none_yet: 'まだパートナーと話していません', seat_open: 'パートナーの準備ができました。下にひとこと入力してください', not_yet: 'まだメニュー全体を開いていません', after_first: '先にパートナーにひとこと話してください', none: 'ホストがまだありません', source_error: 'AIB がこの項目を読めません', unknown: '判定できません', write_failed: '記録できませんでした。次に開いたとき再試行します' } },
     ko: { start: 'AIB 시작하기', hosts: '사이트 / 호스트 관리', hostsOff: ' (위 단계를 마치면 열립니다)', builtin: '가이드', later: '다음 버전', unsure: '판단할 수 없음', skip: '안내 건너뛰기', again: '다시 보기', dim: '「AIB 시작하기」를 마치면 열립니다', here: '바로 이 페이지', pin: 'Windows Hello가 없나요? 먼저 PIN을 설정하세요',
       tourLine: '이제 모두 열렸습니다: 다른 플랜, 인격, 제2의 뇌, 역할을 고르거나 여러 파트너를 한 번에 열 수 있습니다.', hello: ['Windows Hello를 요청할 수 있음', 'Touch ID 또는 암호를 요청할 수 있음'],
       step: { health: 'AIB가 설치되어 실행 중', pair: '이 브라우저를 AIB에 연결', claude: 'Claude 설치 후 로그인', allow: '이 컴퓨터에서 AIB가 Claude를 열도록 허용', first: '첫 AI 파트너에게 한마디 하기', tour: '전체 메뉴 보기', host_add: '호스트 한 대 추가', host_reach: 'AIB가 그 호스트에 연결됨', host_handoff: '파트너에게 관리 맡기기', site_first: '첫 사이트' },
-      go: { provider_install: 'Claude 설치', provider_relogin: 'Claude 로그인', session_policy_init: '좌석 설정 열기', start_claude: 'Claude로 시작', focus_chat: '한마디 하기', open_partner_panel: '「+ AI 파트너」 열기', add_host: '호스트 추가', open_host_seat: '호스트 관리 파트너 열기' },
+      go: { provider_install: 'Claude 설치', provider_relogin: 'Claude 로그인', session_policy_init: '좌석 설정 열기', start_claude: 'Claude로 시작', focus_chat: '한마디 하기', open_partner_panel: '「+ AI 파트너」 열기', add_host: '호스트 추가', add_server: '호스트 추가', open_host_seat: '호스트 관리 파트너 열기' },
       whyStep: { host_handoff: { no_container: '넘길 테스트 컨테이너가 아직 없음(먼저 「첫 웹사이트」)', no_seat: '테스트 컨테이너는 있음. 호스트 관리 파트너가 아직 없음', source_error: 'AIB가 이 항목을 읽지 못함' }, site_first: { no_server: '먼저 서버를 등록하세요(위의 「호스트 추가」)', no_receipt: '아직 테스트 사이트를 열지 않음', not_registered: '테스트 사이트는 열렸고, 그 컨테이너가 아직 AIB에 등록되지 않음', source_error: '개설 영수증을 읽을 수 없거나 형식이 다름' }, host_reach: { not_yet: '아직 확인하지 않았거나 지난번에 연결되지 않음', after_add: '먼저 호스트를 추가하세요' } }, site: { howto: 'AI 파트너에게 「테스트 사이트 개설」 절차로 서명 시트를 만들게 하고, 확인 후 승인하세요. 끝나면 이 페이지로 돌아오세요', copy: 'AI에게 줄 말 복사', copied: '복사됨', prompt: '「테스트 사이트 개설」 절차(ez2-cloud-site-manual)대로 내가 등록한 서버에 테스트 서브도메인 사이트를 열어 주세요. 서브도메인은 AIB 설정에 있는 것. 서명 시트를 만들어 검토받고, 끝나면 개설 영수증을 AIB의 sites 폴더에 써 주세요', open: '테스트 사이트 열기', winNo: '이 Windows 버전은 아직 호스트 관리 파트너를 열 수 없음' }, reach: { ok: '연결됨', no_key: '이 컴퓨터에 아직 AIB 연결 키가 없음', no_ssh: '이 컴퓨터에 시스템 ssh가 없음', no_answer: '응답 없음(시간 초과 또는 호스트 키 불일치)', refused: '상대가 거부함', unexpected: '예상과 다른 응답', btn: '연결 확인', busy: '확인 중, 한 대당 최대 20초…', last: '마지막 연결 ', none: '아직 추가한 호스트가 없음', fail: '확인하지 못함: ' },
       why: { not_paired: '아직 페어링하지 않음', not_found: '이 컴퓨터에 Claude가 없음', npm_only: '이 Claude는 npm 버전이라 AIB에서 쓸 수 없음', not_logged_in: 'Claude에 아직 로그인하지 않음', login_unknown: 'Claude 로그인 여부를 아직 모름', no_policy: '좌석 설정이 아직 없음', no_claude: '좌석 설정에 Claude가 없음', none_yet: '아직 파트너와 대화하지 않음', seat_open: '파트너가 준비됐어요. 아래에 한마디 입력하세요', not_yet: '아직 전체 메뉴를 열지 않음', after_first: '먼저 파트너에게 한마디 하세요', none: '아직 호스트가 없음', source_error: 'AIB가 이 항목을 읽지 못함', unknown: '판단할 수 없음', write_failed: '기록하지 못했습니다. 다음에 열 때 다시 시도합니다' } },
   };
@@ -425,7 +425,8 @@
     start_claude: { hello: true, to: ['[data-add="1"]', '.adlg.ap [data-apcat="life"]', '.adlg.ap [data-apsub="life:0"]', '.adlg.ap .afoot .go'] },
     focus_chat: { to: ['#inp'], hole: '.send' }, // 客戶 11-26 18:5x:只挖 #inp 時送出鈕在洞外被蓋層吞 ⇒ 洞是整個輸入列(含送出鈕)
     open_partner_panel: { to: ['[data-add="1"]'] },
-    add_host: { to: ['[data-thopen="1"]', '[data-lrailgo="host"]'] },
+    add_host: { to: ['[data-lrailgo="host"]', '[data-srvnew="1"]'] },
+    add_server: { to: ['[data-lrailgo="host"]', '[data-srvnew="1"]'] }, // 6770f 030a5ffbf1:host_add 的 next_act 改叫 add_server;add_host 留著給舊 aibd // ebab8 22:1x:指引「加一台主機」= 登記一台伺服器那張表(guideGo 直接開);測試機視窗不再從指引帶去
     open_host_seat: { to: ['[data-add="1"]'] }, // 6770f IFACE-site-first r0 §三:B3 no_seat ⇒ 帶到「+ AI 夥伴」;「管理主機」模式危險度高,路線不替人點(guide_targets_whitelist)
   };
   // 新手期「+ AI 夥伴」只亮這一條路:聊天陪伴(= 開始用 Claude 那組)與 AI 那一列
@@ -558,6 +559,7 @@
   function guideGo(k) {
     if (!gOwn(GUIDE_GO, k)) return false;
     if (k === 'focus_chat') { const i = document.getElementById('inp'); if (i) i.focus(); return true; }
+    if ((k === 'add_server' || k === 'add_host') && typeof srvOpen === 'function' && srvOpen()) return true; // 直接打開「登記一台伺服器」表單
     const sel = guidePick(GUIDE_GO[k].to.filter((s) => !/^\.adlg/.test(s)), gHas, false);
     const e = sel && document.querySelector(sel); if (e) e.click();
     guideLoad().then(() => renderSoft()).catch(() => {});
@@ -2221,7 +2223,7 @@
     }
     const m = {
       sys: `<div class="thh"><b>本機狀態</b>${fBlkCtrl('sys')}</div>${h}`,
-      th: testHostHtml(),
+      th: (typeof srvHtml === 'function' ? srvHtml() : '') + testHostHtml(),
     };
     return fOrder().filter((id) => m[id]).map((id) => {
       let b = m[id]; if (!b) return '';
@@ -2951,10 +2953,8 @@
   const thErr = (c) => (typeof fpSay === 'function' ? fpSay : (t) => t)(((TH_ERR_L[thL()] || {})[c]) || TH_ERR[c] || '');
   // ebab8 14:00 B5(真 AIB 實看):客戶走指引「加一台主機」時,這一行用客戶字;開發用說明留在鈕的提示
   const TH_G = { 'zh-TW': { title: '主機', open: '加一台主機' }, en: { title: 'Hosts', open: 'Add a host' }, ja: { title: 'ホスト', open: 'ホストを追加' }, ko: { title: '호스트', open: '호스트 추가' } };
-  const thGuide = () => { try { const G = S.guide, c = G && !gSkipped() && guideCur(G); return !!(c && c.proj === 'hosts' && c.step && c.step.id === 'host_add'); } catch (e) { return false; } };
-  const thClosed = (none, open) => { const g = thGuide() && (TH_G[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TH_G['zh-TW']);
-    return g ? `<div class="thh"><b>${esc(g.title)}</b><button type="button" class="k" data-thopen="1" title="${esc(none)}">${esc(g.open)}</button></div>`
-      : `<div class="thh"><b>${esc(thX().title)}</b><span class="hv">${esc(none)}</span><button type="button" class="k" data-thopen="1">${esc(open)}</button></div>`; };
+  // ebab8 22:1x:指引「加一台主機」改帶到「登記一台伺服器」(srvHtml);測試機這一行一律是開發用的字,不再借「主機 / 加一台主機」
+  const thClosed = (none, open) => `<div class="thh"><b>${esc(thX().title)}</b><span class="hv">${esc(none)}</span><button type="button" class="k" data-thopen="1">${esc(open)}</button></div>`;
   const thW = () => TH_L[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TH_L['zh-TW'];
   function testHostHtml() {
     if (hasAct('test_host_list') !== true || (typeof thDev === 'function' && !thDev())) return '';
@@ -8538,7 +8538,7 @@
     handoff_target_pending: '這一版還不能交:交給夥伴的對象是這條流程建好的測試容器,要等容器那一步做好', write_failed: '那台寫不進夥伴的登入行,沒有交出去', remove_failed: '那台的夥伴登入行拿不掉;這台先別再交給別人,重按一次「收回」',
     kind: '這一版只能交測試機', add_body: '送出的內容不對,關掉重新選一次', remove_body: '送出的內容不對,重新讀過再收回', store: 'AIB 讀不到已交出的主機清單', no_home: 'AIB 找不到自己的資料夾,夥伴鑰匙放不進去', system_dir_unreadable: 'AIB 讀不到系統資料夾,夥伴鑰匙放不進去',
     // 6770f 210c83ce9e managed_host_add {from:"manual"}(登記伺服器,只檢查連線)
-    host_addr_not_ip: '位址要填 IP(例如 192.0.2.20),不收網域名', bad_name: '代號只能小寫英數和 -(1–32 字,不能 - 開頭)', bad_port: '埠要是 1–65535', bad_user: '使用者要小寫英數、_ . -,開頭是小寫字母或 _', bad_reach_from: '「這台的出口 IP」要是一個 IP', bad_hostkey: '主機金鑰要是一行 ssh-ed25519 開頭的公鑰',
+    host_addr_not_ip: '位址要填 IP(例如 192.0.2.20),不收網域名', bad_name: '代號只能小寫英數和 -(1–32 字,不能 - 開頭)', bad_port: '埠要是 1–65535', bad_user: '使用者要小寫英數、_ . -,開頭是小寫字母或 _', bad_reach_from: '「這台的 tailnet 位址」要是一個 IP;沒有就留空', bad_hostkey: '主機金鑰要是一行 ssh-ed25519 開頭的公鑰',
     host_key_needed: '你這台電腦沒認過這台主機:請把主機商後台給的主機金鑰(ssh-ed25519 開頭那行)貼進來', host_key_mismatch: '你貼的主機金鑰跟這台電腦認得的不一樣,為了安全沒有加;請跟主機商後台再對一次', host_key_conflict: '這台電腦對這個位址記了不只一把金鑰,判不出哪把才對,沒有加', host_key_revoked: '這把主機金鑰在你電腦裡被標成撤銷,沒有加', interfaces_unreadable: 'AIB 讀不到這台電腦的網路位址,判不出那個位址能不能加',
     keygen_failed: '夥伴鑰匙沒做出來(系統的 ssh-keygen 沒成功)', key_unsafe: '夥伴鑰匙檔的權限不安全(別的帳號讀得到),為了安全不用它', bad_public_key: '夥伴鑰匙的公鑰檔壞了,為了安全不用它', partner_key_half: '夥伴鑰匙只剩公鑰、私鑰不見了;AIB 不會覆蓋,先別交管,這件請找管理這台 AIB 的人' };
   const HS_ADDR = { loopback: '本機位址(127.x / ::1)', link_local: 'link-local 位址', this_computer: '這台電腦自己', reserved: '保留段位址', multicast: '多播位址', unspecified: '0.0.0.0 這類未指定位址', no_address: '查不到這個名稱的位址' };
@@ -8620,27 +8620,44 @@
     const msg = A.hsOffMsg ? `<div class="trm bad" data-hsoffmsg>${esc(A.hsOffMsg)}</div>` : '';
     return apRow(A, 'hosts', '可管的主機', '<em class="apex">不開(看不到也碰不到任何主機)</em>', `<div class="apn">預設不開:這一位看不到、也連不到任何主機。注意:代連 = 把那台主機的 shell 交給這位 AI,不是唯讀</div><div class="aplab apgold">伺服器</div>${chips}${hsTestChips()}${msg}`);
   }
+  // ebab8 22:1x:同一張「登記一台伺服器」表,開席視窗(管理主機)與左欄 功能 › 主機 兩處叫;H.at 記開在哪一處,不會兩處同時畫
+  function hsFormHtml(H) { const F = H.f; return `<div class="ptf"><b>登記一台伺服器(只檢查連線)</b>
+      <input class="apq" data-hsf="name" value="${esc(F.name)}" maxlength="32" placeholder="代號(小寫英數和 -,例如 web-1)" aria-label="伺服器代號" autocomplete="off" spellcheck="false">
+      <input class="apq" data-hsf="addr" value="${esc(F.addr)}" maxlength="45" placeholder="IP(例如 192.0.2.20)" aria-label="位址" autocomplete="off" spellcheck="false">
+      <input class="apq" data-hsf="port" value="${esc(F.port)}" maxlength="5" inputmode="numeric" placeholder="埠(預設 22)" aria-label="埠" autocomplete="off">
+      <input class="apq" data-hsf="user" value="${esc(F.user)}" maxlength="32" placeholder="使用者(小寫,例如 aibreach)" aria-label="使用者" autocomplete="off" spellcheck="false">
+      <input class="apq" data-hsf="hostkey" value="${esc(F.hostkey || '')}" maxlength="200" placeholder="主機金鑰 ssh-ed25519 …(這台電腦沒連過它才要填)" aria-label="主機金鑰" autocomplete="off" spellcheck="false">
+      <input class="apq" data-hsf="from" value="${esc(F.from || '')}" maxlength="45" placeholder="這台的 tailnet 位址(選填;同一個 tailnet 才填,沒有就留空)" aria-label="這台的 tailnet 位址" autocomplete="off" spellcheck="false">
+      <div class="apn">只登記給「檢查連線」用:AI 不能在它上面跑指令、不能交給夥伴。這一步不會連過去;主機金鑰先用你電腦認得的那把,沒有才用你貼的,驗證窗列出它完整的 SHA256 值,請跟主機商後台對過再按。本機、這台自己、link-local 的位址不能加</div>
+      <div class="ptact"><button type="button" class="go" data-hsok="1" ${H.busy ? 'disabled' : ''}>加</button><button type="button" class="k" data-hsno="1">取消</button></div></div>`; }
+  function hsReachHtml(H) { return H.reach ? `<div class="hsreach"><div class="apn">「${esc(H.reach.name)}」登記好了。下面這一行要放進那台主機的 authorized_keys,才檢查得到連線:由開站簽核單放上去(要本人驗證),AI 不會自己連過去放。放好後到指引按「檢查連線」。不用你自己貼到哪裡;「複製這一行」是給寫簽核單的 AI 夥伴用的</div>${H.reach.open ? '<div class="apn">沒填 tailnet 位址:這一行不限從哪裡連進來,但仍只准跑「檢查連線」那一個指令</div>' : ''}<code class="hsrl">${esc(H.reach.line)}</code><button type="button" class="k" data-hscopy="1">${H.reach.copied ? '已複製' : '複製這一行'}</button></div>` : ''; }
+  function srvOpen() {
+    if (!hsHas('add')) return false;
+    const H = S.hs; H.f = { name: '', addr: '', port: '', user: '', hostkey: '', from: '' }; H.at = 'rail'; H.msg = null; H.reach = null;
+    S.lMin = false; const lm = lFoldMap(), fm = fFoldMap(); lm.host = false; fm.th = false; lSave(); if (H.list === null && hsHas('list')) hsLoad();
+    render(); const i = document.querySelector('[data-hsf="name"]'); if (i) i.focus(); return true;
+  }
+  // 左欄 功能 › 主機:伺服器(只檢查連線)一行一台 + 「+ 登記一台伺服器」;測試機(開發用)照舊接在下面
+  function srvHtml() {
+    if (!hsHas('add')) return ''; // 沒有 managed_host_add 就整區不畫
+    const H = S.hs, SV = (H.list || []).filter((h) => h.kind === 'server'), T = TH_G[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TH_G['zh-TW'];
+    const rows = SV.map((h) => `<div class="hrow"><span class="hd"></span><span class="hn">${esc(h.name)}</span><span class="hv">${esc(hsLine(h))}</span></div>`).join('');
+    const form = H.f && H.at === 'rail' ? hsFormHtml(H) : `<div class="ptact"><button type="button" class="k" data-srvnew="1">+ 登記一台伺服器</button></div>`;
+    const msg = H.at === 'rail' && H.msg ? `<div class="trm${H.msg.bad ? ' bad' : ''}" data-hsmsg>${esc(H.msg.text)}</div>` : '';
+    return `<div class="thh"><b>${esc(T.title)}</b></div><div class="apn">伺服器只登記給「檢查連線」用:AI 不能在上面跑指令、不能交給夥伴</div>${rows}${H.at === 'rail' ? hsReachHtml(H) : ''}${form}${msg}`;
+  }
   function hsRow(A) {
     const H = S.hs, L = (H.list || []).filter((h) => h.kind !== 'server'), SV = (H.list || []).filter((h) => h.kind === 'server'), sel = (A.hosts || []).filter((id) => L.some((h) => h.id === id));
     const sum = sel.length ? sel.map((id) => (L.find((h) => h.id === id) || {}).name).join('、') : '還沒選';
     const rows = H.list === null ? '<div class="apn">讀取中…</div>' : L.length ? `<div class="apl">${L.map((h) => H.del === h.id
       ? `<div class="cfm rgc">從清單拿掉「${esc(h.name)}」?立刻生效:用它的夥伴之後連不到,正在跑的會被停掉。<span class="ptact"><button type="button" class="k" data-hsdelno="1">不拿掉</button><button type="button" class="go danger" data-hsdelok="${esc(h.id)}" ${H.busy ? 'disabled' : ''}>拿掉</button></span></div>`
       : `<div class="rgr"><button type="button" class="apr ${sel.includes(h.id) ? 'on' : ''}" data-hspick="${esc(h.id)}" role="checkbox" aria-checked="${sel.includes(h.id)}"><b>${sel.includes(h.id) ? '☑' : '☐'} ${esc(h.name)}</b><i>${esc(hsLine(h))}</i></button>${hsHas('remove') ? `<span class="pta"><button type="button" class="ptx" title="從清單拿掉" aria-label="拿掉主機 ${esc(h.name)}" data-hsdel="${esc(h.id)}">🗑</button></span>` : ''}</div>`).join('')}</div>` : '<div class="apn">清單上還沒有主機</div>';
-    const F = H.f;
-    const form = !hsHas('add') ? '' : F ? `<div class="ptf"><b>加一台主機</b>
-      <input class="apq" data-hsf="name" value="${esc(F.name)}" maxlength="32" placeholder="代號(小寫英數和 -,例如 web-1)" aria-label="伺服器代號" autocomplete="off" spellcheck="false">
-      <input class="apq" data-hsf="addr" value="${esc(F.addr)}" maxlength="45" placeholder="IP(例如 192.0.2.20)" aria-label="位址" autocomplete="off" spellcheck="false">
-      <input class="apq" data-hsf="port" value="${esc(F.port)}" maxlength="5" inputmode="numeric" placeholder="埠(預設 22)" aria-label="埠" autocomplete="off">
-      <input class="apq" data-hsf="user" value="${esc(F.user)}" maxlength="32" placeholder="使用者(小寫,例如 aibreach)" aria-label="使用者" autocomplete="off" spellcheck="false">
-      <input class="apq" data-hsf="hostkey" value="${esc(F.hostkey || '')}" maxlength="200" placeholder="主機金鑰 ssh-ed25519 …(這台電腦沒連過它才要填)" aria-label="主機金鑰" autocomplete="off" spellcheck="false">
-      <input class="apq" data-hsf="from" value="${esc(F.from || '')}" maxlength="45" placeholder="這台電腦的出口 IP(選填;授權行只准從它來)" aria-label="這台電腦的出口 IP" autocomplete="off" spellcheck="false">
-      <div class="apn">只登記給「檢查連線」用:AI 不能在它上面跑指令、不能交給夥伴。這一步不會連過去;主機金鑰先用你電腦認得的那把,沒有才用你貼的,驗證窗列出它完整的 SHA256 值,請跟主機商後台對過再按。本機、這台自己、link-local 的位址不能加</div>
-      <div class="ptact"><button type="button" class="go" data-hsok="1" ${H.busy ? 'disabled' : ''}>加</button><button type="button" class="k" data-hsno="1">取消</button></div></div>`
+    const form = !hsHas('add') ? '' : H.f && H.at !== 'rail' ? hsFormHtml(H)
       : '<div class="ptact"><button type="button" class="k" data-hsnew="1">+ 登記一台伺服器(只檢查連線)</button></div>';
     const svl = SV.length ? `<div class="apn hssv">只檢查連線的伺服器(不能勾給夥伴):${esc(SV.map((h) => h.name).join('、'))}</div>` : '';
-    const rl = H.reach ? `<div class="hsreach"><div class="apn">「${esc(H.reach.name)}」登記好了。下面這一行要放進那台主機的 authorized_keys,才檢查得到連線:由開站簽核單放上去(要本人驗證),AI 不會自己連過去放。放好後到指引按「檢查連線」</div><code class="hsrl">${esc(H.reach.line)}</code><button type="button" class="k" data-hscopy="1">${H.reach.copied ? '已複製' : '複製這一行'}</button></div>` : '';
+    const rl = H.at !== 'rail' ? hsReachHtml(H) : '';
     const msg = H.msg ? `<div class="trm${H.msg.bad ? ' bad' : ''}" data-hsmsg>${esc(H.msg.text)}</div>` : '';
-    return apRow(A, 'hosts', '可管的主機', esc(sum), `<div class="ademo hswarn">${esc(HS_SHELL)}</div><div class="apn">這一位只看得到、只連得到你勾的這幾台;拿不到金鑰,由 AIB 代連,每條指令都留紀錄</div><div class="aplab apgold">伺服器</div>${rows}${svl}${rl}${form}${hsTestChips()}${A.hsOffMsg ? `<div class="trm bad" data-hsoffmsg>${esc(A.hsOffMsg)}</div>` : ''}${msg}`);
+    return apRow(A, 'hosts', '可管的主機', esc(sum), `<div class="ademo hswarn">${esc(HS_SHELL)}</div><div class="apn">這一位只看得到、只連得到你勾的這幾台;拿不到金鑰,由 AIB 代連,每條指令都留紀錄</div><div class="aplab apgold">伺服器</div>${rows}${svl}${rl}${form}${hsTestChips()}${A.hsOffMsg ? `<div class="trm bad" data-hsoffmsg>${esc(A.hsOffMsg)}</div>` : ''}${H.at !== 'rail' ? msg : ''}`);
   }
   const hsIp = (v) => /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(v) || (/^[0-9A-Fa-f:.]{2,45}$/.test(v) && v.includes(':'));
   function hsCheck(F) {
@@ -8665,7 +8682,7 @@
       const r = await fingerAct(HS_ACTS.add, body);
       if (!rgOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' });
       H.f = null; H.msg = { text: '已登記伺服器「' + body.name + '」(只檢查連線)' }; H.busy = false;
-      H.reach = typeof r.reach_line === 'string' && /^restrict,command="[^"\n]{1,80}",from="[0-9A-Fa-f:.]{2,45}" ssh-ed25519 [A-Za-z0-9+/]+={0,2} [A-Za-z0-9._-]{1,40}$/.test(r.reach_line) ? { name: body.name, line: r.reach_line } : null; // 伺服器不勾給席(只檢查連線)
+      H.reach = typeof r.reach_line === 'string' && /^restrict,command="[^"\n]{1,80}"(?:,from="[0-9A-Fa-f:.]{2,45}")? ssh-ed25519 [A-Za-z0-9+/]+={0,2} [A-Za-z0-9._-]{1,40}$/.test(r.reach_line) ? { name: body.name, line: r.reach_line, open: !/,from="/.test(r.reach_line) } : null; // 伺服器不勾給席(只檢查連線)
       return hsLoad();
     } catch (e) { H.msg = { bad: true, text: '沒有加:' + (hsCode(e) === 'host_name_taken' ? '代號跟另一台重複' : hsWhy(e)) }; }
     H.busy = false; render();
@@ -8687,7 +8704,8 @@
     const H = S.hs, A = S.add;
     const pk = x.closest('[data-hspick]'); if (pk && A) { const id = pk.dataset.hspick, L = A.hosts || []; A.hosts = L.includes(id) ? L.filter((y) => y !== id) : L.concat(id); A.key = idem(); render(); return true; }
     if (x.closest('[data-hscopy]')) { const R = H.reach; if (R) { try { await navigator.clipboard.writeText(R.line); R.copied = true; } catch (e) { R.copied = false; } render(); } return true; } // 複製不了:字還在畫面上
-    if (x.closest('[data-hsnew]')) { H.f = { name: '', addr: '', port: '', user: '', hostkey: '', from: '' }; H.msg = null; H.reach = null; render(); const i = document.querySelector('[data-hsf="name"]'); if (i) i.focus(); return true; }
+    if (x.closest('[data-srvnew]')) return srvOpen();
+    if (x.closest('[data-hsnew]')) { H.f = { name: '', addr: '', port: '', user: '', hostkey: '', from: '' }; H.at = 'add'; H.msg = null; H.reach = null; render(); const i = document.querySelector('[data-hsf="name"]'); if (i) i.focus(); return true; }
     if (x.closest('[data-hsno]')) { H.f = null; H.msg = null; render(); return true; }
     if (x.closest('[data-hsok]')) { await hsAdd(); return true; }
     const dl = x.closest('[data-hsdel]'); if (dl) { H.del = dl.dataset.hsdel; render(); return true; }
@@ -9525,7 +9543,7 @@
     const gdo = x.closest('[data-ggo]'); if (gdo) return guideGo(gdo.dataset.ggo);
     const gtw = x.closest('[data-gtw]'); if (gtw) { const O = S.gOpen || (S.gOpen = {}), k = gtw.dataset.gtw, P = gProj(S.guide, k); O[k] = !(gOwn(O, k) ? O[k] : !(P && gSteps(P, k).every((s) => ['ok', 'later'].includes(gState(s))))); return render(); }
     if (x.closest('[data-gagain]')) return guideSkip(false);
-    if (x.closest('[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hscopy]') && await hsClick(x)) return; // S2 管理主機
+    if (x.closest('[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hscopy],[data-srvnew]') && await hsClick(x)) return; // S2 管理主機
     if (x.closest('[data-rgedit],[data-rgdel],[data-rgno],[data-rgok],[data-rgback],[data-rgdelok],[data-rgundo],[data-rgao],[data-rgrs]') && await rgClick(x)) return; // S4 人格 / 大腦 / 角色
     if (x.closest('[data-ptnew],[data-ptfine],[data-ptedit],[data-ptdel],[data-ptdelno],[data-ptdelok],[data-ptbase],[data-ptit],[data-ptno],[data-ptok],[data-ptpick],[data-ptsa],[data-ptap],[data-ptrv]') && await ptClick(x)) return; // S3 權限模板
     // c44:這一輪模型沒有回應 ⇒ 把你最後一句 @ 它的話再送一次(同一串、只送它)

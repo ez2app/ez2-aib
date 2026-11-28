@@ -1120,7 +1120,11 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       for (const x of [w, m]) { x.S.guide = nx; x.S.version = { dev: false }; }
       ok(w.X.gState(nx.projects[1].steps[0]) === 'later' && m.X.gState(nx.projects[1].steps[0]) === 'later' && w.X.guideCur(nx) === null && !/data-ggo="add_host"/.test(w.X.guideHtml()) && !/data-ggo="add_host"/.test(m.X.guideHtml()), 'reason: guide_host_add_follows_aibd_next_version');
       m.S.guide = all; m.S.version = { dev: false }; ok(m.X.gState(ha) === 'bad', 'reason: guide_host_add_page_does_not_override_aibd');
-      ok(m.X.gState(st('host_add', true, 'ok', 'add_host')) === 'ok', 'reason: guide_host_add_done_shows_done'); }
+      ok(m.X.gState(st('host_add', true, 'ok', 'add_host')) === 'ok', 'reason: guide_host_add_done_shows_done');
+      // 6770f 030a5ffbf1:host_add 的 next_act 改 add_server ⇒ 鈕照畫、字同「加一台主機」、四語都有;舊 add_host 仍認
+      const sv = G(cOk, aOk, fOk, tOk, true); sv.projects[1].steps[0] = st('host_add', false, 'none', 'add_server'); m.S.guide = sv;
+      ok(/data-ggo="add_server"[^>]*>加一台主機</.test(m.X.guideHtml()) && ['zh-TW', 'en', 'ja', 'ko'].every((l) => m.X.GUIDE_W[l].go.add_server) && m.X.GUIDE_GO.add_server && m.X.GUIDE_GO.add_host, 'reason: guide_add_server_button'); }
+
     const X = c.X;
     // 四語:每個步驟、鈕、原因短碼都有字
     const W = X.GUIDE_W, steps = X.GUIDE_STEPS.start.concat(X.GUIDE_STEPS.hosts), gos = Object.keys(X.GUIDE_GO), whys = Object.keys(W['zh-TW'].why);
@@ -1168,6 +1172,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => ['not_yet', 'after_add'].every((k) => r.X.GUIDE_W[l].whyStep.host_reach[k]) && ['ok', 'no_key', 'no_ssh', 'no_answer', 'refused', 'unexpected', 'btn', 'busy', 'last', 'none', 'fail'].every((k) => r.X.GUIDE_W[l].reach[k])), 'reason: host_reach_four_langs');
     })());
     ok(ws.includes("      if (x.closest('[data-greach]')) return hrCheck();"), 'reason: host_reach_click_wired');
+    ok(ws.includes("    if ((k === 'add_server' || k === 'add_host') && typeof srvOpen === 'function' && srvOpen()) return true;") && ws.includes("      th: (typeof srvHtml === 'function' ? srvHtml() : '') + testHostHtml(),"), 'reason: srv_guide_opens_form');
     // 6770f IFACE-site-first r0 §三:B3 host_handoff / B4 site_first 照 aibd 的 why 寫自己的字;howto 只給複製一句話(頁面不產簽核單、不寫真網域);站網址只在 ok 且形狀對才畫
     lateChecks.push((async () => {
       const r = mk(); r.S.version = { dev: false }; r.S.gOpen = { hosts: true };
@@ -1231,18 +1236,19 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         ok((ph.match(/>✓</g) || []).length === 1 && (ph.match(/>▶</g) || []).length === 1 && (ph.match(/>🔒</g) || []).length === 4 && w.S.guide === null, 'reason: guide_unpaired_401_draws_two ' + ph); })().catch((e) => { console.error(e); process.exitCode = 1; }); }
     // 終點白名單:next_act 只當鍵;沒有放行 / 本人確認 / 加測試機 / dgrs / work 那幾顆
     const GO = JSON.stringify(Object.values(X.GUIDE_GO).map((v) => v.to));
-    ok(!/spok|lcgo|relogin|thadd|hsok|dgrs|work|apmode|danger/.test(GO) && Object.keys(X.GUIDE_GO).every((k) => X.GUIDE_GO[k].to.every((s) => /^(\[data-(add|startclaude|thopen)="1"\]|\[data-lrailgo="host"\]|\.adlg\.ap \[data-ap(cat|sub)="life(:0)?"\]|\.adlg\.ap \.afoot \.go|#inp)$/.test(s))), 'reason: guide_targets_whitelist ' + GO);
+    ok(!/spok|lcgo|relogin|thadd|hsok|dgrs|work|apmode|danger/.test(GO) && Object.keys(X.GUIDE_GO).every((k) => X.GUIDE_GO[k].to.every((s) => /^(\[data-(add|startclaude|srvnew)="1"\]|\[data-lrailgo="host"\]|\.adlg\.ap \[data-ap(cat|sub)="life(:0)?"\]|\.adlg\.ap \.afoot \.go|#inp)$/.test(s))), 'reason: guide_targets_whitelist ' + GO);
     c.S.guide = G(cOk, aOk, st('first', false, 'none_yet', 'constructor'), st('tour', false, 'after_first', 'open_partner_panel'));
     ok(!/data-ggo/.test(X.guideHtml()), 'reason: guide_unknown_act_no_button');
     c.S.guide = G(cOk, aOk, st('first', false, 'none_yet', 'start_claude'), st('tour', false, 'after_first', 'open_partner_panel'));
     ok(/data-ggo="start_claude">開始用 Claude<\/button><em class="ghello">可能要 Touch ID 或密碼<\/em>/.test(X.guideHtml()) && ['provider_install', 'provider_relogin', 'session_policy_init', 'start_claude'].every((k) => X.GUIDE_GO[k].hello === true) && !X.GUIDE_GO.focus_chat.hello && !X.GUIDE_GO.open_partner_panel.hello, 'reason: guide_hello_marked_before_press');
     // ebab8 14:00 B5:客戶走「加一台主機」時,測試機那一行用客戶字、開發說明進鈕的提示;沒走指引時照舊
+    // ebab8 22:1x 改:指引「加一台主機」帶到「登記一台伺服器」;測試機這一行不再借「主機 / 加一台主機」的字
     { const i0 = ws.indexOf('  const TH_G = '), i1 = ws.indexOf('  const thW = () => TH_L['); ok(i0 > 0 && i1 > i0, 'reason: b5_block_found');
       const box = { S: {}, esc: c.esc, askLang: () => 'zh-TW', thX: () => ({ title: '測試機' }), gSkipped: () => false, guideCur: (G) => G.cur };
       vm.createContext(box); vm.runInContext(ws.slice(i0, i1) + '\nthis.thClosed = thClosed;', box);
       box.S.guide = { cur: { proj: 'hosts', step: { id: 'host_add' } } }; const g = box.thClosed('開發用的功能', '從這台的 ssh 設定加');
       box.S.guide = null; const d = box.thClosed('開發用的功能', '從這台的 ssh 設定加');
-      ok(/<b>主機<\/b><button type="button" class="k" data-thopen="1" title="開發用的功能">加一台主機<\/button>/.test(g) && !/class="hv"/.test(g) && /<b>測試機<\/b><span class="hv">開發用的功能<\/span>/.test(d), 'reason: guide_b5_host_words ' + g);
+      ok(g === d && /<b>測試機<\/b><span class="hv">開發用的功能<\/span>/.test(d) && !/加一台主機/.test(g), 'reason: guide_b5_host_words ' + g);
       const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(/\.thh\{flex-wrap:wrap\}/.test(css) && /\.thh \.k\{white-space:nowrap\}/.test(css), 'reason: guide_b5_button_not_clipped'); }
     // ebab8 14:00 B6:Windows 配對頁不叫人開終端機、不出 aibd;Mac 原字
     { const i0 = ws.indexOf('  const PAIR_WIN_SAY = '), i1 = ws.indexOf('  function cdLeft() {'); ok(i0 > 0 && i1 > i0, 'reason: b6_block_found');
@@ -2305,7 +2311,7 @@ const hsChecks = (async () => {
   ctx.fingerAct = ctx.act;
   ctx.thWant = () => true; ctx.thX = () => ({ title: '測試機', loading: '讀取中…', tap: '點一下開', given: '已交給夥伴管', give: '交給夥伴管', cantGive: '這台不能交', evid: '交給夥伴的測試機,上面的收據在那段時間不能當證據', testNo: '測試機還不能交給夥伴管:這一版 AIB 還沒有;要管就先在「伺服器」加一台主機' }); ctx.thW = () => ({ none: '開發用的功能,按了才讀這台的 ssh 設定', open: '從這台的 ssh 設定加' });
   const tloads = []; ctx.setTimeout = (f) => { tloads.push(f); }; ctx.thLoad = () => {};
-  vm.runInContext('// x' + blk + '\nthis.F = { hsModeBtn, hsCan, hsLoad, hsRow, hsRowOff, hsCheck, hsClick, HS_SHELL, hsWinWait, HS_WIN_NET, hsWhy, hsLogLoad, hsLogHtml, HS_WHY, hsTestChips, hsTestAdd, hsCandLoad, TH_EVID };', ctx);
+  vm.runInContext('// x' + blk + '\nthis.F = { hsModeBtn, hsCan, hsLoad, hsRow, hsRowOff, hsCheck, hsClick, HS_SHELL, hsWinWait, HS_WIN_NET, hsWhy, hsLogLoad, hsLogHtml, HS_WHY, hsTestChips, hsTestAdd, hsCandLoad, TH_EVID, srvHtml, srvOpen };', ctx);
   const F = ctx.F;
   ok(ctx.AP_MODE.host[0] === '管理主機' && ctx.AP_MODE.host[1] === '高', 'reason: hs_mode_words');
   // 預設不顯示:能力沒列 host、或沒有主機清單 act ⇒ 整顆不畫(不放灰的)
@@ -2373,6 +2379,12 @@ const hsChecks = (async () => {
     let hh = F.hsRow(S.add); ok(hh.includes('<code class="hsrl">' + RL.replace(/"/g, '&quot;') + '</code>') && /data-hscopy="1">複製這一行</.test(hh) && hh.includes('由開站簽核單放上去') && !/終端機/.test(hh), 'reason: hs_server_reach_shown');
     store.reply.managed_host_add = { done: true, id: 'h4', reach_line: 'restrict,command="x",from="1.2.3.4" ssh-rsa AAAA evil\nmore' }; await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good); await F.hsClick(mk('[data-hsok]'));
     ok(S.hs.reach === null && !/hsrl/.test(F.hsRow(S.add)), 'reason: hs_server_reach_shape_checked');
+    // 3e53b L1:50339 沒填 from 也回 reach_line ⇒ 照樣畫、可複製,另加一句不限來源;有 from 時不出那句
+    { const RN = 'restrict,command="echo OK reach" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexample aibd-reach'; store.reply.managed_host_add = { done: true, id: 'h5', reach_line: RN }; await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good); await F.hsClick(mk('[data-hsok]'));
+      const hn = F.hsRow(S.add); ok(S.hs.reach && S.hs.reach.line === RN && hn.includes('<code class="hsrl">') && hn.includes('這一行不限從哪裡連進來') && /data-hscopy="1"/.test(hn), 'reason: hs_server_reach_no_from');
+      store.reply.managed_host_add = { done: true, id: 'h6', reach_line: RL }; await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good); await F.hsClick(mk('[data-hsok]')); ok(!F.hsRow(S.add).includes('不限從哪裡連進來') && F.hsRow(S.add).includes('不用你自己貼到哪裡'), 'reason: hs_server_reach_from_note_only_without_from'); }
+    // 3e53b L2:欄位是 tailnet 位址,不是出口 IP(Starlink 出口會變)
+    ok(ws.includes('placeholder="這台的 tailnet 位址(選填;同一個 tailnet 才填,沒有就留空)"') && !/出口 IP/.test(ws.slice(ws.indexOf('  const HS_WHY'), ws.indexOf('  function hsRow('))), 'reason: hs_server_from_is_tailnet');
     const L0 = store.reply.managed_host_list; store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops', kind: 'test' }, { id: 's1', name: 'srv-a', addr: '192.0.2.20', port: 22, user: 'aibreach', kind: 'server' }] }; await F.hsLoad();
     hh = F.hsRow(S.add); ok(/data-hspick="h1"/.test(hh) && !/data-hspick="s1"/.test(hh) && hh.includes('只檢查連線的伺服器(不能勾給夥伴):srv-a'), 'reason: hs_server_not_pickable');
     store.reply.managed_host_list = L0; await F.hsLoad();
@@ -2382,6 +2394,17 @@ const hsChecks = (async () => {
     let cp = ''; ctx.navigator = { clipboard: { writeText: async (x) => { cp = x; } } }; S.hs.reach = { name: 'srv-a', line: RL };
     await F.hsClick(mk('[data-hscopy]')); ok(cp === RL && S.hs.reach.copied === true && /data-hscopy="1">已複製</.test(F.hsRow(S.add)), 'reason: hs_server_copy');
     S.hs.reach = null; S.hs.f = null;
+    // ebab8 22:1x:左欄 功能 › 主機 也有同一張表(srvOpen 一個入口、兩處叫);開在哪一處就只畫在那一處
+    const LM = {}, FM = {}; let saved = 0; ctx.lFoldMap = () => LM; ctx.fFoldMap = () => FM; ctx.lSave = () => { saved++; }; ctx.TH_G = { 'zh-TW': { title: '主機' } }; ctx.askLang = () => 'zh-TW';
+    store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops', kind: 'test' }, { id: 's1', name: 'srv-a', addr: '192.0.2.20', port: 22, user: 'aibreach', kind: 'server' }] }; await F.hsLoad();
+    let rv = F.srvHtml(); ok(/<b>主機<\/b>/.test(rv) && rv.includes('<span class="hn">srv-a</span>') && !rv.includes('測試機') && /data-srvnew="1">\+ 登記一台伺服器</.test(rv) && !/data-hsf=/.test(rv), 'reason: srv_rail_block');
+    LM.host = true; FM.th = true; S.lMin = true; await F.hsClick(mk('[data-srvnew]'));
+    ok(S.hs.at === 'rail' && S.hs.f && LM.host === false && FM.th === false && S.lMin === false && saved > 0 && /data-hsf="name"/.test(F.srvHtml()) && !/data-hsf="name"/.test(F.hsRow(S.add)), 'reason: srv_open_from_rail');
+    Object.assign(S.hs.f, good); store.reply.managed_host_add = { done: true, id: 's2', reach_line: RL }; await F.hsClick(mk('[data-hsok]'));
+    rv = F.srvHtml(); ok(rv.includes('<code class="hsrl">') && /data-hsmsg>已登記伺服器「srv-a」/.test(rv) && !F.hsRow(S.add).includes('hsrl') && !/data-hsmsg>已登記/.test(F.hsRow(S.add)), 'reason: srv_rail_result_stays_in_rail');
+    await F.hsClick(mk('[data-hsnew]')); ok(S.hs.at === 'add' && /data-hsf="name"/.test(F.hsRow(S.add)) && !/data-hsf="name"/.test(F.srvHtml()), 'reason: srv_dialog_form_stays_in_dialog');
+    store.has.managed_host_add = false; ok(F.srvHtml() === '' && F.srvOpen() === false, 'reason: srv_needs_act'); store.has.managed_host_add = true;
+    S.hs.f = null; S.hs.at = ''; S.hs.reach = null; S.hs.msg = null; store.reply.managed_host_list = L0; await F.hsLoad();
     store.reply.managed_host_add = { done: true, id: 'h5' }; }
   store.reply.managed_host_add = {}; await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good); await F.hsClick(mk('[data-hsok]'));
   ok(S.hs.f && S.hs.msg.bad && /沒有加/.test(S.hs.msg.text), 'reason: hs_add_claims_without_done');
@@ -2428,7 +2451,7 @@ const hsChecks = (async () => {
   ok(/\['可管的主機', Array\.isArray\(b\.hosts\)/.test(ws) && /managed_host_add: \(b\) =>/.test(ws), 'reason: hs_card_words');
   ok(/\.adlg \.adang\.d3\{color:var\(--orange\)\}/.test(read('apps/web/dist/ws.css')), 'reason: hs_css');
   const mainClick = (ws.split('  async function onMainClick(e) {')[1] || '').slice(0, 1500);
-  ok(/if \(x\.closest\('\[data-hspick\],\[data-hsnew\],\[data-hsno\],\[data-hsok\],\[data-hsdel\],\[data-hsdelno\],\[data-hsdelok\],\[data-hscopy\]'\) && await hsClick\(x\)\) return;/.test(mainClick), 'reason: hs_click_not_wired');
+  ok(/if \(x\.closest\('\[data-hspick\],\[data-hsnew\],\[data-hsno\],\[data-hsok\],\[data-hsdel\],\[data-hsdelno\],\[data-hsdelok\],\[data-hscopy\],\[data-srvnew\]'\) && await hsClick\(x\)\) return;/.test(mainClick), 'reason: hs_click_not_wired');
   ok(/if \(x\.closest\('\[data-ptnew\],\[data-ptfine\],\[data-ptedit\],\[data-ptdel\],\[data-ptdelno\],\[data-ptdelok\],\[data-ptbase\],\[data-ptit\],\[data-ptno\],\[data-ptok\],\[data-ptpick\],\[data-ptsa\],\[data-ptap\],\[data-ptrv\]'\) && await ptClick\(x\)\) return;/.test(mainClick), 'reason: pt_click_not_wired');
 })();
 
@@ -3982,7 +4005,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok(css.includes('.upper.lmin{grid-template-columns:minmax(38px,0fr)') && css.includes('.upper.rmin{grid-template-columns:minmax(0,.92fr) minmax(0,1.7fr) minmax(38px,0fr)}') && css.includes('transition:grid-template-columns') && css.includes('.col-rail{'), 'reason: col_min_css_missing');
   ok(ws.includes('data-layedit="1"') && ws.includes('data-laycols=') && ws.includes('data-layreset="1"') && ws.includes('data-laydrag=') && css.includes('.upper.cols-2') && css.includes('.upper.cols-4') && css.includes('.laybar{'), 'reason: layout_edit_missing');
   // f163c N1 + N3: 行為測試 (laySetCols / layMove / layIsDef / lMin / rMin) 與 add_host 窄條備援
-  ok(ws.includes("add_host: { to: ['[data-thopen=\"1\"]', '[data-lrailgo=\"host\"]'] }"), 'reason: add_host_rail_fallback_missing');
+  ok(ws.includes("add_host: { to: ['[data-lrailgo=\"host\"]', '[data-srvnew=\"1\"]'] }") && !/add_host: \{ to: \[[^\]]*thopen/.test(ws), 'reason: add_host_rail_fallback_missing');
   {
     const sL = ws.indexOf('  const lMin ='), eL = ws.indexOf('  const fOrder =');
     const LS = {};
@@ -4006,13 +4029,13 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     const mkNode = (visFn) => ({ nodeType: 1, visFn, getBoundingClientRect: () => ({ width: 40, height: 20 }), getAttribute: () => null, disabled: false, get parentElement() { return null; } });
     const nTh = mkNode(() => !isMin), nRail = mkNode(() => isMin), nFade = { nodeType: 1, fade: true, getBoundingClientRect: () => ({ width: 40, height: 20 }), getAttribute: () => null, disabled: false, get parentElement() { return null; } };
     const boxG = {
-      document: { querySelector: (s) => (s === '[data-thopen="1"]' ? nTh : s === '[data-lrailgo="host"]' ? nRail : s === '.adlg.ap' ? nFade : null) },
+      document: { querySelector: (s) => (s === '[data-srvnew="1"]' ? nTh : s === '[data-lrailgo="host"]' ? nRail : s === '.adlg.ap' ? nFade : null) },
       getComputedStyle: (n) => (n && n.fade ? { display: 'block', visibility: 'visible', opacity: '0', pointerEvents: 'none' } : n && n.visFn && !n.visFn() ? { display: 'flex', visibility: 'hidden', opacity: '0', pointerEvents: 'none' } : { display: 'flex', visibility: 'visible', opacity: '1', pointerEvents: 'auto' }),
-      GUIDE_GO: { add_host: { to: ['[data-thopen="1"]', '[data-lrailgo="host"]'] } },
+      GUIDE_GO: { add_host: { to: ['[data-lrailgo="host"]', '[data-srvnew="1"]'] } },
     };
     const sGp = ws.indexOf('  function guidePick('), eGp = ws.indexOf('  function guideBlocked(');
     vm.createContext(boxG); vm.runInContext(ws.slice(sGp, eGp) + '\nthis.pick=guidePick;this.has=gHas;', boxG);
-    isMin = false; ok(boxG.pick(boxG.GUIDE_GO.add_host.to, boxG.has, false) === '[data-thopen="1"]', 'reason: add_host_expanded_must_pick_thopen');
+    isMin = false; ok(boxG.pick(boxG.GUIDE_GO.add_host.to, boxG.has, false) === '[data-srvnew="1"]', 'reason: add_host_expanded_must_pick_srvnew');
     isMin = true; ok(boxG.pick(boxG.GUIDE_GO.add_host.to, boxG.has, false) === '[data-lrailgo="host"]', 'reason: add_host_collapsed_must_pick_rail');
     ok(boxG.has('.adlg.ap').ok === true, 'reason: gHas_must_allow_fadein_opacity_zero');
   }
