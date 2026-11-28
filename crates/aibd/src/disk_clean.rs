@@ -2072,7 +2072,7 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
 }
 
 // ---- the clean log (DESIGN-cleanlog-6770f-1128 r1; 3e53b PRE-READ-cleanlog-patrol M1): written
-// here, shown by `clean_log`. Nothing that moves, deletes or decides reads it: `aib_cleanlog::read`
+// here, shown by `clean_log`. Nothing that moves, deletes or decides reads it: the log's `read`
 // is in `log_read` only (a test counts it). ----
 
 /// Who empties the trash at seven days.
@@ -2463,10 +2463,7 @@ pub fn patrol_start(st: &AppState) {
         .spawn(move || {
             let op = crate::timers::CLEAN_PATROL.begin(None);
             let mut seen = std::collections::HashMap::new();
-            loop {
-                let Some(home) = home_now().filter(|h| on(h)) else {
-                    break;
-                };
+            while let Some(home) = home_now().filter(|h| on(h)) {
                 let now = SystemTime::now();
                 if patrol_due(&home, now) {
                     let procs = procs_now();
