@@ -111,6 +111,12 @@ pub enum Kind {
 /// The remote's kind: `https://…`, `ssh://…` or `user@host:path` / `host:path`. A local path,
 /// `file://`, `git://`, `http://` or an option-looking word is none.
 pub fn remote_kind(remote: &str) -> Option<Kind> {
+    // a test's own folder remote, before the blank check: a test folder may hold a blank
+    // (TMPDIR under `Application Support`, tsp1 11-29); never built outside tests
+    #[cfg(test)]
+    if !remote.starts_with('-') && Path::new(remote).is_absolute() && Path::new(remote).is_dir() {
+        return Some(Kind::File);
+    }
     if remote.starts_with('-') || remote.chars().any(char::is_whitespace) {
         return None;
     }
@@ -119,10 +125,6 @@ pub fn remote_kind(remote: &str) -> Option<Kind> {
     }
     if remote.starts_with("ssh://") {
         return Some(Kind::Ssh);
-    }
-    #[cfg(test)]
-    if Path::new(remote).is_absolute() && Path::new(remote).is_dir() {
-        return Some(Kind::File);
     }
     if remote.contains("://") {
         return None;
