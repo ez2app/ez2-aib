@@ -501,7 +501,11 @@ mod tests {
     /// aibd's test machine list (a receipt machine) is not handed over in this version.
     #[test]
     fn only_test_containers_are_offered_and_receipt_machines_are_not_handed_over() {
-        assert!(!TRUSTED_HANDOFF_OPEN, "reason: receipt_machine_handed_over");
+        // black_box: read as the value it is, not folded (clippy assertions_on_constants)
+        assert!(
+            !std::hint::black_box(TRUSTED_HANDOFF_OPEN),
+            "reason: receipt_machine_handed_over"
+        );
         let mk = |name: &str, kind: &str| aib_store::managed_test::ManagedHost {
             id: format!("h_{name}"),
             name: name.into(),
