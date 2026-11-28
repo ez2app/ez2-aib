@@ -1706,6 +1706,28 @@ mod tests {
         assert_eq!(signed_here("claude", &exe), Ok(None));
     }
 
+    /// f163c REVIEW-copilot-winsign r5 N3: aibd's own yes on Windows, from GitHub's real
+    /// copilot.exe (the leaf's O "GitHub, Inc.", the whole chain online). By hand on a Windows
+    /// machine with copilot installed: `AIB_REAL_COPILOT=<its copilot.exe> cargo test -p aibd
+    /// --lib -- --ignored the_real_copilot_exe_is_signed_by_github`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs GitHub's copilot.exe on this machine, named by AIB_REAL_COPILOT"]
+    fn the_real_copilot_exe_is_signed_by_github() {
+        let p = std::env::var_os("AIB_REAL_COPILOT").expect("reason: AIB_REAL_COPILOT not set");
+        let real = std::fs::canonicalize(p).unwrap();
+        assert_eq!(
+            signed_here("copilot", &real),
+            Ok(Some("GitHub, Inc.".to_owned())),
+            "reason: real_copilot_not_github"
+        );
+        assert_eq!(
+            signed_cached_here("copilot", &real),
+            Some(Ok(Some("GitHub, Inc.".to_owned()))),
+            "reason: real_copilot_yes_not_kept"
+        );
+    }
+
     /// f163c r5 N2: offline is told apart from another signer.
     #[cfg(windows)]
     #[test]
