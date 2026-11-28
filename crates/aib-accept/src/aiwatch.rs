@@ -14,38 +14,53 @@ use std::thread::JoinHandle;
 /// The program names counted (lower case, any `.exe` taken off).
 pub const AI_NAMES: &[&str] = &["claude", "codex"];
 
-fn is_ai(name: &str) -> bool {
+fn is_named(name: &str, names: &[&str]) -> bool {
     let base = name.trim().rsplit(['/', '\\']).next().unwrap_or("");
     let low = base.to_ascii_lowercase();
     let low = low.strip_suffix(".exe").unwrap_or(&low);
-    AI_NAMES.contains(&low)
+    names.contains(&low)
 }
 
 /// `ps -A -o pid=,comm=`: the ids of AI programs.
 pub fn from_ps(out: &str) -> BTreeSet<u32> {
+    from_ps_named(out, AI_NAMES)
+}
+
+/// `ps -A -o pid=,comm=`: the ids of the programs called one of `names`.
+pub fn from_ps_named(out: &str, names: &[&str]) -> BTreeSet<u32> {
     out.lines()
         .filter_map(|l| {
             let l = l.trim_start();
             let (pid, comm) = l.split_once(char::is_whitespace)?;
-            is_ai(comm).then(|| pid.parse().ok()).flatten()
+            is_named(comm, names).then(|| pid.parse().ok()).flatten()
         })
         .collect()
 }
 
 /// `tasklist /FO CSV /NH`: `"name","pid",…` per line.
 pub fn from_tasklist(out: &str) -> BTreeSet<u32> {
+    from_tasklist_named(out, AI_NAMES)
+}
+
+/// `tasklist /FO CSV /NH`: the ids of the programs called one of `names`.
+pub fn from_tasklist_named(out: &str, names: &[&str]) -> BTreeSet<u32> {
     out.lines()
         .filter_map(|l| {
             let mut f = l.split("\",\"");
             let name = f.next()?.trim_start_matches('"');
             let pid = f.next()?.trim_matches('"');
-            is_ai(name).then(|| pid.parse().ok()).flatten()
+            is_named(name, names).then(|| pid.parse().ok()).flatten()
         })
         .collect()
 }
 
 /// The AI programs running now.
 pub fn now() -> Result<BTreeSet<u32>, String> {
+    named_now(AI_NAMES)
+}
+
+/// The programs called one of `names` running now (any `.exe` taken off, lower case).
+pub fn named_now(names: &[&str]) -> Result<BTreeSet<u32>, String> {
     let windows = cfg!(windows);
     let (prog, args) = if windows {
         ("tasklist", vec!["/FO", "CSV", "/NH"])
@@ -63,9 +78,9 @@ pub fn now() -> Result<BTreeSet<u32>, String> {
     }
     let out = String::from_utf8_lossy(&o.stdout);
     Ok(if windows {
-        from_tasklist(&out)
+        from_tasklist_named(&out, names)
     } else {
-        from_ps(&out)
+        from_ps_named(&out, names)
     })
 }
 

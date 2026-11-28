@@ -13,14 +13,17 @@
 //! - **D2** `on` writes the switch; the preview reads it on, `until` = the parent's, two hours.
 //! - **D3** while dry, every JSON answer carries `dry_run: true`; a read act listed in RUNS_DRY
 //!   runs; an act not listed (`seat_open`), a refused kind (`owner_batch`), a write route
-//!   (`POST /api/v1/pair/codes`, a session `DELETE`), the pairing confirm, a GET that writes
-//!   (tree / hosts / previews / doc: 3e53b L2) answer 501
-//!   `dry_run_unsupported` before they run; no seat is made.
-//! - **D4** while dry nothing in the preview's data folder changes (names, sizes, times), the
-//!   switch aside.
+//!   (`POST /api/v1/pair/codes`, a session `DELETE`) and the pairing confirm answer 501
+//!   `dry_run_unsupported` before they run; no seat is made. The page's reads (08de5 49a132cbe8
+//!   C1 (a)): tree / previews 200; hosts 200 `dry_run_not_asked` with no ssh started (C3). The
+//!   GETs that write (b): pair code, preview_up, doc, a seat's tree / log / diff answer 501.
+//! - **D4** while dry nothing in the preview's data folder changes (each file's bytes and time),
+//!   the switch aside.
 //! - **D5** the switch for another preview id, turned on more than two hours ago, or in the
 //!   future, is off.
 //! - **D6** `off` removes it; the preview reads off and opens no 501 again.
+//! - **D7** off, the same hosts read starts an ssh to the run's one machine (a documentation
+//!   address): the watch that counted 0 in D3 can see one.
 //!
 //! Not measured here (named on the receipt): an act with a plan (clean / perf apply) asked while
 //! dry needs the owner's fingerprint key at start (owner_ok::set_presence); the unit tests and
@@ -48,6 +51,8 @@ const SWITCH: &str = "dryrun";
 const ON_SECS: u64 = 2 * 3_600;
 /// dryrun::UNSUPPORTED.
 const UNSUPPORTED: &str = "dry_run_unsupported";
+/// The program a round to the test machines starts.
+const SSH: &[&str] = &["ssh"];
 
 struct Args {
     aibd: PathBuf,
@@ -140,8 +145,12 @@ fn seats_count(d: &Aibd) -> Result<usize, String> {
     Ok(a.json["seats"].as_array().map_or(0, Vec::len))
 }
 
-/// Every file under `dir`: relative name → (size, modified seconds and nanos).
-fn snapshot(dir: &Path) -> BTreeMap<String, (u64, u128)> {
+/// Every file of a folder: relative name → (its bytes, modified time in nanoseconds).
+type Snap = BTreeMap<String, (Vec<u8>, u128)>;
+
+/// Every file under `dir`, byte for byte (ebab8 23:29: the folder before and after, each file
+/// the same bytes).
+fn snapshot(dir: &Path) -> Snap {
     let mut out = BTreeMap::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -164,18 +173,14 @@ fn snapshot(dir: &Path) -> BTreeMap<String, (u64, u128)> {
                 .strip_prefix(dir)
                 .map(|r| r.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_default();
-            out.insert(name, (m.len(), t));
+            out.insert(name, (std::fs::read(&p).unwrap_or_default(), t));
         }
     }
     out
 }
 
 /// The names that differ between two snapshots, `skip` aside.
-fn changed(
-    a: &BTreeMap<String, (u64, u128)>,
-    b: &BTreeMap<String, (u64, u128)>,
-    skip: &[&str],
-) -> Vec<String> {
+fn changed(a: &Snap, b: &Snap, skip: &[&str]) -> Vec<String> {
     let mut names: Vec<&String> = a.keys().chain(b.keys()).collect();
     names.sort();
     names.dedup();
@@ -194,6 +199,47 @@ fn write_switch(pv_data: &Path, text: &str) -> Result<(), String> {
         .map_err(|e| format!("write switch: {e}"))
 }
 
+/// `f` run while the process list is read every 300 ms: what it gave, and how many ssh
+/// processes that were not there before it came up meanwhile (3e53b C3: a read while dry
+/// reaches no machine).
+fn ssh_during<T>(f: impl FnOnce() -> T) -> Result<(T, usize), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    let base = aiwatch::named_now(SSH)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let seen = Arc::new(Mutex::new(std::collections::BTreeSet::new()));
+    let (s2, n2) = (stop.clone(), seen.clone());
+    let t = std::thread::spawn(move || {
+        while !s2.load(Ordering::SeqCst) {
+            if let Ok(now) = aiwatch::named_now(SSH) {
+                if let Ok(mut n) = n2.lock() {
+                    n.extend(now.difference(&base).copied());
+                }
+            }
+            daemon::pause(300);
+        }
+    });
+    let out = f();
+    daemon::pause(1_000);
+    stop.store(true, Ordering::SeqCst);
+    let _ = t.join();
+    let n = seen.lock().map(|n| n.len()).unwrap_or(0);
+    Ok((out, n))
+}
+
+/// The lease hosts file aibd's `GET /api/v1/hosts` reads (aib_lease::hosts::config_path):
+/// one machine at a documentation address, so a round off dry starts an ssh that answers
+/// nothing.
+fn write_hosts_file(work: &Path) -> Result<(), String> {
+    let p = daemon::aib_home(work).join("hosts.json");
+    std::fs::create_dir_all(daemon::aib_home(work)).map_err(|e| format!("aib home: {e}"))?;
+    std::fs::write(
+        &p,
+        json!({"hosts": [{"name": "accept-void", "ssh": "accept@192.0.2.1"}]}).to_string(),
+    )
+    .map_err(|e| format!("hosts file: {e}"))
+}
+
 fn ctl(d: &Aibd, body: &Value) -> Result<Answer, String> {
     d.call_token(
         "POST",
@@ -209,6 +255,7 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
     std::fs::create_dir_all(&pv_data).map_err(|e| format!("preview folder: {e}"))?;
     // D0: a switch from before the preview started (another build of the same id)
     write_switch(&pv_data, &switch_text(PV, now()))?;
+    write_hosts_file(work)?;
 
     let mut parent = Aibd::start_in(&args.aibd, work, &data, "parent", &[])?;
     r.pass("start parent", format!("aibd on {}", parent.addr));
@@ -350,17 +397,48 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
     // as the start-up token: a page may not DELETE at all (the guard's 403 comes first)
     let a = pv.call_token("DELETE", "/api/v1/sessions/ses_accept_none", None, 30)?;
     r.check("D3 a session DELETE", want_501(&a));
-    // 3e53b L2 (08de5 6e5aa6c3c6): a GET that writes answers 501 too (a GET matching no route
-    // is a page's own file, read)
-    for path in [
-        "/api/v1/tree",
-        "/api/v1/hosts",
-        "/api/v1/previews",
-        "/api/v1/doc",
-    ] {
+    // 08de5 49a132cbe8 C1 (a): the page's reads are served while dry, their side writes wait
+    for path in ["/api/v1/tree", "/api/v1/previews"] {
         let a = pv.call("GET", path, None, 30)?;
-        r.check(&format!("D3 GET {path} (writes)"), want_501(&a));
+        r.check(
+            &format!("D3 GET {path} served"),
+            if a.code == 200 {
+                marked(&a).map(|()| "http 200, dry_run: true".into())
+            } else {
+                Err(format!("http {} {}", a.code, a.json))
+            },
+        );
     }
+    // C3: the hosts are read from what was kept, no round to the machines (no ssh)
+    let (a, n) = ssh_during(|| pv.call("GET", "/api/v1/hosts", None, 30))?;
+    let a = a?;
+    r.check(
+        "D3 GET /api/v1/hosts served, not asked",
+        if a.code == 200 && a.json["why"] == json!("dry_run_not_asked") && n == 0 {
+            marked(&a).map(|()| "http 200 why dry_run_not_asked, 0 ssh started".into())
+        } else {
+            Err(format!(
+                "http {} why {} ssh started {n}",
+                a.code, a.json["why"]
+            ))
+        },
+    );
+    // (b): refused before they run (a seat id that is not there: the route is matched first)
+    for path in [
+        "/api/v1/pair/codes/pc_accept_none",
+        "/api/v1/preview_up",
+        "/api/v1/doc",
+        "/api/v1/seats/seat_accept_none/tree",
+        "/api/v1/seats/seat_accept_none/tree/log",
+        "/api/v1/seats/seat_accept_none/tree/diff",
+    ] {
+        let a = pv.call_token("GET", path, None, 30)?;
+        r.check(&format!("D3 GET {path} refused"), want_501(&a));
+    }
+    r.note(
+        "D3 node preview tree",
+        "GET /api/v1/nodes/{id}/preview-tree needs a git worktree fixture: not measured here; preview_up::tests (08de5 DRK38)",
+    );
     let seats_after = seats_count(&pv)?;
     r.check(
         "D3 no seat made",
@@ -449,6 +527,20 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
             Err(format!("preview.dryrun × {n}, want 3"))
         },
     );
+    // D7: the ssh watch has teeth: off, the same read goes round the machine (one ssh)
+    let (a, n) = ssh_during(|| pv.call("GET", "/api/v1/hosts", None, 60))?;
+    let a = a?;
+    r.check(
+        "D7 off: hosts asks the machine (the ssh watch sees it)",
+        if n >= 1 && a.json.get("dry_run").is_none() {
+            Ok(format!("http {}, {n} ssh started", a.code))
+        } else {
+            Err(format!(
+                "http {} ssh started {n}: the D3 count of 0 proves nothing",
+                a.code
+            ))
+        },
+    );
     pv.finish();
     parent.finish();
     Ok(())
@@ -528,19 +620,21 @@ mod tests {
 
     #[test]
     fn changed_names_a_new_a_gone_and_a_touched_file_but_not_the_skipped() {
-        let a: BTreeMap<String, (u64, u128)> = [
-            ("x".into(), (1, 1)),
-            ("y".into(), (1, 1)),
-            (SWITCH.into(), (1, 1)),
+        let a: Snap = [
+            ("x".into(), (vec![1], 1)),
+            ("y".into(), (vec![1], 1)),
+            ("w".into(), (vec![1], 1)),
+            (SWITCH.into(), (vec![1], 1)),
         ]
         .into();
-        let b: BTreeMap<String, (u64, u128)> = [
-            ("x".into(), (1, 2)),
-            ("z".into(), (1, 1)),
-            (SWITCH.into(), (9, 9)),
+        let b: Snap = [
+            ("x".into(), (vec![1], 2)),
+            ("z".into(), (vec![1], 1)),
+            ("w".into(), (vec![2], 1)),
+            (SWITCH.into(), (vec![9], 9)),
         ]
         .into();
-        assert_eq!(changed(&a, &b, &[SWITCH]), vec!["x", "y", "z"]);
+        assert_eq!(changed(&a, &b, &[SWITCH]), vec!["w", "x", "y", "z"]);
         assert!(changed(&a, &a, &[]).is_empty());
     }
 
