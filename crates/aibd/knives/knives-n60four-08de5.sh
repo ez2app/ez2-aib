@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW4, WY1 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
+# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW6, WY1 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
 # grok's installer links `grok` to is still grok (its checks run, one program a turn), a listed
 # brand whose real file is not known as that brand starts nothing; a turn's result with no time
 # of its own says the turn's, never 0, and one with its own keeps it; a codex seat's answer and
@@ -93,10 +93,18 @@ sa '    let swaps = crate::session_policy_swap::find(old_text, fixed, cfg!(windo
 sa '    let found = crate::session_policy_swap::prefer(found, fixed, cfg!(windows), ask);' \
    '    let found = found.to_vec(); // knife' \
    an_entry_of_an_unmeasured_version_is_changed_in_the_same_add
+# SW5 a program that never answers is run again at every asking
+sw '    if tries >= VERSION_TRIES {' \
+   '    if tries >= VERSION_TRIES && false { // knife' \
+   a_version_is_asked_once_and_a_silent_program_is_given_up
+# SW6 a version that was printed is not kept (the program runs at every read of the state)
+sw '        keep(&VERSIONS, key, &printed);' \
+   '        let _ = (&VERSIONS, key); // knife' \
+   a_version_is_asked_once_and_a_silent_program_is_given_up
 se() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "seats::tests::$3" \
   -- cargo test -p aibd --locked --lib "seats::tests::$3"; }
 # WY1 an open's refusal does not say why (the page can only say it did not start)
 se '    if let Some(why) = crate::revive::start_reason(&e.1) {' \
    '    if let Some(why) = crate::revive::start_reason(&e.1).filter(|_| false) { // knife' \
    a_gate_refusal_says_why_in_a_fixed_word
-echo "KNIVES-OK n60four 17"
+echo "KNIVES-OK n60four 19"

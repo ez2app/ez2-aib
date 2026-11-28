@@ -180,35 +180,87 @@ type Kept = Mutex<Option<HashMap<Seen, String>>>;
 static VERSIONS: Kept = Mutex::new(None);
 static SHAS: Kept = Mutex::new(None);
 
-/// `make(real)`, made once for a file as it is and kept in `kept`: the page reads the policy's
-/// state often, a program is run (and a large file read through) once. Nothing made ("": a
-/// slow moment, a file not read) is not kept, and is made again next time.
-fn kept_for(kept: &Kept, real: &Path, make: impl FnOnce(&Path) -> String) -> String {
-    let Ok(m) = std::fs::metadata(real) else {
-        return String::new();
-    };
-    let key: Seen = (real.to_path_buf(), m.len(), m.modified().ok());
-    let had = kept
-        .lock()
+/// `real` as it is now; `None` when it cannot be looked at.
+fn seen(real: &Path) -> Option<Seen> {
+    let m = std::fs::metadata(real).ok()?;
+    Some((real.to_path_buf(), m.len(), m.modified().ok()))
+}
+
+fn had(kept: &Kept, key: &Seen) -> Option<String> {
+    kept.lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .and_then(|k| k.get(&key).cloned());
-    if let Some(v) = had {
+        .and_then(|k| k.get(key).cloned())
+}
+
+fn keep(kept: &Kept, key: Seen, made: &str) {
+    kept.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .insert(key, made.to_owned());
+}
+
+/// `make(real)`, made once for a file as it is and kept in `kept`: the page reads the policy's
+/// state often, a large file is read through once. Nothing made ("": a file not read) is not
+/// kept, and is made again next time.
+fn kept_for(kept: &Kept, real: &Path, make: impl FnOnce(&Path) -> String) -> String {
+    let Some(key) = seen(real) else {
+        return String::new();
+    };
+    if let Some(v) = had(kept, &key) {
         return v;
     }
     let made = make(real);
     if !made.is_empty() {
-        kept.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get_or_insert_with(HashMap::new)
-            .insert(key, made.clone());
+        keep(kept, key, &made);
     }
     made
 }
 
-/// [`version_printed`], asked once for a file as it is.
+/// How many times in a row a file as it is may print nothing for its version before it is
+/// not asked again while this aibd runs (3e53b 05:13 on 9c6fa50bb4: the page's read of the
+/// policy's state would wait [`VERSION_WAIT`] on every call for a program that never answers).
+pub const VERSION_TRIES: u32 = 2;
+
+/// One version is asked at a time in the whole of aibd (3e53b 05:13).
+static ASKING: Mutex<()> = Mutex::new(());
+static SILENT: Mutex<Option<HashMap<Seen, u32>>> = Mutex::new(None);
+
+/// [`version_printed`], asked once for a file as it is: kept when it printed anything, one
+/// asking at a time in all of aibd, and a file that printed nothing [`VERSION_TRIES`] times in
+/// a row is not run again while this aibd runs ("" for it).
 pub fn version_kept(real: &Path) -> String {
-    kept_for(&VERSIONS, real, version_printed)
+    let Some(key) = seen(real) else {
+        return String::new();
+    };
+    if let Some(v) = had(&VERSIONS, &key) {
+        return v;
+    }
+    let _one = ASKING.lock().unwrap_or_else(|e| e.into_inner());
+    // asked by another while this one waited its turn
+    if let Some(v) = had(&VERSIONS, &key) {
+        return v;
+    }
+    let tries = SILENT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|k| k.get(&key).copied())
+        .unwrap_or(0);
+    if tries >= VERSION_TRIES {
+        return String::new();
+    }
+    let printed = version_printed(real);
+    if printed.is_empty() {
+        SILENT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(HashMap::new)
+            .insert(key, tries + 1);
+    } else {
+        keep(&VERSIONS, key, &printed);
+    }
+    printed
 }
 
 /// The file's sha256, read once for a file as it is; "" when it cannot be read.
@@ -788,6 +840,53 @@ mod tests {
         ] {
             assert!(w.contains(part), "reason: window_leaves_out {part} in {w}");
         }
+    }
+
+    /// 3e53b 05:13 (d): a program is run once for a file as it is when it answers, and at
+    /// most [`VERSION_TRIES`] times while this aibd runs when it never does; a file that
+    /// changed is another file and is asked again.
+    #[cfg(unix)]
+    #[test]
+    fn a_version_is_asked_once_and_a_silent_program_is_given_up() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let runs = |p: &Path| {
+            std::fs::read_to_string(p.with_extension("runs"))
+                .unwrap_or_default()
+                .lines()
+                .count()
+        };
+        let prog = |name: &str, last: &str| {
+            let p = d.path().join(name);
+            std::fs::write(
+                &p,
+                format!("#!/bin/sh\necho run >> \"${{0%.*}}.runs\"\n{last}\n"),
+            )
+            .unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        };
+        let good = prog("good.sh", "echo 1.5.19");
+        for _ in 0..3 {
+            assert_eq!(version_kept(&good), "1.5.19\n");
+        }
+        assert_eq!(runs(&good), 1, "reason: answering_program_run_again");
+        let silent = prog("silent.sh", "exit 3");
+        for _ in 0..4 {
+            assert_eq!(version_kept(&silent), "");
+        }
+        assert_eq!(
+            runs(&silent),
+            VERSION_TRIES as usize,
+            "reason: silent_program_run_without_end"
+        );
+        // the file changed (its size): it is asked as a new one
+        let silent = prog("silent.sh", "echo 9.9.9 now");
+        assert_eq!(
+            version_kept(&silent),
+            "9.9.9 now\n",
+            "reason: changed_file_not_asked"
+        );
     }
 
     #[test]
