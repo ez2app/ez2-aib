@@ -21,3 +21,5 @@ ns '            if r.category == "get" && !was_get {' '            if r.category
 ns '                if !path.is_empty() && CATEGORIES.contains(cat) && !why.trim().is_empty() =>' '                if !path.is_empty() && !cat.is_empty() && !why.trim().is_empty() =>' the_list_has_three_fields_a_known_category_and_no_twice
 # NS7 a file listed twice (two categories) is taken
 ns '                if out.iter().any(|r| r.path == *path) {' '                if out.is_empty() && out.iter().any(|r| r.path == *path) {' the_list_has_three_fields_a_known_category_and_no_twice
+# NS8 test code under cfg(all(test, ...)) counts (11-28 seat_fetch.rs tests)
+ns '        syn::Meta::List(l) if l.path.is_ident("all") => l' '        syn::Meta::List(l) if l.path.is_ident("all_never") => l' test_code_does_not_count_and_a_macro_body_does

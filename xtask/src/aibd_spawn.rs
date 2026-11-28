@@ -69,13 +69,25 @@ pub fn parse_list(text: &str) -> Result<Vec<Row>, String> {
     Ok(out)
 }
 
+/// `#[test]`, `#[cfg(test)]` or `#[cfg(all(test, ...))]`: code that only exists in tests.
 fn is_cfg_test(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|a| {
-        (a.path().is_ident("cfg")
-            && a.parse_args::<syn::Meta>()
-                .is_ok_and(|m| m.path().is_ident("test")))
-            || a.path().is_ident("test")
+        a.path().is_ident("test")
+            || (a.path().is_ident("cfg")
+                && a.parse_args::<syn::Meta>().is_ok_and(|m| test_only(&m)))
     })
+}
+
+fn test_only(m: &syn::Meta) -> bool {
+    match m {
+        syn::Meta::Path(p) => p.is_ident("test"),
+        syn::Meta::List(l) if l.path.is_ident("all") => l
+            .parse_args_with(
+                syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+            )
+            .is_ok_and(|xs| xs.iter().any(test_only)),
+        _ => false,
+    }
 }
 
 /// `Command :: new` anywhere in a token stream (macro bodies).
@@ -311,10 +323,14 @@ mod tests {
             fn c() { m!(Command::new("z")); }
             #[cfg(test)]
             mod tests { fn t() { Command::new("t"); } }
+            #[cfg(all(test, unix))]
+            mod t3 { fn t() { Command::new("t"); } }
+            #[cfg(any(test, unix))]
+            fn d() { Command::new("d"); }
             #[test]
             fn t2() { Command::new("t"); }
         "#;
-        assert_eq!(count_spawns(src).unwrap(), 3);
+        assert_eq!(count_spawns(src).unwrap(), 4);
         assert_eq!(
             count_spawns("#![cfg(test)]\nfn a() { Command::new(\"x\"); }").unwrap(),
             0
