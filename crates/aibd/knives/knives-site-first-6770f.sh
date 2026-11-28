@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # SF12's link test is cfg(unix)
-# SF1–SF27 (6770f 11-28, IFACE-site-first-6770f-1128 r1; 3e53b 22:1x pre-read M1 / L1–L3): the signed
+# SF1–SF32 (6770f 11-28, IFACE-site-first-6770f-1128 r1; 3e53b 22:1x pre-read M1 / L1–L3): the signed
 # open-a-site sheet's receipt is read as a hint only — a plain small file of its shape, under the sheet's
 # parent domain, a private container address through a listed server — and the guide's host_handoff /
 # site_first steps follow it and the table. Nothing connects, nothing is written. Each knife breaks one
@@ -20,7 +20,7 @@ sf '            o[0] == 10 || (o[0] == 172 && (16..=31).contains(&o[1])) || (o[0
 # SF4 a container not isolated is taken
 sf '    if !(k.unprivileged && k.no_host_mount && k.limits && k.isolated) {' '    if !(k.unprivileged && k.no_host_mount && k.limits) { // knife' a_receipt_out_of_shape_is_refused_field_by_field
 # SF5 another site's container name is taken
-sf '    if c.name != format!("{PREFIX}{}", r.code) {' '    if !c.name.starts_with(PREFIX) { // knife' a_receipt_out_of_shape_is_refused_field_by_field
+sf '    if c.name != r.code {' '    if c.name.is_empty() { // knife' a_receipt_out_of_shape_is_refused_field_by_field
 # SF6 a sheet name that starts like an option
 sf '        && s.as_bytes()[0].is_ascii_alphanumeric()' '        && !s.is_empty() // knife' a_receipt_out_of_shape_is_refused_field_by_field
 # SF7 the container goes through a row that is not a server (the comparison is not closed)
@@ -65,4 +65,14 @@ sf '            fit.first().map(|(r, _)| r.code.clone()),' '            fit.firs
 sf '    if !host_on && step.1 == "no_seat" {' '    if !host_on && step.1 == "no_seat" && false { // knife' both_steps_follow_the_shared_fixture
 # SF27 not_yet_windows also hides a seat that is open or a container to register
 sf '    if !host_on && step.1 == "no_seat" {' '    if !host_on && step.1 != "source_error" { // knife' registered_is_the_same_container_through_the_same_server
-echo "site_first knives: 27/27 bite"
+# SF28 (3e53b 22:58) a receipt for another tenant is a receipt
+sf '    if r.tenant != TENANT {' '    if r.tenant.is_empty() { // knife' a_receipt_out_of_shape_is_refused_field_by_field
+# SF29 a site code of capitals (aib-cloud-host makes [a-z0-9] only)
+sf '            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())' '            .all(|b| b.is_ascii_alphanumeric()) // knife' a_receipt_out_of_shape_is_refused_field_by_field
+# SF30 a site code of seven
+sf '    s.len() == 8' '    s.len() >= 8 // knife' a_receipt_out_of_shape_is_refused_field_by_field
+# SF31 a site code without its s-
+sf '        && s.starts_with("s-")' '        && s.starts_with("s") // knife' a_receipt_out_of_shape_is_refused_field_by_field
+# SF32 (3e53b 22:58) the row a container is registered under is its code alone
+sf '    format!("{PREFIX}{}", r.code)' '    r.code.clone() // knife' registered_is_the_same_container_through_the_same_server
+echo "site_first knives: 32/32 bite"

@@ -27,8 +27,11 @@ pub const DIR: &str = "sites";
 pub const PARENT_FILE: &str = "parent.txt";
 pub const MAX_FILES: usize = 16;
 pub const MAX_BYTES: u64 = 16 * 1024;
-/// Every container this flow makes is named this and its site code.
+/// A site's container is registered in `managed_hosts` as this and its site code (the
+/// container itself is named the code: aib-cloud-host's hostname, never changed here).
 pub const PREFIX: &str = "aibtest-";
+/// The one tenant a test site is opened for (3e53b 22:58; the receipt says so: a hint too).
+pub const TENANT: &str = "aibtest";
 /// The jump's user on the server (a constant: 3e53b L2).
 pub const HOP_USER: &str = "aibhop";
 /// The `managed_hosts` kind a site's container is registered as.
@@ -49,6 +52,8 @@ pub type SiteWord = (Step, Option<String>, Option<String>);
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
     pub code: String,
+    /// The tenant aib-cloud-host opened the site for: [`TENANT`] only.
+    pub tenant: String,
     pub domain: String,
     /// The `managed_hosts` server row the container is reached through (its name).
     pub host: String,
@@ -81,9 +86,19 @@ pub struct Checks {
     pub isolated: bool,
 }
 
-/// A site code: `s` and four digits (nothing a path can be made of).
+/// A site code as aib-cloud-host makes it: `s-` and six of `[a-z0-9]` (nothing a path can be
+/// made of).
 pub fn code_ok(s: &str) -> bool {
-    s.len() == 5 && s.starts_with('s') && s.bytes().skip(1).all(|b| b.is_ascii_digit())
+    s.len() == 8
+        && s.starts_with("s-")
+        && s.bytes()
+            .skip(2)
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+/// The `managed_hosts` row name a receipt's container is registered under.
+pub fn row_name(r: &Receipt) -> String {
+    format!("{PREFIX}{}", r.code)
 }
 
 fn label_ok(l: &str) -> bool {
@@ -145,13 +160,16 @@ pub fn shape(r: &Receipt, file_code: &str, parent: &str) -> Result<(), &'static 
     if !code_ok(&r.code) || r.code != file_code {
         return Err("code");
     }
+    if r.tenant != TENANT {
+        return Err("tenant");
+    }
     if !domain_ok(&r.domain, parent) {
         return Err("domain");
     }
     if !crate::trusted_hosts::name_ok(&r.host) {
         return Err("host");
     }
-    if c.name != format!("{PREFIX}{}", r.code) {
+    if c.name != r.code {
         return Err("container_name");
     }
     if !(100..=999_999_999).contains(&c.ct) {
@@ -206,7 +224,7 @@ pub fn registered(r: &Receipt, via: &ManagedHost, rows: &[ManagedHost]) -> bool 
     let c = &r.container;
     rows.iter().any(|h| {
         h.kind == CONTAINER
-            && h.name == c.name
+            && h.name == row_name(r)
             && h.addr == c.addr
             && h.port == c.port
             && h.hostkey == c.hostkey
@@ -455,7 +473,7 @@ mod tests {
     fn container_row(r: &Receipt) -> ManagedHost {
         ManagedHost {
             id: "ct-1".into(),
-            name: r.container.name.clone(),
+            name: row_name(r),
             addr: r.container.addr.clone(),
             port: r.container.port,
             user: "aibpartner".into(),
@@ -473,15 +491,26 @@ mod tests {
     fn edit(f: impl FnOnce(&mut Receipt)) -> Result<(), &'static str> {
         let mut r = receipt();
         f(&mut r);
-        shape(&r, "s0007", &parent_of())
+        shape(&r, "s-abc123", &parent_of())
     }
 
     /// SF1–SF6: the fixture is of the shape; each field out of it is refused by its own word
     #[test]
     fn a_receipt_out_of_shape_is_refused_field_by_field() {
         assert_eq!(edit(|_| {}), Ok(()));
-        assert_eq!(shape(&receipt(), "s0008", &parent_of()), Err("code"));
-        assert_eq!(edit(|r| r.code = "s007".into()), Err("code"));
+        assert_eq!(shape(&receipt(), "s-abc124", &parent_of()), Err("code"));
+        for c in [
+            "s-abc12",
+            "s-abc1234",
+            "s-ABC123",
+            "sxabc123",
+            "s0007",
+            "s-abc_12",
+        ] {
+            assert_eq!(edit(|r| r.code = c.into()), Err("code"), "reason: {c}");
+        }
+        assert_eq!(edit(|r| r.tenant = "acme".into()), Err("tenant"));
+        assert_eq!(edit(|r| r.tenant = String::new()), Err("tenant"));
         for d in [
             "a.b.example.test",
             "example.test",
@@ -495,11 +524,11 @@ mod tests {
         }
         assert_eq!(edit(|r| r.host = "-x".into()), Err("host"));
         assert_eq!(
-            edit(|r| r.container.name = "other-s0007".into()),
+            edit(|r| r.container.name = "aibtest-s-abc123".into()),
             Err("container_name")
         );
         assert_eq!(
-            edit(|r| r.container.name = "aibtest-s0008".into()),
+            edit(|r| r.container.name = "s-abc124".into()),
             Err("container_name")
         );
         assert_eq!(edit(|r| r.container.ct = 99), Err("container_ct"));
@@ -616,7 +645,7 @@ mod tests {
             Ok(Vec::new()),
             "reason: no folder, none"
         );
-        write(&sites, "s0007.json", &receipt_bytes());
+        write(&sites, "s-abc123.json", &receipt_bytes());
         write(&sites, "notes.txt", b"not a receipt");
         assert_eq!(
             read_checked(d.path()),
@@ -629,9 +658,9 @@ mod tests {
         assert_eq!(read_checked(d.path()), Err("parent"));
         write(&sites, PARENT_FILE, b"example.test");
         // the file's name is the receipt's code
-        write(&sites, "s0008.json", &receipt_bytes());
+        write(&sites, "s-abc124.json", &receipt_bytes());
         assert_eq!(read_checked(d.path()), Err("code"));
-        std::fs::remove_file(sites.join("s0008.json")).unwrap();
+        std::fs::remove_file(sites.join("s-abc124.json")).unwrap();
         // larger than 16 KB
         let mut big = fx()["receipt"].clone();
         big["created"] = json!("2".repeat(17 * 1024));
@@ -655,14 +684,15 @@ mod tests {
     fn a_link_is_never_followed() {
         let d = tempfile::tempdir().unwrap();
         let elsewhere = d.path().join("elsewhere");
-        write(&elsewhere, "s0007.json", &receipt_bytes());
+        write(&elsewhere, "s-abc123.json", &receipt_bytes());
         write(&elsewhere, PARENT_FILE, b"example.test");
         std::os::unix::fs::symlink(&elsewhere, d.path().join(DIR)).unwrap();
         assert_eq!(read_dir(d.path()).map(|v| v.len()), Err("not_dir"));
         std::fs::remove_file(d.path().join(DIR)).unwrap();
         let sites = d.path().join(DIR);
         write(&sites, PARENT_FILE, b"example.test");
-        std::os::unix::fs::symlink(elsewhere.join("s0007.json"), sites.join("s0007.json")).unwrap();
+        std::os::unix::fs::symlink(elsewhere.join("s-abc123.json"), sites.join("s-abc123.json"))
+            .unwrap();
         assert_eq!(read_checked(d.path()), Err("not_plain"));
     }
 
@@ -760,6 +790,9 @@ mod tests {
     fn registered_is_the_same_container_through_the_same_server() {
         let r = receipt();
         let srv = server();
+        // 3e53b 22:58: the container is named its code; its row aibtest-<code>
+        assert_eq!(r.container.name, r.code);
+        assert_eq!(row_name(&r), "aibtest-s-abc123");
         for change in 0..5 {
             let mut ct = container_row(&r);
             match change {

@@ -516,11 +516,14 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             let all = ["unprivileged", "no_host_mount", "limits", "isolated"]
                 .iter()
                 .all(|k| checks[*k] == true);
-            if !all || v["hop_user"] != crate::site_receipt::HOP_USER {
+            if !all
+                || v["hop_user"] != crate::site_receipt::HOP_USER
+                || v["tenant"] != crate::site_receipt::TENANT
+            {
                 return None;
             }
             format!(
-                "{}:容器 {}({}@{} 埠 {},主機鑰匙 {})。{}。經主機 {}({},主機鑰匙 {})用 {} 跳過去。站 {}({})。簽核單 {}(SHA256 {})。容器條件(非特權、無宿主掛載、資源上限、網路隔離)是{}",
+                "{}:容器 {}({}@{} 埠 {},主機鑰匙 {})。{}。經主機 {}({},主機鑰匙 {})用 {} 跳過去。站 {}(租戶 {};{})。簽核單 {}(SHA256 {})。容器條件(非特權、無宿主掛載、資源上限、網路隔離)是{}",
                 crate::site_register::DOES,
                 piece(&v, "name")?,
                 piece(&v, "user")?,
@@ -533,6 +536,7 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 fp("via_fingerprint")?,
                 crate::site_receipt::HOP_USER,
                 piece(&v, "domain")?,
+                crate::site_receipt::TENANT,
                 crate::site_register::SITE_NOTE,
                 piece(&v, "sign")?,
                 piece(&v, "sign_sha256")?,
@@ -2251,8 +2255,8 @@ mod tests {
             ),
             (
                 crate::site_register::OP,
-                r#"{"name":"aibtest-s0007","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab+/Cd","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"aibhop","domain":"site-a.example.test","sign":"SIGN-site-open-s0007.sh","sign_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":true}}"#,
-                "把開站簽核單建的測試容器登記成之後可交給 AI 夥伴管的機器(不是宿主):容器 aibtest-s0007(aibpartner@10.255.0.7 埠 22,主機鑰匙 SHA256:ab+/Cd)。這是本機收據檔寫的,AI 也改得到;請跟你按開站簽核單時畫面印出的容器主機鑰匙指紋對一次。經主機 hostbox(192.0.2.10,主機鑰匙 SHA256:ef)用 aibhop 跳過去。站 site-a.example.test(站網址也是收據檔寫的)。簽核單 SIGN-site-open-s0007.sh(SHA256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef)。容器條件(非特權、無宿主掛載、資源上限、網路隔離)是簽核單收據記載",
+                r#"{"name":"aibtest-s-abc123","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab+/Cd","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"aibhop","domain":"site-a.example.test","tenant":"aibtest","sign":"SIGN-site-open-s-abc123.sh","sign_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":true}}"#,
+                "把開站簽核單建的測試容器登記成之後可交給 AI 夥伴管的機器(不是宿主):容器 aibtest-s-abc123(aibpartner@10.255.0.7 埠 22,主機鑰匙 SHA256:ab+/Cd)。這是本機收據檔寫的,AI 也改得到;請跟你按開站簽核單時畫面印出的容器主機鑰匙指紋對一次。經主機 hostbox(192.0.2.10,主機鑰匙 SHA256:ef)用 aibhop 跳過去。站 site-a.example.test(租戶 aibtest;站網址與租戶也是收據檔寫的)。簽核單 SIGN-site-open-s-abc123.sh(SHA256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef)。容器條件(非特權、無宿主掛載、資源上限、網路隔離)是簽核單收據記載",
             ),
             (
                 crate::seat_rank::OP,
@@ -2284,11 +2288,15 @@ mod tests {
             // B4: a check the receipt says false, or another jump user: no sentence
             (
                 crate::site_register::OP,
-                r#"{"name":"aibtest-s0007","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"aibhop","domain":"site-a.example.test","sign":"S.sh","sign_sha256":"00","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":false}}"#,
+                r#"{"name":"aibtest-s-abc123","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"aibhop","domain":"site-a.example.test","tenant":"aibtest","sign":"S.sh","sign_sha256":"00","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":false}}"#,
             ),
             (
                 crate::site_register::OP,
-                r#"{"name":"aibtest-s0007","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"root","domain":"site-a.example.test","sign":"S.sh","sign_sha256":"00","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":true}}"#,
+                r#"{"name":"aibtest-s-abc123","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"root","domain":"site-a.example.test","tenant":"aibtest","sign":"S.sh","sign_sha256":"00","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":true}}"#,
+            ),
+            (
+                crate::site_register::OP,
+                r#"{"name":"aibtest-s-abc123","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"aibhop","domain":"site-a.example.test","tenant":"acme","sign":"S.sh","sign_sha256":"00","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":true}}"#,
             ),
             (
                 crate::send_back::OP_SEND_BACK,

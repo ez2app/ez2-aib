@@ -30,8 +30,9 @@ pub const KIND: &str = "site_first_register";
 pub const OP: &str = "host.site_register";
 /// What the window says is done, word for word.
 pub const DOES: &str = "把開站簽核單建的測試容器登記成之後可交給 AI 夥伴管的機器(不是宿主)";
-/// Beside the site's address (3e53b 2cb1 N1): it comes from the same file an AI can change.
-pub const SITE_NOTE: &str = "站網址也是收據檔寫的";
+/// Beside the site's address and tenant (3e53b 2cb1 N1, 22:58): they come from the same file
+/// an AI can change.
+pub const SITE_NOTE: &str = "站網址與租戶也是收據檔寫的";
 /// The source written.
 pub const SOURCE: &str = "site";
 /// The user a partner logs in as inside the container (a constant, never read from the file;
@@ -81,7 +82,7 @@ pub fn window(r: &Receipt, via: &ManagedHost) -> Value {
     json!({
         "does": DOES,
         "code": r.code,
-        "name": r.container.name,
+        "name": sr::row_name(r),
         "ct": r.container.ct,
         "addr": r.container.addr,
         "port": r.container.port,
@@ -95,6 +96,7 @@ pub fn window(r: &Receipt, via: &ManagedHost) -> Value {
         "via_fingerprint": fp(&via.hostkey),
         "hop_user": sr::HOP_USER,
         "domain": r.domain,
+        "tenant": r.tenant,
         "site_url": format!("https://{}", r.domain),
         "site_note": SITE_NOTE,
         "sign": r.sign,
@@ -120,7 +122,7 @@ pub fn row(
 ) -> ManagedHost {
     ManagedHost {
         id,
-        name: r.container.name.clone(),
+        name: sr::row_name(r),
         addr: r.container.addr.clone(),
         port: r.container.port,
         user: CONTAINER_USER.into(),
@@ -158,16 +160,15 @@ pub fn check(
     if sr::registered(&r, &via, rows) {
         return Err("site_registered");
     }
-    if rows.iter().any(|h| h.name == r.container.name) {
+    let name = sr::row_name(&r);
+    if rows.iter().any(|h| h.name == name) {
         return Err("host_name_taken");
     }
     // 3e53b 382fd N1: as managed_server, a name aibd's own test machine list holds is taken too
     let list = data
         .join(crate::trusted_hosts::DIR)
         .join(crate::trusted_hosts::FILE);
-    if crate::trusted_hosts::load(&list)
-        .is_ok_and(|(l, _)| l.iter().any(|x| x.name == r.container.name))
-    {
+    if crate::trusted_hosts::load(&list).is_ok_and(|(l, _)| l.iter().any(|x| x.name == name)) {
         return Err("host_name_taken");
     }
     Ok((r, via))
@@ -199,7 +200,7 @@ pub async fn register(st: AppState, body: Value, by: String) -> Response {
     let a = crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP,
-        resource: format!("{} → {}", r.container.name, r.domain),
+        resource: format!("{} → {}", sr::row_name(&r), r.domain),
         params: serde_json::to_vec(&window(&r, &via)).unwrap_or_default(),
         by: by.clone(),
     };
@@ -233,7 +234,7 @@ pub async fn register(st: AppState, body: Value, by: String) -> Response {
         &st,
         "host",
         "host.site_registered",
-        json!({"id": id, "name": r.container.name, "via": via.id, "code": r.code, "by": by}),
+        json!({"id": id, "name": sr::row_name(&r), "via": via.id, "code": r.code, "by": by}),
     )
     .await;
     Json(json!({"done": true, "id": id})).into_response()
@@ -294,7 +295,7 @@ mod tests {
         std::fs::create_dir_all(&sites).unwrap();
         std::fs::write(sites.join(sr::PARENT_FILE), "example.test\n").unwrap();
         std::fs::write(
-            sites.join("s0007.json"),
+            sites.join("s-abc123.json"),
             serde_json::to_vec(&fx()["receipt"]).unwrap(),
         )
         .unwrap();
@@ -322,7 +323,10 @@ mod tests {
         assert_eq!(w["user"], CONTAINER_USER);
         assert_eq!(w["site_url"], fx()["site_url"]);
         assert_eq!(w["site_note"], SITE_NOTE);
-        assert_eq!(w["sign"], "SIGN-site-open-s0007.sh");
+        assert_eq!(w["name"], "aibtest-s-abc123");
+        assert_eq!(w["code"], "s-abc123");
+        assert_eq!(w["tenant"], sr::TENANT);
+        assert_eq!(w["sign"], "SIGN-site-open-s-abc123.sh");
         assert_eq!(w["sign_sha256"], fx()["receipt"]["sign_sha256"]);
         assert_eq!(w["checks"], fx()["receipt"]["checks"]);
         // the ticket binds the whole window: one piece changed is another request
@@ -351,7 +355,7 @@ mod tests {
         assert_eq!(h.via.as_deref(), Some("srv-1"));
         assert_eq!(h.hop_user.as_deref(), Some(sr::HOP_USER));
         assert_eq!(h.user, CONTAINER_USER);
-        assert_eq!(h.name, "aibtest-s0007");
+        assert_eq!(h.name, "aibtest-s-abc123");
         assert_eq!(h.addr, "10.255.0.7");
         assert_eq!(h.hostkey, receipt().container.hostkey);
         assert!(sr::registered(&receipt(), &server(), &[server(), h]));
@@ -363,36 +367,36 @@ mod tests {
     fn the_receipt_and_the_row_are_read_again_each_call() {
         let d = folder();
         let srv = server();
-        let (r, via) = check(d.path(), "s0007", std::slice::from_ref(&srv), &[]).unwrap();
-        assert_eq!((r.code.as_str(), via.id.as_str()), ("s0007", "srv-1"));
+        let (r, via) = check(d.path(), "s-abc123", std::slice::from_ref(&srv), &[]).unwrap();
+        assert_eq!((r.code.as_str(), via.id.as_str()), ("s-abc123", "srv-1"));
         assert_eq!(
-            check(d.path(), "s0008", std::slice::from_ref(&srv), &[]).map(|_| ()),
+            check(d.path(), "s-abc124", std::slice::from_ref(&srv), &[]).map(|_| ()),
             Err("site_receipt_missing")
         );
         assert_eq!(
-            check(d.path(), "s0007", &[], &[]).map(|_| ()),
+            check(d.path(), "s-abc123", &[], &[]).map(|_| ()),
             Err("site_host_not_server")
         );
         let own: std::net::IpAddr = "10.255.0.7".parse().unwrap();
         assert_eq!(
-            check(d.path(), "s0007", std::slice::from_ref(&srv), &[own]).map(|_| ()),
+            check(d.path(), "s-abc123", std::slice::from_ref(&srv), &[own]).map(|_| ()),
             Err("container_addr")
         );
         let done = row(&r, &srv, "h_1".into(), "/p".into(), "page:x", 9);
         assert_eq!(
-            check(d.path(), "s0007", &[srv.clone(), done.clone()], &[]).map(|_| ()),
+            check(d.path(), "s-abc123", &[srv.clone(), done.clone()], &[]).map(|_| ()),
             Err("site_registered")
         );
         let mut other = done;
         other.addr = "10.255.0.9".into();
         assert_eq!(
-            check(d.path(), "s0007", &[srv.clone(), other], &[]).map(|_| ()),
+            check(d.path(), "s-abc123", &[srv.clone(), other], &[]).map(|_| ()),
             Err("host_name_taken")
         );
         // 3e53b 382fd N1: a name aibd's own test machine list holds is taken
         let trusted = d.path().join(crate::trusted_hosts::DIR);
         std::fs::create_dir_all(&trusted).unwrap();
-        let list = json!({"hosts": [{"name": "aibtest-s0007", "hostname": "192.0.2.30", "port": 22,
+        let list = json!({"hosts": [{"name": "aibtest-s-abc123", "hostname": "192.0.2.30", "port": 22,
             "user": "u", "hostkey": receipt().container.hostkey, "os": "mac"}]});
         std::fs::write(
             trusted.join(crate::trusted_hosts::FILE),
@@ -400,12 +404,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            check(d.path(), "s0007", std::slice::from_ref(&srv), &[]).map(|_| ()),
+            check(d.path(), "s-abc123", std::slice::from_ref(&srv), &[]).map(|_| ()),
             Err("host_name_taken")
         );
         std::fs::remove_file(trusted.join(crate::trusted_hosts::FILE)).unwrap();
         // 3e53b 382fd L1: a code that is not one never names a file
-        for bad in ["../s0007", "../../x", "s0007/..", "S0007", ""] {
+        for bad in [
+            "../s-abc123",
+            "s-abc123/..",
+            "S-ABC123",
+            "s-abc12",
+            "../../x",
+            "s0007",
+            "",
+        ] {
             assert_eq!(
                 check(d.path(), bad, std::slice::from_ref(&srv), &[]).map(|_| ()),
                 Err("bad_site_first_register"),
@@ -416,12 +428,12 @@ mod tests {
         let mut v = fx()["receipt"].clone();
         v["checks"]["isolated"] = json!(false);
         std::fs::write(
-            d.path().join(sr::DIR).join("s0007.json"),
+            d.path().join(sr::DIR).join("s-abc123.json"),
             serde_json::to_vec(&v).unwrap(),
         )
         .unwrap();
         assert_eq!(
-            check(d.path(), "s0007", &[srv], &[]).map(|_| ()),
+            check(d.path(), "s-abc123", &[srv], &[]).map(|_| ()),
             Err("checks")
         );
     }
@@ -442,7 +454,7 @@ mod tests {
             )
         );
         let ok: Result<Raw, _> =
-            serde_json::from_value(json!({"type": KIND, "code": "s0007", "hop_user": "root"}));
+            serde_json::from_value(json!({"type": KIND, "code": "s-abc123", "hop_user": "root"}));
         assert!(ok.is_err(), "reason: unknown_field_taken");
     }
 }

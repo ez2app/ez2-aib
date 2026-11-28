@@ -1010,10 +1010,10 @@ mod tests {
         assert_eq!(of(&s, "site_first")["next_act"], "site_first_register");
         assert_eq!(v["site_url"], Value::Null);
         assert_eq!(v["site_code"], Value::Null);
-        f.site_code = Some("s0007".into());
+        f.site_code = Some("s-abc123".into());
         assert_eq!(
             body(&f)["site_code"],
-            "s0007",
+            "s-abc123",
             "reason: site_code_not_passed"
         );
         f.site_code = None;
