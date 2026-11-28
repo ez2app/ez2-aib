@@ -195,7 +195,15 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
             local.get("why").unwrap_or(&Value::Null)
         ),
     );
-    r.check("P2 the planted sh was not run", not_run(&bait, "sh"));
+    if cfg!(windows) {
+        // aibd's local probe is /bin/sh, which Windows has not: P2 would always pass (3e53b N1)
+        r.note(
+            "P2 the planted sh was not run",
+            format!("n/a on Windows (no /bin/sh); {:?}", not_run(&bait, "sh")),
+        );
+    } else {
+        r.check("P2 the planted sh was not run", not_run(&bait, "sh"));
+    }
     d.finish();
     Ok(())
 }
