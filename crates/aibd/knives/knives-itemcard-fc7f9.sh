@@ -325,8 +325,8 @@ k ''\''skill'\'', '\''host'\'', '\''login'\'']; // ebab8' ''\''skill'\'']; // eb
 k 'if (hgrid) { const pg = ivPage('\''host'\'', hcards, '\''all'\'');' 'if (false) { const pg = ivPage('\''host'\'', hcards, '\''all'\'');'
 # GP24 主機卡沒版本
 k '<span class="ics1 hver">版本 ${esc(c.ver || '\''沒回報'\'')}</span>' '<span class="ics1 hver"></span>'
-# GP25 主機頁沒切換鈕
-k '<b>本機狀態</b>${typeof ivHtml === '\''function'\'' ? ivHtml('\''host'\'') : '\'''\''}' '<b>本機狀態</b>${'\'''\''}'
+# GP25 主機頁又出宮格切換鈕(Andy 17:23 只留清單)
+k '<b>本機狀態</b>${fBlkCtrl('\''sys'\'')}' '<b>本機狀態</b>${typeof ivHtml === '\''function'\'' ? ivHtml('\''host'\'') : '\'''\''}${fBlkCtrl('\''sys'\'')}'
 # GP26 AI登入不分頁
 k 'const pg = grid && typeof ivPage === '\''function'\'' ? ivPage('\''login'\'', cards, '\''all'\'') : { items: cards, nav: '\'''\'' };' 'const pg = { items: cards, nav: '\'''\'' };'
 # GP27 AI登入宮格卡沒用

@@ -124,4 +124,16 @@ k 's === '\''freed'\'' ? b.freed || b.trashed : s === '\''trash'\'' || s === '\'
 # LNX1 Linux 寫成 Finder
 k '/^linux/.test(clOs()) ? '\''檔案管理員'\'' : '\''Finder'\''' 'false ? '\''檔案管理員'\'' : '\''Finder'\'''
 # SPN1 Grok 印原碼
-k 'codex: '\''Codex'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'', agy: '\''Antigravity'\'' };' 'codex: '\''Codex'\'', copilot: '\''Copilot'\'', agy: '\''Antigravity'\'' };'
+k 'const SP_NAME = { claude: '\''Claude'\'', codex: '\''Codex'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'', agy: '\''Antigravity'\'' };' 'const SP_NAME = { claude: '\''Claude'\'', codex: '\''Codex'\'', copilot: '\''Copilot'\'', agy: '\''Antigravity'\'' };'
+# HST1 溫度點不跟等級
+k '<span class="hd ${dot}"${lvl ? ` title="溫度${esc(lvW)}"` : '\'''\''}></span><span class="hn">溫度</span>' '<span class="hd"${lvl ? ` title="溫度${esc(lvW)}"` : '\'''\''}></span><span class="hn">溫度</span>'
+# HST2 crit 不是紅
+k '/^crit|critical|nogo|red/i.test(lvl) ? '\''hr'\''' '/critical|nogo|red/i.test(lvl) ? '\''hr'\'''
+# HST3 等級寫原字
+k 'const lvW = { ok: '\''正常'\'', warn: '\''偏熱'\'', hot: '\''熱'\'', crit: '\''過熱'\'', unknown: '\''讀不到'\'' }[lvl.toLowerCase()] || lvl;' 'const lvW = lvl;'
+# CPN1 Copilot node 版不能用
+k '(f.kind === '\''node'\'' && !!f.install && f.install !== '\''elsewhere'\'')' '(false)'
+# CPN2 裝在別處也照用
+k '&& f.install !== '\''elsewhere'\''));' '));'
+# AGY1 登入卡沒有 Antigravity 名
+k 'const RELOG_NAME = { claude: '\''Claude'\'', codex: '\''Codex'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'', agy: '\''Antigravity'\'' };' 'const RELOG_NAME = { claude: '\''Claude'\'', codex: '\''Codex'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' };'

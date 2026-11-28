@@ -2222,7 +2222,7 @@ const hsChecks = (async () => {
 {
   ok(/const COPILOT_LOGIN = '用 GitHub 帳號登入,不用金鑰';/.test(ws) && /copilot: '[^']*' \+ COPILOT_LOGIN \}/.test(ws), 'reason: copilot_key_wording_in_brand');
   // fc7f9 合第六版試用(ebab8 03:36):Andy 11-26 02:0x「不叫人去終端機」⇒ 沒登入改接頁面的重新登入卡,不再有「終端機打 copilot login」那行;要守的是不叫人填金鑰
-  ok(!/終端機打 (copilot|codex|claude)/.test(ws) && /grok: 'Grok', copilot: 'Copilot' \}/.test(ws), 'reason: copilot_key_wording_in_login');
+  ok(!/終端機打 (copilot|codex|claude)/.test(ws) && ws.includes("const RELOG_NAME = { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot', agy: 'Antigravity' };"), 'reason: copilot_key_wording_in_login');
   ok(!/COPILOT_GITHUB_TOKEN|GITHUB_COPILOT_TOKEN|api-key-copilot/.test(ws), 'reason: page_asks_copilot_key');
 }
 // c2f0b IFACE-provider-lifecycle §5b:開席被拒三個碼 = 這是什麼 + 怎麼辦 + 鈕(verify_failed / unmeasured 接 provider_install、path_linked 只說明),四語、沒有「略過照開」
@@ -2526,7 +2526,7 @@ ok(ws.includes("msg: thErr(c) || (c === 'internal' && m && m !== c ? m : errText
   ok(src && c.npm('codex') === '這台的是用 npm 裝的,AIB 不能用這種。npm 版其實是用 Node 執行的腳本,檔案任何程式都改得到,AIB 沒辦法確定開的是不是真的 Codex。請改用官方安裝程式(下面的連結),裝好後按「重新找」。' && c.npm('claude') === '', 'reason: w10_npm_brand_reason');
   ok(ws.includes("const npm = !(p && p.open) && typeof spNpm === 'function' && typeof S !== 'undefined' ? spNpm(k) : '';") && ws.includes('const why = (held && held.block) || npm || (!p ?'), 'reason: w10_npm_brand_greyed_in_menu');
   // c2f0b r2 第 3 點:窗字「允許 AIB 在這台開:Claude(完整路徑)」,兩家用、分隔
-  ok(ws.includes("session_policy_init: () => ['允許 AIB 在這台開', [['程式', typeof spFound === 'function' && typeof S !== 'undefined' ? spFound(S.sp && S.sp.d).filter((f) => f.kind === 'native').map((f) => spName(f.name) + '(' + f.path + ')').join('、') : '', true]"), 'reason: w10_fp_card_same_order_as_window');
+  ok(ws.includes("session_policy_init: () => ['允許 AIB 在這台開', [['程式', typeof spFound === 'function' && typeof S !== 'undefined' ? spFound(S.sp && S.sp.d).filter((f) => spUsable(f)).map((f) => spName(f.name) + '(' + f.path + ')').join('、') : '', true]"), 'reason: w10_fp_card_same_order_as_window');
   ok(ws.includes("${S.sp && S.sp.d && spNeed(S.sp.d) ? spCard(S.sp) : `<div class=\"aerr\" role=\"alert\">這台現在開不了任何 AI,所以不能加席。</div>"), 'reason: w10_card_replaces_cannot_open_line');
   ok(ws.includes('const r = await fingerAct(SP_INIT, {});') && ws.includes("const r = await soft(get('/api/v1/session-policy')).catch(() => null);"), 'reason: w10_page_sends_no_names_and_reads_get');
   ok(ws.includes('      S.sp = null; spLoad(); if (typeof dgLoad === \'function\') { S.dg = null; dgLoad(); } // W-10') && ws.includes("if (S.add && x.closest('[data-spok]')) { spInit(); return; }") && ws.includes("if (S.add && x.closest('[data-spre]')) { spLoad(); return; }"), 'reason: w10_open_reads_and_buttons_wired');
@@ -2933,6 +2933,14 @@ lateChecks.push((async () => {
     const cs = vm.createContext({}); vm.runInContext((ws.match(/  const SP_NAME = [^\n]*\n/) || [''])[0] + 'this.N = SP_NAME;', cs);
     ok(cs.N.grok === 'Grok' && cs.N.copilot === 'Copilot' && cs.N.agy === 'Antigravity' && cs.N.claude === 'Claude', 'reason: sp_name_new_brands');
   }
+  { // Andy 17:15 五家上線;6770f 預定形狀:Copilot found kind node + install(homebrew / npm_prefix 照用，elsewhere 不能用)
+    const a = ws.indexOf('  const SP_KINDS = '), b = ws.indexOf('  function spCard(SP) {');
+    const cs = vm.createContext({ S: {}, esc: (x) => String(x), lcHas: () => false, lcNeeds: () => false }); vm.runInContext(ws.slice(a, b) + '\nthis.F = spFound; this.U = spUsable; this.R = spRow;', cs);
+    const d = { found: [{ name: 'copilot', kind: 'node', path: '/opt/homebrew/bin/copilot', install: 'homebrew' }, { name: 'copilot', kind: 'node', path: '/x/copilot', install: 'elsewhere' }] };
+    const [f1, f2] = cs.F(d);
+    ok(cs.U(f1) && !cs.U(f2) && cs.R(f1).includes('✅ Copilot:找到了') && cs.R(f1).includes('Copilot 是用 node 跑的，沒有開發者簽章;AIB 只認它的安裝位置') && cs.R(f2).includes('⚠️ Copilot:裝在 AIB 不認得的位置') && !cs.U({ kind: 'node', install: '' }), 'reason: sp_copilot_node_usable ' + cs.R(f1));
+    ok(ws.includes("canW = d.policy === 'missing' && d.can_write === true && F.some((f) => spUsable(f))"), 'reason: sp_canw_node');
+  }
   ok(!ws.includes('data-clredtyped') && !ws.includes("'beforeinput'") && !ws.includes('S.opt.red = { typed:'), 'reason: cl_red_typing_box_on_page_src');
   ok(ws.includes("const clT = x.closest('[data-cltab]');") && ws.includes("const clR = x.closest('[data-clrng]'); if (clR && S.opt) { S.opt.log = clNew(clR.dataset.clrng); return clLoad(); }") && ws.includes("if (x.closest('[data-clmore]')) return clLoad(true);") && ws.includes("if (x.closest('[data-clredgo]')) return clRedGo();"), 'reason: cl_clicks_not_wired');
 }
@@ -3251,7 +3259,13 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
       ok(q.length === 1 && q[0][1] >= 3000 && q[0][1] <= 10000, 'reason: finger_msg_no_timer'); q[0][0](); ok(c.S.sk.msg === '', 'reason: finger_msg_stays');
       c.S.sk = { list: [], msg: '別的訊息' }; q.length = 0; c.skillHtml(); ok(q.length === 0, 'reason: other_msg_cleared'); c.setTimeout = st0;
       ok(ws.includes("{ const b = x.closest('[data-iccols]'); if (b) { const m = /^(\\w+):([234])$/.exec(b.dataset.iccols); if (m) ivColsSet(m[1], Number(m[2])); return; } }") && ws.includes("{ const b = x.closest('[data-icpg]'); if (b) { const m = /^(\\w+):(\\d+)$/.exec(b.dataset.icpg); if (m && !b.disabled) ivGo(m[1], Number(m[2])); return; } }"), 'reason: iv_cols_page_wiring');
-      ok(ws.includes("if (hgrid) { const pg = ivPage('host', hcards, 'all'); h += `<div class=\"${ivGridCls('host')}\">") && ws.includes("let h = hgrid ? '' : `<div class=\"hrow main\">") && ws.includes("if (!hgrid) h += `<div class=\"hrow\"") && ws.includes("<span class=\"ics1 hver\">版本 ${esc(c.ver || '沒回報')}</span>") && ws.includes("<b>本機狀態</b>${typeof ivHtml === 'function' ? ivHtml('host') : ''}"), 'reason: host_grid_wiring');
+      ok(ws.includes("if (hgrid) { const pg = ivPage('host', hcards, 'all'); h += `<div class=\"${ivGridCls('host')}\">") && ws.includes("let h = hgrid ? '' : `<div class=\"hrow main\">") && ws.includes("if (!hgrid) h += `<div class=\"hrow\"") && ws.includes("<span class=\"ics1 hver\">版本 ${esc(c.ver || '沒回報')}</span>") && ws.includes("<b>本機狀態</b>${fBlkCtrl('sys')}") && !ws.includes("ivHtml('host')") && ws.includes("const hgrid = false, hcards = [];"), 'reason: host_grid_wiring');
+      { // Andy 17:23:溫度點跟等級一致(ok 綠 / warn·hot 橘 / crit 紅 / 讀不到灰),等級字翻白話
+        const src = ws.slice(ws.indexOf('  function hostHtml() {'), ws.indexOf('\n  }\n', ws.indexOf('  function hostHtml() {')) + 4);
+        const lv = (l) => { const c = vm.createContext({ S: { thermal: { guard: { last: { level: l } } }, metrics: { thermal: { last: { avg: 55.4, max: 56 } } }, sessions: [], hosts: [] }, esc: (x) => String(x), hasAct: () => false, plgOn: () => false, optHtml: () => '', fBlkCtrl: () => '', seatName: (x) => x.name, seatById: () => null, setTimeout: () => 0, plgLoad: () => 0, testHostHtml: () => '', fOrder: () => ['sys'], fFold: () => false, F_BLK_NAME: {} }); vm.runInContext(src + '\nthis.H = hostHtml;', c); return c.H(); };
+        const ok1 = lv('ok'), cr = lv('crit'), hot = lv('hot'), un = lv('unknown');
+        ok(/<span class="hd hg" title="溫度正常"><\/span><span class="hn">溫度<\/span>/.test(ok1) && ok1.includes('溫度正常') && !ok1.includes('溫度等級 ok') && /<span class="hd hr"[^>]*><\/span><span class="hn">溫度/.test(cr) && cr.includes('溫度過熱') && /<span class="hd hq"[^>]*><\/span><span class="hn">溫度/.test(hot) && /<span class="hd " title="溫度讀不到"><\/span><span class="hn">溫度/.test(un), 'reason: host_temp_dot_level ' + ok1.slice(0, 300));
+      }
       ok(ws.includes("const pg = grid && typeof ivPage === 'function' ? ivPage('login', cards, 'all') : { items: cards, nav: '' };") && ws.includes("<div class=\"acwrap${grid ? ' acg ' + ivGridCls('login') : ''}\">${pg.items.join('')}</div>${pg.nav}") && ws.includes("if (grid) return `<div class=\"acc acgc") && ws.includes("<div class=\"thh\"><b>AI 登入</b>${ivHtml('login')}</div>"), 'reason: login_grid_wiring');
       ok(ws.includes("ivPage('theme', S.themeCards, sub)") && ws.includes("const extra = sub === 'on' ? themeCardsHtml(tpg.items, grid) + tpg.nav : '';"), 'reason: theme_cards_not_paged');
       ok(ws.includes("${icIcon(iconFor(card, nm), 'plugin', nm, true)}${typeof icTtl === 'function' ? icTtl(ttl, clash) : `<b class=\"ict1\">${esc(ttl)}</b>`}") && ws.includes("icLine1((card && typeof icPick === 'function' ? icPick(card, 'summary').text : '') || plgSum(p)) || '外掛'") && ws.includes("${ico}${typeof icTtl === 'function' ? icTtl(ttl, clash) : `<b class=\"ict1\">${esc(ttl)}</b>`}") && ws.includes("sm = typeof icLine1 === 'function' ? icLine1(sm0) || '佈景' : sm0;"), 'reason: plg_theme_grid_title_line');

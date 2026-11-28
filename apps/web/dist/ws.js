@@ -2132,17 +2132,19 @@
     const th = S.thermal, g = th && th.guard;
     const gl = g && g.last && g.last.level ? g.last.level : g && g.level ? g.level : '';
     const lvl = gl ? String(gl) : '';
-    const dot = !lvl ? '' : /hot|critical|nogo|red/i.test(lvl) ? 'hr' : /warm|elevated|yellow/i.test(lvl) ? 'hq' : 'hg';
+    // Andy 17:23 截圖：點是灰的、右上寫「溫度等級 ok」⇒ 點跟等級一致(aibd thermal.rs level_name:ok / warn / hot / crit / unknown),字翻白話
+    const dot = !lvl || /^unknown$/i.test(lvl) ? '' : /^crit|critical|nogo|red/i.test(lvl) ? 'hr' : /^hot|^warn|warm|elevated|yellow/i.test(lvl) ? 'hq' : 'hg';
+    const lvW = { ok: '正常', warn: '偏熱', hot: '熱', crit: '過熱', unknown: '讀不到' }[lvl.toLowerCase()] || lvl;
     const last = S.metrics && S.metrics.thermal && S.metrics.thermal.last;
     const n = S.sessions.filter((x) => x.state === 'running').length;
     if (!S.plg && hasAct('plugin_list') === true) setTimeout(plgLoad, 0);
     const canPerf = plgOn('perf-thermal') && hasAct('perf_plan') === true;
     const canClean = plgOn('disk-clean') && hasAct('clean_scan') === true;
-    const hgrid = typeof ivGet === 'function' && ivGet('host') === 'grid', hcards = []; // 宮格:本機 + 每台主機一張卡(名稱 / 連線狀態 / 版本),細項列照舊
+    const hgrid = false, hcards = []; // Andy 17:23:本機狀態卡只留清單，不出宮格 // 宮格:本機 + 每台主機一張卡(名稱 / 連線狀態 / 版本),細項列照舊
     const myVer = S.version && (S.version.version || S.version.git_sha) ? String(S.version.version || String(S.version.git_sha).slice(0, 9)) : '';
-    hcards.push({ name: '本機', dot: dot || 'hg', st: '連線中' + (lvl ? ' · 溫度等級 ' + lvl : ''), ver: myVer, tip: '' });
-    let h = hgrid ? '' : `<div class="hrow main"><span class="hd ${dot}"></span><span class="hn">本機</span><span class="hv">${esc(lvl ? '溫度等級 ' + lvl : '')}</span></div>`;
-    if (last && typeof last.avg === 'number') h += `<div class="hrow"><span class="hd"></span><span class="hn">溫度</span>${canPerf ? '<button type="button" class="k sm2 optb" data-optopen="perf:temp">優化</button>' : ''}<span class="hv">平均 ${Math.round(last.avg)}°C${typeof last.max === 'number' ? ' · 最高 ' + Math.round(last.max) + '°C' : ''}</span></div>`;
+    hcards.push({ name: '本機', dot: dot || 'hg', st: '連線中' + (lvl ? ' · 溫度' + lvW : ''), ver: myVer, tip: '' });
+    let h = hgrid ? '' : `<div class="hrow main"><span class="hd ${dot}"></span><span class="hn">本機</span><span class="hv">${esc(lvl ? '溫度' + lvW : '')}</span></div>`;
+    if (last && typeof last.avg === 'number') h += `<div class="hrow"><span class="hd ${dot}"${lvl ? ` title="溫度${esc(lvW)}"` : ''}></span><span class="hn">溫度</span>${canPerf ? '<button type="button" class="k sm2 optb" data-optopen="perf:temp">優化</button>' : ''}<span class="hv">平均 ${Math.round(last.avg)}°C${typeof last.max === 'number' ? ' · 最高 ' + Math.round(last.max) + '°C' : ''}</span></div>`;
     const H = S.host, gb = (b) => (b / 1073741824).toFixed(b < 10737418240 ? 1 : 0);
     if (H && H.memory && H.memory.total_bytes) h += `<div class="hrow"><span class="hd"></span><span class="hn">記憶體</span>${canPerf ? '<button type="button" class="k sm2 optb" data-optopen="perf:mem">優化</button>' : ''}<span class="hv">可用 ${gb(H.memory.available_bytes)} / ${gb(H.memory.total_bytes)} GB</span></div>`;
     if (H && H.disk && H.disk.total_bytes) h += `<div class="hrow"><span class="hd"></span><span class="hn">磁碟</span>${canClean ? '<button type="button" class="k sm2 optb" data-optopen="clean:disk">優化</button>' : ''}<span class="hv">可用 ${gb(H.disk.available_bytes)} / ${gb(H.disk.total_bytes)} GB</span></div>`;
@@ -2165,7 +2167,7 @@
     }
     if (hgrid) { const pg = ivPage('host', hcards, 'all'); h += `<div class="${ivGridCls('host')}">${pg.items.map((c) => `<div class="iccell hcard"${c.tip ? ` title="${esc(c.tip)}"` : ''}>${typeof icIcon === 'function' ? icIcon({}, 'plugin', c.name, true) : ''}<b class="ict1">${esc(c.name)}</b><span class="ics1"><span class="hd ${c.dot}"></span>${esc(c.st)}</span><span class="ics1 hver">版本 ${esc(c.ver || '沒回報')}</span></div>`).join('')}</div>` + pg.nav; }
     const m = {
-      sys: `<div class="thh"><b>本機狀態</b>${typeof ivHtml === 'function' ? ivHtml('host') : ''}${fBlkCtrl('sys')}</div>${h}`,
+      sys: `<div class="thh"><b>本機狀態</b>${fBlkCtrl('sys')}</div>${h}`,
       th: testHostHtml(),
     };
     return fOrder().filter((id) => m[id]).map((id) => {
@@ -6512,7 +6514,7 @@
   }
   // 重新登入 AI(a9136 DESIGN-relogin-card r2,Andy 11-21 09:1x「為什麼不直接彈窗」):按 ⇒ 指紋 ⇒ aibd 起登入程式、回登入頁網址
   // (只回給按的這一頁,不進事件)⇒ 開新分頁登入 ⇒ claude 把頁面給的碼貼回來 / codex 在登入頁輸入這裡顯示的碼 ⇒ 每 3 秒問結果
-  const RELOG_NAME = { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot' };
+  const RELOG_NAME = { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot', agy: 'Antigravity' };
   const RELOG_WHY = {
     provider: '這個品牌還不能從頁面重新登入', login_in_parent: '預覽版不開瀏覽器登入,請到正式版 AIB 的 AI 登入按重綁', login_not_tried_here: '這一版 AIB 在 Windows 先只支援 Claude,這一家要等下一版',
     login_running: '已經有一輪登入在跑', login_cooling: '剛登入過,30 秒後再按', provider_not_listed: '這台的開席清單沒有這個品牌',
@@ -6638,7 +6640,7 @@
   // 讀 GET /api/v1/providers/lifecycle(next 由 aibd 判,頁面照著出卡);做 = act provider_install / provider_update(fingerAct:202 + ticket、本人驗證)、取消 = provider_job_cancel;
   // 登入(next = login)交給既有的登入卡 relogHtml。GET 讀不到(舊 aibd)或 acts 沒有那一項 ⇒ 照舊寫「這一版 AIB 還沒有」,不送。「先不要」只記在頁面記憶體(r1-6 2)。
   const LC_URL = '/api/v1/providers/lifecycle';
-  const LC_NAME = { claude: 'Claude', codex: 'Codex', copilot: 'GitHub Copilot', grok: 'Grok' };
+  const LC_NAME = { claude: 'Claude', codex: 'Codex', copilot: 'GitHub Copilot', grok: 'Grok', agy: 'Antigravity' };
   const LC_MAKER = { claude: 'Anthropic', codex: 'OpenAI', copilot: 'GitHub', grok: 'xAI' };
   const LC_W = {
     'zh-TW': {
@@ -6958,7 +6960,7 @@
     merge_run: (b, first) => { const M = typeof S !== 'undefined' && S.add ? S.add.mx : null, P = (M && M.pv) || {}, code = String((first && first.window_sha12) || P.window_sha12 || ''); return ['合併' + (typeof MG_KN !== 'undefined' && M ? MG_KN[M.kind] || '' : ''), [['步驟', String((Array.isArray(P.steps) ? P.steps.length : 0)) + ' 步'], ['對照碼', code, true]]]; },
     merge_undo: (b) => ['整筆還原合併', [['批次', String(b.batch_id || ''), true]]],
     // W-10(c2f0b IFACE r2 第 3 點):窗字「允許 AIB 在這台開:Claude(完整路徑)」,兩家用、分隔;頁面抄剛讀到的 native,以系統窗為準
-    session_policy_init: () => ['允許 AIB 在這台開', [['程式', typeof spFound === 'function' && typeof S !== 'undefined' ? spFound(S.sp && S.sp.d).filter((f) => f.kind === 'native').map((f) => spName(f.name) + '(' + f.path + ')').join('、') : '', true], ['', '名單與路徑以系統窗為準(AIB 跳窗當下會再找一次)']]],
+    session_policy_init: () => ['允許 AIB 在這台開', [['程式', typeof spFound === 'function' && typeof S !== 'undefined' ? spFound(S.sp && S.sp.d).filter((f) => spUsable(f)).map((f) => spName(f.name) + '(' + f.path + ')').join('、') : '', true], ['', '名單與路徑以系統窗為準(AIB 跳窗當下會再找一次)']]],
     // 3e53b IFACE-netcard:網路例外卡要驗證的選項(15 分鐘 / 1 小時 / 到這一位關掉 / 一直允許)
     // c2f0b S2-2:窗上(aibd 寫)是人格名 · +N −M 行 · 對照碼 diff12;卡上照同一份提案印
     persona_propose_approve: (b) => { const p = ppCard(b.request_id) || {}; return ['把提案寫回人格卡「' + String(p.persona_name || p.persona_uid || '') + '」', [['夥伴', p.seat_id ? fpAt(p.seat_id) : ''], ['改動', '+' + (Number(p.added) || 0) + ' −' + (Number(p.removed) || 0) + ' 行', true], ['對照碼', String(p.diff12 || String(b.diff_sha || '').slice(0, 12)), true]]]; },
@@ -7985,7 +7987,7 @@
   // 讀 GET /api/v1/session-policy(不跳窗,每次讀 aibd 都重找);頁面不送任何名字或路徑,寫哪些由 aibd 自己從 found 挑 kind = native
   // 寫設定走既有 act 流程(c2f0b IFACE r2:type = session_policy_init,202 + ticket;body 只有 type,多帶欄位 aibd 回 400)— 舊 aibd 沒有 GET ⇒ 不出卡,照舊那一句
   const SP_INIT = 'session_policy_init';
-  const SP_KINDS = ['native', 'npm', 'script', 'interpreter', 'not_found', 'unsigned']; // c2f0b dc4e963b56:Mac 找到但不是官方簽章 = unsigned
+  const SP_KINDS = ['native', 'node', 'npm', 'script', 'interpreter', 'not_found', 'unsigned']; // c2f0b dc4e963b56:Mac 找到但不是官方簽章 = unsigned
   const SP_NAME = { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot', agy: 'Antigravity' }; // 08de5 237ec5943a:found 多 grok(之後 copilot / agy)
   const SP_INSTALL_NA = '官方安裝說明的連結:這一版 AIB 還沒有';
   const SP_NPM_WHY = (n) => `這台的是用 npm 裝的,AIB 不能用這種。npm 版其實是用 Node 執行的腳本,檔案任何程式都改得到,AIB 沒辦法確定開的是不是真的 ${n}。請改用官方安裝程式(下面的連結),裝好後按「重新找」。`;
@@ -7998,13 +8000,18 @@
   }
   // 只收 IFACE 形狀:name / path 字串、kind 在五種裡;不合的整列不畫
   function spFound(d) {
-    return (d && Array.isArray(d.found) ? d.found : []).filter((f) => f && typeof f.name === 'string' && f.name && SP_KINDS.includes(f.kind)).slice(0, 10).map((f) => ({ name: f.name, kind: f.kind, path: typeof f.path === 'string' ? f.path : '' }));
+    return (d && Array.isArray(d.found) ? d.found : []).filter((f) => f && typeof f.name === 'string' && f.name && SP_KINDS.includes(f.kind)).slice(0, 10).map((f) => ({ name: f.name, kind: f.kind, path: typeof f.path === 'string' ? f.path : '', install: typeof f.install === 'string' ? f.install : '' }));
+  }
+  // Andy 17:07 / 17:15:別家 AI 用它原生的裝法(Copilot 就是 node 版)⇒ 6770f:kind node + install homebrew / npm_prefix 照用，只有 elsewhere 不能用
+  function spUsable(f) {
+    return !!f && (f.kind === 'native' || (f.kind === 'node' && !!f.install && f.install !== 'elsewhere'));
   }
   function spNpm(k) { return spFound(S.sp && S.sp.d).some((f) => f.name === k && f.kind === 'npm') ? SP_NPM_WHY(spName(k)) : ''; }
   function spNeed(d) { return !!d && (d.policy === 'missing' || d.policy === 'invalid' || !(Array.isArray(d.programs) && d.programs.length)); }
   function spRow(f) {
     const n = esc(spName(f.name)), pt = f.path ? `<span class="sppath" title="${esc(f.path)}">${esc(spPath(f.path))}</span>` : '';
     if (f.kind === 'native') return `<li class="spok">✅ ${n}:找到了${pt ? '(' + pt + ')' : ''}</li>`;
+    if (f.kind === 'node') return spUsable(f) ? `<li class="spok">✅ ${n}:找到了${pt ? '(' + pt + ')' : ''}<br><small>${n} 是用 node 跑的，沒有開發者簽章;AIB 只認它的安裝位置</small></li>` : `<li class="spwarn">⚠️ ${n}:裝在 AIB 不認得的位置${pt ? '(' + pt + ')' : ''},請用它官方的裝法重裝後按「重新找」</li>`;
     if (f.kind === 'npm') return `<li class="spwarn">⚠️ ${n}:${esc(SP_NPM_WHY(spName(f.name)))}${pt ? '<br>' + pt : ''}</li>`;
     // c2f0b 20:01 定字(fc7f9 版):缺什麼 AIB 自己裝,只在有 provider_install 時給鈕;沒有才叫人照官方步驟
     const inst = typeof lcHas === 'function' && lcHas('provider_install'), busy = S.sp && S.sp.fix === f.name;
@@ -8014,7 +8021,7 @@
   }
   function spCard(SP) {
     // c2f0b IFACE r3 + f163c REVIEW L1:檔已存在(讀不懂,或讀得懂但沒有程式)aibd 一律不覆蓋、按了必定 policy_exists ⇒ 只有 missing 才出核准鈕,其他叫人刪檔;路徑用 GET 的 policy_path
-    const d = SP.d, F = spFound(d), bad = d.policy === 'invalid', canW = d.policy === 'missing' && d.can_write === true && F.some((f) => f.kind === 'native');
+    const d = SP.d, F = spFound(d), bad = d.policy === 'invalid', canW = d.policy === 'missing' && d.can_write === true && F.some((f) => spUsable(f));
     const pp = typeof d.policy_path === 'string' && d.policy_path ? `(<span class="sppath" title="${esc(d.policy_path)}">${esc(spPath(d.policy_path))}</span>)` : '';
     const head = bad ? `<div class="aerr" role="alert">這台的開席設定檔讀不懂${pp}。AIB 不會自己蓋掉它;請刪掉這個檔後按「重新找」。</div>` : d.policy === 'loaded' ? `<div class="aerr" role="alert">這台已經有開席設定${pp},但裡面沒有任何程式。要重設,請先刪掉開席設定檔再按「重新找」。</div>` : '';
     const msg = SP.msg ? `<div class="${SP.msg.bad ? 'aerr' : 'aok'}" role="${SP.msg.bad ? 'alert' : 'status'}">${esc(SP.msg.text)}</div>` : '';
