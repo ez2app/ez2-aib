@@ -2892,7 +2892,7 @@ lateChecks.push((async () => {
       await b3.oa(); ok(fp.length === 1 && fp[0][0] === 'clean_apply' && JSON.stringify(fp[0][1].ids) === '["a","b","c"]', 'reason: cl_red_sent_to_apply ' + JSON.stringify(fp[0]));
       b3.S.opt.ciOpen = { d: true }; h = b3.oh();
       ok(h.includes('<dt>救回</dt><dd>要另外走「紅色刪除」;先進垃圾桶，7 天內可救回</dd>') && h.includes('data-clreveal="d">在 Finder 打開</button>'), 'reason: cl_red_detail');
-      b3.S.version.os = 'windows'; ok(b3.oh().includes('在 檔案總管 打開'), 'reason: cl_reveal_words_win'); b3.S.version.os = 'macos';
+      b3.S.version.os = 'windows'; ok(b3.oh().includes('在 檔案總管 打開'), 'reason: cl_reveal_words_win'); b3.S.version.os = 'linux'; ok(b3.oh().includes('在 檔案管理員 打開'), 'reason: cl_reveal_words_linux'); b3.S.version.os = 'macos';
       b3.S.opt.ciOpen = { a: true }; h = b3.oh();
       ok(h.includes('<dt>刪了會怎樣</dt><dd>下次安裝重新下載</dd>') && h.includes('<dd>進垃圾桶，7 天內可救回</dd>') && !h.includes('data-clreveal'), 'reason: cl_safe_detail');
       b3.S.opt.ciOpen = { b: true }; h = b3.oh(); ok(h.includes('<span class="nm">t</span>') && h.includes('<dt>刪了會怎樣</dt><dd>下次編譯會比較慢</dd>'), 'reason: cl_ifdel_or_name_fallback');
@@ -2928,6 +2928,10 @@ lateChecks.push((async () => {
     const LV = ['build_cache', 'green_done', 'emergency', 'node_modules', 'test_browser_profile', 'xcode_cache', 'old_bundle', 'container_image', 'snapshot', 'old_evidence', 'unmerged_tree', 'backup', 'vm_image', 'video', 'browser_data', 'device_backup', 'trash_emptied', 'trash_seven_days', 'merged_tree'];
     const miss = LV.filter((k) => !cw.W[k] || /[a-z]_[a-z]/.test(cw.W[k]));
     ok(!miss.length && cw.f('zz_new') === '其他' && cw.f('') === '' && !('receipt_tree' in cw.W) && !('target' in cw.W) && !('red_receipt' in cw.W), 'reason: cl_why_codes_untranslated ' + miss.join(','));
+  }
+  { // 08de5 B3:開席設定 found 多 grok / copilot / agy ⇒ 顯示品牌名、不印原碼
+    const cs = vm.createContext({}); vm.runInContext((ws.match(/  const SP_NAME = [^\n]*\n/) || [''])[0] + 'this.N = SP_NAME;', cs);
+    ok(cs.N.grok === 'Grok' && cs.N.copilot === 'Copilot' && cs.N.agy === 'Antigravity' && cs.N.claude === 'Claude', 'reason: sp_name_new_brands');
   }
   ok(!ws.includes('data-clredtyped') && !ws.includes("'beforeinput'") && !ws.includes('S.opt.red = { typed:'), 'reason: cl_red_typing_box_on_page_src');
   ok(ws.includes("const clT = x.closest('[data-cltab]');") && ws.includes("const clR = x.closest('[data-clrng]'); if (clR && S.opt) { S.opt.log = clNew(clR.dataset.clrng); return clLoad(); }") && ws.includes("if (x.closest('[data-clmore]')) return clLoad(true);") && ws.includes("if (x.closest('[data-clredgo]')) return clRedGo();"), 'reason: cl_clicks_not_wired');

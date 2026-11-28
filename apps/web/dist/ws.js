@@ -2406,7 +2406,10 @@
   const clChv = (open) => (typeof chvSpan === 'function' ? chvSpan(open, 'evchv tw') : ''); // 收合箭頭照頁面 SVG(evfold_no_text_arrows)
   const CL_LV = { 1: ['●', '安全', '刪了會自己重新產生'], 2: ['◆', '開發產物', '可重建，下次編譯會慢'], 3: ['△', '要看一眼', '可能還有用，預設不勾'], 4: ['■', '個人資料', '刪了要走紅色刪除'] };
   const clLv = (v) => { const n = Number(v); return n === 1 || n === 2 || n === 3 || n === 4 ? n : 3; }; // 不認得的等級當「要看一眼」:不預設勾
-  const clWinOs = () => /^win/.test(String((S.version && (S.version.os || (S.version.capabilities && S.version.capabilities.os))) || '').toLowerCase());
+  const clOs = () => String((S.version && (S.version.os || (S.version.capabilities && S.version.capabilities.os))) || '').toLowerCase();
+  const clWinOs = () => /^win/.test(clOs());
+  // Andy 11-28 17:07:Mac / Windows 必須、Linux 兼容 ⇒ 打開鈕字分三種
+  const clFm = () => (clWinOs() ? '檔案總管' : /^linux/.test(clOs()) ? '檔案管理員' : 'Finder');
   async function clReveal(id) { // 🔴 只給「打開」:aibd clean_reveal(6770f 定名前暫名)只打開所在資料夾，不刪不搬
     const O = S.opt; if (!O || hasAct('clean_reveal') !== true) return;
     try { await act('clean_reveal', { id: String(id) }); } catch (e) { if (S.opt === O) { O.err = optErr(e); render(); } }
@@ -2449,7 +2452,7 @@
     render();
   }
   function clRowsHtml(O, items) {
-    const open = O.ciOpen || {}, allOpen = !!O.ciAll, fm = clWinOs() ? '檔案總管' : 'Finder';
+    const open = O.ciOpen || {}, allOpen = !!O.ciAll, fm = clFm();
     let h = items.length ? `<div class="clsel">${allOpen ? '全部展開中' : '全部收合中，點一條看細節'} · <button type="button" class="cllink" data-clall="1">${allOpen ? '全部收合' : '全部展開'}</button></div>` : '';
     for (const lv of [1, 2, 3, 4]) {
       const L = items.filter((it) => (it.level || 1) === lv); if (!L.length) continue;
@@ -7983,7 +7986,7 @@
   // 寫設定走既有 act 流程(c2f0b IFACE r2:type = session_policy_init,202 + ticket;body 只有 type,多帶欄位 aibd 回 400)— 舊 aibd 沒有 GET ⇒ 不出卡,照舊那一句
   const SP_INIT = 'session_policy_init';
   const SP_KINDS = ['native', 'npm', 'script', 'interpreter', 'not_found', 'unsigned']; // c2f0b dc4e963b56:Mac 找到但不是官方簽章 = unsigned
-  const SP_NAME = { claude: 'Claude', codex: 'Codex' };
+  const SP_NAME = { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot', agy: 'Antigravity' }; // 08de5 237ec5943a:found 多 grok(之後 copilot / agy)
   const SP_INSTALL_NA = '官方安裝說明的連結:這一版 AIB 還沒有';
   const SP_NPM_WHY = (n) => `這台的是用 npm 裝的,AIB 不能用這種。npm 版其實是用 Node 執行的腳本,檔案任何程式都改得到,AIB 沒辦法確定開的是不是真的 ${n}。請改用官方安裝程式(下面的連結),裝好後按「重新找」。`;
   const spCut = (t, n) => { const a = Array.from(String(t == null ? '' : t)); return a.length > n ? a.slice(0, n).join('') + '…' : a.join(''); };

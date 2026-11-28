@@ -121,3 +121,7 @@ k 'green_done: '\''收據綠、跑完的樹'\'', ' ''
 k 'const why = i && i.why ? esc(clWhy(i.why)) + '\'' · '\'' : '\'''\'';' 'const why = i && i.why ? esc(String(i.why)) + '\'' · '\'' : '\'''\'';'
 # CLN1 垃圾桶 / 已空出的量取成估計值
 k 's === '\''freed'\'' ? b.freed || b.trashed : s === '\''trash'\'' || s === '\''left'\'' ? b.trashed : b.estimated' 's === '\''freed'\'' ? b.estimated : s === '\''trash'\'' || s === '\''left'\'' ? b.estimated : b.estimated'
+# LNX1 Linux 寫成 Finder
+k '/^linux/.test(clOs()) ? '\''檔案管理員'\'' : '\''Finder'\''' 'false ? '\''檔案管理員'\'' : '\''Finder'\'''
+# SPN1 Grok 印原碼
+k 'codex: '\''Codex'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'', agy: '\''Antigravity'\'' };' 'codex: '\''Codex'\'', copilot: '\''Copilot'\'', agy: '\''Antigravity'\'' };'
