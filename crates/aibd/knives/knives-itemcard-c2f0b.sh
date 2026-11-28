@@ -112,4 +112,6 @@ sk '            remove_link(&link).map_err(|_| (StatusCode::INTERNAL_SERVER_ERRO
 sk '            "base_sha": base, "new": created, "drop": after.drop, "disables": after.disables}))' '            "base_sha": base, "new": created, "drop": Value::Null, "disables": after.disables}))' the_version_dropped_is_bound_to_the_ask
 # SC1 (fc7f9 IFACE §10) a file under scripts/ with no ending is not counted (Windows has no execute bit)
 sk '                .is_some_and(|c| c.as_os_str() == "scripts");' '                .is_some_and(|c| c.as_os_str() == "scripts-none");' each_listed_skill_has_its_card
+# UV2c (3e53b REVIEW-r6 r2 L1) a failure to turn it off is passed over and the text written
+sk '        let on = off_after_change(r, &k.name)?;' '        let on = off_after_change(r, &k.name).unwrap_or(true);' a_skill_that_cannot_be_turned_off_keeps_its_text
 exit "$fail"

@@ -1006,9 +1006,11 @@ pub fn save(
             })?;
         }
         let text = &k.text;
+        // 3e53b REVIEW-r6 r2 L1: turned off before the text is changed, so a failure leaves it
+        // off with its old text, never on with the new one
+        let on = off_after_change(r, &k.name)?;
         let (v, dropped) = record(r, &k.name, &dir, text, NewFrom::Paste)?;
         write_file(&dir, text)?;
-        let on = off_after_change(r, &k.name)?;
         return Ok(Done::Saved {
             name: k.name,
             sha8: sha8(&sha(text)),
@@ -1407,16 +1409,17 @@ pub fn revert(
             return Err((StatusCode::CONFLICT, "changed"));
         }
         drop_kept(ticket);
+        // REVIEW-r6 r2 L1: off first, as in a save
+        let still_on = off_after_change(r, &k.name)?;
         let (new_v, dropped) = record(r, &k.name, &dir, &k.text, NewFrom::Revert(v))?;
         write_file(&dir, &k.text)?;
-        let on = off_after_change(r, &k.name)?;
         return Ok(Done::Reverted {
             name: k.name,
             sha8: sha8(&k.sha256),
             v: new_v,
             from_v: v,
             dropped,
-            on,
+            on: still_on,
         });
     }
     let name = checked_name(body)?;
@@ -2981,5 +2984,37 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(e, (StatusCode::FORBIDDEN, NOT_APPROVED));
+    }
+
+    /// 3e53b REVIEW-r6 r2 L1: when the skill cannot be turned off, its text is not changed (it is
+    /// never left on with a text the owner did not turn on).
+    #[cfg(unix)]
+    #[test]
+    fn a_skill_that_cannot_be_turned_off_keeps_its_text() {
+        let a = text("s", "first");
+        let (h, r) = home_with(&[("s", &a)]);
+        toggled(&r, "s", true).unwrap();
+        // Claude's folder becomes a link to where it was: aibd will not take a link away there
+        let real = h.path().join(".claude").join("skills-real");
+        std::fs::rename(&r.claude, &real).unwrap();
+        std::os::unix::fs::symlink(&real, &r.claude).unwrap();
+        assert_eq!(entry(&r, "s"), Entry::Ours);
+        let seen = Mutex::new(Vec::new());
+        let body = json!({"name": "s", "text": text("s", "second"), "base_sha": sha(a.as_bytes())});
+        let d = save(&r, &body, BY, asker(&seen), |_, _| true).unwrap();
+        let e = save(
+            &r,
+            &json!({"ticket": ticket_of(&d)}),
+            BY,
+            |_| unreachable!(),
+            |_, _| true,
+        )
+        .unwrap_err();
+        assert_eq!(e, (StatusCode::CONFLICT, "root_is_link"));
+        assert_eq!(
+            std::fs::read_to_string(r.source.join("s").join(FILE)).unwrap(),
+            a,
+            "reason: written_while_still_on"
+        );
     }
 }
