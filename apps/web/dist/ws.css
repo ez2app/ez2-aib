@@ -1993,3 +1993,6 @@ label.rvr{cursor:pointer}
 .icdet{grid-column:1/-1;margin:0 0 4px;padding:6px 8px;border:1px solid var(--gold);border-radius:12px;background:var(--panel)}
 .acnote{margin:6px 0 2px;padding:6px 10px;border-radius:10px;background:color-mix(in srgb,var(--gold) 12%,transparent);font-size:13px;line-height:1.5}
 .acnote.bad{background:color-mix(in srgb,#ef4444 14%,transparent)}
+.icon.img{background:var(--panel);overflow:hidden}
+.icon.img img{width:100%;height:100%;object-fit:contain;display:block}
+.icpv{display:flex;align-items:center;gap:8px;margin-top:6px}

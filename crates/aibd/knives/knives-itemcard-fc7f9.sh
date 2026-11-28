@@ -108,7 +108,7 @@ k '<button type="button" class="k sm2" data-iccopy="${esc(url)}">' '<a href="${e
 # IC19 權限物件沒認
 k 'icObj(x) ? (x.known === false ? '\''未知('\'' + String(x.word || '\'''\'') + '\'')'\'' : PW[x.word] || String(x.word || '\'''\''))' 'icObj(x) ? String(x)'
 # IC20 refused 沒列
-k 'icRefused(C) ? r('\''不能啟用'\'', esc(icRefused(C))) : '\'''\''].join('\'''\'');' ''\'''\''].join('\'''\'');'
+k 'icRefused(C) ? r('\''不能啟用'\'', esc(icRefused(C))) : '\'''\'', r('\''自帶圖示'\'', icSvgRow(C))].join('\'''\'');' ''\'''\'', r('\''自帶圖示'\'', icSvgRow(C))].join('\'''\'');'
 # IC22 refused 列上沒講
 k 'const rf = icRefused(x.card || { refused: x.refused }), more = (rf ?' 'const rf = '\'''\'', more = (rf ?'
 # IC23 front_matter_key 原因沒拆
@@ -217,3 +217,47 @@ kc '.icgrid{display:grid;grid-auto-flow:row dense;' '.icgrid{display:grid;'
 kc '.icdet{grid-column:1/-1;' '.icdet{'
 # IV25 宮格鈕不是 2×2 小格
 k '<rect x="9" y="9" width="5" height="5" rx="1"/></svg></button>' '</svg></button>'
+# SI1 base64 字元集不核
+k '&& /^[A-Za-z0-9+/]+={0,2}$/.test(d); // IC16' '; // IC16'
+# SI2 長度不是 4 的倍數也收
+k '&& d.length % 4 === 0 &&' '&&'
+# SI3 圖示資料沒有上限
+k 'd.length <= 48000 && ' ''
+# SI4 套 img.src 前不再核
+k 'if (icImgOk(d)) e.src = '\''data:image/svg+xml;base64,'\'' + d;' 'e.src = '\''data:image/svg+xml;base64,'\'' + d;'
+# SI5 圖示資料直接寫進 HTML 字串
+k '<img alt="" data-icimg="${esc(key)}" draggable="false"></span>`; } // 本人核准過' '<img alt="" src="data:image/svg+xml;base64,${C.icon_data}" draggable="false"></span>`; } // 本人核准過'
+# SI6 核准過也不顯示
+k 'if (icImgOk(C.icon_data)) { const key' 'if (false) { const key'
+# SI7 沒有 act 也出鈕
+k 'const btn = hasAct('\''item_icon_approve'\'') === true && kind && id && sha ?' 'const btn = kind && id && sha ?'
+# SI8 沒過檢查的也給鈕
+k 'if (typeof C.icon_svg_refused === '\''string'\'') return esc(' 'if (false) return esc('
+# SI9 按指紋前不先給人看圖
+k 'if (S.icAsk && S.icAsk.key === key && !S.icAsk.prev && first && icImgOk(first.preview)) {' 'if (false) {'
+# SI10 預覽圖不核字元集
+k '&& !S.icAsk.prev && first && icImgOk(first.preview)) {' '&& !S.icAsk.prev && first) {'
+# SI11 預覽圖用完不清
+k 'finally { IC_IMG.delete('\''pv:'\'' + key); render(); }' 'finally { render(); }'
+# SI12 不帶 sha256(核准不綁這張圖)
+k '{ kind, id, sha256: sha }, (t, sec, first)' '{ kind, id }, (t, sec, first)'
+# SI14 沒有 act 也送
+k 'if (hasAct('\''item_icon_approve'\'') !== true || (kind !== '\''plugin'\''' 'if ((kind !== '\''plugin'\'''
+# SI15 icons_full 沒配字
+k 'icons_full: '\''核准紀錄太多(超過 1 MB),這次沒存'\''' 'icons_full: '\'''\'''
+# SI16 元素放進頁面後不套 img.src
+k 'applySty(nd); applyIcImg(nd); }' 'applySty(nd); }'
+# SI17 拒絕原因直接丟代號
+k ''\''圖裡有不准的元素 '\'' + x.slice(8)' 'x'
+# SI18 卡片沒有自帶圖示那一列
+k 'esc(icRefused(C))) : '\'''\'', r('\''自帶圖示'\'', icSvgRow(C))].join('\'''\'');' 'esc(icRefused(C))) : '\'''\''].join('\'''\'');'
+# SI19 指紋卡標題變成 act 名
+k 'String(first.words || (FP_WHAT[type] ? FP_WHAT[type](body || {}, first)[0] : type))' 'String(first.words || type)'
+# SI20 點鈕不送
+k '{ const b = x.closest('\''[data-icsvg]'\''); if (b) { icSvgAsk(' '{ const b = null; if (b) { icSvgAsk('
+# SI21 完成後沒重讀清單
+k 'S.icAsk = { key, msg: r && r.nothing ? '\''這張圖已經核准過,照常顯示'\'' : '\''已核准,換上自帶圖示'\'' }; await reload();' 'S.icAsk = { key, msg: r && r.nothing ? '\''這張圖已經核准過,照常顯示'\'' : '\''已核准,換上自帶圖示'\'' };'
+# SI22 自帶圖示 img 沒填滿方塊
+kc '.icon.img img{width:100%;height:100%;object-fit:contain;display:block}' ''
+# SI13 等指紋時可以再按一次
+k '|| (S.icAsk && S.icAsk.busy)) return;' ') return;'

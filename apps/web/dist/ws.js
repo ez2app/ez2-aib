@@ -12,7 +12,12 @@
     const one = (e) => { const v = e.getAttribute('data-sty'); if (v == null) return; e.removeAttribute('data-sty'); for (const d of v.split(';')) { const i = d.indexOf(':'); if (i > 0) e.style.setProperty(d.slice(0, i).trim(), d.slice(i + 1).trim()); } };
     if (root.nodeType !== 1) return; if (root.hasAttribute('data-sty')) one(root); for (const e of root.querySelectorAll('[data-sty]')) one(e);
   }
-  new MutationObserver((ms) => { for (const m of ms) for (const nd of m.addedNodes) applySty(nd); }).observe(document.documentElement, { childList: true, subtree: true });
+  // 自帶 SVG 圖示(3e53b r5 M8 / IC15):畫面只放空的 <img data-icimg="鍵">,圖的 base64 不進 HTML 字串;元素放進頁面後只用 img.src 設
+  function applyIcImg(root) {
+    const one = (e) => { const d = IC_IMG.get(e.getAttribute('data-icimg')); e.removeAttribute('data-icimg'); if (icImgOk(d)) e.src = 'data:image/svg+xml;base64,' + d; };
+    if (root.nodeType !== 1) return; if (root.hasAttribute('data-icimg')) one(root); for (const e of root.querySelectorAll('img[data-icimg]')) one(e);
+  }
+  new MutationObserver((ms) => { for (const m of ms) for (const nd of m.addedNodes) { applySty(nd); applyIcImg(nd); } }).observe(document.documentElement, { childList: true, subtree: true });
   const PAIRING = { on: false };
   const PAIR_HOLD = { on: false, chan: undefined, until: 0, at: 0 }; // 配對在等本人確認(指紋 / 密碼 / Windows Hello / 終端機 y):進度那步寫等你按,不算慢
   const PAGE_N = (() => { try { const a = new Uint8Array(16); crypto.getRandomValues(a); return [...a].map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return String(Date.now()) + Math.random().toString(16).slice(2); } })(); // 配對碼送出中(一次只送一個)
@@ -1579,9 +1584,12 @@
   const IC_ICONS = { chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', broom: 'M19 3l-7 7M9 10l5 5M4 21c1-4 2-8 5-11l5 5c-3 3-7 4-10 6z', thermo: 'M10 14V4a2 2 0 0 1 4 0v10a4 4 0 1 1-4 0z', key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4', book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5', code: 'M16 18l6-6-6-6M8 6l-6 6 6 6', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20', brush: 'M9 15a3 3 0 0 0-3 3c0 1.5-1 2-2 2 1 1 2.5 1.5 4 1.5a3.5 3.5 0 0 0 3.5-3.5 3 3 0 0 0-2.5-3zM14 13l7-7a2 2 0 0 0-3-3l-7 7', shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', bolt: 'M13 2L3 14h9l-1 8 10-12h-9l1-8z', folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', console: 'M4 17l6-6-6-6M12 19h8', chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.35-4.35', image: 'M3 3h18v18H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21', music: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2', calendar: 'M3 4h18v18H3zM16 2v4M8 2v4M3 10h18', mail: 'M4 4h16v16H4zM4 6l8 7 8-7', cloud: 'M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z', lock: 'M5 11h14v11H5zM7 11V7a5 5 0 0 1 10 0v4', gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1', star: 'M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z', puzzle: 'M10 3h4v2a2 2 0 1 0 4 0V3h3v7h-2a2 2 0 1 0 0 4h2v7h-7v-2a2 2 0 1 0-4 0v2H3v-7h2a2 2 0 1 0 0-4H3V3z' }; // 名單同後端 aib_plugin::card::ICONS(c2f0b 13f20abdfc),要增刪兩邊同一顆頭改
   // Andy 11-28 09:2x(定稿 §十一):card.icon = 內建圖示名稱(白名單 24 個,我們自己畫的 inline SVG,currentColor);不收作者給的 SVG / 圖檔。沒寫或不在名單 ⇒ 字首方塊,底色依種類
   const IC_KIND = { plugin: '外掛', theme: '佈景', skill: 'Skill' };
+  const IC_IMG = new Map();
+  const icImgOk = (d) => typeof d === 'string' && d.length > 0 && d.length <= 48000 && d.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(d); // IC16:不是 base64 字元集就不設(32 KB 上限的 base64 約 43,692 字)
   function icIcon(card, kind, name, big) {
     const C = icObj(card) || {}, k = IC_KIND[C.kind] ? C.kind : IC_KIND[kind] ? kind : 'skill', nm = Object.prototype.hasOwnProperty.call(IC_ICONS, C.icon) ? C.icon : '';
     const cls = 'icon k-' + k + (big ? ' big' : '');
+    if (icImgOk(C.icon_data)) { const key = k + ':' + String(C.id || name || ''); IC_IMG.set(key, C.icon_data); return `<span class="${cls} img" aria-hidden="true"><img alt="" data-icimg="${esc(key)}" draggable="false"></span>`; } // 本人核准過的自帶圖示(c2f0b bc3dca5891 icon_data)
     if (nm) return `<span class="${cls} svg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${IC_ICONS[nm]}"/></svg></span>`;
     const t = icPick(C, 'title').text || String(name || ''), ch = Array.from(t.trim())[0] || '?';
     return `<span class="${cls} ici" aria-hidden="true">${esc(/[a-z]/.test(ch) ? ch.toUpperCase() : ch)}</span>`;
@@ -1603,6 +1611,33 @@
   // c2f0b(採 fc7f9 形狀,另加 refused):前置區塊有白名單外的鍵、隱形字元(3e53b M6 整份拒)、說明太長 ⇒ 列出原因、不能啟用、不能存
   const IC_REFUSED = { card: '開頭 metadata 底下的卡片欄位有不收的字', no_text: '讀不到內文', invisible: '內文有看不見的控制字元(零寬 / 方向控制 / 標籤字元)', description_too_long: '說明超過 1024 字(每一席每次對話開頭都會讀到)', front_matter: '開頭的設定看不懂' };
   function icRefused(card) { const C = icObj(card); const r = C && icStr(C.refused); if (!r) return ''; const m = /^front_matter_key:(.+)$/.exec(r); return m ? '開頭有不准的設定 ' + m[1] + '(會讓技能拿到額外權限)' : IC_REFUSED[r] || r; }
+  // 自帶 SVG 圖示(Andy 09:2x「svg 要跳驗證才可用」;定稿 §十一 r5;c2f0b bc3dca5891):載入時不問(L10),每項一顆「顯示自帶圖示」,按了才送;
+  // 202 的 preview 先在這裡用 <img> 給人看再按指紋(L11);指紋卡不放圖(N8);核准後 card 給 icon_data
+  const ICSVG_WHY = { too_big: '圖太大(超過 32 KB)', too_many: '圖裡的元素太多', too_deep: '圖的層數太深', invisible: '圖裡有隱形字元', doctype: '圖裡有 DOCTYPE 宣告', entity: '圖裡有 ENTITY 宣告', pi: '圖裡有處理指令', comment: '圖裡的註解格式不對', scheme: '圖裡有外部連結', url: '圖裡引用外部網址', href: '圖裡的連結指到外面', xmlns: '圖的命名空間不對', text_outside: '圖外面有多的文字', unbalanced: '圖的標籤沒有成對', root: '最外層不是 svg', attr_twice: '同一個屬性寫了兩次', broken: '讀不懂這個圖檔' };
+  const icSvgWhy = (w) => { const x = String(w || ''); return ICSVG_WHY[x] || (/^element:[\w:-]{1,40}$/.test(x) ? '圖裡有不准的元素 ' + x.slice(8) : /^attr:[\w:-]{1,40}$/.test(x) ? '圖裡有不准的屬性 ' + x.slice(5) : '沒過檢查'); };
+  const ICSVG_ERR = { no_icon: '這一項已經沒有自帶圖示了', icon_refused: '圖示檔沒過檢查,不能顯示', changed: '圖示檔剛被換過;清單重新讀過了,要的話再按一次', icons_index: 'AIB 記核准的檔讀不懂,這次沒存', icons_link: 'AIB 記核准的地方是捷徑(連結),不收,這次沒存', icons_full: '核准紀錄太多(超過 1 MB),這次沒存', icon_built_in_page_only: '只有這台內建的頁面能核准顯示圖示' };
+  function icSvgRow(C) {
+    const P = icObj(C.icon_svg_pending), kind = C.kind === 'plugin' || C.kind === 'skill' ? C.kind : '', id = icStr(C.id), key = kind + ':' + id, A = S.icAsk && S.icAsk.key === key ? S.icAsk : null;
+    const msg = A && A.msg ? `<span class="${A.bad ? 'bad' : 'trs on'}" role="status">${esc(A.msg)}</span>` : '';
+    if (icImgOk(C.icon_data)) return '已顯示(你核准過這張圖)' + msg;
+    if (typeof C.icon_svg_refused === 'string') return esc('不能顯示:' + icSvgWhy(C.icon_svg_refused));
+    if (!P) return '';
+    const sha = /^[0-9a-f]{64}$/.test(String(P.sha256 || '')) ? String(P.sha256) : '', n = Number(P.bytes) >= 0 ? Number(P.bytes) : null;
+    const what = esc([String(P.sha8 || sha.slice(0, 8)), n !== null ? n + ' 位元組' : ''].filter(Boolean).join(' · ') + ' · 還沒顯示,先用內建圖示');
+    const btn = hasAct('item_icon_approve') === true && kind && id && sha ? `<button type="button" class="k sm2" data-icsvg="${esc(kind)}" data-icid="${esc(id)}" data-icsha="${sha}"${A && A.busy ? ' disabled' : ''}>顯示自帶圖示</button>` : '';
+    const pv = A && A.prev ? `<span class="icpv"><span class="icon big img"><img alt="這一項的自帶圖示" data-icimg="${esc('pv:' + key)}" draggable="false"></span><span>${esc((typeof fpSay === 'function' ? fpSay : (t) => t)('系統視窗問你之前先看這張圖;要顯示就按指紋,不要就按取消'))}</span></span>` : '';
+    return what + btn + pv + msg;
+  }
+  async function icSvgAsk(kind, id, sha) {
+    if (hasAct('item_icon_approve') !== true || (kind !== 'plugin' && kind !== 'skill') || !id || !/^[0-9a-f]{64}$/.test(String(sha)) || (S.icAsk && S.icAsk.busy)) return;
+    const key = kind + ':' + id; S.icAsk = { key, busy: true }; render();
+    const reload = () => (kind === 'skill' ? typeof skLoad === 'function' && skLoad() : typeof plgLoad === 'function' && plgLoad());
+    try {
+      const r = await fingerAct('item_icon_approve', { kind, id, sha256: sha }, (t, sec, first) => { if (S.icAsk && S.icAsk.key === key && !S.icAsk.prev && first && icImgOk(first.preview)) { IC_IMG.set('pv:' + key, first.preview); S.icAsk.prev = true; render(); } });
+      S.icAsk = { key, msg: r && r.nothing ? '這張圖已經核准過,照常顯示' : '已核准,換上自帶圖示' }; await reload();
+    } catch (e) { const rc = e && ((e.body && e.body.reason) || e.reason || e.code); S.icAsk = { key, bad: true, msg: ICSVG_ERR[rc] || (typeof skErr === 'function' ? skErr(e) : String(rc || '沒有完成')) }; if (rc === 'changed' || rc === 'no_icon' || rc === 'icon_refused') await reload(); }
+    finally { IC_IMG.delete('pv:' + key); render(); }
+  }
   function icHtml(card) {
     const C = icObj(card); if (!C) return '';
     const A = icObj(C.author) || {}, M = icObj(C.measured) || {}, src = icObj(M.source) || {}, r = (k, v) => (v ? `<div class="pdr"><span class="pdk">${esc(k)}</span><span class="pdv">${v}</span></div>` : '');
@@ -1614,7 +1649,7 @@
     const n = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null), wants = Array.isArray(M.wants) ? M.wants.map(String) : [];
     const me = [r('來源', esc(where)), r('檔案', n(M.files) !== null ? esc(n(M.files) + ' 個' + (n(M.scripts) ? '(含腳本 ' + n(M.scripts) + ' 個,AIB 不執行)' : '')) : ''), r('內容雜湊前 8', esc(icStr(M.tree8))),
       M.local_changed === true ? r('本機改過', '跟讀入時不一樣;更新前會先問你要留哪一份') : '', wants.length ? r('想要的權限(沒給)', esc(wants.join('、'))) : '',
-      n(M.invisible) ? r('隱形字元', esc(n(M.invisible) + ' 個(看內容時會標出來)')) : '', icStr(M.folder_suffix) ? r('資料夾', esc('跟別的同名,存成尾碼 ' + icStr(M.folder_suffix))) : '', icRefused(C) ? r('不能啟用', esc(icRefused(C))) : ''].join('');
+      n(M.invisible) ? r('隱形字元', esc(n(M.invisible) + ' 個(看內容時會標出來)')) : '', icStr(M.folder_suffix) ? r('資料夾', esc('跟別的同名,存成尾碼 ' + icStr(M.folder_suffix))) : '', icRefused(C) ? r('不能啟用', esc(icRefused(C))) : '', r('自帶圖示', icSvgRow(C))].join('');
     return `<div class="icard"><div class="icb"><b>作者寫的</b>${au || '<div class="pdr"><span class="pdv">作者沒寫</span></div>'}</div><div class="icb"><b>AIB 量到的</b>${me || '<div class="pdr"><span class="pdv">—</span></div>'}</div></div>`;
   }
   // Andy 11-28 08:4x「每一個skill 要有版本與版本的日期時間、可以編輯、更新、回退、刪除(每一個skill最多10版)」(DECISION-itemcard-council r1 §八)
@@ -6587,6 +6622,8 @@
   // 字串表(2e2cd 02:07:交稿時附給 7ebca 對系統視窗的字):[動作, [[欄, 值, 是不是「這次多開」]…]]
   const fpWhen = (v) => { const t = typeof v === 'number' ? v * (v < 1e12 ? 1000 : 1) : Date.parse(String(v || '')); return Number.isFinite(t) ? new Date(t).toLocaleString('zh-TW', { hour12: false }) : v ? String(v) : '(沒帶)'; };
   const FP_WHAT = {
+    // 自帶圖示(c2f0b bc3dca5891):卡上只寫字與雜湊前 8,不放圖(3e53b N8)
+    item_icon_approve: (b, first) => ['顯示' + (b.kind === 'plugin' ? '外掛' : 'Skill') + '「' + String(b.id || '') + '」的自帶圖示', [['自帶圖示', String((first && first.sha8) || String(b.sha256 || '').slice(0, 8)), true], ['', '只當圖片顯示(不會執行裡面的東西)']]],
     // 多帳號接力(3e53b PRE-READ M2):卡上寫「加入 <家> API Key(…末 4)」;aibd 202 有 shown 就以 aibd 為準
     acct_add: (b, first) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''), l4 = String((first && first.key_last4) || (typeof S !== 'undefined' && S.arPend && S.arPend.last4) || '').slice(-4); return [b.method === 'api_key' ? '加入 ' + nm + ' API Key(…' + l4 + ')' : '加入 ' + nm + ' 帳號(OAuth 登入)', [['名稱', String(b.label || ''), true], ['', '用到上限時,新開的席會改用下一組帳號']]]; },
     acct_remove: (b) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''), a = typeof arFind === 'function' ? arFind({ pv: b.provider, id: b.id }) : null; return ['刪除 ' + nm + ' 帳號「' + String((a && a.label) || b.id || '') + '」', [['代號', String(b.id || ''), true], ['', '這組的登入' + (a && a.method === 'api_key' ? '與金鑰' : '') + '會真的刪掉,不能救回']]]; },
@@ -6661,7 +6698,7 @@
   function fpcOpen(type, body, first, until) {
     // f163c REVIEW-skills3:skill_* 卡用頁面這份(aibd 的 sha8 優先 + 所有 AI 都會照做 + 開關說明 + 8 碼不符警告),不被 202 的 shown 蓋掉
     if (/^skill_/.test(type) && FP_WHAT[type] && first && first.shown) first = Object.assign({}, first, { shown: undefined });
-    const W = Array.isArray(first && first.shown) ? [String(first.words || type), first.shown.map((x) => [String((x && x.k) || ''), String((x && x.v) || ''), !!(x && x.up)])] : (FP_WHAT[type] ? FP_WHAT[type](body || {}, first) : [type, []]);
+    const W = Array.isArray(first && first.shown) ? [String(first.words || (FP_WHAT[type] ? FP_WHAT[type](body || {}, first)[0] : type)), first.shown.map((x) => [String((x && x.k) || ''), String((x && x.v) || ''), !!(x && x.up)])] : (FP_WHAT[type] ? FP_WHAT[type](body || {}, first) : [type, []]);
     clearTimeout(FPC.hide);
     const given = String((first && (first.code || first.pair_code)) || '').toUpperCase();
     const o = FPC.cur = { what: W[0], lines: W[1], until, total: Math.max(1, Math.ceil((until - Date.now()) / 1000)), st: '', why: '', abort: false, code: FP_CODE_RE.test(given) ? given : '', codeWait: false };
@@ -8916,6 +8953,7 @@
     { const b = x.closest('[data-armv]'); if (b) { const m = /^(.*):(-?1)$/.exec(b.dataset.armv), k = m && arKey(m[1]); if (k && arFind(k)) { const ids = arAccts(k.pv).L.map((a) => a.id); arMove(k.pv, k.id, ids.indexOf(k.id) + Number(m[2])); } return; } }
     { const b = x.closest('[data-arordsave]'); if (b) { const pv = b.dataset.arordsave, ids = S.ar && S.ar.ord[pv]; if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序'); return; } }
     { const b = x.closest('[data-arordundo]'); if (b) { if (S.ar) delete S.ar.ord[b.dataset.arordundo]; return render(); } }
+    { const b = x.closest('[data-icsvg]'); if (b) { icSvgAsk(b.dataset.icsvg, b.dataset.icid || '', b.dataset.icsha || ''); return; } }
     { const b = x.closest('[data-arrelog]'); if (b) { const k = arKey(b.dataset.arrelog), a = arFind(k); if (a && !(typeof loginNo === 'function' ? loginNo(k.pv) : '') && !(S.relog && !S.relog.done) && !(S.ar && S.ar.busy)) { S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv); } return; } }
     { const b = x.closest('[data-ardelok]'); if (b) { const k = arKey(b.dataset.ardelok), a = arFind(k); if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }, '已刪除帳號「' + (a.label || a.id) + '」'); return; } }
     { const b = x.closest('[data-ardel]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.del = b.dataset.ardel; S.ar.menu = ''; } return render(); } }

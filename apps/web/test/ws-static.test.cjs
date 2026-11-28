@@ -79,6 +79,7 @@ for (const t of acts) {
   // c2f0b DECISION-itemcard-council-ebab8-1128 片 1 + 4 + §八 才有 skill_versions / skill_version_* / skill_git_*(形狀 IFACE-itemcard-page-fc7f9-1128);頁面看 version.acts 才呼叫。合進來後拿掉這行
   // 6770f 09:14 才有 acct_browser(每組自己的瀏覽器)/ acct_label(改名);頁面看 version.acts 才呼叫。合進來後拿掉這行
   if (/^acct_(browser|label)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (arHas('acct_browser')) { try { await act('acct_browser',") && ws.includes("if (!S.ar || S.ar.busy || !arHas('acct_label')) return;") && ws.includes("if (arHas('acct_label')) m.push("), 'reason: branch_only_act_ungated ' + t); continue; }
+  if (t === 'item_icon_approve' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('item_icon_approve') !== true || (kind !== 'plugin' && kind !== 'skill')") && ws.includes("const btn = hasAct('item_icon_approve') === true && kind && id && sha ?"), 'reason: branch_only_act_not_gated ' + t); continue; } // c2f0b bc3dca5891 還沒進這條線
   if (/^skill_(versions|version_(read|revert|delete)|git_(preview|add))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('skill_versions') !== true || !SK_NAME_RE.test(n)) return;") && ws.includes("hasAct('skill_git_preview') !== true) return;") && ws.includes("can = (t) => hasAct(t) === true"), 'reason: branch_only_act_ungated ' + t); continue; }
   if (/^acct_(list|add|remove|order)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('DESIGN-multi-account-plugin-ebab8-1127 r1') && ws.includes("if (!arHas('acct_list')) return;") && ws.includes("if (!arHas('acct_list') || !S.ar || !S.ar.d) return '';") && ws.includes("if (!a.first && arHas('acct_remove'))") && ws.includes("if (arHas('acct_order') && L.length > 1)") && ws.includes("const add = arHas('acct_add') && (!P || P.supported !== false) ?"), 'branch-only act is marked: ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
@@ -1746,6 +1747,8 @@ const fpcChecks = (async () => {
     ok(/^重開 @/.test(r1[0]) && r1[1].some(([k, , up]) => k === '夥伴' && up) && / 換成 sonnet$/.test(r2[0]) && r2[1].some(([k, v, up]) => k === '模型' && v === 'sonnet' && up) && /^清空 @/.test(r3[0]) && r3[1].some(([k, v]) => k === '交接單' && v === 'zz') && r4[1].some(([k, v]) => k === '交接單' && v === '(沒帶)'), 'reason: a11_cards ' + JSON.stringify([r1, r2, r3])); }
   // 08de5 A11:dgrs 席這四支都會 202 要指紋 ⇒ 頁面不准再用 act 直送
   ok(!/\bact\(['"]seat_(open|restart|clear|model_set)['"]/.test(ws) && ['seat_restart', 'seat_clear', 'seat_model_set'].every((t) => ws.includes("fingerAct('" + t + "'") || ws.includes('fingerAct("' + t + '"')), 'reason: a11_all_via_finger');
+  { const o = ctx.fpcOpen('item_icon_approve', { kind: 'skill', id: 'pdf', sha256: 'f'.repeat(64) }, { shown: [{ k: '自帶圖示', v: 'ffffffff', up: true }], preview: 'PHN2Zz4=' }, Date.now() + 60000); const hh = ctx.fpcHtml(o);
+    ok(o.what === '顯示Skill「pdf」的自帶圖示' && /ffffffff/.test(hh) && !/<img|PHN2Zz4=/.test(hh), 'reason: fpc_icon_title_or_picture_on_card ' + o.what); ctx.fpcDone(o, true); }
   ctx.fpcOpen('x', {}, { code: 'C0DE', words: 'aibd 的字', shown: [{ k: '倉', v: '/Users/a/<b>', up: true }] }, Date.now() + 60000);
   let h = ctx.fpcHtml(ctx.FPC.cur);
   ok(/等你驗證:aibd 的字/.test(h) && /\/Users\/a\/&lt;b&gt;/.test(h) && /class="up"/.test(h), 'reason: fpc_not_aibd_words_or_unescaped');
@@ -2984,6 +2987,51 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(/class="icon k-plugin ici"/.test(c.icIcon({ kind: 'plugin' }, 'skill', 'x')), 'reason: ic_icon_card_kind_first');
     const IC = (ws.match(/const IC_ICONS = \{([^}]*)\}/) || ['', ''])[1].match(/\b[a-z]+: '/g) || []; ok(IC.length === 24 && ['chart', 'broom', 'thermo', 'key', 'book', 'code', 'globe', 'brush', 'shield', 'bolt'].every((k) => IC.includes(k + ": '")), 'reason: ic_icon_list ' + IC.length);
     ok(!/<path d="[^"]*["<>]/.test(ws.match(/const IC_ICONS = [^\n]*/)[0]), 'reason: ic_icon_path_chars'); }
+  lateChecks.push((async () => { // 自帶 SVG 圖示(c2f0b bc3dca5891;3e53b r5 M8 / L10 / L11 / N8 / IC15–IC18)
+    const c = { S: {}, esc: E, render: () => {}, setTimeout: () => 0, lang: 'zh-TW', askLang: () => 'zh-TW', errText: (e) => 'ERR:' + ((e && e.code) || ''), acts: ALL.slice(), sent: [], act: async (x) => { c.sent.push(x); return null; }, document: { getElementById: () => null } }; // 自己一份,不跟版本清單的非同步測試搶 c
+    c.hasAct = (x) => c.acts.includes(x); vm.createContext(c); vm.runInContext(ws.slice(a, b) + '\nthis.icHtml = icHtml; this.icIcon = icIcon; this.icSvgRow = icSvgRow; this.icSvgAsk = icSvgAsk; this.IC_IMG = IC_IMG;', c);
+    const B64 = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3"/></svg>').toString('base64'), SHA = 'a'.repeat(63) + 'b';
+    c.IC_IMG.clear(); const hi = c.icIcon({ kind: 'skill', id: 'pdf', icon: 'thermo', icon_data: B64 }, 'skill', 'pdf', true);
+    ok(hi === '<span class="icon k-skill big img" aria-hidden="true"><img alt="" data-icimg="skill:pdf" draggable="false"></span>' && c.IC_IMG.get('skill:pdf') === B64 && !hi.includes(B64.slice(0, 12)), 'reason: ic15_own_icon_in_html_or_not_img ' + hi);
+    for (const bad of [B64 + '<', 'PHN2Zz4"', 'abc', B64.replace(/=+$/, '') + '=x', 'A'.repeat(48004), '', 42, { a: 1 }]) { c.IC_IMG.clear(); const hb = c.icIcon({ kind: 'skill', icon: 'thermo', icon_data: bad }, 'skill', 'pdf'); ok(/class="icon k-skill svg"/.test(hb) && !/<img/.test(hb) && c.IC_IMG.size === 0, 'reason: ic16_bad_base64_still_shown ' + String(bad).slice(0, 20)); }
+    // 未核准:內建圖示 + 一顆鈕;沒有 act 不出鈕;拒絕的寫原因、不給鈕
+    const pend = { kind: 'skill', id: 'pdf', icon_svg_pending: { sha256: SHA, sha8: 'aaaaaaaa', bytes: 812 } };
+    c.acts = ALL.concat('item_icon_approve'); let hr = c.icSvgRow(pend);
+    ok(hr === 'aaaaaaaa · 812 位元組 · 還沒顯示,先用內建圖示<button type="button" class="k sm2" data-icsvg="skill" data-icid="pdf" data-icsha="' + SHA + '">顯示自帶圖示</button>' && !/<img/.test(c.icIcon(pend, 'skill', 'pdf')), 'reason: ic_pending_row ' + hr);
+    ok(/<span class="pdk">自帶圖示<\/span><span class="pdv">aaaaaaaa/.test(c.icHtml(pend)), 'reason: ic_pending_not_in_card');
+    c.acts = ALL.slice(); ok(!/data-icsvg/.test(c.icSvgRow(pend)), 'reason: ic_pending_button_without_act'); c.acts = ALL.concat('item_icon_approve');
+    ok(!/data-icsvg/.test(c.icSvgRow({ kind: 'skill', id: 'pdf', icon_svg_pending: { sha256: 'xyz', bytes: 1 } })) && !/data-icsvg/.test(c.icSvgRow({ kind: 'theme', id: 'pdf', icon_svg_pending: { sha256: SHA } })), 'reason: ic_pending_button_bad_sha_or_kind');
+    ok(c.icSvgRow({ kind: 'skill', id: 'x', icon_svg_refused: 'element:script' }) === '不能顯示:圖裡有不准的元素 script' && c.icSvgRow({ kind: 'skill', icon_svg_refused: 'too_big' }) === '不能顯示:圖太大(超過 32 KB)' && c.icSvgRow({ kind: 'skill', icon_svg_refused: '<b>x' }) === '不能顯示:沒過檢查', 'reason: ic_refused_words');
+    ok(c.icSvgRow({ kind: 'skill', id: 'x', icon_data: B64 }) === '已顯示(你核准過這張圖)' && c.icSvgRow({ kind: 'skill' }) === '' && !/自帶圖示/.test(c.icHtml({ kind: 'skill', author: {} })), 'reason: ic_approved_or_none_row');
+    // 按了才問;202 的 preview 先在頁面用 img 給人看(不在指紋卡);完成後清掉預覽、重讀
+    const f0 = c.fingerAct; let during = null, sent = null;
+    c.fingerAct = async (t, body, wait) => { sent = [t, JSON.parse(JSON.stringify(body))]; wait('ot', 60, { preview: B64, shown: [] }); during = { prev: c.S.icAsk && c.S.icAsk.prev, img: c.IC_IMG.get('pv:skill:pdf'), row: c.icSvgRow(pend) }; return { done: true }; };
+    await c.icSvgAsk('skill', 'pdf', SHA);
+    ok(sent && sent[0] === 'item_icon_approve' && JSON.stringify(sent[1]) === JSON.stringify({ kind: 'skill', id: 'pdf', sha256: SHA }), 'reason: ic_approve_body ' + JSON.stringify(sent));
+    ok(during && during.prev === true && during.img === B64 && /<img alt="這一項的自帶圖示" data-icimg="pv:skill:pdf" draggable="false">/.test(during.row) && !during.row.includes(B64.slice(0, 12)) && / disabled>顯示自帶圖示</.test(during.row), 'reason: ic_preview_before_finger ' + JSON.stringify(during));
+    ok(!c.IC_IMG.has('pv:skill:pdf') && c.S.icAsk.msg === '已核准,換上自帶圖示' && !c.S.icAsk.busy, 'reason: ic_preview_left_after_done');
+    ok(c.sent.includes('skill_list'), 'reason: ic_list_not_reread_after_approve ' + JSON.stringify(c.sent));
+    c.fingerAct = async (t, body, wait) => { wait('ot', 60, { preview: 'bad<' }); during = c.S.icAsk.prev; return { done: true, nothing: true, reason: 'already' }; };
+    await c.icSvgAsk('skill', 'pdf', SHA); ok(during !== true && c.S.icAsk.msg === '這張圖已經核准過,照常顯示', 'reason: ic16_bad_preview_shown_or_already_word');
+    for (const [rc, w] of [['icons_full', '核准紀錄太多(超過 1 MB),這次沒存'], ['changed', '圖示檔剛被換過;清單重新讀過了,要的話再按一次'], ['icon_built_in_page_only', '只有這台內建的頁面能核准顯示圖示'], ['icons_link', 'AIB 記核准的地方是捷徑(連結),不收,這次沒存']]) {
+      c.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 409, body: { reason: rc } }); }; await c.icSvgAsk('plugin', 'disk-clean', SHA); ok(c.S.icAsk.bad === true && c.S.icAsk.msg === w && c.S.icAsk.key === 'plugin:disk-clean', 'reason: ic_err_word ' + rc + ' ' + c.S.icAsk.msg); }
+    sent = null; c.fingerAct = async (t, body) => { sent = body; return { done: true }; };
+    await c.icSvgAsk('theme', 'x', SHA); await c.icSvgAsk('skill', '', SHA); await c.icSvgAsk('skill', 'pdf', 'x'); c.acts = ALL.slice(); await c.icSvgAsk('skill', 'pdf', SHA); ok(sent === null, 'reason: ic_approve_sent_without_gate');
+    c.acts = ALL.concat('item_icon_approve'); c.S.icAsk = { key: 'skill:pdf', busy: true }; await c.icSvgAsk('skill', 'pdf', SHA); ok(sent === null, 'reason: ic_approve_twice_while_busy'); c.S.icAsk = null;
+    c.fingerAct = f0; c.acts = ALL.slice(); c.IC_IMG.clear();
+  })());
+  { // IC15 / IC17 / IC18 靜態:圖只經 img.src 設;載入不問;沒有 svg 路由 / object / embed
+    const lines = ws.split('\n').filter((l) => /icon_data|first\.preview|IC_IMG|icimg/.test(l)), brand = ws.split('\n').filter((l) => /data:image\/svg\+xml/.test(l) && !/^    (codex|copilot|claude|grok): 'data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+',?$/.test(l));
+    ok(lines.length >= 6 && lines.every((l) => !/innerHTML|insertAdjacentHTML|outerHTML|document\.write/.test(l)) && brand.length === 1 && ws.includes("if (icImgOk(d)) e.src = 'data:image/svg+xml;base64,' + d;"), 'reason: ic15_icon_data_not_only_img_src');
+    ok(!/<object|<embed|<iframe[^>]*svg|\/api\/v1\/[^'"`\s]*svg/i.test(ws), 'reason: ic15_ic18_object_embed_or_svg_route');
+    ok((ws.match(/icSvgAsk\(/g) || []).length === 2 && ws.includes("{ const b = x.closest('[data-icsvg]'); if (b) { icSvgAsk(") && (ws.match(/'item_icon_approve'/g) || []).length === 3 && !/act\('item_icon_approve'/.test(ws), 'reason: ic17_icon_ask_not_only_on_click');
+    ok(ws.includes('for (const nd of m.addedNodes) { applySty(nd); applyIcImg(nd); }'), 'reason: ic15_img_src_not_applied');
+    const ai = ws.slice(ws.indexOf('  function applyIcImg('), ws.indexOf('  new MutationObserver((ms) =>')); const ac = { IC_IMG: new Map([['k1', 'PHN2Zz4=']]), icImgOk: (d) => d === 'PHN2Zz4=' }; vm.createContext(ac); vm.runInContext(ai + '\nthis.f = applyIcImg;', ac);
+    const mk = (k) => { const at = { 'data-icimg': k }; return { nodeType: 1, src: '', getAttribute: (n) => at[n], removeAttribute: (n) => { delete at[n]; }, hasAttribute: (n) => n in at, querySelectorAll: () => [] }; };
+    const e1 = mk('k1'), e2 = mk('k2'); ac.f(e1); ac.f(e2); ok(e1.src === 'data:image/svg+xml;base64,PHN2Zz4=' && e2.src === '' && !e1.hasAttribute('data-icimg'), 'reason: ic15_apply_img_src');
+    const p1 = mk('k1'), kid = mk('k1'); p1.hasAttribute = () => false; p1.querySelectorAll = (q) => (q === 'img[data-icimg]' ? [kid] : []); ac.f(p1); ok(kid.src.endsWith('PHN2Zz4=') && p1.src === '', 'reason: ic15_apply_img_src_children');
+    ok(/\.icon\.img img\{width:100%;height:100%;object-fit:contain/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: ic_img_css');
+  }
   // 直列 / 宮格:各分頁各自記住,壞了預設直列
   { const LS = {}; c.localStorage = { getItem: (k) => (k in LS ? LS[k] : null), setItem: (k, v) => { LS[k] = String(v); } }; c.S.iv = undefined;
     ok(c.ivGet('skill') === 'list', 'reason: iv_default'); LS['aib.ws.view.ext'] = 'grid'; LS['aib.ws.view.theme'] = '<x>'; c.S.iv = undefined; ok(c.ivGet('ext') === 'grid' && c.ivGet('theme') === 'list', 'reason: iv_stored_or_junk');
