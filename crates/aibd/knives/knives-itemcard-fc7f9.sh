@@ -348,7 +348,7 @@ k '        nsc ? `<div class="skgf warn">腳本 ${nsc} 個' '        0 ? `<div c
 # UG5 同名資料夾不講
 k 'P.name_taken === true || (icStr(P.folder)' 'false && (icStr(P.folder)'
 # UG6 gitlab 寫成 github
-k '(h === '\''gitlab'\'' ? '\''gitlab.com/'\'' :' '(false ? '\''gitlab.com/'\'' :'
+k '(h === '\''gitlab'\'' || h === '\''gitlab.com'\'' ? '\''gitlab.com/'\'' :' '(false ? '\''gitlab.com/'\'' :'
 # UG7 不是 git 來源也出查新版
 k 'if (!local && skGit(x) && hasAct('\''skill_git_check'\'') === true)' 'if (!local && hasAct('\''skill_git_check'\'') === true)'
 # UG8 沒有 act 也出查新版
@@ -412,3 +412,5 @@ k 'sm = gsrc || icLine1(icPick(x.card, '\''summary'\'').text)' 'sm = icLine1(icP
 k ', clash = icClash(allT), same = icSame(allT);' ', clash = icClash(allT), same = null;'
 # GP46 標題相同時補的不是資料夾名
 k 'tail = same && id && same.has(s0.toLowerCase()) && String(id) !== s0 ? '\'' ('\'' + String(id) + '\'')'\'' : '\'''\'';' 'tail = '\'''\'';'
+# GP47 自架 git 主機的 .com 被砍掉
+k 'const h = icStr(o && o.host).toLowerCase(), w = [icStr' 'const h = icStr(o && o.host).toLowerCase().replace(/\.(com)$/, '\'''\''), w = [icStr'
