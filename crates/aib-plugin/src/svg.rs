@@ -211,7 +211,7 @@ pub fn check(bytes: &[u8]) -> Result<(), String> {
                 return Err("pi".into());
             }
             let end = rest.find("?>").ok_or_else(broken)?;
-            if rest[..end].contains('<') {
+            if rest[2..end].contains('<') {
                 return Err("pi".into());
             }
             i += end + 2;

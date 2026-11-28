@@ -175,23 +175,25 @@ pub fn list(home: &Path, windows: bool) -> Value {
                     "on": switches.as_ref().ok().map(|s| aib_plugin::switched_on(m, s)),
                     "runs": runs,
                 });
-                let mut row = with_info(row, m, false);
-                // Andy 09:3x: its own icon.svg only once the owner said yes (item_icons)
-                let item = crate::item_icons::Item {
-                    kind: aib_plugin::card::Kind::Plugin,
-                    source: "local",
-                    id: m.name.clone(),
-                };
-                crate::item_icons::add_to_card(
-                    &mut row["card"],
-                    &crate::item_icons::store_of(home),
-                    &item,
-                    &folder,
-                );
-                row
+                with_info(row, m, false)
             }
         })
         .collect();
+    // Andy 09:3x: a folder plugin's own icon.svg only once the owner said yes (item_icons);
+    // a row with a problem has no name and no card
+    let store = crate::item_icons::store_of(home);
+    for row in &mut rows {
+        let Some(name) = row["name"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let folder = dir.join(&name);
+        let item = crate::item_icons::Item {
+            kind: aib_plugin::card::Kind::Plugin,
+            source: "local",
+            id: name,
+        };
+        crate::item_icons::add_to_card(&mut row["card"], &store, &item, &folder);
+    }
     rows.extend(builtin_rows);
     // names in the user's switches that are no installed plugin (a typo turns nothing off);
     // a built-in plugin's name is one

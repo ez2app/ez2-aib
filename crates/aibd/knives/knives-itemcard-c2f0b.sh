@@ -91,11 +91,11 @@ sg '    if s.chars().any(is_invisible) {' '    if s.is_empty() && s.chars().any(
 # SG8 nesting past 32 is taken
 sg '        if stack.len() + 1 > MAX_DEPTH {' '        if stack.len() > MAX_DEPTH {' too_big_too_many_too_deep_or_broken_is_refused
 # SG9 (IC11) shown before the owner said yes
-ii '            if load(store).is_ok_and(|l| is_approved(&l, item, &sha)) {' '            if load(store).is_ok() {' an_icon_is_shown_only_once_said_and_as_its_own_bytes
+ii '            if load(store).is_ok_and(|l| is_approved(&l, item, &sha)) {' '            if load(store).is_ok_and(|l| is_approved(&l, item, &sha) || l.len() < 2) {' an_icon_is_shown_only_once_said_and_as_its_own_bytes
 # SG10 (IC13) a yes for one item shows the same drawing in another
 ii '            && a["id"] == item.id.as_str()' '            && a["id"].is_string()' a_yes_is_for_that_item_and_that_drawing_only
 # SG11 (IC12) a changed drawing is still shown
-ii '            && a["sha256"] == sha' '            && a["sha256"].is_string()' an_icon_is_shown_only_once_said_and_as_its_own_bytes
+ii '            && a["sha256"] == sha' '            && (a["sha256"] == sha || !sha.is_empty())' an_icon_is_shown_only_once_said_and_as_its_own_bytes
 # SG12 (IC14) a ticket for one item does for another
 ii '    if !approved(ticket, &a) {' '    if !approved(ticket, &a) && ticket.is_empty() {' a_yes_is_for_that_item_and_that_drawing_only
 # SG13 (IC10) what is shown is not the file's own bytes

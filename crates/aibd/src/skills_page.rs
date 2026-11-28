@@ -2184,7 +2184,9 @@ mod tests {
             .expect("reason: arm_moved");
         let arm = &src[at..at + src[at..].find("page_act(").expect("reason: no_call")];
         for want in [
-            "crate::skills_page::DELETE,",
+            "| crate::skills_page::DELETE\n",
+            "| crate::skills_page::VERSION_REVERT\n",
+            "| crate::skills_page::VERSION_DELETE,",
             "held_as_user_page(&page).await",
             "|| page.carried",
             "skills_built_in_page_only",
@@ -2269,9 +2271,12 @@ mod tests {
         let f = front(good).unwrap();
         assert_eq!(f.license.as_deref(), Some("MIT"));
         assert_eq!(f.metadata["author"], "Ez2");
-        // a card word that is not shown text refuses the text too
+        // a card word that is not shown text refuses the text too (a control character; a
+        // direction control is refused before that, as hidden: M6)
+        let bell = "---\nname: a\ndescription: d\nmetadata:\n  title.en: x\u{7}y\n---\n";
+        assert_eq!(text_ok("a", bell), Err("card"));
         let rtl = "---\nname: a\ndescription: d\nmetadata:\n  title.en: x\u{202E}y\n---\n";
-        assert_eq!(text_ok("a", rtl), Err("card"));
+        assert_eq!(text_ok("a", rtl), Err("invisible"));
     }
 
     /// M1: a skill already in the folder with such a key is listed with why, and is not turned
