@@ -206,14 +206,11 @@ fn write_new_private(dir: &Path, name: &str, text: &str) -> Result<PathBuf, &'st
     }
     let mut f = o.open(&p).map_err(|_| "run_file")?;
     // made here: a failure from now on removes it, never leaves half a file (3e53b N1)
-    let mut ok = true;
     #[cfg(windows)]
-    {
-        ok = crate::platform::windows::restrict_file(&p).is_ok();
-    }
-    if ok {
-        ok = f.write_all(text.as_bytes()).is_ok();
-    }
+    let restricted = crate::platform::windows::restrict_file(&p).is_ok();
+    #[cfg(not(windows))]
+    let restricted = true;
+    let ok = restricted && f.write_all(text.as_bytes()).is_ok();
     if !ok {
         drop(f);
         let _ = std::fs::remove_file(&p);

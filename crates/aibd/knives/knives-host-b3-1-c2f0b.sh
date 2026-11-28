@@ -147,7 +147,7 @@ hx '        if !crate::managed_test::handoff_target(&row.kind) {' '        if ro
 hx '                if h.kind != "server" {' '                if h.kind.is_empty() {' \
   a_seat_reaches_its_own_containers_only_and_through_a_listed_server
 # HX3 any of the seat's hosts answers for any name (bites a_seat_reaches_its_own_containers_only_and_through_a_listed_server)
-hx '        if row.id != host && row.name != host {' '        if row.id.is_empty() {' \
+hx '        if row.id != host && row.name != host {' '        if row.id.is_empty() || host.is_empty() {' \
   a_seat_reaches_its_own_containers_only_and_through_a_listed_server
 # HX4 the address is not checked again (bites a_seat_reaches_its_own_containers_only_and_through_a_listed_server)
 hx '    crate::host_addr::host_ok(ip, own).map_err(|_| "host_addr_refused")?;' '    let _ = (ip, own);' \
