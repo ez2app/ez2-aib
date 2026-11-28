@@ -881,6 +881,11 @@ pub enum Done {
         bin: String,
         claude: &'static str,
     },
+    /// Nothing to do: no fingerprint asked (AUDIT-empty-finger-f163c-1128 §五 1).
+    Nothing {
+        name: String,
+        reason: &'static str,
+    },
 }
 
 const NOT_APPROVED: &str = "owner_check_not_approved";
@@ -940,6 +945,13 @@ pub fn save(
     let base = body["base_sha"].as_str();
     let created = check_save(r, name, base)?;
     let full = sha(text.as_bytes());
+    // AUDIT-empty-finger #1: the text is the one there now ⇒ nothing to save, nothing asked
+    if base == Some(full.as_str()) {
+        return Ok(Done::Nothing {
+            name: name.to_owned(),
+            reason: "unchanged",
+        });
+    }
     let asked = ask(&save_ask(by, name, &full, base, created));
     if let Asked::Ticket(t) = &asked {
         keep(
@@ -988,6 +1000,18 @@ pub fn toggle(
     // read again here
     if on {
         refuse_to_enable(&target, name)?;
+    }
+    // AUDIT-empty-finger #6: already on (aibd's link) or already off ⇒ nothing asked
+    if body["ticket"].is_null()
+        && matches!(
+            (on, entry(r, name)),
+            (true, Entry::Ours) | (false, Entry::Empty)
+        )
+    {
+        return Ok(Done::Nothing {
+            name: name.to_owned(),
+            reason: "already",
+        });
     }
     let full = current_sha(r, name)?;
     let s8 = sha8(&full);
@@ -1532,6 +1556,10 @@ async fn answer(st: &AppState, d: Done, by: &str) -> Response {
             json!({"done": true, "name": name, "sha8": sha8, "v_new": v, "from_v": from_v,
                 "dropped_v": dropped, "note": NOTE}),
         ),
+        Done::Nothing { name, reason } => {
+            return Json(json!({"done": true, "nothing": true, "reason": reason, "name": name}))
+                .into_response();
+        }
         Done::VersionDeleted { name, sha8, v } => (
             "skill.version_deleted",
             json!({"done": true, "name": name, "sha8": sha8, "v": v}),
@@ -1905,6 +1933,9 @@ mod tests {
         let body = json!({"name": name, "provider": "claude", "on": on});
         let seen = Mutex::new(Vec::new());
         let d = toggle(r, &body, BY, asker(&seen), |_, _| true)?;
+        if matches!(d, Done::Nothing { .. }) {
+            return Ok(d);
+        }
         let mut b2 = body.clone();
         b2["ticket"] = json!(ticket_of(&d));
         toggle(r, &b2, BY, |_| unreachable!(), |_, _| true)
@@ -2560,5 +2591,80 @@ mod tests {
             !r.versions.join("s").exists(),
             "reason: versions_left_behind"
         );
+    }
+
+    /// AUDIT-empty-finger-f163c-1128 #1 #6: saving the text that is there, or turning on what is
+    /// on / off what is off, asks for no fingerprint and says there was nothing to do.
+    #[test]
+    fn nothing_to_do_asks_for_no_fingerprint() {
+        let a = text("s", "d");
+        let (_h, r) = home_with(&[("s", &a)]);
+        let same = save(
+            &r,
+            &json!({"name": "s", "text": a, "base_sha": sha(a.as_bytes())}),
+            BY,
+            |_| panic!("reason: asked_to_save_the_same_text"),
+            |_, _| unreachable!(),
+        )
+        .unwrap();
+        assert!(
+            matches!(
+                same,
+                Done::Nothing {
+                    reason: "unchanged",
+                    ..
+                }
+            ),
+            "{same:?}"
+        );
+        let off = toggle(
+            &r,
+            &json!({"name": "s", "provider": "claude", "on": false}),
+            BY,
+            |_| panic!("reason: asked_to_turn_off_what_is_off"),
+            |_, _| unreachable!(),
+        )
+        .unwrap();
+        assert!(
+            matches!(
+                off,
+                Done::Nothing {
+                    reason: "already",
+                    ..
+                }
+            ),
+            "{off:?}"
+        );
+        toggled(&r, "s", true).unwrap();
+        let on = toggle(
+            &r,
+            &json!({"name": "s", "provider": "claude", "on": true}),
+            BY,
+            |_| panic!("reason: asked_to_turn_on_what_is_on"),
+            |_, _| unreachable!(),
+        )
+        .unwrap();
+        assert!(
+            matches!(
+                on,
+                Done::Nothing {
+                    reason: "already",
+                    ..
+                }
+            ),
+            "{on:?}"
+        );
+        // a changed text is still asked for
+        let seen = Mutex::new(Vec::new());
+        let b = text("s", "changed");
+        let d = save(
+            &r,
+            &json!({"name": "s", "text": b, "base_sha": sha(a.as_bytes())}),
+            BY,
+            asker(&seen),
+            |_, _| unreachable!(),
+        )
+        .unwrap();
+        assert!(matches!(d, Done::Asked { .. }), "{d:?}");
     }
 }

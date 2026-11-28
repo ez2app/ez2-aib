@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# IC1–IC8, SV1–SV8 統一資訊卡片 1+2 + Skill 版本歷史 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
+# IC1–IC8, SV1–SV8, E1–E4 統一資訊卡片 1+2 + Skill 版本歷史 (DECISION-itemcard-council-ebab8-1128 §六 1、2; 3e53b PRE-READ-item-card M1,
 # GS1–GS3): a SKILL.md front matter takes only name / description / license / metadata, a pasted text
 # too, a refused skill is not turned on and the list says why; the card's words are shown text and fall
 # back user → en → the thing's own; hidden characters (M6) and a description over 1024 (GS37) are refused;
@@ -47,4 +47,16 @@ sv '    let v = i.next;' '    let v = i.versions.len() as u64 + 1;' the_oldest_g
 sv '    if sha(&b) != want.sha256 {' '    if sha(&b) != want.sha256 && b.is_empty() {' the_current_one_stays_and_a_changed_file_is_refused
 # SV8 (SV11) a link on the versions path is followed
 sv '    d.ancestors().take(5).any(is_link)' '    d.ancestors().take(5).any(is_link) && d.as_os_str().is_empty()' a_link_on_the_versions_path_is_refused
+# E1 (AUDIT-empty-finger #1) the same text is asked for again
+sk '    if base == Some(full.as_str()) {' '    if base == Some(full.as_str()) && full.is_empty() {' nothing_to_do_asks_for_no_fingerprint
+# E2 (#6) turning on what is on is asked for
+sk '    if body["ticket"].is_null()' '    if body["ticket"].is_null() && body.is_null()' nothing_to_do_asks_for_no_fingerprint
+# E3 (#8) sessions lowered already are asked for again
+pf() { python3 -I scripts/knife.py crates/aibd/src/perf_page.rs "$1" "$2" --expect-fail "perf_page::tests::$3" \
+        -- cargo test -p aibd --locked --lib "perf_page::tests::$3" || fail=1; }
+pf '    let chosen: Vec<&Proc> = chosen.into_iter().filter(|p| !p.lowered).collect();' '    let chosen: Vec<&Proc> = chosen.into_iter().collect();' those_lowered_already_are_not_asked_for_again
+# E4 (§五 2) an operation wired without saying whether it can ask for nothing
+oo() { python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs "$1" "$2" --expect-fail "owner_ok::tests::$3" \
+        -- cargo test -p aibd --locked --lib "owner_ok::tests::$3" || fail=1; }
+oo '    (crate::skills_page::OP_SAVE, Idle::Checked),' '    // knife: skill.save left out' every_wired_operation_says_whether_it_can_ask_for_nothing
 exit "$fail"

@@ -568,6 +568,72 @@ pub fn until_words(expires_at: u64) -> String {
 /// `repo.send_back` was merged without its line and every send back answered
 /// `owner_check_unavailable`). `every_operation_constant_is_wired` reads the source: an
 /// `operation: SOME_CONSTANT` anywhere in aibd that is not listed here fails it.
+/// Whether an operation can ask for a fingerprint when there is nothing to do
+/// (AUDIT-empty-finger-f163c-1128 §五 2): every [`WIRED`] operation is in [`IDLE`], so a new one
+/// is written down with an answer (`every_wired_operation_says_whether_it_can_ask_for_nothing`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Idle {
+    /// Nothing to do is found before the ask: 200 `{nothing:true}` (or `already` / `unchanged`).
+    Checked,
+    /// Every press changes something (adds, moves, takes away what is named).
+    Changes,
+    /// Not read yet (AUDIT §四, or a fix not made yet: §一 §二 numbers in the comment).
+    Unaudited,
+}
+
+/// [`Idle`] of each [`WIRED`] operation.
+pub const IDLE: &[(&str, Idle)] = &[
+    (crate::repos::OP_REGISTER, Idle::Unaudited),
+    (crate::repos::OP_OPEN, Idle::Unaudited),
+    (crate::seat_trust::OP, Idle::Checked),
+    (crate::seat_move::OP, Idle::Unaudited),
+    (crate::seat_rank::OP, Idle::Unaudited),
+    // AUDIT #3
+    (crate::repo_push::OP, Idle::Unaudited),
+    // AUDIT #4
+    (crate::pr_open::OP, Idle::Unaudited),
+    (crate::send_back::OP_SEND_BACK, Idle::Checked),
+    (crate::gh_token::OP, Idle::Unaudited),
+    (crate::seat_tick::OP_SET, Idle::Unaudited),
+    // AUDIT #9
+    (crate::seat_tick::OP_RESUME, Idle::Unaudited),
+    (crate::provider_login::OP, Idle::Unaudited),
+    (crate::session_policy_setup::OP, Idle::Unaudited),
+    (crate::merge_acts::OP_PERSONA, Idle::Unaudited),
+    (crate::merge_acts::OP_BRAIN, Idle::Unaudited),
+    // AUDIT #10
+    (crate::drive_switch::OP, Idle::Unaudited),
+    (crate::receipt_runner::OP, Idle::Unaudited),
+    (crate::test_host_add::OP_ADD, Idle::Unaudited),
+    (crate::test_host_add::OP_REMOVE, Idle::Unaudited),
+    (crate::net_card::OP_PRIVATE, Idle::Unaudited),
+    (crate::net_card::OP_LOCAL_SELF, Idle::Unaudited),
+    (crate::net_card::OP_NET_ALLOW_ALWAYS, Idle::Unaudited),
+    (crate::persona_edit::OP_SET, Idle::Unaudited),
+    (crate::perm_tpl::OP, Idle::Unaudited),
+    (crate::perm_apply::OP_OPEN, Idle::Unaudited),
+    (crate::perm_apply::OP_APPLY, Idle::Checked),
+    (crate::persona_propose::OP_WRITE_BACK, Idle::Unaudited),
+    // AUDIT #1 (c2f0b 11-28)
+    (crate::skills_page::OP_SAVE, Idle::Checked),
+    // AUDIT #6 (c2f0b 11-28)
+    (crate::skills_page::OP_TOGGLE, Idle::Checked),
+    (crate::skills_page::OP_DELETE, Idle::Changes),
+    // the current version is refused before the ask
+    (crate::skills_page::OP_REVERT, Idle::Checked),
+    (crate::skills_page::OP_VERSION_DELETE, Idle::Changes),
+    // AUDIT #8 (c2f0b 11-28)
+    (crate::perf_page::OP_APPLY, Idle::Checked),
+    // AUDIT #7
+    (crate::disk_clean::OP_APPLY, Idle::Unaudited),
+    // AUDIT #2
+    (crate::disk_clean::OP_EMPTY, Idle::Unaudited),
+    (crate::account_relay::OP_ADD, Idle::Changes),
+    (crate::account_relay::OP_REMOVE, Idle::Changes),
+    // AUDIT #5
+    (crate::account_relay::OP_ORDER, Idle::Unaudited),
+];
+
 pub const WIRED: &[&str] = &[
     crate::repos::OP_REGISTER,
     crate::repos::OP_OPEN,
@@ -2754,5 +2820,28 @@ mod tests {
             !o.approved_for(&t, &items[0]),
             "reason: batch_ticket_approves_an_act"
         );
+    }
+
+    /// AUDIT-empty-finger-f163c-1128 §五 2: every wired operation says whether it can ask for a
+    /// fingerprint with nothing to do; a new one is not wired without an answer.
+    #[test]
+    fn every_wired_operation_says_whether_it_can_ask_for_nothing() {
+        for op in WIRED {
+            let n = IDLE.iter().filter(|(o, _)| o == op).count();
+            assert_eq!(n, 1, "reason: idle_not_said {op}");
+        }
+        assert_eq!(
+            IDLE.len(),
+            WIRED.len(),
+            "reason: idle_names_an_unwired_operation"
+        );
+        let checked = |op: &str| IDLE.iter().any(|(o, i)| *o == op && *i == Idle::Checked);
+        for op in [
+            crate::skills_page::OP_SAVE,
+            crate::skills_page::OP_TOGGLE,
+            crate::perf_page::OP_APPLY,
+        ] {
+            assert!(checked(op), "reason: fixed_but_not_marked {op}");
+        }
     }
 }
