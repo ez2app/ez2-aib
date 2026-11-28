@@ -295,7 +295,7 @@ pub static GH_VIEW_WAIT: Timer = Timer::operation(
 pub static HOST_EXEC_WAIT: Timer = Timer::operation(
     "host.exec_wait",
     ms(200),
-    secs(600),
+    secs(crate::host_exec::TIMEOUT_MAX_S),
     "only while a host seat's host_exec runs: re-check the one ssh run until it exits, kill its group at the seat's time (at most 600 s), when the host is taken back or the seat closes (B3 slice 4, c2f0b 11-28)",
 );
 
