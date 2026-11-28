@@ -1078,8 +1078,12 @@ impl Owner {
             yes: false,
         };
         let words = window_text(ask, &ticket, &until_words(now + TICKET_SECS));
-        let typed_words = if typed.is_some() { TYPED_DONE } else { "" };
-        let why = format!("{}{typed_words}{words}", self.mark);
+        // 紅級: the fingerprint window says the phrase was typed (after the preview mark)
+        let words = match &typed {
+            Some(_) => format!("{TYPED_DONE}{words}"),
+            None => words,
+        };
+        let why = format!("{}{words}", self.mark);
         let msg = binding(&ticket, ask);
         let t = ticket.clone();
         // no countdown beside it (Andy 11-28 08:3x「把上方的取消」; 3e53b PRE-READ-hud-off):

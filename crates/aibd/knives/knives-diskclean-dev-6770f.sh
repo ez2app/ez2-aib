@@ -64,7 +64,7 @@ kv '            "key": format!("b_{}", b.key), "what": b.what.word(), "app": b.a
 # DC10b a build cache does not say what deleting it does
 kv '        BUILD_WHY => "next_build_slower",' '        BUILD_WHY => "unknown", // knife' each_row_says_what_deleting_it_does
 # DC10 the page's rows do not say what deleting does
-kd '            "if_deleted": crate::disk_clean_dev::if_deleted(c.why)})' '            "if_deleted": crate::disk_clean_dev::if_deleted(c.rule)}) // knife' disk_clean_dev::tests::each_row_says_what_deleting_it_does
+kd '            "if_deleted": crate::disk_clean_dev::if_deleted(c.why),' '            "if_deleted": crate::disk_clean_dev::if_deleted(c.rule), // knife' disk_clean_dev::tests::each_row_says_what_deleting_it_does
 # DC16 a build cache swapped after the scan is moved
 kd '            Ok(_) if ident(&row.path) == Some(row.ident) => {}' '            Ok(_) if ident(&row.path) == Some(row.ident) || row.why == crate::disk_clean_dev::BUILD_WHY => {} // knife' disk_clean_dev::tests::a_build_cache_swapped_after_the_scan_is_not_moved
 # DC11 Windows reads the profile folder from the environment

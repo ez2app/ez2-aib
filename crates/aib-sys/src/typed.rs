@@ -86,11 +86,18 @@ mod imp {
     const BUTTON_MASK: usize = 3;
     const DEFAULT_RESPONSE: usize = 0;
 
+    /// Opaque CoreFoundation callback tables; only their address is used (the same type as
+    /// `presence_macos` / `thermal_macos` declare: one signature for each symbol in the crate).
+    #[repr(C)]
+    struct CallBacks {
+        _p: [u8; 0],
+    }
+
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
-        static kCFTypeDictionaryKeyCallBacks: c_void;
-        static kCFTypeDictionaryValueCallBacks: c_void;
-        static kCFTypeArrayCallBacks: c_void;
+        static kCFTypeDictionaryKeyCallBacks: CallBacks;
+        static kCFTypeDictionaryValueCallBacks: CallBacks;
+        static kCFTypeArrayCallBacks: CallBacks;
         static kCFUserNotificationAlertHeaderKey: CFStringRef;
         static kCFUserNotificationAlertMessageKey: CFStringRef;
         static kCFUserNotificationDefaultButtonTitleKey: CFStringRef;
@@ -111,15 +118,15 @@ mod imp {
             alloc: CFTypeRef,
             values: *const CFTypeRef,
             n: isize,
-            callbacks: *const c_void,
+            callbacks: *const CallBacks,
         ) -> CFTypeRef;
         fn CFDictionaryCreate(
             alloc: CFTypeRef,
             keys: *const CFTypeRef,
             values: *const CFTypeRef,
             n: isize,
-            key_callbacks: *const c_void,
-            value_callbacks: *const c_void,
+            key_callbacks: *const CallBacks,
+            value_callbacks: *const CallBacks,
         ) -> CFTypeRef;
         fn CFUserNotificationCreate(
             alloc: CFTypeRef,
@@ -186,13 +193,11 @@ mod imp {
     }
 
     pub(super) fn confirm(ask: &Ask) -> Answer {
-        // SAFETY: reading the address of CoreFoundation's constant keys and callback tables.
-        let keys_cb: *const c_void = unsafe { &kCFTypeDictionaryKeyCallBacks };
-        // SAFETY: as above.
-        let values_cb: *const c_void = unsafe { &kCFTypeDictionaryValueCallBacks };
-        // SAFETY: as above.
-        let array_cb: *const c_void = unsafe { &kCFTypeArrayCallBacks };
-        // SAFETY: as above (each key is a constant CFString of CoreFoundation's).
+        // the framework's constant callback tables: only their address (no read)
+        let keys_cb = &raw const kCFTypeDictionaryKeyCallBacks;
+        let values_cb = &raw const kCFTypeDictionaryValueCallBacks;
+        let array_cb = &raw const kCFTypeArrayCallBacks;
+        // SAFETY: reading a constant CFString key of CoreFoundation's (set before any call).
         let header_key = unsafe { kCFUserNotificationAlertHeaderKey };
         // SAFETY: as above.
         let message_key = unsafe { kCFUserNotificationAlertMessageKey };

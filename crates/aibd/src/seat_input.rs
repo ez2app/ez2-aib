@@ -755,8 +755,8 @@ pub async fn act(
         }
         // the clean log names the home folder's paths as the scan does: the built-in page only
         Some(crate::disk_clean::LOG) => {
-            let reads_as_user_page = held_as_user_page(&page).await;
-            if reads_as_user_page {
+            let log_as_user_page = held_as_user_page(&page).await;
+            if log_as_user_page {
                 return refuse(
                     StatusCode::FORBIDDEN,
                     "page_only",
