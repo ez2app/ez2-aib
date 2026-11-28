@@ -879,6 +879,11 @@ pub fn test_search_dirs(dirs: Option<Vec<PathBuf>>) {
     *TEST_DIRS.lock().unwrap_or_else(|e| e.into_inner()) = dirs;
 }
 
+/// The folders a test set with [`test_search_dirs`], if it did.
+pub(crate) fn test_dirs() -> Option<Vec<PathBuf>> {
+    TEST_DIRS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// Where the providers are looked for: aibd's own `PATH`, then the native installers'
 /// `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows), often not on `PATH`, then the
 /// copies aibd itself placed under `data` ([`with_placed`]).

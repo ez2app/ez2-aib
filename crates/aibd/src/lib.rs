@@ -164,6 +164,7 @@ pub mod server;
 pub mod session_output;
 pub mod session_policy_add;
 pub mod session_policy_setup;
+pub mod session_policy_swap;
 pub mod sessions;
 pub mod site_receipt;
 pub mod site_register;

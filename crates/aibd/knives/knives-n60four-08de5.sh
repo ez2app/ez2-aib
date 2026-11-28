@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# GK1–GK3, TD1–TD4, CX1–CX5 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
+# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW4 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
 # grok's installer links `grok` to is still grok (its checks run, one program a turn), a listed
 # brand whose real file is not known as that brand starts nothing; a turn's result with no time
 # of its own says the turn's, never 0, and one with its own keeps it; a codex seat's answer and
 # its turn's end are kept again in the shape the page draws, right after codex's own lines.
+# A 補登 changes an entry of an unmeasured version to the measured one of a fixed folder: a file
+# not its maker's is never taken or run, a version is asked with an empty environment, and the
+# change and the measured choice both reach the add.
 # Each rule, broken, turns its own test red. Run from the repo root.
 set -eo pipefail
 set -eu
@@ -70,4 +73,24 @@ so '            self.keep(&mut st, stream, l.as_bytes(), l.len() + 1, false);' \
 sc '            let more = pipe.as_ref().is_some_and(|p| p.codex.is_some()).then(|| {' \
    '            let more = pipe.as_ref().is_some_and(|p| p.codex.is_some() && false).then(|| { // knife' \
    a_codex_seat_is_spoken_to_in_its_protocol
-echo "KNIVES-OK n60four 12"
+sw() { python3 -I scripts/knife.py crates/aibd/src/session_policy_swap.rs "$1" "$2" --expect-fail "session_policy_swap::tests::$3" \
+  -- cargo test -p aibd --locked --lib "session_policy_swap::tests::$3"; }
+sa() { python3 -I scripts/knife.py crates/aibd/src/session_policy_add.rs "$1" "$2" --expect-fail "session_policy_add::tests::$3" \
+  -- cargo test -p aibd --locked --lib "session_policy_add::tests::$3"; }
+# SW1 a candidate that is not its maker's is taken (and run)
+sw '            if (ask.signed)(name, &real).ok()?.as_deref() != signer {' \
+   '            if false && (ask.signed)(name, &real).ok()?.as_deref() != signer { // knife' \
+   an_entry_of_an_unmeasured_version_is_swapped_for_the_measured_one_in_a_fixed_folder
+# SW2 a version is asked with aibd's own environment
+sw '        .env_clear()' \
+   '        .env_remove("AIBD_KNIFE") // knife' \
+   a_version_is_asked_with_an_empty_environment_and_a_home_of_its_own
+# SW3 an add leaves the entry of an unmeasured version as it is
+sa '    let swaps = crate::session_policy_swap::find(old_text, fixed, cfg!(windows), ask);' \
+   '    let swaps: Vec<crate::session_policy_swap::Swap> = Vec::new(); // knife' \
+   an_entry_of_an_unmeasured_version_is_changed_in_the_same_add
+# SW4 a program the look met as an older one is added as that older one
+sa '    let found = crate::session_policy_swap::prefer(found, fixed, cfg!(windows), ask);' \
+   '    let found = found.to_vec(); // knife' \
+   an_entry_of_an_unmeasured_version_is_changed_in_the_same_add
+echo "KNIVES-OK n60four 16"
