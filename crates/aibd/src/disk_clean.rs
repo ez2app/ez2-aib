@@ -897,8 +897,10 @@ pub fn scan_rule(
             _ => Some("recent"),
         });
         let reason = reason.or_else(|| in_use(procs, &p).then_some("in_use"));
-        // an entry whose identity cannot be read is never listed: a move needs it to match
-        match (reason, ident(&p)) {
+        // an entry whose identity cannot be read is never listed: a move needs it to match (read
+        // only for one not already left alone, 3e53b REVIEW-fileid N3)
+        let id = reason.is_none().then(|| ident(&p)).flatten();
+        match (reason, id) {
             (None, Some(ident)) => cands.push(Cand {
                 rule: rule.id,
                 why: rule.why,
