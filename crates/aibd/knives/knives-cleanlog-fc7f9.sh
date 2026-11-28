@@ -44,7 +44,7 @@ k 'const clOther = (r) => !!(r && r.host && r.host !== '\''this'\'');' 'const cl
 # CLP10 狀態不明寫成已空出
 k 's0 === '\''freed'\'' ? '\''<span class="st-e">已空出</span>'\'' : s0 === '\''left'\'' ?' 'true ? '\''<span class="st-e">已空出</span>'\'' : s0 === '\''left'\'' ?'
 # CLP10b 略過原因不翻
-k '`${esc(String((x && x.path) || '\'''\''))}（${esc(CLEAN_SKIP[rs] || String(rs || '\''使用中／保留'\''))}）`' '`${esc(String((x && x.path) || '\'''\''))}（${esc(String(rs || '\''使用中／保留'\''))}）`'
+k '（${esc(clSkipWhy(rs))}）`; }' '（${esc(String(rs))}）`; }'
 # CLP11 要看一眼 / 個人資料也預設勾
 k '&& !(it.level >= 3)) picks[String(it.id)] = true;' ') picks[String(it.id)] = true;'
 # CLP12 個人資料混進一般確認
@@ -205,6 +205,32 @@ k ': p.why === '\''這台沒設定'\'' ? '\''。怎麼辦:'\'' + esc(spFix(p.key
 k 'filter((p) => !p.open && p.why === '\''這台沒設定'\'')' 'filter((p) => !p.open)'
 # SPF8 在補登清單裡但按不了又寫沒找到
 k 'if (d && inW) return' 'if (false) return'
+# CSK1 略過清單預設又整段展開
+k 'op = O.skipOpen === true,' 'op = true,'
+# CSK2 點了不會收合 / 展開
+k 'S.opt.skipOpen = !S.opt.skipOpen; return render();' 'return render();'
+# CSK3 正在用的版本又印碼
+k 'current: '\''正在用的版本'\'', ' 'current: '\''current'\'', '
+# CSK4 太大沒量又印碼
+k 'too_big_not_measured: '\''太大，來不及量'\'',' 'too_big_not_measured: '\''too_big_not_measured'\'','
+# CSK5 不認得的碼直接印出來
+k '(r ? CLEAN_SKIP[r] || '\''其他原因'\'' :' '(r ? CLEAN_SKIP[r] || r :'
+# CSK6 Mac 上也說 Windows 只量 npm
+k 'if (O.winUnmeasured && /^win/.test(clOs())) h +=' 'if (O.winUnmeasured) h +='
+# CSK7 路徑又擠成一行
+k '<li><span class="clskp">' '<span class="clskp">'
+# CSK8 掃描中不畫進度條
+k 'if (O.loading) return h + (O.prog ?' 'if (O.loading) return h + (false ?'
+# CSK9 已掃數超過總數
+k 'Math.max(0, Math.min(Math.floor(Number(p.done) || 0), tot))' 'Math.max(0, Math.floor(Number(p.done) || 0))'
+# CSK10 掃完了還畫進度條
+k 'p && p.state === '\''running'\'' && tot > 0' 'p && tot > 0'
+# CSK11 舊 aibd 404 還一直問
+k 'if (e && (e.status === 404 || e.status === 405)) S.clProgNo = true;' 'if (false) S.clProgNo = true;'
+# CSK12 開清理視窗沒問進度
+k '    if (kind === '\''clean'\'') clProg(O);' '    if (false) clProg(O);'
+# CSK14 進度現在掃哪又印碼
+k 'now: clWhy(p.now) }' 'now: p.now }'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

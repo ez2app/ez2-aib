@@ -8,4 +8,4 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 # DCR1 CLEAN_WHY 拿掉 old_release => clean_old_release_why_missing 紅
 k "old_release: 'AIB 舊版殘留'," "old_release: 'old_release',"
 # DCR2 optHtml 不查 CLEAN_SKIP 白話原因 => clean_old_release_words_missing 紅
-k "CLEAN_SKIP[s && s.reason]" "''"
+k "CLEAN_SKIP[r] || '其他原因'" "''"

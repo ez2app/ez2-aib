@@ -2318,6 +2318,7 @@
   const CLEAN_WHY = { old_version: '舊版本夾', old_release: 'AIB 舊版殘留', download_cache: '下載快取', app_cache: '應用程式快取', log: '紀錄檔', merged_tree: '已合併的工作樹',
     build_cache: '編譯快取', green_done: '收據綠、跑完的樹', emergency: '緊急清理', node_modules: '套件夾(npm 套件)', test_browser_profile: '測試用瀏覽器資料', xcode_cache: 'Xcode 快取', old_bundle: '舊的交件包', container_image: '容器映像', snapshot: '系統快照', old_evidence: '舊的證據檔', unmerged_tree: '還沒合的工作樹', backup: '備份', vm_image: '虛擬機映像', video: '影片', browser_data: '瀏覽器資料', device_backup: '手機 / 裝置備份', trash_emptied: '垃圾桶清空', trash_seven_days: '垃圾桶滿 7 天', idle_2h: '閒置超過 2 小時', red_48h: '紅收據留滿 48 小時' };
   const clWhy = (w) => (w ? CLEAN_WHY[w] || '其他' : '');
+  const clSkipWhy = (r) => (r ? CLEAN_SKIP[r] || '其他原因' : '使用中／保留'); // 不認得的碼不印原碼(Andy 19:3x)
   // 刪了會怎樣(6770f if_deleted 封閉碼)
   const CL_IFDEL = { next_build_slower: '下次編譯會比較慢', app_rebuilds_cache: 'App 會自己重建快取', downloaded_again: '下次要用時重新下載', log_gone: '舊紀錄就看不到了', no_rollback_to_it: '不能再退回這一版', old_version_gone: '舊版本就沒了', unknown: '不確定' };
   const clNm = (it) => String((it && it.name) || String((it && it.path) || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || (it && it.id) || '');
@@ -2335,6 +2336,9 @@
     unreadable: '讀不到',
     in_use: '使用中',
     too_new: '剛產生先留著',
+    // ebab8 19:38 Andy n=55 截圖:略過清單直接印碼(current / too_big_not_measured)⇒ 掃描會給的碼全翻(6770f disk_clean / disk_clean_dev)
+    current: '正在用的版本', newer: '比正在用的還新', pinned: 'AIB 固定用這一版', keep_unknown: '分不出新舊，先留著', too_big_not_measured: '太大，來不及量',
+    ident_unreadable: '讀不到它是哪個檔，先不碰', procs_unreadable: '讀不到哪些程式在跑，先不碰', seats_unreadable: '讀不到席位清單，先不碰',
     // 巡查 / 合併後清的略過原因(6770f DESIGN-cleanlog 封閉列舉)
     not_merged: '還沒合', merge_not_confirmed: '合併還沒經 GitHub 確認', merge_not_confirmed_by_github: '合併還沒經 GitHub 確認', dirty: '有沒存的改動', ignored_files: '有被忽略的檔', lease_held: '租約還在', queued: '還在排隊', not_done: '還沒跑完',
     red_receipt: '收據是紅的，留著查', verdict_unreadable: '讀不到收據結果，當紅留著', seat_open: '席位還開著', recent: '剛用過', kept_by_owner: '你說要保留', changed: '掃描後有變動', other_volume: '在別的磁碟', unknown_state: '狀態不明', app_running: '擁有它的 App 還在跑',
@@ -2343,9 +2347,24 @@
   const OPT_ERR = { too_many_red: '紅色刪除一次最多 5 項，請分批送', mixed_levels: '紅色刪除不能跟其他級混在一起送', plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對', trash_changed: '垃圾桶內容變了,請重新確認' };
   const optSize = (b) => { const n = Number(b) || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
   const optErr = (e) => { const rs = e && ((e.body && e.body.reason) || e.reason || e.code); return OPT_ERR[rs] || errText(e); };
+  // ebab8 19:38 Andy:掃描太久沒回饋 ⇒ 掃描中每秒問一次進度 GET /api/v1/clean/scan_progress → {scan:{state, done, total, now}}(6770f 後端;now = 掃描列 why 同一套碼);
+  // 舊 aibd 404 ⇒ 這次開著不再問,照舊只寫「掃描中」;沒 total 或不是 running ⇒ 不畫進度條(不假裝有進度)
+  async function clProg(O) {
+    try {
+      while (S.opt === O && O.loading && !S.clProgNo && typeof get === 'function' && typeof setTimeout === 'function') {
+        const r = await get('/api/v1/clean/scan_progress').catch((e) => { if (e && (e.status === 404 || e.status === 405)) S.clProgNo = true; return null; });
+        if (S.opt !== O || !O.loading) return;
+        const p = r && r.scan, tot = p ? Number(p.total) : 0;
+        O.prog = p && p.state === 'running' && tot > 0 && tot < 1e6 ? { done: Math.max(0, Math.min(Math.floor(Number(p.done) || 0), tot)), total: Math.floor(tot), now: clWhy(p.now) } : null;
+        render();
+        await new Promise((ok) => setTimeout(ok, 1000));
+      }
+    } catch { /* 進度只是提示:讀壞了就不畫,掃描照跑 */ }
+  }
   async function optOpen(kind, src) {
     const O = (S.opt = { kind, src, loading: true, items: [], skipped: [], trash: null, winUnmeasured: false, picks: {}, restore: '', err: '', msg: '', busy: false });
     render();
+    if (kind === 'clean') clProg(O);
     try {
       const r = await act(kind === 'perf' ? 'perf_plan' : 'clean_scan', {});
       if (S.opt !== O) return;
@@ -2560,7 +2579,7 @@
         }).join('');
         if (r.more_items) h += `<div class="clskip">還有${typeof r.more_items === 'number' ? ' ' + Math.max(0, Math.floor(r.more_items)) + ' 項' : '更多項'}沒列出</div>`;
         const sk = Array.isArray(r.skipped) ? r.skipped : [];
-        if (sk.length) h += `<div class="clskip">略過 ${sk.length} 項：${sk.slice(0, 12).map((x) => { const rs = x && x.reason; return `${esc(String((x && x.path) || ''))}（${esc(CLEAN_SKIP[rs] || String(rs || '使用中／保留'))}）`; }).join('、')}${sk.length > 12 ? `（另 ${sk.length - 12} 項）` : ''}</div>`;
+        if (sk.length) h += `<div class="clskip">略過 ${sk.length} 項：${sk.slice(0, 12).map((x) => { const rs = x && x.reason; return `${esc(String((x && x.path) || ''))}（${esc(clSkipWhy(rs))}）`; }).join('、')}${sk.length > 12 ? `（另 ${sk.length - 12} 項）` : ''}</div>`;
         h += '</div>';
       }
       h += '</div>';
@@ -2578,7 +2597,7 @@
       if (lg) return h + clLogHtml(O) + '</div>';
     }
     if (O.kind === 'clean' && O.red) return h + clRedHtml(O) + '</div>';
-    if (O.loading) return h + '<div class="hv">掃描可處理項目中…</div></div>';
+    if (O.loading) return h + (O.prog ? `<div class="clprog" role="status"><progress max="${O.prog.total}" value="${O.prog.done}"></progress><div class="hv">已掃 ${O.prog.done} / ${O.prog.total} 個位置${O.prog.now ? ' · 現在:' + esc(O.prog.now) : ''}</div></div>` : '<div class="hv">掃描可處理項目中…</div>') + '</div>';
     if (O.err) h += `<div class="thm bad">${esc(O.err)}</div>`;
     const items = Array.isArray(O.items) ? O.items : [];
     const picked = items.filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done && it.level !== 4);
@@ -2601,11 +2620,13 @@
       const lookN = picked.filter((it) => it.level === 3).length;
       h += `<div class="thm">已選 ${picked.length} 項（${optSize(totB)}）${lookN ? `，含 ${lookN} 項要看一眼` : ''}· 搬進垃圾桶後，空間要 7 天後才真的空出來</div>`;
       if (O.trash && O.trash.items > 0) h += `<div class="thm">垃圾桶現有 ${O.trash.items} 項（${optSize(O.trash.bytes)}）</div>`;
-      if (O.skipped && O.skipped.length) {
-        const skList = O.skipped.slice(0, 12).map((s) => `${esc(String((s && s.path) || ''))}（${esc(CLEAN_SKIP[s && s.reason] || String((s && s.reason) || '使用中／保留'))}）`).join('、');
-        h += `<div class="thm">略過 ${O.skipped.length} 項：${skList}${O.skipped.length > 12 ? `（另 ${O.skipped.length - 12} 項）` : ''}</div>`;
+      if (O.skipped && O.skipped.length) { // ebab8 19:38 Andy:略過那一大段預設收成一行,點開才列;每筆一行、原因白話
+        const n = O.skipped.length, op = O.skipOpen === true, SK_MAX = 200;
+        h += `<div class="clsk"><button type="button" class="clskb" data-clskip="1" aria-expanded="${op ? 'true' : 'false'}">略過 ${n} 項 · ${op ? '收起' : '點開看原因'}${clChv(op)}</button>`;
+        if (op) h += `<ul class="clskl">${O.skipped.slice(0, SK_MAX).map((x) => `<li><span class="clskp">${esc(String((x && x.path) || '(沒有路徑)'))}</span><span class="clskr">${esc(clSkipWhy(x && x.reason))}</span></li>`).join('')}</ul>${n > SK_MAX ? `<div class="thm">另 ${n - SK_MAX} 項沒列出</div>` : ''}`;
+        h += '</div>';
       }
-      if (O.winUnmeasured) h += '<div class="thm">Windows 目前僅量測 npm 快取路徑</div>';
+      if (O.winUnmeasured && /^win/.test(clOs())) h += '<div class="thm">Windows 目前僅量測 npm 快取路徑</div>'; // aibd 每台都送 false ⇒ 只在 Windows 主機說
       const redL = clRedPicked(O);
       if (redL.length) h += `<div class="thm cllv4">■ 另勾了 ${redL.length} 項個人資料（${optSize(redL.reduce((a, it) => a + (Number(it.bytes) || 0), 0))}）:不跟上面一起清，要按「紅色刪除」另外走</div>`;
     }
@@ -9424,6 +9445,7 @@
     if (x.closest('[data-optapply]')) return optApply();
     if (x.closest('[data-opttrash]')) return optEmptyTrash();
     const clT = x.closest('[data-cltab]'); if (clT && S.opt) { S.opt.tab = clT.dataset.cltab === 'log' ? 'log' : 'clean'; if (S.opt.tab === 'log' && !S.opt.log) { S.opt.log = clNew('month'); return clLoad(); } return render(); }
+    const clS = x.closest('[data-clskip]'); if (clS && S.opt) { S.opt.skipOpen = !S.opt.skipOpen; return render(); }
     const clR = x.closest('[data-clrng]'); if (clR && S.opt) { S.opt.log = clNew(clR.dataset.clrng); return clLoad(); }
     const clC = x.closest('[data-clci]'); if (clC && S.opt) { const m = S.opt.ciOpen || (S.opt.ciOpen = {}), k = clC.dataset.clci; if (S.opt.ciAll) { S.opt.ciAll = false; for (const it of S.opt.items || []) m[String(it.id)] = true; } m[k] = !m[k]; return render(); }
     if (x.closest('[data-clall]') && S.opt) { S.opt.ciAll = !S.opt.ciAll; if (!S.opt.ciAll) S.opt.ciOpen = {}; return render(); }

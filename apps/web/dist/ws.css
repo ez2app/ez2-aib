@@ -305,6 +305,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .host .cldi small{grid-column:1/-1;color:var(--dim);font-size:10.5px}
 .host .cldet .st-t{color:var(--orange)}.host .cldet .st-e{color:var(--green)}
 .host .clskip{color:var(--dim);font-size:10.5px;padding:3px 0}
+.host .clprog{padding:6px 0}.host .clprog progress{width:100%;height:10px;accent-color:var(--accent,#3b82f6)}.host .clsk{margin-top:6px}.host .clskb{background:none;border:0;padding:4px 0;color:var(--dim);font:inherit;font-size:12px;cursor:pointer;text-align:left}.host .clskb:hover{color:var(--fg)}.host .clskl{list-style:none;margin:2px 0 0;padding:0;max-height:220px;overflow:auto;font-size:11.5px;color:var(--dim)}.host .clskl li{display:flex;gap:10px;padding:3px 0;border-top:1px solid var(--line2)}.host .clskp{flex:1;min-width:0;overflow-wrap:anywhere}.host .clskr{flex-shrink:0}
 .host .clmore{display:block;margin:6px auto 0}
 .host .optcard{--lv1:var(--green);--lv2:var(--blue);--lv3:var(--orange);--lv4:var(--red)}
 :root[data-theme="light"] .host .optcard{--lv1:#1e7a4a;--lv2:#1f5fae;--lv3:#9a5600;--lv4:#b3261e}

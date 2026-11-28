@@ -3832,10 +3832,36 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
         items: [{ id: '1', path: '/tmp/aibd.bak-1', bytes: 1024, why: cBox.CLEAN_WHY.old_release }],
         picks: { '1': true },
         skipped: skips.map((r, i) => ({ path: `/tmp/k${i}`, reason: r })),
-        trash: { items: 0, bytes: 0 }, ciAll: true, // Andy 15:1x:每條收合，原因在細節裡 ⇒ 全部展開再看字
+        trash: { items: 0, bytes: 0 }, ciAll: true, skipOpen: true, // ebab8 19:38 略過清單預設收著 ⇒ 這裡打開看字
+        // Andy 15:1x:每條收合，原因在細節裡 ⇒ 全部展開再看字
       };
       const h = cBox.optHtml();
       ok(h.includes('AIB 舊版殘留') && h.includes('正在用') && h.includes('開機自動啟動指的那支') && h.includes('留著當退版') && h.includes('沒有驗得過簽章的備份，先不清') && h.includes('無法確認哪一份可退版，先不清') && h.includes('正在換版') && h.includes('最新一份留著') && h.includes('預覽還在清單上') && h.includes('預覽清單讀不到，先不清'), 'reason: clean_old_release_words_missing');
+      { // ebab8 19:38 Andy n=55 截圖:略過那段預設一行摘要、點開才列;每筆一行、原因白話不印碼;Windows 那句只在 Windows;掃描中有進度就畫進度條
+        const dBox = Object.assign({}, cBox, { S: { opt: null, version: { os: 'macos' } } }); vm.createContext(dBox);
+        vm.runInContext(cSrc + '\nthis.optHtml = optHtml;', dBox);
+        const base = { kind: 'clean', src: 'disk', loading: false, err: '', msg: '', busy: false, items: [], picks: {}, trash: null, winUnmeasured: true,
+          skipped: [{ path: '/v/copilot/1.0.2', reason: 'current' }, { path: '/w/target', reason: 'too_big_not_measured' }, { path: '/x/y', reason: 'zz_new_code' }, { path: '/r/1', reason: 'recent' }] };
+        dBox.S.opt = Object.assign({}, base); const c0 = dBox.optHtml();
+        ok(c0.includes('data-clskip="1" aria-expanded="false">略過 4 項 · 點開看原因') && !c0.includes('/v/copilot/1.0.2') && !c0.includes('正在用的版本') && !c0.includes('Windows 目前僅量測'), 'reason: cl_skip_folded_mac ' + c0.slice(-400));
+        dBox.S.opt = Object.assign({}, base, { skipOpen: true }); dBox.S.version = { os: 'windows' }; const c1 = dBox.optHtml();
+        ok(c1.includes('aria-expanded="true">略過 4 項 · 收起') && c1.includes('<li><span class="clskp">/v/copilot/1.0.2</span><span class="clskr">正在用的版本</span></li>') && c1.includes('<span class="clskr">太大，來不及量</span>') && c1.includes('<span class="clskr">其他原因</span>') && c1.includes('<span class="clskr">剛用過</span>') && !/current|too_big_not_measured|zz_new_code/.test(c1) && c1.includes('Windows 目前僅量測 npm 快取路徑'), 'reason: cl_skip_open_words ' + c1.slice(-600));
+        dBox.S.opt = Object.assign({}, base, { loading: true, prog: { done: 3, total: 12, now: '下載快取' } }); const c2 = dBox.optHtml();
+        dBox.S.opt = Object.assign({}, base, { loading: true }); const c3 = dBox.optHtml();
+        ok(c2.includes('<progress max="12" value="3"></progress><div class="hv">已掃 3 / 12 個位置 · 現在:下載快取</div>') && !c3.includes('<progress') && c3.includes('掃描可處理項目中…'), 'reason: cl_scan_progress_frame');
+      }
+      { // clProg:每秒問進度;running + total ⇒ 畫(done 夾在 0..total、now 翻字);其他狀態不畫;404 ⇒ 不再問
+        const pa = ws.indexOf('  async function clProg(O) {'), pb = ws.indexOf('\n  }\n', pa) + 4;
+        const R = [{ scan: { state: 'running', done: 40, total: 12, now: 'download_cache' } }, { scan: { state: 'done', done: 12, total: 12 } }, 404];
+        const pBox = { S: {}, renders: 0, render: () => { pBox.renders++; }, clWhy: (w) => (w === 'download_cache' ? '下載快取' : '其他'), setTimeout: (f) => f(), seen: [],
+          get: async (p) => { const x = R.shift(); pBox.seen.push(p); if (pBox.seen.length > 3) O.loading = false; /* 變種不停問時也會結束，不會卡住測試 */ if (x === 404) { const e = new Error('nf'); e.status = 404; throw e; } return x; } };
+        vm.createContext(pBox); vm.runInContext(ws.slice(pa, pb) + '\nthis.P = clProg;', pBox);
+        const O = { loading: true }; pBox.S.opt = O;
+        const snaps = []; const r0 = pBox.render; pBox.render = () => { snaps.push(O.prog ? JSON.stringify(O.prog) : 'null'); r0(); };
+        lateChecks.push((async () => { await pBox.P(O);
+          ok(snaps[0] === '{"done":12,"total":12,"now":"下載快取"}' && snaps[1] === 'null' && pBox.S.clProgNo === true && pBox.seen.length === 3 && pBox.seen[0] === '/api/v1/clean/scan_progress', 'reason: cl_prog_poll ' + snaps.join('|') + ' ' + pBox.seen.length); })());
+        ok(ws.includes("const clS = x.closest('[data-clskip]'); if (clS && S.opt) { S.opt.skipOpen = !S.opt.skipOpen; return render(); }") && ws.includes("    render();\n    if (kind === 'clean') clProg(O);") && ws.includes("return `${esc(String((x && x.path) || ''))}（${esc(clSkipWhy(rs))}）`; }"), 'reason: cl_skip_prog_wired');
+      }
     }
   }
 }
