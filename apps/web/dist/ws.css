@@ -1964,3 +1964,26 @@ label.rvr{cursor:pointer}
 .skg{display:flex;flex-direction:column;gap:6px;padding-bottom:10px;margin-bottom:6px;border-bottom:1px solid var(--line,#444)}.skgrow{display:flex;gap:6px;flex-wrap:wrap}.skgrow input[data-skgf="url"]{flex:2 1 240px}.skgrow input[data-skgf="sub"]{flex:1 1 140px}.skgl{display:flex;flex-direction:column;gap:2px;font-size:12px}.skgf{display:flex;justify-content:space-between;gap:8px}.skgf.off{color:var(--mute)}
 .skgt{font-weight:700;font-size:14px}
 .skvview .skvh b{font-size:12px}
+.icon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;border-radius:6px;line-height:1}
+.icon.svg{background:var(--panel2);color:var(--gold2);border:1px solid var(--line2)}
+.icon.svg svg{width:16px;height:16px}
+.icon.ici{color:#fff;font-weight:700;font-size:13px}
+.icon.k-skill.ici{background:#0f766e}
+.icon.k-plugin.ici{background:#1d4ed8}
+.icon.k-theme.ici{background:#7e22ce}
+.icon.big{width:48px;height:48px;border-radius:12px}
+.icon.big svg{width:30px;height:30px}
+.icon.big.ici{font-size:24px}
+.skrow>.icon{margin-right:2px}
+.ivsw{display:inline-flex;gap:2px;margin-left:auto}
+.ivsw .k{padding:2px 8px;line-height:1.4}
+.ivsw .k.on{border-color:var(--gold);color:var(--gold2)}
+.icgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(calc((100% - 30px) / 4),min(180px,calc((100% - 10px) / 2))),1fr));gap:10px;margin:6px 0}
+.iccell{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--line2);border-radius:12px;background:var(--panel);min-width:0}
+.iccell.on{border-color:var(--gold)}
+.iccell .icopen{all:unset;display:flex;flex-direction:column;align-items:flex-start;gap:6px;cursor:pointer;min-width:0}
+.iccell .icopen:focus-visible{outline:2px solid var(--gold);outline-offset:4px;border-radius:8px}
+.iccell .ict1{font-size:14px;font-weight:600;color:var(--text);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.iccell .ics1{font-size:12px;color:var(--dim);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:1.3em}
+.iccell .icsw{display:flex;align-items:center;gap:6px;margin-top:auto}
+.icdet{margin-top:4px}

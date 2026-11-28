@@ -1385,21 +1385,29 @@
     if (!S.sk) { S.sk = { loading: true }; setTimeout(skLoad, 0); }
     const K = S.sk, L = Array.isArray(K.list) ? K.list : null;
     const rows = L && sub !== 'dl' ? L.filter((x) => (sub === 'on') === skOn(x)) : [];
-    const head = `<div class="skhead"><span class="sknote">改動不會自動推上共用倉</span>${hasAct('skill_save') === true ? `<button type="button" class="k g" data-sknew="1"${K.busy ? ' disabled' : ''}>+ 新增</button>` : ''}</div>`;
+    const head = `<div class="skhead"><span class="sknote">改動不會自動推上共用倉</span>${ivHtml('skill')}${hasAct('skill_save') === true ? `<button type="button" class="k g" data-sknew="1"${K.busy ? ' disabled' : ''}>+ 新增</button>` : ''}</div>`;
     const msg = K.msg ? `<div class="apin skmsg">${esc(K.msg)}</div>` : '';
-    const body = !L ? `<div class="apin">${esc(K.err || '讀取中…')}</div>` : K.state === 'no_folder' && !L.length ? '<div class="apin">這台還沒有技能資料夾,按「+ 新增」寫第一個</div>' : sub === 'dl' ? '<div class="apin">下載技能:下一版開放</div>' : rows.length ? rows.map(skRow).join('') : `<div class="apin">${sub === 'on' ? '沒有已啟用的技能' : '沒有未啟用的技能'}</div>`;
+    const body = !L ? `<div class="apin">${esc(K.err || '讀取中…')}</div>` : K.state === 'no_folder' && !L.length ? '<div class="apin">這台還沒有技能資料夾,按「+ 新增」寫第一個</div>' : sub === 'dl' ? '<div class="apin">下載技能:下一版開放</div>' : rows.length ? (ivGet('skill') === 'grid' ? skGrid(rows) : rows.map(skRow).join('')) : `<div class="apin">${sub === 'on' ? '沒有已啟用的技能' : '沒有未啟用的技能'}</div>`;
     return tabs + head + msg + (L && K.err ? `<div class="apin">${esc(K.err)}</div>` : '') + body;
+  }
+  function skTogBtn(x, dis) { const n = String(x.name), on = skOn(x), rf = icRefused(x.card || { refused: x.refused }); return `<button type="button" class="k" data-sktog="${esc(n)}" data-skon="${on ? '0' : '1'}"${dis}${!on && rf ? ' disabled title="' + esc(rf) + '"' : ''}>${on ? '關閉' : '啟用'}</button>`; }
+  function skGrid(rows) { // 宮格:48px 圖示 · 標題 · 一行簡述 · 開關;點卡片在格子下面開詳情(同直列那一列)
+    const K = S.sk || {}, dis = K.busy ? ' disabled' : '';
+    const cells = rows.map((x) => { const n = String(x.name), local = x.kind !== 'linked' && x.kind !== 'source_only', t = icPick(x.card, 'title').text || n, sm = icPick(x.card, 'summary').text || String(x.description || '');
+      return `<div class="iccell${S.skInfo === n ? ' on' : ''}"><button type="button" class="icopen" data-skcard="${esc(n)}" aria-expanded="${S.skInfo === n}">${icIcon(x.card, 'skill', n, true)}<b class="ict1">${esc(t)}</b><span class="ics1">${esc(sm)}</span></button>${!local && hasAct('skill_toggle') === true ? `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span>${skTogBtn(x, dis)}</span>` : ''}</div>`; }).join('');
+    const sel = rows.find((x) => String(x.name) === S.skInfo);
+    return `<div class="icgrid">${cells}</div>${sel ? `<div class="icdet">${skRow(sel)}</div>` : ''}`;
   }
   function skRow(x) {
     const K = S.sk || {}, n = String(x.name), on = skOn(x), local = x.kind !== 'linked' && x.kind !== 'source_only', dis = K.busy ? ' disabled' : '', b = [];
     if (!local && hasAct('skill_read') === true && hasAct('skill_save') === true) b.push(`<button type="button" class="k" data-skedit="${esc(n)}"${dis}>編輯</button>`);
-    if (!local && hasAct('skill_toggle') === true) b.push(`<button type="button" class="k" data-sktog="${esc(n)}" data-skon="${on ? '0' : '1'}"${dis}${!on && icRefused(x.card || { refused: x.refused }) ? ' disabled title="' + esc(icRefused(x.card || { refused: x.refused })) + '"' : ''}>${on ? '關閉' : '啟用'}</button>`);
+    if (!local && hasAct('skill_toggle') === true) b.push(skTogBtn(x, dis));
     if (!local && hasAct('skill_delete') === true) b.push(K.del === n ? `<span class="skdel">確定刪除?會搬到共用倉外的垃圾桶,可以救回</span><button type="button" class="k n" data-skdelok="${esc(n)}"${dis}>確定刪除</button><button type="button" class="k" data-skdel="">取消</button>` : `<button type="button" class="k" data-skdel="${esc(n)}"${dis}>刪除</button>`);
     const st = x.kind === 'local' ? '只有本機副本' : local ? '這頁不動它' : on ? '啟用中' : '關閉';
     if (icObj(x.card)) b.unshift(`<button type="button" class="k" data-skinfo="${esc(n)}">${S.skInfo === n ? '詳情 ▴' : '詳情 ▾'}</button>`);
     if (!local && hasAct('skill_versions') === true) b.push(`<button type="button" class="k" data-skver="${esc(n)}"${dis}>${S.skv && S.skv.name === n ? '版本 ▴' : '版本'}</button>`);
     const rf = icRefused(x.card || { refused: x.refused }), more = (rf ? `<div class="apin skrf">⚠️ 不能啟用:${esc(rf)}</div>` : '') + (S.skInfo === n && icObj(x.card) ? `<div class="skinfo">${icHtml(x.card)}</div>` : '') + skvHtml(n);
-    return `<div class="hrow api skrow"><span class="hd ${on ? 'hg' : ''}"></span><span class="hn">${icHead(x.card, n, x.description)}</span><span class="hv">${esc(st)}</span>${b.length ? `<span class="skb">${b.join('')}</span>` : ''}</div>${more}`;
+    return `<div class="hrow api skrow"><span class="hd ${on ? 'hg' : ''}"></span>${icIcon(x.card, 'skill', n)}<span class="hn">${icHead(x.card, n, x.description)}</span><span class="hv">${esc(st)}</span>${b.length ? `<span class="skb">${b.join('')}</span>` : ''}</div>${more}`;
   }
   function skSay(m) { if (S.sk) S.sk.msg = m; render(); }
   function skDlg(o) {
@@ -1492,6 +1500,21 @@
     if (icStr(M.en)) return { text: icStr(M.en), how: '' };
     return { text: key === 'title' ? icStr(C.name) : '', how: '' };
   }
+  const IC_ICONS = { chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', broom: 'M19 3l-7 7M9 10l5 5M4 21c1-4 2-8 5-11l5 5c-3 3-7 4-10 6z', thermo: 'M10 14V4a2 2 0 0 1 4 0v10a4 4 0 1 1-4 0z', key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4', book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5', code: 'M16 18l6-6-6-6M8 6l-6 6 6 6', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20', brush: 'M9 15a3 3 0 0 0-3 3c0 1.5-1 2-2 2 1 1 2.5 1.5 4 1.5a3.5 3.5 0 0 0 3.5-3.5 3 3 0 0 0-2.5-3zM14 13l7-7a2 2 0 0 0-3-3l-7 7', shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', bolt: 'M13 2L3 14h9l-1 8 10-12h-9l1-8z', puzzle: 'M10 3h4v2a2 2 0 1 0 4 0V3h3v7h-2a2 2 0 1 0 0 4h2v7h-7v-2a2 2 0 1 0-4 0v2H3v-7h2a2 2 0 1 0 0-4H3V3z', image: 'M3 3h18v18H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21', mail: 'M4 4h16v16H4zM4 6l8 7 8-7', calendar: 'M3 4h18v18H3zM16 2v4M8 2v4M3 10h18', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.35-4.35', cloud: 'M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z', database: 'M12 2c5 0 9 1.3 9 3s-4 3-9 3-9-1.3-9-3 4-3 9-3zM21 12c0 1.7-4 3-9 3s-9-1.3-9-3M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5', lock: 'M5 11h14v11H5zM7 11V7a5 5 0 0 1 10 0v4', gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1', chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', doc: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8', rocket: 'M12 2c3 2.5 4.5 6 4.5 10L15 16H9l-1.5-4C7.5 8 9 4.5 12 2zM9 16l-3 3.5h3.5M15 16l3 3.5h-3.5M12 16v5M12 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z', star: 'M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z', map: 'M1 6v16l7-4 8 4 7-4V2l-7 4-8-4zM8 2v16M16 6v16' };
+  // Andy 11-28 09:2x(定稿 §十一):card.icon = 內建圖示名稱(白名單 24 個,我們自己畫的 inline SVG,currentColor);不收作者給的 SVG / 圖檔。沒寫或不在名單 ⇒ 字首方塊,底色依種類
+  const IC_KIND = { plugin: '外掛', theme: '佈景', skill: 'Skill' };
+  function icIcon(card, kind, name, big) {
+    const C = icObj(card) || {}, k = IC_KIND[C.kind] ? C.kind : IC_KIND[kind] ? kind : 'skill', nm = Object.prototype.hasOwnProperty.call(IC_ICONS, C.icon) ? C.icon : '';
+    const cls = 'icon k-' + k + (big ? ' big' : '');
+    if (nm) return `<span class="${cls} svg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${IC_ICONS[nm]}"/></svg></span>`;
+    const t = icPick(C, 'title').text || String(name || ''), ch = Array.from(t.trim())[0] || '?';
+    return `<span class="${cls} ici" aria-hidden="true">${esc(/[a-z]/.test(ch) ? ch.toUpperCase() : ch)}</span>`;
+  }
+  // 直列 / 宮格(§十一):外掛、佈景、SKILL 三個分頁各一個切換,各自記住;壞了預設直列。ae921 外掛 / 佈景分頁接同一組:ivGet('ext') / ivHtml('ext')
+  const IV_TABS = ['ext', 'theme', 'skill'];
+  function ivGet(tab) { if (!S.iv) S.iv = {}; if (S.iv[tab] !== 'list' && S.iv[tab] !== 'grid') { let v = ''; try { v = localStorage.getItem('aib.ws.view.' + tab) || ''; } catch (_) { /* 讀不到:直列 */ } S.iv[tab] = v === 'grid' ? 'grid' : 'list'; } return S.iv[tab]; }
+  function ivSet(tab, v) { if (!IV_TABS.includes(tab) || (v !== 'list' && v !== 'grid')) return; if (!S.iv) S.iv = {}; S.iv[tab] = v; try { localStorage.setItem('aib.ws.view.' + tab, v); } catch (_) { /* 存不了:這次有效 */ } render(); }
+  function ivHtml(tab) { const v = ivGet(tab); return `<span class="ivsw" role="group" aria-label="排法"><button type="button" class="k${v === 'list' ? ' on' : ''}" data-icview="${tab}:list" aria-pressed="${v === 'list'}" title="直列">☰</button><button type="button" class="k${v === 'grid' ? ' on' : ''}" data-icview="${tab}:grid" aria-pressed="${v === 'grid'}" title="宮格">▦</button></span>`; }
   function icFrom(card) { // 同名不同源要分得出來:host/repo 或「本機」
     const s = icObj(icObj(card) && icObj(card.measured) && card.measured.source) || {};
     return s.type === 'git' && icStr(s.repo) ? (icStr(s.host) ? icStr(s.host) + '/' : '') + icStr(s.repo) : IC_SRC[s.type] || '';
@@ -8823,6 +8846,8 @@
     if (x.closest('[data-sknew]')) { if (!(S.sk && S.sk.busy) && hasAct('skill_save') === true) skDlg({ mode: 'new' }); return; }
     { const b = x.closest('[data-iccopy]'); if (b) { const u = b.dataset.iccopy; try { if (navigator.clipboard) navigator.clipboard.writeText(u); } catch (e) { /* 不能複製:字還在畫面上 */ } S.icCopied = u; return render(); } }
     { const b = x.closest('[data-skinfo]'); if (b) { S.skInfo = S.skInfo === b.dataset.skinfo ? '' : b.dataset.skinfo; return render(); } }
+    { const b = x.closest('[data-skcard]'); if (b) { S.skInfo = S.skInfo === b.dataset.skcard ? '' : b.dataset.skcard; return render(); } }
+    { const b = x.closest('[data-icview]'); if (b) { const m = /^(\w+):(list|grid)$/.exec(b.dataset.icview); if (m) ivSet(m[1], m[2]); return; } }
     { const b = x.closest('[data-skver]'); if (b) { const n = b.dataset.skver; if (S.skv && S.skv.name === n) { S.skv = null; return render(); } return skvLoad(n); } }
     if (x.closest('[data-skvx]')) { S.skv = null; return render(); }
     if (x.closest('[data-skvclose]')) { if (S.skv) S.skv.view = null; return render(); }

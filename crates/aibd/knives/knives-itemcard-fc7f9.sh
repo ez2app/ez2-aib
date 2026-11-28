@@ -109,8 +109,6 @@ k '<button type="button" class="k sm2" data-iccopy="${esc(url)}">' '<a href="${e
 k 'icObj(x) ? (x.known === false ? '\''未知('\'' + String(x.word || '\'''\'') + '\'')'\'' : PW[x.word] || String(x.word || '\'''\''))' 'icObj(x) ? String(x)'
 # IC20 refused 沒列
 k 'icRefused(C) ? r('\''不能啟用'\'', esc(icRefused(C))) : '\'''\''].join('\'''\'');' ''\'''\''].join('\'''\'');'
-# IC21 refused 仍可啟用
-k '${!on && icRefused(x.card || { refused: x.refused }) ? '\'' disabled title=' '${false ? '\'' disabled title='
 # IC22 refused 列上沒講
 k 'const rf = icRefused(x.card || { refused: x.refused }), more = (rf ?' 'const rf = '\'''\'', more = (rf ?'
 # IC23 front_matter_key 原因沒拆
@@ -171,3 +169,43 @@ k 'fh = typeof F.hash8 === '\''string'\'' ? F.hash8 : typeof F.sha8 === '\''stri
 k 'first && typeof first.sha8 === '\''string'\'' ? first.sha8 : '\'''\'', h8 = fh || P.hash8;' 'false ? first.sha8 : '\'''\'', h8 = fh || P.hash8;'
 # SV35 版本清單檔壞了沒白話
 k 'versions_index: '\''版本清單檔壞了' 'versions_indexx: '\''版本清單檔壞了'
+# IV1 名單外的圖示名也畫(原型鏈)
+k 'nm = Object.prototype.hasOwnProperty.call(IC_ICONS, C.icon) ? C.icon : '\'''\'';' 'nm = C.icon in IC_ICONS ? C.icon : '\'''\'';'
+# IV2 作者給的圖示字直接當 SVG
+k '<path d="${IC_ICONS[nm]}"/>' '<path d="${C.icon}"/>'
+# IV3 字首沒 esc
+k 'return `<span class="${cls} ici" aria-hidden="true">${esc(/[a-z]/.test(ch)' 'return `<span class="${cls} ici" aria-hidden="true">${(/[a-z]/.test(ch)'
+# IV4 字首切半個字(emoji)
+k 'ch = Array.from(t.trim())[0] || '\''?'\'';' 'ch = t.trim()[0] || '\''?'\'';'
+# IV5 字首沒取標題
+k 'const t = icPick(C, '\''title'\'').text || String(name || '\'''\''),' 'const t = String(name || '\'''\''),'
+# IV6 種類顏色不看 card.kind
+k 'k = IC_KIND[C.kind] ? C.kind : IC_KIND[kind] ? kind : '\''skill'\'',' 'k = IC_KIND[kind] ? kind : '\''skill'\'','
+# IV7 大圖示沒加 big
+k 'const cls = '\''icon k-'\'' + k + (big ? '\'' big'\'' : '\'''\'');' 'const cls = '\''icon k-'\'' + k;'
+# IV8 排法亂值不退直列
+k 'S.iv[tab] = v === '\''grid'\'' ? '\''grid'\'' : '\''list'\''; }' 'S.iv[tab] = v || '\''list'\''; }'
+# IV9 排法沒記
+k 'try { localStorage.setItem('\''aib.ws.view.'\'' + tab, v); } catch (_) { /* 存不了:這次有效 */ } render(); }' 'render(); }'
+# IV10 排法收任何分頁名
+k 'if (!IV_TABS.includes(tab) || (v !== '\''list'\'' && v !== '\''grid'\'')) return;' 'if (v !== '\''list'\'' && v !== '\''grid'\'') return;'
+# IV11 排法收任何值
+k 'if (!IV_TABS.includes(tab) || (v !== '\''list'\'' && v !== '\''grid'\'')) return;' 'if (!IV_TABS.includes(tab)) return;'
+# IV13 切換鈕沒標目前
+k 'aria-pressed="${v === '\''grid'\''}"' 'aria-pressed="false"'
+# IV14 SKILL 分頁沒切換鈕
+k '<span class="sknote">改動不會自動推上共用倉</span>${ivHtml('\''skill'\'')}' '<span class="sknote">改動不會自動推上共用倉</span>'
+# IV15 選宮格仍畫直列
+k '(ivGet('\''skill'\'') === '\''grid'\'' ? skGrid(rows) : rows.map(skRow).join('\'''\''))' '(rows.map(skRow).join('\'''\''))'
+# IV16 宮格點了沒詳情
+k '${sel ? `<div class="icdet">${skRow(sel)}</div>` : '\'''\''}' '${'\'''\''}'
+# IV17 宮格標題當 HTML
+k '<b class="ict1">${esc(t)}</b>' '<b class="ict1">${t}</b>'
+# IV18 宮格簡述當 HTML
+k '<span class="ics1">${esc(sm)}</span>' '<span class="ics1">${sm}</span>'
+# IV19 宮格開關不看 act
+k '${!local && hasAct('\''skill_toggle'\'') === true ? `<span class="icsw">' '${!local ? `<span class="icsw">'
+# IV20 直列沒圖示
+k '<span class="hd ${on ? '\''hg'\'' : '\'''\''}"></span>${icIcon(x.card, '\''skill'\'', n)}<span class="hn">' '<span class="hd ${on ? '\''hg'\'' : '\'''\''}"></span><span class="hn">'
+# IV21 被拒的技能在宮格也能啟用
+k '${dis}${!on && rf ? '\'' disabled title="'\'' + esc(rf) + '\''"'\'' : '\'''\''}>${on ? '\''關閉'\'' : '\''啟用'\''}' '${dis}>${on ? '\''關閉'\'' : '\''啟用'\''}'
