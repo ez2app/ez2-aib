@@ -87,9 +87,51 @@ pub fn body(views: &[HostView], asof: &str) -> Value {
     })
 }
 
+/// What a probe child keeps of aibd's environment (3e53b REVIEW-hosts-ssh-path L1 3): who and
+/// where home is, the agent socket and the language; `PATH` is the system's own folders only.
+#[cfg(not(windows))]
+const KEEP_ENV: &[&str] = &["HOME", "USER", "LOGNAME", "SSH_AUTH_SOCK", "LANG", "TMPDIR"];
+#[cfg(windows)]
+const KEEP_ENV: &[&str] = &[
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "USERNAME",
+    "ProgramData",
+    "TEMP",
+    "TMP",
+];
+
+/// A probe child's environment: cleared, then [`KEEP_ENV`] and the system's own `PATH`.
+fn child_env(c: &mut Command) {
+    c.env_clear();
+    for k in KEEP_ENV {
+        if let Some(v) = std::env::var_os(k) {
+            c.env(k, v);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        c.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+    }
+    #[cfg(windows)]
+    {
+        if let Some(d) = aib_sys::sysdir::system_dir() {
+            let mut p = d.clone().into_os_string();
+            p.push(";");
+            p.push(d.join("OpenSSH"));
+            c.env("PATH", p);
+        }
+    }
+}
+
 /// Run one ssh (or the local probe), at most [`ROUND_LIMIT`]; (exit code, stdout), `None`
 /// when it did not start.
 fn run(mut cmd: Command) -> Option<(Option<i32>, String)> {
+    child_env(&mut cmd);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -143,7 +185,8 @@ fn ask_with(h: &HostCfg, ssh: Option<std::path::PathBuf>) -> HostView {
         v
     };
     if h.ssh == "local" {
-        let mut c = Command::new("sh");
+        // the system's own sh by path, never one on `PATH` (3e53b L1 2; none on Windows)
+        let mut c = Command::new("/bin/sh");
         c.args(["-c", &hosts::remote_status_command()]);
         let Some((rc, out)) = run(c) else {
             let mut v = hosts::view(&h.name, None, "");
@@ -298,10 +341,38 @@ mod tests {
         );
         let own = include_str!("hosts.rs");
         let own = &own[..own.find("#[cfg(test)]").unwrap()];
+        for by_name in [
+            concat!("Command::new(", "\"ssh"),
+            concat!("Command::new(", "\"sh\""),
+        ] {
+            assert!(!own.contains(by_name), "reason: program_by_name {by_name}");
+        }
+    }
+
+    /// 3e53b REVIEW-hosts-ssh-path L1 3: a probe child gets none of aibd's own environment but
+    /// the few it needs, and the system's own PATH.
+    #[cfg(unix)]
+    #[test]
+    fn a_probe_child_gets_only_the_environment_it_needs() {
+        std::env::set_var("AIBD_HOSTS_ENV_LEAK_TEST", "leaked");
+        let (rc, out) = run(Command::new("/usr/bin/env")).unwrap();
+        assert_eq!(rc, Some(0));
         assert!(
-            !own.contains(concat!("Command::new(", "\"ssh")),
-            "reason: ssh_by_name"
+            !out.contains("AIBD_HOSTS_ENV_LEAK_TEST"),
+            "reason: env_passed {out}"
         );
+        assert!(
+            out.lines()
+                .any(|l| l == "PATH=/usr/bin:/bin:/usr/sbin:/sbin"),
+            "reason: path_not_the_systems {out}"
+        );
+        for l in out.lines() {
+            let k = l.split('=').next().unwrap_or_default();
+            assert!(
+                k == "PATH" || KEEP_ENV.contains(&k),
+                "reason: env_not_kept_list {k}"
+            );
+        }
     }
 
     /// With no system ssh the machine is offline for that reason, and no ssh is tried.
