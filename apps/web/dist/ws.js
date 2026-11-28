@@ -9158,6 +9158,8 @@
     if (e.code === 'user_page_safe_seats_only') return '用戶資料夾的頁只能對安全模式的席送字';
     // S89-pair-carry:換版延續來的配對只能讀、只能對安全模式的席送字(519d0 r16 裁定 3,b4297 eb0bf164)
     if (e.code === 'carried_pair_read_and_safe_only') return inPreview() ? PV_CARRIED : '這個配對是換版前延續來的,只能看和對安全模式的席送字;要開席或改指派請重新配對';
+    // 08de5 20:05(n=56 補登按了 10 次 403、頁面只寫通用錯):act 的兩種 403 碼翻白話 —— 沿用換版前的配對 / 配對還沒確認完,都要這個分頁重新配對
+    { const rc = e.code || e.reason || (e.body && e.body.reason); if (rc === 'registry_built_in_page_only') return inPreview() ? PV_CARRIED : '這個分頁還在用換版前的配對,只能看、不能改;請重新輸入配對碼再按'; if (rc === 'act_needs_a_paired_page') return '這個分頁的配對還沒確認完,請重新輸入配對碼、照畫面確認完再按'; }
     if (e.code === 'carried_pair_safe_seats_only') return inPreview() ? PV_CARRIED : '這個配對是換版前延續來的,只能對安全模式的席送字;要對這一席說話請重新配對';
     if (e.code === 'key_helper') return '這一組 API Key 帳號的席開不了(AIB 沒辦法幫它接上取金鑰的方式);先換另一組帳號開,或到 AI 登入卡刪掉這組重加'; // 6770f IFACE r4 開席 409
     if (e.code === 'seat_not_running') return '這一席沒在跑';

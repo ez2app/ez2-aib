@@ -261,6 +261,10 @@ k '  function spNextStep(key) {' '  function spFix(key) {'
 k '  function sparkPct(L) {' '  function spark(L) {'
 # CSK28 沒有上限的段又寫最多再 0 秒(6770f / f163c N3)
 k '${O.prog.dirs.left > 0 ? `,最多再' '${true ? `,最多再'
+# A403a 沿用配對的 403 又只寫通用錯
+k "if (rc === 'registry_built_in_page_only') return" "if (false) return"
+# A403b 配對沒確認完的 403 又只寫通用錯
+k "if (rc === 'act_needs_a_paired_page') return" "if (false) return"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
