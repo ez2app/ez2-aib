@@ -3349,7 +3349,7 @@ lateChecks.push((async () => {
     ok(ws.includes("${typeof brandBox === 'function' ? brandBox(p.key) : ''}${esc(p.name)}</button>`") && ws.includes("${typeof brandBox === 'function' ? brandBox(x.provider, 'apmav') :"), 'reason: brand_tabs_and_seat_list');
     ok(!/(?<![A-Z_])ICON[\[.]/.test(ws) && !/\|\| 'bc'/.test(ws), 'reason: brand_old_glyphs_gone');
     const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
-    ok(/\.lg\.bc,\.lg\.bx,\.lg\.bg,\.lg\.bk,\.lg\.bp,\.lg\.bn\{background:#0c0d10;/.test(css) && /\.lg\.bk\{background:#fff;/.test(css) && /\.lg \.lgi-codex\{width:128%;height:128%;max-width:none\}/.test(css), 'reason: brand_css_neutral_square');
+    ok(/\.lg\.bc,\.lg\.bx,\.lg\.bg,\.lg\.bk,\.lg\.bp,\.lg\.bn\{background:#0c0d10;/.test(css) && /\.lg\.bk\{background:#fff;/.test(css) && /\.lg \.lgi-codex\{padding:0\}/.test(css), 'reason: brand_css_neutral_square');
   }
   { // ebab8 11-29 04:47(Andy:下拉醜、排序要能拖、說明收合):自製選單 / 說明收合 / 拖曳把手
     const fx = (h) => { const i = ws.indexOf(h); return ws.slice(i, ws.indexOf('\n  }\n', i) + 4); }, ln = (h) => { const i = ws.indexOf(h); return ws.slice(i, ws.indexOf('\n', i) + 1); };
@@ -4371,9 +4371,12 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
 // Andy 11-29 05:52「所有的ai logo 都跑位了」:品牌分頁鈕 flex 垂直置中、⊘ / 圖 / 字同中線;方框四邊同寬同色、固定 20px(不再只換右框色)
 {
   const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8'), last = (sel) => { const i = css.lastIndexOf(sel + '{'); return i < 0 ? '' : css.slice(i, css.indexOf('}', i)); };
-  ok(css.includes('.lg.bc,.lg.bx,.lg.bg,.lg.bk,.lg.bp,.lg.bn{background:#0c0d10;border-color:rgba(255,255,255,.18);border-radius:50%;overflow:hidden}') && css.includes('.apmav.lg{width:26px;height:26px;border-radius:50%;') && !/\.lg[^{]*\{[^}]*border-radius:(6|8)px/.test(css.replace(/\.lg \.oldb\{[^}]*\}/, '')), 'reason: avatar_round_again'); // Andy 05:56「我們明明是圓的」
+  ok(css.includes('.lg.bc,.lg.bx,.lg.bg,.lg.bk,.lg.bp,.lg.bn{background:#0c0d10;border-color:rgba(255,255,255,.18);border-radius:50%;aspect-ratio:1 / 1;box-sizing:border-box}') && css.includes('.apmav.lg{width:26px;height:26px;border-radius:50%;') && !/\.lg[^{]*\{[^}]*border-radius:(6|8)px/.test(css.replace(/\.lg \.oldb\{[^}]*\}/, '')), 'reason: avatar_round_again'); // Andy 05:56「我們明明是圓的」
   { const vis = (n) => fs.readFileSync(path.join(__dirname, '..', 'dist', n), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\/\*)/.test(l)).map((l) => l.replace(/\/\/ .*$/, '')).join('\n');
     ok(['saved.html', 'saved.js', 'ws.js', 'index.html'].every((n) => !vis(n).includes('工作台')) && vis('saved.html').includes('回工作區') && vis('ws.js').includes("progStart('打開工作區'"), 'reason: workspace_short_name'); } // Andy 05:54「名稱同意一起修正」
+  // Andy 06:12「整個對話與設定的 AI logo 都跑掉了」(ebab8 MEASURE-logo-n61b:codex 圖 28.2×36、偏 3px、外環 30×34.8):圖一律框內全幅絕對置中(寬 = 高、不超過框),各家只差內距;品牌框與頭像外環固定正方
+  ok(css.includes('.lg .lgi{position:absolute;inset:0;width:100%;height:100%;max-width:100%;max-height:100%;box-sizing:border-box;padding:18%;object-fit:contain;display:block;pointer-events:none}') && !/\.lgi[^{}]*\{[^}]*(width|height):(?!100%)[^;}]*[;}]/.test(css.replace(/max-(width|height):100%/g, '')) && !/\.lgi[^{}]*\{[^}]*max-width:none/.test(css), 'reason: brand_img_fills_box_square');
+  ok(css.includes('border-radius:50%;aspect-ratio:1 / 1;box-sizing:border-box}') && css.includes('.pp .ppi:not(:hover):not(:focus-within){width:30px;height:30px;box-sizing:border-box;overflow:hidden}') && css.includes('.pp .ppi .lg.bc,.pp .ppi .lg.bx,.pp .ppi .lg.bg,.pp .ppi .lg.bp,.pp .ppi .lg.bn{border-color:transparent}'), 'reason: avatar_ring_square_single');
   ok(last('.adlg .aptabs button').includes('display:inline-flex;align-items:center;justify-content:center;gap:6px') && last('.adlg .aptabs button.off::before').includes('content:"⊘";') && last('.aptabs .lg.sm,.seg .lg').includes('width:20px;height:20px;margin:0;padding:0;vertical-align:middle;border:1px solid rgba(255,255,255,.18)'), 'reason: brand_tab_logo_centered');
 }
 

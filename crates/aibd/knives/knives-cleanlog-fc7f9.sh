@@ -859,7 +859,7 @@ kc '.aptabs .lg.sm,.seg .lg{width:20px;height:20px;margin:0;padding:0;vertical-a
 # LGA3 ⊘ 帶空白跑位(Andy 11-29 05:52 logo 跑位)
 kc '.adlg .aptabs button.off::before{content:"⊘";font-size:.9em;line-height:1;flex:none}' '.adlg .aptabs button.off::before{flex:none}'
 # RND1 頭像又變方底圓角(Andy 11-29 05:54 / 05:56)
-kc 'border-color:rgba(255,255,255,.18);border-radius:50%;overflow:hidden}' 'border-color:rgba(255,255,255,.18);border-radius:6px;overflow:hidden}'
+kc 'border-color:rgba(255,255,255,.18);border-radius:50%;aspect-ratio:1 / 1;box-sizing:border-box}' 'border-color:rgba(255,255,255,.18);border-radius:6px;aspect-ratio:1 / 1;box-sizing:border-box}'
 # RND2 新增夥伴列頭像方角(Andy 11-29 05:54 / 05:56)
 kc '.apmav.lg{width:26px;height:26px;border-radius:50%;' '.apmav.lg{width:26px;height:26px;border-radius:8px;'
 # WS1 打開工作台(Andy 11-29 05:54 / 05:56)
@@ -892,6 +892,16 @@ k '{ errAt = []; rows.push(' '{ rows.push('
 k 'agy: '\''Antigravity'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' }; // f163c N' 'agy: '\''Agy'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' }; // f163c N'
 # BNM2 原型鍵當品牌名(f163c N / ebab8 11-29 06:11)
 k 'return Object.prototype.hasOwnProperty.call(BRAND_NAME, k) ? BRAND_NAME[k] :' 'return BRAND_NAME[k] ? BRAND_NAME[k] :'
+# LGB1 圖又用 % 高度撐(codex 28×36)(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
+kc '.lg .lgi-codex{padding:0}' '.lg .lgi-codex{width:128%;height:128%;max-width:none}'
+# LGB2 圖不絕對置中(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
+kc '.lg .lgi{position:absolute;inset:0;width:100%;height:100%;' '.lg .lgi{width:64%;height:64%;'
+# LGB3 頭像外環跟著內容變高(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
+kc '.pp .ppi:not(:hover):not(:focus-within){width:30px;height:30px;box-sizing:border-box;overflow:hidden}' '.pp .ppi:not(:hover):not(:focus-within){}'
+# LGB4 外環裡又一圈內框(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
+kc '.pp .ppi .lg.bn{border-color:transparent}' '.pp .ppi .lg.bn{}'
+# LGB5 小號 codex 又放大(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
+kc '.lg.sm .lgi-codex{padding:0}' '.lg.sm .lgi-codex{width:150%;height:150%}'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
