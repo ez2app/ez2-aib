@@ -814,16 +814,19 @@ pub fn placed_verified(
 }
 
 fn user_dirs() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+    user_dirs_in(|k| std::env::var(k).ok())
+}
+
+/// `PATH`'s folders and the user's `~/.local/bin` (where the native installers put claude and
+/// others). The user's home is [`crate::seats::home_dir`]'s: inside a preview the real one it
+/// was handed, not the preview's stand-in folder (ebab8 11-28 20:13: the preview's HOME misread
+/// three times that day; a program only in `~/.local/bin` was not found there).
+fn user_dirs_in(lookup: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = lookup("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
-    let home = if cfg!(windows) {
-        std::env::var_os("USERPROFILE")
-    } else {
-        std::env::var_os("HOME")
-    };
-    if let Some(h) = home {
-        dirs.push(PathBuf::from(h).join(".local").join("bin"));
+    if let Some(h) = crate::seats::home_dir(&lookup) {
+        dirs.push(h.join(".local").join("bin"));
     }
     dirs
 }
@@ -1201,6 +1204,33 @@ pub async fn init(st: &AppState, body: Value, by: String) -> Response {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// ebab8 11-28 20:13: inside a preview the user's `~/.local/bin` is the real home's, never
+    /// the preview's own stand-in HOME; outside, this aibd's HOME.
+    #[test]
+    fn the_user_s_local_bin_is_the_real_home_s_inside_a_preview() {
+        let real = if cfg!(windows) {
+            r"C:\Users\real"
+        } else {
+            "/Users/real"
+        };
+        let own = if cfg!(windows) {
+            r"C:\pv\home"
+        } else {
+            "/pv/home"
+        };
+        let at = |preview: bool| {
+            user_dirs_in(move |k| match k {
+                "AIBD_PREVIEW" if preview => Some("1".to_owned()),
+                "AIBD_SEAT_HOME" => Some(real.to_owned()),
+                "HOME" | "USERPROFILE" => Some(own.to_owned()),
+                _ => None,
+            })
+        };
+        let bin = |h: &str| PathBuf::from(h).join(".local").join("bin");
+        assert_eq!(at(true), vec![bin(real)], "reason: preview_home_searched");
+        assert_eq!(at(false), vec![bin(own)]);
+    }
 
     fn file(d: &Path, name: &str, body: &[u8]) {
         std::fs::write(d.join(name), body).unwrap();
