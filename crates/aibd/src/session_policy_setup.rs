@@ -548,13 +548,9 @@ fn signed_here(name: &str, real: &Path) -> Result<Option<String>, String> {
         let Some(org) = crate::provider_maker::policy_org(name) else {
             return Ok(None);
         };
-        crate::provider_maker::win_signed_by_org(
-            real,
-            org,
-            aib_sys::wintrust::Revocation::WholeChain,
-        )
-        .map(|()| Some(org.to_owned()))
-        .map_err(|_| format!("not signed by its maker ({org})"))
+        crate::provider_maker::win_signed_by_org_look(real, org)
+            .map(|()| Some(org.to_owned()))
+            .map_err(|_| format!("not signed by its maker ({org})"))
     }
     #[cfg(target_os = "macos")]
     {
@@ -581,6 +577,22 @@ pub fn signed_cached(name: &str, real: &Path) -> Option<Result<Option<String>, S
     if let Some(f) = *TEST_SIGNED_CACHED.lock().unwrap_or_else(|e| e.into_inner()) {
         return f(name, real);
     }
+    signed_cached_here(name, real)
+}
+
+/// [`signed_cached`] by this system's own kept answer (no test stand-in).
+fn signed_cached_here(name: &str, real: &Path) -> Option<Result<Option<String>, String>> {
+    #[cfg(windows)]
+    {
+        let org = match crate::provider_maker::policy_org(name) {
+            Some(org) => org,
+            None => return Some(Ok(None)),
+        };
+        crate::provider_maker::win_signed_by_org_cached(real, org).map(|got| {
+            got.map(|()| Some(org.to_owned()))
+                .map_err(|_| format!("not signed by its maker ({org})"))
+        })
+    }
     #[cfg(target_os = "macos")]
     {
         let Some(team) = crate::provider_maker::policy_team(name) else {
@@ -591,7 +603,7 @@ pub fn signed_cached(name: &str, real: &Path) -> Option<Result<Option<String>, S
                 .map_err(|_| format!("not signed by its maker (Team ID {team})"))
         })
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (name, real);
         Some(Ok(None))
@@ -1679,6 +1691,29 @@ mod tests {
             "reason: windows_copilot_unsigned_written"
         );
         assert_eq!(signed_here("claude", &exe), Ok(None));
+    }
+
+    /// 3e53b REVIEW-integ-n55 N1: a Windows look shows copilot's signer only from a check that
+    /// ran (not known yet ⇒ `None`, checked off the page's thread); the check's answer is kept
+    /// for the next look. A program with no Windows signer known is shown as before.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_look_shows_copilot_only_once_its_signature_is_checked() {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("copilot.exe");
+        std::fs::copy(format!(r"{root}\System32\PING.EXE"), &exe).unwrap();
+        assert_eq!(
+            signed_cached_here("copilot", &exe),
+            None,
+            "reason: windows_shown_unchecked"
+        );
+        assert!(signed_here("copilot", &exe).is_err());
+        assert!(
+            matches!(signed_cached_here("copilot", &exe), Some(Err(_))),
+            "reason: windows_check_not_kept"
+        );
+        assert_eq!(signed_cached_here("claude", &exe), Some(Ok(None)));
     }
 
     /// 3e53b 11-28: copilot on Windows is not one that opens (its seat home is refused there);

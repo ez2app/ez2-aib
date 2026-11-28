@@ -163,6 +163,32 @@ pub fn win_signed_by_org(
     aib_sys::wintrust::signed_by_org(path, &file, org, revocation)
 }
 
+/// [`win_signed_by_org`] with the whole chain, once per file until it changes, kept by its
+/// metadata as [`mac_signed_by_team`] `Look` is (the page's and the guide's look, and the
+/// policy's writing, which on macOS reads the same kept answer). A seat open does not use it.
+#[cfg(windows)]
+pub fn win_signed_by_org_look(path: &Path, org: &str) -> Result<(), &'static str> {
+    checked_once(
+        "win_org_look",
+        org,
+        path,
+        || std::fs::metadata(path).ok().map(|m| stamp_of(&m)),
+        std::time::Instant::now(),
+        || win_signed_by_org(path, org, aib_sys::wintrust::Revocation::WholeChain),
+    )
+}
+
+/// [`win_signed_by_org_look`] from what is kept only: `None` ⇒ not known yet (the caller
+/// checks off its own thread and answers `checking`; 3e53b REVIEW-integ-n55 N1: before, a
+/// Windows look said native with no check at all). A file that cannot be read is a no.
+#[cfg(windows)]
+pub fn win_signed_by_org_cached(path: &Path, org: &str) -> Option<Result<(), &'static str>> {
+    let Some(st) = std::fs::metadata(path).ok().map(|m| stamp_of(&m)) else {
+        return Some(Err("not_trusted"));
+    };
+    cached_answer("win_org_look", org, path, &st, std::time::Instant::now())
+}
+
 /// Whether the file at `path` (its real path: a link is resolved by the caller) is signed
 /// through Apple's root with a Developer ID leaf of `team`, in one codesign call with the
 /// requirement (3e53b r1 f g: not `--verify` then reading `-dv`, which a self-signed file
