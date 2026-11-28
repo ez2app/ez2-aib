@@ -174,11 +174,11 @@ k 'nm = Object.prototype.hasOwnProperty.call(IC_ICONS, C.icon) ? C.icon : '\'''\
 # IV2 作者給的圖示字直接當 SVG
 k '<path d="${IC_ICONS[nm]}"/>' '<path d="${C.icon}"/>'
 # IV3 字首沒 esc
-k 'return `<span class="${cls} ici" aria-hidden="true">${esc(/[a-z]/.test(ch)' 'return `<span class="${cls} ici" aria-hidden="true">${(/[a-z]/.test(ch)'
+k 'aria-hidden="true">${esc(/[a-z]/.test(ch) ? ch.toUpperCase() : ch)}</span>`;' 'aria-hidden="true">${(/[a-z]/.test(ch) ? ch.toUpperCase() : ch)}</span>`;'
 # IV4 字首切半個字(emoji)
 k 'ch = Array.from(t.trim())[0] || '\''?'\'';' 'ch = t.trim()[0] || '\''?'\'';'
 # IV5 字首沒取標題
-k 'const t = icPick(C, '\''title'\'').text || String(name || '\'''\''),' 'const t = String(name || '\'''\''),'
+k 'const t0 = icPick(C, '\''title'\'').text || String(name || '\'''\''),' 'const t0 = String(name || '\'''\''),'
 # IV6 種類顏色不看 card.kind
 k 'k = IC_KIND[C.kind] ? C.kind : IC_KIND[kind] ? kind : '\''skill'\'',' 'k = IC_KIND[kind] ? kind : '\''skill'\'','
 # IV7 大圖示沒加 big
@@ -196,7 +196,7 @@ k 'aria-pressed="${v === '\''grid'\''}"' 'aria-pressed="false"'
 # IV14 SKILL 分頁沒切換鈕
 k '<span class="sknote">改動不會自動推上共用倉</span>${ivHtml('\''skill'\'')}' '<span class="sknote">改動不會自動推上共用倉</span>'
 # IV15 選宮格仍畫直列
-k '(ivGet('\''skill'\'') === '\''grid'\'' ? skGrid(rows) : rows.map(skRow).join('\'''\''))' '(rows.map(skRow).join('\'''\''))'
+k 'return (ivGet('\''skill'\'') === '\''grid'\'' ? skGrid(g.items) : g.items.map(skRow).join('\'''\'')) + g.nav;' 'return (g.items.map(skRow).join('\'''\'')) + g.nav;'
 # IV16 宮格點了沒詳情
 k 'det = S.skInfo === n ? `<div class="icdet"' 'det = false ? `<div class="icdet"'
 # IV17 宮格標題當 HTML
@@ -277,3 +277,45 @@ k '|| S.skv.name !== E.name || S.skv.loading));' '|| S.skv.name !== E.name));'
 k 'else if (E.mode === '\''edit'\'' && h && S.skv && S.skv.name === E.name && S.skv.err)' 'else if (false)'
 # NS8 清單讀回來不重核存檔鈕
 k 'render(); if (S.skEd && S.skEd.name === n && typeof skDlgCheck === '\''function'\'') skDlgCheck();' 'render();'
+# GP1 宮格沒有欄數鈕
+k '${v === '\''grid'\'' ? `<span class="ivsw ivcols"' '${false ? `<span class="ivsw ivcols"'
+# GP2 欄數不記
+k 'try { localStorage.setItem('\''aib.ws.cols.'\'' + tab, String(n)); }' 'try { }'
+# GP3 欄數收壞值
+k 'if (!IV_TABS.includes(tab) || !IV_COLS.includes(n)) return;' 'if (!IV_TABS.includes(tab)) return;'
+# GP4 手機寬不壓成 2 欄
+k 'const ivCols = (tab) => (ivNarrow() ? 2 : ivColsSaved(tab));' 'const ivCols = (tab) => (ivColsSaved(tab));'
+# GP5 每頁不照欄數
+k 'per = ivGet(tab) === '\''grid'\'' ? ivCols(tab) * IV_ROWS : IV_LIST' 'per = ivGet(tab) === '\''grid'\'' ? 12 : IV_LIST'
+# GP6 切篩選不回第 1 頁
+k 'let p = !P || P.sub !== sub ? 0 :' 'let p = !P ? 0 :'
+# GP7 換欄數不保留第一項
+k 'P.per !== per ? Math.floor(P.first / per) : P.p;' 'P.p;'
+# GP8 頁碼越界
+k 'p = Math.min(Math.max(0, Number(p) || 0), pages - 1);' 'p = Number(p) || 0;'
+# GP9 只有一頁也出分頁列
+k 'const nav = pages > 1 ?' 'const nav = pages > 0 ?'
+# GP10 第一頁上一頁可按
+k 'data-icpg="${tab}:${p - 1}"${p ? '\'''\'' : '\'' disabled'\''}>' 'data-icpg="${tab}:${p - 1}">'
+# GP11 宮格沒套欄數
+k 'const ivGridCls = (tab) => '\''icgrid c'\'' + ivCols(tab);' 'const ivGridCls = (tab) => '\''icgrid'\'';'
+# GP12 外掛不分頁
+k '      for (const p of pg.items) h += plgRow(p);' '      for (const p of list) h += plgRow(p);'
+# GP13 欄數鈕沒接
+k 'if (m) ivColsSet(m[1], Number(m[2])); return; } }' 'return; } }'
+# GP14 分頁鈕沒接
+k 'if (m && !b.disabled) ivGo(m[1], Number(m[2])); return; } }' 'return; } }'
+# GP15 字首不去 ez2- 前綴
+k 't = t0.trim().replace(IC_PREFIX, '\'''\'') || t0,' 't = t0,'
+# GP16 字首底色全同
+k 'ici h${icHue(String(C.id || name || t0))}"' 'ici h0"'
+# GP17 沒開關的卡空著
+k ''\''other'\''])}">${esc(skState(x))}</span></span>`}' ''\''other'\''])}"></span></span>`}'
+# GP18 指紋被拒露出原始代碼
+k 'if (/^finger_(denied|expired|timeout)$/.test(String(e.code || e.reason || '\'''\'')))' 'if (false)'
+# GP19 指紋沒過的字不會消失
+k 'if (K.msg && /沒通過或取消了,什麼都沒改$/.test(K.msg) && K.msgT !== K.msg)' 'if (false)'
+# GP20 4 欄 CSS 不見
+kc '.icgrid.c4{grid-template-columns:repeat(4,minmax(0,1fr))}' ''
+# GP21 字首第二色不見
+kc '.icon.k-skill.ici.h1{background:#0e7490}' ''

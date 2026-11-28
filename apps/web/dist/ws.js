@@ -1430,7 +1430,7 @@
       return `<div class="iccell${S.thPick === id ? ' on' : ''}"><button type="button" class="icopen" data-thcard="${esc(id)}" aria-expanded="${S.thPick === id}">${ico}<b class="ict1">${esc(ttl)}</b><span class="ics1">${esc(sm)}</span></button></div>`;
     }).join('');
     const sel = cards.find((t) => t && String(t.id || t.name || '') === S.thPick);
-    return `<div class="icgrid">${cells}</div>${sel ? `<div class="icdet">${themeCardRow(sel)}</div>` : ''}`;
+    return `<div class="${ivGridCls('theme')}">${cells}</div>${sel ? `<div class="icdet">${themeCardRow(sel)}</div>` : ''}`;
   }
   function themeHtml() {
     const cur = S.theme || 'gold', sub = S.thTab || 'on', grid = typeof ivGet === 'function' && ivGet('theme') === 'grid';
@@ -1438,7 +1438,7 @@
     const bar = `<div class="thh"><b>佈景</b>${typeof ivHtml === 'function' ? ivHtml('theme') : ''}</div>`;
     if (sub === 'dl') return tabs + bar + '<div class="hrow api"><span class="hd"></span><span class="hn">賽博霓虹<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div><div class="hrow api"><span class="hd"></span><span class="hn">極簡純白<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div>';
     const list = sub === 'on' ? THEMES : [];
-    const built = list.length ? (grid ? `<div class="icgrid">${list.map(([k, n]) => `<div class="iccell${cur === k ? ' on' : ''}"><button type="button" class="icopen" data-theme="${k}" aria-pressed="${cur === k}">${typeof icIcon === 'function' ? icIcon({ icon: 'brush' }, 'theme', n, true) : `<i class="thdot ${k}"></i>`}<b class="ict1">${esc(n)}</b><span class="ics1">${cur === k ? '使用中' : '內建佈景'}</span></button></div>`).join('')}</div>` : `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>`) : '<div class="apin">目前沒有未啟用的佈景（內建 4 款皆可於「已啟用」直接切換）</div>';
+    const built = list.length ? (grid ? `<div class="${ivGridCls('theme')}">${list.map(([k, n]) => `<div class="iccell${cur === k ? ' on' : ''}"><button type="button" class="icopen" data-theme="${k}" aria-pressed="${cur === k}">${typeof icIcon === 'function' ? icIcon({ icon: 'brush' }, 'theme', n, true) : `<i class="thdot ${k}"></i>`}<b class="ict1">${esc(n)}</b><span class="ics1">${cur === k ? '使用中' : '內建佈景'}</span></button></div>`).join('')}</div>` : `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>`) : '<div class="apin">目前沒有未啟用的佈景（內建 4 款皆可於「已啟用」直接切換）</div>';
     const extra = sub === 'on' ? themeCardsHtml(S.themeCards, grid) : '';
     return tabs + bar + built + extra + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
   }
@@ -1477,23 +1477,27 @@
     const K = S.sk, L = Array.isArray(K.list) ? K.list : null;
     const rows = L && sub !== 'dl' ? L.filter((x) => (sub === 'on') === skOn(x)) : [];
     const head = `<div class="skhead"><span class="sknote">改動不會自動推上共用倉</span>${ivHtml('skill')}${hasAct('skill_save') === true ? `<button type="button" class="k g" data-sknew="1"${K.busy ? ' disabled' : ''}>+ 新增</button>` : ''}</div>`;
+    if (K.msg && /沒通過或取消了,什麼都沒改$/.test(K.msg) && K.msgT !== K.msg) { const m = K.msg; K.msgT = m; setTimeout(() => { if (S.sk && S.sk.msg === m) { S.sk.msg = ''; S.sk.msgT = ''; render(); } }, 6000); } // 幾秒後自己消失
     const msg = K.msg ? `<div class="apin skmsg">${esc(K.msg)}</div>` : '';
-    const body = !L ? `<div class="apin">${esc(K.err || '讀取中…')}</div>` : K.state === 'no_folder' && !L.length ? '<div class="apin">這台還沒有技能資料夾,按「+ 新增」寫第一個</div>' : sub === 'dl' ? '<div class="apin">下載技能:下一版開放</div>' : rows.length ? (ivGet('skill') === 'grid' ? skGrid(rows) : rows.map(skRow).join('')) : `<div class="apin">${sub === 'on' ? '沒有已啟用的技能' : '沒有未啟用的技能'}</div>`;
+    const body = !L ? `<div class="apin">${esc(K.err || '讀取中…')}</div>` : K.state === 'no_folder' && !L.length ? '<div class="apin">這台還沒有技能資料夾,按「+ 新增」寫第一個</div>' : sub === 'dl' ? '<div class="apin">下載技能:下一版開放</div>' : rows.length ? (() => { const g = ivPage('skill', rows, sub); return (ivGet('skill') === 'grid' ? skGrid(g.items) : g.items.map(skRow).join('')) + g.nav; })() : `<div class="apin">${sub === 'on' ? '沒有已啟用的技能' : '沒有未啟用的技能'}</div>`;
     return tabs + head + msg + (L && K.err ? `<div class="apin">${esc(K.err)}</div>` : '') + body;
   }
+  // ebab8 11:52(c):沒有開關鈕的卡寫狀態,不空著 —— 本機副本 / 只在來源倉 / 這版 AIB 不能開關
+  const skState = (x) => { const local = x.kind !== 'linked' && x.kind !== 'source_only'; return x.kind === 'local' ? '只有本機副本' : local ? '這頁不動它' : skOn(x) ? '啟用中' : '關閉'; };
+  const SK_STATE_WHY = { local: '這個技能在共用倉外只有一份本機副本(不是 AIB 建的連結),這頁不開關它', other: 'AIB 認不出這個位置是什麼,這頁不動它' };
   function skTogBtn(x, dis) { const n = String(x.name), on = skOn(x), rf = icRefused(x.card || { refused: x.refused }); return `<button type="button" class="k" data-sktog="${esc(n)}" data-skon="${on ? '0' : '1'}"${dis}${!on && rf ? ' disabled title="' + esc(rf) + '"' : ''}>${on ? '關閉' : '啟用'}</button>`; }
   function skGrid(rows) { // 宮格:48px 圖示 · 標題 · 一行簡述 · 開關;點卡片在格子下面開詳情(同直列那一列)
     const K = S.sk || {}, dis = K.busy ? ' disabled' : '';
     const cells = rows.map((x) => { const n = String(x.name), det = S.skInfo === n ? `<div class="icdet" role="region" aria-label="詳情">${skRow(x)}</div>` : '', local = x.kind !== 'linked' && x.kind !== 'source_only', t = icPick(x.card, 'title').text || n, sm = icPick(x.card, 'summary').text || String(x.description || '');
-      return `<div class="iccell${S.skInfo === n ? ' on' : ''}"><button type="button" class="icopen" data-skcard="${esc(n)}" aria-expanded="${S.skInfo === n}">${icIcon(x.card, 'skill', n, true)}<b class="ict1">${esc(t)}</b><span class="ics1">${esc(sm)}</span></button>${!local && hasAct('skill_toggle') === true ? `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span>${skTogBtn(x, dis)}</span>` : ''}</div>${det}`; }).join('');
-    return `<div class="icgrid">${cells}</div>`; // ebab8 10:0x:詳情開在被點那張所在那一排下面(格子 dense 排,詳情佔滿一排緊接在那張後面)
+      return `<div class="iccell${S.skInfo === n ? ' on' : ''}"><button type="button" class="icopen" data-skcard="${esc(n)}" aria-expanded="${S.skInfo === n}">${icIcon(x.card, 'skill', n, true)}<b class="ict1">${esc(t)}</b><span class="ics1">${esc(sm)}</span></button>${!local && hasAct('skill_toggle') === true ? `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span>${skTogBtn(x, dis)}</span>` : `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span><span class="hv" title="${esc(SK_STATE_WHY[x.kind === 'local' ? 'local' : 'other'])}">${esc(skState(x))}</span></span>`}</div>${det}`; }).join('');
+    return `<div class="${ivGridCls('skill')}">${cells}</div>`; // ebab8 10:0x:詳情開在被點那張所在那一排下面(格子 dense 排,詳情佔滿一排緊接在那張後面)
   }
   function skRow(x) {
     const K = S.sk || {}, n = String(x.name), on = skOn(x), local = x.kind !== 'linked' && x.kind !== 'source_only', dis = K.busy ? ' disabled' : '', b = [];
     if (!local && hasAct('skill_read') === true && hasAct('skill_save') === true) b.push(`<button type="button" class="k" data-skedit="${esc(n)}"${dis}>編輯</button>`);
     if (!local && hasAct('skill_toggle') === true) b.push(skTogBtn(x, dis));
     if (!local && hasAct('skill_delete') === true) b.push(K.del === n ? `<span class="skdel">確定刪除?會搬到共用倉外的垃圾桶,可以救回</span><button type="button" class="k n" data-skdelok="${esc(n)}"${dis}>確定刪除</button><button type="button" class="k" data-skdel="">取消</button>` : `<button type="button" class="k" data-skdel="${esc(n)}"${dis}>刪除</button>`);
-    const st = x.kind === 'local' ? '只有本機副本' : local ? '這頁不動它' : on ? '啟用中' : '關閉';
+    const st = skState(x);
     if (icObj(x.card)) b.unshift(`<button type="button" class="k" data-skinfo="${esc(n)}">詳情 ${typeof chvSpan === 'function' ? chvSpan(S.skInfo === n) : ''}</button>`);
     if (!local && hasAct('skill_versions') === true) b.push(`<button type="button" class="k" data-skver="${esc(n)}"${dis}>版本${S.skv && S.skv.name === n && typeof chvSpan === 'function' ? ' ' + chvSpan(true) : ''}</button>`);
     const rf = icRefused(x.card || { refused: x.refused }), more = (rf ? `<div class="apin skrf">⚠️ 不能啟用:${esc(rf)}</div>` : '') + (S.skInfo === n && icObj(x.card) ? `<div class="skinfo">${icHtml(x.card)}</div>` : '') + skvHtml(n);
@@ -1596,6 +1600,8 @@
   }
   const IC_ICONS = { chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', broom: 'M19 3l-7 7M9 10l5 5M4 21c1-4 2-8 5-11l5 5c-3 3-7 4-10 6z', thermo: 'M10 14V4a2 2 0 0 1 4 0v10a4 4 0 1 1-4 0z', key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4', book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5', code: 'M16 18l6-6-6-6M8 6l-6 6 6 6', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20', brush: 'M9 15a3 3 0 0 0-3 3c0 1.5-1 2-2 2 1 1 2.5 1.5 4 1.5a3.5 3.5 0 0 0 3.5-3.5 3 3 0 0 0-2.5-3zM14 13l7-7a2 2 0 0 0-3-3l-7 7', shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', bolt: 'M13 2L3 14h9l-1 8 10-12h-9l1-8z', folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', console: 'M4 17l6-6-6-6M12 19h8', chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.35-4.35', image: 'M3 3h18v18H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21', music: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2', calendar: 'M3 4h18v18H3zM16 2v4M8 2v4M3 10h18', mail: 'M4 4h16v16H4zM4 6l8 7 8-7', cloud: 'M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z', lock: 'M5 11h14v11H5zM7 11V7a5 5 0 0 1 10 0v4', gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1', star: 'M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z', puzzle: 'M10 3h4v2a2 2 0 1 0 4 0V3h3v7h-2a2 2 0 1 0 0 4h2v7h-7v-2a2 2 0 1 0-4 0v2H3v-7h2a2 2 0 1 0 0-4H3V3z' }; // 名單同後端 aib_plugin::card::ICONS(c2f0b 13f20abdfc),要增刪兩邊同一顆頭改
   // Andy 11-28 09:2x(定稿 §十一):card.icon = 內建圖示名稱(白名單 24 個,我們自己畫的 inline SVG,currentColor);不收作者給的 SVG / 圖檔。沒寫或不在名單 ⇒ 字首方塊,底色依種類
+  const IC_PREFIX = /^(?:ez2app|ez2|aib2|aib)[-_ .]+/i;
+  const icHue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return h % 6; }; // 同種類色系裡 6 個底色,照名稱雜湊
   const IC_KIND = { plugin: '外掛', theme: '佈景', skill: 'Skill' };
   const IC_IMG = new Map();
   const icImgOk = (d) => typeof d === 'string' && d.length > 0 && d.length <= 48000 && d.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(d); // IC16:不是 base64 字元集就不設(32 KB 上限的 base64 約 43,692 字)
@@ -1604,14 +1610,30 @@
     const cls = 'icon k-' + k + (big ? ' big' : '');
     if (icImgOk(C.icon_data)) { const key = k + ':' + String(C.id || name || ''); IC_IMG.set(key, C.icon_data); return `<span class="${cls} img" aria-hidden="true"><img alt="" data-icimg="${esc(key)}" draggable="false"></span>`; } // 本人核准過的自帶圖示(c2f0b bc3dca5891 icon_data)
     if (nm) return `<span class="${cls} svg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${IC_ICONS[nm]}"/></svg></span>`;
-    const t = icPick(C, 'title').text || String(name || ''), ch = Array.from(t.trim())[0] || '?';
-    return `<span class="${cls} ici" aria-hidden="true">${esc(/[a-z]/.test(ch) ? ch.toUpperCase() : ch)}</span>`;
+    const t0 = icPick(C, 'title').text || String(name || ''), t = t0.trim().replace(IC_PREFIX, '') || t0, ch = Array.from(t.trim())[0] || '?'; // ebab8 11:52(b):ez2- / aib- 開頭的全變 E ⇒ 去掉共同前綴取下一個字
+    return `<span class="${cls} ici h${icHue(String(C.id || name || t0))}" aria-hidden="true">${esc(/[a-z]/.test(ch) ? ch.toUpperCase() : ch)}</span>`;
   }
   // 直列 / 宮格(§十一):外掛、佈景、SKILL 三個分頁各一個切換,各自記住;壞了預設直列。ae921 外掛 / 佈景分頁接同一組:ivGet('ext') / ivHtml('ext')
   const IV_TABS = ['ext', 'theme', 'skill'];
   function ivGet(tab) { if (!S.iv) S.iv = {}; if (S.iv[tab] !== 'list' && S.iv[tab] !== 'grid') { let v = ''; try { v = localStorage.getItem('aib.ws.view.' + tab) || ''; } catch (_) { /* 讀不到:直列 */ } S.iv[tab] = v === 'grid' ? 'grid' : 'list'; } return S.iv[tab]; }
   function ivSet(tab, v) { if (!IV_TABS.includes(tab) || (v !== 'list' && v !== 'grid')) return; if (!S.iv) S.iv = {}; S.iv[tab] = v; try { localStorage.setItem('aib.ws.view.' + tab, v); } catch (_) { /* 存不了:這次有效 */ } render(); }
-  function ivHtml(tab) { const v = ivGet(tab); return `<span class="ivsw" role="group" aria-label="排法"><button type="button" class="k${v === 'list' ? ' on' : ''}" data-icview="${tab}:list" aria-pressed="${v === 'list'}" title="直列" aria-label="直列"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></button><button type="button" class="k${v === 'grid' ? ' on' : ''}" data-icview="${tab}:grid" aria-pressed="${v === 'grid'}" title="宮格" aria-label="宮格"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></button></span>`; }
+  // Andy 11-28 11:51(SKILL 宮格截圖)「宮格可選 2、3、4 格,然後要能分頁」:欄數三個分頁各自記;手機寬一律 2 欄。每頁 = 欄數 × 4 列(宮格)/ 20(直列)
+  const IV_COLS = [2, 3, 4], IV_ROWS = 4, IV_LIST = 20;
+  const ivNarrow = () => { try { return typeof matchMedia === 'function' && matchMedia('(max-width: 600px)').matches; } catch (_) { return false; } };
+  function ivColsSaved(tab) { if (!S.ivc) S.ivc = {}; if (!IV_COLS.includes(S.ivc[tab])) { let v = 0; try { v = Number(localStorage.getItem('aib.ws.cols.' + tab)); } catch (_) { /* 讀不到:3 欄 */ } S.ivc[tab] = IV_COLS.includes(v) ? v : 3; } return S.ivc[tab]; }
+  const ivCols = (tab) => (ivNarrow() ? 2 : ivColsSaved(tab));
+  function ivColsSet(tab, n) { if (!IV_TABS.includes(tab) || !IV_COLS.includes(n)) return; if (!S.ivc) S.ivc = {}; S.ivc[tab] = n; try { localStorage.setItem('aib.ws.cols.' + tab, String(n)); } catch (_) { /* 存不了:這次有效 */ } render(); }
+  function ivPage(tab, items, sub) { // 切篩選回第 1 頁;換排法 / 欄數盡量留在原本第一項所在那頁
+    const L = Array.isArray(items) ? items : [], per = ivGet(tab) === 'grid' ? ivCols(tab) * IV_ROWS : IV_LIST, pages = Math.max(1, Math.ceil(L.length / per));
+    if (!S.pg) S.pg = {}; const P = S.pg[tab];
+    let p = !P || P.sub !== sub ? 0 : P.per !== per ? Math.floor(P.first / per) : P.p; p = Math.min(Math.max(0, Number(p) || 0), pages - 1);
+    S.pg[tab] = { p, sub, per, first: p * per };
+    const nav = pages > 1 ? `<div class="icpg" role="navigation" aria-label="分頁"><button type="button" class="k" data-icpg="${tab}:${p - 1}"${p ? '' : ' disabled'}>‹ 上一頁</button><span class="hv">第 ${p + 1} / ${pages} 頁</span><button type="button" class="k" data-icpg="${tab}:${p + 1}"${p < pages - 1 ? '' : ' disabled'}>下一頁 ›</button></div>` : '';
+    return { items: L.slice(p * per, p * per + per), nav };
+  }
+  function ivGo(tab, p) { if (!S.pg || !S.pg[tab] || !Number.isInteger(p) || p < 0) return; const P = S.pg[tab]; P.p = p; P.first = p * P.per; render(); }
+  const ivGridCls = (tab) => 'icgrid c' + ivCols(tab);
+  function ivHtml(tab) { const v = ivGet(tab); return `<span class="ivsw" role="group" aria-label="排法"><button type="button" class="k${v === 'list' ? ' on' : ''}" data-icview="${tab}:list" aria-pressed="${v === 'list'}" title="直列" aria-label="直列"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></button><button type="button" class="k${v === 'grid' ? ' on' : ''}" data-icview="${tab}:grid" aria-pressed="${v === 'grid'}" title="宮格" aria-label="宮格"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></button></span>${v === 'grid' ? `<span class="ivsw ivcols" role="group" aria-label="一排幾格">${IV_COLS.map((n) => `<button type="button" class="k${ivColsSaved(tab) === n ? ' on' : ''}" data-iccols="${tab}:${n}" aria-pressed="${ivColsSaved(tab) === n}" title="一排 ${n} 格">${n}</button>`).join('')}</span>` : ''}`; }
   function icFrom(card) { // 同名不同源要分得出來:host/repo 或「本機」
     const s = icObj(icObj(card) && icObj(card.measured) && card.measured.source) || {};
     return s.type === 'git' && icStr(s.repo) ? (icStr(s.host) ? icStr(s.host) + '/' : '') + icStr(s.repo) : IC_SRC[s.type] || '';
@@ -2394,7 +2416,8 @@
       return `<div class="thr"><span class="hd ${dot}"></span>${ico}<span class="hn">${headHtml}</span><span class="hv">${esc(st)}</span>${detBtn}${btn}${subNote}${perfNote}${detHtml}</div>`;
     };
     if (typeof ivGet === 'function' && ivGet('ext') === 'grid') {
-      const cells = list.map((p) => {
+      const pg = ivPage('ext', list, mode || 'all');
+      const cells = pg.items.map((p) => {
         if (p.problem) { const fn = String(p.folder || ''); return `<div class="iccell"><div class="icopen">${icIcon(null, 'plugin', fn, true)}<b class="ict1">${esc(fn)}</b><span class="ics1">${p.problem === 'name_of_builtin' ? '❌ 與內建外掛同名' : '❌ 說明檔讀不懂'}</span></div></div>`; }
         const nm = String(p.name || ''), on = p.on === true, runs = String(p.runs || ''), okRun = runs === 'ok' || runs === 'builtin';
         const card = typeof icObj === 'function' ? icObj(p.card) : null, ref = card ? icRefused(card) : '';
@@ -2405,9 +2428,11 @@
         return `<div class="iccell${S.plgPick === nm ? ' on' : ''}"><button type="button" class="icopen" data-plgcard="${esc(nm)}" aria-expanded="${S.plgPick === nm}">${icIcon(iconFor(card, nm), 'plugin', nm, true)}<b class="ict1">${esc(ttl)}</b><span class="ics1">${esc(sm)}</span></button>${btn ? `<span class="icsw"><span class="hd ${dot}"></span>${btn}</span>` : ''}</div>`;
       }).join('');
       const sel = list.find((p) => !p.problem && String(p.name || '') === S.plgPick);
-      h += `<div class="icgrid">${cells}</div>${sel ? `<div class="icdet">${plgRow(sel)}</div>` : ''}`;
+      h += `<div class="${ivGridCls('ext')}">${cells}</div>${sel && pg.items.includes(sel) ? `<div class="icdet">${plgRow(sel)}</div>` : ''}${pg.nav}`;
     } else {
-      for (const p of list) h += plgRow(p);
+      const pg = ivPage('ext', list, mode || 'all');
+      for (const p of pg.items) h += plgRow(p);
+      h += pg.nav;
     }
     if (T.r.switches_readable === false) h += '<div class="thr bad">開關檔讀不懂:所有外掛都當成關,而且這裡改不了;請修好或刪掉那個檔</div>';
     if (Array.isArray(T.r.stray) && T.r.stray.length) h += `<div class="thr hv">開關檔裡有沒裝的名字:${esc(T.r.stray.join('、'))}</div>`;
@@ -8771,6 +8796,7 @@
     if (e.code === 'seat_input_closed') return '這一席的輸入已關(可能正在停)';
     if (e.code === 'stop_built_in_page_only') return '用戶資料夾有自己的頁時不能停席;把自己的頁移走才能做';
     if (e.code === 'session_not_found') return '找不到這一場(可能已經停了)';
+    if (/^finger_(denied|expired|timeout)$/.test(String(e.code || e.reason || ''))) return (typeof fpSay === 'function' ? fpSay : (t) => t)('指紋沒通過或取消了,什麼都沒改'); // ebab8 11:52(Andy 截圖頂端露出 finger_denied)
     return '沒送出:' + (e.code || e.message || e.status);
   }
   async function sendSeat(seatId, text) {
@@ -9083,6 +9109,8 @@
     { const b = x.closest('[data-skcard]'); if (b) { S.skInfo = S.skInfo === b.dataset.skcard ? '' : b.dataset.skcard; return render(); } }
     { const b = x.closest('[data-plgcard]'); if (b) { const k = b.dataset.plgcard; S.plgPick = S.plgPick === k ? '' : k; if (S.plgPick) (S.plgDet || (S.plgDet = {}))[k] = true; return render(); } }
     { const b = x.closest('[data-thcard]'); if (b) { const k = b.dataset.thcard; S.thPick = S.thPick === k ? '' : k; if (S.thPick) (S.thDet || (S.thDet = {}))[k] = true; return render(); } }
+    { const b = x.closest('[data-iccols]'); if (b) { const m = /^(\w+):([234])$/.exec(b.dataset.iccols); if (m) ivColsSet(m[1], Number(m[2])); return; } }
+    { const b = x.closest('[data-icpg]'); if (b) { const m = /^(\w+):(\d+)$/.exec(b.dataset.icpg); if (m && !b.disabled) ivGo(m[1], Number(m[2])); return; } }
     { const b = x.closest('[data-icview]'); if (b) { const m = /^(\w+):(list|grid)$/.exec(b.dataset.icview); if (m) ivSet(m[1], m[2]); return; } }
     { const b = x.closest('[data-skver]'); if (b) { const n = b.dataset.skver; if (S.skv && S.skv.name === n) { S.skv = null; return render(); } return skvLoad(n); } }
     if (x.closest('[data-skvx]')) { S.skv = null; return render(); }
