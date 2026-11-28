@@ -710,9 +710,9 @@ k '    if (src) return `<img class="lgi lgi-${k}" src="${src}" alt="" draggable=
 # BRL4 沒檔的不寫字(ebab8 11-29 04:42 品牌 Logo)
 k '  const BRAND_TXT = { agy: '\''Ag'\'' };' '  const BRAND_TXT = {};'
 # BRL5 查不到就當 Claude(ebab8 11-29 04:42 品牌 Logo)
-k '    const k = pvKey(s.provider), b = BRAND[k] || '\''bn'\'';' '    const k = pvKey(s.provider) || '\''claude'\'', b = BRAND[k] || '\''bn'\'';'
+
 # BRL6 頭像沒接標誌(ebab8 11-29 04:42 品牌 Logo)
-k 'aria-label="${esc(tip)}">${brandMark(k)}${isLegacy(s) ?' 'aria-label="${esc(tip)}">${isLegacy(s) ?'
+
 # BRL7 新增夥伴分頁沒標誌(ebab8 11-29 04:42 品牌 Logo)
 k '${typeof brandBox === '\''function'\'' ? brandBox(p.key) : '\'''\''}${esc(p.name)}</button>`' '${esc(p.name)}</button>`'
 # BRL8 權限視窗席清單仍寫死(ebab8 11-29 04:42 品牌 Logo)
@@ -721,6 +721,14 @@ k '${typeof brandBox === '\''function'\'' ? brandBox(x.provider, '\''apmav'\'') 
 k '  const BRAND = { claude: '\''bc'\'', codex: '\''bx'\'', agy: '\''bg'\'', grok: '\''bk'\'', copilot: '\''bp'\'' };' '  const BRAND = { claude: '\''bc'\'', codex: '\''bx'\'', agy: '\''bg'\'', grok: '\''bk'\'', copilot: '\''bc'\'' };'
 # BRL10 對照取到原型(3e53b a0939 N1)
 k 'return Object.prototype.hasOwnProperty.call(PV_KEY, x) ? PV_KEY[x] : '\'''\''; }; // 3e53b' 'return PV_KEY[x] || '\'''\''; }; // 3e53b'
+# BRL5 查不到就當 Claude(改到單一入口)
+k '  function seatAvatar(s) { return brandAvatar(s && s.provider); }' '  function seatAvatar(s) { return brandAvatar((s && s.provider) || '\''claude'\''); }'
+# BRL6 頭像沒接標誌
+k 'aria-label="${esc(tip)}">${av.mark}${isLegacy(s) ?' 'aria-label="${esc(tip)}">${isLegacy(s) ?'
+# BRL11 席位頭像繞過單一入口
+k '    const av = seatAvatar(s), b = av.cls;' '    const av = brandAvatar(s.provider), b = av.cls;'
+# BRL12 入口不給官方圖
+k '  const brandAvatar = (p) => { const k = pvKey(p); return { key: k, cls: BRAND[k] || '\''bn'\'', mark: brandMark(k) }; };' '  const brandAvatar = (p) => { const k = pvKey(p); return { key: k, cls: BRAND[k] || '\''bn'\'', mark: brandMark('\'''\'') }; };'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

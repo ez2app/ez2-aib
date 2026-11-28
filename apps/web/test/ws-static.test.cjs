@@ -3325,7 +3325,7 @@ lateChecks.push((async () => {
   { // ebab8 11-29 04:42(Andy 截圖「對應的 AI品牌Logo 都沒有出現」):五家都用自己的標誌、官方檔同登入卡那份;沒檔的寫字、不認得的不當 Claude
     const a = ws.indexOf('  const PV_KEY = {'), b = ws.indexOf('  const modelText = (s) =>', a);
     const lgx = { esc: (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) };
-    vm.createContext(lgx); vm.runInContext((ws.match(/  const RELOG_LOGO = \{[\s\S]*?\n  \};\n/) || [''])[0] + ws.slice(a, b) + '\nthis.X = { pvKey, brandMark, brandBox, BRAND, R: RELOG_LOGO };', lgx);
+    vm.createContext(lgx); vm.runInContext((ws.match(/  const RELOG_LOGO = \{[\s\S]*?\n  \};\n/) || [''])[0] + ws.slice(a, b) + '\nthis.X = { pvKey, brandMark, brandBox, brandAvatar, seatAvatar, BRAND, R: RELOG_LOGO };', lgx);
     const X = lgx.X, src = (h) => (/<img class="lgi lgi-[a-z]+" src="([^"]+)"/.exec(h) || [])[1];
     ok(a > 0 && b > a && X && X.R, 'reason: brand_block_found');
     for (const [p, k] of [['claude', 'claude'], ['codex', 'codex'], ['grok', 'grok'], ['copilot', 'copilot'], ['Copilot', 'copilot'], ['openai', 'codex'], ['github', 'copilot']]) ok(X.pvKey(p) === k && src(X.brandMark(X.pvKey(p))) === X.R[k], 'reason: brand_official_logo ' + p);
@@ -3334,7 +3334,13 @@ lateChecks.push((async () => {
     ok(X.pvKey('mystery') === '' && X.brandMark('') === '<b class="lgt">?</b>' && !X.brandMark('').includes(X.R.claude), 'reason: brand_unknown_not_claude');
     const keys = ['claude', 'codex', 'agy', 'grok', 'copilot'].map((k) => X.BRAND[k]); ok(new Set(keys).size === 5 && keys.every(Boolean), 'reason: brand_five_distinct ' + JSON.stringify(keys));
     ok(X.brandBox('copilot', 'apmav') === '<span class="lg sm bp apmav" aria-hidden="true">' + X.brandMark('copilot') + '</span>' && X.brandBox('nope').startsWith('<span class="lg sm bn"'), 'reason: brand_box');
-    ok(ws.includes("    const k = pvKey(s.provider), b = BRAND[k] || 'bn';") && ws.includes('aria-label="${esc(tip)}">${brandMark(k)}${isLegacy(s) ?'), 'reason: brand_logo_uses_mark');
+    ok(ws.includes("    const av = seatAvatar(s), b = av.cls;") && ws.includes('aria-label="${esc(tip)}">${av.mark}${isLegacy(s) ?'), 'reason: brand_logo_uses_mark');
+    { // 頭像單一入口:各處不自己拼品牌圖;seatAvatar 預設 = 品牌官方圖
+      const av = X.seatAvatar({ provider: 'grok' }), bv = X.brandAvatar('grok');
+      ok(av && av.key === 'grok' && av.cls === 'bk' && av.mark === bv.mark && src(av.mark) === X.R.grok && X.seatAvatar(null).cls === 'bn', 'reason: avatar_entry_default_brand');
+      const lgSpans = (ws.match(/<span class="lg [^"]*"/g) || []).filter((x) => !/^<span class="lg sm (you|allg|imp)"$/.test(x)), marks = (ws.match(/brandMark\(/g) || []).length;
+      ok(lgSpans.length === 3 && marks === 2, 'reason: avatar_single_entry ' + lgSpans.length + '/' + marks);
+    }
     ok(ws.includes("${typeof brandBox === 'function' ? brandBox(p.key) : ''}${esc(p.name)}</button>`") && ws.includes("${typeof brandBox === 'function' ? brandBox(x.provider, 'apmav') :"), 'reason: brand_tabs_and_seat_list');
     ok(!/(?<![A-Z_])ICON[\[.]/.test(ws) && !/\|\| 'bc'/.test(ws), 'reason: brand_old_glyphs_gone');
     const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');

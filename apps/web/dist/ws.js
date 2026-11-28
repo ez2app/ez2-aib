@@ -143,11 +143,15 @@
     return `<b class="lgt">${esc(BRAND_TXT[k] || '?')}</b>`;
   }
   // 不是席位標誌(沒有提示 / 外框)的單純品牌方塊:新增夥伴分頁、權限視窗的席清單
-  const brandBox = (p, cls) => { const k = pvKey(p); return `<span class="lg sm ${BRAND[k] || 'bn'}${cls ? ' ' + cls : ''}" aria-hidden="true">${brandMark(k)}</span>`; };
+  // 頭像單一入口(Andy 11-29 04:46「之後外掛可以更新頭像，所以不要寫死」):畫頭像的地方只拿 seatAvatar(席位)/ brandAvatar(品牌),
+  // 回 { key, cls, mark };預設 = 品牌官方圖。外掛之後換頭像只改 seatAvatar 這一處(讀 aibd 給的席位欄位;欄位名與形狀待 08de5 / ebab8 定,這顆不讀),其他地方不用動
+  const brandAvatar = (p) => { const k = pvKey(p); return { key: k, cls: BRAND[k] || 'bn', mark: brandMark(k) }; };
+  function seatAvatar(s) { return brandAvatar(s && s.provider); }
+  const brandBox = (p, cls) => { const av = brandAvatar(p); return `<span class="lg sm ${av.cls}${cls ? ' ' + cls : ''}" aria-hidden="true">${av.mark}</span>`; };
   const modelText = (s) => [s.provider ? s.provider[0].toUpperCase() + s.provider.slice(1) : '', s.model].filter(Boolean).join(' ');
   // 一個標誌:品牌色 + 外框(綠 = 在跑,金 = 等回應 / 等你決定);滑過看席位與模型;雙擊切到該席
   function logo(s, size, extra, tipOverride) {
-    const k = pvKey(s.provider), b = BRAND[k] || 'bn';
+    const av = seatAvatar(s), b = av.cls;
     const n = nowOf(s.seat_id);
     const ring = n && (n.state === 'reply' || n.state === 'decide') ? 'wq' : running(s.seat_id) ? 'lit' : '';
     // 0eed7 L3 / r4:同名的席滑過也分得出 ⇒ 帶席碼前 5 碼(跟 aibd 同名加的尾碼同一種);名字已帶就不再加
@@ -157,7 +161,7 @@
     const tip = tipOverride || ('@' + nm + (extraParts.length ? ' · ' + extraParts.join(' · ') : '') + (isLegacy(s) ? ' · 舊式席(不是網頁開的)' : ''));
  // 0eed7 L4:能改程式(dgrs)的席加紅角標,仍是同一個標誌
     const dg = s.mode === 'dgrs' ? 'dgm' : '';
-    return `<span class="lg ${size || ''} ${b} ${ring} ${dg} ${extra || ''}" tabindex="0" data-seat="${esc(s.seat_id)}" aria-label="${esc(tip)}">${brandMark(k)}${isLegacy(s) ? '<i class="oldb" aria-hidden="true">舊</i>' : ''}<span class="tip">${esc(tip)}</span></span>`;
+    return `<span class="lg ${size || ''} ${b} ${ring} ${dg} ${extra || ''}" tabindex="0" data-seat="${esc(s.seat_id)}" aria-label="${esc(tip)}">${av.mark}${isLegacy(s) ? '<i class="oldb" aria-hidden="true">舊</i>' : ''}<span class="tip">${esc(tip)}</span></span>`;
   }
 
   // ---------- 讀資料 ----------
@@ -702,7 +706,7 @@
       const right = share ? `<progress class="mini" max="${share[1]}" value="${share[0]}" data-card="${esc(n.id)}" title="驗過 ${share[0]} / ${share[1]}"></progress>`
         : si != null ? `<span class="stn s${si + 1}" data-card="${esc(n.id)}" title="打開這張卡">${si + 1} ${esc(STATIONS[si])}</span>` : n.status ? `<span class="stn" data-card="${esc(n.id)}" title="打開這張卡">${esc(n.status)}</span>` : '<span></span>';
       const who = [n.owner].concat(n.with || []).filter((x) => x && /^[0-9a-f]{5}$/.test(x));
-      const seats = who.map((c) => `<span class="lg sm bc off" title="@${esc(c)}(舊版席)">${brandMark('claude')}</span>`).join('');
+      const seats = who.map((c) => `<span class="lg sm bc off" title="@${esc(c)}(舊版席)">${brandAvatar('claude').mark}</span>`).join('');
       out.push(`<div class="row d${Math.min(depth, 3)} ${S.sel === n.id ? 'sel' : ''}" data-node="${esc(n.id)}">
         <div class="nm"><span class="tw" data-tw="${esc(n.id)}">${kids ? (typeof chvSpan === 'function' ? chvSpan(isOpen) : '') : '·'}</span><span class="lv ${depth === 0 ? 'a' : ''}" data-card="${esc(n.id)}" title="打開這張卡">${esc(lv)}</span><span class="tx" title="${esc(n.id + ' ' + (n.title || ''))}">${esc(n.title || n.id)}</span></div>
         ${right}<div class="seats">${upTag(n.id, 'sm')}${upBtn(n.id, 'sm')}${seats}</div></div>`);
