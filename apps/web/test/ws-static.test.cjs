@@ -1713,11 +1713,16 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   const NET_W_WORK = (c) => c.NET_WORDS.enforced;
   { // 3e53b 05:5x:capabilities.net 每格 enforced / hint / off;頁面照欄位畫,沒給就照舊(🚧)
     const nx = vm.createContext({ esc: (x) => String(x), AP_HOST_NAME: '管理主機', S: { version: { capabilities: { net: { claude: { safe: 'off', work: 'enforced', dgrs: 'hint' } } } } } });
-    vm.runInContext((ws.match(/  const AP_PERMS = [^\n]*\n  const AP_LEVEL = [^\n]*\n/) || [''])[0] + (ws.match(/  const AP_NOTE = [^\n]*\n/) || [''])[0] + (ws.match(/  const NET_WORDS = [^\n]*\n  const NET_CELL = [^\n]*\n/) || [''])[0] + fnSrc('apNet') + fnSrc('apNetWords') + fnSrc('apCmp') + '\nthis.apCmp = apCmp; this.apNet = apNet; this.apNetWords = apNetWords; this.NET_WORDS = NET_WORDS;', nx);
+    vm.runInContext((ws.match(/  const AP_PERMS = [^\n]*\n  const AP_LEVEL = [^\n]*\n/) || [''])[0] + (ws.match(/  const AP_NOTE = [^\n]*\n/) || [''])[0] + (ws.match(/  const NET_WORDS = [^\n]*\n  const NET_CELL = [^\n]*\n/) || [''])[0] + (ws.match(/  const AGY_WEB = [^\n]*\n/) || [''])[0] + fnSrc('apNet') + fnSrc('apNetWords') + fnSrc('apNetWords0') + fnSrc('apCmp') + '\nthis.apCmp = apCmp; this.apNet = apNet; this.apNetWords = apNetWords; this.NET_WORDS = NET_WORDS; this.AGY_WEB = AGY_WEB;', nx);
     const pv = { id: 'claude', key: 'claude' }, c1 = nx.apCmp({ mode: 'dgrs' }, { work: true, dgrs: true, net: pv });
     ok(c1.includes('<span>自己連外網⁶</span><i class="n" title="不能上網">—</i><i class="y" title="能上網;沙盒夥伴連不到這台電腦上的本機服務">✓<small>擋本機</small></i>') && c1.includes('<i class="w s" title="能上網;網路規則只是提示,擋不住;連得到這台電腦上的本機服務與內網">✓<small>⚠️只是提示</small></i>'), 'reason: s1g_net_cells_follow_aibd');
     ok(nx.apNet(pv, 'host') === '' && nx.apNet({ id: 'grok', key: 'grok' }, 'safe') === '' && nx.apCmp({ mode: 'safe' }, { work: true }).includes('<i class="y s">✓<small>🚧⁷</small></i>'), 'reason: s1g_net_missing_keeps_wip');
     ok(nx.apNetWords(pv, 'work') === NET_W_WORK(nx) && (nx.S.version.capabilities.mode_net = { safe: { code: 'none', words: '這一位沒有任何工具,不能上網' } }, nx.apNetWords(pv, 'safe') === '這一位沒有任何工具,不能上網') && nx.apNetWords(pv, 'work') === NET_W_WORK(nx), 'reason: s1g_mode_net_words_first');
+    { const sv = nx.S.version.capabilities.mode_net; nx.S.version.capabilities.mode_net = { safe: { code: 'none', words: '這一位沒有任何工具,不能上網' } }; // 3e53b agy N1:Antigravity 會上網搜尋
+      const ag = { id: 'agy', key: 'agy' }, gs = nx.apNetWords(ag, 'safe'), other = nx.apNetWords({ id: 'grok', key: 'grok' }, 'safe');
+      ok(gs === nx.AGY_WEB && !other.includes('Antigravity') && (nx.S.version.capabilities.mode_net = { safe: { code: 'x', words: '只能讀網頁' } }, nx.apNetWords(ag, 'safe') === '只能讀網頁;' + nx.AGY_WEB), 'reason: agy_web_search_words ' + gs);
+      nx.S.version.capabilities.mode_net = {}; nx.S.version.capabilities.net = { agy: { safe: 'off' } }; ok(nx.apNetWords(ag, 'safe') === nx.AGY_WEB, 'reason: agy_web_replaces_off ' + nx.apNetWords(ag, 'safe'));
+      nx.S.version.capabilities.mode_net = sv; }
     ok(ws.includes("<i>不碰檔案、不跑指令${apNetWords(pv, 'safe') ? ';' + esc(apNetWords(pv, 'safe')) : ''}</i>") && ws.includes("'只動自己的資料夾,不推送' + (apNetWords(pv, 'work') ? ") && ws.includes("'跟你本人一樣,每次開都要驗證' + (apNetWords(pv, 'dgrs') ? "), 'reason: s1g_net_on_mode_cards');
   }
   // ebab8 03:39:連外網照定案四種都能(✓),討論研究 / 沙盒開發那片還沒上 ⇒ ✓ + 🚧⁷ 與註腳,不寫成 —
@@ -2932,6 +2937,29 @@ lateChecks.push((async () => {
   { // 08de5 B3:開席設定 found 多 grok / copilot / agy ⇒ 顯示品牌名、不印原碼
     const cs = vm.createContext({}); vm.runInContext((ws.match(/  const SP_NAME = [^\n]*\n/) || [''])[0] + 'this.N = SP_NAME;', cs);
     ok(cs.N.grok === 'Grok' && cs.N.copilot === 'Copilot' && cs.N.agy === 'Antigravity' && cs.N.claude === 'Claude', 'reason: sp_name_new_brands');
+  }
+  { // 08de5 214bba07a 補登:can_add + would_add 由 aibd 給;沒有 act / can_add false / 沒有 would_add ⇒ 不出鈕;窗字逐條 +「現有的不動」;拒絕碼翻白話
+    const a = ws.indexOf('  const SP_KINDS = '), b = ws.indexOf('  function spCard(SP) {');
+    const box = { S: {}, acts: true, hasAct: (n) => (n === 'session_policy_add' ? box.acts : false), esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), lcHas: () => false, lcNeeds: () => false };
+    const cs = vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.W = spWould; this.H = spAddHtml; this.E = SP_ADD_ERR;', cs);
+    const D = (o) => Object.assign({ policy: 'loaded', programs: ['claude', 'codex'], can_add: true, would_add: [{ name: 'grok', path: '/opt/homebrew/bin/grok', signer: '5Y6N3AJ54S' }, { name: 'agy', path: '/opt/homebrew/bin/agy<x>', signer: null }, { name: 3, path: '/z' }] }, o);
+    box.S.sp = { d: D({}) }; const h1 = cs.H();
+    ok(cs.W(box.S.sp.d).length === 2 && h1.includes('data-spadd="1"') && h1.includes('➕ Grok') && h1.includes('➕ Antigravity') && h1.includes('/opt/homebrew/bin/agy&lt;x>') && !h1.includes('agy<x>') && (h1.match(/只認安裝位置/g) || []).length === 1 && h1.includes('只加上面這幾個,現有的不動'), 'reason: sp_add_lists_would_add ' + h1.slice(0, 300));
+    box.S.sp = { d: D({ can_add: false }) }; ok(!cs.H().includes('data-spadd'), 'reason: sp_add_hidden_when_cannot');
+    box.S.sp = { d: D({ would_add: [] }) }; ok(!cs.H().includes('data-spadd'), 'reason: sp_add_hidden_nothing_new');
+    box.S.sp = { d: D({ policy: 'missing' }) }; ok(!cs.H().includes('data-spadd'), 'reason: sp_add_not_for_missing');
+    box.acts = false; box.S.sp = { d: D({}) }; ok(!cs.H().includes('data-spadd'), 'reason: sp_add_needs_act'); box.acts = true;
+    box.S.sp = { d: D({ can_add: false }), amsg: { bad: false, text: '已補登:Grok;原本的照舊' } }; ok(cs.H().includes('已補登:Grok;原本的照舊'), 'reason: sp_add_result_after_hide');
+    ok(['policy_missing', 'policy_invalid', 'policy_nothing_new', 'policy_merge_failed', 'policy_changed', 'policy_write_failed', 'policy_not_here'].every((k) => typeof cs.E[k] === 'string' && cs.E[k] && !/aibd/i.test(cs.E[k])), 'reason: sp_add_err_codes');
+    const sa = ws.slice(ws.indexOf('  async function spAdd() {'), ws.indexOf('\n  }\n', ws.indexOf('  async function spAdd() {')) + 4);
+    const sent = [], bx2 = { S: { sp: { d: D({}) } }, SP_ADD: 'session_policy_add', SP_ADD_ERR: cs.E, spName: (n) => ({ grok: 'Grok', agy: 'Antigravity' })[n] || n, render: () => 0, soft: (p) => p, get: async () => ({}), spLoad: async () => 0, errText: () => 'ERR', fingerAct: async (t, b) => { sent.push([t, b]); if (bx2.fail) { const e = new Error('x'); e.reason = bx2.fail; throw e; } return { done: true, policy: 'loaded', programs: ['claude', 'grok'], added: ['grok', 'agy'] }; } };
+    vm.createContext(bx2); vm.runInContext(sa + '\nthis.A = spAdd;', bx2);
+    lateChecks.push((async () => {
+      await bx2.A(); ok(sent.length === 1 && sent[0][0] === 'session_policy_add' && JSON.stringify(sent[0][1]) === '{}' && bx2.S.sp.amsg.text === '已補登:Grok、Antigravity;原本的照舊' && !bx2.S.sp.busy, 'reason: sp_add_flow ' + JSON.stringify(bx2.S.sp.amsg));
+      bx2.fail = 'policy_changed'; await bx2.A(); ok(bx2.S.sp.amsg.bad && bx2.S.sp.amsg.text === cs.E.policy_changed, 'reason: sp_add_err_text');
+      bx2.fail = 'cancel'; await bx2.A(); ok(bx2.S.sp.amsg.text === 'ERR', 'reason: sp_add_other_err');
+    })());
+    ok(ws.includes("if (S.add && x.closest('[data-spadd]')) { spAdd(); return; }") && ws.includes("<div class=\"apsrc\">${esc(apSrc())}</div>${guideTourLine()}${spAddHtml()}") && ws.includes("aria-label=\"關閉\">✕</button></div>\n      ${spAddHtml()}${S.sp && S.sp.d && spNeed(S.sp.d)") && ws.includes("session_policy_add: () => ['補登到開席設定', [['加上',") && ws.includes("['', '現有的不動;名單與路徑以系統窗為準']") && ws.includes("這台沒設定: spWould(S.sp && S.sp.d).length && S.sp.d.can_add === true ? '按上面的「補登到開席設定」'"), 'reason: sp_add_wiring');
   }
   { // 6770f 5caeae62d6:Copilot 跑原生檔(kind native、signer Team ID),node 退路拿掉;npm 列顯示 aibd 的 why
     const a = ws.indexOf('  const SP_KINDS = '), b = ws.indexOf('  function spCard(SP) {');

@@ -6969,6 +6969,8 @@
     merge_undo: (b) => ['整筆還原合併', [['批次', String(b.batch_id || ''), true]]],
     // W-10(c2f0b IFACE r2 第 3 點):窗字「允許 AIB 在這台開:Claude(完整路徑)」,兩家用、分隔;頁面抄剛讀到的 native,以系統窗為準
     session_policy_init: () => ['允許 AIB 在這台開', [['程式', typeof spFound === 'function' && typeof S !== 'undefined' ? spFound(S.sp && S.sp.d).filter((f) => spUsable(f)).map((f) => spName(f.name) + '(' + f.path + ')').join('、') : '', true], ['', '名單與路徑以系統窗為準(AIB 跳窗當下會再找一次)']]],
+    // 08de5 214bba07a + 3e53b PRE-READ-session-policy-add B:窗上逐條列加上什麼 +「現有的不動」;名單抄 GET 的 would_add
+    session_policy_add: () => ['補登到開席設定', [['加上', typeof spWould === 'function' && typeof S !== 'undefined' ? spWould(S.sp && S.sp.d).map((w) => spName(w.name) + '(' + w.path + ')').join('、') : '', true], ['', '現有的不動;名單與路徑以系統窗為準']]],
     // 3e53b IFACE-netcard:網路例外卡要驗證的選項(15 分鐘 / 1 小時 / 到這一位關掉 / 一直允許)
     // c2f0b S2-2:窗上(aibd 寫)是人格名 · +N −M 行 · 對照碼 diff12;卡上照同一份提案印
     persona_propose_approve: (b) => { const p = ppCard(b.request_id) || {}; return ['把提案寫回人格卡「' + String(p.persona_name || p.persona_uid || '') + '」', [['夥伴', p.seat_id ? fpAt(p.seat_id) : ''], ['改動', '+' + (Number(p.added) || 0) + ' −' + (Number(p.removed) || 0) + ' 行', true], ['對照碼', String(p.diff12 || String(b.diff_sha || '').slice(0, 12)), true]]]; },
@@ -7859,7 +7861,14 @@
     const v = n && typeof n === 'object' ? String(n[m] || '') : ''; return NET_WORDS[v] ? v : '';
   }
   // 08de5 A14(頭 d3dfd6b22b):capabilities.mode_net = {safe|work|dgrs: {code, words}} 是夥伴開席時被告知的同一句;有就照它寫,沒有才用上面 capabilities.net 的三句
+  // 3e53b agy r3 N1(08de5 轉):Antigravity 的搜尋工具開著(只送到 Google 搜尋、不碰本機檔)⇒ 選它時照實寫會上網搜尋;原本寫「不能上網」的換掉
+  const AGY_WEB = 'Antigravity 會上網搜尋(搜尋字會送到 Google)';
   function apNetWords(pv, m) {
+    const base = apNetWords0(pv, m);
+    if (!(pv && (pv.key === 'agy' || pv.id === 'agy'))) return base;
+    return !base || base === NET_WORDS.off || base.includes('不能上網') ? AGY_WEB : base + ';' + AGY_WEB; // 「不能上網」對 Antigravity 不對,整句換掉
+  }
+  function apNetWords0(pv, m) {
     const c = S.version && S.version.capabilities, w = c && c.mode_net && c.mode_net[m] && c.mode_net[m].words;
     if (typeof w === 'string' && w.trim()) return w.trim().slice(0, 200);
     const v = apNet(pv, m); return v ? NET_WORDS[v] : '';
@@ -8014,6 +8023,28 @@
   function spUsable(f) {
     return !!f && f.kind === 'native';
   }
+  // 08de5 214bba07a:補登 = 已有開席設定、只加新找到的;出不出鈕由 aibd 算(can_add + would_add),頁面不自己比對
+  const SP_ADD = 'session_policy_add';
+  const SP_ADD_ERR = {
+    policy_missing: '這台還沒有開席設定,請先按「核准並啟用」建一份。',
+    policy_invalid: '這台的開席設定檔讀不懂,AIB 不會改它;請刪掉這個檔後按「重新找」。',
+    policy_nothing_new: '這台沒有新的 AI 程式要補登,現有的設定照舊。',
+    policy_merge_failed: 'AIB 合併開席設定時核對沒過,沒有動任何東西。',
+    policy_changed: '開席設定檔剛被改過,沒有動任何東西;請按「重新找」後再補登一次。',
+    policy_write_failed: 'AIB 寫不進開席設定檔,舊的設定照舊。可以再按一次。',
+    policy_not_here: '這台不能從網頁補登開席設定。',
+  };
+  function spWould(d) {
+    return (d && Array.isArray(d.would_add) ? d.would_add : []).filter((w) => w && typeof w.name === 'string' && w.name && typeof w.path === 'string').slice(0, 10).map((w) => ({ name: w.name, path: w.path, signer: typeof w.signer === 'string' && w.signer ? w.signer : null }));
+  }
+  function spAddHtml() {
+    const SP = S.sp, d = SP && SP.d; if (!d) return '';
+    const msg = SP.amsg ? `<div class="${SP.amsg.bad ? 'aerr' : 'aok'}" role="${SP.amsg.bad ? 'alert' : 'status'}">${esc(SP.amsg.text)}</div>` : '';
+    const W = spWould(d);
+    if (!(d.policy === 'loaded' && d.can_add === true && W.length && hasAct(SP_ADD) === true)) return msg;
+    const li = W.map((w) => `<li>➕ ${esc(spName(w.name))}<span class="sppath" title="${esc(w.path)}">(${esc(spPath(w.path))})</span>${w.signer ? '' : '<small>只認安裝位置</small>'}</li>`).join('');
+    return `<div class="spadd" role="region" aria-label="補登 AI 程式"><b>這台還有 AI 程式沒列進開席設定</b><ul class="anop">${li}</ul><div class="apn">只加上面這幾個,現有的不動。按了會跳 AIB 自己的確認窗,要你本人確認。</div>${msg}<div class="afoot"><button type="button" class="go" data-spadd="1" ${SP.busy ? 'disabled' : ''}>${SP.busy ? '補登中…' : '補登到開席設定'}</button></div></div>`;
+  }
   function spNpm(k) { return spFound(S.sp && S.sp.d).some((f) => f.name === k && f.kind === 'npm') ? SP_NPM_WHY(spName(k)) : ''; }
   function spNeed(d) { return !!d && (d.policy === 'missing' || d.policy === 'invalid' || !(Array.isArray(d.programs) && d.programs.length)); }
   function spRow(f) {
@@ -8091,6 +8122,17 @@
       SP.msg = { bad: false, text: '已設定:' + (P.length ? P.map(spName).join('、') : '(AIB 沒回名單)') };
       S.version = await soft(get('/api/v1/version')).catch(() => S.version);
     } catch (e) { SP.msg = { bad: true, text: errText(e) }; }
+    SP.busy = false; await spLoad();
+  }
+  async function spAdd() {
+    const SP = S.sp; if (!SP || !SP.d || SP.busy) return;
+    SP.busy = true; SP.amsg = null; render();
+    try {
+      const r = await fingerAct(SP_ADD, {});
+      const A = r && Array.isArray(r.added) ? r.added.filter((x) => typeof x === 'string' && x) : [];
+      SP.amsg = { bad: false, text: '已補登:' + (A.length ? A.map(spName).join('、') : '(AIB 沒回名單)') + ';原本的照舊' };
+      S.version = await soft(get('/api/v1/version')).catch(() => S.version);
+    } catch (e) { const rc = e && (e.reason || e.code || (e.body && e.body.reason)); SP.amsg = { bad: true, text: Object.prototype.hasOwnProperty.call(SP_ADD_ERR, rc) ? SP_ADD_ERR[rc] : errText(e) }; }
     SP.busy = false; await spLoad();
   }
   // 「能改程式」開關(c2f0b ef615567db;3e53b PRE-READ-dgrs-switch D1–D8;ebab8 21:51 客戶 Windows 回報:紅字後沒地方開)
@@ -8240,7 +8282,7 @@
     const step = A.busy ? (A.step === 2 ? '掛角色中…' : '開席中…') : '開';
     // Andy 11-19 11:3x:品牌不能開時整個視窗還能一路選到底、「開」是灰的卻沒說為什麼 ⇒ 最上面講原因和怎麼辦,其餘先不顯示
     // Andy 11-26 02:0x「用那台既有的登入,過期或沒有一樣彈出綁定視窗」:沒登入 / 過期不叫人去終端機,就地接同一張重新登入卡(TABLE-win-login-on-open-fc7f9-1126 §F)
-    const FIX = { 這台沒裝: '在這台裝好它的命令列程式,再重開這個視窗', 這台沒設定: '這台的開席設定還沒列它,要先在設定裡加上它', 這版還不能開: '這版 AIB 還不會開它,等新版' };
+    const FIX = { 這台沒裝: '在這台裝好它的命令列程式,再重開這個視窗', 這台沒設定: spWould(S.sp && S.sp.d).length && S.sp.d.can_add === true ? '按上面的「補登到開席設定」' : '這台的開席設定還沒列它,要先在設定裡加上它', 這版還不能開: '這版 AIB 還不會開它,等新版' };
     if (!pv) {
       const why = PV.map((p) => `<li><b>${esc(p.name)}</b>:${esc(p.why || '這台還不能開')}${p.nl && RELOG_NAME[p.key] ? '。' + addLoginCard(p.key) : lcNeeds(p.key) ? '。' + `<span class="anlc">${lcCard(p.key)}</span>` : FIX[p.why] ? '。怎麼辦:' + esc(FIX[p.why]) : ''}</li>`).join('');
       // 母體頁(管預覽的那一頁)用的是母體自己的登入,本來就開不了席 ⇒ 不叫人去登入,導去預覽開席
@@ -8251,7 +8293,7 @@
       <div class="afoot"><button type="button" class="k" data-addx="1">關閉</button><button type="button" class="go" data-addpv="1">去預覽開席</button></div></div></div>`;
       return `<div class="dlgbg"><div class="adlg" role="dialog" aria-label="新增 AI 夥伴">
       <div class="ah"><h3>新增 AI 夥伴</h3><button type="button" class="dx" data-addx="1" aria-label="關閉">✕</button></div>
-      ${S.sp && S.sp.d && spNeed(S.sp.d) ? spCard(S.sp) : `<div class="aerr" role="alert">這台現在開不了任何 AI,所以不能加席。</div><ul class="anop">${why || '<li>AIB 沒列出任何品牌</li>'}</ul>
+      ${spAddHtml()}${S.sp && S.sp.d && spNeed(S.sp.d) ? spCard(S.sp) : `<div class="aerr" role="alert">這台現在開不了任何 AI,所以不能加席。</div><ul class="anop">${why || '<li>AIB 沒列出任何品牌</li>'}</ul>
       <div class="afoot"><button type="button" class="k" data-addx="1">關閉</button></div>`}</div></div>`;
     }
     const repoBlk = `${(A.mode === 'dgrs' && canD) || (A.mode === 'work' && repoModes().includes('work') && A.provider !== 'codex') ? repoSec(A) : ''}${A.mode === 'work' && A.provider === 'codex' ? `<div class="asec"><span>資料夾</span><div class="apn">Codex 做事席只用自己的新資料夾(還不能跟別席同一份、也不能開在別席的倉裡)</div></div>` : ''}${A.mode === 'work' && A.provider !== 'codex' && !curRepo(A) ? `<div class="asec"><span>跟別席共用一個資料夾(同一份檔案,最多兩席在寫)</span><div class="apl"><button type="button" class="apr ${!A.withSeat ? 'on' : ''}" data-addws=""><b>自己的資料夾</b><i>新的一份</i></button>${WS.map((x) => { const o = ownerOf(x); return o ? `<div class="apr off" title="這一席是借 @${esc(seatShort(o))} 的資料夾開的;要同一份請選 @${esc(seatShort(o))}"><b>@${esc(seatShort(x))}</b><i>借 @${esc(seatShort(o))} 的,選 @${esc(seatShort(o))}</i></div>` : `<button type="button" class="apr ${A.withSeat === x.seat_id ? 'on' : ''}" data-addws="${esc(x.seat_id)}"><b>@${esc(seatShort(x))}</b><i>共用它的資料夾</i></button>`; }).join('')}</div><div class="apn">${WS.length ? '選一席 = 兩席讀寫同一份程式(例:作者開好後,審查席選作者)' : '現在沒有開著的做事席;先開的這一席用自己的資料夾,第二席再選它'}</div>${A.withSeat ? `<div class="apl aown2"><button type="button" class="apr ${!ownTree(A, WS) ? 'on' : ''}" data-addown="0"><b>同一份檔案(最多兩席寫)</b><i>兩席讀寫同一份,適合作者 + 審查</i></button>${TREE_HOLD ? `<div class="apr off" title="這個做法在修一個安全問題,修好再開"><b>同一個倉、自己的一份(各寫各的,做完再合)</b><i>這個做法在修一個安全問題,修好再開</i></div>` : ''}<button type="button" class="apr ${ownTree(A, WS) ? 'on' : ''}" data-addown="1" ${TREE_HOLD ? 'hidden' : ''}><b>同一個倉、自己的一份(各寫各的,做完再合)</b><i>自己的分支,同時寫不互踩;已有兩席在寫時用這個</i></button></div>` : ''}</div>` : ''}`;
@@ -8272,7 +8314,7 @@
     </div>` : '<div class="apn apwait">先選要做什麼(或「接手舊席」),設定會自動帶出來</div>';
     return `<div class="dlgbg"><div class="adlg ap ${A.still ? 'still' : ''}" role="dialog" aria-label="新增 AI 夥伴">
       <div class="ah"><h3>新增 AI 夥伴<small>選要做的事,人格、權限、搭檔自動配好</small></h3><button type="button" class="dx" data-addx="1" aria-label="關閉">✕</button></div>
-      <div class="apsrc">${esc(apSrc())}</div>${guideTourLine()}
+      <div class="apsrc">${esc(apSrc())}</div>${guideTourLine()}${spAddHtml()}
       ${apTop(A)}${set}
       ${apMine(A)}
       ${A.msg ? `<div class="aerr" role="alert">${esc(A.msg)}</div>` : ''}${typeof dgHtml === 'function' ? dgHtml(A) : ''}${rfHtml(A)}${A.refuse && A.refuse.err ? `<div class="aerr" role="alert">${esc(A.refuse.err)}</div>` : ''}
@@ -9612,6 +9654,7 @@
     if (S.add && x.closest('[data-addrfx]')) { rfFix(); return; }
     if (S.add && x.closest('[data-ocre]')) { ocLoad(); return; }
     if (S.add && x.closest('[data-spok]')) { spInit(); return; }
+    if (S.add && x.closest('[data-spadd]')) { spAdd(); return; }
     { const sf = S.add && x.closest('[data-spfix]'); if (sf) { spFix(sf.dataset.spfix); return; } }
     { const so = x.closest('[data-setopen]'); if (so) { S.setOpen = so.dataset.setopen === '1' ? !S.setOpen : false; if (S.setOpen) { S.om = null; omLoad(); } render(); return; } }
     if (x.closest('[data-omask]') && S.om) { S.om.ask = true; S.om.msg = null; render(); return; }
