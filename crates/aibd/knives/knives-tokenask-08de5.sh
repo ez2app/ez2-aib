@@ -33,3 +33,7 @@ ta '        KeyBy::Account => "-a",' \
 ta 'pub const AGY_KEYCHAIN_KEY: &str = "jetski-standalone-oauth-token";' \
    'pub const AGY_KEYCHAIN_KEY: &str = "antigravity-oauth-token";' \
    a_brand_without_a_login_under_the_seat_home_is_not_logged_in
+# AG5 (3e53b REVIEW-agyacct N1) agy on macOS told as looked for in its file only
+ta '    brand == "agy" && !macos' \
+   '    brand == "agy" && (!macos || brand.len() == 3) // knife' \
+   agy_off_macos_is_told_as_looked_for_in_its_file_only

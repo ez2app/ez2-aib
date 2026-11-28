@@ -346,7 +346,19 @@ pub fn note_login_home(v: &mut Value, note: &Value) {
         for k in ["login_home", "seat_home_ignored"] {
             r[k] = note[k].clone();
         }
+        if login_seen_file_only(r["id"].as_str().unwrap_or(""), cfg!(target_os = "macos")) {
+            r["login_check"] = json!("file_only");
+        }
     }
+}
+
+/// A brand whose login this system looks for in its file only, not where the provider keeps
+/// it here (3e53b REVIEW-agyacct N1: agy keeps its first account's login in the system's
+/// credential store, read on macOS only — Windows' Credential Manager not measured): its
+/// `not_logged_in` row says `login_check: "file_only"`, so the page says a login that works in
+/// the terminal is one AIB does not see yet, and does not ask for another login.
+pub fn login_seen_file_only(brand: &str, macos: bool) -> bool {
+    brand == "agy" && !macos
 }
 
 /// `capabilities.net`: `{provider: {mode: state}}` for every brand and mode a seat may be opened
@@ -1777,6 +1789,19 @@ mod tests {
             row(&version_body_with(false, &pol, &|b| b != "agy")),
             Some(json!({"id": "agy", "open": false, "modes": ["safe"], "reason": "not_logged_in"}))
         );
+    }
+
+    #[test]
+    fn agy_off_macos_is_told_as_looked_for_in_its_file_only() {
+        assert!(
+            login_seen_file_only("agy", false),
+            "reason: agy_windows_not_told"
+        );
+        assert!(
+            !login_seen_file_only("agy", true),
+            "reason: agy_macos_told_file_only"
+        );
+        assert!(!login_seen_file_only("grok", false));
     }
 
     #[test]
