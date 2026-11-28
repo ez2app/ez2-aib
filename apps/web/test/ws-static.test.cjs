@@ -4340,6 +4340,22 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok(ws.includes("const lHeadCtrl = `<div class=\"box lcolhd\"><b>${esc(uiW('col_l'))}</b>") && !ws.includes('<b>左欄</b>') && ws.includes("return `<div class=\"bh\"><b>${esc(uiW('func'))}</b>${lBlkCtrl('host')}</div>"), 'reason: col_l_header_not_wired');
 }
 
+// ebab8 11-29 06:06(n=61 Antigravity 429):result 行帶 why = provider_quota ⇒ 白話 + 官方頁鈕、這一回合的 stderr 收進細節;沒有 why / 表外字詞照舊
+{
+  const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItems(seatId) {', a)) + 4;
+  const L = (line, stream) => ({ type: 'session.output', occurred_at: '2026-11-29T06:05:0' + (L.n = (L.n || 0) + 1) + 'Z', payload: { line, stream: stream || 'stdout' } });
+  const mk = (why) => { L.n = 0; const box = { S: { out: { s1: { items: [L('{"type":"system","subtype":"init"}'), L('error: Individual quota reached <b>', 'stderr'), L('AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED"}', 'stderr'), L(JSON.stringify(Object.assign({ type: 'result', is_error: true }, why ? { why } : {})))] } } },
+      lastSession: () => ({ id: 's1' }), esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), hhmm: () => '06:05', wkHtml: () => '', resText: () => '', seatById: () => ({ provider: 'agy' }), pvKey: (k) => k,
+      ADD_BRANDS: [['agy', 'Antigravity', 'bg']], resetRow: (k, n) => `<rr ${k} ${n}>` };
+    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = outItems;', box); return box.f('seat_1').map((r) => r.h).join('\n'); };
+  const q = mk('provider_quota'), plain = mk(''), odd = mk('constructor');
+  { L.n = 0; const box = { S: { out: { s1: { items: [L('old noise', 'stderr'), L('{"type":"result","is_error":true}'), L('quota line', 'stderr'), L('{"type":"result","is_error":true,"why":"provider_quota"}')] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v), hhmm: () => 'x', wkHtml: () => '', resText: () => '', seatById: () => ({ provider: 'agy' }), pvKey: (k) => k, ADD_BRANDS: [['agy', 'Antigravity', 'bg']], resetRow: () => '' };
+    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = outItems;', box); const h2 = box.f('seat_1').map((r) => r.h).join('\n');
+    ok(h2.includes('程式印的原始訊息(1 行)</summary><div class="wk err"><span>quota line</span>') && h2.indexOf('old noise') < h2.indexOf('<details'), 'reason: turn_quota_only_this_turn ' + h2); }
+  ok(q.includes('<div class="ev bad">✗ Antigravity 帳號額度用完了(供應商回報);等重算或到官方頁處理 · 06:05</div><rr agy Antigravity>') && q.includes('<details class="wkraw"><summary class="wkraws">程式印的原始訊息(2 行)</summary><div class="wk err"><span>error: Individual quota reached &lt;b></span>') && !q.includes('這一回合出錯') && (q.match(/class="wk err"/g) || []).length === 2 && q.indexOf('<details') < q.indexOf('✗ Antigravity'), 'reason: turn_quota_plain_words ' + q.slice(0, 500));
+  ok([plain, odd].every((h) => h.includes('✗ 這一回合出錯 · 06:05') && !h.includes('<details') && !h.includes('<rr') && (h.match(/class="wk err"/g) || []).length === 2), 'reason: turn_error_without_why_unchanged');
+}
+
 // 08de5 0d2bf29e8a(ebab8 05:54 派工、Andy 05:52「模型數字還是沒出現」):/version models[] 的 seen_id ⇒ 下拉「opus · claude-opus-5-5」;沒開過就沒有(不猜);source seen 的列寫 id
 {
   const l = ws.split('\n').find((x) => x.includes('      const ms = p && Array.isArray(p.models)')), mr = ws.split('\n').find((x) => /^  const MODEL_RE = /.test(x));

@@ -876,6 +876,16 @@ k 'typeof m.seen_id === '\''string'\'' && m.seen_id !== m.id && /^' 'typeof m.se
 k 'label: (m.source === '\''seen'\'' ? m.id : String(' 'label: (false ? m.id : String('
 # MV5 seen 列沒標用過(ebab8 06:00)
 k 'used: m.used === true || m.source === '\''seen'\'' }))' 'used: m.used === true }))'
+# TQ1 額度用完仍寫回合出錯(ebab8 11-29 06:06 供應商額度)
+k 'const tw = j.is_error ? turnWhy(j.why, bn) : '\'''\'';' 'const tw = '\'''\'';'
+# TQ2 表外字詞當表內(ebab8 11-29 06:06 供應商額度)
+k 'typeof w === '\''string'\'' && Object.prototype.hasOwnProperty.call(TURN_WHY, w) ? TURN_WHY[w](nm) : '\'''\'';' 'typeof w === '\''string'\'' && TURN_WHY[w] ? String(TURN_WHY[w](nm)) : '\'''\'';'
+# TQ3 原始行沒收進細節(ebab8 11-29 06:06 供應商額度)
+k 'if (tw && errAt.length) {' 'if (false) {'
+# TQ4 沒附官方頁鈕(ebab8 11-29 06:06 供應商額度)
+k '${tw && typeof resetRow === '\''function'\'' ? resetRow(bk, bn) : '\'''\''}' '${'\'''\''}'
+# TQ5 上一回合的 stderr 混進來(ebab8 11-29 06:06)
+k '        errAt = [];' '        ;'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

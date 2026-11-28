@@ -2201,3 +2201,4 @@ label.rvr{cursor:pointer}
 .adlg .aptabs button.off::before{content:"⊘";font-size:.9em;line-height:1;flex:none}
 .aptabs .lg.sm,.seg .lg{width:20px;height:20px;margin:0;padding:0;vertical-align:middle;border:1px solid rgba(255,255,255,.18);flex:none}
 .aptabs .lg.bk,.seg .lg.bk{border-color:rgba(0,0,0,.25)}
+.wkraw{margin:4px 0;font-size:12px;color:var(--dim)}.wkraws{cursor:pointer;min-height:28px;display:flex;align-items:center}
