@@ -46,6 +46,7 @@ pub trait KeyOps {
 pub enum Refused {
     NotAbsolute,
     Link(PathBuf),
+    DefaultUnknown,
     IsDefault,
     NotNamedTwice,
     NoMarker,
@@ -62,6 +63,7 @@ impl Refused {
         match self {
             Refused::NotAbsolute => "test_dir_not_absolute",
             Refused::Link(_) => "test_dir_link",
+            Refused::DefaultUnknown => "test_dir_default_unknown",
             Refused::IsDefault => "test_dir_is_default",
             Refused::NotNamedTwice => "test_dir_not_named_twice",
             Refused::NoMarker => "test_dir_no_marker",
@@ -78,6 +80,9 @@ impl Refused {
         let why = match self {
             Refused::NotAbsolute => "the test folder must be an absolute path".to_string(),
             Refused::Link(p) => format!("{} is a link or junction", p.display()),
+            Refused::DefaultUnknown => {
+                "aibd's default data folder is not known here, so nothing is compared".to_string()
+            }
             Refused::IsDefault => {
                 "this is aibd's default data folder, or in it, or holds it".to_string()
             }
@@ -118,6 +123,22 @@ pub fn key_name_ok(blob: &[u8]) -> bool {
         .is_some_and(|h| h.len() == 32 && h.iter().all(|b| b.is_ascii_hexdigit()))
 }
 
+/// The default data folder to keep away from (3e53b REVIEW L1): on macOS `directories` builds
+/// it from `$HOME`, and the clean-install check runs with `HOME=<run>/home`, so the folder is
+/// built here from the account's own home (`getpwuid_r`) instead; elsewhere the platform's
+/// answer stands (Windows Known Folders do not read the environment).
+pub fn default_to_keep(
+    macos: bool,
+    account_home: Option<&Path>,
+    platform_default: Option<PathBuf>,
+) -> Option<PathBuf> {
+    if macos {
+        account_home.map(|h| h.join("Library/Application Support/app.Ez2.AIB"))
+    } else {
+        platform_default
+    }
+}
+
 /// `aibd ctl pair-key remove --test-dir D`: the test key of `d`, or why not.
 ///
 /// `data_env` is `AIBD_DATA_DIR`, `default` the platform's default data folder; `windows` says
@@ -137,11 +158,14 @@ pub fn remove_test_key(
         return Err(Refused::Link(l.to_path_buf()));
     }
     let here = ops.canonical(d).ok_or(Refused::NoKey("pair_key_missing"))?;
-    // 2. never the default folder, in it, or above it
-    if let Some(def) = default.map(|p| ops.canonical(p).unwrap_or_else(|| p.to_path_buf())) {
-        if within(&here, &def) || within(&def, &here) {
-            return Err(Refused::IsDefault);
-        }
+    // 2. never the default folder, in it, or above it; no default known ⇒ nothing to compare
+    // against, so nothing is removed (3e53b REVIEW L2)
+    let default = default.ok_or(Refused::DefaultUnknown)?;
+    let def = ops
+        .canonical(default)
+        .unwrap_or_else(|| default.to_path_buf());
+    if within(&here, &def) || within(&def, &here) {
+        return Err(Refused::IsDefault);
     }
     // 3. named twice
     let env = data_env.and_then(|e| ops.canonical(e));
@@ -165,10 +189,8 @@ pub fn remove_test_key(
         return Err(Refused::BadKeyName);
     }
     // 7. §G L1: a test key.blob written with the real key's name would delete the real key
-    if let Some(def) = default {
-        if ops.key_blob(def).is_ok_and(|real| real == blob) {
-            return Err(Refused::SameAsReal);
-        }
+    if ops.key_blob(default).is_ok_and(|real| real == blob) {
+        return Err(Refused::SameAsReal);
     }
     if windows {
         ops.delete_key(&blob).map_err(Refused::DeleteFailed)?;
@@ -414,6 +436,41 @@ mod tests {
         assert_eq!(
             go(&f, &real_dir(), Some(&real_dir()), false),
             Err(Refused::IsDefault)
+        );
+    }
+
+    #[test]
+    fn no_known_default_folder_no_removal() {
+        let f = ready();
+        assert_eq!(
+            remove_test_key(
+                Path::new(&test_dir()),
+                Some(Path::new(&test_dir())),
+                None,
+                true,
+                &f,
+            ),
+            Err(Refused::DefaultUnknown)
+        );
+        assert!(f.removed.borrow().is_empty() && f.deleted.borrow().is_empty());
+    }
+
+    #[test]
+    fn the_folder_kept_away_from_is_the_accounts_own_not_homes() {
+        // the check runs with HOME=<run>/home: the platform answer would point there
+        let from_home = Some(PathBuf::from(
+            "/w/clean-1/home/Library/Application Support/app.Ez2.AIB",
+        ));
+        assert_eq!(
+            default_to_keep(true, Some(Path::new("/Users/me")), from_home.clone()),
+            Some(PathBuf::from(
+                "/Users/me/Library/Application Support/app.Ez2.AIB"
+            ))
+        );
+        assert_eq!(default_to_keep(true, None, from_home.clone()), None);
+        assert_eq!(
+            default_to_keep(false, Some(Path::new("/Users/me")), from_home.clone()),
+            from_home
         );
     }
 

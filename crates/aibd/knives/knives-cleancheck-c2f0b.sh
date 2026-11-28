@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# GC1–GC8 乾淨安裝驗收的兩支 aibd 指令(DESIGN-clean-check-aibd-cmds-c2f0b-1128 r0 §B §G;3e53b
+# GC1–GC10 乾淨安裝驗收的兩支 aibd 指令(DESIGN-clean-check-aibd-cmds-c2f0b-1128 r0 §B §G;3e53b
 # PRE-READ-clean-check-aibd-cmds-3e53b-1128):刪測試配對金鑰只認測試夾(不是預設夾、明講兩次、有標記、
 # 沒在跑、不冒用正式那把的名稱、刪完再找一次),setup --status 不把別人的 Run 值當成我們的。
 # Every knife keeps the code warning-free (RUSTFLAGS -D warnings): it still uses each name, with a wrong value.
@@ -26,4 +26,8 @@ cc '        if ops.key_still_there(&blob) {' '        if ops.key_still_there(&bl
 cc '            Some(v) if v == ours => Held::Ours,' '            Some(v) if !v.is_empty() || v == ours => Held::Ours,' a_run_value_not_ours_is_said_so
 # GC8 a Windows key name aibd never makes is deleted
 cc '    if windows && !key_name_ok(&blob) {' '    if windows && !key_name_ok(&blob) && blob.is_empty() {' a_test_key_named_like_the_real_one_is_refused
+# GC9 (3e53b REVIEW L2) no known default folder: the removal goes on anyway
+cc '    let default = default.ok_or(Refused::DefaultUnknown)?;' '    let default = default.unwrap_or(Path::new("/"));' no_known_default_folder_no_removal
+# GC10 (3e53b REVIEW L1) the folder kept away from follows $HOME, which the check swaps
+cc '        account_home.map(|h| h.join("Library/Application Support/app.Ez2.AIB"))' '        platform_default.or(account_home.map(|h| h.join("Library/Application Support/app.Ez2.AIB")))' the_folder_kept_away_from_is_the_accounts_own_not_homes
 exit "$fail"

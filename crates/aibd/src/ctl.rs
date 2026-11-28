@@ -2776,7 +2776,19 @@ fn pair_key_remove_test(d: &Path) -> Result<(), String> {
     let env = std::env::var_os("AIBD_DATA_DIR")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from);
-    let default = aibd::platform::default_data_dir();
+    // 3e53b REVIEW L1: on macOS the account's own home, not $HOME (the check swaps HOME)
+    #[cfg(unix)]
+    let account_home = nix::unistd::User::from_uid(nix::unistd::getuid())
+        .ok()
+        .flatten()
+        .map(|u| u.dir);
+    #[cfg(not(unix))]
+    let account_home: Option<PathBuf> = None;
+    let default = aibd::clean_check::default_to_keep(
+        cfg!(target_os = "macos"),
+        account_home.as_deref(),
+        aibd::platform::default_data_dir(),
+    );
     match aibd::clean_check::remove_test_key(
         d,
         env.as_deref(),
