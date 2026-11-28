@@ -2958,7 +2958,7 @@ lateChecks.push((async () => {
     const f0 = fx.F('grok');
     fx.S.sp = { d: { policy: 'loaded', can_add: true, would_add: [{ name: 'copilot', path: '/opt/homebrew/bin/copilot' }] } };
     const f1 = fx.F('copilot'), f2 = fx.F('grok'); fx.has = false; const f3 = fx.F('copilot'); fx.has = true;
-    ok(f0 === '這台的開席設定還沒列它,要先在設定裡加上它' && f1 === '按視窗上面的「補登到開席設定」' && f2 === 'AIB 在這台沒找到它的程式,裝好後重開這個視窗' && f3 === f2, 'reason: sp_fix_next_step ' + [f0, f1, f2, f3].join('|'));
+    ok(f0 === '這台的開席設定還沒列它,要先在設定裡加上它' && f1 === '按視窗上面的「補登到開席設定」' && f2 === 'AIB 在這台沒找到它的程式,裝好後重開這個視窗' && f3 === '這台的 AIB 現在不讓補登', 'reason: sp_fix_next_step ' + [f0, f1, f2, f3].join('|'));
     ok(fx.W(cop) === '這台沒設定 · 按視窗上面的「補登到開席設定」' && fx.W({ why: '這版還不能開' }) === '這版還不能開' && fx.W({}) === '這台還不能開', 'reason: sp_grey_row_next ' + fx.W(cop));
     const n = fx.N([{ key: 'claude', name: 'Claude', open: true }, grok, cop, { key: 'agy', name: 'Antigravity', open: false, why: '這台沒設定' }, { key: 'codex', name: 'Codex', open: false, why: '這台沒裝' }]);
     ok(n === '<div class="apn anext" role="status">Grok、Antigravity:這台沒設定 · AIB 在這台沒找到它的程式,裝好後重開這個視窗</div><div class="apn anext" role="status">Copilot:這台沒設定 · 按視窗上面的「補登到開席設定」</div>' && fx.N([{ key: 'claude', open: true }]) === '', 'reason: sp_note_under_picker ' + n);

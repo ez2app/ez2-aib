@@ -8048,7 +8048,9 @@
   // 這台沒設定的下一步:補登框有出且列著它 ⇒ 指到鈕;aibd 讀過這台、補登清單沒有它 ⇒ 是這台沒找到它的程式;還沒讀到(舊 aibd / 讀不到)⇒ 照舊說要先加進設定
   function spFix(key) {
     const d = S.sp && S.sp.d;
-    if (d && d.policy === 'loaded' && d.can_add === true && hasAct(SP_ADD) === true && spWould(d).some((w) => w.name === key)) return '按視窗上面的「補登到開席設定」';
+    const inW = spWould(d).some((w) => w.name === key);
+    if (d && d.policy === 'loaded' && d.can_add === true && hasAct(SP_ADD) === true && inW) return '按視窗上面的「補登到開席設定」';
+    if (d && inW) return '這台的 AIB 現在不讓補登'; // 3e53b 19:27 N1:在補登清單裡但按不了 ≠ 沒找到
     if (d && d.policy === 'loaded' && Array.isArray(d.would_add)) return 'AIB 在這台沒找到它的程式,裝好後重開這個視窗';
     return '這台的開席設定還沒列它,要先在設定裡加上它';
   }

@@ -190,9 +190,9 @@ k 'claude: '\''裝好 Claude 並登入'\''' 'claude: '\''找到 Claude 並已登
 # CIN5 開席被擋又寫已過期
 k ''\'' 還沒登入,席沒有開。按下面「登入 '\''' ''\'' 沒登入或已過期,席沒有開。按下面「登入 '\'''
 # SPF1 灰列下一步不分是不是它都指到補登鈕
-k '&& spWould(d).some((w) => w.name === key)) return '\''按視窗上面' ') return '\''按視窗上面'
+k '&& hasAct(SP_ADD) === true && inW) return' ') return'
 # SPF2 這版沒有補登 act 也叫人按鈕
-k 'd.can_add === true && hasAct(SP_ADD) === true && spWould(d).some' 'd.can_add === true && spWould(d).some'
+k 'd.can_add === true && hasAct(SP_ADD) === true && inW)' 'd.can_add === true && inW)'
 # SPF3 沒找到程式又寫成要加設定
 k 'if (d && d.policy === '\''loaded'\'' && Array.isArray(d.would_add)) return '\''AIB' 'if (false) return '\''AIB'
 # SPF4 灰列又只寫這台沒設定
@@ -203,6 +203,8 @@ k '後面寫原因</div>${spNote(PV)}${modelLine' '後面寫原因</div>${modelL
 k ': p.why === '\''這台沒設定'\'' ? '\''。怎麼辦:'\'' + esc(spFix(p.key)) : '\'''\''}' ': '\'''\''}'
 # SPF7 下拉下面那行把沒裝的也列進來
 k 'filter((p) => !p.open && p.why === '\''這台沒設定'\'')' 'filter((p) => !p.open)'
+# SPF8 在補登清單裡但按不了又寫沒找到
+k 'if (d && inW) return' 'if (false) return'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
