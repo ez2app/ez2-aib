@@ -5,8 +5,9 @@
 // 每張圖要:寬 = 高、不超出內框、置中、內框正方、外環正方(頭像列與宮格)、同一處的圖與框同尺寸。
 // 某一處一張都沒量到算失敗(不是通過)。
 //
-// 用法:node apps/web/test/logo-measure.test.cjs [dist 夾] [--json 檔] [--need-browser]
-//   找不到 Chrome / Edge / Chromium ⇒ 印 SKIP 與原因、結束碼 0(--need-browser 時結束碼 2)。
+// 用法:node apps/web/test/logo-measure.test.cjs [dist 夾] [--json 檔] [--allow-skip]
+//   找不到 Chrome / Edge / Chromium ⇒ 印原因、結束碼 2(3e53b L1:沒量不能算綠)。
+//   --allow-skip:明講可以跳過時才印 SKIP、結束碼 0。--need-browser 照收(現在是預設)。
 //   環境變數 AIB_PAGE_BROWSER = 瀏覽器執行檔路徑(優先用它)。
 // 只用 node 內建模組;Mac / Windows / Linux 同一支。伺服器只綁 127.0.0.1、埠由系統挑。
 'use strict';
@@ -154,7 +155,8 @@ function serve(onResult) {
     if (p === '/__pre.js') { r.writeHead(200, { 'content-type': TYPES['.js'] }); return r.end("try{sessionStorage.setItem('aib.page_credential','t')}catch(e){}"); }
     if (p === '/__m.js') { r.writeHead(200, { 'content-type': TYPES['.js'] }); return r.end(PAGE_JS); }
     if (p === '/') p = '/index.html';
-    const f = path.join(DIST, path.normalize(decodeURIComponent(p)));
+    let dp; try { dp = decodeURIComponent(p); } catch (e) { r.writeHead(404); return r.end(); } // 3e53b N2:壞的 % 不讓測試行程掛掉
+    const f = path.join(DIST, path.normalize(dp));
     if (!f.startsWith(DIST + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { r.writeHead(404); return r.end(); }
     let b = fs.readFileSync(f);
     if (p === '/index.html') {
@@ -204,15 +206,16 @@ function table(res) {
   for (const f of ['index.html', 'ws.js', 'ws.css']) if (!fs.existsSync(path.join(DIST, f))) { console.error('FAIL: ' + path.join(DIST, f) + ' 不存在'); process.exit(1); }
   const br = findBrowser();
   if (!br.bin) {
-    console.log('SKIP: 品牌圖整頁量測沒跑 —— ' + br.why + '。試過 ' + br.tried.length + ' 個位置;要跑就裝 Chrome / Edge,或設 AIB_PAGE_BROWSER=<執行檔路徑>。');
-    process.exit(flag('--need-browser') ? 2 : 0);
+    const skip = flag('--allow-skip') && !flag('--need-browser');
+    console.log((skip ? 'SKIP' : 'FAIL') + ': 品牌圖整頁量測沒跑 —— ' + br.why + '。試過 ' + br.tried.length + ' 個位置;要跑就裝 Chrome / Edge,或設 AIB_PAGE_BROWSER=<執行檔路徑>' + (skip ? '。' : ';真的要跳過加 --allow-skip。'));
+    process.exit(skip ? 0 : 2);
   }
   let got; const done = new Promise((ok) => { got = ok; });
   const srv = await serve(got);
   const url = 'http://127.0.0.1:' + srv.address().port + '/';
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'aib-logo-measure-'));
   const child = spawn(br.bin, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1',
-    '--user-data-dir=' + prof, '--window-size=1400,900', '--remote-debugging-port=0', url], { stdio: 'ignore', windowsHide: true });
+    '--user-data-dir=' + prof, '--window-size=1400,900', url], { stdio: 'ignore', windowsHide: true });
   let exited = null; child.on('exit', (c, s) => { exited = { c, s }; }); child.on('error', (e) => { exited = { err: e }; got({ res: [], notes: ['瀏覽器起不來:' + e.message] }); });
   const timer = setTimeout(() => got({ res: [], notes: ['等了 90 秒頁面沒回量測結果' + (exited ? '(瀏覽器已結束 ' + JSON.stringify(exited) + ')' : '')] }), 90000);
   const out = await done; clearTimeout(timer);
