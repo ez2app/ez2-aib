@@ -3064,6 +3064,8 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
       c.ivSet('skill', 'grid'); ok(c.ivColsSaved('skill') === 3 && /data-iccols="skill:3" aria-pressed="true"/.test(c.ivHtml('skill')) && (c.ivHtml('skill').match(/data-iccols="skill:/g) || []).length === 3, 'reason: iv_cols_default_or_buttons');
       c.ivSet('skill', 'list'); ok(!/data-iccols/.test(c.ivHtml('skill')), 'reason: iv_cols_in_list'); c.ivSet('skill', 'grid');
       c.ivColsSet('skill', 4); c.ivColsSet('skill', 5); c.ivColsSet('nope', 2); ok(c.ivColsSaved('skill') === 4 && LS2['aib.ws.cols.skill'] === '4' && !('aib.ws.cols.nope' in LS2) && c.ivColsSaved('ext') === 3, 'reason: iv_cols_set_per_tab');
+      // f163c N1:存的欄數不是 2 / 3 / 4(被改壞、舊版)⇒ 退回 3
+      { const ivc0 = c.S.ivc; for (const bad of ['7', '0', '1', 'x', '3.5']) { LS2['aib.ws.cols.theme'] = bad; c.S.ivc = {}; ok(c.ivColsSaved('theme') === 3, 'reason: iv_cols_saved_bad_kept ' + bad); } LS2['aib.ws.cols.theme'] = '2'; c.S.ivc = {}; ok(c.ivColsSaved('theme') === 2, 'reason: iv_cols_saved_good_lost'); delete LS2['aib.ws.cols.theme']; c.S.ivc = ivc0; }
       // ebab8 11:59:主機、AI登入 也要宮格 + 2/3/4 + 分頁,各自記
       c.ivSet('host', 'grid'); c.ivColsSet('host', 2); c.ivSet('login', 'grid'); c.ivColsSet('login', 4); ok(LS2['aib.ws.view.host'] === 'grid' && LS2['aib.ws.cols.host'] === '2' && LS2['aib.ws.view.login'] === 'grid' && LS2['aib.ws.cols.login'] === '4' && c.ivColsSaved('skill') === 4 && /data-iccols="host:2" aria-pressed="true"/.test(c.ivHtml('host')), 'reason: iv_host_login_not_tabs');
       const many = Array.from({ length: 40 }, (_, i) => ({ name: 's' + i, kind: 'linked', enabled_for: ['claude'] }));

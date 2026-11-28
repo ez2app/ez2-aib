@@ -335,3 +335,5 @@ k 'if (grid) return `<div class="acc acgc' 'if (false) return `<div class="acc a
 k '<div class="thh"><b>AI 登入</b>${ivHtml('\''login'\'')}</div>' '<div class="thh"><b>AI 登入</b></div>'
 # GP29 佈景卡不分頁
 k 'const extra = sub === '\''on'\'' ? themeCardsHtml(tpg.items, grid) + tpg.nav : '\'''\'';' 'const extra = sub === '\''on'\'' ? themeCardsHtml(S.themeCards, grid) : '\'''\'';'
+# GP30 存的欄數不驗(7 也照用)
+k 'S.ivc[tab] = IV_COLS.includes(v) ? v : 3; }' 'S.ivc[tab] = v || 3; }'
