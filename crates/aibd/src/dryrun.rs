@@ -367,7 +367,7 @@ pub const DRY_WRITE_ROUTES: &[&str] = &[crate::guard::ACT];
 /// The GET routes that run while dry as they are (3e53b REVIEW-pvtry59 L2 C1; 08de5 11-28 audit
 /// of each handler): they read, and change nothing past an expiry by time. `seats` and
 /// `pair_status` drop expired network cards / pairs from memory (the guard does the same on every
-/// request); `version` and `guide` journal through [`crate::guide::noticed`], silent while dry.
+/// request); `version` and `guide` journal through the guide's `noticed`, silent while dry.
 pub const GET_READS: &[&str] = &[
     crate::guard::HEALTH,
     crate::guard::EVENTS,
@@ -741,6 +741,11 @@ mod tests {
     /// type too; off nothing is refused here.
     #[test]
     fn while_dry_only_the_listed_acts_run() {
+        const GUIDE_HIDE: &str = "guide_hide";
+        assert!(
+            crate::seat_input::PAGE_ACTS.contains(&GUIDE_HIDE),
+            "reason: guide_hide_renamed"
+        );
         for k in RUNS_DRY {
             assert!(
                 crate::seat_input::PAGE_ACTS.contains(k),
@@ -767,7 +772,9 @@ mod tests {
             crate::session_policy_add::KIND,
             crate::disk_clean_red::APPLY_RED,
             crate::account_relay::ORDER,
-            crate::guide::HIDE_ACT,
+            // the guide's hide act by its name: only api / seat_input / server read the guide
+            // (guide.rs no_gate_reads_the_guide); still a page act, so a rename turns this red
+            GUIDE_HIDE,
             crate::seat_input::KIND,
         ] {
             assert!(
