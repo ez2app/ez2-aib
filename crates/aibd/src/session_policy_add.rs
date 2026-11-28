@@ -26,7 +26,8 @@
 use crate::allowlist::{self, SessionPolicy};
 use crate::api::AppState;
 use crate::session_policy_setup::{
-    all_providers, look, placed_verified, policy_path, policy_text, search_dirs, writes_here, Look,
+    look_all, placed_verified, policy_path, policy_text, search_dirs, showing, writes_here,
+    writing, Look, Step,
 };
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -347,6 +348,54 @@ pub fn ask_params(old: &[u8], text: &str) -> Vec<u8> {
         .into_bytes()
 }
 
+/// The event a 補登's look journals at each provider's start and end, so the page can say which
+/// signature it is checking (ebab8 21:05; IFACE-spadd-progress-08de5-1128): `payload` is
+/// `{"name": <one of the five providers>, "now": "checking" | "checked"}`, fixed words only.
+pub const CHECKING_EVENT: &str = "session_policy.checking";
+
+/// The [`CHECKING_EVENT`] of `name` at `s`.
+pub fn checking_event(name: &'static str, s: Step) -> Option<aib_store::NewEvent> {
+    let id = crate::sessions::new_id("ev_").ok()?;
+    Some(aib_store::NewEvent {
+        event_id: id.clone(),
+        aggregate_type: "session_policy".into(),
+        aggregate_id: id,
+        sequence: 1,
+        event_type: CHECKING_EVENT.into(),
+        correlation_id: None,
+        occurred_at: crate::sessions::now_rfc3339(),
+        payload: json!({"name": name, "now": s.word()}),
+    })
+}
+
+/// Journal [`checking_event`] in `store` (the store wakes every open event stream). Blocking.
+fn checking_said(store: &aib_store::Store, name: &'static str, s: Step) {
+    let Some(ev) = checking_event(name, s) else {
+        return;
+    };
+    if store.append(vec![ev]).is_err() {
+        tracing::warn!(name, "session_policy_add: a step is not journalled");
+    }
+}
+
+/// The looks a 補登 words its window from, or writes from (08de5 11-28; 3e53b
+/// PRE-READ-spadd-speed 第 2 點): the first trip only words the window, so it takes kept
+/// answers ([`showing`]; a provider with none kept is checked as before); the resend with a
+/// ticket checks every signature now ([`writing`]), and only that text, the very text the owner
+/// approved, is written (a kept answer that differs is another ask: `not_approved`). Every
+/// provider side by side ([`look_all`]); `step` hears each one's start and end.
+pub fn add_looks(
+    dirs: &[std::path::PathBuf],
+    resend: bool,
+    step: &(dyn Fn(&'static str, Step) + Sync),
+) -> Vec<Look> {
+    if resend {
+        writing(|| look_all(dirs, step))
+    } else {
+        showing(|| look_all(dirs, step)).0
+    }
+}
+
 /// act `session_policy_add`: the caller checked it is the built-in page.
 pub async fn add(st: &AppState, body: Value, by: String) -> Response {
     let bad = |m: &str| {
@@ -376,11 +425,12 @@ pub async fn add(st: &AppState, body: Value, by: String) -> Response {
     let data = crate::registry::data_of(st);
     let path = policy_path(&data);
     let p2 = path.clone();
+    let resend = ticket.is_some();
+    let store = st.store.clone();
     let looked = tokio::task::spawn_blocking(move || {
         let dirs = search_dirs(&data);
-        let found: Vec<Look> = crate::session_policy_setup::writing(|| {
-            all_providers().map(|n| look(n, &dirs)).collect()
-        });
+        let step = move |n: &'static str, s: Step| checking_said(&store, n, s);
+        let found = add_looks(&dirs, resend, &step);
         let found = placed_verified(found, &data, aib_seatopen::measured::this_platform(), true);
         what_adds(&p2, &found)
     })
