@@ -812,6 +812,7 @@ pub const START_REASONS: &[&str] = &[
     "grok_version",
     "grok_safety_flags",
     "grok_user_setup",
+    "grok_compat_env",
     "copilot_version",
     "copilot_safety_flags",
     "copilot_mcp",

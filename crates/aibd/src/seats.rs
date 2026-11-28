@@ -3241,8 +3241,16 @@ pub(crate) async fn start_session(
         .filter(|(k, _)| crate::copilot_wire::OWN_ENV.contains(&k.as_str()))
         .cloned()
         .collect();
+    // and a grok seat the switches the gate gave it (grok_wire::COMPAT_OFF, aibd's value only)
+    let own_grok: Vec<(String, String)> = req
+        .env
+        .iter()
+        .filter(|(k, v)| crate::grok_wire::compat_entry(k, v))
+        .cloned()
+        .collect();
     req.env = seat_env(seat_id, card);
     req.env.extend(own_home);
+    req.env.extend(own_grok);
     // account-relay (3e53b PRE-READ-multi-account M1): a seat of a second account gets that
     // account's folder, only when its guard files are the first account's; never a key (M2)
     match crate::account_relay::seat_env(seat_id) {

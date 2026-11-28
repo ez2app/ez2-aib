@@ -441,9 +441,11 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
     let real = allowlist::resolve(argv0, p).map_err(|r| refuse(r, argv0))?;
     // a copilot seat's own home is aibd's to give ([`gate`] drops a request's), never a policy name
     let own_home = |k: &str, v: &str| {
-        crate::copilot_wire::is_copilot(argv0)
+        (crate::copilot_wire::is_copilot(argv0)
             && ((k == "COPILOT_HOME" && crate::copilot_wire::made_by_aibd(std::path::Path::new(v)))
-                || crate::copilot_wire::pin_entry(k, v))
+                || crate::copilot_wire::pin_entry(k, v)))
+            // and a grok seat's own switches, aibd's value only (grok_wire::COMPAT_OFF)
+            || (crate::grok_wire::is_grok(argv0) && crate::grok_wire::compat_entry(k, v))
     };
     allowlist::env_allowed(
         p,
@@ -700,6 +702,15 @@ fn grok_gate(
     }
     if let Some(why) = aib_seatopen::grok_safe_refusal(argv) {
         return Err(format!("safety flag {why} (grok_safety_flags)"));
+    }
+    // the environment grok's listing is read with, and the seat's program starts with, turns
+    // off what grok takes from Claude Code's and Cursor's set-up (grok's own switches, given
+    // by aibd alone: [`gate`]); without them nothing starts (3e53b 11-29 05:31)
+    if !crate::grok_wire::compat_is_off(env) {
+        return Err(
+            "the seat's environment does not turn off Claude Code's and Cursor's set-up for grok (grok_compat_env)"
+                .to_owned(),
+        );
     }
     let ask = ["inspect", "--json"].map(String::from);
     let listed = probe_listed(real, &ask, cwd, env);
@@ -3173,6 +3184,11 @@ pub(crate) async fn gate(
         } else {
             None
         };
+        // a grok seat loads nothing of Claude Code's or Cursor's set-up in the user's home:
+        // grok's own switches, set by aibd whatever the request said (3e53b 11-29 05:31)
+        if asked.as_deref().is_some_and(crate::grok_wire::is_grok) {
+            crate::grok_wire::compat_off(&mut req.env);
+        }
         admit(req, &policy).map(|r| (r, asked)).map_err(|r| {
             if let Some(h) = own.as_deref() {
                 let _ = std::fs::remove_dir_all(h);
@@ -3734,6 +3750,14 @@ mod tests {
         }
     }
 
+    /// The environment aibd gives a grok seat ([`gate`]): grok's own switches for Claude Code's
+    /// and Cursor's set-up, all off.
+    fn grok_env() -> Vec<(String, String)> {
+        let mut env = Vec::new();
+        crate::grok_wire::compat_off(&mut env);
+        env
+    }
+
     /// 08de5 11-25 (ebab8 q_cd554b24 condition 1): a grok seat is checked at the gate, not only
     /// where its words are built — a safe flag missing, a version not measured, or any of the
     /// user's own MCP servers / hooks / plugins / LSP servers grok would load: refused, saying
@@ -3778,7 +3802,7 @@ mod tests {
             let r = Request {
                 argv,
                 cwd: Some(d.path().to_path_buf()),
-                env: Vec::new(),
+                env: grok_env(),
                 timeout: None,
                 withhold: Vec::new(),
                 input: true,
@@ -3786,6 +3810,37 @@ mod tests {
             admit(r, &policy).map(|_| ()).map_err(|e| e.error.1)
         };
         assert_eq!(ask(argv.clone()), Ok(()), "reason: safe_grok_refused");
+        // 3e53b 11-29 05:31: with any one of grok's switches for other programs' set-up not
+        // off in the seat's environment (not given, or given another value), nothing starts
+        for (gone, name) in crate::grok_wire::COMPAT_OFF.iter().enumerate() {
+            for on in [false, true] {
+                let mut env = grok_env();
+                if on {
+                    env[gone].1 = "true".to_owned();
+                } else {
+                    env.remove(gone);
+                }
+                let r = Request {
+                    argv: argv.clone(),
+                    cwd: Some(d.path().to_path_buf()),
+                    env,
+                    timeout: None,
+                    withhold: Vec::new(),
+                    input: true,
+                };
+                let listed = SessionPolicy {
+                    programs: policy.programs.clone(),
+                    // a value that is not aibd's own is a request's: its name must be listed
+                    env: vec![(*name).to_owned()],
+                    interpreters_ok: true,
+                };
+                let e = admit(r, &listed).map(|_| ()).unwrap_err().error.1;
+                assert!(
+                    e.contains("(grok_compat_env)"),
+                    "reason: switch_left_on_admitted {name} {on} {e}"
+                );
+            }
+        }
         let i = argv.iter().position(|w| w == "--no-subagents").unwrap();
         let mut short = argv.clone();
         short.remove(i);
@@ -3877,7 +3932,7 @@ mod tests {
             let r = Request {
                 argv,
                 cwd: Some(d.path().to_path_buf()),
-                env: Vec::new(),
+                env: grok_env(),
                 timeout: None,
                 withhold: Vec::new(),
                 input: true,
@@ -4255,7 +4310,7 @@ mod tests {
             id: "s_0123456789abcdef".into(),
             argv,
             cwd: d.path().into(),
-            env: Vec::new(),
+            env: grok_env(),
             pass: Vec::new(),
             input: false,
         };

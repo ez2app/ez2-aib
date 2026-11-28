@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW6, WY1–WY3, RC1–RC3, MS1–MS2 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
+# GK1–GK3, TD1–TD4, CX1–CX5, SW1–SW6, WY1–WY3, RC1–RC3, MS1–MS2, GE1–GE4 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
 # grok's installer links `grok` to is still grok (its checks run, one program a turn), a listed
 # brand whose real file is not known as that brand starts nothing; a turn's result with no time
 # of its own says the turn's, never 0, and one with its own keeps it; a codex seat's answer and
@@ -137,4 +137,20 @@ uq '                let model = model_shape(u.model.as_deref()?)?;' \
 uq '        rows.sort_by_key(|u| u.order);' \
    '        rows.sort_by_key(|u| std::cmp::Reverse(u.order)); // knife' \
    a_seat_shows_the_model_its_own_program_said
-echo "KNIVES-OK n60four 26"
+# GE1 a grok seat starts with one of grok's switches for other programs' set-up left on
+ss '    if !crate::grok_wire::compat_is_off(env) {' \
+   '    if !crate::grok_wire::compat_is_off(env) && false { // knife' \
+   a_grok_seat_is_checked_at_the_gate
+# GE2 one switch off is taken for all of them off
+gw '    COMPAT_OFF.iter().all(|n| {' \
+   '    COMPAT_OFF.iter().any(|n| { // knife' \
+   a_grok_seat_turns_off_what_grok_takes_from_other_programs
+# GE3 a request's own value for a switch is kept beside aibd's
+gw '    env.retain(|(k, _)| !COMPAT_OFF.iter().any(|n| k.eq_ignore_ascii_case(n)));' \
+   '    env.retain(|(k, _)| !COMPAT_OFF.contains(&k.as_str())); // knife' \
+   a_grok_seat_turns_off_what_grok_takes_from_other_programs
+# GE4 one of the ten switches is not given (Cursor's hooks stay on)
+gw '    "GROK_CURSOR_HOOKS_ENABLED",' \
+   '    "GROK_CURSOR_HOOKS_ENABLED_", // knife' \
+   a_grok_seat_turns_off_what_grok_takes_from_other_programs
+echo "KNIVES-OK n60four 30"

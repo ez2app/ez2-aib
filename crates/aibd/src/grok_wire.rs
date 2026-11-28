@@ -32,6 +32,59 @@ pub fn is_grok(prog: &str) -> bool {
     versioned.is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
 }
 
+/// The switches grok's own documentation gives for what it takes over from other programs'
+/// set-up in the user's home (grok 1.0.70, "Harness compatibility": `[compat.claude]` and
+/// `[compat.cursor]`, each cell also an environment variable; "env var > config.toml > default
+/// (on)"). A grok seat gets every one turned off: Claude Code's and Cursor's MCP servers and
+/// hooks are programs grok would start outside the seat's sandbox, and none of them is the
+/// seat's (Andy's n=61 try 11-29: a Grok seat refused for 2 MCP servers and 2 hooks it would
+/// load; 3e53b 05:31: only the maker's own switches, no folder moved, no login file copied).
+/// What grok keeps in its own folder (`~/.grok/hooks`, its plugins) has no such switch and is
+/// still refused by the listing below.
+pub const COMPAT_OFF: [&str; 10] = [
+    "GROK_CLAUDE_SKILLS_ENABLED",
+    "GROK_CLAUDE_RULES_ENABLED",
+    "GROK_CLAUDE_AGENTS_ENABLED",
+    "GROK_CLAUDE_MCPS_ENABLED",
+    "GROK_CLAUDE_HOOKS_ENABLED",
+    "GROK_CURSOR_SKILLS_ENABLED",
+    "GROK_CURSOR_RULES_ENABLED",
+    "GROK_CURSOR_AGENTS_ENABLED",
+    "GROK_CURSOR_MCPS_ENABLED",
+    "GROK_CURSOR_HOOKS_ENABLED",
+];
+
+/// The value that turns a [`COMPAT_OFF`] switch off (grok counts `0`, `false`, `off`, `no` as
+/// not set; these cells are booleans).
+pub const COMPAT_OFF_VALUE: &str = "false";
+
+/// Whether `(k, v)` is one of the entries aibd itself gives a grok seat ([`compat_off`]): the
+/// gate lets these through whatever the policy's env list names, as a copilot seat's own.
+pub fn compat_entry(k: &str, v: &str) -> bool {
+    v == COMPAT_OFF_VALUE && COMPAT_OFF.contains(&k)
+}
+
+/// `env` with every [`COMPAT_OFF`] switch off: whatever a request said for one of those names
+/// (any case) is dropped, aibd's own value put in. A seat cannot turn one back on.
+pub fn compat_off(env: &mut Vec<(String, String)>) {
+    env.retain(|(k, _)| !COMPAT_OFF.iter().any(|n| k.eq_ignore_ascii_case(n)));
+    env.extend(
+        COMPAT_OFF
+            .iter()
+            .map(|n| ((*n).to_owned(), COMPAT_OFF_VALUE.to_owned())),
+    );
+}
+
+/// Whether the environment a grok program is about to start with has every [`COMPAT_OFF`]
+/// switch off: each name there, with aibd's value. The gate asks it of the very environment
+/// it reads grok's listing with and the seat's program starts with.
+pub fn compat_is_off(env: &[(std::ffi::OsString, std::ffi::OsString)]) -> bool {
+    COMPAT_OFF.iter().all(|n| {
+        env.iter()
+            .any(|(k, v)| k.to_str() == Some(*n) && v.to_str() == Some(COMPAT_OFF_VALUE))
+    })
+}
+
 /// What `grok inspect --json` (1.0.70) lists that would run in a safe seat: none may be there.
 /// MCP servers and LSP servers are programs grok starts outside the seat's sandbox; hooks run
 /// commands; an enabled plugin brings any of them. `Err` says which, with how many; a listing
@@ -244,6 +297,52 @@ pub fn brand() -> Box<dyn Brand> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 3e53b 11-29 05:31: a grok seat's environment turns off every cell grok documents for
+    /// Claude Code's and Cursor's set-up, with aibd's own value; a request's value for one of
+    /// them (any case) is dropped; one missing or with another value is not "off".
+    #[test]
+    fn a_grok_seat_turns_off_what_grok_takes_from_other_programs() {
+        assert_eq!(COMPAT_OFF.len(), 10);
+        for tool in ["CLAUDE", "CURSOR"] {
+            for cell in ["SKILLS", "RULES", "AGENTS", "MCPS", "HOOKS"] {
+                let name = format!("GROK_{tool}_{cell}_ENABLED");
+                assert!(
+                    COMPAT_OFF.contains(&name.as_str()),
+                    "reason: cell_left_on {name}"
+                );
+            }
+        }
+        let mut env = vec![
+            ("GROK_CLAUDE_HOOKS_ENABLED".to_owned(), "true".to_owned()),
+            ("grok_cursor_mcps_enabled".to_owned(), "1".to_owned()),
+            ("AIB_SEAT_ID".to_owned(), "seat_1".to_owned()),
+        ];
+        compat_off(&mut env);
+        assert_eq!(env.len(), 11, "reason: requests_value_kept {env:?}");
+        assert_eq!(env[0].0, "AIB_SEAT_ID", "reason: another_name_dropped");
+        assert!(
+            env[1..].iter().all(|(k, v)| compat_entry(k, v)),
+            "reason: not_aibds_value {env:?}"
+        );
+        assert!(!compat_entry("GROK_CLAUDE_HOOKS_ENABLED", "true"));
+        assert!(!compat_entry("GROK_HOME", COMPAT_OFF_VALUE));
+        let os = |e: &[(String, String)]| -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+            e.iter().map(|(k, v)| (k.into(), v.into())).collect()
+        };
+        assert!(compat_is_off(&os(&env)), "reason: off_not_seen");
+        for gone in 1..env.len() {
+            let mut less = env.clone();
+            less.remove(gone);
+            assert!(
+                !compat_is_off(&os(&less)),
+                "reason: one_missing_is_off {gone}"
+            );
+            let mut on = env.clone();
+            on[gone].1 = "true".to_owned();
+            assert!(!compat_is_off(&os(&on)), "reason: one_on_is_off {gone}");
+        }
+    }
 
     #[test]
     fn grok_binary_name_matches_plain_and_path() {
