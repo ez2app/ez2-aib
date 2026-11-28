@@ -198,7 +198,7 @@ k 'if (d && d.policy === '\''loaded'\'' && Array.isArray(d.would_add)) return '\
 # SPF4 灰列又只寫這台沒設定
 k '(p.why === '\''這台沒設定'\'' ? '\'' · '\'' + spNextStep(p.key) : '\'''\'')' ''\'''\'''
 # SPF5 下拉下面那行沒接上
-k '點它看原因</div>${spNote(PV)}${modelLine' '點它看原因</div>${modelLine'
+k '點它看原因</div>${spNote(PV)}${tp ?' '點它看原因</div>${tp ?'
 # SPF6 一家都開不了的視窗沒寫下一步
 k ': p.why === '\''這台沒設定'\'' ? '\''。怎麼辦:'\'' + esc(spNextStep(p.key)) : '\'''\''}' ': '\'''\''}'
 # SPF7 下拉下面那行把沒裝的也列進來
@@ -303,6 +303,14 @@ k 'localStorage.setItem('\''ws.lastProvider'\'', pv.key);' ''
 k '(i + (e.key === '\''ArrowRight'\'' ? 1 : -1) + K.length) % K.length;' 'i;'
 # BT10 分頁不到 44px
 kc 'flex:1 1 auto;min-height:44px;' 'flex:1 1 auto;min-height:30px;'
+# BT11 預設模型列出現在別的品牌分頁(灰分頁也出)
+k '${!tpGrey && pv ? `${modelLine(A, pv)}<div' '${pv ? `${modelLine(A, pv)}<div'
+# BT12 登入卡又列所有品牌
+k 'const tpLogin = tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ?' 'const tpLogin = PV.filter((p) => p.nl && RELOG_NAME[p.key]).map((p) => addLoginCard(p.key)).join('\'''\'') || tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ?'
+# BT13 跨品牌那句不在分頁列下
+k '${tabs}<div class="apn">上面一排是這台 AIB 認得的 AI;灰的現在不能選,點它看原因</div>' '${tabs}'
+# BT14 分頁裡的次要登入鈕沒縮小
+kc '.adlg .aptp .anfo+.anlc .k,.adlg .aptp .anfo+.anlc button{font-size:12px;' '.adlg .aptp .anfo+.anlc .k,.adlg .aptp .anfo+.anlc button{font-size:inherit;'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
