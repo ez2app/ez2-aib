@@ -586,7 +586,7 @@ impl Pairing {
         };
         let nonce_hex = nonce.map(|n| hex(&n)).unwrap_or_default();
         let msg = crate::touch::binding(pair_id, &short, user_page, &nonce_hex);
-        // plain words, until when and the short code on top, the countdown beside (Andy 11-21)
+        // plain words, until when and the short code on top; no countdown beside (Andy 11-28)
         let until = crate::owner_ok::unix_now() + TOUCH_WINDOW.as_secs();
         let why = crate::touch::window(
             who,
@@ -596,11 +596,7 @@ impl Pairing {
             &short,
         );
         // the window closes by itself after TOUCH_WINDOW; unanswered is not a no (no cool-down)
-        let asked = {
-            let _hud =
-                crate::touch_hud::Hud::show(&crate::touch::plain(who, user_page), until, &short);
-            presence.ask_until(&why, &msg, TOUCH_WINDOW)
-        };
+        let asked = presence.ask_until(&why, &msg, TOUCH_WINDOW);
         self.touch_done(crate::touch::ends_quietly(&asked));
         if let Err(e) = asked {
             self.cancel(pair_id);
@@ -754,11 +750,7 @@ impl Pairing {
             return Err("pair_key_missing");
         };
         // the window closes by itself after TOUCH_WINDOW; unanswered is not a no (no cool-down)
-        let asked = {
-            let _hud =
-                crate::touch_hud::Hud::show(&crate::touch::plain(&who, user_page), until, &code);
-            presence.ask_until(&shown, &msg, TOUCH_WINDOW)
-        };
+        let asked = presence.ask_until(&shown, &msg, TOUCH_WINDOW);
         self.touch_done(crate::touch::ends_quietly(&asked));
         asked?;
         let mut inner = self.lock();
@@ -1896,6 +1888,47 @@ mod tests {
         assert!(p.carry_out().is_empty(), "reason: carried_twice");
         // once this run's, there is nothing to re-confirm
         assert_eq!(p.reconfirm(&b.digest, "seat_open"), Err("pair_not_carried"));
+    }
+
+    /// HO3 / HO4 (3e53b PRE-READ-hud-off-3e53b-1128): with no countdown beside them, a terminal
+    /// pairing's window and a carried pairing's re-confirm window are still one each, and each
+    /// says its code (the short code; four of the pairing's id) and until when.
+    #[test]
+    fn with_no_countdown_pairing_windows_still_say_their_code_and_until() {
+        let (p, rec) = touch_with(Some(true));
+        let c = p.create_code().unwrap();
+        let r = p.redeem_with(&c.code, false, true, None).unwrap();
+        let short = p.view(&r.pair_id).unwrap().short_code.unwrap();
+        assert_eq!(
+            p.ask_touch(&r.pair_id, &crate::touch::Who::Terminal),
+            Ok(())
+        );
+        let asked = rec.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "reason: not_one_window");
+        let line = asked[0].0.lines().nth(1).unwrap_or_default().to_owned();
+        assert!(
+            line.starts_with(&format!("你的頁面也要顯示 {short},")) && line.contains("請在 "),
+            "reason: pair_window_lost_code_or_until {line}"
+        );
+        let (p, cred, rec) = carried_touch(Some(true), None);
+        let a = p.access(&cred).unwrap();
+        assert_eq!(p.reconfirm(&a.digest, "seat_open"), Ok(()));
+        let asked = rec.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "reason: not_one_window");
+        let line = asked[0].0.lines().nth(1).unwrap_or_default().to_owned();
+        // four of the pairing's id (owner_ok::pair_code), not shown anywhere else
+        let code = line
+            .strip_prefix("你的頁面也要顯示 ")
+            .and_then(|r| r.split(',').next())
+            .unwrap_or_default();
+        assert!(
+            code.len() == 4
+                && code
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+                && line.contains("請在 "),
+            "reason: reconfirm_window_lost_code_or_until {line}"
+        );
     }
 
     #[test]
