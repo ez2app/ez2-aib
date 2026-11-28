@@ -109,6 +109,20 @@ pub fn verify(path: &Path, file: RawHandle, revocation: Revocation) -> Trust {
     out
 }
 
+/// [`signed_by_org`]'s word when the revocation check itself could not be made (offline, a
+/// revocation server not answering): the signature is not known bad, nor known good
+/// (f163c REVIEW-copilot-winsign r5 N2: the window said "not signed by its maker").
+pub const REVOCATION_UNCHECKED: &str = "revocation_unchecked";
+
+/// `WinVerifyTrust` results that mean the revocation check could not be made:
+/// `CERT_E_REVOCATION_FAILURE`, `CRYPT_E_REVOCATION_OFFLINE`, `CRYPT_E_NO_REVOCATION_CHECK`.
+pub const REVOCATION_UNKNOWN: [u32; 3] = [0x800B_010E, 0x8009_2013, 0x8009_2012];
+
+/// Is `rc` one of [`REVOCATION_UNKNOWN`]?
+pub fn revocation_unknown(rc: i32) -> bool {
+    REVOCATION_UNKNOWN.contains(&(rc as u32))
+}
+
 /// S (IFACE §3.2) for one expected organisation, in L1a's `Signer` shape: `Ok` only when
 /// Windows trusts the signature and the leaf's O is exactly `org`. The error words are fixed;
 /// nothing read from the file reaches them.
@@ -122,6 +136,7 @@ pub fn signed_by_org(
         Trust::Signed { org: got } if got == org => Ok(()),
         Trust::Signed { .. } => Err("other_publisher"),
         Trust::NoOrg => Err("publisher_unreadable"),
+        Trust::Refused(rc) if revocation_unknown(rc) => Err(REVOCATION_UNCHECKED),
         Trust::Refused(_) => Err("not_trusted"),
     }
 }
@@ -216,6 +231,25 @@ mod tests {
         }
         drop(f);
         let _ = std::fs::remove_file(&p);
+    }
+
+    /// f163c r5 N2: a revocation check that could not be made is its own word; any other
+    /// refusal (no signature, an untrusted root, revoked) stays not trusted.
+    #[test]
+    fn a_revocation_not_checked_is_told_apart() {
+        for rc in REVOCATION_UNKNOWN {
+            assert!(
+                revocation_unknown(rc as i32),
+                "reason: offline_not_told {rc:#x}"
+            );
+        }
+        // TRUST_E_NOSIGNATURE, CERT_E_UNTRUSTEDROOT, CERT_E_REVOKED
+        for rc in [0x800B_0100u32, 0x800B_0109, 0x800B_010C] {
+            assert!(
+                !revocation_unknown(rc as i32),
+                "reason: refused_as_offline {rc:#x}"
+            );
+        }
     }
 
     #[test]

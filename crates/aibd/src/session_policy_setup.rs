@@ -550,7 +550,7 @@ fn signed_here(name: &str, real: &Path) -> Result<Option<String>, String> {
         };
         crate::provider_maker::win_signed_by_org_look(real, org)
             .map(|()| Some(org.to_owned()))
-            .map_err(|_| format!("not signed by its maker ({org})"))
+            .map_err(|e| win_sign_words(org, e))
     }
     #[cfg(target_os = "macos")]
     {
@@ -564,6 +564,19 @@ fn signed_here(name: &str, real: &Path) -> Result<Option<String>, String> {
     {
         let _ = (name, real);
         Ok(None)
+    }
+}
+
+/// What a Windows signature check that did not pass says (f163c REVIEW-copilot-winsign r5 N2):
+/// a revocation check that could not be made (offline) is said so, not as another signer.
+#[cfg(windows)]
+fn win_sign_words(org: &str, e: &str) -> String {
+    if e == aib_sys::wintrust::REVOCATION_UNCHECKED {
+        format!(
+            "{org}'s signature could not be checked for revocation (no network?); try again online"
+        )
+    } else {
+        format!("not signed by its maker ({org})")
     }
 }
 
@@ -590,7 +603,7 @@ fn signed_cached_here(name: &str, real: &Path) -> Option<Result<Option<String>, 
         };
         crate::provider_maker::win_signed_by_org_cached(real, org).map(|got| {
             got.map(|()| Some(org.to_owned()))
-                .map_err(|_| format!("not signed by its maker ({org})"))
+                .map_err(|e| win_sign_words(org, e))
         })
     }
     #[cfg(target_os = "macos")]
@@ -1691,6 +1704,21 @@ mod tests {
             "reason: windows_copilot_unsigned_written"
         );
         assert_eq!(signed_here("claude", &exe), Ok(None));
+    }
+
+    /// f163c r5 N2: offline is told apart from another signer.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_check_made_offline_says_so() {
+        let w = win_sign_words("GitHub, Inc.", aib_sys::wintrust::REVOCATION_UNCHECKED);
+        assert!(
+            w.contains("revocation") && !w.contains("not signed"),
+            "reason: offline_words {w}"
+        );
+        assert_eq!(
+            win_sign_words("GitHub, Inc.", "not_trusted"),
+            "not signed by its maker (GitHub, Inc.)"
+        );
     }
 
     /// 3e53b REVIEW-integ-n55 N1: a Windows look shows copilot's signer only from a check that
