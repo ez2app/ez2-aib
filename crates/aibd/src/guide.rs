@@ -55,7 +55,7 @@ static SEEN: std::sync::Mutex<std::collections::BTreeMap<&'static str, &'static 
 
 /// The first list, in order (r3: Windows Hello is part of pairing, no step of its own).
 pub const START: [&str; 6] = ["health", "pair", "claude", "allow", "first", "tour"];
-/// The second list (r4 / r4b: only `host_add` is read in this version).
+/// The second list (r4 / r4b; B2 `host_reach`, B3 `host_handoff`, B4 `site_first` read since 11-28).
 pub const HOSTS: [&str; 4] = ["host_add", "host_reach", "host_handoff", "site_first"];
 
 /// The `claude` step while its signature is being checked off the request (DECISION-guide-
@@ -79,6 +79,14 @@ pub struct Facts {
     /// The `host_reach` step ([`crate::host_reach::guide_word`]): done, why, next act, and when
     /// a listed machine was last reached.
     pub reach: crate::host_reach::Word,
+    /// B3 `host_handoff` (a test container a live seat holds) and B4 `site_first` (the signed
+    /// sheet's receipt, registered), [`crate::site_receipt`]; read only, nothing connects.
+    pub handoff: crate::site_receipt::Step,
+    pub site: crate::site_receipt::Step,
+    /// The first site's address, once `site_first` is done (only from a domain of its shape).
+    pub site_url: Option<String>,
+    /// The code of the receipt waiting on `site_first_register` (fc7f9 22:21: the page sends it).
+    pub site_code: Option<String>,
     /// "Don't remind me again" is on; `None`: its record cannot be read.
     pub hidden: Option<bool>,
     /// Security warnings (L13): never put away by `hidden` (GO6).
@@ -190,16 +198,15 @@ pub fn body(f: &Facts) -> Value {
     // B2 (DESIGN-host-steps-6770f-1128): what the last `host_reach` check kept; the GET never
     // connects
     let (reach_done, reach_why, reach_next, reach_at) = f.reach;
-    let mut hosts = vec![
+    // B3 / B4 (IFACE-site-first-6770f-1128): the table, the seats and the sheet's receipt
+    let (handoff_done, handoff_why, handoff_next) = f.handoff;
+    let (site_done, site_why, site_next) = f.site;
+    let hosts = vec![
         host_add,
         step("host_reach", reach_done, reach_why, reach_next),
+        step("host_handoff", handoff_done, handoff_why, handoff_next),
+        step("site_first", site_done, site_why, site_next),
     ];
-    // r4b: nothing reads these yet; they are never done in this version
-    hosts.extend(
-        HOSTS[2..]
-            .iter()
-            .map(|id| step(id, Some(false), "next_version", None)),
-    );
     json!({
         "projects": [
             {"id": "start", "lit": true, "steps": [
@@ -212,6 +219,8 @@ pub fn body(f: &Facts) -> Value {
         "panel_lit": panel_lit,
         "done_at": done_at,
         "reach_at": reach_at,
+        "site_url": f.site_url,
+        "site_code": f.site_code,
         // §三 Q5: a field of its own; it puts away the tutorial only, never `alerts` (L13, GO6)
         "hidden": f.hidden,
         "alerts": f.alerts,
@@ -293,6 +302,8 @@ pub fn gather(
     });
     noticed("claude", claude);
     let servers = crate::host_reach::servers_in(messages);
+    let (handoff, (site, site_url, site_code)) =
+        crate::site_receipt::guide_facts(data, store, messages);
     Facts {
         claude,
         allow: allow_word(programs),
@@ -302,6 +313,10 @@ pub fn gather(
         // a receipt test machine or a managed server added by hand (EU02, 6770f 11-28)
         hosts: pinned(data).map(|t| t || servers.as_ref().is_ok_and(|s| !s.is_empty())),
         reach: crate::host_reach::guide_facts(data, servers),
+        handoff,
+        site,
+        site_url,
+        site_code,
         hidden: read_hide(data),
         alerts: alerts_of(kind),
     }
@@ -761,6 +776,10 @@ mod tests {
             },
             hosts: Some(false),
             reach: (Some(false), "after_add", None, None),
+            handoff: (Some(false), "no_container", None),
+            site: (Some(false), "no_server", None),
+            site_url: None,
+            site_code: None,
             hidden: Some(false),
             alerts: Vec::new(),
         }
@@ -970,10 +989,43 @@ mod tests {
         f.hosts = Some(true);
         let s = steps(&body(&f), 1);
         assert_eq!(of(&s, "host_add")["done"], true, "reason: host_add_fixed");
-        for id in &HOSTS[2..] {
-            assert_eq!(of(&s, id)["done"], false, "reason: next_version_done {id}");
-            assert_eq!(of(&s, id)["why"], "next_version");
-        }
+        // B3 / B4: the last two follow what site_receipt read, word for word
+        assert_eq!(
+            of(&s, "host_handoff")["done"],
+            false,
+            "reason: handoff_fixed"
+        );
+        assert_eq!(of(&s, "host_handoff")["why"], "no_container");
+        assert_eq!(of(&s, "site_first")["why"], "no_server");
+        assert!(of(&s, "site_first").get("next_act").is_none());
+        f.handoff = (Some(true), "ok", None);
+        f.site = (Some(false), "not_registered", Some("site_first_register"));
+        let v = body(&f);
+        let s = steps(&v, 1);
+        assert_eq!(
+            of(&s, "host_handoff")["done"],
+            true,
+            "reason: handoff_not_read"
+        );
+        assert_eq!(of(&s, "site_first")["next_act"], "site_first_register");
+        assert_eq!(v["site_url"], Value::Null);
+        assert_eq!(v["site_code"], Value::Null);
+        f.site_code = Some("s0007".into());
+        assert_eq!(
+            body(&f)["site_code"],
+            "s0007",
+            "reason: site_code_not_passed"
+        );
+        f.site_code = None;
+        f.site = (Some(true), "ok", None);
+        f.site_url = Some("https://site-a.example.test".into());
+        let v = body(&f);
+        assert_eq!(
+            of(&steps(&v, 1), "site_first")["done"],
+            true,
+            "reason: site_not_read"
+        );
+        assert_eq!(v["site_url"], "https://site-a.example.test");
         f.hosts = None;
         assert_eq!(of(&steps(&body(&f), 1), "host_add")["why"], "source_error");
         assert_eq!(of(&steps(&body(&f), 1), "host_add")["done"], Value::Null);
@@ -1001,6 +1053,11 @@ mod tests {
             "none",
             "next_version",
             "checking",
+            "no_container",
+            "no_seat",
+            "no_server",
+            "no_receipt",
+            "not_registered",
         ];
         let mut all = vec![unpaired_body()];
         for claude in ["ok", "not_found", "npm_only", "not_logged_in", CHECKING] {
@@ -1014,6 +1071,10 @@ mod tests {
                         record: record.clone(),
                         hosts,
                         reach: (None, "source_error", None, None),
+                        handoff: (None, "source_error", None),
+                        site: (None, "source_error", None),
+                        site_url: None,
+                        site_code: None,
                         hidden: None,
                         alerts: Vec::new(),
                     }));
