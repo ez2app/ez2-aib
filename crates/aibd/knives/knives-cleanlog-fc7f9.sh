@@ -131,10 +131,8 @@ k '<span class="hd ${dot}"${lvl ? ` title="溫度${esc(lvW)}"` : '\'''\''}></spa
 k '/^crit|critical|nogo|red/i.test(lvl) ? '\''hr'\''' '/critical|nogo|red/i.test(lvl) ? '\''hr'\'''
 # HST3 等級寫原字
 k 'const lvW = { ok: '\''正常'\'', warn: '\''偏熱'\'', hot: '\''熱'\'', crit: '\''過熱'\'', unknown: '\''讀不到'\'' }[lvl.toLowerCase()] || lvl;' 'const lvW = lvl;'
-# CPN1 Copilot node 版不能用
-k 'return !!f && (f.kind === '\''native'\'' || f.kind === '\''node'\'');' 'return !!f && (f.kind === '\''native'\'');'
-# CPN2 aibd 的說明字不跳脫
-k '<small>${esc(f.words || spName(f.name)' '<small>${(f.words || spName(f.name)'
+# CPN1 不是原生也當能用
+k 'return !!f && f.kind === '\''native'\'';' 'return !!f;'
 # CPN3 npm 版不寫 aibd 給的原因
 k '${esc(f.why || SP_NPM_WHY(spName(f.name)))}' '${esc(SP_NPM_WHY(spName(f.name)))}'
 # AGY1 登入卡沒有 Antigravity 名
@@ -147,9 +145,33 @@ k 'grok: '\''xAI'\'', agy: '\''Google'\'' };' 'grok: '\''xAI'\'' };'
 k 'let v = '\''量測中'\'', tt = '\'''\'';' 'let v = '\'''\'', tt = '\'''\'';'
 # LOD2 程式名不跳脫
 k '<span class="hn">CPU 負載</span><span class="hv">${esc(v)}</span>' '<span class="hn">CPU 負載</span><span class="hv">${v}</span>'
-# LOD3 舊 aibd 也出列
-k 'if (H && '\''load'\'' in H) {' 'if (H) {'
+# LOD3 字串 host 會拋錯(f163c r6 N1)
+k 'if (H && typeof H === '\''object'\'' && '\''load'\'' in H) {' 'if (H && '\''load'\'' in H) {'
+# LOD3b 舊 aibd 也出列
+k 'if (H && typeof H === '\''object'\'' && '\''load'\'' in H) {' 'if (H && typeof H === '\''object'\'') {'
 # LOD4 沒有最吃的程式
 k 'if (t) { const pc = num(t.pct)' 'if (false) { const pc = num(t.pct)'
 # LOD5 沒說百分比是占整台
 k 'if (pc != null) tt = pc + '\''% 是占整台 CPU'\''; }' '}'
+# SPA1 can_add false 也出補登鈕
+k 'if (!(d.policy === '\''loaded'\'' && d.can_add === true && W.length && hasAct(SP_ADD) === true)) return msg;' 'if (!(d.policy === '\''loaded'\'' && W.length && hasAct(SP_ADD) === true)) return msg;'
+# SPA2 沒有 act 也出鈕
+k '&& W.length && hasAct(SP_ADD) === true)) return msg;' '&& W.length)) return msg;'
+# SPA3 路徑不跳脫
+k '<span class="sppath" title="${esc(w.path)}">(${esc(spPath(w.path))})</span>' '<span class="sppath" title="${esc(w.path)}">(${spPath(w.path)})</span>'
+# SPA4 沒寫現有的不動
+k '只加上面這幾個,現有的不動。' '只加上面這幾個。'
+# SPA5 拒絕碼不翻
+k 'text: Object.prototype.hasOwnProperty.call(SP_ADD_ERR, rc) ? SP_ADD_ERR[rc] : errText(e) };' 'text: errText(e) };'
+# SPA6 補登鈕沒接
+k 'if (S.add && x.closest('\''[data-spadd]'\'')) { spAdd(); return; }' 'if (S.add && x.closest('\''[data-spadd]'\'')) { return; }'
+# SPA7 開不了席的視窗沒有補登
+k '${spAddHtml()}${S.sp && S.sp.d && spNeed(S.sp.d) ? spCard(S.sp) :' '${S.sp && S.sp.d && spNeed(S.sp.d) ? spCard(S.sp) :'
+# SPA8 選品牌的視窗沒有補登
+k '${guideTourLine()}${spAddHtml()}' '${guideTourLine()}'
+# SPA9 結果字被藏
+k 'const msg = SP.amsg ? `<div class="${SP.amsg.bad ? '\''aerr'\'' : '\''aok'\''}"' 'const msg = false ? `<div class="${SP.amsg.bad ? '\''aerr'\'' : '\''aok'\''}"'
+# AGY3 Antigravity 沒說會上網搜尋
+k 'if (!(pv && (pv.key === '\''agy'\'' || pv.id === '\''agy'\''))) return base;' 'return base;'
+# AGY4 不能上網沒換掉
+k '|| base.includes('\''不能上網'\'') ? AGY_WEB' '? AGY_WEB'
