@@ -77,6 +77,8 @@ for (const t of acts) {
   if (/^(perf_(plan|apply)|clean_(scan|apply|empty))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("hasAct('perf_plan') === true") && ws.includes("hasAct('clean_scan') === true") && ws.includes("hasAct('clean_empty') !== true"), 'branch-only act is marked: ' + t); continue; }
   // 6770f 同時做 acct_list / _add / _remove / _order(DESIGN-multi-account-plugin-ebab8-1127 r1;形狀 IFACE-acctrelay-page-fc7f9-1127);頁面看 version.acts 才呼叫、每顆鈕各看各的。合進來後拿掉這行
   // c2f0b DECISION-itemcard-council-ebab8-1128 片 1 + 4 + §八 才有 skill_versions / skill_version_* / skill_git_*(形狀 IFACE-itemcard-page-fc7f9-1128);頁面看 version.acts 才呼叫。合進來後拿掉這行
+  // 6770f 09:14 才有 acct_browser(每組自己的瀏覽器)/ acct_label(改名);頁面看 version.acts 才呼叫。合進來後拿掉這行
+  if (/^acct_(browser|label)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (arHas('acct_browser')) { try { await act('acct_browser',") && ws.includes("if (!S.ar || S.ar.busy || !arHas('acct_label')) return;") && ws.includes("if (arHas('acct_label')) m.push("), 'reason: branch_only_act_ungated ' + t); continue; }
   if (/^skill_(versions|version_(read|revert|delete)|git_(preview|add))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('skill_versions') !== true || !SK_NAME_RE.test(n)) return;") && ws.includes("hasAct('skill_git_preview') !== true) return;") && ws.includes("can = (t) => hasAct(t) === true"), 'reason: branch_only_act_ungated ' + t); continue; }
   if (/^acct_(list|add|remove|order)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('DESIGN-multi-account-plugin-ebab8-1127 r1') && ws.includes("if (!arHas('acct_list')) return;") && ws.includes("if (!arHas('acct_list') || !S.ar || !S.ar.d) return '';") && ws.includes("if (!a.first && arHas('acct_remove'))") && ws.includes("if (arHas('acct_order') && L.length > 1)") && ws.includes("const add = arHas('acct_add') && (!P || P.supported !== false) ?"), 'branch-only act is marked: ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
@@ -2929,14 +2931,15 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   c.reply.skill_versions = { max: 10, versions: vers(10) }; await c.skvLoad('pdf-tool'); h = c.skvHtml('pdf-tool');
   ok(h.includes('10 / 10 版;再存、更新或回退一次,最舊的 v1 會刪掉,不能救回'), 'reason: skv_ten_not_warned ' + h);
   { const keep = c.S.skv; c.S.skv = Object.assign({}, keep, { dropNext: 3 }); ok(/最舊的 v3 會刪掉/.test(c.skvHtml('pdf-tool')), 'reason: skv_drop_next_ignored');
-    c.S.skv = Object.assign({}, keep, { list: keep.list.map((x) => Object.assign({}, x, { last_confirmed: x.v === 1, draft: x.v === 2 })) }); const hd = c.skvHtml('pdf-tool');
-    ok(/最舊的 v2 會刪掉/.test(hd) && hd.includes('v1 · 最後確認版') && hd.includes('v2 · 草稿(沒換上)'), 'reason: skv_last_confirmed_or_draft ' + hd); c.S.skv = keep; }
+    c.S.skv = Object.assign({}, keep, { list: keep.list.map((x) => Object.assign({}, x, { last_confirmed: x.v === 1 })) }); const hd = c.skvHtml('pdf-tool');
+    ok(/最舊的 v2 會刪掉/.test(hd) && hd.includes('v1 · 最後確認版') && !hd.includes('草稿'), 'reason: skv_last_confirmed ' + hd); c.S.skv = keep; }
   { const keep = c.S.skv; c.S.skv = Object.assign({}, keep, { list: vers(10).map((x) => Object.assign({}, x, { confirmed: x.v === 1 || x.v === 3 })) }); const hc = c.skvHtml('pdf-tool');
     ok(hc.includes('v3 · 最後確認版') && !hc.includes('v1 · 最後確認版') && /最舊的 v1 會刪掉/.test(hc), 'reason: skv_confirmed_max ' + hc);
     c.S.skv = Object.assign({}, keep, { list: vers(10).map((x) => Object.assign({}, x, { confirmed: x.v === 1 })) }); ok(/最舊的 v2 會刪掉/.test(c.skvHtml('pdf-tool')), 'reason: skv_drop_last_confirmed');
     c.S.skv = Object.assign({}, keep, { external: true }); ok(/被這頁以外的地方改過/.test(c.skvHtml('pdf-tool')), 'reason: skv_external_not_said'); c.S.skv = keep; }
   for (const [rc, w] of [['current', '已經是現用版'], ['version_changed', '檔案被改過'], ['changed', '另一頁剛回退']]) { c.fail = Object.assign(new Error('x'), { body: { reason: rc } }); c.failOn = 'finger'; await c.skvWrite('skill_version_revert', 'pdf-tool', 3, 'x'); ok(c.S.sk.msg.includes(w), 'reason: skv_err_words ' + rc + ' ' + c.S.sk.msg); for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); }
   c.fail = null;
+  for (const [rc, w] of [['versions_full', '總容量滿了'], ['version_missing', '檔案不見了'], ['versions_link', '捷徑 / 連結'], ['versions_index', '清單檔壞了']]) ok(c.skErr({ body: { reason: rc } }).includes(w), 'reason: sk_versions_err_words ' + rc);
   ok(/卡片欄位/.test(c.icHtml(Object.assign({}, card, { refused: 'card' }))) && /讀不到內文/.test(c.icHtml(Object.assign({}, card, { refused: 'no_text' }))), 'reason: ic_refused_card_no_text');
   // 刪版:頁面內再按一次;回退 / 刪版走驗證,卡上帶從哪版到哪版 + 雜湊
   { const keep = c.S.skv.list; c.S.skv.list = vers(10).map((x) => Object.assign({}, x, { current: x.v === 1 })); ok(/最舊的 v2 會刪掉/.test(c.skvHtml('pdf-tool')), 'reason: skv_drop_would_be_current'); c.S.skv.list = keep; }
@@ -3012,18 +3015,18 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   const ALL = ['acct_list', 'acct_add', 'acct_remove', 'acct_order', 'provider_relogin'];
   const mkDlg = () => {
     let els = {}; const d = { open: false, dataset: {}, showModal() { d.open = true; }, close() { d.open = false; }, addEventListener() {} };
-    Object.defineProperty(d, 'innerHTML', { set(h) { d.html = h; els = { label: { value: '' }, key: { value: '' }, archk: { textContent: '' }, argo: { disabled: false, textContent: '' }, art: { textContent: '' }, arkeyrow: { hidden: true } }; d.radios = [{ value: 'oauth', checked: true }, { value: 'api_key', checked: false }]; }, get() { return d.html; } });
+    Object.defineProperty(d, 'innerHTML', { set(h) { d.html = h; els = { label: { value: '' }, key: { value: '' }, browser: { value: '' }, arbrrow: { hidden: false }, archk: { textContent: '' }, argo: { disabled: false, textContent: '' }, art: { textContent: '' }, arkeyrow: { hidden: true } }; d.radios = [{ value: 'oauth', checked: true }, { value: 'api_key', checked: false }]; }, get() { return d.html; } });
     d.querySelector = (sel) => { const m = /^\[data-(arf="(\w+)"|\w+)\]$/.exec(sel); return m ? els[m[2] || m[1]] || null : null; };
     d.querySelectorAll = (sel) => (sel === '[data-arm]' ? d.radios : []);
     d.pick = (v) => { for (const r of d.radios) r.checked = r.value === v; }; d.e = (k) => els[k];
     return d;
   };
-  const calls = [], c = { S: { ftab: 'login' }, esc: E, render: () => {}, RELOG_NAME: { claude: 'Claude', codex: 'Codex' }, errText: (e) => 'ERR:' + ((e && e.code) || ''), acts: ALL.slice(), hasAct: (t) => c.acts.includes(t), Date, Math, Number, String, Array,
+  const LS = {}, calls = [], c = { localStorage: { getItem: (k) => (k in LS ? LS[k] : null), setItem: (k, v) => { LS[k] = String(v); }, removeItem: (k) => { delete LS[k]; } }, rlBrowserNow: (pv) => (c.S.rlBrowser && c.S.rlBrowser[pv]) || 'firefox', S: { ftab: 'login', rlList: [{ id: 'firefox', name: 'Firefox' }, { id: 'chrome', name: 'Chrome' }] }, esc: E, render: () => {}, RELOG_NAME: { claude: 'Claude', codex: 'Codex' }, errText: (e) => 'ERR:' + ((e && e.code) || ''), acts: ALL.slice(), hasAct: (t) => c.acts.includes(t), Date, Math, Number, String, Array,
     act: async (t, body) => { calls.push([t, body]); return c.reply[t]; }, reply: {}, relogins: [], relogin: (pv) => { c.relogins.push([pv, c.S.relogCall]); },
     fingerAct: async (t, body, wait, extra) => { calls.push(['finger:' + t, JSON.parse(JSON.stringify(body))]); if (extra) extra({ ticket: 't1' }); calls.push(['resend:' + t, JSON.parse(JSON.stringify(body))]); if (c.fail) throw c.fail; return c.fres || { done: true }; },
     document: { getElementById: (id) => (id === 'ardlg' ? c.dlg || null : null), createElement: () => (c.dlg = mkDlg()), body: { appendChild: () => {} } } };
   vm.createContext(c);
-  vm.runInContext(ws.slice(a, b) + '\nthis.arHtml = arHtml; this.arLoad = arLoad; this.arMove = arMove; this.arWrite = arWrite; this.arDlg = arDlg; this.arAdd = arAdd; this.arFind = arFind; this.arErr = arErr;', c);
+  vm.runInContext(ws.slice(a, b) + '\nthis.arHtml = arHtml; this.arLoad = arLoad; this.arMove = arMove; this.arWrite = arWrite; this.arDlg = arDlg; this.arAdd = arAdd; this.arFind = arFind; this.arErr = arErr; this.arInUse = arInUse; this.arBrowserSet = arBrowserSet; this.arBrowserNow = arBrowserNow; this.arRename = arRename;', c);
   c.acts = ['other']; c.S.ar = undefined; ok(c.arHtml('claude') === '', 'reason: ar_old_aibd_shows');
   const iso = (m) => new Date(Date.now() - m * 60000).toISOString(), soon = Math.floor(Date.now() / 1000) + 5400;
   const P = { provider: 'claude', all_full: false, accounts: [
@@ -3038,24 +3041,49 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(/到「外掛」打開「多帳號接力」/.test(h) && !/data-aradd/.test(h), 'reason: ar_plugin_off ' + h);
     c.reply.acct_list.plugin_on = true; await c.arLoad(true); h = c.arHtml('claude');
     ok(!h.includes('<b>公司</b>') && h.includes('&lt;b&gt;公司&lt;/b&gt;') && !h.includes('<i>公司</i>'), 'reason: ar_label_as_html');
-    ok(/API Key\(…WXYZ\)/.test(h) && !/data-ardel="claude:a1"/.test(h) && /data-ardel="claude:a2"/.test(h) && /這台原本的登入/.test(h) && /2 席在用/.test(h), 'reason: ar_rows ' + h.slice(0, 600));
-    ok(/data-armv="claude:a1:-1" aria-label="往前" disabled/.test(h) && /data-armv="claude:a3:1" aria-label="往後" disabled/.test(h) && /draggable="true" data-arrow="claude:a2"/.test(h), 'reason: ar_order_controls');
-    ok(/data-arrelog="claude:a1"/.test(h) && !/data-arrelog="claude:a2"/.test(h), 'reason: ar_relog_only_oauth');
-    ok(/請確認 Claude 的服務條款是否允許多帳號/.test(h) && /data-aradd="claude"/.test(h), 'reason: ar_terms_or_add_missing');
+    // ebab8 09:13(Andy 09:1x「保留外框、只去重複」):每組一行 順序 · 名稱 · 方式 · 狀態;動作收進 ⋯;說明收進 ⓘ;框內沒有用量條
+    const hmu = (k) => { c.S.ar.menu = k; const x = c.arHtml('claude'); c.S.ar.menu = ''; return x; };
+    ok(/<span class="arhow">Key…WXYZ<\/span>/.test(h) && /<span class="arhow">OAuth<\/span>/.test(h) && /title="這台原本的登入 · 2 席在用"/.test(h), 'reason: ar_rows ' + h.slice(0, 600));
+    ok(!/data-ardel=|data-armv=|data-arrelog=/.test(h) && /data-armenu="claude:a1"/.test(h) && /data-armenu="claude:a2"/.test(h), 'reason: ar_actions_not_in_menu');
+    ok(!/data-ardel="claude:a1"/.test(hmu('claude:a1')) && /data-ardel="claude:a2"/.test(hmu('claude:a2')) && !/data-ardel="claude:a2"/.test(hmu('claude:a1')), 'reason: ar_menu_delete');
+    ok(/data-armv="claude:a1:-1" disabled/.test(hmu('claude:a1')) && /data-armv="claude:a3:1" disabled/.test(hmu('claude:a3')) && /draggable="true" data-arrow="claude:a2"/.test(h), 'reason: ar_order_controls');
+    ok(/data-arrelog="claude:a1"/.test(hmu('claude:a1')) && !/data-arrelog/.test(hmu('claude:a2')), 'reason: ar_relog_only_oauth');
+    ok(!/服務條款|第 1 組到上限/.test(h) && /data-arinfo="claude"/.test(h) && /data-aradd="claude"/.test(h), 'reason: ar_terms_always_shown');
+    c.S.ar.info = 'claude'; ok(/請確認 Claude 的服務條款是否允許多帳號/.test(c.arHtml('claude')) && /第 1 組到上限,新開的席改用下一組/.test(c.arHtml('claude')), 'reason: ar_info_missing'); c.S.ar.info = '';
+    ok(!/class="acq|acmb/.test(h), 'reason: ar_usage_bars_in_box');
+    ok(/<span class="arst">使用中<\/span>/.test(h) && /<span class="arst">到上限<\/span>/.test(h) && /<span class="arst">要重綁<\/span>/.test(h) && /class="arrow on"[^>]*data-arrow="claude:a1"/.test(h), 'reason: ar_state_words ' + h);
+    { const s0 = P.accounts[2].state; P.accounts[2].state = 'ok'; ok(/<span class="arst">待命<\/span>/.test(c.arHtml('claude')) && c.arInUse('claude').id === 'a1', 'reason: ar_standby'); P.accounts[0].state = 'limit'; ok(c.arInUse('claude').id === 'a3', 'reason: ar_in_use_next'); P.accounts[0].state = 'ok'; P.accounts[2].state = s0; }
+    { const r1 = Math.floor(Date.now() / 1000) + 3600, r2 = r1 + 1800, d2 = new Date(r2 * 1000), w2 = String(d2.getHours()).padStart(2, '0') + ':' + String(d2.getMinutes()).padStart(2, '0'); P.accounts[1].usage = [{ window: '5h', used_pct: 100, resets_at: r1 }, { window: '7d', used_pct: 100, resets_at: r2 }, { window: '7d', used_pct: 50, resets_at: r2 + 9999 }];
+      ok(c.arHtml('claude').includes('<span class="arst">到上限 ' + w2 + ' 恢復</span>'), 'reason: ar_limit_reset_time ' + w2); P.accounts[1].usage = []; }
+    { const one = JSON.parse(JSON.stringify(P)); one.accounts = [one.accounts[0]]; const keep = c.S.ar.d.providers; c.S.ar.d.providers = [one]; const h1 = c.arHtml('claude'); ok(!/argrip/.test(h1) && /draggable="false"/.test(h1), 'reason: ar_grip_with_one'); c.S.ar.d.providers = keep; ok(/argrip/.test(h), 'reason: ar_grip_missing'); }
+    // 每組自己的瀏覽器(Andy 09:1x;6770f acct_browser)
+    ok(/data-arbrowser="claude:a1"/.test(h) && !/data-arbrowser="claude:a2"/.test(h) && /<option value="" selected>預設\(Firefox\)<\/option>/.test(h), 'reason: ar_browser_pick ' + h);
+    { const a1 = c.arFind({ pv: 'claude', id: 'a1' }); ok(c.arBrowserNow('claude', a1) === 'firefox', 'reason: ar_browser_default');
+      calls.length = 0; await c.arBrowserSet('claude', a1, 'chrome'); ok(LS['aib.ws.arBrowser.claude:a1'] === 'chrome' && c.arBrowserNow('claude', a1) === 'chrome' && !calls.length, 'reason: ar_browser_local');
+      c.acts = ALL.concat('acct_browser'); await c.arBrowserSet('claude', a1, 'page'); ok(calls.length === 1 && calls[0][0] === 'acct_browser' && calls[0][1].id === 'a1' && calls[0][1].browser === null && c.arBrowserNow('claude', a1) === 'page', 'reason: ar_browser_sent ' + JSON.stringify(calls));
+      await c.arBrowserSet('claude', a1, 'chrome'); ok(calls[1][1].browser === 'chrome', 'reason: ar_browser_id_sent');
+      await c.arBrowserSet('claude', a1, ''); ok(!('aib.ws.arBrowser.claude:a1' in LS) && calls[2][1].browser === null && c.arBrowserNow('claude', a1) === 'firefox', 'reason: ar_browser_clear');
+      a1.browser = 'chrome'; ok(c.arBrowserNow('claude', a1) === 'chrome', 'reason: ar_browser_from_aibd'); a1.browser = 'opera-x'; ok(c.arBrowserNow('claude', a1) === 'firefox', 'reason: ar_browser_unknown_id'); delete a1.browser; c.acts = ALL.slice(); calls.length = 0; }
+    // 改名(6770f acct_label,不叫指紋)
+    ok(!/data-arren=/.test(hmu('claude:a2')), 'reason: ar_rename_without_act'); c.acts = ALL.concat('acct_label'); ok(/data-arren="claude:a2"/.test(hmu('claude:a2')), 'reason: ar_rename_in_menu');
+    { const a2 = c.arFind({ pv: 'claude', id: 'a2' }); c.S.ar.ren = 'claude:a2'; ok(/data-arrenv="claude:a2"[^>]*value="&lt;b&gt;公司&lt;\/b&gt;"/.test(c.arHtml('claude')), 'reason: ar_rename_box');
+      calls.length = 0; await c.arRename('claude', a2, '<b>公司</b>'); ok(!calls.length && /名稱沒變/.test(c.S.ar.msg.claude), 'reason: ar_rename_unchanged_sent');
+      await c.arRename('claude', a2, '  '); ok(!calls.length && /名稱要寫/.test(c.S.ar.msg.claude), 'reason: ar_rename_empty_sent');
+      await c.arRename('claude', a2, ' 新  名 '); ok(calls.length && calls[0][0] === 'acct_label' && calls[0][1].id === 'a2' && calls[0][1].label === '新 名' && c.S.ar.ren === '' && c.S.ar.msg.claude === '已改名為「新 名」', 'reason: ar_rename_sent ' + JSON.stringify(calls[0])); }
+    c.acts = ALL.slice(); calls.length = 0;
     { const d3 = new Date((Math.floor(Date.now() / 1000) - 180) * 1000), hm3 = String(d3.getHours()).padStart(2, '0') + ':' + String(d3.getMinutes()).padStart(2, '0');
       ok(h.includes('<div class="arnote">' + hm3 + ' 從「原本」換到「&lt;i&gt;公司&lt;/i&gt;」(@ab12)') && !/NaN/.test(h), 'reason: ar_last_relay ' + h); }
     { const keep = P.last_relay.at; P.last_relay.at = new Date(Date.now() - 60000).toISOString(); ok(!/NaN/.test(c.arHtml('claude')) && /換到/.test(c.arHtml('claude')), 'reason: ar_last_relay_iso'); P.last_relay.at = 'junk'; ok(!/NaN|換到/.test(c.arHtml('claude')), 'reason: ar_last_relay_junk'); P.last_relay.at = keep; }
-    ok(/<b>40%<\/b>/.test(h) && /acq full[^"]*"><i>每週<\/i>/.test(h), 'reason: ar_usage_slots');
     P.all_full = true; P.earliest_reset = soon; h = c.arHtml('claude'); const hm = new Date(soon * 1000); const want = String(hm.getHours()).padStart(2, '0') + ':' + String(hm.getMinutes()).padStart(2, '0');
     ok(h.includes('全部帳號都到上限,最快 ' + want + ' 恢復'), 'reason: ar_all_full'); P.all_full = false;
     P.supported = false; h = c.arHtml('claude'); ok(!/data-aradd/.test(h), 'reason: ar_add_for_unsupported'); P.supported = true;
     P.accounts[1].guard = 'differs'; P.accounts[2].guard = 'missing'; h = c.arHtml('claude'); ok(/主設定改過,下次開席前會自動重連一次帳號夾/.test(h) && /守門設定缺了/.test(h), 'reason: ar_guard_words'); P.accounts[1].guard = P.accounts[2].guard = undefined;
     c.fail = Object.assign(new Error('x'), { body: { reason: 'too_many' } }); await c.arWrite('claude', 'acct_remove', { provider: 'claude', id: 'a2' }, 'x'); ok(/最多 8 組/.test(c.S.ar.msg.claude), 'reason: ar_too_many_words'); c.fail = null;
-    c.acts = ALL.filter((x) => x !== 'provider_relogin'); h = c.arHtml('claude'); ok(!/data-arrelog/.test(h) && /data-aradd/.test(h), 'reason: ar_relog_gated_on_wrong_act'); c.acts = ALL.slice();
+    c.acts = ALL.filter((x) => x !== 'provider_relogin'); h = c.arHtml('claude'); c.S.ar.menu = 'claude:a1'; ok(!/data-arrelog/.test(c.arHtml('claude')) && /data-aradd/.test(h), 'reason: ar_relog_gated_on_wrong_act'); c.S.ar.menu = ''; c.acts = ALL.slice();
     c.fail = Object.assign(new Error('x'), { status: 404, body: { reason: 'ticket' } }); await c.arWrite('claude', 'acct_remove', { provider: 'claude', id: 'a2' }, 'x'); ok(c.S.ar.msg.claude === '這次驗證過期或用過了,再按一次', 'reason: ar_ticket_expired_words ' + c.S.ar.msg.claude);
     c.fail = Object.assign(new Error('x'), { status: 410, body: { reason: 'key_expired' } }); await c.arWrite('claude', 'acct_remove', { provider: 'claude', id: 'a2' }, 'x'); ok(/只暫留 5 分鐘;要再貼一次 Key/.test(c.S.ar.msg.claude), 'reason: ar_key_expired_words'); c.fail = null;
-    c.acts = ['acct_list']; h = c.arHtml('claude'); ok(!/data-aradd|data-ardel|data-armv|data-arrelog/.test(h) && /draggable="false"/.test(h), 'reason: ar_button_without_act'); c.acts = ALL.slice();
-    c.S.ar.del = 'claude:a3'; h = c.arHtml('claude'); ok(/確定刪除\?這組的登入會真的刪掉,不能救回<\/span><button type="button" class="k n" data-ardelok="claude:a3">/.test(h), 'reason: ar_delete_not_two_step'); c.S.ar.del = '';
+    c.acts = ['acct_list']; h = c.arHtml('claude'); ok(!/data-aradd|data-ardel|data-armv|data-arrelog|data-armenu/.test(h) && /draggable="false"/.test(h), 'reason: ar_button_without_act'); c.acts = ALL.slice();
+    c.S.ar.del = 'claude:a3'; h = c.arHtml('claude'); ok(/確定刪除「備用」\?這組的登入會真的刪掉,不能救回<\/span><button type="button" class="k n" data-ardelok="claude:a3">/.test(h), 'reason: ar_delete_not_two_step'); c.S.ar.del = '';
     // 拖曳 / ↑↓ 只改草稿
     c.arMove('claude', 'a3', 0); ok(c.S.ar.ord.claude.join() === 'a3,a1,a2' && /data-arordsave="claude"/.test(c.arHtml('claude')) && c.arHtml('claude').indexOf('data-arrow="claude:a3"') < c.arHtml('claude').indexOf('data-arrow="claude:a1"'), 'reason: ar_move_draft');
     c.arMove('claude', 'a3', 2); ok(!c.S.ar.ord.claude, 'reason: ar_move_back_keeps_draft');
@@ -3084,11 +3112,18 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     // OAuth:走重綁那條(acct_add)
     c.arDlg('claude'); d.pick('oauth'); d.e('label').value = '家裡'; await c.arAdd();
     ok(c.relogins.length === 1 && c.relogins[0][1].type === 'acct_add' && c.relogins[0][1].body.method === 'oauth' && c.relogins[0][1].body.label === '家裡' && !d.open, 'reason: ar_oauth_not_relogin_flow');
+    ok(!('browser' in c.relogins[0][1].body) && c.relogins[0][1].browser === 'firefox' && /data-arf="browser"/.test(d.html) && /<option value="chrome">Chrome<\/option>/.test(d.html), 'reason: ar_add_browser_default ' + JSON.stringify(c.relogins[0][1]));
+    c.arDlg('claude'); d.pick('oauth'); d.e('label').value = '家裡2'; d.e('browser').value = 'chrome'; await c.arAdd(); ok(c.relogins[1][1].browser === 'chrome' && c.relogins[1][1].keepBrowser === 'chrome' && !('browser' in c.relogins[1][1].body), 'reason: ar_add_browser_pick');
+    c.acts = ALL.concat('acct_browser'); c.arDlg('claude'); d.pick('oauth'); d.e('label').value = '家裡3'; d.e('browser').value = 'chrome'; await c.arAdd(); ok(c.relogins[2][1].body.browser === 'chrome', 'reason: ar_add_browser_not_sent');
+    c.arDlg('claude'); d.pick('oauth'); d.e('label').value = '家裡4'; d.e('browser').value = 'page'; await c.arAdd(); ok(!('browser' in c.relogins[3][1].body) && c.relogins[3][1].browser === 'page', 'reason: ar_add_browser_page'); c.acts = ALL.slice(); c.relogins.length = 1;
     c.arDlg('gemini'); d.pick('oauth'); d.e('label').value = 'g'; await c.arAdd(); ok(/還不能從這裡登入/.test(d.e('archk').textContent) && c.relogins.length === 1, 'reason: ar_oauth_unsupported');
   })());
   ok(ws.includes("for (let i = 0; !url && r && r.login_id && C && i < 20; i++) { await new Promise((ok) => setTimeout(ok, 1500)); const q = await act('provider_relogin_state', { login_id: String(r.login_id) }).catch(() => null); if (q && q.state === 'failed') break; url = okUrl(q && q.url); }"), 'reason: ar_oauth_late_url');
   ok(ws.includes("const C = S.relogCall || null; S.relogCall = null;") && ws.includes("const r = await fingerAct(C ? C.type : 'provider_relogin', C ? C.body : { provider: pv }, ") && ws.includes("if (acct) { arLoad(true); return render(); }"), 'reason: ar_relogin_wiring');
-  ok(ws.includes("S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id }; relogin(k.pv);") && ws.includes("if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }") && ws.includes("if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序');"), 'reason: ar_clicks_not_wired');
+  ok(ws.includes("S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv);") && ws.includes("if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }") && ws.includes("if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序');"), 'reason: ar_clicks_not_wired');
+  ok(ws.includes("{ const b = x.closest('[data-armenu]'); if (b) { if (S.ar) S.ar.menu = S.ar.menu === b.dataset.armenu ? '' : b.dataset.armenu; return render(); } }") && ws.includes("{ const b = x.closest('[data-arinfo]'); if (b) { if (S.ar) S.ar.info = S.ar.info === b.dataset.arinfo ? '' : b.dataset.arinfo; return render(); } }") && ws.includes("if (a && inp) arRename(k.pv, a, inp.value); return; } }"), 'reason: ar_menu_info_rename_clicks');
+  ok(ws.includes("if (iu && !iu.first && iu.method !== 'api_key') S.relogCall = { type: 'provider_relogin', body: { provider: pv, account_id: iu.id }, label: iu.label || iu.id, browser: arBrowserNow(pv, iu) }; return relogin(pv); }"), 'reason: ar_top_relogin_not_in_use');
+  ok(ws.includes("const brw = C && C.browser ? C.browser : rlBrowserNow(pv); let opened = false;") && ws.includes("if (t && t.dataset && t.dataset.arbrowser) { const k = arKey(t.dataset.arbrowser), a = arFind(k); if (a) arBrowserSet(k.pv, a, t.value); }") && ws.includes("cur = iu ? arBrowserNow(k, iu) : rlBrowserNow(k);"), 'reason: ar_browser_relogin_wiring');
   ok(ws.includes("el.addEventListener('drop', (e) => {") && ws.includes("if (f && t && f.pv === t.pv) e.preventDefault();") && ws.includes('${open ? lines + arHtml(k) :'), 'reason: ar_drag_or_card_not_wired');
   { // 驗證卡(aibd 沒給 shown 時)
     const lines = ['acct_add', 'acct_remove', 'acct_order'].map((k) => (ws.match(new RegExp('\\n    ' + k + ': \\(b(, first)?\\) => .*')) || [''])[0]);

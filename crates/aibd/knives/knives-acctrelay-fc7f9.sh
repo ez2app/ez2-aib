@@ -12,7 +12,7 @@ kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 
 # AR1 帳號名稱當 HTML 畫
-k '<b>${esc(a.label || (a.first ? '\''原本的登入'\'' : a.id))}</b>' '<b>${a.label || (a.first ? '\''原本的登入'\'' : a.id)}</b>'
+k '<b class="arnm">${esc(name)}</b>' '<b class="arnm">${name}</b>'
 # AR2 帶票重送仍帶 API Key(3e53b M2:Key 只送一次)
 k 'fingerAct('\''acct_add'\'', body, undefined, () => { delete body.key; return {}; })' 'fingerAct('\''acct_add'\'', body, undefined, () => ({}))'
 # AR3 Key 框送出後沒清
@@ -20,17 +20,17 @@ k '    kin.value = '\'''\''; // 框裡不留' '    // 框裡不留'
 # AR4 舊 aibd 也去呼叫 acct_list
 k 'if (!arHas('\''acct_list'\'')) return;' 'if (false) return;'
 # AR5 第 1 組(原本的登入)出刪除鈕
-k 'if (!a.first && arHas('\''acct_remove'\'')) b.push(' 'if (arHas('\''acct_remove'\'')) b.push('
+k 'if (!a.first && arHas('\''acct_remove'\'')) m.push(' 'if (arHas('\''acct_remove'\'')) m.push('
 # AR6 沒有 acct_remove 也出刪除鈕
-k 'if (!a.first && arHas('\''acct_remove'\'')) b.push(' 'if (!a.first) b.push('
+k 'if (!a.first && arHas('\''acct_remove'\'')) m.push(' 'if (!a.first) m.push('
 # AR7 沒有 acct_order 也出排序鈕
-k 'if (arHas('\''acct_order'\'') && L.length > 1) b.push(' 'if (L.length > 1) b.push('
+k 'const canMove = arHas('\''acct_order'\'') && L.length > 1;' 'const canMove = L.length > 1;'
 # AR8 刪除一按就送
-k 'b.push(A.del === key ?' 'b.push(true ?'
+k 'const del = A.del === key ?' 'const del = true ?'
 # AR9 全部到上限沒說最快幾點恢復
 k 'const full = P && P.all_full ?' 'const full = false ?'
 # AR10 沒提醒服務條款
-k '<div class="arnote">請確認 ${esc(nm)} 的服務條款是否允許多帳號;AIB 不替你判斷</div>' ''
+k '請確認 ${esc(nm)} 的服務條款是否允許多帳號;AIB 不替你判斷。' ''
 # AR11 存了順序草稿沒清
 k 'if (type === '\''acct_order'\'') delete S.ar.ord[pv];' ''
 # AR12 順序被別人改過仍留舊草稿
@@ -50,7 +50,7 @@ k ''\''加入 '\'' + nm + '\'' API Key(…'\'' + l4 + '\'')'\''' ''\''加入 '\'
 # AR19 拖到別家也能放
 k 'if (f && t && f.pv === t.pv) e.preventDefault();' 'if (f && t) e.preventDefault();'
 # AR20 API Key 那組也出重綁
-k 'if (a.method !== '\''api_key'\'' && RELOG_NAME[pv] && arHas('\''provider_relogin'\'')) b.push(' 'if (RELOG_NAME[pv] && arHas('\''provider_relogin'\'')) b.push('
+k 'const relog = a.method !== '\''api_key'\'' && RELOG_NAME[pv] && arHas('\''provider_relogin'\'');' 'const relog = RELOG_NAME[pv] && arHas('\''provider_relogin'\'');'
 # AR21 有席在用沒說白話
 k '  const AR_ERR = { in_use:' '  const AR_ERR = { in_usex:'
 # AR23 接替紀錄的名稱當 HTML
@@ -62,7 +62,7 @@ kc '.arrow[draggable="true"]{cursor:grab}' '.arrow{cursor:grab}'
 # AR25 不支援的家也出加帳號
 k 'arHas('\''acct_add'\'') && (!P || P.supported !== false) ?' 'arHas('\''acct_add'\'') ?'
 # AR26 守門設定不同沒說
-k 'a.guard === '\''differs'\'' ? '\'' · 主設定改過' 'a.guard === '\''x'\'' ? '\'' · 主設定改過'
+k 'a.guard === '\''differs'\'' ? '\''主設定改過' 'a.guard === '\''x'\'' ? '\''主設定改過'
 # AR27 每家上限沒白話
 k 'too_many: '\''每家最多 8 組帳號'\'',' 'too_manyx: '\''每家最多 8 組帳號'\'','
 # AR28 加帳號的 url 稍後才有就失敗
@@ -76,7 +76,7 @@ k 'const lr = Number.isFinite(lrAt) && lrAt > 0 ?' 'const lr = P && P.last_relay
 # AR32 驗證過期沒白話(刪除 / 改順序也會碰到,用中性字)
 k 'ticket: '\''這次驗證過期或用過了,再按一次'\'',' 'ticketx: '\''這次驗證過期或用過了,再按一次'\'','
 # AR33 重綁鈕看錯 act
-k 'RELOG_NAME[pv] && arHas('\''provider_relogin'\'')) b.push(' 'RELOG_NAME[pv] && arHas('\''acct_add'\'')) b.push('
+k '&& RELOG_NAME[pv] && arHas('\''provider_relogin'\'');' '&& RELOG_NAME[pv] && arHas('\''acct_add'\'');'
 # AR34 金鑰暫存過期沒說要再貼
 k 'key_expired: '\''等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加'\'',' 'key_expiredx: '\''等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加'\'','
 # AR35 金鑰過期沒回到輸入框
@@ -101,3 +101,65 @@ k 'bad_acct_remove: '\''這組帳號' 'bad_acct_removex: '\''這組帳號'
 k 'key_helper: '\''這一組 API Key 帳號的席開不了'\'' };' 'key_helperx: '\''這一組 API Key 帳號的席開不了'\'' };'
 # AR45 開席 key_helper 沒白話
 k 'if (e.code === '\''key_helper'\'') return' 'if (e.code === '\''key_helperx'\'') return'
+# AR40 框內又畫用量條
+k '<span class="arst">${esc(st.w)}</span>${relog ?' '<span class="arst">${esc(st.w)}</span>${arSlot(a, '\''5h'\'', nowS)}${relog ?'
+# AR41 動作沒收進 ⋯(常駐)
+k 'const menu = A.menu === key && m.length ?' 'const menu = m.length ?'
+# AR42 ⋯ 鈕不出
+k '${m.length ? `<button type="button" class="k armore"' '${false ? `<button type="button" class="k armore"'
+# AR43 ⋯ 點了不開
+k 'S.ar.menu = S.ar.menu === b.dataset.armenu ? '\'''\'' : b.dataset.armenu;' 'S.ar.menu = '\'''\'';'
+# AR44 說明常駐(沒收進 ⓘ)
+k 'const info = A.info === pv ?' 'const info = true ?'
+# AR45 ⓘ 點了不開
+k 'S.ar.info = S.ar.info === b.dataset.arinfo ? '\'''\'' : b.dataset.arinfo;' 'S.ar.info = '\'''\'';'
+# AR46 狀態:使用中認錯(不看是不是第一個可用)
+k 'inUse && inUse.id === a.id ? { w: '\''使用中'\'', dot: '\''hg'\'' }' 'true ? { w: '\''使用中'\'', dot: '\''hg'\'' }'
+# AR47 使用中不跳過到上限的
+k 'return L.find((a) => a.state === '\''ok'\'') || null;' 'return L[0] || null;'
+# AR48 到上限沒寫幾點恢復
+k 'return { w: '\''到上限'\'' + (r ? '\'' '\'' + arHm(r) + '\'' 恢復'\'' : '\'''\''), dot: '\''hr'\'' };' 'return { w: '\''到上限'\'', dot: '\''hr'\'' };'
+# AR49 恢復時間取最早(兩格都滿要等最晚那格)
+k 'return t.length ? Math.max(...t) : 0; }' 'return t.length ? Math.min(...t) : 0; }'
+# AR50 恢復時間算進沒滿的那格
+k 'x.used_pct >= 100 && Number(x.resets_at) > nowS).map(' 'Number(x.resets_at) > nowS).map('
+# AR51 只有 1 組也出拖曳把手
+k 'const grip = canMove ?' 'const grip = true ?'
+# AR52 每組瀏覽器下拉不出
+k '${relog ? arBrowserPick(pv, a, nm) : '\'''\''}' '${'\'''\''}'
+# AR53 每組瀏覽器沒記
+k 'if (v) localStorage.setItem(arBrKey(pv, a.id), v); else localStorage.removeItem(arBrKey(pv, a.id));' 'void 0;'
+# AR54 每組瀏覽器沒送後端
+k 'if (arHas('\''acct_browser'\'')) { try { await act('\''acct_browser'\'', { id: a.id, browser: v && v !== '\''page'\'' ? v : null }); }' 'if (false) { try { await act('\''acct_browser'\'', { id: a.id, browser: v && v !== '\''page'\'' ? v : null }); }'
+# AR55 這個瀏覽器當 id 送後端
+k 'browser: v && v !== '\''page'\'' ? v : null }); }' 'browser: v || null }); }'
+# AR56 後端記的瀏覽器不讀
+k 'return typeof a.browser === '\''string'\'' && L.some((x) => x.id === a.browser) ? a.browser : '\'''\'';' 'return '\'''\'';'
+# AR57 後端記的瀏覽器不在表上也用
+k '&& L.some((x) => x.id === a.browser) ? a.browser : '\'''\'';' '? a.browser : '\'''\'';'
+# AR58 重綁不用這組的瀏覽器
+k 'label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = '\'''\'';' 'label: a.label || a.id }; if (S.ar) S.ar.menu = '\'''\'';'
+# AR59 relogin 不看這組的瀏覽器
+k 'const brw = C && C.browser ? C.browser : rlBrowserNow(pv);' 'const brw = rlBrowserNow(pv);'
+# AR60 加帳號選的瀏覽器沒用
+k 'label, browser: bv || rlBrowserNow(pv), keepBrowser: bv };' 'label, browser: rlBrowserNow(pv), keepBrowser: bv };'
+# AR61 加帳號選的瀏覽器沒送後端
+k 'if (bv && bv !== '\''page'\'' && arHas('\''acct_browser'\'')) body.browser = bv;' 'if (false) body.browser = bv;'
+# AR62 加帳號送瀏覽器給舊後端
+k 'if (bv && bv !== '\''page'\'' && arHas('\''acct_browser'\'')) body.browser = bv;' 'if (bv && bv !== '\''page'\'') body.browser = bv;'
+# AR63 改名沒改也送
+k 'if (label === String(a.label || '\'''\'')) { S.ar.ren = '\'''\'';' 'if (false) { S.ar.ren = '\'''\'';'
+# AR64 改名空白也送
+k 'if (!label) { S.ar.msg[pv] = '\''名稱要寫(只給你自己看)'\''; return render(); }' ''
+# AR65 改名沒去多餘空白
+k 'const label = String(raw || '\'''\'').replace(/\s+/g, '\'' '\'').trim();' 'const label = String(raw || '\'''\'');'
+# AR66 沒有 acct_label 也出改名
+k 'if (arHas('\''acct_label'\'')) m.push(' 'if (true) m.push('
+# AR67 改名框把名稱當 HTML
+k 'aria-label="新名稱" value="${esc(a.label || '\'''\'')}">' 'aria-label="新名稱" value="${a.label || '\'''\''}">'
+# AR68 刪除確認沒寫哪一組
+k '確定刪除「${esc(name)}」?' '確定刪除?'
+# AR69 守門警告沒顯示
+k '${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : '\'''\''}' '${'\'''\''}'
+# AR70 頂端重綁打到原本的登入(不是使用中那組)
+k 'if (iu && !iu.first && iu.method !== '\''api_key'\'') S.relogCall =' 'if (false) S.relogCall ='

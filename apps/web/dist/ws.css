@@ -1940,8 +1940,22 @@ label.rvr{cursor:pointer}
 .arbox .arh{display:flex;align-items:center;gap:8px}.arbox .arh .arnote{flex:1}
 .arbox .arnote{font-size:12px;color:var(--dim)}.arbox .arfull{font-size:12px;color:var(--red)}
 .arrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 2px;border-radius:8px}.arrow[draggable="true"]{cursor:grab}
-.arrow .argrip{color:var(--dim);font-size:12px}.arrow .arn{font-weight:700;min-width:1.2em}.arrow .arl{display:flex;flex-direction:column;flex:1;min-width:120px}
-.arrow .arq{display:grid;grid-template-columns:1fr 1fr;gap:10px;flex-basis:100%;padding-left:18px}.arrow .aw{font-style:normal;font-size:11px;color:var(--mute)}.arrow .skb{display:flex;gap:6px;flex-wrap:wrap;align-items:center;flex-basis:100%;padding-left:18px}.arrow .skdel{font-size:12px;color:var(--red)}
+.arrow .argrip{color:var(--dim);font-size:12px}
+.arrow .argrip{visibility:hidden;cursor:grab}
+.arrow:hover .argrip,.arrow:focus-within .argrip{visibility:visible}
+.arrow.on{background:color-mix(in srgb,var(--gold) 7%,transparent)}
+.arrow .arnm{flex:1;min-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.arrow .arhow,.arrow .arst{font-size:12px;color:var(--dim);white-space:nowrap}
+.arrow.on .arst{color:var(--gold2)}
+.arrow .arbr{background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 4px;font:inherit;font-size:12px;max-width:140px;width:auto}
+.arrow .armore{padding:0 8px;line-height:1.6}
+.arrow .armenu,.arrow .arsub{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-left:24px}
+.arrow .armenu{justify-content:flex-end}
+.arrow .arwarn{font-size:12px;color:var(--red)}
+.arbox .arib{border:0;background:none;color:var(--dim);cursor:pointer;font:inherit;font-size:14px;padding:0 2px}
+.arbox .arib[aria-expanded="true"]{color:var(--gold2)}
+.arbox .arsp{flex:1}
+.arbox .arinfo{font-size:12px;color:var(--dim);line-height:1.55;padding:6px 8px;border-radius:8px;background:var(--panel2)}.arrow .arn{font-weight:700;min-width:1.2em}.arrow .arl{display:flex;flex-direction:column;flex:1;min-width:120px}
 .arord{display:flex;gap:6px}.armeth{display:flex;gap:16px;font-size:13px}.armeth label{flex-direction:row;align-items:center;gap:4px}
 .skform label[hidden]{display:none}
 .icard{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:6px 0 4px 18px}.icard .icb{display:flex;flex-direction:column;gap:3px;min-width:0}.icard .icb>b{font-size:12px;color:var(--mute)}.icard .pdr{display:grid;grid-template-columns:92px minmax(0,1fr);gap:6px;font-size:12px;align-items:baseline}.icard .pdk{color:var(--mute)}.icard .pdv{overflow-wrap:anywhere;min-width:0}.icard a{color:inherit;text-decoration:underline;overflow-wrap:anywhere}

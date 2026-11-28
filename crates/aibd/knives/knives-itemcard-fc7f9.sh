@@ -117,8 +117,8 @@ k 'const rf = icRefused(x.card || { refused: x.refused }), more = (rf ?' 'const 
 k 'return m ? '\''開頭有不准的設定 '\'' + m[1] + '\''(會讓技能拿到額外權限)'\'' : IC_REFUSED[r] || r; }' 'return IC_REFUSED[r] || r; }'
 # SV19 aibd drop_next 沒照
 k 'if (Number(V.dropNext) > 0) return V.list.find(' 'if (false) return V.list.find('
-# SV20 草稿版沒標
-k '${x.draft === true ? '\'' · 草稿(沒換上)'\'' : '\'''\''}' '${'\'''\''}'
+# SV20 容量滿沒白話
+k 'versions_full: '\''這份技能的版本總容量滿了' 'versions_fullx: '\''這份技能的版本總容量滿了'
 # SV21 存檔卡沒說所有席都讀說明
 k 'r[1].push(['\'''\'', '\''說明(description)所有席每次對話開頭都會讀到'\'']); return r; }; }' 'return r; }; }'
 # SK37 貼上隱形字元照收
@@ -169,3 +169,5 @@ k 'skSay(r && (r.nothing === true || r.unchanged === true) ? '\''沒有改動,�
 k 'fh = typeof F.hash8 === '\''string'\'' ? F.hash8 : typeof F.sha8 === '\''string'\'' ? F.sha8 : '\'''\'',' 'fh = typeof F.hash8 === '\''string'\'' ? F.hash8 : false ? F.sha8 : '\'''\'','
 # SV34 刪版卡不認 aibd 的 sha8
 k 'first && typeof first.sha8 === '\''string'\'' ? first.sha8 : '\'''\'', h8 = fh || P.hash8;' 'false ? first.sha8 : '\'''\'', h8 = fh || P.hash8;'
+# SV35 版本清單檔壞了沒白話
+k 'versions_index: '\''版本清單檔壞了' 'versions_indexx: '\''版本清單檔壞了'

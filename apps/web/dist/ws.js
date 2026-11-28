@@ -1360,7 +1360,7 @@
   const SK_INVIS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069]|(?!^)\uFEFF|\uDB40[\uDC00-\uDC7F]/; // 3e53b M6:Unicode tag、零寬、雙向控制、非開頭的 BOM
   const SK_SAVE = '存(要本人驗證)';
   // c2f0b 3df519ceeb 的 reason(同 repos:未核准是 owner_check_not_approved,由 errText 說)
-  const SK_ERR = { skills_built_in_page_only: '只有這台 AIB 的內建頁能改技能', page_only: '只有這台 AIB 的內建頁能改技能', name: '名字只能用小寫英文、數字與 -,不能用系統保留名', text: '內文有不能存的字元(要是 UTF-8、不能有空字元)', front_matter: '開頭要是 ---、name: 名字;description 要加引號(冒號、# 或 [ * 開頭會讓 AI 讀不到這個技能)', too_big: '內文超過 256 KB',
+  const SK_ERR = { versions_full: '這份技能的版本總容量滿了;先刪掉幾個用不到的舊版再存', version_missing: '這一版的檔案不見了(可能被別處刪掉),重新讀', versions_link: '版本資料夾裡有捷徑 / 連結,為了安全不讀也不寫;請看一下 AIB 資料夾', versions_index: '版本清單檔壞了,為了安全先不動;請重新讀,還是不行就回報', skills_built_in_page_only: '只有這台 AIB 的內建頁能改技能', page_only: '只有這台 AIB 的內建頁能改技能', name: '名字只能用小寫英文、數字與 -,不能用系統保留名', text: '內文有不能存的字元(要是 UTF-8、不能有空字元)', front_matter: '開頭要是 ---、name: 名字;description 要加引號(冒號、# 或 [ * 開頭會讓 AI 讀不到這個技能)', too_big: '內文超過 256 KB',
     base_sha_needed: '這份技能已經有內容,要先打開最新版再改', changed: '別人剛改過這份技能,關掉重新打開再改', exists: '已經有同名的技能或東西,沒有蓋掉', local_copy: '這是舊的本機副本(不是連結),這頁不動它', not_ours: '那個位置不是 AIB 建的連結,沒有動它',
     root_is_link: '技能資料夾本身是連結,為了安全不寫', no_skill: '沒有這個技能(可能剛被刪掉),重新讀清單', not_a_folder: '那個位置不是一般資料夾,沒有動它', ticket: '這次驗證單過期或用過了,再按一次', provider: '這一版只能開關 Claude 的技能', bin_move: '搬到垃圾桶失敗,沒有刪',
     front_matter_key: '開頭有不准的設定(例 allowed-tools、hooks),會讓技能拿到額外權限,沒有存 / 不能啟用', card: '開頭 metadata 底下的卡片欄位有不收的字', invisible: '有看不見的控制字元,整份不收', description_too_long: '說明最多 1024 字' }; // c2f0b 片 1+2 / 3e53b M6
@@ -1553,7 +1553,7 @@
       if (can('skill_version_revert') && x.current !== true) b.push(`<button type="button" class="k" data-skvback="${v}"${dis}>回退到這版</button>`);
       if (can('skill_version_delete') && x.current !== true) b.push(V.del === v ? `<span class="skdel">刪掉 v${v}?不能救回</span><button type="button" class="k n" data-skvdelok="${v}"${dis}>確定刪除</button><button type="button" class="k" data-skvdel="0">取消</button>` : `<button type="button" class="k" data-skvdel="${v}"${dis}>刪除</button>`);
       const add = Number(x.add) || 0, del = Number(x.del) || 0, av = icStr(x.author_version);
-      return `<div class="skvr${x.current === true ? ' on' : ''}"><span class="skvv">v${v}${av ? ' · ' + esc(av) : ''}${x.current === true ? ' · 現用' : ''}${x.draft === true ? ' · 草稿(沒換上)' : ''}${Number(x.v) === skvLastOk(V) ? ' · 最後確認版' : ''}</span><span class="hv">${esc(skvAt(x.at))} · ${esc(skvSrc(x.source))} · +${add} −${del} · ${esc(icStr(x.hash8))}</span>${b.length ? `<span class="skb">${b.join('')}</span>` : ''}</div>`;
+      return `<div class="skvr${x.current === true ? ' on' : ''}"><span class="skvv">v${v}${av ? ' · ' + esc(av) : ''}${x.current === true ? ' · 現用' : ''}${Number(x.v) === skvLastOk(V) ? ' · 最後確認版' : ''}</span><span class="hv">${esc(skvAt(x.at))} · ${esc(skvSrc(x.source))} · +${add} −${del} · ${esc(icStr(x.hash8))}</span>${b.length ? `<span class="skb">${b.join('')}</span>` : ''}</div>`;
     }).join('');
     const ext = V.external ? '<div class="apin skrf">⚠️ 現用的 SKILL.md 被這頁以外的地方改過(跟最新一版不同);下次存檔會記成新的一版</div>' : ''; // c2f0b external
     const view = V.view ? `<div class="skvview"><div class="skvh"><b>${esc(V.view.title)}</b><button type="button" class="k" data-skvclose="1">關掉</button></div><pre class="skvpre">${V.view.html}</pre></div>` : '';
@@ -1712,19 +1712,54 @@
     return `<span class="acq${old ? ' st' : r.used_pct >= 100 ? ' full' : r.used_pct >= 60 ? ' hi' : ''}"><i>${lab}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`;
   }
   const arHm = (sec) => { const d = new Date(sec * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  // ebab8 09:13 派工(Andy 09:1x「保留外框、只去重複」):用量條與重綁只在上面那組(使用中);框內每組一行 順序 · 名稱 · 方式 · 狀態 · 瀏覽器 · ⋯;說明收進 ⓘ
+  // Andy 09:1x「每一個子帳號也應該要能選定自己獨立的瀏覽器」:每組存自己的瀏覽器(頁面 localStorage + 6770f acct_browser),重綁 / 加帳號開網址用這組的
+  function arInUse(pv) { const P = arAccts(pv).P, L = P ? P.accounts.filter((a) => a && typeof a.id === 'string') : []; return L.find((a) => a.state === 'ok') || null; }
+  function arReset(a, nowS) { const t = (Array.isArray(a.usage) ? a.usage : []).filter((x) => x && typeof x.used_pct === 'number' && x.used_pct >= 100 && Number(x.resets_at) > nowS).map((x) => Number(x.resets_at)); return t.length ? Math.max(...t) : 0; }
+  function arState(a, inUse, nowS) {
+    if (a.state === 'limit') { const r = arReset(a, nowS); return { w: '到上限' + (r ? ' ' + arHm(r) + ' 恢復' : ''), dot: 'hr' }; }
+    if (a.state === 'relogin') return { w: '要重綁', dot: 'hr' };
+    if (a.state === 'ok') return inUse && inUse.id === a.id ? { w: '使用中', dot: 'hg' } : { w: '待命', dot: '' };
+    return { w: '量不到', dot: '' };
+  }
+  const arBrKey = (pv, id) => 'aib.ws.arBrowser.' + pv + ':' + id;
+  function arBrowserOf(pv, a) { // 這組自己設的(頁面記的優先,其次後端記的),沒有 = ''(跟這家預設)
+    let v = ''; try { v = localStorage.getItem(arBrKey(pv, a.id)) || ''; } catch (_) { /* 讀不到:照後端記的 */ }
+    const L = S.rlList || [];
+    if (v === 'page' || L.some((x) => x.id === v)) return v;
+    return typeof a.browser === 'string' && L.some((x) => x.id === a.browser) ? a.browser : '';
+  }
+  const arBrowserNow = (pv, a) => (a && arBrowserOf(pv, a)) || rlBrowserNow(pv);
+  async function arBrowserSet(pv, a, v) {
+    try { if (v) localStorage.setItem(arBrKey(pv, a.id), v); else localStorage.removeItem(arBrKey(pv, a.id)); } catch (_) { /* 存不了:這次有效 */ }
+    if (arHas('acct_browser')) { try { await act('acct_browser', { id: a.id, browser: v && v !== 'page' ? v : null }); } catch (e) { if (S.ar) S.ar.msg[pv] = '瀏覽器只記在這個頁面,AIB 沒存到:' + arErr(e); } }
+    render();
+  }
+  function arBrowserPick(pv, a, nm) {
+    const L = S.rlList || [], cur = arBrowserOf(pv, a), defId = rlBrowserNow(pv), defNm = defId === 'page' ? '這個瀏覽器' : ((L.find((x) => x.id === defId) || {}).name || defId);
+    return `<select class="acsel arbr" data-arbrowser="${esc(pv + ':' + a.id)}" aria-label="${esc(nm)} 這組重綁用的瀏覽器" title="這組重綁時用哪個瀏覽器開登入頁"><option value=""${cur ? '' : ' selected'}>預設(${esc(defNm)})</option><option value="page"${cur === 'page' ? ' selected' : ''}>這個瀏覽器</option>${L.map((b) => `<option value="${esc(b.id)}"${cur === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
+  }
   function arHtml(pv) {
     if (!arHas('acct_list') || !S.ar || !S.ar.d) return '';
     if (!S.ar.d.plugin_on) return '<div class="arbox off"><span class="arnote">要先登入好多組帳號、用到上限自動接替:到「外掛」打開「多帳號接力」</span></div>';
-    const { P, L, changed } = arAccts(pv), A = S.ar, nowS = Math.floor(Date.now() / 1000), busy = A.busy ? ' disabled' : '', nm = AR_NAME[pv] || pv;
+    const { P, L, changed } = arAccts(pv), A = S.ar, nowS = Math.floor(Date.now() / 1000), busy = A.busy ? ' disabled' : '', nm = AR_NAME[pv] || pv, inUse = arInUse(pv);
+    const canMove = arHas('acct_order') && L.length > 1;
     const rows = L.map((a, i) => {
-      const key = pv + ':' + a.id, how = a.method === 'api_key' ? 'API Key' + (a.key_last4 ? '(…' + String(a.key_last4).slice(-4) + ')' : '') : 'OAuth';
-      const st = AR_ST[a.state] || AR_ST.unknown, dot = a.state === 'ok' ? 'hg' : a.state === 'limit' || a.state === 'relogin' ? 'hr' : '';
-      const b = [];
-      if (arHas('acct_order') && L.length > 1) b.push(`<button type="button" class="k" data-armv="${esc(key)}:-1" aria-label="往前"${i === 0 ? ' disabled' : busy}>↑</button><button type="button" class="k" data-armv="${esc(key)}:1" aria-label="往後"${i === L.length - 1 ? ' disabled' : busy}>↓</button>`);
-      if (a.method !== 'api_key' && RELOG_NAME[pv] && arHas('provider_relogin')) b.push(`<button type="button" class="k" data-arrelog="${esc(key)}"${S.relog && !S.relog.done ? ' disabled' : busy}>重綁</button>`);
-      if (!a.first && arHas('acct_remove')) b.push(A.del === key ? `<span class="skdel">確定刪除?這組的登入${a.method === 'api_key' ? '與金鑰' : ''}會真的刪掉,不能救回</span><button type="button" class="k n" data-ardelok="${esc(key)}"${busy}>確定刪除</button><button type="button" class="k" data-ardel="">取消</button>` : `<button type="button" class="k" data-ardel="${esc(key)}"${busy}>刪除</button>`);
-      const use = (Number(a.seats_using) > 0 ? ` · ${Number(a.seats_using)} 席在用` : '') + (a.guard === 'differs' ? ' · 主設定改過,下次開席前會自動重連一次帳號夾' : a.guard === 'missing' ? ' · 守門設定缺了,下次開席前會自動補連' : '');
-      return `<div class="arrow" draggable="${arHas('acct_order') && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"><span class="argrip" aria-hidden="true">⋮⋮</span><span class="arn">${i + 1}</span><span class="hd ${dot}"></span><span class="arl"><b>${esc(a.label || (a.first ? '原本的登入' : a.id))}</b><i class="aw">${esc(how)}${a.first ? ' · 這台原本的登入' : ''} · ${esc(st)}${esc(use)}</i></span><span class="arq">${arSlot(a, '5h', nowS)}${arSlot(a, '7d', nowS)}</span><span class="skb">${b.join('')}</span></div>`;
+      const key = pv + ':' + a.id, how = a.method === 'api_key' ? 'Key' + (a.key_last4 ? '…' + String(a.key_last4).slice(-4) : '') : 'OAuth';
+      const st = arState(a, inUse, nowS), name = a.label || (a.first ? '原本的登入' : a.id);
+      const guard = a.guard === 'differs' ? '主設定改過,下次開席前會自動重連一次帳號夾' : a.guard === 'missing' ? '守門設定缺了,下次開席前會自動補連' : '';
+      const tip = (a.first ? '這台原本的登入' : '') + (Number(a.seats_using) > 0 ? (a.first ? ' · ' : '') + Number(a.seats_using) + ' 席在用' : '');
+      const relog = a.method !== 'api_key' && RELOG_NAME[pv] && arHas('provider_relogin');
+      const m = [];
+      if (canMove) m.push(`<button type="button" class="k" data-armv="${esc(key)}:-1"${i === 0 ? ' disabled' : busy}>往前</button><button type="button" class="k" data-armv="${esc(key)}:1"${i === L.length - 1 ? ' disabled' : busy}>往後</button>`);
+      if (relog) m.push(`<button type="button" class="k" data-arrelog="${esc(key)}"${S.relog && !S.relog.done ? ' disabled' : busy}>重綁</button>`);
+      if (arHas('acct_label')) m.push(`<button type="button" class="k" data-arren="${esc(key)}"${busy}>改名</button>`);
+      if (!a.first && arHas('acct_remove')) m.push(`<button type="button" class="k" data-ardel="${esc(key)}"${busy}>刪除</button>`);
+      const menu = A.menu === key && m.length ? `<span class="armenu" role="menu">${m.join('')}</span>` : '';
+      const del = A.del === key ? `<div class="arsub"><span class="skdel">確定刪除「${esc(name)}」?這組的登入${a.method === 'api_key' ? '與金鑰' : ''}會真的刪掉,不能救回</span><button type="button" class="k n" data-ardelok="${esc(key)}"${busy}>確定刪除</button><button type="button" class="k" data-ardel="">取消</button></div>` : '';
+      const ren = A.ren === key ? `<div class="arsub"><input class="skin" data-arrenv="${esc(key)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="新名稱" value="${esc(a.label || '')}"><button type="button" class="k g" data-arrenok="${esc(key)}"${busy}>存名稱</button><button type="button" class="k" data-arren="">取消</button></div>` : '';
+      const grip = canMove ? '<span class="argrip" aria-hidden="true">⋮⋮</span>' : '';
+      return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${tip ? ` title="${esc(tip)}"` : ''}>${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length ? `<button type="button" class="k armore" data-armenu="${esc(key)}" aria-label="${esc(name)} 的動作" aria-expanded="${A.menu === key ? 'true' : 'false'}">⋯</button>` : ''}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
     }).join('');
     const full = P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
     const lrAt = P && P.last_relay ? (typeof P.last_relay.at === 'number' ? P.last_relay.at : Date.parse(P.last_relay.at) / 1000) : NaN; // f163c L1:6770f 送 unix 秒(同 earliest_reset);字串也收
@@ -1732,7 +1767,8 @@
     const save = changed ? `<div class="arord"><button type="button" class="k g" data-arordsave="${esc(pv)}"${busy}>存順序(要本人驗證)</button><button type="button" class="k" data-arordundo="${esc(pv)}"${busy}>還原</button></div>` : '';
     const msg = A.msg[pv] ? `<div class="apin skmsg">${esc(A.msg[pv])}</div>` : '';
     const add = arHas('acct_add') && (!P || P.supported !== false) ? `<button type="button" class="k g" data-aradd="${esc(pv)}"${busy}>+ 加帳號</button>` : '';
-    return `<div class="arbox"><div class="arh"><b>帳號接力</b><span class="arnote">${L.length} 組 · 第 1 組到上限,新開的席改用下一組</span>${add}</div>${full}${rows}${save}${lr}${msg}<div class="arnote">請確認 ${esc(nm)} 的服務條款是否允許多帳號;AIB 不替你判斷</div></div>`;
+    const info = A.info === pv ? `<div class="arinfo">第 1 組到上限,新開的席改用下一組(已開的席不換)。${canMove ? '拖曳左邊 ⋮⋮ 或 ⋯ 裡的往前 / 往後改順序,改完按「存順序」。' : ''}每組可以選重綁時用哪個瀏覽器開。請確認 ${esc(nm)} 的服務條款是否允許多帳號;AIB 不替你判斷。</div>` : '';
+    return `<div class="arbox"><div class="arh"><b>帳號接力</b><button type="button" class="arib" data-arinfo="${esc(pv)}" aria-label="帳號接力說明" aria-expanded="${A.info === pv ? 'true' : 'false'}">ⓘ</button><span class="arsp"></span>${add}</div>${info}${full}${rows}${save}${lr}${msg}</div>`;
   }
   function arDlg(pv) {
     let d = document.getElementById('ardlg');
@@ -1744,14 +1780,14 @@
     }
     d.dataset.pv = pv;
     const keyOk = arKeyOk(pv); // 6770f IFACE r4:每家 api_key:bool(false = 這家不收 API Key,不出這個選項)
-    d.innerHTML = `<div class="dw"><div class="dh"><div class="dh1"><span class="kid">🔑</span><span data-art></span><button type="button" class="x" data-arx="1" aria-label="關閉">✕</button></div></div><div class="db skform"><div class="armeth"><label><input class="skin" type="radio" name="arm" value="oauth" data-arm checked> OAuth 登入(開瀏覽器,照重綁流程)</label>${keyOk ? '<label><input class="skin" type="radio" name="arm" value="api_key" data-arm> API Key</label>' : ''}</div><label>名稱(只給你自己看)<input class="skin" data-arf="label" maxlength="40" autocomplete="off" spellcheck="false" placeholder="例:公司帳號"></label><label data-arkeyrow hidden>API Key(只送一次,頁面不留,之後只顯示末 4 碼)<input class="skin" type="password" data-arf="key" autocomplete="off" spellcheck="false"></label><div class="sknote">加入後,用到上限時新開的席會改用下一組;請確認各家服務條款是否允許多帳號</div><div class="skchk" data-archk></div><div class="skfoot"><span class="sksha"></span><button type="button" class="k g" data-argo="1">加入(要本人驗證)</button></div></div></div>`;
+    d.innerHTML = `<div class="dw"><div class="dh"><div class="dh1"><span class="kid">🔑</span><span data-art></span><button type="button" class="x" data-arx="1" aria-label="關閉">✕</button></div></div><div class="db skform"><div class="armeth"><label><input class="skin" type="radio" name="arm" value="oauth" data-arm checked> OAuth 登入(開瀏覽器,照重綁流程)</label>${keyOk ? '<label><input class="skin" type="radio" name="arm" value="api_key" data-arm> API Key</label>' : ''}</div><label>名稱(只給你自己看)<input class="skin" data-arf="label" maxlength="40" autocomplete="off" spellcheck="false" placeholder="例:公司帳號"></label>${RELOG_NAME[pv] ? `<label data-arbrrow>這組登入用哪個瀏覽器開<select class="skin" data-arf="browser"><option value="">跟這家預設</option><option value="page">這個瀏覽器</option>${(S.rlList || []).map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select></label>` : ''}<label data-arkeyrow hidden>API Key(只送一次,頁面不留,之後只顯示末 4 碼)<input class="skin" type="password" data-arf="key" autocomplete="off" spellcheck="false"></label><div class="sknote">加入後,用到上限時新開的席會改用下一組;請確認各家服務條款是否允許多帳號</div><div class="skchk" data-archk></div><div class="skfoot"><span class="sksha"></span><button type="button" class="k g" data-argo="1">加入(要本人驗證)</button></div></div></div>`;
     d.querySelector('[data-art]').textContent = '加 ' + (AR_NAME[pv] || pv) + ' 帳號';
     if (!d.open) d.showModal();
     arDlgPaint(d);
   }
   function arKeyOk(pv) { const P = arAccts(pv).P; return !(P && P.api_key === false); }
   function arDlgMeth(d) { const c = [...d.querySelectorAll('[data-arm]')].find((x) => x.checked); return c ? c.value : 'oauth'; }
-  function arDlgPaint(d) { const k = d.querySelector('[data-arkeyrow]'); if (k) k.hidden = arDlgMeth(d) !== 'api_key'; if (arDlgMeth(d) !== 'api_key') arKeyWipe(d); }
+  function arDlgPaint(d) { const k = d.querySelector('[data-arkeyrow]'); if (k) k.hidden = arDlgMeth(d) !== 'api_key'; const br = d.querySelector('[data-arbrrow]'); if (br) br.hidden = arDlgMeth(d) === 'api_key'; if (arDlgMeth(d) !== 'api_key') arKeyWipe(d); }
   function arKeyWipe(d) { const k = d && d.querySelector('[data-arf="key"]'); if (k) k.value = ''; }
   async function arAdd() {
     const d = document.getElementById('ardlg'); if (!d || !S.ar || S.ar.busy) return;
@@ -1760,7 +1796,9 @@
     if (!label) { chk.textContent = '名稱要寫(只給你自己看,用來分哪一組)'; return; }
     if (method === 'oauth') {
       if (!RELOG_NAME[pv]) { chk.textContent = (AR_NAME[pv] || pv) + ' 還不能從這裡登入,請用 API Key 或開席登入'; return; }
-      d.close(); S.relogCall = { type: 'acct_add', body: { provider: pv, label, method: 'oauth' }, label }; return relogin(pv);
+      const bsel = d.querySelector('[data-arf="browser"]'), bv = bsel ? String(bsel.value || '') : '', body = { provider: pv, label, method: 'oauth' };
+      if (bv && bv !== 'page' && arHas('acct_browser')) body.browser = bv; // 6770f 09:14:acct_add 可帶 browser,新帳號直接記住
+      d.close(); S.relogCall = { type: 'acct_add', body, label, browser: bv || rlBrowserNow(pv), keepBrowser: bv }; return relogin(pv);
     }
     const kin = d.querySelector('[data-arf="key"]'); if (!arKeyOk(pv)) { kin.value = ''; chk.textContent = (AR_NAME[pv] || pv) + ' 這一版還不能用 API Key,請用 OAuth 登入'; return; }
     let key = String(kin.value || '').trim();
@@ -1778,6 +1816,16 @@
     S.ar.busy = true; S.ar.msg[pv] = ''; S.ar.del = ''; render();
     try { await fingerAct(type, body); S.ar.msg[pv] = done; if (type === 'acct_order') delete S.ar.ord[pv]; }
     catch (e) { S.ar.msg[pv] = arErr(e); if ((e && ((e.body && e.body.reason) || e.reason)) === 'order_changed') delete S.ar.ord[pv]; }
+    finally { S.ar.busy = false; arLoad(true); render(); }
+  }
+  async function arRename(pv, a, raw) { // 名稱只給自己看:不叫指紋(6770f acct_label,跟 acct_browser 同類)
+    const label = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!S.ar || S.ar.busy || !arHas('acct_label')) return;
+    if (!label) { S.ar.msg[pv] = '名稱要寫(只給你自己看)'; return render(); }
+    if (label === String(a.label || '')) { S.ar.ren = ''; S.ar.msg[pv] = '名稱沒變,沒有存'; return render(); }
+    S.ar.busy = true; render();
+    try { await act('acct_label', { id: a.id, label }); S.ar.ren = ''; S.ar.msg[pv] = '已改名為「' + label + '」'; }
+    catch (e) { S.ar.msg[pv] = arErr(e); }
     finally { S.ar.busy = false; arLoad(true); render(); }
   }
   function arMove(pv, id, to) { // to = 目標位置(0 起);拖曳與 ↑↓ 共用
@@ -1805,7 +1853,7 @@
       const dot = full ? 'hr' : used.has(k) || mine.length ? 'hg' : '';
       const btn = RELOG_NAME[k] ? relogHtml(k).replace('>重新登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>') : '<button type="button" class="k apic" data-add="1" title="開席 / 檢查">開席</button>';
       const lines = fresh.length ? fresh.map((r) => acuLine(r, nowS)).join('') : `<div class="acl st"><span class="acm">${S.acu ? '還沒有用量紀錄' : '讀取中…'}</span></div>`;
-      const cur = rlBrowserNow(k);
+      const iu = typeof arInUse === 'function' && S.ar && S.ar.d && S.ar.d.plugin_on ? arInUse(k) : null, cur = iu ? arBrowserNow(k, iu) : rlBrowserNow(k); // ebab8 09:1x:卡頭那個 = 使用中那組的
       const pick = `<select class="acsel" data-rlbrowser="${esc(k)}" title="${RELOG_NAME[k] ? '重綁時用哪個瀏覽器開 ' + esc(nm) + ' 登入頁' : esc(nm) + ' 目前用「開席」登入,這個選擇先記著,等 ' + esc(nm) + ' 能從這裡重綁時就用它(Andy 21:3x 每家都要能選)'}" aria-label="${esc(nm)} 重綁用的瀏覽器"><option value="page"${cur === 'page' ? ' selected' : ''}>這個瀏覽器</option>${L.map((b) => `<option value="${esc(b.id)}"${cur === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
       const open = S.acuOpen[k] === true;
       // Andy 21:3x「整齊一致」:收合時固定兩格 5 小時 / 每週(只看共用額度),沒有就「—」;滿了紅、過期灰
@@ -6055,8 +6103,9 @@
       let url = okUrl(r && r.url);
       for (let i = 0; !url && r && r.login_id && C && i < 20; i++) { await new Promise((ok) => setTimeout(ok, 1500)); const q = await act('provider_relogin_state', { login_id: String(r.login_id) }).catch(() => null); if (q && q.state === 'failed') break; url = okUrl(q && q.url); } // 6770f r1:加帳號的 url 可能稍後才有
       if (!url || !r.login_id) throw Object.assign(new Error('no_url'), { reason: 'no_url' });
+      if (C && C.keepBrowser && r && typeof r.id === 'string') { try { localStorage.setItem('aib.ws.arBrowser.' + pv + ':' + r.id, C.keepBrowser); } catch (_) { /* 存不了:這次有效 */ } }
       Object.assign(S.relog, { id: String(r.login_id), url, mode: r.mode === 'device' ? 'device' : 'paste', dcode: r.device_code ? String(r.device_code) : '', msg: '' });
-      const brw = rlBrowserNow(pv); let opened = false;
+      const brw = C && C.browser ? C.browser : rlBrowserNow(pv); let opened = false; // 多帳號接力:這組自己的瀏覽器(Andy 09:1x)
       if (brw !== 'page') opened = !!(await act('provider_relogin_open', { login_id: String(r.login_id), url, browser: brw }).catch(() => null));
       if (!opened) { try { window.open(url, '_blank', 'noopener,noreferrer'); } catch (_) { /* 擋了就按上面的連結 */ } }
       render(); relogPoll(pv, S.relog.id, Date.now() + 610000);
@@ -8703,11 +8752,15 @@
     { const b = x.closest('[data-armv]'); if (b) { const m = /^(.*):(-?1)$/.exec(b.dataset.armv), k = m && arKey(m[1]); if (k && arFind(k)) { const ids = arAccts(k.pv).L.map((a) => a.id); arMove(k.pv, k.id, ids.indexOf(k.id) + Number(m[2])); } return; } }
     { const b = x.closest('[data-arordsave]'); if (b) { const pv = b.dataset.arordsave, ids = S.ar && S.ar.ord[pv]; if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序'); return; } }
     { const b = x.closest('[data-arordundo]'); if (b) { if (S.ar) delete S.ar.ord[b.dataset.arordundo]; return render(); } }
-    { const b = x.closest('[data-arrelog]'); if (b) { const k = arKey(b.dataset.arrelog), a = arFind(k); if (a && !(S.relog && !S.relog.done) && !(S.ar && S.ar.busy)) { S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id }; relogin(k.pv); } return; } }
+    { const b = x.closest('[data-arrelog]'); if (b) { const k = arKey(b.dataset.arrelog), a = arFind(k); if (a && !(S.relog && !S.relog.done) && !(S.ar && S.ar.busy)) { S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv); } return; } }
     { const b = x.closest('[data-ardelok]'); if (b) { const k = arKey(b.dataset.ardelok), a = arFind(k); if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }, '已刪除帳號「' + (a.label || a.id) + '」'); return; } }
-    { const b = x.closest('[data-ardel]'); if (b) { if (S.ar && !S.ar.busy) S.ar.del = b.dataset.ardel; return render(); } }
+    { const b = x.closest('[data-ardel]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.del = b.dataset.ardel; S.ar.menu = ''; } return render(); } }
+    { const b = x.closest('[data-armenu]'); if (b) { if (S.ar) S.ar.menu = S.ar.menu === b.dataset.armenu ? '' : b.dataset.armenu; return render(); } }
+    { const b = x.closest('[data-arinfo]'); if (b) { if (S.ar) S.ar.info = S.ar.info === b.dataset.arinfo ? '' : b.dataset.arinfo; return render(); } }
+    { const b = x.closest('[data-arren]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.ren = b.dataset.arren; S.ar.menu = ''; } return render(); } }
+    { const b = x.closest('[data-arrenok]'); if (b) { const k = arKey(b.dataset.arrenok), a = arFind(k), inp = document.querySelector('[data-arrenv]'); if (a && inp) arRename(k.pv, a, inp.value); return; } }
     if (lcClick(x)) return;
-    const rlb = x.closest('[data-relogin]'); if (rlb && !(S.relog && !S.relog.done)) return relogin(rlb.dataset.relogin);
+    const rlb = x.closest('[data-relogin]'); if (rlb && !(S.relog && !S.relog.done)) { const pv = rlb.dataset.relogin, iu = S.ar && S.ar.d && S.ar.d.plugin_on && arHas('acct_list') ? arInUse(pv) : null; if (iu && !iu.first && iu.method !== 'api_key') S.relogCall = { type: 'provider_relogin', body: { provider: pv, account_id: iu.id }, label: iu.label || iu.id, browser: arBrowserNow(pv, iu) }; return relogin(pv); } // ebab8 09:13:上面那組 = 使用中那組
     if (x.closest('[data-relogsend]')) return relogSend();
     if (x.closest('[data-relogcopy]')) return relogCopy();
     const mvb = x.closest('[data-move]'); if (mvb) { S.moveAsk = mvb.dataset.move; S.moveCode = ''; S.moveMsg = null; render(); const ci = document.querySelector('[data-movecode]'); if (ci) ci.focus(); return; }
@@ -9496,7 +9549,8 @@
   }
   fileSig().then((f) => { if (!VER.files) VER.files = f; }).catch(() => {});
   document.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('[data-reload]')) location.reload(); });
-  document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.rlbrowser) { const pv = t.dataset.rlbrowser; S.rlBrowser[pv] = t.value; try { localStorage.setItem('aib.ws.rlBrowser.' + pv, t.value); } catch (_) { /* 存不了:這次有效 */ } } });
+  document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.rlbrowser) { const pv = t.dataset.rlbrowser, iu = S.ar && S.ar.d && S.ar.d.plugin_on ? arInUse(pv) : null; if (iu && arBrowserOf(pv, iu)) { arBrowserSet(pv, iu, t.value); return; } S.rlBrowser[pv] = t.value; try { localStorage.setItem('aib.ws.rlBrowser.' + pv, t.value); } catch (_) { /* 存不了:這次有效 */ } } });
+  document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.arbrowser) { const k = arKey(t.dataset.arbrowser), a = arFind(k); if (a) arBrowserSet(k.pv, a, t.value); } });
   async function verCheck() {
     if (VER.busy || S.newVer || Date.now() - VER.at < 30000) return;
     VER.busy = true; VER.at = Date.now();
