@@ -1589,7 +1589,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     { const cn = { key: 'claude', id: 'claude', name: 'Claude', open: true, models: [{ id: 'fable', label: 'fable' }, { id: 'opus', label: 'opus' }] };
       const b1 = cx.O(cn, cn, { provider: 'claude' }), b1m = cx.O(cn, cn, { provider: 'claude', model: 'opus' });
       ok(b1.startsWith('<optgroup label="Claude"><option value="claude|" selected>Claude · 它自己的預設模型</option><option value="claude|fable" >') && b1m.includes('<option value="claude|" >Claude · 它自己的預設模型</option>') && b1m.includes('<option value="claude|opus" selected>') && !h1.includes('它自己的預設模型'), 'reason: b1_no_default_row ' + b1.slice(0, 200)); }
-    ok(ws.includes("label: String(m.label || m.id).replace(/\\([^()]*內建別名[^()]*\\)$/, '').slice(0, 80)"), 'reason: b1_alias_note_every_row');
+    ok(ws.includes(": String(m.label || m.id).replace(/\\([^()]*內建別名[^()]*\\)$/, '').slice(0, 80))"), 'reason: b1_alias_note_every_row');
     { // Andy 21:01(n=57 一個下拉 19 列「這個太長了」):品牌分頁 + 只列這一家的模型;值照舊 品牌|模型
       const so = cx.O(cl, cl, { provider: 'claude', model: 'sonnet' }, true);
       ok(!so.includes('optgroup') && so.includes('<option value="claude|" >Opus &#60;x&#62;(預設)</option>') && so.includes('<option value="claude|sonnet" selected>Sonnet(用過)</option>') && !so.includes('Claude · '), 'reason: brand_tab_solo_models ' + so);
@@ -4338,6 +4338,14 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok(JSON.stringify(['zh-TW', 'en', 'ja', 'ko'].map((l) => [box.W[l].col_l, box.W[l].func])) === '[["功能","模組"],["Features","Modules"],["機能","モジュール"],["기능","모듈"]]', 'reason: col_l_and_module_words');
   ok(JSON.stringify(['zh-TW', 'en', 'ja', 'ko'].map((l) => box.W[l].brand)) === '["AIB 多 AI 工作區","AIB Multi-AI Workspace","AIB マルチAIワークスペース","AIB 멀티 AI 워크스페이스"]' && fs.readFileSync(path.join(__dirname, '..', 'dist', 'index.html'), 'utf8').includes('<title>AIB 多 AI 工作區</title>') && !['index.html', 'contacts.html', 'saved.html', 'ws.js', 'app.js', 'saved.js'].some((n) => fs.readFileSync(path.join(__dirname, '..', 'dist', n), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\/\*)/.test(l)).join('\n').includes('多席工作台')), 'reason: brand_name_aib_workspace'); // Andy 05:42「AIB多AI工作區」、05:44「是,全改」
   ok(ws.includes("const lHeadCtrl = `<div class=\"box lcolhd\"><b>${esc(uiW('col_l'))}</b>") && !ws.includes('<b>左欄</b>') && ws.includes("return `<div class=\"bh\"><b>${esc(uiW('func'))}</b>${lBlkCtrl('host')}</div>"), 'reason: col_l_header_not_wired');
+}
+
+// 08de5 0d2bf29e8a(ebab8 05:54 派工、Andy 05:52「模型數字還是沒出現」):/version models[] 的 seen_id ⇒ 下拉「opus · claude-opus-5-5」;沒開過就沒有(不猜);source seen 的列寫 id
+{
+  const l = ws.split('\n').find((x) => x.includes('      const ms = p && Array.isArray(p.models)')), mr = ws.split('\n').find((x) => /^  const MODEL_RE = /.test(x));
+  const box = { p: { models: [{ id: 'opus', label: 'Opus(內建別名)', source: 'alias', seen_id: 'claude-opus-5-5', seen_at: 'x' }, { id: 'sonnet', label: 'sonnet', source: 'alias' }, { id: 'haiku', label: 'haiku', seen_id: 'haiku' }, { id: 'fable', label: 'fable', seen_id: 'x<b>' }, { id: 'grok-4.2', label: 'ignored label', source: 'seen', seen_at: 'y' }] } };
+  vm.createContext(box); vm.runInContext(mr + '\n' + l + '\nthis.ms = ms;', box);
+  ok(JSON.stringify(box.ms.map((m) => m.label)) === '["Opus · claude-opus-5-5","sonnet","haiku","fable","grok-4.2"]', 'reason: model_seen_id_label ' + JSON.stringify(box.ms.map((m) => m.label)));
 }
 
 // Andy 11-29 05:52「所有的ai logo 都跑位了」:品牌分頁鈕 flex 垂直置中、⊘ / 圖 / 字同中線;方框四邊同寬同色、固定 20px(不再只換右框色)

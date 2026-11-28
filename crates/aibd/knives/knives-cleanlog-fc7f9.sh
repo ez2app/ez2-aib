@@ -111,7 +111,7 @@ k 'const pad = L.some((m) => m.dflt) ? '\'''\'' :' 'const pad = true ? '\'''\'' 
 # ADB1b 預設列沒選中
 k '${cur !== null && !cur ? '\''selected'\'' : '\'''\''}>${esc(pre + '\''它自己的預設模型'\'')}' '${'\'''\''}>${esc(pre + '\''它自己的預設模型'\'')}'
 # ADB1c 每列都掛別名說明
-k 'label: String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '\'''\'').slice(0, 80)' 'label: String(m.label || m.id).slice(0, 80)'
+k ': String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '\'''\'').slice(0, 80))' ': String(m.label || m.id).slice(0, 80))'
 # ADB2 加購用量不翻
 k 'seven_day_overage_included: '\''七天 · 加購用量'\'', ' ''
 # ADB2b 長名字不截
@@ -866,6 +866,14 @@ kc '.apmav.lg{width:26px;height:26px;border-radius:50%;' '.apmav.lg{width:26px;h
 k 'progStart('\''打開工作區'\'', LOAD,' 'progStart('\''打開工作台'\'', LOAD,'
 # WS2 配對好了正在打開工作台(Andy 11-29 05:54 / 05:56)
 k '<span>配對好了,正在打開工作區…</span>' '<span>配對好了,正在打開工作台…</span>'
+# MV1 下拉沒帶實際 id(08de5 0d2bf29e8a seen_id 11-29)
+k '+ (typeof m.seen_id === '\''string'\'' && m.seen_id !== m.id' '+ (false && m.seen_id !== m.id'
+# MV2 實際 id 不驗形狀(08de5 0d2bf29e8a seen_id 11-29)
+k '&& /^[A-Za-z0-9 ._()/-]{1,64}$/.test(m.seen_id) ? '\'' · '\'' + m.seen_id : '\'''\''),' '? '\'' · '\'' + m.seen_id : '\'''\''),'
+# MV3 相同 id 也寫兩次(08de5 0d2bf29e8a seen_id 11-29)
+k 'typeof m.seen_id === '\''string'\'' && m.seen_id !== m.id && /^' 'typeof m.seen_id === '\''string'\'' && /^'
+# MV4 seen 列用了 aibd 的 label(08de5 0d2bf29e8a seen_id 11-29)
+k 'label: (m.source === '\''seen'\'' ? m.id : String(' 'label: (false ? m.id : String('
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
