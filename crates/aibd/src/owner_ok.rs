@@ -115,7 +115,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 41] = [
+pub const ACTIONS: [(&str, &str); 43] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -129,6 +129,8 @@ pub const ACTIONS: [(&str, &str); 41] = [
     (crate::receipt_runner::OP, "到測試機跑一份收據"),
     (crate::test_host_add::OP_ADD, "加一台測試機"),
     (crate::test_host_add::OP_REMOVE, "收回一台測試機"),
+    (crate::managed_host_web::OP_ADD, "把測試機交給 AI 夥伴管"),
+    (crate::managed_host_web::OP_REMOVE, "從 AI 夥伴收回測試機"),
     (crate::gh_token::OP, "存 GitHub 權杖"),
     (crate::provider_login::OP, "重新登入 AI"),
     (crate::session_policy_setup::OP, "允許 AIB 在這台開 AI 程式"),
@@ -388,6 +390,41 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 format!("從測試機 {at}收回 aibd 的收據鑰匙")
             }
         }
+        // B3 slice 2 (13.8 L5): the real address, the host key's fingerprint, and for a handover
+        // the partner key's fingerprint and the line's from=; a piece not its shape: no sentence
+        crate::managed_host_web::OP_ADD | crate::managed_host_web::OP_REMOVE => {
+            let fp_of = |k: &str| {
+                v[k].as_str().filter(|fp| {
+                    fp.len() <= 60
+                        && fp.strip_prefix("SHA256:").is_some_and(|b| {
+                            !b.is_empty()
+                                && b.bytes()
+                                    .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+                        })
+                })
+            };
+            let at = format!(
+                "{}({}@{} 埠 {},主機鑰匙 {})",
+                piece(&v, "name")?,
+                piece(&v, "user")?,
+                piece(&v, "hostname")?,
+                n("port")?,
+                fp_of("fingerprint")?
+            );
+            if operation == crate::managed_host_web::OP_ADD {
+                let line = v["line"].as_str()?;
+                if !crate::managed_test::valid_partner_line(line) {
+                    return None;
+                }
+                let from = line.split("from=\"").nth(1)?.split('"').next()?;
+                format!(
+                    "把測試機 {at}交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 {},只收從 {from} 連進來的",
+                    fp_of("partner_fingerprint")?
+                )
+            } else {
+                format!("從測試機 {at}收回 AI 夥伴的鑰匙")
+            }
+        }
         crate::seat_trust::OP => {
             format!("讓席 {} 受信任 {} 小時", seat_code(&v)?, n("hours")?)
         }
@@ -643,6 +680,10 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::receipt_runner::OP, Idle::Unaudited),
     (crate::test_host_add::OP_ADD, Idle::Unaudited),
     (crate::test_host_add::OP_REMOVE, Idle::Unaudited),
+    // a machine already handed over is host_name_taken before the ask
+    (crate::managed_host_web::OP_ADD, Idle::Checked),
+    // a row not there is host_unknown before the ask; each press takes the line away
+    (crate::managed_host_web::OP_REMOVE, Idle::Changes),
     (crate::net_card::OP_PRIVATE, Idle::Unaudited),
     (crate::net_card::OP_LOCAL_SELF, Idle::Unaudited),
     (crate::net_card::OP_NET_ALLOW_ALWAYS, Idle::Unaudited),
@@ -701,6 +742,10 @@ pub const WIRED: &[&str] = &[
     // real address and host key in the window (DESIGN-add-test-host-b4297-1121, 5d33a B1 L1)
     crate::test_host_add::OP_ADD,
     crate::test_host_add::OP_REMOVE,
+    // the partner's line written to / taken from a test machine through the owner's login, the
+    // window showing the real address, both fingerprints and the line (B3 slice 2, 13.8 L5 L6)
+    crate::managed_host_web::OP_ADD,
+    crate::managed_host_web::OP_REMOVE,
     // a seat's held connection, answered on the network card (IFACE-netcard r1, 3e53b)
     crate::net_card::OP_PRIVATE,
     crate::net_card::OP_LOCAL_SELF,
@@ -2048,6 +2093,16 @@ mod tests {
                 "從測試機 owner@192.0.2.7 埠 2222(主機鑰匙 SHA256:ab)收回 aibd 的收據鑰匙",
             ),
             (
+                crate::managed_host_web::OP_ADD,
+                r#"{"name":"lin-macmini","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab+/Cd","partner_fingerprint":"SHA256:pq","line":"no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\"192.0.2.9\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 aib-partner"}"#,
+                "把測試機 lin-macmini(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab+/Cd)交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 SHA256:pq,只收從 192.0.2.9 連進來的",
+            ),
+            (
+                crate::managed_host_web::OP_REMOVE,
+                r#"{"name":"lin-macmini","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab"}"#,
+                "從測試機 lin-macmini(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab)收回 AI 夥伴的鑰匙",
+            ),
+            (
                 crate::seat_rank::OP,
                 r#"{"what":"grant","seat_id":"seat_33ff9a0b1c2d3e4f","role_uid":"reviewer"}"#,
                 "給席 33ff9 角色 reviewer 的權級",
@@ -2097,6 +2152,15 @@ mod tests {
             (
                 crate::test_host_add::OP_ADD,
                 r#"{"hostname":"192.0.2.7 x","port":22,"user":"owner","fingerprint":"SHA256:ab"}"#,
+            ),
+            // a handover whose line has a command= (not the partner shape): no sentence
+            (
+                crate::managed_host_web::OP_ADD,
+                r#"{"name":"lin-macmini","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab","partner_fingerprint":"SHA256:pq","line":"command=\"x\",no-agent-forwarding,no-port-forwarding,no-X11-forwarding,from=\"192.0.2.9\" ssh-ed25519 AAAA aib-partner"}"#,
+            ),
+            (
+                crate::managed_host_web::OP_ADD,
+                r#"{"name":"lin-macmini","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab","line":"no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\"192.0.2.9\" ssh-ed25519 AAAA aib-partner"}"#,
             ),
             ("no.such", r#"{"name":"demo"}"#),
         ] {

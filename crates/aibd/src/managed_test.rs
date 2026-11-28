@@ -109,6 +109,64 @@ pub fn from_trusted<'a>(
     }
 }
 
+/// B3 slice 2 (13.7 / 13.8 L5 L6): run through the owner's login by `/bin/sh` on the test
+/// machine, like `test_host_add`'s fixed commands. What the partner's line replaces nothing on:
+/// the machine's `~/.ssh/authorized_keys` as it is now (at most 60 KB, under what aibd reads of an answer), for the snapshot taken
+/// before the line is written.
+pub const AK_READ: &str = r#"F="$HOME/.ssh/authorized_keys"
+if [ -f "$F" ]; then head -c 60000 "$F"; fi
+exit 0"#;
+
+/// Add the partner line read from standard input once; prints `ADDED <n>`. Only the partner
+/// shape (the three no-forwarding options, `no-user-rc`, `from=`, the `aib-partner` mark, no
+/// `command=`) is written (HM17 on the machine's side too).
+pub const PARTNER_ADD: &str = r#"IFS= read -r L || exit 3
+case "$L" in no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=*" aib-partner") ;; *) exit 3;; esac
+case "$L" in *command=*|*permitopen=*|*tunnel=*|*environment=*) exit 3;; esac
+umask 077
+mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" || exit 4
+F="$HOME/.ssh/authorized_keys"
+touch "$F" || exit 4
+if [ -s "$F" ] && [ -n "$(tail -c1 "$F")" ]; then printf "\n" >> "$F" || exit 4; fi
+grep -qxF -- "$L" "$F" || printf "%s\n" "$L" >> "$F" || exit 4
+chmod 600 "$F" || exit 4
+echo "ADDED $(grep -cxF -- "$L" "$F")""#;
+
+/// Take every `aib-partner` line of the partner key read from standard input
+/// (`ssh-ed25519 <base64>`) out of `~/.ssh/authorized_keys`, keep every other line, then print
+/// `REMOVED <such lines left>` (0 is success) and what the file holds now (at most 60 KB, under what aibd reads of an answer), for
+/// the comparison with the snapshot (L6).
+pub const PARTNER_REMOVE: &str = r#"IFS= read -r K || exit 3
+case "$K" in "ssh-ed25519 "*) ;; *) exit 3;; esac
+case "$K" in *" "*" "*) exit 3;; esac
+F="$HOME/.ssh/authorized_keys"
+[ -f "$F" ] || { echo "REMOVED 0"; exit 0; }
+M=" $K aib-partner"
+T="$F.aib.$$"
+grep -vF -- "$M" "$F" > "$T"
+r=$?
+[ "$r" -le 1 ] || { rm -f "$T"; exit 4; }
+chmod 600 "$T" && mv "$T" "$F" || { rm -f "$T"; exit 4; }
+echo "REMOVED $(grep -cF -- "$M" "$F")"
+head -c 60000 "$F""#;
+
+/// [`PARTNER_REMOVE`]'s answer: what the file holds after the removal, or `None` when a
+/// partner line is left (or the answer is not that shape).
+pub fn removed_then_file(out: &str) -> Option<&str> {
+    let (first, rest) = out.split_once('\n').unwrap_or((out, ""));
+    (first.trim() == "REMOVED 0").then_some(rest)
+}
+
+/// `ssh-ed25519 <base64>` of a public key line, its comment dropped (what a partner line holds
+/// and what [`PARTNER_REMOVE`] is given).
+pub fn key_words(public_line: &str) -> Option<String> {
+    let mut w = public_line.split_whitespace();
+    match (w.next(), w.next()) {
+        (Some("ssh-ed25519"), Some(b)) if valid_b64_key(b) => Some(format!("ssh-ed25519 {b}")),
+        _ => None,
+    }
+}
+
 pub const PARTNER_KEY_FILE: &str = "partner_test_ed25519";
 pub const PARTNER_TAG: &str = "aib-partner";
 
@@ -414,6 +472,103 @@ mod tests {
             host("self-lan", "192.168.1.9"),
             host("named", "andymini.local"),
         ]
+    }
+
+    /// B3 slice 2: the partner scripts as `/bin/sh` runs them on a home of their own: the line
+    /// goes in once and only in the partner shape; taking it away keeps every other line and
+    /// says what is left, so a line added in between is listed (HM18).
+    #[cfg(unix)]
+    #[test]
+    fn the_partner_line_goes_in_once_and_comes_out_alone() {
+        use std::io::Write;
+        const K: &str =
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPartnerPartnerPartnerPartnerPartnerAB";
+        let home = tempfile::tempdir().unwrap();
+        let ssh = home.path().join(".ssh");
+        std::fs::create_dir_all(&ssh).unwrap();
+        let file = ssh.join("authorized_keys");
+        std::fs::write(&file, "ssh-rsa AAAA owner").unwrap(); // no last newline
+        let run = |script: &str, input: &str| {
+            let mut c = std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(script)
+                .env_clear()
+                .env("HOME", home.path())
+                .env("PATH", "/usr/bin:/bin")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+            let o = c.wait_with_output().unwrap();
+            (
+                o.status.code(),
+                String::from_utf8_lossy(&o.stdout).into_owned(),
+            )
+        };
+        let before = run(AK_READ, "").1;
+        assert_eq!(before, "ssh-rsa AAAA owner");
+        let line = format_partner_line("192.0.2.9", K).unwrap();
+        assert_eq!(
+            run(PARTNER_ADD, &format!("{line}\n")),
+            (Some(0), "ADDED 1\n".to_owned())
+        );
+        assert_eq!(
+            run(PARTNER_ADD, &format!("{line}\n")),
+            (Some(0), "ADDED 1\n".to_owned()),
+            "reason: partner_added_twice"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            format!("ssh-rsa AAAA owner\n{line}\n"),
+            "reason: glued_to_the_last_line"
+        );
+        for bad in [
+            format!("command=\"/bin/sh\",{line}"),
+            line.replace("no-agent-forwarding,", ""),
+            line.replace(" aib-partner", " other"),
+            line.replace("no-user-rc,", "no-user-rc,command=\"x\","),
+            "ssh-rsa AAAA evil aib-partner".to_owned(),
+            line.replacen("\" ssh-ed25519", "\",command=\"x\" ssh-ed25519", 1),
+            line.replacen("\" ssh-ed25519", "\",permitopen=\"x:1\" ssh-ed25519", 1),
+        ] {
+            assert_eq!(
+                run(PARTNER_ADD, &format!("{bad}\n")).0,
+                Some(3),
+                "reason: other_shape_added {bad}"
+            );
+        }
+        // the partner adds a line of its own in between
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
+        writeln!(f, "ssh-ed25519 AAAAPARTNERSOWN mine").unwrap();
+        drop(f);
+        let (rc, out) = run(PARTNER_REMOVE, &format!("{K}\n"));
+        assert_eq!(rc, Some(0));
+        let now = removed_then_file(&out).expect("reason: not_removed");
+        assert_eq!(
+            now,
+            "ssh-rsa AAAA owner\nssh-ed25519 AAAAPARTNERSOWN mine\n"
+        );
+        let r = revoke_and_diff(now, &snapshot_lines(&before));
+        assert_eq!(
+            r.added,
+            vec!["ssh-ed25519 AAAAPARTNERSOWN mine".to_owned()],
+            "reason: added_line_not_listed"
+        );
+        assert_eq!(
+            removed_then_file("REMOVED 1\nx"),
+            None,
+            "reason: left_line_taken_as_removed"
+        );
+        assert_eq!(
+            run(PARTNER_REMOVE, "ssh-ed25519 A B C\n").0,
+            Some(3),
+            "reason: any_key_taken"
+        );
+        assert_eq!(key_words(&format!("{K} aib-partner")).as_deref(), Some(K));
     }
 
     /// B3 slice 1 (3e53b Q3): the partner pair is made once by the keygen it is given, with

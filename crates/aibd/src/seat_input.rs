@@ -92,6 +92,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::BROWSER,
     crate::account_relay::LABEL,
     crate::test_host_web::ADD,
+    crate::managed_host_web::ADD,
+    crate::managed_host_web::REMOVE,
     crate::test_host_web::REMOVE,
     crate::net_card_web::LIST,
     crate::net_card_web::ANSWER,
@@ -993,16 +995,26 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 _ => crate::test_host_web::remove(st, body, by).await,
             };
         }
-        // 「把主機交給一位夥伴管」 read-only half (B3 slice 1, IFACE-host-handoff-c2f0b-1128):
-        // the built-in page in this pairing only
-        Some(k @ (crate::managed_host_web::LIST | crate::managed_host_web::CANDIDATES)) => {
+        // 「把主機交給一位夥伴管」(B3 slices 1–2, IFACE-host-handoff-c2f0b-1128): the built-in
+        // page in this pairing only; handing a machine over or taking it back then needs the
+        // owner's fingerprint
+        Some(
+            k @ (crate::managed_host_web::LIST
+            | crate::managed_host_web::CANDIDATES
+            | crate::managed_host_web::ADD
+            | crate::managed_host_web::REMOVE),
+        ) => {
             if held_as_user_page(&page).await || page.carried {
                 return crate::managed_host_web::refuse_page_only();
             }
-            return if k == crate::managed_host_web::LIST {
-                crate::managed_host_web::list(st).await
-            } else {
-                crate::managed_host_web::candidates(st, &body).await
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return match k {
+                crate::managed_host_web::LIST => crate::managed_host_web::list(st).await,
+                crate::managed_host_web::CANDIDATES => {
+                    crate::managed_host_web::candidates(st, &body).await
+                }
+                crate::managed_host_web::ADD => crate::managed_host_web::add(st, body, by).await,
+                _ => crate::managed_host_web::remove(st, body, by).await,
             };
         }
         // the network exception card (IFACE-netcard r1): the built-in page in this pairing only;

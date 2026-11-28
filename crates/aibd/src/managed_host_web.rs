@@ -8,8 +8,17 @@
 //!   (`<data>/trusted/hosts.json`), each with its name, OS, whether it is already handed over and
 //!   why not; never where or as whom (HM14, [`crate::managed_test::candidates`]).
 //!
-//! Nothing connects and nothing is written; adding and taking back (owner's verification) are
-//! the next slice.
+//! - `{"type":"managed_host_add","from":"trusted","name":…,"ticket"?}` (slice 2, 13.7 / 13.8 L5):
+//!   the owner's login reads the machine (its host key must be the pinned one), the window shows
+//!   the real address, the host key's fingerprint, the partner key's fingerprint and the whole
+//!   line; with the approved ticket the machine's `authorized_keys` is read for the snapshot (L6),
+//!   the partner line is written by the fixed script and the row is added.
+//! - `{"type":"managed_host_remove","id":…,"ticket"?}`: the same read, the window, the fixed
+//!   removal of the partner key's marked lines; what the file holds then is compared with the
+//!   snapshot and every line added in between is answered as `extra_lines` (HM18).
+//!
+//! The owner's login is used only for those fixed commands (as `test_host_web`'s, whose ssh
+//! helpers these are); the first version hands over Mac test machines only (`/bin/sh` there).
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -19,6 +28,16 @@ use crate::api::AppState;
 
 pub const LIST: &str = "managed_host_list";
 pub const CANDIDATES: &str = "managed_host_candidates";
+pub const ADD: &str = "managed_host_add";
+pub const REMOVE: &str = "managed_host_remove";
+
+/// The owner operation that writes the partner's line to a test machine (13.8 L5).
+pub const OP_ADD: &str = "host.partner_add";
+/// The owner operation that takes it away (13.8 L6).
+pub const OP_REMOVE: &str = "host.partner_remove";
+
+/// One add or removal at a time (the row and the machine's file stay in step).
+static ROW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn refuse(status: StatusCode, reason: &str) -> Response {
     let message = match reason {
@@ -26,10 +45,23 @@ fn refuse(status: StatusCode, reason: &str) -> Response {
             "machines are handed to a partner from the built-in page in this pairing only"
         }
         "kind" => "body must be {type, kind}; kind is \"test\" in this version",
+        "add_body" => "body must be {type, from:\"trusted\", name, ticket?}",
+        "remove_body" => "body must be {type, id, ticket?}",
+        "host_not_in_list" => "that machine is not on aibd's test machine list",
+        "host_addr_refused" => "that machine's address is one aibd never connects to",
+        "host_name_taken" => "that machine is already handed to a partner",
+        "host_unknown" => "no machine handed to a partner has that id",
+        "host_key_unreachable" => "the owner's login to that machine did not answer",
+        "host_verify_failed" => "that machine is not the one pinned (address, user or host key)",
+        "write_failed" => "the partner's line could not be written on that machine",
+        "remove_failed" => "the partner's line could not be taken away on that machine",
         _ => "the machines handed to a partner could not be read",
     };
     let code = match status {
         StatusCode::BAD_REQUEST => "invalid_request",
+        StatusCode::NOT_FOUND => "not_found",
+        StatusCode::CONFLICT => "conflict",
+        StatusCode::BAD_GATEWAY => "upstream",
         StatusCode::INTERNAL_SERVER_ERROR => "internal",
         _ => "forbidden",
     };
@@ -92,9 +124,346 @@ pub async fn candidates(st: AppState, body: &Value) -> Response {
     }
 }
 
+/// Why a step failed, as the page is told.
+fn status_of(why: &str) -> StatusCode {
+    match why {
+        "host_unknown" => StatusCode::NOT_FOUND,
+        "host_key_unreachable" | "write_failed" | "remove_failed" => StatusCode::BAD_GATEWAY,
+        "store"
+        | "keygen_failed"
+        | "key_unsafe"
+        | "bad_public_key"
+        | "partner_key_half"
+        | "no_home"
+        | "system_dir_unreadable" => StatusCode::INTERNAL_SERVER_ERROR,
+        _ => StatusCode::CONFLICT,
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddRaw {
+    #[serde(rename = "type")]
+    _kind: String,
+    from: String,
+    name: String,
+    #[serde(default)]
+    ticket: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoveRaw {
+    #[serde(rename = "type")]
+    _kind: String,
+    id: String,
+    #[serde(default)]
+    ticket: Option<String>,
+}
+
+/// The owner's login to the machine named `name`, read now: it must reach the pinned address,
+/// port and user, and the host key it reads must be the pinned one.
+fn reach(
+    data: &std::path::Path,
+    name: &str,
+    pinned: (&str, u16, &str, &str),
+) -> Result<(crate::test_host_add::Machine, crate::test_host_add::Read), &'static str> {
+    let (ssh, _) = crate::test_host_web::programs()?;
+    let m = crate::test_host_web::machines_now(data)
+        .ok_or("no_home")?
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .and_then(|(_, m)| m.ok())
+        .ok_or("host_verify_failed")?;
+    let (addr, port, user, _) = pinned;
+    if m.hostname != addr || m.port != port || m.user != user {
+        return Err("host_verify_failed");
+    }
+    let r = crate::test_host_web::probe(&ssh, &m).map_err(|_| "host_key_unreachable")?;
+    same_key(&r.hostkey, pinned.3)?;
+    Ok((m, r))
+}
+
+/// The host key the owner's login read must be the pinned one, whole (`host_verify_failed`).
+fn same_key(read: &str, pinned: &str) -> Result<(), &'static str> {
+    if read.is_empty() || read != pinned {
+        return Err("host_verify_failed");
+    }
+    Ok(())
+}
+
+/// One fixed script on `m` through the owner's login, `input` on its standard input.
+fn owner_run(
+    m: &crate::test_host_add::Machine,
+    script: &str,
+    input: Option<String>,
+) -> Option<(bool, String)> {
+    let (ssh, _) = crate::test_host_web::programs().ok()?;
+    let (home, _) = crate::test_host_web::owner()?;
+    let known = std::path::Path::new(&home).join(".ssh").join("known_hosts");
+    let cmd = crate::test_host_add::remote_command(script)?;
+    let args = crate::test_host_add::login_args(m, &known, &cmd).ok()?;
+    crate::test_host_web::run(&ssh, &args, input)
+}
+
+/// The window's ask for `operation` on `m`: the real address, the host key's fingerprint, and
+/// for an add the partner key's fingerprint and the whole line (13.8 L5).
+fn ask(
+    operation: &'static str,
+    name: &str,
+    m: &crate::test_host_add::Machine,
+    hostkey: &str,
+    partner: Option<(&str, &str)>,
+    by: String,
+) -> crate::owner_ok::Ask {
+    let fp = crate::test_host_add::fingerprint;
+    let mut params = json!({
+        "name": name, "hostname": m.hostname, "port": m.port, "user": m.user,
+        "hostkey": hostkey, "fingerprint": fp(hostkey).unwrap_or_default(),
+    });
+    if let Some((public, line)) = partner {
+        params["partner_fingerprint"] = json!(fp(public).unwrap_or_default());
+        params["line"] = json!(line);
+    }
+    crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation,
+        resource: format!("{}@{}:{}", m.user, m.hostname, m.port),
+        params: serde_json::to_vec(&params).unwrap_or_default(),
+        by,
+    }
+}
+
+/// `h_` and 16 hex.
+fn new_id() -> Result<String, &'static str> {
+    let mut b = [0u8; 8];
+    getrandom::fill(&mut b).map_err(|_| "store")?;
+    Ok(format!(
+        "h_{}",
+        b.iter().map(|x| format!("{x:02x}")).collect::<String>()
+    ))
+}
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
+}
+
+/// `managed_host_add`, for the built-in page `by`.
+pub async fn add(st: AppState, body: Value, by: String) -> Response {
+    let Some(req) = serde_json::from_value::<AddRaw>(body)
+        .ok()
+        .filter(|r| r.from == "trusted" && (1..=64).contains(&r.name.len()))
+    else {
+        return refuse(StatusCode::BAD_REQUEST, "add_body");
+    };
+    let data = crate::registry::data_of(&st);
+    let db = st.messages.clone();
+    let (d, name, db2) = (data.clone(), req.name.clone(), db.clone());
+    let facts = tokio::task::spawn_blocking(move || {
+        let file = d
+            .join(crate::trusted_hosts::DIR)
+            .join(crate::trusted_hosts::FILE);
+        let trusted = crate::trusted_hosts::load(&file)
+            .map(|(l, _)| l)
+            .map_err(|_| "host_not_in_list")?;
+        let own = crate::host_addr::own_addresses().unwrap_or_default();
+        let h = crate::managed_test::from_trusted(&trusted, &own, &name)?.clone();
+        if db2
+            .managed_host_list()
+            .map_err(|_| "store")?
+            .iter()
+            .any(|x| x.name == h.name)
+        {
+            return Err("host_name_taken");
+        }
+        let (m, r) = reach(&d, &h.name, (&h.hostname, h.port, &h.user, &h.hostkey))?;
+        let (_, keygen) = crate::test_host_web::programs()?;
+        let public = crate::managed_test::ensure_partner_key(&d, &keygen)?;
+        let words = crate::managed_test::key_words(&public).ok_or("bad_public_key")?;
+        let line = crate::managed_test::format_partner_line(&r.from, &words)?;
+        Ok((h, m, line, public))
+    })
+    .await
+    .unwrap_or(Err("store"));
+    let (h, m, line, public) = match facts {
+        Ok(f) => f,
+        Err(why) => return refuse(status_of(why), why),
+    };
+    let a = ask(
+        OP_ADD,
+        &h.name,
+        &m,
+        &h.hostkey,
+        Some((&public, &line)),
+        by.clone(),
+    );
+    let Some(ticket) = req.ticket else {
+        return crate::repos::asked(&a);
+    };
+    if !crate::owner_ok::approved_for(&ticket, &a) {
+        return crate::repos::not_approved();
+    }
+    let key_path = crate::managed_test::partner_key_path(&data);
+    let done = tokio::task::spawn_blocking(move || {
+        let _held = ROW_LOCK.lock().map_err(|_| "store")?;
+        let before = match owner_run(&m, crate::managed_test::AK_READ, None) {
+            Some((true, text)) => text,
+            _ => return Err("host_key_unreachable"),
+        };
+        match owner_run(
+            &m,
+            crate::managed_test::PARTNER_ADD,
+            Some(format!("{line}\n")),
+        ) {
+            Some((true, out)) if out.trim() == "ADDED 1" => {}
+            _ => return Err("write_failed"),
+        }
+        let row = aib_store::managed_test::ManagedHost {
+            id: new_id()?,
+            name: h.name.clone(),
+            addr: h.hostname.clone(),
+            port: h.port,
+            user: h.user.clone(),
+            hostkey: h.hostkey.clone(),
+            kind: "test".into(),
+            source: "trusted".into(),
+            key_path: key_path.to_string_lossy().into_owned(),
+            added_at: now_unix(),
+            added_by: by.clone(),
+        };
+        let saved = crate::managed_test::save_snapshot(&db, &h.name, &before, row.added_at)
+            .and_then(|()| db.managed_host_add(&row));
+        if saved.is_err() {
+            // no row, no line: take the line away again (best effort, the next add rewrites it)
+            let words = crate::managed_test::key_words(&public).unwrap_or_default();
+            let _ = owner_run(
+                &m,
+                crate::managed_test::PARTNER_REMOVE,
+                Some(format!("{words}\n")),
+            );
+            return Err("store");
+        }
+        Ok((row.id, crate::receipt_link::key_id(&public), by))
+    })
+    .await
+    .unwrap_or(Err("store"));
+    match done {
+        Ok((id, key_id, by)) => {
+            crate::seats::side_event(
+                &st,
+                "host",
+                "host.partner_added",
+                json!({"id": id, "name": req.name, "key_id": key_id, "by": by}),
+            )
+            .await;
+            Json(json!({"done": true, "id": id})).into_response()
+        }
+        Err(why) => refuse(status_of(why), why),
+    }
+}
+
+/// `managed_host_remove`, for the built-in page `by`.
+pub async fn remove(st: AppState, body: Value, by: String) -> Response {
+    let Some(req) = serde_json::from_value::<RemoveRaw>(body)
+        .ok()
+        .filter(|r| (1..=40).contains(&r.id.len()))
+    else {
+        return refuse(StatusCode::BAD_REQUEST, "remove_body");
+    };
+    let data = crate::registry::data_of(&st);
+    let db = st.messages.clone();
+    let (d, id, db2) = (data.clone(), req.id.clone(), db.clone());
+    let facts = tokio::task::spawn_blocking(move || {
+        let row = db2
+            .managed_host_get(&id)
+            .map_err(|_| "store")?
+            .ok_or("host_unknown")?;
+        let (m, _) = reach(
+            &d,
+            &row.name,
+            (&row.addr, row.port, &row.user, &row.hostkey),
+        )?;
+        let (_, keygen) = crate::test_host_web::programs()?;
+        let public = crate::managed_test::ensure_partner_key(&d, &keygen)?;
+        let words = crate::managed_test::key_words(&public).ok_or("bad_public_key")?;
+        Ok((row, m, words))
+    })
+    .await
+    .unwrap_or(Err("store"));
+    let (row, m, words) = match facts {
+        Ok(f) => f,
+        Err(why) => return refuse(status_of(why), why),
+    };
+    let a = ask(OP_REMOVE, &row.name, &m, &row.hostkey, None, by.clone());
+    let Some(ticket) = req.ticket else {
+        return crate::repos::asked(&a);
+    };
+    if !crate::owner_ok::approved_for(&ticket, &a) {
+        return crate::repos::not_approved();
+    }
+    let name = row.name.clone();
+    let done = tokio::task::spawn_blocking(move || {
+        let _held = ROW_LOCK.lock().map_err(|_| "store")?;
+        let out = match owner_run(
+            &m,
+            crate::managed_test::PARTNER_REMOVE,
+            Some(format!("{words}\n")),
+        ) {
+            Some((true, out)) => out,
+            _ => return Err("remove_failed"),
+        };
+        let now = crate::managed_test::removed_then_file(&out).ok_or("remove_failed")?;
+        let outcome = crate::managed_test::revoke_and_diff_from_db(&db, &row.name, now)
+            .map_err(|_| "store")?;
+        db.managed_host_remove(&row.id).map_err(|_| "store")?;
+        Ok(outcome.added)
+    })
+    .await
+    .unwrap_or(Err("store"));
+    match done {
+        Ok(extra) => {
+            crate::seats::side_event(
+                &st,
+                "host",
+                "host.partner_removed",
+                json!({"id": req.id, "name": name, "extra": extra.len(), "by": by}),
+            )
+            .await;
+            Json(json!({"done": true, "removed": true, "extra_lines": extra})).into_response()
+        }
+        Err(why) => refuse(status_of(why), why),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// B3 slice 2: a machine whose host key is not the pinned one is not handed over (a key of
+    /// the same type, another blob, or none).
+    #[test]
+    fn only_the_pinned_host_key_is_the_machine() {
+        let k = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExam";
+        assert_eq!(same_key(k, k), Ok(()));
+        for other in [
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOther",
+            "",
+            "ssh-ed25519",
+        ] {
+            assert_eq!(
+                same_key(other, k),
+                Err("host_verify_failed"),
+                "reason: other_key_taken {other}"
+            );
+        }
+        assert_eq!(
+            same_key("", ""),
+            Err("host_verify_failed"),
+            "reason: no_key_taken"
+        );
+    }
 
     /// B3 slice 1: the list tells the page the pinned address, user and the host key's
     /// fingerprint, never the key path or the whole key line.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# B3 slice 1「把主機交給一位夥伴管」read-only half (c2f0b 11-28; IFACE-host-handoff-c2f0b-1128,
+# B3 slice 1「把主機交給一位夥伴管」slices 1-2 (c2f0b 11-28; IFACE-host-handoff-c2f0b-1128,
 # 3e53b PRE-READ-host-b2b4-3e53b-1128 Q3): managed_hosts table, the partner key made by the
 # system's ssh-keygen, managed_host_list / managed_host_candidates.
 set -euo pipefail
@@ -35,3 +35,21 @@ mt '    serde_json::json!({ "hosts": items })' '    serde_json::json!({ "items":
 # HB8 the list tells the page the key file and the whole key (bites a_listed_host_says_where_and_its_fingerprint_not_its_key_file)
 mw '        "kind": h.kind, "source": h.source,' '        "kind": h.kind, "source": h.source, "key_path": h.key_path, "hostkey": h.hostkey,' \
   a_listed_host_says_where_and_its_fingerprint_not_its_key_file
+# ---- B3 slice 2: the partner's line written / taken back through the owner's login ----
+ow() { python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs "$1" "$2" \
+  --expect-fail "owner_ok::tests::$3" -- cargo test -p aibd --locked --lib "owner_ok::tests::$3"; }
+# HB9 a partner line with command= / permitopen= after from= is written (bites the_partner_line_goes_in_once_and_comes_out_alone)
+mt 'case "$L" in *command=*|*permitopen=*|*tunnel=*|*environment=*) exit 3;; esac' 'case "$L" in *tunnel=*) exit 3;; esac' \
+  the_partner_line_goes_in_once_and_comes_out_alone
+# HB10 the partner line is written again on a second add (bites the_partner_line_goes_in_once_and_comes_out_alone)
+mt 'grep -qxF -- "$L" "$F" || printf "%s\n" "$L" >> "$F" || exit 4' 'printf "%s\n" "$L" >> "$F" || exit 4' \
+  the_partner_line_goes_in_once_and_comes_out_alone
+# HB11 a removal that left a partner line is taken as done (bites the_partner_line_goes_in_once_and_comes_out_alone)
+mt '    (first.trim() == "REMOVED 0").then_some(rest)' '    first.starts_with("REMOVED").then_some(rest)' \
+  the_partner_line_goes_in_once_and_comes_out_alone
+# HB12 a machine answering with another host key is handed over (bites only_the_pinned_host_key_is_the_machine)
+mw '    if read.is_empty() || read != pinned {' '    if read.is_empty() {' \
+  only_the_pinned_host_key_is_the_machine
+# HB13 the window says a handover whose line is not the partner shape (bites the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead)
+ow '                if !crate::managed_test::valid_partner_line(line) {' '                if line.is_empty() {' \
+  the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead
