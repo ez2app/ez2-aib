@@ -8,6 +8,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 st() { python3 -I scripts/knife.py crates/aib-seatopen/src/pipe.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-seatopen --locked --lib "pipe::tests::$3"; }
 # SO-T1 a safe seat keeps claude's built-in tools (Read / Grep / Glob need no approval in -p's default mode)
-st '            if mode == "safe" {' \
-   '            if mode == "safe-not" { // knife' \
+# (B3 slice 3: the line also takes host seats; the anchor follows it, the safe half is cut)
+st '            if mode == "safe" || mode == "host" {' \
+   '            if mode == "safe-not" || mode == "host" { // knife' \
    a_safe_claude_seat_gets_no_built_in_tool
