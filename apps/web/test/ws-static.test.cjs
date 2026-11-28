@@ -87,6 +87,8 @@ for (const t of acts) {
   if (/^skill_(versions|version_(read|revert|delete)|git_(preview|add))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('skill_versions') !== true || !SK_NAME_RE.test(n)) return;") && ws.includes("hasAct('skill_git_preview') !== true) return;") && ws.includes("can = (t) => hasAct(t) === true"), 'reason: branch_only_act_ungated ' + t); continue; }
   if (/^skill_git_(check|update)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('skill_git_check') !== true || !SK_NAME_RE.test(n) || (S.sk && S.sk.busy)) return;") && ws.includes("if (!local && skGit(x) && hasAct('skill_git_check') === true) b.push("), 'reason: branch_only_act_ungated ' + t); continue; } // IFACE-skill-import-versions r3:片 4 後端還沒寫;update 只從 check 的結果才能按
   if (/^acct_(list|add|remove|order)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('DESIGN-multi-account-plugin-ebab8-1127 r1') && ws.includes("if (!arHas('acct_list')) return;") && ws.includes("if (!arHas('acct_list') || !S.ar || !S.ar.d) return '';") && ws.includes("if (!a.first && arHas('acct_remove'))") && ws.includes("if (arHas('acct_order') && L.length > 1)") && ws.includes("const add = arHas('acct_add') && (!P || P.supported !== false) ?"), 'branch-only act is marked: ' + t); continue; }
+  // 6770f B4 頭(site_first_register)合進來前:頁面只在 version.acts 有它、且指引給了站碼才畫鈕。合進來後拿掉這行
+  if (t === 'site_first_register' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (s.why === 'not_registered' && sc && hasAct('site_first_register') === true) {"), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -1104,7 +1106,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         act: async (t, f) => { c.sent.push([t, f]); if (c.fail) throw c.fail; return { ok: true, at: '2026-11-26T05:00:00Z', source: 'opened' }; },
         get: async () => { c.loads++; return c.next || null; }, soft: (p) => p, render: () => { c.renders++; }, localStorage: { m: {}, getItem(k) { return this.m[k] || null; }, setItem(k, v) { this.m[k] = v; }, removeItem(k) { delete this.m[k]; } } };
       vm.createContext(c);
-      vm.runInContext(ws.slice(g0, g1) + '\nthis.X = { GUIDE_W, GUIDE_GO, GUIDE_LIT, GUIDE_STEPS, gState, guideCur, guideNew, guideHtml, guidePreHtml, guideDim, guideOnPanel, guidePick, guideBlocked, guidePathD, gSkipped, guideSkip, gDown, guideLoad, guideRouteOn, hrCheck, sfCopy };', c);
+      vm.runInContext(ws.slice(g0, g1) + '\nthis.X = { GUIDE_W, GUIDE_GO, GUIDE_LIT, GUIDE_STEPS, gState, guideCur, guideNew, guideHtml, guidePreHtml, guideDim, guideOnPanel, guidePick, guideBlocked, guidePathD, gSkipped, guideSkip, gDown, guideLoad, guideRouteOn, hrCheck, sfCopy, sfReg };', c);
       return c;
     };
     const st = (id, done, why, na) => Object.assign({ id, why }, done === undefined ? {} : { done }, na ? { next_act: na } : {});
@@ -1194,10 +1196,22 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       r.S.guide = gH(st('host_handoff', true, 'ok'), st('site_first', false, 'not_registered', 'site_first_register'), { site_url: 'https://site-a.example.test' }); ok(!/打開測試站/.test(r.X.guideHtml()), 'reason: site_first_url_only_when_ok');
       r.S.guide = gH(st('host_handoff', null, 'source_error'), st('site_first', false, 'no_server')); h = r.X.guideHtml();
       ok(/title="先登記一台伺服器\(上面「加一台主機」\)"/.test(h), 'reason: site_first_no_server_words');
-      ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => { const T = r.X.GUIDE_W[l]; return ['no_container', 'no_seat', 'source_error'].every((k) => T.whyStep.host_handoff[k]) && ['no_server', 'no_receipt', 'not_registered', 'source_error'].every((k) => T.whyStep.site_first[k]) && ['howto', 'copy', 'copied', 'prompt', 'open', 'winNo'].every((k) => T.site[k]) && T.go.open_host_seat; }), 'reason: site_first_four_langs');
+      // 6770f 22:2x:not_registered 時指引最上層帶 site_code;頁面只送 {code: site_code} 走驗證窗,不自己讀收據;沒 act / 沒站碼 / 形狀不對不畫
+      { const nr = (sc) => gH(st('host_handoff', false, 'no_container', 'site_first_register'), st('site_first', false, 'not_registered', 'site_first_register'), { site_code: sc, site_url: 'https://site-a.example.test' });
+        r.S.guide = nr('s0007'); ok(!/data-gsfreg/.test(r.X.guideHtml()), 'reason: site_first_reg_needs_act');
+        r.acts = ['guide_done', 'site_first_register']; h = r.X.guideHtml();
+        ok((h.match(/data-gsfreg="1"/g) || []).length === 1 && /data-gsfreg="1">登記這個測試容器<\/button><span class="stn">s0007<\/span>/.test(h), 'reason: site_first_reg_button');
+        for (const bad of [null, '', 's07', 'S0007', 's00071', '../x']) { r.S.guide = nr(bad); ok(!/data-gsfreg/.test(r.X.guideHtml()), 'reason: site_first_reg_code_shape ' + bad); }
+        r.S.guide = nr('s0007'); const fa = []; r.fingerAct = async (ty, b) => { fa.push([ty, b]); return { done: true }; }; r.guideLoad = async () => null;
+        await r.X.sfReg(); ok(fa.length === 1 && fa[0][0] === 'site_first_register' && JSON.stringify(fa[0][1]) === '{"code":"s0007"}' && !r.S.gsfReg.busy && !r.S.gsfReg.err, 'reason: site_first_reg_sends_code_only');
+        r.errText = (e) => e.message; r.fingerAct = async () => { throw Object.assign(new Error('收據不見了'), { code: 'site_receipt_missing' }); }; await r.X.sfReg();
+        ok(/<span class="trm bad">收據不見了<\/span>/.test(r.X.guideHtml()), 'reason: site_first_reg_error_shown');
+        r.fingerAct = async () => { throw Object.assign(new Error('x'), { code: 'finger_cancel' }); }; await r.X.sfReg(); ok(!r.S.gsfReg.err, 'reason: site_first_reg_cancel_quiet');
+        r.S.gsfReg = null; r.acts = ['guide_done']; delete r.guideLoad; }
+      ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => { const T = r.X.GUIDE_W[l]; return ['no_container', 'no_seat', 'source_error'].every((k) => T.whyStep.host_handoff[k]) && ['no_server', 'no_receipt', 'not_registered', 'source_error'].every((k) => T.whyStep.site_first[k]) && ['howto', 'copy', 'copied', 'prompt', 'open', 'winNo', 'reg', 'regBusy'].every((k) => T.site[k]) && T.go.open_host_seat; }), 'reason: site_first_four_langs');
       ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => /SHA256/.test(r.X.GUIDE_W[l].site.prompt)), 'reason: site_first_prompt_asks_sha256'); // 3e53b d1bc N1
     })());
-    ok(ws.includes("      if (x.closest('[data-gsfcopy]')) return sfCopy();"), 'reason: site_first_copy_wired');
+    ok(ws.includes("      if (x.closest('[data-gsfcopy]')) return sfCopy();") && ws.includes("      if (x.closest('[data-gsfreg]')) return sfReg();"), 'reason: site_first_copy_wired');
     // 舊 aibd(404 ⇒ null):整塊不出、面板不動、配對頁不加
     c.S.guide = null;
     const panel = '<div class="apsrc">從這台 AIB 讀的</div><button type="button" class="apc on" data-apcat="life">生活</button><button type="button" class="apc" data-apcat="work">工作</button><button type="button" class="apc sub on" data-apsub="life:0">聊天陪伴</button><button type="button" class="apc sub" data-apsub="life:1">分身</button><button type="button" class="apc" data-aprc="design:0">設計</button><button type="button" class="aprh" data-aprow="brand" aria-expanded="false"><span>AI</span></button><button type="button" class="aprh" data-aprow="mode" aria-expanded="false"><span>模式與權限</span></button><button type="button" class="aprh" data-aprow="persona" aria-expanded="false"><span>人格</span></button><button type="button" class="apmh" data-apmine="1">我的 AI 夥伴</button><button type="button" class="go" data-addgo="1">開</button>';
@@ -1952,6 +1966,7 @@ const fpcChecks = (async () => {
   vm.runInContext(blk + '\nthis.FPC = FPC; this.FP_WHAT = FP_WHAT; this.fpcOpen = fpcOpen; this.fpcDone = fpcDone; this.fpcHtml = fpcHtml; this.fingerAct = fingerAct; this.fpPairCode = fpPairCode;', ctx);
   // 字:表裡每一種都有動作句;權杖不上卡;aibd 給了 words / shown 就照它
   for (const [t, f] of Object.entries(ctx.FP_WHAT)) { const w = f({ name: 'n', path: '/p', mode: 'dgrs', seat_id: 'seat_a', repo: 'r', branch: 'web/x', title: 't', token: 'ghp_SECRET', provider: 'claude', old_code: 'abcde', why: 'y', every_min: 5, text: 'hi', persona_uid: 'p1' }, { plan: { head: '0123456789ab', branch: 'web/a' } }); ok(typeof w[0] === 'string' && w[0].length > 1 && Array.isArray(w[1]), 'reason: fpc_words ' + t); ok(!JSON.stringify(w).includes('ghp_SECRET'), 'reason: fpc_secret_on_card ' + t); }
+  { const w = ctx.FP_WHAT.site_first_register && ctx.FP_WHAT.site_first_register({ code: 's0007' }); ok(w && /測試站 s0007 的容器/.test(w[0]) && /不是宿主/.test(w[0]) && w[1].some(([k, v]) => k === '主機金鑰' && /SHA256/.test(v)), 'reason: fp_site_first_register_words'); } // 6770f IFACE-site-first §二
   ok(ctx.FP_WHAT.seat_open({ mode: 'dgrs', persona_uid: 'p1', repo: 'ez2-aib' })[1].some(([k, v, up]) => k === '權限' && up === true && /跟你本人一樣/.test(v)), 'reason: fpc_dgrs_not_marked_up');
   { const w = ctx.FP_WHAT.persona_propose_approve({ request_id: 'pq9', diff_sha: 'f'.repeat(64) }); ok(w[0] === '把提案寫回人格卡「寫手」' && w[1].some(([k, v, up]) => k === '改動' && v === '+3 −1 行' && up) && w[1].some(([k, v, up]) => k === '對照碼' && v === 'abcdef012345' && up), 'reason: pp_fp_card ' + JSON.stringify(w)); }
   { const w = ctx.FP_WHAT.net_card_answer({ request_id: 'r9', choice: 'hour1' }); ok(w[0] === '讓 ' + w[1][0][1] + ' 連 nas.lan' && w[1].some(([k, v, up]) => k === '目的地' && v === '192.168.1.20:445' && up) && w[1].some(([k, v, up]) => k === '開放' && v === '1 小時' && up), 'reason: net_fp_card_words ' + JSON.stringify(w)); }

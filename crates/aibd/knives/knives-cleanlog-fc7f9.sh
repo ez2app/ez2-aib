@@ -503,6 +503,20 @@ k 'if (C && C.host_mode === '\''not_yet_windows'\'') return true;' 'if (C && C.h
 k 'if (C && C.host_mode === '\''on'\'') return false;' 'if (C && C.host_mode === '\''x'\'') return false;'
 # SFN1 提示句不要 SHA256(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
 k '產簽核單給我審;簽核單要在畫面印出容器主機鑰匙的完整 SHA256,跑完' '產簽核單給我審,跑完'
+# SR1 沒 act 也畫登記鈕(6770f 22:2x site_code / IFACE-site-first §二)
+k 'if (s.why === '\''not_registered'\'' && sc && hasAct('\''site_first_register'\'') === true) {' 'if (s.why === '\''not_registered'\'' && sc) {'
+# SR2 站碼不核形狀(6770f 22:2x site_code / IFACE-site-first §二)
+k '    const sc = G && typeof G.site_code === '\''string'\'' && /^s[0-9]{4}$/.test(G.site_code) ? G.site_code : '\'''\'';' '    const sc = G && typeof G.site_code === '\''string'\'' ? G.site_code : '\'''\'';'
+# SR3 送出多帶欄位(6770f 22:2x site_code / IFACE-site-first §二)
+k 'await fingerAct('\''site_first_register'\'', { code: sc });' 'await fingerAct('\''site_first_register'\'', { code: sc, site_url: G.site_url });'
+# SR4 錯誤不顯示(6770f 22:2x site_code / IFACE-site-first §二)
+k '${R.err ? `<span class="trm bad">${esc(R.err)}</span>` : '\'''\''}</div></div>`; }' '</div></div>`; }'
+# SR5 取消也報錯(6770f 22:2x site_code / IFACE-site-first §二)
+k 'R.err = (e && e.code === '\''finger_cancel'\'') ? '\'''\'' : errText(e);' 'R.err = errText(e);'
+# SR6 登記鈕沒接(6770f 22:2x site_code / IFACE-site-first §二)
+k '      if (x.closest('\''[data-gsfreg]'\'')) return sfReg();' '      if (x.closest('\''[data-gsfreg-x]'\'')) return sfReg();'
+# SR7 驗證窗沒字(6770f 22:2x site_code / IFACE-site-first §二)
+k '    site_first_register: (b) => ['\''把測試站 '\''' '    site_first_register_x: (b) => ['\''把測試站 '\'''
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
