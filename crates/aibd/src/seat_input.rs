@@ -78,6 +78,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::plugins_page::TIER_GET,
     crate::plugins_page::TIER_SET,
     crate::disk_clean::SCAN,
+    crate::disk_clean_progress::KIND,
     crate::disk_clean::APPLY,
     crate::disk_clean::EMPTY,
     crate::disk_clean::LOG,
@@ -772,6 +773,18 @@ pub async fn act(
                 );
             }
             return crate::disk_clean::scan_act(&st).await;
+        }
+        // the scan's progress (IFACE-diskclean-progress r0): the built-in page only, as the scan
+        Some(crate::disk_clean_progress::KIND) => {
+            let progress_as_user_page = held_as_user_page(&page).await;
+            if progress_as_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "disk-clean is used from the built-in page only",
+                );
+            }
+            return Json(crate::disk_clean_progress::SCAN.json()).into_response();
         }
         // the clean log names the home folder's paths as the scan does: the built-in page only
         Some(crate::disk_clean::LOG) => {
