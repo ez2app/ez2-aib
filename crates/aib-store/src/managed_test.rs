@@ -283,6 +283,14 @@ impl MessageDb {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// Every host assigned to some seat (distinct ids).
+    pub fn seat_hosts_assigned(&self) -> Result<Vec<String>> {
+        let conn = self.read()?;
+        let mut st = conn.prepare("SELECT DISTINCT host_id FROM seat_hosts ORDER BY host_id")?;
+        let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// A host taken back: it leaves every seat it was assigned to; the seats it left.
     pub fn seat_hosts_drop_host(&self, host_id: &str) -> Result<Vec<String>> {
         let id = host_id.to_owned();
