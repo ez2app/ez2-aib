@@ -151,6 +151,7 @@ pub mod send_back;
 pub mod sent_trail;
 pub mod server;
 pub mod session_output;
+pub mod session_policy_add;
 pub mod session_policy_setup;
 pub mod sessions;
 pub mod skills_page;

@@ -603,10 +603,11 @@ pub async fn state(State(st): State<AppState>) -> Response {
         let dirs = search_dirs(&data);
         let found: Vec<Look> = PROVIDERS.iter().map(|n| look(n, &dirs)).collect();
         let found = placed_verified(found, &data, aib_seatopen::measured::this_platform(), false);
-        (file_state(&path), found, path)
+        let (can_add, would_add) = crate::session_policy_add::state_fields(&path, &found);
+        (file_state(&path), found, path, can_add, would_add)
     })
     .await;
-    let Ok((policy, found, path)) = looked else {
+    let Ok((policy, found, path, can_add, would_add)) = looked else {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "look failed");
     };
     let programs: Vec<String> = st
@@ -629,6 +630,9 @@ pub async fn state(State(st): State<AppState>) -> Response {
             "programs": programs,
             "found": rows,
             "can_write": writes_here() && found.iter().any(|l| l.kind == LookKind::Native),
+            // 補登: a file there, and programs a look finds it does not name (aibd decides)
+            "can_add": can_add,
+            "would_add": would_add,
             "policy_path": path.to_string_lossy(),
         })),
     )
