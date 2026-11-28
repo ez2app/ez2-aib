@@ -106,11 +106,12 @@ pub const REASONS: &[&str] = &[
     "update_running",
 ];
 
-/// How much a kind of item matters (DEV-cleanup-catalog-ebab8-1128 §三, ebab8 15:1x): 1 safe
+/// How much a kind of item matters (DECISION-cleanup-catalog-ebab8-1128 r1 定案 3): 1 safe
 /// (comes back by itself), 2 build output (can be rebuilt, slower next time), 3 look first, 4 the
 /// owner's own (AIB lists it only). Decided here by the rule's `why`, never by the page or by a
 /// line's own word (OPINION-cleancatalog-6770f §總原則); a `why` not in the table is 3.
 pub const LEVELS: &[(&str, u8)] = &[
+    // 🟢 1 safe: C1–C6
     ("old_version", 1),
     ("download_cache", 1),
     ("app_cache", 1),
@@ -118,22 +119,28 @@ pub const LEVELS: &[(&str, u8)] = &[
     ("old_release", 1),
     ("trash_emptied", 1),
     ("trash_seven_days", 1),
+    // 🔵 2 build output: D1 D2 D3 D5 D6 D7
     ("build_cache", 2),
+    ("merged_tree", 2),
     ("green_done", 2),
     ("idle_2h", 2),
     ("emergency", 2),
-    ("merged_tree", 2),
-    ("old_bundle", 2),
     ("node_modules", 2),
+    ("test_browser_profile", 2),
+    ("xcode_cache", 2),
+    // 🟠 3 look first: D4 W1 W3 W4
+    ("old_bundle", 3),
     ("red_48h", 3),
-    ("unmerged_tree", 3),
-    ("old_evidence", 3),
-    ("snapshot", 3),
     ("container_image", 3),
+    ("snapshot", 3),
+    ("old_evidence", 3),
+    // 🔴 4 the owner's own (AIB lists them only): P1–P4, W2
+    ("unmerged_tree", 4),
     ("backup", 4),
     ("vm_image", 4),
     ("video", 4),
     ("browser_data", 4),
+    ("device_backup", 4),
 ];
 
 /// The level of an item cleaned for `why` ([`LEVELS`]; not listed: 3).

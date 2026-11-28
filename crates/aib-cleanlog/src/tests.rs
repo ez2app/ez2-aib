@@ -279,6 +279,9 @@ fn the_level_is_the_tables_not_the_lines() {
     assert_eq!(level_of("build_cache"), 2);
     assert_eq!(level_of("red_48h"), 3);
     assert_eq!(level_of("backup"), 4);
+    // DECISION-cleanup-catalog r1: an old bundle may be evidence, an unmerged tree is the owner's
+    assert_eq!(level_of("old_bundle"), 3);
+    assert_eq!(level_of("unmerged_tree"), 4);
     assert_eq!(level_of("never_heard_of"), 3);
     let mut v = to_json(&line("manual", "trashed"));
     assert_eq!(v["level"], json!(1));
