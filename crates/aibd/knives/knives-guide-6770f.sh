@@ -43,7 +43,7 @@ gl '            first_done,' '            false, // knife' an_unreadable_record_
 # GD13 (m) host_add reads another list than aibd's pinned one
 gl '        .join(crate::trusted_hosts::DIR)' '        .join(".ez2-aib") // knife' host_add_reads_the_pinned_list_only
 # GD14 (n / p) the GET path starts a program
-gl '        hosts: pinned(data),' '        hosts: { let _ = std::process::Command::new("true"); pinned(data) }, // knife' the_guide_starts_nothing_and_connects_nowhere
+gl '        hosts: pinned(data).map(|t| t || servers.as_ref().is_ok_and(|s| !s.is_empty())),' '        hosts: { let _ = std::process::Command::new("true"); pinned(data) }.map(|t| t || servers.as_ref().is_ok_and(|s| !s.is_empty())), // knife' the_guide_starts_nothing_and_connects_nowhere
 # GD15 (o) a next_version step is done
 gl '            .map(|id| step(id, Some(false), "next_version", None)),' '            .map(|id| step(id, Some(true), "next_version", None)), // knife' only_host_add_is_read_in_the_second_list
 # GD16 (409) the act writes before a seat answered
