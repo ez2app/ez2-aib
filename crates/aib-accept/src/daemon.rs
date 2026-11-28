@@ -83,14 +83,9 @@ pub fn run_env(work: &Path) -> Vec<(&'static str, std::ffi::OsString)> {
     if cfg!(windows) {
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
         let sys32 = PathBuf::from(&root).join("System32");
-        // Windows' own system PATH holds OpenSSH too: without it aibd's bare `ssh` (hosts) does
-        // not start and the hosts read measures "no exit status" (andywin 3f9104bb9, ebab8 23:59)
-        let openssh = sys32.join("OpenSSH");
         let mut path = sys32.into_os_string();
         path.push(";");
         path.push(&root);
-        path.push(";");
-        path.push(openssh);
         e.push(("SystemRoot", root));
         e.push(("PATH", path));
         e.push(("LOCALAPPDATA", home.join("AppData").join("Local").into()));
