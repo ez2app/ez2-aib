@@ -315,6 +315,18 @@ kc '.adlg .aptp .anfo+.anlc .k,.adlg .aptp .anfo+.anlc button{font-size:12px;' '
 kc '.adlg .aptabs button.off:not(.on){opacity:.5;' '.adlg .aptabs button.off:not(.on){opacity:1;'
 # BT16 灰品牌沒有不能選記號
 kc '.adlg .aptabs button.off::before{content:"⊘ ";' '.adlg .aptabs button.off::before{content:"";'
+# DM1 改回文字輸入
+k 'return `<div class="adm">預設模型:<select class="asel" data-dmsel="1" aria-label="${esc(pv.name)} 的預設模型"' 'return `<div class="adm">預設模型:<input class="apq" data-dmin="1" value="${esc(E.v)}"><select class="asel" data-dmsel="1" aria-label="${esc(pv.name)} 的預設模型"'
+# DM2 可送出清單外的值
+k 'if (v !== null && !(pv.models || []).some((m) => m && m.id === v)) { E.msg' 'if (false) { E.msg'
+# DM3 沒清單也出 [改](退回自由輸入)
+k 'if (!L.length) return `<div class="adm">預設模型:' 'if (false) return `<div class="adm">預設模型:'
+# DM4 清單外的舊值照樣當選中可存
+k '${inL ? "" : `<option value="" disabled selected>目前:' '${true ? "" : `<option value="" disabled selected>目前:'
+# DM5 選了不存
+k 'S.add.dm.v = String(e.target.value || '\'''\''); dmSave(!S.add.dm.v); return; }' 'S.add.dm.v = String(e.target.value || '\'''\''); return; }'
+# DM6 灰分頁原因與登入句又重複
+k 'tp.key ? tpGrey ? `<div class="apn anl">${addLoginCard(tp.key)}</div>` :' 'tp.key ? tpGrey ? `<div class="apn anl">這台的 ${esc(tp.name)} 還沒登入。${addLoginCard(tp.key)}</div>` :'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
