@@ -129,8 +129,8 @@ pub const ACTIONS: [(&str, &str); 43] = [
     (crate::receipt_runner::OP, "到測試機跑一份收據"),
     (crate::test_host_add::OP_ADD, "加一台測試機"),
     (crate::test_host_add::OP_REMOVE, "收回一台測試機"),
-    (crate::managed_host_web::OP_ADD, "把測試機交給 AI 夥伴管"),
-    (crate::managed_host_web::OP_REMOVE, "從 AI 夥伴收回測試機"),
+    (crate::managed_host_web::OP_ADD, "把測試容器交給 AI 夥伴管"),
+    (crate::managed_host_web::OP_REMOVE, "從 AI 夥伴收回測試容器"),
     (crate::gh_token::OP, "存 GitHub 權杖"),
     (crate::provider_login::OP, "重新登入 AI"),
     (crate::session_policy_setup::OP, "允許 AIB 在這台開 AI 程式"),
@@ -418,11 +418,11 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 }
                 let from = line.split("from=\"").nth(1)?.split('"').next()?;
                 format!(
-                    "把測試機 {at}交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 {},只收從 {from} 連進來的",
+                    "把測試容器 {at}交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 {},只收從 {from} 連進來的",
                     fp_of("partner_fingerprint")?
                 )
             } else {
-                format!("從測試機 {at}收回 AI 夥伴的鑰匙")
+                format!("從測試容器 {at}收回 AI 夥伴的鑰匙")
             }
         }
         crate::seat_trust::OP => {
@@ -2094,13 +2094,13 @@ mod tests {
             ),
             (
                 crate::managed_host_web::OP_ADD,
-                r#"{"name":"lin-macmini","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab+/Cd","partner_fingerprint":"SHA256:pq","line":"no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\"192.0.2.9\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 aib-partner"}"#,
-                "把測試機 lin-macmini(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab+/Cd)交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 SHA256:pq,只收從 192.0.2.9 連進來的",
+                r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab+/Cd","partner_fingerprint":"SHA256:pq","line":"no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\"192.0.2.9\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 aib-partner"}"#,
+                "把測試容器 box-1(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab+/Cd)交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 SHA256:pq,只收從 192.0.2.9 連進來的",
             ),
             (
                 crate::managed_host_web::OP_REMOVE,
-                r#"{"name":"lin-macmini","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab"}"#,
-                "從測試機 lin-macmini(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab)收回 AI 夥伴的鑰匙",
+                r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab"}"#,
+                "從測試容器 box-1(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab)收回 AI 夥伴的鑰匙",
             ),
             (
                 crate::seat_rank::OP,
@@ -2156,11 +2156,11 @@ mod tests {
             // a handover whose line has a command= (not the partner shape): no sentence
             (
                 crate::managed_host_web::OP_ADD,
-                r#"{"name":"lin-macmini","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab","partner_fingerprint":"SHA256:pq","line":"command=\"x\",no-agent-forwarding,no-port-forwarding,no-X11-forwarding,from=\"192.0.2.9\" ssh-ed25519 AAAA aib-partner"}"#,
+                r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab","partner_fingerprint":"SHA256:pq","line":"command=\"x\",no-agent-forwarding,no-port-forwarding,no-X11-forwarding,from=\"192.0.2.9\" ssh-ed25519 AAAA aib-partner"}"#,
             ),
             (
                 crate::managed_host_web::OP_ADD,
-                r#"{"name":"lin-macmini","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab","line":"no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\"192.0.2.9\" ssh-ed25519 AAAA aib-partner"}"#,
+                r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab","line":"no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\"192.0.2.9\" ssh-ed25519 AAAA aib-partner"}"#,
             ),
             ("no.such", r#"{"name":"demo"}"#),
         ] {

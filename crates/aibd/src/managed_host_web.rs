@@ -29,6 +29,12 @@ use crate::api::AppState;
 pub const LIST: &str = "managed_host_list";
 pub const CANDIDATES: &str = "managed_host_candidates";
 pub const ADD: &str = "managed_host_add";
+
+/// Whether `managed_host_add {from:"trusted"}` hands a machine of aibd's test machine list to a
+/// partner. Closed (3e53b REVIEW-hostb3 M1, choice 甲; Andy 11-28 21:44): those are the receipt
+/// machines, and a partner with a shell there makes their receipts no evidence. Opens only
+/// with a reviewed change once the handoff target is the test containers this flow makes.
+pub const TRUSTED_HANDOFF_OPEN: bool = false;
 pub const REMOVE: &str = "managed_host_remove";
 
 /// The owner operation that writes the partner's line to a test machine (13.8 L5).
@@ -50,6 +56,7 @@ fn refuse(status: StatusCode, reason: &str) -> Response {
         "host_not_in_list" => "that machine is not on aibd's test machine list",
         "host_addr_refused" => "that machine's address is one aibd never connects to",
         "host_name_taken" => "that machine is already handed to a partner",
+        "handoff_target_pending" => "handing a machine to a partner opens with the test containers this flow makes; not in this version",
         "host_unknown" => "no machine handed to a partner has that id",
         "host_key_unreachable" => "the owner's login to that machine did not answer",
         "host_verify_failed" => "that machine is not the one pinned (address, user or host key)",
@@ -96,30 +103,25 @@ pub async fn list(st: AppState) -> Response {
     }
 }
 
+/// `managed_host_candidates`: the test containers this flow made (`kind == test_container`,
+/// registered by the step that makes one), never any other kind (3e53b PRE-READ-host-b2b4 r1:
+/// a closed comparison, the host they run on is `server` and never offered). Name only.
+pub fn container_candidates(rows: &[aib_store::managed_test::ManagedHost]) -> Value {
+    let hosts: Vec<Value> = rows
+        .iter()
+        .filter(|h| crate::managed_test::handoff_target(&h.kind))
+        .map(|h| json!({"name": h.name, "os": "linux", "already": false}))
+        .collect();
+    json!({ "hosts": hosts })
+}
+
 pub async fn candidates(st: AppState, body: &Value) -> Response {
     if body.get("kind").and_then(Value::as_str) != Some("test") {
         return refuse(StatusCode::BAD_REQUEST, "kind");
     }
-    let data = crate::registry::data_of(&st);
     let db = st.messages.clone();
-    let got = tokio::task::spawn_blocking(move || {
-        let file = data
-            .join(crate::trusted_hosts::DIR)
-            .join(crate::trusted_hosts::FILE);
-        let trusted = if std::fs::symlink_metadata(&file).is_err() {
-            Vec::new()
-        } else {
-            crate::trusted_hosts::load(&file).ok()?.0
-        };
-        // not read: every one is refused as interfaces_unreadable (managed_test::refused)
-        let own = crate::host_addr::own_addresses().unwrap_or_default();
-        let managed = db.managed_host_list().ok()?;
-        let names: Vec<&str> = managed.iter().map(|h| h.name.as_str()).collect();
-        Some(crate::managed_test::candidates(&trusted, &own, &names))
-    })
-    .await;
-    match got {
-        Ok(Some(v)) => Json(v).into_response(),
+    match tokio::task::spawn_blocking(move || db.managed_host_list()).await {
+        Ok(Ok(rows)) => Json(container_candidates(&rows)).into_response(),
         _ => refuse(StatusCode::INTERNAL_SERVER_ERROR, "store"),
     }
 }
@@ -258,6 +260,9 @@ pub async fn add(st: AppState, body: Value, by: String) -> Response {
     else {
         return refuse(StatusCode::BAD_REQUEST, "add_body");
     };
+    if !TRUSTED_HANDOFF_OPEN {
+        return refuse(StatusCode::CONFLICT, "handoff_target_pending");
+    }
     let data = crate::registry::data_of(&st);
     let db = st.messages.clone();
     let (d, name, db2) = (data.clone(), req.name.clone(), db.clone());
@@ -327,7 +332,9 @@ pub async fn add(st: AppState, body: Value, by: String) -> Response {
             port: h.port,
             user: h.user.clone(),
             hostkey: h.hostkey.clone(),
-            kind: "test".into(),
+            // a receipt machine is never a handoff target: even if this path were opened by
+            // mistake the row could not be offered, assigned or run on (closed comparison)
+            kind: "server".into(),
             source: "trusted".into(),
             key_path: key_path.to_string_lossy().into_owned(),
             added_at: now_unix(),
@@ -441,6 +448,62 @@ pub async fn remove(st: AppState, body: Value, by: String) -> Response {
 mod tests {
     use super::*;
 
+    /// 3e53b PRE-READ r1 / REVIEW-hostb3 M1: only a test container this flow made is offered
+    /// (a closed comparison: a server row, the host, or any other kind never), and a machine of
+    /// aibd's test machine list (a receipt machine) is not handed over in this version.
+    #[test]
+    fn only_test_containers_are_offered_and_receipt_machines_are_not_handed_over() {
+        assert!(!TRUSTED_HANDOFF_OPEN, "reason: receipt_machine_handed_over");
+        let mk = |name: &str, kind: &str| aib_store::managed_test::ManagedHost {
+            id: format!("h_{name}"),
+            name: name.into(),
+            addr: "192.0.2.10".into(),
+            port: 22,
+            user: "tester".into(),
+            hostkey: "ssh-ed25519 AAAA".into(),
+            kind: kind.into(),
+            source: "trusted".into(),
+            key_path: "/d/k".into(),
+            added_at: 1,
+            added_by: "page:00".into(),
+        };
+        let v = container_candidates(&[
+            mk("box-1", "test_container"),
+            mk("host", "server"),
+            mk("odd", "test"),
+        ]);
+        let names: Vec<&str> = v["hosts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|h| h["name"].as_str())
+            .collect();
+        assert_eq!(names, vec!["box-1"], "reason: not_a_container_offered");
+        let text = v.to_string();
+        for x in ["192.0.2.10", "tester", "ssh-ed25519"] {
+            assert!(!text.contains(x), "reason: candidates_say_where {x}");
+        }
+    }
+
+    /// 3e53b REVIEW-hostb3 L1: the four acts answer the built-in page in this pairing only;
+    /// a user folder page or a pairing carried over an update is refused before anything is read
+    /// (the list holds real addresses).
+    #[test]
+    fn managed_hosts_answer_the_built_in_page_in_this_pairing_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find("            k @ (crate::managed_host_web::LIST\n")
+            .expect("reason: arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find("if held_as_user_page(&page).await || page.carried {\n                return crate::managed_host_web::refuse_page_only();")
+            .expect("reason: a_user_page_or_a_carried_pairing_reads_managed_hosts");
+        let read = arm
+            .find("crate::managed_host_web::list(st)")
+            .expect("reason: arm_does_not_list");
+        assert!(gate < read, "reason: listed_before_the_gate");
+    }
+
     /// B3 slice 2: a machine whose host key is not the pinned one is not handed over (a key of
     /// the same type, another blob, or none).
     #[test]
@@ -477,7 +540,7 @@ mod tests {
             user: "tester".into(),
             hostkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExam"
                 .into(),
-            kind: "test".into(),
+            kind: "test_container".into(),
             source: "trusted".into(),
             key_path: "/d/trusted/partner_test_ed25519".into(),
             added_at: 1,

@@ -14,8 +14,8 @@ mw() { python3 -I scripts/knife.py crates/aibd/src/managed_host_web.rs "$1" "$2"
 # HB1 a second row with a name already handed over is added (bites a_managed_host_is_added_once_read_back_and_taken_away)
 st '            if taken.is_some() {' '            if taken.is_some() && taken.is_none() {' \
   a_managed_host_is_added_once_read_back_and_taken_away
-# HB2 a kind other than test / server is stored (bites a_managed_host_is_added_once_read_back_and_taken_away)
-st "            kind TEXT NOT NULL CHECK (kind IN ('test', 'server'))," '            kind TEXT NOT NULL,' \
+# HB2 a kind other than test_container / server is stored (bites a_managed_host_is_added_once_read_back_and_taken_away)
+st "            kind TEXT NOT NULL CHECK (kind IN ('test_container', 'server'))," '            kind TEXT NOT NULL,' \
   a_managed_host_is_added_once_read_back_and_taken_away
 # HB3 the partner pair is made again on every call (bites the_partner_key_is_made_once_and_only_a_private_file_is_used)
 mt '    if std::fs::symlink_metadata(&key).is_err() {' '    if !key.as_os_str().is_empty() {' \
@@ -38,8 +38,11 @@ mw '        "kind": h.kind, "source": h.source,' '        "kind": h.kind, "sourc
 # ---- B3 slice 2: the partner's line written / taken back through the owner's login ----
 ow() { python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs "$1" "$2" \
   --expect-fail "owner_ok::tests::$3" -- cargo test -p aibd --locked --lib "owner_ok::tests::$3"; }
-# HB9 a partner line with command= / permitopen= after from= is written (bites the_partner_line_goes_in_once_and_comes_out_alone)
-mt 'case "$L" in *command=*|*permitopen=*|*tunnel=*|*environment=*) exit 3;; esac' 'case "$L" in *tunnel=*) exit 3;; esac' \
+# HB9 a partner line with more words between the key and the mark is written (bites the_partner_line_goes_in_once_and_comes_out_alone)
+mt 'case "$B" in ""|*[!A-Za-z0-9+/=]*) exit 3;; esac' 'case "$B" in "") exit 3;; esac' \
+  the_partner_line_goes_in_once_and_comes_out_alone
+# HB9b a from= with a list (or anything not one address) is written (bites the_partner_line_goes_in_once_and_comes_out_alone)
+mt 'case "$A" in ""|*[!0-9A-Fa-f.:]*) exit 3;; esac' 'case "$A" in "") exit 3;; esac' \
   the_partner_line_goes_in_once_and_comes_out_alone
 # HB10 the partner line is written again on a second add (bites the_partner_line_goes_in_once_and_comes_out_alone)
 mt 'grep -qxF -- "$L" "$F" || printf "%s\n" "$L" >> "$F" || exit 4' 'printf "%s\n" "$L" >> "$F" || exit 4' \
@@ -53,3 +56,18 @@ mw '    if read.is_empty() || read != pinned {' '    if read.is_empty() {' \
 # HB13 the window says a handover whose line is not the partner shape (bites the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead)
 ow '                if !crate::managed_test::valid_partner_line(line) {' '                if line.is_empty() {' \
   the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead
+# ---- 3e53b PRE-READ-host-b2b4 r1 / REVIEW-hostb3 (M1, L1) ----
+sin() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" \
+  --expect-fail "managed_host_web::tests::$3" -- cargo test -p aibd --locked --lib "managed_host_web::tests::$3"; }
+# HB14 the handoff kind is "anything but server" instead of a closed comparison (bites hm19_test_host_uses_dedicated_partner_key)
+mt '    kind == KIND_TEST_CONTAINER' '    kind != "server"' \
+  hm19_test_host_uses_dedicated_partner_key
+# HB15 a server row (the host) is offered (bites only_test_containers_are_offered_and_receipt_machines_are_not_handed_over)
+mw '        .filter(|h| crate::managed_test::handoff_target(&h.kind))' '        .filter(|h| !h.kind.is_empty())' \
+  only_test_containers_are_offered_and_receipt_machines_are_not_handed_over
+# HB16 a receipt machine of the trusted list is handed over (bites only_test_containers_are_offered_and_receipt_machines_are_not_handed_over)
+mw 'pub const TRUSTED_HANDOFF_OPEN: bool = false;' 'pub const TRUSTED_HANDOFF_OPEN: bool = true;' \
+  only_test_containers_are_offered_and_receipt_machines_are_not_handed_over
+# HB17 a user folder page / carried pairing reads the managed hosts (bites managed_hosts_answer_the_built_in_page_in_this_pairing_only)
+sin '                return crate::managed_host_web::refuse_page_only();' '                let _ = crate::managed_host_web::refuse_page_only();' \
+  managed_hosts_answer_the_built_in_page_in_this_pairing_only

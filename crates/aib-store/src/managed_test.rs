@@ -22,7 +22,7 @@ pub(crate) fn add_tables(conn: &Connection) -> Result<()> {
             port INTEGER NOT NULL,
             user TEXT NOT NULL,
             hostkey TEXT NOT NULL,
-            kind TEXT NOT NULL CHECK (kind IN ('test', 'server')),
+            kind TEXT NOT NULL CHECK (kind IN ('test_container', 'server')),
             source TEXT NOT NULL CHECK (source IN ('trusted', 'manual')),
             key_path TEXT NOT NULL,
             added_at INTEGER NOT NULL,
@@ -43,7 +43,8 @@ pub struct ManagedHost {
     pub user: String,
     /// The whole pinned host key line (`ssh-ed25519 <base64>`).
     pub hostkey: String,
-    /// `test` / `server`.
+    /// `test_container` (a test container this flow made, the only kind ever handed to a
+    /// partner) / `server` (never handed over: 3e53b PRE-READ-host-b2b4 r1 closed comparison).
     pub kind: String,
     /// `trusted` / `manual`.
     pub source: String,
@@ -211,7 +212,7 @@ mod tests {
             port: 22,
             user: "tester".into(),
             hostkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample".into(),
-            kind: "test".into(),
+            kind: "test_container".into(),
             source: "trusted".into(),
             key_path: "/d/trusted/partner_test_ed25519".into(),
             added_at: 1,

@@ -117,12 +117,21 @@ pub const AK_READ: &str = r#"F="$HOME/.ssh/authorized_keys"
 if [ -f "$F" ]; then head -c 60000 "$F"; fi
 exit 0"#;
 
-/// Add the partner line read from standard input once; prints `ADDED <n>`. Only the partner
-/// shape (the three no-forwarding options, `no-user-rc`, `from=`, the `aib-partner` mark, no
-/// `command=`) is written (HM17 on the machine's side too).
+/// Add the partner line read from standard input once; prints `ADDED <n>`. Only the whole
+/// partner shape is written (HM17 on the machine's side too, 3e53b N1 on 358528e996): the
+/// fixed options, `from="<address>"`, then one space, `ssh-ed25519 <base64>` and the
+/// `aib-partner` mark, nothing in between (a later option would override an earlier `no-*`).
 pub const PARTNER_ADD: &str = r#"IFS= read -r L || exit 3
-case "$L" in no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=*" aib-partner") ;; *) exit 3;; esac
-case "$L" in *command=*|*permitopen=*|*tunnel=*|*environment=*) exit 3;; esac
+P="no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\""
+case "$L" in "$P"*) ;; *) exit 3;; esac
+R="${L#"$P"}"
+A="${R%%\"*}"
+case "$A" in ""|*[!0-9A-Fa-f.:]*) exit 3;; esac
+R="${R#"$A"}"
+case "$R" in "\" ssh-ed25519 "*" aib-partner") ;; *) exit 3;; esac
+B="${R#"\" ssh-ed25519 "}"
+B="${B%" aib-partner"}"
+case "$B" in ""|*[!A-Za-z0-9+/=]*) exit 3;; esac
 umask 077
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" || exit 4
 F="$HOME/.ssh/authorized_keys"
@@ -165,6 +174,16 @@ pub fn key_words(public_line: &str) -> Option<String> {
         (Some("ssh-ed25519"), Some(b)) if valid_b64_key(b) => Some(format!("ssh-ed25519 {b}")),
         _ => None,
     }
+}
+
+/// The only kind of managed host that is ever offered, assigned to a seat or run on (3e53b
+/// PRE-READ-host-b2b4 r1, ebab8 11-28 21:50): a test container this flow made. A closed
+/// comparison: every other kind, `server` (the host it runs on) included, is never one.
+pub const KIND_TEST_CONTAINER: &str = "test_container";
+
+/// Whether a managed host of `kind` may be handed to a partner (offered, assigned, run on).
+pub fn handoff_target(kind: &str) -> bool {
+    kind == KIND_TEST_CONTAINER
 }
 
 pub const PARTNER_KEY_FILE: &str = "partner_test_ed25519";
@@ -249,6 +268,10 @@ pub fn ensure_partner_key(data: &Path, keygen: &Path) -> Result<String, &'static
         if !made {
             return Err("keygen_failed");
         }
+        // 3e53b REVIEW-hostb3 N1: Windows ssh-keygen leaves the folder's inherited ACL on the
+        // file; narrow it to the owner before it is checked (UNVERIFIED on Windows hardware)
+        #[cfg(windows)]
+        crate::platform::windows::restrict_file(&key).map_err(|_| "key_unsafe")?;
     }
     if !partner_key_perms_ok(&key) {
         return Err("key_unsafe");
@@ -412,10 +435,10 @@ pub fn revoke_and_diff(authorized_keys: &str, before_hashes: &[String]) -> Revok
     }
 }
 
-/// Choose the SSH private key path for a host kind: `"test"` uses `partner_test_ed25519`,
-/// otherwise `receipt_link::key_path` (`delegate_ed25519`).
+/// Choose the SSH private key path for a host kind: a handoff target ([`handoff_target`]) uses
+/// `partner_test_ed25519`, otherwise `receipt_link::key_path` (`delegate_ed25519`).
 pub fn key_for_kind(data: &Path, kind: &str) -> PathBuf {
-    if kind == "test" {
+    if handoff_target(kind) {
         partner_key_path(data)
     } else {
         crate::receipt_link::key_path(data)
@@ -531,6 +554,10 @@ mod tests {
             "ssh-rsa AAAA evil aib-partner".to_owned(),
             line.replacen("\" ssh-ed25519", "\",command=\"x\" ssh-ed25519", 1),
             line.replacen("\" ssh-ed25519", "\",permitopen=\"x:1\" ssh-ed25519", 1),
+            line.replacen("\" ssh-ed25519", "\",port-forwarding ssh-ed25519", 1),
+            line.replacen("\" ssh-ed25519", "\",agent-forwarding,pty ssh-ed25519", 1),
+            line.replacen("192.0.2.9", "192.0.2.9,10.0.0.1", 1),
+            line.replacen(" aib-partner", " x aib-partner", 1),
         ] {
             assert_eq!(
                 run(PARTNER_ADD, &format!("{bad}\n")).0,
@@ -767,7 +794,16 @@ mod tests {
             args[1]
         );
         assert!(!args[1].contains("delegate_ed25519"));
-        assert_eq!(key_for_kind(data, "test"), partner_key_path(data));
+        assert_eq!(
+            key_for_kind(data, KIND_TEST_CONTAINER),
+            partner_key_path(data)
+        );
+        for k in ["test", "server", "Test_container", "test_container ", ""] {
+            assert!(
+                !handoff_target(k),
+                "reason: not_a_container_handed_over {k:?}"
+            );
+        }
         assert_eq!(
             key_for_kind(data, "receipts"),
             crate::receipt_link::key_path(data)
