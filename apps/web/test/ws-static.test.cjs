@@ -2938,6 +2938,17 @@ lateChecks.push((async () => {
     const cs = vm.createContext({}); vm.runInContext((ws.match(/  const SP_NAME = [^\n]*\n/) || [''])[0] + 'this.N = SP_NAME;', cs);
     ok(cs.N.grok === 'Grok' && cs.N.copilot === 'Copilot' && cs.N.agy === 'Antigravity' && cs.N.claude === 'Claude', 'reason: sp_name_new_brands');
   }
+  // 90856 n=55 a1c:上面 branch_only 那三條在 aibd 合進來後就跳過 ⇒ 清理卡三個 act 的閘另外無條件核一次,刀才不會因底不同而不咬
+  ok(ws.includes("const clRedOn = () => hasAct('clean_apply_red') === true;") && ws.includes("if (!R || R.busy || !clRedOn()) return;") && ws.includes("if (!O || hasAct('clean_reveal') !== true) return;") && ws.includes("${lv === 4 && hasAct('clean_reveal') === true ?") && ws.includes("if (O.kind === 'clean' && hasAct('clean_log') === true) {") && ws.includes("if (!O || O.kind !== 'clean' || hasAct('clean_log') !== true) return;"), 'reason: cl_gates_any_base');
+  { // 90856 n=55 a1c CLP2 真 MISS:整合頭上 clean_log 已是 main 的 act,通用的 branch_only 檢查不咬 ⇒ 直接驗:沒有 clean_log act ⇒ 記錄載入直接 return、不打 API
+    const a = ws.indexOf('  async function clLoad(more) {'), b = ws.indexOf('\n  }\n', a) + 4;
+    const calls = [], bx = { S: { opt: { kind: 'clean' } }, has: false, hasAct: (n) => (n === 'clean_log' ? bx.has : false), act: async (t, q) => { calls.push(t); return { cleans: [], totals: null }; }, render: () => 0, clNew: () => ({ runs: [], bad: 0, rng: 'month' }) };
+    vm.createContext(bx); vm.runInContext(ws.slice(a, b) + '\nthis.L = clLoad;', bx);
+    lateChecks.push((async () => {
+      await bx.L(); ok(calls.length === 0 && !bx.S.opt.log, 'reason: cl_log_no_act_no_call ' + calls.join(','));
+      bx.has = true; await bx.L().catch(() => 0); ok(calls.length === 1 && calls[0] === 'clean_log', 'reason: cl_log_act_calls ' + calls.join(','));
+    })());
+  }
   { // 08de5 214bba07a 補登:can_add + would_add 由 aibd 給;沒有 act / can_add false / 沒有 would_add ⇒ 不出鈕;窗字逐條 +「現有的不動」;拒絕碼翻白話
     const a = ws.indexOf('  const SP_KINDS = '), b = ws.indexOf('  function spCard(SP) {');
     const box = { S: {}, acts: true, hasAct: (n) => (n === 'session_policy_add' ? box.acts : false), esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), lcHas: () => false, lcNeeds: () => false };
