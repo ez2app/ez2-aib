@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the clean plan / run test is cfg(unix) (a link and the version folders)
-# DRK1–DRK43 less DRK39 / DRK41 (DESIGN-preview-dryrun-ebab8-1128 r1; 3e53b PRE-READ-preview-dryrun-3e53b-1128 M1–M3,
+# DRK1–DRK43 less DRK42 (DESIGN-preview-dryrun-ebab8-1128 r1; 3e53b PRE-READ-preview-dryrun-3e53b-1128 M1–M3,
 # DR2–DR10 DR13–DR15): a preview run dry raises no window, takes and counts no gate, never runs a dry
 # ticket (not even once the switch is off), only reads a real one; an act with no plan, a batch, a
 # key and a pairing are refused; the switch is a preview's own, for its own id, two hours; what an act
@@ -25,8 +25,10 @@ gd() { python3 -I scripts/knife.py crates/aibd/src/guide.rs "$1" "$2" --expect-f
   -- cargo test -p aibd --locked --lib "dryrun::tests::$3"; }
 wsk() { python3 -I scripts/knife.py crates/aibd/src/workspace.rs "$1" "$2" --expect-fail "$3" \
   -- cargo test -p aibd --locked --test dryrun_reads "$3"; }
-hsk() { python3 -I scripts/knife.py crates/aibd/src/hosts.rs "$1" "$2" --expect-fail "$3" \
-  -- cargo test -p aibd --locked --test dryrun_reads "$3"; }
+dok() { python3 -I scripts/knife.py crates/aibd/src/docs.rs "$1" "$2" --expect-fail "dryrun::tests::$3" \
+  -- cargo test -p aibd --locked --lib "dryrun::tests::$3"; }
+trk() { python3 -I scripts/knife.py crates/aibd/src/tree_read.rs "$1" "$2" --expect-fail "dryrun::tests::$3" \
+  -- cargo test -p aibd --locked --lib "dryrun::tests::$3"; }
 puk() { python3 -I scripts/knife.py crates/aibd/src/preview_up.rs "$1" "$2" --expect-fail "preview_up::tests::$3" \
   -- cargo test -p aibd --locked --lib "preview_up::tests::$3"; }
 pvk() { python3 -I scripts/knife.py crates/aibd/src/preview.rs "$1" "$2" --expect-fail "preview::tests::$3" \
@@ -109,9 +111,11 @@ wsk '        if let Some(p) = tree_path().filter(|_| !tree_while_dry) {' '      
 puk '    if !dirs_while_dry {' '    if !dirs_while_dry || true { // knife' heads_merge_into_the_previews_own_worktree
 # DRK40 (a) a dry previews read reaps an ended build (and journals it)
 pvk '    if ended.is_some() && reap_while_dry {' '    if ended.is_some() && reap_while_dry && false { // knife' a_dry_read_of_the_previews_reaps_nothing
-# DRK42 (3e53b C3) a dry hosts read asks the test machines
-hsk '    if hosts_while_dry {' '    if hosts_while_dry && false { // knife' while_dry_the_page_reads_the_tree_hosts_and_previews_and_nothing_is_written
 # DRK43 (3e53b C1) the (a) reads are refused while dry (the page's tree / hosts / previews go dark)
 dr '        return route.is_some_and(|r| !GET_READS.contains(&r) && !GET_DRY_SKIPS.contains(&r));' '        return route.is_some_and(|r| !GET_READS.contains(&r)); // knife' while_dry_no_route_but_reads_and_acts_runs
-# DRK39 / DRK41 retired (ebab8 23:2x: doc and the seat tree are refused while dry, (b))
-echo "KNIVES-OK dryrun 41"
+# DRK39 (a) a dry doc read writes its read event
+dok '    let ev = ev.filter(|_| !doc_while_dry);' '    let ev = ev.filter(|_| !doc_while_dry || true); // knife' while_dry_a_read_skips_its_side_write
+# DRK41 (a) a dry seat tree read writes its read event
+trk '    if journal_while_dry {' '    if journal_while_dry && false { // knife' while_dry_a_read_skips_its_side_write
+# DRK42 retired with 49a132cbe8's hosts cache-only gate (ebab8 23:29: hosts reads as cb11)
+echo "KNIVES-OK dryrun 42"

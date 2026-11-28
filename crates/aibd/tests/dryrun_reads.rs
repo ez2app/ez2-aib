@@ -2,11 +2,13 @@
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
 #![cfg(unix)]
 
-//! 預覽試跑 (ebab8 23:20 (a); 3e53b REVIEW-pvtry59 C2 C3; fc7f9 23:24: the page reads these on
-//! opening): while dry the tree, the hosts and the previews are read as usual (200) and the
-//! folder is the same, file for file, before and after; the tree's outside-write check and the
-//! hosts' round to the test machines wait for the switch off. Its own test binary: it runs as a
-//! preview (`AIBD_PREVIEW`) with the tree in aibd (`AIBD_TREE_IN_DB`).
+//! 預覽試跑 (ebab8 23:20 / 23:30 (a); 3e53b C1 C2 C3 as made precise 23:29; fc7f9 23:24: the
+//! page reads these on opening): while dry the tree, the hosts and the previews are read as usual
+//! (200), every route of `GET_DRY_SKIPS` is answered (never 501), and the folder is the same,
+//! file for file, before and after; the tree's outside-write check waits for the switch off. The
+//! hosts round runs only the fixed read-only status command (here at a name that never
+//! resolves). Its own test binary: it runs as a preview (`AIBD_PREVIEW`) with the tree in aibd
+//! (`AIBD_TREE_IN_DB`).
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
@@ -62,6 +64,14 @@ async fn while_dry_the_page_reads_the_tree_hosts_and_previews_and_nothing_is_wri
     let data = dir.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join("tree.json"), TREE).unwrap();
+    // .invalid never resolves (RFC 6761): ssh fails at once, the machine is offline
+    let hosts = dir.path().join("hosts.json");
+    std::fs::write(
+        &hosts,
+        r#"{"hosts": [{"name": "nick", "ssh": "probe-user@nohost.invalid"}]}"#,
+    )
+    .unwrap();
+    std::env::set_var("AIB_HOSTS_FILE", &hosts);
     let mut d = Daemon::start(dir.path()).await;
     let page = d.page(true).await;
 
@@ -92,13 +102,38 @@ async fn while_dry_the_page_reads_the_tree_hosts_and_previews_and_nothing_is_wri
     let r = d.call("GET", "/api/v1/hosts", Some(&page), None).await;
     assert_eq!(r.code, 200, "reason: hosts_not_read_dry {}", r.body);
     assert_eq!(
-        r.json["why"],
-        aibd::hosts::DRY_NOT_ASKED,
-        "reason: machines_asked_while_dry {}",
+        r.json["hosts"][0]["state"], "offline",
+        "reason: hosts_not_asked {}",
         r.body
     );
     let r = d.call("GET", "/api/v1/previews", Some(&page), None).await;
     assert_eq!(r.code, 200, "reason: previews_not_read_dry {}", r.body);
+    // every (a) route is answered while dry, as it would be off (3e53b C1: one URL each, and a
+    // new (a) route turns this red until it is called here)
+    let each = [
+        "/api/v1/tree",
+        "/api/v1/hosts",
+        "/api/v1/previews",
+        "/api/v1/nodes/V/preview-tree",
+        "/api/v1/preview_up?node=V",
+        "/api/v1/doc?thread_id=th_none&message_id=m_none",
+        "/api/v1/seats/seat_ab12/tree?path=",
+        "/api/v1/seats/seat_ab12/tree/log",
+        "/api/v1/seats/seat_ab12/tree/diff",
+    ];
+    assert_eq!(
+        each.len(),
+        aibd::dryrun::GET_DRY_SKIPS.len(),
+        "reason: a_dry_skip_route_not_called"
+    );
+    for u in each {
+        let r = d.call("GET", u, Some(&page), None).await;
+        assert!(
+            r.code != 501 && r.json["reason"] != "dry_run_unsupported",
+            "reason: refused_while_dry {u} {}",
+            r.body
+        );
+    }
 
     let after = files(dir.path());
     assert!(

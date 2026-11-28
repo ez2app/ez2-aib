@@ -24,8 +24,6 @@ use std::time::{Duration, Instant};
 
 /// How long an answer is kept.
 pub const CACHE: Duration = Duration::from_secs(60);
-/// The `why` of the list while dry with no earlier answer: the machines were not asked.
-pub const DRY_NOT_ASKED: &str = "dry_run_not_asked";
 /// The longest one machine's probe may take before its ssh is killed.
 pub const ROUND_LIMIT: Duration = Duration::from_secs(15);
 /// ssh connect timeout, seconds (a9136: ≤ 5).
@@ -189,20 +187,6 @@ pub async fn list(Extension(c): Extension<Caller>) -> Response {
             v["age_s"] = json!(at.elapsed().as_secs());
             return Json(v).into_response();
         }
-    }
-    // 預覽試跑 (3e53b C3): no round to the test machines while dry, the last answer only (or
-    // none yet), and nothing kept from it
-    let hosts_while_dry = crate::dryrun::on();
-    if hosts_while_dry {
-        let v = last.as_ref().map_or_else(
-            || json!({"source": "none", "asof": null, "free": 0, "hosts": [], "why": DRY_NOT_ASKED}),
-            |(at, v)| {
-                let mut v = v.clone();
-                v["age_s"] = json!(at.elapsed().as_secs());
-                v
-            },
-        );
-        return Json(v).into_response();
     }
     let now = crate::sessions::now_rfc3339();
     let v = match tokio::task::spawn_blocking(probe).await {

@@ -407,28 +407,27 @@ pub const GET_READS: &[&str] = &[
     crate::guard::OWNER_CHECK,
     crate::guard::GUIDE,
 ];
-/// The GET routes that run while dry with their side write skipped (ebab8 23:20 (a), 3e53b C2 C3;
-/// the page shows them on opening, fc7f9 23:24): `tree` (the outside-write check waits),
-/// `hosts` (no round to the test machines: the last answer only), `previews` (an ended build is
-/// noted once off; no auto swap inside a preview), the preview tree (no scratch folder made;
-/// its git reads are local, in a fixed environment that allows no protocol).
+/// The GET routes that run while dry with their side write skipped (ebab8 23:20 / 23:29 (a),
+/// 3e53b 23:29 C2 C3; the page shows them on opening, fc7f9 23:24): `tree` (the outside-write
+/// check waits), `hosts` (only the fixed read-only `aib lease status --json` on each machine,
+/// 3e53b C3 as made precise 23:29), `previews` (an ended build is noted once off; no auto swap
+/// inside a preview), the preview tree and `preview_up` (no scratch folder made; their git reads
+/// are local, in a fixed environment that allows no protocol), `doc` and the seat tree's three
+/// (the read event is not written).
 pub const GET_DRY_SKIPS: &[&str] = &[
     crate::guard::TREE,
     crate::guard::HOSTS,
     crate::guard::PREVIEW,
     crate::guard::NODE_PREVIEW_TREE,
-];
-/// The GET routes refused while dry (ebab8 23:20 (b), 3e53b C4): `pair_code` mints a credential;
-/// `preview_up` is the read before a write; `doc` and the seat tree's three journal each read
-/// (the page says a document does not open while dry; the seat tree is not opened by it).
-pub const GET_WRITES: &[&str] = &[
-    crate::guard::PAIR_CODE,
     crate::guard::PREVIEW_UP,
     crate::guard::DOC,
     crate::guard::SEAT_TREE,
     crate::guard::SEAT_TREE_LOG,
     crate::guard::SEAT_TREE_DIFF,
 ];
+/// The GET routes refused while dry (ebab8 23:20 (b)): `pair_code` mints a credential (and takes
+/// only the start token: the page does not call it).
+pub const GET_WRITES: &[&str] = &[crate::guard::PAIR_CODE];
 
 /// Whether a request is answered 501 before it runs, while dry: [`REFUSED_ROUTES`]; a read of a
 /// route in neither [`GET_READS`] nor [`GET_DRY_SKIPS`] (a page's own file, matched by no route,
@@ -868,10 +867,16 @@ mod tests {
                 "std::fs::create_dir_all(&home).ok()?",
             ),
             (
-                "hosts",
-                include_str!("hosts.rs"),
-                concat!("    if hosts_", "while_dry {"),
-                "tokio::task::spawn_blocking(probe)",
+                "doc",
+                include_str!("docs.rs"),
+                concat!("    let ev = ev.filter(|_| !doc_", "while_dry);"),
+                "store.append(vec![ev])",
+            ),
+            (
+                "seat_tree",
+                include_str!("tree_read.rs"),
+                concat!("    if journal_", "while_dry {"),
+                "\"worktree.read\",",
             ),
             (
                 "previews",

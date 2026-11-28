@@ -358,6 +358,11 @@ pub fn reviews(reviewer: &str, author: &str) -> Option<bool> {
 }
 
 async fn journal(st: &AppState, by: &str, seat: &str, path: &str) {
+    // 預覽試跑 (ebab8 23:20 (a)): the tree is read, its read event is not written while dry
+    let journal_while_dry = crate::dryrun::on();
+    if journal_while_dry {
+        return;
+    }
     let path: String = path.chars().take(256).collect();
     crate::seats::side_event(
         st,
