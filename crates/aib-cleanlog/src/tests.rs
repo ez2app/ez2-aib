@@ -268,3 +268,27 @@ fn lines_from_two_writers_do_not_mix() {
     let r = read(&home, 0);
     assert_eq!((r.lines.len(), r.unreadable), (800, 0));
 }
+
+/// The level comes from the table by `why`, never from the line: a line that says level 1 for
+/// an unknown kind still reads as 3 ("look first").
+#[test]
+fn the_level_is_the_tables_not_the_lines() {
+    assert_eq!(level_of("old_version"), 1);
+    assert_eq!(level_of("build_cache"), 2);
+    assert_eq!(level_of("red_48h"), 3);
+    assert_eq!(level_of("backup"), 4);
+    assert_eq!(level_of("never_heard_of"), 3);
+    let mut v = to_json(&line("manual", "trashed"));
+    assert_eq!(v["level"], json!(1));
+    v["why"] = json!("never_heard_of");
+    v["level"] = json!(1);
+    let l = from_json(&v).expect("line");
+    assert_eq!(l.level(), 3, "reason: level_from_line");
+    for (w, lv) in LEVELS {
+        assert!((1..=4).contains(lv), "{w}");
+        assert!(
+            LEVELS.iter().filter(|(x, _)| x == w).count() == 1,
+            "reason: twice {w}"
+        );
+    }
+}

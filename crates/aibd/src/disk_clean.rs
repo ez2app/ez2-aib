@@ -2245,7 +2245,7 @@ fn line_json(l: &aib_cleanlog::Line, state: &str) -> Value {
     };
     json!({"path": l.path, "why": l.why, "result": l.result, "reason": l.reason,
         "bytes": {"estimated": l.bytes.estimated, "freed": l.bytes.freed, "trashed": l.bytes.trashed},
-        "state": state, "until": until})
+        "state": state, "until": until, "level": l.level()})
 }
 
 fn totals_json(t: &aib_cleanlog::Totals) -> Value {
@@ -4308,5 +4308,20 @@ mod tests {
             Duration::from_secs(PATROL_SECS)
         );
         assert_eq!(PATROL_SECS, 6 * 3_600);
+    }
+
+    /// Every rule's `why` has a level in the clean log's table (none falls to "look first" by a
+    /// missing row); a build cache is level 2.
+    #[test]
+    fn every_rule_has_a_level() {
+        for r in RULES {
+            assert!(
+                aib_cleanlog::LEVELS.iter().any(|(w, _)| *w == r.why),
+                "reason: no_level {} {}",
+                r.id,
+                r.why
+            );
+        }
+        assert_eq!(aib_cleanlog::level_of(crate::disk_clean_dev::BUILD_WHY), 2);
     }
 }

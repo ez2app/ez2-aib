@@ -106,6 +106,44 @@ pub const REASONS: &[&str] = &[
     "update_running",
 ];
 
+/// How much a kind of item matters (DEV-cleanup-catalog-ebab8-1128 §三, ebab8 15:1x): 1 safe
+/// (comes back by itself), 2 build output (can be rebuilt, slower next time), 3 look first, 4 the
+/// owner's own (AIB lists it only). Decided here by the rule's `why`, never by the page or by a
+/// line's own word (OPINION-cleancatalog-6770f §總原則); a `why` not in the table is 3.
+pub const LEVELS: &[(&str, u8)] = &[
+    ("old_version", 1),
+    ("download_cache", 1),
+    ("app_cache", 1),
+    ("log", 1),
+    ("old_release", 1),
+    ("trash_emptied", 1),
+    ("trash_seven_days", 1),
+    ("build_cache", 2),
+    ("green_done", 2),
+    ("idle_2h", 2),
+    ("emergency", 2),
+    ("merged_tree", 2),
+    ("old_bundle", 2),
+    ("node_modules", 2),
+    ("red_48h", 3),
+    ("unmerged_tree", 3),
+    ("old_evidence", 3),
+    ("snapshot", 3),
+    ("container_image", 3),
+    ("backup", 4),
+    ("vm_image", 4),
+    ("video", 4),
+    ("browser_data", 4),
+];
+
+/// The level of an item cleaned for `why` ([`LEVELS`]; not listed: 3).
+pub fn level_of(why: &str) -> u8 {
+    LEVELS
+        .iter()
+        .find(|(w, _)| *w == why)
+        .map_or(3, |(_, l)| *l)
+}
+
 /// The three sizes of a line (L3).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bytes {
@@ -147,6 +185,13 @@ pub struct Line {
     pub trash_item: String,
     /// How to get it back: `trash`, `bundle`, `rerun_receipt` … (a code).
     pub restore: String,
+}
+
+impl Line {
+    /// This line's level, from [`LEVELS`] by its `why` (a `level` written in the line is not read).
+    pub fn level(&self) -> u8 {
+        level_of(&self.why)
+    }
 }
 
 fn code_ok(s: &str, max: usize) -> bool {
@@ -256,6 +301,7 @@ pub fn to_json(l: &Line) -> Value {
         "bytes": {"estimated": l.bytes.estimated, "freed": l.bytes.freed, "trashed": l.bytes.trashed},
         "trash_item": l.trash_item,
         "restore": l.restore,
+        "level": l.level(),
         "rules_v": RULES_V,
     })
 }
