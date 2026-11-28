@@ -128,7 +128,25 @@ pub struct Aibd {
 
 impl Aibd {
     pub fn start(exe: &Path, work: &Path) -> Result<Aibd, String> {
-        let data = work.join("data");
+        Aibd::start_in(exe, work, &work.join("data"), "aibd", &[])
+    }
+
+    /// [`Aibd::start`] on the data folder `data` (inside `work`), its logs `<name>.out` /
+    /// `<name>.err` in `work`, with `extra` set on top of [`run_env`] (a preview's switches).
+    pub fn start_in(
+        exe: &Path,
+        work: &Path,
+        data: &Path,
+        name: &str,
+        extra: &[(&str, &str)],
+    ) -> Result<Aibd, String> {
+        if !data.starts_with(work) {
+            return Err(format!(
+                "data folder {} is not in the work folder",
+                data.display()
+            ));
+        }
+        let data = data.to_path_buf();
         for d in [
             data.clone(),
             run_home(work).join(".ez2-aib"),
@@ -136,14 +154,17 @@ impl Aibd {
         ] {
             std::fs::create_dir_all(&d).map_err(|e| format!("folder {}: {e}", d.display()))?;
         }
-        let out_path = work.join("aibd.out");
+        let out_path = work.join(format!("{name}.out"));
         let out = std::fs::File::create(&out_path).map_err(|e| format!("log file: {e}"))?;
-        let err =
-            std::fs::File::create(work.join("aibd.err")).map_err(|e| format!("log file: {e}"))?;
+        let err = std::fs::File::create(work.join(format!("{name}.err")))
+            .map_err(|e| format!("log file: {e}"))?;
         let mut child = Command::new(exe);
         // 3e53b L1: nothing of the owner's environment; every home the aibd may read is the run's
         child.env_clear();
         for (k, v) in run_env(work) {
+            child.env(k, v);
+        }
+        for (k, v) in extra {
             child.env(k, v);
         }
         let mut child = child
@@ -239,6 +260,17 @@ impl Aibd {
     ) -> Result<Answer, String> {
         let who = self.cred.as_deref().unwrap_or(&self.token);
         self.call_with(who, method, path, body, read_s)
+    }
+
+    /// A JSON call as the start-up token, paired or not (what `aibd ctl` sends).
+    pub fn call_token(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        read_s: u64,
+    ) -> Result<Answer, String> {
+        self.call_with(&self.token, method, path, body, read_s)
     }
 
     /// A JSON call as `who` (a bearer: the start-up token or a page credential).
