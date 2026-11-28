@@ -406,3 +406,5 @@ k 'const clash = icClash(((S.sk && Array.isArray(S.sk.list) && S.sk.list) || row
 k 'typeof icTtl === '\''function'\'' ? icTtl(ttl, clash) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button>${btn' 'typeof icTtl === '\''function'\'' ? icTtl(ttl) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button>${btn'
 # GP43 佈景宮格沒帶撞名
 k '${ico}${typeof icTtl === '\''function'\'' ? icTtl(ttl, clash) :' '${ico}${typeof icTtl === '\''function'\'' ? icTtl(ttl) :'
+# GP44 git 讀入的技能第二行沒寫來源
+k 'sm = gsrc || icLine1(icPick(x.card, '\''summary'\'').text)' 'sm = icLine1(icPick(x.card, '\''summary'\'').text)'
