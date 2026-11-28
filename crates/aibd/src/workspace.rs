@@ -209,8 +209,7 @@ fn kept_yes(
 fn token_asked(service: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
-        let mut c = std::process::Command::new("/usr/bin/security");
-        c.args(["find-generic-password", "-s", service]);
+        let c = token_ask(service, seat_login_home().as_deref());
         let (code, _) =
             crate::gh_view::run_timed(c, &crate::timers::PROVIDER_LOGIN_STATUS_WAIT, None);
         code == Some(0)
@@ -220,6 +219,20 @@ fn token_asked(service: &str) -> bool {
         let _ = service;
         false
     }
+}
+
+/// `security`'s question for `service`, asked in the keychains of `home`, the HOME the seat's
+/// copilot logs in with ([`seat_login_home`]). A preview aibd's own HOME is its folder's, where
+/// `security` finds no login keychain (rc 44): copilot read as not logged in on Andy's Mac
+/// though it was (ebab8 11-28 20:05 on n=56).
+#[cfg(any(target_os = "macos", test))]
+fn token_ask(service: &str, home: Option<&std::path::Path>) -> std::process::Command {
+    let mut c = std::process::Command::new("/usr/bin/security");
+    c.args(["find-generic-password", "-s", service]);
+    if let Some(h) = home {
+        c.env("HOME", h);
+    }
+    c
 }
 
 /// The HOME a seat's provider runs with: the real one handed over inside a preview
@@ -1753,6 +1766,13 @@ mod tests {
         assert!(
             !copilot_token_stored("aibd-test-no-such-item-08de5"),
             "reason: copilot_token_missing_read_as_stored"
+        );
+        // asked in the seat's HOME, never this aibd's own (a preview's is its folder's)
+        let c = token_ask("copilot-cli", Some(std::path::Path::new("/Users/real")));
+        assert!(
+            c.get_envs()
+                .any(|(k, v)| k == "HOME" && v == Some(std::ffi::OsStr::new("/Users/real"))),
+            "reason: keychain_asked_in_own_home"
         );
         // claude: the account named in ~/.claude.json (macOS keychain) or the credentials file
         std::fs::write(

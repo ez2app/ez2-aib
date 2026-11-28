@@ -163,6 +163,46 @@ pub fn win_signed_by_org(
     aib_sys::wintrust::signed_by_org(path, &file, org, revocation)
 }
 
+/// [`win_signed_by_org`] with the whole chain, once per file until it changes, kept by its
+/// metadata as [`mac_signed_by_team`] `Look` is (the page's and the guide's look, and the
+/// policy's writing, which on macOS reads the same kept answer). A seat open does not use it.
+#[cfg(windows)]
+pub fn win_signed_by_org_look(path: &Path, org: &str) -> Result<(), &'static str> {
+    checked_once(
+        "win_org_look",
+        org,
+        path,
+        || std::fs::metadata(path).ok().map(|m| stamp_of(&m)),
+        std::time::Instant::now(),
+        || win_signed_by_org(path, org, aib_sys::wintrust::Revocation::WholeChain),
+    )
+}
+
+/// [`win_signed_by_org_look`] made now, never from a kept answer, its answer kept for the
+/// looks after (the policy's writing; 3e53b REVIEW-copilotnode r7 L1).
+#[cfg(windows)]
+pub fn win_signed_by_org_now(path: &Path, org: &str) -> Result<(), &'static str> {
+    checked_now(
+        "win_org_look",
+        org,
+        path,
+        || std::fs::metadata(path).ok().map(|m| stamp_of(&m)),
+        std::time::Instant::now(),
+        || win_signed_by_org(path, org, aib_sys::wintrust::Revocation::WholeChain),
+    )
+}
+
+/// [`win_signed_by_org_look`] from what is kept only: `None` ⇒ not known yet (the caller
+/// checks off its own thread and answers `checking`; 3e53b REVIEW-integ-n55 N1: before, a
+/// Windows look said native with no check at all). A file that cannot be read is a no.
+#[cfg(windows)]
+pub fn win_signed_by_org_cached(path: &Path, org: &str) -> Option<Result<(), &'static str>> {
+    let Some(st) = std::fs::metadata(path).ok().map(|m| stamp_of(&m)) else {
+        return Some(Err("not_trusted"));
+    };
+    cached_answer("win_org_look", org, path, &st, std::time::Instant::now())
+}
+
 /// Whether the file at `path` (its real path: a link is resolved by the caller) is signed
 /// through Apple's root with a Developer ID leaf of `team`, in one codesign call with the
 /// requirement (3e53b r1 f g: not `--verify` then reading `-dv`, which a self-signed file
@@ -194,6 +234,20 @@ pub fn mac_signed_by_team(path: &Path, team: &str, strength: Strength) -> Result
             check,
         ),
     }
+}
+
+/// [`mac_signed_by_team`] `Look` made now, never from a kept answer, its answer kept for the
+/// looks after (the policy's writing; 3e53b REVIEW-copilotnode r7 L1).
+#[cfg(target_os = "macos")]
+pub fn mac_signed_by_team_now(path: &Path, team: &str) -> Result<(), &'static str> {
+    checked_now(
+        "mac_team_look",
+        team,
+        path,
+        || std::fs::metadata(path).ok().map(|m| stamp_of(&m)),
+        std::time::Instant::now(),
+        || mac_codesign(path, &mac_requirement(team)),
+    )
 }
 
 /// [`mac_signed_by_team`] `Look` from what is kept only: `None` ⇒ not known yet (the caller
@@ -359,6 +413,36 @@ pub fn checked_once(
     if let Some(got) = cached_answer(what, who, path, &before, now) {
         return got;
     }
+    kept_check(what, who, path, before, &stamp, now, check)
+}
+
+/// `check` made now whatever is kept, its answer kept as [`checked_once`] keeps one (for the
+/// looks after). The policy's writing (3e53b REVIEW-copilotnode r7 L1): a kept yes is keyed by
+/// metadata the same account can put back, and the writing is the one check of revocation, so
+/// it never takes one.
+pub fn checked_now(
+    what: &'static str,
+    who: &str,
+    path: &Path,
+    stamp: impl Fn() -> Option<Stamp>,
+    now: std::time::Instant,
+    check: impl FnOnce() -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    match stamp() {
+        Some(before) => kept_check(what, who, path, before, &stamp, now, check),
+        None => check(),
+    }
+}
+
+fn kept_check(
+    what: &'static str,
+    who: &str,
+    path: &Path,
+    before: Stamp,
+    stamp: &impl Fn() -> Option<Stamp>,
+    now: std::time::Instant,
+    check: impl FnOnce() -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
     let got = check();
     if got != Err(ERR_UNCHECKED) && stamp().as_ref() == Some(&before) {
         SIG_SEEN
@@ -558,6 +642,39 @@ mod tests {
             (&f).read_to_string(&mut back).unwrap();
             assert_eq!(back, "bbbb", "reason: file_left_past_its_start");
         }
+    }
+
+    /// 3e53b REVIEW-copilotnode r7 L1: the policy's writing checks now even with a yes kept,
+    /// and keeps its own answer for the looks after; a no it gets replaces the kept yes.
+    #[test]
+    fn a_check_made_now_takes_nothing_kept_and_keeps_its_answer() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("copilot");
+        std::fs::write(&p, b"a").unwrap();
+        let st = || std::fs::metadata(&p).ok().map(|m| stamp_of(&m));
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let yes = || {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        };
+        let t0 = std::time::Instant::now();
+        checked_once("test_now", "T1", &p, st, t0, yes).unwrap();
+        assert_eq!(checked_now("test_now", "T1", &p, st, t0, yes), Ok(()));
+        assert_eq!(
+            n.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "reason: write_took_kept_yes"
+        );
+        assert_eq!(
+            checked_now("test_now", "T1", &p, st, t0, || Err("not_trusted")),
+            Err("not_trusted")
+        );
+        let s = st().unwrap();
+        assert_eq!(
+            cached_answer("test_now", "T1", &p, &s, t0),
+            Some(Err("not_trusted")),
+            "reason: write_answer_not_kept"
+        );
     }
 
     #[test]

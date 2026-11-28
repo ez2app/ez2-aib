@@ -378,7 +378,9 @@ pub async fn add(st: &AppState, body: Value, by: String) -> Response {
     let p2 = path.clone();
     let looked = tokio::task::spawn_blocking(move || {
         let dirs = search_dirs(&data);
-        let found: Vec<Look> = all_providers().map(|n| look(n, &dirs)).collect();
+        let found: Vec<Look> = crate::session_policy_setup::writing(|| {
+            all_providers().map(|n| look(n, &dirs)).collect()
+        });
         let found = placed_verified(found, &data, aib_seatopen::measured::this_platform(), true);
         what_adds(&p2, &found)
     })

@@ -538,7 +538,57 @@ pub fn signed(name: &str, real: &Path) -> Result<Option<String>, String> {
     if let Some(f) = *TEST_SIGNED.lock().unwrap_or_else(|e| e.into_inner()) {
         return f(name, real);
     }
+    if WRITING.with(std::cell::Cell::get) {
+        return signed_now(name, real);
+    }
     signed_here(name, real)
+}
+
+thread_local! {
+    /// Set by [`writing`] on the thread that looks for the policy's writing.
+    static WRITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `f` with every signature it checks on this thread made now, never a kept answer (3e53b
+/// REVIEW-copilotnode r7 L1: the policy's writing, the one check of revocation; a kept yes is
+/// keyed by metadata the same account can put back). The answers are kept for the looks after.
+/// This thread only (3e53b r8 N1): a look `f` hands to another thread checks from what is kept,
+/// so the policy's looks stay on the thread that calls this (today one `spawn_blocking`).
+pub fn writing<T>(f: impl FnOnce() -> T) -> T {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            WRITING.with(|w| w.set(self.0));
+        }
+    }
+    let _back = Back(WRITING.with(|w| w.replace(true)));
+    f()
+}
+
+/// [`signed_here`] made now ([`writing`]).
+fn signed_now(name: &str, real: &Path) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    {
+        let Some(org) = crate::provider_maker::policy_org(name).filter(|o| !o.is_empty()) else {
+            return Ok(None);
+        };
+        crate::provider_maker::win_signed_by_org_now(real, org)
+            .map(|()| Some(org.to_owned()))
+            .map_err(|e| win_sign_words(org, e))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let team = crate::provider_maker::policy_team(name)
+            .ok_or_else(|| "no maker known for this program".to_string())?;
+        crate::provider_maker::mac_signed_by_team_now(real, team)
+            .map(|()| Some(team.to_owned()))
+            .map_err(|_| format!("not signed by its maker (Team ID {team})"))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (name, real);
+        Ok(None)
+    }
 }
 
 /// [`signed`] by this system's own check (no test stand-in).
@@ -548,13 +598,9 @@ fn signed_here(name: &str, real: &Path) -> Result<Option<String>, String> {
         let Some(org) = crate::provider_maker::policy_org(name) else {
             return Ok(None);
         };
-        crate::provider_maker::win_signed_by_org(
-            real,
-            org,
-            aib_sys::wintrust::Revocation::WholeChain,
-        )
-        .map(|()| Some(org.to_owned()))
-        .map_err(|_| format!("not signed by its maker ({org})"))
+        crate::provider_maker::win_signed_by_org_look(real, org)
+            .map(|()| Some(org.to_owned()))
+            .map_err(|e| win_sign_words(org, e))
     }
     #[cfg(target_os = "macos")]
     {
@@ -571,6 +617,19 @@ fn signed_here(name: &str, real: &Path) -> Result<Option<String>, String> {
     }
 }
 
+/// What a Windows signature check that did not pass says (f163c REVIEW-copilot-winsign r5 N2):
+/// a revocation check that could not be made (offline) is said so, not as another signer.
+#[cfg(windows)]
+fn win_sign_words(org: &str, e: &str) -> String {
+    if e == aib_sys::wintrust::REVOCATION_UNCHECKED {
+        format!(
+            "{org}'s signature could not be checked for revocation (no network?); try again online"
+        )
+    } else {
+        format!("not signed by its maker ({org})")
+    }
+}
+
 /// [`signed`] from a kept answer only (the look of the guide; DECISION-guide-nonblocking §二 2):
 /// `None` ⇒ not known yet. The same answer [`signed`] keeps (`mac_team_look`), never a seat
 /// open's (3e53b M10).
@@ -580,6 +639,22 @@ pub fn signed_cached(name: &str, real: &Path) -> Option<Result<Option<String>, S
     }
     if let Some(f) = *TEST_SIGNED_CACHED.lock().unwrap_or_else(|e| e.into_inner()) {
         return f(name, real);
+    }
+    signed_cached_here(name, real)
+}
+
+/// [`signed_cached`] by this system's own kept answer (no test stand-in).
+fn signed_cached_here(name: &str, real: &Path) -> Option<Result<Option<String>, String>> {
+    #[cfg(windows)]
+    {
+        let org = match crate::provider_maker::policy_org(name) {
+            Some(org) => org,
+            None => return Some(Ok(None)),
+        };
+        crate::provider_maker::win_signed_by_org_cached(real, org).map(|got| {
+            got.map(|()| Some(org.to_owned()))
+                .map_err(|e| win_sign_words(org, e))
+        })
     }
     #[cfg(target_os = "macos")]
     {
@@ -591,7 +666,7 @@ pub fn signed_cached(name: &str, real: &Path) -> Option<Result<Option<String>, S
                 .map_err(|_| format!("not signed by its maker (Team ID {team})"))
         })
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (name, real);
         Some(Ok(None))
@@ -1070,7 +1145,7 @@ pub async fn init(st: &AppState, body: Value, by: String) -> Response {
         let exists = !matches!(std::fs::symlink_metadata(&p2),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound);
         let dirs = search_dirs(&data);
-        let found: Vec<Look> = all_providers().map(|n| look(n, &dirs)).collect();
+        let found: Vec<Look> = writing(|| all_providers().map(|n| look(n, &dirs)).collect());
         let found = placed_verified(found, &data, aib_seatopen::measured::this_platform(), true);
         (
             exists,
@@ -1681,6 +1756,86 @@ mod tests {
         assert_eq!(signed_here("claude", &exe), Ok(None));
     }
 
+    /// f163c REVIEW-copilot-winsign r5 N3: aibd's own yes on Windows, from GitHub's real
+    /// copilot.exe (the leaf's O "GitHub, Inc.", the whole chain online). By hand on a Windows
+    /// machine with copilot installed: `AIB_REAL_COPILOT=<its copilot.exe> cargo test -p aibd
+    /// --lib -- --ignored the_real_copilot_exe_is_signed_by_github`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs GitHub's copilot.exe on this machine, named by AIB_REAL_COPILOT"]
+    fn the_real_copilot_exe_is_signed_by_github() {
+        let p = std::env::var_os("AIB_REAL_COPILOT").expect("reason: AIB_REAL_COPILOT not set");
+        let real = std::fs::canonicalize(p).unwrap();
+        assert_eq!(
+            signed_here("copilot", &real),
+            Ok(Some("GitHub, Inc.".to_owned())),
+            "reason: real_copilot_not_github"
+        );
+        assert_eq!(
+            signed_cached_here("copilot", &real),
+            Some(Ok(Some("GitHub, Inc.".to_owned()))),
+            "reason: real_copilot_yes_not_kept"
+        );
+    }
+
+    /// 3e53b REVIEW-copilotnode r7 L1: the policy's looks are made with every check now; the
+    /// thread is back as it was after, even when the look panics.
+    #[test]
+    fn the_policy_s_looks_are_checked_now_and_only_inside() {
+        assert!(!WRITING.with(std::cell::Cell::get));
+        assert!(
+            writing(|| WRITING.with(std::cell::Cell::get)),
+            "reason: write_not_now"
+        );
+        assert!(writing(
+            || writing(|| true) && WRITING.with(std::cell::Cell::get)
+        ));
+        assert!(!WRITING.with(std::cell::Cell::get), "reason: now_left_on");
+        let _ = std::panic::catch_unwind(|| writing(|| panic!("look")));
+        assert!(
+            !WRITING.with(std::cell::Cell::get),
+            "reason: now_left_on_panic"
+        );
+    }
+
+    /// f163c r5 N2: offline is told apart from another signer.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_check_made_offline_says_so() {
+        let w = win_sign_words("GitHub, Inc.", aib_sys::wintrust::REVOCATION_UNCHECKED);
+        assert!(
+            w.contains("revocation") && !w.contains("not signed"),
+            "reason: offline_words {w}"
+        );
+        assert_eq!(
+            win_sign_words("GitHub, Inc.", "not_trusted"),
+            "not signed by its maker (GitHub, Inc.)"
+        );
+    }
+
+    /// 3e53b REVIEW-integ-n55 N1: a Windows look shows copilot's signer only from a check that
+    /// ran (not known yet ⇒ `None`, checked off the page's thread); the check's answer is kept
+    /// for the next look. A program with no Windows signer known is shown as before.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_look_shows_copilot_only_once_its_signature_is_checked() {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("copilot.exe");
+        std::fs::copy(format!(r"{root}\System32\PING.EXE"), &exe).unwrap();
+        assert_eq!(
+            signed_cached_here("copilot", &exe),
+            None,
+            "reason: windows_shown_unchecked"
+        );
+        assert!(signed_here("copilot", &exe).is_err());
+        assert!(
+            matches!(signed_cached_here("copilot", &exe), Some(Err(_))),
+            "reason: windows_check_not_kept"
+        );
+        assert_eq!(signed_cached_here("claude", &exe), Some(Ok(None)));
+    }
+
     /// 3e53b 11-28: copilot on Windows is not one that opens (its seat home is refused there);
     /// every provider elsewhere, and every other provider on Windows, is.
     #[test]
@@ -1693,7 +1848,8 @@ mod tests {
     }
 
     /// f163c REVIEW-copilot-node L1: copilot installed natively (Homebrew cask, script, WinGet)
-    /// is found as a native program, before and instead of the npm one.
+    /// is found as a native program, before and instead of the npm one (f163c r4 N3: with npm's
+    /// one there too).
     #[cfg(unix)]
     #[test]
     fn a_native_copilot_is_found_before_the_npm_one() {
@@ -1712,6 +1868,78 @@ mod tests {
             "reason: native_copilot_not_found {l:?}"
         );
         assert_eq!(l.path.as_deref(), Some(d.join("copilot").as_path()));
+        // npm's copilot installed too, its package's native file found: the native one still
+        let n = tempfile::tempdir().unwrap();
+        let r = std::fs::canonicalize(n.path()).unwrap();
+        let lib = r.join("npm").join("lib");
+        let entry = COPILOT_ENTRY
+            .iter()
+            .fold(lib.clone(), |p, part| p.join(part));
+        std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        std::fs::write(&entry, b"#!/usr/bin/env node\n").unwrap();
+        let bin = r.join("npm").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::os::unix::fs::symlink(&entry, bin.join("copilot")).unwrap();
+        let at = npm_platform();
+        let package = entry
+            .parent()
+            .unwrap()
+            .join("node_modules")
+            .join("@github")
+            .join(format!("copilot-{}-{}", at.0, at.1));
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(package.join("copilot"), b"\xcf\xfa\xed\xfe\0\0\0\0").unwrap();
+        let both = NpmPlaces {
+            npm: vec![lib],
+            bin: vec![],
+        };
+        let npm_only = look_copilot("copilot", std::slice::from_ref(&bin), false, &both);
+        assert_eq!(
+            npm_only.path.as_deref(),
+            Some(package.join("copilot").as_path()),
+            "reason: npm_copilot_not_found {npm_only:?}"
+        );
+        let l = look_copilot("copilot", &[d.clone(), bin], false, &both);
+        assert_eq!(
+            l.path.as_deref(),
+            Some(d.join("copilot").as_path()),
+            "reason: npm_before_native {l:?}"
+        );
+    }
+
+    /// f163c r4 N3: npm's entry is its whole tail `node_modules/@github/copilot/npm-loader.js`
+    /// (any case), inside npm's global folder; another file there, or the same tail elsewhere,
+    /// is not.
+    #[test]
+    fn npm_s_entry_is_its_whole_tail_inside_npm_s_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let r = std::fs::canonicalize(t.path()).unwrap();
+        let places = NpmPlaces {
+            npm: vec![r.join("lib")],
+            bin: vec![],
+        };
+        std::fs::create_dir_all(r.join("lib")).unwrap();
+        let under = |parts: &[&str]| parts.iter().fold(r.join("lib"), |p, s| p.join(s));
+        assert!(copilot_entry_in(&under(&COPILOT_ENTRY), &places));
+        assert!(copilot_entry_in(
+            &under(&["node_modules", "@GitHub", "Copilot", "npm-loader.JS"]),
+            &places
+        ));
+        for wrong in [
+            ["node_modules", "@github", "copilot", "index.js"],
+            ["node_modules", "@github", "copilot2", "npm-loader.js"],
+            ["node_modules", "@evil", "copilot", "npm-loader.js"],
+            ["other_modules", "@github", "copilot", "npm-loader.js"],
+        ] {
+            assert!(
+                !copilot_entry_in(&under(&wrong), &places),
+                "reason: not_entry_taken {wrong:?}"
+            );
+        }
+        let out = COPILOT_ENTRY
+            .iter()
+            .fold(r.join("elsewhere"), |p, s| p.join(s));
+        assert!(!copilot_entry_in(&out, &places), "reason: entry_out_of_npm");
     }
 
     /// f163c NARROW-copilot-install-ways (andywin) + this Mac: npm's copilot is GitHub's signed
