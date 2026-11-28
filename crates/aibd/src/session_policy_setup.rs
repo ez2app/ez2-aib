@@ -140,14 +140,45 @@ pub fn look(name: &str, dirs: &[PathBuf]) -> Look {
         // not name Homebrew's bin): `<root>/bin`, on Windows npm's global folder itself
         let places = allowlist::NodePlaces::here();
         let mut d = dirs.to_vec();
-        if cfg!(windows) {
+        // a test's own folders are all that is looked at (no machine's install)
+        let tested = TEST_DIRS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some();
+        if !tested && cfg!(windows) {
             d.extend(places.npm.iter().cloned());
-        } else {
+            // WinGet's install and its links (f163c NARROW-copilot-install-ways)
+            if let Some(l) = aib_sys::winshortcut::program_folder("LOCALAPPDATA") {
+                d.push(l.join("GitHubCopilotCLI"));
+                d.push(l.join("Microsoft").join("WinGet").join("Links"));
+            }
+        } else if !tested {
             d.extend(places.node.iter().map(|r| r.join("bin")));
         }
-        return look_node(name, &d, cfg!(windows), &places);
+        return look_copilot(name, &d, cfg!(windows), &places);
     }
     look_in(name, dirs, cfg!(windows))
+}
+
+/// copilot by any of its maker's ways (f163c REVIEW-copilot-node L1: Homebrew cask, install
+/// script, WinGet and the download are native; npm alone runs node): a native one as every
+/// native provider ([`look_in`], its maker's signature checked); else the npm one
+/// ([`look_node`]); else a native one whose signature AIB does not know, said so.
+pub fn look_copilot(
+    name: &str,
+    dirs: &[PathBuf],
+    windows: bool,
+    places: &allowlist::NodePlaces,
+) -> Look {
+    let native = look_in(name, dirs, windows);
+    if native.kind == LookKind::Native {
+        return native;
+    }
+    let node = look_node(name, dirs, windows, places);
+    if node.kind == LookKind::Node || native.kind != LookKind::Unsigned {
+        return node;
+    }
+    native
 }
 
 /// copilot as npm installs it: in a folder of `dirs`, its link (`copilot`, to the package's
@@ -1370,5 +1401,28 @@ mod tests {
             "reason: copilot_taken_outside_its_place"
         );
         assert!(policy_text(&[o], |_| false).is_none());
+    }
+
+    /// f163c REVIEW-copilot-node L1: copilot installed natively (Homebrew cask, script, WinGet)
+    /// is found as a native program, before and instead of the npm one.
+    #[cfg(unix)]
+    #[test]
+    fn a_native_copilot_is_found_before_the_npm_one() {
+        hook();
+        let t = tempfile::tempdir().unwrap();
+        let d = std::fs::canonicalize(t.path()).unwrap();
+        std::fs::write(d.join("copilot"), b"\x7fELF\x02\x01\x01\0").unwrap();
+        let places = allowlist::NodePlaces {
+            candidates: vec![],
+            node: vec![],
+            npm: vec![],
+        };
+        let l = look_copilot("copilot", &[d.clone()], false, &places);
+        assert_eq!(
+            l.kind,
+            LookKind::Native,
+            "reason: native_copilot_not_found {l:?}"
+        );
+        assert_eq!(l.path.as_deref(), Some(d.join("copilot").as_path()));
     }
 }
