@@ -2933,12 +2933,12 @@ lateChecks.push((async () => {
     const cs = vm.createContext({}); vm.runInContext((ws.match(/  const SP_NAME = [^\n]*\n/) || [''])[0] + 'this.N = SP_NAME;', cs);
     ok(cs.N.grok === 'Grok' && cs.N.copilot === 'Copilot' && cs.N.agy === 'Antigravity' && cs.N.claude === 'Claude', 'reason: sp_name_new_brands');
   }
-  { // Andy 17:15 五家上線;6770f 預定形狀:Copilot found kind node + install(homebrew / npm_prefix 照用，elsewhere 不能用)
+  { // Andy 17:15 五家上線;6770f ffaab95da5:Copilot found kind node(照用，words 由 aibd 給)/ npm(不能用，why 寫原因)
     const a = ws.indexOf('  const SP_KINDS = '), b = ws.indexOf('  function spCard(SP) {');
-    const cs = vm.createContext({ S: {}, esc: (x) => String(x), lcHas: () => false, lcNeeds: () => false }); vm.runInContext(ws.slice(a, b) + '\nthis.F = spFound; this.U = spUsable; this.R = spRow;', cs);
-    const d = { found: [{ name: 'copilot', kind: 'node', path: '/opt/homebrew/bin/copilot', install: 'homebrew' }, { name: 'copilot', kind: 'node', path: '/x/copilot', install: 'elsewhere' }] };
-    const [f1, f2] = cs.F(d);
-    ok(cs.U(f1) && !cs.U(f2) && cs.R(f1).includes('✅ Copilot:找到了') && cs.R(f1).includes('Copilot 是用 node 跑的，沒有開發者簽章;AIB 只認它的安裝位置') && cs.R(f2).includes('⚠️ Copilot:裝在 AIB 不認得的位置') && !cs.U({ kind: 'node', install: '' }), 'reason: sp_copilot_node_usable ' + cs.R(f1));
+    const cs = vm.createContext({ S: {}, esc: (x) => String(x).replace(/</g, '&lt;'), lcHas: () => false, lcNeeds: () => false }); vm.runInContext(ws.slice(a, b) + '\nthis.F = spFound; this.U = spUsable; this.R = spRow;', cs);
+    const d = { found: [{ name: 'copilot', kind: 'node', path: '/opt/homebrew/bin/copilot', signer: null, words: 'Copilot 是用 node 跑的，沒有開發者簽章;AIB 只認它的安裝位置<x>' }, { name: 'copilot', kind: 'npm', path: '/x/copilot', signer: null, why: '沒有官方 node' }, { name: 'copilot', kind: 'node', path: '/y' }] };
+    const [f1, f2, f3] = cs.F(d);
+    ok(cs.U(f1) && !cs.U(f2) && cs.R(f1).includes('✅ Copilot:找到了') && cs.R(f1).includes('Copilot 是用 node 跑的，沒有開發者簽章;AIB 只認它的安裝位置&lt;x>') && cs.R(f2).includes('⚠️ Copilot:沒有官方 node') && cs.U(f3) && cs.R(f3).includes('Copilot 是用 node 跑的'), 'reason: sp_copilot_node_usable ' + cs.R(f1));
     ok(ws.includes("canW = d.policy === 'missing' && d.can_write === true && F.some((f) => spUsable(f))"), 'reason: sp_canw_node');
   }
   ok(!ws.includes('data-clredtyped') && !ws.includes("'beforeinput'") && !ws.includes('S.opt.red = { typed:'), 'reason: cl_red_typing_box_on_page_src');

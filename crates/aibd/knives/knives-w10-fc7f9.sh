@@ -29,7 +29,7 @@ k 'const n = esc(spName(f.name)), pt =' 'const n = spName(f.name), pt ='
 # W10K11
 k 'return a.length > 5 && p.length > 48 ? a.slice(0, 3).join(sep) + sep + '\''…'\'' + sep + a[a.length - 1] : p;' 'return p;'
 # W10K12
-k 'return `<li class="spok">✅ ${n}:找到了' 'return `<li class="spok">✅ ${n}:可以用'
+k 'if (f.kind === '\''native'\'') return `<li class="spok">✅ ${n}:找到了' 'if (f.kind === '\''native'\'') return `<li class="spok">✅ ${n}:可以用'
 # W10K13
 k 'if (S.add && x.closest('\''[data-spok]'\'')) { spInit(); return; }' 'if (S.add && x.closest('\''[data-spok]'\'')) { return; }'
 # W10K14

@@ -132,9 +132,11 @@ k '/^crit|critical|nogo|red/i.test(lvl) ? '\''hr'\''' '/critical|nogo|red/i.test
 # HST3 等級寫原字
 k 'const lvW = { ok: '\''正常'\'', warn: '\''偏熱'\'', hot: '\''熱'\'', crit: '\''過熱'\'', unknown: '\''讀不到'\'' }[lvl.toLowerCase()] || lvl;' 'const lvW = lvl;'
 # CPN1 Copilot node 版不能用
-k '(f.kind === '\''node'\'' && !!f.install && f.install !== '\''elsewhere'\'')' '(false)'
-# CPN2 裝在別處也照用
-k '&& f.install !== '\''elsewhere'\''));' '));'
+k 'return !!f && (f.kind === '\''native'\'' || f.kind === '\''node'\'');' 'return !!f && (f.kind === '\''native'\'');'
+# CPN2 aibd 的說明字不跳脫
+k '<small>${esc(f.words || spName(f.name)' '<small>${(f.words || spName(f.name)'
+# CPN3 npm 版不寫 aibd 給的原因
+k '${esc(f.why || SP_NPM_WHY(spName(f.name)))}' '${esc(SP_NPM_WHY(spName(f.name)))}'
 # AGY1 登入卡沒有 Antigravity 名
 k 'const RELOG_NAME = { claude: '\''Claude'\'', codex: '\''Codex'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'', agy: '\''Antigravity'\'' };' 'const RELOG_NAME = { claude: '\''Claude'\'', codex: '\''Codex'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' };'
 # CLW4 閒置 / 紅收據 48 小時碼沒翻
