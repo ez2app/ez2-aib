@@ -566,7 +566,10 @@ mod tests {
     fn a_container_goes_through_a_listed_server_only() {
         let r = receipt();
         let srv = server();
-        assert_eq!(against(&r, &[srv.clone()], &[]).unwrap().id, "srv-1");
+        assert_eq!(
+            against(&r, std::slice::from_ref(&srv), &[]).unwrap().id,
+            "srv-1"
+        );
         // a test container of the same name is not a server
         let mut ct = srv.clone();
         ct.kind = CONTAINER.into();
@@ -768,7 +771,7 @@ mod tests {
             }
             let rows = vec![srv.clone(), ct];
             assert_eq!(
-                site_word(Some(rows.as_slice()), Some(&[r.clone()][..]))
+                site_word(Some(rows.as_slice()), Some(std::slice::from_ref(&r)))
                     .0
                      .1,
                 "not_registered",

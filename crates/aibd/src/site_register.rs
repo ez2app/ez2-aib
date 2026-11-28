@@ -363,10 +363,10 @@ mod tests {
     fn the_receipt_and_the_row_are_read_again_each_call() {
         let d = folder();
         let srv = server();
-        let (r, via) = check(d.path(), "s0007", &[srv.clone()], &[]).unwrap();
+        let (r, via) = check(d.path(), "s0007", std::slice::from_ref(&srv), &[]).unwrap();
         assert_eq!((r.code.as_str(), via.id.as_str()), ("s0007", "srv-1"));
         assert_eq!(
-            check(d.path(), "s0008", &[srv.clone()], &[]).map(|_| ()),
+            check(d.path(), "s0008", std::slice::from_ref(&srv), &[]).map(|_| ()),
             Err("site_receipt_missing")
         );
         assert_eq!(
@@ -375,7 +375,7 @@ mod tests {
         );
         let own: std::net::IpAddr = "10.255.0.7".parse().unwrap();
         assert_eq!(
-            check(d.path(), "s0007", &[srv.clone()], &[own]).map(|_| ()),
+            check(d.path(), "s0007", std::slice::from_ref(&srv), &[own]).map(|_| ()),
             Err("container_addr")
         );
         let done = row(&r, &srv, "h_1".into(), "/p".into(), "page:x", 9);
@@ -400,14 +400,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            check(d.path(), "s0007", &[srv.clone()], &[]).map(|_| ()),
+            check(d.path(), "s0007", std::slice::from_ref(&srv), &[]).map(|_| ()),
             Err("host_name_taken")
         );
         std::fs::remove_file(trusted.join(crate::trusted_hosts::FILE)).unwrap();
         // 3e53b 382fd L1: a code that is not one never names a file
         for bad in ["../s0007", "../../x", "s0007/..", "S0007", ""] {
             assert_eq!(
-                check(d.path(), bad, &[srv.clone()], &[]).map(|_| ()),
+                check(d.path(), bad, std::slice::from_ref(&srv), &[]).map(|_| ()),
                 Err("bad_site_first_register"),
                 "reason: code_not_checked_first {bad}"
             );
