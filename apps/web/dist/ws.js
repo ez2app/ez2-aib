@@ -391,24 +391,24 @@
   const GUIDE_W = {
     'zh-TW': { start: '開始使用 AIB', hosts: '管理網站 / 主機', hostsOff: '（完成上面後開放）', builtin: '教學', later: '下一版', unsure: '判不出來', skip: '略過指引', again: '再看一次', dim: '完成「開始使用 AIB」後開放', here: '就是這一頁', pin: '沒設 Windows Hello?先設一個 PIN',
       tourLine: '現在全部開放了:可以選別的方案、人格、第二大腦、角色,也可以一次開多位夥伴。', hello: ['可能要 Windows Hello', '可能要 Touch ID 或密碼'],
-      step: { health: 'AIB 已安裝並在執行', pair: '讓這個瀏覽器連上 AIB', claude: '找到 Claude 並已登入', allow: '允許 AIB 在這台開 Claude', first: '跟第一位 AI 夥伴說一句話', tour: '看看完整的選單', host_add: '加一台主機', host_reach: 'AIB 連得上那台', host_handoff: '交給一位夥伴管', site_first: '第一個網站' },
-      go: { provider_install: '安裝 Claude', provider_relogin: '重新登入 Claude', session_policy_init: '打開開席設定', start_claude: '開始用 Claude', focus_chat: '去說一句', open_partner_panel: '打開「+ AI 夥伴」', add_host: '加一台主機' },
-      why: { not_paired: '還沒配對', not_found: '這台找不到 Claude', npm_only: '這台的 Claude 是 npm 版,AIB 不能用', not_logged_in: 'Claude 還沒登入或已過期', login_unknown: '還不知道 Claude 登入了沒', no_policy: '還沒有開席設定', no_claude: '開席設定裡沒有 Claude', none_yet: '還沒跟夥伴說過話', seat_open: '夥伴開好了,到下面打一句話', not_yet: '還沒打開過完整選單', after_first: '先跟夥伴說一句話', none: '還沒有主機', source_error: 'AIB 這一項讀不到', unknown: '判不出來', write_failed: '沒記上,下次打開再試一次' } },
+      step: { health: 'AIB 已安裝並在執行', pair: '讓這個瀏覽器連上 AIB', claude: '裝好 Claude 並登入', allow: '允許 AIB 在這台開 Claude', first: '跟第一位 AI 夥伴說一句話', tour: '看看完整的選單', host_add: '加一台主機', host_reach: 'AIB 連得上那台', host_handoff: '交給一位夥伴管', site_first: '第一個網站' },
+      go: { provider_install: '安裝 Claude', provider_relogin: '登入 Claude', session_policy_init: '打開開席設定', start_claude: '開始用 Claude', focus_chat: '去說一句', open_partner_panel: '打開「+ AI 夥伴」', add_host: '加一台主機' },
+      why: { not_paired: '還沒配對', not_found: '這台找不到 Claude', npm_only: '這台的 Claude 是 npm 版,AIB 不能用', not_logged_in: 'Claude 還沒登入', login_unknown: '還不知道 Claude 登入了沒', no_policy: '還沒有開席設定', no_claude: '開席設定裡沒有 Claude', none_yet: '還沒跟夥伴說過話', seat_open: '夥伴開好了,到下面打一句話', not_yet: '還沒打開過完整選單', after_first: '先跟夥伴說一句話', none: '還沒有主機', source_error: 'AIB 這一項讀不到', unknown: '判不出來', write_failed: '沒記上,下次打開再試一次' } },
     en: { start: 'Get started with AIB', hosts: 'Manage sites / hosts', hostsOff: ' (opens after the steps above)', builtin: 'Guide', later: 'Next version', unsure: 'Can’t tell', skip: 'Skip the guide', again: 'Show again', dim: 'Opens after “Get started with AIB”', here: 'this page', pin: 'No Windows Hello? Set up a PIN first',
       tourLine: 'Everything is open now: you can pick other plans, personas, second brains and roles, or open several partners at once.', hello: ['May ask for Windows Hello', 'May ask for Touch ID or password'],
-      step: { health: 'AIB is installed and running', pair: 'Connect this browser to AIB', claude: 'Claude is found and signed in', allow: 'Let AIB open Claude on this computer', first: 'Say one thing to your first AI partner', tour: 'See the full menu', host_add: 'Add a host', host_reach: 'AIB can reach it', host_handoff: 'Hand it to a partner', site_first: 'Your first site' },
-      go: { provider_install: 'Install Claude', provider_relogin: 'Sign in to Claude again', session_policy_init: 'Open seat settings', start_claude: 'Start with Claude', focus_chat: 'Say something', open_partner_panel: 'Open “+ AI partner”', add_host: 'Add a host' },
-      why: { not_paired: 'Not paired yet', not_found: 'Claude isn’t on this computer', npm_only: 'This Claude is the npm version, which AIB can’t use', not_logged_in: 'Claude isn’t signed in, or the sign-in expired', login_unknown: 'Not known yet whether Claude is signed in', no_policy: 'No seat settings yet', no_claude: 'Seat settings don’t include Claude', none_yet: 'You haven’t talked to a partner yet', seat_open: 'Your partner is ready, type a line below', not_yet: 'You haven’t opened the full menu yet', after_first: 'Say one thing to a partner first', none: 'No hosts yet', source_error: 'AIB couldn’t read this', unknown: 'Can’t tell', write_failed: 'Not recorded; it will try again next time' } },
+      step: { health: 'AIB is installed and running', pair: 'Connect this browser to AIB', claude: 'Install Claude and sign in', allow: 'Let AIB open Claude on this computer', first: 'Say one thing to your first AI partner', tour: 'See the full menu', host_add: 'Add a host', host_reach: 'AIB can reach it', host_handoff: 'Hand it to a partner', site_first: 'Your first site' },
+      go: { provider_install: 'Install Claude', provider_relogin: 'Sign in to Claude', session_policy_init: 'Open seat settings', start_claude: 'Start with Claude', focus_chat: 'Say something', open_partner_panel: 'Open “+ AI partner”', add_host: 'Add a host' },
+      why: { not_paired: 'Not paired yet', not_found: 'Claude isn’t on this computer', npm_only: 'This Claude is the npm version, which AIB can’t use', not_logged_in: 'Claude isn’t signed in yet', login_unknown: 'Not known yet whether Claude is signed in', no_policy: 'No seat settings yet', no_claude: 'Seat settings don’t include Claude', none_yet: 'You haven’t talked to a partner yet', seat_open: 'Your partner is ready, type a line below', not_yet: 'You haven’t opened the full menu yet', after_first: 'Say one thing to a partner first', none: 'No hosts yet', source_error: 'AIB couldn’t read this', unknown: 'Can’t tell', write_failed: 'Not recorded; it will try again next time' } },
     ja: { start: 'AIB をはじめる', hosts: 'サイト / ホストの管理', hostsOff: '（上の手順が終わると使えます）', builtin: 'ガイド', later: '次のバージョン', unsure: '判定できません', skip: 'ガイドをスキップ', again: 'もう一度見る', dim: '「AIB をはじめる」が終わると使えます', here: 'このページ', pin: 'Windows Hello 未設定?先に PIN を設定',
       tourLine: 'すべて使えるようになりました:ほかのプラン、人格、第二の脳、役割を選んだり、複数のパートナーを一度に開いたりできます。', hello: ['Windows Hello を求められることがあります', 'Touch ID またはパスワードを求められることがあります'],
-      step: { health: 'AIB がインストールされ動いている', pair: 'このブラウザを AIB につなぐ', claude: 'Claude が見つかりサインイン済み', allow: 'このパソコンで AIB が Claude を開くのを許可', first: '最初の AI パートナーにひとこと話す', tour: 'メニュー全体を見る', host_add: 'ホストを 1 台追加', host_reach: 'AIB がそのホストにつながる', host_handoff: 'パートナーに管理を任せる', site_first: '最初のサイト' },
-      go: { provider_install: 'Claude をインストール', provider_relogin: 'Claude に再サインイン', session_policy_init: '席の設定を開く', start_claude: 'Claude ではじめる', focus_chat: 'ひとこと話す', open_partner_panel: '「+ AI パートナー」を開く', add_host: 'ホストを追加' },
-      why: { not_paired: 'まだペアリングしていません', not_found: 'このパソコンに Claude がありません', npm_only: 'この Claude は npm 版で、AIB では使えません', not_logged_in: 'Claude が未サインインか期限切れです', login_unknown: 'Claude のサインイン状態がまだ分かりません', no_policy: '席の設定がまだありません', no_claude: '席の設定に Claude がありません', none_yet: 'まだパートナーと話していません', seat_open: 'パートナーの準備ができました。下にひとこと入力してください', not_yet: 'まだメニュー全体を開いていません', after_first: '先にパートナーにひとこと話してください', none: 'ホストがまだありません', source_error: 'AIB がこの項目を読めません', unknown: '判定できません', write_failed: '記録できませんでした。次に開いたとき再試行します' } },
+      step: { health: 'AIB がインストールされ動いている', pair: 'このブラウザを AIB につなぐ', claude: 'Claude を入れてサインイン', allow: 'このパソコンで AIB が Claude を開くのを許可', first: '最初の AI パートナーにひとこと話す', tour: 'メニュー全体を見る', host_add: 'ホストを 1 台追加', host_reach: 'AIB がそのホストにつながる', host_handoff: 'パートナーに管理を任せる', site_first: '最初のサイト' },
+      go: { provider_install: 'Claude をインストール', provider_relogin: 'Claude にサインイン', session_policy_init: '席の設定を開く', start_claude: 'Claude ではじめる', focus_chat: 'ひとこと話す', open_partner_panel: '「+ AI パートナー」を開く', add_host: 'ホストを追加' },
+      why: { not_paired: 'まだペアリングしていません', not_found: 'このパソコンに Claude がありません', npm_only: 'この Claude は npm 版で、AIB では使えません', not_logged_in: 'Claude にまだサインインしていません', login_unknown: 'Claude のサインイン状態がまだ分かりません', no_policy: '席の設定がまだありません', no_claude: '席の設定に Claude がありません', none_yet: 'まだパートナーと話していません', seat_open: 'パートナーの準備ができました。下にひとこと入力してください', not_yet: 'まだメニュー全体を開いていません', after_first: '先にパートナーにひとこと話してください', none: 'ホストがまだありません', source_error: 'AIB がこの項目を読めません', unknown: '判定できません', write_failed: '記録できませんでした。次に開いたとき再試行します' } },
     ko: { start: 'AIB 시작하기', hosts: '사이트 / 호스트 관리', hostsOff: ' (위 단계를 마치면 열립니다)', builtin: '가이드', later: '다음 버전', unsure: '판단할 수 없음', skip: '안내 건너뛰기', again: '다시 보기', dim: '「AIB 시작하기」를 마치면 열립니다', here: '바로 이 페이지', pin: 'Windows Hello가 없나요? 먼저 PIN을 설정하세요',
       tourLine: '이제 모두 열렸습니다: 다른 플랜, 인격, 제2의 뇌, 역할을 고르거나 여러 파트너를 한 번에 열 수 있습니다.', hello: ['Windows Hello를 요청할 수 있음', 'Touch ID 또는 암호를 요청할 수 있음'],
-      step: { health: 'AIB가 설치되어 실행 중', pair: '이 브라우저를 AIB에 연결', claude: 'Claude를 찾았고 로그인됨', allow: '이 컴퓨터에서 AIB가 Claude를 열도록 허용', first: '첫 AI 파트너에게 한마디 하기', tour: '전체 메뉴 보기', host_add: '호스트 한 대 추가', host_reach: 'AIB가 그 호스트에 연결됨', host_handoff: '파트너에게 관리 맡기기', site_first: '첫 사이트' },
-      go: { provider_install: 'Claude 설치', provider_relogin: 'Claude 다시 로그인', session_policy_init: '좌석 설정 열기', start_claude: 'Claude로 시작', focus_chat: '한마디 하기', open_partner_panel: '「+ AI 파트너」 열기', add_host: '호스트 추가' },
-      why: { not_paired: '아직 페어링하지 않음', not_found: '이 컴퓨터에 Claude가 없음', npm_only: '이 Claude는 npm 버전이라 AIB에서 쓸 수 없음', not_logged_in: 'Claude가 로그인되지 않았거나 만료됨', login_unknown: 'Claude 로그인 여부를 아직 모름', no_policy: '좌석 설정이 아직 없음', no_claude: '좌석 설정에 Claude가 없음', none_yet: '아직 파트너와 대화하지 않음', seat_open: '파트너가 준비됐어요. 아래에 한마디 입력하세요', not_yet: '아직 전체 메뉴를 열지 않음', after_first: '먼저 파트너에게 한마디 하세요', none: '아직 호스트가 없음', source_error: 'AIB가 이 항목을 읽지 못함', unknown: '판단할 수 없음', write_failed: '기록하지 못했습니다. 다음에 열 때 다시 시도합니다' } },
+      step: { health: 'AIB가 설치되어 실행 중', pair: '이 브라우저를 AIB에 연결', claude: 'Claude 설치 후 로그인', allow: '이 컴퓨터에서 AIB가 Claude를 열도록 허용', first: '첫 AI 파트너에게 한마디 하기', tour: '전체 메뉴 보기', host_add: '호스트 한 대 추가', host_reach: 'AIB가 그 호스트에 연결됨', host_handoff: '파트너에게 관리 맡기기', site_first: '첫 사이트' },
+      go: { provider_install: 'Claude 설치', provider_relogin: 'Claude 로그인', session_policy_init: '좌석 설정 열기', start_claude: 'Claude로 시작', focus_chat: '한마디 하기', open_partner_panel: '「+ AI 파트너」 열기', add_host: '호스트 추가' },
+      why: { not_paired: '아직 페어링하지 않음', not_found: '이 컴퓨터에 Claude가 없음', npm_only: '이 Claude는 npm 버전이라 AIB에서 쓸 수 없음', not_logged_in: 'Claude에 아직 로그인하지 않음', login_unknown: 'Claude 로그인 여부를 아직 모름', no_policy: '좌석 설정이 아직 없음', no_claude: '좌석 설정에 Claude가 없음', none_yet: '아직 파트너와 대화하지 않음', seat_open: '파트너가 준비됐어요. 아래에 한마디 입력하세요', not_yet: '아직 전체 메뉴를 열지 않음', after_first: '먼저 파트너에게 한마디 하세요', none: '아직 호스트가 없음', source_error: 'AIB가 이 항목을 읽지 못함', unknown: '판단할 수 없음', write_failed: '기록하지 못했습니다. 다음에 열 때 다시 시도합니다' } },
   };
   const gW = (k) => { const T = GUIDE_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || GUIDE_W['zh-TW']; return Object.prototype.hasOwnProperty.call(T, k) ? T[k] : GUIDE_W.en[k]; };
   const gOwn = (o, k) => !!o && typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
@@ -2106,7 +2106,7 @@
       const full = fresh.some((r) => typeof r.used_pct === 'number' && r.used_pct >= 100 && !(r.resets_at && r.resets_at <= nowS) && nowS - Date.parse(r.observed_at) / 1000 <= 6 * 3600);
       const st = full ? '已達上限' : used.has(k) ? '使用中' : mine.length ? '已登入' : '未量到';
       const dot = full ? 'hr' : used.has(k) || mine.length ? 'hg' : '';
-      const btn = RELOG_NAME[k] ? relogHtml(k, true).replace('>重新登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>') : '<button type="button" class="k apic" data-add="1" title="開席 / 檢查">開席</button>';
+      const btn = RELOG_NAME[k] ? relogHtml(k, true).replace('>登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>') : '<button type="button" class="k apic" data-add="1" title="開席 / 檢查">開席</button>';
       const lines = fresh.length ? fresh.map((r) => acuLine(r, nowS)).join('') : `<div class="acl st"><span class="acm">${S.acu ? '還沒有用量紀錄' : '讀取中…'}</span></div>`;
       const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k); // ebab8 09:45:有帳號接力時標題列只留狀態字,瀏覽器與重綁只在每組那一列
       const pick = `<select class="acsel" data-rlbrowser="${esc(k)}" title="${RELOG_NAME[k] ? '重綁時用哪個瀏覽器開 ' + esc(nm) + ' 登入頁' : esc(nm) + ' 目前用「開席」登入,這個選擇先記著,等 ' + esc(nm) + ' 能從這裡重綁時就用它(Andy 21:3x 每家都要能選)'}" aria-label="${esc(nm)} 重綁用的瀏覽器"><option value="page"${cur === 'page' ? ' selected' : ''}>這個瀏覽器</option>${L.map((b) => `<option value="${esc(b.id)}"${cur === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
@@ -5906,7 +5906,7 @@
     return ADD_BRANDS.filter(([k]) => got[k]).map(([k, name, b]) => {
       const p = got[k];
       // b4297 1c335b166:不能開時 reason = not_built(aibd 還不驅動)/ not_set_up(這台政策沒列)/ not_installed(列了但程式不在)
-      const R = { not_built: '這版還不能開', not_set_up: '這台沒設定', not_installed: '這台沒裝', not_logged_in: '這台的登入沒有或已過期' };
+      const R = { not_built: '這版還不能開', not_set_up: '這台沒設定', not_installed: '這台沒裝', not_logged_in: '這台還沒登入' }; // ebab8 18:41 乾淨安裝截圖:從沒登入過也寫「已過期」不對;aibd 不分沒登入 / 過期 ⇒ 一律寫還沒登入
       // Andy 11-20 00:2x 親打「先把 codex 選項灰掉」:codex 席叫不出 aibd 工具、話進不了串(0eed7 VERIFY-realentry ea0885a7 H1)⇒ aibd 修好前頁面不讓開
       const held = HOLD_BRANDS[k] || null;
       const npm = !(p && p.open) && typeof spNpm === 'function' && typeof S !== 'undefined' ? spNpm(k) : ''; // W-10 c2f0b 第 5 點
@@ -6588,9 +6588,9 @@
   function relogHtml(pv, noMsg) {
     if (!RELOG_NAME[pv]) return '';
     const R = S.relog && S.relog.provider === pv ? S.relog : null, N = RELOG_NAME[pv];
-    const msg = R && R.msg && !noMsg ? `<span class="${R.bad ? 'bad' : 'trs on'}" role="status">${esc(R.msg)}</span>` : '';
+    const msg = R && R.msg && !noMsg ? `<span class="${R.bad ? 'bad' : 'trs on'} rlmsg" role="status">${esc(R.msg)}</span>` : ''; // ebab8 18:41:結果 / 頻率上限獨立一行,不黏在鈕後面像那家 AI 的說明
     const no = (typeof loginNo === 'function' ? loginNo(pv) : '');
-    if (!R || R.done) return `<button type="button" class="k g" data-relogin="${esc(pv)}" title="${esc(no || (typeof fpSay === 'function' ? fpSay : (t) => t)('按這台的指紋,在瀏覽器重新登入 ' + N))}" ${(S.relog && !S.relog.done) || no ? 'disabled' : ''}>重新登入 ${esc(N)}</button>${msg}`;
+    if (!R || R.done) return `<button type="button" class="k g" data-relogin="${esc(pv)}" title="${esc(no || (typeof fpSay === 'function' ? fpSay : (t) => t)('按這台的指紋,在瀏覽器登入 ' + N))}" ${(S.relog && !S.relog.done) || no ? 'disabled' : ''}>登入 ${esc(N)}</button>${msg}`;
     if (!R.url) return `<span class="trs" data-relogwait>${FP_SEE}</span>${msg}`;
     const link = `<a class="k g" href="${esc(R.url)}" target="_blank" rel="noopener noreferrer">打開 ${esc(N)} 登入頁</a>`;
     if (R.mode === 'device') return relogCard(R, N, msg);
@@ -6633,7 +6633,7 @@
       const st = r && String(r.state || '');
       if (st === 'ok') {
         const A = S.add, inAdd = !!(A && (A.needLogin === pv || providers().some((p) => p.key === pv && p.nl)));
-        const acct = R.acct; S.relog = { provider: pv, done: true, msg: acct ? '已登入 ' + RELOG_NAME[pv] + ' 帳號「' + acct + '」' : '已重新登入 ' + RELOG_NAME[pv] + (inAdd ? '' : ';按「重開」讓這一席接著做') };
+        const acct = R.acct; S.relog = { provider: pv, done: true, msg: acct ? '已登入 ' + RELOG_NAME[pv] + ' 帳號「' + acct + '」' : '已登入 ' + RELOG_NAME[pv] + (inAdd ? '' : ';按「重開」讓這一席接著做') };
         if (acct) { arLoad(true); return render(); }
         S.version = await soft(get('/api/v1/version')).catch(() => S.version); // 08de5 定案 4:capabilities 不快取 ⇒ 重抓一次就是 open=true;開席被 409 擋的那一次自動再送
         // f163c L1 / 3e53b M1:只在設定跟被擋那次一模一樣(同一家、同模式 / 人格 / 倉 …)才自動再送;改過就只重畫,讓人自己按「開」
@@ -6991,7 +6991,7 @@
     repo_push: (b) => ['推分支到遠端', [['倉', b.repo], ['分支', b.branch, true], ['範圍', '只推 web/ 開頭,不動其他分支']]],
     pr_open: (b) => ['開草稿 PR', [['倉', b.repo], ['分支', b.branch + ' → main'], ['標題', b.title, true]]],
     repo_gh_token: (b) => ['存 GitHub 權杖', [['倉', b.repo], ['用途', '推分支與開 PR', true]]],
-    provider_relogin: (b) => ['重新登入 AI', [['品牌', b.provider]]],
+    provider_relogin: (b) => ['登入 AI', [['品牌', b.provider]]],
     seat_trust: (b) => [fpAt(b.seat_id) + ' 設為受信任', [['對象', fpAt(b.seat_id)], ['這次多開', '受信任 12 小時', true], ['收回', '隨時,不用驗證']]],
     seat_move: (b) => ['把舊席 @' + b.old_code + ' 搬進 ' + fpAt(b.seat_id), [['舊席', '@' + b.old_code], ['新夥伴', fpAt(b.seat_id)], ['之後', '寄給舊席的信改送這一位', true]]],
     test_host_add: (b) => ['加一台測試機 ' + b.name, [['機器', b.name], ['之後', '收據可以排到這台跑', true]]],
@@ -7268,7 +7268,7 @@
     // 7b81e IFACE-owner-touch r0:第一步就被擋的三種
     pair_touch_busy: '已經有一個指紋視窗開著;先回那一個再按',
     pair_touch_cooling: '剛按了不同意,冷卻中;稍等一下再按',
-    pair_touch_limited: '10 分鐘內最多 3 張指紋窗(一小時最多 6 張);晚點再試',
+    pair_touch_limited: '剛才按太多次指紋,晚點再試(10 分鐘最多 3 次、一小時最多 6 次)',
     preview_no_dgrs: '預覽區不開「能改程式」的席,倉只能在正式那顆 AIB 用',
     settings_unreadable: '讀不到倉裡的專案設定,AIB 不收',
     hooks: 'AIB 準備不了自己的 git 設定資料夾;重開 AIB 再試',
@@ -8277,7 +8277,7 @@
     const NO = nodeOpts(); const node = A.node || ''; // S0-3:不默默帶左樹選中的那項,要用戶自己選
     const nodeT = (S.tree && node && S.tree.get(node)) ? S.tree.get(node).title || node : '';
     // S1b 3(Andy 11-23 03:00「不同品牌的AI 設計的不好」):跟其他選項同一套橫向按鈕;沒有原因的寫這家能做什麼
-    const brand = `<select class="asel apsel" data-addpsel="1" aria-label="用哪一個 AI">${PV.map((p) => apPvOpts(p, pv, A)).join('')}</select>${pv ? `<div class="apn">${esc(BRAND_WHAT[pv.key] || '')}${pv.why ? ' · ' + esc(pv.why) : ''}</div>${apPvUse(pv)}` : ''}${PV.filter((p) => (p.nl || A.needLogin === p.key) && RELOG_NAME[p.key]).map((p) => `<div class="apn anl">這台的 ${esc(p.name)} 沒登入或已過期。${addLoginCard(p.key)}</div>`).join('')}${PV.filter((p) => !p.open && lcNeeds(p.key)).map((p) => `<div class="apn anl">${lcCard(p.key)}</div>`).join('')}`;
+    const brand = `<select class="asel apsel" data-addpsel="1" aria-label="用哪一個 AI">${PV.map((p) => apPvOpts(p, pv, A)).join('')}</select>${pv ? `<div class="apn">${esc(BRAND_WHAT[pv.key] || '')}${pv.why ? ' · ' + esc(pv.why) : ''}</div>${apPvUse(pv)}` : ''}${PV.filter((p) => (p.nl || A.needLogin === p.key) && RELOG_NAME[p.key]).map((p) => `<div class="apn anl">這台的 ${esc(p.name)} 還沒登入。${addLoginCard(p.key)}</div>`).join('')}${PV.filter((p) => !p.open && lcNeeds(p.key)).map((p) => `<div class="apn anl">${lcCard(p.key)}</div>`).join('')}`;
     const mode = `<button type="button" class="amd ${A.mode !== 'dgrs' && A.mode !== 'work' && A.mode !== 'host' ? 'on' : ''}" data-addm="safe"><span class="amh">${ICO_SAFE}<b>討論研究</b></span><i>不碰檔案、不跑指令${apNetWords(pv, 'safe') ? ';' + esc(apNetWords(pv, 'safe')) : ''}</i><em class="adang d1">危險程度:低</em></button><button type="button" class="amd ${A.mode === 'work' ? 'on' : ''} ${canW ? '' : 'off'}" data-addm="work" ${canW ? '' : 'disabled'}><span class="amh">${ICO_WORK}<b>沙盒開發</b></span><i>${canW ? '只動自己的資料夾,不推送' + (apNetWords(pv, 'work') ? ';' + esc(apNetWords(pv, 'work')) : '') : winHost ? 'Windows 上還沒有沙盒,先不能開' : pv && PV.some((p) => p.open && p.modes.includes('work')) ? esc(pv.name) + ' 還不能開做事席' : '這版 AIB 還不能開'}</i><em class="adang d2">危險程度:中</em></button>${hsModeBtn(A, pv) || apHostCard(A, pv)}<button type="button" class="amd warn ${A.mode === 'dgrs' ? 'on' : ''} ${canD && !inPreview() ? '' : 'off'}" data-addm="dgrs" ${canD && !inPreview() ? '' : 'disabled aria-disabled="true"'}><span class="amh">${ICO_DGRS}<b>完全權限</b></span><i>${inPreview() ? '預覽區不能開完全權限,到正式版才行' : canD ? '跟你本人一樣,每次開都要驗證' + (apNetWords(pv, 'dgrs') ? ';' + esc(apNetWords(pv, 'dgrs')) : '') : '這個品牌在這台只能開討論研究'}</i><em class="adang d4">危險程度:最高</em></button>`; // S1b 5(Andy 11-23 03:01「只有二個」):開不了也畫出來、變灰寫原因,不要整顆消失
     const pers = PS.length ? `<div class="aps"><input class="apq" data-addq="1" value="${esc(A.pq || '')}" placeholder="找人格" aria-label="找人格" autocomplete="off"><div class="apl" id="addpl">${personaRows(A)}</div></div>` : `<input class="apq" data-addf="persona" value="${esc(A.persona || '')}" placeholder="人格 uid" aria-label="人格">`;
     const RL = roleList();
@@ -8299,7 +8299,7 @@
       <div class="afoot"><button type="button" class="k" data-addx="1">關閉</button><button type="button" class="go" data-addpv="1">去預覽開席</button></div></div></div>`;
       return `<div class="dlgbg"><div class="adlg" role="dialog" aria-label="新增 AI 夥伴">
       <div class="ah"><h3>新增 AI 夥伴</h3><button type="button" class="dx" data-addx="1" aria-label="關閉">✕</button></div>
-      ${spAddHtml()}${S.sp && S.sp.d && spNeed(S.sp.d) ? spCard(S.sp) : `<div class="aerr" role="alert">這台現在開不了任何 AI,所以不能加席。</div><ul class="anop">${why || '<li>AIB 沒列出任何品牌</li>'}</ul>
+      ${spAddHtml()}${S.sp && S.sp.d && spNeed(S.sp.d) ? spCard(S.sp) : `<div class="apn anext" role="status">${PV.some((p) => p.nl) ? '先登入下面任一家 AI,就能開始加夥伴。' : '還沒有能開的 AI:照下面任一家的「怎麼辦」弄好,就能開始加夥伴。'}</div><ul class="anop">${why || '<li>AIB 沒列出任何品牌</li>'}</ul>
       <div class="afoot"><button type="button" class="k" data-addx="1">關閉</button></div>`}</div></div>`;
     }
     const repoBlk = `${(A.mode === 'dgrs' && canD) || (A.mode === 'work' && repoModes().includes('work') && A.provider !== 'codex') ? repoSec(A) : ''}${A.mode === 'work' && A.provider === 'codex' ? `<div class="asec"><span>資料夾</span><div class="apn">Codex 做事席只用自己的新資料夾(還不能跟別席同一份、也不能開在別席的倉裡)</div></div>` : ''}${A.mode === 'work' && A.provider !== 'codex' && !curRepo(A) ? `<div class="asec"><span>跟別席共用一個資料夾(同一份檔案,最多兩席在寫)</span><div class="apl"><button type="button" class="apr ${!A.withSeat ? 'on' : ''}" data-addws=""><b>自己的資料夾</b><i>新的一份</i></button>${WS.map((x) => { const o = ownerOf(x); return o ? `<div class="apr off" title="這一席是借 @${esc(seatShort(o))} 的資料夾開的;要同一份請選 @${esc(seatShort(o))}"><b>@${esc(seatShort(x))}</b><i>借 @${esc(seatShort(o))} 的,選 @${esc(seatShort(o))}</i></div>` : `<button type="button" class="apr ${A.withSeat === x.seat_id ? 'on' : ''}" data-addws="${esc(x.seat_id)}"><b>@${esc(seatShort(x))}</b><i>共用它的資料夾</i></button>`; }).join('')}</div><div class="apn">${WS.length ? '選一席 = 兩席讀寫同一份程式(例:作者開好後,審查席選作者)' : '現在沒有開著的做事席;先開的這一席用自己的資料夾,第二席再選它'}</div>${A.withSeat ? `<div class="apl aown2"><button type="button" class="apr ${!ownTree(A, WS) ? 'on' : ''}" data-addown="0"><b>同一份檔案(最多兩席寫)</b><i>兩席讀寫同一份,適合作者 + 審查</i></button>${TREE_HOLD ? `<div class="apr off" title="這個做法在修一個安全問題,修好再開"><b>同一個倉、自己的一份(各寫各的,做完再合)</b><i>這個做法在修一個安全問題,修好再開</i></div>` : ''}<button type="button" class="apr ${ownTree(A, WS) ? 'on' : ''}" data-addown="1" ${TREE_HOLD ? 'hidden' : ''}><b>同一個倉、自己的一份(各寫各的,做完再合)</b><i>自己的分支,同時寫不互踩;已有兩席在寫時用這個</i></button></div>` : ''}</div>` : ''}`;
@@ -8808,7 +8808,7 @@
       if (T && body.repo) { A.busy = false; A.msg = PT_WHY.template; A.err = true; return render(); } // 08de5:兩個驗證會搶 ticket 欄,aibd 回 400 reason=template
       if (T) { body.tpl_uid = T.tpl_uid; body.rev = T.rev; body.mode = T.base; }
       // 自動再送:body 不帶 ticket(c2f0b N1:409 在本人窗之前,完全權限照樣要新的本人窗);idem_key 每次新的,不算進快照
-      if (typeof onlySnap === 'string' && addSnap(body) !== onlySnap) { A.busy = false; A.msg = '已重新登入;設定跟剛才被擋那次不一樣,沒有自動開,請確認後按「開」'; A.err = false; return render(); }
+      if (typeof onlySnap === 'string' && addSnap(body) !== onlySnap) { A.busy = false; A.msg = '已登入;設定跟剛才被擋那次不一樣,沒有自動開,請確認後按「開」'; A.err = false; return render(); }
       A.nlSnap = addSnap(body);
       const r = await fingerAct('seat_open', body, (t, sec) => { if (S.add === A) { A.msg = FP_SEE; render(); } }); // 08de5 A11:dgrs 不帶倉也會 202 要指紋 ⇒ 一律走 fingerAct(不是 202 就照原樣回)
       const seat = r.seat || {};
@@ -8843,7 +8843,7 @@
       // 08de5 定案 3:開席前 aibd 先查登入,沒登入 / 過期回 409 not_logged_in ⇒ 就地出重新登入卡,登入完自動再送這一次
       const nl = e && (e.code === 'not_logged_in' || e.reason === 'not_logged_in' || (e.body && e.body.reason === 'not_logged_in'));
       A.dgNeed = rgCode(e) === 'dgrs_needs_switch'; // 紅字後接開關鈕(dgHtml)
-      if (nl && RELOG_NAME[A.provider]) { A.needLogin = A.provider; A.msg = '這台的 ' + RELOG_NAME[A.provider] + ' 沒登入或已過期,席沒有開。按下面「重新登入 ' + RELOG_NAME[A.provider] + '」,登入完會自動再開一次'; A.err = true; A.key = idem(); }
+      if (nl && RELOG_NAME[A.provider]) { A.needLogin = A.provider; A.msg = '這台的 ' + RELOG_NAME[A.provider] + ' 還沒登入,席沒有開。按下面「登入 ' + RELOG_NAME[A.provider] + '」,登入完會自動再開一次'; A.err = true; A.key = idem(); }
       else if (rfOwn(rgCode(e))) { A.refuse = { code: rgCode(e), provider: A.provider }; A.msg = ''; A.err = true; A.key = idem(); }
       else { A.msg = body0 && body0.repo ? '沒開成:' + repoWhy(e) : addErr(e); A.err = true; A.key = idem(); } // 沒開成 ⇒ 下一次是新的一席,換新的 idem_key
     }
@@ -9083,7 +9083,7 @@
   // 0eed7 pv7 L(519d0 07:46):指紋閘擋下的三種講真正原因;滿了講幾點幾分幾秒後可以再試(鐘點是 aibd 給的 retry_hms,同指紋窗的字)
   function gateWhy(e) {
     const b = (e && e.body) || {}, rs = e && (e.reason || b.reason || e.code);
-    if (rs === 'pair_touch_limited') { const t = String(b.retry_hms || ''); return (typeof fpSay === 'function' ? fpSay : (t) => t)('10 分鐘內最多 3 張指紋窗(一小時最多 6 張)' + (/^\d\d:\d\d:\d\d$/.test(t) ? ',' + t + ' 後可以再試' : ',晚點再試')); } // f163c 36317e8b N1:自己包,不靠呼叫端
+    if (rs === 'pair_touch_limited') { const t = String(b.retry_hms || ''); return (typeof fpSay === 'function' ? fpSay : (t) => t)('剛才按太多次指紋' + (/^\d\d:\d\d:\d\d$/.test(t) ? ',' + t.slice(0, 5) + ' 後再試' : ',晚點再試') + '(10 分鐘最多 3 次、一小時最多 6 次)'); } // f163c 36317e8b N1:自己包,不靠呼叫端
     return (typeof fpSay === 'function' ? fpSay : (t) => t)(rs === 'pair_touch_busy' || rs === 'pair_touch_cooling' ? REPO_WHY[rs] : '');
   }
   function errText(e) { return (typeof fpSay === 'function' ? fpSay : (t) => t)(errText0(e)); }

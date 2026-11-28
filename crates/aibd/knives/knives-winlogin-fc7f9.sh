@@ -18,8 +18,8 @@ k 'if (snap) return doAdd(snap); }' 'if (snap) return render(); }'
 k 'S.version = await soft(get('\''/api/v1/version'\'')).catch(() => S.version); // 08de5 定案 4' '// 08de5 定案 4'
 # WL6 Windows 沒驗過又叫人去終端機
 k 'login_not_tried_here: '\''這一版 AIB 在 Windows 先只支援 Claude,這一家要等下一版'\'',' 'login_not_tried_here: '\''請在這台的終端機先登入它'\'','
-# WL7 品牌原因字改回只寫沒登入
-k 'not_logged_in: '\''這台的登入沒有或已過期'\'' };' 'not_logged_in: '\''這台還沒登入'\'' };'
+# WL7 品牌原因字沒了(ebab8 18:41 改成「這台還沒登入」)
+k 'not_logged_in: '\''這台還沒登入'\'' };' 'not_logged_in: '\'''\'' };'
 # WL8 快照不分品牌(換品牌後登入完仍自動開)
 k 'const addSnap = (b) => JSON.stringify(Object.assign({}, b, { idem_key: '\'''\'' }));' 'const addSnap = (b) => JSON.stringify(Object.assign({}, b, { idem_key: '\'''\'', provider: '\'''\'', mode: '\'''\'' }));'
 # WL9 拿掉快照閘(設定改過也自動開)

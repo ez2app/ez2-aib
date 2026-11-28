@@ -17,6 +17,6 @@ k "r.used_pct >= 100 && !(r.resets_at && r.resets_at <= nowS) &&" "r.used_pct >=
 # AC5 過期不變灰
 k "const old = !r.observed_at || nowS - Date.parse(r.observed_at) / 1000 > 6 * 3600;" "const old = false;"
 # AC6 重綁鈕文字又換到提示字
-k "relogHtml(k, true).replace('>重新登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>')" "relogHtml(k, true).replace('重新登入 ' + RELOG_NAME[k], '重綁')"
+k 'relogHtml(k, true).replace('\''>登入 '\'' + RELOG_NAME[k] + '\''</button>'\'', '\''>重綁</button>'\'')' 'relogHtml(k, true).replace('\''登入 '\'' + RELOG_NAME[k], '\''重綁'\'')'
 # AC7 設定鈕不見
 k 'data-tsset="1" aria-expanded' 'data-tsgone="1" aria-expanded'

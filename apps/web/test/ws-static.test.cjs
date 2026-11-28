@@ -365,8 +365,8 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   ok(!/先按這一席的「停止」,停好再按/.test(ws), 'reason: stop_still_asked_before_send_back');
   ok(/if \(S\.sbMsg && S\.sbMsg\.bad\) say\(S\.sbMsg\.text, 'err'\)/.test(ws), 'reason: send_back_error_only_in_seat_box');
   // Andy 11-26 02:0x「用那台既有的登入,過期或沒有一樣彈出綁定視窗」(TABLE-win-login-on-open-fc7f9-1126 §F,08de5 定案 1–4)
-  ok(!/終端機打 (claude|codex)/.test(ws) && !/LOGIN\[p\.key\]/.test(ws) && /not_logged_in: '這台的登入沒有或已過期' \}/.test(ws), 'reason: win_login_no_terminal');
-  ok(/nl: !!\(p && !p\.open && p\.reason === 'not_logged_in'\)/.test(ws) && /\$\{p\.nl && RELOG_NAME\[p\.key\] \? '。' \+ addLoginCard\(p\.key\) :/.test(ws) && /PV\.filter\(\(p\) => \(p\.nl \|\| A\.needLogin === p\.key\) && RELOG_NAME\[p\.key\]\)\.map\(\(p\) => `<div class="apn anl">這台的 \$\{esc\(p\.name\)\} 沒登入或已過期。\$\{addLoginCard\(p\.key\)\}<\/div>`\)/.test(ws) && /const addLoginCard = \(k\) => `<span class="anlc">\$\{relogHtml\(k\)\}<\/span>`;/.test(ws), 'reason: win_login_card_in_add_dialog');
+  ok(!/終端機打 (claude|codex)/.test(ws) && !/LOGIN\[p\.key\]/.test(ws) && /not_logged_in: '這台還沒登入' \};/.test(ws), 'reason: win_login_no_terminal');
+  ok(/nl: !!\(p && !p\.open && p\.reason === 'not_logged_in'\)/.test(ws) && /\$\{p\.nl && RELOG_NAME\[p\.key\] \? '。' \+ addLoginCard\(p\.key\) :/.test(ws) && /PV\.filter\(\(p\) => \(p\.nl \|\| A\.needLogin === p\.key\) && RELOG_NAME\[p\.key\]\)\.map\(\(p\) => `<div class="apn anl">這台的 \$\{esc\(p\.name\)\} 還沒登入。\$\{addLoginCard\(p\.key\)\}<\/div>`\)/.test(ws) && /const addLoginCard = \(k\) => `<span class="anlc">\$\{relogHtml\(k\)\}<\/span>`;/.test(ws), 'reason: win_login_card_in_add_dialog');
   ok(/const nl = e && \(e\.code === 'not_logged_in' \|\| e\.reason === 'not_logged_in' \|\| \(e\.body && e\.body\.reason === 'not_logged_in'\)\);/.test(ws) && /if \(nl && RELOG_NAME\[A\.provider\]\) \{ A\.needLogin = A\.provider;/.test(ws), 'reason: win_login_409_card');
   ok(/S\.version = await soft\(get\('\/api\/v1\/version'\)\)\.catch\(\(\) => S\.version\); \/\/ 08de5 定案 4[^\n]*\n[^\n]*\n\s*if \(inAdd && S\.add === A\) \{ const snap = A\.needLogin === pv \? A\.nlSnap : null; A\.needLogin = null; A\.nlSnap = null; A\.msg = ''; A\.err = false; if \(snap\) return doAdd\(snap\); \}/.test(ws), 'reason: win_login_refetch_and_retry');
   // f163c L1 / 3e53b M1:登入完自動再送只在 body 跟被擋那次一樣;換品牌 / 換模式就不送、只叫人自己按
@@ -374,7 +374,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const src = (ws.match(/  const addSnap = \(b\) => [^\n]*/) || [''])[0], c = {}; vm.createContext(c); vm.runInContext(src.replace('const addSnap', 'this.addSnap'), c);
     const b = { provider: 'claude', mode: 'safe', persona_uid: 'p1', idem_key: 'k1' }, s0 = c.addSnap(b);
     ok(typeof c.addSnap === 'function' && c.addSnap(Object.assign({}, b, { idem_key: 'k2' })) === s0 && c.addSnap(Object.assign({}, b, { provider: 'codex' })) !== s0 && c.addSnap(Object.assign({}, b, { mode: 'dgrs' })) !== s0 && c.addSnap(Object.assign({}, b, { persona_uid: 'p2' })) !== s0, 'reason: win_login_retry_only_same_body');
-    ok(/if \(typeof onlySnap === 'string' && addSnap\(body\) !== onlySnap\) \{ A\.busy = false; A\.msg = '已重新登入;設定跟剛才被擋那次不一樣,沒有自動開,請確認後按「開」'; A\.err = false; return render\(\); \}\n\s*A\.nlSnap = addSnap\(body\);\n\s*const r = await fingerAct\('seat_open', body,/.test(ws) && !/body\.ticket|ticket: A\./.test(ws), 'reason: win_login_retry_gate_before_open');
+    ok(/if \(typeof onlySnap === 'string' && addSnap\(body\) !== onlySnap\) \{ A\.busy = false; A\.msg = '已登入;設定跟剛才被擋那次不一樣,沒有自動開,請確認後按「開」'; A\.err = false; return render\(\); \}\n\s*A\.nlSnap = addSnap\(body\);\n\s*const r = await fingerAct\('seat_open', body,/.test(ws) && !/body\.ticket|ticket: A\./.test(ws), 'reason: win_login_retry_gate_before_open');
   }
   ok(ws.includes("login_not_tried_here: '這一版 AIB 在 Windows 先只支援 Claude,這一家要等下一版',"), 'reason: win_login_not_tried_no_terminal');
   {
@@ -1043,7 +1043,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     // 第 3 步沒登入:兩個勾、只亮一顆鈕(重新登入 Claude)、標要 Windows Hello、寫原因
     c.S.guide = G(st('claude', false, 'not_logged_in', 'provider_relogin'), st('allow', false, 'no_policy', 'session_policy_init'), st('first', false, 'none_yet', 'start_claude'), st('tour', false, 'after_first', 'open_partner_panel'));
     let h = X.guideHtml();
-    ok((h.match(/data-ggo="/g) || []).length === 1 && /data-ggo="provider_relogin">重新登入 Claude</.test(h) && (h.match(/<span class="tw">✓<\/span>/g) || []).length === 2 && /Claude 還沒登入或已過期/.test(h) && /<em class="ghello">可能要 Touch ID 或密碼<\/em>/.test(h), 'reason: guide_one_button_at_a_time ' + h);
+    ok((h.match(/data-ggo="/g) || []).length === 1 && /data-ggo="provider_relogin">登入 Claude</.test(h) && (h.match(/<span class="tw">✓<\/span>/g) || []).length === 2 && /Claude 還沒登入/.test(h) && !/已過期/.test(h) && /<em class="ghello">可能要 Touch ID 或密碼<\/em>/.test(h), 'reason: guide_one_button_at_a_time ' + h);
     ok(/<progress class="mini" max="6" value="2"/.test(h) && /管理網站 \/ 主機（完成上面後開放）/.test(h) && !/data-gstep="host_add"/.test(h), 'reason: guide_hosts_grey_until_done ' + h);
     ok(mk('zh-TW', true).X && /可能要 Windows Hello/.test((() => { const w = mk('zh-TW', true); w.S.guide = c.S.guide; return w.X.guideHtml(); })()), 'reason: guide_hello_word_on_windows');
     // 判不出(done null)不打勾、不出按鈕且不跳到後面步驟(DECISION-guide-nonblocking §二 3)
@@ -2532,7 +2532,7 @@ ok(ws.includes("msg: thErr(c) || (c === 'internal' && m && m !== c ? m : errText
   ok(ws.includes("const npm = !(p && p.open) && typeof spNpm === 'function' && typeof S !== 'undefined' ? spNpm(k) : '';") && ws.includes('const why = (held && held.block) || npm || (!p ?'), 'reason: w10_npm_brand_greyed_in_menu');
   // c2f0b r2 第 3 點:窗字「允許 AIB 在這台開:Claude(完整路徑)」,兩家用、分隔
   ok(ws.includes("session_policy_init: () => ['允許 AIB 在這台開', [['程式', typeof spFound === 'function' && typeof S !== 'undefined' ? spFound(S.sp && S.sp.d).filter((f) => spUsable(f)).map((f) => spName(f.name) + '(' + f.path + ')').join('、') : '', true]"), 'reason: w10_fp_card_same_order_as_window');
-  ok(ws.includes("${S.sp && S.sp.d && spNeed(S.sp.d) ? spCard(S.sp) : `<div class=\"aerr\" role=\"alert\">這台現在開不了任何 AI,所以不能加席。</div>"), 'reason: w10_card_replaces_cannot_open_line');
+  ok(ws.includes("${S.sp && S.sp.d && spNeed(S.sp.d) ? spCard(S.sp) : `<div class=\"apn anext\" role=\"status\">${PV.some((p) => p.nl) ? '先登入下面任一家 AI,就能開始加夥伴。' : '還沒有能開的 AI:照下面任一家的「怎麼辦」弄好,就能開始加夥伴。'}</div>") && !ws.includes('開不了任何 AI,所以不能加席'), 'reason: w10_card_replaces_cannot_open_line');
   ok(ws.includes('const r = await fingerAct(SP_INIT, {});') && ws.includes("const r = await soft(get('/api/v1/session-policy')).catch(() => null);"), 'reason: w10_page_sends_no_names_and_reads_get');
   ok(ws.includes('      S.sp = null; spLoad(); if (typeof dgLoad === \'function\') { S.dg = null; dgLoad(); } // W-10') && ws.includes("if (S.add && x.closest('[data-spok]')) { spInit(); return; }") && ws.includes("if (S.add && x.closest('[data-spre]')) { spLoad(); return; }"), 'reason: w10_open_reads_and_buttons_wired');
   const ow = ws.slice(ws.indexOf('  const OWNER_WHY = {'), ws.indexOf('\n  };', ws.indexOf('  const OWNER_WHY = {')));
@@ -2948,6 +2948,13 @@ lateChecks.push((async () => {
       await bx.L(); ok(calls.length === 0 && !bx.S.opt.log, 'reason: cl_log_no_act_no_call ' + calls.join(','));
       bx.has = true; await bx.L().catch(() => 0); ok(calls.length === 1 && calls[0] === 'clean_log', 'reason: cl_log_act_calls ' + calls.join(','));
     })());
+  }
+  { // ebab8 18:41 乾淨安裝截圖三條:頻率上限白話 + 時分、結果獨立一行、開不了席的標題改下一步導向、教學格「裝好 Claude 並登入」
+    const g = vm.createContext({ REPO_WHY: {} }); vm.runInContext(ws.slice(ws.indexOf('  function gateWhy(e) {'), ws.indexOf('\n  }\n', ws.indexOf('  function gateWhy(e) {')) + 4) + '\nthis.G = gateWhy;', g);
+    const l1 = g.G({ reason: 'pair_touch_limited', body: { retry_hms: '18:48:45' } }), l2 = g.G({ reason: 'pair_touch_limited', body: {} });
+    ok(l1 === '剛才按太多次指紋,18:48 後再試(10 分鐘最多 3 次、一小時最多 6 次)' && l2 === '剛才按太多次指紋,晚點再試(10 分鐘最多 3 次、一小時最多 6 次)' && !/指紋窗/.test(l1 + l2), 'reason: limit_plain_words ' + l1);
+    ok(ws.includes("<span class=\"${R.bad ? 'bad' : 'trs on'} rlmsg\" role=\"status\">") && /\.rlmsg\{display:block/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: relog_msg_own_line');
+    ok(ws.includes("${PV.some((p) => p.nl) ? '先登入下面任一家 AI,就能開始加夥伴。' : '還沒有能開的 AI:照下面任一家的「怎麼辦」弄好,就能開始加夥伴。'}") && ws.includes("claude: '裝好 Claude 並登入'") && !ws.includes('找到 Claude 並已登入') && !ws.includes('沒登入或已過期'), 'reason: clean_install_next_step_words');
   }
   { // 08de5 214bba07a 補登:can_add + would_add 由 aibd 給;沒有 act / can_add false / 沒有 would_add ⇒ 不出鈕;窗字逐條 +「現有的不動」;拒絕碼翻白話
     const a = ws.indexOf('  const SP_KINDS = '), b = ws.indexOf('  function spCard(SP) {');
@@ -3632,7 +3639,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   }
   ok(ws.includes("msg: C && C.type === 'acct_add' && rc === 'login_in_parent' ? '帳號「' + String(C.label || '') + '」沒有加入:預覽版不能在這裡用 OAuth 登入,請到正式版 AIB 加(API Key 這裡照常可以加)' : relogWhy(e) }; if (C && C.type === 'acct_add') arLoad(true); render(); }"), 'reason: ar_add_refused_in_preview_words');
   ok(ws.includes("if (r && r.__partial) { S.relog = { provider: pv, done: true, bad: true, half: true, msg: relogHalf(C, r) }; if (C && C.type === 'acct_add') arLoad(true); return render(); }") && ws.includes("}, undefined, (h) => relogHalf(C, h));"), 'reason: relogin_half_not_handled');
-  ok(ws.includes("${(S.relog && !S.relog.done) || no ? 'disabled' : ''}>重新登入 ${esc(N)}</button>${msg}") && ws.includes("title=\"${esc(no || (typeof fpSay === 'function'"), 'reason: relog_header_not_grey_when_login_not_allowed');
+  ok(ws.includes("${(S.relog && !S.relog.done) || no ? 'disabled' : ''}>登入 ${esc(N)}</button>${msg}") && ws.includes("title=\"${esc(no || (typeof fpSay === 'function'"), 'reason: relog_header_not_grey_when_login_not_allowed');
   ok(ws.includes("relogHtml(k, true).replace(") && ws.includes("const msg = R && R.msg && !noMsg ?") && ws.includes("if (rlb && !(S.relog && !S.relog.done) && !(typeof loginNo === 'function' ? loginNo(rlb.dataset.relogin) : ''))") && ws.includes("if (a && !(typeof loginNo === 'function' ? loginNo(k.pv) : '') && !(S.relog && !S.relog.done)"), 'reason: login_not_allowed_click_or_header_msg');
   ok(ws.includes("const C = S.relogCall || null; S.relogCall = null;") && ws.includes("const r = await fingerAct(C ? C.type : 'provider_relogin', C ? C.body : { provider: pv }, ") && ws.includes("if (acct) { arLoad(true); return render(); }"), 'reason: ar_relogin_wiring');
   ok(ws.includes("S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv);") && ws.includes("if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }") && ws.includes("if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序');"), 'reason: ar_clicks_not_wired');
@@ -3678,7 +3685,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     esc: (x) => String(x), localStorage: { getItem: (k) => (k in LS ? LS[k] : null) }, act: async () => null, render: () => 0,
     RELOG_NAME: { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot' },
     evFoldBtn: (attr, id, fold, cls) => `<button type="button" class="${cls}" ${attr}="${id}" aria-expanded="${!fold}"></button>`,
-    relogHtml: (pv) => `<button type="button" class="k g" data-relogin="${pv}" title="在瀏覽器重新登入 ${box.RELOG_NAME[pv]}">重新登入 ${box.RELOG_NAME[pv]}</button>` };
+    relogHtml: (pv) => `<button type="button" class="k g" data-relogin="${pv}" title="在瀏覽器登入 ${box.RELOG_NAME[pv]}">登入 ${box.RELOG_NAME[pv]}</button>` };
   vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = aiLoginHtml; this.now = rlBrowserNow;', box);
   const h = box.f();
   ok(box.now('claude') === 'chrome' && box.now('codex') === 'firefox' && box.now('gemini') === 'chrome', 'reason: acu_browser_per_ai_or_old_key_lost');
@@ -3687,7 +3694,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok((h.match(/class="acq/g) || []).length === 10, 'reason: acu_folded_not_two_slots_each');
   ok(/data-acuopen="claude"[^]*?已達上限/.test(h), 'reason: acu_full_without_reset_not_full');
   ok(/<span class="acq st"[^>]*><i>每週<\/i>/.test(h.slice(h.indexOf('data-acuopen="grok"'))), 'reason: acu_stale_not_grey');
-  ok(h.includes('>重綁</button>') && !h.includes('>重新登入 Claude</button>'), 'reason: acu_relogin_label');
+  ok(h.includes('>重綁</button>') && !h.includes('>登入 Claude</button>'), 'reason: acu_relogin_label');
   box.S.relog = { provider: 'claude', done: true, bad: true, msg: '沒送出:409' }; { const hn = box.f(), c0 = hn.slice(hn.indexOf('data-acuopen="claude"'), hn.indexOf('data-acuopen="codex"'));
     ok(/<\/div><div class="acnote bad" role="alert">沒送出:409<\/div><div class="acsum">/.test(c0) && !/acbtn">[^]*?沒送出/.test(c0.split('class="acnote')[0]), 'reason: acu_relog_msg_not_card_line ' + c0.slice(-300)); }
   box.S.relog = null; box.loginNo = (pv) => (pv === 'codex' ? '預覽版不開瀏覽器登入' : ''); { const hn = box.f(); ok(/data-acuopen="codex"[^]*?<div class="acnote">OAuth 登入先不能用:預覽版不開瀏覽器登入<\/div>/.test(hn) && (hn.match(/class="acnote/g) || []).length === 1, 'reason: acu_login_not_allowed_no_note'); }

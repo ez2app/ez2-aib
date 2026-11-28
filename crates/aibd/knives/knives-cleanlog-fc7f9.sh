@@ -179,6 +179,16 @@ k 'if (!(pv && (pv.key === '\''agy'\'' || pv.id === '\''agy'\''))) return base;'
 k '|| base.includes('\''不能上網'\'') ? AGY_WEB' '? AGY_WEB'
 # SPA10 有簽章的列沒寫官方簽章
 k '${w.signer ? '\''<small>官方簽章</small>'\'' :' '${w.signer ? '\'''\'' :'
+# CIN1 上限字又寫秒數
+k ''\'','\'' + t.slice(0, 5) + '\'' 後再試'\''' ''\'','\'' + t + '\'' 後再試'\'''
+# CIN2 結果字又黏在鈕後面
+kc '.rlmsg{display:block;margin-top:4px}' '.rlmsg{margin-top:4px}'
+# CIN3 開不了席的標題沒有下一步
+k ''\''先登入下面任一家 AI,就能開始加夥伴。'\''' ''\''這台現在開不了任何 AI,所以不能加席。'\'''
+# CIN4 教學格又寫已登入
+k 'claude: '\''裝好 Claude 並登入'\''' 'claude: '\''找到 Claude 並已登入'\'''
+# CIN5 開席被擋又寫已過期
+k ''\'' 還沒登入,席沒有開。按下面「登入 '\''' ''\'' 沒登入或已過期,席沒有開。按下面「登入 '\'''
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

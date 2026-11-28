@@ -2078,3 +2078,4 @@ label.rvr{cursor:pointer}
 @container (max-width:340px){.arrow .arline .arhow{display:none}}
 @container (max-width:230px){.arrow .arline{flex-wrap:wrap}}
 .skd.gap{color:var(--dim);font-style:italic}
+.rlmsg{display:block;margin-top:4px}.anext{font-weight:600;font-size:15px}
