@@ -1774,6 +1774,19 @@ mod tests {
                 .any(|(k, v)| k == "HOME" && v == Some(std::ffi::OsStr::new("/Users/real"))),
             "reason: keychain_asked_in_own_home"
         );
+        // the item's attributes only: no -g / -w ever added (3e53b 00aa N1); no seat HOME
+        // handed over (not a preview) leaves this aibd's own
+        let args: Vec<_> = c.get_args().collect();
+        assert_eq!(
+            args,
+            ["find-generic-password", "-s", "copilot-cli"],
+            "reason: keychain_reads_secret"
+        );
+        assert_eq!(
+            token_ask("copilot-cli", None).get_envs().count(),
+            0,
+            "reason: home_set_with_none"
+        );
         // claude: the account named in ~/.claude.json (macOS keychain) or the credentials file
         std::fs::write(
             h.path().join(".claude.json"),
