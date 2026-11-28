@@ -67,7 +67,7 @@
         "refused": null,
         "fee": {"kind": "free", "needs_account": false},
         "license": null,
-        "gh": {"stars": 12, "as_of": "2026-11-27"},
+        "gh": {"repo": "ez2app/demo", "stars": 12, "as_of": "2026-11-27"},
         "compat": {"os": ["mac", "win"], "ai_cli": ["claude"], "min_aib": null},
         "updated_at": "2026-11-01",
         "commit": "0123456789abcdef0123456789abcdef01234567",
