@@ -7,7 +7,7 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # WL1 沒登入的品牌不標 nl(新增視窗不出重新登入卡)
-k 'nl: !!(p && !p.open && p.reason === '\''not_logged_in'\''),' 'nl: false,'
+k 'nl: !!(p && !p.open && p.reason === '\''not_logged_in'\'') && !fo,' 'nl: false,'
 # WL2 全灰清單沒登入那家不放重新登入卡
 k '${p.nl && RELOG_NAME[p.key] ? '\''。'\'' + addLoginCard(p.key) :' '${false ? '\'''\'' :'
 # WL3 開席 409 not_logged_in 不出卡、只寫錯誤

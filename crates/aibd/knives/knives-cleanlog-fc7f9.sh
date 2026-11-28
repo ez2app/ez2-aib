@@ -106,7 +106,7 @@ k 'L = all.slice(0, CL_RED_MAX), tot =' 'L = all, tot ='
 # ADB1 沒設預設時沒有預設列
 k 'const pad = L.some((m) => m.dflt) ? '\'''\'' :' 'const pad = true ? '\'''\'' :'
 # ADB1b 預設列沒選中
-k '${cur !== null && !cur ? '\''selected'\'' : '\'''\''}>${esc(p.name + '\'' · 它自己的預設模型'\'')}' '${'\'''\''}>${esc(p.name + '\'' · 它自己的預設模型'\'')}'
+k '${cur !== null && !cur ? '\''selected'\'' : '\'''\''}>${esc(pre + '\''它自己的預設模型'\'')}' '${'\'''\''}>${esc(pre + '\''它自己的預設模型'\'')}'
 # ADB1c 每列都掛別名說明
 k 'label: String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '\'''\'').slice(0, 80)' 'label: String(m.label || m.id).slice(0, 80)'
 # ADB2 加購用量不翻
@@ -198,7 +198,7 @@ k 'if (d && d.policy === '\''loaded'\'' && Array.isArray(d.would_add)) return '\
 # SPF4 灰列又只寫這台沒設定
 k '(p.why === '\''這台沒設定'\'' ? '\'' · '\'' + spNextStep(p.key) : '\'''\'')' ''\'''\'''
 # SPF5 下拉下面那行沒接上
-k '後面寫原因</div>${spNote(PV)}${modelLine' '後面寫原因</div>${modelLine'
+k '點它看原因</div>${spNote(PV)}${tp ?' '點它看原因</div>${tp ?'
 # SPF6 一家都開不了的視窗沒寫下一步
 k ': p.why === '\''這台沒設定'\'' ? '\''。怎麼辦:'\'' + esc(spNextStep(p.key)) : '\'''\''}' ': '\'''\''}'
 # SPF7 下拉下面那行把沒裝的也列進來
@@ -273,6 +273,72 @@ k 'SP.err = e && e.status === 404 ? '\'''\'' : errText(e); return null;' 'return
 k 'SP.err = e && e.status === 404 ? '\'''\'' : errText(e);' 'SP.err = errText(e);'
 # SPR1 簽章是留存的、重驗中卻沒註明(08de5 b4717a3847 N2)
 k "\${d.signatures_rechecking === true ? '(先前確認" "\${false ? '(先前確認"
+# AGF1 只看登入檔也叫他再登入
+k "p.reason === 'not_logged_in' && p.login_check === 'file_only');" "p.reason === 'not_logged_in' && false);"
+# AGF2 只看登入檔仍出登入鈕
+k "p.reason === 'not_logged_in') && !fo, fo, open:" "p.reason === 'not_logged_in'), fo, open:"
+# AGF3 只看登入檔時把登入鈕整個拿掉(真的沒登入的人沒得按)
+k "p.fo && RELOG_NAME[p.key] ? '。<small" "false ? '。<small"
+# AGF4 只看登入檔那家登入完不算在加夥伴裡
+k "p.key === pv && (p.nl || p.fo))));" "p.key === pv && (p.nl || false))));"
+# AGF5 次要登入鈕沒縮小
+kc '.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:12px;' '.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:inherit;'
+# BT1 拿掉品牌過濾:下拉又列全部品牌
+k 'data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${apPvOpts(tp, pv, A, true)}</select>' 'data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${PV.map((p) => apPvOpts(p, pv, A)).join('\'''\'')}</select>'
+# BT2 灰品牌分頁開著仍可按開
+k '|| !A.plan || tpGrey ? '\''disabled'\'' : '\'''\''' '|| !A.plan ? '\''disabled'\'' : '\'''\'''
+# BT3 doAdd 不擋灰品牌分頁
+k 'if (A.pvTab && !PV.some((p) => p.key === A.pvTab && p.open)) { A.msg' 'if (false) { A.msg'
+# BT4 單一模型也出下拉
+k ': apPvN(tp) > 1 ? `<select' ': apPvN(tp) > 0 ? `<select'
+# BT5 solo 仍帶品牌名
+k 'pre = solo ? '\'''\'' : p.name + '\'' · '\'';' 'pre = p.name + '\'' · '\'';'
+# BT6 換品牌不清模型
+k 'if (nw) { A.provider = p.key; A.model = '\'''\''; }' 'if (nw) { A.provider = p.key; }'
+# BT7 灰分頁也換掉送出品牌
+k 'const p = providers().find((x) => x.key === k && x.open), nw' 'const p = providers().find((x) => x.key === k), nw'
+# BT8 不記上次品牌
+k 'localStorage.setItem('\''ws.lastProvider'\'', pv.key);' ''
+# BT9 左右鍵不切
+k '(i + (e.key === '\''ArrowRight'\'' ? 1 : -1) + K.length) % K.length;' 'i;'
+# BT10 分頁不到 44px
+kc 'flex:1 1 auto;min-height:44px;' 'flex:1 1 auto;min-height:30px;'
+# BT11 預設模型列出現在別的品牌分頁(灰分頁也出)
+k '${!tpGrey && pv ? `${modelLine(A, pv)}<div' '${pv ? `${modelLine(A, pv)}<div'
+# BT12 登入卡又列所有品牌
+k 'const tpLogin = tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ?' 'const tpLogin = PV.filter((p) => p.nl && RELOG_NAME[p.key]).map((p) => addLoginCard(p.key)).join('\'''\'') || tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ?'
+# BT13 跨品牌那句不在分頁列下
+k '${tabs}<div class="apn">上面一排是這台 AIB 認得的 AI;灰的現在不能選,點它看原因</div>' '${tabs}'
+# BT14 分頁裡的次要登入鈕沒縮小
+kc '.adlg .aptp .anfo+.anlc .k,.adlg .aptp .anfo+.anlc button{font-size:12px;' '.adlg .aptp .anfo+.anlc .k,.adlg .aptp .anfo+.anlc button{font-size:inherit;'
+# BT15 灰品牌沒選時沒變淡
+kc '.adlg .aptabs button.off:not(.on){opacity:.5;' '.adlg .aptabs button.off:not(.on){opacity:1;'
+# BT16 灰品牌沒有不能選記號
+kc '.adlg .aptabs button.off::before{content:"⊘ ";' '.adlg .aptabs button.off::before{content:"";'
+# DM1 改回文字輸入
+k 'return `<div class="adm">預設模型:<select class="asel" data-dmsel="1" aria-label="${esc(pv.name)} 的預設模型"' 'return `<div class="adm">預設模型:<input class="apq" data-dmin="1" value="${esc(E.v)}"><select class="asel" data-dmsel="1" aria-label="${esc(pv.name)} 的預設模型"'
+# DM2 可送出清單外的值
+k 'if (v !== null && !(pv.models || []).some((m) => m && m.id === v)) { E.msg' 'if (false) { E.msg'
+# DM3 沒清單也出 [改](退回自由輸入)
+k 'if (!L.length) return `<div class="adm">預設模型:' 'if (false) return `<div class="adm">預設模型:'
+# DM4 清單外的舊值照樣當選中可存
+k '${inL ? "" : `<option value="" disabled selected>目前:' '${true ? "" : `<option value="" disabled selected>目前:'
+# DM5 選了不存
+k 'S.add.dm.v = String(e.target.value || '\'''\''); dmSave(!S.add.dm.v); return; }' 'S.add.dm.v = String(e.target.value || '\'''\''); return; }'
+# DM6 灰分頁原因與登入句又重複
+k 'tp.key ? tpGrey ? `<div class="apn anl">${addLoginCard(tp.key)}</div>` :' 'tp.key ? tpGrey ? `<div class="apn anl">這台的 ${esc(tp.name)} 還沒登入。${addLoginCard(tp.key)}</div>` :'
+# SPP1 進度事件不收
+k 'if (spProgEv(o)) { renderSoft(); continue; } }' 'if (false) { renderSoft(); continue; } }'
+# SPP2 收任何名字(不照五家常數)
+k '!SP_PROG_NAMES.includes(p.name) ||' ''
+# SPP3 已驗不改字
+k 'SP.prog[k] === '\''checked'\'' ? '\''✓ '\''' 'false ? '\''✓ '\'''
+# SPP4 補登結束不收進度
+k 'SP.busy = false; SP.prog = null; await spLoad();' 'SP.busy = false; await spLoad();'
+# SPP5 不在補登中也畫進度
+k 'const K = SP && SP.busy && SP.prog ?' 'const K = SP && SP.prog ?'
+# SPP6 指引改了的事件又對不到
+k '/"type":"guide[._]changed"/.test(blk)' '/guide_changed/.test(blk)'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
