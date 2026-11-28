@@ -16,7 +16,7 @@ python3 -I scripts/knife.py crates/aibd/src/allowlist.rs \
 # CW2 the page writes copilot on Windows with no signature checked
 python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
   '        let Some(org) = crate::provider_maker::policy_org(name) else {' \
-  '        let Some(org) = crate::provider_maker::policy_org("none") else { // knife' \
+  '        let Some(org) = crate::provider_maker::policy_org(name).and(None::<&str>) else { // knife (keeps name used: -D warnings, ebab8 andywin n=55)' \
   --expect-fail session_policy_setup::tests::windows_writes_copilot_only_signed_by_github \
   -- cargo test -p aibd --locked --lib session_policy_setup::tests::windows_writes_copilot_only_signed_by_github
 # CW3 a Windows look shows copilot signed with no check run (3e53b REVIEW-integ-n55 N1)
