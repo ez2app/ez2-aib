@@ -3331,8 +3331,19 @@ lateChecks.push((async () => {
       act: async (ty, bd) => { sent.push([ty, JSON.parse(JSON.stringify(bd))]); if (fail) { const f = fail; fail = null; throw f; } return typeof reply === 'function' ? reply(ty, bd) : reply; } };
     gx.hasAct = (x) => gx.acts.includes(x);
     vm.createContext(gx); vm.runInContext(ws.slice(a, b) + '\nthis.X = { gpHtml, gpLoad, gpClick, gpRate, gpTag, gpCardHtml };', gx);
+    // c2f0b picks5 997c62b66a 共用夾具:aibd 測試拿 input 實跑、逐欄等於它;頁面讀同一份(這條線還沒有就跳過,印 SKIP)
+    const pfx = path.join(root, 'crates/aib-plugin/src/picks.fixtures.json');
+    const PF = fs.existsSync(pfx) ? JSON.parse(fs.readFileSync(pfx, 'utf8')) : null; if (!PF) console.log('SKIP gp shared fixture: crates/aib-plugin/src/picks.fixtures.json not on this line (c2f0b picks5)');
     const X = gx.X, el = (attrs) => ({ dataset: attrs, closest: (sel) => (sel.split(',').some((q) => { const m = /^\[data-([a-z0-9]+)\]$/.exec(q.trim()); return m && m[1] in attrs; }) ? { dataset: attrs } : null) });
-    gx.acts = []; ok(X.gpHtml().includes('GITHUB 推薦:這一版 AIB 還沒有'), 'reason: gp_needs_pick_list'); gx.acts = ['pick_list', 'item_rate', 'item_tag'];
+    gx.acts = []; ok(X.gpHtml().includes('GITHUB 推薦:這一版 AIB 還沒有'), 'reason: gp_needs_pick_list');
+    if (PF) { gx.acts = ['pick_list', 'item_rate', 'item_tag'];
+      reply = JSON.parse(JSON.stringify(PF.pick_list_empty)); await X.gpLoad(); ok(X.gpHtml().includes('精選清單這一版還沒有項目'), 'reason: gp_fx_empty');
+      const L = JSON.parse(JSON.stringify(PF.pick_list)); L.mine = [JSON.parse(JSON.stringify(PF.planned_mine_card))]; reply = L; await X.gpLoad(); let hf = X.gpHtml(); const c0 = PF.pick_list.builtin[0];
+      ok(hf.includes('<b>' + c0.shown.title + '</b>') && hf.includes('GitHub ★' + c0.gh.stars + '(' + c0.gh.as_of + ')') && hf.includes('版本 ' + c0.commit.slice(0, 8)) && hf.includes('未審') && hf.includes('someone/their-tool') && hf.includes('費用未知'), 'reason: gp_fx_list ' + hf.slice(0, 200));
+      sent.length = 0; X.gpClick(el({ gprate: c0.kind + '/' + c0.id })); X.gpClick(el({ gpstar: String(PF.item_rate.my_rating.stars) })); gx.S.gp.f.note = PF.item_rate.my_rating.note; reply = JSON.parse(JSON.stringify(PF.item_rate)); X.gpClick(el({ gpsave: 'rate' })); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
+      hf = X.gpHtml(); ok(sent.length === 1 && hf.includes('★'.repeat(PF.item_rate.my_rating.stars) + '☆'.repeat(5 - PF.item_rate.my_rating.stars)) && hf.includes(PF.item_rate.my_rating.note), 'reason: gp_fx_rate_applies ' + JSON.stringify(sent.map((x) => x[0])));
+      sent.length = 0; gx.S.gp = null;
+    } gx.acts = ['pick_list', 'item_rate', 'item_tag'];
     reply = { source: 'shipped', issued_at: '2026-11-28', tag_names: TN, builtin: [], mine: [] }; await X.gpLoad();
     ok(JSON.stringify(sent[0]) === '["pick_list",{"lang":"zh-TW"}]', 'reason: gp_list_sends_lang ' + JSON.stringify(sent[0]));
     let h = X.gpHtml();
@@ -3356,7 +3367,7 @@ lateChecks.push((async () => {
     sent.length = 0; X.gpClick(el({ gprate: 'tool/ez2app/demo' })); h = X.gpHtml();
     ok(/data-gpstar="5"/.test(h) && h.includes('只存在這台,不是別人的評分') && /data-gpsave="rate" disabled/.test(h), 'reason: gp_rate_editor_opens');
     X.gpClick(el({ gpstar: '5' })); gx.S.gp.f.note = '  很好  ';
-    reply = (ty, bd) => ({ done: true, card: card({ my_rating: { stars: bd.stars, note: bd.note, at: '2026-11-28' } }) });
+    reply = (ty, bd) => ({ done: true, item: bd.kind + '/' + bd.id, my_rating: bd.stars === null ? null : { stars: bd.stars, note: bd.note, at: '2026-11-28' } });
     X.gpClick(el({ gpsave: 'rate' })); await new Promise((r) => setImmediate(r));
     ok(JSON.stringify(sent) === '[["item_rate",{"kind":"tool","id":"ez2app/demo","stars":5,"note":"很好"}]]', 'reason: gp_rate_sends ' + JSON.stringify(sent));
     h = X.gpHtml(); ok(h.includes('★★★★★') && h.includes('很好') && !h.includes('data-gpstar'), 'reason: gp_rate_puts_returned_card');
@@ -3369,8 +3380,12 @@ lateChecks.push((async () => {
     fail = { reason: 'Weird<x>' }; X.gpClick(el({ gpsave: 'rate' })); await new Promise((r) => setImmediate(r)); ok(X.gpHtml().includes('>沒存成功</div>') && !X.gpHtml().includes('Weird'), 'reason: gp_unknown_code_shape');
     // 分類:逗號分開、整組覆蓋;超過上限不送
     sent.length = 0; X.gpClick(el({ gpcancel: '1' })); X.gpClick(el({ gptagb: 'tool/ez2app/demo' })); gx.S.gp.f.tags = '工作, 寫作,工作、git';
-    reply = (ty, bd) => ({ done: true, card: card({ my_tags: bd.my_tags }) }); X.gpClick(el({ gpsave: 'tag' })); await new Promise((r) => setImmediate(r));
+    reply = (ty, bd) => ({ done: true, item: bd.kind + '/' + bd.id, my_tags: bd.my_tags }); X.gpClick(el({ gpsave: 'tag' })); await new Promise((r) => setImmediate(r));
     ok(JSON.stringify(sent) === '[["item_tag",{"kind":"tool","id":"ez2app/demo","my_tags":["工作","寫作","git"]}]]', 'reason: gp_tag_sends ' + JSON.stringify(sent));
+    ok(X.gpHtml().includes('<span class="gptag my">git</span>'), 'reason: gp_tag_applied_without_reload');
+    sent.length = 0; X.gpClick(el({ gprate: 'tool/ez2app/demo' })); X.gpClick(el({ gpstar: '2' })); reply = () => ({ done: true, item: 'tool/other/one', my_rating: { stars: 2 } }); X.gpClick(el({ gpsave: 'rate' })); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
+    ok(sent.length === 2 && sent[1][0] === 'pick_list', 'reason: gp_other_item_reloads ' + JSON.stringify(sent.map((x) => x[0])));
+    gx.S.gp.d = { source: 'shipped', issued_at: '2026-11-28', tag_names: TN, builtin: [card()], mine: [] };
     sent.length = 0; X.gpClick(el({ gptagb: 'tool/ez2app/demo' }));
     for (const [v, w] of [[Array.from({ length: 51 }, (_, i) => 't' + i).join(','), '最多 50 個'], ['x'.repeat(33), '32 字']]) { gx.S.gp.f.tags = v; X.gpClick(el({ gpsave: 'tag' })); ok(sent.length === 0 && X.gpHtml().includes(w), 'reason: gp_tag_checks ' + w); }
     // 沒有 item_rate / item_tag ⇒ 不出鈕

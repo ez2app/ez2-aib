@@ -619,8 +619,8 @@ k '    if ([...n].length > 280) { S.gp.msg = GP_ERR.text_too_long; return false;
 k 'gpSave('\''item_rate'\'', { kind: c.kind, id: c.id, stars, note: stars === null || !n ? null : n });' 'gpSave('\''item_rate'\'', { kind: c.kind, id: c.id, stars: stars || 1, note: stars === null || !n ? null : n });'
 # GP16 分類上限不擋(ebab8 23:01 GITHUB 分頁)
 k '    if (t.length > 50) { S.gp.msg = GP_ERR.too_many_tags; return false; }' '    if (false) { S.gp.msg = GP_ERR.too_many_tags; return false; }'
-# GP17 回傳卡不換(ebab8 23:01 GITHUB 分頁)
-k 'if (!(c && gpPut(c))) await gpLoad();' 'await gpLoad();'
+# GP17 存完一律整份重讀(ebab8 23:01 GITHUB 分頁;c2f0b picks5 回 item 不是整張卡)
+k '    try { const r = await act(kind, body); if (!gpApply(r, body)) await gpLoad();' '    try { const r = await act(kind, body); await gpLoad();'
 # GP18 錯誤碼原樣顯示(ebab8 23:01 GITHUB 分頁)
 k '(typeof c === '\''string'\'' && /^[a-z_]{1,40}$/.test(c) ? '\''沒存成功('\'' + c + '\'')'\'' : '\''沒存成功'\'')' '(typeof c === '\''string'\'' ? '\''沒存成功('\'' + c + '\'')'\'' : '\''沒存成功'\'')'
 # GP19 評分鈕不看 act(ebab8 23:01 GITHUB 分頁)
@@ -635,6 +635,12 @@ k 'const l = typeof askLang === '\''function'\'' ? askLang() : '\''zh-TW'\''; re
 k 'c.installed.commit !== c.commit ? chip('\''這台裝的是舊版'\'', '\''warn'\'') : '\'''\'',' 'false ? chip('\''這台裝的是舊版'\'', '\''warn'\'') : '\'''\'','
 # GP24 篩選我的分類失效(ebab8 23:01 GITHUB 分頁)
 k 'Array.isArray(c.my_tags) && c.my_tags.includes(ft.slice(2)));' 'true);'
+# GP25 別張的結果也套(c2f0b picks5 回傳形狀)
+k 'const key = body.kind + '\''/'\'' + body.id, c = r.item === key ? gpFind(key) : null;' 'const key = body.kind + '\''/'\'' + body.id, c = gpFind(key);'
+# GP26 分類結果不套(c2f0b picks5 回傳形狀)
+k 'c.my_tags = r.my_tags.filter((t) => typeof t === '\''string'\''); return true; }' 'return false; }'
+# GP27 評分結果不套(c2f0b picks5 回傳形狀)
+k 'c.my_rating = r.my_rating && typeof r.my_rating === '\''object'\'' ? r.my_rating : null; return true; }' 'return false; }'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

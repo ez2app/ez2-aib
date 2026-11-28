@@ -1564,10 +1564,19 @@
     let hit = false; for (const k of ['builtin', 'mine']) if (Array.isArray(d[k])) d[k] = d[k].map((c) => (c && gpKey(c) === gpKey(card) ? ((hit = true), card) : c));
     return hit;
   }
+  // aibd 回 {done, item, my_rating} / {done, item, my_tags}(c2f0b picks5 夾具);item 要是送出的那一張才套,不然整份重讀
+  function gpApply(r, body) {
+    if (!r || typeof r !== 'object') return false;
+    if (r.card && typeof r.card === 'object') return gpPut(r.card);
+    const key = body.kind + '/' + body.id, c = r.item === key ? gpFind(key) : null; if (!c) return false;
+    if (body.my_tags && Array.isArray(r.my_tags)) { c.my_tags = r.my_tags.filter((t) => typeof t === 'string'); return true; }
+    if (!body.my_tags && 'my_rating' in r) { c.my_rating = r.my_rating && typeof r.my_rating === 'object' ? r.my_rating : null; return true; }
+    return false;
+  }
   async function gpSave(kind, body) {
     const G = S.gp; if (!G || G.busy) return;
     G.busy = true; G.msg = ''; render();
-    try { const r = await act(kind, body); const c = r && (r.card || (r.kind ? r : null)); if (!(c && gpPut(c))) await gpLoad(); G.ed = null; G.msg = kind === 'item_rate' ? (body.stars === null ? '評分清掉了' : '評分存好了(只存在這台)') : '分類存好了'; }
+    try { const r = await act(kind, body); if (!gpApply(r, body)) await gpLoad(); G.ed = null; G.msg = kind === 'item_rate' ? (body.stars === null ? '評分清掉了' : '評分存好了(只存在這台)') : '分類存好了'; }
     catch (e) { G.msg = gpWhy(e); G.bad = true; }
     G.busy = false; render();
   }
