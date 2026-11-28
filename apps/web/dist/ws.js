@@ -640,8 +640,8 @@
     ord.splice(fi, 1); ord.splice(ti, 0, fromId);
     saveFn(); render();
   }
-  const lBlkCtrl = (id) => `<span class="evctl"><button type="button" class="evcb" data-lfold="${esc(id)}" title="${lFold(id) ? '展開' : '收合'}">${lFold(id) ? '▾' : '▴'}</button><span class="evdrag" draggable="true" data-ldrag="${esc(id)}" title="拖曳調整順序">⋮⋮</span></span>`;
-  const fBlkCtrl = (id) => `<span class="evctl"><button type="button" class="evcb" data-ffold="${esc(id)}" title="${fFold(id) ? '展開' : '收合'}">${fFold(id) ? '▾' : '▴'}</button><span class="evdrag" draggable="true" data-fdrag="${esc(id)}" title="拖曳調整順序">⋮⋮</span></span>`;
+  const lBlkCtrl = (id) => `<span class="evctl"><button type="button" class="evcb" data-lfold="${esc(id)}" title="${lFold(id) ? '展開' : '收合'}">${lFold(id) ? '▾' : '▴'}</button><span class="evdrag" draggable="true" data-ldrag="${esc(id)}" title="拖曳調整順序" aria-label="拖曳調整順序"></span></span>`;
+  const fBlkCtrl = (id) => `<span class="evctl"><button type="button" class="evcb" data-ffold="${esc(id)}" title="${fFold(id) ? '展開' : '收合'}">${fFold(id) ? '▾' : '▴'}</button><span class="evdrag" draggable="true" data-fdrag="${esc(id)}" title="拖曳調整順序" aria-label="拖曳調整順序"></span></span>`;
   // 從根到這一項(含)的每一層;樹只展開這條路(工作台瘦身 MOCK-slim 第 4 點)
   function treePath(id) { const o = new Set(); for (let n = S.tree && S.tree.get(id), k = 0; n && k < 64; n = n.parent ? S.tree.get(n.parent) : null, k++) o.add(n.id); return o; }
   function treeHtml() {
@@ -1781,7 +1781,7 @@
       const menu = A.menu === key && m.length ? `<span class="armenu" role="menu">${m.join('')}</span>` : '';
       const del = A.del === key ? `<div class="arsub"><span class="skdel">確定刪除「${esc(name)}」?這組的登入${a.method === 'api_key' ? '與金鑰' : ''}會真的刪掉,不能救回</span><button type="button" class="k n" data-ardelok="${esc(key)}"${busy}>確定刪除</button><button type="button" class="k" data-ardel="">取消</button></div>` : '';
       const ren = A.ren === key ? `<div class="arsub"><input class="skin" data-arrenv="${esc(key)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="新名稱" value="${esc(a.label || '')}"><button type="button" class="k g" data-arrenok="${esc(key)}"${busy}>存名稱</button><button type="button" class="k" data-arren="">取消</button></div>` : '';
-      const grip = canMove ? '<span class="argrip" aria-hidden="true">⋮⋮</span>' : '';
+      const grip = canMove ? '<span class="evdrag argrip" aria-hidden="true"></span>' : '';
       return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${tip ? ` title="${esc(tip)}"` : ''}>${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length ? `<button type="button" class="k armore" data-armenu="${esc(key)}" aria-label="${esc(name)} 的動作" aria-expanded="${A.menu === key ? 'true' : 'false'}">⋯</button>` : ''}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
     }).join('');
     const full = P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
@@ -3163,7 +3163,7 @@
   }
   function evBlkCtrl(id, noFold) {
     const f = evFold(id);
-    return `<span class="evctl">${noFold ? '' : `<button type="button" class="evcb" data-evfold="${esc(id)}" title="${f ? '展開' : '收合'}">${f ? '▾' : '▴'}</button>`}<span class="evdrag" draggable="true" data-evdrag="${esc(id)}" title="拖曳調整順序">⋮⋮</span></span>`;
+    return `<span class="evctl">${noFold ? '' : `<button type="button" class="evcb" data-evfold="${esc(id)}" title="${f ? '展開' : '收合'}">${f ? '▾' : '▴'}</button>`}<span class="evdrag" draggable="true" data-evdrag="${esc(id)}" title="拖曳調整順序" aria-label="拖曳調整順序"></span></span>`;
   }
   function evBox(k, G, solo) {
     const n = evCount(k, G);
@@ -8487,7 +8487,7 @@
         : id === 'host' ? `<div class="box host${lFold('host') ? ' fold' : ''}" data-lblk="host">${funcHtml()}</div>`
         : id === 'ctr' ? ctrPanel
         : `<div class="box">${slotsHtml()}</div>`;
-      return S.layEdit ? `<div class="layblk" data-layblk="${id}"><div class="layhdl" draggable="true" data-laydrag="${id}">⋮⋮ ${esc(LAY_NAME[id] || id)}</div>${inner}</div>` : `<div class="layblk" data-layblk="${id}">${inner}</div>`;
+      return S.layEdit ? `<div class="layblk" data-layblk="${id}"><div class="layhdl" draggable="true" data-laydrag="${id}"><span class="evdrag" aria-hidden="true"></span>${esc(LAY_NAME[id] || id)}</div>${inner}</div>` : `<div class="layblk" data-layblk="${id}">${inner}</div>`;
     };
     const lay = layGet(), customLay = !!S.layEdit || !layIsDef();
     const lHeadCtrl = `<div class="box lcolhd"><b>左欄</b><span class="evbhc"><button type="button" class="k sm2" data-lfoldall="1" title="全部收合">全收</button><button type="button" class="k sm2" data-lfoldall="0" title="全部展開">全開</button>${lHasCustom() ? '<button type="button" class="k sm2" data-lreset="1" title="恢復預設順序與展開狀態">回預設</button>' : ''}${!customLay ? '<button type="button" class="k sm2" data-lmin="1" title="收起左欄">◀</button>' : ''}</span></div>`;
