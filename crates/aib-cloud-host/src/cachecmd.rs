@@ -124,8 +124,8 @@ fn cloudflare(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(CF_SKIPPED),
         Err(e) => return Err(format!("{}: {}", paths.cloudflare.display(), e.kind())),
     };
-    let (creds, _) = crate::cfdns::creds_from(&text)?;
     let domain = spec.hosts.first().cloned().ok_or("the site has no name")?;
+    let (creds, _) = crate::cfdns::creds_for(&paths.cloudflare, &domain, &text)?;
     let accounts = crate::cfdns::customer_accounts(paths, record)?;
     let mut cf = crate::cfdns::Cf::new(runner, creds, &paths.cf_ledger, &spec.code);
     let zones = crate::cfdns::customer_zones(&mut cf, &accounts, &domain)?;

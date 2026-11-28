@@ -63,9 +63,30 @@ pub const ENTRY_ACCOUNT_KEY: &str = "CF_ENTRY_ACCOUNT";
 
 /// The key. Not `Debug`, not `Display`: it is only ever written into curl's input.
 pub struct Creds {
-    email: String,
-    key: String,
+    how: How,
 }
+
+/// Which key the calls carry.
+enum How {
+    /// the host's key, for every zone it can see ([`CLOUDFLARE_ENV`])
+    Global { email: String, key: String },
+    /// one zone's own token ([`ZONE_TOKENS`]); `zone` is its file's name without `.env`
+    Token { value: String, zone: String },
+}
+
+/// The folder of one-zone tokens, beside [`CLOUDFLARE_ENV`] (DESIGN-cf-zone-token-6770f-1129,
+/// 3e53b pre-read): `<zone>.env` there holds `CF_API_TOKEN`, a token for that one zone, and a
+/// site whose name ends in `.<zone>` (or is it) makes every call with it instead of the
+/// host's key. **The file's name is what it may be used for**: `b.example.env` is used by
+/// `a.b.example` too. Whether the customer may touch the zone's account is still the
+/// roster's to say. The host's own settings (`CF_ORIGIN_IPV4`, the entry name) stay in
+/// [`CLOUDFLARE_ENV`], and a `CF_API_TOKEN` written there is not read.
+pub const ZONE_TOKENS: &str = "cloudflare.d";
+/// A zone's token file, or its folder, is not root's own plain file of mode 600: the site's
+/// calls are not made, and never with the host's key instead.
+pub const TOKEN_FILE_REFUSED: &str = "cloudflare_token_file_refused";
+/// A token file longer than this is not read.
+const TOKEN_FILE_MAX: u64 = 4096;
 
 /// `KEY=value` from an env file, `export ` and quotes taken off; empty is absent.
 fn env_get(text: &str, key: &str) -> Option<String> {
@@ -95,17 +116,163 @@ pub fn creds_from(text: &str) -> Result<(Creds, Option<String>), String> {
     let key = env_get(text, "CF_GLOBAL_KEY")
         .filter(|k| (32..=64).contains(&k.len()) && k.bytes().all(|c| c.is_ascii_alphanumeric()))
         .ok_or_else(|| format!("{KEY_UNSET}: CF_GLOBAL_KEY is not set or not a key"))?;
-    Ok((Creds { email, key }, env_get(text, "CF_ORIGIN_IPV4")))
+    Ok((
+        Creds {
+            how: How::Global { email, key },
+        },
+        env_get(text, "CF_ORIGIN_IPV4"),
+    ))
+}
+
+/// The zone names a site's token file may carry, longest first: `host` itself and every
+/// ending of it of at least two labels. A name that is not lower-case letters, digits, `.`
+/// and `-` has none (the name becomes a file name).
+fn zone_names(host: &str) -> Vec<&str> {
+    let plain = !host.is_empty()
+        && host.len() <= 253
+        && !host.contains("..")
+        && host
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.' || c == b'-');
+    let mut out = Vec::new();
+    if !plain {
+        return out;
+    }
+    let mut rest = host;
+    loop {
+        if rest.contains('.') && !rest.starts_with(['.', '-']) && !rest.ends_with('.') {
+            out.push(rest);
+        }
+        match rest.split_once('.') {
+            Some((_, tail)) => rest = tail,
+            None => break,
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests only: the user [`me`] answers on this thread.
+    static TEST_ME: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+/// The effective user (the owner of `/proc/self`; Linux, like the rest of the host side).
+fn me() -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    #[cfg(test)]
+    if let Some(u) = TEST_ME.with(std::cell::Cell::get) {
+        return Some(u);
+    }
+    fs::metadata("/proc/self").ok().map(|m| m.uid())
+}
+
+/// Is a file's owner this user?
+fn mine(owner: u32, me: u32) -> bool {
+    owner == me
+}
+
+/// `host`'s zone token from the folder `dir`, when a file there is named after one of
+/// [`zone_names`]: `Ok(None)` when there is no folder or no such file. Once the folder is
+/// there nothing is passed over in silence: a folder or a file that is not `me`'s own, a
+/// folder others may write, a file that is a link, not a plain file or not mode 600, or one
+/// without a token is an error, and the caller makes no call (never the host's key instead).
+/// The file is judged on the handle it is read from.
+fn zone_token(dir: &Path, host: &str, me: Option<u32>) -> Result<Option<Creds>, String> {
+    use std::io::Read;
+    use std::os::unix::fs::MetadataExt;
+    let refused = |what: &str, why: &str| format!("{TOKEN_FILE_REFUSED}: {what}: {why}");
+    let folder = match fs::symlink_metadata(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(refused(ZONE_TOKENS, &e.kind().to_string())),
+        Ok(m) => m,
+    };
+    let me = me.ok_or_else(|| refused(ZONE_TOKENS, "this user could not be told"))?;
+    if !folder.is_dir() {
+        return Err(refused(ZONE_TOKENS, "not a folder"));
+    }
+    if !mine(folder.uid(), me) || folder.mode() & 0o022 != 0 {
+        return Err(refused(
+            ZONE_TOKENS,
+            "another user's, or others may write it",
+        ));
+    }
+    for zone in zone_names(host) {
+        let name = format!("{zone}.env");
+        let path = dir.join(&name);
+        let seen = match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(refused(&name, &e.kind().to_string())),
+            Ok(m) => m,
+        };
+        if !seen.is_file() {
+            return Err(refused(&name, "not a plain file"));
+        }
+        let mut file = fs::File::open(&path).map_err(|e| refused(&name, &e.kind().to_string()))?;
+        let held = file
+            .metadata()
+            .map_err(|e| refused(&name, &e.kind().to_string()))?;
+        if !held.is_file() || held.dev() != seen.dev() || held.ino() != seen.ino() {
+            return Err(refused(&name, "changed while it was opened"));
+        }
+        if held.mode() & 0o7777 != 0o600 {
+            return Err(refused(&name, "not mode 600"));
+        }
+        if !mine(held.uid(), me) {
+            return Err(refused(&name, "another user's"));
+        }
+        if held.len() > TOKEN_FILE_MAX {
+            return Err(refused(&name, "too long"));
+        }
+        let mut text = String::new();
+        file.read_to_string(&mut text)
+            .map_err(|e| refused(&name, &e.kind().to_string()))?;
+        let value = env_get(&text, "CF_API_TOKEN")
+            .filter(|t| {
+                (40..=128).contains(&t.len())
+                    && t.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+            })
+            .ok_or_else(|| {
+                format!("{KEY_UNSET}: CF_API_TOKEN is not set or not a token in {name}")
+            })?;
+        return Ok(Some(Creds {
+            how: How::Token {
+                value,
+                zone: zone.to_owned(),
+            },
+        }));
+    }
+    Ok(None)
+}
+
+/// The key `host`'s calls carry, and the host's own address: `host`'s zone token when its
+/// file is in [`ZONE_TOKENS`] beside `env_file`, else the host's key from `text`
+/// (`env_file`'s text). A token file that is refused is an error, not a reason to use the
+/// host's key.
+pub fn creds_for(
+    env_file: &Path,
+    host: &str,
+    text: &str,
+) -> Result<(Creds, Option<String>), String> {
+    match zone_token(&env_file.with_file_name(ZONE_TOKENS), host, me())? {
+        Some(token) => Ok((token, env_get(text, "CF_ORIGIN_IPV4"))),
+        None => creds_from(text),
+    }
 }
 
 /// curl's configuration for one call, fed on its standard input.
 fn curl_config(creds: &Creds, call: &CfCall, body: Option<&str>) -> String {
+    let auth = match &creds.how {
+        How::Global { email, key } => {
+            format!("header = \"X-Auth-Email: {email}\"\nheader = \"X-Auth-Key: {key}\"\n")
+        }
+        How::Token { value, .. } => format!("header = \"Authorization: Bearer {value}\"\n"),
+    };
     let mut c = format!(
-        "silent\nproto = \"=https\"\nmax-time = 30\nrequest = \"{}\"\nurl = \"{API}{}\"\nheader = \"X-Auth-Email: {}\"\nheader = \"X-Auth-Key: {}\"\nheader = \"Content-Type: application/json\"\nwrite-out = \"\\n%{{http_code}}\"\n",
+        "silent\nproto = \"=https\"\nmax-time = 30\nrequest = \"{}\"\nurl = \"{API}{}\"\n{auth}header = \"Content-Type: application/json\"\nwrite-out = \"\\n%{{http_code}}\"\n",
         call.method(),
         call.path(),
-        creds.email,
-        creds.key
     );
     if let Some(b) = body {
         c.push_str(&format!(
@@ -157,13 +324,18 @@ impl<'a, R: Runner> Cf<'a, R> {
         call: &CfCall,
         outcome: Value,
     ) -> Result<(), String> {
-        let line = json!({
+        let mut line = json!({
             "at": crate::probe::unix_now(),
             "site": self.site,
             "method": call.method(),
             "path": call.path(),
             "outcome": outcome,
         });
+        // a zone token's calls say so, and which file's it was: never its value or a path
+        if let How::Token { zone, .. } = &self.creds.how {
+            line["by"] = json!("zone_token");
+            line["zone_file"] = json!(zone);
+        }
         writeln!(file, "{line}")
             .and_then(|()| file.sync_data())
             .map_err(|e| format!("{}: {e}", self.ledger.display()))
@@ -325,7 +497,8 @@ pub fn dns_step(
 ) -> Result<(), String> {
     let text = fs::read_to_string(&paths.cloudflare)
         .map_err(|e| format!("{KEY_UNSET}: {}: {}", paths.cloudflare.display(), e.kind()))?;
-    let (creds, origin) = creds_from(&text)?;
+    let domain = spec.hosts.first().cloned().ok_or("the site has no name")?;
+    let (creds, origin) = creds_for(&paths.cloudflare, &domain, &text)?;
     let entry = env_get(&text, ENTRY_KEY);
     if entry
         .as_deref()
@@ -344,7 +517,6 @@ pub fn dns_step(
         )
     })?;
     let entry_account = env_get(&text, ENTRY_ACCOUNT_KEY);
-    let domain = spec.hosts.first().cloned().ok_or("the site has no name")?;
     let accounts = customer_accounts(paths, record)?;
     let mut cf = Cf::new(runner, creds, &paths.cf_ledger, &spec.code).with_entry(entry.clone());
     let zones = customer_zones(&mut cf, &accounts, &domain)?;
@@ -434,7 +606,7 @@ pub fn remove_marked(
 ) -> Result<(), String> {
     let text = fs::read_to_string(&paths.cloudflare)
         .map_err(|e| format!("{KEY_UNSET}: {}: {}", paths.cloudflare.display(), e.kind()))?;
-    let (creds, _) = creds_from(&text)?;
+    let (creds, _) = creds_for(&paths.cloudflare, domain, &text)?;
     let accounts = customer_accounts(paths, record)?;
     let mut cf = Cf::new(runner, creds, &paths.cf_ledger, code);
     let zones = customer_zones(&mut cf, &accounts, domain)?;
@@ -494,8 +666,8 @@ pub fn proxied_names(
 ) -> Result<sitedns::Proxied, String> {
     let text = fs::read_to_string(&paths.cloudflare)
         .map_err(|e| format!("{KEY_UNSET}: {}: {}", paths.cloudflare.display(), e.kind()))?;
-    let (creds, _) = creds_from(&text)?;
     let domain = spec.hosts.first().cloned().ok_or("the site has no name")?;
+    let (creds, _) = creds_for(&paths.cloudflare, &domain, &text)?;
     let accounts = customer_accounts(paths, record)?;
     let mut cf = Cf::new(runner, creds, &paths.cf_ledger, &spec.code);
     let zones = customer_zones(&mut cf, &accounts, &domain)?;
@@ -1083,6 +1255,310 @@ mod tests {
         let e = dns_step(&mut cf, &p, &spec(), &mut opening()).unwrap_err();
         assert!(e.starts_with(KEY_UNSET), "{e}");
         assert!(cf.fed.is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    const TOKEN: &str = "tok_0123456789abcdefghijABCDEFGHIJ-0123456789";
+    const TOKEN2: &str = "tok_shop0123456789abcdefghijABCDEFGHIJ-0123";
+
+    /// The token folder beside the key file, this test's own, with one zone's file in it.
+    /// The thread's [`me`] is whoever owns the scratch folder (the test's own user).
+    fn token_file(p: &HostPaths, zone: &str, text: &str, mode: u32) -> PathBuf {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let dir = p.cloudflare.with_file_name(ZONE_TOKENS);
+        fs::create_dir_all(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        let f = dir.join(format!("{zone}.env"));
+        fs::write(&f, text).unwrap();
+        fs::set_permissions(&f, fs::Permissions::from_mode(mode)).unwrap();
+        TEST_ME.with(|m| m.set(Some(fs::metadata(&dir).unwrap().uid())));
+        f
+    }
+
+    /// On the host (Linux) this user is told without being given: the owner of a folder this
+    /// test just made.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn this_user_is_told_on_the_host() {
+        use std::os::unix::fs::MetadataExt;
+        let root = scratch("zme");
+        TEST_ME.with(|m| m.set(None));
+        assert_eq!(
+            me(),
+            Some(fs::metadata(&root).unwrap().uid()),
+            "reason: effective_user_not_told"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// DESIGN-cf-zone-token: a site whose zone has a token file makes every call with the
+    /// token, the host's key in none; the calls are told apart in the ledger; the token is
+    /// in no argument, ledger line or record.
+    #[test]
+    fn a_zone_s_token_file_is_what_every_call_of_its_site_carries() {
+        let root = scratch("ztok");
+        let p = paths(&root);
+        // the file also holds a global key: the token is used (ebab8 11-29)
+        token_file(
+            &p,
+            "example.com",
+            &format!("CF_GLOBAL_KEY={KEY}\nexport CF_API_TOKEN=\"{TOKEN}\"\n"),
+            0o600,
+        );
+        let mut cf = FakeCf::new();
+        let mut rec = opening();
+        dns_step(&mut cf, &p, &spec(), &mut rec).unwrap();
+        assert!(cf.adds() >= 1, "reason: nothing_added");
+        assert!(cf.argv.iter().all(|a| *a == curl_argv()));
+        assert!(
+            cf.fed
+                .iter()
+                .all(|c| c.contains(&format!("header = \"Authorization: Bearer {TOKEN}\"\n"))),
+            "reason: a_call_without_the_token"
+        );
+        assert!(
+            !cf.fed.iter().any(|c| c.contains("X-Auth")),
+            "reason: the_host_key_sent_beside_a_zone_token"
+        );
+        let lines = ledger(&p);
+        assert_eq!(lines.len(), cf.fed.len());
+        assert!(
+            lines
+                .iter()
+                .all(|l| l["by"] == "zone_token" && l["zone_file"] == "example.com"),
+            "reason: token_calls_not_told_apart {lines:?}"
+        );
+        for kept in [
+            fs::read_to_string(&p.cf_ledger).unwrap(),
+            rec.to_string(),
+            saved(&p).to_string(),
+        ] {
+            assert!(!kept.contains(TOKEN), "reason: token_written_down");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// No token folder, a folder without this zone's file, a `CF_API_TOKEN` in the host's own
+    /// file: the host's key as before, and the ledger's lines as before.
+    #[test]
+    fn without_a_zone_token_file_the_host_s_key_is_used_as_before() {
+        for case in ["no_folder", "another_zone", "token_in_the_host_file"] {
+            let root = scratch(&format!("zold-{case}"));
+            let p = paths(&root);
+            match case {
+                "another_zone" => {
+                    token_file(&p, "example.org", &format!("CF_API_TOKEN={TOKEN}\n"), 0o600);
+                }
+                "token_in_the_host_file" => {
+                    let old = fs::read_to_string(&p.cloudflare).unwrap();
+                    fs::write(&p.cloudflare, format!("{old}CF_API_TOKEN={TOKEN}\n")).unwrap();
+                }
+                _ => {}
+            }
+            let mut cf = FakeCf::new();
+            dns_step(&mut cf, &p, &spec(), &mut opening()).unwrap();
+            assert!(
+                cf.fed
+                    .iter()
+                    .all(|c| c.contains(&format!("X-Auth-Key: {KEY}")) && !c.contains("Bearer")),
+                "reason: host_key_not_used {case}"
+            );
+            assert!(
+                ledger(&p).iter().all(|l| l.get("by").is_none()),
+                "reason: ledger_line_changed {case}"
+            );
+            let _ = fs::remove_dir_all(&root);
+        }
+    }
+
+    /// A token file or folder that is not this user's own plain file of mode 600 stops the
+    /// site's calls: none is made, and never with the host's key (3e53b pre-read a, L1). What
+    /// is said names the file, never the token.
+    #[test]
+    fn a_token_file_that_is_refused_is_never_replaced_by_the_host_s_key() {
+        use std::os::unix::fs::PermissionsExt;
+        let good = format!("CF_API_TOKEN={TOKEN}\n");
+        for case in [
+            "mode_644",
+            "mode_640",
+            "a_link",
+            "a_folder",
+            "folder_a_link",
+            "folder_others_write",
+            "another_user",
+            "no_token_in_it",
+            "not_a_token",
+            "too_long",
+        ] {
+            let root = scratch(&format!("zbad-{case}"));
+            let p = paths(&root);
+            let dir = p.cloudflare.with_file_name(ZONE_TOKENS);
+            let f = token_file(&p, "example.com", &good, 0o600);
+            let mut want = TOKEN_FILE_REFUSED;
+            let why = match case {
+                "mode_644" | "mode_640" => "not mode 600",
+                "a_link" | "a_folder" => "not a plain file",
+                "folder_a_link" => "not a folder",
+                "folder_others_write" | "another_user" => "another user's, or others may write it",
+                "too_long" => "too long",
+                _ => "CF_API_TOKEN is not set or not a token",
+            };
+            match case {
+                "mode_644" => fs::set_permissions(&f, fs::Permissions::from_mode(0o644)).unwrap(),
+                "mode_640" => fs::set_permissions(&f, fs::Permissions::from_mode(0o640)).unwrap(),
+                "a_link" => {
+                    let real = root.join("elsewhere.env");
+                    fs::rename(&f, &real).unwrap();
+                    std::os::unix::fs::symlink(&real, &f).unwrap();
+                }
+                "a_folder" => {
+                    fs::remove_file(&f).unwrap();
+                    fs::create_dir(&f).unwrap();
+                }
+                "folder_a_link" => {
+                    let real = root.join("elsewhere.d");
+                    fs::rename(&dir, &real).unwrap();
+                    std::os::unix::fs::symlink(&real, &dir).unwrap();
+                }
+                "folder_others_write" => {
+                    fs::set_permissions(&dir, fs::Permissions::from_mode(0o770)).unwrap();
+                }
+                "another_user" => TEST_ME.with(|m| m.set(m.get().map(|u| u + 1))),
+                "no_token_in_it" => {
+                    fs::write(&f, format!("CF_GLOBAL_KEY={KEY}\n")).unwrap();
+                    want = KEY_UNSET;
+                }
+                "not_a_token" => {
+                    fs::write(&f, "CF_API_TOKEN=short\n").unwrap();
+                    want = KEY_UNSET;
+                }
+                _ => fs::write(&f, format!("{good}{}", "#".repeat(5000))).unwrap(),
+            }
+            let mut cf = FakeCf::new();
+            let e = dns_step(&mut cf, &p, &spec(), &mut opening()).unwrap_err();
+            assert!(e.starts_with(want), "reason: not_refused {case}: {e}");
+            assert!(
+                e.contains(why),
+                "reason: refused_for_another_reason {case}: {e}"
+            );
+            assert!(
+                cf.fed.is_empty(),
+                "reason: a_call_made_after_a_refused_token_file {case}"
+            );
+            assert!(
+                !e.contains(TOKEN) && !e.contains(KEY),
+                "reason: key_said {case}"
+            );
+            // the other ways in refuse the same
+            let w = www();
+            let e =
+                remove_marked(&mut cf, &p, CODE, DOMAIN, &[DOMAIN, &w], &opening()).unwrap_err();
+            assert!(
+                e.starts_with(want),
+                "reason: remove_not_refused {case}: {e}"
+            );
+            assert!(cf.fed.is_empty(), "reason: remove_called {case}");
+            let _ = fs::remove_dir_all(&root);
+        }
+    }
+
+    /// On the token's way a call that fails is not made again with the host's key (3e53b
+    /// pre-read a): the error stands and every call fed carried the token.
+    #[test]
+    fn a_token_call_that_fails_is_not_tried_again_with_the_host_s_key() {
+        let root = scratch("zfail");
+        let p = paths(&root);
+        token_file(&p, "example.com", &format!("CF_API_TOKEN={TOKEN}\n"), 0o600);
+        let mut cf = FakeCf::new();
+        cf.zones_http = 403;
+        let e = dns_step(&mut cf, &p, &spec(), &mut opening()).unwrap_err();
+        assert!(!e.contains(TOKEN), "reason: token_said {e}");
+        assert!(!cf.fed.is_empty(), "reason: nothing_asked");
+        assert!(
+            cf.fed
+                .iter()
+                .all(|c| c.contains("Bearer") && !c.contains("X-Auth")),
+            "reason: retried_with_the_host_key"
+        );
+        assert_eq!(cf.adds(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The roster still says whose the zone's account is (3e53b pre-read L3): a customer whose
+    /// roster names no account gets no call at all, token file or not.
+    #[test]
+    fn a_zone_token_does_not_speak_for_a_customer_the_roster_does_not_name() {
+        let root = scratch("zroster");
+        let p = paths(&root);
+        token_file(&p, "example.com", &format!("CF_API_TOKEN={TOKEN}\n"), 0o600);
+        fs::write(
+            p.rosters.join("t-aaa.json"),
+            json!({"tenant_id": "t-aaa", "members": []}).to_string(),
+        )
+        .unwrap();
+        let mut cf = FakeCf::new();
+        let e = dns_step(&mut cf, &p, &spec(), &mut opening()).unwrap_err();
+        assert!(e.starts_with(sitedns::OWNER_UNKNOWN), "{e}");
+        assert_eq!(cf.adds(), 0, "reason: written_without_the_roster");
+        assert!(cf.fed.is_empty(), "reason: asked_without_the_roster");
+        // an account the roster names but the zone is not in: nothing is written either
+        fs::write(
+            p.rosters.join("t-aaa.json"),
+            json!({"tenant_id": "t-aaa", "cloudflare_accounts": [OTHER], "members": []})
+                .to_string(),
+        )
+        .unwrap();
+        assert!(dns_step(&mut cf, &p, &spec(), &mut opening()).is_err());
+        assert_eq!(cf.adds(), 0, "reason: written_into_another_account_s_zone");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The longest ending named by a file is the one used; a name of one label, or one that
+    /// could not be a file name, has no token file.
+    #[test]
+    fn the_token_file_is_picked_by_the_site_s_name_longest_ending_first() {
+        assert_eq!(zone_names("a.b.example"), ["a.b.example", "b.example"]);
+        assert_eq!(
+            zone_names("shop.example.com"),
+            ["shop.example.com", "example.com"]
+        );
+        for none in [
+            "example",
+            "",
+            "a..b",
+            "A.example",
+            "a/../b.example",
+            "a.b_c",
+            ".example.com",
+        ] {
+            assert!(
+                zone_names(none)
+                    .iter()
+                    .all(|z| !z.contains("..") && !z.contains('/')),
+                "{none}"
+            );
+        }
+        assert!(zone_names("example").is_empty() && zone_names("a..b.c").is_empty());
+        assert!(zone_names("A.example").is_empty() && zone_names("a/b.example").is_empty());
+        assert_eq!(zone_names("-a.b.example"), ["b.example"]);
+        let root = scratch("zpick");
+        let p = paths(&root);
+        token_file(&p, "example.com", &format!("CF_API_TOKEN={TOKEN}\n"), 0o600);
+        token_file(
+            &p,
+            "shop.example.com",
+            &format!("CF_API_TOKEN={TOKEN2}\n"),
+            0o600,
+        );
+        let mut cf = FakeCf::new();
+        dns_step(&mut cf, &p, &spec(), &mut opening()).unwrap();
+        assert!(
+            cf.fed.iter().all(|c| c.contains(TOKEN2)),
+            "reason: shorter_ending_used"
+        );
+        assert!(ledger(&p)
+            .iter()
+            .all(|l| l["zone_file"] == "shop.example.com"));
         let _ = fs::remove_dir_all(&root);
     }
 
