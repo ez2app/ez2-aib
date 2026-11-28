@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# GL1–GL6 (08de5 11-28; GL6 3e53b REVIEW-guardlog N1; ebab8 20:09 on n=55: every act and its 403 logged as <unmatched>, the refused
+# GL1–GL7 (08de5 11-28; GL6 GL7 3e53b REVIEW-guardlog N1; ebab8 20:09 on n=55: every act and its 403 logged as <unmatched>, the refused
 # call could not be found): a request's log line names its route, a route with {…} by its
 # template only (never the path's segment), a known act by name, a refusal by its code. Each,
 # broken, turns its own test red. Run from the repo root.
@@ -35,5 +35,11 @@ gs '    r.extensions_mut().insert(crate::guard::LoggedCode(code));' \
 python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   '        r.extensions_mut().insert(crate::guard::LoggedAct(a));' \
   '        let _ = a; r.extensions_mut().insert(crate::guard::LoggedAct("-")); // knife' \
+  --expect-fail logs_never_contain_token_raw_method_path_or_query \
+  -- cargo test -p aibd --locked --test guard_log logs_never_contain_token_raw_method_path_or_query
+# GL7 (3e53b REVIEW-guardlog f6ba) the guard's own refusal code does not reach its log line
+python3 -I scripts/knife.py crates/aibd/src/guard.rs \
+  '            r.extensions_mut().insert(LoggedCode(code.as_str()));' \
+  '            r.extensions_mut().insert(LoggedCode("-")); // knife' \
   --expect-fail logs_never_contain_token_raw_method_path_or_query \
   -- cargo test -p aibd --locked --test guard_log logs_never_contain_token_raw_method_path_or_query
