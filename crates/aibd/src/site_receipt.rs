@@ -81,7 +81,8 @@ pub struct Checks {
     pub isolated: bool,
 }
 
-fn code_ok(s: &str) -> bool {
+/// A site code: `s` and four digits (nothing a path can be made of).
+pub fn code_ok(s: &str) -> bool {
     s.len() == 5 && s.starts_with('s') && s.bytes().skip(1).all(|b| b.is_ascii_digit())
 }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SR1–SR14 (6770f 11-28, IFACE-site-first-6770f-1128 r1 §二; 3e53b 22:1x pre-read M1 / L1–L3): act
+# SR1–SR16 (6770f 11-28, IFACE-site-first-6770f-1128 r1 §二; 3e53b 22:1x pre-read M1 / L1–L3): act
 # site_first_register reads the receipt and the server row again each call, binds the whole window (the
 # container's fingerprint beside the note that an AI can change the file, the server row, the site, the
 # sheet and its SHA-256, the checks as the receipt's words) and writes one test_container row through that
@@ -40,4 +40,8 @@ sr owner_ok '            if !all || v["hop_user"] != crate::site_receipt::HOP_US
 sr site_register '        "site_note": SITE_NOTE,' '        "site_note": DOES, // knife' the_window_holds_everything_the_owner_compares
 # SR14 the system window's sentence drops it too
 sr owner_ok '                crate::site_register::SITE_NOTE,' '                crate::site_register::DOES, // knife' the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead
-echo "site_register knives: 14/14 bite"
+# SR15 (3e53b 382fd L1) a code that is not one names a file outside the receipts' folder
+sr site_register '    if !sr::code_ok(code) {' '    if !sr::code_ok(code) && false { // knife' the_receipt_and_the_row_are_read_again_each_call
+# SR16 (3e53b 382fd N1) a name aibd's test machine list holds is not taken
+sr site_register '        .is_ok_and(|(l, _)| l.iter().any(|x| x.name == r.container.name))' '        .is_ok_and(|(l, _)| l.iter().any(|x| x.name == r.container.name) && false) // knife' the_receipt_and_the_row_are_read_again_each_call
+echo "site_register knives: 16/16 bite"

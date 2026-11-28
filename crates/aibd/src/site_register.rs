@@ -143,6 +143,10 @@ pub fn check(
     rows: &[ManagedHost],
     own: &[std::net::IpAddr],
 ) -> Result<(Receipt, ManagedHost), &'static str> {
+    // 3e53b 382fd L1: the code is checked before it names a file (`../x` probes nothing)
+    if !sr::code_ok(code) {
+        return Err("bad_site_first_register");
+    }
     let file = data.join(sr::DIR).join(format!("{code}.json"));
     if std::fs::symlink_metadata(&file).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
         return Err("site_receipt_missing");
@@ -155,6 +159,15 @@ pub fn check(
         return Err("site_registered");
     }
     if rows.iter().any(|h| h.name == r.container.name) {
+        return Err("host_name_taken");
+    }
+    // 3e53b 382fd N1: as managed_server, a name aibd's own test machine list holds is taken too
+    let list = data
+        .join(crate::trusted_hosts::DIR)
+        .join(crate::trusted_hosts::FILE);
+    if crate::trusted_hosts::load(&list)
+        .is_ok_and(|(l, _)| l.iter().any(|x| x.name == r.container.name))
+    {
         return Err("host_name_taken");
     }
     Ok((r, via))
@@ -376,6 +389,29 @@ mod tests {
             check(d.path(), "s0007", &[srv.clone(), other], &[]).map(|_| ()),
             Err("host_name_taken")
         );
+        // 3e53b 382fd N1: a name aibd's own test machine list holds is taken
+        let trusted = d.path().join(crate::trusted_hosts::DIR);
+        std::fs::create_dir_all(&trusted).unwrap();
+        let list = json!({"hosts": [{"name": "aibtest-s0007", "hostname": "192.0.2.30", "port": 22,
+            "user": "u", "hostkey": receipt().container.hostkey, "os": "mac"}]});
+        std::fs::write(
+            trusted.join(crate::trusted_hosts::FILE),
+            serde_json::to_vec(&list).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            check(d.path(), "s0007", &[srv.clone()], &[]).map(|_| ()),
+            Err("host_name_taken")
+        );
+        std::fs::remove_file(trusted.join(crate::trusted_hosts::FILE)).unwrap();
+        // 3e53b 382fd L1: a code that is not one never names a file
+        for bad in ["../s0007", "../../x", "s0007/..", "S0007", ""] {
+            assert_eq!(
+                check(d.path(), bad, &[srv.clone()], &[]).map(|_| ()),
+                Err("bad_site_first_register"),
+                "reason: code_not_checked_first {bad}"
+            );
+        }
         // a receipt changed after the ask: read again, refused by its field
         let mut v = fx()["receipt"].clone();
         v["checks"]["isolated"] = json!(false);
