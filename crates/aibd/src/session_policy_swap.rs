@@ -110,18 +110,25 @@ pub fn version_printed(real: &Path) -> String {
         std::process::id(),
         PROBE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
-    let mut made = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        made.mode(0o700);
-    }
-    if made.create(&home).is_err() {
+    if private_dir(&home).is_err() {
         return String::new();
     }
     let printed = version_printed_in(real, &home);
     let _ = std::fs::remove_dir_all(&home);
     printed
+}
+
+/// A new folder only this user may enter (0700).
+#[cfg(unix)]
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o700).create(dir)
+}
+
+/// A new folder; on Windows it takes the temporary folder's own access rules (the user's).
+#[cfg(not(unix))]
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir(dir)
 }
 
 fn version_printed_in(real: &Path, home: &Path) -> String {
