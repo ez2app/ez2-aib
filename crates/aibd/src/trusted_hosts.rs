@@ -43,7 +43,7 @@ struct List {
     hosts: Vec<TrustedHost>,
 }
 
-fn name_ok(s: &str) -> bool {
+pub(crate) fn name_ok(s: &str) -> bool {
     (1..=32).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -68,7 +68,7 @@ pub(crate) fn user_ok(s: &str) -> bool {
 }
 
 /// `ssh-ed25519 <base64>` with nothing after it (a comment is dropped by the list's writer).
-fn hostkey_ok(s: &str) -> bool {
+pub(crate) fn hostkey_ok(s: &str) -> bool {
     let mut p = s.split(' ');
     match (p.next(), p.next(), p.next()) {
         (Some("ssh-ed25519"), Some(k), None) => {

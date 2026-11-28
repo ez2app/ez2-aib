@@ -300,6 +300,10 @@ fn now_unix() -> i64 {
 
 /// `managed_host_add`, for the built-in page `by`.
 pub async fn add(st: AppState, body: Value, by: String) -> Response {
+    // a managed server by hand (6770f, ebab8 11-28 21:56): registered only, kind server
+    if crate::managed_server::is_manual(&body) {
+        return crate::managed_server::add(st, body, by).await;
+    }
     let Some(req) = serde_json::from_value::<AddRaw>(body)
         .ok()
         .filter(|r| r.from == "trusted" && (1..=64).contains(&r.name.len()))

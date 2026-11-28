@@ -266,7 +266,12 @@ pub fn pinned(data: &Path) -> Option<bool> {
 }
 
 /// Everything the GET answers from; reads only.
-pub fn gather(data: &Path, store: &aib_store::Store, programs: &[String]) -> Facts {
+pub fn gather(
+    data: &Path,
+    store: &aib_store::Store,
+    messages: &aib_store::MessageDb,
+    programs: &[String],
+) -> Facts {
     use crate::session_policy_setup as sp;
     // the session policy's own look (with L2 + C, placed copy checked at its measured size);
     // a signature not known yet is checked off this request, once at a time, and is
@@ -285,14 +290,16 @@ pub fn gather(data: &Path, store: &aib_store::Store, programs: &[String]) -> Fac
         claude_word(k, || crate::workspace::login_now("claude"))
     });
     noticed("claude", claude);
+    let servers = crate::host_reach::servers_in(messages);
     Facts {
         claude,
         allow: allow_word(programs),
         first: spoken(store),
         open: store.a_seat_is_open().unwrap_or(false),
         record: read_record(data),
-        hosts: pinned(data),
-        reach: crate::host_reach::guide_facts(data),
+        // a receipt test machine or a managed server added by hand (EU02, 6770f 11-28)
+        hosts: pinned(data).map(|t| t || servers.as_ref().is_ok_and(|s| !s.is_empty())),
+        reach: crate::host_reach::guide_facts(data, servers),
         hidden: read_hide(data),
         alerts: alerts_of(kind),
     }
@@ -659,13 +666,14 @@ pub async fn get(State(st): State<AppState>, Extension(c): Extension<Caller>) ->
     }
     let data = crate::registry::data_of(&st);
     let store = st.store.clone();
+    let messages = st.messages.clone();
     let programs: Vec<String> = st
         .policy()
         .programs
         .iter()
         .map(|p| p.name.clone())
         .collect();
-    match tokio::task::spawn_blocking(move || gather(&data, &store, &programs)).await {
+    match tokio::task::spawn_blocking(move || gather(&data, &store, &messages, &programs)).await {
         Ok(f) => Json(body(&f)).into_response(),
         Err(_) => refuse(
             StatusCode::INTERNAL_SERVER_ERROR,

@@ -53,7 +53,7 @@ hr '    let head = &out[..out.len().min(HASHED)];' '    let head = &out[..out.le
 # RH12 a missing ssh is said as a missing key (3e53b N1)
 hr '        (false, false) => Some("ssh"),' '        (false, false) => Some("key"), // knife' each_machine_is_asked_the_fixed_line_only
 # RH13 a server's line keeps a shell, forwarding or a terminal (no restrict)
-hr '        "restrict,command=\"{REACH_COMMAND}\",from=\"{from_ip}\" {}",' '        "command=\"{REACH_COMMAND}\",from=\"{from_ip}\" {}", // knife' the_reach_line_only_prints_ok_from_here
+hr '        "restrict,command=\"{REACH_COMMAND}\"{from} {}",' '        "command=\"{REACH_COMMAND}\"{from} {}", // knife' the_reach_line_only_prints_ok_from_here
 # RH14 a receipt gate's answer counts as a server reached (the kinds cross)
 hr '    expect: REACH_EXPECT,' '    expect: EXPECT, // knife' a_server_is_reached_by_its_own_fixed_answer_only
 # RH15 a server is pinned as a test machine

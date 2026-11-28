@@ -115,7 +115,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 44] = [
+pub const ACTIONS: [(&str, &str); 45] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -131,6 +131,7 @@ pub const ACTIONS: [(&str, &str); 44] = [
     (crate::test_host_add::OP_REMOVE, "收回一台測試機"),
     (crate::managed_host_web::OP_ADD, "把測試容器交給 AI 夥伴管"),
     (crate::managed_host_web::OP_REMOVE, "從 AI 夥伴收回測試容器"),
+    (crate::managed_server::OP_ADD, "登記一台主機只給檢查連線用"),
     (
         crate::managed_host_web::OP_OPEN_HOST,
         "開一席管理測試容器的 AI 夥伴",
@@ -458,6 +459,36 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 each.join("、")
             )
         }
+        // a managed server by hand (6770f 11-28; 3e53b 22:00 conditions 1 and 5): what is done
+        // first, then where and the whole fingerprint, then what the key's source is worth
+        crate::managed_server::OP_ADD => {
+            let fp = v["fingerprint"].as_str().filter(|fp| {
+                fp.len() <= 60
+                    && fp.strip_prefix("SHA256:").is_some_and(|b| {
+                        !b.is_empty()
+                            && b.bytes()
+                                .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+                    })
+            })?;
+            let note = if v["key_known"].as_bool()? {
+                crate::managed_server::KNOWN_NOTE
+            } else {
+                crate::managed_server::UNKNOWN_NOTE
+            };
+            let from = if v["from_locked"] == false {
+                format!("。{}", crate::managed_server::FROM_NOTE)
+            } else {
+                String::new()
+            };
+            format!(
+                "{}:主機 {}({}@{} 埠 {},主機鑰匙 {fp})。{note}{from}",
+                crate::managed_server::DOES,
+                piece(&v, "name")?,
+                piece(&v, "user")?,
+                piece(&v, "hostname")?,
+                n("port")?,
+            )
+        }
         crate::seat_trust::OP => {
             format!("讓席 {} 受信任 {} 小時", seat_code(&v)?, n("hours")?)
         }
@@ -717,6 +748,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::managed_host_web::OP_ADD, Idle::Checked),
     // a row not there is host_unknown before the ask; each press takes the line away
     (crate::managed_host_web::OP_REMOVE, Idle::Changes),
+    // a name already listed is host_name_taken before the ask
+    (crate::managed_server::OP_ADD, Idle::Checked),
     // every press opens a seat
     (crate::managed_host_web::OP_OPEN_HOST, Idle::Changes),
     (crate::net_card::OP_PRIVATE, Idle::Unaudited),
@@ -781,6 +814,8 @@ pub const WIRED: &[&str] = &[
     // window showing the real address, both fingerprints and the line (B3 slice 2, 13.8 L5 L6)
     crate::managed_host_web::OP_ADD,
     crate::managed_host_web::OP_REMOVE,
+    // a managed server registered by hand for the reach check only (6770f 11-28, ebab8 21:56)
+    crate::managed_server::OP_ADD,
     // a host seat opened with its test containers, every one in the window (B3 slice 3)
     crate::managed_host_web::OP_OPEN_HOST,
     // a seat's held connection, answered on the network card (IFACE-netcard r1, 3e53b)
@@ -2143,6 +2178,21 @@ mod tests {
                 crate::managed_host_web::OP_REMOVE,
                 r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab"}"#,
                 "從測試容器 box-1(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab)收回 AI 夥伴的鑰匙",
+            ),
+            (
+                crate::managed_server::OP_ADD,
+                r#"{"name":"srv-a","hostname":"192.0.2.20","port":22,"user":"aibreach","fingerprint":"SHA256:ab+/Cd","key_known":false}"#,
+                "只登記給檢查連線用;AI 不能跑指令、不能交給夥伴:主機 srv-a(aibreach@192.0.2.20 埠 22,主機鑰匙 SHA256:ab+/Cd)。你這台電腦沒認過這台主機,請自己把完整 SHA256 指紋跟主機商後台 / 簽核單收據對一次",
+            ),
+            (
+                crate::managed_server::OP_ADD,
+                r#"{"name":"srv-a","hostname":"192.0.2.20","port":22,"user":"aibreach","fingerprint":"SHA256:ab+/Cd","key_known":true}"#,
+                "只登記給檢查連線用;AI 不能跑指令、不能交給夥伴:主機 srv-a(aibreach@192.0.2.20 埠 22,主機鑰匙 SHA256:ab+/Cd)。這是你電腦裡的紀錄,AI 也改得到,請跟主機商後台 / 簽核單收據對一次",
+            ),
+            (
+                crate::managed_server::OP_ADD,
+                r#"{"name":"srv-a","hostname":"192.0.2.20","port":22,"user":"aibreach","fingerprint":"SHA256:ab+/Cd","key_known":true,"from_locked":false}"#,
+                "只登記給檢查連線用;AI 不能跑指令、不能交給夥伴:主機 srv-a(aibreach@192.0.2.20 埠 22,主機鑰匙 SHA256:ab+/Cd)。這是你電腦裡的紀錄,AI 也改得到,請跟主機商後台 / 簽核單收據對一次。這把鑰匙沒鎖來源位址,因為這台的對外位址會變;它只能印一行 OK",
             ),
             (
                 crate::seat_rank::OP,

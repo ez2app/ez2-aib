@@ -280,16 +280,20 @@ pub fn reach_key(data: &Path, keygen: &Path) -> Result<String, &'static str> {
 
 /// The line the owner's signed sheet puts in a server's `authorized_keys` (for a user without
 /// sudo, 3e53b PRE-READ r1 L1): the reach key may only print [`REACH_EXPECT`] (`restrict` also
-/// takes forwarding, a terminal and `~/.ssh/rc` away), and only from this machine's address.
-pub fn reach_line(public_line: &str, from_ip: &str) -> Result<String, &'static str> {
+/// takes forwarding, a terminal and `~/.ssh/rc` away); from this machine's one address when it
+/// has a fixed one (its tailnet address), none when it has not (ebab8 / 3e53b 22:05: an exit
+/// address that changes is never pinned, and no wide range is written to have a `from=`).
+pub fn reach_line(public_line: &str, from_ip: Option<&str>) -> Result<String, &'static str> {
     if !crate::receipt_link::public_ok_as(public_line, REACH_COMMENT) {
         return Err("bad_public_key");
     }
-    if !crate::receipt_link::from_ok(from_ip) {
-        return Err("bad_from_address");
-    }
+    let from = match from_ip {
+        Some(ip) if crate::receipt_link::from_ok(ip) => format!(",from=\"{ip}\""),
+        Some(_) => return Err("bad_from_address"),
+        None => String::new(),
+    };
     Ok(format!(
-        "restrict,command=\"{REACH_COMMAND}\",from=\"{from_ip}\" {}",
+        "restrict,command=\"{REACH_COMMAND}\"{from} {}",
         public_line.trim_end()
     ))
 }
@@ -411,14 +415,32 @@ fn load_list(data: &Path) -> Result<Vec<TrustedHost>, ()> {
     }
 }
 
-/// [`guide_word`] from `<data>`: the pinned list and the kept answers (a list or a file there but
-/// unreadable: `source_error`).
-pub fn guide_facts(data: &Path) -> Word {
-    let Ok(hosts) = load_list(data) else {
+/// The receipt test machines and the managed servers, each named with its kind's [`pin`].
+pub fn listed_all(tests: &[TrustedHost], servers: &[TrustedHost]) -> Vec<(String, String)> {
+    let mut l = listed(tests);
+    l.extend(
+        servers
+            .iter()
+            .map(|h| (h.name.clone(), pin_as(KIND_SERVER, h))),
+    );
+    l
+}
+
+/// The managed servers (`managed_hosts` rows of kind `server`, [`crate::managed_server::servers`]).
+pub(crate) fn servers_in(db: &aib_store::MessageDb) -> Result<Vec<TrustedHost>, ()> {
+    db.managed_host_list()
+        .map(|rows| crate::managed_server::servers(&rows))
+        .map_err(|_| ())
+}
+
+/// [`guide_word`] from `<data>` and the managed servers: the pinned list, the servers and the
+/// kept answers (any of them there but unreadable: `source_error`).
+pub fn guide_facts(data: &Path, servers: Result<Vec<TrustedHost>, ()>) -> Word {
+    let (Ok(hosts), Ok(servers)) = (load_list(data), servers) else {
         return (None, "source_error", None, None);
     };
     let seen = read(&file(data)).ok();
-    guide_word(&listed(&hosts), seen.as_ref())
+    guide_word(&listed_all(&hosts, &servers), seen.as_ref())
 }
 
 /// The act's answer for the machines checked (never `sha` or `pin`: those stay in the file).
@@ -471,28 +493,43 @@ pub async fn act(st: &crate::api::AppState, body: &Value) -> axum::response::Res
         return refuse(StatusCode::BAD_REQUEST, "bad_host_reach");
     };
     let data = crate::registry::data_of(st);
+    let db = st.messages.clone();
     let _round = ROUND.lock().await;
     let got = tokio::task::spawn_blocking(move || {
         let hosts = load_list(&data).map_err(|()| "list_error")?;
-        if hosts.is_empty() {
+        let servers = servers_in(&db).map_err(|()| "list_error")?;
+        if hosts.is_empty() && servers.is_empty() {
             return Ok(json!({"state": "no_hosts", "hosts": []}));
         }
         if let Some(n) = &name {
-            if !hosts.iter().any(|h| &h.name == n) {
+            if !hosts.iter().chain(&servers).any(|h| &h.name == n) {
                 return Err("host_not_in_list");
             }
         }
         let ssh = crate::host_ssh::system_ssh().unwrap_or_default();
         let ssh_there = ssh.is_file();
-        let link = crate::receipt_link::SshLink::new(data.clone(), ssh);
+        let link = crate::receipt_link::SshLink::new(data.clone(), ssh.clone());
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let rows = check(&link, &hosts, name.as_deref(), now, ssh_there);
+        let mut rows = check(&link, &hosts, name.as_deref(), now, ssh_there);
+        // a server through the reach key, its own host keys only (never the delegate key)
+        let reach = server_link(data.clone(), ssh, servers.clone());
+        rows.extend(check_as(
+            &SERVER,
+            &reach,
+            &servers,
+            name.as_deref(),
+            now,
+            ssh_there,
+        ));
         let p = file(&data);
         let old = read(&p).unwrap_or_default();
         // a file that cannot be written loses this round's record only; the answer still goes
-        let _ = write(&p, &merged(old, rows.clone(), &listed(&hosts)));
+        let _ = write(
+            &p,
+            &merged(old, rows.clone(), &listed_all(&hosts, &servers)),
+        );
         Ok(answer(&rows))
     })
     .await;
@@ -817,33 +854,71 @@ mod tests {
     fn the_reach_line_only_prints_ok_from_here() {
         const PUB: &str =
             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl aibd-reach";
-        let line = reach_line(PUB, "192.0.2.7").unwrap();
+        let line = reach_line(PUB, Some("192.0.2.7")).unwrap();
         assert_eq!(
             line,
             format!("restrict,command=\"echo OK reach\",from=\"192.0.2.7\" {PUB}")
+        );
+        // no fixed address: no from=, still restrict and the one command
+        assert_eq!(
+            reach_line(PUB, None).unwrap(),
+            format!("restrict,command=\"echo OK reach\" {PUB}"),
+            "reason: no_from_line"
         );
         assert!(
             line.starts_with("restrict,"),
             "reason: shell_or_forwarding_left"
         );
         for bad in ["*", "192.0.2.*", "host.example", "", "192.0.2.7,*"] {
-            assert_eq!(reach_line(PUB, bad), Err("bad_from_address"), "{bad:?}");
+            assert_eq!(
+                reach_line(PUB, Some(bad)),
+                Err("bad_from_address"),
+                "{bad:?}"
+            );
         }
         // the delegate key, or any other line, is not the reach key
         let delegate = PUB.replace("aibd-reach", "aibd-delegate");
         assert_eq!(
-            reach_line(&delegate, "192.0.2.7"),
+            reach_line(&delegate, Some("192.0.2.7")),
             Err("bad_public_key"),
             "reason: delegate_key_on_server"
         );
         assert_eq!(
-            reach_line(&format!("command=\"sh\" {PUB}"), "192.0.2.7"),
+            reach_line(&format!("command=\"sh\" {PUB}"), None),
             Err("bad_public_key")
         );
         assert_eq!(
             REACH_EXPECT,
             format!("{}\n", REACH_COMMAND.trim_start_matches("echo ")).as_bytes()
         );
+    }
+
+    /// ebab8 21:56 condition 5: a server added by hand is on the guide's list as a server: its
+    /// kept `ok` (pinned as a server) is the step done; the same name pinned as a test machine
+    /// is not; managed_hosts unreadable is a source error.
+    #[test]
+    fn a_managed_server_is_on_the_guide_s_list() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join(crate::trusted_hosts::DIR)).unwrap();
+        let srv = host("srv-a");
+        assert_eq!(
+            guide_facts(d.path(), Ok(vec![srv.clone()])),
+            (Some(false), "not_yet", Some("check_reach"), None)
+        );
+        let kept = |p: String| BTreeMap::from([("srv-a".to_owned(), seen("ok", 9, &p))]);
+        write(&file(d.path()), &kept(pin(&srv))).unwrap();
+        assert_eq!(
+            guide_facts(d.path(), Ok(vec![srv.clone()])).1,
+            "not_yet",
+            "reason: server_pinned_as_test_taken"
+        );
+        write(&file(d.path()), &kept(pin_as(KIND_SERVER, &srv))).unwrap();
+        assert_eq!(
+            guide_facts(d.path(), Ok(vec![srv])),
+            (Some(true), "ok", None, Some(9)),
+            "reason: server_not_listed"
+        );
+        assert_eq!(guide_facts(d.path(), Err(())).1, "source_error");
     }
 
     /// The body is the type and maybe one name; anything else is refused.
