@@ -128,6 +128,8 @@ pub fn translate_line(raw: &str, conv: &mut Option<String>) -> Vec<String> {
             });
             if is_err {
                 res["error_kind"] = json!(error_kind(error));
+                // account-relay: the account is at its limit until agy says it resets
+                out.extend(quota_line(error, now_secs()));
             }
             if let Some(id) = conv.as_deref() {
                 res["session_id"] = json!(id);
@@ -149,20 +151,68 @@ pub fn turn_args(base: &[String], conv: Option<&str>) -> Vec<String> {
     out
 }
 
-/// agy's own folder for a seat's environment: `GEMINI_CLI_HOME` when set, else `.gemini` in
-/// `HOME` (`USERPROFILE` on Windows). `None` when neither is known.
+/// agy's own folder for a seat's environment: `.gemini` in `HOME` (`USERPROFILE` on
+/// Windows, where agy's Go runtime reads the home from it). `GEMINI_CLI_HOME` is not read by
+/// agy 1.5.19 (08de5 11-28: with it set, agy still made `$HOME/.gemini/config`), so it is not
+/// read here either. `None` when the home is not known.
 pub fn agy_root(env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Option<std::path::PathBuf> {
-    let var = |k: &str| {
-        env.iter()
-            .find(|(n, _)| n == k)
-            .map(|(_, v)| std::path::PathBuf::from(v))
-            .filter(|p| !p.as_os_str().is_empty())
-    };
-    var("GEMINI_CLI_HOME").or_else(|| {
-        var("HOME")
-            .or_else(|| var("USERPROFILE"))
-            .map(|h| h.join(".gemini"))
-    })
+    let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    env.iter()
+        .find(|(n, _)| n == home_var)
+        .map(|(_, v)| std::path::PathBuf::from(v))
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|h| h.join(".gemini"))
+}
+
+/// The seconds in agy's "Resets in 118h1m6s" (measured 1.5.19): `d` / `h` / `m` / `s` parts
+/// after the words, at most 31 days. `None` when the message does not say.
+pub fn resets_in(msg: &str) -> Option<u64> {
+    let at = msg.find("Resets in ")? + "Resets in ".len();
+    let mut total: u64 = 0;
+    let mut n: Option<u64> = None;
+    let mut any = false;
+    for c in msg[at..].chars() {
+        if let Some(d) = c.to_digit(10) {
+            n = Some(n.unwrap_or(0).checked_mul(10)?.checked_add(u64::from(d))?);
+            continue;
+        }
+        let unit = match c {
+            'd' => 86_400,
+            'h' => 3_600,
+            'm' => 60,
+            's' => 1,
+            _ => break,
+        };
+        total = total.checked_add(n.take()?.checked_mul(unit)?)?;
+        any = true;
+    }
+    (any && n.is_none() && total <= 31 * 86_400).then_some(total)
+}
+
+/// The limit line an agy quota error becomes, in the shape [`crate::usage::quota_of`] reads
+/// (`rate_limit_event`, `provider` `agy`): at its limit, until `now` + [`resets_in`] (unsaid:
+/// no reset time, account-relay takes an hour). `None` when the error is not the quota.
+pub fn quota_line(error: &str, now: u64) -> Option<String> {
+    if error_kind(error) != "quota" {
+        return None;
+    }
+    let mut info = json!({
+        "status": "rejected",
+        "rateLimitType": "individual",
+        "utilization": 1.0,
+    });
+    if let Some(s) = resets_in(error) {
+        info["resetsAt"] = json!(now.saturating_add(s));
+    }
+    Some(
+        json!({"type": "rate_limit_event", "provider": "agy", "rate_limit_info": info}).to_string(),
+    )
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// Where agy runs a user's hooks from (docs/hooks.md in agy 1.5.19): `hooks.json` in the
@@ -307,10 +357,45 @@ mod tests {
         let r = format!(
             r#"{{"event":"result","result":{{"conversation_id":"{ID}","status":"ERROR","response":"","error":"Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 118h1m6s.","usage":{{}},"finished_reason":"error"}}}}"#
         );
-        let res: Value = serde_json::from_str(&translate_line(&r, &mut c)[0]).unwrap();
+        let out = translate_line(&r, &mut c);
+        assert_eq!(
+            out.len(),
+            2,
+            "the limit line, then the result that ends the turn"
+        );
+        let res: Value = serde_json::from_str(&out[1]).unwrap();
+        assert_eq!(res["type"], "result");
         assert_eq!(res["error_kind"], "quota");
+        let lim: Value = serde_json::from_str(&out[0]).unwrap();
+        assert_eq!(lim["type"], "rate_limit_event");
+        assert_eq!(lim["provider"], "agy");
+        assert_eq!(lim["rate_limit_info"]["status"], "rejected");
+        assert!(lim["rate_limit_info"]["resetsAt"].as_u64().unwrap() > 1_795_000_000);
         assert_eq!(error_kind("RESOURCE_EXHAUSTED (code 429): x"), "quota");
         assert_eq!(error_kind("something else"), "other");
+    }
+
+    #[test]
+    fn a_quota_error_says_when_the_account_frees() {
+        // measured 1.5.19 (08de5 11-28, first account)
+        let m = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 118h1m6s.";
+        assert_eq!(resets_in(m), Some(118 * 3600 + 60 + 6));
+        assert_eq!(resets_in("Resets in 2d3h."), Some(2 * 86_400 + 3 * 3600));
+        assert_eq!(resets_in("Resets in 45s"), Some(45));
+        assert_eq!(resets_in("quota reached"), None, "unsaid");
+        assert_eq!(resets_in("Resets in 12"), None, "a number with no unit");
+        assert_eq!(resets_in("Resets in 40d"), None, "past 31 days");
+        assert_eq!(resets_in("Resets in 99999999999999999999h"), None);
+        let l: Value = serde_json::from_str(&quota_line(m, 1_800_000_000).unwrap()).unwrap();
+        assert_eq!(
+            l["rate_limit_info"]["resetsAt"],
+            1_800_000_000 + 118 * 3600 + 66
+        );
+        let l: Value =
+            serde_json::from_str(&quota_line("RESOURCE_EXHAUSTED (code 429)", 1).unwrap()).unwrap();
+        assert!(l["rate_limit_info"].get("resetsAt").is_none());
+        assert_eq!(quota_line("authentication failed or timed out", 1), None);
+        assert_eq!(quota_line("something else", 1), None);
     }
 
     #[test]
@@ -376,12 +461,24 @@ mod tests {
         std::fs::create_dir_all(&work).unwrap();
         std::fs::create_dir_all(home.join(".gemini").join("config")).unwrap();
         let env = |k: &str, v: &Path| vec![(std::ffi::OsString::from(k), v.as_os_str().to_owned())];
-        assert_eq!(agy_root(&env("HOME", &home)), Some(home.join(".gemini")));
+        let (mine, other) = if cfg!(windows) {
+            ("USERPROFILE", "HOME")
+        } else {
+            ("HOME", "USERPROFILE")
+        };
+        assert_eq!(agy_root(&env(mine, &home)), Some(home.join(".gemini")));
         assert_eq!(
-            agy_root(&env("USERPROFILE", &home)),
-            Some(home.join(".gemini"))
+            agy_root(&env(other, &home)),
+            None,
+            "{other} is not agy's home here"
         );
-        assert_eq!(agy_root(&env("GEMINI_CLI_HOME", &work)), Some(work.clone()));
+        let mut both = env(mine, &home);
+        both.extend(env("GEMINI_CLI_HOME", &work));
+        assert_eq!(
+            agy_root(&both),
+            Some(home.join(".gemini")),
+            "agy does not read GEMINI_CLI_HOME"
+        );
         assert_eq!(agy_root(&[]), None);
         let root = home.join(".gemini");
         assert!(no_hooks(&root, &work).is_ok());

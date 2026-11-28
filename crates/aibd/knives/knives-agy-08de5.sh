@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# AG1–AG12 (BUG-addai-picker B4, DESIGN-agy-wire-08de5-1128; agy 1.5.19 measured 08de5 11-28): an agy
+# AG1–AG12, AQ1–AQ4 (BUG-addai-picker B4, DESIGN-agy-wire-08de5-1128; agy 1.5.19 measured 08de5 11-28): an agy
 # safe seat starts only on the measured version, with the prompt on stdin (never argv), nothing that
 # gives tools back or runs them without asking, none of the user's own hooks / MCP servers / plugins,
 # and only a uuid agy named goes back into the next turn's words. Each, broken, turns its own test red.
@@ -11,6 +11,8 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 sp() { python3 -I scripts/knife.py crates/aib-seatopen/src/pipe.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-seatopen --locked --lib "$3"; }
 aw() { python3 -I scripts/knife.py crates/aibd/src/agy_wire.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "$3"; }
+us() { python3 -I scripts/knife.py crates/aibd/src/usage.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "$3"; }
 # AG1 nothing is forbidden: --dangerously-skip-permissions / --mode / --add-dir … start a safe seat
 sp 'pub const AGY_SAFE_FORBIDDEN: &[&str] = &[' \
@@ -60,3 +62,19 @@ sp '"deny":["read_file(*)","write_file(*)",' \
 sp '    ("--disable-slash-commands", None),' \
    '    // knife: no --disable-slash-commands' \
    agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back
+# AQ1 agy's quota error says nothing to account-relay (the account is never marked full)
+aw '                out.extend(quota_line(error, now_secs()));' \
+   '                let _ = quota_line(error, now_secs());' \
+   agy_wire::tests::measured_errors_say_logged_out_and_quota
+# AQ2 agy's limit line is taken as claude's
+us '        let (brand, source) = if v["provider"] == "agy" {' \
+   '        let (brand, source) = if v["provider"] == "agy-knife" {' \
+   usage::tests::agys_quota_line_is_agys_and_at_its_limit
+# AQ3 "Resets in 118h" read as minutes
+aw "            'h' => 3_600," \
+   "            'h' => 60," \
+   agy_wire::tests::a_quota_error_says_when_the_account_frees
+# AQ4 the other system's home variable is read as agy's home
+aw '        .find(|(n, _)| n == home_var)' \
+   '        .find(|(n, _)| n == home_var || n == "HOME" || n == "USERPROFILE")' \
+   agy_wire::tests::hooks_mcp_and_plugins_of_the_user_refuse

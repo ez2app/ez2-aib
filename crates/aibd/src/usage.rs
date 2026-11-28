@@ -215,11 +215,17 @@ pub fn quota_of(v: &Value) -> Option<(&'static str, Value)> {
         if wins.is_empty() {
             return None;
         }
-        let mut q = json!({"windows": wins, "source": "claude_stream"});
+        // agy_wire writes its quota error as this line with `provider` `agy` (B4)
+        let (brand, source) = if v["provider"] == "agy" {
+            ("agy", "agy_stream")
+        } else {
+            ("claude", "claude_stream")
+        };
+        let mut q = json!({"windows": wins, "source": source});
         if let Some(s) = word(&i["status"]) {
             q["status"] = json!(s);
         }
-        return Some(("claude", q));
+        return Some((brand, q));
     }
     let r = v
         .get("result")
@@ -781,6 +787,21 @@ mod tests {
     }
 
     /// A15-2: codex's answer gives its windows and plan, never the balance.
+    #[test]
+    fn agys_quota_line_is_agys_and_at_its_limit() {
+        // B4: the line agy_wire writes for agy's quota error is agy's, not claude's
+        let agy =
+            crate::agy_wire::quota_line("Individual quota reached. Resets in 1h.", 1_800_000_000)
+                .unwrap();
+        let (b, q) = quota_of(&serde_json::from_str(&agy).unwrap()).unwrap();
+        assert_eq!(b, "agy");
+        assert_eq!(q["source"], "agy_stream");
+        assert_eq!(q["status"], "rejected");
+        assert_eq!(q["windows"][0]["used_pct"], 100.0);
+        assert_eq!(q["windows"][0]["resets_at"], 1_800_003_600);
+        assert!(crate::account_relay::limit_of(&q, 1_800_000_000).is_some());
+    }
+
     #[test]
     fn codex_says_its_limits_and_never_its_balance() {
         let (b, q) = quota_of(&serde_json::from_str(CODEX_LIMIT).unwrap()).unwrap();
