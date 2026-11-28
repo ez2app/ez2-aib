@@ -1768,7 +1768,7 @@ const fpcChecks = (async () => {
   ok(r2 && r2.ok && calls.length === 2 && calls[1][1].ticket === 'ot_1' && ctx.FPC.cur.st === 'ok', 'reason: fpc_approved_path');
   // 舊的單行倒數全換成「看那張卡」
   ok(!/還有 ' \+ sec|還有 \$\{[\w.]+\.left \| 0\} 秒/.test(ws) && (ws.match(/FP_SEE/g) || []).length >= 14, 'reason: fpc_old_countdown_left');
-  ok(/\.fpcbox\{position:fixed;bottom:14px;left:50%;transform:translateX\(-50%\);width:min\(460px,calc\(100vw - 28px\)\)/.test(read('apps/web/dist/ws.css')) && !/\.fpcbox\{position:fixed;top:14px;right:14px/.test(read('apps/web/dist/ws.css')) && ws.includes('以系統框為準') && ws.includes('wEl.textContent ='), 'reason: fpcard_bottom_center_missing');
+  ok(/\.fpcbox\{position:fixed;bottom:14px;left:50%;transform:translateX\(-50%\);width:min\(460px,calc\(100vw - 28px\)\)/.test(read('apps/web/dist/ws.css')) && !/\.fpcbox\{position:fixed;top:14px;right:14px/.test(read('apps/web/dist/ws.css')) && ws.includes('以系統視窗為準') && ws.includes('wEl.textContent ='), 'reason: fpcard_bottom_center_missing');
   ok(/\.fpcbox\{position:fixed/.test(read('apps/web/dist/ws.css')) && /prefers-reduced-motion:reduce\)\{\.fpc,\.fpc \.fpi\{animation:none\}/.test(read('apps/web/dist/ws.css')), 'reason: fpc_css');
 })();
 
