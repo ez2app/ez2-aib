@@ -1263,6 +1263,7 @@ mod tests {
         }
         let v = crate::disk_clean::scan_now(&home, &[build_rule()], &roots(&home), Some(&[]));
         assert_eq!(v["rows"][0]["if_deleted"], "next_build_slower", "{v}");
+        assert_eq!(v["rows"][0]["level"], 2, "reason: row_level {v}");
         assert!(!v.to_string().contains("安全"));
     }
 

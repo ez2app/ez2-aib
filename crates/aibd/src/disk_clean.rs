@@ -1685,7 +1685,9 @@ pub fn scan_now(home: &Path, rules: &[Rule], roots: &Roots, procs: Option<&[Proc
         .iter()
         .map(|(id, c)| {
             json!({"id": id, "rule": c.rule, "why": c.why, "path": c.path, "bytes": c.bytes,
-            "if_deleted": crate::disk_clean_dev::if_deleted(c.why)})
+            "if_deleted": crate::disk_clean_dev::if_deleted(c.why),
+            // the clean log's table by `why` (never the page's word): the page's four bands
+            "level": aib_cleanlog::level_of(c.why)})
         })
         .collect();
     let places = if cfg!(windows) {
