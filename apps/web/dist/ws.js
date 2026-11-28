@@ -8105,7 +8105,8 @@
     return Object.keys(G).map((t) => `<div class="apn anext" role="status">${esc(G[t].join('、'))}:這台沒設定 · ${esc(t)}</div>`).join('');
   }
   function spAddHtml() {
-    const SP = S.sp, d = SP && SP.d; if (!d) return '';
+    const SP = S.sp, d = SP && SP.d;
+    if (!d) return SP && SP.busy ? '<div class="apn" role="status">正在看這台裝了哪些 AI 程式(要幾秒)…</div>' : SP && SP.err ? `<div class="aerr" role="alert">讀不到這台的開席設定:${esc(SP.err)} <button type="button" class="k" data-spre="1">重新讀</button></div>` : '';
     const msg = SP.amsg ? `<div class="${SP.amsg.bad ? 'aerr' : 'aok'}" role="${SP.amsg.bad ? 'alert' : 'status'}">${esc(SP.amsg.text)}</div>` : '';
     const W = spWould(d);
     if (!(d.policy === 'loaded' && d.can_add === true && W.length && hasAct(SP_ADD) === true)) return msg;
@@ -8168,8 +8169,9 @@
   async function spLoad() {
     const SP = S.sp = S.sp || {};
     ocLoad();
-    SP.busy = true; render();
-    const r = await soft(get('/api/v1/session-policy')).catch(() => null);
+    SP.busy = true; SP.err = ''; render();
+    // 08de5 20:07:這支當場跑三家 codesign,要幾秒;讀不到(不是舊 aibd 的 404)要說原因,不是整塊不見(Andy n=56 看不到補登鈕)
+    const r = await get('/api/v1/session-policy').catch((e) => { SP.err = e && e.status === 404 ? '' : errText(e); return null; });
     SP.busy = false; SP.d = r && typeof r === 'object' && !Array.isArray(r) ? r : null; render();
   }
   // unsigned 那列的「重新安裝」:同 rfFix,只送 provider;完後重讀 lifecycle 與開席設定

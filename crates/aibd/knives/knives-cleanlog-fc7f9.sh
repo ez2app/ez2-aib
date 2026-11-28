@@ -265,6 +265,12 @@ k '${O.prog.dirs.left > 0 ? `,最多再' '${true ? `,最多再'
 k "if (rc === 'registry_built_in_page_only') return" "if (false) return"
 # A403b 配對沒確認完的 403 又只寫通用錯
 k "if (rc === 'act_needs_a_paired_page') return" "if (false) return"
+# SPL1 讀開席設定時補登框位置又什麼都不寫
+k 'if (!d) return SP && SP.busy ?' 'if (!d) return false ?'
+# SPL2 讀不到又整塊不見、不說原因
+k 'SP.err = e && e.status === 404 ? '\'''\'' : errText(e); return null;' 'return null;'
+# SPL3 舊 aibd 404 也寫讀不到
+k 'SP.err = e && e.status === 404 ? '\'''\'' : errText(e);' 'SP.err = errText(e);'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
