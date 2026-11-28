@@ -241,8 +241,8 @@ k 'if (!p || p.state !== '\''scanning'\'') return true;' 'if (!p) return true;'
 k 'seen: Math.min(n(p.build_dirs), n(p.build_dirs_max))' 'seen: n(p.build_dirs)'
 # CSK19 別頁的掃描也畫成這次的
 k 'if (typeof n0 === '\''number'\'' && Number(p.scan_no) !== n0 + 1) return null;' 'if (false) return null;'
-# CSK21 紅級又寫其他
-k '(k === '\''red'\'' ? '\''個人資料'\'' : CLEAN_WHY[k] || '\''其他'\'')' '(CLEAN_WHY[k] || '\''其他'\'')'
+# CSK21 紅級段又寫成個人資料(6770f 19:56)
+k '(k === '\''red'\'' ? '\''標出要確認的大項目'\'' : CLEAN_WHY[k] || '\''其他'\'')' '(k === '\''red'\'' ? '\''個人資料'\'' : CLEAN_WHY[k] || '\''其他'\'')'
 # CSK22 送掃描前沒讀編號
 k '{ O.n0 = await clN0(); clProg(O); }' '{ clProg(O); }'
 # CSK23 等完另一份沒重讀編號
@@ -253,6 +253,8 @@ k '${O.prog.total ? `<progress max=' '${true ? `<progress max='
 k 'CLEAN_WHY[k] || '\''其他'\''); // now_kind' 'CLEAN_WHY[k] || k); // now_kind'
 # CSK26 準備中又寫成正在掃
 k ': esc(O.prog.now || '\''掃描中'\'')}</div>' ': '\''正在掃:'\'' + esc(O.prog.now)}</div>'
+# CSK27 紅級段 stage 字又寫個人資料
+k "red: '標出要確認的大項目', done: '完成' };" "red: '找個人資料', done: '完成' };"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

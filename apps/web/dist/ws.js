@@ -2350,8 +2350,8 @@
   // ebab8 19:38 Andy:掃描太久沒回饋 ⇒ 掃描中每 500 ms 讀唯讀 act clean_scan_progress(6770f IFACE-diskclean-progress r1,aibd dc0a8b8328);
   // IFACE r2 定案(6770f 86bc812ca9,夾具 crates/aibd/src/disk_clean_progress.fixtures.json):回應是平的 {state idle|scanning|done, scan_no, stage, steps_done, steps_total, now, now_kind, build_dirs, build_dirs_max, deadline_s, stage_ms}
   // 這版沒有這個 act ⇒ 不問、照舊只寫「掃描中」;只畫「這次」(送 clean_scan 前讀到 scan_no = n0 ⇒ 只認 n0 + 1);start 段 steps_total 還是 0 ⇒ 只寫準備中、不畫條
-  const CL_STAGE = { start: '準備中', purge: '清舊垃圾桶', rules: '掃快取與舊版', build: '找編譯暫存', big: '量大項目', red: '找個人資料', done: '完成' };
-  const clKind = (k) => (k === 'red' ? '個人資料' : CLEAN_WHY[k] || '其他'); // now_kind 封閉碼 = 掃描列 why + 大項目 what + red;不認得寫其他、不印碼
+  const CL_STAGE = { start: '準備中', purge: '清舊垃圾桶', rules: '掃快取與舊版', build: '找編譯暫存', big: '量大項目', red: '標出要確認的大項目', done: '完成' };
+  const clKind = (k) => (k === 'red' ? '標出要確認的大項目' : CLEAN_WHY[k] || '其他'); // now_kind 封閉碼 = 掃描列 why + 大項目 what + red(紅級段替 VM / 備份標「要確認才能刪」,不碰個人資料 — 6770f 19:56);不認得寫其他、不印碼
   const CL_PROG = 'clean_scan_progress';
   function clProgOf(p, n0) {
     const tot = p ? Math.floor(Number(p.steps_total)) : 0;

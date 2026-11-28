@@ -3866,7 +3866,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
         const g4 = pBox.Of(Object.assign({}, FX.scanning, { stage: 'rules', now_kind: 'zz_new', steps_done: 99 }), 2), g7 = pBox.Of(Object.assign({}, FX.scanning, { stage: 'start', steps_total: 0, steps_done: 0, now_kind: '' }), 2);
         const g8 = pBox.Of(Object.assign({}, FX.scanning, { now_kind: 'red', stage: 'red' }), 2), g9 = pBox.Of(Object.assign({}, FX.scanning, { now_kind: '', stage: 'big' }), 2);
         ok(g1 === '{"done":24,"total":32,"now":"紀錄檔","dirs":{"seen":11873,"max":20000,"left":71}}' && g6 === g1 && g2 === null && g3 === null && g5 === null && g4.now === '其他' && g4.done === 32 && g4.dirs === null && !/aib-preview-log/.test(g1), 'reason: cl_prog_of ' + g1 + ' ' + JSON.stringify(g4));
-        ok(JSON.stringify(g7) === '{"done":0,"total":0,"now":"準備中","dirs":null}' && g8.now === '個人資料' && g9.now === '量大項目', 'reason: cl_prog_start_red_stage ' + JSON.stringify([g7, g8.now, g9.now]));
+        ok(JSON.stringify(g7) === '{"done":0,"total":0,"now":"準備中","dirs":null}' && g8.now === '標出要確認的大項目' && !/個人資料/.test(JSON.stringify(g8)) && g9.now === '量大項目' && pBox.Of(Object.assign({}, FX.scanning, { now_kind: '', stage: 'red' }), 2).now === '標出要確認的大項目', 'reason: cl_prog_start_red_stage ' + JSON.stringify([g7, g8.now, g9.now]));
         const g10 = pBox.Of(Object.assign({}, FX.scanning, { build_dirs: 25000 }), 2);
         ok(g10.dirs.seen === 20000 && g10.dirs.max === 20000, 'reason: cl_prog_dirs_capped ' + JSON.stringify(g10.dirs));
         const O = { loading: true }; pBox.O = O; pBox.S.opt = O; const snaps = []; pBox.render = () => snaps.push(O.prog ? O.prog.done + '/' + O.prog.total : 'null');
