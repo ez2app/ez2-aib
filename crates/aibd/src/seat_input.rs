@@ -260,12 +260,14 @@ pub fn user_line(text: &str) -> Result<Vec<u8>, TextRefused> {
     Ok(line)
 }
 
-fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
-    (
+fn refuse(status: StatusCode, code: &'static str, message: &str) -> Response {
+    let mut r = (
         status,
         Json(json!({ "code": code, "message": message, "request_id": request_id() })),
     )
-        .into_response()
+        .into_response();
+    r.extensions_mut().insert(crate::guard::LoggedCode(code));
+    r
 }
 
 /// A refusal of a pairing carried over an update, with the action it was for
@@ -296,12 +298,28 @@ pub async fn held_as_user_page(page: &crate::pairing::PageAccess) -> bool {
             .unwrap_or(true)
 }
 
-/// `POST /api/v1/act` `{"type":"seat_input","seat_id":…,"text":…}`.
+/// `POST /api/v1/act` `{"type":"seat_input","seat_id":…,"text":…}`; the request's log line
+/// names the act when it is one of [`PAGE_ACTS`] (08de5 11-28: every act read `<unmatched>`).
 pub async fn act(
     State(st): State<AppState>,
     Extension(c): Extension<Caller>,
     body: Option<Json<Value>>,
 ) -> Response {
+    let named = logged_act(body.as_ref().and_then(|Json(b)| b.get("type")));
+    let mut r = act_typed(st, c, body).await;
+    if let Some(a) = named {
+        r.extensions_mut().insert(crate::guard::LoggedAct(a));
+    }
+    r
+}
+
+/// The act's name as it may be logged: one of [`PAGE_ACTS`] (a fixed word), else none.
+pub fn logged_act(kind: Option<&Value>) -> Option<&'static str> {
+    let k = kind.and_then(Value::as_str)?;
+    PAGE_ACTS.iter().find(|a| **a == k).copied()
+}
+
+async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Response {
     let page = match c {
         Caller::Page(a) if a.confirmed => a,
         // S89-talk-1: a seat token only sends to another seat of its cabin (seat_send)
@@ -1815,6 +1833,32 @@ mod tests {
             }
         }
         out
+    }
+
+    /// 08de5 11-28: the log line names an act of PAGE_ACTS only; anything else none.
+    #[test]
+    fn only_a_known_act_is_named_in_the_log() {
+        assert_eq!(
+            logged_act(Some(&json!("session_policy_add"))),
+            Some("session_policy_add"),
+            "reason: known_act_not_named"
+        );
+        assert_eq!(
+            logged_act(Some(&json!("x-secret-word"))),
+            None,
+            "reason: unknown_act_named"
+        );
+        assert_eq!(logged_act(Some(&json!(1))), None);
+        assert_eq!(logged_act(None), None);
+        // a refusal carries its code to the request's log line
+        let r = refuse(StatusCode::FORBIDDEN, "act_needs_a_paired_page", "m");
+        assert_eq!(
+            r.extensions()
+                .get::<crate::guard::LoggedCode>()
+                .map(|c| c.0),
+            Some("act_needs_a_paired_page"),
+            "reason: refusal_code_not_logged"
+        );
     }
 
     #[test]
