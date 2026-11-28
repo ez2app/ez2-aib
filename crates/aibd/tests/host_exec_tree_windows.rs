@@ -206,7 +206,7 @@ fn probe_which_environment_the_system_ssh_needs() {
         let runs: [(&str, &Path, Vec<String>); 3] = [
             (
                 "ssh -G",
-                &ssh,
+                ssh.as_path(),
                 vec![
                     "-G".into(),
                     "-F".into(),
@@ -216,7 +216,7 @@ fn probe_which_environment_the_system_ssh_needs() {
             ),
             (
                 "ssh -p 1",
-                &ssh,
+                ssh.as_path(),
                 [
                     "-F",
                     "none",
@@ -240,7 +240,7 @@ fn probe_which_environment_the_system_ssh_needs() {
             ),
             (
                 "ssh-keygen",
-                &keygen,
+                keygen.as_path(),
                 vec![
                     "-q".into(),
                     "-t".into(),
@@ -293,18 +293,18 @@ fn probe_which_environment_the_system_ssh_needs() {
         "PROBE names set in this process: {:?}",
         NAMES
             .iter()
-            .filter(|k| std::env::var_os(k).is_some())
+            .filter(|k| std::env::var_os(**k).is_some())
             .collect::<Vec<_>>()
     );
-    row("none", Some(&[]));
+    row("none", Some(&[][..]));
     for k in NAMES {
-        row(&format!("only {k}"), Some(&[k]));
+        row(&format!("only {k}"), Some(&[k][..]));
     }
     row("SystemRoot+SystemDrive+WINDIR", Some(&NAMES[..3]));
-    row("all 14", Some(&NAMES));
+    row("all 14", Some(&NAMES[..]));
     for k in NAMES {
         let rest: Vec<&str> = NAMES.iter().copied().filter(|x| *x != k).collect();
-        row(&format!("all but {k}"), Some(&rest));
+        row(&format!("all but {k}"), Some(rest.as_slice()));
     }
     row("whole environment", None);
 }
