@@ -430,8 +430,23 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
     }
     // hosts: read as off (a round to the machines runs only fixed read-only commands, 3e53b
     // 23:29); the folder is still compared in D4
+    let t0 = std::time::Instant::now();
     let (a, n) = ssh_during(|| pv.call("GET", "/api/v1/hosts", None, 60))?;
+    let ms = t0.elapsed().as_millis();
     let a = a?;
+    // what aibd said of the run's one machine and how long it took: an ssh that ran and failed
+    // fast between two looks of the watch still shows here (3e53b 23:52, andywin 0 / andymini 1)
+    let h0 = a.json.get("hosts").and_then(|h| h.get(0));
+    r.note(
+        "D3 hosts answer",
+        format!(
+            "{ms} ms; state {}; why {}",
+            h0.and_then(|h| h.get("state"))
+                .unwrap_or(&serde_json::Value::Null),
+            h0.and_then(|h| h.get("why"))
+                .unwrap_or(&serde_json::Value::Null)
+        ),
+    );
     r.check(
         "D3 GET /api/v1/hosts served",
         if a.code == 200 {
@@ -469,10 +484,10 @@ fn run(args: &Args, work: &Path, r: &mut Receipt) -> Result<(), String> {
         },
     );
     // the names, so the two platforms' counts can be set side by side (andymini 20, andywin 15)
-    r.note(
-        "D4 files compared",
-        &after.keys().cloned().collect::<Vec<_>>().join(" "),
-    );
+    let names: Vec<_> = after.keys().cloned().collect();
+    for (i, part) in names.chunks(6).enumerate() {
+        r.note(&format!("D4 files compared {}", i + 1), part.join(" "));
+    }
     r.note(
         "D4 planned acts",
         "clean_apply / clean_empty / perf_apply asked while dry need the owner's fingerprint key at start (owner_ok::set_presence): not measured here; unit tests + DRK23–33",
