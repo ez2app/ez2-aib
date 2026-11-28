@@ -1067,7 +1067,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     // 預設:兩個選項、列出三組、沒有往前往後;照實字
     let h = X.soHtml(c.S.add, 'codex');
     ok(/data-soset="def"[^>]*>跟預設順序/.test(h) && /class="on" aria-checked="true" data-soset="def"/.test(h) && !/data-somv/.test(h) && (h.match(/data-sorow=/g) || []).length === 3, 'reason: seat_order_default_view');
-    ok(h.includes('排第一不等於替這一席保留額度') && h.includes('API Key 帳號照用量另外計費') && h.includes('Key…9xQz') && h.includes('只有現在這個帳號用完才換;前面的帳號額度回來不會主動切回去'), 'reason: seat_order_plain_facts');
+    ok(h.includes('排第一不等於替這一席保留額度') && h.includes('API Key 帳號照用量另外計費') && h.includes('Key…9xQz') && h.includes('只有現在這個帳號用完才換;換的時候照順序從第一個能用的挑'), 'reason: seat_order_plain_facts');
     { const r1 = h.slice(h.indexOf('data-sorow="codex:first"'), h.indexOf('data-sorow="codex:a1"')), r3 = h.slice(h.indexOf('data-sorow="codex:b2"'));
       ok(r1.includes('<b>40%</b>') && r1.includes('03:00 重置') && !r1.includes('看不到用量') && r3.includes('<b>—</b>') && r3.includes('這個帳號還沒開過席,看不到用量') && r3.includes('可能另計費') && !r1.includes('可能另計費'), 'reason: seat_order_usage_per_row ' + r1.slice(0, 300)); }
     // 自訂:往前往後;第一個不能往前、最後一個不能往後

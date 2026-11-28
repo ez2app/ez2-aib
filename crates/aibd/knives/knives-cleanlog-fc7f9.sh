@@ -400,7 +400,7 @@ k 'seat_order_duplicate: '\''同一組帳號排了兩次,重新排一次'\'', or
 # SOP16 帳號變了不重讀(08de5 IFACE-seat-account-order r1)
 k 'if (soErr(e) === SO_ERR.order_changed) arLoad(true); }' 'if (soErr(e) === SO_ERR.order_changed) {} }'
 # SOP17 沒寫只有用完才換、不主動切回(3e53b N1 / ebab8 21:58)
-k '    facts.push('\''只有現在這個帳號用完才換;前面的帳號額度回來不會主動切回去,下一次換帳號時才先挑它'\'');' '    facts.push('\'''\'');'
+k '    facts.push('\''只有現在這個帳號用完才換;換的時候照順序從第一個能用的挑'\'');' '    facts.push('\'''\'');'
 # SOP19 每列沒有用量條(ebab8 21:58 Andy「使用量與上限」)
 k '${mv}${soUse(a, nowS)}</div>`;' '${mv}</div>`;'
 # SOP20 API Key 那列沒寫可能另計費

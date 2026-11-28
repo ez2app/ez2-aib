@@ -8402,7 +8402,7 @@
     }).join('');
     const facts = ['先用排第一的,它到上限才換下一組;排第一不等於替這一席保留額度'];
     if (O.some((a) => a.method === 'api_key')) facts.push('API Key 帳號照用量另外計費');
-    facts.push('只有現在這個帳號用完才換;前面的帳號額度回來不會主動切回去,下一次換帳號時才先挑它'); // 3e53b N1 / 21:55 接力三條(ebab8 21:58 定字)
+    facts.push('只有現在這個帳號用完才換;換的時候照順序從第一個能用的挑'); // 3e53b N1 / 21:55 接力三條(ebab8 21:58 定字)
     return `${head}${seg}</div><div class="arbox soacct">${rows}</div><div class="apn sofact">${esc(facts.join('。'))}。${own ? '' : '要改這一席先用哪組,點「這一席自訂」。'}</div>`;
   }
   function soSet(v) { const A = S.add; if (!A || A.busy) return; const k = A.pvTab || A.provider; if (v === 'own') { if (!(A.so && A.so.k === k)) A.so = { k, ids: soAccts(k).map((a) => a.id) }; } else A.so = null; A.key = idem(); render(); }
