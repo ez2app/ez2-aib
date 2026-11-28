@@ -51,7 +51,7 @@ mt 'grep -qxF -- "$L" "$F" || printf "%s\n" "$L" >> "$F" || exit 4' 'printf "%s\
 mt '    (first.trim() == "REMOVED 0").then_some(rest)' '    first.starts_with("REMOVED").then_some(rest)' \
   the_partner_line_goes_in_once_and_comes_out_alone
 # HB12 a machine answering with another host key is handed over (bites only_the_pinned_host_key_is_the_machine)
-mw '    if read.is_empty() || read != pinned {' '    if read.is_empty() {' \
+mw '    if read.is_empty() || read != pinned {' '    if read.is_empty() || pinned.is_empty() {' \
   only_the_pinned_host_key_is_the_machine
 # HB13 the window says a handover whose line is not the partner shape (bites the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead)
 ow '                if !crate::managed_test::valid_partner_line(line) {' '                if line.is_empty() {' \
@@ -98,7 +98,7 @@ mw '            .all(|h| crate::managed_test::handoff_target(&h.kind))' '       
 ow '                each.join("、")' '                each.first().cloned().unwrap_or_default()' \
   the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead
 # HB25 the token path opens a host seat (bites a_host_seat_opens_from_the_page_with_hosts_only)
-se '        from_page && hosts > 0' '        hosts > 0' \
+se '        from_page && hosts > 0' '        (from_page || !from_page) && hosts > 0' \
   a_host_seat_opens_from_the_page_with_hosts_only
 # ---- B3 slice 4 (part 1): the jump configuration file (3e53b 11-28 21:52) and N1 ----
 hj() { python3 -I scripts/knife.py crates/aibd/src/host_jump.rs "$1" "$2" \
@@ -128,7 +128,7 @@ hj '        let _ = std::fs::remove_file(&self.config);' '        let _ = &self.
 hj '        format!("UserKnownHostsFile {}", known_hosts.display()),' '        "UserKnownHostsFile ~/.ssh/known_hosts".to_owned(),' \
   both_blocks_pin_what_a_direct_connection_pins
 # HB34 a non-container kind gets the partner key (bites hm19_test_host_uses_dedicated_partner_key)
-mt '    handoff_target(kind).then(|| partner_key_path(data))' '    Some(partner_key_path(data))' \
+mt '    handoff_target(kind).then(|| partner_key_path(data))' '    (handoff_target(kind) || !kind.is_empty()).then(|| partner_key_path(data))' \
   hm19_test_host_uses_dedicated_partner_key
 # ---- IFACE-host-handoff r1: a container's jump (via / hop_user) ----
 # HB35 a container jumps through another container (bites a_container_jumps_only_through_a_listed_server)

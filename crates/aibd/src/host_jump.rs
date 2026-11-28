@@ -205,9 +205,20 @@ fn write_new_private(dir: &Path, name: &str, text: &str) -> Result<PathBuf, &'st
         o.mode(0o600);
     }
     let mut f = o.open(&p).map_err(|_| "run_file")?;
+    // made here: a failure from now on removes it, never leaves half a file (3e53b N1)
+    let mut ok = true;
     #[cfg(windows)]
-    crate::platform::windows::restrict_file(&p).map_err(|_| "run_file")?;
-    f.write_all(text.as_bytes()).map_err(|_| "run_file")?;
+    {
+        ok = crate::platform::windows::restrict_file(&p).is_ok();
+    }
+    if ok {
+        ok = f.write_all(text.as_bytes()).is_ok();
+    }
+    if !ok {
+        drop(f);
+        let _ = std::fs::remove_file(&p);
+        return Err("run_file");
+    }
     Ok(p)
 }
 
