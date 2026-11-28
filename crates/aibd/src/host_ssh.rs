@@ -71,6 +71,25 @@ pub fn system_ssh() -> Result<PathBuf, &'static str> {
     }
 }
 
+/// The environment of the system's own ssh / ssh-keygen: nothing at all, except on Windows
+/// `SystemRoot`. Without it ssh.exe and ssh-keygen.exe end at once and print nothing (andywin
+/// 11-29 on 4f6f63ee50: `ssh -G`, a connection to a closed port and a key made by ssh-keygen all
+/// failed with an empty environment), so no Windows host run could ever connect. Its value is
+/// the parent of the system directory the OS reports ([`aib_sys::sysdir::system_dir`]), never
+/// aibd's own environment, which a same-account process sets (3e53b REVIEW-hostwin4 N2); when
+/// the OS does not say, the name is left out and the program fails closed.
+pub fn system_env(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    cmd.env_clear();
+    #[cfg(windows)]
+    if let Some(root) = aib_sys::sysdir::system_dir()
+        .as_deref()
+        .and_then(Path::parent)
+    {
+        cmd.env("SystemRoot", root);
+    }
+    cmd
+}
+
 /// A managed host as `host_exec` connects to it.
 pub struct Target<'a> {
     /// The list id: the known-hosts alias.

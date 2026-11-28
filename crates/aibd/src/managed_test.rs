@@ -275,10 +275,9 @@ pub fn ensure_partner_key(data: &Path, keygen: &Path) -> Result<String, &'static
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
         }
-        let made = std::process::Command::new(keygen)
+        let made = crate::host_ssh::system_env(&mut std::process::Command::new(keygen))
             .args(["-q", "-t", "ed25519", "-N", "", "-C", PARTNER_TAG, "-f"])
             .arg(&key)
-            .env_clear()
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -859,11 +858,10 @@ mod tests {
         assert!(partner_key_perms_ok(&key), "reason: made_key_open");
         // -y: the private file is loaded (its permissions checked) and its public half printed
         let load = || {
-            let o = std::process::Command::new(&keygen)
+            let o = crate::host_ssh::system_env(&mut std::process::Command::new(&keygen))
                 .arg("-y")
                 .arg("-f")
                 .arg(&key)
-                .env_clear()
                 .stdin(std::process::Stdio::null())
                 .output()
                 .unwrap();

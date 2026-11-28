@@ -559,12 +559,11 @@ mod tests {
         // as ssh.exe prints a path: compared in lower case, either slash
         let same = |s: &str| s.to_lowercase().replace('\\', "/");
         let g = |host: &str| {
-            let o = std::process::Command::new(&ssh)
+            let o = crate::host_ssh::system_env(&mut std::process::Command::new(&ssh))
                 .arg("-G")
                 .arg("-F")
                 .arg(&files.config)
                 .arg(host)
-                .env_clear()
                 .stdin(std::process::Stdio::null())
                 .output()
                 .unwrap();

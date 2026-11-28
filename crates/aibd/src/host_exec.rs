@@ -249,8 +249,8 @@ pub fn run_in(
     if let Some(d) = cwd {
         c.current_dir(d);
     }
-    crate::hosts::child_env(&mut c);
-    c.args(args)
+    crate::host_ssh::system_env(&mut c)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

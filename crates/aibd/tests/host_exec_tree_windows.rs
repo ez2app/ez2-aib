@@ -119,11 +119,12 @@ fn a_stop_kills_the_whole_tree() {
     assert!(leaf_gone, "reason: jump_child_left_running");
 }
 
-/// `run` gives the program no environment at all (not even SystemRoot). Windows' own ssh.exe,
-/// started that way inside the run's Job, still opens a connection: to a port nobody listens
-/// on, it says the connection was refused, not that it has no network.
+/// `run` gives the program `SystemRoot` and nothing else ([`aibd::host_ssh::system_env`]).
+/// Windows' own ssh.exe, started that way inside the run's Job, opens a connection: to a port
+/// nobody listens on, it says the connection was refused. With no environment at all it ends
+/// at once and says nothing (andywin 11-29 on 4f6f63ee50), which is what knife HW2 puts back.
 #[test]
-fn the_system_ssh_reaches_the_network_without_an_environment() {
+fn the_system_ssh_reaches_the_network_with_systemroot_alone() {
     let ssh = aibd::host_ssh::system_ssh().expect("reason: ssh_missing");
     let port = {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -165,6 +166,7 @@ fn the_system_ssh_reaches_the_network_without_an_environment() {
     assert_eq!(o.rc, Some(255), "reason: ssh_not_run {err}");
     assert!(
         err.contains(&format!("connect to host 127.0.0.1 port {port}")),
-        "reason: ssh_without_environment_has_no_network {err}"
+        "reason: ssh_has_no_network rc={:?} {err}",
+        o.rc
     );
 }

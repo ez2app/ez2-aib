@@ -156,10 +156,9 @@ fn lookup(keygen: &std::path::Path, known: &std::path::Path, h: &TrustedHost) ->
     if std::fs::symlink_metadata(known).is_err() {
         return String::new();
     }
-    std::process::Command::new(keygen)
+    crate::host_ssh::system_env(&mut std::process::Command::new(keygen))
         .args(["-F", &host, "-f"])
         .arg(known)
-        .env_clear()
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output()

@@ -11,4 +11,8 @@ kn() { python3 -I scripts/knife.py crates/aibd/src/host_exec.rs "$1" "$2" --expe
         -- cargo test -p aibd --locked --test host_exec_tree_windows "$3" || fail=1; }
 # HW1 the run is started outside its Job: the stop ends ssh.exe alone, the jump's ssh stays (bites a_stop_kills_the_whole_tree: jump_child_left_running)
 kn '    let spawned = job.spawn(&mut c).ok();' '    let spawned = c.spawn().ok();' a_stop_kills_the_whole_tree
+ks() { python3 -I scripts/knife.py crates/aibd/src/host_ssh.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --test host_exec_tree_windows "$3" || fail=1; }
+# HW2 (3e53b REVIEW-hostwin4 N2) ssh.exe is started with no environment at all: it ends at once, no host run connects (bites the_system_ssh_reaches_the_network_with_systemroot_alone)
+ks '        cmd.env("SystemRoot", root);' '        let _ = root;' the_system_ssh_reaches_the_network_with_systemroot_alone
 exit "$fail"
