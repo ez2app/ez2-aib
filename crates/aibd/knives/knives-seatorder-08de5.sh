@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SO1–SO12 (08de5 11-28, IFACE-seat-account-order-08de5-1128 r1, council seatacct + 3e53b D1): a
+# SO1–SO15 (08de5 11-28, IFACE-seat-account-order-08de5-1128 r1, council seatacct + 3e53b D1): a
 # seat's own account order is read in one place, checked, written alone, cleared when the seat is
 # archived, and used at the open and the relay. Each, broken, turns its own test red. Run from the
 # repo root.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 # knife-anchors reads only $1..$9 of a function: one wrapper per file and test target
+sp() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --test seat_acct_order "$3"; }
 si() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
   -- cargo test -p aibd --locked --test seat_acct_order "$3"; }
 so() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" --expect-fail "account_relay::tests::$3" \
@@ -58,4 +60,16 @@ si '                req.account_order.as_deref(),' \
 # SO12 an order naming no account opens a seat
 si '        if let Err(reason) = crate::account_relay::seat_order_check(&book, &req.provider, ids) {' \
    '        if let Err(reason) = crate::account_relay::seat_order_check(&book, &req.provider, ids).or_else(|_| Ok::<(), &'\''static str>(())) { // knife' \
+   a_seat_s_own_account_order_is_set_by_the_page_and_goes_with_the_seat
+# SO13 a relay goes on round the order instead of back to a freed earlier account (3e53b 21:55)
+so '        self.ordered_with(family, Some(seat))' \
+   '        ({ let o = self.ordered_with(family, Some(seat)); let at = o.iter().position(|i| i == from).unwrap_or(0); o.iter().cycle().skip(at + 1).take(o.len()).cloned().collect::<Vec<_>>() }) // knife' \
+   a_seat_goes_back_to_a_freed_earlier_account_only_when_its_own_is_full_next
+# SO14 a relay back is said as forward
+so '        (Some(f), Some(t)) if t < f => "back",' \
+   '        (Some(f), Some(t)) if t > f => "back", // knife' \
+   a_seat_goes_back_to_a_freed_earlier_account_only_when_its_own_is_full_next
+# SO15 a user folder page sets a seat's order
+sp '            let order_not_from_this_page = held_as_user_page(&page).await || page.carried;' \
+   '            let order_not_from_this_page = page.carried && held_as_user_page(&page).await; // knife' \
    a_seat_s_own_account_order_is_set_by_the_page_and_goes_with_the_seat

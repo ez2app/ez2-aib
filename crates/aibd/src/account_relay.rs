@@ -906,7 +906,12 @@ pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
 
 /// The relay of one seat that is waiting (`等接替`): which account it goes on with, written in
 /// the book with the time; `None` when it may not relay now (A4) or nothing is free.
-pub fn relay_pick(home: &Path, seat: &str, family_name: &str, t: u64) -> Option<(String, String)> {
+pub fn relay_pick(
+    home: &Path,
+    seat: &str,
+    family_name: &str,
+    t: u64,
+) -> Option<(String, String, &'static str)> {
     with_book(home, |b| {
         if !may_relay(b, seat, t) {
             return None;
@@ -917,6 +922,7 @@ pub fn relay_pick(home: &Path, seat: &str, family_name: &str, t: u64) -> Option<
             .cloned()
             .unwrap_or_else(|| first_id(family_name));
         let to = b.relay_to(family_name, seat, &from, t, |id| usable(home, id))?;
+        let direction = relay_direction(&b.ordered_with(family_name, Some(seat)), &from, &to);
         if to == first_id(family_name) {
             b.seats.remove(seat);
         } else {
@@ -927,12 +933,23 @@ pub fn relay_pick(home: &Path, seat: &str, family_name: &str, t: u64) -> Option<
         let (fl, tl) = (b.label(&from), b.label(&to));
         b.last_relay.insert(
             family_name.to_owned(),
-            json!({"from_label": fl, "to_label": tl, "seat": seat, "at": t}),
+            json!({"from_label": fl, "to_label": tl, "seat": seat, "at": t,
+                "direction": direction}),
         );
-        Some((fl, tl))
+        Some((fl, tl, direction))
     })
     .ok()
     .flatten()
+}
+
+/// Whether a relay goes `back` to an account earlier in the seat's order (one that freed) or
+/// `forward` to a later one (3e53b 21:55: said in the relay's event).
+pub fn relay_direction(order: &[String], from: &str, to: &str) -> &'static str {
+    let at = |id: &str| order.iter().position(|x| x == id);
+    match (at(from), at(to)) {
+        (Some(f), Some(t)) if t < f => "back",
+        _ => "forward",
+    }
 }
 
 // ---- relaying a running seat (3e53b PRE-READ-multi-account §3 §4) ----
@@ -1175,7 +1192,8 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
             return Err("stop_unconfirmed");
         }
     }
-    let (from_label, to_label) = relay_pick(home, seat_id, fam.name, t).ok_or("all_full")?;
+    let (from_label, to_label, direction) =
+        relay_pick(home, seat_id, fam.name, t).ok_or("all_full")?;
     let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;
     let Ok(session) = crate::revive::start_fresh(st, seat_id, conv.clone()).await else {
         // stopped, not started: the kept resume id is the old one (重開 goes back to it), and
@@ -1222,7 +1240,7 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         "account_relay",
         "account.relay",
         json!({"provider": fam.name, "from_label": from_label, "to_label": to_label,
-            "seat": seat_id, "session_id": session, "first_line": typed}),
+            "direction": direction, "seat": seat_id, "session_id": session, "first_line": typed}),
     )
     .await;
     Ok(())
@@ -2459,7 +2477,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             relay_pick(t.path(), "s9", "codex", 5000),
-            Some(("主帳號".into(), "第二組".into()))
+            Some(("主帳號".into(), "第二組".into(), "forward"))
         );
         let b = read_book(t.path());
         assert_eq!(b.seats.get("s9").map(String::as_str), Some("codex:a"));
@@ -3328,5 +3346,50 @@ mod tests {
             Some(&order),
             "reason: order_not_kept"
         );
+    }
+
+    /// 3e53b 21:55: a seat with no order of its own stays on the account it relayed to when an
+    /// earlier one frees (a relay happens only when the account in use is full), and goes back
+    /// to the earlier one the next time it is full; the relay says `back`.
+    #[test]
+    fn a_seat_goes_back_to_a_freed_earlier_account_only_when_its_own_is_full_next() {
+        let t = tempfile::tempdir().unwrap();
+        with_book(t.path(), |b| {
+            b.accounts = vec![acct("codex:a", "第二組"), acct("codex:b", "第三組")];
+            b.seats.insert("s1".into(), "codex:a".into());
+            // the first account was full when s1 relayed to a; it frees at 1000
+            b.limits.insert("codex:first".into(), Limit { until: 1000 });
+        })
+        .unwrap();
+        // a is not full: nothing relays a seat whose account is not full
+        let b = read_book(t.path());
+        assert!(!b.full("codex:a", 2000));
+        // a full now, the first account freed: the relay goes back to it, not on to b
+        with_book(t.path(), |b| {
+            b.limits.insert("codex:a".into(), Limit { until: 9000 });
+        })
+        .unwrap();
+        assert_eq!(
+            relay_pick(t.path(), "s1", "codex", 2000),
+            Some(("第二組".into(), "主帳號".into(), "back")),
+            "reason: freed_earlier_account_not_taken_back"
+        );
+    }
+
+    /// 3e53b L1: a conversation (the assistant's owner_request) can neither set a seat's order
+    /// nor open a seat with one; only the page's own acts can.
+    #[test]
+    fn a_conversation_cannot_ask_for_a_seat_s_account_order() {
+        assert!(!crate::assistant::REQUEST_ACTS.contains(&SEAT_ORDER));
+        assert!(!crate::assistant::SEAT_OPEN_FIELDS.contains(&"account_order"));
+        assert_eq!(
+            crate::assistant::may_request(
+                "seat_open",
+                &json!({"provider": "codex", "account_order": ["codex:first"]})
+            ),
+            Err(crate::assistant::RequestRefused::Field),
+            "reason: conversation_sets_seat_order"
+        );
+        assert!(crate::seat_input::PAGE_ACTS.contains(&SEAT_ORDER));
     }
 }

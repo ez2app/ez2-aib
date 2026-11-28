@@ -247,6 +247,10 @@ fn state_str(s: SeatState) -> String {
 /// a failed template is (3e53b REVIEW-seatacct-a L1, 08de5 11-28): no seat row left that never
 /// ran. An archive that fails is logged and said as an event.
 async fn archive_unstarted(st: &AppState, seat_id: &str, why: &'static str, by: &'static str) {
+    // its own account order (if the book kept one) goes with it, as at any archive
+    let sid = seat_id.to_owned();
+    let _ =
+        tokio::task::spawn_blocking(move || crate::account_relay::forget_seat_order(&sid)).await;
     let store = st.store.clone();
     let sid = seat_id.to_owned();
     let arch = tokio::task::spawn_blocking(move || {
