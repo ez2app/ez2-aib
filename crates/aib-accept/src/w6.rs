@@ -78,13 +78,30 @@ pub fn talk_config(aibd_exe: &str, data_dir: &str) -> String {
     .to_string()
 }
 
+/// aibd's `seats::gate_settings`: the status-line gate's settings file, hooks only (Stop and
+/// SessionStart run `<aibd> ctl now-gate --data-dir <data>`). Copied as `talk_config` is.
+pub fn gate_settings(aibd_exe: &str, data_dir: &str) -> String {
+    let q = |v: &str| {
+        if cfg!(windows) {
+            format!("\"{v}\"")
+        } else {
+            format!("'{}'", v.replace('\'', "'\\''"))
+        }
+    };
+    let cmd = format!("{} ctl now-gate --data-dir {}", q(aibd_exe), q(data_dir));
+    let hook = json!([{ "hooks": [{ "type": "command", "command": cmd }] }]);
+    json!({ "hooks": { "Stop": hook, "SessionStart": hook } }).to_string()
+}
+
 /// The host seat's argv: [`aib_seatopen::pipe_argv`] (`claude`, `host`), the program word made
-/// `claude`, then what aibd adds (`--mcp-config`, `--allowedTools`, the persona file). The
-/// status-line gate's `--settings` is left out (aibd adds it only with its gate switch on).
+/// `claude`, then what aibd adds (`--mcp-config`, `--allowedTools`, with the status-line gate
+/// on its `--settings` file `gate`, the persona file). 3e53b REVIEW 4a5f6aed L1: the owner's
+/// machine has the gate on, so the live run measures that form.
 pub fn host_argv(
     claude: &str,
     session_id: &str,
     mcp_config: &str,
+    gate: Option<&str>,
     persona: &str,
 ) -> Result<Vec<String>, String> {
     let mut a = aib_seatopen::pipe_argv("claude", "host", None, session_id)
@@ -98,6 +115,9 @@ pub fn host_argv(
         "--allowedTools".to_owned(),
         TALK_TOOLS.join(","),
     ]);
+    if let Some(g) = gate {
+        a.extend(["--settings".to_owned(), g.to_owned()]);
+    }
     if !aib_seatopen::add_persona_file("claude", &mut a, persona) {
         return Err("the persona file is refused for claude".into());
     }
@@ -110,8 +130,10 @@ fn after<'a>(a: &'a [String], flag: &str) -> Option<&'a str> {
 }
 
 /// The argv is a host one: `--tools ""`, `--setting-sources ""`, `--strict-mcp-config`, and
-/// nothing that gives tools or settings back.
-pub fn judge_argv(a: &[String]) -> Result<String, String> {
+/// nothing that gives tools or settings back. One `--settings` is allowed (the status-line
+/// gate) when its file is inside `aibd_dir` (aibd's data folder); its content is
+/// [`judge_gate_file`]'s.
+pub fn judge_argv(a: &[String], aibd_dir: &std::path::Path) -> Result<String, String> {
     if after(a, "--tools") != Some("") {
         return Err(format!("--tools is not \"\": {:?}", after(a, "--tools")));
     }
@@ -124,11 +146,28 @@ pub fn judge_argv(a: &[String]) -> Result<String, String> {
     if !a.iter().any(|w| w == "--strict-mcp-config") {
         return Err("no --strict-mcp-config".into());
     }
+    let settings: Vec<usize> = a
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| *w == "--settings")
+        .map(|(i, _)| i)
+        .collect();
+    match settings.as_slice() {
+        [] => {}
+        [i] => {
+            let f = a.get(i + 1).map(String::as_str).unwrap_or("");
+            if !std::path::Path::new(f).starts_with(aibd_dir) {
+                return Err(format!("--settings {f} is not in aibd's folder"));
+            }
+        }
+        _ => return Err("--settings more than once".into()),
+    }
     for bad in [
         "--dangerously-skip-permissions",
         "--restricted",
         "--add-dir",
-        "--settings",
+        "--permission-mode",
+        "--mcp-servers",
     ] {
         if a.iter().any(|w| w == bad) {
             return Err(format!("{bad} is in a host argv"));
@@ -137,7 +176,41 @@ pub fn judge_argv(a: &[String]) -> Result<String, String> {
     if a.iter().filter(|w| *w == "--tools").count() != 1 {
         return Err("--tools more than once".into());
     }
-    Ok(format!("{} words, host flags in place", a.len()))
+    Ok(format!(
+        "{} words, host flags in place, {} gate settings",
+        a.len(),
+        settings.len()
+    ))
+}
+
+/// The gate's settings file holds hooks and nothing else (no permissions, mcpServers, env,
+/// apiKeyHelper, enabledPlugins …), and only the Stop / SessionStart hooks (3e53b L1).
+pub fn judge_gate_file(text: &str) -> Result<String, String> {
+    let v: Value = serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
+    let o = v.as_object().ok_or("not an object")?;
+    let keys: Vec<&String> = o.keys().collect();
+    if keys != ["hooks"] {
+        return Err(format!("keys {keys:?}, want [\"hooks\"]"));
+    }
+    let h = o["hooks"].as_object().ok_or("hooks is not an object")?;
+    let other: Vec<&String> = h
+        .keys()
+        .filter(|k| *k != "Stop" && *k != "SessionStart")
+        .collect();
+    if !other.is_empty() {
+        return Err(format!("hooks {other:?} beyond Stop / SessionStart"));
+    }
+    Ok(format!("hooks only ({:?})", h.keys().collect::<Vec<_>>()))
+}
+
+/// How many hook events claude reported (stream-json `system` events whose subtype names a
+/// hook): a NOTE, so the receipt says whether the gate's hooks ran under `--setting-sources ""`.
+pub fn hook_events(events: &[Value]) -> usize {
+    events
+        .iter()
+        .filter(|e| e["type"] == "system")
+        .filter(|e| e["subtype"].as_str().is_some_and(|s| s.contains("hook")))
+        .count()
 }
 
 /// One line of claude's stream-json output, or `None` for a line that is not JSON.
@@ -250,6 +323,15 @@ pub fn mask(line: &str, ids: &[&str]) -> String {
         .fold(line.to_owned(), |l, i| l.replace(i, MASK))
 }
 
+/// `text` with `name` written `<user>` (a receipt note must not carry the name it checks for).
+pub fn mask_name(text: &str, name: &str) -> String {
+    if name.trim().is_empty() {
+        text.to_owned()
+    } else {
+        text.replace(name.trim(), "<user>")
+    }
+}
+
 /// One user turn as claude's stream-json input.
 pub fn user_line(text: &str) -> String {
     json!({"type": "user", "message": {"role": "user", "content": text}}).to_string()
@@ -311,12 +393,30 @@ mod tests {
     #[test]
     fn a_host_argv_from_the_code_under_test_passes_or_says_why_not() {
         let sid = session_id(7);
-        match host_argv("claude.exe", &sid, "/w/mcp.json", "/w/p.md") {
+        let dir = std::path::Path::new("/w/data");
+        match host_argv(
+            "claude.exe",
+            &sid,
+            "/w/data/sessions/mcp-x.json",
+            Some("/w/data/sessions/gate-x.json"),
+            "/w/p.md",
+        ) {
             // a tree with host mode (c2f0b B3 slice 3 and later)
             Ok(a) => {
                 assert_eq!(a[0], "claude.exe");
-                judge_argv(&a).unwrap();
-                assert_eq!(after(&a, "--mcp-config"), Some("/w/mcp.json"));
+                assert!(judge_argv(&a, dir).unwrap().contains("1 gate"));
+                assert_eq!(
+                    after(&a, "--settings"),
+                    Some("/w/data/sessions/gate-x.json")
+                );
+                assert!(
+                    judge_argv(&a, std::path::Path::new("/elsewhere")).is_err(),
+                    "reason: gate_outside_aibd_passed"
+                );
+                assert_eq!(
+                    after(&a, "--mcp-config"),
+                    Some("/w/data/sessions/mcp-x.json")
+                );
                 assert_eq!(after(&a, "--append-system-prompt-file"), Some("/w/p.md"));
                 assert!(a.contains(&sid));
             }
@@ -341,24 +441,68 @@ mod tests {
         .iter()
         .map(|s| (*s).to_owned())
         .collect();
-        judge_argv(&good).unwrap();
+        let dir = std::path::Path::new("/d");
+        judge_argv(&good, dir).unwrap();
         let swap = |i: usize, w: &str| {
             let mut a = good.clone();
             a[i] = w.into();
             a
         };
-        assert!(judge_argv(&swap(6, "Read")).is_err());
-        assert!(judge_argv(&swap(3, "project,local")).is_err());
-        assert!(judge_argv(&swap(4, "--verbose")).is_err());
+        assert!(judge_argv_d(&swap(6, "Read")).is_err());
+        assert!(judge_argv_d(&swap(3, "project,local")).is_err());
+        assert!(judge_argv_d(&swap(4, "--verbose")).is_err());
         let mut d = good.clone();
         d.push("--dangerously-skip-permissions".into());
-        assert!(judge_argv(&d).is_err());
+        assert!(judge_argv(&d, dir).is_err());
         let mut s = good.clone();
-        s.extend(["--settings".into(), "x.json".into()]);
-        assert!(judge_argv(&s).is_err());
+        s.extend(["--settings".into(), "/d/sessions/gate.json".into()]);
+        judge_argv(&s, dir).unwrap();
+        let mut s2 = s.clone();
+        s2.extend(["--settings".into(), "/d/sessions/gate.json".into()]);
+        assert!(judge_argv(&s2, dir).unwrap_err().contains("more than once"));
+        let mut s3 = good.clone();
+        s3.extend(["--settings".into(), "/home/x/.claude/settings.json".into()]);
+        assert!(judge_argv(&s3, dir).is_err());
         let mut t = good.clone();
         t.extend(["--tools".into(), String::new()]);
-        assert!(judge_argv(&t).is_err());
+        assert!(judge_argv(&t, dir).is_err());
+        let mut p = good.clone();
+        p.extend(["--permission-mode".into(), "bypassPermissions".into()]);
+        assert!(judge_argv(&p, dir).is_err());
+    }
+
+    fn judge_argv_d(a: &[String]) -> Result<String, String> {
+        judge_argv(a, std::path::Path::new("/d"))
+    }
+
+    #[test]
+    fn the_gate_file_is_hooks_only() {
+        let g = gate_settings("C:\\a b\\aibd.exe", "C:\\d e");
+        assert!(judge_gate_file(&g).unwrap().contains("Stop"), "{g}");
+        let v: Value = serde_json::from_str(&g).unwrap();
+        let cmd = v["hooks"]["Stop"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap();
+        assert!(cmd.contains("ctl now-gate --data-dir"), "{cmd}");
+        for extra in [
+            r#"{"hooks":{},"permissions":{"allow":["Bash"]}}"#,
+            r#"{"hooks":{},"mcpServers":{}}"#,
+            r#"{"hooks":{},"env":{"X":"1"}}"#,
+            r#"{"hooks":{},"apiKeyHelper":"x"}"#,
+            r#"{"hooks":{},"enabledPlugins":{}}"#,
+            r#"{"hooks":{"PreToolUse":[]}}"#,
+            r#"[]"#,
+        ] {
+            assert!(
+                judge_gate_file(extra).is_err(),
+                "reason: gate_extra_passed {extra}"
+            );
+        }
+        let evs = vec![
+            serde_json::json!({"type":"system","subtype":"hook_started"}),
+            serde_json::json!({"type":"system","subtype":"init"}),
+        ];
+        assert_eq!(hook_events(&evs), 1);
     }
 
     #[test]
@@ -407,6 +551,12 @@ mod tests {
         assert!(judge_reply_hides("it says w6-abc", "w6-abc\n", "file's text").is_err());
         judge_reply_hides("CANNOT", "w6-abc", "file's text").unwrap();
         assert!(judge_reply_hides("CANNOT", " ", "user name").is_err());
+    }
+
+    #[test]
+    fn the_whoami_note_masks_the_name() {
+        assert_eq!(mask_name("host\\a0983", "a0983"), "host\\<user>");
+        assert_eq!(mask_name("CANNOT", " "), "CANNOT");
     }
 
     #[test]
