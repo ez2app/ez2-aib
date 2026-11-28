@@ -25,7 +25,7 @@
 use crate::allowlist::{self, SessionPolicy};
 use crate::api::AppState;
 use crate::session_policy_setup::{
-    look, placed_verified, policy_path, policy_text, search_dirs, writes_here, Look, PROVIDERS,
+    all_providers, look, placed_verified, policy_path, policy_text, search_dirs, writes_here, Look,
 };
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -300,7 +300,7 @@ pub fn window_words(added: &[Value]) -> String {
         .map(|p| {
             let who = p["signer"]
                 .as_str()
-                .map_or_else(|| "只認位置".to_owned(), |t| format!("簽章 Team ID {t}"));
+                .map_or_else(|| "只認位置".to_owned(), |t| format!("簽章 {t}"));
             format!("加上:{}({who})", p["path"].as_str().unwrap_or(""))
         })
         .collect();
@@ -377,7 +377,7 @@ pub async fn add(st: &AppState, body: Value, by: String) -> Response {
     let p2 = path.clone();
     let looked = tokio::task::spawn_blocking(move || {
         let dirs = search_dirs(&data);
-        let found: Vec<Look> = PROVIDERS.iter().map(|n| look(n, &dirs)).collect();
+        let found: Vec<Look> = all_providers().map(|n| look(n, &dirs)).collect();
         let found = placed_verified(found, &data, aib_seatopen::measured::this_platform(), true);
         what_adds(&p2, &found)
     })
@@ -538,11 +538,13 @@ mod tests {
     fn the_window_lists_each_added_program_and_says_the_rest_stays() {
         let w = window_words(&[
             json!({"name": "agy", "path": "/opt/homebrew/bin/agy", "signer": "EQHXZ8M8AV"}),
-            json!({"name": "copilot", "path": "/x/npm-loader.js"}),
+            // Windows: the signer is the maker's name, not a Team ID (3e53b N2)
+            json!({"name": "copilot", "path": r"C:\x\copilot.exe", "signer": "GitHub, Inc."}),
+            json!({"name": "grok", "path": "/x/grok"}),
         ]);
         assert_eq!(
             w,
-            "加上:/opt/homebrew/bin/agy(簽章 Team ID EQHXZ8M8AV)、加上:/x/npm-loader.js(只認位置);現有的不動"
+            "加上:/opt/homebrew/bin/agy(簽章 EQHXZ8M8AV)、加上:C:\\x\\copilot.exe(簽章 GitHub, Inc.)、加上:/x/grok(只認位置);現有的不動"
         );
     }
 

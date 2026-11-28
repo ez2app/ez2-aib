@@ -715,7 +715,8 @@ pub fn env_allowed<'a>(
 /// native executable. On macOS a listed entry that names a signer also needs that real file
 /// signed by it ([`signed_by`], 3e53b PLAN-mac-firstrun r2 乙 / r3): the same `real` that is
 /// returned and run, only the matched entry's signer. A file swapped between this check and
-/// exec is not caught (P8). Windows signers are not checked yet.
+/// exec is not caught (P8). On Windows a signer is the Authenticode leaf subject O, checked
+/// the same way (6770f 11-28, 3e53b: copilot's `GitHub, Inc.`).
 pub fn resolve(argv0: &str, p: &SessionPolicy) -> Result<PathBuf, Refused> {
     let a = Path::new(argv0);
     if !plain_absolute(a) {
@@ -737,7 +738,7 @@ pub fn resolve(argv0: &str, p: &SessionPolicy) -> Result<PathBuf, Refused> {
     if !listed {
         return Err(Refused::Program);
     }
-    if cfg!(target_os = "macos") {
+    if cfg!(any(target_os = "macos", windows)) {
         // every matched entry that names a signer must pass, not only the first (3e53b
         // REVIEW-macfirstrun N1: a hand-edited file listing it twice, the first without a signer)
         for e in &matched {
@@ -771,20 +772,32 @@ pub fn team_id_ok(t: &str) -> bool {
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
 }
 
-/// `real` signed through Apple's root with a Developer ID leaf of Team ID `team`, one codesign
-/// call (the same requirement the page checked before writing the policy).
-fn signed_by(real: &Path, team: &str) -> Result<(), Refused> {
-    if !team_id_ok(team) {
-        return Err(Refused::Signer);
-    }
+/// macOS: `real` signed through Apple's root with a Developer ID leaf of Team ID `signer`, one
+/// codesign call (the same requirement the page checked before writing the policy). Windows:
+/// `real` Authenticode-signed through a trusted root, its leaf subject O exactly `signer`
+/// (the page checked the whole chain with revocation before writing; a start checks none, as
+/// a download's start). Elsewhere a signer is never met.
+fn signed_by(real: &Path, signer: &str) -> Result<(), Refused> {
     #[cfg(target_os = "macos")]
     {
-        crate::provider_maker::mac_signed_by_team(real, team, crate::provider_maker::Strength::Open)
+        if !team_id_ok(signer) {
+            return Err(Refused::Signer);
+        }
+        crate::provider_maker::mac_signed_by_team(
+            real,
+            signer,
+            crate::provider_maker::Strength::Open,
+        )
+        .map_err(|_| Refused::Signer)
+    }
+    #[cfg(windows)]
+    {
+        crate::provider_maker::win_signed_by_org(real, signer, aib_sys::wintrust::Revocation::None)
             .map_err(|_| Refused::Signer)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
-        let _ = real;
+        let _ = (real, signer);
         Err(Refused::Signer)
     }
 }
@@ -1188,6 +1201,35 @@ mod tests {
             .to_string_lossy()
             .to_lowercase()
             .ends_with(r"\system32\ping.exe"));
+    }
+
+    /// 3e53b 11-28 (copilot's GitHub, Inc.): on Windows a listed signer is the Authenticode leaf
+    /// O, checked at every start: a native file not signed so (a copy of ping, no signature
+    /// with it) is refused when its entry names one, and runs when none is named.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_signer_named_is_checked_at_the_start() {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("copilot.exe");
+        std::fs::copy(format!(r"{root}\System32\PING.EXE"), &exe).unwrap();
+        let signed = SessionPolicy {
+            programs: vec![Program {
+                signer: Some("GitHub, Inc.".into()),
+                ..prog("copilot", &exe)
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve(exe.to_str().unwrap(), &signed),
+            Err(Refused::Signer),
+            "reason: windows_signer_not_checked"
+        );
+        let unsigned = SessionPolicy {
+            programs: vec![prog("copilot", &exe)],
+            ..Default::default()
+        };
+        assert!(resolve(exe.to_str().unwrap(), &unsigned).is_ok());
     }
 
     #[cfg(unix)]

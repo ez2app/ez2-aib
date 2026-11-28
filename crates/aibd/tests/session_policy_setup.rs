@@ -109,7 +109,9 @@ async fn the_page_writes_the_policy_once_after_a_fresh_owner_check() {
             // B3: grok is looked for too; nothing here
             ("grok".to_owned(), "not_found".to_owned()),
             // B4: agy too
-            ("agy".to_owned(), "not_found".to_owned())
+            ("agy".to_owned(), "not_found".to_owned()),
+            // copilot (native, or npm's platform package's native file); nothing here
+            ("copilot".to_owned(), "not_found".to_owned())
         ],
         "{}",
         r.body

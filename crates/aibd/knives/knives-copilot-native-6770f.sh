@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix   # the tests make links and fake executables (cfg(unix))
+# CN1–CN9 (6770f 11-28; CN8 the Windows leaf O; CN9 copilot not counted on Windows; f163c NARROW-copilot-install-ways andywin + this Mac's codesign; 3e53b REVIEW-copilotnode r4 N1):
+# copilot by any of its maker's ways is a native file: npm's install runs its platform package's GitHub-signed native file
+# (Team ID VEKTX9H2N7), found from npm's entry in npm's global folder, its real path inside the entry's @github, checked as
+# any native's; refused, nothing else is taken; node never runs copilot. Each rule broken turns its test red. Run from the repo root.
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '            let inside = std::fs::canonicalize(&exe).is_ok_and(|r| r.starts_with(github));' \
+  '            let inside = std::fs::canonicalize(&exe).is_ok_and(|r| r.starts_with(github) || !r.as_os_str().is_empty()); // knife' \
+  --expect-fail session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '    if packaged.kind != LookKind::NotFound {' \
+  '    if packaged.kind == LookKind::Native { // knife' \
+  --expect-fail session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '    let package = format!("{name}-{os}-{arch}");' \
+  '    let package = format!("{name}-{arch}-{os}"); // knife' \
+  --expect-fail session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '            std::fs::canonicalize(r).is_ok_and(|r| real.starts_with(&r) && real != r.as_path())' \
+  '            std::fs::canonicalize(r).is_ok_and(|r| real.starts_with(&r) || real != r.as_path()) // knife' \
+  --expect-fail session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '            COPILOT_ENTRY.iter().fold(d.clone(), |p, part| p.join(part))' \
+  '            COPILOT_ENTRY.iter().fold(d.join("x"), |p, part| p.join(part)) // knife' \
+  --expect-fail session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '            github.join(&package),' \
+  '            github.join(&package).join("x"), // knife' \
+  --expect-fail session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::npm_s_copilot_runs_its_own_signed_native_file_not_node
+python3 -I scripts/knife.py crates/aibd/src/provider_fetch/maker.rs \
+  '    ("copilot", "VEKTX9H2N7"),' \
+  '    ("copilot", "5Y6N3AJ54S"), // knife' \
+  --expect-fail provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id \
+  -- cargo test -p aibd --locked --lib provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id
+python3 -I scripts/knife.py crates/aibd/src/provider_fetch/maker.rs \
+  'pub const POLICY_ORGS: [(&str, &str); 1] = [("copilot", "GitHub, Inc.")];' \
+  'pub const POLICY_ORGS: [(&str, &str); 1] = [("copilot", "X Corp.")]; // knife' \
+  --expect-fail provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id \
+  -- cargo test -p aibd --locked --lib provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id
+python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
+  '    !(windows && name == COPILOT)' \
+  '    !(windows && name == "none") // knife' \
+  --expect-fail session_policy_setup::tests::copilot_does_not_open_on_windows_yet \
+  -- cargo test -p aibd --locked --lib session_policy_setup::tests::copilot_does_not_open_on_windows_yet
