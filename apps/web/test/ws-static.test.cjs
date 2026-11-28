@@ -1104,7 +1104,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         act: async (t, f) => { c.sent.push([t, f]); if (c.fail) throw c.fail; return { ok: true, at: '2026-11-26T05:00:00Z', source: 'opened' }; },
         get: async () => { c.loads++; return c.next || null; }, soft: (p) => p, render: () => { c.renders++; }, localStorage: { m: {}, getItem(k) { return this.m[k] || null; }, setItem(k, v) { this.m[k] = v; }, removeItem(k) { delete this.m[k]; } } };
       vm.createContext(c);
-      vm.runInContext(ws.slice(g0, g1) + '\nthis.X = { GUIDE_W, GUIDE_GO, GUIDE_LIT, GUIDE_STEPS, gState, guideCur, guideNew, guideHtml, guidePreHtml, guideDim, guideOnPanel, guidePick, guideBlocked, guidePathD, gSkipped, guideSkip, gDown, guideLoad, guideRouteOn, hrCheck };', c);
+      vm.runInContext(ws.slice(g0, g1) + '\nthis.X = { GUIDE_W, GUIDE_GO, GUIDE_LIT, GUIDE_STEPS, gState, guideCur, guideNew, guideHtml, guidePreHtml, guideDim, guideOnPanel, guidePick, guideBlocked, guidePathD, gSkipped, guideSkip, gDown, guideLoad, guideRouteOn, hrCheck, sfCopy };', c);
       return c;
     };
     const st = (id, done, why, na) => Object.assign({ id, why }, done === undefined ? {} : { done }, na ? { next_act: na } : {});
@@ -1168,6 +1168,30 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => ['not_yet', 'after_add'].every((k) => r.X.GUIDE_W[l].whyStep.host_reach[k]) && ['ok', 'no_key', 'no_ssh', 'no_answer', 'refused', 'unexpected', 'btn', 'busy', 'last', 'none', 'fail'].every((k) => r.X.GUIDE_W[l].reach[k])), 'reason: host_reach_four_langs');
     })());
     ok(ws.includes("      if (x.closest('[data-greach]')) return hrCheck();"), 'reason: host_reach_click_wired');
+    // 6770f IFACE-site-first r0 §三:B3 host_handoff / B4 site_first 照 aibd 的 why 寫自己的字;howto 只給複製一句話(頁面不產簽核單、不寫真網域);站網址只在 ok 且形狀對才畫
+    lateChecks.push((async () => {
+      const r = mk(); r.S.version = { dev: false }; r.S.gOpen = { hosts: true };
+      const gH = (hh, sf, extra) => Object.assign({ panel_lit: true, projects: [{ id: 'start', lit: true, steps: [st('health', true, 'ok'), st('pair', true, 'paired'), cOk, aOk, fOk, tOk] },
+        { id: 'hosts', lit: true, steps: [st('host_add', true, 'ok'), st('host_reach', true, 'ok'), hh, sf] }] }, extra || {});
+      r.S.guide = gH(st('host_handoff', false, 'no_container', null), st('site_first', false, 'no_receipt', 'site_first_howto'));
+      let h = r.X.guideHtml();
+      ok(/title="還沒有可以交出去的測試容器\(先完成「第一個網站」\)"/.test(h) && /title="還沒開過測試站"/.test(h) && /data-gsfcopy="1">複製要給 AI 的話</.test(h) && h.includes('請 AI 夥伴照「開測試站」流程產簽核單') && !/ez2\.site|testdm/.test(h), 'reason: site_first_howto_row');
+      let cp = ''; r.navigator = { clipboard: { writeText: async (x) => { cp = x; } } }; await r.X.sfCopy();
+      ok(cp === r.X.GUIDE_W['zh-TW'].site.prompt && /ez2-cloud-site-manual/.test(cp) && !/ez2\.site|testdm|\d+\.\d+\.\d+\.\d+/.test(cp) && /data-gsfcopy="1">已複製</.test(r.X.guideHtml()), 'reason: site_first_copy_prompt');
+      r.navigator = { clipboard: { writeText: async () => { throw new Error('denied'); } } }; await r.X.sfCopy(); ok(/data-gsfcopy="1">複製要給 AI 的話</.test(r.X.guideHtml()), 'reason: site_first_copy_fail_honest');
+      r.S.guide = gH(st('host_handoff', false, 'no_seat', 'open_host_seat'), st('site_first', false, 'not_registered', 'site_first_register')); h = r.X.guideHtml();
+      ok(/title="測試容器有了,還沒有一位管理主機的夥伴"/.test(h) && /title="測試站開好了,它的容器還沒登記給 AIB"/.test(h) && /data-ggo="open_host_seat"[^>]*>開一位管理主機的夥伴</.test(h) && !/data-gsfcopy/.test(h), 'reason: host_handoff_no_seat_row');
+      ok(r.X.GUIDE_GO.open_host_seat.to.length === 1 && r.X.GUIDE_GO.open_host_seat.to[0] === '[data-add="1"]', 'reason: host_handoff_route_stops_at_add');
+      r.hsWinWait = () => true; h = r.X.guideHtml(); ok(h.includes('這版 Windows 還不能開管理主機的夥伴'), 'reason: host_handoff_windows_words'); delete r.hsWinWait;
+      r.S.guide = gH(st('host_handoff', true, 'ok'), st('site_first', true, 'ok'), { site_url: 'https://site-a.example.test' }); h = r.X.guideHtml();
+      ok(/<a class="k g" href="https:\/\/site-a\.example\.test" target="_blank" rel="noopener noreferrer">打開測試站<\/a>/.test(h), 'reason: site_first_ok_link');
+      for (const bad of ['http://site-a.example.test', 'https://site-a.example.test/x', 'javascript:alert(1)', 'https://-a.example.test', 'https://A.example.test']) { r.S.guide = gH(st('host_handoff', true, 'ok'), st('site_first', true, 'ok'), { site_url: bad }); ok(!/打開測試站/.test(r.X.guideHtml()), 'reason: site_first_url_shape ' + bad); }
+      r.S.guide = gH(st('host_handoff', true, 'ok'), st('site_first', false, 'not_registered', 'site_first_register'), { site_url: 'https://site-a.example.test' }); ok(!/打開測試站/.test(r.X.guideHtml()), 'reason: site_first_url_only_when_ok');
+      r.S.guide = gH(st('host_handoff', null, 'source_error'), st('site_first', false, 'no_server')); h = r.X.guideHtml();
+      ok(/title="先登記一台伺服器\(上面「加一台主機」\)"/.test(h), 'reason: site_first_no_server_words');
+      ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => { const T = r.X.GUIDE_W[l]; return ['no_container', 'no_seat', 'source_error'].every((k) => T.whyStep.host_handoff[k]) && ['no_server', 'no_receipt', 'not_registered', 'source_error'].every((k) => T.whyStep.site_first[k]) && ['howto', 'copy', 'copied', 'prompt', 'open', 'winNo'].every((k) => T.site[k]) && T.go.open_host_seat; }), 'reason: site_first_four_langs');
+    })());
+    ok(ws.includes("      if (x.closest('[data-gsfcopy]')) return sfCopy();"), 'reason: site_first_copy_wired');
     // 舊 aibd(404 ⇒ null):整塊不出、面板不動、配對頁不加
     c.S.guide = null;
     const panel = '<div class="apsrc">從這台 AIB 讀的</div><button type="button" class="apc on" data-apcat="life">生活</button><button type="button" class="apc" data-apcat="work">工作</button><button type="button" class="apc sub on" data-apsub="life:0">聊天陪伴</button><button type="button" class="apc sub" data-apsub="life:1">分身</button><button type="button" class="apc" data-aprc="design:0">設計</button><button type="button" class="aprh" data-aprow="brand" aria-expanded="false"><span>AI</span></button><button type="button" class="aprh" data-aprow="mode" aria-expanded="false"><span>模式與權限</span></button><button type="button" class="aprh" data-aprow="persona" aria-expanded="false"><span>人格</span></button><button type="button" class="apmh" data-apmine="1">我的 AI 夥伴</button><button type="button" class="go" data-addgo="1">開</button>';

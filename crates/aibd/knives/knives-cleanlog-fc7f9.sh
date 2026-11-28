@@ -441,6 +441,22 @@ k '    if (!hsIp(addr)) return HS_WHY.host_addr_not_ip;' '    // knife SRV6'
 k '    if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) return HS_WHY.bad_name;' '    // knife SRV7'
 # SRV8 出口 IP 不核(6770f 210c83ce9e 登記伺服器)
 k '    if (from && !hsIp(from)) return HS_WHY.bad_reach_from;' '    // knife SRV8'
+# SF1 B3/B4 列不畫子列(6770f IFACE-site-first r0 §三)
+k '      if (s.id === '\''host_handoff'\'' || s.id === '\''site_first'\'') out.push(sfHtml(s, S.guide));' '      if (s.id === '\''host_handoff_x'\'') out.push(sfHtml(s, S.guide));'
+# SF3 站網址不核形狀(6770f IFACE-site-first r0 §三)
+k '/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(G.site_url)' '/./.test(G.site_url)'
+# SF4 沒到 ok 也出站網址(6770f IFACE-site-first r0 §三)
+k '    if (s.why === '\''ok'\'' && u) return' '    if (u) return'
+# SF5 複製鈕沒接(6770f IFACE-site-first r0 §三)
+k '      if (x.closest('\''[data-gsfcopy]'\'')) return sfCopy();' '      if (x.closest('\''[data-gsfcopy-x]'\'')) return sfCopy();'
+# SF6 Windows 不說還不能(6770f IFACE-site-first r0 §三)
+k 's.why === '\''no_seat'\'' && typeof hsWinWait === '\''function'\'' && hsWinWait() ?' 'false ?'
+# SF7 路線直接點進管理主機(6770f IFACE-site-first r0 §三)
+k '    open_host_seat: { to: ['\''[data-add="1"]'\''] },' '    open_host_seat: { to: ['\''[data-add="1"]'\'', '\''.adlg [data-addm=host]'\''] },'
+# SF8 B3/B4 借用通用字(6770f IFACE-site-first r0 §三)
+k 'no_container: '\''還沒有可以交出去的測試容器(先完成「第一個網站」)'\'', ' 'no_container_x: '\''還沒有可以交出去的測試容器(先完成「第一個網站」)'\'', '
+# SF9 複製失敗也說已複製(6770f IFACE-site-first r0 §三)
+k 'S.gsfCopied = true; } catch (e) { S.gsfCopied = false; }' 'S.gsfCopied = true; } catch (e) { S.gsfCopied = true; }'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
