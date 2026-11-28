@@ -1300,7 +1300,8 @@ impl Owner {
     /// [`dry_held`] for this owner: read only.
     pub fn dry_held(&self, ticket: &str, ask: &Ask) -> bool {
         let now = (self.clock)();
-        (self.dry)()
+        let held_while_dry = (self.dry)();
+        held_while_dry
             && self.slots().get(ticket).is_some_and(|v| {
                 v.by == ask.by
                     && !v.rec.used
