@@ -1337,7 +1337,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // Andy 04:4x(ORDER-s1fix 第 6 條):品牌改下拉,一項 = 品牌 · aibd 給的預設模型;開不了的列著、disabled、寫原因;選了才換、不支援的模式退回討論研究
   ok(ws.includes("const p = providers().find((x) => x.key === k && x.open);") && ws.includes("if (!p.modes.includes(S.add.mode)) S.add.mode = 'safe';") && /\.adlg \.apsel\{width:100%;min-height:42px/.test(css), 'reason: s1d_brand_select');
   // S1f(08de5 A13 + Andy 05:1x):下拉逐個列 aibd 給的模型(預設第一),沒有清單才只列預設;開不了整組灰寫原因;值 = 品牌|模型;開品牌列或換一家就重讀 version + usage
-  { const src = ['  const apPvLabel = ', '  const apPvModel = ', '  function apPvOpts('].map((h) => { const i = ws.indexOf(h); return i < 0 ? '' : h.startsWith('  function') ? ws.slice(i, ws.indexOf('\n  }\n', i) + 4) : ws.slice(i, ws.indexOf('\n', i) + 1); }).join('');
+  { const src = ['  const apPvLabel = ', '  const apPvModel = ', '  const apPvWhy = ', '  function apPvOpts('].map((h) => { const i = ws.indexOf(h); return i < 0 ? '' : h.startsWith('  function') ? ws.slice(i, ws.indexOf('\n  }\n', i) + 4) : ws.slice(i, ws.indexOf('\n', i) + 1); }).join('');
     const cx = vm.createContext({ esc: (x) => String(x).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';'), dfltModel: (id) => (id === 'claude' ? 'opus' : '') }); vm.runInContext(src + '\nthis.O = apPvOpts; this.M = apPvModel;', cx);
     const cl = { key: 'claude', id: 'claude', name: 'Claude', open: true, models: [{ id: 'opus', label: 'Opus <x>', dflt: true }, { id: 'sonnet', label: 'Sonnet', used: true }] };
     const h1 = cx.O(cl, cl, { provider: 'claude', model: 'sonnet' });
@@ -2949,6 +2949,21 @@ lateChecks.push((async () => {
       bx.has = true; await bx.L().catch(() => 0); ok(calls.length === 1 && calls[0] === 'clean_log', 'reason: cl_log_act_calls ' + calls.join(','));
     })());
   }
+  { // ebab8 19:22 Andy n=55 截圖:灰列只寫「這台沒設定」、沒說下一步 ⇒ 灰列與下拉下面那行都寫按哪(spFix / spNote)
+    const sl = (h) => { const i = ws.indexOf(h); return h.startsWith('  function') ? ws.slice(i, ws.indexOf('\n  }\n', i) + 4) : ws.slice(i, ws.indexOf('\n', i) + 1); };
+    const fx = vm.createContext({ S: {}, SP_ADD: 'session_policy_add', has: true, esc: (x) => String(x).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';') });
+    fx.hasAct = (n) => n === 'session_policy_add' && fx.has;
+    vm.runInContext(['  function spWould(', '  function spFix(', '  function spNote(', '  const apPvWhy = '].map(sl).join('') + '\nthis.F = spFix; this.N = spNote; this.W = apPvWhy;', fx);
+    const grok = { key: 'grok', name: 'Grok', open: false, why: '這台沒設定' }, cop = { key: 'copilot', name: 'Copilot', open: false, why: '這台沒設定' };
+    const f0 = fx.F('grok');
+    fx.S.sp = { d: { policy: 'loaded', can_add: true, would_add: [{ name: 'copilot', path: '/opt/homebrew/bin/copilot' }] } };
+    const f1 = fx.F('copilot'), f2 = fx.F('grok'); fx.has = false; const f3 = fx.F('copilot'); fx.has = true;
+    ok(f0 === '這台的開席設定還沒列它,要先在設定裡加上它' && f1 === '按視窗上面的「補登到開席設定」' && f2 === 'AIB 在這台沒找到它的程式,裝好後重開這個視窗' && f3 === f2, 'reason: sp_fix_next_step ' + [f0, f1, f2, f3].join('|'));
+    ok(fx.W(cop) === '這台沒設定 · 按視窗上面的「補登到開席設定」' && fx.W({ why: '這版還不能開' }) === '這版還不能開' && fx.W({}) === '這台還不能開', 'reason: sp_grey_row_next ' + fx.W(cop));
+    const n = fx.N([{ key: 'claude', name: 'Claude', open: true }, grok, cop, { key: 'agy', name: 'Antigravity', open: false, why: '這台沒設定' }, { key: 'codex', name: 'Codex', open: false, why: '這台沒裝' }]);
+    ok(n === '<div class="apn anext" role="status">Grok、Antigravity:這台沒設定 · AIB 在這台沒找到它的程式,裝好後重開這個視窗</div><div class="apn anext" role="status">Copilot:這台沒設定 · 按視窗上面的「補登到開席設定」</div>' && fx.N([{ key: 'claude', open: true }]) === '', 'reason: sp_note_under_picker ' + n);
+    ok(ws.includes("開不了的也列著、不能選,後面寫原因</div>${spNote(PV)}${modelLine(A, pv)}") && ws.includes(" — 不能選:${esc(apPvWhy(p))}\" disabled>"), 'reason: sp_note_wired');
+  }
   { // ebab8 18:41 乾淨安裝截圖三條:頻率上限白話 + 時分、結果獨立一行、開不了席的標題改下一步導向、教學格「裝好 Claude 並登入」
     const g = vm.createContext({ REPO_WHY: {} }); vm.runInContext(ws.slice(ws.indexOf('  function gateWhy(e) {'), ws.indexOf('\n  }\n', ws.indexOf('  function gateWhy(e) {')) + 4) + '\nthis.G = gateWhy;', g);
     const l1 = g.G({ reason: 'pair_touch_limited', body: { retry_hms: '18:48:45' } }), l2 = g.G({ reason: 'pair_touch_limited', body: {} });
@@ -2977,7 +2992,7 @@ lateChecks.push((async () => {
       bx2.fail = 'policy_changed'; await bx2.A(); ok(bx2.S.sp.amsg.bad && bx2.S.sp.amsg.text === cs.E.policy_changed, 'reason: sp_add_err_text');
       bx2.fail = 'cancel'; await bx2.A(); ok(bx2.S.sp.amsg.text === 'ERR', 'reason: sp_add_other_err');
     })());
-    ok(ws.includes("if (S.add && x.closest('[data-spadd]')) { spAdd(); return; }") && ws.includes("<div class=\"apsrc\">${esc(apSrc())}</div>${guideTourLine()}${spAddHtml()}") && ws.includes("aria-label=\"關閉\">✕</button></div>\n      ${spAddHtml()}${S.sp && S.sp.d && spNeed(S.sp.d)") && ws.includes("session_policy_add: () => ['補登到開席設定', [['加上',") && ws.includes("['', '現有的不動;名單與路徑以系統窗為準']") && ws.includes("這台沒設定: spWould(S.sp && S.sp.d).length && S.sp.d.can_add === true ? '按上面的「補登到開席設定」'"), 'reason: sp_add_wiring');
+    ok(ws.includes("if (S.add && x.closest('[data-spadd]')) { spAdd(); return; }") && ws.includes("<div class=\"apsrc\">${esc(apSrc())}</div>${guideTourLine()}${spAddHtml()}") && ws.includes("aria-label=\"關閉\">✕</button></div>\n      ${spAddHtml()}${S.sp && S.sp.d && spNeed(S.sp.d)") && ws.includes("session_policy_add: () => ['補登到開席設定', [['加上',") && ws.includes("['', '現有的不動;名單與路徑以系統窗為準']") && ws.includes(": FIX[p.why] ? '。怎麼辦:' + esc(FIX[p.why]) : p.why === '這台沒設定' ? '。怎麼辦:' + esc(spFix(p.key)) : ''}"), 'reason: sp_add_wiring');
   }
   { // 6770f 5caeae62d6:Copilot 跑原生檔(kind native、signer Team ID),node 退路拿掉;npm 列顯示 aibd 的 why
     const a = ws.indexOf('  const SP_KINDS = '), b = ws.indexOf('  function spCard(SP) {');

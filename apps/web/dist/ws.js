@@ -7343,9 +7343,11 @@
   const apPvLabel = (p) => p.name + ' · ' + (dfltModel(p.id) || '它自己的預設模型');
   // 選中的那一個模型(A.model 空 = 用預設);下拉值 = 品牌|模型
   const apPvModel = (p, A) => (A && A.provider === p.key && A.model && (p.models || []).some((m) => m.id === A.model) ? A.model : '');
+  // ebab8 19:22 Andy n=55 截圖:灰列只寫「這台沒設定」、沒說下一步按哪 ⇒ 灰列後面接下一步(spFix)
+  const apPvWhy = (p) => (p.why || '這台還不能開') + (p.why === '這台沒設定' ? ' · ' + spFix(p.key) : '');
   function apPvOpts(p, pv, A) {
     const L = p.models && p.models.length ? p.models : null, cur = pv && p.key === pv.key ? apPvModel(p, A) : null;
-    if (!p.open) return `<optgroup label="${esc(p.name)} — 不能選:${esc(p.why || '這台還不能開')}" disabled><option value="${esc(p.key)}|" disabled>${esc(apPvLabel(p))}</option></optgroup>`;
+    if (!p.open) return `<optgroup label="${esc(p.name)} — 不能選:${esc(apPvWhy(p))}" disabled><option value="${esc(p.key)}|" disabled>${esc(apPvLabel(p))}</option></optgroup>`;
     if (!L) return `<option value="${esc(p.key)}|" ${cur !== null ? 'selected' : ''}>${esc(apPvLabel(p))}</option>`;
     // ebab8 BUG-addai-picker B1:沒設預設時 aibd 清單沒有 default 那列 ⇒ 沒有 option selected、瀏覽器顯示第一個(跟表頭「它自己的預設模型」不一致)⇒ 補一列預設列
     const pad = L.some((m) => m.dflt) ? '' : `<option value="${esc(p.key)}|" ${cur !== null && !cur ? 'selected' : ''}>${esc(p.name + ' · 它自己的預設模型')}</option>`;
@@ -8043,6 +8045,18 @@
   function spWould(d) {
     return (d && Array.isArray(d.would_add) ? d.would_add : []).filter((w) => w && typeof w.name === 'string' && w.name && typeof w.path === 'string').slice(0, 10).map((w) => ({ name: w.name, path: w.path, signer: typeof w.signer === 'string' && w.signer ? w.signer : null }));
   }
+  // 這台沒設定的下一步:補登框有出且列著它 ⇒ 指到鈕;aibd 讀過這台、補登清單沒有它 ⇒ 是這台沒找到它的程式;還沒讀到(舊 aibd / 讀不到)⇒ 照舊說要先加進設定
+  function spFix(key) {
+    const d = S.sp && S.sp.d;
+    if (d && d.policy === 'loaded' && d.can_add === true && hasAct(SP_ADD) === true && spWould(d).some((w) => w.name === key)) return '按視窗上面的「補登到開席設定」';
+    if (d && d.policy === 'loaded' && Array.isArray(d.would_add)) return 'AIB 在這台沒找到它的程式,裝好後重開這個視窗';
+    return '這台的開席設定還沒列它,要先在設定裡加上它';
+  }
+  // 下拉下面也寫一行:哪幾家是「這台沒設定」、各自下一步(Andy 看下拉時不用往上找)
+  function spNote(PV) {
+    const G = {}; (PV || []).filter((p) => !p.open && p.why === '這台沒設定').forEach((p) => { const t = spFix(p.key); (G[t] = G[t] || []).push(p.name); });
+    return Object.keys(G).map((t) => `<div class="apn anext" role="status">${esc(G[t].join('、'))}:這台沒設定 · ${esc(t)}</div>`).join('');
+  }
   function spAddHtml() {
     const SP = S.sp, d = SP && SP.d; if (!d) return '';
     const msg = SP.amsg ? `<div class="${SP.amsg.bad ? 'aerr' : 'aok'}" role="${SP.amsg.bad ? 'alert' : 'status'}">${esc(SP.amsg.text)}</div>` : '';
@@ -8288,9 +8302,9 @@
     const step = A.busy ? (A.step === 2 ? '掛角色中…' : '開席中…') : '開';
     // Andy 11-19 11:3x:品牌不能開時整個視窗還能一路選到底、「開」是灰的卻沒說為什麼 ⇒ 最上面講原因和怎麼辦,其餘先不顯示
     // Andy 11-26 02:0x「用那台既有的登入,過期或沒有一樣彈出綁定視窗」:沒登入 / 過期不叫人去終端機,就地接同一張重新登入卡(TABLE-win-login-on-open-fc7f9-1126 §F)
-    const FIX = { 這台沒裝: '在這台裝好它的命令列程式,再重開這個視窗', 這台沒設定: spWould(S.sp && S.sp.d).length && S.sp.d.can_add === true ? '按上面的「補登到開席設定」' : '這台的開席設定還沒列它,要先在設定裡加上它', 這版還不能開: '這版 AIB 還不會開它,等新版' };
+    const FIX = { 這台沒裝: '在這台裝好它的命令列程式,再重開這個視窗', 這台沒設定: '', 這版還不能開: '這版 AIB 還不會開它,等新版' };
     if (!pv) {
-      const why = PV.map((p) => `<li><b>${esc(p.name)}</b>:${esc(p.why || '這台還不能開')}${p.nl && RELOG_NAME[p.key] ? '。' + addLoginCard(p.key) : lcNeeds(p.key) ? '。' + `<span class="anlc">${lcCard(p.key)}</span>` : FIX[p.why] ? '。怎麼辦:' + esc(FIX[p.why]) : ''}</li>`).join('');
+      const why = PV.map((p) => `<li><b>${esc(p.name)}</b>:${esc(p.why || '這台還不能開')}${p.nl && RELOG_NAME[p.key] ? '。' + addLoginCard(p.key) : lcNeeds(p.key) ? '。' + `<span class="anlc">${lcCard(p.key)}</span>` : FIX[p.why] ? '。怎麼辦:' + esc(FIX[p.why]) : p.why === '這台沒設定' ? '。怎麼辦:' + esc(spFix(p.key)) : ''}</li>`).join('');
       // 母體頁(管預覽的那一頁)用的是母體自己的登入,本來就開不了席 ⇒ 不叫人去登入,導去預覽開席
       const pvGo = !inPreview() && Array.isArray(S.pvs) && S.pvs.some((x) => !x.sample);
       if (pvGo) return `<div class="dlgbg"><div class="adlg" role="dialog" aria-label="新增 AI 夥伴">
@@ -8307,7 +8321,7 @@
     const roN = A.role ? ((roleList().find((r) => r.uid === A.role) || {}).name || A.role) : '不掛';
     const hoN = A.ho ? String(A.ho).split(/[\\/]/).pop() : '不帶';
     const set = A.plan ? `<div class="apblk apset"><div class="aplab"><span class="apstep">${apRecent().length ? 3 : 2}</span><b>帶出的設定</b>點任一列展開、直接改</div>
-      ${apRow(A, 'brand', 'AI', esc(apPvModel(pv, A) ? pv.name + ' · ' + ((pv.models.find((m) => m.id === A.model) || {}).label || A.model) : apPvLabel(pv)), `${brand}<div class="apn">選單列的是這台 AIB 現在能開的 AI;開不了的也列著、不能選,後面寫原因</div>${modelLine(A, pv)}`)}
+      ${apRow(A, 'brand', 'AI', esc(apPvModel(pv, A) ? pv.name + ' · ' + ((pv.models.find((m) => m.id === A.model) || {}).label || A.model) : apPvLabel(pv)), `${brand}<div class="apn">選單列的是這台 AIB 現在能開的 AI;開不了的也列著、不能選,後面寫原因</div>${spNote(PV)}${modelLine(A, pv)}`)}
       ${apRow(A, 'mode', '模式與權限', (A.tpl && ptOf(A.tpl) ? esc(ptOf(A.tpl).name) + ' <em class="ptex">我的模板 · 底 ' + esc((AP_MODE[A.mode] || AP_MODE.safe)[0]) + '</em> ' : esc((AP_MODE[A.mode] || AP_MODE.safe)[0])) + ` <em class="adang d${A.mode === 'dgrs' ? 4 : A.mode === 'host' ? 3 : A.mode === 'work' ? 2 : 1}">危險程度:${esc((AP_MODE[A.mode] || AP_MODE.safe)[1])}</em>`, `<div class="amds">${mode}</div>${winHost && !(S.version && S.version.capabilities && (S.version.capabilities.net || S.version.capabilities.mode_net)) ? `<div class="apn">${esc(HS_WIN_NET)}</div>` : ''}${ptBlock(A)}${apCmp(A, { work: canW, dgrs: canD && !inPreview(), host: hsCan(pv) && !hsWinWait(), net: pv })}${ptFine(A)}`)}
       ${A.mode === 'host' ? hsRow(A) : hsRowOff(A)}
       ${repoBlk.trim() ? apRow(A, 'repo', '存哪裡', esc(curRepo(A) || (A.withSeat ? '跟 @' + seatShort(seatById(A.withSeat) || { seat_id: A.withSeat }) + ' 同一個資料夾' : '系統新開的資料夾')), repoBlk) : ''}

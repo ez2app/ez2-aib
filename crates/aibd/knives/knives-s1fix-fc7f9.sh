@@ -26,7 +26,7 @@ k 'if (r && r.scrollIntoView) r.scrollIntoView({ block: '\''nearest'\'' }); A.re
 # PGSF9
 k 'S.add.reveal = !!S.add.rowOpen; render();' 'render();'
 # PGSF10
-k ' — 不能選:${esc(p.why || '\''這台還不能開'\'')}" disabled>' '" disabled>'
+k ' — 不能選:${esc(apPvWhy(p))}" disabled>' '" disabled>'
 # PGSF11
 k '    if (!A.dflt && pv) { A.dflt = true; if (canW) A.mode = '\''work'\''; }' '    if (!A.dflt && pv) { A.dflt = true; if (canW) { A.mode = '\''work'\''; if (WSO.length) A.withSeat = WSO[0].seat_id; } }'
 # PGSF12
