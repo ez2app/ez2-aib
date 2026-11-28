@@ -819,6 +819,12 @@ k 'R.available : Math.min(50, L.reduce((a, x) => a + x.count, 0));' 'R.available
 k 'Object.prototype.hasOwnProperty.call(P, '\''codex'\'') ? P.codex : null' 'P.codex'
 # PRC6 券沒接進重設列(08de5 d632e01c3d 重設券 11-29)
 k 'return (typeof resetCredits === '\''function'\'' ? resetCredits(k) : '\'''\'') + (h ?' 'return '\'''\'' + (h ?'
+# PMS1 抬頭不加實際模型(08de5 f581e82143 model_seen 11-29)
+k 's.model].filter(Boolean).join('\'' '\''), modelSeen(s)].filter(Boolean)' 's.model].filter(Boolean).join('\'' '\''), '\'''\''].filter(Boolean)'
+# PMS2 實際模型不驗形狀(08de5 f581e82143 model_seen 11-29)
+k '/^[A-Za-z0-9 ._()/-]{1,64}$/.test(s.model_seen) && s.model_seen !== s.model' 'true && s.model_seen !== s.model'
+# PMS3 相同時寫兩次(08de5 f581e82143 model_seen 11-29)
+k '&& s.model_seen !== s.model ? s.model_seen : '\'''\'');' '? s.model_seen : '\'''\'');'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

@@ -4330,6 +4330,13 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(body.includes("const rw = !(se && se.state === 'running') && typeof s.start_refused_why === 'string' && s.start_refused_why ? `<span class=\"srw\" role=\"note\">上次沒開起來:${esc(openWhy(s.start_refused_why))}</span>` : '';") && body.includes("${seatModeTag(s.mode)}${rw}${repoTag(s)}"), 'reason: seat_start_refused_why_not_shown'); }
 }
 
+// 08de5 f581e82143 seat.model_seen:抬頭「品牌 開席選的 · 實際模型」,相同只一次;null / 怪名字照舊
+{
+  const a = ws.indexOf('  const modelSeen = (s) =>'), b = ws.indexOf('\n', ws.indexOf('  const modelText = (s) =>', a)) + 1;
+  const box = {}; vm.createContext(box); vm.runInContext(ws.slice(a, b) + 'this.f = modelText;', box);
+  ok(box.f({ provider: 'claude', model: 'opus', model_seen: 'claude-opus-5-5' }) === 'Claude opus · claude-opus-5-5' && box.f({ provider: 'codex', model: 'gpt-6.1-sol', model_seen: 'gpt-6.1-sol' }) === 'Codex gpt-6.1-sol' && box.f({ provider: 'grok', model: null, model_seen: null }) === 'Grok' && box.f({ provider: 'claude', model_seen: 'x<b>y' }) === 'Claude' && box.f({ provider: 'claude', model_seen: 'a'.repeat(65) }) === 'Claude' && box.f({ provider: 'codex', model_seen: 'gpt-6 (high)/x_1' }) === 'Codex · gpt-6 (high)/x_1', 'reason: model_seen_text ' + box.f({ provider: 'claude', model: 'opus', model_seen: 'claude-opus-5-5' }));
+}
+
 // Andy 11-27 21:0x–21:3x(f163c REVIEW-evdq-3792bd21 N1):AI 登入卡 — 每家自己的瀏覽器鍵、預設收合、收合固定兩格、沒寫重置時間的 100% 也算滿;節省時間「設定」鈕在看板左邊
 {
   const a = ws.indexOf('  const ACU_ENGINE'), b = ws.indexOf('\n  }\n', ws.indexOf('function aiLoginHtml')) + 4;

@@ -147,7 +147,9 @@
   const brandAvatar = (p) => { const k = pvKey(p); return { key: k, cls: BRAND[k] || 'bn', mark: brandMark(k) }; };
   function seatAvatar(s) { return brandAvatar(s && s.provider); }
   const brandBox = (p, cls) => { const av = brandAvatar(p); return `<span class="lg sm ${av.cls}${cls ? ' ' + cls : ''}" aria-hidden="true">${av.mark}</span>`; };
-  const modelText = (s) => [s.provider ? s.provider[0].toUpperCase() + s.provider.slice(1) : '', s.model].filter(Boolean).join(' ');
+  // 08de5 f581e82143:GET /seats 的 model_seen = 這一席最新一段自己報的模型;「品牌 開席選的 · 實際的」,相同只寫一次;形狀不合當沒有
+  const modelSeen = (s) => (s && typeof s.model_seen === 'string' && /^[A-Za-z0-9 ._()/-]{1,64}$/.test(s.model_seen) && s.model_seen !== s.model ? s.model_seen : '');
+  const modelText = (s) => [[s.provider ? s.provider[0].toUpperCase() + s.provider.slice(1) : '', s.model].filter(Boolean).join(' '), modelSeen(s)].filter(Boolean).join(' · ');
   // 一個標誌:品牌色 + 外框(綠 = 在跑,金 = 等回應 / 等你決定);滑過看席位與模型;雙擊切到該席
   function logo(s, size, extra, tipOverride) {
     const av = seatAvatar(s), b = av.cls;
