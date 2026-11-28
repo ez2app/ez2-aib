@@ -29,4 +29,4 @@ k "const iv = typeof ivHtml === 'function' ? ivHtml('ext') : '';" "const iv = ''
 # PLGIC3 外掛宮格簡述當 HTML => plg_grid_render_missing 紅
 k '`<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button>${btn ? `<span class="icsw">' '`<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${sm}</span></button>${btn ? `<span class="icsw">'
 # THG1 佈景宮格簡述當 HTML => theme_grid_render_missing 紅
-k 'aria-expanded="${S.thPick === id}">${ico}${typeof icTtl === '\''function'\'' ? icTtl(ttl) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span>' 'aria-expanded="${S.thPick === id}">${ico}${typeof icTtl === '\''function'\'' ? icTtl(ttl) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${sm}</span>'
+k 'aria-expanded="${S.thPick === id}">${ico}${typeof icTtl === '\''function'\'' ? icTtl(ttl, clash) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span>' 'aria-expanded="${S.thPick === id}">${ico}${typeof icTtl === '\''function'\'' ? icTtl(ttl, clash) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${sm}</span>'
