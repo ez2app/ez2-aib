@@ -108,25 +108,37 @@ async fn while_dry_the_page_reads_the_tree_hosts_and_previews_and_nothing_is_wri
     );
     let r = d.call("GET", "/api/v1/previews", Some(&page), None).await;
     assert_eq!(r.code, 200, "reason: previews_not_read_dry {}", r.body);
-    // every (a) route is answered while dry, as it would be off (3e53b C1: one URL each, and a
-    // new (a) route turns this red until it is called here)
+    // every (a) route is answered while dry, as it would be off (3e53b C1 / L1: the routes called
+    // here are the set GET_DRY_SKIPS, so a new (a) route turns this red until it is called)
     let each = [
-        "/api/v1/tree",
-        "/api/v1/hosts",
-        "/api/v1/previews",
-        "/api/v1/nodes/V/preview-tree",
-        "/api/v1/preview_up?node=V",
-        "/api/v1/doc?thread_id=th_none&message_id=m_none",
-        "/api/v1/seats/seat_ab12/tree?path=",
-        "/api/v1/seats/seat_ab12/tree/log",
-        "/api/v1/seats/seat_ab12/tree/diff",
+        (aibd::guard::TREE, "/api/v1/tree"),
+        (aibd::guard::HOSTS, "/api/v1/hosts"),
+        (aibd::guard::PREVIEW, "/api/v1/previews"),
+        (
+            aibd::guard::NODE_PREVIEW_TREE,
+            "/api/v1/nodes/V/preview-tree",
+        ),
+        (aibd::guard::PREVIEW_UP, "/api/v1/preview_up?node=V"),
+        (
+            aibd::guard::DOC,
+            "/api/v1/doc?thread_id=th_none&message_id=m_none",
+        ),
+        (aibd::guard::SEAT_TREE, "/api/v1/seats/seat_ab12/tree?path="),
+        (
+            aibd::guard::SEAT_TREE_LOG,
+            "/api/v1/seats/seat_ab12/tree/log",
+        ),
+        (
+            aibd::guard::SEAT_TREE_DIFF,
+            "/api/v1/seats/seat_ab12/tree/diff",
+        ),
     ];
-    assert_eq!(
-        each.len(),
-        aibd::dryrun::GET_DRY_SKIPS.len(),
-        "reason: a_dry_skip_route_not_called"
-    );
-    for u in each {
+    let called: std::collections::BTreeSet<&str> = each.iter().map(|(r, _)| *r).collect();
+    let listed: std::collections::BTreeSet<&str> =
+        aibd::dryrun::GET_DRY_SKIPS.iter().copied().collect();
+    assert_eq!(called, listed, "reason: a_dry_skip_route_not_called");
+    assert_eq!(called.len(), each.len(), "reason: a_route_called_twice");
+    for (_, u) in each {
         let r = d.call("GET", u, Some(&page), None).await;
         assert!(
             r.code != 501 && r.json["reason"] != "dry_run_unsupported",
