@@ -8,7 +8,8 @@
 //!   grok / agy / copilot joined could never open them without the file deleted by hand.
 //! - The request is `type`, and `ticket` on the resend (as init). The owner approves the old
 //!   file's sha256 and the whole merged text together (A); a file that changed in between is not
-//!   written (`policy_changed`). The window lists each program added, with its signer or 「只認
+//!   written (`policy_changed`). The window lists each program added, with its signer (a Team
+//!   ID on macOS, a company name on Windows) or 「只認
 //!   位置」, and says the ones there stay as they are (B).
 //! - Two checks before any window (L1): the merged text parses as aibd's policy, and with the
 //!   added programs taken off again it is the old file's value, the old bytes being the merged
