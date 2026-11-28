@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# N4GK1–3, N4TD1–4, N4CX1–5, N4SW1–6, N4WY1–3, N4RC1–3, N4MS1–2, N4GE1–5, N4AP1–2, N4GD1–4 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
+# N4GK1–3, N4TD1–4, N4CX1–5, N4SW1–6, N4WY1–3, N4RC1–3, N4MS1–2, N4GE1–5, N4AP1–2, N4GD1–5 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
 # grok's installer links `grok` to is still grok (its checks run, one program a turn), a listed
 # brand whose real file is not known as that brand starts nothing; a turn's result with no time
 # of its own says the turn's, never 0, and one with its own keeps it; a codex seat's answer and
@@ -183,4 +183,8 @@ gw '        Some("cursor") => real.starts_with(home.join(".cursor")),' \
 gw 'pub const PROVEN_1_0_70: bool = false;' \
    'pub const PROVEN_1_0_70: bool = true; // knife' \
    what_the_switches_turned_off_is_left_out_only_when_every_condition_holds
-echo "KNIVES-OK n60four 37"
+# N4GD5 what a Claude Code plugin brings is left out as if a switch had turned it off
+gw '            let in_own = real.starts_with(&own) && !real.starts_with(own.join("plugins"));' \
+   '            let in_own = real.starts_with(&own) && (!real.starts_with(own.join("plugins")) || true); // knife' \
+   what_the_switches_turned_off_is_left_out_only_when_every_condition_holds
+echo "KNIVES-OK n60four 38"

@@ -199,7 +199,8 @@ fn cells_off_by_env(v: &Value) -> bool {
 /// Cursor, it is `disabled: true` and `compatibilityStatus: "disabled"` both (one without the
 /// other counts, 第 4 條), and its source's real path is inside that vendor's own place in
 /// `home` (`.claude/` or `.claude.json`; `.cursor/`). A path that does not resolve, or
-/// resolves outside (a link), counts (第 2 條); an entry with no source path counts.
+/// resolves outside (a link), counts (第 2 條); an entry with no source path counts, and so
+/// does one from `.claude/plugins/` (a plugin's own files: no switch turns a plugin off).
 fn turned_off(e: &Value, home: &Path) -> bool {
     if e["disabled"] != true || e["compatibilityStatus"] != "disabled" {
         return false;
@@ -212,7 +213,11 @@ fn turned_off(e: &Value, home: &Path) -> bool {
     };
     match e["vendor"].as_str() {
         Some("claude") => {
-            real.starts_with(home.join(".claude")) || real == home.join(".claude.json")
+            let own = home.join(".claude");
+            // a plugin's files are under `.claude` too, and no switch turns a plugin off: what
+            // comes from there counts, whatever the listing calls it (3e53b 05:52 N1)
+            let in_own = real.starts_with(&own) && !real.starts_with(own.join("plugins"));
+            in_own || real == home.join(".claude.json")
         }
         Some("cursor") => real.starts_with(home.join(".cursor")),
         _ => false,
@@ -669,6 +674,18 @@ mod tests {
             e.contains("mcpServers 6") && e.contains("hooks 1"),
             "reason: entries {e}"
         );
+        // a plugin's own file under .claude counts (no switch turns a plugin off)
+        std::fs::create_dir_all(home.join(".claude/plugins/cache")).unwrap();
+        let plugin_hook = file(".claude/plugins/cache/hooks.json");
+        let e = counted(listing(
+            cells("env", false),
+            vec![],
+            vec![
+                entry("claude", &plugin_hook, true),
+                entry("claude", &claude_hook, true),
+            ],
+        ));
+        assert!(e.contains("hooks 1"), "reason: plugin_file_left_out {e}");
         // a path that does not resolve counts; an LSP server always counts
         let e = counted(listing(
             cells("env", false),
