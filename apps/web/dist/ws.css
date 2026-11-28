@@ -2193,4 +2193,5 @@ label.rvr{cursor:pointer}
 .acgx .acnote{white-space:normal;writing-mode:horizontal-tb}
 .acgx .acgb{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .acgbl{font-size:12px;color:var(--dim)}
-.spnosig{color:var(--gold);font-weight:700}
+.spnosig{color:var(--gold);font-weight:700;font-size:inherit}
+.srw{color:#ff6b6b;font-size:12px;font-weight:700;white-space:normal}

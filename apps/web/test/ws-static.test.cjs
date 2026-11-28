@@ -4316,7 +4316,10 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   const s0 = ws.indexOf('  function spWould(d) {'), sb = { }; vm.createContext(sb); vm.runInContext(ws.slice(s0, ws.indexOf('\n  }\n', s0) + 4) + '\nthis.f = spWould;', sb);
   const R = sb.f({ would_add: [{ name: 'agy', path: '/opt/homebrew/bin/agy', signer: 'T', replaces: '/Users/x/.local/bin/agy', version: '1.5.19', was_version: '1.2.17' }, { name: 'grok', path: '/usr/local/bin/grok', signer: null }, { name: 'codex', path: '/p', replaces: 5, version: 7 }] });
   ok(R[0].replaces === '/Users/x/.local/bin/agy' && R[0].version === '1.5.19' && R[0].was === '1.2.17' && R[1].replaces === null && R[2].replaces === null && R[2].version === '', 'reason: sp_would_replaces_shape ' + JSON.stringify(R));
-  ok(ws.includes("'<small class=\"spnosig\">⚠️ 只認安裝位置(這個平台沒有簽章可核)</small>'") && fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8').includes('.spnosig{color:var(--gold);font-weight:700}') && ws.includes("`<li>${w.replaces ? `🔁 換掉 ${esc(spName(w.name))}") && ws.includes("(w.replaces ? '換掉 ' + spName(w.name) + '(' + w.replaces"), 'reason: sp_would_replaces_not_drawn');
+  ok(ws.includes("'<span class=\"spnosig\">⚠️ 只認安裝位置(這個平台沒有簽章可核)</span>'") && fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8').includes('.spnosig{color:var(--gold);font-weight:700;font-size:inherit}') && ws.includes("`<li>${w.replaces ? `🔁 換掉 ${esc(spName(w.name))}") && ws.includes("(w.replaces ? '換掉 ' + spName(w.name) + '(' + w.replaces"), 'reason: sp_would_replaces_not_drawn');
+  ok(ws.includes(".filter((w) => !w.signer).map((w) => ['⚠️ ' + spName(w.name), '這一筆沒有簽章可核,只認安裝位置', true])"), 'reason: sp_nosig_not_on_confirm_card');
+  { const i = ws.indexOf('  function seatWin(s) {'), body = ws.slice(i, ws.indexOf('\n  }\n', i));
+    ok(body.includes("const rw = !(se && se.state === 'running') && typeof s.start_refused_why === 'string' && s.start_refused_why ? `<span class=\"srw\" role=\"note\">上次沒開起來:${esc(openWhy(s.start_refused_why))}</span>` : '';") && body.includes("${seatModeTag(s.mode)}${rw}${repoTag(s)}"), 'reason: seat_start_refused_why_not_shown'); }
 }
 
 // Andy 11-27 21:0x–21:3x(f163c REVIEW-evdq-3792bd21 N1):AI 登入卡 — 每家自己的瀏覽器鍵、預設收合、收合固定兩格、沒寫重置時間的 100% 也算滿;節省時間「設定」鈕在看板左邊

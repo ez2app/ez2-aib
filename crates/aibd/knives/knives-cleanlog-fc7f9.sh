@@ -800,7 +800,13 @@ k 'agy_version: '\''這台登記的 Antigravity 不是 AIB 驗過的版本;'\'' 
 # RS6 Codex 重設網址主機不比(ebab8 05:14 Andy 四網址正確)
 k 'codex: '\''chatgpt.com'\'', copilot:' 'codex: '\''openai.com'\'', copilot:'
 # OW11 無簽章列不醒目(ebab8 05:17)
-kc '.spnosig{color:var(--gold);font-weight:700}' '.spnosig{}'
+kc '.spnosig{color:var(--gold);font-weight:700;font-size:inherit}' '.spnosig{}'
+# OW12 確認框沒寫無簽章(3e53b 05:2x N1)
+k '.filter((w) => !w.signer).map((w) =>' '.filter((w) => false).map((w) =>'
+# OW13 已停的席不顯示上次被擋原因(08de5 feda50dc4a)
+k '${seatModeTag(s.mode)}${rw}${repoTag(s)}' '${seatModeTag(s.mode)}${repoTag(s)}'
+# OW14 在跑的席也顯示上次被擋
+k 'const rw = !(se && se.state === '\''running'\'') && typeof s.start_refused_why' 'const rw = true && typeof s.start_refused_why'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
