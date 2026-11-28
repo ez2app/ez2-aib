@@ -3261,25 +3261,34 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(boxG.has('.adlg.ap').ok === true, 'reason: gHas_must_allow_fadein_opacity_zero');
   }
   // §A + §D 外掛資訊與主機優化鈕靜態與 VM 驗證
-  ok(ws.includes('data-plgdet=') && ws.includes('data-plgcopy=') && ws.includes("p.builtin === true"), 'reason: plg_info_missing');
+  ok(ws.includes('data-plgdet=') && ws.includes('data-iccopy=') && ws.includes("p.builtin === true"), 'reason: plg_info_missing');
   ok(ws.includes('data-optopen="perf:temp"') && ws.includes('data-optopen="perf:mem"') && ws.includes('data-optopen="clean:disk"') && ws.includes('空間要 7 天後才真的空出來') && ws.includes('data-opttrash="1"'), 'reason: host_opt_ui_missing');
   ok(ws.includes("{ kind: 'lower', id: it.rawId }") && ws.includes('{ ids: pickedItems.map((it) => String(it.id)) }') && ws.includes("fingerAct('clean_empty', {}"), 'reason: opt_apply_payload_shape');
   {
+    const sIc = ws.indexOf('  const icObj ='), eIc = ws.indexOf('\n  function ', ws.indexOf('  function icHtml('));
     const sA = ws.indexOf('  const PLG_RUNS ='), eA = ws.indexOf('  const MKT_ERR =');
+    const sTh = ws.indexOf('  function themeCardsHtml('), eTh = ws.indexOf('  // Andy 11-27 22:0x:Skill');
     const boxP = {
       S: { plg: { r: { state: 'ok', plugins: [
         { name: 'third-ez2', version: '1.0.0', developer: 'Ez2', builtin: false, on: true, runs: 'ok', summary: 'test', platforms: ['macos'], permissions: [{ word: 'files.delete.listed', known: true }, { word: 'x.y', known: false }], homepage: 'https://example.com', updated: '2026-11-27' },
         { name: 'disk-clean', version: '0.1.0', developer: 'Ez2', builtin: true, on: true, runs: 'builtin', summary: 'clean' },
-        { name: 'perf-thermal', version: '0.1.0', developer: 'Ez2', builtin: true, on: false, runs: 'off', summary: 'perf' }
-      ] } }, plgDet: { 'third-ez2': true } },
+        { name: 'perf-thermal', version: '0.1.0', developer: 'Ez2', builtin: true, on: false, runs: 'off', summary: 'perf' },
+        { name: 'card-plg', version: '2.0.0', developer: 'Ez2', builtin: false, paid: true, on: true, runs: 'ok', card: { kind: 'plugin', name: 'card-plg', author: { title: { 'zh-TW': '卡片外掛' }, summary: { 'zh-TW': '統一卡片測試' }, source_url: 'https://example.com/p', permissions: [{ word: 'foo.bar', known: false }] }, measured: { source: { type: 'git', host: 'github.com', repo: 'o/r' } } } },
+        { name: 'bad-plg', version: '1.0.0', developer: 'X', builtin: false, on: false, runs: 'off', card: { kind: 'plugin', name: 'bad-plg', refused: 'front_matter_key:allowed-tools', author: { title: { en: 'Bad Plg' } } } }
+      ] } }, plgDet: { 'third-ez2': true, 'card-plg': true }, theme: 'gold', thTab: 'on', thDet: { 'th-card': true },
+        themeCards: [{ id: 'th-card', on: true, card: { kind: 'theme', name: 'th-card', author: { title: { 'zh-TW': '金箔佈景' }, source_url: 'https://example.com/t' } } }] },
       hasAct: () => true, esc: (x) => String(x), askLang: () => 'zh-TW', render: () => 0, act: async () => ({}), fingerAct: async () => ({}), FP_SEE: 'see',
+      subTabsHtml: () => '', uiW: () => 'tip', THEMES: [['gold', '金色']],
     };
-    vm.createContext(boxP); vm.runInContext(ws.slice(sA, eA) + '\nthis.f = pluginsHtml; this.on = plgOn;', boxP);
-    const hp = boxP.f('on'), hOff = boxP.f('off');
+    vm.createContext(boxP); vm.runInContext(ws.slice(sIc, eIc) + '\n' + ws.slice(sTh, eTh) + '\n' + ws.slice(sA, eA) + '\nthis.f = pluginsHtml; this.on = plgOn; this.th = themeHtml;', boxP);
+    const hp = boxP.f('on'), hOff = boxP.f('off'), hTh = boxP.th();
     ok(hp.includes('third-ez2') && !hp.includes('third-ez2<span class="tag">內建</span>'), 'reason: A2_third_party_Ez2_must_not_get_builtin_badge');
     ok(hp.includes('disk-clean<span class="tag">內建</span>') && hp.includes('✅ 開著') && boxP.on('disk-clean'), 'reason: builtin_runs_must_render_open');
-    ok(hp.includes('外掛說它需要') && hp.includes('未知') && hp.includes('data-plgcopy="https://example.com"') && !hp.includes('<a href="https://example.com"'), 'reason: plg_detail_perm_or_copy_link');
+    ok(hp.includes('外掛說它需要') && hp.includes('未知') && hp.includes('data-iccopy="https://example.com"') && !hp.includes('<a href="https://example.com"'), 'reason: plg_detail_perm_or_copy_link');
+    ok(hp.includes('<span class="ict">卡片外掛<span class="icfrom">github.com/o/r</span></span>') && hp.includes('2.0.0 · Ez2 · 付費') && hp.includes('data-iccopy="https://example.com/p"') && hp.includes('未知(foo.bar)'), 'reason: plg_itemcard_missing');
     ok(hOff.includes('perf-thermal<span class="tag">內建</span>') && hOff.includes('之後開的行程不再降優先級') && !hOff.includes('已還原'), 'reason: perf_off_note_or_builtin_badge');
+    ok(hOff.includes('❌ 不能啟用') && hOff.includes('開頭有不准的設定 allowed-tools') && /data-plgset="bad-plg"[^>]*disabled/.test(hOff), 'reason: plg_itemcard_refused_must_disable');
+    ok(hTh.includes('data-theme="gold"') && hTh.includes('<span class="ict">金箔佈景</span>') && hTh.includes('data-iccopy="https://example.com/t"'), 'reason: theme_itemcard_missing');
     // f163c L1 + N1-N4: 實跑 fpcOpen 與 optHtml / optErr / clean_empty 閘門
     const sF = ws.indexOf('  const FP_WHAT = {'), eF = ws.indexOf('  const FPC = {');
     const fpBox = {

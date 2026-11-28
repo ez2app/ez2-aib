@@ -1344,12 +1344,26 @@
     const body = S.ftab === 'ext' ? extHtml() : S.ftab === 'theme' ? themeHtml() : S.ftab === 'skill' ? skillHtml() : S.ftab === 'login' ? aiLoginHtml() : hostHtml();
     return `<div class="bh"><b>${esc(uiW('func'))}</b>${lBlkCtrl('host')}</div>${fold ? '' : `${tabs}<div class="fbody">${body}</div>`}`;
   }
+  function themeCardsHtml(cards) {
+    if (!Array.isArray(cards) || !cards.length) return '';
+    const det = S.thDet || {};
+    return cards.map((t) => {
+      if (!t || typeof t !== 'object') return '';
+      const id = String(t.id || t.name || ''), card = typeof icObj === 'function' ? icObj(t.card) : null, ref = card ? icRefused(card) : '';
+      const dot = ref ? 'hr' : t.on ? 'hg' : '', st = ref ? '❌ 不能啟用' : t.on ? '✅ 開著' : '已關閉';
+      const head = card ? icHead(card, id, t.desc || '') : `${esc(id)}<i class="aw">${esc(t.desc || '')}</i>`;
+      const detBtn = card ? `<button type="button" class="k sm2" data-thdet="${esc(id)}">${det[id] ? '詳情 ▴' : '詳情 ▾'}</button>` : '';
+      const detHtml = card && det[id] ? `<div class="plgdet">${icHtml(card)}</div>` : '';
+      return `<div class="thr"><span class="hd ${dot}"></span><span class="hn">${head}</span><span class="hv">${esc(st)}</span>${detBtn}${ref ? `<div class="thm bad">${esc(ref)}</div>` : ''}${detHtml}</div>`;
+    }).join('');
+  }
   function themeHtml() {
     const cur = S.theme || 'gold', sub = S.thTab || 'on';
     const tabs = subTabsHtml('thTab', sub);
     if (sub === 'dl') return tabs + '<div class="hrow api"><span class="hd"></span><span class="hn">賽博霓虹<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div><div class="hrow api"><span class="hd"></span><span class="hn">極簡純白<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div>';
     const list = sub === 'on' ? THEMES : [];
-    return tabs + (list.length ? `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>` : '<div class="apin">目前沒有未啟用的佈景（內建 4 款皆可於「已啟用」直接切換）</div>') + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
+    const extra = sub === 'on' ? themeCardsHtml(S.themeCards) : '';
+    return tabs + (list.length ? `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>` : '<div class="apin">目前沒有未啟用的佈景（內建 4 款皆可於「已啟用」直接切換）</div>') + extra + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
   }
   // Andy 11-27 22:0x:Skill 要「新增」,每個技能能 編輯 / 啟用 / 關閉 / 刪除(DESIGN-skill-manage-ebab8-1127 r1 + 3e53b PRE-READ)
   // 名字 / 說明 / 全文是別人寫得到的字(同帳號程式、git pull 進來的改動)⇒ 一律 esc / textContent / .value,不當 HTML、不轉 Markdown
@@ -2123,7 +2137,8 @@
     render();
   }
   async function optEmptyTrash() {
-    const O = S.opt; if (!O || O.busy || hasAct('clean_empty') !== true) return;
+    const O = S.opt, trashN = Number(O && O.trash && O.trash.items) || 0;
+    if (!O || O.busy || hasAct('clean_empty') !== true || trashN <= 0) return;
     O.busy = true; O.err = ''; O.msg = ''; render();
     try {
       const res = await fingerAct('clean_empty', {}, () => { if (S.opt === O) { O.msg = FP_SEE; render(); } });
@@ -2194,21 +2209,29 @@
     for (const p of list) {
       if (p.problem) { h += `<div class="thr"><span class="hd hr"></span><span class="hn">${esc(String(p.folder || ''))}</span><span class="hv">${p.problem === 'name_of_builtin' ? '❌ 與內建外掛同名，已停用' : '❌ 說明檔讀不懂'}</span></div>`; continue; }
       const nm = String(p.name || ''), on = p.on === true, runs = String(p.runs || ''), okRun = runs === 'ok' || runs === 'builtin', openDet = !!detMap[nm];
-      const dot = okRun && on ? 'hg' : on ? 'hr' : '';
-      const st = okRun && on ? '✅ 開著' : on ? '⚠️ ' + (PLG_RUNS[runs] || '不能跑') : (PLG_RUNS[runs] || '已關閉');
+      const card = typeof icObj === 'function' ? icObj(p.card) : null, ref = card ? icRefused(card) : '';
+      const dot = ref ? 'hr' : okRun && on ? 'hg' : on ? 'hr' : '';
+      const st = ref ? '❌ 不能啟用' : okRun && on ? '✅ 開著' : on ? '⚠️ ' + (PLG_RUNS[runs] || '不能跑') : (PLG_RUNS[runs] || '已關閉');
       const dev = p.developer ? String(p.developer) : '—', badge = p.builtin === true ? '<span class="tag">內建</span>' : '';
       const detBtn = `<button type="button" class="k sm2" data-plgdet="${esc(nm)}">${openDet ? '詳情 ▴' : '詳情 ▾'}</button>`;
-      const btn = canSet && p.on !== null ? `<button type="button" class="k ${on ? '' : 'g'}" data-plgset="${esc(nm)}" data-plgon="${on ? '0' : '1'}" ${T.busy ? 'disabled' : ''}>${on ? '關閉' : '打開'}</button>` : '';
+      const btn = canSet && p.on !== null ? `<button type="button" class="k ${on ? '' : 'g'}" data-plgset="${esc(nm)}" data-plgon="${on ? '0' : '1'}" ${T.busy || (!on && ref) ? 'disabled' : ''}>${on ? '關閉' : '打開'}</button>` : '';
       const perfNote = nm === 'perf-thermal' && !on ? '<div class="thm">已關閉：之後開的行程不再降優先級（已降的需等該行程重開）</div>' : '';
       let detHtml = '';
       if (openDet) {
-        const plats = Array.isArray(p.platforms) && p.platforms.length ? p.platforms.map((x) => x === 'macos' ? 'macOS' : x === 'windows' ? 'Windows' : '未知').join(' · ') : '—';
-        const perms = Array.isArray(p.permissions) && p.permissions.length ? p.permissions.map((x) => (x && typeof x === 'object' ? (x.known === false ? '未知' : (PLG_PERM[x.word] || x.word)) : (PLG_PERM[x] || '未知'))).join('、') : '—';
-        const hp = typeof p.homepage === 'string' && p.homepage.startsWith('https://') ? p.homepage : '';
-        const hpHtml = hp ? `<span class="pdv">${esc(hp)}</span><button type="button" class="k sm2" data-plgcopy="${esc(hp)}">${S.plgCopied === hp ? '已複製' : '複製'}</button>` : '<span class="pdv">—</span>';
-        detHtml = `<div class="plgdet"><div class="pdr"><span class="pdk">說明</span><span class="pdv">${esc(plgSum(p) || '—')}</span></div><div class="pdr"><span class="pdk">支援平台</span><span class="pdv">${esc(plats)}</span></div><div class="pdr"><span class="pdk">授權</span><span class="pdv">${esc(p.license ? String(p.license) : '—')}</span></div><div class="pdr"><span class="pdk">外掛說它需要</span><span class="pdv">${esc(perms)}</span></div><div class="pdr"><span class="pdk">網址</span>${hpHtml}</div><div class="pdr"><span class="pdk">更新日期</span><span class="pdv">${esc(p.updated ? String(p.updated) : '—')}</span></div></div>`;
+        if (card) {
+          detHtml = `<div class="plgdet">${icHtml(card)}</div>`;
+        } else {
+          const plats = Array.isArray(p.platforms) && p.platforms.length ? p.platforms.map((x) => x === 'macos' ? 'macOS' : x === 'windows' ? 'Windows' : '未知').join(' · ') : '—';
+          const perms = Array.isArray(p.permissions) && p.permissions.length ? p.permissions.map((x) => (x && typeof x === 'object' ? (x.known === false ? '未知' : (PLG_PERM[x.word] || x.word)) : (PLG_PERM[x] || '未知'))).join('、') : '—';
+          const hp = typeof p.homepage === 'string' && /^https:\/\/[^\s"'<>]+$/.test(p.homepage) ? p.homepage : '';
+          const hpHtml = hp ? `<span class="pdv">${esc(hp)}<button type="button" class="k sm2" data-iccopy="${esc(hp)}">${S.icCopied === hp ? '已複製' : '複製'}</button></span>` : '<span class="pdv">—</span>';
+          detHtml = `<div class="plgdet"><div class="pdr"><span class="pdk">說明</span><span class="pdv">${esc(plgSum(p) || '—')}</span></div><div class="pdr"><span class="pdk">支援平台</span><span class="pdv">${esc(plats)}</span></div><div class="pdr"><span class="pdk">授權</span><span class="pdv">${esc(p.license ? String(p.license) : '—')}</span></div><div class="pdr"><span class="pdk">外掛說它需要</span><span class="pdv">${esc(perms)}</span></div><div class="pdr"><span class="pdk">網址</span>${hpHtml}</div><div class="pdr"><span class="pdk">更新日期</span><span class="pdv">${esc(p.updated ? String(p.updated) : '—')}</span></div></div>`;
+        }
       }
-      h += `<div class="thr"><span class="hd ${dot}"></span><span class="hn">${esc(nm)}${badge}<i class="aw">${esc(String(p.version || '—'))} · ${esc(dev)}${p.paid ? ' · 付費' : ''}</i></span><span class="hv">${esc(st)}</span>${detBtn}${btn}<div class="thm">${esc(plgSum(p))}</div>${perfNote}${detHtml}</div>`;
+      const meta = `${String(p.version || '—')} · ${dev}${p.paid ? ' · 付費' : ''}`;
+      const head = card ? icHead(card, nm, '') + badge + `<i class="aw">${esc(meta)}</i>` : `${esc(nm)}${badge}<i class="aw">${esc(meta)}</i>`;
+      const subNote = ref ? `<div class="thm bad">${esc(ref)}</div>` : card ? '' : `<div class="thm">${esc(plgSum(p))}</div>`;
+      h += `<div class="thr"><span class="hd ${dot}"></span><span class="hn">${head}</span><span class="hv">${esc(st)}</span>${detBtn}${btn}${subNote}${perfNote}${detHtml}</div>`;
     }
     if (T.r.switches_readable === false) h += '<div class="thr bad">開關檔讀不懂:所有外掛都當成關,而且這裡改不了;請修好或刪掉那個檔</div>';
     if (Array.isArray(T.r.stray) && T.r.stray.length) h += `<div class="thr hv">開關檔裡有沒裝的名字:${esc(T.r.stray.join('、'))}</div>`;
@@ -8832,7 +8855,7 @@
     const tsf = x.closest('[data-tschatf]'); if (tsf) { S.tsChatFilter = tsf.dataset.tschatf; return render(); }
     if (x.closest('[data-plgreload]')) { S.plg = null; return plgLoad(); }
     const plgD = x.closest('[data-plgdet]'); if (plgD) { const m = S.plgDet || (S.plgDet = {}), k = plgD.dataset.plgdet; m[k] = !m[k]; return render(); }
-    const plgC = x.closest('[data-plgcopy]'); if (plgC) { const u = plgC.dataset.plgcopy; try { if (navigator.clipboard) navigator.clipboard.writeText(u); } catch (e) {} S.plgCopied = u; return render(); }
+    const thD = x.closest('[data-thdet]'); if (thD) { const m = S.thDet || (S.thDet = {}), k = thD.dataset.thdet; m[k] = !m[k]; return render(); }
     const optO = x.closest('[data-optopen]'); if (optO) { const [k, s] = optO.dataset.optopen.split(':'); return optOpen(k, s); }
     if (x.closest('[data-optclose]')) { S.opt = null; return render(); }
     const optK = x.closest('[data-optchk]'); if (optK && S.opt) { const id = optK.dataset.optchk; if (id.startsWith('collect:') && optK.checked) for (const k of Object.keys(S.opt.picks)) if (k.startsWith('collect:')) S.opt.picks[k] = false; S.opt.picks[id] = !!optK.checked; return render(); }

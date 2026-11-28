@@ -19,3 +19,5 @@ k "if (!O || O.busy || hasAct('clean_empty') !== true || trashN <= 0) return;" "
 k "const trashMsg = O.trash == null ? '沒掃到，再掃一次' : '垃圾桶是空的';" "const trashMsg = '垃圾桶是空的';"
 # FPC1 .fpcbox 改回右上角 => fpcard_bottom_center_missing 紅
 kc '.fpcbox{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);width:min(460px,calc(100vw - 28px));' '.fpcbox{position:fixed;top:14px;right:14px;width:min(460px,calc(100vw - 28px));'
+# PLGIC1 pluginsHtml 不接 p.card 統一資訊卡 => plg_itemcard_missing 紅
+k "const card = typeof icObj === 'function' ? icObj(p.card) : null, ref = card ? icRefused(card) : '';" "const card = null, ref = '';"
