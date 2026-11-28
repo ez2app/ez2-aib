@@ -1954,7 +1954,7 @@
     try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts)) : [] }; A.err = ''; }
     catch (e) { A.err = arErr(e); }
     A.loading = false; A.at = Date.now();
-    if (S.ftab === 'login') render();
+    if (S.ftab === 'login' || S.add) render(); // 開席視窗的帳號區(soHtml)也讀這份
   }
   function arAccts(pv) {
     const P = S.ar && S.ar.d ? S.ar.d.providers.find((p) => p.provider === pv) : null, L = P ? P.accounts.filter((a) => a && typeof a.id === 'string') : [];
@@ -8365,6 +8365,49 @@
   // 新增視窗裡的重新登入:同一張卡(relogHtml);登入完重抓 version,開席時被 409 擋下的那一次自動再送
   const addLoginCard = (k) => `<span class="anlc">${relogHtml(k)}</span>`;
   const addSnap = (b) => JSON.stringify(Object.assign({}, b, { idem_key: '' })); // 開席 body 快照(idem_key 每次新的,不算)
+  // 08de5 IFACE-seat-account-order r1(DECISION-council-seatacct-ebab8 r1;Andy 21:27「正確」、21:50 開始):品牌分頁最下面「帳號」區,
+  // 開席時可替這一席排帳號先後(送 account_order);第一版只 Claude / Codex。順序是先後不是白名單:沒排到的照預設接在後面、刪掉的不算
+  const SO_FAM = ['claude', 'codex'];
+  const soCan = () => arHas('seat_acct_order') && arHas('acct_list'); // 同一顆 aibd 才收 account_order;舊 aibd 帶了會整個開席被拒
+  const SO_ERR = { bad_seat_acct_order: '送出的帳號順序不對,重新排一次', not_supported: '這家還不能替一席排帳號', seat_order_empty: '這一席自訂的順序是空的,至少留一組', seat_order_too_long: '每家最多排 8 組帳號', seat_order_duplicate: '同一組帳號排了兩次,重新排一次', order_changed: '帳號剛有變動,已重新讀過,再看一次順序', book_not_written: 'AIB 寫不進帳號簿' };
+  const soErr = (e) => { const c = [rgCode(e), e && e.code].find((x) => x && Object.prototype.hasOwnProperty.call(SO_ERR, x)); return c ? SO_ERR[c] : ''; };
+  function soAccts(k) { const P = S.ar && S.ar.d ? S.ar.d.providers.find((p) => p && p.provider === k) : null; return P ? P.accounts.filter((a) => a && typeof a.id === 'string') : []; }
+  // 跟 aibd ordered_with 同一條:排到且還在的先、其餘照這家預設順序接後面
+  function soList(A, k) {
+    const L = soAccts(k), ids = A && A.so && A.so.k === k && Array.isArray(A.so.ids) ? A.so.ids : null;
+    if (!ids) return L;
+    const a = []; for (const id of ids) { const x = L.find((y) => y.id === id); if (x && !a.includes(x)) a.push(x); }
+    return a.concat(L.filter((x) => !a.includes(x)));
+  }
+  const soName = (a) => a.label || (a.first ? '原本的登入' : a.id);
+  function soHtml(A, k) {
+    if (!soCan()) return '';
+    const head = '<div class="soh"><b>帳號</b>';
+    if (!S.ar || !S.ar.d) { arLoad(); return `${head}<span class="apn">${S.ar && S.ar.err ? '讀不到這家的帳號:' + esc(S.ar.err) : '正在讀這家的帳號…'}</span></div>`; }
+    const L = soAccts(k);
+    if (!SO_FAM.includes(k)) return `${head}<span class="apn">用${L[0] ? '「' + esc(soName(L[0])) + '」' : '這台原本的登入'};這家還不能加第二個帳號,也不能替一席排帳號</span></div>`;
+    if (!S.ar.d.plugin_on || L.length < 2) return `${head}<span class="apn">${L.length ? '用「' + esc(soName(L[0])) + '」' : '用這台原本的登入'};${S.ar.d.plugin_on ? '到「AI 登入」多加一組帳號後,可以替這一席排先後' : '要多組帳號輪流用,先到「外掛」打開「多帳號接力」'}</span></div>`;
+    const own = !!(A.so && A.so.k === k), O = soList(A, k), nowS = Math.floor(Date.now() / 1000), inUse = arInUse(k), busy = A.busy ? ' disabled' : '';
+    const seg = `<div class="seg sosel" role="radiogroup" aria-label="這一席用帳號的先後"><button type="button" role="radio" class="${own ? '' : 'on'}" aria-checked="${!own}" data-soset="def"${busy}>跟預設順序</button><button type="button" role="radio" class="${own ? 'on' : ''}" aria-checked="${own}" data-soset="own"${busy}>這一席自訂</button></div>`;
+    const rows = O.map((a, i) => {
+      const how = a.method === 'api_key' ? 'Key' + (a.key_last4 ? '…' + String(a.key_last4).slice(-4) : '') : 'OAuth', st = arState(a, inUse, nowS);
+      const mv = own ? `<span class="somv"><button type="button" class="k" data-somv="${esc(a.id)}:-1" aria-label="${esc(soName(a))} 往前"${i === 0 ? ' disabled' : busy}>↑</button><button type="button" class="k" data-somv="${esc(a.id)}:1" aria-label="${esc(soName(a))} 往後"${i === O.length - 1 ? ' disabled' : busy}>↓</button></span>` : '';
+      return `<div class="arrow sorow" data-sorow="${esc(a.id)}"><span class="arn">${i + 1}</span><span class="arnm">${esc(soName(a))}</span><span class="arhow">${esc(how)}</span><span class="arst">${st.dot ? `<span class="hd ${st.dot}" aria-hidden="true"></span>` : ''}${esc(st.w)}</span>${mv}</div>`;
+    }).join('');
+    const facts = ['先用排第一的,它到上限才換下一組;排第一不等於替這一席保留額度'];
+    if (O.some((a) => !(Array.isArray(a.usage) && a.usage.some((x) => x && typeof x.used_pct === 'number')))) facts.push('有的帳號 AIB 看不到用量');
+    if (O.some((a) => a.method === 'api_key')) facts.push('API Key 帳號照用量另外計費');
+    if (!own) facts.push('跟預設時,排在前面的帳號額度回來了,下一次換帳號會先回到它'); // 3e53b N1(IFACE r1 §2 接力改法)
+    return `${head}${seg}</div><div class="arbox soacct">${rows}</div><div class="apn sofact">${esc(facts.join('。'))}。${own ? '' : '要改這一席先用哪組,點「這一席自訂」。'}</div>`;
+  }
+  function soSet(v) { const A = S.add; if (!A || A.busy) return; const k = A.pvTab || A.provider; if (v === 'own') { if (!(A.so && A.so.k === k)) A.so = { k, ids: soAccts(k).map((a) => a.id) }; } else A.so = null; A.key = idem(); render(); }
+  function soMove(id, d) {
+    const A = S.add; if (!A || A.busy || !A.so) return;
+    const ids = soList(A, A.so.k).map((a) => a.id), i = ids.indexOf(id), j = i + d;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]]; A.so.ids = ids; A.key = idem(); render();
+    const b = document.querySelector(`[data-somv="${CSS.escape(id + ':' + d)}"]:not([disabled])`) || document.querySelector(`[data-sorow="${CSS.escape(id)}"] [data-somv]:not([disabled])`); if (b) b.focus(); // 按完焦點留在同一組
+  }
   function addHtml() {
     const A = S.add, PV = providers();
     if (!A.pvTried) { A.pvTried = true; if (!A.provider) { let last = ''; try { last = localStorage.getItem('ws.lastProvider') || ''; } catch (e) { /* 記不住就用 Claude */ } if (last) A.provider = last; } } // Andy 21:01 第 3 點:預設停在上次用的品牌
@@ -8404,7 +8447,7 @@
     const mdl = !tp ? '' : tpGrey ? `<div class="apn apgrey" role="status">${esc(tp.name)} 現在不能選:${esc(apPvWhy(tp))}</div>` : apPvN(tp) > 1 ? `<select class="asel apsel" data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${apPvOpts(tp, pv, A, true)}</select>` : `<div class="apn apone">模型:${esc(apPvLabel(tp).slice(tp.name.length + 3))}</div>`;
     // Andy 21:03「把預設模型也放到對應的 tab 中」:分頁 = 一整塊;模型、這家的預設模型列、說明 / 用量 / 登入只在自己的分頁出現(ebab8 21:04)
     const tpLogin = tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ? tpGrey ? `<div class="apn anl">${addLoginCard(tp.key)}</div>` : `<div class="apn anl">這台的 ${esc(tp.name)} 還沒登入。${addLoginCard(tp.key)}</div>` : tp.fo ? `<div class="apn anl"><small class="anfo">如果你確定沒登入過,按這裡登入:</small>${addLoginCard(tp.key)}</div>` : '') : '';
-    const tpBody = !tp ? '' : `${mdl}${!tpGrey && pv ? `${modelLine(A, pv)}<div class="apn">${esc(BRAND_WHAT[pv.key] || '')}${pv.why ? ' · ' + esc(pv.why) : ''}</div>${apPvUse(pv)}` : ''}${tpLogin}${tpGrey && lcNeeds(tp.key) ? `<div class="apn anl">${lcCard(tp.key)}</div>` : ''}`;
+    const tpBody = !tp ? '' : `${mdl}${!tpGrey && pv ? `${modelLine(A, pv)}<div class="apn">${esc(BRAND_WHAT[pv.key] || '')}${pv.why ? ' · ' + esc(pv.why) : ''}</div>${apPvUse(pv)}` : ''}${tpLogin}${tpGrey && lcNeeds(tp.key) ? `<div class="apn anl">${lcCard(tp.key)}</div>` : ''}${!tpGrey && pv ? soHtml(A, pv.key) : ''}`;
     const brand = `${tabs}<div class="apn">上面一排是這台 AIB 認得的 AI;灰的現在不能選,點它看原因</div>${spNote(PV)}${tp ? `<div class="aptp" role="tabpanel" aria-label="${esc(tp.name)}">${tpBody}</div>` : ''}`;
     const mode = `<button type="button" class="amd ${A.mode !== 'dgrs' && A.mode !== 'work' && A.mode !== 'host' ? 'on' : ''}" data-addm="safe"><span class="amh">${ICO_SAFE}<b>討論研究</b></span><i>不碰檔案、不跑指令${apNetWords(pv, 'safe') ? ';' + esc(apNetWords(pv, 'safe')) : ''}</i><em class="adang d1">危險程度:低</em></button><button type="button" class="amd ${A.mode === 'work' ? 'on' : ''} ${canW ? '' : 'off'}" data-addm="work" ${canW ? '' : 'disabled'}><span class="amh">${ICO_WORK}<b>沙盒開發</b></span><i>${canW ? '只動自己的資料夾,不推送' + (apNetWords(pv, 'work') ? ';' + esc(apNetWords(pv, 'work')) : '') : winHost ? 'Windows 上還沒有沙盒,先不能開' : pv && PV.some((p) => p.open && p.modes.includes('work')) ? esc(pv.name) + ' 還不能開做事席' : '這版 AIB 還不能開'}</i><em class="adang d2">危險程度:中</em></button>${hsModeBtn(A, pv) || apHostCard(A, pv)}<button type="button" class="amd warn ${A.mode === 'dgrs' ? 'on' : ''} ${canD && !inPreview() ? '' : 'off'}" data-addm="dgrs" ${canD && !inPreview() ? '' : 'disabled aria-disabled="true"'}><span class="amh">${ICO_DGRS}<b>完全權限</b></span><i>${inPreview() ? '預覽區不能開完全權限,到正式版才行' : canD ? '跟你本人一樣,每次開都要驗證' + (apNetWords(pv, 'dgrs') ? ';' + esc(apNetWords(pv, 'dgrs')) : '') : '這個品牌在這台只能開討論研究'}</i><em class="adang d4">危險程度:最高</em></button>`; // S1b 5(Andy 11-23 03:01「只有二個」):開不了也畫出來、變灰寫原因,不要整顆消失
     const pers = PS.length ? `<div class="aps"><input class="apq" data-addq="1" value="${esc(A.pq || '')}" placeholder="找人格" aria-label="找人格" autocomplete="off"><div class="apl" id="addpl">${personaRows(A)}</div></div>` : `<input class="apq" data-addf="persona" value="${esc(A.persona || '')}" placeholder="人格 uid" aria-label="人格">`;
@@ -8918,6 +8961,7 @@
       // brain 只在清單是 aibd 給的才送(示意的 uid 不送;舊 aibd 不認這一欄)
       const body = (body0 = { provider: pv.id, mode: A.mode || 'safe', persona_uid: persona, idem_key: A.key });
       if (apPvModel(pv, A)) body.model = A.model;
+      if (A.so && A.so.k === pv.key && SO_FAM.includes(pv.key) && soCan()) body.account_order = soList(A, pv.key).map((a) => a.id); // 只有選「這一席自訂」才帶
       if (A.brain && S.reg && S.reg.brainsLive) body.brain = A.brain;
       if (body.mode === 'work' && A.withSeat && A.provider !== 'codex' && !curRepo(A)) { body.with_seat = A.withSeat; if (ownTree(A, S.seats.filter((x) => x && x.mode === 'work' && !isArch(x) && (S.sessions || []).some((se) => se.seat_id === x.seat_id && (se.state === 'running' || se.state === 'pending'))))) body.own_tree = true; }
       // a9136 feaa1c1bb:跟某席同資料夾 / 自己一棵樹時選了「審查」⇒ 開席就帶 role:reviewer(讀得到作者的樹);不帶 = observer
@@ -8974,6 +9018,7 @@
       A.dgNeed = rgCode(e) === 'dgrs_needs_switch'; // 紅字後接開關鈕(dgHtml)
       if (nl && RELOG_NAME[A.provider]) { A.needLogin = A.provider; A.msg = '這台的 ' + RELOG_NAME[A.provider] + ' 還沒登入,席沒有開。按下面「登入 ' + RELOG_NAME[A.provider] + '」,登入完會自動再開一次'; A.err = true; A.key = idem(); }
       else if (rfOwn(rgCode(e))) { A.refuse = { code: rgCode(e), provider: A.provider }; A.msg = ''; A.err = true; A.key = idem(); }
+      else if (body0 && body0.account_order && soErr(e)) { A.msg = '沒開成:' + soErr(e); A.err = true; A.key = idem(); if (soErr(e) === SO_ERR.order_changed) arLoad(true); } // 帳號剛變:重讀,畫面照新的(刪掉的不算、新加的接後面)
       else { A.msg = body0 && body0.repo ? '沒開成:' + repoWhy(e) : addErr(e); A.err = true; A.key = idem(); } // 沒開成 ⇒ 下一次是新的一席,換新的 idem_key
     }
     A.busy = false; render();
@@ -9846,6 +9891,8 @@
       if (x.closest('[data-addx]') || x.classList.contains('dlgbg')) { S.add = null; return render(); }
       if (x.closest('[data-addpv]')) { S.add = null; render(); await loadPreviews(); return pvListDlg(); }
       { const t = x.closest('[data-addptab]'); if (t && S.add) return apTab(t.dataset.addptab); }
+      { const t = x.closest('[data-soset]'); if (t && S.add) return soSet(t.dataset.soset); }
+      { const t = x.closest('[data-somv]'); if (t && S.add) { const v = t.dataset.somv, p = v.lastIndexOf(':'); return soMove(v.slice(0, p), Number(v.slice(p + 1))); } }
       if (x.closest('[data-greach]')) return hrCheck();
       if (x.closest('[data-addgo]')) return doAdd();
     }

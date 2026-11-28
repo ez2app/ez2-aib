@@ -367,6 +367,42 @@ k 'r && r.state === '\''no_hosts'\'' ? `<div class="stn">${esc(R.none)}</div>` :
 k '`<span class="stn">${esc(R.last + new Date(at * 1000).toTimeString().slice(0, 5))}</span>` : '\'''\''' ''\'''\'' : '\'''\'''
 # HR13 四語少 no_ssh 字(6770f IFACE-host-reach r0)
 k 'no_ssh: '\''這台電腦沒有系統的 ssh 程式'\'', no_answer: '\''連不到' 'no_answer: '\''連不到'
+# SOP1 舊 aibd 也出帳號區(08de5 IFACE-seat-account-order r1)
+k '  const soCan = () => arHas('\''seat_acct_order'\'') && arHas('\''acct_list'\'');' '  const soCan = () => arHas('\''acct_list'\'');'
+# SOP2 沒排到的不接後面(08de5 IFACE-seat-account-order r1)
+k '    return a.concat(L.filter((x) => !a.includes(x)));' '    return a;'
+# SOP3 重複的排兩次(08de5 IFACE-seat-account-order r1)
+k 'if (x && !a.includes(x)) a.push(x); }' 'if (x) a.push(x); }'
+# SOP4 別家的排法也套用(08de5 IFACE-seat-account-order r1)
+k 'ids = A && A.so && A.so.k === k && Array.isArray(A.so.ids) ? A.so.ids : null;' 'ids = A && A.so && Array.isArray(A.so.ids) ? A.so.ids : null;'
+# SOP5 第一版多收一家(08de5 IFACE-seat-account-order r1)
+k '  const SO_FAM = ['\''claude'\'', '\''codex'\''];' '  const SO_FAM = ['\''claude'\'', '\''codex'\'', '\''grok'\''];'
+# SOP6 沒寫排第一不保留額度(08de5 IFACE-seat-account-order r1)
+k 'const facts = ['\''先用排第一的,它到上限才換下一組;排第一不等於替這一席保留額度'\''];' 'const facts = ['\''先用排第一的,它到上限才換下一組'\''];'
+# SOP7 沒寫 API Key 另計費(08de5 IFACE-seat-account-order r1)
+k '    if (O.some((a) => a.method === '\''api_key'\'')) facts.push('\''API Key 帳號照用量另外計費'\'');' '    if (O.some((a) => a.method === '\''api_key_x'\'')) facts.push('\''API Key 帳號照用量另外計費'\'');'
+# SOP8 往前越過第一個(08de5 IFACE-seat-account-order r1)
+k '    if (i < 0 || j < 0 || j >= ids.length) return;' '    if (i < 0 || j >= ids.length) return;'
+# SOP9 回到預設沒清掉(08de5 IFACE-seat-account-order r1)
+k 'if (!(A.so && A.so.k === k)) A.so = { k, ids: soAccts(k).map((a) => a.id) }; } else A.so = null;' 'if (!(A.so && A.so.k === k)) A.so = { k, ids: soAccts(k).map((a) => a.id) }; }'
+# SOP10 沒選自訂也帶順序(08de5 IFACE-seat-account-order r1)
+k '      if (A.so && A.so.k === pv.key && SO_FAM.includes(pv.key) && soCan()) body.account_order' '      if (SO_FAM.includes(pv.key) && soCan()) body.account_order'
+# SOP11 讀完帳號不重畫開席視窗(08de5 IFACE-seat-account-order r1)
+k '    if (S.ftab === '\''login'\'' || S.add) render();' '    if (S.ftab === '\''login'\'') render();'
+# SOP12 沒帳號資料不去讀(08de5 IFACE-seat-account-order r1)
+k '    if (!S.ar || !S.ar.d) { arLoad(); return' '    if (!S.ar || !S.ar.d) { return'
+# SOP13 第一個還能往前(08de5 IFACE-seat-account-order r1)
+k 'aria-label="${esc(soName(a))} 往前"${i === 0 ? '\'' disabled'\'' : busy}>' 'aria-label="${esc(soName(a))} 往前"${busy}>'
+# SOP14 外掛關著也給排(08de5 IFACE-seat-account-order r1)
+k '    if (!S.ar.d.plugin_on || L.length < 2) return' '    if (L.length < 2) return'
+# SOP15 拒絕碼沒白話(08de5 IFACE-seat-account-order r1)
+k 'seat_order_duplicate: '\''同一組帳號排了兩次,重新排一次'\'', order_changed' 'order_changed'
+# SOP16 帳號變了不重讀(08de5 IFACE-seat-account-order r1)
+k 'if (soErr(e) === SO_ERR.order_changed) arLoad(true); }' 'if (soErr(e) === SO_ERR.order_changed) {} }'
+# SOP17 沒寫跟預設時會回到前面的帳號(3e53b N1)
+k 'if (!own) facts.push('\''跟預設時,排在前面的帳號額度回來了,下一次換帳號會先回到它'\'');' 'if (!own) facts.push('\'''\'');'
+# SOP18 開席拒絕不讀 reason(IFACE r2:400 invalid_request + reason)
+k '  const soErr = (e) => { const c = [rgCode(e), e && e.code]' '  const soErr = (e) => { const c = [e && e.code]'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

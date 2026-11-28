@@ -2098,3 +2098,6 @@ label.rvr{cursor:pointer}
 .spadd .spprog{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--dim)}.spadd .spprog .spn{width:11px;height:11px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:rfspin .8s linear infinite;display:inline-block;vertical-align:-1px}
 /* 6770f B2 檢查連線 */
 .greach .nm{flex-wrap:wrap;gap:8px}.greach .k{min-height:44px}.greach .hrl{list-style:none;margin:4px 0 0;padding:0;font-size:13px;display:flex;flex-direction:column;gap:2px}.greach .hrbad{color:var(--dim)}
+/* 08de5 IFACE-seat-account-order r1:品牌分頁最下面帳號區 */
+.adlg .soh{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}.adlg .soh>b{font-size:13px}.adlg .sosel button{min-height:44px}.adlg .soacct{margin-top:6px}.adlg .sorow .somv{margin-left:auto;display:flex;gap:4px}.adlg .sorow .somv .k{min-width:44px;min-height:44px}.adlg .sofact{font-size:12px;color:var(--dim)}
+.adlg .sosel{border-radius:12px;font-size:14px}.adlg .sosel button{font:inherit;border:0;border-right:1px solid var(--gold);background:var(--panel);color:var(--gold2);padding:6px 14px;cursor:pointer}.adlg .sosel button:last-child{border-right:0}.adlg .sosel button.on{background:var(--gold);color:var(--gold-ink);font-weight:700}

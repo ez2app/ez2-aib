@@ -1042,6 +1042,55 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(sb.soleTarget('你好', [two]) === null, 'reason: sole_target_overrides_at');
     sb.L = [one, { seat_id: 'old', legacy: true }]; ok(sb.soleTarget('你好', []) === null, 'reason: sole_target_ignores_1x_seat');
     sb.L = [{ seat_id: 'old', legacy: true }]; ok(sb.soleTarget('你好', []) === null, 'reason: sole_target_picks_1x_seat'); }
+  // 08de5 IFACE-seat-account-order r1:品牌分頁最下面帳號區;開席帶 account_order;排法跟 aibd ordered_with 同一條(共用夾具的 ordered_with 例子)
+  lateChecks.push((async () => {
+    const FX0 = { book: { accounts: [{ id: 'codex:a1', family: 'codex', label: '工作', method: 'oauth', key_last4: null, added_at: 1795800000 }, { id: 'codex:b2', family: 'codex', label: 'API', method: 'api_key', key_last4: '9xQz', added_at: 1795800100 }, { id: 'claude:c3', family: 'claude', label: '第二', method: 'oauth', key_last4: null, added_at: 1795800200 }], order: { codex: ['codex:first', 'codex:a1', 'codex:b2'] }, seat_order: { s_custom: ['codex:b2', 'codex:first'], s_gone: ['codex:zz', 'codex:a1'] } },
+      ordered_with: [{ family: 'codex', seat: null, want: ['codex:first', 'codex:a1', 'codex:b2'] }, { family: 'codex', seat: 's_none', want: ['codex:first', 'codex:a1', 'codex:b2'] }, { family: 'codex', seat: 's_custom', want: ['codex:b2', 'codex:first', 'codex:a1'] }, { family: 'codex', seat: 's_gone', want: ['codex:a1', 'codex:first', 'codex:b2'] }, { family: 'claude', seat: null, want: ['claude:first', 'claude:c3'] }] };
+    const fxp = path.join(root, 'crates/aibd/tests/fixtures/seat_acct_order.json');
+    if (fs.existsSync(fxp)) { const R = JSON.parse(fs.readFileSync(fxp, 'utf8')); ok(JSON.stringify(R.ordered_with) === JSON.stringify(FX0.ordered_with) && JSON.stringify(R.book.seat_order) === JSON.stringify(FX0.book.seat_order) && JSON.stringify(R.book.order) === JSON.stringify(FX0.book.order), 'reason: seat_order_fixture_drift'); }
+    const a0 = ws.indexOf('  // 08de5 IFACE-seat-account-order r1'), a1 = ws.indexOf('  function addHtml() {', a0);
+    ok(a0 > 0 && a1 > a0, 'reason: seat_order_slice');
+    // acct_list 的樣子:家順序(主帳號在 book.order 裡)
+    const acc = (fam) => { const ord = FX0.book.order[fam] || [fam + ':first'].concat(FX0.book.accounts.filter((a) => a.family === fam).map((a) => a.id)); return ord.map((id) => Object.assign({ state: 'ok' }, id.endsWith(':first') ? { id, first: true, method: 'oauth' } : FX0.book.accounts.find((a) => a.id === id))); };
+    const c = { S: { ar: { d: { plugin_on: true, providers: [{ provider: 'codex', accounts: acc('codex') }, { provider: 'claude', accounts: acc('claude') }, { provider: 'grok', accounts: [{ id: 'grok:first', first: true }] }] } }, add: { provider: 'codex', key: 'k0' } },
+      acts: ['acct_list', 'seat_acct_order'], loads: 0, renders: 0, focus: [], esc: (x) => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      idem: () => 'k' + Math.random(), render: () => { c.renders++; }, arLoad: () => { c.loads++; }, arInUse: () => null, arState: (a) => ({ w: a.state === 'limit' ? '到上限' : '待命', dot: '' }),
+      CSS: { escape: (x) => x }, document: { querySelector: () => ({ focus: () => c.focus.push(1) }) } };
+    c.arHas = (t) => c.acts.includes(t);
+    vm.createContext(c); { const r0 = ws.indexOf('  const rgCode = '); vm.runInContext(ws.slice(r0, ws.indexOf('\n', r0)), c); } // 用頁面真的 rgCode(IFACE r2:開席拒 = 400 invalid_request + reason)
+    vm.runInContext(ws.slice(a0, a1) + '\nthis.X = { SO_FAM, SO_ERR, soCan, soErr, soList, soHtml, soSet, soMove };', c);
+    const X = c.X, ids = (L) => L.map((a) => a.id);
+    // 夾具的 ordered_with:沒排 = 預設;排了 = 排到且還在的先,其餘接後;刪掉的不算
+    for (const w of FX0.ordered_with) { const so = w.seat && FX0.book.seat_order[w.seat] ? { k: w.family, ids: FX0.book.seat_order[w.seat] } : null; ok(JSON.stringify(ids(X.soList({ so }, w.family))) === JSON.stringify(w.want), 'reason: seat_order_same_as_ordered_with ' + JSON.stringify([w, ids(X.soList({ so }, w.family))])); }
+    ok(JSON.stringify(ids(X.soList({ so: { k: 'codex', ids: ['codex:a1', 'codex:a1'] } }, 'codex'))) === '["codex:a1","codex:first","codex:b2"]', 'reason: seat_order_dedup');
+    ok(JSON.stringify(ids(X.soList({ so: { k: 'claude', ids: ['codex:b2'] } }, 'codex'))) === '["codex:first","codex:a1","codex:b2"]', 'reason: seat_order_other_brand_ignored');
+    // 預設:兩個選項、列出三組、沒有往前往後;照實字
+    let h = X.soHtml(c.S.add, 'codex');
+    ok(/data-soset="def"[^>]*>跟預設順序/.test(h) && /class="on" aria-checked="true" data-soset="def"/.test(h) && !/data-somv/.test(h) && (h.match(/data-sorow=/g) || []).length === 3, 'reason: seat_order_default_view');
+    ok(h.includes('排第一不等於替這一席保留額度') && h.includes('有的帳號 AIB 看不到用量') && h.includes('API Key 帳號照用量另外計費') && h.includes('Key…9xQz') && h.includes('排在前面的帳號額度回來了,下一次換帳號會先回到它'), 'reason: seat_order_plain_facts');
+    // 自訂:往前往後;第一個不能往前、最後一個不能往後
+    c.S.add.pvTab = 'codex'; X.soSet('own'); h = X.soHtml(c.S.add, 'codex');
+    ok(c.S.add.so && c.S.add.so.k === 'codex' && /data-somv="codex:first:-1"[^>]*disabled/.test(h) && /data-somv="codex:b2:1"[^>]*disabled/.test(h) && /class="on" aria-checked="true" data-soset="own"/.test(h), 'reason: seat_order_own_view');
+    X.soMove('codex:b2', -1); X.soMove('codex:b2', -1);
+    ok(JSON.stringify(ids(X.soList(c.S.add, 'codex'))) === '["codex:b2","codex:first","codex:a1"]' && c.focus.length === 2, 'reason: seat_order_move');
+    X.soMove('codex:b2', -1); ok(JSON.stringify(c.S.add.so.ids) === '["codex:b2","codex:first","codex:a1"]', 'reason: seat_order_move_past_top');
+    const k1 = c.S.add.key; X.soSet('def'); ok(c.S.add.so === null && c.S.add.key !== k1, 'reason: seat_order_back_to_default');
+    // 灰 / 不支援 / 只有一組 / 外掛關 / 舊 aibd
+    h = X.soHtml(c.S.add, 'grok'); ok(h.includes('這家還不能加第二個帳號') && !/data-soset/.test(h), 'reason: seat_order_unsupported_brand');
+    c.S.ar.d.providers[1].accounts = acc('claude').slice(0, 1); h = X.soHtml(c.S.add, 'claude'); ok(h.includes('到「AI 登入」多加一組帳號後') && !/data-soset/.test(h), 'reason: seat_order_one_account');
+    c.S.ar.d.plugin_on = false; h = X.soHtml(c.S.add, 'codex'); ok(h.includes('打開「多帳號接力」') && !/data-soset/.test(h), 'reason: seat_order_plugin_off'); c.S.ar.d.plugin_on = true;
+    c.acts = ['acct_list']; ok(X.soHtml(c.S.add, 'codex') === '', 'reason: seat_order_old_aibd_nothing'); c.acts = ['acct_list', 'seat_acct_order'];
+    const d0 = c.S.ar.d; c.S.ar.d = null; const l0 = c.loads; h = X.soHtml(c.S.add, 'codex'); ok(h.includes('正在讀這家的帳號') && c.loads === l0 + 1, 'reason: seat_order_loads_accounts'); c.S.ar.d = d0;
+    // 拒絕碼都有白話
+    ok(['bad_seat_acct_order', 'not_supported', 'seat_order_empty', 'seat_order_too_long', 'seat_order_duplicate', 'order_changed', 'book_not_written'].every((k) => X.soErr({ code: k }) === X.SO_ERR[k] && X.SO_ERR[k]) && X.soErr({ code: 'boom' }) === '', 'reason: seat_order_error_words');
+    ok(X.soErr({ status: 400, code: 'invalid_request', reason: 'seat_order_empty' }) === X.SO_ERR.seat_order_empty && X.soErr({ status: 400, code: 'refused', body: { code: 'refused', reason: 'order_changed' } }) === X.SO_ERR.order_changed && X.soErr({ status: 400, code: 'invalid_request', reason: 'persona_missing' }) === '', 'reason: seat_order_reads_reason');
+    ok(JSON.stringify(X.SO_FAM) === '["claude","codex"]', 'reason: seat_order_first_version_two_brands');
+  })());
+  // 開席:只有選「這一席自訂」且 aibd 認得才帶 account_order;拒了照白話、帳號變了重讀;點擊接上
+  ok(ws.includes("      if (A.so && A.so.k === pv.key && SO_FAM.includes(pv.key) && soCan()) body.account_order = soList(A, pv.key).map((a) => a.id);"), 'reason: seat_order_open_sends');
+  ok(ws.includes("      else if (body0 && body0.account_order && soErr(e)) { A.msg = '沒開成:' + soErr(e);") && ws.includes("if (soErr(e) === SO_ERR.order_changed) arLoad(true); }"), 'reason: seat_order_open_errors');
+  ok(ws.includes("${!tpGrey && pv ? soHtml(A, pv.key) : ''}`;") && ws.includes("if (t && S.add) return soSet(t.dataset.soset); }") && ws.includes("return soMove(v.slice(0, p), Number(v.slice(p + 1))); } }"), 'reason: seat_order_wired');
+  ok(ws.includes("    if (S.ftab === 'login' || S.add) render();"), 'reason: seat_order_add_dialog_repaints');
   // 新用戶指引(fc7f9 11-26;SPEC-onboarding-projects-ebab8-1126 r6、IFACE-guide-6770f-1126 r4b、3e53b DECISION r4、f163c PREREAD 1–16):
   // 勾只照 aibd 回的 done;404 整塊不出;新手期面板只亮聊天陪伴;路線終點只從頁面寫死表;別的對話框 / 錯誤出現就拆;走完且非專案二剛亮不建層
   {
