@@ -656,6 +656,12 @@ mod tests {
     use crate::seat_worktree::{open_clone, tree_path};
     use std::process::Command;
 
+    /// `p` for sh, in single quotes (a test folder may hold a blank: TMPDIR under
+    /// `Application Support`, 90856 hl4); the mark goes to the program as `$1`, never into it.
+    fn sq(p: &Path) -> String {
+        format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
+    }
+
     fn g(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")
             .arg("-C")
@@ -888,7 +894,7 @@ mod tests {
         let f = fix();
         let sha = f.commit("a.txt", "a");
         let mark = f.data.path().join("ran");
-        let prog = format!("touch {}", mark.display());
+        let prog = format!("sh -c 'touch \"$1\"' sh {}", sq(&mark));
         g(&f.tree, &["config", "core.alternateRefsCommand", &prog]);
         g(&f.tree, &["config", "core.fsmonitor", &prog]);
         g(&f.tree, &["config", "uploadpack.packObjectsHook", &prog]);
@@ -981,7 +987,7 @@ mod tests {
             .join("hooks")
             .join("reference-transaction");
         std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-        std::fs::write(&hook, format!("#!/bin/sh\ntouch {}\n", mark.display())).unwrap();
+        std::fs::write(&hook, format!("#!/bin/sh\ntouch {}\n", sq(&mark))).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

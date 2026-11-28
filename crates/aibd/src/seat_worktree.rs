@@ -991,6 +991,12 @@ pub fn collect(
 mod tests {
     use super::*;
 
+    /// `p` for sh, in single quotes (a test folder may hold a blank: TMPDIR under
+    /// `Application Support`, 90856 hl4); the mark goes to the program as `$1`, never into it.
+    fn sq(p: &Path) -> String {
+        format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
+    }
+
     fn g(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")
             .arg("-C")
@@ -1173,7 +1179,7 @@ mod tests {
         g(&tree, &["add", "-A"]);
         g(&tree, &["commit", "-q", "-m", "a"]);
         let mark = data.path().join("ran");
-        let prog = format!("sh -c 'touch {}; cat'", mark.display());
+        let prog = format!("sh -c 'touch \"$1\"; cat' sh {}", sq(&mark));
         g(r.path(), &["config", "filter.x.clean", &prog]);
         std::fs::write(r.path().join(".gitattributes"), "* filter=x\n").unwrap();
         let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid").unwrap();
@@ -1572,7 +1578,7 @@ mod tests {
             "reason: plain_author_refused"
         );
         let marker = data.path().join("ran");
-        let touch = format!("sh -c 'touch {}; cat' --", marker.display());
+        let touch = format!("sh -c 'touch \"$1\"; cat' sh {}", sq(&marker));
         g(r.path(), &["config", "filter.x.clean", &touch]);
         g(r.path(), &["config", "core.alternateRefsCommand", &touch]);
         std::fs::write(r.path().join(".git/info/attributes"), "* filter=x\n").unwrap();
@@ -1618,7 +1624,7 @@ mod tests {
             &[
                 "config",
                 "filter.x.clean",
-                &format!("sh -c 'touch {}; cat' --", marker.display()),
+                &format!("sh -c 'touch \"$1\"; cat' sh {}", sq(&marker)),
             ],
         );
         std::fs::write(fake.path().join(".git/info/attributes"), "* filter=x\n").unwrap();

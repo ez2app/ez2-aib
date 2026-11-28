@@ -486,6 +486,12 @@ pub async fn diff(
 mod tests {
     use super::*;
 
+    /// `p` for sh, in single quotes (a test folder may hold a blank: TMPDIR under
+    /// `Application Support`, 90856 hl4); the mark goes to the program as `$1`, never into it.
+    fn sq(p: &Path) -> String {
+        format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
+    }
+
     fn git(dir: &Path, args: &[&str]) {
         let ok = std::process::Command::new("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
@@ -606,7 +612,7 @@ mod tests {
             &[
                 "config",
                 "diff.external",
-                &format!("sh -c 'touch {}'", marker.display()),
+                &format!("sh -c 'touch \"$1\"' sh {}", sq(&marker)),
             ],
         );
         let log = log_of(&repo, &base, "HEAD", &hooks).expect("log");
@@ -646,7 +652,7 @@ mod tests {
         std::fs::write(tree.join("wip.txt"), "not committed").expect("w");
         // last: the copy's config names a program three ways; any git run in the copy runs one
         let marker = d.path().join("ran");
-        let touch = format!("sh -c 'touch {}' --", marker.display());
+        let touch = format!("sh -c 'touch \"$1\"' sh {}", sq(&marker));
         std::fs::write(tree.join(".gitattributes"), "* filter=x diff=x\n").expect("w");
         for (k, v) in [
             ("core.fsmonitor", touch.as_str()),
