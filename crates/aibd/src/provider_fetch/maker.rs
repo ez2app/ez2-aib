@@ -104,6 +104,35 @@ pub fn policy_team(name: &str) -> Option<&'static str> {
         .map(|(_, t)| *t)
 }
 
+/// The Windows Authenticode leaf subject O each program a session policy may name with a signer
+/// is signed with, compared whole (3e53b 11-28: not a thumbprint or a CA, GitHub's leaf lives
+/// days). copilot (f163c NARROW-copilot-install-ways, andywin copilot.exe 1.0.117): `GitHub,
+/// Inc.`, its leaf's O read as it is (PrintableString 4769744875622c20496e632e). The other
+/// providers wait for their own measure (path only on Windows, as before).
+pub const POLICY_ORGS: [(&str, &str); 1] = [("copilot", "GitHub, Inc.")];
+
+/// `name`'s Windows signer in [`POLICY_ORGS`].
+pub fn policy_org(name: &str) -> Option<&'static str> {
+    POLICY_ORGS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, o)| *o)
+}
+
+/// Whether the file at `path` (its real path) is Authenticode-signed through a root Windows
+/// trusts, its leaf's subject O exactly `org` (`WinVerifyTrust`, no UI). `revocation` as the
+/// caller says (the policy's writing checks the whole chain; a seat start, as a download's
+/// start, none).
+#[cfg(windows)]
+pub fn win_signed_by_org(
+    path: &Path,
+    org: &str,
+    revocation: aib_sys::wintrust::Revocation,
+) -> Result<(), &'static str> {
+    let file = File::open(path).map_err(|_| "not_trusted")?;
+    aib_sys::wintrust::signed_by_org(path, &file, org, revocation)
+}
+
 /// Whether the file at `path` (its real path: a link is resolved by the caller) is signed
 /// through Apple's root with a Developer ID leaf of `team`, in one codesign call with the
 /// requirement (3e53b r1 f g: not `--verify` then reading `-dv`, which a self-signed file
@@ -255,6 +284,11 @@ mod tests {
         assert_eq!(policy_team("copilot"), Some("VEKTX9H2N7"));
         for other in ["sh", "agy", "Grok", "Claude", "Copilot", ""] {
             assert_eq!(policy_team(other), None, "{other}");
+        }
+        // Windows: GitHub's leaf O, whole (f163c andywin)
+        assert_eq!(policy_org("copilot"), Some("GitHub, Inc."));
+        for other in ["claude", "codex", "grok", "Copilot", ""] {
+            assert_eq!(policy_org(other), None, "{other}");
         }
         for (_, t) in POLICY_TEAMS {
             assert!(crate::allowlist::team_id_ok(t), "{t}");

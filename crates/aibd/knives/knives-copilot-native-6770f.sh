@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the tests make links and fake executables (cfg(unix))
-# CN1–CN7 (6770f 11-28; f163c NARROW-copilot-install-ways andywin + this Mac's codesign; 3e53b REVIEW-copilotnode r4 N1):
+# CN1–CN8 (6770f 11-28; CN8 the Windows leaf O; f163c NARROW-copilot-install-ways andywin + this Mac's codesign; 3e53b REVIEW-copilotnode r4 N1):
 # copilot by any of its maker's ways is a native file: npm's install runs its platform package's GitHub-signed native file
 # (Team ID VEKTX9H2N7), found from npm's entry in npm's global folder, its real path inside the entry's @github, checked as
 # any native's; refused, nothing else is taken; node never runs copilot. Each rule broken turns its test red. Run from the repo root.
@@ -39,5 +39,10 @@ python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
 python3 -I scripts/knife.py crates/aibd/src/provider_fetch/maker.rs \
   '    ("copilot", "VEKTX9H2N7"),' \
   '    ("copilot", "5Y6N3AJ54S"), // knife' \
+  --expect-fail provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id \
+  -- cargo test -p aibd --locked --lib provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id
+python3 -I scripts/knife.py crates/aibd/src/provider_fetch/maker.rs \
+  'pub const POLICY_ORGS: [(&str, &str); 1] = [("copilot", "GitHub, Inc.")];' \
+  'pub const POLICY_ORGS: [(&str, &str); 1] = [("copilot", "X Corp.")]; // knife' \
   --expect-fail provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id \
   -- cargo test -p aibd --locked --lib provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id

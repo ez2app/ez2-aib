@@ -424,11 +424,33 @@ fn check(name: &str, exe: &Path) -> Result<Option<String>, (LookKind, String)> {
 /// PLAN-mac-firstrun r1 f g, r2 h3): on macOS its real file (`real`, links resolved) signed
 /// through Apple's root by `name`'s Team ID ([`crate::provider_maker::policy_team`]), checked in
 /// one codesign call with the requirement; a self-signed file or another team is refused, never
-/// written with a warning. `Ok(Some(team))` on macOS; `Ok(None)` elsewhere (Windows policies
-/// name no signer, as before).
+/// written with a warning. `Ok(Some(team))` on macOS. Windows: a program of [`POLICY_ORGS`]
+/// (copilot) Authenticode-signed through a trusted root, the whole chain checked for
+/// revocation, its leaf subject O exactly its maker's, `Ok(Some(org))`; another program
+/// `Ok(None)` (no signer named, as before). Elsewhere `Ok(None)`.
+///
+/// [`POLICY_ORGS`]: crate::provider_maker::POLICY_ORGS
 pub fn signed(name: &str, real: &Path) -> Result<Option<String>, String> {
     if let Some(f) = *TEST_SIGNED.lock().unwrap_or_else(|e| e.into_inner()) {
         return f(name, real);
+    }
+    signed_here(name, real)
+}
+
+/// [`signed`] by this system's own check (no test stand-in).
+fn signed_here(name: &str, real: &Path) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    {
+        let Some(org) = crate::provider_maker::policy_org(name) else {
+            return Ok(None);
+        };
+        crate::provider_maker::win_signed_by_org(
+            real,
+            org,
+            aib_sys::wintrust::Revocation::WholeChain,
+        )
+        .map(|()| Some(org.to_owned()))
+        .map_err(|_| format!("not signed by its maker ({org})"))
     }
     #[cfg(target_os = "macos")]
     {
@@ -438,7 +460,7 @@ pub fn signed(name: &str, real: &Path) -> Result<Option<String>, String> {
             .map(|()| Some(team.to_owned()))
             .map_err(|_| format!("not signed by its maker (Team ID {team})"))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (name, real);
         Ok(None)
@@ -1376,6 +1398,23 @@ mod tests {
         assert_eq!(file_state(&p), "missing");
         std::fs::write(&p, b"{").unwrap();
         assert_eq!(file_state(&p), "invalid");
+    }
+
+    /// 3e53b 11-28: on Windows copilot's file must be Authenticode-signed with GitHub's leaf O
+    /// before the page writes it (a copy of ping, no signature with it, is refused); a provider
+    /// with no Windows signer known is written as before, with none.
+    #[cfg(windows)]
+    #[test]
+    fn windows_writes_copilot_only_signed_by_github() {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("copilot.exe");
+        std::fs::copy(format!(r"{root}\System32\PING.EXE"), &exe).unwrap();
+        assert!(
+            signed_here("copilot", &exe).is_err(),
+            "reason: windows_copilot_unsigned_written"
+        );
+        assert_eq!(signed_here("claude", &exe), Ok(None));
     }
 
     /// f163c REVIEW-copilot-node L1: copilot installed natively (Homebrew cask, script, WinGet)
