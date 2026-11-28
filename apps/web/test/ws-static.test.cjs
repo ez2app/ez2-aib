@@ -4330,6 +4330,13 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(body.includes("const rw = !(se && se.state === 'running') && typeof s.start_refused_why === 'string' && s.start_refused_why ? `<span class=\"srw\" role=\"note\">上次沒開起來:${esc(openWhy(s.start_refused_why))}</span>` : '';") && body.includes("${seatModeTag(s.mode)}${rw}${repoTag(s)}"), 'reason: seat_start_refused_why_not_shown'); }
 }
 
+// Andy 11-29 05:39「只改這個 左欄2個字」+ 05:41「這裡依照你的建議改成 模組」:左欄抬頭 = 功能(四語沿用原 func 譯字);欄裡那一塊抬頭 func = 模組;其他字不動
+{
+  const a = ws.indexOf('  const UI_W = {'), b = ws.indexOf('\n  };\n', a) + 5, box = {}; vm.createContext(box); vm.runInContext(ws.slice(a, b) + 'this.W = UI_W;', box);
+  ok(JSON.stringify(['zh-TW', 'en', 'ja', 'ko'].map((l) => [box.W[l].col_l, box.W[l].func])) === '[["功能","模組"],["Features","Modules"],["機能","モジュール"],["기능","모듈"]]', 'reason: col_l_and_module_words');
+  ok(ws.includes("const lHeadCtrl = `<div class=\"box lcolhd\"><b>${esc(uiW('col_l'))}</b>") && !ws.includes('<b>左欄</b>') && ws.includes("return `<div class=\"bh\"><b>${esc(uiW('func'))}</b>${lBlkCtrl('host')}</div>"), 'reason: col_l_header_not_wired');
+}
+
 // 08de5 f581e82143 seat.model_seen:抬頭「品牌 開席選的 · 實際模型」,相同只一次;null / 怪名字照舊
 {
   const a = ws.indexOf('  const modelSeen = (s) =>'), b = ws.indexOf('\n', ws.indexOf('  const modelText = (s) =>', a)) + 1;

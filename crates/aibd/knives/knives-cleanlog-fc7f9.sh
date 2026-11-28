@@ -827,6 +827,14 @@ k '/^[A-Za-z0-9 ._()/-]{1,64}$/.test(s.model_seen) && s.model_seen !== s.model' 
 k '&& s.model_seen !== s.model ? s.model_seen : '\'''\'');' '? s.model_seen : '\'''\'');'
 # OW15 grok_compat_env 沒白話(08de5 0c7fa17e89)
 k "    grok_compat_env: 'Grok 席要關掉別家設定的開關沒設齊(AIB 的問題),請聯絡我們', // 08de5 0c7fa17e89" ''
+# COL1 左欄抬頭還是「左欄」(Andy 11-29 05:39 / 05:41)
+k '<div class="box lcolhd"><b>${esc(uiW('\''col_l'\''))}</b>' '<div class="box lcolhd"><b>左欄</b>'
+# COL2 繁中左欄抬頭字錯(Andy 11-29 05:39 / 05:41)
+k 'col_l: '\''功能'\'', func: '\''模組'\'',' 'col_l: '\''左欄'\'', func: '\''模組'\'','
+# COL3 那一塊沒改模組(Andy 11-29 05:39 / 05:41)
+k 'col_l: '\''功能'\'', func: '\''模組'\'',' 'col_l: '\''功能'\'', func: '\''功能'\'','
+# COL4 英文模組字缺(Andy 11-29 05:39 / 05:41)
+k 'col_l: '\''Features'\'', func: '\''Modules'\'',' 'col_l: '\''Features'\'', func: '\''Features'\'','
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
