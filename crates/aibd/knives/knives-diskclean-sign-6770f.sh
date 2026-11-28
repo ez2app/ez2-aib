@@ -8,36 +8,33 @@
 # still builds under -D warnings. Run from the repo root.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-F=crates/aibd/src/disk_clean.rs
-C=crates/aibd/src/platform/macos_codesign.rs
-k() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "disk_clean::tests::$4" \
-  -- cargo test -p aibd --locked --lib "disk_clean::tests::$4"; }
+# knife-anchors reads only $1..$9 of a function: one wrapper per file
+kd() { python3 -I scripts/knife.py crates/aibd/src/disk_clean.rs "$1" "$2" --expect-fail "disk_clean::tests::$3" \
+  -- cargo test -p aibd --locked --lib "disk_clean::tests::$3"; }
+kc() { python3 -I scripts/knife.py crates/aibd/src/platform/macos_codesign.rs "$1" "$2" --expect-fail "disk_clean::tests::$3" \
+  -- cargo test -p aibd --locked --lib "disk_clean::tests::$3"; }
 KS=a_builds_signature_is_asked_once_until_it_changes_and_no_answer_is_never_kept
 WIN=a_backup_on_windows_is_never_listed_and_says_why
 # KS1 every scan asks the platform again (nothing kept)
-k $F '            || content_stamp_at(p),' '            || content_stamp_at(p).filter(|_| false), // knife' $KS
+kd '            || content_stamp_at(p),' '            || content_stamp_at(p).filter(|_| false), // knife' $KS
 # KS2 a check with no answer is kept as a no
-k $F '                Err(e) if e == crate::install::update::NO_ANSWER => Err(ERR_UNCHECKED),' '                Err(e) if e == crate::install::update::NO_ANSWER => Err(if ERR_UNCHECKED.is_empty() { ERR_UNCHECKED } else { "not_trusted" }), // knife' $KS
+kd '                Err(e) if e == crate::install::update::NO_ANSWER => Err(ERR_UNCHECKED),' '                Err(e) if e == crate::install::update::NO_ANSWER => Err(if ERR_UNCHECKED.is_empty() { ERR_UNCHECKED } else { "not_trusted" }), // knife' $KS
 # KS3 the requirement is left out of the question (a yes for one signer answers another)
-k $F '            requirement,
-            p,' '            "", // knife
-            p,' $KS
+kd $'            requirement,\n            p,' $'            "", // knife\n            p,' $KS
 # KS4 the running aibd's requirement is kept after it was written over
-k $F '            if q == p && s == st {' '            if q == p && (s == st || st.eq(st)) { // knife' $KS
+kd '            if q == p && s == st {' '            if q == p && (s == st || st.eq(st)) { // knife' $KS
 # KS5 the running aibd's requirement is asked at every scan
-k $F '            *lock() = Some((p.to_path_buf(), st, r.clone()));' '            let _ = (st, &r); // knife' $KS
+kd '            *lock() = Some((p.to_path_buf(), st, r.clone()));' '            let _ = (st, &r); // knife' $KS
 # KS6 the scan asks the platform directly (nothing kept)
-k $F '&Kept(&*cs), &|p| std::fs::read(p).ok())
-}' '&*cs, &|p| std::fs::read(p).ok()) // knife
-}' $KS
+kd $'&Kept(&*cs), &|p| std::fs::read(p).ok())\n}' $'&*cs, &|p| std::fs::read(p).ok()) // knife\n}' $KS
 # KS7 codesign is not its own group (at the bound a child it left runs on)
-k $C '    c.args(args).env_clear().process_group(0);' '    c.args(args).env_clear().arg0(CODESIGN); // knife' $KS
+kc '    c.args(args).env_clear().process_group(0);' '    c.args(args).env_clear().arg0(CODESIGN); // knife' $KS
 # KS8 codesign stays in the background tier (throttled I/O: 7-12 s against 2 s)
-k $C '    aib_sys::background::foreground_child(&mut c);' '    let _ = &mut c; // knife' $KS
+kc '    aib_sys::background::foreground_child(&mut c);' '    let _ = &mut c; // knife' $KS
 # KS9 codesign runs unbounded
-k $C '    match crate::gh_view::run_timed(c, &crate::timers::CODESIGN_WAIT, None) {' '    match crate::gh_view::run_timed(c, &crate::timers::GH_VIEW_WAIT, None) { // knife' $KS
+kc '    match crate::gh_view::run_timed(c, &crate::timers::CODESIGN_WAIT, None) {' '    match crate::gh_view::run_timed(c, &crate::timers::GH_VIEW_WAIT, None) { // knife' $KS
 # KW1 a backup on Windows is listed
-k $F '        Rel::Backup if rule.os == Os::Windows => {' '        Rel::Backup if rule.os == Os::Windows && false => { // knife' $WIN
+kd '        Rel::Backup if rule.os == Os::Windows => {' '        Rel::Backup if rule.os == Os::Windows && false => { // knife' $WIN
 # KW2 a backup on Windows says the Mac's reason
-k $F '                    "rollback_not_checked_on_windows",' '                    "no_rollback_verified", // knife' $WIN
+kd '                    "rollback_not_checked_on_windows",' '                    "no_rollback_verified", // knife' $WIN
 echo "diskclean sign knives: 11/11 bite"
