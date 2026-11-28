@@ -156,7 +156,7 @@ pub fn look_or_check(name: &'static str, dirs: &[PathBuf]) -> Option<Look> {
     }
     // the guide is `checking` before the check starts: one that ends at once still finds it
     // so and journals its end (f163c REVIEW-chain 1b78 N4)
-    crate::guide::noticed(name, crate::guide::CHECKING);
+    crate::guide::noticed(name, "checking"); // the CHECKING word: one guide path per line
     let dirs = dirs.to_vec();
     let _ = start_once(&LOOKING, move || {
         let l = look(name, &dirs);

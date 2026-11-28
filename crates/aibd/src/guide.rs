@@ -1235,12 +1235,13 @@ mod tests {
         let src = include_str!("session_policy_setup.rs").replace("\r\n", "\n");
         let code = src.split("\nmod tests {").next().unwrap();
         let noted = code
-            .find("    crate::guide::noticed(name, crate::guide::CHECKING);")
+            .find("    crate::guide::noticed(name, \"checking\");")
             .expect("reason: checking_not_noted");
         let started = code
             .find("    let _ = start_once(&LOOKING, move || {")
             .expect("start");
         assert!(noted < started, "reason: check_started_before_checking");
+        assert_eq!(CHECKING, "checking", "reason: checking_word_drifted");
         let mut seen = std::collections::BTreeMap::new();
         assert!(!differs(&mut seen, "claude", CHECKING));
         assert!(settled(&mut seen, "claude"), "reason: quick_end_missed");

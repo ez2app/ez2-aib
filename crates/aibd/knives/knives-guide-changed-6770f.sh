@@ -62,7 +62,7 @@ kg '        .and_then(|()| std::fs::rename(&tmp, &p))' '        .and_then(|()| s
 # HD6 (through a real aibd) the act takes more than `hide`
 kgi '        Some(o) if o.keys().all(|k| k == "type" || k == "hide") => {' '        Some(o) => { // knife' hiding_the_guide_is_its_own_record_and_each_write_is_journalled
 # N4 (f163c REVIEW-chain 1b78) the background check starts before `checking` is noted
-kp '    crate::guide::noticed(name, crate::guide::CHECKING);' '    let _ = name; // knife' guide::tests::checking_is_noted_before_the_check_starts
+kp '    crate::guide::noticed(name, "checking");' '    let _ = name; // knife' guide::tests::checking_is_noted_before_the_check_starts
 # N6 (f163c REVIEW-chain 1b78) a check out of time ends as unsigned
 kp '    if kept {' '    if kept || matches!(kind, LookKind::Unsigned) { // knife' session_policy_setup::tests::a_check_out_of_time_ends_unknown_not_unsigned
 echo "guide-changed knives: 22/22 bite"
