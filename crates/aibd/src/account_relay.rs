@@ -683,31 +683,52 @@ pub fn all_full(family_name: &str) -> Option<u64> {
     read_book(&home).pick(family_name, now()).err()
 }
 
+/// Why [`assign`] did not settle a seat's account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssignError {
+    /// Every account of the family is at its limit, until then.
+    Full(u64),
+    /// The book could not be written: which account the seat uses is not known.
+    Unwritten,
+}
+
 /// At a seat's open: which account it uses (written in the book). The plugin off, or a family
-/// without accounts: the first one, as today. `Err(until)`: every account of the family is at
-/// its limit.
-pub fn assign(seat_id: &str, family_name: &str) -> Result<(), u64> {
+/// without accounts: the first one, as today. A book that cannot be written is an error, not the
+/// first account said as chosen (council seatacct A, 08de5 11-28).
+pub fn assign(seat_id: &str, family_name: &str) -> Result<(), AssignError> {
     let Some(home) = crate::plugins_page::home_now() else {
         return Ok(());
     };
     let on = crate::plugins_page::builtin_on(&home, PLUGIN) && family(family_name).is_some();
+    assign_in(&home, on, seat_id, family_name, now())
+}
+
+/// [`assign`] in `home`, the plugin `on` or not, at `t`.
+fn assign_in(
+    home: &Path,
+    on: bool,
+    seat_id: &str,
+    family_name: &str,
+    t: u64,
+) -> Result<(), AssignError> {
     // nothing written when nothing changes: the plugin off and no book entry for this seat
-    if !on && !read_book(&home).seats.contains_key(seat_id) {
+    if !on && !read_book(home).seats.contains_key(seat_id) {
         return Ok(());
     }
-    let t = now();
-    with_book(&home, |b| {
+    with_book(home, |b| {
         b.seats.remove(seat_id);
         if !on {
             return Ok(());
         }
-        let id = b.pick_usable(family_name, t, |id| usable(&home, id))?;
+        let id = b
+            .pick_usable(family_name, t, |id| usable(home, id))
+            .map_err(AssignError::Full)?;
         if id != first_id(family_name) {
             b.seats.insert(seat_id.to_owned(), id);
         }
         Ok(())
     })
-    .unwrap_or(Ok(()))
+    .unwrap_or(Err(AssignError::Unwritten))
 }
 
 /// Is a quota `q` ([`crate::usage::quota_of`]) one at its limit, and until when?
@@ -2880,5 +2901,22 @@ mod tests {
         for later in ["asked_with_ticket(", "make_folder(", "with_book(&home"] {
             assert!(refused < at(later), "reason: oauth_refused_after {later}");
         }
+    }
+
+    /// council seatacct A (08de5 11-28): a book that cannot be written is said, not taken as
+    /// the first account chosen; one that can is written.
+    #[test]
+    fn an_account_book_not_written_is_an_error_not_the_first_account() {
+        let h = tempfile::tempdir().unwrap();
+        assert_eq!(assign_in(h.path(), true, "s1", "claude", 100), Ok(()));
+        assert!(book_file(h.path()).is_file(), "reason: book_not_written");
+        let bad = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(bad.path().join("state")).unwrap();
+        std::fs::write(root(bad.path()), b"not a folder").unwrap();
+        assert_eq!(
+            assign_in(bad.path(), true, "s1", "claude", 100),
+            Err(AssignError::Unwritten),
+            "reason: unwritten_book_taken_as_chosen"
+        );
     }
 }

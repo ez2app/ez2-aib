@@ -2766,8 +2766,20 @@ async fn open_checked_inner(
                     _ => return internal(),
                 }
             }
-            // account-relay: the account this seat uses, written before it starts (none = first)
-            let _ = crate::account_relay::assign(&seat_id, &req.provider);
+            // account-relay: the account this seat uses, written before it starts (none = first).
+            // Its errors said, not dropped (council seatacct A, 08de5 11-28): a book not written
+            // starts nothing (the seat would run on an account no one chose); every account
+            // full since the check above is said in the answer
+            match crate::account_relay::assign(&seat_id, &req.provider) {
+                Ok(()) => {}
+                Err(crate::account_relay::AssignError::Full(until)) => {
+                    response["accounts_all_limited_until"] = serde_json::json!(until);
+                }
+                Err(crate::account_relay::AssignError::Unwritten) => {
+                    tracing::error!("seat open: the account book could not be written");
+                    return internal();
+                }
+            }
             match start_session(&st, &seat_id, &card, argv, &cwd, &req.mode).await {
                 Ok(session) => response["session"] = session,
                 Err(e) => response["session_error"] = e,
