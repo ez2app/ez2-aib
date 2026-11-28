@@ -564,8 +564,13 @@ mod tests {
 
     #[test]
     fn a_run_value_not_ours_is_said_so() {
-        let p = crate::winsetup::places(Some(std::ffi::OsStr::new(r"C:\Users\t\AppData\Local")))
-            .unwrap();
+        // an absolute folder on the platform the test runs on (places refuses a relative one)
+        let base = if cfg!(windows) {
+            r"C:\Users\t\AppData\Local"
+        } else {
+            "/Users/t/AppData/Local"
+        };
+        let p = crate::winsetup::places(Some(std::ffi::OsStr::new(base))).unwrap();
         let ours = crate::winsetup::run_command(&p).unwrap();
         let s = status(
             &p,
