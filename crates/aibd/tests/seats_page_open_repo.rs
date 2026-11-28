@@ -121,10 +121,10 @@ async fn a_repo_reaches_a_seat_only_through_the_owners_fingerprint() {
         "reason: repo_modes {}",
         v.body
     );
-    // 08de5 11-26 (3e53b 15:29): a brand aibd cannot start (agy) with a repo is refused
-    // before the fingerprint is asked or a tree is opened
+    // 08de5 11-26 (3e53b 15:29): a brand aibd cannot start (deepseek; agy starts since B4)
+    // with a repo is refused before the fingerprint is asked or a tree is opened
     let r = post(
-        json!({"type": "seat_open", "provider": "agy", "mode": "dgrs",
+        json!({"type": "seat_open", "provider": "deepseek", "mode": "dgrs",
                         "persona_uid": "un0eba", "idem_key": "a1", "repo": "my-repo"}),
     )
     .await;

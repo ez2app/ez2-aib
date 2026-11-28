@@ -120,6 +120,12 @@ pub fn logged_in(
             .join("auth.json")
             .is_file(),
         "grok" => home.join(".grok").join("auth.json").is_file(),
+        // agy 1.5.19 (08de5 11-28): the login is a file under its own folder (not read)
+        "agy" => home
+            .join(".gemini")
+            .join("antigravity-cli")
+            .join("antigravity-oauth-token")
+            .is_file(),
         "copilot" => {
             copilot_users(&home.join(".copilot").join("config.json"))
                 && copilot_token_stored("copilot-cli")
@@ -271,8 +277,6 @@ pub fn version_body_with(
 ) -> Value {
     let providers: Vec<Value> = aib_seatopen::AIB2_BRANDS
         .iter()
-        // B4: the fifth brand is listed greyed (`not_built`) until aibd drives it
-        .chain(aib_seatopen::AIB2_SOON)
         .map(|p| {
             // S89-live-2: and in which modes (codex: safe only)
             let modes = aib_seatopen::pipe_modes(p);
@@ -1530,7 +1534,7 @@ mod tests {
                 json!({"id": "codex", "open": false, "modes": aib_seatopen::pipe_modes("codex"), "reason": "not_installed"}),
                 json!({"id": "grok", "open": false, "modes": aib_seatopen::pipe_modes("grok"), "reason": "not_set_up"}),
                 json!({"id": "copilot", "open": false, "modes": aib_seatopen::pipe_modes("copilot"), "reason": "not_set_up"}),
-                json!({"id": "agy", "open": false, "modes": aib_seatopen::pipe_modes("agy"), "reason": "not_built"}),
+                json!({"id": "agy", "open": false, "modes": aib_seatopen::pipe_modes("agy"), "reason": "not_set_up"}),
             ],
             "reason: brands_are_aib2_only_each_ready_or_why"
         );
@@ -1607,30 +1611,34 @@ mod tests {
         assert_eq!(brand_ready("claude", &policy_with(&[])), Err("not_set_up"));
         assert_eq!(brand_ready("grok", &policy_with(&[])), Err("not_set_up"));
         assert_eq!(brand_ready("copilot", &policy_with(&[])), Err("not_set_up"));
-        assert_eq!(brand_ready("agy", &policy_with(&[])), Err("not_built"));
+        assert_eq!(brand_ready("agy", &policy_with(&[])), Err("not_set_up"));
+        assert_eq!(brand_ready("gemini", &policy_with(&[])), Err("not_built"));
     }
 
     #[test]
-    fn a_brand_not_built_yet_is_listed_greyed() {
-        // B4 (Andy 11-28 「應該支援五種」): agy is on the page, greyed, never dropped; even with a
-        // program listed for it and logged in, it does not open until aibd drives it
+    fn the_fifth_brand_opens_once_set_up_and_logged_in() {
+        // B4 (Andy 11-28 「應該支援五種」): agy opens safe seats like the other four
         let dir = tempfile::tempdir().unwrap();
         let agy = dir.path().join("agy");
         std::fs::write(&agy, b"").unwrap();
-        let v = version_body_with(false, &policy_with(&[("agy", agy)]), &|_| true);
-        let ps = v["capabilities"]["providers"].as_array().unwrap();
-        let soon: Vec<&Value> = ps.iter().filter(|p| p["id"] == "agy").collect();
+        let pol = policy_with(&[("agy", agy)]);
+        let row = |v: &Value| {
+            v["capabilities"]["providers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["id"] == "agy")
+                .cloned()
+        };
         assert_eq!(
-            soon,
-            vec![&json!({"id": "agy", "open": false, "modes": [], "reason": "not_built"})],
-            "reason: fifth_brand_not_listed_greyed"
+            row(&version_body_with(false, &pol, &|_| true)),
+            Some(json!({"id": "agy", "open": true, "modes": ["safe"]})),
+            "reason: fifth_brand_not_open"
         );
-        for b in aib_seatopen::AIB2_SOON {
-            assert!(
-                !aib_seatopen::AIB2_BRANDS.contains(b),
-                "reason: soon_brand_also_opens {b}"
-            );
-        }
+        assert_eq!(
+            row(&version_body_with(false, &pol, &|b| b != "agy")),
+            Some(json!({"id": "agy", "open": false, "modes": ["safe"], "reason": "not_logged_in"}))
+        );
     }
 
     #[test]
@@ -1640,6 +1648,19 @@ mod tests {
         assert!(!logged_in("codex", h.path(), None));
         assert!(!logged_in("grok", h.path(), None));
         assert!(!logged_in("copilot", h.path(), None));
+        // agy 1.5.19 (08de5 11-28): signed in = its token file there (never read)
+        assert!(!logged_in("agy", h.path(), None));
+        let agy_dir = h.path().join(".gemini").join("antigravity-cli");
+        std::fs::create_dir_all(&agy_dir).unwrap();
+        assert!(
+            !logged_in("agy", h.path(), None),
+            "reason: agy_folder_alone"
+        );
+        std::fs::write(agy_dir.join("antigravity-oauth-token"), b"x").unwrap();
+        assert!(
+            logged_in("agy", h.path(), None),
+            "reason: agy_signed_in_not_seen"
+        );
         // copilot (ebab8 q_17279e54): the file is there from the first launch; only a name
         // under loggedInUsers counts, and its token in the credential store
         std::fs::create_dir(h.path().join(".copilot")).unwrap();

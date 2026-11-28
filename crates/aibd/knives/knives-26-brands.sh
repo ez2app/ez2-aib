@@ -35,7 +35,7 @@ br '    if !aib_seatopen::PIPE_PROVIDERS.contains(&brand) {' \
 bw '    let mut body = version_body(crate::seat_input::dgrs_input_on(), &st.policy());' \
    '    let mut body = version_body(crate::seat_input::dgrs_input_on(), &crate::allowlist::SessionPolicy { programs: vec![], ..(*st.policy()).clone() }); // knife' \
    the_workspace_reads_the_tree_the_host_and_what_aibd_can_do
-# BR7 (BUG-addai-picker B4) the fifth brand is left off the page instead of listed greyed
-br '        .chain(aib_seatopen::AIB2_SOON)' \
-   '        .chain(aib_seatopen::AIB2_SOON.iter().take(0)) // knife' \
-   a_brand_not_built_yet_is_listed_greyed
+# BR7 (BUG-addai-picker B4) agy's login is looked for under another name: a signed-in agy reads as not
+br '            .join("antigravity-oauth-token")' \
+   '            .join("antigravity-oauth-token-knife")' \
+   a_brand_without_a_login_under_the_seat_home_is_not_logged_in

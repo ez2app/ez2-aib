@@ -36,8 +36,9 @@ pub const KIND: &str = "session_policy_init";
 pub const OP: &str = "session_policy.init";
 /// The only programs looked for; the request cannot name another. grok joined 11-28
 /// (BUG-addai-picker B3: Grok showed 「這台沒設定」 because nothing ever looked for it); copilot
-/// is an npm program and waits for its own design (node signer + pinned dist), agy for its pipe.
-pub const PROVIDERS: [&str; 3] = ["claude", "codex", "grok"];
+/// is an npm program and waits for its own design (6770f, ebab8 17:15); agy (Antigravity, Google
+/// LLC EQHXZ8M8AV, codesign checked on 1.5.19 08de5 11-28) joined with its pipe (B4).
+pub const PROVIDERS: [&str; 4] = ["claude", "codex", "grok", "agy"];
 
 /// The name shown for a provider (the page's own table says the same).
 pub fn brand(name: &str) -> Option<&'static str> {
@@ -45,6 +46,7 @@ pub fn brand(name: &str) -> Option<&'static str> {
         "claude" => Some("Claude"),
         "codex" => Some("Codex"),
         "grok" => Some("Grok"),
+        "agy" => Some("Antigravity"),
         _ => None,
     }
 }

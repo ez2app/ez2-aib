@@ -1,0 +1,394 @@
+//! B4 (BUG-addai-picker, Andy 11-28 17:15 「我要今天五個ai能上線可用」): aibd speaking to
+//! Antigravity's `agy` (1.5.19, measured 08de5 11-28, DESIGN-agy-wire-08de5-1128) one program a
+//! turn through [`crate::turn_wire`]:
+//! `agy --input-format stream-json --output-format stream-json --print= …`, the prompt one
+//! `{"event":"user",…}` line on stdin (never argv), `--conversation=<id>` from turn 2 on with
+//! the id agy named in turn 1.
+//!
+//! agy prints one JSON object a line: `init` (`conversation_id`, `init.tools`,
+//! `init.permission_mode`), `step_update`, and `result` (`status`, `response`, `error`,
+//! `usage`). Only `result` becomes Claude-style lines (`assistant` with the response, then
+//! `result`), so `ctl`, `usage`, `session_output` and the page read every brand alike.
+
+use crate::turn_wire::{Brand, PromptBy};
+use serde_json::{json, Value};
+use std::path::Path;
+
+/// Whether `prog` is the `agy` binary (`agy`, `/…/agy` or `agy.exe`).
+pub fn is_agy(prog: &str) -> bool {
+    let base = prog.rsplit(['/', '\\']).next().unwrap_or(prog);
+    let stem = base
+        .strip_suffix(".exe")
+        .or_else(|| base.strip_suffix(".EXE"))
+        .unwrap_or(base);
+    stem.eq_ignore_ascii_case("agy")
+}
+
+/// The one stdin line agy 1.5.19 reads a turn from (`--input-format stream-json`): measured,
+/// an object without `event` or a `message` that is a string is refused, another event name
+/// is ignored.
+pub fn user_line(prompt: &str) -> String {
+    json!({"event": "user", "message": {"role": "user", "content": prompt}}).to_string()
+}
+
+/// The permission mode a seat's `init` line must show: every tool asks first. agy prints
+/// `always-proceed` under `--dangerously-skip-permissions` (measured 1.5.19).
+pub const ASKS_FIRST: &str = "request-review";
+
+/// Why an agy turn failed, for the page: `logged_out` (measured: `authentication failed or
+/// timed out`), `quota` (`Individual quota reached …` / `RESOURCE_EXHAUSTED`), else `other`.
+pub fn error_kind(msg: &str) -> &'static str {
+    let m = msg.to_ascii_lowercase();
+    if m.contains("authentication") || m.contains("not signed in") || m.contains("log in") {
+        "logged_out"
+    } else if m.contains("quota") || m.contains("resource_exhausted") || m.contains("code 429") {
+        "quota"
+    } else {
+        "other"
+    }
+}
+
+/// A conversation id agy named: 8-4-4-4-12 hex, nothing else goes back into its words.
+fn conv_id(v: &Value) -> Option<String> {
+    let s = v.as_str()?;
+    let ok = s.len() == 36
+        && s.char_indices().all(|(i, c)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                c == '-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        });
+    ok.then(|| s.to_owned())
+}
+
+/// The Claude-style lines one agy output line becomes. `conv` keeps the conversation id agy
+/// named (from `init` or `result`) for the next turn's `--conversation`. An `init` whose
+/// permission mode is not [`ASKS_FIRST`] is answered with an error `result`: the turn's tools
+/// would run without asking.
+pub fn translate_line(raw: &str, conv: &mut Option<String>) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<Value>(raw.trim()) else {
+        return Vec::new();
+    };
+    match v.get("event").and_then(Value::as_str) {
+        Some("init") => {
+            if let Some(id) = v.get("conversation_id").and_then(conv_id) {
+                *conv = Some(id);
+            }
+            let mode = v
+                .get("init")
+                .and_then(|i| i.get("permission_mode"))
+                .and_then(Value::as_str);
+            if mode == Some(ASKS_FIRST) {
+                Vec::new()
+            } else {
+                let said: String = mode.unwrap_or("none").chars().take(40).collect();
+                vec![json!({
+                    "type": "result",
+                    "subtype": "error",
+                    "is_error": true,
+                    "result": format!("agy would run tools without asking ({said}) (agy_permission_mode)"),
+                })
+                .to_string()]
+            }
+        }
+        Some("result") => {
+            let Some(r) = v.get("result") else {
+                return Vec::new();
+            };
+            if let Some(id) = r.get("conversation_id").and_then(conv_id) {
+                *conv = Some(id);
+            }
+            let text = |k: &str| r.get(k).and_then(Value::as_str).unwrap_or("");
+            let error = text("error");
+            let is_err = text("status").eq_ignore_ascii_case("error")
+                || text("finished_reason").eq_ignore_ascii_case("error")
+                || !error.is_empty();
+            let mut out = Vec::new();
+            if !is_err && !text("response").is_empty() {
+                out.push(
+                    json!({
+                        "type": "assistant",
+                        "message": {
+                            "role": "assistant",
+                            "content": [{"type": "text", "text": text("response")}]
+                        }
+                    })
+                    .to_string(),
+                );
+            }
+            let mut res = json!({
+                "type": "result",
+                "subtype": if is_err { "error" } else { "success" },
+                "is_error": is_err,
+                "result": if is_err { error } else { text("response") },
+                "usage": r.get("usage").cloned().unwrap_or_else(|| json!({})),
+            });
+            if is_err {
+                res["error_kind"] = json!(error_kind(error));
+            }
+            if let Some(id) = conv.as_deref() {
+                res["session_id"] = json!(id);
+            }
+            out.push(res.to_string());
+            out
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The words of a turn after the program: the seat's own (`base[1..]`), and from turn 2 on
+/// `--conversation=<id>` with the id agy named in turn 1.
+pub fn turn_args(base: &[String], conv: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = base.iter().skip(1).cloned().collect();
+    if let Some(id) = conv {
+        out.push(format!("--conversation={id}"));
+    }
+    out
+}
+
+/// agy's own folder for a seat's environment: `GEMINI_CLI_HOME` when set, else `.gemini` in
+/// `HOME` (`USERPROFILE` on Windows). `None` when neither is known.
+pub fn agy_root(env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Option<std::path::PathBuf> {
+    let var = |k: &str| {
+        env.iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| std::path::PathBuf::from(v))
+            .filter(|p| !p.as_os_str().is_empty())
+    };
+    var("GEMINI_CLI_HOME").or_else(|| {
+        var("HOME")
+            .or_else(|| var("USERPROFILE"))
+            .map(|h| h.join(".gemini"))
+    })
+}
+
+/// Where agy runs a user's hooks from (docs/hooks.md in agy 1.5.19): `hooks.json` in the
+/// global customization root `<agy root>/config`, and in every `.agents` folder from the
+/// seat's folder up. `Err` names the first one found: a hook runs a command of the user's own.
+pub fn no_hooks(root: &Path, cwd: &Path) -> Result<(), String> {
+    let global = root.join("config").join("hooks.json");
+    if global.exists() {
+        return Err("agy would run the hooks in ~/.gemini/config/hooks.json".to_owned());
+    }
+    for dir in cwd.ancestors() {
+        if dir.join(".agents").join("hooks.json").exists() {
+            return Err(format!(
+                "agy would run the hooks in {}",
+                dir.join(".agents").join("hooks.json").display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// What `agy mcp list` printed (1.5.19 has no `--json` for it): only the measured "none" line
+/// starts a seat; any server listed, or anything else printed, is refused.
+pub fn no_mcp(listed: &str) -> Result<(), String> {
+    if listed.trim() == "No MCP servers configured." {
+        Ok(())
+    } else {
+        Err("agy lists MCP servers of the user's own; turn them off for agy first".to_owned())
+    }
+}
+
+/// What `agy plugin list --json` printed: an array where no plugin is on.
+pub fn no_plugins(listed: &str) -> Result<(), String> {
+    let v: Value = serde_json::from_str(listed.trim())
+        .map_err(|_| "its plugin listing could not be read".to_owned())?;
+    let a = v.as_array().ok_or("its plugin listing is not a list")?;
+    let on = a
+        .iter()
+        .filter(|p| p.get("enabled").and_then(Value::as_bool) != Some(false))
+        .count();
+    if on == 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "agy would load {on} plugin(s) of the user's own; turn them off for agy first"
+        ))
+    }
+}
+
+#[derive(Default)]
+struct Agy {
+    conv: Option<String>,
+}
+
+impl Brand for Agy {
+    fn name(&self) -> &'static str {
+        "agy"
+    }
+    fn prompt_by(&self) -> PromptBy {
+        PromptBy::Stdin
+    }
+    fn turn_args(&mut self, base: &[String], _turn: usize, _file: Option<&Path>) -> Vec<String> {
+        turn_args(base, self.conv.as_deref())
+    }
+    fn lines(&mut self, raw: &str) -> Vec<String> {
+        translate_line(raw, &mut self.conv)
+    }
+    fn finish(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+    fn stdin_text(&self, prompt: &str) -> String {
+        user_line(prompt)
+    }
+}
+
+/// agy's words and output for [`crate::turn_wire::spawn`].
+pub fn brand() -> Box<dyn Brand> {
+    Box::new(Agy::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "925e8c14-b7c2-4c3c-ac4e-5994d2a200e5";
+
+    #[test]
+    fn agy_binary_name_matches_plain_path_and_exe() {
+        assert!(is_agy("agy"));
+        assert!(is_agy("/opt/homebrew/bin/agy"));
+        assert!(is_agy(r"C:\Users\u\AppData\Local\agy\agy.exe"));
+        assert!(!is_agy("agyx"));
+        assert!(!is_agy("grok"));
+    }
+
+    #[test]
+    fn the_prompt_goes_as_one_user_event_line() {
+        let l = user_line("say \"hi\"\nnow");
+        let v: Value = serde_json::from_str(&l).unwrap();
+        assert_eq!(v["event"], "user");
+        assert_eq!(v["message"]["role"], "user");
+        assert_eq!(v["message"]["content"], "say \"hi\"\nnow");
+        assert!(!l.contains('\n'), "one line");
+        assert_eq!(brand().stdin_text("x"), user_line("x"));
+    }
+
+    #[test]
+    fn a_result_becomes_assistant_then_result_with_the_conversation() {
+        let mut c = None;
+        let init = format!(
+            r#"{{"event":"init","conversation_id":"{ID}","init":{{"cwd":"/w","tools":["run_command"],"permission_mode":"request-review"}}}}"#
+        );
+        assert!(translate_line(&init, &mut c).is_empty());
+        assert_eq!(c.as_deref(), Some(ID));
+        let r = format!(
+            r#"{{"event":"result","result":{{"conversation_id":"{ID}","status":"SUCCESS","response":"PONG","error":"","usage":{{"input_tokens":3,"output_tokens":1}},"finished_reason":"stop"}}}}"#
+        );
+        let out = translate_line(&r, &mut c);
+        assert_eq!(out.len(), 2);
+        let a: Value = serde_json::from_str(&out[0]).unwrap();
+        assert_eq!(a["type"], "assistant");
+        assert_eq!(a["message"]["content"][0]["text"], "PONG");
+        let res: Value = serde_json::from_str(&out[1]).unwrap();
+        assert_eq!(res["type"], "result");
+        assert_eq!(res["is_error"], false);
+        assert_eq!(res["session_id"], ID);
+        assert_eq!(res["usage"]["output_tokens"], 1);
+    }
+
+    #[test]
+    fn measured_errors_say_logged_out_and_quota() {
+        let mut c = None;
+        // agy 1.5.19, a home not signed in (08de5 11-28)
+        let r = r#"{"event":"result","result":{"conversation_id":"","status":"ERROR","response":"","error":"authentication failed or timed out","duration_seconds":0,"num_turns":0,"usage":{},"finished_reason":"error"}}"#;
+        let out = translate_line(r, &mut c);
+        assert_eq!(out.len(), 1, "no assistant line for an error");
+        let res: Value = serde_json::from_str(&out[0]).unwrap();
+        assert_eq!(res["is_error"], true);
+        assert_eq!(res["error_kind"], "logged_out");
+        assert_eq!(c, None, "an empty id is not kept");
+        // the same, signed in with no quota left
+        let r = format!(
+            r#"{{"event":"result","result":{{"conversation_id":"{ID}","status":"ERROR","response":"","error":"Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 118h1m6s.","usage":{{}},"finished_reason":"error"}}}}"#
+        );
+        let res: Value = serde_json::from_str(&translate_line(&r, &mut c)[0]).unwrap();
+        assert_eq!(res["error_kind"], "quota");
+        assert_eq!(error_kind("RESOURCE_EXHAUSTED (code 429): x"), "quota");
+        assert_eq!(error_kind("something else"), "other");
+    }
+
+    #[test]
+    fn an_init_that_does_not_ask_first_ends_the_turn() {
+        let mut c = None;
+        let l = format!(
+            r#"{{"event":"init","conversation_id":"{ID}","init":{{"tools":[],"permission_mode":"always-proceed"}}}}"#
+        );
+        let out = translate_line(&l, &mut c);
+        assert_eq!(out.len(), 1);
+        let res: Value = serde_json::from_str(&out[0]).unwrap();
+        assert_eq!(res["is_error"], true);
+        assert!(res["result"]
+            .as_str()
+            .unwrap()
+            .contains("agy_permission_mode"));
+        let l = format!(r#"{{"event":"init","conversation_id":"{ID}","init":{{}}}}"#);
+        assert_eq!(
+            translate_line(&l, &mut c).len(),
+            1,
+            "no mode said is refused too"
+        );
+    }
+
+    #[test]
+    fn steps_and_other_lines_say_nothing() {
+        let mut c = None;
+        let l = format!(
+            r#"{{"event":"step_update","step_update":{{"conversation_id":"{ID}","step_index":0,"state":"DONE","step_type":"user_input"}}}}"#
+        );
+        assert!(translate_line(&l, &mut c).is_empty());
+        assert!(translate_line("not json", &mut c).is_empty());
+        let l = r#"{"event":"init","conversation_id":"--add-dir=/","init":{"permission_mode":"request-review"}}"#;
+        translate_line(l, &mut c);
+        assert_eq!(c, None, "only a uuid goes back into the words");
+    }
+
+    #[test]
+    fn turn_two_picks_the_conversation_up() {
+        let base: Vec<String> = ["agy", "--print=", "--model", "gemini-3.8-flash-low"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(turn_args(&base, None), base[1..].to_vec());
+        let t2 = turn_args(&base, Some(ID));
+        assert_eq!(t2.last().unwrap(), &format!("--conversation={ID}"));
+        assert_eq!(t2.len(), base.len());
+    }
+
+    #[test]
+    fn hooks_mcp_and_plugins_of_the_user_refuse() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let work = d.path().join("w").join("seat");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(home.join(".gemini").join("config")).unwrap();
+        let env = |k: &str, v: &Path| vec![(std::ffi::OsString::from(k), v.as_os_str().to_owned())];
+        assert_eq!(agy_root(&env("HOME", &home)), Some(home.join(".gemini")));
+        assert_eq!(
+            agy_root(&env("USERPROFILE", &home)),
+            Some(home.join(".gemini"))
+        );
+        assert_eq!(agy_root(&env("GEMINI_CLI_HOME", &work)), Some(work.clone()));
+        assert_eq!(agy_root(&[]), None);
+        let root = home.join(".gemini");
+        assert!(no_hooks(&root, &work).is_ok());
+        std::fs::create_dir_all(d.path().join("w").join(".agents")).unwrap();
+        std::fs::write(d.path().join("w").join(".agents").join("hooks.json"), "{}").unwrap();
+        assert!(no_hooks(&root, &work).unwrap_err().contains("hooks.json"));
+        std::fs::remove_file(d.path().join("w").join(".agents").join("hooks.json")).unwrap();
+        std::fs::write(root.join("config").join("hooks.json"), "{}").unwrap();
+        assert!(no_hooks(&root, &work).is_err());
+
+        // agy 1.5.19 on a fresh home (08de5 11-28)
+        assert!(no_mcp("No MCP servers configured.\n").is_ok());
+        assert!(no_mcp("sqlite-helper  enabled").is_err());
+        assert!(no_mcp("").is_err());
+        assert!(no_plugins("[]\n").is_ok());
+        assert!(no_plugins(r#"[{"name":"x","enabled":false}]"#).is_ok());
+        assert!(no_plugins(r#"[{"name":"x","enabled":true}]"#).is_err());
+        assert!(no_plugins(r#"[{"name":"x"}]"#).is_err());
+        assert!(no_plugins("No plugins installed.").is_err());
+    }
+}

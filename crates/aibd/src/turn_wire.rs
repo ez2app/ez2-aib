@@ -51,6 +51,11 @@ pub trait Brand: Send + 'static {
     fn lines(&mut self, raw: &str) -> Vec<String>;
     /// What is left to say once the turn's output closed without a `result` line.
     fn finish(&mut self) -> Vec<String>;
+    /// What goes on the turn's stdin for [`PromptBy::Stdin`]: the prompt itself, unless the
+    /// program reads a line of its own shape (agy: one `{"event":"user",…}` JSON line).
+    fn stdin_text(&self, prompt: &str) -> String {
+        prompt.to_owned()
+    }
 }
 
 /// How a turn's program is started: through aibd's own spawn, never a bare `Command`
@@ -437,6 +442,7 @@ pub fn spawn(
                     continue;
                 };
                 let prompt = prompt_text(&turn_prompt(persona.as_deref(), &text, turn == 0));
+                let wrapped: String;
                 let (args, file, stdin_prompt) = match brand.prompt_by() {
                     PromptBy::File => match write_prompt_file(&turns.prompt_dir, &prompt) {
                         Ok(path) => {
@@ -449,11 +455,14 @@ pub fn spawn(
                             continue;
                         }
                     },
-                    PromptBy::Stdin => (
-                        brand.turn_args(&spec_bg.argv, turn, None),
-                        None,
-                        Some(prompt.as_str()),
-                    ),
+                    PromptBy::Stdin => {
+                        wrapped = brand.stdin_text(&prompt);
+                        (
+                            brand.turn_args(&spec_bg.argv, turn, None),
+                            None,
+                            Some(wrapped.as_str()),
+                        )
+                    }
                 };
                 let ran = run_turn(
                     &st_bg,
