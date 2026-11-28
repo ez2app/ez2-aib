@@ -13,24 +13,14 @@ use crate::turn_wire::{Brand, PromptBy};
 use serde_json::{json, Value};
 use std::path::Path;
 
-/// Whether `prog` is the `copilot` binary (`copilot` or `/…/copilot` or `copilot.exe`), or
-/// the entry file of its npm package (`…/@github/copilot/npm-loader.js`: the real path aibd
-/// runs with node, [`crate::allowlist::launch_argv`]).
+/// Whether `prog` is the `copilot` binary (`copilot` or `/…/copilot` or `copilot.exe`).
 pub fn is_copilot(prog: &str) -> bool {
     let base = prog.rsplit(['/', '\\']).next().unwrap_or(prog);
     let stem = base
         .strip_suffix(".exe")
         .or_else(|| base.strip_suffix(".EXE"))
         .unwrap_or(base);
-    stem.eq_ignore_ascii_case("copilot") || is_copilot_entry(prog)
-}
-
-/// `prog` ends in `@github/copilot/npm-loader.js` (either separator, any case).
-pub fn is_copilot_entry(prog: &str) -> bool {
-    let mut parts = prog.rsplit(['/', '\\']);
-    ["npm-loader.js", "copilot", "@github"]
-        .iter()
-        .all(|want| parts.next().is_some_and(|p| p.eq_ignore_ascii_case(want)))
+    stem.eq_ignore_ascii_case("copilot")
 }
 
 /// The words that turn off every MCP server `copilot mcp list --json` lists (each
@@ -152,10 +142,6 @@ pub const DROPPED_ENV: &[&str] = &[
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
     "GH_HOST",
-    // node runs copilot (allowlist launch_argv): these would load other code into it (3e53b
-    // REVIEW-copilotnode N3)
-    "NODE_OPTIONS",
-    "NODE_PATH",
 ];
 
 /// The `COPILOT_*` names a copilot seat gets, each written by aibd alone (3e53b 11-26): its
@@ -169,15 +155,6 @@ pub const PIN_UPDATE: (&str, &str) = ("COPILOT_AUTO_UPDATE", "false");
 
 /// The package copilot runs: the folder of the pinned version in copilot's own cache.
 pub const PIN_DIST: &str = "COPILOT_CLI_DIST_DIR";
-
-/// The names that would load other code into the node that runs copilot (3e53b
-/// REVIEW-copilotnode N3 / N5): dropped from its seats and its login.
-pub const NODE_ENV: [&str; 2] = ["NODE_OPTIONS", "NODE_PATH"];
-
-/// `name` is one of [`NODE_ENV`] (without case).
-pub fn node_env(name: &str) -> bool {
-    NODE_ENV.iter().any(|n| name.eq_ignore_ascii_case(n))
-}
 
 /// Is `name` one a copilot seat must not get ([`DROPPED_ENV`], or any `COPILOT_*` but
 /// [`OWN_ENV`])? Names compare without case (Windows reads them so).
@@ -316,8 +293,6 @@ pub fn pinned(env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Result<(), St
 /// `env` had under the pin's names goes, [`PIN_UPDATE`] is written, and [`PIN_DIST`] when the
 /// pinned package `pin` is there (not there: copilot runs the version built into it).
 pub fn pin_login(env: &mut Vec<(std::ffi::OsString, std::ffi::OsString)>, pin: Option<String>) {
-    // the login runs copilot with node too: nothing loaded into it (3e53b N5)
-    env.retain(|(k, _)| !node_env(&k.to_string_lossy()));
     env.retain(|(k, _)| {
         let k = k.to_string_lossy();
         !k.eq_ignore_ascii_case(PIN_UPDATE.0) && !k.eq_ignore_ascii_case(PIN_DIST)
@@ -472,14 +447,10 @@ pub fn nothing_runs(
             .map(|(_, v)| v.to_string_lossy().into_owned())
     };
     if let Some((k, _)) = env.iter().find(|(k, _)| env_dropped(&k.to_string_lossy())) {
-        let k = k.to_string_lossy();
-        // 3e53b N5: said plainly, with its own code, when it is aibd's own environment's
-        if node_env(&k) {
-            return Err(format!(
-                "{k} is set in aibd's own environment and would load other code into copilot; remove it and restart aibd (copilot_node_env)"
-            ));
-        }
-        return Err(format!("{k} would move copilot's set-up or token"));
+        return Err(format!(
+            "{} would move copilot's set-up or token",
+            k.to_string_lossy()
+        ));
     }
     let home = match (var("COPILOT_HOME"), var("HOME")) {
         (Some(c), _) if !c.is_empty() => std::path::PathBuf::from(c),
@@ -905,8 +876,6 @@ mod tests {
             "GH_TOKEN",
             "GITHUB_TOKEN",
             "GH_HOST",
-            "NODE_OPTIONS",
-            "node_path",
         ] {
             assert!(env_dropped(name), "reason: env_kept {name}");
             let mut e = env.clone();
@@ -1169,20 +1138,5 @@ mod tests {
                 "reason: prompt_flag_in_words {a:?}"
             );
         }
-    }
-
-    /// copilot's npm entry is copilot (the real path aibd runs with node); another package's
-    /// loader or another file of the package is not.
-    #[test]
-    fn copilot_s_npm_entry_is_copilot() {
-        assert!(is_copilot(
-            "/opt/homebrew/lib/node_modules/@github/copilot/npm-loader.js"
-        ));
-        assert!(is_copilot(
-            r"C:\Users\a\AppData\Roaming\npm\node_modules\@github\copilot\npm-loader.js"
-        ));
-        assert!(!is_copilot("/x/node_modules/copilot/npm-loader.js"));
-        assert!(!is_copilot("/x/@github/copilot/index.js"));
-        assert!(!is_copilot("/x/@github/other/npm-loader.js"));
     }
 }

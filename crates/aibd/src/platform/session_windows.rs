@@ -208,13 +208,8 @@ impl Running for WinSession {
 
 /// [`super::session::SpawnFn`] for Windows. `lineage` is macOS-only: ignored.
 pub fn spawn(spec: &Spec, _lineage: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
-    // copilot's npm entry runs with an official node, never through its shim (allowlist)
-    let argv = crate::allowlist::launch_argv(&spec.argv).map_err(|_| SpawnFail {
-        tag: "provider_install".into(),
-        left_running: None,
-    })?;
     let sys = aib_sys::session::Spec {
-        argv,
+        argv: spec.argv.clone(),
         cwd: Some(spec.cwd.clone()),
         env: child_env(spec, std::env::vars_os()),
         clear_env: true,

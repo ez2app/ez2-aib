@@ -692,18 +692,7 @@ fn probe_listed(
     cwd: Option<&std::path::Path>,
     env: &[(std::ffi::OsString, std::ffi::OsString)],
 ) -> String {
-    // copilot's npm entry runs with an official node (allowlist); a listing not started is none
-    let Ok(argv) = crate::allowlist::launch_argv(
-        &std::iter::once(real.to_owned())
-            .chain(args.iter().cloned())
-            .collect::<Vec<_>>(),
-    ) else {
-        return String::new();
-    };
-    let Some((prog, args)) = argv.split_first() else {
-        return String::new();
-    };
-    let mut c = std::process::Command::new(prog);
+    let mut c = std::process::Command::new(real);
     c.env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
         .args(args)

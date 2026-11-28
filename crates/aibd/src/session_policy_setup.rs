@@ -36,19 +36,76 @@ pub const KIND: &str = "session_policy_init";
 pub const OP: &str = "session_policy.init";
 /// The only programs looked for; the request cannot name another. grok joined 11-28
 /// (BUG-addai-picker B3: Grok showed 「這台沒設定」 because nothing ever looked for it); copilot
-/// is an npm program and waits for its own design (node signer + pinned dist), agy for its pipe.
+/// is looked for by the page only ([`COPILOT`]), agy waits for its pipe.
 pub const PROVIDERS: [&str; 3] = ["claude", "codex", "grok"];
 
-/// The providers that run through node as they install (Andy 11-28 17:07): copilot only,
-/// looked for by [`look_node`], written with no signer.
-pub const NODE_PROVIDERS: [&str; 1] = ["copilot"];
+/// copilot, looked for as a native program too but also inside npm's install
+/// ([`look_copilot`]): npm's `npm-loader.js` only spawns its platform package's native file,
+/// GitHub-signed (f163c NARROW-copilot-install-ways; 3e53b REVIEW-copilotnode r4 N1: node never
+/// runs it). Not in [`PROVIDERS`]: `aibd ctl policy init` does not look for it.
+pub const COPILOT: &str = "copilot";
 
-/// What the window and the page say for a node provider (3e53b REVIEW-addai 末段 1, 2).
-pub const NODE_WORDS: &str = "Copilot 是用 node 跑的，沒有開發者簽章;AIB 只認它的安裝位置";
-
-/// Every provider looked for: the native ones, then the node ones.
+/// Every provider looked for: [`PROVIDERS`], then [`COPILOT`].
 pub fn all_providers() -> impl Iterator<Item = &'static str> {
-    PROVIDERS.into_iter().chain(NODE_PROVIDERS)
+    PROVIDERS.into_iter().chain([COPILOT])
+}
+
+/// copilot's entry file in npm's global folder, from `node_modules` down.
+pub const COPILOT_ENTRY: [&str; 4] = ["node_modules", "@github", "copilot", "npm-loader.js"];
+
+/// Where npm's global folder (`npm`) and its links (`bin`) are when node is installed the
+/// official way: macOS Homebrew (`/opt/homebrew`, `/usr/local` on Intel) and the nodejs.org
+/// installer (`/usr/local`); Windows npm's folder in the profile (`%APPDATA%\npm`, both);
+/// Linux `/usr/local` and `/usr`. Not a defence: the same user writes these folders; they keep
+/// a package of somewhere else (a link into the home folder) from being taken, and copilot's
+/// native file is then checked as any native one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NpmPlaces {
+    pub npm: Vec<PathBuf>,
+    pub bin: Vec<PathBuf>,
+}
+
+impl NpmPlaces {
+    pub fn here() -> NpmPlaces {
+        if cfg!(windows) {
+            // asked of the OS, never read from the environment (3e53b REVIEW-copilotnode N2)
+            let npm: Vec<PathBuf> = aib_sys::winshortcut::program_folder("APPDATA")
+                .map(|a| a.join("npm"))
+                .into_iter()
+                .collect();
+            NpmPlaces {
+                bin: npm.clone(),
+                npm,
+            }
+        } else {
+            let roots: [&str; 2] = if cfg!(target_os = "macos") {
+                ["/opt/homebrew", "/usr/local"]
+            } else {
+                ["/usr/local", "/usr"]
+            };
+            NpmPlaces {
+                npm: roots.iter().map(|r| Path::new(r).join("lib")).collect(),
+                bin: roots.iter().map(|r| Path::new(r).join("bin")).collect(),
+            }
+        }
+    }
+}
+
+/// `real` (links resolved) is copilot's entry file, in npm's global folder under one of
+/// `places.npm` (each resolved as `real` is).
+pub fn copilot_entry_in(real: &Path, places: &NpmPlaces) -> bool {
+    let tail: Vec<String> = real
+        .components()
+        .rev()
+        .take(COPILOT_ENTRY.len())
+        .map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    let is_entry = tail.len() == COPILOT_ENTRY.len()
+        && tail.iter().rev().zip(COPILOT_ENTRY).all(|(a, b)| a == b);
+    is_entry
+        && places.npm.iter().any(|r| {
+            std::fs::canonicalize(r).is_ok_and(|r| real.starts_with(&r) && real != r.as_path())
+        })
 }
 
 /// The name shown for a provider (the page's own table says the same).
@@ -96,9 +153,6 @@ pub enum LookKind {
     Interpreter,
     /// macOS: a native executable not signed by its maker's Team ID ([`signed`]).
     Unsigned,
-    /// copilot's npm package in npm's global folder, with a node installed the official way
-    /// ([`look_node`]): no signer to check (Andy 11-28 17:07; 3e53b REVIEW-addai 末段).
-    Node,
     NotFound,
 }
 
@@ -110,7 +164,6 @@ impl LookKind {
             LookKind::Script => "script",
             LookKind::Interpreter => "interpreter",
             LookKind::Unsigned => "unsigned",
-            LookKind::Node => "node",
             LookKind::NotFound => "not_found",
         }
     }
@@ -135,25 +188,25 @@ const SHIMS: [&str; 3] = ["cmd", "bat", "ps1"];
 
 /// [`look_in`] with this platform's file names.
 pub fn look(name: &str, dirs: &[PathBuf]) -> Look {
-    if NODE_PROVIDERS.contains(&name) {
+    if name == COPILOT {
         // and where npm puts its links in the official places (aibd's PATH under launchd may
         // not name Homebrew's bin): `<root>/bin`, on Windows npm's global folder itself
-        let places = allowlist::NodePlaces::here();
+        let places = NpmPlaces::here();
         let mut d = dirs.to_vec();
         // a test's own folders are all that is looked at (no machine's install)
         let tested = TEST_DIRS
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .is_some();
-        if !tested && cfg!(windows) {
-            d.extend(places.npm.iter().cloned());
+        if !tested {
+            d.extend(places.bin.iter().cloned());
             // WinGet's install and its links (f163c NARROW-copilot-install-ways)
-            if let Some(l) = aib_sys::winshortcut::program_folder("LOCALAPPDATA") {
-                d.push(l.join("GitHubCopilotCLI"));
-                d.push(l.join("Microsoft").join("WinGet").join("Links"));
+            if cfg!(windows) {
+                if let Some(l) = aib_sys::winshortcut::program_folder("LOCALAPPDATA") {
+                    d.push(l.join("GitHubCopilotCLI"));
+                    d.push(l.join("Microsoft").join("WinGet").join("Links"));
+                }
             }
-        } else if !tested {
-            d.extend(places.node.iter().map(|r| r.join("bin")));
         }
         return look_copilot(name, &d, cfg!(windows), &places);
     }
@@ -161,29 +214,18 @@ pub fn look(name: &str, dirs: &[PathBuf]) -> Look {
 }
 
 /// copilot by any of its maker's ways (f163c REVIEW-copilot-node L1: Homebrew cask, install
-/// script, WinGet and the download are native; npm alone runs node): a native one as every
-/// native provider ([`look_in`], its maker's signature checked); else the npm one
-/// ([`look_node`]); else a native one whose signature AIB does not know, said so.
-pub fn look_copilot(
-    name: &str,
-    dirs: &[PathBuf],
-    windows: bool,
-    places: &allowlist::NodePlaces,
-) -> Look {
+/// script, WinGet and the download are native; npm's runs its platform package's native file):
+/// a native one as every native provider ([`look_in`], its maker's signature checked); else
+/// npm's ([`look_npm_native`]), checked the same way; else what the native look said. node never
+/// runs copilot (3e53b REVIEW-copilotnode r4 N1).
+pub fn look_copilot(name: &str, dirs: &[PathBuf], windows: bool, places: &NpmPlaces) -> Look {
     let native = look_in(name, dirs, windows);
     if native.kind == LookKind::Native {
         return native;
     }
-    // npm's install runs its platform package's native file (f163c NARROW-copilot-install-ways
-    // andywin: npm-loader.js only spawns it): that file, its maker's signature checked as any
-    // native's; found and refused, node never runs it instead
     let packaged = look_npm_native(name, dirs, windows, places, npm_platform());
     if packaged.kind != LookKind::NotFound {
         return packaged;
-    }
-    let node = look_node(name, dirs, windows, places);
-    if node.kind == LookKind::Node || native.kind != LookKind::Unsigned {
-        return node;
     }
     native
 }
@@ -205,17 +247,18 @@ pub fn npm_platform() -> (&'static str, &'static str) {
 }
 
 /// copilot's native file in the platform package beside npm's entry (`<os>`, `<arch>` as
-/// [`npm_platform`]): the entry found as [`look_node`] finds it, in npm's global folder of
+/// [`npm_platform`]): npm's entry (in a folder of `dirs` its link `copilot`, or when `windows`
+/// `node_modules\@github\copilot\npm-loader.js` under it), in npm's global folder of
 /// `places`; the file `copilot` (`copilot.exe` when `windows`) of
 /// `@github/copilot-<os>-<arch>`, in the entry's own `node_modules` or beside it, its real file
-/// still under the entry's `@github`; then taken as any native one is ([`check`]: on macOS
+/// still under the entry's `@github`; then taken as any native one is (on macOS
 /// GitHub's Team ID). The path written is that file, never node or the entry. No entry, or no
 /// package, is `NotFound`.
 pub fn look_npm_native(
     name: &str,
     dirs: &[PathBuf],
     windows: bool,
-    places: &allowlist::NodePlaces,
+    places: &NpmPlaces,
     (os, arch): (&str, &str),
 ) -> Look {
     let package = format!("{name}-{os}-{arch}");
@@ -227,16 +270,14 @@ pub fn look_npm_native(
     let mut first: Option<Look> = None;
     for d in dirs.iter().filter(|d| d.is_absolute()) {
         let listed = if windows {
-            allowlist::COPILOT_ENTRY
-                .iter()
-                .fold(d.clone(), |p, part| p.join(part))
+            COPILOT_ENTRY.iter().fold(d.clone(), |p, part| p.join(part))
         } else {
             d.join(name)
         };
         let Ok(entry) = std::fs::canonicalize(&listed) else {
             continue;
         };
-        if !allowlist::copilot_entry_in(&entry, places) {
+        if !copilot_entry_in(&entry, places) {
             continue;
         }
         // …/node_modules/@github/copilot/npm-loader.js
@@ -283,96 +324,6 @@ pub fn look_npm_native(
                 }
                 Err(_) => {}
             }
-        }
-    }
-    first.unwrap_or(Look {
-        name: name.to_owned(),
-        kind: LookKind::NotFound,
-        path: None,
-        why: "not found".into(),
-        signer: None,
-    })
-}
-
-/// copilot as npm installs it: in a folder of `dirs`, its link (`copilot`, to the package's
-/// entry) or, when `windows`, its launcher (`copilot.cmd`, beside `node_modules`); taken when
-/// the entry is in npm's global folder of `places` and a node of `places` is there to run it
-/// (allowlist `copilot_entry_in`, `node_in`). The path written is the link, or on Windows the
-/// entry file itself (the launcher is a script aibd never runs).
-pub fn look_node(
-    name: &str,
-    dirs: &[PathBuf],
-    windows: bool,
-    places: &allowlist::NodePlaces,
-) -> Look {
-    let mut first: Option<Look> = None;
-    for d in dirs.iter().filter(|d| d.is_absolute()) {
-        let listed = if windows {
-            let shim = d.join(format!("{name}.cmd"));
-            if !shim.is_file() {
-                continue;
-            }
-            allowlist::COPILOT_ENTRY
-                .iter()
-                .fold(d.clone(), |p, part| p.join(part))
-        } else {
-            d.join(name)
-        };
-        let Ok(real) = std::fs::canonicalize(&listed) else {
-            continue;
-        };
-        let mut head = Vec::with_capacity(512);
-        if std::fs::File::open(&real)
-            .and_then(|f| f.take(512).read_to_end(&mut head))
-            .is_err()
-        {
-            continue;
-        }
-        let kind = kind_of(&real, &head);
-        if kind == Kind::Native && first.is_none() {
-            // f163c REVIEW-copilot-node N3: a native copilot is not taken until its maker's Team
-            // ID is in POLICY_TEAMS (as grok's); said so, not called an npm install
-            first = Some(Look {
-                name: name.to_owned(),
-                kind: LookKind::Unsigned,
-                why: format!(
-                    "{}: a native copilot; AIB does not know its maker's signature yet",
-                    listed.display()
-                ),
-                path: Some(listed),
-                signer: None,
-            });
-            continue;
-        }
-        let why = if kind != Kind::Node {
-            Some("not copilot's npm package")
-        } else if !allowlist::copilot_entry_in(&real, places) {
-            Some("not in npm's global folder of an official node install (Homebrew / nodejs.org)")
-        } else if allowlist::node_in(places).is_none() {
-            Some("no node installed the official way (Homebrew / nodejs.org)")
-        } else {
-            None
-        };
-        match why {
-            None => {
-                return Look {
-                    name: name.to_owned(),
-                    kind: LookKind::Node,
-                    path: Some(listed),
-                    why: String::new(),
-                    signer: None,
-                }
-            }
-            Some(why) if first.is_none() => {
-                first = Some(Look {
-                    name: name.to_owned(),
-                    kind: LookKind::Npm,
-                    why: format!("{}: {why}", listed.display()),
-                    path: Some(listed),
-                    signer: None,
-                });
-            }
-            Some(_) => {}
         }
     }
     first.unwrap_or(Look {
@@ -697,16 +648,6 @@ pub fn policy_text(looks: &[Look], is_set: impl Fn(&str) -> bool) -> Option<Stri
         }
         programs.push(o);
     }
-    // copilot as npm installs it: no signer on any system (allowlist: its places, not a signer)
-    for l in looks
-        .iter()
-        .filter(|l| l.kind == LookKind::Node && NODE_PROVIDERS.contains(&l.name.as_str()))
-    {
-        let Some(p) = l.path.as_ref().and_then(|p| p.to_str()) else {
-            continue;
-        };
-        programs.push(json!({"name": l.name, "path": p}));
-    }
     if programs.is_empty() {
         return None;
     }
@@ -839,31 +780,18 @@ pub fn loaded_as_written(path: &Path, text: &str) -> Result<SessionPolicy, InitR
     }
 }
 
-/// `path` (links resolved) is npm's entry, which node runs: not a native file.
-fn runs_by_node(path: &str) -> bool {
-    let real = std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
-    real.file_name()
-        .is_some_and(|f| f.eq_ignore_ascii_case(allowlist::COPILOT_ENTRY[3]))
-}
-
 /// The window's object line: the paths to be written, in order.
 fn object_words(text: &str) -> String {
     let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
-    let programs = v["programs"].as_array().cloned().unwrap_or_default();
-    let mut words = programs
-        .iter()
-        .filter_map(|p| p["path"].as_str())
-        .collect::<Vec<_>>()
-        .join("、");
-    // 3e53b REVIEW-addai 末段 2: the owner reads in the system window that copilot has no signer;
-    // only when it is node's (its entry written), not its native file
-    if programs.iter().any(|p| {
-        NODE_PROVIDERS.contains(&p["name"].as_str().unwrap_or_default())
-            && p["path"].as_str().is_some_and(runs_by_node)
-    }) {
-        words.push_str(&format!("({NODE_WORDS})"));
-    }
-    words
+    v["programs"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| p["path"].as_str())
+                .collect::<Vec<_>>()
+                .join("、")
+        })
+        .unwrap_or_default()
 }
 
 fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
@@ -906,8 +834,7 @@ pub async fn state(State(st): State<AppState>) -> Response {
                    "path": l.path.as_ref().map(|p| p.to_string_lossy().into_owned()),
                    "signer": l.signer,
                    // why a provider found is not one aibd starts (fc7f9 / 3e53b REVIEW-cleanpage N6)
-                   "why": l.why,
-                   "words": (l.kind == LookKind::Node).then_some(NODE_WORDS)})
+                   "why": l.why})
         })
         .collect();
     (
@@ -916,10 +843,7 @@ pub async fn state(State(st): State<AppState>) -> Response {
             "policy": policy,
             "programs": programs,
             "found": rows,
-            "can_write": writes_here()
-                && found
-                    .iter()
-                    .any(|l| matches!(l.kind, LookKind::Native | LookKind::Node)),
+            "can_write": writes_here() && found.iter().any(|l| l.kind == LookKind::Native),
             "policy_path": path.to_string_lossy(),
         })),
     )
@@ -1454,76 +1378,6 @@ mod tests {
         assert_eq!(file_state(&p), "invalid");
     }
 
-    /// Andy 11-28 17:07 + 3e53b REVIEW-addai 末段 1–3: copilot as npm installs it is found as
-    /// `node` (its link; on Windows its entry beside the launcher) when its package is in npm's
-    /// folder of an official place and an official node is there; written with no signer on any
-    /// system, the window saying it has none; out of the place it is `npm` and not written.
-    #[cfg(unix)]
-    #[test]
-    fn copilot_as_npm_installs_it_is_found_and_written_with_no_signer() {
-        let t = tempfile::tempdir().unwrap();
-        let r = std::fs::canonicalize(t.path()).unwrap();
-        let put = |p: &Path, body: &[u8]| {
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(p, body).unwrap();
-        };
-        let node = r.join("node").join("bin").join("node");
-        put(&node, b"\xcf\xfa\xed\xfe\0\0\0\0");
-        let lib = r.join("npm").join("lib");
-        let entry = allowlist::COPILOT_ENTRY
-            .iter()
-            .fold(lib.clone(), |p, part| p.join(part));
-        put(&entry, b"#!/usr/bin/env node\n");
-        let bin = r.join("npm").join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        std::os::unix::fs::symlink(&entry, bin.join("copilot")).unwrap();
-        let places = allowlist::NodePlaces {
-            candidates: vec![node],
-            node: vec![r.join("node")],
-            npm: vec![lib.clone()],
-        };
-        let l = look_node("copilot", &[bin.clone()], false, &places);
-        assert_eq!(l.kind, LookKind::Node, "reason: copilot_not_found {l:?}");
-        assert_eq!(l.path.as_deref(), Some(bin.join("copilot").as_path()));
-        assert_eq!(l.kind.word(), "node");
-        let text = policy_text(std::slice::from_ref(&l), |_| false).expect("written");
-        let v: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(v["programs"][0]["name"], "copilot");
-        assert!(v["programs"][0].get("signer").is_none());
-        assert!(
-            object_words(&text).contains(NODE_WORDS),
-            "reason: window_hides_no_signer"
-        );
-        // Windows: the launcher beside node_modules, the entry written
-        let w = look_node(
-            "copilot",
-            &[lib.clone()],
-            true,
-            &allowlist::NodePlaces {
-                npm: vec![lib.clone()],
-                ..places.clone()
-            },
-        );
-        assert_eq!(w.kind, LookKind::NotFound, "no launcher, nothing");
-        put(&lib.join("copilot.cmd"), b"@node x");
-        let w = look_node("copilot", &[lib.clone()], true, &places);
-        assert_eq!(w.kind, LookKind::Node, "{w:?}");
-        assert_eq!(w.path.as_deref(), Some(entry.as_path()));
-        // out of the place: npm, and nothing written
-        let away = allowlist::NodePlaces {
-            npm: vec![r.join("elsewhere")],
-            ..places
-        };
-        std::fs::create_dir_all(r.join("elsewhere")).unwrap();
-        let o = look_node("copilot", &[bin], false, &away);
-        assert_eq!(
-            o.kind,
-            LookKind::Npm,
-            "reason: copilot_taken_outside_its_place"
-        );
-        assert!(policy_text(&[o], |_| false).is_none());
-    }
-
     /// f163c REVIEW-copilot-node L1: copilot installed natively (Homebrew cask, script, WinGet)
     /// is found as a native program, before and instead of the npm one.
     #[cfg(unix)]
@@ -1533,10 +1387,9 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = std::fs::canonicalize(t.path()).unwrap();
         std::fs::write(d.join("copilot"), b"\x7fELF\x02\x01\x01\0").unwrap();
-        let places = allowlist::NodePlaces {
-            candidates: vec![],
-            node: vec![],
+        let places = NpmPlaces {
             npm: vec![],
+            bin: vec![],
         };
         let l = look_copilot("copilot", &[d.clone()], false, &places);
         assert_eq!(
@@ -1549,10 +1402,10 @@ mod tests {
 
     /// f163c NARROW-copilot-install-ways (andywin) + this Mac: npm's copilot is GitHub's signed
     /// native file in `@github/copilot-<os>-<arch>`, npm-loader.js only spawning it. That file is
-    /// found and written (its maker's signature checked), never node or the entry, with no
-    /// node-words; in the entry's own node_modules or beside it. Signed by another, it is
-    /// refused and node does not run it instead; a package linking out of npm's folder is
-    /// refused.
+    /// found and written (its maker's signature checked), never node or the entry; in the
+    /// entry's own node_modules or beside it; on Windows beside npm's launcher folder. Signed by
+    /// another it is refused, and nothing else is taken instead; an entry out of npm's folder or
+    /// a package linking out of it is refused.
     #[cfg(unix)]
     #[test]
     fn npm_s_copilot_runs_its_own_signed_native_file_not_node() {
@@ -1563,20 +1416,17 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, body).unwrap();
         };
-        let node = r.join("node").join("bin").join("node");
-        put(&node, b"\xcf\xfa\xed\xfe\0\0\0\0");
         let lib = r.join("npm").join("lib");
-        let entry = allowlist::COPILOT_ENTRY
+        let entry = COPILOT_ENTRY
             .iter()
             .fold(lib.clone(), |p, part| p.join(part));
         put(&entry, b"#!/usr/bin/env node\n");
         let bin = r.join("npm").join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::os::unix::fs::symlink(&entry, bin.join("copilot")).unwrap();
-        let places = allowlist::NodePlaces {
-            candidates: vec![node],
-            node: vec![r.join("node")],
+        let places = NpmPlaces {
             npm: vec![lib.clone()],
+            bin: vec![],
         };
         let at = npm_platform();
         let package = format!("copilot-{}-{}", at.0, at.1);
@@ -1597,9 +1447,25 @@ mod tests {
         let text = policy_text(std::slice::from_ref(&l), |_| false).expect("written");
         let v: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(v["programs"][0]["path"], nested.to_str().unwrap());
-        assert!(
-            !object_words(&text).contains(NODE_WORDS),
-            "reason: native_said_node"
+        assert_eq!(object_words(&text), nested.to_str().unwrap());
+        // Windows: under npm's folder itself, `copilot.exe`
+        let exe = nested.with_file_name("copilot.exe");
+        put(&exe, b"MZ\x90\0\x03\0\0\0");
+        let w = look_npm_native("copilot", &[lib.clone()], true, &places, at);
+        assert_eq!(w.kind, LookKind::Native, "{w:?}");
+        assert_eq!(w.path.as_deref(), Some(exe.as_path()));
+        std::fs::remove_file(&exe).unwrap();
+        // the entry out of npm's folder: not looked into
+        let away_places = NpmPlaces {
+            npm: vec![r.join("elsewhere")],
+            bin: vec![],
+        };
+        std::fs::create_dir_all(r.join("elsewhere")).unwrap();
+        let e = look_npm_native("copilot", &[bin.clone()], false, &away_places, at);
+        assert_eq!(
+            e.kind,
+            LookKind::NotFound,
+            "reason: entry_outside_npm_taken {e:?}"
         );
         // another system's package is not this one's
         let other = look_npm_native("copilot", &[bin.clone()], false, &places, ("plan9", "mips"));
@@ -1611,7 +1477,7 @@ mod tests {
         let b = look_npm_native("copilot", &[bin.clone()], false, &places, at);
         assert_eq!(b.kind, LookKind::Native, "{b:?}");
         assert_eq!(b.path.as_deref(), Some(beside.as_path()));
-        // signed by another: refused, and node does not run it instead
+        // signed by another: refused, and nothing else taken instead
         put(&beside, b"\xcf\xfa\xed\xfe\0\0\0\0UNSIGNED");
         let u = look_npm_native("copilot", &[bin.clone()], false, &places, at);
         assert_eq!(
@@ -1620,10 +1486,10 @@ mod tests {
             "reason: unsigned_npm_native_taken {u:?}"
         );
         let c = look_copilot("copilot", &[bin.clone()], false, &places);
-        assert_ne!(
+        assert_eq!(
             c.kind,
-            LookKind::Node,
-            "reason: node_runs_refused_native {c:?}"
+            LookKind::Unsigned,
+            "reason: refused_native_replaced {c:?}"
         );
         // the package a link out of npm's folder: refused
         std::fs::remove_file(&beside).unwrap();
