@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fc7f9 清理卡「清理 | 記錄」分頁 + 四級分段(ebab8 11-28 15:01 派工;DECISION-cleanup-catalog-ebab8-1128 r1;3e53b PRE-READ-cleanlog-patrol-3e53b-1128 CL2 / CL5 / L1 / L4)
+# fc7f9 清理卡「清理 | 記錄」分頁 + 四級分段 + 紅級另走(ebab8 11-28 15:01 / 15:43;DECISION-cleanup-catalog-ebab8-1128 r1 r3;6770f DESIGN-cleanlog;3e53b PRE-READ-cleanlog-patrol CL2 / CL5 / L1 / L4)
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -13,31 +13,41 @@ kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
 k 'if (O.kind === '\''clean'\'' && hasAct('\''clean_log'\'') === true) {' 'if (O.kind === '\''clean'\'') {'
 # CLP2 讀記錄不看 act 有沒有
 k 'if (!O || O.kind !== '\''clean'\'' || hasAct('\''clean_log'\'') !== true) return;' 'if (!O || O.kind !== '\''clean'\'') return;'
-# CLP3 清空垃圾桶那列又加一次總量
-k 'for (const r of L.runs) { if (!r || r.kind === '\''empty'\'') continue;' 'for (const r of L.runs) { if (!r) continue;'
+# CLP3 清空垃圾桶那筆又加一次總量
+k 'if (!r || r.kind === '\''empty'\'' || r.kind === '\''empty_auto'\'') continue;' 'if (!r) continue;'
 # CLP4 總數不分這台 / 其他主機
-k 'const o = r.host ? b : a;' 'const o = a;'
+k 'const o = clOther(r) ? b : a;' 'const o = a;'
 # CL5 搬進垃圾桶被算成已空出
-k 'if (i.state === '\''trash'\'') o.trash += v; else if (i.state === '\''freed'\'') o.freed += v;' 'o.freed += v;'
+k 'o.all += v; if (st === '\''trash'\'') o.trash += v; else if (st === '\''freed'\'') o.freed += v;' 'o.all += v; o.freed += v;'
 # CLP5 讀不懂的列沒顯示
 k 'if (L.bad > 0) h +=' 'if (false) h +='
 # CLP6 讀不到記錄還畫 0 MB
 k 'if (L.err && !L.runs.length) return h +' 'if (false) return h +'
-# CLP7 後端分兩邊的總數不用
-k 'if (T && T.this && typeof T.this === '\''object'\'') {' 'if (false) {'
-# CLP8 再載入沒帶游標
-k 'more ? { range: L.rng, limit: 20, before: L.next }' 'more ? { range: L.rng, limit: 20 }'
+# CLP7 aibd 給的總數不用
+k 'const tot = T ? { all: n(T.bytes), freed: n(T.freed), trash: n(T.in_trash), listed: n(T.listed), n: n(T.count) } :' 'const tot = false ? 0 :'
+# CLP8 再載入沒帶 before
+k 'more ? { range: L.rng, before: L.next } : { range: L.rng }' 'more ? { range: L.rng } : { range: L.rng }'
+# CLP8b 還有更多卻不出再載入鈕
+k 'L.next = r && r.more === true && last && last.id ? String(last.id) : '\'''\'';' 'L.next = '\'''\'';'
+# CLP8c 巡查只列的算進清量
+k 'if (st === '\''listed'\'') { o.listed += v; continue; }' 'if (false) { o.listed += v; continue; }'
+# CLP8d 收 unix 秒當毫秒
+k '(at < 1e12 ? at * 1000 : at)' '(at)'
 # CL2 記錄路徑不跳脫
-k 'return `<div class="cldi"><span class="p">${dot}${esc(String((i && i.path) || '\'''\''))}</span>' 'return `<div class="cldi"><span class="p">${dot}${String((i && i.path) || '\'''\'')}</span>'
+k '<span class="p">${dot}${esc(String((i && i.path) || '\'''\''))}</span>' '<span class="p">${dot}${String((i && i.path) || '\'''\'')}</span>'
 # CLP9 主機標籤不跳脫
-k '${r.host ? `<span class="cltag host">${esc(String(r.host))}</span>` : '\'''\''}' '${r.host ? `<span class="cltag host">${String(r.host)}</span>` : '\'''\''}'
+k '${clOther(r) ? `<span class="cltag host">${esc(String(r.host))}</span>` : '\'''\''}' '${clOther(r) ? `<span class="cltag host">${String(r.host)}</span>` : '\'''\''}'
+# CLP9b 這台也貼主機標籤
+k 'const clOther = (r) => !!(r && r.host && r.host !== '\''this'\'');' 'const clOther = (r) => !!(r && r.host);'
 # CLP10 狀態不明寫成已空出
-k 'i && i.state === '\''freed'\'' ? '\''<span class="st-e">已空出</span>'\'' : '\''<span class="hv">狀態不明</span>'\''' ''\''<span class="st-e">已空出</span>'\'''
+k 's0 === '\''freed'\'' ? '\''<span class="st-e">已空出</span>'\'' : s0 === '\''listed'\'' ?' 'true ? '\''<span class="st-e">已空出</span>'\'' : s0 === '\''listed'\'' ?'
+# CLP10b 略過原因不翻
+k '`${esc(String((x && x.path) || '\'''\''))}（${esc(CLEAN_SKIP[rs] || String(rs || '\''使用中／保留'\''))}）`' '`${esc(String((x && x.path) || '\'''\''))}（${esc(String(rs || '\''使用中／保留'\''))}）`'
 # CLP11 要看一眼 / 個人資料也預設勾
 k '&& !(it.level >= 3)) picks[String(it.id)] = true;' ') picks[String(it.id)] = true;'
-# CLP12 個人資料送去清
+# CLP12 個人資料混進一般確認
 k 'const pickedItems = (O.items || []).filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done && it.level !== 4);' 'const pickedItems = (O.items || []).filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done);'
-# CLP13 個人資料勾選框可按
+# CLP13 沒有 act 也能勾個人資料
 k '${lock || it.in_use || it.done || O.busy ? '\''disabled'\'' : '\'''\''}' '${it.in_use || it.done || O.busy ? '\''disabled'\'' : '\'''\''}'
 # CLP14 不認得的等級被預設勾
 k 'n === 4 ? n : 3; };' 'n === 4 ? n : 1; };'
@@ -53,25 +63,21 @@ k 'for (const lv of [1, 2, 3, 4]) {' 'for (const lv of [4, 3, 2, 1]) {'
 k 'if (!O || hasAct('\''clean_reveal'\'') !== true) return;' 'if (!O) return;'
 # CLP20 清單列名不跳脫
 k '<span class="nm">${esc(nmx)}</span>' '<span class="nm">${nmx}</span>'
-# CLR1 不打字也能刪
-k 'if (!R || R.busy || R.typed !== CL_RED_WORD || !clRedOn()) return;' 'if (!R || R.busy || !clRedOn()) return;'
-# CLR2 刪除鈕不看打字
-k '${ok && !R.busy && L.length ? '\'''\'' : '\''disabled'\''}' '${!R.busy && L.length ? '\'''\'' : '\''disabled'\''}'
-# CLR3 打的字沒送給 aibd 核對
-k '{ ids: L.map((it) => String(it.id)), typed: R.typed }' '{ ids: L.map((it) => String(it.id)) }'
-# CLR4 紅色刪除沒走本人確認
-k 'const res = await fingerAct('\''clean_red_apply'\'',' 'const res = await act('\''clean_red_apply'\'','
-# CLR5 紅級跟其他級混批
+# CLR1 沒有 clean_apply_red 也送
+k 'if (!R || R.busy || !clRedOn()) return;' 'if (!R || R.busy) return;'
+# CLR2 紅級混了別級一起送
 k '(O.items || []).filter((it) => it && it.level === 4 && O.picks' '(O.items || []).filter((it) => it && O.picks'
-# CLR6 打字框收貼上
-k 'if (ev !== '\''beforeinput'\'' || /^insertFrom(Paste|Drop|PasteAsQuotation)$/.test(String(e.inputType || '\'''\''))) e.preventDefault();' 'if (false) e.preventDefault();'
-# CLR7 打字時刪除鈕不跟著變
-k 'if (b) b.disabled = S.opt.red.typed !== CL_RED_WORD ||' 'if (b) b.disabled = false ||'
-# CLR8 風險頁名稱不跳脫
+# CLR3 紅色刪除沒走本人確認
+k 'const res = await fingerAct('\''clean_apply_red'\'',' 'const res = await act('\''clean_apply_red'\'','
+# CLR4 紅級送了頁面字串
+k '{ ids: L.map((it) => String(it.id)) }, () => { if (S.opt === O && O.red === R)' '{ ids: L.map((it) => String(it.id)), phrase: '\''紅色刪除'\'' }, () => { if (S.opt === O && O.red === R)'
+# CLR5 風險頁名稱不跳脫
 k '<b>${esc(String(it.name || it.path || it.id))}</b><span>${clSize(it.bytes)}</span>' '<b>${String(it.name || it.path || it.id)}</b><span>${clSize(it.bytes)}</span>'
-# CLR9 風險頁沒寫能否救回
+# CLR6 風險頁沒寫能否救回
 k '['\''能否救回'\'', '\''先搬進 AIB 垃圾桶，7 天內可救回;要立刻空出空間得再按「立刻清空垃圾桶」,清空後就救不回'\'']' '['\''能否救回'\'', '\'''\'']'
-# CLR10 沒有 act 也能勾紅級
+# CLR7 沒有 act 也能勾紅級
 k 'lock = lv === 4 && !clRedOn(),' 'lock = false,'
-# CLR11 紅色刪除送了一般確認鈕
+# CLR8 風險頁被一般清單蓋掉
 k 'if (O.kind === '\''clean'\'' && O.red) return h + clRedHtml(O) + '\''</div>'\'';' 'if (false) return h + clRedHtml(O) + '\''</div>'\'';'
+# CLR9 沒說打字在原生窗
+k '親手打「紅色刪除」,再按指紋才會搬'\'')}</div>`;' ''\'')}</div>`;'

@@ -337,11 +337,9 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .host .clrisk .clrin span{font-variant-numeric:tabular-nums;font-weight:700}
 .host .clrisk dl{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;margin:4px 0 0;font-size:11px}
 .host .clrisk dt{color:var(--dim)}.host .clrisk dd{margin:0;word-break:break-all}
-.host .clredl{display:flex;flex-direction:column;gap:4px;margin:8px 0 4px;font-size:12px;color:var(--lv4);font-weight:700}
-.host .clredin{font:inherit;font-size:14px;padding:5px 8px;border-radius:7px;border:2px solid var(--lv4);background:var(--bg);color:var(--text);width:12em}
-.host .clredin:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 .host .clredbtn,.host .clredgo{border-color:var(--lv4);color:var(--lv4)}
 .host .clredgo:not(:disabled){background:var(--lv4);color:#fff}
+.host .cltag.patrol{border-color:color-mix(in srgb,var(--orange) 55%,transparent);color:var(--lv3)}
 .host .cldot{font-size:10px;font-weight:700;white-space:nowrap}
 .host .optfoot{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
 .host .plgdet{flex-basis:100%;margin:4px 0 2px 16px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);font-size:12px;color:var(--dim);display:flex;flex-direction:column;gap:4px}
