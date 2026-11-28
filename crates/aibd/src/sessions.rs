@@ -3176,6 +3176,7 @@ fn copilot_seat_env(
 ) {
     let aibds = |k: &str| {
         crate::copilot_wire::env_dropped(k)
+            || crate::copilot_wire::node_env(k)
             || crate::copilot_wire::OWN_ENV
                 .iter()
                 .any(|o| k.eq_ignore_ascii_case(o))
@@ -3968,6 +3969,48 @@ mod tests {
     /// DESIGN-copilot-seat-home + c2f0b PRE-READ L1: a copilot seat gets the home aibd made
     /// for it, and nothing that moves copilot's set-up or token, from the request or the
     /// policy; the gate admits that home only when aibd made it.
+    /// 3e53b REVIEW-copilotnode N6: a copilot seat's request has node's names dropped and its
+    /// policy's withheld (any case); another program's seat keeps them as before.
+    #[test]
+    fn a_copilot_seat_gets_no_node_names() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("c_0123456789abcdef");
+        let policy = SessionPolicy {
+            programs: Vec::new(),
+            env: vec!["NODE_OPTIONS".into(), "node_path".into(), "FOO".into()],
+            interpreters_ok: true,
+        };
+        let mut req = Request {
+            argv: vec!["copilot".into()],
+            cwd: None,
+            env: vec![
+                ("node_options".into(), "--require /x.js".into()),
+                ("NODE_PATH".into(), "/x".into()),
+                ("FOO".into(), "1".into()),
+            ],
+            timeout: None,
+            withhold: Vec::new(),
+            input: true,
+        };
+        copilot_seat_env(&mut req, &policy, &home, None);
+        assert!(
+            !req.env
+                .iter()
+                .any(|(k, _)| crate::copilot_wire::node_env(k)),
+            "reason: node_env_kept {:?}",
+            req.env
+        );
+        assert!(req.env.iter().any(|(k, _)| k == "FOO"));
+        for n in ["NODE_OPTIONS", "node_path"] {
+            assert!(
+                req.withhold.iter().any(|w| w == n),
+                "reason: node_env_passed {n} {:?}",
+                req.withhold
+            );
+        }
+        assert!(!req.withhold.iter().any(|w| w == "FOO"));
+    }
+
     #[test]
     fn a_copilot_seat_gets_its_own_home_and_nothing_that_moves_it() {
         let d = tempfile::tempdir().unwrap();

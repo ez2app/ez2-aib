@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the tests make links and fake executables (cfg(unix))
-# CN1–CN9 (6770f 11-28; CN8 the Windows leaf O; CN9 copilot not counted on Windows; f163c NARROW-copilot-install-ways andywin + this Mac's codesign; 3e53b REVIEW-copilotnode r4 N1):
+# CN1–CN11 (6770f 11-28; CN8 the Windows leaf O; CN9 copilot not counted on Windows; CN10 CN11 node's names dropped, 3e53b N6; f163c NARROW-copilot-install-ways andywin + this Mac's codesign; 3e53b REVIEW-copilotnode r4 N1):
 # copilot by any of its maker's ways is a native file: npm's install runs its platform package's GitHub-signed native file
 # (Team ID VEKTX9H2N7), found from npm's entry in npm's global folder, its real path inside the entry's @github, checked as
 # any native's; refused, nothing else is taken; node never runs copilot. Each rule broken turns its test red. Run from the repo root.
@@ -51,3 +51,15 @@ python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
   '    !(windows && name == "none") // knife' \
   --expect-fail session_policy_setup::tests::copilot_does_not_open_on_windows_yet \
   -- cargo test -p aibd --locked --lib session_policy_setup::tests::copilot_does_not_open_on_windows_yet
+# CN10 a copilot seat keeps node's names from its request or policy
+python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
+  '            || crate::copilot_wire::node_env(k)' \
+  '            || crate::copilot_wire::node_env("none") // knife' \
+  --expect-fail sessions::tests::a_copilot_seat_gets_no_node_names \
+  -- cargo test -p aibd --locked --lib sessions::tests::a_copilot_seat_gets_no_node_names
+# CN11 a copilot login keeps node's names
+python3 -I scripts/knife.py crates/aibd/src/copilot_wire.rs \
+  '        !k.eq_ignore_ascii_case(PIN_UPDATE.0) && !k.eq_ignore_ascii_case(PIN_DIST) && !node_env(&k)' \
+  '        !k.eq_ignore_ascii_case(PIN_UPDATE.0) && !k.eq_ignore_ascii_case(PIN_DIST) && !node_env("none") // knife' \
+  --expect-fail copilot_wire::tests::node_names_go_from_copilot_without_refusing_it \
+  -- cargo test -p aibd --locked --lib copilot_wire::tests::node_names_go_from_copilot_without_refusing_it
