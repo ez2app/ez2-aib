@@ -2004,3 +2004,4 @@ label.rvr{cursor:pointer}
 .arbox{container-type:inline-size}.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:nowrap;align-items:center;gap:6px}.arline .arnm{flex:0 1 auto;min-width:4em}.arline .arst{min-width:2em;overflow:hidden;text-overflow:ellipsis;flex:0 3 auto}.arline .arbr{flex:0 2 auto;min-width:64px;max-width:110px}.arline .archv{margin-left:auto}
 @container (max-width:340px){.arrow .arline .arhow{display:none}}
 @container (max-width:230px){.arrow .arline{flex-wrap:wrap}}
+.skd.gap{color:var(--dim);font-style:italic}

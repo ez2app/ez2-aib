@@ -1422,13 +1422,13 @@
   function themeCardsHtml(cards, grid) {
     if (!Array.isArray(cards) || !cards.length) return '';
     if (!grid) return cards.map(themeCardRow).join('');
-    const clash = typeof icClash === 'function' ? icClash((Array.isArray(S.themeCards) ? S.themeCards : cards).filter((t) => t && typeof t === 'object').map((t) => { const cd = typeof icObj === 'function' ? icObj(t.card) : null; return (cd && typeof icPick === 'function' ? icPick(cd, 'title').text : '') || String(t.id || t.name || ''); })) : null;
+    const allT = (Array.isArray(S.themeCards) ? S.themeCards : cards).filter((t) => t && typeof t === 'object').map((t) => { const cd = typeof icObj === 'function' ? icObj(t.card) : null; return (cd && typeof icPick === 'function' ? icPick(cd, 'title').text : '') || String(t.id || t.name || ''); }), clash = typeof icClash === 'function' ? icClash(allT) : null, same = typeof icSame === 'function' ? icSame(allT) : null;
     const cells = cards.filter((t) => t && typeof t === 'object').map((t) => {
       const id = String(t.id || t.name || ''), card = typeof icObj === 'function' ? icObj(t.card) : null;
       const ttl = card && typeof icPick === 'function' ? (icPick(card, 'title').text || id) : id;
       const sm0 = card && typeof icPick === 'function' ? (icPick(card, 'summary').text || String(t.desc || '')) : String(t.desc || ''), sm = typeof icLine1 === 'function' ? icLine1(sm0) || '佈景' : sm0;
       const ico = typeof icIcon === 'function' ? icIcon(card, 'theme', id, true) : '';
-      return `<div class="iccell${S.thPick === id ? ' on' : ''}"><button type="button" class="icopen" data-thcard="${esc(id)}" aria-expanded="${S.thPick === id}">${ico}${typeof icTtl === 'function' ? icTtl(ttl, clash) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button></div>`;
+      return `<div class="iccell${S.thPick === id ? ' on' : ''}"><button type="button" class="icopen" data-thcard="${esc(id)}" aria-expanded="${S.thPick === id}">${ico}${typeof icTtl === 'function' ? icTtl(ttl, clash, same, id) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button></div>`;
     }).join('');
     const sel = cards.find((t) => t && String(t.id || t.name || '') === S.thPick);
     return `<div class="${ivGridCls('theme')}">${cells}</div>${sel ? `<div class="icdet">${themeCardRow(sel)}</div>` : ''}`;
@@ -1490,9 +1490,9 @@
   function skTogBtn(x, dis) { const n = String(x.name), on = skOn(x), rf = icRefused(x.card || { refused: x.refused }); return `<button type="button" class="k" data-sktog="${esc(n)}" data-skon="${on ? '0' : '1'}"${dis}${!on && rf ? ' disabled title="' + esc(rf) + '"' : ''}>${on ? '關閉' : '啟用'}</button>`; }
   function skGrid(rows) { // 宮格:48px 圖示 · 標題 · 一行簡述 · 開關;點卡片在格子下面開詳情(同直列那一列)
     const K = S.sk || {}, dis = K.busy ? ' disabled' : '';
-    const clash = icClash(((S.sk && Array.isArray(S.sk.list) && S.sk.list) || rows).map((x) => icPick(x.card, 'title').text || String(x.name)));
+    const allT = ((S.sk && Array.isArray(S.sk.list) && S.sk.list) || rows).map((x) => icPick(x.card, 'title').text || String(x.name)), clash = icClash(allT), same = icSame(allT);
     const cells = rows.map((x) => { const n = String(x.name), det = S.skInfo === n ? `<div class="icdet" role="region" aria-label="詳情">${skRow(x)}</div>` : '', local = x.kind !== 'linked' && x.kind !== 'source_only', t = icPick(x.card, 'title').text || n, gs = typeof skGit === 'function' ? skGit(x) : null, gsrc = gs && typeof skgFrom === 'function' ? skgFrom(gs) : '', sm = gsrc || icLine1(icPick(x.card, 'summary').text) || icLine1(x.description) || '技能'; // 3e53b N1:git 讀入的第二行固定寫來源 owner/repo(撞名、同名不同源分得出來)
-      return `<div class="iccell${S.skInfo === n ? ' on' : ''}"><button type="button" class="icopen" data-skcard="${esc(n)}" aria-expanded="${S.skInfo === n}">${icIcon(x.card, 'skill', n, true)}${icTtl(t, clash)}<span class="ics1">${esc(sm)}</span></button>${!local && hasAct('skill_toggle') === true ? `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span>${skTogBtn(x, dis)}</span>` : `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span><span class="hv" title="${esc(SK_STATE_WHY[x.kind === 'local' ? 'local' : 'other'])}">${esc(skState(x))}</span></span>`}</div>${det}`; }).join('');
+      return `<div class="iccell${S.skInfo === n ? ' on' : ''}"><button type="button" class="icopen" data-skcard="${esc(n)}" aria-expanded="${S.skInfo === n}">${icIcon(x.card, 'skill', n, true)}${icTtl(t, clash, same, n)}<span class="ics1">${esc(sm)}</span></button>${!local && hasAct('skill_toggle') === true ? `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span>${skTogBtn(x, dis)}</span>` : `<span class="icsw"><span class="hd ${skOn(x) ? 'hg' : ''}"></span><span class="hv" title="${esc(SK_STATE_WHY[x.kind === 'local' ? 'local' : 'other'])}">${esc(skState(x))}</span></span>`}</div>${det}`; }).join('');
     return `<div class="${ivGridCls('skill')}">${cells}</div>`; // ebab8 10:0x:詳情開在被點那張所在那一排下面(格子 dense 排,詳情佔滿一排緊接在那張後面)
   }
   function skRow(x) {
@@ -1625,7 +1625,9 @@
   // 3e53b N1(06453c2512):去前綴後撞名(ez2-foo 與 foo)⇒ 同一張清單裡撞到的都顯示原名
   const icShort = (t) => { const s0 = String(t || '').trim(); return s0.replace(IC_PREFIX, '') || s0; };
   const icClash = (names) => { const n = new Map(); for (const t of names || []) { const k = icShort(t).toLowerCase(); n.set(k, (n.get(k) || 0) + 1); } return new Set([...n].filter(([, c]) => c > 1).map(([k]) => k)); };
-  const icTtl = (t, clash) => { const s0 = String(t || '').trim(), r = icShort(s0), show = clash && clash.has(r.toLowerCase()) ? s0 : r; return `<b class="ict1" title="${esc(s0)}">${esc(show)}</b>`; };
+  // 3e53b db173a5fa1 N1:標題本身就一樣(兩張都叫 foo)⇒ 後面補(資料夾名)
+  const icSame = (names) => { const n = new Map(); for (const t of names || []) { const k = String(t || '').trim().toLowerCase(); n.set(k, (n.get(k) || 0) + 1); } return new Set([...n].filter(([, c]) => c > 1).map(([k]) => k)); };
+  const icTtl = (t, clash, same, id) => { const s0 = String(t || '').trim(), r = icShort(s0), show = clash && clash.has(r.toLowerCase()) ? s0 : r, tail = same && id && same.has(s0.toLowerCase()) && String(id).toLowerCase() !== s0.toLowerCase() ? ' (' + String(id) + ')' : ''; return `<b class="ict1" title="${esc(s0 + tail)}">${esc(show + tail)}</b>`; };
   const icLine1 = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).find(Boolean) || '';
   const IV_TABS = ['ext', 'theme', 'skill', 'host', 'login']; // ebab8 11:59:功能區五個分頁都要宮格 + 分頁,各自記
   function ivGet(tab) { if (!S.iv) S.iv = {}; if (S.iv[tab] !== 'list' && S.iv[tab] !== 'grid') { let v = ''; try { v = localStorage.getItem('aib.ws.view.' + tab) || ''; } catch (_) { /* 讀不到:直列 */ } S.iv[tab] = v === 'grid' ? 'grid' : 'list'; } return S.iv[tab]; }
@@ -1744,14 +1746,18 @@
   }
   // 內文當純文字;隱形字元(雙向控制 / 零寬 / 標籤字元)換成看得到的記號
   const skvShow = (t) => esc(String(t)).replace(/[\u00AD\u061C\u180E\u200B-\u200F\u2028\u2029\u202A-\u202E\u2060-\u2069\uFEFF]|\uDB40[\uDC00-\uDC7F]/g, (c) => `<mark class="skinv">[U+${c.codePointAt(0).toString(16).toUpperCase()}]</mark>`); // 全用 \u 跳脫:dist 檔裡不放真的隱形字元(f163c L1);另標 U+00AD / 061C / 180E / 2028 / 2029(f163c N)
-  function skvDiff(a, b) { // 行差異(LCS);太長就只說行數
+  function skvDiff(a, b, ctx) { // 行差異(LCS);太長就只說行數。ctx = 改動前後各留幾行沒改的(f163c e1927 N1:帶上下文才看得懂)
     const A = String(a).split('\n'), B = String(b).split('\n');
     if (A.length * B.length > 4e6) return [['=', `兩版太長(${A.length} / ${B.length} 行),這裡不逐行比`]];
     const m = A.length, n = B.length, L = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
     for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-    const out = []; let i = 0, j = 0;
-    while (i < m && j < n) { if (A[i] === B[j]) { i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) out.push(['-', A[i++]]); else out.push(['+', B[j++]]); }
-    while (i < m) out.push(['-', A[i++]]); while (j < n) out.push(['+', B[j++]]);
+    const all = []; let i = 0, j = 0;
+    while (i < m && j < n) { if (A[i] === B[j]) { all.push([' ', A[i]]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) all.push(['-', A[i++]]); else all.push(['+', B[j++]]); }
+    while (i < m) all.push(['-', A[i++]]); while (j < n) all.push(['+', B[j++]]);
+    const k = Number.isInteger(ctx) && ctx > 0 ? ctx : 0, keep = all.map(() => false);
+    all.forEach(([t], x) => { if (t !== ' ') for (let y = Math.max(0, x - k); y <= Math.min(all.length - 1, x + k); y++) keep[y] = true; });
+    const out = []; let skip = 0;
+    all.forEach((d, x) => { if (keep[x]) { if (skip && out.length && k) out.push(['…', skip + ' 行沒改']); skip = 0; out.push(d); } else skip++; });
     return out;
   }
   async function skvSee(n, v, diff) {
@@ -1763,7 +1769,7 @@
       if (!diff) { V.view = { title: 'v' + v + ' 的內容(純文字)', html: skvShow(r.text) }; return render(); }
       const c = await act('skill_version_read', { name: n, v: Number(cur.v) });
       if (!c || typeof c.text !== 'string') throw Object.assign(new Error('x'), { pageMsg: '讀不到現用版的內容' });
-      const D = skvDiff(r.text, c.text), rows = D.slice(0, 400).map(([k, t]) => `<span class="skd${k === '+' ? 'a' : k === '-' ? 'd' : ''}">${k === '=' ? '' : k + ' '}${skvShow(t)}</span>`).join('\n');
+      const D = skvDiff(r.text, c.text, 2), rows = D.slice(0, 400).map(([k, t]) => `<span class="skd${k === '+' ? 'a' : k === '-' ? 'd' : k === '…' ? ' gap' : ''}">${k === '=' || k === '…' ? '' : k + ' '}${skvShow(t)}</span>`).join('\n');
       V.view = { title: 'v' + v + ' → 現用 v' + Number(cur.v) + '(− 是 v' + v + ' 有、現用版沒有)', html: (D.length ? rows : '兩版內容一樣') + (D.length > 400 ? '\n…還有 ' + (D.length - 400) + ' 行差異' : '') };
     } catch (e) { V.view = { title: '讀不到', html: esc(skvErr(e)) }; }
     render();
@@ -1795,7 +1801,7 @@
     if (!R) return `<div class="skv">${head}</div>`;
     const F = icObj(R.from) || {}, T = icObj(R.to) || {}, D = Array.isArray(R.diff) ? R.diff.filter((x) => x && typeof x.path === 'string') : [], rk = Array.isArray(R.refused_keys) ? R.refused_keys.map(String).filter(Boolean) : [];
     const fl = D.slice(0, 200).map((x) => `<div class="skgf${x.status === 'removed' ? ' off' : ''}">${esc(x.path)}<span class="hv">${esc(SKU_ST[x.status] || '改了')} · +${Number(x.add) || 0} −${Number(x.del) || 0}${x.script ? ' · ' + (x.status === 'added' ? '新腳本' : '腳本') : ''}</span></div>`).join('') + (D.length > 200 ? `<div class="skgf off">另 ${D.length - 200} 個沒列出</div>` : '');
-    const md = skvDiff(String(R.skill_md_old || ''), String(R.skill_md_new || '')), mdh = md.slice(0, 400).map(([k, t]) => `<span class="skd${k === '+' ? 'a' : k === '-' ? 'd' : ''}">${k === '=' ? '' : k + ' '}${skvShow(t)}</span>`).join('\n') + (md.length > 400 ? '\n…還有 ' + (md.length - 400) + ' 行差異' : '');
+    const md = skvDiff(String(R.skill_md_old || ''), String(R.skill_md_new || ''), 2), mdh = md.slice(0, 400).map(([k, t]) => `<span class="skd${k === '+' ? 'a' : k === '-' ? 'd' : k === '…' ? ' gap' : ''}">${k === '=' || k === '…' ? '' : k + ' '}${skvShow(t)}</span>`).join('\n') + (md.length > 400 ? '\n…還有 ' + (md.length - 400) + ' 行差異' : '');
     const sc = Number(R.scripts) || 0, sa = Number(R.scripts_added) || 0;
     const sum = `<div class="skgf">版本 <b>${esc(icStr(F.sha8) || '?')}</b> → <b>${esc(icStr(T.sha8) || '?')}</b>${icStr(T.ref) ? '(' + esc(icStr(T.ref)) + ')' : ''} · ${D.length} 個檔有改動${sc ? ' · 腳本 ' + sc + ' 個' + (sa ? '(新增 ' + sa + ')' : '') : ''}</div>`;
     let foot;
@@ -1815,7 +1821,7 @@
   // 驗證卡由 aibd 給(來源、sha 前 8、子資料夾、檔數、腳本數、內容雜湊);頁面不替它寫字
   const SKG_ERR = { url_not_https: '只收 https:// 開頭的網址', url_private: '這個網址指到本機或內網,不讀', url_has_userinfo: '網址裡不能帶帳號密碼', host_not_supported: '這一版只讀 GitHub / GitLab 的公開倉庫', not_found: '讀不到這個倉庫或子資料夾(私人倉庫這一版還不能讀)', too_big: '倉庫太大,沒有讀', too_many_files: '檔案太多,沒有讀', bomb: '壓縮檔解開後大得不正常,沒有讀', no_skill_md: '那個資料夾裡沒有 SKILL.md', bad_front_matter: 'SKILL.md 開頭的設定看不懂', preview_expired: '預覽過期了,再讀一次', name_taken: '已經有同名的技能,沒有蓋掉', subdir: '子資料夾不是合法路徑(不能有 ..)', redirect_other_repo: '倉庫被改名或轉移到別的地方,當成不同來源,沒讀', invisible: 'SKILL.md 有看不見的控制字元,整份不收', description_too_long: '說明超過 1024 字,不收', front_matter_key: 'AIB 不收要求權限的技能(SKILL.md 開頭有 allowed-tools 這類設定)', card: '技能資訊卡的字不合規,沒讀', timeout: '太久沒回,再試一次', net: '連不上,再試一次', not_from_git: '這個技能不是從 git 讀入的,沒有新版可查', changed: '這份技能剛被改過,重新查新版', versions_full: '這個技能的版本合計超過 4 MB,先刪幾版', write: 'AIB 寫不進去,沒有換' }; // IFACE-skill-import-versions r2 / r3
   const SKG_SKIP = { link: '連結檔', path: '路徑不安全', reserved_name: '系統保留名', case_clash: '大小寫撞名', too_big: '太大', not_utf8: '不是 UTF-8', nul: '有空字元' };
-  const skgFrom = (o) => { const h = icStr(o && o.host).replace(/\.(com)$/, ''), w = [icStr(o && o.owner), icStr(o && o.repo)].filter(Boolean).join('/'); return w ? (h === 'gitlab' ? 'gitlab.com/' : h === 'github' || !h ? 'github.com/' : h + '/') + w : ''; };
+  const skgFrom = (o) => { const h = icStr(o && o.host).toLowerCase(), w = [icStr(o && o.owner), icStr(o && o.repo)].filter(Boolean).join('/'); return w ? (h === 'gitlab' || h === 'gitlab.com' ? 'gitlab.com/' : h === 'github' || h === 'github.com' || !h ? 'github.com/' : h + '/') + w : ''; }; // f163c db173a5fa1 N1:只有 github / gitlab 轉短名,自架主機照寫(git.example.com 不砍 .com)
   const skgErr = (e) => { const rc = e && ((e.body && e.body.reason) || e.reason || e.code); return SKG_ERR[rc] || skErr(e); };
   function skgHtml() {
     const G = S.skg || {}, P = icObj(G.p), dis = G.busy ? ' disabled' : '';
@@ -2481,7 +2487,7 @@
     };
     if (typeof ivGet === 'function' && ivGet('ext') === 'grid') {
       const pg = typeof ivPage === 'function' ? ivPage('ext', list, mode || 'all') : { items: list, nav: '' };
-      const clash = typeof icClash === 'function' ? icClash(list.map((p) => { const cd = typeof icObj === 'function' ? icObj(p.card) : null; return (cd && typeof icPick === 'function' ? icPick(cd, 'title').text : '') || String(p.name || ''); })) : null;
+      const allT = list.map((p) => { const cd = typeof icObj === 'function' ? icObj(p.card) : null; return (cd && typeof icPick === 'function' ? icPick(cd, 'title').text : '') || String(p.name || ''); }), clash = typeof icClash === 'function' ? icClash(allT) : null, same = typeof icSame === 'function' ? icSame(allT) : null;
       const cells = pg.items.map((p) => {
         if (p.problem) { const fn = String(p.folder || ''); return `<div class="iccell"><div class="icopen">${icIcon(null, 'plugin', fn, true)}<b class="ict1">${esc(fn)}</b><span class="ics1">${p.problem === 'name_of_builtin' ? '❌ 與內建外掛同名' : '❌ 說明檔讀不懂'}</span></div></div>`; }
         const nm = String(p.name || ''), on = p.on === true, runs = String(p.runs || ''), okRun = runs === 'ok' || runs === 'builtin';
@@ -2490,7 +2496,7 @@
         const ttl = card && typeof icPick === 'function' ? (icPick(card, 'title').text || nm) : nm;
         const sm = ref || (typeof icLine1 === 'function' ? icLine1((card && typeof icPick === 'function' ? icPick(card, 'summary').text : '') || plgSum(p)) || '外掛' : (card && typeof icPick === 'function' ? icPick(card, 'summary').text : '') || plgSum(p) || '');
         const btn = canSet && p.on !== null ? `<button type="button" class="k ${on ? '' : 'g'}" data-plgset="${esc(nm)}" data-plgon="${on ? '0' : '1'}" ${T.busy || (!on && ref) ? 'disabled' : ''}>${on ? '關閉' : '打開'}</button>` : '';
-        return `<div class="iccell${S.plgPick === nm ? ' on' : ''}"><button type="button" class="icopen" data-plgcard="${esc(nm)}" aria-expanded="${S.plgPick === nm}">${icIcon(iconFor(card, nm), 'plugin', nm, true)}${typeof icTtl === 'function' ? icTtl(ttl, clash) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button>${btn ? `<span class="icsw"><span class="hd ${dot}"></span>${btn}</span>` : ''}</div>`;
+        return `<div class="iccell${S.plgPick === nm ? ' on' : ''}"><button type="button" class="icopen" data-plgcard="${esc(nm)}" aria-expanded="${S.plgPick === nm}">${icIcon(iconFor(card, nm), 'plugin', nm, true)}${typeof icTtl === 'function' ? icTtl(ttl, clash, same, nm) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button>${btn ? `<span class="icsw"><span class="hd ${dot}"></span>${btn}</span>` : ''}</div>`;
       }).join('');
       const sel = list.find((p) => !p.problem && String(p.name || '') === S.plgPick);
       h += `<div class="${typeof ivGridCls === 'function' ? ivGridCls('ext') : 'icgrid'}">${cells}</div>${sel && pg.items.includes(sel) ? `<div class="icdet">${plgRow(sel)}</div>` : ''}${pg.nav}`;

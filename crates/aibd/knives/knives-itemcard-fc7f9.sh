@@ -60,7 +60,7 @@ k 'const skvShow = (t) => esc(String(t)).replace(' 'const skvShow = (t) => (Stri
 # SV10 隱形字元沒標
 k '(c) => `<mark class="skinv">[U+${c.codePointAt(0).toString(16).toUpperCase()}]</mark>`); // 全用' '(c) => c); // 全用'
 # SV11 差異方向反了
-k 'else if (L[i + 1][j] >= L[i][j + 1]) out.push(['\''-'\'', A[i++]]); else out.push(['\''+'\'', B[j++]]);' 'else if (L[i + 1][j] >= L[i][j + 1]) out.push(['\''+'\'', A[i++]]); else out.push(['\''-'\'', B[j++]]);'
+k 'else if (L[i + 1][j] >= L[i][j + 1]) all.push(['\''-'\'', A[i++]]); else all.push(['\''+'\'', B[j++]]);' 'else if (L[i + 1][j] >= L[i][j + 1]) all.push(['\''+'\'', A[i++]]); else all.push(['\''-'\'', B[j++]]);'
 # SV12 回退沒走驗證
 k 'try { const r = await fingerAct(type, { name: n, v }); S.sk.msg' 'try { const r = await act(type, { name: n, v }); S.sk.msg'
 # SV13 回退卡沒帶雜湊
@@ -200,9 +200,9 @@ k 'return (ivGet('\''skill'\'') === '\''grid'\'' ? skGrid(g.items) : g.items.map
 # IV16 宮格點了沒詳情
 k 'det = S.skInfo === n ? `<div class="icdet"' 'det = false ? `<div class="icdet"'
 # IV17 宮格標題當 HTML
-k 'title="${esc(s0)}">${esc(show)}</b>`; };' 'title="${esc(s0)}">${show}</b>`; };'
+k 'title="${esc(s0 + tail)}">${esc(show + tail)}</b>`; };' 'title="${esc(s0 + tail)}">${show + tail}</b>`; };'
 # IV18 宮格簡述當 HTML
-k '${icTtl(t, clash)}<span class="ics1">${esc(sm)}</span></button>${!local' '${icTtl(t, clash)}<span class="ics1">${sm}</span></button>${!local'
+k '${icTtl(t, clash, same, n)}<span class="ics1">${esc(sm)}</span></button>${!local' '${icTtl(t, clash, same, n)}<span class="ics1">${sm}</span></button>${!local'
 # IV19 宮格開關不看 act
 k '${!local && hasAct('\''skill_toggle'\'') === true ? `<span class="icsw">' '${!local ? `<span class="icsw">'
 # IV20 直列沒圖示
@@ -348,7 +348,7 @@ k '        nsc ? `<div class="skgf warn">腳本 ${nsc} 個' '        0 ? `<div c
 # UG5 同名資料夾不講
 k 'P.name_taken === true || (icStr(P.folder)' 'false && (icStr(P.folder)'
 # UG6 gitlab 寫成 github
-k '(h === '\''gitlab'\'' ? '\''gitlab.com/'\'' :' '(false ? '\''gitlab.com/'\'' :'
+k '(h === '\''gitlab'\'' || h === '\''gitlab.com'\'' ? '\''gitlab.com/'\'' :' '(false ? '\''gitlab.com/'\'' :'
 # UG7 不是 git 來源也出查新版
 k 'if (!local && skGit(x) && hasAct('\''skill_git_check'\'') === true)' 'if (!local && hasAct('\''skill_git_check'\'') === true)'
 # UG8 沒有 act 也出查新版
@@ -364,7 +364,7 @@ k 'expect_local_hash8: icStr(R.local_hash8) }' 'expect_local_hash8: '\'''\'' }'
 # UG13 新腳本不標
 k '${x.script ? '\'' · '\'' + (x.status === '\''added'\'' ? '\''新腳本'\'' : '\''腳本'\'') : '\'''\''}' '${x.script ? '\'' · 腳本'\'' : '\'''\''}'
 # UG14 SKILL.md 不比差異
-k 'const md = skvDiff(String(R.skill_md_old || '\'''\''), String(R.skill_md_new || '\'''\''))' 'const md = []'
+k 'const md = skvDiff(String(R.skill_md_old || '\'''\''), String(R.skill_md_new || '\'''\''), 2)' 'const md = []'
 # UG15 換掉內容後不講停用
 k '(wasOn && r && r.on === false ? '\'';已停用,看過再到清單啟用'\'' : '\'''\'')' '('\'''\'')'
 # UG16 aibd 會刪最舊那句被頁面蓋掉
@@ -388,23 +388,41 @@ k 'String(s || '\'''\'').split(/\r?\n/).map((x) => x.trim()).find(Boolean) || '\
 # GP34 沒說明時空著不寫種類
 k 'icLine1(x.description) || '\''技能'\'';' 'icLine1(x.description) || '\'''\'';'
 # GP35 SKILL 宮格沒用去前綴標題
-k '${icIcon(x.card, '\''skill'\'', n, true)}${icTtl(t, clash)}' '${icIcon(x.card, '\''skill'\'', n, true)}<b class="ict1">${esc(t)}</b>'
+k '${icIcon(x.card, '\''skill'\'', n, true)}${icTtl(t, clash, same, n)}' '${icIcon(x.card, '\''skill'\'', n, true)}<b class="ict1">${esc(t)}</b>'
 # GP36 外掛宮格標題不去前綴
-k '${icIcon(iconFor(card, nm), '\''plugin'\'', nm, true)}${typeof icTtl === '\''function'\'' ? icTtl(ttl, clash) : `<b class="ict1">${esc(ttl)}</b>`}' '${icIcon(iconFor(card, nm), '\''plugin'\'', nm, true)}${false ? icTtl(ttl, clash) : `<b class="ict1">${esc(ttl)}</b>`}'
+k '${icIcon(iconFor(card, nm), '\''plugin'\'', nm, true)}${typeof icTtl === '\''function'\'' ? icTtl(ttl, clash, same, nm) : `<b class="ict1">${esc(ttl)}</b>`}' '${icIcon(iconFor(card, nm), '\''plugin'\'', nm, true)}${false ? icTtl(ttl, clash, same, nm) : `<b class="ict1">${esc(ttl)}</b>`}'
 # GP37 外掛沒說明時空著
 k 'icLine1((card && typeof icPick === '\''function'\'' ? icPick(card, '\''summary'\'').text : '\'''\'') || plgSum(p)) || '\''外掛'\''' 'icLine1((card && typeof icPick === '\''function'\'' ? icPick(card, '\''summary'\'').text : '\'''\'') || plgSum(p)) || '\'''\'''
 # GP38 佈景宮格標題不去前綴
-k '${ico}${typeof icTtl === '\''function'\'' ? icTtl(ttl, clash) : `<b class="ict1">${esc(ttl)}</b>`}' '${ico}${false ? icTtl(ttl, clash) : `<b class="ict1">${esc(ttl)}</b>`}'
+k '${ico}${typeof icTtl === '\''function'\'' ? icTtl(ttl, clash, same, id) : `<b class="ict1">${esc(ttl)}</b>`}' '${ico}${false ? icTtl(ttl, clash, same, id) : `<b class="ict1">${esc(ttl)}</b>`}'
 # GP39 佈景說明不取第一行
 k 'sm = typeof icLine1 === '\''function'\'' ? icLine1(sm0) || '\''佈景'\'' : sm0;' 'sm = sm0;'
 
 # GP40 去前綴撞名照樣顯示短名
-k 'show = clash && clash.has(r.toLowerCase()) ? s0 : r;' 'show = r;'
+k 'show = clash && clash.has(r.toLowerCase()) ? s0 : r, tail' 'show = r, tail'
 # GP41 SKILL 宮格沒算撞名
-k 'const clash = icClash(((S.sk && Array.isArray(S.sk.list) && S.sk.list) || rows)' 'const clash = icClash(([])'
+k ', clash = icClash(allT), same = icSame(allT);' ', clash = icClash([]), same = icSame(allT);'
 # GP42 外掛宮格沒帶撞名
-k 'typeof icTtl === '\''function'\'' ? icTtl(ttl, clash) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button>${btn' 'typeof icTtl === '\''function'\'' ? icTtl(ttl) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button>${btn'
+k 'typeof icTtl === '\''function'\'' ? icTtl(ttl, clash, same, nm) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button>${btn' 'typeof icTtl === '\''function'\'' ? icTtl(ttl) : `<b class="ict1">${esc(ttl)}</b>`}<span class="ics1">${esc(sm)}</span></button>${btn'
 # GP43 佈景宮格沒帶撞名
-k '${ico}${typeof icTtl === '\''function'\'' ? icTtl(ttl, clash) :' '${ico}${typeof icTtl === '\''function'\'' ? icTtl(ttl) :'
+k '${ico}${typeof icTtl === '\''function'\'' ? icTtl(ttl, clash, same, id) :' '${ico}${typeof icTtl === '\''function'\'' ? icTtl(ttl) :'
 # GP44 git 讀入的技能第二行沒寫來源
 k 'sm = gsrc || icLine1(icPick(x.card, '\''summary'\'').text)' 'sm = icLine1(icPick(x.card, '\''summary'\'').text)'
+# GP45 標題相同沒補資料夾名(SKILL)
+k ', clash = icClash(allT), same = icSame(allT);' ', clash = icClash(allT), same = null;'
+# GP46 標題相同時補的不是資料夾名
+k 'tail = same && id && same.has(s0.toLowerCase()) && String(id).toLowerCase() !== s0.toLowerCase() ? '\'' ('\'' + String(id) + '\'')'\'' : '\'''\'';' 'tail = '\'''\'';'
+# GP47 自架 git 主機的 .com 被砍掉
+k 'const h = icStr(o && o.host).toLowerCase(), w = [icStr' 'const h = icStr(o && o.host).toLowerCase().replace(/\.(com)$/, '\'''\''), w = [icStr'
+# SD1 差異不帶上下文
+k 'const k = Number.isInteger(ctx) && ctx > 0 ? ctx : 0, keep' 'const k = 0, keep'
+# SD2 省略行不寫幾行
+k 'if (skip && out.length && k) out.push(['\''…'\'', skip + '\'' 行沒改'\'']);' 'if (false) out.push(['\''…'\'', skip + '\'' 行沒改'\'']);'
+# SD3 不帶 ctx 也插省略行
+k 'if (skip && out.length && k) out.push' 'if (skip && out.length) out.push'
+# SD4 版本比對沒帶 2 行
+k 'const D = skvDiff(r.text, c.text, 2), rows' 'const D = skvDiff(r.text, c.text), rows'
+# SD5 查新版沒帶 2 行
+k 'String(R.skill_md_new || '\'''\''), 2), mdh' 'String(R.skill_md_new || '\'''\'')), mdh'
+# GP48 資料夾名只差大小寫也補
+k 'String(id).toLowerCase() !== s0.toLowerCase() ?' 'String(id) !== s0 ?'
