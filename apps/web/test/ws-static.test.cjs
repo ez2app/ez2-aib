@@ -2949,11 +2949,18 @@ lateChecks.push((async () => {
       bx.has = true; await bx.L().catch(() => 0); ok(calls.length === 1 && calls[0] === 'clean_log', 'reason: cl_log_act_calls ' + calls.join(','));
     })());
   }
+  { // fc7f9 20:0x 預覽 n=56 實測:我加的 function spFix(key) 跟既有 async function spFix(k)(重新安裝)同名,後者蓋前者 ⇒ 灰列印 [object Promise]、每次重畫還可能送 provider_install;
+    // 切片測試各自只載一支所以都綠 ⇒ 整頁核:頂層 function 名不准重複(spark 兩支也是同一種錯,一起改)
+    const nm = [...ws.matchAll(/^  (?:async )?function ([A-Za-z0-9_$]+)\(/gm)].map((m) => m[1]), seen = new Set(), dup = [];
+    for (const x of nm) { if (seen.has(x)) dup.push(x); seen.add(x); }
+    ok(nm.length > 500 && dup.length === 0, 'reason: ws_no_duplicate_function ' + dup.join(','));
+    ok(!/[^a-zA-Z]spFix\(p\.key\)/.test(ws) && ws.includes("' · ' + spNextStep(p.key) : '')"), 'reason: grey_row_calls_next_step_not_reinstall');
+  }
   { // ebab8 19:22 Andy n=55 截圖:灰列只寫「這台沒設定」、沒說下一步 ⇒ 灰列與下拉下面那行都寫按哪(spFix / spNote)
     const sl = (h) => { const i = ws.indexOf(h); return h.startsWith('  function') ? ws.slice(i, ws.indexOf('\n  }\n', i) + 4) : ws.slice(i, ws.indexOf('\n', i) + 1); };
     const fx = vm.createContext({ S: {}, SP_ADD: 'session_policy_add', has: true, esc: (x) => String(x).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';') });
     fx.hasAct = (n) => n === 'session_policy_add' && fx.has;
-    vm.runInContext(['  function spWould(', '  function spFix(', '  function spNote(', '  const apPvWhy = '].map(sl).join('') + '\nthis.F = spFix; this.N = spNote; this.W = apPvWhy;', fx);
+    vm.runInContext(['  function spWould(', '  function spNextStep(', '  function spNote(', '  const apPvWhy = '].map(sl).join('') + '\nthis.F = spNextStep; this.N = spNote; this.W = apPvWhy;', fx);
     const grok = { key: 'grok', name: 'Grok', open: false, why: '這台沒設定' }, cop = { key: 'copilot', name: 'Copilot', open: false, why: '這台沒設定' };
     const f0 = fx.F('grok');
     fx.S.sp = { d: { policy: 'loaded', can_add: true, would_add: [{ name: 'copilot', path: '/opt/homebrew/bin/copilot' }] } };
@@ -2992,7 +2999,7 @@ lateChecks.push((async () => {
       bx2.fail = 'policy_changed'; await bx2.A(); ok(bx2.S.sp.amsg.bad && bx2.S.sp.amsg.text === cs.E.policy_changed, 'reason: sp_add_err_text');
       bx2.fail = 'cancel'; await bx2.A(); ok(bx2.S.sp.amsg.text === 'ERR', 'reason: sp_add_other_err');
     })());
-    ok(ws.includes("if (S.add && x.closest('[data-spadd]')) { spAdd(); return; }") && ws.includes("<div class=\"apsrc\">${esc(apSrc())}</div>${guideTourLine()}${spAddHtml()}") && ws.includes("aria-label=\"關閉\">✕</button></div>\n      ${spAddHtml()}${S.sp && S.sp.d && spNeed(S.sp.d)") && ws.includes("session_policy_add: () => ['補登到開席設定', [['加上',") && ws.includes("['', '現有的不動;名單與路徑以系統窗為準']") && ws.includes(": FIX[p.why] ? '。怎麼辦:' + esc(FIX[p.why]) : p.why === '這台沒設定' ? '。怎麼辦:' + esc(spFix(p.key)) : ''}"), 'reason: sp_add_wiring');
+    ok(ws.includes("if (S.add && x.closest('[data-spadd]')) { spAdd(); return; }") && ws.includes("<div class=\"apsrc\">${esc(apSrc())}</div>${guideTourLine()}${spAddHtml()}") && ws.includes("aria-label=\"關閉\">✕</button></div>\n      ${spAddHtml()}${S.sp && S.sp.d && spNeed(S.sp.d)") && ws.includes("session_policy_add: () => ['補登到開席設定', [['加上',") && ws.includes("['', '現有的不動;名單與路徑以系統窗為準']") && ws.includes(": FIX[p.why] ? '。怎麼辦:' + esc(FIX[p.why]) : p.why === '這台沒設定' ? '。怎麼辦:' + esc(spNextStep(p.key)) : ''}"), 'reason: sp_add_wiring');
   }
   { // 6770f 5caeae62d6:Copilot 跑原生檔(kind native、signer Team ID),node 退路拿掉;npm 列顯示 aibd 的 why
     const a = ws.indexOf('  const SP_KINDS = '), b = ws.indexOf('  function spCard(SP) {');

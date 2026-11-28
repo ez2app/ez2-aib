@@ -5501,7 +5501,7 @@
   // ---------- 判斷 · 校正 · 總結 · 交接(519d0 NOTE-import-regroup r5 §3c,Andy 05:0x;a9136 da7bfca2b)----------
   // 校正貼文:source.kind = correction,item.track / why / idea / card_said / seat;同席同卡多則 ⇒ 頁面自己連成曲線
   const kindOf = (p) => { const it = (p && p.item) || {}; return (it.source && it.source.kind) || it.kind || ''; };
-  function spark(L) {
+  function sparkPct(L) { // 0–100 校正曲線;不能叫 spark(用量那支 spark(a) 同名會被這支蓋掉)
     const V = L.map((x) => (x == null ? null : Math.max(0, Math.min(100, Number(x))))), n = V.length;
     if (n < 2) return '';
     const W = 120, H = 28, X = (i) => ((i / (n - 1)) * (W - 4) + 2).toFixed(1), Y = (v) => (H - 2 - (v / 100) * (H - 4)).toFixed(1);
@@ -5537,7 +5537,7 @@
       const last = L[L.length - 1].item || {}, tr = last.track;
       const low = L.slice(-3).length === 3 && L.slice(-3).every((p) => p.item && p.item.track != null && p.item.track < 70); // 70 = 主軸上(座艙 ON_TRACK_MIN)
       const det = open === k ? `<div class="crl">${pulls.length ? `<div class="cri pull">拉回:${pulls.slice(-5).map((p) => `${esc(hhmm(p.created))} ${esc((p.item || {}).from_track)}→${esc((p.item || {}).track)}%`).join(' · ')}</div>` : ''}${L.slice().reverse().slice(0, 20).map((p) => { const it = p.item || {}; const tx = (v) => (typeof v === 'string' ? esc(v) : v && v.len != null ? `(${v.len} 字)` : ''); return `<div class="cri"><b>${it.track != null ? esc(it.track) + '%' : '—'}</b><span>${esc(hhmm(p.created))}</span>${it.why ? `<i>為什麼:${tx(it.why)}</i>` : ''}${it.idea ? `<i>建議:${tx(it.idea)}</i>` : ''}${it.card_said ? `<i class="cs">卡號取自:${esc({ status_line: '狀態列', card_text: '卡上文字', reply: '回覆', file: '檔案', pr: 'PR' }[it.card_said] || '')}${{ status_line: 1, card_text: 1, reply: 1, file: 1, pr: 1 }[it.card_said] ? '' : tx(it.card_said)}</i>` : ''}</div>`; }).join('')}</div>` : '';
-      return `<button type="button" class="crr ${low ? 'low' : ''} ${open === k ? 'on' : ''}" data-corr="${esc(k)}"><span class="crw">@${esc(k)}</span><b>${tr != null ? esc(tr) + '%' : '—'}</b>${spark(L.map((p) => p.item && p.item.track))}<small>最近 ${L.length} 次判斷${pulls.length ? ' · 拉回 ' + pulls.length + ' 次' : ''}</small></button>${det}`;
+      return `<button type="button" class="crr ${low ? 'low' : ''} ${open === k ? 'on' : ''}" data-corr="${esc(k)}"><span class="crw">@${esc(k)}</span><b>${tr != null ? esc(tr) + '%' : '—'}</b>${sparkPct(L.map((p) => p.item && p.item.track))}<small>最近 ${L.length} 次判斷${pulls.length ? ' · 拉回 ' + pulls.length + ' 次' : ''}</small></button>${det}`;
     }).join('');
     return `<div class="dsec"><span>各席判斷(自評 · 席寫的,讀這張卡最近四串)</span><span>${G.size} 席</span></div><div class="crs">${rows}</div>`;
   }
@@ -7389,7 +7389,7 @@
   // 選中的那一個模型(A.model 空 = 用預設);下拉值 = 品牌|模型
   const apPvModel = (p, A) => (A && A.provider === p.key && A.model && (p.models || []).some((m) => m.id === A.model) ? A.model : '');
   // ebab8 19:22 Andy n=55 截圖:灰列只寫「這台沒設定」、沒說下一步按哪 ⇒ 灰列後面接下一步(spFix)
-  const apPvWhy = (p) => (p.why || '這台還不能開') + (p.why === '這台沒設定' ? ' · ' + spFix(p.key) : '');
+  const apPvWhy = (p) => (p.why || '這台還不能開') + (p.why === '這台沒設定' ? ' · ' + spNextStep(p.key) : '');
   function apPvOpts(p, pv, A) {
     const L = p.models && p.models.length ? p.models : null, cur = pv && p.key === pv.key ? apPvModel(p, A) : null;
     if (!p.open) return `<optgroup label="${esc(p.name)} — 不能選:${esc(apPvWhy(p))}" disabled><option value="${esc(p.key)}|" disabled>${esc(apPvLabel(p))}</option></optgroup>`;
@@ -8091,7 +8091,7 @@
     return (d && Array.isArray(d.would_add) ? d.would_add : []).filter((w) => w && typeof w.name === 'string' && w.name && typeof w.path === 'string').slice(0, 10).map((w) => ({ name: w.name, path: w.path, signer: typeof w.signer === 'string' && w.signer ? w.signer : null }));
   }
   // 這台沒設定的下一步:補登框有出且列著它 ⇒ 指到鈕;aibd 讀過這台、補登清單沒有它 ⇒ 是這台沒找到它的程式;還沒讀到(舊 aibd / 讀不到)⇒ 照舊說要先加進設定
-  function spFix(key) {
+  function spNextStep(key) { // 不能叫 spFix:那是 unsigned 列的「重新安裝」(下面 async function spFix),同名後者蓋前者(fc7f9 20:0x 預覽實測)
     const d = S.sp && S.sp.d;
     const inW = spWould(d).some((w) => w.name === key);
     if (d && d.policy === 'loaded' && d.can_add === true && hasAct(SP_ADD) === true && inW) return '按視窗上面的「補登到開席設定」';
@@ -8101,7 +8101,7 @@
   }
   // 下拉下面也寫一行:哪幾家是「這台沒設定」、各自下一步(Andy 看下拉時不用往上找)
   function spNote(PV) {
-    const G = {}; (PV || []).filter((p) => !p.open && p.why === '這台沒設定').forEach((p) => { const t = spFix(p.key); (G[t] = G[t] || []).push(p.name); });
+    const G = {}; (PV || []).filter((p) => !p.open && p.why === '這台沒設定').forEach((p) => { const t = spNextStep(p.key); (G[t] = G[t] || []).push(p.name); });
     return Object.keys(G).map((t) => `<div class="apn anext" role="status">${esc(G[t].join('、'))}:這台沒設定 · ${esc(t)}</div>`).join('');
   }
   function spAddHtml() {
@@ -8351,7 +8351,7 @@
     // Andy 11-26 02:0x「用那台既有的登入,過期或沒有一樣彈出綁定視窗」:沒登入 / 過期不叫人去終端機,就地接同一張重新登入卡(TABLE-win-login-on-open-fc7f9-1126 §F)
     const FIX = { 這台沒裝: '在這台裝好它的命令列程式,再重開這個視窗', 這台沒設定: '', 這版還不能開: '這版 AIB 還不會開它,等新版' };
     if (!pv) {
-      const why = PV.map((p) => `<li><b>${esc(p.name)}</b>:${esc(p.why || '這台還不能開')}${p.nl && RELOG_NAME[p.key] ? '。' + addLoginCard(p.key) : lcNeeds(p.key) ? '。' + `<span class="anlc">${lcCard(p.key)}</span>` : FIX[p.why] ? '。怎麼辦:' + esc(FIX[p.why]) : p.why === '這台沒設定' ? '。怎麼辦:' + esc(spFix(p.key)) : ''}</li>`).join('');
+      const why = PV.map((p) => `<li><b>${esc(p.name)}</b>:${esc(p.why || '這台還不能開')}${p.nl && RELOG_NAME[p.key] ? '。' + addLoginCard(p.key) : lcNeeds(p.key) ? '。' + `<span class="anlc">${lcCard(p.key)}</span>` : FIX[p.why] ? '。怎麼辦:' + esc(FIX[p.why]) : p.why === '這台沒設定' ? '。怎麼辦:' + esc(spNextStep(p.key)) : ''}</li>`).join('');
       // 母體頁(管預覽的那一頁)用的是母體自己的登入,本來就開不了席 ⇒ 不叫人去登入,導去預覽開席
       const pvGo = !inPreview() && Array.isArray(S.pvs) && S.pvs.some((x) => !x.sample);
       if (pvGo) return `<div class="dlgbg"><div class="adlg" role="dialog" aria-label="新增 AI 夥伴">

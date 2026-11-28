@@ -196,11 +196,11 @@ k 'd.can_add === true && hasAct(SP_ADD) === true && inW)' 'd.can_add === true &&
 # SPF3 沒找到程式又寫成要加設定
 k 'if (d && d.policy === '\''loaded'\'' && Array.isArray(d.would_add)) return '\''AIB' 'if (false) return '\''AIB'
 # SPF4 灰列又只寫這台沒設定
-k '(p.why === '\''這台沒設定'\'' ? '\'' · '\'' + spFix(p.key) : '\'''\'')' ''\'''\'''
+k '(p.why === '\''這台沒設定'\'' ? '\'' · '\'' + spNextStep(p.key) : '\'''\'')' ''\'''\'''
 # SPF5 下拉下面那行沒接上
 k '後面寫原因</div>${spNote(PV)}${modelLine' '後面寫原因</div>${modelLine'
 # SPF6 一家都開不了的視窗沒寫下一步
-k ': p.why === '\''這台沒設定'\'' ? '\''。怎麼辦:'\'' + esc(spFix(p.key)) : '\'''\''}' ': '\'''\''}'
+k ': p.why === '\''這台沒設定'\'' ? '\''。怎麼辦:'\'' + esc(spNextStep(p.key)) : '\'''\''}' ': '\'''\''}'
 # SPF7 下拉下面那行把沒裝的也列進來
 k 'filter((p) => !p.open && p.why === '\''這台沒設定'\'')' 'filter((p) => !p.open)'
 # SPF8 在補登清單裡但按不了又寫沒找到
@@ -255,6 +255,10 @@ k 'CLEAN_WHY[k] || '\''其他'\''); // now_kind' 'CLEAN_WHY[k] || k); // now_kin
 k ': esc(O.prog.now || '\''掃描中'\'')}</div>' ': '\''正在掃:'\'' + esc(O.prog.now)}</div>'
 # CSK27 紅級段 stage 字又寫個人資料
 k "red: '標出要確認的大項目', done: '完成' };" "red: '找個人資料', done: '完成' };"
+# SPF9 灰列下一步又跟重新安裝同名(fc7f9 20:0x 預覽:印 [object Promise])
+k '  function spNextStep(key) {' '  function spFix(key) {'
+# DUP1 用量小圖跟校正曲線又同名(後者蓋前者)
+k '  function sparkPct(L) {' '  function spark(L) {'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
