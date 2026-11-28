@@ -753,6 +753,14 @@ k 'if (!g || (e.pointerType === '\''mouse'\'' && e.button !== 0)) return;' 'if (
 kc '.sorow .sogrip{touch-action:none;' '.sorow .sogrip{'
 # SG3 把手上下鍵方向反了(ebab8 11-29 04:47 品牌分頁重做)
 k 'if (soPut(A, id, i + (e.key === '\''ArrowDown'\'' ? 1 : -1))) { render(); soGripFocus(A, id); }' 'if (soPut(A, id, i + (e.key === '\''ArrowDown'\'' ? -1 : 1))) { render(); soGripFocus(A, id); }'
+# RS1 網址主機不比對(Andy 11-29 04:58 重設券鈕)
+k '    if (!e || e[0] !== RESET_HOST[k] || !/^[a-z0-9.-]+$/.test(e[0])' '    if (!e || !/^[a-z0-9.-]+$/.test(e[0])'
+# RS2 路徑可帶查詢字串(Andy 11-29 04:58 重設券鈕)
+k '|| !/^\/[a-z0-9/_-]*$/.test(e[1])) return '\'''\'';' '|| !/^\/[a-z0-9/_?=-]*$/.test(e[1])) return '\'''\'';'
+# RS3 新分頁沒擋 opener(Andy 11-29 04:58 重設券鈕)
+k 'target="_blank" rel="noopener noreferrer">到 ${esc(name)} 官方頁' 'target="_blank">到 ${esc(name)} 官方頁'
+# RS5 品牌分頁沒接鈕(Andy 11-29 04:58 重設券鈕)
+k '+ apQuota(p) + (typeof resetRow === '\''function'\'' && typeof pvKey === '\''function'\'' ? resetRow(pvKey(p.id), p.name) : '\'''\'');' '+ apQuota(p);'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

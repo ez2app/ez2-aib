@@ -7707,11 +7707,21 @@
     if (v) S.version = v; if (u && Array.isArray(u.usage)) S.usage = u;
     if (S.add === A) { A.pvBusy = false; A.pvRead = new Date().toTimeString().slice(0, 5); render(); }
   }
+  // Andy 11-29 04:58「帶到網頁,由客戶自已按重置」(3e53b 05:01 條件):每家官方使用量頁寫死在這裡;只 https、主機名完全相等、不帶查詢字串與席位 / 帳號資料;
+  // 不收席位 / 外掛 / aibd / 設定檔給的網址;AIB 不代按、不叫任何重設 API。沒有查得到的官方網頁就不畫鈕(Codex / Antigravity 目前只在程式裡的設定頁)
+  const RESET_PAGE = { claude: ['claude.ai', '/settings/usage'], copilot: ['github.com', '/settings/copilot'], grok: ['grok.com', '/dashboard/billing'] };
+  const RESET_HOST = { claude: 'claude.ai', copilot: 'github.com', grok: 'grok.com' };
+  function resetHref(k) {
+    const e = Object.prototype.hasOwnProperty.call(RESET_PAGE, k) ? RESET_PAGE[k] : null;
+    if (!e || e[0] !== RESET_HOST[k] || !/^[a-z0-9.-]+$/.test(e[0]) || !/^\/[a-z0-9/_-]*$/.test(e[1])) return '';
+    return 'https://' + e[0] + e[1];
+  }
+  function resetRow(k, name) { const h = resetHref(k); return h ? `<div class="aprst"><a class="k sm2" href="${esc(h)}" target="_blank" rel="noopener noreferrer">到 ${esc(name)} 官方頁看用量 / 重設 ↗</a></div>` : ''; }
   function apPvUse(p) {
     const A = S.add, live = present().filter((x) => !isArch(x) && String(x.provider || 'claude').toLowerCase() === p.id.toLowerCase());
     const rows = live.map((x) => { const se = lastSession(x.seat_id), u = S.usage && (S.usage.usage || []).find((r) => r.seat_id === x.seat_id && (!se || r.session_id === (se.id || se.session_id))); return '@' + seatShort(x) + (u && u.model ? ' ' + u.model : '') + (u && u.pct != null ? ' 用了 ' + u.pct + '%' : ''); });
     const src = p.msrc === 'codex_cache' ? '模型清單來自這台 Codex 的快取' + (p.mat ? '(' + p.mat.replace('T', ' ').slice(5, 16) + ')' : '') : p.msrc === 'alias' ? '模型清單是 AIB 內建的別名' : p.models ? '' : '這一版 AIB 只給預設模型,沒有清單';
-    return (typeof apTip === 'function' ? apTip : String)(`<div class="apn apuse">${A && A.pvBusy ? '更新中…' : A && A.pvRead ? '剛更新(' + esc(A.pvRead) + ')' : ''}${src ? (A && (A.pvBusy || A.pvRead) ? ' · ' : '') + esc(src) : ''}</div><div class="apn">現在用 ${esc(p.name)} 的夥伴 ${live.length} 位${rows.length ? ':' + esc(rows.slice(0, 8).join('、')) : ''}。用量是每位這一輪的對話長度</div>`) + apQuota(p);
+    return (typeof apTip === 'function' ? apTip : String)(`<div class="apn apuse">${A && A.pvBusy ? '更新中…' : A && A.pvRead ? '剛更新(' + esc(A.pvRead) + ')' : ''}${src ? (A && (A.pvBusy || A.pvRead) ? ' · ' : '') + esc(src) : ''}</div><div class="apn">現在用 ${esc(p.name)} 的夥伴 ${live.length} 位${rows.length ? ':' + esc(rows.slice(0, 8).join('、')) : ''}。用量是每位這一輪的對話長度</div>`) + apQuota(p) + (typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(p.id), p.name) : '');
   }
   // 08de5 A15(IFACE-a1-a15,頭 308171af95):GET /api/v1/usage 多 providers.{claude|codex}.quota = {windows:[{name, used_pct, resets_at?, status?, window_mins?}], source, status?, plan?, seen_at};
   // 沒看過 = {quota:null, quota_reason:'not_seen_yet'};不會有餘額 / 金額 ⇒ 只寫「用了幾 %、何時重算」;名字 / 狀態是 [a-z_] 小字,頁面自己翻,不認得照原字

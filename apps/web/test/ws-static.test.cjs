@@ -3376,6 +3376,17 @@ lateChecks.push((async () => {
     // 拖曳:把手 pointer 事件,放開那一列 = 新位置;鍵盤在把手上 ↑↓
     ok(ws.includes("const g = e.target.closest && e.target.closest('[data-sogrip]'); if (!g || (e.pointerType === 'mouse' && e.button !== 0)) return;") && ws.includes("e.preventDefault(); S.soDrag = { id: g.dataset.sogrip, A };") && /\.sorow \.sogrip\{touch-action:none;min-width:44px;min-height:44px/.test(read('apps/web/dist/ws.css')), 'reason: so_drag_pointer_wired');
   }
+  { // Andy 11-29 04:58 重設券鈕:帶到官方頁、客戶自己按(3e53b 05:01:寫死、只 https、主機名完全相等、無查詢字串、新分頁 noopener noreferrer)
+    const i = ws.indexOf('  const RESET_PAGE = '), j = ws.indexOf('  function apPvUse(p) {', i), rx = { esc: (x) => String(x).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';') };
+    vm.createContext(rx); vm.runInContext(ws.slice(i, j) + '\nthis.X = { RESET_PAGE, resetHref, resetRow };', rx); const X = rx.X;
+    ok(JSON.stringify(Object.keys(X.RESET_PAGE).map((k) => [k, X.resetHref(k)])) === '[["claude","https://claude.ai/settings/usage"],["copilot","https://github.com/settings/copilot"],["grok","https://grok.com/dashboard/billing"]]', 'reason: reset_page_table');
+    ok(['codex', 'agy', '', '__proto__', 'constructor'].every((k) => X.resetHref(k) === '' && X.resetRow(k, 'x') === ''), 'reason: reset_none_without_official_page');
+    X.RESET_PAGE.grok = ['grok.com.evil.test', '/x']; X.RESET_PAGE.claude = ['claude.ai', '/settings/usage?seat=s_1']; X.RESET_PAGE.copilot = ['GitHub.com', '/settings/copilot'];
+    ok(X.resetHref('grok') === '' && X.resetHref('claude') === '' && X.resetHref('copilot') === '', 'reason: reset_host_exact_no_query');
+    X.RESET_PAGE.claude = ['claude.ai', '/settings/usage'];
+    ok(X.resetRow('claude', 'Claude<b>') === '<div class="aprst"><a class="k sm2" href="https://claude.ai/settings/usage" target="_blank" rel="noopener noreferrer">到 Claude&#60;b&#62; 官方頁看用量 / 重設 ↗</a></div>', 'reason: reset_row_markup ' + X.resetRow('claude', 'Claude'));
+    ok(ws.includes("+ apQuota(p) + (typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(p.id), p.name) : '');") && !/act\(['"][a-z_]*reset/.test(ws), 'reason: reset_row_wired_no_act');
+  }
   lateChecks.push((async () => { // 08de5 6e5aa6c3c6 L2:試跑中 10 條 GET 回 501 —— 進度樹退回用戶資料夾、開文件寫白話;主機清單在 allSettled 裡,被拒只是不換
     const lt = 'async function loadTree() {' + (ws.split('  async function loadTree() {')[1] || '').split('\n  }\n')[0] + '\n}';
     const tx = { S: {}, fetched: [], get: async () => { const e = new Error('x'); e.status = 501; e.reason = 'dry_run_unsupported'; throw e; }, fetch: async (p) => { tx.fetched.push(p); return { ok: false }; }, render: () => 0, renderSoft: () => 0, console };
