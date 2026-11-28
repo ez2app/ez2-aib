@@ -1873,6 +1873,8 @@ impl Sessions {
         } else {
             None
         };
+        // every stdout line of such a seat is one aibd's own wire made
+        let wired = brand.is_some();
         let res = match brand {
             Some((brand, check)) => {
                 let persona = seat_id.as_deref().and_then(|s| self.take_persona(s));
@@ -2102,7 +2104,7 @@ impl Sessions {
                     }
                 }) as crate::session_output::OnLine
             });
-            crate::session_output::start_with(self.store.clone(), &id, out, on_stdout, more);
+            crate::session_output::start_with(self.store.clone(), &id, out, on_stdout, more, wired);
         }
         if shutting {
             // H3: shutdown began while this spawn ran; it must not escape the

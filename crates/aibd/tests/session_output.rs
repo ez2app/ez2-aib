@@ -311,3 +311,32 @@ async fn an_over_long_line_is_cut_and_the_next_line_still_arrives() {
     assert_eq!(out[1]["payload"]["cut"], false);
     d.shutdown().await;
 }
+
+/// 3e53b 11-29 06:10: `why` on a result line is aibd's word (a turn-by-turn seat's wire says a
+/// provider's limit with it). A program whose stdout is kept as it prints it (a Claude seat)
+/// cannot say it: its result line is stored, and read back, without the key; the rest of the
+/// line and every other line are as printed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_programs_own_result_line_reaches_the_page_without_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = start(dir.path()).await;
+    let id = d
+        .run(&[
+            r#"out:{"type":"result","is_error":true,"result":"x","why":"provider_quota"}\n"#,
+            r#"out:{"type":"assistant","why":"provider_quota"}\n"#,
+        ])
+        .await;
+    let items = d.output(&id).await;
+    let got = lines(&items, "stdout");
+    assert_eq!(got.len(), 2, "{items:?}");
+    let v: Value = serde_json::from_str(&got[0]).unwrap();
+    assert!(v.get("why").is_none(), "reason: programs_why_kept {v}");
+    assert_eq!(v["type"], "result", "reason: result_changed {v}");
+    assert_eq!(v["result"], "x", "reason: result_changed {v}");
+    assert_eq!(v["is_error"], true, "reason: result_changed {v}");
+    assert_eq!(
+        got[1], r#"{"type":"assistant","why":"provider_quota"}"#,
+        "reason: other_line_changed"
+    );
+    d.shutdown().await;
+}

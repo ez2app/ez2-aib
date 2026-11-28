@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# N4GK1–3, N4TD1–4, N4CX1–5, N4SW1–6, N4WY1–3, N4RC1–3, N4MS1–2, N4GE1–5, N4AP1–2, N4GD1–5, N4MN1–7, N4CM1–2 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
+# N4GK1–3, N4TD1–4, N4CX1–5, N4SW1–6, N4WY1–3, N4RC1–3, N4MS1–2, N4GE1–5, N4AP1–2, N4GD1–5, N4MN1–7, N4CM1–2, N4PQ1–10 (08de5 11-29; ebab8 04:39 / 04:53 dispatch, Andy's n=60 try): the file
 # grok's installer links `grok` to is still grok (its checks run, one program a turn), a listed
 # brand whose real file is not known as that brand starts nothing; a turn's result with no time
 # of its own says the turn's, never 0, and one with its own keeps it; a codex seat's answer and
@@ -227,4 +227,50 @@ cp '                out["message"]["model"] = json!(model);' \
 cp '                .and_then(crate::usage::model_shape)' \
    '                .map(|m| crate::usage::model_shape(m).unwrap_or(m)) // knife' \
    the_model_copilot_says_a_message_came_from_is_passed_on
-echo "KNIVES-OK n60four 47"
+# N4PQ1–10 (08de5 11-29; ebab8 06:06 / 06:39, 3e53b 06:10): an Antigravity turn that failed on
+# the account's limit says so in one fixed word (`why` = `provider_quota`); the word is aibd's:
+# a wire's result keeps a `why` only when it is one of the fixed words, and a program's own
+# result line (a Claude seat's stdout, kept as printed) is stored without one.
+sq() { python3 -I scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --test session_output "$3"; }
+# N4PQ1 a limit is not said in the fixed word
+ag '                if error_kind(error) == "quota" {' \
+   '                if error_kind(error) == "quota" && false { // knife' \
+   measured_errors_say_logged_out_and_quota
+# N4PQ2 any other failure says the limit's word
+ag '                if error_kind(error) == "quota" {' \
+   '                if error_kind(error) != "logged_out" { // knife' \
+   a_why_agy_prints_is_not_the_results
+# N4PQ3 a turn's result is written with whatever why its wire made
+tw '            let out_line = result_why_fixed(&out_line);' \
+   '            let out_line = out_line.clone(); // knife' \
+   a_turns_result_is_written_with_a_fixed_why_or_none
+# N4PQ4 a why that is not a fixed word is kept
+tw '    if fixed {' \
+   '    if fixed || true { // knife' \
+   a_results_why_is_aibds_fixed_word_or_not_there
+# N4PQ5 a program's own result keeps a why that is a fixed word
+tw '    result_why(line, &[])' \
+   '    result_why(line, &RESULT_WHYS) // knife' \
+   a_results_why_is_aibds_fixed_word_or_not_there
+# N4PQ6 a line that is not a result is changed too
+tw '    if v.get("type").and_then(Value::as_str) != Some("result") {' \
+   '    if v.get("type").and_then(Value::as_str) == Some("user") { // knife' \
+   a_results_why_is_aibds_fixed_word_or_not_there
+# N4PQ7 a program's own result line is kept as printed, why and all
+so '        let own = (stream == "stdout" && !self.wired && !cut)' \
+   '        let own = (stream == "stdout" && !self.wired && !cut && false) // knife' \
+   a_programs_own_result_line_is_kept_without_why
+# N4PQ8 the word aibd's own wire said is taken out as well
+so '        let own = (stream == "stdout" && !self.wired && !cut)' \
+   '        let own = (stream == "stdout" && (!self.wired || true) && !cut) // knife' \
+   a_programs_own_result_line_is_kept_without_why
+# N4PQ9 a line cut at the cap is written again as a whole one
+so '        let own = (stream == "stdout" && !self.wired && !cut)' \
+   '        let own = (stream == "stdout" && !self.wired && (!cut || true)) // knife' \
+   a_programs_own_result_line_is_kept_without_why
+# N4PQ10 a seat whose stdout is its program's own is started as one of aibd's wire
+sq '        let wired = brand.is_some();' \
+   '        let wired = brand.is_some() || true; // knife' \
+   a_programs_own_result_line_reaches_the_page_without_why
+echo "KNIVES-OK n60four 57"

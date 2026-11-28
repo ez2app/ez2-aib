@@ -128,6 +128,10 @@ pub fn translate_line(raw: &str, conv: &mut Option<String>) -> Vec<String> {
             });
             if is_err {
                 res["error_kind"] = json!(error_kind(error));
+                if error_kind(error) == "quota" {
+                    // the fixed word the page says plainly (crate::turn_wire::RESULT_WHYS)
+                    res["why"] = json!(crate::turn_wire::WHY_PROVIDER_QUOTA);
+                }
                 // account-relay: the account is at its limit until agy says it resets
                 out.extend(quota_line(error, now_secs()));
             }
@@ -415,6 +419,33 @@ mod tests {
         assert_eq!(res["usage"]["output_tokens"], 1);
     }
 
+    /// 3e53b 11-29 06:10: the word is aibd's. A `why` agy's own line carries, beside the result
+    /// or in it, is not what the result line says: a limit says the fixed word, anything else
+    /// says none.
+    #[test]
+    fn a_why_agy_prints_is_not_the_results() {
+        let mut c = None;
+        let r = r#"{"event":"result","why":"provider_quota","result":{"conversation_id":"","status":"ERROR","response":"","error":"something else","why":"provider_quota","usage":{"why":"provider_quota"},"finished_reason":"error"}}"#;
+        let out = translate_line(r, &mut c);
+        assert_eq!(out.len(), 1, "{out:?}");
+        let res: Value = serde_json::from_str(&out[0]).unwrap();
+        assert_eq!(res["error_kind"], "other");
+        assert!(res.get("why").is_none(), "reason: agys_why_carried {res}");
+        let r = r#"{"event":"result","result":{"conversation_id":"","status":"ERROR","response":"","error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached.","why":"made_up","usage":{},"finished_reason":"error"}}"#;
+        let out = translate_line(r, &mut c);
+        let res: Value = serde_json::from_str(out.last().unwrap()).unwrap();
+        assert_eq!(res["why"], "provider_quota", "reason: limit_not_said {res}");
+        // a turn that answered says none
+        let r = r#"{"event":"result","result":{"conversation_id":"","status":"SUCCESS","response":"quota? 429?","error":"","usage":{},"finished_reason":"stop"}}"#;
+        let out = translate_line(r, &mut c);
+        let res: Value = serde_json::from_str(out.last().unwrap()).unwrap();
+        assert_eq!(res["is_error"], false, "{res}");
+        assert!(
+            res.get("why").is_none(),
+            "reason: why_said_for_an_answer {res}"
+        );
+    }
+
     #[test]
     fn measured_errors_say_logged_out_and_quota() {
         let mut c = None;
@@ -425,6 +456,10 @@ mod tests {
         let res: Value = serde_json::from_str(&out[0]).unwrap();
         assert_eq!(res["is_error"], true);
         assert_eq!(res["error_kind"], "logged_out");
+        assert!(
+            res.get("why").is_none(),
+            "reason: why_said_for_no_limit {res}"
+        );
         assert_eq!(c, None, "an empty id is not kept");
         // the same, signed in with no quota left
         let r = format!(
@@ -439,6 +474,14 @@ mod tests {
         let res: Value = serde_json::from_str(&out[1]).unwrap();
         assert_eq!(res["type"], "result");
         assert_eq!(res["error_kind"], "quota");
+        // ebab8 11-29 06:06: the page says a limit plainly from this one fixed word
+        assert_eq!(res["why"], "provider_quota", "reason: limit_not_said {res}");
+        assert!(
+            res["result"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("Individual quota reached")),
+            "reason: agy_words_lost {res}"
+        );
         let lim: Value = serde_json::from_str(&out[0]).unwrap();
         assert_eq!(lim["type"], "rate_limit_event");
         assert_eq!(lim["provider"], "agy");

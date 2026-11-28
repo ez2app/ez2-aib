@@ -66,6 +66,10 @@ struct Sink {
     st: Mutex<State>,
     on_stdout: Option<OnLine>,
     more: Option<More>,
+    /// Whether every stdout line is one aibd's own wire made (`crate::turn_wire`). When not,
+    /// the program's own lines are kept, and a `result` among them says no `why`
+    /// ([`crate::turn_wire::result_without_why`]).
+    wired: bool,
 }
 
 impl Sink {
@@ -108,8 +112,18 @@ impl Sink {
             (Some(f), "stdout") => f(without_eol(raw), cut),
             _ => Vec::new(),
         };
+        // 3e53b 11-29 06:10: `why` on a result is aibd's word; a program's own result line is
+        // kept without one (the hearers above heard the line as it came)
+        let own = (stream == "stdout" && !self.wired && !cut)
+            .then(|| {
+                crate::turn_wire::result_without_why(&String::from_utf8_lossy(without_eol(raw)))
+            })
+            .flatten();
         let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
-        self.keep(&mut st, stream, raw, consumed, cut);
+        match &own {
+            Some(l) => self.keep(&mut st, stream, l.as_bytes(), consumed, cut),
+            None => self.keep(&mut st, stream, raw, consumed, cut),
+        }
         for l in &more {
             // counted against the session's cap as a line of its own, with its end
             self.keep(&mut st, stream, l.as_bytes(), l.len() + 1, false);
@@ -224,7 +238,7 @@ fn pump(sink: &Sink, stream: &'static str, r: Box<dyn Read + Send>) {
 /// stream is closed at once with `why: reader_not_started` (the program then
 /// gets EPIPE on that stream rather than blocking).
 pub fn start(store: Arc<Store>, session_id: &str, out: crate::platform::session::Output) {
-    start_with(store, session_id, out, None, None);
+    start_with(store, session_id, out, None, None, false);
 }
 
 /// [`start`], telling `on_stdout` each stdout line and keeping after it what `more` makes of it.
@@ -234,6 +248,7 @@ pub fn start_with(
     out: crate::platform::session::Output,
     on_stdout: Option<OnLine>,
     more: Option<More>,
+    wired: bool,
 ) {
     let sink = Arc::new(Sink {
         store,
@@ -247,6 +262,7 @@ pub fn start_with(
         }),
         on_stdout,
         more,
+        wired,
     });
     for (stream, r) in [("stdout", out.stdout), ("stderr", out.stderr)] {
         let s = sink.clone();
@@ -307,6 +323,7 @@ mod tests {
                     Vec::new()
                 }
             })),
+            wired: false,
         };
         sink.line("stdout", b"own\n", 4, false);
         sink.line("stdout", b"other\n", 6, false);
@@ -339,6 +356,70 @@ mod tests {
             ["own", "other"],
             "reason: made_line_heard_as_the_programs"
         );
+    }
+
+    /// The stdout lines kept of `lines` given to a sink of a seat whose stdout is its program's
+    /// own (`wired` false) or aibd's wire's (`wired` true), and what the hearer heard.
+    fn kept_and_heard(wired: bool, lines: &[(&str, bool)]) -> (Vec<String>, Vec<String>) {
+        let d = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(&d.path().join("db.sqlite")).unwrap());
+        let heard = Arc::new(Mutex::new(Vec::<String>::new()));
+        let h = heard.clone();
+        let sink = Sink {
+            store: store.clone(),
+            session: "s_0123456789abcdef".into(),
+            agg: aggregate_id("s_0123456789abcdef"),
+            st: Mutex::new(State {
+                seq: 0,
+                bytes: 0,
+                truncated: false,
+                write_failed: false,
+            }),
+            on_stdout: Some(Box::new(move |l: &[u8], _: bool| {
+                h.lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(l).into_owned());
+            })),
+            more: None,
+            wired,
+        };
+        for (l, cut) in lines {
+            let raw = format!("{l}\r\n");
+            sink.line("stdout", raw.as_bytes(), raw.len(), *cut);
+        }
+        let kept = store
+            .events_of(&aggregate_id("s_0123456789abcdef"), 0, 10)
+            .unwrap()
+            .iter()
+            .map(|e| e.payload["line"].as_str().unwrap_or_default().to_owned())
+            .collect();
+        let heard = heard.lock().unwrap().clone();
+        (kept, heard)
+    }
+
+    /// 3e53b 11-29 06:10: a seat whose stdout is its program's own (a Claude seat) has a
+    /// result line kept without `why`, whatever the word, so nothing printed in the seat reads
+    /// to the page as aibd's 「額度用完」; the hearers hear the line as it came, every other line
+    /// is kept as it came, and a seat of aibd's own wire keeps the word its wire said.
+    #[test]
+    fn a_programs_own_result_line_is_kept_without_why() {
+        let said = r#"{"type":"result","is_error":true,"result":"x","why":"provider_quota"}"#;
+        let plain = r#"{"type":"result","is_error":false,"result":"why not"}"#;
+        let talk = r#"{"type":"assistant","why":"provider_quota"}"#;
+        let (kept, heard) = kept_and_heard(false, &[(said, false), (plain, false), (talk, false)]);
+        assert_eq!(kept.len(), 3, "{kept:?}");
+        let v: serde_json::Value = serde_json::from_str(&kept[0]).unwrap();
+        assert!(v.get("why").is_none(), "reason: programs_why_kept {v}");
+        assert_eq!(v["result"], "x", "reason: result_changed {v}");
+        assert_eq!(v["is_error"], true, "reason: result_changed {v}");
+        assert_eq!(kept[1..], [plain, talk], "reason: other_line_changed");
+        assert_eq!(heard, [said, plain, talk], "reason: hearer_heard_changed");
+        // aibd's own wire said it: kept as said
+        let (kept, _) = kept_and_heard(true, &[(said, false)]);
+        assert_eq!(kept, [said], "reason: wires_why_lost");
+        // a line cut at the cap is not a whole line: kept as the rest of it is
+        let (kept, _) = kept_and_heard(false, &[(said, true)]);
+        assert_eq!(kept, [said], "reason: cut_line_changed");
     }
 
     #[test]

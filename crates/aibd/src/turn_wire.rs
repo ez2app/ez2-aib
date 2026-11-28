@@ -266,6 +266,49 @@ fn error_line(why: &str) -> String {
     json!({"type":"result","subtype":"error","is_error":true,"result":why}).to_string()
 }
 
+/// The account behind the seat is at its provider's limit: the one word a `result` line's `why`
+/// says so with (ebab8 11-29 06:06, an Antigravity seat on an account at its limit showed two
+/// raw stderr lines). The page reads it on a failed turn and says it plainly, with the way to
+/// the provider's own page.
+pub const WHY_PROVIDER_QUOTA: &str = "provider_quota";
+
+/// Every word a `result` line's `why` may be. aibd's own wire puts it there and nothing else
+/// does (3e53b 11-29 06:10): a line a seat's program printed never carries one to the page.
+pub const RESULT_WHYS: [&str; 1] = [WHY_PROVIDER_QUOTA];
+
+/// `line` with its `why` taken out, when it is a `result` whose `why` is not one of `keep`;
+/// `None` when it is left as it was (not a result, no `why`, or one of `keep`). The key is
+/// looked for after the JSON is read, so a `why` spelled with escapes is found as the page
+/// finds it.
+fn result_why(line: &str, keep: &[&str]) -> Option<String> {
+    // a line with neither the word nor an escape cannot have the key
+    if !line.contains("why") && !line.contains("\\u") {
+        return None;
+    }
+    let mut v = serde_json::from_str::<Value>(line).ok()?;
+    if v.get("type").and_then(Value::as_str) != Some("result") {
+        return None;
+    }
+    let o = v.as_object_mut()?;
+    let fixed = o.get("why")?.as_str().is_some_and(|w| keep.contains(&w));
+    if fixed {
+        return None;
+    }
+    o.remove("why");
+    Some(v.to_string())
+}
+
+/// A line of aibd's own wire: a `result`'s `why` is one of [`RESULT_WHYS`] or is not there.
+pub(crate) fn result_why_fixed(line: &str) -> String {
+    result_why(line, &RESULT_WHYS).unwrap_or_else(|| line.to_owned())
+}
+
+/// A line a seat's program printed itself (a Claude seat's stdout is kept as it comes): a
+/// `result` there says no `why` at all, whatever the word. `None`: the line is as it was.
+pub(crate) fn result_without_why(line: &str) -> Option<String> {
+    result_why(line, &[])
+}
+
 /// `line`, and when it is a `result` with no `duration_ms` of its own, the same with
 /// `duration_ms` = `ms` (1 at least). The brands here end a turn with a result this module or
 /// their own wire builds, none with the time the turn took; the page then took the time from the
@@ -406,6 +449,8 @@ fn run_turn(
     let mut line = String::new();
     while br.read_line(&mut line).unwrap_or(0) > 0 {
         for out_line in brand.lines(&line) {
+            // a result says why in aibd's own fixed words or not at all
+            let out_line = result_why_fixed(&out_line);
             emitted_result |= serde_json::from_str::<Value>(&out_line)
                 .ok()
                 .and_then(|v| v.get("type").and_then(Value::as_str).map(|t| t == "result"))
@@ -452,6 +497,7 @@ fn run_turn(
     };
     if !emitted_result {
         for l in brand.finish() {
+            let l = result_why_fixed(&l);
             write_line(out_w, &result_timed(&l, ms_since(began)));
         }
         let msg = if exit_ok {
@@ -795,6 +841,120 @@ mod tests {
                 "reason: other_line_changed"
             );
         }
+    }
+
+    /// 3e53b 11-29 06:10: a result's `why` is one of aibd's fixed words or is taken out, and a
+    /// line a program printed itself keeps none at all; the key is found however it is spelled;
+    /// every other line, and a result with no `why`, is as it was.
+    #[test]
+    fn a_results_why_is_aibds_fixed_word_or_not_there() {
+        let said = r#"{"type":"result","is_error":true,"result":"x","why":"provider_quota"}"#;
+        assert_eq!(result_why_fixed(said), said, "reason: fixed_word_lost");
+        let own: Value = serde_json::from_str(&result_without_why(said).unwrap()).unwrap();
+        assert!(own.get("why").is_none(), "reason: programs_why_kept {own}");
+        assert_eq!(own["result"], "x", "reason: result_changed {own}");
+        assert_eq!(own["is_error"], true, "reason: result_changed {own}");
+        for made_up in [
+            r#"{"type":"result","is_error":true,"why":"provider_quota "}"#,
+            r#"{"type":"result","is_error":true,"why":"logged_out"}"#,
+            r#"{"type":"result","is_error":true,"why":["provider_quota"]}"#,
+            r#"{"type":"result","is_error":true,"why":null}"#,
+            // the page reads the key after JSON does: an escaped spelling is the same key
+            r#"{"type":"result","is_error":true,"why":"made_up"}"#,
+            r#"{"type":"result","is_error":true,"why":"made_up"}"#,
+        ] {
+            for out in [
+                result_why_fixed(made_up),
+                result_without_why(made_up).unwrap_or_default(),
+            ] {
+                let v: Value = serde_json::from_str(&out).unwrap();
+                assert!(v.get("why").is_none(), "reason: made_up_why_kept {out}");
+                assert_eq!(v["type"], "result", "reason: result_changed {out}");
+                assert_eq!(v["is_error"], true, "reason: result_changed {out}");
+            }
+        }
+        for other in [
+            r#"{"type":"result","subtype":"success","is_error":false,"result":"why not"}"#,
+            r#"{"type":"assistant","why":"provider_quota"}"#,
+            r#"{"type":"result","usage":{"why":"provider_quota"}}"#,
+            r#"["result","why"]"#,
+            "why not json",
+        ] {
+            assert_eq!(result_why_fixed(other), other, "reason: other_line_changed");
+            assert_eq!(
+                result_without_why(other),
+                None,
+                "reason: other_line_changed"
+            );
+        }
+    }
+
+    /// A turn whose brand makes a result with the `why` its words name (`why=<word>`).
+    fn why_spawn(spec: &Spec, _l: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
+        let word = spec
+            .argv
+            .iter()
+            .find_map(|w| w.strip_prefix("why="))
+            .unwrap_or_default();
+        let out = format!(
+            "MADE {}\n",
+            json!({"type":"result","subtype":"error","is_error":true,"result":"no","why":word})
+        );
+        let input = spec.input.then(|| Box::new(Vec::<u8>::new()) as Input);
+        Ok(Box::new(FakeTurn(
+            Some(Output {
+                stdout: Box::new(std::io::Cursor::new(out.into_bytes())),
+                stderr: Box::new(std::io::Cursor::new(Vec::new())),
+            }),
+            input,
+        )))
+    }
+
+    /// The result line of one turn of a seat whose brand says `why=<word>`.
+    fn turn_result_with_why(word: &str) -> Value {
+        let d = tempfile::tempdir().unwrap();
+        let spec = Spec {
+            id: "s_0123456789abcdef".into(),
+            argv: vec!["/bin/brand".into(), format!("why={word}")],
+            cwd: d.path().into(),
+            env: Vec::new(),
+            pass: Vec::new(),
+            input: true,
+        };
+        let turns = Turns {
+            spawn: why_spawn,
+            lineage: None,
+            prompt_dir: d.path().join("turn-prompts"),
+            check: folder_check,
+            own_dir: None,
+        };
+        let mut s = spawn(&spec, None, turns, Box::new(TestBrand(PromptBy::Stdin))).unwrap();
+        let mut input = s.take_input().unwrap();
+        let mut out = BufReader::new(s.take_output().unwrap().stdout);
+        writeln!(
+            input,
+            "{}",
+            json!({"type":"user","message":{"role":"user","content":"hi"}})
+        )
+        .unwrap();
+        let mut l = String::new();
+        assert!(out.read_line(&mut l).unwrap() > 0, "reason: no_result");
+        let v: Value = serde_json::from_str(&l).unwrap();
+        assert_eq!(v["type"], "result", "{l}");
+        assert_eq!(v["result"], "no", "reason: result_changed {l}");
+        let _ = s.stop(Duration::from_millis(10));
+        v
+    }
+
+    /// 3e53b 11-29 06:10, on the turn's own way out: what a brand's wire makes is written with
+    /// a `why` only when it is one of aibd's fixed words, so a wire that one day carries a
+    /// program's key through does not put a made-up word before the page.
+    #[test]
+    fn a_turns_result_is_written_with_a_fixed_why_or_none() {
+        let v = turn_result_with_why(WHY_PROVIDER_QUOTA);
+        assert_eq!(v["why"], "provider_quota", "reason: fixed_word_lost {v}");
+        let v = turn_result_with_why("made_up");
+        assert!(v.get("why").is_none(), "reason: made_up_why_written {v}");
     }
 
     /// 3e53b REVIEW-agy bf196d8e M1: a brand that says stop ends the turn there: an error
