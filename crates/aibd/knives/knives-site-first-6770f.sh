@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # SF12's link test is cfg(unix)
-# SF1–SF25 (6770f 11-28, IFACE-site-first-6770f-1128 r1; 3e53b 22:1x pre-read M1 / L1–L3): the signed
+# SF1–SF27 (6770f 11-28, IFACE-site-first-6770f-1128 r1; 3e53b 22:1x pre-read M1 / L1–L3): the signed
 # open-a-site sheet's receipt is read as a hint only — a plain small file of its shape, under the sheet's
 # parent domain, a private container address through a listed server — and the guide's host_handoff /
 # site_first steps follow it and the table. Nothing connects, nothing is written. Each knife breaks one
@@ -61,4 +61,8 @@ sf '    "這是本機收據檔寫的,AI 也改得到;請跟你按開站簽核單
 sf '    let rows = messages.managed_host_list().ok();' '    let rows = { let _ = std::process::Command::new("true"); messages.managed_host_list().ok() }; // knife' reading_starts_nothing_and_connects_nowhere
 # SF25 (fc7f9 22:21) no code for the receipt waiting on its register
 sf '            fit.first().map(|(r, _)| r.code.clone()),' '            fit.first().map(|(r, _)| r.code.clone()).filter(|_| false), // knife' both_steps_follow_the_shared_fixture
-echo "site_first knives: 25/25 bite"
+# SF26 (c2f0b / ebab8 22:28) Windows is sent to open a host seat that would not open
+sf '    if !host_on && step.1 == "no_seat" {' '    if !host_on && step.1 == "no_seat" && false { // knife' both_steps_follow_the_shared_fixture
+# SF27 not_yet_windows also hides a seat that is open or a container to register
+sf '    if !host_on && step.1 == "no_seat" {' '    if !host_on && step.1 != "source_error" { // knife' registered_is_the_same_container_through_the_same_server
+echo "site_first knives: 27/27 bite"

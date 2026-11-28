@@ -364,6 +364,17 @@ pub fn handoff_word(
     }
 }
 
+/// `host_handoff` on this computer: where a host seat cannot be opened in this version
+/// (`capabilities.host_mode` = `not_yet_windows`, c2f0b / ebab8 22:28) a container waiting for a
+/// seat says so, with no button to a seat that would not open.
+pub fn handoff_here(step: Step, host_on: bool) -> Step {
+    if !host_on && step.1 == "no_seat" {
+        (Some(false), "not_yet_windows", None)
+    } else {
+        step
+    }
+}
+
 /// The host ids the seats that are not archived hold (`hosts_of` a seat's; `None` refuses all).
 pub fn live_assigned(
     seats: &[aib_store::Seat],
@@ -391,10 +402,13 @@ pub fn guide_facts(
         .seats()
         .ok()
         .and_then(|seats| live_assigned(&seats, |id| messages.seat_hosts_of(id).ok()));
-    let handoff = handoff_word(
-        rows.as_deref(),
-        assigned.as_deref(),
-        site.0 .1 == "not_registered",
+    let handoff = handoff_here(
+        handoff_word(
+            rows.as_deref(),
+            assigned.as_deref(),
+            site.0 .1 == "not_registered",
+        ),
+        crate::workspace::host_mode_here() == "on",
     );
     (handoff, site)
 }
@@ -663,6 +677,7 @@ mod tests {
                 "site_first_howto",
                 "site_first_register",
                 "open_host_seat",
+                "not_yet_windows",
             ]
             .into_iter()
             .find(|x| *x == w)
@@ -693,6 +708,11 @@ mod tests {
                         Some(vec![r.clone()]),
                         Some(&none),
                     ),
+                    "windows" => (
+                        Some(vec![srv.clone(), ct.clone()]),
+                        Some(vec![r.clone()]),
+                        Some(&none),
+                    ),
                     "seat" => (
                         Some(vec![srv.clone(), ct.clone()]),
                         Some(vec![r.clone()]),
@@ -714,10 +734,13 @@ mod tests {
                 case["site_code"].as_str(),
                 "reason: site_code {name}"
             );
-            let h = handoff_word(
-                rows.as_deref(),
-                assigned.map(Vec::as_slice),
-                site.1 == "not_registered",
+            let h = handoff_here(
+                handoff_word(
+                    rows.as_deref(),
+                    assigned.map(Vec::as_slice),
+                    site.1 == "not_registered",
+                ),
+                case["host_mode"].as_str().unwrap_or("on") == "on",
             );
             assert_eq!(
                 h,
@@ -765,6 +788,23 @@ mod tests {
         assert_eq!(
             handoff_word(Some(rows.as_slice()), None, false),
             (None, "source_error", None)
+        );
+        // not_yet_windows replaces only the button to a seat that would not open
+        for step in [
+            (Some(true), "ok", None),
+            (Some(false), "no_container", Some("site_first_register")),
+            (None, "source_error", None),
+        ] {
+            assert_eq!(
+                handoff_here(step, false),
+                step,
+                "reason: windows_changed {}",
+                step.1
+            );
+        }
+        assert_eq!(
+            handoff_here((Some(false), "no_seat", Some("open_host_seat")), true),
+            (Some(false), "no_seat", Some("open_host_seat"))
         );
         // a server row is never a container to hand over
         assert_eq!(

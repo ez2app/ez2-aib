@@ -1058,6 +1058,7 @@ mod tests {
             "no_server",
             "no_receipt",
             "not_registered",
+            "not_yet_windows",
         ];
         let mut all = vec![unpaired_body()];
         for claude in ["ok", "not_found", "npm_only", "not_logged_in", CHECKING] {

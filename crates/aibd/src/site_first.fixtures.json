@@ -19,6 +19,7 @@
     {"case": "no_receipt", "site_first": {"done": false, "why": "no_receipt", "next_act": "site_first_howto"}, "host_handoff": {"done": false, "why": "no_container"}},
     {"case": "not_registered", "site_first": {"done": false, "why": "not_registered", "next_act": "site_first_register"}, "site_code": "s0007", "host_handoff": {"done": false, "why": "no_container", "next_act": "site_first_register"}},
     {"case": "registered", "site_first": {"done": true, "why": "ok"}, "host_handoff": {"done": false, "why": "no_seat", "next_act": "open_host_seat"}},
+    {"case": "windows", "host_mode": "not_yet_windows", "site_first": {"done": true, "why": "ok"}, "host_handoff": {"done": false, "why": "not_yet_windows"}},
     {"case": "seat", "site_first": {"done": true, "why": "ok"}, "host_handoff": {"done": true, "why": "ok"}},
     {"case": "unreadable", "site_first": {"done": null, "why": "source_error"}, "host_handoff": {"done": null, "why": "source_error"}}
   ]
