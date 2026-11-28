@@ -3089,5 +3089,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     fpBox.fpc('perf_apply', { items: [{ kind: 'lower', id: 's1' }, { kind: 'collect', seat: 'fc7f9' }] }, { ticket: 'ot_3', code: 'ABCD' }, Date.now() + 60000);
     ok(fpBox.FPC.cur && fpBox.FPC.cur.lines.some((r) => r[1].includes('降優先級 1 個') && r[1].includes('@fc7f9')), 'reason: fpcOpen_perf_apply_missing');
     ok(ws.includes("const canEmpty = hasAct('clean_empty') === true") && ws.includes('e.body && e.body.reason') && ws.includes("it.done ? '已降優先級'") && ws.includes("'seats.close.idle'") && !ws.includes("'ci.skipstop'") && ws.includes("trash_changed: '垃圾桶內容變了,請重新確認'"), 'reason: opt_n2_n3_n4_or_perm_missing');
+    // 拖曳把手六點改純 CSS 2x3 點陣，ws.js 不再有 ⋮⋮ 字元
+    ok(!ws.includes('⋮⋮') && css.includes('.evdrag::before') && css.includes('background-size:4px 4px'), 'reason: drag_dots_must_not_use_char');
   }
 }
