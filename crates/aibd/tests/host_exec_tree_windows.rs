@@ -170,3 +170,141 @@ fn the_system_ssh_reaches_the_network_with_systemroot_alone() {
         o.rc
     );
 }
+
+/// A measurement, not a check (run with `-- --ignored --nocapture`): which names of the
+/// environment Windows' own ssh.exe and ssh-keygen.exe need. andywin 11-29: with nothing, and
+/// with `SystemRoot` alone, both end at once and print nothing. Each row starts the program
+/// with one set of names (values copied from this process, for the measurement only) and prints
+/// its exit code and the first lines it said: `none`, each name alone, the usual system names
+/// together, all the candidates, all but one, and the whole environment.
+#[test]
+#[ignore = "a measurement for a Windows computer: prints a table, asserts nothing"]
+fn probe_which_environment_the_system_ssh_needs() {
+    const NAMES: [&str; 14] = [
+        "SystemRoot",
+        "SystemDrive",
+        "WINDIR",
+        "ProgramData",
+        "ALLUSERSPROFILE",
+        "USERPROFILE",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "USERNAME",
+        "USERDOMAIN",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "TEMP",
+        "PATH",
+    ];
+    let ssh = aibd::host_ssh::system_ssh().expect("reason: ssh_missing");
+    let keygen = ssh.with_file_name("ssh-keygen.exe");
+    let d = tempfile::tempdir().unwrap();
+    let mut n = 0u32;
+    let mut row = |label: &str, names: Option<&[&str]>| {
+        n += 1;
+        let key = d.path().join(format!("k{n}"));
+        let runs: [(&str, &Path, Vec<String>); 3] = [
+            (
+                "ssh -G",
+                &ssh,
+                vec![
+                    "-G".into(),
+                    "-F".into(),
+                    "none".into(),
+                    "probe.invalid".into(),
+                ],
+            ),
+            (
+                "ssh -p 1",
+                &ssh,
+                [
+                    "-F",
+                    "none",
+                    "-T",
+                    "-o",
+                    "BatchMode=yes",
+                    "-o",
+                    "ConnectTimeout=5",
+                    "-o",
+                    "UserKnownHostsFile=NUL",
+                    "-o",
+                    "GlobalKnownHostsFile=NUL",
+                    "-p",
+                    "1",
+                    "nobody@127.0.0.1",
+                    "true",
+                ]
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
+            ),
+            (
+                "ssh-keygen",
+                &keygen,
+                vec![
+                    "-q".into(),
+                    "-t".into(),
+                    "ed25519".into(),
+                    "-N".into(),
+                    String::new(),
+                    "-C".into(),
+                    "probe".into(),
+                    "-f".into(),
+                    key.display().to_string(),
+                ],
+            ),
+        ];
+        for (what, prog, args) in runs {
+            let mut c = Command::new(prog);
+            c.args(&args).stdin(Stdio::null());
+            if let Some(names) = names {
+                c.env_clear();
+                for k in names {
+                    if let Some(v) = std::env::var_os(k) {
+                        c.env(k, v);
+                    }
+                }
+            }
+            let line = match c.output() {
+                Ok(o) => {
+                    let said = |b: &[u8]| {
+                        String::from_utf8_lossy(b)
+                            .lines()
+                            .take(2)
+                            .collect::<Vec<_>>()
+                            .join(" / ")
+                            .chars()
+                            .take(160)
+                            .collect::<String>()
+                    };
+                    format!(
+                        "rc={:?} out=[{}] err=[{}]",
+                        o.status.code(),
+                        said(&o.stdout),
+                        said(&o.stderr)
+                    )
+                }
+                Err(e) => format!("not started: {:?}", e.kind()),
+            };
+            println!("PROBE {label:<28} | {what:<10} | {line}");
+        }
+    };
+    println!(
+        "PROBE names set in this process: {:?}",
+        NAMES
+            .iter()
+            .filter(|k| std::env::var_os(k).is_some())
+            .collect::<Vec<_>>()
+    );
+    row("none", Some(&[]));
+    for k in NAMES {
+        row(&format!("only {k}"), Some(&[k]));
+    }
+    row("SystemRoot+SystemDrive+WINDIR", Some(&NAMES[..3]));
+    row("all 14", Some(&NAMES));
+    for k in NAMES {
+        let rest: Vec<&str> = NAMES.iter().copied().filter(|x| *x != k).collect();
+        row(&format!("all but {k}"), Some(&rest));
+    }
+    row("whole environment", None);
+}
