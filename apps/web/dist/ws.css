@@ -2195,3 +2195,4 @@ label.rvr{cursor:pointer}
 .acgbl{font-size:12px;color:var(--dim)}
 .spnosig{color:var(--gold);font-weight:700;font-size:inherit}
 .srw{color:#ff6b6b;font-size:12px;font-weight:700;white-space:normal}
+.aprc{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:12px}.aprc b{color:var(--gold)}.aprc small{flex-basis:100%;color:var(--dim)}

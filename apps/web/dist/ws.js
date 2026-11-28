@@ -7741,7 +7741,18 @@
     if (!e || e[0] !== RESET_HOST[k] || !/^[a-z0-9.-]+$/.test(e[0]) || !/^\/[a-z0-9/_-]*$/.test(e[1])) return '';
     return 'https://' + e[0] + e[1];
   }
-  function resetRow(k, name) { const h = resetHref(k); return h ? `<div class="aprst"><a class="k sm2" href="${esc(h)}" target="_blank" rel="noopener noreferrer">到 ${esc(name)} 官方頁看用量 / 重設 ↗</a></div>` : ''; }
+  // 08de5 d632e01c3d:GET /usage 的 providers.codex.quota.resets = { available?, kinds: [{ kind, count, expires_at?, title? }] };只顯示、不兌換(Andy 04:58「帶到網頁,由客戶自己按重置」)
+  function resetCredits(k) {
+    const P = k === 'codex' && typeof S !== 'undefined' && S.usage && S.usage.providers, c = P && typeof P === 'object' && Object.prototype.hasOwnProperty.call(P, 'codex') ? P.codex : null, R = c && c.quota && c.quota.resets;
+    if (!R || typeof R !== 'object' || !Array.isArray(R.kinds)) return '';
+    const L = R.kinds.filter((x) => x && typeof x.kind === 'string' && /^[A-Za-z0-9_]{1,32}$/.test(x.kind) && Number.isInteger(x.count) && x.count > 0 && x.count <= 50).slice(0, 50);
+    const n = Number.isInteger(R.available) && R.available >= 0 && R.available <= 50 ? R.available : Math.min(50, L.reduce((a, x) => a + x.count, 0));
+    if (!n) return '';
+    const day = (t) => { const d = new Date(t * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    const it = L.map((x) => { const t = Number(x.expires_at), nm = typeof x.title === 'string' && x.title ? x.title.slice(0, 64) : x.kind; return `<span class="aprci">${esc(nm)} × ${x.count}${Number.isFinite(t) && t > 0 ? '(最近 ' + esc(day(t)) + ' 到期)' : ''}</span>`; }).join('');
+    return `<div class="aprc"><b>可用重設券 ${n} 張</b>${it}<small>這裡只顯示;要用請按下面的官方頁自己按重設</small></div>`;
+  }
+  function resetRow(k, name) { const h = resetHref(k); return (typeof resetCredits === 'function' ? resetCredits(k) : '') + (h ? `<div class="aprst"><a class="k sm2" href="${esc(h)}" target="_blank" rel="noopener noreferrer">到 ${esc(name)} 官方頁看用量 / 重設 ↗</a></div>` : ''); }
   function apPvUse(p) {
     const A = S.add, live = present().filter((x) => !isArch(x) && String(x.provider || 'claude').toLowerCase() === p.id.toLowerCase());
     const rows = live.map((x) => { const se = lastSession(x.seat_id), u = S.usage && (S.usage.usage || []).find((r) => r.seat_id === x.seat_id && (!se || r.session_id === (se.id || se.session_id))); return '@' + seatShort(x) + (u && u.model ? ' ' + u.model : '') + (u && u.pct != null ? ' 用了 ' + u.pct + '%' : ''); });

@@ -3385,6 +3385,14 @@ lateChecks.push((async () => {
     ok(X.resetHref('grok') === '' && X.resetHref('claude') === '' && X.resetHref('copilot') === '', 'reason: reset_host_exact_no_query');
     X.RESET_PAGE.claude = ['claude.ai', '/settings/usage'];
     ok(X.resetRow('claude', 'Claude<b>') === '<div class="aprst"><a class="k sm2" href="https://claude.ai/settings/usage" target="_blank" rel="noopener noreferrer">到 Claude&#60;b&#62; 官方頁看用量 / 重設 ↗</a></div>', 'reason: reset_row_markup ' + X.resetRow('claude', 'Claude'));
+    { // 08de5 d632e01c3d 重設券:只 codex、只顯示;種類 [A-Za-z0-9_]{1,32}、張數 1–50、名稱截 64、全 esc;沒 resets 鍵就不畫
+      rx.S = { usage: { providers: { codex: { quota: { resets: { available: 3, kinds: [{ kind: 'weekly_reset', count: 2, expires_at: 1900000000, title: '每週<b>重設' }, { kind: 'bad kind!', count: 9 }, { kind: 'x', count: 1 }, { kind: 'y', count: 0 }, { kind: 'z', count: 99 }] } } } } } };
+      const r = rx.X.resetRow('codex', 'Codex');
+      ok(r.startsWith('<div class="aprc"><b>可用重設券 3 張</b><span class="aprci">每週&#60;b&#62;重設 × 2(最近 ') && r.includes(' 到期)</span><span class="aprci">x × 1</span><small>') && !r.includes('bad kind') && !r.includes('× 0') && !r.includes('× 99') && r.includes('class="aprst"'), 'reason: reset_credits_markup ' + r.slice(0, 300));
+      rx.S.usage.providers.codex.quota.resets = { kinds: [{ kind: 'a', count: 2 }, { kind: 'b', count: 1 }] };
+      ok(rx.X.resetRow('codex', 'Codex').includes('可用重設券 3 張'), 'reason: reset_credits_sum_without_available');
+      ok(rx.X.resetRow('claude', 'Claude').indexOf('aprc') < 0 && (delete rx.S.usage.providers.codex.quota.resets, rx.X.resetRow('codex', 'Codex').indexOf('aprc') < 0) && (rx.S.usage.providers = Object.create({ codex: { quota: { resets: { available: 5, kinds: [] } } } }), rx.X.resetRow('codex', 'Codex').indexOf('aprc') < 0), 'reason: reset_credits_only_codex_own');
+    }
     ok(ws.includes("+ apQuota(p) + (typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(p.id), p.name) : '');") && !/act\(['"][a-z_]*reset/.test(ws), 'reason: reset_row_wired_no_act');
   }
   lateChecks.push((async () => { // 08de5 6e5aa6c3c6 L2:試跑中 10 條 GET 回 501 —— 進度樹退回用戶資料夾、開文件寫白話;主機清單在 allSettled 裡,被拒只是不換

@@ -807,6 +807,18 @@ k '.filter((w) => !w.signer).map((w) =>' '.filter((w) => false).map((w) =>'
 k '${seatModeTag(s.mode)}${rw}${repoTag(s)}' '${seatModeTag(s.mode)}${repoTag(s)}'
 # OW14 在跑的席也顯示上次被擋
 k 'const rw = !(se && se.state === '\''running'\'') && typeof s.start_refused_why' 'const rw = true && typeof s.start_refused_why'
+# PRC1 種類不擋怪字(08de5 d632e01c3d 重設券 11-29)
+k '/^[A-Za-z0-9_]{1,32}$/.test(x.kind) && Number.isInteger(x.count)' 'true && Number.isInteger(x.count)'
+# PRC2 張數不設上限(08de5 d632e01c3d 重設券 11-29)
+k 'x.count > 0 && x.count <= 50).slice(0, 50);' 'x.count > 0).slice(0, 50);'
+# PRC3 名稱沒 esc(08de5 d632e01c3d 重設券 11-29)
+k '<span class="aprci">${esc(nm)} × ${x.count}' '<span class="aprci">${nm} × ${x.count}'
+# PRC4 沒 available 不加總(08de5 d632e01c3d 重設券 11-29)
+k 'R.available : Math.min(50, L.reduce((a, x) => a + x.count, 0));' 'R.available : 0;'
+# PRC5 原型鏈上的 codex 也算(08de5 d632e01c3d 重設券 11-29)
+k 'Object.prototype.hasOwnProperty.call(P, '\''codex'\'') ? P.codex : null' 'P.codex'
+# PRC6 券沒接進重設列(08de5 d632e01c3d 重設券 11-29)
+k 'return (typeof resetCredits === '\''function'\'' ? resetCredits(k) : '\'''\'') + (h ?' 'return '\'''\'' + (h ?'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
