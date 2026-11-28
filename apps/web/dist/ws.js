@@ -2137,7 +2137,22 @@
   const PLG_SUM_ZH = { 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.': '略過不必重跑的檢查、提早擋下必敗步驟，並記錄省下的時間。' };
   const plgSum = (p) => { const s = String((p && p.summary) || ''); return (typeof askLang === 'function' ? askLang() : 'zh-TW') === 'zh-TW' ? (PLG_SUM_ZH[s] || s) : s; };
   const PLG_PERM = { 'processes.priority': '調整 AIB 行程優先級', 'files.delete.listed': '清理表內指定快取檔', 'seats.close.idle': '收起閒置 AI 席位' };
-  const CLEAN_WHY = { old_version: '舊版本夾', download_cache: '下載快取', app_cache: '應用程式快取', log: '紀錄檔' };
+  const CLEAN_WHY = { old_version: '舊版本夾', old_release: 'AIB 舊版殘留', download_cache: '下載快取', app_cache: '應用程式快取', log: '紀錄檔' };
+  const CLEAN_SKIP = {
+    running: '正在用',
+    service: '開機自動啟動指的那支',
+    rollback_newest: '留著當退版',
+    no_rollback_verified: '沒有驗得過簽章的備份，先不清',
+    rollback_unknown: '無法確認哪一份可退版，先不清',
+    update_running: '正在換版',
+    newest: '最新一份留著',
+    listed: '預覽還在清單上',
+    previews_unreadable: '預覽清單讀不到，先不清',
+    link: '連結檔不碰',
+    unreadable: '讀不到',
+    in_use: '使用中',
+    too_new: '剛產生先留著',
+  };
   const plgOn = (id) => !!(S.plg && S.plg.r && Array.isArray(S.plg.r.plugins) && S.plg.r.plugins.some((p) => p && p.name === id && p.on === true && (p.runs === 'ok' || p.runs === 'builtin')));
   const OPT_ERR = { plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對', trash_changed: '垃圾桶內容變了,請重新確認' };
   const optSize = (b) => { const n = Number(b) || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
@@ -2239,7 +2254,10 @@
       const totB = picked.reduce((a, it) => a + (Number(it.bytes) || 0), 0);
       h += `<div class="thm">已選 ${picked.length} 項（${optSize(totB)}）· 搬進垃圾桶後，空間要 7 天後才真的空出來</div>`;
       if (O.trash && O.trash.items > 0) h += `<div class="thm">垃圾桶現有 ${O.trash.items} 項（${optSize(O.trash.bytes)}）</div>`;
-      if (O.skipped && O.skipped.length) h += `<div class="thm">略過 ${O.skipped.length} 項（使用中／保留）</div>`;
+      if (O.skipped && O.skipped.length) {
+        const skList = O.skipped.slice(0, 12).map((s) => `${esc(String((s && s.path) || ''))}（${esc(CLEAN_SKIP[s && s.reason] || String((s && s.reason) || '使用中／保留'))}）`).join('、');
+        h += `<div class="thm">略過 ${O.skipped.length} 項：${skList}${O.skipped.length > 12 ? `（另 ${O.skipped.length - 12} 項）` : ''}</div>`;
+      }
       if (O.winUnmeasured) h += '<div class="thm">Windows 目前僅量測 npm 快取路徑</div>';
     }
     if (O.msg) h += `<div class="thm">${esc(O.msg)}</div>`;
