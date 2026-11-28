@@ -3846,21 +3846,34 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
         ok(c0.includes('data-clskip="1" aria-expanded="false">略過 4 項 · 點開看原因') && !c0.includes('/v/copilot/1.0.2') && !c0.includes('正在用的版本') && !c0.includes('Windows 目前僅量測'), 'reason: cl_skip_folded_mac ' + c0.slice(-400));
         dBox.S.opt = Object.assign({}, base, { skipOpen: true }); dBox.S.version = { os: 'windows' }; const c1 = dBox.optHtml();
         ok(c1.includes('aria-expanded="true">略過 4 項 · 收起') && c1.includes('<li><span class="clskp">/v/copilot/1.0.2</span><span class="clskr">正在用的版本</span></li>') && c1.includes('<span class="clskr">太大，來不及量</span>') && c1.includes('<span class="clskr">其他原因</span>') && c1.includes('<span class="clskr">剛用過</span>') && !/current|too_big_not_measured|zz_new_code/.test(c1) && c1.includes('Windows 目前僅量測 npm 快取路徑'), 'reason: cl_skip_open_words ' + c1.slice(-600));
-        dBox.S.opt = Object.assign({}, base, { loading: true, prog: { done: 3, total: 12, now: '下載快取' } }); const c2 = dBox.optHtml();
+        dBox.S.opt = Object.assign({}, base, { loading: true, prog: { done: 3, total: 12, now: '開發用的快取', dirs: { seen: 8000, max: 20000, left: 61 } } }); const c2 = dBox.optHtml();
         dBox.S.opt = Object.assign({}, base, { loading: true }); const c3 = dBox.optHtml();
-        ok(c2.includes('<progress max="12" value="3"></progress><div class="hv">已掃 3 / 12 個位置 · 現在:下載快取</div>') && !c3.includes('<progress') && c3.includes('掃描可處理項目中…'), 'reason: cl_scan_progress_frame');
+        ok(c2.includes('<progress max="12" value="3"></progress><div class="hv">正在掃:開發用的快取(第 3 / 共 12 項)</div><div class="hv">已看 8000 / 20000 個資料夾,最多再 61 秒</div>') && !c3.includes('<progress') && c3.includes('掃描可處理項目中…'), 'reason: cl_scan_progress_frame');
       }
-      { // clProg:每秒問進度;running + total ⇒ 畫(done 夾在 0..total、now 翻字);其他狀態不畫;404 ⇒ 不再問
-        const pa = ws.indexOf('  async function clProg(O) {'), pb = ws.indexOf('\n  }\n', pa) + 4;
-        const R = [{ scan: { state: 'running', done: 40, total: 12, now: 'download_cache' } }, { scan: { state: 'done', done: 12, total: 12 } }, 404];
-        const pBox = { S: {}, renders: 0, render: () => { pBox.renders++; }, clWhy: (w) => (w === 'download_cache' ? '下載快取' : '其他'), setTimeout: (f) => f(), seen: [],
-          get: async (p) => { const x = R.shift(); pBox.seen.push(p); if (pBox.seen.length > 3) O.loading = false; /* 變種不停問時也會結束，不會卡住測試 */ if (x === 404) { const e = new Error('nf'); e.status = 404; throw e; } return x; } };
-        vm.createContext(pBox); vm.runInContext(ws.slice(pa, pb) + '\nthis.P = clProg;', pBox);
-        const O = { loading: true }; pBox.S.opt = O;
-        const snaps = []; const r0 = pBox.render; pBox.render = () => { snaps.push(O.prog ? JSON.stringify(O.prog) : 'null'); r0(); };
-        lateChecks.push((async () => { await pBox.P(O);
-          ok(snaps[0] === '{"done":12,"total":12,"now":"下載快取"}' && snaps[1] === 'null' && pBox.S.clProgNo === true && pBox.seen.length === 3 && pBox.seen[0] === '/api/v1/clean/scan_progress', 'reason: cl_prog_poll ' + snaps.join('|') + ' ' + pBox.seen.length); })());
-        ok(ws.includes("const clS = x.closest('[data-clskip]'); if (clS && S.opt) { S.opt.skipOpen = !S.opt.skipOpen; return render(); }") && ws.includes("    render();\n    if (kind === 'clean') clProg(O);") && ws.includes("return `${esc(String((x && x.path) || ''))}（${esc(clSkipWhy(rs))}）`; }"), 'reason: cl_skip_prog_wired');
+      { // clProg / clProgOf:照 6770f IFACE r1(dc0a8b8328 Progress::json 的平形狀);夾具三份 = scanning(build 段)/ done / idle
+        const FX = {
+          scanning: { state: 'scanning', scan_no: 3, started_at: 1764330000, stage: 'build', steps_done: 7, steps_total: 21, now: 'npm-cache', build_dirs: 25000, build_dirs_max: 20000, deadline_s: 61, stage_ms: { start: 820, purge: 40, rules: 5300 } },
+          done: { state: 'done', scan_no: 3, started_at: 1764330000, stage: 'done', steps_done: 21, steps_total: 21, now: 'red', build_dirs: 20000, build_dirs_max: 20000, deadline_s: 0, stage_ms: { start: 820, build: 90000 } },
+          idle: { state: 'idle', scan_no: 0, started_at: 0, stage: 'start', steps_done: 0, steps_total: 0, now: '', build_dirs: 0, build_dirs_max: 20000, deadline_s: 0, stage_ms: {} },
+        };
+        const pa = ws.indexOf('  const CL_STAGE = '), pb = ws.indexOf('  async function optOpen(kind, src) {');
+        const pBox = { S: {}, CLEAN_WHY: { download_cache: '下載快取' }, has: true, calls: [], render: () => 0, setTimeout: (f) => f(), R: [] };
+        pBox.hasAct = (n) => n === 'clean_scan_progress' && pBox.has;
+        pBox.act = async (t) => { pBox.calls.push(t); const x = pBox.R.shift(); if (pBox.calls.length > 6) pBox.O.loading = false; /* 變種不停問也會結束 */ return x; };
+        vm.createContext(pBox); vm.runInContext(ws.slice(pa, pb) + '\nthis.Of = clProgOf; this.P = clProg; this.Wt = clWaitOther;', pBox);
+        const g1 = JSON.stringify(pBox.Of(FX.scanning)), g2 = pBox.Of(FX.done), g3 = pBox.Of(FX.idle), g4 = pBox.Of(Object.assign({}, FX.scanning, { stage: 'rules', now_kind: 'download_cache', steps_done: 99 }));
+        ok(g1 === '{"done":7,"total":21,"now":"開發用的快取","dirs":{"seen":20000,"max":20000,"left":61}}' && g2 === null && g3 === null && g4.now === '下載快取' && g4.done === 21 && g4.dirs === null && !/npm-cache/.test(g1), 'reason: cl_prog_of ' + g1 + ' ' + JSON.stringify(g4));
+        const O = { loading: true }; pBox.O = O; pBox.S.opt = O; const snaps = []; pBox.render = () => snaps.push(O.prog ? O.prog.done + '/' + O.prog.total : 'null');
+        pBox.R = [FX.scanning, FX.done, null];
+        lateChecks.push((async () => {
+          const pr = pBox.P(O);
+          await pr; // 夾具用完後 act 回空;問到第 7 次 stub 把 loading 關掉,迴圈結束
+          ok(snaps[0] === '7/21' && snaps[1] === 'null' && pBox.calls.every((t) => t === 'clean_scan_progress') && pBox.calls.length >= 2, 'reason: cl_prog_poll ' + snaps.join('|') + ' ' + pBox.calls.length);
+          pBox.has = false; pBox.calls.length = 0; O.loading = true; await pBox.P(O); ok(pBox.calls.length === 0, 'reason: cl_prog_no_act_no_call');
+          pBox.has = true; pBox.calls.length = 0; pBox.R = [FX.scanning, FX.scanning, FX.done]; const w1 = await pBox.Wt(O);
+          ok(w1 === true && pBox.calls.length === 3, 'reason: cl_wait_other_scan ' + pBox.calls.length);
+        })());
+        ok(ws.includes("const clS = x.closest('[data-clskip]'); if (clS && S.opt) { S.opt.skipOpen = !S.opt.skipOpen; return render(); }") && ws.includes("    render();\n    if (kind === 'clean') clProg(O);") && ws.includes("const r = await scan().catch(async (e) => { if (busy(e) && (await clWaitOther(O)) && S.opt === O) return scan(); throw e; });") && ws.includes("=== 'scan_running';") && ws.includes("return `${esc(String((x && x.path) || ''))}（${esc(clSkipWhy(rs))}）`; }"), 'reason: cl_skip_prog_wired');
       }
     }
   }

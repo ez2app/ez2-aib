@@ -222,15 +222,23 @@ k '<li><span class="clskp">' '<span class="clskp">'
 # CSK8 掃描中不畫進度條
 k 'if (O.loading) return h + (O.prog ?' 'if (O.loading) return h + (false ?'
 # CSK9 已掃數超過總數
-k 'Math.max(0, Math.min(Math.floor(Number(p.done) || 0), tot))' 'Math.max(0, Math.floor(Number(p.done) || 0))'
+k 'return { done: Math.min(n(p.steps_done), tot), total: tot, now, dirs };' 'return { done: n(p.steps_done), total: tot, now, dirs };'
 # CSK10 掃完了還畫進度條
-k 'p && p.state === '\''running'\'' && tot > 0' 'p && tot > 0'
-# CSK11 舊 aibd 404 還一直問
-k 'if (e && (e.status === 404 || e.status === 405)) S.clProgNo = true;' 'if (false) S.clProgNo = true;'
+k 'if (!p || p.state !== '\''scanning'\'' || !(tot > 0 && tot < 1e6)) return null;' 'if (!p || !(tot > 0 && tot < 1e6)) return null;'
+# CSK11 這版沒有進度 act 也一直問
+k 'while (S.opt === O && O.loading && hasAct(CL_PROG) === true && typeof setTimeout' 'while (S.opt === O && O.loading && typeof setTimeout'
 # CSK12 開清理視窗沒問進度
 k '    if (kind === '\''clean'\'') clProg(O);' '    if (false) clProg(O);'
-# CSK14 進度現在掃哪又印碼
-k 'now: clWhy(p.now) }' 'now: p.now }'
+# CSK14 現在掃哪又印規則 id
+k 'const now = (p.now_kind && CLEAN_WHY[p.now_kind]) || CL_STAGE[p.stage] || '\'''\'';' 'const now = p.now || '\'''\'';'
+# CSK15 開發快取段不寫看了幾個資料夾
+k 'const dirs = p.stage === '\''build'\'' && n(p.build_dirs_max) > 0 ?' 'const dirs = false ?'
+# CSK16 另一份在掃時不等就報錯
+k 'if (busy(e) && (await clWaitOther(O)) && S.opt === O) return scan();' 'if (false) return scan();'
+# CSK17 等另一份時 done 了還在等
+k 'if (!p || p.state !== '\''scanning'\'') return true;' 'if (!p) return true;'
+# CSK18 已看資料夾數超過上限
+k 'seen: Math.min(n(p.build_dirs), n(p.build_dirs_max))' 'seen: n(p.build_dirs)'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

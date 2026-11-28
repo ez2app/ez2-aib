@@ -2344,29 +2344,49 @@
     red_receipt: '收據是紅的，留著查', verdict_unreadable: '讀不到收據結果，當紅留著', seat_open: '席位還開著', recent: '剛用過', kept_by_owner: '你說要保留', changed: '掃描後有變動', other_volume: '在別的磁碟', unknown_state: '狀態不明', app_running: '擁有它的 App 還在跑',
   };
   const plgOn = (id) => !!(S.plg && S.plg.r && Array.isArray(S.plg.r.plugins) && S.plg.r.plugins.some((p) => p && p.name === id && p.on === true && (p.runs === 'ok' || p.runs === 'builtin')));
-  const OPT_ERR = { too_many_red: '紅色刪除一次最多 5 項，請分批送', mixed_levels: '紅色刪除不能跟其他級混在一起送', plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對', trash_changed: '垃圾桶內容變了,請重新確認' };
+  const OPT_ERR = { scan_running: '另一個掃描還在跑,等它跑完再開一次', too_many_red: '紅色刪除一次最多 5 項，請分批送', mixed_levels: '紅色刪除不能跟其他級混在一起送', plugin_off: '外掛尚未啟用', perf_built_in_page_only: '只有這台 AIB 的內建頁能執行優化', page_only: '只有這台 AIB 的內建頁能執行優化', not_running: '該行程已不在執行中', not_ours: '不是 AIB 自己的行程，已略過', owner_check_not_approved: '本人確認未通過', scan_expired: '掃描結果已過期（超過 10 分鐘），請重開再掃', bad_clean_apply: '送出的清理項目格式不對', trash_changed: '垃圾桶內容變了,請重新確認' };
   const optSize = (b) => { const n = Number(b) || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
   const optErr = (e) => { const rs = e && ((e.body && e.body.reason) || e.reason || e.code); return OPT_ERR[rs] || errText(e); };
-  // ebab8 19:38 Andy:掃描太久沒回饋 ⇒ 掃描中每秒問一次進度 GET /api/v1/clean/scan_progress → {scan:{state, done, total, now}}(6770f 後端;now = 掃描列 why 同一套碼);
-  // 舊 aibd 404 ⇒ 這次開著不再問,照舊只寫「掃描中」;沒 total 或不是 running ⇒ 不畫進度條(不假裝有進度)
+  // ebab8 19:38 Andy:掃描太久沒回饋 ⇒ 掃描中每 500 ms 讀唯讀 act clean_scan_progress(6770f IFACE-diskclean-progress r1,aibd dc0a8b8328);
+  // 回應是平的:{state idle|scanning|done, scan_no, stage, steps_done, steps_total, now, now_kind?, build_dirs, build_dirs_max, deadline_s, stage_ms}
+  // 這版沒有這個 act ⇒ 不問、照舊只寫「掃描中」;不是 scanning 或沒 steps_total ⇒ 不畫進度條(不假裝有進度)
+  const CL_STAGE = { start: '準備中(看哪些程式在跑)', purge: '清掉垃圾桶裡到期的', rules: '各類快取與舊版本', build: '開發用的快取', big: '大項目(影片、虛擬機…)', red: '個人資料', done: '收尾' };
+  const CL_PROG = 'clean_scan_progress';
+  function clProgOf(p) {
+    const tot = p ? Math.floor(Number(p.steps_total)) : 0;
+    if (!p || p.state !== 'scanning' || !(tot > 0 && tot < 1e6)) return null;
+    const now = (p.now_kind && CLEAN_WHY[p.now_kind]) || CL_STAGE[p.stage] || ''; // now 是規則 id(不翻、不印);now_kind 有給就用掃描列 why 那套字(IFACE r2)
+    const n = (x) => Math.max(0, Math.floor(Number(x) || 0));
+    const dirs = p.stage === 'build' && n(p.build_dirs_max) > 0 ? { seen: Math.min(n(p.build_dirs), n(p.build_dirs_max)), max: n(p.build_dirs_max), left: n(p.deadline_s) } : null;
+    return { done: Math.min(n(p.steps_done), tot), total: tot, now, dirs };
+  }
   async function clProg(O) {
     try {
-      while (S.opt === O && O.loading && !S.clProgNo && typeof get === 'function' && typeof setTimeout === 'function') {
-        const r = await get('/api/v1/clean/scan_progress').catch((e) => { if (e && (e.status === 404 || e.status === 405)) S.clProgNo = true; return null; });
+      while (S.opt === O && O.loading && hasAct(CL_PROG) === true && typeof setTimeout === 'function') {
+        const p = await act(CL_PROG, {}).catch(() => null);
         if (S.opt !== O || !O.loading) return;
-        const p = r && r.scan, tot = p ? Number(p.total) : 0;
-        O.prog = p && p.state === 'running' && tot > 0 && tot < 1e6 ? { done: Math.max(0, Math.min(Math.floor(Number(p.done) || 0), tot)), total: Math.floor(tot), now: clWhy(p.now) } : null;
-        render();
-        await new Promise((ok) => setTimeout(ok, 1000));
+        O.prog = clProgOf(p); render();
+        await new Promise((ok) => setTimeout(ok, 500));
       }
     } catch { /* 進度只是提示:讀壞了就不畫,掃描照跑 */ }
+  }
+  // 另一份掃描在跑(409 scan_running)⇒ 照畫進度、等它不是 scanning 再自己送一次(最多等 3 分)
+  async function clWaitOther(O) {
+    for (let i = 0; i < 360 && S.opt === O && hasAct(CL_PROG) === true && typeof setTimeout === 'function'; i++) {
+      const p = await act(CL_PROG, {}).catch(() => null);
+      if (!p || p.state !== 'scanning') return true;
+      await new Promise((ok) => setTimeout(ok, 500));
+    }
+    return false;
   }
   async function optOpen(kind, src) {
     const O = (S.opt = { kind, src, loading: true, items: [], skipped: [], trash: null, winUnmeasured: false, picks: {}, restore: '', err: '', msg: '', busy: false });
     render();
     if (kind === 'clean') clProg(O);
     try {
-      const r = await act(kind === 'perf' ? 'perf_plan' : 'clean_scan', {});
+      const scan = () => act(kind === 'perf' ? 'perf_plan' : 'clean_scan', {});
+      const busy = (e) => kind === 'clean' && ((e && e.body && e.body.reason) || (e && e.code)) === 'scan_running';
+      const r = await scan().catch(async (e) => { if (busy(e) && (await clWaitOther(O)) && S.opt === O) return scan(); throw e; });
       if (S.opt !== O) return;
       let items = [];
       if (kind === 'perf') {
@@ -2597,7 +2617,7 @@
       if (lg) return h + clLogHtml(O) + '</div>';
     }
     if (O.kind === 'clean' && O.red) return h + clRedHtml(O) + '</div>';
-    if (O.loading) return h + (O.prog ? `<div class="clprog" role="status"><progress max="${O.prog.total}" value="${O.prog.done}"></progress><div class="hv">已掃 ${O.prog.done} / ${O.prog.total} 個位置${O.prog.now ? ' · 現在:' + esc(O.prog.now) : ''}</div></div>` : '<div class="hv">掃描可處理項目中…</div>') + '</div>';
+    if (O.loading) return h + (O.prog ? `<div class="clprog" role="status"><progress max="${O.prog.total}" value="${O.prog.done}"></progress><div class="hv">${O.prog.now ? '正在掃:' + esc(O.prog.now) : '掃描中'}(第 ${O.prog.done} / 共 ${O.prog.total} 項)</div>${O.prog.dirs ? `<div class="hv">已看 ${O.prog.dirs.seen} / ${O.prog.dirs.max} 個資料夾,最多再 ${O.prog.dirs.left} 秒</div>` : ''}</div>` : '<div class="hv">掃描可處理項目中…</div>') + '</div>';
     if (O.err) h += `<div class="thm bad">${esc(O.err)}</div>`;
     const items = Array.isArray(O.items) ? O.items : [];
     const picked = items.filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done && it.level !== 4);
