@@ -51,6 +51,7 @@ pub mod host_addr;
 pub mod clean_check;
 pub mod guide;
 pub mod handoff_latest;
+pub mod host_reach;
 pub mod host_ssh;
 pub mod hosts;
 pub mod idem;

@@ -76,6 +76,9 @@ pub struct Facts {
     pub record: Record,
     /// aibd's pinned host list names a machine; `None`: the list could not be read.
     pub hosts: Option<bool>,
+    /// The `host_reach` step ([`crate::host_reach::guide_word`]): done, why, next act, and when
+    /// a listed machine was last reached.
+    pub reach: crate::host_reach::Word,
     /// "Don't remind me again" is on; `None`: its record cannot be read.
     pub hidden: Option<bool>,
     /// Security warnings (L13): never put away by `hidden` (GO6).
@@ -182,10 +185,16 @@ pub fn body(f: &Facts) -> Value {
         // §二 3 (Codex): a list that cannot be read does not send anyone to add a host
         None => step("host_add", None, "source_error", None),
     };
-    let mut hosts = vec![host_add];
+    // B2 (DESIGN-host-steps-6770f-1128): what the last `host_reach` check kept; the GET never
+    // connects
+    let (reach_done, reach_why, reach_next, reach_at) = f.reach;
+    let mut hosts = vec![
+        host_add,
+        step("host_reach", reach_done, reach_why, reach_next),
+    ];
     // r4b: nothing reads these yet; they are never done in this version
     hosts.extend(
-        HOSTS[1..]
+        HOSTS[2..]
             .iter()
             .map(|id| step(id, Some(false), "next_version", None)),
     );
@@ -200,6 +209,7 @@ pub fn body(f: &Facts) -> Value {
         ],
         "panel_lit": panel_lit,
         "done_at": done_at,
+        "reach_at": reach_at,
         // §三 Q5: a field of its own; it puts away the tutorial only, never `alerts` (L13, GO6)
         "hidden": f.hidden,
         "alerts": f.alerts,
@@ -282,6 +292,7 @@ pub fn gather(data: &Path, store: &aib_store::Store, programs: &[String]) -> Fac
         open: store.a_seat_is_open().unwrap_or(false),
         record: read_record(data),
         hosts: pinned(data),
+        reach: crate::host_reach::guide_facts(data),
         hidden: read_hide(data),
         alerts: alerts_of(kind),
     }
@@ -739,6 +750,7 @@ mod tests {
                 source: "opened".into(),
             },
             hosts: Some(false),
+            reach: (Some(false), "after_add", None, None),
             hidden: Some(false),
             alerts: Vec::new(),
         }
@@ -912,7 +924,30 @@ mod tests {
         assert_eq!(body(&f)["panel_lit"], false);
     }
 
-    /// knife o (r4b): only host_add is read; the other three are never done in this version
+    /// B2 (IFACE-host-reach r0): the host_reach step is what the last check kept, as the shared
+    /// fixtures say it; the time of the last reach is the body's `reach_at`
+    #[test]
+    fn host_reach_is_what_the_last_check_kept() {
+        let fx: Value =
+            serde_json::from_str(include_str!("host_reach.fixtures.json")).expect("json");
+        let mut f = facts();
+        f.hosts = Some(true);
+        f.reach = (Some(true), "ok", None, Some(1_795_870_000));
+        let v = body(&f);
+        assert_eq!(of(&steps(&v, 1), "host_reach"), &fx["guide_step_done"]);
+        assert_eq!(v["reach_at"], fx["guide_reach_at"]);
+        f.reach = (Some(false), "not_yet", Some("check_reach"), None);
+        let v = body(&f);
+        assert_eq!(
+            of(&steps(&v, 1), "host_reach"),
+            &fx["guide_step_not_yet"],
+            "reason: reach_not_read"
+        );
+        assert_eq!(v["reach_at"], Value::Null);
+    }
+
+    /// knife o (r4b): host_add and host_reach are read; the last two are never done in this
+    /// version
     #[test]
     fn only_host_add_is_read_in_the_second_list() {
         let mut f = facts();
@@ -925,7 +960,7 @@ mod tests {
         f.hosts = Some(true);
         let s = steps(&body(&f), 1);
         assert_eq!(of(&s, "host_add")["done"], true, "reason: host_add_fixed");
-        for id in &HOSTS[1..] {
+        for id in &HOSTS[2..] {
             assert_eq!(of(&s, id)["done"], false, "reason: next_version_done {id}");
             assert_eq!(of(&s, id)["why"], "next_version");
         }
@@ -952,6 +987,7 @@ mod tests {
             "source_error",
             "not_yet",
             "after_first",
+            "after_add",
             "none",
             "next_version",
             "checking",
@@ -967,6 +1003,7 @@ mod tests {
                         open: false,
                         record: record.clone(),
                         hosts,
+                        reach: (None, "source_error", None, None),
                         hidden: None,
                         alerts: Vec::new(),
                     }));
