@@ -573,6 +573,12 @@ k 'S.version = v; renderSoft(); if (typeof rdInit === '\''function'\'') rdInit()
 k 'bad = SP.amsg && SP.amsg.bad ? `<div class="aerr" role="alert">${esc(SP.amsg.text)}</div>` : '\'''\'';' 'bad = '\'''\'';'
 # RD9 預覽以外也畫(ebab8 22:39 換版補登卡)
 k '    if (!inPreview() || !d || d.policy !== '\''loaded'\''' '    if (!d || d.policy !== '\''loaded'\'''
+# BG1 徽章不算補登卡(ebab8 22:48 補登卡算進徽章)
+k '+ (rd ? 1 : 0), rest = all - n - (rd ? 1 : 0);' ', rest = all - n - (rd ? 1 : 0);'
+# BG2 有卡還說沒有等你決定的(ebab8 22:48 補登卡算進徽章)
+k 'rest || rd ? '\'''\'' : '\''<div class="empty">現在沒有等你決定的</div>'\''' 'rest ? '\'''\'' : '\''<div class="empty">現在沒有等你決定的</div>'\'''
+# BG3 卡被算成下方的(ebab8 22:48 補登卡算進徽章)
+k ', rest = all - n - (rd ? 1 : 0);' ', rest = all - n;'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

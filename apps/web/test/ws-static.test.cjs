@@ -3409,6 +3409,11 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   db.S.dqAns = 'andy:c1'; h = db.decideHtml();
   ok((h.match(/data-ansfor=/g) || []).length === 1 && /data-ansfor="andy:c1"/.test(h) && /class="dqr dqon"/.test(h) && /data-pick="照建議:照做"/.test(h) && /data-dqans="">收起</.test(h), 'reason: dq_answer_not_only_that_one ' + h.slice(0, 500));
   db.S.aslots = []; db.P = []; ok(db.decideHtml() === '', 'reason: dq_shown_with_nothing_to_decide'); db.P = seats;
+  // ebab8 22:48:補登卡也算一件 ⇒ 徽章數字算進去;沒別的件時也要出這一格;「另有 N 則在下方」不把卡算成下方的
+  db.rdCardHtml = () => '<div class="rdcard">卡</div>'; db.S.aslots = []; db.P = []; h = db.decideHtml();
+  ok(/<span class="dqn">1<\/span>/.test(h) && h.includes('<div class="rdcard">卡</div>') && !/另有 \d+ 則在下方/.test(h), 'reason: dq_badge_counts_readd_card ' + h.slice(0, 300));
+  db.S.dqOpen = true; ok(!db.decideHtml().includes('現在沒有等你決定的'), 'reason: dq_card_not_called_empty');
+  db.S.aslots = cards; db.P = seats; h = db.decideHtml(); ok(/<span class="dqn">4<\/span>/.test(h), 'reason: dq_badge_card_plus_items'); delete db.rdCardHtml; db.S.aslots = [];
   db.S.aslots = Array.from({ length: 19 }, (_, i) => ({ card_id: 'andy:n' + i, tag: '決定', text: 't' + i, since: day(i / 10) })); db.S.dqAns = null; h = db.decideHtml();
   ok((h.match(/class="dqr dq1"/g) || []).length === 8 && /還有 11 則/.test(h), 'reason: dq_open_not_eight_then_more');
   ok(ws.includes("if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }") && ws.includes("const da = x.closest('[data-dqans]'); if (da) { S.dqAns = da.dataset.dqans || null;"), 'reason: dq_clicks_not_wired');
