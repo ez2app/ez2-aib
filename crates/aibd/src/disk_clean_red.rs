@@ -521,11 +521,15 @@ pub async fn apply_red_act(st: AppState, body: Value, by: String) -> Response {
 mod tests {
     use super::*;
 
+    // the tests using it make links and folders (cfg(unix); andywin clippy --all-targets)
+    #[cfg(unix)]
     fn put(p: &Path, n: usize) {
         std::fs::create_dir_all(p.parent().expect("parent")).expect("dir");
         std::fs::write(p, vec![b'x'; n]).expect("file");
     }
 
+    // the tests using it make links and folders (cfg(unix); andywin clippy --all-targets)
+    #[cfg(unix)]
     fn proc_named(name: &str) -> Proc {
         Proc {
             name: name.into(),
@@ -533,6 +537,8 @@ mod tests {
         }
     }
 
+    // the tests using it make links and folders (cfg(unix); andywin clippy --all-targets)
+    #[cfg(unix)]
     /// The `big` list of `home` as the scan makes it.
     fn big_of(home: &Path) -> Vec<Value> {
         dev::big_list(
@@ -542,6 +548,8 @@ mod tests {
         )
     }
 
+    // the tests using it make links and folders (cfg(unix); andywin clippy --all-targets)
+    #[cfg(unix)]
     fn red_of(home: &Path, procs: &[Proc]) -> (Value, RedScan) {
         scan_red("cs_t", &big_of(home), Some(procs), SystemTime::now())
     }

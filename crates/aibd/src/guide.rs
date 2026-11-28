@@ -1147,9 +1147,12 @@ mod tests {
                 }
                 let t = std::fs::read_to_string(&p).unwrap();
                 for (n, line) in t.lines().enumerate() {
-                    // §七 4: telling the guide a fact changed (it answers nothing) is not reading it
+                    // §七 4: telling the guide a fact changed (it answers nothing) is not reading it;
+                    // noticed_in is noticed into a given store (seats.rs, 6770f 634c: the opening
+                    // aibd's own), still a tell
                     let tells = line.matches("guide::").count() == 1
                         && (line.contains("crate::guide::noticed(")
+                            || line.contains("crate::guide::noticed_in(")
                             || line.contains("crate::guide::checked("));
                     if tells {
                         told.push(p.file_name().unwrap().to_string_lossy().into_owned());
