@@ -364,15 +364,10 @@ pub async fn mark(req: Request<Body>, next: Next) -> Response {
 /// against [`RUNS_DRY`] there (3e53b PRE-READ-pvtry-rejoin L1: what is not listed does not run).
 pub const DRY_WRITE_ROUTES: &[&str] = &[crate::guard::ACT];
 
-/// The GET routes that run while dry (3e53b REVIEW-pvtry59 L2; 08de5 11-28 audit of each
-/// handler; ebab8 23:20: a dry run is looked at as usual, so a read is served and only what it
-/// writes on the side waits). They read, and change nothing past an expiry by time: `seats` and
+/// The GET routes that run while dry as they are (3e53b REVIEW-pvtry59 L2 C1; 08de5 11-28 audit
+/// of each handler): they read, and change nothing past an expiry by time. `seats` and
 /// `pair_status` drop expired network cards / pairs from memory (the guard does the same on every
 /// request); `version` and `guide` journal through [`crate::guide::noticed`], silent while dry.
-/// Read with their side write skipped while dry: `tree` (the outside-write check), the preview
-/// tree and `preview_up` (their scratch folders), `doc` and the seat tree's three (the read
-/// event), `previews` (an ended build is noted once off; no auto swap inside a preview).
-/// `hosts` runs `aib lease status --json` on each test machine: a status read there.
 pub const GET_READS: &[&str] = &[
     crate::guard::HEALTH,
     crate::guard::EVENTS,
@@ -388,17 +383,11 @@ pub const GET_READS: &[&str] = &[
     crate::guard::BRAINS,
     crate::guard::BRAIN_CANDIDATES,
     crate::guard::HOST,
-    crate::guard::TREE,
     crate::guard::ASSIGNMENTS,
     crate::guard::NODE_ASSIGNMENTS,
     crate::guard::NODE,
-    crate::guard::HOSTS,
     crate::guard::NODE_USAGE,
-    crate::guard::NODE_PREVIEW_TREE,
-    crate::guard::PREVIEW_UP,
-    crate::guard::DOC,
     crate::guard::SEARCH,
-    crate::guard::PREVIEW,
     crate::guard::PREVIEW_SWAP,
     crate::guard::PREFS,
     crate::guard::NOW,
@@ -407,9 +396,6 @@ pub const GET_READS: &[&str] = &[
     crate::guard::SLOTS,
     crate::guard::USAGE,
     crate::guard::SEAT,
-    crate::guard::SEAT_TREE,
-    crate::guard::SEAT_TREE_LOG,
-    crate::guard::SEAT_TREE_DIFF,
     crate::guard::SEAT_SESSIONS,
     crate::guard::SESSIONS,
     crate::guard::SESSION,
@@ -421,20 +407,39 @@ pub const GET_READS: &[&str] = &[
     crate::guard::OWNER_CHECK,
     crate::guard::GUIDE,
 ];
-/// The GET routes refused while dry, being a write: `pair_code` mints a credential (the
-/// start-up token's, never the page's).
-pub const GET_WRITES: &[&str] = &[crate::guard::PAIR_CODE];
+/// The GET routes that run while dry with their side write skipped (ebab8 23:20 (a), 3e53b C2 C3;
+/// the page shows them on opening, fc7f9 23:24): `tree` (the outside-write check waits),
+/// `hosts` (no round to the test machines: the last answer only), `previews` (an ended build is
+/// noted once off; no auto swap inside a preview), the preview tree (no scratch folder made;
+/// its git reads are local, in a fixed environment that allows no protocol).
+pub const GET_DRY_SKIPS: &[&str] = &[
+    crate::guard::TREE,
+    crate::guard::HOSTS,
+    crate::guard::PREVIEW,
+    crate::guard::NODE_PREVIEW_TREE,
+];
+/// The GET routes refused while dry (ebab8 23:20 (b), 3e53b C4): `pair_code` mints a credential;
+/// `preview_up` is the read before a write; `doc` and the seat tree's three journal each read
+/// (the page says a document does not open while dry; the seat tree is not opened by it).
+pub const GET_WRITES: &[&str] = &[
+    crate::guard::PAIR_CODE,
+    crate::guard::PREVIEW_UP,
+    crate::guard::DOC,
+    crate::guard::SEAT_TREE,
+    crate::guard::SEAT_TREE_LOG,
+    crate::guard::SEAT_TREE_DIFF,
+];
 
 /// Whether a request is answered 501 before it runs, while dry: [`REFUSED_ROUTES`]; a read of a
-/// route not in [`GET_READS`] (a page's own file, matched by no route, is read); any other method
-/// but on [`DRY_WRITE_ROUTES`].
+/// route in neither [`GET_READS`] nor [`GET_DRY_SKIPS`] (a page's own file, matched by no route,
+/// is read); any other method but on [`DRY_WRITE_ROUTES`].
 pub fn route_refused(method: &axum::http::Method, route: Option<&str>) -> bool {
     if route.is_some_and(|r| REFUSED_ROUTES.contains(&r)) {
         return true;
     }
     let read = method == axum::http::Method::GET || method == axum::http::Method::HEAD;
     if read {
-        return route.is_some_and(|r| !GET_READS.contains(&r));
+        return route.is_some_and(|r| !GET_READS.contains(&r) && !GET_DRY_SKIPS.contains(&r));
     }
     !route.is_some_and(|r| DRY_WRITE_ROUTES.contains(&r))
 }
@@ -827,6 +832,14 @@ mod tests {
                 "reason: writing_get_runs_dry {r}"
             );
             assert!(!GET_READS.contains(r), "reason: both_lists {r}");
+            assert!(!GET_DRY_SKIPS.contains(r), "reason: both_lists {r}");
+        }
+        for r in GET_DRY_SKIPS {
+            assert!(
+                !refused(Method::GET, Some(r)),
+                "reason: skip_get_refused {r}"
+            );
+            assert!(!GET_READS.contains(r), "reason: both_lists {r}");
         }
         assert!(
             refused(Method::GET, Some("/api/v1/not-listed")),
@@ -834,8 +847,8 @@ mod tests {
         );
     }
 
-    /// ebab8 23:20 (a): a GET that writes on the side while it reads is served while dry, its
-    /// write skipped: each such write waits on the switch, read before it.
+    /// ebab8 23:20 (a), 3e53b C2 C3: a GET of [`GET_DRY_SKIPS`] is served while dry with its side
+    /// write (or its round to other machines) skipped: each waits on the switch, read before it.
     #[test]
     fn while_dry_a_read_skips_its_side_write() {
         for (name, src, gate, write) in [
@@ -855,22 +868,16 @@ mod tests {
                 "std::fs::create_dir_all(&home).ok()?",
             ),
             (
-                "doc",
-                include_str!("docs.rs"),
-                concat!("    let ev = ev.filter(|_| !doc_", "while_dry);"),
-                "store.append(vec![ev])",
+                "hosts",
+                include_str!("hosts.rs"),
+                concat!("    if hosts_", "while_dry {"),
+                "tokio::task::spawn_blocking(probe)",
             ),
             (
                 "previews",
                 include_str!("preview.rs"),
                 concat!("    if ended.is_some() && reap_", "while_dry {"),
                 "\"preview.exited\",",
-            ),
-            (
-                "seat_tree",
-                include_str!("tree_read.rs"),
-                concat!("    if journal_", "while_dry {"),
-                "\"worktree.read\",",
             ),
         ] {
             let at = src
@@ -881,8 +888,8 @@ mod tests {
         }
     }
 
-    /// 3e53b REVIEW-pvtry59 L2: every GET route of the router is in [`GET_READS`] or
-    /// [`GET_WRITES`]: a new one turns this red until it is judged.
+    /// 3e53b REVIEW-pvtry59 L2 C1: every GET route of the router is in exactly one of
+    /// [`GET_READS`], [`GET_DRY_SKIPS`] and [`GET_WRITES`]: a new one turns this red until judged.
     #[test]
     fn every_get_route_is_judged() {
         let api = include_str!("api.rs");
@@ -908,7 +915,7 @@ mod tests {
         }
         assert_eq!(
             n,
-            GET_READS.len() + GET_WRITES.len(),
+            GET_READS.len() + GET_DRY_SKIPS.len() + GET_WRITES.len(),
             "reason: lists_not_the_router"
         );
         // a look that journals keeps quiet while dry (the guide's, under version and guide)

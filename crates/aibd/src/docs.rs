@@ -445,9 +445,6 @@ async fn read_doc(
         payload: json!({"message_id": message_id, "doc": file, "title_len": title.chars().count(),
                         "reader": hex(&page.digest[..8]), "len": bytes.len(), "sha256": sha}),
     });
-    // 預覽試跑 (ebab8 23:20 (a)): the doc is read, its read event is not written while dry
-    let doc_while_dry = crate::dryrun::on();
-    let ev = ev.filter(|_| !doc_while_dry);
     let store = st.store.clone();
     let _ = tokio::task::spawn_blocking(move || ev.map(|ev| store.append(vec![ev]))).await;
     let text = String::from_utf8_lossy(&bytes).into_owned();

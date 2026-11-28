@@ -2027,6 +2027,45 @@ mod tests {
 
     use super::*;
 
+    /// 預覽試跑 (ebab8 23:20 (a)): while dry a build that ended reads as not running and stays
+    /// in the table, nothing journalled; once off it is noted and let go of, as before.
+    #[cfg(unix)]
+    #[test]
+    fn a_dry_read_of_the_previews_reaps_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let store = aib_store::Store::open(&d.path().join("s.sqlite")).unwrap();
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        // ended, its status kept in the handle (what reap's try_wait reads)
+        child.wait().unwrap();
+        let id = "pv_dryreap";
+        live().insert(
+            id.into(),
+            Live {
+                child,
+                port: 1,
+                sha256: "x".into(),
+                version: "v".into(),
+                since: "s".into(),
+            },
+        );
+        let exited = |s: &aib_store::Store| {
+            s.events_of_types(&["preview.exited"], 10)
+                .unwrap()
+                .into_iter()
+                .filter(|e| e.payload["id"] == id)
+                .count()
+        };
+        crate::dryrun::test_force(Some(u64::MAX));
+        let dry = reap(&store, id);
+        crate::dryrun::test_force(None);
+        assert!(dry.is_none(), "reason: ended_build_running");
+        assert!(live().contains_key(id), "reason: reaped_while_dry");
+        assert_eq!(exited(&store), 0, "reason: journalled_while_dry");
+        assert!(reap(&store, id).is_none());
+        assert!(!live().contains_key(id), "reason: not_reaped_once_off");
+        assert_eq!(exited(&store), 1, "reason: not_journalled_once_off");
+    }
+
     /// 519d0 11-19 21:32 (0eed7 EVID-mom-preview-0eed7-493aea977): the preview reads the cards
     /// file its parent reads, and gets the parent's brain candidates owner-only; with none at the
     /// parent, the preview's own candidates stay.
