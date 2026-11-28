@@ -431,7 +431,19 @@ pub async fn add(st: &AppState, body: Value, by: String) -> Response {
 mod tests {
     use super::*;
 
-    const OLD: &str = "{\"programs\": [\n  {\"name\": \"claude\", \"path\": \"/usr/local/bin/claude\"}\n ],\n \"env\": [\"HTTPS_PROXY\", \"ANTHROPIC_API_KEY\"]}\n";
+    /// An absolute path on the platform the test runs on (Windows needs a drive; andywin
+    /// n=55: "/usr/local/bin/claude" is not absolute there, so the policy did not parse).
+    fn abs(p: &str) -> String {
+        format!("{}{p}", if cfg!(windows) { "C:" } else { "" })
+    }
+
+    /// The policy file before the add, as a page-written one looks.
+    fn old_file() -> String {
+        format!(
+            "{{\"programs\": [\n  {{\"name\": \"claude\", \"path\": \"{}\"}}\n ],\n \"env\": [\"HTTPS_PROXY\", \"ANTHROPIC_API_KEY\"]}}\n",
+            abs("/usr/local/bin/claude")
+        )
+    }
 
     fn found(names: &[(&str, &str)]) -> String {
         let programs: Vec<Value> = names
@@ -443,8 +455,10 @@ mod tests {
 
     #[test]
     fn the_programs_array_end_is_found_past_strings_and_nesting() {
-        let (at, has) = programs_end(OLD).unwrap();
-        assert_eq!(&OLD[at..=at], "]");
+        let o = old_file();
+        let old = o.as_str();
+        let (at, has) = programs_end(old).unwrap();
+        assert_eq!(&old[at..=at], "]");
         assert!(has);
         let empty = r#"{"env":[],"programs":[ ]}"#;
         let (at, has) = programs_end(empty).unwrap();
@@ -464,22 +478,26 @@ mod tests {
     /// file, the hand-added key name in env included, stays byte for byte.
     #[test]
     fn only_new_names_are_added_and_the_rest_stays_byte_for_byte() {
+        let o = old_file();
+        let old = o.as_str();
+        let agy = abs("/opt/homebrew/bin/agy");
         let f = found(&[
-            ("claude", "/elsewhere/claude"),
-            ("agy", "/opt/homebrew/bin/agy"),
+            ("claude", abs("/elsewhere/claude").as_str()),
+            ("agy", agy.as_str()),
         ]);
-        let (text, added) = merged(OLD, &f).unwrap().unwrap();
+        let (text, added) = merged(old, &f).unwrap().unwrap();
         assert_eq!(added.len(), 1);
         assert_eq!(added[0]["name"], "agy");
-        let (at, _) = programs_end(OLD).unwrap();
-        assert!(text.starts_with(&OLD[..at]) && text.ends_with(&OLD[at..]));
+        let (at, _) = programs_end(old).unwrap();
+        assert!(text.starts_with(&old[..at]) && text.ends_with(&old[at..]));
         assert_eq!(
-            &text[at..text.len() - (OLD.len() - at)],
-            r#",{"name":"agy","path":"/opt/homebrew/bin/agy"}"#
+            &text[at..text.len() - (old.len() - at)],
+            format!(r#",{{"name":"agy","path":"{agy}"}}"#)
         );
         let v: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(
-            v["programs"][0]["path"], "/usr/local/bin/claude",
+            v["programs"][0]["path"],
+            abs("/usr/local/bin/claude"),
             "reason: path_changed"
         );
         assert_eq!(
@@ -489,33 +507,42 @@ mod tests {
         );
         // nothing new: no text at all
         assert_eq!(
-            merged(OLD, &found(&[("claude", "/x/claude")])).unwrap(),
+            merged(old, &found(&[("claude", abs("/x/claude").as_str())])).unwrap(),
             None
         );
         // into an empty list: no leading comma
-        let (t, _) = merged(r#"{"programs":[],"env":[]}"#, &found(&[("agy", "/a")]))
-            .unwrap()
-            .unwrap();
-        assert_eq!(t, r#"{"programs":[{"name":"agy","path":"/a"}],"env":[]}"#);
+        let a = abs("/a");
+        let (t, _) = merged(
+            r#"{"programs":[],"env":[]}"#,
+            &found(&[("agy", a.as_str())]),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            t,
+            format!(r#"{{"programs":[{{"name":"agy","path":"{a}"}}],"env":[]}}"#)
+        );
     }
 
     /// L1: a merge that would land anywhere but the root's programs is refused.
     #[test]
     fn a_merge_that_does_not_come_back_to_the_old_file_is_refused() {
-        let old_v: Value = serde_json::from_str(OLD).unwrap();
-        let added = vec![json!({"name": "agy", "path": "/a"})];
-        let (at, _) = programs_end(OLD).unwrap();
-        let good = format!("{},{}{}", &OLD[..at], added[0], &OLD[at..]);
-        assert!(merge_ok(OLD, &old_v, &good, &added, at));
+        let o = old_file();
+        let old = o.as_str();
+        let old_v: Value = serde_json::from_str(old).unwrap();
+        let added = vec![json!({"name": "agy", "path": abs("/a")})];
+        let (at, _) = programs_end(old).unwrap();
+        let good = format!("{},{}{}", &old[..at], added[0], &old[at..]);
+        assert!(merge_ok(old, &old_v, &good, &added, at));
         // one place off: inside the last program object
-        let off = format!("{},\"x\":1{}", &OLD[..at - 3], &OLD[at - 3..]);
+        let off = format!("{},\"x\":1{}", &old[..at - 3], &old[at - 3..]);
         assert!(
-            !merge_ok(OLD, &old_v, &off, &added, at - 3),
+            !merge_ok(old, &old_v, &off, &added, at - 3),
             "reason: off_by_one_taken"
         );
         // something else changed too
         let also = good.replace("HTTPS_PROXY", "HTTPS_PROXX");
-        assert!(!merge_ok(OLD, &old_v, &also, &added, at));
+        assert!(!merge_ok(old, &old_v, &also, &added, at));
         // a second root "programs" key: the first is where it would go, the second is what
         // a reader keeps; refused either way
         let dup = r#"{"programs":[],"programs":[{"name":"claude","path":"/c"}]}"#;
@@ -528,9 +555,11 @@ mod tests {
     /// A: an approval of one old file is not one of another, nor of another text.
     #[test]
     fn the_approval_binds_the_old_file_and_the_text() {
-        let a = ask_params(OLD.as_bytes(), "T");
+        let o = old_file();
+        let old = o.as_str();
+        let a = ask_params(old.as_bytes(), "T");
         assert_ne!(a, ask_params(b"other", "T"), "reason: old_not_bound");
-        assert_ne!(a, ask_params(OLD.as_bytes(), "U"), "reason: text_not_bound");
+        assert_ne!(a, ask_params(old.as_bytes(), "U"), "reason: text_not_bound");
         let v: Value = serde_json::from_slice(&a).unwrap();
         assert_eq!(v["old_sha256"].as_str().unwrap().len(), 64);
     }
@@ -563,9 +592,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_write_takes_only_the_approved_file_and_puts_the_old_one_back() {
+        let o = old_file();
+        let old = o.as_str();
         let d = tempfile::tempdir().unwrap();
-        let p = policy_file(d.path(), OLD);
-        let (text, _) = merged(OLD, &found(&[("agy", "/opt/homebrew/bin/agy")]))
+        let p = policy_file(d.path(), old);
+        let (text, _) = merged(old, &found(&[("agy", "/opt/homebrew/bin/agy")]))
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -573,8 +604,8 @@ mod tests {
             Some(AddRefused::Changed),
             "reason: changed_file_written"
         );
-        assert_eq!(std::fs::read_to_string(&p).unwrap(), OLD);
-        let pol = replace_and_load(&p, OLD.as_bytes(), &text).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), old);
+        let pol = replace_and_load(&p, old.as_bytes(), &text).unwrap();
         assert!(pol.programs.iter().any(|x| x.name == "agy"));
         assert_eq!(std::fs::read_to_string(&p).unwrap(), text);
         let left: Vec<_> = std::fs::read_dir(d.path())
@@ -584,14 +615,14 @@ mod tests {
             .collect();
         assert!(left.is_empty(), "reason: temporary_left");
         // a text aibd does not load: the old bytes are back
-        let p2 = policy_file(d.path(), OLD);
+        let p2 = policy_file(d.path(), old);
         assert_eq!(
-            replace_and_load(&p2, OLD.as_bytes(), "{not json").err(),
+            replace_and_load(&p2, old.as_bytes(), "{not json").err(),
             Some(AddRefused::WriteFailed)
         );
         assert_eq!(
             std::fs::read_to_string(&p2).unwrap(),
-            OLD,
+            old,
             "reason: old_not_put_back"
         );
     }
@@ -600,10 +631,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn no_file_or_nothing_new_is_no_button() {
+        let o = old_file();
+        let old = o.as_str();
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("session-policy.json");
         assert_eq!(what_adds(&p, &[]).err(), Some(AddRefused::Missing));
-        let p = policy_file(d.path(), OLD);
+        let p = policy_file(d.path(), old);
         assert_eq!(what_adds(&p, &[]).err(), Some(AddRefused::NothingNew));
         assert_eq!(state_fields(&p, &[]), (false, json!([])));
     }
