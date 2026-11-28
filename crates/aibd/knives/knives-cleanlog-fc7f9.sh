@@ -178,7 +178,7 @@ k 'if (!(pv && (pv.key === '\''agy'\'' || pv.id === '\''agy'\''))) return base;'
 # AGY4 不能上網沒換掉
 k '|| base.includes('\''不能上網'\'') ? AGY_WEB' '? AGY_WEB'
 # SPA10 有簽章的列沒寫官方簽章
-k '${w.signer ? '\''<small>官方簽章</small>'\'' :' '${w.signer ? '\'''\'' :'
+k '${w.signer ? `<small>官方簽章${' '${w.signer ? `<small>${'
 # CIN1 上限字又寫秒數
 k ''\'','\'' + t.slice(0, 5) + '\'' 後再試'\''' ''\'','\'' + t + '\'' 後再試'\'''
 # CIN2 結果字又黏在鈕後面
@@ -271,6 +271,8 @@ k 'if (!d) return SP && SP.busy ?' 'if (!d) return false ?'
 k 'SP.err = e && e.status === 404 ? '\'''\'' : errText(e); return null;' 'return null;'
 # SPL3 舊 aibd 404 也寫讀不到
 k 'SP.err = e && e.status === 404 ? '\'''\'' : errText(e);' 'SP.err = errText(e);'
+# SPR1 簽章是留存的、重驗中卻沒註明(08de5 b4717a3847 N2)
+k "\${d.signatures_rechecking === true ? '(先前確認" "\${false ? '(先前確認"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"
