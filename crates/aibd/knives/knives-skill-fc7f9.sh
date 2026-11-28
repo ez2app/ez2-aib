@@ -82,4 +82,4 @@ k '能改技能'\'', page_only: '\''只有' '能改技能'\'', page_onlyx: '\''�
 # SK35 front_matter 沒說要加引號
 k 'description 要加引號(冒號、# 或 [ * 開頭會讓 AI 讀不到這個技能)'\''' ''\'''
 # SK36 skill 卡被 aibd shown 蓋掉(沒了所有 AI 都會照做 / 8 碼不符警告)
-k 'if (/^skill_/.test(type) && FP_WHAT[type] && first && first.shown) first =' 'if (false) first ='
+k 'if (/^skill_/.test(type) && !/^skill_git_/.test(type) && FP_WHAT[type] && first && first.shown) first =' 'if (false) first ='
