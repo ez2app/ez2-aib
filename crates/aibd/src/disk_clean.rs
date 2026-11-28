@@ -1725,6 +1725,8 @@ fn plugin_on() -> Option<(PathBuf, bool)> {
 }
 
 pub async fn scan_act(st: &AppState) -> Response {
+    // the plugin turned on since aibd started: the patrol starts with the first scan
+    patrol_start(st);
     let sessions = st.sessions.clone();
     let got = tokio::task::spawn_blocking(move || {
         let (h, on) = plugin_on()?;
@@ -2354,6 +2356,136 @@ pub async fn log_act(body: Value) -> Response {
     match got {
         Ok(v) => Json(v).into_response(),
         Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "clean_log_failed"),
+    }
+}
+
+// ---- the six-hour patrol (DESIGN-cleanlog-6770f-1128 r1 §三; 3e53b PRE-READ-cleanlog-patrol
+// M2): what the scan would clean, and why the rest was left, written to the clean log. It asks the
+// very scan the page asks (`scan_all`), judges nothing of its own, and moves and deletes nothing:
+// scope B lists only (DECISION-autoclean-after-merge §五), its switches are not there yet. ----
+
+/// How often the patrol looks ([`crate::timers::CLEAN_PATROL`]).
+pub const PATROL_SECS: u64 = 6 * 3_600;
+/// The same item left for the same reason is written again a day later, not every six hours.
+pub const PATROL_AGAIN_SECS: u64 = 86_400;
+/// Who patrols.
+pub const PATROL_BY: &str = "timer:clean_patrol";
+
+static PATROLLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn patrol_file(home: &Path) -> PathBuf {
+    home.join("state").join("disk-clean").join("patrol.json")
+}
+
+/// When the last patrol ran (`state/disk-clean/patrol.json`): a restart does not patrol again
+/// before six hours have passed.
+pub fn patrol_due(home: &Path, now: SystemTime) -> bool {
+    let at = std::fs::read(patrol_file(home))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v.get("at").and_then(Value::as_u64));
+    at.is_none_or(|at| secs(now).saturating_sub(at) >= PATROL_SECS)
+}
+
+/// One patrol: each candidate the scan finds is `listed` (`list_only`), each entry it left is
+/// `skipped` with the scan's reason; an item written in the last day for the same result is not
+/// written again (`seen`: path and result ⇒ when). The lines written.
+pub fn patrol_once(
+    home: &Path,
+    rules: &[Rule],
+    roots: &Roots,
+    procs: Option<&[Proc]>,
+    now: SystemTime,
+    seen: &mut std::collections::HashMap<String, u64>,
+) -> usize {
+    let (cands, skips) = scan_all(rules, roots, procs, now);
+    let event = aib_cleanlog::event_id(now);
+    let at = secs(now);
+    let mut lines = Vec::new();
+    for c in &cands {
+        let mut l = log_line(&event, at, "patrol", PATROL_BY, &c.path, c.why);
+        l.result = "listed".into();
+        l.reason = "list_only".into();
+        l.bytes.estimated = c.bytes;
+        lines.push(l);
+    }
+    for k in &skips {
+        let Some(path) = &k.path else {
+            continue;
+        };
+        let why = rules
+            .iter()
+            .find(|r| r.id == k.rule)
+            .map_or("unknown", |r| r.why);
+        let mut l = log_line(&event, at, "patrol", PATROL_BY, path, why);
+        l.result = "skipped".into();
+        l.reason = k.reason.into();
+        lines.push(l);
+    }
+    let mut n = 0;
+    for l in lines {
+        let key = format!("{}\0{}\0{}", l.path, l.result, l.reason);
+        if seen
+            .get(&key)
+            .is_some_and(|&t| at.saturating_sub(t) < PATROL_AGAIN_SECS)
+        {
+            continue;
+        }
+        if aib_cleanlog::append(home, &l).is_ok() {
+            seen.insert(key, at);
+            n += 1;
+        }
+    }
+    seen.retain(|_, t| at.saturating_sub(*t) < PATROL_AGAIN_SECS);
+    if no_link_above(&trash_dir(home)) {
+        let _ = std::fs::write(patrol_file(home), format!("{}\n", json!({"at": at})));
+    }
+    n
+}
+
+/// At server start and on each scan: while the disk-clean plugin is on, the patrol runs on
+/// [`crate::timers::CLEAN_PATROL`]; off, no thread.
+pub fn patrol_start(st: &AppState) {
+    use std::sync::atomic::Ordering;
+    let on = |h: &Path| crate::plugins_page::builtin_on(h, PLUGIN);
+    let Some(home) = home_now() else {
+        return;
+    };
+    if !on(&home) || PATROLLING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let sessions = st.sessions.clone();
+    let spawned = std::thread::Builder::new()
+        .name("aibd-clean-patrol".into())
+        .spawn(move || {
+            let op = crate::timers::CLEAN_PATROL.begin(None);
+            let mut seen = std::collections::HashMap::new();
+            loop {
+                let Some(home) = home_now().filter(|h| on(h)) else {
+                    break;
+                };
+                let now = SystemTime::now();
+                if patrol_due(&home, now) {
+                    let procs = procs_now();
+                    let roots = Roots::here_with(&sessions);
+                    let n = patrol_once(
+                        &home,
+                        &rules_here(),
+                        &roots,
+                        procs.as_deref(),
+                        now,
+                        &mut seen,
+                    );
+                    tracing::info!(lines = n, "clean patrol: listed");
+                }
+                if !op.tick() {
+                    break;
+                }
+            }
+            PATROLLING.store(false, Ordering::SeqCst);
+        });
+    if spawned.is_err() {
+        PATROLLING.store(false, Ordering::SeqCst);
     }
 }
 
@@ -4080,5 +4212,101 @@ mod tests {
             ("empty_auto", "removed")
         );
         assert_eq!(r.lines[0].trash_item, format!("{old}-c_a-0"));
+    }
+
+    /// §三 / M2: the patrol lists what the scan would clean and moves nothing; the same item is
+    /// not written again within the day; the next patrol is due six hours on.
+    #[cfg(unix)]
+    #[test]
+    fn the_patrol_lists_and_moves_nothing() {
+        let t = claude_home();
+        let rules = [rule("claude-old")];
+        let before = ident(&versions(t.path()).join("2.0.1"));
+        assert!(patrol_due(t.path(), later()));
+        let mut seen = std::collections::HashMap::new();
+        let n = patrol_once(
+            t.path(),
+            &rules,
+            &roots(t.path()),
+            Some(&[]),
+            later(),
+            &mut seen,
+        );
+        assert!(n >= 1, "reason: nothing_listed");
+        assert_eq!(
+            ident(&versions(t.path()).join("2.0.1")),
+            before,
+            "reason: patrol_moved"
+        );
+        assert!(!trash_dir(t.path()).exists(), "reason: patrol_made_trash");
+        let r = aib_cleanlog::read(t.path(), 0);
+        let old = versions(t.path()).join("2.0.1");
+        let line = r
+            .lines
+            .iter()
+            .find(|l| Path::new(&l.path) == old)
+            .expect("reason: candidate_not_listed");
+        assert_eq!(
+            (
+                line.kind.as_str(),
+                line.result.as_str(),
+                line.reason.as_str()
+            ),
+            ("patrol", "listed", "list_only")
+        );
+        assert!(line.bytes.estimated >= 1000 && line.bytes.freed == 0);
+        // the same again within the day: nothing more
+        assert_eq!(
+            patrol_once(
+                t.path(),
+                &rules,
+                &roots(t.path()),
+                Some(&[]),
+                later(),
+                &mut seen
+            ),
+            0,
+            "reason: listed_every_patrol"
+        );
+        // just patrolled: not due; six hours on: due
+        assert!(!patrol_due(t.path(), later()), "reason: due_right_after");
+        assert!(patrol_due(
+            t.path(),
+            test_after(2 * RECENT_SECS + PATROL_SECS)
+        ));
+        assert!(!patrol_due(
+            t.path(),
+            test_after(2 * RECENT_SECS + PATROL_SECS - 60)
+        ));
+    }
+
+    /// M2: the patrol asks the scan and judges, moves or deletes nothing of its own; it runs every
+    /// six hours on a registered timer.
+    #[test]
+    fn the_patrol_asks_the_scan_and_touches_nothing() {
+        let src = include_str!("disk_clean.rs").replace("\r\n", "\n");
+        let at = src
+            .find("pub fn patrol_once(")
+            .expect("reason: patrol_moved");
+        let body = &src[at..at + src[at..].find("\n}\n").expect("end")];
+        assert!(
+            body.contains("scan_all(rules, roots, procs, now)"),
+            "reason: own_judgement"
+        );
+        for touch in [
+            "apply(",
+            "rename(",
+            "remove_",
+            "purge",
+            "set_len",
+            "OpenOptions",
+        ] {
+            assert!(!body.contains(touch), "reason: patrol_touches {touch}");
+        }
+        assert_eq!(
+            crate::timers::CLEAN_PATROL.period,
+            Duration::from_secs(PATROL_SECS)
+        );
+        assert_eq!(PATROL_SECS, 6 * 3_600);
     }
 }

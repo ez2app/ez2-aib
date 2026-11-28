@@ -20,3 +20,9 @@ lg '                l.result = "skipped".into();' '                l.result = "k
 lg '                l.trash_item = item.clone();' '                l.trash_item = format!("{item}x"); // knife' a_clean_and_an_emptying_are_logged_and_counted_once
 # a week is six days
 lg '        "week" => 7,' '        "week" => 6, // knife' clean_log_takes_a_range_only
+# P1 (M2) the patrol deletes what it lists
+lg '        l.reason = "list_only".into();' '        l.reason = "list_only".into(); let _ = std::fs::remove_file(&c.path).or_else(|_| std::fs::remove_dir_all(&c.path)); // knife' the_patrol_lists_and_moves_nothing
+# P2 the same item is written every patrol
+lg '            .is_some_and(|&t| at.saturating_sub(t) < PATROL_AGAIN_SECS)' '            .is_some_and(|&t| at.saturating_sub(t) < PATROL_AGAIN_SECS && false) // knife' the_patrol_lists_and_moves_nothing
+# P4 the next patrol is due at twelve hours
+lg '    at.is_none_or(|at| secs(now).saturating_sub(at) >= PATROL_SECS)' '    at.is_none_or(|at| secs(now).saturating_sub(at) >= PATROL_SECS * 2) // knife' the_patrol_lists_and_moves_nothing

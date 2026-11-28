@@ -448,6 +448,13 @@ pub static TIME_SAVED_WAIT: Timer = Timer::operation(
     "only during a page's time_saved act: re-check the one aib-skipstop read until it exits, end it at 10 s so a hung plugin cannot hold the answer (PLAN-skipstop-master F2, c5d88 11-23)",
 );
 
+/// DESIGN-cleanlog-6770f-1128 r1 §三: the six-hour patrol of what disk-clean would clean.
+pub static CLEAN_PATROL: Timer = Timer::resident(
+    "clean.patrol",
+    secs(6 * 3600),
+    "only while the disk-clean plugin is on: every 6 hours write to the clean log what its scan would clean and why the rest was left, the same scan the page asks; lists only, moves and deletes nothing (DESIGN-cleanlog r1, 6770f 11-28)",
+);
+
 pub static ALL: &[&Timer] = &[
     &TREE_CANCEL_WAIT,
     &SESSION_SLOT_RESCAN,
@@ -486,6 +493,7 @@ pub static ALL: &[&Timer] = &[
     &TEST_HOST_WAIT,
     &MAIL_NUDGE_RECHECK,
     &TIME_SAVED_WAIT,
+    &CLEAN_PATROL,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
