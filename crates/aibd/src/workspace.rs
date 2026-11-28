@@ -286,9 +286,14 @@ pub fn version_body_with(
             }
         })
         .collect();
+    // ebab8 11-28 10:27: whether a login may start from this aibd's page at all (a preview
+    // logs in through the aibd that runs it), so the page greys the buttons out first
+    let login_reason = crate::preview::is_preview().then_some("login_in_parent");
     json!({
         "version": env!("CARGO_PKG_VERSION"),
         "api_version": crate::api::API_VERSION,
+        "login_allowed": login_reason.is_none(),
+        "login_reason": login_reason,
         "preview": crate::preview::is_preview(),
         "preview_name": crate::preview::preview_name(),
         "capabilities": {
@@ -1214,6 +1219,13 @@ mod tests {
     #[test]
     fn the_page_and_the_seat_say_the_same_network() {
         let v = version_body_with(false, &policy_with(&[]), &|_| true);
+        // ebab8 11-28 10:27: the page knows before it asks whether a login may start here
+        assert_eq!(v["login_allowed"], !crate::preview::is_preview());
+        assert_eq!(
+            v["login_reason"].is_null(),
+            !crate::preview::is_preview(),
+            "reason: login_flag_missing"
+        );
         for mode in aib_seatopen::SEAT_MODES {
             let w = v["capabilities"]["mode_net"][*mode]["words"]
                 .as_str()

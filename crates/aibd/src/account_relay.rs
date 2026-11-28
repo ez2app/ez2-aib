@@ -1507,6 +1507,22 @@ fn asked_with_ticket(ask: &crate::owner_ok::Ask, shown: Value) -> (Response, Opt
     }
 }
 
+/// Why an `acct_add` of `method` for `provider` cannot go on here: an OAuth account whose login
+/// [`crate::provider_login::gate`] would refuse (a preview logs in through its parent:
+/// `login_in_parent`). An API key needs no login and is never refused here.
+pub fn oauth_refusal(
+    method: &str,
+    provider: &str,
+    in_preview: bool,
+    on_windows: bool,
+    now: std::time::Instant,
+) -> Option<(StatusCode, &'static str)> {
+    if method != "oauth" {
+        return None;
+    }
+    crate::provider_login::gate(provider, in_preview, on_windows, now).err()
+}
+
 /// `acct_add`, for the built-in page `by` (the request body is never written anywhere: A2).
 pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
     let Some(req) = asked_add(&body) else {
@@ -1521,6 +1537,17 @@ pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
     };
     if req.method == "api_key" && !f.api_key {
         return refuse(StatusCode::CONFLICT, "not_supported");
+    }
+    // ebab8 11-28 10:27 (Andy's preview n=46): an OAuth account whose login cannot start here
+    // is refused before the card, the folder and the book (the empty-trash rule #8's way)
+    if let Some((status, why)) = oauth_refusal(
+        &req.method,
+        f.name,
+        crate::preview::is_preview(),
+        cfg!(windows),
+        std::time::Instant::now(),
+    ) {
+        return refuse(status, why);
     }
     let home = match home_or_refuse() {
         Ok(h) => h,
@@ -2631,5 +2658,27 @@ mod tests {
         std::os::unix::fs::symlink(&first, &acct).unwrap();
         assert!(delete_folder(&acct).is_err());
         assert!(first.join("config.toml").is_file());
+    }
+
+    /// ebab8 11-28 10:27 (Andy, preview n=46): in a preview an OAuth account is refused before
+    /// the fingerprint card, the folder and the book; an API key is not; outside one, no refusal
+    #[test]
+    fn an_oauth_account_that_cannot_log_in_here_is_refused_before_the_card() {
+        let now = std::time::Instant::now();
+        assert_eq!(
+            oauth_refusal("oauth", "claude", true, false, now),
+            Some((StatusCode::CONFLICT, "login_in_parent")),
+            "reason: preview_oauth_not_refused"
+        );
+        assert_eq!(oauth_refusal("api_key", "claude", true, false, now), None);
+        assert_eq!(oauth_refusal("oauth", "claude", false, false, now), None);
+        // the refusal comes before the card (202), the folder and the book
+        let src = include_str!("account_relay.rs").replace("\r\n", "\n");
+        let body = src.split("pub async fn add_act(").nth(1).unwrap();
+        let at = |w: &str| body.find(w).unwrap_or_else(|| panic!("{w}"));
+        let refused = at("if let Some((status, why)) = oauth_refusal(");
+        for later in ["asked_with_ticket(", "make_folder(", "with_book(&home"] {
+            assert!(refused < at(later), "reason: oauth_refused_after {later}");
+        }
     }
 }
