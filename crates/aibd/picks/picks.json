@@ -1,0 +1,9 @@
+{"schema": "aib-picks/v1", "issued_at": "2026-11-28",
+ "tag_names": {
+  "writing": {"zh-TW": "寫作", "en": "Writing", "ja": "執筆", "ko": "글쓰기"},
+  "coding": {"zh-TW": "寫程式", "en": "Coding", "ja": "コーディング", "ko": "코딩"},
+  "design": {"zh-TW": "設計", "en": "Design", "ja": "デザイン", "ko": "디자인"},
+  "research": {"zh-TW": "查資料", "en": "Research", "ja": "リサーチ", "ko": "리서치"}
+ },
+ "items": [],
+ "revoked": []}

@@ -195,6 +195,13 @@ pub fn list(home: &Path, windows: bool) -> Value {
         crate::item_icons::add_to_card(&mut row["card"], &store, &item, &folder);
     }
     rows.extend(builtin_rows);
+    // IFACE-github-picks-data r1 §1: the owner's own rating and tags on every plugin's card
+    let mine = crate::picks_page::mine_of(home);
+    for row in &mut rows {
+        if row["card"].is_object() {
+            crate::picks_page::add_mine(&mut row["card"], &mine);
+        }
+    }
     // names in the user's switches that are no installed plugin (a typo turns nothing off);
     // a built-in plugin's name is one
     let stray: Vec<String> = switches

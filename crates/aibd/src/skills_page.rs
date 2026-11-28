@@ -681,6 +681,8 @@ pub fn list(r: &Roots, lang: &str) -> Value {
             names.insert(n);
         }
     }
+    // the owner's own ratings and tags sit next to the icons' yes list (state/picks)
+    let mine = &crate::picks_page::mine_at(&r.icons.with_file_name("picks"));
     let skills: Vec<Value> = names
         .iter()
         .map(|n| {
@@ -740,6 +742,8 @@ pub fn list(r: &Roots, lang: &str) -> Value {
                 };
                 crate::item_icons::add_to_card(&mut card, &r.icons, &item, &dir);
             }
+            // IFACE-github-picks-data r1 §1: the owner's own rating and tags
+            crate::picks_page::add_mine(&mut card, mine);
             json!({
                 "card": card,
                 "name": n,

@@ -119,6 +119,8 @@ pub use provider_fetch::maker as provider_maker;
 pub mod account_usage;
 pub mod item_icons;
 pub mod item_versions;
+pub mod picks_page;
+pub mod picks_sign;
 pub mod proxy;
 pub mod receipt_bundle;
 pub mod receipt_check;
