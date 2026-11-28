@@ -14,23 +14,23 @@ k 'if (O.kind === '\''clean'\'' && hasAct('\''clean_log'\'') === true) {' 'if (O
 # CLP2 讀記錄不看 act 有沒有
 k 'if (!O || O.kind !== '\''clean'\'' || hasAct('\''clean_log'\'') !== true) return;' 'if (!O || O.kind !== '\''clean'\'') return;'
 # CLP3 清空垃圾桶那筆又加一次總量
-k 'if (!r || r.kind === '\''empty'\'' || r.kind === '\''empty_auto'\'') continue;' 'if (!r) continue;'
+k 'if (r.kind === '\''empty'\'' || r.kind === '\''empty_auto'\'') continue; // 清空垃圾桶' 'if (false) continue; // 清空垃圾桶'
 # CLP4 總數不分這台 / 其他主機
 k 'const o = clOther(r) ? b : a;' 'const o = a;'
 # CL5 搬進垃圾桶被算成已空出
-k 'o.all += v; if (st === '\''trash'\'') o.trash += v; else if (st === '\''freed'\'') o.freed += v;' 'o.all += v; o.freed += v;'
+k 'else if (st === '\''trash'\'') o.trash += v; else if (st === '\''freed'\'') o.freed += v;' 'else if (st === '\''trash'\'') o.freed += v; else if (st === '\''freed'\'') o.freed += v;'
 # CLP5 讀不懂的列沒顯示
 k 'if (L.bad > 0) h +=' 'if (false) h +='
 # CLP6 讀不到記錄還畫 0 MB
 k 'if (L.err && !L.runs.length) return h +' 'if (false) return h +'
 # CLP7 aibd 給的總數不用
-k 'const tot = T ? { all: n(T.bytes), freed: n(T.freed), trash: n(T.in_trash), listed: n(T.listed), n: n(T.count) } :' 'const tot = false ? 0 :'
+k 'const T = L.tot, part = !(T && T.this);' 'const T = L.tot, part = true;'
 # CLP8 再載入沒帶 before
 k 'more ? { range: L.rng, before: L.next } : { range: L.rng }' 'more ? { range: L.rng } : { range: L.rng }'
 # CLP8b 還有更多卻不出再載入鈕
-k 'L.next = r && r.more === true && last && last.id ? String(last.id) : '\'''\'';' 'L.next = '\'''\'';'
+k 'L.next = r && r.more === true && last && last.event ? String(last.event) : '\'''\'';' 'L.next = '\'''\'';'
 # CLP8c 巡查只列的算進清量
-k 'if (st === '\''listed'\'') { o.listed += v; continue; }' 'if (false) { o.listed += v; continue; }'
+k 'if (st === '\''listed'\'') o.listed += v; else if (st === '\''trash'\'')' 'if (st === '\''listed'\'') o.freed += v; else if (st === '\''trash'\'')'
 # CLP8d 收 unix 秒當毫秒
 k '(at < 1e12 ? at * 1000 : at)' '(at)'
 # CL2 記錄路徑不跳脫
@@ -40,7 +40,7 @@ k '${clOther(r) ? `<span class="cltag host">${esc(String(r.host))}</span>` : '\'
 # CLP9b 這台也貼主機標籤
 k 'const clOther = (r) => !!(r && r.host && r.host !== '\''this'\'');' 'const clOther = (r) => !!(r && r.host);'
 # CLP10 狀態不明寫成已空出
-k 's0 === '\''freed'\'' ? '\''<span class="st-e">已空出</span>'\'' : s0 === '\''listed'\'' ?' 'true ? '\''<span class="st-e">已空出</span>'\'' : s0 === '\''listed'\'' ?'
+k 's0 === '\''freed'\'' ? '\''<span class="st-e">已空出</span>'\'' : s0 === '\''left'\'' ?' 'true ? '\''<span class="st-e">已空出</span>'\'' : s0 === '\''left'\'' ?'
 # CLP10b 略過原因不翻
 k '`${esc(String((x && x.path) || '\'''\''))}（${esc(CLEAN_SKIP[rs] || String(rs || '\''使用中／保留'\''))}）`' '`${esc(String((x && x.path) || '\'''\''))}（${esc(String(rs || '\''使用中／保留'\''))}）`'
 # CLP11 要看一眼 / 個人資料也預設勾
@@ -72,7 +72,7 @@ k 'const res = await fingerAct('\''clean_apply_red'\'',' 'const res = await act(
 # CLR4 紅級送了頁面字串
 k '{ ids: L.map((it) => String(it.id)) }, () => { if (S.opt === O && O.red === R)' '{ ids: L.map((it) => String(it.id)), phrase: '\''紅色刪除'\'' }, () => { if (S.opt === O && O.red === R)'
 # CLR5 風險頁名稱不跳脫
-k '<b>${esc(String(it.name || it.path || it.id))}</b><span>${clSize(it.bytes)}</span>' '<b>${String(it.name || it.path || it.id)}</b><span>${clSize(it.bytes)}</span>'
+k '<b>${esc(clNm(it))}</b>' '<b>${clNm(it)}</b>'
 # CLR6 風險頁沒寫能否救回
 k '['\''能否救回'\'', '\''先搬進 AIB 垃圾桶，7 天內可救回;要立刻空出空間得再按「立刻清空垃圾桶」,清空後就救不回'\'']' '['\''能否救回'\'', '\'''\'']'
 # CLR7 沒有 act 也能勾紅級
@@ -81,3 +81,13 @@ k 'lock = lv === 4 && !clRedOn(),' 'lock = false,'
 k 'if (O.kind === '\''clean'\'' && O.red) return h + clRedHtml(O) + '\''</div>'\'';' 'if (false) return h + clRedHtml(O) + '\''</div>'\'';'
 # CLR9 沒說打字在原生窗
 k '親手打「紅色刪除」,再按指紋才會搬'\'')}</div>`;' ''\'')}</div>`;'
+# CLP21 已不在垃圾桶算成已空出
+k 'else if (st === '\''left'\'') o.left += v; }' 'else if (st === '\''left'\'') o.freed += v; }'
+# CLP22 太大只讀一部分沒說
+k 'if (L.cut) h +=' 'if (false) h +='
+# CLP23 刪了會怎樣不翻封閉碼
+k 'after: x.if_deleted ? CL_IFDEL[x.if_deleted] || CL_IFDEL.unknown : String(x.after || '\'''\'')' 'after: String(x.if_deleted || x.after || '\'''\'')'
+# CLP24 只列的大小用了已清的量
+k ': b.estimated) || 0); };' ': 0) || 0); };'
+# CLP25 列沒有名字就空白
+k 'const nmx = clNm(it) || id;' 'const nmx = String(it.name || '\'''\'') || id;'

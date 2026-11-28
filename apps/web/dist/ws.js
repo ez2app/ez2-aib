@@ -2298,7 +2298,10 @@
   const PLG_SUM_ZH = { 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.': '略過不必重跑的檢查、提早擋下必敗步驟，並記錄省下的時間。' };
   const plgSum = (p) => { const s = String((p && p.summary) || ''); return (typeof askLang === 'function' ? askLang() : 'zh-TW') === 'zh-TW' ? (PLG_SUM_ZH[s] || s) : s; };
   const PLG_PERM = { 'processes.priority': '調整 AIB 行程優先級', 'files.delete.listed': '清理表內指定快取檔', 'seats.close.idle': '收起閒置 AI 席位' };
-  const CLEAN_WHY = { old_version: '舊版本夾', old_release: 'AIB 舊版殘留', download_cache: '下載快取', app_cache: '應用程式快取', log: '紀錄檔' };
+  const CLEAN_WHY = { old_version: '舊版本夾', old_release: 'AIB 舊版殘留', download_cache: '下載快取', app_cache: '應用程式快取', log: '紀錄檔', receipt_tree: '跑完的收據樹', target: '編譯暫存', red_receipt: '紅收據樹', merged_tree: '已合併的工作樹' };
+  // 刪了會怎樣(6770f if_deleted 封閉碼)
+  const CL_IFDEL = { next_build_slower: '下次編譯會比較慢', app_rebuilds_cache: 'App 會自己重建快取', downloaded_again: '下次要用時重新下載', log_gone: '舊紀錄就看不到了', no_rollback_to_it: '不能再退回這一版', old_version_gone: '舊版本就沒了', unknown: '不確定' };
+  const clNm = (it) => String((it && it.name) || String((it && it.path) || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || (it && it.id) || '');
   const CLEAN_SKIP = {
     running: '正在用',
     service: '開機自動啟動指的那支',
@@ -2339,7 +2342,7 @@
       } else {
         const rows = Array.isArray(r && r.rows) ? r.rows : [];
         const lvOn = rows.some((x) => x && x.level != null); // aibd 給等級(DECISION-cleanup-catalog r1 §2 常數表);整批都沒有 = 舊版 aibd,只會掃 C 類 ⇒ 當 1
-        items = rows.map((x) => ({ id: String(x.id || ''), path: String(x.path || ''), bytes: Number(x.bytes) || 0, why: CLEAN_WHY[x.why] || String(x.why || ''), rule: String(x.rule || ''), level: lvOn ? clLv(x.level) : 1, name: String(x.name || ''), last: x.last_used ? String(x.last_used) : '', after: String(x.after || '') }));
+        items = rows.map((x) => ({ id: String(x.id || ''), path: String(x.path || ''), bytes: Number(x.bytes) || 0, why: CLEAN_WHY[x.why] || String(x.why || ''), rule: String(x.rule || ''), level: lvOn ? clLv(x.level) : 1, name: String(x.name || ''), last: x.last_used ? String(x.last_used) : '', after: x.if_deleted ? CL_IFDEL[x.if_deleted] || CL_IFDEL.unknown : String(x.after || '') }));
         O.skipped = Array.isArray(r && r.skipped) ? r.skipped : [];
         O.trash = r && r.trash ? r.trash : null;
         O.winUnmeasured = !!(r && r.windows_rules_measured === false);
@@ -2414,7 +2417,7 @@
     let h = `<div class="clrisk"><div class="cllvh cllv4"><span class="bar2" aria-hidden="true"></span><span class="ic" aria-hidden="true">■</span> 紅色刪除 · 個人資料 ${L.length} 項<small>${clSize(tot)}</small></div>`;
     for (const it of L) {
       const dd = [['路徑', it.path], ['會失去', it.after || '這裡面的檔案'], ['能否救回', '先搬進 AIB 垃圾桶，7 天內可救回;要立刻空出空間得再按「立刻清空垃圾桶」,清空後就救不回'], ['建議先做', it.advice || '先確認裡面沒有你還要的東西']];
-      h += `<div class="clri"><div class="clrin"><b>${esc(String(it.name || it.path || it.id))}</b><span>${clSize(it.bytes)}</span></div><dl>${dd.map(([k, v]) => `<dt>${k}</dt><dd>${esc(String(v))}</dd>`).join('')}</dl></div>`;
+      h += `<div class="clri"><div class="clrin"><b>${esc(clNm(it))}</b><span>${clSize(it.bytes)}</span></div><dl>${dd.map(([k, v]) => `<dt>${k}</dt><dd>${esc(String(v))}</dd>`).join('')}</dl></div>`;
     }
     h += `<div class="thm cllv4">${(typeof fpSay === 'function' ? fpSay : (t) => t)('按「送出紅級」後,AIB 會跳出自己的確認窗：再列一次風險、要你親手打「紅色刪除」,再按指紋才會搬')}</div>`;
     if (R.err) h += `<div class="thm bad">${esc(R.err)}</div>`;
@@ -2448,7 +2451,7 @@
       for (const it of L) {
         const id = String(it.id || ''), lock = lv === 4 && !clRedOn(), op = allOpen || !!open[id];
         const chk = !lock && !!(O.picks && O.picks[id]) && !it.in_use && !it.done;
-        const nmx = String(it.name || it.path || id);
+        const nmx = clNm(it) || id;
         h += `<div class="clci cllv${lv}${lock ? ' lock' : ''}${op ? ' open' : ''}"><div class="clcis"><input type="checkbox" class="optchk" data-optchk="${esc(id)}" aria-label="${esc(nmx)}" ${chk ? 'checked' : ''} ${lock || it.in_use || it.done || O.busy ? 'disabled' : ''}${lock ? ' title="這一版還不能刪個人資料"' : ''}><button type="button" class="clcib" data-clci="${esc(id)}" aria-expanded="${op}">${clChv(op)}<span class="nm">${esc(nmx)}</span><span class="sz">${clSize(it.bytes)}</span></button></div>`;
         if (op) {
           const dd = [['路徑', it.path], ['為何可清', it.why], ['最後使用', it.last ? clWhen(it.last) || it.last : ''], ['刪了會怎樣', it.after], ['救回', lock ? `這一版還不能刪，請自己在 ${fm} 處理` : lv === 4 ? '要另外走「紅色刪除」;先進垃圾桶，7 天內可救回' : '進垃圾桶，7 天內可救回']].filter(([, v]) => v);
@@ -2459,16 +2462,19 @@
     }
     return h;
   }
-  // 記錄形狀照 6770f DESIGN-cleanlog r0 §一 §二:clean_log {range, before} → {entries, total{bytes, freed, in_trash, listed, count}, more, unreadable_lines};at 是 unix 秒
+  // 記錄形狀照 6770f 程式(REPLY-cleanlog-page-names-6770f-1128 / DESIGN-cleanlog r4):clean_log {range, before} → {cleans, totals{this, others}, more, unreadable_lines, cut};at 是 unix 秒
   const CL_RNG = [['day', '每天', '今天'], ['week', '每週', '本週'], ['month', '每月', '本月'], ['year', '每年', '今年'], ['all', '至今', '至今']];
-  const CL_KIND = { manual: ['手動清理', ''], empty: ['清空垃圾桶', 'empty'], empty_auto: ['到期自動清空', 'empty'], after_merge: ['合併後自動清', 'auto'], after_receipt: ['收據跑完清', 'auto'], patrol: ['巡查(只列沒動)', 'patrol'] };
-  const clNew = (rng) => ({ rng, runs: [], open: {}, loading: false, err: '', next: '', tot: null, bad: 0 });
+  const CL_KIND = { manual: ['手動清理', ''], empty: ['清空垃圾桶', 'empty'], empty_auto: ['到期自動清空', 'empty'], patrol: ['巡查(只列沒動)', 'patrol'], receipt_tree: ['收據樹', 'auto'], target: ['編譯暫存', 'auto'], red_receipt: ['紅收據樹', 'auto'], merged_tree: ['已合併的樹', 'auto'] };
+  const clNew = (rng) => ({ rng, runs: [], open: {}, loading: false, err: '', next: '', tot: null, bad: 0, cut: false });
   const clSize = (b) => ((Number(b) || 0) > 0 ? optSize(b) : '0 MB');
   const clMs = (at) => (typeof at === 'number' ? (at < 1e12 ? at * 1000 : at) : Date.parse(String(at || '')));
   const clWhen = (at) => { const p = typeof tparts === 'function' ? tparts(clMs(at)) : null; return p ? `${p.mo}-${p.d} ${p.h}:${p.mi}` : ''; };
   const clDay = (at) => { const p = typeof tparts === 'function' ? tparts(clMs(at)) : null; return p ? `${p.mo}-${p.d}` : ''; };
-  const clSt = (st) => (st === 'trash' || st === 'in_trash' ? 'trash' : st === 'freed' ? 'freed' : st === 'listed' ? 'listed' : '');
+  // 行 state:in_trash / left_trash(搬進垃圾桶、現在不在桶裡也沒清空紀錄 = 不知道有沒有空出)/ freed / not_cleaned(巡查只列)
+  const clSt = (st) => (st === 'in_trash' ? 'trash' : st === 'left_trash' ? 'left' : st === 'freed' ? 'freed' : st === 'not_cleaned' ? 'listed' : '');
+  const clIb = (i) => { const b = i && i.bytes, s = clSt(i && i.state); if (!b || typeof b !== 'object') return 0; return Math.max(0, Number(s === 'freed' ? b.freed || b.trashed : s === 'trash' || s === 'left' ? b.trashed : b.estimated) || 0); };
   const clOther = (r) => !!(r && r.host && r.host !== 'this');
+  const clKey = (r, ix) => String((r && (r.event || r.id)) || 'i' + ix);
   async function clLoad(more) {
     const O = S.opt; if (!O || O.kind !== 'clean' || hasAct('clean_log') !== true) return;
     const L = O.log || (O.log = clNew('month'));
@@ -2477,26 +2483,28 @@
     try {
       const r = await act('clean_log', more ? { range: L.rng, before: L.next } : { range: L.rng });
       if (S.opt !== O || O.log !== L) return;
-      const got = Array.isArray(r && r.entries) ? r.entries : [];
-      L.runs = L.runs.concat(got);
-      if (r && r.total && typeof r.total === 'object') L.tot = r.total;
+      L.runs = L.runs.concat(Array.isArray(r && r.cleans) ? r.cleans : []);
+      if (r && r.totals && typeof r.totals === 'object' && r.totals.this) L.tot = r.totals;
       L.bad += Math.max(0, Number(r && r.unreadable_lines) || 0); // 3e53b L4:讀不懂的列 aibd 略過、只回數目，頁面不當 0 加總
+      L.cut = L.cut || !!(r && r.cut === true);
       const last = L.runs[L.runs.length - 1];
-      L.next = r && r.more === true && last && last.id ? String(last.id) : '';
+      L.next = r && r.more === true && last && last.event ? String(last.event) : '';
     } catch (e) { if (S.opt !== O || O.log !== L) return; L.err = optErr(e); }
     L.loading = false; render();
   }
-  // 3e53b L1 / L3:總數分這台 / 其他主機;垃圾桶與已空出分開;巡查只列的不算清量。總數照 aibd total(它負責不重複算);分這台 / 其他主機從已讀到的筆算(主機欄 aibd 用連線來源填)
+  // 3e53b L1 / L3:總數分這台 / 其他主機;垃圾桶與已空出分開;巡查只列的不算清量。aibd 有 totals 就照它(它分這台 / 其他、不重複算);沒有才從已讀到的筆算
   function clTotals(L) {
-    const a = { all: 0, freed: 0, trash: 0, listed: 0 }, b = { all: 0, freed: 0, trash: 0, listed: 0 };
-    for (const r of L.runs) {
-      if (!r || r.kind === 'empty' || r.kind === 'empty_auto') continue;
-      const o = clOther(r) ? b : a;
-      for (const i of Array.isArray(r.items) ? r.items : []) { const v = Number(i && i.bytes), st = clSt(i && i.state); if (!(v >= 0)) continue; if (st === 'listed') { o.listed += v; continue; } o.all += v; if (st === 'trash') o.trash += v; else if (st === 'freed') o.freed += v; }
+    const z = () => ({ freed: 0, trash: 0, left: 0, listed: 0, n: 0 }), a = z(), b = z(), n = (x) => Math.max(0, Number(x) || 0);
+    const T = L.tot, part = !(T && T.this);
+    if (!part) for (const [o, x] of [[a, T.this], [b, T.others]]) { if (!x || typeof x !== 'object') continue; o.freed = n(x.freed); o.trash = n(x.in_trash); o.left = n(x.left_trash); o.listed = n(x.listed); o.n = n(x.cleans); }
+    else for (const r of L.runs) {
+      if (!r) continue;
+      const o = clOther(r) ? b : a; o.n += 1;
+      if (r.kind === 'empty' || r.kind === 'empty_auto') continue; // 清空垃圾桶那筆的量已算在當初搬進垃圾桶那次
+      for (const i of Array.isArray(r.items) ? r.items : []) { const v = clIb(i), st = clSt(i && i.state); if (st === 'listed') o.listed += v; else if (st === 'trash') o.trash += v; else if (st === 'freed') o.freed += v; else if (st === 'left') o.left += v; }
     }
-    const T = L.tot, n = (x) => Number(x) || 0;
-    const tot = T ? { all: n(T.bytes), freed: n(T.freed), trash: n(T.in_trash), listed: n(T.listed), n: n(T.count) } : { all: a.all + b.all, freed: a.freed + b.freed, trash: a.trash + b.trash, listed: a.listed + b.listed, n: L.runs.length };
-    return Object.assign(tot, { mine: a.all, other: b.all, part: !!L.next });
+    const all = (o) => o.freed + o.trash + o.left;
+    return { all: all(a) + all(b), freed: a.freed + b.freed, trash: a.trash + b.trash, left: a.left + b.left, listed: a.listed + b.listed, n: a.n + b.n, mine: all(a), other: all(b), part: part && !!L.next };
   }
   function clLogHtml(O) {
     const L = O.log || clNew('month'), rn = CL_RNG.find((x) => x[0] === L.rng) || CL_RNG[2];
@@ -2504,27 +2512,29 @@
     if (L.err) h += `<div class="thm bad">${esc(L.err)}</div>`;
     if (L.loading && !L.runs.length) return h + '<div class="hv">讀取清理記錄中…</div>';
     if (L.err && !L.runs.length) return h + `<button type="button" class="k sm2 clmore" data-clrng="${esc(L.rng)}">重讀</button>`; // 讀不到不畫 0 MB,免得看成「沒清過」
-    const t = clTotals(L), pct = (b) => (t.all > 0 ? Math.min(1000, Math.round((b / t.all) * 1000)) : 0); // 千分比;兩條 progress 疊(CSP 不准行內 style):底橘 = 空出 + 垃圾桶、上綠 = 空出
-    h += `<div class="cltot"><div class="t1"><span>${rn[2]}總清量</span><b>${clSize(t.all)}</b><em>${t.n} 次</em></div><div class="clbar" role="img" aria-label="已空出 ${clSize(t.freed)}、還在垃圾桶 ${clSize(t.trash)}"><progress class="clo" max="1000" value="${pct(t.freed + t.trash)}"></progress><progress class="clg" max="1000" value="${pct(t.freed)}"></progress></div><div class="t2"><span><i class="clg"></i>已真的空出 ${clSize(t.freed)}</span><span><i class="clo"></i>還在垃圾桶 ${clSize(t.trash)}（7 天後空出）</span></div><div class="t2">這台 ${clSize(t.mine)} · 其他主機 ${clSize(t.other)}${t.part ? '(只算已載入的)' : ''}</div>${t.listed > 0 ? `<div class="t2">巡查列出、還沒清 ${clSize(t.listed)}(不算清量)</div>` : ''}</div>`;
+    const t = clTotals(L), pct = (b) => (t.all > 0 ? Math.min(1000, Math.round((b / t.all) * 1000)) : 0); // 千分比;兩條 progress 疊(CSP 不准行內 style):底橘 = 空出 + 垃圾桶、上綠 = 空出;已不在垃圾桶的留灰底
+    h += `<div class="cltot"><div class="t1"><span>${rn[2]}總清量</span><b>${clSize(t.all)}</b><em>${t.n} 次</em></div><div class="clbar" role="img" aria-label="已空出 ${clSize(t.freed)}、還在垃圾桶 ${clSize(t.trash)}"><progress class="clo" max="1000" value="${pct(t.freed + t.trash)}"></progress><progress class="clg" max="1000" value="${pct(t.freed)}"></progress></div><div class="t2"><span><i class="clg"></i>已真的空出 ${clSize(t.freed)}</span><span><i class="clo"></i>還在垃圾桶 ${clSize(t.trash)}（7 天後空出）</span></div>${t.left > 0 ? `<div class="t2">已不在垃圾桶 ${clSize(t.left)}(可能救回了或另外清掉，不算已空出)</div>` : ''}<div class="t2">這台 ${clSize(t.mine)} · 其他主機 ${clSize(t.other)}${t.part ? '(只算已載入的)' : ''}</div>${t.listed > 0 ? `<div class="t2">巡查列出、還沒清 ${clSize(t.listed)}(不算清量)</div>` : ''}</div>`;
     if (L.bad > 0) h += `<div class="thm">有 ${L.bad} 列讀不懂，已略過、沒算進總數</div>`;
+    if (L.cut) h += '<div class="thm">記錄太大，只讀了比較新的部分</div>';
     if (!L.runs.length && !L.err) h += '<div class="thm">這段期間沒有清理</div>';
     L.runs.forEach((r, ix) => {
       if (!r) return;
-      const key = String(r.id || 'i' + ix), open = !!L.open[key], items = Array.isArray(r.items) ? r.items : [];
-      const sum = items.reduce((a, i) => a + (clSt(i && i.state) === 'listed' ? 0 : Number(i && i.bytes) || 0), 0);
+      const key = clKey(r, ix), open = !!L.open[key], items = Array.isArray(r.items) ? r.items : [];
+      const sum = items.reduce((a, i) => a + (clSt(i && i.state) === 'listed' ? 0 : clIb(i)), 0);
       const K = CL_KIND[r.kind] || [String(r.kind || '清理'), ''];
       const tag = `<span class="cltag${K[1] ? ' ' + K[1] : ''}">${esc(K[0])}</span>${clOther(r) ? `<span class="cltag host">${esc(String(r.host))}</span>` : ''}`;
       h += `<div class="cllg${open ? ' open' : ''}"><button type="button" class="clsum" data-cllog="${esc(key)}" aria-expanded="${open}">${clChv(open)}<span class="when">${clWhen(r.at)}</span><span class="what">${items.length} 項${tag}</span><span class="sz">${clSize(sum)}</span></button>`;
       if (open) {
         h += '<div class="cldet">' + items.map((i) => {
-          const s0 = clSt(i && i.state);
-          const st = s0 === 'trash' ? `<span class="st-t">在垃圾桶，${i.purge_at ? esc(clDay(i.purge_at)) + ' ' : '7 天後'}自動空出</span>` : s0 === 'freed' ? '<span class="st-e">已空出</span>' : s0 === 'listed' ? '<span class="hv">只列出，沒動</span>' : '<span class="hv">狀態不明</span>';
-          const why = i && i.why ? esc(CLEAN_WHY[i.why] || CLEAN_SKIP[i.why] || String(i.why)) + ' · ' : '';
+          const s0 = clSt(i && i.state), un = Number(i && i.until) > 0 ? clDay(i.until) : '';
+          const st = s0 === 'trash' ? `<span class="st-t">在垃圾桶，${un ? esc(un) + ' ' : '7 天後'}自動空出</span>` : s0 === 'freed' ? '<span class="st-e">已空出</span>' : s0 === 'left' ? '<span class="hv">已不在垃圾桶</span>' : s0 === 'listed' ? `<span class="hv">只列出，沒動${i && i.reason ? '(' + esc(CLEAN_SKIP[i.reason] || String(i.reason)) + ')' : ''}</span>` : '<span class="hv">狀態不明</span>';
+          const why = i && i.why ? esc(CLEAN_WHY[i.why] || String(i.why)) + ' · ' : '';
           const lv = i && i.level != null ? clLv(i.level) : 0, dot = lv ? `<span class="cldot cllv${lv}" title="${CL_LV[lv][1]}">${CL_LV[lv][0]} ${CL_LV[lv][1]}</span> ` : '';
-          return `<div class="cldi"><span class="p">${dot}${esc(String((i && i.path) || ''))}</span><span class="b">${clSize(i && i.bytes)}</span><small>${why}${st}</small></div>`;
+          return `<div class="cldi"><span class="p">${dot}${esc(String((i && i.path) || ''))}</span><span class="b">${clSize(clIb(i))}</span><small>${why}${st}</small></div>`;
         }).join('');
+        if (r.more_items) h += `<div class="clskip">還有${typeof r.more_items === 'number' ? ' ' + Math.max(0, Math.floor(r.more_items)) + ' 項' : '更多項'}沒列出</div>`;
         const sk = Array.isArray(r.skipped) ? r.skipped : [];
-        if (sk.length) h += `<div class="clskip">略過 ${sk.length} 項：${sk.slice(0, 12).map((x) => { const rs = x && (x.why || x.reason); return `${esc(String((x && x.path) || ''))}（${esc(CLEAN_SKIP[rs] || String(rs || '使用中／保留'))}）`; }).join('、')}${sk.length > 12 ? `（另 ${sk.length - 12} 項）` : ''}</div>`;
+        if (sk.length) h += `<div class="clskip">略過 ${sk.length} 項：${sk.slice(0, 12).map((x) => { const rs = x && x.reason; return `${esc(String((x && x.path) || ''))}（${esc(CLEAN_SKIP[rs] || String(rs || '使用中／保留'))}）`; }).join('、')}${sk.length > 12 ? `（另 ${sk.length - 12} 項）` : ''}</div>`;
         h += '</div>';
       }
       h += '</div>';
