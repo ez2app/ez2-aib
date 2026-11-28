@@ -2500,14 +2500,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rec["from"], json!(versions(t.path()).join("2.0.1")));
-        assert_eq!(
-            trash_count(&trash),
-            (
-                1,
-                1000 + std::fs::metadata(items[0].path().join("item.json"))
-                    .unwrap()
-                    .len()
-            )
+        // the size is what the item takes on disk (F2: blocks, not lengths), at least its bytes
+        let (n, bytes) = trash_count(&trash);
+        assert_eq!((n, bytes), (1, size_of(&items[0].path())));
+        assert!(
+            bytes
+                >= 1000
+                    + std::fs::metadata(items[0].path().join("item.json"))
+                        .unwrap()
+                        .len()
         );
         // the same id again: no longer a candidate
         let again = apply(
@@ -2631,7 +2632,13 @@ mod tests {
         put(&trash.join(format!("{}-c_b-0/moved/f", secs(now))), 6);
         // not an item of this module: left alone even when emptying
         put(&trash.join("README"), 1);
-        assert_eq!(purge(&trash, PURGE_SECS, now), (1, 4), "reason: purge_age");
+        let gone = size_of(&trash.join(format!("{old}-c_a-0")));
+        assert!(gone >= 4);
+        assert_eq!(
+            purge(&trash, PURGE_SECS, now),
+            (1, gone),
+            "reason: purge_age"
+        );
         assert!(
             trash.join(format!("{}-c_b-0", secs(now))).exists(),
             "reason: fresh_item_purged"
@@ -2673,7 +2680,9 @@ mod tests {
             empty_ask("page:x".into(), &trash_items(&trash)).params,
             "reason: ask_not_bound_to_items"
         );
-        assert_eq!(purge_some(&trash, 0, now, Some(&named)), (1, 4));
+        let gone = size_of(&trash.join(&a));
+        assert!(gone >= 4);
+        assert_eq!(purge_some(&trash, 0, now, Some(&named)), (1, gone));
         assert!(!trash.join(&a).exists());
         assert!(
             trash.join(&b).join("moved/f").exists(),
@@ -2790,7 +2799,10 @@ mod tests {
         let trash = t.path().join("trash");
         put(&trash.join("1-c_a-0/moved/f"), 4);
         put(&trash.join("README"), 1);
-        assert_eq!(trash_count(&trash), (1, 4), "reason: non_item_counted");
+        // the README (no item) adds nothing: the count is the one item's size on disk
+        let item = size_of(&trash.join("1-c_a-0"));
+        assert!(item >= 4);
+        assert_eq!(trash_count(&trash), (1, item), "reason: non_item_counted");
     }
 
     #[cfg(unix)]

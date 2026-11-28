@@ -40,14 +40,15 @@ pub fn bytes(p: &Path, m: &Metadata) -> u64 {
     };
     wide.push(0);
     let mut high: u32 = 0;
+    // the last-error value is cleared first so a size of exactly INVALID_FILE_SIZE low bits is
+    // told from a failure (the documented way)
+    // SAFETY: sets this thread's last-error value; no pointers.
+    unsafe { SetLastError(NO_ERROR) };
     // SAFETY: `wide` is a NUL-ended UTF-16 path that lives for the call and `high` a writable
-    // u32; the last-error value is cleared first so a size of exactly INVALID_FILE_SIZE low bits
-    // is told from a failure (the documented way).
-    let (low, err) = unsafe {
-        SetLastError(NO_ERROR);
-        let low = GetCompressedFileSizeW(wide.as_ptr(), &mut high);
-        (low, GetLastError())
-    };
+    // u32 for it.
+    let low = unsafe { GetCompressedFileSizeW(wide.as_ptr(), &mut high) };
+    // SAFETY: reads this thread's last-error value; no pointers.
+    let err = unsafe { GetLastError() };
     if low == INVALID_FILE_SIZE && err != NO_ERROR {
         return m.len();
     }
