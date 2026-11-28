@@ -508,9 +508,7 @@ pub fn remote_head_is(
     t: &Target,
     cred: Option<&crate::gh_token::Cred>,
 ) -> bool {
-    let Some(kind) = remote_kind(&t.remote) else {
-        return false;
-    };
+    // a remote that is not ours (remote_kind none): remote_heads says none, so not pushed
     // ls-remote needs no repository: run from the root, so nothing is written before the window
     // (a batch being collected writes nothing, owner_batch_collect_all); no repository above `/`
     // is read either. Windows never comes here (no `/usr/bin`: NO_PROGRAMS before any ask).
