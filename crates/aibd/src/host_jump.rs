@@ -609,6 +609,84 @@ mod tests {
         assert!(!h.contains("proxyjump aib"), "reason: jump_jumps");
     }
 
+    /// A measurement inside the library's own test program (run with `-- --ignored --nocapture`):
+    /// on andywin (87005d9e48) run_dir and the two key tests failed here with the error text
+    /// swallowed, while the same steps passed in the integration test program. Every step with
+    /// its own error: the run folder, a key made by the system's ssh-keygen, its access list
+    /// before and after aibd narrows it.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "a measurement for a Windows computer: prints, asserts nothing"]
+    fn probe_the_run_folder_and_a_key_step_by_step() {
+        use crate::platform::windows as w;
+        let say = |s: String| {
+            println!("LIBPROBE {s}");
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+        };
+        let e = |r: std::io::Result<()>| r.map_err(|x| format!("{:?}: {x}", x.kind()));
+        say(format!("temp_dir = {:?}", std::env::temp_dir()));
+        say(format!(
+            "current_user = {:?}",
+            w::current_user().map_err(|x| x.to_string())
+        ));
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().join("Application Support").join("app.Ez2.AIB");
+        let run = run_files_dir(&data);
+        say(format!("run folder {}", run.display()));
+        say(format!(
+            "create_dir_all = {:?}",
+            e(std::fs::create_dir_all(&run))
+        ));
+        say(format!(
+            "entries before = {:?}",
+            w::acl_entries(&run).map_err(|x| x.to_string())
+        ));
+        say(format!("restrict_dir = {:?}", e(w::restrict_dir(&run))));
+        say(format!(
+            "entries after = {:?}",
+            w::acl_entries(&run).map_err(|x| x.to_string())
+        ));
+        say(format!("run_dir() = {:?}", run_dir(&data)));
+        let keygen =
+            aib_sys::sysdir::system_dir().map(|s| s.join("OpenSSH").join("ssh-keygen.exe"));
+        say(format!("keygen = {keygen:?}"));
+        let Some(keygen) = keygen else { return };
+        let dir = data.join("trusted");
+        say(format!(
+            "create trusted = {:?}",
+            e(std::fs::create_dir_all(&dir))
+        ));
+        let key = dir.join("probe_ed25519");
+        let o = crate::host_ssh::system_env(&mut std::process::Command::new(&keygen))
+            .args(["-q", "-t", "ed25519", "-N", "", "-C", "probe", "-f"])
+            .arg(&key)
+            .stdin(std::process::Stdio::null())
+            .output();
+        match o {
+            Ok(o) => say(format!(
+                "keygen rc={:?} out=[{}] err=[{}]",
+                o.status.code(),
+                String::from_utf8_lossy(&o.stdout).trim(),
+                String::from_utf8_lossy(&o.stderr).trim()
+            )),
+            Err(x) => say(format!("keygen not started {:?}", x.kind())),
+        }
+        say(format!("key is a file = {}", key.is_file()));
+        say(format!(
+            "key entries before = {:?}",
+            w::acl_entries(&key).map_err(|x| x.to_string())
+        ));
+        say(format!("restrict_file = {:?}", e(w::restrict_file(&key))));
+        say(format!(
+            "key entries after = {:?}",
+            w::acl_entries(&key).map_err(|x| x.to_string())
+        ));
+        say(format!(
+            "verify_owner_only = {:?}",
+            e(w::verify_owner_only(&key))
+        ));
+    }
+
     /// ebab8 11-29 10:36 (Andy's first host_exec: rc 255, "Can't open user config file
     /// /Users/someone/Library/Application"): a real ssh, started the way host_exec starts it,
     /// in a run folder under "Application Support", through the jump. Nothing listens on the
