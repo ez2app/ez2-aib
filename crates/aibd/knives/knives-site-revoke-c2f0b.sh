@@ -34,7 +34,7 @@ sr 'for F in "$HOME/.ssh/authorized_keys" "$HOME/.ssh/authorized_keys2"; do' 'fo
 sw '    if site {' '    if site && false { // knife' \
    a_site_take_back_that_cannot_happen_asks_no_one
 # SR7 a take-back with no partner key makes one (then asks for a key that was never handed out)
-sm '        return Err("no_partner_key");' '        let _ = 0; // knife' \
+sm '    std::fs::symlink_metadata(&key).map_err(|_| "no_partner_key")?;' '    let _ = std::fs::symlink_metadata(&key); // knife' \
    a_site_take_back_that_cannot_happen_asks_no_one
 # SR8 a run started while the owner was asked throws the ticket away (3e53b REVIEW-siterevoke L1)
 sv '    if when == When::BeforeWindow && crate::host_exec::running_on(&target.id) > 0 {' \
