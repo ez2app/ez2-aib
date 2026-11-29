@@ -192,12 +192,14 @@ async fn a_host_seats_token_reaches_its_six_acts_and_nothing_else() {
 
     // the dgrs seat's own send still goes (the control)
     let ta = aibd::seat_token::tokens().issue_mode(&a, "dgrs").unwrap();
-    let r = act(&d, &ta, json!({"type": "seat_now", "text": "c18-control"})).await;
-    assert_ne!(
-        r.json["code"], "host_seat_tools_only",
-        "reason: dgrs_gated {}",
-        r.body
-    );
+    // (3e53b: a control asserts it worked; seat_now takes item / done / total, not text)
+    let r = act(
+        &d,
+        &ta,
+        json!({"type": "seat_now", "item": "c18-control", "done": 0, "total": 1}),
+    )
+    .await;
+    assert_eq!(r.code, 200, "reason: dgrs_control_failed {}", r.body);
 
     // nothing any refused act carried was written anywhere under the test's folder
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;

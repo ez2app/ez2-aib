@@ -46,14 +46,22 @@ async fn no_seat_reads_a_host_seats_tree() {
     ] {
         let r = d.call("GET", &p, Some(&ta), None).await;
         assert_eq!(r.code, 403, "reason: host_tree_read {p} {}", r.body);
-        assert_eq!(r.json["code"], "not_reviewer", "{}", r.body);
+        // tree_read answers {code: tree_read, reason: …} (3e53b / 90856: reason, not code)
+        assert_eq!(r.json["code"], "tree_read", "{}", r.body);
+        assert_eq!(r.json["reason"], "not_reviewer", "{}", r.body);
     }
+    // the control: the same reviewer passes the reader for the dgrs author on the same item.
+    // That author has no tree of a repo in this test, so the answer is the tree's own
+    // (no_tree) or the tree itself; never a refused reader.
     let r = d
         .call("GET", &format!("/api/v1/seats/{b}/tree"), Some(&ta), None)
         .await;
-    assert_ne!(
-        r.json["code"], "not_reviewer",
-        "reason: control_reviewer_refused {}",
+    let read = r.code == 200;
+    let past_the_reader = r.json["code"] == "tree_read" && r.json["reason"] == "no_tree";
+    assert!(
+        read || past_the_reader,
+        "reason: control_reviewer_refused {} {}",
+        r.code,
         r.body
     );
 }
