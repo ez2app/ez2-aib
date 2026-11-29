@@ -1303,7 +1303,11 @@ impl Refusal {
             "request_id": crate::guard::request_id(),
             "reason": self.0,
         });
-        (StatusCode::BAD_REQUEST, Json(body)).into_response()
+        let mut r = (StatusCode::BAD_REQUEST, Json(body)).into_response();
+        // the request's log line says why (6770f / f163c 11-29: a refused open with the owner's
+        // ticket left "-" there, and the reason only in a body nobody kept)
+        r.extensions_mut().insert(crate::guard::LoggedCode(self.0));
+        r
     }
 }
 
@@ -4384,6 +4388,19 @@ mod tests {
                 .expect("reason: no_setting_sources");
             assert_eq!(a[at + 1], "", "reason: settings_file_loaded");
         }
+    }
+
+    #[test]
+    fn a_refused_open_says_why_on_the_requests_log_line() {
+        let r = Refusal("preview_no_dgrs", "words").into_response();
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            r.extensions()
+                .get::<crate::guard::LoggedCode>()
+                .map(|c| c.0),
+            Some("preview_no_dgrs"),
+            "reason: reason_not_logged"
+        );
     }
 
     /// ebab8 11-29 09:56 (Andy's run 09:53: the fingerprint was pressed, then the open was
