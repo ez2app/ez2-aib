@@ -22,7 +22,7 @@ async fn a_codex_seat_is_spoken_to_in_its_protocol() {
     let dir = tempfile::tempdir().unwrap();
     let mut d = Daemon::start(dir.path()).await;
     let cwd = seat_dir(dir.path(), "cx");
-    let (seat, _) = d.open_as("codex", "safe", &cwd).await;
+    let (seat, session) = d.open_as("codex", "safe", &cwd).await;
 
     // the opening: initialize, initialized, thread/start in the seat's folder, then (A15) the
     // account's limits asked
@@ -86,6 +86,59 @@ async fn a_codex_seat_is_spoken_to_in_its_protocol() {
         .filter_map(|i| i["text"].as_str())
         .collect();
     assert_eq!(texts.last(), Some(&"你好"), "{t}");
+    // ebab8 11-29 04:53 (甲; Andy's n=60 try: a Codex seat answered and its window stayed
+    // empty): the model's message and the turn's end are kept again in the shape the page
+    // draws, right after codex's own lines
+    let mut kept: Vec<Value> = Vec::new();
+    for _ in 0..50 {
+        let r = d
+            .call(
+                "GET",
+                &format!("/api/v1/sessions/{session}/output"),
+                None,
+                None,
+            )
+            .await;
+        assert_eq!(r.code, 200, "{}", r.body);
+        kept = r.json["output"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .filter(|e| e["payload"]["stream"] == "stdout")
+            .filter_map(|e| e["payload"]["line"].as_str())
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .collect();
+        if kept.iter().any(|v| v["type"] == "result") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let own = kept
+        .iter()
+        .position(|v| {
+            v["method"] == "item/completed" && v["params"]["item"]["type"] == "agentMessage"
+        })
+        .expect("reason: codex_own_line_gone");
+    let said = kept
+        .iter()
+        .position(|v| v["type"] == "assistant")
+        .expect("reason: codex_answer_not_shown");
+    assert_eq!(said, own + 1, "reason: shown_line_not_after_its_own");
+    assert_eq!(
+        kept[said]["message"]["content"][0]["text"], kept[own]["params"]["item"]["text"],
+        "reason: shown_text_changed"
+    );
+    let done = kept
+        .iter()
+        .position(|v| v["type"] == "result")
+        .expect("reason: codex_turn_end_not_shown");
+    assert_eq!(kept[done]["is_error"], false, "{}", kept[done]);
+    assert_eq!(
+        kept[done - 1]["method"],
+        "turn/completed",
+        "reason: result_not_after_turn_completed"
+    );
 
     // codex asks aibd something: aibd says no, at once, on the same pipe
     let r = d.act(Some(&cred), &seat, "ask").await;

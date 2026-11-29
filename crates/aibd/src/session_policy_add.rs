@@ -17,8 +17,11 @@
 //! - The write: a temporary file beside it, synced, renamed over, the folder synced (N1); read
 //!   back it must be the approved text and load as aibd loads it at start, else the old bytes go
 //!   back the same way and the policy in force stays the old one.
-//! - A name already in the file is never changed, even when this look finds it elsewhere (N2:
-//!   replacing one entry is another act, still to come).
+//! - A name already in the file is never changed, even when this look finds it elsewhere (N2),
+//!   but for one case, in this same window and approval: an entry whose program is not the
+//!   version AIB starts that brand at, when a fixed folder holds the measured one, has its
+//!   `path` changed to it, listed old → new ([`crate::session_policy_swap`]; Andy's n=60 try
+//!   11-29, 3e53b 04:51).
 //!
 //! Same-user file, as init: the owner check stops the AI on the page from pressing the button,
 //! not a local program from editing the file.
@@ -295,6 +298,20 @@ pub fn replace_and_load(path: &Path, old: &[u8], text: &str) -> Result<SessionPo
     }
 }
 
+/// [`window_words`] with the entries changed first, each old → new
+/// ([`crate::session_policy_swap::words`]); with none changed it is [`window_words`]' own line.
+pub fn window_words_with(added: &[Value], swaps: &[crate::session_policy_swap::Swap]) -> String {
+    if swaps.is_empty() {
+        return window_words(added);
+    }
+    let changed = crate::session_policy_swap::words(swaps);
+    if added.is_empty() {
+        format!("{changed};其餘不動")
+    } else {
+        format!("{changed};{}", window_words(added))
+    }
+}
+
 /// The window's object line: each program added with its signer, and that the rest stays.
 pub fn window_words(added: &[Value]) -> String {
     let each: Vec<String> = added
@@ -309,9 +326,33 @@ pub fn window_words(added: &[Value]) -> String {
     format!("{};現有的不動", each.join("、"))
 }
 
-/// The file as it is and what a look adds to it (`Missing` / `Invalid` / `NothingNew`
-/// otherwise): `(old bytes, merged text, added programs)`.
-pub fn what_adds(path: &Path, found: &[Look]) -> Result<(Vec<u8>, String, Vec<Value>), AddRefused> {
+/// What a 補登 would do: the file's bytes as they are, the text to write, the programs added
+/// and the entries changed.
+pub type Adds = (
+    Vec<u8>,
+    String,
+    Vec<Value>,
+    Vec<crate::session_policy_swap::Swap>,
+);
+
+/// The file as it is and what a look adds to it or changes in it (`Missing` / `Invalid` /
+/// `NothingNew` otherwise), with this computer's fixed folders and checks
+/// ([`crate::session_policy_swap::fixed_dirs_here`], [`crate::session_policy_swap::ask_here`]).
+pub fn what_adds(path: &Path, found: &[Look]) -> Result<Adds, AddRefused> {
+    let fixed = crate::session_policy_swap::fixed_dirs_here();
+    crate::session_policy_swap::ask_here(|ask| what_adds_with(path, found, &fixed, ask))
+}
+
+/// [`what_adds`] with the fixed folders and the checks given: first the entries of an
+/// unmeasured version changed to the measured one of `fixed`, then the programs the look
+/// found that the file does not name (each the measured one of `fixed` when the look met an
+/// older one first), appended.
+pub fn what_adds_with(
+    path: &Path,
+    found: &[Look],
+    fixed: &[std::path::PathBuf],
+    ask: &crate::session_policy_swap::Ask<'_>,
+) -> Result<Adds, AddRefused> {
     match std::fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(AddRefused::Missing),
         Err(_) => return Err(AddRefused::Invalid),
@@ -320,20 +361,36 @@ pub fn what_adds(path: &Path, found: &[Look]) -> Result<(Vec<u8>, String, Vec<Va
     let old = std::fs::read(path).map_err(|_| AddRefused::Invalid)?;
     allowlist::from_file(path).map_err(|_| AddRefused::Invalid)?;
     let old_text = std::str::from_utf8(&old).map_err(|_| AddRefused::Invalid)?;
+    let swaps = crate::session_policy_swap::find(old_text, fixed, cfg!(windows), ask);
+    let base = if swaps.is_empty() {
+        old_text.to_owned()
+    } else {
+        crate::session_policy_swap::swapped(old_text, &swaps).ok_or(AddRefused::MergeFailed)?
+    };
+    let found = crate::session_policy_swap::prefer(found, fixed, cfg!(windows), ask);
     // env is the file's own: only programs are taken from the look
-    let found_text = policy_text(found, |_| false).ok_or(AddRefused::NothingNew)?;
-    let (text, added) = merged(old_text, &found_text)?.ok_or(AddRefused::NothingNew)?;
-    Ok((old, text, added))
+    let added = match policy_text(&found, |_| false) {
+        Some(found_text) => merged(&base, &found_text)?,
+        None => None,
+    };
+    match added {
+        Some((text, added)) => Ok((old, text, added, swaps)),
+        None if !swaps.is_empty() => Ok((old, base, Vec::new(), swaps)),
+        None => Err(AddRefused::NothingNew),
+    }
 }
 
 /// `GET /api/v1/session-policy`'s two fields for the 「補登」 button (B): `can_add`, and each
-/// program it would add (`name`, `path`, `signer`); computed by aibd, never by the page.
+/// program it would add (`name`, `path`, `signer`), then each entry it would change (the same,
+/// with `replaces`, `version`, `was_version`: [`crate::session_policy_swap::row`]); computed by
+/// aibd, never by the page.
 pub fn state_fields(path: &Path, found: &[Look]) -> (bool, Value) {
     match what_adds(path, found) {
-        Ok((_, _, added)) if writes_here() => {
+        Ok((_, _, added, swaps)) if writes_here() => {
             let rows: Vec<Value> = added
                 .iter()
                 .map(|p| json!({"name": p["name"], "path": p["path"], "signer": p["signer"]}))
+                .chain(swaps.iter().map(crate::session_policy_swap::row))
                 .collect();
             (true, Value::Array(rows))
         }
@@ -435,7 +492,7 @@ pub async fn add(st: &AppState, body: Value, by: String) -> Response {
         what_adds(&p2, &found)
     })
     .await;
-    let (old, text, added) = match looked {
+    let (old, text, added, swaps) = match looked {
         Ok(Ok(x)) => x,
         Ok(Err(r)) => return refused(r),
         Err(_) => return refused(AddRefused::WriteFailed),
@@ -444,7 +501,7 @@ pub async fn add(st: &AppState, body: Value, by: String) -> Response {
     let ask = crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP,
-        resource: window_words(&added),
+        resource: window_words_with(&added, &swaps),
         params: ask_params(&old, &text),
         by,
     };
@@ -464,11 +521,12 @@ pub async fn add(st: &AppState, body: Value, by: String) -> Response {
             crate::preview::replace_parent_policy(policy.clone());
             let programs: Vec<String> = policy.programs.iter().map(|p| p.name.clone()).collect();
             let names: Vec<&str> = added.iter().filter_map(|p| p["name"].as_str()).collect();
+            let changed: Vec<&str> = swaps.iter().map(|s| s.name.as_str()).collect();
             (
                 StatusCode::OK,
                 Json(
                     json!({"done": true, "policy": "loaded", "programs": programs,
-                            "added": names}),
+                            "added": names, "changed": changed}),
                 ),
             )
                 .into_response()
@@ -637,6 +695,93 @@ mod tests {
         std::fs::write(&p, text).unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
         p
+    }
+
+    /// Andy 11-29 (n=60; 3e53b 04:51): an entry whose program is not the measured version is
+    /// changed to the measured one of a fixed folder in the same add, alone or with what the
+    /// look adds; a program the look met as an older one is added as the measured one; with no
+    /// fixed folder an add is what it was.
+    #[cfg(unix)]
+    #[test]
+    fn an_entry_of_an_unmeasured_version_is_changed_in_the_same_add() {
+        let d = tempfile::tempdir().unwrap();
+        let put = |dir: &str, name: &str, says: &str| {
+            let f = d.path().join(dir).join(name);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(&f, says).unwrap();
+            f
+        };
+        let (old_agy, new_agy) = (
+            put("local", "agy", "1.2.17\n"),
+            put("brew", "agy", "1.5.19\n"),
+        );
+        let (old_grok, new_grok) = (
+            put("local", "grok", "grok 0.9.0\n"),
+            put("brew", "grok", "grok 1.0.70 (x)\n"),
+        );
+        let fixed = vec![d.path().join("local"), d.path().join("brew")];
+        let text = json!({"programs": [
+            {"name": "claude", "path": "/usr/local/bin/claude", "signer": "TEAM123456"},
+            {"name": "agy", "path": old_agy.to_str().unwrap(), "signer": "TEAM123456"}],
+            "env": ["SSH_AUTH_SOCK"]})
+        .to_string();
+        let p = policy_file(d.path(), &text);
+        let signed = |_: &str, _: &Path| Ok::<_, String>(Some("TEAM123456".to_owned()));
+        let version = |real: &Path| std::fs::read_to_string(real).unwrap_or_default();
+        let sha256 = |_: &Path| "ef".repeat(32);
+        let ask = crate::session_policy_swap::Ask {
+            signed: &signed,
+            version: &version,
+            sha256: &sha256,
+        };
+        // nothing new found: the change alone is an add
+        let (was, now, added, swaps) =
+            what_adds_with(&p, &[], &fixed, &ask).expect("reason: change_alone_not_offered");
+        assert_eq!(was, text.as_bytes());
+        assert!(added.is_empty());
+        assert_eq!(swaps.len(), 1, "reason: entry_not_listed {swaps:?}");
+        let loaded = allowlist::parse(&now).unwrap();
+        assert_eq!(
+            loaded.programs[1].path, new_agy,
+            "reason: entry_not_changed"
+        );
+        assert_eq!(
+            loaded.programs[0].path,
+            Path::new("/usr/local/bin/claude"),
+            "reason: another_entry_changed"
+        );
+        let w = window_words_with(&added, &swaps);
+        assert!(
+            w.starts_with("換掉 agy:") && w.ends_with(";其餘不動"),
+            "reason: window_does_not_say_the_change {w}"
+        );
+        // a program the look met as an older one is added as the measured one, with the change
+        let look = Look {
+            name: "grok".into(),
+            kind: crate::session_policy_setup::LookKind::Native,
+            path: Some(old_grok),
+            why: String::new(),
+            signer: Some("TEAM123456".into()),
+        };
+        let (_, now, added, swaps) = what_adds_with(&p, &[look], &fixed, &ask).unwrap();
+        assert_eq!((added.len(), swaps.len()), (1, 1));
+        assert_eq!(
+            added[0]["path"],
+            new_grok.to_str().unwrap(),
+            "reason: older_one_added"
+        );
+        assert_eq!(allowlist::parse(&now).unwrap().programs.len(), 3);
+        let w = window_words_with(&added, &swaps);
+        assert!(
+            w.starts_with("換掉 agy:") && w.contains(";加上:") && w.ends_with(";現有的不動"),
+            "reason: window_leaves_one_out {w}"
+        );
+        // no fixed folder: an add is what it was
+        assert_eq!(
+            what_adds_with(&p, &[], &[], &ask).err(),
+            Some(AddRefused::NothingNew),
+            "reason: change_without_a_fixed_folder"
+        );
     }
 
     /// A file changed after the approval is not written; a written one is read back as aibd

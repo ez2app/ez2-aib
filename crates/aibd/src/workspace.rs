@@ -493,6 +493,7 @@ pub async fn version(State(st): State<AppState>) -> Response {
     body["max_sessions"] = json!(st.sessions.max_running());
     // A13 (DESIGN-a13-model-list-08de5-1123 r1): the models the page may offer, per brand
     let store = st.store.clone();
+    let data = p.parent().unwrap_or(p).to_path_buf();
     let got = tokio::task::spawn_blocking(move || {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -501,16 +502,18 @@ pub async fn version(State(st): State<AppState>) -> Response {
         let since = crate::sessions::rfc3339_of_unix(i64::try_from(secs).unwrap_or(0));
         let used = crate::model_list::used_lately(&store.seat_metas().unwrap_or_default(), &since);
         let codex = crate::model_list::codex_home().and_then(|h| crate::model_list::read_codex(&h));
-        (used, codex)
+        // what seats here said they run (read only: a seat's own saying writes it)
+        (used, codex, crate::model_seen::kept(&data))
     })
     .await;
-    let (used, codex) = got.unwrap_or_default();
+    let (used, codex, seen) = got.unwrap_or_default();
     crate::model_list::add_to(
         &mut body,
         &crate::default_model::now(),
         &used,
         codex.as_ref(),
     );
+    crate::model_seen::add_to(&mut body, &seen);
     Json(body).into_response()
 }
 
