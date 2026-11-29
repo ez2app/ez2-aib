@@ -9851,16 +9851,15 @@
     return `<div class="aplab apgold">${esc(thX().title)}</div><div class="apl hsoff">${ok.slice(0, 20).map((m) => `<button type="button" class="apr" data-hstest="${esc(String(m.name || ''))}"><b>${esc(String(m.name || ''))}</b><i>${esc(thX().tap)}</i></button>`).join('')}</div>`;
   }
   const HS_OTHER_NO = '這一版還沒有:別的模式還不能另外開主機;要管主機,模式選「管理主機」';
-  // 3e53b 11-29 14:58:能交給夥伴的只有測試容器(aibd host_open_check 整張只收 test_container);清單沒帶 kind 的照舊列
-  const hsGive = (h) => !h.kind || h.kind === 'test_container';
+  // 3e53b 11-29 14:58:能交給夥伴的只有測試容器(aibd host_open_check 整張只收 test_container);跟它一樣用封閉比較(別的 kind、沒帶的都不列)
+  const hsGive = (h) => h.kind === 'test_container';
   function hsRowOff(A) {
-    // Andy 11-29 14:55:只檢查連線的伺服器不能交給夥伴(aibd host_open_check 也只收測試容器)⇒ 不列成「點一下開」,另寫一行
-    const H = S.hs, SV = (H.list || []).filter((h) => h.kind === 'server'), L = (H.list || []).filter(hsGive);
+    // ebab8 11-29(Andy 14:55):別的模式不能另外開主機 ⇒ 這一格不列任何可點的主機鈕,只寫原因;只檢查連線的伺服器另寫一行
+    const H = S.hs, SV = (H.list || []).filter((h) => h.kind === 'server');
     if (A.rowOpen === 'hosts' && H.list === null && hsHas('list') && !H.ld) { H.ld = true; hsLoad().finally(() => { H.ld = false; }); }
-    const chips = !hsHas('list') ? '<div class="apn">管理主機:這一版 AIB 還沒有</div>' : H.list === null ? '<div class="apn">讀取中…</div>' : L.length ? `<div class="apl hsoff">${L.map((h) => `<button type="button" class="apr" data-hsoff="${esc(h.id)}"><b>${esc(h.name)}</b><i>點一下開</i></button>`).join('')}</div>` : SV.length ? '<div class="apn">還沒有可以交給夥伴的主機</div>' : '<div class="apn">還沒有登記主機;模式選「管理主機」可以加</div>';
+    const why = !hsHas('list') ? '<div class="apn">管理主機:這一版 AIB 還沒有</div>' : `<div class="trm bad" data-hsoffmsg>${esc(HS_OTHER_NO)}</div>`;
     const svl = SV.length ? `<div class="apn hssv">只檢查連線的伺服器(不能勾給夥伴):${esc(SV.map((h) => h.name).join('、'))}</div>` : '';
-    const msg = A.hsOffMsg ? `<div class="trm bad" data-hsoffmsg>${esc(A.hsOffMsg)}</div>` : '';
-    return apRow(A, 'hosts', '可管的主機', '<em class="apex">不開(看不到也碰不到任何主機)</em>', `<div class="apn">預設不開:這一位看不到、也連不到任何主機。注意:代連 = 把那台主機的 shell 交給這位 AI,不是唯讀</div><div class="aplab apgold">伺服器</div>${chips}${svl}${hsTestChips()}${msg}`);
+    return apRow(A, 'hosts', '可管的主機', '<em class="apex">不開(看不到也碰不到任何主機)</em>', `<div class="apn">預設不開:這一位看不到、也連不到任何主機。注意:代連 = 把那台主機的 shell 交給這位 AI,不是唯讀</div>${why}${svl}`);
   }
   // ebab8 22:1x:同一張「登記一台伺服器」表,開席視窗(管理主機)與左欄 功能 › 主機 兩處叫;H.at 記開在哪一處,不會兩處同時畫
   // ebab8 22:21:Andy 早上第一個要用的畫面 ⇒ 每格上面有標籤、選填標出來、說明放欄位下方小字、整段說明拆三條
@@ -9879,22 +9878,22 @@
   // 一台一張卡:狀態點 + 名字 + 下一步 + 三步進度(登記 → 放鑰匙 → 檢查連線);位址 / 使用者 / 指紋點開才出;authorized_keys 原文收起來;說明收合。
   // 三步的狀態只讀既有資料:在清單 = 登記了;host_reach 的結果(S.hreach)ok = 全綠、no_key = 停在放鑰匙、其他 = 連不上。不改後端欄位與動作。
   const HS_W = {
-    'zh-TW': { add: '+ 登記', help: '說明', h1: '這裡登記的伺服器只用來「檢查連線」:AI 不能在上面跑指令,也不能交給夥伴', h2: '登記不會連過去;本機、這台自己、link-local 的位址不能加', h3: '驗證視窗會列出主機金鑰完整的 SHA256,請跟主機商後台對過再按',
+    'zh-TW': { add: '+ 登記', ct: '測試容器', help: '說明', h1: '這裡登記的伺服器只用來「檢查連線」:AI 不能在上面跑指令,也不能交給夥伴', h2: '登記不會連過去;本機、這台自己、link-local 的位址不能加', h3: '驗證視窗會列出主機金鑰完整的 SHA256,請跟主機商後台對過再按',
       s1: '登記', s2: '放鑰匙', s3: '檢查連線', stOk: '連得上', stKey: '下一步:放鑰匙', stBad: '連不上', addr: '位址', user: '使用者', fp: '金鑰 SHA256',
       next: '請 AI 夥伴用開站簽核單把這台的授權行放上去(要你驗證),AI 不會自己連過去放。放好後按「檢查連線」', nextOk: '這台連得上,可以開站了', check: '檢查連線', checking: '檢查中…', copy: '複製授權行(給 AI 夥伴)', copied: '已複製', raw: '看授權行原文', open: '沒填限定來源:這一行不限從哪裡連進來,但仍只准跑「檢查連線」那一個指令', none: '還沒有登記伺服器',
       ft: '登記一台伺服器', name: '代號', nameH: '小寫英數和 -', addrH: '只收 IP', port: '埠', userH: '小寫', adv: '進階(選填)', hk: '主機金鑰', hkH: '這台電腦沒連過它才要填;到主機商後台複製 ssh-ed25519 開頭那一行', from: '限定來源(這台的 tailnet 位址)', fromH: '填了,授權行只准從它連進來', ok: '登記', no: '取消',
       needKey: '這台電腦沒認過這台主機。請到主機商後台的「SSH 主機金鑰」複製 ssh-ed25519 開頭那一行,貼到上面「進階」裡的「主機金鑰」再按登記' },
-    en: { add: '+ Register', help: 'About', h1: 'Servers registered here are only for “Check connection”: AI cannot run commands on them or be handed them', h2: 'Registering does not connect; this computer, loopback and link-local addresses are refused', h3: 'The confirmation window lists the host key’s full SHA256; compare it with your provider’s panel before approving',
+    en: { add: '+ Register', ct: 'Test containers', help: 'About', h1: 'Servers registered here are only for “Check connection”: AI cannot run commands on them or be handed them', h2: 'Registering does not connect; this computer, loopback and link-local addresses are refused', h3: 'The confirmation window lists the host key’s full SHA256; compare it with your provider’s panel before approving',
       s1: 'Registered', s2: 'Place key', s3: 'Check', stOk: 'Reachable', stKey: 'Next: place the key', stBad: 'Unreachable', addr: 'Address', user: 'User', fp: 'Host key SHA256',
       next: 'Ask an AI partner to place this server’s authorized line with the site sign sheet (you approve it); AI will not connect to place it. Then press “Check connection”', nextOk: 'This server is reachable; you can open a site', check: 'Check connection', checking: 'Checking…', copy: 'Copy the authorized line (for the AI partner)', copied: 'Copied', raw: 'Show the authorized line', open: 'No source limit: this line may connect from anywhere, but can still only run the one “check connection” command', none: 'No server registered yet',
       ft: 'Register a server', name: 'Name', nameH: 'lowercase letters, digits, -', addrH: 'IP only', port: 'Port', userH: 'lowercase', adv: 'Advanced (optional)', hk: 'Host key', hkH: 'Only if this computer has never connected to it; copy the line starting with ssh-ed25519 from your provider’s panel', from: 'Limit source (this computer’s tailnet address)', fromH: 'If set, the authorized line only accepts connections from it', ok: 'Register', no: 'Cancel',
       needKey: 'This computer has never seen this server. Copy the line starting with ssh-ed25519 from “SSH host key” in your provider’s panel, paste it into “Host key” under “Advanced” above, then press Register' },
-    ja: { add: '+ 登録', help: '説明', h1: 'ここに登録するサーバーは「接続確認」専用です。AI はその上でコマンドを実行できず、パートナーにも渡せません', h2: '登録では接続しません。このパソコン自身やリンクローカルのアドレスは追加できません', h3: '確認ウィンドウにホスト鍵の SHA256 全体が表示されます。事業者の管理画面と照合してから承認してください',
+    ja: { ct: 'テストコンテナ', add: '+ 登録', help: '説明', h1: 'ここに登録するサーバーは「接続確認」専用です。AI はその上でコマンドを実行できず、パートナーにも渡せません', h2: '登録では接続しません。このパソコン自身やリンクローカルのアドレスは追加できません', h3: '確認ウィンドウにホスト鍵の SHA256 全体が表示されます。事業者の管理画面と照合してから承認してください',
       s1: '登録', s2: '鍵を置く', s3: '接続確認', stOk: 'つながります', stKey: '次:鍵を置く', stBad: 'つながりません', addr: 'アドレス', user: 'ユーザー', fp: 'ホスト鍵 SHA256',
       next: 'AI パートナーに、開設用の署名シートでこのサーバーの認可行を置いてもらってください(あなたが承認)。AI が自分で接続して置くことはありません。置いたら「接続確認」を押します', nextOk: 'このサーバーにつながります。サイトを開けます', check: '接続確認', checking: '確認中…', copy: '認可行をコピー(AI パートナー用)', copied: 'コピーしました', raw: '認可行の原文を見る', open: '接続元の制限なし:この行はどこからでも接続できますが、「接続確認」のコマンドしか実行できません', none: 'まだサーバーが登録されていません',
       ft: 'サーバーを登録', name: '名前', nameH: '小文字の英数字と -', addrH: 'IP のみ', port: 'ポート', userH: '小文字', adv: '詳細(任意)', hk: 'ホスト鍵', hkH: 'このパソコンが接続したことがない場合のみ。事業者の管理画面で ssh-ed25519 から始まる行をコピー', from: '接続元の制限(このパソコンの tailnet アドレス)', fromH: '入力すると、認可行はそこからの接続だけを許可します', ok: '登録', no: 'キャンセル',
       needKey: 'このパソコンはこのサーバーをまだ知りません。事業者の管理画面の「SSH ホスト鍵」で ssh-ed25519 から始まる行をコピーし、上の「詳細」の「ホスト鍵」に貼ってから登録を押してください' },
-    ko: { add: '+ 등록', help: '설명', h1: '여기에 등록한 서버는 「연결 확인」 전용입니다. AI는 그 위에서 명령을 실행할 수 없고 파트너에게 넘길 수도 없습니다', h2: '등록은 접속하지 않습니다. 이 컴퓨터 자신과 링크 로컬 주소는 추가할 수 없습니다', h3: '확인 창에 호스트 키의 전체 SHA256이 표시됩니다. 호스팅 업체 관리 화면과 대조한 뒤 승인하세요',
+    ko: { ct: '테스트 컨테이너', add: '+ 등록', help: '설명', h1: '여기에 등록한 서버는 「연결 확인」 전용입니다. AI는 그 위에서 명령을 실행할 수 없고 파트너에게 넘길 수도 없습니다', h2: '등록은 접속하지 않습니다. 이 컴퓨터 자신과 링크 로컬 주소는 추가할 수 없습니다', h3: '확인 창에 호스트 키의 전체 SHA256이 표시됩니다. 호스팅 업체 관리 화면과 대조한 뒤 승인하세요',
       s1: '등록', s2: '키 배치', s3: '연결 확인', stOk: '연결됨', stKey: '다음: 키 배치', stBad: '연결 안 됨', addr: '주소', user: '사용자', fp: '호스트 키 SHA256',
       next: 'AI 파트너에게 개설 서명 시트로 이 서버의 인증 줄을 올려 달라고 하세요(본인 승인 필요). AI가 직접 접속해 올리지 않습니다. 올린 뒤 「연결 확인」을 누르세요', nextOk: '이 서버에 연결됩니다. 사이트를 열 수 있습니다', check: '연결 확인', checking: '확인 중…', copy: '인증 줄 복사(AI 파트너용)', copied: '복사됨', raw: '인증 줄 원문 보기', open: '출발지 제한 없음: 이 줄은 어디서든 접속할 수 있지만 「연결 확인」 명령 하나만 실행할 수 있습니다', none: '아직 등록된 서버가 없습니다',
       ft: '서버 등록', name: '이름', nameH: '소문자, 숫자, -', addrH: 'IP만', port: '포트', userH: '소문자', adv: '고급(선택)', hk: '호스트 키', hkH: '이 컴퓨터가 접속한 적이 없을 때만. 호스팅 업체 관리 화면에서 ssh-ed25519로 시작하는 줄을 복사', from: '출발지 제한(이 컴퓨터의 tailnet 주소)', fromH: '입력하면 인증 줄은 그 주소에서 오는 접속만 허용합니다', ok: '등록', no: '취소',
@@ -9950,7 +9949,7 @@
     const svl = SV.length ? `<div class="apn hssv">只檢查連線的伺服器(不能勾給夥伴):${esc(SV.map((h) => h.name).join('、'))}</div>` : '';
     const rl = H.at !== 'rail' ? hsReachHtml(H) : '';
     const msg = H.msg ? `<div class="trm${H.msg.bad ? ' bad' : ''}" data-hsmsg>${esc(H.msg.text)}</div>` : '';
-    return apRow(A, 'hosts', '可管的主機', esc(sum), `<div class="ademo hswarn">${esc(HS_SHELL)}</div><div class="apn">這一位只看得到、只連得到你勾的這幾台;拿不到金鑰,由 AIB 代連,每條指令都留紀錄</div><div class="aplab apgold">伺服器</div>${rows}${svl}${rl}${form}${hsTestChips()}${A.hsOffMsg ? `<div class="trm bad" data-hsoffmsg>${esc(A.hsOffMsg)}</div>` : ''}${H.at !== 'rail' ? msg : ''}`);
+    return apRow(A, 'hosts', '可管的主機', esc(sum), `<div class="ademo hswarn">${esc(HS_SHELL)}</div><div class="apn">這一位只看得到、只連得到你勾的這幾台;拿不到金鑰,由 AIB 代連,每條指令都留紀錄</div><div class="aplab apgold">${esc(hsW('ct'))}</div>${rows}${svl}${rl}${form}${hsTestChips()}${A.hsOffMsg ? `<div class="trm bad" data-hsoffmsg>${esc(A.hsOffMsg)}</div>` : ''}${H.at !== 'rail' ? msg : ''}`);
   }
   const hsIp = (v) => /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(v) || (/^[0-9A-Fa-f:.]{2,45}$/.test(v) && v.includes(':'));
   function hsCheck(F) {
@@ -11286,7 +11285,6 @@
       const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok); const ppn = x.closest('[data-ppno]'); if (ppn) return ppDeny(ppn.dataset.ppno); // c2f0b 寫回人格
       const na = x.closest('[data-netans]'); if (na) { const i = na.dataset.netans.lastIndexOf('|'); return netAnswer(na.dataset.netans.slice(0, i), na.dataset.netans.slice(i + 1)); } // 3e53b 網路例外卡
       const nrv = x.closest('[data-netrv]'); if (nrv) { const p = nrv.dataset.netrv.split('|'); return netRevoke(p[0], p.slice(1, -1).join('|'), p[p.length - 1]); }
-      const hso = x.closest('[data-hsoff]'); if (hso) { S.add.hsOffMsg = HS_OTHER_NO; return render(); }
       if (x.closest('[data-hstest]')) { S.add.hsOffMsg = thX().testNo; return render(); }
       const hta = x.closest('[data-hstadd]'); if (hta) return hsTestAdd(hta.dataset.hstadd);
       const ms = x.closest('[data-apms]'); if (ms) { S.add.mineSeat = S.add.mineSeat === ms.dataset.apms ? '' : ms.dataset.apms; S.pt.seat = S.add.mineSeat; S.pt.seatMsg = null; render(); if (S.pt.seat && !S.pt.list && !S.pt.off) await ptLoad(); if (S.pt.seat && hasAct('seat_perm_log') === true) await ptLogLoad(S.pt.seat); const se = S.add.mineSeat && seatById(S.add.mineSeat); if (se && se.mode === 'host' && hasAct(HS_ACTS.log) === true) await hsLogLoad(se.seat_id); return; }

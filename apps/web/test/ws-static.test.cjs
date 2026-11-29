@@ -2920,7 +2920,7 @@ const hsChecks = (async () => {
     store.has = keep.has; store.reply = keep.reply; S.hs = keep.hs; S.add.hosts = keep.hosts; store.acts.length = 0;
   }
   // 清單:讀 hosts、壞的丟掉;勾 / 取消勾;固定寫「代連 = 交出 shell」;沒有 add / remove 就不出那兩個
-  store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機<1>', addr: '10.0.0.5', port: 22, user: 'ops', hostkey_sha256: 'SHA256:abcdefghijklmnopqrstu' }, { name: '沒有 id' }] };
+  store.reply.managed_host_list = { hosts: [{ kind: 'test_container', id: 'h1', name: '測試機<1>', addr: '10.0.0.5', port: 22, user: 'ops', hostkey_sha256: 'SHA256:abcdefghijklmnopqrstu' }, { name: '沒有 id' }] };
   await F.hsLoad();
   ok(S.hs.list.length === 1 && store.acts[0][0] === 'managed_host_list', 'reason: hs_list');
   let h = F.hsRow(S.add);
@@ -3033,24 +3033,21 @@ const hsChecks = (async () => {
   ok(store.acts[0][0] === 'managed_host_remove' && JSON.stringify(store.acts[0][1]) === '{"id":"h1"}' && S.add.hosts.length === 0 && /正在跑的已停/.test(S.hs.msg.text), 'reason: hs_remove');
   // 接線:不能開就退回 safe、模式列第四顆、列放在模式之後、開席帶 hosts 且一台都沒勾不送、host 開席走驗證、卡上列主機
   // S1d(ebab8 04:4x 第 2 條):「可管的主機」每種模式都有、預設不開;非管理主機模式點主機只寫這一版還沒有,不改 A.hosts、不送
-  { store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops' }] }; await F.hsLoad();
-    const A = { mode: 'work', rowOpen: 'hosts' }; const h = F.hsRowOff(A);
-    ok(h.includes('<div class="aplab apgold">伺服器</div><div class="apl hsoff">') && h.includes('不開(看不到也碰不到任何主機)') && h.includes('data-hsoff="h1"') && h.includes('點一下開') && !h.includes('data-hspick'), 'reason: s1d_hosts_off_row');
-    S.add = A; store.acts.length = 0; await F.hsClick(mk('[data-hsoff]', { hsoff: 'h1' })); S.add = null;
-    ok(store.acts.length === 0 && !A.hosts, 'reason: s1d_hosts_off_sends'); }
-  // 只檢查連線的伺服器不列成可點的鈕,另寫一行;只有伺服器時不說「還沒有登記主機」;指路不叫人把伺服器當成能交給夥伴
-  { const keepList = store.reply.managed_host_list, sv = { id: 's1', name: 'web-1', kind: 'server', addr: '192.0.2.9', port: 22, user: 'u' };
-    store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', kind: 'test_container', addr: '10.0.0.5', port: 22, user: 'ops' }, sv] }; await F.hsLoad();
-    let h = F.hsRowOff({ mode: 'work', rowOpen: 'hosts' }); ok(h.includes('data-hsoff="h1"') && !h.includes('data-hsoff="s1"') && h.includes('只檢查連線的伺服器(不能勾給夥伴):web-1'), 'reason: hs_off_server_offered');
-    store.reply.managed_host_list = { hosts: [sv] }; await F.hsLoad(); h = F.hsRowOff({ mode: 'work', rowOpen: 'hosts' });
-    ok(!h.includes('data-hsoff=') && h.includes('還沒有可以交給夥伴的主機') && !h.includes('還沒有登記主機') && h.includes('web-1'), 'reason: hs_off_server_only_words');
+  // 別的模式那一格:不列任何可點的主機鈕(也沒有測試機候選),只寫原因;伺服器另寫一行;不送任何 act
+  { const keepList = store.reply.managed_host_list, ct = { id: 'h1', name: 'ct-a', kind: 'test_container', addr: '10.0.0.5', port: 22, user: 'ops' }, sv = { id: 's1', name: 'web-1', kind: 'server', addr: '192.0.2.9', port: 22, user: 'u' };
+    store.reply.managed_host_list = { hosts: [ct, sv] }; await F.hsLoad(); store.acts.length = 0;
+    let h = F.hsRowOff({ mode: 'work', rowOpen: 'hosts' });
+    ok(h.includes('不開(看不到也碰不到任何主機)') && h.includes('這一版還沒有:別的模式還不能另外開主機') && !h.includes('<button') && !h.includes('點一下開') && !h.includes('ct-a'), 'reason: s1d_hosts_off_row ' + h);
+    ok(h.includes('只檢查連線的伺服器(不能勾給夥伴):web-1'), 'reason: hs_off_server_not_named');
+    ok(store.acts.every(([a]) => /_list$|_candidates$/.test(a)), 'reason: s1d_hosts_off_sends');
     ok(!/要管就先在「伺服器」加|under “Servers” first|「サーバー」でホストとして|「서버」에서 호스트로/.test(ws), 'reason: hs_test_no_points_to_server');
-    store.reply.managed_host_list = { hosts: [{ id: 'x1', name: 'lap', kind: 'laptop', addr: '10.0.0.9', port: 22, user: 'u' }, { id: 'h2', name: 'ct', kind: 'test_container', addr: '10.0.0.8', port: 22, user: 'u' }] }; await F.hsLoad();
-    const off = F.hsRowOff({ mode: 'work', rowOpen: 'hosts' }), on = F.hsRow({ mode: 'host', hosts: [] });
-    ok(off.includes('data-hsoff="h2"') && !off.includes('data-hsoff="x1"') && on.includes('data-hspick="h2"') && !on.includes('data-hspick="x1"'), 'reason: hs_only_test_containers_offered');
+    store.reply.managed_host_list = { hosts: [{ id: 'x1', name: 'lap', kind: 'laptop', addr: '10.0.0.9', port: 22, user: 'u' }, { id: 'x2', name: 'nok', addr: '10.0.0.7', port: 22, user: 'u' }, ct, sv] }; await F.hsLoad();
+    const on = F.hsRow({ mode: 'host', hosts: [] });
+    ok(on.includes('data-hspick="h1"') && !on.includes('data-hspick="x1"') && !on.includes('data-hspick="x2"') && !on.includes('data-hspick="s1"'), 'reason: hs_only_test_containers_offered');
+    ok(on.includes('<div class="aplab apgold">測試容器</div>') && !on.includes('<div class="aplab apgold">伺服器</div>'), 'reason: hs_group_title ' + on.slice(0, 600));
     store.reply.managed_host_list = keepList; await F.hsLoad(); }
-  ok(ws.includes("const hso = x.closest('[data-hsoff]'); if (hso) { S.add.hsOffMsg = HS_OTHER_NO; return render(); }") && ws.includes("S.pt.seat = S.add.mineSeat; S.pt.seatMsg = null;") && ws.includes("<div class=\"aplab\">套用我的權限模板</div>${ptSeatBox(x) || "), 'reason: s1d_mine_wired');
-  ok(ws.includes("${chips}${svl}${hsTestChips()}${msg}") && ws.includes("${rows}${svl}${rl}${form}${hsTestChips()}") && ws.includes("if (x.closest('[data-hstest]')) { S.add.hsOffMsg = thX().testNo; return render(); }") && !ws.includes('猜 managed_host_list'), 'reason: s1f_hosts_groups');
+  ok(ws.includes("S.pt.seat = S.add.mineSeat; S.pt.seatMsg = null;") && ws.includes("<div class=\"aplab\">套用我的權限模板</div>${ptSeatBox(x) || "), 'reason: s1d_mine_wired');
+  ok(ws.includes("${why}${svl}`);") && ws.includes("${rows}${svl}${rl}${form}${hsTestChips()}") && ws.includes("if (x.closest('[data-hstest]')) { S.add.hsOffMsg = thX().testNo; return render(); }") && !ws.includes('猜 managed_host_list'), 'reason: s1f_hosts_groups');
   // IFACE-page2 r2 C(3e53b 04:03):host_addr_refused 的 reason 寫出來、拿掉回 stopped 數、做過什麼(managed_host_log,只在 version.acts 有才讀)
   { const ae = (code, reason) => Object.assign(new Error(code), { status: 400, code: '', body: { error: { code, reason } } });
     ok(F.hsWhy(ae('host_addr_refused', 'this_computer')) === '這個位址不能加:這台電腦自己' && F.hsWhy(ae('host_addr_refused', 'weird')) === F.HS_WHY.host_addr_refused && /OpenSSH/.test(F.hsWhy(ae('host_ssh_missing'))) && /主機驗證沒過/.test(F.hsWhy(ae('host_verify_failed'))), 'reason: hs_r2_errors');
@@ -3061,10 +3058,10 @@ const hsChecks = (async () => {
       ok(!bad.length, 'reason: hs_b3_reasons_have_words ' + bad.join(','));
       ok(ws.includes("    if (A.mode === 'host' && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_alone; A.err = true; return render(); }") && (() => { const d0 = ws.indexOf('  async function doAdd('), d = ws.slice(d0, ws.indexOf('\n  }\n', d0)); return d.indexOf("if (A.mode === 'host' && (hoPath || mpPath))") > 0 && d.indexOf("if (A.mode === 'host' && (hoPath || mpPath))") < d.indexOf("const r = await fingerAct('seat_open'"); })(), 'reason: hs_b3_host_seat_no_handoff');
       ok(F.HS_WHY.host_name_taken === '這台已經交給一位夥伴了' && F.HS_WHY.host_key_unreachable === '用你的登入連那台沒有回應' && /不會覆蓋/.test(F.HS_WHY.partner_key_half) && /內建頁/.test(F.HS_WHY.host_page_only) && !/終端機/.test(JSON.stringify(F.HS_WHY)), 'reason: hs_b3_words_match_backend'); }
-    store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops', hostkey_sha256: 'SHA256:abc' }] }; await F.hsLoad();
+    store.reply.managed_host_list = { hosts: [{ kind: 'test_container', id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops', hostkey_sha256: 'SHA256:abc' }] }; await F.hsLoad();
     store.reply.managed_host_remove = { done: true, stopped: 2 }; await F.hsClick(mk('[data-hsdel]', { hsdel: 'h1' })); await F.hsClick(mk('[data-hsdelok]', { hsdelok: 'h1' }));
     ok(/正在跑的已停\(2 個\)/.test(S.hs.msg.text), 'reason: hs_r2_stopped');
-    store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops' }] }; await F.hsLoad();
+    store.reply.managed_host_list = { hosts: [{ kind: 'test_container', id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops' }] }; await F.hsLoad();
     store.reply.managed_host_remove = { done: true, stopped: 0 }; await F.hsClick(mk('[data-hsdel]', { hsdel: 'h1' })); await F.hsClick(mk('[data-hsdelok]', { hsdelok: 'h1' }));
     ok(/當下沒有在跑的/.test(S.hs.msg.text), 'reason: hs_r2_stopped_zero');
     delete store.has.managed_host_log; ok(/連主機做過什麼<\/div><div class="apn">這一版 AIB 還沒有/.test(F.hsLogHtml('seat_h')), 'reason: hs_log_not_gated');

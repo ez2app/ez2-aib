@@ -13,8 +13,6 @@ k 'const apPvLabel = (p) => p.name + '\'' · '\'' + (dfltModel(p.id) || '\''它�
 k '${A.mode === '\''host'\'' ? hsRow(A) : hsRowOff(A)}' '${A.mode === '\''host'\'' ? hsRow(A) : '\'''\''}'
 # PGSE2 (S1d:ebab8 04:4x 套模板進我的 AI 夥伴 + 可管的主機各模式都有)
 k 'S.pt.seat = S.add.mineSeat; S.pt.seatMsg = null;' 'S.pt.seatMsg = null;'
-# PGSE3 (S1d:ebab8 04:4x 套模板進我的 AI 夥伴 + 可管的主機各模式都有)
-k '<button type="button" class="apr" data-hsoff=' '<button type="button" class="apr" data-hspick='
 # PGSE4 (S1d:ebab8 04:4x 套模板進我的 AI 夥伴 + 可管的主機各模式都有)
 k '${ptSeatBox(x) || `<div class="apn apwarn">' '${'\'''\'' || `<div class="apn apwarn">'
 # PGSG1 (S1d:改人格三欄(08de5 persona_read / persona_set 新形狀))
@@ -43,8 +41,6 @@ k '(p.models || []).some((m) => m.id === A.model) ? A.model : '\'''\'');' 'true 
 k '${m.dflt ? '\''(預設)'\'' : '\'''\''}${m.used ? '\''(用過)'\'' : '\'''\''}' '${m.used ? '\''(用過)'\'' : '\'''\''}'
 # PGSJ5 (S1f:08de5 A13 模型清單 + Andy 05:1x 按品牌就重讀模型與用量)
 k 'const [v, u] = await Promise.all([soft(get('\''/api/v1/version'\'')).catch(() => null), soft(get('\''/api/v1/usage'\'')).catch(() => null)]);' 'const [v, u] = await Promise.all([soft(get('\''/api/v1/version'\'')).catch(() => null), null]);'
-# PGSK1 (S1f:f163c L1 伺服器 / 測試機兩組)
-k '<div class="aplab apgold">伺服器</div>${chips}' '${chips}'
 # PGSK2 (S1f:f163c L1 伺服器 / 測試機兩組)
 k 'if (x.closest('\''[data-hstest]'\'')) { S.add.hsOffMsg = thX().testNo; return render(); }' ' '
 # PGNK1 (S1g:3e53b capabilities.net(sandboxnet r7 §16)+ Andy 05:5x DECISION 十七 Windows 只是提示 + f163c 討論研究不能上網)
@@ -150,8 +146,10 @@ k ': QW_NAME[nm] || qwRaw(nm) || '\''額度'\'';' ': qwRaw(nm) || '\''額度'\''
 # PGQA5 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k '(wm % 1440 === 0 ? wm / 1440 + '\'' 天'\'' :' '('
 # PGHSV1(Andy 11-29 14:55:伺服器不能交給夥伴)
-k '    const H = S.hs, SV = (H.list || []).filter((h) => h.kind === '\''server'\''), L = (H.list || []).filter(hsGive);' '    const H = S.hs, SV = (H.list || []).filter((h) => h.kind === '\''server'\''), L = H.list || [];'
-# PGHSV2(Andy 11-29 14:55:伺服器不能交給夥伴)
-k 'SV.length ? '\''<div class="apn">還沒有可以交給夥伴的主機</div>'\'' : ' ''
+k '${why}${svl}`);' '${why}`);'
 # PGHSV3(3e53b:只列 test_container,別的 kind 也不列)
-k 'const hsGive = (h) => !h.kind || h.kind === '\''test_container'\'';' 'const hsGive = (h) => h.kind !== '\''server'\'';'
+k 'const hsGive = (h) => h.kind === '\''test_container'\'';' 'const hsGive = (h) => h.kind !== '\''server'\'';'
+# PGHSV2(別的模式不列可點的主機;區標題是測試容器)
+k '`<div class="trm bad" data-hsoffmsg>${esc(HS_OTHER_NO)}</div>`' ''\'''\'''
+# PGHSV4(別的模式不列可點的主機;區標題是測試容器)
+k '<div class="aplab apgold">${esc(hsW('\''ct'\''))}</div>${rows}' '<div class="aplab apgold">伺服器</div>${rows}'
