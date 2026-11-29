@@ -425,7 +425,7 @@ k 'handoff_target_pending: '\''這一版還不能交:' 'handoff_target_pending_x
 # HSB5 管理主機的席照樣帶交接單送出(c2f0b B3)
 k "    if (A.mode === 'host' && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_alone;" "    if (false && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_alone;"
 # SRV1 伺服器也能勾給席(6770f 210c83ce9e 登記伺服器)
-k 'L = (H.list || []).filter((h) => h.kind !== '\''server'\''), SV' 'L = (H.list || []), SV'
+k 'L = (H.list || []).filter(hsGive), SV' 'L = (H.list || []), SV'
 # SRV2 授權行不核形狀就畫(6770f 210c83ce9e 登記伺服器)
 k '/.test(r.reach_line) ? { name: body.name, line: r.reach_line, open:' '/.test(r.reach_line) || typeof r.reach_line === '\''string'\'' ? { name: body.name, line: r.reach_line, open:'
 # SRV3 不帶 from manual(6770f 210c83ce9e 登記伺服器)

@@ -2962,7 +2962,7 @@ const hsChecks = (async () => {
       ok(/data-hsf="from"[^>]*><small class="hsh">同一個 tailnet 才填,沒有就留空/.test(fh) && /<ul class="hsnote">(<li>[^<]+<\/li>){3}<\/ul>/.test(fh), 'reason: hs_form_help_below_and_list');
       S.hs.f = null; }
     ok(ws.includes('aria-label="這台的 tailnet 位址"') && !/出口 IP/.test(ws.slice(ws.indexOf('  const HS_WHY'), ws.indexOf('  function hsRow('))), 'reason: hs_server_from_is_tailnet');
-    const L0 = store.reply.managed_host_list; store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops', kind: 'test' }, { id: 's1', name: 'srv-a', addr: '192.0.2.20', port: 22, user: 'aibreach', kind: 'server' }] }; await F.hsLoad();
+    const L0 = store.reply.managed_host_list; store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops', kind: 'test_container' }, { id: 's1', name: 'srv-a', addr: '192.0.2.20', port: 22, user: 'aibreach', kind: 'server' }] }; await F.hsLoad();
     hh = F.hsRow(S.add); ok(/data-hspick="h1"/.test(hh) && !/data-hspick="s1"/.test(hh) && hh.includes('只檢查連線的伺服器(不能勾給夥伴):srv-a'), 'reason: hs_server_not_pickable');
     store.reply.managed_host_list = L0; await F.hsLoad();
     // 代號重複(這裡的 host_name_taken = 名稱撞,不是「已交給夥伴」);複製鈕複製那一行
@@ -2973,7 +2973,7 @@ const hsChecks = (async () => {
     S.hs.reach = null; S.hs.f = null;
     // ebab8 22:1x:左欄 功能 › 主機 也有同一張表(srvOpen 一個入口、兩處叫);開在哪一處就只畫在那一處
     const LM = {}, FM = {}; let saved = 0; ctx.lFoldMap = () => LM; ctx.fFoldMap = () => FM; ctx.lSave = () => { saved++; }; ctx.TH_G = { 'zh-TW': { title: '主機' } }; ctx.askLang = () => 'zh-TW';
-    store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops', kind: 'test' }, { id: 's1', name: 'srv-a', addr: '192.0.2.20', port: 22, user: 'aibreach', kind: 'server' }] }; await F.hsLoad();
+    store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops', kind: 'test_container' }, { id: 's1', name: 'srv-a', addr: '192.0.2.20', port: 22, user: 'aibreach', kind: 'server' }] }; await F.hsLoad();
     // Andy 11-29 07:28 / 07:38:左欄主機模組重新設計 —— 一台一張卡(狀態點 + 名字 + 下一步 + 三步進度),位址 / 使用者 / SHA256 點開才出,說明收合,不寫死字(HS_W 四語)
     ctx.HR_CODES = ['ok', 'no_key', 'no_answer', 'refused', 'unexpected']; ctx.gW = () => ({ no_answer: '連不到(逾時)' }); let hrN = 0, glN = 0; ctx.hrCheck = async () => { hrN++; }; ctx.guideLoad = () => { glN++; return Promise.resolve(); }; store.has.host_reach = true;
     const hx = (id) => ({ closest: (q) => (q === '[data-hsx]' ? { dataset: { hsx: id } } : null) });
@@ -3045,6 +3045,9 @@ const hsChecks = (async () => {
     store.reply.managed_host_list = { hosts: [sv] }; await F.hsLoad(); h = F.hsRowOff({ mode: 'work', rowOpen: 'hosts' });
     ok(!h.includes('data-hsoff=') && h.includes('還沒有可以交給夥伴的主機') && !h.includes('還沒有登記主機') && h.includes('web-1'), 'reason: hs_off_server_only_words');
     ok(!/要管就先在「伺服器」加|under “Servers” first|「サーバー」でホストとして|「서버」에서 호스트로/.test(ws), 'reason: hs_test_no_points_to_server');
+    store.reply.managed_host_list = { hosts: [{ id: 'x1', name: 'lap', kind: 'laptop', addr: '10.0.0.9', port: 22, user: 'u' }, { id: 'h2', name: 'ct', kind: 'test_container', addr: '10.0.0.8', port: 22, user: 'u' }] }; await F.hsLoad();
+    const off = F.hsRowOff({ mode: 'work', rowOpen: 'hosts' }), on = F.hsRow({ mode: 'host', hosts: [] });
+    ok(off.includes('data-hsoff="h2"') && !off.includes('data-hsoff="x1"') && on.includes('data-hspick="h2"') && !on.includes('data-hspick="x1"'), 'reason: hs_only_test_containers_offered');
     store.reply.managed_host_list = keepList; await F.hsLoad(); }
   ok(ws.includes("const hso = x.closest('[data-hsoff]'); if (hso) { S.add.hsOffMsg = HS_OTHER_NO; return render(); }") && ws.includes("S.pt.seat = S.add.mineSeat; S.pt.seatMsg = null;") && ws.includes("<div class=\"aplab\">套用我的權限模板</div>${ptSeatBox(x) || "), 'reason: s1d_mine_wired');
   ok(ws.includes("${chips}${svl}${hsTestChips()}${msg}") && ws.includes("${rows}${svl}${rl}${form}${hsTestChips()}") && ws.includes("if (x.closest('[data-hstest]')) { S.add.hsOffMsg = thX().testNo; return render(); }") && !ws.includes('猜 managed_host_list'), 'reason: s1f_hosts_groups');

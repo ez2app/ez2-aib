@@ -9851,9 +9851,11 @@
     return `<div class="aplab apgold">${esc(thX().title)}</div><div class="apl hsoff">${ok.slice(0, 20).map((m) => `<button type="button" class="apr" data-hstest="${esc(String(m.name || ''))}"><b>${esc(String(m.name || ''))}</b><i>${esc(thX().tap)}</i></button>`).join('')}</div>`;
   }
   const HS_OTHER_NO = '這一版還沒有:別的模式還不能另外開主機;要管主機,模式選「管理主機」';
+  // 3e53b 11-29 14:58:能交給夥伴的只有測試容器(aibd host_open_check 整張只收 test_container);清單沒帶 kind 的照舊列
+  const hsGive = (h) => !h.kind || h.kind === 'test_container';
   function hsRowOff(A) {
     // Andy 11-29 14:55:只檢查連線的伺服器不能交給夥伴(aibd host_open_check 也只收測試容器)⇒ 不列成「點一下開」,另寫一行
-    const H = S.hs, SV = (H.list || []).filter((h) => h.kind === 'server'), L = (H.list || []).filter((h) => h.kind !== 'server');
+    const H = S.hs, SV = (H.list || []).filter((h) => h.kind === 'server'), L = (H.list || []).filter(hsGive);
     if (A.rowOpen === 'hosts' && H.list === null && hsHas('list') && !H.ld) { H.ld = true; hsLoad().finally(() => { H.ld = false; }); }
     const chips = !hsHas('list') ? '<div class="apn">管理主機:這一版 AIB 還沒有</div>' : H.list === null ? '<div class="apn">讀取中…</div>' : L.length ? `<div class="apl hsoff">${L.map((h) => `<button type="button" class="apr" data-hsoff="${esc(h.id)}"><b>${esc(h.name)}</b><i>點一下開</i></button>`).join('')}</div>` : SV.length ? '<div class="apn">還沒有可以交給夥伴的主機</div>' : '<div class="apn">還沒有登記主機;模式選「管理主機」可以加</div>';
     const svl = SV.length ? `<div class="apn hssv">只檢查連線的伺服器(不能勾給夥伴):${esc(SV.map((h) => h.name).join('、'))}</div>` : '';
@@ -9938,7 +9940,7 @@
     return `<div class="thh hsh0"><b>${esc(T.title)}</b>${F ? '' : `<button type="button" class="k sm2" data-srvnew="1">${esc(hsW('add'))}</button>`}</div><details class="hshelp"><summary class="hshelps">${esc(hsW('help'))}</summary><ul class="hsnote"><li>${esc(hsW('h1'))}</li><li>${esc(hsW('h2'))}</li><li>${esc(hsW('h3'))}</li></ul></details>${rows}${F ? srvFormHtml(H) : ''}${msg}`;
   }
   function hsRow(A) {
-    const H = S.hs, L = (H.list || []).filter((h) => h.kind !== 'server'), SV = (H.list || []).filter((h) => h.kind === 'server'), sel = (A.hosts || []).filter((id) => L.some((h) => h.id === id));
+    const H = S.hs, L = (H.list || []).filter(hsGive), SV = (H.list || []).filter((h) => h.kind === 'server'), sel = (A.hosts || []).filter((id) => L.some((h) => h.id === id));
     const sum = sel.length ? sel.map((id) => (L.find((h) => h.id === id) || {}).name).join('、') : '還沒選';
     const rows = H.list === null ? '<div class="apn">讀取中…</div>' : L.length ? `<div class="apl">${L.map((h) => H.del === h.id
       ? `<div class="cfm rgc">從清單拿掉「${esc(h.name)}」?立刻生效:用它的夥伴之後連不到,正在跑的會被停掉。<span class="ptact"><button type="button" class="k" data-hsdelno="1">不拿掉</button><button type="button" class="go danger" data-hsdelok="${esc(h.id)}" ${H.busy ? 'disabled' : ''}>拿掉</button></span></div>`
