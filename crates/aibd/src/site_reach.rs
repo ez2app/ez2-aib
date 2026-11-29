@@ -19,12 +19,16 @@
 //! 3e53b L2).
 
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// How long an answer for the same row is used again instead of connecting (3e53b L2).
 pub const REUSE_SECS: u64 = 30;
 /// The longest one check may take, seconds (as `host_reach::WAIT_S`).
 pub const WAIT_S: u64 = 20;
+/// How long after its start a check is still taken to be running. One that never said it ended
+/// (the task that ran it panicked, was dropped, returned early) would hold its row for good
+/// (3e53b L1 on 01f3db9d7d): past this it is taken as gone.
+pub const HELD_SECS: u64 = WAIT_S + 10;
 
 /// What one check found. Closed: the page has its own words for each, ssh's never reach it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,7 +195,8 @@ pub fn shown(kept: Option<(&str, Code, u64)>, pin_now: &str, running: bool) -> S
     }
 }
 
-/// What to do when a check of a row is wanted.
+/// What to do when a check of a row is wanted. A caller that gets `Busy` waits for that check's
+/// answer or says "being checked": `Busy` is never taken as "got in".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Turn {
     /// Connect; [`Turns::ended`] must be called with what it found.
@@ -206,15 +211,19 @@ pub enum Turn {
 /// starts with nothing running and nothing to use again.
 #[derive(Debug, Default)]
 pub struct Turns {
-    running: BTreeSet<String>,
+    /// The rows a check runs for, and when each started.
+    running: BTreeMap<String, u64>,
     last: BTreeMap<String, (String, Code, u64)>,
 }
 
 impl Turns {
     /// A check of row `id` (its pin `pin_now`) is wanted at `now` (seconds).
     pub fn ask(&mut self, id: &str, pin_now: &str, now: u64) -> Turn {
-        if self.running.contains(id) {
-            return Turn::Busy;
+        if let Some(since) = self.running.get(id) {
+            // a clock set back keeps it held; only time that really passed lets go
+            if now < *since || now - *since <= HELD_SECS {
+                return Turn::Busy;
+            }
         }
         if let Some((p, code, at)) = self.last.get(id) {
             // an answer from the future (the clock was set back) is not used again
@@ -222,7 +231,7 @@ impl Turns {
                 return Turn::Reuse(*code);
             }
         }
-        self.running.insert(id.to_owned());
+        self.running.insert(id.to_owned(), now);
         Turn::Run
     }
 
@@ -233,9 +242,11 @@ impl Turns {
             .insert(id.to_owned(), (pin_then.to_owned(), code, now));
     }
 
-    /// Whether a check of this row runs now.
-    pub fn running(&self, id: &str) -> bool {
-        self.running.contains(id)
+    /// Whether a check of this row is taken to run at `now`.
+    pub fn running(&self, id: &str, now: u64) -> bool {
+        self.running
+            .get(id)
+            .is_some_and(|since| now < *since || now - *since <= HELD_SECS)
     }
 }
 
@@ -295,6 +306,12 @@ mod tests {
         ] {
             assert_eq!(c(status, timed_out, err), Code::HostkeyMismatch, "reason: wrong_key_read_as_something_else {err:?}");
         }
+        // what the first real host_exec said on 11-29 (the ssh file's path was cut at a blank and
+        // the jump's ssh never started): not a refusal, not "no way there", not a wrong key
+        assert_eq!(
+            c(Some(255), false, "Can't open user config file /Users/someone/Library/Application: No such file or directory\r\nbanner exchange: Connection to UNKNOWN port 65535: Broken pipe\r\n"),
+            Code::Other
+        );
         // a refusal that does not tell which side: nothing is guessed
         assert_eq!(
             c(Some(255), false, "Permission denied (publickey).\n"),
@@ -405,7 +422,7 @@ mod tests {
     fn one_check_a_row_at_a_time_and_a_fresh_answer_is_used_again() {
         let mut t = Turns::default();
         assert_eq!(t.ask("h_1", "p", 1000), Turn::Run);
-        assert!(t.running("h_1"));
+        assert!(t.running("h_1", 1000));
         assert_eq!(
             t.ask("h_1", "p", 1001),
             Turn::Busy,
@@ -414,7 +431,7 @@ mod tests {
         // another row is its own
         assert_eq!(t.ask("h_2", "q", 1001), Turn::Run);
         t.ended("h_1", "p", Code::HopRefused, 1005);
-        assert!(!t.running("h_1"));
+        assert!(!t.running("h_1", 1005));
         assert_eq!(t.ask("h_1", "p", 1006), Turn::Reuse(Code::HopRefused));
         assert_eq!(
             t.ask("h_1", "p", 1005 + REUSE_SECS - 1),
@@ -439,5 +456,26 @@ mod tests {
             Turn::Run,
             "reason: answer_from_the_future_used"
         );
+        // 3e53b L1: a check that never says it ended does not hold its row for good
+        let mut t = Turns::default();
+        assert_eq!(t.ask("h_9", "p", 5000), Turn::Run);
+        assert_eq!(t.ask("h_9", "p", 5000 + HELD_SECS), Turn::Busy);
+        assert!(t.running("h_9", 5000 + HELD_SECS));
+        assert!(!t.running("h_9", 5000 + HELD_SECS + 1));
+        assert_eq!(
+            t.ask("h_9", "p", 5000 + HELD_SECS + 1),
+            Turn::Run,
+            "reason: a_lost_check_holds_its_row_for_good"
+        );
+        // the one that took over holds it from its own start; the clock set back lets nothing go
+        assert_eq!(t.ask("h_9", "p", 5000 + HELD_SECS + 2), Turn::Busy);
+        assert_eq!(
+            t.ask("h_9", "p", 10),
+            Turn::Busy,
+            "reason: clock_set_back_let_go"
+        );
+        // a lost check left no answer: nothing is used again, and Busy is not a code that opens
+        t.ended("h_9", "p", Code::Unreachable, 6000);
+        assert_eq!(t.ask("h_9", "p", 6001), Turn::Reuse(Code::Unreachable));
     }
 }
