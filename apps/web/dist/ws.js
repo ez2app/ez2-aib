@@ -132,22 +132,22 @@
   // pv12 樣張五段(Andy 11-29「五段 可以」):管主機席角標與同名席碼、停下的原因列、管主機重開的卡字、站容器收回、停掉的席給「再啟動」
   const SR_W = {
     'zh-TW': { host: '管主機', hostSeat: '管主機的席', again: '再啟動', againT: '再啟動 @{x}(同一席開新的一段,之前的對話還在)', finger: '要按指紋', afterClean: '查乾淨後才能按',
-      stopped: '已停下', pending: '準備中', stuck: '停不乾淨(底下可能還有程序在跑,AIB 會再查)', left: ',還有 {x} 個', lowered: '已停下,再啟動後用新的權限', hostWaits: '管主機的席不會自己回來,要你按再啟動。', stop: '。',
+      stopped: '已停下', pending: '準備中', stuck: '停不乾淨(底下可能還有程序在跑);等一下沒好就按「再停一次」', stuckLeft: '停不乾淨,還有 {x} 個沒停;按「再停一次」', restop: '再停一次', restopArm: '再按一次停止', lowered: '已停下,再啟動後用新的權限', hostWaits: '管主機的席不會自己回來,要你按再啟動。', stop: '。',
       cRestart: '再啟動管主機的席 {x}', cModel: '管主機的席 {x} 換模型', cClear: '清空管主機的席 {x} 開新的一段', kMate: '夥伴', kBrand: '品牌', kModel: '模型', kNote: '交接單', kAfter: '之後', kHost: '主機', kFinger: '指紋',
       aKeep: '接原本的對話;它原本那幾台主機再交給它', aClear: '舊對話不帶,新的一段先讀交接單;它原本那幾台主機再交給它', aNoAsk: '之後它對這幾台下的指令不會再逐條問你', aHosts: '哪幾台與金鑰指紋,以系統視窗為準', aEach: '這次按一次;之後從頁面再啟動、換模型、清對話,每次各再按一次',
       site: '可交給夥伴的網站容器:{x}', take: '收回網站鑰匙', takeAsk: '收回「{x}」的鑰匙?立刻生效:用它的夥伴之後連不到,正在跑的會被停掉。按「收回」後要按指紋。', takeNo: '不收回', takeOk: '收回' },
     en: { host: 'Hosts', hostSeat: 'Host-managing seat', again: 'Start again', againT: 'Start @{x} again (same seat, new session; the earlier conversation is kept)', finger: 'Needs your fingerprint', afterClean: 'Available once it is clean',
-      stopped: 'Stopped', pending: 'Getting ready', stuck: 'Not stopped cleanly (processes may still be running; AIB will check again)', left: ', {x} left', lowered: 'Stopped. Start it again to use the new permissions', hostWaits: 'A host-managing seat does not come back by itself; press Start again.', stop: '.',
+      stopped: 'Stopped', pending: 'Getting ready', stuck: 'Not stopped cleanly (processes may still be running). If it does not clear shortly, press Stop again', stuckLeft: 'Not stopped cleanly, {x} still running. Press Stop again', restop: 'Stop again', restopArm: 'Press once more to stop', lowered: 'Stopped. Start it again to use the new permissions', hostWaits: 'A host-managing seat does not come back by itself; press Start again.', stop: '.',
       cRestart: 'Start host-managing seat {x} again', cModel: 'Change the model of host-managing seat {x}', cClear: 'Clear host-managing seat {x} and begin anew', kMate: 'Partner', kBrand: 'Brand', kModel: 'Model', kNote: 'Handoff note', kAfter: 'Then', kHost: 'Hosts', kFinger: 'Fingerprint',
       aKeep: 'Continues its conversation; its hosts are handed to it again', aClear: 'The old conversation is not carried over, the new one reads the handoff note first; its hosts are handed to it again', aNoAsk: 'Its commands on those hosts will not be asked one by one', aHosts: 'Which hosts and their key fingerprints: the system window is authoritative', aEach: 'Once now; later each Start again, model change or clear from this page asks once more',
       site: 'Site container you can hand to a partner: {x}', take: 'Take back the site key', takeAsk: 'Take back the key of “{x}”? Takes effect at once: partners using it can no longer connect and running work is stopped. You confirm with your fingerprint after pressing Take back.', takeNo: 'Keep it', takeOk: 'Take back' },
     ja: { host: 'ホスト管理', hostSeat: 'ホストを管理する席', again: '再起動', againT: '@{x} を再起動(同じ席で新しい区切り。以前の会話は残ります)', finger: '指紋が必要', afterClean: '確認が取れたら押せます',
-      stopped: '停止しました', pending: '準備中', stuck: '停止しきれていません(下でプロセスが動いている可能性があります。AIB がもう一度確認します)', left: '、残り {x} 件', lowered: '停止しました。再起動すると新しい権限になります', hostWaits: 'ホストを管理する席は自動では戻りません。「再起動」を押してください。', stop: '。',
+      stopped: '停止しました', pending: '準備中', stuck: '停止しきれていません(下でプロセスが動いている可能性があります)。しばらくしても直らなければ「もう一度停止」を押してください', stuckLeft: '停止しきれていません。残り {x} 件。「もう一度停止」を押してください', restop: 'もう一度停止', restopArm: 'もう一度押すと停止', lowered: '停止しました。再起動すると新しい権限になります', hostWaits: 'ホストを管理する席は自動では戻りません。「再起動」を押してください。', stop: '。',
       cRestart: 'ホストを管理する席 {x} を再起動', cModel: 'ホストを管理する席 {x} のモデルを変更', cClear: 'ホストを管理する席 {x} を消去して新しく開始', kMate: 'パートナー', kBrand: 'ブランド', kModel: 'モデル', kNote: '引き継ぎ書', kAfter: 'この後', kHost: 'ホスト', kFinger: '指紋',
       aKeep: '元の会話を引き継ぎ、元のホストをもう一度渡します', aClear: '古い会話は持ち越さず、新しい区切りはまず引き継ぎ書を読みます。元のホストをもう一度渡します', aNoAsk: '以後、これらのホストへの指示は一件ずつ確認しません', aHosts: 'どのホストと鍵の指紋かは、システムの画面が正です', aEach: '今回 1 回。以後このページからの再起動・モデル変更・消去のたびにもう 1 回',
       site: 'パートナーに渡せるサイトコンテナ:{x}', take: 'サイトの鍵を回収', takeAsk: '「{x}」の鍵を回収しますか?すぐに有効:使っているパートナーは接続できなくなり、実行中の作業は止まります。「回収」を押した後に指紋が必要です。', takeNo: '回収しない', takeOk: '回収' },
     ko: { host: '호스트 관리', hostSeat: '호스트를 관리하는 좌석', again: '다시 시작', againT: '@{x} 다시 시작(같은 좌석에서 새 구간. 이전 대화는 남습니다)', finger: '지문 필요', afterClean: '정리가 확인되면 누를 수 있습니다',
-      stopped: '멈췄습니다', pending: '준비 중', stuck: '깨끗이 멈추지 못했습니다(아래에서 프로세스가 아직 돌 수 있습니다. AIB가 다시 확인합니다)', left: ', {x}개 남음', lowered: '멈췄습니다. 다시 시작하면 새 권한이 적용됩니다', hostWaits: '호스트를 관리하는 좌석은 저절로 돌아오지 않습니다. 「다시 시작」을 누르세요.', stop: '.',
+      stopped: '멈췄습니다', pending: '준비 중', stuck: '깨끗이 멈추지 못했습니다(아래에서 프로세스가 아직 돌 수 있습니다). 잠시 뒤에도 그대로면 「다시 멈추기」를 누르세요', stuckLeft: '깨끗이 멈추지 못했습니다. {x}개가 아직 돌고 있습니다. 「다시 멈추기」를 누르세요', restop: '다시 멈추기', restopArm: '한 번 더 누르면 멈춥니다', lowered: '멈췄습니다. 다시 시작하면 새 권한이 적용됩니다', hostWaits: '호스트를 관리하는 좌석은 저절로 돌아오지 않습니다. 「다시 시작」을 누르세요.', stop: '.',
       cRestart: '호스트를 관리하는 좌석 {x} 다시 시작', cModel: '호스트를 관리하는 좌석 {x} 모델 바꾸기', cClear: '호스트를 관리하는 좌석 {x} 비우고 새로 시작', kMate: '파트너', kBrand: '브랜드', kModel: '모델', kNote: '인계서', kAfter: '이후', kHost: '호스트', kFinger: '지문',
       aKeep: '원래 대화를 이어 가고, 원래 호스트를 다시 넘깁니다', aClear: '이전 대화는 가져가지 않고 새 구간은 먼저 인계서를 읽습니다. 원래 호스트를 다시 넘깁니다', aNoAsk: '이후 이 호스트들에 내리는 명령은 하나씩 묻지 않습니다', aHosts: '어느 호스트인지와 키 지문은 시스템 창이 기준입니다', aEach: '이번에 한 번. 이후 이 페이지에서 다시 시작·모델 바꾸기·비우기를 할 때마다 한 번씩',
       site: '파트너에게 넘길 수 있는 사이트 컨테이너: {x}', take: '사이트 키 회수', takeAsk: '「{x}」의 키를 회수할까요? 바로 적용됩니다: 이 키를 쓰는 파트너는 접속할 수 없고 실행 중인 작업은 멈춥니다. 「회수」를 누른 뒤 지문이 필요합니다.', takeNo: '회수 안 함', takeOk: '회수' },
@@ -157,11 +157,13 @@
   const srW = (k, x) => (typeof fpSay === 'function' ? fpSay : (t) => t)(SR_W[srLang()][k]).replace('{x}', () => String(x == null ? '' : x));
   const srHost = (s) => !!s && s.mode === 'host';
   const srStuck = (s) => { const x = lastSession(s.seat_id); return !!x && x.holds_slot === true && x.state !== 'running' && x.state !== 'pending'; };
-  const srStuckSay = (s) => { const x = lastSession(s.seat_id), v = x && x.stop && Array.isArray(x.stop.survivors) ? x.stop.survivors.length : 0; return srW('stuck') + (v ? srW('left', v) : ''); };
+  const srStuckSay = (s) => { const x = lastSession(s.seat_id), v = x && x.stop && Array.isArray(x.stop.survivors) ? x.stop.survivors.length : 0; return v ? srW('stuckLeft', v) : srW('stuck'); };
+  // 3e53b M1:停不乾淨的席要留「再停一次」(還有活著的程序 aibd 不會自己再查,要人再按);仍送 session_stop 同一段
+  const srRestop = (s) => { if (!srStuck(s)) return ''; const x = lastSession(s.seat_id), id = String(x.id || x.session_id); return `<button type="button" class="stop" data-stop="${esc(id)}" ${S.sending ? 'disabled' : ''}>${esc(S.stopArm === id ? srW('restopArm') : srW('restop'))}</button>`; };
   // 這一頁看到它因為調低權限被停下:記住停下的是哪一段,開了新的一段就不再算
   const srLowered = (s) => !!(S.lowered && Object.prototype.hasOwnProperty.call(S.lowered, s.seat_id) && S.lowered[s.seat_id] === String((lastSession(s.seat_id) || {}).id || ''));
   const srMarkLowered = (id, r) => { if (!(r && r.restart_asks_owner && r.stopped)) return; S.lowered = S.lowered || {}; S.lowered[id] = String((lastSession(id) || {}).id || ''); };
-  const srCol = (s, cls) => { const stuck = srStuck(s), note = stuck ? srW('afterClean') : srHost(s) || s.mode === 'dgrs' ? srW('finger') : ''; return `<span class="srcol"><button type="button" class="${cls}" data-restart="${esc(s.seat_id)}" title="${esc(srW('againT', seatName(s)))}" ${stuck ? 'disabled' : ''}>${esc(srW('again'))}</button>${note ? `<small>${esc(note)}</small>` : ''}</span>`; };
+  const srCol = (s, cls) => { const stuck = srStuck(s), note = stuck ? srW('afterClean') : srHost(s) || s.mode === 'dgrs' || srLowered(s) ? srW('finger') : ''; return `<span class="srcol">${srRestop(s)}<button type="button" class="${cls}" data-restart="${esc(s.seat_id)}" title="${esc(srW('againT', seatName(s)))}" ${stuck ? 'disabled' : ''}>${esc(srW('again'))}</button>${note ? `<small>${esc(note)}</small>` : ''}</span>`; };
   const srMark = (s) => (srHost(s) ? `<i class="hsm" role="img" aria-label="${esc(srW('hostSeat'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="13" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 7.5h.01M7 16.5h.01" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></i>` : '');
   const srCode = (s) => { const f = seatShort(s), i = f.lastIndexOf('·'); return i > 0 ? `<small class="ppcode">${esc(f.slice(i + 1))}</small>` : ''; };
   const srTag = (s) => (srHost(s) ? `<b class="hstag">${esc(srW('host'))}</b>` : '');
@@ -7802,7 +7804,7 @@
     approval_answer: (b) => { if (typeof oaW !== 'function') return ['回答核准請求', []]; const W = oaW(), m = (oaState(b.card_id).meta) || {}; return [W.fpTitle(m.who || W.some, m.op || W.op.other), [[W.fpHold, W.holdS[b.choice] || String(b.choice), true], [W.fpLen, Number.isFinite(m.len) ? W.chars(m.len) : '']]]; },
     net_card_answer: (b) => { const c = netCard(b.request_id) || {}, o = (c.choices || []).find((x) => x && x.id === b.choice) || {}; return ['讓 ' + (c.seat_id ? fpAt(c.seat_id) : '夥伴') + ' 連 ' + String(c.dest_name || c.dest_ip || '內網'), [['夥伴', c.seat_id ? fpAt(c.seat_id) : ''], ['目的地', String(c.dest_ip || '') + ':' + String(c.dest_port || ''), true], ['開放', o.id ? netAlwaysWords(o, c) : String(b.choice), true]].concat(b.choice === 'always' ? [['影響', netAlwaysWho(c), true]] : [])]; },
     // 08de5 A11(734e430144):完全權限的席重開 / 換模型 / 清空也要本人驗證
-    seat_restart: (b) => (typeof srHostCard === 'function' && srHostCard('restart', b)) || ['再啟動 ' + fpAt(b.seat_id), [['夥伴', fpAt(b.seat_id), true], ['之後', '接原本的對話,照現在的權限繼續跑']]],
+    seat_restart: (b) => (typeof srHostCard === 'function' && srHostCard('restart', b)) || ['再啟動 ' + fpAt(b.seat_id), [['夥伴', fpAt(b.seat_id), true], ['之後', '接原本的對話,照現在設定的權限繼續跑']]],
     seat_model_set: (b) => (typeof srHostCard === 'function' && srHostCard('model', b, [[srW('kModel'), String(b.model), true]])) || ['把 ' + fpAt(b.seat_id) + ' 換成 ' + b.model, [['夥伴', fpAt(b.seat_id)], ['模型', b.model, true], ['之後', '下一個回合起用新模型']]],
     seat_clear: (b) => (typeof srHostCard === 'function' && srHostCard('clear', b, [[srW('kNote'), fpWhen(b.handoff_at)]])) || ['清空 ' + fpAt(b.seat_id) + ' 開新的一段', [['夥伴', fpAt(b.seat_id), true], ['交接單', fpWhen(b.handoff_at)], ['之後', '舊對話不帶,新的一段先讀交接單']]],
     repo_register: (b) => ['登記程式倉 ' + b.name, [['倉', b.path], ['之後', '開夥伴只用名字,不再填路徑']]],
@@ -9982,7 +9984,7 @@
     if (!hsHas('add')) return ''; // 沒有 managed_host_add 就整區不畫
     if (S.hs.list === null && !S.hs.ld && hsHas('list')) { S.hs.ld = true; hsLoad().finally(() => { S.hs.ld = false; }); } // 剛打開頁面左欄就要看得到伺服器與站容器(原本要先開過新增夥伴視窗)
     const H = S.hs, SV = (H.list || []).filter((h) => h.kind === 'server'), T = TH_G[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TH_G['zh-TW'], F = H.f && H.at === 'rail';
-    const loose = hsSites().filter((c) => !SV.some((h) => h.id === c.via)).map((c) => `<div class="hsc ok on"><div class="hscx">${hsSiteHtml(c)}</div></div>`).join('');
+    const loose = hsSites().filter((c) => !SV.some((h) => h.id === c.via)).map((c) => `<div class="hsc"><div class="hscx">${hsSiteHtml(c)}</div></div>`).join('');
     const rows = SV.length || loose ? SV.map(hsCardHtml).join('') + loose : F || H.list === null ? '' : `<div class="apn">${esc(hsW('none'))}</div>`;
     const msg = H.at === 'rail' && H.msg ? `<div class="trm${H.msg.bad ? ' bad' : ''}" data-hsmsg>${esc(H.msg.text)}</div>${H.msg.repair ? `<div class="hsact"><button type="button" class="go hsgo" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}` : '';
     return `<div class="thh hsh0"><b>${esc(T.title)}</b>${F ? '' : `<button type="button" class="k sm2" data-srvnew="1">${esc(hsW('add'))}</button>`}</div><details class="hshelp"><summary class="hshelps">${esc(hsW('help'))}</summary><ul class="hsnote"><li>${esc(hsW('h1'))}</li><li>${esc(hsW('h2'))}</li><li>${esc(hsW('h3'))}</li></ul></details>${rows}${F ? srvFormHtml(H) : ''}${msg}`;
@@ -10195,7 +10197,7 @@
     } catch (e) { const c = ptCode(e); P.del = ''; if (c === 'unknown_act_type') P.off = PT_OFF; else P.msg = { bad: true, text: '沒有刪:' + ptWhy(e) }; P.busy = false; if (c === 'template_changed' || c === 'template_unknown') return ptLoad(); }
     render();
   }
-  // 已開的夥伴:夥伴列上「權限模板」⇒ 選一個套用。調高要驗證;調高調低都是再啟動這一位之後才生效(DECISION §一-2),重開前不說已經改好
+  // 已開的夥伴:夥伴列上「權限模板」⇒ 選一個套用。調高要驗證;調高調低都是再啟動這一位之後才生效(DECISION §一-2),再啟動前不說已經改好
   function ptSeatBtn(s) {
     if (!s || isArch(s)) return '';
     return `<button type="button" class="k ${S.pt.seat === s.seat_id ? 'on' : ''}" data-ptsa="${esc(s.seat_id)}" title="把一個權限模板套到這一位" aria-expanded="${S.pt.seat === s.seat_id}">權限模板</button>`;

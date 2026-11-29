@@ -4208,7 +4208,7 @@ lateChecks.push((async () => {
   const box = vm.createContext({ S, esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), isArch: (s) => s.state === 'archived', seatName: (s) => s.display, seatShort: (s) => s.short || s.display,
     lastSession: (id) => S.sess[id] || null, isStopped: (s) => { const x = S.sess[s.seat_id]; return !x || !(x.state === 'running' || x.state === 'pending'); },
     seatById: (id) => S.seats.find((s) => s.seat_id === id), fpAt: (id) => '@' + id, askLang: () => 'zh-TW' });
-  vm.runInContext(ws.slice(a, b) + '\nthis.F = { SR_W, srW, srStuck, srStuckSay, srCol, srMark, srCode, srTag, srLowered, srMarkLowered, stopLines, srHostCard };', box);
+  vm.runInContext(ws.slice(a, b) + '\nthis.F = { SR_W, srW, srStuck, srStuckSay, srRestop, srCol, srMark, srCode, srTag, srLowered, srMarkLowered, stopLines, srHostCard };', box);
   const F = box.F, H = { seat_id: 'h', display: '研究員', short: '研究員·0d0e', mode: 'host', provider: 'claude' }, D = { seat_id: 'd', display: '研究員', mode: 'dgrs' }, W = { seat_id: 'w', display: '做事', mode: 'work' };
   S.seats = [H, D, W]; S.sess = { h: { id: 's1', state: 'exited' }, d: { id: 's2', state: 'running' }, w: { id: 's3', state: 'exited' } };
   const keys = Object.keys(F.SR_W['zh-TW']);
@@ -4224,9 +4224,15 @@ lateChecks.push((async () => {
   S.sess.d = { id: 's9', state: 'exited' }; ok(!F.srLowered(D) && !F.stopLines().includes('data-restart="d"'), 'reason: sr_lowered_forgotten_after_new_session');
   // 停不乾淨:還佔著位子 ⇒ 鈕停用、寫查乾淨後才能按;乾淨的 stop_unconfirmed 照一般停下
   S.sess.h = { id: 's1', state: 'stop_unconfirmed', holds_slot: true, stop: { survivors: [11, 12] } };
-  ok(F.srStuck(H) && /data-restart="h"[^>]*disabled>/.test(F.srCol(H, 'go')) && F.srCol(H, 'go').includes('<small>查乾淨後才能按</small>') && F.srStuckSay(H).endsWith(',還有 2 個') && F.stopLines().includes('停不乾淨'), 'reason: sr_stuck_disables_restart ' + F.srCol(H, 'go'));
+  ok(F.srStuck(H) && /data-restart="h"[^>]*disabled>/.test(F.srCol(H, 'go')) && F.srCol(H, 'go').includes('<small>查乾淨後才能按</small>') && F.srStuckSay(H) === '停不乾淨,還有 2 個沒停;按「再停一次」' && F.stopLines().includes('停不乾淨'), 'reason: sr_stuck_disables_restart ' + F.srCol(H, 'go'));
+  // 3e53b M1:停不乾淨一定有鈕可按(席窗與原因列都走 srCol)
+  ok(/<button type="button" class="stop" data-stop="s1" >再停一次<\/button>/.test(F.srCol(H, 'go')) && F.stopLines().includes('data-stop="s1"'), 'reason: sr_stuck_keeps_stop_button ' + F.srCol(H, 'go'));
+  S.stopArm = 's1'; ok(F.srRestop(H).includes('>再按一次停止<'), 'reason: sr_restop_arm'); S.stopArm = null;
+  S.sess.h = { id: 's1', state: 'stop_unconfirmed', holds_slot: true, stop: { survivors: [] } };
+  ok(F.srStuckSay(H) === '停不乾淨(底下可能還有程序在跑);等一下沒好就按「再停一次」' && F.srRestop(H).includes('data-stop="s1"'), 'reason: sr_stuck_without_survivors');
+  { const U = { seat_id: 'u', display: 'x' }; S.sess.u = { id: 's7', state: 'exited' }; F.srMarkLowered('u', { restart_asks_owner: true, stopped: true }); ok(F.srCol(U, 'go').includes('<small>要按指紋</small>'), 'reason: sr_lowered_restart_says_finger'); }
   S.sess.h = { id: 's1', state: 'stop_unconfirmed', holds_slot: false };
-  ok(!F.srStuck(H) && !/disabled/.test(F.srCol(H, 'go')) && !F.srCol(W, 'go').includes('<small>'), 'reason: sr_clean_stop_restartable');
+  ok(!F.srStuck(H) && !F.srCol(H, 'go').includes('data-stop') && !/disabled/.test(F.srCol(H, 'go')) && !F.srCol(W, 'go').includes('<small>'), 'reason: sr_clean_stop_restartable');
   const C = F.srHostCard('restart', { seat_id: 'h' });
   ok(C[0] === '再啟動管主機的席 @h' && C[1].some(([k, v, up]) => k === '之後' && v.includes('主機再交給它') && up) && C[1].some(([, v, up]) => v === '之後它對這幾台下的指令不會再逐條問你' && up) && C[1].some(([k, v]) => k === '主機' && v.includes('以系統視窗為準')) && C[1].some(([k, v]) => k === '指紋' && v.startsWith('這次按一次')), 'reason: sr_host_card ' + JSON.stringify(C));
   ok(F.srHostCard('restart', { seat_id: 'd' }) === null && F.srHostCard('model', { seat_id: 'h' }, [['模型', 'x', true]])[0] === '管主機的席 @h 換模型' && F.srHostCard('clear', { seat_id: 'h' })[0] === '清空管主機的席 @h 開新的一段', 'reason: sr_host_card_by_act');

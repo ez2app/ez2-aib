@@ -46,6 +46,12 @@ k 'return i > 0 ? `<small class="ppcode">' 'return false ? `<small class="ppcode
 # SR19 左欄不自己讀主機清單
 k 'S.hs.ld = true; hsLoad().finally(' 'S.hs.ld = true; Promise.resolve().finally('
 
+# SR20 停不乾淨沒有鈕可按(3e53b M1)
+k '<span class="srcol">${srRestop(s)}<button' '<span class="srcol"><button'
+# SR21 還有活著的程序卻說等一下
+k 'return v ? srW('\''stuckLeft'\'', v) : srW('\''stuck'\'');' 'return srW('\''stuck'\'');'
+# SR22 調低停下的列沒寫要按指紋
+k 's.mode === '\''dgrs'\'' || srLowered(s) ? srW('\''finger'\'')' 's.mode === '\''dgrs'\'' ? srW('\''finger'\'')'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-pv12five-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-pv12five-fc7f9: 全咬"
