@@ -525,6 +525,14 @@ pub const VERIFY_TOOL: &str = "mcp__aibd__seat_verify";
 /// was opened bound to; aibd refuses every other mode and a seat with no brain bound.
 pub const BRAIN_TOOL: &str = "mcp__aibd__brain_note";
 
+/// C18: the talk tools a host seat keeps: reads of its inbox and of its conversations, which
+/// aibd narrows to the owner's words. No send, post, status line, handoff or proposal.
+pub const HOST_READS: [&str; 3] = [
+    "mcp__aibd__seat_inbox",
+    "mcp__aibd__thread_list",
+    "mcp__aibd__thread_view",
+];
+
 /// host_list / host_exec (B3 slice 4): a host seat's tools on its assigned test containers.
 pub const HOST_TOOLS: [&str; 2] = ["mcp__aibd__host_list", "mcp__aibd__host_exec"];
 
@@ -719,7 +727,13 @@ pub fn talk_args(config_path: &str, mode: &str) -> Vec<String> {
 
 /// [`talk_args`] with the gate switch given (tests; `gate` = [`now_gate_on`]).
 pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> {
-    let mut allowed: Vec<&str> = TALK_TOOLS.to_vec();
+    // C18 (3e53b 20:29 condition 4a): a host seat talks to nobody; it keeps three reads of the
+    // owner's words and its host tools (aibd refuses the rest, host_exec::host_seat_gate)
+    let mut allowed: Vec<&str> = if mode == "host" {
+        HOST_READS.to_vec()
+    } else {
+        TALK_TOOLS.to_vec()
+    };
     if crate::seat_pending::mode_may_read(Some(mode)) {
         allowed.extend(PENDING_TOOLS);
         allowed.push(VERIFY_TOOL);
@@ -746,7 +760,8 @@ pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> 
     // c19: the status-line gate's hooks ride in their own settings file. Not for a work seat:
     // its sandbox comes in its own `--settings` (aib-seatopen pipe.rs), and a second one could
     // take that one's place: its hooks go into that one ([`fold_gate_into_work_settings`]).
-    if gate && mode != "work" {
+    // C18: nor a host seat's, which writes no status line (seat_now is refused to it)
+    if gate && mode != "work" && mode != "host" {
         a.push("--settings".into());
         a.push(
             gate_settings_path(std::path::Path::new(config_path))
@@ -3747,6 +3762,23 @@ mod tests {
         for t in ["pending_", "seat_receipt", "brain_note", "seat_verify"] {
             assert!(!h[3].contains(t), "reason: host_seat_gets {t}");
         }
+        // C18: exactly its three reads and two host tools, and no status-line gate
+        assert_eq!(
+            h[3],
+            "mcp__aibd__seat_inbox,mcp__aibd__thread_list,mcp__aibd__thread_view,mcp__aibd__host_list,mcp__aibd__host_exec",
+            "reason: host_seat_tools {}",
+            h[3]
+        );
+        assert!(
+            !h.iter().any(|w| w == "--settings"),
+            "reason: host_seat_gets_the_gate {h:?}"
+        );
+        assert!(
+            talk_args_with(p.to_str().unwrap(), "dgrs", true)
+                .iter()
+                .any(|w| w == "--settings"),
+            "reason: dgrs_seat_lost_the_gate"
+        );
         for m in ["safe", "work", "dgrs"] {
             assert!(
                 !talk_args_with(p.to_str().unwrap(), m, true)[3].contains("host_exec"),

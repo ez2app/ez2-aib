@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# HG1–HG7 (C18, c2f0b LIST-host-seat-outbound-tools r1; 3e53b PREREAD r1 + 20:29 裁定 甲): a host
+# HG1–HG11 (C18, c2f0b LIST-host-seat-outbound-tools r1; 3e53b PREREAD r1 + 20:29 裁定 甲): a host
 # seat's token reaches its six acts and nothing else, at two fences each with its own test: the
 # guard (a host-only token goes to /act alone) and the act gate (a closed list; the seat is host
 # by its token or by its record). Not knifed, said as it is: a store that cannot be read is
@@ -16,6 +16,8 @@ hx() { python3 -I scripts/knife.py crates/aibd/src/host_exec.rs "$1" "$2" --expe
         -- cargo test -p aibd --locked --lib "host_exec::tests::$3"; }
 tk() { python3 -I scripts/knife.py crates/aibd/src/seat_token.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "seat_token::tests::$3"; }
+sr() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "seats::tests::$3"; }
 sk() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "seat_token::tests::$3"; }
 # HG1 the guard lets a host seat's token list seats, write the tree or read another's folder
@@ -49,4 +51,22 @@ tk '            g.host_only.remove(&old);' \
 sk '    let token = crate::seat_token::tokens().issue_mode(seat_id, mode).map_err(' \
    '    let token = crate::seat_token::tokens().issue(seat_id).map_err(' \
    aibds_own_start_issues_by_mode
-echo "knives-c18-hostgate: 7/7 bite"
+# HG8 a host seat posts in a conversation (its brought-back turn answer lands there)
+gi crates/aibd/src/threads.rs \
+   '    if s.host && !s.is_person() {' \
+   '    if s.host && !s.is_person() && false {' \
+   a_host_seats_answer_stays_in_its_own_window
+# HG9 the conversation is told nothing where the host seat's answer would have been
+gi crates/aibd/src/reply_back.rs \
+   '        if code.as_deref() == Some(crate::host_exec::HOST_TOOLS_ONLY) {' \
+   '        if code.as_deref() == Some("nope") {' \
+   a_host_seats_answer_stays_in_its_own_window
+# HG10 a host seat is given the talk tools (send, post, status line, handoff, proposal)
+sr '    let mut allowed: Vec<&str> = if mode == "host" {' \
+   '    let mut allowed: Vec<&str> = if mode == "nope" {' \
+   a_seat_gets_aibds_one_server_and_its_two_tools_only
+# HG11 a host seat gets the status-line gate (it would be stopped every turn for no seat_now)
+sr '    if gate && mode != "work" && mode != "host" {' \
+   '    if gate && mode != "work" {' \
+   a_seat_gets_aibds_one_server_and_its_two_tools_only
+echo "knives-c18-hostgate: 11/11 bite"

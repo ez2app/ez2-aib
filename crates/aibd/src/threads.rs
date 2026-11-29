@@ -663,6 +663,16 @@ pub(crate) async fn load(
 
 /// `thread_send {thread_id, body, to?, idem_key?}`.
 pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
+    // C18 (3e53b PREREAD r1 point 1 a): a host seat posts in no conversation. The one fence for
+    // every path that posts as a seat, its brought-back turn answer included (reply_back only
+    // puts aibd's fixed words in its place); its answers stay in its own window.
+    if s.host && !s.is_person() {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            crate::host_exec::HOST_TOOLS_ONLY,
+            "a host seat's words stay in its own window",
+        );
+    }
     // N-ws-doc-link (5d33a CHECKLIST-doc-link D2): a post's document is registered by aibd or
     // the import, never by the sender, or a seat could hand the person's page any file
     if body.get("doc").is_some() {
