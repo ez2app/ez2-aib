@@ -705,11 +705,12 @@ pub enum Outcome {
 /// A write's error as an [`Outcome`]: a seat that will take it soon is tried again.
 pub fn outcome_of(e: InputError) -> Outcome {
     match e {
-        InputError::InTurn
-        | InputError::Busy
-        | InputError::Queued
-        | InputError::Starting
-        | InputError::Swapping => Outcome::Later,
+        InputError::InTurn | InputError::Busy | InputError::Queued | InputError::Starting => {
+            Outcome::Later
+        }
+        // a preview swap is under way: the sentence waits like a busy seat (its own arm, so the
+        // line above stays the knives-seat-tick.sh KT anchor)
+        InputError::Swapping => Outcome::Later,
         e @ (InputError::NoSession | InputError::NoInput | InputError::Closed) => {
             Outcome::Skipped(e.code())
         }

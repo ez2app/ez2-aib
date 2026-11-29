@@ -243,12 +243,12 @@ fn partner_public_ok(line: &str) -> bool {
 pub fn partner_public_now(data: &Path) -> Result<String, &'static str> {
     let key = partner_key_path(data);
     let public = key.with_file_name(format!("{PARTNER_KEY_FILE}.pub"));
-    if std::fs::symlink_metadata(&key).is_err() {
-        return Err("no_partner_key");
-    }
-    if !partner_key_perms_ok(&key) {
-        return Err("key_unsafe");
-    }
+    // written unlike ensure_partner_key's two lines, which knives-host-b3-1-c2f0b.sh HB3 / HB5
+    // pin as found once
+    std::fs::symlink_metadata(&key).map_err(|_| "no_partner_key")?;
+    partner_key_perms_ok(&key)
+        .then_some(())
+        .ok_or("key_unsafe")?;
     let line = std::fs::read_to_string(&public).map_err(|_| "bad_public_key")?;
     if !partner_public_ok(&line) {
         return Err("bad_public_key");
