@@ -81,13 +81,25 @@ python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
    -- cargo test -p aibd --locked --lib a_seat_that_ends_soon_after_coming_back_failed_to
 # RJ-H1 a host seat comes back by itself when aibd starts (3e53b 11-29 16:10, f163c: a preview started again)
 python3 -I scripts/knife.py crates/aibd/src/revive.rs \
-   '    mode == Some("host")' \
-   '    false && mode == Some("host") // knife' \
+   '        Some(Some("host")) => Some(Skip::HostWaits),' \
+   '        Some(Some("host")) => None, // knife' \
    --expect-fail a_host_seat_waits_for_the_owner_when_aibd_starts \
    -- cargo test -p aibd --locked --lib a_host_seat_waits_for_the_owner_when_aibd_starts
 # RJ-H2 the start-up loop does not ask (the seat is rejoined whatever its mode)
 python3 -I scripts/knife.py crates/aibd/src/revive.rs \
-   '            Ok(()) if waits_for_owner(meta.as_ref().and_then(|m| m.mode.as_deref())) => {' \
-   '            Ok(()) if false && waits_for_owner(meta.as_ref().and_then(|m| m.mode.as_deref())) => { // knife' \
+   '            Ok(()) => match waits_for_owner(meta.as_ref()) {' \
+   '            Ok(()) => match waits_for_owner(meta.as_ref()).filter(|_| false) { // knife' \
    --expect-fail a_host_seat_waits_for_the_owner_when_aibd_starts \
    -- cargo test -p aibd --locked --lib a_host_seat_waits_for_the_owner_when_aibd_starts
+# RJ-H3 a seat whose record or mode is not read comes back by itself (3e53b 11-29 L1)
+python3 -I scripts/knife.py crates/aibd/src/revive.rs \
+   '        _ => Some(Skip::ModeUnknownWaits),' \
+   '        _ => None, // knife' \
+   --expect-fail a_seat_whose_mode_is_not_read_waits_for_the_owner_when_aibd_starts \
+   -- cargo test -p aibd --locked --lib a_seat_whose_mode_is_not_read_waits_for_the_owner_when_aibd_starts
+# RJ-H4 aibd's start does not ask again once the record is read again (3e53b 11-29 L1)
+python3 -I scripts/knife.py crates/aibd/src/revive.rs \
+   '    if let Some(why) = waits_for_owner(Some(&meta)).filter(|_| at_start) {' \
+   '    if let Some(why) = waits_for_owner(Some(&meta)).filter(|_| at_start && false) { // knife' \
+   --expect-fail aibds_start_asks_again_once_the_record_is_read_again \
+   -- cargo test -p aibd --locked --lib aibds_start_asks_again_once_the_record_is_read_again

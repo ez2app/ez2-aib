@@ -45,6 +45,9 @@ pub enum Skip {
     Folder,
     /// A host seat is not picked up by itself when aibd starts: the owner starts it again.
     HostWaits,
+    /// Nor is a seat whose record or mode is not read, or whose mode aibd does not know: what
+    /// cannot be told from a host seat waits as one (3e53b 11-29 L1).
+    ModeUnknownWaits,
 }
 
 impl Skip {
@@ -61,6 +64,7 @@ impl Skip {
             Skip::StopUnconfirmed => "stop_unconfirmed",
             Skip::Folder => "folder_refused",
             Skip::HostWaits => "host_seat_waits_for_owner",
+            Skip::ModeUnknownWaits => "seat_mode_unknown_waits",
         }
     }
 }
@@ -431,11 +435,13 @@ pub async fn after_start(st: AppState) -> usize {
             note(&st, "seat.rejoin_ignored_older", p).await;
         }
         let done = match what {
-            // a host seat stays stopped until the owner starts it from the page
-            Ok(()) if waits_for_owner(meta.as_ref().and_then(|m| m.mode.as_deref())) => {
-                Err(Skip::HostWaits)
-            }
-            Ok(()) => rejoin(&st, &seat, meta).await,
+            // a host seat, or one whose mode is not read, stays stopped until the owner
+            // starts it from the page
+            Ok(()) => match waits_for_owner(meta.as_ref()) {
+                Some(why) => Err(why),
+                // asked once more when the record is read again (a waiting change rewrites it)
+                None => rejoin_with(&st, &seat, meta, None, true).await,
+            },
             Err(why) => Err(why),
         };
         match done {
@@ -581,7 +587,7 @@ pub async fn start_fresh(
     if aib_store::ARCHIVED == seat.state {
         return Err(NotRestarted::Archived);
     }
-    rejoin_with(st, &seat, meta, Some(conv))
+    rejoin_with(st, &seat, meta, Some(conv), false)
         .await
         .map_err(NotRestarted::Skip)
 }
@@ -609,25 +615,33 @@ async fn restart_once(st: &AppState, seat_id: &str) -> Result<String, NotRestart
     rejoin(st, &seat, meta).await.map_err(NotRestarted::Skip)
 }
 
-/// Whether a seat of `mode` is left stopped when aibd starts again (3e53b 11-29 16:10, from
-/// f163c: a preview started again brought its host seat back with nobody there). The owner's
-/// fingerprint opened a host seat with its hosts; a start of aibd is not the owner, so the
-/// seat waits, stopped, for the owner's own restart from the page (which goes on as before).
-pub fn waits_for_owner(mode: Option<&str>) -> bool {
-    mode == Some("host")
+/// Why a seat is left stopped when aibd would start it by itself (its own start, the next
+/// account of a full one), `None` when it may be started (3e53b 11-29 16:10, from f163c: a
+/// preview started again brought its host seat back with nobody there). The owner's
+/// fingerprint opened a host seat with its hosts; aibd is not the owner, so the seat waits,
+/// stopped, for the owner's own restart from the page. L1: a seat with no record, no mode, or
+/// a mode aibd does not know waits too — only a mode known not to be a host seat's is started.
+pub fn waits_for_owner(meta: Option<&SeatMeta>) -> Option<Skip> {
+    match meta.map(|m| m.mode.as_deref()) {
+        Some(Some("host")) => Some(Skip::HostWaits),
+        Some(Some("safe" | "work" | "dgrs")) => None,
+        _ => Some(Skip::ModeUnknownWaits),
+    }
 }
 
 async fn rejoin(st: &AppState, seat: &Seat, meta: Option<SeatMeta>) -> Result<String, Skip> {
-    rejoin_with(st, seat, meta, None).await
+    rejoin_with(st, seat, meta, None, false).await
 }
 
 /// [`rejoin`], or with `fresh` a new conversation of that id (seat_clear): no resume, and the
-/// kept id is not filled.
+/// kept id is not filled. `at_start`: aibd's own start, which asks [`waits_for_owner`] again
+/// once the record is read again.
 async fn rejoin_with(
     st: &AppState,
     seat: &Seat,
     meta: Option<SeatMeta>,
     fresh: Option<String>,
+    at_start: bool,
 ) -> Result<String, Skip> {
     let meta = meta.ok_or(Skip::NoConversationId)?;
     // §8 8b-2 (6770f): a merge's switch for this seat is applied now, then the record read again
@@ -651,6 +665,11 @@ async fn rejoin_with(
     .and_then(Result::ok)
     .flatten()
     .unwrap_or(meta);
+    // aibd's own start looked at the record as it was before the waiting change; it asks again
+    // with the record as it is now (3e53b 11-29 L1). A page's start is the fingerprint gate's.
+    if let Some(why) = waits_for_owner(Some(&meta)).filter(|_| at_start) {
+        return Err(why);
+    }
     let mode = plan(&meta, crate::seat_input::dgrs_input_on())?;
     let personas = st.personas.clone();
     let cards = tokio::task::spawn_blocking(move || personas.cards())
@@ -881,9 +900,11 @@ mod tests {
             let end = me[at..].find("\n}\n").unwrap();
             &me[at..at + end]
         };
-        assert!(body("async fn rejoin(st").contains("rejoin_with(st, seat, meta, None)"));
+        assert!(body("async fn rejoin(st").contains("rejoin_with(st, seat, meta, None, false)"));
+        assert!(body("pub async fn start_fresh(")
+            .contains("rejoin_with(st, &seat, meta, Some(conv), false)"));
         assert!(
-            body("pub async fn start_fresh(").contains("rejoin_with(st, &seat, meta, Some(conv))")
+            body("pub async fn after_start(").contains("rejoin_with(&st, &seat, meta, None, true)")
         );
         assert!(body("async fn restart_once(").contains("rejoin(st, &seat, meta)"));
         let with = body("async fn rejoin_with(");
@@ -1097,24 +1118,85 @@ mod tests {
     /// own restart is not this rule's.
     #[test]
     fn a_host_seat_waits_for_the_owner_when_aibd_starts() {
-        assert!(waits_for_owner(Some("host")), "reason: host_seat_rejoined");
-        for mode in [Some("safe"), Some("work"), Some("dgrs"), None] {
-            assert!(!waits_for_owner(mode), "reason: seat_left_stopped {mode:?}");
+        let id = Some("0b9c8a2e-1f3d-4c5b-9a7e-6d5c4b3a2f10");
+        assert_eq!(
+            waits_for_owner(Some(&meta("host", id))),
+            Some(Skip::HostWaits),
+            "reason: host_seat_rejoined"
+        );
+        for mode in ["safe", "work", "dgrs"] {
+            assert_eq!(
+                waits_for_owner(Some(&meta(mode, id))),
+                None,
+                "reason: seat_left_stopped {mode}"
+            );
         }
         assert_eq!(Skip::HostWaits.as_str(), "host_seat_waits_for_owner");
         let src = include_str!("revive.rs");
         let code = &src[..src.find("\nmod tests {").unwrap_or(0)];
-        // only the start-up loop asks: the guard sits in front of its rejoin
+        // the start-up loop asks: the guard sits in front of its rejoin
         assert!(
             code.contains(
-                "Ok(()) if waits_for_owner(meta.as_ref().and_then(|m| m.mode.as_deref())) => {\n                Err(Skip::HostWaits)"
+                "Ok(()) => match waits_for_owner(meta.as_ref()) {\n                Some(why) => Err(why),"
             ),
             "reason: start_up_does_not_ask"
         );
+        // its definition, the start-up loop, and the start-up's second look; no page's start
         assert_eq!(
             code.matches("waits_for_owner(").count(),
-            2,
+            3,
             "reason: asked_elsewhere"
+        );
+    }
+
+    /// 3e53b 11-29 L1: a seat with no record, no mode, or a mode aibd does not know is not
+    /// picked up by itself either (it was left to two later checks that happened to stop it).
+    #[test]
+    fn a_seat_whose_mode_is_not_read_waits_for_the_owner_when_aibd_starts() {
+        assert_eq!(
+            waits_for_owner(None),
+            Some(Skip::ModeUnknownWaits),
+            "reason: no_record_rejoined"
+        );
+        let mut m = meta("safe", Some("0b9c8a2e-1f3d-4c5b-9a7e-6d5c4b3a2f10"));
+        m.mode = None;
+        assert_eq!(
+            waits_for_owner(Some(&m)),
+            Some(Skip::ModeUnknownWaits),
+            "reason: no_mode_rejoined"
+        );
+        for odd in ["", "Host", "host ", "root"] {
+            m.mode = Some(odd.into());
+            assert_eq!(
+                waits_for_owner(Some(&m)),
+                Some(Skip::ModeUnknownWaits),
+                "reason: unknown_mode_rejoined {odd:?}"
+            );
+        }
+        assert_eq!(Skip::ModeUnknownWaits.as_str(), "seat_mode_unknown_waits");
+    }
+
+    /// 3e53b 11-29 L1: rejoin_with reads the record again after the waiting change; aibd's own
+    /// start asks again there, before the mode is planned, and only aibd's own start does.
+    #[test]
+    fn aibds_start_asks_again_once_the_record_is_read_again() {
+        let src = include_str!("revive.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap_or(0)];
+        let at = code.find("async fn rejoin_with(").unwrap();
+        let with = &code[at..];
+        let read = with.find("    .unwrap_or(meta);").unwrap();
+        let asked = with
+            .find("if let Some(why) = waits_for_owner(Some(&meta)).filter(|_| at_start) {\n        return Err(why);")
+            .expect("reason: start_up_does_not_ask_again");
+        let planned = with.find("let mode = plan(&meta").unwrap();
+        assert!(
+            read < asked && asked < planned,
+            "reason: asked_at_the_wrong_place"
+        );
+        assert_eq!(
+            code.matches(", true).await").count(),
+            1,
+            "reason: a_start_other_than_aibds_own_is_at_start"
         );
     }
 

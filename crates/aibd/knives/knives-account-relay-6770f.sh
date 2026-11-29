@@ -112,4 +112,8 @@ ar '        Some(other.as_str()) != id && book.label(other).to_lowercase() == la
 ar '    s.chars().skip(n.saturating_sub(4)).collect()' '    s.chars().skip(n).collect() // knife' names_that_look_alike_are_refused_and_the_card_shows_which_one
 # r4 N7 (f163c REVIEW-chain-r4) `Work` and `work` taken as two names
 ar '        Some(other.as_str()) != id && book.label(other).to_lowercase() == label.to_lowercase()' '        Some(other.as_str()) != id && book.label(other) == label // knife' names_that_look_alike_are_refused_and_the_card_shows_which_one
-echo "account-relay knives: 40/40 bite"
+# AR-H1 a host seat (or one whose mode is not read) is stopped for the next account (3e53b 11-29)
+ar '        Some(why) => Err(why.as_str()),' '        Some(_) => Ok(false), // knife' a_host_seat_is_not_stopped_for_the_next_account
+# AR-H2 the relay does not ask the mode before it looks for the handoff
+ar '    let dgrs = relay_mode(&meta)?;' '    let dgrs = meta.mode.as_deref() == Some("dgrs"); // knife' a_host_seat_is_not_stopped_for_the_next_account
+echo "account-relay knives: 42/42 bite"

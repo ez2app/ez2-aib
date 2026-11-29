@@ -956,6 +956,17 @@ pub fn relay_direction(order: &[String], from: &str, to: &str) -> &'static str {
 
 // ---- relaying a running seat (3e53b PRE-READ-multi-account §3 §4) ----
 
+/// Whether the seat is a dgrs one, for [`relay_ready`]. A host seat, or one whose mode is not
+/// read or not known, is not stopped and started on the next account by aibd at all: only the
+/// owner starts it (3e53b 11-29; it was left to there being no handoff). The reason is the
+/// one aibd's own start gives ([`crate::revive::waits_for_owner`]).
+pub fn relay_mode(meta: &aib_store::SeatMeta) -> Result<bool, &'static str> {
+    match crate::revive::waits_for_owner(Some(meta)) {
+        Some(why) => Err(why.as_str()),
+        None => Ok(meta.mode.as_deref() == Some("dgrs")),
+    }
+}
+
 /// May a waiting seat be relayed now? The reason it waits when not (`等接替`). A6: with no
 /// handoff read back, the seat is never stopped.
 pub fn relay_ready(
@@ -1130,6 +1141,7 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         return Err("no_longer_waits");
     };
     let fam = family(&meta.provider).ok_or("not_supported")?;
+    let dgrs = relay_mode(&meta)?;
     let handoff = handoff_read_back(st, seat_id, &meta.cwd);
     let (db, key) = (st.messages.clone(), format!("seat:{seat_id}"));
     let rows = tokio::task::spawn_blocking(move || db.open_to(&key, aib_store::PAGE_MAX))
@@ -1142,7 +1154,7 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         may_relay(&book, seat_id, t),
         book.relay_to(fam.name, seat_id, &from, t, |_| true)
             .is_some(),
-        meta.mode.as_deref() == Some("dgrs"),
+        dgrs,
         handoff.is_some(),
         queued,
     )?;
@@ -2658,6 +2670,55 @@ mod tests {
         assert!(still_waits(true, true));
         assert!(!still_waits(true, false), "reason: freed_seat_relayed");
         assert!(!still_waits(false, true), "reason: gone_seat_waits_forever");
+    }
+
+    /// 3e53b 11-29: a host seat, or a seat whose mode is not read, is never stopped for the
+    /// next account, said before the handoff is looked for; a dgrs seat is told as one.
+    #[test]
+    fn a_host_seat_is_not_stopped_for_the_next_account() {
+        let seat = |mode: Option<&str>| aib_store::SeatMeta {
+            seat_id: "seat_a".into(),
+            provider: "claude".into(),
+            role: None,
+            cwd: "/w".into(),
+            model: None,
+            model_pinned: false,
+            resume_id: None,
+            project_uid: None,
+            persona_uid: Some("p".into()),
+            brain_route: None,
+            updated_at: String::new(),
+            mode: mode.map(str::to_owned),
+            axis_id: None,
+            cabin: None,
+        };
+        assert_eq!(
+            relay_mode(&seat(Some("host"))),
+            Err("host_seat_waits_for_owner"),
+            "reason: host_seat_relayed"
+        );
+        for unread in [None, Some(""), Some("Host")] {
+            assert_eq!(
+                relay_mode(&seat(unread)),
+                Err("seat_mode_unknown_waits"),
+                "reason: unknown_mode_relayed {unread:?}"
+            );
+        }
+        assert_eq!(relay_mode(&seat(Some("safe"))), Ok(false));
+        assert_eq!(relay_mode(&seat(Some("work"))), Ok(false));
+        assert_eq!(relay_mode(&seat(Some("dgrs"))), Ok(true));
+        let src = include_str!("account_relay.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap_or(0)];
+        let at = code.find("async fn relay_one(").unwrap();
+        let one = &code[at..];
+        let asked = one
+            .find("let dgrs = relay_mode(&meta)?;")
+            .expect("reason: relay_does_not_ask_the_mode");
+        assert!(
+            asked < one.find("handoff_read_back(").unwrap()
+                && asked < one.find("relay_ready(").unwrap(),
+            "reason: mode_asked_after_the_handoff"
+        );
     }
 
     #[test]
