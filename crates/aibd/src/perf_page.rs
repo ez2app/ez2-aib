@@ -234,6 +234,105 @@ fn seats_line(chosen: &[&Proc]) -> String {
     line
 }
 
+/// What `perf_apply` lowers, decided before anything is lowered (預覽試跑, 3e53b M2): the ids the
+/// page named, and those of them aibd runs now.
+#[derive(Debug)]
+pub struct Lower<'a> {
+    pub ids: Vec<String>,
+    pub chosen: Vec<&'a Proc>,
+    /// Asked for, running, but lowered by aibd already (AUDIT-empty-finger #8): not asked again.
+    pub already: Vec<&'a str>,
+}
+
+/// [`apply`]'s checks, read only: the switch on, the items well formed, at least one running.
+pub fn plan_lower<'a>(on: bool, running: &'a [Proc], body: &Value) -> Result<Lower<'a>, Fail> {
+    if !on {
+        return Err((StatusCode::CONFLICT, "plugin_off"));
+    }
+    let ids = items_of(body)?;
+    let chosen: Vec<&Proc> = running.iter().filter(|p| ids.contains(&p.id)).collect();
+    if chosen.is_empty() {
+        return Err((StatusCode::CONFLICT, "not_running"));
+    }
+    let already: Vec<&str> = chosen
+        .iter()
+        .filter(|p| p.lowered)
+        .map(|p| p.id.as_str())
+        .collect();
+    let chosen: Vec<&Proc> = chosen.into_iter().filter(|p| !p.lowered).collect();
+    Ok(Lower {
+        ids,
+        chosen,
+        already,
+    })
+}
+
+/// The owner's window for lowering `chosen`.
+pub fn lower_ask(chosen: &[&Proc], by: &str) -> Ask {
+    let chosen_ids: Vec<&str> = chosen.iter().map(|p| p.id.as_str()).collect();
+    Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_APPLY,
+        resource: format!("降優先級 {} 個 · {}", chosen.len(), seats_line(chosen)),
+        params: serde_json::to_vec(&json!({"kind": "lower", "ids": chosen_ids,
+            "n": chosen.len()}))
+        .unwrap_or_default(),
+        by: by.to_owned(),
+    }
+}
+
+/// 預覽試跑: what [`apply`] would lower (each session aibd runs now) and skip.
+pub fn lower_would(l: &Lower) -> Value {
+    let lower: Vec<Value> = l
+        .chosen
+        .iter()
+        .map(|p| json!({"id": p.id, "seat": p.seat}))
+        .collect();
+    let skip: Vec<Value> = l
+        .ids
+        .iter()
+        .filter(|i| !l.chosen.iter().any(|p| &p.id == *i))
+        .map(|i| {
+            let why = if l.already.contains(&i.as_str()) {
+                "already_lowered"
+            } else {
+                "not_running"
+            };
+            json!({"id": i, "why": why})
+        })
+        .collect();
+    json!({"lower": lower, "skip": skip})
+}
+
+/// The confirm card's lines for lowering `count` sessions.
+pub fn lower_shown(count: usize) -> Value {
+    json!([{"k": "行程", "v": format!("{count} 個(AIB 自己開的)")},
+        {"k": "", "v": "只降優先級,不關、不殺"}])
+}
+
+/// 預覽試跑 (3e53b M1 M2): `perf_apply` while dry: the plan the run takes, nothing lowered.
+pub fn dry_act(on: bool, running: &[Proc], body: &Value, by: &str) -> Response {
+    let l = match plan_lower(on, running, body) {
+        Ok(l) => l,
+        Err((s, w)) => return refuse(s, w),
+    };
+    // all lowered already: the same answer the run gives, no window (AUDIT-empty-finger #8)
+    if l.chosen.is_empty() {
+        return Json(json!({"done": true, "nothing": true, "reason": "already_lowered"}))
+            .into_response();
+    }
+    let a = lower_ask(&l.chosen, by);
+    let shown = lower_shown(l.chosen.len());
+    let Some(ticket) = body["ticket"].as_str() else {
+        return crate::dryrun::asked(&a, shown);
+    };
+    if !crate::owner_ok::dry_for(ticket, &a) {
+        return crate::repos::not_approved();
+    }
+    let sha = crate::owner_ok::params_sha256(&a.params);
+    crate::dryrun::would(OP_APPLY, &sha, shown, lower_would(&l))
+}
+
 /// What an apply did.
 #[derive(Debug)]
 pub enum Done {
@@ -265,32 +364,20 @@ pub fn apply(
     approved: impl FnOnce(&str, &Ask) -> bool,
     mut set_low: impl FnMut(&str) -> Result<Lowered, &'static str>,
 ) -> Result<Done, Fail> {
-    if !on {
-        return Err((StatusCode::CONFLICT, "plugin_off"));
-    }
-    let ids = items_of(body)?;
-    let chosen: Vec<&Proc> = running.iter().filter(|p| ids.contains(&p.id)).collect();
-    if chosen.is_empty() {
-        return Err((StatusCode::CONFLICT, "not_running"));
-    }
+    let Lower {
+        ids,
+        chosen,
+        already,
+    } = plan_lower(on, running, body)?;
     // AUDIT-empty-finger-f163c-1128 #8: those aibd lowered already are not asked for again;
-    // none left ⇒ nothing to do, and no fingerprint
-    let chosen: Vec<&Proc> = chosen.into_iter().filter(|p| !p.lowered).collect();
+    // none left ⇒ nothing to do, and no fingerprint (the dry plan says the same)
     if chosen.is_empty() {
         return Ok(Done::Nothing {
             reason: "already_lowered",
         });
     }
     let chosen_ids: Vec<&str> = chosen.iter().map(|p| p.id.as_str()).collect();
-    let a = Ask {
-        category: aib_approve::category::Category::Command,
-        operation: OP_APPLY,
-        resource: format!("降優先級 {} 個 · {}", chosen.len(), seats_line(&chosen)),
-        params: serde_json::to_vec(&json!({"kind": "lower", "ids": chosen_ids,
-            "n": chosen.len()}))
-        .unwrap_or_default(),
-        by: by.to_owned(),
-    };
+    let a = lower_ask(&chosen, by);
     let Some(ticket) = body["ticket"].as_str() else {
         return Ok(Done::Asked {
             asked: ask(&a),
@@ -304,7 +391,14 @@ pub fn apply(
     let mut skipped: Vec<(String, &'static str)> = ids
         .iter()
         .filter(|i| !chosen_ids.contains(&i.as_str()))
-        .map(|i| (i.clone(), "not_running"))
+        .map(|i| {
+            let why = if already.contains(&i.as_str()) {
+                "already_lowered"
+            } else {
+                "not_running"
+            };
+            (i.clone(), why)
+        })
         .collect();
     let mut processes = 0;
     for id in chosen_ids {
@@ -337,6 +431,9 @@ pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Resp
     if kind != APPLY {
         return refuse(StatusCode::BAD_REQUEST, "type");
     }
+    if crate::dryrun::on() {
+        return dry_act(on, &running, &body, &by);
+    }
     // the ask is made here, not on a blocking thread: a batch of asks is collected per task
     let ss = st.sessions.clone();
     let done = apply(
@@ -355,8 +452,7 @@ pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Resp
                 Json(
                     json!({"done": false, "ticket": t, "reason": "owner_check_pending",
                     "count": count, "words": "降低 AIB 自己開的行程的優先級",
-                    "shown": [{"k": "行程", "v": format!("{count} 個(AIB 自己開的)")},
-                        {"k": "", "v": "只降優先級,不關、不殺"}]}),
+                    "shown": lower_shown(count)}),
                 ),
             )
                 .into_response(),
@@ -654,5 +750,43 @@ mod tests {
         let refs: Vec<&Proc> = ps.iter().collect();
         let line = seats_line(&refs);
         assert!(line.ends_with(" 另 2 席"), "{line}");
+    }
+
+    /// 預覽試跑 DR8 (3e53b M2): what a dry perf_apply says it would lower is what the run lowers.
+    #[test]
+    fn the_dry_plan_is_what_the_run_lowers() {
+        let running = procs(&["s_a", "s_b"]);
+        let body = json!({"items": [{"kind": "lower", "id": "s_b"}, {"kind": "lower", "id": "s_x"}],
+            "ticket": "t_1"});
+        let l = plan_lower(true, &running, &body).unwrap();
+        let would = lower_would(&l);
+        assert_eq!(would["lower"][0]["id"], "s_b");
+        assert_eq!(would["skip"], json!([{"id": "s_x", "why": "not_running"}]));
+        let a = lower_ask(&l.chosen, BY);
+        let mut called = Vec::new();
+        apply(
+            true,
+            &running,
+            &body,
+            BY,
+            |_| unreachable!(),
+            |t, x| t == "t_1" && x.params == a.params,
+            |id| {
+                called.push(id.to_owned());
+                one()
+            },
+        )
+        .unwrap();
+        let said: Vec<&str> = would["lower"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v["id"].as_str())
+            .collect();
+        assert_eq!(called, said, "reason: run_is_not_the_plan");
+        assert_eq!(
+            plan_lower(false, &running, &body).map(|_| ()),
+            Err((StatusCode::CONFLICT, "plugin_off"))
+        );
     }
 }

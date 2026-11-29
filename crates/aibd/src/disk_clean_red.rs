@@ -777,4 +777,30 @@ mod tests {
         assert!(!v.to_string().contains("secret-name"));
         assert_eq!(red.rows.len(), 1);
     }
+
+    /// 預覽試跑 (3e53b PRE-READ-pvtry-rejoin M3): a red delete has no dry plan, so while dry its
+    /// ask is `dry_run_unsupported` (owner_ok `ask_with`) and a ticket sent with it is never
+    /// approved (`approved_for` reads the switch); what keeps the files is that nothing moves
+    /// before that check: the act's only move (`apply_red`) is after it.
+    #[test]
+    fn a_red_delete_moves_nothing_before_the_owners_yes() {
+        let src = include_str!("disk_clean_red.rs");
+        let act = &src[src.find("pub async fn apply_red_act(").expect("act")..];
+        let act = &act[..act.find("\n}\n").expect("end")];
+        let yes = act
+            // split, so the act's own line stays the only one of its kind (a knife's anchor)
+            .find(concat!(
+                "    if !crate::owner_ok::",
+                "approved_for(&ticket, &ask) {"
+            ))
+            .expect("reason: red_act_without_the_owners_yes");
+        for w in ["apply_red(", "spawn_blocking(", "trash_dir("] {
+            let at = act.find(w).expect(w);
+            assert!(yes < at, "reason: red_moves_before_the_yes {w}");
+        }
+        assert!(
+            !crate::dryrun::PLANNED.contains(&OP_APPLY_RED),
+            "reason: red_delete_has_a_dry_plan"
+        );
+    }
 }

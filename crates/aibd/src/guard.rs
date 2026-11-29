@@ -63,6 +63,8 @@ pub const SEARCH: &str = "/api/v1/search";
 pub const PREVIEW: &str = "/api/v1/previews";
 /// `aibd ctl preview swap` (Andy 11-21 06:1x; PREREAD-previewswap): the start-up token only.
 pub const PREVIEW_SWAP: &str = "/api/v1/previews/{id}/swap";
+/// `aibd ctl preview dryrun` (DESIGN-preview-dryrun r1): the start-up token only, from the parent.
+pub const PREVIEW_DRYRUN: &str = "/api/v1/previews/{id}/dryrun";
 /// Inside a preview: its parent asks the running seats for their handoff before a swap.
 pub const PREVIEW_HANDOFF: &str = "/api/v1/preview/handoff";
 pub const PREFS: &str = "/api/v1/prefs/{name}";
@@ -144,6 +146,7 @@ pub const ROUTES: &[&str] = &[
     SEARCH,
     PREVIEW,
     PREVIEW_SWAP,
+    PREVIEW_DRYRUN,
     PREVIEW_HANDOFF,
     PREFS,
     NOW,

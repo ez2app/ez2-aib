@@ -103,6 +103,7 @@ pub mod disk_clean;
 pub mod disk_clean_dev;
 pub mod disk_clean_progress;
 pub mod disk_clean_red;
+pub mod dryrun;
 // account-relay: more than one account of a family of AI, the next one when one is full (6770f)
 pub mod account_relay;
 pub mod pr_api;

@@ -1475,21 +1475,33 @@ pub fn purge_some(trash: &Path, age: u64, now: SystemTime, only: Option<&[String
     (gone.len() as u64, gone.iter().map(|(_, b)| b).sum())
 }
 
-/// [`purge_some`], each item deleted and its size (for the clean log).
+/// [`purge_some`], each item deleted and its size (for the clean log): the very items
+/// [`purge_plan`] lists, deleted by [`purge_run`] (預覽試跑 3e53b M3: one plan, dry or real).
 pub fn purge_items(
     trash: &Path,
     age: u64,
     now: SystemTime,
     only: Option<&[String]>,
 ) -> Vec<(String, u64)> {
-    let mut out = Vec::new();
+    purge_run(trash, &purge_plan(trash, age, now, only))
+}
+
+/// 預覽試跑 (3e53b M2): the trash items [`purge_some`] deletes, with their size, read only; the
+/// run deletes these and no other ([`purge_run`]).
+pub fn purge_plan(
+    trash: &Path,
+    age: u64,
+    now: SystemTime,
+    only: Option<&[String]>,
+) -> Vec<(String, u64)> {
     if !trash_is_real(trash) {
-        return out;
+        return Vec::new();
     }
     let Ok(rd) = std::fs::read_dir(trash) else {
-        return out;
+        return Vec::new();
     };
     let now = secs(now);
+    let mut out = Vec::new();
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(at) = item_at(&name) else {
@@ -1502,17 +1514,37 @@ pub fn purge_items(
             continue; // not one the owner's window named
         }
         let p = trash.join(&name);
+        if p.symlink_metadata().is_err() {
+            continue;
+        }
+        out.push((name, size_of(&p)));
+    }
+    out.sort();
+    out
+}
+
+/// Deletes the items of `plan` from `trash` (each a child of the trash, links removed, never
+/// followed): each item that went, and its size.
+pub fn purge_run(trash: &Path, plan: &[(String, u64)]) -> Vec<(String, u64)> {
+    let mut out = Vec::new();
+    if !trash_is_real(trash) {
+        return out;
+    }
+    for (name, size) in plan {
+        if item_at(name).is_none() || name.contains(['/', '\\']) {
+            continue;
+        }
+        let p = trash.join(name);
         let Ok(m) = p.symlink_metadata() else {
             continue;
         };
-        let size = size_of(&p);
         let gone = if m.is_dir() && !m.file_type().is_symlink() {
             std::fs::remove_dir_all(&p)
         } else {
             std::fs::remove_file(&p)
         };
         if gone.is_ok() {
-            out.push((name, size));
+            out.push((name.clone(), *size));
         }
     }
     out
@@ -1606,8 +1638,25 @@ pub(crate) fn move_into(
     }
 }
 
-/// Moves each id of `scan` into `trash`, each checked again first. `procs` and `roots` are read
-/// now by the caller, not taken from the scan.
+/// What [`apply`] does with one id, decided before anything moves (預覽試跑, 3e53b M2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Planned {
+    Move {
+        /// The id's place among the ids asked (the trash item's name ends with it).
+        n: usize,
+        id: String,
+        path: PathBuf,
+        bytes: u64,
+    },
+    Skip {
+        id: String,
+        reason: &'static str,
+    },
+}
+
+/// Moves each id of `scan` into `trash`, each checked again first ([`plan_apply`], then
+/// [`run_apply`] on that very plan). `procs` and `roots` are read now by the caller, not taken
+/// from the scan.
 pub fn apply(
     scan: &Scan,
     ids: &[String],
@@ -1617,9 +1666,23 @@ pub fn apply(
     trash: &Path,
     now: SystemTime,
 ) -> Vec<Done> {
+    let plan = plan_apply(scan, ids, rules, roots, procs, now);
+    run_apply(scan, &plan, trash, now)
+}
+
+/// The checks of [`apply`], read only: each id still in the table, still a candidate now, not a
+/// link and the very entry scanned is a [`Planned::Move`]; anything else is skipped with why.
+pub fn plan_apply(
+    scan: &Scan,
+    ids: &[String],
+    rules: &[Rule],
+    roots: &Roots,
+    procs: Option<&[Proc]>,
+    now: SystemTime,
+) -> Vec<Planned> {
     let mut out = Vec::new();
     for (n, id) in ids.iter().enumerate() {
-        let skipped = |reason| Done::Skipped {
+        let skipped = |reason| Planned::Skip {
             id: id.clone(),
             reason,
         };
@@ -1673,6 +1736,49 @@ pub fn apply(
                 out.push(skipped("changed"));
                 continue;
             }
+        }
+        out.push(Planned::Move {
+            n,
+            id: id.clone(),
+            path: row.path.clone(),
+            bytes: row.bytes,
+        });
+    }
+    out
+}
+
+/// Moves what `plan` says moves, each entry looked at once more right before (not a link, the
+/// entry scanned): the plan's moves and no other.
+pub fn run_apply(scan: &Scan, plan: &[Planned], trash: &Path, now: SystemTime) -> Vec<Done> {
+    let mut out = Vec::new();
+    for p in plan {
+        let (n, id) = match p {
+            Planned::Skip { id, reason } => {
+                out.push(Done::Skipped {
+                    id: id.clone(),
+                    reason,
+                });
+                continue;
+            }
+            Planned::Move { n, id, .. } => (*n, id),
+        };
+        let skipped = |reason| Done::Skipped {
+            id: id.clone(),
+            reason,
+        };
+        let Some((_, row)) = scan.rows.iter().find(|(i, _)| i == id) else {
+            out.push(skipped("unknown_id"));
+            continue;
+        };
+        // looked at once more right before the move (the plan's look may be a moment ago)
+        let at_move = row.path.symlink_metadata();
+        if at_move.as_ref().is_ok_and(|m| m.file_type().is_symlink()) {
+            out.push(skipped("link"));
+            continue;
+        }
+        if at_move.is_err() || ident(&row.path) != Some(row.ident) {
+            out.push(skipped("changed"));
+            continue;
         }
         let item_name = format!("{}-{}-{n}", secs(now), id);
         let record =
@@ -1754,7 +1860,7 @@ fn scan_now_at(
         p.stage("purge", Duration::ZERO);
     });
     let trash = trash_dir(home);
-    let gone = purge_items(&trash, PURGE_SECS, now, None);
+    let gone = scan_purged(&trash, now, crate::dryrun::on());
     log_emptied(home, "empty_auto", PURGE_BY, &trash, &gone, now);
     let (cands, skips) = scan_all(rules, roots, procs, now);
     let mut rows = Vec::new();
@@ -1794,6 +1900,16 @@ fn scan_now_at(
         "trash": trash_json(&trash),
         "windows_rules_measured": false,
     })
+}
+
+/// The old trash a scan deletes first, each item and its size (for the clean log): none while
+/// dry (預覽試跑, 3e53b PRE-READ-pvtry-rejoin L1: a dry scan keeps the plan the dry acts read and
+/// deletes nothing; the next scan that is not dry purges).
+fn scan_purged(trash: &Path, now: SystemTime, scan_while_dry: bool) -> Vec<(String, u64)> {
+    if scan_while_dry {
+        return Vec::new();
+    }
+    purge_items(trash, PURGE_SECS, now, None)
 }
 
 pub(crate) fn plugin_on() -> Option<(PathBuf, bool)> {
@@ -2004,6 +2120,37 @@ pub async fn apply_act(st: AppState, body: Value, by: String) -> Response {
         return crate::repos::nothing_to_do("nothing_to_clean");
     }
     let ask = apply_ask(&scan, &ids, by);
+    // 預覽試跑 (3e53b M1 M2): the plan the run takes, nothing moved, no window
+    if crate::dryrun::on() {
+        let Some(ticket) = ticket else {
+            return crate::dryrun::asked(&ask, apply_shown(&scan, &ids));
+        };
+        if !crate::owner_ok::dry_for(&ticket, &ask) {
+            return crate::repos::not_approved();
+        }
+        let shown = apply_shown(&scan, &ids);
+        // the very roots the run reads (its seats' folders too), so dry and real plan alike
+        let sessions = st.sessions.clone();
+        let would = tokio::task::spawn_blocking(move || {
+            let now = SystemTime::now();
+            let procs = procs_now();
+            let plan = plan_apply(
+                &scan,
+                &ids,
+                &rules_here(),
+                &Roots::here_with(&sessions),
+                procs.as_deref(),
+                now,
+            );
+            apply_would(&plan, &purge_plan(&trash_dir(&home), PURGE_SECS, now, None))
+        })
+        .await;
+        let Ok(would) = would else {
+            return refuse(StatusCode::INTERNAL_SERVER_ERROR, "clean_failed");
+        };
+        let sha = crate::owner_ok::params_sha256(&ask.params);
+        return crate::dryrun::would(OP_APPLY, &sha, shown, would);
+    }
     let Some(ticket) = ticket else {
         return asked_shown(&ask, apply_shown(&scan, &ids));
     };
@@ -2065,6 +2212,30 @@ pub async fn apply_act(st: AppState, body: Value, by: String) -> Response {
         .into_response()
 }
 
+/// 預覽試跑: what [`run_apply`] would move and skip, and what the purge after it would delete.
+pub fn apply_would(plan: &[Planned], purge: &[(String, u64)]) -> Value {
+    let mut moves = Vec::new();
+    let mut skips = Vec::new();
+    for p in plan {
+        match p {
+            Planned::Move {
+                id, path, bytes, ..
+            } => moves.push(json!({"id": id, "path": path, "bytes": bytes})),
+            Planned::Skip { id, reason } => skips.push(json!({"id": id, "reason": reason})),
+        }
+    }
+    json!({"move": moves, "skip": skips, "purge": empty_would(purge)["delete"]})
+}
+
+/// 預覽試跑: the trash items the run would delete.
+pub fn empty_would(plan: &[(String, u64)]) -> Value {
+    let items: Vec<Value> = plan
+        .iter()
+        .map(|(n, b)| json!({"item": n, "bytes": b}))
+        .collect();
+    json!({"delete": items})
+}
+
 /// What `clean_empty` asks: nothing but the ticket.
 pub fn asked_empty(body: &Value) -> Option<Option<String>> {
     let o = body.as_object()?;
@@ -2124,6 +2295,7 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
         return crate::repos::nothing_to_do(why);
     }
     let ask = empty_ask(by.clone(), &listed);
+    let dry = crate::dryrun::on();
     let Some(ticket) = ticket else {
         let names = listed.clone();
         let bytes = tokio::task::spawn_blocking(move || {
@@ -2131,8 +2303,33 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
         })
         .await
         .unwrap_or(0);
-        return asked_shown(&ask, empty_shown(listed.len() as u64, bytes));
+        let shown = empty_shown(listed.len() as u64, bytes);
+        if dry {
+            return crate::dryrun::asked(&ask, shown);
+        }
+        return asked_shown(&ask, shown);
     };
+    // 預覽試跑 (3e53b M1 M2): the items the run deletes, nothing deleted
+    if dry {
+        // the same reason as the real run's: another list is trash_changed (3e53b N3)
+        let dry_this_list = crate::owner_ok::dry_for(&ticket, &ask);
+        if let Err(why) = empty_answer(dry_this_list, || crate::owner_ok::dry_held(&ticket, &ask)) {
+            return if why == "trash_changed" {
+                refuse(StatusCode::CONFLICT, why)
+            } else {
+                crate::repos::not_approved()
+            };
+        }
+        let plan = tokio::task::spawn_blocking(move || {
+            purge_plan(&trash, 0, SystemTime::now(), Some(&listed))
+        })
+        .await
+        .unwrap_or_default();
+        let bytes: u64 = plan.iter().map(|(_, b)| b).sum();
+        let shown = empty_shown(plan.len() as u64, bytes);
+        let sha = crate::owner_ok::params_sha256(&ask.params);
+        return crate::dryrun::would(OP_EMPTY, &sha, shown, empty_would(&plan));
+    }
     let this_list = crate::owner_ok::approved_for(&ticket, &ask);
     match empty_answer(this_list, || {
         matches!(
@@ -2145,6 +2342,7 @@ pub async fn empty_act(st: AppState, body: Value, by: String) -> Response {
         Err(_) => return crate::repos::not_approved(),
     }
     let got = tokio::task::spawn_blocking(move || {
+        // purge_items is purge_plan then purge_run: the very list a dry run shows
         let gone = purge_items(&trash, 0, SystemTime::now(), Some(&listed));
         log_emptied(&home, "empty", &by, &trash, &gone, SystemTime::now());
         (gone.len() as u64, gone.iter().map(|(_, b)| b).sum::<u64>())
@@ -2580,7 +2778,8 @@ pub fn patrol_start(st: &AppState) {
                     break;
                 };
                 let now = SystemTime::now();
-                if patrol_due(&home, now) {
+                // 預覽試跑 (3e53b PRE-READ-pvtry-rejoin L1): no patrol line is written while dry
+                if patrol_due(&home, now) && !crate::dryrun::on() {
                     let procs = procs_now();
                     let roots = Roots::here_with(&sessions);
                     let n = patrol_once(
@@ -3488,6 +3687,127 @@ mod tests {
         let e = empty_shown(3, 2 * 1_048_576);
         assert_eq!(e[1]["v"], "2.0 MB");
         assert!(e[2]["v"].as_str().unwrap().contains("救不回來"));
+    }
+
+    /// 預覽試跑 DR1 DR8 (3e53b M2): the plan moves nothing, and the run moves what the plan said
+    /// and nothing else (the would a dry act answers is the run's own list).
+    #[cfg(unix)]
+    #[test]
+    fn the_plan_writes_nothing_and_the_run_moves_what_it_said() {
+        let t = claude_home();
+        let rules = [rule("claude-old")];
+        let scan = scan_of(t.path(), &rules);
+        let trash = t.path().join("aib/trash");
+        let now = SystemTime::now();
+        let old = secs(now) - PURGE_SECS - 1;
+        put(&trash.join(format!("{old}-c_z-0/moved/f")), 5);
+        // what the item takes on disk (ondisk F2), which is a whole block and not its 5 bytes
+        let held = size_of(&trash.join(format!("{old}-c_z-0")));
+        let ids: Vec<String> = vec!["c_0".into(), "c_nope".into()];
+        let plan = plan_apply(&scan, &ids, &rules, &roots(t.path()), Some(&[]), later());
+        let purge_list = purge_plan(&trash, PURGE_SECS, now, None);
+        let would = apply_would(&plan, &purge_list);
+        assert!(
+            versions(t.path()).join("2.0.1").exists(),
+            "reason: plan_moved_an_entry"
+        );
+        assert!(
+            trash.join(format!("{old}-c_z-0")).exists(),
+            "reason: plan_purged"
+        );
+        assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 1);
+        assert_eq!(would["move"].as_array().map(Vec::len), Some(1));
+        assert_eq!(would["skip"][0]["reason"], "unknown_id");
+        assert_eq!(would["purge"][0]["bytes"], held);
+        // the run on the same world: what the plan said, and the same purge
+        let done = run_apply(&scan, &plan, &trash, later());
+        let moved: Vec<&str> = done
+            .iter()
+            .filter_map(|d| match d {
+                Done::Moved { id, .. } => Some(id.as_str()),
+                Done::Skipped { .. } => None,
+            })
+            .collect();
+        let planned: Vec<&str> = would["move"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m["id"].as_str())
+            .collect();
+        assert_eq!(moved, planned, "reason: run_is_not_the_plan");
+        assert!(!versions(t.path()).join("2.0.1").exists());
+        assert_eq!(purge_run(&trash, &purge_list), purge_list);
+    }
+
+    /// 預覽試跑 DR8: emptying deletes the plan's items, an item named nowhere else stays.
+    /// 3e53b REVIEW-dryrun N3: dry, a ticket for another list answers trash_changed as the
+    /// real run does, not not_approved.
+    #[test]
+    fn a_dry_empty_answers_the_real_reason() {
+        let src = include_str!("disk_clean.rs");
+        let body = &src[src.find("pub async fn empty_act(").expect("empty_act")..];
+        let dry = body
+            .find("    if dry {\n        // the same reason")
+            .expect("dry branch");
+        let real = body
+            .find("let this_list = crate::owner_ok::approved_for(")
+            .expect("real");
+        assert!(
+            body[dry..real].contains("empty_answer(dry_this_list, || crate::owner_ok::dry_held("),
+            "reason: dry_empty_not_the_real_reason"
+        );
+    }
+
+    #[test]
+    fn emptying_runs_the_plan_it_showed() {
+        let t = tempfile::tempdir().expect("tmp");
+        let trash = t.path().join("state/disk-clean/trash");
+        let now = SystemTime::now();
+        let a = format!("{}-c_a-0", secs(now));
+        put(&trash.join(&a).join("moved/f"), 4);
+        let held = size_of(&trash.join(&a)); // on disk (ondisk F2), not the 4 bytes written
+        let named = trash_items(&trash);
+        let plan = purge_plan(&trash, 0, now, Some(&named));
+        assert!(trash.join(&a).exists(), "reason: plan_deleted");
+        assert_eq!(empty_would(&plan)["delete"][0]["item"], json!(a));
+        let b = format!("{}-c_b-1", secs(now));
+        put(&trash.join(&b).join("moved/f"), 6);
+        assert_eq!(plan, vec![(a.clone(), held)]);
+        assert_eq!(purge_run(&trash, &plan), vec![(a.clone(), held)]);
+        assert!(trash.join(&b).exists(), "reason: run_beyond_the_plan");
+        // a name that is not a trash item of this module is never deleted by a plan
+        put(&t.path().join("state/keep"), 1);
+        assert!(purge_run(&trash, &[("../../keep".into(), 1)]).is_empty());
+        assert!(t.path().join("state/keep").exists());
+    }
+
+    /// 預覽試跑 (3e53b PRE-READ-pvtry-rejoin L1): while dry a scan deletes no old trash (it only
+    /// keeps its plan) and the patrol writes no line; off, the scan purges as before.
+    #[test]
+    fn a_scan_deletes_no_trash_while_dry() {
+        let t = tempfile::tempdir().expect("tmp");
+        let trash = t.path().join("state/disk-clean/trash");
+        let now = SystemTime::now();
+        let old = format!("{}-c_a-0", secs(now) - PURGE_SECS - 1);
+        put(&trash.join(&old).join("moved/f"), 4);
+        let held = size_of(&trash.join(&old)); // on disk (ondisk F2), not the 4 bytes written
+        assert!(
+            scan_purged(&trash, now, true).is_empty(),
+            "reason: dry_scan_purged"
+        );
+        assert!(trash.join(&old).exists(), "reason: dry_scan_deleted");
+        assert_eq!(scan_purged(&trash, now, false), vec![(old.clone(), held)]);
+        assert!(!trash.join(&old).exists(), "reason: scan_kept_old_trash");
+        let src = include_str!("disk_clean.rs").replace("\r\n", "\n");
+        let at = src.find("pub fn patrol_start(").expect("patrol");
+        let patrol = &src[at..at + src[at..].find("\n}\n").expect("end")];
+        assert!(
+            patrol.contains(concat!(
+                "if patrol_due(&home, now) && !crate::",
+                "dryrun::on() {"
+            )),
+            "reason: patrol_writes_while_dry"
+        );
     }
 
     /// DC20 (3e53b PRE-READ-dev-big M1 c): with a build cache among them, the window and the card

@@ -194,6 +194,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::picks_page::TAG,
     crate::perf_page::PLAN,
     crate::perf_page::APPLY,
+    crate::dryrun::STATE,
 ];
 
 /// S89-dgrs: whether a dgrs seat takes input on this machine (`AIBD_SEAT_INPUT_DGRS`, read once
@@ -335,6 +336,12 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Caller::Page(a) if a.confirmed => a,
         // S89-talk-1: a seat token only sends to another seat of its cabin (seat_send)
         Caller::Seat(key) => {
+            // 預覽試跑 (3e53b PRE-READ-pvtry-rejoin L1): a seat's acts each write (a send, its
+            // now, a handoff, a thread); none runs dry
+            if crate::dryrun::on() {
+                drop(body);
+                return crate::dryrun::unsupported();
+            }
             let Some(Json(body)) = body else {
                 return refuse(
                     StatusCode::BAD_REQUEST,
@@ -520,8 +527,22 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
     };
     // S89-talk-2b: the contact center's two writes are act types too (a confirmed page only)
     let kind = body.get("type").and_then(Value::as_str).map(str::to_owned);
+    // 預覽試跑 (3e53b M3): a batch and adding a key never run dry; what was sent (a key among it)
+    // is wiped before the refusal, kept nowhere
+    // (3e53b PRE-READ-pvtry-rejoin L1) and every act not listed as running dry
+    let dry_now = crate::dryrun::on();
+    if crate::dryrun::refused_kind(kind.as_deref(), dry_now)
+        || crate::dryrun::refused_unlisted(kind.as_deref(), dry_now)
+    {
+        crate::dryrun::wipe(body);
+        return crate::dryrun::unsupported();
+    }
     match kind.as_deref() {
         Some(KIND) => {}
+        // 預覽試跑: whether this build runs dry, for the page's band (aibd's word, not the page's)
+        Some(crate::dryrun::STATE) => {
+            return Json(crate::dryrun::state_value(crate::dryrun::until())).into_response();
+        }
         // aibd §3 brain_note: the notes work seats wrote are listed and taken back from the
         // built-in page in this pairing (no fingerprint: a take-back only lowers)
         Some(k @ (crate::brain_note::LIST | crate::brain_note::DELETE)) => {

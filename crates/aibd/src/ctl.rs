@@ -5,7 +5,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | pair-key remove --test-dir D | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256>";
+const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | pair-key remove --test-dir D | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256> | preview dryrun <preview-id> on|off";
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 
 struct Client {
@@ -3119,6 +3119,12 @@ fn execute_in(
         ["preview", "swap", pv, "--sha", sha] => {
             return preview_swap(c, pv, sha, PREVIEW_SWAP_POLL, PREVIEW_SWAP_WAIT)
         }
+        // 預覽試跑 (DESIGN-preview-dryrun r1): the parent writes or removes the preview's switch
+        ["preview", "dryrun", pv, w @ ("on" | "off")] => c.request(
+            "POST",
+            &format!("/api/v1/previews/{}/dryrun", id(pv)?),
+            Some(json!({"on": *w == "on"})),
+        )?,
         ["seat", "clean"] => return seat_clean(c, false),
         ["seat", "clean", "--yes"] => return seat_clean(c, true),
         ["seat", "create", name] => {

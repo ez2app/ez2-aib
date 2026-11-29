@@ -71,6 +71,8 @@ pub struct Record {
     pub approved: bool,
     pub expires_at: u64,
     pub used: bool,
+    /// Asked while the preview ran dry ([`ask_dry`]): never approved, never used (3e53b M1).
+    pub dry: bool,
 }
 
 /// The categories a page may ask (5d33a CHECK-webconsent): Command (open a dgrs seat, register a
@@ -1081,6 +1083,11 @@ pub const OP_BATCH: &str = "owner.batch";
 /// Opens a ticket and raises the owner's fingerprint window for it (off the caller's thread);
 /// the page polls [`state`] and resends with the ticket.
 pub fn ask(ask: &Ask) -> Asked {
+    // 預覽試跑 (3e53b M2 M3): while dry no window is raised and no ticket is made here; an act
+    // with a plan asks [`ask_dry`] instead
+    if crate::dryrun::on() {
+        return Asked::Unavailable(crate::dryrun::UNSUPPORTED);
+    }
     if !page_category(ask.category) {
         return Asked::Unavailable("category_not_for_page");
     }
@@ -1203,6 +1210,8 @@ pub struct Owner {
     /// aibd's event journal (3e53b READ-spinit-owner-audit-3e53b-1126): each answer
     /// ([`OWNER_ANSWER`]) and each approved ticket used up by the act it was for ([`OWNER_USED`]).
     journal: std::sync::OnceLock<crate::pairing::Journal>,
+    /// Whether this build runs dry now ([`crate::dryrun::on`]; a test's own).
+    dry: fn() -> bool,
     /// 紅級刪除: the typing window ([`aib_sys::typed::confirm_typed`]; a fake in tests).
     typer: Typer,
     /// One typing window at a time (3e53b PRE-READ-confirm-typed N2): a second is `typed_busy`.
@@ -1289,9 +1298,16 @@ impl Owner {
             gate,
             clock,
             journal: std::sync::OnceLock::new(),
+            dry: crate::dryrun::on,
             typer: aib_sys::typed::confirm_typed,
             typing: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// This owner's dry switch (tests).
+    pub fn dry_by(mut self, dry: fn() -> bool) -> Owner {
+        self.dry = dry;
+        self
     }
 
     /// Another typing window (tests only: 3e53b REVIEW-typed N1).
@@ -1345,6 +1361,12 @@ impl Owner {
         spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
     ) -> Asked {
         let now = (self.clock)();
+        // 預覽試跑 (3e53b M2 M3): while dry no window and no ticket; an act with a plan asks
+        // [`Owner::ask_dry`]
+        let ask_while_dry = (self.dry)();
+        if ask_while_dry {
+            return Asked::Unavailable(crate::dryrun::UNSUPPORTED);
+        }
         // CR2: an operation that is typed first opens no fingerprint-only ticket
         if typed.is_none() && TYPED_ONLY.contains(&ask.operation) {
             return Asked::Unavailable("typed_only");
@@ -1381,6 +1403,7 @@ impl Owner {
                         approved: false,
                         expires_at: now + TICKET_SECS,
                         used: false,
+                        dry: false,
                     },
                     by: ask.by.clone(),
                     state: State::Pending,
@@ -1493,6 +1516,10 @@ impl Owner {
         spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
     ) -> Asked {
         let now = (self.clock)();
+        let batch_while_dry = (self.dry)();
+        if batch_while_dry {
+            return Asked::Unavailable(crate::dryrun::UNSUPPORTED);
+        }
         if !ticket_ok(&b.ticket) {
             return Asked::Unavailable(UNAVAILABLE);
         }
@@ -1521,6 +1548,7 @@ impl Owner {
                         approved: false,
                         expires_at: now + TICKET_SECS,
                         used: false,
+                        dry: false,
                     },
                     by: b.by.clone(),
                     state: State::Pending,
@@ -1558,12 +1586,21 @@ impl Owner {
     /// 指紋批次簽: the whole list used once, before its first item is done (r4 §2d): `batch_used`
     /// the second time, `not_approved` when it is not an approved batch of this page.
     pub fn take_batch(&self, batch: &str, by: &str) -> Result<(), &'static str> {
+        let list_while_dry = (self.dry)();
+        if list_while_dry {
+            return Err("not_approved");
+        }
         let now = (self.clock)();
         let mut s = self.slots();
         let Some(v) = s.get_mut(batch) else {
             return Err("not_approved");
         };
-        if v.by != by || v.rec.operation != OP_BATCH || !v.rec.approved || now >= v.rec.expires_at {
+        if v.by != by
+            || v.rec.operation != OP_BATCH
+            || !v.rec.approved
+            || v.rec.dry
+            || now >= v.rec.expires_at
+        {
             return Err("not_approved");
         }
         if v.rec.used {
@@ -1581,10 +1618,17 @@ impl Owner {
     /// 指紋批次簽: a one-use approved ticket for one item of an approved, taken batch, bound to
     /// the ask that item gave when collected; it ends with the batch.
     pub fn child(&self, batch: &str, ask: &Ask) -> Option<String> {
+        let child_while_dry = (self.dry)();
+        if child_while_dry {
+            return None;
+        }
         let now = (self.clock)();
         let mut s = self.slots();
         let b = s.get(batch)?;
         let ok = b.rec.operation == OP_BATCH && b.rec.approved && b.rec.used;
+        if b.rec.dry {
+            return None;
+        }
         if !ok || now >= b.rec.expires_at {
             return None;
         }
@@ -1603,6 +1647,7 @@ impl Owner {
                     approved: true,
                     expires_at,
                     used: false,
+                    dry: false,
                 },
                 by: ask.by.clone(),
                 state: State::Approved {
@@ -1624,6 +1669,81 @@ impl Owner {
         }
     }
 
+    /// [`ask_dry`] for this owner: a dry ticket in the table; the gate and the window untouched.
+    pub fn ask_dry(&self, ask: &Ask) -> Asked {
+        let now = (self.clock)();
+        if !(self.dry)() || !crate::dryrun::PLANNED.contains(&ask.operation) {
+            return Asked::Unavailable(crate::dryrun::UNSUPPORTED);
+        }
+        if !page_category(ask.category) {
+            return Asked::Unavailable("category_not_for_page");
+        }
+        if !WIRED.contains(&ask.operation) {
+            return Asked::Unavailable(UNAVAILABLE);
+        }
+        // the same hold check as a real ask: a dry ask is refused where a real one would be
+        if let Err(why) = crate::grants::hold_in(ask.operation, &ask.params).map(|_| ()) {
+            return Asked::Unavailable(why);
+        }
+        let Ok(ticket) = crate::sessions::new_id("ot_") else {
+            return Asked::Unavailable(UNAVAILABLE);
+        };
+        let mut s = self.slots();
+        s.retain(|_, v| now < v.rec.expires_at + 600);
+        s.insert(
+            ticket.clone(),
+            Slot {
+                rec: Record {
+                    ticket: ticket.clone(),
+                    category: ask.category,
+                    operation: ask.operation.to_owned(),
+                    resource: ask.resource.clone(),
+                    params_sha256: params_sha256(&ask.params),
+                    approved: false,
+                    expires_at: now + TICKET_SECS,
+                    used: false,
+                    dry: true,
+                },
+                by: ask.by.clone(),
+                state: State::Pending,
+                sig: Vec::new(),
+                on_answer: None,
+            },
+        );
+        Asked::Ticket(ticket)
+    }
+
+    /// [`dry_for`] for this owner: read only.
+    pub fn dry_for(&self, ticket: &str, ask: &Ask) -> bool {
+        let now = (self.clock)();
+        (self.dry)()
+            && self.slots().get(ticket).is_some_and(|v| {
+                v.by == ask.by
+                    && !v.rec.used
+                    && now < v.rec.expires_at
+                    && v.rec.ticket == ticket
+                    && v.rec.category == ask.category
+                    && v.rec.operation == ask.operation
+                    && v.rec.resource == ask.resource
+                    && v.rec.params_sha256 == params_sha256(&ask.params)
+            })
+    }
+
+    /// [`dry_held`] for this owner: read only.
+    pub fn dry_held(&self, ticket: &str, ask: &Ask) -> bool {
+        let now = (self.clock)();
+        let held_while_dry = (self.dry)();
+        held_while_dry
+            && self.slots().get(ticket).is_some_and(|v| {
+                v.by == ask.by
+                    && !v.rec.used
+                    && now < v.rec.expires_at
+                    && v.rec.category == ask.category
+                    && v.rec.operation == ask.operation
+                    && v.rec.params_sha256 != params_sha256(&ask.params)
+            })
+    }
+
     /// Approved, not used, not expired, the same page and the same act: used up here.
     pub fn approved_for(&self, ticket: &str, ask: &Ask) -> bool {
         self.take(ticket, ask).is_some()
@@ -1636,6 +1756,12 @@ impl Owner {
     }
 
     fn take(&self, ticket: &str, ask: &Ask) -> Option<Vec<u8>> {
+        // 預覽試跑 (3e53b M1): while dry no ticket is used up, a real one asked before included;
+        // it runs only when sent again after the switch is off (and still in time)
+        let take_while_dry = (self.dry)();
+        if take_while_dry {
+            return None;
+        }
         let now = (self.clock)();
         let mut s = self.slots();
         let (sig, used) = match s.get_mut(ticket) {
@@ -1736,6 +1862,32 @@ pub fn approved_for(ticket: &str, ask: &Ask) -> bool {
     OWNER.get().is_some_and(|o| o.approved_for(ticket, ask))
 }
 
+/// 預覽試跑 (DESIGN-preview-dryrun r1; 3e53b M1 M2): a ticket for an act with a plan
+/// ([`crate::dryrun::PLANNED`]), asked as [`ask`] would be but marked dry: no window, no gate
+/// taken or counted, never approved. Off, or for any other act: [`crate::dryrun::UNSUPPORTED`].
+pub fn ask_dry(ask: &Ask) -> Asked {
+    if !crate::dryrun::on() {
+        return Asked::Unavailable(crate::dryrun::UNSUPPORTED);
+    }
+    match OWNER.get() {
+        Some(o) => o.ask_dry(ask),
+        None => Asked::Unavailable(UNAVAILABLE),
+    }
+}
+
+/// 預覽試跑: whether `ticket` is this page's, for this very act, not used and in time (dry or a
+/// real one asked before the switch); nothing is used up. Off: no.
+pub fn dry_for(ticket: &str, ask: &Ask) -> bool {
+    OWNER.get().is_some_and(|o| o.dry_for(ticket, ask))
+}
+
+/// 預覽試跑 (3e53b REVIEW-dryrun N3): whether `ticket` is this page's for this act, not used and
+/// in time, but asked for other params (the trash changed since): the dry answer is then the
+/// real one's reason (`trash_changed`), not `not_approved`. Nothing is used up. Off: no.
+pub fn dry_held(ticket: &str, ask: &Ask) -> bool {
+    OWNER.get().is_some_and(|o| o.dry_held(ticket, ask))
+}
+
 /// The owner check's answers and done acts go to aibd's event journal (server start).
 pub fn set_journal(j: crate::pairing::Journal) {
     if let Some(o) = OWNER.get() {
@@ -1786,6 +1938,7 @@ pub fn verify(msg: &[u8], sig: &[u8]) -> bool {
 pub fn record_matches(rec: &Record, ticket: &str, ask: &Ask, now: u64) -> bool {
     rec.approved
         && !rec.used
+        && !rec.dry
         && now < rec.expires_at
         && rec.ticket == ticket
         && rec.category == ask.category
@@ -1864,6 +2017,7 @@ mod tests {
             approved: true,
             expires_at: 200,
             used: false,
+            dry: false,
         }
     }
 
@@ -3542,5 +3696,346 @@ mod tests {
         ] {
             assert!(checked(op), "reason: fixed_but_not_marked {op}");
         }
+    }
+}
+
+/// 預覽試跑 (DESIGN-preview-dryrun r1; 3e53b PRE-READ M1–M3, DR2–DR4 DR6 DR9 DR10).
+#[cfg(test)]
+mod dry_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    thread_local! {
+        static DRY: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    }
+    fn dry() -> bool {
+        DRY.with(|d| d.get())
+    }
+    fn set_dry(on: bool) {
+        DRY.with(|d| d.set(on));
+    }
+    fn now() -> u64 {
+        5_000
+    }
+
+    #[derive(Default)]
+    struct Count(AtomicUsize);
+    impl crate::touch::Presence for Count {
+        fn ask(&self, _reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+    #[derive(Default)]
+    struct Gate(AtomicUsize);
+    impl WindowGate for Gate {
+        fn open(&self) -> Result<(), &'static str> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn closed(&self, _yes: bool) {}
+    }
+
+    fn clean() -> Ask {
+        Ask {
+            category: Category::DeleteData,
+            operation: crate::disk_clean::OP_APPLY,
+            resource: "/x/old 另 1 條".into(),
+            params: br#"{"scan":"s1","ids":["c1"],"count":1,"bytes":3}"#.to_vec(),
+            by: "page:0011223344556677".into(),
+        }
+    }
+    fn inline(f: Box<dyn FnOnce() + Send>) {
+        f()
+    }
+    fn made() -> (Arc<Owner>, Arc<Count>, Arc<Gate>) {
+        let p = Arc::new(Count::default());
+        let g = Arc::new(Gate::default());
+        let o = Arc::new(Owner::new(p.clone(), g.clone(), now).dry_by(dry));
+        (o, p, g)
+    }
+    use std::sync::Arc;
+    fn ticket(a: Asked) -> String {
+        match a {
+            Asked::Ticket(t) => t,
+            other => panic!("reason: no_ticket {other:?}"),
+        }
+    }
+
+    /// N3: a dry ticket for another list is held (the page hears trash_changed), not this one's.
+    #[test]
+    fn a_dry_ticket_for_another_list_is_held_not_this_ones() {
+        set_dry(true);
+        let (o, _, _) = made();
+        let t = ticket(o.ask_dry(&clean()));
+        let mut other = clean();
+        other.params = br#"{"scan":"s2","ids":["c2"],"count":1,"bytes":3}"#.to_vec();
+        assert!(!o.dry_for(&t, &other));
+        assert!(o.dry_held(&t, &other), "reason: another_list_not_held");
+        assert!(
+            !o.dry_held(&t, &clean()),
+            "reason: this_list_held_as_another"
+        );
+        set_dry(false);
+        assert!(!o.dry_held(&t, &other), "reason: held_after_off");
+    }
+
+    /// DR2 DR4 DR9 DR10: a dry ticket raises no window, takes and counts no gate, and is never
+    /// approved, not even once the switch is off.
+    #[test]
+    fn a_dry_ticket_raises_nothing_and_never_runs() {
+        set_dry(true);
+        let (o, p, g) = made();
+        let t = ticket(o.ask_dry(&clean()));
+        assert_eq!(p.0.load(Ordering::SeqCst), 0, "reason: dry_raised_a_window");
+        assert_eq!(g.0.load(Ordering::SeqCst), 0, "reason: dry_took_the_gate");
+        assert!(o.dry_for(&t, &clean()), "reason: dry_ticket_not_found");
+        assert!(!o.approved_for(&t, &clean()));
+        set_dry(false);
+        assert!(
+            !o.approved_for(&t, &clean()),
+            "reason: dry_ticket_ran_after_off"
+        );
+        assert!(!o.dry_for(&t, &clean()), "reason: dry_for_while_off");
+        // the real ask after it is not busy and counts once
+        let r = ticket(o.ask(&clean(), inline));
+        assert_eq!(g.0.load(Ordering::SeqCst), 1, "reason: real_ask_not_gated");
+        assert_eq!(p.0.load(Ordering::SeqCst), 1, "reason: real_ask_no_window");
+        assert!(
+            o.approved_for(&r, &clean()),
+            "reason: real_ask_not_approved"
+        );
+    }
+
+    /// DR3 (M1): a real ticket approved before the switch is only read while dry (not used
+    /// up); it runs once the switch is off.
+    #[test]
+    fn a_real_ticket_sent_while_dry_is_only_read() {
+        set_dry(false);
+        let (o, _, _) = made();
+        let r = ticket(o.ask(&clean(), inline));
+        set_dry(true);
+        assert!(
+            !o.approved_for(&r, &clean()),
+            "reason: real_ticket_ran_while_dry"
+        );
+        assert!(
+            o.approved_signed_for(&r, &clean()).is_none(),
+            "reason: real_ticket_signed_while_dry"
+        );
+        assert!(o.dry_for(&r, &clean()), "reason: real_ticket_not_read_dry");
+        set_dry(false);
+        assert!(
+            o.approved_for(&r, &clean()),
+            "reason: real_ticket_used_up_while_dry"
+        );
+    }
+
+    /// DR5 DR6 (M2 M3): while dry a real ask, a batch and an act with no plan make nothing.
+    #[test]
+    fn while_dry_nothing_else_is_asked() {
+        set_dry(true);
+        let (o, p, g) = made();
+        assert_eq!(
+            o.ask(&clean(), inline),
+            Asked::Unavailable(crate::dryrun::UNSUPPORTED),
+            "reason: real_ask_while_dry"
+        );
+        let mut x = clean();
+        x.category = Category::Command;
+        x.operation = crate::repos::OP_REGISTER;
+        assert_eq!(
+            o.ask_dry(&x),
+            Asked::Unavailable(crate::dryrun::UNSUPPORTED),
+            "reason: dry_without_a_plan"
+        );
+        let b = BatchAsk {
+            ticket: "ob_1".into(),
+            lines: vec!["a".into()],
+            batch_sha: "00".into(),
+            by: clean().by,
+            answered: Box::new(|_, _| {}),
+        };
+        assert_eq!(
+            o.ask_batch(b, inline),
+            Asked::Unavailable(crate::dryrun::UNSUPPORTED),
+            "reason: batch_while_dry"
+        );
+        assert_eq!(o.take_batch("ob_1", &clean().by), Err("not_approved"));
+        assert!(o.slots().is_empty(), "reason: state_made_while_dry");
+        assert_eq!(p.0.load(Ordering::SeqCst), 0);
+        assert_eq!(g.0.load(Ordering::SeqCst), 0);
+        set_dry(false);
+        assert_eq!(
+            o.ask_dry(&clean()),
+            Asked::Unavailable(crate::dryrun::UNSUPPORTED),
+            "reason: dry_ask_while_off"
+        );
+    }
+
+    /// M1: a dry ticket's record never matches, whatever else matches.
+    #[test]
+    fn a_dry_record_never_matches() {
+        let a = clean();
+        let mut rec = Record {
+            ticket: "t1".into(),
+            category: a.category,
+            operation: a.operation.into(),
+            resource: a.resource.clone(),
+            params_sha256: params_sha256(&a.params),
+            approved: true,
+            expires_at: 9_000,
+            used: false,
+            dry: false,
+        };
+        assert!(record_matches(&rec, "t1", &a, 5_000));
+        rec.dry = true;
+        assert!(
+            !record_matches(&rec, "t1", &a, 5_000),
+            "reason: dry_record_matched"
+        );
+    }
+
+    thread_local! {
+        static TYPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    fn typer_counts(_: &aib_sys::typed::Ask) -> aib_sys::typed::Answer {
+        TYPED.with(|t| t.set(t.get() + 1));
+        aib_sys::typed::Answer::Typed
+    }
+
+    /// 3e53b PRE-READ-pvtry-rejoin M1: n=59's red delete (`ask_typed`) goes straight to
+    /// [`Owner::ask_with`], never [`Owner::ask`]; while dry it raises neither window, takes no
+    /// typing slot and no gate, and puts no ticket in the table (the dry check is `ask_with`'s
+    /// own, not `ask`'s). Once off, the same ask raises both windows: the refusal is dry's.
+    #[test]
+    fn a_red_delete_asked_while_dry_raises_nothing() {
+        let red = || Ask {
+            operation: crate::disk_clean_red::OP_APPLY_RED,
+            ..clean()
+        };
+        let typed = || TypedAsk {
+            title: "紅色刪除 1 項".into(),
+            body: "刪了會失去什麼:x".into(),
+            phrase: "紅色刪除",
+        };
+        set_dry(true);
+        TYPED.with(|t| t.set(0));
+        let p = Arc::new(Count::default());
+        let g = Arc::new(Gate::default());
+        let o = Arc::new(
+            Owner::new(p.clone(), g.clone(), now)
+                .dry_by(dry)
+                .typed_by(typer_counts),
+        );
+        assert_eq!(
+            o.ask_with(&red(), Some(typed()), inline),
+            Asked::Unavailable(crate::dryrun::UNSUPPORTED),
+            "reason: red_asked_while_dry"
+        );
+        assert_eq!(
+            TYPED.with(|t| t.get()),
+            0,
+            "reason: typing_window_while_dry"
+        );
+        assert!(
+            !o.typing.load(Ordering::SeqCst),
+            "reason: typing_slot_taken_while_dry"
+        );
+        assert!(o.slots().is_empty(), "reason: ticket_made_while_dry");
+        assert_eq!(p.0.load(Ordering::SeqCst), 0, "reason: window_while_dry");
+        assert_eq!(g.0.load(Ordering::SeqCst), 0, "reason: gate_while_dry");
+        set_dry(false);
+        ticket(o.ask_with(&red(), Some(typed()), inline));
+        assert_eq!(
+            TYPED.with(|t| t.get()),
+            1,
+            "reason: control_no_typing_window"
+        );
+        assert_eq!(p.0.load(Ordering::SeqCst), 1, "reason: control_no_window");
+    }
+
+    /// A stand-in for a key-backed check (a batch needs one, B2 L3).
+    #[derive(Default)]
+    struct Signs(AtomicUsize);
+    impl crate::touch::Presence for Signs {
+        fn ask(&self, _reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn signs(&self) -> bool {
+            true
+        }
+    }
+
+    /// 3e53b PRE-READ-pvtry-rejoin M2: a batch approved for real before the switch is neither
+    /// taken nor gives an item's ticket while dry (a real list carried into a dry run never
+    /// writes); once off it does.
+    #[test]
+    fn a_real_batch_is_not_used_while_dry() {
+        set_dry(false);
+        let o = Arc::new(
+            Owner::new(Arc::new(Signs::default()), Arc::new(Gate::default()), now).dry_by(dry),
+        );
+        let by = clean().by;
+        let t = ticket(o.ask_batch(
+            BatchAsk {
+                ticket: "ot_batch_dry".into(),
+                lines: vec!["a".into()],
+                batch_sha: "00".into(),
+                by: by.clone(),
+                answered: Box::new(|_, _| {}),
+            },
+            inline,
+        ));
+        set_dry(true);
+        assert_eq!(
+            o.take_batch(&t, &by),
+            Err("not_approved"),
+            "reason: batch_taken_while_dry"
+        );
+        set_dry(false);
+        assert_eq!(o.take_batch(&t, &by), Ok(()), "reason: control_not_taken");
+        set_dry(true);
+        assert!(
+            o.child(&t, &clean()).is_none(),
+            "reason: batch_item_ticket_while_dry"
+        );
+        set_dry(false);
+        assert!(
+            o.child(&t, &clean()).is_some(),
+            "reason: control_no_item_ticket"
+        );
+    }
+
+    /// 3e53b PRE-READ-pvtry-rejoin M1: in aibd's own code (not the tests) every place that opens
+    /// the gate or puts a ticket in the table is in a function that reads the dry switch before
+    /// it: no window and no ticket is reached around the switch.
+    #[test]
+    fn every_window_and_ticket_is_behind_the_dry_switch() {
+        let src = include_str!("owner_ok.rs");
+        let code = &src[..src.find("\n#[cfg(test)]\nmod ").expect("reason: no_tests")];
+        let mut places = 0;
+        for needle in ["self.gate.open()", "Slot {"] {
+            for (at, _) in code.match_indices(needle) {
+                // the type's own definition, and another name ending in it (`TypingSlot {`)
+                let before = code[..at].chars().next_back().unwrap_or(' ');
+                if code[..at].ends_with("struct ") || before.is_alphanumeric() || before == '_' {
+                    continue;
+                }
+                let start = ["\n    pub fn ", "\n    fn ", "\n    pub(crate) fn "]
+                    .iter()
+                    .filter_map(|f| code[..at].rfind(f))
+                    .max()
+                    .expect("reason: no_fn");
+                let head = code[start..].chars().take(60).collect::<String>();
+                assert!(
+                    code[start..at].contains("(self.dry)()"),
+                    "reason: window_not_behind_dry {head}"
+                );
+                places += 1;
+            }
+        }
+        assert!(places >= 6, "reason: fewer_places_than_known {places}");
     }
 }
