@@ -42,6 +42,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "seat_work",
         sql: include_str!("../../../migrations/0006_seat_work.sql"),
     },
+    Migration {
+        version: 7,
+        name: "seat_host",
+        sql: include_str!("../../../migrations/0007_seat_host.sql"),
+    },
 ];
 
 /// FNV-1a 64-bit: detects edits to an applied migration. Not a security hash.
@@ -151,5 +156,94 @@ mod tests {
             "reason: work_refused"
         );
         assert!(c.execute("UPDATE seat_meta SET mode = 'root'", []).is_err());
+    }
+
+    /// 0007 (ebab8 11-29 10:19: Andy's approved host open was a 500 on 0006's CHECK): a
+    /// database at 0006 keeps every seat_meta row and its index, and then takes a host seat;
+    /// any other word is still refused.
+    #[test]
+    fn rebuilding_seat_meta_for_host_keeps_its_rows() {
+        let mut c = Connection::open_in_memory().unwrap();
+        apply(&mut c, &MIGRATIONS[..6]).unwrap();
+        c.execute_batch(
+            "INSERT INTO seats (seat_id, name, state, created_at, updated_at)
+                 VALUES ('seat_a', 'a', 'CREATED', 't', 't'),
+                        ('seat_b', 'b', 'CREATED', 't', 't');
+             INSERT INTO seat_meta (seat_id, provider, cwd, model_pinned, resume_id,
+                                    updated_at, mode, axis_id, cabin)
+                 VALUES ('seat_a', 'claude', '/w', 1, 'r1', 't', 'work', 'ax', 'dab9'),
+                        ('seat_b', 'codex', '/s', 0, NULL, 't', NULL, NULL, NULL);",
+        )
+        .unwrap();
+        assert!(
+            c.execute(
+                "UPDATE seat_meta SET mode = 'host' WHERE seat_id = 'seat_b'",
+                []
+            )
+            .is_err(),
+            "reason: 0006_already_took_host"
+        );
+        apply(&mut c, MIGRATIONS).unwrap();
+        let rows: Vec<(String, String, Option<String>, i64, Option<String>)> = c
+            .prepare(
+                "SELECT seat_id, cwd, resume_id, model_pinned, mode FROM seat_meta ORDER BY seat_id",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "seat_a".into(),
+                    "/w".into(),
+                    Some("r1".into()),
+                    1,
+                    Some("work".into())
+                ),
+                ("seat_b".into(), "/s".into(), None, 0, None),
+            ],
+            "reason: rows_lost"
+        );
+        let (axis, cabin): (String, String) = c
+            .query_row(
+                "SELECT axis_id, cabin FROM seat_meta WHERE seat_id = 'seat_a'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (axis.as_str(), cabin.as_str()),
+            ("ax", "dab9"),
+            "reason: rows_lost"
+        );
+        let idx: i64 = c
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'seat_meta_resume'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(idx, 1, "reason: index_lost");
+        assert!(
+            c.execute(
+                "UPDATE seat_meta SET mode = 'host' WHERE seat_id = 'seat_b'",
+                []
+            )
+            .is_ok(),
+            "reason: host_refused"
+        );
+        for word in ["root", "HOST", "host ", ""] {
+            assert!(
+                c.execute(
+                    "UPDATE seat_meta SET mode = ?1 WHERE seat_id = 'seat_a'",
+                    [word]
+                )
+                .is_err(),
+                "reason: other_mode_let_in {word:?}"
+            );
+        }
     }
 }
