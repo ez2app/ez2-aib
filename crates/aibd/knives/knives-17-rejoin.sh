@@ -89,8 +89,8 @@ python3 -I scripts/knife.py crates/aibd/src/revive.rs \
 python3 -I scripts/knife.py crates/aibd/src/revive.rs \
    '            Ok(()) => match waits_for_owner(meta.as_ref()) {' \
    '            Ok(()) => match waits_for_owner(meta.as_ref()).filter(|_| false) { // knife' \
-   --expect-fail a_host_seat_stays_stopped_when_aibd_starts_again \
-   -- cargo test -p aibd --locked --test host_seat_waits_at_start a_host_seat_stays_stopped_when_aibd_starts_again
+   --expect-fail a_host_seat_waits_for_the_owner_when_aibd_starts \
+   -- cargo test -p aibd --locked --lib a_host_seat_waits_for_the_owner_when_aibd_starts
 # RJ-H3 a seat whose record or mode is not read comes back by itself (3e53b 11-29 L1)
 python3 -I scripts/knife.py crates/aibd/src/revive.rs \
    '        _ => Some(Skip::ModeUnknownWaits),' \
@@ -103,3 +103,11 @@ python3 -I scripts/knife.py crates/aibd/src/revive.rs \
    '    if let Some(why) = waits_for_owner(Some(&meta)).filter(|_| at_start && false) { // knife' \
    --expect-fail aibds_start_asks_again_once_the_record_is_read_again \
    -- cargo test -p aibd --locked --lib aibds_start_asks_again_once_the_record_is_read_again
+# RJ-H5 a host seat that ran is picked up when aibd starts again: the line both looks share (the
+# start-up loop's and the second one after the record is read again), so breaking it brings the
+# seat back for real; RJ-H2 / RJ-H4 each keep one look in place by its text (3e53b 11-29 17:0x)
+python3 -I scripts/knife.py crates/aibd/src/revive.rs \
+   '        Some(Some("host")) => Some(Skip::HostWaits),' \
+   '        Some(Some("host")) => None, // knife' \
+   --expect-fail a_host_seat_stays_stopped_when_aibd_starts_again \
+   -- cargo test -p aibd --locked --test host_seat_waits_at_start a_host_seat_stays_stopped_when_aibd_starts_again
