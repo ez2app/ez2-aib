@@ -258,11 +258,12 @@ async fn another_seats_words_do_not_reach_a_host_seat_and_the_owners_do() {
         "reason: the_owner_was_asked_for_a_host_tick"
     );
 
-    // no check and no fetch for it, by its mode (3e53b REVIEW-jia9): asked before its role
-    // on a node and before its folder
+    // no check and no fetch for it (3e53b REVIEW-jia9): since C18 a host seat's token is
+    // refused before either act, by the closed list of its six acts (3e53b 20:29); the mode
+    // checks inside each act stay as a second fence (unit tests in verify_run / seat_fetch)
     let r = act(&d, &th, json!({"type": "verify_seat", "seat_id": a})).await;
     assert_eq!(r.code, 403, "reason: host_seat_ran_a_check {}", r.body);
-    assert_eq!(r.json["reason"], "verify_host_seat", "{}", r.body);
+    assert_eq!(r.json["code"], "host_seat_tools_only", "{}", r.body);
     let r = act(
         &d,
         &th,
@@ -270,7 +271,7 @@ async fn another_seats_words_do_not_reach_a_host_seat_and_the_owners_do() {
     )
     .await;
     assert_eq!(r.code, 403, "reason: host_seat_fetched {}", r.body);
-    assert_eq!(r.json["reason"], "fetch_host_seat", "{}", r.body);
+    assert_eq!(r.json["code"], "host_seat_tools_only", "{}", r.body);
 
     // a letter another seat queued before this rule (written straight into the library, as an
     // older aibd left it): open, not failed, and not in what the host seat's inbox shows

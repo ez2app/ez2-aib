@@ -489,6 +489,58 @@ fn refuse(status: axum::http::StatusCode, code: &str) -> axum::response::Respons
         .into_response()
 }
 
+/// C18 (LIST-host-seat-outbound-tools r1; 3e53b PREREAD P1 / point 2): the answer when a seat
+/// token's act is not one a host seat may make; `None` lets the act go on. A host seat is one
+/// whose token was issued host-only, or whose record says `host`; a record that cannot be read
+/// is refused too (fail closed). A seat with no record, or one opened before migration 0005
+/// (mode `None`, older than the host mode), goes by its token alone.
+pub async fn host_seat_gate(
+    st: &crate::api::AppState,
+    key: &crate::seat_token::Key,
+    body: &Value,
+) -> Option<axum::response::Response> {
+    use axum::http::StatusCode;
+    if host_seat_may(body) {
+        return None;
+    }
+    let tokens = crate::seat_token::tokens();
+    // a stopped seat's token: the act's own branch says "this seat has stopped"
+    let seat = tokens.seat(key)?;
+    let store = st.store.clone();
+    let read = tokio::task::spawn_blocking(move || store.seat_meta(&seat)).await;
+    let host = match read {
+        Ok(Ok(meta)) => {
+            tokens.host_only(key) || meta.is_some_and(|m| m.mode.as_deref() == Some("host"))
+        }
+        _ => true,
+    };
+    host.then(|| refuse(StatusCode::FORBIDDEN, HOST_TOOLS_ONLY))
+}
+
+/// What a host seat's other acts are answered (C18).
+pub const HOST_TOOLS_ONLY: &str = "host_seat_tools_only";
+
+/// C18 (3e53b 20:29 裁定 甲): the only acts a host seat's token makes. Its two host tools, and
+/// four reads that pv11 already narrows to the owner's words (inbox, one message, the
+/// conversations and one conversation). Everything else, `message_done` too (its `why` and
+/// `evidence` are free text going out), is [`HOST_TOOLS_ONLY`]. A closed list: an act added
+/// later is refused until it is named here.
+pub const HOST_SEAT_ACTS: [&str; 6] = [
+    EXEC,
+    LIST,
+    crate::messages::INBOX,
+    crate::messages::READ,
+    crate::threads::LIST,
+    crate::threads::VIEW,
+];
+
+/// Whether `body`'s act is one of [`HOST_SEAT_ACTS`].
+pub fn host_seat_may(body: &Value) -> bool {
+    body.get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|t| HOST_SEAT_ACTS.contains(&t))
+}
+
 /// The seat act: the seat is the token's (never the body's) and must be a host seat.
 pub async fn seat_act(
     st: crate::api::AppState,
@@ -891,5 +943,61 @@ mod tests {
             2,
             "reason: refused_run_logged"
         );
+    }
+
+    /// C18: the closed list is exactly the six; every other act a seat makes is not on it,
+    /// a new word included.
+    #[test]
+    fn a_host_seat_makes_its_six_acts_and_no_other() {
+        for t in [
+            "host_exec",
+            "host_list",
+            "message_inbox",
+            "message_read",
+            "thread_list",
+            "thread_view",
+        ] {
+            assert!(host_seat_may(&json!({"type": t})), "reason: refused {t}");
+        }
+        for t in [
+            "seat_send",
+            "message_send",
+            "message_done",
+            "message_outbox",
+            "thread_open",
+            "thread_send",
+            "thread_read",
+            "seat_now",
+            "seat_now_check",
+            "seat_now_mine",
+            "seat_handoff",
+            "seat_ask",
+            "gh_view",
+            "dm_waiting",
+            "dm_show",
+            "dm_done",
+            "brain_note",
+            "pending_list",
+            "pending_read",
+            "pending_write",
+            "seat_fetch",
+            "seat_now_all",
+            "verify_seat",
+            "verify_receipt",
+            "verify_events",
+            "verify_bundle",
+            "verify_preview_get",
+            "receipt_request",
+            "receipt_read",
+            "receipt_withdraw",
+            "receipt_list",
+            "persona_propose",
+            "persona_propose_status",
+            "persona_propose_withdraw",
+            "a_new_act_nobody_named",
+        ] {
+            assert!(!host_seat_may(&json!({"type": t})), "reason: let_by {t}");
+        }
+        assert!(!host_seat_may(&json!({})), "reason: let_by_no_type");
     }
 }

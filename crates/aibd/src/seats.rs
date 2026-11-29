@@ -3369,7 +3369,7 @@ pub(crate) async fn start_session(
         crate::work_audit::watch(seat_id, std::path::Path::new(cwd));
     }
     // S89-talk-1: the seat's own token, for listing its cabin and sending (seat_token)
-    let token = crate::seat_token::tokens().issue(seat_id).map_err(
+    let token = crate::seat_token::tokens().issue_mode(seat_id, mode).map_err(
         |_| serde_json::json!({"code": ErrorCode::Internal.as_str(), "message": "internal error"}),
     )?;
     req.env.push((crate::seat_token::ENV.to_owned(), token));

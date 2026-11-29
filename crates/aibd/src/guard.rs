@@ -578,6 +578,17 @@ fn check(cfg: &GuardConfig, req: &Request<Body>) -> Result<Caller, (ErrorCode, &
     // S89-talk-1 (DECISION-council-seat-talk §驗收刀: a seat token on pair / seats/open ⇒ 403):
     // a seat may only list seats and send (the handlers narrow both to its cabin)
     if let Some(key) = crate::seat_token::tokens().key(presented) {
+        // C18 (LIST-host-seat-outbound-tools r1; 3e53b PREREAD P1): a host seat's token runs
+        // its host tools through /act and reaches nothing else (no seat list, tree or plan)
+        if crate::seat_token::tokens().host_only(&key) {
+            if path == ACT && *req.method() == Method::POST {
+                return Ok(Caller::Seat(key));
+            }
+            return Err((
+                ErrorCode::PageWriteNotAllowed,
+                "a host seat's token only runs its host tools",
+            ));
+        }
         let ok = (path == SEATS && matches!(*req.method(), Method::GET | Method::HEAD))
             // N-workspace-c4 A (5d33a L1): a seat writes the tree as itself through aib-plan
             || (path == NODES_PLAN && *req.method() == Method::POST)

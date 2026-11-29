@@ -407,6 +407,11 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     "body must be JSON",
                 );
             };
+            // C18 (LIST-host-seat-outbound-tools r1): before any act below, a host seat
+            // reaches its two host acts only (a closed list: an act added later is refused)
+            if let Some(r) = crate::host_exec::host_seat_gate(&st, &key, &body).await {
+                return r;
+            }
             // N-now: by `type` (b4297 05:24 split); anything else stays seat_send's answer
             if matches!(
                 body.get("type").and_then(Value::as_str),

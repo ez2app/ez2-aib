@@ -235,6 +235,7 @@
 354	crates/aibd/knives/knives-assistant.sh
 128	crates/aibd/knives/knives-brain-note.sh
 49	crates/aibd/knives/knives-c15-unreadable-gone.sh
+300	crates/aibd/knives/knives-c18-hostgate-c2f0b.sh	est
 88	crates/aibd/knives/knives-c3-import-fix.sh
 119	crates/aibd/knives/knives-default-model.sh
 98	crates/aibd/knives/knives-drive-plan.sh
