@@ -5,6 +5,37 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+## 0.2.0-preview.12 — 2026-11-30
+
+- Removing a host or test container from the page, and taking a site's partner key back, complete:
+  the page sends the owner's approval back (fingerAct) instead of reading the 202 as not done. A
+  static page check keeps every act that asks the owner off plain `act()`, from the card words and
+  from aibd's own module docs.
+- A host seat started again from the page (再啟動, a model change, 清對話) asks the owner every
+  time; the ask is bound to the seat, the act, the model, the persona and every host as read now,
+  and a host no longer listed as a test container is refused before the owner is asked. A host
+  seat takes no permission template and cannot be lowered (refused).
+- Lowering a running full-permission (dgrs) seat stops it now; it does not start again by itself,
+  and the owner's 再啟動 asks.
+- aibd does not start a host seat, or a seat whose mode it cannot read, by itself: at its own start
+  and when an account relay hands over to the next account. The relay decides apart from stopping
+  and starting: only a judged seat can be stopped for the next account.
+- C18, a host seat reaches out only to its owner: its token makes `host_exec`, `host_list`, reading
+  its inbox and one message, and reading conversations, nothing else (two fences on the server; a
+  closed list); posting as the seat is refused, so its turn answer stays in its own window. It gets
+  no status-line gate.
+- `managed_host_list` rows say `via`, so the page shows a site's containers under their server.
+- Page: host-seat badge and tag; a line saying why a seat stopped, with 再啟動; the host rail lists
+  on first draw; a stopped seat offers 再啟動; 重開 is 再啟動 everywhere; 再停一次 for a seat that
+  did not stop cleanly.
+- Tests and knives: the Claude usage test reads the row again before saying a turn had no output
+  (TO11 / TO12 on Linux again); three knives whose mutant no longer built under `-D warnings` keep
+  the changed code in use (RS2, AR-H2, HR4); new knife files for host reopen, C18 and the page;
+  seconds-table rows for them.
+- No database migration: from preview.11 the format is the same.
+- Not verified at this version's commit: Linux, knives on Windows, and a further set of knife files
+  that reference the changed code (see the release notes).
+
 ## 0.2.0-preview.11 — 2026-11-29
 
 - preview.10 was not published; preview.11 is the next public version after preview.9 and carries
