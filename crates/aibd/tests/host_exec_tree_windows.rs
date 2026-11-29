@@ -334,3 +334,85 @@ fn probe_which_environment_the_system_ssh_needs() {
     }
     row("whole environment", None);
 }
+
+/// A measurement, not a check (run with `-- --ignored --nocapture`): why a folder or a key just
+/// made is not "the owner's alone" on this computer. andywin 11-29 (87005d9e48): run_dir and
+/// the two key tests ended with run_dir / key_unsafe, and the code keeps no error text. Prints
+/// who the OS says we are, the access list before, every icacls step with its exit code and
+/// words, the access list after, and what aibd's own restrict / verify answer.
+#[test]
+#[ignore = "a measurement for a Windows computer: prints, asserts nothing"]
+fn probe_why_a_new_folder_or_key_is_not_the_owners_alone() {
+    use aibd::platform::windows as w;
+    let say = |s: String| {
+        println!("ACLPROBE {s}");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+    };
+    let icacls = w::acl_entries_tool();
+    let show = |what: &str, p: &Path, args: &[&str]| {
+        let o = Command::new(&icacls).arg(p).args(args).output();
+        match o {
+            Ok(o) => say(format!(
+                "{what}: icacls {args:?} rc={:?} out=[{}] err=[{}]",
+                o.status.code(),
+                String::from_utf8_lossy(&o.stdout)
+                    .trim()
+                    .replace('\n', " / ")
+                    .replace('\r', ""),
+                String::from_utf8_lossy(&o.stderr)
+                    .trim()
+                    .replace('\n', " / ")
+                    .replace('\r', "")
+            )),
+            Err(e) => say(format!("{what}: icacls not started {:?}", e.kind())),
+        }
+    };
+    say(format!(
+        "TEMP={:?} TMP={:?} USERNAME={:?}",
+        std::env::var_os("TEMP"),
+        std::env::var_os("TMP"),
+        std::env::var_os("USERNAME")
+    ));
+    say(format!(
+        "current_user = {:?}",
+        w::current_user().map_err(|e| e.to_string())
+    ));
+    let d = tempfile::tempdir().unwrap();
+    for (kind, p) in [
+        ("dir", d.path().join("Application Support").join("run dir")),
+        (
+            "file",
+            d.path().join("Application Support").join("key file"),
+        ),
+    ] {
+        if kind == "dir" {
+            std::fs::create_dir_all(&p).unwrap();
+        } else {
+            std::fs::write(&p, b"x").unwrap();
+        }
+        say(format!("{kind}: path {}", p.display()));
+        show(&format!("{kind} before"), &p, &[]);
+        say(format!(
+            "{kind}: entries before = {:?}",
+            w::acl_entries(&p).map_err(|e| e.to_string())
+        ));
+        let r = if kind == "dir" {
+            w::restrict_dir(&p)
+        } else {
+            w::restrict_file(&p)
+        };
+        say(format!(
+            "{kind}: aibd restrict = {:?}",
+            r.map_err(|e| e.to_string())
+        ));
+        show(&format!("{kind} after"), &p, &[]);
+        say(format!(
+            "{kind}: entries after = {:?}",
+            w::acl_entries(&p).map_err(|e| e.to_string())
+        ));
+        say(format!(
+            "{kind}: aibd verify_owner_only = {:?}",
+            w::verify_owner_only(&p).map_err(|e| e.to_string())
+        ));
+    }
+}
