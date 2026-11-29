@@ -87,3 +87,7 @@ ss '                Caller::UserPage' \
 ss '        None if by_person(r) => person_line(text),' \
    '        None if false => person_line(text), // knife' \
    a_call_in_a_thread_says_where_and_how_to_answer
+# SS-H1 a seat's letter (and the drive's work order) reaches a host seat (08de5 11-29, Andy 12:1x)
+ss '    if to_mode == Some("host") {' \
+   '    if false && to_mode == Some("host") { // knife' \
+   no_seat_and_no_work_order_reaches_a_host_seat

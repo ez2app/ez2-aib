@@ -204,6 +204,13 @@ pub fn pace(recent: &[(i64, String)], now: i64, person: bool) -> Result<(), &'st
     Ok(())
 }
 
+/// A host seat is called by the owner alone (Andy 11-29 12:1x; [`crate::seat_send::may_send`]
+/// says why): a post a seat wrote, aibd's bringing a seat's answer back included, does not call
+/// one. The owner's own post from this run's built-in page does.
+pub fn host_person_only(sender_is_person: bool, to_mode: Option<&str>) -> Option<&'static str> {
+    (!sender_is_person && to_mode == Some("host")).then_some(crate::seat_send::HOST_PERSON_ONLY)
+}
+
 /// Why a called seat cannot get a post from this sender, if it cannot. (A page held to safe
 /// seats is refused first, by the seat box's own rule: [`crate::seat_input::limited_page_refused`].)
 pub fn unreachable(sender_safe: bool, to_mode: Option<&str>) -> Option<&'static str> {
@@ -806,7 +813,8 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         } else {
             None
         };
-        let dgrs = unreachable(s.safe, mode.as_deref());
+        let dgrs = unreachable(s.safe, mode.as_deref())
+            .or_else(|| host_person_only(s.is_person(), mode.as_deref()));
         if let Some((code, act)) = limited {
             item.insert("failed".into(), json!(true));
             item.insert("delivery".into(), json!("refused"));
@@ -1436,6 +1444,27 @@ mod tests {
         let burst: Vec<(i64, String)> = (0..20).map(|_| (5000, "human".into())).collect();
         assert_eq!(pace(&burst, 5030, true), Err("thread_rate_limited"));
         assert_eq!(pace(&burst, 5060, true), Ok(()));
+    }
+
+    /// Andy 11-29 12:1x: in a conversation a host seat is called by the owner alone.
+    #[test]
+    fn a_seats_post_does_not_call_a_host_seat_and_the_owners_does() {
+        assert_eq!(
+            host_person_only(false, Some("host")),
+            Some("host_seat_person_only")
+        );
+        assert_eq!(host_person_only(true, Some("host")), None);
+        for mode in [Some("safe"), Some("work"), Some("dgrs"), None] {
+            assert_eq!(
+                host_person_only(false, mode),
+                None,
+                "reason: other_seat_held {mode:?}"
+            );
+            assert_eq!(host_person_only(true, mode), None);
+        }
+        // a page held to safe seats is not "the owner of this run": its own rule refuses it
+        assert!(crate::seat_input::limited_page_refused(false, true, Some("host")).is_some());
+        assert!(crate::seat_input::limited_page_refused(true, false, Some("host")).is_some());
     }
 
     #[test]

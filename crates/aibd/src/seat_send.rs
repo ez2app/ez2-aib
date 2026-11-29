@@ -74,12 +74,33 @@ const STOPPED_CARD: &str = "talk:stopped:";
 /// How long an idempotency key is remembered.
 const KEY_TTL: Duration = Duration::from_secs(600);
 
+/// The refusal of anything but the owner's own words to a host seat.
+pub const HOST_PERSON_ONLY: &str = "host_seat_person_only";
+
+/// What the sender of a refused letter is told, in words it can act on.
+pub fn refusal_words(code: &str) -> &'static str {
+    if code == HOST_PERSON_ONLY {
+        "管主機的席只收本人的字,請回報本人,由本人轉給它 (a host seat takes the owner's words only: report to the owner)"
+    } else {
+        "not sent"
+    }
+}
+
 /// Why a seat may not send to another.
+/// A host seat takes the owner's words only (Andy 11-29 12:1x「可以,照你的建議」; 3e53b
+/// REVIEW-thread-send-carried: it runs commands in its containers, and a safe seat of another
+/// brand reads the web — a page's words → a safe seat → a host seat → a command, with no person
+/// between). No seat's letter reaches one, whatever the sender's mode, a dgrs seat's and
+/// another host seat's too; the drive's work order is judged here as its origin seat's, so it
+/// is not sent either. What a host seat sends to others is as before.
 pub fn may_send(
     from_mode: Option<&str>,
     to_mode: Option<&str>,
     dgrs_on: bool,
 ) -> Result<(), &'static str> {
+    if to_mode == Some("host") {
+        return Err(HOST_PERSON_ONLY);
+    }
     if from_mode != Some("dgrs") && to_mode == Some("dgrs") {
         return Err("safe_cannot_send_to_dgrs");
     }
@@ -1432,7 +1453,7 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
     }
     let dgrs_on = crate::seat_input::dgrs_input_on();
     if let Err(code) = may_send(fm.mode.as_deref(), tm.mode.as_deref(), dgrs_on) {
-        return refuse(StatusCode::FORBIDDEN, code, "not sent");
+        return refuse(StatusCode::FORBIDDEN, code, refusal_words(code));
     }
     let label = label_of(&st, Some(fm), &from);
     let line = match from_line(text, &label) {
@@ -1881,6 +1902,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Andy 11-29 12:1x / 3e53b: a host seat takes the owner's words only. Four kinds of
+    /// sending seat and one aibd does not know, the drive's work order from each, and what a
+    /// host seat itself sends.
+    #[test]
+    fn no_seat_and_no_work_order_reaches_a_host_seat() {
+        for from in [Some("safe"), Some("work"), Some("dgrs"), Some("host"), None] {
+            for dgrs_on in [false, true] {
+                assert_eq!(
+                    may_send(from, Some("host"), dgrs_on),
+                    Err(HOST_PERSON_ONLY),
+                    "reason: a_seat_reaches_a_host_seat {from:?}"
+                );
+                assert_eq!(
+                    super::system_may_send(Some(from), Some("host"), dgrs_on),
+                    Err(HOST_PERSON_ONLY),
+                    "reason: a_work_order_reaches_a_host_seat {from:?}"
+                );
+            }
+        }
+        assert_eq!(
+            super::system_may_send(None, Some("host"), true),
+            Err("origin_not_found")
+        );
+        // what a host seat sends is as any seat that is not dgrs
+        assert_eq!(may_send(Some("host"), Some("safe"), false), Ok(()));
+        assert_eq!(may_send(Some("host"), Some("work"), false), Ok(()));
+        assert_eq!(
+            may_send(Some("host"), Some("dgrs"), true),
+            Err("safe_cannot_send_to_dgrs")
+        );
+        // the sender is told what to do
+        assert!(refusal_words(HOST_PERSON_ONLY).contains("回報本人"));
+        assert_eq!(refusal_words("safe_cannot_send_to_dgrs"), "not sent");
     }
 
     /// safe never sends to dgrs; dgrs may send to safe; a seat that takes no input is refused.
