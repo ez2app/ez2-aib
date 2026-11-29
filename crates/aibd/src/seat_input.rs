@@ -308,6 +308,25 @@ pub fn reconfirm_type_act(mode: Option<&str>) -> &'static str {
     }
 }
 
+/// Whether `act`, a typing key the page sent to `POST /api/v1/pair/reconfirm`, is the one of
+/// the seat it names (3e53b 56f1bb9050 L2: the page must not choose the window's words; it
+/// could name a full-rights seat's typing as a lighter one). `seat` is `None` when the page
+/// named no seat, else the mode aibd holds for it. Any other key is not this function's.
+/// - a seat named: only its own key ([`reconfirm_type_act`]); a safe seat needs no re-confirm;
+/// - no seat named (a page from before this): only the full-rights key, the heaviest words.
+pub fn reconfirm_type_check(act: &str, seat: Option<Option<&str>>) -> Result<(), &'static str> {
+    if !act.starts_with("type_") {
+        return Ok(());
+    }
+    match seat {
+        None if act == "type_dgrs" => Ok(()),
+        None => Err("reconfirm_seat_missing"),
+        Some(Some("safe")) => Err("reconfirm_act_mismatch"),
+        Some(mode) if reconfirm_type_act(mode) == act => Ok(()),
+        Some(_) => Err("reconfirm_act_mismatch"),
+    }
+}
+
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
@@ -1989,6 +2008,57 @@ mod tests {
         }
         seen.dedup();
         assert_eq!(seen.len(), 4, "reason: two_modes_share_words");
+    }
+
+    /// 3e53b 56f1bb9050 L2: the page does not choose the window's words.
+    #[test]
+    fn a_typing_reconfirm_is_the_named_seats_own_key_or_refused() {
+        let check = super::reconfirm_type_check;
+        for (mode, key) in [
+            ("dgrs", "type_dgrs"),
+            ("work", "type_work"),
+            ("host", "type_host"),
+        ] {
+            assert_eq!(
+                check(key, Some(Some(mode))),
+                Ok(()),
+                "reason: own_key_refused {mode}"
+            );
+            for other in ["type_dgrs", "type_work", "type_host", "type_seat"] {
+                if other != key {
+                    assert_eq!(
+                        check(other, Some(Some(mode))),
+                        Err("reconfirm_act_mismatch"),
+                        "reason: another_modes_words_taken {mode} {other}"
+                    );
+                }
+            }
+        }
+        // a mode aibd does not know: the plain key only; a safe seat: none
+        assert_eq!(check("type_seat", Some(None)), Ok(()));
+        assert_eq!(check("type_seat", Some(Some("wrok"))), Ok(()));
+        assert_eq!(
+            check("type_dgrs", Some(None)),
+            Err("reconfirm_act_mismatch")
+        );
+        for key in ["type_dgrs", "type_work", "type_host", "type_seat"] {
+            assert_eq!(
+                check(key, Some(Some("safe"))),
+                Err("reconfirm_act_mismatch")
+            );
+        }
+        // no seat named: the heaviest words only
+        assert_eq!(check("type_dgrs", None), Ok(()));
+        for key in ["type_work", "type_host", "type_seat", "type_"] {
+            assert_eq!(
+                check(key, None),
+                Err("reconfirm_seat_missing"),
+                "reason: light_words_without_a_seat {key}"
+            );
+        }
+        // the other keys are not checked here
+        assert_eq!(check("seat_open", None), Ok(()));
+        assert_eq!(check("assign", Some(Some("dgrs"))), Ok(()));
     }
 
     use super::*;
