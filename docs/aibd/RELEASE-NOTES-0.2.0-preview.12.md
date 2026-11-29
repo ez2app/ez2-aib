@@ -29,8 +29,7 @@
 - 從現在的 `aib` 匯入全部資料並取代。
 
 ## 這一版的驗證（照實）
-<!-- 草稿:等雲端那一輪(Linux 四片、Windows 那格)與另外 111 個刀檔的結果出來再定稿這一段;合併時仍沒跑的照實列在這裡,不寫全綠。 -->
-- macOS（Apple 晶片）與 Windows x64：整套編譯檢查與測試在這一版的程式碼上跑過、全過。
+- macOS（Apple 晶片）與 Windows x64（一台實體 Windows 11 電腦）：整套編譯檢查與測試，在升版號前一刻的程式碼上跑過、全過；這一版只多了版號與說明文件。
 - 還沒驗：Linux；Windows 上的變種測試；另外一批會碰到這次改動的變種測試；發版檔案的實際操作走查。
 
 ## In English
@@ -55,7 +54,7 @@
 - Importing everything from the current `aib` and replacing it.
 
 ### What was verified (as it is)
-- macOS (Apple silicon) and Windows x64: the full lint and test suite ran on this version's code and passed.
+- macOS (Apple silicon) and Windows x64 (a physical Windows 11 PC): the full lint and test suite ran on the code just before the version bump and passed; this version adds only the version number and these notes.
 - Not verified yet: Linux; the mutation tests on Windows; a further set of mutation tests touching this version's changes; a hands-on walk of the release files.
 
 ### Before you update
@@ -65,7 +64,7 @@
 | 平台 | 檔案 |
 |---|---|
 | macOS(Apple 晶片 M1 以上) | `aibd-0.2.0-preview.12-aarch64-apple-darwin`、`aib-drive-0.2.0-preview.12-aarch64-apple-darwin`、`aib-slice-0.2.0-preview.12-aarch64-apple-darwin` |
-| Windows x64(在 GitHub 的 Windows 機器上實測；實體電腦驗收中) | `aibd-0.2.0-preview.12-x86_64-pc-windows-msvc.exe`、`aib-drive-0.2.0-preview.12-x86_64-pc-windows-msvc.exe`、`aib-slice-0.2.0-preview.12-x86_64-pc-windows-msvc.exe` |
+| Windows x64(整套測試在一台實體 Windows 11 電腦上跑過) | `aibd-0.2.0-preview.12-x86_64-pc-windows-msvc.exe`、`aib-drive-0.2.0-preview.12-x86_64-pc-windows-msvc.exe`、`aib-slice-0.2.0-preview.12-x86_64-pc-windows-msvc.exe` |
 
 ## 更新前先讀：資料庫會換格式
 
