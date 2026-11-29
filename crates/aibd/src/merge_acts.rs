@@ -1845,6 +1845,12 @@ mod tests {
         let src = include_str!("server.rs").replace("\r\n", "\n");
         let open = src.find("aib_store::MessageDb::open(&mp)").expect("open");
         let bind = src.find("TcpListener::bind(cfg.bind)").expect("bind");
+        // only once this aibd holds the single-instance lock: a second aibd never gets here,
+        // so an undo the running one holds is not handed back under it (3e53b N1)
+        let lock = src
+            .find("let _lock = instance_lock_waiting(&run_dir.join(\"aibd.lock\")).await?;")
+            .expect("lock");
+        assert!(lock < open, "reason: store_opened_before_the_lock");
         assert!(
             src[open..bind].contains("crate::merge_acts::hand_back_at_start(&db)"),
             "reason: not_run_at_start"
