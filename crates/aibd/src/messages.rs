@@ -843,7 +843,28 @@ pub const INBOX: &str = "message_inbox";
 
 /// `message_inbox {limit?}`: the messages still open to this seat (queued, delivered, read),
 /// oldest first, with their texts (they are the seat's own mail).
+/// Whether a row is one a host seat's inbox shows: the owner's own letter or call (3e53b
+/// REVIEW-jia7, 11-29: a letter another seat queued before a host seat was held to the owner's
+/// words is still open until its redeliver fails it; and whatever else writes a row for a host
+/// seat one day is not read by it either). A user folder page's row is not the owner's.
+pub fn host_inbox_shows(r: &MessageRow) -> bool {
+    r.from_key.starts_with("human:")
+        && r.item.get("sender_kind").and_then(Value::as_str) == Some("human")
+        && r.item.get("user_page").and_then(Value::as_bool) != Some(true)
+}
+
 pub async fn inbox_as(st: AppState, me: String, body: Value) -> Response {
+    // a host seat reads the owner's rows only; a mode that is not read is held as one
+    let host = match me.strip_prefix("seat:") {
+        Some(id) => {
+            let (store, id) = (st.store.clone(), id.to_owned());
+            match tokio::task::spawn_blocking(move || store.seat_meta(&id)).await {
+                Ok(Ok(m)) => m.and_then(|m| m.mode).as_deref() == Some("host"),
+                _ => true,
+            }
+        }
+        None => false,
+    };
     let limit = body
         .get("limit")
         .and_then(Value::as_u64)
@@ -853,7 +874,11 @@ pub async fn inbox_as(st: AppState, me: String, body: Value) -> Response {
     let (db, m) = (st.messages.clone(), me.clone());
     match tokio::task::spawn_blocking(move || db.open_to(&m, limit)).await {
         Ok(Ok(rows)) => Json(json!({
-            "messages": rows.iter().map(|r| object(r, &me, true)).collect::<Vec<_>>(),
+            "messages": rows
+                .iter()
+                .filter(|r| !host || host_inbox_shows(r))
+                .map(|r| object(r, &me, true))
+                .collect::<Vec<_>>(),
         }))
         .into_response(),
         _ => internal("messages not read"),
@@ -1019,6 +1044,59 @@ pub fn scratch_db() -> Arc<MessageDb> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 3e53b REVIEW-jia7: a host seat's inbox shows the owner's rows only.
+    #[test]
+    fn a_host_seats_inbox_shows_the_owners_rows_alone() {
+        let row = |from: &str, item: Value| MessageRow {
+            message_id: "q_1".into(),
+            thread_id: "t".into(),
+            from_key: from.into(),
+            to_key: "seat:h".into(),
+            created: String::new(),
+            created_unix: 0,
+            updated: String::new(),
+            rev: 1,
+            item: item.as_object().cloned().unwrap_or_default(),
+            body: Some("x".into()),
+            body_sha256: String::new(),
+            len: 1,
+            idem_owner: None,
+            idem_key: None,
+            journaled: false,
+        };
+        let h = "human:0123456789abcdef";
+        assert!(host_inbox_shows(&row(h, json!({"sender_kind": "human"}))));
+        assert!(host_inbox_shows(&row(
+            h,
+            json!({"sender_kind": "human", "user_page": false})
+        )));
+        for (why, from, item) in [
+            ("a_seat", "seat:a", json!({"sender_kind": "seat"})),
+            (
+                "a_seat_named_human",
+                "seat:a",
+                json!({"sender_kind": "human"}),
+            ),
+            (
+                "the_drive",
+                "system:drive",
+                json!({"sender_kind": "system"}),
+            ),
+            (
+                "a_user_page",
+                h,
+                json!({"sender_kind": "human", "user_page": true}),
+            ),
+            ("a_1x_letter", "hub", json!({"sender_kind": "human"})),
+            ("no_kind", h, json!({})),
+        ] {
+            assert!(
+                !host_inbox_shows(&row(from, item)),
+                "reason: host_inbox_shows_{why}"
+            );
+        }
+    }
 
     /// 043dd EVID-sharedthread r3: an imported letter carries its ledger fields from an
     /// allow-list; their words are hashed for a page that reads no bodies; any other row has none.

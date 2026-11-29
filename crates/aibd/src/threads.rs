@@ -94,6 +94,8 @@ pub struct Sender {
     pub with_body: bool,
     /// A user folder page (its words are not the person's: shown as 用戶頁, 5d33a M1).
     pub user_page: bool,
+    /// A host seat: it reads the owner's words only ([`host_reads`]).
+    pub host: bool,
     /// G13: aibd brings this seat's turn answer back; the post that called it.
     pub auto_reply_to: Option<String>,
     /// G13: the turn was not done, and why (the post is 「沒做成」).
@@ -155,6 +157,34 @@ pub fn all_present(
 /// f0074760 / a85fa439: a post that does not say counts as safe).
 pub fn dgrs_reads(p: &MessageRow, switch_on: bool) -> bool {
     switch_on && p.item.get("sender_safe").and_then(Value::as_bool) == Some(false)
+}
+
+/// Whether a host seat may read this post's text: only the owner's, posted from this run's
+/// built-in page (3e53b REVIEW-jia7 B, 11-29: a member reads the whole conversation with
+/// thread_view, other seats' words and a limited page's with it; a host seat takes the owner's
+/// words only). A seat's post, aibd's own note, a user folder page's or a carried pairing's
+/// (`sender_safe`), and a post that does not say: `{len, sha256}` and who posted it.
+pub fn host_reads(p: &MessageRow) -> bool {
+    let flag = |k: &str| p.item.get(k).and_then(Value::as_bool);
+    p.from_key.starts_with("human:")
+        && p.item.get("sender_kind").and_then(Value::as_str) == Some("human")
+        && flag("sender_safe") == Some(false)
+        && flag("user_page") != Some(true)
+}
+
+/// A thread object as a host seat reads it: a title the owner did not write (the thread was
+/// opened by a seat or by aibd) is `{len, sha256}`. (A page held to safe seats opens a thread
+/// under a person's key too; the thread row does not say which page it was.)
+fn for_host_reader(o: &mut Value, t: &ThreadRow) {
+    if t.opened_by.starts_with("human:") {
+        return;
+    }
+    if let Some(m) = o.as_object_mut() {
+        m.insert(
+            "title".into(),
+            crate::workspace::words_or_hash(&t.title, false),
+        );
+    }
 }
 
 pub fn split_to(
@@ -1061,6 +1091,9 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
         return internal("thread not read");
     };
     let mut out = thread_object(&t, &members);
+    if s.host {
+        for_host_reader(&mut out, &t);
+    }
     let (db, id) = (st.messages.clone(), t.thread_id.clone());
     let kind = blocking(move || Ok(db.categories_of(std::slice::from_ref(&id))?.remove(&id)))
         .await
@@ -1075,6 +1108,7 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
                 .map(|(p, at)| {
                     // a dgrs seat reading: a safe sender's text is {len, sha256} only
                     let body = s.with_body && (!dgrs_reader || dgrs_reads(p, switch_on));
+                    let body = body && (!s.host || p.from_key == s.key || host_reads(p));
                     post_object(p, *at, &deliveries, &marks, &s.key, body)
                 })
                 .collect::<Vec<_>>()),
@@ -1156,6 +1190,7 @@ pub async fn list_as(
     // a seat token reads only its own threads: no seat= there
     let seat = seat.filter(|_| s.is_person());
     let member = (!s.is_person()).then(|| s.key.clone());
+    let host = s.host;
     let db = st.messages.clone();
     let lim = limit.unwrap_or(aib_store::PAGE_MAX);
     let got = blocking(move || {
@@ -1229,6 +1264,9 @@ pub async fn list_as(
         for t in ts {
             let m = members_now(&t, db.thread_members(&t.thread_id)?);
             let mut o = thread_object(&t, &m);
+            if host {
+                for_host_reader(&mut o, &t);
+            }
             with_kind(&mut o, kinds.get(&t.thread_id));
             out.push(o);
         }
@@ -1259,6 +1297,7 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
     let s = Sender {
         key: format!("seat:{seat_id}"),
         safe: meta.as_ref().and_then(|m| m.mode.as_deref()) != Some("dgrs"),
+        host: meta.as_ref().and_then(|m| m.mode.as_deref()) == Some("host"),
         cabin: meta.and_then(|m| m.cabin),
         with_body: true,
         user_page: false,
@@ -1313,6 +1352,7 @@ pub async fn seat_act_auto(
     let s = Sender {
         key: format!("seat:{seat_id}"),
         safe: meta.as_ref().and_then(|m| m.mode.as_deref()) != Some("dgrs"),
+        host: meta.as_ref().and_then(|m| m.mode.as_deref()) == Some("host"),
         cabin: meta.and_then(|m| m.cabin),
         with_body: true,
         user_page: false,
@@ -1362,6 +1402,7 @@ pub async fn page_sender(page: &crate::pairing::PageAccess) -> Sender {
         cabin: None,
         with_body: !user,
         user_page: user,
+        host: false,
         auto_reply_to: None,
         auto_failed: None,
     }
@@ -1509,6 +1550,106 @@ mod tests {
         assert_eq!(
             o["calls"][2]["reconfirm_act"], "type_host",
             "reason: carried_call_without_its_key {o}"
+        );
+    }
+
+    /// 3e53b REVIEW-jia7 B: what a host seat reads of a conversation: the owner's posts from
+    /// this run's built-in page, and a title the owner wrote.
+    #[test]
+    fn a_host_seat_reads_the_owners_posts_alone() {
+        let post = |from: &str, item: Value| MessageRow {
+            message_id: "p".into(),
+            thread_id: "t_1".into(),
+            from_key: from.into(),
+            to_key: "t_1".into(),
+            created: String::new(),
+            created_unix: 0,
+            updated: String::new(),
+            rev: 1,
+            item: item.as_object().cloned().unwrap_or_default(),
+            body: Some("x".into()),
+            body_sha256: String::new(),
+            len: 1,
+            idem_owner: None,
+            idem_key: None,
+            journaled: false,
+        };
+        let h = "human:0123456789abcdef";
+        let own = json!({"sender_kind": "human", "sender_safe": false, "user_page": false});
+        assert!(host_reads(&post(h, own)), "reason: the_owners_post_hidden");
+        for (why, from, item) in [
+            (
+                "a_dgrs_seat",
+                "seat:d",
+                json!({"sender_kind": "seat", "sender_safe": false}),
+            ),
+            (
+                "a_safe_seat",
+                "seat:a",
+                json!({"sender_kind": "seat", "sender_safe": true}),
+            ),
+            (
+                "a_user_page",
+                h,
+                json!({"sender_kind": "human", "sender_safe": true, "user_page": true}),
+            ),
+            (
+                "a_carried_pair",
+                h,
+                json!({"sender_kind": "human", "sender_safe": true, "user_page": false}),
+            ),
+            ("no_mark", h, json!({"sender_kind": "human"})),
+            (
+                "aibd",
+                "system:aibd",
+                json!({"sender_kind": "system", "sender_safe": false}),
+            ),
+            (
+                "a_seat_named_human",
+                "seat:x",
+                json!({"sender_kind": "human", "sender_safe": false}),
+            ),
+        ] {
+            assert!(
+                !host_reads(&post(from, item)),
+                "reason: host_seat_reads_{why}"
+            );
+        }
+        // titles
+        let thread = |by: &str| ThreadRow {
+            thread_id: "t_1".into(),
+            node: None,
+            title: "別席寫的標題".into(),
+            opened_by: by.into(),
+            created: String::new(),
+            created_unix: 0,
+            last_unix: 0,
+        };
+        let shown = |by: &str| {
+            let t = thread(by);
+            let mut o = thread_object(&t, &[]);
+            for_host_reader(&mut o, &t);
+            o["title"].clone()
+        };
+        assert_eq!(shown(h), json!("別席寫的標題"));
+        for by in ["seat:a", "system:aibd", ""] {
+            let t = shown(by);
+            assert!(
+                t.is_object() && !t.to_string().contains("標題"),
+                "reason: title_shown_to_host {by} {t}"
+            );
+        }
+        // the wiring: the view and the list ask, for a host reader (the code above the tests)
+        let src = include_str!("threads.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        assert!(
+            code.contains("let body = body && (!s.host || p.from_key == s.key || host_reads(p));"),
+            "reason: view_does_not_ask"
+        );
+        assert_eq!(
+            code.matches("for_host_reader(&mut o").count(),
+            2,
+            "reason: view_or_list_title_not_asked"
         );
     }
 

@@ -56,6 +56,8 @@ pub struct Facts {
     /// The web seat's mode (`None`: aibd holds none). It is written once, when the seat is
     /// made, and nothing changes it after.
     pub mode: Option<String>,
+    /// The mode could not be read now (a gate that reads wrong refuses: 3e53b jia7 L1).
+    pub mode_unread: bool,
 }
 
 /// The refusal of a move into a host seat.
@@ -86,6 +88,7 @@ pub fn read(
         code_now: messages.moved_seat(old_code).ok().flatten(),
         seat_now: messages.moved_code(seat_id).ok().flatten(),
         mode: store.seat_meta(seat_id).ok().flatten().and_then(|m| m.mode),
+        mode_unread: store.seat_meta(seat_id).is_err(),
     }
 }
 
@@ -104,6 +107,9 @@ pub fn gate(old_code: &str, seat_id: &str, f: &Facts) -> Result<bool, (StatusCod
         None => return Err((StatusCode::NOT_FOUND, "seat_not_found")),
         Some("ARCHIVED") => return Err((StatusCode::NOT_FOUND, "seat_archived")),
         Some(_) => {}
+    }
+    if f.mode_unread {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, "store"));
     }
     if f.mode.as_deref() == Some("host") {
         return Err((StatusCode::FORBIDDEN, HOST_NOT_A_TARGET));
@@ -385,6 +391,7 @@ mod tests {
             code_now: None,
             seat_now: None,
             mode: Some("safe".into()),
+            mode_unread: false,
         }
     }
 
@@ -421,6 +428,15 @@ mod tests {
                 "reason: move_refused {mode:?}"
             );
         }
+        // a mode that could not be read is not taken as "no mode kept" (3e53b jia7 L1)
+        let mut f = facts();
+        f.mode = None;
+        f.mode_unread = true;
+        assert_eq!(
+            gate("7ebca", SEAT, &f),
+            Err((StatusCode::INTERNAL_SERVER_ERROR, "store")),
+            "reason: unread_mode_let_past"
+        );
         // after the fingerprint too (the facts are read again)
         let mut f = facts();
         f.mode = Some("host".into());

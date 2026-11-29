@@ -42,7 +42,12 @@ async fn another_seats_words_do_not_reach_a_host_seat_and_the_owners_do() {
     let state = dir.path().join("state");
     std::fs::create_dir_all(state.join("dm-queue").join("7ebca")).unwrap();
     std::env::set_var("AIBD_IMPORT_STATE", &state);
+    // this machine's dgrs input switch on: the widest a catch-up ever tells a seat that is not
+    // safe (the owner's and a dgrs seat's posts), so "a host seat is told nothing" is not
+    // passed by the switch being off
+    std::env::set_var("AIBD_SEAT_INPUT_DGRS", "1");
     let mut d = Daemon::start(dir.path()).await;
+    aibd::seat_input::set_dgrs_input(true);
     host_seat::managed_host(&dir.path().join("data"), "mh_t1");
     let page = d.page(true).await;
     let h = host_seat::open_host(&d, &page, &n, "mh_t1").await;
@@ -183,6 +188,133 @@ async fn another_seats_words_do_not_reach_a_host_seat_and_the_owners_do() {
         "reason: a_seats_words_wait_for_the_host_seat {}",
         r.body
     );
+
+    // what the host seat reads of the conversation with its own tool: the owner's post in
+    // full, the other seat's as who and how long only (3e53b REVIEW-jia7 B)
+    let v = act(&d, &th, json!({"type": "thread_view", "thread_id": t})).await;
+    assert_eq!(v.code, 200, "{}", v.body);
+    assert!(
+        v.body.contains("owner-words-fig"),
+        "reason: the_owners_post_hidden_from_the_host_seat {}",
+        v.body
+    );
+    assert!(
+        !v.body.contains("call-words-plum"),
+        "reason: host_seat_reads_another_seats_post {}",
+        v.body
+    );
+    let hidden = v.json["posts"]
+        .as_array()
+        .and_then(|a| {
+            a.iter()
+                .find(|p| p["from_seat"] == format!("seat:{a}").as_str())
+        })
+        .cloned()
+        .unwrap_or_else(|| panic!("reason: seats_post_not_listed {}", v.body));
+    assert!(hidden.get("body").is_none(), "{}", v.body);
+    assert!(hidden["len"].as_i64().unwrap_or(0) > 0, "{}", v.body);
+
+    // a letter another seat queued before this rule (written straight into the library, as an
+    // older aibd left it): open, not failed, and not in what the host seat's inbox shows
+    {
+        let lib =
+            aib_store::MessageDb::open(&dir.path().join("data").join("messages.sqlite")).unwrap();
+        let mut item = serde_json::Map::new();
+        for (k, v) in [
+            ("id", json!("q_00000000000000b1")),
+            ("status", json!("queued")),
+            ("talk_kind", json!("say")),
+            ("sender_seat", json!(format!("seat:{a}"))),
+            ("sender_kind", json!("seat")),
+        ] {
+            item.insert(k.into(), v);
+        }
+        lib.insert(aib_store::MessageRow {
+            message_id: "q_00000000000000b1".into(),
+            thread_id: format!("seat:{a}~seat:{h}"),
+            from_key: format!("seat:{a}"),
+            to_key: format!("seat:{h}"),
+            created: "2027-01-01T00:00:01Z".into(),
+            created_unix: 1_800_000_001,
+            updated: "2027-01-01T00:00:01Z".into(),
+            rev: 1,
+            item,
+            body: Some("old-letter-words-pear".into()),
+            body_sha256: "0".repeat(64),
+            len: 21,
+            idem_owner: None,
+            idem_key: None,
+            journaled: true,
+        })
+        .unwrap();
+        assert!(
+            lib.open_to(&format!("seat:{h}"), aib_store::PAGE_MAX)
+                .unwrap()
+                .iter()
+                .any(|r| r.message_id == "q_00000000000000b1"),
+            "reason: the_old_letter_is_not_open"
+        );
+    }
+    let r = act(&d, &th, json!({"type": "message_inbox"})).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert!(
+        !r.body.contains("old-letter-words-pear"),
+        "reason: host_inbox_shows_an_old_letter {}",
+        r.body
+    );
+
+    // the catch-up: the owner posts with nobody called, then types to the host seat; what the
+    // host seat's provider reads is the typed words, with no block of the conversation in
+    // front (3e53b REVIEW-jia7 A). Its folder is the one aibd kept for the seat.
+    let r = act(
+        &d,
+        &page,
+        json!({"type": "thread_send", "thread_id": t, "body": "background-words-lime"}),
+    )
+    .await;
+    assert_eq!(r.code, 201, "{}", r.body);
+    let cwd = aib_store::Store::open(&dir.path().join("data").join("aibd.sqlite"))
+        .unwrap()
+        .seat_meta(&h)
+        .unwrap()
+        .expect("reason: no_seat_meta_row")
+        .cwd;
+    let h_dir = std::path::PathBuf::from(cwd);
+    let typed = |words: &str| {
+        harness::read_log(&h_dir)
+            .iter()
+            .any(|(_, line)| String::from_utf8_lossy(line).contains(words))
+    };
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        // a turn the owner's call started may still be on: typed again until it is taken
+        let r = d.act(Some(&page), &h, "direct-words-yuzu").await;
+        if r.code == 200 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < end,
+            "reason: the_owner_never_typed_to_the_host_seat {}",
+            r.body
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !typed("direct-words-yuzu") {
+        assert!(
+            std::time::Instant::now() < end,
+            "reason: typed_words_never_read {}",
+            h_dir.display()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    for words in [
+        "background-words-lime",
+        "call-words-plum",
+        "letter-words-kiwi",
+    ] {
+        assert!(!typed(words), "reason: host_seat_was_told {words}");
+    }
 
     aibd::seat_token::tokens().revoke(&a);
     aibd::seat_token::tokens().revoke(&h);
