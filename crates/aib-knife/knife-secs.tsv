@@ -159,7 +159,7 @@
 363	crates/aibd/knives/knives-27-oneweb.sh
 375	crates/aibd/knives/knives-27-preview.sh
 200	crates/aibd/knives/knives-27-worktree.sh
-126	crates/aibd/knives/knives-28-reply-back.sh
+600	crates/aibd/knives/knives-28-reply-back.sh
 88	crates/aibd/knives/knives-28-revive-held.sh
 36	crates/aibd/knives/knives-28-shared-read.sh
 15	crates/aibd/knives/knives-28-treesrc.sh
@@ -355,3 +355,8 @@
 450	crates/aibd/knives/knives-itemcard6-fc7f9.sh
 450	crates/aibd/knives/knives-cleanlog14-fc7f9.sh
 450	crates/aibd/knives/knives-cleanlog15-fc7f9.sh
+450	crates/aibd/knives/knives-acctrelay-fc7f9.sh
+450	crates/aibd/knives/knives-acctrelay2-fc7f9.sh
+450	crates/aibd/knives/knives-acctrelay3-fc7f9.sh
+450	crates/aibd/knives/knives-acctrelay4-fc7f9.sh
+900	crates/aibd/knives/knives-apprcard-fc7f9.sh

@@ -4305,6 +4305,8 @@ jobs:
     name: crate knives (macOS, ${{ matrix.shard }})
     needs: changes
     if: ${{ !cancelled() }}
+    # Step 120 / job 140 minutes (fc7f9 11-29, #905 run 46243805982 cell 2/8): eight cells plan about 4600 s each and
+    # the cell ran past 80 minutes.
     # Eight cells (fc7f9 11-29, #904 round 6): with the split knife files and their seconds rows `knife-shards plan`
     # puts about 5526 s on each of six cells (past the 80-minute step) and about 4144 s on each of eight.
     # Six cells (90856, f163c 20:35): #900 run 45807336910 had macOS 3/4 hit the 80-minute step limit; it was
@@ -4322,7 +4324,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
-    timeout-minutes: 100
+    timeout-minutes: 140
     runs-on: ${{ needs.changes.outputs.run == 'false' && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
           && ((github.event_name == 'pull_request'
@@ -4373,7 +4375,7 @@ jobs:
         run: echo "AIB_SHADOW_KNIFE_T0=$(date +%s)" >> "$GITHUB_ENV"
       - name: crate knives (macOS-only)
         if: env.RUN == 'true'
-        timeout-minutes: 80
+        timeout-minutes: 120
         shell: bash
         env:
           AIB_KNIVES_SHARD: ${{ matrix.shard }}
