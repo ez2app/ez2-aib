@@ -47,13 +47,24 @@ pub struct Plan {
     pub key: PathBuf,
 }
 
+/// When [`plan`] is read: before the window (a run going on it refuses), or with the ticket back
+/// (3e53b REVIEW-siterevoke L1: a run started while the owner was asked is stopped, not a reason
+/// to throw the ticket away).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    BeforeWindow,
+    Approved,
+}
+
 /// Step 0 (3e53b: what would fail anyway is refused before the window): the row, its jump, both
-/// pinned host keys, both addresses and the partner key, read now; and no run going on it.
+/// pinned host keys, both addresses and the partner key, read now; and, before the window, no
+/// run going on it.
 pub fn plan(
     db: &aib_store::MessageDb,
     data: &Path,
     own: &[IpAddr],
     id: &str,
+    when: When,
 ) -> Result<Plan, &'static str> {
     let target = db
         .managed_host_get(id)
@@ -87,7 +98,7 @@ pub fn plan(
         .filter(|b| crate::managed_test::valid_b64_key(b))
         .ok_or("bad_public_key")?
         .to_owned();
-    if crate::host_exec::running_on(&target.id) > 0 {
+    if when == When::BeforeWindow && crate::host_exec::running_on(&target.id) > 0 {
         return Err("host_busy");
     }
     Ok(Plan {
@@ -194,16 +205,39 @@ pub struct Held {
     pub account_said: Vec<String>,
 }
 
+/// A take-back that did not hold: why, and the steps that were started (3e53b L2: an attempt is
+/// on record whatever came of it; the host keeps its login records of it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failed {
+    pub why: &'static str,
+    pub steps: Vec<Step>,
+}
+
 /// Steps 2.5–4 with `run` doing each step (a test gives its own): control, removal, verify.
 /// A failure names what happened; only [`Held`] lets the rows go.
 pub fn carry_out(
     plan: &Plan,
     run: &mut dyn FnMut(&str) -> Result<StepOut, &'static str>,
     now: &dyn Fn() -> i64,
-) -> Result<Held, &'static str> {
+) -> Result<Held, Failed> {
+    let mut steps = Vec::new();
+    match steps_of(plan, run, now, &mut steps) {
+        Ok(account_said) => Ok(Held {
+            steps,
+            account_said,
+        }),
+        Err(why) => Err(Failed { why, steps }),
+    }
+}
+
+fn steps_of(
+    plan: &Plan,
+    run: &mut dyn FnMut(&str) -> Result<StepOut, &'static str>,
+    now: &dyn Fn() -> i64,
+    steps: &mut Vec<Step>,
+) -> Result<Vec<String>, &'static str> {
     let look = |o: &StepOut| seen(&o.stderr, plan.t_ip, plan.h_ip, plan.hop.port);
     let script = remove_script(&plan.b64).ok_or("bad_public_key")?;
-    let mut steps = Vec::new();
     steps.push(Step {
         step: "control",
         at: now(),
@@ -231,17 +265,13 @@ pub fn carry_out(
         Seen::Open => return Err("site_key_still_opens"),
         Seen::Neither => return Err("remove_unverified"),
     }
-    let account_said = removed
+    Ok(removed
         .stdout
         .lines()
         .filter(|l| l.starts_with("LEFT "))
         .take(2)
         .map(str::to_owned)
-        .collect();
-    Ok(Held {
-        steps,
-        account_said,
-    })
+        .collect())
 }
 
 /// One step for real: this run's two files, `ssh -v` over the jump, started in their folder.
@@ -290,6 +320,25 @@ pub fn run_step(
         stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
         stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
     })
+}
+
+/// One step, done by [`run_step`] or by what [`set_step_runner`] put in its place.
+pub type StepRunner = dyn Fn(&Plan, &str) -> Result<StepOut, &'static str> + Send + Sync + 'static;
+
+static RUNNER: std::sync::OnceLock<std::sync::Arc<StepRunner>> = std::sync::OnceLock::new();
+
+/// An integration test's steps in place of real ssh (3e53b L3: the approved half walked on a real
+/// store); the first call wins, like [`crate::owner_ok::set_presence`]. Nothing in aibd calls it.
+pub fn set_step_runner(r: std::sync::Arc<StepRunner>) {
+    let _ = RUNNER.set(r);
+}
+
+/// The step: the one [`set_step_runner`] gave, else real ssh.
+pub fn step(plan: &Plan, data: &Path, ssh: &Path, command: &str) -> Result<StepOut, &'static str> {
+    match RUNNER.get() {
+        Some(r) => r(plan, command),
+        None => run_step(plan, data, ssh, command),
+    }
 }
 
 /// [`crate::host_jump::argv`] with `-v` first (the client's own lines; the jump's ssh gets it too).
@@ -390,6 +439,11 @@ mod tests {
 
     /// r4 order: control, removal, verify, each judged by the client lines only.
     fn go(answers: Vec<String>) -> (Result<Held, &'static str>, Vec<String>) {
+        let (r, sent) = go_whole(answers);
+        (r.map_err(|f| f.why), sent)
+    }
+
+    fn go_whole(answers: Vec<String>) -> (Result<Held, Failed>, Vec<String>) {
         let p = plan();
         let mut sent = Vec::new();
         let mut a = answers.into_iter();
@@ -446,6 +500,26 @@ mod tests {
         let (r, sent) = go(vec!["OpenSSH_11.0 says it otherwise".into()]);
         assert_eq!(r, Err("ssh_words_unknown"));
         assert_eq!(sent, ["true"]);
+    }
+
+    /// 3e53b REVIEW-siterevoke L2: a take-back that did not hold still names the steps it started
+    /// (the host has their login records), so the failure can be put on record too.
+    #[test]
+    fn a_failed_take_back_keeps_the_steps_it_started() {
+        let open = format!("{}\n{}", jump_line(), open_line());
+        let f = go_whole(vec![open.clone(), open.clone(), open])
+            .0
+            .unwrap_err();
+        assert_eq!(f.why, "site_key_still_opens");
+        assert_eq!(
+            f.steps.iter().map(|s| s.step).collect::<Vec<_>>(),
+            ["control", "remove", "verify"]
+        );
+        let f = go_whole(vec![String::new()]).0.unwrap_err();
+        assert_eq!(
+            f.steps.iter().map(|s| s.step).collect::<Vec<_>>(),
+            ["control"]
+        );
     }
 
     #[test]

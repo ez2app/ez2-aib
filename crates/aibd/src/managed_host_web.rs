@@ -527,7 +527,7 @@ async fn remove_site(st: AppState, id: String, ticket: Option<String>, by: Strin
     let (d, i, db2) = (data.clone(), id.clone(), db.clone());
     let planned = tokio::task::spawn_blocking(move || {
         let own = crate::host_addr::own_addresses()?;
-        crate::site_revoke::plan(&db2, &d, &own, &i)
+        crate::site_revoke::plan(&db2, &d, &own, &i, crate::site_revoke::When::BeforeWindow)
     })
     .await
     .unwrap_or(Err("store"));
@@ -543,23 +543,59 @@ async fn remove_site(st: AppState, id: String, ticket: Option<String>, by: Strin
         return crate::repos::not_approved();
     }
     let name = plan.target.name.clone();
+    let (d, i) = (data.clone(), id.clone());
     let done = tokio::task::spawn_blocking(move || {
         let _held = ROW_LOCK.lock().map_err(|_| "store")?;
+        // read again with the ticket back: a run started while the owner was asked is stopped
+        // below, not a refusal (3e53b REVIEW-siterevoke L1); the ticket binds what the window said
+        let own = crate::host_addr::own_addresses()?;
+        let again =
+            crate::site_revoke::plan(&db, &d, &own, &i, crate::site_revoke::When::Approved)?;
+        if crate::site_revoke::ask(&again, String::new()).params
+            != crate::site_revoke::ask(&plan, String::new()).params
+        {
+            return Err("host_verify_failed");
+        }
         let ssh = crate::host_ssh::system_ssh()?;
         db.seat_hosts_drop_host(&plan.target.id)
             .map_err(|_| "store")?;
         let stopped = crate::host_exec::stop_host(&plan.target.id);
-        let held = crate::site_revoke::carry_out(
+        let ran = crate::site_revoke::carry_out(
             &plan,
-            &mut |c| crate::site_revoke::run_step(&plan, &data, &ssh, c),
+            &mut |c| crate::site_revoke::step(&plan, &data, &ssh, c),
             &now_unix,
-        )?;
-        db.managed_host_remove(&plan.target.id)
-            .map_err(|_| "store")?;
-        Ok((held, stopped))
+        );
+        Ok((ran, stopped))
     })
     .await
     .unwrap_or(Err("store"));
+    let done = match done {
+        Ok((Ok(held), stopped)) => {
+            let (db, tid) = (st.messages.clone(), id.clone());
+            let gone = tokio::task::spawn_blocking(move || db.managed_host_remove(&tid))
+                .await
+                .is_ok_and(|r| r.is_ok());
+            if gone {
+                Ok((held, stopped))
+            } else {
+                Err("store")
+            }
+        }
+        Ok((Err(f), _)) => {
+            // 3e53b L2: the attempt is on record (its seats are already gone, the host keeps the
+            // login records of the steps it started)
+            crate::seats::side_event(
+                &st,
+                "host",
+                "host.partner_remove_failed",
+                json!({"id": id, "name": name, "by": by, "via": "hop", "why": f.why,
+                       "steps": f.steps, "seats_dropped": true}),
+            )
+            .await;
+            Err(f.why)
+        }
+        Err(why) => Err(why),
+    };
     match done {
         Ok((held, stopped)) => {
             crate::seats::side_event(

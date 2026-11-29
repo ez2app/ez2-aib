@@ -10,6 +10,8 @@ sr() { python3 -I scripts/knife.py crates/aibd/src/site_revoke.rs "$1" "$2" --ex
         -- cargo test -p aibd --locked --lib "site_revoke::tests::$3"; }
 sw() { python3 -I scripts/knife.py crates/aibd/src/managed_host_web.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --test site_revoke_page "$3"; }
+sv() { python3 -I scripts/knife.py crates/aibd/src/site_revoke.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --test site_revoke_run "$3"; }
 sm() { python3 -I scripts/knife.py crates/aibd/src/managed_test.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --test site_revoke_page "$3"; }
 # SR1 the key still opening the container after the removal is taken as done (M1)
@@ -34,3 +36,10 @@ sw '    if site {' '    if site && false { // knife' \
 # SR7 a take-back with no partner key makes one (then asks for a key that was never handed out)
 sm '        return Err("no_partner_key");' '        let _ = 0; // knife' \
    a_site_take_back_that_cannot_happen_asks_no_one
+# SR8 a run started while the owner was asked throws the ticket away (3e53b REVIEW-siterevoke L1)
+sv '    if when == When::BeforeWindow && crate::host_exec::running_on(&target.id) > 0 {' \
+   '    if (when == When::BeforeWindow || when == When::Approved) && crate::host_exec::running_on(&target.id) > 0 { // knife' \
+   an_approved_site_take_back_removes_the_row_only_when_the_key_is_seen_shut
+# SR9 a take-back that did not hold is taken as held: the row goes (the approved half, L3)
+sv '        Err(why) => Err(Failed { why, steps }),' '        Err(_why) => Ok(Held { steps, account_said: Vec::new() }), // knife' \
+   an_approved_site_take_back_removes_the_row_only_when_the_key_is_seen_shut
