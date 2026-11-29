@@ -99,6 +99,32 @@ pub fn back(state: StepState, now: &Value, before: &Value, after: &Value) -> Bac
     Back::Changed
 }
 
+/// What an undo does with a `seat_next_persona` step (the seat's switch at its next
+/// meeting).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeatBack {
+    /// The row is this step's: take it away and put the earlier one back.
+    Restore,
+    /// Nothing to do: already put back, or written `pending` and never made.
+    Skip,
+    /// The step was made and the row is no longer its: the seat switched at a meeting, or
+    /// another switch was set since. Leave it, list it.
+    Switched,
+}
+
+/// 3e53b 11-29 (on ec1d48f842): `ours` = the seat's row now is this batch's with the planned
+/// persona. A step left `pending` whose row is there was made (the run ended between the
+/// write and its `done` mark) and goes back like a done one; before this only `done` steps
+/// were looked at, so that row stayed for good and no list named it. A `pending` step whose
+/// row is not there is taken as never made.
+pub fn seat_back(state: StepState, ours: bool) -> SeatBack {
+    match (state, ours) {
+        (StepState::Undone, _) | (StepState::Pending, false) => SeatBack::Skip,
+        (StepState::Done | StepState::Pending, true) => SeatBack::Restore,
+        (StepState::Done, false) => SeatBack::Switched,
+    }
+}
+
 /// The kinds whose merge asks the owner (r1 §6): personas and brains; roles carry no
 /// permission and do not.
 pub fn needs_owner(kind: &str) -> bool {
@@ -148,6 +174,35 @@ pub fn window_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 3e53b 11-29: a seat's switch written `pending` and made is put back like a done one;
+    /// one never made is left alone and not listed as switched.
+    #[test]
+    fn a_seat_switch_left_pending_goes_back_when_its_row_is_there() {
+        use SeatBack::{Restore, Skip, Switched};
+        let table = [
+            (StepState::Done, true, Restore),
+            (StepState::Done, false, Switched),
+            (StepState::Pending, true, Restore),
+            (StepState::Pending, false, Skip),
+            (StepState::Undone, true, Skip),
+            (StepState::Undone, false, Skip),
+        ];
+        for (state, ours, want) in table {
+            assert_eq!(
+                seat_back(state, ours),
+                want,
+                "reason: {state:?} ours={ours}"
+            );
+        }
+        // and the undo asks it for every seat step, whatever the step's state
+        let src = include_str!("merge_acts.rs").replace("\r\n", "\n");
+        assert!(
+            src.contains("            \"seat_next_persona\" => {\n")
+                && src.contains("match (merge_plan::seat_back(state, ours), now) {"),
+            "reason: undo_does_not_ask_seat_back"
+        );
+    }
     use serde_json::json;
 
     #[test]

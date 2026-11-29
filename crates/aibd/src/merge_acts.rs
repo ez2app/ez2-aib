@@ -1378,13 +1378,15 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
                 let did = st.messages.alias_remove_batch(batch_id).is_ok();
                 settle(did, || undone(s.seq), &s.target, &mut kept_changed);
             }
-            "seat_next_persona" if state == StepState::Done => {
+            "seat_next_persona" => {
                 let now = st.messages.seat_next(&s.target).ok().flatten();
-                match now {
-                    Some(r)
-                        if r.batch_id == batch_id
-                            && r.persona_next.as_deref() == after["persona_next"].as_str() =>
-                    {
+                let ours = now.as_ref().is_some_and(|r| {
+                    r.batch_id == batch_id
+                        && r.persona_next.as_deref() == after["persona_next"].as_str()
+                });
+                match (merge_plan::seat_back(state, ours), now) {
+                    (merge_plan::SeatBack::Skip, _) => {}
+                    (merge_plan::SeatBack::Restore, Some(r)) => {
                         let mut did = st
                             .messages
                             .seat_next_done(&s.target, batch_id, r.at)
