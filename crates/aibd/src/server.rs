@@ -291,6 +291,8 @@ pub async fn run(
                     crate::owner_ok::set_presence(p.clone(), pairing.clone());
                     tracing::warn!("the page may ask the owner's fingerprint (AIBD_OWNER_TOUCH=1)");
                 }
+                // the fingerprint-or-password choice signs with this key (PLAN-owner-method r3)
+                crate::owner_method::set_owner(p.clone(), pairing.clone());
                 pairing.set_presence(p);
             }
             Ok(Err(why)) => tracing::warn!(why, "fingerprint pairing is refused at this start"),

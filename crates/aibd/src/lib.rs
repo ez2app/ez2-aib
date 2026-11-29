@@ -5,6 +5,7 @@
 //! reject tokens in URLs; send no CORS headers; never log headers or queries.
 
 pub mod agy_wire;
+pub mod aib_cmd;
 pub mod alive;
 pub mod allowlist;
 pub mod api;
@@ -66,6 +67,7 @@ pub mod ledger_cards;
 pub mod legacy_send;
 pub mod lineage;
 pub mod look_cache;
+pub mod macapp;
 pub mod mail_nudge;
 pub mod merge_acts;
 pub mod merge_find;
@@ -78,6 +80,7 @@ pub mod net_allow;
 pub mod nodes;
 pub mod now_gate;
 pub mod owner_batch;
+pub mod owner_method;
 pub mod owner_ok;
 pub mod owner_probe;
 pub mod owner_probe_win;
