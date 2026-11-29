@@ -456,8 +456,13 @@ pub fn full_head(repo: &Path, short: &str, scratch: &Path) -> Option<String> {
         return None;
     }
     let (home, hooks) = (scratch.join("home"), scratch.join("no-hooks"));
-    std::fs::create_dir_all(&home).ok()?;
-    std::fs::create_dir_all(&hooks).ok()?;
+    // 預覽試跑 (ebab8 23:20 (a)): a read while dry makes no folder (git reads with them missing:
+    // no config, no hooks)
+    let dirs_while_dry = crate::dryrun::on();
+    if !dirs_while_dry {
+        std::fs::create_dir_all(&home).ok()?;
+        std::fs::create_dir_all(&hooks).ok()?;
+    }
     let out = git(
         repo,
         &home,
@@ -641,6 +646,17 @@ mod tests {
             full_head(&repo, &a[..9], &d.path().join("rev")).expect("reason: short_not_expanded");
         assert_eq!(full, a, "reason: wrong_commit");
         assert_eq!(full_head(&repo, "0000000", &d.path().join("rev")), None);
+        // 預覽試跑 (ebab8 23:20 (a)): while dry the head is still read, and no folder is made
+        crate::dryrun::test_force(Some(u64::MAX));
+        let dry_scratch = d.path().join("rev-dry");
+        let dry_full = full_head(&repo, &a[..9], &dry_scratch);
+        crate::dryrun::test_force(None);
+        assert_eq!(
+            dry_full.as_deref(),
+            Some(a.as_str()),
+            "reason: dry_read_failed"
+        );
+        assert!(!dry_scratch.exists(), "reason: dry_read_made_folders");
         let pv = d.path().join("pv");
         let heads = vec![json!({"id": "B", "head": b}), json!({"id": "A", "head": a})];
         match merge(&repo, &pv, &base, &heads).unwrap() {

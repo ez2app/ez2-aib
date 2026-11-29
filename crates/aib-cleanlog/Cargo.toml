@@ -1,0 +1,17 @@
+[package]
+name = "aib-cleanlog"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The clean log: one JSON line per item cleaned, listed or skipped (DESIGN-cleanlog-6770f-1128 r1); shown only, never read to decide a delete"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = "1.0.154"
+
+[dev-dependencies]
+tempfile = "3.27.0"

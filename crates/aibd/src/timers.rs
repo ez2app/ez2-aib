@@ -290,6 +290,15 @@ pub static GH_VIEW_WAIT: Timer = Timer::operation(
     "only during a trusted seat's gh_view act: re-check the one gh read until it exits, kill it at 20 s so a hung gh cannot hold the answer (DESIGN-trusted-g1g4 §1, 7b81e 11-20)",
 );
 
+/// B3 slice 4: one host seat's `host_exec` ssh run; at its time (the seat's, at most 600 s),
+/// a take-back or the seat's close its group is killed.
+pub static HOST_EXEC_WAIT: Timer = Timer::operation(
+    "host.exec_wait",
+    ms(200),
+    secs(crate::host_exec::TIMEOUT_MAX_S),
+    "only while a host seat's host_exec runs: re-check the one ssh run until it exits, kill its group at the seat's time (at most 600 s), when the host is taken back or the seat closes (B3 slice 4, c2f0b 11-28)",
+);
+
 /// G2: one git (a fetch of the remote's main, the push) or the leak scan for a push.
 pub static REPO_PUSH_WAIT: Timer = Timer::operation(
     "repo.push_wait",
@@ -332,7 +341,22 @@ pub static PROVIDER_LOGIN_WAIT: Timer = Timer::operation(
     "only while a login round runs: look whether the login program ended, kill its group at 10 min (DESIGN-relogin-card r2, a9136 11-21)",
 );
 
-/// 重新登入: the status asked after the login ended.
+/// One codesign check: how long it may take before its group is killed.
+pub static CODESIGN_WAIT: Timer = Timer::operation(
+    "provider.codesign_wait",
+    ms(100),
+    secs(30),
+    "one macOS codesign of a provider's program or of an aibd build; at 30 s its group is killed and reaped (DECISION-guide-nonblocking-ebab8-1128 §二 2; ebab8 11-28 10:37)",
+);
+
+/// disk-clean: the local snapshots counted.
+pub static SNAPSHOT_COUNT_WAIT: Timer = Timer::operation(
+    "disk.snapshot_count_wait",
+    ms(100),
+    secs(10),
+    "only during a clean_scan on macOS: re-check the one /usr/bin/tmutil listlocalsnapshots / (empty environment) until it exits, kill it at 10 s; only the count is kept (3e53b PRE-READ-diskclean-dev-big N1, 6770f 11-28)",
+);
+
 pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
     "provider.login_status_wait",
     ms(200),
@@ -366,6 +390,23 @@ pub static SEAT_TICK: Timer = Timer::resident(
     "seat.tick",
     secs(60),
     "only while <data>/seat_ticks.json lists a seat: type each listed seat its sentence when its period (5 min to 1 day) has passed, between turns only (ORDER-webonly-today 7, a9136 11-20)",
+);
+
+/// account-relay (6770f IFACE r1; 3e53b PRE-READ-multi-account §4): a seat at its limit goes on
+/// with the next account once its handoff is read back.
+pub static ACCOUNT_RELAY: Timer = Timer::resident(
+    "account.relay",
+    secs(30),
+    "only while the account-relay plugin is on and a seat waits at its limit: relay each waiting seat whose handoff reads back, not in a turn, at most once in ten minutes (6770f IFACE-account-relay r1)",
+);
+
+/// account-relay N2 (3e53b REVIEW-acctrelay-6770f-28fb5682): `codex login --with-api-key`
+/// that hangs is killed.
+pub static ACCOUNT_KEY_LOGIN: Timer = Timer::operation(
+    "account.key_login",
+    ms(200),
+    secs(61),
+    "only while acct_add logs an API key in (codex login --with-api-key, key on stdin): re-check the child until it exits, kill it at 60 s and delete the new account folder (6770f account-relay N2)",
 );
 
 /// N-webonly 第 4 件 (7ebca 11-20): a receipt ends without a page open.
@@ -416,6 +457,13 @@ pub static TIME_SAVED_WAIT: Timer = Timer::operation(
     "only during a page's time_saved act: re-check the one aib-skipstop read until it exits, end it at 10 s so a hung plugin cannot hold the answer (PLAN-skipstop-master F2, c5d88 11-23)",
 );
 
+/// DESIGN-cleanlog-6770f-1128 r1 §三: the six-hour patrol of what disk-clean would clean.
+pub static CLEAN_PATROL: Timer = Timer::resident(
+    "clean.patrol",
+    secs(crate::disk_clean::PATROL_LOOK_SECS),
+    "only while the disk-clean plugin is on: looks every 10 minutes, and once 6 hours have passed since the last patrol (state/disk-clean/patrol.json) writes to the clean log what its scan would clean and why the rest was left, the same scan the page asks; lists only, moves and deletes nothing (DESIGN-cleanlog r1, 6770f 11-28)",
+);
+
 pub static ALL: &[&Timer] = &[
     &TREE_CANCEL_WAIT,
     &SESSION_SLOT_RESCAN,
@@ -433,7 +481,9 @@ pub static ALL: &[&Timer] = &[
     &DRIVE_ACT_OUT_WAIT,
     &SEAT_INPUT_WRITE_WAIT,
     &HOSTS_PROBE_WAIT,
+    &ACCOUNT_KEY_LOGIN,
     &GH_VIEW_WAIT,
+    &HOST_EXEC_WAIT,
     &REPO_PUSH_WAIT,
     &PREVIEW_PORT_WAIT,
     &PREVIEW_STOP_WAIT,
@@ -441,15 +491,19 @@ pub static ALL: &[&Timer] = &[
     &PROVIDER_LOGIN_URL_WAIT,
     &PROVIDER_LOGIN_WAIT,
     &PROVIDER_LOGIN_STATUS_WAIT,
+    &CODESIGN_WAIT,
+    &SNAPSHOT_COUNT_WAIT,
     &PROVIDER_FETCH_WAIT,
     &DM_MIRROR,
     &SEAT_TICK,
+    &ACCOUNT_RELAY,
     &RECEIPT_POLL,
     &RECEIPT_OWNER_WAIT,
     &RECEIPT_LINK_WAIT,
     &TEST_HOST_WAIT,
     &MAIL_NUDGE_RECHECK,
     &TIME_SAVED_WAIT,
+    &CLEAN_PATROL,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

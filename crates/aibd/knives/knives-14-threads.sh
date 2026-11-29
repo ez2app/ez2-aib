@@ -9,6 +9,8 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 # knife-spec reads only $1..$9 of a function (no default-value form): one wrapper per test target
 tu() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "$3"; }
+tsi() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "$3"; }
 tg() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --test threads_big "$3"; }
 ta() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" --expect-fail "$3" \
@@ -39,6 +41,26 @@ tu '    if recent.iter().filter(|(t, _)| now - *t < 60).count() >= PER_MINUTE {'
 tu '    (sender_safe && to_mode == Some("dgrs")).then_some("safe_cannot_send_to_dgrs")' \
    '    (false && sender_safe && to_mode == Some("dgrs")).then_some("safe_cannot_send_to_dgrs") // knife' \
    a_safe_sender_never_reaches_a_dgrs_seat
+# TH4b a page held to safe seats calls a work or a host seat in a conversation (08de5 11-29; 3e53b M)
+tsi '    if mode == Some("safe") {' \
+   '    if mode == Some("safe") || mode == Some("host") || mode == Some("work") { // knife' \
+   a_page_held_to_safe_seats_is_refused_the_same_in_a_box_and_a_conversation
+# TH4c a seat's post in a conversation calls a host seat (08de5 11-29, Andy 12:1x)
+tu '    (!sender_is_person && to_mode == Some("host")).then_some(crate::seat_send::HOST_PERSON_ONLY)' \
+   '    (false && !sender_is_person && to_mode == Some("host")).then_some(crate::seat_send::HOST_PERSON_ONLY) // knife' \
+   a_seats_post_does_not_call_a_host_seat_and_the_owners_does
+# TH4d the refused call of a host seat goes back without its words (3e53b 30b3176e2a L1)
+tu '                if let Some(words) = code.as_str().and_then(crate::seat_send::refusal_help) {' \
+   '                if let Some(words) = code.as_str().and_then(crate::seat_send::refusal_help).filter(|_| false) { // knife' \
+   a_refused_call_of_a_host_seat_says_what_to_do_next
+# TH4f a carried pairing's refused call goes back without its re-confirm key
+tu '                if let Some(act) = d.item.get("reconfirm_act") {' \
+   '                if let Some(act) = d.item.get("reconfirm_act_knife") { // knife' \
+   a_refused_call_of_a_host_seat_says_what_to_do_next
+# TH4e the seat's tool drops the words of a refused call
+mc '    let words = c["failed_message"].as_str().map(|w| format!(":{w}"));' \
+   '    let words = c["failed_message_knife"].as_str().map(|w| format!(":{w}")); // knife' \
+   a_seat_posts_in_a_thread_and_calls_another_seat
 # TH5 a post over 32 KiB is written
 tg '    if text.trim().is_empty() || text.len() > BODY_MAX {' \
    '    if text.trim().is_empty() || (text.len() > BODY_MAX && false) { // knife' \

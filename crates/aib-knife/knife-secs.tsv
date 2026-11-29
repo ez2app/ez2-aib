@@ -11,6 +11,7 @@
 # run's seconds (90856; f163c 20:35: macOS 3/4 planned 3536 s from 19 estimated lines, ran over 4800 s and hit
 # the 80-minute limit in knives-winlogin.sh). knives-winlogin.sh was cut there after 6 of its 8 knives in 66 s:
 # 90 est. With these lines the 100 macOS scripts plan 4667 s over four cells, 3734 over five, 3069 over six.
+# 11-29 (pv10 #904 round 6): knives-cleanlog-fc7f9 (448) is thirteen files and knives-itemcard-fc7f9 (212) six; 450 each is an estimate (the macOS cell got through 144 cleanlog knives in 1800 s). knives-36-pv-pass 100 -> 400 (361 s there).
 23	crates/aib-cireuse/knives/knives-01-cireuse.sh
 17	crates/aib-cireuse/knives/knives-02-reasons.sh
 7	crates/aib-cireuse/knives/knives-03-gh-escapes.sh
@@ -175,14 +176,14 @@
 34	crates/aibd/knives/knives-32-docroot.sh
 18	crates/aibd/knives/knives-32-work-preview.sh
 64	crates/aibd/knives/knives-33-legacy-send.sh
-126	crates/aibd/knives/knives-33-touch.sh
+450	crates/aibd/knives/knives-33-touch.sh
 33	crates/aibd/knives/knives-33-work-cwd.sh
 64	crates/aibd/knives/knives-34-dm-mirror.sh
 514	crates/aibd/knives/knives-34-work-audit.sh
 70	crates/aibd/knives/knives-35-slot-persist.sh
 66	crates/aibd/knives/knives-35-web-inbox.sh
 91	crates/aibd/knives/knives-36-ledger-cards.sh
-100	crates/aibd/knives/knives-36-pv-pass.sh
+400	crates/aibd/knives/knives-36-pv-pass.sh
 60	crates/aibd/knives/knives-36-urgent.sh
 157	crates/aibd/knives/knives-37-consent.sh
 161	crates/aibd/knives/knives-37-d3-wake.sh
@@ -203,7 +204,6 @@
 15	crates/aibd/knives/knives-43-codex-restart.sh
 11	crates/aibd/knives/knives-44-review-in-thread.sh
 16	crates/aibd/knives/knives-45-notmember-next-step.sh
-83	crates/aibd/knives/knives-45-touch-hud-r2.sh
 47	crates/aibd/knives/knives-46-ask-kinds.sh
 123	crates/aibd/knives/knives-46-hostmode-core.sh
 36	crates/aibd/knives/knives-47-codex-work.sh
@@ -308,7 +308,6 @@
 119	crates/aibd/knives/knives-test-host-add.sh
 60	crates/aibd/knives/knives-time-saved.sh
 36	crates/aibd/knives/knives-touch-close.sh
-107	crates/aibd/knives/knives-touch-hud.sh
 44	crates/aibd/knives/knives-touch-limited.sh
 20	crates/aibd/knives/knives-touch-pair.sh
 46	crates/aibd/knives/knives-touch-words.sh
@@ -335,3 +334,24 @@
 273	crates/aibd/knives/knives-winseat-fc7f9.sh
 141	crates/aibd/knives/knives-winshortcut-90856.sh
 90	crates/aibd/knives/knives-winlogin.sh	est
+450	crates/aibd/knives/knives-cleanlog-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog2-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog3-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog4-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog5-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog6-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog7-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog8-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog9-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog10-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog11-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog12-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog13-fc7f9.sh
+450	crates/aibd/knives/knives-itemcard-fc7f9.sh
+450	crates/aibd/knives/knives-itemcard2-fc7f9.sh
+450	crates/aibd/knives/knives-itemcard3-fc7f9.sh
+450	crates/aibd/knives/knives-itemcard4-fc7f9.sh
+450	crates/aibd/knives/knives-itemcard5-fc7f9.sh
+450	crates/aibd/knives/knives-itemcard6-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog14-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog15-fc7f9.sh

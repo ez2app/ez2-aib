@@ -43,6 +43,8 @@ pub enum Skip {
     DgrsOff,
     StopUnconfirmed,
     Folder,
+    /// A host seat is not picked up by itself when aibd starts: the owner starts it again.
+    HostWaits,
 }
 
 impl Skip {
@@ -58,6 +60,7 @@ impl Skip {
             Skip::DgrsOff => "dgrs_input_off",
             Skip::StopUnconfirmed => "stop_unconfirmed",
             Skip::Folder => "folder_refused",
+            Skip::HostWaits => "host_seat_waits_for_owner",
         }
     }
 }
@@ -428,6 +431,10 @@ pub async fn after_start(st: AppState) -> usize {
             note(&st, "seat.rejoin_ignored_older", p).await;
         }
         let done = match what {
+            // a host seat stays stopped until the owner starts it from the page
+            Ok(()) if waits_for_owner(meta.as_ref().and_then(|m| m.mode.as_deref())) => {
+                Err(Skip::HostWaits)
+            }
             Ok(()) => rejoin(&st, &seat, meta).await,
             Err(why) => Err(why),
         };
@@ -602,6 +609,14 @@ async fn restart_once(st: &AppState, seat_id: &str) -> Result<String, NotRestart
     rejoin(st, &seat, meta).await.map_err(NotRestarted::Skip)
 }
 
+/// Whether a seat of `mode` is left stopped when aibd starts again (3e53b 11-29 16:10, from
+/// f163c: a preview started again brought its host seat back with nobody there). The owner's
+/// fingerprint opened a host seat with its hosts; a start of aibd is not the owner, so the
+/// seat waits, stopped, for the owner's own restart from the page (which goes on as before).
+pub fn waits_for_owner(mode: Option<&str>) -> bool {
+    mode == Some("host")
+}
+
 async fn rejoin(st: &AppState, seat: &Seat, meta: Option<SeatMeta>) -> Result<String, Skip> {
     rejoin_with(st, seat, meta, None).await
 }
@@ -727,6 +742,9 @@ async fn rejoin_with(
         // codex flag
         argv.extend(crate::seats::codex_talk_args(&exe, &data));
     } else {
+        if mode == "work" && !crate::seats::deny_trusted_in_work_settings(&mut argv, &data) {
+            return Err(Skip::Start);
+        }
         let work_gate = (crate::seats::now_gate_on() && mode == "work")
             .then(|| crate::seats::gate_settings(&exe, &data));
         let (p2, c2) = (private.clone(), conv.clone());
@@ -807,18 +825,44 @@ pub const START_REASONS: &[&str] = &[
     "codex_mcp_unnamed",
     "codex_mcp_aibd_taken",
     "codex_version",
+    // Andy's n=60 try 11-29 (an Antigravity seat refused for its version, the page saying only
+    // 開不起來): every brand's gate, and a listed brand whose real file is not known as it
+    "grok_version",
+    "grok_safety_flags",
+    "grok_user_setup",
+    "grok_compat_env",
+    "copilot_version",
+    "copilot_safety_flags",
+    "copilot_mcp",
+    "copilot_hooks",
+    "copilot_home",
+    "copilot_pin",
+    "agy_version",
+    "agy_safety_flags",
+    "agy_hooks",
+    "agy_mcp",
+    "agy_plugins",
+    "brand_unrecognised",
 ];
 
-/// [`Skip::Refused`] when the start's `session_error` message ends with one of
-/// [`START_REASONS`] as `(code)`, else [`Skip::Start`].
-fn start_skip(e: &serde_json::Value) -> Skip {
-    // only the code aibd puts last (5d33a PREREAD-restartwhy L1: a folder path earlier in the
-    // message may hold any text)
-    let m = e["message"].as_str().unwrap_or_default().trim_end();
+/// The one of [`START_REASONS`] a start's refusal `message` ends with as `(code)`, if any:
+/// only the code aibd puts last (5d33a PREREAD-restartwhy L1: a folder path earlier in the
+/// message may hold any text). A restart names it ([`Skip::Refused`]); an open says it as
+/// `session_error.why` ([`crate::seats::start_session`]), a fixed word the page words.
+pub(crate) fn start_reason(message: &str) -> Option<&'static str> {
+    let m = message.trim_end();
     START_REASONS
         .iter()
         .copied()
         .find(|c| m.ends_with(&format!("({c})")))
+}
+
+/// [`Skip::Refused`] when the start's `session_error` message ends with one of
+/// [`START_REASONS`] as `(code)`, else [`Skip::Start`].
+fn start_skip(e: &serde_json::Value) -> Skip {
+    e["message"]
+        .as_str()
+        .and_then(start_reason)
         .map_or(Skip::Start, Skip::Refused)
 }
 
@@ -875,6 +919,39 @@ mod tests {
             "reason: path_text_taken"
         );
         assert_eq!(said("(codex_version) in front only"), "start_failed");
+        // Andy 11-29 (n=60): the other brands' gates are named too, as the gate writes them
+        assert_eq!(
+            said("agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)"),
+            "agy_version",
+            "reason: agy_version_not_named"
+        );
+        assert_eq!(
+            said("grok seat not started: the file its listed path leads to (tool-9) is not one AIB knows as grok (brand_unrecognised)"),
+            "brand_unrecognised"
+        );
+        assert_eq!(
+            said("grok seat not started: mcpServers 1 (grok_user_setup)"),
+            "grok_user_setup"
+        );
+        // every code a gate in sessions.rs ends a refusal with is one a restart names
+        let gates = include_str!("sessions.rs");
+        let gates = gates.split("\nmod tests {").next().unwrap();
+        for brand in ["grok_", "copilot_", "agy_"] {
+            let mut rest = gates;
+            while let Some(at) = rest.find(&format!("({brand}")) {
+                let code: String = rest[at + 1..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_lowercase() || *c == '_')
+                    .collect();
+                if rest[at + 1 + code.len()..].starts_with(')') {
+                    assert!(
+                        START_REASONS.contains(&code.as_str()),
+                        "reason: gate_code_not_named {code}"
+                    );
+                }
+                rest = &rest[at + 1..];
+            }
+        }
         assert_eq!(said("program not on the allowlist"), "start_failed");
         assert_eq!(said("codex_mcp_unlisted without brackets"), "start_failed");
         assert_eq!(start_skip(&serde_json::json!({})).as_str(), "start_failed");
@@ -1014,6 +1091,31 @@ mod tests {
         let pid = c.id();
         c.wait().unwrap();
         assert!(pid_gone(pid), "reason: ended_not_gone");
+    }
+
+    /// 3e53b 11-29 16:10: a host seat is not picked up by itself at aibd's start; the page's
+    /// own restart is not this rule's.
+    #[test]
+    fn a_host_seat_waits_for_the_owner_when_aibd_starts() {
+        assert!(waits_for_owner(Some("host")), "reason: host_seat_rejoined");
+        for mode in [Some("safe"), Some("work"), Some("dgrs"), None] {
+            assert!(!waits_for_owner(mode), "reason: seat_left_stopped {mode:?}");
+        }
+        assert_eq!(Skip::HostWaits.as_str(), "host_seat_waits_for_owner");
+        let src = include_str!("revive.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap_or(0)];
+        // only the start-up loop asks: the guard sits in front of its rejoin
+        assert!(
+            code.contains(
+                "Ok(()) if waits_for_owner(meta.as_ref().and_then(|m| m.mode.as_deref())) => {\n                Err(Skip::HostWaits)"
+            ),
+            "reason: start_up_does_not_ask"
+        );
+        assert_eq!(
+            code.matches("waits_for_owner(").count(),
+            2,
+            "reason: asked_elsewhere"
+        );
     }
 
     #[test]

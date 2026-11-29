@@ -151,6 +151,28 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             "a model name is letters, digits and . _ : / - (at most 64)",
         );
     }
+    // the shape alone let any plain word in (grok + "foo", fc7f9 21:12): a default is one of the
+    // brand's listed models now, or null (codex's own file read off the async threads)
+    if let Some(m) = model {
+        let (b, m) = (provider.to_owned(), m.to_owned());
+        let ok = tokio::task::spawn_blocking(move || {
+            let codex = (b == "codex")
+                .then(|| {
+                    crate::model_list::codex_home().and_then(|h| crate::model_list::read_codex(&h))
+                })
+                .flatten();
+            crate::model_list::listed(&b, &m, codex.as_ref())
+        })
+        .await
+        .unwrap_or(false);
+        if !ok {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                "default_model_not_listed",
+                "not in this brand's model list now; null clears the default",
+            );
+        }
+    }
     let Some(dir) = crate::bridge_cfg::dir() else {
         return refuse(
             StatusCode::SERVICE_UNAVAILABLE,

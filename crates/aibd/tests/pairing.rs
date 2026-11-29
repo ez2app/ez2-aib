@@ -606,9 +606,13 @@ async fn credentials_and_codes_stay_out_of_urls_and_logs() {
         .call("GET", "/api/v1/pair/status?x=1", Some(&cred), None)
         .await;
     assert_eq!(code_of(&r), "token_in_url");
-    // a path with an id is logged as the placeholder, never verbatim
+    // a path with an id is logged as its route's template, never verbatim (08de5 11-28:
+    // the placeholder before, which named no route)
+    let logged = aibd::guard::loggable_path(&format!("/api/v1/pair/codes/{id}"));
+    assert_eq!(logged, aibd::guard::PAIR_CODE);
+    assert!(!logged.contains(&id), "reason: id_logged");
     assert_eq!(
-        aibd::guard::loggable_path(&format!("/api/v1/pair/codes/{id}")),
+        aibd::guard::loggable_path(&format!("/api/v1/{cred}")),
         aibd::guard::UNMATCHED_PATH
     );
     assert_eq!(

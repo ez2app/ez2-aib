@@ -328,6 +328,35 @@ fn reused_pid_with_other_start_time_is_never_signalled() {
     );
 }
 
+/// P1 (perf-thermal, 3e53b PRE-READ-plugins-perf-clean r1 B1): lowering a session checks each
+/// recorded pid's start time and unique id right before the call. A recorded pid that is now
+/// another process (pid reuse: same pid, other start time) keeps its priority; the session's own
+/// processes are lowered.
+#[cfg(target_os = "macos")]
+#[test]
+fn set_low_never_lowers_a_reused_pid() {
+    let mut bystander = Command::new("sleep").arg("600").spawn().unwrap();
+    let bpid = bystander.id();
+    let before = aib_sys::prio::nice_of(bpid).unwrap();
+    let mut h = spawn_tree(&spec("tree", "s-low-reuse")).unwrap();
+    let pids = ready_pids(&first_line(&mut h));
+    // Pretend a scan once saw `bpid` with a different start time (pid reuse).
+    h.record_for_test(bpid, 1);
+    let l = h.set_low();
+    let after = aib_sys::prio::nice_of(bpid);
+    let root = aib_sys::prio::nice_of(h.root_pid());
+    let _ = h.cancel(Duration::from_millis(300));
+    let _ = bystander.kill();
+    let _ = bystander.wait();
+    assert_eq!(after, Ok(before), "reason: reused_pid_lowered {l:?}");
+    assert_eq!(
+        root,
+        Ok(aibd::platform::tree::LOW_NICE),
+        "reason: own_root_not_lowered {l:?}"
+    );
+    assert!(l.done >= 1 && l.skipped >= 1, "{l:?} {pids:?}");
+}
+
 /// `/bin/sh` that starts `sleep 60`, prints its pid and exits 0.3 s later
 /// (so the fork watcher records the child: `/bin/sleep`'s environment cannot
 /// be read, a known macOS blind spot): the root is gone, its grandchild is

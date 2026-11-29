@@ -159,6 +159,12 @@ fn registered(data: &Path, cwd: &Path) -> Option<(String, PathBuf)> {
     Some((repo.name, PathBuf::from(repo.path)))
 }
 
+/// Whether a seat opened in `mode` is fetched into: never a host seat (3e53b REVIEW-jia9,
+/// 11-29: it was held only by its folder not being a repo's copy, a fact; a gate is a rule).
+pub fn mode_may_fetch(mode: Option<&str>) -> bool {
+    mode != Some("host")
+}
+
 /// `seat_fetch`. `token_seat`: the seat whose token called (5d33a L2: then the body may only
 /// name that seat); `None`: the built-in page, which names the seat in the body.
 pub async fn act(st: AppState, body: Value, token_seat: Option<String>) -> Response {
@@ -200,6 +206,13 @@ pub async fn act(st: AppState, body: Value, token_seat: Option<String>) -> Respo
             )
         }
     };
+    if !mode_may_fetch(meta.mode.as_deref()) {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "fetch_host_seat",
+            "a host seat has no copy of a repo to fetch into",
+        );
+    }
     let private = st.sessions.private_dir().to_path_buf();
     let data = private.parent().unwrap_or(&private).to_path_buf();
     let copy = PathBuf::from(&meta.cwd);
@@ -238,6 +251,26 @@ pub async fn act(st: AppState, body: Value, token_seat: Option<String>) -> Respo
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
     use super::*;
+
+    /// 3e53b REVIEW-jia9: a host seat is not fetched into, by a rule and before its folder is
+    /// looked at.
+    #[test]
+    fn a_host_seat_is_not_fetched_into() {
+        assert!(!mode_may_fetch(Some("host")), "reason: host_seat_fetches");
+        for mode in [Some("safe"), Some("work"), Some("dgrs"), None] {
+            assert!(mode_may_fetch(mode), "reason: fetch_refused {mode:?}");
+        }
+        let src = include_str!("seat_fetch.rs");
+        let act = &src[src.find("pub async fn act(").unwrap()..];
+        let (gate, copy) = (
+            act.find("if !mode_may_fetch(meta.mode.as_deref()) {"),
+            act.find("registered(&data, &copy)"),
+        );
+        assert!(
+            gate.is_some() && gate < copy,
+            "reason: folder_before_mode {gate:?} {copy:?}"
+        );
+    }
 
     fn g(dir: &Path, args: &[&str]) -> String {
         let o = std::process::Command::new("git")

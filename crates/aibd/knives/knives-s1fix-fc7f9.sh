@@ -26,7 +26,7 @@ k 'if (r && r.scrollIntoView) r.scrollIntoView({ block: '\''nearest'\'' }); A.re
 # PGSF9
 k 'S.add.reveal = !!S.add.rowOpen; render();' 'render();'
 # PGSF10
-k ' — 不能選:${esc(p.why || '\''這台還不能開'\'')}" disabled>' '" disabled>'
+k ' — 不能選:${esc(apPvWhy(p))}" disabled>' '" disabled>'
 # PGSF11
 k '    if (!A.dflt && pv) { A.dflt = true; if (canW) A.mode = '\''work'\''; }' '    if (!A.dflt && pv) { A.dflt = true; if (canW) { A.mode = '\''work'\''; if (WSO.length) A.withSeat = WSO[0].seat_id; } }'
 # PGSF12
@@ -40,7 +40,7 @@ k '${inPreview() ? '\''預覽區不能開完全權限,到正式版才行'\'' : c
 # PGSF16
 k '<div class="amds">${mode}</div>${winHost && !(S.version && S.version.capabilities && (S.version.capabilities.net || S.version.capabilities.mode_net)) ? `<div class="apn">${esc(HS_WIN_NET)}</div>` : '\'''\''}${ptBlock(A)}${apCmp(A, { work: canW, dgrs: canD && !inPreview(), host: hsCan(pv) && !hsWinWait(), net: pv })}' '<div class="amds">${mode}</div>${winHost && !(S.version && S.version.capabilities && (S.version.capabilities.net || S.version.capabilities.mode_net)) ? `<div class="apn">${esc(HS_WIN_NET)}</div>` : '\'''\''}${ptBlock(A)}'
 # PGSF17
-k 'sel = AP_LEVEL[A.mode] ? A.mode : '\''safe'\'', s = (m) => (m === sel ? '\'' s'\'' : '\'''\''), can' 'sel = AP_LEVEL[A.mode] ? A.mode : '\''safe'\'', s = (m) => '\'''\'', can'
+k 's = (m) => (m === sel ? '\'' s'\'' : '\'''\''), can' 's = (m) => '\'''\'', can'
 # PGSF18
 k '<em class="adang d4">危險程度:最高</em></button>`; // S1b 5' '</button>`; // S1b 5'
 # PGSF20
@@ -120,7 +120,7 @@ k 'safe: { chat: 1, persona: '\''p'\'', net: '\''n'\'' }' 'safe: { chat: 1, pers
 # PGSF57
 k 'const r = await fingerAct('\''seat_open'\'', mb, () =>' 'const r = await act('\''seat_open'\'', mb, () =>'
 # PGSF58
-k 'g.ok = true; g.why = se.state === '\''pending'\'' ? '\''排隊中'\'' : '\'''\'';' 'g.ok = true;'
+k 'g.why = g.ok ? (se.state === '\''pending'\'' ? '\''排隊中'\'' : '\'''\'') : openWhy(r.session_error.why, r.session_error.message);' 'g.why = g.ok ? '\'''\'' : openWhy(r.session_error.why, r.session_error.message);'
 # PGSF59
 k 'if (how === '\''go'\'') { A.chat.push({ who: '\''ai'\'', t: CH_GO_NO }); A.chEnd = true; return; }' 'if (how === '\''go'\'') { A.chat.push({ who: '\''ai'\'', t: CH_GO_NO }); A.chEnd = true; }'
 # PGSF60

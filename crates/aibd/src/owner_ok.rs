@@ -71,6 +71,8 @@ pub struct Record {
     pub approved: bool,
     pub expires_at: u64,
     pub used: bool,
+    /// Asked while the preview ran dry ([`ask_dry`]): never approved, never used (3e53b M1).
+    pub dry: bool,
 }
 
 /// The categories a page may ask (5d33a CHECK-webconsent): Command (open a dgrs seat, register a
@@ -115,7 +117,9 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 27] = [
+pub const ACTIONS: [(&str, &str); 46] = [
+    (crate::item_icons::OP, "顯示項目自帶的圖示"),
+    (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
     (crate::repos::OP_OPEN, "開能改程式的席(帶倉)"),
     (crate::send_back::OP_SEND_BACK, "送回倉"),
@@ -127,9 +131,18 @@ pub const ACTIONS: [(&str, &str); 27] = [
     (crate::receipt_runner::OP, "到測試機跑一份收據"),
     (crate::test_host_add::OP_ADD, "加一台測試機"),
     (crate::test_host_add::OP_REMOVE, "收回一台測試機"),
+    (crate::managed_host_web::OP_ADD, "把測試容器交給 AI 夥伴管"),
+    (crate::managed_host_web::OP_REMOVE, "從 AI 夥伴收回測試容器"),
+    (crate::managed_server::OP_ADD, "登記一台主機只給檢查連線用"),
+    (crate::site_register::OP, "登記開站簽核單建的測試容器"),
+    (
+        crate::managed_host_web::OP_OPEN_HOST,
+        "開一席管理測試容器的 AI 夥伴",
+    ),
     (crate::gh_token::OP, "存 GitHub 權杖"),
     (crate::provider_login::OP, "重新登入 AI"),
     (crate::session_policy_setup::OP, "允許 AIB 在這台開 AI 程式"),
+    (crate::session_policy_add::OP, "補登新找到的 AI 程式"),
     (crate::drive_switch::OP, "打開自動推進派工"),
     (crate::persona_propose::OP_WRITE_BACK, "改寫人格卡"),
     (crate::net_card::OP_PRIVATE, "讓 AI 夥伴連內網的一個位址"),
@@ -157,6 +170,30 @@ pub const ACTIONS: [(&str, &str); 27] = [
         "對開著的席套用權限模板(多開項目)",
     ),
     (crate::persona_edit::OP_SET, "改人格卡的段落"),
+    // Skill 分頁 (DESIGN-skill-manage-ebab8-1127 r1)
+    (crate::skills_page::OP_SAVE, "寫技能(所有 AI 會照做的指令)"),
+    (crate::skills_page::OP_TOGGLE, "啟用或關閉技能"),
+    (crate::skills_page::OP_DELETE, "刪除技能(搬到垃圾桶)"),
+    (crate::skills_page::OP_REVERT, "把技能回退到舊版本"),
+    (
+        crate::skills_page::OP_VERSION_DELETE,
+        "刪除技能的一個舊版本",
+    ),
+    (
+        crate::disk_clean::OP_APPLY,
+        "清理空間:把勾選的舊版與快取搬進垃圾桶",
+    ),
+    (crate::disk_clean::OP_EMPTY, "立刻清空 AIB 垃圾桶"),
+    (
+        crate::disk_clean_red::OP_APPLY_RED,
+        "紅色刪除:把勾選的個人資料搬進垃圾桶",
+    ),
+    (crate::account_relay::OP_ADD, "加入一組 AI 帳號(多帳號接力)"),
+    (
+        crate::account_relay::OP_REMOVE,
+        "刪除一組 AI 帳號(連登入一起刪)",
+    ),
+    (crate::account_relay::OP_ORDER, "改 AI 帳號的接力順序"),
 ];
 
 /// An operation's name in the window; one the table does not have is shown as it is.
@@ -262,6 +299,19 @@ fn seat_code(v: &serde_json::Value) -> Option<String> {
 /// fixed sentence per operation, filled only from the ticket's own parameters, each piece a
 /// checked shape or a number. None for an operation with no sentence, or when a piece is not
 /// its shape: the line below still says everything.
+/// A skill save's or revert's window words for what it also does (3e53b PRE-READ r6 L13 and 1):
+/// the oldest version dropped, and turning the skill off.
+fn after_words(v: &serde_json::Value) -> String {
+    let mut s = String::new();
+    if let Some(d) = v["drop"].as_u64() {
+        s.push_str(&format!(" · 最舊的 v{d} 會刪掉(不能救回)"));
+    }
+    if v["disables"] == true {
+        s.push_str(" · 完成後會停用");
+    }
+    s
+}
+
 pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
     let v: serde_json::Value = serde_json::from_slice(params).ok()?;
     let n = |key: &str| v[key].as_u64();
@@ -295,6 +345,12 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             ),
         },
         crate::persona_edit::OP_SET => crate::persona_edit::plain(&v)?,
+        // perf-thermal: how many of aibd's own running sessions; the seats are on the window's
+        // object line (resource)
+        crate::perf_page::OP_APPLY => format!(
+            "降低 {} 個 AIB 自己開的 AI 程式的優先級(只降、不關、不殺)",
+            n("n")?
+        ),
         crate::send_back::OP_SEND_BACK => format!(
             "把席 {} 的 {} 個提交、{} 個檔送回 {}",
             seat_code(&v)?,
@@ -342,6 +398,155 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 format!("從測試機 {at}收回 aibd 的收據鑰匙")
             }
         }
+        // B3 slice 2 (13.8 L5): the real address, the host key's fingerprint, and for a handover
+        // the partner key's fingerprint and the line's from=; a piece not its shape: no sentence
+        crate::managed_host_web::OP_ADD | crate::managed_host_web::OP_REMOVE => {
+            let fp_of = |k: &str| {
+                v[k].as_str().filter(|fp| {
+                    fp.len() <= 60
+                        && fp.strip_prefix("SHA256:").is_some_and(|b| {
+                            !b.is_empty()
+                                && b.bytes()
+                                    .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+                        })
+                })
+            };
+            let at = format!(
+                "{}({}@{} 埠 {},主機鑰匙 {})",
+                piece(&v, "name")?,
+                piece(&v, "user")?,
+                piece(&v, "hostname")?,
+                n("port")?,
+                fp_of("fingerprint")?
+            );
+            if operation == crate::managed_host_web::OP_ADD {
+                let line = v["line"].as_str()?;
+                if !crate::managed_test::valid_partner_line(line) {
+                    return None;
+                }
+                let from = line.split("from=\"").nth(1)?.split('"').next()?;
+                format!(
+                    "把測試容器 {at}交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 {},只收從 {from} 連進來的",
+                    fp_of("partner_fingerprint")?
+                )
+            } else {
+                format!("從測試容器 {at}收回 AI 夥伴的鑰匙")
+            }
+        }
+        // B3 slice 3: every host the seat may run on, each its address and host key; and that
+        // this yes is the only one (3e53b 11-29 14:40: host_exec asks nothing more, command by
+        // command, and the window did not say so; the owner thought it did)
+        crate::managed_host_web::OP_OPEN_HOST => {
+            let hs = v["hosts"].as_array().filter(|h| !h.is_empty())?;
+            let mut each = Vec::new();
+            for h in hs {
+                let fp = h["fingerprint"].as_str().filter(|fp| {
+                    fp.len() <= 60
+                        && fp.strip_prefix("SHA256:").is_some_and(|b| {
+                            !b.is_empty()
+                                && b.bytes()
+                                    .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+                        })
+                })?;
+                each.push(format!(
+                    "{}({}@{} 埠 {},主機鑰匙 {fp})",
+                    piece(h, "name")?,
+                    piece(h, "user")?,
+                    piece(h, "addr")?,
+                    h["port"].as_u64()?
+                ));
+            }
+            format!(
+                "開一席管理測試容器的 AI 夥伴({},人格 {}):它能在這 {} 台跑任何指令,之後不會再逐條問你:{}",
+                piece(&v, "provider")?,
+                piece(&v, "persona_uid")?,
+                each.len(),
+                each.join("、")
+            )
+        }
+        // a managed server by hand (6770f 11-28; 3e53b 22:00 conditions 1 and 5): what is done
+        // first, then where and the whole fingerprint, then what the key's source is worth
+        crate::managed_server::OP_ADD => {
+            let fp = v["fingerprint"].as_str().filter(|fp| {
+                fp.len() <= 60
+                    && fp.strip_prefix("SHA256:").is_some_and(|b| {
+                        !b.is_empty()
+                            && b.bytes()
+                                .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+                    })
+            })?;
+            let note = if v["key_known"].as_bool()? {
+                crate::managed_server::KNOWN_NOTE
+            } else {
+                crate::managed_server::UNKNOWN_NOTE
+            };
+            let from = if v["from_locked"] == false {
+                format!("。{}", crate::managed_server::FROM_NOTE)
+            } else {
+                String::new()
+            };
+            format!(
+                "{}:主機 {}({}@{} 埠 {},主機鑰匙 {fp})。{note}{from}",
+                crate::managed_server::DOES,
+                piece(&v, "name")?,
+                piece(&v, "user")?,
+                piece(&v, "hostname")?,
+                n("port")?,
+            )
+        }
+        // B4 (IFACE-site-first r1; 3e53b 22:1x M1 / L1): what is done, the container and its
+        // whole fingerprint beside the note that an AI can change the receipt, the server it is
+        // reached through, the site and the sheet, the checks as the receipt's own words
+        crate::site_register::OP => {
+            let fp = |k: &str| {
+                v[k].as_str()
+                    .filter(|fp| {
+                        fp.len() <= 60
+                            && fp.strip_prefix("SHA256:").is_some_and(|b| {
+                                !b.is_empty()
+                                    && b.bytes().all(|c| {
+                                        c.is_ascii_alphanumeric() || c == b'+' || c == b'/'
+                                    })
+                            })
+                    })
+                    .map(str::to_owned)
+            };
+            let addr = |k: &str| {
+                v[k].as_str()
+                    .filter(|a| a.parse::<std::net::IpAddr>().is_ok())
+                    .map(str::to_owned)
+            };
+            let checks = &v["checks"];
+            let all = ["unprivileged", "no_host_mount", "limits", "isolated"]
+                .iter()
+                .all(|k| checks[*k] == true);
+            if !all
+                || v["hop_user"] != crate::site_receipt::HOP_USER
+                || v["tenant"] != crate::site_receipt::TENANT
+            {
+                return None;
+            }
+            format!(
+                "{}:容器 {}({}@{} 埠 {},主機鑰匙 {})。{}。經主機 {}({},主機鑰匙 {})用 {} 跳過去。站 {}(租戶 {};{})。簽核單 {}(SHA256 {})。容器條件(非特權、無宿主掛載、資源上限、網路隔離)是{}",
+                crate::site_register::DOES,
+                piece(&v, "name")?,
+                piece(&v, "user")?,
+                addr("addr")?,
+                n("port")?,
+                fp("fingerprint")?,
+                crate::site_receipt::KEY_NOTE,
+                piece(&v, "via_name")?,
+                addr("via_addr")?,
+                fp("via_fingerprint")?,
+                crate::site_receipt::HOP_USER,
+                piece(&v, "domain")?,
+                crate::site_receipt::TENANT,
+                crate::site_register::SITE_NOTE,
+                piece(&v, "sign")?,
+                piece(&v, "sign_sha256")?,
+                crate::site_receipt::CHECKS_NOTE,
+            )
+        }
         crate::seat_trust::OP => {
             format!("讓席 {} 受信任 {} 小時", seat_code(&v)?, n("hours")?)
         }
@@ -382,6 +587,59 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
         crate::provider_login::OP => {
             format!("重新登入 {}(接著在瀏覽器授權)", piece(&v, "provider")?)
         }
+        // 3e53b PRE-READ-skill-manage r1 1a: what is done, the name, the text's first 8, and
+        // that every AI follows it; the page shows the same 8
+        crate::skills_page::OP_SAVE => {
+            let what = if v["new"] == true {
+                "新增技能"
+            } else {
+                "改寫技能"
+            };
+            // 3e53b OPINION-itemcard: the description is read by every seat
+            format!(
+                "{what} {}(所有 AI 都會照這份指令做)· 所有席都會讀到這段說明 · 內文 {}{}",
+                piece(&v, "name")?,
+                piece(&v, "sha8")?,
+                after_words(&v)
+            )
+        }
+        crate::skills_page::OP_REVERT => format!(
+            "回退技能 {} v{}→v{}(所有 AI 都會照這份指令做)· 內文 {}{}",
+            piece(&v, "name")?,
+            v["from_v"].as_u64()?,
+            v["v"].as_u64()?,
+            piece(&v, "sha8")?,
+            after_words(&v)
+        ),
+        // Andy 09:3x: an item's own icon shown; the window names the item, the drawing's 8 and
+        // its size (3e53b r5 L11)
+        crate::item_icons::OP => format!(
+            "顯示 {} {} 自帶的圖示(只當圖片顯示)· 圖示 {} · {} 位元組",
+            piece(&v, "kind")?,
+            piece(&v, "id")?,
+            piece(&v, "sha8")?,
+            n("bytes")?
+        ),
+        crate::skills_page::OP_VERSION_DELETE => format!(
+            "刪除技能 {} 的版本 v{}(刪了不能救回)· 內文 {}",
+            piece(&v, "name")?,
+            v["v"].as_u64()?,
+            piece(&v, "sha8")?
+        ),
+        crate::skills_page::OP_TOGGLE => {
+            let (name, s8) = (piece(&v, "name")?, piece(&v, "sha8")?);
+            if v["on"] == true {
+                format!("啟用技能 {name}(Claude 會照這份指令做)· 內文 {s8}")
+            } else {
+                format!("關閉技能 {name}(Claude 不再讀它)· 內文 {s8}")
+            }
+        }
+        crate::skills_page::OP_DELETE => format!(
+            "刪除技能 {}(搬到垃圾桶、拿掉 Claude 的連結,連同 {} 個版本)· 內文 {}",
+            piece(&v, "name")?,
+            v["versions"].as_u64().unwrap_or(0),
+            piece(&v, "sha8")?
+        ),
         // D7a: the reason the owner typed is in the window's resource line (free text)
         crate::drive_switch::OP if v["to"] == "on" => {
             "打開自動推進派工:aibd 照自動推進的計畫寄派工給網頁席".to_owned()
@@ -401,6 +659,17 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 format!("合併 {groups} 組相似的{what}")
             }
         }
+        // disk-clean: how many and how much on top; the window's object line is the paths
+        crate::disk_clean::OP_APPLY => format!(
+            "清理空間:{} 條、共 {} 搬進垃圾桶(7 天後才真的刪)",
+            n("count")?,
+            crate::disk_clean::mb(n("bytes")?)
+        ),
+        crate::disk_clean_red::OP_APPLY_RED => format!(
+            "紅色刪除 {} 項個人資料、共 {} 搬進垃圾桶(7 天後才真的刪)",
+            n("count")?,
+            crate::disk_clean::mb(n("bytes")?)
+        ),
         _ => return None,
     })
 }
@@ -412,8 +681,8 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
 /// the request, and [`object_shown`] keeps it from saying anything of the window's own.
 ///
 /// r2 (3e53b 11-23, ORDER-touchhud-ebab8-3e53b-1123 第 2 項; Andy 「1+2 都可以」): one thing a
-/// line, always [`WINDOW_LINES`] lines, in the order the page card and the countdown use:
-/// 1. what is done ([`top_words`], the same words the countdown's first line shows)
+/// line, always [`WINDOW_LINES`] lines, in the order the page card uses:
+/// 1. what is done ([`top_words`])
 /// 2. `對象:` the object ([`object_shown`]: the only line ever cut, start and end kept)
 /// 3. `對照碼 XXXX · 請在 … 前按,過了這張就作廢`, then `· <Hold::words>` when
 ///    `grants::hold_in` gives the operation a hold (never from the request's own words; f163c M1)
@@ -459,14 +728,14 @@ pub const WINDOW_LINES: usize = 4;
 /// The window's first words: the plain sentence, or the operation's name when it has none.
 pub fn top_words(ask: &Ask) -> String {
     // how long it stays open is not here: the system window's third line says it, from
-    // grants::hold_in (3e53b touch_hud; f163c REVIEW-touchhud M1: one place only). The hold
+    // grants::hold_in (f163c REVIEW-touchhud M1: one place only). The hold
     // is still in the parameters the owner approves (their sha), so another hold is refused.
     plain_words(ask.operation, &ask.params)
         .unwrap_or_else(|| action_words(ask.operation).to_owned())
 }
 
-/// Four characters of the ticket's hash, shown by the system's window and by the countdown
-/// beside it (5d33a PREREAD-touchcountdown L1): the person presses only when the two agree.
+/// Four characters of the ticket's hash, shown by the system's window and by the page's card
+/// (5d33a PREREAD-touchcountdown L1): the person presses only when the two agree.
 /// The ticket is aibd's own random word; nothing of the request reaches it.
 pub fn pair_code(ticket: &str) -> String {
     params_sha256(ticket.as_bytes())[..4].to_ascii_uppercase()
@@ -493,6 +762,87 @@ pub fn until_words(expires_at: u64) -> String {
 /// `repo.send_back` was merged without its line and every send back answered
 /// `owner_check_unavailable`). `every_operation_constant_is_wired` reads the source: an
 /// `operation: SOME_CONSTANT` anywhere in aibd that is not listed here fails it.
+/// Whether an operation can ask for a fingerprint when there is nothing to do
+/// (AUDIT-empty-finger-f163c-1128 §五 2): every [`WIRED`] operation is in [`IDLE`], so a new one
+/// is written down with an answer (`every_wired_operation_says_whether_it_can_ask_for_nothing`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Idle {
+    /// Nothing to do is found before the ask: 200 `{nothing:true}` (or `already` / `unchanged`).
+    Checked,
+    /// Every press changes something (adds, moves, takes away what is named).
+    Changes,
+    /// Not read yet (AUDIT §四, or a fix not made yet: §一 §二 numbers in the comment).
+    Unaudited,
+}
+
+/// [`Idle`] of each [`WIRED`] operation.
+pub const IDLE: &[(&str, Idle)] = &[
+    (crate::repos::OP_REGISTER, Idle::Unaudited),
+    (crate::repos::OP_OPEN, Idle::Unaudited),
+    (crate::seat_trust::OP, Idle::Checked),
+    (crate::seat_move::OP, Idle::Unaudited),
+    (crate::seat_rank::OP, Idle::Unaudited),
+    // AUDIT #3
+    (crate::repo_push::OP, Idle::Unaudited),
+    // AUDIT #4
+    (crate::pr_open::OP, Idle::Unaudited),
+    (crate::send_back::OP_SEND_BACK, Idle::Checked),
+    (crate::gh_token::OP, Idle::Unaudited),
+    (crate::seat_tick::OP_SET, Idle::Unaudited),
+    // AUDIT #9
+    (crate::seat_tick::OP_RESUME, Idle::Unaudited),
+    (crate::provider_login::OP, Idle::Unaudited),
+    (crate::session_policy_setup::OP, Idle::Unaudited),
+    // every program found named already ⇒ policy_nothing_new before the ask
+    (crate::session_policy_add::OP, Idle::Checked),
+    (crate::merge_acts::OP_PERSONA, Idle::Unaudited),
+    (crate::merge_acts::OP_BRAIN, Idle::Unaudited),
+    // AUDIT #10
+    (crate::drive_switch::OP, Idle::Unaudited),
+    (crate::receipt_runner::OP, Idle::Unaudited),
+    (crate::test_host_add::OP_ADD, Idle::Unaudited),
+    (crate::test_host_add::OP_REMOVE, Idle::Unaudited),
+    // a machine already handed over is host_name_taken before the ask
+    (crate::managed_host_web::OP_ADD, Idle::Checked),
+    // a row not there is host_unknown before the ask; each press takes the line away
+    (crate::managed_host_web::OP_REMOVE, Idle::Changes),
+    // a name already listed is host_name_taken before the ask
+    (crate::managed_server::OP_ADD, Idle::Checked),
+    // a container already registered is site_registered / host_name_taken before the ask
+    (crate::site_register::OP, Idle::Checked),
+    // every press opens a seat
+    (crate::managed_host_web::OP_OPEN_HOST, Idle::Changes),
+    (crate::net_card::OP_PRIVATE, Idle::Unaudited),
+    (crate::net_card::OP_LOCAL_SELF, Idle::Unaudited),
+    (crate::net_card::OP_NET_ALLOW_ALWAYS, Idle::Unaudited),
+    (crate::persona_edit::OP_SET, Idle::Unaudited),
+    (crate::perm_tpl::OP, Idle::Unaudited),
+    (crate::perm_apply::OP_OPEN, Idle::Unaudited),
+    (crate::perm_apply::OP_APPLY, Idle::Checked),
+    (crate::persona_propose::OP_WRITE_BACK, Idle::Unaudited),
+    // AUDIT #1 (c2f0b 11-28)
+    (crate::skills_page::OP_SAVE, Idle::Checked),
+    // AUDIT #6 (c2f0b 11-28)
+    (crate::skills_page::OP_TOGGLE, Idle::Checked),
+    (crate::skills_page::OP_DELETE, Idle::Changes),
+    // the current version is refused before the ask
+    (crate::skills_page::OP_REVERT, Idle::Checked),
+    (crate::skills_page::OP_VERSION_DELETE, Idle::Changes),
+    // AUDIT #8 (c2f0b 11-28)
+    (crate::perf_page::OP_APPLY, Idle::Checked),
+    // said already ⇒ nothing asked
+    (crate::item_icons::OP, Idle::Checked),
+    // AUDIT #7
+    (crate::disk_clean::OP_APPLY, Idle::Unaudited),
+    // AUDIT #2
+    (crate::disk_clean::OP_EMPTY, Idle::Unaudited),
+    (crate::disk_clean_red::OP_APPLY_RED, Idle::Unaudited),
+    (crate::account_relay::OP_ADD, Idle::Changes),
+    (crate::account_relay::OP_REMOVE, Idle::Changes),
+    // AUDIT #5
+    (crate::account_relay::OP_ORDER, Idle::Unaudited),
+];
+
 pub const WIRED: &[&str] = &[
     crate::repos::OP_REGISTER,
     crate::repos::OP_OPEN,
@@ -508,6 +858,8 @@ pub const WIRED: &[&str] = &[
     crate::provider_login::OP, // provider.login (重新登入)
     // session_policy.init (W-10: no hold, a fresh check each time)
     crate::session_policy_setup::OP,
+    // 補登: programs a look finds appended to a policy file already there (08de5 DESIGN-session-policy-add r1)
+    crate::session_policy_add::OP,
     crate::merge_acts::OP_PERSONA,
     crate::merge_acts::OP_BRAIN,
     crate::drive_switch::OP,
@@ -518,6 +870,17 @@ pub const WIRED: &[&str] = &[
     // real address and host key in the window (DESIGN-add-test-host-b4297-1121, 5d33a B1 L1)
     crate::test_host_add::OP_ADD,
     crate::test_host_add::OP_REMOVE,
+    // the partner's line written to / taken from a test machine through the owner's login, the
+    // window showing the real address, both fingerprints and the line (B3 slice 2, 13.8 L5 L6)
+    crate::managed_host_web::OP_ADD,
+    crate::managed_host_web::OP_REMOVE,
+    // a managed server registered by hand for the reach check only (6770f 11-28, ebab8 21:56)
+    crate::managed_server::OP_ADD,
+    // the signed open-a-site sheet's test container registered, every piece of its receipt and
+    // server row in the window (B4, IFACE-site-first r1; 3e53b M1 / L1)
+    crate::site_register::OP,
+    // a host seat opened with its test containers, every one in the window (B3 slice 3)
+    crate::managed_host_web::OP_OPEN_HOST,
     // a seat's held connection, answered on the network card (IFACE-netcard r1, 3e53b)
     crate::net_card::OP_PRIVATE,
     crate::net_card::OP_LOCAL_SELF,
@@ -531,6 +894,28 @@ pub const WIRED: &[&str] = &[
     // a seat's proposal written back to its persona card (S2-2 part 2; DECISION 第十六節 short
     // window: name, lines added / removed, matching code — the whole text on the page card)
     crate::persona_propose::OP_WRITE_BACK,
+    // Skill 分頁: a skill written, turned on / off for Claude, moved to the bin; each binds the
+    // name and the text's SHA-256 (DESIGN-skill-manage-ebab8-1127 r1, 3e53b PRE-READ r1 1a–1d)
+    crate::skills_page::OP_SAVE,
+    crate::skills_page::OP_TOGGLE,
+    crate::skills_page::OP_DELETE,
+    // the skill's versions (DECISION-itemcard §八 §十): going back to one, taking one away
+    crate::skills_page::OP_REVERT,
+    crate::skills_page::OP_VERSION_DELETE,
+    // perf-thermal: lowering aibd's own running sessions (DESIGN-plugins-perf-clean r1 §B)
+    crate::perf_page::OP_APPLY,
+    // an item's own SVG icon shown (Andy 09:3x; 3e53b PRE-READ-item-card-git-skill r5)
+    crate::item_icons::OP,
+    // disk-clean: the listed entries moved into AIB's trash; the trash emptied now (3e53b PRE-READ r1 C)
+    crate::disk_clean::OP_APPLY,
+    crate::disk_clean::OP_EMPTY,
+    // 紅級刪除: typed in aibd's window first, then the fingerprint ([`TYPED_ONLY`])
+    crate::disk_clean_red::OP_APPLY_RED,
+    // account-relay: an account added, removed, the order changed (6770f IFACE r1; 3e53b
+    // PRE-READ-multi-account §3: relaying between added accounts asks nothing)
+    crate::account_relay::OP_ADD,
+    crate::account_relay::OP_REMOVE,
+    crate::account_relay::OP_ORDER,
 ];
 
 /// How long a ticket lives: the owner answers and the page resends within it.
@@ -581,8 +966,6 @@ pub fn available() -> bool {
 pub fn set_presence(p: crate::touch::SharedPresence, gate: std::sync::Arc<dyn WindowGate>) {
     let o = Owner::new(p, gate, unix_now).marked(mark_for(crate::preview::is_preview()));
     let _ = OWNER.set(std::sync::Arc::new(o));
-    // the countdown beside the system's window (DESIGN-touch-countdown-7b81e-1121)
-    crate::touch_hud::turn_on();
 }
 
 /// The one gate every fingerprint window of this aibd passes ([`crate::pairing::Pairing`]).
@@ -702,6 +1085,11 @@ pub const OP_BATCH: &str = "owner.batch";
 /// Opens a ticket and raises the owner's fingerprint window for it (off the caller's thread);
 /// the page polls [`state`] and resends with the ticket.
 pub fn ask(ask: &Ask) -> Asked {
+    // 預覽試跑 (3e53b M2 M3): while dry no window is raised and no ticket is made here; an act
+    // with a plan asks [`ask_dry`] instead
+    if crate::dryrun::on() {
+        return Asked::Unavailable(crate::dryrun::UNSUPPORTED);
+    }
     if !page_category(ask.category) {
         return Asked::Unavailable("category_not_for_page");
     }
@@ -724,6 +1112,29 @@ pub fn ask(ask: &Ask) -> Asked {
         None => Asked::Unavailable(UNAVAILABLE),
     }
 }
+
+/// [`ask`] with the typing window first (紅級刪除, [`TypedAsk`]). Never collected into a batch:
+/// one red ask is one window pair.
+pub fn ask_typed(ask: &Ask, typed: TypedAsk) -> Asked {
+    if !page_category(ask.category) {
+        return Asked::Unavailable("category_not_for_page");
+    }
+    if !WIRED.contains(&ask.operation) {
+        return Asked::Unavailable(UNAVAILABLE);
+    }
+    if COLLECT.try_with(|_| ()).is_ok() {
+        return Asked::Unavailable("typed_not_in_batch");
+    }
+    match OWNER.get() {
+        Some(o) => o.ask_with(ask, Some(typed), |f| {
+            std::thread::spawn(f);
+        }),
+        None => Asked::Unavailable(UNAVAILABLE),
+    }
+}
+
+/// The fingerprint window's first words after the owner typed the phrase.
+pub const TYPED_DONE: &str = "已打字確認 · ";
 
 /// The unix second from which a window fits the 3 in 10 minutes / 6 an hour again; none when
 /// one fits now or nothing is wired.
@@ -801,6 +1212,58 @@ pub struct Owner {
     /// aibd's event journal (3e53b READ-spinit-owner-audit-3e53b-1126): each answer
     /// ([`OWNER_ANSWER`]) and each approved ticket used up by the act it was for ([`OWNER_USED`]).
     journal: std::sync::OnceLock<crate::pairing::Journal>,
+    /// Whether this build runs dry now ([`crate::dryrun::on`]; a test's own).
+    dry: fn() -> bool,
+    /// 紅級刪除: the typing window ([`aib_sys::typed::confirm_typed`]; a fake in tests).
+    typer: Typer,
+    /// One typing window at a time (3e53b PRE-READ-confirm-typed N2): a second is `typed_busy`.
+    typing: std::sync::atomic::AtomicBool,
+}
+
+/// What shows the typing window and says how it ended.
+pub type Typer = fn(&aib_sys::typed::Ask) -> aib_sys::typed::Answer;
+
+/// The operations asked only with the typing window first ([`ask_typed`]): a plain [`ask`] of
+/// one is `typed_only`, so no ticket of one is approved by the fingerprint alone (3e53b CR2).
+pub const TYPED_ONLY: &[&str] = &[crate::disk_clean_red::OP_APPLY_RED];
+
+/// 紅級刪除 (DECISION-cleanup-catalog r2, 3e53b PRE-READ-red-delete M1, PRE-READ-confirm-typed
+/// L1): before the fingerprint, on the same ticket and in the same window thread, the owner
+/// types `phrase` in aibd's own window under `body`. Only [`aib_sys::typed::Answer::Typed`] goes
+/// on to the fingerprint; every other end refuses the ticket. Nothing in between is kept or can
+/// be asked for. The caller binds `body`'s SHA-256 into the ask's params, so the text shown is
+/// the text approved.
+#[derive(Debug, Clone)]
+pub struct TypedAsk {
+    pub title: String,
+    pub body: String,
+    /// From the caller's constants, never the page.
+    pub phrase: &'static str,
+}
+
+/// The typing window's refusal codes (the ticket's `refused:<code>`).
+pub fn typed_refusal(a: aib_sys::typed::Answer) -> Option<&'static str> {
+    use aib_sys::typed::Answer as A;
+    match a {
+        A::Typed => None,
+        A::Mistyped => Some("typed_wrong"),
+        A::Cancelled => Some("typed_cancelled"),
+        A::TimedOut => Some("typed_timeout"),
+        A::Unavailable("no_gui") => Some("typed_no_gui"),
+        A::Unavailable("no_subclass") => Some("typed_no_subclass"),
+        A::Unavailable("no_timer") => Some("typed_no_timer"),
+        A::Unavailable(_) => Some("typed_unavailable"),
+    }
+}
+
+/// Gives the typing slot back when dropped (every way out of the window's thread).
+struct TypingSlot(std::sync::Arc<Owner>);
+impl Drop for TypingSlot {
+    fn drop(&mut self) {
+        self.0
+            .typing
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// Event kind: the owner answered a ticket's window (approved / refused:<code> / expired).
@@ -837,7 +1300,23 @@ impl Owner {
             gate,
             clock,
             journal: std::sync::OnceLock::new(),
+            dry: crate::dryrun::on,
+            typer: aib_sys::typed::confirm_typed,
+            typing: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// This owner's dry switch (tests).
+    pub fn dry_by(mut self, dry: fn() -> bool) -> Owner {
+        self.dry = dry;
+        self
+    }
+
+    /// Another typing window (tests only: 3e53b REVIEW-typed N1).
+    #[cfg(test)]
+    pub(crate) fn typed_by(mut self, typer: Typer) -> Owner {
+        self.typer = typer;
+        self
     }
 
     /// Where answers and done acts are written (the first call wins).
@@ -873,13 +1352,40 @@ impl Owner {
         ask: &Ask,
         spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
     ) -> Asked {
+        self.ask_with(ask, None, spawn)
+    }
+
+    /// [`Owner::ask`], with the typing window first when `typed` is given ([`TypedAsk`]).
+    pub fn ask_with(
+        self: &std::sync::Arc<Self>,
+        ask: &Ask,
+        typed: Option<TypedAsk>,
+        spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
+    ) -> Asked {
         let now = (self.clock)();
+        // 預覽試跑 (3e53b M2 M3): while dry no window and no ticket; an act with a plan asks
+        // [`Owner::ask_dry`]
+        let ask_while_dry = (self.dry)();
+        if ask_while_dry {
+            return Asked::Unavailable(crate::dryrun::UNSUPPORTED);
+        }
+        // CR2: an operation that is typed first opens no fingerprint-only ticket
+        if typed.is_none() && TYPED_ONLY.contains(&ask.operation) {
+            return Asked::Unavailable("typed_only");
+        }
         // a hold the operation does not give (or one it needs and lacks) raises no window
         if let Err(why) = crate::grants::hold_in(ask.operation, &ask.params) {
             return Asked::Unavailable(why);
         }
         let Ok(ticket) = crate::sessions::new_id("ot_") else {
             return Asked::Unavailable(UNAVAILABLE);
+        };
+        let slot = match &typed {
+            Some(_) if self.typing.swap(true, std::sync::atomic::Ordering::SeqCst) => {
+                return Asked::Unavailable("typed_busy");
+            }
+            Some(_) => Some(TypingSlot(self.clone())),
+            None => None,
         };
         if let Err(why) = self.gate.open() {
             return Asked::Unavailable(why);
@@ -899,6 +1405,7 @@ impl Owner {
                         approved: false,
                         expires_at: now + TICKET_SECS,
                         used: false,
+                        dry: false,
                     },
                     by: ask.by.clone(),
                     state: State::Pending,
@@ -915,24 +1422,46 @@ impl Owner {
             yes: false,
         };
         let words = window_text(ask, &ticket, &until_words(now + TICKET_SECS));
+        // 紅級: the fingerprint window says the phrase was typed (after the preview mark)
+        let words = match &typed {
+            Some(_) => format!("{TYPED_DONE}{words}"),
+            None => words,
+        };
         let why = format!("{}{words}", self.mark);
         let msg = binding(&ticket, ask);
         let t = ticket.clone();
-        let (hud_words, hud_until, hud_code) = (
-            format!("{}{}", self.mark, top_words(ask)),
-            now + TICKET_SECS,
-            pair_code(&ticket),
-        );
+        // no countdown beside it (Andy 11-28 08:3x「把上方的取消」; 3e53b PRE-READ-hud-off):
+        // the system window alone says the code and until when
         spawn(Box::new(move || {
-            // lives as long as the window below; only shows (crate::touch_hud)
-            let _hud = crate::touch_hud::Hud::show(&hud_words, hud_until, &hud_code);
+            let _slot = slot;
+            let mut left = TICKET_SECS;
+            if let Some(ty) = typed {
+                let said = (me.typer)(&aib_sys::typed::Ask {
+                    title: &ty.title,
+                    body: &ty.body,
+                    phrase: ty.phrase,
+                    timeout: std::time::Duration::from_secs(TICKET_SECS),
+                });
+                if let Some(no) = typed_refusal(said) {
+                    drop(closing);
+                    me.answered(&t, Err(no), Vec::new());
+                    return;
+                }
+                // the fingerprint gets what is left of the ticket's time
+                left = (now + TICKET_SECS).saturating_sub((me.clock)());
+                if left == 0 {
+                    drop(closing);
+                    me.answered(&t, Err(crate::touch::TIMEOUT), Vec::new());
+                    return;
+                }
+            }
             // the window lives as long as the ticket: past that it closes by itself, and a
             // window nobody answered is not a no (0eed7 VERIFY-ownertouch-andy M1)
             let mut sig = Vec::new();
             let got = me.presence.ask_until_keep(
                 &why,
                 &msg,
-                std::time::Duration::from_secs(TICKET_SECS),
+                std::time::Duration::from_secs(left),
                 &mut sig,
             );
             closing.yes = crate::touch::ends_quietly(&got);
@@ -991,6 +1520,10 @@ impl Owner {
         spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
     ) -> Asked {
         let now = (self.clock)();
+        let batch_while_dry = (self.dry)();
+        if batch_while_dry {
+            return Asked::Unavailable(crate::dryrun::UNSUPPORTED);
+        }
         if !ticket_ok(&b.ticket) {
             return Asked::Unavailable(UNAVAILABLE);
         }
@@ -1019,6 +1552,7 @@ impl Owner {
                         approved: false,
                         expires_at: now + TICKET_SECS,
                         used: false,
+                        dry: false,
                     },
                     by: b.by.clone(),
                     state: State::Pending,
@@ -1040,10 +1574,8 @@ impl Owner {
             b.lines.join("\n")
         );
         let msg = crate::owner_batch::binding(&b.ticket, &b.batch_sha, &b.by);
-        let hud_words = format!("{}一次簽 {n} 項", self.mark);
         let t = b.ticket.clone();
         spawn(Box::new(move || {
-            let _hud = crate::touch_hud::Hud::show(&hud_words, now + TICKET_SECS, &code);
             let mut sig = Vec::new();
             let limit = std::time::Duration::from_secs(TICKET_SECS);
             let got = me.presence.ask_until_keep(&why, &msg, limit, &mut sig);
@@ -1058,12 +1590,21 @@ impl Owner {
     /// 指紋批次簽: the whole list used once, before its first item is done (r4 §2d): `batch_used`
     /// the second time, `not_approved` when it is not an approved batch of this page.
     pub fn take_batch(&self, batch: &str, by: &str) -> Result<(), &'static str> {
+        let list_while_dry = (self.dry)();
+        if list_while_dry {
+            return Err("not_approved");
+        }
         let now = (self.clock)();
         let mut s = self.slots();
         let Some(v) = s.get_mut(batch) else {
             return Err("not_approved");
         };
-        if v.by != by || v.rec.operation != OP_BATCH || !v.rec.approved || now >= v.rec.expires_at {
+        if v.by != by
+            || v.rec.operation != OP_BATCH
+            || !v.rec.approved
+            || v.rec.dry
+            || now >= v.rec.expires_at
+        {
             return Err("not_approved");
         }
         if v.rec.used {
@@ -1081,10 +1622,17 @@ impl Owner {
     /// 指紋批次簽: a one-use approved ticket for one item of an approved, taken batch, bound to
     /// the ask that item gave when collected; it ends with the batch.
     pub fn child(&self, batch: &str, ask: &Ask) -> Option<String> {
+        let child_while_dry = (self.dry)();
+        if child_while_dry {
+            return None;
+        }
         let now = (self.clock)();
         let mut s = self.slots();
         let b = s.get(batch)?;
         let ok = b.rec.operation == OP_BATCH && b.rec.approved && b.rec.used;
+        if b.rec.dry {
+            return None;
+        }
         if !ok || now >= b.rec.expires_at {
             return None;
         }
@@ -1103,6 +1651,7 @@ impl Owner {
                     approved: true,
                     expires_at,
                     used: false,
+                    dry: false,
                 },
                 by: ask.by.clone(),
                 state: State::Approved {
@@ -1124,6 +1673,81 @@ impl Owner {
         }
     }
 
+    /// [`ask_dry`] for this owner: a dry ticket in the table; the gate and the window untouched.
+    pub fn ask_dry(&self, ask: &Ask) -> Asked {
+        let now = (self.clock)();
+        if !(self.dry)() || !crate::dryrun::PLANNED.contains(&ask.operation) {
+            return Asked::Unavailable(crate::dryrun::UNSUPPORTED);
+        }
+        if !page_category(ask.category) {
+            return Asked::Unavailable("category_not_for_page");
+        }
+        if !WIRED.contains(&ask.operation) {
+            return Asked::Unavailable(UNAVAILABLE);
+        }
+        // the same hold check as a real ask: a dry ask is refused where a real one would be
+        if let Err(why) = crate::grants::hold_in(ask.operation, &ask.params).map(|_| ()) {
+            return Asked::Unavailable(why);
+        }
+        let Ok(ticket) = crate::sessions::new_id("ot_") else {
+            return Asked::Unavailable(UNAVAILABLE);
+        };
+        let mut s = self.slots();
+        s.retain(|_, v| now < v.rec.expires_at + 600);
+        s.insert(
+            ticket.clone(),
+            Slot {
+                rec: Record {
+                    ticket: ticket.clone(),
+                    category: ask.category,
+                    operation: ask.operation.to_owned(),
+                    resource: ask.resource.clone(),
+                    params_sha256: params_sha256(&ask.params),
+                    approved: false,
+                    expires_at: now + TICKET_SECS,
+                    used: false,
+                    dry: true,
+                },
+                by: ask.by.clone(),
+                state: State::Pending,
+                sig: Vec::new(),
+                on_answer: None,
+            },
+        );
+        Asked::Ticket(ticket)
+    }
+
+    /// [`dry_for`] for this owner: read only.
+    pub fn dry_for(&self, ticket: &str, ask: &Ask) -> bool {
+        let now = (self.clock)();
+        (self.dry)()
+            && self.slots().get(ticket).is_some_and(|v| {
+                v.by == ask.by
+                    && !v.rec.used
+                    && now < v.rec.expires_at
+                    && v.rec.ticket == ticket
+                    && v.rec.category == ask.category
+                    && v.rec.operation == ask.operation
+                    && v.rec.resource == ask.resource
+                    && v.rec.params_sha256 == params_sha256(&ask.params)
+            })
+    }
+
+    /// [`dry_held`] for this owner: read only.
+    pub fn dry_held(&self, ticket: &str, ask: &Ask) -> bool {
+        let now = (self.clock)();
+        let held_while_dry = (self.dry)();
+        held_while_dry
+            && self.slots().get(ticket).is_some_and(|v| {
+                v.by == ask.by
+                    && !v.rec.used
+                    && now < v.rec.expires_at
+                    && v.rec.category == ask.category
+                    && v.rec.operation == ask.operation
+                    && v.rec.params_sha256 != params_sha256(&ask.params)
+            })
+    }
+
     /// Approved, not used, not expired, the same page and the same act: used up here.
     pub fn approved_for(&self, ticket: &str, ask: &Ask) -> bool {
         self.take(ticket, ask).is_some()
@@ -1136,6 +1760,12 @@ impl Owner {
     }
 
     fn take(&self, ticket: &str, ask: &Ask) -> Option<Vec<u8>> {
+        // 預覽試跑 (3e53b M1): while dry no ticket is used up, a real one asked before included;
+        // it runs only when sent again after the switch is off (and still in time)
+        let take_while_dry = (self.dry)();
+        if take_while_dry {
+            return None;
+        }
         let now = (self.clock)();
         let mut s = self.slots();
         let (sig, used) = match s.get_mut(ticket) {
@@ -1236,6 +1866,32 @@ pub fn approved_for(ticket: &str, ask: &Ask) -> bool {
     OWNER.get().is_some_and(|o| o.approved_for(ticket, ask))
 }
 
+/// 預覽試跑 (DESIGN-preview-dryrun r1; 3e53b M1 M2): a ticket for an act with a plan
+/// ([`crate::dryrun::PLANNED`]), asked as [`ask`] would be but marked dry: no window, no gate
+/// taken or counted, never approved. Off, or for any other act: [`crate::dryrun::UNSUPPORTED`].
+pub fn ask_dry(ask: &Ask) -> Asked {
+    if !crate::dryrun::on() {
+        return Asked::Unavailable(crate::dryrun::UNSUPPORTED);
+    }
+    match OWNER.get() {
+        Some(o) => o.ask_dry(ask),
+        None => Asked::Unavailable(UNAVAILABLE),
+    }
+}
+
+/// 預覽試跑: whether `ticket` is this page's, for this very act, not used and in time (dry or a
+/// real one asked before the switch); nothing is used up. Off: no.
+pub fn dry_for(ticket: &str, ask: &Ask) -> bool {
+    OWNER.get().is_some_and(|o| o.dry_for(ticket, ask))
+}
+
+/// 預覽試跑 (3e53b REVIEW-dryrun N3): whether `ticket` is this page's for this act, not used and
+/// in time, but asked for other params (the trash changed since): the dry answer is then the
+/// real one's reason (`trash_changed`), not `not_approved`. Nothing is used up. Off: no.
+pub fn dry_held(ticket: &str, ask: &Ask) -> bool {
+    OWNER.get().is_some_and(|o| o.dry_held(ticket, ask))
+}
+
 /// The owner check's answers and done acts go to aibd's event journal (server start).
 pub fn set_journal(j: crate::pairing::Journal) {
     if let Some(o) = OWNER.get() {
@@ -1286,6 +1942,7 @@ pub fn verify(msg: &[u8], sig: &[u8]) -> bool {
 pub fn record_matches(rec: &Record, ticket: &str, ask: &Ask, now: u64) -> bool {
     rec.approved
         && !rec.used
+        && !rec.dry
         && now < rec.expires_at
         && rec.ticket == ticket
         && rec.category == ask.category
@@ -1364,6 +2021,7 @@ mod tests {
             approved: true,
             expires_at: 200,
             used: false,
+            dry: false,
         }
     }
 
@@ -1670,7 +2328,7 @@ mod tests {
             )) && w.ends_with("|repo.register"),
             "reason: window_words {w}"
         );
-        // the code the countdown beside the window shows too: four of the ticket's own hash
+        // the code the page's card shows too: four of the ticket's own hash
         let code = pair_code("ot_1");
         assert!(
             code.len() == 4
@@ -1724,6 +2382,41 @@ mod tests {
                 "從測試機 owner@192.0.2.7 埠 2222(主機鑰匙 SHA256:ab)收回 aibd 的收據鑰匙",
             ),
             (
+                crate::managed_host_web::OP_ADD,
+                r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab+/Cd","partner_fingerprint":"SHA256:pq","line":"no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\"192.0.2.9\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 aib-partner"}"#,
+                "把測試容器 box-1(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab+/Cd)交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 SHA256:pq,只收從 192.0.2.9 連進來的",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"},{"id":"h_2","name":"box-2","addr":"192.0.2.11","port":2222,"user":"tester","fingerprint":"SHA256:cd"}]}"#,
+                "開一席管理測試容器的 AI 夥伴(claude,人格 abcdef):它能在這 2 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)、box-2(tester@192.0.2.11 埠 2222,主機鑰匙 SHA256:cd)",
+            ),
+            (
+                crate::managed_host_web::OP_REMOVE,
+                r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab"}"#,
+                "從測試容器 box-1(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab)收回 AI 夥伴的鑰匙",
+            ),
+            (
+                crate::managed_server::OP_ADD,
+                r#"{"name":"srv-a","hostname":"192.0.2.20","port":22,"user":"aibreach","fingerprint":"SHA256:ab+/Cd","key_known":false}"#,
+                "只登記給檢查連線用;AI 不能跑指令、不能交給夥伴:主機 srv-a(aibreach@192.0.2.20 埠 22,主機鑰匙 SHA256:ab+/Cd)。你這台電腦沒認過這台主機,請自己把完整 SHA256 指紋跟主機商後台 / 簽核單收據對一次",
+            ),
+            (
+                crate::managed_server::OP_ADD,
+                r#"{"name":"srv-a","hostname":"192.0.2.20","port":22,"user":"aibreach","fingerprint":"SHA256:ab+/Cd","key_known":true}"#,
+                "只登記給檢查連線用;AI 不能跑指令、不能交給夥伴:主機 srv-a(aibreach@192.0.2.20 埠 22,主機鑰匙 SHA256:ab+/Cd)。這是你電腦裡的紀錄,AI 也改得到,請跟主機商後台 / 簽核單收據對一次",
+            ),
+            (
+                crate::managed_server::OP_ADD,
+                r#"{"name":"srv-a","hostname":"192.0.2.20","port":22,"user":"aibreach","fingerprint":"SHA256:ab+/Cd","key_known":true,"from_locked":false}"#,
+                "只登記給檢查連線用;AI 不能跑指令、不能交給夥伴:主機 srv-a(aibreach@192.0.2.20 埠 22,主機鑰匙 SHA256:ab+/Cd)。這是你電腦裡的紀錄,AI 也改得到,請跟主機商後台 / 簽核單收據對一次。這把鑰匙沒鎖來源位址,因為這台的對外位址會變;它只能印一行 OK",
+            ),
+            (
+                crate::site_register::OP,
+                r#"{"name":"aibtest-s-abc123","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab+/Cd","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"aibhop","domain":"site-a.example.test","tenant":"aibtest","sign":"SIGN-site-open-s-abc123.sh","sign_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":true}}"#,
+                "把開站簽核單建的測試容器登記成之後可交給 AI 夥伴管的機器(不是宿主):容器 aibtest-s-abc123(aibpartner@10.255.0.7 埠 22,主機鑰匙 SHA256:ab+/Cd)。這是本機收據檔寫的,AI 也改得到;請跟你按開站簽核單時畫面印出的容器主機鑰匙指紋對一次。經主機 hostbox(192.0.2.10,主機鑰匙 SHA256:ef)用 aibhop 跳過去。站 site-a.example.test(租戶 aibtest;站網址與租戶也是收據檔寫的)。簽核單 SIGN-site-open-s-abc123.sh(SHA256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef)。容器條件(非特權、無宿主掛載、資源上限、網路隔離)是簽核單收據記載",
+            ),
+            (
                 crate::seat_rank::OP,
                 r#"{"what":"grant","seat_id":"seat_33ff9a0b1c2d3e4f","role_uid":"reviewer"}"#,
                 "給席 33ff9 角色 reviewer 的權級",
@@ -1750,6 +2443,19 @@ mod tests {
             (crate::repos::OP_REGISTER, r#"{"name":""}"#),
             (crate::repos::OP_REGISTER, r#"{"name":7}"#),
             (crate::repos::OP_REGISTER, "not json"),
+            // B4: a check the receipt says false, or another jump user: no sentence
+            (
+                crate::site_register::OP,
+                r#"{"name":"aibtest-s-abc123","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"aibhop","domain":"site-a.example.test","tenant":"aibtest","sign":"S.sh","sign_sha256":"00","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":false}}"#,
+            ),
+            (
+                crate::site_register::OP,
+                r#"{"name":"aibtest-s-abc123","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"root","domain":"site-a.example.test","tenant":"aibtest","sign":"S.sh","sign_sha256":"00","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":true}}"#,
+            ),
+            (
+                crate::site_register::OP,
+                r#"{"name":"aibtest-s-abc123","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"aibhop","domain":"site-a.example.test","tenant":"acme","sign":"S.sh","sign_sha256":"00","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":true}}"#,
+            ),
             (
                 crate::send_back::OP_SEND_BACK,
                 r#"{"repo":"demo","seat_id":"seat_33","commits":3,"files":5}"#,
@@ -1773,6 +2479,15 @@ mod tests {
             (
                 crate::test_host_add::OP_ADD,
                 r#"{"hostname":"192.0.2.7 x","port":22,"user":"owner","fingerprint":"SHA256:ab"}"#,
+            ),
+            // a handover whose line has a command= (not the partner shape): no sentence
+            (
+                crate::managed_host_web::OP_ADD,
+                r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab","partner_fingerprint":"SHA256:pq","line":"command=\"x\",no-agent-forwarding,no-port-forwarding,no-X11-forwarding,from=\"192.0.2.9\" ssh-ed25519 AAAA aib-partner"}"#,
+            ),
+            (
+                crate::managed_host_web::OP_ADD,
+                r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab","line":"no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\"192.0.2.9\" ssh-ed25519 AAAA aib-partner"}"#,
             ),
             ("no.such", r#"{"name":"demo"}"#),
         ] {
@@ -1928,6 +2643,253 @@ mod tests {
     }
     fn owner(says: Result<(), &'static str>) -> std::sync::Arc<Owner> {
         std::sync::Arc::new(Owner::new(std::sync::Arc::new(Says(says)), gate(), now))
+    }
+
+    /// A gate that always opens (the typing tests ask more windows than 3 in 10 minutes).
+    struct AlwaysOpen;
+    impl WindowGate for AlwaysOpen {
+        fn open(&self) -> Result<(), &'static str> {
+            Ok(())
+        }
+        fn closed(&self, _yes: bool) {}
+    }
+    /// The fingerprint window's words, kept (the typed ask's first words).
+    struct Heard(std::sync::Mutex<Vec<String>>);
+    impl crate::touch::Presence for Heard {
+        fn ask(&self, reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(reason.to_owned());
+            Ok(())
+        }
+    }
+    static TYPED_BODY: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    fn typer_says(a: aib_sys::typed::Answer) -> Typer {
+        use aib_sys::typed::Answer as A;
+        match a {
+            A::Typed => |x| {
+                *TYPED_BODY
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = x.body.to_owned();
+                A::Typed
+            },
+            A::Mistyped => |_| A::Mistyped,
+            A::Cancelled => |_| A::Cancelled,
+            A::TimedOut => |_| A::TimedOut,
+            A::Unavailable("no_subclass") => |_| A::Unavailable("no_subclass"),
+            A::Unavailable("no_timer") => |_| A::Unavailable("no_timer"),
+            A::Unavailable(_) => |_| A::Unavailable("no_gui"),
+        }
+    }
+    fn typed_owner(a: aib_sys::typed::Answer) -> (std::sync::Arc<Owner>, std::sync::Arc<Heard>) {
+        let heard = std::sync::Arc::new(Heard(std::sync::Mutex::default()));
+        let o =
+            Owner::new(heard.clone(), std::sync::Arc::new(AlwaysOpen), now).typed_by(typer_says(a));
+        (std::sync::Arc::new(o), heard)
+    }
+    fn red() -> TypedAsk {
+        TypedAsk {
+            title: "紅色刪除 1 項".into(),
+            body: "刪了會失去什麼:x".into(),
+            phrase: "紅色刪除",
+        }
+    }
+
+    /// CR2 (3e53b PRE-READ-red-delete): a red delete is never asked with the fingerprint alone;
+    /// the plain ask of it opens no ticket (`typed_only`), the typed one does.
+    #[test]
+    fn a_red_delete_opens_no_fingerprint_only_ticket() {
+        use aib_sys::typed::Answer as A;
+        let _clock = clock();
+        let (o, heard) = typed_owner(A::Typed);
+        let x = Ask {
+            operation: crate::disk_clean_red::OP_APPLY_RED,
+            ..reg()
+        };
+        assert!(
+            matches!(o.ask(&x, inline), Asked::Unavailable("typed_only")),
+            "reason: fingerprint_only_red_ticket"
+        );
+        assert!(heard.0.lock().map(|h| h.is_empty()).unwrap_or(false));
+        assert!(matches!(
+            o.ask_with(&x, Some(red()), inline),
+            Asked::Ticket(_)
+        ));
+    }
+
+    /// CT2 / CT3 (3e53b PRE-READ-confirm-typed L1): only the phrase typed goes on to the
+    /// fingerprint, on the same ticket; a mistype, a cancel, a time-out and no window each refuse
+    /// it, and no fingerprint window is raised for them.
+    #[test]
+    fn only_the_phrase_typed_goes_on_to_the_fingerprint() {
+        use aib_sys::typed::Answer as A;
+        let _clock = clock();
+        for (a, code) in [
+            (A::Mistyped, "typed_wrong"),
+            (A::Cancelled, "typed_cancelled"),
+            (A::TimedOut, "typed_timeout"),
+            (A::Unavailable("no_gui"), "typed_no_gui"),
+            (A::Unavailable("no_subclass"), "typed_no_subclass"),
+            (A::Unavailable("no_timer"), "typed_no_timer"),
+        ] {
+            let (o, heard) = typed_owner(a);
+            let x = reg();
+            let t = ticket(o.ask_with(&x, Some(red()), inline));
+            assert_eq!(
+                o.state(&t, &x.by),
+                State::Refused(code.into()),
+                "reason: typed_not_refused {a:?}"
+            );
+            assert!(!o.approved_for(&t, &x), "reason: approved_untyped {a:?}");
+            // the typing slot is back after a refusal (3e53b REVIEW-typed L1: else typed_busy
+            // for good)
+            assert!(
+                matches!(o.ask_with(&x, Some(red()), inline), Asked::Ticket(_)),
+                "reason: slot_kept_after_refusal {a:?}"
+            );
+            assert!(
+                heard
+                    .0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .is_empty(),
+                "reason: fingerprint_after_untyped {a:?}"
+            );
+        }
+        let (o, heard) = typed_owner(A::Typed);
+        let x = reg();
+        let t = ticket(o.ask_with(&x, Some(red()), inline));
+        assert!(
+            matches!(o.state(&t, &x.by), State::Approved { .. }),
+            "reason: typed_not_approved"
+        );
+        assert_eq!(
+            *TYPED_BODY
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            red().body,
+            "reason: body_not_shown"
+        );
+        let words = heard
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        assert!(
+            words.len() == 1 && words[0].starts_with(TYPED_DONE),
+            "reason: fingerprint_words {words:?}"
+        );
+        // no typing asked: the fingerprint alone, as before
+        let (o, heard) = typed_owner(A::Cancelled);
+        let t = ticket(o.ask_with(&x, None, inline));
+        assert!(matches!(o.state(&t, &x.by), State::Approved { .. }));
+        let words = heard
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        assert!(
+            !words[0].starts_with(TYPED_DONE),
+            "reason: untyped_says_typed"
+        );
+    }
+
+    /// The fingerprint window's time limits, kept.
+    struct Limits(std::sync::Mutex<Vec<std::time::Duration>>);
+    impl crate::touch::Presence for Limits {
+        fn ask(&self, _reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+            Ok(())
+        }
+        fn ask_until(
+            &self,
+            _reason: &str,
+            _msg: &[u8],
+            limit: std::time::Duration,
+        ) -> Result<(), &'static str> {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(limit);
+            Ok(())
+        }
+    }
+
+    /// 3e53b REVIEW-typed L1 (e8387f6140): after a slow typing the fingerprint window gets only
+    /// what is left of the ticket, and none at all when typing used it up; the pair of windows
+    /// never outlives the ticket (TC1 on the red path).
+    #[test]
+    fn the_fingerprint_gets_what_typing_left_of_the_ticket() {
+        use aib_sys::typed::Answer as A;
+        let _clock = clock();
+        let slow: Typer = |_| {
+            at(1000 + TICKET_SECS - 5);
+            A::Typed
+        };
+        let all: Typer = |_| {
+            at(1000 + TICKET_SECS);
+            A::Typed
+        };
+        for (typer, want) in [(slow, Some(5)), (all, None)] {
+            at(1000);
+            let heard = std::sync::Arc::new(Limits(std::sync::Mutex::default()));
+            let o = std::sync::Arc::new(
+                Owner::new(heard.clone(), std::sync::Arc::new(AlwaysOpen), now).typed_by(typer),
+            );
+            let x = reg();
+            let t = ticket(o.ask_with(&x, Some(red()), inline));
+            let limits = heard
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            match want {
+                Some(secs) => assert_eq!(
+                    limits,
+                    vec![std::time::Duration::from_secs(secs)],
+                    "reason: fingerprint_outlives_ticket"
+                ),
+                None => {
+                    assert!(
+                        limits.is_empty(),
+                        "reason: fingerprint_after_time_up {limits:?}"
+                    );
+                    assert!(!o.approved_for(&t, &x), "reason: approved_after_time_up");
+                }
+            }
+        }
+    }
+
+    /// N2: one typing window at a time; the slot comes back when the window pair ends. An ask
+    /// without typing is not held up by it.
+    #[test]
+    fn one_typing_window_at_a_time() {
+        let _clock = clock();
+        let (o, _) = typed_owner(aib_sys::typed::Answer::Typed);
+        let x = reg();
+        let held: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = std::sync::Mutex::default();
+        let keep = |f: Box<dyn FnOnce() + Send>| {
+            *held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f);
+        };
+        let first = ticket(o.ask_with(&x, Some(red()), keep));
+        assert_eq!(
+            o.ask_with(&x, Some(red()), inline),
+            Asked::Unavailable("typed_busy"),
+            "reason: two_typing_windows"
+        );
+        let plain = ticket(o.ask_with(&x, None, inline));
+        assert!(matches!(o.state(&plain, &x.by), State::Approved { .. }));
+        let f = held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(f) = f {
+            f();
+        }
+        assert!(matches!(o.state(&first, &x.by), State::Approved { .. }));
+        ticket(o.ask_with(&x, Some(red()), inline));
     }
 
     /// c2f0b L-a: an owner whose window only says yes (no key) cannot sign.
@@ -2591,6 +3553,58 @@ mod tests {
     /// r4 §2c §2d: one window lists every line and the key signs the list's hash; the list is
     /// taken once; each item gets a one-use ticket bound to the ask it gave, only after that.
     #[test]
+    fn with_no_countdown_each_ask_shows_one_system_window_with_its_code_and_until() {
+        // HO1 / HO2 / HO4 (3e53b PRE-READ-hud-off-3e53b-1128): the countdown is gone; one ask and
+        // one list each still raise exactly one system window, and it says the ticket's code and
+        // until when, as before
+        static HNOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(7000);
+        fn hnow() -> u64 {
+            HNOW.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        let w = std::sync::Arc::new(Window {
+            shown: std::sync::Mutex::default(),
+        });
+        let o = std::sync::Arc::new(Owner::new(w.clone(), gate(), hnow));
+        let t = ticket(o.ask(&push_ask("web/one"), inline));
+        let items = [push_ask("web/a"), push_ask("web/b")];
+        let b = ticket(o.ask_batch(
+            BatchAsk {
+                ticket: "ot_batch_nohud".into(),
+                batch_sha: crate::owner_batch::batch_sha(&items),
+                lines: crate::owner_batch::window_lines(&items),
+                by: "page:0123abcd".into(),
+                answered: Box::new(|_, _| {}),
+            },
+            inline,
+        ));
+        let shown = w.shown.lock().unwrap().clone();
+        assert_eq!(shown.len(), 2, "reason: not_one_window_each");
+        let until = until_words(hnow() + TICKET_SECS);
+        for (words, tk) in [(&shown[0].0, &t), (&shown[1].0, &b)] {
+            assert!(
+                words.contains(&format!("對照碼 {}", pair_code(tk))),
+                "reason: window_lost_its_code {words}"
+            );
+            assert!(words.contains(&until), "reason: window_lost_until {words}");
+        }
+        // HO6: nothing of the countdown is left in aibd's own code
+        let gone = ["touch_hud", "Hud::show", "hud_words"];
+        for (name, src) in [
+            ("owner_ok.rs", include_str!("owner_ok.rs")),
+            ("pairing.rs", include_str!("pairing.rs")),
+            ("server.rs", include_str!("server.rs")),
+            ("lib.rs", include_str!("lib.rs")),
+        ] {
+            for g in gone {
+                let n = src.matches(g).count();
+                // this test names each once, in the list above
+                let allowed = usize::from(name == "owner_ok.rs");
+                assert!(n <= allowed, "reason: countdown_back {name} {g}");
+            }
+        }
+    }
+
+    #[test]
     fn one_window_for_a_list_then_one_ticket_an_item() {
         // a clock of its own: the shared one moves under the other tests
         static BNOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(5000);
@@ -2675,5 +3689,369 @@ mod tests {
             !o.approved_for(&t, &items[0]),
             "reason: batch_ticket_approves_an_act"
         );
+    }
+
+    /// AUDIT-empty-finger-f163c-1128 §五 2: every wired operation says whether it can ask for a
+    /// fingerprint with nothing to do; a new one is not wired without an answer.
+    #[test]
+    fn every_wired_operation_says_whether_it_can_ask_for_nothing() {
+        for op in WIRED {
+            let n = IDLE.iter().filter(|(o, _)| o == op).count();
+            assert_eq!(n, 1, "reason: idle_not_said {op}");
+        }
+        assert_eq!(
+            IDLE.len(),
+            WIRED.len(),
+            "reason: idle_names_an_unwired_operation"
+        );
+        let checked = |op: &str| IDLE.iter().any(|(o, i)| *o == op && *i == Idle::Checked);
+        for op in [
+            crate::skills_page::OP_SAVE,
+            crate::skills_page::OP_TOGGLE,
+            crate::perf_page::OP_APPLY,
+        ] {
+            assert!(checked(op), "reason: fixed_but_not_marked {op}");
+        }
+    }
+}
+
+/// 預覽試跑 (DESIGN-preview-dryrun r1; 3e53b PRE-READ M1–M3, DR2–DR4 DR6 DR9 DR10).
+#[cfg(test)]
+mod dry_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    thread_local! {
+        static DRY: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    }
+    fn dry() -> bool {
+        DRY.with(|d| d.get())
+    }
+    fn set_dry(on: bool) {
+        DRY.with(|d| d.set(on));
+    }
+    fn now() -> u64 {
+        5_000
+    }
+
+    #[derive(Default)]
+    struct Count(AtomicUsize);
+    impl crate::touch::Presence for Count {
+        fn ask(&self, _reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+    #[derive(Default)]
+    struct Gate(AtomicUsize);
+    impl WindowGate for Gate {
+        fn open(&self) -> Result<(), &'static str> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn closed(&self, _yes: bool) {}
+    }
+
+    fn clean() -> Ask {
+        Ask {
+            category: Category::DeleteData,
+            operation: crate::disk_clean::OP_APPLY,
+            resource: "/x/old 另 1 條".into(),
+            params: br#"{"scan":"s1","ids":["c1"],"count":1,"bytes":3}"#.to_vec(),
+            by: "page:0011223344556677".into(),
+        }
+    }
+    fn inline(f: Box<dyn FnOnce() + Send>) {
+        f()
+    }
+    fn made() -> (Arc<Owner>, Arc<Count>, Arc<Gate>) {
+        let p = Arc::new(Count::default());
+        let g = Arc::new(Gate::default());
+        let o = Arc::new(Owner::new(p.clone(), g.clone(), now).dry_by(dry));
+        (o, p, g)
+    }
+    use std::sync::Arc;
+    fn ticket(a: Asked) -> String {
+        match a {
+            Asked::Ticket(t) => t,
+            other => panic!("reason: no_ticket {other:?}"),
+        }
+    }
+
+    /// N3: a dry ticket for another list is held (the page hears trash_changed), not this one's.
+    #[test]
+    fn a_dry_ticket_for_another_list_is_held_not_this_ones() {
+        set_dry(true);
+        let (o, _, _) = made();
+        let t = ticket(o.ask_dry(&clean()));
+        let mut other = clean();
+        other.params = br#"{"scan":"s2","ids":["c2"],"count":1,"bytes":3}"#.to_vec();
+        assert!(!o.dry_for(&t, &other));
+        assert!(o.dry_held(&t, &other), "reason: another_list_not_held");
+        assert!(
+            !o.dry_held(&t, &clean()),
+            "reason: this_list_held_as_another"
+        );
+        set_dry(false);
+        assert!(!o.dry_held(&t, &other), "reason: held_after_off");
+    }
+
+    /// DR2 DR4 DR9 DR10: a dry ticket raises no window, takes and counts no gate, and is never
+    /// approved, not even once the switch is off.
+    #[test]
+    fn a_dry_ticket_raises_nothing_and_never_runs() {
+        set_dry(true);
+        let (o, p, g) = made();
+        let t = ticket(o.ask_dry(&clean()));
+        assert_eq!(p.0.load(Ordering::SeqCst), 0, "reason: dry_raised_a_window");
+        assert_eq!(g.0.load(Ordering::SeqCst), 0, "reason: dry_took_the_gate");
+        assert!(o.dry_for(&t, &clean()), "reason: dry_ticket_not_found");
+        assert!(!o.approved_for(&t, &clean()));
+        set_dry(false);
+        assert!(
+            !o.approved_for(&t, &clean()),
+            "reason: dry_ticket_ran_after_off"
+        );
+        assert!(!o.dry_for(&t, &clean()), "reason: dry_for_while_off");
+        // the real ask after it is not busy and counts once
+        let r = ticket(o.ask(&clean(), inline));
+        assert_eq!(g.0.load(Ordering::SeqCst), 1, "reason: real_ask_not_gated");
+        assert_eq!(p.0.load(Ordering::SeqCst), 1, "reason: real_ask_no_window");
+        assert!(
+            o.approved_for(&r, &clean()),
+            "reason: real_ask_not_approved"
+        );
+    }
+
+    /// DR3 (M1): a real ticket approved before the switch is only read while dry (not used
+    /// up); it runs once the switch is off.
+    #[test]
+    fn a_real_ticket_sent_while_dry_is_only_read() {
+        set_dry(false);
+        let (o, _, _) = made();
+        let r = ticket(o.ask(&clean(), inline));
+        set_dry(true);
+        assert!(
+            !o.approved_for(&r, &clean()),
+            "reason: real_ticket_ran_while_dry"
+        );
+        assert!(
+            o.approved_signed_for(&r, &clean()).is_none(),
+            "reason: real_ticket_signed_while_dry"
+        );
+        assert!(o.dry_for(&r, &clean()), "reason: real_ticket_not_read_dry");
+        set_dry(false);
+        assert!(
+            o.approved_for(&r, &clean()),
+            "reason: real_ticket_used_up_while_dry"
+        );
+    }
+
+    /// DR5 DR6 (M2 M3): while dry a real ask, a batch and an act with no plan make nothing.
+    #[test]
+    fn while_dry_nothing_else_is_asked() {
+        set_dry(true);
+        let (o, p, g) = made();
+        assert_eq!(
+            o.ask(&clean(), inline),
+            Asked::Unavailable(crate::dryrun::UNSUPPORTED),
+            "reason: real_ask_while_dry"
+        );
+        let mut x = clean();
+        x.category = Category::Command;
+        x.operation = crate::repos::OP_REGISTER;
+        assert_eq!(
+            o.ask_dry(&x),
+            Asked::Unavailable(crate::dryrun::UNSUPPORTED),
+            "reason: dry_without_a_plan"
+        );
+        let b = BatchAsk {
+            ticket: "ob_1".into(),
+            lines: vec!["a".into()],
+            batch_sha: "00".into(),
+            by: clean().by,
+            answered: Box::new(|_, _| {}),
+        };
+        assert_eq!(
+            o.ask_batch(b, inline),
+            Asked::Unavailable(crate::dryrun::UNSUPPORTED),
+            "reason: batch_while_dry"
+        );
+        assert_eq!(o.take_batch("ob_1", &clean().by), Err("not_approved"));
+        assert!(o.slots().is_empty(), "reason: state_made_while_dry");
+        assert_eq!(p.0.load(Ordering::SeqCst), 0);
+        assert_eq!(g.0.load(Ordering::SeqCst), 0);
+        set_dry(false);
+        assert_eq!(
+            o.ask_dry(&clean()),
+            Asked::Unavailable(crate::dryrun::UNSUPPORTED),
+            "reason: dry_ask_while_off"
+        );
+    }
+
+    /// M1: a dry ticket's record never matches, whatever else matches.
+    #[test]
+    fn a_dry_record_never_matches() {
+        let a = clean();
+        let mut rec = Record {
+            ticket: "t1".into(),
+            category: a.category,
+            operation: a.operation.into(),
+            resource: a.resource.clone(),
+            params_sha256: params_sha256(&a.params),
+            approved: true,
+            expires_at: 9_000,
+            used: false,
+            dry: false,
+        };
+        assert!(record_matches(&rec, "t1", &a, 5_000));
+        rec.dry = true;
+        assert!(
+            !record_matches(&rec, "t1", &a, 5_000),
+            "reason: dry_record_matched"
+        );
+    }
+
+    thread_local! {
+        static TYPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    fn typer_counts(_: &aib_sys::typed::Ask) -> aib_sys::typed::Answer {
+        TYPED.with(|t| t.set(t.get() + 1));
+        aib_sys::typed::Answer::Typed
+    }
+
+    /// 3e53b PRE-READ-pvtry-rejoin M1: n=59's red delete (`ask_typed`) goes straight to
+    /// [`Owner::ask_with`], never [`Owner::ask`]; while dry it raises neither window, takes no
+    /// typing slot and no gate, and puts no ticket in the table (the dry check is `ask_with`'s
+    /// own, not `ask`'s). Once off, the same ask raises both windows: the refusal is dry's.
+    #[test]
+    fn a_red_delete_asked_while_dry_raises_nothing() {
+        let red = || Ask {
+            operation: crate::disk_clean_red::OP_APPLY_RED,
+            ..clean()
+        };
+        let typed = || TypedAsk {
+            title: "紅色刪除 1 項".into(),
+            body: "刪了會失去什麼:x".into(),
+            phrase: "紅色刪除",
+        };
+        set_dry(true);
+        TYPED.with(|t| t.set(0));
+        let p = Arc::new(Count::default());
+        let g = Arc::new(Gate::default());
+        let o = Arc::new(
+            Owner::new(p.clone(), g.clone(), now)
+                .dry_by(dry)
+                .typed_by(typer_counts),
+        );
+        assert_eq!(
+            o.ask_with(&red(), Some(typed()), inline),
+            Asked::Unavailable(crate::dryrun::UNSUPPORTED),
+            "reason: red_asked_while_dry"
+        );
+        assert_eq!(
+            TYPED.with(|t| t.get()),
+            0,
+            "reason: typing_window_while_dry"
+        );
+        assert!(
+            !o.typing.load(Ordering::SeqCst),
+            "reason: typing_slot_taken_while_dry"
+        );
+        assert!(o.slots().is_empty(), "reason: ticket_made_while_dry");
+        assert_eq!(p.0.load(Ordering::SeqCst), 0, "reason: window_while_dry");
+        assert_eq!(g.0.load(Ordering::SeqCst), 0, "reason: gate_while_dry");
+        set_dry(false);
+        ticket(o.ask_with(&red(), Some(typed()), inline));
+        assert_eq!(
+            TYPED.with(|t| t.get()),
+            1,
+            "reason: control_no_typing_window"
+        );
+        assert_eq!(p.0.load(Ordering::SeqCst), 1, "reason: control_no_window");
+    }
+
+    /// A stand-in for a key-backed check (a batch needs one, B2 L3).
+    #[derive(Default)]
+    struct Signs(AtomicUsize);
+    impl crate::touch::Presence for Signs {
+        fn ask(&self, _reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn signs(&self) -> bool {
+            true
+        }
+    }
+
+    /// 3e53b PRE-READ-pvtry-rejoin M2: a batch approved for real before the switch is neither
+    /// taken nor gives an item's ticket while dry (a real list carried into a dry run never
+    /// writes); once off it does.
+    #[test]
+    fn a_real_batch_is_not_used_while_dry() {
+        set_dry(false);
+        let o = Arc::new(
+            Owner::new(Arc::new(Signs::default()), Arc::new(Gate::default()), now).dry_by(dry),
+        );
+        let by = clean().by;
+        let t = ticket(o.ask_batch(
+            BatchAsk {
+                ticket: "ot_batch_dry".into(),
+                lines: vec!["a".into()],
+                batch_sha: "00".into(),
+                by: by.clone(),
+                answered: Box::new(|_, _| {}),
+            },
+            inline,
+        ));
+        set_dry(true);
+        assert_eq!(
+            o.take_batch(&t, &by),
+            Err("not_approved"),
+            "reason: batch_taken_while_dry"
+        );
+        set_dry(false);
+        assert_eq!(o.take_batch(&t, &by), Ok(()), "reason: control_not_taken");
+        set_dry(true);
+        assert!(
+            o.child(&t, &clean()).is_none(),
+            "reason: batch_item_ticket_while_dry"
+        );
+        set_dry(false);
+        assert!(
+            o.child(&t, &clean()).is_some(),
+            "reason: control_no_item_ticket"
+        );
+    }
+
+    /// 3e53b PRE-READ-pvtry-rejoin M1: in aibd's own code (not the tests) every place that opens
+    /// the gate or puts a ticket in the table is in a function that reads the dry switch before
+    /// it: no window and no ticket is reached around the switch.
+    #[test]
+    fn every_window_and_ticket_is_behind_the_dry_switch() {
+        let src = include_str!("owner_ok.rs");
+        let code = &src[..src.find("\n#[cfg(test)]\nmod ").expect("reason: no_tests")];
+        let mut places = 0;
+        for needle in ["self.gate.open()", "Slot {"] {
+            for (at, _) in code.match_indices(needle) {
+                // the type's own definition, and another name ending in it (`TypingSlot {`)
+                let before = code[..at].chars().next_back().unwrap_or(' ');
+                if code[..at].ends_with("struct ") || before.is_alphanumeric() || before == '_' {
+                    continue;
+                }
+                let start = ["\n    pub fn ", "\n    fn ", "\n    pub(crate) fn "]
+                    .iter()
+                    .filter_map(|f| code[..at].rfind(f))
+                    .max()
+                    .expect("reason: no_fn");
+                let head = code[start..].chars().take(60).collect::<String>();
+                assert!(
+                    code[start..at].contains("(self.dry)()"),
+                    "reason: window_not_behind_dry {head}"
+                );
+                places += 1;
+            }
+        }
+        assert!(places >= 6, "reason: fewer_places_than_known {places}");
     }
 }

@@ -108,6 +108,47 @@ async fn an_update_carries_the_page_once_and_for_safe_seats_only() {
     assert_eq!(rc.code, 409, "{}", rc.body);
     assert_eq!(rc.json["code"], "pair_reconfirm_off");
     assert!(read_log(&dgrs).is_empty());
+    // 3e53b 56f1bb9050 L2: a typing key is checked against the seat it names, before any
+    // window: the page cannot have a full-rights seat's typing shown as a lighter one
+    for (body, code, status) in [
+        (
+            serde_json::json!({"act": "type_seat", "seat_id": seat}),
+            "reconfirm_act_mismatch",
+            400,
+        ),
+        (
+            serde_json::json!({"act": "type_work", "seat_id": seat}),
+            "reconfirm_act_mismatch",
+            400,
+        ),
+        (
+            serde_json::json!({"act": "type_host"}),
+            "reconfirm_seat_missing",
+            400,
+        ),
+        (
+            serde_json::json!({"act": "type_dgrs", "seat_id": "seat_nobody"}),
+            "reconfirm_seat_unknown",
+            400,
+        ),
+        // the seat's own key passes the check (and is answered off here, as above)
+        (
+            serde_json::json!({"act": "type_dgrs", "seat_id": seat}),
+            "pair_reconfirm_off",
+            409,
+        ),
+    ] {
+        let rc = d
+            .call(
+                "POST",
+                "/api/v1/pair/reconfirm",
+                Some(&cred),
+                Some(&body.to_string()),
+            )
+            .await;
+        assert_eq!(rc.code, status, "{body} {}", rc.body);
+        assert_eq!(rc.json["code"], code, "{body} {}", rc.body);
+    }
     // nor opens one (b4297 seat_open; 5d33a CHECKLIST-wave3 E1)
     let open = serde_json::json!({"type": "seat_open", "provider": "claude", "mode": "dgrs",
                                   "persona_uid": "un0eba", "idem_key": "carried-1"});

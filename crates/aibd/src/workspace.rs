@@ -120,12 +120,63 @@ pub fn logged_in(
             .join("auth.json")
             .is_file(),
         "grok" => home.join(".grok").join("auth.json").is_file(),
+        "agy" => agy_logged_in(home, seat_login_home().as_deref(), agy_token_stored),
         "copilot" => {
             copilot_users(&home.join(".copilot").join("config.json"))
                 && copilot_token_stored("copilot-cli")
         }
         _ => true,
     }
+}
+
+/// agy 1.5.19 (08de5 11-28; Andy 20:21 「打 agy 可以進」 but read 這台還沒登入): its login goes to
+/// the system keychain first and to `~/.gemini/antigravity-cli/antigravity-oauth-token` only
+/// when no keychain can be used (its own notes: SSH, Keychain Not Found, a write refused) — a
+/// HOME with no login keychain, as every account after the first (5B: an account's folder is
+/// its HOME). So: the file under `home` (not read), or, for the seat's own HOME (`seat`, where
+/// the login keychain is) only, `keychain` (the item there). An item there says it signed in
+/// once, not that the login still works.
+pub fn agy_logged_in(
+    home: &std::path::Path,
+    seat: Option<&std::path::Path>,
+    keychain: impl FnOnce() -> bool,
+) -> bool {
+    home.join(".gemini")
+        .join("antigravity-cli")
+        .join("antigravity-oauth-token")
+        .is_file()
+        || (seat == Some(home) && keychain())
+}
+
+/// agy's keychain item: service `gemini`, account `antigravity` (agy 1.5.19 on Andy's Mac,
+/// 08de5 11-28 21:3x: n=58 read agy as not logged in, `jetski-standalone-oauth-token` was no
+/// item's service, account or label, rc 44; asked by candidate names only, attributes only, no
+/// `-g` / `-w` and no dump, 3e53b 21:26. The `gemini` + `antigravity` item was last written
+/// 20:43 that evening, while Gemini CLI's own login is its `oauth_creds.json`, unchanged since
+/// 11-20). Fixed here: never read from a file, the environment or a request.
+pub const AGY_KEYCHAIN_SERVICE: &str = "gemini";
+/// See [`AGY_KEYCHAIN_SERVICE`].
+pub const AGY_KEYCHAIN_ACCOUNT: &str = "antigravity";
+/// What agy's item is asked by: both names, one question. agy can split a long token over
+/// several items (its executable names `healSplitKeyringToken`); only whether this main item is
+/// there is asked: no part of any item is read, and no parts are put back together.
+pub const AGY_KEYCHAIN_ITEM: &[(KeyBy, &str)] = &[
+    (KeyBy::Service, AGY_KEYCHAIN_SERVICE),
+    (KeyBy::Account, AGY_KEYCHAIN_ACCOUNT),
+];
+
+/// Is agy's item in the seat HOME's keychain? Its service and account are asked together, so
+/// another `gemini` item (another tool's) is not taken for agy's; attributes only, the answer
+/// dropped; a yes kept as copilot's ([`TOKEN_TTL`]). Elsewhere: no (Windows' Credential
+/// Manager not measured).
+pub fn agy_token_stored() -> bool {
+    kept_yes(
+        &TOKEN_SEEN,
+        "agy",
+        std::time::Instant::now(),
+        TOKEN_TTL,
+        || token_asked_by(AGY_KEYCHAIN_ITEM),
+    )
 }
 
 /// copilot's `config.json` (comment lines first) names who signed in under `loggedInUsers`;
@@ -154,19 +205,101 @@ pub fn copilot_users(path: &std::path::Path) -> bool {
 /// there? Its attributes only are asked (no `-g` / `-w`: the secret is never read) and the
 /// answer is dropped. Elsewhere: no (not tried there).
 pub fn copilot_token_stored(service: &str) -> bool {
+    kept_yes(
+        &TOKEN_SEEN,
+        service,
+        std::time::Instant::now(),
+        TOKEN_TTL,
+        || token_asked_by(&[(KeyBy::Service, service)]),
+    )
+}
+
+/// How long a stored copilot token is taken as there without asking the keychain again
+/// (DECISION-guide-nonblocking §六: `/version` asked `security` on every read). Only a yes is
+/// kept: a login just made is seen on the next read.
+pub const TOKEN_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
+type KeptYes = std::sync::Mutex<Option<HashMap<String, std::time::Instant>>>;
+static TOKEN_SEEN: KeptYes = std::sync::Mutex::new(None);
+
+/// `ask` for `key`, unless it said yes less than `ttl` before `now`; a no is never kept.
+fn kept_yes(
+    seen: &KeptYes,
+    key: &str,
+    now: std::time::Instant,
+    ttl: std::time::Duration,
+    ask: impl FnOnce() -> bool,
+) -> bool {
+    let fresh = seen
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(key).copied())
+        .is_some_and(|at| now.saturating_duration_since(at) < ttl);
+    if fresh {
+        return true;
+    }
+    let yes = ask();
+    let mut g = seen.lock().unwrap_or_else(|e| e.into_inner());
+    let m = g.get_or_insert_with(HashMap::new);
+    if yes {
+        m.insert(key.to_owned(), now);
+    } else {
+        m.remove(key);
+    }
+    yes
+}
+
+/// Which of a keychain item's names [`token_ask_by`] asks by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyBy {
+    /// `-s`: the item's service
+    Service,
+    /// `-a`: the item's account
+    Account,
+}
+
+/// The keychain asked, every time: is a generic password with every one of `names` there?
+fn token_asked_by(names: &[(KeyBy, &str)]) -> bool {
     #[cfg(target_os = "macos")]
     {
-        let mut c = std::process::Command::new("/usr/bin/security");
-        c.args(["find-generic-password", "-s", service]);
+        let c = token_ask_by(names, seat_login_home().as_deref());
         let (code, _) =
             crate::gh_view::run_timed(c, &crate::timers::PROVIDER_LOGIN_STATUS_WAIT, None);
         code == Some(0)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = service;
+        let _ = names;
         false
     }
+}
+
+/// [`token_ask_by`] the item's service (the tests' name for it).
+#[cfg(test)]
+fn token_ask(service: &str, home: Option<&std::path::Path>) -> std::process::Command {
+    token_ask_by(&[(KeyBy::Service, service)], home)
+}
+
+/// `security`'s question for `key`, asked in the keychains of `home`, the HOME the seat's
+/// copilot logs in with ([`seat_login_home`]). A preview aibd's own HOME is its folder's, where
+/// `security` finds no login keychain (rc 44): copilot read as not logged in on Andy's Mac
+/// though it was (ebab8 11-28 20:05 on n=56).
+#[cfg(any(target_os = "macos", test))]
+fn token_ask_by(names: &[(KeyBy, &str)], home: Option<&std::path::Path>) -> std::process::Command {
+    let mut c = std::process::Command::new("/usr/bin/security");
+    c.arg("find-generic-password");
+    for &(by, key) in names {
+        let flag = match by {
+            KeyBy::Service => "-s",
+            KeyBy::Account => "-a",
+        };
+        c.args([flag, key]);
+    }
+    if let Some(h) = home {
+        c.env("HOME", h);
+    }
+    c
 }
 
 /// The HOME a seat's provider runs with: the real one handed over inside a preview
@@ -184,7 +317,12 @@ pub fn login_now(brand: &str) -> bool {
     let codex_home = std::env::var("CODEX_HOME")
         .ok()
         .map(std::path::PathBuf::from);
-    seat_login_home().is_some_and(|h| logged_in(brand, &h, codex_home.as_deref()))
+    let yes = seat_login_home().is_some_and(|h| logged_in(brand, &h, codex_home.as_deref()));
+    // the guide reads claude's login: a change of it is journalled (guide.changed, §七 4)
+    if brand == "claude" {
+        crate::guide::noticed("login", if yes { "logged_in" } else { "logged_out" });
+    }
+    yes
 }
 
 pub fn version_body(dgrs_input: bool, policy: &crate::allowlist::SessionPolicy) -> Value {
@@ -220,7 +358,19 @@ pub fn note_login_home(v: &mut Value, note: &Value) {
         for k in ["login_home", "seat_home_ignored"] {
             r[k] = note[k].clone();
         }
+        if login_seen_file_only(r["id"].as_str().unwrap_or(""), cfg!(target_os = "macos")) {
+            r["login_check"] = json!("file_only");
+        }
     }
+}
+
+/// A brand whose login this system looks for in its file only, not where the provider keeps
+/// it here (3e53b REVIEW-agyacct N1: agy keeps its first account's login in the system's
+/// credential store, read on macOS only — Windows' Credential Manager not measured): its
+/// `not_logged_in` row says `login_check: "file_only"`, so the page says a login that works in
+/// the terminal is one AIB does not see yet, and does not ask for another login.
+pub fn login_seen_file_only(brand: &str, macos: bool) -> bool {
+    brand == "agy" && !macos
 }
 
 /// `capabilities.net`: `{provider: {mode: state}}` for every brand and mode a seat may be opened
@@ -286,9 +436,14 @@ pub fn version_body_with(
             }
         })
         .collect();
+    // ebab8 11-28 10:27: whether a login may start from this aibd's page at all (a preview
+    // logs in through the aibd that runs it), so the page greys the buttons out first
+    let login_reason = crate::preview::is_preview().then_some("login_in_parent");
     json!({
         "version": env!("CARGO_PKG_VERSION"),
         "api_version": crate::api::API_VERSION,
+        "login_allowed": login_reason.is_none(),
+        "login_reason": login_reason,
         "preview": crate::preview::is_preview(),
         "preview_name": crate::preview::preview_name(),
         "capabilities": {
@@ -298,7 +453,13 @@ pub fn version_body_with(
             // told at open (aib_seatopen::net_now): the page shows these, never its own
             "mode_net": mode_net(),
             // which modes a page may type into (seat_input / message_send)
-            "input_modes": if dgrs_input { json!(["safe", "work", "dgrs"]) } else { json!(["safe", "work"]) },
+            "input_modes": if dgrs_input { json!(["safe", "work", "host", "dgrs"]) } else { json!(["safe", "work", "host"]) },
+            // B3 slice 3: Windows host seats wait for W5 / W6 measured on Windows hardware
+            // (ws.js hsWinWait greys the mode; pipe_modes leaves it out there too)
+            "host_windows_verified": false,
+            // ebab8 / 3e53b 22:07: on Windows the mode is shown greyed, "這版 Windows 還不能(要先量
+            // W6)", never left out; "on" where it opens now
+            "host_mode": host_mode_here(),
             "routes": crate::guard::ROUTES,
             // 1a93b GAP §8: the act types a confirmed page may send (crate::seat_input::PAGE_ACTS)
             "acts": crate::seat_input::PAGE_ACTS,
@@ -315,7 +476,13 @@ pub fn version_body_with(
 }
 
 pub async fn version(State(st): State<AppState>) -> Response {
-    let mut body = version_body(crate::seat_input::dgrs_input_on(), &st.policy());
+    // the login looks read files and may ask the keychain: off the runtime (§六)
+    let dgrs = crate::seat_input::dgrs_input_on();
+    let policy = st.policy();
+    let mut body = match tokio::task::spawn_blocking(move || version_body(dgrs, &policy)).await {
+        Ok(b) => b,
+        Err(_) => version_body_with(dgrs, &st.policy(), &|_| false),
+    };
     // N-web-worktree: the registered repos a dgrs seat may be opened with, names only
     let p = st.sessions.private_dir();
     body["repos"] = Value::Array(crate::repos::names(p.parent().unwrap_or(p)));
@@ -326,6 +493,7 @@ pub async fn version(State(st): State<AppState>) -> Response {
     body["max_sessions"] = json!(st.sessions.max_running());
     // A13 (DESIGN-a13-model-list-08de5-1123 r1): the models the page may offer, per brand
     let store = st.store.clone();
+    let data = p.parent().unwrap_or(p).to_path_buf();
     let got = tokio::task::spawn_blocking(move || {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -334,16 +502,18 @@ pub async fn version(State(st): State<AppState>) -> Response {
         let since = crate::sessions::rfc3339_of_unix(i64::try_from(secs).unwrap_or(0));
         let used = crate::model_list::used_lately(&store.seat_metas().unwrap_or_default(), &since);
         let codex = crate::model_list::codex_home().and_then(|h| crate::model_list::read_codex(&h));
-        (used, codex)
+        // what seats here said they run (read only: a seat's own saying writes it)
+        (used, codex, crate::model_seen::kept(&data))
     })
     .await;
-    let (used, codex) = got.unwrap_or_default();
+    let (used, codex, seen) = got.unwrap_or_default();
     crate::model_list::add_to(
         &mut body,
         &crate::default_model::now(),
         &used,
         codex.as_ref(),
     );
+    crate::model_seen::add_to(&mut body, &seen);
     Json(body).into_response()
 }
 
@@ -707,7 +877,10 @@ pub async fn tree(
     };
     let read = tokio::task::spawn_blocking(move || {
         // L2: a write aibd did not make lets go of the tree before it is read
-        if let Some(p) = tree_path() {
+        // 預覽試跑 (ebab8 23:20 (a)): the tree is read as it is; the outside-write check (it lets
+        // go of the tree and journals) waits for the switch off
+        let tree_while_dry = crate::dryrun::on();
+        if let Some(p) = tree_path().filter(|_| !tree_while_dry) {
             crate::plan_route::check_outside(&p, Some(&*st.store));
         }
         // once the nodes are in aibd (AIBD_TREE_IN_DB at a start), the table is the tree
@@ -1204,6 +1377,16 @@ pub fn import_at_start(db: &aib_store::WorkspaceDb, store: &aib_store::Store, da
     }
 }
 
+/// B3 slice 4: whether a host seat opens on this computer: `on`, or `not_yet_windows` until
+/// W6 is measured on Windows hardware (ssh path, the run file's ACL read by Windows OpenSSH,
+/// claude.exe with no built-in tool, the Job Object kill, the run files removed).
+pub fn host_mode_here() -> &'static str {
+    if aib_seatopen::pipe_modes("claude").contains(&"host") {
+        "on"
+    } else {
+        "not_yet_windows"
+    }
+}
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
@@ -1214,6 +1397,13 @@ mod tests {
     #[test]
     fn the_page_and_the_seat_say_the_same_network() {
         let v = version_body_with(false, &policy_with(&[]), &|_| true);
+        // ebab8 11-28 10:27: the page knows before it asks whether a login may start here
+        assert_eq!(v["login_allowed"], !crate::preview::is_preview());
+        assert_eq!(
+            v["login_reason"].is_null(),
+            !crate::preview::is_preview(),
+            "reason: login_flag_missing"
+        );
         for mode in aib_seatopen::SEAT_MODES {
             let w = v["capabilities"]["mode_net"][*mode]["words"]
                 .as_str()
@@ -1524,10 +1714,11 @@ mod tests {
         assert_eq!(
             ps,
             &vec![
-                json!({"id": "claude", "open": true, "modes": ["dgrs", "safe", "work"]}),
+                json!({"id": "claude", "open": true, "modes": aib_seatopen::pipe_modes("claude")}),
                 json!({"id": "codex", "open": false, "modes": aib_seatopen::pipe_modes("codex"), "reason": "not_installed"}),
                 json!({"id": "grok", "open": false, "modes": aib_seatopen::pipe_modes("grok"), "reason": "not_set_up"}),
                 json!({"id": "copilot", "open": false, "modes": aib_seatopen::pipe_modes("copilot"), "reason": "not_set_up"}),
+                json!({"id": "agy", "open": false, "modes": aib_seatopen::pipe_modes("agy"), "reason": "not_set_up"}),
             ],
             "reason: brands_are_aib2_only_each_ready_or_why"
         );
@@ -1535,7 +1726,19 @@ mod tests {
             !v.to_string().contains(&dir.path().display().to_string()),
             "reason: version_names_a_path"
         );
-        assert_eq!(v["capabilities"]["input_modes"], json!(["safe", "work"]));
+        assert_eq!(
+            v["capabilities"]["input_modes"],
+            json!(["safe", "work", "host"])
+        );
+        assert_eq!(v["capabilities"]["host_windows_verified"], false);
+        assert_eq!(
+            v["capabilities"]["host_mode"],
+            if cfg!(windows) {
+                "not_yet_windows"
+            } else {
+                "on"
+            }
+        );
         // DESIGN-sandboxnet 16.2: the page's network words come from here
         assert_eq!(
             v["capabilities"]["net"],
@@ -1568,7 +1771,7 @@ mod tests {
         );
         assert_eq!(
             version_body_with(true, &pol, &|_| true)["capabilities"]["input_modes"],
-            json!(["safe", "work", "dgrs"])
+            json!(["safe", "work", "host", "dgrs"])
         );
         assert!(v["capabilities"]["routes"]
             .as_array()
@@ -1587,7 +1790,7 @@ mod tests {
             .collect();
         assert_eq!(
             ids,
-            ["claude", "codex", "grok", "copilot"],
+            ["claude", "codex", "grok", "copilot", "agy"],
             "reason: brands_not_aib2_only"
         );
         for old in [
@@ -1604,7 +1807,82 @@ mod tests {
         assert_eq!(brand_ready("claude", &policy_with(&[])), Err("not_set_up"));
         assert_eq!(brand_ready("grok", &policy_with(&[])), Err("not_set_up"));
         assert_eq!(brand_ready("copilot", &policy_with(&[])), Err("not_set_up"));
-        assert_eq!(brand_ready("agy", &policy_with(&[])), Err("not_built"));
+        assert_eq!(brand_ready("agy", &policy_with(&[])), Err("not_set_up"));
+        assert_eq!(brand_ready("gemini", &policy_with(&[])), Err("not_built"));
+    }
+
+    #[test]
+    fn the_fifth_brand_opens_once_set_up_and_logged_in() {
+        // B4 (Andy 11-28 「應該支援五種」): agy opens safe seats like the other four
+        let dir = tempfile::tempdir().unwrap();
+        let agy = dir.path().join("agy");
+        std::fs::write(&agy, b"").unwrap();
+        let pol = policy_with(&[("agy", agy)]);
+        let row = |v: &Value| {
+            v["capabilities"]["providers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["id"] == "agy")
+                .cloned()
+        };
+        assert_eq!(
+            row(&version_body_with(false, &pol, &|_| true)),
+            Some(json!({"id": "agy", "open": true, "modes": ["safe"]})),
+            "reason: fifth_brand_not_open"
+        );
+        assert_eq!(
+            row(&version_body_with(false, &pol, &|b| b != "agy")),
+            Some(json!({"id": "agy", "open": false, "modes": ["safe"], "reason": "not_logged_in"}))
+        );
+    }
+
+    #[test]
+    fn agy_off_macos_is_told_as_looked_for_in_its_file_only() {
+        assert!(
+            login_seen_file_only("agy", false),
+            "reason: agy_windows_not_told"
+        );
+        assert!(
+            !login_seen_file_only("agy", true),
+            "reason: agy_macos_told_file_only"
+        );
+        assert!(!login_seen_file_only("grok", false));
+    }
+
+    #[test]
+    fn agy_is_logged_in_by_its_file_or_by_the_seat_home_s_keychain_only() {
+        let t = tempfile::tempdir().unwrap();
+        let first = t.path().join("real");
+        let second = t.path().join("accounts").join("2");
+        let asked = std::cell::Cell::new(0);
+        let yes = || {
+            asked.set(asked.get() + 1);
+            true
+        };
+        // the seat's own HOME: the keychain item is the login (agy 1.5.19 on macOS)
+        assert!(
+            agy_logged_in(&first, Some(&first), yes),
+            "reason: agy_keychain_login_not_seen"
+        );
+        assert!(
+            !agy_logged_in(&first, Some(&first), || false),
+            "reason: agy_no_login_seen"
+        );
+        // an account after the first has no login keychain: the seat's item is not its login
+        assert!(
+            !agy_logged_in(&second, Some(&first), yes),
+            "reason: agy_other_account_took_seat_keychain"
+        );
+        assert_eq!(asked.get(), 1, "reason: agy_keychain_asked_for_other_home");
+        // its file there (the keychain not asked)
+        let d = second.join(".gemini").join("antigravity-cli");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("antigravity-oauth-token"), b"x").unwrap();
+        assert!(
+            agy_logged_in(&second, Some(&first), || unreachable!()),
+            "reason: agy_file_login_not_seen"
+        );
     }
 
     #[test]
@@ -1614,6 +1892,19 @@ mod tests {
         assert!(!logged_in("codex", h.path(), None));
         assert!(!logged_in("grok", h.path(), None));
         assert!(!logged_in("copilot", h.path(), None));
+        // agy 1.5.19 (08de5 11-28): signed in = its token file there (never read)
+        assert!(!logged_in("agy", h.path(), None));
+        let agy_dir = h.path().join(".gemini").join("antigravity-cli");
+        std::fs::create_dir_all(&agy_dir).unwrap();
+        assert!(
+            !logged_in("agy", h.path(), None),
+            "reason: agy_folder_alone"
+        );
+        std::fs::write(agy_dir.join("antigravity-oauth-token"), b"x").unwrap();
+        assert!(
+            logged_in("agy", h.path(), None),
+            "reason: agy_signed_in_not_seen"
+        );
         // copilot (ebab8 q_17279e54): the file is there from the first launch; only a name
         // under loggedInUsers counts, and its token in the credential store
         std::fs::create_dir(h.path().join(".copilot")).unwrap();
@@ -1636,6 +1927,34 @@ mod tests {
         assert!(
             !copilot_token_stored("aibd-test-no-such-item-08de5"),
             "reason: copilot_token_missing_read_as_stored"
+        );
+        // asked in the seat's HOME, never this aibd's own (a preview's is its folder's)
+        let c = token_ask("copilot-cli", Some(std::path::Path::new("/Users/real")));
+        assert!(
+            c.get_envs()
+                .any(|(k, v)| k == "HOME" && v == Some(std::ffi::OsStr::new("/Users/real"))),
+            "reason: keychain_asked_in_own_home"
+        );
+        // the item's attributes only: no -g / -w ever added (3e53b 00aa N1); no seat HOME
+        // handed over (not a preview) leaves this aibd's own
+        let args: Vec<_> = c.get_args().collect();
+        assert_eq!(
+            args,
+            ["find-generic-password", "-s", "copilot-cli"],
+            "reason: keychain_reads_secret"
+        );
+        assert_eq!(
+            token_ask("copilot-cli", None).get_envs().count(),
+            0,
+            "reason: home_set_with_none"
+        );
+        // agy (08de5 11-28 21:3x): its item's service and account asked together, attributes only
+        let a = token_ask_by(AGY_KEYCHAIN_ITEM, Some(h.path()));
+        let args: Vec<_> = a.get_args().collect();
+        assert_eq!(
+            args,
+            ["find-generic-password", "-s", "gemini", "-a", "antigravity"],
+            "reason: agy_keychain_reads_secret_or_another_item"
         );
         // claude: the account named in ~/.claude.json (macOS keychain) or the credentials file
         std::fs::write(
@@ -1691,6 +2010,39 @@ mod tests {
                 .get("login_home")
                 .is_none(),
             "reason: open_row_noted"
+        );
+    }
+
+    /// §六: a stored copilot token is asked of the keychain once a minute, a missing one on
+    /// every read (a login just made is seen at once)
+    #[test]
+    fn a_stored_token_is_asked_once_a_minute_and_a_missing_one_every_time() {
+        static SEEN: KeptYes = std::sync::Mutex::new(None);
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let ask = |yes: bool| {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            yes
+        };
+        let count = || n.load(std::sync::atomic::Ordering::SeqCst);
+        let t0 = std::time::Instant::now();
+        assert!(!kept_yes(&SEEN, "s", t0, TOKEN_TTL, || ask(false)));
+        assert!(!kept_yes(&SEEN, "s", t0, TOKEN_TTL, || ask(false)));
+        assert_eq!(count(), 2, "reason: a_missing_token_was_kept");
+        assert!(kept_yes(&SEEN, "s", t0, TOKEN_TTL, || ask(true)));
+        assert!(kept_yes(&SEEN, "s", t0, TOKEN_TTL, || ask(false)));
+        assert_eq!(count(), 3, "reason: keychain_asked_on_every_read");
+        assert!(!kept_yes(&SEEN, "s", t0 + TOKEN_TTL, TOKEN_TTL, || ask(
+            false
+        )));
+        assert_eq!(count(), 4, "reason: kept_past_a_minute");
+        assert!(!kept_yes(&SEEN, "s", t0, TOKEN_TTL, || ask(false)));
+        assert_eq!(count(), 5, "reason: a_no_did_not_drop_the_yes");
+        // /version reads it off the runtime
+        let src = include_str!("workspace.rs").replace("\r\n", "\n");
+        let code = src.split("\nmod tests {").next().unwrap();
+        assert!(
+            code.contains("tokio::task::spawn_blocking(move || version_body(dgrs, &policy))"),
+            "reason: version_on_the_runtime"
         );
     }
 }

@@ -1,0 +1,107 @@
+{
+  "_about": "GITHUB 推薦 shared fixture (fc7f9 IFACE-github-picks-page Q2): aibd's picks_page test builds `pick_list` and `item_rate` from `input` and checks they equal `pick_list_empty` / `pick_list` / `item_rate`; the page's tests read the same file. `planned_mine_card` is not produced by aibd yet (pick_add comes later): its shape is IFACE-github-picks-data r1 §2 and only the page reads it.",
+  "input": {
+    "now": 1795867200,
+    "lang": "zh-TW",
+    "list": {
+      "schema": "aib-picks/v1",
+      "issued_at": "2026-11-28",
+      "tag_names": {"writing": {"zh-TW": "寫作", "en": "Writing", "ja": "執筆", "ko": "글쓰기"}},
+      "items": [
+        {
+          "kind": "tool",
+          "repo": "ez2app/demo",
+          "source_url": "https://github.com/ez2app/demo",
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "added_at": "2026-11-20",
+          "title": {"zh-TW": "示範", "en": "Demo"},
+          "summary": {"zh-TW": "一個示範工具", "en": "A demo tool"},
+          "fee": {"kind": "free", "needs_account": false},
+          "compat": {"os": ["mac", "win"], "ai_cli": ["claude"]},
+          "updated_at": "2026-11-01",
+          "tags": ["writing"],
+          "gh": {"stars": 12, "as_of": "2026-11-27"}
+        }
+      ],
+      "revoked": []
+    },
+    "empty_list": {
+      "schema": "aib-picks/v1",
+      "issued_at": "2026-11-28",
+      "tag_names": {},
+      "items": [],
+      "revoked": []
+    },
+    "rate": {"kind": "tool", "id": "ez2app/demo", "stars": 4, "note": "好用"}
+  },
+  "pick_list_empty": {
+    "source": "shipped",
+    "issued_at": "2026-11-28",
+    "tag_names": {},
+    "builtin": [],
+    "mine": []
+  },
+  "item_rate": {
+    "done": true,
+    "item": "tool/ez2app/demo",
+    "my_rating": {"stars": 4, "note": "好用", "at": "2026-11-28"}
+  },
+  "pick_list": {
+    "source": "shipped",
+    "issued_at": "2026-11-28",
+    "tag_names": {"writing": {"zh-TW": "寫作", "en": "Writing", "ja": "執筆", "ko": "글쓰기"}},
+    "builtin": [
+      {
+        "kind": "tool",
+        "id": "ez2app/demo",
+        "name": "ez2app/demo",
+        "author": {
+          "title": {"en": "Demo", "zh-TW": "示範"},
+          "summary": {"en": "A demo tool", "zh-TW": "一個示範工具"},
+          "source_url": "https://github.com/ez2app/demo"
+        },
+        "measured": {"source": {"type": "builtin"}},
+        "i18n": {},
+        "shown": {"title": "示範", "summary": "一個示範工具", "lang": "zh-TW", "from": "author"},
+        "original": {"summary": "一個示範工具"},
+        "refused": null,
+        "fee": {"kind": "free", "needs_account": false},
+        "license": null,
+        "gh": {"repo": "ez2app/demo", "stars": 12, "as_of": "2026-11-27"},
+        "compat": {"os": ["mac", "win"], "ai_cli": ["claude"], "min_aib": null},
+        "updated_at": "2026-11-01",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "pick": {"from": "builtin", "reviewed": true, "added_at": "2026-11-20", "revoked": null},
+        "installed": null,
+        "stale": false,
+        "tags": ["writing"],
+        "my_rating": {"stars": 4, "note": "好用", "at": "2026-11-28"},
+        "my_tags": []
+      }
+    ],
+    "mine": []
+  },
+  "planned_mine_card": {
+    "kind": "tool",
+    "id": "someone/their-tool",
+    "name": "someone/their-tool",
+    "author": {"title": {}, "summary": {}, "source_url": "https://github.com/someone/their-tool"},
+    "measured": {"source": {"type": "mine"}},
+    "i18n": {},
+    "shown": {"title": "someone/their-tool", "summary": "", "lang": null, "from": "original"},
+    "original": {"summary": ""},
+    "refused": null,
+    "fee": null,
+    "license": null,
+    "gh": null,
+    "compat": null,
+    "updated_at": null,
+    "commit": "89abcdef0123456789abcdef0123456789abcdef",
+    "pick": {"from": "mine", "reviewed": false, "added_at": "2026-11-28", "revoked": null},
+    "installed": null,
+    "stale": null,
+    "tags": [],
+    "my_rating": null,
+    "my_tags": []
+  }
+}

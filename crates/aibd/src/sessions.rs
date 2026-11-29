@@ -441,9 +441,11 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
     let real = allowlist::resolve(argv0, p).map_err(|r| refuse(r, argv0))?;
     // a copilot seat's own home is aibd's to give ([`gate`] drops a request's), never a policy name
     let own_home = |k: &str, v: &str| {
-        crate::copilot_wire::is_copilot(argv0)
+        (crate::copilot_wire::is_copilot(argv0)
             && ((k == "COPILOT_HOME" && crate::copilot_wire::made_by_aibd(std::path::Path::new(v)))
-                || crate::copilot_wire::pin_entry(k, v))
+                || crate::copilot_wire::pin_entry(k, v)))
+            // and a grok seat's own switches, aibd's value only (grok_wire::COMPAT_OFF)
+            || (crate::grok_wire::is_grok(argv0) && crate::grok_wire::compat_entry(k, v))
     };
     allowlist::env_allowed(
         p,
@@ -457,6 +459,30 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
         .into_os_string()
         .into_string()
         .map_err(|_| refuse(allowlist::Refused::Program, argv0))?;
+    // Each brand's checks below, and its way of taking a turn ([`Sessions::start_gated`]), are
+    // chosen by the real file's name. A listed path named as a brand whose real file is not
+    // known as that brand would start with none of them, as a program that stays open: refused,
+    // saying so (Andy 11-29, n=60: `grok` links to `grok-<version>-<platform>`; that seat
+    // started unchecked and never answered).
+    type IsBrand = fn(&str) -> bool;
+    let brands: [(&str, IsBrand); 4] = [
+        ("codex", crate::codex_wire::is_codex),
+        ("grok", crate::grok_wire::is_grok),
+        ("copilot", crate::copilot_wire::is_copilot),
+        ("agy", crate::agy_wire::is_agy),
+    ];
+    if let Some((brand, _)) = brands.iter().find(|(_, is)| is(argv0) && !is(&real)) {
+        return Err(Refusal {
+            error: ApiError::new(
+                ErrorCode::ProgramNotAllowed,
+                format!(
+                    "{brand} seat not started: the file its listed path leads to ({}) is not one AIB knows as {brand} (brand_unrecognised)",
+                    allowlist::audit_name(&name(&real))
+                ),
+            ),
+            program: name(&real),
+        });
+    }
     // S89-live-2: codex speaks a protocol aibd measured on one version (app-server is marked
     // experimental); another version is refused, saying which, before anything starts
     if crate::codex_wire::is_codex(&real) {
@@ -577,8 +603,76 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
             copilot_gate(&real, &req.argv, req.cwd.as_deref(), &env).map_err(refuse_copilot)?;
         req.argv.extend(off_words);
     }
+    // B4 (08de5 11-28, agy 1.5.19): an agy seat is checked where it starts, as grok is — the
+    // measured version only, the prompt on stdin and nothing that gives tools back or runs
+    // them without asking, and none of the user's own hooks, MCP servers or plugins
+    if crate::agy_wire::is_agy(&real) {
+        let refuse_agy = |why: String| Refusal {
+            error: ApiError::new(
+                ErrorCode::ProgramNotAllowed,
+                format!("agy seat not started: {why}"),
+            ),
+            program: name(&real),
+        };
+        let env = codex_list_env(&req, p, std::env::vars_os());
+        agy_gate(&real, &req.argv, req.cwd.as_deref(), &env).map_err(refuse_agy)?;
+    }
     req.argv[0] = real;
     Ok(req)
+}
+
+/// The agy seat's gate, at its start and again before every turn (agy starts anew each turn
+/// and reads its set-up again): `agy --version` is 1.5.19, the words pass
+/// [`aib_seatopen::agy_safe_refusal`], no `hooks.json` agy would run, `agy mcp list` lists
+/// none and `agy plugin list --json` has none on (each read with `env` in `cwd`, cut after
+/// [`MCP_LIST_WAIT`]).
+fn agy_gate(
+    real: &str,
+    argv: &[String],
+    cwd: Option<&std::path::Path>,
+    env: &[(std::ffi::OsString, std::ffi::OsString)],
+) -> Result<(), String> {
+    let printed = probe_listed(real, &["--version".to_owned()], cwd, env);
+    if !aib_seatopen::agy_version_ok(&printed) {
+        let said: String = printed
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(60)
+            .collect();
+        return Err(format!(
+            "Antigravity is now {said:?}, not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)"
+        ));
+    }
+    if let Some(why) = aib_seatopen::agy_safe_refusal(argv) {
+        return Err(format!("safety flag {why} (agy_safety_flags)"));
+    }
+    let root = crate::agy_wire::agy_root(env)
+        .ok_or_else(|| "agy's home folder is not known (agy_hooks)".to_owned())?;
+    let here = cwd
+        .map(std::path::Path::to_path_buf)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default();
+    crate::agy_wire::no_hooks(&root, &here).map_err(|why| format!("{why} (agy_hooks)"))?;
+    let mcp = probe_listed(real, &["mcp", "list"].map(String::from), cwd, env);
+    crate::agy_wire::no_mcp(&mcp).map_err(|why| format!("{why} (agy_mcp)"))?;
+    let plugins = probe_listed(
+        real,
+        &["plugin", "list", "--json"].map(String::from),
+        cwd,
+        env,
+    );
+    crate::agy_wire::no_plugins(&plugins).map_err(|why| format!("{why} (agy_plugins)"))
+}
+
+/// [`agy_gate`] on one turn's words, with the environment that turn starts with, in the
+/// seat's folder.
+pub(crate) fn agy_turn_check(spec: &Spec) -> Result<(), String> {
+    let env = seat_env(spec, std::env::vars_os());
+    let real = spec.argv.first().map(String::as_str).unwrap_or_default();
+    agy_gate(real, &spec.argv, Some(&spec.cwd), &env)
 }
 
 /// The grok seat's gate, at its start and again before every turn (3e53b REVIEW-grok M1: grok
@@ -609,8 +703,21 @@ fn grok_gate(
     if let Some(why) = aib_seatopen::grok_safe_refusal(argv) {
         return Err(format!("safety flag {why} (grok_safety_flags)"));
     }
+    // the environment grok's listing is read with, and the seat's program starts with, turns
+    // off what grok takes from Claude Code's and Cursor's set-up (grok's own switches, given
+    // by aibd alone: [`gate`]); without them nothing starts (3e53b 11-29 05:31)
+    if !crate::grok_wire::compat_is_off(env) {
+        return Err(
+            "the seat's environment does not turn off Claude Code's and Cursor's set-up for grok (grok_compat_env)"
+                .to_owned(),
+        );
+    }
     let ask = ["inspect", "--json"].map(String::from);
     let listed = probe_listed(real, &ask, cwd, env);
+    // what grok says its switches turned off is left out only once that is proven for this
+    // version (grok_wire::PROVEN_1_0_70: not yet, so no home is given and all of it counts)
+    let home = crate::grok_wire::deduct_home(env);
+    let listed = crate::grok_wire::without_turned_off(&listed, home.as_deref());
     if let Err(why) = crate::grok_wire::nothing_loaded(&listed) {
         return Err(format!("{why} (grok_user_setup)"));
     }
@@ -1039,6 +1146,9 @@ pub enum InputError {
     /// S89-live-2: the seat's provider is still starting its conversation (codex: thread/start
     /// not answered yet); a message waits, written once it is.
     Starting,
+    /// Host seat swap r1 (3e53b L1): the preview is being swapped and the seat was closed for it
+    /// ([`crate::preview_swap::closed`]); a message waits for the new build.
+    Swapping,
 }
 
 impl InputError {
@@ -1051,6 +1161,7 @@ impl InputError {
             InputError::Busy => "seat_input_busy",
             InputError::InTurn => "seat_in_turn",
             InputError::Starting => "seat_starting",
+            InputError::Swapping => "seat_swapping",
         }
     }
 }
@@ -1201,6 +1312,17 @@ impl Sessions {
         let _ = self.started.set(tx);
     }
 
+    /// The working folders of the sessions aibd has now, in any state still live and queued
+    /// (disk-clean: a build cache in one is in use; reads only memory).
+    pub fn live_cwds(&self) -> Vec<PathBuf> {
+        let g = lock(&self.inner);
+        g.live
+            .values()
+            .map(|e| PathBuf::from(&e.rec.cwd))
+            .chain(g.queue.iter().map(|q| q.cwd.clone()))
+            .collect()
+    }
+
     /// Seats with a running session now (A11; reads only memory).
     pub fn live_seats(&self) -> Vec<String> {
         live_seats_of(&lock(&self.inner))
@@ -1297,6 +1419,28 @@ impl Sessions {
     }
 
     /// Newest first: running and stop_unconfirmed, then the recent ended.
+    /// perf-thermal (DESIGN-plugins-perf-clean-ebab8-1127 r1 §B): running session `id`'s tree
+    /// below normal priority (`low`), or back where the platform can. Only a session this aibd
+    /// runs now and is not stopping; the platform proves each process is its own
+    /// ([`crate::platform::session::Running::set_low`]). Runs the platform call on the caller's
+    /// thread (a scan on macOS): call it from a blocking thread.
+    pub fn set_low(
+        &self,
+        id: &str,
+        low: bool,
+    ) -> Result<crate::platform::session::Lowered, &'static str> {
+        let run = {
+            let g = lock(&self.inner);
+            let e = g.live.get(id).ok_or("not_running")?;
+            if e.rec.state != "running" || e.stopping {
+                return Err("not_running");
+            }
+            e.run.clone()
+        };
+        let mut r = lock_map(&run);
+        r.set_low(low)
+    }
+
     pub fn list(&self) -> Vec<Session> {
         let g = lock(&self.inner);
         let mut v: Vec<(u64, Session)> = g
@@ -1375,6 +1519,9 @@ impl Sessions {
     ) -> Result<Written, InputError> {
         use std::io::Write as _;
         use std::sync::atomic::Ordering::SeqCst;
+        if crate::preview_swap::closed(seat_id) {
+            return Err(InputError::Swapping);
+        }
         let (id, pipe) = {
             let g = lock(&self.inner);
             let Some((id, e)) = g
@@ -1604,7 +1751,7 @@ impl Sessions {
                 // not queued: a hot machine is not a full one (R1 PR 3)
                 return Err(ApiError::new(
                     ErrorCode::ThermalNogo,
-                    "the machine is too hot to start a session; try again later",
+                    "the machine is too hot to start a session; try again later, or switch the perf-thermal plugin off",
                 ));
             }
             // FIFO: a new POST never overtakes one that is already waiting
@@ -1725,9 +1872,16 @@ impl Sessions {
                 crate::copilot_wire::brand(),
                 copilot_turn_check as fn(&Spec) -> Result<(), String>,
             ))
+        } else if crate::agy_wire::is_agy(first) {
+            Some((
+                crate::agy_wire::brand(),
+                agy_turn_check as fn(&Spec) -> Result<(), String>,
+            ))
         } else {
             None
         };
+        // every stdout line of such a seat is one aibd's own wire made
+        let wired = brand.is_some();
         let res = match brand {
             Some((brand, check)) => {
                 let persona = seat_id.as_deref().and_then(|s| self.take_persona(s));
@@ -1901,6 +2055,13 @@ impl Sessions {
             // after `session.started`, so the first line comes after it on
             // the global cursor; the readers never take `inner`
             let pipe = g.live.get(&id).and_then(|e| e.input.clone());
+            // a codex seat's answer and turn's end, said again as the page draws them
+            // (crate::codex_wire::Shown; ebab8 11-29 04:53)
+            let more = pipe.as_ref().is_some_and(|p| p.codex.is_some()).then(|| {
+                let shown = crate::codex_wire::Shown::default();
+                Box::new(move |line: &[u8], cut: bool| shown.lines(line, cut))
+                    as crate::session_output::More
+            });
             let on_stdout = rec.seat_id.clone().map(|seat| {
                 // a new session is not in a turn; its result lines end its turns
                 self.turns.ended(&seat);
@@ -1950,7 +2111,7 @@ impl Sessions {
                     }
                 }) as crate::session_output::OnLine
             });
-            crate::session_output::start_with(self.store.clone(), &id, out, on_stdout);
+            crate::session_output::start_with(self.store.clone(), &id, out, on_stdout, more, wired);
         }
         if shutting {
             // H3: shutdown began while this spawn ran; it must not escape the
@@ -2328,6 +2489,8 @@ impl Sessions {
             if !still {
                 crate::seat_token::tokens().revoke(seat);
                 crate::seat_now::board().forget(seat);
+                // B3 slice 4 (3e53b 21:41): a closed seat's host runs stop with it
+                crate::host_exec::stop_seat(seat);
             }
         }
         if let (Some(a), Some(seat)) = (self.alive.get(), rec.seat_id.as_deref()) {
@@ -3034,11 +3197,26 @@ pub(crate) async fn gate(
         } else {
             None
         };
+        // a grok seat loads nothing of Claude Code's or Cursor's set-up in the user's home:
+        // grok's own switches, set by aibd whatever the request said (3e53b 11-29 05:31)
+        if asked.as_deref().is_some_and(crate::grok_wire::is_grok) {
+            crate::grok_wire::compat_off(&mut req.env);
+        }
         admit(req, &policy).map(|r| (r, asked)).map_err(|r| {
             if let Some(h) = own.as_deref() {
                 let _ = std::fs::remove_dir_all(h);
             }
             audit.record_rejection(Instant::now(), TOKEN_ID_STARTUP, r.error.0, &r.program);
+            // the audit record names the code and the program only (its payload is fixed); the
+            // log also says which of aibd's own reasons it was, a fixed word (ebab8 11-29
+            // 05:17: Andy's Antigravity seat left `program_not_allowed` and nothing more)
+            if let Some(why) = crate::revive::start_reason(&r.error.1) {
+                tracing::warn!(
+                    code = r.error.0.as_str(),
+                    why,
+                    "session spawn rejected: why"
+                );
+            }
             r.error
         })
     };
@@ -3070,6 +3248,7 @@ fn copilot_seat_env(
 ) {
     let aibds = |k: &str| {
         crate::copilot_wire::env_dropped(k)
+            || crate::copilot_wire::node_env(k)
             || crate::copilot_wire::OWN_ENV
                 .iter()
                 .any(|o| k.eq_ignore_ascii_case(o))
@@ -3584,6 +3763,16 @@ mod tests {
         }
     }
 
+    /// The environment aibd gives a grok seat ([`gate`]): grok's own switches for Claude Code's
+    /// and Cursor's set-up, all off. Only the grok gate's tests take it, and those start a stand-in
+    /// `grok` script, so they and this are unix only (andywin clippy 11-29: never used there).
+    #[cfg(unix)]
+    fn grok_env() -> Vec<(String, String)> {
+        let mut env = Vec::new();
+        crate::grok_wire::compat_off(&mut env);
+        env
+    }
+
     /// 08de5 11-25 (ebab8 q_cd554b24 condition 1): a grok seat is checked at the gate, not only
     /// where its words are built — a safe flag missing, a version not measured, or any of the
     /// user's own MCP servers / hooks / plugins / LSP servers grok would load: refused, saying
@@ -3628,7 +3817,7 @@ mod tests {
             let r = Request {
                 argv,
                 cwd: Some(d.path().to_path_buf()),
-                env: Vec::new(),
+                env: grok_env(),
                 timeout: None,
                 withhold: Vec::new(),
                 input: true,
@@ -3636,6 +3825,37 @@ mod tests {
             admit(r, &policy).map(|_| ()).map_err(|e| e.error.1)
         };
         assert_eq!(ask(argv.clone()), Ok(()), "reason: safe_grok_refused");
+        // 3e53b 11-29 05:31: with any one of grok's switches for other programs' set-up not
+        // off in the seat's environment (not given, or given another value), nothing starts
+        for (gone, name) in crate::grok_wire::COMPAT_OFF.iter().enumerate() {
+            for on in [false, true] {
+                let mut env = grok_env();
+                if on {
+                    env[gone].1 = "true".to_owned();
+                } else {
+                    env.remove(gone);
+                }
+                let r = Request {
+                    argv: argv.clone(),
+                    cwd: Some(d.path().to_path_buf()),
+                    env,
+                    timeout: None,
+                    withhold: Vec::new(),
+                    input: true,
+                };
+                let listed = SessionPolicy {
+                    programs: policy.programs.clone(),
+                    // a value that is not aibd's own is a request's: its name must be listed
+                    env: vec![(*name).to_owned()],
+                    interpreters_ok: true,
+                };
+                let e = admit(r, &listed).map(|_| ()).unwrap_err().error.1;
+                assert!(
+                    e.contains("(grok_compat_env)"),
+                    "reason: switch_left_on_admitted {name} {on} {e}"
+                );
+            }
+        }
         let i = argv.iter().position(|w| w == "--no-subagents").unwrap();
         let mut short = argv.clone();
         short.remove(i);
@@ -3667,6 +3887,96 @@ mod tests {
         assert!(
             e.contains("(grok_version)") && e.contains("1.0.71"),
             "reason: unmeasured_version_admitted {e}"
+        );
+    }
+
+    /// Andy 11-29 (n=60, a grok seat that never answered): grok's installer links `grok` to
+    /// `grok-<version>-<platform>`, and the gate runs the real file. That file is still grok —
+    /// its checks run and its turns go one program each — and a listed `grok` whose real file
+    /// is something else starts nothing, saying so, rather than start unchecked.
+    #[cfg(unix)]
+    #[test]
+    fn a_grok_its_installer_links_is_still_checked_and_an_unknown_real_file_starts_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let listing = d.path().join("inspect.json");
+        std::fs::write(
+            &listing,
+            r#"{"mcpServers":[],"hooks":[],"lspServers":[],"plugins":[]}"#,
+        )
+        .unwrap();
+        let stand_in = |file: &str, link_dir: &str| {
+            let real = d.path().join(file);
+            std::fs::write(
+                &real,
+                format!(
+                    "#!/bin/sh\ncase \"$1\" in --version) echo 'grok 1.0.70 (test)';; inspect) cat '{}';; esac\n",
+                    listing.display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let dir = d.path().join(link_dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let link = dir.join("grok");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            link
+        };
+        let ask = |link: &std::path::Path, drop_flag: bool| {
+            let policy = SessionPolicy {
+                programs: vec![allowlist::Program {
+                    name: "grok".into(),
+                    path: link.to_path_buf(),
+                    signer: None,
+                }],
+                env: Vec::new(),
+                interpreters_ok: true,
+            };
+            let mut argv = aib_seatopen::pipe_argv(
+                "grok",
+                "safe",
+                None,
+                "0f1e2d3c-4b5a-4968-8776-655443322110",
+            )
+            .unwrap();
+            argv[0] = link.to_string_lossy().into_owned();
+            if drop_flag {
+                let i = argv.iter().position(|w| w == "--no-subagents").unwrap();
+                argv.remove(i);
+            }
+            let r = Request {
+                argv,
+                cwd: Some(d.path().to_path_buf()),
+                env: grok_env(),
+                timeout: None,
+                withhold: Vec::new(),
+                input: true,
+            };
+            admit(r, &policy)
+                .map(|r| r.argv[0].clone())
+                .map_err(|e| e.error.1)
+        };
+        let linked = stand_in("grok-1.0.70-macos-aarch64", "bin");
+        let ran = ask(&linked, false).expect("reason: installer_grok_refused");
+        assert!(
+            ran.ends_with("grok-1.0.70-macos-aarch64"),
+            "reason: not_the_real_file {ran}"
+        );
+        // what start_gated asks of the admitted words: one program a turn, each checked
+        assert!(
+            crate::grok_wire::is_grok(&ran),
+            "reason: installer_grok_stays_open"
+        );
+        let e = ask(&linked, true).unwrap_err();
+        assert!(
+            e.contains("missing:--no-subagents (grok_safety_flags)"),
+            "reason: installer_grok_unchecked {e}"
+        );
+        let other = stand_in("tool-9", "elsewhere");
+        let e = ask(&other, false).unwrap_err();
+        assert!(
+            e.contains("(brand_unrecognised)") && e.contains("tool-9"),
+            "reason: unknown_real_file_started {e}"
         );
     }
 
@@ -3862,6 +4172,48 @@ mod tests {
     /// DESIGN-copilot-seat-home + c2f0b PRE-READ L1: a copilot seat gets the home aibd made
     /// for it, and nothing that moves copilot's set-up or token, from the request or the
     /// policy; the gate admits that home only when aibd made it.
+    /// 3e53b REVIEW-copilotnode N6: a copilot seat's request has node's names dropped and its
+    /// policy's withheld (any case); another program's seat keeps them as before.
+    #[test]
+    fn a_copilot_seat_gets_no_node_names() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("c_0123456789abcdef");
+        let policy = SessionPolicy {
+            programs: Vec::new(),
+            env: vec!["NODE_OPTIONS".into(), "node_path".into(), "FOO".into()],
+            interpreters_ok: true,
+        };
+        let mut req = Request {
+            argv: vec!["copilot".into()],
+            cwd: None,
+            env: vec![
+                ("node_options".into(), "--require /x.js".into()),
+                ("NODE_PATH".into(), "/x".into()),
+                ("FOO".into(), "1".into()),
+            ],
+            timeout: None,
+            withhold: Vec::new(),
+            input: true,
+        };
+        copilot_seat_env(&mut req, &policy, &home, None);
+        assert!(
+            !req.env
+                .iter()
+                .any(|(k, _)| crate::copilot_wire::node_env(k)),
+            "reason: node_env_kept {:?}",
+            req.env
+        );
+        assert!(req.env.iter().any(|(k, _)| k == "FOO"));
+        for n in ["NODE_OPTIONS", "node_path"] {
+            assert!(
+                req.withhold.iter().any(|w| w == n),
+                "reason: node_env_passed {n} {:?}",
+                req.withhold
+            );
+        }
+        assert!(!req.withhold.iter().any(|w| w == "FOO"));
+    }
+
     #[test]
     fn a_copilot_seat_gets_its_own_home_and_nothing_that_moves_it() {
         let d = tempfile::tempdir().unwrap();
@@ -3973,7 +4325,7 @@ mod tests {
             id: "s_0123456789abcdef".into(),
             argv,
             cwd: d.path().into(),
-            env: Vec::new(),
+            env: grok_env(),
             pass: Vec::new(),
             input: false,
         };

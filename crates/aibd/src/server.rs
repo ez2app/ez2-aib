@@ -125,6 +125,11 @@ pub async fn run(
         0 => {}
         n => tracing::info!(left = n, "provider downloads of the last run removed"),
     }
+    // B3 slice 4 (3e53b REVIEW-hostexec L3): a host_exec run's files the last run left behind
+    match crate::host_jump::clear_stale(&crate::host_jump::run_files_dir(&dirs.data_dir())) {
+        0 => {}
+        n => tracing::info!(left = n, "host_exec run files of the last run removed"),
+    }
     let revive_policy =
         crate::alive::RevivePolicy::load(&dirs.data_dir()).map_err(StartError::RevivePolicy)?;
     tracing::info!(
@@ -187,6 +192,15 @@ pub async fn run(
             Ok(0) => {}
             Ok(n) => tracing::info!(rows = n, "messages without their event recovered"),
             Err(e) => tracing::warn!(error = %e, "messages not reconciled"),
+        }
+        // host seat swap r1 (3e53b L2): no run of this aibd has begun, so a row still saying
+        // running was cut by a swap or a stop of an earlier one
+        match db
+            .host_exec_log_mark_left(crate::host_exec::RUNNING_WORD, crate::host_exec::LEFT_WORD)
+        {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(rows = n, "host runs an earlier aibd left marked"),
+            Err(e) => tracing::warn!(error = %e, "host runs left not marked"),
         }
         Ok::<_, aib_store::StoreError>(db)
     })
@@ -289,8 +303,6 @@ pub async fn run(
                 // the fingerprint-or-password choice signs with this key (PLAN-owner-method r3)
                 crate::owner_method::set_owner(p.clone(), pairing.clone());
                 pairing.set_presence(p);
-                // pairing's windows get the countdown beside them too (Andy 11-21 01:42; 519d0 05:49)
-                crate::touch_hud::turn_on();
             }
             Ok(Err(why)) => tracing::warn!(why, "fingerprint pairing is refused at this start"),
             Err(_) => tracing::warn!("fingerprint pairing is refused: the key check did not end"),
@@ -359,7 +371,15 @@ pub async fn run(
     tracing::info!(lineage = %lineage.status(), "lineage self-check");
     // S107-userhtml: pages in <data dir>/web are served before the built-in ones
     crate::static_files::set_user_dir(dirs.data_dir().join("web"));
+    // web-live (3e53b PRE-READ-web-live r1): a dev build says so at start
+    #[cfg(feature = "web-live")]
+    tracing::warn!(
+        dir = ?crate::static_files::live_root(),
+        "web-live DEV build: page files may be read from a folder; never ship this build"
+    );
     crate::workspace::set_data_dir(dirs.data_dir());
+    // 預覽試跑 (3e53b N1): a switch left from an earlier build is not this build's
+    crate::dryrun::at_start();
     let sessions_dir = dirs.data_dir().join("sessions");
     platform::create_private_dir(&sessions_dir)?;
     // 3e53b REVIEW-copilot e3d07aff N3: copilot seat homes an earlier aibd left, before any seat
@@ -466,6 +486,10 @@ pub async fn run(
     crate::work_audit::start(state.clone());
     // ORDER-webonly-today 7: the timed sentences the page set, if any
     crate::seat_tick::ensure_started(state.clone());
+    // account-relay: seats that wait at their limit are relayed (none waiting: no thread)
+    crate::account_relay::ensure_started(Some(state.clone()));
+    // disk-clean: the six-hour patrol lists what a clean would take (plugin off: no thread)
+    crate::disk_clean::patrol_start(&state);
     // N-webonly 第 4 件: receipts that were under way when aibd stopped are fetched again
     // ... and the runner behind them, only with AIBD_RECEIPT_RUN=1 (b4297's half; without a
     // link it still refuses every request)
@@ -502,6 +526,11 @@ pub async fn run(
     }
     // 6770f IFACE-guide r3: someone who used AIB before the guide is not walked through it
     crate::guide::at_start(state.clone());
+    // guide.changed (§七 4): a change of a fact the guide reads is journalled
+    crate::guide::install(state.store.clone());
+    // the models seats say they run are kept in aibd's data folder (the page's model picker)
+    let private = state.sessions.private_dir();
+    crate::model_seen::install(state.store.clone(), private.parent().unwrap_or(private));
     let app = api::router(state, guard_cfg);
     tracing::info!(%addr, "aibd listening");
     on_started(Started {

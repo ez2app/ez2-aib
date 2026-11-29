@@ -64,7 +64,7 @@ static LIST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The system's ssh and ssh-keygen: on Windows under the system directory the OS reports
 /// (never a fixed `C:\\Windows`; f163c REVIEW-px3 N3), unreadable ⇒ refused.
-fn programs() -> Result<(PathBuf, PathBuf), &'static str> {
+pub(crate) fn programs() -> Result<(PathBuf, PathBuf), &'static str> {
     if cfg!(windows) {
         let d = aib_sys::sysdir::system_dir()
             .ok_or("system_dir_unreadable")?
@@ -76,7 +76,7 @@ fn programs() -> Result<(PathBuf, PathBuf), &'static str> {
 }
 
 /// The owner's home and login name, as aibd's own environment has them.
-fn owner() -> Option<(String, String)> {
+pub(crate) fn owner() -> Option<(String, String)> {
     let (home, user) = if cfg!(windows) {
         ("USERPROFILE", "USERNAME")
     } else {
@@ -152,7 +152,7 @@ fn write_pinned(data: &Path, list: &[TrustedHost]) -> Result<(), &'static str> {
 }
 
 /// The machines of the owner's ssh config as this reads them now.
-fn machines_now(data: &Path) -> Option<Vec<(String, Result<Machine, &'static str>)>> {
+pub(crate) fn machines_now(data: &Path) -> Option<Vec<(String, Result<Machine, &'static str>)>> {
     let (home, user) = owner()?;
     let config =
         std::fs::read_to_string(Path::new(&home).join(".ssh").join("config")).unwrap_or_default();
@@ -167,7 +167,7 @@ fn machines_now(data: &Path) -> Option<Vec<(String, Result<Machine, &'static str
 
 /// One ssh, `input` on its standard input, stopped at [`SECS`]: its exit and what it printed
 /// (`None`: it could not start or was stopped).
-fn run(ssh: &Path, args: &[String], input: Option<String>) -> Option<(bool, String)> {
+pub(crate) fn run(ssh: &Path, args: &[String], input: Option<String>) -> Option<(bool, String)> {
     let mut child = clean_env(&mut Command::new(ssh))
         .args(args)
         .stdin(if input.is_some() {
@@ -212,7 +212,7 @@ fn run(ssh: &Path, args: &[String], input: Option<String>) -> Option<(bool, Stri
 }
 
 /// The fixed read of `m` through the owner's login.
-fn probe(ssh: &Path, m: &Machine) -> Result<th::Read, &'static str> {
+pub(crate) fn probe(ssh: &Path, m: &Machine) -> Result<th::Read, &'static str> {
     let (home, _) = owner().ok_or("no_home")?;
     let known = Path::new(&home).join(".ssh").join("known_hosts");
     let cmd = th::remote_command(th::READ).ok_or("read_command")?;

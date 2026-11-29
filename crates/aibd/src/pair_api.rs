@@ -710,6 +710,7 @@ pub async fn status(
 /// 204 = the same credential now works as one paired in this run; the page sends the action
 /// again without clearing anything.
 pub async fn reconfirm(
+    axum::extract::State(st): axum::extract::State<crate::api::AppState>,
     Extension(c): Extension<Caller>,
     Extension(p): Extension<Arc<Pairing>>,
     body: Bytes,
@@ -730,6 +731,27 @@ pub async fn reconfirm(
         .and_then(|x| x.as_str())
         .unwrap_or("")
         .to_owned();
+    // 3e53b 56f1bb9050 L2: a typing key is the named seat's own, read from aibd's own record
+    // of that seat; the page does not choose the words the window shows. Refused with no window.
+    if act.starts_with("type_") {
+        let seat = match v.get("seat_id").and_then(|x| x.as_str()) {
+            None => None,
+            Some(id) => {
+                let (store, sid) = (st.store.clone(), id.to_owned());
+                match tokio::task::spawn_blocking(move || store.seat_meta(&sid)).await {
+                    Ok(Ok(Some(m))) => Some(m.mode),
+                    Ok(Ok(None)) => {
+                        return refused(StatusCode::BAD_REQUEST, "reconfirm_seat_unknown")
+                    }
+                    _ => return refused(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+                }
+            }
+        };
+        let named = seat.as_ref().map(|m| m.as_deref());
+        if let Err(why) = crate::seat_input::reconfirm_type_check(&act, named) {
+            return refused(StatusCode::BAD_REQUEST, why);
+        }
+    }
     // nothing else the page sends reaches the window (5d33a REVIEW-touchid-8ec571dc L1)
     let (p2, digest, act2) = (p.clone(), a.digest, act.clone());
     let r = tokio::task::spawn_blocking(move || p2.reconfirm(&digest, &act2))

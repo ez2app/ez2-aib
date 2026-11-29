@@ -73,7 +73,7 @@ pub fn login_args(
     command: &str,
 ) -> Result<Vec<String>, &'static str> {
     let identity = std::path::Path::new(&m.identity_file);
-    if !trusted_hosts::path_ok(identity) || !trusted_hosts::path_ok(known_hosts) {
+    if !trusted_hosts::config_path_ok(identity) || !trusted_hosts::config_path_ok(known_hosts) {
         return Err("path_not_one_word");
     }
     if !trusted_hosts::hostname_ok(&m.hostname) || !trusted_hosts::user_ok(&m.user) || m.port == 0 {
@@ -83,9 +83,12 @@ pub fn login_args(
     let mut a: Vec<String> = vec!["-F".into(), "none".into()];
     for o in [
         "IdentitiesOnly=yes".to_owned(),
-        format!("IdentityFile={}", m.identity_file),
+        format!("IdentityFile={}", trusted_hosts::ssh_quoted(identity)),
         "StrictHostKeyChecking=yes".into(),
-        format!("UserKnownHostsFile={}", known_hosts.display()),
+        format!(
+            "UserKnownHostsFile={}",
+            trusted_hosts::ssh_quoted(known_hosts)
+        ),
         format!("GlobalKnownHostsFile={null}"),
         "UpdateHostKeys=no".into(),
         "BatchMode=yes".into(),
@@ -653,8 +656,8 @@ mod tests {
         ] {
             assert!(o.contains(&want), "reason: missing {want}");
         }
-        assert!(o.contains(&format!("IdentityFile={}", m.identity_file).as_str()));
-        assert!(o.contains(&format!("UserKnownHostsFile={}", kh.display()).as_str()));
+        assert!(o.contains(&format!("IdentityFile=\"{}\"", m.identity_file).as_str()));
+        assert!(o.contains(&format!("UserKnownHostsFile=\"{}\"", kh.display()).as_str()));
         let tail = &a[a.len() - 7..];
         assert_eq!(
             tail,
@@ -665,8 +668,20 @@ mod tests {
         bad.hostname = "-oProxyCommand=x".into();
         assert_eq!(login_args(&bad, &kh, READ), Err("machine_values"));
         let mut bad = m.clone();
-        bad.identity_file = dir.join("a b").to_string_lossy().into_owned();
+        bad.identity_file = dir.join("a\"b").to_string_lossy().into_owned();
         assert_eq!(login_args(&bad, &kh, READ), Err("path_not_one_word"));
+        // a blank (a Mac's Application Support, a Windows user name) is quoted, not refused
+        let mut sp = m.clone();
+        sp.identity_file = dir
+            .join("Application Support")
+            .join("k")
+            .to_string_lossy()
+            .into_owned();
+        let a = login_args(&sp, &kh, READ).unwrap();
+        assert!(
+            a.contains(&format!("IdentityFile=\"{}\"", sp.identity_file)),
+            "reason: blank_path_not_quoted"
+        );
     }
 
     #[test]

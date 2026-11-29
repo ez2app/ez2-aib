@@ -15,7 +15,7 @@ k 'const at = qwWhen(w && w.resets_at), st = w && w.status ? QW_ST[w.status] || 
 # PGQA8 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k 'q.plan ? '\''方案 '\'' + String(q.plan) : '\'''\'',' ''\'''\'','
 # PGQA9 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
-k '<span>${esc(label)}</span>' '<span>${label}</span>'
+k '<span title="${esc(nm)}">${esc(label)}</span>' '<span title="${esc(nm)}">${label}</span>'
 # PGQA10 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k '${String(p.id).toLowerCase() === '\''claude'\'' ? '\''、等它跑完第一個回合'\'' : '\'''\''}' '、等它跑完第一個回合'
 # PGQA11 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
@@ -65,17 +65,17 @@ k '.catch((e) => { C[kind] = { err: rgWhy(e) }; render(); })' '.catch(() => { C[
 # PGMG8 (6770f IFACE-merge r0:merge_find 分組 + 下次開換成)
 k 'if (S.mgAib && A.merge) delete S.mgAib[k];' ''
 # PGMG9 (6770f IFACE-merge r0:merge_find 分組 + 下次開換成)
-k '${g.low != null && g.low < 1 ? '\'' · 相似度 '\'' + Math.round(g.low * 100) + '\''%'\'' : '\'''\''}' ''
+k '${g.low != null && g.low < 1 ? mgT('\'' · 相似度 {p}%'\'', { p: Math.round(g.low * 100) }) : '\'''\''}' ''
 # PGMG10 (6770f IFACE-merge r0:merge_find 分組 + 下次開換成)
-k '${esc(mgWait(kind) || '\''沒有找到名字很像的'\'' + nm)}' '沒有找到名字很像的${nm}'
+k '${esc(mgWait(kind) || mgT('\''沒有找到名字很像的{nm}'\'', { nm }))}' '${esc(mgT('\''沒有找到名字很像的{nm}'\'', { nm }))}'
 # PGMG11 (6770f IFACE-merge r0:merge_find 分組 + 下次開換成)
-k '(下次開才換,正在跑的不會中途換)' ''
+k '位工作中的夥伴受影響(下次開才換,正在跑的不會中途換)'\'', { r: R.length' '位工作中的夥伴受影響'\'', { r: R.length'
 # PGMG12 (6770f IFACE-merge r0:merge_find 分組 + 下次開換成)
 k '</button>${mgNextHtml(x)}${on ?' '</button>${on ?'
 # PGMG13 (6770f IFACE-merge r0:merge_find 分組 + 下次開換成)
 k 'if (!p && !b) return '\'''\'';' ' '
 # PGMG14 (6770f IFACE-merge r0:merge_find 分組 + 下次開換成)
-k 'b ? '\''第二大腦「'\'' + esc(b) + '\''」'\'' : '\'''\''' ''\'''\'''
+k 'b ? mgT('\''第二大腦「{b}」'\'', { b: esc(b) }) : '\'''\''' ''\'''\'''
 # PGND1 (3e53b IFACE-netcard r1:net_cards 紅點 + 提示 + 每秒倒數)
 k '    if (!(S.netCards > prev)) return;' ' '
 # PGND2 (3e53b IFACE-netcard r1:net_cards 紅點 + 提示 + 每秒倒數)
@@ -113,15 +113,15 @@ k 'if (r && r.state === '\''failed'\'') {' 'if (false) {'
 # PGMR6 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)
 k 'M.done.log = L.find((x) => x && x.batch_id === batch) || M.done.log;' 'M.done.log = L[0] || M.done.log;'
 # PGMR7 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)
-k 'if (!M.done.err && (!M.done.log || M.done.log.state === '\''run'\'') && n < 150) setTimeout(' 'if (false) setTimeout('
+k 'if (!M.done.err && (!M.done.log || M.done.log.state === '\''run'\'' || M.done.log.state === '\''undoing'\'') && n < 150) setTimeout(' 'if (false) setTimeout('
 # PGMR8 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)
-k 'const ub = b.state === '\''done'\'' && b.can_undo && hasAct('\''merge_undo'\'') === true ?' 'const ub = b.state === '\''done'\'' ?'
+k 'const ub = uw && b.can_undo && hasAct('\''merge_undo'\'') === true ?' 'const ub = uw ?'
 # PGMR9 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)
 k 'M.done.kept = Array.isArray(r && r.kept_changed) ? r.kept_changed.slice(0, 50) : [];' ' '
 # PGMR10 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)
 k 'const mgCanRun = (A) => hasAct('\''merge_run'\'') === true && !!(A.mx && A.mx.pv && A.mx.pv.plan_sha && A.mx.pv.plan);' 'const mgCanRun = (A) => hasAct('\''merge_run'\'') === true;'
 # PGMR11 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)
-k '${P.needs_owner && !M.done ? `<div class="apn">要你本人驗證;系統視窗會寫對照碼 <code>${esc(String(P.window_sha12 || '\'''\''))}</code>,跟這裡一樣才按</div>` : '\'''\''}' ''
+k '${P.needs_owner && !M.done ? `<div class="apn">${mgT(' '${false ? `<div class="apn">${mgT('
 # PGMR12 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)
 k '${hasAct('\''merge_preview'\'') === true && hasAct('\''merge_run'\'') === true && !mgCanRun(A) ? '\''disabled'\'' : '\'''\''}' ''
 # PGMR13 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)
@@ -139,7 +139,7 @@ k 'A.mx.pvBusy = false; A.mx.ncBad = null; A.mx.gopt = null; A.mx.pvSeq' 'A.mx.n
 # PGMR20 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)
 k '${P.needs_owner && !M.done ?' '${P.needs_owner ?'
 # PGMR21 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)
-k '${A.mx.done ? '\''已送出,看下面進度'\'' : '\''還沒動任何東西'\''}' '還沒動任何東西'
+k '${A.mx.done ? mgT('\''已送出,看下面進度'\'') : mgT('\''還沒動任何東西'\'')}' '${mgT('\''還沒動任何東西'\'')}'
 # PGMO1 (6770f IFACE-merge r1/r2:可改欄位 + batches)
 k 'if (MG_DAYS.includes(o.days)) b.days = o.days;' ' '
 # PGMO2 (6770f IFACE-merge r1/r2:可改欄位 + batches)

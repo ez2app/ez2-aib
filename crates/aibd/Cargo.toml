@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 # record kinds on the card window: one rule set, the flow board's (519d0 r16 ruling 2)
 regex = "1"
+aib-cleanlog = { path = "../aib-cleanlog" }
 aib-core = { path = "../aib-core" }
 aib-dmq = { path = "../aib-dmq" }
 # N-web-dmbridge: a letter to an old-style seat written with the 1.x locks and byte form
@@ -63,6 +64,9 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 # path is `404 web_not_built`.
 default = ["web"]
 web = []
+# web-live (ebab8 11-27): preview builds read the page files from AIBD_WEB_LIVE at each request
+# (same paths and headers as the embedded table); never in a release build.
+web-live = ["web"]
 
 [build-dependencies]
 sha2 = "0.10.9"

@@ -13,6 +13,7 @@ members = [
     "crates/aib-cireuse",
     "crates/aib-release",
     "crates/aib-lease",
+    "crates/aib-cleanlog",
     "crates/aib-thermal",
     "crates/aib-flaky",
     "xtask",
@@ -56,7 +57,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0-preview.9"
+version = "0.2.0-preview.11"
 edition = "2021"
 license = "Apache-2.0"
 rust-version = "1.99"

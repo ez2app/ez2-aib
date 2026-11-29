@@ -24,15 +24,15 @@ k '${o.notes === '\''copy'\'' && !ncBad ? '\''checked'\'' : '\'''\''}' '${o.note
 # PGMO14 (f163c r5e N2 / N3)
 k 'hasAct('\''merge_preview'\'') === true && hasAct('\''merge_run'\'') === true && !mgCanRun(A)' 'hasAct('\''merge_preview'\'') === true && !mgCanRun(A)'
 # PGMO15 (f163c r5e N2 / N3)
-k '(Number.isFinite(Number(r.stopped_at)) && r.stopped_at != null ? '\''(停在第 '\'' + Number(r.stopped_at) + '\'' 步)'\'' : '\'''\'')' ''\'''\'''
+k 'at: Number.isFinite(Number(r.stopped_at)) && r.stopped_at != null ? mgT('\''(停在第 {n} 步)'\'', { n: Number(r.stopped_at) }) : '\'''\''' 'at: '\'''\'''
 # PGMO16 (6770f IFACE-merge r3:永久封存 forever)
 k 'const MG_DAYS = [7, 30, 90, '\''forever'\''];' 'const MG_DAYS = [7, 30, 90];'
 # PGMO17 (6770f IFACE-merge r3:永久封存 forever)
 k 'const n = d.dataset.apmgd === '\''forever'\'' ? '\''forever'\'' : Number(d.dataset.apmgd);' 'const n = Number(d.dataset.apmgd);'
 # PGMO18 (6770f IFACE-merge r3:永久封存 forever)
-k 'until = b.keep_until === null ? '\''永久封存,隨時可整筆還原'\'' :' 'until ='
+k 'until = b.keep_until === null ? mgT('\''封存不設期限,隨時可整筆還原'\'') :' 'until ='
 # PGMO19 (6770f IFACE-merge r3:永久封存 forever)
-k '${n === '\''forever'\'' ? '\''永久'\'' : n + '\'' 天'\''}' '${n + '\'' 天'\''}'
+k '${n === '\''forever'\'' ? mgT('\''永久'\'') : mgT('\''{n} 天'\'', { n })}' '${mgT('\''{n} 天'\'', { n })}'
 # PGMO20 (f163c r5e L1:筆記不能搬就不送 copy)
 k 'o.notes === '\''copy'\'' && !M.ncBad) b.notes' 'o.notes === '\''copy'\'') b.notes'
 # PGMO21 (f163c r5e L1:筆記不能搬就不送 copy)
@@ -122,7 +122,7 @@ k '(q[k] = q[k] || {})[v.slice(i + 1)] = String(t.value); mgPreview(A); return t
 # PGMK15 (6770f IFACE-merge r3 §2 每組可改 name / seat_to / rebind)
 k 'const L = opts.some((x) => x.uid === cur) ? opts : [{ uid: cur, name: cur }].concat(opts);' 'const L = opts;'
 # PGMK16 (6770f IFACE-merge r3 §2 每組可改 name / seat_to / rebind)
-k '${esc(pn.get(pu) || pu)}' '${esc(pu)}'
+k '{ p: esc(pn.get(pu) || pu) }' '{ p: esc(pu) }'
 # PGPW1 (c2f0b IFACE-passphrase r2 密語備援狀態一行)
 k 'if (p.swapped === true) return { bad: true, text: '\''密語紀錄被換過' 'if (p.swapped === 1) return { bad: true, text: '\''密語紀錄被換過'
 # PGPW2 (c2f0b IFACE-passphrase r2 密語備援狀態一行)

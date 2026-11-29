@@ -26,6 +26,101 @@ pub const MARKETPLACE_INSTALL: &str = "marketplace_install";
 pub const TIER_GET: &str = "skipstop_tier_get";
 pub const TIER_SET: &str = "skipstop_tier_set";
 
+/// The plugins built into aibd (DESIGN-plugins-perf-clean-ebab8-1127 §A–§C): their work is
+/// aibd's own code, so they name no command; their switch is the user's, in the same switches
+/// file. Built-in is where a plugin comes from (this table), never what its file says about its
+/// developer (3e53b PRE-READ A: a third party may write "Ez2"). The names are fixed: other code
+/// reads the switches by them (disk_clean, and c2f0b's perf-thermal).
+pub const BUILTIN: &[(&str, &str)] = &[
+    (
+        crate::disk_clean::PLUGIN,
+        r#"{"schema":"aib-plugin/v1","name":"disk-clean","version":"1.0.0",
+        "summary":"清理空間:只列 AI 工具留下的舊版、下載快取與紀錄檔,你勾、你確認,才搬進 AIB 的垃圾桶(7 天後才真的刪)",
+        "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
+        "platforms":["macos","windows"],"permissions":["files.delete.listed"],"updated":"2026-11-27",
+        "icon":"broom"}"#,
+    ),
+    // ebab8 22:31: the file is here; its work (aib-sys priority, thermal switch) is c2f0b's, which
+    // reads the switches for this very name
+    (
+        PERF_THERMAL,
+        r#"{"schema":"aib-plugin/v1","name":"perf-thermal","version":"1.0.0",
+        "summary":"效能與溫度:熱或記憶體吃緊時只降 AIB 自己開的程式的優先順序、太熱時暫不開新席;優化鈕列出要做的事,你確認才做",
+        "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
+        "platforms":["macos","windows"],"permissions":["processes.priority","seats.close.idle"],"updated":"2026-11-27",
+        "icon":"thermo"}"#,
+    ),
+    // DESIGN-multi-account-plugin-ebab8-1127 r1 (6770f): accounts and relaying them
+    (
+        crate::account_relay::PLUGIN,
+        r#"{"schema":"aib-plugin/v1","name":"account-relay","version":"1.0.0",
+        "summary":"多帳號接力:同一家 AI 先登入好幾組帳號,一組用到上限,新開的席自動改用下一組;加、刪、排順序都要你確認",
+        "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
+        "platforms":["macos","windows"],"permissions":["accounts.relay"],"updated":"2026-11-27",
+        "icon":"key"}"#,
+    ),
+];
+
+/// The built-in plugin for performance and temperature (DESIGN §B; c2f0b reads its switch).
+pub const PERF_THERMAL: &str = "perf-thermal";
+
+/// The built-in plugins, read with the plugin file's own reader (a table that does not read is
+/// a test failure, [`tests::every_builtin_plugin_reads`]; at run time it is left out).
+pub fn builtins() -> Vec<aib_plugin::Manifest> {
+    BUILTIN
+        .iter()
+        .filter_map(|(name, text)| aib_plugin::parse_builtin(text, name).ok())
+        .collect()
+}
+
+/// Is the built-in plugin `name` switched on now? A switches file that cannot be read is off
+/// (as for every plugin); a name that is no built-in plugin is off.
+pub fn builtin_on(home: &Path, name: &str) -> bool {
+    let Some(m) = builtins().into_iter().find(|m| m.name == name) else {
+        return false;
+    };
+    aib_plugin::read_switches(&aib_plugin::switches_file(home))
+        .is_ok_and(|s| aib_plugin::switched_on(&m, &s))
+}
+
+/// What a plugin says about itself, as the page shows it: `null` / `[]` = not said.
+fn info_of(m: &aib_plugin::Manifest) -> Value {
+    let i = &m.info;
+    json!({
+        "developer": i.developer, "homepage": i.homepage, "license": i.license,
+        "platforms": i.platforms,
+        "permissions": i.permissions.iter()
+            .map(|w| json!({"word": w, "known": aib_plugin::info::permission_known(w)}))
+            .collect::<Vec<_>>(),
+        "updated": i.updated,
+    })
+}
+
+fn with_info(mut row: Value, m: &aib_plugin::Manifest, builtin: bool) -> Value {
+    if let (Some(r), Value::Object(i)) = (row.as_object_mut(), info_of(m)) {
+        r.extend(i);
+        r.insert("builtin".into(), Value::from(builtin));
+        // the same fact as a word (ebab8 22:31: `source=builtin`)
+        r.insert(
+            "source".into(),
+            Value::from(if builtin { "builtin" } else { "folder" }),
+        );
+        // DECISION-itemcard §六 1: the one card the page draws for plugins, themes and skills
+        // (the fields above stay for the page as it is)
+        let measured = aib_plugin::card::Measured::of_file(if builtin {
+            aib_plugin::card::Source::Builtin
+        } else {
+            aib_plugin::card::Source::Local
+        });
+        let card = aib_plugin::card::of_plugin(m);
+        r.insert(
+            "card".into(),
+            card.to_json(aib_plugin::card::DEFAULT_LANG, &measured, None),
+        );
+    }
+    row
+}
+
 /// The list the page is shown, from the plugin area under `home`.
 pub fn list(home: &Path, windows: bool) -> Value {
     let dir = aib_plugin::plugins_dir(home);
@@ -34,10 +129,33 @@ pub fn list(home: &Path, windows: bool) -> Value {
         Err(_) => return json!({ "state": "unreadable" }),
     };
     let switches = aib_plugin::read_switches(&aib_plugin::switches_file(home));
-    let rows: Vec<Value> = found
+    let builtin = builtins();
+    // the built-in plugins come after the installed ones (callers read the folders' rows first)
+    let builtin_rows: Vec<Value> = builtin
+        .iter()
+        .map(|m| {
+            let on = switches
+                .as_ref()
+                .ok()
+                .map(|s| aib_plugin::switched_on(m, s));
+            with_info(
+                json!({
+                    "name": m.name, "version": m.version, "summary": m.summary,
+                    "paid": m.paid, "default_on": m.default_on, "on": on, "runs": "builtin",
+                }),
+                m,
+                true,
+            )
+        })
+        .collect();
+    let mut rows: Vec<Value> = found
         .iter()
         .map(|f| match &f.manifest {
             Err(_) => json!({ "folder": f.folder, "problem": "not_understood" }),
+            // a folder plugin under a built-in plugin's name is not that plugin and not run
+            Ok(m) if builtin.iter().any(|b| b.name == m.name) => {
+                json!({ "folder": f.folder, "problem": "name_of_builtin" })
+            }
             Ok(m) => {
                 let folder = dir.join(&f.folder);
                 // can its first command be run now, and if not, the word why
@@ -50,22 +168,54 @@ pub fn list(home: &Path, windows: bool) -> Value {
                         }
                     }
                 };
-                json!({
+                let row = json!({
                     "name": m.name, "version": m.version, "summary": m.summary,
                     "paid": m.paid, "default_on": m.default_on,
                     // null: the switches file cannot be read, so nothing is taken as on
                     "on": switches.as_ref().ok().map(|s| aib_plugin::switched_on(m, s)),
                     "runs": runs,
-                })
+                });
+                with_info(row, m, false)
             }
         })
+        .collect();
+    // Andy 09:3x: a folder plugin's own icon.svg only once the owner said yes (item_icons);
+    // a row with a problem has no name and no card
+    let store = crate::item_icons::store_of(home);
+    for row in &mut rows {
+        let Some(name) = row["name"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let folder = dir.join(&name);
+        let item = crate::item_icons::Item {
+            kind: aib_plugin::card::Kind::Plugin,
+            source: "local",
+            id: name,
+        };
+        crate::item_icons::add_to_card(&mut row["card"], &store, &item, &folder);
+    }
+    rows.extend(builtin_rows);
+    // IFACE-github-picks-data r1 §1: the owner's own rating and tags on every plugin's card
+    let mine = crate::picks_page::mine_of(home);
+    for row in &mut rows {
+        if row["card"].is_object() {
+            crate::picks_page::add_mine(&mut row["card"], &mine);
+        }
+    }
+    // names in the user's switches that are no installed plugin (a typo turns nothing off);
+    // a built-in plugin's name is one
+    let stray: Vec<String> = switches
+        .as_ref()
+        .map(|s| aib_plugin::stray_switches(s, &found))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|n| !builtin.iter().any(|b| &b.name == n))
         .collect();
     json!({
         "state": "ok",
         "plugins": rows,
         "switches_readable": switches.is_ok(),
-        // names in the user's switches that are no installed plugin (a typo turns nothing off)
-        "stray": switches.as_ref().map(|s| aib_plugin::stray_switches(s, &found)).unwrap_or_default(),
+        "stray": stray,
     })
 }
 
@@ -89,9 +239,11 @@ pub fn set(home: &Path, body: &Value, windows: bool) -> Result<Value, (StatusCod
         .map_err(|_| (StatusCode::CONFLICT, "plugins_unreadable"))?;
     // only a plugin that is installed and understood: a switch for a name that is nothing
     // would look as if it had turned something off
+    let is_builtin = builtins().iter().any(|m| m.name == name);
     if !found
         .iter()
         .any(|f| f.manifest.as_ref().is_ok_and(|m| m.name == name))
+        && !is_builtin
     {
         return Err((StatusCode::NOT_FOUND, "no_such_plugin"));
     }
@@ -100,7 +252,7 @@ pub fn set(home: &Path, body: &Value, windows: bool) -> Result<Value, (StatusCod
     Ok(list(home, windows))
 }
 
-fn home_now() -> Option<PathBuf> {
+pub(crate) fn home_now() -> Option<PathBuf> {
     aib_plugin::home(
         std::env::var("EZ2_AIB_HOME").ok().as_deref(),
         std::env::var_os("HOME")
@@ -764,12 +916,13 @@ mod tests {
         std::fs::write(f, text).expect("switches");
     }
 
+    /// The row named `name`, else the folder of that name (a folder under a built-in plugin's
+    /// name has no `name`, and is listed before the built-in rows).
     fn row<'a>(v: &'a Value, name: &str) -> &'a Value {
-        v["plugins"]
-            .as_array()
-            .expect("plugins")
-            .iter()
-            .find(|p| p["name"] == name || p["folder"] == name)
+        let rows = v["plugins"].as_array().expect("plugins");
+        rows.iter()
+            .find(|p| p["name"] == name)
+            .or_else(|| rows.iter().find(|p| p["folder"] == name))
             .unwrap_or_else(|| panic!("no row {name} in {v}"))
     }
 
@@ -780,7 +933,7 @@ mod tests {
         let v = list(&h.0, cfg!(windows));
         assert_eq!(
             (v["state"].as_str(), v["plugins"].as_array().map(Vec::len)),
-            (Some("ok"), Some(0))
+            (Some("ok"), Some(BUILTIN.len()))
         );
 
         install(&h, "alpha", "on", b"a");
@@ -809,7 +962,10 @@ mod tests {
         );
         // a folder whose file is not understood is in the list, with the problem
         assert_eq!(row(&v, "broken")["problem"], "not_understood");
-        assert_eq!(v["plugins"].as_array().map(Vec::len), Some(3));
+        assert_eq!(
+            v["plugins"].as_array().map(Vec::len),
+            Some(3 + BUILTIN.len())
+        );
 
         // the executable is changed after it was installed: on, and said not to run
         let exe = aib_plugin::exe_path(
@@ -838,6 +994,119 @@ mod tests {
             ),
             (Value::Null, Some("switches_unread"))
         );
+    }
+
+    #[test]
+    fn every_builtin_plugin_reads() {
+        for (name, text) in BUILTIN {
+            let m = aib_plugin::parse_builtin(text, name).expect("reason: builtin_not_read");
+            assert_eq!(m.info.developer.as_deref(), Some("Ez2"));
+            assert!(m.commands.is_empty(), "reason: builtin_runs_a_program");
+        }
+        // DECISION-itemcard §十一: each built-in names its own icon
+        let icon = |n: &str| {
+            let (_, t) = BUILTIN.iter().find(|(b, _)| *b == n).unwrap();
+            aib_plugin::parse_builtin(t, n).unwrap().info.icon
+        };
+        assert_eq!(icon(crate::disk_clean::PLUGIN).as_deref(), Some("broom"));
+        assert_eq!(icon(PERF_THERMAL).as_deref(), Some("thermo"));
+        assert_eq!(icon(crate::account_relay::PLUGIN).as_deref(), Some("key"));
+        assert_eq!(builtins().len(), BUILTIN.len());
+        // a plugin folder may not leave out its commands; only aibd's own table may
+        let t = BUILTIN[0].1;
+        assert!(aib_plugin::parse(t, BUILTIN[0].0).is_err());
+    }
+
+    /// 3e53b PRE-READ A2: built-in is where the plugin comes from, never its `developer`.
+    #[test]
+    fn a_third_party_that_writes_ez2_is_not_builtin_and_says_what_it_says() {
+        let h = home("info");
+        install(&h, "alpha", "on", b"a");
+        let folder = h.0.join("plugins").join("alpha");
+        let mut file: Value = serde_json::from_str(
+            &std::fs::read_to_string(folder.join("aib-plugin.json")).expect("read"),
+        )
+        .expect("json");
+        file["developer"] = json!("Ez2");
+        file["homepage"] = json!("https://example.com/alpha");
+        file["platforms"] = json!(["macos"]);
+        file["permissions"] = json!(["files.delete.listed", "everything.everywhere"]);
+        file["updated"] = json!("2026-11-01");
+        std::fs::write(folder.join("aib-plugin.json"), file.to_string()).expect("write");
+        install(&h, "beta", "on", b"b");
+        let v = list(&h.0, cfg!(windows));
+        let a = row(&v, "alpha");
+        assert_eq!(a["builtin"], false, "reason: developer_makes_builtin {a}");
+        assert_eq!(a["source"], "folder");
+        assert_eq!(a["developer"], "Ez2");
+        assert_eq!(a["homepage"], "https://example.com/alpha");
+        assert_eq!(a["platforms"], json!(["macos"]));
+        assert_eq!(
+            a["permissions"],
+            json!([{"word": "files.delete.listed", "known": true},
+                   {"word": "everything.everywhere", "known": false}])
+        );
+        assert_eq!(a["updated"], "2026-11-01");
+        // an older file: nothing said, shown as "—"
+        let b = row(&v, "beta");
+        assert_eq!(
+            (
+                b["developer"].clone(),
+                b["platforms"].clone(),
+                b["builtin"].clone()
+            ),
+            (Value::Null, json!([]), json!(false))
+        );
+        // the built-in row: from aibd's table, off until the user turns it on
+        let d = row(&v, crate::disk_clean::PLUGIN);
+        assert_eq!(
+            (d["builtin"].clone(), d["on"].clone(), d["runs"].clone()),
+            (json!(true), json!(false), json!("builtin"))
+        );
+        assert!(!builtin_on(&h.0, crate::disk_clean::PLUGIN));
+        assert_eq!(d["source"], "builtin");
+        let p = row(&v, PERF_THERMAL);
+        assert_eq!(
+            (
+                p["builtin"].clone(),
+                p["on"].clone(),
+                p["developer"].clone()
+            ),
+            (json!(true), json!(false), json!("Ez2"))
+        );
+        // a direction control in the developer: the file is not understood
+        file["developer"] = json!("Ez2\u{202E}exe.txt");
+        std::fs::write(folder.join("aib-plugin.json"), file.to_string()).expect("write");
+        assert_eq!(
+            row(&list(&h.0, cfg!(windows)), "alpha")["problem"],
+            "not_understood"
+        );
+    }
+
+    #[test]
+    fn a_builtin_plugin_is_switched_like_any_and_its_name_is_not_a_folders() {
+        let h = home("builtin");
+        let w = cfg!(windows);
+        let name = crate::disk_clean::PLUGIN;
+        let v = set(&h.0, &json!({"type": SET, "name": name, "on": true}), w).expect("set");
+        assert_eq!(row(&v, name)["on"], true);
+        assert!(builtin_on(&h.0, name));
+        // its name in the switches file is no stray
+        assert!(v["stray"].as_array().is_some_and(Vec::is_empty), "{v}");
+        // a folder that takes a built-in plugin's name is listed with the problem, never run
+        install(&h, name, "on", b"x");
+        let v = list(&h.0, w);
+        let rows: Vec<&Value> = v["plugins"]
+            .as_array()
+            .expect("plugins")
+            .iter()
+            .filter(|p| p["folder"] == name)
+            .collect();
+        assert_eq!(rows.len(), 1, "{v}");
+        assert_eq!(rows[0]["problem"], "name_of_builtin");
+        let v = set(&h.0, &json!({"type": SET, "name": name, "on": false}), w).expect("set");
+        assert_eq!(row(&v, name)["on"], false);
+        assert!(!builtin_on(&h.0, name));
     }
 
     #[test]

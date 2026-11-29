@@ -1110,9 +1110,9 @@ jobs:
           set -eu
           tg() { python3 -I scripts/knife.py crates/aibd/src/thermal.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aibd --locked --lib "thermal::tests::$3"; }
-          # KG1 the dry run refuses POSTs (3a must never act)
-          tg '            launch_allowed: Arc::new(|| true),' \
-            '            launch_allowed: Arc::new(|| false), // knife' \
+          # KG1 the dry run (perf-thermal off) refuses POSTs
+          tg '            launch_allowed: Arc::new(move || gate.upgrade().is_none_or(|g| g.launch_allowed())),' \
+            '            launch_allowed: Arc::new(move || gate.upgrade().is_some_and(|g| !g.launch_allowed())), // knife' \
             a_reap_is_only_recorded_and_names_the_newest_session
           # KG2 a would-reap names the oldest session, not the newest (Q1)
           tg '                .max_by(|a, b| a.started_at.cmp(&b.started_at))' \
@@ -1424,9 +1424,10 @@ jobs:
           mk '    if m.resume_id.as_deref() == Some("") {' \
             '    if m.resume_id.as_deref() == Some("") && false { // knife' \
             an_empty_resume_id_is_refused_never_stored_as_a_value
-          # M5 the database takes an empty resume id (no CHECK). 0006 rebuilds seat_meta, so its
-          # definition is the one in force (0004's alone changed nothing: #869 round 4, M5 rc 0)
-          python3 -I scripts/knife.py migrations/0006_seat_work.sql \
+          # M5 the database takes an empty resume id (no CHECK). 0007 rebuilds seat_meta last, so its
+          # definition is the one in force (0004's, then 0006's, alone changed nothing: #869 round 4
+          # and #904 round 4, M5 rc 0)
+          python3 -I scripts/knife.py migrations/0007_seat_host.sql \
             '    resume_id    TEXT    CHECK (resume_id IS NULL OR length(resume_id) >= 1),' \
             '    resume_id    TEXT, -- knife' \
             --expect-fail the_database_itself_refuses_empty_resume_ids_null_keys_and_bad_seat_lists \
@@ -2666,10 +2667,11 @@ jobs:
           kp '            if mode == "dgrs" {' \
              '            if mode == "dgrs" && model.is_none() { // knife' \
              claude_dgrs_with_a_model_is_the_whole_row
-          # SP2 an AI not measured yet (agy) is started in claude's form (IFACE §3 Q1; codex has its own arm since S89-live-2,
-          # grok since #900: with grok here the mutant left that arm unreachable and failed -D warnings, f163c 00:46)
+          # SP2 an AI not measured yet (gemini) is started in claude's form (IFACE §3 Q1; codex, grok and agy have their own
+          # arms: naming one of them here leaves its arm unreachable and fails -D warnings with no test run, grok f163c 00:46,
+          # agy #904 round 6 90856; gemini has no arm and is the name the test refuses)
           kp '        "claude" => {' \
-             '        "claude" | "agy" => { // knife' \
+             '        "claude" | "gemini" => { // knife' \
              a_provider_not_measured_is_refused
           # SP3 a session id that is not a uuid is passed on
           kp '    if !crate::uuid_shape(session_id) {' \
@@ -4303,6 +4305,8 @@ jobs:
     name: crate knives (macOS, ${{ matrix.shard }})
     needs: changes
     if: ${{ !cancelled() }}
+    # Eight cells (fc7f9 11-29, #904 round 6): with the split knife files and their seconds rows `knife-shards plan`
+    # puts about 5526 s on each of six cells (past the 80-minute step) and about 4144 s on each of eight.
     # Six cells (90856, f163c 20:35): #900 run 45807336910 had macOS 3/4 hit the 80-minute step limit; it was
     # planned 3536 s from 19 estimated lines. With that run's seconds in knife-secs.tsv the 100 macOS scripts plan
     # 4667 s over four cells (78 min + the build), 3734 over five (62, over the 60 asked for), 3069 over six (51).
@@ -4317,7 +4321,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]
+        shard: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
     timeout-minutes: 100
     runs-on: ${{ needs.changes.outputs.run == 'false' && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
@@ -4451,7 +4455,7 @@ jobs:
           CELLS: ${{ needs.crate-knives.result }}
           MACOS_CELL: ${{ needs.crate-knives-macos.result }}
           SHARDS: "4"
-          MAC_SHARDS: "6"
+          MAC_SHARDS: "8"
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}

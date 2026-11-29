@@ -489,6 +489,56 @@ impl Drop for Scratch {
     }
 }
 
+/// 建議 #8 (f163c AUDIT-empty-finger #3): whether `ls-remote` output says the remote's `branch`
+/// is at `sha` already (then a push would change nothing and no window is raised).
+pub fn already_at(ls_remote: &str, branch: &str, sha: &str) -> bool {
+    let want = format!("refs/heads/{branch}");
+    ls_remote.lines().any(|l| {
+        let mut p = l.split('\t');
+        matches!((p.next(), p.next()), (Some(s), Some(r)) if r.trim() == want && s.trim() == sha)
+    })
+}
+
+/// 建議 #8 #3: what the remote's branch of `t` is at now, read with the push's own narrow git
+/// (no fetch, nothing written). No when it cannot be told
+/// (no network, refused, no such branch): the owner is then asked as before.
+pub fn remote_head_is(
+    data_dir: &Path,
+    hooks: &Path,
+    t: &Target,
+    cred: Option<&crate::gh_token::Cred>,
+) -> bool {
+    // a remote that is not ours (remote_kind none): remote_heads says none, so not pushed
+    // ls-remote needs no repository: run from the root, so nothing is written before the window
+    // (a batch being collected writes nothing, owner_batch_collect_all); no repository above `/`
+    // is read either. Windows never comes here (no `/usr/bin`: NO_PROGRAMS before any ask).
+    let _ = data_dir;
+    remote_heads(hooks, t, cred).is_some_and(|out| already_at(&out, &t.branch, &t.sha))
+}
+
+/// What `git ls-remote --heads` says of `t`'s branch on its remote (none: it could not be told).
+pub fn remote_heads(
+    hooks: &Path,
+    t: &Target,
+    cred: Option<&crate::gh_token::Cred>,
+) -> Option<String> {
+    let kind = remote_kind(&t.remote)?;
+    let want = format!("refs/heads/{}", t.branch);
+    let (rc, out) = net(
+        kind,
+        Path::new("/"),
+        hooks,
+        cred,
+        &["ls-remote", "--heads", t.remote.as_str(), want.as_str()],
+    );
+    (rc == Some(0)).then_some(out)
+}
+
+/// 建議 #8 #3 N1 (3e53b): the remote's heads, looked up at most once in 30 s for one remote and
+/// branch.
+static REMOTE_HEADS: std::sync::LazyLock<crate::look_cache::Looks<Option<String>>> =
+    std::sync::LazyLock::new(Default::default);
+
 /// The push itself. The caller has the owner's fingerprint for `approved`; nothing here asks.
 /// `leak` is the scan to run (none: refused).
 pub fn push(
@@ -700,6 +750,25 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
             }
             return r;
         }
+        // 建議 #8 #3: the remote's branch is this very head already: nothing to push, no window
+        // (it cannot be told: asked as before)
+        let (d, h, there) = (data.clone(), hooks.clone(), t.clone());
+        let same = tokio::task::spawn_blocking(move || {
+            let _ = d;
+            let key = format!("{}\n{}", there.remote, there.branch);
+            let heads = REMOTE_HEADS.get_or(&key, crate::look_cache::now(), || {
+                let cred = crate::gh_token::push_cred(&there.remote).ok().flatten();
+                remote_heads(&h, &there, cred.as_ref())
+            });
+            heads.is_some_and(|out| already_at(&out, &there.branch, &there.sha))
+        })
+        .await
+        .unwrap_or(false);
+        if same {
+            return Json(json!({"done": true, "nothing": true, "already": true,
+                "reason": "already_pushed", "repo": t.repo, "branch": t.branch, "sha": t.sha}))
+            .into_response();
+        }
         return crate::repos::asked(&ask);
     };
     if !crate::owner_ok::approved_for(&ticket, &ask) {
@@ -816,8 +885,18 @@ mod tests {
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
+    /// A test folder under a fixed root with no blank, not under TMPDIR: the remote is a local
+    /// folder, and remote_kind refuses any remote with a blank (tsp1 11-29: TMPDIR may sit in
+    /// `Application Support`; the product check is not changed for a test).
+    fn no_blank_dir() -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix("aibd-repo-push-")
+            .tempdir_in("/tmp")
+            .unwrap()
+    }
+
     fn world() -> World {
-        let keep = tempfile::tempdir().unwrap();
+        let keep = no_blank_dir();
         let root = std::fs::canonicalize(keep.path()).unwrap();
         let (data, repo, remote) = (
             root.join("data"),
@@ -1470,6 +1549,47 @@ mod tests {
             push(&w.data, &w.hooks, &t, Some(&w.leak_ok), None).map_err(|r| r.1),
             Err("push_base_unknown"),
             "reason: pushed_without_a_base"
+        );
+    }
+    /// 建議 #8 #3 (f163c AUDIT-empty-finger): a branch the remote has at this very head asks no
+    /// one; one it has elsewhere, or not at all, asks as before.
+    #[test]
+    fn a_branch_already_pushed_asks_no_one() {
+        let w = world();
+        let t = target(&w.data, "demo", BRANCH, &w.hooks).unwrap();
+        assert!(
+            !remote_head_is(&w.data, &w.hooks, &t, None),
+            "reason: not_pushed_read_as_pushed"
+        );
+        let spec = format!("{BRANCH}:refs/heads/{BRANCH}");
+        g(
+            &w.repo,
+            &["push", "-q", w.remote.to_str().unwrap(), spec.as_str()],
+        );
+        assert!(
+            remote_head_is(&w.data, &w.hooks, &t, None),
+            "reason: already_pushed_asked_again"
+        );
+        let mut other = t.clone();
+        other.sha = g(&w.repo, &["rev-parse", "main"]);
+        assert!(
+            !remote_head_is(&w.data, &w.hooks, &other, None),
+            "reason: another_head_read_as_pushed"
+        );
+        assert!(already_at(
+            &format!("{}\trefs/heads/{BRANCH}\n", t.sha),
+            BRANCH,
+            &t.sha
+        ));
+        assert!(!already_at(
+            &format!("{}\trefs/heads/{BRANCH}-x\n", t.sha),
+            BRANCH,
+            &t.sha
+        ));
+        // nothing is written in aibd's folder before the window
+        assert!(
+            !w.data.join("push-scratch").exists(),
+            "reason: wrote_before_the_window"
         );
     }
 }

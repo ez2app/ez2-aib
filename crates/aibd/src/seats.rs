@@ -180,7 +180,55 @@ pub fn view_with(
         // created seat reads back the same (igt1-de1b725cc: seats.rs:148 red, the read had
         // repo_copy and the create answer did not)
         "repo_copy": serde_json::Value::Null,
+        // filled by the list for a seat whose program was last refused at the gate for one of
+        // aibd's own reasons ([`start_refused_why`]); null here, as the two above
+        "start_refused_why": serde_json::Value::Null,
+        // filled by the list with the model the seat's own program said it runs
+        // ([`crate::usage::Board::seat_models`]); null here, as the three above, and for a
+        // seat that has not said (`model` is what it was opened with, an alias maybe)
+        "model_seen": serde_json::Value::Null,
     })
+}
+
+/// Why each seat's program was last refused at the gate: one of aibd's own fixed words
+/// ([`crate::revive::START_REASONS`]), never a message (ebab8 11-29 05:17, 3e53b 05:15: a
+/// stopped seat still says why after the page is loaded again; Andy's n=60 try, an Antigravity
+/// seat that only read 已停). Kept while aibd runs; a seat started again after aibd starts is
+/// refused again and says it again.
+static START_REFUSED: std::sync::Mutex<Option<std::collections::HashMap<String, &'static str>>> =
+    std::sync::Mutex::new(None);
+
+/// The word [`START_REFUSED`] keeps for `seat_id`.
+pub(crate) fn start_refused_why(seat_id: &str) -> Option<&'static str> {
+    START_REFUSED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(seat_id).copied())
+}
+
+/// The gate answered for `seat_id`: `refused` (its `session_error`) with a `why` of aibd's own
+/// is kept; a refusal with none, or the gate passed (`None`), clears what was kept (that
+/// reason no longer holds).
+fn start_refused_note(seat_id: &str, refused: Option<&serde_json::Value>) {
+    let why = refused.and_then(|e| e["why"].as_str()).and_then(|w| {
+        crate::revive::START_REASONS
+            .iter()
+            .copied()
+            .find(|known| *known == w)
+    });
+    let mut kept = START_REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+    match why {
+        Some(w) => {
+            kept.get_or_insert_with(std::collections::HashMap::new)
+                .insert(seat_id.to_owned(), w);
+        }
+        None => {
+            if let Some(m) = kept.as_mut() {
+                m.remove(seat_id);
+            }
+        }
+    }
 }
 
 /// Every seat as the API shows it, oldest first: its open fields, its persona's name
@@ -241,6 +289,32 @@ fn state_str(s: SeatState) -> String {
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_default()
+}
+
+/// A seat made but not started (its persona or its account could not be settled) is archived as
+/// a failed template is (3e53b REVIEW-seatacct-a L1, 08de5 11-28): no seat row left that never
+/// ran. An archive that fails is logged and said as an event.
+async fn archive_unstarted(st: &AppState, seat_id: &str, why: &'static str, by: &'static str) {
+    // its own account order (if the book kept one) goes with it, as at any archive
+    let sid = seat_id.to_owned();
+    let _ =
+        tokio::task::spawn_blocking(move || crate::account_relay::forget_seat_order(&sid)).await;
+    let store = st.store.clone();
+    let sid = seat_id.to_owned();
+    let arch = tokio::task::spawn_blocking(move || {
+        store.archive_seat(&sid, format!("{why}_{sid}"), now_rfc3339(), by)
+    })
+    .await;
+    if !matches!(arch, Ok(Ok(_))) {
+        tracing::warn!(seat_id = %seat_id, why, ?arch, "archive_seat after a failed start failed");
+        side_event(
+            st,
+            "seat_open",
+            "seat.open_archive_failed",
+            serde_json::json!({"seat_id": seat_id, "why": why}),
+        )
+        .await;
+    }
 }
 
 fn internal() -> Response {
@@ -346,6 +420,7 @@ pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value
             |(_, p)| serde_json::json!({"position": p, "limit": limit}),
         );
     }
+    let models = crate::usage::board().seat_models();
     // N-webonly-c6-merge (IFACE-web-merge r1 §1): a seat in its copy of a registered repo
     // (519d0 11-21: `sendable` follows the act, a seat in a turn is not; open and idle is)
     for v in &mut out {
@@ -356,7 +431,13 @@ pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value
             .map_or(serde_json::Value::Null, |m| {
                 crate::send_back::repo_copy_of(&m.cwd, st.sessions.in_turn(id))
             });
+        let why = start_refused_why(id).map_or(serde_json::Value::Null, |w| serde_json::json!(w));
+        let seen = models
+            .get(id)
+            .map_or(serde_json::Value::Null, |m| serde_json::json!(m));
         v["repo_copy"] = copy;
+        v["start_refused_why"] = why;
+        v["model_seen"] = seen;
     }
     // second slice: what each such seat sent back and the step it stands at (sent_trail)
     let private = st.sessions.private_dir().to_path_buf();
@@ -444,6 +525,9 @@ pub const VERIFY_TOOL: &str = "mcp__aibd__seat_verify";
 /// was opened bound to; aibd refuses every other mode and a seat with no brain bound.
 pub const BRAIN_TOOL: &str = "mcp__aibd__brain_note";
 
+/// host_list / host_exec (B3 slice 4): a host seat's tools on its assigned test containers.
+pub const HOST_TOOLS: [&str; 2] = ["mcp__aibd__host_list", "mcp__aibd__host_exec"];
+
 /// Whether a claude seat of `mode` is allowed [`RECEIPT_TOOL`].
 pub fn receipt_tool_for(mode: &str) -> bool {
     crate::receipt_run::mode_may_ask(Some(mode))
@@ -508,6 +592,37 @@ pub fn fold_gate_into_work_settings(argv: &mut [String], gate_json: &str) -> boo
         return false;
     };
     v["hooks"] = gate["hooks"].clone();
+    argv[i + 1] = v.to_string();
+    true
+}
+
+/// 3e53b 11-29 15:33 (host-seat three hands, 1c): a work seat reads nothing outside its folder
+/// by claude's general rule (`blockReadsOutsideWorkingDirectories`), but aibd's own `trusted/`
+/// (the partner keys: the b key is a whole shell on the container) is named as well, in the
+/// one `--settings` value that holds `sandbox`, so it no longer rests on that rule alone.
+/// `false` when there is no such value: the caller does not open the seat.
+pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> bool {
+    let Some(i) = argv.windows(2).position(|w| {
+        w[0] == "--settings"
+            && serde_json::from_str::<serde_json::Value>(&w[1])
+                .is_ok_and(|v| v.pointer("/sandbox").is_some())
+    }) else {
+        return false;
+    };
+    let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&argv[i + 1]) else {
+        return false;
+    };
+    let trusted = std::path::Path::new(data_dir).join("trusted");
+    let Some(trusted) = trusted.to_str() else {
+        return false;
+    };
+    let Some(deny) = v
+        .pointer_mut("/sandbox/filesystem/denyRead")
+        .and_then(serde_json::Value::as_array_mut)
+    else {
+        return false;
+    };
+    deny.push(serde_json::Value::String(trusted.to_owned()));
     argv[i + 1] = v.to_string();
     true
 }
@@ -614,6 +729,10 @@ pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> 
     }
     if crate::brain_note::mode_may_note(Some(mode)) {
         allowed.push(BRAIN_TOOL);
+    }
+    // B3 slice 4: a host seat's two tools, and only a host seat's
+    if crate::host_exec::mode_may_exec(Some(mode)) {
+        allowed.extend(HOST_TOOLS);
     }
     if mode == "work" {
         allowed.extend(aib_seatopen::WORK_ALLOWED);
@@ -833,6 +952,11 @@ pub async fn archive_as(st: AppState, id: String, by: &'static str) -> Response 
             ApiError::new(ErrorCode::SeatNotFound, "no such seat").into_response()
         }
         Ok(Ok(_)) => {
+            // council seatacct D1: a seat's own account order goes with it
+            let sid = id.clone();
+            let _ =
+                tokio::task::spawn_blocking(move || crate::account_relay::forget_seat_order(&sid))
+                    .await;
             if let Some((dir, base, repo)) = tree {
                 collect_tree(&st, &id, dir, base, repo).await;
             }
@@ -1173,6 +1297,15 @@ struct RawOpen {
     handoff: Option<String>,
     #[serde(default)]
     mempack: Option<String>,
+    /// A page's `account_order` (IFACE-seat-account-order-08de5-1128 §3), checked before the
+    /// seat is made and kept with its account; never read from a body (a seat's own token
+    /// cannot give its order).
+    #[serde(skip)]
+    account_order: Option<Vec<String>>,
+    /// B3 slice 3: a host seat's managed hosts, checked and fingerprinted by [`page_open`]
+    /// (closed comparison `test_container`); never from a body, so the token path opens none.
+    #[serde(skip)]
+    hosts: Vec<String>,
 }
 
 /// A refused open: `invalid_request` with a stable `reason` a screen picks its words by
@@ -1201,7 +1334,11 @@ impl Refusal {
             "request_id": crate::guard::request_id(),
             "reason": self.0,
         });
-        (StatusCode::BAD_REQUEST, Json(body)).into_response()
+        let mut r = (StatusCode::BAD_REQUEST, Json(body)).into_response();
+        // the request's log line says why (6770f / f163c 11-29: a refused open with the owner's
+        // ticket left "-" there, and the reason only in a body nobody kept)
+        r.extensions_mut().insert(crate::guard::LoggedCode(self.0));
+        r
     }
 }
 
@@ -1241,41 +1378,58 @@ fn cwd_shape(s: &str) -> bool {
 /// 5d33a CHECK-preview-seat-home (甲) 3: a preview opens no dgrs seat; its seats use the
 /// real HOME, where the person's real ledgers are. A `work` seat is let in (519d0 11-19 12:02,
 /// Andy's 8-hour goal: AI seats developing together inside the preview): its file tools stay
-/// in its own folder (--restricted) and its Bash is a fixed list; not a defense against a
-/// same-user AI (a test it writes and runs can read HOME), see DESIGN-seat-work-tier-a9136-1119.
+/// in its own folder (--restricted) and its Bash is a fixed list, all inside claude's sandbox,
+/// which keeps it from reading outside its folder and, by name, aibd's `trusted/`
+/// ([`deny_trusted_in_work_settings`]). That is claude's sandbox doing it, measured for files
+/// under HOME (aib-seatopen WORK_SETTINGS), not aibd's own gate; to any same-user program
+/// that runs outside that sandbox it is no defense. See DESIGN-seat-work-tier-a9136-1119.
+/// A `host` seat is let in too (ebab8 11-29 09:56, Andy's run 09:53: the owner pressed the
+/// fingerprint and the open was then refused here; the managed-host path could never be tried
+/// in a preview): it is opened from the built-in page only, each time with the owner's
+/// fingerprint, and reaches its test containers through aibd.
 pub fn preview_refuses(mode: &str, in_preview: bool) -> bool {
-    in_preview && mode != "safe" && mode != "work"
+    in_preview && mode != "safe" && mode != "work" && mode != "host"
 }
 
-fn check_open(r: &RawOpen) -> Result<(), Refusal> {
-    if preview_refuses(&r.mode, crate::preview::is_preview()) {
-        return Err(Refusal(
+/// What an open is refused for that needs no file, no database and no person: where aibd runs,
+/// the brand and the mode. Asked before any window of the owner's is raised ([`page_open`]:
+/// a refused open asks for no fingerprint), and again by [`check_open`].
+fn open_refused_early(provider: &str, mode: &str, in_preview: bool) -> Option<Refusal> {
+    if preview_refuses(mode, in_preview) {
+        return Some(Refusal(
             "preview_no_dgrs",
-            "a preview opens safe and work seats only (its seats log in with this machine's real HOME)",
+            "a preview opens safe, work and host seats only (its seats log in with this machine's real HOME)",
         ));
     }
-    if !aib_seatopen::PROVIDERS.contains(&r.provider.as_str()) {
-        return Err(Refusal("provider", "provider is not one aib knows"));
+    if !aib_seatopen::PROVIDERS.contains(&provider) {
+        return Some(Refusal("provider", "provider is not one aib knows"));
     }
     // S89-live-5 (0eed7 J2, 519d0 04:02): a provider aib knows but cannot yet start over
     // pipes (grok, codex) is refused before anything is written, dry run included: the seat
     // it would leave has no session and never gets one
-    if !pipe_supported(&r.provider) {
-        return Err(Refusal(
+    if !pipe_supported(provider) {
+        return Some(Refusal(
             "provider_unsupported",
             "this provider cannot be opened as a 2.0 seat yet; no seat was made",
         ));
     }
-    if !aib_seatopen::SEAT_MODES.contains(&r.mode.as_str()) {
-        return Err(Refusal("mode", "mode must be dgrs, safe or work"));
+    if !aib_seatopen::SEAT_MODES.contains(&mode) {
+        return Some(Refusal("mode", "mode must be dgrs, safe, work or host"));
     }
     // S89-live-2 (5d33a wave 2 B5): a provider that starts, but not in this mode (codex is
     // safe only), is refused here too, before anything is written; the page only greys it
-    if !aib_seatopen::pipe_modes(&r.provider).contains(&r.mode.as_str()) {
-        return Err(Refusal(
+    if !aib_seatopen::pipe_modes(provider).contains(&mode) {
+        return Some(Refusal(
             "provider_mode_unsupported",
             "this provider cannot be opened in this mode yet; no seat was made",
         ));
+    }
+    None
+}
+
+fn check_open(r: &RawOpen) -> Result<(), Refusal> {
+    if let Some(refused) = open_refused_early(&r.provider, &r.mode, crate::preview::is_preview()) {
+        return Err(refused);
     }
     // N-ws-codex-work (COUNCIL-worktree-gitdir-7ebca-1120 Q3): a codex work seat writes its
     // own folder and its `.git` only. Another seat's folder or a tree off it (with_seat), a
@@ -1707,6 +1861,15 @@ struct PageOpen {
     /// With `tpl_uid`: the revision the page showed (another: `template_changed`).
     #[serde(default)]
     rev: Option<i64>,
+    /// The seat's own order of its family's accounts (IFACE-seat-account-order-08de5-1128 §3);
+    /// left out: the family's order.
+    #[serde(default)]
+    account_order: Option<Vec<String>>,
+    /// B3 slice 3: with `mode: "host"`, the managed host ids (`managed_host_list`) the seat may
+    /// run on; each must be a test container this flow made. The owner's fingerprint names
+    /// every one (its ticket comes back in `ticket`).
+    #[serde(default)]
+    hosts: Vec<String>,
 }
 
 /// `POST /api/v1/act {type: "seat_open", provider, mode, persona_uid, model?, idem_key}` from a
@@ -1742,6 +1905,20 @@ pub async fn page_open(
         )
         .into_response();
     }
+    // a seat's own account order (IFACE-seat-account-order §3): checked before anything is
+    // made, with the same fixed reasons as seat_acct_order
+    if let Some(ids) = req.account_order.as_deref() {
+        let book = crate::plugins_page::home_now()
+            .map(|h| crate::account_relay::read_book(&h))
+            .unwrap_or_default();
+        if let Err(reason) = crate::account_relay::seat_order_check(&book, &req.provider, ids) {
+            return Refusal(
+                reason,
+                "account_order: accounts of this brand now, each once, 1 to 8 (claude, codex only); no seat was made",
+            )
+            .into_response();
+        }
+    }
     // N-ws-codex-work (5d33a PREREAD-codexwork-1a40bef6 L1): refused before a tree is opened
     // (own_tree / repo register one in the person's .git/worktrees); check_open says it again
     if req.provider == "codex"
@@ -1766,6 +1943,18 @@ pub async fn page_open(
         .unwrap_or(true)
     {
         return not_logged_in(&req.provider);
+    }
+    // account-relay (6770f IFACE r1): every account of the family at its limit opens no seat
+    if let Some(until) = crate::account_relay::all_full(&req.provider) {
+        let body = serde_json::json!({
+            "code": "accounts_all_limited",
+            "reason": "accounts_all_limited",
+            "provider": req.provider,
+            "until": until,
+            "message": "every account of this brand is at its limit; no seat was made",
+            "request_id": crate::guard::request_id(),
+        });
+        return (StatusCode::CONFLICT, Json(body)).into_response();
     }
     // 08de5 11-26 (3e53b 15:29, ebab8 15:31): a brand aibd cannot start over pipes is refused
     // here, before repo_tree or any ask, so the page never shows a fingerprint window (nor
@@ -1806,6 +1995,20 @@ pub async fn page_open(
     }
     if req.base.is_some() && req.repo.is_none() {
         return Refusal("base", "base goes with repo").into_response();
+    }
+    // ebab8 11-29 09:56: what refuses an open with no person needed is said before any of the
+    // owner's windows below (host, dgrs, template, repo): a refused open asks for no fingerprint
+    if let Some(refused) =
+        open_refused_early(&req.provider, &req.mode, crate::preview::is_preview())
+    {
+        return refused.into_response();
+    }
+    // B3 slice 3 (3e53b PRE-READ-host-b2b4 r1 L2): a host seat names its hosts, nothing else of
+    // a folder or a template, and is always asked, the ticket bound to the whole open
+    if req.mode == "host" || !req.hosts.is_empty() {
+        if let Err(r) = host_open_check(&st, &req, &opened_by).await {
+            return *r;
+        }
     }
     // A11 (SPEC-ai-partner-open r2 §3.1「完全權限:每次開都要驗證」): a dgrs seat with no repo
     // asks the owner before anything is opened; with a repo, repo_tree asks (once)
@@ -1958,6 +2161,8 @@ pub async fn page_open(
         perm,
         handoff: None,
         mempack: None,
+        account_order: req.account_order,
+        hosts: req.hosts,
     };
     let raw = RawOpen {
         cwd: tree_cwd.or(raw.cwd),
@@ -1971,6 +2176,90 @@ pub async fn page_open(
     )
     .await
 }
+
+/// B3 slice 3: a page's host seat. `hosts` 1–8 distinct ids, only with `mode: "host"`, no
+/// repo / template / shared folder / carried handoff; each row read now and a test container
+/// this flow made (closed comparison); then the owner's fingerprint bound to the brand, model,
+/// persona, mode and every host's id, address and host key. `Err` is the response.
+async fn host_open_check(
+    st: &AppState,
+    req: &PageOpen,
+    opened_by: &serde_json::Value,
+) -> Result<(), Box<Response>> {
+    let refuse = |why: &'static str, msg: &'static str| Box::new(Refusal(why, msg).into_response());
+    if req.mode != "host" {
+        return Err(refuse("hosts", "hosts go with mode host only"));
+    }
+    if req.hosts.is_empty() {
+        return Err(refuse(
+            "hosts_missing",
+            "a host seat names at least one managed host",
+        ));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    if req.hosts.len() > MAX_HOSTS_PER_SEAT || !req.hosts.iter().all(|h| seen.insert(h.as_str())) {
+        return Err(refuse("hosts", "hosts are 1-8 distinct managed host ids"));
+    }
+    if req.repo.is_some()
+        || req.tpl_uid.is_some()
+        || req.with_seat.is_some()
+        || req.own_tree
+        || req.handoff.is_some()
+        || req.mempack.is_some()
+    {
+        return Err(refuse(
+            "host_seat_alone",
+            "a host seat opens in its own folder with no repo, template, shared folder or handoff",
+        ));
+    }
+    let (db, ids) = (st.messages.clone(), req.hosts.clone());
+    let rows = tokio::task::spawn_blocking(move || {
+        ids.iter()
+            .map(|id| db.managed_host_get(id).ok().flatten())
+            .collect::<Option<Vec<_>>>()
+    })
+    .await
+    .ok()
+    .flatten()
+    .filter(|rows| crate::managed_host_web::all_handoff_targets(rows));
+    let Some(rows) = rows else {
+        return Err(refuse(
+            "host_unknown",
+            "every host must be a test container on the managed host list",
+        ));
+    };
+    let name = persona_name_or_uid(st, &req.persona_uid).await;
+    let pairing = opened_by["pairing"].as_str().unwrap_or("").to_owned();
+    let a = crate::managed_host_web::open_host_ask(
+        &req.provider,
+        req.model.as_deref(),
+        &req.persona_uid,
+        &name,
+        &rows,
+        format!("page:{pairing}"),
+    );
+    let Some(t) = req.ticket.as_deref() else {
+        return Err(Box::new(crate::repos::asked(&a)));
+    };
+    if !crate::owner_ok::approved_for(t, &a) {
+        return Err(Box::new(crate::repos::not_approved()));
+    }
+    Ok(())
+}
+
+/// B3 slice 3: whether an open of `mode` may go on: a host seat only from the built-in page
+/// (`from_page`, its hosts checked and fingerprinted there) and with hosts; any other mode
+/// with none (hosts are never given to another mode).
+pub fn host_open_allowed(mode: &str, from_page: bool, hosts: usize) -> bool {
+    if mode == "host" {
+        from_page && hosts > 0
+    } else {
+        hosts == 0
+    }
+}
+
+/// The most managed hosts one host seat is given.
+pub const MAX_HOSTS_PER_SEAT: usize = 8;
 
 /// N-web-worktree (DESIGN r3 §1.2): a page's dgrs seat with a registered repo. A dgrs seat
 /// only, not sharing another seat's folder, a name the registry has; then the owner's
@@ -2279,6 +2568,34 @@ async fn open_checked(
     key: Option<String>,
     opened_by: Option<serde_json::Value>,
 ) -> Response {
+    let dry = req.dry_run;
+    let store = st.store.clone();
+    let r = open_checked_inner(st, req, key, opened_by).await;
+    // a seat open's outcome is a fact the guide reads (guide.changed, §七 4), journalled in this
+    // aibd's own store; a dry run opens nothing, a request refused as invalid tried no open
+    if !dry && r.status() != StatusCode::BAD_REQUEST {
+        let now = open_word(r.status());
+        let _ = tokio::task::spawn_blocking(move || crate::guide::noticed_in(&store, "seat", now))
+            .await;
+    }
+    r
+}
+
+/// A seat open's outcome, as the guide's `seat` fact.
+pub fn open_word(status: StatusCode) -> &'static str {
+    if status.is_success() {
+        "open_ok"
+    } else {
+        "open_failed"
+    }
+}
+
+async fn open_checked_inner(
+    st: AppState,
+    req: RawOpen,
+    key: Option<String>,
+    opened_by: Option<serde_json::Value>,
+) -> Response {
     // 519d0 11-21 06:45 point 1: no model named ⇒ the brand's default (none set ⇒ the CLI's own)
     let mut req = req;
     req.model = crate::default_model::pick(
@@ -2288,6 +2605,15 @@ async fn open_checked(
     );
     if let Err(e) = check_open(&req) {
         return e.into_response();
+    }
+    // B3 slice 3: a host seat is opened by the built-in page only (its hosts were checked and
+    // fingerprinted there); the token path never opens one
+    if !host_open_allowed(&req.mode, opened_by.is_some(), req.hosts.len()) {
+        return Refusal(
+            "host_page_only",
+            "a host seat is opened from the built-in page with its hosts and the owner's fingerprint",
+        )
+        .into_response();
     }
     // §8 8b-2 (6770f): an old persona uid merged into another opens as that one; an archived
     // persona does not open
@@ -2434,6 +2760,9 @@ async fn open_checked(
         let Some(data) = private.parent().and_then(|d| d.to_str()).map(str::to_owned) else {
             return internal();
         };
+        if req.mode == "work" && !deny_trusted_in_work_settings(a, &data) {
+            return internal();
+        }
         let work_gate = (now_gate_on() && req.mode == "work").then(|| gate_settings(exe, &data));
         let (exe, dry, start) = (exe.to_owned(), req.dry_run, session_uuid.clone());
         let kept = tokio::task::spawn_blocking(move || {
@@ -2670,6 +2999,31 @@ async fn open_checked(
                 work_opened(&st, payload).await;
             }
             let (seat_id, card, cwd) = started;
+            // B3 slice 3: a host seat's hosts are kept before it starts; not kept ⇒ it does not
+            // start (its host tools would find none: hold less, never more)
+            if req.mode == "host" {
+                let (db, id, hs) = (st.messages.clone(), seat_id.clone(), req.hosts.clone());
+                let by = format!("page:{}", key.as_ref().map_or("-", |k| k.key.as_str()));
+                let at = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+                let kept =
+                    tokio::task::spawn_blocking(move || db.seat_hosts_set(&id, &hs, at, &by)).await;
+                if !matches!(kept, Ok(Ok(()))) {
+                    let store = st.store.clone();
+                    let sid = seat_id.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        store.archive_seat(
+                            &sid,
+                            format!("hosts_fail_{sid}"),
+                            now_rfc3339(),
+                            "aibd:seat_hosts_failed",
+                        )
+                    })
+                    .await;
+                    return internal();
+                }
+            }
             // aibd §7 7b: what the template gave is kept before the seat starts (its acts read
             // it); not kept ⇒ the seat does not start (hold less, never more)
             if let Some(p) = &req.perm {
@@ -2723,7 +3077,31 @@ async fn open_checked(
                     Ok(Ok(t)) => st
                         .sessions
                         .set_persona(&seat_id, codex_instructions(&req.mode, t.as_deref())),
-                    _ => return internal(),
+                    _ => {
+                        archive_unstarted(&st, &seat_id, "persona_unread", "aibd:persona_unread")
+                            .await;
+                        return internal();
+                    }
+                }
+            }
+            // account-relay: the account this seat uses, written before it starts (none = first).
+            // Its errors said, not dropped (council seatacct A, 08de5 11-28): a book not written
+            // starts nothing (the seat would run on an account no one chose); every account
+            // full since the check above is said in the answer
+            match crate::account_relay::assign(
+                &seat_id,
+                &req.provider,
+                req.account_order.as_deref(),
+            ) {
+                Ok(()) => {}
+                Err(crate::account_relay::AssignError::Full(until)) => {
+                    response["accounts_all_limited_until"] = serde_json::json!(until);
+                }
+                Err(crate::account_relay::AssignError::Unwritten) => {
+                    tracing::error!("seat open: the account book could not be written");
+                    archive_unstarted(&st, &seat_id, "account_unwritten", "aibd:account_unwritten")
+                        .await;
+                    return internal();
                 }
             }
             match start_session(&st, &seat_id, &card, argv, &cwd, &req.mode).await {
@@ -2814,8 +3192,16 @@ pub fn withheld_for(mode: &str) -> Vec<String> {
     }
 }
 
+/// A gate's refusal as `session_error`: its code and message, and `why` when the message ends
+/// with one of aibd's own fixed words for it ([`crate::revive::start_reason`]: `agy_version`,
+/// `brand_unrecognised`, …), so the page says what to do without reading the message (Andy's
+/// n=60 try 11-29; 3e53b 04:50: fixed words only). `why` is left out otherwise.
 fn session_refused(e: &ApiError) -> serde_json::Value {
-    serde_json::json!({"code": e.0.as_str(), "message": e.1})
+    let mut v = serde_json::json!({"code": e.0.as_str(), "message": e.1});
+    if let Some(why) = crate::revive::start_reason(&e.1) {
+        v["why"] = serde_json::json!(why);
+    }
+    v
 }
 
 /// The env aibd sets for a seat's provider ([`crate::allowlist::SEAT_ENV`]): which seat,
@@ -2904,9 +3290,11 @@ pub(crate) async fn start_session(
         // S89-live-9: the provider reads its messages from stdin
         input: true,
     };
-    let (mut req, asked) = crate::sessions::gate(st, req)
+    let gated = crate::sessions::gate(st, req)
         .await
-        .map_err(|e| session_refused(&e))?;
+        .map_err(|e| session_refused(&e));
+    start_refused_note(seat_id, gated.as_ref().err());
+    let (mut req, asked) = gated?;
     // after the gate: a request may not set these, aibd does (allowlist::seat_owned); a
     // copilot seat keeps the home of its own the gate made for it, and its pin (3e53b 11-26)
     let own_home: Vec<(String, String)> = req
@@ -2915,8 +3303,46 @@ pub(crate) async fn start_session(
         .filter(|(k, _)| crate::copilot_wire::OWN_ENV.contains(&k.as_str()))
         .cloned()
         .collect();
+    // and a grok seat the switches the gate gave it (grok_wire::COMPAT_OFF, aibd's value only)
+    let own_grok: Vec<(String, String)> = req
+        .env
+        .iter()
+        .filter(|(k, v)| crate::grok_wire::compat_entry(k, v))
+        .cloned()
+        .collect();
     req.env = seat_env(seat_id, card);
     req.env.extend(own_home);
+    req.env.extend(own_grok);
+    // account-relay (3e53b PRE-READ-multi-account M1): a seat of a second account gets that
+    // account's folder, only when its guard files are the first account's; never a key (M2)
+    match crate::account_relay::seat_env(seat_id) {
+        Ok(Some(kv)) => req.env.push(kv),
+        Ok(None) => {}
+        Err(why) => {
+            return Err(serde_json::json!({"code": why, "reason": why,
+                "message": "主設定改過或帳號夾不對,這一組帳號的席不開(重新連一次帳號夾)"}));
+        }
+    }
+    // M2 (3e53b PRE-READ r2 1.): a Claude API key account's seat reads its key through aibd's
+    // own helper from the system store; the key is in no argument and no variable
+    if let Some(id) = crate::account_relay::key_helper_for(seat_id) {
+        let folded = std::env::current_exe()
+            .ok()
+            .and_then(|exe| crate::account_relay::helper_command(&exe, &id))
+            .is_some_and(|cmd| {
+                crate::account_relay::fold_key_helper(
+                    &mut req.argv,
+                    &cmd,
+                    &crate::account_relay::read_settings,
+                )
+            });
+        if !folded {
+            return Err(
+                serde_json::json!({"code": "key_helper", "reason": "key_helper",
+                "message": "這一組 API Key 帳號的席開不了(設定不能再加取金鑰的方式)"}),
+            );
+        }
+    }
     let mut repo_note: Option<String> = None;
     if mode == "work" {
         req.env
@@ -3129,6 +3555,54 @@ mod tests {
     }
 
     #[test]
+    fn a_work_seat_is_read_denied_aibds_trusted_folder() {
+        let mut argv = aib_seatopen::pipe_argv(
+            "claude",
+            "work",
+            None,
+            "0f1e2d3c-4b5a-4968-8776-655443322110",
+        )
+        .unwrap();
+        let before: Vec<serde_json::Value> = argv
+            .windows(2)
+            .filter(|w| w[0] == "--settings")
+            .filter_map(|w| serde_json::from_str(&w[1]).ok())
+            .collect();
+        assert!(deny_trusted_in_work_settings(&mut argv, "/var/aibd data"));
+        let after: Vec<serde_json::Value> = argv
+            .windows(2)
+            .filter(|w| w[0] == "--settings")
+            .filter_map(|w| serde_json::from_str(&w[1]).ok())
+            .collect();
+        assert_eq!(after.len(), 1, "reason: second_settings");
+        let deny = after[0]["sandbox"]["filesystem"]["denyRead"]
+            .as_array()
+            .unwrap();
+        let want = std::path::Path::new("/var/aibd data").join("trusted");
+        assert!(
+            deny.iter().any(|d| d.as_str() == want.to_str()),
+            "reason: trusted_not_denied {deny:?}"
+        );
+        // what was denied stays denied, the rest of the settings is untouched
+        for d in before[0]["sandbox"]["filesystem"]["denyRead"]
+            .as_array()
+            .unwrap()
+        {
+            assert!(deny.contains(d), "reason: earlier_deny_dropped {d}");
+        }
+        assert_eq!(
+            after[0]["permissions"], before[0]["permissions"],
+            "reason: permissions_changed"
+        );
+        assert_eq!(after[0]["sandbox"]["enabled"], true, "reason: sandbox_off");
+        // no sandbox settings: refused, nothing changed (the open is refused, never unsandboxed)
+        let other = r#"{"permissions":{}}"#;
+        let mut plain = vec!["--settings".to_owned(), other.to_owned()];
+        assert!(!deny_trusted_in_work_settings(&mut plain, "/var/aibd"));
+        assert_eq!(plain[1], other, "reason: denied_into_other_settings");
+    }
+
+    #[test]
     fn a_seat_gets_aibds_one_server_and_its_two_tools_only() {
         let dir = tempfile::tempdir().unwrap();
         let p = keep_talk_config(dir.path(), "u-1", "/opt/aibd", "/var/aibd data").unwrap();
@@ -3262,6 +3736,23 @@ mod tests {
             !talk_args_with(p.to_str().unwrap(), "dgrs", true)[3].contains("brain_note"),
             "reason: dgrs_seat_gets_brain_tool"
         );
+        // B3 slice 4: the host tools are a host seat's only, and it gets no pending, receipt
+        // or brain tool
+        let h = talk_args_with(p.to_str().unwrap(), "host", true);
+        assert!(
+            h[3].ends_with(",mcp__aibd__host_list,mcp__aibd__host_exec"),
+            "reason: host_seat_lacks_host_tools {}",
+            h[3]
+        );
+        for t in ["pending_", "seat_receipt", "brain_note", "seat_verify"] {
+            assert!(!h[3].contains(t), "reason: host_seat_gets {t}");
+        }
+        for m in ["safe", "work", "dgrs"] {
+            assert!(
+                !talk_args_with(p.to_str().unwrap(), m, true)[3].contains("host_exec"),
+                "reason: {m}_seat_gets_host_exec"
+            );
+        }
         let d = talk_args_with(p.to_str().unwrap(), "dgrs", true);
         assert!(
             d[3].ends_with(",mcp__aibd__seat_receipt"),
@@ -3484,7 +3975,153 @@ mod tests {
             perm: None,
             handoff: None,
             mempack: None,
+            account_order: None,
+            hosts: Vec::new(),
         }
+    }
+
+    /// B3 slice 3: the token path never opens a host seat, a page opens one only with hosts,
+    /// and no other mode carries hosts.
+    /// n=60 merge (ebab8 11-29 00:15, c2f0b 00:13): a host seat is a claude seat with other
+    /// tools, on the same accounts: its account order is taken and its account written like any
+    /// seat's (1); a book not written archives it before it starts (2); a host list not kept
+    /// archives it under its own reason first (3). The open's order: hosts kept, account
+    /// written, started.
+    #[test]
+    fn a_host_seat_takes_its_account_order_and_does_not_start_unwritten() {
+        let src = include_str!("seats.rs");
+        // (1) the page's order is checked with no word of the mode, and given to the account
+        // step for every seat
+        let page = &src[src.find("pub async fn page_open(").unwrap()..];
+        let page = &page[..page.find("\n}\n").unwrap()];
+        let check = &page[page
+            .find("if let Some(ids) = req.account_order")
+            .expect("check")..];
+        let check = &check[..check.find("seat_order_check(").expect("checked")];
+        assert!(!check.contains("host"), "reason: host_order_refused");
+        let open = &src[src.find("async fn open_checked_inner(").unwrap()..];
+        let open = &open[..open.find("\n}\n").unwrap()];
+        let hosts = open.find("db.seat_hosts_set(").expect("hosts kept");
+        let assign = open
+            .find("crate::account_relay::assign(")
+            .expect("account step");
+        let start = open.find("start_session(").expect("start");
+        assert!(hosts < assign && assign < start, "reason: order");
+        let step = &open[assign..start];
+        assert!(
+            step.contains("req.account_order.as_deref()"),
+            "reason: order_not_given"
+        );
+        // (2) not written: archived before it starts, for a host seat as for any
+        assert!(
+            step.contains("AssignError::Unwritten")
+                && step.contains("archive_unstarted(")
+                && step.contains("return internal();"),
+            "reason: unwritten_starts"
+        );
+        assert!(
+            !open[hosts..assign].contains(concat!("req.mode != ", "\"host\"")),
+            "reason: host_skips_account"
+        );
+        // (3) the host list not kept: its own reason and who, before the account step
+        let kept = &open[hosts..assign];
+        assert!(
+            kept.contains(concat!("format!(\"hosts_fail_", "{sid}\")"))
+                && kept.contains(concat!("\"aibd:seat_hosts", "_failed\"")),
+            "reason: hosts_fail_reason_changed"
+        );
+    }
+
+    /// Andy 11-29 (n=60; 3e53b 04:50): a gate's refusal carries `why`, one of aibd's own fixed
+    /// words, when its message ends with one; any other refusal has no `why` (the page then
+    /// says only that the seat did not start).
+    /// ebab8 11-29 05:17 (3e53b 05:15): a seat keeps the fixed word of its last gate refusal,
+    /// never its message; a refusal with no word of aibd's, a word that is not aibd's, or the
+    /// gate passing clears it; another seat's is its own.
+    #[test]
+    fn a_seat_keeps_why_its_program_was_last_refused_as_a_fixed_word_only() {
+        let (a, b) = ("seat_refused_why_a", "seat_refused_why_b");
+        let refused = |why: Option<&str>| {
+            let mut e = serde_json::json!({"code": "program_not_allowed",
+                "message": "agy seat not started: /Users/u (agy_version)"});
+            if let Some(w) = why {
+                e["why"] = serde_json::json!(w);
+            }
+            e
+        };
+        assert_eq!(start_refused_why(a), None);
+        start_refused_note(a, Some(&refused(Some("agy_version"))));
+        assert_eq!(
+            start_refused_why(a),
+            Some("agy_version"),
+            "reason: why_not_kept"
+        );
+        assert_eq!(start_refused_why(b), None, "reason: another_seats_why");
+        // a word that is not one of aibd's own is never kept (and clears)
+        start_refused_note(a, Some(&refused(Some("agy seat not started: /Users/u"))));
+        assert_eq!(start_refused_why(a), None, "reason: a_message_kept");
+        start_refused_note(a, Some(&refused(Some("grok_user_setup"))));
+        start_refused_note(a, Some(&refused(None)));
+        assert_eq!(
+            start_refused_why(a),
+            None,
+            "reason: old_why_left_after_another_refusal"
+        );
+        start_refused_note(a, Some(&refused(Some("brand_unrecognised"))));
+        start_refused_note(a, None);
+        assert_eq!(
+            start_refused_why(a),
+            None,
+            "reason: why_left_after_the_gate_passed"
+        );
+        // the list's own key is there from the first, null (a created seat reads back the same)
+        let src = include_str!("seats.rs");
+        assert!(
+            src.contains(concat!(
+                "\"start_refused_why\": serde_json::Value::",
+                "Null,"
+            )),
+            "reason: key_not_in_the_seats_view"
+        );
+        // the model a seat's program said it runs is given the same way (null until it says)
+        assert!(
+            src.contains(concat!("\"model_seen\": serde_json::Value::", "Null,"))
+                && src.contains(concat!("v[\"model_seen\"] = ", "seen;")),
+            "reason: model_seen_not_in_the_seats_view"
+        );
+    }
+
+    #[test]
+    fn a_gate_refusal_says_why_in_a_fixed_word() {
+        let said = |m: &str| session_refused(&ApiError::new(ErrorCode::ProgramNotAllowed, m));
+        let v = said(
+            "agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)",
+        );
+        assert_eq!(v["why"], "agy_version", "reason: why_not_said {v}");
+        assert_eq!(v["code"], "program_not_allowed");
+        assert!(v["message"].as_str().is_some_and(|m| m.contains("1.2.17")));
+        let v = said("program not on the allowlist");
+        assert!(v.get("why").is_none(), "reason: why_made_up {v}");
+        let v = said("a folder named (agy_version) and more");
+        assert!(v.get("why").is_none(), "reason: why_from_the_middle {v}");
+    }
+
+    #[test]
+    fn a_host_seat_opens_from_the_page_with_hosts_only() {
+        assert!(host_open_allowed("host", true, 1));
+        assert!(
+            !host_open_allowed("host", false, 1),
+            "reason: token_path_opens_host"
+        );
+        assert!(
+            !host_open_allowed("host", true, 0),
+            "reason: host_seat_without_hosts"
+        );
+        assert!(host_open_allowed("safe", false, 0));
+        assert!(
+            !host_open_allowed("dgrs", true, 1),
+            "reason: hosts_given_to_another_mode"
+        );
     }
 
     /// 519d0 IFACE r5: a cwd that is missing or is a file is refused with reason `cwd`.
@@ -3775,6 +4412,138 @@ mod tests {
         );
         assert!(preview_refuses("wrok", true), "reason: unknown_mode_let_in");
         assert!(!preview_refuses("dgrs", false));
+        assert!(
+            !preview_refuses("host", true),
+            "reason: host_refused_in_preview"
+        );
+    }
+
+    /// Why a preview may open a host seat (3e53b 4d7d1caa4c N1, c2f0b 11-29 09:58): on this
+    /// computer it has less than a safe seat. Every tool it is allowed is one of aibd's own
+    /// (`mcp__aibd__…`): none of the work seat's list, no shell, no file tool; its program is
+    /// started with no built-in tool and no settings file. Whoever widens a host seat's tools
+    /// meets this test, and [`preview_refuses`] with it.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_host_seat_has_no_tool_of_this_computer_which_is_why_a_preview_opens_it() {
+        assert!(!preview_refuses("host", true));
+        let h = talk_args_with("/tmp/aibd-talk.json", "host", true);
+        assert_eq!(h[2], "--allowedTools");
+        let tools: Vec<&str> = h[3].split(',').collect();
+        for t in &tools {
+            assert!(
+                t.starts_with("mcp__aibd__"),
+                "reason: host_seat_gets_a_tool_not_aibds {t}"
+            );
+        }
+        for w in aib_seatopen::WORK_ALLOWED {
+            assert!(!tools.contains(w), "reason: host_seat_gets_a_work_tool {w}");
+        }
+        for word in [
+            "Bash", "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "Task",
+        ] {
+            assert!(!h[3].contains(word), "reason: host_seat_gets {word}");
+        }
+        for t in HOST_TOOLS {
+            assert!(tools.contains(&t), "reason: host_seat_lacks {t}");
+        }
+        for a in [
+            aib_seatopen::pipe_argv(
+                "claude",
+                "host",
+                None,
+                "11111111-2222-4333-8444-555555555555",
+            ),
+            aib_seatopen::resume_argv(
+                "claude",
+                "host",
+                None,
+                "11111111-2222-4333-8444-555555555555",
+            ),
+        ] {
+            let a = a.expect("reason: host_argv");
+            let at = a
+                .iter()
+                .position(|w| w == "--tools")
+                .expect("reason: built_in_tools_kept");
+            assert_eq!(a[at + 1], "", "reason: built_in_tools_kept");
+            let at = a
+                .iter()
+                .position(|w| w == "--setting-sources")
+                .expect("reason: no_setting_sources");
+            assert_eq!(a[at + 1], "", "reason: settings_file_loaded");
+        }
+    }
+
+    #[test]
+    fn a_refused_open_says_why_on_the_requests_log_line() {
+        let r = Refusal("preview_no_dgrs", "words").into_response();
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            r.extensions()
+                .get::<crate::guard::LoggedCode>()
+                .map(|c| c.0),
+            Some("preview_no_dgrs"),
+            "reason: reason_not_logged"
+        );
+    }
+
+    /// ebab8 11-29 09:56 (Andy's run 09:53: the fingerprint was pressed, then the open was
+    /// refused): what needs no person refuses an open before any window of the owner's.
+    #[test]
+    fn an_open_that_needs_no_person_to_refuse_asks_for_no_fingerprint() {
+        let why = |p: &str, m: &str, preview: bool| open_refused_early(p, m, preview).map(|r| r.0);
+        assert_eq!(why("claude", "dgrs", true), Some("preview_no_dgrs"));
+        // a preview does not refuse a host seat; whether the brand opens one here is the next
+        // check's: on Windows claude has no host mode yet (aib-seatopen pipe_modes), so the
+        // refusal there is the brand's, never the preview's (ebab8 andywin n61g 11-29)
+        let host_in_preview = if aib_seatopen::pipe_modes("claude").contains(&"host") {
+            None
+        } else {
+            Some("provider_mode_unsupported")
+        };
+        assert_eq!(
+            why("claude", "host", true),
+            host_in_preview,
+            "reason: host_refused_in_preview"
+        );
+        assert_ne!(
+            why("claude", "host", true),
+            Some("preview_no_dgrs"),
+            "reason: host_refused_by_the_preview"
+        );
+        assert_eq!(why("claude", "safe", true), None);
+        assert_eq!(why("claude", "dgrs", false), None);
+        assert_eq!(why("nobody", "safe", false), Some("provider"));
+        assert_eq!(why("claude", "wrok", false), Some("mode"));
+        assert_eq!(
+            why("codex", "host", false),
+            Some("provider_mode_unsupported")
+        );
+        // the page's open says it before each place the owner is asked, and check_open again
+        let src = include_str!("seats.rs");
+        let page = &src[src.find("pub async fn page_open(").expect("page_open")..];
+        let page = &page[..page.find("\n}\n").expect("end")];
+        let early = page
+            .find("open_refused_early(")
+            .expect("reason: not_asked_early");
+        for ask in [
+            "host_open_check(&st",
+            "crate::repos::open_ask_plain(",
+            "crate::perm_apply::template_at(",
+            "repo_tree(&st",
+        ] {
+            let at = page
+                .find(ask)
+                .unwrap_or_else(|| panic!("reason: ask_moved {ask}"));
+            assert!(early < at, "reason: asked_before_the_refusal {ask}");
+        }
+        let check = &src[src.find("fn check_open(").expect("check_open")..];
+        let check = &check[..check.find("\n}\n").expect("end")];
+        assert!(
+            check.contains("open_refused_early("),
+            "reason: check_open_lost_it"
+        );
     }
 
     /// 5d33a M1 on ecf54f91d / CHECK r2 §4: a work seat's folder is under <data>/seat-work by its

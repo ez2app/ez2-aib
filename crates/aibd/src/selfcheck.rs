@@ -532,6 +532,23 @@ pub fn pairing_row(env_value: Option<&str>, windows: bool) -> Row {
     row
 }
 
+/// web-live (3e53b PRE-READ-web-live r1, L1 on f2919c14): every selfcheck has this row with
+/// `web_live` = `true` / `false`; the release smoke wants rc 0, JSON, and exactly `false`, and
+/// stops on anything else (a crash, an empty answer, another shape).
+pub fn web_live_row(on: bool) -> Row {
+    let mut row = if on {
+        Row::new(
+            "web_live",
+            Status::Unverified,
+            "DEV build: page files may be read from a folder (AIBD_WEB_LIVE or <data>/web-live); anything that can write that folder changes the built-in page; never ship this build",
+        )
+    } else {
+        Row::new("web_live", Status::Ok, "off")
+    };
+    row.notes.push(("web_live", on.to_string()));
+    row
+}
+
 /// 1 when any row failed, else 0.
 pub fn exit_code(rows: &[Row]) -> u8 {
     u8::from(rows.iter().any(|r| matches!(r.status, Status::Failed(_))))
@@ -920,5 +937,24 @@ mod tests {
             status_of(&rows(cfg(), &l, &K, "linux", nw(), None), "sigchld"),
             "ok"
         );
+    }
+}
+
+#[cfg(test)]
+mod web_live_row_tests {
+    /// web-live: every build has the row; its `web_live` is what the release smoke reads (WL3).
+    #[test]
+    fn web_live_row_says_true_or_false() {
+        let off = super::render_json(&[super::web_live_row(false)]).to_string();
+        assert!(off.contains("\"name\":\"web_live\"") && off.contains("\"web_live\":\"false\""));
+        let on = super::render_json(&[super::web_live_row(true)]).to_string();
+        assert!(on.contains("\"web_live\":\"true\""));
+    }
+
+    /// WL4: a normal build is not a web-live build (the constant hard-coded true goes red).
+    #[cfg(not(feature = "web-live"))]
+    #[test]
+    fn a_normal_build_is_not_web_live() {
+        assert!(!std::hint::black_box(crate::static_files::WEB_LIVE));
     }
 }

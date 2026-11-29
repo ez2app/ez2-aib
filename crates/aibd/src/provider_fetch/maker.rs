@@ -64,27 +64,67 @@ pub fn signed_by_maker(provider: &str, path: &Path, file: &File) -> Result<(), &
     let Some((org, team)) = maker(provider) else {
         return Err(ERR_NOT_OFFERED);
     };
+    // the open file's own metadata and content: the very file checked, once until it changes
+    // (3e53b M10: content, not only times, for a check that lets a program run)
+    let stamp = || content_stamp_of(file);
     #[cfg(windows)]
     {
         let _ = team;
-        aib_sys::wintrust::signed_by_org(path, file, org, aib_sys::wintrust::Revocation::WholeChain)
+        checked_once(
+            "win_org",
+            org,
+            path,
+            stamp,
+            std::time::Instant::now(),
+            || {
+                aib_sys::wintrust::signed_by_org(
+                    path,
+                    file,
+                    org,
+                    aib_sys::wintrust::Revocation::WholeChain,
+                )
+            },
+        )
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = (org, file);
-        mac_codesign(path, &mac_requirement(team))
+        let _ = org;
+        checked_once(
+            "mac_maker",
+            team,
+            path,
+            stamp,
+            std::time::Instant::now(),
+            || mac_codesign(path, &mac_requirement(team)),
+        )
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        let _ = (org, team, path, file);
-        Err(ERR_NOT_OFFERED)
+        // no check here: a no, never kept
+        let _ = (org, team);
+        checked_once("none", "", path, stamp, std::time::Instant::now(), || {
+            Err(ERR_NOT_OFFERED)
+        })
     }
 }
 
 /// The macOS Team ID each program a session policy may name is signed with (the values `aibd
 /// ctl policy init` has always checked; claude's is also [`MAKERS`]'). 3e53b PLAN-mac-firstrun
 /// r1 f: one table for the terminal and the page.
-pub const POLICY_TEAMS: [(&str, &str); 2] = [("claude", "Q6L2SF6YDW"), ("codex", "2DC432GLL2")];
+/// grok (BUG-addai-picker B3, 08de5 11-28): xAI's Team ID, read off this Mac's grok 1.0.70 with
+/// `codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = …"`.
+/// copilot (6770f 11-28, f163c NARROW-copilot-install-ways): GitHub's, read the same way off
+/// this Mac's npm install's own native file, `@github/copilot-darwin-arm64/copilot` 1.0.97
+/// (Developer ID Application: GitHub (VEKTX9H2N7)); npm's `npm-loader.js` only spawns it.
+pub const POLICY_TEAMS: [(&str, &str); 5] = [
+    ("claude", "Q6L2SF6YDW"),
+    ("codex", "2DC432GLL2"),
+    ("grok", "5Y6N3AJ54S"),
+    // B4 (08de5 11-28): /opt/homebrew/bin/agy 1.5.19, Developer ID Application: Google LLC
+    // (EQHXZ8M8AV) -> Developer ID CA -> Apple Root CA, the requirement checked with codesign
+    ("agy", "EQHXZ8M8AV"),
+    ("copilot", "VEKTX9H2N7"),
+];
 
 /// `name`'s Team ID in [`POLICY_TEAMS`].
 pub fn policy_team(name: &str) -> Option<&'static str> {
@@ -94,13 +134,379 @@ pub fn policy_team(name: &str) -> Option<&'static str> {
         .map(|(_, t)| *t)
 }
 
+/// The Windows Authenticode leaf subject O each program a session policy may name with a signer
+/// is signed with, compared whole (3e53b 11-28: not a thumbprint or a CA, GitHub's leaf lives
+/// days). copilot (f163c NARROW-copilot-install-ways, andywin copilot.exe 1.0.117): `GitHub,
+/// Inc.`, its leaf's O read as it is (PrintableString 4769744875622c20496e632e). The other
+/// providers wait for their own measure (path only on Windows, as before).
+pub const POLICY_ORGS: [(&str, &str); 1] = [("copilot", "GitHub, Inc.")];
+
+/// `name`'s Windows signer in [`POLICY_ORGS`].
+pub fn policy_org(name: &str) -> Option<&'static str> {
+    POLICY_ORGS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, o)| *o)
+}
+
+/// Whether the file at `path` (its real path) is Authenticode-signed through a root Windows
+/// trusts, its leaf's subject O exactly `org` (`WinVerifyTrust`, no UI). `revocation` as the
+/// caller says (the policy's writing checks the whole chain; a seat start, as a download's
+/// start, none).
+#[cfg(windows)]
+pub fn win_signed_by_org(
+    path: &Path,
+    org: &str,
+    revocation: aib_sys::wintrust::Revocation,
+) -> Result<(), &'static str> {
+    let file = File::open(path).map_err(|_| "not_trusted")?;
+    aib_sys::wintrust::signed_by_org(path, &file, org, revocation)
+}
+
+/// [`win_signed_by_org`] with the whole chain, once per file until it changes, kept by its
+/// metadata as [`mac_signed_by_team`] `Look` is (the page's and the guide's look, and the
+/// policy's writing, which on macOS reads the same kept answer). A seat open does not use it.
+#[cfg(windows)]
+pub fn win_signed_by_org_look(path: &Path, org: &str) -> Result<(), &'static str> {
+    checked_once(
+        "win_org_look",
+        org,
+        path,
+        || std::fs::metadata(path).ok().map(|m| stamp_of(&m)),
+        std::time::Instant::now(),
+        || win_signed_by_org(path, org, aib_sys::wintrust::Revocation::WholeChain),
+    )
+}
+
+/// [`win_signed_by_org_look`] made now, never from a kept answer, its answer kept for the
+/// looks after (the policy's writing; 3e53b REVIEW-copilotnode r7 L1).
+#[cfg(windows)]
+pub fn win_signed_by_org_now(path: &Path, org: &str) -> Result<(), &'static str> {
+    checked_now(
+        "win_org_look",
+        org,
+        path,
+        || std::fs::metadata(path).ok().map(|m| stamp_of(&m)),
+        std::time::Instant::now(),
+        || win_signed_by_org(path, org, aib_sys::wintrust::Revocation::WholeChain),
+    )
+}
+
+/// [`win_signed_by_org_look`] from what is kept only: `None` ⇒ not known yet (the caller
+/// checks off its own thread and answers `checking`; 3e53b REVIEW-integ-n55 N1: before, a
+/// Windows look said native with no check at all). A file that cannot be read is a no.
+#[cfg(windows)]
+pub fn win_signed_by_org_cached(path: &Path, org: &str) -> Option<Result<(), &'static str>> {
+    let Some(st) = std::fs::metadata(path).ok().map(|m| stamp_of(&m)) else {
+        return Some(Err("not_trusted"));
+    };
+    cached_answer("win_org_look", org, path, &st, std::time::Instant::now())
+}
+
 /// Whether the file at `path` (its real path: a link is resolved by the caller) is signed
 /// through Apple's root with a Developer ID leaf of `team`, in one codesign call with the
 /// requirement (3e53b r1 f g: not `--verify` then reading `-dv`, which a self-signed file
 /// passes). `Err("not_trusted")` otherwise.
+///
+/// One codesign per file until it changes (ebab8 11-28 09:54: GET /guide took 7-15 s). `Look`
+/// (the page's and the guide's look) keys the file by its metadata; `Open` (a seat open, the
+/// check that stands) by its content's SHA-256 too, so a file rewritten in place with its times
+/// put back is checked again (3e53b OPINION-guide M10). The two never share an answer.
 #[cfg(target_os = "macos")]
-pub fn mac_signed_by_team(path: &Path, team: &str) -> Result<(), &'static str> {
-    mac_codesign(path, &mac_requirement(team))
+pub fn mac_signed_by_team(path: &Path, team: &str, strength: Strength) -> Result<(), &'static str> {
+    let check = || mac_codesign(path, &mac_requirement(team));
+    let now = std::time::Instant::now();
+    match strength {
+        Strength::Look => checked_once(
+            "mac_team_look",
+            team,
+            path,
+            || std::fs::metadata(path).ok().map(|m| stamp_of(&m)),
+            now,
+            check,
+        ),
+        Strength::Open => checked_once(
+            "mac_team_open",
+            team,
+            path,
+            || content_stamp_at(path),
+            now,
+            check,
+        ),
+    }
+}
+
+/// [`mac_signed_by_team`] `Look` made now, never from a kept answer, its answer kept for the
+/// looks after (the policy's writing; 3e53b REVIEW-copilotnode r7 L1).
+#[cfg(target_os = "macos")]
+pub fn mac_signed_by_team_now(path: &Path, team: &str) -> Result<(), &'static str> {
+    checked_now(
+        "mac_team_look",
+        team,
+        path,
+        || std::fs::metadata(path).ok().map(|m| stamp_of(&m)),
+        std::time::Instant::now(),
+        || mac_codesign(path, &mac_requirement(team)),
+    )
+}
+
+/// [`mac_signed_by_team`] `Look` from what is kept only: `None` ⇒ not known yet (the caller
+/// checks off its own thread and answers `checking`; DECISION-guide-nonblocking §二 2). A file
+/// that cannot be read is a no.
+#[cfg(target_os = "macos")]
+pub fn mac_signed_by_team_cached(path: &Path, team: &str) -> Option<Result<(), &'static str>> {
+    let Some(st) = std::fs::metadata(path).ok().map(|m| stamp_of(&m)) else {
+        return Some(Err("not_trusted"));
+    };
+    cached_answer("mac_team_look", team, path, &st, std::time::Instant::now())
+}
+
+/// [`mac_signed_by_team`] `Look`'s kept answer whatever its age, and whether it is fresh
+/// ([`kept_answer_any_age`]: what a page shows only). `None` ⇒ never checked, or the file changed.
+#[cfg(target_os = "macos")]
+pub fn mac_signed_by_team_kept(
+    path: &Path,
+    team: &str,
+) -> Option<(Result<(), &'static str>, bool)> {
+    let st = std::fs::metadata(path).ok().map(|m| stamp_of(&m))?;
+    kept_answer_any_age("mac_team_look", team, path, &st, std::time::Instant::now())
+}
+
+/// [`win_signed_by_org_look`]'s kept answer whatever its age ([`mac_signed_by_team_kept`]).
+#[cfg(windows)]
+pub fn win_signed_by_org_kept(path: &Path, org: &str) -> Option<(Result<(), &'static str>, bool)> {
+    let st = std::fs::metadata(path).ok().map(|m| stamp_of(&m))?;
+    kept_answer_any_age("win_org_look", org, path, &st, std::time::Instant::now())
+}
+
+/// How a signature check's answer is kept ([`mac_signed_by_team`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Strength {
+    /// The file's metadata: a look that shows, never one that lets a program run.
+    Look,
+    /// The metadata and the content's SHA-256: what a seat open (the check that stands) uses.
+    Open,
+}
+
+/// [`stamp_of`] with the SHA-256 of everything `r` gives (the file's content).
+pub fn content_stamp(m: &std::fs::Metadata, r: &mut impl std::io::Read) -> Option<Stamp> {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let k = r.read(&mut buf).ok()?;
+        if k == 0 {
+            break;
+        }
+        h.update(buf.get(..k)?);
+    }
+    let mut s = stamp_of(m);
+    s.sha = Some(h.finalize().into());
+    Some(s)
+}
+
+/// [`content_stamp`] of the file at `path`.
+pub fn content_stamp_at(path: &Path) -> Option<Stamp> {
+    let mut f = File::open(path).ok()?;
+    let m = f.metadata().ok()?;
+    content_stamp(&m, &mut f)
+}
+
+/// [`content_stamp`] of an open file, read from its start and put back at its start.
+pub fn content_stamp_of(file: &File) -> Option<Stamp> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = file;
+    f.seek(SeekFrom::Start(0)).ok()?;
+    let m = f.metadata().ok()?;
+    let s = content_stamp(&m, &mut f);
+    f.seek(SeekFrom::Start(0)).ok()?;
+    s
+}
+
+/// How long a signature found good is taken as good for the very same file (ebab8 11-28 09:54).
+pub const SIG_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// What tells one file from another for [`checked_once`]: its size and last write, and on
+/// unix its inode, device and status-change time (ctime: set by the system on any write,
+/// rename or mode change, not by a program); on Windows its creation and last write times.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    a: u64,
+    b: u64,
+    c: i64,
+    /// The content's SHA-256 ([`content_stamp`]); none for a look ([`Strength::Look`]).
+    sha: Option<[u8; 32]>,
+}
+
+/// [`Stamp`] of a file's metadata.
+pub fn stamp_of(m: &std::fs::Metadata) -> Stamp {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Stamp {
+            len: m.len(),
+            modified: m.modified().ok(),
+            a: m.ino(),
+            b: m.dev(),
+            c: m.ctime()
+                .wrapping_mul(1_000_000_000)
+                .wrapping_add(m.ctime_nsec()),
+            sha: None,
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        Stamp {
+            len: m.len(),
+            modified: m.modified().ok(),
+            a: m.creation_time(),
+            b: m.last_write_time(),
+            c: 0,
+            sha: None,
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Stamp {
+            len: m.len(),
+            modified: m.modified().ok(),
+            a: 0,
+            b: 0,
+            c: 0,
+            sha: None,
+        }
+    }
+}
+
+type SeenKey = (&'static str, String, PathBuf);
+type Seen =
+    std::collections::HashMap<SeenKey, (Stamp, std::time::Instant, Result<(), &'static str>)>;
+static SIG_SEEN: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
+
+/// How long a no is answered again without a new check (DECISION-guide-nonblocking §二 2: a
+/// broken program is not checked on every read; it is still a no, never a yes).
+pub const NO_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The kept answer for `path` whose stamp is `now_stamp`: a yes younger than [`SIG_TTL`], a no
+/// younger than [`NO_TTL`]; none ⇒ it has to be checked.
+pub fn cached_answer(
+    what: &'static str,
+    who: &str,
+    path: &Path,
+    now_stamp: &Stamp,
+    now: std::time::Instant,
+) -> Option<Result<(), &'static str>> {
+    let key = (what, who.to_owned(), path.to_path_buf());
+    let g = SIG_SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    cached_answer_in(g.as_ref(), &key, now_stamp, now)
+}
+
+/// [`cached_answer`] in `seen` (its lock held by the caller).
+fn cached_answer_in(
+    seen: Option<&Seen>,
+    key: &SeenKey,
+    now_stamp: &Stamp,
+    now: std::time::Instant,
+) -> Option<Result<(), &'static str>> {
+    let (s, at, got) = seen?.get(key)?;
+    let age = now.saturating_duration_since(*at);
+    let fresh = if got.is_ok() {
+        age < SIG_TTL
+    } else {
+        age < NO_TTL
+    };
+    (*s == *now_stamp && fresh).then_some(*got)
+}
+
+/// The kept answer for `path` whose stamp is `now_stamp` whatever its age, and whether it is
+/// still within [`SIG_TTL`] / [`NO_TTL`] (08de5 11-28, n=55: the page's GET session-policy
+/// waited seconds for codesign once the 10 minutes were up). For what a page shows only, never
+/// for what is written or run: the policy's writing checks now ([`checked_now`]), a seat open by
+/// content ([`Strength::Open`]). Another file, or this one changed, has no answer.
+pub fn kept_answer_any_age(
+    what: &'static str,
+    who: &str,
+    path: &Path,
+    now_stamp: &Stamp,
+    now: std::time::Instant,
+) -> Option<(Result<(), &'static str>, bool)> {
+    let key = (what, who.to_owned(), path.to_path_buf());
+    let g = SIG_SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, _, got) = g.as_ref()?.get(&key)?;
+    if *s != *now_stamp {
+        return None;
+    }
+    Some((
+        *got,
+        cached_answer_in(g.as_ref(), &key, now_stamp, now).is_some(),
+    ))
+}
+
+/// `check` (a signature check of `path` for signer `who`) once per file: the answer is kept
+/// while the file's [`Stamp`] (read by `stamp`) is the same, a yes for [`SIG_TTL`], a no for
+/// [`NO_TTL`]; another file, a changed one or a later time checks again, and a file that
+/// changed while it was checked, or a check that gave no answer ([`ERR_UNCHECKED`]), is not
+/// kept. Not a looser check: the same file gets the same
+/// answer the platform gave it.
+pub fn checked_once(
+    what: &'static str,
+    who: &str,
+    path: &Path,
+    stamp: impl Fn() -> Option<Stamp>,
+    now: std::time::Instant,
+    check: impl FnOnce() -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    let Some(before) = stamp() else {
+        return check();
+    };
+    if let Some(got) = cached_answer(what, who, path, &before, now) {
+        return got;
+    }
+    kept_check(what, who, path, before, &stamp, now, check)
+}
+
+/// `check` made now whatever is kept, its answer kept as [`checked_once`] keeps one (for the
+/// looks after). The policy's writing (3e53b REVIEW-copilotnode r7 L1): a kept yes is keyed by
+/// metadata the same account can put back, and the writing is the one check of revocation, so
+/// it never takes one.
+pub fn checked_now(
+    what: &'static str,
+    who: &str,
+    path: &Path,
+    stamp: impl Fn() -> Option<Stamp>,
+    now: std::time::Instant,
+    check: impl FnOnce() -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    match stamp() {
+        Some(before) => kept_check(what, who, path, before, &stamp, now, check),
+        None => check(),
+    }
+}
+
+fn kept_check(
+    what: &'static str,
+    who: &str,
+    path: &Path,
+    before: Stamp,
+    stamp: &impl Fn() -> Option<Stamp>,
+    now: std::time::Instant,
+    check: impl FnOnce() -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    let got = check();
+    if got != Err(ERR_UNCHECKED) && stamp().as_ref() == Some(&before) {
+        SIG_SEEN
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(Default::default)
+            .insert(
+                (what, who.to_owned(), path.to_path_buf()),
+                (before, now, got),
+            );
+    }
+    got
 }
 
 /// `/usr/bin/codesign --verify --strict -R=<requirement> <path>`, empty environment, nothing
@@ -108,25 +514,31 @@ pub fn mac_signed_by_team(path: &Path, team: &str) -> Result<(), &'static str> {
 /// narrowing, IFACE §3.3, said as is.)
 #[cfg(target_os = "macos")]
 fn mac_codesign(path: &Path, requirement: &str) -> Result<(), &'static str> {
-    let ok = std::process::Command::new("/usr/bin/codesign")
-        .arg("--verify")
+    use std::os::unix::process::CommandExt;
+    let mut c = std::process::Command::new("/usr/bin/codesign");
+    c.arg("--verify")
         .arg("--strict")
         .arg(format!("-R={requirement}"))
         .arg("--")
         .arg(path)
         .env_clear()
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if ok {
-        Ok(())
-    } else {
-        Err("not_trusted")
+        .process_group(0);
+    // out of the darwin background tier aibd's children inherit: the same codesign took
+    // 7.2-12.3 s background against 1.8-2.0 s (6770f 11-28 10:40; ebab8 10:41, B1)
+    aib_sys::background::foreground_child(&mut c);
+    // a bound, and at the bound its group is killed and reaped (DECISION-guide-nonblocking §二 2)
+    let (code, _) = crate::gh_view::run_timed(c, &crate::timers::CODESIGN_WAIT, None);
+    match code {
+        Some(0) => Ok(()),
+        Some(_) => Err("not_trusted"),
+        // not started, or killed at the bound: no answer, never kept as a no
+        None => Err(ERR_UNCHECKED),
     }
 }
+
+/// A signature check that gave no answer (not started, or killed at its bound): a refusal
+/// where it is asked, never kept by [`checked_once`] (a slow check is not a broken program).
+pub const ERR_UNCHECKED: &str = "not_checked";
 
 /// The refusal when a program in aibd's providers folder has no row in the measured table.
 pub const ERR_UNMEASURED: &str = "provider_unmeasured";
@@ -231,6 +643,268 @@ pub fn fetch_measured(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ebab8 11-28 09:54: a signature is checked once per file; the same file again (the
+    /// guide's next GET, a seat open) starts no check; a changed or replaced file, ten minutes
+    /// later, or a no checks again.
+    /// GO1 (3e53b 11-28 10:01, OPINION-guide M10): a file rewritten in place with its write time
+    /// put back keeps every metadata field a program can set; the content key still differs, so
+    /// a seat open checks it again. A look's answer is never a seat open's.
+    #[test]
+    fn a_file_rewritten_in_place_with_its_time_put_back_is_checked_again_at_open() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("claude");
+        std::fs::write(&p, b"aaaa").unwrap();
+        let m = std::fs::metadata(&p).unwrap();
+        // the same metadata, other bytes: other keys
+        let a = content_stamp(&m, &mut &b"aaaa"[..]).unwrap();
+        let b = content_stamp(&m, &mut &b"bbbb"[..]).unwrap();
+        assert_ne!(a, b, "reason: content_not_in_the_key");
+        assert_eq!(a, content_stamp(&m, &mut &b"aaaa"[..]).unwrap());
+        assert_ne!(a, stamp_of(&m), "reason: look_key_is_an_open_key");
+        // the real file: rewritten in place, its write time put back
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let yes = || {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        };
+        let st = || content_stamp_at(&p);
+        let t0 = std::time::Instant::now();
+        checked_once("test_go1", "T", &p, st, t0, yes).unwrap();
+        let was = m.modified().unwrap();
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().write(true).open(&p).unwrap();
+            f.write_all(b"bbbb").unwrap();
+            f.set_modified(was).unwrap();
+        }
+        assert_eq!(std::fs::metadata(&p).unwrap().modified().unwrap(), was);
+        checked_once("test_go1", "T", &p, st, t0, yes).unwrap();
+        assert_eq!(
+            n.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "reason: rewritten_file_not_checked_again"
+        );
+        // an open file is read from its start and left at its start
+        let f = std::fs::File::open(&p).unwrap();
+        assert!(content_stamp_of(&f).is_some());
+        {
+            use std::io::Read;
+            let mut back = String::new();
+            (&f).read_to_string(&mut back).unwrap();
+            assert_eq!(back, "bbbb", "reason: file_left_past_its_start");
+        }
+    }
+
+    /// 3e53b REVIEW-copilotnode r7 L1: the policy's writing checks now even with a yes kept,
+    /// and keeps its own answer for the looks after; a no it gets replaces the kept yes.
+    #[test]
+    fn a_check_made_now_takes_nothing_kept_and_keeps_its_answer() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("copilot");
+        std::fs::write(&p, b"a").unwrap();
+        let st = || std::fs::metadata(&p).ok().map(|m| stamp_of(&m));
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let yes = || {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        };
+        let t0 = std::time::Instant::now();
+        checked_once("test_now", "T1", &p, st, t0, yes).unwrap();
+        assert_eq!(checked_now("test_now", "T1", &p, st, t0, yes), Ok(()));
+        assert_eq!(
+            n.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "reason: write_took_kept_yes"
+        );
+        assert_eq!(
+            checked_now("test_now", "T1", &p, st, t0, || Err("not_trusted")),
+            Err("not_trusted")
+        );
+        let s = st().unwrap();
+        assert_eq!(
+            cached_answer("test_now", "T1", &p, &s, t0),
+            Some(Err("not_trusted")),
+            "reason: write_answer_not_kept"
+        );
+    }
+
+    /// 08de5 11-28 (n=55 GET session-policy slow): a kept answer past its time is still the
+    /// very same file's (fresh false), and none at all once the file changed.
+    #[test]
+    fn a_shown_answer_past_its_time_is_the_same_files_only() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("grok");
+        std::fs::write(&p, b"a").unwrap();
+        let st = || std::fs::metadata(&p).ok().map(|m| stamp_of(&m));
+        let t0 = std::time::Instant::now();
+        assert_eq!(
+            kept_answer_any_age("test_any", "T1", &p, &st().unwrap(), t0),
+            None,
+            "reason: answer_never_checked"
+        );
+        checked_once("test_any", "T1", &p, st, t0, || Ok(())).unwrap();
+        let s = st().unwrap();
+        assert_eq!(
+            kept_answer_any_age("test_any", "T1", &p, &s, t0),
+            Some((Ok(()), true))
+        );
+        let late = t0 + SIG_TTL + std::time::Duration::from_secs(1);
+        assert_eq!(cached_answer("test_any", "T1", &p, &s, late), None);
+        assert_eq!(
+            kept_answer_any_age("test_any", "T1", &p, &s, late),
+            Some((Ok(()), false)),
+            "reason: stale_answer_not_shown"
+        );
+        std::fs::write(&p, b"bb").unwrap();
+        assert_eq!(
+            kept_answer_any_age("test_any", "T1", &p, &st().unwrap(), late),
+            None,
+            "reason: changed_file_shown_old_answer"
+        );
+    }
+
+    #[test]
+    fn a_signature_is_checked_once_per_file_until_it_changes() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("claude");
+        std::fs::write(&p, b"a").unwrap();
+        let st = || std::fs::metadata(&p).ok().map(|m| stamp_of(&m));
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let yes = || {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        };
+        let count = || n.load(std::sync::atomic::Ordering::SeqCst);
+        let t0 = std::time::Instant::now();
+        assert_eq!(checked_once("test_once", "T1", &p, st, t0, yes), Ok(()));
+        assert_eq!(checked_once("test_once", "T1", &p, st, t0, yes), Ok(()));
+        assert_eq!(count(), 1, "reason: checked_again_for_the_same_file");
+        // another signer is its own answer
+        checked_once("test_once", "T2", &p, st, t0, yes).unwrap();
+        assert_eq!(count(), 2, "reason: other_signer_taken_from_cache");
+        // a file put in its place (same size, another file) is checked again
+        let q = t.path().join("new");
+        std::fs::write(&q, b"b").unwrap();
+        // the new file's own write time, as one put there later has. A look's stamp on Windows
+        // is the size and the times alone (no file identity as a Unix inode gives), and two
+        // files written within one tick of the clock read the same there (#904 windows-latest,
+        // 11-29: "left 2 right 3" once in 34 runs). A look only shows; the check that lets a
+        // program run goes by the content too (content_stamp, the test above).
+        let was = std::fs::metadata(&p).unwrap().modified().unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&q)
+            .unwrap()
+            .set_modified(was + std::time::Duration::from_secs(2))
+            .unwrap();
+        std::fs::rename(&q, &p).unwrap();
+        checked_once("test_once", "T1", &p, st, t0, yes).unwrap();
+        assert_eq!(count(), 3, "reason: replaced_file_taken_from_cache");
+        // a longer one too
+        std::fs::write(&p, b"bigger").unwrap();
+        checked_once("test_once", "T1", &p, st, t0, yes).unwrap();
+        assert_eq!(count(), 4, "reason: changed_file_taken_from_cache");
+        checked_once("test_once", "T1", &p, st, t0, yes).unwrap();
+        assert_eq!(count(), 4);
+        // ten minutes on: checked again
+        checked_once("test_once", "T1", &p, st, t0 + SIG_TTL, yes).unwrap();
+        assert_eq!(count(), 5, "reason: kept_past_the_ttl");
+        // a no is kept for NO_TTL only (DECISION-guide-nonblocking §二 2), and still a no
+        let m = std::sync::atomic::AtomicUsize::new(0);
+        let no = || {
+            m.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err("not_trusted")
+        };
+        let r = t.path().join("other");
+        std::fs::write(&r, b"x").unwrap();
+        let st2 = || std::fs::metadata(&r).ok().map(|m| stamp_of(&m));
+        assert_eq!(
+            checked_once("test_once", "T1", &r, st2, t0, no),
+            Err("not_trusted")
+        );
+        assert_eq!(
+            checked_once("test_once", "T1", &r, st2, t0, no),
+            Err("not_trusted")
+        );
+        assert_eq!(
+            m.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "reason: a_no_checked_on_every_read"
+        );
+        assert_eq!(
+            checked_once("test_once", "T1", &r, st2, t0 + NO_TTL, no),
+            Err("not_trusted")
+        );
+        assert_eq!(
+            m.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "reason: a_no_kept_past_its_ttl"
+        );
+        // a check with no answer (killed at its bound) is never kept, not even as a no
+        let k = std::sync::atomic::AtomicUsize::new(0);
+        let unchecked = || {
+            k.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(ERR_UNCHECKED)
+        };
+        let u = t.path().join("slow");
+        std::fs::write(&u, b"s").unwrap();
+        let st3 = || std::fs::metadata(&u).ok().map(|m| stamp_of(&m));
+        for _ in 0..2 {
+            assert_eq!(
+                checked_once("test_once", "T1", &u, st3, t0, unchecked),
+                Err(ERR_UNCHECKED)
+            );
+        }
+        assert_eq!(
+            k.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "reason: an_unanswered_check_was_kept"
+        );
+        // the production checks go through it (macOS codesign for the policy and seat open,
+        // the maker check with Windows Authenticode)
+        let src = include_str!("maker.rs").replace("\r\n", "\n");
+        for want in [
+            "Strength::Open => checked_once(\n            \"mac_team_open\",\n            team,\n            path,\n            || content_stamp_at(path),",
+            "let stamp = || content_stamp_of(file);",
+            "checked_once(\n            \"win_org\",",
+            "checked_once(\n            \"mac_maker\",",
+        ] {
+            assert!(src.contains(want), "reason: check_not_cached {want}");
+        }
+    }
+
+    /// GO7 (3e53b): codesign runs in its own group under a registered bound; at the bound the
+    /// group is killed and reaped by `run_timed` (its kill is proved in gh_view's
+    /// a_child_left_holding_the_output_is_killed_at_the_limit) and the answer is "no answer"
+    #[test]
+    fn codesign_is_bounded_and_killed_with_its_group() {
+        let src = include_str!("maker.rs").replace("\r\n", "\n");
+        let code = src.split("#[cfg(test)]").next().unwrap();
+        let f = code
+            .split("fn mac_codesign(")
+            .nth(1)
+            .and_then(|s| s.split("\n}\n").next())
+            .unwrap();
+        for want in [
+            ".process_group(0);",
+            "crate::gh_view::run_timed(c, &crate::timers::CODESIGN_WAIT, None);",
+            "None => Err(ERR_UNCHECKED),",
+            "aib_sys::background::foreground_child(&mut c);",
+        ] {
+            assert!(f.contains(want), "reason: codesign_unbounded {want}");
+        }
+        assert!(
+            !f.contains(".output()") && !f.contains(".status()"),
+            "reason: codesign_waits_unbounded"
+        );
+        assert!(
+            crate::timers::ALL
+                .iter()
+                .any(|t| std::ptr::eq(*t, &crate::timers::CODESIGN_WAIT)),
+            "reason: codesign_timer_unregistered"
+        );
+    }
     use sha2::{Digest, Sha256};
 
     /// 3e53b PLAN-mac-firstrun r1 f: the terminal and the page check the same Team IDs, each
@@ -239,8 +913,19 @@ mod tests {
     fn a_policy_program_has_its_makers_team_id() {
         assert_eq!(policy_team("claude"), Some("Q6L2SF6YDW"));
         assert_eq!(policy_team("codex"), Some("2DC432GLL2"));
-        for other in ["sh", "grok", "Claude", ""] {
+        // B3 (08de5 11-28): grok is checked against xAI's team, not left unchecked
+        assert_eq!(policy_team("grok"), Some("5Y6N3AJ54S"));
+        // B4 (08de5 11-28): agy against Google's team
+        assert_eq!(policy_team("agy"), Some("EQHXZ8M8AV"));
+        // copilot's native file is GitHub's, however it was installed (npm among them)
+        assert_eq!(policy_team("copilot"), Some("VEKTX9H2N7"));
+        for other in ["sh", "Agy", "Grok", "Claude", "Copilot", ""] {
             assert_eq!(policy_team(other), None, "{other}");
+        }
+        // Windows: GitHub's leaf O, whole (f163c andywin)
+        assert_eq!(policy_org("copilot"), Some("GitHub, Inc."));
+        for other in ["claude", "codex", "grok", "Copilot", ""] {
+            assert_eq!(policy_org(other), None, "{other}");
         }
         for (_, t) in POLICY_TEAMS {
             assert!(crate::allowlist::team_id_ok(t), "{t}");

@@ -9,7 +9,7 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 # W10K1
 k 'npm 版其實是用 Node 執行的腳本,檔案任何程式都改得到,AIB 沒辦法確定開的是不是真的' 'npm 版不安全,AIB 沒辦法確定開的是不是真的'
 # W10K2
-k 'canW = d.policy === '\''missing'\'' && d.can_write === true && F.some((f) => f.kind === '\''native'\'');' 'canW = d.policy === '\''missing'\'' && d.can_write === true;'
+k 'canW = d.policy === '\''missing'\'' && d.can_write === true && F.some((f) => spUsable(f));' 'canW = d.policy === '\''missing'\'' && d.can_write === true;'
 # W10K3
 k 'const SP_INSTALL_NA = '\''官方安裝說明的連結:這一版 AIB 還沒有'\'';' 'const SP_INSTALL_NA = '\''官方安裝說明:https://example.com/install'\'';'
 # W10K4
@@ -29,7 +29,7 @@ k 'const n = esc(spName(f.name)), pt =' 'const n = spName(f.name), pt ='
 # W10K11
 k 'return a.length > 5 && p.length > 48 ? a.slice(0, 3).join(sep) + sep + '\''…'\'' + sep + a[a.length - 1] : p;' 'return p;'
 # W10K12
-k 'return `<li class="spok">✅ ${n}:找到了' 'return `<li class="spok">✅ ${n}:可以用'
+k 'if (f.kind === '\''native'\'') return `<li class="spok">✅ ${n}:找到了' 'if (f.kind === '\''native'\'') return `<li class="spok">✅ ${n}:可以用'
 # W10K13
 k 'if (S.add && x.closest('\''[data-spok]'\'')) { spInit(); return; }' 'if (S.add && x.closest('\''[data-spok]'\'')) { return; }'
 # W10K14

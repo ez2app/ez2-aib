@@ -13,8 +13,6 @@ k 'const apPvLabel = (p) => p.name + '\'' · '\'' + (dfltModel(p.id) || '\''它�
 k '${A.mode === '\''host'\'' ? hsRow(A) : hsRowOff(A)}' '${A.mode === '\''host'\'' ? hsRow(A) : '\'''\''}'
 # PGSE2 (S1d:ebab8 04:4x 套模板進我的 AI 夥伴 + 可管的主機各模式都有)
 k 'S.pt.seat = S.add.mineSeat; S.pt.seatMsg = null;' 'S.pt.seatMsg = null;'
-# PGSE3 (S1d:ebab8 04:4x 套模板進我的 AI 夥伴 + 可管的主機各模式都有)
-k '<button type="button" class="apr" data-hsoff=' '<button type="button" class="apr" data-hspick='
 # PGSE4 (S1d:ebab8 04:4x 套模板進我的 AI 夥伴 + 可管的主機各模式都有)
 k '${ptSeatBox(x) || `<div class="apn apwarn">' '${'\'''\'' || `<div class="apn apwarn">'
 # PGSG1 (S1d:改人格三欄(08de5 persona_read / persona_set 新形狀))
@@ -30,7 +28,7 @@ k 'const on = rgCardOn() && !!R.sha,' 'const on = false,'
 # PGSH1 (S1d:ORDER-s1fix 第 7 條 席位窗上方模式與危險程度)
 k '.join('\'' · '\''))}</small>${seatModeTag(s.mode)}' '.join('\'' · '\''))}</small>'
 # PGSH2 (S1d:ORDER-s1fix 第 7 條 席位窗上方模式與危險程度)
-k 'const k = m === '\''host'\'' ? ['\''管理主機'\'', '\''高'\'', 3] :' 'const k = m === '\''nope'\'' ? ['\''管理主機'\'', '\''高'\'', 3] :'
+k 'const apDan = (m) => (!m || m === '\''safe'\'' ? 1 :' 'const apDan = (m) => (true ? 1 :'
 # PGSI1 (S1e:f163c 05:07 改人格只留名稱 + 三欄)
 k 'kind === '\''persona'\'' && rgCardOn() && R.sha ? '\'''\'' :' 'false ? '\'''\'' :'
 # PGSJ1 (S1f:08de5 A13 模型清單 + Andy 05:1x 按品牌就重讀模型與用量)
@@ -43,8 +41,6 @@ k '(p.models || []).some((m) => m.id === A.model) ? A.model : '\'''\'');' 'true 
 k '${m.dflt ? '\''(預設)'\'' : '\'''\''}${m.used ? '\''(用過)'\'' : '\'''\''}' '${m.used ? '\''(用過)'\'' : '\'''\''}'
 # PGSJ5 (S1f:08de5 A13 模型清單 + Andy 05:1x 按品牌就重讀模型與用量)
 k 'const [v, u] = await Promise.all([soft(get('\''/api/v1/version'\'')).catch(() => null), soft(get('\''/api/v1/usage'\'')).catch(() => null)]);' 'const [v, u] = await Promise.all([soft(get('\''/api/v1/version'\'')).catch(() => null), null]);'
-# PGSK1 (S1f:f163c L1 伺服器 / 測試機兩組)
-k '<div class="aplab apgold">伺服器</div>${chips}' '${chips}'
 # PGSK2 (S1f:f163c L1 伺服器 / 測試機兩組)
 k 'if (x.closest('\''[data-hstest]'\'')) { S.add.hsOffMsg = thX().testNo; return render(); }' ' '
 # PGNK1 (S1g:3e53b capabilities.net(sandboxnet r7 §16)+ Andy 05:5x DECISION 十七 Windows 只是提示 + f163c 討論研究不能上網)
@@ -122,7 +118,7 @@ k '    const client = chClient(text, PS.map((p) => p.name).concat(BR.map((b) => 
 # PGAN15 (f163c page2r10 N3 / N4:大段不算 LCS、手動主機卡指紋行)
 k '    if (n * m > 160000) return A.map((l) => ['\''-'\'', l]).concat(B.map((l) => ['\''+'\'', l]));' ' '
 # PGAN16 (f163c page2r10 N3 / N4:大段不算 LCS、手動主機卡指紋行)
-k '['\''金鑰檔'\'', b.key_path], ['\''指紋'\'', '\''機器與金鑰指紋以系統視窗為準'\''],' '['\''金鑰檔'\'', b.key_path],'
+k '['\''指紋'\'', '\''機器與金鑰指紋以系統視窗為準'\''], ['\''做什麼'\'',' '['\''做什麼'\'','
 # PGFA1 (08de5 A11 / 90856 整合預檢:dgrs 席 seat_open / restart / model_set / clear 都走指紋)
 k 'await fingerAct('\''seat_restart'\'', { seat_id: rs.dataset.restart, idem_key: idem() });' 'await act('\''seat_restart'\'', { seat_id: rs.dataset.restart, idem_key: idem() });'
 # PGFA2 (08de5 A11 / 90856 整合預檢:dgrs 席 seat_open / restart / model_set / clear 都走指紋)
@@ -140,12 +136,20 @@ k 'return Number.isFinite(t) ? new Date(t).toLocaleString('\''zh-TW'\'', { hour1
 # PGCN4 (f163c page2r11 N1:客戶名取原文位置)
 k 'if (src.slice(i, j).toLowerCase() === best) return src.slice(i, j);' 'if (src.slice(i, j).toLowerCase() === best) return src.toLowerCase().slice(i, j);'
 # PGQA1 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
-k '    if (!P || typeof P !== '\''object'\'') return '\''<div class="apn">帳號額度:這一版 AIB 還沒有</div>'\'';' ' '
+k '    if (!P || typeof P !== '\''object'\'') return (typeof apTip === '\''function'\'' ? apTip : String)('\''<div class="apn">帳號額度:這一版 AIB 還沒有</div>'\'');' ' '
 # PGQA2 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k '    if (!q || !Array.isArray(q.windows)) return' '    if (!q) return'
 # PGQA3 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k 'const pct = Math.max(0, Math.min(100, Number(w && w.used_pct) || 0))' 'const pct = Number(w && w.used_pct) || 0'
 # PGQA4 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
-k ': QW_NAME[nm] || nm || '\''額度'\'';' ': nm || '\''額度'\'';'
+k ': QW_NAME[nm] || qwRaw(nm) || '\''額度'\'';' ': qwRaw(nm) || '\''額度'\'';'
 # PGQA5 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k '(wm % 1440 === 0 ? wm / 1440 + '\'' 天'\'' :' '('
+# PGHSV1(Andy 11-29 14:55:伺服器不能交給夥伴)
+k '${why}${svl}`);' '${why}`);'
+# PGHSV3(3e53b:只列 test_container,別的 kind 也不列)
+k 'const hsGive = (h) => h.kind === '\''test_container'\'';' 'const hsGive = (h) => h.kind !== '\''server'\'';'
+# PGHSV2(別的模式不列可點的主機;區標題是測試容器)
+k '`<div class="trm bad" data-hsoffmsg>${esc(HS_OTHER_NO)}</div>`' ''\'''\'''
+# PGHSV4(別的模式不列可點的主機;區標題是測試容器)
+k '<div class="aplab apgold">${esc(hsW('\''ct'\''))}</div>${rows}' '<div class="aplab apgold">伺服器</div>${rows}'

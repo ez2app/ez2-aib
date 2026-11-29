@@ -63,10 +63,10 @@ python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs \
   '        turn.or(left).map(|_| idle_stop()).unwrap_or_else(idle_stop)' \
   --expect-fail 'turn_wire::tests::every_turn_goes_through_aibds_spawn_and_its_stop_is_reported' \
   -- cargo test -p aibd --locked --lib 'turn_wire::tests::every_turn_goes_through_aibds_spawn_and_its_stop_is_reported'
-# g-left (a finished turn's unclean stop forgotten)
+# g-left (a finished turn's unclean stop forgotten); three lines: the cut branch (08de5 r5 M1) has the same `if`
 python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs \
-  '            if !matches!(s.status, StopStatus::Clean) {' \
-  '            if !matches!(s.status, StopStatus::Clean) && s.survivors.is_empty() {' \
+  $'            let ex = r.exit_wait().wait(TURN_EXIT_WAIT);\n            let s = r.stop(TURN_GRACE);\n            if !matches!(s.status, StopStatus::Clean) {' \
+  $'            let ex = r.exit_wait().wait(TURN_EXIT_WAIT);\n            let s = r.stop(TURN_GRACE);\n            if !matches!(s.status, StopStatus::Clean) && s.survivors.is_empty() {' \
   --expect-fail 'turn_wire::tests::every_turn_goes_through_aibds_spawn_and_its_stop_is_reported' \
   -- cargo test -p aibd --locked --lib 'turn_wire::tests::every_turn_goes_through_aibds_spawn_and_its_stop_is_reported'
 # g-prompt-left (the prompt file left after the turn)

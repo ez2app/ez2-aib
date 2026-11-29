@@ -588,6 +588,8 @@ mod tests {
         let api = &api[..api.find("\n}\n").unwrap()];
         // besides open, only `ready` (7b81e pr_api: asks whether a token is there, reads no
         // secret, changes nothing; integration head 86ed5359d1, receipt a9136-tk12-36f1a01d4)
+        // and `existing` (建議 #8 #4, 08de5 11-28: one GET listing the branch's open pull
+        // requests, before any window; it changes nothing)
         let fns: Vec<&str> = api
             .split("fn ")
             .skip(1)
@@ -595,7 +597,7 @@ mod tests {
             .collect();
         assert_eq!(
             fns,
-            ["ready", "open"],
+            ["ready", "existing", "open"],
             "reason: the_github_client_does_more_than_open"
         );
         assert!(
@@ -693,7 +695,12 @@ mod tests {
         /// A push that is refused in between moves nothing and is asked again.
         #[test]
         fn a_sent_branch_goes_all_the_way_and_main_never_moves() {
-            let keep = tempfile::tempdir().unwrap();
+            // a fixed root with no blank, not TMPDIR: the remote is a local folder and
+            // repo_push::remote_kind refuses any remote with a blank (tsp1 11-29)
+            let keep = tempfile::Builder::new()
+                .prefix("aibd-sent-trail-")
+                .tempdir_in("/tmp")
+                .unwrap();
             let root = std::fs::canonicalize(keep.path()).unwrap();
             let (data, repo, remote) = (
                 root.join("data"),

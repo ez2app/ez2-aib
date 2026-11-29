@@ -261,6 +261,12 @@ pub fn in_flight(r: &Run) -> bool {
     r.state == ASKING || r.state == WAITING_OWNER || r.state == RUNNING
 }
 
+/// Has `seat_id` a receipt run asked, waiting for its owner or running (6770f account-relay:
+/// such a seat is not stopped)?
+pub fn seat_in_flight(seat_id: &str) -> bool {
+    load().iter().any(|r| r.seat_id == seat_id && in_flight(r))
+}
+
 /// The entry that keeps an [`Ask`]'s run id while the runner is asked.
 pub fn reserved(ask: &Ask, at: &str) -> Run {
     Run {

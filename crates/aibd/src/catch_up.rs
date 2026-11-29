@@ -56,6 +56,14 @@ fn reaches(p: &aib_store::MessageRow, to_dgrs: bool, dgrs_on: bool) -> bool {
     !to_dgrs || (dgrs_on && flag(p, "sender_safe") == Some(false))
 }
 
+/// A host seat is told nothing of its conversations (3e53b REVIEW-jia7 A, 11-29): the block
+/// rides in front of whatever starts its turn, the owner's own typing too, and holds other
+/// seats' words and titles they wrote; a host seat takes the owner's words only
+/// ([`crate::seat_send::may_send`]). Its read marks still move.
+pub fn told_nothing(mode: Option<&str>) -> bool {
+    mode == Some("host")
+}
+
 fn cut(text: &str) -> String {
     let mut s: String = text.chars().take(MAX_POST_CHARS).collect();
     if s.len() < text.len() {
@@ -68,13 +76,14 @@ impl CatchUp for Library {
     fn unseen(&self, seat_id: &str) -> Option<Unseen> {
         let me = format!("seat:{seat_id}");
         // unknown mode: judged as dgrs (told the least)
-        let to_dgrs = self
+        let mode = self
             .1
             .seat_meta(seat_id)
             .ok()
             .flatten()
-            .and_then(|m| m.mode)
-            .is_none_or(|m| m != "safe");
+            .and_then(|m| m.mode);
+        let nothing = told_nothing(mode.as_deref());
+        let to_dgrs = mode.is_none_or(|m| m != "safe");
         // the threads it is in now: an item's thread by the item's assignments, worked out now
         // (a9136 b1a39a86; 5d33a PREREAD 7bfb32ab N1)
         let threads = crate::threads::threads_of(&self.0, Some(&me), None, 20).ok()?;
@@ -107,6 +116,7 @@ impl CatchUp for Library {
             let told: Vec<_> = fresh
                 .into_iter()
                 .filter(|p| !called.contains(&p.message_id))
+                .filter(|_| !nothing)
                 .filter(|p| reaches(p, to_dgrs, crate::seat_input::dgrs_input_on()))
                 .collect();
             marks.push((t.thread_id.clone(), last.message_id.clone()));
@@ -124,7 +134,11 @@ impl CatchUp for Library {
             }
         }
         if n == 0 {
-            return None;
+            // a host seat: no block, and its marks move all the same
+            return (nothing && !marks.is_empty()).then(|| Unseen {
+                block: String::new(),
+                marks,
+            });
         }
         // 0eed7 overnight M1 (a9136): this block rides in front of a call too; it must not read as
         // "do not answer" for the call after it
@@ -155,6 +169,10 @@ impl CatchUp for Library {
 /// `line` (one stream-json user message) with `block` as its first text block; `None` when
 /// the line is not a user message this can extend (it is then written as it is).
 pub fn prepend(line: &[u8], block: &str) -> Option<Vec<u8>> {
+    // nothing to tell (a host seat's marks move with no block): the line as it is
+    if block.is_empty() {
+        return None;
+    }
     let mut v: Value = serde_json::from_slice(line).ok()?;
     let content = v.get_mut("message")?.get_mut("content")?;
     let first = serde_json::json!({"type": "text", "text": block});
@@ -230,6 +248,31 @@ mod tests {
         );
         // a safe seat hears everyone
         assert!(reaches(&safe, false, false) && reaches(&person, false, false));
+    }
+
+    /// 3e53b REVIEW-jia7 A: a host seat is told nothing; an empty block changes no line; the
+    /// wiring (the filter and the marks that still move) is in unseen.
+    #[test]
+    fn a_host_seat_is_told_nothing_of_its_conversations() {
+        assert!(told_nothing(Some("host")), "reason: host_seat_told");
+        for mode in [Some("safe"), Some("work"), Some("dgrs"), None] {
+            assert!(
+                !told_nothing(mode),
+                "reason: other_seat_told_nothing {mode:?}"
+            );
+        }
+        let s = br#"{"type":"user","message":{"role":"user","content":"hi"}}"#;
+        assert!(prepend(s, "").is_none(), "reason: empty_block_written");
+        let src = include_str!("catch_up.rs");
+        // the library's own unseen (the trait above it has the same two names)
+        let from = src.find("impl CatchUp for Library").unwrap();
+        let body = &src[from..from + src[from..].find("    fn seen(&self").unwrap()];
+        assert!(
+            body.contains("let nothing = told_nothing(mode.as_deref());")
+                && body.contains(".filter(|_| !nothing)")
+                && body.contains("(nothing && !marks.is_empty()).then("),
+            "reason: unseen_does_not_ask"
+        );
     }
 
     #[test]

@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# W6: the host seat's argv comes from the code under test, not a copy (no dependencies of its own)
+aib-seatopen = { path = "../aib-seatopen" }
 serde_json = "1"
 
 # No aib-sys: xtask deps allows only aibd and aib-procwatch to reach it. "Is this pid

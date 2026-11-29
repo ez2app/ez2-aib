@@ -318,6 +318,59 @@ fn etag_matches(h: &HeaderMap, hash: &str) -> bool {
         })
 }
 
+/// web-live (3e53b PRE-READ-web-live r1): `true` only in a build with the dev feature `web-live`;
+/// `GET /api/v1/health` reports it and the release run refuses a package that says `true`.
+pub const WEB_LIVE: bool = cfg!(feature = "web-live");
+
+/// web-live: the folder the page files are read from, decided at run time only: the variable
+/// `AIBD_WEB_LIVE`, else the one line in `<data dir>/web-live` (a preview starts with a cleared
+/// environment). The folder itself must not be a link.
+#[cfg(feature = "web-live")]
+pub fn live_root() -> Option<std::path::PathBuf> {
+    let dir: std::path::PathBuf = match std::env::var_os("AIBD_WEB_LIVE") {
+        Some(v) if !v.is_empty() => v.into(),
+        _ => {
+            let data = USER_DIR.get()?.parent()?.join("web-live");
+            // 3e53b N1: the pointer itself is a plain file, not a link
+            if !std::fs::symlink_metadata(&data).ok()?.file_type().is_file() {
+                return None;
+            }
+            let line = std::fs::read_to_string(data).ok()?;
+            let line = line.trim();
+            if line.is_empty() {
+                return None;
+            }
+            line.into()
+        }
+    };
+    if std::fs::symlink_metadata(&dir)
+        .ok()?
+        .file_type()
+        .is_symlink()
+    {
+        return None;
+    }
+    std::fs::canonicalize(dir).ok()
+}
+
+/// web-live: `<live root>/<rel>` (a plain file whose real path stays inside the folder, both
+/// sides canonicalized) and its sha256 hex; `None` falls back to the built-in bytes.
+#[cfg(feature = "web-live")]
+fn live_file(rel: &str) -> Option<(Vec<u8>, String)> {
+    use sha2::{Digest, Sha256};
+    let root = live_root()?;
+    let f = std::fs::canonicalize(root.join(rel)).ok()?;
+    if !f.starts_with(&root) || !std::fs::metadata(&f).ok()?.is_file() {
+        return None;
+    }
+    let body = std::fs::read(&f).ok()?;
+    let tag = Sha256::digest(&body)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    Some((body, tag))
+}
+
 /// Serve `path` from `assets` (tests pass their own table).
 pub fn serve(assets: &[Asset], method: &Method, path: &str, h: &HeaderMap) -> Response {
     if method != Method::GET && method != Method::HEAD {
@@ -343,6 +396,42 @@ pub fn serve(assets: &[Asset], method: &Method, path: &str, h: &HeaderMap) -> Re
     };
     let is_html = a.content_type.starts_with("text/html");
     let hashed = a.path.starts_with("assets/");
+    // web-live (ebab8 11-27, preview builds only; never in a release build: the feature is off by
+    // default): the same path, same headers, but the bytes read from `AIBD_WEB_LIVE/<path>` at
+    // each request, so a page edit shows on reload. Only a file the table already has; no new path.
+    #[cfg(feature = "web-live")]
+    if let Some((body, tag)) = live_file(a.path).filter(|_| !hashed) {
+        let mut out = Response::builder()
+            .header(header::VARY, "Accept-Encoding")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::REFERRER_POLICY, "no-referrer")
+            .header(header::CACHE_CONTROL, "no-cache")
+            .header(header::ETAG, etag_of(&tag, None));
+        if is_html {
+            out = out
+                .header(header::CONTENT_SECURITY_POLICY, self::PAGE_CSP)
+                .header(header::X_FRAME_OPTIONS, "DENY");
+        }
+        if etag_matches(h, &tag) {
+            return out
+                .status(StatusCode::NOT_MODIFIED)
+                .body(Body::empty())
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+        }
+        let len = body.len();
+        // written apart from the built-in path's lines so each knife anchor stays unique there
+        let body = if method != Method::HEAD {
+            Body::from(body)
+        } else {
+            Body::empty()
+        };
+        return out
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, a.content_type)
+            .header(header::CONTENT_LENGTH, len)
+            .body(body)
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
     let (body, coding) = match (a.br, a.gz) {
         (Some(b), _) if accepts(h, "br") => (b, Some("br")),
         (_, Some(g)) if accepts(h, "gzip") => (g, Some("gzip")),
@@ -524,5 +613,15 @@ mod user_tests {
         std::fs::write(root.join("real.html"), "in").unwrap();
         std::os::unix::fs::symlink(root.join("real.html"), root.join("alias.html")).unwrap();
         assert_eq!(get(&root, "/alias.html").unwrap().2, b"in");
+    }
+}
+
+/// web-live (3e53b PRE-READ-web-live r1): the dev build says it is one; the knife WL2 hard-codes
+/// the constant to `false` and this goes red (run with `--features web-live`).
+#[cfg(all(test, feature = "web-live"))]
+mod web_live_tests {
+    #[test]
+    fn web_live_build_says_so() {
+        assert!(std::hint::black_box(super::WEB_LIVE));
     }
 }

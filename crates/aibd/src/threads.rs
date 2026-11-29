@@ -94,6 +94,8 @@ pub struct Sender {
     pub with_body: bool,
     /// A user folder page (its words are not the person's: shown as 用戶頁, 5d33a M1).
     pub user_page: bool,
+    /// A host seat: it reads the owner's words only ([`host_reads`]).
+    pub host: bool,
     /// G13: aibd brings this seat's turn answer back; the post that called it.
     pub auto_reply_to: Option<String>,
     /// G13: the turn was not done, and why (the post is 「沒做成」).
@@ -157,6 +159,36 @@ pub fn dgrs_reads(p: &MessageRow, switch_on: bool) -> bool {
     switch_on && p.item.get("sender_safe").and_then(Value::as_bool) == Some(false)
 }
 
+/// Whether a host seat may read this post's text: only the owner's, posted from this run's
+/// built-in page (3e53b REVIEW-jia7 B, 11-29: a member reads the whole conversation with
+/// thread_view, other seats' words and a limited page's with it; a host seat takes the owner's
+/// words only). A seat's post, aibd's own note, a user folder page's or a carried pairing's
+/// (`sender_safe`), and a post that does not say: `{len, sha256}` and who posted it.
+pub fn host_reads(p: &MessageRow) -> bool {
+    let flag = |k: &str| p.item.get(k).and_then(Value::as_bool);
+    p.from_key.starts_with("human:")
+        && p.item.get("sender_kind").and_then(Value::as_str) == Some("human")
+        && flag("sender_safe") == Some(false)
+        && flag("user_page") != Some(true)
+}
+
+/// A thread object as a host seat reads it: a title is given only when the thread was opened
+/// under the built-in page's key of the person (`built_in`, [`crate::person::key_for`]); one a
+/// seat, aibd or a user folder page opened (its key is another: 3e53b REVIEW-jia8 L1), or any
+/// while that key is not known, is `{len, sha256}`. (A pairing carried over an update opens
+/// under the built-in key too: its title is still read.)
+fn for_host_reader(o: &mut Value, t: &ThreadRow, built_in: Option<&str>) {
+    if built_in.is_some_and(|k| k == t.opened_by) {
+        return;
+    }
+    if let Some(m) = o.as_object_mut() {
+        m.insert(
+            "title".into(),
+            crate::workspace::words_or_hash(&t.title, false),
+        );
+    }
+}
+
 pub fn split_to(
     members: &[String],
     sender: &str,
@@ -204,7 +236,15 @@ pub fn pace(recent: &[(i64, String)], now: i64, person: bool) -> Result<(), &'st
     Ok(())
 }
 
-/// Why a called seat cannot get a post from this sender, if it cannot.
+/// A host seat is called by the owner alone (Andy 11-29 12:1x; [`crate::seat_send::may_send`]
+/// says why): a post a seat wrote, aibd's bringing a seat's answer back included, does not call
+/// one. The owner's own post from this run's built-in page does.
+pub fn host_person_only(sender_is_person: bool, to_mode: Option<&str>) -> Option<&'static str> {
+    (!sender_is_person && to_mode == Some("host")).then_some(crate::seat_send::HOST_PERSON_ONLY)
+}
+
+/// Why a called seat cannot get a post from this sender, if it cannot. (A page held to safe
+/// seats is refused first, by the seat box's own rule: [`crate::seat_input::limited_page_refused`].)
 pub fn unreachable(sender_safe: bool, to_mode: Option<&str>) -> Option<&'static str> {
     (sender_safe && to_mode == Some("dgrs")).then_some("safe_cannot_send_to_dgrs")
 }
@@ -262,6 +302,15 @@ fn post_object(
             });
             if let (Some(code), Some(m)) = (d.item.get("failed_code"), c.as_object_mut()) {
                 m.insert("failed_code".into(), code.clone());
+                // a carried pairing's refusal names its re-confirm key, as the seat box's
+                // does (the row kept it and the page never got it: 6de29858cc)
+                if let Some(act) = d.item.get("reconfirm_act") {
+                    m.insert("reconfirm_act".into(), act.clone());
+                }
+                // what the sender does next, where the code has words of its own
+                if let Some(words) = code.as_str().and_then(crate::seat_send::refusal_help) {
+                    m.insert("failed_message".into(), json!(words));
+                }
             }
             c
         })
@@ -793,7 +842,28 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         item.insert("delivery".into(), json!("pending"));
         // the called seat's header names a user folder page as 用戶頁 (5d33a 761b8e22 L1)
         item.insert("user_page".into(), json!(s.user_page));
-        if let Some(code) = unreachable(s.safe, mode.as_deref()) {
+        // fc7f9 11-29 12:04 / 3e53b REVIEW-thread-send-carried M: a page held to safe seats (a
+        // user folder page, a pairing carried over an update) reaches safe seats only here
+        // too, by the same rule and codes as a seat's own box; a dgrs seat keeps its older code
+        let limited = if s.is_person() {
+            crate::seat_input::limited_page_refused(
+                s.user_page,
+                s.safe && !s.user_page,
+                mode.as_deref(),
+            )
+        } else {
+            None
+        };
+        let dgrs = unreachable(s.safe, mode.as_deref())
+            .or_else(|| host_person_only(s.is_person(), mode.as_deref()));
+        if let Some((code, act)) = limited {
+            item.insert("failed".into(), json!(true));
+            item.insert("delivery".into(), json!("refused"));
+            item.insert("failed_code".into(), json!(dgrs.unwrap_or(code)));
+            if let Some(act) = act {
+                item.insert("reconfirm_act".into(), json!(act));
+            }
+        } else if let Some(code) = dgrs {
             item.insert("failed".into(), json!(true));
             item.insert("delivery".into(), json!("refused"));
             item.insert("failed_code".into(), json!(code));
@@ -1023,6 +1093,9 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
         return internal("thread not read");
     };
     let mut out = thread_object(&t, &members);
+    if s.host {
+        for_host_reader(&mut out, &t, crate::person::key_for(false).as_deref());
+    }
     let (db, id) = (st.messages.clone(), t.thread_id.clone());
     let kind = blocking(move || Ok(db.categories_of(std::slice::from_ref(&id))?.remove(&id)))
         .await
@@ -1037,6 +1110,7 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
                 .map(|(p, at)| {
                     // a dgrs seat reading: a safe sender's text is {len, sha256} only
                     let body = s.with_body && (!dgrs_reader || dgrs_reads(p, switch_on));
+                    let body = body && (!s.host || p.from_key == s.key || host_reads(p));
                     post_object(p, *at, &deliveries, &marks, &s.key, body)
                 })
                 .collect::<Vec<_>>()),
@@ -1118,6 +1192,8 @@ pub async fn list_as(
     // a seat token reads only its own threads: no seat= there
     let seat = seat.filter(|_| s.is_person());
     let member = (!s.is_person()).then(|| s.key.clone());
+    let host = s.host;
+    let built_in = crate::person::key_for(false);
     let db = st.messages.clone();
     let lim = limit.unwrap_or(aib_store::PAGE_MAX);
     let got = blocking(move || {
@@ -1191,6 +1267,9 @@ pub async fn list_as(
         for t in ts {
             let m = members_now(&t, db.thread_members(&t.thread_id)?);
             let mut o = thread_object(&t, &m);
+            if host {
+                for_host_reader(&mut o, &t, built_in.as_deref());
+            }
             with_kind(&mut o, kinds.get(&t.thread_id));
             out.push(o);
         }
@@ -1221,6 +1300,7 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
     let s = Sender {
         key: format!("seat:{seat_id}"),
         safe: meta.as_ref().and_then(|m| m.mode.as_deref()) != Some("dgrs"),
+        host: meta.as_ref().and_then(|m| m.mode.as_deref()) == Some("host"),
         cabin: meta.and_then(|m| m.cabin),
         with_body: true,
         user_page: false,
@@ -1275,6 +1355,7 @@ pub async fn seat_act_auto(
     let s = Sender {
         key: format!("seat:{seat_id}"),
         safe: meta.as_ref().and_then(|m| m.mode.as_deref()) != Some("dgrs"),
+        host: meta.as_ref().and_then(|m| m.mode.as_deref()) == Some("host"),
         cabin: meta.and_then(|m| m.cabin),
         with_body: true,
         user_page: false,
@@ -1324,6 +1405,7 @@ pub async fn page_sender(page: &crate::pairing::PageAccess) -> Sender {
         cabin: None,
         with_body: !user,
         user_page: user,
+        host: false,
         auto_reply_to: None,
         auto_failed: None,
     }
@@ -1415,6 +1497,193 @@ mod tests {
         let burst: Vec<(i64, String)> = (0..20).map(|_| (5000, "human".into())).collect();
         assert_eq!(pace(&burst, 5030, true), Err("thread_rate_limited"));
         assert_eq!(pace(&burst, 5060, true), Ok(()));
+    }
+
+    /// 3e53b 30b3176e2a L1: the refused call of a host seat carries the words a seat's letter
+    /// is refused with (one function); a code with no words of its own carries none.
+    #[test]
+    fn a_refused_call_of_a_host_seat_says_what_to_do_next() {
+        let row = |id: &str, to: &str, item: Map<String, Value>| MessageRow {
+            message_id: id.into(),
+            thread_id: "t_1".into(),
+            from_key: "seat:a".into(),
+            to_key: to.into(),
+            created: String::new(),
+            created_unix: 0,
+            updated: String::new(),
+            rev: 1,
+            item,
+            body: Some("x".into()),
+            body_sha256: String::new(),
+            len: 1,
+            idem_owner: None,
+            idem_key: None,
+            journaled: false,
+        };
+        let call = |code: &str| {
+            let mut item = Map::new();
+            item.insert("post_id".into(), json!("q_p"));
+            item.insert("status".into(), json!("queued"));
+            item.insert("failed".into(), json!(true));
+            item.insert("failed_code".into(), json!(code));
+            item
+        };
+        let post = row("q_p", "t_1", Map::new());
+        let mut carried = call("carried_pair_safe_seats_only");
+        carried.insert("reconfirm_act".into(), json!("type_host"));
+        let calls = [
+            row("q_h", "seat:h", call(crate::seat_send::HOST_PERSON_ONLY)),
+            row("q_d", "seat:d", call("safe_cannot_send_to_dgrs")),
+            row("q_c", "seat:c", carried),
+        ];
+        let o = post_object(&post, None, &calls, &[], "seat:a", true);
+        assert_eq!(o["calls"][0]["failed_code"], "host_seat_person_only", "{o}");
+        assert_eq!(
+            o["calls"][0]["failed_message"],
+            json!(crate::seat_send::refusal_words(
+                crate::seat_send::HOST_PERSON_ONLY
+            )),
+            "reason: refused_call_without_words {o}"
+        );
+        assert_eq!(o["calls"][0]["state"], "failed", "{o}");
+        assert_eq!(o["calls"][1]["failed_code"], "safe_cannot_send_to_dgrs");
+        assert!(o["calls"][1].get("failed_message").is_none(), "{o}");
+        assert!(o["calls"][1].get("reconfirm_act").is_none(), "{o}");
+        // a carried pairing's refused call names the key its re-confirm is for
+        assert_eq!(
+            o["calls"][2]["reconfirm_act"], "type_host",
+            "reason: carried_call_without_its_key {o}"
+        );
+    }
+
+    /// 3e53b REVIEW-jia7 B: what a host seat reads of a conversation: the owner's posts from
+    /// this run's built-in page, and a title the owner wrote.
+    #[test]
+    fn a_host_seat_reads_the_owners_posts_alone() {
+        let post = |from: &str, item: Value| MessageRow {
+            message_id: "p".into(),
+            thread_id: "t_1".into(),
+            from_key: from.into(),
+            to_key: "t_1".into(),
+            created: String::new(),
+            created_unix: 0,
+            updated: String::new(),
+            rev: 1,
+            item: item.as_object().cloned().unwrap_or_default(),
+            body: Some("x".into()),
+            body_sha256: String::new(),
+            len: 1,
+            idem_owner: None,
+            idem_key: None,
+            journaled: false,
+        };
+        let h = "human:0123456789abcdef";
+        let own = json!({"sender_kind": "human", "sender_safe": false, "user_page": false});
+        assert!(host_reads(&post(h, own)), "reason: the_owners_post_hidden");
+        for (why, from, item) in [
+            (
+                "a_dgrs_seat",
+                "seat:d",
+                json!({"sender_kind": "seat", "sender_safe": false}),
+            ),
+            (
+                "a_safe_seat",
+                "seat:a",
+                json!({"sender_kind": "seat", "sender_safe": true}),
+            ),
+            (
+                "a_user_page",
+                h,
+                json!({"sender_kind": "human", "sender_safe": true, "user_page": true}),
+            ),
+            (
+                "a_carried_pair",
+                h,
+                json!({"sender_kind": "human", "sender_safe": true, "user_page": false}),
+            ),
+            ("no_mark", h, json!({"sender_kind": "human"})),
+            (
+                "aibd",
+                "system:aibd",
+                json!({"sender_kind": "system", "sender_safe": false}),
+            ),
+            (
+                "a_seat_named_human",
+                "seat:x",
+                json!({"sender_kind": "human", "sender_safe": false}),
+            ),
+        ] {
+            assert!(
+                !host_reads(&post(from, item)),
+                "reason: host_seat_reads_{why}"
+            );
+        }
+        // titles
+        let thread = |by: &str| ThreadRow {
+            thread_id: "t_1".into(),
+            node: None,
+            title: "別席寫的標題".into(),
+            opened_by: by.into(),
+            created: String::new(),
+            created_unix: 0,
+            last_unix: 0,
+        };
+        let shown = |by: &str, built_in: Option<&str>| {
+            let t = thread(by);
+            let mut o = thread_object(&t, &[]);
+            for_host_reader(&mut o, &t, built_in);
+            o["title"].clone()
+        };
+        assert_eq!(shown(h, Some(h)), json!("別席寫的標題"));
+        // a seat's, aibd's, a user folder page's (another human key), and any while the
+        // built-in key is not known
+        let user = "human:fedcba9876543210";
+        for (by, key) in [
+            ("seat:a", Some(h)),
+            ("system:aibd", Some(h)),
+            ("", Some(h)),
+            (user, Some(h)),
+            (h, None),
+        ] {
+            let t = shown(by, key);
+            assert!(
+                t.is_object() && !t.to_string().contains("標題"),
+                "reason: title_shown_to_host {by} {t}"
+            );
+        }
+        // the wiring: the view and the list ask, for a host reader (the code above the tests)
+        let src = include_str!("threads.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        assert!(
+            code.contains("let body = body && (!s.host || p.from_key == s.key || host_reads(p));"),
+            "reason: view_does_not_ask"
+        );
+        assert_eq!(
+            code.matches("for_host_reader(&mut o").count(),
+            2,
+            "reason: view_or_list_title_not_asked"
+        );
+    }
+
+    /// Andy 11-29 12:1x: in a conversation a host seat is called by the owner alone.
+    #[test]
+    fn a_seats_post_does_not_call_a_host_seat_and_the_owners_does() {
+        assert_eq!(
+            host_person_only(false, Some("host")),
+            Some("host_seat_person_only")
+        );
+        assert_eq!(host_person_only(true, Some("host")), None);
+        for mode in [Some("safe"), Some("work"), Some("dgrs"), None] {
+            assert_eq!(
+                host_person_only(false, mode),
+                None,
+                "reason: other_seat_held {mode:?}"
+            );
+            assert_eq!(host_person_only(true, mode), None);
+        }
+        // a page held to safe seats is not "the owner of this run": its own rule refuses it
+        assert!(crate::seat_input::limited_page_refused(false, true, Some("host")).is_some());
+        assert!(crate::seat_input::limited_page_refused(true, false, Some("host")).is_some());
     }
 
     #[test]

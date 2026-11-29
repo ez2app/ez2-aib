@@ -1,0 +1,3397 @@
+//! The built-in plugin `account-relay` (DESIGN-multi-account-plugin-ebab8-1127 r1; 6770f
+//! IFACE-account-relay r1, the page's shape fc7f9 IFACE-acctrelay-page; 3e53b
+//! PRE-READ-multi-account r1 r2): a family of AI (claude, codex) gets a second, third … account,
+//! each in a config folder of its own that aibd names; a new seat opens with the first account in
+//! the owner's order that is not at its limit, and a seat at its limit goes on with the next one.
+//!
+//! - The first account is the folder used today (`~/.claude`, `~/.codex`): never moved, copied
+//!   or renamed, never deleted.
+//! - An account folder's guard files (settings, hooks, rules) are links back to the first
+//!   account's (M1), checked before every seat start; a link gone stale is made again without
+//!   a fingerprint (it links settings, never a login), anything else refuses the start.
+//! - An API key is handed to the family's own login once (codex `login --with-api-key`, on
+//!   stdin) and lands in that folder's own file; aibd keeps no copy and never puts a key in a
+//!   seat's environment (M2). Claude's API key waits for its helper (not offered here yet).
+//! - Adding, removing and ordering accounts asks the owner's fingerprint; relaying between
+//!   accounts the owner already added does not, and happens at most once in ten minutes per
+//!   seat.
+
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use crate::api::AppState;
+
+pub const PLUGIN: &str = "account-relay";
+pub const LIST: &str = "acct_list";
+pub const ADD: &str = "acct_add";
+pub const REMOVE: &str = "acct_remove";
+pub const ORDER: &str = "acct_order";
+/// An account's browser: a preference, no fingerprint, the built-in page of this pairing only.
+pub const BROWSER: &str = "acct_browser";
+/// An account's name: only the owner's own word for it, no fingerprint, this pairing's page only.
+pub const LABEL: &str = "acct_label";
+pub const OP_ADD: &str = "acct.add";
+pub const OP_REMOVE: &str = "acct.remove";
+pub const OP_ORDER: &str = "acct.order";
+/// A seat's own account order (IFACE-seat-account-order-08de5-1128 r1): the built-in page of
+/// this pairing only, no fingerprint (only accounts the owner already added are put in order).
+pub const SEAT_ORDER: &str = "seat_acct_order";
+/// The families a seat may have an order of its own in (first version: claude, codex).
+pub const SEAT_ORDER_FAMILIES: [&str; 2] = ["claude", "codex"];
+
+/// Accounts of one family at most (the first one included).
+pub const PER_FAMILY_MAX: usize = 8;
+/// A seat relays to another account at most once in this many seconds (3e53b PRE-READ §3, A4).
+pub const RELAY_EVERY_S: u64 = 600;
+/// How long an API key waits in memory for the owner's yes.
+pub const KEY_HOLD_S: u64 = 300;
+/// A label's longest length, in characters.
+pub const LABEL_MAX: usize = 40;
+
+/// One family of AI that can have more than one account.
+pub struct Family {
+    pub name: &'static str,
+    /// The variable its program reads its config folder from.
+    pub env: &'static str,
+    /// Its config folder under the user's home when the variable is not set.
+    pub folder: &'static str,
+    /// The guard files (M1): an account folder's are links back to the first account's.
+    pub guard: &'static [&'static str],
+    /// Is its API key taken (M2: only where it lands in the folder's own file)?
+    pub api_key: bool,
+}
+
+/// agy's home variable: agy 1.5.19 reads its folder as `.gemini` in it and from nowhere else
+/// (08de5 11-28: `GEMINI_CLI_HOME` is not read), so an agy account's folder is a home of its
+/// own (DESIGN-agy-accounts-08de5-1128, 3e53b PRE-READ-agy-multiaccount A1).
+pub const AGY_HOME_ENV: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
+/// Where agy keeps its login in a home (looked at, never read).
+pub fn agy_login_file(home: &Path) -> PathBuf {
+    home.join(".gemini")
+        .join("antigravity-cli")
+        .join("antigravity-oauth-token")
+}
+
+/// The families with accounts (r1: claude, codex; agy 11-28). Every other family keeps one.
+pub const FAMILIES: [Family; 3] = [
+    Family {
+        name: "claude",
+        env: "CLAUDE_CONFIG_DIR",
+        folder: ".claude",
+        guard: &[
+            "settings.json",
+            "settings.local.json",
+            "CLAUDE.md",
+            "hooks",
+            "skills",
+            "agents",
+            "commands",
+        ],
+        // M2 (3e53b PRE-READ r2 1.): the key is kept in the system store, the seat reads it
+        // through `aibd acct-key` as its apiKeyHelper
+        api_key: true,
+    },
+    Family {
+        name: "codex",
+        env: "CODEX_HOME",
+        folder: ".codex",
+        guard: &["config.toml", "hooks.json", "AGENTS.md", "rules", "prompts"],
+        api_key: true,
+    },
+    // Andy 11-28 17:37: agy accounts relay too. Its first account is the user's own home
+    // (`~/.gemini` never moved, copied or deleted); a second one is a home of its own. No guard
+    // links (A2): the seat's gate looks at that account's hooks / MCP / plugins every turn and
+    // the seat's --settings denies every local tool. Google OAuth only.
+    Family {
+        name: "agy",
+        env: AGY_HOME_ENV,
+        folder: "",
+        guard: &[],
+        api_key: false,
+    },
+];
+
+pub fn family(name: &str) -> Option<&'static Family> {
+    FAMILIES.iter().find(|f| f.name == name)
+}
+
+/// The first account of `family`: the folder in use today.
+pub fn first_id(family: &str) -> String {
+    format!("{family}:first")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Account {
+    pub id: String,
+    pub family: String,
+    pub label: String,
+    /// `oauth` or `api_key`.
+    pub method: String,
+    #[serde(default)]
+    pub key_last4: Option<String>,
+    pub added_at: u64,
+}
+
+/// Where a seat at its limit found no account to go on with, or why it waits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Limit {
+    /// Until when (Unix seconds) the account is taken as full.
+    pub until: u64,
+}
+
+/// What aibd keeps about the accounts (`<AIB home>/state/accounts/book.json`): no secret.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Book {
+    #[serde(default)]
+    pub accounts: Vec<Account>,
+    /// Each family's order of account ids (the first account included).
+    #[serde(default)]
+    pub order: BTreeMap<String, Vec<String>>,
+    /// Which account each seat opened with (none = the first).
+    #[serde(default)]
+    pub seats: BTreeMap<String, String>,
+    /// When each seat last relayed.
+    #[serde(default)]
+    pub relayed: BTreeMap<String, u64>,
+    /// Accounts seen at their limit.
+    #[serde(default)]
+    pub limits: BTreeMap<String, Limit>,
+    /// Each family's last relay `{from_label, to_label, seat, at}`.
+    #[serde(default)]
+    pub last_relay: BTreeMap<String, Value>,
+    /// Seats at their limit that could not relay yet (`等接替`).
+    #[serde(default)]
+    pub waiting: BTreeMap<String, u64>,
+    /// The browser each account's sign-in opens in (a [`crate::relogin_browser::BROWSERS`] id;
+    /// none = the page's own choice for the family; Andy 11-28 09:1x). The first account too.
+    #[serde(default)]
+    pub browsers: BTreeMap<String, String>,
+    /// The first account's own name, when the owner renamed it (`acct_label`; none = 主帳號).
+    #[serde(default)]
+    pub first_labels: BTreeMap<String, String>,
+    /// A seat's own order of its family's accounts, as the owner listed them (none = the
+    /// family's order; read through [`Book::ordered_with`]). Cleared when the seat is archived.
+    #[serde(default)]
+    pub seat_order: BTreeMap<String, Vec<String>>,
+}
+
+impl Book {
+    /// `family`'s accounts in the owner's order, the first account always there.
+    pub fn ordered(&self, family: &str) -> Vec<String> {
+        let first = first_id(family);
+        let mine: Vec<&Account> = self
+            .accounts
+            .iter()
+            .filter(|a| a.family == family)
+            .collect();
+        let mut out: Vec<String> = self
+            .order
+            .get(family)
+            .map(|o| {
+                o.iter()
+                    .filter(|id| **id == first || mine.iter().any(|a| a.id == **id))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !out.contains(&first) {
+            out.insert(0, first);
+        }
+        for a in mine {
+            if !out.contains(&a.id) {
+                out.push(a.id.clone());
+            }
+        }
+        out
+    }
+
+    /// `family`'s accounts in the order `seat` uses: the ids the seat listed that are still
+    /// accounts of the family first (each once, in its order), then the rest in the family's
+    /// order. No seat, or none listed: [`Book::ordered`]. The one place a seat's order is read.
+    pub fn ordered_with(&self, family: &str, seat: Option<&str>) -> Vec<String> {
+        let base = self.ordered(family);
+        let Some(mine) = seat.and_then(|s| self.seat_order.get(s)) else {
+            return base;
+        };
+        let mut out: Vec<String> = Vec::with_capacity(base.len());
+        for id in mine {
+            if base.contains(id) && !out.contains(id) {
+                out.push(id.clone());
+            }
+        }
+        for id in base {
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        out
+    }
+
+    /// The account `seat` opens with: the first in [`Book::ordered_with`] not at its limit that
+    /// `usable` says can be used; else the first not at its limit; `Err(until)` when every one
+    /// is.
+    pub fn pick_for(
+        &self,
+        family: &str,
+        seat: Option<&str>,
+        now: u64,
+        usable: impl Fn(&str) -> bool,
+    ) -> Result<String, u64> {
+        let order = self.ordered_with(family, seat);
+        let free_and_usable = |id: &&String| !self.full(id, now) && usable(id.as_str());
+        if let Some(id) = order.iter().find(free_and_usable) {
+            return Ok(id.clone());
+        }
+        // free though not usable here: still better than one at its limit
+        let free = |id: &&String| !self.full(id, now);
+        if let Some(id) = order.iter().find(free) {
+            return Ok(id.clone());
+        }
+        Err(order
+            .iter()
+            .filter_map(|id| self.limits.get(id).map(|l| l.until))
+            .min()
+            .unwrap_or(now))
+    }
+
+    /// The account `seat` relays to from `from` (council seatacct D): the first in
+    /// [`Book::ordered_with`] that is not `from`, not at its limit and usable, so an account the
+    /// seat (or the family) put first is taken again once it frees.
+    pub fn relay_to(
+        &self,
+        family: &str,
+        seat: &str,
+        from: &str,
+        now: u64,
+        usable: impl Fn(&str) -> bool,
+    ) -> Option<String> {
+        self.ordered_with(family, Some(seat))
+            .into_iter()
+            .find(|id| id != from && !self.full(id, now) && usable(id.as_str()))
+    }
+
+    pub fn account(&self, id: &str) -> Option<&Account> {
+        self.accounts.iter().find(|a| a.id == id)
+    }
+
+    pub fn label(&self, id: &str) -> String {
+        if id.ends_with(":first") {
+            return self
+                .first_labels
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| "主帳號".to_owned());
+        }
+        self.account(id)
+            .map(|a| a.label.clone())
+            .unwrap_or_default()
+    }
+
+    fn full(&self, id: &str, now: u64) -> bool {
+        self.limits.get(id).is_some_and(|l| l.until > now)
+    }
+
+    /// The account a new seat of `family` opens with: the first in order not at its limit;
+    /// `Err(until)` when every one is (the earliest it frees).
+    pub fn pick(&self, family: &str, now: u64) -> Result<String, u64> {
+        let order = self.ordered(family);
+        if let Some(id) = order.iter().find(|id| !self.full(id, now)) {
+            return Ok(id.clone());
+        }
+        Err(order
+            .iter()
+            .filter_map(|id| self.limits.get(id).map(|l| l.until))
+            .min()
+            .unwrap_or(now))
+    }
+
+    /// The account after `from` in order that is not at its limit (wrapping round, never
+    /// `from` itself).
+    pub fn next_after(&self, family: &str, from: &str, now: u64) -> Option<String> {
+        self.next_after_usable(family, from, now, |_| true)
+    }
+
+    /// [`Book::pick`] among the accounts `usable` says can be used (agy: logged in); when none
+    /// is, the plain pick (the seat then says it is not logged in).
+    pub fn pick_usable(
+        &self,
+        family: &str,
+        now: u64,
+        usable: impl Fn(&str) -> bool,
+    ) -> Result<String, u64> {
+        self.pick_for(family, None, now, usable)
+    }
+
+    /// [`Book::next_after`] among the accounts `usable` says can be used: a seat never relays
+    /// to an account that is not logged in.
+    pub fn next_after_usable(
+        &self,
+        family: &str,
+        from: &str,
+        now: u64,
+        usable: impl Fn(&str) -> bool,
+    ) -> Option<String> {
+        let order = self.ordered(family);
+        let at = order.iter().position(|id| id == from).unwrap_or(0);
+        (1..order.len())
+            .map(|i| &order[(at + i) % order.len()])
+            .find(|id| !self.full(id, now) && usable(id.as_str()))
+            .cloned()
+    }
+}
+
+/// Can account `id` be used: an agy account only when its login file is there (5B: logged in
+/// by hand into its folder; the file is never read). Every other family: yes.
+pub fn usable(home: &Path, id: &str) -> bool {
+    if !id.starts_with("agy:") {
+        return true;
+    }
+    let dir = if id == first_id("agy") {
+        family("agy").and_then(first_folder_now)
+    } else {
+        folder_of(home, id)
+    };
+    dir.is_some_and(|d| agy_login_file(&d).is_file())
+}
+
+/// May `seat` relay now (A4: once in [`RELAY_EVERY_S`])?
+pub fn may_relay(book: &Book, seat: &str, now: u64) -> bool {
+    book.relayed
+        .get(seat)
+        .is_none_or(|at| now.saturating_sub(*at) >= RELAY_EVERY_S)
+}
+
+// ---- where things are ----
+
+fn root(home: &Path) -> PathBuf {
+    home.join("state").join("accounts")
+}
+
+fn book_file(home: &Path) -> PathBuf {
+    root(home).join("book.json")
+}
+
+/// An account's own config folder: aibd's name for it, never the label.
+/// An id aibd gives a second account: `<family>:` and 1–12 of `0-9a-z` (N1: an id changed
+/// in book.json never names another folder).
+pub fn id_ok(id: &str) -> bool {
+    let Some((fam, rest)) = id.split_once(':') else {
+        return false;
+    };
+    family(fam).is_some()
+        && rest != "first"
+        && (1..=12).contains(&rest.len())
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+}
+
+/// The folder of a second account; `None` for an id aibd would not give ([`id_ok`]).
+pub fn folder_of(home: &Path, id: &str) -> Option<PathBuf> {
+    id_ok(id).then(|| root(home).join(id.replace(':', "-")))
+}
+
+/// The first account's folder of `family` for the user `user_home` (the variable aibd runs
+/// with, else `<home>/<folder>`).
+pub fn first_folder(f: &Family, user_home: &Path, var: Option<std::ffi::OsString>) -> PathBuf {
+    var.map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| user_home.join(f.folder))
+}
+
+fn first_folder_now(f: &Family) -> Option<PathBuf> {
+    let home = crate::workspace::seat_login_home()?;
+    Some(first_folder(f, &home, std::env::var_os(f.env)))
+}
+
+fn lock() -> std::sync::MutexGuard<'static, ()> {
+    static L: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    L.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub fn read_book(home: &Path) -> Book {
+    std::fs::read(book_file(home))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn write_book(home: &Path, b: &Book) -> std::io::Result<()> {
+    let dir = root(home);
+    std::fs::create_dir_all(&dir)?;
+    let tmp = dir.join(".book.json.new");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(b).unwrap_or_default())?;
+    std::fs::rename(&tmp, book_file(home))
+}
+
+/// Reads, changes and writes the book under one lock.
+pub fn with_book<T>(home: &Path, f: impl FnOnce(&mut Book) -> T) -> std::io::Result<T> {
+    let _g = lock();
+    let mut b = read_book(home);
+    let out = f(&mut b);
+    write_book(home, &b)?;
+    Ok(out)
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+// ---- the guard files (M1) ----
+
+/// How an account folder's guard files stand against the first account's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Guard {
+    Ok,
+    /// One the first account has is not there.
+    Missing(&'static str),
+    /// One is not the first account's (or is there when the first account has none).
+    Differs(&'static str),
+}
+
+impl Guard {
+    pub fn word(&self) -> &'static str {
+        match self {
+            Guard::Ok => "ok",
+            Guard::Missing(_) => "missing",
+            Guard::Differs(_) => "differs",
+        }
+    }
+}
+
+fn sha_of(p: &Path) -> Option<[u8; 32]> {
+    use sha2::Digest;
+    let b = std::fs::read(p).ok()?;
+    Some(sha2::Sha256::digest(&b).into())
+}
+
+/// Is `mine` the very `first` entry: the same place once links are followed, or a file of the
+/// same bytes (a Windows hard link)?
+fn same_entry(mine: &Path, first: &Path) -> bool {
+    match (std::fs::canonicalize(mine), std::fs::canonicalize(first)) {
+        (Ok(a), Ok(b)) if a == b => return true,
+        (Err(_), _) | (_, Err(_)) => return false,
+        _ => {}
+    }
+    let (Ok(a), Ok(b)) = (std::fs::metadata(mine), std::fs::metadata(first)) else {
+        return false;
+    };
+    a.is_file() && b.is_file() && sha_of(mine).is_some_and(|x| Some(x) == sha_of(first))
+}
+
+/// M1: every guard file the first account has is the same entry in `acct`; none it lacks is in
+/// `acct`.
+pub fn guard_of(f: &Family, acct: &Path, first: &Path) -> Guard {
+    for name in f.guard {
+        let (mine, theirs) = (acct.join(name), first.join(name));
+        let here = mine.symlink_metadata().is_ok();
+        let there = theirs.symlink_metadata().is_ok();
+        match (here, there) {
+            (false, false) => {}
+            (false, true) => return Guard::Missing(name),
+            (true, false) => return Guard::Differs(name),
+            (true, true) => {
+                if !same_entry(&mine, &theirs) {
+                    return Guard::Differs(name);
+                }
+            }
+        }
+    }
+    Guard::Ok
+}
+
+fn is_link(m: &std::fs::Metadata) -> bool {
+    m.file_type().is_symlink()
+}
+
+/// Takes away `p` when it is a link or a plain file (a hard link's other name stays); a real
+/// folder is never removed.
+fn take_away(p: &Path) -> std::io::Result<()> {
+    let m = p.symlink_metadata()?;
+    if is_link(&m) {
+        // a Windows junction or folder link is a folder entry
+        if cfg!(windows) && std::fs::metadata(p).is_ok_and(|t| t.is_dir()) {
+            return std::fs::remove_dir(p);
+        }
+        return std::fs::remove_file(p);
+    }
+    if m.is_file() {
+        return std::fs::remove_file(p);
+    }
+    Err(std::io::Error::other("a real folder"))
+}
+
+fn link_to(target: &Path, link: &Path) -> std::io::Result<()> {
+    let dir = std::fs::metadata(target)?.is_dir();
+    #[cfg(unix)]
+    {
+        let _ = dir;
+        std::os::unix::fs::symlink(target, link)
+    }
+    #[cfg(windows)]
+    {
+        if dir {
+            aib_sys::winlink::junction(link, target)
+        } else {
+            std::fs::hard_link(target, link)
+        }
+    }
+}
+
+/// Makes `acct`'s guard files links to `first`'s again (no fingerprint: settings only, never a
+/// login, 3e53b PRE-READ r2 §2), then says how they stand.
+pub fn relink(f: &Family, acct: &Path, first: &Path) -> Guard {
+    for name in f.guard {
+        let (mine, theirs) = (acct.join(name), first.join(name));
+        let there = theirs.symlink_metadata().is_ok();
+        let here = mine.symlink_metadata().is_ok();
+        if here && (!there || !same_entry(&mine, &theirs)) && take_away(&mine).is_err() {
+            return Guard::Differs(name);
+        }
+        if there && mine.symlink_metadata().is_err() && link_to(&theirs, &mine).is_err() {
+            return Guard::Missing(name);
+        }
+    }
+    guard_of(f, acct, first)
+}
+
+/// A new account folder, `0700` (Windows: under the AIB home in the user's profile).
+pub fn make_folder(f: &Family, acct: &Path, first: &Path) -> Result<(), &'static str> {
+    if acct.symlink_metadata().is_ok() {
+        return Err("folder_there");
+    }
+    let parent = acct.parent().ok_or("folder")?;
+    std::fs::create_dir_all(parent).map_err(|_| "folder")?;
+    std::fs::create_dir(acct).map_err(|_| "folder")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(acct, std::fs::Permissions::from_mode(0o700))
+            .map_err(|_| "folder")?;
+    }
+    match relink(f, acct, first) {
+        Guard::Ok => Ok(()),
+        _ => Err("guard_mismatch"),
+    }
+}
+
+/// Deletes an account folder for good (no trash: a login is never kept), never following a
+/// link out of it.
+pub fn delete_folder(acct: &Path) -> std::io::Result<()> {
+    match acct.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+        Ok(m) if is_link(&m) => Err(std::io::Error::other("a link")),
+        Ok(_) => {
+            // the guard links first, so nothing is followed out
+            if let Ok(rd) = std::fs::read_dir(acct) {
+                for e in rd.flatten() {
+                    if e.path().symlink_metadata().is_ok_and(|m| is_link(&m)) {
+                        take_away(&e.path())?;
+                    }
+                }
+            }
+            std::fs::remove_dir_all(acct)
+        }
+    }
+}
+
+// ---- seats ----
+
+/// The environment a seat of `seat_id` gets for its account: `(variable, folder)`, none for the
+/// first account. `Err(reason)` refuses the start (A1: guard files not the first account's).
+/// The system store's service for the keys of Claude API key accounts (aib-sys C1).
+pub const KEY_SERVICE: &str = "ez2-aibd-acct";
+
+/// The account id of `seat_id` when it is a Claude API key account (its seat gets the helper).
+pub fn key_helper_for(seat_id: &str) -> Option<String> {
+    let home = crate::plugins_page::home_now()?;
+    let book = read_book(&home);
+    let id = book.seats.get(seat_id)?;
+    book.account(id)
+        .filter(|a| a.family == "claude" && a.method == "api_key" && id_ok(&a.id))
+        .map(|a| a.id.clone())
+}
+
+/// The apiKeyHelper command of account `id`: aibd's own program, by its absolute path, with
+/// the id (3e53b PRE-READ r2 1.). `None` when the path cannot be one shell word in double
+/// quotes on this platform, or the id is not one aibd gives.
+pub fn helper_command(exe: &Path, id: &str) -> Option<String> {
+    let e = exe.to_str()?;
+    let bad: &[char] = if cfg!(windows) {
+        &['"', '\n', '\r', '\0', '%', '$', '`']
+    } else {
+        &['"', '\n', '\r', '\0', '$', '`', '\\']
+    };
+    (exe.is_absolute() && !e.contains(bad) && id_ok(id) && id.starts_with("claude:"))
+        .then(|| format!("\"{e}\" acct-key {id}"))
+}
+
+/// A settings file aibd named for a seat, read to fold into (a plain file of at most 64 KiB).
+pub fn read_settings(p: &Path) -> Option<String> {
+    let m = std::fs::symlink_metadata(p).ok()?;
+    (m.is_file() && m.len() <= 65_536)
+        .then(|| std::fs::read_to_string(p).ok())
+        .flatten()
+}
+
+/// The helper added to the seat's one `--settings` (a second one could take the first's
+/// place): folded into its JSON, a path turned into the JSON it holds, or a new one when there
+/// is none. `false` (the seat is not opened) when there are two, or the one there is not a JSON
+/// object. The key is never in argv.
+pub fn fold_key_helper(
+    argv: &mut Vec<String>,
+    cmd: &str,
+    read: &dyn Fn(&Path) -> Option<String>,
+) -> bool {
+    let at: Vec<usize> = argv
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.as_str() == "--settings")
+        .map(|(i, _)| i)
+        .collect();
+    match at.as_slice() {
+        [] => {
+            argv.push("--settings".into());
+            argv.push(json!({ "apiKeyHelper": cmd }).to_string());
+            true
+        }
+        [i] if *i + 1 < argv.len() => {
+            let v = &argv[*i + 1];
+            let text = if v.trim_start().starts_with('{') {
+                Some(v.clone())
+            } else {
+                read(Path::new(v))
+            };
+            let Some(mut o) = text
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .filter(Value::is_object)
+            else {
+                return false;
+            };
+            o["apiKeyHelper"] = json!(cmd);
+            argv[*i + 1] = o.to_string();
+            true
+        }
+        // two, or one without its value: the seat is not opened
+        _two_or_none => false,
+    }
+}
+
+/// `aibd acct-key <id>`: the key of a Claude API key account, on stdout, for its seat's CLI
+/// (its apiKeyHelper). Said as it is (3e53b PRE-READ r2 1.): a program of the same user that
+/// runs this gets the key too; what it buys is that the key is in no variable, argument or file.
+pub fn key_main(id: &str) -> std::process::ExitCode {
+    if !(id_ok(id) && id.starts_with("claude:")) {
+        return std::process::ExitCode::from(2);
+    }
+    match aib_sys::credstore::get(KEY_SERVICE, id) {
+        Ok(Some(mut k)) if key_ok("claude", std::str::from_utf8(&k).unwrap_or("")) => {
+            k.push(b'\n');
+            let ok = std::io::Write::write_all(&mut std::io::stdout(), &k).is_ok();
+            k.fill(0);
+            if ok {
+                std::process::ExitCode::SUCCESS
+            } else {
+                std::process::ExitCode::from(1)
+            }
+        }
+        _ => std::process::ExitCode::from(1),
+    }
+}
+
+pub fn seat_env(seat_id: &str) -> Result<Option<(String, String)>, &'static str> {
+    let Some(home) = crate::plugins_page::home_now() else {
+        return Ok(None);
+    };
+    let book = read_book(&home);
+    let Some(id) = book.seats.get(seat_id) else {
+        return Ok(None);
+    };
+    let Some(f) = id.split(':').next().and_then(family) else {
+        return Ok(None);
+    };
+    if *id == first_id(f.name) {
+        return Ok(None);
+    }
+    if book.account(id).is_none() {
+        return Err("no_account");
+    }
+    let first = first_folder_now(f).ok_or("no_home")?;
+    let dir = folder_of(&home, id).ok_or("no_account")?;
+    env_for(f, &dir, &first).map(Some)
+}
+
+/// [`seat_env`] for one account folder: its guard files checked (made again once when stale).
+pub fn env_for(f: &Family, acct: &Path, first: &Path) -> Result<(String, String), &'static str> {
+    let g = match guard_of(f, acct, first) {
+        Guard::Ok => Guard::Ok,
+        _ => relink(f, acct, first),
+    };
+    if g != Guard::Ok {
+        return Err("guard_mismatch");
+    }
+    Ok((f.env.to_owned(), acct.to_string_lossy().into_owned()))
+}
+
+/// Every account of `family_name` at its limit, with the plugin on: the earliest it frees.
+pub fn all_full(family_name: &str) -> Option<u64> {
+    family(family_name)?;
+    let home = crate::plugins_page::home_now()?;
+    if !crate::plugins_page::builtin_on(&home, PLUGIN) {
+        return None;
+    }
+    read_book(&home).pick(family_name, now()).err()
+}
+
+/// Why [`assign`] did not settle a seat's account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssignError {
+    /// Every account of the family is at its limit, until then.
+    Full(u64),
+    /// The book could not be written: which account the seat uses is not known.
+    Unwritten,
+}
+
+/// At a seat's open: which account it uses (written in the book). The plugin off, or a family
+/// without accounts: the first one, as today. A book that cannot be written is an error, not the
+/// first account said as chosen (council seatacct A, 08de5 11-28).
+pub fn assign(
+    seat_id: &str,
+    family_name: &str,
+    order: Option<&[String]>,
+) -> Result<(), AssignError> {
+    let Some(home) = crate::plugins_page::home_now() else {
+        return Ok(());
+    };
+    let on = crate::plugins_page::builtin_on(&home, PLUGIN) && family(family_name).is_some();
+    assign_in(&home, on, seat_id, family_name, order, now())
+}
+
+/// [`assign`] in `home`, the plugin `on` or not, at `t`.
+fn assign_in(
+    home: &Path,
+    on: bool,
+    seat_id: &str,
+    family_name: &str,
+    order: Option<&[String]>,
+    t: u64,
+) -> Result<(), AssignError> {
+    // nothing written when nothing changes: the plugin off and no book entry for this seat
+    if !on && !read_book(home).seats.contains_key(seat_id) {
+        return Ok(());
+    }
+    with_book(home, |b| {
+        b.seats.remove(seat_id);
+        if !on {
+            return Ok(());
+        }
+        // the order the page opened it with (checked before the seat was made), kept first so
+        // the account below is picked by it
+        if let Some(o) = order {
+            b.seat_order.insert(seat_id.to_owned(), o.to_vec());
+        }
+        let id = b
+            .pick_for(family_name, Some(seat_id), t, |id| usable(home, id))
+            .map_err(AssignError::Full)?;
+        if id != first_id(family_name) {
+            b.seats.insert(seat_id.to_owned(), id);
+        }
+        Ok(())
+    })
+    .unwrap_or(Err(AssignError::Unwritten))
+}
+
+/// Is a quota `q` ([`crate::usage::quota_of`]) one at its limit, and until when?
+pub fn limit_of(q: &Value, now: u64) -> Option<u64> {
+    let wins = q["windows"].as_array()?;
+    let status_full = q["status"]
+        .as_str()
+        .is_some_and(|s| matches!(s, "rejected" | "exceeded" | "limited"));
+    let full: Vec<&Value> = wins
+        .iter()
+        .filter(|w| {
+            w["used_pct"].as_f64().is_some_and(|p| p >= 100.0)
+                || w["status"]
+                    .as_str()
+                    .is_some_and(|s| matches!(s, "rejected" | "exceeded" | "limited"))
+        })
+        .collect();
+    if full.is_empty() && !status_full {
+        return None;
+    }
+    let pick = if full.is_empty() {
+        wins.iter().collect()
+    } else {
+        full
+    };
+    Some(
+        pick.iter()
+            .filter_map(|w| w["resets_at"].as_u64())
+            .filter(|r| *r > now)
+            .max()
+            .unwrap_or(now + 3600),
+    )
+}
+
+/// Each account's last quota windows, as its own seats said them (since aibd started).
+fn seen() -> &'static std::sync::Mutex<BTreeMap<String, Value>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, Value>>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// The usage rows `acct_list` shows, by account id. Plugin on: each account only what its own
+/// seats said (no seat yet: none). Off: the first account shows the family's row, as today.
+pub fn usage_rows(on: bool, brands: &Value, by_account: &BTreeMap<String, Value>) -> Value {
+    let mut out = serde_json::Map::new();
+    if on {
+        for (id, w) in by_account {
+            out.insert(id.clone(), w.clone());
+        }
+    } else {
+        for b in aib_seatopen::AIB2_BRANDS {
+            if let Some(w) = brands[*b]["quota"]["windows"].as_array() {
+                out.insert(first_id(b), Value::Array(w.clone()));
+            }
+        }
+    }
+    Value::Object(out)
+}
+
+/// A seat said its account's quota (`usage::apply`): an account at its limit is written so new
+/// seats skip it, and the seat is marked to relay.
+pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
+    let (Some(seat), Some(_)) = (seat_id, family(family_name)) else {
+        return;
+    };
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    if !crate::plugins_page::builtin_on(&home, PLUGIN) {
+        return;
+    }
+    if let Some(w) = q["windows"].as_array() {
+        let id = read_book(&home)
+            .seats
+            .get(seat)
+            .cloned()
+            .unwrap_or_else(|| first_id(family_name));
+        seen()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id, Value::Array(w.clone()));
+    }
+    let t = now();
+    let Some(until) = limit_of(q, t) else {
+        return;
+    };
+    let _ = with_book(&home, |b| {
+        let id = b
+            .seats
+            .get(seat)
+            .cloned()
+            .unwrap_or_else(|| first_id(family_name));
+        b.limits.insert(id, Limit { until });
+        b.waiting.entry(seat.to_owned()).or_insert(t);
+    });
+    ensure_started(None);
+}
+
+/// The relay of one seat that is waiting (`等接替`): which account it goes on with, written in
+/// the book with the time; `None` when it may not relay now (A4) or nothing is free.
+pub fn relay_pick(
+    home: &Path,
+    seat: &str,
+    family_name: &str,
+    t: u64,
+) -> Option<(String, String, &'static str)> {
+    with_book(home, |b| {
+        if !may_relay(b, seat, t) {
+            return None;
+        }
+        let from = b
+            .seats
+            .get(seat)
+            .cloned()
+            .unwrap_or_else(|| first_id(family_name));
+        let to = b.relay_to(family_name, seat, &from, t, |id| usable(home, id))?;
+        let direction = relay_direction(&b.ordered_with(family_name, Some(seat)), &from, &to);
+        if to == first_id(family_name) {
+            b.seats.remove(seat);
+        } else {
+            b.seats.insert(seat.to_owned(), to.clone());
+        }
+        b.relayed.insert(seat.to_owned(), t);
+        b.waiting.remove(seat);
+        let (fl, tl) = (b.label(&from), b.label(&to));
+        b.last_relay.insert(
+            family_name.to_owned(),
+            json!({"from_label": fl, "to_label": tl, "seat": seat, "at": t,
+                "direction": direction}),
+        );
+        Some((fl, tl, direction))
+    })
+    .ok()
+    .flatten()
+}
+
+/// Whether a relay goes `back` to an account earlier in the seat's order (one that freed) or
+/// `forward` to a later one (3e53b 21:55: said in the relay's event).
+pub fn relay_direction(order: &[String], from: &str, to: &str) -> &'static str {
+    let at = |id: &str| order.iter().position(|x| x == id);
+    match (at(from), at(to)) {
+        (Some(f), Some(t)) if t < f => "back",
+        _ => "forward",
+    }
+}
+
+// ---- relaying a running seat (3e53b PRE-READ-multi-account §3 §4) ----
+
+/// May a waiting seat be relayed now? The reason it waits when not (`等接替`). A6: with no
+/// handoff read back, the seat is never stopped.
+pub fn relay_ready(
+    may: bool,
+    next_free: bool,
+    dgrs: bool,
+    handoff_ok: bool,
+    queued: usize,
+) -> Result<(), &'static str> {
+    if !may {
+        return Err("relayed_recently");
+    }
+    if !next_free {
+        return Err("all_full");
+    }
+    // a dgrs seat starts again with no sandbox only after the owner's fingerprint
+    if dgrs {
+        return Err("dgrs_needs_owner");
+    }
+    if !handoff_ok {
+        return Err("no_handoff");
+    }
+    if queued > 0 {
+        return Err("seat_busy");
+    }
+    Ok(())
+}
+
+/// L1 (3e53b REVIEW-acctrelay-6770f-28fb5682; 收閒置席 r2): work of the seat still under way
+/// that stopping it would kill: a test machine it holds or waits for, a receipt run it asked,
+/// a process under its CLI's shell. A process tree that could not be read counts as work.
+pub fn busy_why(lease: bool, receipts: bool, kids: Option<usize>) -> Option<&'static str> {
+    if lease {
+        return Some("lease_held_or_queued");
+    }
+    if receipts {
+        return Some("receipt_in_flight");
+    }
+    match kids {
+        None => Some("procs_unread"),
+        Some(0) => None,
+        Some(_) => Some("background_work"),
+    }
+}
+
+/// Does `code` hold a test machine, or wait in its queue?
+pub fn lease_busy(views: &[aib_lease::hosts::HostView], code: &str) -> bool {
+    let me = |o: &str| aib_lease::hosts::same_owner(o, code);
+    views
+        .iter()
+        .any(|v| v.owner.as_deref().is_some_and(me) || v.queue_owners.iter().any(|o| me(o)))
+}
+
+fn is_shell(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    let n = n.strip_suffix(".exe").unwrap_or(&n);
+    matches!(
+        n,
+        "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "cmd" | "pwsh" | "powershell"
+    )
+}
+
+/// Processes under `root` (the seat's CLI) that a shell of it started: background commands,
+/// watchers, receipt launchers. The CLI itself, its shells, and what the CLI started with no
+/// shell between (its tool servers) are not counted. `procs` is `(pid, parent, name)`.
+pub fn work_under(root: u32, procs: &[(u32, u32, String)]) -> usize {
+    let mut n = 0;
+    let mut todo: Vec<(u32, bool)> = vec![(root, false)];
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some((pid, under_shell)) = todo.pop() {
+        if !seen.insert(pid) {
+            continue;
+        }
+        for (c, _, name) in procs.iter().filter(|(c, p, _)| *p == pid && *c != pid) {
+            let sh = is_shell(name);
+            if under_shell && !sh {
+                n += 1;
+            }
+            todo.push((*c, under_shell || sh));
+        }
+    }
+    n
+}
+
+/// `(pid, parent, name)` of every process now; `None` = not read.
+fn procs_now() -> Option<Vec<(u32, u32, String)>> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut sys = System::new().ok()?;
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let out: Vec<(u32, u32, String)> = sys
+        .processes()
+        .iter()
+        .map(|(pid, p)| {
+            (
+                pid.as_u32(),
+                p.parent().map_or(0, sysinfo::Pid::as_u32),
+                p.name().to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    (!out.is_empty()).then_some(out)
+}
+
+/// Does a seat on the waiting list still wait? Only while it is there, of a relay family, and
+/// its own account is still at its limit; otherwise it comes off the list (the pass stops once
+/// the list is empty).
+pub fn still_waits(seat_known: bool, own_full: bool) -> bool {
+    seat_known && own_full
+}
+
+/// The handoff the seat said it wrote, read back now: its own path, fresh, written after the
+/// last text, the seat not in a turn ([`crate::seat_clear::check`]), and the file there with
+/// the hash the seat gave.
+fn handoff_read_back(st: &AppState, seat_id: &str, cwd: &str) -> Option<crate::seat_now::Handoff> {
+    let h = crate::seat_now::board().handoffs().get(seat_id).cloned()?;
+    let code = seat_id.strip_prefix("seat_").unwrap_or(seat_id);
+    let pending = crate::docs::doc_root("pending");
+    let path_ok = crate::seat_clear::path_ours(&h.path, code, pending.as_deref(), cwd);
+    crate::seat_clear::check(
+        Some(&h),
+        &h.at,
+        path_ok,
+        st.sessions.last_input_at(seat_id).as_deref(),
+        st.sessions.in_turn(seat_id),
+        crate::pair_carry::now_unix() as i64,
+    )
+    .ok()?;
+    let bytes = std::fs::read(&h.path).ok()?;
+    if let Some(want) = &h.sha256 {
+        use sha2::Digest;
+        let got: String = sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if got != *want {
+            return None;
+        }
+    }
+    Some(h)
+}
+
+/// One waiting seat: relayed to the next account, or why it still waits.
+async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'static str> {
+    let Some(_held) = crate::revive::hold(seat_id) else {
+        return Err("seat_running");
+    };
+    let (store, id) = (st.store.clone(), seat_id.to_owned());
+    let meta = tokio::task::spawn_blocking(move || store.seat_meta(&id))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
+    let t = now();
+    let book = read_book(home);
+    let from = meta.as_ref().and_then(|m| {
+        family(&m.provider).map(|f| {
+            book.seats
+                .get(seat_id)
+                .cloned()
+                .unwrap_or_else(|| first_id(f.name))
+        })
+    });
+    if !still_waits(
+        meta.is_some(),
+        from.as_deref().is_some_and(|a| book.full(a, t)),
+    ) {
+        // gone, not a relay family, or its own account freed: nothing to relay
+        let _ = with_book(home, |b| b.waiting.remove(seat_id));
+        return Err("no_longer_waits");
+    }
+    let (Some(meta), Some(from)) = (meta, from) else {
+        return Err("no_longer_waits");
+    };
+    let fam = family(&meta.provider).ok_or("not_supported")?;
+    let handoff = handoff_read_back(st, seat_id, &meta.cwd);
+    let (db, key) = (st.messages.clone(), format!("seat:{seat_id}"));
+    let rows = tokio::task::spawn_blocking(move || db.open_to(&key, aib_store::PAGE_MAX))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    let (queued, unclosed) = crate::seat_clear::mail_counts(&rows);
+    relay_ready(
+        may_relay(&book, seat_id, t),
+        book.relay_to(fam.name, seat_id, &from, t, |_| true)
+            .is_some(),
+        meta.mode.as_deref() == Some("dgrs"),
+        handoff.is_some(),
+        queued,
+    )?;
+    let Some(h) = handoff else {
+        return Err("no_handoff");
+    };
+    // the old conversation stopped for sure before anything else (as seat_clear does: a stop
+    // aibd could not look at keeps its slot, and a process may still run)
+    let mine: Vec<_> = st
+        .sessions
+        .list()
+        .into_iter()
+        .filter(|x| x.seat_id.as_deref() == Some(seat_id))
+        .collect();
+    if mine
+        .iter()
+        .any(|x| x.holds_slot && x.state == "stop_unconfirmed")
+    {
+        return Err("stop_unconfirmed");
+    }
+    let running: Vec<String> = mine
+        .iter()
+        .filter(|x| matches!(x.state, "running" | "pending"))
+        .map(|x| x.id.clone())
+        .collect();
+    // L1: the seat's own work still under way is not stopped (looked at right before the stop)
+    let roots: Vec<u32> = mine
+        .iter()
+        .filter(|x| x.state == "running" && x.pid != 0)
+        .map(|x| x.pid)
+        .collect();
+    let code = seat_id.strip_prefix("seat_").unwrap_or(seat_id).to_owned();
+    let (lease, kids) = tokio::task::spawn_blocking(move || {
+        let lease = crate::hosts::probe().is_some_and(|v| lease_busy(&v, &code));
+        let kids = procs_now().map(|p| roots.iter().map(|r| work_under(*r, &p)).sum::<usize>());
+        (lease, kids)
+    })
+    .await
+    .map_err(|_| "procs_unread")?;
+    if let Some(why) = busy_why(lease, crate::receipt_run::seat_in_flight(seat_id), kids) {
+        return Err(why);
+    }
+    for id in &running {
+        let s = st.sessions.clone();
+        let id = id.clone();
+        let stopped =
+            tokio::task::spawn_blocking(move || s.stop(&id, crate::sessions::DEFAULT_GRACE)).await;
+        if !matches!(stopped, Ok(Ok(ref r)) if !r.holds_slot) {
+            return Err("stop_unconfirmed");
+        }
+    }
+    let (from_label, to_label, direction) =
+        relay_pick(home, seat_id, fam.name, t).ok_or("all_full")?;
+    let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;
+    let Ok(session) = crate::revive::start_fresh(st, seat_id, conv.clone()).await else {
+        // stopped, not started: the kept resume id is the old one (重開 goes back to it), and
+        // the handoff goes back on the board for the next pass
+        crate::seat_now::board().set_handoff(seat_id, h);
+        return Err("restart_refused");
+    };
+    let (store, sid, old, new) = (
+        st.store.clone(),
+        seat_id.to_owned(),
+        meta.resume_id.clone(),
+        conv,
+    );
+    let _ = tokio::task::spawn_blocking(move || {
+        let ev = crate::sessions::new_id("ev_").ok()?;
+        store
+            .swap_resume_id(
+                &sid,
+                old.as_deref(),
+                &new,
+                &ev,
+                &crate::sessions::now_rfc3339(),
+            )
+            .ok()
+    })
+    .await;
+    let line = crate::seat_clear::first_line(&h.path, h.sha256.as_deref(), unclosed);
+    let typed = match crate::seat_input::user_line(&line) {
+        Ok(l) => {
+            let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
+            matches!(
+                tokio::task::spawn_blocking(move || s.write_input(&sid, &l)).await,
+                Ok(Ok(_))
+            )
+        }
+        Err(_) => false,
+    };
+    if !typed {
+        // not used up: the person can still send 請它讀交接單 from the page
+        crate::seat_now::board().set_handoff(seat_id, h.clone());
+    }
+    crate::seats::side_event(
+        st,
+        "account_relay",
+        "account.relay",
+        json!({"provider": fam.name, "from_label": from_label, "to_label": to_label,
+            "direction": direction, "seat": seat_id, "session_id": session, "first_line": typed}),
+    )
+    .await;
+    Ok(())
+}
+
+static RELAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn state_slot() -> &'static std::sync::OnceLock<(AppState, tokio::runtime::Handle)> {
+    static S: std::sync::OnceLock<(AppState, tokio::runtime::Handle)> = std::sync::OnceLock::new();
+    &S
+}
+
+/// At server start (and on every new `等接替`): the relay pass runs on
+/// [`crate::timers::ACCOUNT_RELAY`] while a seat waits, and not otherwise.
+pub fn ensure_started(st: Option<AppState>) {
+    if let Some(st) = st {
+        if let Ok(h) = tokio::runtime::Handle::try_current() {
+            let _ = state_slot().set((st, h));
+        }
+    }
+    let Some((st, rt)) = state_slot().get().cloned() else {
+        return;
+    };
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    let waiting =
+        |h: &Path| crate::plugins_page::builtin_on(h, PLUGIN) && !read_book(h).waiting.is_empty();
+    use std::sync::atomic::Ordering;
+    if !waiting(&home) || RELAYING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("aibd-account-relay".into())
+        .spawn(move || {
+            let op = crate::timers::ACCOUNT_RELAY.begin(None);
+            while waiting(&home) && op.tick() {
+                let seats: Vec<String> = read_book(&home).waiting.keys().cloned().collect();
+                for seat in seats {
+                    let r = rt.block_on(relay_one(&st, &home, &seat));
+                    if let Err(why) = r {
+                        tracing::info!(seat = %seat, why, "account relay: the seat waits");
+                    }
+                }
+            }
+            RELAYING.store(false, Ordering::SeqCst);
+        });
+    if spawned.is_err() {
+        RELAYING.store(false, Ordering::SeqCst);
+    }
+}
+
+// ---- the acts ----
+
+fn refuse(status: StatusCode, reason: &str) -> Response {
+    (
+        status,
+        Json(json!({"code": "refused", "reason": reason,
+            "request_id": crate::guard::request_id()})),
+    )
+        .into_response()
+}
+
+fn home_or_refuse() -> Result<PathBuf, Box<Response>> {
+    crate::plugins_page::home_now()
+        .ok_or_else(|| Box::new(refuse(StatusCode::INTERNAL_SERVER_ERROR, "no_home")))
+}
+
+/// The ids of seats whose session is live now.
+fn live_seats(st: &AppState) -> Vec<String> {
+    st.sessions
+        .list()
+        .into_iter()
+        .filter(|r| matches!(r.state, "running" | "pending"))
+        .filter_map(|r| r.seat_id)
+        .collect()
+}
+
+/// `acct_list`: each family, its accounts in order, what they hold now. No key, no token, no
+/// folder.
+/// `usage` is each account's quota windows by account id ([`usage_rows`]).
+pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) -> Value {
+    let book = read_book(home);
+    let mut providers = Vec::new();
+    for name in aib_seatopen::AIB2_BRANDS {
+        let f = family(name);
+        let order = if f.is_some() {
+            book.ordered(name)
+        } else {
+            vec![first_id(name)]
+        };
+        let accounts: Vec<Value> = order
+            .iter()
+            .map(|id| {
+                let a = book.account(id);
+                let using = live
+                    .iter()
+                    .filter(|s| {
+                        book.seats
+                            .get(*s)
+                            .map_or(*id == first_id(name), |x| x == id)
+                    })
+                    .count();
+                let guard = match (f, a) {
+                    (Some(f), Some(_)) => first_folder_now(f)
+                        .zip(folder_of(home, id))
+                        .map(|(first, dir)| guard_of(f, &dir, &first).word())
+                        .unwrap_or("missing"),
+                    _ => "na",
+                };
+                json!({
+                    "id": id,
+                    "label": book.label(id),
+                    "method": a.map_or("oauth", |a| a.method.as_str()),
+                    "key_last4": a.and_then(|a| a.key_last4.clone()),
+                    "first": *id == first_id(name),
+                    "state": if book.full(id, t) { "limit" } else { "ok" },
+                    "seats_using": using,
+                    "usage": usage.get(id.as_str()).cloned().unwrap_or_else(|| json!([])),
+                    "guard": guard,
+                    "browser": book.browsers.get(id.as_str()),
+                    // agy (5B): logged in by hand into its folder; null for the others
+                    "logged_in": (*name == "agy").then(|| usable(home, id)),
+                })
+            })
+            .collect();
+        let all_full = order.iter().all(|id| book.full(id, t));
+        providers.push(json!({
+            "provider": name,
+            "supported": f.is_some(),
+            "api_key": f.is_some_and(|f| f.api_key),
+            "accounts": accounts,
+            "all_full": all_full,
+            "earliest_reset": if all_full { book.pick(name, t).err() } else { None },
+            "last_relay": book.last_relay.get(*name).cloned(),
+        }));
+    }
+    // each seat with an order of its own: as kept (ids no longer accounts left out) and as used
+    let mut seat_orders = serde_json::Map::new();
+    for (seat, ids) in &book.seat_order {
+        let Some(fam) = SEAT_ORDER_FAMILIES.iter().find(|f| {
+            ids.first()
+                .is_some_and(|i| i.split(':').next() == Some(**f))
+        }) else {
+            continue;
+        };
+        let all = book.ordered(fam);
+        let custom: Vec<&String> = ids.iter().filter(|i| all.contains(i)).collect();
+        seat_orders.insert(
+            seat.clone(),
+            json!({"provider": fam, "custom": custom, "order": book.ordered_with(fam, Some(seat))}),
+        );
+    }
+    json!({"state": "ok", "plugin_on": on, "providers": providers,
+        "seat_orders": seat_orders,
+        "terms_note": "請確認各家服務條款是否允許多帳號"})
+}
+
+pub async fn list_act(st: AppState) -> Response {
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let on = crate::plugins_page::builtin_on(&home, PLUGIN);
+    let live = live_seats(&st);
+    let rows = usage_rows(
+        on,
+        &crate::usage::quotas().body(),
+        &seen()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    Json(list_body(&home, on, &live, &rows, now())).into_response()
+}
+
+/// An API key as its family writes them (printable; codex: `sk-`, 20–200 characters; claude:
+/// `sk-ant-`, 20–300).
+pub fn key_ok(family_name: &str, key: &str) -> bool {
+    let printable = key.chars().all(|c| c.is_ascii_graphic());
+    match family_name {
+        "codex" => key.starts_with("sk-") && (20..=200).contains(&key.len()) && printable,
+        "claude" => key.starts_with("sk-ant-") && (20..=300).contains(&key.len()) && printable,
+        _ => false,
+    }
+}
+
+fn last4(key: &str) -> String {
+    key.chars()
+        .rev()
+        .take(4)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect()
+}
+
+/// A label: trimmed, 1–[`LABEL_MAX`] characters, no control or direction character.
+pub fn label_ok(s: &str) -> Option<String> {
+    let t = s.trim();
+    let n = t.chars().count();
+    ((1..=LABEL_MAX).contains(&n)
+        && !t
+            .chars()
+            .any(|c| c.is_control() || aib_plugin::info::is_direction_control(c) || hidden(c)))
+    .then(|| t.to_owned())
+}
+
+/// A character that shows nothing (N2, f163c REVIEW-chain 1b78): zero-width and direction marks,
+/// joiners, the byte order mark, the soft hyphen, the Arabic letter mark and the Mongolian vowel
+/// separator; a name with one looks like another.
+fn hidden(c: char) -> bool {
+    crate::allowlist::is_invisible_format(c) || matches!(c, '\u{00ad}' | '\u{061c}' | '\u{180e}')
+}
+
+/// Another account of `family` (not `id`) already has the name `label`, the letter case aside
+/// (N2; r4 N7 `Work` / `work`): two that look the same cannot be told apart on a card.
+pub fn label_taken(book: &Book, family: &str, id: Option<&str>, label: &str) -> bool {
+    book.ordered(family).iter().any(|other| {
+        Some(other.as_str()) != id && book.label(other).to_lowercase() == label.to_lowercase()
+    })
+}
+
+/// The end of account `a`'s key or id, shown beside its name on a card (N2).
+fn tail(a: &Account) -> String {
+    let s = a.key_last4.clone().unwrap_or_else(|| a.id.clone());
+    let n = s.chars().count();
+    s.chars().skip(n.saturating_sub(4)).collect()
+}
+
+/// What `acct_add` asks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddAsk {
+    pub provider: String,
+    pub label: String,
+    pub method: String,
+    pub key: Option<String>,
+    pub ticket: Option<String>,
+    /// The browser the new account's sign-in opens in ([`browser_ok`]).
+    pub browser: Option<String>,
+}
+
+/// A browser id aibd can open ([`crate::relogin_browser::BROWSERS`]).
+pub fn browser_ok(id: &str) -> bool {
+    crate::relogin_browser::BROWSERS.iter().any(|b| b.id == id)
+}
+
+/// The browser a sign-in of an account opens in: the account's own when it has one, else the
+/// one the page asked (its choice for the family); none of either ⇒ none.
+pub fn pick_browser<'a>(account: Option<&'a str>, asked: Option<&'a str>) -> Option<&'a str> {
+    account.or(asked)
+}
+
+/// `acct_browser`'s body: `{type, id, browser: <id> | null}`, these keys and no other.
+pub fn asked_browser(body: &Value) -> Option<(String, Option<String>)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "id" | "browser"))
+    {
+        return None;
+    }
+    let id = o.get("id")?.as_str()?.to_owned();
+    let browser = match o.get("browser")? {
+        Value::Null => None,
+        v => Some(v.as_str()?.to_owned()),
+    };
+    if browser.as_deref().is_some_and(|b| !browser_ok(b)) {
+        return None;
+    }
+    Some((id, browser))
+}
+
+/// Is `id` an account of a family aibd relays (its first account included)?
+pub fn known_account(book: &Book, id: &str) -> bool {
+    let fam = id.split(':').next().unwrap_or_default();
+    family(fam).is_some() && book.ordered(fam).iter().any(|x| x == id)
+}
+
+/// `acct_browser`, for the built-in page of this pairing (no fingerprint: only a preference).
+pub async fn browser_act(st: AppState, body: Value) -> Response {
+    let Some((id, browser)) = asked_browser(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_browser");
+    };
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let book = read_book(&home);
+    if !known_account(&book, &id) {
+        return refuse(StatusCode::NOT_FOUND, "acct");
+    }
+    if book.browsers.get(&id) == browser.as_ref() {
+        return crate::repos::nothing_to_do("browser_unchanged");
+    }
+    let saved = with_book(&home, |b| match &browser {
+        Some(w) => {
+            b.browsers.insert(id.clone(), w.clone());
+        }
+        None => {
+            b.browsers.remove(&id);
+        }
+    });
+    if saved.is_err() {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written");
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.browser",
+        json!({"id": id, "browser": browser}),
+    )
+    .await;
+    Json(json!({"done": true, "browser": browser})).into_response()
+}
+
+/// `acct_label`'s body: `{type, id, label}`, these keys and no other; the label as [`label_ok`].
+pub fn asked_label(body: &Value) -> Option<(String, String)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "id" | "label"))
+    {
+        return None;
+    }
+    let id = o.get("id")?.as_str()?.to_owned();
+    let label = label_ok(o.get("label")?.as_str()?)?;
+    Some((id, label))
+}
+
+/// Renames account `id` in `book` (the first account's name is kept beside the accounts).
+pub fn set_label(book: &mut Book, id: &str, label: &str) {
+    if id.ends_with(":first") {
+        book.first_labels.insert(id.to_owned(), label.to_owned());
+    } else if let Some(a) = book.accounts.iter_mut().find(|a| a.id == id) {
+        a.label = label.to_owned();
+    }
+}
+
+/// `acct_label`, for the built-in page of this pairing (no fingerprint: only a name).
+pub async fn label_act(st: AppState, body: Value) -> Response {
+    let Some((id, label)) = asked_label(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_label");
+    };
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let book = read_book(&home);
+    if !known_account(&book, &id) {
+        return refuse(StatusCode::NOT_FOUND, "acct");
+    }
+    if book.label(&id) == label {
+        return crate::repos::nothing_to_do("label_unchanged");
+    }
+    let fam = id.split(':').next().unwrap_or_default();
+    if label_taken(&book, fam, Some(&id), &label) {
+        return refuse(StatusCode::CONFLICT, "label_taken");
+    }
+    let saved = with_book(&home, |b| set_label(b, &id, &label));
+    if saved.is_err() {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written");
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.labeled",
+        json!({"id": id, "label": label}),
+    )
+    .await;
+    Json(json!({"done": true, "label": label})).into_response()
+}
+
+/// The browser account `id`'s sign-in opens in, as the book keeps it now.
+pub fn browser_of(id: &str) -> Option<String> {
+    let home = crate::plugins_page::home_now()?;
+    read_book(&home).browsers.get(id).cloned()
+}
+
+/// `acct_add`'s body: these keys and no other; a key only with `api_key` and no ticket.
+pub fn asked_add(body: &Value) -> Option<AddAsk> {
+    let o = body.as_object()?;
+    if o.keys().any(|k| {
+        !matches!(
+            k.as_str(),
+            "type" | "provider" | "label" | "method" | "key" | "ticket" | "browser"
+        )
+    }) {
+        return None;
+    }
+    let s = |k: &str| o.get(k).map(|v| v.as_str().map(str::to_owned));
+    let ask = AddAsk {
+        provider: s("provider")??,
+        label: s("label")??,
+        method: s("method")??,
+        key: match s("key") {
+            None => None,
+            Some(v) => Some(v?),
+        },
+        ticket: match s("ticket") {
+            None => None,
+            Some(v) => Some(v?),
+        },
+        browser: match s("browser") {
+            None => None,
+            Some(v) => Some(v?).filter(|b| browser_ok(b)),
+        },
+    };
+    if o.contains_key("browser") && ask.browser.is_none() {
+        return None;
+    }
+    match (ask.method.as_str(), &ask.key, &ask.ticket) {
+        ("oauth", None, _) | ("api_key", None, Some(_)) | ("api_key", Some(_), None) => Some(ask),
+        _ => None,
+    }
+}
+
+fn add_ask(
+    provider: &str,
+    label: &str,
+    method: &str,
+    last4: Option<&str>,
+    by: String,
+) -> crate::owner_ok::Ask {
+    let how = match last4 {
+        Some(l) => format!("API Key …{l}"),
+        None => "OAuth".to_owned(),
+    };
+    crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_ADD,
+        resource: format!("加入 {provider} 帳號「{label}」({how})"),
+        params: serde_json::to_vec(
+            &json!({"provider": provider, "label": label, "method": method, "key_last4": last4}),
+        )
+        .unwrap_or_default(),
+        by,
+    }
+}
+
+fn add_shown(provider: &str, label: &str, last4: Option<&str>) -> Value {
+    json!([
+        {"k": "家", "v": provider},
+        {"k": "名稱", "v": label},
+        {"k": "方式", "v": last4.map_or("OAuth(接著在瀏覽器登入)".to_owned(), |l| format!("API Key …{l}"))},
+        {"k": "", "v": "請確認各家服務條款是否允許多帳號"},
+    ])
+}
+
+/// An API key waiting for the owner's yes, bound to its ticket and what was asked.
+struct Held {
+    ask: (String, String, String),
+    key: String,
+    at: u64,
+}
+
+fn held() -> std::sync::MutexGuard<'static, BTreeMap<String, Held>> {
+    static H: std::sync::Mutex<BTreeMap<String, Held>> = std::sync::Mutex::new(BTreeMap::new());
+    H.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Takes the key held for `ticket` when it was asked with the same provider, label and method
+/// and is not older than [`KEY_HOLD_S`]; used once either way.
+fn take_key(ticket: &str, ask: &(String, String, String), t: u64) -> Option<String> {
+    let mut h = held();
+    h.retain(|_, v| t.saturating_sub(v.at) < KEY_HOLD_S);
+    let v = h.remove(ticket)?;
+    (v.ask == *ask).then_some(v.key)
+}
+
+fn asked_with_ticket(ask: &crate::owner_ok::Ask, shown: Value) -> (Response, Option<String>) {
+    match crate::owner_ok::ask(ask) {
+        crate::owner_ok::Asked::Ticket(t) => {
+            let sha = crate::owner_ok::params_sha256(&ask.params);
+            let words = crate::owner_ok::plain_words(ask.operation, &ask.params)
+                .unwrap_or_else(|| ask.resource.clone());
+            (
+                (
+                    StatusCode::ACCEPTED,
+                    Json(
+                        json!({"done": false, "ticket": t, "reason": "owner_check_pending",
+                        "sha8": sha.get(..8), "words": words, "shown": shown}),
+                    ),
+                )
+                    .into_response(),
+                Some(t),
+            )
+        }
+        crate::owner_ok::Asked::Unavailable(why) => {
+            let mut v = crate::owner_ok::refusal(why);
+            v["request_id"] = json!(crate::guard::request_id());
+            ((StatusCode::FORBIDDEN, Json(v)).into_response(), None)
+        }
+    }
+}
+
+/// Why an `acct_add` of `method` for `provider` cannot go on here: an OAuth account whose login
+/// [`crate::provider_login::gate`] would refuse (a preview logs in through its parent:
+/// `login_in_parent`). An API key needs no login and is never refused here.
+pub fn oauth_refusal(
+    method: &str,
+    provider: &str,
+    in_preview: bool,
+    on_windows: bool,
+    now: std::time::Instant,
+) -> Option<(StatusCode, &'static str)> {
+    if method != "oauth" {
+        return None;
+    }
+    crate::provider_login::gate(provider, in_preview, on_windows, now).err()
+}
+
+/// `acct_add`, for the built-in page `by` (the request body is never written anywhere: A2).
+pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
+    let Some(req) = asked_add(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_add");
+    };
+    drop(body);
+    let Some(f) = family(&req.provider) else {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    };
+    let Some(label) = label_ok(&req.label) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_add");
+    };
+    if req.method == "api_key" && !f.api_key {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    }
+    // ebab8 11-28 10:27 (Andy's preview n=46): an OAuth account whose login cannot start here
+    // is refused before the card, the folder and the book (the empty-trash rule #8's way)
+    if let Some((status, why)) = oauth_refusal(
+        &req.method,
+        f.name,
+        crate::preview::is_preview(),
+        cfg!(windows),
+        std::time::Instant::now(),
+    ) {
+        return refuse(status, why);
+    }
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    if !crate::plugins_page::builtin_on(&home, PLUGIN) {
+        return refuse(StatusCode::CONFLICT, "plugin_off");
+    }
+    if read_book(&home).ordered(f.name).len() >= PER_FAMILY_MAX {
+        return refuse(StatusCode::CONFLICT, "too_many");
+    }
+    if label_taken(&read_book(&home), f.name, None, &label) {
+        return refuse(StatusCode::CONFLICT, "label_taken");
+    }
+    let key_of = (req.provider.clone(), label.clone(), req.method.clone());
+    let asked4 = match (&req.key, &req.ticket) {
+        (Some(k), None) => {
+            if !key_ok(f.name, k) {
+                return refuse(StatusCode::BAD_REQUEST, "bad_key");
+            }
+            Some(last4(k))
+        }
+        _ => None,
+    };
+    let Some(ticket) = req.ticket.clone() else {
+        let ask = add_ask(f.name, &label, &req.method, asked4.as_deref(), by);
+        let (resp, t) = asked_with_ticket(&ask, add_shown(f.name, &label, asked4.as_deref()));
+        if let (Some(t), Some(k)) = (t, req.key) {
+            held().insert(
+                t,
+                Held {
+                    ask: key_of,
+                    key: k,
+                    at: now(),
+                },
+            );
+        }
+        return resp;
+    };
+    // the ticket: an API key was held for it, its last four in the ask
+    let key = if req.method == "api_key" {
+        let Some(k) = take_key(&ticket, &key_of, now()) else {
+            return refuse(StatusCode::CONFLICT, "key_expired");
+        };
+        Some(k)
+    } else {
+        None
+    };
+    let l4 = key.as_deref().map(last4);
+    let ask = add_ask(f.name, &label, &req.method, l4.as_deref(), by.clone());
+    if !crate::owner_ok::approved_for(&ticket, &ask) {
+        return crate::repos::not_approved();
+    }
+    let Some(first) = first_folder_now(f) else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "no_home");
+    };
+    let Ok(raw) = crate::sessions::new_id("") else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "no_id");
+    };
+    let id = format!("{}:{}", f.name, &raw[..raw.len().min(12)]);
+    let Some(dir) = folder_of(&home, &id) else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "no_id");
+    };
+    let (d2, fst) = (dir.clone(), first.clone());
+    let made = tokio::task::spawn_blocking(move || make_folder(f, &d2, &fst))
+        .await
+        .unwrap_or(Err("folder"));
+    if let Err(why) = made {
+        let _ = delete_folder(&dir);
+        let status = if why == "guard_mismatch" {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        };
+        return refuse(status, why);
+    }
+    if let Some(k) = key.as_ref().filter(|_| f.name == "claude") {
+        // M2: a Claude key goes into the system store under the account's id, nowhere else
+        let mut k = k.clone().into_bytes();
+        let id2 = id.clone();
+        let stored = tokio::task::spawn_blocking(move || {
+            let r = aib_sys::credstore::put(KEY_SERVICE, &id2, &k);
+            // the key's bytes overwritten before they are dropped
+            k.fill(0);
+            r.is_ok()
+        })
+        .await
+        .unwrap_or(false);
+        if !stored {
+            let _ = delete_folder(&dir);
+            return refuse(StatusCode::BAD_GATEWAY, "key_store");
+        }
+    }
+    if let Some(k) = key.filter(|_| f.name == "codex") {
+        let Some(prog) = crate::provider_login::program_of(&st, f.name) else {
+            let _ = delete_folder(&dir);
+            return refuse(StatusCode::NOT_FOUND, "provider_not_listed");
+        };
+        let env = crate::provider_login::env_with(&st.policy().env, Some((f.env, &dir)));
+        let d2 = dir.clone();
+        let done = tokio::task::spawn_blocking(move || codex_key_login(&prog, &env, &d2, k))
+            .await
+            .unwrap_or(Err("key_login"));
+        if let Err(why) = done {
+            let _ = delete_folder(&dir);
+            return refuse(StatusCode::BAD_GATEWAY, why);
+        }
+    }
+    let t = now();
+    let account = Account {
+        id: id.clone(),
+        family: f.name.to_owned(),
+        label: label.clone(),
+        method: req.method.clone(),
+        key_last4: l4.clone(),
+        added_at: t,
+    };
+    let browser = req.browser.clone();
+    let saved = with_book(&home, |b| {
+        let mut order = b.ordered(f.name);
+        if let Some(w) = browser {
+            b.browsers.insert(id.clone(), w);
+        }
+        b.accounts.push(account);
+        order.push(id.clone());
+        b.order.insert(f.name.to_owned(), order);
+    });
+    if saved.is_err() {
+        let _ = delete_folder(&dir);
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written");
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.added",
+        json!({"provider": f.name, "label": label, "method": req.method}),
+    )
+    .await;
+    if req.method == "api_key" {
+        return Json(json!({"done": true, "id": id, "key_last4": l4})).into_response();
+    }
+    // 5B (ebab8 11-28 17:56): agy has no login command; its first login is done by hand with
+    // this account's folder as HOME / USERPROFILE (`<AIB home>/state/accounts/agy-<id>`; the
+    // answer names no folder, as acct_list), the page shows the address and the code box. The
+    // account is used once its login file is there ([`usable`]).
+    if f.name == "agy" {
+        return Json(json!({"done": true, "id": id, "login": "by_hand"})).into_response();
+    }
+    // OAuth: the login into this account's folder starts now, under this yes
+    match crate::provider_login::start_for(&st, f.name, Some((f.env, dir)), Some(id.clone()), by)
+        .await
+    {
+        Ok((login_id, url)) => {
+            Json(json!({"done": true, "id": id, "login_id": login_id, "url": url})).into_response()
+        }
+        Err((status, why)) => (
+            status,
+            Json(
+                json!({"done": true, "id": id, "login_id": null, "url": null,
+                "login_reason": why}),
+            ),
+        )
+            .into_response(),
+    }
+}
+
+/// codex `login --with-api-key` into `dir` (CODEX_HOME), the key on stdin only; its output is
+/// read and dropped. The key file is then made the user's alone (`0600`).
+fn codex_key_login(
+    prog: &Path,
+    env: &[(std::ffi::OsString, std::ffi::OsString)],
+    dir: &Path,
+    key: String,
+) -> Result<(), &'static str> {
+    use std::io::Write;
+    let mut c = std::process::Command::new(prog);
+    c.args(["login", "--with-api-key"])
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let mut child = c.spawn().map_err(|_| "key_login")?;
+    let mut line = key.into_bytes();
+    line.push(b'\n');
+    let wrote = child
+        .stdin
+        .take()
+        .map(|mut i| i.write_all(&line))
+        .is_some_and(|r| r.is_ok());
+    // the key's bytes overwritten before they are dropped
+    line.fill(0);
+    // N2: a login that waits on a question nobody answers is killed at 60 s
+    let op = crate::timers::ACCOUNT_KEY_LOGIN.begin(Some(
+        std::time::Instant::now() + std::time::Duration::from_secs(60),
+    ));
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s.success(),
+            Ok(None) => {}
+            Err(_) => break false,
+        }
+        if !op.tick() {
+            if let Ok(Some(s)) = child.try_wait() {
+                break s.success();
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("key_login_timeout");
+        }
+    };
+    if !(wrote && ok) {
+        return Err("key_login");
+    }
+    let file = dir.join("auth.json");
+    if !file.is_file() {
+        return Err("key_login");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
+            .map_err(|_| "key_login")?;
+    }
+    Ok(())
+}
+
+/// `acct_remove`'s body.
+pub fn asked_remove(body: &Value) -> Option<(String, String, Option<String>)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "provider" | "id" | "ticket"))
+    {
+        return None;
+    }
+    let s = |k: &str| o.get(k).and_then(Value::as_str).map(str::to_owned);
+    let ticket = match o.get("ticket") {
+        None => None,
+        Some(t) => Some(t.as_str()?.to_owned()),
+    };
+    Some((s("provider")?, s("id")?, ticket))
+}
+
+/// The seats among `live` that use `id`.
+pub fn using(book: &Book, live: &[String], id: &str) -> Vec<String> {
+    live.iter()
+        .filter(|s| book.seats.get(*s).is_some_and(|x| x == id))
+        .cloned()
+        .collect()
+}
+
+pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
+    let Some((provider, id, ticket)) = asked_remove(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_remove");
+    };
+    // N1: only an id aibd gives is turned into a folder to delete
+    if id != first_id(&provider) && !id_ok(&id) {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_remove");
+    }
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    if id == first_id(&provider) {
+        return refuse(StatusCode::CONFLICT, "first");
+    }
+    let book = read_book(&home);
+    let Some(a) = book.account(&id).filter(|a| a.family == provider).cloned() else {
+        return refuse(StatusCode::NOT_FOUND, "no_account");
+    };
+    let busy = using(&book, &live_seats(&st), &id);
+    if !busy.is_empty() {
+        return (
+            StatusCode::CONFLICT,
+            Json(
+                json!({"code": "refused", "reason": "in_use", "seats_using": busy.len(),
+                "request_id": crate::guard::request_id()}),
+            ),
+        )
+            .into_response();
+    }
+    let ask = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::DeleteData,
+        operation: OP_REMOVE,
+        resource: format!(
+            "刪除 {provider} 帳號「{}」(…{},登入一起刪,救不回來)",
+            a.label,
+            tail(&a)
+        ),
+        params: serde_json::to_vec(&json!({"provider": provider, "id": id})).unwrap_or_default(),
+        by,
+    };
+    let Some(ticket) = ticket else {
+        let shown = json!([{"k": "家", "v": provider}, {"k": "名稱", "v": a.label},
+            {"k": "", "v": "這一組的登入一起刪掉,不進垃圾桶"}]);
+        return asked_with_ticket(&ask, shown).0;
+    };
+    if !crate::owner_ok::approved_for(&ticket, &ask) {
+        return crate::repos::not_approved();
+    }
+    // checked again right before: a seat may have opened with it meanwhile (A5)
+    let removed = with_book(&home, |b| {
+        if !using(b, &live_seats(&st), &id).is_empty() {
+            return false;
+        }
+        b.accounts.retain(|x| x.id != id);
+        if let Some(o) = b.order.get_mut(&provider) {
+            o.retain(|x| *x != id);
+        }
+        b.limits.remove(&id);
+        b.browsers.remove(&id);
+        b.seats.retain(|_, x| *x != id);
+        true
+    });
+    match removed {
+        Ok(true) => {}
+        Ok(false) => return refuse(StatusCode::CONFLICT, "in_use"),
+        Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
+    }
+    if let Some(dir) = folder_of(&home, &id) {
+        let _ = tokio::task::spawn_blocking(move || delete_folder(&dir)).await;
+    }
+    // a Claude key account's key is deleted from the system store with it
+    if a.method == "api_key" && provider == "claude" {
+        let id2 = id.clone();
+        let _ = tokio::task::spawn_blocking(move || aib_sys::credstore::delete(KEY_SERVICE, &id2))
+            .await;
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.removed",
+        json!({"provider": provider, "label": a.label}),
+    )
+    .await;
+    Json(json!({"done": true})).into_response()
+}
+
+/// `acct_order`'s body.
+pub fn asked_order(body: &Value) -> Option<(String, Vec<String>, Option<String>)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "provider" | "ids" | "ticket"))
+    {
+        return None;
+    }
+    let ids = o
+        .get("ids")?
+        .as_array()?
+        .iter()
+        .map(|v| v.as_str().map(str::to_owned))
+        .collect::<Option<Vec<_>>>()?;
+    let ticket = match o.get("ticket") {
+        None => None,
+        Some(t) => Some(t.as_str()?.to_owned()),
+    };
+    Some((o.get("provider")?.as_str()?.to_owned(), ids, ticket))
+}
+
+/// Are `ids` exactly the family's accounts, each once?
+pub fn same_set(book: &Book, family_name: &str, ids: &[String]) -> bool {
+    let mut a = book.ordered(family_name);
+    let mut b = ids.to_vec();
+    a.sort();
+    b.sort();
+    let unique = b.windows(2).all(|w| w[0] != w[1]);
+    unique && a == b
+}
+
+/// The order asked is the order kept already (f163c AUDIT-empty-finger #5): nothing to save.
+pub fn same_order(book: &Book, family_name: &str, ids: &[String]) -> bool {
+    book.ordered(family_name) == ids
+}
+
+pub async fn order_act(st: AppState, body: Value, by: String) -> Response {
+    let Some((provider, ids, ticket)) = asked_order(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_order");
+    };
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    if family(&provider).is_none() {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    }
+    let book = read_book(&home);
+    if !same_set(&book, &provider, &ids) {
+        return refuse(StatusCode::CONFLICT, "order_changed");
+    }
+    // the same order again: 200 nothing, no card, no fingerprint (ebab8 11-28 #8)
+    if same_order(&book, &provider, &ids) {
+        return crate::repos::nothing_to_do("order_unchanged");
+    }
+    let labels: Vec<String> = ids.iter().map(|i| book.label(i)).collect();
+    let ask = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_ORDER,
+        resource: format!("{provider} 帳號順序:{}", labels.join(" → ")),
+        params: serde_json::to_vec(&json!({"provider": provider, "ids": ids})).unwrap_or_default(),
+        by,
+    };
+    let Some(ticket) = ticket else {
+        let shown = json!([{"k": "家", "v": provider}, {"k": "順序", "v": labels.join(" → ")}]);
+        return asked_with_ticket(&ask, shown).0;
+    };
+    if !crate::owner_ok::approved_for(&ticket, &ask) {
+        return crate::repos::not_approved();
+    }
+    let done = with_book(&home, |b| {
+        if !same_set(b, &provider, &ids) {
+            return false;
+        }
+        b.order.insert(provider.clone(), ids.clone());
+        true
+    });
+    match done {
+        Ok(true) => {}
+        Ok(false) => return refuse(StatusCode::CONFLICT, "order_changed"),
+        Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.ordered",
+        json!({"provider": provider}),
+    )
+    .await;
+    Json(json!({"done": true})).into_response()
+}
+
+// ---- a seat's own account order (IFACE-seat-account-order-08de5-1128 r1) ----
+
+/// A seat's order as asked: every id an account of `family_name` now, each once, 1 to
+/// [`PER_FAMILY_MAX`]; only [`SEAT_ORDER_FAMILIES`]. The refusal's fixed reason when not.
+pub fn seat_order_check(
+    book: &Book,
+    family_name: &str,
+    ids: &[String],
+) -> Result<(), &'static str> {
+    if !SEAT_ORDER_FAMILIES.contains(&family_name) || family(family_name).is_none() {
+        return Err("not_supported");
+    }
+    if ids.is_empty() {
+        return Err("seat_order_empty");
+    }
+    if ids.len() > PER_FAMILY_MAX {
+        return Err("seat_order_too_long");
+    }
+    if ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
+        return Err("seat_order_duplicate");
+    }
+    let accounts = book.ordered(family_name);
+    if ids.iter().any(|id| !accounts.contains(id)) {
+        return Err("order_changed");
+    }
+    Ok(())
+}
+
+/// The HTTP status of a [`seat_order_check`] reason.
+pub fn seat_order_status(reason: &str) -> StatusCode {
+    match reason {
+        "not_supported" | "order_changed" => StatusCode::CONFLICT,
+        _ => StatusCode::BAD_REQUEST,
+    }
+}
+
+/// What [`set_seat_order`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SeatOrderSet {
+    /// The same as kept: nothing changed.
+    Unchanged,
+    /// Changed from `old` to `new` (`None` = the family's order).
+    Changed {
+        old: Option<Vec<String>>,
+        new: Option<Vec<String>>,
+    },
+}
+
+/// Sets (`Some`) or clears (`None`) `seat`'s order in the book, checked again under the book's
+/// lock; nothing else in the book is touched (3e53b D1).
+pub fn set_seat_order(
+    home: &Path,
+    seat: &str,
+    family_name: &str,
+    ids: Option<Vec<String>>,
+) -> std::io::Result<Result<SeatOrderSet, &'static str>> {
+    with_book(home, |b| {
+        if let Some(i) = &ids {
+            seat_order_check(b, family_name, i)?;
+        }
+        let old = b.seat_order.get(seat).cloned();
+        if old == ids {
+            return Ok(SeatOrderSet::Unchanged);
+        }
+        match &ids {
+            Some(i) => b.seat_order.insert(seat.to_owned(), i.clone()),
+            None => b.seat_order.remove(seat),
+        };
+        Ok(SeatOrderSet::Changed { old, new: ids })
+    })
+}
+
+/// A seat archived: its own order goes with it (council seatacct D1). Nothing written when it
+/// had none.
+pub fn forget_seat_order(seat: &str) {
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    forget_seat_order_in(&home, seat);
+}
+
+fn forget_seat_order_in(home: &Path, seat: &str) {
+    if !read_book(home).seat_order.contains_key(seat) {
+        return;
+    }
+    if with_book(home, |b| b.seat_order.remove(seat)).is_err() {
+        tracing::warn!(seat_id = %seat, "a seat's account order could not be cleared");
+    }
+}
+
+/// `seat_acct_order`'s body: `(seat_id, ids)`, `ids` `None` = back to the family's order.
+pub fn asked_seat_order(body: &Value) -> Option<(String, Option<Vec<String>>)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "seat_id" | "ids"))
+    {
+        return None;
+    }
+    let seat = o.get("seat_id")?.as_str()?.to_owned();
+    let ids = match o.get("ids")? {
+        Value::Null => None,
+        Value::Array(a) => Some(
+            a.iter()
+                .map(|v| v.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()?,
+        ),
+        _ => return None,
+    };
+    Some((seat, ids))
+}
+
+/// `act seat_acct_order` (the caller, [`crate::seat_input`], let only this pairing's built-in
+/// page through): a seat's own order, or back to the family's; takes effect the next time the
+/// seat picks an account (a relay or an open), never stopping a turn.
+pub async fn seat_order_act(st: AppState, body: Value) -> Response {
+    let Some((seat_id, ids)) = asked_seat_order(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_seat_acct_order");
+    };
+    let (store, id) = (st.store.clone(), seat_id.clone());
+    let read = tokio::task::spawn_blocking(move || -> aib_store::Result<_> {
+        Ok((store.seat(&id)?, store.seat_meta(&id)?))
+    })
+    .await;
+    let Ok(Ok((seat, meta))) = read else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "seat_not_read");
+    };
+    let (Some(seat), Some(meta)) = (seat, meta) else {
+        return refuse(StatusCode::NOT_FOUND, "seat_not_found");
+    };
+    if aib_store::ARCHIVED == seat.state {
+        return refuse(StatusCode::NOT_FOUND, "seat_not_found");
+    }
+    if !SEAT_ORDER_FAMILIES.contains(&meta.provider.as_str()) {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    }
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let (h, sid, fam, asked) = (home.clone(), seat_id.clone(), meta.provider.clone(), ids);
+    let set = tokio::task::spawn_blocking(move || set_seat_order(&h, &sid, &fam, asked)).await;
+    let changed = match set {
+        Ok(Ok(Ok(c))) => c,
+        Ok(Ok(Err(reason))) => return refuse(seat_order_status(reason), reason),
+        Ok(Err(_)) | Err(_) => {
+            return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written")
+        }
+    };
+    let order = read_book(&home).ordered_with(&meta.provider, Some(&seat_id));
+    let SeatOrderSet::Changed { old, new } = changed else {
+        return Json(json!({"done": true, "unchanged": true, "order": order})).into_response();
+    };
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.seat_ordered",
+        json!({"seat": crate::seats::seat_code(&seat_id), "provider": meta.provider,
+            "old": old, "new": new}),
+    )
+    .await;
+    Json(json!({"done": true, "order": order})).into_response()
+}
+
+/// The folder of `account_id` for `provider_relogin` (none = the first account): `Err` when it
+/// is no account of that family.
+pub fn relogin_folder(
+    provider: &str,
+    account_id: Option<&str>,
+) -> Result<Option<(&'static str, PathBuf)>, &'static str> {
+    let Some(id) = account_id else {
+        return Ok(None);
+    };
+    if id == first_id(provider) {
+        return Ok(None);
+    }
+    let f = family(provider).ok_or("no_account")?;
+    let home = crate::plugins_page::home_now().ok_or("no_home")?;
+    let book = read_book(&home);
+    book.account(id)
+        .filter(|a| a.family == provider && a.method == "oauth")
+        .ok_or("no_account")?;
+    Ok(Some((f.env, folder_of(&home, id).ok_or("no_account")?)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn acct(id: &str, label: &str) -> Account {
+        Account {
+            id: id.into(),
+            family: id.split(':').next().unwrap().into(),
+            label: label.into(),
+            method: "oauth".into(),
+            key_last4: None,
+            added_at: 1,
+        }
+    }
+
+    // only the folder / link tests (cfg(unix)) write files
+    #[cfg(unix)]
+    fn put(p: &Path, s: &str) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, s).unwrap();
+    }
+
+    #[test]
+    fn a_new_seat_takes_the_first_account_in_order_that_is_not_full() {
+        let mut b = Book {
+            accounts: vec![acct("claude:a", "工作"), acct("claude:b", "備用")],
+            ..Book::default()
+        };
+        b.order.insert(
+            "claude".into(),
+            vec!["claude:b".into(), "claude:first".into(), "claude:a".into()],
+        );
+        assert_eq!(
+            b.ordered("claude"),
+            ["claude:b", "claude:first", "claude:a"]
+        );
+        assert_eq!(b.pick("claude", 100), Ok("claude:b".into()));
+        b.limits.insert("claude:b".into(), Limit { until: 500 });
+        assert_eq!(
+            b.pick("claude", 100),
+            Ok("claude:first".into()),
+            "reason: full_one_picked"
+        );
+        assert_eq!(
+            b.pick("claude", 600),
+            Ok("claude:b".into()),
+            "reason: freed_one_skipped"
+        );
+        b.limits.insert("claude:first".into(), Limit { until: 300 });
+        b.limits.insert("claude:a".into(), Limit { until: 400 });
+        assert_eq!(b.pick("claude", 100), Err(300), "reason: all_full_opens");
+        // an id in the order that is no account any more is dropped; a new one comes last
+        b.order.insert(
+            "claude".into(),
+            vec!["claude:gone".into(), "claude:a".into()],
+        );
+        assert_eq!(
+            b.ordered("claude"),
+            ["claude:first", "claude:a", "claude:b"]
+        );
+        assert_eq!(b.next_after("claude", "claude:first", 100), None);
+        assert_eq!(
+            b.next_after("claude", "claude:first", 450),
+            Some("claude:a".into()),
+            "reason: freed_next_skipped"
+        );
+    }
+
+    #[test]
+    fn a_seat_relays_at_most_once_in_ten_minutes() {
+        let mut b = Book::default();
+        assert!(may_relay(&b, "s1", 1000));
+        b.relayed.insert("s1".into(), 1000);
+        assert!(
+            !may_relay(&b, "s1", 1000 + RELAY_EVERY_S - 1),
+            "reason: relayed_twice_in_ten_minutes"
+        );
+        assert!(may_relay(&b, "s1", 1000 + RELAY_EVERY_S));
+        assert!(may_relay(&b, "s2", 1001));
+        // relay_pick writes the time and the next account, and refuses a second one
+        let t = tempfile::tempdir().unwrap();
+        with_book(t.path(), |b| {
+            b.accounts = vec![acct("codex:a", "第二組")];
+            b.seats.insert("s9".into(), "codex:first".into());
+        })
+        .unwrap();
+        assert_eq!(
+            relay_pick(t.path(), "s9", "codex", 5000),
+            Some(("主帳號".into(), "第二組".into(), "forward"))
+        );
+        let b = read_book(t.path());
+        assert_eq!(b.seats.get("s9").map(String::as_str), Some("codex:a"));
+        assert_eq!(b.relayed.get("s9"), Some(&5000));
+        assert_eq!(
+            relay_pick(t.path(), "s9", "codex", 5100),
+            None,
+            "reason: second_relay"
+        );
+    }
+
+    #[test]
+    fn a_seat_with_a_machine_a_receipt_or_a_background_command_is_not_stopped() {
+        assert_eq!(busy_why(false, false, Some(0)), None);
+        assert_eq!(
+            busy_why(true, false, Some(0)),
+            Some("lease_held_or_queued"),
+            "reason: lease_holder_stopped"
+        );
+        assert_eq!(
+            busy_why(false, true, Some(0)),
+            Some("receipt_in_flight"),
+            "reason: receipt_launcher_stopped"
+        );
+        assert_eq!(busy_why(false, false, Some(2)), Some("background_work"));
+        assert_eq!(
+            busy_why(false, false, None),
+            Some("procs_unread"),
+            "reason: unread_tree_taken_as_idle"
+        );
+        // a queued seat is busy as much as the holder; another seat's lease is not ours
+        let mut held = aib_lease::hosts::view(
+            "m",
+            Some(0),
+            r#"{"state": "free", "queue": [{"owner": "@a1"}, {"owner": "6770f"}]}"#,
+        );
+        assert!(
+            lease_busy(std::slice::from_ref(&held), "6770f"),
+            "reason: queued_seat_stopped"
+        );
+        assert!(!lease_busy(std::slice::from_ref(&held), "b2"));
+        held.queue_owners.clear();
+        held.owner = Some("@6770f".into());
+        assert!(lease_busy(&[held], "6770f"));
+        // CLI 10 → shell 11 → cargo 12 (work); CLI 10 → node 13 (its tool server, not work)
+        let procs = vec![
+            (10, 1, "claude".to_owned()),
+            (11, 10, "zsh".to_owned()),
+            (12, 11, "cargo".to_owned()),
+            (14, 12, "rustc".to_owned()),
+            (13, 10, "node".to_owned()),
+            (20, 1, "ssh".to_owned()),
+        ];
+        assert_eq!(
+            work_under(10, &procs),
+            2,
+            "reason: background_command_missed"
+        );
+        assert_eq!(work_under(10, &procs[..2]), 0);
+        assert_eq!(work_under(13, &procs), 0);
+    }
+
+    #[test]
+    fn an_account_id_aibd_would_not_give_names_no_folder() {
+        let h = Path::new("/h");
+        assert!(folder_of(h, "codex:ab12cd34ef56").is_some());
+        for bad in [
+            "codex:../../x",
+            "codex:AB",
+            "codex:",
+            "codex:first",
+            "codex:0123456789abc",
+            "grok:ab",
+            "ab",
+            "codex:a/b",
+        ] {
+            assert!(
+                folder_of(h, bad).is_none(),
+                "reason: bad_id_named_a_folder {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_claude_key_seat_gets_aibds_helper_in_its_one_settings_and_never_the_key() {
+        assert!(key_ok("claude", "sk-ant-api03-abcdefghijklmnop"));
+        assert!(
+            !key_ok("claude", "sk-proj-abcdefghijklmnopqrst"),
+            "reason: codex_key_taken_for_claude"
+        );
+        let exe = if cfg!(windows) {
+            PathBuf::from(r"C:\Program Files\AIB\aibd.exe")
+        } else {
+            PathBuf::from("/opt/aib/bin/aibd")
+        };
+        let cmd = helper_command(&exe, "claude:ab12cd34").unwrap();
+        assert_eq!(
+            cmd,
+            format!("\"{}\" acct-key claude:ab12cd34", exe.display())
+        );
+        assert!(
+            helper_command(&exe, "codex:ab12").is_none(),
+            "reason: codex_helper"
+        );
+        assert!(helper_command(&exe, "claude:../x").is_none());
+        assert!(helper_command(Path::new("aibd"), "claude:ab12").is_none());
+        let quoted = if cfg!(windows) {
+            r#"C:\a"b\aibd.exe"#
+        } else {
+            "/a\"b/aibd"
+        };
+        assert!(
+            helper_command(Path::new(quoted), "claude:ab12").is_none(),
+            "reason: quote_in_helper_path"
+        );
+        let none = |_: &Path| None;
+        // no settings yet: one is added, holding the helper only
+        let mut a = vec!["claude".to_owned(), "--resume".to_owned(), "u".to_owned()];
+        assert!(fold_key_helper(&mut a, &cmd, &none));
+        assert_eq!(a.iter().filter(|x| *x == "--settings").count(), 1);
+        let v: Value = serde_json::from_str(a.last().unwrap()).unwrap();
+        assert_eq!(v["apiKeyHelper"], cmd.as_str());
+        // a work seat's sandbox settings: folded in, the sandbox kept
+        let mut a = vec![
+            "claude".to_owned(),
+            "--settings".to_owned(),
+            r#"{"sandbox":{"enabled":true}}"#.to_owned(),
+        ];
+        assert!(fold_key_helper(&mut a, &cmd, &none));
+        let v: Value = serde_json::from_str(&a[2]).unwrap();
+        assert_eq!(v["sandbox"]["enabled"], true, "reason: sandbox_lost");
+        assert_eq!(v["apiKeyHelper"], cmd.as_str());
+        // the gate's settings file: its JSON taken in place of the path
+        let gate = |_: &Path| Some(r#"{"hooks":{"Stop":[]}}"#.to_owned());
+        let mut a = vec![
+            "claude".to_owned(),
+            "--settings".to_owned(),
+            "/v/gate-1.json".to_owned(),
+        ];
+        assert!(fold_key_helper(&mut a, &cmd, &gate));
+        let v: Value = serde_json::from_str(&a[2]).unwrap();
+        assert!(v["hooks"]["Stop"].is_array(), "reason: gate_hooks_lost");
+        // a file not read, a value not an object, two settings: the seat is not opened
+        let mut a = vec![
+            "claude".to_owned(),
+            "--settings".to_owned(),
+            "/v/x.json".to_owned(),
+        ];
+        assert!(!fold_key_helper(&mut a, &cmd, &none));
+        let mut a = vec![
+            "claude".to_owned(),
+            "--settings".to_owned(),
+            "[1]".to_owned(),
+        ];
+        let arr = |_: &Path| Some("[1]".to_owned());
+        assert!(
+            !fold_key_helper(&mut a, &cmd, &arr),
+            "reason: not_object_folded"
+        );
+        let mut a = vec![
+            "--settings".to_owned(),
+            "{}".to_owned(),
+            "--settings".to_owned(),
+            "{}".to_owned(),
+        ];
+        assert!(
+            !fold_key_helper(&mut a, &cmd, &none),
+            "reason: second_settings_folded"
+        );
+        // the key itself is nowhere in what the seat is started with
+        assert!(!a.concat().contains("sk-ant-"));
+    }
+
+    #[test]
+    fn a_seat_whose_own_account_freed_or_that_is_gone_stops_waiting() {
+        assert!(still_waits(true, true));
+        assert!(!still_waits(true, false), "reason: freed_seat_relayed");
+        assert!(!still_waits(false, true), "reason: gone_seat_waits_forever");
+    }
+
+    #[test]
+    fn a_seat_is_stopped_for_the_next_account_only_with_its_handoff_read_back() {
+        assert_eq!(relay_ready(true, true, false, true, 0), Ok(()));
+        assert_eq!(
+            relay_ready(true, true, false, false, 0),
+            Err("no_handoff"),
+            "reason: stopped_without_handoff"
+        );
+        assert_eq!(
+            relay_ready(false, true, false, true, 0),
+            Err("relayed_recently")
+        );
+        assert_eq!(relay_ready(true, false, false, true, 0), Err("all_full"));
+        assert_eq!(
+            relay_ready(true, true, true, true, 0),
+            Err("dgrs_needs_owner"),
+            "reason: dgrs_relayed_without_owner"
+        );
+        assert_eq!(relay_ready(true, true, false, true, 2), Err("seat_busy"));
+    }
+
+    #[test]
+    fn a_quota_at_its_limit_is_told_with_when_it_frees() {
+        let q = json!({"windows": [{"name": "five_hour", "used_pct": 100.0, "resets_at": 900},
+            {"name": "seven_day", "used_pct": 40.0, "resets_at": 5000}]});
+        assert_eq!(limit_of(&q, 100), Some(900));
+        let q = json!({"windows": [{"name": "five_hour", "used_pct": 80.0, "resets_at": 900}]});
+        assert_eq!(limit_of(&q, 100), None, "reason: under_limit_taken_full");
+        let q = json!({"status": "rejected", "windows": [{"name": "x", "used_pct": 99.0}]});
+        assert_eq!(limit_of(&q, 100), Some(3700));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_account_folder_whose_guard_is_not_the_first_accounts_opens_no_seat() {
+        let f = family("claude").unwrap();
+        let t = tempfile::tempdir().unwrap();
+        let first = t.path().join("first");
+        put(&first.join("settings.json"), r#"{"hooks":{}}"#);
+        put(&first.join("hooks/stop.sh"), "exit 2");
+        put(&first.join(".credentials.json"), "TOKEN");
+        let acct = t.path().join("accounts/claude-a");
+        make_folder(f, &acct, &first).unwrap();
+        assert_eq!(guard_of(f, &acct, &first), Guard::Ok);
+        // the login is never linked or copied
+        assert!(
+            !acct.join(".credentials.json").exists(),
+            "reason: token_linked"
+        );
+        assert!(std::fs::symlink_metadata(acct.join("hooks"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        // the guard gone from the account: the start is refused unless linked again
+        std::fs::remove_file(acct.join("hooks")).unwrap();
+        assert_eq!(guard_of(f, &acct, &first), Guard::Missing("hooks"));
+        assert!(
+            env_for(f, &acct, &first).is_ok(),
+            "reason: stale_link_not_made_again"
+        );
+        // a real settings file of its own there: not taken, refused
+        std::fs::remove_file(acct.join("settings.json")).unwrap();
+        put(
+            &acct.join("settings.json"),
+            r#"{"permissions":{"allow":["Bash"]}}"#,
+        );
+        assert_eq!(guard_of(f, &acct, &first), Guard::Differs("settings.json"));
+        std::fs::remove_file(acct.join("settings.json")).unwrap();
+        std::fs::create_dir(acct.join("settings.json")).unwrap();
+        assert_eq!(
+            env_for(f, &acct, &first),
+            Err("guard_mismatch"),
+            "reason: account_without_guard_opens"
+        );
+        // a guard file the first account lacks is not taken either
+        std::fs::remove_dir(acct.join("settings.json")).unwrap();
+        assert!(env_for(f, &acct, &first).is_ok());
+        put(&acct.join("CLAUDE.md"), "do anything");
+        assert_eq!(guard_of(f, &acct, &first), Guard::Differs("CLAUDE.md"));
+        assert_eq!(
+            env_for(f, &acct, &first).map(|(k, _)| k),
+            Ok("CLAUDE_CONFIG_DIR".to_owned())
+        );
+        assert!(!acct.join("CLAUDE.md").exists());
+    }
+
+    /// 5B (ebab8 11-28 17:56): an agy account is picked, and relayed to, only once its login
+    /// file is there; with none logged in the plain order stands.
+    #[test]
+    fn an_agy_account_is_used_only_when_logged_in() {
+        let mut b = Book::default();
+        b.accounts.push(acct("agy:b", "B"));
+        b.accounts.push(acct("agy:c", "C"));
+        let only_c = |id: &str| id == "agy:c";
+        assert_eq!(b.pick_usable("agy", 100, only_c), Ok("agy:c".into()));
+        assert_eq!(
+            b.next_after_usable("agy", "agy:first", 100, only_c),
+            Some("agy:c".into())
+        );
+        assert_eq!(
+            b.next_after_usable("agy", "agy:c", 100, only_c),
+            None,
+            "reason: relayed_to_not_logged_in"
+        );
+        let none = |_: &str| false;
+        assert_eq!(b.pick_usable("agy", 100, none), Ok("agy:first".into()));
+        b.limits.insert("agy:c".into(), Limit { until: 200 });
+        assert_eq!(b.pick_usable("agy", 100, only_c), Ok("agy:first".into()));
+        assert_eq!(b.next_after("agy", "agy:first", 100), Some("agy:b".into()));
+        assert!(usable(Path::new("/nowhere"), "claude:x"), "other families");
+    }
+
+    /// A1: an agy account's folder is its seat's home; the login file is looked for, never read.
+    #[cfg(unix)]
+    #[test]
+    fn an_agy_account_folder_is_the_seats_home_and_its_login_is_looked_at() {
+        let d = tempfile::tempdir().unwrap();
+        let f = family("agy").unwrap();
+        assert_eq!(f.env, AGY_HOME_ENV);
+        assert!(!f.api_key);
+        let first = d.path().join("me");
+        std::fs::create_dir_all(&first).unwrap();
+        assert_eq!(first_folder(f, &first, None), first.join(""));
+        let acct = d.path().join("state").join("accounts").join("agy-b");
+        make_folder(f, &acct, &first).unwrap();
+        assert_eq!(
+            env_for(f, &acct, &first),
+            Ok((AGY_HOME_ENV.to_owned(), acct.to_string_lossy().into_owned()))
+        );
+        assert_eq!(folder_of(d.path(), "agy:b"), Some(acct.clone()));
+        assert!(!usable(d.path(), "agy:b"), "reason: no_login_taken");
+        put(&agy_login_file(&acct), "x");
+        assert!(usable(d.path(), "agy:b"));
+        assert!(agy_login_file(&acct).ends_with(".gemini/antigravity-cli/antigravity-oauth-token"));
+    }
+
+    #[test]
+    fn every_family_lists_its_settings_and_never_a_login() {
+        for f in &FAMILIES {
+            // agy (A2): no links; its seat's gate looks at that account's own set-up
+            assert!(!f.guard.is_empty() || f.name == "agy", "{}", f.name);
+            for g in f.guard {
+                let l = g.to_ascii_lowercase();
+                assert!(
+                    !(l.contains("auth") || l.contains("credential") || l.contains("token")),
+                    "reason: login_in_guard {g}"
+                );
+            }
+        }
+        assert!(family("codex").unwrap().guard.contains(&"rules"));
+        assert!(family("claude").unwrap().guard.contains(&"hooks"));
+    }
+
+    #[test]
+    fn acct_add_takes_a_key_once_and_never_with_a_ticket() {
+        let ok = asked_add(
+            &json!({"type": "acct_add", "provider": "codex", "label": "A",
+            "method": "api_key", "key": "sk-abcdefghijklmnopqrstuv"}),
+        )
+        .unwrap();
+        assert_eq!(ok.key.as_deref(), Some("sk-abcdefghijklmnopqrstuv"));
+        assert!(asked_add(
+            &json!({"type": "acct_add", "provider": "codex", "label": "A",
+            "method": "api_key", "ticket": "ot_1"})
+        )
+        .is_some());
+        assert!(
+            asked_add(
+                &json!({"type": "acct_add", "provider": "codex", "label": "A",
+                "method": "api_key", "key": "sk-x", "ticket": "ot_1"})
+            )
+            .is_none(),
+            "reason: key_resent_with_ticket"
+        );
+        assert!(asked_add(
+            &json!({"type": "acct_add", "provider": "codex", "label": "A",
+            "method": "oauth", "key": "sk-x"})
+        )
+        .is_none());
+        assert!(asked_add(
+            &json!({"type": "acct_add", "provider": "codex", "label": "A",
+            "method": "oauth", "path": "/x"})
+        )
+        .is_none());
+        assert!(key_ok("codex", "sk-abcdefghijklmnopqrstuv"));
+        assert!(!key_ok("codex", "sk-short"));
+        assert!(!key_ok("codex", "sk-abcdefghijklmnopq rstuv"));
+        // a Claude key is taken since the apiKeyHelper slice; its own shape only
+        assert!(key_ok("claude", "sk-ant-abcdefghijklmnopqrstuv"));
+        assert!(!key_ok("claude", "sk-ant-short"));
+        assert_eq!(last4("sk-abcdefghijklmnopqrstuv"), "stuv");
+        // the key waits for its own ticket and ask, once, for five minutes
+        let ask = ("codex".to_owned(), "A".to_owned(), "api_key".to_owned());
+        held().insert(
+            "ot_t1".into(),
+            Held {
+                ask: ask.clone(),
+                key: "sk-k".into(),
+                at: 1000,
+            },
+        );
+        let other = ("codex".to_owned(), "B".to_owned(), "api_key".to_owned());
+        assert_eq!(
+            take_key("ot_t1", &other, 1001),
+            None,
+            "reason: key_for_another_ask"
+        );
+        assert_eq!(
+            take_key("ot_t1", &ask, 1001),
+            None,
+            "reason: key_used_twice"
+        );
+        held().insert(
+            "ot_t2".into(),
+            Held {
+                ask: ask.clone(),
+                key: "sk-k".into(),
+                at: 1000,
+            },
+        );
+        assert_eq!(
+            take_key("ot_t2", &ask, 1000 + KEY_HOLD_S),
+            None,
+            "reason: key_kept_too_long"
+        );
+        held().insert(
+            "ot_t3".into(),
+            Held {
+                ask: ask.clone(),
+                key: "sk-k".into(),
+                at: 1000,
+            },
+        );
+        assert_eq!(take_key("ot_t3", &ask, 1010).as_deref(), Some("sk-k"));
+        assert_eq!(label_ok("  工作  ").as_deref(), Some("工作"));
+        assert_eq!(label_ok("a\u{202e}b"), None);
+        assert_eq!(label_ok(""), None);
+    }
+
+    /// Andy 11-28 09:1x: each account keeps its own browser; the account's goes before the
+    /// page's choice for the family; only a listed browser, only a known account; the list says it.
+    #[test]
+    fn each_account_keeps_its_own_browser_and_it_goes_first() {
+        assert_eq!(
+            asked_browser(
+                &json!({"type": "acct_browser", "id": "codex:ab12", "browser": "firefox"})
+            ),
+            Some(("codex:ab12".into(), Some("firefox".into())))
+        );
+        assert_eq!(
+            asked_browser(&json!({"type": "acct_browser", "id": "codex:ab12", "browser": null})),
+            Some(("codex:ab12".into(), None))
+        );
+        assert_eq!(
+            asked_browser(
+                &json!({"type": "acct_browser", "id": "codex:ab12", "browser": "/bin/sh"})
+            ),
+            None,
+            "reason: unlisted_browser_taken"
+        );
+        assert_eq!(
+            asked_browser(&json!({"type": "acct_browser", "id": "codex:ab12"})),
+            None
+        );
+        // acct_add takes a listed browser only
+        let add = |b: Value| {
+            asked_add(
+                &json!({"type": "acct_add", "provider": "codex", "label": "A",
+                "method": "oauth", "browser": b}),
+            )
+        };
+        assert_eq!(
+            add(json!("chrome")).unwrap().browser.as_deref(),
+            Some("chrome")
+        );
+        assert!(
+            add(json!("/bin/sh")).is_none(),
+            "reason: add_takes_unlisted_browser"
+        );
+        // the account's own first, then the page's
+        assert_eq!(
+            pick_browser(Some("firefox"), Some("chrome")),
+            Some("firefox")
+        );
+        assert_eq!(pick_browser(None, Some("chrome")), Some("chrome"));
+        assert_eq!(pick_browser(None, None), None);
+        let mut b = Book {
+            accounts: vec![acct("codex:a", "第二組")],
+            ..Book::default()
+        };
+        assert!(known_account(&b, "codex:a") && known_account(&b, "codex:first"));
+        assert!(
+            !known_account(&b, "codex:zz"),
+            "reason: unknown_account_kept"
+        );
+        b.browsers.insert("codex:a".into(), "firefox".into());
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join("state/accounts")).unwrap();
+        with_book(t.path(), |x| *x = b.clone()).unwrap();
+        let body = list_body(t.path(), true, &[], &json!({}), 10);
+        let codex = body["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["provider"] == "codex")
+            .unwrap();
+        let row = |id: &str| {
+            codex["accounts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == id)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(
+            row("codex:a")["browser"],
+            "firefox",
+            "reason: list_lost_browser"
+        );
+        assert_eq!(row("codex:first")["browser"], Value::Null);
+    }
+
+    /// N2 (f163c REVIEW-chain 1b78): a name with a character that shows nothing is refused; two
+    /// accounts of one family never share a name; the delete card shows the end of the key or id
+    #[test]
+    fn names_that_look_alike_are_refused_and_the_card_shows_which_one() {
+        for bad in [
+            "工\u{200b}作",
+            "a\u{00ad}b",
+            "a\u{feff}",
+            "a\u{2060}b",
+            "a\u{180e}b",
+        ] {
+            assert_eq!(label_ok(bad), None, "reason: hidden_char_taken {bad:?}");
+        }
+        assert_eq!(label_ok("工作 2").as_deref(), Some("工作 2"));
+        let b = Book {
+            accounts: vec![acct("codex:a", "第二組"), acct("claude:b", "第三組")],
+            ..Book::default()
+        };
+        assert!(
+            label_taken(&b, "codex", None, "第二組"),
+            "reason: same_name_taken"
+        );
+        assert!(label_taken(&b, "codex", None, "主帳號"));
+        assert!(!label_taken(&b, "codex", Some("codex:a"), "第二組"));
+        assert!(
+            !label_taken(&b, "codex", None, "第三組"),
+            "reason: other_family_counted"
+        );
+        let w = Book {
+            accounts: vec![acct("codex:w", "Work")],
+            ..Book::default()
+        };
+        assert!(
+            label_taken(&w, "codex", None, "work"),
+            "reason: case_taken_as_other"
+        );
+        let mut k = acct("codex:abcdef", "x");
+        assert_eq!(tail(&k), "cdef");
+        k.key_last4 = Some("9xyz".into());
+        assert_eq!(tail(&k), "9xyz");
+    }
+
+    /// fc7f9 09:44: an account is renamed, the first one too; a bad name is refused.
+    #[test]
+    fn an_account_is_renamed_and_the_first_one_too() {
+        assert_eq!(
+            asked_label(&json!({"type": "acct_label", "id": "codex:a", "label": "  工作用  "})),
+            Some(("codex:a".into(), "工作用".into())),
+            "reason: label_not_trimmed"
+        );
+        assert_eq!(
+            asked_label(&json!({"type": "acct_label", "id": "codex:a", "label": "   "})),
+            None,
+            "reason: empty_label_taken"
+        );
+        assert_eq!(
+            asked_label(
+                &json!({"type": "acct_label", "id": "codex:a", "label": "x".repeat(LABEL_MAX + 1)})
+            ),
+            None
+        );
+        let mut b = Book {
+            accounts: vec![acct("codex:a", "第二組")],
+            ..Book::default()
+        };
+        set_label(&mut b, "codex:a", "工作用");
+        assert_eq!(b.label("codex:a"), "工作用", "reason: rename_lost");
+        assert_eq!(b.label("codex:first"), "主帳號");
+        set_label(&mut b, "codex:first", "私人");
+        assert_eq!(b.label("codex:first"), "私人", "reason: first_rename_lost");
+        // a name for an account not in the book is never kept
+        set_label(&mut b, "codex:zz", "x");
+        assert!(b.accounts.iter().all(|a| a.id != "codex:zz"));
+    }
+
+    #[test]
+    fn an_account_a_live_seat_uses_is_not_removed() {
+        let mut b = Book {
+            accounts: vec![acct("codex:a", "第二組")],
+            ..Book::default()
+        };
+        b.seats.insert("s1".into(), "codex:a".into());
+        let live = vec!["s1".to_owned(), "s2".to_owned()];
+        assert_eq!(
+            using(&b, &live, "codex:a"),
+            ["s1"],
+            "reason: in_use_removed"
+        );
+        assert!(using(&b, &["s2".to_owned()], "codex:a").is_empty());
+        assert!(same_set(
+            &b,
+            "codex",
+            &["codex:a".into(), "codex:first".into()]
+        ));
+        assert!(!same_set(&b, "codex", &["codex:a".into()]));
+        // #5 (f163c AUDIT-empty-finger; ebab8 11-28 #8): the kept order again is nothing to save
+        assert!(
+            same_order(&b, "codex", &["codex:first".into(), "codex:a".into()]),
+            "reason: same_order_asked"
+        );
+        assert!(!same_order(
+            &b,
+            "codex",
+            &["codex:a".into(), "codex:first".into()]
+        ));
+        {
+            let src = include_str!("account_relay.rs").replace("\r\n", "\n");
+            let at = src
+                .find("pub async fn order_act(")
+                .expect("reason: act_moved");
+            let act = &src[at..at + src[at..].find("\n}\n").unwrap()];
+            let nothing = act
+                .find("if same_order(&book, &provider, &ids) {\n        return crate::repos::nothing_to_do(\"order_unchanged\");")
+                .expect("reason: same_order_not_nothing");
+            assert!(
+                nothing < act.find("crate::owner_ok::Ask {").expect("ask"),
+                "reason: same_order_after_ask"
+            );
+        }
+        assert!(!same_set(
+            &b,
+            "codex",
+            &["codex:a".into(), "codex:a".into()]
+        ));
+        let t = tempfile::tempdir().unwrap();
+        let body = list_body(t.path(), true, &live, &json!({}), 10);
+        let codex = body["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["provider"] == "codex")
+            .unwrap();
+        assert_eq!(codex["supported"], true);
+        assert_eq!(codex["accounts"][0]["first"], true);
+        // nothing here names a folder or a key
+        assert!(!body.to_string().contains("state/accounts"));
+        // usage is each account's own: on, a second account shows what its seats said and the
+        // family's row is not copied onto the first; off, the first shows the family's row
+        let w = json!([{"window": "5h", "used_pct": 20}]);
+        let brands = json!({"codex": {"quota": {"windows": [{"window": "5h", "used_pct": 90}]}}});
+        let mine = BTreeMap::from([("codex:a".to_owned(), w.clone())]);
+        let on = usage_rows(true, &brands, &mine);
+        assert_eq!(on["codex:a"], w, "reason: second_account_usage_empty");
+        assert!(
+            on.get("codex:first").is_none(),
+            "reason: family_row_on_first"
+        );
+        let off = usage_rows(false, &brands, &mine);
+        assert_eq!(off["codex:first"][0]["used_pct"], 90);
+        assert!(off.get("codex:a").is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleting_an_account_never_follows_its_links_out() {
+        let f = family("codex").unwrap();
+        let t = tempfile::tempdir().unwrap();
+        let first = t.path().join("first");
+        put(&first.join("config.toml"), "x = 1");
+        put(&first.join("rules/r.rules"), "deny");
+        let acct = t.path().join("accounts/codex-a");
+        make_folder(f, &acct, &first).unwrap();
+        put(&acct.join("auth.json"), "{}");
+        delete_folder(&acct).unwrap();
+        assert!(!acct.exists());
+        assert!(first.join("config.toml").is_file());
+        assert!(
+            first.join("rules/r.rules").is_file(),
+            "reason: deleted_through_a_link"
+        );
+        // an account folder that is itself a link is not deleted through
+        std::os::unix::fs::symlink(&first, &acct).unwrap();
+        assert!(delete_folder(&acct).is_err());
+        assert!(first.join("config.toml").is_file());
+    }
+
+    /// ebab8 11-28 10:27 (Andy, preview n=46): in a preview an OAuth account is refused before
+    /// the fingerprint card, the folder and the book; an API key is not; outside one, no refusal
+    #[test]
+    fn an_oauth_account_that_cannot_log_in_here_is_refused_before_the_card() {
+        let now = std::time::Instant::now();
+        assert_eq!(
+            oauth_refusal("oauth", "claude", true, false, now),
+            Some((StatusCode::CONFLICT, "login_in_parent")),
+            "reason: preview_oauth_not_refused"
+        );
+        assert_eq!(oauth_refusal("api_key", "claude", true, false, now), None);
+        assert_eq!(oauth_refusal("oauth", "claude", false, false, now), None);
+        // the refusal comes before the card (202), the folder and the book
+        let src = include_str!("account_relay.rs").replace("\r\n", "\n");
+        let body = src.split("pub async fn add_act(").nth(1).unwrap();
+        let at = |w: &str| body.find(w).unwrap_or_else(|| panic!("{w}"));
+        let refused = at("if let Some((status, why)) = oauth_refusal(");
+        for later in ["asked_with_ticket(", "make_folder(", "with_book(&home"] {
+            assert!(refused < at(later), "reason: oauth_refused_after {later}");
+        }
+    }
+
+    /// council seatacct A (08de5 11-28): a book that cannot be written is said, not taken as
+    /// the first account chosen; one that can is written.
+    #[test]
+    fn an_account_book_not_written_is_an_error_not_the_first_account() {
+        let h = tempfile::tempdir().unwrap();
+        assert_eq!(assign_in(h.path(), true, "s1", "claude", None, 100), Ok(()));
+        assert!(book_file(h.path()).is_file(), "reason: book_not_written");
+        let bad = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(bad.path().join("state")).unwrap();
+        std::fs::write(root(bad.path()), b"not a folder").unwrap();
+        assert_eq!(
+            assign_in(bad.path(), true, "s1", "claude", None, 100),
+            Err(AssignError::Unwritten),
+            "reason: unwritten_book_taken_as_chosen"
+        );
+    }
+
+    // ---- a seat's own account order (IFACE-seat-account-order-08de5-1128 r1) ----
+
+    /// The shared fixture (the page's tests read the same file).
+    fn so_fixture() -> Value {
+        serde_json::from_str(include_str!("../tests/fixtures/seat_acct_order.json")).unwrap()
+    }
+
+    fn so_book(f: &Value) -> Book {
+        serde_json::from_value(f["book"].clone()).unwrap()
+    }
+
+    fn strs(v: &Value) -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// §2: listed ids still accounts first, then the family's order; gone ids left out.
+    #[test]
+    fn a_seat_s_order_puts_its_listed_accounts_first_and_the_rest_after() {
+        let f = so_fixture();
+        let b = so_book(&f);
+        for c in f["ordered_with"].as_array().unwrap() {
+            let fam = c["family"].as_str().unwrap();
+            let got = b.ordered_with(fam, c["seat"].as_str());
+            assert_eq!(got, strs(&c["want"]), "reason: seat_order_misread {c}");
+        }
+        let custom = b.pick_for("codex", Some("s_custom"), 100, |_| true);
+        assert_eq!(
+            custom,
+            Ok("codex:b2".into()),
+            "reason: open_ignores_seat_order"
+        );
+    }
+
+    /// §4: each refusal of the table, the order that results, and nothing but the seat's own
+    /// entry changed (3e53b D1).
+    #[test]
+    fn a_seat_s_order_is_checked_and_only_its_own_entry_is_written() {
+        let f = so_fixture();
+        for c in f["seat_acct_order"].as_array().unwrap() {
+            let h = tempfile::tempdir().unwrap();
+            let before = so_book(&f);
+            write_book(h.path(), &before).unwrap();
+            let fam = c["provider"].as_str().unwrap();
+            let ids = (!c["ids"].is_null()).then(|| strs(&c["ids"]));
+            let got = set_seat_order(h.path(), "s_new", fam, ids.clone()).unwrap();
+            let after = read_book(h.path());
+            match c["code"].as_str() {
+                Some(code) => {
+                    assert_eq!(got, Err(code), "reason: seat_order_not_refused {c}");
+                    assert_eq!(after, before, "reason: refused_but_written {c}");
+                }
+                None => {
+                    assert!(got.is_ok(), "{c} {got:?}");
+                    assert_eq!(
+                        after.ordered_with(fam, Some("s_new")),
+                        strs(&c["order"]),
+                        "reason: seat_order_not_used {c}"
+                    );
+                    let (mut a, mut b) = (after.clone(), before.clone());
+                    a.seat_order.remove("s_new");
+                    b.seat_order.remove("s_new");
+                    assert_eq!(a, b, "reason: other_fields_changed {c}");
+                }
+            }
+        }
+        // the same again: unchanged
+        let h = tempfile::tempdir().unwrap();
+        write_book(h.path(), &so_book(&f)).unwrap();
+        let one = Some(vec!["codex:a1".to_owned()]);
+        assert!(matches!(
+            set_seat_order(h.path(), "s1", "codex", one.clone()).unwrap(),
+            Ok(SeatOrderSet::Changed { .. })
+        ));
+        assert_eq!(
+            set_seat_order(h.path(), "s1", "codex", one).unwrap(),
+            Ok(SeatOrderSet::Unchanged)
+        );
+    }
+
+    /// D1: an archived seat's order goes with it; another seat's stays.
+    #[test]
+    fn an_archived_seat_s_order_is_cleared() {
+        let f = so_fixture();
+        let h = tempfile::tempdir().unwrap();
+        write_book(h.path(), &so_book(&f)).unwrap();
+        forget_seat_order_in(h.path(), "s_custom");
+        let b = read_book(h.path());
+        assert!(
+            !b.seat_order.contains_key("s_custom"),
+            "reason: archived_order_kept"
+        );
+        assert!(
+            b.seat_order.contains_key("s_gone"),
+            "reason: other_seat_cleared"
+        );
+    }
+
+    /// D: a relay takes the first in the seat's order that is not the account it leaves, not
+    /// full and usable: an account put first is taken again once it frees.
+    #[test]
+    fn a_relay_takes_the_first_free_account_in_the_seat_s_order() {
+        let f = so_fixture();
+        let mut b = so_book(&f);
+        assert_eq!(
+            b.relay_to("codex", "s_none", "codex:a1", 100, |_| true),
+            Some("codex:first".into()),
+            "reason: relay_goes_round_not_first"
+        );
+        assert_eq!(
+            b.relay_to("codex", "s_custom", "codex:b2", 100, |_| true),
+            Some("codex:first".into())
+        );
+        b.limits.insert("codex:first".into(), Limit { until: 500 });
+        assert_eq!(
+            b.relay_to("codex", "s_custom", "codex:b2", 100, |_| true),
+            Some("codex:a1".into()),
+            "reason: full_one_relayed_to"
+        );
+        assert_eq!(
+            b.relay_to("codex", "s_custom", "codex:b2", 100, |_| false),
+            None
+        );
+    }
+
+    /// §3: a seat opened with an order keeps it and opens on its first account.
+    #[test]
+    fn an_open_with_an_order_keeps_it_and_takes_its_first_account() {
+        let f = so_fixture();
+        let h = tempfile::tempdir().unwrap();
+        write_book(h.path(), &so_book(&f)).unwrap();
+        let order = vec!["codex:b2".to_owned()];
+        assert_eq!(
+            assign_in(h.path(), true, "s9", "codex", Some(&order), 100),
+            Ok(())
+        );
+        let b = read_book(h.path());
+        assert_eq!(
+            b.seats.get("s9").map(String::as_str),
+            Some("codex:b2"),
+            "reason: open_ignores_seat_order"
+        );
+        assert_eq!(
+            b.seat_order.get("s9"),
+            Some(&order),
+            "reason: order_not_kept"
+        );
+    }
+
+    /// 3e53b 21:55: a seat with no order of its own stays on the account it relayed to when an
+    /// earlier one frees (a relay happens only when the account in use is full), and goes back
+    /// to the earlier one the next time it is full; the relay says `back`.
+    #[test]
+    fn a_seat_goes_back_to_a_freed_earlier_account_only_when_its_own_is_full_next() {
+        let t = tempfile::tempdir().unwrap();
+        with_book(t.path(), |b| {
+            b.accounts = vec![acct("codex:a", "第二組"), acct("codex:b", "第三組")];
+            b.seats.insert("s1".into(), "codex:a".into());
+            // the first account was full when s1 relayed to a; it frees at 1000
+            b.limits.insert("codex:first".into(), Limit { until: 1000 });
+        })
+        .unwrap();
+        // a is not full: nothing relays a seat whose account is not full
+        let b = read_book(t.path());
+        assert!(!b.full("codex:a", 2000));
+        // a full now, the first account freed: the relay goes back to it, not on to b
+        with_book(t.path(), |b| {
+            b.limits.insert("codex:a".into(), Limit { until: 9000 });
+        })
+        .unwrap();
+        assert_eq!(
+            relay_pick(t.path(), "s1", "codex", 2000),
+            Some(("第二組".into(), "主帳號".into(), "back")),
+            "reason: freed_earlier_account_not_taken_back"
+        );
+    }
+
+    /// 3e53b L1: a conversation (the assistant's owner_request) can neither set a seat's order
+    /// nor open a seat with one; only the page's own acts can.
+    #[test]
+    fn a_conversation_cannot_ask_for_a_seat_s_account_order() {
+        assert!(!crate::assistant::REQUEST_ACTS.contains(&SEAT_ORDER));
+        assert!(!crate::assistant::SEAT_OPEN_FIELDS.contains(&"account_order"));
+        assert_eq!(
+            crate::assistant::may_request(
+                "seat_open",
+                &json!({"provider": "codex", "account_order": ["codex:first"]})
+            ),
+            Err(crate::assistant::RequestRefused::Field),
+            "reason: conversation_sets_seat_order"
+        );
+        assert!(crate::seat_input::PAGE_ACTS.contains(&SEAT_ORDER));
+    }
+}

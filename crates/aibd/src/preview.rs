@@ -758,6 +758,12 @@ fn write_owner_only(data: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()
 /// not_set_up. Written owner-only through a temp file. With none in effect here (the parent
 /// itself opens no brand), the preview's own file is left as it is: a person may have put one
 /// there by hand (519d0 did, 11-19 21:1x), and an empty file would only take it away.
+///
+/// 08de5 11-28 (Andy 19:58 on n=55: Grok / Copilot / Antigravity still not selectable): the
+/// programs the preview's own file has and the parent's policy does not stay, after the
+/// parent's (補登 adds them there under the owner's fingerprint; a swap wrote them away). A
+/// name both have is the parent's entry; env names stay the parent's; a file that does not
+/// load as a policy is replaced as before.
 pub(crate) fn hand_policy(
     data: &Path,
     policy: Option<&crate::config::SessionPolicy>,
@@ -765,10 +771,19 @@ pub(crate) fn hand_policy(
     let Some(p) = policy.filter(|p| !p.programs.is_empty()) else {
         return Ok(());
     };
+    let mut out = p.clone();
+    if let Ok(own) = crate::allowlist::from_file(&data.join(crate::allowlist::DEFAULT_POLICY_FILE))
+    {
+        for q in own.programs {
+            if !out.programs.iter().any(|x| x.name == q.name) {
+                out.programs.push(q);
+            }
+        }
+    }
     write_owner_only(
         data,
         crate::allowlist::DEFAULT_POLICY_FILE,
-        p.to_file_text().as_bytes(),
+        out.to_file_text().as_bytes(),
     )
 }
 
@@ -814,6 +829,12 @@ pub(crate) fn record(store: &aib_store::Store, kind: &str, payload: Value) {
 pub(crate) fn reap(store: &aib_store::Store, id: &str) -> Option<(u16, String, String, String)> {
     let mut g = live();
     let ended = g.get_mut(id)?.child.try_wait().ok().flatten();
+    // 預覽試跑 (ebab8 23:20 (a)): an ended build reads as not running; it is noted and let go of
+    // once the switch is off (the child keeps its exit status till then)
+    let reap_while_dry = crate::dryrun::on();
+    if ended.is_some() && reap_while_dry {
+        return None;
+    }
     if let Some(status) = ended {
         let l = g.remove(id);
         drop(g);
@@ -2006,6 +2027,45 @@ mod tests {
 
     use super::*;
 
+    /// 預覽試跑 (ebab8 23:20 (a)): while dry a build that ended reads as not running and stays
+    /// in the table, nothing journalled; once off it is noted and let go of, as before.
+    #[cfg(unix)]
+    #[test]
+    fn a_dry_read_of_the_previews_reaps_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let store = aib_store::Store::open(&d.path().join("s.sqlite")).unwrap();
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        // ended, its status kept in the handle (what reap's try_wait reads)
+        child.wait().unwrap();
+        let id = "pv_dryreap";
+        live().insert(
+            id.into(),
+            Live {
+                child,
+                port: 1,
+                sha256: "x".into(),
+                version: "v".into(),
+                since: "s".into(),
+            },
+        );
+        let exited = |s: &aib_store::Store| {
+            s.events_of_types(&["preview.exited"], 10)
+                .unwrap()
+                .into_iter()
+                .filter(|e| e.payload["id"] == id)
+                .count()
+        };
+        crate::dryrun::test_force(Some(u64::MAX));
+        let dry = reap(&store, id);
+        crate::dryrun::test_force(None);
+        assert!(dry.is_none(), "reason: ended_build_running");
+        assert!(live().contains_key(id), "reason: reaped_while_dry");
+        assert_eq!(exited(&store), 0, "reason: journalled_while_dry");
+        assert!(reap(&store, id).is_none());
+        assert!(!live().contains_key(id), "reason: not_reaped_once_off");
+        assert_eq!(exited(&store), 1, "reason: not_journalled_once_off");
+    }
+
     /// 519d0 11-19 21:32 (0eed7 EVID-mom-preview-0eed7-493aea977): the preview reads the cards
     /// file its parent reads, and gets the parent's brain candidates owner-only; with none at the
     /// parent, the preview's own candidates stay.
@@ -2140,6 +2200,61 @@ mod tests {
         );
         hand_policy(d.path(), None).unwrap();
         assert_eq!(std::fs::read_to_string(&f).unwrap(), kept);
+    }
+
+    /// 08de5 11-28 (n=55: a swap wrote the 補登 away): what the preview's own file has beyond
+    /// the parent's stays after the parent's; a name both have is the parent's; a file that does
+    /// not load is replaced.
+    #[test]
+    fn a_swap_keeps_what_the_preview_added_after_the_parents_policy() {
+        let abs = |p: &str| -> std::path::PathBuf {
+            if cfg!(windows) {
+                format!(r"C:\ez2-test\{p}.exe").into()
+            } else {
+                format!("/opt/ez2-test/{p}").into()
+            }
+        };
+        let prog = |n: &str, p: &str| crate::allowlist::Program {
+            name: n.into(),
+            path: abs(p),
+            signer: Some("TEAMID1234".into()),
+        };
+        let parent = crate::config::SessionPolicy {
+            programs: vec![prog("claude", "claude")],
+            env: vec!["EZ2_TEST_NAME".into()],
+            interpreters_ok: false,
+        };
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join(crate::allowlist::DEFAULT_POLICY_FILE);
+        let own = crate::config::SessionPolicy {
+            programs: vec![prog("claude", "other-claude"), prog("agy", "agy")],
+            env: vec!["EZ2_OTHER_NAME".into()],
+            interpreters_ok: false,
+        };
+        write_owner_only(
+            d.path(),
+            crate::allowlist::DEFAULT_POLICY_FILE,
+            own.to_file_text().as_bytes(),
+        )
+        .unwrap();
+        hand_policy(d.path(), Some(&parent)).unwrap();
+        let back = crate::allowlist::parse(&std::fs::read_to_string(&f).unwrap()).unwrap();
+        assert_eq!(
+            back.programs,
+            vec![prog("claude", "claude"), prog("agy", "agy")],
+            "reason: preview_added_lost_or_parent_not_first"
+        );
+        assert_eq!(back.env, parent.env, "reason: env_not_parents");
+        // a file that does not load: the parent's policy alone
+        write_owner_only(
+            d.path(),
+            crate::allowlist::DEFAULT_POLICY_FILE,
+            b"{not json",
+        )
+        .unwrap();
+        hand_policy(d.path(), Some(&parent)).unwrap();
+        let back = crate::allowlist::parse(&std::fs::read_to_string(&f).unwrap()).unwrap();
+        assert_eq!(back, parent, "reason: bad_file_kept");
     }
 
     /// Andy 11-19 08:5x: what goes down the preview's stdin is the pass's digest and its life,

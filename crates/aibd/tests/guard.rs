@@ -95,6 +95,7 @@ async fn health_is_public_and_minimal() {
             "started_at",
             "status",
             "version",
+            "web_live",
             "web_source"
         ]
     );

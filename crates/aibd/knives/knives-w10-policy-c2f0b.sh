@@ -11,12 +11,12 @@ wi() { python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs "$1" 
 wl() { python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs "$1" "$2" --expect-fail "session_policy_setup::tests::$3" \
   -- cargo test -p aibd --locked --lib "session_policy_setup::tests::$3"; }
 # WP1 a node script or text file named like the program is taken as native
-wl '            match check(name, &exe) {' \
-   '            match check(name, &exe).or(Ok::<Option<String>, (LookKind, String)>(None)) { // knife' \
+wl '            match check_with(name, &exe, sign)? {' \
+   '            match check_with(name, &exe, sign)?.or(Ok::<Option<String>, (LookKind, String)>(None)) { // knife' \
    a_look_takes_only_a_native_executable
 # WP2 an npm launcher (or anything found but not native) is written
-wi '    for l in looks.iter().filter(|l| l.kind == LookKind::Native) {' \
-   '    for l in looks.iter().filter(|l| l.path.is_some()) { // knife' \
+wi '        .filter(|l| l.kind == LookKind::Native && opens_on(&l.name, cfg!(windows)))' \
+   '        .filter(|l| l.path.is_some() && opens_on(&l.name, cfg!(windows))) // knife' \
    the_page_writes_the_policy_once_after_a_fresh_owner_check
 # WP3 written without the owner's check
 wi '        None => return crate::repos::asked(&ask),' \
@@ -54,3 +54,7 @@ wl '    let same = std::fs::read(path).is_ok_and(|b| b == text.as_bytes());' \
 wl '    if let Err(e) = removed {' \
    '    if let Err(e) = removed { return Err(e); } if let Err(e) = std::io::Result::<()>::Ok(()) {' \
    a_temporary_file_held_by_someone_else_is_no_failure
+# W10-grok (BUG-addai-picker B3) grok is never looked for: the page keeps saying 「這台沒設定」
+wi 'pub const PROVIDERS: [&str; 4] = ["claude", "codex", "grok", "agy"];' 'pub const PROVIDERS: [&str; 3] = ["claude", "codex", "agy"]; // knife' the_page_writes_the_policy_once_after_a_fresh_owner_check
+# W10-agy (BUG-addai-picker B4) agy is never looked for: the fifth brand stays 「這台沒設定」
+wi 'pub const PROVIDERS: [&str; 4] = ["claude", "codex", "grok", "agy"];' 'pub const PROVIDERS: [&str; 3] = ["claude", "codex", "grok"]; // knife' the_page_writes_the_policy_once_after_a_fresh_owner_check

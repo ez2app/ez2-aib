@@ -18,7 +18,9 @@ k 'if (s.why === '\''locked'\'' || !Object.prototype.hasOwnProperty.call(s, '\''
 # GD4 下一版的步驟不標下一版
 k 'if (s.why === '\''next_version'\'') return '\''later'\'';' 'if (false) return '\''later'\'';'
 # GD5 每個沒完成的步驟都出鈕(不是一次一顆)
-k 'const right = on && gOwn(GUIDE_GO, na) ?' 'const right = st === '\''bad'\'' && gOwn(GUIDE_GO, na) ?'
+k 'const main = on && st === '\''bad'\'' && gOwn(GUIDE_GO, na) ?' 'const main = !on && st === '\''bad'\'' && gOwn(GUIDE_GO, na) ?'
+# GD5b 每一步都展開(不是只有現在那一步)
+k 'const open = on || k === '\''fail'\'';' 'const open = true;'
 # GD6 next_act 不只當表的鍵(繼承來的名字也出鈕)
 k 'const gOwn = (o, k) => !!o && typeof k === '\''string'\'' && Object.prototype.hasOwnProperty.call(o, k);' 'const gOwn = (o, k) => !!o && typeof k === '\''string'\'' && k in o;'
 # GD7 新手期面板什麼都沒調暗
@@ -62,7 +64,7 @@ k 'guideOnPanel();' 'void 0;'
 # GD26 畫完不重算路線層
 k '    guidePaintSoon(); // 新用戶指引路線層' '    void 0; // 新用戶指引路線層'
 # GD27 不讀 guide
-k 'if (!S.gAt || Date.now() - S.gAt > 8000) await guideLoad();' 'if (false) await guideLoad();'
+k 'if ((!S.gInit || prevN !== nextN) && !S.gBusy) { S.gInit = true; guideLoad().then(() => renderSoft()).catch(() => {}); }' 'if (false) guideLoad();'
 # GD28 面板沒套暗格
 k '${S.add ? guideDim(addHtml()) : '\'''\''}' '${S.add ? addHtml() : '\'''\''}'
 # GD29 配對頁沒有步驟清單
@@ -86,13 +88,13 @@ k '    provider_install: { hello: true, to: ['\''[data-add="1"]'\''] },' '    pr
 # GD43 終點指到重新登入(relogin,會跳本人確認)
 k '    provider_relogin: { hello: true, to: ['\''[data-add="1"]'\''] },' '    provider_relogin: { hello: true, to: ['\''[data-relogin="claude"]'\''] },'
 # GD44 終點指到加測試機(thadd,會跳本人確認)
-k '    add_host: { to: ['\''[data-thopen="1"]'\''] },' '    add_host: { to: ['\''[data-thadd="x"]'\''] },'
+k '    add_host: { to: ['\''[data-lrailgo="host"]'\'', '\''[data-srvnew="1"]'\''] },' '    add_host: { to: ['\''[data-thadd="x"]'\''] },'
 # GD37 韓文少一個步驟字
 k 'host_handoff: '\''파트너에게 관리 맡기기'\'', site_first: '\''첫 사이트'\'' },' 'host_handoff: '\''파트너에게 관리 맡기기'\'' },'
 # GD38 剛走完的那一句沒放進面板
 k '<div class="apsrc">${esc(apSrc())}</div>${guideTourLine()}' '<div class="apsrc">${esc(apSrc())}</div>'
 # GD39 左欄專案卡沒有內建專案
-k '<b>專案</b><small>唯讀</small></div>${guideHtml()}<div class="treebox">' '<b>專案</b><small>唯讀</small></div><div class="treebox">'
+k '<b>專案</b><small>唯讀</small></div>${guideHtml()}${fold' '<b>專案</b><small>唯讀</small></div>${fold'
 # GD40 一顆鈕沒標要本人確認
 k '    start_claude: { hello: true, to:' '    start_claude: { to:'
 # GD41 連不上 AIB / 讀取出錯時遮罩還蓋著
@@ -104,7 +106,7 @@ k 'if (guideBlocked(document)) d.remove(); });' '});'
 # GD47 不經 render 冒出的確認卡不重判
 k 'ms.some((m) => !(m.target.closest && m.target.closest('\''#gtour'\'')))) guidePaintSoon(); })' 'false) guidePaintSoon(); })'
 # GD48 配對前 401 不畫 1、2 步(f163c b0abe2097a N1)
-k '.catch((e) => (e && e.status === 401 && S.pair ? GUIDE_UNPAIRED : null));' '.catch(() => null);'
+k '.catch((e) => (e && e.status === 401 && S.pair ? GUIDE_UNPAIRED : null))' '.catch(() => null)'
 # GC1 路線層整片擋點擊
 kc '.gtour{position:fixed;inset:0;z-index:60;pointer-events:none}' '.gtour{position:fixed;inset:0;z-index:60}'
 # GC2 路線那條線擋點擊
@@ -116,19 +118,19 @@ kc 'fill:rgba(0,0,0,.55);pointer-events:visiblePainted}' 'fill:rgba(0,0,0,.55)}'
 # GD49 開出席後第 5 步路線又指去「+ AI 夥伴」(真 AIB 實看 B1)
 k 'const gNa = (na) => (na === '\''start_claude'\'' && typeof present === '\''function'\'' && present().length > 0 ? '\''focus_chat'\'' : na);' 'const gNa = (na) => na;'
 # GC5 第 5 步的鈕又擠在同一行、步驟名變「跟…」(B2)
-kc '.gstep.gcur .gact{grid-column:1/-1;' '.gstep.gcur .gact{'
+kc '.gx-cur>.gxm>.gxb,.gx-fail>.gxm>.gxb{padding:8px 10px' '.gx-fail>.gxm>.gxb{padding:8px 10px'
 # GC6 略過鈕回到右上、蓋住待審區(B4)
 kc '.gskip{position:absolute;bottom:16px;right:16px;' '.gskip{position:absolute;top:12px;right:12px;'
 # GD50 後端回 why=seat_open 時中文那行空白(6770f 14:00)
 k ', seat_open: '\''夥伴開好了,到下面打一句話'\''' ''
-# GD51 客戶走「加一台主機」時測試機那行又是開發字(B5)
-k 'return !!(c && c.proj === '\''hosts'\'' && c.step && c.step.id === '\''host_add'\'');' 'return false;'
+# GD51 測試機那行又借「加一台主機」的字(ebab8 22:1x 改:指引帶到登記伺服器)
+k 'data-thopen="1">${esc(open)}</button></div>`;' 'data-thopen="1">加一台主機</button></div>`;'
 # GD52 指引鈕又寫「打開測試機」(B5)
 k 'add_host: '\''加一台主機'\''' 'add_host: '\''打開測試機'\'''
 # GD53 Windows 配對頁又叫人開終端機(B6)(11-27 合 main 後重錨:pairSay 兩平台都套表)
-k '(typeof fpWin === '\''function'\'' && fpWin() ? PAIR_WIN_SAY : PAIR_MAC_SAY)' '(false ? PAIR_WIN_SAY : PAIR_MAC_SAY)'
+k '(typeof fpWin === '\''function'\'' && fpWin() ? PAIR_WIN_SAY : pairMac() ? PAIR_MAC_SAY : [])' '(false ? PAIR_WIN_SAY : pairMac() ? PAIR_MAC_SAY : [])'
 # GD54 配對表單沒經 pairSay(B6)
-k 'return pairSay(`<form class="pairbox" id="pairf"' 'return (`<form class="pairbox" id="pairf"'
+k 'return pairL(pairSay(`<form class="pairbox" id="pairf"' 'return pairL((`<form class="pairbox" id="pairf"'
 # GC7 測試機那行的鈕又被切邊(B5)
 kc '.thh{flex-wrap:wrap}' '.thh{}'
 # GD55 Windows 等確認頁又說「AIB 的視窗按確定」,沒說在 Hello 對碼(3e53b 1a7f49dea0 L1)
@@ -142,13 +144,13 @@ k 'if (i && !i.disabled && S.drafts) S.drafts[S.mode] = i.value;' 'if (false) S.
 # GD63 組字中按 Esc 也關指引(連組字一起丟)
 k '&& !(typeof imeBusy === '\''function'\'' && imeBusy(e))) guideSkip(true);' ') guideSkip(true);'
 # GD56 終端機確認通道也換成 Windows Hello 字(f163c 1a7f49de N1)
-k 'const pairWaitSay = (chan, kk) => (chan === '\''terminal-unverified'\'' ? (t) => t : ' 'const pairWaitSay = (chan, kk) => (false ? (t) => t : '
+k 'const pairWaitSay = (chan, kk) => (chan === '\''terminal-unverified'\'' ? (t) => t.split(PAIR_WAIT_MAC).join(PAIR_WAIT_TERM) : ' 'const pairWaitSay = (chan, kk) => (false ? (t) => t.split(PAIR_WAIT_MAC).join(PAIR_WAIT_TERM) : '
 # GD57 等確認狀態沒記 channel
 k 'chan: typeof st.channel === '\''string'\'' ? st.channel : '\'''\'', kk:' 'chan: '\'''\'', kk:'
 # GD64 Mac Touch ID 通道等確認框仍叫人到終端機按 y(3e53b ea75d93f24 N1)
-k 'chan === '\'''\'' ? (t) => t.split(PAIR_WAIT_TERM).join(' 'chan === '\'''\'' ? (t) => t.split('\''不會有這段'\'').join('
+k '? (t) => t.split(PAIR_WAIT_MAC).join(PAIR_WAIT_KK[kk]) : (t) => t);' '? (t) => t.split(PAIR_WAIT_MAC).join(PAIR_WAIT_TERM) : (t) => t);'
 # GD65 channel 還沒讀到也換成 Touch ID 字
-k 'chan === '\'''\'' ? (t) => t.split(PAIR_WAIT_TERM).join(' 'chan !== '\''x'\'' ? (t) => t.split(PAIR_WAIT_TERM).join('
+k 'chan === '\'''\'' && Object.prototype.hasOwnProperty.call(PAIR_WAIT_KK, kk) ? (t)' 'chan !== '\''x'\'' && Object.prototype.hasOwnProperty.call(PAIR_WAIT_KK, kk) ? (t)'
 # GD66 imeBusy 不認 keyCode 229(組字中 Esc 會關指引;f163c aa7164f7ed N1 行為測試)
 k '!!(e && (e.isComposing || e.keyCode === 229)) || imeOn()' '!!(e && (e.isComposing)) || imeOn()'
 # GD67 Mac 等確認框並列 Touch ID 與登入密碼(3e53b 203a4beb32 L1)
