@@ -204,12 +204,10 @@ async fn another_seats_words_do_not_reach_a_host_seat_and_the_owners_do() {
         "reason: host_seat_reads_another_seats_post {}",
         v.body
     );
+    let from_a = format!("seat:{a}");
     let hidden = v.json["posts"]
         .as_array()
-        .and_then(|a| {
-            a.iter()
-                .find(|p| p["from_seat"] == format!("seat:{a}").as_str())
-        })
+        .and_then(|posts| posts.iter().find(|p| p["from_seat"] == from_a.as_str()))
         .cloned()
         .unwrap_or_else(|| panic!("reason: seats_post_not_listed {}", v.body));
     assert!(hidden.get("body").is_none(), "{}", v.body);

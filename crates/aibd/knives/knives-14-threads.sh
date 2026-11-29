@@ -9,7 +9,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 # knife-spec reads only $1..$9 of a function (no default-value form): one wrapper per test target
 tu() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "$3"; }
-ti() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" --expect-fail "$3" \
+tsi() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "$3"; }
 tg() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --test threads_big "$3"; }
@@ -42,7 +42,7 @@ tu '    (sender_safe && to_mode == Some("dgrs")).then_some("safe_cannot_send_to_
    '    (false && sender_safe && to_mode == Some("dgrs")).then_some("safe_cannot_send_to_dgrs") // knife' \
    a_safe_sender_never_reaches_a_dgrs_seat
 # TH4b a page held to safe seats calls a work or a host seat in a conversation (08de5 11-29; 3e53b M)
-ti '    if mode == Some("safe") {' \
+tsi '    if mode == Some("safe") {' \
    '    if mode == Some("safe") || mode == Some("host") || mode == Some("work") { // knife' \
    a_page_held_to_safe_seats_is_refused_the_same_in_a_box_and_a_conversation
 # TH4c a seat's post in a conversation calls a host seat (08de5 11-29, Andy 12:1x)
