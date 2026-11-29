@@ -89,8 +89,8 @@ python3 -I scripts/knife.py crates/aibd/src/revive.rs \
 python3 -I scripts/knife.py crates/aibd/src/revive.rs \
    '            Ok(()) => match waits_for_owner(meta.as_ref()) {' \
    '            Ok(()) => match waits_for_owner(meta.as_ref()).filter(|_| false) { // knife' \
-   --expect-fail a_host_seat_waits_for_the_owner_when_aibd_starts \
-   -- cargo test -p aibd --locked --lib a_host_seat_waits_for_the_owner_when_aibd_starts
+   --expect-fail a_host_seat_stays_stopped_when_aibd_starts_again \
+   -- cargo test -p aibd --locked --test host_seat_waits_at_start a_host_seat_stays_stopped_when_aibd_starts_again
 # RJ-H3 a seat whose record or mode is not read comes back by itself (3e53b 11-29 L1)
 python3 -I scripts/knife.py crates/aibd/src/revive.rs \
    '        _ => Some(Skip::ModeUnknownWaits),' \
