@@ -43,6 +43,8 @@ pub enum Skip {
     DgrsOff,
     StopUnconfirmed,
     Folder,
+    /// A host seat is not picked up by itself when aibd starts: the owner starts it again.
+    HostWaits,
 }
 
 impl Skip {
@@ -58,6 +60,7 @@ impl Skip {
             Skip::DgrsOff => "dgrs_input_off",
             Skip::StopUnconfirmed => "stop_unconfirmed",
             Skip::Folder => "folder_refused",
+            Skip::HostWaits => "host_seat_waits_for_owner",
         }
     }
 }
@@ -428,6 +431,10 @@ pub async fn after_start(st: AppState) -> usize {
             note(&st, "seat.rejoin_ignored_older", p).await;
         }
         let done = match what {
+            // a host seat stays stopped until the owner starts it from the page
+            Ok(()) if waits_for_owner(meta.as_ref().and_then(|m| m.mode.as_deref())) => {
+                Err(Skip::HostWaits)
+            }
             Ok(()) => rejoin(&st, &seat, meta).await,
             Err(why) => Err(why),
         };
@@ -600,6 +607,14 @@ async fn restart_once(st: &AppState, seat_id: &str) -> Result<String, NotRestart
         return Err(NotRestarted::Archived);
     }
     rejoin(st, &seat, meta).await.map_err(NotRestarted::Skip)
+}
+
+/// Whether a seat of `mode` is left stopped when aibd starts again (3e53b 11-29 16:10, from
+/// f163c: a preview started again brought its host seat back with nobody there). The owner's
+/// fingerprint opened a host seat with its hosts; a start of aibd is not the owner, so the
+/// seat waits, stopped, for the owner's own restart from the page (which goes on as before).
+pub fn waits_for_owner(mode: Option<&str>) -> bool {
+    mode == Some("host")
 }
 
 async fn rejoin(st: &AppState, seat: &Seat, meta: Option<SeatMeta>) -> Result<String, Skip> {
@@ -1076,6 +1091,31 @@ mod tests {
         let pid = c.id();
         c.wait().unwrap();
         assert!(pid_gone(pid), "reason: ended_not_gone");
+    }
+
+    /// 3e53b 11-29 16:10: a host seat is not picked up by itself at aibd's start; the page's
+    /// own restart is not this rule's.
+    #[test]
+    fn a_host_seat_waits_for_the_owner_when_aibd_starts() {
+        assert!(waits_for_owner(Some("host")), "reason: host_seat_rejoined");
+        for mode in [Some("safe"), Some("work"), Some("dgrs"), None] {
+            assert!(!waits_for_owner(mode), "reason: seat_left_stopped {mode:?}");
+        }
+        assert_eq!(Skip::HostWaits.as_str(), "host_seat_waits_for_owner");
+        let src = include_str!("revive.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap_or(0)];
+        // only the start-up loop asks: the guard sits in front of its rejoin
+        assert!(
+            code.contains(
+                "Ok(()) if waits_for_owner(meta.as_ref().and_then(|m| m.mode.as_deref())) => {\n                Err(Skip::HostWaits)"
+            ),
+            "reason: start_up_does_not_ask"
+        );
+        assert_eq!(
+            code.matches("waits_for_owner(").count(),
+            2,
+            "reason: asked_elsewhere"
+        );
     }
 
     #[test]
