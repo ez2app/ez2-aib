@@ -119,8 +119,10 @@ fn in_a_preview_a_carried_pairing_is_sent_back_to_open() {
         .lines()
         .find(|l| l.contains("const PV_CARRIED = "))
         .unwrap();
+    // Andy 11-29 10:52: the preview's words no longer send the person to another page; the
+    // page has its own 重新配對 button (in place, with the owner's confirmation, where aibd can).
     assert!(
-        says.contains("「打開」") && !says.contains("重新配對"),
-        "reason: pv_carried_not_open {says}"
+        says.contains("〔重新配對〕") && !says.contains("母體") && !says.contains("「打開」"),
+        "reason: pv_carried_sends_elsewhere {says}"
     );
 }

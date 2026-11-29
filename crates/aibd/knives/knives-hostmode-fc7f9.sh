@@ -8,7 +8,7 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
 # HM1 host 沒有名字與等級
-k 'const apModeOf = (m) => (m === '\''host'\'' ? ['\''管理主機'\'', '\''高'\''] :' 'const apModeOf = (m) => (m === '\''hostx'\'' ? ['\''管理主機'\'', '\''高'\''] :'
+k 'host: ['\''管理主機'\'', '\''高'\''], dgrs:' 'dgrs:'
 # HM2 host 用低危險的顏色
 k 'm === '\''host'\'' ? 3 : 4);' 'm === '\''host'\'' ? 1 : 4);'
 # HM3 不認得的模式當低
@@ -23,6 +23,16 @@ k 'A.mode ? '\''dgrs'\'' : '\''safe'\''' 'A.mode ? '\''safe'\'' : '\''safe'\'''
 k 'b.mode !== '\''safe'\'' && b.mode !== '\''work'\'']' 'b.mode === '\''dgrs'\'']'
 # HM8 底部摘要退成 safe
 k '· ${apModeOf(A.mode)[0]} · ${pn}' '· ${(AP_MODE[A.mode] || AP_MODE.safe)[0]} · ${pn}'
+
+# HM9 host 能力表又寫能讀寫資料夾
+k 'const AP_LEVEL = { host: { chat: 1, host: 1,' 'const AP_LEVEL = { host: { chat: 1, own: 1, host: 1,'
+# HM10 確認卡的模式名少 host
+k 'work: '\''沙盒開發'\'', host: '\''管理主機'\'', dgrs: '\''完全權限'\'' };' 'work: '\''沙盒開發'\'', dgrs: '\''完全權限'\'' };'
+
+# HM11 host 網路格採用 capabilities.net
+k 'if (k === '\''net'\'' && m === '\''host'\'') return' 'if (false) return'
+# HM12 照實那一句沒寫
+k '看那台主機自己的網路設定' '那台也連不出去'
 
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-hostmode-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi

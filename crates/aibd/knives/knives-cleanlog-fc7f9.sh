@@ -355,7 +355,7 @@ k '!/^[a-z0-9-]{1,32}$/.test(h.name) || !HR_CODES' '!HR_CODES'
 # HR5 閘碼不核形狀就畫(6770f IFACE-host-reach r0)
 k 'typeof h.gate_code === '\''string'\'' && /^[a-z_]{1,40}$/.test(h.gate_code) ? ' 'typeof h.gate_code === '\''string'\'' ? '
 # HR6 host_reach 的 not_yet 借用導覽那句(6770f IFACE-host-reach r0)
-k '      const why = st === '\''checking'\'' ? '\''檢查中…'\'' : st === '\''unsure'\'' ? gW('\''unsure'\'') : gWhy(s);' '      const why = st === '\''checking'\'' ? '\''檢查中…'\'' : st === '\''unsure'\'' ? gW('\''unsure'\'') : gWord('\''why'\'', s.why);'
+k 'st === '\''unsure'\'' ? gW('\''unsure'\'') : gWhy(s);' 'st === '\''unsure'\'' ? gW('\''unsure'\'') : gWord('\''why'\'', s.why);'
 # HR7 檢查連線鈕沒接點擊(6770f IFACE-host-reach r0)
 k '    if (x.closest('\''[data-greach]'\'')) return hrCheck();' '    if (x.closest('\''[data-greach-x]'\'')) return hrCheck();'
 # HR8 檢查中鈕沒停用(6770f IFACE-host-reach r0)
@@ -445,7 +445,7 @@ k '    if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) return HS_WHY.bad_name;' '  
 # SRV8 出口 IP 不核(6770f 210c83ce9e 登記伺服器)
 k '    if (from && !hsIp(from)) return HS_WHY.bad_reach_from;' '    // knife SRV8'
 # SF1 B3/B4 列不畫子列(6770f IFACE-site-first r0 §三)
-k '      if (s.id === '\''host_handoff'\'' || s.id === '\''site_first'\'') out.push(sfHtml(s, S.guide));' '      if (s.id === '\''host_handoff_x'\'') out.push(sfHtml(s, S.guide));'
+k '(s.id === '\''host_handoff'\'' || s.id === '\''site_first'\'' ? sfHtml(s, S.guide) : '\'''\'');' '(false ? sfHtml(s, S.guide) : '\'''\'');'
 # SF3 站網址不核形狀(6770f IFACE-site-first r0 §三)
 k '/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(G.site_url)' '/./.test(G.site_url)'
 # SF4 沒到 ok 也出站網址(6770f IFACE-site-first r0 §三)
@@ -499,7 +499,7 @@ k '${help ? `<small class="hsh">${help}</small>` : '\'''\''}</label>`;' '</label
 # FM4 說明又併成一大塊(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
 k '<ul class="hsnote"><li>只登記給「檢查連線」用:AI 不能在它上面跑指令、不能交給夥伴</li><li>' '<div class="apn">只登記給「檢查連線」用:AI 不能在它上面跑指令、不能交給夥伴</li><li>'
 # FM5 清單名稱跟位址黏一起(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
-k '<span class="hn"><b>${esc(h.name)}</b></span><span class="hv">${esc(hsLine(h))}</span>' '<span class="hn">${esc(h.name)}${esc(hsLine(h))}</span><span class="hv"></span>'
+k '<b class="hscn">${esc(h.name)}</b>' '<b class="hscn">${esc(h.name)}${esc(hsLine(h))}</b>'
 # HM1 不認 not_yet_windows(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
 k 'if (C && C.host_mode === '\''not_yet_windows'\'') return true;' 'if (C && C.host_mode === '\''x'\'') return true;'
 # HM2 不認 on(ebab8 22:21 表單 / c2f0b dc6b0916e0 host_mode / 3e53b d1bc N1)
@@ -913,8 +913,109 @@ k 'reset_lay_t: '\''기본 순서와 펼침 상태로 되돌리기'\'',' 'reset_
 k 'data-lfoldall="1" title="${esc(uiW('\''fold_all_t'\''))}">${esc(uiW('\''fold_all'\''))}</button>' 'data-lfoldall="1" title="全部收合">全收</button>'
 # FB5 事件欄的回預設鈕寫死中文
 k 'data-evreset="1" title="'\'' + esc(uiW('\''reset_lay_t'\'')) + '\''">'\'' + esc(uiW('\''reset_lay'\'')) + '\''</button>'\''' 'data-evreset="1" title="恢復預設順序與展開狀態">回預設</button>'\'''
+# pushcard-r2 重做(ebab8 11-29 06:54 精簡版;08de5 win4 窗的順序):指紋卡跟系統窗同順序、名字截 8
+# PGWO1 新增模板卡的名字沒截
+k '['\''權限模板'\'', fpCut(b.name, FP_NAME_SHOWN)], ['\''開的項目'\'', ptWords(b.items) || '\''什麼都不開'\'', true]]],' '['\''權限模板'\'', b.name], ['\''開的項目'\'', ptWords(b.items) || '\''什麼都不開'\'', true]]],'
+# PGWO2 改模板卡標題又放名字
+k 'return ['\''改權限模板'\'', [['\''底'\''' 'return ['\''改權限模板「'\'' + b.name + '\''」'\'', [['\''底'\'''
+# PGWO3 套用卡的模板名沒截
+k '['\''模板'\'', o ? fpCut(o.name, FP_NAME_SHOWN) : b.tpl_uid]' '['\''模板'\'', o ? o.name : b.tpl_uid]'
+# PGWO4 開席卡人格排在品牌前
+k '[['\''品牌'\'', b.provider], ['\''人格'\'', b.persona_uid], ' '[['\''人格'\'', b.persona_uid], ['\''品牌'\'', b.provider], '
+# PGWO5 開席卡的模板名沒截
+k ''\'' · 模板 '\'' + fpCut(ptOf(b.tpl_uid).name, FP_NAME_SHOWN)' ''\'' · 模板 '\'' + ptOf(b.tpl_uid).name'
+# PGWO6 收回卡名字排在警告前
+k '(o.rev !== f.rev ? '\''(已改到 rev '\'' + o.rev + '\'',收回到 rev '\'' + f.rev + '\'')'\'' : '\'''\'') + fpCut(o.name, FP_NAME_SHOWN)' 'fpCut(o.name, FP_NAME_SHOWN) + (o.rev !== f.rev ? '\''(已改到 rev '\'' + o.rev + '\'',收回到 rev '\'' + f.rev + '\'')'\'' : '\'''\'')'
+# PGWO7 收回卡把模式本身寫成模板編號
+k 'f.tpl_uid.slice(5) + '\'' 模式本身,沒有用模板'\''' 'f.tpl_uid'
+# PGWO8 推分支卡沒有頭碼
+k '(h ? [['\''頭碼'\'', h]] : []).concat(' '[].concat('
+# PGWO9 推分支卡頭對不上還列一列空的
+k '(h ? [['\''頭碼'\'', h]] : []).concat(' '[['\''頭碼'\'', h || '\''(AIB 會列)'\'']].concat('
+# PGWO11 推分支卡的分支列混進倉名
+k '['\''分支'\'', b.branch, true], ['\''範圍'\'', '\''只推 web/' '['\''分支'\'', b.repo + '\'' '\'' + b.branch, true], ['\''範圍'\'', '\''只推 web/'
+# PGWO12 別的分支的頭也拿來列
+k 'O.repo === b.repo && O.branch === b.branch && /^[0-9a-f]{12,40}$/' 'O.repo === b.repo && /^[0-9a-f]{12,40}$/'
 # GB1 指引三顆鈕又被寫回「新增夥伴視窗開著」那一段(ebab8 11-29 07:37 真預覽點了沒反應)
 k '      if (x.closest('\''[data-addgo]'\'')) return doAdd();' '      if (x.closest('\''[data-greach]'\'')) return hrCheck(); if (x.closest('\''[data-addgo]'\'')) return doAdd();'
+# 左欄主機模組重新設計(Andy 11-29 07:28 / 07:38)
+# HM1 說明預設攤開
+k '<details class="hshelp"><summary' '<details class="hshelp" open><summary'
+# HM2 位址沒點開就攤出來
+k 'const det = open ? `<div class="hscx">' 'const det = true ? `<div class="hscx">'
+# HM3 沒檢查過就算連得上
+k 'c === '\''no_key'\'' || !c ? { st: c ? '\''key'\'' : '\''none'\'', k: '\''cur'\'', c: '\'''\'', code: c }' 'c === '\''no_key'\'' ? { st: '\''key'\'', k: '\''cur'\'', c: '\'''\'', code: c } : !c ? { st: '\''ok'\'', k: '\''ok'\'', c: '\''ok'\'', code: c }'
+# HM4 不認得的結果碼當成連得上
+k 'c = r && HR_CODES.includes(r.code) ? r.code : '\'''\''; return c === '\''ok'\''' 'c = r ? r.code : '\'''\''; return c === '\''ok'\'' || c === '\''made_up'\'''
+# HM5 連不上不寫原因
+k '? `<div class="acnote bad">${esc(gW('\''reach'\'')[P.code])}</div>` : '\'''\'';' '? '\'''\'' : '\'''\'';'
+# HM6 卡上的檢查連線不是主鈕
+k 'class="go hsgo" data-hschk="1"' 'class="k sm2" data-hschk="1"'
+# HM7 卡上的檢查連線沒接動作
+k 'if (x.closest('\''[data-hschk]'\'')) { await hrCheck(); return true; }' 'if (x.closest('\''[data-hschk]'\'')) { return true; }'
+# HM8 點卡不會開
+k 'H.open = H.open === hx.dataset.hsx ? '\'''\'' : hx.dataset.hsx;' 'H.open = '\'''\'';'
+# HM9 授權行原文預設攤開
+k '<details class="hsraw"><summary' '<details class="hsraw" open><summary'
+# HM10 登記完指引不重讀
+k 'if (typeof guideLoad === '\''function'\'') guideLoad().then(() => render()).catch(() => {}); }' '}'
+# HM11 登記完不展開那張卡
+k 'H.open = r && typeof r.id === '\''string'\'' ? r.id : '\'''\'';' 'H.open = '\'''\'';'
+# HM12 缺主機金鑰時不打開進階
+k 'F.adv = true; H.msg = { bad: true, text: hsW('\''needKey'\'') };' 'H.msg = { bad: true, text: hsW('\''needKey'\'') };'
+# HM13 缺主機金鑰還是舊的一句
+k 'H.msg = { bad: true, text: hsW('\''needKey'\'') }; H.busy = false; render(); const i' 'H.msg = { bad: true, text: '\''沒有加:'\'' + hsWhy(e) }; H.busy = false; render(); const i'
+# HM14 進階預設攤開
+k '<details class="hsadv" ${F.adv || F.hostkey || F.from ? '\''open'\'' : '\'''\''}>' '<details class="hsadv" open>'
+# HM15 英文的下一步沒譯
+k 'stKey: '\''Next: place the key'\'',' 'stKey: '\''下一步:放鑰匙'\'','
+# HM16 韓文少一個字
+k 'none: '\''아직 등록된 서버가 없습니다'\'',' 'none: '\'''\'','
+# HM17 抬頭的登記鈕寫死中文
+k 'data-srvnew="1">${esc(hsW('\''add'\''))}</button>' 'data-srvnew="1">+ 登記</button>'
+# 重新配對(ebab8 11-29 07:28 (a)(c))
+# RP1 沒配對也跳重新配對橫幅
+k 'S.repairCode = PREFILL && typeof token === '\''function'\'' && token() ? PREFILL : '\'''\'';' 'S.repairCode = PREFILL;'
+# RP2 配對畫面上也疊橫幅
+k 'return S.repairCode && !S.pair ? S.repairCode : '\'''\''; };' 'return S.repairCode ? S.repairCode : '\'''\''; };'
+# RP3 橫幅沒有不用鈕
+k '<button type="button" class="k" data-repairno="1">${esc(rpW('\''no'\''))}</button></div>` : '\'''\''}' '</div>` : '\'''\''}'
+# RP4 用新碼重新配對沒丟掉舊憑證
+k 'if (!nc) return render(); dropToken(); S.paired = false; S.pair = { view: '\''code'\'', code: nc, msg: rpW('\''fill'\'') };' 'if (!nc) return render(); S.paired = false; S.pair = { view: '\''code'\'', code: nc, msg: rpW('\''fill'\'') };'
+# RP5 已配對時網址換新碼沒反應
+k '    else if (typeof token === '\''function'\'' && token()) { S.repairCode = nc; render(); }' '    else if (false) { S.repairCode = nc; render(); }'
+# RP6 主機因配對被拒沒有重新配對鈕
+k 'H.msg = { bad: true, repair: true, text: rpW(' 'H.msg = { bad: true, text: rpW('
+# RP7 換版留下的配對說成籠統那句
+k 'text: rpW(hsCode(e) === '\''pair_carried'\'' ? '\''carried'\'' : '\''stale'\'') };' 'text: rpW('\''stale'\'') };'
+# RP8 別的拒絕原因也給重新配對鈕
+k '${H.msg.repair ? `<div class="hsact"><button type="button" class="go hsgo" data-repair="1">' '${true ? `<div class="hsact"><button type="button" class="go hsgo" data-repair="1">'
+# RP9 英文的重新配對沒譯
+k 'again: '\''Pair again'\'',' 'again: '\''重新配對'\'','
+# pair_carried 一處接住(08de5 IFACE-n61-page-keys r3 §7)
+# RP10 換版前的配對沒有被共用處理接住
+k 'e.body && e.body.error && e.body.error.code].includes('\''pair_carried'\'') && typeof rpW' 'e.body && e.body.error && e.body.error.code].includes('\''pair_carried_x'\'') && typeof rpW'
+# RP14 只認 reason、不認 code 那一欄
+k '[e.reason, e.code, e.body && e.body.reason, e.body && e.body.code,' '[e.reason, e.body && e.body.reason,'
+# RP11 接住了但不出橫幅
+k '{ if (typeof S !== '\''undefined'\'') S.pairCarried = true; return rpW('\''carried'\''); }' '{ return rpW('\''carried'\''); }'
+# RP12 橫幅沒有重新配對鈕
+k '${esc(rpW('\''carried'\''))}<button type="button" class="k g" data-repair="1">${esc(rpW('\''again'\''))}</button></div>` : '\'''\''}${rpCode()' '${esc(rpW('\''carried'\''))}</div>` : '\'''\''}${rpCode()'
+# 配對畫面不出現終端機(Andy 11-29 08:39 / 08:50)
+# NT1 Linux 也被當成 Mac 寫 Spotlight
+k 'return o ? /^(mac|darwin)/.test(o) : /Mac/.test(' 'return o ? true : /Mac/.test('
+# NT2 拿碼那句又叫人去終端機
+k 'const PAIR_GET = '\''打開 AIB,它會打開這一頁' 'const PAIR_GET = '\''在終端機打開 AIB,它會打開這一頁'
+# NT3 頁面還沒讀到確認方式時又寫到終端機確認
+k 'return pairL(pairWaitSay(P.chan, P.kk)(`<div class="pairbox">${PAIR_WAIT_MAC}${P.short' 'return pairL(pairWaitSay(P.chan, P.kk)(`<div class="pairbox">${PAIR_WAIT_TERM}${P.short'
+# NT4 勾選框又寫終端機
+k '> 在這一頁確認就好</label>' '> 在這一頁確認,終端機不用按 y</label>'
+# NT5 過期那句又寫指令
+k 'return pairL(pairSay('\''這組碼過期了,'\'' + PAIR_AGAIN));' 'return pairL(pairSay('\''這組碼過期了,請再打一次 aibd ctl web'\''));'
+# NT6 碼打錯那句又寫終端機
+k 'r.status === 401) ? '\''碼打錯了,對一下 AIB 給的碼再送'\''' 'r.status === 401) ? '\''碼打錯了,對一下終端機上的碼再送'\'''
+# NT7 Windows 拿碼句沒換成開始選單
+k '[PAIR_GET, '\''從開始選單或桌面點「AIB」,它會打開這一頁並給你配對碼,把碼打在這裡。'\''],' '[PAIR_GET, PAIR_GET],'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

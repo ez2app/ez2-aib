@@ -3,6 +3,9 @@
 // 在頁面裡量 getBoundingClientRect。不抽元件、不用樣張。
 // 量五處:頭像列、席窗抬頭、訊息列、新增夥伴的品牌分頁、AI 登入宮格(收合 / 展開)。
 // 每張圖要:寬 = 高、不超出內框、置中、內框正方、外環正方(頭像列與宮格)、同一處的圖與框同尺寸。
+// 再量「圖裡畫出來的東西」對圓心(Andy 11-29 12:02「claude 沒有在圓裡置中」):只量 <img> 框是 0,看得出偏是因為
+// 圖本身的視覺中心不在畫布中心。Claude 取星芒中心團(最大內切圓),其他家取墨色外框中心;容許 0.3 px。
+// 另量展開的膠囊(焦點停在那一席)。
 // 某一處一張都沒量到算失敗(不是通過)。
 //
 // 用法:node apps/web/test/logo-measure.test.cjs [dist 夾] [--json 檔] [--allow-skip]
@@ -24,6 +27,7 @@ const jsonOut = optv('--json');
 const pos = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--json');
 const DIST = path.resolve(pos[0] || path.join(__dirname, '..', 'dist'));
 const TOL = 0.5; // 像素容許差(次像素排版)
+const TOL_ART = 0.3; // 圖裡畫出來的東西對圓心
 
 // ---------- 找瀏覽器 ----------
 function browserCandidates() {
@@ -94,8 +98,10 @@ function pageMeasure() {
       if (keep && !keep(wsel, lg, wrap)) continue;
       if (seen.has(im)) continue; seen.add(im);
       const l = lg.getBoundingClientRect(), w = wrap.getBoundingClientRect();
-      out.push({ at, brand: [...im.classList].filter((c) => c !== 'lgi').join(' '), iw: r1(b.width), ih: r1(b.height), box: lg.className.replace(/\s+/g, ' ').trim(), bw: r1(l.width), bh: r1(l.height),
-        dx: r1((b.left + b.width / 2) - (l.left + l.width / 2)), dy: r1((b.top + b.height / 2) - (l.top + l.height / 2)),
+      const cs = getComputedStyle(im), pl = parseFloat(cs.paddingLeft), pr = parseFloat(cs.paddingRight), pt = parseFloat(cs.paddingTop), pb = parseFloat(cs.paddingBottom);
+      const mx = (cs.transform.match(/matrix\(([^)]*)\)/) || [])[1], tx = mx ? +mx.split(',')[4] : 0, ty = mx ? +mx.split(',')[5] : 0; // 刻意的視覺校正位移:判圖框置中時扣掉,圖中物那一關另量
+      out.push({ src: im.src, art: { x: b.left + pl + (b.width - pl - pr) / 2 - (l.left + l.width / 2), y: b.top + pt + (b.height - pt - pb) / 2 - (l.top + l.height / 2), w: b.width - pl - pr, h: b.height - pt - pb }, at, brand: [...im.classList].filter((c) => c !== 'lgi').join(' '), iw: r1(b.width), ih: r1(b.height), box: lg.className.replace(/\s+/g, ' ').trim(), bw: r1(l.width), bh: r1(l.height),
+        dx: r1((b.left + b.width / 2 - tx) - (l.left + l.width / 2)), dy: r1((b.top + b.height / 2 - ty) - (l.top + l.height / 2)),
         over: r1(Math.max(l.left - b.left, l.top - b.top, b.right - l.right, b.bottom - l.bottom, 0)), wrap: wsel, ww: r1(w.width), wh: r1(w.height) });
     }
     return out;
@@ -107,6 +113,12 @@ function pageMeasure() {
     await wait(900);
     res = res.concat(scan('頭像列', (k) => k === 'ppi'));
     res = res.concat(scan('訊息列', (k, lg) => k === 'who' && !!lg.closest('.msg')));
+    // 展開的膠囊:每家的第一席,焦點停上去量
+    const capBrand = new Set();
+    for (const id of [...document.querySelectorAll('.pp .ppi .lg[data-seat]')].map((e) => e.dataset.seat)) {
+      const q = () => document.querySelector('.pp .ppi .lg[data-seat="' + id + '"]'), br = ((q() && q().querySelector('img.lgi')) || {}).className; if (!br || capBrand.has(br)) continue; capBrand.add(br);
+      q().focus(); await wait(600); const lg = q(); if (lg) { seen.delete(lg.querySelector('img.lgi')); res = res.concat(scan('膠囊展開', (k, e) => e === lg)); lg.blur(); } await wait(500);
+    }
     // 席窗抬頭:每家開一席(點兩下頭像)
     const doneBrand = new Set();
     const first = [...document.querySelectorAll('.pp .lg[data-seat]')].map((s) => ({ id: s.dataset.seat, br: (s.querySelector('img.lgi') || {}).className || '' }));
@@ -135,6 +147,33 @@ function pageMeasure() {
       res = res.concat(scan('品牌分頁', (k) => k === 'aptab'));
       notes.push('品牌分頁=' + [...document.querySelectorAll('.aptabs button')].map((b) => b.textContent.trim() + (/\boff\b/.test(b.className) ? '(關)' : '')).join(' | '));
     } else notes.push('找不到新增夥伴鈕([data-add="1"])');
+    // 圖裡畫出來的東西的視覺中心(占畫布的比例,中心 = 0)
+    const ART = {};
+    const artOf = async (src, hub) => {
+      if (ART[src]) return ART[src];
+      const i = new Image(); i.src = src; await i.decode();
+      const N = 300, nw = i.naturalWidth || N, nh = i.naturalHeight || N, k = N / Math.max(nw, nh), c = document.createElement('canvas'); c.width = c.height = N;
+      const g = c.getContext('2d'); g.drawImage(i, (N - nw * k) / 2, (N - nh * k) / 2, nw * k, nh * k);
+      const d = g.getImageData(0, 0, N, N).data, on = (x, y) => d[(y * N + x) * 4 + 3] > (hub ? 127 : 40);
+      let pts = [];
+      if (hub) {
+        const D = new Float32Array(N * N); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) D[y * N + x] = on(x, y) ? 1e9 : 0;
+        const rel = (x, y, dx, dy, w) => { const X = x + dx, Y = y + dy, v = X < 0 || Y < 0 || X >= N || Y >= N ? 0 : D[Y * N + X]; if (v + w < D[y * N + x]) D[y * N + x] = v + w; };
+        for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { rel(x, y, -1, 0, 1); rel(x, y, 0, -1, 1); rel(x, y, -1, -1, 1.414); rel(x, y, 1, -1, 1.414); }
+        for (let y = N - 1; y >= 0; y--) for (let x = N - 1; x >= 0; x--) { rel(x, y, 1, 0, 1); rel(x, y, 0, 1, 1); rel(x, y, 1, 1, 1.414); rel(x, y, -1, 1, 1.414); }
+        let m = 0; for (const v of D) if (v > m) m = v;
+        for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (D[y * N + x] >= m * 0.85) pts.push([x + 0.5, y + 0.5]);
+        pts = [pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0])];
+      } else {
+        let x0 = N, x1 = 0, y0 = N, y1 = 0; for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (on(x, y)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
+        pts = [[(x0 + x1) / 2, (y0 + y1) / 2]];
+      }
+      return (ART[src] = { x: pts[0][0] / N - 0.5, y: pts[0][1] / N - 0.5 });
+    };
+    for (const r of res) {
+      const a = await artOf(r.src, r.brand === 'lgi-claude'), side = Math.min(r.art.w, r.art.h);
+      r.ax = Math.round((r.art.x + a.x * side) * 100) / 100; r.ay = Math.round((r.art.y + a.y * side) * 100) / 100; delete r.src; delete r.art;
+    }
     return { res, notes, ua: navigator.userAgent, dpr: window.devicePixelRatio, vw: window.innerWidth, vh: window.innerHeight };
   })();
 }
@@ -170,7 +209,7 @@ function serve(onResult) {
 }
 
 // ---------- 判定 ----------
-const NEED = { '頭像列': 5, '訊息列': 5, '席窗抬頭': 5, '宮格收合': 5, '宮格展開': 5, '品牌分頁': 5 };
+const NEED = { '膠囊展開': 5, '頭像列': 5, '訊息列': 5, '席窗抬頭': 5, '宮格收合': 5, '宮格展開': 5, '品牌分頁': 5 };
 const RING = { '頭像列': true, '宮格收合': true }; // 這兩處外層是環 / 格子,要正方
 function judge(res) {
   const bad = [];
@@ -180,6 +219,7 @@ function judge(res) {
     if (!near(r.iw, r.ih)) bad.push(`${id}:圖不是正方 ${r.iw}x${r.ih}`);
     if (r.iw > r.bw + TOL || r.ih > r.bh + TOL || r.over > TOL) bad.push(`${id}:圖超出內框(圖 ${r.iw}x${r.ih}、框 ${r.bw}x${r.bh}、超出 ${r.over})`);
     if (Math.abs(r.dx) > TOL || Math.abs(r.dy) > TOL) bad.push(`${id}:沒置中,偏 (${r.dx},${r.dy})`);
+    if (!(Math.abs(r.ax) <= TOL_ART && Math.abs(r.ay) <= TOL_ART)) bad.push(`${id}:看起來沒在圓中心,偏 (${r.ax},${r.ay})`);
     if (!near(r.bw, r.bh)) bad.push(`${id}:內框不是正方 ${r.bw}x${r.bh}`);
     if (RING[r.at] && !near(r.ww, r.wh)) bad.push(`${id}:外環不是正方 ${r.ww}x${r.wh}`);
     if (r.iw < 4) bad.push(`${id}:圖太小 ${r.iw}x${r.ih}(沒畫出來)`);
@@ -198,7 +238,7 @@ function judge(res) {
 }
 const pad = (s, n) => { s = String(s); let w = 0; for (const ch of s) w += ch.charCodeAt(0) > 0x2e7f ? 2 : 1; return s + ' '.repeat(Math.max(0, n - w)); };
 function table(res) {
-  return res.map((r) => `${pad(r.at, 10)} ${pad(r.brand, 12)} 圖 ${pad(r.iw + 'x' + r.ih, 9)} 框 ${pad(r.bw + 'x' + r.bh, 9)} 偏 (${r.dx},${r.dy})  外 ${pad(r.wrap, 6)} ${r.ww}x${r.wh}`).join('\n');
+  return res.map((r) => `${pad(r.at, 10)} ${pad(r.brand, 12)} 圖 ${pad(r.iw + 'x' + r.ih, 9)} 框 ${pad(r.bw + 'x' + r.bh, 9)} 偏 (${r.dx},${r.dy}) 圖中物 (${r.ax},${r.ay})  外 ${pad(r.wrap, 6)} ${r.ww}x${r.wh}`).join('\n');
 }
 
 // ---------- 主程式 ----------

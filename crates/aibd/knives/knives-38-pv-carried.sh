@@ -11,5 +11,5 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 k "    if (e.code === 'carried_pair_read_and_safe_only') return inPreview() ? PV_CARRIED : '" "    if (e.code === 'carried_pair_read_and_safe_only') return '"
 # PC2 safe-seats-only carried pairing in a preview: told to pair again
 k "    if (e.code === 'carried_pair_safe_seats_only') return inPreview() ? PV_CARRIED : '" "    if (e.code === 'carried_pair_safe_seats_only') return '"
-# PC3 the preview message sends the person to pair again
-k "這個預覽剛換過版,這一頁的配對只能看;回母體那一頁再按一次「打開」就好" "這個預覽剛換過版,這一頁的配對只能看;請重新配對"
+# PC3 the preview message sends the person to another page again
+k "按〔重新配對〕就好" "回母體那一頁再按一次「打開」就好"
