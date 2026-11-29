@@ -7829,6 +7829,8 @@
     if (/^skill_/.test(type) && !/^skill_git_/.test(type) && FP_WHAT[type] && first && first.shown) first = Object.assign({}, first, { shown: undefined });
     let W = Array.isArray(first && first.shown) ? [String(first.words || (FP_WHAT[type] ? FP_WHAT[type](body || {}, first)[0] : type)), first.shown.map((x) => [String((x && x.k) || ''), String((x && x.v) || ''), !!(x && x.up)])] : (FP_WHAT[type] ? FP_WHAT[type](body || {}, first) : [type, []]);
     if (skX.length) { const dropIn = skX.some((x) => /會刪掉/.test(x[1])), offIn = skX.some((x) => /會停用/.test(x[1])); W = [W[0], W[1].filter((r) => !(r[0] === '' && ((dropIn && /會刪掉/.test(r[1])) || (offIn && /會停用/.test(r[1]))))).concat(skX)]; }
+    // 審查席 11-29 14:40(08de5 轉):開管主機席那一關要講明之後的指令不逐條問;頁面自己的表或 aibd 給的 shown 都補這一句
+    if (type === 'seat_open' && body && body.mode === 'host') W = [W[0], W[1].concat([['', '之後它對這幾台下的指令不會再逐條問你', true]])];
     clearTimeout(FPC.hide);
     const given = String((first && (first.code || first.pair_code)) || '').toUpperCase();
     const o = FPC.cur = { what: W[0], lines: W[1], until, total: Math.max(1, Math.ceil((until - Date.now()) / 1000)), st: '', why: '', abort: false, code: FP_CODE_RE.test(given) ? given : '', codeWait: false };

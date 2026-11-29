@@ -2570,6 +2570,12 @@ const fpcChecks = (async () => {
   }
   // 舊的單行倒數全換成「看那張卡」
   ok(!/還有 ' \+ sec|還有 \$\{[\w.]+\.left \| 0\} 秒/.test(ws) && (ws.match(/FP_SEE/g) || []).length >= 14, 'reason: fpc_old_countdown_left');
+  // 開管主機席的卡講明之後不逐條問(頁面自己的表、aibd 給 shown 兩種都有);別的模式沒有這句
+  { const say = '之後它對這幾台下的指令不會再逐條問你', open = (mode, first) => { const o = ctx.fpcOpen('seat_open', { mode, provider: 'claude', persona_uid: 'p1', hosts: [] }, first || {}, Date.now() + 60000); return ctx.fpcHtml(o); };
+    ok(open('host').includes('<span class="up">' + say + '</span>'), 'reason: fpc_host_open_not_told_no_ask');
+    ok(open('host', { words: '開一位管理主機的夥伴', shown: [{ k: '品牌', v: 'claude' }] }).includes(say), 'reason: fpc_host_open_shown_not_told');
+    ok(['safe', 'work', 'dgrs'].every((m) => !open(m).includes(say)), 'reason: fpc_no_ask_words_on_other_mode');
+    ctx.FPC.cur = null; }
   ok(/\.fpcbox\{position:fixed;bottom:14px;left:50%;transform:translateX\(-50%\);width:min\(460px,calc\(100vw - 28px\)\)/.test(read('apps/web/dist/ws.css')) && !/\.fpcbox\{position:fixed;top:14px;right:14px/.test(read('apps/web/dist/ws.css')) && ws.includes('動作、對象以系統視窗為準。對照碼不一樣就按取消。') && !ws.includes('以系統框為準') && ws.includes('wEl.textContent ='), 'reason: fpcard_bottom_center_missing');
   ok(/\.fpcbox\{position:fixed/.test(read('apps/web/dist/ws.css')) && /prefers-reduced-motion:reduce\)\{\.fpc,\.fpc \.fpi\{animation:none\}/.test(read('apps/web/dist/ws.css')), 'reason: fpc_css');
 })();
