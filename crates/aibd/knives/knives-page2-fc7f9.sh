@@ -23,7 +23,7 @@ k '    if (f.uid) Object.assign(body, { tpl_uid: f.uid, rev: f.rev });' '    if 
 # PGPT7 (pt_pick_without_7b)
 k 'data-ptpick="${esc(t.tpl_uid)}" ${open7b ? '\'''\'' : '\''disabled'\''}' 'data-ptpick="${esc(t.tpl_uid)}" ${'\'''\''}'
 # PGPT8 (pt_apply_says_now)
-k '(ptRes(r) || '\''重開這一位之後才生效'\'')' ''\''已生效'\'''
+k '(ptRes(r) || '\''再啟動這一位之後才生效'\'')' ''\''已生效'\'''
 # PGPT9 (pt_name_unescaped)
 k '<b>${esc(t.name)}</b><em>底 ${esc(FP_MODE[t.base] || t.base)}</em><i>${esc(ptWords(it) || '\''什麼都不開'\'')}${ptNeedFp' '<b>${t.name}</b><em>底 ${esc(FP_MODE[t.base] || t.base)}</em><i>${esc(ptWords(it) || '\''什麼都不開'\'')}${ptNeedFp'
 # PGPT10 (pt_not_enforceable_not_shown)
@@ -91,7 +91,7 @@ k '<b>${sel.includes(h.id) ? '\''☑'\'' : '\''☐'\''} ${esc(h.name)}</b>' '<b>
 # PGHS11 (hs_remove)
 k '      if (S.add) S.add.hosts = (S.add.hosts || []).filter((x) => x !== id);' '      // knife HS11'
 # PGHS12 (hs_click_not_wired)
-k '    if (x.closest('\''[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hscopy],[data-srvnew],[data-hsx],[data-hschk]'\'') && await hsClick(x)) return;' '    // knife HS12'
+k '    if (x.closest('\''[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hsrdel],[data-hsrdelno],[data-hsrdelok],[data-hscopy],[data-srvnew],[data-hsx],[data-hschk]'\'') && await hsClick(x)) return;' '    // knife HS12'
 # PGHS13 (hs_mode_not_reset)
 k '    if (A.mode === '\''host'\'' && (!hsCan(pv) || hsWinWait())) A.mode = '\''safe'\''; // S2' '    if (A.mode === '\''host'\'' && (!hsCan(pv))) A.mode = '\''safe'\''; // S2'
 # PGHS14 (hs_row_place)
@@ -103,7 +103,7 @@ k '    if (hsWinWait()) return `' '    if (false) return `'
 # PGPT18 (pt_ne_object_shape)
 k 'const it = k && typeof k === '\''object'\'' ? String(k.item || '\'''\'') : String(k);' 'const it = String(k);'
 # PGPT19 (pt_pending_restart_words)
-k '    if (r && r.pending_restart) return '\''驗證過了;重開這一位之後才生效'\'' + (why ? '\''('\'' + PT_RESTART[why] + '\'')'\'' : '\'''\'');' ' '
+k '    if (r && r.pending_restart) return '\''驗證過了;再啟動這一位之後才生效'\'' + (why ? '\''('\'' + PT_RESTART[why] + '\'')'\'' : '\'''\'');' ' '
 # PGPT20 (逐項調整 ebab8 03:20 第 4 條)
 k 'host: hsCan(pv) && !hsWinWait(), net: pv })}${ptFine(A)}' 'host: hsCan(pv) && !hsWinWait(), net: pv })}'
 # PGPT21 (逐項調整 ebab8 03:20 第 4 條)

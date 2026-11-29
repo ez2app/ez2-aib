@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# fc7f9 pv12 樣張五段(Andy 11-29「五段 可以」):管主機角標與席碼、停下的原因列、管主機重開卡、站容器收回、停掉的席「再啟動」
+# k broken turn the_page_is_checked_without_a_browser (ws-static) red.
+set -u
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
+# SR1 每一席都畫管主機角標
+k 'const srHost = (s) => !!s && s.mode === '\''host'\'';' 'const srHost = (s) => !!s;'
+# SR2 停不乾淨也能按再啟動
+k '${stuck ? '\''disabled'\'' : '\'''\''}>${esc(srW('\''again'\''))}</button>${note' '>${esc(srW('\''again'\''))}</button>${note'
+# SR3 管主機席停下沒有原因列
+k '(srHost(s) || srLowered(s))).slice(0, 6)' '(srLowered(s))).slice(0, 6)'
+# SR4 調低後停下沒有原因列
+k '(srHost(s) || srLowered(s))).slice(0, 6)' '(srHost(s))).slice(0, 6)'
+# SR5 開了新的一段還說是調低停的
+k 'S.lowered[s.seat_id] === String((lastSession(s.seat_id) || {}).id || '\'''\''));' '!!s);'
+# SR6 沒停也記成停了
+k 'if (!(r && r.restart_asks_owner && r.stopped)) return; S.lowered' 'if (!r) return; S.lowered'
+# SR7 管主機卡沒講之後不逐條問
+k '['\'''\'', srW('\''aNoAsk'\''), true], ' ''
+# SR8 別的席也套管主機卡
+k 'if (!srHost(s)) return null;' 'if (!s) return null;'
+# SR9 管主機席重開卡沒接上
+k '(typeof srHostCard === '\''function'\'' && srHostCard('\''restart'\'', b)) || ' ''
+# SR10 原因列沒畫進頁面
+k '${pp}${stopLines()}' '${pp}'
+# SR11 停掉的席右邊還是停止鈕
+k 'const stop = se && (se.state === '\''running'\'' || se.state === '\''pending'\'') ? `' 'const stop = se ? `'
+# SR12 狀態印內部代碼
+k ': srStuck(s) ? srStuckSay(s) : srW('\''stopped'\'');' ': se.state;'
+# SR13 調低回應不說已停下
+k 'if (r && r.restart_asks_owner && r.stopped) return typeof srW' 'if (false) return typeof srW'
+# SR14 沒有 via 的站容器不畫
+k 'const rows = SV.length || loose ? SV.map(hsCardHtml).join('\'''\'') + loose :' 'const rows = SV.length || loose ? SV.map(hsCardHtml).join('\'''\'') :'
+# SR15 有 via 的站容器沒掛在伺服器下
+k '${hsSites().filter((c) => c.via === h.id).map(hsSiteHtml).join('\'''\'')}' ''
+# SR16 收回不先問
+k 'if (H.rdel === c.id) return' 'if (false) return'
+# SR17 不收回按了沒反應
+k 'if (x.closest('\''[data-hsrdelno]'\'')) { H.rdel = '\'''\''; render(); return true; }' ''
+# SR18 同名席沒有席碼
+k 'return i > 0 ? `<small class="ppcode">' 'return false ? `<small class="ppcode">'
+# SR19 左欄不自己讀主機清單
+k 'S.hs.ld = true; hsLoad().finally(' 'S.hs.ld = true; Promise.resolve().finally('
+
+# 彙總:不咬的把數
+if [ -n "$KNIFE_MISS" ]; then echo "knives-pv12five-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-pv12five-fc7f9: 全咬"

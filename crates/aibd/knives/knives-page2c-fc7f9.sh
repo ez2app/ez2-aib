@@ -46,7 +46,7 @@ k 'A.mx.done = null; A.mx.ncBad = null; A.mx.gopt = null; render(); mgPreview(A)
 # PGMO25 (f163c 8f8e N1:換組清 ncBad)
 k 'A.mx.pvBusy = false; A.mx.ncBad = null;' 'A.mx.pvBusy = false;'
 # PGNC15 (3e53b 4efe41d99:收回 not_on_list)
-k 'not_on_list: '\''這個位址已經不在清單上(可能已收回或這一位重開過)'\'', ' ''
+k 'not_on_list: '\''這個位址已經不在清單上(可能已收回或這一位再啟動過)'\'', ' ''
 # PGNC16 (3e53b IFACE-netcard r3:owner_check_not_approved 卡還在)
 k 'owner_check_not_approved: '\''指紋沒過,這張卡只剩拒絕;夥伴再連會出新的一張'\'' ' ' '
 # PGNC17 (f163c r5km L1:驗證沒過只剩拒絕)

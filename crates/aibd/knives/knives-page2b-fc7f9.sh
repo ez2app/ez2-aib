@@ -41,7 +41,7 @@ k '    if (!netHas('\''list'\'')) return `<div class="apn">${esc(AP_ASK_NO)}</di
 # PGNC10 (3e53b IFACE-netcard r0:網路例外卡 + 一直允許清單)
 k '    if (!netHas('\''allow'\'')) return '\''<div class="apn">這一版 AIB 還沒有</div>'\'';' ' '
 # PGNC11 (3e53b IFACE-netcard r0:網路例外卡 + 一直允許清單)
-k '+ '\''<div class="apn">「到這一位關掉」那種不在這裡:這一位結束或重開就沒了</div>'\''' ''
+k '+ '\''<div class="apn">「到這一位關掉」那種不在這裡:這一位結束或再啟動就沒了</div>'\''' ''
 # PGNC12 (3e53b IFACE-netcard r0:網路例外卡 + 一直允許清單)
 k '['\''目的地'\'', String(c.dest_ip || '\'''\'') + '\'':'\'' + String(c.dest_port || '\'''\''), true]' '['\''目的地'\'', String(c.dest_ip || '\'''\''), true]'
 # PGNC13 (3e53b IFACE-netcard r0:網路例外卡 + 一直允許清單)

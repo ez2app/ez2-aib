@@ -492,7 +492,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   ok(W('主機金鑰指紋不對,這台可能被換過') === '主機金鑰指紋不對,這台可能被換過' && W('按指紋;主機金鑰指紋 ab') === '用 Windows Hello 確認;主機金鑰指紋 ab', 'reason: fp_say_keeps_hostkey_hash ' + W('按指紋;主機金鑰指紋 ab'));
   { const G = "(typeof fpSay === 'function' ? fpSay : (t) => t)("; const miss = ["S.hint = " + G + "msg)", "return " + G + "TICK_WHY[k]", "const tickOkWhy = (t) => " + G, "return " + G + "RCP_WHY[rs]", "return " + G + "T[rs] || errText(e))", "return " + G + "TRUST_WHY[rs]", "return " + G + "MOVE_WHY[rs]", "'沒有交回:' + " + G + "SB_WHY[k] || errText(e))", "G.msg = " + G + "GHTOK_WHY[rs]", "S.pushOff = " + G + "PUSH_WHY[rs])", "? " + G + "GHTOK_WHY[rs])", "S.prOff = " + G + "PR_WHY[rs])", "const ppWhy = (e) => " + G + "PP_WHY[", "const netWhy = (e) => " + G + "NET_WHY[", "return " + G + "HS_WHY[c] || REPO_WHY[c]", "return " + G + "PT_WHY[c] || REPO_WHY[c]", ": gateWhy(e) ? " + G + "gateWhy(e))", '<div class="apn apfn">${' + G + '`¹ '].filter((x) => !ws.includes(x)); ok(!miss.length, 'reason: fp_win_why_wrapped ' + miss.join(' | ')); }
   // ebab8 13:4x 總刀:畫面上任何字面「指紋」都要經 fpSay;例外只有下面三種(新加的字不在表上 ⇒ 紅,要先分類)
-  { const SINK = ['PV_CARRIED', 'TH_ERR', 'TICK_WHY', 'tickOkWhy', 'DRV_ERR', 'REC', 'RCP_WHY', 'SB_WHY', 'PUSH_WHY', 'PR_WHY', 'GHTOK_WHY', 'TRUST_WHY', 'RELOG_WHY', 'MOVE_WHY', 'REPO_WHY', 'PP_WHY', 'NET_WHY', 'ideaAnswer', 'reviewSeen']; // 顯示端已包 fpSay(fp_win_why_wrapped / fp_win_maps_wrapped 核)
+  { const SINK = ['PV_CARRIED', 'TH_ERR', 'TICK_WHY', 'tickOkWhy', 'DRV_ERR', 'REC', 'RCP_WHY', 'SB_WHY', 'PUSH_WHY', 'PR_WHY', 'GHTOK_WHY', 'TRUST_WHY', 'RELOG_WHY', 'MOVE_WHY', 'REPO_WHY', 'PP_WHY', 'NET_WHY', 'SR_W', 'ideaAnswer', 'reviewSeen']; // 顯示端已包 fpSay(fp_win_why_wrapped / fp_win_maps_wrapped 核)
     const SELF = ['FP_WIN_SAY', 'fpSay']; // 換字表本身
     const BYAIBD = ['OM_L', 'PAIR_WAIT_KK'];  // PAIR_WAIT_KK:aibd 的 key_kind 說這台是 Touch ID 才出指紋字,Windows 走 pairSay 不會讀它(pair_wait_key_kind 核); // 本人確認方式:哪一句由 aibd 回的 method 決定(Windows 一律 windows_hello,那句的「指紋」是 Windows Hello 的選項之一),不能再經 fpSay 換字;om_windows_no_choice 核
     const KEEP = [['FP_WHAT', '機器與金鑰指紋'], ['pvDialog', '預覽的指紋不對'], ['pvDialog', '這一份的指紋(sha256'], ['hsRow', '驗證窗列出指紋、真的 IP'], ['upConsent', '清單指紋'], ['hsLine', '指紋 '], // 雜湊 / 主機金鑰,不是本人確認
@@ -2097,7 +2097,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       const h7 = cn.F.netAskHtml(); ok(h7.includes('data-netans="r7|deny"') && !h7.includes('data-netans="r7|hour1"') && !h7.includes('data-netans="r7|once"') && !h7.split('data-netans="r7|deny"')[1].includes('位址 + 埠'), 'reason: net_asked_card_only_deny');
       acts.length = 0; await cn.F.netAnswer('r7', 'once'); ok(acts.length === 0, 'reason: net_asked_card_other_choice_not_sent');
       cn.fingerAct = fpR; await cn.F.netAnswer('r7', 'deny'); ok(acts.length === 1 && acts[0][1] === 'net_card_answer' && acts[0][2].choice === 'deny', 'reason: net_asked_card_deny_sent'); }
-    reply.net_allow_revoke = null; const actRv = cn.act; cn.act = async (ty, bd) => { if (ty === 'net_allow_revoke') { const e = new Error('x'); e.code = 'not_on_list'; throw e; } return actRv(ty, bd); }; vm.runInContext('0', cn); await cn.F.netRevoke('seat_a1', '192.168.1.20', '445'); ok(S.net.amsg.bad && S.net.amsg.text === '沒有收回:這個位址已經不在清單上(可能已收回或這一位重開過)', 'reason: net_revoke_not_on_list ' + JSON.stringify(S.net.amsg));
+    reply.net_allow_revoke = null; const actRv = cn.act; cn.act = async (ty, bd) => { if (ty === 'net_allow_revoke') { const e = new Error('x'); e.code = 'not_on_list'; throw e; } return actRv(ty, bd); }; vm.runInContext('0', cn); await cn.F.netRevoke('seat_a1', '192.168.1.20', '445'); ok(S.net.amsg.bad && S.net.amsg.text === '沒有收回:這個位址已經不在清單上(可能已收回或這一位再啟動過)', 'reason: net_revoke_not_on_list ' + JSON.stringify(S.net.amsg));
     S.version.capabilities.acts = []; ok(cn.F.netAskHtml() === '<div class="apn">NO</div>' && cn.F.netAllowHtml('x') === '<div class="apn">這一版 AIB 還沒有</div>', 'reason: net_without_acts_says_not_yet');
   })());
   // 6770f IFACE-merge r3 §2 每組可改(name / seat_to / rebind):名單照 aibd 補好預設的 plan 畫;改了才送那一欄、送整張表;名稱去控制字、最多 20 字、跟原名一樣不送
@@ -2508,7 +2508,7 @@ const fpcChecks = (async () => {
     ctx.S.seats = undefined; }
   { const w = ctx.FP_WHAT.merge_run({ plan_sha: 'x', plan: {} }, { window_sha12: 'abcdef012345' }); ok(w[1].some(([k, v, up]) => k === '對照碼' && v === 'abcdef012345' && up), 'reason: mg_fp_card_code ' + JSON.stringify(w)); ok(ctx.FP_WHAT.merge_undo({ batch_id: 'mb_9' })[1].some(([k, v]) => k === '批次' && v === 'mb_9'), 'reason: mg_fp_undo_card'); }
   { const r1 = ctx.FP_WHAT.seat_restart({ seat_id: 'seat_abcde' }), r2 = ctx.FP_WHAT.seat_model_set({ seat_id: 'seat_abcde', model: 'sonnet' }), r3 = ctx.FP_WHAT.seat_clear({ seat_id: 'seat_abcde', handoff_at: 'zz' }), r4 = ctx.FP_WHAT.seat_clear({ seat_id: 'seat_abcde' });
-    ok(/^重開 @/.test(r1[0]) && r1[1].some(([k, , up]) => k === '夥伴' && up) && / 換成 sonnet$/.test(r2[0]) && r2[1].some(([k, v, up]) => k === '模型' && v === 'sonnet' && up) && /^清空 @/.test(r3[0]) && r3[1].some(([k, v]) => k === '交接單' && v === 'zz') && r4[1].some(([k, v]) => k === '交接單' && v === '(沒帶)'), 'reason: a11_cards ' + JSON.stringify([r1, r2, r3])); }
+    ok(/^再啟動 @/.test(r1[0]) && r1[1].some(([k, , up]) => k === '夥伴' && up) && / 換成 sonnet$/.test(r2[0]) && r2[1].some(([k, v, up]) => k === '模型' && v === 'sonnet' && up) && /^清空 @/.test(r3[0]) && r3[1].some(([k, v]) => k === '交接單' && v === 'zz') && r4[1].some(([k, v]) => k === '交接單' && v === '(沒帶)'), 'reason: a11_cards ' + JSON.stringify([r1, r2, r3])); }
   // 08de5 A11:dgrs 席這四支都會 202 要指紋 ⇒ 頁面不准再用 act 直送
   ok(!/\bact\(['"]seat_(open|restart|clear|model_set)['"]/.test(ws) && ['seat_restart', 'seat_clear', 'seat_model_set'].every((t) => ws.includes("fingerAct('" + t + "'") || ws.includes('fingerAct("' + t + '"')), 'reason: a11_all_via_finger');
   { const o = ctx.fpcOpen('item_icon_approve', { kind: 'skill', id: 'pdf', sha256: 'f'.repeat(64) }, { shown: [{ k: '自帶圖示', v: 'ffffffff', up: true }], preview: 'PHN2Zz4=' }, Date.now() + 60000); const hh = ctx.fpcHtml(o);
@@ -2690,23 +2690,23 @@ const ptChecks = (async () => {
   store.reply.perm_template_remove = { done: true }; store.acts.length = 0;
   await F.ptClick(mk('[data-ptdelok]'));
   ok(store.acts[0][0] === 'perm_template_remove' && store.acts[0][1].tpl_uid === 'tpl_a' && store.acts[0][1].rev === 3 && S.add.tpl === '' && /已刪模板/.test(S.pt.msg.text), 'reason: pt_remove');
-  // 有 7b:模板能選、選了底跟著換;夥伴列能套,結果只說「重開之後才生效」
+  // 有 7b:模板能選、選了底跟著換;夥伴列能套,結果只說「再啟動之後才生效」
   store.has.perm_template_apply = true;
   ok(!/data-ptpick="tpl_a" disabled/.test(F.ptBlock(S.add)), 'reason: pt_pick_with_7b');
   await F.ptClick(mk('[data-ptpick]')); ok(S.add.tpl === 'tpl_a' && S.add.mode === 'work', 'reason: pt_pick_sets_base');
   ok(/data-ptsa="seat_x"/.test(F.ptSeatBtn({ seat_id: 'seat_x' })), 'reason: pt_seat_btn');
-  await F.ptClick(mk('[data-ptsa]')); ok(S.pt.seat === 'seat_x' && /data-ptap="tpl_a"/.test(F.ptSeatBox({ seat_id: 'seat_x' })) && /重開這一位之後才生效/.test(F.ptSeatBox({ seat_id: 'seat_x' })), 'reason: pt_seat_box');
+  await F.ptClick(mk('[data-ptsa]')); ok(S.pt.seat === 'seat_x' && /data-ptap="tpl_a"/.test(F.ptSeatBox({ seat_id: 'seat_x' })) && /再啟動這一位之後才生效/.test(F.ptSeatBox({ seat_id: 'seat_x' })), 'reason: pt_seat_box');
   store.reply.perm_template_apply = { done: true, not_enforceable: ['net'] }; store.acts.length = 0;
   await F.ptClick(mk('[data-ptap]'));
   const ap = store.acts.find(([t]) => t === 'perm_template_apply');
   ok(ap && ap[1].seat_id === 'seat_x' && ap[1].tpl_uid === 'tpl_a' && ap[1].rev === 3 && Object.keys(ap[1]).length === 3, 'reason: pt_apply_body');
-  ok(/已套用「SEO <寫手>」:重開這一位之後才生效;這幾項這一版還沒有/.test(S.pt.seatMsg.text) && !/已調低|立刻生效/.test(blk), 'reason: pt_apply_says_now');
+  ok(/已套用「SEO <寫手>」:再啟動這一位之後才生效;這幾項這一版還沒有/.test(S.pt.seatMsg.text) && !/已調低|立刻生效/.test(blk), 'reason: pt_apply_says_now');
   // 08de5 11-23 02:56:not_enforceable 是 [{item, platform, words}];調高驗證後回 pending_restart
   ok(F.ptNeWords([{ item: 'net', platform: 'windows', words: 'x' }, { item: 'base:host' }]) === '這幾項這一版還沒有,用它開的夥伴實際拿不到:自己連外網(windows)、連主機的模式' && F.ptNeWords(['push']) === '這幾項這一版還沒有,用它開的夥伴實際拿不到:推送 / 開 PR', 'reason: pt_ne_object_shape');
   store.reply.perm_template_apply = { pending_restart: true }; await F.ptApply('seat_x', 'tpl_a');
-  ok(/已套用「SEO <寫手>」:驗證過了;重開這一位之後才生效/.test(S.pt.seatMsg.text), 'reason: pt_pending_restart_words');
+  ok(/已套用「SEO <寫手>」:驗證過了;再啟動這一位之後才生效/.test(S.pt.seatMsg.text), 'reason: pt_pending_restart_words');
   store.reply.perm_template_apply = { restarting: true }; await F.ptApply('seat_x', 'tpl_a');
-  ok(/AIB 正在重開這一位,重開完才生效/.test(S.pt.seatMsg.text), 'reason: pt_restarting_words');
+  ok(/AIB 正在再啟動這一位,啟動完才生效/.test(S.pt.seatMsg.text), 'reason: pt_restarting_words');
   // 沒有 7b ⇒ 夥伴列只寫「這一版還沒有」、不送
   store.has.perm_template_apply = false; store.acts.length = 0;
   ok(F.ptSeatBox({ seat_id: 'seat_x' }).includes(F.PT_NO_APPLY) && !/data-ptap/.test(F.ptSeatBox({ seat_id: 'seat_x' })), 'reason: pt_apply_without_7b');
@@ -2717,7 +2717,7 @@ const ptChecks = (async () => {
   ok(/loadRegistry\(\);\n      if \(!S\.pt\.off\) ptLoad\(\);/.test(ws), 'reason: pt_not_loaded_on_open');
   ok(/if \(T\) \{ body\.tpl_uid = T\.tpl_uid; body\.rev = T\.rev; body\.mode = T\.base; \}/.test(ws) && ws.includes("const r = await fingerAct('seat_open', body, (t, sec) => {"), 'reason: pt_open_body');
   ok(/\$\{trustHtml\(s\)\}\$\{ptSeatBtn\(s\)\}/.test(ws) && /\$\{hoBox\(s\)\}\$\{ptSeatBox\(s\)\}/.test(ws), 'reason: pt_seat_hooks');
-  ok(/perm_template_add: \(b\) =>/.test(ws) && /perm_template_apply: \(b\) =>/.test(ws) && /\['生效', '重開這一位之後'\]/.test(ws), 'reason: pt_card_words');
+  ok(/perm_template_add: \(b\) =>/.test(ws) && /perm_template_apply: \(b\) =>/.test(ws) && /\['生效', '再啟動這一位之後'\]/.test(ws), 'reason: pt_card_words');
   // ebab8 14:38 / 08de5 win4(f5dbc6c24b):頁面卡跟系統窗同順序 —— aibd 的固定字(底、品牌、人格編號、頭碼)在前,AI 寫得到的名字在後、截 8 字;標題不放名字
   {
     const fpEntry = (k) => { const a = ws.indexOf('    ' + k + ': ('); if (a < 0) return ''; const m = /\n    (\/\/|[a-z_0-9]+: \(|\};)|\n  \};/.exec(ws.slice(a + 5)); return ws.slice(a + 4 + k.length + 2, m ? a + 5 + m.index : a).replace(/,\s*$/, ''); };
@@ -2752,7 +2752,7 @@ const ptChecks = (async () => {
   // IFACE-page2 r2 A(08de5 04:09):錯碼的字、套用回應三種 + 重開不成的原因、權限紀錄與收回(只在 version.acts 有才讀 / 才放收回鈕)
   { const ae = (code, extra) => Object.assign(new Error(code), { status: 409, code: '', body: { error: Object.assign({ code }, extra || {}) } });
     ok(F.ptWhy(ae('template_more_than_given', { message: '這一版關不掉:推送 / 開 PR' })) === '這一版關不掉:推送 / 開 PR' && F.ptWhy(ae('template_more_than_given')) === '模板關了這一版還關不掉的項目' && /換底模式請開一位新的/.test(F.ptWhy(ae('template_base_differs'))) && F.ptWhy(ae('revoked_already')) === '這一筆已經收回了' && /開席那一筆不能收回/.test(F.ptWhy(ae('nothing_to_revoke'))), 'reason: pt_r2_errors');
-    ok(F.ptRes({ seat_id: 's', unchanged: true }) === '沒有變(權限跟現在一樣)' && F.ptRes({ restarting: true, session_id: 'x' }) === 'AIB 正在重開這一位,重開完才生效' && F.ptRes({ pending_restart: true, restart_failed: true }) === '驗證過了;重開這一位之後才生效(重開沒成功,請手動重開這一位)' && F.ptRes({ done: true }) === '', 'reason: pt_r2_result_words');
+    ok(F.ptRes({ seat_id: 's', unchanged: true }) === '沒有變(權限跟現在一樣)' && F.ptRes({ restarting: true, session_id: 'x' }) === 'AIB 正在再啟動這一位,啟動完才生效' && F.ptRes({ pending_restart: true, restart_failed: true }) === '驗證過了;再啟動這一位之後才生效(再啟動沒成功,請按「再啟動」)' && F.ptRes({ done: true }) === '', 'reason: pt_r2_result_words');
     S.pt.seat = 'seat_a'; S.pt.log = {}; delete store.has.seat_perm_log;
     ok(/權限紀錄與收回:這一版 AIB 還沒有/.test(F.ptLogHtml('seat_a')), 'reason: pt_log_not_gated');
     store.has.seat_perm_log = true; store.has.seat_perm_revoke = true; store.acts.length = 0;
@@ -2761,7 +2761,7 @@ const ptChecks = (async () => {
     ok(store.acts[0][0] === 'seat_perm_log' && store.acts[0][1].seat_id === 'seat_a' && lh.includes('現在:沙盒開發') && lh.includes('data-ptrv="7"') && !lh.includes('data-ptrv="6"') && !lh.includes('data-ptrv="5"') && lh.includes('已收回') && lh.includes('完全權限 → 沙盒開發'), 'reason: pt_log_rows');
     store.acts.length = 0; store.reply.seat_perm_revoke = { seat_id: 'seat_a', restarting: true, session_id: 'z', not_enforceable: [] };
     await F.ptRevoke('seat_a', '7');
-    ok(store.acts[0][0] === 'seat_perm_revoke' && JSON.stringify(store.acts[0][1]) === '{"seat_id":"seat_a","log_id":7}' && S.pt.seatMsg.text === '已收回:AIB 正在重開這一位,重開完才生效' && store.acts[1][0] === 'seat_perm_log', 'reason: pt_revoke_sent');
+    ok(store.acts[0][0] === 'seat_perm_revoke' && JSON.stringify(store.acts[0][1]) === '{"seat_id":"seat_a","log_id":7}' && S.pt.seatMsg.text === '已收回:AIB 正在再啟動這一位,啟動完才生效' && store.acts[1][0] === 'seat_perm_log', 'reason: pt_revoke_sent');
     store.reply.seat_perm_revoke = {}; await F.ptRevoke('seat_a', '7'); ok(S.pt.seatMsg.bad && /沒有收回:AIB 沒有回結果/.test(S.pt.seatMsg.text), 'reason: pt_revoke_claims_without_result');
     store.reply.seat_perm_revoke = ae('revoked_already'); await F.ptRevoke('seat_a', '7'); ok(S.pt.seatMsg.bad && S.pt.seatMsg.text === '沒有收回:這一筆已經收回了', 'reason: pt_revoke_error');
     S.pt.seat = ''; }
@@ -3029,6 +3029,16 @@ const hsChecks = (async () => {
       { const RW = vm.runInContext('RP_W', ctx), ks = Object.keys(RW['zh-TW']); ok(ks.length === 12 && ['en', 'ja', 'ko'].every((l) => ks.every((k) => typeof RW[l][k] === 'string' && RW[l][k] && RW[l][k] !== RW['zh-TW'][k])), 'reason: repair_words_four_languages'); }
       S.hs.f = null; S.hs.msg = null; store.reply.managed_host_add = { done: true, id: 's2', reach_line: RL }; }
     await F.hsClick(mk('[data-hsnew]')); ok(S.hs.at === 'add' && /data-hsf="name"/.test(F.hsRow(S.add)) && !/data-hsf="name"/.test(F.srvHtml()), 'reason: srv_dialog_form_stays_in_dialog');
+    vm.runInContext(ws.slice(ws.indexOf('  const SR_W = {'), ws.indexOf('  const srHost = (s) =>')), ctx); // 站容器那一段用 srW
+    { const keep = S.hs.list, open0 = S.hs.open, SITE = { id: 'c1', name: 'site-a', kind: 'test_container', source: 'site' }, SRV = { id: 's1', name: 'srv-a', kind: 'server', source: 'manual', addr: '192.0.2.20' };
+      S.hs.list = [SRV, SITE, { id: 'c2', name: 'plain-b', kind: 'test_container', source: 'trusted' }]; S.hs.open = ''; S.hs.f = null; let h = F.srvHtml();
+      ok(h.includes('可交給夥伴的網站容器:site-a') && h.includes('data-hsrdel="c1">收回網站鑰匙<') && !h.includes('plain-b') && !h.includes('data-hsrdel="c2"'), 'reason: sr_site_card_own ' + h);
+      S.hs.list = [SRV, Object.assign({ via: 's1' }, SITE)]; ok(!F.srvHtml().includes('site-a'), 'reason: sr_site_nested_closed'); S.hs.open = 's1'; h = F.srvHtml(); ok(h.indexOf('site-a') > h.indexOf('class="hscx"') && (h.match(/class="hsc /g) || []).length === 1, 'reason: sr_site_under_its_server ' + h);
+      await F.hsClick(mk('[data-hsrdel]', { hsrdel: 'c1' })); h = F.srvHtml(); ok(h.includes('收回「site-a」的鑰匙?') && h.includes('按「收回」後要按指紋') && h.includes('data-hsrdelok="c1"') && !h.includes('data-hsrdel="c1"'), 'reason: sr_site_confirm_first ' + h);
+      await F.hsClick(mk('[data-hsrdelno]')); ok(S.hs.rdel === '' && F.srvHtml().includes('data-hsrdel="c1"'), 'reason: sr_site_confirm_cancel');
+      ok(ws.includes("const so = x.closest('[data-hsrdelok]'); if (so) { H.at = 'rail'; await hsRemove(so.dataset.hsrdelok); return true; }"), 'reason: sr_site_take_goes_through_hs_remove');
+      S.hs.list = keep; S.hs.open = open0; }
+    { const keep = S.hs.list, n0 = store.acts.length; S.hs.list = null; S.hs.ld = false; F.srvHtml(); F.srvHtml(); ok(store.acts.slice(n0).filter(([t]) => t === 'managed_host_list').length === 1, 'reason: sr_rail_reads_list_once'); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)); S.hs.list = keep; S.hs.ld = false; }
     store.has.managed_host_add = false; ok(F.srvHtml() === '' && F.srvOpen() === false, 'reason: srv_needs_act'); store.has.managed_host_add = true;
     // Andy 11-29 14:32:模組停在別的分頁時按指引,要切到「主機」分頁(記住)、把焦點放到表單並捲到看得到
     { const keepDoc = ctx.document, seen = [], kept = [];
@@ -3114,7 +3124,7 @@ const hsChecks = (async () => {
     box.S.pairCarried = false; ok(box.f({ status: 403, body: { code: 'pair_carried', message: 'x', request_id: 'r' } }) === 'W:carried' && box.S.pairCarried === true && box.f({ code: 'pair_carried' }) === 'W:carried' && box.f({ body: { error: { code: 'pair_carried' } } }) === 'W:carried', 'reason: pair_carried_in_code_field_too');
     box.S.pairCarried = false; ok(box.f({ status: 403, body: { code: 'forbidden', reason: 'page_only' } }) === 'other' && box.S.pairCarried === false, 'reason: page_only_is_not_pair_carried');
     ok(ws.includes("${S.pairCarried && !S.pair ? `<div class=\"banner newver\" role=\"status\">${esc(rpW('carried'))}<button type=\"button\" class=\"k g\" data-repair=\"1\">${esc(rpW('again'))}</button></div>` : ''}") && ws.includes("if (x.closest('[data-repair]')) { dropToken(); S.paired = false; S.pairCarried = false; S.pair = { view: 'code' }; return render(); }"), 'reason: pair_carried_banner_missing'); }
-  ok(/if \(x\.closest\('\[data-hspick\],\[data-hsnew\],\[data-hsno\],\[data-hsok\],\[data-hsdel\],\[data-hsdelno\],\[data-hsdelok\],\[data-hscopy\],\[data-srvnew\],\[data-hsx\],\[data-hschk\]'\) && await hsClick\(x\)\) return;/.test(mainClick), 'reason: hs_click_not_wired');
+  ok(/if \(x\.closest\('\[data-hspick\],\[data-hsnew\],\[data-hsno\],\[data-hsok\],\[data-hsdel\],\[data-hsdelno\],\[data-hsdelok\],\[data-hsrdel\],\[data-hsrdelno\],\[data-hsrdelok\],\[data-hscopy\],\[data-srvnew\],\[data-hsx\],\[data-hschk\]'\) && await hsClick\(x\)\) return;/.test(mainClick), 'reason: hs_click_not_wired');
   ok(/if \(x\.closest\('\[data-ptnew\],\[data-ptfine\],\[data-ptedit\],\[data-ptdel\],\[data-ptdelno\],\[data-ptdelok\],\[data-ptbase\],\[data-ptit\],\[data-ptno\],\[data-ptok\],\[data-ptpick\],\[data-ptsa\],\[data-ptap\],\[data-ptrv\]'\) && await ptClick\(x\)\) return;/.test(mainClick), 'reason: pt_click_not_wired');
 })();
 
@@ -4191,6 +4201,38 @@ lateChecks.push((async () => {
   }
   ok(!ws.includes('data-clredtyped') && !ws.includes("'beforeinput'") && !ws.includes('S.opt.red = { typed:'), 'reason: cl_red_typing_box_on_page_src');
   ok(ws.includes("const clT = x.closest('[data-cltab]');") && ws.includes("const clR = x.closest('[data-clrng]'); if (clR && S.opt) { S.opt.log = clNew(clR.dataset.clrng); return clLoad(); }") && ws.includes("if (x.closest('[data-clmore]')) return clLoad(true);") && ws.includes("if (x.closest('[data-clredgo]')) return clRedGo();"), 'reason: cl_clicks_not_wired');
+}
+// pv12 樣張五段(Andy 11-29「五段 可以」)
+{ const a = ws.indexOf('  // pv12 樣張五段(Andy'), b = ws.indexOf('  const present = () =>', a);
+  const S = { seats: [], sess: {} };
+  const box = vm.createContext({ S, esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), isArch: (s) => s.state === 'archived', seatName: (s) => s.display, seatShort: (s) => s.short || s.display,
+    lastSession: (id) => S.sess[id] || null, isStopped: (s) => { const x = S.sess[s.seat_id]; return !x || !(x.state === 'running' || x.state === 'pending'); },
+    seatById: (id) => S.seats.find((s) => s.seat_id === id), fpAt: (id) => '@' + id, askLang: () => 'zh-TW' });
+  vm.runInContext(ws.slice(a, b) + '\nthis.F = { SR_W, srW, srStuck, srStuckSay, srCol, srMark, srCode, srTag, srLowered, srMarkLowered, stopLines, srHostCard };', box);
+  const F = box.F, H = { seat_id: 'h', display: '研究員', short: '研究員·0d0e', mode: 'host', provider: 'claude' }, D = { seat_id: 'd', display: '研究員', mode: 'dgrs' }, W = { seat_id: 'w', display: '做事', mode: 'work' };
+  S.seats = [H, D, W]; S.sess = { h: { id: 's1', state: 'exited' }, d: { id: 's2', state: 'running' }, w: { id: 's3', state: 'exited' } };
+  const keys = Object.keys(F.SR_W['zh-TW']);
+  ok(['en', 'ja', 'ko'].every((l) => keys.every((k) => typeof F.SR_W[l][k] === 'string' && F.SR_W[l][k]) && Object.keys(F.SR_W[l]).length === keys.length), 'reason: sr_four_languages');
+  ok(F.srMark(H).includes('class="hsm"') && F.srMark(D) === '' && F.srMark(W) === '' && F.srTag(H) === '<b class="hstag">管主機</b>' && F.srTag(W) === '', 'reason: sr_host_mark_only_host');
+  ok(F.srCode(H) === '<small class="ppcode">0d0e</small>' && F.srCode(W) === '', 'reason: sr_code_only_same_name');
+  let L = F.stopLines();
+  ok(L.includes('管主機的席不會自己回來,要你按再啟動。') && L.includes('data-restart="h"') && L.includes('<small>要按指紋</small>') && !L.includes('data-restart="d"') && !L.includes('data-restart="w"'), 'reason: sr_stop_line_host ' + L);
+  // 調低後被停下:只認停下的那一段;開了新的一段就不再算
+  F.srMarkLowered('d', { pending_restart: true }); ok(!S.lowered, 'reason: sr_lowered_needs_stopped');
+  S.sess.d = { id: 's2', state: 'exited' }; F.srMarkLowered('d', { pending_restart: true, restart_asks_owner: true, stopped: true }); L = F.stopLines();
+  ok(F.srLowered(D) && L.includes('已停下,再啟動後用新的權限。') && L.includes('data-restart="d"'), 'reason: sr_stop_line_lowered ' + L);
+  S.sess.d = { id: 's9', state: 'exited' }; ok(!F.srLowered(D) && !F.stopLines().includes('data-restart="d"'), 'reason: sr_lowered_forgotten_after_new_session');
+  // 停不乾淨:還佔著位子 ⇒ 鈕停用、寫查乾淨後才能按;乾淨的 stop_unconfirmed 照一般停下
+  S.sess.h = { id: 's1', state: 'stop_unconfirmed', holds_slot: true, stop: { survivors: [11, 12] } };
+  ok(F.srStuck(H) && /data-restart="h"[^>]*disabled>/.test(F.srCol(H, 'go')) && F.srCol(H, 'go').includes('<small>查乾淨後才能按</small>') && F.srStuckSay(H).endsWith(',還有 2 個') && F.stopLines().includes('停不乾淨'), 'reason: sr_stuck_disables_restart ' + F.srCol(H, 'go'));
+  S.sess.h = { id: 's1', state: 'stop_unconfirmed', holds_slot: false };
+  ok(!F.srStuck(H) && !/disabled/.test(F.srCol(H, 'go')) && !F.srCol(W, 'go').includes('<small>'), 'reason: sr_clean_stop_restartable');
+  const C = F.srHostCard('restart', { seat_id: 'h' });
+  ok(C[0] === '再啟動管主機的席 @h' && C[1].some(([k, v, up]) => k === '之後' && v.includes('主機再交給它') && up) && C[1].some(([, v, up]) => v === '之後它對這幾台下的指令不會再逐條問你' && up) && C[1].some(([k, v]) => k === '主機' && v.includes('以系統視窗為準')) && C[1].some(([k, v]) => k === '指紋' && v.startsWith('這次按一次')), 'reason: sr_host_card ' + JSON.stringify(C));
+  ok(F.srHostCard('restart', { seat_id: 'd' }) === null && F.srHostCard('model', { seat_id: 'h' }, [['模型', 'x', true]])[0] === '管主機的席 @h 換模型' && F.srHostCard('clear', { seat_id: 'h' })[0] === '清空管主機的席 @h 開新的一段', 'reason: sr_host_card_by_act');
+  ok(ws.includes("seat_restart: (b) => (typeof srHostCard === 'function' && srHostCard('restart', b)) || [") && ws.includes("seat_model_set: (b) => (typeof srHostCard === 'function' && srHostCard('model', b,") && ws.includes("seat_clear: (b) => (typeof srHostCard === 'function' && srHostCard('clear', b,"), 'reason: sr_host_card_wired');
+  ok(ws.includes("${pp}${stopLines()}${seat ? seatWin(seat)") && ws.includes("const stop = se && (se.state === 'running' || se.state === 'pending') ? `") && ws.includes("</button>` : isArch(s) ? '' : srCol(s, 'go');") && ws.includes(": srStuck(s) ? srStuckSay(s) : srW('stopped');") && (ws.match(/\$\{srMark\(s\)\}<span class="ppi/g) || []).length === 2 && (ws.match(/\$\{srCode\(s\)\}<\/span>`\)\.join/g) || []).length === 2, 'reason: sr_wired_bar_and_window');
+  ok((ws.match(/if \(typeof srMarkLowered === 'function'\) srMarkLowered\(seatId, r\);/g) || []).length === 2 && ws.includes("if (r && r.restart_asks_owner && r.stopped) return typeof srW === 'function' ? srW('lowered')"), 'reason: sr_lower_wired');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), (e) => { console.error(e); process.exit(1); });
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
