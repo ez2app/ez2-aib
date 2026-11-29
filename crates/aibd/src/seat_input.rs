@@ -308,6 +308,31 @@ pub fn reconfirm_type_act(mode: Option<&str>) -> &'static str {
     }
 }
 
+/// What a page held to safe seats is refused with when it reaches for a seat of this mode, and
+/// (a carried pairing) the key a re-confirm would be for. One rule for a seat's own box
+/// ([`type_to_seat`]) and for a conversation that calls the seat (threads.rs; 3e53b
+/// REVIEW-thread-send-carried M: the conversation held such a page from dgrs seats alone).
+/// `None`: not refused by this rule. A seat whose mode aibd does not hold is not safe.
+pub fn limited_page_refused(
+    user_page: bool,
+    carried: bool,
+    mode: Option<&str>,
+) -> Option<(&'static str, Option<&'static str>)> {
+    if mode == Some("safe") {
+        return None;
+    }
+    if user_page {
+        return Some(("user_page_safe_seats_only", None));
+    }
+    if carried {
+        return Some((
+            "carried_pair_safe_seats_only",
+            Some(reconfirm_type_act(mode)),
+        ));
+    }
+    None
+}
+
 /// Whether `act`, a typing key the page sent to `POST /api/v1/pair/reconfirm`, is the one of
 /// the seat it names (3e53b 56f1bb9050 L2: the page must not choose the window's words; it
 /// could name a full-rights seat's typing as a lighter one). `seat` is `None` when the page
@@ -2008,6 +2033,67 @@ mod tests {
         }
         seen.dedup();
         assert_eq!(seen.len(), 4, "reason: two_modes_share_words");
+    }
+
+    /// 3e53b REVIEW-thread-send-carried M: four kinds of seat and one aibd does not know, two
+    /// kinds of held page and one that is not held; and the seat box still says the same.
+    #[test]
+    fn a_page_held_to_safe_seats_is_refused_the_same_in_a_box_and_a_conversation() {
+        let r = super::limited_page_refused;
+        for mode in [Some("dgrs"), Some("work"), Some("host"), Some("wrok"), None] {
+            assert_eq!(
+                r(true, false, mode),
+                Some(("user_page_safe_seats_only", None)),
+                "{mode:?}"
+            );
+            assert_eq!(
+                r(false, true, mode),
+                Some((
+                    "carried_pair_safe_seats_only",
+                    Some(super::reconfirm_type_act(mode))
+                )),
+                "{mode:?}"
+            );
+            // a user folder page carried over is a user folder page first, as in the box
+            assert_eq!(
+                r(true, true, mode).map(|x| x.0),
+                Some("user_page_safe_seats_only")
+            );
+            assert_eq!(
+                r(false, false, mode),
+                None,
+                "reason: this_runs_page_held {mode:?}"
+            );
+        }
+        for (u, c) in [(true, false), (false, true), (true, true), (false, false)] {
+            assert_eq!(r(u, c, Some("safe")), None, "reason: safe_seat_refused");
+        }
+        // the box's own two checks carry the same codes and the same condition (two older
+        // knives are anchored on those lines, so they stay written out; this keeps them equal)
+        let src = include_str!("seat_input.rs");
+        let fnsrc = &src[src
+            .find("pub async fn type_to_seat(")
+            .expect("type_to_seat")..];
+        let fnsrc = &fnsrc[..fnsrc.find("\n}\n").expect("end")];
+        for (cond, code) in [
+            (
+                "if user_page && meta.mode.as_deref() != Some(\"safe\") {",
+                "\"user_page_safe_seats_only\"",
+            ),
+            (
+                "if page.carried && meta.mode.as_deref() != Some(\"safe\") {",
+                "\"carried_pair_safe_seats_only\"",
+            ),
+        ] {
+            let at = fnsrc
+                .find(cond)
+                .unwrap_or_else(|| panic!("reason: box_rule_changed {cond}"));
+            assert!(
+                fnsrc[at..].contains(code),
+                "reason: box_code_changed {code}"
+            );
+        }
+        assert!(fnsrc.contains("reconfirm_type_act(meta.mode.as_deref())"));
     }
 
     /// 3e53b 56f1bb9050 L2: the page does not choose the window's words.
