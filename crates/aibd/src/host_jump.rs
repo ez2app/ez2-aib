@@ -10,7 +10,12 @@
 //!   no local command, `IdentitiesOnly yes`;
 //! - the container's block `ProxyJump aib-hop`, the jump's `ProxyJump none` / `ProxyCommand
 //!   none`; ssh hands `-F <file>` to the jump's ssh, so both read only this file;
-//! - the command line is `-F <file> -T -e none -- aib-target <command>`;
+//! - the command line is `-F <name> -T -e none -- aib-target <command>`, ssh started in the run
+//!   folder and `<name>` the file's own name (`cf-` and hex): OpenSSH turns `ProxyJump` into a
+//!   ProxyCommand `ssh -F <file> -W '[%h]:%p' aib-hop` for the shell with the `-F` value as given
+//!   and unquoted, so a folder with a blank (`Application Support`, a Windows user name) cut it
+//!   (ebab8 11-29 10:36, host_exec rc 255 "Can't open user config file
+//!   /Users/andyimkt/Library/Application"); a bare name has no blank to cut;
 //! - both files under `<data>/run/hk/` with a random name, made new (never an existing file),
 //!   owner-only, removed when the run ends ([`RunFiles`]) and at start-up ([`clear_stale`]).
 //!
@@ -151,17 +156,25 @@ pub fn config_text(
 }
 
 /// The arguments after the program: this run's file and nothing else of ssh's configuration.
+/// `-F` is given the file's own name, never its path (see the top of this file): ssh is started
+/// in the file's folder ([`RunFiles::dir`]), and the jump's ssh it starts through the shell is
+/// handed the same blank-free word.
 pub fn argv(config: &Path, command: &str) -> Result<Vec<String>, &'static str> {
     if !config_path_ok(config) {
         return Err("config_path");
     }
+    let name = config
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| run_name_ok(n, "cf"))
+        .ok_or("config_path")?;
     if command.is_empty() || command.len() > crate::host_ssh::MAX_COMMAND || command.contains('\0')
     {
         return Err("command");
     }
     Ok(vec![
         "-F".into(),
-        config.display().to_string(),
+        name.into(),
         "-T".into(),
         "-e".into(),
         "none".into(),
@@ -171,10 +184,24 @@ pub fn argv(config: &Path, command: &str) -> Result<Vec<String>, &'static str> {
     ])
 }
 
+/// A run file's name as [`random_name`] makes it: `<prefix>-` and 24 lowercase hex digits.
+fn run_name_ok(n: &str, prefix: &str) -> bool {
+    n.strip_prefix(prefix)
+        .and_then(|r| r.strip_prefix('-'))
+        .is_some_and(|h| h.len() == 24 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
 /// The two files of one run, removed when it is dropped.
 pub struct RunFiles {
     pub config: PathBuf,
     pub known_hosts: PathBuf,
+}
+
+impl RunFiles {
+    /// The folder ssh is started in, so `-F` names the file alone ([`argv`]).
+    pub fn dir(&self) -> Option<&Path> {
+        self.config.parent()
+    }
 }
 
 impl Drop for RunFiles {
@@ -375,12 +402,12 @@ mod tests {
             .is_err(),
             "reason: alias_written"
         );
-        let cf = r("/Users/First Last/Application Support/AIB/run/hk/cf-01");
+        let cf = r("/Users/First Last/Application Support/AIB/run/hk/cf-0123456789abcdef01234567");
         assert_eq!(
             argv(&cf, "uptime").unwrap(),
             [
                 "-F",
-                cf.to_str().unwrap(),
+                "cf-0123456789abcdef01234567",
                 "-T",
                 "-e",
                 "none",
@@ -390,6 +417,19 @@ mod tests {
             ]
         );
         assert!(argv(&cf, "").is_err());
+        // only a run file's own name goes to -F: never a path, never another file
+        for bad in [
+            "/x/cf-01",
+            "/x/kh-0123456789abcdef01234567",
+            "/x/cf-0123456789ABCDEF01234567",
+            "/x/cf-0123456789abcdef0123456 ",
+            "/x/cf 0123456789abcdef01234567",
+        ] {
+            assert!(
+                argv(&r(bad), "uptime").is_err(),
+                "reason: config_name {bad:?}"
+            );
+        }
     }
 
     /// Both path lines of a block are written in double quotes.
@@ -493,5 +533,49 @@ mod tests {
         assert!(!c.exists() && !k.exists(), "reason: run_files_kept");
         assert_eq!(clear_stale(&dir), 1);
         assert!(dir.join("keep.txt").exists());
+    }
+
+    /// ebab8 11-29 10:36 (Andy's first host_exec: rc 255, "Can't open user config file
+    /// /Users/andyimkt/Library/Application"): a real ssh, started the way host_exec starts it,
+    /// in a run folder under "Application Support", through the jump. Nothing listens on the
+    /// jump's port, so the run ends at the jump; what it says shows the jump's ssh read this
+    /// run's file (its address and port are written nowhere else) and was not cut at the blank.
+    #[cfg(unix)]
+    #[test]
+    fn the_jump_reads_the_run_file_from_a_folder_with_a_blank() {
+        let ssh = Path::new("/usr/bin/ssh");
+        if !ssh.is_file() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().join("Application Support").join("app.Ez2.AIB");
+        let dir = run_dir(&data).unwrap();
+        let key = data.join("partner test_ed25519");
+        // port 1 on loopback: refused at once, no network
+        let hop = t("h_hop", "127.0.0.1", "aibhop", &key);
+        let box1 = t("h_box", "127.0.0.2", "partner", &key);
+        let files = write_run(&dir, Os::here(), Some((&hop, KEY)), (&box1, KEY)).unwrap();
+        let args = argv(&files.config, "true").unwrap();
+        assert!(
+            !args[1].contains(' '),
+            "reason: config_path_with_blank {args:?}"
+        );
+        let o = crate::host_exec::run_in(
+            ssh,
+            &args,
+            files.dir(),
+            30,
+            &crate::host_exec::Stop::default(),
+        );
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(o.started, "reason: ssh_not_started");
+        assert!(
+            !err.contains("Can't open user config file"),
+            "reason: config_path_cut {err}"
+        );
+        assert!(
+            err.contains("127.0.0.1") && err.contains("port 1"),
+            "reason: jump_did_not_read_run_file {err}"
+        );
     }
 }

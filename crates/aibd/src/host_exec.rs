@@ -212,7 +212,22 @@ fn capped(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<(Vec<u8>
 
 /// Step 5: run `prog args`, its own process group (unix), stopped at `timeout_s` or by `stop`.
 pub fn run(prog: &Path, args: &[String], timeout_s: u64, stop: &Stop) -> Outcome {
+    run_in(prog, args, None, timeout_s, stop)
+}
+
+/// [`run`] started in `cwd` (host_exec: the run folder, so `-F` names a file with no blank,
+/// [`crate::host_jump::argv`]).
+pub fn run_in(
+    prog: &Path,
+    args: &[String],
+    cwd: Option<&Path>,
+    timeout_s: u64,
+    stop: &Stop,
+) -> Outcome {
     let mut c = Command::new(prog);
+    if let Some(d) = cwd {
+        c.current_dir(d);
+    }
     c.args(args)
         .env_clear()
         .stdin(Stdio::null())
@@ -383,7 +398,8 @@ fn exec_between(
         (&target, &route.target.hostkey),
     )?;
     let args = crate::host_jump::argv(&files.config, command)?;
-    let o = run(env.ssh, &args, timeout, reg.stop());
+    let cwd = files.dir().ok_or("run_dir")?;
+    let o = run_in(env.ssh, &args, Some(cwd), timeout, reg.stop());
     drop(files);
     drop(reg);
     // the command ran: its answer is given even when the row cannot be finished
