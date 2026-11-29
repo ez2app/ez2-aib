@@ -19,9 +19,14 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 - A seat's own account order, the brand's listed default model, and the other n=61 work merged
   with main 4577fe1843 (#903).
 - Known in this version (next one changes them): managed hosts are a preview, for throwaway test
-  containers only; words reach a host seat two ways besides its owner (a less trusted page through
-  the conversation, mail from other seats); the page cannot yet take the partner key back from a
-  registered site's container (remove the site instead).
+  containers only; words reach seats two ways besides their owner (mail other seats send a host
+  seat; a page not paired again after a version swap, or one in the user's folder, through a shared
+  conversation to sandbox dev seats and the host seat, only full-permission seats refuse); the page
+  cannot yet take the partner key back from a registered site's container (remove the site
+  instead). Back up the data folder before updating (aibd.sqlite, messages.sqlite and their
+  -wal / -shm); preview.9 cannot open it after 0007.
+- clean_check test stand-in for winsetup::Ops / Places has main's seven methods and three fields
+  (as the 11-28 trial ccf83d0ba7); status reads none of them.
 - Page test: the vm-context properties the n=61 tests remove are set to undefined, not deleted
   (Node 20 on windows-latest, as main 338d2a82e7 did).
 

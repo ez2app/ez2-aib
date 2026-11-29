@@ -650,6 +650,32 @@ mod tests {
         fn shortcut_make(&self, _: &Path, _: &Path, _: &str) -> Result<(), String> {
             panic!("status writes nothing")
         }
+        fn path_env(&self) -> Option<std::ffi::OsString> {
+            None
+        }
+        fn env_var(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn user_path_read(&self) -> Result<Option<(String, aib_sys::winrun::PathKind)>, String> {
+            Ok(None)
+        }
+        fn user_path_write(
+            &self,
+            _: &str,
+            _: aib_sys::winrun::PathKind,
+            _: Option<(&str, aib_sys::winrun::PathKind)>,
+        ) -> Result<(), String> {
+            panic!("status writes nothing")
+        }
+        fn env_changed(&self) {
+            panic!("status changes nothing")
+        }
+        fn note_read(&self, _: &Path) -> Option<String> {
+            None
+        }
+        fn note_write(&self, _: &Path, _: &str) -> Result<(), String> {
+            panic!("status writes nothing")
+        }
     }
 
     #[test]
@@ -663,6 +689,9 @@ mod tests {
             exe: w(r"\AIB\aibd.exe"),
             new: w(r"\AIB\aibd.exe.new"),
             prev: w(r"\AIB\aibd.exe.prev"),
+            aib: w(r"\AIB\aib.exe"),
+            aib_new: w(r"\AIB\aib.exe.new"),
+            path_note: w(r"\AIB\aib-path.txt"),
         };
         let ours = crate::winsetup::run_command(&p).unwrap();
         let s = status(
