@@ -5,6 +5,25 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+## 0.2.0-preview.11 — 2026-11-29
+
+- preview.10 was not published; preview.11 is the next public version after preview.9 and carries
+  all of preview.10 (managed hosts, the host seat, migration 0007).
+- The host seat hears only its owner: words reach it only from the built-in page paired this round;
+  mail from other seats, dispatch, a mention in a conversation and timed sends do not (a timed send
+  cannot be set on it). Its open card and the fingerprint window say that the commands it then runs
+  are not asked one by one. The open window lists only test containers.
+- A host seat is not picked up by itself when aibd starts (it waits for the owner to press 重開 on
+  the page).
+- The page takes a site's partner key back from its test container (asked with the owner's
+  fingerprint; the row is removed only once the key is seen shut).
+- A sandbox dev seat's sandbox also names aibd's own `trusted/` folder in its read denial (one more
+  named rule beside "nothing outside the seat's folder"; not a defence against other programs of the
+  same account).
+- The page's guides and their animation are new; the guide after a host is added is updated.
+- Still true: the host seat is a preview for throw-away test containers; its commands are not asked
+  one by one; a database at 0007 is refused by preview.9 and earlier.
+
 ## 0.2.0-preview.10 — 2026-11-29
 
 - Managed hosts and the host seat (n=61): the page registers a server by hand and the test
