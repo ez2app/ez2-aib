@@ -226,7 +226,7 @@
 302	crates/aibd/knives/knives-57-receipt-runner.sh
 14	crates/aibd/knives/knives-871-plan-move-repo.sh
 126	crates/aibd/knives/knives-a1-edit-archive.sh
-64	crates/aibd/knives/knives-a11-dgrs-asks.sh
+150	crates/aibd/knives/knives-a11-dgrs-asks.sh
 93	crates/aibd/knives/knives-a13-model-list.sh
 77	crates/aibd/knives/knives-a15-quota.sh
 42	crates/aibd/knives/knives-a20-weak-pairing.sh
@@ -380,3 +380,4 @@
 540	crates/aibd/knives/knives-skill-fc7f9.sh
 460	crates/aibd/knives/knives-slim-fc7f9.sh
 850	crates/aibd/knives/knives-winsetup-90856.sh
+400	crates/aibd/knives/knives-host-reopen-c2f0b.sh
