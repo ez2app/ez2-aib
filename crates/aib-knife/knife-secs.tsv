@@ -260,7 +260,7 @@
 273	crates/aibd/knives/knives-owner-batch.sh
 21	crates/aibd/knives/knives-owner-preview-mark.sh
 27	crates/aibd/knives/knives-owner-probe-win.sh
-57	crates/aibd/knives/knives-owner-probe.sh
+480	crates/aibd/knives/knives-owner-probe.sh
 32	crates/aibd/knives/knives-owner-ticket.sh
 108	crates/aibd/knives/knives-owner-touch.sh
 50	crates/aibd/knives/knives-owner-wired.sh
@@ -272,14 +272,14 @@
 1100	crates/aibd/knives/knives-page2b-fc7f9.sh
 779	crates/aibd/knives/knives-page2c-fc7f9.sh
 405	crates/aibd/knives/knives-page2d-fc7f9.sh
-245	crates/aibd/knives/knives-passphrase-keep.sh
+700	crates/aibd/knives/knives-passphrase-keep.sh
 245	crates/aibd/knives/knives-passphrase.sh
 250	crates/aibd/knives/knives-perm-apply.sh
 125	crates/aibd/knives/knives-perm-tpl.sh
 361	crates/aibd/knives/knives-persona-propose.sh
 96	crates/aibd/knives/knives-persona-write.sh
 18	crates/aibd/knives/knives-post884-fc7f9.sh
-238	crates/aibd/knives/knives-pr-api.sh
+700	crates/aibd/knives/knives-pr-api.sh
 62	crates/aibd/knives/knives-pr-open.sh
 76	crates/aibd/knives/knives-preview-swap.sh
 93	crates/aibd/knives/knives-provider-login.sh
