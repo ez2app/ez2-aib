@@ -46,6 +46,10 @@ def main():
     failed = sorted({ln.split()[1] for ln in out.splitlines()
                      if ln.startswith("test ") and ln.rstrip().endswith("FAILED")})
     hit = any(a.expect_fail in t for t in failed)
+    # a test that did not end reports no failed test (so it is a MISS); say why in the log
+    for ln in out.splitlines():
+        if ln.startswith("PAGE-STATIC-TIMEOUT"):
+            print(ln)
     verdict = "BITES" if p.returncode != 0 and hit else "MISSES"
     print(f"KNIFE {a.expect_fail}: {verdict} rc={p.returncode} failed={failed}")
     return 0 if verdict == "BITES" else 1

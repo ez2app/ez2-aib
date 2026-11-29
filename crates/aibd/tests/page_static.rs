@@ -8,7 +8,7 @@
 //! body with the ticket. Without node it fails unless AIB_PAGE_TESTS_NO_NODE is set, as
 //! page_tree does.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
@@ -37,7 +37,13 @@ fn the_page_is_checked_without_a_browser() {
              set AIB_PAGE_TESTS_NO_NODE=1 to skip on purpose"
         ),
     };
-    let (ok, text) = run_within(child, LIMIT);
+    let (ok, timed_out, text) = run_within(child, LIMIT);
+    // A run that did not end is not this test saying no: a knife judges by the "FAILED" line, and
+    // a mutant no check caught must not count as bitten because it was slow (ebab8 11-30). So no
+    // failed test is reported: the whole test binary ends here, with its own word.
+    if timed_out || text.contains(SELF_TIMEOUT) {
+        did_not_end(&text);
+    }
     assert!(ok, "ws.js static test failed:\n{text}");
     assert!(text.contains("全部通過"), "{text}");
 }
@@ -47,11 +53,33 @@ fn the_page_is_checked_without_a_browser() {
 /// to the step limit (39 / 60 minutes) with nothing in the log to say what was waiting.
 const LIMIT: Duration = Duration::from_secs(120);
 
-/// (ended with success, what it wrote). Past `limit` the child is killed and the text says so.
+/// What ws-static writes when its own deadline ends it.
+const SELF_TIMEOUT: &str = "ws-static: TIMEOUT";
+
+/// One line starting `PAGE-STATIC-TIMEOUT` straight to stderr (not captured by the test
+/// harness, which is gone after this), then exit 124: no "test … FAILED" line is ever printed.
+fn did_not_end(text: &str) -> ! {
+    let tail: String = text
+        .chars()
+        .rev()
+        .take(600)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let line = format!(
+        "PAGE-STATIC-TIMEOUT: {}\n",
+        tail.trim().replace('\n', " | ")
+    );
+    let _ = std::io::stderr().write_all(line.as_bytes());
+    std::process::exit(124)
+}
+
+/// (ended with success, killed for running past `limit`, what it wrote).
 // ADR 0005 named exception: a test's own bound on a child process; aibd's timer registry is for
 // the daemon's timers, and nothing here runs in the daemon.
 #[allow(clippy::disallowed_methods)]
-fn run_within(mut child: Child, limit: Duration) -> (bool, String) {
+fn run_within(mut child: Child, limit: Duration) -> (bool, bool, String) {
     let (tx, rx) = mpsc::channel();
     let pipes: [Option<Box<dyn Read + Send>>; 2] = [
         child.stdout.take().map(|p| Box::new(p) as _),
@@ -93,7 +121,7 @@ fn run_within(mut child: Child, limit: Duration) -> (bool, String) {
             limit.as_secs()
         ));
     }
-    (ok, text)
+    (ok, timed_out, text)
 }
 
 #[test]
@@ -109,9 +137,9 @@ fn a_node_that_never_ends_is_a_failure_not_a_hang() {
         Err(_) if std::env::var_os("AIB_PAGE_TESTS_NO_NODE").is_some() => return,
         Err(e) => panic!("node not found ({e})"),
     };
-    let (ok, text) = run_within(child, Duration::from_secs(5));
+    let (ok, timed_out, text) = run_within(child, Duration::from_secs(5));
     assert!(
-        !ok && text.contains("started") && text.contains("had not ended after 5 s"),
+        !ok && timed_out && text.contains("started") && text.contains("had not ended after 5 s"),
         "{text}"
     );
 }
