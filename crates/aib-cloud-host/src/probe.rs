@@ -238,18 +238,31 @@ pub(crate) fn wait_with_timeout(
             // c477a #584 L1': the child was spawned as its own process group, so grandchildren
             // (pct exec → lxc-attach, pct restore → tar / zstd) that inherited our pipes die
             // with it; otherwise the pipe readers would wait for an EOF that never comes.
-            let _ = Command::new("kill")
-                .args(["-KILL", &format!("-{}", child.id())])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+            kill_group(child.id());
             let _ = child.kill();
             let _ = child.wait();
             return Err("timeout".to_owned());
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// `kill`'s words for ending every process of the group `id` leads. The `--` is what makes
+/// `-<id>` a group and nothing else: without it procps-ng's kill (Debian 12, 4.0.2) takes
+/// `-<id>` as an option and signals more than the group, the caller among them (90856
+/// 11-29, NARROW-lin-90856-killprobe-procps: the whole `cargo test` died of it on Linux).
+fn group_kill_words(id: u32) -> [String; 3] {
+    ["-KILL".to_owned(), "--".to_owned(), format!("-{id}")]
+}
+
+/// End the whole process group `id` leads (a child made by [`own_group`]).
+fn kill_group(id: u32) {
+    let _ = Command::new("kill")
+        .args(group_kill_words(id))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// Every child becomes the leader of its own process group so a timeout can take its whole
@@ -312,12 +325,7 @@ pub(crate) fn run_capture(cmd: &mut Command, timeout: Duration) -> Result<String
     };
     // normal exit: anything the child left behind in its group (a backgrounded grandchild
     // still holding our pipes) is killed before we wait for the readers (c477a #585 r3 L).
-    let _ = Command::new("kill")
-        .args(["-KILL", &format!("-{}", child.id())])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    kill_group(child.id());
     let out = out_h.join().unwrap_or_default();
     let err = err_h.join().unwrap_or_default();
     if !status.success() {
@@ -377,14 +385,6 @@ pub(crate) fn run_capture_bounded(
     };
     // the reader is done (end of output, or the cap) or the time is up: in every case
     // nothing more is wanted from the group
-    let kill_group = |id: u32| {
-        let _ = Command::new("kill")
-            .args(["-KILL", &format!("-{id}")])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    };
     if !finished || more {
         kill_group(child.id());
         let _ = child.kill();
@@ -444,14 +444,6 @@ pub(crate) fn run_capture_tail(
         crate::opstop::tick(); // E11: run_capture_tail
         std::thread::sleep(Duration::from_millis(20));
     }
-    let kill_group = |id: u32| {
-        let _ = Command::new("kill")
-            .args(["-KILL", &format!("-{id}")])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    };
     if !reader.is_finished() {
         kill_group(child.id());
         let _ = child.kill();
@@ -514,14 +506,6 @@ pub(crate) fn run_bounded_input(
         std::thread::sleep(Duration::from_millis(20));
     }
     let finished = reader.is_finished();
-    let kill_group = |id: u32| {
-        let _ = Command::new("kill")
-            .args(["-KILL", &format!("-{id}")])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    };
     let (buf, more) = if finished {
         reader.join().unwrap_or_default()
     } else {
@@ -1542,6 +1526,33 @@ pub fn main(args: &[String]) -> Result<u8, String> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// 90856 11-29: the group is named after `--`, so no kill takes it for an option; a
+    /// group's end takes its own processes and leaves another group's and this one alone.
+    #[test]
+    // a short wait so a signal that wrongly reached the other group has landed before it is looked at
+    #[allow(clippy::disallowed_methods)]
+    fn a_group_is_ended_by_name_and_nothing_beside_it() {
+        assert_eq!(group_kill_words(4321), ["-KILL", "--", "-4321"]);
+        let mut target = own_group(Command::new("sleep").arg("30"))
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut beside = own_group(Command::new("sleep").arg("30"))
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        kill_group(target.id());
+        let ended = target.wait().unwrap();
+        assert!(!ended.success(), "reason: group_not_ended");
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(
+            beside.try_wait().unwrap().is_none(),
+            "reason: another_group_ended_too"
+        );
+        let _ = beside.kill();
+        let _ = beside.wait();
+    }
 
     #[test]
     fn a_switch_writes_when_the_site_took_the_ct_number() {
