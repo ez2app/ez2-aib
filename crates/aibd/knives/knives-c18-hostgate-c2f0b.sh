@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# HG1–HG11 (C18, c2f0b LIST-host-seat-outbound-tools r1; 3e53b PREREAD r1 + 20:29 裁定 甲): a host
+# HG1–HG12 (C18, c2f0b LIST-host-seat-outbound-tools r1; 3e53b PREREAD r1 + 20:29 裁定 甲): a host
 # seat's token reaches its six acts and nothing else, at two fences each with its own test: the
 # guard (a host-only token goes to /act alone) and the act gate (a closed list; the seat is host
 # by its token or by its record). Not knifed, said as it is: a store that cannot be read is
-# refused (`_ => true` in host_seat_gate) and no test can make the store fail there.
+# refused (seat_record_unread in host_seat_gate) and no test can make the store fail there.
 # Each rule, broken, turns its own test red. Run from the repo root.
 set -eo pipefail
 set -eu
@@ -69,4 +69,9 @@ sr '    let mut allowed: Vec<&str> = if mode == "host" {' \
 sr '    if gate && mode != "work" && mode != "host" {' \
    '    if gate && mode != "work" {' \
    a_seat_gets_aibds_one_server_and_its_two_tools_only
-echo "knives-c18-hostgate: 11/11 bite"
+# HG12 a token issued host-only is let by at the act gate when the seat's record says otherwise
+gi crates/aibd/src/host_exec.rs \
+   '            tokens.host_only(key) || meta.is_some_and(|m| m.mode.as_deref() == Some("host"))' \
+   '            tokens.host_only(&[0u8; 32]) || meta.is_some_and(|m| m.mode.as_deref() == Some("host"))' \
+   a_host_seats_token_reaches_its_six_acts_and_nothing_else
+echo "knives-c18-hostgate: 12/12 bite"

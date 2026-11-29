@@ -512,10 +512,15 @@ pub async fn host_seat_gate(
         Ok(Ok(meta)) => {
             tokens.host_only(key) || meta.is_some_and(|m| m.mode.as_deref() == Some("host"))
         }
-        _ => true,
+        // refused too, with its own word: the seat may well not be a host seat (3e53b
+        // REVIEW-pv12-c18-hostgate 3)
+        _ => return Some(refuse(StatusCode::FORBIDDEN, SEAT_RECORD_UNREAD)),
     };
     host.then(|| refuse(StatusCode::FORBIDDEN, HOST_TOOLS_ONLY))
 }
+
+/// C18: a seat token's act when the seat's record could not be read (fail closed).
+pub const SEAT_RECORD_UNREAD: &str = "seat_record_unread";
 
 /// What a host seat's other acts are answered (C18).
 pub const HOST_TOOLS_ONLY: &str = "host_seat_tools_only";

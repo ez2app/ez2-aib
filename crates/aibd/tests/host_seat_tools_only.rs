@@ -72,29 +72,31 @@ fn body_for(kind: &str, to: &str, words: &str) -> Value {
     })
 }
 
-/// Rows in the tables a refused act would have written (messages, conversations, members,
-/// notes, the progress tree, proposals).
-fn rows(data: &Path) -> i64 {
-    let mut n = 0;
-    for (file, tables) in [
-        (
-            "messages.sqlite",
-            &["messages", "threads", "thread_members", "archived_items"][..],
-        ),
-        ("aibd.sqlite", &["nodes", "brain_notes"][..]),
-    ] {
-        let Ok(c) = rusqlite::Connection::open(data.join(file)) else {
+/// The files under `root` holding `words` anywhere (every store, journal, note, status line
+/// and pending file aibd writes is under the test's folder; 3e53b REVIEW 2: not a list of
+/// tables that a failed query would skip).
+fn files_with(root: &Path, words: &[u8]) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    let mut todo = vec![root.to_path_buf()];
+    while let Some(dir) = todo.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
             continue;
         };
-        for t in tables {
-            if let Ok(k) = c.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| {
-                r.get::<_, i64>(0)
-            }) {
-                n += k;
+        for e in rd.flatten() {
+            let p = e.path();
+            match e.file_type() {
+                Ok(t) if t.is_dir() => todo.push(p),
+                Ok(t) if t.is_file() => {
+                    let b = std::fs::read(&p).unwrap_or_default();
+                    if b.windows(words.len()).any(|w| w == words) {
+                        found.push(p);
+                    }
+                }
+                _ => {}
             }
         }
     }
-    n
+    found
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -103,8 +105,7 @@ async fn a_host_seats_token_reaches_its_six_acts_and_nothing_else() {
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"));
     let d = Daemon::start(dir.path()).await;
-    let data = dir.path().join("data");
-    host_seat::managed_host(&data, "mh_c18");
+    host_seat::managed_host(&dir.path().join("data"), "mh_c18");
     let page = d.page(true).await;
     let h = host_seat::open_host(&d, &page, &n, "mh_c18").await;
     let (a, _) = d.open("dgrs", &seat_dir(dir.path(), "a")).await;
@@ -128,7 +129,6 @@ async fn a_host_seats_token_reaches_its_six_acts_and_nothing_else() {
     }
 
     // fence 2, the act gate: every act outside the six, nothing written
-    let before = rows(&data);
     for (i, kind) in REFUSED.iter().enumerate() {
         let words = format!("c18-words-{i}");
         let r = act(&d, &th, body_for(kind, &a, &words)).await;
@@ -139,8 +139,6 @@ async fn a_host_seats_token_reaches_its_six_acts_and_nothing_else() {
             r.body
         );
     }
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    assert_eq!(rows(&data), before, "reason: a_refused_act_wrote_rows");
     for (cred, path) in [(&page, "/api/v1/seats"), (&ta, "/api/v1/seats")] {
         let r = d.call("GET", path, Some(cred), None).await;
         assert!(
@@ -183,6 +181,14 @@ async fn a_host_seats_token_reaches_its_six_acts_and_nothing_else() {
         .unwrap();
     let r = d.call("GET", "/api/v1/seats", Some(&odd), None).await;
     assert_eq!(r.code, 403, "reason: unknown_mode_let_by {}", r.body);
+    // and the token alone is enough at the act gate: this seat's record says dgrs
+    // (3e53b REVIEW 1: the token half of the gate, on its own)
+    let r = act(&d, &odd, body_for("seat_send", &a, "c18-words-odd")).await;
+    assert_eq!(
+        r.json["code"], "host_seat_tools_only",
+        "reason: token_ignored {}",
+        r.body
+    );
 
     // the dgrs seat's own send still goes (the control)
     let ta = aibd::seat_token::tokens().issue_mode(&a, "dgrs").unwrap();
@@ -192,6 +198,11 @@ async fn a_host_seats_token_reaches_its_six_acts_and_nothing_else() {
         "reason: dgrs_gated {}",
         r.body
     );
+
+    // nothing any refused act carried was written anywhere under the test's folder
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let found = files_with(dir.path(), b"c18-words");
+    assert!(found.is_empty(), "reason: refused_words_written {found:?}");
 }
 
 /// C18 (3e53b PREREAD r1 point 1 a): the owner calls the host seat in a conversation another
