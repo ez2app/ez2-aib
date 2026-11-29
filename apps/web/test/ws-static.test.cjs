@@ -13,7 +13,19 @@ const treeJs = read('apps/web/dist/tree.js');
 const src = (dir) => fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith('.rs')).map((f) => read(path.join(dir, f))).join('\n');
 const rust = src('crates/aibd/src');
 let n = 0;
-const ok = (c, m) => { assert.ok(c, m); n++; };
+// 整支的總時限(#907 11-30:雲端兩把頁面刀讓這支不結束,刀步卡到 39 / 60 分鐘才被砍,紀錄裡什麼都沒有)。
+// 看門的是另一條執行緒:主執行緒在等一個不回來的 await 或在無窮迴圈裡都停得掉;停的時候寫出 node 版本與已過幾項。平常整支約 1.5 秒。
+const DEADLINE_MS = Number(process.env.AIB_PAGE_STATIC_DEADLINE_MS) || 90000;
+const passed = new Int32Array(new SharedArrayBuffer(4));
+console.error('ws-static: node ' + process.version);
+new (require('worker_threads').Worker)(`
+  const { workerData: d } = require('worker_threads');
+  setTimeout(() => {
+    require('fs').writeSync(2, 'ws-static: TIMEOUT ' + d.ms + ' ms, node ' + process.version + ', ' + Atomics.load(d.passed, 0) + ' checks had passed; the test did not end\\n');
+    process.kill(d.pid, 'SIGKILL');
+  }, d.ms);
+`, { eval: true, workerData: { ms: DEADLINE_MS, pid: process.pid, passed } }).unref();
+const ok = (c, m) => { assert.ok(c, m); n++; Atomics.store(passed, 0, n); };
 // 要本人指紋的 act(= 確認卡有字的那張表)頁面一律走 fingerAct:用 act() 會把 202 當沒做完(11-29 收回主機就是這樣壞的)。
 // 唯一例外:seat_tick_pause 的「開啟暫停」那半不用指紋(收緊),恢復那半走 fingerAct。收回主機另外點名(卡字漏掉時這條也看得到)。
 { const w = read('apps/web/dist/ws.js'), blk = w.slice(w.indexOf('const FP_WHAT = {'), w.indexOf('  function fpClip'));
@@ -1680,7 +1692,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     { const u = mk(); u.S.pair = { view: 'code' }; u.get = async () => { throw Object.assign(new Error('401'), { status: 401 }); }; vm.runInContext('get = this.get', u);
       const w = mk(); w.get = u.get; vm.runInContext('get = this.get', w);
       (async () => { await u.X.guideLoad(); await w.X.guideLoad(); const ph = u.X.guidePreHtml();
-        ok((ph.match(/>✓</g) || []).length === 1 && (ph.match(/>▶</g) || []).length === 1 && (ph.match(/>🔒</g) || []).length === 4 && w.S.guide === null, 'reason: guide_unpaired_401_draws_two ' + ph); })().catch((e) => { console.error(e); process.exitCode = 1; }); }
+        ok((ph.match(/>✓</g) || []).length === 1 && (ph.match(/>▶</g) || []).length === 1 && (ph.match(/>🔒</g) || []).length === 4 && w.S.guide === null, 'reason: guide_unpaired_401_draws_two ' + ph); })().catch((e) => { console.error(e); process.exit(1); }); }
     // 終點白名單:next_act 只當鍵;沒有放行 / 本人確認 / 加測試機 / dgrs / work 那幾顆
     const GO = JSON.stringify(Object.values(X.GUIDE_GO).map((v) => v.to));
     ok(!/spok|lcgo|relogin|thadd|hsok|dgrs|work|apmode|danger/.test(GO) && Object.keys(X.GUIDE_GO).every((k) => X.GUIDE_GO[k].to.every((s) => /^(\[data-(add|startclaude|srvnew)="1"\]|\[data-lrailgo="host"\]|\.adlg\.ap \[data-ap(cat|sub)="life(:0)?"\]|\.adlg\.ap \.afoot \.go|#inp)$/.test(s))), 'reason: guide_targets_whitelist ' + GO);
@@ -1760,7 +1772,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
           X.PAIR_RE.no = false; rb.resp = { status: 404, body: null }; await X.pairReissue(); ok(X.PAIR_RE.no === true, 'reason: pair_reissue_old_aibd_hides_button');
           X.PAIR_RE.no = false; X.PAIR_RE.busy = true; const m = rb.calls.length; await X.pairReissue(); ok(rb.calls.length === m, 'reason: pair_reissue_one_at_a_time'); X.PAIR_RE.busy = false;
           X.PAIRING.on = true; await X.pairReissue(); ok(rb.calls.length === m, 'reason: pair_reissue_not_while_pairing'); X.PAIRING.on = false;
-        })().catch((e) => { console.error(e); process.exitCode = 1; });
+        })().catch((e) => { console.error(e); process.exit(1); });
         ok(ws.includes("${PAIR_RE.no ? '' : `<button type=\"button\" class=\"ib\" data-pairre=\"1\" ${PAIR_RE.busy || PAIRING.on ? 'disabled' : ''}>${PAIR_RE.busy ? '取得中…' : '重新取得配對碼'}</button>`}") && ws.includes("if (x.closest('[data-pairre]')) { pairReissue(); return; }") && !/pair\/reissue[^\n]*\.submit\(|requestSubmit/.test(ws.slice(r0, r1)), 'reason: pair_reissue_wired_no_auto_send'); }
         plat('win'); }
       // c2f0b 11-27 10:17:Mac 也有應用程式入口 ⇒ 拿碼的字換成「在應用程式資料夾點 AIB」(同 Windows 句型);終端機確認通道(按 y)兩句不換
@@ -1809,7 +1821,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       await c2.X.guideOnPanel(); ok(c2.sent.length === 1 && !c2.S.gMsg && c2.loads === 1, 'reason: guide_tour_409_quiet');
       const c3 = mk(); c3.acts = []; c3.S.guide = G(cOk, aOk, fOk, st('tour', false, 'not_yet', 'open_partner_panel')); await c3.X.guideOnPanel(); ok(c3.sent.length === 0 && c3.S.gTourSent !== true, 'reason: guide_tour_needs_act'); // 90856 GD18 假咬:原本借 c2 的 guide(guideLoad 後已是 null)⇒ 第一行就 return,這條永遠綠;改用自己的第 6 步
       const c4 = mk(); c4.S.guide = G(cOk, aOk, st('first', false, 'none_yet', 'start_claude'), st('tour', false, 'after_first', 'open_partner_panel')); await c4.X.guideOnPanel(); ok(c4.sent.length === 0, 'reason: guide_tour_only_on_step_6');
-    })().catch((e) => { console.error(e); process.exitCode = 1; });
+    })().catch((e) => { console.error(e); process.exit(1); });
     // 略過:只存本機偏好、可以再看一次
     c.S.guide = G(st('claude', false, 'not_logged_in', 'provider_relogin'), aOk, fOk, st('tour', false, 'after_first', 'open_partner_panel'));
     X.guideSkip(true);
