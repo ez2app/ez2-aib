@@ -5,6 +5,22 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+## 0.2.0-preview.10 — 2026-11-29
+
+- Managed hosts and the host seat (n=61): the page registers a server by hand and the test
+  containers of a registered site; a host seat (Claude only, not on Windows yet) is opened from the
+  built-in page with the owner's fingerprint every time, has no built-in tool (`--tools ""`, no
+  settings or MCP of its own) and runs commands only on the containers it was given, through
+  `host_list` / `host_exec`; a container behind its host's jump is reached with a run file named
+  without its path and ssh started in the run folder (a data folder with a blank cut OpenSSH's
+  ProxyJump). Migration 0007 lets `seat_meta` keep a host seat: a database at 0007 is refused by
+  preview.9 and earlier (UnknownMigration), so going back means stopping aibd, putting the backup
+  back and starting the older one.
+- A seat's own account order, the brand's listed default model, and the other n=61 work merged
+  with main 4577fe1843 (#903).
+- Known in this version: the page cannot yet take the partner key back from a registered site's
+  container (remove the site instead); a host seat reads messages other seats send it.
+
 ## 0.2.0-preview.9 — 2026-11-27
 
 - Windows setup: an **AIB** shortcut on the desktop and in the Start menu (ebab8 11-26 12:20, Andy
