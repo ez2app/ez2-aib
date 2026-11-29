@@ -33,10 +33,10 @@ hi crates/aibd/src/threads.rs \
    '                    let body = body && (!s.host || p.from_key == s.key || host_reads(p));' \
    '                    let body = body && (true || !s.host || p.from_key == s.key || host_reads(p)); // knife' \
    another_seats_words_do_not_reach_a_host_seat_and_the_owners_do
-# HD6 a title a seat wrote is shown to a host seat
+# HD6 a title a user folder page wrote (or a seat) is shown to a host seat
 hl crates/aibd/src/threads.rs \
-   '    if t.opened_by.starts_with("human:") {' \
-   '    if true || t.opened_by.starts_with("human:") { // knife' \
+   '    if built_in.is_some_and(|k| k == t.opened_by) {' \
+   '    if built_in.is_some_and(|k| k == t.opened_by || t.opened_by.starts_with("human:")) { // knife' \
    a_host_seat_reads_the_owners_posts_alone
 # HD7 a host seat's inbox shows another seat's open letter
 hi crates/aibd/src/messages.rs \
@@ -53,3 +53,13 @@ hl crates/aibd/src/seat_move.rs \
    '    if f.mode_unread {' \
    '    if false && f.mode_unread { // knife' \
    a_host_seat_is_no_target_of_a_move
+# HD10 a host seat reads a refused call by the id the view gave it (3e53b REVIEW-jia8 L2)
+hi crates/aibd/src/messages.rs \
+   '            .filter(|r| !host || host_reads_row(r))' \
+   '            .filter(|r| !host || true || host_reads_row(r)) // knife' \
+   another_seats_words_do_not_reach_a_host_seat_and_the_owners_do
+# HD11 a refused call under the owner's key is read by its id
+hl crates/aibd/src/messages.rs \
+   '    host_inbox_shows(r) && r.item.get("failed").and_then(Value::as_bool) != Some(true)' \
+   '    host_inbox_shows(r) // knife' \
+   a_host_seats_inbox_shows_the_owners_rows_alone

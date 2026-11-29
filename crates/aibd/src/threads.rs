@@ -172,11 +172,13 @@ pub fn host_reads(p: &MessageRow) -> bool {
         && flag("user_page") != Some(true)
 }
 
-/// A thread object as a host seat reads it: a title the owner did not write (the thread was
-/// opened by a seat or by aibd) is `{len, sha256}`. (A page held to safe seats opens a thread
-/// under a person's key too; the thread row does not say which page it was.)
-fn for_host_reader(o: &mut Value, t: &ThreadRow) {
-    if t.opened_by.starts_with("human:") {
+/// A thread object as a host seat reads it: a title is given only when the thread was opened
+/// under the built-in page's key of the person (`built_in`, [`crate::person::key_for`]); one a
+/// seat, aibd or a user folder page opened (its key is another: 3e53b REVIEW-jia8 L1), or any
+/// while that key is not known, is `{len, sha256}`. (A pairing carried over an update opens
+/// under the built-in key too: its title is still read.)
+fn for_host_reader(o: &mut Value, t: &ThreadRow, built_in: Option<&str>) {
+    if built_in.is_some_and(|k| k == t.opened_by) {
         return;
     }
     if let Some(m) = o.as_object_mut() {
@@ -1092,7 +1094,7 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
     };
     let mut out = thread_object(&t, &members);
     if s.host {
-        for_host_reader(&mut out, &t);
+        for_host_reader(&mut out, &t, crate::person::key_for(false).as_deref());
     }
     let (db, id) = (st.messages.clone(), t.thread_id.clone());
     let kind = blocking(move || Ok(db.categories_of(std::slice::from_ref(&id))?.remove(&id)))
@@ -1191,6 +1193,7 @@ pub async fn list_as(
     let seat = seat.filter(|_| s.is_person());
     let member = (!s.is_person()).then(|| s.key.clone());
     let host = s.host;
+    let built_in = crate::person::key_for(false);
     let db = st.messages.clone();
     let lim = limit.unwrap_or(aib_store::PAGE_MAX);
     let got = blocking(move || {
@@ -1265,7 +1268,7 @@ pub async fn list_as(
             let m = members_now(&t, db.thread_members(&t.thread_id)?);
             let mut o = thread_object(&t, &m);
             if host {
-                for_host_reader(&mut o, &t);
+                for_host_reader(&mut o, &t, built_in.as_deref());
             }
             with_kind(&mut o, kinds.get(&t.thread_id));
             out.push(o);
@@ -1625,15 +1628,24 @@ mod tests {
             created_unix: 0,
             last_unix: 0,
         };
-        let shown = |by: &str| {
+        let shown = |by: &str, built_in: Option<&str>| {
             let t = thread(by);
             let mut o = thread_object(&t, &[]);
-            for_host_reader(&mut o, &t);
+            for_host_reader(&mut o, &t, built_in);
             o["title"].clone()
         };
-        assert_eq!(shown(h), json!("別席寫的標題"));
-        for by in ["seat:a", "system:aibd", ""] {
-            let t = shown(by);
+        assert_eq!(shown(h, Some(h)), json!("別席寫的標題"));
+        // a seat's, aibd's, a user folder page's (another human key), and any while the
+        // built-in key is not known
+        let user = "human:fedcba9876543210";
+        for (by, key) in [
+            ("seat:a", Some(h)),
+            ("system:aibd", Some(h)),
+            ("", Some(h)),
+            (user, Some(h)),
+            (h, None),
+        ] {
+            let t = shown(by, key);
             assert!(
                 t.is_object() && !t.to_string().contains("標題"),
                 "reason: title_shown_to_host {by} {t}"

@@ -140,6 +140,7 @@ async fn another_seats_words_do_not_reach_a_host_seat_and_the_owners_do() {
         "reason: refused_call_without_words {}",
         r.body
     );
+    let refused_id = c["message_id"].as_str().unwrap().to_owned();
 
     // the owner calls it from this run's built-in page: not refused
     let r = act(
@@ -213,6 +214,33 @@ async fn another_seats_words_do_not_reach_a_host_seat_and_the_owners_do() {
         .unwrap_or_else(|| panic!("reason: seats_post_not_listed {}", v.body));
     assert!(hidden.get("body").is_none(), "{}", v.body);
     assert!(hidden["len"].as_i64().unwrap_or(0) > 0, "{}", v.body);
+
+    // nor by the id the view gives for the refused call (3e53b REVIEW-jia8 L2): no such
+    // message for it; the owner's call is read by its id, with the text
+    let r = act(
+        &d,
+        &th,
+        json!({"type": "message_read", "thread_id": t, "message_id": refused_id}),
+    )
+    .await;
+    assert_eq!(
+        r.code, 404,
+        "reason: host_seat_read_a_refused_call {}",
+        r.body
+    );
+    assert!(!r.body.contains("call-words-plum"), "{}", r.body);
+    let owners_id = call_of(owners, &h)["message_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let r = act(
+        &d,
+        &th,
+        json!({"type": "message_read", "thread_id": t, "message_id": owners_id}),
+    )
+    .await;
+    assert_eq!(r.code, 200, "reason: the_owners_call_not_read {}", r.body);
+    assert_eq!(r.json["message"]["body"], "owner-words-fig", "{}", r.body);
 
     // a letter another seat queued before this rule (written straight into the library, as an
     // older aibd left it): open, not failed, and not in what the host seat's inbox shows

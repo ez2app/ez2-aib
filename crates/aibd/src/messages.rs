@@ -613,6 +613,8 @@ pub async fn read_as(st: AppState, me: String, with_body: bool, body: Value) -> 
     if !shared && !ends(thread_id).is_some_and(|(a, b)| a == me || b == me) {
         return refuse(StatusCode::NOT_FOUND, "thread_not_found", "no such thread");
     }
+    // a host seat reads the owner's rows only, by their ids too
+    let host = host_reader(&st, &me).await;
     let (db, t, u, m) = (
         st.messages.clone(),
         thread_id.to_string(),
@@ -623,10 +625,12 @@ pub async fn read_as(st: AppState, me: String, with_body: bool, body: Value) -> 
         let Some(last) = db
             .get(&u)?
             .filter(|r| r.thread_id == t && (!shared || r.to_key == m))
+            .filter(|r| !host || host_reads_row(r))
         else {
             return Ok(None);
         };
-        let rows = db.to_reader_upto(&t, &m, &last)?;
+        let mut rows = db.to_reader_upto(&t, &m, &last)?;
+        rows.retain(|r| !host || host_reads_row(r));
         Ok(Some((last, rows)))
     })
     .await;
@@ -853,9 +857,17 @@ pub fn host_inbox_shows(r: &MessageRow) -> bool {
         && r.item.get("user_page").and_then(Value::as_bool) != Some(true)
 }
 
-pub async fn inbox_as(st: AppState, me: String, body: Value) -> Response {
-    // a host seat reads the owner's rows only; a mode that is not read is held as one
-    let host = match me.strip_prefix("seat:") {
+/// Whether a host seat reads this row by its id (`message_read` gives the text back; 3e53b
+/// REVIEW-jia8 L2): a row its inbox would show, and not one aibd refused (a refused call's id
+/// is in the conversation's view, and a carried pairing's refused call is under the owner's
+/// key with no mark of its own).
+pub fn host_reads_row(r: &MessageRow) -> bool {
+    host_inbox_shows(r) && r.item.get("failed").and_then(Value::as_bool) != Some(true)
+}
+
+/// Whether `me` is a host seat, read now; a seat whose mode is not read is held as one.
+async fn host_reader(st: &AppState, me: &str) -> bool {
+    match me.strip_prefix("seat:") {
         Some(id) => {
             let (store, id) = (st.store.clone(), id.to_owned());
             match tokio::task::spawn_blocking(move || store.seat_meta(&id)).await {
@@ -864,7 +876,12 @@ pub async fn inbox_as(st: AppState, me: String, body: Value) -> Response {
             }
         }
         None => false,
-    };
+    }
+}
+
+pub async fn inbox_as(st: AppState, me: String, body: Value) -> Response {
+    // a host seat reads the owner's rows only
+    let host = host_reader(&st, &me).await;
     let limit = body
         .get("limit")
         .and_then(Value::as_u64)
@@ -1096,6 +1113,24 @@ mod tests {
                 "reason: host_inbox_shows_{why}"
             );
         }
+        // by its id: the same rows, and never one aibd refused (3e53b REVIEW-jia8 L2)
+        assert!(host_reads_row(&row(h, json!({"sender_kind": "human"}))));
+        assert!(
+            !host_reads_row(&row(h, json!({"sender_kind": "human", "failed": true}))),
+            "reason: host_reads_a_refused_call"
+        );
+        assert!(!host_reads_row(&row(
+            "seat:a",
+            json!({"sender_kind": "seat"})
+        )));
+        let src = include_str!("messages.rs");
+        let read =
+            &src[src.find("pub async fn read_as(").unwrap()..src.find("\nmod tests {").unwrap()];
+        assert!(
+            read.contains(".filter(|r| !host || host_reads_row(r))")
+                && read.contains("rows.retain(|r| !host || host_reads_row(r));"),
+            "reason: message_read_does_not_ask"
+        );
     }
 
     /// 043dd EVID-sharedthread r3: an imported letter carries its ledger fields from an
