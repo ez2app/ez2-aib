@@ -11,6 +11,9 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.css: $1" >&2; }; }
+ki() { python3 -I scripts/knife.py apps/web/dist/index.html "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS index.html: $1" >&2; }; }
 # CLP1 沒有 clean_log 也出記錄分頁
 k 'if (O.kind === '\''clean'\'' && hasAct('\''clean_log'\'') === true) {' 'if (O.kind === '\''clean'\'') {'
 # CLP2 讀記錄不看 act 有沒有
@@ -108,7 +111,7 @@ k 'const pad = L.some((m) => m.dflt) ? '\'''\'' :' 'const pad = true ? '\'''\'' 
 # ADB1b 預設列沒選中
 k '${cur !== null && !cur ? '\''selected'\'' : '\'''\''}>${esc(pre + '\''它自己的預設模型'\'')}' '${'\'''\''}>${esc(pre + '\''它自己的預設模型'\'')}'
 # ADB1c 每列都掛別名說明
-k 'label: String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '\'''\'').slice(0, 80)' 'label: String(m.label || m.id).slice(0, 80)'
+k ': String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '\'''\'').slice(0, 80))' ': String(m.label || m.id).slice(0, 80))'
 # ADB2 加購用量不翻
 k 'seven_day_overage_included: '\''七天 · 加購用量'\'', ' ''
 # ADB2b 長名字不截
@@ -198,7 +201,7 @@ k 'if (d && d.policy === '\''loaded'\'' && Array.isArray(d.would_add)) return '\
 # SPF4 灰列又只寫這台沒設定
 k '(p.why === '\''這台沒設定'\'' ? '\'' · '\'' + spNextStep(p.key) : '\'''\'')' ''\'''\'''
 # SPF5 下拉下面那行沒接上
-k '點它看原因</div>${spNote(PV)}${tp ?' '點它看原因</div>${tp ?'
+k '${tabs}${spNote(PV)}${tp ?' '${tabs}${tp ?'
 # SPF6 一家都開不了的視窗沒寫下一步
 k ': p.why === '\''這台沒設定'\'' ? '\''。怎麼辦:'\'' + esc(spNextStep(p.key)) : '\'''\''}' ': '\'''\''}'
 # SPF7 下拉下面那行把沒裝的也列進來
@@ -284,13 +287,13 @@ k "p.key === pv && (p.nl || p.fo))));" "p.key === pv && (p.nl || false))));"
 # AGF5 次要登入鈕沒縮小
 kc '.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:12px;' '.anop .anfo+.anlc .k,.anop .anfo+.anlc button{font-size:inherit;'
 # BT1 拿掉品牌過濾:下拉又列全部品牌
-k 'data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${apPvOpts(tp, pv, A, true)}</select>' 'data-addpsel="1" aria-label="${esc(tp.name)} 用哪一個模型">${PV.map((p) => apPvOpts(p, pv, A)).join('\'''\'')}</select>'
+k 'ddHtml('\''addp'\'', tp.name + '\'' 用哪一個模型'\'', apPvItems(tp, pv, A))' 'ddHtml('\''addp'\'', tp.name + '\'' 用哪一個模型'\'', [].concat(...PV.map((p) => apPvItems(p, pv, A))))'
 # BT2 灰品牌分頁開著仍可按開
 k '|| !A.plan || tpGrey ? '\''disabled'\'' : '\'''\''' '|| !A.plan ? '\''disabled'\'' : '\'''\'''
 # BT3 doAdd 不擋灰品牌分頁
 k 'if (A.pvTab && !PV.some((p) => p.key === A.pvTab && p.open)) { A.msg' 'if (false) { A.msg'
 # BT4 單一模型也出下拉
-k ': apPvN(tp) > 1 ? `<select' ': apPvN(tp) > 0 ? `<select'
+k ': apPvN(tp) > 1 ? `<div class="adm apmdl">' ': apPvN(tp) > 0 ? `<div class="adm apmdl">'
 # BT5 solo 仍帶品牌名
 k 'pre = solo ? '\'''\'' : p.name + '\'' · '\'';' 'pre = p.name + '\'' · '\'';'
 # BT6 換品牌不清模型
@@ -304,11 +307,11 @@ k '(i + (e.key === '\''ArrowRight'\'' ? 1 : -1) + K.length) % K.length;' 'i;'
 # BT10 分頁不到 44px
 kc 'flex:1 1 auto;min-height:44px;' 'flex:1 1 auto;min-height:30px;'
 # BT11 預設模型列出現在別的品牌分頁(灰分頁也出)
-k '${!tpGrey && pv ? `${modelLine(A, pv)}<div' '${pv ? `${modelLine(A, pv)}<div'
+k '${!tpGrey && pv ? `${modelLine(A, pv)}${(typeof apTip' '${pv ? `${modelLine(A, pv)}${(typeof apTip'
 # BT12 登入卡又列所有品牌
 k 'const tpLogin = tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ?' 'const tpLogin = PV.filter((p) => p.nl && RELOG_NAME[p.key]).map((p) => addLoginCard(p.key)).join('\'''\'') || tp && RELOG_NAME[tp.key] ? (tp.nl || A.needLogin === tp.key ?'
 # BT13 跨品牌那句不在分頁列下
-k '${tabs}<div class="apn">上面一排是這台 AIB 認得的 AI;灰的現在不能選,點它看原因</div>' '${tabs}'
+k '    apHelpSink = ['\''<div class="apn">上面一排是這台 AIB 認得的 AI;灰的現在不能選,點它看原因</div>'\''];' '    apHelpSink = [];'
 # BT14 分頁裡的次要登入鈕沒縮小
 kc '.adlg .aptp .anfo+.anlc .k,.adlg .aptp .anfo+.anlc button{font-size:12px;' '.adlg .aptp .anfo+.anlc .k,.adlg .aptp .anfo+.anlc button{font-size:inherit;'
 # BT15 灰品牌沒選時沒變淡
@@ -316,15 +319,15 @@ kc '.adlg .aptabs button.off:not(.on){opacity:.5;' '.adlg .aptabs button.off:not
 # BT16 灰品牌沒有不能選記號
 kc '.adlg .aptabs button.off::before{content:"⊘ ";' '.adlg .aptabs button.off::before{content:"";'
 # DM1 改回文字輸入
-k 'return `<div class="adm">預設模型:<select class="asel" data-dmsel="1" aria-label="${esc(pv.name)} 的預設模型"' 'return `<div class="adm">預設模型:<input class="apq" data-dmin="1" value="${esc(E.v)}"><select class="asel" data-dmsel="1" aria-label="${esc(pv.name)} 的預設模型"'
+k 'return `<div class="adm">預設模型 ${ddHtml('\''dm'\'',' 'return `<div class="adm">預設模型 <input class="apq" data-dmin="1" value="">${ddHtml('\''dm'\'','
 # DM2 可送出清單外的值
 k 'if (v !== null && !(pv.models || []).some((m) => m && m.id === v)) { E.msg' 'if (false) { E.msg'
 # DM3 沒清單也出 [改](退回自由輸入)
 k 'if (!L.length) return `<div class="adm">預設模型:' 'if (false) return `<div class="adm">預設模型:'
 # DM4 清單外的舊值照樣當選中可存
-k '${inL ? "" : `<option value="" disabled selected>目前:' '${true ? "" : `<option value="" disabled selected>目前:'
+k 't: '\''目前:'\'' + v + '\''(不在清單裡,請改選)'\'', sel: true, off: true }]' 't: '\''目前:'\'' + v + '\''(不在清單裡,請改選)'\'', sel: true, off: false }]'
 # DM5 選了不存
-k 'S.add.dm.v = String(e.target.value || '\'''\''); dmSave(!S.add.dm.v); return; }' 'S.add.dm.v = String(e.target.value || '\'''\''); return; }'
+k 'A.dm = { p: pv.id, v: String(v || '\'''\'') }; return dmSave(!A.dm.v); }' 'A.dm = { p: pv.id, v: String(v || '\'''\'') }; return; }'
 # DM6 灰分頁原因與登入句又重複
 k 'tp.key ? tpGrey ? `<div class="apn anl">${addLoginCard(tp.key)}</div>` :' 'tp.key ? tpGrey ? `<div class="apn anl">這台的 ${esc(tp.name)} 還沒登入。${addLoginCard(tp.key)}</div>` :'
 # SPP1 進度事件不收
@@ -354,7 +357,7 @@ k 'typeof h.gate_code === '\''string'\'' && /^[a-z_]{1,40}$/.test(h.gate_code) ?
 # HR6 host_reach 的 not_yet 借用導覽那句(6770f IFACE-host-reach r0)
 k '      const why = st === '\''checking'\'' ? '\''檢查中…'\'' : st === '\''unsure'\'' ? gW('\''unsure'\'') : gWhy(s);' '      const why = st === '\''checking'\'' ? '\''檢查中…'\'' : st === '\''unsure'\'' ? gW('\''unsure'\'') : gWord('\''why'\'', s.why);'
 # HR7 檢查連線鈕沒接點擊(6770f IFACE-host-reach r0)
-k '      if (x.closest('\''[data-greach]'\'')) return hrCheck();' '      if (x.closest('\''[data-greach-x]'\'')) return hrCheck();'
+k '    if (x.closest('\''[data-greach]'\'')) return hrCheck();' '    if (x.closest('\''[data-greach-x]'\'')) return hrCheck();'
 # HR8 檢查中鈕沒停用(6770f IFACE-host-reach r0)
 k 'data-greach="1" ${H.busy ? '\''disabled'\'' : '\'''\''}>' 'data-greach="1" >'
 # HR9 檢查完不重讀指引(6770f IFACE-host-reach r0)
@@ -382,7 +385,7 @@ k 'const facts = ['\''先用排第一的,它到上限才換下一組;排第一�
 # SOP7 沒寫 API Key 另計費(08de5 IFACE-seat-account-order r1)
 k '    if (O.some((a) => a.method === '\''api_key'\'')) facts.push('\''API Key 帳號照用量另外計費'\'');' '    if (O.some((a) => a.method === '\''api_key_x'\'')) facts.push('\''API Key 帳號照用量另外計費'\'');'
 # SOP8 往前越過第一個(08de5 IFACE-seat-account-order r1)
-k '    if (i < 0 || j < 0 || j >= ids.length) return;' '    if (i < 0 || j >= ids.length) return;'
+k '    if (i < 0 || j < 0 || j >= ids.length || i === j) return false;' '    if (i < 0 || j >= ids.length || i === j) return false;'
 # SOP9 回到預設沒清掉(08de5 IFACE-seat-account-order r1)
 k 'if (!(A.so && A.so.k === k)) A.so = { k, ids: soAccts(k).map((a) => a.id) }; } else A.so = null;' 'if (!(A.so && A.so.k === k)) A.so = { k, ids: soAccts(k).map((a) => a.id) }; }'
 # SOP10 沒選自訂也帶順序(08de5 IFACE-seat-account-order r1)
@@ -392,7 +395,7 @@ k '    if (S.ftab === '\''login'\'' || S.add || (S.pt && S.pt.seat)) render();' 
 # SOP12 沒帳號資料不去讀(08de5 IFACE-seat-account-order r1)
 k '    if (!S.ar || !S.ar.d) { arLoad(); return' '    if (!S.ar || !S.ar.d) { return'
 # SOP13 第一個還能往前(08de5 IFACE-seat-account-order r1)
-k 'aria-label="${esc(soName(a))} 往前"${i === 0 ? '\'' disabled'\'' : busy}>' 'aria-label="${esc(soName(a))} 往前"${busy}>'
+k ',第 ${i + 1} 位,共 ${O.length} 位;拖曳排序' ',第 ${i} 位,共 ${O.length} 位;拖曳排序'
 # SOP14 外掛關著也給排(08de5 IFACE-seat-account-order r1)
 k '    if (!S.ar.d.plugin_on || L.length < 2) return' '    if (L.length < 2) return'
 # SOP15 拒絕碼沒白話(08de5 IFACE-seat-account-order r1)
@@ -402,7 +405,7 @@ k 'if (soErr(e) === SO_ERR.order_changed) arLoad(true); }' 'if (soErr(e) === SO_
 # SOP17 沒寫只有用完才換、不主動切回(3e53b N1 / ebab8 21:58)
 k '    facts.push('\''只有現在這個帳號用完才換;換的時候照順序從第一個能用的挑'\'');' '    facts.push('\'''\'');'
 # SOP19 每列沒有用量條(ebab8 21:58 Andy「使用量與上限」)
-k '${mv}${soUse(a, nowS)}</div>`;' '${mv}</div>`;'
+k '${esc(st.w)}</span>${soUse(a, nowS)}</div>`;' '${esc(st.w)}</span></div>`;'
 # SOP20 API Key 那列沒寫可能另計費
 k '${a.method === '\''api_key'\'' ? '\''<em class="sobill">可能另計費</em>'\'' : '\'''\''}' '${'\'''\''}'
 # SOP21 沒量的帳號不說為什麼
@@ -448,7 +451,7 @@ k '/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,6
 # SF4 沒到 ok 也出站網址(6770f IFACE-site-first r0 §三)
 k '    if (s.why === '\''ok'\'' && u) return' '    if (u) return'
 # SF5 複製鈕沒接(6770f IFACE-site-first r0 §三)
-k '      if (x.closest('\''[data-gsfcopy]'\'')) return sfCopy();' '      if (x.closest('\''[data-gsfcopy-x]'\'')) return sfCopy();'
+k '    if (x.closest('\''[data-gsfcopy]'\'')) return sfCopy();' '    if (x.closest('\''[data-gsfcopy-x]'\'')) return sfCopy();'
 # SF6 Windows 不說還不能(6770f IFACE-site-first r0 §三)
 k 's.why === '\''no_seat'\'' && typeof hsWinWait === '\''function'\'' && hsWinWait() ?' 'false ?'
 # SF7 路線直接點進管理主機(6770f IFACE-site-first r0 §三)
@@ -514,7 +517,7 @@ k '${R.err ? `<span class="trm bad">${esc(R.err)}</span>` : '\'''\''}</div></div
 # SR5 取消也報錯(6770f 22:2x site_code / IFACE-site-first §二)
 k 'R.err = rc === '\''finger_cancel'\'' ? '\'''\'' :' 'R.err = rc === '\''x'\'' ? '\'''\'' :'
 # SR6 登記鈕沒接(6770f 22:2x site_code / IFACE-site-first §二)
-k '      if (x.closest('\''[data-gsfreg]'\'')) return sfReg();' '      if (x.closest('\''[data-gsfreg-x]'\'')) return sfReg();'
+k '    if (x.closest('\''[data-gsfreg]'\'')) return sfReg();' '    if (x.closest('\''[data-gsfreg-x]'\'')) return sfReg();'
 # SR7 驗證窗沒字(6770f 22:2x site_code / IFACE-site-first §二)
 k '    site_first_register: (b) => ['\''把測試站 '\''' '    site_first_register_x: (b) => ['\''把測試站 '\'''
 # NYW1 not_yet_windows 沒字(6770f 284d8ea527 夾具 / not_yet_windows)
@@ -701,6 +704,217 @@ k ' || e.status === 503 || e.reason === '\''dry_run_unsupported'\''))) throw e; 
 k 'bad = r.status === 501 && j.reason === '\''dry_run_unsupported'\'' ?' 'bad = false ?'
 # DRG3 主機清單搬出 allSettled
 k 'soft(get('\''/api/v1/usage'\'', bopt)), soft(get('\''/api/v1/hosts'\'', bopt)),' 'soft(get('\''/api/v1/usage'\'', bopt)),'
+# BRL1 Copilot 對照漏(ebab8 11-29 04:42 品牌 Logo)
+k 'copilot: '\''copilot'\'', github: '\''copilot'\'', agy:' 'github: '\''copilot'\'', agy:'
+# BRL2 Antigravity 對照漏(ebab8 11-29 04:42 品牌 Logo)
+k 'agy: '\''agy'\'', antigravity: '\''agy'\'', gemini: '\''agy'\'' };' 'antigravity: '\''agy'\'', gemini: '\''agy'\'' };'
+# BRL3 不用官方檔(ebab8 11-29 04:42 品牌 Logo)
+k '    if (src) return `<img class="lgi lgi-${k}" src="${src}" alt="" draggable="false">`;' '    if (false) return `<img class="lgi lgi-${k}" src="${src}" alt="" draggable="false">`;'
+# BRL4 Antigravity 沒接官方檔(ebab8 11-29 04:53)
+k '    agy: '\''data:image/png;base64,' '    agz: '\''data:image/png;base64,'
+# BRL5 查不到就當 Claude(ebab8 11-29 04:42 品牌 Logo)
+
+# BRL6 頭像沒接標誌(ebab8 11-29 04:42 品牌 Logo)
+
+# BRL7 新增夥伴分頁沒標誌(ebab8 11-29 04:42 品牌 Logo)
+k '${typeof brandBox === '\''function'\'' ? brandBox(p.key) : '\'''\''}${esc(p.name)}</button>`' '${esc(p.name)}</button>`'
+# BRL8 權限視窗席清單仍寫死(ebab8 11-29 04:42 品牌 Logo)
+k '${typeof brandBox === '\''function'\'' ? brandBox(x.provider, '\''apmav'\'') :' '${false ? brandBox(x.provider, '\''apmav'\'') :'
+# BRL9 兩家同一格(ebab8 11-29 04:42 品牌 Logo)
+k '  const BRAND = { claude: '\''bc'\'', codex: '\''bx'\'', agy: '\''bg'\'', grok: '\''bk'\'', copilot: '\''bp'\'' };' '  const BRAND = { claude: '\''bc'\'', codex: '\''bx'\'', agy: '\''bg'\'', grok: '\''bk'\'', copilot: '\''bc'\'' };'
+# BRL10 對照取到原型(3e53b a0939 N1)
+k 'return Object.prototype.hasOwnProperty.call(PV_KEY, x) ? PV_KEY[x] : '\'''\''; }; // 3e53b' 'return PV_KEY[x] || '\'''\''; }; // 3e53b'
+# BRL5 查不到就當 Claude(改到單一入口)
+k '  function seatAvatar(s) { return brandAvatar(s && s.provider); }' '  function seatAvatar(s) { return brandAvatar((s && s.provider) || '\''claude'\''); }'
+# BRL6 頭像沒接標誌
+k 'aria-label="${esc(tip)}">${av.mark}${isLegacy(s) ?' 'aria-label="${esc(tip)}">${isLegacy(s) ?'
+# BRL11 席位頭像繞過單一入口
+k '    const av = seatAvatar(s), b = av.cls;' '    const av = brandAvatar(s.provider), b = av.cls;'
+# BRL12 入口不給官方圖
+k '  const brandAvatar = (p) => { const k = pvKey(p); return { key: k, cls: BRAND[k] || '\''bn'\'', mark: brandMark(k) }; };' '  const brandAvatar = (p) => { const k = pvKey(p); return { key: k, cls: BRAND[k] || '\''bn'\'', mark: brandMark('\'''\'') }; };'
+# DD1 選單關著也列清單(ebab8 11-29 04:47 品牌分頁重做)
+k 'const open = S.dd === key && !dis, cur' 'const open = !dis, cur'
+# DD2 選中那項沒標(ebab8 11-29 04:47 品牌分頁重做)
+k 'class="ddo${o.sel ? '\'' on'\'' : '\'''\''}" aria-selected="${!!o.sel}"' 'class="ddo" aria-selected="false"'
+# DD3 灰的那項也能選(ebab8 11-29 04:47 品牌分頁重做)
+k '    const o = x.closest('\''[data-ddpick]'\''); if (o) { if (!o.disabled) {' '    const o = x.closest('\''[data-ddpick]'\''); if (o) { if (true) {'
+# DD4 點別處不收(ebab8 11-29 04:47 品牌分頁重做)
+k '    if (S.dd && !x.closest('\''.dd'\'')) { S.dd = null; render(); }' '    if (false) { S.dd = null; render(); }'
+# DD5 選了沒交給 ddPick(ebab8 11-29 04:47 品牌分頁重做)
+k 'S.dd = null; ddPick(k, o.dataset.ddv); render(); ddFocus(k, false);' 'S.dd = null; render(); ddFocus(k, false);'
+# DD6 選單裡上下鍵不動(ebab8 11-29 04:47 品牌分頁重做)
+k '(i + (e.key === '\''ArrowDown'\'' ? 1 : -1) + n) % n;' 'i;'
+# HL1 說明沒收(照畫在分頁裡)(ebab8 11-29 04:47 品牌分頁重做)
+k 'if (Array.isArray(apHelpSink)) { apHelpSink.push(h); return '\'''\''; } return h;' 'return h;'
+# HL2 說明預設展開(ebab8 11-29 04:47 品牌分頁重做)
+k '${S.apHelp ? `<div class="aphx">${apH.join('\'''\'')}</div>` : '\'''\''}</div>`;' '${`<div class="aphx">${apH.join('\'''\'')}</div>`}</div>`;'
+# HL3 席位面板也被收走(ebab8 11-29 04:47 品牌分頁重做)
+k '} finally { apH = apHelpSink || []; apHelpSink = null; }' '} finally { apH = apHelpSink || []; }'
+# SG1 拖曳不看右鍵(ebab8 11-29 04:47 品牌分頁重做)
+k 'if (!g || (e.pointerType === '\''mouse'\'' && e.button !== 0)) return;' 'if (!g) return;'
+# SG2 把手沒擋觸控捲動(ebab8 11-29 04:47 品牌分頁重做)
+kc '.sorow .sogrip{touch-action:none;' '.sorow .sogrip{'
+# SG3 把手上下鍵方向反了(ebab8 11-29 04:47 品牌分頁重做)
+k 'if (soPut(A, id, i + (e.key === '\''ArrowDown'\'' ? 1 : -1))) { render(); soGripFocus(A, id); }' 'if (soPut(A, id, i + (e.key === '\''ArrowDown'\'' ? -1 : 1))) { render(); soGripFocus(A, id); }'
+# RS1 網址主機不比對(Andy 11-29 04:58 重設券鈕)
+k '    if (!e || e[0] !== RESET_HOST[k] || !/^[a-z0-9.-]+$/.test(e[0])' '    if (!e || !/^[a-z0-9.-]+$/.test(e[0])'
+# RS2 路徑可帶查詢字串(Andy 11-29 04:58 重設券鈕)
+k '|| !/^\/[a-z0-9/_-]*$/.test(e[1])) return '\'''\'';' '|| !/^\/[a-z0-9/_?=-]*$/.test(e[1])) return '\'''\'';'
+# RS3 新分頁沒擋 opener(Andy 11-29 04:58 重設券鈕)
+k 'target="_blank" rel="noopener noreferrer">到 ${esc(name)} 官方頁' 'target="_blank">到 ${esc(name)} 官方頁'
+# RS5 品牌分頁沒接鈕(Andy 11-29 04:58 重設券鈕)
+k '+ apQuota(p) + (typeof resetRow === '\''function'\'' && typeof pvKey === '\''function'\'' ? resetRow(pvKey(p.id), p.name) : '\'''\'');' '+ apQuota(p);'
+# AG2 燈只靠顏色(字形一樣)(Andy 11-29 05:04 AI 登入宮格)
+k 'full: ['\''已達上限'\'', '\''!'\''], relog: ['\''要重登'\'', '\''↻'\''],' 'full: ['\''已達上限'\'', '\''●'\''], relog: ['\''要重登'\'', '\''●'\''],'
+# AG3 詳情畫在格子裡(不在宮格下方)(Andy 11-29 05:04 AI 登入宮格)
+k '${pg.items.join('\'''\'')}</div>${grid ? acgDetail : '\'''\''}${pg.nav}' '${pg.items.join('\'''\'')}${grid ? acgDetail : '\'''\''}</div>${pg.nav}'
+# AG4 同時展開多家(Andy 11-29 05:04 AI 登入宮格)
+k 'S.acuGrid = S.acuGrid === k ? null : k; render();' 'S.acuGrid = k; render();'
+# AG5 長提示跑回格子(Andy 11-29 05:04 AI 登入宮格)
+k '<span class="acgi">${typeof brandBox === '\''function'\'' ? brandBox(k) : '\'''\''}<span class="acgd' '${note}<span class="acgi">${typeof brandBox === '\''function'\'' ? brandBox(k) : '\'''\''}<span class="acgd'
+# AG6 名字沒截斷會撐格(Andy 11-29 05:04 AI 登入宮格)
+kc '.acgn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' '.acgn{'
+# AG7 宮格瀏覽器回原生 select(Andy 11-29 05:04 AI 登入宮格)
+k '${typeof ddHtml === '\''function'\'' ? `<span class="acgbl">重綁用</span>${ddHtml(' '${false ? `<span class="acgbl">重綁用</span>${ddHtml('
+# AG8 宮格第三家又叫 Gemini(Andy 11-29 05:04 AI 登入宮格)
+k '['\''gemini'\'', '\''Antigravity'\'']' '['\''gemini'\'', '\''Gemini'\'']'
+# AG9 瀏覽器鍵沒擋怪字(Andy 11-29 05:04 AI 登入宮格)
+k 'if (!['\''claude'\'', '\''codex'\'', '\''gemini'\'', '\''copilot'\'', '\''grok'\''].includes(pv)) return; S.rlBrowser[pv] = String(v);' 'S.rlBrowser[pv] = String(v);'
+# OW1 表內字詞沒查(08de5 IFACE-open-refused-why 11-29)
+k 'if (r && Object.prototype.hasOwnProperty.call(OPEN_WHY, r)) return OPEN_WHY[r];' 'if (false) return OPEN_WHY[r];'
+# OW2 表外字詞不寫字詞(08de5 IFACE-open-refused-why 11-29)
+k '/^[a-z0-9_]{1,48}$/.test(r) ? '\''開不起來('\'' + r + '\'')'\'' : '\''開不起來'\''' 'false ? '\''開不起來('\'' + r + '\'')'\'' : '\''開不起來'\'''
+# OW3 表外字詞不擋怪字(08de5 IFACE-open-refused-why 11-29)
+k '/^[a-z0-9_]{1,48}$/.test(r) ? '\''開不起來('\'' + r + '\'')'\''' '/./.test(r) ? '\''開不起來('\'' + r + '\'')'\'''
+# OW4 原型鍵當表內(08de5 IFACE-open-refused-why 11-29)
+k 'if (r && Object.prototype.hasOwnProperty.call(OPEN_WHY, r)) return OPEN_WHY[r];' 'if (r && OPEN_WHY[r]) return OPEN_WHY[r];'
+# OW5 重開表外不走 openWhy(08de5 IFACE-open-refused-why 11-29)
+k 'W[r] : r ? openWhy(r) : '\''接回條件不合'\''; };' 'W[r] : r ? r : '\''接回條件不合'\''; };'
+# OW6 開席沒讀 session_error(08de5 IFACE-open-refused-why 11-29)
+k 'note += '\'';席建好了但程式沒開起來:'\'' + openWhy(r.session_error.why, r.session_error.message);' 'note += '\'''\'';'
+# OW7 搭檔沒讀 session_error(08de5 IFACE-open-refused-why 11-29)
+k 'g.ok = !(r.session_error && typeof r.session_error === '\''object'\'');' 'g.ok = true;'
+# OW8 換舊筆鍵丟掉(08de5 IFACE-open-refused-why 11-29)
+k 'replaces: typeof w.replaces === '\''string'\'' && w.replaces ? w.replaces : null,' 'replaces: null,'
+# OW9 換舊筆鍵不驗型別(08de5 IFACE-open-refused-why 11-29)
+k 'replaces: typeof w.replaces === '\''string'\'' && w.replaces ? w.replaces : null,' 'replaces: w.replaces || null,'
+# OW10 版本表少一家(08de5 IFACE-open-refused-why 11-29)
+k 'agy_version: '\''這台登記的 Antigravity 不是 AIB 驗過的版本;'\'' + SP_FIX, ' ''
+# RS6 Codex 重設網址主機不比(ebab8 05:14 Andy 四網址正確)
+k 'codex: '\''chatgpt.com'\'', copilot:' 'codex: '\''openai.com'\'', copilot:'
+# OW11 無簽章列不醒目(ebab8 05:17)
+kc '.spnosig{color:var(--gold);font-weight:700;font-size:inherit}' '.spnosig{}'
+# OW12 確認框沒寫無簽章(3e53b 05:2x N1)
+k '.filter((w) => !w.signer).map((w) =>' '.filter((w) => false).map((w) =>'
+# OW13 已停的席不顯示上次被擋原因(08de5 feda50dc4a)
+k '${seatModeTag(s.mode)}${rw}${repoTag(s)}' '${seatModeTag(s.mode)}${repoTag(s)}'
+# OW14 在跑的席也顯示上次被擋
+k 'const rw = !(se && se.state === '\''running'\'') && typeof s.start_refused_why' 'const rw = true && typeof s.start_refused_why'
+# PRC1 種類不擋怪字(08de5 d632e01c3d 重設券 11-29)
+k '/^[A-Za-z0-9_]{1,32}$/.test(x.kind) && Number.isInteger(x.count)' 'true && Number.isInteger(x.count)'
+# PRC2 張數不設上限(08de5 d632e01c3d 重設券 11-29)
+k 'x.count > 0 && x.count <= 50).slice(0, 50);' 'x.count > 0).slice(0, 50);'
+# PRC3 名稱沒 esc(08de5 d632e01c3d 重設券 11-29)
+k '<span class="aprci">${esc(nm)} × ${x.count}' '<span class="aprci">${nm} × ${x.count}'
+# PRC4 沒 available 不加總(08de5 d632e01c3d 重設券 11-29)
+k 'R.available : Math.min(50, L.reduce((a, x) => a + x.count, 0));' 'R.available : 0;'
+# PRC5 原型鏈上的 codex 也算(08de5 d632e01c3d 重設券 11-29)
+k 'Object.prototype.hasOwnProperty.call(P, '\''codex'\'') ? P.codex : null' 'P.codex'
+# PRC6 券沒接進重設列(08de5 d632e01c3d 重設券 11-29)
+k 'return (typeof resetCredits === '\''function'\'' ? resetCredits(k) : '\'''\'') + (h ?' 'return '\'''\'' + (h ?'
+# PMS1 抬頭不加實際模型(08de5 f581e82143 model_seen 11-29)
+k 's.model].filter(Boolean).join('\'' '\''), modelSeen(s)].filter(Boolean)' 's.model].filter(Boolean).join('\'' '\''), '\'''\''].filter(Boolean)'
+# PMS2 實際模型不驗形狀(08de5 f581e82143 model_seen 11-29)
+k '/^[A-Za-z0-9 ._()/-]{1,64}$/.test(s.model_seen) && s.model_seen !== s.model' 'true && s.model_seen !== s.model'
+# PMS3 相同時寫兩次(08de5 f581e82143 model_seen 11-29)
+k '&& s.model_seen !== s.model ? s.model_seen : '\'''\'');' '? s.model_seen : '\'''\'');'
+# OW15 grok_compat_env 沒白話(08de5 0c7fa17e89)
+k "    grok_compat_env: 'Grok 席要關掉別家設定的開關沒設齊(AIB 的問題),請聯絡我們', // 08de5 0c7fa17e89" ''
+# COL1 左欄抬頭還是「左欄」(Andy 11-29 05:39 / 05:41)
+k '<div class="box lcolhd"><b>${esc(uiW('\''col_l'\''))}</b>' '<div class="box lcolhd"><b>左欄</b>'
+# COL2 繁中左欄抬頭字錯(Andy 11-29 05:39 / 05:41)
+k 'col_l: '\''功能'\'', func: '\''模組'\'',' 'col_l: '\''左欄'\'', func: '\''模組'\'','
+# COL3 那一塊沒改模組(Andy 11-29 05:39 / 05:41)
+k 'col_l: '\''功能'\'', func: '\''模組'\'',' 'col_l: '\''功能'\'', func: '\''功能'\'','
+# COL4 英文模組字缺(Andy 11-29 05:39 / 05:41)
+k 'col_l: '\''Features'\'', func: '\''Modules'\'',' 'col_l: '\''Features'\'', func: '\''Features'\'','
+# OW16 agy 外掛名字沒列(08de5 8dd67724f9 11-29)
+k 'if (r === '\''agy_plugins'\'') { const N = agyPlugNames(msg); if (N.length)' 'if (r === '\''agy_plugins'\'') { const N = []; if (N.length)'
+# OW17 外掛名字不驗白名單(08de5 8dd67724f9 11-29)
+k '.filter((n) => /^[A-Za-z0-9._-]{1,64}$/.test(n)).slice(0, 8)' '.slice(0, 8)'
+# OW18 外掛名字不限 8 個(08de5 8dd67724f9 11-29)
+k '.test(n)).slice(0, 8) : []; }' '.test(n)) : []; }'
+# OW19 開席沒把 message 帶進去(08de5 8dd67724f9 11-29)
+k '程式沒開起來:'\'' + openWhy(r.session_error.why, r.session_error.message);' '程式沒開起來:'\'' + openWhy(r.session_error.why);'
+# BN1 頂列鈕還叫多席工作台(Andy 05:42 / 05:44)
+k ''\''zh-TW'\'': { brand: '\''AIB 多 AI 工作區'\'',' ''\''zh-TW'\'': { brand: '\''多席工作台'\'','
+# BN2 英文名沒改(Andy 05:44 全改)
+k 'en: { brand: '\''AIB Multi-AI Workspace'\'',' 'en: { brand: '\''Multi-Seat'\'','
+# BN3 分頁標題沒改(Andy 05:44 全改)
+ki '<title>AIB 多 AI 工作區</title>' '<title>多席工作台</title>'
+# LGA1 分頁鈕沒垂直置中(Andy 11-29 05:52 logo 跑位)
+kc '.adlg .aptabs button{display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1.2}' '.adlg .aptabs button{line-height:1.2}'
+# LGA2 方框又只換右框(Andy 11-29 05:52 logo 跑位)
+kc '.aptabs .lg.sm,.seg .lg{width:20px;height:20px;margin:0;padding:0;vertical-align:middle;border:1px solid rgba(255,255,255,.18);flex:none}' '.aptabs .lg.sm,.seg .lg{flex:none}'
+# LGA3 ⊘ 帶空白跑位(Andy 11-29 05:52 logo 跑位)
+kc '.adlg .aptabs button.off::before{content:"⊘";font-size:.9em;line-height:1;flex:none}' '.adlg .aptabs button.off::before{flex:none}'
+# RND1 頭像又變方底圓角(Andy 11-29 05:54 / 05:56)
+kc 'border-color:rgba(255,255,255,.18);border-radius:50%;aspect-ratio:1 / 1;box-sizing:border-box}' 'border-color:rgba(255,255,255,.18);border-radius:6px;aspect-ratio:1 / 1;box-sizing:border-box}'
+# RND2 新增夥伴列頭像方角(Andy 11-29 05:54 / 05:56)
+kc '.apmav.lg{width:26px;height:26px;border-radius:50%;' '.apmav.lg{width:26px;height:26px;border-radius:8px;'
+# WS1 打開工作台(Andy 11-29 05:54 / 05:56)
+k 'progStart('\''打開工作區'\'', LOAD,' 'progStart('\''打開工作台'\'', LOAD,'
+# WS2 配對好了正在打開工作台(Andy 11-29 05:54 / 05:56)
+k '<span>配對好了,正在打開工作區…</span>' '<span>配對好了,正在打開工作台…</span>'
+# MV1 下拉沒帶實際 id(08de5 0d2bf29e8a seen_id 11-29)
+k '+ (typeof m.seen_id === '\''string'\'' && m.seen_id !== m.id' '+ (false && m.seen_id !== m.id'
+# MV2 實際 id 不驗形狀(08de5 0d2bf29e8a seen_id 11-29)
+k '&& /^[A-Za-z0-9 ._()/-]{1,64}$/.test(m.seen_id) ? '\'' · '\'' + m.seen_id : '\'''\''),' '? '\'' · '\'' + m.seen_id : '\'''\''),'
+# MV3 相同 id 也寫兩次(08de5 0d2bf29e8a seen_id 11-29)
+k 'typeof m.seen_id === '\''string'\'' && m.seen_id !== m.id && /^' 'typeof m.seen_id === '\''string'\'' && /^'
+# MV4 seen 列用了 aibd 的 label(08de5 0d2bf29e8a seen_id 11-29)
+k 'label: (m.source === '\''seen'\'' ? m.id : String(' 'label: (false ? m.id : String('
+# MV5 seen 列沒標用過(ebab8 06:00)
+k 'used: m.used === true || m.source === '\''seen'\'' }))' 'used: m.used === true }))'
+# TQ1 額度用完仍寫回合出錯(ebab8 11-29 06:06 供應商額度)
+k 'const tw = j.is_error ? turnWhy(j.why, bn) : '\'''\'';' 'const tw = '\'''\'';'
+# TQ2 表外字詞當表內(ebab8 11-29 06:06 供應商額度)
+k 'typeof w === '\''string'\'' && Object.prototype.hasOwnProperty.call(TURN_WHY, w) ? TURN_WHY[w](nm) : '\'''\'';' 'typeof w === '\''string'\'' && TURN_WHY[w] ? String(TURN_WHY[w](nm)) : '\'''\'';'
+# TQ3 原始行沒收進細節(ebab8 11-29 06:06 供應商額度)
+k 'if (tw && errAt.length) {' 'if (false) {'
+# TQ4 沒附官方頁鈕(ebab8 11-29 06:06 供應商額度)
+k '${tw && typeof resetRow === '\''function'\'' ? resetRow(bk, bn) : '\'''\''}' '${'\'''\''}'
+# TQ5 上一回合的 stderr 混進來(ebab8 11-29 06:06)
+k '        errAt = [];' '        ;'
+# TQ6 被砍回合的 stderr 併進下一回合(3e53b N2)
+k '{ errAt = []; rows.push(' '{ rows.push('
+# BNM1 抬頭又寫 Agy(f163c N / ebab8 11-29 06:11)
+k 'agy: '\''Antigravity'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' }; // f163c N' 'agy: '\''Agy'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' }; // f163c N'
+# BNM2 原型鍵當品牌名(f163c N / ebab8 11-29 06:11)
+k 'return Object.prototype.hasOwnProperty.call(BRAND_NAME, k) ? BRAND_NAME[k] :' 'return BRAND_NAME[k] ? BRAND_NAME[k] :'
+# LGB1 圖又用 % 高度撐(codex 28×36)(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
+kc '.lg .lgi-codex{padding:0}' '.lg .lgi-codex{width:128%;height:128%;max-width:none}'
+# LGB2 圖不絕對置中(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
+kc '.lg .lgi{position:absolute;inset:0;width:100%;height:100%;' '.lg .lgi{width:64%;height:64%;'
+# LGB3 頭像外環跟著內容變高(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
+kc '.pp .ppi:not(:hover):not(:focus-within){width:30px;height:30px;box-sizing:border-box;overflow:hidden}' '.pp .ppi:not(:hover):not(:focus-within){}'
+# LGB4 外環裡又一圈內框(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
+kc '.pp .ppi .lg.bn{border-color:transparent}' '.pp .ppi .lg.bn{}'
+# LGB5 小號 codex 又放大(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
+kc '.lg.sm .lgi-codex{padding:0}' '.lg.sm .lgi-codex{width:150%;height:150%}'
+# Andy 11-29 06:53:全收 / 全開 / 回預設 四語,六顆鈕讀字典
+# FB1 繁中「全收」字錯
+k 'fold_all: '\''全收'\'', open_all: '\''全開'\'', reset_lay: '\''回預設'\'',' 'fold_all: '\''收'\'', open_all: '\''全開'\'', reset_lay: '\''回預設'\'','
+# FB2 英文三顆鈕沒譯
+k 'fold_all: '\''Collapse all'\'', open_all: '\''Expand all'\'', reset_lay: '\''Reset'\'',' 'fold_all: '\''全收'\'', open_all: '\''Expand all'\'', reset_lay: '\''Reset'\'','
+# FB3 韓文少了滑過提示
+k 'reset_lay_t: '\''기본 순서와 펼침 상태로 되돌리기'\'',' 'reset_lay_t: '\'''\'','
+# FB4 左欄的全收鈕寫死中文
+k 'data-lfoldall="1" title="${esc(uiW('\''fold_all_t'\''))}">${esc(uiW('\''fold_all'\''))}</button>' 'data-lfoldall="1" title="全部收合">全收</button>'
+# FB5 事件欄的回預設鈕寫死中文
+k 'data-evreset="1" title="'\'' + esc(uiW('\''reset_lay_t'\'')) + '\''">'\'' + esc(uiW('\''reset_lay'\'')) + '\''</button>'\''' 'data-evreset="1" title="恢復預設順序與展開狀態">回預設</button>'\'''
+# GB1 指引三顆鈕又被寫回「新增夥伴視窗開著」那一段(ebab8 11-29 07:37 真預覽點了沒反應)
+k '      if (x.closest('\''[data-addgo]'\'')) return doAdd();' '      if (x.closest('\''[data-greach]'\'')) return hrCheck(); if (x.closest('\''[data-addgo]'\'')) return doAdd();'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog-fc7f9: 全咬"

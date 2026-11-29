@@ -2129,3 +2129,79 @@ label.rvr{cursor:pointer}
 /* 08de5 預覽試跑:色帶 + 試跑結果卡 */
 .drybar{position:sticky;top:0;z-index:51;display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:4px 12px;padding:8px 14px;background:#6d28d9;color:#fff;text-align:center}.drybar b{font-size:15px;letter-spacing:.02em}.drybar span{font-size:12.5px;opacity:.92}
 .fpdry{margin-top:6px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,#7c3aed 14%,var(--panel));font-size:12.5px;line-height:1.5}.fpdry b{display:block}.fpdry ul{margin:4px 0 0 18px;padding:0}.fpdry li{word-break:break-all}
+
+/* ebab8 11-29 04:42 品牌標誌:官方檔放中性底(同登入卡 .rlclogo),不染家色;標誌本體約佔 64%(Codex 檔本體只佔一半 ⇒ 放大;Grok 寬 2.6:1) */
+.lg.bc,.lg.bx,.lg.bg,.lg.bk,.lg.bp,.lg.bn{background:#0c0d10;border-color:rgba(255,255,255,.18);border-radius:50%;aspect-ratio:1 / 1;box-sizing:border-box} /* Andy 11-29 05:56「我們明明是圓的」:頭像維持圓形,官方圖放圓裡 */
+.lg.bk{background:#fff;border-color:rgba(0,0,0,.25)}
+.lg .lgi{position:absolute;inset:0;width:100%;height:100%;max-width:100%;max-height:100%;box-sizing:border-box;padding:18%;object-fit:contain;display:block;pointer-events:none}
+.lg .lgi-codex{padding:0}
+.lg .lgi-grok{padding:10%}
+.lg .lgt{font:700 9px/1 system-ui,sans-serif;color:#e8eaed;letter-spacing:-.02em}
+.lg.big .lgt{font-size:11px}
+.lg.sm .lgt{font-size:7px}
+.aptabs .lg.sm,.seg .lg{padding:0;border-right:1px solid rgba(255,255,255,.18);width:18px;height:18px;margin-right:6px;vertical-align:-4px;color:inherit}
+.aptabs .lg.bk{border-right-color:rgba(0,0,0,.25)}
+.lg.sm .lgi{padding:11%}
+.lg.sm .lgi-codex{padding:0}
+.lg.sm .lgi-grok{padding:4%}
+.apmav.lg{width:26px;height:26px;border-radius:50%;font-size:12px}
+.apmav.lg .lgt{font-size:10px}
+.aphelp{margin-top:8px}
+.aphb{display:inline-flex;align-items:center;gap:4px}
+.aphb .evchv{display:inline-flex;transition:none}
+.aphx{margin-top:4px;padding:6px 10px;border-left:2px solid var(--line2);}
+/* 自製選單鈕(ebab8 11-29 04:47):跟頁面的 .k 鈕同一套,浮出清單用 .armenu */
+.dd{position:relative;display:inline-block;vertical-align:middle;max-width:100%}
+.ddb{display:inline-flex;align-items:center;gap:8px;min-height:36px;max-width:100%;padding:4px 10px 4px 12px;text-align:left}
+.ddb .ddv{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ddb .ddc{margin-left:auto;opacity:.75}
+.dd .ddm{position:absolute;left:0;top:calc(100% + 4px);z-index:30;display:flex;flex-direction:column;min-width:100%;max-height:280px;overflow:auto;padding:4px}
+.ddm .ddo{text-align:left;white-space:nowrap;border:0;background:transparent;color:var(--text);font:inherit;padding:7px 10px;border-radius:6px;cursor:pointer;min-height:36px}
+.ddm .ddo:hover,.ddm .ddo:focus-visible{background:var(--line);outline:none}
+.ddm .ddo.on{color:var(--gold2);font-weight:700}
+.ddm .ddo.on::before{content:"✓ ";}
+.ddm .ddo[disabled]{opacity:.5;cursor:default}
+.adm.apmdl{display:flex;align-items:center;gap:8px}
+.apmdl .dd{flex:1 1 auto}.apmdl .ddb{width:100%}
+.dd .ddm{background:var(--panel);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.sorow .sogrip{touch-action:none;min-width:44px;min-height:44px;flex:0 0 auto}
+.sorow .sogrip:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.sorow .sogrip[aria-disabled="true"]{opacity:.4;cursor:default}
+.sorow.sodrop{box-shadow:inset 0 3px 0 var(--gold)}
+.aphx .apn{margin:2px 0;line-height:1.5}
+.aphx .apn:empty{display:none}
+.aprst{margin:6px 0 2px}
+.aprst a.k{display:inline-flex;align-items:center;min-height:36px;text-decoration:none}
+/* Andy 11-29 05:04 AI 登入宮格:一格 = 圖 + 燈 + 名字 + 一個數字;等高、不溢出;詳情在宮格下方 */
+.acgg{gap:8px}
+.acgt{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;min-height:96px;padding:10px 6px;border:1px solid var(--line2);border-radius:12px;background:var(--panel);color:var(--text);font:inherit;cursor:pointer}
+.acgt:hover,.acgt:focus-visible{border-color:var(--gold);outline:none}
+.acgt.on{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
+.acgi{position:relative;display:inline-flex}
+.acgi .lg.sm{width:32px;height:32px}
+.acgd{position:absolute;top:-6px;right:-8px;min-width:16px;height:16px;border-radius:8px;font:700 10px/16px system-ui,sans-serif;text-align:center;color:#0c0d10;background:var(--dim);padding:0 3px}
+.acgd.use,.acgd.in{background:#3ecf8e}.acgd.full{background:#ff6b6b;color:#fff}.acgd.relog{background:var(--gold);color:var(--gold-ink)}.acgd.none{background:transparent;color:var(--dim);border:1px solid var(--line2)}
+.acgn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.acgp{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:13px;font-weight:700}
+.acgt.full .acgp{color:#ff6b6b}
+.acgtip{display:none;position:absolute;z-index:40;left:50%;top:calc(100% + 6px);transform:translateX(-50%);min-width:180px;max-width:240px;padding:8px 10px;border:1px solid var(--line2);border-radius:10px;background:var(--panel);box-shadow:0 8px 24px rgba(0,0,0,.35);text-align:left;font-size:12px;font-weight:400;color:var(--text);flex-direction:column;gap:2px;pointer-events:none}
+.acgtip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (hover:hover){.acgt:hover .acgtip{display:flex}}
+.acgt:focus-visible .acgtip{display:flex}
+.acgx{margin-top:8px;padding:10px 12px;border:1px solid var(--gold);border-radius:12px;background:var(--panel);display:flex;flex-direction:column;gap:6px}
+.acgxh{display:flex;align-items:center;gap:8px}.acgxh .acgd{position:static}
+.acgx .acnote{white-space:normal;writing-mode:horizontal-tb}
+.acgx .acgb{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.acgbl{font-size:12px;color:var(--dim)}
+.spnosig{color:var(--gold);font-weight:700;font-size:inherit}
+.srw{color:#ff6b6b;font-size:12px;font-weight:700;white-space:normal}
+.aprc{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:12px}.aprc b{color:var(--gold)}.aprc small{flex-basis:100%;color:var(--dim)}
+/* Andy 11-29 05:52「所有的ai logo 都跑位了」:品牌分頁鈕改 flex 垂直置中;⊘ / 圖 / 字同一條中線;方框四邊同色同寬、固定 20px */
+.adlg .aptabs button{display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1.2}
+.adlg .aptabs button.off::before{content:"⊘";font-size:.9em;line-height:1;flex:none}
+.aptabs .lg.sm,.seg .lg{width:20px;height:20px;margin:0;padding:0;vertical-align:middle;border:1px solid rgba(255,255,255,.18);flex:none}
+.aptabs .lg.bk,.seg .lg.bk{border-color:rgba(0,0,0,.25)}
+.wkraw{margin:4px 0;font-size:12px;color:var(--dim)}.wkraws{cursor:pointer;min-height:28px;display:flex;align-items:center}
+/* Andy 11-29 06:12「整個對話與設定的 AI logo 都跑掉了」(ebab8 MEASURE-logo-n61b):圖不靠 % 高度撐、一律框內全幅置中;頭像外環固定正方;外環裡不再多一圈內框線 */
+.pp .ppi:not(:hover):not(:focus-within){width:30px;height:30px;box-sizing:border-box;overflow:hidden}
+.pp .ppi .lg.bc,.pp .ppi .lg.bx,.pp .ppi .lg.bg,.pp .ppi .lg.bp,.pp .ppi .lg.bn{border-color:transparent}

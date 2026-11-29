@@ -401,6 +401,107 @@
       "source": "c43f0",
       "date": "2026-11-14",
       "status": "final_andy_1114"
+    },
+    {
+      "key": "ui.ws.brand",
+      "zh-TW": "AIB 多 AI 工作區",
+      "en": "AIB Multi-AI Workspace",
+      "ja": "AIB マルチAIワークスペース",
+      "ko": "AIB 멀티 AI 워크스페이스",
+      "source": "andy",
+      "andy_words": "AIB多AI工作區，或你建議;是，全改",
+      "date": "2026-11-29",
+      "status": "final_andy_1129",
+      "replaces": [
+        "多席工作台"
+      ],
+      "scope_note": "頁面頂列鈕、分頁標題、說明文字;ebab8 定加半形空白"
+    },
+    {
+      "key": "ui.ws.workspace",
+      "zh-TW": "工作區",
+      "en": "Workspace",
+      "ja": "ワークスペース",
+      "ko": "워크스페이스",
+      "source": "fc7f9",
+      "date": "2026-11-29",
+      "status": "pending_andy",
+      "replaces": [
+        "工作台"
+      ],
+      "scope_note": "從 ui.ws.brand 推出來的單詞;Andy 沒單獨定過"
+    },
+    {
+      "key": "ui.ws.col_l",
+      "zh-TW": "功能",
+      "en": "Features",
+      "ja": "機能",
+      "ko": "기능",
+      "source": "andy",
+      "andy_words": "左欄 正式變更顯示名稱為 功能;只改這個 左欄2個字",
+      "date": "2026-11-29",
+      "status": "final_andy_1129",
+      "scope_note": "左欄抬頭那兩個字;其他提示與區塊名不動"
+    },
+    {
+      "key": "ui.ws.col_r",
+      "zh-TW": "事件",
+      "en": "Events",
+      "ja": "イベント",
+      "ko": "이벤트",
+      "source": "andy",
+      "andy_words": "右欄為 事件",
+      "date": "2026-11-29",
+      "status": "final_andy_1129",
+      "scope_note": "右欄抬頭"
+    },
+    {
+      "key": "ui.ws.func",
+      "zh-TW": "模組",
+      "en": "Modules",
+      "ja": "モジュール",
+      "ko": "모듈",
+      "source": "andy",
+      "andy_words": "改成 模組",
+      "date": "2026-11-29",
+      "status": "final_andy_1129",
+      "scope_note": "左欄裡 主機 / 外掛 / 佈景 / SKILL / GITHUB / AI登入 那一塊的抬頭"
+    },
+    {
+      "key": "ui.ws.fold_all",
+      "zh-TW": "全收",
+      "en": "Collapse all",
+      "ja": "すべて閉じる",
+      "ko": "모두 접기",
+      "source": "fc7f9",
+      "andy_words": "其他全同意(ebab8 11-29 06:53 轉:照 fc7f9 擬的做)",
+      "date": "2026-11-29",
+      "status": "final_andy_1129",
+      "scope_note": "左欄 / 事件欄抬頭列的鈕;滑過提示 全部收合"
+    },
+    {
+      "key": "ui.ws.open_all",
+      "zh-TW": "全開",
+      "en": "Expand all",
+      "ja": "すべて開く",
+      "ko": "모두 펼치기",
+      "source": "fc7f9",
+      "andy_words": "其他全同意(ebab8 11-29 06:53 轉:照 fc7f9 擬的做)",
+      "date": "2026-11-29",
+      "status": "final_andy_1129",
+      "scope_note": "滑過提示 全部展開"
+    },
+    {
+      "key": "ui.ws.reset_layout",
+      "zh-TW": "回預設",
+      "en": "Reset",
+      "ja": "既定に戻す",
+      "ko": "기본값으로",
+      "source": "fc7f9",
+      "andy_words": "其他全同意(ebab8 11-29 06:53 轉:照 fc7f9 擬的做)",
+      "date": "2026-11-29",
+      "status": "final_andy_1129",
+      "scope_note": "自己排過順序才出現;滑過提示 恢復預設順序與展開狀態"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

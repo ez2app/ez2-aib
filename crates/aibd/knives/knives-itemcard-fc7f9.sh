@@ -332,7 +332,7 @@ k '<b>本機狀態</b>${fBlkCtrl('\''sys'\'')}' '<b>本機狀態</b>${typeof ivH
 # GP26 AI登入不分頁
 k 'const pg = grid && typeof ivPage === '\''function'\'' ? ivPage('\''login'\'', cards, '\''all'\'') : { items: cards, nav: '\'''\'' };' 'const pg = { items: cards, nav: '\'''\'' };'
 # GP27 AI登入宮格卡沒用
-k 'if (grid) return `<div class="acc acgc' 'if (false) return `<div class="acc acgc'
+k '      if (grid) {' '      if (false) {'
 # GP28 AI登入沒切換鈕
 k '<div class="thh"><b>AI 登入</b>${ivHtml('\''login'\'')}</div>' '<div class="thh"><b>AI 登入</b></div>'
 # GP29 佈景卡不分頁
@@ -419,12 +419,18 @@ k 'const h = icStr(o && o.host).toLowerCase(), w = [icStr' 'const h = icStr(o &&
 # SD1 差異不帶上下文
 k 'const k = Number.isInteger(ctx) && ctx > 0 ? ctx : 0, keep' 'const k = 0, keep'
 # SD2 省略行不寫幾行
-k 'if (skip && out.length && k) out.push(['\''…'\'', skip + '\'' 行沒改'\'']);' 'if (false) out.push(['\''…'\'', skip + '\'' 行沒改'\'']);'
+k 'if (keep[x]) { if (skip && k) out.push(['\''…'\'', skip + '\'' 行沒改'\'']);' 'if (keep[x]) { if (false) out.push(['\''…'\'', skip + '\'' 行沒改'\'']);'
 # SD3 不帶 ctx 也插省略行
-k 'if (skip && out.length && k) out.push' 'if (skip && out.length) out.push'
+k 'if (keep[x]) { if (skip && k) out.push' 'if (keep[x]) { if (skip) out.push'
 # SD4 版本比對沒帶 2 行
 k 'const D = skvDiff(r.text, c.text, 2), rows' 'const D = skvDiff(r.text, c.text), rows'
 # SD5 查新版沒帶 2 行
 k 'String(R.skill_md_new || '\'''\''), 2), mdh' 'String(R.skill_md_new || '\'''\'')), mdh'
 # GP48 資料夾名只差大小寫也補
 k 'String(id).toLowerCase() !== s0.toLowerCase() ?' 'String(id) !== s0 ?'
+# SD6 結尾沒改的不標
+k 'if (skip && k && out.length) out.push(['\''…'\'', skip + '\'' 行沒改'\'']); // 3e53b' 'if (false) out.push(['\''…'\'', skip + '\'' 行沒改'\'']); // 3e53b'
+# SD7 版本比對多出的行還寫行差異
+k '(D.length - 400) + '\'' 行沒顯示'\''' '(D.length - 400) + '\'' 行差異'\'''
+# SD8 查新版多出的行還寫行差異
+k '(md.length - 400) + '\'' 行沒顯示'\''' '(md.length - 400) + '\'' 行差異'\'''
