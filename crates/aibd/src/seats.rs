@@ -1345,39 +1345,53 @@ fn cwd_shape(s: &str) -> bool {
 /// Andy's 8-hour goal: AI seats developing together inside the preview): its file tools stay
 /// in its own folder (--restricted) and its Bash is a fixed list; not a defense against a
 /// same-user AI (a test it writes and runs can read HOME), see DESIGN-seat-work-tier-a9136-1119.
+/// A `host` seat is let in too (ebab8 11-29 09:56, Andy's run 09:53: the owner pressed the
+/// fingerprint and the open was then refused here; the managed-host path could never be tried
+/// in a preview): it is opened from the built-in page only, each time with the owner's
+/// fingerprint, and reaches its test containers through aibd.
 pub fn preview_refuses(mode: &str, in_preview: bool) -> bool {
-    in_preview && mode != "safe" && mode != "work"
+    in_preview && mode != "safe" && mode != "work" && mode != "host"
 }
 
-fn check_open(r: &RawOpen) -> Result<(), Refusal> {
-    if preview_refuses(&r.mode, crate::preview::is_preview()) {
-        return Err(Refusal(
+/// What an open is refused for that needs no file, no database and no person: where aibd runs,
+/// the brand and the mode. Asked before any window of the owner's is raised ([`page_open`]:
+/// a refused open asks for no fingerprint), and again by [`check_open`].
+fn open_refused_early(provider: &str, mode: &str, in_preview: bool) -> Option<Refusal> {
+    if preview_refuses(mode, in_preview) {
+        return Some(Refusal(
             "preview_no_dgrs",
-            "a preview opens safe and work seats only (its seats log in with this machine's real HOME)",
+            "a preview opens safe, work and host seats only (its seats log in with this machine's real HOME)",
         ));
     }
-    if !aib_seatopen::PROVIDERS.contains(&r.provider.as_str()) {
-        return Err(Refusal("provider", "provider is not one aib knows"));
+    if !aib_seatopen::PROVIDERS.contains(&provider) {
+        return Some(Refusal("provider", "provider is not one aib knows"));
     }
     // S89-live-5 (0eed7 J2, 519d0 04:02): a provider aib knows but cannot yet start over
     // pipes (grok, codex) is refused before anything is written, dry run included: the seat
     // it would leave has no session and never gets one
-    if !pipe_supported(&r.provider) {
-        return Err(Refusal(
+    if !pipe_supported(provider) {
+        return Some(Refusal(
             "provider_unsupported",
             "this provider cannot be opened as a 2.0 seat yet; no seat was made",
         ));
     }
-    if !aib_seatopen::SEAT_MODES.contains(&r.mode.as_str()) {
-        return Err(Refusal("mode", "mode must be dgrs, safe or work"));
+    if !aib_seatopen::SEAT_MODES.contains(&mode) {
+        return Some(Refusal("mode", "mode must be dgrs, safe, work or host"));
     }
     // S89-live-2 (5d33a wave 2 B5): a provider that starts, but not in this mode (codex is
     // safe only), is refused here too, before anything is written; the page only greys it
-    if !aib_seatopen::pipe_modes(&r.provider).contains(&r.mode.as_str()) {
-        return Err(Refusal(
+    if !aib_seatopen::pipe_modes(provider).contains(&mode) {
+        return Some(Refusal(
             "provider_mode_unsupported",
             "this provider cannot be opened in this mode yet; no seat was made",
         ));
+    }
+    None
+}
+
+fn check_open(r: &RawOpen) -> Result<(), Refusal> {
+    if let Some(refused) = open_refused_early(&r.provider, &r.mode, crate::preview::is_preview()) {
+        return Err(refused);
     }
     // N-ws-codex-work (COUNCIL-worktree-gitdir-7ebca-1120 Q3): a codex work seat writes its
     // own folder and its `.git` only. Another seat's folder or a tree off it (with_seat), a
@@ -1943,6 +1957,13 @@ pub async fn page_open(
     }
     if req.base.is_some() && req.repo.is_none() {
         return Refusal("base", "base goes with repo").into_response();
+    }
+    // ebab8 11-29 09:56: what refuses an open with no person needed is said before any of the
+    // owner's windows below (host, dgrs, template, repo): a refused open asks for no fingerprint
+    if let Some(refused) =
+        open_refused_early(&req.provider, &req.mode, crate::preview::is_preview())
+    {
+        return refused.into_response();
     }
     // B3 slice 3 (3e53b PRE-READ-host-b2b4 r1 L2): a host seat names its hosts, nothing else of
     // a folder or a template, and is always asked, the ticket bound to the whole open
@@ -4302,6 +4323,55 @@ mod tests {
         );
         assert!(preview_refuses("wrok", true), "reason: unknown_mode_let_in");
         assert!(!preview_refuses("dgrs", false));
+        assert!(
+            !preview_refuses("host", true),
+            "reason: host_refused_in_preview"
+        );
+    }
+
+    /// ebab8 11-29 09:56 (Andy's run 09:53: the fingerprint was pressed, then the open was
+    /// refused): what needs no person refuses an open before any window of the owner's.
+    #[test]
+    fn an_open_that_needs_no_person_to_refuse_asks_for_no_fingerprint() {
+        let why = |p: &str, m: &str, preview: bool| open_refused_early(p, m, preview).map(|r| r.0);
+        assert_eq!(why("claude", "dgrs", true), Some("preview_no_dgrs"));
+        assert_eq!(
+            why("claude", "host", true),
+            None,
+            "reason: host_refused_in_preview"
+        );
+        assert_eq!(why("claude", "safe", true), None);
+        assert_eq!(why("claude", "dgrs", false), None);
+        assert_eq!(why("nobody", "safe", false), Some("provider"));
+        assert_eq!(why("claude", "wrok", false), Some("mode"));
+        assert_eq!(
+            why("codex", "host", false),
+            Some("provider_mode_unsupported")
+        );
+        // the page's open says it before each place the owner is asked, and check_open again
+        let src = include_str!("seats.rs");
+        let page = &src[src.find("pub async fn page_open(").expect("page_open")..];
+        let page = &page[..page.find("\n}\n").expect("end")];
+        let early = page
+            .find("open_refused_early(")
+            .expect("reason: not_asked_early");
+        for ask in [
+            "host_open_check(&st",
+            "crate::repos::open_ask_plain(",
+            "crate::perm_apply::template_at(",
+            "repo_tree(&st",
+        ] {
+            let at = page
+                .find(ask)
+                .unwrap_or_else(|| panic!("reason: ask_moved {ask}"));
+            assert!(early < at, "reason: asked_before_the_refusal {ask}");
+        }
+        let check = &src[src.find("fn check_open(").expect("check_open")..];
+        let check = &check[..check.find("\n}\n").expect("end")];
+        assert!(
+            check.contains("open_refused_early("),
+            "reason: check_open_lost_it"
+        );
     }
 
     /// 5d33a M1 on ecf54f91d / CHECK r2 §4: a work seat's folder is under <data>/seat-work by its
