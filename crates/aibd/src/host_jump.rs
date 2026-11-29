@@ -551,9 +551,13 @@ mod tests {
         let data = d.path().join("Application Support").join("app.Ez2.AIB");
         let dir = run_dir(&data).unwrap();
         let key = data.join("partner test_ed25519");
-        // port 1 on loopback: refused at once, no network
-        let hop = t("h_hop", "127.0.0.1", "aibhop", &key);
-        let box1 = t("h_box", "127.0.0.2", "partner", &key);
+        // port 1 on loopback: refused at once, no network, and never this machine's own sshd
+        // (t() writes port 22; f163c REVIEW-hostjump: with 22 the test knocked on the local
+        // sshd and never said "port 1")
+        let mut hop = t("h_hop", "127.0.0.1", "aibhop", &key);
+        hop.port = 1;
+        let mut box1 = t("h_box", "127.0.0.2", "partner", &key);
+        box1.port = 1;
         let files = write_run(&dir, Os::here(), Some((&hop, KEY)), (&box1, KEY)).unwrap();
         let args = argv(&files.config, "true").unwrap();
         assert!(
@@ -574,7 +578,7 @@ mod tests {
             "reason: config_path_cut {err}"
         );
         assert!(
-            err.contains("127.0.0.1") && err.contains("port 1"),
+            err.contains("127.0.0.1 port 1:"),
             "reason: jump_did_not_read_run_file {err}"
         );
     }
