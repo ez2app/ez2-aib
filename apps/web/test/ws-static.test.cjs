@@ -3005,6 +3005,14 @@ const hsChecks = (async () => {
       S.hs.f = null; S.hs.msg = null; store.reply.managed_host_add = { done: true, id: 's2', reach_line: RL }; }
     await F.hsClick(mk('[data-hsnew]')); ok(S.hs.at === 'add' && /data-hsf="name"/.test(F.hsRow(S.add)) && !/data-hsf="name"/.test(F.srvHtml()), 'reason: srv_dialog_form_stays_in_dialog');
     store.has.managed_host_add = false; ok(F.srvHtml() === '' && F.srvOpen() === false, 'reason: srv_needs_act'); store.has.managed_host_add = true;
+    // Andy 11-29 14:32:模組停在別的分頁時按指引,要切到「主機」分頁(記住)、把焦點放到表單並捲到看得到
+    { const keepDoc = ctx.document, seen = [], kept = [];
+      ctx.document = { querySelector: (q) => (q === '[data-hsf="name"]' ? { focus: () => seen.push('focus'), scrollIntoView: (o) => seen.push('scroll ' + (o && o.block)) } : null) };
+      ctx.localStorage = { setItem: (k, v) => kept.push(k + '=' + v) }; S.ftab = 'ext'; S.hs.f = null;
+      ok(F.srvOpen() === true && S.ftab === 'host' && S.hs.f && S.hs.at === 'rail', 'reason: srv_open_switches_to_host_tab ' + S.ftab);
+      ok(kept.includes('aib.ws.ftab=host'), 'reason: srv_open_tab_not_kept ' + kept.join());
+      ok(seen.join() === 'focus,scroll center', 'reason: srv_open_form_not_shown ' + seen.join());
+      ctx.document = keepDoc; ctx.localStorage = undefined; }
     S.hs.f = null; S.hs.at = ''; S.hs.reach = null; S.hs.msg = null; store.reply.managed_host_list = L0; await F.hsLoad();
     store.reply.managed_host_add = { done: true, id: 'h5' }; }
   store.reply.managed_host_add = {}; await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good); await F.hsClick(mk('[data-hsok]'));

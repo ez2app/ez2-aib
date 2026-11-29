@@ -9920,7 +9920,9 @@
     if (!hsHas('add')) return false;
     const H = S.hs; H.f = { name: '', addr: '', port: '', user: '', hostkey: '', from: '' }; H.at = 'rail'; H.msg = null; H.reach = null;
     S.lMin = false; const lm = lFoldMap(), fm = fFoldMap(); lm.host = false; fm.th = false; lSave(); if (H.list === null && hsHas('list')) hsLoad();
-    render(); const i = document.querySelector('[data-hsf="name"]'); if (i) i.focus(); return true;
+    // Andy 11-29 14:32(正式版 pv10):按了指引「加一台主機」沒反應 —— 模組停在「外掛」分頁,表單畫在看不到的分頁。切到「主機」分頁、捲到表單
+    S.ftab = 'host'; try { localStorage.setItem('aib.ws.ftab', 'host'); } catch (e) { /* 存不了:這次有效就好 */ }
+    render(); const i = document.querySelector('[data-hsf="name"]'); if (i) { i.focus(); if (i.scrollIntoView) i.scrollIntoView({ block: 'center' }); } return true;
   }
   // 左欄 功能 › 主機:伺服器(只檢查連線)一行一台 + 「+ 登記一台伺服器」;測試機(開發用)照舊接在下面
   function srvHtml() {

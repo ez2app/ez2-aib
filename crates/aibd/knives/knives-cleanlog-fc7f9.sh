@@ -1018,4 +1018,10 @@ k 'r.status === 401) ? '\''碼打錯了,對一下 AIB 給的碼再送'\''' 'r.st
 k '[PAIR_GET, '\''從開始選單或桌面點「AIB」,它會打開這一頁並給你配對碼,把碼打在這裡。'\''],' '[PAIR_GET, PAIR_GET],'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+# PGGT1(Andy 11-29 14:32:指引鈕要切到主機分頁)
+k '    S.ftab = '\''host'\''; try { localStorage.setItem('\''aib.ws.ftab'\'', '\''host'\''); }' '    try { localStorage.setItem('\''aib.ws.ftab'\'', '\''host'\''); }'
+# PGGT2(Andy 11-29 14:32:指引鈕要切到主機分頁)
+k 'localStorage.setItem('\''aib.ws.ftab'\'', '\''host'\''); } catch (e)' 'localStorage.setItem('\''aib.ws.ftab'\'', S.hs.at); } catch (e)'
+# PGGT3(Andy 11-29 14:32:指引鈕要切到主機分頁)
+k 'if (i.scrollIntoView) i.scrollIntoView({ block: '\''center'\'' });' ''
 echo "knives-cleanlog-fc7f9: 全咬"
