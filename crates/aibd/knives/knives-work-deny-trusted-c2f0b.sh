@@ -16,3 +16,20 @@ dt crates/aibd/src/seats.rs \
    '    let trusted = std::path::Path::new(data_dir).join("trusted");' \
    '    let trusted = std::path::Path::new(data_dir).join("trusted-knife");' \
    a_work_seat_is_read_denied_aibds_trusted_folder
+it() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+        -- cargo test -p aibd --locked --test work_deny_trusted "$4"; }
+# DT3 the open does not call it
+it crates/aibd/src/seats.rs \
+   '        if req.mode == "work" && !deny_trusted_in_work_settings(a, &data) {' \
+   '        if req.mode == "work_knife" && !deny_trusted_in_work_settings(a, &data) {' \
+   a_work_seat_starts_read_denied_aibds_trusted_folder_at_open_and_restart
+# DT4 the restart does not call it
+it crates/aibd/src/revive.rs \
+   '        if mode == "work" && !crate::seats::deny_trusted_in_work_settings(&mut argv, &data) {' \
+   '        if mode == "work_knife" && !crate::seats::deny_trusted_in_work_settings(&mut argv, &data) {' \
+   a_work_seat_starts_read_denied_aibds_trusted_folder_at_open_and_restart
+# DT5 the gate folded after it takes the sandbox's denyRead away
+it crates/aibd/src/seats.rs \
+   '    v["hooks"] = gate["hooks"].clone();' \
+   '    v["hooks"] = gate["hooks"].clone(); v["sandbox"]["filesystem"]["denyRead"] = serde_json::json!(["/var/folders"]); // knife' \
+   a_work_seat_starts_read_denied_aibds_trusted_folder_at_open_and_restart

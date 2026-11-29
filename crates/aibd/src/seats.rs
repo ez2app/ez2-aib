@@ -1378,8 +1378,11 @@ fn cwd_shape(s: &str) -> bool {
 /// 5d33a CHECK-preview-seat-home (甲) 3: a preview opens no dgrs seat; its seats use the
 /// real HOME, where the person's real ledgers are. A `work` seat is let in (519d0 11-19 12:02,
 /// Andy's 8-hour goal: AI seats developing together inside the preview): its file tools stay
-/// in its own folder (--restricted) and its Bash is a fixed list; not a defense against a
-/// same-user AI (a test it writes and runs can read HOME), see DESIGN-seat-work-tier-a9136-1119.
+/// in its own folder (--restricted) and its Bash is a fixed list, all inside claude's sandbox,
+/// which keeps it from reading outside its folder and, by name, aibd's `trusted/`
+/// ([`deny_trusted_in_work_settings`]). That is claude's sandbox doing it, measured for files
+/// under HOME (aib-seatopen WORK_SETTINGS), not aibd's own gate; to any same-user program
+/// that runs outside that sandbox it is no defense. See DESIGN-seat-work-tier-a9136-1119.
 /// A `host` seat is let in too (ebab8 11-29 09:56, Andy's run 09:53: the owner pressed the
 /// fingerprint and the open was then refused here; the managed-host path could never be tried
 /// in a preview): it is opened from the built-in page only, each time with the owner's
