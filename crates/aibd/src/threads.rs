@@ -1362,6 +1362,15 @@ pub async fn seat_act_auto(
     let store = st.store.clone();
     let id = seat_id.to_owned();
     let meta = blocking(move || store.seat_meta(&id)).await.flatten();
+    // C18 (3e53b REVIEW b61e4b8d9e F1): a seat whose record cannot be read (or is not there)
+    // brings nothing back; it may be a host seat (fail closed, with its own word)
+    if meta.is_none() {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            crate::host_exec::SEAT_RECORD_UNREAD,
+            "the seat's record could not be read",
+        );
+    }
     let s = Sender {
         key: format!("seat:{seat_id}"),
         safe: meta.as_ref().and_then(|m| m.mode.as_deref()) != Some("dgrs"),

@@ -316,6 +316,14 @@ async fn reader(st: &AppState, c: &Caller, author: &str) -> Result<String, Box<R
                     "a safe seat does not read another seat's tree, even as its reviewer",
                 ));
             }
+            // C18 (LIST-host-seat-outbound-tools §3b; 3e53b F2): a host seat's folder is read by
+            // no other seat, its reviewer included; a record not read counts as one
+            let (store, aid) = (st.store.clone(), author.to_owned());
+            let theirs = tokio::task::spawn_blocking(move || store.seat_meta(&aid)).await;
+            let host_author = !matches!(&theirs, Ok(Ok(m)) if m.as_ref().and_then(|m| m.mode.as_deref()) != Some("host"));
+            if host_author {
+                return Err(refused());
+            }
             let (who, author) = (me.clone(), author.to_owned());
             let ok = tokio::task::spawn_blocking(move || reviews(&who, &author))
                 .await
