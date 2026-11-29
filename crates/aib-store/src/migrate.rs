@@ -129,7 +129,9 @@ mod tests {
         )
         .unwrap();
         assert!(c.execute("UPDATE seat_meta SET mode = 'work'", []).is_err());
-        apply(&mut c, MIGRATIONS).unwrap();
+        // up to 0006 only: 0007 rebuilds seat_meta again, and a run through it would hide what
+        // 0006 itself did (#904 round 5: knives-03 MG1 MISSES rc 0 on the full list)
+        apply(&mut c, &MIGRATIONS[..6]).unwrap();
         let row: (String, String, i64, String, String) = c
             .query_row(
                 "SELECT cwd, resume_id, model_pinned, mode, cabin FROM seat_meta
