@@ -71,7 +71,7 @@ rs '    if runs {' \
    the_page_restarts_a_stopped_seat_once
 # RS2 the page's 重開 does not start the seat
 rs '    rejoin(st, &seat, meta).await.map_err(NotRestarted::Skip)' \
-   '    let _ = (meta, &seat); Err(NotRestarted::Unread) // knife' \
+   '    let _ = rejoin(st, &seat, meta); Err(NotRestarted::Unread) // knife (rejoin stays used: -D warnings; never polled, so nothing starts)' \
    the_page_restarts_a_stopped_seat_once
 # RJ13 a seat that exits 1 right after coming back is not told as failed (0eed7 L7)
 python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
