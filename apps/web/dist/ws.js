@@ -8929,7 +8929,7 @@
     render();
   }
   // c2f0b host 席換版 r1(3e53b L2):每種停法照實說;aibd_stopped = 換版或 aibd 停下時還在跑,容器上那條可能做了一半(ssh 停了、遠端不一定跟著停)
-  const HS_STOP = { running: '還在跑', aibd_stopped: '被換版或 AIB 停下打斷:容器上那條可能做了一半', taken_back: '收回時停掉', seat_closed: '關席時停掉', timeout: '超時停掉' };
+  const HS_STOP = { running: '還在跑', aibd_stopped: '被換版或 AIB 停下打斷:容器上那條可能做了一半,也可能還在那台上跑', taken_back: '收回時停掉', seat_closed: '關席時停掉', timeout: '超時停掉' };
   function hsLogHtml(seatId) {
     if (hasAct(HS_ACTS.log) !== true) return '<div class="aplab">連主機做過什麼</div><div class="apn">這一版 AIB 還沒有</div>';
     const L = (S.hs.log || {})[seatId]; if (!L) return '<div class="aplab">連主機做過什麼</div><div class="apn">讀取中…</div>';

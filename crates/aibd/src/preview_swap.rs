@@ -715,6 +715,32 @@ mod tests {
         assert!(old.missing().is_empty());
     }
 
+    /// 3e53b REVIEW-swaphandoff L: the two doors only work in a preview (a test's aibd is not
+    /// one), so their wiring is pinned by the source: a text to a seat asks [`closed`] before it
+    /// is written, and a host run asks [`swapping`] before it is registered.
+    #[test]
+    fn the_swap_doors_are_wired_where_a_text_is_written_and_a_host_run_starts() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let has = |file: &str, line: &str, before: &str| {
+            let t = std::fs::read_to_string(src.join(file)).unwrap();
+            let lines: Vec<&str> = t.lines().map(str::trim).collect();
+            let at = lines.iter().position(|l| *l == line);
+            let then = lines.iter().position(|l| l.starts_with(before));
+            assert!(at.is_some(), "reason: swap_door_unwired {file} {line}");
+            assert!(at < then, "reason: swap_door_after {file} {before}");
+        };
+        has(
+            "sessions.rs",
+            "if crate::preview_swap::closed(seat_id) {",
+            "let (id, pipe) = {",
+        );
+        has(
+            "host_exec.rs",
+            "if crate::preview_swap::swapping() {",
+            "let reg = Registered::try_new(seat_id)",
+        );
+    }
+
     /// Andy: a web seat is never told a terminal command; the words name the tools it has.
     #[test]
     fn the_handoff_words_name_web_tools_and_no_terminal_command() {

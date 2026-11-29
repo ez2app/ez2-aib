@@ -30,3 +30,10 @@ ps '    "預覽要換版了:請現在用 pending_write 寫交接,寫好用 seat_
 st '                "UPDATE host_exec_log SET stopped = ?2 WHERE stopped = ?1 AND rc IS NULL",' \
    '                "UPDATE host_exec_log SET stopped = ?2 WHERE rc IS NULL AND ?1 = ?1", // knife' \
    a_run_an_earlier_aibd_left_running_is_marked_at_start
+# SW1 / SW2 a door unwired (3e53b REVIEW-swaphandoff L: only a preview runs them, the source pins them)
+sw() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+        -- cargo test -p aibd --locked --lib "preview_swap::tests::$4"; }
+sw crates/aibd/src/sessions.rs '        if crate::preview_swap::closed(seat_id) {' '        if false && crate::preview_swap::closed(seat_id) { // knife' \
+   the_swap_doors_are_wired_where_a_text_is_written_and_a_host_run_starts
+sw crates/aibd/src/host_exec.rs '    if crate::preview_swap::swapping() {' '    if false && crate::preview_swap::swapping() { // knife' \
+   the_swap_doors_are_wired_where_a_text_is_written_and_a_host_run_starts
