@@ -543,13 +543,17 @@ mod tests {
         // the words made at run time, so this test's own lines do not count
         let (step, set_p) = (
             ["set_step", "_runner("].concat(),
-            ["owner_ok::", "set_presence("].concat(),
+            ["set_pres", "ence("].concat(),
         );
-        let def_p = [
-            "pub fn ",
-            "set_presence(p: crate::touch::SharedPresence, gate",
-        ]
-        .concat();
+        // a call of the free function however it is written (with its path, after a `use`, or
+        // inside owner_ok.rs): not a method call (`pairing.set_presence(` is Pairing's own) and
+        // not a definition (3e53b REVIEW-siterevoke 72e42891f9 N)
+        let calls = |l: &str| {
+            l.match_indices(set_p.as_str()).any(|(i, _)| {
+                let before = &l[..i];
+                !before.ends_with('.') && !before.ends_with("fn ")
+            })
+        };
         let (mut runner, mut presence) = (Vec::new(), Vec::new());
         for p in &all {
             let text = std::fs::read_to_string(p).unwrap();
@@ -561,7 +565,7 @@ mod tests {
                 if l.contains(step.as_str()) {
                     runner.push((name.clone(), l.to_owned()));
                 }
-                if l.contains(set_p.as_str()) || l.starts_with(def_p.as_str()) {
+                if calls(l) {
                     presence.push(name.clone());
                 }
             }
@@ -578,7 +582,7 @@ mod tests {
         presence.sort();
         assert_eq!(
             presence,
-            ["owner_ok.rs", "server.rs"],
+            ["server.rs"],
             "reason: presence_set_outside_start"
         );
     }
