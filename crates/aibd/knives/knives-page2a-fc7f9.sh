@@ -149,3 +149,7 @@ k 'const pct = Math.max(0, Math.min(100, Number(w && w.used_pct) || 0))' 'const 
 k ': QW_NAME[nm] || qwRaw(nm) || '\''額度'\'';' ': qwRaw(nm) || '\''額度'\'';'
 # PGQA5 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k '(wm % 1440 === 0 ? wm / 1440 + '\'' 天'\'' :' '('
+# PGHSV1(Andy 11-29 14:55:伺服器不能交給夥伴)
+k '    const H = S.hs, SV = (H.list || []).filter((h) => h.kind === '\''server'\''), L = (H.list || []).filter((h) => h.kind !== '\''server'\'');' '    const H = S.hs, SV = (H.list || []).filter((h) => h.kind === '\''server'\''), L = H.list || [];'
+# PGHSV2(Andy 11-29 14:55:伺服器不能交給夥伴)
+k 'SV.length ? '\''<div class="apn">還沒有可以交給夥伴的主機</div>'\'' : ' ''

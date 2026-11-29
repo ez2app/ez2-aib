@@ -3038,8 +3038,16 @@ const hsChecks = (async () => {
     ok(h.includes('<div class="aplab apgold">伺服器</div><div class="apl hsoff">') && h.includes('不開(看不到也碰不到任何主機)') && h.includes('data-hsoff="h1"') && h.includes('點一下開') && !h.includes('data-hspick'), 'reason: s1d_hosts_off_row');
     S.add = A; store.acts.length = 0; await F.hsClick(mk('[data-hsoff]', { hsoff: 'h1' })); S.add = null;
     ok(store.acts.length === 0 && !A.hosts, 'reason: s1d_hosts_off_sends'); }
+  // 只檢查連線的伺服器不列成可點的鈕,另寫一行;只有伺服器時不說「還沒有登記主機」;指路不叫人把伺服器當成能交給夥伴
+  { const keepList = store.reply.managed_host_list, sv = { id: 's1', name: 'web-1', kind: 'server', addr: '192.0.2.9', port: 22, user: 'u' };
+    store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', kind: 'test_container', addr: '10.0.0.5', port: 22, user: 'ops' }, sv] }; await F.hsLoad();
+    let h = F.hsRowOff({ mode: 'work', rowOpen: 'hosts' }); ok(h.includes('data-hsoff="h1"') && !h.includes('data-hsoff="s1"') && h.includes('只檢查連線的伺服器(不能勾給夥伴):web-1'), 'reason: hs_off_server_offered');
+    store.reply.managed_host_list = { hosts: [sv] }; await F.hsLoad(); h = F.hsRowOff({ mode: 'work', rowOpen: 'hosts' });
+    ok(!h.includes('data-hsoff=') && h.includes('還沒有可以交給夥伴的主機') && !h.includes('還沒有登記主機') && h.includes('web-1'), 'reason: hs_off_server_only_words');
+    ok(!/要管就先在「伺服器」加|under “Servers” first|「サーバー」でホストとして|「서버」에서 호스트로/.test(ws), 'reason: hs_test_no_points_to_server');
+    store.reply.managed_host_list = keepList; await F.hsLoad(); }
   ok(ws.includes("const hso = x.closest('[data-hsoff]'); if (hso) { S.add.hsOffMsg = HS_OTHER_NO; return render(); }") && ws.includes("S.pt.seat = S.add.mineSeat; S.pt.seatMsg = null;") && ws.includes("<div class=\"aplab\">套用我的權限模板</div>${ptSeatBox(x) || "), 'reason: s1d_mine_wired');
-  ok(ws.includes("${chips}${hsTestChips()}${msg}") && ws.includes("${rows}${svl}${rl}${form}${hsTestChips()}") && ws.includes("if (x.closest('[data-hstest]')) { S.add.hsOffMsg = thX().testNo; return render(); }") && !ws.includes('猜 managed_host_list'), 'reason: s1f_hosts_groups');
+  ok(ws.includes("${chips}${svl}${hsTestChips()}${msg}") && ws.includes("${rows}${svl}${rl}${form}${hsTestChips()}") && ws.includes("if (x.closest('[data-hstest]')) { S.add.hsOffMsg = thX().testNo; return render(); }") && !ws.includes('猜 managed_host_list'), 'reason: s1f_hosts_groups');
   // IFACE-page2 r2 C(3e53b 04:03):host_addr_refused 的 reason 寫出來、拿掉回 stopped 數、做過什麼(managed_host_log,只在 version.acts 有才讀)
   { const ae = (code, reason) => Object.assign(new Error(code), { status: 400, code: '', body: { error: { code, reason } } });
     ok(F.hsWhy(ae('host_addr_refused', 'this_computer')) === '這個位址不能加:這台電腦自己' && F.hsWhy(ae('host_addr_refused', 'weird')) === F.HS_WHY.host_addr_refused && /OpenSSH/.test(F.hsWhy(ae('host_ssh_missing'))) && /主機驗證沒過/.test(F.hsWhy(ae('host_verify_failed'))), 'reason: hs_r2_errors');
