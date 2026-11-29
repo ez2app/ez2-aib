@@ -605,7 +605,7 @@ pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> boo
     let Some(i) = argv.windows(2).position(|w| {
         w[0] == "--settings"
             && serde_json::from_str::<serde_json::Value>(&w[1])
-                .is_ok_and(|v| v.get("sandbox").is_some())
+                .is_ok_and(|v| v.pointer("/sandbox").is_some())
     }) else {
         return false;
     };
