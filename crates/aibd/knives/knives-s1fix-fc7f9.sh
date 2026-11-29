@@ -40,7 +40,7 @@ k '${inPreview() ? '\''預覽區不能開完全權限,到正式版才行'\'' : c
 # PGSF16
 k '<div class="amds">${mode}</div>${winHost && !(S.version && S.version.capabilities && (S.version.capabilities.net || S.version.capabilities.mode_net)) ? `<div class="apn">${esc(HS_WIN_NET)}</div>` : '\'''\''}${ptBlock(A)}${apCmp(A, { work: canW, dgrs: canD && !inPreview(), host: hsCan(pv) && !hsWinWait(), net: pv })}' '<div class="amds">${mode}</div>${winHost && !(S.version && S.version.capabilities && (S.version.capabilities.net || S.version.capabilities.mode_net)) ? `<div class="apn">${esc(HS_WIN_NET)}</div>` : '\'''\''}${ptBlock(A)}'
 # PGSF17
-k 'sel = AP_LEVEL[A.mode] ? A.mode : '\''safe'\'', s = (m) => (m === sel ? '\'' s'\'' : '\'''\''), can' 'sel = AP_LEVEL[A.mode] ? A.mode : '\''safe'\'', s = (m) => '\'''\'', can'
+k 's = (m) => (m === sel ? '\'' s'\'' : '\'''\''), can' 's = (m) => '\'''\'', can'
 # PGSF18
 k '<em class="adang d4">危險程度:最高</em></button>`; // S1b 5' '</button>`; // S1b 5'
 # PGSF20

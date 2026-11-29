@@ -7322,7 +7322,7 @@
     seat_model_set: (b) => ['把 ' + fpAt(b.seat_id) + ' 換成 ' + b.model, [['夥伴', fpAt(b.seat_id)], ['模型', b.model, true], ['之後', '下一個回合起用新模型']]],
     seat_clear: (b) => ['清空 ' + fpAt(b.seat_id) + ' 開新的一段', [['夥伴', fpAt(b.seat_id), true], ['交接單', fpWhen(b.handoff_at)], ['之後', '舊對話不帶,新的一段先讀交接單']]],
     repo_register: (b) => ['登記程式倉 ' + b.name, [['倉', b.path], ['之後', '開夥伴只用名字,不再填路徑']]],
-    seat_open: (b) => ['開一位' + (FP_MODE[b.mode] || b.mode) + '的夥伴', [['倉', b.repo || '系統新開的資料夾'], ['權限', FP_MODE[b.mode] === '完全權限' ? '完全權限:跟你本人一樣' : FP_MODE[b.mode] || b.mode, b.mode === 'dgrs'], ['人格', ((personas().find(([u]) => u === b.persona_uid) || [])[1]) || b.persona_uid], ['可管的主機', Array.isArray(b.hosts) && b.hosts.length ? b.hosts.map((id) => ((S.hs && S.hs.list) || []).find((h) => h.id === id) || { name: id }).map((h) => h.name).join('、') + ';代連 = 交出 shell' : '', true], ['權限模板', b.tpl_uid ? ((ptOf(b.tpl_uid) || {}).name || b.tpl_uid) + ':' + (ptOf(b.tpl_uid) ? ptWords(ptItems(ptOf(b.tpl_uid).items)) : '') : '', true]]],
+    seat_open: (b) => ['開一位' + (FP_MODE[b.mode] || b.mode) + '的夥伴', [['倉', b.repo || '系統新開的資料夾'], ['權限', FP_MODE[b.mode] === '完全權限' ? '完全權限:跟你本人一樣' : b.mode === 'host' ? '管理主機:危險程度高' : FP_MODE[b.mode] || b.mode + ':不認得的模式,當成最高危險', b.mode !== 'safe' && b.mode !== 'work'], ['人格', ((personas().find(([u]) => u === b.persona_uid) || [])[1]) || b.persona_uid], ['可管的主機', Array.isArray(b.hosts) && b.hosts.length ? b.hosts.map((id) => ((S.hs && S.hs.list) || []).find((h) => h.id === id) || { name: id }).map((h) => h.name).join('、') + ';代連 = 交出 shell' : '', true], ['權限模板', b.tpl_uid ? ((ptOf(b.tpl_uid) || {}).name || b.tpl_uid) + ':' + (ptOf(b.tpl_uid) ? ptWords(ptItems(ptOf(b.tpl_uid).items)) : '') : '', true]]],
     seat_send_back: (b, f) => ['把 ' + fpAt(b.seat_id) + ' 的成果送回倉', [['夥伴', fpAt(b.seat_id)], ['頭', String((f && f.plan && f.plan.head) || '').slice(0, 10) || '(AIB 還沒給)'], ['目標分支', String((f && f.plan && (f.plan.branch || f.plan.target)) || '(AIB 還沒給)')]]],
     repo_push: (b) => ['推分支到遠端', [['倉', b.repo], ['分支', b.branch, true], ['範圍', '只推 web/ 開頭,不動其他分支']]],
     pr_open: (b) => ['開草稿 PR', [['倉', b.repo], ['分支', b.branch + ' → main'], ['標題', b.title, true]]],
@@ -7805,9 +7805,12 @@
   const COPILOT_LOGIN = '用 GitHub 帳號登入,不用金鑰';
   const BRAND_WHAT = { claude: '能對話、能改程式', codex: '能對話、能改程式', agy: '能對話、查資料', grok: '能對話、查即時資訊 · ' + GROK_X + ':X 搜尋在 xAI 伺服器上,AIB 關不掉;碰不到你的檔案,但讀得到 X 上的公開貼文', copilot: '能對話、查資料 · ' + COPILOT_LOGIN };
   const AP_MODE = { safe: ['討論研究', '低'], work: ['沙盒開發', '中'], dgrs: ['完全權限', '最高'] };
+  // 3e53b M1 / ebab8 11-29 10:30:不認得的模式一律照最高那一級寫,不退成 safe;沒有模式(還沒選)才當 safe
+  const apModeKnown = (m) => m === 'host' || Object.prototype.hasOwnProperty.call(AP_MODE, m);
+  const apModeOf = (m) => (m === 'host' ? ['管理主機', '高'] : apModeKnown(m) ? AP_MODE[m] : m ? [String(m), '最高'] : AP_MODE.safe);
+  const apDan = (m) => (!m || m === 'safe' ? 1 : m === 'work' ? 2 : m === 'host' ? 3 : 4);
   function seatModeTag(m) {
-    const k = m === 'host' ? ['管理主機', '高', 3] : AP_MODE[m] ? [AP_MODE[m][0], AP_MODE[m][1], m === 'dgrs' ? 4 : m === 'work' ? 2 : 1] : null;
-    return k ? `<em class="smode d${k[2]}" title="這一位開的模式">${esc(k[0])} · 危險程度:${esc(k[1])}</em>` : m ? `<em class="smode">${esc(String(m))}</em>` : '';
+    return m ? `<em class="smode d${apDan(m)}" title="這一位開的模式">${esc(apModeOf(m)[0])} · 危險程度:${esc(apModeOf(m)[1])}</em>` : '';
   }
   const AP_RK = 'ws.addRecent';
   const apSub = (key) => { const m = /^([a-z]+):(\d+)$/.exec(String(key || '')); const C = m && AP_CATS.find((x) => x.id === m[1]); return C && C.subs[Number(m[2])] ? { C, p: C.subs[Number(m[2])], i: Number(m[2]) } : null; };
@@ -8065,8 +8068,8 @@
   }
   function apMine(A) {
     const L = present().filter((x) => !isArch(x)), open = !!A.mine;
-    const rows = L.map((x) => { const id = x.seat_id, on = A.mineSeat === id, m = AP_MODE[x.mode] ? x.mode : 'safe';
-      return `<div class="apmst ${on ? 'open' : ''}"><button type="button" class="apmrh" data-apms="${esc(id)}" aria-expanded="${on}">${typeof brandBox === 'function' ? brandBox(x.provider, 'apmav') : '<span class="apmav" aria-hidden="true">✳</span>'}<span class="apmnm"><b>@${esc(seatShort(x))}</b><i>${esc(x.persona_name || '')}</i></span><em class="adang d${m === 'dgrs' ? 4 : m === 'work' ? 2 : 1}">${esc(AP_MODE[m][0])}</em><i class="apchev" aria-hidden="true">⌄</i></button>${mgNextHtml(x)}${on ? `<div class="apmrb">${apCmp({ mode: m }, { ro: true })}${m === 'host' ? hsLogHtml(id) : ''}<div class="aplab">套用我的權限模板</div>${ptSeatBox(x) || `<div class="apn apwarn">${esc(AP_MINE_NO)}</div>`}<div class="aplab">一直允許的位址</div>${netAllowHtml(id)}</div>` : ''}</div>`; }).join('');
+    const rows = L.map((x) => { const id = x.seat_id, on = A.mineSeat === id, m = x.mode || 'safe';
+      return `<div class="apmst ${on ? 'open' : ''}"><button type="button" class="apmrh" data-apms="${esc(id)}" aria-expanded="${on}">${typeof brandBox === 'function' ? brandBox(x.provider, 'apmav') : '<span class="apmav" aria-hidden="true">✳</span>'}<span class="apmnm"><b>@${esc(seatShort(x))}</b><i>${esc(x.persona_name || '')}</i></span><em class="adang d${apDan(m)}">${esc(apModeOf(m)[0])}</em><i class="apchev" aria-hidden="true">⌄</i></button>${mgNextHtml(x)}${on ? `<div class="apmrb">${apCmp({ mode: m }, { ro: true })}${m === 'host' ? hsLogHtml(id) : ''}<div class="aplab">套用我的權限模板</div>${ptSeatBox(x) || `<div class="apn apwarn">${esc(AP_MINE_NO)}</div>`}<div class="aplab">一直允許的位址</div>${netAllowHtml(id)}</div>` : ''}</div>`; }).join('');
     return `<div class="apmine ${open ? 'open' : ''}"><button type="button" class="apmh" data-apmine="1" aria-expanded="${open}"><b>我的 AI 夥伴 · 隨時改權限</b>${netDot()}<span class="apex">${L.length} 位在工作</span><i class="apchev" aria-hidden="true">⌄</i></button>${open ? `<div class="apmb"><div class="apask"><div class="aplab">⚠️ 需要你決定</div>${netAskHtml()}</div><div class="apask"><div class="aplab">✍️ 夥伴想改自己的人格卡</div>${ppHtml()}</div><div class="apask"><div class="aplab">🔑 密語備援</div>${pwHtml()}</div>${rows || '<div class="apn">現在沒有在工作的夥伴</div>'}</div>` : ''}</div>`;
   }
   // 合併類似(示意 mergeBtn / mergePanel / mergePreview):人格 / 第二大腦 / 角色,自動找出名字很像的,一組一組選要留哪個、哪些不併,再看預覽。
@@ -8291,7 +8294,7 @@
     const v = apNet(pv, m); return v ? NET_WORDS[v] : '';
   }
   function apCmp(A, ok) {
-    const M = [['safe', '討論研究'], ['work', '沙盒開發'], ['host', AP_HOST_NAME], ['dgrs', '完全權限']], sel = AP_LEVEL[A.mode] ? A.mode : 'safe', s = (m) => (m === sel ? ' s' : ''), can = (m) => !(ok && ok.ro) && (m === 'safe' || !!(ok && ok[m]));
+    const M = [['safe', '討論研究'], ['work', '沙盒開發'], ['host', AP_HOST_NAME], ['dgrs', '完全權限']], sel = AP_LEVEL[A.mode] ? A.mode : A.mode ? 'dgrs' : 'safe', s = (m) => (m === sel ? ' s' : ''), can = (m) => !(ok && ok.ro) && (m === 'safe' || !!(ok && ok[m]));
     // 3e53b:aibd 給了 capabilities.net,「自己連外網」那格就照它(enforced / hint / off),不再寫 🚧
     const cell = (m, k) => { const v = AP_LEVEL[m][k], nt = AP_NOTE[m + ':' + k], nv = k === 'net' && ok && ok.net ? apNet(ok.net, m) : ''; if (nv) return `<i class="${nv === 'hint' ? 'w' : nv === 'enforced' ? 'y' : 'n'}${s(m)}" title="${esc(NET_WORDS[nv])}">${NET_CELL[nv]}</i>`; if (k === 'host' && !v) return `<i class="p${s(m)}">另開⁴</i>`; return v === 'p' ? `<i class="p${s(m)}">提案²</i>` : v === 't' ? `<i class="y${s(m)}">✓<small>🚧³</small></i>` : v === 'n' ? `<i class="y${s(m)}">✓<small>🚧⁷</small></i>` : v ? `<i class="y${s(m)}">✓${nt ? `<small>${nt}</small>` : ''}</i>` : `<i class="n${s(m)}">—</i>`; };
     // 表頭可以點來選;那一顆開不了(預覽區完全權限、這一版還沒有管理主機)就只是字,不能選
@@ -8302,7 +8305,7 @@
     const pn = A.persona ? ((personas().find(([u]) => u === A.persona) || [])[1] || A.persona) : '未選人格';
     const run = (S.sessions || []).filter((x) => x.state === 'running' || x.state === 'starting').length, mx = S.maxRun || 8;
     const mn = (A.mates || []).length;
-    return `${pv.name} · ${(AP_MODE[A.mode] || AP_MODE.safe)[0]} · ${pn}${mn ? ' + ' + mn + ' 搭檔' : ''} · 現在 ${run}/${mx} 位在工作${run + 1 + mn > mx ? ',會排隊' : ''}${pv.key === 'grok' ? ' · ' + GROK_X : ''}`;
+    return `${pv.name} · ${apModeOf(A.mode)[0]} · ${pn}${mn ? ' + ' + mn + ' 搭檔' : ''} · 現在 ${run}/${mx} 位在工作${run + 1 + mn > mx ? ',會排隊' : ''}${pv.key === 'grok' ? ' · ' + GROK_X : ''}`;
   }
   // 示意 .src:人格 N · 第二大腦 N · 角色 N · 倉 N · 席 N,讀自這台 AIB
   function apSrc() { const R = S.reg || {}; return `人格 ${personas().length} · 第二大腦 ${(R.brains || []).length} · 角色 ${roleList().length} · 倉 ${addRepos().length} · ${apCounts()}`; }
@@ -8867,7 +8870,7 @@
     const hoN = A.ho ? String(A.ho).split(/[\\/]/).pop() : '不帶';
     const set = A.plan ? `<div class="apblk apset"><div class="aplab"><span class="apstep">${apRecent().length ? 3 : 2}</span><b>帶出的設定</b>點任一列展開、直接改</div>
       ${apRow(A, 'brand', 'AI', esc(apPvModel(pv, A) ? pv.name + ' · ' + ((pv.models.find((m) => m.id === A.model) || {}).label || A.model) : apPvLabel(pv)), `${brand}`)}
-      ${apRow(A, 'mode', '模式與權限', (A.tpl && ptOf(A.tpl) ? esc(ptOf(A.tpl).name) + ' <em class="ptex">我的模板 · 底 ' + esc((AP_MODE[A.mode] || AP_MODE.safe)[0]) + '</em> ' : esc((AP_MODE[A.mode] || AP_MODE.safe)[0])) + ` <em class="adang d${A.mode === 'dgrs' ? 4 : A.mode === 'host' ? 3 : A.mode === 'work' ? 2 : 1}">危險程度:${esc((AP_MODE[A.mode] || AP_MODE.safe)[1])}</em>`, `<div class="amds">${mode}</div>${winHost && !(S.version && S.version.capabilities && (S.version.capabilities.net || S.version.capabilities.mode_net)) ? `<div class="apn">${esc(HS_WIN_NET)}</div>` : ''}${ptBlock(A)}${apCmp(A, { work: canW, dgrs: canD && !inPreview(), host: hsCan(pv) && !hsWinWait(), net: pv })}${ptFine(A)}`)}
+      ${apRow(A, 'mode', '模式與權限', (A.tpl && ptOf(A.tpl) ? esc(ptOf(A.tpl).name) + ' <em class="ptex">我的模板 · 底 ' + esc(apModeOf(A.mode)[0]) + '</em> ' : esc(apModeOf(A.mode)[0])) + ` <em class="adang d${apDan(A.mode)}">危險程度:${esc(apModeOf(A.mode)[1])}</em>`, `<div class="amds">${mode}</div>${winHost && !(S.version && S.version.capabilities && (S.version.capabilities.net || S.version.capabilities.mode_net)) ? `<div class="apn">${esc(HS_WIN_NET)}</div>` : ''}${ptBlock(A)}${apCmp(A, { work: canW, dgrs: canD && !inPreview(), host: hsCan(pv) && !hsWinWait(), net: pv })}${ptFine(A)}`)}
       ${A.mode === 'host' ? hsRow(A) : hsRowOff(A)}
       ${repoBlk.trim() ? apRow(A, 'repo', '存哪裡', esc(curRepo(A) || (A.withSeat ? '跟 @' + seatShort(seatById(A.withSeat) || { seat_id: A.withSeat }) + ' 同一個資料夾' : '系統新開的資料夾')), repoBlk) : ''}
       ${apRow(A, 'persona', '人格', esc(apPersonaSum(A, pn)), `${mgBtn(A, 'persona')}${mgPanel(A, 'persona')}${PS.length ? `<div class="apsel"><b>${esc(pn || '')}</b></div>` : ''}${pers}${rgNote('persona')}${rgArchHtml('persona')}${regForm('persona')}`)}

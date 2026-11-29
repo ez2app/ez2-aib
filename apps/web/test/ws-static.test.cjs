@@ -123,7 +123,7 @@ for (const c of ['owner_check_unavailable', 'owner_check_not_approved', 'preview
   for (const fn of fs.readdirSync(dd).filter((x) => /\.(js|html)$/.test(x)).sort()) fs.readFileSync(path.join(dd, fn), 'utf8').split('\n').forEach((l, i) => { const t = l.toLowerCase(); if (t.includes(' style="') || t.includes(" style='") || t.includes('<style')) bad.push(fn + ':' + (i + 1)); });
   ok(bad.length === 0, 'reason: page_csp_inline_style ' + bad.join(',')); }
 // S1d(ORDER-s1fix 第 7 條):席位窗上方寫模式名稱 + 危險程度,不是 safe / work 代碼
-{ const src = (ws.match(/  const AP_MODE = [^\n]*\n  function seatModeTag\(m\) \{\n[\s\S]*?\n  \}\n/) || [''])[0];
+{ const src = (ws.match(/  const AP_MODE = [^\n]*\n[\s\S]*?\n  function seatModeTag\(m\) \{\n[\s\S]*?\n  \}\n/) || [''])[0];
   const cx = vm.createContext({ esc: (x) => String(x) }); vm.runInContext(src + '\nthis.T = seatModeTag;', cx);
   ok(cx.T('work') === '<em class="smode d2" title="這一位開的模式">沙盒開發 · 危險程度:中</em>' && /管理主機 · 危險程度:高/.test(cx.T('host')) && /smode d4/.test(cx.T('dgrs')) && cx.T('') === '', 'reason: s1d_seat_mode_tag');
   ok(ws.includes("<small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}"), 'reason: s1d_seat_mode_wired'); }
@@ -771,6 +771,19 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(/if \(dwf\) \{ const di = document\.querySelector\('\[data-drvwhy\]'\)/.test(ws) && /'drvwhy' in e\.target\.dataset\) \{ DRV\.why = e\.target\.value; return; \}/.test(ws), 'reason: drive_reason_loses_focus');
   // 一分鐘最多讀一次
   ok(/Date\.now\(\) - DRV\.at < 60000/.test(seg), 'reason: drive_polls_too_often');
+}
+
+// 3e53b M1 / ebab8 11-29 10:30:host 席是高危險;不認得的模式照最高寫,不退成 safe;每個後端認得的模式頁面都有名字與危險程度
+{
+  const a = ws.indexOf('  const apModeKnown = '), b = ws.indexOf('  function seatModeTag(m) {', a), c = ws.indexOf('\n  }\n', b) + 4;
+  const i = ws.indexOf('  const AP_MODE = {'), sb = { esc: (x) => String(x).replace(/</g, '&lt;') }; vm.createContext(sb);
+  vm.runInContext(ws.slice(i, ws.indexOf('\n', i)) + '\n' + ws.slice(a, c) + '\nthis.X = { apModeOf, apDan, seatModeTag };', sb); const X = sb.X;
+  const seatModes = (fs.readFileSync(path.join(__dirname, '../../../crates/aib-seatopen/src/lib.rs'), 'utf8').match(/pub const SEAT_MODES: &\[&str\] = &\[([^\]]*)\]/) || [])[1].match(/[a-z]+/g);
+  ok(seatModes.includes('host') && seatModes.every((m) => X.apModeOf(m)[0] !== m && ['低', '中', '高', '最高'].includes(X.apModeOf(m)[1])), 'reason: mode_without_page_words ' + seatModes.join());
+  ok(X.apModeOf('host').join() === '管理主機,高' && X.apDan('host') === 3 && X.seatModeTag('host').includes('smode d3') && X.apDan('safe') === 1 && X.apDan('work') === 2 && X.apDan('dgrs') === 4, 'reason: host_mode_level');
+  ok(X.apModeOf('zzz').join() === 'zzz,最高' && X.apDan('zzz') === 4 && X.apDan('constructor') === 4 && X.apModeOf('constructor')[1] === '最高' && X.apModeOf('').join() === '討論研究,低' && X.apDan('') === 1 && X.seatModeTag('zzz').includes('危險程度:最高') && X.seatModeTag('') === '', 'reason: unknown_mode_shown_as_safe');
+  ok(ws.includes("m = x.mode || 'safe';") && ws.includes('<em class="adang d${apDan(m)}">${esc(apModeOf(m)[0])}</em>') && ws.includes("sel = AP_LEVEL[A.mode] ? A.mode : A.mode ? 'dgrs' : 'safe'") && ws.includes('· ${apModeOf(A.mode)[0]} · ${pn}') && ws.includes('<em class="adang d${apDan(A.mode)}">危險程度:${esc(apModeOf(A.mode)[1])}</em>') && !/AP_MODE\[A\.mode\] \|\| AP_MODE\.safe/.test(ws), 'reason: mode_falls_back_to_safe');
+  ok(ws.includes("b.mode === 'host' ? '管理主機:危險程度高' : FP_MODE[b.mode] || b.mode + ':不認得的模式,當成最高危險', b.mode !== 'safe' && b.mode !== 'work']"), 'reason: fp_card_host_not_marked');
 }
 
 // §28 D9 頁面不叫人開終端機(519d0 DECISION-council-driveweb r1;1a93b PREREAD-d9-noterminal)
@@ -1863,7 +1876,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   { const fw = (ws.match(/    net_card_answer: \(b\) => [^\n]*\n/) || [''])[0]; ok(fw.includes("['開放', o.id ? netAlwaysWords(o, c) : String(b.choice), true]].concat(b.choice === 'always' ? [['影響', netAlwaysWho(c), true]] : [])") && fw.includes("['目的地', String(c.dest_ip || '') + ':' + String(c.dest_port || ''), true]"), 'reason: net_fp_card'); }
   // 我的 AI 夥伴(示意 #seatsBox):整塊預設收合;逐位展開 = 它的模式那欄亮、表頭全不能點;改權限 / 請求卡 / 一直允許寫這一版還沒有
   { const cm = vm.createContext({ esc: (x) => String(x), ptSeatBox: () => '', ppHtml: () => '<i>PP</i>', pwHtml: () => '<i>PW</i>', AP_HOST_NAME: '管理主機', AP_MODE: { safe: ['討論研究', '低'], work: ['沙盒開發', '中'], dgrs: ['完全權限', '最高'] }, isArch: () => false, seatShort: (x) => x.seat_id, present: () => [{ seat_id: 'a1', mode: 'work', persona_name: '寫手' }, { seat_id: 'b2', mode: 'dgrs' }], hasAct: () => null, S: {}, setTimeout: () => 0 });
-    vm.runInContext(NETBLK + (ws.match(/  const AP_PERMS = [^\n]*\n  const AP_LEVEL = [^\n]*\n/) || [''])[0] + (ws.match(/  const AP_NOTE = [^\n]*\n/) || [''])[0] + (ws.match(/  const AP_MINE_NO = [^\n]*\n  const AP_ASK_NO = [^\n]*\n/) || [''])[0] + fnSrc('apCmp') + fnSrc('apMine') + '\nthis.apMine = apMine;', cm);
+    vm.runInContext(NETBLK + (ws.match(/  const apModeKnown = [^\n]*\n  const apModeOf = [^\n]*\n  const apDan = [^\n]*\n/) || [''])[0] + (ws.match(/  const AP_PERMS = [^\n]*\n  const AP_LEVEL = [^\n]*\n/) || [''])[0] + (ws.match(/  const AP_NOTE = [^\n]*\n/) || [''])[0] + (ws.match(/  const AP_MINE_NO = [^\n]*\n  const AP_ASK_NO = [^\n]*\n/) || [''])[0] + fnSrc('apCmp') + fnSrc('apMine') + '\nthis.apMine = apMine;', cm);
     const h0 = cm.apMine({}), h1 = cm.apMine({ mine: true }), h2 = cm.apMine({ mine: true, mineSeat: 'a1' });
     ok(h0.includes('aria-expanded="false"><b>我的 AI 夥伴 · 隨時改權限</b><span class="apex">2 位在工作</span>') && !h0.includes('data-apms'), 'reason: s1b_mine_closed');
     ok(h1.includes('data-apms="a1"') && h1.includes('data-apms="b2"') && h1.includes('這一版 AIB 還沒有(現在一律擋)') && !h1.includes('class="apcmp'), 'reason: s1b_mine_rows');
