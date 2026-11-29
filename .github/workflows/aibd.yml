@@ -146,7 +146,7 @@ jobs:
     # has its own timeout-minutes now, so one stuck step no longer holds the cell for the whole job limit
     # (step value = slowest GitHub-runner time of that step in the two runs above x 2.7, the slowest self-hosted /
     # GitHub ratio over 18 knife steps, x 3, rounded up to 5 minutes, at least 10)
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 360 }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 120 || 360 }}
     strategy:
       fail-fast: false
       matrix:
@@ -302,7 +302,7 @@ jobs:
       # must turn its own test red (RULES §21: knives live here, not in a list file).
       - name: tidy-scan knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS'
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -407,7 +407,7 @@ jobs:
       # ledger away and must turn its own test red.
       - name: aib-idea knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-idea knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -529,7 +529,7 @@ jobs:
       # gate away and must turn its own test red.
       - name: aib-review knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-review knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -609,7 +609,7 @@ jobs:
       # turn its own test red.
       - name: aib-persona knives
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-persona knives')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -680,7 +680,7 @@ jobs:
       # rule of the pure decision and must turn its own test red (knife.py restores the file).
       - name: aib-thermal knives
         if: env.RUN == 'true' && runner.os != 'Windows' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-thermal knives')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -755,7 +755,7 @@ jobs:
       # judged count. Each knife drops one condition and must turn its own test red.
       - name: aib-flaky run context knives
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-flaky run context knives')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -828,7 +828,7 @@ jobs:
       # and must turn its own test red; the tests' messages name the rule (RULES §15.17).
       - name: aib-public-leak knives
         if: env.RUN == 'true' && runner.os == 'macOS'
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -928,7 +928,7 @@ jobs:
       # restores the file and checks the named test failed).
       - name: procwatch listing knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'procwatch listing knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -1052,7 +1052,7 @@ jobs:
       # OS. Each knife breaks one rule and must turn its own test red.
       - name: aib-sys thermal knives
         if: env.RUN == 'true' && runner.os != 'Windows' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-sys thermal knives')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -1099,7 +1099,7 @@ jobs:
       # its own test red; a knife keeps every binding used (`&& false`).
       - name: aibd thermal guard knives
         if: env.RUN == 'true' && runner.os != 'Windows' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aibd thermal guard knives')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -1157,7 +1157,7 @@ jobs:
       # unused, a dead-code error under -D warnings, so the knife missed with no test run (11-10).
       - name: aib-lease insert knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-lease insert knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -1240,7 +1240,7 @@ jobs:
             -- cargo test -p aib-lease --locked --lib the_runner_outlives_a_hangup_without_nohup
       - name: seats / sessions / output knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'seats / sessions / output knives (macOS)')
-        timeout-minutes: 35
+        timeout-minutes: 105
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -1401,7 +1401,7 @@ jobs:
       # (one alert per outage). Each knife must turn its own test red.
       - name: A11-1 seat_meta / alive knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'A11-1 seat_meta / alive knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -1469,7 +1469,7 @@ jobs:
       # own test red.
       - name: A11-2 alive knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'A11-2 alive knives (macOS)')
-        timeout-minutes: 25
+        timeout-minutes: 75
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -1563,7 +1563,7 @@ jobs:
       # turn its own unit test red. Bindings stay used (-D warnings).
       - name: G1 fork-watch knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'G1 fork-watch knives (macOS)')
-        timeout-minutes: 20
+        timeout-minutes: 60
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -1659,7 +1659,7 @@ jobs:
       # program before exec until it is recorded. Each knife must turn its test red.
       - name: held-before-exec knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS'
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -1751,7 +1751,7 @@ jobs:
       # (`&& false`), RUSTFLAGS has -D warnings.
       - name: allowlist knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'allowlist knives (macOS)')
-        timeout-minutes: 20
+        timeout-minutes: 60
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -1863,7 +1863,7 @@ jobs:
       # say 要改 for 不通過, an acceptance run may not. Each knife turns its own test red and still builds.
       - name: aib-core first line knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-core first line knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -1897,7 +1897,7 @@ jobs:
         if: env.RUN == 'true' && runner.os == 'Windows'
         # Windows 10: the three os=windows scripts (knives-p11-win.sh alone was 44 s with the wiring step,
         # job 133708727198); each script also has its own watchdog (header timeout=, default 30m)
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -1910,7 +1910,7 @@ jobs:
       # rule broken on purpose turns its own test red, and the provider list pinned to 1.x drifts red
       - name: aib-seatopen knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-seatopen knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -1977,7 +1977,7 @@ jobs:
       # turns its own test red (§15.17)
       - name: aib-stalehead knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-stalehead knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2013,7 +2013,7 @@ jobs:
       # (no dead code, no unused bindings) so the red comes from the named test, not from a compile error.
       - name: aib-expect knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-expect knives (macOS)')
-        timeout-minutes: 15
+        timeout-minutes: 45
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2188,7 +2188,7 @@ jobs:
       # under -D warnings, so the red comes from the named test. DQ1/DQ6/DQ7 bite the 7910-cell spec fixture.
       - name: aib-dmq knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-dmq knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2221,7 +2221,7 @@ jobs:
              spec_fixture every_cell_matches_the_python_queue
       - name: aib-dmq-store knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-dmq-store knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2257,7 +2257,7 @@ jobs:
              a_timed_out_transition_lock_is_lock_timeout_and_changes_nothing
       - name: aib-dmq-store recv knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-dmq-store recv knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2292,7 +2292,7 @@ jobs:
              wait_by_the_seat_or_its_agent_and_clearing_it
       - name: aib-release trial knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-release trial knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2327,7 +2327,7 @@ jobs:
       # atomic with the Python queue; the status line refresh changes only the time.
       - name: aib-seatops dm close knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-seatops dm close knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2365,7 +2365,7 @@ jobs:
       # the test that asserts its refusal code red
       - name: aib-release host-build knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-release host-build knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2409,7 +2409,7 @@ jobs:
         # 25 (90856, ebab8 19:10): each knife edits ctl.rs and rebuilds aibd's lib tests, 3.5-6 min on
         # macos-latest; this step took 9 min on main 08dcf8d6cb, 11 on #890 b2f6300f25, and ran out at 15
         # on #900 cb6c9e7fb2 and d347c5d86a after 3 knives
-        timeout-minutes: 25
+        timeout-minutes: 75
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2420,7 +2420,7 @@ jobs:
       # test red; the whole flow test is the positive path.
       - name: pairing knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(steps.kgate.outputs.skip_files || ',', ',scripts/knives-pairing.sh,')
-        timeout-minutes: 25
+        timeout-minutes: 75
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2430,7 +2430,7 @@ jobs:
       # Static files (ADR 0006 §6): each knife breaks one rule and must turn its own test red.
       - name: static file knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(steps.kgate.outputs.skip_files || ',', ',scripts/knives-static.sh,')
-        timeout-minutes: 20
+        timeout-minutes: 60
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2442,7 +2442,7 @@ jobs:
       # E3 / E4 turn the contract-order test red.
       - name: ErrorCode knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS'
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2453,7 +2453,7 @@ jobs:
       # must turn its own test red.
       - name: aib-signlint knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(steps.kgate.outputs.skip_files || ',', ',scripts/knives-signlint.sh,')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2464,7 +2464,7 @@ jobs:
       # check away and must turn its own test red; every knife still builds under -D warnings.
       - name: aib-approve knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(steps.kgate.outputs.skip_files || ',', ',scripts/knives-approve.sh,')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2475,7 +2475,7 @@ jobs:
       # and must turn that check's own test red (RULES §21: knives live here, not in scripts/).
       - name: aib-reflect knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-reflect knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2590,7 +2590,7 @@ jobs:
       # POST /api/v1/seats/open or the seat rows away and must turn its own test red.
       - name: seat open knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'seat open knives (macOS)')
-        timeout-minutes: 20
+        timeout-minutes: 60
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2697,7 +2697,7 @@ jobs:
       # keeps the build clean under -D warnings, so the red comes from the named test.
       - name: aib-plan gate knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-plan gate knives (macOS)')
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -2740,7 +2740,7 @@ jobs:
       # knife takes one check away and must turn its own test red; every knife still builds.
       - name: aib-slice knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-slice knives (macOS)')
-        timeout-minutes: 95
+        timeout-minutes: 240
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -3504,7 +3504,7 @@ jobs:
       # keeps the code building (no arm made unreachable, nothing left unused).
       - name: aib-consent knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-consent knives (macOS)')
-        timeout-minutes: 15
+        timeout-minutes: 45
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -3665,7 +3665,7 @@ jobs:
           test "$pass" -eq 20
       - name: aib-sys job knives (Windows)
         if: env.RUN == 'true' && runner.os == 'Windows'
-        timeout-minutes: 15
+        timeout-minutes: 45
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -3674,7 +3674,7 @@ jobs:
         run: ./scripts/check-win-job-knives.sh
       - name: aib-sys session knives (Windows)
         if: env.RUN == 'true' && runner.os == 'Windows'
-        timeout-minutes: 10
+        timeout-minutes: 30
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -3711,7 +3711,7 @@ jobs:
             a_failed_root_open_kills_and_confirms_the_whole_tree
       - name: aibd Windows session adapter knives (Windows)
         if: env.RUN == 'true' && runner.os == 'Windows'
-        timeout-minutes: 20
+        timeout-minutes: 60
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"
@@ -3989,9 +3989,10 @@ jobs:
     needs: changes
     # changes red / skipped ⇒ still reach the step below that turns the cell red (else a required cell just waits)
     if: ${{ !cancelled() }}
+    # 180 (ebab8 11-29 20:1x): twice the 90 below, for a macOS runner twice as slow (#906 run 46252525314).
     # 90: ~41 min inside the macOS rust cell (11-12), 51.5 min as its own job on #732 run 43273505548 (cache
     # restore + compile included); 60 left under 9 min of room (c477a 11-13, f1fae FALLBACK #732)
-    timeout-minutes: 90
+    timeout-minutes: 180
     # no Rust path touched ⇒ same cell name, on ubuntu, one line (this condition and RUN below say the same thing)
     # n08 (Andy 11-14 20:26): same self-hosted condition as the rust job above (repository variable
     # AIB_MAC_SELFHOSTED 'on', a pull request from a branch of this repository, integ/ or release/ or the
@@ -4117,7 +4118,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: ["1/4", "2/4", "3/4", "4/4"]
-    timeout-minutes: 150
+    # 260 / step 240 (11-29 20:1x, as the macOS cells: #906 cell 1/4 took about 99 of its 140 minutes); before 150 / 140
+    timeout-minutes: 260
     runs-on: ubuntu-latest
     env:
       RUN: ${{ needs.changes.outputs.run != 'false' }}
@@ -4216,7 +4218,7 @@ jobs:
         run: echo "AIB_SHADOW_KNIFE_T0=$(date +%s)" >> "$GITHUB_ENV"
       - name: crate knives
         if: env.RUN == 'true'
-        timeout-minutes: 140
+        timeout-minutes: 240
         shell: bash
         env:
           AIB_KNIVES_SHARD: ${{ matrix.shard }}
@@ -4239,7 +4241,15 @@ jobs:
           cargo run -q --locked -p aib-xtask -- knife-shards plan --shards "${AIB_KNIVES_SHARD#*/}" \
             --secs crates/aib-knife/knife-secs.tsv --list "$RUNNER_TEMP/knives-list.txt" > "$RUNNER_TEMP/knives-plan.tsv"
           cargo run -q --locked -p aib-xtask -- knife-shards limits \
-            --secs crates/aib-knife/knife-secs.tsv > "$RUNNER_TEMP/knives-limits.tsv"
+            --secs crates/aib-knife/knife-secs.tsv > "$RUNNER_TEMP/knives-limits-1x.tsv"
+          # a slow runner (ebab8 / 3e53b 11-29 20:1x): each script gets three times its limit, at most the 240
+          # minutes run-knives.sh takes — the afternoon's scripts ran up to 2.99 times their seconds in the table
+          # (90856, #905 run 46243805982) and tonight's runners were about twice as slow. A line that is not
+          # <minutes><tab><path> stops the step (run-knives.sh would refuse the file anyway)
+          awk -F'\t' 'NF != 2 || $1 !~ /^[0-9]+$/ { print "knives-limits line not understood: " $0 > "/dev/stderr"; bad = 1; next }
+            { m = $1 * 3; if (m > 240) m = 240; print m "\t" $2 }
+            END { exit bad }' "$RUNNER_TEMP/knives-limits-1x.tsv" > "$RUNNER_TEMP/knives-limits.tsv"
+          test -s "$RUNNER_TEMP/knives-limits.tsv"
           export AIB_KNIVES_PLAN="$RUNNER_TEMP/knives-plan.tsv"
           export AIB_KNIVES_LIMITS="$RUNNER_TEMP/knives-limits.tsv"
           # every script's seconds are kept (the artifact below): the table the plan is made from
@@ -4305,6 +4315,9 @@ jobs:
     name: crate knives (macOS, ${{ matrix.shard }})
     needs: changes
     if: ${{ !cancelled() }}
+    # Step 240 / job 260 minutes, and each script's own limit three times what `knife-shards limits` says (ebab8,
+    # 3e53b 11-29 20:1x, #906 run 46252525314: the macOS runners ran about twice as slow as in the afternoon, four
+    # cells were 73-82 minutes in with none done; a limit that only fits a fast runner is red on a slow one). Before:
     # Step 120 / job 140 minutes (fc7f9 11-29, #905 run 46243805982 cell 2/8): eight cells plan about 4600 s each and
     # the cell ran past 80 minutes.
     # Eight cells (fc7f9 11-29, #904 round 6): with the split knife files and their seconds rows `knife-shards plan`
@@ -4324,7 +4337,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
-    timeout-minutes: 140
+    timeout-minutes: 260
     runs-on: ${{ needs.changes.outputs.run == 'false' && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
           && ((github.event_name == 'pull_request'
@@ -4375,7 +4388,7 @@ jobs:
         run: echo "AIB_SHADOW_KNIFE_T0=$(date +%s)" >> "$GITHUB_ENV"
       - name: crate knives (macOS-only)
         if: env.RUN == 'true'
-        timeout-minutes: 120
+        timeout-minutes: 240
         shell: bash
         env:
           AIB_KNIVES_SHARD: ${{ matrix.shard }}
@@ -4393,7 +4406,15 @@ jobs:
           cargo run -q --locked -p aib-xtask -- knife-shards plan --shards "${AIB_KNIVES_SHARD#*/}" \
             --secs crates/aib-knife/knife-secs.tsv --list "$RUNNER_TEMP/knives-list.txt" > "$RUNNER_TEMP/knives-plan.tsv"
           cargo run -q --locked -p aib-xtask -- knife-shards limits \
-            --secs crates/aib-knife/knife-secs.tsv > "$RUNNER_TEMP/knives-limits.tsv"
+            --secs crates/aib-knife/knife-secs.tsv > "$RUNNER_TEMP/knives-limits-1x.tsv"
+          # a slow runner (ebab8 / 3e53b 11-29 20:1x): each script gets three times its limit, at most the 240
+          # minutes run-knives.sh takes — the afternoon's scripts ran up to 2.99 times their seconds in the table
+          # (90856, #905 run 46243805982) and tonight's runners were about twice as slow. A line that is not
+          # <minutes><tab><path> stops the step (run-knives.sh would refuse the file anyway)
+          awk -F'\t' 'NF != 2 || $1 !~ /^[0-9]+$/ { print "knives-limits line not understood: " $0 > "/dev/stderr"; bad = 1; next }
+            { m = $1 * 3; if (m > 240) m = 240; print m "\t" $2 }
+            END { exit bad }' "$RUNNER_TEMP/knives-limits-1x.tsv" > "$RUNNER_TEMP/knives-limits.tsv"
+          test -s "$RUNNER_TEMP/knives-limits.tsv"
           export AIB_KNIVES_PLAN="$RUNNER_TEMP/knives-plan.tsv"
           export AIB_KNIVES_LIMITS="$RUNNER_TEMP/knives-limits.tsv"
           bash crates/aib-knife/run-knives.sh rust 2>&1 | tee "$RUNNER_TEMP/knives-run.out"
@@ -4541,7 +4562,8 @@ jobs:
     if: ${{ !cancelled() }}
     # 90: ~29 min inside the macOS rust cell (11-12), but as its own job on #732 run 43273505548 it was cancelled at
     # 60 min with 408 of its knives bitten and none missed (c477a 11-13, f1fae FALLBACK #732)
-    timeout-minutes: 90
+    # 180 (ebab8 11-29 20:1x): twice the 90 it had, for a macOS runner twice as slow
+    timeout-minutes: 180
     # no Rust path touched, or (S66-0d) a pull request that leaves aib-cloud-host's closure alone ⇒ same cell
     # name, on ubuntu, one line (this condition and RUN below say the same thing); the step-level skip keeps the
     # required cell green instead of skipped. RUN false also skips the cache restore and save below.
