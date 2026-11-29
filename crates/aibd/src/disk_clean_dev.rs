@@ -1153,6 +1153,38 @@ mod tests {
         assert!(t.exists() && home.join("proj").join("was").exists());
     }
 
+    /// DC16, the plan's own look: `apply` is the plan and then the move, and each looks at the
+    /// entry again, so the test above stays green with either look gone. This one reads the
+    /// plan alone (the look right before the move has its own in disk_clean's tests).
+    #[test]
+    fn the_plan_does_not_take_a_build_cache_swapped_after_the_scan() {
+        let h = tempfile::tempdir().expect("tmp");
+        let home = h.path().join("home");
+        let t = home.join("proj").join("target");
+        cargo_target(&t);
+        let r = roots(&home);
+        let rule = build_rule();
+        let (c, _) = scan_rule(&rule, &r, Some(&[]), later());
+        assert_eq!(c.len(), 1);
+        let scan = Scan {
+            id: "cs_t".into(),
+            at: secs(later()),
+            rows: c.into_iter().map(|c| ("c_0".to_owned(), c)).collect(),
+        };
+        std::fs::rename(&t, home.join("proj").join("was")).expect("mv");
+        cargo_target(&t);
+        let plan =
+            crate::disk_clean::plan_apply(&scan, &["c_0".into()], &[rule], &r, Some(&[]), later());
+        assert_eq!(
+            plan,
+            vec![crate::disk_clean::Planned::Skip {
+                id: "c_0".into(),
+                reason: "changed"
+            }],
+            "reason: swapped_build_cache_planned"
+        );
+    }
+
     /// L2 (f163c REVIEW-chain-6770f-f163c-1b78c277): a sparse disk image says it is 16 GiB and
     /// holds nothing: the big item and a build row show what it takes on disk, not its length
     /// (Unix: a file made longer without writing is sparse; Windows: aib-sys ondisk's own test)
