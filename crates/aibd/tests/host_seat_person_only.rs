@@ -242,6 +242,24 @@ async fn another_seats_words_do_not_reach_a_host_seat_and_the_owners_do() {
     assert_eq!(r.code, 200, "reason: the_owners_call_not_read {}", r.body);
     assert_eq!(r.json["message"]["body"], "owner-words-fig", "{}", r.body);
 
+    // no timed sentence is set on it (Andy 11-29 13:0x): refused before the owner is asked
+    let asked = n.load(std::sync::atomic::Ordering::SeqCst);
+    let r = act(
+        &d,
+        &page,
+        json!({"type": "seat_tick_set", "seat_id": h, "every_min": 20, "text": "tick-words-nashi"}),
+    )
+    .await;
+    assert_eq!(r.code, 403, "reason: a_tick_set_on_a_host_seat {}", r.body);
+    assert_eq!(r.json["code"], "host_seat_no_tick", "{}", r.body);
+    assert!(r.json.get("ticket").is_none(), "{}", r.body);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(
+        n.load(std::sync::atomic::Ordering::SeqCst),
+        asked,
+        "reason: the_owner_was_asked_for_a_host_tick"
+    );
+
     // no check and no fetch for it, by its mode (3e53b REVIEW-jia9): asked before its role
     // on a node and before its folder
     let r = act(&d, &th, json!({"type": "verify_seat", "seat_id": a})).await;

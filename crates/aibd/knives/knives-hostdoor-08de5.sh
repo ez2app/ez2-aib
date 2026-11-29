@@ -78,3 +78,13 @@ hi crates/aibd/src/seat_fetch.rs \
    '    if !mode_may_fetch(meta.mode.as_deref()) {' \
    '    if false && !mode_may_fetch(meta.mode.as_deref()) { // knife' \
    another_seats_words_do_not_reach_a_host_seat_and_the_owners_do
+# HD15 a timed sentence already set on a host seat is sent (Andy 11-29 13:0x)
+hl crates/aibd/src/seat_tick.rs \
+   '    if !mode_takes_tick(mode) {' \
+   '    if false && !mode_takes_tick(mode) { // knife' \
+   a_host_seat_takes_no_timed_sentence
+# HD16 a timed sentence is set on a real host seat (the owner is asked)
+hi crates/aibd/src/seat_tick.rs \
+   '            if !mode_takes_tick(mode.as_deref()) {' \
+   '            if false && !mode_takes_tick(mode.as_deref()) { // knife' \
+   another_seats_words_do_not_reach_a_host_seat_and_the_owners_do

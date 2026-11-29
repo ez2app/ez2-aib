@@ -863,6 +863,14 @@ fn send(st: &AppState, t: &Tick, body: &Result<String, &'static str>, c: &Check)
     }
 }
 
+/// The refusal of a timed sentence for a host seat.
+pub const HOST_NO_TICK: &str = "host_seat_no_tick";
+
+/// Whether a seat opened in `mode` is given a timed sentence at all: never a host seat.
+pub fn mode_takes_tick(mode: Option<&str>) -> bool {
+    mode != Some("host")
+}
+
 /// D5a: what a record-only entry does instead of typing: a seat in a turn waits as a real
 /// send would (no stacking), else the round is written down as planned. `None`: type it.
 pub fn recorded(t: &Tick, in_turn: bool) -> Option<Outcome> {
@@ -876,7 +884,14 @@ pub fn recorded(t: &Tick, in_turn: bool) -> Option<Outcome> {
 /// Whether a seat in `mode` takes a timed sentence now: while a user page serves the whole
 /// machine only types to safe seats (守則〈補充 11-18〉5), judged at each send, not only when set
 /// (5d33a PREREAD-seattick L1: a page that appears later stops the work / dgrs sentences).
+/// A host seat takes none (Andy 11-29 13:0x「可以,照你的建議」; 3e53b REVIEW-jia7: the
+/// sentence is the owner's, signed once for 30 days, but it would run commands on a host on a
+/// timer with nobody there). Not set on one, and one already set is not sent: its round is
+/// written down as skipped with this code.
 fn takes(mode: Option<&str>, user_page: bool, dgrs_on: bool) -> Result<(), &'static str> {
+    if !mode_takes_tick(mode) {
+        return Err(HOST_NO_TICK);
+    }
     if user_page && mode != Some("safe") {
         return Err("user_page_serves_safe_only");
     }
@@ -1163,14 +1178,23 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
                 .map(|(dir, b)| diff_lines(&approved_copy(dir, file), b));
             let store = st.store.clone();
             let sid = seat_id.clone();
-            let known = tokio::task::spawn_blocking(move || store.seat_meta(&sid))
+            let meta = tokio::task::spawn_blocking(move || store.seat_meta(&sid))
                 .await
                 .ok()
                 .and_then(Result::ok)
-                .flatten()
-                .is_some();
+                .flatten();
+            let known = meta.is_some();
             if !known {
                 return refuse(StatusCode::NOT_FOUND, "seat_not_found", "no such seat");
+            }
+            // a host seat is given none: refused here, before the owner is asked
+            let mode = meta.and_then(|m| m.mode);
+            if !mode_takes_tick(mode.as_deref()) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    HOST_NO_TICK,
+                    "管理主機的席不接定時送話 (a host seat takes no timed sentence)",
+                );
             }
             // the approval's own id and time: new for a first ask, the asked ones for a ticket
             let mut t = t;
@@ -1825,6 +1849,36 @@ mod tests {
         assert!(is_act(Some(SET)) && is_act(Some(CLEAR)) && is_act(Some(LIST)));
         assert!(is_act(Some(PAUSE)), "reason: pause_not_an_act");
         assert!(!is_act(Some("seat_input")) && !is_act(None));
+    }
+
+    /// Andy 11-29 13:0x: a host seat takes no timed sentence: not sent to one whatever else
+    /// is so, and the set asks the seat's mode before it asks the owner.
+    #[test]
+    fn a_host_seat_takes_no_timed_sentence() {
+        assert!(!mode_takes_tick(Some("host")), "reason: host_seat_ticked");
+        for mode in [Some("safe"), Some("work"), Some("dgrs"), None] {
+            assert!(mode_takes_tick(mode), "reason: tick_refused {mode:?}");
+        }
+        for (user_page, dgrs_on) in [(false, false), (false, true), (true, false), (true, true)] {
+            assert_eq!(
+                takes(Some("host"), user_page, dgrs_on),
+                Err(HOST_NO_TICK),
+                "reason: host_seat_sent_a_tick"
+            );
+        }
+        // the others are as they were
+        assert_eq!(takes(Some("safe"), false, false), Ok(()));
+        assert_eq!(takes(Some("work"), false, false), Ok(()));
+        let src = include_str!("seat_tick.rs");
+        let act = &src[src.find("pub async fn act(").unwrap_or(0)..];
+        let (gate, ask) = (
+            act.find("if !mode_takes_tick(mode.as_deref()) {"),
+            act.find("let ask = set_ask(&t, diff, by);"),
+        );
+        assert!(
+            gate.is_some() && gate < ask,
+            "reason: owner_asked_before_the_mode {gate:?} {ask:?}"
+        );
     }
 
     #[test]
