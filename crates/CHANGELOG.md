@@ -13,16 +13,19 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
   mail from other seats, dispatch, a mention in a conversation and timed sends do not (a timed send
   cannot be set on it). Its open card and the fingerprint window say that the commands it then runs
   are not asked one by one. The open window lists only test containers.
-- A host seat is not picked up by itself when aibd starts (it waits for the owner). Pressing 重開 on
-  the page brings it back without asking the fingerprint again yet; the next version will ask.
-- The page takes a site's partner key back from its test container (asked with the owner's
-  fingerprint; the row is removed only once the key is seen shut).
+- A host seat is not picked up by itself when aibd starts (it waits for the owner). Anything on the
+  page that starts it again (重開, a model change, 清對話, lowering its permissions) brings it back
+  without asking the fingerprint again yet; the next version will ask.
+- Removing a registered host or test container from the page, and taking a site's partner key back,
+  do not complete in this version: the fingerprint window opens, but the page does not send the
+  owner's approval back, so nothing is changed (found on the preview walk 11-29; fixed next version).
 - A sandbox dev seat's sandbox also names aibd's own `trusted/` folder in its read denial (one more
   named rule beside "nothing outside the seat's folder"; not a defence against other programs of the
   same account).
 - The page's guides and their animation are new; the guide after a host is added is updated.
 - Still true: the host seat is a preview for throw-away test containers; its commands are not asked
-  one by one; a database at 0007 is refused by preview.9 and earlier.
+  one by one; it can still mail other seats and post in conversations, so what it read from a host
+  can reach them; a database at 0007 is refused by preview.9 and earlier.
 
 ## 0.2.0-preview.10 — 2026-11-29
 
