@@ -19,7 +19,7 @@ sh "    mode         TEXT    CHECK (mode IS NULL OR mode IN ('dgrs', 'safe', 'wo
 sh "    mode         TEXT    CHECK (mode IS NULL OR mode IN ('dgrs', 'safe', 'work', 'host'))," "    mode         TEXT    CHECK (mode IS NULL OR mode IN ('dgrs', 'safe', 'work')), -- knife" \
    an_approved_host_seat_is_written_as_host_with_its_container
 # SH4 the rebuild drops the resume index
-sm "CREATE INDEX seat_meta_resume ON seat_meta (resume_id) WHERE resume_id IS NOT NULL;" "-- knife: no index" \
+sm "CREATE INDEX seat_meta_resume ON seat_meta (resume_id) WHERE resume_id IS NOT NULL;" "/* knife: no index */" \
    rebuilding_seat_meta_for_host_keeps_its_rows
 # SH5 the CHECK lets any word in
 sm "    mode         TEXT    CHECK (mode IS NULL OR mode IN ('dgrs', 'safe', 'work', 'host'))," "    mode         TEXT, -- knife" \
