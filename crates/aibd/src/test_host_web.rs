@@ -102,8 +102,8 @@ fn pinned(data: &Path) -> Result<Vec<TrustedHost>, &'static str> {
         .map_err(|_| "host_list_unreadable")
 }
 
-/// What a child keeps of aibd's environment: nothing. On Windows it is given `SystemRoot`,
-/// which the system's ssh needs to start at all, its value read from the OS and not from
+/// What a child keeps of aibd's environment: nothing. On Windows it is given `ProgramData` and
+/// `SystemRoot`, which the system's ssh needs to start and to connect, read from the OS and not from
 /// aibd's environment ([`crate::host_ssh::system_env`]; 5d33a N2, 3e53b REVIEW-hostwin4 N2).
 fn clean_env(cmd: &mut Command) -> &mut Command {
     crate::host_ssh::system_env(cmd)
@@ -588,16 +588,24 @@ mod tests {
             .map(|(k, _)| k.to_string_lossy().into_owned())
             .collect();
         if cfg!(windows) {
-            assert_eq!(kept, ["SystemRoot"], "reason: windows_environment {kept:?}");
-            // the value is the OS's own answer, whatever aibd's environment says
+            assert_eq!(
+                kept,
+                ["ProgramData", "SystemRoot"],
+                "reason: windows_environment {kept:?}"
+            );
+            // the values are the OS's own answers, whatever aibd's environment says
             let root = aib_sys::sysdir::system_dir()
                 .and_then(|d| d.parent().map(Path::to_path_buf))
                 .expect("reason: system_dir_unreadable");
-            let given = c
-                .get_envs()
-                .find(|(k, _)| k.to_str() == Some("SystemRoot"))
-                .and_then(|(_, v)| v.map(std::ffi::OsStr::to_os_string));
-            assert_eq!(given.as_deref(), Some(root.as_os_str()));
+            let data = aib_sys::winshortcut::program_folder("ProgramData")
+                .expect("reason: program_data_unreadable");
+            let given = |name: &str| {
+                c.get_envs()
+                    .find(|(k, _)| k.to_str() == Some(name))
+                    .and_then(|(_, v)| v.map(std::ffi::OsStr::to_os_string))
+            };
+            assert_eq!(given("SystemRoot").as_deref(), Some(root.as_os_str()));
+            assert_eq!(given("ProgramData").as_deref(), Some(data.as_os_str()));
         } else {
             assert_eq!(kept, Vec::<String>::new(), "reason: env_kept_off_windows");
         }

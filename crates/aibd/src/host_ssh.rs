@@ -71,13 +71,15 @@ pub fn system_ssh() -> Result<PathBuf, &'static str> {
     }
 }
 
-/// The environment of the system's own ssh / ssh-keygen: nothing at all, except on Windows
-/// `SystemRoot`. Without it ssh.exe and ssh-keygen.exe end at once and print nothing (andywin
-/// 11-29 on 4f6f63ee50: `ssh -G`, a connection to a closed port and a key made by ssh-keygen all
-/// failed with an empty environment), so no Windows host run could ever connect. Its value is
-/// the parent of the system directory the OS reports ([`aib_sys::sysdir::system_dir`]), never
-/// aibd's own environment, which a same-account process sets (3e53b REVIEW-hostwin4 N2); when
-/// the OS does not say, the name is left out and the program fails closed.
+/// The environment of the system's own ssh / ssh-keygen: nothing at all, except on Windows the
+/// two names they do not work without. Measured on andywin 11-29 (931a8f4f67, 32 sets of names
+/// tried one by one): with no `ProgramData` ssh.exe and ssh-keygen.exe end at once with 255 and
+/// print nothing (so no host run could start and no key could be made); with `ProgramData` and
+/// no `SystemRoot` they start but ssh cannot use the network ("Could not resolve hostname
+/// 127.0.0.1"). No other name of the fourteen tried is needed. Both values are asked of the OS
+/// (the system directory's parent, the ProgramData known folder), never copied from aibd's own
+/// environment, which a same-account process sets (3e53b REVIEW-hostwin4 N2); a name the OS
+/// does not give is left out and the program fails closed.
 pub fn system_env(cmd: &mut std::process::Command) -> &mut std::process::Command {
     cmd.env_clear();
     #[cfg(windows)]
@@ -86,6 +88,10 @@ pub fn system_env(cmd: &mut std::process::Command) -> &mut std::process::Command
         .and_then(Path::parent)
     {
         cmd.env("SystemRoot", root);
+    }
+    #[cfg(windows)]
+    if let Some(data) = aib_sys::winshortcut::program_folder("ProgramData") {
+        cmd.env("ProgramData", data);
     }
     cmd
 }

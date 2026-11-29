@@ -13,8 +13,10 @@ kn() { python3 -I scripts/knife.py crates/aibd/src/host_exec.rs "$1" "$2" --expe
 kn '    let spawned = job.spawn(&mut c).ok();' '    let spawned = c.spawn().ok();' a_stop_kills_the_whole_tree
 ks() { python3 -I scripts/knife.py crates/aibd/src/host_ssh.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --test host_exec_tree_windows "$3" || fail=1; }
-# HW2 (3e53b REVIEW-hostwin4 N2) ssh.exe is started with no environment at all: it ends at once, no host run connects (bites the_system_ssh_reaches_the_network_with_systemroot_alone)
-ks '        cmd.env("SystemRoot", root);' '        let _ = root;' the_system_ssh_reaches_the_network_with_systemroot_alone
+# HW2 (3e53b REVIEW-hostwin4 N2) ssh.exe gets no SystemRoot: it starts but cannot use the network (bites the_system_ssh_reaches_the_network_with_the_two_names_it_needs)
+ks '        cmd.env("SystemRoot", root);' '        let _ = root;' the_system_ssh_reaches_the_network_with_the_two_names_it_needs
+# HW5 (andywin 11-29 probe) ssh.exe gets no ProgramData: it ends at once and says nothing, no host run starts (bites the same test)
+ks '        cmd.env("ProgramData", data);' '        let _ = data;' the_system_ssh_reaches_the_network_with_the_two_names_it_needs
 kr() { python3 -I scripts/knife.py crates/aibd/src/receipt_link.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "$3" || fail=1; }
 # HW3 the receipts key's ssh-keygen is started with no environment again (bites receipt_link::tests::windows_ssh_keygen_makes_the_receipts_key: receipts_key_not_made)

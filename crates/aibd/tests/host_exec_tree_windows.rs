@@ -119,12 +119,13 @@ fn a_stop_kills_the_whole_tree() {
     assert!(leaf_gone, "reason: jump_child_left_running");
 }
 
-/// `run` gives the program `SystemRoot` and nothing else ([`aibd::host_ssh::system_env`]).
-/// Windows' own ssh.exe, started that way inside the run's Job, opens a connection: to a port
-/// nobody listens on, it says the connection was refused. With no environment at all it ends
-/// at once and says nothing (andywin 11-29 on 4f6f63ee50), which is what knife HW2 puts back.
+/// `run` gives the program `ProgramData` and `SystemRoot` and nothing else
+/// ([`aibd::host_ssh::system_env`]). Windows' own ssh.exe, started that way inside the run's
+/// Job, opens a connection: to a port nobody listens on, it says the connection was refused.
+/// Without `ProgramData` it ends at once and says nothing; without `SystemRoot` it cannot
+/// resolve even 127.0.0.1 (andywin 11-29, the probe below): knives HW2 and HW5 put each back.
 #[test]
-fn the_system_ssh_reaches_the_network_with_systemroot_alone() {
+fn the_system_ssh_reaches_the_network_with_the_two_names_it_needs() {
     let ssh = aibd::host_ssh::system_ssh().expect("reason: ssh_missing");
     let port = {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -165,7 +166,9 @@ fn the_system_ssh_reaches_the_network_with_systemroot_alone() {
     );
     assert_eq!(o.rc, Some(255), "reason: ssh_not_run {err}");
     assert!(
-        err.contains(&format!("connect to host 127.0.0.1 port {port}")),
+        // as Windows' ssh says it ("banner exchange: Connection to UNKNOWN port -1: Connection
+        // refused", andywin 11-29), not the Unix wording with the port in it
+        err.contains("Connection refused"),
         "reason: ssh_has_no_network rc={:?} {err}",
         o.rc
     );
@@ -179,6 +182,7 @@ fn the_system_ssh_reaches_the_network_with_systemroot_alone() {
 /// together, all the candidates, all but one, and the whole environment.
 #[test]
 #[ignore = "a measurement for a Windows computer: prints a table, asserts nothing"]
+#[allow(clippy::disallowed_methods)] // ADR 0005 named exception: a test's own bounded wait
 fn probe_which_environment_the_system_ssh_needs() {
     const NAMES: [&str; 14] = [
         "SystemRoot",
@@ -255,8 +259,17 @@ fn probe_which_environment_the_system_ssh_needs() {
             ),
         ];
         for (what, prog, args) in runs {
+            // each child's output goes to files (no pipe a stuck child keeps open) and each
+            // child has 15 s: on andywin two ssh.exe never ended and held the whole run
+            let (out_f, err_f) = (
+                d.path().join(format!("o{n}")),
+                d.path().join(format!("e{n}")),
+            );
             let mut c = Command::new(prog);
-            c.args(&args).stdin(Stdio::null());
+            c.args(&args)
+                .stdin(Stdio::null())
+                .stdout(std::fs::File::create(&out_f).unwrap())
+                .stderr(std::fs::File::create(&err_f).unwrap());
             if let Some(names) = names {
                 c.env_clear();
                 for k in names {
@@ -265,10 +278,23 @@ fn probe_which_environment_the_system_ssh_needs() {
                     }
                 }
             }
-            let line = match c.output() {
-                Ok(o) => {
-                    let said = |b: &[u8]| {
-                        String::from_utf8_lossy(b)
+            let line = match c.spawn() {
+                Ok(mut child) => {
+                    let until = Instant::now() + Duration::from_secs(15);
+                    let ended = loop {
+                        match child.try_wait() {
+                            Ok(Some(st)) => break format!("rc={:?}", st.code()),
+                            Ok(None) if Instant::now() > until => {
+                                let _ = child.kill();
+                                let _ = child.wait();
+                                break "TIMED-OUT-15s (killed by the probe)".to_owned();
+                            }
+                            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+                            Err(e) => break format!("wait failed: {:?}", e.kind()),
+                        }
+                    };
+                    let said = |p: &Path| {
+                        String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default())
                             .lines()
                             .take(2)
                             .collect::<Vec<_>>()
@@ -277,16 +303,12 @@ fn probe_which_environment_the_system_ssh_needs() {
                             .take(160)
                             .collect::<String>()
                     };
-                    format!(
-                        "rc={:?} out=[{}] err=[{}]",
-                        o.status.code(),
-                        said(&o.stdout),
-                        said(&o.stderr)
-                    )
+                    format!("{ended} out=[{}] err=[{}]", said(&out_f), said(&err_f))
                 }
                 Err(e) => format!("not started: {:?}", e.kind()),
             };
             println!("PROBE {label:<28} | {what:<10} | {line}");
+            let _ = std::io::Write::flush(&mut std::io::stdout());
         }
     };
     println!(
@@ -301,6 +323,10 @@ fn probe_which_environment_the_system_ssh_needs() {
         row(&format!("only {k}"), Some(&[k][..]));
     }
     row("SystemRoot+SystemDrive+WINDIR", Some(&NAMES[..3]));
+    row(
+        "ProgramData+SystemRoot",
+        Some(&["ProgramData", "SystemRoot"][..]),
+    );
     row("all 14", Some(&NAMES[..]));
     for k in NAMES {
         let rest: Vec<&str> = NAMES.iter().copied().filter(|x| *x != k).collect();

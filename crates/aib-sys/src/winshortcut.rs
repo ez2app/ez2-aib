@@ -21,7 +21,7 @@ pub fn folders() -> Result<Vec<PathBuf>, String> {
 }
 
 /// One program folder the OS reports (ebab8 11-27, 3e53b REVIEW-acu N2: asked of the OS, not read
-/// from the environment): `ProgramFiles`, `ProgramFiles(x86)`, `LOCALAPPDATA` or `APPDATA` (the
+/// from the environment): `ProgramFiles`, `ProgramFiles(x86)`, `ProgramData`, `LOCALAPPDATA` or `APPDATA` (the
 /// roaming one, where npm keeps its global folder: 3e53b REVIEW-copilotnode N2); any other name,
 /// or a folder the OS does not give, is `None`.
 #[cfg(windows)]
@@ -35,7 +35,8 @@ pub fn program_folder(name: &str) -> Option<PathBuf> {
         "ProgramFiles(x86)" => &FOLDERID_ProgramFilesX86,
         "LOCALAPPDATA" => &FOLDERID_LocalAppData,
         "APPDATA" => &FOLDERID_RoamingAppData,
-        // a system ssh child's ProgramData (aibd hosts::child_env, 3e53b REVIEW-ez2stack-card L3)
+        // where Windows' own OpenSSH keeps its files: ssh.exe does not start without the name
+        // (aibd host_ssh::system_env, andywin 11-29; hosts::child_env, 3e53b REVIEW-ez2stack-card L3)
         "ProgramData" => &FOLDERID_ProgramData,
         _ => return None,
     };
