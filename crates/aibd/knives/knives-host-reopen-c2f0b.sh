@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# HR1–HR12 (c2f0b DESIGN-host-reopen-owner r1; 3e53b PREREAD-host-reopen-owner 11-29): a host seat
+# HR1–HR13 (c2f0b DESIGN-host-reopen-owner r1; 3e53b PREREAD-host-reopen-owner 11-29): a host seat
 # started again from the page (重開 / 換模型 / 清對話) asks the owner, each act with its own ticket
 # bound to the seat, the act and every host as it is now; a seat with no mode is refused; a host
 # seat takes no permission template, and a lowered dgrs seat waits for the owner's own 重開.
@@ -72,4 +72,9 @@ pw '    if waits {' \
 pw '    if !waits && st.sessions.in_turn(seat_id) {' \
    '    if waits || st.sessions.in_turn(seat_id) {' \
    a_host_seat_started_again_from_the_page_asks_the_owner_each_time
-echo "knives-host-reopen: 12/12 bite"
+# HR13 the list stops saying which server a site's container is reached through (fc7f9 11-29;
+# 3e53b REVIEW-host-list-via)
+mh '        "kind": h.kind, "source": h.source, "via": h.via,' \
+   '        "kind": h.kind, "source": h.source, "via": null,' \
+   a_site_container_says_its_server_row_not_the_jump_user
+echo "knives-host-reopen: 13/13 bite"
