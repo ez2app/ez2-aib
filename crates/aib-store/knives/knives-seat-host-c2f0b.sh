@@ -24,3 +24,6 @@ sm "CREATE INDEX seat_meta_resume ON seat_meta (resume_id) WHERE resume_id IS NO
 # SH5 the CHECK lets any word in
 sm "    mode         TEXT    CHECK (mode IS NULL OR mode IN ('dgrs', 'safe', 'work', 'host'))," "    mode         TEXT, -- knife" \
    rebuilding_seat_meta_for_host_keeps_its_rows
+# SH6 the rebuild drops a row (3e53b REVIEW-hostdb N1): the NULL-mode seat is left behind
+sm "    FROM seat_meta;" "    FROM seat_meta WHERE mode IS NOT NULL; -- knife" \
+   rebuilding_seat_meta_for_host_keeps_its_rows
