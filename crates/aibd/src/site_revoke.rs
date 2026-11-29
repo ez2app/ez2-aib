@@ -27,6 +27,11 @@ use std::path::{Path, PathBuf};
 /// A run of one step: the seconds it may take.
 pub const STEP_TIMEOUT_S: u64 = 60;
 
+/// The owner is asked under the page removal's operation (`managed_host_web::OP_REMOVE`, the
+/// same top line and idle rule); written as a constant of this file, the way owner_ok's scan
+/// of every ask reads it (5d33a N2), and held equal to that one by a test.
+const OP_REMOVE: &str = "host.partner_remove";
+
 /// Whether `row` is one this path takes back (and the trusted-machine path never does).
 pub fn is_site_row(row: &ManagedHost) -> bool {
     row.source == crate::site_register::SOURCE
@@ -127,7 +132,7 @@ pub fn ask(plan: &Plan, by: String) -> crate::owner_ok::Ask {
     });
     crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
-        operation: crate::managed_host_web::OP_REMOVE,
+        operation: OP_REMOVE,
         resource: format!("{}@{}:{} via {}", t.user, t.addr, t.port, plan.hop.name),
         params: serde_json::to_vec(&params).unwrap_or_default(),
         by,
@@ -354,6 +359,11 @@ mod tests {
 
     const T: &str = "10.0.0.5";
     const H: &str = "203.0.113.7";
+
+    #[test]
+    fn the_take_back_asks_under_the_page_removals_operation() {
+        assert_eq!(OP_REMOVE, crate::managed_host_web::OP_REMOVE);
+    }
 
     // the client lines as OpenSSH 9.9p2 and 10.3p1 print them (MEASURE-ssh-v-twohop-*-1129),
     // the measured 127.0.0.1 / 22221 put in the rows' places

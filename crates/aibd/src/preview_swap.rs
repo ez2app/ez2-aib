@@ -857,7 +857,7 @@ mod tests {
     /// PW7: the words typed are the fixed ones; the route takes a round and nothing else.
     #[test]
     fn the_handoff_words_are_fixed_and_a_round_is_all_it_takes() {
-        assert!(HANDOFF_WORDS.contains("aib handoff"));
+        assert!(HANDOFF_WORDS.contains("pending_write") && HANDOFF_WORDS.contains("seat_handoff"));
         assert!(valid_round("0123456789abcdef"));
         assert!(!valid_round("short"));
         assert!(!valid_round("0123456789abcdeg"));

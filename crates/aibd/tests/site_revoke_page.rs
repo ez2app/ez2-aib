@@ -72,9 +72,13 @@ async fn a_site_take_back_that_cannot_happen_asks_no_one() {
     let mut d = Daemon::start(dir.path()).await;
     let data = dir.path().join("data");
     let db = aib_store::MessageDb::open(&data.join("messages.sqlite")).unwrap();
-    // a container whose jump is not on the list, one with its jump, the jump itself
+    // a container whose jump is not on the list (the store adds one only under a server row,
+    // so that jump is added and then taken off), one with its jump, the jump itself
+    db.managed_host_add(&row("h_gone", "10.0.0.9", "server", None))
+        .unwrap();
     db.managed_host_add(&row("h_lost", "10.0.0.7", "test_container", Some("h_gone")))
         .unwrap();
+    assert!(db.managed_host_remove("h_gone").unwrap());
     db.managed_host_add(&row("h_srv", "10.0.0.6", "server", None))
         .unwrap();
     db.managed_host_add(&row("h_ct", "10.0.0.5", "test_container", Some("h_srv")))

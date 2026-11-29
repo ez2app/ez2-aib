@@ -525,9 +525,16 @@ async fn remove_site(st: AppState, id: String, ticket: Option<String>, by: Strin
     let data = crate::registry::data_of(&st);
     let db = st.messages.clone();
     let (d, i, db2) = (data.clone(), id.clone(), db.clone());
+    // a run is refused only before the window; with the ticket back, a run started while the
+    // owner was asked is stopped below, never a refusal (3e53b REVIEW-siterevoke L1)
+    let when = if ticket.is_some() {
+        crate::site_revoke::When::Approved
+    } else {
+        crate::site_revoke::When::BeforeWindow
+    };
     let planned = tokio::task::spawn_blocking(move || {
         let own = crate::host_addr::own_addresses()?;
-        crate::site_revoke::plan(&db2, &d, &own, &i, crate::site_revoke::When::BeforeWindow)
+        crate::site_revoke::plan(&db2, &d, &own, &i, when)
     })
     .await
     .unwrap_or(Err("store"));
