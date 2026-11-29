@@ -264,7 +264,9 @@ mod tests {
         let s = br#"{"type":"user","message":{"role":"user","content":"hi"}}"#;
         assert!(prepend(s, "").is_none(), "reason: empty_block_written");
         let src = include_str!("catch_up.rs");
-        let body = &src[src.find("fn unseen(&self").unwrap()..src.find("fn seen(&self").unwrap()];
+        // the library's own unseen (the trait above it has the same two names)
+        let from = src.find("impl CatchUp for Library").unwrap();
+        let body = &src[from..from + src[from..].find("    fn seen(&self").unwrap()];
         assert!(
             body.contains("let nothing = told_nothing(mode.as_deref());")
                 && body.contains(".filter(|_| !nothing)")
