@@ -141,6 +141,80 @@ impl Codex {
     }
 }
 
+/// A codex seat's own lines as the page draws every other brand's (ebab8 11-29 04:53, 甲;
+/// Andy's n=60 try: a new Codex seat answered in 4 s and its window stayed empty). codex
+/// answers in JSON-RPC notifications, which the page's seat window does not read; grok, copilot
+/// and agy are rewritten into Claude's `assistant` / `result` lines where their turns run
+/// ([`crate::turn_wire`]), codex was not. The lines made here are kept after codex's own in the
+/// session's output ([`crate::session_output::More`]); codex's own stay as they are, and turns,
+/// usage and the thread are still read from those.
+#[derive(Debug, Default)]
+pub struct Shown {
+    /// When the turn now running was said to start (`turn/started`).
+    began: std::sync::Mutex<Option<std::time::Instant>>,
+}
+
+impl Shown {
+    /// The lines to show for the stdout line `l`: an `assistant` line for the model's finished
+    /// message (`item/completed`, `agentMessage`, its `text`), a `result` line for
+    /// `turn/completed` (an error when the turn failed, with what codex said; `duration_ms`
+    /// since `turn/started`, 1 at least, left out when no start was heard). Nothing for any
+    /// other line, one that is not JSON, or one cut at the reader's cap (an answer longer than
+    /// the cap is not shown; its `result` still is).
+    pub fn lines(&self, l: &[u8], cut: bool) -> Vec<String> {
+        if cut {
+            return Vec::new();
+        }
+        let Ok(v) = serde_json::from_slice::<Value>(l) else {
+            return Vec::new();
+        };
+        if v.get("id").is_some() {
+            return Vec::new();
+        }
+        let mut began = self.began.lock().unwrap_or_else(|e| e.into_inner());
+        match v.get("method").and_then(Value::as_str) {
+            Some("turn/started") => {
+                *began = Some(std::time::Instant::now());
+                Vec::new()
+            }
+            Some("item/completed")
+                if v.pointer("/params/item/type").and_then(Value::as_str)
+                    == Some("agentMessage") =>
+            {
+                let text = v
+                    .pointer("/params/item/text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if text.is_empty() {
+                    return Vec::new();
+                }
+                vec![json!({"type": "assistant", "message": {"role": "assistant",
+                    "content": [{"type": "text", "text": text}]}})
+                .to_string()]
+            }
+            Some("turn/completed") => {
+                let failed = v.pointer("/params/turn/status").and_then(Value::as_str)
+                    == Some("failed")
+                    || v.pointer("/params/turn/error")
+                        .is_some_and(|e| !e.is_null());
+                let said = v
+                    .pointer("/params/turn/error/message")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let mut out = json!({"type": "result",
+                    "subtype": if failed { "error" } else { "success" },
+                    "is_error": failed, "result": said});
+                if let Some(t) = began.take() {
+                    let ms = u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    out["duration_ms"] = json!(ms.max(1));
+                }
+                vec![out.to_string()]
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// Whether `argv0` (the resolved program) is codex.
 pub fn is_codex(argv0: &str) -> bool {
     // both separators: a Windows path read on any machine (memory: rust-path-both-separators)
@@ -430,6 +504,72 @@ mod tests {
         assert!(r[0]["error"]["code"].is_i64());
         assert!(r[0].get("result").is_none());
         assert!(c.heard(br#"{"id":100,"result":{}}"#, false).reply.is_none());
+    }
+
+    /// ebab8 11-29 04:53 (甲), the lines of Andy's n=60 Codex seat: the model's finished
+    /// message is shown as an `assistant` line and the turn's end as a `result` with its time;
+    /// the user's own text, a delta, a reply to aibd's request, a cut line: nothing. A failed
+    /// turn is an error result saying what codex said.
+    #[test]
+    fn a_codex_answer_is_shown_as_every_other_brands() {
+        let s = Shown::default();
+        let one = |l: &[u8]| {
+            let mut got = s.lines(l, false);
+            assert!(got.len() <= 1, "reason: more_than_one_line {got:?}");
+            got.pop()
+                .map(|t| serde_json::from_str::<Value>(&t).unwrap())
+        };
+        let quiet: [&[u8]; 8] = [
+            br#"{"id":2,"result":{"thread":{"id":"th"}}}"#,
+            br#"{"method":"turn/started","params":{"turn":{"id":"t1"}}}"#,
+            br#"{"method":"item/started","params":{"item":{"type":"agentMessage","id":"i3"}}}"#,
+            br#"{"method":"item/completed","params":{"item":{"type":"userMessage","text":"hi"}}}"#,
+            br#"{"method":"item/completed","params":{"item":{"type":"reasoning","text":"hm"}}}"#,
+            br#"{"method":"item/agentMessage/delta","params":{"delta":"I a"}}"#,
+            br#"{"id":9,"method":"item/completed","params":{"item":{"type":"agentMessage","text":"asked"}}}"#,
+            b"not json",
+        ];
+        for l in quiet {
+            assert_eq!(one(l), None, "reason: shown_a_line_not_the_models");
+        }
+        let said = one(
+            br#"{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"i3","text":"I am codex."}}}"#,
+        )
+        .expect("reason: answer_not_shown");
+        assert_eq!(said["type"], "assistant");
+        assert_eq!(
+            said["message"]["content"][0],
+            json!({"type": "text", "text": "I am codex."}),
+            "reason: answer_text_changed"
+        );
+        assert!(
+            s.lines(
+                br#"{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"aaa"#,
+                true
+            )
+            .is_empty(),
+            "reason: cut_line_shown"
+        );
+        let done = one(
+            br#"{"method":"turn/completed","params":{"turn":{"id":"t1","status":"completed"}}}"#,
+        )
+        .expect("reason: turn_end_not_shown");
+        assert_eq!(done["type"], "result");
+        assert_eq!(done["is_error"], false, "reason: clean_turn_an_error");
+        assert!(
+            done["duration_ms"].as_u64().is_some_and(|ms| ms >= 1),
+            "reason: turn_untimed {done}"
+        );
+        // no start heard (aibd came back mid-turn): the end is still shown, with no time made up
+        let late = one(br#"{"method":"turn/completed","params":{}}"#).expect("end");
+        assert!(late.get("duration_ms").is_none(), "reason: time_made_up");
+        let failed = one(
+            br#"{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"usage limit"}}}}"#,
+        )
+        .expect("end");
+        assert_eq!(failed["is_error"], true, "reason: failed_turn_clean");
+        assert_eq!(failed["subtype"], "error");
+        assert_eq!(failed["result"], "usage limit", "reason: why_not_said");
     }
 
     #[test]

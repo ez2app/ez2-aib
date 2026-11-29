@@ -40,6 +40,10 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System,
 
 pub const SESSION_ENV: &str = "AIBD_SESSION";
 
+/// The nice value perf-thermal lowers a session's processes to (macOS; 0 is normal, 20 the
+/// lowest). Not 20: the AI programs should still answer while the machine cools.
+pub const LOW_NICE: i32 = 10;
+
 #[derive(Debug, Clone)]
 pub struct SpawnSpec {
     pub program: PathBuf,
@@ -949,6 +953,27 @@ impl TreeHandle {
             return w.snapshot().into_iter().map(|(p, _)| p).collect();
         }
         Vec::new()
+    }
+
+    /// perf-thermal (DESIGN-plugins-perf-clean-ebab8-1127 r1 §B; 3e53b PRE-READ r1 B1): every
+    /// recorded process at nice [`LOW_NICE`], each only after the same identity check a signal
+    /// gets (still running with its recorded start time and unique id, read right now); one
+    /// that fails it is skipped, never lowered by pid alone. A scan first adds what the tree
+    /// started since.
+    pub fn set_low(&mut self) -> super::session::Lowered {
+        let _ = self.scan();
+        self.absorb();
+        let recorded: Vec<(u32, u64)> = self.known.iter().map(|(p, s)| (*p, *s)).collect();
+        let mut out = super::session::Lowered::default();
+        for (pid, start) in recorded {
+            let ours = running_now(pid, start) && self.unique_ok(pid);
+            if ours && aib_sys::prio::set_nice(pid, LOW_NICE).is_ok() {
+                out.done += 1;
+            } else {
+                out.skipped += 1;
+            }
+        }
+        out
     }
 
     pub fn known(&mut self) -> Vec<u32> {

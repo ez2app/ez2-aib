@@ -78,6 +78,37 @@ async fn a_seat_opened_with_no_model_runs_on_the_brands_default() {
         .await;
     assert_eq!(r.json["code"], "default_model_provider", "{}", r.body);
 
+    // a plain word not in the brand's list (fc7f9 21:12): refused, nothing written; a brand with
+    // no list takes null only
+    for (p, m) in [("claude", json!("foo")), ("grok", json!("grok-4"))] {
+        let r = d
+            .call(
+                "POST",
+                "/api/v1/act",
+                Some(&page),
+                Some(&json!({"type": "default_model_set", "provider": p, "model": m}).to_string()),
+            )
+            .await;
+        assert_eq!(
+            (r.code, r.json["code"].as_str()),
+            (400, Some("default_model_not_listed")),
+            "reason: unlisted_default_taken {p} {}",
+            r.body
+        );
+    }
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/act",
+            Some(&page),
+            Some(
+                &json!({"type": "default_model_set", "provider": "grok", "model": null})
+                    .to_string(),
+            ),
+        )
+        .await;
+    assert_eq!(r.code, 200, "reason: null_refused {}", r.body);
+
     // a user folder page may not
     let user = d.page_form(true, "&to=user").await;
     let r = d

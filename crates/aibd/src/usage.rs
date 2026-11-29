@@ -103,6 +103,16 @@ pub fn model_of(line: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// A model's name as a seat's row shows it (3e53b 11-29 05:00, `model_shape`): 1-64 ASCII
+/// letters, digits, spaces and `. - _ ( ) /`; anything else is no name (shown as not known,
+/// never as it came). Shown only, never judged.
+pub fn model_shape(s: &str) -> Option<&str> {
+    let ok = (1..=64).contains(&s.len())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || " .-_()/".contains(c));
+    ok.then_some(s)
+}
+
 /// 1.x: over the small window it can only be the large one.
 pub fn window_of(used: u64) -> u64 {
     if used > SMALL_WINDOW {
@@ -171,6 +181,129 @@ fn window(name: String, used_pct: f64, resets: Option<u64>, status: Option<Strin
     w
 }
 
+/// At most this many of an account's reset credits are read, and no more are counted.
+pub const RESET_CREDITS_MAX: usize = 50;
+/// A reset credit's title is cut to this many characters.
+pub const RESET_TITLE_MAX: usize = 64;
+
+/// codex's `rateLimitResetCredits` (0.167.0; key names read from a real answer by ebab8
+/// 11-29 05:00, its status words from the program's own text: `available`, `redeeming`,
+/// `redeemed`). Only what is declared here is read (3e53b 05:03): a credit's `id`, its
+/// `description`, when it was granted and the account's id never leave the line.
+#[derive(serde::Deserialize)]
+struct ResetCredits {
+    #[serde(rename = "availableCount")]
+    available_count: Option<u64>,
+    #[serde(default)]
+    credits: Vec<ResetCredit>,
+}
+
+#[derive(serde::Deserialize)]
+struct ResetCredit {
+    #[serde(rename = "resetType")]
+    reset_type: Option<String>,
+    status: Option<String>,
+    #[serde(rename = "expiresAt")]
+    expires_at: Option<Value>,
+    title: Option<String>,
+}
+
+/// One kind of reset credit as the page gets it.
+struct ResetKind {
+    kind: String,
+    count: u64,
+    expires_at: Option<u64>,
+    title: String,
+}
+
+/// A reset credit's kind: 1-32 ASCII letters, digits and `_`; anything else is not a kind.
+fn reset_kind(s: &str) -> Option<&str> {
+    ((1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+        .then_some(s)
+}
+
+/// A time a credit ends: Unix seconds (milliseconds are taken as such), within [`reset`]'s years.
+fn reset_end(v: &Value) -> Option<u64> {
+    let n = v.as_u64()?;
+    let secs = if n >= 100_000_000_000 { n / 1000 } else { n };
+    reset(&json!(secs))
+}
+
+/// The reset credits a codex limits line lists (Andy 11-29 04:55: 每一品牌可能有重置券; only
+/// codex says them where aibd already asks, the answer to `account/rateLimits/read`): how many
+/// the account says are available (at most [`RESET_CREDITS_MAX`]), and the available ones by
+/// kind, `{kind, count, expires_at?, title?}` in the order met, `expires_at` the soonest and
+/// `title` the first one's (control and invisible characters dropped, cut to
+/// [`RESET_TITLE_MAX`]). Shown, never judged: aibd redeems nothing (Andy 04:58, the customer
+/// presses the maker's own page). `None` when the line has none.
+pub fn resets_of(v: &Value) -> Option<Value> {
+    let listed = v
+        .get("result")
+        .and_then(|r| r.get("rateLimitResetCredits"))
+        .or_else(|| v.get("params").and_then(|p| p.get("rateLimitResetCredits")))?;
+    let listed: ResetCredits = serde_json::from_value(listed.clone()).ok()?;
+    let mut kinds: Vec<ResetKind> = Vec::new();
+    for c in listed
+        .credits
+        .iter()
+        .take(RESET_CREDITS_MAX)
+        .filter(|c| c.status.as_deref() == Some("available"))
+    {
+        let Some(kind) = c.reset_type.as_deref().and_then(reset_kind) else {
+            continue;
+        };
+        let ends = c.expires_at.as_ref().and_then(reset_end);
+        match kinds.iter_mut().find(|k| k.kind == kind) {
+            Some(k) => {
+                k.count += 1;
+                k.expires_at = match (k.expires_at, ends) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, b) => a.or(b),
+                };
+            }
+            None => kinds.push(ResetKind {
+                kind: kind.to_owned(),
+                count: 1,
+                expires_at: ends,
+                title: c
+                    .title
+                    .as_deref()
+                    .unwrap_or_default()
+                    .chars()
+                    .filter(|ch| !ch.is_control() && !crate::allowlist::is_invisible_format(*ch))
+                    .take(RESET_TITLE_MAX)
+                    .collect::<String>()
+                    .trim()
+                    .to_owned(),
+            }),
+        }
+    }
+    let available = listed
+        .available_count
+        .map(|n| n.min(RESET_CREDITS_MAX as u64));
+    if available.is_none() && kinds.is_empty() {
+        return None;
+    }
+    let rows: Vec<Value> = kinds
+        .into_iter()
+        .map(|k| {
+            let mut o = json!({"kind": k.kind, "count": k.count});
+            if let Some(e) = k.expires_at {
+                o["expires_at"] = json!(e);
+            }
+            if !k.title.is_empty() {
+                o["title"] = json!(k.title);
+            }
+            o
+        })
+        .collect();
+    let mut out = json!({"kinds": rows});
+    if let Some(n) = available {
+        out["available"] = json!(n);
+    }
+    Some(out)
+}
+
 /// A15: the account's limits a stdout line tells, as `(brand, quota)`; only the whitelisted
 /// fields, nothing else of the line kept (never the balance, never a reason in words).
 /// - claude stream-json: `{"type":"rate_limit_event","rate_limit_info":{rateLimitType,
@@ -215,11 +348,17 @@ pub fn quota_of(v: &Value) -> Option<(&'static str, Value)> {
         if wins.is_empty() {
             return None;
         }
-        let mut q = json!({"windows": wins, "source": "claude_stream"});
+        // agy_wire writes its quota error as this line with `provider` `agy` (B4)
+        let (brand, source) = if v["provider"] == "agy" {
+            ("agy", "agy_stream")
+        } else {
+            ("claude", "claude_stream")
+        };
+        let mut q = json!({"windows": wins, "source": source});
         if let Some(s) = word(&i["status"]) {
             q["status"] = json!(s);
         }
-        return Some(("claude", q));
+        return Some((brand, q));
     }
     let r = v
         .get("result")
@@ -247,6 +386,9 @@ pub fn quota_of(v: &Value) -> Option<(&'static str, Value)> {
     if let Some(p) = word(&r["planType"]) {
         q["plan"] = json!(p);
     }
+    if let Some(resets) = resets_of(v) {
+        q["resets"] = resets;
+    }
     Some(("codex", q))
 }
 
@@ -269,6 +411,8 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
             .as_ref()
             .and_then(quota_of);
         if let Some((brand, mut q)) = limit {
+            // account-relay: an account at its limit is skipped by new seats (6770f IFACE r1)
+            crate::account_relay::saw_quota(row.seat_id.as_deref(), brand, &q);
             // f163c a15page pre: Unix seconds, as resets_at (the page reads both as numbers)
             q["seen_at"] = json!(seen_secs());
             quotas().insert(brand, q);
@@ -351,13 +495,40 @@ impl Board {
 
     /// One stdout line of a session.
     pub fn observe(&self, session: &str, raw: &[u8], at: &str) {
-        let mut g = self.lock();
-        apply(Self::row(&mut g, session), raw, at);
+        let said = {
+            let mut g = self.lock();
+            let row = Self::row(&mut g, session);
+            let before = row.model.clone();
+            apply(row, raw, at);
+            (row.model != before).then(|| (row.seat_id.clone(), row.model.clone()))
+        };
+        // a seat's session said its model, or another one: kept for the page's model picker
+        // (crate::model_seen), after the board is let go
+        if let Some((Some(seat), Some(model))) = said {
+            crate::model_seen::said(&seat, &model);
+        }
     }
 
     pub fn all(&self) -> Vec<Usage> {
         let g = self.lock();
         g.1.values().cloned().collect()
+    }
+
+    /// The model each seat really runs, by seat: what its newest session that named one said
+    /// ([`model_of`]: claude's `system` line, codex's `thread/start` answer), when it is a
+    /// [`model_shape`]. Andy 11-29 (n=60): 「模型沒有版本數字」 — a seat opened as `opus` runs
+    /// `claude-opus-5-5`, and only the seat itself says so; nothing here is a table of aibd's.
+    pub fn seat_models(&self) -> BTreeMap<String, String> {
+        let g = self.lock();
+        let mut rows: Vec<&Usage> = g.1.values().collect();
+        rows.sort_by_key(|u| u.order);
+        // a newer session of the same seat is put over an older one
+        rows.into_iter()
+            .filter_map(|u| {
+                let model = model_shape(u.model.as_deref()?)?;
+                Some((u.seat_id.clone()?, model.to_owned()))
+            })
+            .collect()
     }
 }
 
@@ -779,6 +950,127 @@ mod tests {
     }
 
     /// A15-2: codex's answer gives its windows and plan, never the balance.
+    #[test]
+    fn agys_quota_line_is_agys_and_at_its_limit() {
+        // B4: the line agy_wire writes for agy's quota error is agy's, not claude's
+        let agy =
+            crate::agy_wire::quota_line("Individual quota reached. Resets in 1h.", 1_800_000_000)
+                .unwrap();
+        let (b, q) = quota_of(&serde_json::from_str(&agy).unwrap()).unwrap();
+        assert_eq!(b, "agy");
+        assert_eq!(q["source"], "agy_stream");
+        assert_eq!(q["status"], "rejected");
+        assert_eq!(q["windows"][0]["used_pct"], 100.0);
+        assert_eq!(q["windows"][0]["resets_at"], 1_800_003_600);
+        assert!(crate::account_relay::limit_of(&q, 1_800_000_000).is_some());
+    }
+
+    /// Andy 11-29 04:55 (3e53b 05:03): codex's limits answer lists the account's reset
+    /// credits; the page gets how many are available and, by kind, the available ones' count,
+    /// soonest end and title. A credit's id, its description, when it was granted, the
+    /// account's id, a credit not available, a kind that is not a plain word: none of it.
+    #[test]
+    fn codex_says_its_reset_credits_by_kind_and_nothing_else_of_them() {
+        let credit = |kind: &str, status: &str, ends: u64, title: &str| {
+            json!({"id": "rc_SECRETID", "resetType": kind, "status": status,
+                "grantedAt": 1_795_000_000_u64, "expiresAt": ends, "title": title,
+                "description": "DESCRIBED in words"})
+        };
+        let mut line: Value = serde_json::from_str(CODEX_LIMIT).unwrap();
+        assert!(
+            quota_of(&line).unwrap().1.get("resets").is_none(),
+            "reason: resets_made_up"
+        );
+        line["result"]["accountId"] = json!("acct_SECRET");
+        line["result"]["rateLimitResetCredits"] = json!({"availableCount": 3, "credits": [
+            credit("weekly", "available", 1_796_000_000, "Weekly reset"),
+            credit("modelLimit", "available", 1_797_000_000, "Model\u{1b}[31m reset\u{202e}"),
+            credit("weekly", "available", 1_795_900_000_000, "another title"),
+            credit("weekly", "redeemed", 1_795_000_001, "SPENT one"),
+            credit("weekly", "redeeming", 1_795_000_002, "in flight"),
+            credit("not a word!", "available", 1_795_000_003, "odd kind"),
+        ]});
+        let (brand, q) = quota_of(&line).unwrap();
+        assert_eq!(brand, "codex");
+        assert_eq!(q["windows"][0]["used_pct"], 2.0, "reason: limits_lost");
+        let r = &q["resets"];
+        assert_eq!(r["available"], 3);
+        assert_eq!(
+            r["kinds"],
+            json!([
+                {"kind": "weekly", "count": 2, "expires_at": 1_795_900_000_u64, "title": "Weekly reset"},
+                {"kind": "modelLimit", "count": 1, "expires_at": 1_797_000_000_u64, "title": "Model[31m reset"},
+            ]),
+            "reason: kinds_wrong {r}"
+        );
+        let said = q.to_string();
+        for leak in [
+            "SECRET",
+            "DESCRIBED",
+            "grantedAt",
+            "1795000000",
+            "SPENT",
+            "in flight",
+            "odd kind",
+        ] {
+            assert!(!said.contains(leak), "reason: leaked {leak} in {said}");
+        }
+        // more than the cap listed: no more than the cap read or counted
+        let many: Vec<Value> = (0..RESET_CREDITS_MAX + 10)
+            .map(|_| credit("weekly", "available", 1_796_000_000, "t"))
+            .collect();
+        line["result"]["rateLimitResetCredits"] = json!({"availableCount": 9_999, "credits": many});
+        let r = quota_of(&line).unwrap().1["resets"].clone();
+        assert_eq!(r["available"], RESET_CREDITS_MAX, "reason: count_uncapped");
+        assert_eq!(
+            r["kinds"][0]["count"], RESET_CREDITS_MAX,
+            "reason: list_uncapped"
+        );
+        // a list of another shape is no list
+        line["result"]["rateLimitResetCredits"] = json!({"credits": "many"});
+        assert!(quota_of(&line).unwrap().1.get("resets").is_none());
+    }
+
+    /// Andy 11-29 (n=60; 3e53b 05:00): a seat's row shows the model its own program said, the
+    /// newest session's; a seat that said none, a session of no seat, and a name that is not a
+    /// plain model name have none.
+    #[test]
+    fn a_seat_shows_the_model_its_own_program_said() {
+        let b = Board::default();
+        let said = |session: &str, seat: Option<&str>, model: &str| {
+            b.bind(session, seat);
+            let line = json!({"type": "system", "subtype": "init", "model": model}).to_string();
+            b.observe(session, line.as_bytes(), "2026-11-29T05:00:00Z");
+        };
+        said("s_old", Some("seat_a"), "claude-opus-5");
+        said("s_new", Some("seat_a"), "claude-opus-5-5");
+        said("s_odd", Some("seat_b"), "gpt<script>");
+        said("s_none", None, "claude-haiku-5-5");
+        b.bind("s_quiet", Some("seat_c"));
+        let codex = json!({"id": 2, "result": {"thread": {"id": "th"}, "model": "gpt-6.1-sol"}});
+        b.bind("s_cx", Some("seat_d"));
+        b.observe("s_cx", codex.to_string().as_bytes(), "2026-11-29T05:00:01Z");
+        let got = b.seat_models();
+        assert_eq!(
+            got.get("seat_a").map(String::as_str),
+            Some("claude-opus-5-5"),
+            "reason: older_sessions_model_shown"
+        );
+        assert_eq!(got.get("seat_d").map(String::as_str), Some("gpt-6.1-sol"));
+        assert_eq!(got.len(), 2, "reason: a_model_made_up {got:?}");
+        for (name, ok) in [
+            ("Gemini 3.8 Flash (Medium)", true),
+            ("openai/gpt-6.2_sol", true),
+            ("", false),
+            ("a\u{202e}b", false),
+            ("模型", false),
+            ("x\ny", false),
+        ] {
+            assert_eq!(model_shape(name).is_some(), ok, "reason: shape {name:?}");
+        }
+        assert!(model_shape(&"m".repeat(65)).is_none());
+    }
+
     #[test]
     fn codex_says_its_limits_and_never_its_balance() {
         let (b, q) = quota_of(&serde_json::from_str(CODEX_LIMIT).unwrap()).unwrap();

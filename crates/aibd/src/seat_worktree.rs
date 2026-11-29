@@ -991,6 +991,57 @@ pub fn collect(
 mod tests {
     use super::*;
 
+    /// `p` for sh, in single quotes (a test folder may hold a blank: TMPDIR under
+    /// `Application Support`, 90856 hl4); the mark goes to the program as `$1`, never into it.
+    fn sq(p: &Path) -> String {
+        format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
+    }
+
+    /// The control of a "never runs" test: plain git, with none of aibd's protection, does run
+    /// the program just set up (the mark appears), so the "no mark" the test then sees is aibd's
+    /// doing and not a program that could not start (90856 11-29: WT11's test passed emptily,
+    /// knife and all, in a TMPDIR with a blank: the path was not quoted and sh split it).
+    /// Measured with git 2.50.1 in a folder with a blank and a quote (08de5 11-29). The mark is
+    /// taken away again; what the git call itself answers is not looked at.
+    #[cfg(unix)]
+    fn plain_git_runs(dir: &Path, args: &[&str], mark: &Path) {
+        let _ = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output();
+        assert!(
+            mark.exists(),
+            "reason: control_program_not_run git {args:?}"
+        );
+        std::fs::remove_file(mark).unwrap();
+    }
+
+    /// The program text that touches `p` (as `$1`) and passes its input through (a filter).
+    fn touch_cat(p: &Path) -> String {
+        format!("sh -c 'touch \"$1\"; cat' sh {}", sq(p))
+    }
+
+    /// 3e53b N1 on 59f7ff9359: the same text, run by sh, does make the mark in a folder with a
+    /// blank and a quote (if the quoting breaks, the "never runs" tests above go green falsely).
+    #[cfg(unix)]
+    #[test]
+    fn the_mark_program_makes_the_mark_in_a_folder_with_a_blank() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("a b'c");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mark = dir.join("ran");
+        let ok = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(touch_cat(&mark))
+            .stdin(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok && mark.exists(), "reason: mark_not_made");
+    }
+
     fn g(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")
             .arg("-C")
@@ -1173,9 +1224,16 @@ mod tests {
         g(&tree, &["add", "-A"]);
         g(&tree, &["commit", "-q", "-m", "a"]);
         let mark = data.path().join("ran");
-        let prog = format!("sh -c 'touch {}; cat'", mark.display());
+        let prog = touch_cat(&mark);
         g(r.path(), &["config", "filter.x.clean", &prog]);
         std::fs::write(r.path().join(".gitattributes"), "* filter=x\n").unwrap();
+        // the control: plain git in the author's repo does run the filter
+        #[cfg(unix)]
+        plain_git_runs(
+            r.path(),
+            &["hash-object", "--stdin", "--path", "a.txt"],
+            &mark,
+        );
         let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid").unwrap();
         assert!(
             matches!(&got, MergeBack::BaseUnsafe(w) if w.contains("filter")),
@@ -1429,11 +1487,13 @@ mod tests {
         // a repo hook that would leave a mark if git ran it
         let mark = r.path().join("hook-ran");
         let hook = hooks_repo.join("post-checkout");
-        std::fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", mark.display())).unwrap();
+        std::fs::write(&hook, format!("#!/bin/sh\ntouch {}\n", sq(&mark))).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+            // the control: a plain checkout in the repo does run its hook
+            plain_git_runs(r.path(), &["checkout", "-q", "HEAD"], &mark);
         }
         let data = tempfile::tempdir().unwrap();
         let hooks = data.path().join("no-hooks");
@@ -1572,10 +1632,17 @@ mod tests {
             "reason: plain_author_refused"
         );
         let marker = data.path().join("ran");
-        let touch = format!("sh -c 'touch {}; cat' --", marker.display());
+        let touch = touch_cat(&marker);
         g(r.path(), &["config", "filter.x.clean", &touch]);
         g(r.path(), &["config", "core.alternateRefsCommand", &touch]);
         std::fs::write(r.path().join(".git/info/attributes"), "* filter=x\n").unwrap();
+        // the control: plain git in the author's repo does run the filter
+        #[cfg(unix)]
+        plain_git_runs(
+            r.path(),
+            &["hash-object", "--stdin", "--path", "a.txt"],
+            &marker,
+        );
         let e = tree_state(&tree, &hooks).unwrap_err();
         assert!(e.starts_with("repo_unsafe:"), "reason: author_run {e}");
         let e2 = collect(&tree, "0", None, &hooks).unwrap_err();
@@ -1615,13 +1682,16 @@ mod tests {
         let marker = data.path().join("ran");
         g(
             fake.path(),
-            &[
-                "config",
-                "filter.x.clean",
-                &format!("sh -c 'touch {}; cat' --", marker.display()),
-            ],
+            &["config", "filter.x.clean", &touch_cat(&marker)],
         );
         std::fs::write(fake.path().join(".git/info/attributes"), "* filter=x\n").unwrap();
+        // the control: plain git in the repository the seat made does run its filter
+        #[cfg(unix)]
+        plain_git_runs(
+            fake.path(),
+            &["hash-object", "--stdin", "--path", "a.txt"],
+            &marker,
+        );
         std::fs::write(
             tree.join(".git"),
             format!("gitdir: {}\n", fake.path().join(".git").display()),
@@ -1757,13 +1827,14 @@ mod tests {
         let head = open_tree(r.path(), &tree, "seat/s3-1119", "HEAD", &hooks).unwrap();
         let mark = data.path().join("fsmonitor-ran");
         let prog = data.path().join("fsm.sh");
-        std::fs::write(&prog, format!("#!/bin/sh\ntouch '{}'\n", mark.display())).unwrap();
+        std::fs::write(&prog, format!("#!/bin/sh\ntouch {}\n", sq(&mark))).unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
-        g(
-            r.path(),
-            &["config", "core.fsmonitor", &prog.to_string_lossy()],
-        );
+        // git runs the setting through sh: the path is quoted, or in a folder with a blank the
+        // program never starts and this test says nothing (90856 11-29, WT11 in such a TMPDIR)
+        g(r.path(), &["config", "core.fsmonitor", &sq(&prog)]);
+        // the control: a plain status in the seat's tree does run it
+        plain_git_runs(&tree, &["status"], &mark);
         left_in(&tree, &head, &hooks).unwrap();
         assert!(
             !mark.exists(),

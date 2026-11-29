@@ -42,6 +42,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "seat_work",
         sql: include_str!("../../../migrations/0006_seat_work.sql"),
     },
+    Migration {
+        version: 7,
+        name: "seat_host",
+        sql: include_str!("../../../migrations/0007_seat_host.sql"),
+    },
 ];
 
 /// FNV-1a 64-bit: detects edits to an applied migration. Not a security hash.
@@ -124,7 +129,9 @@ mod tests {
         )
         .unwrap();
         assert!(c.execute("UPDATE seat_meta SET mode = 'work'", []).is_err());
-        apply(&mut c, MIGRATIONS).unwrap();
+        // up to 0006 only: 0007 rebuilds seat_meta again, and a run through it would hide what
+        // 0006 itself did (#904 round 5: knives-03 MG1 MISSES rc 0 on the full list)
+        apply(&mut c, &MIGRATIONS[..6]).unwrap();
         let row: (String, String, i64, String, String) = c
             .query_row(
                 "SELECT cwd, resume_id, model_pinned, mode, cabin FROM seat_meta
@@ -151,5 +158,102 @@ mod tests {
             "reason: work_refused"
         );
         assert!(c.execute("UPDATE seat_meta SET mode = 'root'", []).is_err());
+    }
+
+    /// 0007 (ebab8 11-29 10:19: Andy's approved host open was a 500 on 0006's CHECK): a
+    /// database at 0006 keeps every seat_meta row whole and its index as defined, and then
+    /// takes a host seat; any other word is still refused (3e53b REVIEW-hostdb L1: a row of
+    /// each mode 0006 took and a NULL one, every column a value of its own).
+    #[test]
+    fn rebuilding_seat_meta_for_host_keeps_its_rows() {
+        let mut c = Connection::open_in_memory().unwrap();
+        apply(&mut c, &MIGRATIONS[..6]).unwrap();
+        for (i, mode) in [Some("dgrs"), Some("safe"), Some("work"), None]
+            .into_iter()
+            .enumerate()
+        {
+            let id = format!("seat_{i}");
+            c.execute(
+                "INSERT INTO seats (seat_id, name, state, created_at, updated_at)
+                     VALUES (?1, ?1, 'CREATED', 't', 't')",
+                [&id],
+            )
+            .unwrap();
+            let v = |k: &str| format!("{k}-{i}");
+            c.execute(
+                "INSERT INTO seat_meta (seat_id, provider, role, cwd, model, model_pinned,
+                                        resume_id, project_uid, persona_uid, brain_route,
+                                        updated_at, mode, axis_id, cabin)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                rusqlite::params![
+                    id,
+                    v("prov"),
+                    v("role"),
+                    v("/cwd"),
+                    v("model"),
+                    i64::try_from(i % 2).unwrap(),
+                    v("resume"),
+                    v("proj"),
+                    v("persona"),
+                    v("brain"),
+                    v("at"),
+                    mode,
+                    v("axis"),
+                    v("cabin"),
+                ],
+            )
+            .unwrap();
+        }
+        let all = |c: &Connection| -> Vec<Vec<rusqlite::types::Value>> {
+            let mut st = c
+                .prepare("SELECT * FROM seat_meta ORDER BY seat_id")
+                .unwrap();
+            let n = st.column_count();
+            st.query_map([], |r| (0..n).map(|k| r.get(k)).collect())
+                .unwrap()
+                .collect::<std::result::Result<_, _>>()
+                .unwrap()
+        };
+        let index = |c: &Connection| -> Option<String> {
+            c.query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'seat_meta_resume'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap()
+        };
+        let (rows, idx) = (all(&c), index(&c));
+        assert_eq!(rows.len(), 4);
+        assert!(idx.is_some());
+        assert!(
+            c.execute(
+                "UPDATE seat_meta SET mode = 'host' WHERE seat_id = 'seat_3'",
+                []
+            )
+            .is_err(),
+            "reason: 0006_already_took_host"
+        );
+        apply(&mut c, MIGRATIONS).unwrap();
+        assert_eq!(all(&c), rows, "reason: rows_lost");
+        assert_eq!(index(&c), idx, "reason: index_lost");
+        assert!(
+            c.execute(
+                "UPDATE seat_meta SET mode = 'host' WHERE seat_id = 'seat_3'",
+                []
+            )
+            .is_ok(),
+            "reason: host_refused"
+        );
+        for word in ["root", "HOST", "host ", ""] {
+            assert!(
+                c.execute(
+                    "UPDATE seat_meta SET mode = ?1 WHERE seat_id = 'seat_0'",
+                    [word]
+                )
+                .is_err(),
+                "reason: other_mode_let_in {word:?}"
+            );
+        }
     }
 }

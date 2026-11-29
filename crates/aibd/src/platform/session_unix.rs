@@ -44,6 +44,14 @@ impl Running for UnixRunning {
         self.h.root_pid()
     }
 
+    fn set_low(&mut self, low: bool) -> Result<super::session::Lowered, &'static str> {
+        if !low {
+            // a user cannot raise a process back on macOS (3e53b PRE-READ r1 B2)
+            return Err("not_on_macos");
+        }
+        Ok(self.h.set_low())
+    }
+
     fn take_input(&mut self) -> Option<super::session::Input> {
         self.h
             .take_stdin()

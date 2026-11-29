@@ -1,0 +1,13 @@
+{
+  "checked": {"state": "ok", "hosts": [
+    {"name": "lin-mini", "code": "ok", "at": 1795870000, "ms": 812},
+    {"name": "andymini", "code": "refused", "at": 1795870000, "ms": 640, "gate_code": "bad_words"},
+    {"name": "win-a", "code": "no_key", "at": 1795870000, "ms": 0, "missing": "ssh"},
+    {"name": "win-b", "code": "unexpected", "at": 1795870000, "ms": 700, "len": 14}
+  ]},
+  "no_hosts": {"state": "no_hosts", "hosts": []},
+  "list_error": {"state": "list_error", "hosts": []},
+  "guide_reach_at": 1795870000,
+  "guide_step_done": {"id": "host_reach", "done": true, "why": "ok"},
+  "guide_step_not_yet": {"id": "host_reach", "done": false, "why": "not_yet", "next_act": "check_reach"}
+}

@@ -124,8 +124,55 @@ async fn logs_never_contain_token_raw_method_path_or_query() {
         }
         let _ = send(a, b.body(Body::empty()).unwrap()).await;
     }
+    // 08de5 11-28 (3e53b REVIEW-guardlog N1): a refused act is logged by its route, its act's
+    // name and its refusal code, all fixed words; what its body carries never is
+    let fake = "fake-ticket-0123456789abcdefghijklmnopqrstuvwxyzAB";
+    for (kind, path) in [
+        ("session_policy_add", "/api/v1/act".to_string()),
+        ("x-secret-act-word", "/api/v1/act".to_string()),
+        ("seat_input", format!("/api/v1/seats/{fake}")),
+    ] {
+        let (a, _d) = app(&[]);
+        let body = serde_json::json!({"type": kind, "ticket": fake, "text": fake}).to_string();
+        let r = req(&path)
+            .method("POST")
+            .header("authorization", format!("Bearer {TOKEN}"))
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        let _ = send(a, r).await;
+    }
     let log = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
     assert!(!log.is_empty(), "no log captured");
+    let acts: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("\"path\":\"/api/v1/act\""))
+        .collect();
+    assert_eq!(acts.len(), 2, "reason: act_not_logged_by_route\n{log}");
+    assert!(
+        acts[0].contains("\"act\":\"session_policy_add\"")
+            && acts[0].contains("\"code\":\"act_needs_a_paired_page\"")
+            && acts[0].contains("\"status\":403"),
+        "reason: refused_act_not_named {}",
+        acts[0]
+    );
+    assert!(
+        acts[1].contains("\"act\":\"-\"") && !log.contains("x-secret-act-word"),
+        "reason: unknown_act_named {}",
+        acts[1]
+    );
+    assert!(
+        log.contains("\"path\":\"/api/v1/seats/{id}\""),
+        "reason: template_not_logged\n{log}"
+    );
+    assert!(!log.contains(fake), "reason: body_or_segment_in_log\n{log}");
+    // the guard's own refusal carries its code too (a token in the query: token_in_url)
+    assert!(
+        log.lines()
+            .any(|l| l.contains("\"path\":\"/api/v1/events\"")
+                && l.contains("\"code\":\"token_in_url\"")),
+        "reason: guard_code_not_logged\n{log}"
+    );
     assert!(!log.contains(TOKEN), "token in log:\n{log}");
     assert!(!log.contains(&enc), "encoded token in log:\n{log}");
     assert!(

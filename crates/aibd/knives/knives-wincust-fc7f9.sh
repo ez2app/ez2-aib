@@ -17,7 +17,7 @@ k '${nBad > 0 ? esc(' '${nBad < 0 ? esc('
 # CU5 「從這台的 ssh 設定加」鈕沒接(ebab8 11:56 客戶 Windows 截圖)
 k '    if (x.closest('\''[data-thopen]'\'')) { thWantSet(true);' '    if (x.closest('\''[data-thopen0]'\'')) { thWantSet(true);'
 # CU6 英文表缺、退回中文(ebab8 11:56 客戶 Windows 截圖)
-k '    en: { none: "A developer feature;' '    en0: { none: "A developer feature;'
+k '    en: { sum: (k, p) =>' '    en0: { sum: (k, p) =>'
 # CU7 黃字又印介面名(ebab8 11:56 客戶 Windows 截圖)
 k '${miss.some((t) => t !== '\''screen_capture'\'') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : '\'''\''}' '${miss.some((t) => t !== '\''screen_capture'\'') ? `<div class="ctn ctmiss">${esc(miss.join('\'' / '\''))}</div>` : '\'''\''}'
 # CU8 日文表缺(ebab8 11:56 客戶 Windows 截圖)
@@ -28,10 +28,10 @@ k '    if (!T && !thWant()) return thClosed(' '    if (false && !T && !thWant())
 k 'if (v) localStorage.setItem('\''aib.th.want'\'', '\''1'\'');' 'if (v) localStorage.setItem('\''aib.th.want'\'', '\''0'\'');'
 # CU11 收起後仍留著清單、下次照讀(ebab8 12:00)
 k '{ thWantSet(false); S.th = null; return render(); }' '{ thWantSet(true); S.th = null; return render(); }'
-# CU12 記住過的開發機重整後仍收著(ebab8 12:00)
-k 'open = !!T.open || thWant();' 'open = !!T.open;'
+# CU12 記住過的開發機重整後不自己讀(ebab8 12:00;11-27 工作台瘦身後 thWant 只管自動讀、不再攤開,攤開那半由 slim TS1 核)
+k '    if (!T && !thWant()) return thClosed(thW().none, thW().open);' '    if (!T) return thClosed(thW().none, thW().open);'
 # CU13 標題寫死中文(f163c 5d00 N1)
-k ': `<div class="thh"><b>${esc(thX().title)}</b><span class="hv">' ': `<div class="thh"><b>測試機</b><span class="hv">'
+k '=> `<div class="thh"><b>${esc(thX().title)}</b><span class="hv">' '=> `<div class="thh"><b>測試機</b><span class="hv">'
 # CU14 收據可用 / 重讀寫死中文(f163c 5d00 N1)
 k 'esc(thX().recv + T.pinned' 'esc('\''收據可用 '\'' + T.pinned'
 # CU15 列鈕寫死中文(f163c 5d00 N1)

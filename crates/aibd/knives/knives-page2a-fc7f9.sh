@@ -30,7 +30,7 @@ k 'const on = rgCardOn() && !!R.sha,' 'const on = false,'
 # PGSH1 (S1d:ORDER-s1fix 第 7 條 席位窗上方模式與危險程度)
 k '.join('\'' · '\''))}</small>${seatModeTag(s.mode)}' '.join('\'' · '\''))}</small>'
 # PGSH2 (S1d:ORDER-s1fix 第 7 條 席位窗上方模式與危險程度)
-k 'const k = m === '\''host'\'' ? ['\''管理主機'\'', '\''高'\'', 3] :' 'const k = m === '\''nope'\'' ? ['\''管理主機'\'', '\''高'\'', 3] :'
+k 'const apDan = (m) => (!m || m === '\''safe'\'' ? 1 :' 'const apDan = (m) => (true ? 1 :'
 # PGSI1 (S1e:f163c 05:07 改人格只留名稱 + 三欄)
 k 'kind === '\''persona'\'' && rgCardOn() && R.sha ? '\'''\'' :' 'false ? '\'''\'' :'
 # PGSJ1 (S1f:08de5 A13 模型清單 + Andy 05:1x 按品牌就重讀模型與用量)
@@ -122,7 +122,7 @@ k '    const client = chClient(text, PS.map((p) => p.name).concat(BR.map((b) => 
 # PGAN15 (f163c page2r10 N3 / N4:大段不算 LCS、手動主機卡指紋行)
 k '    if (n * m > 160000) return A.map((l) => ['\''-'\'', l]).concat(B.map((l) => ['\''+'\'', l]));' ' '
 # PGAN16 (f163c page2r10 N3 / N4:大段不算 LCS、手動主機卡指紋行)
-k '['\''金鑰檔'\'', b.key_path], ['\''指紋'\'', '\''機器與金鑰指紋以系統視窗為準'\''],' '['\''金鑰檔'\'', b.key_path],'
+k '['\''指紋'\'', '\''機器與金鑰指紋以系統視窗為準'\''], ['\''做什麼'\'',' '['\''做什麼'\'','
 # PGFA1 (08de5 A11 / 90856 整合預檢:dgrs 席 seat_open / restart / model_set / clear 都走指紋)
 k 'await fingerAct('\''seat_restart'\'', { seat_id: rs.dataset.restart, idem_key: idem() });' 'await act('\''seat_restart'\'', { seat_id: rs.dataset.restart, idem_key: idem() });'
 # PGFA2 (08de5 A11 / 90856 整合預檢:dgrs 席 seat_open / restart / model_set / clear 都走指紋)
@@ -140,12 +140,12 @@ k 'return Number.isFinite(t) ? new Date(t).toLocaleString('\''zh-TW'\'', { hour1
 # PGCN4 (f163c page2r11 N1:客戶名取原文位置)
 k 'if (src.slice(i, j).toLowerCase() === best) return src.slice(i, j);' 'if (src.slice(i, j).toLowerCase() === best) return src.toLowerCase().slice(i, j);'
 # PGQA1 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
-k '    if (!P || typeof P !== '\''object'\'') return '\''<div class="apn">帳號額度:這一版 AIB 還沒有</div>'\'';' ' '
+k '    if (!P || typeof P !== '\''object'\'') return (typeof apTip === '\''function'\'' ? apTip : String)('\''<div class="apn">帳號額度:這一版 AIB 還沒有</div>'\'');' ' '
 # PGQA2 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k '    if (!q || !Array.isArray(q.windows)) return' '    if (!q) return'
 # PGQA3 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k 'const pct = Math.max(0, Math.min(100, Number(w && w.used_pct) || 0))' 'const pct = Number(w && w.used_pct) || 0'
 # PGQA4 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
-k ': QW_NAME[nm] || nm || '\''額度'\'';' ': nm || '\''額度'\'';'
+k ': QW_NAME[nm] || qwRaw(nm) || '\''額度'\'';' ': qwRaw(nm) || '\''額度'\'';'
 # PGQA5 (08de5 A15:帳號額度(只有用了幾 %,沒有餘額))
 k '(wm % 1440 === 0 ? wm / 1440 + '\'' 天'\'' :' '('

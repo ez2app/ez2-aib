@@ -45,6 +45,6 @@ cs '            if let Some(o) = &opening {' \
    '            if let Some(o) = opening.as_ref().filter(|_| false) { // knife' \
    a_codex_seat_is_spoken_to_in_its_protocol
 # CX8 seats/open lets a dgrs codex seat be written (refused only once its session fails)
-co '    if !aib_seatopen::pipe_modes(&r.provider).contains(&r.mode.as_str()) {' \
-   '    if false && !aib_seatopen::pipe_modes(&r.provider).contains(&r.mode.as_str()) { // knife' \
+co '    if !aib_seatopen::pipe_modes(provider).contains(&mode) {' \
+   '    if false && !aib_seatopen::pipe_modes(provider).contains(&mode) { // knife' \
    a_dgrs_codex_seat_is_refused_and_version_says_safe_only

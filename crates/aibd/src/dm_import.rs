@@ -142,12 +142,16 @@ pub fn relay_path(msg: &str, state_root: &Path) -> Option<PathBuf> {
     if !msg.contains("長訊已落檔") {
         return None;
     }
-    // after 「請讀」 (a Windows path has its own colon)
+    // after 「請讀」 (a Windows path has its own colon) to the end of its line, whole: a folder
+    // may hold a blank (`Application Support`, a Windows user name; tsp1 11-29), as
+    // aib_dmq_store::recv::relay_path_of reads it
     let i = msg.find("請讀")?;
-    let p = msg[i + "請讀".len()..]
-        .trim_start_matches([':', '：'])
-        .split_whitespace()
-        .next()?;
+    let rest = msg[i + "請讀".len()..].trim_start_matches([':', '：']);
+    let p = rest.lines().next()?.trim();
+    // a control character in it (a tab, a bell, …) is not a path aibd reads (ebab8 00:07 (a))
+    if p.is_empty() || p.chars().any(char::is_control) {
+        return None;
+    }
     let path = PathBuf::from(p);
     let name = path.file_name()?.to_str()?;
     (name.starts_with("RELAY-") && path.starts_with(state_root) && !p.contains(".."))
@@ -1267,6 +1271,60 @@ mod tests {
         );
         let other = msg(&pend.join("secret.txt"));
         assert_eq!(relay_path(&other, d.path()), None, "reason: non_relay_read");
+    }
+
+    /// tsp1 11-29 (ebab8 00:04): a relay file in a folder with a blank is read whole, and the
+    /// three checks (a RELAY- name, under the state root, no `..`) still hold for such a path.
+    #[test]
+    fn a_relay_file_in_a_folder_with_a_blank_is_read_whole() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("Application Support tmp");
+        let pend = root.join("pending");
+        std::fs::create_dir_all(&pend).unwrap();
+        let f = pend.join("RELAY-dm-dab9-2.txt");
+        std::fs::write(&f, "空白夾的全文").unwrap();
+        let msg = |p: &Path| format!("長訊已落檔(18 位元組,來自 @519d0),請讀:{}", p.display());
+        assert_eq!(
+            relay_path(&msg(&f), &root),
+            Some(f.clone()),
+            "reason: blank_path_cut"
+        );
+        let l = letter("q_3", "read", "seat", "519d0", "7ebca", &msg(&f));
+        assert_eq!(body_of(&l, &root), "空白夾的全文", "reason: relay_not_read");
+        // a line after it is not part of the path
+        let two = format!("{}\n下一行", msg(&f));
+        assert_eq!(relay_path(&two, &root), Some(f), "reason: next_line_taken");
+        for bad in [
+            pend.join("not relay.txt"),
+            d.path().join("other dir").join("RELAY-x.txt"),
+            pend.join("..").join("pending").join("RELAY-y.txt"),
+        ] {
+            assert_eq!(relay_path(&msg(&bad), &root), None, "reason: read {bad:?}");
+        }
+        for ctl in ["RELAY-a\tb.txt", "RELAY-a\u{7}b.txt", "RELAY-a\u{1b}b.txt"] {
+            assert_eq!(
+                relay_path(&msg(&pend.join(ctl)), &root),
+                None,
+                "reason: control_char_read {ctl:?}"
+            );
+        }
+    }
+
+    /// The same on Windows, a user name with a blank (`C:\Users\First Last`).
+    #[cfg(windows)]
+    #[test]
+    fn a_relay_file_under_a_windows_user_name_with_a_blank_is_read_whole() {
+        let root = Path::new(r"C:\Users\First Last\.ez2-aib");
+        let f = root.join("pending").join("RELAY-dm-x-1.txt");
+        let msg = format!("長訊已落檔(9 位元組,來自 @519d0),請讀:{}", f.display());
+        assert_eq!(
+            relay_path(&msg, root),
+            Some(f.clone()),
+            "reason: windows_blank_cut"
+        );
+        let up = root.join("pending").join("..").join("RELAY-dm-x-2.txt");
+        let msg = format!("長訊已落檔(9 位元組),請讀:{}", up.display());
+        assert_eq!(relay_path(&msg, root), None, "reason: dotdot_read");
     }
 
     /// G5 信橋 (DESIGN-g5-bridge-7ebca-1121 r1 §2): a letter to a moved code lands once in the

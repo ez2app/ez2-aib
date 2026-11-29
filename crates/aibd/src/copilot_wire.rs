@@ -79,16 +79,25 @@ pub fn translate_line(raw: &str, session_id_out: &mut Option<String>) -> Option<
             if content.is_empty() {
                 return None;
             }
-            Some(
-                json!({
-                    "type": "assistant",
-                    "message": {
-                        "role": "assistant",
-                        "content": [{"type": "text", "text": content}]
-                    }
-                })
-                .to_string(),
-            )
+            let mut out = json!({
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": content}]
+                }
+            });
+            // the model this message really came from, as copilot itself says it (its
+            // `assistant.message` has `data.model`, e.g. `mai-code-2-flash`: read from a real
+            // session's events, 08de5 11-29), where a Claude line has it, so the seat's row
+            // and the model picker show it (Andy 11-29 05:52). A plain model name only.
+            if let Some(model) = v
+                .pointer("/data/model")
+                .and_then(Value::as_str)
+                .and_then(crate::usage::model_shape)
+            {
+                out["message"]["model"] = json!(model);
+            }
+            Some(out.to_string())
         }
         "result" => {
             // the id goes into the next turn's words: a UUID only (3e53b REVIEW-copilot L1)
@@ -143,6 +152,18 @@ pub const DROPPED_ENV: &[&str] = &[
     "GITHUB_ENTERPRISE_TOKEN",
     "GH_HOST",
 ];
+
+/// Node's own names (3e53b REVIEW-copilotnode N6): the native copilot does not read them
+/// (1.0.103 with `--require`, 6770f and f163c r4), but its platform package is a node
+/// single-file build a later version may make read them. A copilot seat's request has them
+/// dropped and its policy's withheld, a copilot login has them taken out; unlike
+/// [`DROPPED_ENV`] a seat is not refused for them.
+pub const NODE_ENV: [&str; 2] = ["NODE_OPTIONS", "NODE_PATH"];
+
+/// Is `name` one of [`NODE_ENV`] (names compare without case, as Windows reads them)?
+pub fn node_env(name: &str) -> bool {
+    NODE_ENV.iter().any(|n| name.eq_ignore_ascii_case(n))
+}
 
 /// The `COPILOT_*` names a copilot seat gets, each written by aibd alone (3e53b 11-26): its
 /// own home, and the two that pin it to [`aib_seatopen::COPILOT_PINNED`]. Exact names only:
@@ -295,7 +316,7 @@ pub fn pinned(env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Result<(), St
 pub fn pin_login(env: &mut Vec<(std::ffi::OsString, std::ffi::OsString)>, pin: Option<String>) {
     env.retain(|(k, _)| {
         let k = k.to_string_lossy();
-        !k.eq_ignore_ascii_case(PIN_UPDATE.0) && !k.eq_ignore_ascii_case(PIN_DIST)
+        !k.eq_ignore_ascii_case(PIN_UPDATE.0) && !k.eq_ignore_ascii_case(PIN_DIST) && !node_env(&k)
     });
     env.push((PIN_UPDATE.0.into(), PIN_UPDATE.1.into()));
     if let Some(p) = pin.filter(|p| Path::new(p).is_dir()) {
@@ -569,6 +590,37 @@ mod tests {
         assert!(is_copilot("/opt/homebrew/bin/copilot"));
         assert!(is_copilot(r"C:\bin\copilot.exe"));
         assert!(!is_copilot("claude"));
+    }
+
+    /// Andy 11-29 05:52: the model copilot says a message came from goes on the seat's line,
+    /// where the usage board reads a model; a name that is not a plain model name does not.
+    #[test]
+    fn the_model_copilot_says_a_message_came_from_is_passed_on() {
+        let line = |data: Value| {
+            let raw = json!({"type": "assistant.message", "data": data}).to_string();
+            let out = translate_line(&raw, &mut None).expect("reason: message_dropped");
+            serde_json::from_str::<Value>(&out).unwrap()
+        };
+        let v = line(json!({"content": "PONG", "model": "mai-code-2-flash"}));
+        assert_eq!(
+            v["message"]["model"], "mai-code-2-flash",
+            "reason: model_not_passed"
+        );
+        assert_eq!(
+            crate::usage::model_of(&v).as_deref(),
+            Some("mai-code-2-flash"),
+            "reason: board_does_not_read_it"
+        );
+        assert_eq!(v["message"]["content"][0]["text"], "PONG");
+        for odd in [json!("<b>x</b>"), json!(""), json!(7), json!("a\u{202e}b")] {
+            let v = line(json!({"content": "PONG", "model": odd}));
+            assert!(
+                v["message"].get("model").is_none(),
+                "reason: odd_model_passed {v}"
+            );
+        }
+        let v = line(json!({"content": "PONG"}));
+        assert!(v["message"].get("model").is_none(), "reason: model_made_up");
     }
 
     #[test]
@@ -1045,6 +1097,28 @@ mod tests {
         // the package gone: the login still downloads nothing, and names no package
         pin_login(&mut login, Some(pkg.to_string_lossy().into_owned()));
         assert_eq!(login, want[..2], "reason: login_gone_pin {login:?}");
+    }
+
+    /// 3e53b REVIEW-copilotnode N6: node's names go from a copilot login whatever their case,
+    /// and are not ones a seat is refused for.
+    #[test]
+    fn node_names_go_from_copilot_without_refusing_it() {
+        let mut login = vec![
+            ("HOME".into(), "/u".into()),
+            ("NODE_OPTIONS".into(), "--require /x.js".into()),
+            ("node_path".into(), "/x".into()),
+        ];
+        pin_login(&mut login, None);
+        let want: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![
+            ("HOME".into(), "/u".into()),
+            (PIN_UPDATE.0.into(), PIN_UPDATE.1.into()),
+        ];
+        assert_eq!(login, want, "reason: login_node_env_kept {login:?}");
+        for n in ["NODE_OPTIONS", "Node_Path"] {
+            assert!(node_env(n), "reason: node_env_not_known {n}");
+            assert!(!env_dropped(n), "reason: node_env_refuses {n}");
+        }
+        assert!(!node_env("NODE_ENV") && !node_env("PATH"));
     }
 
     /// N3: what an earlier aibd left goes at start; nothing else in the folder does.

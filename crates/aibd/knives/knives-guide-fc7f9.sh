@@ -18,7 +18,7 @@ k 'if (s.why === '\''locked'\'' || !Object.prototype.hasOwnProperty.call(s, '\''
 # GD4 下一版的步驟不標下一版
 k 'if (s.why === '\''next_version'\'') return '\''later'\'';' 'if (false) return '\''later'\'';'
 # GD5 每個沒完成的步驟都出鈕(不是一次一顆)
-k 'const right = on && gOwn(GUIDE_GO, na) ?' 'const right = st === '\''bad'\'' && gOwn(GUIDE_GO, na) ?'
+k 'const right = on && st === '\''bad'\'' && gOwn(GUIDE_GO, na) ?' 'const right = st === '\''bad'\'' && gOwn(GUIDE_GO, na) ?'
 # GD6 next_act 不只當表的鍵(繼承來的名字也出鈕)
 k 'const gOwn = (o, k) => !!o && typeof k === '\''string'\'' && Object.prototype.hasOwnProperty.call(o, k);' 'const gOwn = (o, k) => !!o && typeof k === '\''string'\'' && k in o;'
 # GD7 新手期面板什麼都沒調暗
@@ -62,7 +62,7 @@ k 'guideOnPanel();' 'void 0;'
 # GD26 畫完不重算路線層
 k '    guidePaintSoon(); // 新用戶指引路線層' '    void 0; // 新用戶指引路線層'
 # GD27 不讀 guide
-k 'if (!S.gAt || Date.now() - S.gAt > 8000) await guideLoad();' 'if (false) await guideLoad();'
+k 'if ((!S.gInit || prevN !== nextN) && !S.gBusy) { S.gInit = true; guideLoad().then(() => renderSoft()).catch(() => {}); }' 'if (false) guideLoad();'
 # GD28 面板沒套暗格
 k '${S.add ? guideDim(addHtml()) : '\'''\''}' '${S.add ? addHtml() : '\'''\''}'
 # GD29 配對頁沒有步驟清單
@@ -86,13 +86,13 @@ k '    provider_install: { hello: true, to: ['\''[data-add="1"]'\''] },' '    pr
 # GD43 終點指到重新登入(relogin,會跳本人確認)
 k '    provider_relogin: { hello: true, to: ['\''[data-add="1"]'\''] },' '    provider_relogin: { hello: true, to: ['\''[data-relogin="claude"]'\''] },'
 # GD44 終點指到加測試機(thadd,會跳本人確認)
-k '    add_host: { to: ['\''[data-thopen="1"]'\''] },' '    add_host: { to: ['\''[data-thadd="x"]'\''] },'
+k '    add_host: { to: ['\''[data-lrailgo="host"]'\'', '\''[data-srvnew="1"]'\''] },' '    add_host: { to: ['\''[data-thadd="x"]'\''] },'
 # GD37 韓文少一個步驟字
 k 'host_handoff: '\''파트너에게 관리 맡기기'\'', site_first: '\''첫 사이트'\'' },' 'host_handoff: '\''파트너에게 관리 맡기기'\'' },'
 # GD38 剛走完的那一句沒放進面板
 k '<div class="apsrc">${esc(apSrc())}</div>${guideTourLine()}' '<div class="apsrc">${esc(apSrc())}</div>'
 # GD39 左欄專案卡沒有內建專案
-k '<b>專案</b><small>唯讀</small></div>${guideHtml()}<div class="treebox">' '<b>專案</b><small>唯讀</small></div><div class="treebox">'
+k '<b>專案</b><small>唯讀</small></div>${guideHtml()}${fold' '<b>專案</b><small>唯讀</small></div>${fold'
 # GD40 一顆鈕沒標要本人確認
 k '    start_claude: { hello: true, to:' '    start_claude: { to:'
 # GD41 連不上 AIB / 讀取出錯時遮罩還蓋著
@@ -104,7 +104,7 @@ k 'if (guideBlocked(document)) d.remove(); });' '});'
 # GD47 不經 render 冒出的確認卡不重判
 k 'ms.some((m) => !(m.target.closest && m.target.closest('\''#gtour'\'')))) guidePaintSoon(); })' 'false) guidePaintSoon(); })'
 # GD48 配對前 401 不畫 1、2 步(f163c b0abe2097a N1)
-k '.catch((e) => (e && e.status === 401 && S.pair ? GUIDE_UNPAIRED : null));' '.catch(() => null);'
+k '.catch((e) => (e && e.status === 401 && S.pair ? GUIDE_UNPAIRED : null))' '.catch(() => null)'
 # GC1 路線層整片擋點擊
 kc '.gtour{position:fixed;inset:0;z-index:60;pointer-events:none}' '.gtour{position:fixed;inset:0;z-index:60}'
 # GC2 路線那條線擋點擊
@@ -121,8 +121,8 @@ kc '.gstep.gcur .gact{grid-column:1/-1;' '.gstep.gcur .gact{'
 kc '.gskip{position:absolute;bottom:16px;right:16px;' '.gskip{position:absolute;top:12px;right:12px;'
 # GD50 後端回 why=seat_open 時中文那行空白(6770f 14:00)
 k ', seat_open: '\''夥伴開好了,到下面打一句話'\''' ''
-# GD51 客戶走「加一台主機」時測試機那行又是開發字(B5)
-k 'return !!(c && c.proj === '\''hosts'\'' && c.step && c.step.id === '\''host_add'\'');' 'return false;'
+# GD51 測試機那行又借「加一台主機」的字(ebab8 22:1x 改:指引帶到登記伺服器)
+k 'data-thopen="1">${esc(open)}</button></div>`;' 'data-thopen="1">加一台主機</button></div>`;'
 # GD52 指引鈕又寫「打開測試機」(B5)
 k 'add_host: '\''加一台主機'\''' 'add_host: '\''打開測試機'\'''
 # GD53 Windows 配對頁又叫人開終端機(B6)(11-27 合 main 後重錨:pairSay 兩平台都套表)

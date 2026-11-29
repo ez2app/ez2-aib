@@ -12,11 +12,11 @@ k '    const card = fpcOpen(type, body, first, until);' '    const card = { abor
 # PGFC2
 k '      if (card.abort) throw Object.assign(new Error('\''finger_cancel'\''), { code: '\''finger_cancel'\'', reason: '\''finger_cancel'\'', ticket });' '      // knife FC2'
 # PGFC3
-k '    try { const out = await fingerWait(); fpcDone(card, true); return out; }' '    try { const out = await fingerWait(); return out; }'
+k 'try { const out = await fingerWait(); const dr = !!(out && out.dry_run === true); fpcDone(card, true, '\'''\'', dr ?' 'try { const out = await fingerWait(); const dr = !!(out && out.dry_run === true); (() => 0)(card, true, '\'''\'', dr ?'
 # PGFC4
-k '    catch (e) { const rs = e && (e.reason || e.code || (e.body && e.body.reason)); fpcDone(card, false, (e && e.pageMsg) || FP_NO[rs] || (rs === '\''owner_check_not_approved'\'' ? '\''沒按到'\'' : '\''沒有完成'\'')); throw e; }' '    catch (e) { const rs = e && (e.reason || e.code || (e.body && e.body.reason)); fpcDone(null, false, (e && e.pageMsg) || FP_NO[rs] || (rs === '\''owner_check_not_approved'\'' ? '\''沒按到'\'' : '\''沒有完成'\'')); throw e; }'
+k '      const rs = e && (e.reason || e.code || (e.body && e.body.reason)); fpcDone(card, false, (e && e.pageMsg) || FP_NO[rs] || (rs === '\''owner_check_not_approved'\'' ? '\''沒按到'\'' : '\''沒有完成'\'')); throw e; }' '      const rs = e && (e.reason || e.code || (e.body && e.body.reason)); fpcDone(null, false, (e && e.pageMsg) || FP_NO[rs] || (rs === '\''owner_check_not_approved'\'' ? '\''沒按到'\'' : '\''沒有完成'\'')); throw e; }'
 # PGFC5
-k '    const W = Array.isArray(first && first.shown) ? [String(first.words || type), first.shown.map((x) => [String((x && x.k) || '\'''\''), String((x && x.v) || '\'''\''), !!(x && x.up)])] : (FP_WHAT[type] ? FP_WHAT[type](body || {}, first) : [type, []]);' '    const W = FP_WHAT[type] ? FP_WHAT[type](body || {}, first) : [type, []];'
+k '    let W = Array.isArray(first && first.shown) ? [String(first.words || (FP_WHAT[type] ? FP_WHAT[type](body || {}, first)[0] : type)), first.shown.map((x) => [String((x && x.k) || '\'''\''), String((x && x.v) || '\'''\''), !!(x && x.up)])] : (FP_WHAT[type] ? FP_WHAT[type](body || {}, first) : [type, []]);' '    let W = FP_WHAT[type] ? FP_WHAT[type](body || {}, first) : [type, []];'
 # PGFC6
 k '    const rows = o.lines.filter((x) => x[1]).map(([k, v, up]) => `<span class="k">${esc(k)}</span><span${up ? '\'' class="up"'\'' : '\'''\''}>${esc(v)}</span>`).join('\'''\'');' '    const rows = o.lines.filter((x) => x[1]).map(([k, v, up]) => `<span class="k">${esc(k)}</span><span${up ? '\'' class="up"'\'' : '\'''\''}>${v}</span>`).join('\'''\'');'
 # PGFC7

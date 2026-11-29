@@ -55,6 +55,10 @@ fn main() -> ExitCode {
         };
     }
     match args.as_slice() {
+        // the clean-install check (DESIGN-clean-check-aibd-cmds-c2f0b-1128 §A): read only
+        ["setup", "--status"] | ["setup", "--status", "--json"] => {
+            return ExitCode::from(ctl::setup_status(args.len() == 3));
+        }
         ["setup"] | ["setup", "--uninstall" | "--rollback"] => {
             let mode = match args.get(1).copied() {
                 Some("--uninstall") => ctl::SetupMode::Uninstall,
@@ -76,6 +80,8 @@ fn main() -> ExitCode {
         [] => {}
         // DESIGN-gh-token-card L1: the one-shot credential helper a push's git runs (hidden)
         ["git-cred", rest @ ..] => return aibd::git_cred::main(rest),
+        // account-relay M2: a Claude API key account seat's apiKeyHelper (hidden)
+        ["acct-key", id] => return aibd::account_relay::key_main(id),
         // S89-talk-1: the MCP server a seat's provider starts (hidden, not in USAGE)
         ["mcp"] | ["mcp", "--data-dir", _] => {
             return match ctl::mcp_run(args.get(2).copied()) {
@@ -323,6 +329,7 @@ fn selfcheck(json: bool) -> ExitCode {
         std::env::var("AIBD_PAIRING").ok().as_deref(),
         cfg!(windows),
     ));
+    rows.push(aibd::selfcheck::web_live_row(aibd::static_files::WEB_LIVE));
     if json {
         println!("{}", aibd::selfcheck::render_json(&rows));
     } else {

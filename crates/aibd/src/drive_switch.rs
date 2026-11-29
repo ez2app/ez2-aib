@@ -158,6 +158,12 @@ pub fn effective(data: Option<&Path>) -> &'static str {
     }
 }
 
+/// 建議 #8 #10: whether turning to `to` changes nothing, the switch being `now` as drive reads
+/// it ([`effective`]): only an `on` that is on already (an unsigned on reads off and is asked).
+pub fn already(now: &str, to: &str) -> bool {
+    to == "on" && now == "on"
+}
+
 /// Write the switch and its journal line.
 pub fn write(data: &Path, s: &Switch) -> Result<(), &'static str> {
     let file = data.join(FILE);
@@ -230,6 +236,17 @@ pub async fn toggle(st: AppState, body: Value, by: String) -> Response {
     if to == "on" {
         let ask = ask_of(&why, by.clone());
         let Some(tk) = ticket else {
+            // 建議 #8 #10 (f163c AUDIT-empty-finger): on already (signed, as drive reads it):
+            // nothing changes, no window
+            let d = data.clone();
+            let now = tokio::task::spawn_blocking(move || effective(Some(&d)))
+                .await
+                .unwrap_or("off");
+            if already(now, &to) {
+                return Json(json!({"done": true, "nothing": true, "already": true,
+                    "reason": "already_on", "to": to}))
+                .into_response();
+            }
             return crate::repos::asked(&ask);
         };
         let Some(s) = crate::owner_ok::approved_signed_for(&tk, &ask) else {
@@ -432,5 +449,27 @@ mod tests {
         );
         assert_eq!(unhex("abc"), None);
         assert_eq!(unhex("zz"), None);
+    }
+
+    /// 建議 #8 #10: turning on what is on asks no one; off, paused or an unsigned on is asked.
+    #[test]
+    fn turning_on_what_is_on_asks_no_one() {
+        assert!(already("on", "on"), "reason: on_asked_again");
+        for now in ["off", "paused"] {
+            assert!(!already(now, "on"), "reason: {now}_read_as_on");
+        }
+        assert!(!already("on", "off"));
+        // an on this key does not check reads off: it is asked
+        let d = tempfile::tempdir().unwrap();
+        let s = Switch {
+            to: "on".into(),
+            by: "page:1".into(),
+            why: "go".into(),
+            at: 1,
+            ticket: "ot_1".into(),
+            sig: "00".into(),
+        };
+        write(d.path(), &s).unwrap();
+        assert!(!already(effective(Some(d.path())), "on"));
     }
 }

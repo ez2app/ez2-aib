@@ -19,6 +19,7 @@
 //! - no `include!` and no `#[path]`: both compile code the walk over `src/`
 //!   would not see.
 
+mod aibd_spawn;
 mod ci_scope;
 mod deps;
 mod knife_affected;
@@ -385,6 +386,7 @@ fn usage() -> ExitCode {
          | tidy-scan [--json] [--root R] [--baseline FILE] [--nodes FILE] \
          | ci-scope [--json] [--root R] EVENT BASE HEAD \
          | no-new-python --base <ref> [--head <ref>] [--exceptions-from <ref>] \
+         | aibd-spawn [--root DIR] (--base REF [--bootstrap] | --counts) \
          | ui-words --base <ref> [--head <ref>] [--list-from <ref>] [--all]"
     );
     eprintln!("       {KNIFE_AFFECTED_USAGE}");
@@ -434,6 +436,9 @@ fn main() -> ExitCode {
         }
         [cmd, rest @ ..] if cmd == "ui-words" => {
             ExitCode::from(ui_words::run(Path::new("."), rest))
+        }
+        [cmd, rest @ ..] if cmd == "aibd-spawn" => {
+            ExitCode::from(aibd_spawn::run(Path::new("."), rest))
         }
         [cmd, rest @ ..] if cmd == "no-new-python" => {
             ExitCode::from(no_new_python::run(Path::new("."), rest))

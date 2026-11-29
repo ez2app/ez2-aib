@@ -5,7 +5,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256>";
+const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | pair-key remove --test-dir D | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256> | preview dryrun <preview-id> on|off";
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 
 struct Client {
@@ -1408,6 +1408,25 @@ fn mcp_tools() -> Value {
                 "additionalProperties": false,
             },
         },
+        {
+            "name": "host_list",
+            "description": "List the test containers assigned to you (管理主機 seats only): name, address:port, user. Only these can be run on.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+        },
+        {
+            "name": "host_exec",
+            "description": "Run one shell command on a test container assigned to you (管理主機 seats only), by its name from host_list. Returns rc, stdout and stderr (each at most 256 KB, the rest counted in truncated_bytes). Stopped at timeout_s (default 120, at most 600) or when the owner takes the container back. aibd keeps the command's first 2 KB, never the output.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "host": {"type": "string"},
+                    "command": {"type": "string", "description": "at most 8 KB"},
+                    "timeout_s": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                "required": ["host", "command"],
+                "additionalProperties": false,
+            },
+        },
     ])
 }
 
@@ -1772,6 +1791,43 @@ fn brain_note(c: &Client, args: &Value) -> Result<String, String> {
     ))
 }
 
+/// `host_list`: one line a container.
+fn host_list(c: &Client) -> Result<String, String> {
+    let r = c.request(
+        "POST",
+        "/api/v1/act",
+        Some(json!({"type": aibd::host_exec::LIST})),
+    )?;
+    let rows = r["hosts"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if rows.is_empty() {
+        return Ok("沒有指派給你的測試容器".to_owned());
+    }
+    Ok(rows
+        .iter()
+        .map(|h| {
+            format!(
+                "{} {} {}",
+                h["name"].as_str().unwrap_or("?"),
+                h["addr"].as_str().unwrap_or("?"),
+                h["user"].as_str().unwrap_or("?")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+/// `host_exec`: the run's answer as aibd gave it (JSON text: rc, stdout, stderr, ...).
+fn host_exec(c: &Client, args: &Value) -> Result<String, String> {
+    let host = args["host"].as_str().ok_or("host_exec needs host")?;
+    let command = args["command"].as_str().ok_or("host_exec needs command")?;
+    let mut body = json!({"type": aibd::host_exec::EXEC, "host": host, "command": command});
+    if let Some(t) = args["timeout_s"].as_u64() {
+        body["timeout_s"] = json!(t);
+    }
+    let r = c.request("POST", "/api/v1/act", Some(body))?;
+    Ok(r.to_string())
+}
+
 fn seat_handoff(c: &Client, args: &Value) -> Result<String, String> {
     let path = args["path"].as_str().ok_or("seat_handoff needs path")?;
     let mut body = json!({"type": aibd::seat_now::HANDOFF, "path": path});
@@ -2057,6 +2113,8 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
                 Some("pending_read") => pending_read(c, args),
                 Some("pending_write") => pending_write(c, args),
                 Some("brain_note") => brain_note(c, args),
+                Some("host_list") => host_list(c),
+                Some("host_exec") => host_exec(c, args),
                 Some("dm_waiting") => dm_act(c, json!({"type": "dm_waiting"})),
                 Some("dm_show") => dm_act(c, json!({"type": "dm_show", "id": args["id"]})),
                 Some("dm_done") => dm_done(c, args),
@@ -2715,6 +2773,126 @@ fn setup_inner(mode: SetupMode, say: &mut dyn FnMut(&str)) -> Result<(), String>
     Ok(())
 }
 
+/// `aibd setup --status [--json]` (Windows): what the setup left on this account, read only
+/// ([`aibd::clean_check::status`]); the exit code (0 read, 1 could not read, 5 not Windows).
+pub fn setup_status(json: bool) -> u8 {
+    use aibd::install::Health;
+    if !cfg!(windows) {
+        eprintln!("aibd setup --status is the Windows installer's; on macOS use `aibd status`");
+        return 5;
+    }
+    let p = match aibd::winsetup::places(std::env::var_os("LOCALAPPDATA").as_deref()) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("aibd setup --status: {e}");
+            return 1;
+        }
+    };
+    // §G L2: health only, no token, the address from the run info (loopback only)
+    let running = aibd::platform::default_data_dir().is_some_and(|d| {
+        aibd::install::running(&d) || aibd::install::HttpHealth.instance(&d).is_some()
+    });
+    match aibd::clean_check::status(&p, &SetupOps, running) {
+        Ok(s) if json => {
+            println!("{}", s.json());
+            0
+        }
+        Ok(s) => {
+            for l in s.lines() {
+                println!("{l}");
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("aibd setup --status: {e}");
+            1
+        }
+    }
+}
+
+/// The machine side of [`aibd::clean_check::remove_test_key`].
+struct TestKeyOps;
+
+impl aibd::clean_check::KeyOps for TestKeyOps {
+    fn is_link(&self, p: &Path) -> bool {
+        aibd::winsetup::Ops::is_link(&SetupOps, p)
+    }
+    fn canonical(&self, p: &Path) -> Option<PathBuf> {
+        std::fs::canonicalize(p).ok()
+    }
+    fn marker(&self, data: &Path) -> Option<String> {
+        let t = std::fs::read_to_string(data.join(aibd::clean_check::MARKER)).ok()?;
+        t.lines().next().map(str::to_owned)
+    }
+    fn running(&self, data: &Path) -> bool {
+        use aibd::install::Health;
+        aibd::install::running(data) || aibd::install::HttpHealth.instance(data).is_some()
+    }
+    fn key_blob(&self, data: &Path) -> Result<Vec<u8>, &'static str> {
+        aibd::touch::load(&aibd::touch::key_dir(data)).map(|k| k.blob)
+    }
+    #[cfg(windows)]
+    fn delete_key(&self, blob: &[u8]) -> Result<(), String> {
+        aib_sys::hello_ncrypt::delete(blob).map_err(|e| aibd::winsetup::hello_error_line(&e))
+    }
+    #[cfg(not(windows))]
+    fn delete_key(&self, _: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+    #[cfg(windows)]
+    fn key_still_there(&self, blob: &[u8]) -> bool {
+        aib_sys::hello_ncrypt::public_key(blob).is_ok()
+    }
+    #[cfg(not(windows))]
+    fn key_still_there(&self, _: &[u8]) -> bool {
+        false
+    }
+    fn remove_files(&self, data: &Path) -> Result<(), String> {
+        let dir = aibd::touch::key_dir(data);
+        for f in ["key.blob", "key.pub"] {
+            std::fs::remove_file(dir.join(f)).map_err(|e| format!("{f}: {e}"))?;
+        }
+        let _ = std::fs::remove_dir(&dir);
+        Ok(())
+    }
+}
+
+/// `aibd ctl pair-key remove --test-dir D`: the clean-install check's test key, never another.
+fn pair_key_remove_test(d: &Path) -> Result<(), String> {
+    if !cfg!(any(target_os = "macos", windows)) {
+        return Err("pair-key remove: pairing keys are macOS / Windows only".into());
+    }
+    let env = std::env::var_os("AIBD_DATA_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    // 3e53b REVIEW L1: on macOS the account's own home, not $HOME (the check swaps HOME)
+    #[cfg(unix)]
+    let account_home = nix::unistd::User::from_uid(nix::unistd::getuid())
+        .ok()
+        .flatten()
+        .map(|u| u.dir);
+    #[cfg(not(unix))]
+    let account_home: Option<PathBuf> = None;
+    let default = aibd::clean_check::default_to_keep(
+        cfg!(target_os = "macos"),
+        account_home.as_deref(),
+        aibd::platform::default_data_dir(),
+    );
+    match aibd::clean_check::remove_test_key(
+        d,
+        env.as_deref(),
+        default.as_deref(),
+        cfg!(windows),
+        &TestKeyOps,
+    ) {
+        Ok(l) => {
+            println!("{l}");
+            Ok(())
+        }
+        Err(r) => Err(r.line()),
+    }
+}
+
 /// `aibd ctl owner-check probe`: one JSON line of what this Mac's owner check would be
 /// ([`aibd::owner_probe`]); no window, no key.
 #[cfg(target_os = "macos")]
@@ -2840,6 +3018,10 @@ fn run_here(args: &[&str]) -> Result<(), String> {
     }
     if args == ["pair-key", "init"] {
         return pair_key_init();
+    }
+    // the clean-install check's own test key (DESIGN-clean-check-aibd-cmds-c2f0b-1128 §B §G)
+    if let ["pair-key", "remove", "--test-dir", d] = args {
+        return pair_key_remove_test(Path::new(d));
     }
     // S10-2 measurement (DESIGN-persona-propose-osverify-c2f0b-1123 r3 §8): read only, asks nobody
     if args == ["owner-check", "probe"] {
@@ -2968,6 +3150,12 @@ fn execute_in(
         ["preview", "swap", pv, "--sha", sha] => {
             return preview_swap(c, pv, sha, PREVIEW_SWAP_POLL, PREVIEW_SWAP_WAIT)
         }
+        // 預覽試跑 (DESIGN-preview-dryrun r1): the parent writes or removes the preview's switch
+        ["preview", "dryrun", pv, w @ ("on" | "off")] => c.request(
+            "POST",
+            &format!("/api/v1/previews/{}/dryrun", id(pv)?),
+            Some(json!({"on": *w == "on"})),
+        )?,
         ["seat", "clean"] => return seat_clean(c, false),
         ["seat", "clean", "--yes"] => return seat_clean(c, true),
         ["seat", "create", name] => {
@@ -3408,7 +3596,7 @@ fn policy_init() -> Result<(), String> {
         .replace('\'', "'\\''");
     let mut programs = Vec::new();
     let search = std::env::var_os("PATH").ok_or("PATH is missing")?;
-    for name in ["claude", "codex"] {
+    for name in aibd::session_policy_setup::PROVIDERS {
         let candidate = std::env::split_paths(&search)
             .map(|d| d.join(name))
             .find(|p| p.is_file());
@@ -3612,7 +3800,7 @@ fn windows_policy(
 ) -> Result<(Value, Vec<String>), String> {
     let mut programs = Vec::new();
     let mut notes = Vec::new();
-    for name in ["claude", "codex"] {
+    for name in aibd::session_policy_setup::PROVIDERS {
         match find_native_provider(name, dirs) {
             Found::Native(p) => {
                 let p = p
@@ -4001,7 +4189,11 @@ mod tests {
                 "pending_write",
                 "seat_handoff",
                 "persona_propose",
-                "brain_note"
+                "brain_note",
+                // B3 slice 4: listed to every seat (3e53b REVIEW-hostexec N2); only a host
+                // seat's claude is let use them (--allowedTools) and aibd refuses any other
+                "host_list",
+                "host_exec"
             ],
             "reason: extra_tool"
         );

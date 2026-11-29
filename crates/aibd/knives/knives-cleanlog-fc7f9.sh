@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# fc7f9 清理卡「清理 | 記錄」分頁 + 四級分段 + 紅級另走(ebab8 11-28 15:01 / 15:43;DECISION-cleanup-catalog-ebab8-1128 r1 r3;6770f DESIGN-cleanlog;3e53b PRE-READ-cleanlog-patrol CL2 / CL5 / L1 / L4)
+# 第 1 份(11-29 pv10 #904:一檔超過 crate knives 的時限,依序切開;刀的內容與順序不變)
+# k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.
+# ebab8 / 90856 n=55 a1c:一把不咬不再停在那裡(set -e 讓後面 81 把沒跑)⇒ 每把都跑、最後彙總;有任何一把不咬 ⇒ 整檔 rc 1(判紅照舊)
+set -u
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
+kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.css: $1" >&2; }; }
+ki() { python3 -I scripts/knife.py apps/web/dist/index.html "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS index.html: $1" >&2; }; }
+# CLP1 沒有 clean_log 也出記錄分頁
+k 'if (O.kind === '\''clean'\'' && hasAct('\''clean_log'\'') === true) {' 'if (O.kind === '\''clean'\'') {'
+# CLP2 讀記錄不看 act 有沒有
+k 'if (!O || O.kind !== '\''clean'\'' || hasAct('\''clean_log'\'') !== true) return;' 'if (!O || O.kind !== '\''clean'\'') return;'
+# CLP3 清空垃圾桶那筆又加一次總量
+k 'if (r.kind === '\''empty'\'' || r.kind === '\''empty_auto'\'') continue; // 清空垃圾桶' 'if (false) continue; // 清空垃圾桶'
+# CLP4 總數不分這台 / 其他主機
+k 'const o = clOther(r) ? b : a;' 'const o = a;'
+# CL5 搬進垃圾桶被算成已空出
+k 'else if (st === '\''trash'\'') o.trash += v; else if (st === '\''freed'\'') o.freed += v;' 'else if (st === '\''trash'\'') o.freed += v; else if (st === '\''freed'\'') o.freed += v;'
+# CLP5 讀不懂的列沒顯示
+k 'if (L.bad > 0) h +=' 'if (false) h +='
+# CLP6 讀不到記錄還畫 0 MB
+k 'if (L.err && !L.runs.length) return h +' 'if (false) return h +'
+# CLP7 aibd 給的總數不用
+k 'const T = L.tot, part = !(T && T.this);' 'const T = L.tot, part = true;'
+# CLP8 再載入沒帶 before
+k 'more ? { range: L.rng, before: L.next } : { range: L.rng }' 'more ? { range: L.rng } : { range: L.rng }'
+# CLP8b 還有更多卻不出再載入鈕
+k 'L.next = r && r.more === true && last && last.event ? String(last.event) : '\'''\'';' 'L.next = '\'''\'';'
+# CLP8c 巡查只列的算進清量
+k 'if (st === '\''listed'\'') o.listed += v; else if (st === '\''trash'\'')' 'if (st === '\''listed'\'') o.freed += v; else if (st === '\''trash'\'')'
+# CLP8d 收 unix 秒當毫秒
+k '(at < 1e12 ? at * 1000 : at)' '(at)'
+# CL2 記錄路徑不跳脫
+k '<span class="p">${dot}${esc(String((i && i.path) || '\'''\''))}</span>' '<span class="p">${dot}${String((i && i.path) || '\'''\'')}</span>'
+# CLP9 主機標籤不跳脫
+k '${clOther(r) ? `<span class="cltag host">${esc(String(r.host))}</span>` : '\'''\''}' '${clOther(r) ? `<span class="cltag host">${String(r.host)}</span>` : '\'''\''}'
+# CLP9b 這台也貼主機標籤
+k 'const clOther = (r) => !!(r && r.host && r.host !== '\''this'\'');' 'const clOther = (r) => !!(r && r.host);'
+# CLP10 狀態不明寫成已空出
+k 's0 === '\''freed'\'' ? '\''<span class="st-e">已空出</span>'\'' : s0 === '\''left'\'' ?' 'true ? '\''<span class="st-e">已空出</span>'\'' : s0 === '\''left'\'' ?'
+# CLP10b 略過原因不翻
+k '（${esc(clSkipWhy(rs))}）`; }' '（${esc(String(rs))}）`; }'
+# CLP11 要看一眼 / 個人資料也預設勾
+k '&& !(it.level >= 3)) picks[String(it.id)] = true;' ') picks[String(it.id)] = true;'
+# CLP12 個人資料混進一般確認
+k 'const pickedItems = (O.items || []).filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done && it.level !== 4);' 'const pickedItems = (O.items || []).filter((it) => it && it.id && O.picks && O.picks[String(it.id)] && !it.in_use && !it.done);'
+# CLP13 沒有 act 也能勾個人資料
+k '${lock || it.in_use || it.done || O.busy ? '\''disabled'\'' : '\'''\''}' '${it.in_use || it.done || O.busy ? '\''disabled'\'' : '\'''\''}'
+# CLP14 不認得的等級被預設勾
+k 'n === 4 ? n : 3; };' 'n === 4 ? n : 1; };'
+# CLP15 舊版 aibd 全變不勾
+k 'level: lvOn ? clLv(x.level) : 1,' 'level: lvOn ? clLv(x.level) : 3,'
+# CLP16 沒寫含幾項要看一眼
+k '${lookN ? `，含 ${lookN} 項要看一眼` : '\'''\''}' '${'\'''\''}'
+# CLP17 清單不收合
+k 'op = allOpen || !!open[id];' 'op = true;'
+# CLP18 四級順序亂
+k 'for (const lv of [1, 2, 3, 4]) {' 'for (const lv of [4, 3, 2, 1]) {'
+# CLP19 打開鈕不看 act
+k 'if (!O || hasAct('\''clean_reveal'\'') !== true) return;' 'if (!O) return;'
+# CLP20 清單列名不跳脫
+k '<span class="nm">${esc(nmx)}</span>' '<span class="nm">${nmx}</span>'
+# CLR1 沒有 clean_apply_red 也送
+k 'if (!R || R.busy || !clRedOn()) return;' 'if (!R || R.busy) return;'
+# CLR2 紅級混了別級一起送
+k '(O.items || []).filter((it) => it && it.level === 4 && O.picks' '(O.items || []).filter((it) => it && O.picks'
+# CLR3 紅色刪除沒走本人確認
+k 'const res = await fingerAct('\''clean_apply_red'\'',' 'const res = await act('\''clean_apply_red'\'','
+# CLR4 紅級送了頁面字串
+k '{ ids: L.map((it) => String(it.id)) }, () => { if (S.opt === O && O.red === R)' '{ ids: L.map((it) => String(it.id)), phrase: '\''紅色刪除'\'' }, () => { if (S.opt === O && O.red === R)'
+# CLR5 風險頁名稱不跳脫
+k '<b>${esc(clNm(it))}</b>' '<b>${clNm(it)}</b>'
+# CLR6 風險頁沒寫能否救回
+k '['\''能否救回'\'', '\''先搬進 AIB 垃圾桶，7 天內可救回;要立刻空出空間得再按「立刻清空垃圾桶」,清空後就救不回'\'']' '['\''能否救回'\'', '\'''\'']'
+# CLR7 沒有 act 也能勾紅級
+k 'lock = lv === 4 && !clRedOn(),' 'lock = false,'
+# CLR8 風險頁被一般清單蓋掉
+k 'if (O.kind === '\''clean'\'' && O.red) return h + clRedHtml(O) + '\''</div>'\'';' 'if (false) return h + clRedHtml(O) + '\''</div>'\'';'
+# 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
+if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-cleanlog-fc7f9: 全咬"

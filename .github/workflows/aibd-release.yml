@@ -141,6 +141,13 @@ jobs:
           echo "--version: $out"
           [ "$out" = "aibd $VERSION $PLAT" ] || { echo "::error::--version printed '$out', want exactly 'aibd $VERSION $PLAT'"; exit 1; }
           if "$bin" selfcheck; then echo "selfcheck rc 0"; else rc=$?; echo "::error::$NAME selfcheck exited $rc"; exit 1; fi
+          # web-live (3e53b PRE-READ-web-live r1): the dev feature must not be in a package, however it got
+          # there (--features, --all-features, a dependency); the build itself says so in selfcheck
+          # (3e53b L1 on f2919c14: fail closed) rc 0, JSON, exactly one web_live row saying "false"
+          sc=$("$bin" selfcheck --json) || { echo "::error::$NAME selfcheck --json failed"; exit 1; }
+          printf '%s' "$sc" | jq -e 'type == "array" and ([.[] | select(.name == "web_live")] | length == 1 and .[0].web_live == "false")' >/dev/null \
+            || { echo "::error::$NAME: web_live is not exactly false (a web-live DEV build, or selfcheck changed shape); not shipped"; exit 1; }
+          echo "web_live: false"
       - name: API smoke (health / metrics / events, token, Host guard)
         shell: bash
         run: |

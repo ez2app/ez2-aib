@@ -5,7 +5,10 @@
 //! the one record that the person went through the first list.
 //!
 //! Nothing decides anything from this module or its record (knife a): no gate, no act and no
-//! seat open reads them. The GET writes nothing and starts nothing (knives b, n, p); before the
+//! seat open reads them. A seat open, the login read and the signature check only tell it a
+//! fact changed ([`noticed`], [`checked`]; they answer nothing), journalled as [`CHANGED`]. The GET writes nothing and starts nothing (knives b, n, p) but the
+//! session policy's own signature look, off the request and one at a time (DECISION-guide-
+//! nonblocking-ebab8-1128 §二 2: `checking` until it is known); before the
 //! page is paired it says only that aibd is up and pairing is next (knives c, f); every `why`
 //! is a word of this file, never a path, an account, a machine or a program's output (knives e,
 //! q).
@@ -30,15 +33,39 @@ pub const EVENT: &str = "guide.done";
 /// The record is `{at, source}`; anything longer is not one.
 const MAX_RECORD: u64 = 512;
 
+/// The journal event of a fact the guide reads that changed (DECISION-guide-nonblocking-ebab8-
+/// 1128 §三 Q4, §七 4; ebab8 11-28 10:23): `{fact, now}`, both words of this file, so a page
+/// with the guide put away reads it again only then. Nothing decides anything from it.
+pub const CHANGED: &str = "guide.changed";
+/// The facts a change of is journalled: a seat open's outcome, claude's login, claude's
+/// signature, the guide's own two records.
+pub const FACTS: [&str; 4] = ["seat", "login", "claude", "record"];
+/// The act that writes "don't remind me again" or takes it back (§三 Q5, a second field
+/// beside `done`: "went through the tour" and "chose to hide" never stand in for each other).
+pub const HIDE_ACT: &str = "guide_hide";
+/// `<data>/guide/hide`: `{at, hide}`.
+pub const HIDE_FILE: &str = "hide";
+
+/// The store of the aibd that runs (replaced at each start: tests start several in one process).
+static STORE: std::sync::Mutex<Option<std::sync::Arc<aib_store::Store>>> =
+    std::sync::Mutex::new(None);
+/// What each fact was when it was last seen.
+static SEEN: std::sync::Mutex<std::collections::BTreeMap<&'static str, &'static str>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
 /// The first list, in order (r3: Windows Hello is part of pairing, no step of its own).
 pub const START: [&str; 6] = ["health", "pair", "claude", "allow", "first", "tour"];
-/// The second list (r4 / r4b: only `host_add` is read in this version).
+/// The second list (r4 / r4b; B2 `host_reach`, B3 `host_handoff`, B4 `site_first` read since 11-28).
 pub const HOSTS: [&str; 4] = ["host_add", "host_reach", "host_handoff", "site_first"];
+
+/// The `claude` step while its signature is being checked off the request (DECISION-guide-
+/// nonblocking-ebab8-1128 §二 2): not done, not failed, no button (§二 3).
+pub const CHECKING: &str = "checking";
 
 /// What the GET reads, gathered once, off the runtime.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
-    /// ok / not_found / npm_only / not_logged_in
+    /// ok / not_found / npm_only / not_logged_in / checking ([`CHECKING`])
     pub claude: &'static str,
     /// ok / no_policy / no_claude
     pub allow: &'static str,
@@ -49,6 +76,21 @@ pub struct Facts {
     pub record: Record,
     /// aibd's pinned host list names a machine; `None`: the list could not be read.
     pub hosts: Option<bool>,
+    /// The `host_reach` step ([`crate::host_reach::guide_word`]): done, why, next act, and when
+    /// a listed machine was last reached.
+    pub reach: crate::host_reach::Word,
+    /// B3 `host_handoff` (a test container a live seat holds) and B4 `site_first` (the signed
+    /// sheet's receipt, registered), [`crate::site_receipt`]; read only, nothing connects.
+    pub handoff: crate::site_receipt::Step,
+    pub site: crate::site_receipt::Step,
+    /// The first site's address, once `site_first` is done (only from a domain of its shape).
+    pub site_url: Option<String>,
+    /// The code of the receipt waiting on `site_first_register` (fc7f9 22:21: the page sends it).
+    pub site_code: Option<String>,
+    /// "Don't remind me again" is on; `None`: its record cannot be read.
+    pub hidden: Option<bool>,
+    /// Security warnings (L13): never put away by `hidden` (GO6).
+    pub alerts: Vec<&'static str>,
 }
 
 /// The record `guide_done` (or the start-up check) wrote.
@@ -104,6 +146,12 @@ pub fn body(f: &Facts) -> Value {
             _ => Some("provider_install"),
         },
     );
+    // §二 3: "?" says a neutral word and never decides a button; never shown as passed
+    let claude = if f.claude == CHECKING {
+        step("claude", None, CHECKING, None)
+    } else {
+        claude
+    };
     let allow = step(
         "allow",
         Some(f.allow == "ok"),
@@ -115,7 +163,8 @@ pub fn body(f: &Facts) -> Value {
         // r7 (fc7f9 B1): a seat is there and has not spoken ⇒ the chat, not another seat
         Some(false) if f.open => step("first", Some(false), "seat_open", Some("focus_chat")),
         Some(false) => step("first", Some(false), "none_yet", Some("start_claude")),
-        None => step("first", Some(false), "source_error", Some("start_claude")),
+        // §二 3 (Codex): a store that cannot say does not send anyone to open Claude
+        None => step("first", None, "source_error", None),
     };
     let first_done = f.first == Some(true);
     let (tour, panel_lit, done_at) = match &f.record {
@@ -140,16 +189,24 @@ pub fn body(f: &Facts) -> Value {
     let start_done = f.claude == "ok" && f.allow == "ok" && first_done && panel_lit;
     let host_add = match f.hosts {
         Some(true) => step("host_add", Some(true), "ok", None),
-        Some(false) => step("host_add", Some(false), "none", Some("add_host")),
-        None => step("host_add", Some(false), "source_error", Some("add_host")),
+        // ebab8 11-28 22:13: the button opens the 「登記一台伺服器」 form (managed_host_add
+        // from:"manual", kind server), not the test machine list
+        Some(false) => step("host_add", Some(false), "none", Some("add_server")),
+        // §二 3 (Codex): a list that cannot be read does not send anyone to add a host
+        None => step("host_add", None, "source_error", None),
     };
-    let mut hosts = vec![host_add];
-    // r4b: nothing reads these yet; they are never done in this version
-    hosts.extend(
-        HOSTS[1..]
-            .iter()
-            .map(|id| step(id, Some(false), "next_version", None)),
-    );
+    // B2 (DESIGN-host-steps-6770f-1128): what the last `host_reach` check kept; the GET never
+    // connects
+    let (reach_done, reach_why, reach_next, reach_at) = f.reach;
+    // B3 / B4 (IFACE-site-first-6770f-1128): the table, the seats and the sheet's receipt
+    let (handoff_done, handoff_why, handoff_next) = f.handoff;
+    let (site_done, site_why, site_next) = f.site;
+    let hosts = vec![
+        host_add,
+        step("host_reach", reach_done, reach_why, reach_next),
+        step("host_handoff", handoff_done, handoff_why, handoff_next),
+        step("site_first", site_done, site_why, site_next),
+    ];
     json!({
         "projects": [
             {"id": "start", "lit": true, "steps": [
@@ -161,6 +218,12 @@ pub fn body(f: &Facts) -> Value {
         ],
         "panel_lit": panel_lit,
         "done_at": done_at,
+        "reach_at": reach_at,
+        "site_url": f.site_url,
+        "site_code": f.site_code,
+        // §三 Q5: a field of its own; it puts away the tutorial only, never `alerts` (L13, GO6)
+        "hidden": f.hidden,
+        "alerts": f.alerts,
     })
 }
 
@@ -214,25 +277,222 @@ pub fn pinned(data: &Path) -> Option<bool> {
 }
 
 /// Everything the GET answers from; reads only.
-pub fn gather(data: &Path, store: &aib_store::Store, programs: &[String]) -> Facts {
+pub fn gather(
+    data: &Path,
+    store: &aib_store::Store,
+    messages: &aib_store::MessageDb,
+    programs: &[String],
+) -> Facts {
     use crate::session_policy_setup as sp;
-    // the session policy's own look (with L2 + C, placed copy checked at its measured size)
+    // the session policy's own look (with L2 + C, placed copy checked at its measured size);
+    // a signature not known yet is checked off this request, once at a time, and is
+    // `checking` until then (DECISION-guide-nonblocking §二 2)
     let dirs = sp::search_dirs(data);
-    let kind = sp::placed_verified(
-        vec![sp::look("claude", &dirs)],
-        data,
-        aib_seatopen::measured::this_platform(),
-        false,
-    )[0]
-    .kind;
+    let kind = sp::look_or_check("claude", &dirs).map(|l| {
+        sp::placed_verified(
+            vec![l],
+            data,
+            aib_seatopen::measured::this_platform(),
+            false,
+        )[0]
+        .kind
+    });
+    let claude = kind.map_or(CHECKING, |k| {
+        claude_word(k, || crate::workspace::login_now("claude"))
+    });
+    noticed("claude", claude);
+    let servers = crate::host_reach::servers_in(messages);
+    let (handoff, (site, site_url, site_code)) =
+        crate::site_receipt::guide_facts(data, store, messages);
     Facts {
-        claude: claude_word(kind, || crate::workspace::login_now("claude")),
+        claude,
         allow: allow_word(programs),
         first: spoken(store),
         open: store.a_seat_is_open().unwrap_or(false),
         record: read_record(data),
-        hosts: pinned(data),
+        // a receipt test machine or a managed server added by hand (6770f 11-28)
+        hosts: pinned(data).map(|t| t || servers.as_ref().is_ok_and(|s| !s.is_empty())),
+        reach: crate::host_reach::guide_facts(data, servers),
+        handoff,
+        site,
+        site_url,
+        site_code,
+        hidden: read_hide(data),
+        alerts: alerts_of(kind),
     }
+}
+
+/// The security warnings of what was read (L13): a claude whose signature is not its
+/// maker's.
+pub fn alerts_of(kind: Option<LookKind>) -> Vec<&'static str> {
+    match kind {
+        Some(LookKind::Unsigned) => vec!["claude_unsigned"],
+        _ => Vec::new(),
+    }
+}
+
+/// Hook the journal of [`CHANGED`] to the store (at start).
+pub fn install(store: std::sync::Arc<aib_store::Store>) {
+    *STORE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(store);
+}
+
+/// Has `fact` changed from what was last seen? The first sight is not a change (the page read
+/// the guide when it opened).
+pub fn differs(
+    seen: &mut std::collections::BTreeMap<&'static str, &'static str>,
+    fact: &'static str,
+    now: &'static str,
+) -> bool {
+    seen.insert(fact, now).is_some_and(|was| was != now)
+}
+
+/// Was `fact` last seen `checking`? Then its check has ended: that is a change, and the next
+/// read takes what it says as the first sight.
+pub fn settled(
+    seen: &mut std::collections::BTreeMap<&'static str, &'static str>,
+    fact: &str,
+) -> bool {
+    if seen.get(fact) == Some(&CHECKING) {
+        seen.remove(fact);
+        return true;
+    }
+    false
+}
+
+fn seen() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<&'static str, &'static str>>
+{
+    SEEN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `fact` is `now`: journalled when it changed. Blocking (a store write): off the runtime.
+pub fn noticed(fact: &'static str, now: &'static str) {
+    // 預覽試跑 (3e53b REVIEW-pvtry59 L2): a GET that looks journals nothing while dry, and keeps
+    // no "seen" either, so a change is journalled once the switch is off
+    let guide_while_dry = crate::dryrun::on();
+    if guide_while_dry {
+        return;
+    }
+    let changed_now = differs(&mut seen(), fact, now);
+    if changed_now {
+        changed(fact, now);
+    }
+}
+
+/// [`noticed`], journalled in `store` (the caller's own aibd: tests start several in one process).
+pub fn noticed_in(store: &aib_store::Store, fact: &'static str, now: &'static str) {
+    let changed_now = differs(&mut seen(), fact, now);
+    if changed_now {
+        changed_in(store, fact, now);
+    }
+}
+
+/// A check of `fact` that the guide answered `checking` for has ended with `now`. Blocking.
+pub fn checked(fact: &str, now: &str) {
+    let checked_while_dry = crate::dryrun::on();
+    if checked_while_dry {
+        return;
+    }
+    let ended = settled(&mut seen(), fact);
+    if ended {
+        changed(fact, now);
+    }
+}
+
+/// The [`CHANGED`] event of `{fact, now}`.
+pub fn changed_event(fact: &str, now: &str) -> Option<aib_store::NewEvent> {
+    let id = crate::sessions::new_id("ev_").ok()?;
+    Some(aib_store::NewEvent {
+        event_id: id.clone(),
+        aggregate_type: "guide".into(),
+        aggregate_id: id,
+        sequence: 1,
+        event_type: CHANGED.into(),
+        correlation_id: None,
+        occurred_at: crate::sessions::now_rfc3339(),
+        payload: json!({"fact": fact, "now": now}),
+    })
+}
+
+/// Journal `{fact, now}` in the store of the aibd that runs (the store wakes every open event
+/// stream). Blocking. Where the caller has its own aibd's store, [`changed_in`] (tests start
+/// several aibd in one process: the hooked one may be another's).
+pub fn changed(fact: &str, now: &str) {
+    let store = STORE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(store) = store {
+        changed_in(&store, fact, now);
+    }
+}
+
+/// Journal `{fact, now}` in `store`. Blocking.
+pub fn changed_in(store: &aib_store::Store, fact: &str, now: &str) {
+    let Some(ev) = changed_event(fact, now) else {
+        return;
+    };
+    if store.append(vec![ev]).is_err() {
+        tracing::warn!(fact, "guide: a change is not journalled");
+    }
+}
+
+pub fn hide_path(data: &Path) -> PathBuf {
+    data.join(DIR).join(HIDE_FILE)
+}
+
+/// "Don't remind me again": no record ⇒ off; a record not of its shape, or a link at the
+/// folder or the file ⇒ `None` (can't tell).
+pub fn read_hide(data: &Path) -> Option<bool> {
+    let not_there = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    match std::fs::symlink_metadata(data.join(DIR)) {
+        Err(e) if not_there(&e) => return Some(false),
+        Ok(m) if m.is_dir() => {}
+        _ => return None,
+    }
+    let p = hide_path(data);
+    let m = match std::fs::symlink_metadata(&p) {
+        Err(e) if not_there(&e) => return Some(false),
+        Err(_) => return None,
+        Ok(m) => m,
+    };
+    if !m.is_file() || m.len() > MAX_RECORD {
+        return None;
+    }
+    let v: Value = serde_json::from_slice(&std::fs::read(&p).ok()?).ok()?;
+    is_time(v.get("at")?.as_str()?).then_some(())?;
+    v.get("hide")?.as_bool()
+}
+
+/// Write "don't remind me again" (`hide`) or take it back, replacing what was there. A folder
+/// or a record that is not a plain one is not written over.
+pub fn write_hide(data: &Path, at: &str, hide: bool) -> Result<(), &'static str> {
+    let dir = data.join(DIR);
+    match std::fs::symlink_metadata(&dir) {
+        Ok(m) if m.is_dir() => {}
+        Ok(_) => return Err("guide_source_error"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(&dir).map_err(|_| "guide_write_failed")?
+        }
+        Err(_) => return Err("guide_source_error"),
+    }
+    let p = hide_path(data);
+    if let Ok(m) = std::fs::symlink_metadata(&p) {
+        if !m.is_file() {
+            return Err("guide_source_error");
+        }
+    }
+    let tmp = dir.join(format!(".{HIDE_FILE}.{}", std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+    let text = json!({"at": at, "hide": hide}).to_string();
+    crate::session_policy_setup::write_new(&tmp, text.as_bytes())
+        .and_then(|()| std::fs::rename(&tmp, &p))
+        .map_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+            "guide_write_failed"
+        })
 }
 
 pub fn record_path(data: &Path) -> PathBuf {
@@ -352,10 +612,60 @@ async fn journal(st: &AppState, source: &str) {
     };
     let store = st.store.clone();
     if !matches!(
-        tokio::task::spawn_blocking(move || store.append(vec![ev])).await,
+        tokio::task::spawn_blocking(move || {
+            let r = store.append(vec![ev]);
+            changed_in(&store, "record", "done");
+            r
+        })
+        .await,
         Ok(Ok(_))
     ) {
         tracing::warn!("guide: the record is written, its journal event is not");
+    }
+}
+
+/// act `guide_hide` `{hide: bool}`, a confirmed page: "don't remind me again" on or off (§三
+/// Q5). No fingerprint: a preference, and it puts away the tutorial only (L13).
+pub async fn hide_act(st: &AppState, body: Value) -> Response {
+    let hide = match body.as_object() {
+        Some(o) if o.keys().all(|k| k == "type" || k == "hide") => {
+            o.get("hide").and_then(Value::as_bool)
+        }
+        _ => None,
+    };
+    let Some(hide) = hide else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "guide_bad_request",
+            "hide: true or false, nothing else",
+        );
+    };
+    let data = crate::registry::data_of(st);
+    let at = crate::sessions::now_rfc3339();
+    let at2 = at.clone();
+    let store = st.store.clone();
+    let wrote = tokio::task::spawn_blocking(move || {
+        write_hide(&data, &at2, hide)?;
+        changed_in(&store, "record", if hide { "hidden" } else { "shown" });
+        Ok::<(), &'static str>(())
+    })
+    .await;
+    match wrote {
+        Ok(Ok(())) => (
+            StatusCode::OK,
+            Json(json!({"ok": true, "hide": hide, "at": at})),
+        )
+            .into_response(),
+        Ok(Err(code)) => refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            code,
+            "the guide record cannot be read or written",
+        ),
+        Err(_) => refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "guide write failed",
+        ),
     }
 }
 
@@ -383,13 +693,14 @@ pub async fn get(State(st): State<AppState>, Extension(c): Extension<Caller>) ->
     }
     let data = crate::registry::data_of(&st);
     let store = st.store.clone();
+    let messages = st.messages.clone();
     let programs: Vec<String> = st
         .policy()
         .programs
         .iter()
         .map(|p| p.name.clone())
         .collect();
-    match tokio::task::spawn_blocking(move || gather(&data, &store, &programs)).await {
+    match tokio::task::spawn_blocking(move || gather(&data, &store, &messages, &programs)).await {
         Ok(f) => Json(body(&f)).into_response(),
         Err(_) => refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -474,6 +785,13 @@ mod tests {
                 source: "opened".into(),
             },
             hosts: Some(false),
+            reach: (Some(false), "after_add", None, None),
+            handoff: (Some(false), "no_container", None),
+            site: (Some(false), "no_server", None),
+            site_url: None,
+            site_code: None,
+            hidden: Some(false),
+            alerts: Vec::new(),
         }
     }
 
@@ -547,8 +865,46 @@ mod tests {
         let mut f = facts();
         f.first = None;
         let s = steps(&body(&f), 0);
-        assert_eq!(of(&s, "first")["done"], false);
+        assert_eq!(
+            of(&s, "first")["done"],
+            Value::Null,
+            "reason: unknown_first_decided"
+        );
         assert_eq!(of(&s, "first")["why"], "source_error");
+        assert!(
+            of(&s, "first").get("next_act").is_none(),
+            "reason: unknown_first_has_a_button"
+        );
+    }
+
+    /// GO4 / GO5 (3e53b; DECISION-guide-nonblocking §二 3): a claude being checked, a store or
+    /// a host list that cannot say, is never shown done and carries no button; the panel and
+    /// the second list stay dark on it
+    #[test]
+    fn a_fact_not_known_yet_is_neither_done_nor_a_button() {
+        let mut f = facts();
+        f.claude = CHECKING;
+        let v = body(&f);
+        let s = steps(&v, 0);
+        assert_eq!(
+            of(&s, "claude")["done"],
+            Value::Null,
+            "reason: checking_passed"
+        );
+        assert_eq!(of(&s, "claude")["why"], "checking");
+        assert!(
+            of(&s, "claude").get("next_act").is_none(),
+            "reason: checking_has_a_button"
+        );
+        assert_eq!(v["projects"][1]["lit"], false, "reason: checking_lit_hosts");
+        let mut f = facts();
+        f.hosts = None;
+        let s = steps(&body(&f), 1);
+        assert_eq!(of(&s, "host_add")["done"], Value::Null);
+        assert!(
+            of(&s, "host_add").get("next_act").is_none(),
+            "reason: unknown_hosts_has_a_button"
+        );
     }
 
     /// r2 / r3: the last step waits for the first answer, then for the press
@@ -607,7 +963,30 @@ mod tests {
         assert_eq!(body(&f)["panel_lit"], false);
     }
 
-    /// knife o (r4b): only host_add is read; the other three are never done in this version
+    /// B2 (IFACE-host-reach r0): the host_reach step is what the last check kept, as the shared
+    /// fixtures say it; the time of the last reach is the body's `reach_at`
+    #[test]
+    fn host_reach_is_what_the_last_check_kept() {
+        let fx: Value =
+            serde_json::from_str(include_str!("host_reach.fixtures.json")).expect("json");
+        let mut f = facts();
+        f.hosts = Some(true);
+        f.reach = (Some(true), "ok", None, Some(1_795_870_000));
+        let v = body(&f);
+        assert_eq!(of(&steps(&v, 1), "host_reach"), &fx["guide_step_done"]);
+        assert_eq!(v["reach_at"], fx["guide_reach_at"]);
+        f.reach = (Some(false), "not_yet", Some("check_reach"), None);
+        let v = body(&f);
+        assert_eq!(
+            of(&steps(&v, 1), "host_reach"),
+            &fx["guide_step_not_yet"],
+            "reason: reach_not_read"
+        );
+        assert_eq!(v["reach_at"], Value::Null);
+    }
+
+    /// knife o (r4b): host_add and host_reach are read; the last two are never done in this
+    /// version
     #[test]
     fn only_host_add_is_read_in_the_second_list() {
         let mut f = facts();
@@ -616,16 +995,50 @@ mod tests {
         assert_eq!(ids, HOSTS);
         assert_eq!(of(&s, "host_add")["done"], false);
         assert_eq!(of(&s, "host_add")["why"], "none");
-        assert_eq!(of(&s, "host_add")["next_act"], "add_host");
+        assert_eq!(of(&s, "host_add")["next_act"], "add_server");
         f.hosts = Some(true);
         let s = steps(&body(&f), 1);
         assert_eq!(of(&s, "host_add")["done"], true, "reason: host_add_fixed");
-        for id in &HOSTS[1..] {
-            assert_eq!(of(&s, id)["done"], false, "reason: next_version_done {id}");
-            assert_eq!(of(&s, id)["why"], "next_version");
-        }
+        // B3 / B4: the last two follow what site_receipt read, word for word
+        assert_eq!(
+            of(&s, "host_handoff")["done"],
+            false,
+            "reason: handoff_fixed"
+        );
+        assert_eq!(of(&s, "host_handoff")["why"], "no_container");
+        assert_eq!(of(&s, "site_first")["why"], "no_server");
+        assert!(of(&s, "site_first").get("next_act").is_none());
+        f.handoff = (Some(true), "ok", None);
+        f.site = (Some(false), "not_registered", Some("site_first_register"));
+        let v = body(&f);
+        let s = steps(&v, 1);
+        assert_eq!(
+            of(&s, "host_handoff")["done"],
+            true,
+            "reason: handoff_not_read"
+        );
+        assert_eq!(of(&s, "site_first")["next_act"], "site_first_register");
+        assert_eq!(v["site_url"], Value::Null);
+        assert_eq!(v["site_code"], Value::Null);
+        f.site_code = Some("s-abc123".into());
+        assert_eq!(
+            body(&f)["site_code"],
+            "s-abc123",
+            "reason: site_code_not_passed"
+        );
+        f.site_code = None;
+        f.site = (Some(true), "ok", None);
+        f.site_url = Some("https://site-a.example.test".into());
+        let v = body(&f);
+        assert_eq!(
+            of(&steps(&v, 1), "site_first")["done"],
+            true,
+            "reason: site_not_read"
+        );
+        assert_eq!(v["site_url"], "https://site-a.example.test");
         f.hosts = None;
         assert_eq!(of(&steps(&body(&f), 1), "host_add")["why"], "source_error");
+        assert_eq!(of(&steps(&body(&f), 1), "host_add")["done"], Value::Null);
     }
 
     /// knife e / q: every word the answer carries is one of this file's
@@ -646,11 +1059,19 @@ mod tests {
             "source_error",
             "not_yet",
             "after_first",
+            "after_add",
             "none",
             "next_version",
+            "checking",
+            "no_container",
+            "no_seat",
+            "no_server",
+            "no_receipt",
+            "not_registered",
+            "not_yet_windows",
         ];
         let mut all = vec![unpaired_body()];
-        for claude in ["ok", "not_found", "npm_only", "not_logged_in"] {
+        for claude in ["ok", "not_found", "npm_only", "not_logged_in", CHECKING] {
             for record in [Record::None, Record::Unreadable, facts().record] {
                 for hosts in [Some(true), Some(false), None] {
                     all.push(body(&Facts {
@@ -660,6 +1081,13 @@ mod tests {
                         open: false,
                         record: record.clone(),
                         hosts,
+                        reach: (None, "source_error", None, None),
+                        handoff: (None, "source_error", None),
+                        site: (None, "source_error", None),
+                        site_url: None,
+                        site_code: None,
+                        hidden: None,
+                        alerts: Vec::new(),
                     }));
                 }
             }
@@ -824,6 +1252,7 @@ mod tests {
     fn no_gate_reads_the_guide() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut hits = Vec::new();
+        let mut told = Vec::new();
         let mut stack = vec![src];
         while let Some(dir) = stack.pop() {
             for e in std::fs::read_dir(&dir).unwrap() {
@@ -837,6 +1266,17 @@ mod tests {
                 }
                 let t = std::fs::read_to_string(&p).unwrap();
                 for (n, line) in t.lines().enumerate() {
+                    // §七 4: telling the guide a fact changed (it answers nothing) is not reading it;
+                    // noticed_in is noticed into a given store (seats.rs, 6770f 634c: the opening
+                    // aibd's own), still a tell
+                    let tells = line.matches("guide::").count() == 1
+                        && (line.contains("crate::guide::noticed(")
+                            || line.contains("crate::guide::noticed_in(")
+                            || line.contains("crate::guide::checked("));
+                    if tells {
+                        told.push(p.file_name().unwrap().to_string_lossy().into_owned());
+                        continue;
+                    }
                     if line.contains("guide::") || line.contains("guide/done") {
                         hits.push(format!(
                             "{}:{}: {}",
@@ -855,7 +1295,215 @@ mod tests {
             .filter(|h| !allowed.iter().any(|a| h.starts_with(&format!("{a}:"))))
             .collect();
         assert!(bad.is_empty(), "reason: guide_read_elsewhere {bad:?}");
-        // api.rs 1, seat_input.rs 3 (list entry, arm, call), server.rs 1
-        assert!(hits.len() <= 5, "reason: guide_used_more {hits:?}");
+        // api.rs 1, seat_input.rs 4 (two list entries, two arms), server.rs 2 (start-up, hook)
+        assert!(hits.len() <= 7, "reason: guide_used_more {hits:?}");
+        // the facts it is told: a seat open's outcome, claude's login, a signature check that
+        // starts (`checking`, N4) and ends
+        told.sort();
+        assert_eq!(
+            told,
+            [
+                "seats.rs",
+                "session_policy_setup.rs",
+                "session_policy_setup.rs",
+                "workspace.rs"
+            ],
+            "reason: guide_told_elsewhere"
+        );
+        // and what tells it answers nothing back
+        let me = include_str!("guide.rs");
+        assert!(me.contains("pub fn noticed(fact: &'static str, now: &'static str) {\n"));
+        assert!(me.contains("pub fn checked(fact: &str, now: &str) {\n"));
+    }
+
+    /// §七 4 (ebab8 11-28 10:23): a fact is journalled when it changes, never at its first
+    /// sight, never when it is the same again; a `checking` that ends is a change, and the read
+    /// after it starts again from a first sight
+    #[test]
+    fn a_fact_is_journalled_when_it_changes_and_a_check_that_ends_is_a_change() {
+        let mut seen = std::collections::BTreeMap::new();
+        assert!(
+            !differs(&mut seen, "login", "logged_in"),
+            "reason: first_sight_is_change"
+        );
+        assert!(
+            !differs(&mut seen, "login", "logged_in"),
+            "reason: same_is_change"
+        );
+        assert!(
+            differs(&mut seen, "login", "logged_out"),
+            "reason: change_missed"
+        );
+        assert!(
+            !differs(&mut seen, "seat", "open_ok"),
+            "reason: facts_mixed"
+        );
+        assert!(
+            differs(&mut seen, "seat", "open_failed"),
+            "reason: change_missed"
+        );
+        assert!(!settled(&mut seen, "claude"), "reason: settled_unseen");
+        assert!(!differs(&mut seen, "claude", CHECKING));
+        assert!(settled(&mut seen, "claude"), "reason: check_end_missed");
+        assert!(!settled(&mut seen, "claude"), "reason: settled_twice");
+        assert!(
+            !differs(&mut seen, "claude", "ok"),
+            "reason: not_first_sight_after_check"
+        );
+        assert!(
+            differs(&mut seen, "claude", CHECKING),
+            "reason: change_missed"
+        );
+        let ev = changed_event("record", "hidden").unwrap();
+        assert_eq!(ev.event_type, "guide.changed");
+        assert_eq!(ev.aggregate_type, "guide");
+        assert_eq!(ev.payload, json!({"fact": "record", "now": "hidden"}));
+        assert_eq!(crate::seats::open_word(StatusCode::CREATED), "open_ok");
+        assert_eq!(crate::seats::open_word(StatusCode::CONFLICT), "open_failed");
+        assert_eq!(FACTS, ["seat", "login", "claude", "record"]);
+    }
+
+    /// N4 (f163c REVIEW-chain 1b78): the guide is said `checking` before the background check
+    /// starts, so a check that ends at once still finds `checking` and journals its end; and the
+    /// end found after `checking` is a change
+    #[test]
+    fn checking_is_noted_before_the_check_starts() {
+        let src = include_str!("session_policy_setup.rs").replace("\r\n", "\n");
+        let code = src.split("\nmod tests {").next().unwrap();
+        let noted = code
+            .find("    crate::guide::noticed(name, \"checking\");")
+            .expect("reason: checking_not_noted");
+        let started = code
+            .find("    let _ = start_once(&LOOKING, move || {")
+            .expect("start");
+        assert!(noted < started, "reason: check_started_before_checking");
+        assert_eq!(CHECKING, "checking", "reason: checking_word_drifted");
+        let mut seen = std::collections::BTreeMap::new();
+        assert!(!differs(&mut seen, "claude", CHECKING));
+        assert!(settled(&mut seen, "claude"), "reason: quick_end_missed");
+    }
+
+    /// §七 4: each fact the guide reads journals its change where it is learned
+    #[test]
+    fn each_fact_the_guide_reads_journals_its_change_where_it_is_learned() {
+        let code = |src: &'static str| {
+            src.replace("\r\n", "\n")
+                .split("\nmod tests {")
+                .next()
+                .unwrap()
+                .to_owned()
+        };
+        let me = code(include_str!("guide.rs"));
+        for (src, want) in [
+            (code(include_str!("session_policy_setup.rs")), "crate::guide::checked(name, ended_word(l.kind, look_quick(name, &dirs).is_some()));"),
+            (code(include_str!("workspace.rs")), "crate::guide::noticed(\"login\", if yes { \"logged_in\" } else { \"logged_out\" });"),
+            (code(include_str!("seats.rs")), "crate::guide::noticed_in(&store, \"seat\", now)"),
+            (code(include_str!("seats.rs")), "let r = open_checked_inner(st, req, key, opened_by).await;"),
+            (code(include_str!("server.rs")), "crate::guide::install(state.store.clone());"),
+            (code(include_str!("seat_input.rs")), "Some(crate::guide::HIDE_ACT) => return crate::guide::hide_act(&st, body).await,"),
+            (me.clone(), "    noticed(\"claude\", claude);"),
+            (me.clone(), "            changed_in(&store, \"record\", \"done\");"),
+            (me.clone(), "        changed_in(&store, \"record\", if hide { \"hidden\" } else { \"shown\" });"),
+            (me.clone(), "    let store = st.store.clone();\n    let wrote = tokio::task::spawn_blocking(move || {\n        write_hide("),
+        ] {
+            assert!(src.contains(want), "reason: change_not_journalled {want}");
+        }
+    }
+
+    /// §三 Q5 / L13 / GO6 (3e53b): "don't remind me again" is a field of its own, beside the
+    /// tour's record; it changes no step and never puts away a security warning
+    #[test]
+    fn hiding_the_guide_is_its_own_field_and_never_puts_away_a_warning() {
+        assert_eq!(alerts_of(Some(LookKind::Unsigned)), ["claude_unsigned"]);
+        for k in [
+            None,
+            Some(LookKind::Native),
+            Some(LookKind::NotFound),
+            Some(LookKind::Npm),
+        ] {
+            assert!(alerts_of(k).is_empty(), "reason: alert_without_cause {k:?}");
+        }
+        let warn = Facts {
+            claude: "not_found",
+            alerts: alerts_of(Some(LookKind::Unsigned)),
+            record: Record::None,
+            ..facts()
+        };
+        let shown = body(&warn);
+        let hidden = body(&Facts {
+            hidden: Some(true),
+            ..warn.clone()
+        });
+        assert_eq!(hidden["hidden"], true);
+        assert_eq!(shown["hidden"], false);
+        assert_eq!(
+            hidden["alerts"],
+            json!(["claude_unsigned"]),
+            "reason: alert_hidden"
+        );
+        assert_eq!(hidden["done_at"], Value::Null, "reason: hide_is_done");
+        assert_eq!(
+            hidden["projects"], shown["projects"],
+            "reason: hide_changed_steps"
+        );
+        assert_eq!(hidden["panel_lit"], shown["panel_lit"]);
+        let unknown = body(&Facts {
+            hidden: None,
+            ..warn
+        });
+        assert_eq!(
+            unknown["hidden"],
+            Value::Null,
+            "reason: unreadable_hide_is_off"
+        );
+    }
+
+    /// §三 Q5: the hide record is written over (on, off), read as off when missing, and a
+    /// record or a folder not of its shape is "can't tell" and is not written over
+    #[test]
+    fn the_hide_record_is_written_over_and_read_only_when_it_is_one() {
+        let d = tempfile::tempdir().unwrap();
+        let at = "2026-11-28T03:00:00.000Z";
+        assert_eq!(read_hide(d.path()), Some(false));
+        write_hide(d.path(), at, true).unwrap();
+        assert_eq!(read_hide(d.path()), Some(true));
+        write_hide(d.path(), at, false).unwrap();
+        assert_eq!(read_hide(d.path()), Some(false), "reason: not_written_over");
+        assert_eq!(
+            read_record(d.path()),
+            Record::None,
+            "reason: hide_wrote_done"
+        );
+        let names: Vec<_> = std::fs::read_dir(d.path().join(DIR))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            names,
+            [std::ffi::OsString::from(HIDE_FILE)],
+            "reason: temp_left"
+        );
+        for bad in [
+            &b"{\"at\":\"x\",\"hide\":true}"[..],
+            b"{\"hide\":true}",
+            b"not json",
+        ] {
+            std::fs::write(hide_path(d.path()), bad).unwrap();
+            assert_eq!(read_hide(d.path()), None, "reason: bad_record_read");
+        }
+        #[cfg(unix)]
+        {
+            let target = d.path().join("elsewhere");
+            std::fs::write(&target, format!("{{\"at\":\"{at}\",\"hide\":true}}")).unwrap();
+            std::fs::remove_file(hide_path(d.path())).unwrap();
+            std::os::unix::fs::symlink(&target, hide_path(d.path())).unwrap();
+            assert_eq!(read_hide(d.path()), None, "reason: link_read");
+            assert_eq!(
+                write_hide(d.path(), at, false),
+                Err("guide_source_error"),
+                "reason: link_written"
+            );
+            assert!(std::fs::read_to_string(&target).unwrap().contains("true"));
+        }
     }
 }

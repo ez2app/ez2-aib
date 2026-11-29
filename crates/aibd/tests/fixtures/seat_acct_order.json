@@ -1,0 +1,34 @@
+{
+  "_note": "IFACE-seat-account-order-08de5-1128 r1 shared fixture: a fake book.json and what ordered_with / seat_acct_order must answer. aibd unit tests and the page tests read this file.",
+  "book": {
+    "accounts": [
+      {"id": "codex:a1", "family": "codex", "label": "工作", "method": "oauth", "key_last4": null, "added_at": 1795800000},
+      {"id": "codex:b2", "family": "codex", "label": "API", "method": "api_key", "key_last4": "9xQz", "added_at": 1795800100},
+      {"id": "claude:c3", "family": "claude", "label": "第二", "method": "oauth", "key_last4": null, "added_at": 1795800200}
+    ],
+    "order": {"codex": ["codex:first", "codex:a1", "codex:b2"]},
+    "seats": {},
+    "seat_order": {
+      "s_custom": ["codex:b2", "codex:first"],
+      "s_gone": ["codex:zz", "codex:a1"]
+    }
+  },
+  "ordered_with": [
+    {"family": "codex", "seat": null, "want": ["codex:first", "codex:a1", "codex:b2"]},
+    {"family": "codex", "seat": "s_none", "want": ["codex:first", "codex:a1", "codex:b2"]},
+    {"family": "codex", "seat": "s_custom", "want": ["codex:b2", "codex:first", "codex:a1"]},
+    {"family": "codex", "seat": "s_gone", "want": ["codex:a1", "codex:first", "codex:b2"]},
+    {"family": "claude", "seat": null, "want": ["claude:first", "claude:c3"]}
+  ],
+  "seat_acct_order": [
+    {"provider": "codex", "ids": ["codex:a1"], "code": null, "order": ["codex:a1", "codex:first", "codex:b2"]},
+    {"provider": "codex", "ids": null, "code": null, "order": ["codex:first", "codex:a1", "codex:b2"]},
+    {"provider": "codex", "ids": [], "code": "seat_order_empty"},
+    {"provider": "codex", "ids": ["codex:a1", "codex:a1"], "code": "seat_order_duplicate"},
+    {"provider": "codex", "ids": ["codex:a1", "codex:first", "codex:b2", "codex:x4", "codex:x5", "codex:x6", "codex:x7", "codex:x8", "codex:x9"], "code": "seat_order_too_long"},
+    {"provider": "codex", "ids": ["codex:zz"], "code": "order_changed"},
+    {"provider": "codex", "ids": ["claude:c3"], "code": "order_changed"},
+    {"provider": "grok", "ids": ["grok:first"], "code": "not_supported"},
+    {"provider": "agy", "ids": ["agy:first"], "code": "not_supported"}
+  ]
+}
