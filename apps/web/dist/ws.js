@@ -7783,6 +7783,7 @@
     seat_tick_set: (b) => ['設定時送字給 ' + fpAt(b.seat_id), [['對象', fpAt(b.seat_id)], ['每', b.every_min + ' 分鐘'], ['送', b.file ? '檔案 ' + b.file : fpClip(String(b.text || ''), 80), true]]],
     seat_tick_pause: () => ['恢復自動送字', [['範圍', '全部夥伴的定時送字', true]]],
     // S2(fc7f9):加主機;開 host 席那張在 seat_open 多一行主機
+    managed_host_remove: (b) => { const h = ((typeof S !== 'undefined' && S.hs && S.hs.list) || []).find((x) => x.id === b.id) || {}, nm = String(h.name || b.id || ''); return ['拿掉主機「' + nm + '」並收回鑰匙', [['機器', nm], ['指紋', '機器與金鑰指紋以系統視窗為準'], ['之後', '用它的夥伴之後連不到,正在跑的會被停掉', true]]]; },
     // 3e53b DESIGN-hostmode 13.3 / 13.6 / 13.7:{from: trusted, name} = 把這台的測試機交給夥伴管(只收 hosts 名)
     managed_host_add: (b) => b.from === 'trusted' ? ['把測試機「' + b.name + '」交給夥伴管', [['來源', '這台的測試機清單'], ['之後', '可以指派給連主機的夥伴;代連 = 交出 shell'], ['收據', TH_EVID, true], ['指紋', '機器與金鑰指紋以系統視窗為準']]] : ['登記一台伺服器「' + b.name + '」(只檢查連線)', [['位址', String(b.hostname) + ':' + b.port], ['使用者', b.user], ['主機金鑰', b.hostkey ? '你貼的那把(系統視窗列它完整的 SHA256 值,請跟主機商後台對)' : '用你這台電腦認得的那把'], ['指紋', '機器與金鑰指紋以系統視窗為準'], ['做什麼', '只登記給檢查連線用;AI 不能跑指令、不能交給夥伴', true]]],
     // 6770f IFACE-site-first r0 §二:把開站收據的容器登記成可交管的測試容器(頁面只送站碼;窗裡的容器 / 金鑰以系統視窗為準)
@@ -9984,9 +9985,10 @@
   }
   async function hsRemove(id) {
     const H = S.hs, h = (H.list || []).find((x) => x.id === id); if (!h || H.busy) return;
+    // Andy 11-29 17:4x(實走第 9 項):收回走跳板的站容器,aibd 回 202 要本人指紋 ⇒ 走 fingerAct(帶票重送);用 act() 會把 202 當沒做完
     H.busy = true; render();
     try {
-      const r = await act(HS_ACTS.remove, { id });
+      const r = await fingerAct(HS_ACTS.remove, { id });
       if (!rgOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' });
       const n = r && Number.isInteger(r.stopped) && r.stopped >= 0 ? r.stopped : null;
       H.del = ''; H.msg = { text: '已拿掉「' + h.name + '」;用它的夥伴已收回' + (n === null ? '、正在跑的已停' : n ? '、正在跑的已停(' + n + ' 個)' : ',當下沒有在跑的') + (r.path === 'hop' && r.verified === true ? '。已確認這把鑰匙連不進去;這台被 AI 用過,要乾淨請刪站重開,跳板上的通道會在刪站時一起拿掉' : '') }; H.busy = false;

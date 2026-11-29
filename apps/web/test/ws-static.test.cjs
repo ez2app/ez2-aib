@@ -2480,6 +2480,7 @@ const fpcChecks = (async () => {
   vm.runInContext(blk + '\nthis.FPC = FPC; this.FP_WHAT = FP_WHAT; this.fpcOpen = fpcOpen; this.fpcDone = fpcDone; this.fpcHtml = fpcHtml; this.fingerAct = fingerAct; this.fpPairCode = fpPairCode;', ctx);
   // 字:表裡每一種都有動作句;權杖不上卡;aibd 給了 words / shown 就照它
   for (const [t, f] of Object.entries(ctx.FP_WHAT)) { const w = f({ name: 'n', path: '/p', mode: 'dgrs', seat_id: 'seat_a', repo: 'r', branch: 'web/x', title: 't', token: 'ghp_SECRET', provider: 'claude', old_code: 'abcde', why: 'y', every_min: 5, text: 'hi', persona_uid: 'p1' }, { plan: { head: '0123456789ab', branch: 'web/a' } }); ok(typeof w[0] === 'string' && w[0].length > 1 && Array.isArray(w[1]), 'reason: fpc_words ' + t); ok(!JSON.stringify(w).includes('ghp_SECRET'), 'reason: fpc_secret_on_card ' + t); }
+  { ctx.S.hs = { list: [{ id: 'h9', name: 'site-ct' }] }; const w = ctx.FP_WHAT.managed_host_remove({ id: 'h9' }); ok(w[0] === '拿掉主機「site-ct」並收回鑰匙' && w[1].some(([k, v, up]) => k === '之後' && up === true && /正在跑的會被停掉/.test(v)), 'reason: fpc_host_remove_words'); ctx.S.hs = undefined; }
   { const w = ctx.FP_WHAT.site_first_register && ctx.FP_WHAT.site_first_register({ code: 's-abc123' }); ok(w && /測試站 s-abc123 的容器/.test(w[0]) && /不是宿主/.test(w[0]) && w[1].some(([k, v]) => k === '主機金鑰' && /SHA256/.test(v)), 'reason: fp_site_first_register_words'); } // 6770f IFACE-site-first §二
   ok(ctx.FP_WHAT.seat_open({ mode: 'dgrs', persona_uid: 'p1', repo: 'ez2-aib' })[1].some(([k, v, up]) => k === '權限' && up === true && /跟你本人一樣/.test(v)), 'reason: fpc_dgrs_not_marked_up');
   { const w = ctx.FP_WHAT.persona_propose_approve({ request_id: 'pq9', diff_sha: 'f'.repeat(64) }); ok(w[0] === '把提案寫回人格卡「寫手」' && w[1].some(([k, v, up]) => k === '改動' && v === '+3 −1 行' && up) && w[1].some(([k, v, up]) => k === '對照碼' && v === 'abcdef012345' && up), 'reason: pp_fp_card ' + JSON.stringify(w)); }
@@ -3028,6 +3029,12 @@ const hsChecks = (async () => {
   // 拿掉:先問(寫立刻生效、正在跑的會停)、不用驗證、拿掉後也從這次勾選拿掉
   S.hs.f = null; S.add.hosts = ['h1']; await F.hsClick(mk('[data-hsdel]', { hsdel: 'h1' }));
   ok(/從清單拿掉「測試機&lt;1&gt;」\?立刻生效:用它的夥伴之後連不到,正在跑的會被停掉。/.test(F.hsRow(S.add)), 'reason: hs_remove_ask');
+  // Andy 11-29 17:4x:收回要本人指紋(aibd 先回 202 + 票)⇒ 一定走 fingerAct,帶票重送後才算拿掉;直接 act() 會把 202 當沒做完
+  { const keep = ctx.fingerAct, listKeep = store.reply.managed_host_list, seen = []; store.reply.managed_host_remove = { __status: 202, ticket: 'ot_1' };
+    ctx.fingerAct = async (type, b) => { const r = await ctx.act(type, b); seen.push(type); if (r && r.__status === 202) return { done: true, removed: true, stopped: 0 }; return r; };
+    await F.hsClick(mk('[data-hsdel]', { hsdel: 'h1' })); await F.hsClick(mk('[data-hsdelok]', { hsdelok: 'h1' }));
+    ok(seen.join() === 'managed_host_remove' && /^已拿掉/.test(S.hs.msg.text) && !/沒有拿掉/.test(S.hs.msg.text), 'reason: hs_remove_ticket_not_followed ' + S.hs.msg.text);
+    ctx.fingerAct = keep; store.reply.managed_host_list = listKeep; S.hs.msg = null; await F.hsLoad(); }
   store.reply.managed_host_remove = { done: true }; store.acts.length = 0;
   await F.hsClick(mk('[data-hsdelok]', { hsdelok: 'h1' }));
   ok(store.acts[0][0] === 'managed_host_remove' && JSON.stringify(store.acts[0][1]) === '{"id":"h1"}' && S.add.hosts.length === 0 && /正在跑的已停/.test(S.hs.msg.text), 'reason: hs_remove');

@@ -153,3 +153,7 @@ k 'const hsGive = (h) => h.kind === '\''test_container'\'';' 'const hsGive = (h)
 k '`<div class="trm bad" data-hsoffmsg>${esc(HS_OTHER_NO)}</div>`' ''\'''\'''
 # PGHSV4(別的模式不列可點的主機;區標題是測試容器)
 k '<div class="aplab apgold">${esc(hsW('\''ct'\''))}</div>${rows}' '<div class="aplab apgold">伺服器</div>${rows}'
+# PGHRM1(Andy 11-29:收回要指紋,帶票重送)
+k 'const r = await fingerAct(HS_ACTS.remove, { id });' 'const r = await act(HS_ACTS.remove, { id });'
+# PGHRM2(收回的確認卡要講會停掉)
+k ', ['\''之後'\'', '\''用它的夥伴之後連不到,正在跑的會被停掉'\'', true]]]; },' ']]; },'
