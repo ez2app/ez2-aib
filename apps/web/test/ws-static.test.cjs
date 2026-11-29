@@ -17,12 +17,19 @@ const ok = (c, m) => { assert.ok(c, m); n++; };
 // 要本人指紋的 act(= 確認卡有字的那張表)頁面一律走 fingerAct:用 act() 會把 202 當沒做完(11-29 收回主機就是這樣壞的)。
 // 唯一例外:seat_tick_pause 的「開啟暫停」那半不用指紋(收緊),恢復那半走 fingerAct。收回主機另外點名(卡字漏掉時這條也看得到)。
 { const w = read('apps/web/dist/ws.js'), blk = w.slice(w.indexOf('const FP_WHAT = {'), w.indexOf('  function fpClip'));
-  const ticketed = new Set((blk.match(/^    [a-z_0-9]+(?=: \()/gm) || []).map((x) => x.trim())); ticketed.add('managed_host_remove');
+  const cards = new Set((blk.match(/^    [a-z_0-9]+(?=: \()/gm) || []).map((x) => x.trim()));
+  // 3e53b L1:名單的另一頭取 aibd —— 模組說明裡 body 帶 "ticket"? 的 act(說明沒寫全,所以跟卡字表取聯集;下一版換成 aibd 產生的清單檔)
+  const src = path.join(root, 'crates/aibd/src'), doc = new Set();
+  for (const f of fs.readdirSync(src).filter((x) => x.endsWith('.rs'))) { const d = fs.readFileSync(path.join(src, f), 'utf8').replace(/\n\s*\/\/[\/!] ?/g, ' '); for (const m of d.matchAll(/\{\s*"type"\s*:\s*"([a-z_0-9]+)"[^{}]*?(?:\{[^{}]*\}[^{}]*?)?"?ticket"?\s*\?/g)) doc.add(m[1]); }
+  const ticketed = new Set([...cards, ...doc]);
   const tables = {}; for (const m of w.matchAll(/const ([A-Z_]+ACTS?[A-Z_]*) = \{([^}]*)\}/g)) tables[m[1]] = Object.fromEntries([...m[2].matchAll(/(\w+): ['"](\w+)['"]/g)].map((x) => [x[1], x[2]]));
   const calls = (fn) => [...w.matchAll(new RegExp('(?<![A-Za-z_])' + fn + "\\(\\s*(?:['\"](\\w+)['\"]|([A-Z_]+)\\.(\\w+))", 'g'))].map((m) => ({ type: m[1] || (tables[m[2]] || {})[m[3]] || '', at: m.index }));
   const bad = calls('act').filter((c) => ticketed.has(c.type) && !(c.type === 'seat_tick_pause' && w.slice(c.at - 11, c.at) === 'on ? await ')).map((c) => c.type + '@' + w.slice(0, c.at).split('\n').length);
   ok(!bad.length, 'reason: ticketed_act_without_fingerAct ' + bad.join(' '));
-  ok(ticketed.size >= 40 && calls('fingerAct').some((c) => c.type === 'managed_host_remove'), 'reason: ticketed_list_not_read ' + ticketed.size); }
+  // 另一個方向:aibd 說要票、頁面有叫的 act,一定要有確認卡的字(不然卡上只剩 act 名)
+  const noCard = [...doc].filter((a) => !cards.has(a) && [...calls('act'), ...calls('fingerAct')].some((c) => c.type === a));
+  ok(!noCard.length, 'reason: ticketed_act_without_card_words ' + noCard.join());
+  ok(cards.size >= 40 && doc.size >= 14 && doc.has('managed_host_remove') && calls('fingerAct').some((c) => c.type === 'managed_host_remove'), 'reason: ticketed_list_not_read ' + cards.size + '/' + doc.size); }
 
 // 1. ws.js 能解析(網頁席沒有 node --check,這一條代替)
 new vm.Script(ws, { filename: 'ws.js' }); n++;

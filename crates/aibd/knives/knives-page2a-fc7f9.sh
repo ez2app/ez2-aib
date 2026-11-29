@@ -159,3 +159,5 @@ k 'const r = await fingerAct(HS_ACTS.remove, { id });' 'const r = await act(HS_A
 k ', ['\''之後'\'', '\''用它的夥伴之後連不到,正在跑的會被停掉'\'', true]]]; },' ']]; },'
 # PGHRM3(要指紋的 act 改成 act() 直接叫)
 k 'await fingerAct('\''seat_restart'\'', { seat_id: rs.dataset.restart' 'await act('\''seat_restart'\'', { seat_id: rs.dataset.restart'
+# PGHRM4(aibd 要票的 act 頁面沒卡字)
+k '    managed_host_remove: (b) => {' '    managed_host_removex: (b) => {'
