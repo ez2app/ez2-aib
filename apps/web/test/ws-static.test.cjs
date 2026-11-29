@@ -4252,6 +4252,9 @@ lateChecks.push((async () => {
   ok(ws.includes("${pp}${stopLines()}${seat ? seatWin(seat)") && ws.includes("const stop = se && (se.state === 'running' || se.state === 'pending') ? `") && ws.includes("</button>` : isArch(s) ? '' : srCol(s, 'go');") && ws.includes(": srStuck(s) ? srStuckSay(s) : srW('stopped');") && (ws.match(/\$\{srMark\(s\)\}<span class="ppi/g) || []).length === 2 && (ws.match(/\$\{srCode\(s\)\}<\/span>`\)\.join/g) || []).length === 2, 'reason: sr_wired_bar_and_window');
   ok((ws.match(/if \(typeof srMarkLowered === 'function'\) srMarkLowered\(seatId, r\);/g) || []).length === 2 && ws.includes("if (r && r.restart_asks_owner && r.stopped) return typeof srW === 'function' ? srW('lowered')"), 'reason: sr_lower_wired');
 }
+// #907:叫 node 跑頁面測試的每一支 Rust 都要帶 --no-concurrent-sparkplug(node 退出時會死結)
+{ const T = 'crates/aibd/tests', bad = fs.readdirSync(path.join(root, T)).filter((f) => /^page_.*\.rs$/.test(f)).filter((f) => { const s = read(path.join(T, f)); return /Command::new\("node"\)[\s\S]{0,200}?\.arg\(&script\)/.test(s) && !/\.arg\("--no-concurrent-sparkplug"\)\s*\.arg\(&script\)/.test(s); });
+  ok(!bad.length, 'reason: page_node_without_sparkplug_off ' + bad.join(' ')); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), (e) => { console.error(e); process.exit(1); });
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
 // 收起時一行摘要「出手 N · 在做 / 閒」、不列題目也沒有輸入框;展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數也沒有席時整格不出

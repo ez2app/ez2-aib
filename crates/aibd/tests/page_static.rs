@@ -21,8 +21,12 @@ fn web() -> PathBuf {
 #[test]
 fn the_page_is_checked_without_a_browser() {
     let script = web().join("test/ws-static.test.cjs");
+    // Node can deadlock on exit: the main thread joins V8's background Sparkplug compiler, which is
+    // waiting for the main thread to collect (90856 11-30, sampled on macOS; #907 knife cells
+    // stuck at 0% CPU after a failing assertion's process.exit).
     let mut node = Command::new("node");
-    node.arg(&script)
+    node.arg("--no-concurrent-sparkplug")
+        .arg(&script)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

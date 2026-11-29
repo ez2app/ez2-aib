@@ -52,6 +52,10 @@ k '<span class="srcol">${srRestop(s)}<button' '<span class="srcol"><button'
 k 'return v ? srW('\''stuckLeft'\'', v) : srW('\''stuck'\'');' 'return srW('\''stuck'\'');'
 # SR22 調低停下的列沒寫要按指紋
 k 's.mode === '\''dgrs'\'' || srLowered(s) ? srW('\''finger'\'')' 's.mode === '\''dgrs'\'' ? srW('\''finger'\'')'
+# SR23 叫 node 沒關背景編譯(#907 退出死結)
+python3 -I scripts/knife.py crates/aibd/tests/page_tree.rs '.arg("--no-concurrent-sparkplug")' '.arg("--no-warnings")' \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS page_tree.rs sparkplug" >&2; }
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-pv12five-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-pv12five-fc7f9: 全咬"
