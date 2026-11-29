@@ -1496,6 +1496,23 @@ fn leave_undoing(db: &aib_store::MessageDb, batch_id: &str) -> bool {
     matches!(db.merge_batch_state(batch_id, "partial_undo"), Ok(true))
 }
 
+/// The most batches handed back when aibd starts; an undo holds one batch at a time, so more
+/// than a few would be a store nobody recognises.
+const HAND_BACK_MAX: u32 = 1000;
+
+/// 3e53b L1 (REVIEW-mback62-sec 41f19115): an aibd that was ended (killed, a crash, the
+/// machine off) while an undo held a batch left it `undoing` for good: no undo takes an
+/// `undoing` batch, so it was neither undone nor able to be. One aibd runs on a machine, so a
+/// batch found `undoing` when aibd starts is the last run's, and each is handed back as
+/// `partial_undo`, which an undo takes again. The number handed back.
+pub fn hand_back_at_start(db: &aib_store::MessageDb) -> aib_store::Result<usize> {
+    let held = db.merge_batches(Some("undoing"), HAND_BACK_MAX)?;
+    Ok(held
+        .iter()
+        .filter(|b| leave_undoing(db, &b.batch_id))
+        .count())
+}
+
 /// The batch states merge_undo starts from: `done`, or a `partial_undo` tried again.
 fn undo_takes(state: &str) -> bool {
     matches!(state, "done" | "partial_undo")
@@ -1766,6 +1783,72 @@ mod tests {
         assert!(journal_moved(&Ok(true)));
         assert!(!journal_moved(&Ok(false)), "reason: ok_false_counted");
         assert!(!journal_moved(&Err(aib_store::StoreError::Invalid("x"))));
+    }
+
+    /// 3e53b L1 (REVIEW-mback62-sec 41f19115): what the last aibd left `undoing` is handed
+    /// back when aibd starts, and nothing else is touched.
+    #[test]
+    fn a_batch_the_last_aibd_left_undoing_is_handed_back_at_start() {
+        let d = tempfile::tempdir().unwrap();
+        let m = aib_store::MessageDb::open(&d.path().join("m.db")).unwrap();
+        let all: [(&str, i64); 5] = [
+            ("mb_run", 1),
+            ("mb_done", 2),
+            ("mb_held", 3),
+            ("mb_held2", 4),
+            ("mb_undone", 5),
+        ];
+        for (id, at) in all {
+            m.merge_batch_begin(MergeBatch {
+                batch_id: id.into(),
+                kind: "role".into(),
+                by_key: "page:test".into(),
+                at,
+                state: "run".into(),
+                plan_json: "{}".into(),
+                plan_sha: "0".repeat(64),
+                keep_until: None,
+            })
+            .unwrap();
+        }
+        for id in ["mb_done", "mb_held", "mb_held2", "mb_undone"] {
+            assert!(m.merge_batch_state(id, "done").unwrap());
+        }
+        for id in ["mb_held", "mb_held2", "mb_undone"] {
+            assert!(m.merge_batch_state(id, "undoing").unwrap());
+        }
+        assert!(m.merge_batch_state("mb_undone", "undone").unwrap());
+        assert_eq!(
+            hand_back_at_start(&m).unwrap(),
+            2,
+            "reason: not_handed_back"
+        );
+        let state = |id: &str| m.merge_batch(id).unwrap().unwrap().state;
+        for id in ["mb_held", "mb_held2"] {
+            assert_eq!(state(id), "partial_undo", "reason: left_undoing {id}");
+            assert!(undo_takes(&state(id)), "reason: never_undone_again {id}");
+        }
+        assert_eq!(
+            state("mb_run"),
+            "run",
+            "reason: a_running_batch_was_touched"
+        );
+        assert_eq!(state("mb_done"), "done", "reason: a_done_batch_was_touched");
+        assert_eq!(
+            state("mb_undone"),
+            "undone",
+            "reason: an_undone_batch_was_touched"
+        );
+        // a second start finds nothing held
+        assert_eq!(hand_back_at_start(&m).unwrap(), 0);
+        // and aibd does it where it opens the store, before it serves anything
+        let src = include_str!("server.rs").replace("\r\n", "\n");
+        let open = src.find("aib_store::MessageDb::open(&mp)").expect("open");
+        let bind = src.find("TcpListener::bind(cfg.bind)").expect("bind");
+        assert!(
+            src[open..bind].contains("crate::merge_acts::hand_back_at_start(&db)"),
+            "reason: not_run_at_start"
+        );
     }
 
     #[test]
