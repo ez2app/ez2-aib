@@ -176,7 +176,7 @@
 34	crates/aibd/knives/knives-32-docroot.sh
 18	crates/aibd/knives/knives-32-work-preview.sh
 64	crates/aibd/knives/knives-33-legacy-send.sh
-126	crates/aibd/knives/knives-33-touch.sh
+450	crates/aibd/knives/knives-33-touch.sh
 33	crates/aibd/knives/knives-33-work-cwd.sh
 64	crates/aibd/knives/knives-34-dm-mirror.sh
 514	crates/aibd/knives/knives-34-work-audit.sh
