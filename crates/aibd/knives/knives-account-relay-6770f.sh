@@ -115,7 +115,7 @@ ar '        Some(other.as_str()) != id && book.label(other).to_lowercase() == la
 # AR-H1 a host seat (or one whose mode is not read) is stopped for the next account (3e53b 11-29)
 ar '        Some(why) => Err(why.as_str()),' '        Some(_) => Ok(false), // knife' a_host_seat_is_not_stopped_for_the_next_account
 # AR-H2 the relay does not ask the mode before it looks for the handoff
-ar '        let dgrs = relay_mode(meta)?;' '        let dgrs = meta.mode.as_deref() == Some("dgrs"); // knife' only_a_judged_seat_is_stopped_for_the_next_account
+ar '        let dgrs = relay_mode(meta)?;' '        let dgrs = relay_mode(meta).unwrap_or(false); // knife (relay_mode stays used: -D warnings)' only_a_judged_seat_is_stopped_for_the_next_account
 # AR-H3 a dgrs seat judged as any other (the judge forgets what relay_mode said)
 ar '                self.dgrs,' '                self.dgrs && false, // knife' only_a_judged_seat_is_stopped_for_the_next_account
 # AR-H4 a seat whose own account freed is still let through by the judge
