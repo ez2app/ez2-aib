@@ -1243,7 +1243,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       r.S.guide = gH(st('host_handoff', false, 'no_seat', 'open_host_seat'), st('site_first', false, 'not_registered', 'site_first_register')); h = r.X.guideHtml();
       ok(/title="測試容器有了,還沒有一位管理主機的夥伴"/.test(h) && /title="測試站開好了,它的容器還沒登記給 AIB"/.test(h) && /data-ggo="open_host_seat"[^>]*>開一位管理主機的夥伴</.test(h) && !/data-gsfcopy/.test(h), 'reason: host_handoff_no_seat_row');
       ok(r.X.GUIDE_GO.open_host_seat.to.length === 1 && r.X.GUIDE_GO.open_host_seat.to[0] === '[data-add="1"]', 'reason: host_handoff_route_stops_at_add');
-      r.hsWinWait = () => true; h = r.X.guideHtml(); ok(h.includes('這版 Windows 還不能開管理主機的夥伴'), 'reason: host_handoff_windows_words'); delete r.hsWinWait;
+      r.hsWinWait = () => true; h = r.X.guideHtml(); ok(h.includes('這版 Windows 還不能開管理主機的夥伴'), 'reason: host_handoff_windows_words'); r.hsWinWait = undefined;
       r.S.guide = gH(st('host_handoff', true, 'ok'), st('site_first', true, 'ok'), { site_url: 'https://site-a.example.test' }); h = r.X.guideHtml();
       ok(/<a class="k g" href="https:\/\/site-a\.example\.test" target="_blank" rel="noopener noreferrer">打開測試站<\/a>/.test(h), 'reason: site_first_ok_link');
       for (const bad of ['http://site-a.example.test', 'https://site-a.example.test/x', 'javascript:alert(1)', 'https://-a.example.test', 'https://A.example.test']) { r.S.guide = gH(st('host_handoff', true, 'ok'), st('site_first', true, 'ok'), { site_url: bad }); ok(!/打開測試站/.test(r.X.guideHtml()), 'reason: site_first_url_shape ' + bad); }
@@ -1268,7 +1268,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         { const i0 = ws.indexOf('  const SF_REG_WHY = '), M = vm.runInNewContext('(' + ws.slice(ws.indexOf('{', i0), ws.indexOf('};', i0) + 1) + ')');
           ok(['site_receipt_missing', 'site_registered', 'host_name_taken', 'site_host_not_server', 'site_domain_refused', 'site_receipt_bad', 'bad_site_first_register', 'page_only', 'store', 'interfaces_unreadable'].every((k) => typeof M[k] === 'string' && M[k].length > 4), 'reason: site_first_reg_every_code_words'); }
         r.fingerAct = async () => { throw Object.assign(new Error('x'), { code: 'finger_cancel' }); }; await r.X.sfReg(); ok(!r.S.gsfReg.err, 'reason: site_first_reg_cancel_quiet');
-        r.S.gsfReg = null; r.acts = ['guide_done']; delete r.guideLoad; }
+        r.S.gsfReg = null; r.acts = ['guide_done']; r.guideLoad = undefined; }
       // 6770f 284d8ea527:頁面測試讀 aibd 同一份夾具 crates/aibd/src/site_first.fixtures.json(7 個指引情境);夾具跟 6770f B4 頭一起進,這棵樹還沒有時跳過(合進來後就會跑)
       { const fx = path.join(__dirname, '../../../crates/aibd/src/site_first.fixtures.json');
         // 3e53b c582 N1:不准靜默變綠 —— aibd 已有 site_first_register(6770f B4 頭已進)而夾具不在 ⇒ 紅;還沒進 ⇒ 印 SKIP 讓人看得到
@@ -3947,7 +3947,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
       c.ivSet('skill', 'list'); c.ivPage('skill', many, 'off'); c.ivGo('skill', 1); g = c.ivPage('skill', many, 'off'); ok(g.items.length === 20 && g.items[0].name === 's20' && g.nav.includes('第 2 / 2 頁'), 'reason: iv_list_20_per_page');
       g = c.ivPage('skill', many.slice(0, 5), 'off'); ok(g.items.length === 5 && g.nav === '', 'reason: iv_page_one_page_has_nav');
       c.ivSet('skill', 'grid'); c.ivColsSet('skill', 3); c.S.pg = undefined; c.S.sk = { list: many }; g = c.skillHtml(); ok(/<div class="icgrid c3">/.test(g) && (g.match(/class="iccell/g) || []).length === 12 && g.includes('第 1 / 4 頁'), 'reason: sk_grid_paged');
-      c.matchMedia = () => ({ matches: true }); g = c.skillHtml(); ok(/<div class="icgrid c2">/.test(g) && (g.match(/class="iccell/g) || []).length === 8, 'reason: iv_narrow_two_cols'); delete c.matchMedia;
+      c.matchMedia = () => ({ matches: true }); g = c.skillHtml(); ok(/<div class="icgrid c2">/.test(g) && (g.match(/class="iccell/g) || []).length === 8, 'reason: iv_narrow_two_cols'); c.matchMedia = undefined;
       c.S.iv = undefined; c.S.ivc = undefined; c.S.pg = undefined;
     }
     { // ebab8 11:52(b)(c):字首去掉 ez2- / aib- 前綴、底色依名稱變化;沒開關的卡寫狀態
@@ -3979,7 +3979,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
       ok(ws.includes("${icIcon(iconFor(card, nm), 'plugin', nm, true)}${typeof icTtl === 'function' ? icTtl(ttl, clash, same, nm) : `<b class=\"ict1\">${esc(ttl)}</b>`}") && ws.includes("icLine1((card && typeof icPick === 'function' ? icPick(card, 'summary').text : '') || plgSum(p)) || '外掛'") && ws.includes("${ico}${typeof icTtl === 'function' ? icTtl(ttl, clash, same, id) : `<b class=\"ict1\">${esc(ttl)}</b>`}") && ws.includes("sm = typeof icLine1 === 'function' ? icLine1(sm0) || '佈景' : sm0;"), 'reason: plg_theme_grid_title_line');
       ok(ws.includes("const pg = typeof ivPage === 'function' ? ivPage('ext', list, mode || 'all') : { items: list, nav: '' };\n      const allT = list.map((p) => {") && ws.includes("      const cells = pg.items.map((p) => {") && ws.includes("for (const p of pg.items) h += plgRow(p);\n      h += pg.nav;") && ws.includes("<div class=\"${typeof ivGridCls === 'function' ? ivGridCls('ext') : 'icgrid'}\">${cells}</div>"), 'reason: plg_not_paged');
     }
-    c.S.sk = keepSk; c.S.skInfo = keepInfo; c.S.iv = undefined; c.S.ivc = undefined; c.S.pg = undefined; delete c.localStorage; }
+    c.S.sk = keepSk; c.S.skInfo = keepInfo; c.S.iv = undefined; c.S.ivc = undefined; c.S.pg = undefined; c.localStorage = undefined; }
   { const k0 = card.author.permissions; card.author.permissions = [{ word: 'files.read', known: true }, { word: 'x.y', known: false }, 'plain']; const hp = c.icHtml(card); ok(hp.includes('files.read、未知(x.y)、plain'), 'reason: ic_perm_objects ' + hp); card.author.permissions = k0; }
   { card.refused = 'front_matter_key:allowed-tools'; ok(/不能啟用<\/span><span class="pdv">開頭有不准的設定 allowed-tools/.test(c.icHtml(card)), 'reason: ic_refused_block'); card.refused = 'invisible'; ok(/看不見的控制字元/.test(c.icHtml(card)), 'reason: ic_refused_words'); delete card.refused; }
   ok(h.includes('github.com/o/&lt;r&gt; · 子資料夾 skills/pdf · main → 1a2b3c4d') && h.includes('3 個(含腳本 1 個,AIB 不執行)') && h.includes('5e6f7a8b') && /本機改過/.test(h) && h.includes('allowed-tools') && /隱形字元/.test(h) && h.includes('尾碼 -2'), 'reason: ic_measured_block ' + h);
@@ -4188,7 +4188,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
       X.last_relay.at += 60; ok(!/arbox fold/.test(c.arHtml('codex')), 'reason: acr_new_relay_not_opened');
       const L0 = c.localStorage; c.localStorage = { getItem: () => { throw new Error('x'); }, setItem: () => { throw new Error('x'); } }; c.S.ar.fold = {}; X.accounts.length = 1; X.accounts[0].state = 'ok'; delete X.last_relay;
       ok(/arbox fold/.test(c.arHtml('codex')), 'reason: acr_storage_broken'); c.localStorage = L0;
-      c.S.ar.d.providers.pop(); c.S.ar.fold = {}; delete c.evFoldBtn;
+      c.S.ar.d.providers.pop(); c.S.ar.fold = {}; c.evFoldBtn = undefined;
       ok(ws.includes("{ const b = x.closest('[data-arfold]'); if (b) { const pv = b.dataset.arfold; if (AR_NAME[pv]) arFoldSet(pv, b.getAttribute('aria-expanded') === 'true'); return; } }"), 'reason: acr_fold_click');
     }
     // ebab8 09:13(Andy 09:1x「保留外框、只去重複」):每組一行 順序 · 名稱 · 方式 · 狀態;動作收進 ⋯;說明收進 ⓘ;框內沒有用量條
@@ -4203,7 +4203,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(!/data-ardel="claude:a1"/.test(hmu('claude:a1')) && /data-ardel="claude:a2"/.test(hmu('claude:a2')) && !/data-ardel="claude:a2"/.test(hmu('claude:a1')), 'reason: ar_menu_delete');
     ok(/data-armv="claude:a1:-1" disabled/.test(hmu('claude:a1')) && /data-armv="claude:a3:1" disabled/.test(hmu('claude:a3')) && /draggable="true" data-arrow="claude:a2"/.test(h), 'reason: ar_order_controls');
     ok(/data-arrelog="claude:a1"/.test(hmu('claude:a1')) && !/data-arrelog/.test(hmu('claude:a2')), 'reason: ar_relog_only_oauth');
-    c.loginNo = (pv) => (pv === 'claude' ? '預覽版不開瀏覽器登入' : ''); ok(/data-arrelog="claude:a1" disabled title="預覽版不開瀏覽器登入">重綁</.test(hmu('claude:a1')), 'reason: ar_relog_not_grey_when_login_not_allowed'); delete c.loginNo;
+    c.loginNo = (pv) => (pv === 'claude' ? '預覽版不開瀏覽器登入' : ''); ok(/data-arrelog="claude:a1" disabled title="預覽版不開瀏覽器登入">重綁</.test(hmu('claude:a1')), 'reason: ar_relog_not_grey_when_login_not_allowed'); c.loginNo = undefined;
     ok(!/服務條款|第 1 組到上限/.test(h) && /data-arinfo="claude"/.test(h) && /data-aradd="claude"/.test(h), 'reason: ar_terms_always_shown');
     c.S.ar.info = 'claude'; ok(/請確認 Claude 的服務條款是否允許多帳號/.test(c.arHtml('claude')) && /第 1 組到上限,新開的席改用下一組/.test(c.arHtml('claude')), 'reason: ar_info_missing'); c.S.ar.info = '';
     ok(!/class="acq|acmb/.test(h), 'reason: ar_usage_bars_in_box');
@@ -4278,7 +4278,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     c.acts = ALL.concat('acct_browser'); c.arDlg('claude'); d.pick('oauth'); d.e('label').value = '家裡3'; d.e('browser').value = 'chrome'; await c.arAdd(); ok(c.relogins[2][1].body.browser === 'chrome', 'reason: ar_add_browser_not_sent');
     c.arDlg('claude'); d.pick('oauth'); d.e('label').value = '家裡4'; d.e('browser').value = 'page'; await c.arAdd(); ok(!('browser' in c.relogins[3][1].body) && c.relogins[3][1].browser === 'page', 'reason: ar_add_browser_page'); c.acts = ALL.slice(); c.relogins.length = 1;
     c.arDlg('gemini'); d.pick('oauth'); d.e('label').value = 'g'; await c.arAdd(); ok(/還不能從這裡登入/.test(d.e('archk').textContent) && c.relogins.length === 1, 'reason: ar_oauth_unsupported');
-    { const n0 = c.relogins.length; c.loginNo = () => '預覽版不開瀏覽器登入'; c.arDlg('claude'); d.pick('oauth'); d.e('label').value = '家裡5'; await c.arAdd(); delete c.loginNo;
+    { const n0 = c.relogins.length; c.loginNo = () => '預覽版不開瀏覽器登入'; c.arDlg('claude'); d.pick('oauth'); d.e('label').value = '家裡5'; await c.arAdd(); c.loginNo = undefined;
       ok(d.e('archk').textContent === 'OAuth 登入現在不能用:預覽版不開瀏覽器登入;可以改用 API Key' && c.relogins.length === n0, 'reason: ar_oauth_add_when_login_not_allowed ' + d.e('archk').textContent); }
   })());
   ok(ws.includes("for (let i = 0; !url && r && r.login_id && C && i < 20; i++) { await new Promise((ok) => setTimeout(ok, 1500)); const q = await act('provider_relogin_state', { login_id: String(r.login_id) }).catch(() => null); if (q && q.state === 'failed') break; url = okUrl(q && q.url); }"), 'reason: ar_oauth_late_url');
@@ -4436,7 +4436,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   box.S.relog = { provider: 'claude', done: true, bad: true, msg: '沒送出:409' }; { const hn = box.f(), c0 = hn.slice(hn.indexOf('data-acuopen="claude"'), hn.indexOf('data-acuopen="codex"'));
     ok(/<\/div><div class="acnote bad" role="alert">沒送出:409<\/div><div class="acsum">/.test(c0) && !/acbtn">[^]*?沒送出/.test(c0.split('class="acnote')[0]), 'reason: acu_relog_msg_not_card_line ' + c0.slice(-300)); }
   box.S.relog = null; box.loginNo = (pv) => (pv === 'codex' ? '預覽版不開瀏覽器登入' : ''); { const hn = box.f(); ok(/data-acuopen="codex"[^]*?<div class="acnote">OAuth 登入先不能用:預覽版不開瀏覽器登入<\/div>/.test(hn) && (hn.match(/class="acnote/g) || []).length === 1, 'reason: acu_login_not_allowed_no_note'); }
-  delete box.loginNo;
+  box.loginNo = undefined;
   box.S.acuOpen = { claude: true }; const h2 = box.f();
   ok(/class="acc open"/.test(h2) && h2.includes('class="acl '), 'reason: acu_open_not_drawn');
   { // Andy 11-29 05:04 宮格(ebab8 05:1x):一格 = 品牌圖 + 燈(色 + 字形)+ 名字 + 5 小時 %;沒有向下箭頭;點了在宮格下方展開同時一家;滑過 / focus 小卡
@@ -4449,7 +4449,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     ok(/<button type="button" class="acgt full" data-acgt="claude" aria-expanded="false" aria-controls="acgx" aria-label="Claude;已達上限;5 小時 100%;每週 2% · \d\d:\d\d 重算">/.test(g) && tc.includes('<span class="acgd full" aria-hidden="true">!</span>') && tc.includes('<span class="acgp">100%</span>') && tc.includes('<i data-bb="claude"></i>'), 'reason: login_grid_tile_full ' + tc.slice(0, 400));
     const tg = g.slice(g.indexOf('data-acgt="gemini"'), g.indexOf('data-acgt="copilot"'));
     ok(tg.includes('<b class="acgn">Antigravity</b>') && tg.includes('<span class="acgd none" aria-hidden="true">○</span>') && tg.includes('<span class="acgp">—</span>') && tg.includes('<span>Antigravity(Google · Gemini 模型)</span>') && !g.includes('>Gemini<'), 'reason: login_grid_antigravity_name');
-    box.loginNo = (pv) => (pv === 'codex' ? '預覽版不開瀏覽器登入' : ''); box.S.acuGrid = 'codex'; const g2 = box.f(); delete box.loginNo;
+    box.loginNo = (pv) => (pv === 'codex' ? '預覽版不開瀏覽器登入' : ''); box.S.acuGrid = 'codex'; const g2 = box.f(); box.loginNo = undefined;
     const det = g2.slice(g2.indexOf('<div class="acgx" id="acgx"'));
     ok(g2.includes('data-acgt="codex" aria-expanded="true"') && det.startsWith('<div class="acgx" id="acgx" role="region" aria-label="Codex 詳情">') && det.includes('<div class="acnote">OAuth 登入先不能用:預覽版不開瀏覽器登入</div>') && !g2.slice(0, g2.indexOf('<div class="acgx"')).includes('acnote') && det.includes('<dd data-k="rlb:codex" aria-label="Codex 重綁用的瀏覽器">page,firefox*,chrome</dd>') && det.includes('>重綁</button>') && (g2.match(/id="acgx"/g) || []).length === 1, 'reason: login_grid_detail_below ' + det.slice(0, 500));
     box.S.relog = { provider: 'grok', done: true, bad: true, msg: 'x' }; box.S.acuGrid = null; const g3 = box.f(); box.S.relog = null;

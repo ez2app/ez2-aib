@@ -1,9 +1,11 @@
 # aibd 0.2.0-preview.10（預覽版）
 
-> AIB 2.0 Rust 核心的第十個預覽版。這一版加上 **管理主機**：登記自己的伺服器與網站的測試容器，開一位只能在指派的測試容器上跑指令的 **管主機席**。它仍與 Python `aib` 並存、不取代現有環境。
+> AIB 2.0 Rust 核心的第十個預覽版。這一版加上 **管理主機（預覽功能）**：登記自己的伺服器與網站的測試容器，開一位只能在指派的測試容器上跑指令的 **管主機席**。它仍與 Python `aib` 並存、不取代現有環境。
+
+> **管理主機是預覽功能：請只交給它可以丟掉的測試容器，不要交正式站。**
 
 ## 這一版改了什麼
-- **管理主機與管主機席**：
+- **管理主機與管主機席（預覽）**：
   - 頁面可以手動登記伺服器（只檢查連線），也可以登記網站的測試容器。
   - 管主機席只在這台 AIB 的內建頁開，**每次開都要本人指紋**；只用 Claude，這一版 Windows 還不能開。
   - 管主機席沒有任何內建工具（不讀寫檔、不自己連網），只能用 `host_list` / `host_exec` 在指派給它的測試容器上跑指令；每條指令都留紀錄。
@@ -11,11 +13,20 @@
 - **每席自己的帳號順序**、**每個品牌的預設型號**，以及其他跟著 main 一起的修正。
 - 自動推進（`aib-drive`、`aib-slice`）跟著 main 更新；出廠開關仍全關。
 
-## 這一版還沒有
+## 這一版還沒有（下一版改）
+- **管主機席只聽本人的話**：這一版有兩條路能把別人的字送到管主機席 —— 權限較小的頁面經由對話送字，以及別的席寄信給它；它讀得到、也可能照做。所以請只交測試容器給它。下一版改成只收本人的字。
 - **從頁面收回網站測試容器上的夥伴鑰匙**：這一版按「收回」會在指紋視窗前就失敗，鑰匙留在容器上；要收回請刪掉那個站。下一版補上。
-- **管主機席只聽本人的話**：這一版別的席寄給管主機席的字，它讀得到、也可能照做；請只把測試容器交給它。下一版改成只收本人的字。
+- **資料庫遷移 0007**：這一版第一次啟動會把資料庫升到新格式，之後 **不能直接裝回 preview.9**（舊版打不開新格式）。換版前請先備份 AIB 的資料夾；要退回：先停 aibd、把備份放回去、再開舊版。
 - 檔案簽章（Apple / Windows）：還沒有簽章，`aibd update` 還不能直接自動驗證升級；請照下面「安裝」整段重貼。
 - 從現在的 `aib` 匯入全部資料並取代。
+
+## In English
+- **Managed hosts and the host seat (preview).** Register your own server by hand and the test containers of a site. A host seat opens only from this machine's built-in page, with your fingerprint every time; Claude only, not on Windows yet. It has no built-in tool (no file reads or writes, no network of its own) and runs commands only on the test containers given to it, through `host_list` / `host_exec`; every command is logged. **Give it only test containers you can throw away, never a live site.**
+- Also: each seat's own account order, each brand's default model, and the fixes on main.
+- **Not in this version (next one):**
+  - The host seat hearing only its owner: in this version words can reach it two ways — a less trusted page through the conversation, and mail other seats send it; it can read them and may act on them.
+  - Taking the partner key back from a site's test container from the page: 「收回」 fails before the fingerprint window and the key stays; remove the site instead.
+  - **Database migration 0007**: the first start moves the database to a new format; **preview.9 cannot be put straight back** afterwards. Back up the AIB folder before upgrading; to go back, stop aibd, restore the backup, start the older version.
 
 ## 支援平台
 | 平台 | 檔案 |
@@ -25,6 +36,8 @@
 
 ## 安裝
 已裝 preview.1 到 preview.9 的，照下面整段重貼一次就會換成新版。**換版後請把正在跑的 aibd 關掉再開**。
+
+> **換版前請先備份 AIB 的資料夾**（遷移 0007，換版後不能直接裝回 preview.9，見上面「這一版還沒有」）。
 
 **macOS(終端機,整段貼上)**
 ```sh

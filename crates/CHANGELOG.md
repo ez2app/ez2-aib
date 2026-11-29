@@ -18,8 +18,12 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
   back and starting the older one.
 - A seat's own account order, the brand's listed default model, and the other n=61 work merged
   with main 4577fe1843 (#903).
-- Known in this version: the page cannot yet take the partner key back from a registered site's
-  container (remove the site instead); a host seat reads messages other seats send it.
+- Known in this version (next one changes them): managed hosts are a preview, for throwaway test
+  containers only; words reach a host seat two ways besides its owner (a less trusted page through
+  the conversation, mail from other seats); the page cannot yet take the partner key back from a
+  registered site's container (remove the site instead).
+- Page test: the vm-context properties the n=61 tests remove are set to undefined, not deleted
+  (Node 20 on windows-latest, as main 338d2a82e7 did).
 
 ## 0.2.0-preview.9 — 2026-11-27
 
