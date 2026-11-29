@@ -1862,6 +1862,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       const aBox = { S: { gInit: true }, call: () => Promise.resolve({ ok: true }), guideLoad: () => { agCalls++; return Promise.resolve(); }, renderSoft: () => {}, Object, Set };
       vm.createContext(aBox);
       vm.runInContext(ws.slice(ws.indexOf('  const GUIDE_ACTS ='), ws.indexOf('  const soft =')) + '\nthis.act = act;', aBox);
+      { const gs = (ws.split('  const GUIDE_ACTS = new Set([')[1] || '').split(']);')[0].replace(/\/\/.*$/gm, ''); ok(['managed_host_add', 'managed_host_remove', 'test_host_add', 'host_add'].every((a) => gs.includes("'" + a + "'")), 'reason: guide_not_reloaded_after_host_change'); }
       const noGuideActs = ['thread_read', 'provider_relogin_state', 'seat_tick_list', 'test_host_list', 'acct_list', 'skill_list', 'skill_read', 'seat_input'];
       lateChecks.push(Promise.all(noGuideActs.map((t) => aBox.act(t, {}))).then(() => {
         ok(agCalls === 0, 'reason: act_must_not_trigger_guide_on_poll');

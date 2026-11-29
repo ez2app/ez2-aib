@@ -49,7 +49,7 @@
     'acct_add', 'acct_remove', 'acct_label',
     'repo_register',
     'skill_save', 'skill_git_add', 'skill_toggle',
-    'test_host_add', 'test_host_remove', 'host_add',
+    'test_host_add', 'test_host_remove', 'host_add', 'managed_host_add', 'managed_host_remove', // Andy 11-29 15:0x:加完主機指引要立刻進下一步(開席視窗裡加、拿掉也算)
     'thread_send', 'message_send',
   ]);
   const act = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f)).then((r) => {

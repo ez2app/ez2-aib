@@ -1024,4 +1024,6 @@ k '    S.ftab = '\''host'\''; try { localStorage.setItem('\''aib.ws.ftab'\'', '\
 k 'localStorage.setItem('\''aib.ws.ftab'\'', '\''host'\''); } catch (e)' 'localStorage.setItem('\''aib.ws.ftab'\'', S.hs.at); } catch (e)'
 # PGGT3(Andy 11-29 14:32:指引鈕要切到主機分頁)
 k 'if (i.scrollIntoView) i.scrollIntoView({ block: '\''center'\'' });' ''
+# PGGT4(加 / 拿掉主機後指引重讀)
+k ''\''host_add'\'', '\''managed_host_add'\'', '\''managed_host_remove'\'',' ''\''host_add'\'','
 echo "knives-cleanlog-fc7f9: 全咬"
