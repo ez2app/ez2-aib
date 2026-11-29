@@ -51,6 +51,37 @@ fn denies_trusted(v: &Value, data: &Path) -> bool {
                     .is_some_and(|q| q.join("trusted") == want)
         })
 }
+/// The closed list (08de5, 3e53b PRE-READ-work-sandbox r3) in a start's sandbox settings:
+/// another seat's folder, the names that may not be there yet, aibd's own sessions folder and
+/// the account's `.ssh` are read-denied; the seat's own folder and the one above it are not.
+fn closed_list_missing(v: &Value, data: &Path, cwd: &Path, other: &Path) -> Vec<String> {
+    let deny: Vec<&str> = v["sandbox"]["filesystem"]["denyRead"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let data = data.canonicalize().unwrap();
+    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap());
+    let mut wrong = Vec::new();
+    for want in [
+        other.to_path_buf(),
+        data.join("sites"),
+        data.join("previews"),
+        data.join("sessions"),
+        data.join("seat-git"),
+        home.join(".ssh"),
+        home.join(".ez2-aib"),
+    ] {
+        if !deny.contains(&want.to_str().unwrap()) {
+            wrong.push(format!("not denied: {}", want.display()));
+        }
+    }
+    for never in [cwd, cwd.parent().unwrap(), data.as_path()] {
+        if deny.contains(&never.to_str().unwrap()) {
+            wrong.push(format!("denied: {}", never.display()));
+        }
+    }
+    wrong
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_work_seat_starts_read_denied_aibds_trusted_folder_at_open_and_restart() {
@@ -59,6 +90,10 @@ async fn a_work_seat_starts_read_denied_aibds_trusted_folder_at_open_and_restart
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"));
     let mut d = Daemon::start(dir.path()).await;
     let data = dir.path().join("data");
+    // another seat's folder, there before this seat opens
+    let other = aibd::folders::folder(&data, "seat-work").join("seat_other_0000");
+    std::fs::create_dir_all(&other).unwrap();
+    let other = other.canonicalize().unwrap();
     let body = json!({"persona_uid": "un0eba", "provider": "claude", "mode": "work"}).to_string();
     let r = d
         .call("POST", "/api/v1/seats/open", None, Some(&body))
@@ -82,6 +117,12 @@ async fn a_work_seat_starts_read_denied_aibds_trusted_folder_at_open_and_restart
         "reason: gate_not_folded {}",
         opened[0]
     );
+    let wrong = closed_list_missing(&opened[0], &data, &cwd, &other);
+    assert!(
+        wrong.is_empty(),
+        "reason: closed_list_at_open {wrong:?} {}",
+        opened[0]
+    );
 
     // 重開: stopped, then started again by the page
     let r = d
@@ -102,6 +143,12 @@ async fn a_work_seat_starts_read_denied_aibds_trusted_folder_at_open_and_restart
     assert!(
         both[1]["hooks"].is_object(),
         "reason: gate_not_folded_at_restart {}",
+        both[1]
+    );
+    let wrong = closed_list_missing(&both[1], &data, &cwd, &other);
+    assert!(
+        wrong.is_empty(),
+        "reason: closed_list_at_restart {wrong:?} {}",
         both[1]
     );
     d.shutdown().await;

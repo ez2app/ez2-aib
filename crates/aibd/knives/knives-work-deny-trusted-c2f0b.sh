@@ -33,3 +33,34 @@ it crates/aibd/src/seats.rs \
    '    v["hooks"] = gate["hooks"].clone();' \
    '    v["hooks"] = gate["hooks"].clone(); v["sandbox"]["filesystem"]["denyRead"] = serde_json::json!(["/var/folders"]); // knife' \
    a_work_seat_starts_read_denied_aibds_trusted_folder_at_open_and_restart
+# The closed list (08de5 11-29, 3e53b PRE-READ-work-sandbox r3; stacked on c2f0b's trusted/).
+# DT6 another seat's folder (a sibling on the way down) is not denied
+dt crates/aibd/src/seats.rs \
+   '                out.insert(p.to_str()?.to_owned());' \
+   '                let _ = p.to_str()?; // knife' \
+   a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
+# DT7 the names that may not be there yet (sites, previews, ...) and the account's key folders are not denied
+dt crates/aibd/src/seats.rs \
+   '        if !above_or_self(&p) {' \
+   '        if false && !above_or_self(&p) { // knife' \
+   a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
+# DT8 the seat's own folder is denied (the seat could not read its own work)
+dt crates/aibd/src/seats.rs \
+   '            if p == cwd {' \
+   '            if false && p == cwd { // knife' \
+   a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
+# DT9 a folder that cannot be listed still gives a list (the seat opens with less denied)
+dt crates/aibd/src/seats.rs \
+   '        for name in list(&level)? {' \
+   '        for name in list(&level).unwrap_or_default() { // knife' \
+   a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
+# DT10 a path added a second time is there twice, or an earlier one is dropped
+dt crates/aibd/src/seats.rs \
+   '        if !deny.iter().any(|d| d.as_str() == Some(p.as_str())) {' \
+   '        if true { // knife' \
+   the_denied_paths_and_the_gate_hooks_do_not_take_each_others_place
+# DT11 the open of a work seat goes on when the list was not added
+dt crates/aibd/src/seats.rs \
+   '            if !deny_rest_in_work_settings(a, data, &cwd) {' \
+   '            if false && !deny_rest_in_work_settings(a, data, &cwd) { // knife' \
+   a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder

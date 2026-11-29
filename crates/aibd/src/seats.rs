@@ -635,6 +635,124 @@ pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> boo
     true
 }
 
+/// What a work seat's sandbox is read-denied under aibd's data folder whether or not it is
+/// there yet (the listing below covers what is there when the seat starts).
+pub const WORK_DENY_NAMES: [&str; 9] = [
+    "trusted",
+    "pair-key",
+    "pair-key-pin.json",
+    "sites",
+    "previews",
+    "sessions",
+    "run",
+    "session-policy.json",
+    "seat-git",
+];
+
+/// The most paths one work seat is read-denied by name; more and the seat is not opened.
+pub const WORK_DENY_MAX: usize = 4096;
+
+/// Every path a work seat's sandbox is read-denied by name (3e53b PRE-READ-work-sandbox r3, the
+/// closed list): everything in aibd's data folder `data` and in each folder on the way down to
+/// the seat's own `cwd`, except that way itself (so the other seats' folders, the keys, the
+/// libraries, the previews); [`WORK_DENY_NAMES`]; and, outside it, the account's `.ssh`,
+/// `.ez2-aib` and (macOS) `Library/LaunchAgents` under `home`. Never `cwd` or a folder above
+/// it. claude's own rule (nothing outside the working folder) stays underneath for what
+/// appears later. `list` gives a folder's entries; `None` (a folder not read, a name that is
+/// not UTF-8, more than [`WORK_DENY_MAX`]): the seat is not opened.
+pub fn work_deny_list(
+    data: &std::path::Path,
+    cwd: &std::path::Path,
+    home: Option<&std::path::Path>,
+    list: &dyn Fn(&std::path::Path) -> Option<Vec<std::ffi::OsString>>,
+) -> Option<Vec<String>> {
+    let above_or_self = |p: &std::path::Path| cwd.starts_with(p);
+    let mut out = std::collections::BTreeSet::new();
+    let mut named: Vec<std::path::PathBuf> = WORK_DENY_NAMES.iter().map(|n| data.join(n)).collect();
+    if let Some(h) = home {
+        named.push(h.join(".ssh"));
+        named.push(h.join(".ez2-aib"));
+        if cfg!(target_os = "macos") {
+            named.push(h.join("Library").join("LaunchAgents"));
+        }
+    }
+    for p in named {
+        if !above_or_self(&p) {
+            out.insert(p.to_str()?.to_owned());
+        }
+    }
+    // the way down from the data folder to the seat's own: at each level, all but the way
+    let mut level = data.to_path_buf();
+    for _ in 0..16 {
+        let mut next = None;
+        for name in list(&level)? {
+            let p = level.join(name);
+            if p == cwd {
+                continue;
+            }
+            if above_or_self(&p) {
+                next = Some(p);
+            } else {
+                out.insert(p.to_str()?.to_owned());
+            }
+        }
+        match next {
+            Some(n) => level = n,
+            None => break,
+        }
+    }
+    (out.len() <= WORK_DENY_MAX).then(|| out.into_iter().collect())
+}
+
+/// [`work_deny_list`] of this machine, added to the `denyRead` of the one `--settings` value
+/// that holds `sandbox` (after [`deny_trusted_in_work_settings`], what is there stays).
+/// `false`: not added (no such value, a folder not read, no home folder), and the caller
+/// does not open the seat.
+pub fn deny_rest_in_work_settings(argv: &mut [String], data_dir: &str, cwd: &str) -> bool {
+    let real = |p: &str| std::fs::canonicalize(p).unwrap_or_else(|_| std::path::PathBuf::from(p));
+    let Some(home) = home_dir(|k| std::env::var(k).ok()) else {
+        return false;
+    };
+    let list = |d: &std::path::Path| -> Option<Vec<std::ffi::OsString>> {
+        std::fs::read_dir(d)
+            .ok()?
+            .map(|e| e.ok().map(|e| e.file_name()))
+            .collect()
+    };
+    let Some(paths) = work_deny_list(&real(data_dir), &real(cwd), Some(&home), &list) else {
+        return false;
+    };
+    add_deny_read(argv, &paths)
+}
+
+/// `paths` added to `sandbox.filesystem.denyRead` of the `--settings` value that holds
+/// `sandbox`, each once. `false` when there is no such value.
+pub fn add_deny_read(argv: &mut [String], paths: &[String]) -> bool {
+    let Some(i) = argv.windows(2).position(|w| {
+        w[0] == "--settings"
+            && serde_json::from_str::<serde_json::Value>(&w[1])
+                .is_ok_and(|v| v.get("sandbox").is_some())
+    }) else {
+        return false;
+    };
+    let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&argv[i + 1]) else {
+        return false;
+    };
+    let Some(deny) = v
+        .pointer_mut("/sandbox/filesystem/denyRead")
+        .and_then(serde_json::Value::as_array_mut)
+    else {
+        return false;
+    };
+    for p in paths {
+        if !deny.iter().any(|d| d.as_str() == Some(p.as_str())) {
+            deny.push(serde_json::Value::String(p.clone()));
+        }
+    }
+    argv[i + 1] = v.to_string();
+    true
+}
+
 /// Where [`gate_settings`] is kept: next to the talk config, `gate-<start>.json`.
 pub fn gate_settings_path(config_path: &std::path::Path) -> std::path::PathBuf {
     let name = config_path
@@ -2890,6 +3008,19 @@ async fn open_checked_inner(
             }
         }
     };
+    // a work seat: everything else in aibd's data folder and the account's key folders are
+    // read-denied by name, now that its own folder is known; not added, not opened
+    if req.mode == "work" {
+        if let Ok(a) = argv.as_mut() {
+            let private = st.sessions.private_dir().to_path_buf();
+            let Some(data) = private.parent().and_then(|d| d.to_str()) else {
+                return internal();
+            };
+            if !deny_rest_in_work_settings(a, data, &cwd) {
+                return internal();
+            }
+        }
+    }
     // the handoff and memory pack go into the folder before the seat is written and starts
     let carried = if req.carry.is_empty() {
         None
@@ -3567,6 +3698,159 @@ mod tests {
         let mut plain = vec!["--settings".to_owned(), other.to_owned()];
         assert!(!fold_gate_into_work_settings(&mut plain, &gate));
         assert_eq!(plain[1], other, "reason: folded_into_other_settings");
+    }
+
+    /// 3e53b PRE-READ-work-sandbox r3: the closed list. Everything in the data folder and on
+    /// the way down to the seat's own folder but that way; the names that may not be there
+    /// yet; the account's key folders; never the seat's own folder or one above it.
+    #[test]
+    fn a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder() {
+        use std::ffi::OsString;
+        use std::path::Path;
+        let tree = |d: &Path| -> Option<Vec<OsString>> {
+            let names: &[&str] = match d.to_str()? {
+                "/d" => &[
+                    "trusted",
+                    "pair-key",
+                    "aibd.sqlite",
+                    "seat-work",
+                    "sessions",
+                    "new-thing",
+                ],
+                "/d/seat-work" => &["seat_a", "seat_b", "wt1"],
+                "/d/sessions" => &["seat_x", "seat_y", "talk.json"],
+                _ => return None,
+            };
+            Some(names.iter().map(OsString::from).collect())
+        };
+        let got = work_deny_list(
+            Path::new("/d"),
+            Path::new("/d/seat-work/seat_a"),
+            Some(Path::new("/h")),
+            &tree,
+        )
+        .expect("reason: list_not_made");
+        let has = |p: &str| got.iter().any(|g| g == p);
+        for p in [
+            "/d/trusted",
+            "/d/pair-key",
+            "/d/aibd.sqlite",
+            "/d/new-thing",
+            "/d/sessions",
+            "/d/sites",
+            "/d/previews",
+            "/d/run",
+            "/d/seat-git",
+            "/d/pair-key-pin.json",
+            "/d/session-policy.json",
+            "/d/seat-work/seat_b",
+            "/d/seat-work/wt1",
+            "/h/.ssh",
+            "/h/.ez2-aib",
+        ] {
+            assert!(has(p), "reason: not_denied {p} {got:?}");
+        }
+        assert_eq!(has("/h/Library/LaunchAgents"), cfg!(target_os = "macos"));
+        for p in ["/d", "/d/seat-work", "/d/seat-work/seat_a", "/h"] {
+            assert!(!has(p), "reason: own_way_denied {p}");
+        }
+        // a seat whose folder is under sessions/ (the default): that way is left, its siblings not
+        let got = work_deny_list(
+            Path::new("/d"),
+            Path::new("/d/sessions/seat_x"),
+            Some(Path::new("/h")),
+            &tree,
+        )
+        .expect("reason: list_not_made");
+        let has = |p: &str| got.iter().any(|g| g == p);
+        assert!(
+            !has("/d/sessions") && !has("/d/sessions/seat_x"),
+            "reason: own_way_denied"
+        );
+        assert!(has("/d/sessions/seat_y") && has("/d/sessions/talk.json") && has("/d/seat-work"));
+        // a folder outside the data folder: every top entry is denied
+        let got = work_deny_list(Path::new("/d"), Path::new("/elsewhere/x"), None, &tree).unwrap();
+        assert!(got.iter().any(|g| g == "/d/seat-work") && got.iter().any(|g| g == "/d/trusted"));
+        assert!(
+            !got.iter().any(|g| g.starts_with("/h/")),
+            "reason: home_without_a_home"
+        );
+        // a folder that cannot be listed: no list (the seat is not opened)
+        assert_eq!(
+            work_deny_list(Path::new("/nope"), Path::new("/nope/a"), None, &tree),
+            None
+        );
+        // the wiring: both starts of a work seat ask, and refuse when it is not added
+        let seats = include_str!("seats.rs");
+        let code = &seats[..seats.find("\n#[cfg(test)]").unwrap_or(0)];
+        assert!(
+            code.contains("if !deny_rest_in_work_settings(a, data, &cwd) {\n                return internal();"),
+            "reason: open_does_not_ask"
+        );
+        let revive = include_str!("revive.rs");
+        assert!(
+            revive
+                .contains("!crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)"),
+            "reason: restart_does_not_ask"
+        );
+    }
+
+    /// The same `--settings` value is written three times before a work seat starts (trusted,
+    /// the rest, the gate's hooks): whatever the order, what was denied stays denied and the
+    /// hooks are there (3e53b on accaabda78 N1).
+    #[test]
+    fn the_denied_paths_and_the_gate_hooks_do_not_take_each_others_place() {
+        let fresh = || {
+            aib_seatopen::pipe_argv(
+                "claude",
+                "work",
+                None,
+                "0f1e2d3c-4b5a-4968-8776-655443322110",
+            )
+            .unwrap()
+        };
+        let settings = |a: &[String]| -> serde_json::Value {
+            let i = a.iter().position(|w| w == "--settings").unwrap();
+            serde_json::from_str(&a[i + 1]).unwrap()
+        };
+        let gate = gate_settings("/x/aibd", "/d");
+        let rest = vec![
+            "/d/sites".to_owned(),
+            "/h/.ssh".to_owned(),
+            "/d/trusted".to_owned(),
+        ];
+        for gate_first in [false, true] {
+            let mut a = fresh();
+            if gate_first {
+                assert!(fold_gate_into_work_settings(&mut a, &gate));
+            }
+            assert!(deny_trusted_in_work_settings(&mut a, "/d"));
+            assert!(add_deny_read(&mut a, &rest));
+            assert!(add_deny_read(&mut a, &rest), "reason: second_add_refused");
+            if !gate_first {
+                assert!(fold_gate_into_work_settings(&mut a, &gate));
+            }
+            let v = settings(&a);
+            let deny = v["sandbox"]["filesystem"]["denyRead"].as_array().unwrap();
+            for p in ["/var/folders", "/d/trusted", "/d/sites", "/h/.ssh"] {
+                assert_eq!(
+                    deny.iter().filter(|d| d.as_str() == Some(p)).count(),
+                    1,
+                    "reason: denied_path_lost_or_twice {p} gate_first={gate_first} {deny:?}"
+                );
+            }
+            assert!(v["hooks"]["Stop"].is_array(), "reason: gate_hooks_lost {v}");
+            assert_eq!(v["sandbox"]["enabled"], true);
+            assert_eq!(
+                v["permissions"]["blockReadsOutsideWorkingDirectories"],
+                true
+            );
+        }
+        let mut plain = vec!["--settings".to_owned(), r#"{"permissions":{}}"#.to_owned()];
+        assert!(
+            !add_deny_read(&mut plain, &rest),
+            "reason: added_to_other_settings"
+        );
     }
 
     #[test]

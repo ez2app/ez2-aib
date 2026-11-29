@@ -764,6 +764,10 @@ async fn rejoin_with(
         if mode == "work" && !crate::seats::deny_trusted_in_work_settings(&mut argv, &data) {
             return Err(Skip::Start);
         }
+        if mode == "work" && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)
+        {
+            return Err(Skip::Start);
+        }
         let work_gate = (crate::seats::now_gate_on() && mode == "work")
             .then(|| crate::seats::gate_settings(&exe, &data));
         let (p2, c2) = (private.clone(), conv.clone());
