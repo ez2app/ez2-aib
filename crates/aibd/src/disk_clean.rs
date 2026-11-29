@@ -3701,6 +3701,8 @@ mod tests {
         let now = SystemTime::now();
         let old = secs(now) - PURGE_SECS - 1;
         put(&trash.join(format!("{old}-c_z-0/moved/f")), 5);
+        // what the item takes on disk (ondisk F2), which is a whole block and not its 5 bytes
+        let held = size_of(&trash.join(format!("{old}-c_z-0")));
         let ids: Vec<String> = vec!["c_0".into(), "c_nope".into()];
         let plan = plan_apply(&scan, &ids, &rules, &roots(t.path()), Some(&[]), later());
         let purge_list = purge_plan(&trash, PURGE_SECS, now, None);
@@ -3716,7 +3718,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 1);
         assert_eq!(would["move"].as_array().map(Vec::len), Some(1));
         assert_eq!(would["skip"][0]["reason"], "unknown_id");
-        assert_eq!(would["purge"][0]["bytes"], 5);
+        assert_eq!(would["purge"][0]["bytes"], held);
         // the run on the same world: what the plan said, and the same purge
         let done = run_apply(&scan, &plan, &trash, later());
         let moved: Vec<&str> = done
@@ -3763,13 +3765,15 @@ mod tests {
         let now = SystemTime::now();
         let a = format!("{}-c_a-0", secs(now));
         put(&trash.join(&a).join("moved/f"), 4);
+        let held = size_of(&trash.join(&a)); // on disk (ondisk F2), not the 4 bytes written
         let named = trash_items(&trash);
         let plan = purge_plan(&trash, 0, now, Some(&named));
         assert!(trash.join(&a).exists(), "reason: plan_deleted");
         assert_eq!(empty_would(&plan)["delete"][0]["item"], json!(a));
         let b = format!("{}-c_b-1", secs(now));
         put(&trash.join(&b).join("moved/f"), 6);
-        assert_eq!(purge_run(&trash, &plan), vec![(a.clone(), 4)]);
+        assert_eq!(plan, vec![(a.clone(), held)]);
+        assert_eq!(purge_run(&trash, &plan), vec![(a.clone(), held)]);
         assert!(trash.join(&b).exists(), "reason: run_beyond_the_plan");
         // a name that is not a trash item of this module is never deleted by a plan
         put(&t.path().join("state/keep"), 1);
@@ -3786,12 +3790,13 @@ mod tests {
         let now = SystemTime::now();
         let old = format!("{}-c_a-0", secs(now) - PURGE_SECS - 1);
         put(&trash.join(&old).join("moved/f"), 4);
+        let held = size_of(&trash.join(&old)); // on disk (ondisk F2), not the 4 bytes written
         assert!(
             scan_purged(&trash, now, true).is_empty(),
             "reason: dry_scan_purged"
         );
         assert!(trash.join(&old).exists(), "reason: dry_scan_deleted");
-        assert_eq!(scan_purged(&trash, now, false), vec![(old.clone(), 4)]);
+        assert_eq!(scan_purged(&trash, now, false), vec![(old.clone(), held)]);
         assert!(!trash.join(&old).exists(), "reason: scan_kept_old_trash");
         let src = include_str!("disk_clean.rs").replace("\r\n", "\n");
         let at = src.find("pub fn patrol_start(").expect("patrol");
