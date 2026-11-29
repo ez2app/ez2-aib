@@ -554,7 +554,7 @@ async fn remove_site(st: AppState, id: String, ticket: Option<String>, by: Strin
         if crate::site_revoke::ask(&again, String::new()).params
             != crate::site_revoke::ask(&plan, String::new()).params
         {
-            return Err("host_verify_failed");
+            return Err("site_changed");
         }
         let ssh = crate::host_ssh::system_ssh()?;
         db.seat_hosts_drop_host(&plan.target.id)
@@ -565,23 +565,28 @@ async fn remove_site(st: AppState, id: String, ticket: Option<String>, by: Strin
             &mut |c| crate::site_revoke::step(&plan, &data, &ssh, c),
             &now_unix,
         );
-        Ok((ran, stopped))
+        // the row goes under the same lock, only when the take-back held
+        let gone = ran.is_ok() && db.managed_host_remove(&plan.target.id).is_ok();
+        Ok((ran, stopped, gone))
     })
     .await
     .unwrap_or(Err("store"));
     let done = match done {
-        Ok((Ok(held), stopped)) => {
-            let (db, tid) = (st.messages.clone(), id.clone());
-            let gone = tokio::task::spawn_blocking(move || db.managed_host_remove(&tid))
-                .await
-                .is_ok_and(|r| r.is_ok());
-            if gone {
-                Ok((held, stopped))
-            } else {
-                Err("store")
-            }
+        Ok((Ok(held), stopped, true)) => Ok((held, stopped)),
+        Ok((Ok(held), _, false)) => {
+            // 3e53b REVIEW-siterevoke N: the key was seen shut but the row could not be removed:
+            // on record as revoked, the row left for the page to show and remove again
+            crate::seats::side_event(
+                &st,
+                "host",
+                "host.partner_remove_failed",
+                json!({"id": id, "name": name, "by": by, "via": "hop", "why": "store",
+                       "steps": held.steps, "seats_dropped": true, "key_seen_shut": true}),
+            )
+            .await;
+            Err("store")
         }
-        Ok((Err(f), _)) => {
+        Ok((Err(f), _, _)) => {
             // 3e53b L2: the attempt is on record (its seats are already gone, the host keeps the
             // login records of the steps it started)
             crate::seats::side_event(

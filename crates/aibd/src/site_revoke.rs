@@ -522,6 +522,67 @@ mod tests {
         );
     }
 
+    /// 3e53b REVIEW-siterevoke (b8b5df79da): the test entry points are pinned by the source. No
+    /// file under `src` calls [`set_step_runner`] (its definition is the one mention), and the
+    /// owner's presence is set only where aibd starts (`server.rs`, the real one).
+    #[test]
+    fn only_tests_replace_the_steps_and_the_presence_is_set_once_at_start() {
+        fn files(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    files(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut all = Vec::new();
+        files(&src, &mut all);
+        // the words made at run time, so this test's own lines do not count
+        let (step, set_p) = (
+            ["set_step", "_runner("].concat(),
+            ["owner_ok::", "set_presence("].concat(),
+        );
+        let def_p = [
+            "pub fn ",
+            "set_presence(p: crate::touch::SharedPresence, gate",
+        ]
+        .concat();
+        let (mut runner, mut presence) = (Vec::new(), Vec::new());
+        for p in &all {
+            let text = std::fs::read_to_string(p).unwrap();
+            let name = p.strip_prefix(&src).unwrap().display().to_string();
+            for l in text.lines().map(str::trim) {
+                if l.starts_with("//") {
+                    continue;
+                }
+                if l.contains(step.as_str()) {
+                    runner.push((name.clone(), l.to_owned()));
+                }
+                if l.contains(set_p.as_str()) || l.starts_with(def_p.as_str()) {
+                    presence.push(name.clone());
+                }
+            }
+        }
+        assert_eq!(
+            runner.len(),
+            1,
+            "reason: step_runner_called_in_aibd {runner:?}"
+        );
+        assert!(
+            runner[0].1.starts_with(&format!("pub fn {step}")),
+            "{runner:?}"
+        );
+        presence.sort();
+        assert_eq!(
+            presence,
+            ["owner_ok.rs", "server.rs"],
+            "reason: presence_set_outside_start"
+        );
+    }
+
     #[test]
     fn the_removal_takes_no_word_but_base64() {
         assert!(remove_script("abc'; rm -rf ~; '").is_none());

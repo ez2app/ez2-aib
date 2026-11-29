@@ -8911,7 +8911,7 @@
     page_only: '只有這台 AIB 的內建頁、這次配對,才能把主機交給夥伴', host_page_only: '管理主機的席只能從這台 AIB 的內建頁開', host_seat_alone: '管理主機的席要開在自己的資料夾:不能同時選倉、模板、跟別席同資料夾或交接單',
     handoff_target_pending: '這一版還不能交:交給夥伴的對象是這條流程建好的測試容器,要等容器那一步做好', write_failed: '那台寫不進夥伴的登入行,沒有交出去', remove_failed: '那台的夥伴登入行拿不掉;這台先別再交給別人,重按一次「收回」',
     // c2f0b n=62 登記站容器收回(DESIGN-site-host-revoke r4):經跳板、用夥伴自己的鑰匙拿掉自己那行,重連要被拒才算
-    site_no_jump: '這台登記站容器找不到它的跳板主機,沒有動它', host_key_unpinned: '這台或它的跳板沒有釘住主機金鑰,沒有動它', host_busy: '這台正在跑指令,先等跑完或收席再收回', no_partner_key: 'AIB 這裡沒有夥伴鑰匙,沒有東西可收回',
+    site_no_jump: '這台登記站容器找不到它的跳板主機,沒有動它', site_changed: '按指紋的這段時間這台的紀錄變了,沒有動它;重按一次「收回」', host_key_unpinned: '這台或它的跳板沒有釘住主機金鑰,沒有動它', host_busy: '這台正在跑指令,先等跑完或收席再收回', no_partner_key: 'AIB 這裡沒有夥伴鑰匙,沒有東西可收回',
     ssh_words_unknown: '這版 ssh 的回應認不得,沒有動那台(用它的席已拿掉);要收乾淨請用開站工具刪站', remove_unverified: '連不進去,但沒能確認是不是收回生效,紀錄先留著;要收乾淨請用開站工具刪站(用它的席已拿掉)', site_key_still_opens: '拿掉之後這把鑰匙還開得了門,紀錄先留著;請用開站工具刪站(用它的席已拿掉)',
     kind: '這一版只能交測試機', add_body: '送出的內容不對,關掉重新選一次', remove_body: '送出的內容不對,重新讀過再收回', store: 'AIB 讀不到已交出的主機清單', no_home: 'AIB 找不到自己的資料夾,夥伴鑰匙放不進去', system_dir_unreadable: 'AIB 讀不到系統資料夾,夥伴鑰匙放不進去',
     // 6770f 210c83ce9e managed_host_add {from:"manual"}(登記伺服器,只檢查連線)
