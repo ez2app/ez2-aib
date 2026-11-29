@@ -7,12 +7,12 @@
 ## 這一版改了什麼
 - **管理主機與管主機席（預覽，preview.10 的內容）**：**只用可以丟掉的測試容器，不要交正式的網站。**
   - 頁面可以手動登記伺服器（只檢查連線），也可以登記網站的測試容器。
-  - 管主機席只在這台 AIB 的內建頁開，**每次開都要本人指紋**；只用 Claude，這一版 Windows 還不能開。開席視窗的主機清單只列測試容器。
+  - 管主機席只在這台 AIB 的內建頁開，**第一次開要本人指紋**（重開見下面）；只用 Claude，這一版 Windows 還不能開。開席視窗的主機清單只列測試容器。
   - 管主機席沒有任何內建工具（不讀寫檔、不自己連網），只能用 `host_list` / `host_exec` 在指派給它的測試容器上跑指令；每條指令都留紀錄。**它對那幾台下的指令不會逐條問你**：開席卡與指紋視窗都寫明了。
   - 經主機跳板連到測試容器時，資料夾路徑有空白（例如 macOS 的「Application Support」）也連得上。
 - **管主機席只收本人的字（已修）**：它只收你從這一輪配對的內建頁打的字；別席寄信、派工、對話裡點名、定時送話都到不了它（定時送話不能對它設）。preview.10 說明裡「兩條已知的路」——別席寄信給管主機席、經共同對話從沒重新配對的頁或使用者資料夾的頁送字——這一版都關了。
 - **從頁面收回網站測試容器上的夥伴鑰匙（已修）**：按「收回」會先問你指紋，確認鑰匙打不開了才把那一列拿掉；確認不了就留著並告訴你。
-- **管主機席不會在 aibd 重新啟動時自己回來**：電腦重開或 aibd 重開後，管主機席停著等你；要用時在頁面上按「重開」。
+- **管主機席不會在 aibd 重新啟動時自己回來**：電腦重開或 aibd 重開後，管主機席停著等你。**但從頁面按「重開」現在不再問指紋**，它會接著原本的對話與指派的測試容器回來；下一版改成要本人重新確認。管主機席用完請從頁面關掉。
 - **沙盒開發席多一道明列的拒讀**：除了原本的「席資料夾以外一律不讀」，現在也點名拒讀 AIB 自己放鑰匙的資料夾。這是多一道明列，不代表同一個帳號下別的程式拿不到鑰匙。
 - 頁面的新指引與動畫；加好主機之後的指引也更新了。
 - **每席自己的帳號順序**、**每個品牌的預設型號**，以及其他跟著 main 一起的修正。
@@ -37,10 +37,10 @@ preview.10 was not published; preview.11 is the next public version after previe
 - To go back: stop aibd, put the backed-up folder back, install preview.9 again.
 
 ### What is new
-- **Managed hosts and the host seat (preview, from preview.10).** **Use only test containers you can throw away, never a live site.** Register your own server by hand and the test containers of a site. A host seat opens only from this machine's built-in page, with your fingerprint every time; Claude only, not on Windows yet; the open window lists only test containers. It has no built-in tool and runs commands only on the test containers given to it, through `host_list` / `host_exec`; every command is logged. **The commands it runs there are not asked one by one**: its open card and the fingerprint window say so.
+- **Managed hosts and the host seat (preview, from preview.10).** **Use only test containers you can throw away, never a live site.** Register your own server by hand and the test containers of a site. A host seat opens only from this machine's built-in page, with your fingerprint the first time (see restarting below); Claude only, not on Windows yet; the open window lists only test containers. It has no built-in tool and runs commands only on the test containers given to it, through `host_list` / `host_exec`; every command is logged. **The commands it runs there are not asked one by one**: its open card and the fingerprint window say so.
 - **The host seat hears only you (fixed).** Words reach it only from the built-in page paired this round; mail from other seats, dispatch, a mention in a conversation and timed sends do not (a timed send cannot be set on it). The two known ways preview.10 listed are both closed.
 - **The page takes a site's partner key back (fixed).** 「收回」 asks your fingerprint and removes the row only once the key is seen shut; otherwise the row stays and you are told.
-- **A host seat does not come back by itself when aibd starts again**: after the computer or aibd restarts it waits for you; press 「重開」 on the page to use it.
+- **A host seat does not come back by itself when aibd starts again**: after the computer or aibd restarts it waits for you. **But pressing 「重開」 on the page does not ask your fingerprint again yet**: the seat goes on with its conversation and its test containers. The next version will ask you again. Close a host seat from the page when you are done with it.
 - **A sandbox dev seat names AIB's key folder in its read denial** besides "nothing outside the seat's folder". One more named rule; it does not mean other programs of the same account cannot get the key.
 - New page guides and their animation; the guide after a host is added is updated. Also: each seat's own account order, each brand's default model, and the fixes on main.
 
