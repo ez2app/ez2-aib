@@ -1173,7 +1173,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(m.X.gState(st('host_add', true, 'ok', 'add_host')) === 'ok', 'reason: guide_host_add_done_shows_done');
       // 6770f 030a5ffbf1:host_add 的 next_act 改 add_server ⇒ 鈕照畫、字同「加一台主機」、四語都有;舊 add_host 仍認
       const sv = G(cOk, aOk, fOk, tOk, true); sv.projects[1].steps[0] = st('host_add', false, 'none', 'add_server'); m.S.guide = sv;
-      { const op = []; m.srvOpen = () => { op.push(1); return true; }; m.renderSoft = () => 0; m.document = { querySelector: () => null }; ok(m.X.guideGo('add_server') === true && m.X.guideGo('add_host') === true && op.length === 2, 'reason: guide_add_server_click_opens_form ' + op.length); delete m.srvOpen; delete m.document; }
+      { const op = []; m.srvOpen = () => { op.push(1); return true; }; m.renderSoft = () => 0; m.document = { querySelector: () => null }; ok(m.X.guideGo('add_server') === true && m.X.guideGo('add_host') === true && op.length === 2, 'reason: guide_add_server_click_opens_form ' + op.length); m.srvOpen = undefined; m.document = undefined; }
       ok(/data-ggo="add_server"[^>]*>加一台主機</.test(m.X.guideHtml()) && ['zh-TW', 'en', 'ja', 'ko'].every((l) => m.X.GUIDE_W[l].go.add_server) && m.X.GUIDE_GO.add_server && m.X.GUIDE_GO.add_host, 'reason: guide_add_server_button'); }
 
     const X = c.X;
@@ -3665,7 +3665,7 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   db.rdCardHtml = () => '<div class="rdcard">卡</div>'; db.S.aslots = []; db.P = []; h = db.decideHtml();
   ok(/<span class="dqn">1<\/span>/.test(h) && h.includes('<div class="rdcard">卡</div>') && !/另有 \d+ 則在下方/.test(h), 'reason: dq_badge_counts_readd_card ' + h.slice(0, 300));
   db.S.dqOpen = true; ok(!db.decideHtml().includes('現在沒有等你決定的'), 'reason: dq_card_not_called_empty');
-  db.S.aslots = cards; db.P = seats; h = db.decideHtml(); ok(/<span class="dqn">4<\/span>/.test(h), 'reason: dq_badge_card_plus_items'); delete db.rdCardHtml; db.S.aslots = [];
+  db.S.aslots = cards; db.P = seats; h = db.decideHtml(); ok(/<span class="dqn">4<\/span>/.test(h), 'reason: dq_badge_card_plus_items'); db.rdCardHtml = undefined; db.S.aslots = [];
   db.S.aslots = Array.from({ length: 19 }, (_, i) => ({ card_id: 'andy:n' + i, tag: '決定', text: 't' + i, since: day(i / 10) })); db.S.dqAns = null; h = db.decideHtml();
   ok((h.match(/class="dqr dq1"/g) || []).length === 8 && /還有 11 則/.test(h), 'reason: dq_open_not_eight_then_more');
   ok(ws.includes("if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }") && ws.includes("const da = x.closest('[data-dqans]'); if (da) { S.dqAns = da.dataset.dqans || null;"), 'reason: dq_clicks_not_wired');
