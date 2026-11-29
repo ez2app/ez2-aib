@@ -4329,6 +4329,63 @@ mod tests {
         );
     }
 
+    /// Why a preview may open a host seat (3e53b 4d7d1caa4c N1, c2f0b 11-29 09:58): on this
+    /// computer it has less than a safe seat. Every tool it is allowed is one of aibd's own
+    /// (`mcp__aibd__…`): none of the work seat's list, no shell, no file tool; its program is
+    /// started with no built-in tool and no settings file. Whoever widens a host seat's tools
+    /// meets this test, and [`preview_refuses`] with it.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_host_seat_has_no_tool_of_this_computer_which_is_why_a_preview_opens_it() {
+        assert!(!preview_refuses("host", true));
+        let h = talk_args_with("/tmp/aibd-talk.json", "host", true);
+        assert_eq!(h[2], "--allowedTools");
+        let tools: Vec<&str> = h[3].split(',').collect();
+        for t in &tools {
+            assert!(
+                t.starts_with("mcp__aibd__"),
+                "reason: host_seat_gets_a_tool_not_aibds {t}"
+            );
+        }
+        for w in aib_seatopen::WORK_ALLOWED {
+            assert!(!tools.contains(w), "reason: host_seat_gets_a_work_tool {w}");
+        }
+        for word in [
+            "Bash", "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "Task",
+        ] {
+            assert!(!h[3].contains(word), "reason: host_seat_gets {word}");
+        }
+        for t in HOST_TOOLS {
+            assert!(tools.contains(&t), "reason: host_seat_lacks {t}");
+        }
+        for a in [
+            aib_seatopen::pipe_argv(
+                "claude",
+                "host",
+                None,
+                "11111111-2222-4333-8444-555555555555",
+            ),
+            aib_seatopen::resume_argv(
+                "claude",
+                "host",
+                None,
+                "11111111-2222-4333-8444-555555555555",
+            ),
+        ] {
+            let a = a.expect("reason: host_argv");
+            let at = a
+                .iter()
+                .position(|w| w == "--tools")
+                .expect("reason: built_in_tools_kept");
+            assert_eq!(a[at + 1], "", "reason: built_in_tools_kept");
+            let at = a
+                .iter()
+                .position(|w| w == "--setting-sources")
+                .expect("reason: no_setting_sources");
+            assert_eq!(a[at + 1], "", "reason: settings_file_loaded");
+        }
+    }
+
     /// ebab8 11-29 09:56 (Andy's run 09:53: the fingerprint was pressed, then the open was
     /// refused): what needs no person refuses an open before any window of the owner's.
     #[test]
