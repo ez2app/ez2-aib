@@ -296,6 +296,18 @@ fn refuse_carried(code: &str, act: &str, message: &str) -> Response {
         .into_response()
 }
 
+/// The re-confirm key for typing to a seat of this mode: the window then names what the person
+/// is doing ([`crate::pairing::RECONFIRM_ACTS`] has each key's words). A mode aibd does not
+/// know gets the plain one, never another mode's.
+pub fn reconfirm_type_act(mode: Option<&str>) -> &'static str {
+    match mode {
+        Some("dgrs") => "type_dgrs",
+        Some("work") => "type_work",
+        Some("host") => "type_host",
+        _ => "type_seat",
+    }
+}
+
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
@@ -1895,7 +1907,7 @@ pub async fn type_to_seat(
     if page.carried && meta.mode.as_deref() != Some("safe") {
         return Err(Box::new(refuse_carried(
             "carried_pair_safe_seats_only",
-            "type_dgrs",
+            reconfirm_type_act(meta.mode.as_deref()),
             "a pairing carried over an update types only to safe seats; pair again for this seat",
         )));
     }
@@ -1940,6 +1952,45 @@ pub async fn type_to_seat(
 
 #[cfg(test)]
 mod tests {
+    /// 3e53b L1 / ebab8 11-29 11:38: what the re-confirm window names is the seat's own mode.
+    #[test]
+    fn the_reconfirm_key_for_typing_follows_the_seats_mode() {
+        let words = |k: &str| {
+            crate::pairing::RECONFIRM_ACTS
+                .iter()
+                .find(|(key, _)| *key == k)
+                .map(|(_, w)| *w)
+        };
+        let mut seen = Vec::new();
+        for (mode, key) in [
+            (Some("dgrs"), "type_dgrs"),
+            (Some("work"), "type_work"),
+            (Some("host"), "type_host"),
+            (Some("wrok"), "type_seat"),
+            (None, "type_seat"),
+        ] {
+            assert_eq!(
+                super::reconfirm_type_act(mode),
+                key,
+                "reason: wrong_key {mode:?}"
+            );
+            let w =
+                words(key).unwrap_or_else(|| panic!("reason: key_not_in_the_window_list {key}"));
+            seen.push(w);
+        }
+        assert!(words("type_work").is_some_and(|w| w.contains("沙盒開發")));
+        assert!(words("type_host").is_some_and(|w| w.contains("管理主機")));
+        for other in ["type_work", "type_host", "type_seat"] {
+            assert!(
+                !words(other).unwrap_or("dgrs").contains("dgrs")
+                    && !words(other).unwrap_or("完全權限").contains("完全權限"),
+                "reason: another_modes_words {other}"
+            );
+        }
+        seen.dedup();
+        assert_eq!(seen.len(), 4, "reason: two_modes_share_words");
+    }
+
     use super::*;
 
     /// The act-type names in the patterns of the page's `match kind.as_deref()` (from the first

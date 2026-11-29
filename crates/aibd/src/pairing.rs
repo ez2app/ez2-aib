@@ -388,7 +388,12 @@ impl Pair {
 pub const RECONFIRM_ACTS: &[(&str, &str)] = &[
     ("seat_open", "開席"),
     ("seat_restart", "重開席"),
-    ("type_dgrs", "對 dgrs 席送字"),
+    ("type_dgrs", "對完全權限的席送字"),
+    // 3e53b L1 / ebab8 11-29 11:38: a work or a host seat's typing was shown as a dgrs seat's;
+    // the person must read what he is doing (seat_input::reconfirm_type_act picks the key)
+    ("type_work", "對沙盒開發的席送字"),
+    ("type_host", "對管理主機的席送字"),
+    ("type_seat", "對一位不是安全模式的席送字"),
     ("assign", "改指派"),
     ("slot_answer", "回答事件卡"),
     ("node_write", "改進度樹"),
