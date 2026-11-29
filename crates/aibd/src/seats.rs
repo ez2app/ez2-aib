@@ -4409,10 +4409,23 @@ mod tests {
     fn an_open_that_needs_no_person_to_refuse_asks_for_no_fingerprint() {
         let why = |p: &str, m: &str, preview: bool| open_refused_early(p, m, preview).map(|r| r.0);
         assert_eq!(why("claude", "dgrs", true), Some("preview_no_dgrs"));
+        // a preview does not refuse a host seat; whether the brand opens one here is the next
+        // check's: on Windows claude has no host mode yet (aib-seatopen pipe_modes), so the
+        // refusal there is the brand's, never the preview's (ebab8 andywin n61g 11-29)
+        let host_in_preview = if aib_seatopen::pipe_modes("claude").contains(&"host") {
+            None
+        } else {
+            Some("provider_mode_unsupported")
+        };
         assert_eq!(
             why("claude", "host", true),
-            None,
+            host_in_preview,
             "reason: host_refused_in_preview"
+        );
+        assert_ne!(
+            why("claude", "host", true),
+            Some("preview_no_dgrs"),
+            "reason: host_refused_by_the_preview"
         );
         assert_eq!(why("claude", "safe", true), None);
         assert_eq!(why("claude", "dgrs", false), None);
