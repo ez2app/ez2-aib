@@ -1379,7 +1379,17 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
                 settle(did, || undone(s.seq), &s.target, &mut kept_changed);
             }
             "seat_next_persona" => {
-                let now = st.messages.seat_next(&s.target).ok().flatten();
+                // 3e53b L1 (b018c906d6): a row that could not be read is not "no row" - a
+                // pending step would be skipped with its row still there; it is kept and listed
+                let now = match st.messages.seat_next(&s.target) {
+                    Ok(row) => row,
+                    Err(_) => {
+                        if state != StepState::Undone {
+                            settle(false, || false, &s.target, &mut kept_changed);
+                        }
+                        continue;
+                    }
+                };
                 let ours = now.as_ref().is_some_and(|r| {
                     r.batch_id == batch_id
                         && r.persona_next.as_deref() == after["persona_next"].as_str()

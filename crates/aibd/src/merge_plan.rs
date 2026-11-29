@@ -202,6 +202,18 @@ mod tests {
                 && src.contains("match (merge_plan::seat_back(state, ours), now) {"),
             "reason: undo_does_not_ask_seat_back"
         );
+        // a seat's row that cannot be read is listed as kept, never taken as "no row" (L1)
+        let arm = &src[src
+            .find("            \"seat_next_persona\" => {\n")
+            .expect("arm")..];
+        let arm = &arm[..arm
+            .find("            \"role_rename\" => {")
+            .expect("next arm")];
+        assert!(
+            !arm.contains(".ok().flatten()")
+                && arm.contains("settle(false, || false, &s.target, &mut kept_changed);"),
+            "reason: unread_row_taken_as_no_row"
+        );
     }
     use serde_json::json;
 
