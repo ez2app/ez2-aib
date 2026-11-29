@@ -953,11 +953,8 @@ pub async fn redeliver(st: AppState, seat: String) {
             // the person may type to any seat whose mode takes input (as on the page); a
             // user folder page's row is not the person's own
             let user_page = r.item.get("user_page").and_then(Value::as_bool) == Some(true);
-            person_row_may_reach(
-                user_page,
-                to_mode.as_deref(),
-                crate::seat_input::dgrs_input_on(),
-            )
+            let dgrs_on = crate::seat_input::dgrs_input_on();
+            person_row_may_reach(user_page, to_mode.as_deref(), dgrs_on)
         } else {
             may_send(
                 mode_of(&from).as_deref(),
