@@ -221,7 +221,7 @@ cp() { python3 -I scripts/knife.py crates/aibd/src/copilot_wire.rs "$1" "$2" --e
   -- cargo test -p aibd --locked --lib "copilot_wire::tests::$3"; }
 # N4CM1 the model copilot says a message came from is dropped (the seat's row shows no model)
 cp '                out["message"]["model"] = json!(model);' \
-   '                let _ = model; // knife' \
+   '                out["message"]["model_x"] = json!(model); // knife' \
    the_model_copilot_says_a_message_came_from_is_passed_on
 # N4CM2 a name that is not a plain model name is passed on as the model
 cp '                .and_then(crate::usage::model_shape)' \
