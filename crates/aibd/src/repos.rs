@@ -467,8 +467,7 @@ async fn host_reopen_ask(
         GateAct::Clear => ("clear", meta.model.as_deref()),
     };
     Some(crate::managed_host_web::reopen_host_ask(
-        seat_id,
-        word,
+        (seat_id, word),
         &meta.provider,
         model,
         uid,

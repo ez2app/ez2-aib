@@ -93,8 +93,7 @@ pub fn open_host_ask(
 /// bound as the open's is (brand, model, persona, every host's id, address and host key
 /// fingerprint as they are now) and to the seat and the act; 換模型 binds the new model.
 pub fn reopen_host_ask(
-    seat_id: &str,
-    act: &str,
+    (seat_id, act): (&str, &str),
     provider: &str,
     model: Option<&str>,
     persona_uid: &str,
@@ -805,8 +804,7 @@ mod tests {
         // every host as it is now
         let re = |seat: &str, act: &str, model: Option<&str>, hs: &[_]| {
             reopen_host_ask(
-                seat,
-                act,
+                (seat, act),
                 "claude",
                 model,
                 "abcdef",
