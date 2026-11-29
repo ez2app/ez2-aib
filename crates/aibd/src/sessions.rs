@@ -3757,7 +3757,9 @@ mod tests {
     }
 
     /// The environment aibd gives a grok seat ([`gate`]): grok's own switches for Claude Code's
-    /// and Cursor's set-up, all off.
+    /// and Cursor's set-up, all off. Only the grok gate's tests take it, and those start a stand-in
+    /// `grok` script, so they and this are unix only (andywin clippy 11-29: never used there).
+    #[cfg(unix)]
     fn grok_env() -> Vec<(String, String)> {
         let mut env = Vec::new();
         crate::grok_wire::compat_off(&mut env);
