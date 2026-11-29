@@ -140,7 +140,7 @@
 75	crates/aibd/knives/knives-16-codex.sh
 72	crates/aibd/knives/knives-17-nodes.sh
 116	crates/aibd/knives/knives-17-page-open.sh
-259	crates/aibd/knives/knives-17-rejoin.sh
+400	crates/aibd/knives/knives-17-rejoin.sh
 72	crates/aibd/knives/knives-18-events-push.sh
 81	crates/aibd/knives/knives-18-nodew.sh
 13	crates/aibd/knives/knives-19-seat-unread.sh
@@ -267,9 +267,9 @@
 63	crates/aibd/knives/knives-p11.sh
 163	crates/aibd/knives/knives-pa2-ls.sh
 135	crates/aibd/knives/knives-page-acts.sh
-350	crates/aibd/knives/knives-page2-fc7f9.sh
-563	crates/aibd/knives/knives-page2a-fc7f9.sh
-540	crates/aibd/knives/knives-page2b-fc7f9.sh
+1100	crates/aibd/knives/knives-page2-fc7f9.sh
+1100	crates/aibd/knives/knives-page2a-fc7f9.sh
+1100	crates/aibd/knives/knives-page2b-fc7f9.sh
 779	crates/aibd/knives/knives-page2c-fc7f9.sh
 405	crates/aibd/knives/knives-page2d-fc7f9.sh
 245	crates/aibd/knives/knives-passphrase-keep.sh
@@ -288,7 +288,7 @@
 186	crates/aibd/knives/knives-repo-push.sh
 17	crates/aibd/knives/knives-review-pair.sh
 208	crates/aibd/knives/knives-s0b-1a93b.sh
-424	crates/aibd/knives/knives-s1fix-fc7f9.sh
+1000	crates/aibd/knives/knives-s1fix-fc7f9.sh
 130	crates/aibd/knives/knives-seat-carry.sh
 241	crates/aibd/knives/knives-seat-clear.sh
 155	crates/aibd/knives/knives-seat-dm.sh
@@ -321,9 +321,9 @@
 511	crates/aibd/knives/knives-copilot-safe.sh
 251	crates/aibd/knives/knives-fpword-fc7f9.sh
 268	crates/aibd/knives/knives-grok-safe.sh
-711	crates/aibd/knives/knives-guide-fc7f9.sh
+1200	crates/aibd/knives/knives-guide-fc7f9.sh
 9	crates/aibd/knives/knives-homedir-win.sh
-263	crates/aibd/knives/knives-lifecard-fc7f9.sh
+600	crates/aibd/knives/knives-lifecard-fc7f9.sh
 90	crates/aibd/knives/knives-nopin-fc7f9.sh
 50	crates/aibd/knives/knives-oauth-brands.sh
 127	crates/aibd/knives/knives-ownercheck-fc7f9.sh
@@ -360,3 +360,5 @@
 450	crates/aibd/knives/knives-acctrelay3-fc7f9.sh
 450	crates/aibd/knives/knives-acctrelay4-fc7f9.sh
 900	crates/aibd/knives/knives-apprcard-fc7f9.sh
+870	crates/aibd/knives/knives-diskclean-dev-6770f.sh
+900	crates/aibd/knives/knives-account-relay-6770f.sh
