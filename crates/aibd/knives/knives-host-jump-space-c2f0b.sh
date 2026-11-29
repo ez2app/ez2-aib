@@ -11,7 +11,7 @@ hj() { python3 -I scripts/knife.py crates/aibd/src/host_jump.rs "$1" "$2" --expe
 hx() { python3 -I scripts/knife.py crates/aibd/src/host_exec.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "host_jump::tests::$3"; }
 # HJ1 -F is handed the whole path again: the jump's ssh is cut at the blank
-hj '        name.into(),' '        config.display().to_string(), // knife' \
+hj '        name.into(),' '        config.with_file_name(name).display().to_string(), // knife (uses name: no unused-variable fake bite)' \
    the_jump_reads_the_run_file_from_a_folder_with_a_blank
 # HJ2 ssh is not started in the run folder: the bare name finds no file
 hx '        c.current_dir(d);' '        let _ = d; // knife' \
