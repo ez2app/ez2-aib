@@ -30,7 +30,7 @@ k 'const on = rgCardOn() && !!R.sha,' 'const on = false,'
 # PGSH1 (S1d:ORDER-s1fix 第 7 條 席位窗上方模式與危險程度)
 k '.join('\'' · '\''))}</small>${seatModeTag(s.mode)}' '.join('\'' · '\''))}</small>'
 # PGSH2 (S1d:ORDER-s1fix 第 7 條 席位窗上方模式與危險程度)
-k 'const k = m === '\''host'\'' ? ['\''管理主機'\'', '\''高'\'', 3] :' 'const k = m === '\''nope'\'' ? ['\''管理主機'\'', '\''高'\'', 3] :'
+k 'const apDan = (m) => (!m || m === '\''safe'\'' ? 1 :' 'const apDan = (m) => (true ? 1 :'
 # PGSI1 (S1e:f163c 05:07 改人格只留名稱 + 三欄)
 k 'kind === '\''persona'\'' && rgCardOn() && R.sha ? '\'''\'' :' 'false ? '\'''\'' :'
 # PGSJ1 (S1f:08de5 A13 模型清單 + Andy 05:1x 按品牌就重讀模型與用量)
