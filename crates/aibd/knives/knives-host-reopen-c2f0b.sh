@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# HR1–HR9 (c2f0b DESIGN-host-reopen-owner r1; 3e53b PREREAD-host-reopen-owner 11-29): a host seat
+# HR1–HR10 (c2f0b DESIGN-host-reopen-owner r1; 3e53b PREREAD-host-reopen-owner 11-29): a host seat
 # started again from the page (重開 / 換模型 / 清對話) asks the owner, each act with its own ticket
 # bound to the seat, the act and every host as it is now; a seat with no mode is refused; a host
 # seat takes no permission template, and a lowered dgrs seat waits for the owner's own 重開.
@@ -57,4 +57,10 @@ pt '    BASES.contains(&base) && base != "host"' \
 pa '    crate::repos::page_owner(Some(mode)) != crate::repos::PageOwner::Free' \
    '    crate::repos::page_owner(Some(mode)) == crate::repos::PageOwner::Unknown' \
    an_open_asks_unless_it_is_exactly_the_modes_own
-echo "knives-host-reopen: 9/9 bite"
+pw() { python3 -I scripts/knife.py crates/aibd/src/perm_apply.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --test host_seat_reopen_asks "$3"; }
+# HR10 an old host template is applied to a host seat (3e53b PREREAD-next-host-reopen L1)
+pw '    if mode == "host" {' \
+   '    if mode == "host" && false {' \
+   a_host_seat_started_again_from_the_page_asks_the_owner_each_time
+echo "knives-host-reopen: 10/10 bite"

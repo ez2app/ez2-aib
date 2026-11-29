@@ -127,15 +127,40 @@ async fn a_host_seat_started_again_from_the_page_asks_the_owner_each_time() {
     assert_eq!(r.code, 403, "reason: clear_ticket_restarted {}", r.body);
     assert!(running(&d, &h).await.is_empty());
 
-    // the restart's own ticket: started
+    // the restart's own ticket: started; used once, it does not start the seat again
     let r = act(&d, &page, restart("hr-3", Some(&rt))).await;
     assert_eq!(
         r.code, 200,
         "reason: approved_host_restart_refused {}",
         r.body
     );
+    stop(&d, &h).await;
+    let r = act(&d, &page, restart("hr-4", Some(&rt))).await;
+    assert_eq!(r.code, 403, "reason: restart_ticket_used_twice {}", r.body);
+    assert!(
+        running(&d, &h).await.is_empty(),
+        "reason: started_on_a_used_ticket"
+    );
+    let asked = n.load(Ordering::SeqCst);
+    let r = act(&d, &page, restart("hr-5", None)).await;
+    assert_eq!(r.code, 202, "{}", r.body);
+    let rt2 = r.json["ticket"].as_str().unwrap().to_owned();
+    answered(&n, asked + 1).await;
+    let r = act(&d, &page, restart("hr-6", Some(&rt2))).await;
+    assert_eq!(r.code, 200, "{}", r.body);
 
-    // 換模型 on the running host seat: asked before the model is written or the seat stopped
+    // 換模型 on the running host seat: asked before the model is written or the seat stopped;
+    // a ticket for one model does not set another
+    let model_of = || async {
+        let r = d.call("GET", "/api/v1/seats", None, None).await;
+        r.json["seats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["seat_id"] == h.as_str())
+            .map(|s| s["model"].clone())
+            .unwrap_or_default()
+    };
     let asked = n.load(Ordering::SeqCst);
     let r = act(
         &d,
@@ -144,16 +169,50 @@ async fn a_host_seat_started_again_from_the_page_asks_the_owner_each_time() {
     )
     .await;
     assert_eq!(r.code, 202, "reason: host_seat_model_unasked {}", r.body);
+    let mt = r.json["ticket"].as_str().unwrap().to_owned();
     answered(&n, asked + 1).await;
-    let r = d.call("GET", "/api/v1/seats", None, None).await;
-    let me = r.json["seats"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["seat_id"] == h.as_str())
-        .cloned()
-        .unwrap_or_default();
-    assert_ne!(me["model"], "sonnet", "reason: model_written_unasked {me}");
+    assert_ne!(model_of().await, "sonnet", "reason: model_written_unasked");
+    assert!(
+        !running(&d, &h).await.is_empty(),
+        "reason: stopped_before_the_owner"
+    );
+    let r = act(
+        &d,
+        &page,
+        json!({"type": "seat_model_set", "seat_id": h, "model": "opus", "idem_key": "hr-m3",
+               "ticket": mt}),
+    )
+    .await;
+    assert_eq!(r.code, 403, "reason: sonnet_ticket_set_opus {}", r.body);
+    assert_ne!(
+        model_of().await,
+        "opus",
+        "reason: model_set_on_another_models_ticket"
+    );
+    assert!(
+        !running(&d, &h).await.is_empty(),
+        "reason: stopped_on_a_refused_ticket"
+    );
+
+    // 清對話 on the running host seat: asked before anything is stopped
+    let asked = n.load(Ordering::SeqCst);
+    let r = act(
+        &d,
+        &page,
+        json!({"type": "seat_clear", "seat_id": h, "handoff_at": "2026-11-29T09:00:00Z",
+               "idem_key": "hr-c2"}),
+    )
+    .await;
+    assert_eq!(
+        r.code, 202,
+        "reason: running_host_seat_cleared_unasked {}",
+        r.body
+    );
+    answered(&n, asked + 1).await;
+    assert!(
+        !running(&d, &h).await.is_empty(),
+        "reason: cleared_before_the_owner"
+    );
 
     // a host taken off the list: the next ask is refused before the owner is asked
     let messages = aib_store::MessageDb::open(&data.join("messages.sqlite")).unwrap();
@@ -183,6 +242,37 @@ async fn a_host_seat_started_again_from_the_page_asks_the_owner_each_time() {
     )
     .await;
     assert_eq!(r.code, 400, "reason: host_template_taken {}", r.body);
-    assert_eq!(r.json["code"], "template_base", "{}", r.body);
+    assert_eq!(r.json["error"]["code"], "template_base", "{}", r.body);
+
+    // a host template kept from before this version: applying it to the host seat is refused
+    // (3e53b PREREAD-next-host-reopen L1: only this stops an old template), nobody asked
+    let old = aibd::perm_tpl::Items::parse(&items(&["chat"]))
+        .unwrap()
+        .json();
+    messages
+        .perm_template_add(
+            "tpl_oldhost1",
+            "舊主機用",
+            "host",
+            &old,
+            "test",
+            "2026-11-29T00:00:00Z",
+        )
+        .unwrap();
+    let asked = n.load(Ordering::SeqCst);
+    let r = act(
+        &d,
+        &page,
+        json!({"type": "perm_template_apply", "seat_id": h, "tpl_uid": "tpl_oldhost1", "rev": 1}),
+    )
+    .await;
+    assert_eq!(r.code, 409, "reason: old_host_template_applied {}", r.body);
+    assert_eq!(r.json["error"]["code"], "template_base", "{}", r.body);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(
+        n.load(Ordering::SeqCst),
+        asked,
+        "reason: window_for_an_old_host_template"
+    );
     d.shutdown().await;
 }
