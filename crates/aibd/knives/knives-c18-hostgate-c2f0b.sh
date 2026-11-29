@@ -12,6 +12,10 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 # knife-spec reads only $1..$9 of a function (no default-value form): one wrapper per test target
 gi() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aibd --locked --test host_seat_tools_only "$4"; }
+ga() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+        -- cargo test -p aibd --locked --test host_seat_answer_kept "$4"; }
+gt() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+        -- cargo test -p aibd --locked --test host_seat_tree_closed "$4"; }
 hx() { python3 -I scripts/knife.py crates/aibd/src/host_exec.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "host_exec::tests::$3"; }
 tk() { python3 -I scripts/knife.py crates/aibd/src/seat_token.rs "$1" "$2" --expect-fail "$3" \
@@ -52,12 +56,12 @@ sk '    let token = crate::seat_token::tokens().issue_mode(seat_id, mode).map_er
    '    let token = crate::seat_token::tokens().issue(seat_id).map_err(' \
    aibds_own_start_issues_by_mode
 # HG8 a host seat posts in a conversation (its brought-back turn answer lands there)
-gi crates/aibd/src/threads.rs \
+ga crates/aibd/src/threads.rs \
    '    if s.host && !s.is_person() {' \
    '    if s.host && !s.is_person() && false {' \
    a_host_seats_answer_stays_in_its_own_window
 # HG9 the conversation is told nothing where the host seat's answer would have been
-gi crates/aibd/src/reply_back.rs \
+ga crates/aibd/src/reply_back.rs \
    '        if code.as_deref() == Some(crate::host_exec::HOST_TOOLS_ONLY) {' \
    '        if code.as_deref() == Some("nope") {' \
    a_host_seats_answer_stays_in_its_own_window
@@ -75,7 +79,7 @@ gi crates/aibd/src/host_exec.rs \
    '            tokens.host_only(&[0u8; 32]) || meta.is_some_and(|m| m.mode.as_deref() == Some("host"))' \
    a_host_seats_token_reaches_its_six_acts_and_nothing_else
 # HG13 a reviewer reads a host seat's folder
-gi crates/aibd/src/tree_read.rs \
+gt crates/aibd/src/tree_read.rs \
    '            if host_author {' \
    '            if host_author && false {' \
    no_seat_reads_a_host_seats_tree
