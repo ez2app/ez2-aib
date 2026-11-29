@@ -171,12 +171,14 @@ pub(crate) fn refuse_page_only() -> Response {
     refuse(StatusCode::FORBIDDEN, "page_only")
 }
 
-/// One `managed_hosts` row as the page is told it.
+/// One `managed_hosts` row as the page is told it. `via` is the jump's row id (a `server` row
+/// on the same list) or null when reached straight, so the page can hang a site's containers
+/// under their server's card (fc7f9 11-29); the jump's user is not said.
 fn row(h: &aib_store::managed_test::ManagedHost) -> Value {
     json!({
         "id": h.id, "name": h.name, "addr": h.addr, "port": h.port, "user": h.user,
         "hostkey_sha256": crate::test_host_add::fingerprint(&h.hostkey).unwrap_or_default(),
-        "kind": h.kind, "source": h.source,
+        "kind": h.kind, "source": h.source, "via": h.via,
     })
 }
 
@@ -894,5 +896,34 @@ mod tests {
         for x in ["partner_test_ed25519", "AAAAC3NzaC1lZDI1NTE5", "page:00"] {
             assert!(!text.contains(x), "reason: list_says {x}");
         }
+        assert!(v["via"].is_null(), "reason: straight_has_via {v}");
+    }
+
+    /// A site's container says which server row it is reached through (the page hangs it
+    /// under that card); the jump's user stays unsaid.
+    #[test]
+    fn a_site_container_says_its_server_row_not_the_jump_user() {
+        let h = aib_store::managed_test::ManagedHost {
+            id: "h_00000000000000c1".into(),
+            name: "site-a".into(),
+            addr: "198.51.100.7".into(),
+            port: 22,
+            user: "aibpartner".into(),
+            hostkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExam"
+                .into(),
+            kind: "test_container".into(),
+            source: "site".into(),
+            key_path: "/d/trusted/partner_test_ed25519".into(),
+            added_at: 1,
+            added_by: "page:00".into(),
+            via: Some("h_00000000000000s1".into()),
+            hop_user: Some("aibhop".into()),
+        };
+        let v = row(&h);
+        assert_eq!(v["via"], "h_00000000000000s1", "reason: no_via {v}");
+        assert!(
+            !v.to_string().contains("aibhop"),
+            "reason: list_says_hop_user {v}"
+        );
     }
 }
