@@ -2574,6 +2574,7 @@ const fpcChecks = (async () => {
   { const say = '之後它對這幾台下的指令不會再逐條問你', open = (mode, first) => { const o = ctx.fpcOpen('seat_open', { mode, provider: 'claude', persona_uid: 'p1', hosts: [] }, first || {}, Date.now() + 60000); return ctx.fpcHtml(o); };
     ok(open('host').includes('<span class="up">' + say + '</span>'), 'reason: fpc_host_open_not_told_no_ask');
     ok(open('host', { words: '開一位管理主機的夥伴', shown: [{ k: '品牌', v: 'claude' }] }).includes(say), 'reason: fpc_host_open_shown_not_told');
+    for (const first of [{ words: '開席:它能在這 1 台跑任何指令,之後不會再逐條問你:h1', shown: [] }, { words: '開席', shown: [{ k: '可管的主機', v: '它能跑任何指令,之後不會再逐條問你' }] }]) ok(open('host', first).split('不會再逐條問你').length === 2, 'reason: fpc_host_no_ask_said_twice');
     ok(['safe', 'work', 'dgrs'].every((m) => !open(m).includes(say)), 'reason: fpc_no_ask_words_on_other_mode');
     ctx.FPC.cur = null; }
   ok(/\.fpcbox\{position:fixed;bottom:14px;left:50%;transform:translateX\(-50%\);width:min\(460px,calc\(100vw - 28px\)\)/.test(read('apps/web/dist/ws.css')) && !/\.fpcbox\{position:fixed;top:14px;right:14px/.test(read('apps/web/dist/ws.css')) && ws.includes('動作、對象以系統視窗為準。對照碼不一樣就按取消。') && !ws.includes('以系統框為準') && ws.includes('wEl.textContent ='), 'reason: fpcard_bottom_center_missing');

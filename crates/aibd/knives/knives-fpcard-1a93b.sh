@@ -42,6 +42,8 @@ k '${o.code || o.codeWait ? '\''系統視窗' '${1 ? '\''系統視窗'
 # PGFN1 (8b09a REVIEW-fpcard N1:卡上截字要說共幾字)
 k ' + '\''…(共 '\'' + a.length + '\'' 字)'\''' ' '
 # PGFH1(開管主機席:之後的指令不逐條問)
-k 'if (type === '\''seat_open'\'' && body && body.mode === '\''host'\'') W = ' 'if (false) W = '
+k 'if (type === '\''seat_open'\'' && body && body.mode === '\''host'\'' && ' 'if (false && '
 # PGFH2(開管主機席:之後的指令不逐條問)
-k 'if (type === '\''seat_open'\'' && body && body.mode === '\''host'\'') W = ' 'if (type === '\''seat_open'\'') W = '
+k 'if (type === '\''seat_open'\'' && body && body.mode === '\''host'\'' && ' 'if (type === '\''seat_open'\'' && '
+# PGFH3(aibd 的句子已經講了就不補)
+k '.some((t) => String(t).includes('\''不會再逐條問你'\''))) W = ' '.some(() => false)) W = '
