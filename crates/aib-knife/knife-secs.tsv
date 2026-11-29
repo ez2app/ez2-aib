@@ -11,6 +11,7 @@
 # run's seconds (90856; f163c 20:35: macOS 3/4 planned 3536 s from 19 estimated lines, ran over 4800 s and hit
 # the 80-minute limit in knives-winlogin.sh). knives-winlogin.sh was cut there after 6 of its 8 knives in 66 s:
 # 90 est. With these lines the 100 macOS scripts plan 4667 s over four cells, 3734 over five, 3069 over six.
+# 11-29 (pv10 #904 round 6): knives-cleanlog-fc7f9 (448) is thirteen files and knives-itemcard-fc7f9 (212) six; 450 each is an estimate (the macOS cell got through 144 cleanlog knives in 1800 s). knives-36-pv-pass 100 -> 400 (361 s there).
 23	crates/aib-cireuse/knives/knives-01-cireuse.sh
 17	crates/aib-cireuse/knives/knives-02-reasons.sh
 7	crates/aib-cireuse/knives/knives-03-gh-escapes.sh
@@ -182,7 +183,7 @@
 70	crates/aibd/knives/knives-35-slot-persist.sh
 66	crates/aibd/knives/knives-35-web-inbox.sh
 91	crates/aibd/knives/knives-36-ledger-cards.sh
-100	crates/aibd/knives/knives-36-pv-pass.sh
+400	crates/aibd/knives/knives-36-pv-pass.sh
 60	crates/aibd/knives/knives-36-urgent.sh
 157	crates/aibd/knives/knives-37-consent.sh
 161	crates/aibd/knives/knives-37-d3-wake.sh
@@ -333,3 +334,22 @@
 273	crates/aibd/knives/knives-winseat-fc7f9.sh
 141	crates/aibd/knives/knives-winshortcut-90856.sh
 90	crates/aibd/knives/knives-winlogin.sh	est
+450	crates/aibd/knives/knives-cleanlog-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog2-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog3-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog4-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog5-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog6-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog7-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog8-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog9-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog10-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog11-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog12-fc7f9.sh
+450	crates/aibd/knives/knives-cleanlog13-fc7f9.sh
+450	crates/aibd/knives/knives-itemcard-fc7f9.sh
+450	crates/aibd/knives/knives-itemcard2-fc7f9.sh
+450	crates/aibd/knives/knives-itemcard3-fc7f9.sh
+450	crates/aibd/knives/knives-itemcard4-fc7f9.sh
+450	crates/aibd/knives/knives-itemcard5-fc7f9.sh
+450	crates/aibd/knives/knives-itemcard6-fc7f9.sh
