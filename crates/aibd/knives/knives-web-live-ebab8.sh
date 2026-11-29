@@ -9,10 +9,11 @@ python3 -I scripts/knife.py crates/aibd/src/static_files.rs \
   'pub const WEB_LIVE: bool = false; // knife' \
   --expect-fail web_live_build_says_so \
   -- cargo test -p aibd --locked --features web-live --lib web_live_build_says_so
-# WL3: the row's web_live note never written ⇒ the release smoke cannot read it
+# WL3: the row's note written under another key ⇒ the release smoke cannot read web_live
+# (the line dropped altogether leaves `let mut row` unused: -D warnings stops the build, no test runs)
 python3 -I scripts/knife.py crates/aibd/src/selfcheck.rs \
   '    row.notes.push(("web_live", on.to_string()));' \
-  '    // knife' \
+  '    row.notes.push(("web_live_knife", on.to_string()));' \
   --expect-fail web_live_row_says_true_or_false \
   -- cargo test -p aibd --locked --lib web_live_row_says_true_or_false
 # WL4: the constant hard-coded true ⇒ every build would say web_live true (a normal build goes red)
