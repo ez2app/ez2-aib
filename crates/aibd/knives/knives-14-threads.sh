@@ -39,6 +39,10 @@ tu '    if recent.iter().filter(|(t, _)| now - *t < 60).count() >= PER_MINUTE {'
 tu '    (sender_safe && to_mode == Some("dgrs")).then_some("safe_cannot_send_to_dgrs")' \
    '    (false && sender_safe && to_mode == Some("dgrs")).then_some("safe_cannot_send_to_dgrs") // knife' \
    a_safe_sender_never_reaches_a_dgrs_seat
+# TH4b a page held to safe seats calls a work or a host seat in a conversation (08de5 11-29)
+tu '    if limited_page && to_mode != Some("safe") && to_mode != Some("dgrs") {' \
+   '    if false && limited_page && to_mode != Some("safe") && to_mode != Some("dgrs") { // knife' \
+   a_page_held_to_safe_seats_reaches_safe_seats_only_in_a_conversation
 # TH5 a post over 32 KiB is written
 tg '    if text.trim().is_empty() || text.len() > BODY_MAX {' \
    '    if text.trim().is_empty() || (text.len() > BODY_MAX && false) { // knife' \

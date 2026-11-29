@@ -205,7 +205,19 @@ pub fn pace(recent: &[(i64, String)], now: i64, person: bool) -> Result<(), &'st
 }
 
 /// Why a called seat cannot get a post from this sender, if it cannot.
-pub fn unreachable(sender_safe: bool, to_mode: Option<&str>) -> Option<&'static str> {
+/// `limited_page`: the sender is a page held to safe seats ([`page_sender`]: a user folder page,
+/// or a pairing carried over an update). Such a page reaches safe seats only, in a conversation
+/// as in a seat's own box (seat_input); it was held from dgrs seats alone, which left the work
+/// and host seats open to it (fc7f9 11-29 12:04). A seat whose mode aibd does not hold is not
+/// safe. A seat that is not dgrs still reaches every seat but a dgrs one, as before.
+pub fn unreachable(
+    sender_safe: bool,
+    limited_page: bool,
+    to_mode: Option<&str>,
+) -> Option<&'static str> {
+    if limited_page && to_mode != Some("safe") && to_mode != Some("dgrs") {
+        return Some("limited_page_safe_seats_only");
+    }
     (sender_safe && to_mode == Some("dgrs")).then_some("safe_cannot_send_to_dgrs")
 }
 
@@ -793,7 +805,7 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         item.insert("delivery".into(), json!("pending"));
         // the called seat's header names a user folder page as 用戶頁 (5d33a 761b8e22 L1)
         item.insert("user_page".into(), json!(s.user_page));
-        if let Some(code) = unreachable(s.safe, mode.as_deref()) {
+        if let Some(code) = unreachable(s.safe, s.is_person() && s.safe, mode.as_deref()) {
             item.insert("failed".into(), json!(true));
             item.insert("delivery".into(), json!("refused"));
             item.insert("failed_code".into(), json!(code));
@@ -1420,12 +1432,41 @@ mod tests {
     #[test]
     fn a_safe_sender_never_reaches_a_dgrs_seat() {
         assert_eq!(
-            unreachable(true, Some("dgrs")),
+            unreachable(true, false, Some("dgrs")),
             Some("safe_cannot_send_to_dgrs")
         );
-        assert_eq!(unreachable(false, Some("dgrs")), None);
-        assert_eq!(unreachable(true, Some("safe")), None);
-        assert_eq!(unreachable(true, None), None);
+        assert_eq!(unreachable(false, false, Some("dgrs")), None);
+        assert_eq!(unreachable(true, false, Some("safe")), None);
+        assert_eq!(unreachable(true, false, None), None);
+    }
+
+    /// fc7f9 11-29 12:04: a page held to safe seats reaches no work or host seat in a
+    /// conversation either; a seat that is not dgrs reaches them as before.
+    #[test]
+    fn a_page_held_to_safe_seats_reaches_safe_seats_only_in_a_conversation() {
+        for mode in [Some("work"), Some("host"), Some("wrok"), None] {
+            assert_eq!(
+                unreachable(true, true, mode),
+                Some("limited_page_safe_seats_only"),
+                "reason: limited_page_reaches {mode:?}"
+            );
+            // a seat (not a page) that is not dgrs: as before
+            assert_eq!(
+                unreachable(true, false, mode),
+                None,
+                "reason: seat_held {mode:?}"
+            );
+        }
+        assert_eq!(unreachable(true, true, Some("safe")), None);
+        // the dgrs refusal keeps its own code (the page reads it)
+        assert_eq!(
+            unreachable(true, true, Some("dgrs")),
+            Some("safe_cannot_send_to_dgrs")
+        );
+        // the built-in page of this run is not limited
+        for mode in [Some("work"), Some("host"), Some("dgrs"), Some("safe"), None] {
+            assert_eq!(unreachable(false, false, mode), None);
+        }
     }
 
     #[test]
