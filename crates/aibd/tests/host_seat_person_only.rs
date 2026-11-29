@@ -7,7 +7,8 @@
 //! real host seat in the real stores: another seat's letter is a 403 with the words for what to
 //! do next; that seat's post in a conversation calls it and the call is refused with the same
 //! words; neither is in the host seat's box; the owner's own post from this run's built-in page
-//! is not refused. Its own binary: the owner is set once, before aibd starts.
+//! is not refused; and no 1.x seat is moved into it (3e53b 11-29 12:31). Its own binary: the
+//! owner is set once, before aibd starts.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
@@ -37,6 +38,10 @@ async fn another_seats_words_do_not_reach_a_host_seat_and_the_owners_do() {
     let n = host_seat::owner_says_yes();
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"));
+    // a 1.x seat code with a folder in this machine's mail ledger (what a move asks for)
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(state.join("dm-queue").join("7ebca")).unwrap();
+    std::env::set_var("AIBD_IMPORT_STATE", &state);
     let mut d = Daemon::start(dir.path()).await;
     host_seat::managed_host(&dir.path().join("data"), "mh_t1");
     let page = d.page(true).await;
@@ -45,6 +50,40 @@ async fn another_seats_words_do_not_reach_a_host_seat_and_the_owners_do() {
     let ta = aibd::seat_token::tokens().issue(&a).unwrap();
     let th = aibd::seat_token::tokens().issue(&h).unwrap();
     let words = aibd::seat_send::refusal_words(aibd::seat_send::HOST_PERSON_ONLY);
+
+    // a 1.x seat is not moved into it (its letters would be the host seat's to read): refused
+    // before the owner is asked, and a safe seat is asked for as before
+    let asked = n.load(std::sync::atomic::Ordering::SeqCst);
+    let r = act(
+        &d,
+        &page,
+        json!({"type": "seat_move", "old_code": "7ebca", "seat_id": h}),
+    )
+    .await;
+    assert_eq!(r.code, 403, "reason: moved_into_a_host_seat {}", r.body);
+    assert_eq!(
+        r.json["reason"], "host_seat_not_a_move_target",
+        "{}",
+        r.body
+    );
+    assert!(r.json.get("ticket").is_none(), "{}", r.body);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(
+        n.load(std::sync::atomic::Ordering::SeqCst),
+        asked,
+        "reason: the_owner_was_asked_for_a_host_move"
+    );
+    let r = act(
+        &d,
+        &page,
+        json!({"type": "seat_move", "old_code": "7ebca", "seat_id": a}),
+    )
+    .await;
+    assert_eq!(
+        r.code, 202,
+        "reason: a_safe_seats_move_not_asked {}",
+        r.body
+    );
 
     // a seat's letter: refused, with the words for what to do next
     let r = act(

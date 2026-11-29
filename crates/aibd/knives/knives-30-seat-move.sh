@@ -23,3 +23,15 @@ sv crates/aibd/src/owner_ok.rs \
    '    // knife: seat.move not wired' \
    every_operation_constant_is_wired \
    '--lib owner_ok::tests::every_operation_constant_is_wired'
+# SV4 a 1.x code is moved into a host seat (3e53b 11-29 12:31)
+sv crates/aibd/src/seat_move.rs \
+   '    if f.mode.as_deref() == Some("host") {' \
+   '    if false && f.mode.as_deref() == Some("host") { // knife' \
+   a_host_seat_is_no_target_of_a_move \
+   '--lib seat_move::tests::a_host_seat_is_no_target_of_a_move'
+# SV5 the same, on a real host seat in the real stores (refused before the owner is asked)
+sv crates/aibd/src/seat_move.rs \
+   '        mode: store.seat_meta(seat_id).ok().flatten().and_then(|m| m.mode),' \
+   '        mode: store.seat_meta(seat_id).ok().flatten().and_then(|m| m.mode).filter(|_| false), // knife' \
+   another_seats_words_do_not_reach_a_host_seat_and_the_owners_do \
+   '--test host_seat_person_only another_seats_words_do_not_reach_a_host_seat_and_the_owners_do'

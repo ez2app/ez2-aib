@@ -53,7 +53,13 @@ pub struct Facts {
     pub code_now: Option<String>,
     /// The old code the web seat stands for now.
     pub seat_now: Option<String>,
+    /// The web seat's mode (`None`: aibd holds none). It is written once, when the seat is
+    /// made, and nothing changes it after.
+    pub mode: Option<String>,
 }
+
+/// The refusal of a move into a host seat.
+pub const HOST_NOT_A_TARGET: &str = "host_seat_not_a_move_target";
 
 /// This machine's 1.x ledger (`<state>/dm-queue`), as the mirror and legacy_send find it.
 pub fn ledger() -> Option<PathBuf> {
@@ -79,10 +85,17 @@ pub fn read(
         in_ledger: in_ledger(old_code),
         code_now: messages.moved_seat(old_code).ok().flatten(),
         seat_now: messages.moved_code(seat_id).ok().flatten(),
+        mode: store.seat_meta(seat_id).ok().flatten().and_then(|m| m.mode),
     }
 }
 
 /// May `old_code` move into `seat_id`? `Ok(true)`: it already has (nothing to ask or write).
+/// A host seat stands for no 1.x seat (3e53b 11-29 12:31, from 08de5's reading): a move hands
+/// the web seat the old code's open letters and every later one, other seats' words, which a
+/// host seat reads with its own inbox tool, past the rule that it takes the owner's words only
+/// ([`crate::seat_send::may_send`] judges what aibd writes into a seat, not what the seat
+/// reads). Refused before the owner is asked: the window does not say this, so a yes there
+/// would not be a yes to it.
 pub fn gate(old_code: &str, seat_id: &str, f: &Facts) -> Result<bool, (StatusCode, &'static str)> {
     if f.user_page {
         return Err((StatusCode::FORBIDDEN, "page_only"));
@@ -91,6 +104,9 @@ pub fn gate(old_code: &str, seat_id: &str, f: &Facts) -> Result<bool, (StatusCod
         None => return Err((StatusCode::NOT_FOUND, "seat_not_found")),
         Some("ARCHIVED") => return Err((StatusCode::NOT_FOUND, "seat_archived")),
         Some(_) => {}
+    }
+    if f.mode.as_deref() == Some("host") {
+        return Err((StatusCode::FORBIDDEN, HOST_NOT_A_TARGET));
     }
     if !f.in_ledger {
         return Err((StatusCode::NOT_FOUND, "old_seat_not_found"));
@@ -146,6 +162,9 @@ fn refuse(status: StatusCode, reason: &str) -> Response {
         }
         "seat_stands_for_another" => "the web seat already stands for another old code",
         "seat_move_changed" => "the move changed since the fingerprint: ask again",
+        HOST_NOT_A_TARGET => {
+            "管主機的席不接手舊席的信:它只收本人的字 (a host seat stands for no 1.x seat: it takes the owner's words only)"
+        }
         "body" => "body must be {type, old_code, seat_id, ticket?}; old_code is five lower hex",
         _ => "the move could not be written",
     };
@@ -365,7 +384,56 @@ mod tests {
             in_ledger: true,
             code_now: None,
             seat_now: None,
+            mode: Some("safe".into()),
         }
+    }
+
+    /// 3e53b 11-29 12:31: a host seat is no target of a move, whatever else is so (an old code
+    /// already there included: nothing answers "already" for one); every other mode, and a seat
+    /// with none kept, is as before. The refusal is found before the ticket is looked at.
+    #[test]
+    fn a_host_seat_is_no_target_of_a_move() {
+        let host = |edit: fn(&mut Facts)| {
+            let mut f = facts();
+            f.mode = Some("host".into());
+            edit(&mut f);
+            gate("7ebca", SEAT, &f)
+        };
+        let no = Err((StatusCode::FORBIDDEN, HOST_NOT_A_TARGET));
+        assert_eq!(host(|_| {}), no, "reason: a_host_seat_takes_a_move");
+        assert_eq!(host(|f| f.code_now = Some(SEAT.into())), no);
+        assert_eq!(host(|f| f.in_ledger = false), no);
+        // what is refused first is as before
+        assert_eq!(
+            host(|f| f.user_page = true).map_err(|e| e.1),
+            Err("page_only")
+        );
+        assert_eq!(
+            host(|f| f.state = None).map_err(|e| e.1),
+            Err("seat_not_found")
+        );
+        for mode in [Some("safe"), Some("work"), Some("dgrs"), None] {
+            let mut f = facts();
+            f.mode = mode.map(str::to_owned);
+            assert_eq!(
+                gate("7ebca", SEAT, &f),
+                Ok(false),
+                "reason: move_refused {mode:?}"
+            );
+        }
+        // after the fingerprint too (the facts are read again)
+        let mut f = facts();
+        f.mode = Some("host".into());
+        let approved = ask_of("7ebca", SEAT, String::new()).params;
+        assert_eq!(recheck("7ebca", SEAT, &f, &approved), no);
+        // the words say what a host seat is for; the gate is asked before the ticket
+        let src = include_str!("seat_move.rs");
+        let (gate_at, ask_at) = (
+            src.find("    match gate(&code, &sid, &f) {").unwrap(),
+            src.find("    let ask = ask_of(&code, &sid, by.clone());")
+                .unwrap(),
+        );
+        assert!(gate_at < ask_at, "reason: asked_before_the_gate");
     }
 
     #[test]
