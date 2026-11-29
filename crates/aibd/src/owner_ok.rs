@@ -433,7 +433,9 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 format!("從測試容器 {at}收回 AI 夥伴的鑰匙")
             }
         }
-        // B3 slice 3: every host the seat may run on, each its address and host key
+        // B3 slice 3: every host the seat may run on, each its address and host key; and that
+        // this yes is the only one (3e53b 11-29 14:40: host_exec asks nothing more, command by
+        // command, and the window did not say so; the owner thought it did)
         crate::managed_host_web::OP_OPEN_HOST => {
             let hs = v["hosts"].as_array().filter(|h| !h.is_empty())?;
             let mut each = Vec::new();
@@ -455,7 +457,7 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 ));
             }
             format!(
-                "開一席管理測試容器的 AI 夥伴({},人格 {}):它能在這 {} 台跑任何指令:{}",
+                "開一席管理測試容器的 AI 夥伴({},人格 {}):它能在這 {} 台跑任何指令,之後不會再逐條問你:{}",
                 piece(&v, "provider")?,
                 piece(&v, "persona_uid")?,
                 each.len(),
@@ -2387,7 +2389,7 @@ mod tests {
             (
                 crate::managed_host_web::OP_OPEN_HOST,
                 r#"{"provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"},{"id":"h_2","name":"box-2","addr":"192.0.2.11","port":2222,"user":"tester","fingerprint":"SHA256:cd"}]}"#,
-                "開一席管理測試容器的 AI 夥伴(claude,人格 abcdef):它能在這 2 台跑任何指令:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)、box-2(tester@192.0.2.11 埠 2222,主機鑰匙 SHA256:cd)",
+                "開一席管理測試容器的 AI 夥伴(claude,人格 abcdef):它能在這 2 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)、box-2(tester@192.0.2.11 埠 2222,主機鑰匙 SHA256:cd)",
             ),
             (
                 crate::managed_host_web::OP_REMOVE,
