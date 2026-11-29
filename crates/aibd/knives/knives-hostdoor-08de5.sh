@@ -63,3 +63,18 @@ hl crates/aibd/src/messages.rs \
    '    host_inbox_shows(r) && r.item.get("failed").and_then(Value::as_bool) != Some(true)' \
    '    host_inbox_shows(r) // knife' \
    a_host_seats_inbox_shows_the_owners_rows_alone
+# HD12 a host seat given a reviewer's role runs a check (3e53b REVIEW-jia9)
+hl crates/aibd/src/verify_run.rs \
+   '    mode != Some("host")' \
+   '    mode != Some("host") || true // knife' \
+   a_host_seat_runs_no_check
+# HD13 the same on a real host seat: its role is asked before its mode
+hi crates/aibd/src/verify_run.rs \
+   '    if !mode_may_verify(mode.as_deref()) {' \
+   '    if false && !mode_may_verify(mode.as_deref()) { // knife' \
+   another_seats_words_do_not_reach_a_host_seat_and_the_owners_do
+# HD14 a host seat is fetched into when its folder says so
+hi crates/aibd/src/seat_fetch.rs \
+   '    if !mode_may_fetch(meta.mode.as_deref()) {' \
+   '    if false && !mode_may_fetch(meta.mode.as_deref()) { // knife' \
+   another_seats_words_do_not_reach_a_host_seat_and_the_owners_do

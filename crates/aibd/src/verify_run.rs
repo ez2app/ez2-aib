@@ -612,8 +612,34 @@ pub fn seat_view(
     })
 }
 
+/// Whether a seat opened in `mode` runs a check at all: never a host seat (3e53b REVIEW-jia9,
+/// 11-29: a check gives back receipt files, events and other seats' records, other seats'
+/// words; a host seat takes the owner's words only, whatever role it was given on a node).
+pub fn mode_may_verify(mode: Option<&str>) -> bool {
+    mode != Some("host")
+}
+
 /// A review seat's own token asks: it must hold [`ROLES`] on a node, and within [`PER_HOUR`].
 pub async fn seat_act(st: AppState, seat: &str, body: Value) -> Response {
+    // the seat's mode, read now; one that is not read is refused
+    let (store, sid) = (st.store.clone(), seat.to_owned());
+    let mode = match tokio::task::spawn_blocking(move || store.seat_meta(&sid)).await {
+        Ok(Ok(m)) => m.and_then(|m| m.mode),
+        _ => {
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "the seat could not be read",
+            )
+        }
+    };
+    if !mode_may_verify(mode.as_deref()) {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "verify_host_seat",
+            "a host seat runs no check: it takes the owner's words only",
+        );
+    }
     let who = seat.to_owned();
     let ok = tokio::task::spawn_blocking(move || verifies(&who))
         .await
@@ -877,6 +903,25 @@ async fn bundle(st: AppState, body: Value) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 3e53b REVIEW-jia9: a host seat runs no check, before its role is looked at.
+    #[test]
+    fn a_host_seat_runs_no_check() {
+        assert!(!mode_may_verify(Some("host")), "reason: host_seat_verifies");
+        for mode in [Some("safe"), Some("work"), Some("dgrs"), None] {
+            assert!(mode_may_verify(mode), "reason: verify_refused {mode:?}");
+        }
+        let src = include_str!("verify_run.rs");
+        let act = &src[src.find("pub async fn seat_act(").unwrap_or(0)..];
+        let (gate, role) = (
+            act.find("if !mode_may_verify(mode.as_deref()) {"),
+            act.find("verifies(&who)"),
+        );
+        assert!(
+            gate.is_some() && gate < role,
+            "reason: role_before_mode {gate:?} {role:?}"
+        );
+    }
 
     fn members<'a>(
         rows: &'a [(&'a str, &'a str, &'a str)],

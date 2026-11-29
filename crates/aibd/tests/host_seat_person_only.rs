@@ -242,6 +242,20 @@ async fn another_seats_words_do_not_reach_a_host_seat_and_the_owners_do() {
     assert_eq!(r.code, 200, "reason: the_owners_call_not_read {}", r.body);
     assert_eq!(r.json["message"]["body"], "owner-words-fig", "{}", r.body);
 
+    // no check and no fetch for it, by its mode (3e53b REVIEW-jia9): asked before its role
+    // on a node and before its folder
+    let r = act(&d, &th, json!({"type": "verify_seat", "seat_id": a})).await;
+    assert_eq!(r.code, 403, "reason: host_seat_ran_a_check {}", r.body);
+    assert_eq!(r.json["reason"], "verify_host_seat", "{}", r.body);
+    let r = act(
+        &d,
+        &th,
+        json!({"type": "seat_fetch", "sha": "0".repeat(40)}),
+    )
+    .await;
+    assert_eq!(r.code, 403, "reason: host_seat_fetched {}", r.body);
+    assert_eq!(r.json["reason"], "fetch_host_seat", "{}", r.body);
+
     // a letter another seat queued before this rule (written straight into the library, as an
     // older aibd left it): open, not failed, and not in what the host seat's inbox shows
     {
