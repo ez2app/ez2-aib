@@ -588,7 +588,8 @@ mod tests {
                 "identitiesonly yes\n".to_owned(),
                 "batchmode yes\n".to_owned(),
                 "clearallforwardings yes\n".to_owned(),
-                "stricthostkeychecking yes\n".to_owned(),
+                // ssh -G prints this option as true / false (andywin 11-29), not yes / no
+                "stricthostkeychecking true\n".to_owned(),
                 "globalknownhostsfile nul\n".to_owned(),
                 same(&format!("identityfile {}\n", key.display())),
                 same(&format!(
@@ -685,6 +686,30 @@ mod tests {
             "verify_owner_only = {:?}",
             e(w::verify_owner_only(&key))
         ));
+        // the same three steps twenty times: on andywin they failed in some runs and passed in
+        // others with no code changed; every failure with its own words
+        let mut bad = 0u32;
+        for i in 0..20u32 {
+            let k = dir.join(format!("loop_{i}_ed25519"));
+            let made = crate::host_ssh::system_env(&mut std::process::Command::new(&keygen))
+                .args(["-q", "-t", "ed25519", "-N", "", "-C", "probe", "-f"])
+                .arg(&k)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .map(|x| x.code());
+            let r = e(w::restrict_file(&k));
+            let v = e(w::verify_owner_only(&k));
+            if !matches!(made, Ok(Some(0))) || r.is_err() || v.is_err() {
+                bad += 1;
+                say(format!(
+                    "loop {i}: keygen={made:?} restrict={r:?} verify={v:?} entries={:?}",
+                    w::acl_entries(&k).map_err(|x| x.to_string())
+                ));
+            }
+        }
+        say(format!("loop: {bad} of 20 not the owner's alone"));
     }
 
     /// ebab8 11-29 10:36 (Andy's first host_exec: rc 255, "Can't open user config file
