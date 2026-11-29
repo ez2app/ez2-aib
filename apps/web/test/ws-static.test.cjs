@@ -3999,10 +3999,10 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   const vers = (k) => Array.from({ length: k }, (_, i) => ({ v: k - i, author_version: i === 0 ? '1.2' : null, at: T0 - i * 3600, source: i === 1 ? { type: 'git', sha8: 'aaaa1111' } : i === 2 ? { type: 'revert', from_v: 3 } : { type: 'paste' }, hash8: 'h' + (k - i), add: 3, del: 1, current: i === 0 }));
   c.reply.skill_versions = { max: 10, versions: vers(4).concat([{ v: 'x' }, null]) };
   await c.skvLoad('pdf-tool'); ok(calls.at(-1)[0] === 'skill_versions' && calls.at(-1)[1].name === 'pdf-tool' && c.S.skv.list.length === 4, 'reason: skv_load');
-  h = c.skvHtml('pdf-tool');
+  h = c.skvHtml('pdf-tool'); const lt0 = lt(T0); // 預期值在動 TZ 之前算好:Windows 上 delete TZ 之後時區回不到系統時區(andywin n=61h)
   { const tz0 = process.env.TZ; process.env.TZ = 'Asia/Taipei'; const hT = c.skvHtml('pdf-tool'); process.env.TZ = 'UTC'; const hU = c.skvHtml('pdf-tool'); if (tz0 === undefined) delete process.env.TZ; else process.env.TZ = tz0;
     ok(hT.includes('>2026/11/28 09:05 · 自己貼上') && hU.includes('>2026/11/28 01:05 · 自己貼上'), 'reason: skv_time_not_local_zone'); }
-  ok(h.includes('4 / 10 版') && !/會刪掉/.test(h) && h.includes('<span class="skvv">v4 · 1.2 · 現用</span><span class="hv">' + lt(T0) + ' · 自己貼上 · +3 −1 · h4</span>'), 'reason: skv_row_words ' + h);
+  ok(h.includes('4 / 10 版') && !/會刪掉/.test(h) && h.includes('<span class="skvv">v4 · 1.2 · 現用</span><span class="hv">' + lt0 + ' · 自己貼上 · +3 −1 · h4</span>'), 'reason: skv_row_words ' + h);
   ok(h.includes('git aaaa1111') && h.includes('回退自 v3') && !/data-skvback="4"/.test(h) && !/data-skvdel="4"/.test(h) && /data-skvback="3"/.test(h) && /data-skvdel="3"/.test(h) && /data-skvsee="4"/.test(h) && /data-skvdiff="3"/.test(h) && !/data-skvdiff="4"/.test(h), 'reason: skv_current_buttons ' + h);
   c.acts = ALL.filter((t) => t !== 'skill_version_revert' && t !== 'skill_version_delete' && t !== 'skill_version_read'); h = c.skvHtml('pdf-tool'); ok(!/data-skvback|data-skvdel|data-skvsee/.test(h), 'reason: skv_buttons_without_act'); c.acts = ALL.slice();
   ok(c.skvHtml('other') === '', 'reason: skv_other_skill_list');
