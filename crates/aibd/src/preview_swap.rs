@@ -32,7 +32,55 @@ pub const COOL: Duration = Duration::from_secs(60);
 pub const TOKEN_MAX: u64 = 256;
 /// What each running seat of the preview is typed before a swap; fixed, never the caller's.
 pub const HANDOFF_WORDS: &str =
-    "預覽要換版了:請現在寫交接(aib handoff),寫好回報;約 5 分鐘後這一席會停下、換版後再接著做。";
+    "預覽要換版了:請現在用 pending_write 寫交接,寫好用 seat_handoff 回報那份的路徑;約 5 分鐘後這一席會停下、換版後再接著做。";
+
+/// Host seat swap r1 (DESIGN-host-seat-swap-handoff-c2f0b-1129, ebab8 11:55): a seat with no
+/// tool to write a handoff (`pending_write`: work / dgrs only, [`crate::seat_pending::mode_may_read`])
+/// is not typed the words and not waited for its handoff; it is waited for only while it is in a
+/// turn (a host seat's turn may be running a command on a container). Why it was not asked.
+pub fn not_asked_why(mode: Option<&str>) -> Option<&'static str> {
+    match mode {
+        m if crate::seat_pending::mode_may_read(m) => None,
+        Some(_) => Some("no_handoff_tool"),
+        // 3e53b N: a mode not read is said apart from host / safe
+        None => Some("mode_unread"),
+    }
+}
+
+/// The seats closed for a swap (3e53b L1): from the round's start no text is written to them and
+/// no `host_exec` runs in this preview, so a seat judged between turns is not started again just
+/// before it is stopped. Kept only as long as a swap waits at most, and a little more.
+static CLOSED: Mutex<Option<(i64, BTreeSet<String>)>> = Mutex::new(None);
+
+/// How long [`CLOSED`] holds after its round began (the wait's 300 s, and margin for the swap).
+pub const CLOSED_FOR_S: i64 = 600;
+
+fn unix_now() -> i64 {
+    crate::revive::unix_of(&crate::sessions::now_rfc3339()).unwrap_or(0)
+}
+
+/// Whether a swap of this preview is under way (its round began less than [`CLOSED_FOR_S`] ago).
+/// Only a preview is ever swapped: anywhere else it is never so.
+pub fn swapping() -> bool {
+    crate::preview::is_preview() && closed_round()
+}
+
+/// Whether `seat` is closed for the swap now: no text is written to it (a preview only).
+pub fn closed(seat: &str) -> bool {
+    crate::preview::is_preview() && closed_seat(seat)
+}
+
+fn closed_round() -> bool {
+    lock(&CLOSED)
+        .as_ref()
+        .is_some_and(|(began, _)| unix_now() - began < CLOSED_FOR_S)
+}
+
+fn closed_seat(seat: &str) -> bool {
+    lock(&CLOSED)
+        .as_ref()
+        .is_some_and(|(began, s)| unix_now() - began < CLOSED_FOR_S && s.contains(seat))
+}
 /// The preview's own route the parent asks for the handoff.
 pub const HANDOFF_PATH: &str = "/api/v1/preview/handoff";
 
@@ -244,29 +292,30 @@ pub async fn state(Extension(c): Extension<Caller>, UrlPath(id): UrlPath<String>
 
 /// Ask for the handoff, wait, swap; what `GET` then shows.
 fn run(store: &aib_store::Store, id: &str, dir: &Path, port: u16, asked: &str) -> Value {
-    let (asked_seats, missing, why) = hand_off(dir, port);
+    let (asked_seats, missing, why, cut) = hand_off(dir, port);
     // the folder may have changed while the seats wrote: only the asked build goes in
     if crate::preview::find(dir).map(|f| f.sha256).as_deref() != Some(asked) {
         return json!({"state": "failed", "code": "preview_changed", "sha256": asked});
     }
     let extra = json!({"handoff_asked": asked_seats, "handoff_missing": missing,
-        "handoff_note": why});
+        "handoff_note": why, "handoff_cut": cut});
     match crate::preview::swap_once(store, id, crate::preview::BY_CTL, extra) {
         Ok(v) => json!({"state": "done", "sha256": asked, "result": v,
-            "handoff_asked": asked_seats, "handoff_missing": missing}),
+            "handoff_asked": asked_seats, "handoff_missing": missing, "handoff_cut": cut}),
         Err(code) => json!({"state": "failed", "code": code, "sha256": asked,
-            "handoff_asked": asked_seats, "handoff_missing": missing}),
+            "handoff_asked": asked_seats, "handoff_missing": missing, "handoff_cut": cut}),
     }
 }
 
-/// Ask the preview's running seats to write their handoff and wait; (asked, missing, note).
-fn hand_off(dir: &Path, port: u16) -> (Vec<String>, Vec<String>, Option<String>) {
+/// Ask the preview's running seats to write their handoff and wait; (asked, missing, note, the
+/// host runs still going when it ended: they are cut by the swap, 3e53b L2).
+fn hand_off(dir: &Path, port: u16) -> (Vec<String>, Vec<String>, Option<String>, Vec<Value>) {
     if crate::preview::seats_running_in(dir) == Some(0) {
-        return (vec![], vec![], None);
+        return (vec![], vec![], None, vec![]);
     }
     let token = match read_token(&dir.join("data").join("run").join("aibd.token")) {
         Ok(t) => t,
-        Err(e) => return (vec![], vec![], Some(e.into())),
+        Err(e) => return (vec![], vec![], Some(e.into()), vec![]),
     };
     let round = new_round();
     let op = crate::timers::PREVIEW_HANDOFF_WAIT.begin(None);
@@ -281,7 +330,12 @@ fn hand_off(dir: &Path, port: u16) -> (Vec<String>, Vec<String>, Option<String>)
         }
     }
     let missing = last.missing();
-    (last.asked.into_iter().collect(), missing, last.note)
+    (
+        last.asked.into_iter().collect(),
+        missing,
+        last.note,
+        last.running,
+    )
 }
 
 /// One answer of the preview's handoff route.
@@ -291,6 +345,8 @@ pub struct Seen {
     pub waiting: BTreeSet<String>,
     pub done: BTreeSet<String>,
     pub note: Option<String>,
+    /// Host runs still going (`{seat, log_id}`), from a preview that says them.
+    pub running: Vec<Value>,
 }
 
 impl Seen {
@@ -309,6 +365,7 @@ impl Seen {
             waiting: set("waiting"),
             done: set("done"),
             note: None,
+            running: v["running"].as_array().cloned().unwrap_or_default(),
         }
     }
 
@@ -468,8 +525,16 @@ pub async fn handoff(
     else {
         return refuse(StatusCode::BAD_REQUEST, "round_bad", "send {round}");
     };
-    let sessions = st.sessions.clone();
-    let got = tokio::task::spawn_blocking(move || type_round(&sessions, &round)).await;
+    let (sessions, store, db) = (st.sessions.clone(), st.store.clone(), st.messages.clone());
+    let got = tokio::task::spawn_blocking(move || {
+        let mode_of = |s: &str| store.seat_meta(s).ok().flatten().and_then(|m| m.mode);
+        let running_of = |s: &str| {
+            db.host_exec_log_running_of(s, crate::host_exec::RUNNING_WORD)
+                .unwrap_or_default()
+        };
+        type_round(&sessions, &mode_of, &running_of, &round)
+    })
+    .await;
     match got {
         Ok(v) => Json(v).into_response(),
         Err(_) => refuse(
@@ -480,8 +545,37 @@ pub async fn handoff(
     }
 }
 
-fn type_round(sessions: &crate::sessions::Sessions, round: &str) -> Value {
-    let now = crate::revive::unix_of(&crate::sessions::now_rfc3339()).unwrap_or(0);
+fn type_round(
+    sessions: &crate::sessions::Sessions,
+    mode_of: &dyn Fn(&str) -> Option<String>,
+    running_of: &dyn Fn(&str) -> Vec<i64>,
+    round: &str,
+) -> Value {
+    let line = crate::seat_input::user_line(HANDOFF_WORDS).ok();
+    type_round_with(
+        sessions.live_seats(),
+        mode_of,
+        &|s| sessions.in_turn(s),
+        &mut |s| {
+            line.as_ref()
+                .is_some_and(|l| sessions.write_input_between_turns(s, l).is_ok())
+        },
+        running_of,
+        round,
+    )
+}
+
+/// [`type_round`] on what it reads of the sessions (a test gives its own): `write` types the
+/// words between turns and says whether they went.
+fn type_round_with(
+    seats: Vec<String>,
+    mode_of: &dyn Fn(&str) -> Option<String>,
+    in_turn: &dyn Fn(&str) -> bool,
+    write: &mut dyn FnMut(&str) -> bool,
+    running_of: &dyn Fn(&str) -> Vec<i64>,
+    round: &str,
+) -> Value {
+    let now = unix_now();
     let mut g = lock(&ROUND);
     if g.as_ref().is_none_or(|r| r.id != round) {
         *g = Some(Round {
@@ -494,21 +588,41 @@ fn type_round(sessions: &crate::sessions::Sessions, round: &str) -> Value {
         return json!({"asked": [], "waiting": [], "done": []});
     };
     let mut waiting = Vec::new();
-    if let Ok(line) = crate::seat_input::user_line(HANDOFF_WORDS) {
-        for seat in sessions.live_seats() {
-            if r.asked.contains(&seat) {
-                continue;
-            }
-            match sessions.write_input_between_turns(&seat, &line) {
-                Ok(_) => {
-                    r.asked.insert(seat);
+    let (mut not_asked, mut running) = (Vec::new(), Vec::new());
+    for seat in seats {
+        if let Some(why) = not_asked_why(mode_of(&seat).as_deref()) {
+            // closed first, then looked at: a turn that began before is waited for, none after
+            {
+                let mut c = lock(&CLOSED);
+                let (began, set) = c.get_or_insert_with(|| (r.began, BTreeSet::new()));
+                if *began != r.began {
+                    *began = r.began;
+                    set.clear();
                 }
-                Err(_) => waiting.push(seat),
+                set.insert(seat.clone());
             }
+            if in_turn(&seat) {
+                // the old field, so an older parent waits for it as it always did
+                waiting.push(seat.clone());
+                for id in running_of(&seat) {
+                    running.push(json!({"seat": seat, "log_id": id}));
+                }
+            }
+            not_asked.push(json!({"seat": seat, "why": why}));
+            continue;
+        }
+        if r.asked.contains(&seat) {
+            continue;
+        }
+        if write(&seat) {
+            r.asked.insert(seat);
+        } else {
+            waiting.push(seat);
         }
     }
     let done = done_since(&crate::seat_now::board().handoffs(), r.began);
-    json!({"asked": r.asked, "waiting": waiting, "done": done})
+    json!({"asked": r.asked, "waiting": waiting, "done": done,
+           "not_asked": not_asked, "running": running})
 }
 
 /// The seats whose handoff note was written at or after `began` (unix seconds).
@@ -523,6 +637,93 @@ pub fn done_since(h: &BTreeMap<String, crate::seat_now::Handoff>, began: i64) ->
 mod tests {
     use super::*;
     use crate::seat_now::Handoff;
+
+    /// Host seat swap r1 (ebab8 11:55, 3e53b PRE-READ L1 / N): only a seat with a tool to write a
+    /// handoff is typed the words; host / safe / a mode not read are not, are closed for the swap
+    /// at once, and are waited for (in the old field) only while in a turn, with their running
+    /// host runs named. An older parent's reading (asked / waiting / done) of that answer waits
+    /// for the host seat's turn and no longer.
+    #[test]
+    fn a_seat_with_no_handoff_tool_is_not_asked_and_waited_for_only_in_a_turn() {
+        let modes = |s: &str| match s {
+            "w" => Some("work".to_owned()),
+            "h" => Some("host".to_owned()),
+            "s" => Some("safe".to_owned()),
+            _ => None,
+        };
+        let seats = || ["w", "h", "s", "u"].map(str::to_owned).to_vec();
+        let mut typed = Vec::new();
+        let v = type_round_with(
+            seats(),
+            &modes,
+            &|s| s == "h",
+            &mut |s| {
+                typed.push(s.to_owned());
+                true
+            },
+            &|s| if s == "h" { vec![7] } else { vec![] },
+            "aaaaaaaa00000001",
+        );
+        assert_eq!(
+            typed,
+            ["w"],
+            "reason: words_typed_to_a_seat_that_cannot_write"
+        );
+        assert_eq!(v["waiting"], json!(["h"]), "{v}");
+        assert_eq!(v["running"], json!([{"seat": "h", "log_id": 7}]), "{v}");
+        let why: Vec<(String, String)> = v["not_asked"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| {
+                (
+                    x["seat"].as_str().unwrap().into(),
+                    x["why"].as_str().unwrap().into(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            why,
+            [
+                ("h".into(), "no_handoff_tool".into()),
+                ("s".into(), "no_handoff_tool".into()),
+                ("u".into(), "mode_unread".into())
+            ]
+        );
+        // closed from the round's start: no text to them, no host run in this preview
+        assert!(closed_seat("h") && closed_seat("s") && closed_seat("u") && !closed_seat("w"));
+        assert!(closed_round());
+        // only a preview is swapped: this test's aibd is not one, so its other tests run on
+        assert!(!swapping() && !closed("h"));
+        // the older parent: the host seat in its turn keeps the swap waiting; between turns not
+        let old = Seen::of(&v);
+        assert!(!old.all_done(), "reason: old_parent_cut_a_host_turn");
+        let v = type_round_with(
+            seats(),
+            &modes,
+            &|_| false,
+            &mut |_| true,
+            &|_| vec![],
+            "aaaaaaaa00000001",
+        );
+        let mut old = Seen::of(&v);
+        old.done.insert("w".into());
+        assert!(
+            old.all_done(),
+            "reason: old_parent_waits_for_a_seat_between_turns {v}"
+        );
+        assert!(old.missing().is_empty());
+    }
+
+    /// Andy: a web seat is never told a terminal command; the words name the tools it has.
+    #[test]
+    fn the_handoff_words_name_web_tools_and_no_terminal_command() {
+        assert!(
+            !HANDOFF_WORDS.contains("aib "),
+            "reason: terminal_command_in_seat_words"
+        );
+        assert!(HANDOFF_WORDS.contains("pending_write") && HANDOFF_WORDS.contains("seat_handoff"));
+    }
 
     const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 

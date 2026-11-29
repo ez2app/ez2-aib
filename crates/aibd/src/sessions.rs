@@ -1146,6 +1146,9 @@ pub enum InputError {
     /// S89-live-2: the seat's provider is still starting its conversation (codex: thread/start
     /// not answered yet); a message waits, written once it is.
     Starting,
+    /// Host seat swap r1 (3e53b L1): the preview is being swapped and the seat was closed for it
+    /// ([`crate::preview_swap::closed`]); a message waits for the new build.
+    Swapping,
 }
 
 impl InputError {
@@ -1158,6 +1161,7 @@ impl InputError {
             InputError::Busy => "seat_input_busy",
             InputError::InTurn => "seat_in_turn",
             InputError::Starting => "seat_starting",
+            InputError::Swapping => "seat_swapping",
         }
     }
 }
@@ -1515,6 +1519,9 @@ impl Sessions {
     ) -> Result<Written, InputError> {
         use std::io::Write as _;
         use std::sync::atomic::Ordering::SeqCst;
+        if crate::preview_swap::closed(seat_id) {
+            return Err(InputError::Swapping);
+        }
         let (id, pipe) = {
             let g = lock(&self.inner);
             let Some((id, e)) = g

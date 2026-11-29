@@ -279,6 +279,30 @@ impl MessageDb {
         })
     }
 
+    /// The ids of `seat_id`'s rows still saying `running` (a run going, or one an earlier aibd
+    /// left), oldest first, at most [`LOG_LIST_MAX`] (host seat swap r1, 3e53b L2).
+    pub fn host_exec_log_running_of(&self, seat_id: &str, running: &str) -> Result<Vec<i64>> {
+        let n = i64::try_from(LOG_LIST_MAX).unwrap_or(1);
+        let conn = self.read()?;
+        let mut st = conn.prepare(
+            "SELECT id FROM host_exec_log WHERE seat_id = ?1 AND stopped = ?2 ORDER BY id LIMIT ?3",
+        )?;
+        let rows = st.query_map(params![seat_id, running, n], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<i64>>>()?)
+    }
+
+    /// At start: every row still saying `running` was left by an earlier aibd (no run of this
+    /// one has begun), so it says `left` instead; how many (3e53b L2: never `running` for ever).
+    pub fn host_exec_log_mark_left(&self, running: &str, left: &str) -> Result<usize> {
+        let (running, left) = (running.to_owned(), left.to_owned());
+        self.write(move |conn| {
+            Ok(conn.execute(
+                "UPDATE host_exec_log SET stopped = ?2 WHERE stopped = ?1 AND rc IS NULL",
+                params![running, left],
+            )?)
+        })
+    }
+
     /// A seat's latest runs, newest first, at most [`LOG_LIST_MAX`].
     pub fn host_exec_log_of(&self, seat_id: &str, limit: usize) -> Result<Vec<HostExecLog>> {
         let n = i64::try_from(limit.clamp(1, LOG_LIST_MAX)).unwrap_or(1);
@@ -419,6 +443,62 @@ mod tests {
         assert!(m.managed_host_remove("h_a").unwrap());
         assert!(!m.managed_host_remove("h_a").unwrap());
         assert!(m.managed_host_list().unwrap().is_empty());
+    }
+
+    /// Host seat swap r1 (3e53b L2): a row an earlier aibd left saying running is found by its
+    /// seat and, at start, says `left` instead; a finished row and another seat's are untouched.
+    #[test]
+    fn a_run_an_earlier_aibd_left_running_is_marked_at_start() {
+        let (_d, m) = db();
+        let row = |seat: &str, rc: Option<i64>, stopped: Option<&str>| HostExecLog {
+            at: 1,
+            seat_id: seat.into(),
+            host_id: "h_1".into(),
+            command: "sleep 9".into(),
+            rc,
+            stopped: stopped.map(Into::into),
+        };
+        let a = m
+            .host_exec_log_add(&row("seat_a", None, Some("running")))
+            .unwrap();
+        m.host_exec_log_add(&row("seat_a", Some(0), None)).unwrap();
+        m.host_exec_log_add(&row("seat_a", None, Some("timeout")))
+            .unwrap();
+        let b = m
+            .host_exec_log_add(&row("seat_b", None, Some("running")))
+            .unwrap();
+        assert_eq!(
+            m.host_exec_log_running_of("seat_a", "running").unwrap(),
+            [a]
+        );
+        assert_eq!(
+            m.host_exec_log_running_of("seat_b", "running").unwrap(),
+            [b]
+        );
+        assert_eq!(
+            m.host_exec_log_mark_left("running", "aibd_stopped")
+                .unwrap(),
+            2
+        );
+        let st: Vec<Option<String>> = m
+            .host_exec_log_of("seat_a", 9)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.stopped)
+            .collect();
+        assert_eq!(
+            st,
+            [Some("timeout".into()), None, Some("aibd_stopped".into())]
+        );
+        assert!(m
+            .host_exec_log_running_of("seat_b", "running")
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            m.host_exec_log_mark_left("running", "aibd_stopped")
+                .unwrap(),
+            0
+        );
     }
 
     /// B3 slice 4 (3e53b N1): a run keeps the command's first 2 KB, never more; a seat

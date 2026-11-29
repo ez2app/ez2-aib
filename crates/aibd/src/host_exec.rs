@@ -35,6 +35,9 @@ pub const TIMEOUT_DEFAULT_S: u64 = 120;
 
 /// A log row's `stopped` while its run goes (or when aibd stopped mid-run).
 pub const RUNNING_WORD: &str = "running";
+/// What a row still saying [`RUNNING_WORD`] says once a later aibd starts (3e53b L2: a swap or a
+/// stop cut it; the command on the container may have done part of its work).
+pub const LEFT_WORD: &str = "aibd_stopped";
 
 /// The one word for a host this seat may not reach, whatever the reason (H4).
 pub const UNKNOWN: &str = "host_unknown";
@@ -354,6 +357,10 @@ fn exec_between(
     let timeout = timeout_s.unwrap_or(TIMEOUT_DEFAULT_S);
     if timeout == 0 || timeout > TIMEOUT_MAX_S {
         return Err("timeout");
+    }
+    // a swap of this preview under way: no new run that it would cut (host seat swap r1, L1)
+    if crate::preview_swap::swapping() {
+        return Err("preview_swapping");
     }
     // registered before the host is read (3e53b L1): a take-back or a close from here on
     // either finds the run or happened before the second read, which then refuses it

@@ -193,6 +193,15 @@ pub async fn run(
             Ok(n) => tracing::info!(rows = n, "messages without their event recovered"),
             Err(e) => tracing::warn!(error = %e, "messages not reconciled"),
         }
+        // host seat swap r1 (3e53b L2): no run of this aibd has begun, so a row still saying
+        // running was cut by a swap or a stop of an earlier one
+        match db
+            .host_exec_log_mark_left(crate::host_exec::RUNNING_WORD, crate::host_exec::LEFT_WORD)
+        {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(rows = n, "host runs an earlier aibd left marked"),
+            Err(e) => tracing::warn!(error = %e, "host runs left not marked"),
+        }
         Ok::<_, aib_store::StoreError>(db)
     })
     .await

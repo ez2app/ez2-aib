@@ -8928,12 +8928,14 @@
     try { const r = await act(HS_ACTS.log, { seat_id: seatId, limit: 20 }); H.log[seatId] = Array.isArray(r && r.items) ? r.items.slice(0, 20) : []; } catch (e) { H.log[seatId] = { err: hsWhy(e) }; }
     render();
   }
+  // c2f0b host 席換版 r1(3e53b L2):每種停法照實說;aibd_stopped = 換版或 aibd 停下時還在跑,容器上那條可能做了一半(ssh 停了、遠端不一定跟著停)
+  const HS_STOP = { running: '還在跑', aibd_stopped: '被換版或 AIB 停下打斷:容器上那條可能做了一半', taken_back: '收回時停掉', seat_closed: '關席時停掉', timeout: '超時停掉' };
   function hsLogHtml(seatId) {
     if (hasAct(HS_ACTS.log) !== true) return '<div class="aplab">連主機做過什麼</div><div class="apn">這一版 AIB 還沒有</div>';
     const L = (S.hs.log || {})[seatId]; if (!L) return '<div class="aplab">連主機做過什麼</div><div class="apn">讀取中…</div>';
     if (L.err) return `<div class="aplab">連主機做過什麼</div><div class="apn ptoff">讀不到:${esc(L.err)}</div>`;
     const nm = (id) => ((S.hs.list || []).find((h) => h.id === id) || {}).name || id;
-    return `<div class="aplab">連主機做過什麼 <em class="apex">紀錄,不是防線</em></div>${L.length ? `<div class="ptlog">${L.map((x) => `<div class="ptlr ${x.stopped ? 'gone' : ''}"><span>${esc(String(x.at || '').replace('T', ' ').slice(5, 16))}</span><b>${esc(nm(x.host_id))}</b><i>${esc(String(x.command || '').slice(0, 200))}</i><em>${x.stopped ? '被停掉' : 'rc ' + esc(String(x.rc))}</em></div>`).join('')}</div>` : '<div class="apn">還沒有紀錄</div>'}`;
+    return `<div class="aplab">連主機做過什麼 <em class="apex">紀錄,不是防線</em></div>${L.length ? `<div class="ptlog">${L.map((x) => `<div class="ptlr ${x.stopped ? 'gone' : ''}"><span>${esc(String(x.at || '').replace('T', ' ').slice(5, 16))}</span><b>${esc(nm(x.host_id))}</b><i>${esc(String(x.command || '').slice(0, 200))}</i><em>${x.stopped ? (HS_STOP[x.stopped] || '被停掉') : 'rc ' + esc(String(x.rc))}</em></div>`).join('')}</div>` : '<div class="apn">還沒有紀錄</div>'}`;
   }
   const hsWhy = (e) => { const c = hsCode(e), why = String((e && ((e.body && e.body.error && e.body.error.reason) || (e.body && e.body.reason) || e.reason)) || ''); if (c === 'host_addr_refused' && HS_ADDR[why]) return '這個位址不能加:' + HS_ADDR[why]; return (typeof fpSay === 'function' ? fpSay : (t) => t)(HS_WHY[c] || REPO_WHY[c] || errText(e)); };
   const hsOk = (h) => h && typeof h.id === 'string' && h.id && typeof h.name === 'string';
