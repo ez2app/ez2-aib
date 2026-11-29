@@ -28,8 +28,8 @@ ko crates/aibd/src/seats.rs \
   a_queued_seat_session_starts_when_a_slot_frees
 # LP1 a provider that cannot start over pipes still gets a seat written
 ko crates/aibd/src/seats.rs \
-  '    if !pipe_supported(&r.provider) {' \
-  '    if false && !pipe_supported(&r.provider) { // knife' \
+  '    if !pipe_supported(provider) {' \
+  '    if false && !pipe_supported(provider) { // knife' \
   a_provider_that_cannot_start_is_refused_and_leaves_no_seat
 # LP2 the check asks a fixed list instead of pipe_argv, and deepseek (a brand aibd cannot start) slips through
 ko crates/aibd/src/seats.rs \
