@@ -133,3 +133,40 @@ async fn an_approved_host_seat_is_written_as_host_with_its_container() {
     );
     d.shutdown().await;
 }
+
+/// ebab8 11-29 10:19 第 4 點: the modes a seat may be opened in ([`aib_seatopen::SEAT_MODES`],
+/// what `open_refused_early` lets past before the owner is asked) are each one the store
+/// takes, so a mode the code knows is never refused by the database after the fingerprint
+/// (0006 → 0007 was that gap). A new mode with no migration turns this red, not Andy's open.
+#[test]
+fn every_mode_an_open_lets_past_is_one_seat_meta_keeps() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("aibd.sqlite");
+    drop(aib_store::Store::open(&path).unwrap());
+    let c = rusqlite::Connection::open(&path).unwrap();
+    for (i, mode) in aib_seatopen::SEAT_MODES.iter().enumerate() {
+        let id = format!("seat_{i}");
+        c.execute(
+            "INSERT INTO seats (seat_id, name, state, created_at, updated_at)
+                 VALUES (?1, ?1, 'CREATED', 't', 't')",
+            [&id],
+        )
+        .unwrap();
+        let r = c.execute(
+            "INSERT INTO seat_meta (seat_id, provider, cwd, model_pinned, updated_at, mode)
+                 VALUES (?1, 'claude', '/w', 0, 't', ?2)",
+            [id.as_str(), mode],
+        );
+        assert!(r.is_ok(), "reason: store_refuses_mode {mode} {r:?}");
+    }
+    // the CHECK still refuses a word no open lets past (a row that exists, so only the CHECK
+    // can refuse it)
+    assert!(
+        c.execute(
+            "UPDATE seat_meta SET mode = 'root' WHERE seat_id = 'seat_0'",
+            []
+        )
+        .is_err(),
+        "reason: store_takes_any_mode"
+    );
+}
