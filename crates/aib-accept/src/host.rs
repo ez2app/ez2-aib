@@ -431,30 +431,47 @@ mod tests {
         assert!(reach_rows(&json!({"state": "fine", "hosts": []})).is_err());
     }
 
+    /// An absolute path of this platform's shape (f163c 11-29: "/var/tmp/..." has no drive on
+    /// Windows, so it is not absolute there and every case failed for that reason alone).
+    fn abs(parts: &[&str]) -> PathBuf {
+        let mut p = PathBuf::from(if cfg!(windows) { "C:\\" } else { "/" });
+        p.extend(parts);
+        p
+    }
+
     #[test]
     fn the_run_home_is_never_the_owner_s() {
-        let real = PathBuf::from("/Users/someone");
-        assert!(home_is_apart(
-            &PathBuf::from("/var/tmp/aib-accept-host-1/home"),
-            Some(&real)
-        )
-        .is_ok());
-        assert!(home_is_apart(&PathBuf::from("/Users/someone"), Some(&real)).is_err());
+        let real = abs(&["Users", "someone"]);
+        assert!(abs(&["x"]).is_absolute(), "reason: the test's own paths");
+        let apart = home_is_apart(
+            &abs(&["var", "tmp", "aib-accept-host-1", "home"]),
+            Some(&real),
+        );
+        assert!(apart.is_ok(), "reason: {apart:?}");
+        // each refusal for its own reason, not for a path that is not absolute here
+        let inside = |run: PathBuf| home_is_apart(&run, Some(&real)).unwrap_err();
+        assert!(inside(abs(&["Users", "someone"])).contains("inside or above"));
         assert!(
-            home_is_apart(&PathBuf::from("/Users/someone/.ez2-aib"), Some(&real)).is_err(),
+            inside(abs(&["Users", "someone", ".ez2-aib"])).contains("inside or above"),
             "reason: the real AIB home"
         );
         assert!(
-            home_is_apart(&PathBuf::from("/Users"), Some(&real)).is_err(),
+            inside(abs(&["Users"])).contains("inside or above"),
             "reason: above it"
         );
-        assert!(home_is_apart(&PathBuf::from("rel/home"), Some(&real)).is_err());
+        assert!(home_is_apart(&PathBuf::from("rel/home"), Some(&real))
+            .unwrap_err()
+            .contains("not absolute"));
         assert!(
-            home_is_apart(&PathBuf::from("/tmp/x"), None).is_err(),
+            home_is_apart(&abs(&["tmp", "x"]), None)
+                .unwrap_err()
+                .contains("cannot be read"),
             "reason: no real home"
         );
         assert!(
-            home_is_apart(&PathBuf::from("/tmp/x"), Some(&PathBuf::from(""))).is_err(),
+            home_is_apart(&abs(&["tmp", "x"]), Some(&PathBuf::from("")))
+                .unwrap_err()
+                .contains("cannot be read"),
             "reason: empty real home"
         );
     }
