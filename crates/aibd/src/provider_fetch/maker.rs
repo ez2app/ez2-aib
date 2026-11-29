@@ -786,6 +786,18 @@ mod tests {
         // a file put in its place (same size, another file) is checked again
         let q = t.path().join("new");
         std::fs::write(&q, b"b").unwrap();
+        // the new file's own write time, as one put there later has. A look's stamp on Windows
+        // is the size and the times alone (no file identity as a Unix inode gives), and two
+        // files written within one tick of the clock read the same there (#904 windows-latest,
+        // 11-29: "left 2 right 3" once in 34 runs). A look only shows; the check that lets a
+        // program run goes by the content too (content_stamp, the test above).
+        let was = std::fs::metadata(&p).unwrap().modified().unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&q)
+            .unwrap()
+            .set_modified(was + std::time::Duration::from_secs(2))
+            .unwrap();
         std::fs::rename(&q, &p).unwrap();
         checked_once("test_once", "T1", &p, st, t0, yes).unwrap();
         assert_eq!(count(), 3, "reason: replaced_file_taken_from_cache");
