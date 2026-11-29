@@ -26,7 +26,7 @@
 
 ### Before you update
 - **The database changes format** (migration 0007) on the first start. **preview.9 cannot be put straight back afterwards**: it cannot open the new format; going back means restoring a backup.
-- **Stop aibd, then back up the whole data folder**: macOS `~/Library/Application Support/app.Ez2.AIB` (stop with `launchctl bootout gui/$(id -u)/app.ez2.aibd`); Windows `%LOCALAPPDATA%\Ez2\AIB\data` (or `%APPDATA%\Ez2\AIB\data` if an older install made that one; end `aibd.exe` in Task Manager). Include `aibd.sqlite`, `messages.sqlite` and their `-wal` / `-shm` files.
+- **Stop aibd, then back up the whole data folder**: macOS `~/Library/Application Support/app.Ez2.AIB` (stop with `launchctl bootout gui/$(id -u)/app.ez2.aibd`); Windows `%LOCALAPPDATA%\Ez2\AIB\data` (or `%APPDATA%\Ez2\AIB\data` if an older install made that one; end `aibd.exe` in Task Manager). Include `aibd.sqlite`, `messages.sqlite`, `workspace.sqlite` and each one's `-wal` / `-shm` files; copying the whole folder is simplest.
 - To go back: stop aibd, put the backed-up folder back, install preview.9 again.
 
 ### What is new
@@ -51,7 +51,7 @@
 **更新前請先把 aibd 關掉，再備份整個資料夾：**
 - macOS：資料夾 `~/Library/Application Support/app.Ez2.AIB`。先在終端機貼 `launchctl bootout gui/$(id -u)/app.ez2.aibd` 關掉 aibd，再把整個資料夾複製一份。
 - Windows：資料夾 `%LOCALAPPDATA%\Ez2\AIB\data`（舊版裝過、已有 `%APPDATA%\Ez2\AIB\data` 的就是那一個）。先在工作管理員結束 `aibd.exe`，再把整個資料夾複製一份。
-- 一定要包含的檔：`aibd.sqlite`、`messages.sqlite`，以及旁邊的 `aibd.sqlite-wal`、`aibd.sqlite-shm`、`messages.sqlite-wal`、`messages.sqlite-shm`（有的話）。只拷 `.sqlite` 不拷 `-wal` 會少掉最近的資料。
+- 一定要包含的檔：`aibd.sqlite`、`messages.sqlite`、`workspace.sqlite`，以及各自旁邊的 `-wal`、`-shm`（有的話）。整個資料夾一起拷最簡單；只拷 `.sqlite` 不拷 `-wal` 會少掉最近的資料。
 
 要退回 preview.9：關掉 aibd → 把備份的資料夾整個放回原位 → 再裝回 preview.9。
 
