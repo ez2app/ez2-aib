@@ -237,6 +237,25 @@ fn partner_public_ok(line: &str) -> bool {
         && more.is_none()
 }
 
+/// n=62 site take-back: the partner key's `.pub` line as it is now, never made (a take-back of a
+/// key that is not there has nothing to take back: `no_partner_key`); the same checks as
+/// [`ensure_partner_key`] (owner-only plain file, this key's shape). Only the `.pub` is read.
+pub fn partner_public_now(data: &Path) -> Result<String, &'static str> {
+    let key = partner_key_path(data);
+    let public = key.with_file_name(format!("{PARTNER_KEY_FILE}.pub"));
+    if std::fs::symlink_metadata(&key).is_err() {
+        return Err("no_partner_key");
+    }
+    if !partner_key_perms_ok(&key) {
+        return Err("key_unsafe");
+    }
+    let line = std::fs::read_to_string(&public).map_err(|_| "bad_public_key")?;
+    if !partner_public_ok(&line) {
+        return Err("bad_public_key");
+    }
+    Ok(line.trim_end().to_owned())
+}
+
 /// B3 slice 1 (3e53b Q3, PRE-READ-host-b2b4-3e53b-1128): the partner key's public line, the
 /// pair made once by the system's ssh-keygen (absolute path, argv fixed, no passphrase: aibd
 /// uses it unattended). It is made only when neither file is there (a `.pub` left alone is
@@ -283,7 +302,7 @@ pub fn ensure_partner_key(data: &Path, keygen: &Path) -> Result<String, &'static
     Ok(line.trim_end().to_owned())
 }
 
-fn valid_b64_key(b64: &str) -> bool {
+pub fn valid_b64_key(b64: &str) -> bool {
     !b64.is_empty()
         && b64
             .bytes()

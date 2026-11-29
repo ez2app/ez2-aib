@@ -190,6 +190,16 @@ fn stop_where(pick: impl Fn(&str, &str) -> bool, why: &'static str) -> usize {
     n
 }
 
+/// How many runs are going on `host_id` now (a site take-back is refused while any is).
+pub fn running_on(host_id: &str) -> usize {
+    let Ok(r) = RUNNING.lock() else {
+        return usize::MAX;
+    };
+    r.iter()
+        .filter(|(_, h, _)| h.lock().map(|h| *h == host_id).unwrap_or(true))
+        .count()
+}
+
 /// A host taken back: every run on it is stopped.
 pub fn stop_host(host_id: &str) -> usize {
     stop_where(|_, h| h == host_id, "taken_back")

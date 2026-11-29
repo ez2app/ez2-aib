@@ -8910,6 +8910,9 @@
     // c2f0b B3 第 1–3 顆(3927a323ce):後端拒絕原因(回 {code, reason},hsCode 先讀 reason)
     page_only: '只有這台 AIB 的內建頁、這次配對,才能把主機交給夥伴', host_page_only: '管理主機的席只能從這台 AIB 的內建頁開', host_seat_alone: '管理主機的席要開在自己的資料夾:不能同時選倉、模板、跟別席同資料夾或交接單',
     handoff_target_pending: '這一版還不能交:交給夥伴的對象是這條流程建好的測試容器,要等容器那一步做好', write_failed: '那台寫不進夥伴的登入行,沒有交出去', remove_failed: '那台的夥伴登入行拿不掉;這台先別再交給別人,重按一次「收回」',
+    // c2f0b n=62 登記站容器收回(DESIGN-site-host-revoke r4):經跳板、用夥伴自己的鑰匙拿掉自己那行,重連要被拒才算
+    site_no_jump: '這台登記站容器找不到它的跳板主機,沒有動它', host_key_unpinned: '這台或它的跳板沒有釘住主機金鑰,沒有動它', host_busy: '這台正在跑指令,先等跑完或收席再收回', no_partner_key: 'AIB 這裡沒有夥伴鑰匙,沒有東西可收回',
+    ssh_words_unknown: '這版 ssh 的回應認不得,沒有動那台;要收乾淨請用開站工具刪站', remove_unverified: '連不進去,但沒能確認是不是收回生效,紀錄先留著;要收乾淨請用開站工具刪站(用它的席已拿掉)', site_key_still_opens: '拿掉之後這把鑰匙還開得了門,紀錄先留著;請用開站工具刪站(用它的席已拿掉)',
     kind: '這一版只能交測試機', add_body: '送出的內容不對,關掉重新選一次', remove_body: '送出的內容不對,重新讀過再收回', store: 'AIB 讀不到已交出的主機清單', no_home: 'AIB 找不到自己的資料夾,夥伴鑰匙放不進去', system_dir_unreadable: 'AIB 讀不到系統資料夾,夥伴鑰匙放不進去',
     // 6770f 210c83ce9e managed_host_add {from:"manual"}(登記伺服器,只檢查連線)
     host_addr_not_ip: '位址要填 IP(例如 192.0.2.20),不收網域名', bad_name: '代號只能小寫英數和 -(1–32 字,不能 - 開頭)', bad_port: '埠要是 1–65535', bad_user: '使用者要小寫英數、_ . -,開頭是小寫字母或 _', bad_reach_from: '「這台的 tailnet 位址」要是一個 IP;沒有就留空', bad_hostkey: '主機金鑰要是一行 ssh-ed25519 開頭的公鑰',
@@ -9071,7 +9074,7 @@
       const r = await act(HS_ACTS.remove, { id });
       if (!rgOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' });
       const n = r && Number.isInteger(r.stopped) && r.stopped >= 0 ? r.stopped : null;
-      H.del = ''; H.msg = { text: '已拿掉「' + h.name + '」;用它的夥伴已收回' + (n === null ? '、正在跑的已停' : n ? '、正在跑的已停(' + n + ' 個)' : ',當下沒有在跑的') }; H.busy = false;
+      H.del = ''; H.msg = { text: '已拿掉「' + h.name + '」;用它的夥伴已收回' + (n === null ? '、正在跑的已停' : n ? '、正在跑的已停(' + n + ' 個)' : ',當下沒有在跑的') + (r.path === 'hop' && r.verified === true ? '。已確認這把鑰匙連不進去;這台被 AI 用過,要乾淨請刪站重開,跳板上的通道會在刪站時一起拿掉' : '') }; H.busy = false;
       if (S.add) S.add.hosts = (S.add.hosts || []).filter((x) => x !== id);
       return hsLoad();
     } catch (e) { H.del = ''; H.msg = { bad: true, text: '沒有拿掉:' + hsWhy(e) }; }

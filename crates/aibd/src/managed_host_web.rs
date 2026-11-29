@@ -176,7 +176,12 @@ pub async fn candidates(st: AppState, body: &Value) -> Response {
 fn status_of(why: &str) -> StatusCode {
     match why {
         "host_unknown" => StatusCode::NOT_FOUND,
-        "host_key_unreachable" | "write_failed" | "remove_failed" => StatusCode::BAD_GATEWAY,
+        "host_key_unreachable"
+        | "write_failed"
+        | "remove_failed"
+        | "remove_unverified"
+        | "ssh_words_unknown"
+        | "site_key_still_opens" => StatusCode::BAD_GATEWAY,
         "store"
         | "keygen_failed"
         | "key_unsafe"
@@ -431,6 +436,19 @@ pub async fn remove(st: AppState, body: Value, by: String) -> Response {
     else {
         return refuse(StatusCode::BAD_REQUEST, "remove_body");
     };
+    // n=62: a registered site container goes over its jump (the row says so, never the body)
+    let (db0, id0) = (st.messages.clone(), req.id.clone());
+    let site = tokio::task::spawn_blocking(move || {
+        db0.managed_host_get(&id0)
+            .ok()
+            .flatten()
+            .is_some_and(|r| crate::site_revoke::is_site_row(&r))
+    })
+    .await
+    .unwrap_or(false);
+    if site {
+        return remove_site(st, req.id, req.ticket, by).await;
+    }
     let data = crate::registry::data_of(&st);
     let db = st.messages.clone();
     let (d, id, db2) = (data.clone(), req.id.clone(), db.clone());
@@ -494,6 +512,70 @@ pub async fn remove(st: AppState, body: Value, by: String) -> Response {
             )
             .await;
             Json(json!({"done": true, "removed": true, "extra_lines": extra})).into_response()
+        }
+        Err(why) => refuse(status_of(why), why),
+    }
+}
+
+/// n=62 `managed_host_remove` of a site container (DESIGN-site-host-revoke-c2f0b-1129 r4): step 0
+/// before the window, then its seats lose it and its runs stop whatever comes of it (fail closed),
+/// then control / removal / verify over the jump; the row goes only when the key was seen to open
+/// the container before and not after.
+async fn remove_site(st: AppState, id: String, ticket: Option<String>, by: String) -> Response {
+    let data = crate::registry::data_of(&st);
+    let db = st.messages.clone();
+    let (d, i, db2) = (data.clone(), id.clone(), db.clone());
+    let planned = tokio::task::spawn_blocking(move || {
+        let own = crate::host_addr::own_addresses()?;
+        crate::site_revoke::plan(&db2, &d, &own, &i)
+    })
+    .await
+    .unwrap_or(Err("store"));
+    let plan = match planned {
+        Ok(p) => p,
+        Err(why) => return refuse(status_of(why), why),
+    };
+    let a = crate::site_revoke::ask(&plan, by.clone());
+    let Some(ticket) = ticket else {
+        return crate::repos::asked(&a);
+    };
+    if !crate::owner_ok::approved_for(&ticket, &a) {
+        return crate::repos::not_approved();
+    }
+    let name = plan.target.name.clone();
+    let done = tokio::task::spawn_blocking(move || {
+        let _held = ROW_LOCK.lock().map_err(|_| "store")?;
+        let ssh = crate::host_ssh::system_ssh()?;
+        db.seat_hosts_drop_host(&plan.target.id)
+            .map_err(|_| "store")?;
+        let stopped = crate::host_exec::stop_host(&plan.target.id);
+        let held = crate::site_revoke::carry_out(
+            &plan,
+            &mut |c| crate::site_revoke::run_step(&plan, &data, &ssh, c),
+            &now_unix,
+        )?;
+        db.managed_host_remove(&plan.target.id)
+            .map_err(|_| "store")?;
+        Ok((held, stopped))
+    })
+    .await
+    .unwrap_or(Err("store"));
+    match done {
+        Ok((held, stopped)) => {
+            crate::seats::side_event(
+                &st,
+                "host",
+                "host.partner_removed",
+                json!({"id": id, "name": name, "by": by, "via": "hop", "verified": true,
+                       "steps": held.steps}),
+            )
+            .await;
+            Json(
+                json!({"done": true, "removed": true, "verified": true, "path": "hop",
+                        "stopped": stopped, "tunnel_left": true,
+                        "account_said": held.account_said}),
+            )
+            .into_response()
         }
         Err(why) => refuse(status_of(why), why),
     }
