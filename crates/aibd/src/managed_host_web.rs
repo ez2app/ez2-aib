@@ -88,6 +88,48 @@ pub fn open_host_ask(
     }
 }
 
+/// A page's 重開 / 換模型 / 清對話 of a host seat (c2f0b DESIGN-host-reopen-owner r1, 3e53b
+/// PREREAD-host-reopen-owner 11-29 conditions 1–3): a new ticket each time, never the open's,
+/// bound as the open's is (brand, model, persona, every host's id, address and host key
+/// fingerprint as they are now) and to the seat and the act; 換模型 binds the new model.
+pub fn reopen_host_ask(
+    seat_id: &str,
+    act: &str,
+    provider: &str,
+    model: Option<&str>,
+    persona_uid: &str,
+    persona_name: &str,
+    hosts: &[aib_store::managed_test::ManagedHost],
+    by: String,
+) -> crate::owner_ok::Ask {
+    let mut a = open_host_ask(provider, model, persona_uid, persona_name, hosts, by);
+    let mut params: Value = serde_json::from_slice(&a.params).unwrap_or_default();
+    params["kind"] = json!("reopen_host");
+    params["act"] = json!(act);
+    params["seat_id"] = json!(seat_id);
+    let code: String = seat_id
+        .strip_prefix("seat_")
+        .unwrap_or(seat_id)
+        .chars()
+        .take(5)
+        .collect();
+    let n = hosts.len().to_string();
+    a.resource = crate::owner_ok::fixed_then_name(
+        &[
+            provider,
+            persona_uid,
+            "重開管主機席",
+            code.as_str(),
+            act,
+            n.as_str(),
+            "台",
+        ],
+        persona_name,
+    );
+    a.params = serde_json::to_vec(&params).unwrap_or_default();
+    a
+}
+
 /// One add or removal at a time (the row and the machine's file stay in step).
 static ROW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -758,6 +800,45 @@ mod tests {
                 "reason: ticket_not_bound_to_the_whole_open"
             );
         }
+        // c2f0b DESIGN-host-reopen-owner r1 (3e53b conditions 2, 3): a page's restart of a host
+        // seat is its own ask, never the open's, bound to the seat, the act, the model and
+        // every host as it is now
+        let re = |seat: &str, act: &str, model: Option<&str>, hs: &[_]| {
+            reopen_host_ask(
+                seat,
+                act,
+                "claude",
+                model,
+                "abcdef",
+                "名",
+                hs,
+                "page:00".into(),
+            )
+        };
+        let r = re("seat_33ff9a0b1c2d3e4f", "restart", None, &base);
+        let rv: Value = serde_json::from_slice(&r.params).unwrap();
+        assert_eq!(r.operation, OP_OPEN_HOST);
+        assert_eq!(
+            rv["kind"], "reopen_host",
+            "reason: reopen_passes_for_an_open"
+        );
+        assert_eq!(rv["seat_id"], "seat_33ff9a0b1c2d3e4f");
+        assert_eq!(rv["hosts"], v["hosts"], "reason: reopen_hosts_not_bound");
+        assert_ne!(r.params, a.params, "reason: reopen_passes_for_an_open");
+        for b in [
+            re("seat_44ee8a0b1c2d3e4f", "restart", None, &base),
+            re("seat_33ff9a0b1c2d3e4f", "clear", None, &base),
+            re("seat_33ff9a0b1c2d3e4f", "model", Some("opus"), &base),
+            re("seat_33ff9a0b1c2d3e4f", "restart", None, &other),
+            re("seat_33ff9a0b1c2d3e4f", "restart", None, &base[..1]),
+        ] {
+            assert_ne!(r.params, b.params, "reason: reopen_ticket_not_bound");
+        }
+        assert!(
+            crate::owner_ok::plain_words(OP_OPEN_HOST, &r.params)
+                .is_some_and(|w| w.contains("@33ff9") && w.contains("之後不會再逐條問你")),
+            "reason: reopen_window_words"
+        );
     }
 
     /// B3 slice 2: a machine whose host key is not the pinned one is not handed over (a key of

@@ -12,26 +12,26 @@ python3 -I scripts/knife.py crates/aibd/src/seats.rs \
   -- cargo test -p aibd --locked --test seats_page_dgrs_asks 'a_dgrs_seat_starts_from_the_page_only_through_the_owner'
 # a11-restart
 python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
-  'crate::repos::dgrs_restart_gate(&st, seat_id, ticket, asker, crate::repos::GateAct::Restart)' \
-  'crate::repos::dgrs_restart_gate(&st, "none", ticket, asker, crate::repos::GateAct::Restart)' \
+  'crate::repos::dgrs_restart_gate(&st, seat_id, ticket, asker, gate, None)' \
+  'crate::repos::dgrs_restart_gate(&st, "none", ticket, asker, gate, None)' \
   --expect-fail 'a_dgrs_seat_starts_from_the_page_only_through_the_owner' \
   -- cargo test -p aibd --locked --test seats_page_dgrs_asks 'a_dgrs_seat_starts_from_the_page_only_through_the_owner'
 # a11-model
 python3 -I scripts/knife.py crates/aibd/src/seat_model.rs \
-  'dgrs_restart_gate(&st, &seat_id, ticket, asker, crate::repos::GateAct::Model)' \
-  'dgrs_restart_gate(&st, "none", ticket, asker, crate::repos::GateAct::Model)' \
+  'dgrs_restart_gate(&st, &seat_id, ticket, asker, gate, Some(model.as_str()))' \
+  'dgrs_restart_gate(&st, "none", ticket, asker, gate, Some(model.as_str()))' \
   --expect-fail 'a_dgrs_seat_starts_from_the_page_only_through_the_owner' \
   -- cargo test -p aibd --locked --test seats_page_dgrs_asks 'a_dgrs_seat_starts_from_the_page_only_through_the_owner'
 # a11-clear
 python3 -I scripts/knife.py crates/aibd/src/seat_clear.rs \
-  'crate::repos::dgrs_restart_gate(&st, seat_id, ticket, asker, crate::repos::GateAct::Clear)' \
-  'crate::repos::dgrs_restart_gate(&st, "none", ticket, asker, crate::repos::GateAct::Clear)' \
+  'crate::repos::dgrs_restart_gate(&st, seat_id, ticket, asker, gate, None)' \
+  'crate::repos::dgrs_restart_gate(&st, "none", ticket, asker, gate, None)' \
   --expect-fail 'a_dgrs_seat_starts_from_the_page_only_through_the_owner' \
   -- cargo test -p aibd --locked --test seats_page_dgrs_asks 'a_dgrs_seat_starts_from_the_page_only_through_the_owner'
 # a11-safe
 python3 -I scripts/knife.py crates/aibd/src/repos.rs \
-  '    if mode != Some("dgrs") {' \
-  '    if mode != Some("dgrs") && mode.is_none() {' \
+  '        Some("dgrs") => PageOwner::Dgrs,' \
+  '        Some("dgrs") => PageOwner::Free, // knife' \
   --expect-fail 'a_dgrs_seat_starts_from_the_page_only_through_the_owner' \
   -- cargo test -p aibd --locked --test seats_page_dgrs_asks 'a_dgrs_seat_starts_from_the_page_only_through_the_owner'
 # a11-kind
@@ -78,19 +78,19 @@ python3 -I scripts/knife.py crates/aibd/src/repos.rs \
   -- cargo test -p aibd --locked --lib 'repos::tests::a_restart_refused_anyway_asks_no_fingerprint'
 # a11-actrestart (重開 passes its own act: a running seat's restart is 409 with no window)
 python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
-  'asker, crate::repos::GateAct::Restart)' \
-  'asker, crate::repos::GateAct::Model)' \
+  '    let gate = crate::repos::GateAct::Restart;' \
+  '    let gate = crate::repos::GateAct::Model;' \
   --expect-fail 'a_dgrs_seat_starts_from_the_page_only_through_the_owner' \
   -- cargo test -p aibd --locked --test seats_page_dgrs_asks 'a_dgrs_seat_starts_from_the_page_only_through_the_owner'
 # a11-actmodel (換模型 passes its own act: a running seat is asked, not refused)
 python3 -I scripts/knife.py crates/aibd/src/seat_model.rs \
-  'asker, crate::repos::GateAct::Model)' \
-  'asker, crate::repos::GateAct::Restart)' \
+  '    let gate = crate::repos::GateAct::Model;' \
+  '    let gate = crate::repos::GateAct::Restart;' \
   --expect-fail 'a_dgrs_seat_starts_from_the_page_only_through_the_owner' \
   -- cargo test -p aibd --locked --test seats_page_dgrs_asks 'a_dgrs_seat_starts_from_the_page_only_through_the_owner'
 # a11-actclear (清對話 passes its own act: a running seat is asked, not refused)
 python3 -I scripts/knife.py crates/aibd/src/seat_clear.rs \
-  'asker, crate::repos::GateAct::Clear)' \
-  'asker, crate::repos::GateAct::Restart)' \
+  '    let gate = crate::repos::GateAct::Clear;' \
+  '    let gate = crate::repos::GateAct::Restart;' \
   --expect-fail 'a_dgrs_seat_starts_from_the_page_only_through_the_owner' \
   -- cargo test -p aibd --locked --test seats_page_dgrs_asks 'a_dgrs_seat_starts_from_the_page_only_through_the_owner'

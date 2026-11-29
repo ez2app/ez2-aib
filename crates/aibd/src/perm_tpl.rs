@@ -324,14 +324,23 @@ fn parse_shape(body: &Value) -> Result<(String, String, Items), (&'static str, &
     let base = body
         .get("base")
         .and_then(Value::as_str)
-        .filter(|b| BASES.contains(b))
-        .ok_or(("template_base", "base is safe, work, dgrs or host"))?
+        .filter(|b| base_taken(b))
+        .ok_or((
+            "template_base",
+            "base is safe, work or dgrs (a host seat's permissions are fixed in this version)",
+        ))?
         .to_string();
     let items = body.get("items").and_then(Items::parse).ok_or((
         "template_items",
         "items: every item once, each true or false",
     ))?;
     Ok((name, base, items))
+}
+
+/// A base a template may be added or set with now (3e53b PREREAD-host-reopen-owner 11-29: a host
+/// seat takes no template in this version — lowering one restarted it with no fingerprint).
+pub fn base_taken(base: &str) -> bool {
+    BASES.contains(&base) && base != "host"
 }
 
 /// The fingerprint gate of a raise, for add and set alike (f163c permtpl code L1): `Some` is
@@ -660,6 +669,12 @@ mod tests {
         let no_code = Items::from_keys(&["chat", "own", "cmd", "brain"]);
         assert_eq!(not_enforceable("work", &no_code), ["code"]);
         assert_eq!(not_enforceable("host", &all_off()), ["base:host"]);
+        // 3e53b PREREAD-host-reopen-owner 11-29: no template for a host seat in this version
+        assert!(!base_taken("host"), "reason: host_template_taken");
+        for b in ["safe", "work", "dgrs"] {
+            assert!(base_taken(b), "reason: base_refused {b}");
+        }
+        assert!(!base_taken("any"), "reason: unknown_base_taken");
     }
 
     /// PT6: the four modes' names are not a template's; the window ends with what is turned on.

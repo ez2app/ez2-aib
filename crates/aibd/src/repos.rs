@@ -374,6 +374,7 @@ pub async fn dgrs_restart_gate(
     ticket: Option<&str>,
     by: String,
     act: GateAct,
+    model: Option<&str>,
 ) -> Option<Response> {
     let (store, id) = (st.store.clone(), seat_id.to_owned());
     let read = tokio::task::spawn_blocking(move || -> aib_store::Result<_> {
@@ -413,12 +414,21 @@ pub async fn dgrs_restart_gate(
         }
         Step::Ask => {}
     }
-    let a = restart_ask(
-        seat_id,
-        &meta.provider,
-        meta.persona_uid.as_deref().unwrap_or("-"),
-        by,
-    );
+    let a = if page_owner(meta.mode.as_deref()) == PageOwner::Host {
+        // c2f0b DESIGN-host-reopen-owner r1 / 3e53b condition 1: the hosts read again and checked
+        // as at the open, before anything is asked; one that is not ⇒ refused, nobody asked
+        match host_reopen_ask(st, seat_id, &meta, act, model, by).await {
+            Some(a) => a,
+            None => return Some(host_rows_refused()),
+        }
+    } else {
+        restart_ask(
+            seat_id,
+            &meta.provider,
+            meta.persona_uid.as_deref().unwrap_or("-"),
+            by,
+        )
+    };
     let Some(t) = ticket else {
         return Some(asked(&a));
     };
@@ -426,6 +436,80 @@ pub async fn dgrs_restart_gate(
         return Some(not_approved());
     }
     None
+}
+
+/// The host seat's ask for a page act: its hosts as they are now (every one still on the list and
+/// a test container), its persona's name, and for 換模型 the model asked for.
+async fn host_reopen_ask(
+    st: &crate::api::AppState,
+    seat_id: &str,
+    meta: &aib_store::SeatMeta,
+    act: GateAct,
+    model: Option<&str>,
+    by: String,
+) -> Option<crate::owner_ok::Ask> {
+    let (db, id) = (st.messages.clone(), seat_id.to_owned());
+    let rows = tokio::task::spawn_blocking(move || {
+        let ids = db.seat_hosts_of(&id).ok()?;
+        ids.iter()
+            .map(|h| db.managed_host_get(h).ok().flatten())
+            .collect::<Option<Vec<_>>>()
+    })
+    .await
+    .ok()
+    .flatten()
+    .filter(|rows| crate::managed_host_web::all_handoff_targets(rows))?;
+    let uid = meta.persona_uid.as_deref().unwrap_or("-");
+    let name = crate::seats::persona_name_or_uid(st, uid).await;
+    let (word, model) = match act {
+        GateAct::Restart => ("restart", meta.model.as_deref()),
+        GateAct::Model => ("model", model),
+        GateAct::Clear => ("clear", meta.model.as_deref()),
+    };
+    Some(crate::managed_host_web::reopen_host_ask(
+        seat_id,
+        word,
+        &meta.provider,
+        model,
+        uid,
+        &name,
+        &rows,
+        by,
+    ))
+}
+
+/// A host seat whose hosts are not all on the list as test containers now: refused before the
+/// owner is asked (the page has words for `host_unknown`).
+fn host_rows_refused() -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(json!({"code": "host_unknown",
+            "message": "every host of this seat must still be a test container on the managed host list; open a new host seat",
+            "request_id": crate::guard::request_id()})),
+    )
+        .into_response()
+}
+
+/// Which owner check a page act that starts a seat again needs (3e53b PREREAD-host-reopen-owner
+/// 11-29; c2f0b DESIGN-host-reopen-owner r1): a dgrs seat's and a host seat's owner is asked; a
+/// seat whose mode is not on its record is refused, no ask being right for it; safe and work are
+/// the act's. aibd's own starts ask [`crate::revive::waits_for_owner`] instead, which lets a dgrs
+/// seat come back by itself (5d33a G1) — two judgements, kept apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageOwner {
+    Free,
+    Dgrs,
+    Host,
+    Unknown,
+}
+
+pub fn page_owner(mode: Option<&str>) -> PageOwner {
+    match mode {
+        Some("safe" | "work") => PageOwner::Free,
+        Some("dgrs") => PageOwner::Dgrs,
+        Some("host") => PageOwner::Host,
+        _ => PageOwner::Unknown,
+    }
 }
 
 /// What the dgrs gate does with a page's restart (f163c REVIEW-a11 N1 + pre-8947d325 M1).
@@ -455,8 +539,14 @@ pub enum GateAct {
 }
 
 fn gate_step(act: GateAct, mode: Option<&str>, archived: bool, runs: bool) -> Step {
-    if mode != Some("dgrs") {
+    let owner = page_owner(mode);
+    if owner == PageOwner::Free {
         Step::Act
+    } else if owner == PageOwner::Unknown {
+        Step::Refuse(
+            "no_mode",
+            "the seat's mode is not on its record; open a new seat",
+        )
     } else if archived {
         Step::Refuse("seat_archived", "the seat is archived")
     } else if runs && act == GateAct::Restart {
@@ -704,7 +794,6 @@ mod tests {
                 (Some("work"), false, false),
                 (Some("work"), false, true),
                 (Some("safe"), true, false),
-                (None, true, true),
             ] {
                 assert_eq!(
                     gate_step(act, mode, archived, runs),
@@ -725,6 +814,48 @@ mod tests {
                 "reason: running_refused_for_a_stop_and_start {act:?}"
             );
         }
+    }
+
+    /// c2f0b DESIGN-host-reopen-owner r1 (3e53b PREREAD-host-reopen-owner 11-29): a host seat's
+    /// 重開 / 換模型 / 清對話 from the page asks the owner as a dgrs seat's does (refused first
+    /// when archived, or running for 重開); a seat with no mode, or one aibd does not know, is
+    /// refused without asking; the page's judgement is not aibd's own start's.
+    #[test]
+    fn a_host_seat_started_again_from_the_page_asks_the_owner() {
+        use GateAct::{Clear, Model, Restart};
+        for act in [Restart, Model, Clear] {
+            assert_eq!(
+                gate_step(act, Some("host"), false, false),
+                Step::Ask,
+                "reason: host_seat_started_unasked {act:?}"
+            );
+            assert_eq!(
+                gate_step(act, Some("host"), true, false),
+                Step::Refuse("seat_archived", "the seat is archived"),
+                "reason: archived_host_seat_asked {act:?}"
+            );
+            for mode in [None, Some(""), Some("full")] {
+                assert_eq!(
+                    gate_step(act, mode, false, false),
+                    Step::Refuse(
+                        "no_mode",
+                        "the seat's mode is not on its record; open a new seat"
+                    ),
+                    "reason: unknown_mode_let_through {act:?} {mode:?}"
+                );
+            }
+        }
+        assert_eq!(
+            gate_step(Restart, Some("host"), false, true),
+            Step::Refuse("seat_running", "the seat runs now"),
+            "reason: running_host_seat_asked"
+        );
+        assert_eq!(page_owner(Some("host")), PageOwner::Host);
+        assert_eq!(page_owner(Some("dgrs")), PageOwner::Dgrs);
+        assert_eq!(page_owner(Some("safe")), PageOwner::Free);
+        assert_eq!(page_owner(Some("work")), PageOwner::Free);
+        // aibd's own start lets a dgrs seat come back by itself (5d33a G1); the page asks for it
+        assert!(crate::revive::waits_for_owner(None).is_some());
     }
 
     /// A11-2 (f163c REVIEW-a11 r1 L1): an open and a restart of a dgrs seat name what they are

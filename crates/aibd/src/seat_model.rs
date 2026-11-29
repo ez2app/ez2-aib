@@ -88,8 +88,9 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
         .map(|b| format!("{b:02x}"))
         .collect();
     let asker = format!("page:{asker}");
+    let gate = crate::repos::GateAct::Model;
     if let Some(r) =
-        crate::repos::dgrs_restart_gate(&st, &seat_id, ticket, asker, crate::repos::GateAct::Model)
+        crate::repos::dgrs_restart_gate(&st, &seat_id, ticket, asker, gate, Some(model.as_str()))
             .await
     {
         return r;

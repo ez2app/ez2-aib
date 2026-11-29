@@ -95,7 +95,7 @@ pub fn is_code(s: &str) -> bool {
 
 /// A persona's name as its card says it, or its uid when there is no such card or the cards are
 /// not read (a window still names someone).
-async fn persona_name_or_uid(st: &AppState, uid: &str) -> String {
+pub(crate) async fn persona_name_or_uid(st: &AppState, uid: &str) -> String {
     let (personas, u) = (st.personas.clone(), uid.to_owned());
     tokio::task::spawn_blocking(move || {
         personas
