@@ -4118,8 +4118,9 @@ jobs:
       fail-fast: false
       matrix:
         shard: ["1/4", "2/4", "3/4", "4/4"]
-    # 260 / step 240 (11-29 20:1x, as the macOS cells: #906 cell 1/4 took about 99 of its 140 minutes); before 150 / 140
-    timeout-minutes: 260
+    # 330 / step 300 (11-29 20:1x, as the macOS cells: #906 cells 1/4 and 3/4 took 99 and 103 of their 140 minutes,
+    # 2/4 and 4/4 were past 107 and not done; the four cells plan about 130 minutes each); before 150 / 140
+    timeout-minutes: 330
     runs-on: ubuntu-latest
     env:
       RUN: ${{ needs.changes.outputs.run != 'false' }}
@@ -4218,7 +4219,7 @@ jobs:
         run: echo "AIB_SHADOW_KNIFE_T0=$(date +%s)" >> "$GITHUB_ENV"
       - name: crate knives
         if: env.RUN == 'true'
-        timeout-minutes: 240
+        timeout-minutes: 300
         shell: bash
         env:
           AIB_KNIVES_SHARD: ${{ matrix.shard }}
@@ -4315,7 +4316,7 @@ jobs:
     name: crate knives (macOS, ${{ matrix.shard }})
     needs: changes
     if: ${{ !cancelled() }}
-    # Step 240 / job 260 minutes, and each script's own limit three times what `knife-shards limits` says (ebab8,
+    # Step 300 / job 330 minutes, and each script's own limit three times what `knife-shards limits` says (ebab8,
     # 3e53b 11-29 20:1x, #906 run 46252525314: the macOS runners ran about twice as slow as in the afternoon, four
     # cells were 73-82 minutes in with none done; a limit that only fits a fast runner is red on a slow one). Before:
     # Step 120 / job 140 minutes (fc7f9 11-29, #905 run 46243805982 cell 2/8): eight cells plan about 4600 s each and
@@ -4337,7 +4338,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
-    timeout-minutes: 260
+    timeout-minutes: 330
     runs-on: ${{ needs.changes.outputs.run == 'false' && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
           && ((github.event_name == 'pull_request'
@@ -4388,7 +4389,7 @@ jobs:
         run: echo "AIB_SHADOW_KNIFE_T0=$(date +%s)" >> "$GITHUB_ENV"
       - name: crate knives (macOS-only)
         if: env.RUN == 'true'
-        timeout-minutes: 240
+        timeout-minutes: 300
         shell: bash
         env:
           AIB_KNIVES_SHARD: ${{ matrix.shard }}
