@@ -65,6 +65,7 @@ name = "aib-cloud-host"
 version = "0.2.0-preview.12"
 dependencies = [
  "aib-cloud",
+ "nix",
  "serde_json",
 ]
 

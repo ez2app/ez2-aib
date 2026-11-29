@@ -247,22 +247,24 @@ pub(crate) fn wait_with_timeout(
     }
 }
 
-/// `kill`'s words for ending every process of the group `id` leads. The `--` is what makes
-/// `-<id>` a group and nothing else: without it procps-ng's kill (Debian 12, 4.0.2) takes
-/// `-<id>` as an option and signals more than the group, the caller among them (90856
-/// 11-29, NARROW-lin-90856-killprobe-procps: the whole `cargo test` died of it on Linux).
-fn group_kill_words(id: u32) -> [String; 3] {
-    ["-KILL".to_owned(), "--".to_owned(), format!("-{id}")]
+/// End the whole process group `id` leads (a child made by [`own_group`]), by the system
+/// call itself and never through the `kill` program: procps-ng's kill (Debian 12, 4.0.2)
+/// reads `-<id>` without `--` as an option and ended unrelated processes, other users' too
+/// when run as root (90856 11-29, NARROW-lin-90856-killprobe-procps; 3e53b H). An id that
+/// could name anything but one group (0: the caller's own group; more than a pid can be)
+/// ends nothing.
+fn kill_group(id: u32) {
+    if let Some(group) = group_of(id) {
+        let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
+    }
 }
 
-/// End the whole process group `id` leads (a child made by [`own_group`]).
-fn kill_group(id: u32) {
-    let _ = Command::new("kill")
-        .args(group_kill_words(id))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+/// The group a child's id names: a positive pid, or none.
+fn group_of(id: u32) -> Option<nix::unistd::Pid> {
+    i32::try_from(id)
+        .ok()
+        .filter(|p| *p > 1)
+        .map(nix::unistd::Pid::from_raw)
 }
 
 /// Every child becomes the leader of its own process group so a timeout can take its whole
@@ -1527,13 +1529,17 @@ pub fn main(args: &[String]) -> Result<u8, String> {
 mod tests {
     use super::*;
 
-    /// 90856 11-29: the group is named after `--`, so no kill takes it for an option; a
-    /// group's end takes its own processes and leaves another group's and this one alone.
+    /// 90856 11-29: a group is ended by killpg itself; its end takes its own processes (the
+    /// child of the child too) and leaves another group's and this one alone.
     #[test]
     // a short wait so a signal that wrongly reached the other group has landed before it is looked at
     #[allow(clippy::disallowed_methods)]
     fn a_group_is_ended_by_name_and_nothing_beside_it() {
-        assert_eq!(group_kill_words(4321), ["-KILL", "--", "-4321"]);
+        // 0 would be this very group, 1 is init's, and nothing over a pid's range is one
+        assert_eq!(group_of(0), None);
+        assert_eq!(group_of(1), None);
+        assert_eq!(group_of(u32::MAX), None);
+        assert_eq!(group_of(4321).map(nix::unistd::Pid::as_raw), Some(4321));
         let mut target = own_group(Command::new("sleep").arg("30"))
             .stdin(Stdio::null())
             .spawn()

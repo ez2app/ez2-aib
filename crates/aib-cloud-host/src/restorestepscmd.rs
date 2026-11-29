@@ -2672,7 +2672,13 @@ mod tests {
             .collect();
         assert_eq!(pushes.len(), restoreimport::IMPORT_PLUGINS.len() + 1);
         for l in &pushes {
-            let target = l.split(' ').nth(4).unwrap_or_default();
+            // the source may hold blanks (a TMPDIR with them, 90856 11-29): the target is the
+            // word before ` --perms`
+            let target = l
+                .split(" --perms ")
+                .next()
+                .and_then(|head| head.rsplit(' ').next())
+                .unwrap_or_default();
             assert!(target.starts_with(&format!("{STAGED}/")), "{l}");
             assert!(!l.contains(" --user "), "{l}");
         }
