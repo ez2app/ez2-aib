@@ -650,17 +650,12 @@ async fn apply_to(
         return Json(json!({"seat_id": seat_id, "pending_restart": true, "not_enforceable": ne}))
             .into_response();
     }
-    // 3e53b 16:5x: a seat whose start asks the owner (dgrs) is not started again here — the
-    // lower waits for the owner's own 重開, which asks; only safe / work are restarted by aibd
-    if restart_waits_for_owner(&mode) {
-        return Json(
-            json!({"seat_id": seat_id, "pending_restart": true, "restart_asks_owner": true,
-            "not_enforceable": ne}),
-        )
-        .into_response();
-    }
+    // 3e53b 16:5x + ebab8 17:09 (L3): a seat whose start asks the owner (dgrs) is stopped now —
+    // the owner lowered it to have less power now, turn or not — and not started again here: the
+    // owner's own 重開 asks. Only safe / work are restarted by aibd.
+    let waits = restart_waits_for_owner(&mode);
     // a lower: aibd restarts the seat now; until that is done the page says 重開後生效
-    if st.sessions.in_turn(seat_id) {
+    if !waits && st.sessions.in_turn(seat_id) {
         return Json(
             json!({"seat_id": seat_id, "pending_restart": true, "restart_after_turn": true,
             "not_enforceable": ne}),
@@ -686,6 +681,13 @@ async fn apply_to(
             )
             .into_response();
         }
+    }
+    if waits {
+        return Json(
+            json!({"seat_id": seat_id, "pending_restart": true, "restart_asks_owner": true,
+            "stopped": true, "not_enforceable": ne}),
+        )
+        .into_response();
     }
     match crate::revive::restart(st, seat_id, json!({"page": "built_in", "perm": action})).await {
         Ok(session_id) => Json(

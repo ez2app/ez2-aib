@@ -78,6 +78,7 @@ fn items(on: &[&str]) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_host_seat_started_again_from_the_page_asks_the_owner_each_time() {
+    std::env::set_var("AIBD_SEAT_INPUT_DGRS", "1");
     let n = host_seat::owner_says_yes();
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"));
@@ -273,6 +274,59 @@ async fn a_host_seat_started_again_from_the_page_asks_the_owner_each_time() {
         n.load(Ordering::SeqCst),
         asked,
         "reason: window_for_an_old_host_template"
+    );
+
+    // a running dgrs seat lowered from the page is stopped now and not started again: the
+    // owner's own 重開 asks (ebab8 17:09, 3e53b PREREAD-next-host-reopen L3)
+    let wd = harness::seat_dir(dir.path(), "dg");
+    let (dg, _) = d.open("dgrs", &wd).await;
+    let less: Vec<&str> = aibd::perm_tpl::gives_now("dgrs")
+        .iter()
+        .copied()
+        .filter(|k| *k != "brain")
+        .collect();
+    let add = |ticket: Option<&str>| {
+        let mut b = json!({"type": "perm_template_add", "name": "少一點", "base": "dgrs",
+                           "items": items(&less)});
+        if let Some(t) = ticket {
+            b["ticket"] = json!(t);
+        }
+        b
+    };
+    let asked = n.load(Ordering::SeqCst);
+    let r = act(&d, &page, add(None)).await;
+    assert_eq!(r.code, 202, "{}", r.body);
+    let at = r.json["ticket"].as_str().unwrap().to_owned();
+    answered(&n, asked + 1).await;
+    let r = act(&d, &page, add(Some(&at))).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let uid = r.json["tpl_uid"].as_str().unwrap().to_owned();
+    assert!(
+        !running(&d, &dg).await.is_empty(),
+        "reason: dgrs_seat_not_running"
+    );
+    let r = act(
+        &d,
+        &page,
+        json!({"type": "perm_template_apply", "seat_id": dg, "tpl_uid": uid, "rev": 1}),
+    )
+    .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(r.json["pending_restart"], true, "{}", r.body);
+    assert_eq!(
+        r.json["stopped"], true,
+        "reason: lowered_dgrs_seat_kept_running {}",
+        r.body
+    );
+    assert!(
+        r.json.get("restarting").is_none(),
+        "reason: lowered_dgrs_seat_restarted {}",
+        r.body
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(
+        running(&d, &dg).await.is_empty(),
+        "reason: lowered_dgrs_seat_runs"
     );
     d.shutdown().await;
 }

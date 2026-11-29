@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# HR1–HR10 (c2f0b DESIGN-host-reopen-owner r1; 3e53b PREREAD-host-reopen-owner 11-29): a host seat
+# HR1–HR12 (c2f0b DESIGN-host-reopen-owner r1; 3e53b PREREAD-host-reopen-owner 11-29): a host seat
 # started again from the page (重開 / 換模型 / 清對話) asks the owner, each act with its own ticket
 # bound to the seat, the act and every host as it is now; a seat with no mode is refused; a host
 # seat takes no permission template, and a lowered dgrs seat waits for the owner's own 重開.
@@ -63,4 +63,12 @@ pw() { python3 -I scripts/knife.py crates/aibd/src/perm_apply.rs "$1" "$2" --exp
 pw '    if mode == "host" {' \
    '    if mode == "host" && false {' \
    a_host_seat_started_again_from_the_page_asks_the_owner_each_time
-echo "knives-host-reopen: 10/10 bite"
+# HR11 a lowered dgrs seat is restarted by aibd, nobody asked (the call, not the judgement)
+pw '    if waits {' \
+   '    if waits && false {' \
+   a_host_seat_started_again_from_the_page_asks_the_owner_each_time
+# HR12 a lowered dgrs seat keeps running with its old permissions (ebab8 17:09 L3)
+pw '    if !waits && st.sessions.in_turn(seat_id) {' \
+   '    if waits || st.sessions.in_turn(seat_id) {' \
+   a_host_seat_started_again_from_the_page_asks_the_owner_each_time
+echo "knives-host-reopen: 12/12 bite"
