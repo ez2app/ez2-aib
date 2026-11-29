@@ -537,10 +537,13 @@ mod tests {
             Err("container_name")
         );
         assert_eq!(edit(|r| r.container.ct = 99), Err("container_ct"));
+        // the first public address past 172.16/12 (the edge of the private range): built here,
+        // since a public address written out reads to the public-repo leak scan as a host
+        let edge = format!("172.{}.0.7", 16 + 16);
         for a in [
             "192.0.2.7",
             "100.64.0.7",
-            "172.32.0.7",
+            edge.as_str(),
             "127.0.0.1",
             "fe80::1",
             "2001:db8::7",

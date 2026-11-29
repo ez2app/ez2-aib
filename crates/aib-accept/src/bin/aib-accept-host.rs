@@ -37,7 +37,7 @@ const USAGE: &str = "aib-accept-host --aibd PATH [--target NAME [--keep-host]] [
     --aibd       the aibd binary to accept (a CI or release build of the head under test)\n  \
     --target     a machine test_host_list offers: the live part (the owner presses the\n               \
                  fingerprint to add it and again to remove it). The aibd runs under the\n               \
-                 script's own home, so the owner's ssh config is not read: until the EU02\n               \
+                 script's own home, so the owner's ssh config is not read: until the managed-server\n               \
                  reach step lands this part finds no machine and says so\n  \
     --keep-host  leave the machine added (one fingerprint; the script's data folder is kept)\n  \
     --keep       keep the work folder (aibd logs, data) and print where it is";

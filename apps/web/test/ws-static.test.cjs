@@ -2482,7 +2482,7 @@ const hsChecks = (async () => {
     await F.hsClick(mk('[data-hsok]')); const ad2 = store.acts.find(([t]) => t === 'managed_host_add');
     ok(ad2 && ad2[1].hostkey === 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexample' && ad2[1].reach_from === '198.51.100.7' && S.hs.reach && S.hs.reach.line === RL, 'reason: hs_server_reach_line ' + JSON.stringify(ad2));
     let hh = F.hsRow(S.add); ok(hh.includes('<code class="hsrl">' + RL.replace(/"/g, '&quot;') + '</code>') && /data-hscopy="1">複製這一行</.test(hh) && hh.includes('由開站簽核單放上去') && !/終端機/.test(hh), 'reason: hs_server_reach_shown');
-    store.reply.managed_host_add = { done: true, id: 'h4', reach_line: 'restrict,command="x",from="1.2.3.4" ssh-rsa AAAA evil\nmore' }; await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good); await F.hsClick(mk('[data-hsok]'));
+    store.reply.managed_host_add = { done: true, id: 'h4', reach_line: 'restrict,command="x",from="203.0.113.4" ssh-rsa AAAA evil\nmore' }; await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good); await F.hsClick(mk('[data-hsok]'));
     ok(S.hs.reach === null && !/hsrl/.test(F.hsRow(S.add)), 'reason: hs_server_reach_shape_checked');
     // 3e53b L1:50339 沒填 from 也回 reach_line ⇒ 照樣畫、可複製,另加一句不限來源;有 from 時不出那句
     { const RN = 'restrict,command="echo OK reach" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexample aibd-reach'; store.reply.managed_host_add = { done: true, id: 'h5', reach_line: RN }; await F.hsClick(mk('[data-hsnew]')); Object.assign(S.hs.f, good); await F.hsClick(mk('[data-hsok]'));

@@ -15,7 +15,7 @@
 //!   ProxyCommand `ssh -F <file> -W '[%h]:%p' aib-hop` for the shell with the `-F` value as given
 //!   and unquoted, so a folder with a blank (`Application Support`, a Windows user name) cut it
 //!   (ebab8 11-29 10:36, host_exec rc 255 "Can't open user config file
-//!   /Users/andyimkt/Library/Application"); a bare name has no blank to cut;
+//!   /Users/someone/Library/Application"); a bare name has no blank to cut;
 //! - both files under `<data>/run/hk/` with a random name, made new (never an existing file),
 //!   owner-only, removed when the run ends ([`RunFiles`]) and at start-up ([`clear_stale`]).
 //!
@@ -536,7 +536,7 @@ mod tests {
     }
 
     /// ebab8 11-29 10:36 (Andy's first host_exec: rc 255, "Can't open user config file
-    /// /Users/andyimkt/Library/Application"): a real ssh, started the way host_exec starts it,
+    /// /Users/someone/Library/Application"): a real ssh, started the way host_exec starts it,
     /// in a run folder under "Application Support", through the jump. Nothing listens on the
     /// jump's port, so the run ends at the jump; what it says shows the jump's ssh read this
     /// run's file (its address and port are written nowhere else) and was not cut at the blank.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
 # host_exec through the jump from a folder with a blank (ebab8 11-29 10:36: rc 255, "Can't open user config file
-# /Users/andyimkt/Library/Application"): -F names the run file alone and ssh starts in the run folder.
+# /Users/someone/Library/Application"): -F names the run file alone and ssh starts in the run folder.
 # Each rule, broken, turns its own test red. Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
 set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

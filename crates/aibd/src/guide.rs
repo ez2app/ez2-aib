@@ -310,7 +310,7 @@ pub fn gather(
         first: spoken(store),
         open: store.a_seat_is_open().unwrap_or(false),
         record: read_record(data),
-        // a receipt test machine or a managed server added by hand (EU02, 6770f 11-28)
+        // a receipt test machine or a managed server added by hand (6770f 11-28)
         hosts: pinned(data).map(|t| t || servers.as_ref().is_ok_and(|s| !s.is_empty())),
         reach: crate::host_reach::guide_facts(data, servers),
         handoff,

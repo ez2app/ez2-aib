@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
 # MS1–MS10 (6770f 11-28, ebab8 21:56 派工 managed_host_add from:"manual" kind=server; DESIGN-host-steps
-# r1 B2): a managed server (EU02) is registered by hand, never taken on a host key seen first, an IP
+# r1 B2): a managed server is registered by hand, never taken on a host key seen first, an IP
 # literal only, reached as a server and never offered for handoff. Each knife breaks one rule and
 # turns its test red; nothing connects. Run from the repo root.
 set -euo pipefail
