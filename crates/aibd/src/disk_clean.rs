@@ -3358,6 +3358,68 @@ mod tests {
         assert!(p.exists());
     }
 
+    /// The plan's own look at C4. `apply` as a whole cannot tell this look from the one right
+    /// before the move (either alone answers "changed"), so each has a test of its own.
+    #[cfg(unix)]
+    #[test]
+    fn the_plan_does_not_take_an_entry_replaced_after_the_scan() {
+        let t = claude_home();
+        let rules = [rule("claude-old")];
+        let scan = scan_of(t.path(), &rules);
+        let p = versions(t.path()).join("2.0.1");
+        std::fs::rename(&p, t.path().join("kept-old")).unwrap();
+        put(&p, 1000);
+        let plan = plan_apply(
+            &scan,
+            &["c_0".into()],
+            &rules,
+            &roots(t.path()),
+            Some(&[]),
+            later(),
+        );
+        assert_eq!(
+            plan,
+            vec![Planned::Skip {
+                id: "c_0".into(),
+                reason: "changed"
+            }],
+            "reason: replaced_entry_planned"
+        );
+    }
+
+    /// The look right before the move: the entry is swapped after the plan said "move".
+    #[cfg(unix)]
+    #[test]
+    fn an_entry_replaced_after_the_plan_is_not_moved() {
+        let t = claude_home();
+        let rules = [rule("claude-old")];
+        let scan = scan_of(t.path(), &rules);
+        let plan = plan_apply(
+            &scan,
+            &["c_0".into()],
+            &rules,
+            &roots(t.path()),
+            Some(&[]),
+            later(),
+        );
+        assert!(matches!(plan[0], Planned::Move { .. }), "{plan:?}");
+        let p = versions(t.path()).join("2.0.1");
+        std::fs::rename(&p, t.path().join("kept-old")).unwrap();
+        put(&p, 1000);
+        let trash = t.path().join("aib/trash");
+        let done = run_apply(&scan, &plan, &trash, later());
+        assert_eq!(
+            done,
+            vec![Done::Skipped {
+                id: "c_0".into(),
+                reason: "changed"
+            }],
+            "reason: replaced_entry_moved_after_plan"
+        );
+        assert!(p.exists());
+        assert!(t.path().join("kept-old").exists());
+    }
+
     /// 3e53b M1 / C1: the page sends ids; a path, or anything else, is refused.
     #[test]
     fn clean_apply_takes_ids_only() {
