@@ -596,6 +596,37 @@ pub fn fold_gate_into_work_settings(argv: &mut [String], gate_json: &str) -> boo
     true
 }
 
+/// 3e53b 11-29 15:33 (host-seat three hands, 1c): a work seat reads nothing outside its folder
+/// by claude's general rule (`blockReadsOutsideWorkingDirectories`), but aibd's own `trusted/`
+/// (the partner keys: the b key is a whole shell on the container) is named as well, in the
+/// one `--settings` value that holds `sandbox`, so it no longer rests on that rule alone.
+/// `false` when there is no such value: the caller does not open the seat.
+pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> bool {
+    let Some(i) = argv.windows(2).position(|w| {
+        w[0] == "--settings"
+            && serde_json::from_str::<serde_json::Value>(&w[1])
+                .is_ok_and(|v| v.get("sandbox").is_some())
+    }) else {
+        return false;
+    };
+    let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&argv[i + 1]) else {
+        return false;
+    };
+    let trusted = std::path::Path::new(data_dir).join("trusted");
+    let Some(trusted) = trusted.to_str() else {
+        return false;
+    };
+    let Some(deny) = v
+        .pointer_mut("/sandbox/filesystem/denyRead")
+        .and_then(serde_json::Value::as_array_mut)
+    else {
+        return false;
+    };
+    deny.push(serde_json::Value::String(trusted.to_owned()));
+    argv[i + 1] = v.to_string();
+    true
+}
+
 /// Where [`gate_settings`] is kept: next to the talk config, `gate-<start>.json`.
 pub fn gate_settings_path(config_path: &std::path::Path) -> std::path::PathBuf {
     let name = config_path
@@ -2726,6 +2757,9 @@ async fn open_checked_inner(
         let Some(data) = private.parent().and_then(|d| d.to_str()).map(str::to_owned) else {
             return internal();
         };
+        if req.mode == "work" && !deny_trusted_in_work_settings(a, &data) {
+            return internal();
+        }
         let work_gate = (now_gate_on() && req.mode == "work").then(|| gate_settings(exe, &data));
         let (exe, dry, start) = (exe.to_owned(), req.dry_run, session_uuid.clone());
         let kept = tokio::task::spawn_blocking(move || {
@@ -3515,6 +3549,54 @@ mod tests {
         let mut plain = vec!["--settings".to_owned(), other.to_owned()];
         assert!(!fold_gate_into_work_settings(&mut plain, &gate));
         assert_eq!(plain[1], other, "reason: folded_into_other_settings");
+    }
+
+    #[test]
+    fn a_work_seat_is_read_denied_aibds_trusted_folder() {
+        let mut argv = aib_seatopen::pipe_argv(
+            "claude",
+            "work",
+            None,
+            "0f1e2d3c-4b5a-4968-8776-655443322110",
+        )
+        .unwrap();
+        let before: Vec<serde_json::Value> = argv
+            .windows(2)
+            .filter(|w| w[0] == "--settings")
+            .filter_map(|w| serde_json::from_str(&w[1]).ok())
+            .collect();
+        assert!(deny_trusted_in_work_settings(&mut argv, "/var/aibd data"));
+        let after: Vec<serde_json::Value> = argv
+            .windows(2)
+            .filter(|w| w[0] == "--settings")
+            .filter_map(|w| serde_json::from_str(&w[1]).ok())
+            .collect();
+        assert_eq!(after.len(), 1, "reason: second_settings");
+        let deny = after[0]["sandbox"]["filesystem"]["denyRead"]
+            .as_array()
+            .unwrap();
+        let want = std::path::Path::new("/var/aibd data").join("trusted");
+        assert!(
+            deny.iter().any(|d| d.as_str() == want.to_str()),
+            "reason: trusted_not_denied {deny:?}"
+        );
+        // what was denied stays denied, the rest of the settings is untouched
+        for d in before[0]["sandbox"]["filesystem"]["denyRead"]
+            .as_array()
+            .unwrap()
+        {
+            assert!(deny.contains(d), "reason: earlier_deny_dropped {d}");
+        }
+        assert_eq!(
+            after[0]["permissions"], before[0]["permissions"],
+            "reason: permissions_changed"
+        );
+        assert_eq!(after[0]["sandbox"]["enabled"], true, "reason: sandbox_off");
+        // no sandbox settings: refused, nothing changed (the open is refused, never unsandboxed)
+        let other = r#"{"permissions":{}}"#;
+        let mut plain = vec!["--settings".to_owned(), other.to_owned()];
+        assert!(!deny_trusted_in_work_settings(&mut plain, "/var/aibd"));
+        assert_eq!(plain[1], other, "reason: denied_into_other_settings");
     }
 
     #[test]
