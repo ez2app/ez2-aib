@@ -157,3 +157,5 @@ k '<div class="aplab apgold">${esc(hsW('\''ct'\''))}</div>${rows}' '<div class="
 k 'const r = await fingerAct(HS_ACTS.remove, { id });' 'const r = await act(HS_ACTS.remove, { id });'
 # PGHRM2(收回的確認卡要講會停掉)
 k ', ['\''之後'\'', '\''用它的夥伴之後連不到,正在跑的會被停掉'\'', true]]]; },' ']]; },'
+# PGHRM3(要指紋的 act 改成 act() 直接叫)
+k 'await fingerAct('\''seat_restart'\'', { seat_id: rs.dataset.restart' 'await act('\''seat_restart'\'', { seat_id: rs.dataset.restart'
