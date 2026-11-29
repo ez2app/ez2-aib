@@ -49,6 +49,18 @@ ti '    if mode == Some("safe") {' \
 tu '    (!sender_is_person && to_mode == Some("host")).then_some(crate::seat_send::HOST_PERSON_ONLY)' \
    '    (false && !sender_is_person && to_mode == Some("host")).then_some(crate::seat_send::HOST_PERSON_ONLY) // knife' \
    a_seats_post_does_not_call_a_host_seat_and_the_owners_does
+# TH4d the refused call of a host seat goes back without its words (3e53b 30b3176e2a L1)
+tu '                if let Some(words) = code.as_str().and_then(crate::seat_send::refusal_help) {' \
+   '                if let Some(words) = code.as_str().and_then(crate::seat_send::refusal_help).filter(|_| false) { // knife' \
+   a_refused_call_of_a_host_seat_says_what_to_do_next
+# TH4f a carried pairing's refused call goes back without its re-confirm key
+tu '                if let Some(act) = d.item.get("reconfirm_act") {' \
+   '                if let Some(act) = d.item.get("reconfirm_act_knife") { // knife' \
+   a_refused_call_of_a_host_seat_says_what_to_do_next
+# TH4e the seat's tool drops the words of a refused call
+mc '    let words = c["failed_message"].as_str().map(|w| format!(":{w}"));' \
+   '    let words = c["failed_message_knife"].as_str().map(|w| format!(":{w}")); // knife' \
+   a_seat_posts_in_a_thread_and_calls_another_seat
 # TH5 a post over 32 KiB is written
 tg '    if text.trim().is_empty() || text.len() > BODY_MAX {' \
    '    if text.trim().is_empty() || (text.len() > BODY_MAX && false) { // knife' \

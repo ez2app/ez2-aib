@@ -270,6 +270,15 @@ fn post_object(
             });
             if let (Some(code), Some(m)) = (d.item.get("failed_code"), c.as_object_mut()) {
                 m.insert("failed_code".into(), code.clone());
+                // a carried pairing's refusal names its re-confirm key, as the seat box's
+                // does (the row kept it and the page never got it: 6de29858cc)
+                if let Some(act) = d.item.get("reconfirm_act") {
+                    m.insert("reconfirm_act".into(), act.clone());
+                }
+                // what the sender does next, where the code has words of its own
+                if let Some(words) = code.as_str().and_then(crate::seat_send::refusal_help) {
+                    m.insert("failed_message".into(), json!(words));
+                }
             }
             c
         })
@@ -1444,6 +1453,63 @@ mod tests {
         let burst: Vec<(i64, String)> = (0..20).map(|_| (5000, "human".into())).collect();
         assert_eq!(pace(&burst, 5030, true), Err("thread_rate_limited"));
         assert_eq!(pace(&burst, 5060, true), Ok(()));
+    }
+
+    /// 3e53b 30b3176e2a L1: the refused call of a host seat carries the words a seat's letter
+    /// is refused with (one function); a code with no words of its own carries none.
+    #[test]
+    fn a_refused_call_of_a_host_seat_says_what_to_do_next() {
+        let row = |id: &str, to: &str, item: Map<String, Value>| MessageRow {
+            message_id: id.into(),
+            thread_id: "t_1".into(),
+            from_key: "seat:a".into(),
+            to_key: to.into(),
+            created: String::new(),
+            created_unix: 0,
+            updated: String::new(),
+            rev: 1,
+            item,
+            body: Some("x".into()),
+            body_sha256: String::new(),
+            len: 1,
+            idem_owner: None,
+            idem_key: None,
+            journaled: false,
+        };
+        let call = |code: &str| {
+            let mut item = Map::new();
+            item.insert("post_id".into(), json!("q_p"));
+            item.insert("status".into(), json!("queued"));
+            item.insert("failed".into(), json!(true));
+            item.insert("failed_code".into(), json!(code));
+            item
+        };
+        let post = row("q_p", "t_1", Map::new());
+        let mut carried = call("carried_pair_safe_seats_only");
+        carried.insert("reconfirm_act".into(), json!("type_host"));
+        let calls = [
+            row("q_h", "seat:h", call(crate::seat_send::HOST_PERSON_ONLY)),
+            row("q_d", "seat:d", call("safe_cannot_send_to_dgrs")),
+            row("q_c", "seat:c", carried),
+        ];
+        let o = post_object(&post, None, &calls, &[], "seat:a", true);
+        assert_eq!(o["calls"][0]["failed_code"], "host_seat_person_only", "{o}");
+        assert_eq!(
+            o["calls"][0]["failed_message"],
+            json!(crate::seat_send::refusal_words(
+                crate::seat_send::HOST_PERSON_ONLY
+            )),
+            "reason: refused_call_without_words {o}"
+        );
+        assert_eq!(o["calls"][0]["state"], "failed", "{o}");
+        assert_eq!(o["calls"][1]["failed_code"], "safe_cannot_send_to_dgrs");
+        assert!(o["calls"][1].get("failed_message").is_none(), "{o}");
+        assert!(o["calls"][1].get("reconfirm_act").is_none(), "{o}");
+        // a carried pairing's refused call names the key its re-confirm is for
+        assert_eq!(
+            o["calls"][2]["reconfirm_act"], "type_host",
+            "reason: carried_call_without_its_key {o}"
+        );
     }
 
     /// Andy 11-29 12:1x: in a conversation a host seat is called by the owner alone.

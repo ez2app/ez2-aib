@@ -1531,6 +1531,22 @@ fn thread_open(c: &Client, args: &Value) -> Result<String, String> {
     ))
 }
 
+/// One called seat of a post, as the seat that posted reads it: the seat and the call's state;
+/// a call aibd refused also says why (its code) and, where aibd gave them, the words for what
+/// to do next (3e53b 30b3176e2a L1: a seat that calls a host seat is told to report to the
+/// owner, not left with a code to work around).
+fn called_words(c: &Value) -> String {
+    let why = c["failed_code"].as_str().map(|code| format!("({code})"));
+    let words = c["failed_message"].as_str().map(|w| format!(":{w}"));
+    format!(
+        "{} {}{}{}",
+        c["seat"].as_str().unwrap_or("?"),
+        c["state"].as_str().unwrap_or("?"),
+        why.unwrap_or_default(),
+        words.unwrap_or_default()
+    )
+}
+
 /// `thread_send`: the post; `to` passes through as given (aibd checks it is members or "all").
 fn thread_send(c: &Client, args: &Value, call: &Value) -> Result<String, String> {
     let (Some(t), Some(text)) = (args["thread_id"].as_str(), args["text"].as_str()) else {
@@ -1545,17 +1561,7 @@ fn thread_send(c: &Client, args: &Value, call: &Value) -> Result<String, String>
     let r = c.request("POST", "/api/v1/act", Some(body))?;
     let called: Vec<String> = r["post"]["calls"]
         .as_array()
-        .map(|a| {
-            a.iter()
-                .map(|c| {
-                    format!(
-                        "{} {}",
-                        c["seat"].as_str().unwrap_or("?"),
-                        c["state"].as_str().unwrap_or("?")
-                    )
-                })
-                .collect()
-        })
+        .map(|a| a.iter().map(called_words).collect())
         .unwrap_or_default();
     Ok(format!(
         "已貼出 {}{}",
@@ -4413,6 +4419,18 @@ mod tests {
         assert!(
             said.contains("msg_9") && said.contains("seat:b queued"),
             "{said}"
+        );
+        // a refused call says why and what to do next, in the words aibd gave
+        let refused = json!({"seat": "seat:h", "state": "failed",
+            "failed_code": "host_seat_person_only", "failed_message": "請回報本人"});
+        assert_eq!(
+            called_words(&refused),
+            "seat:h failed(host_seat_person_only):請回報本人",
+            "reason: refused_call_without_its_words"
+        );
+        assert_eq!(
+            called_words(&json!({"seat": "seat:b", "state": "queued"})),
+            "seat:b queued"
         );
         let req = server.join().unwrap();
         let b = body_of(&req[0]);

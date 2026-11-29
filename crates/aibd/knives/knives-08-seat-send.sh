@@ -91,3 +91,11 @@ ss '        None if by_person(r) => person_line(text),' \
 ss '    if to_mode == Some("host") {' \
    '    if false && to_mode == Some("host") { // knife' \
    no_seat_and_no_work_order_reaches_a_host_seat
+# SS-H2 a row a user folder page queued is written to a work or a host seat (3e53b 30b3176e2a (a))
+ss '    if let Some((code, _)) = crate::seat_input::limited_page_refused(user_page, false, to_mode) {' \
+   '    if let Some((code, _)) = crate::seat_input::limited_page_refused(user_page && false, false, to_mode) { // knife' \
+   a_user_pages_queued_row_is_written_to_a_safe_seat_only
+# SS-H3 the redeliver's person branch does not read the row's user_page mark
+ss '            let user_page = r.item.get("user_page").and_then(Value::as_bool) == Some(true);' \
+   '            let user_page = r.item.get("user_page_knife").and_then(Value::as_bool) == Some(true); // knife' \
+   a_user_pages_queued_row_is_written_to_a_safe_seat_only

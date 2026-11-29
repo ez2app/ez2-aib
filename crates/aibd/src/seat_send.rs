@@ -79,10 +79,36 @@ pub const HOST_PERSON_ONLY: &str = "host_seat_person_only";
 
 /// What the sender of a refused letter is told, in words it can act on.
 pub fn refusal_words(code: &str) -> &'static str {
-    if code == HOST_PERSON_ONLY {
-        "管主機的席只收本人的字,請回報本人,由本人轉給它 (a host seat takes the owner's words only: report to the owner)"
+    refusal_help(code).unwrap_or("not sent")
+}
+
+/// The words of a refusal that has its own (what the sender does next), `None` for a code that
+/// has none. One place for a seat's letter (the 403's message) and for a call in a
+/// conversation (the refused call's `failed_message`, 3e53b 30b3176e2a L1: a seat that reads
+/// only a code may try another way instead of reporting to the owner).
+pub fn refusal_help(code: &str) -> Option<&'static str> {
+    (code == HOST_PERSON_ONLY).then_some(
+        "管主機的席只收本人的字,請回報本人,由本人轉給它 (a host seat takes the owner's words only: report to the owner)",
+    )
+}
+
+/// Whether a row the person's page queued is written to its seat now (the row's `user_page`
+/// mark, the seat's mode now). A user folder page's words reach safe seats only, when they are
+/// written as when they were posted (3e53b 30b3176e2a (a): a row such a page queued before the
+/// conversation held it to safe seats would still be written to a work or a host seat at its
+/// start); the owner's own reach any seat whose mode takes input, as on the page.
+pub fn person_row_may_reach(
+    user_page: bool,
+    to_mode: Option<&str>,
+    dgrs_on: bool,
+) -> Result<(), &'static str> {
+    if let Some((code, _)) = crate::seat_input::limited_page_refused(user_page, false, to_mode) {
+        return Err(code);
+    }
+    if mode_takes_input(to_mode, dgrs_on) {
+        Ok(())
     } else {
-        "not sent"
+        Err("seat_mode_takes_no_input")
     }
 }
 
@@ -924,12 +950,14 @@ pub async fn redeliver(st: AppState, seat: String) {
                 dgrs_on,
             )
         } else if by_person(&r) {
-            // the person may type to any seat whose mode takes input (as on the page)
-            if mode_takes_input(to_mode.as_deref(), crate::seat_input::dgrs_input_on()) {
-                Ok(())
-            } else {
-                Err("seat_mode_takes_no_input")
-            }
+            // the person may type to any seat whose mode takes input (as on the page); a
+            // user folder page's row is not the person's own
+            let user_page = r.item.get("user_page").and_then(Value::as_bool) == Some(true);
+            person_row_may_reach(
+                user_page,
+                to_mode.as_deref(),
+                crate::seat_input::dgrs_input_on(),
+            )
         } else {
             may_send(
                 mode_of(&from).as_deref(),
@@ -1937,6 +1965,55 @@ mod tests {
         // the sender is told what to do
         assert!(refusal_words(HOST_PERSON_ONLY).contains("回報本人"));
         assert_eq!(refusal_words("safe_cannot_send_to_dgrs"), "not sent");
+        assert_eq!(
+            super::refusal_help(HOST_PERSON_ONLY),
+            Some(refusal_words(HOST_PERSON_ONLY))
+        );
+        assert_eq!(super::refusal_help("safe_cannot_send_to_dgrs"), None);
+    }
+
+    /// 3e53b 30b3176e2a (a): a row a user folder page queued is written to a safe seat only,
+    /// judged when it is written; the owner's own row goes to any seat that takes input.
+    #[test]
+    fn a_user_pages_queued_row_is_written_to_a_safe_seat_only() {
+        use super::person_row_may_reach as reach;
+        for dgrs_on in [false, true] {
+            assert_eq!(reach(true, Some("safe"), dgrs_on), Ok(()));
+            for mode in [Some("work"), Some("host"), Some("dgrs"), None] {
+                assert_eq!(
+                    reach(true, mode, dgrs_on),
+                    Err("user_page_safe_seats_only"),
+                    "reason: user_page_row_written {mode:?}"
+                );
+            }
+            // the owner's own: as before
+            for mode in [Some("safe"), Some("work"), Some("host")] {
+                assert_eq!(
+                    reach(false, mode, dgrs_on),
+                    if mode_takes_input(mode, dgrs_on) {
+                        Ok(())
+                    } else {
+                        Err("seat_mode_takes_no_input")
+                    },
+                    "reason: owner_row_changed {mode:?}"
+                );
+            }
+        }
+        assert_eq!(reach(false, Some("host"), false), Ok(()));
+        assert_eq!(reach(false, Some("dgrs"), true), Ok(()));
+        assert_eq!(
+            reach(false, Some("dgrs"), false),
+            Err("seat_mode_takes_no_input")
+        );
+        // the wiring: the person's branch of a redeliver asks this, with the row's own mark
+        let src = include_str!("seat_send.rs");
+        let at = src.find("} else if by_person(&r) {").unwrap();
+        let branch: String = src[at..].chars().take(600).collect();
+        assert!(
+            branch.contains(r#"r.item.get("user_page")"#)
+                && branch.contains("person_row_may_reach("),
+            "reason: redeliver_does_not_ask"
+        );
     }
 
     /// safe never sends to dgrs; dgrs may send to safe; a seat that takes no input is refused.
