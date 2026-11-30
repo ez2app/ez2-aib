@@ -712,7 +712,14 @@ pub fn work_deny_list(
 /// `false`: not added (no such value, a folder not read, no home folder), and the caller
 /// does not open the seat.
 pub fn deny_rest_in_work_settings(argv: &mut [String], data_dir: &str, cwd: &str) -> bool {
-    let real = |p: &str| std::fs::canonicalize(p).unwrap_or_else(|_| std::path::PathBuf::from(p));
+    // both or neither: a folder written one way and the seat's own the other (/var against
+    // /private/var) would deny the seat its own code; not resolved ⇒ not opened (3e53b
+    // REVIEW-denyall N3)
+    let (Ok(data_real), Ok(cwd_real)) =
+        (std::fs::canonicalize(data_dir), std::fs::canonicalize(cwd))
+    else {
+        return false;
+    };
     let Some(home) = home_dir(|k| std::env::var(k).ok()) else {
         return false;
     };
@@ -722,7 +729,7 @@ pub fn deny_rest_in_work_settings(argv: &mut [String], data_dir: &str, cwd: &str
             .map(|e| e.ok().map(|e| e.file_name()))
             .collect()
     };
-    let Some(paths) = work_deny_list(&real(data_dir), &real(cwd), Some(&home), &list) else {
+    let Some(paths) = work_deny_list(&data_real, &cwd_real, Some(&home), &list) else {
         return false;
     };
     add_deny_read(argv, &paths)
@@ -3808,6 +3815,36 @@ mod tests {
                 .contains("!crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)\n        {\n            return Err(Skip::Start);"),
             "reason: restart_does_not_ask"
         );
+    }
+
+    /// A seat folder that cannot be resolved is not opened, rather than opened with its own way
+    /// denied (3e53b REVIEW-denyall N3); the same call with the folder there adds the list.
+    #[test]
+    fn a_work_seat_whose_folder_cannot_be_resolved_is_not_opened() {
+        let d = tempfile::tempdir().unwrap();
+        // already resolved, so only the seat folder's own lookup can fail
+        let data = std::fs::canonicalize(d.path()).unwrap().join("data dir");
+        let seat = data.join("sessions").join("seat_n");
+        std::fs::create_dir_all(&seat).unwrap();
+        let argv = || {
+            vec![
+                "--settings".to_string(),
+                r#"{"sandbox":{"filesystem":{"denyRead":[]}}}"#.to_string(),
+            ]
+        };
+        let mut a = argv();
+        assert!(
+            deny_rest_in_work_settings(&mut a, data.to_str().unwrap(), seat.to_str().unwrap()),
+            "reason: control_not_added {a:?}"
+        );
+        assert!(a[1].contains("pair-key"), "reason: control_empty {a:?}");
+        let gone = data.join("sessions").join("seat_gone");
+        let mut b = argv();
+        assert!(
+            !deny_rest_in_work_settings(&mut b, data.to_str().unwrap(), gone.to_str().unwrap()),
+            "reason: unresolved_opened {b:?}"
+        );
+        assert_eq!(b, argv(), "reason: unresolved_written");
     }
 
     /// The same `--settings` value is written three times before a work seat starts (trusted,

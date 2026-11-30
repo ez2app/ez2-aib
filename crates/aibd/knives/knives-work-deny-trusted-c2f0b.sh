@@ -69,3 +69,8 @@ dt crates/aibd/src/revive.rs \
    '        if mode == "work" && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)' \
    '        if mode == "work" && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd) && false' \
    a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
+# DT13 a seat folder that cannot be resolved is used as written and the seat opens (3e53b REVIEW-denyall N3)
+dt crates/aibd/src/seats.rs \
+   '        (std::fs::canonicalize(data_dir), std::fs::canonicalize(cwd))' \
+   '        (std::fs::canonicalize(data_dir), std::fs::canonicalize(cwd).or_else(|_| Ok::<_, std::io::Error>(std::path::PathBuf::from(cwd)))) // knife' \
+   a_work_seat_whose_folder_cannot_be_resolved_is_not_opened
