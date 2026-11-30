@@ -13,7 +13,7 @@ kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
 # EZ1 沒有這個動作也畫入口
 k 'hasAct('\''ez2_host_add'\'') !== true) return '\'''\'';' 'false) return '\'''\'';'
 # EZ2 私鑰照樣送出
-k 'if (/PRIVATEKEY/.test(String(E.code || '\'''\'')' 'if (/NEVERKEY/.test(String(E.code || '\'''\'')'
+k 'if (ezPriv(E.code)) {' 'if (false) {'
 # EZ3 不是憑證也送
 k 'if (!code) { E.msg = { bad: true, text: ezErr('\''ez2_code_shape'\'') }; return render(); }' ''
 # EZ4 加成功不清掉貼的碼
@@ -44,6 +44,14 @@ k 'b += t[i]; if' 'b = t[i]; if'
 k 'if (hasAct('\''ez2_host_key'\'') !== true) return;' 'return;'
 # EZ17 動作名照舊寫法送
 k 'ct_status: '\''ct-status'\'', disk' 'ct_status: '\''ct_status'\'', disk'
+# EZ18 私鑰按加入前還留在框裡
+k 'if (typeof ezTyped === '\''function'\'' && ezTyped(e.target)) return; ' ''
+# EZ19 PuTTY 私鑰不認得
+k '|PuTTY-User-Key-File|Private-Lines' ''
+# EZ20 清了值卻沒清框
+k 'el.value = '\'''\''; const E' 'const E'
+# EZ21 沒登記指紋顯示成沒有成功
+k 'owner_check_finger_not_enrolled: '\''owner_check_unavailable'\'', ' ''
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ez2card-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ez2card-fc7f9: 全咬"

@@ -5420,7 +5420,7 @@ lateChecks.push((async () => {
       hasAct: (t) => (o.acts || ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_host_remove']).includes(t),
       act: async (t, body) => { calls.push([t, body]); const r = reply[t]; if (r instanceof Error) throw r; return typeof r === 'function' ? r(body) : r; },
       fingerAct: async (t, body) => { calls.push(['fp:' + t, body]); const r = reply[t]; if (r instanceof Error) throw r; return r; } };
-    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.F = { EZ_W, ezHtml, ezAdd, ezRun, ezRemove, ezClick, ezS, ezLoad, ezLine };', box); return box; };
+    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.F = { EZ_W, ezHtml, ezAdd, ezRun, ezRemove, ezClick, ezS, ezLoad, ezLine, ezTyped };', box); return box; };
   const tick = () => new Promise((r) => setImmediate(r));
   const keys = (o) => Object.keys(o).sort().join();
   const q0 = mk(); ok(Object.keys(q0.F.EZ_W['zh-TW'].e).filter((k) => !['private_key', 'fail'].includes(k)).join() === (ws.split('const EZ_CODES = [')[1] || '').split(']')[0].replace(/'| /g, ''), 'reason: ez_every_backend_code_has_words');
@@ -5428,7 +5428,7 @@ lateChecks.push((async () => {
   ok(mk({ acts: [] }).F.ezHtml() === '', 'reason: ez_hidden_without_the_act');
   ok(!/(終端|指令列|ssh|terminal|command line|ターミナル|터미널)/i.test(JSON.stringify(q0.F.EZ_W)), 'reason: ez_never_points_at_a_terminal');
   const T0 = 'ssh-ed25519-cert-v01@openssh.com', CERT = T0 + '\n AAAAIHNzaC1lZDI1\n NTE5LWNlcnQt dQo=\n ez2-7d\n', ONE = T0 + ' AAAAIHNzaC1lZDI1NTE5LWNlcnQtdQo=';
-  const row = { id: 'h1', kind: 'ez2', code: '9f3a11c0', customer: 'someone', role: 'owner', expires_at: '2026-12-07T00:00:00Z', state: 'ok' };
+  const row = { id: 'h1', kind: 'ez2', code: '9f3a11c0', customer: 'someone', role: 'owner', expires_at: Date.UTC(2026, 11, 7) / 1000, state: 'ok' };
   const q = mk({ acts: ['ez2_host_key', 'ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_host_remove'] }); q.reply.ez2_host_list = { hosts: [Object.assign({ addr: '203.0.113.9', user: 'someuser' }, row), { id: 'bad id', code: 'X' }] }; q.reply.ez2_host_add = { done: true, host: row }; q.reply.ez2_host_key = { done: true, fingerprint: 'SHA256:abcdefghijklmnopqrstuvwxyz012345' };
   q.F.ezHtml(); await tick(); let h = q.F.ezHtml();
   ok(h.includes('Ez2 主機 #9f3a11c0') && !h.includes('203.0.113.9') && !h.includes('someuser') && !h.includes('someone') && !h.includes('bad id') && h.includes('有效到 2026-12-07') && h.includes('目前只能查看') && ['整體狀態', '容器狀態', '用量'].every((w) => h.includes('>' + w + '</button>')), 'reason: ez_card_shows_only_the_code ' + h.slice(0, 600));
@@ -5437,6 +5437,10 @@ lateChecks.push((async () => {
   ok(sent && JSON.stringify(sent[1]) === JSON.stringify({ code: ONE }) && q.F.ezS().code === '' && !q.F.ezS().form && q.F.ezS().msg.text === '已加入 Ez2 主機 #9f3a11c0', 'reason: ez_add_sends_one_line ' + JSON.stringify(sent));
   ok(q.F.ezLine(ONE + ' ez2-10m') === ONE && q.F.ezLine('ssh-ed25519-cert-v01@\nopenssh.com ' + ONE.split(' ')[1]) === ONE && q.F.ezLine('ssh-ed25519 AAAA') === '', 'reason: ez_line_rejoined');
   for (const [text, want] of [['-----BEGIN OPENSSH PRIVATE KEY-----\nabc', '你貼的是私鑰'], ['hello', '這不是完整的測試碼'], ['', '這不是完整的測試碼']]) { const p = mk(); p.F.ezS().code = text; await p.F.ezAdd(); ok(!p.calls.length && p.F.ezS().msg.text.includes(want) && (want !== '你貼的是私鑰' || p.F.ezS().code === ''), 'reason: ez_bad_paste_not_sent ' + want); }
+  for (const k of ['-----BEGIN OPENSSH PRIVATE KEY-----\nab', '-----BEGIN RSA PRIVATE\nKEY-----', 'PuTTY-User-Key-File-3: ssh-ed25519', 'x\nPrivate-Lines: 1']) { const p = mk(), el = { value: k }; p.F.ezS().code = 'half'; ok(p.F.ezTyped(el) === true && el.value === '' && p.F.ezS().code === '' && p.F.ezS().msg.text.includes('你貼的是私鑰') && !p.calls.length, 'reason: ez_private_key_wiped_as_typed ' + k.slice(0, 20));
+    p.F.ezS().code = k; await p.F.ezAdd(); ok(!p.calls.length && p.F.ezS().code === '', 'reason: ez_private_key_never_sent ' + k.slice(0, 20)); }
+  { const p = mk(), el = { value: ONE }; ok(p.F.ezTyped(el) === false && el.value === ONE, 'reason: ez_test_code_stays_in_the_box'); }
+  for (const [code, want] of [['ez2_body', '送出的內容不對'], ['owner_check_finger_not_enrolled', '沒辦法確認是你本人'], ['owner_check_none', '沒辦法確認是你本人']]) { const p = mk(); p.reply.ez2_host_add = Object.assign(new Error('x'), { code, body: { code } }); p.F.ezS().code = ONE; await p.F.ezAdd(); ok(p.F.ezS().msg.text.includes(want), 'reason: ez_backend_codes_have_words ' + code + ' ' + p.F.ezS().msg.text); }
   const ezE = (code, reason) => Object.assign(new Error('x'), { code, reason: reason || '', body: { code, reason } });
   for (const [code, why, want] of [['ez2_code_not_this_machine', '', '不是發給這台電腦的'], ['ez2_no_endpoint', 'ssh 203.0.113.9', '還沒準備好'], ['owner_check_not_approved', '', '沒有按下確認'], ['ez2_code_key_id', '', '內容不對'], ['203.0.113.9 refused', '', '沒有成功'], ['toString', '', '沒有成功']]) { const p = mk(); p.reply.ez2_host_add = ezE(code, why); p.F.ezS().code = ONE; await p.F.ezAdd(); ok(p.F.ezS().msg.bad && p.F.ezS().msg.text.includes(want) && !p.F.ezS().msg.text.includes('203.0') && p.F.ezS().code === ONE, 'reason: ez_closed_error_words ' + code + ' ' + p.F.ezS().msg.text); }
   q.reply.ez2_host_run = { done: true, lines: ['abcd2345 running', 'qrst6723 stopped <b>', 'from 203.0.113.9 and 2001:db8::5 at 12:30', 'x;rm now'] };
@@ -5450,7 +5454,7 @@ lateChecks.push((async () => {
   for (const [state, want] of [['expired', '測試碼已過期'], ['no_endpoint', '還沒準備好']]) { q.F.ezS().list[0].state = state; ok(/data-eza="status"[^>]* disabled/.test(q.F.ezHtml()) && q.F.ezHtml().includes(want), 'reason: ez_card_state ' + state); }
   await q.F.ezClick({ closest: () => ({ dataset: { ez: 'del', ezid: 'h1' } }) }); ok(!q.calls.some(([t]) => t === 'fp:ez2_host_remove') && q.F.ezHtml().includes('從這台拿掉 Ez2 主機 #9f3a11c0? 已發的測試碼最晚 2026-12-07 失效'), 'reason: ez_remove_asks_first');
   q.reply.ez2_host_remove = { done: true }; await q.F.ezClick({ closest: () => ({ dataset: { ez: 'delok', ezid: 'h1' } }) }); ok(q.calls.some(([t, x]) => t === 'fp:ez2_host_remove' && x.id === 'h1') && q.F.ezS().msg.text.startsWith('已拿掉 Ez2 主機 #9f3a11c0 · 已發的測試碼最晚 2026-12-07'), 'reason: ez_remove_sends');
-  ok(ws.includes("if (x.closest('[data-ez]') && await ezClick(x)) return;") && ws.includes("if (typeof ezHtml === 'function') m.th += ezHtml();") && ws.includes("e.target.dataset.ezf && S.ez) { S.ez[e.target.dataset.ezf] = e.target.value; return; }") && ws.includes("if (ezf) { const zi = document.querySelector('[data-ezf]');"), 'reason: ez_wired');
+  ok(ws.includes("if (x.closest('[data-ez]') && await ezClick(x)) return;") && ws.includes("if (typeof ezHtml === 'function') m.th += ezHtml();") && ws.includes("e.target.dataset.ezf && S.ez) { if (typeof ezTyped === 'function' && ezTyped(e.target)) return; S.ez[e.target.dataset.ezf] = e.target.value; return; }") && ws.includes("if (ezf) { const zi = document.querySelector('[data-ezf]');"), 'reason: ez_wired');
   ok(ws.includes("ez2_host_add: () => ['加入 Ez2 主機'") && ws.includes("ez2_host_remove: (b) =>"), 'reason: ez_fingerprint_cards');
 })());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
