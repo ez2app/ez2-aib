@@ -7,20 +7,30 @@
 //! from the host's own file, never from the client; the client gives only `SSH_ORIGINAL_COMMAND`.
 //!
 //! - The customer's containers come from a root-owned table (`<dir>/<customer>.list`, one
-//!   `ct <code> <vmid>` per line): a code is 8 random base32 letters, never the vmid (N1 / M7).
-//!   A table missing, not a plain file, not root-owned, writable by anyone else, or with one line
-//!   not of that shape ⇒ everything is refused (90856 13). One more line may say what the customer
-//!   bought, `plan <bytes>` (all their containers together; ebab8 11-30 甲, Andy 16:1x: the plan is
-//!   a cap shared by the containers, not a reservation); a second one, or bytes not plain digits
-//!   above 0, refuses everything too.
-//! - Actions (MVP, read-only, every known role): `status`, `ct-status <code>`, `disk` (its last line
-//!   `plan <bytes>` when the table has one, nothing when not: the card then says the cap is not
-//!   given, it never guesses one). Anything else
+//!   `ct <code> <vmid> <site> <domain>` per line; DESIGN-ez2host-batch1-shapes-6770f-1130 §1): a
+//!   code is 8 random base32 letters, never the vmid (N1 / M7); the site code is `s-` and 6 of
+//!   a–z 0–9 or `site` and 1–3 digits (the two forms the host's site records have); the main domain
+//!   is lowercase LDH, dotted, at most 63 (so a `site <domain> …` line fits aibd's 80). Code, vmid,
+//!   site code and domain are each at most once in all the tables. The old three-word line is
+//!   refused like any bad line (one shape only: the sheet checks the new tables with
+//!   `--check-tables --dir` before the gate is swapped). A table missing, not a plain file, not
+//!   root-owned, writable by anyone else, or with one line not of these shapes ⇒ everything is
+//!   refused (90856 13). One `plan <bytes>` line may say what the customer bought (all their
+//!   containers together; ebab8 11-30 甲, Andy 16:1x: a cap shared, not a reservation), one
+//!   `term <YYYY-MM-DD>` until when (Andy 11-30 23:0x); a second one, bytes not plain digits above
+//!   0, or not a real date, refuses everything too.
+//! - Actions (read-only, every known role): `status`, `ct-status <code>`, `disk` (by code, as
+//!   before); and by main domain only, sorted by it, no code / vmid / site code (DECISION-council-
+//!   ez2scope r1 §3 F2 / F3 / F6a, §10): `sites` (`site <domain> <state>`), `usage` (`disk` /
+//!   `mem` / `cpu` lines per site), `backup` (`backup <domain> <date|none|unknown>`, from the
+//!   root-written state file), `plan` (`plan <bytes|none>` / `term <date|none>` / `sites <n>`).
+//!   `unknown` = not read, never 0; `none` = the table or the file says there is none (the card
+//!   then says not given, it never guesses). Anything else
 //!   — another word, one more argument, a second space, a code not in this customer's table, a code
 //!   of another customer, a code that does not exist — is the same one line `gate_refused`, exit 2,
 //!   decided from the table before any container is asked (N3 / M8: no "found it, then refused").
-//! - Every answer lists only this customer's codes; no vmid, no count of anything else, no host
-//!   total (N2 / M9).
+//! - Every answer lists only this customer's codes or domains; no vmid, no count of anything else,
+//!   no host total (N2 / M9).
 //! - The container calls go through [`Pct`], so the same rules are tested with a fake (N5).
 
 use std::path::Path;
@@ -37,6 +47,22 @@ pub trait Pct {
     fn status(&self, vmid: u32) -> Result<String, ()>;
     /// The container's own root disk: (used bytes, size bytes).
     fn disk(&self, vmid: u32) -> Result<(u64, u64), ()>;
+    /// Memory and CPU of each container, as their cgroups say, in the same order; every part
+    /// `None` when not read. All asked together: the CPU is two reads a second apart.
+    fn usage(&self, vmids: &[u32]) -> Vec<Use>;
+}
+
+/// One container's memory and CPU (DECISION-council-ez2scope F3): `None` = not read, never 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Use {
+    /// bytes in use
+    pub mem: Option<u64>,
+    /// the limit: `Some(None)` = no limit (`max`)
+    pub mem_max: Option<Option<u64>>,
+    /// CPU used over the last second, in thousandths of one core
+    pub cpu: Option<u64>,
+    /// the CPU limit in thousandths of one core: `Some(None)` = no limit
+    pub cpu_max: Option<Option<u64>>,
 }
 
 /// One container of a customer.
@@ -44,6 +70,18 @@ pub trait Pct {
 pub struct Ct {
     pub code: String,
     pub vmid: u32,
+    /// the host's site code (`s-…` / `site…`): never in an answer
+    pub site: String,
+    /// the site's main domain: what the customer sees and names
+    pub domain: String,
+}
+
+/// What the table says the customer bought (`None` = the table has no such line).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Plan {
+    pub bytes: Option<u64>,
+    /// `(year, month, day)`
+    pub term: Option<(u16, u8, u8)>,
 }
 
 /// Who may own the table and how it may be read.
@@ -66,6 +104,63 @@ pub fn code_ok(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b))
 }
 
+/// A site code: `s-` and 6 of a–z 0–9, or `site` and 1–3 digits (the host's two forms).
+pub fn site_ok(s: &str) -> bool {
+    if let Some(r) = s.strip_prefix("s-") {
+        return r.len() == 6
+            && r.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    }
+    s.strip_prefix("site")
+        .is_some_and(|r| (1..=3).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The longest main domain: `disk <domain> <used> <size>` with 13-digit numbers (up to 9 TB) stays
+/// within the 80 aibd keeps of a line.
+pub const DOMAIN_MAX: usize = 47;
+
+/// A main domain: lowercase, at least two labels of a–z 0–9 `-` (not first or last), at most
+/// [`DOMAIN_MAX`] in all so one answer line stays within aibd's 80 (an IDN as its `xn--` form).
+pub fn domain_ok(s: &str) -> bool {
+    let labels: Vec<&str> = s.split('.').collect();
+    s.len() <= DOMAIN_MAX
+        && labels.len() >= 2
+        && labels.iter().all(|l| {
+            !l.is_empty()
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.bytes()
+                    .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+        })
+}
+
+/// `term <YYYY-MM-DD>`: a real date.
+fn term_date(s: &str) -> Option<(u16, u8, u8)> {
+    let b = s.as_bytes();
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    if b.len() != 10
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || !digits(0..4)
+        || !digits(5..7)
+        || !digits(8..10)
+    {
+        return None;
+    }
+    let y: u16 = s[0..4].parse().ok()?;
+    let m: u8 = s[5..7].parse().ok()?;
+    let d: u8 = s[8..10].parse().ok()?;
+    let leap = (y.is_multiple_of(4) && !y.is_multiple_of(100)) || y.is_multiple_of(400);
+    let days = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    (y >= 2000 && (1..=days).contains(&d)).then_some((y, m, d))
+}
+
 /// The customer's table, or `None` (refuse everything).
 pub fn read_table(dir: &Path, customer: &str, rule: TableRule) -> Option<Vec<Ct>> {
     read_table_plan(dir, customer, rule).map(|(cts, _)| cts)
@@ -79,9 +174,8 @@ fn plan_bytes(s: &str) -> Option<u64> {
     s.parse().ok().filter(|v| *v > 0)
 }
 
-/// The customer's table and the plan it names (`None` when the table has no `plan` line), or
-/// `None` (refuse everything).
-fn read_table_plan(dir: &Path, customer: &str, rule: TableRule) -> Option<(Vec<Ct>, Option<u64>)> {
+/// The customer's table and the plan it names, or `None` (refuse everything).
+fn read_table_plan(dir: &Path, customer: &str, rule: TableRule) -> Option<(Vec<Ct>, Plan)> {
     use std::os::unix::fs::MetadataExt;
     if !name_ok(customer) {
         return None;
@@ -117,7 +211,7 @@ fn read_table_plan(dir: &Path, customer: &str, rule: TableRule) -> Option<(Vec<C
     let mut text = String::new();
     std::io::Read::read_to_string(&mut f, &mut text).ok()?;
     let mut out: Vec<Ct> = Vec::new();
-    let mut plan: Option<u64> = None;
+    let mut plan = Plan::default();
     for line in text.lines() {
         let line = line.trim_end();
         if line.is_empty() || line.starts_with('#') {
@@ -125,33 +219,53 @@ fn read_table_plan(dir: &Path, customer: &str, rule: TableRule) -> Option<(Vec<C
         }
         let f: Vec<&str> = line.split(' ').collect();
         if let ["plan", bytes] = f.as_slice() {
-            if plan.is_some() {
+            if plan.bytes.is_some() {
                 return None;
             }
-            plan = Some(plan_bytes(bytes)?);
+            plan.bytes = Some(plan_bytes(bytes)?);
             continue;
         }
-        let ["ct", code, vmid] = f.as_slice() else {
+        if let ["term", date] = f.as_slice() {
+            if plan.term.is_some() {
+                return None;
+            }
+            plan.term = Some(term_date(date)?);
+            continue;
+        }
+        let ["ct", code, vmid, site, domain] = f.as_slice() else {
             return None;
         };
         let vmid: u32 = vmid.parse().ok().filter(|v| *v > 0)?;
-        if !code_ok(code) || out.iter().any(|c| c.code == *code || c.vmid == vmid) {
-            return None;
-        }
-        out.push(Ct {
+        let ct = Ct {
             code: (*code).to_owned(),
             vmid,
-        });
+            site: (*site).to_owned(),
+            domain: (*domain).to_owned(),
+        };
+        if !code_ok(code)
+            || !site_ok(site)
+            || !domain_ok(domain)
+            || out.iter().any(|c| shares(c, &ct))
+        {
+            return None;
+        }
+        out.push(ct);
     }
     out.sort_by(|a, b| a.code.cmp(&b.code));
     Some((out, plan))
 }
 
-/// The customer's table checked against every other table in the folder (3e53b M2, 90856): a vmid
-/// or a code of this customer found in another customer's table, or another table not kept safe /
+/// Two lines naming the same container, code, site or domain.
+fn shares(a: &Ct, b: &Ct) -> bool {
+    a.vmid == b.vmid || a.code == b.code || a.site == b.site || a.domain == b.domain
+}
+
+/// The customer's table checked against every other table in the folder (3e53b M2, 90856): a vmid,
+/// a code, a site code or a main domain of this customer found in another customer's table, or
+/// another table not kept safe /
 /// not readable, ⇒ `None` (refuse everything; a wrong setup refuses, never shares). The same work
 /// is done whatever is asked, so the answer says nothing of the other tables.
-pub fn own_table(dir: &Path, customer: &str, rule: TableRule) -> Option<(Vec<Ct>, Option<u64>)> {
+pub fn own_table(dir: &Path, customer: &str, rule: TableRule) -> Option<(Vec<Ct>, Plan)> {
     let (mine, plan) = read_table_plan(dir, customer, rule)?;
     for e in std::fs::read_dir(dir).ok()? {
         let name = e.ok()?.file_name();
@@ -163,10 +277,7 @@ pub fn own_table(dir: &Path, customer: &str, rule: TableRule) -> Option<(Vec<Ct>
             continue;
         }
         let theirs = read_table(dir, other, rule)?;
-        if theirs
-            .iter()
-            .any(|t| mine.iter().any(|m| m.vmid == t.vmid || m.code == t.code))
-        {
+        if theirs.iter().any(|t| mine.iter().any(|m| shares(m, t))) {
             return None;
         }
     }
@@ -179,6 +290,10 @@ enum Action<'a> {
     Status,
     Disk,
     CtStatus(&'a Ct),
+    Sites,
+    Usage,
+    Backup,
+    Plan,
 }
 
 fn parse<'a>(command: &str, mine: &'a [Ct]) -> Option<Action<'a>> {
@@ -186,6 +301,10 @@ fn parse<'a>(command: &str, mine: &'a [Ct]) -> Option<Action<'a>> {
     match words.as_slice() {
         ["status"] => Some(Action::Status),
         ["disk"] => Some(Action::Disk),
+        ["sites"] => Some(Action::Sites),
+        ["usage"] => Some(Action::Usage),
+        ["backup"] => Some(Action::Backup),
+        ["plan"] => Some(Action::Plan),
         ["ct-status", code] => mine.iter().find(|c| c.code == *code).map(Action::CtStatus),
         _ => None,
     }
@@ -215,7 +334,9 @@ pub fn run(
     rule: TableRule,
     pct: &dyn Pct,
 ) -> (String, u8) {
-    let (out, rc, _) = decide(customer, role, command, table_dir, rule, pct);
+    // the tests keep the backup state file beside the tables' folder
+    let backup = table_dir.with_file_name("backup-last");
+    let (out, rc, _) = decide(customer, role, command, table_dir, &backup, rule, pct);
     (out, rc)
 }
 
@@ -233,6 +354,7 @@ fn decide(
     role: &str,
     command: Option<&str>,
     table_dir: &Path,
+    backup: &Path,
     rule: TableRule,
     pct: &dyn Pct,
 ) -> (String, u8, Audit) {
@@ -262,6 +384,10 @@ fn decide(
             Action::Status => "status",
             Action::Disk => "disk",
             Action::CtStatus(_) => "ct-status",
+            Action::Sites => "sites",
+            Action::Usage => "usage",
+            Action::Backup => "backup",
+            Action::Plan => "plan",
         },
         ct: match action {
             Action::CtStatus(c) => Some(c.code.clone()),
@@ -269,6 +395,8 @@ fn decide(
         },
         cmd_len,
     };
+    let mut by_domain: Vec<&Ct> = mine.iter().collect();
+    by_domain.sort_by(|a, b| a.domain.cmp(&b.domain));
     let mut out = String::new();
     match action {
         Action::Status => {
@@ -296,9 +424,60 @@ fn decide(
                     Err(()) => out.push_str(&format!("{} unknown\n", c.code)),
                 }
             }
-            if let Some(p) = plan {
-                out.push_str(&format!("plan {p}\n"));
+        }
+        // F2: the main domain from the table, the state from the host; no vmid, no address
+        Action::Sites => {
+            for c in &by_domain {
+                let s = pct
+                    .status(c.vmid)
+                    .map_or_else(|()| "unknown".into(), |s| word(&s));
+                out.push_str(&format!("site {} {s}\n", c.domain));
             }
+        }
+        // F3: three lines a site; `unknown` = not read (never 0), `none` = no limit
+        Action::Usage => {
+            let n = |v: Option<u64>| v.map_or_else(|| "unknown".into(), |v| v.to_string());
+            let lim = |v: Option<Option<u64>>| match v {
+                None => "unknown".to_owned(),
+                Some(None) => "none".to_owned(),
+                Some(Some(v)) => v.to_string(),
+            };
+            let vmids: Vec<u32> = by_domain.iter().map(|c| c.vmid).collect();
+            let uses = pct.usage(&vmids);
+            for (i, c) in by_domain.iter().enumerate() {
+                let u = uses.get(i).copied().unwrap_or_default();
+                let (du, ds) = pct
+                    .disk(c.vmid)
+                    .map_or((None, None), |(u, s)| (Some(u), Some(s)));
+                let d = &c.domain;
+                out.push_str(&format!("disk {d} {} {}\n", n(du), n(ds)));
+                out.push_str(&format!("mem {d} {} {}\n", n(u.mem), lim(u.mem_max)));
+                out.push_str(&format!("cpu {d} {} {}\n", n(u.cpu), lim(u.cpu_max)));
+            }
+        }
+        // F6a: the day of the newest backup holding each site, from the root-written state file
+        Action::Backup => {
+            let book = backup_book(backup, rule, std::time::SystemTime::now());
+            for c in &by_domain {
+                let day = match book.as_ref().map(|b| b.iter().find(|(v, _)| *v == c.vmid)) {
+                    Some(Some((_, Some(d)))) => day_word(*d),
+                    Some(Some((_, None))) => "none".to_owned(),
+                    _ => "unknown".to_owned(),
+                };
+                out.push_str(&format!("backup {} {day}\n", c.domain));
+            }
+        }
+        // Andy 11-30 23:0x: the plan tab, from the root-owned table only
+        Action::Plan => {
+            match plan.bytes {
+                Some(p) => out.push_str(&format!("plan {p}\n")),
+                None => out.push_str("plan none\n"),
+            }
+            match plan.term {
+                Some(d) => out.push_str(&format!("term {}\n", day_word(d))),
+                None => out.push_str("term none\n"),
+            }
+            out.push_str(&format!("sites {}\n", mine.len()));
         }
     }
     (out, 0, audit)
@@ -578,6 +757,8 @@ pub fn audit_line(
 #[derive(Clone, Copy)]
 pub struct Place<'a> {
     pub tables: &'a Path,
+    /// the root-written backup state file (`backup last`, hourly)
+    pub backup: &'a Path,
     pub rule: TableRule,
     pub serials: Serials<'a>,
 }
@@ -623,7 +804,7 @@ pub fn serve(
         };
     }
     let (out, rc, a) = if matches!(bind, "same" | "new") {
-        decide(customer, role, command, at.tables, at.rule, pct)
+        decide(customer, role, command, at.tables, at.backup, at.rule, pct)
     } else {
         let a = Audit {
             action: "refused",
@@ -705,6 +886,57 @@ fn bytes(s: &str) -> Option<u64> {
     (v.is_finite() && v >= 0.0).then_some((v * mult as f64) as u64)
 }
 
+/// A cgroup v2 `memory.current`: plain bytes.
+pub fn parse_mem_current(text: &str) -> Option<u64> {
+    let t = text.trim();
+    (!t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| t.parse().ok())
+        .flatten()
+}
+
+/// A cgroup v2 `memory.max`: bytes, or `max` (no limit ⇒ `Some(None)`).
+pub fn parse_mem_max(text: &str) -> Option<Option<u64>> {
+    match text.trim() {
+        "max" => Some(None),
+        t => parse_mem_current(t).map(Some),
+    }
+}
+
+/// A cgroup v2 `cpu.max` (`<quota> <period>` or `max <period>`): the limit in thousandths of a
+/// core, `Some(None)` for no limit.
+pub fn parse_cpu_max(text: &str) -> Option<Option<u64>> {
+    let f: Vec<&str> = text.split_whitespace().collect();
+    let [quota, period] = f.as_slice() else {
+        return None;
+    };
+    let period = parse_mem_current(period).filter(|p| *p > 0)?;
+    if *quota == "max" {
+        return Some(None);
+    }
+    let quota = parse_mem_current(quota)?;
+    Some(Some(quota.saturating_mul(1000) / period))
+}
+
+/// The one second between the two CPU reads.
+// a named exception to ADR 0005: one fixed wait inside a one-shot forced command that has no
+// timer loop of its own (like cfdns::listing)
+#[allow(clippy::disallowed_methods)]
+fn one_second() {
+    std::thread::sleep(std::time::Duration::from_secs(1));
+}
+
+/// A cgroup v2 `cpu.stat`: its `usage_usec`.
+pub fn parse_cpu_usec(text: &str) -> Option<u64> {
+    text.lines()
+        .find_map(|l| l.strip_prefix("usage_usec "))
+        .and_then(parse_mem_current)
+}
+
+/// CPU used between two `usage_usec` reads `wall_usec` apart, in thousandths of one core.
+pub fn cpu_thousandths(u0: u64, u1: u64, wall_usec: u64) -> Option<u64> {
+    (wall_usec > 0 && u1 >= u0).then(|| (u1 - u0).saturating_mul(1000) / wall_usec)
+}
+
 impl Pct for HostPct {
     fn status(&self, vmid: u32) -> Result<String, ()> {
         parse_status(&Self::pct(&["status", &vmid.to_string()])?).ok_or(())
@@ -712,6 +944,179 @@ impl Pct for HostPct {
     fn disk(&self, vmid: u32) -> Result<(u64, u64), ()> {
         parse_df(&Self::pct(&["df", &vmid.to_string()])?).ok_or(())
     }
+    /// The containers' cgroup files, read as the gate's own account (no sudo: DECISION-council-
+    /// ez2scope §7, no new sudoers line); the CPU is `usage_usec` read twice a second apart, once
+    /// for all. 〔沒驗:代管主機上 /sys/fs/cgroup/lxc/<vmid>/ 的路徑與 ez2host 讀不讀得到;讀不到 =
+    /// unknown〕
+    fn usage(&self, vmids: &[u32]) -> Vec<Use> {
+        let read = |vmid: u32, f: &str| {
+            std::fs::read_to_string(format!("/sys/fs/cgroup/lxc/{vmid}/{f}")).ok()
+        };
+        let usec = |vmid: u32| read(vmid, "cpu.stat").as_deref().and_then(parse_cpu_usec);
+        let t0 = std::time::Instant::now();
+        let first: Vec<Option<u64>> = vmids.iter().map(|v| usec(*v)).collect();
+        if first.iter().any(Option::is_some) {
+            one_second();
+        }
+        let wall = u64::try_from(t0.elapsed().as_micros()).unwrap_or(u64::MAX);
+        vmids
+            .iter()
+            .zip(first)
+            .map(|(v, u0)| Use {
+                mem: read(*v, "memory.current")
+                    .as_deref()
+                    .and_then(parse_mem_current),
+                mem_max: read(*v, "memory.max").as_deref().and_then(parse_mem_max),
+                cpu: u0
+                    .zip(usec(*v))
+                    .and_then(|(a, b)| cpu_thousandths(a, b, wall)),
+                cpu_max: read(*v, "cpu.max").as_deref().and_then(parse_cpu_max),
+            })
+            .collect()
+    }
+}
+
+/// A day as `YYYY-MM-DD`.
+fn day_word((y, m, d): (u16, u8, u8)) -> String {
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// The backup state file is taken only when it is this new.
+pub const BACKUP_FRESH_SECS: u64 = 26 * 3600;
+
+/// One container's newest backup day: `None` = the host says there is none.
+type BackupDay = (u32, Option<(u16, u8, u8)>);
+
+/// The backup state file (DESIGN-ez2host-batch1-shapes-6770f-1130 §2: `aib-cloud-host backup
+/// last`, a root timer, hourly): `ct <vmid> <YYYY-MM-DD|none>` lines. Kept like the tables (a
+/// plain file, the owner's, nobody else may write, not a link); older than 26 hours, the word
+/// `unknown` (the host could not list), or one bad line ⇒ `None` (every site `unknown`, never
+/// an old date passed off as new).
+pub fn backup_book(
+    path: &Path,
+    rule: TableRule,
+    now: std::time::SystemTime,
+) -> Option<Vec<BackupDay>> {
+    use std::os::unix::fs::MetadataExt;
+    let before = std::fs::symlink_metadata(path).ok()?;
+    if !before.file_type().is_file() || before.uid() != rule.owner_uid || before.mode() & 0o022 != 0
+    {
+        return None;
+    }
+    let mut f = std::fs::File::open(path).ok()?;
+    let m = f.metadata().ok()?;
+    if m.dev() != before.dev() || m.ino() != before.ino() {
+        return None;
+    }
+    let age = now.duration_since(m.modified().ok()?).ok()?;
+    if age.as_secs() > BACKUP_FRESH_SECS {
+        return None;
+    }
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut f, &mut text).ok()?;
+    let mut out: Vec<BackupDay> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let ["ct", vmid, day] = line.split(' ').collect::<Vec<_>>()[..] else {
+            return None;
+        };
+        let vmid: u32 = vmid.parse().ok().filter(|v| *v > 0)?;
+        let day = if day == "none" {
+            None
+        } else {
+            Some(term_date(day)?)
+        };
+        if out.iter().any(|(v, _)| *v == vmid) {
+            return None;
+        }
+        out.push((vmid, day));
+    }
+    Some(out)
+}
+
+/// `ez2-host-gate --check-tables` (ebab8 11-30, 6770f): every `<customer>.list` in `dir` through
+/// [`own_table`], one `<customer> ok|bad|clash` line each, sorted (`clash`:
+/// the table alone is fine, the cross-check with the others is not); exit 0 only when there is at least one
+/// table and every one is ok. Reads the tables only: no certificate, no container, no serial book.
+/// The principal file's forced command carries fixed arguments, so a customer cannot reach it.
+pub fn check_tables(dir: &Path, rule: TableRule) -> (String, u8) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return ("tables_unreadable\n".into(), 1);
+    };
+    let mut names: Vec<String> = Vec::new();
+    for e in rd {
+        let Ok(e) = e else {
+            return ("tables_unreadable\n".into(), 1);
+        };
+        if let Some(n) = e.file_name().to_str().and_then(|n| n.strip_suffix(".list")) {
+            names.push(n.to_owned());
+        }
+    }
+    names.sort();
+    let mut out = String::new();
+    let mut bad = names.is_empty();
+    for n in &names {
+        // ok; bad = its own lines or keeping; clash = fine alone, but shares with another table
+        // (or another table is bad)
+        let word = if own_table(dir, n, rule).is_some() {
+            "ok"
+        } else if read_table(dir, n, rule).is_some() {
+            "clash"
+        } else {
+            "bad"
+        };
+        bad |= word != "ok";
+        // a name not of the customer shape is shown by its length only
+        let shown = if name_ok(n) {
+            n.clone()
+        } else {
+            format!("name_of_{}_bytes", n.len())
+        };
+        out.push_str(&format!("{shown} {word}\n"));
+    }
+    if names.is_empty() {
+        out.push_str("no_tables\n");
+    }
+    (out, u8::from(bad))
+}
+
+/// The host never asked: every container part `unknown`.
+struct NoHost;
+
+impl Pct for NoHost {
+    fn status(&self, _: u32) -> Result<String, ()> {
+        Err(())
+    }
+    fn disk(&self, _: u32) -> Result<(u64, u64), ()> {
+        Err(())
+    }
+    fn usage(&self, vmids: &[u32]) -> Vec<Use> {
+        vec![Use::default(); vmids.len()]
+    }
+}
+
+/// `--try <dir> <customer> <role> <command>`: one action against `<dir>/<customer>.list` and
+/// `<dir>/backup-last`, both kept by the folder's owner (fake tables on a test machine), the host
+/// never asked. The same parse and answer as a real run.
+pub fn try_on(dir: &Path, customer: &str, role: &str, command: &str) -> (String, u8) {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(m) = std::fs::metadata(dir) else {
+        return (format!("{REFUSED}\n"), 2);
+    };
+    let rule = TableRule { owner_uid: m.uid() };
+    let (out, rc, _) = decide(
+        customer,
+        role,
+        Some(command),
+        dir,
+        &dir.join("backup-last"),
+        rule,
+        &NoHost,
+    );
+    (out, rc)
 }
 
 /// The binary's arguments: exactly `--customer <c> --role <r>` (from the principal file).
@@ -738,6 +1143,23 @@ mod tests {
         fn disk(&self, vmid: u32) -> Result<(u64, u64), ()> {
             Ok((u64::from(vmid) * 1000, 8_000_000))
         }
+        fn usage(&self, vmids: &[u32]) -> Vec<Use> {
+            vmids
+                .iter()
+                .map(|v| {
+                    if *v == 137 {
+                        // a stopped one: nothing read
+                        return Use::default();
+                    }
+                    Use {
+                        mem: Some(u64::from(*v) * 10),
+                        mem_max: Some(Some(4_000_000)),
+                        cpu: Some(250),
+                        cpu_max: Some(None),
+                    }
+                })
+                .collect()
+        }
     }
 
     /// A pct that fails the test if asked: refusals are decided from the table alone (M8).
@@ -749,6 +1171,9 @@ mod tests {
         }
         fn disk(&self, vmid: u32) -> Result<(u64, u64), ()> {
             panic!("reason: asked_the_host_for {vmid}")
+        }
+        fn usage(&self, vmids: &[u32]) -> Vec<Use> {
+            panic!("reason: asked_the_host_for {vmids:?}")
         }
     }
 
@@ -783,13 +1208,21 @@ mod tests {
         }
         std::fs::write(
             d.path().join("jiangneng.list"),
-            "# 將能\nct abcd2345 101\nct qrst6723 137\n",
+            "# 將能\nct abcd2345 101 s-abcd23 wabcd2345.example.com\nct qrst6723 137 s-qrst67 wqrst6723.example.com\n",
         )
         .unwrap();
-        std::fs::write(d.path().join("other.list"), "ct zzzz7777 102\n").unwrap();
+        std::fs::write(
+            d.path().join("other.list"),
+            "ct zzzz7777 102 s-zzzz77 wzzzz7777.example.com\n",
+        )
+        .unwrap();
         // a table outside the folder (no cross-check sees it): what a path out of the folder or a
         // link would reach
-        std::fs::write(d.0.join("ez2").join("stray.list"), "ct ssss2222 150\n").unwrap();
+        std::fs::write(
+            d.0.join("ez2").join("stray.list"),
+            "ct ssss2222 150 s-ssss22 wssss2222.example.com\n",
+        )
+        .unwrap();
         for f in ["jiangneng.list", "other.list"] {
             std::fs::set_permissions(d.path().join(f), std::fs::Permissions::from_mode(0o644))
                 .unwrap();
@@ -829,42 +1262,283 @@ mod tests {
         }
     }
 
-    /// M8 / N3: another customer's code and a code that does not exist answer byte for byte the
-    /// same, decided before the host is asked; so does every other way out of the list (90856 12).
-    /// ebab8 11-30 甲: the plan the customer bought comes from the root-owned table, as the last
-    /// line of `disk` only; no plan line ⇒ no plan in the answer (the card says not given).
+    /// ebab8 11-30 甲 + Andy 23:0x (the plan tab): what the customer bought comes from the root-owned
+    /// table only, through `plan`: the bytes, the term, how many sites; `none` for a line the table
+    /// does not have (never a guess); `disk` carries no plan line any more; another customer's
+    /// plan never shows.
     #[test]
-    fn the_disk_answer_ends_with_the_plan_the_table_names() {
+    fn the_plan_answer_says_what_the_table_names() {
         let (d, rule) = tables();
         let t = d.path().join("jiangneng.list");
         std::fs::write(
             &t,
-            "# 將能\nct abcd2345 101\nplan 343597383680\nct qrst6723 137\n",
+            "# 將能\nct abcd2345 101 s-abcd23 wabcd2345.example.com\nplan 320000000000\nterm 2027-11-30\nct qrst6723 137 s-qrst67 wqrst6723.example.com\n",
         )
         .unwrap();
+        let (out, rc) = go(&d.path(), rule, "viewer", Some("plan"), &NeverAsked);
+        assert_eq!(
+            (out.as_str(), rc),
+            ("plan 320000000000\nterm 2027-11-30\nsites 2\n", 0),
+            "reason: plan_not_said"
+        );
         let (out, rc) = go(&d.path(), rule, "viewer", Some("disk"), &Fake);
         assert_eq!(
             (out.as_str(), rc),
+            ("abcd2345 101000 8000000\nqrst6723 137000 8000000\n", 0),
+            "reason: plan_in_disk"
+        );
+        // another customer's plan never shows; this one without the lines says none
+        std::fs::write(
+            d.path().join("other.list"),
+            "ct zzzz7777 102 s-zzzz77 wzzzz7777.example.com\nplan 999\nterm 2030-01-01\n",
+        )
+        .unwrap();
+        std::fs::write(&t, "ct abcd2345 101 s-abcd23 wabcd2345.example.com\n").unwrap();
+        let (out, rc) = go(&d.path(), rule, "owner", Some("plan"), &NeverAsked);
+        assert_eq!(
+            (out.as_str(), rc),
+            ("plan none\nterm none\nsites 1\n", 0),
+            "reason: plan_guessed"
+        );
+    }
+
+    /// F2 (DECISION-council-ez2scope §3; 6770f shapes §2): each site by its main domain, sorted by
+    /// it, its state from the host; no code, vmid or site code; nothing of another customer.
+    #[test]
+    fn the_sites_answer_names_each_main_domain_and_state() {
+        let (d, rule) = tables();
+        std::fs::write(
+            d.path().join("jiangneng.list"),
+            "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 site12 blog.example.com\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("other.list"),
+            "ct zzzz7777 102 s-zz9999 other.example.net\n",
+        )
+        .unwrap();
+        let (out, rc) = go(&d.path(), rule, "viewer", Some("sites"), &Fake);
+        assert_eq!(
+            (out.as_str(), rc),
             (
-                "abcd2345 101000 8000000\nqrst6723 137000 8000000\nplan 343597383680\n",
+                "site blog.example.com stopped\nsite shop.example.com running\n",
                 0
             ),
-            "reason: plan_not_in_disk"
+            "reason: sites_answer"
         );
-        let (out, rc) = go(&d.path(), rule, "owner", Some("status"), &Fake);
+        for cmd in ["sites", "usage", "backup", "plan"] {
+            let (out, _) = go(&d.path(), rule, "viewer", Some(cmd), &Fake);
+            for leak in [
+                "101",
+                "137",
+                "102",
+                "abcd2345",
+                "qrst6723",
+                "zzzz7777",
+                "other.example.net",
+                "s-a1b2c3",
+                "site12",
+                "s-zz9999",
+            ] {
+                assert!(
+                    !out.split_whitespace().any(|w| w == leak),
+                    "reason: leaked {leak} in {cmd}: {out}"
+                );
+            }
+        }
+    }
+
+    /// F3: three lines a site (disk / mem / cpu), sorted by domain; a part not read is `unknown`,
+    /// never 0; no limit is `none`; every line within aibd's 80.
+    #[test]
+    fn the_usage_answer_has_three_lines_a_site_and_unknown_for_what_was_not_read() {
+        let (d, rule) = tables();
+        let (out, rc) = go(&d.path(), rule, "viewer", Some("usage"), &Fake);
         assert_eq!(
             (out.as_str(), rc),
-            ("abcd2345 running\nqrst6723 stopped\n", 0),
-            "reason: plan_in_status"
+            (
+                "disk wabcd2345.example.com 101000 8000000\n\
+                 mem wabcd2345.example.com 1010 4000000\n\
+                 cpu wabcd2345.example.com 250 none\n\
+                 disk wqrst6723.example.com 137000 8000000\n\
+                 mem wqrst6723.example.com unknown unknown\n\
+                 cpu wqrst6723.example.com unknown unknown\n",
+                0
+            ),
+            "reason: usage_answer"
         );
-        // another customer's plan never shows; this one without a line answers without one
-        std::fs::write(d.path().join("other.list"), "ct zzzz7777 102\nplan 999\n").unwrap();
-        std::fs::write(&t, "ct abcd2345 101\n").unwrap();
-        let (out, rc) = go(&d.path(), rule, "owner", Some("disk"), &Fake);
+        assert!(
+            !out.split_whitespace().any(|w| w == "0"),
+            "reason: zero_for_unknown {out}"
+        );
+        // the longest domain and 13-digit numbers stay within 80
+        let long = format!("{}.example.com", "a".repeat(DOMAIN_MAX - 12));
+        assert_eq!(long.len(), DOMAIN_MAX);
+        let line = format!(
+            "disk {long} {} {}",
+            9_999_999_999_999u64, 9_999_999_999_999u64
+        );
+        assert!(line.len() <= 80, "reason: line_too_long {}", line.len());
+    }
+
+    /// F6a: the newest backup day of each site from the root-written state file; `none` when the
+    /// file says so, `unknown` for a site not in it, a file too old, `unknown`, not kept safe or
+    /// with one bad line (never an old date passed off as new).
+    #[test]
+    fn the_backup_answer_reads_the_fresh_state_file_only() {
+        let (d, rule) = tables();
+        let f = d.0.join("ez2").join("backup-last");
+        let ask = || go(&d.path(), rule, "viewer", Some("backup"), &NeverAsked);
+        let want = |a: &str, q: &str| {
+            (
+                format!("backup wabcd2345.example.com {a}\nbackup wqrst6723.example.com {q}\n"),
+                0u8,
+            )
+        };
+        assert_eq!(ask(), want("unknown", "unknown"), "reason: no_file");
+        std::fs::write(&f, "ct 101 2026-11-29\nct 137 none\nct 102 2026-11-30\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(ask(), want("2026-11-29", "none"), "reason: backup_answer");
+        std::fs::write(&f, "ct 101 2026-11-29\n").unwrap();
+        assert_eq!(ask(), want("2026-11-29", "unknown"), "reason: missing_site");
+        for bad in [
+            "unknown\n",
+            "ct 101 2026-11-29\nct 101 2026-11-28\n",
+            "ct 101 2026-11-31\n",
+            "ct 101 yesterday\n",
+            "ct 101 2026-11-29 extra\n",
+        ] {
+            std::fs::write(&f, bad).unwrap();
+            assert_eq!(ask(), want("unknown", "unknown"), "{bad:?}");
+        }
+        std::fs::write(&f, "ct 101 2026-11-29\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o666)).unwrap();
+        assert_eq!(ask(), want("unknown", "unknown"), "reason: writable_book");
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let now = std::time::SystemTime::now();
+        let old = now - std::time::Duration::from_secs(BACKUP_FRESH_SECS + 60);
+        std::fs::File::options()
+            .write(true)
+            .open(&f)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        assert_eq!(ask(), want("unknown", "unknown"), "reason: stale_book");
+        assert!(backup_book(&f, rule, old + std::time::Duration::from_secs(60)).is_some());
+    }
+
+    /// The cgroup v2 files, read into numbers; anything else is not read.
+    #[test]
+    fn the_cgroup_files_are_read_into_numbers_or_not_at_all() {
+        assert_eq!(parse_mem_current("123456\n"), Some(123_456));
+        for bad in ["", "-1", "12 34", "1e3", "max"] {
+            assert_eq!(parse_mem_current(bad), None, "{bad:?}");
+        }
+        assert_eq!(parse_mem_max("max\n"), Some(None));
+        assert_eq!(parse_mem_max("4294967296\n"), Some(Some(4_294_967_296)));
+        assert_eq!(parse_mem_max("lots"), None);
+        assert_eq!(parse_cpu_max("max 100000\n"), Some(None));
+        assert_eq!(parse_cpu_max("200000 100000\n"), Some(Some(2000)));
+        assert_eq!(parse_cpu_max("150000 100000"), Some(Some(1500)));
+        for bad in ["", "200000", "200000 0", "x 100000", "1 2 3"] {
+            assert_eq!(parse_cpu_max(bad), None, "{bad:?}");
+        }
+        let stat = "usage_usec 5000000\nuser_usec 3000000\nsystem_usec 2000000\n";
+        assert_eq!(parse_cpu_usec(stat), Some(5_000_000));
+        assert_eq!(parse_cpu_usec("user_usec 3\n"), None);
+        assert_eq!(cpu_thousandths(5_000_000, 5_250_000, 1_000_000), Some(250));
+        assert_eq!(cpu_thousandths(5_000_000, 7_000_000, 1_000_000), Some(2000));
+        assert_eq!(cpu_thousandths(5, 4, 1_000_000), None);
+        assert_eq!(cpu_thousandths(5, 6, 0), None);
+    }
+
+    /// ebab8 11-30 (6770f's sheet, `--dir`): root's read-only check names every table ok / bad /
+    /// clash and fails when one is not ok or there is none; the host is never asked.
+    #[test]
+    fn check_tables_names_each_table_and_fails_on_one_bad() {
+        let (d, rule) = tables();
         assert_eq!(
-            (out.as_str(), rc),
-            ("abcd2345 101000 8000000\n", 0),
-            "reason: plan_guessed"
+            check_tables(&d.path(), rule),
+            ("jiangneng ok\nother ok\n".into(), 0),
+            "reason: all_ok"
+        );
+        std::fs::write(
+            d.path().join("other.list"),
+            "ct zzzz7777 102 s-zzzz77 wzzzz7777.example.com\nplan 0\n",
+        )
+        .unwrap();
+        assert_eq!(
+            check_tables(&d.path(), rule),
+            ("jiangneng clash\nother bad\n".into(), 1),
+            "reason: bad_not_named"
+        );
+        // a shared domain makes both clash
+        std::fs::write(
+            d.path().join("other.list"),
+            "ct zzzz7777 102 s-zz9999 shop.example.com\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("jiangneng.list"),
+            "ct abcd2345 101 s-a1b2c3 shop.example.com\n",
+        )
+        .unwrap();
+        assert_eq!(
+            check_tables(&d.path(), rule),
+            ("jiangneng clash\nother clash\n".into(), 1),
+            "reason: shared_domain_ok"
+        );
+        std::fs::write(
+            d.path().join("Bad Name.list"),
+            "ct cccc2222 120 s-cccc22 wcccc2222.example.com\n",
+        )
+        .unwrap();
+        let (out, rc) = check_tables(&d.path(), rule);
+        assert!(
+            out.starts_with("name_of_8_bytes bad\n"),
+            "reason: odd_name_shown {out}"
+        );
+        assert_eq!(rc, 1);
+        let empty = tables();
+        for f in ["jiangneng.list", "other.list"] {
+            std::fs::remove_file(empty.0.path().join(f)).unwrap();
+        }
+        assert_eq!(
+            check_tables(&empty.0.path(), empty.1),
+            ("no_tables\n".into(), 1),
+            "reason: none_is_ok"
+        );
+    }
+
+    /// 90856's receipts (ebab8 11-30): `--try` answers from fake tables kept by their folder's
+    /// owner, the host never asked (container parts `unknown`), the same refusals.
+    #[test]
+    fn try_answers_from_fake_tables_without_the_host() {
+        let (d, _) = tables();
+        std::fs::write(
+            d.path().join("jiangneng.list"),
+            "ct abcd2345 101 s-a1b2c3 shop.example.com\nterm 2028-11-11\n",
+        )
+        .unwrap();
+        assert_eq!(
+            try_on(&d.path(), "jiangneng", "viewer", "plan"),
+            ("plan none\nterm 2028-11-11\nsites 1\n".into(), 0),
+            "reason: try_plan"
+        );
+        assert_eq!(
+            try_on(&d.path(), "jiangneng", "viewer", "sites"),
+            ("site shop.example.com unknown\n".into(), 0),
+            "reason: try_sites"
+        );
+        assert_eq!(
+            try_on(&d.path(), "jiangneng", "viewer", "plan x"),
+            (format!("{REFUSED}\n"), 2),
+            "reason: try_refuses_alike"
+        );
+        assert_eq!(
+            try_on(&d.path().join("nope"), "jiangneng", "viewer", "plan"),
+            (format!("{REFUSED}\n"), 2),
+            "reason: try_no_dir"
         );
     }
 
@@ -896,6 +1570,12 @@ mod tests {
             "status; id",
             "status && id",
             "disk 102",
+            "sites abcd2345",
+            "usage abcd2345",
+            "plan 1",
+            "backup abcd2345",
+            "sites wabcd2345.example.com",
+            "SITES",
             "pct list",
             "bash",
             "",
@@ -981,20 +1661,51 @@ mod tests {
         );
         std::fs::set_permissions(d.0.join("ez2"), std::fs::Permissions::from_mode(0o755)).unwrap();
         for bad in [
-            "ct abcd2345 101\nct ABCD2345 102\n",
-            "ct abcd2345 101\nct abcd2345 102\n",
-            "ct abcd2345 101\nct efgh2345 101\n",
-            "ct abcd2345 0\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nct ABCD2345 102\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nct abcd2345 102 s-efgh23 wefgh2345.example.com\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nct efgh2345 101 s-efgh23 wefgh2345.example.com\n",
+            "ct abcd2345 0 s-abcd23 wabcd2345.example.com\n",
             "ct abcd2345 101 extra\n",
             "ct abcd2345 -1\n",
             // the plan line: one at most, plain digits above 0, nothing more on the line
-            "ct abcd2345 101\nplan 1000\nplan 1000\n",
-            "ct abcd2345 101\nplan 0\n",
-            "ct abcd2345 101\nplan +1000\n",
-            "ct abcd2345 101\nplan 1e3\n",
-            "ct abcd2345 101\nplan 1000 2000\n",
-            "ct abcd2345 101\nplan\n",
-            "ct abcd2345 101\nplan 18446744073709551616\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nplan 1000\nplan 1000\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nplan 0\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nplan +1000\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nplan 1e3\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nplan 1000 2000\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nplan\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nplan 18446744073709551616\n",
+            // one shape only: the old three words, the site and its main domain each of its
+            // shape, once
+            "ct abcd2345 101\n",
+            "ct abcd2345 101 site shop.example.com\n",
+            "ct abcd2345 101 site1234 shop.example.com\n",
+            "ct abcd2345 101 sitex shop.example.com\n",
+            "ct abcd2345 101 s-a1b2c3\n",
+            "ct abcd2345 101 s-a1b2c3 shop.example.com extra\n",
+            "ct abcd2345 101 a1b2c3 shop.example.com\n",
+            "ct abcd2345 101 s_a1b2c3 shop.example.com\n",
+            "ct abcd2345 101 s-A1B2C3 shop.example.com\n",
+            "ct abcd2345 101 s-a1b2c shop.example.com\n",
+            "ct abcd2345 101 s-a1b2c3 Shop.example.com\n",
+            "ct abcd2345 101 s-a1b2c3 localhost\n",
+            "ct abcd2345 101 s-a1b2c3 -shop.example.com\n",
+            "ct abcd2345 101 s-a1b2c3 shop-.example.com\n",
+            "ct abcd2345 101 s-a1b2c3 shop..example.com\n",
+            "ct abcd2345 101 s-a1b2c3 shop.example.com.\n",
+            "ct abcd2345 101 s-a1b2c3 shop_x.example.com\n",
+            "ct abcd2345 101 s-a1b2c3 192.0.2.1/x\n",
+            "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 s-a1b2c3 two.example.com\n",
+            "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 s-d4e5f6 shop.example.com\n",
+            // the term: one, a real date
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nterm 2027-11-30\nterm 2027-11-30\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nterm 2027-02-29\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nterm 2027-13-01\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nterm 2027-11-31\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nterm 27-11-30\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nterm 2027/11/30\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nterm 2027-1-30\n",
+            "ct abcd2345 101 s-abcd23 wabcd2345.example.com\nterm\n",
         ] {
             std::fs::write(&t, bad).unwrap();
             assert_eq!(
@@ -1003,23 +1714,67 @@ mod tests {
                 "{bad:?}"
             );
         }
+        let long_label = format!("ct abcd2345 101 s-a1b2c3 {}.com\n", "a".repeat(64));
+        let long_name = format!("ct abcd2345 101 s-a1b2c3 {}com\n", "abcdefghi.".repeat(26));
+        for bad in [long_label, long_name] {
+            std::fs::write(&t, &bad).unwrap();
+            assert_eq!(
+                go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
+                r,
+                "{bad:?}"
+            );
+        }
+        // the edges that are good: a domain of DOMAIN_MAX, a leap day, an xn-- name, `site` + 3
+        // digits; one more letter is refused
+        let at_max = format!("{}.xn--fiqs8s", "a".repeat(DOMAIN_MAX - 11));
+        assert_eq!(at_max.len(), DOMAIN_MAX);
+        std::fs::write(
+            &t,
+            format!("ct abcd2345 101 site123 {at_max}\nterm 2028-02-29\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            go(&d.path(), rule, "owner", Some("status"), &Fake).1,
+            0,
+            "reason: good_edges_refused"
+        );
+        std::fs::write(&t, format!("ct abcd2345 101 site123 a{at_max}\n")).unwrap();
+        assert_eq!(
+            go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
+            r,
+            "reason: domain_over_max"
+        );
         // M2: the same vmid (or code) in another customer's table ⇒ both refused; another table not
         // kept safe ⇒ refused too
         let o = d.path().join("other.list");
-        std::fs::write(&t, "ct abcd2345 101\n").unwrap();
-        std::fs::write(&o, "ct zzzz7777 101\n").unwrap();
+        std::fs::write(&t, "ct abcd2345 101 s-abcd23 wabcd2345.example.com\n").unwrap();
+        std::fs::write(&o, "ct zzzz7777 101 s-zzzz77 wzzzz7777.example.com\n").unwrap();
         assert_eq!(
             go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
             r,
             "reason: shared_vmid"
         );
-        std::fs::write(&o, "ct abcd2345 102\n").unwrap();
+        std::fs::write(&o, "ct abcd2345 102 s-zzzz77 wzzzz7777.example.com\n").unwrap();
         assert_eq!(
             go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
             r,
             "reason: shared_code"
         );
-        std::fs::write(&o, "ct zzzz7777 102\n").unwrap();
+        std::fs::write(&t, "ct abcd2345 101 s-a1b2c3 shop.example.com\n").unwrap();
+        std::fs::write(&o, "ct zzzz7777 102 s-zz9999 shop.example.com\n").unwrap();
+        assert_eq!(
+            go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
+            r,
+            "reason: shared_domain"
+        );
+        std::fs::write(&o, "ct zzzz7777 102 s-a1b2c3 other.example.net\n").unwrap();
+        assert_eq!(
+            go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
+            r,
+            "reason: shared_site"
+        );
+        std::fs::write(&t, "ct abcd2345 101 s-abcd23 wabcd2345.example.com\n").unwrap();
+        std::fs::write(&o, "ct zzzz7777 102 s-zzzz77 wzzzz7777.example.com\n").unwrap();
         assert_eq!(go(&d.path(), rule, "owner", Some("status"), &Fake).1, 0);
         std::fs::set_permissions(&o, std::fs::Permissions::from_mode(0o666)).unwrap();
         assert_eq!(
@@ -1204,6 +1959,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             tables: &p,
+            backup: &p,
             rule,
             serials: Serials {
                 dir: &s,
@@ -1312,6 +2068,7 @@ mod tests {
         let p = d2.path();
         let at = Place {
             tables: &p,
+            backup: &p,
             rule,
             serials: b,
         };
@@ -1379,6 +2136,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             tables: &p,
+            backup: &p,
             rule,
             serials: Serials {
                 dir: &s,
@@ -1461,6 +2219,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             tables: &p,
+            backup: &p,
             rule,
             serials: Serials {
                 dir: &s,

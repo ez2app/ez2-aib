@@ -1,4 +1,4 @@
-//! `ez2-host-gate --customer <c> --role <r>`: the forced command of the Ez2 host account (see
+//! `ez2-host-gate --customer <c> --role <r>` (or `--check-tables [--dir <d>]`, root's read-only check; `--try <dir> <customer> <role> <command>` on fake tables): the forced command of the Ez2 host account (see
 //! [`gate`]). Reads `SSH_ORIGINAL_COMMAND`, the customer's root-owned table under
 //! `/etc/ez2/customers`, answers on stdout, exit 0 / 2.
 
@@ -10,6 +10,30 @@ mod gate;
 #[cfg(unix)]
 fn main() -> ExitCode {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    // root's own read-only check of every table (ebab8 11-30; 6770f: `--dir` so the sheet checks
+    // the new tables in a staging folder before they replace the live ones): no certificate, no
+    // container, no serial book. The principal file's forced command never carries these.
+    let check_dir = match a.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["--check-tables"] => Some(std::path::PathBuf::from("/etc/ez2/customers")),
+        ["--check-tables", "--dir", d] => Some(std::path::PathBuf::from(d)),
+        _ => None,
+    };
+    if let Some(dir) = check_dir {
+        let (out, rc) = gate::check_tables(&dir, gate::TableRule { owner_uid: 0 });
+        print!("{out}");
+        return ExitCode::from(rc);
+    }
+    // 90856's receipts on a test machine (ebab8 11-30): one action against a folder of fake tables
+    // owned by whoever runs it, the host never asked (every container part `unknown`), no
+    // certificate, no journal. Reached only by someone who can already run programs as this
+    // account; the forced command's fixed arguments never carry it.
+    if let ["--try", dir, customer, role, command] =
+        a.iter().map(String::as_str).collect::<Vec<_>>()[..]
+    {
+        let (out, rc) = gate::try_on(std::path::Path::new(dir), customer, role, command);
+        print!("{out}");
+        return ExitCode::from(rc);
+    }
     let Some((customer, role)) = gate::args(&a) else {
         let _ = gate::journal("action=refused bad_arguments");
         println!("{}", gate::REFUSED);
@@ -28,6 +52,7 @@ fn main() -> ExitCode {
     };
     let at = gate::Place {
         tables: std::path::Path::new("/etc/ez2/customers"),
+        backup: std::path::Path::new("/var/lib/ez2-host-gate/backup-last"),
         rule: gate::TableRule { owner_uid: 0 },
         serials: gate::Serials {
             dir: std::path::Path::new("/var/lib/ez2-host-gate/serials"),

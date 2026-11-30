@@ -74,8 +74,8 @@ hk gate.rs '    let before = std::fs::symlink_metadata(&path).ok()?;' \
    '    let before = std::fs::metadata(&path).ok()?; // knife' \
    a_table_not_kept_safe_refuses_everything
 # EG6 (90856 13) one vmid under two codes is taken
-hk gate.rs '        if !code_ok(code) || out.iter().any(|c| c.code == *code || c.vmid == vmid) {' \
-   '        if !code_ok(code) || out.iter().any(|c| c.code == *code) { // knife' \
+hk gate.rs '            || out.iter().any(|c| shares(c, &ct))' \
+   '            || out.iter().any(|c| c.code == ct.code) // knife' \
    a_table_not_kept_safe_refuses_everything
 # EG7 (90856 12) an action with more words is taken
 hk gate.rs '        ["status"] => Some(Action::Status),' \
@@ -106,8 +106,8 @@ hk gate.rs '        let theirs = read_table(dir, other, rule)?;' \
    '        let Some(theirs) = read_table(dir, other, rule) else { continue }; // knife' \
    a_table_not_kept_safe_refuses_everything
 # EG14 (3e53b M2, 90856) one vmid in two customers' tables is shown to both
-hk gate.rs '            .any(|t| mine.iter().any(|m| m.vmid == t.vmid || m.code == t.code))' \
-   '            .any(|t| mine.iter().any(|m| m.code == t.code)) // knife' \
+hk gate.rs '        if theirs.iter().any(|t| mine.iter().any(|m| shares(m, t))) {' \
+   '        if theirs.iter().any(|t| mine.iter().any(|m| m.code == t.code && shares(m, t))) { // knife' \
    a_table_not_kept_safe_refuses_everything
 # EG15 (design 3pass D) a serial bound to another key lets that key in
 hk gate.rs '                    if t.trim_end() == key_fp {' \
@@ -174,8 +174,8 @@ hk testcode.rs '        ca_fp: fingerprint(&ca_blob),' \
    '        ca_fp: fingerprint(&ed_blob(user)), // knife' \
    the_test_code_is_two_plain_certificates_from_one_dropped_ca
 # PL1 (ebab8 11-30 甲) a second plan line in the table is taken
-hk gate.rs '            if plan.is_some() {' \
-   '            if plan.is_some() && false { // knife' \
+hk gate.rs '            if plan.bytes.is_some() {' \
+   '            if plan.bytes.is_some() && false { // knife' \
    a_table_not_kept_safe_refuses_everything
 # PL2 (same) a plan with a sign or not plain digits is taken
 hk gate.rs '    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {' \
@@ -185,7 +185,7 @@ hk gate.rs '    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {' \
 hk gate.rs '    s.parse().ok().filter(|v| *v > 0)' \
    '    s.parse().ok() // knife' \
    a_table_not_kept_safe_refuses_everything
-# PL4 (same) the disk answer leaves out the plan the table names
-hk gate.rs '                out.push_str(&format!("plan {p}\n"));' \
-   '                let _ = p; // knife' \
-   the_disk_answer_ends_with_the_plan_the_table_names
+# PL4 (same; Andy 23:0x plan tab) the plan answer leaves out the plan the table names
+hk gate.rs '                Some(p) => out.push_str(&format!("plan {p}\n")),' \
+   '                Some(p) => { let _ = p; out.push_str("plan none\n") } // knife' \
+   the_plan_answer_says_what_the_table_names
