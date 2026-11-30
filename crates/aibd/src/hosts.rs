@@ -382,7 +382,7 @@ mod tests {
         for l in out.lines() {
             let k = l.split('=').next().unwrap_or_default();
             assert!(
-                k == "PATH" || KEEP_ENV.contains(&k),
+                k == "PATH" || crate::platform::CHILD_KEEP_ENV.contains(&k),
                 "reason: env_not_kept_list {k}"
             );
         }
