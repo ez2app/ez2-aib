@@ -5,7 +5,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | pair-key remove --test-dir D | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256> | preview dryrun <preview-id> on|off";
+const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | pair-key remove --test-dir D | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256> | preview dryrun <preview-id> on|off | act <ez2_host_list|ez2_host_run> [<json>]";
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 
 struct Client {
@@ -126,6 +126,34 @@ impl Client {
     }
 }
 
+/// `aibd ctl act <type> [<json object>]`: the answer's body is printed as sent; a status
+/// outside 2xx is the exit's failure (the body still printed, it says why).
+fn read_act(c: &Client, kind: &str, args: Option<&&str>) -> Result<(), String> {
+    let mut body = match args {
+        Some(a) => serde_json::from_str::<Value>(a).map_err(|e| format!("act arguments: {e}"))?,
+        None => json!({}),
+    };
+    let Some(o) = body.as_object_mut() else {
+        return Err("act arguments must be a JSON object".into());
+    };
+    o.insert("type".into(), Value::String(kind.to_owned()));
+    let bytes = serde_json::to_vec(&body).map_err(|e| e.to_string())?;
+    let headers = format!(
+        "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+        c.token
+    );
+    let (status, payload) =
+        status_and_body(&c.send_raw("POST", "/api/v1/act", &headers, &bytes)?)?;
+    let mut out = std::io::stdout().lock();
+    out.write_all(&payload).map_err(|e| e.to_string())?;
+    out.write_all(b"\n").map_err(|e| e.to_string())?;
+    if (200..300).contains(&status) {
+        Ok(())
+    } else {
+        Err(format!("HTTP {status}"))
+    }
+}
+
 /// What `ctl stop` / `ctl watch` say for a session that is gone with nothing seen left behind
 /// but that the platform cannot prove fully reaped (macOS blind spots; 0eed7 on a7d973ed: every
 /// stop looked like a failure).
@@ -148,6 +176,20 @@ fn data_dir() -> Result<std::path::PathBuf, String> {
 }
 
 fn parse_response(raw: &[u8]) -> Result<Value, String> {
+    let (status, payload) = status_and_body(raw)?;
+    if status == 204 && payload.is_empty() {
+        return Ok(Value::Null); // DELETE answers (pair/codes/{id})
+    }
+    let value: Value =
+        serde_json::from_slice(&payload).map_err(|e| format!("invalid JSON response: {e}"))?;
+    if !(200..300).contains(&status) {
+        return Err(format!("HTTP {status}: {value}"));
+    }
+    Ok(value)
+}
+
+/// The status and the body as sent (chunks joined), not parsed.
+fn status_and_body(raw: &[u8]) -> Result<(u16, Vec<u8>), String> {
     let split = raw
         .windows(4)
         .position(|x| x == b"\r\n\r\n")
@@ -185,15 +227,7 @@ fn parse_response(raw: &[u8]) -> Result<Value, String> {
         }
         bytes.to_vec()
     };
-    if status == 204 && payload.is_empty() {
-        return Ok(Value::Null); // DELETE answers (pair/codes/{id})
-    }
-    let value: Value =
-        serde_json::from_slice(&payload).map_err(|e| format!("invalid JSON response: {e}"))?;
-    if !(200..300).contains(&status) {
-        return Err(format!("HTTP {status}: {value}"));
-    }
-    Ok(value)
+    Ok((status, payload))
 }
 fn decode_chunks(mut data: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
@@ -3147,6 +3181,9 @@ fn execute_in(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<(), String> {
     let value = match args {
+        // 0d (3e53b REVIEW-ctlread 甲): a read-only act's answer as the page gets it, byte for
+        // byte, for a receipt; which acts is aibd's to refuse (`ctl_read`), not this command's
+        ["act", kind, rest @ ..] if rest.len() <= 1 => return read_act(&c, kind, rest.first()),
         ["seats"] | ["seat", "list"] => return seats(c),
         ["seat", "archive", seat] => {
             c.archive(id(seat)?)?;

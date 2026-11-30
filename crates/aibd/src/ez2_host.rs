@@ -399,6 +399,23 @@ fn ct_ok(c: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b))
 }
 
+/// The least time between two asks of one card's gate.
+pub const RUN_SPACING: std::time::Duration = std::time::Duration::from_secs(1);
+
+static LAST_ASKED: std::sync::Mutex<Vec<(String, std::time::Instant)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// The card's turn to ask its gate at `now`: no ask of it in the last [`RUN_SPACING`].
+fn take_turn(id: &str, now: std::time::Instant) -> bool {
+    let mut last = LAST_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    last.retain(|(_, t)| now.saturating_duration_since(*t) < RUN_SPACING);
+    if last.iter().any(|(k, _)| k == id) {
+        return false;
+    }
+    last.push((id.to_owned(), now));
+    true
+}
+
 /// The gate command for a reading row of [`ACTIONS`] with the argument its row takes; `None`
 /// for anything else (a writing row included: that is not `ez2_host_run`'s).
 pub fn command(action_name: &str, ct: Option<&str>) -> Option<String> {
@@ -497,6 +514,7 @@ fn status_of(code: &str) -> StatusCode {
             StatusCode::INTERNAL_SERVER_ERROR
         }
         "ez2_code_known" => StatusCode::CONFLICT,
+        "ez2_too_fast" => StatusCode::TOO_MANY_REQUESTS,
         "ez2_host_unknown" => StatusCode::NOT_FOUND,
         "ez2_no_endpoint" | "ez2_expired" | "ez2_refused" | "ez2_unreachable" | "ez2_timeout" => {
             StatusCode::CONFLICT
@@ -746,6 +764,11 @@ pub async fn run(st: AppState, body: Value) -> Response {
             &cert_file(&data, &row.id),
             &line,
         )?;
+        // 3e53b REVIEW-ctlread 6: a gate is asked at most once a second per card, from the page
+        // or the start-up token alike, so its audit is not washed out
+        if !take_turn(&row.id, std::time::Instant::now()) {
+            return Err("ez2_too_fast");
+        }
         let (out, _rc) = say(&ssh, &args).ok_or("ez2_timeout")?;
         let lines = clean(&out);
         if lines.is_empty() {
@@ -1233,6 +1256,18 @@ mod tests {
         assert_eq!(shown[2]["arg"], "ct", "reason: page_arg_lost");
         assert_eq!(shown[0]["writes"], false);
         assert_eq!(shown[0]["min_role"], "viewer");
+    }
+
+    #[test]
+    fn a_cards_gate_is_asked_at_most_once_a_second() {
+        let t = std::time::Instant::now();
+        assert!(take_turn("z_spacing_a", t));
+        assert!(!take_turn("z_spacing_a", t), "reason: twice_in_a_second");
+        assert!(take_turn("z_spacing_b", t), "reason: other_card_held");
+        assert!(
+            take_turn("z_spacing_a", t + RUN_SPACING),
+            "reason: never_again"
+        );
     }
 
     #[test]

@@ -1066,7 +1066,7 @@ async fn the_start_up_token_cannot_type_to_a_seat() {
     let body = r#"{"type":"seat_input","seat_id":"seat_x","text":"hi"}"#;
     let r = d.call("POST", "/api/v1/act", Some(body), "").await;
     assert_eq!(r.code, 403, "{}", r.json);
-    assert_eq!(r.json["code"], "act_needs_a_paired_page", "{}", r.json);
+    assert_eq!(r.json["code"], "ctl_not_read", "{}", r.json);
 }
 
 /// §8 8b-2 (6770f): an old persona uid merged into another opens as that one; an archived

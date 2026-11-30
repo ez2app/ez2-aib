@@ -282,6 +282,11 @@ pub fn user_line(text: &str) -> Result<Vec<u8>, TextRefused> {
     Ok(line)
 }
 
+/// [`refuse`] for the start-up token's reads (`ctl_read`): the same shape and logged code.
+pub(crate) fn refuse_code(status: StatusCode, code: &'static str, message: &str) -> Response {
+    refuse(status, code, message)
+}
+
 fn refuse(status: StatusCode, code: &'static str, message: &str) -> Response {
     let mut r = (
         status,
@@ -581,6 +586,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             return crate::seat_send::act(st, key, body).await;
         }
+        // 0d (3e53b REVIEW-ctlread 甲): the start-up token reads the listed acts, nothing else
+        Caller::StartupToken => return crate::ctl_read::act(st, body).await,
         _ => {
             return refuse(
                 StatusCode::FORBIDDEN,

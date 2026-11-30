@@ -151,7 +151,7 @@ async fn logs_never_contain_token_raw_method_path_or_query() {
     assert_eq!(acts.len(), 2, "reason: act_not_logged_by_route\n{log}");
     assert!(
         acts[0].contains("\"act\":\"session_policy_add\"")
-            && acts[0].contains("\"code\":\"act_needs_a_paired_page\"")
+            && acts[0].contains("\"code\":\"ctl_not_read\"")
             && acts[0].contains("\"status\":403"),
         "reason: refused_act_not_named {}",
         acts[0]
