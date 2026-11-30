@@ -456,10 +456,40 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                     h["port"].as_u64()?
                 ));
             }
-            format!(
-                "開一席管理測試容器的 AI 夥伴({},人格 {}):它能在這 {} 台跑任何指令,之後不會再逐條問你:{}",
+            let who = format!(
+                "({},人格 {})",
                 piece(&v, "provider")?,
-                piece(&v, "persona_uid")?,
+                piece(&v, "persona_uid")?
+            );
+            let head = match (v["kind"].as_str(), v["act"].as_str()) {
+                (Some("open_host") | None, None) => format!("開一席管理測試容器的 AI 夥伴{who}"),
+                // c2f0b DESIGN-host-reopen-owner r1: which seat and which act, as the page said
+                (Some("reopen_host"), Some(act)) => {
+                    let code = seat_code(&v)?;
+                    match act {
+                        "restart" => {
+                            format!("重開管理測試容器的 AI 夥伴 @{code}{who},接著原本的對話")
+                        }
+                        "clear" => {
+                            format!("清掉管理測試容器的 AI 夥伴 @{code}{who}的對話,用新對話重開")
+                        }
+                        "model" => {
+                            let m = v["model"].as_str().filter(|m| {
+                                (1..=100).contains(&m.len())
+                                    && m.bytes().all(|b| {
+                                        b.is_ascii_alphanumeric()
+                                            || matches!(b, b'.' | b'_' | b'-' | b'/' | b':' | b'~')
+                                    })
+                            })?;
+                            format!("把管理測試容器的 AI 夥伴 @{code}{who}換成型號 {m} 再開")
+                        }
+                        _ => return None,
+                    }
+                }
+                _ => return None,
+            };
+            format!(
+                "{head}:它能在這 {} 台跑任何指令,之後不會再逐條問你:{}",
                 each.len(),
                 each.join("、")
             )
@@ -2390,6 +2420,21 @@ mod tests {
                 crate::managed_host_web::OP_OPEN_HOST,
                 r#"{"provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"},{"id":"h_2","name":"box-2","addr":"192.0.2.11","port":2222,"user":"tester","fingerprint":"SHA256:cd"}]}"#,
                 "開一席管理測試容器的 AI 夥伴(claude,人格 abcdef):它能在這 2 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)、box-2(tester@192.0.2.11 埠 2222,主機鑰匙 SHA256:cd)",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"kind":"reopen_host","act":"restart","seat_id":"seat_33ff9a0b1c2d3e4f","provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
+                "重開管理測試容器的 AI 夥伴 @33ff9(claude,人格 abcdef),接著原本的對話:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"kind":"reopen_host","act":"clear","seat_id":"seat_33ff9a0b1c2d3e4f","provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
+                "清掉管理測試容器的 AI 夥伴 @33ff9(claude,人格 abcdef)的對話,用新對話重開:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"kind":"reopen_host","act":"model","seat_id":"seat_33ff9a0b1c2d3e4f","model":"opus","provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
+                "把管理測試容器的 AI 夥伴 @33ff9(claude,人格 abcdef)換成型號 opus 再開:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
             ),
             (
                 crate::managed_host_web::OP_REMOVE,

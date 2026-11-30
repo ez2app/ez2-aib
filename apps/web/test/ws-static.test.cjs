@@ -13,7 +13,37 @@ const treeJs = read('apps/web/dist/tree.js');
 const src = (dir) => fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith('.rs')).map((f) => read(path.join(dir, f))).join('\n');
 const rust = src('crates/aibd/src');
 let n = 0;
-const ok = (c, m) => { assert.ok(c, m); n++; };
+// 整支的總時限(#907 11-30:雲端兩把頁面刀讓這支不結束,刀步卡到 39 / 60 分鐘才被砍,紀錄裡什麼都沒有)。
+// 看門的是另一條執行緒:主執行緒在等一個不回來的 await 或在無窮迴圈裡都停得掉;停的時候寫出 node 版本與已過幾項。平常整支約 1.5 秒。
+const DEADLINE_MS = Number(process.env.AIB_PAGE_STATIC_DEADLINE_MS) || 90000;
+const passed = new Int32Array(new SharedArrayBuffer(4));
+console.error('ws-static: node ' + process.version);
+new (require('worker_threads').Worker)(`
+  const { workerData: d } = require('worker_threads');
+  setTimeout(() => {
+    require('fs').writeSync(2, 'ws-static: TIMEOUT ' + d.ms + ' ms, node ' + process.version + ', ' + Atomics.load(d.passed, 0) + ' checks had passed; the test did not end\\n');
+    process.kill(d.pid, 'SIGKILL');
+  }, d.ms);
+`, { eval: true, workerData: { ms: DEADLINE_MS, pid: process.pid, passed } }).unref();
+const ok = (c, m) => { assert.ok(c, m); n++; Atomics.store(passed, 0, n); };
+// 失敗就寫完再結束:console.error 後接 process.exit,在管線上超過約 80 KB 的錯誤字會被截掉(3e53b L2)
+const die = (e) => { const b = Buffer.from(require('util').inspect(e) + '\n'); for (let at = 0; at < b.length;) { try { at += fs.writeSync(2, b, at); } catch (w) { if (w.code !== 'EAGAIN') break; } } process.exit(1); };
+// 要本人指紋的 act(= 確認卡有字的那張表)頁面一律走 fingerAct:用 act() 會把 202 當沒做完(11-29 收回主機就是這樣壞的)。
+// 唯一例外:seat_tick_pause 的「開啟暫停」那半不用指紋(收緊),恢復那半走 fingerAct。收回主機另外點名(卡字漏掉時這條也看得到)。
+{ const w = read('apps/web/dist/ws.js'), blk = w.slice(w.indexOf('const FP_WHAT = {'), w.indexOf('  function fpClip'));
+  const cards = new Set((blk.match(/^    [a-z_0-9]+(?=: \()/gm) || []).map((x) => x.trim()));
+  // 3e53b L1:名單的另一頭取 aibd —— 模組說明裡 body 帶 "ticket"? 的 act(說明沒寫全,所以跟卡字表取聯集;下一版換成 aibd 產生的清單檔)
+  const src = path.join(root, 'crates/aibd/src'), doc = new Set();
+  for (const f of fs.readdirSync(src).filter((x) => x.endsWith('.rs'))) { const d = fs.readFileSync(path.join(src, f), 'utf8').replace(/\n\s*\/\/[\/!] ?/g, ' '); for (const m of d.matchAll(/\{\s*"type"\s*:\s*"([a-z_0-9]+)"[^{}]*?(?:\{[^{}]*\}[^{}]*?)?"?ticket"?\s*\?/g)) doc.add(m[1]); }
+  const ticketed = new Set([...cards, ...doc]);
+  const tables = {}; for (const m of w.matchAll(/const ([A-Z_]+ACTS?[A-Z_]*) = \{([^}]*)\}/g)) tables[m[1]] = Object.fromEntries([...m[2].matchAll(/(\w+): ['"](\w+)['"]/g)].map((x) => [x[1], x[2]]));
+  const calls = (fn) => [...w.matchAll(new RegExp('(?<![A-Za-z_])' + fn + "\\(\\s*(?:['\"](\\w+)['\"]|([A-Z_]+)\\.(\\w+))", 'g'))].map((m) => ({ type: m[1] || (tables[m[2]] || {})[m[3]] || '', at: m.index }));
+  const bad = calls('act').filter((c) => ticketed.has(c.type) && !(c.type === 'seat_tick_pause' && w.slice(c.at - 11, c.at) === 'on ? await ')).map((c) => c.type + '@' + w.slice(0, c.at).split('\n').length);
+  ok(!bad.length, 'reason: ticketed_act_without_fingerAct ' + bad.join(' '));
+  // 另一個方向:aibd 說要票、頁面有叫的 act,一定要有確認卡的字(不然卡上只剩 act 名)
+  const noCard = [...doc].filter((a) => !cards.has(a) && [...calls('act'), ...calls('fingerAct')].some((c) => c.type === a));
+  ok(!noCard.length, 'reason: ticketed_act_without_card_words ' + noCard.join());
+  ok(cards.size >= 40 && doc.size >= 14 && doc.has('managed_host_remove') && calls('fingerAct').some((c) => c.type === 'managed_host_remove'), 'reason: ticketed_list_not_read ' + cards.size + '/' + doc.size); }
 
 // 1. ws.js 能解析(網頁席沒有 node --check,這一條代替)
 new vm.Script(ws, { filename: 'ws.js' }); n++;
@@ -476,7 +506,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   ok(W('主機金鑰指紋不對,這台可能被換過') === '主機金鑰指紋不對,這台可能被換過' && W('按指紋;主機金鑰指紋 ab') === '用 Windows Hello 確認;主機金鑰指紋 ab', 'reason: fp_say_keeps_hostkey_hash ' + W('按指紋;主機金鑰指紋 ab'));
   { const G = "(typeof fpSay === 'function' ? fpSay : (t) => t)("; const miss = ["S.hint = " + G + "msg)", "return " + G + "TICK_WHY[k]", "const tickOkWhy = (t) => " + G, "return " + G + "RCP_WHY[rs]", "return " + G + "T[rs] || errText(e))", "return " + G + "TRUST_WHY[rs]", "return " + G + "MOVE_WHY[rs]", "'沒有交回:' + " + G + "SB_WHY[k] || errText(e))", "G.msg = " + G + "GHTOK_WHY[rs]", "S.pushOff = " + G + "PUSH_WHY[rs])", "? " + G + "GHTOK_WHY[rs])", "S.prOff = " + G + "PR_WHY[rs])", "const ppWhy = (e) => " + G + "PP_WHY[", "const netWhy = (e) => " + G + "NET_WHY[", "return " + G + "HS_WHY[c] || REPO_WHY[c]", "return " + G + "PT_WHY[c] || REPO_WHY[c]", ": gateWhy(e) ? " + G + "gateWhy(e))", '<div class="apn apfn">${' + G + '`¹ '].filter((x) => !ws.includes(x)); ok(!miss.length, 'reason: fp_win_why_wrapped ' + miss.join(' | ')); }
   // ebab8 13:4x 總刀:畫面上任何字面「指紋」都要經 fpSay;例外只有下面三種(新加的字不在表上 ⇒ 紅,要先分類)
-  { const SINK = ['PV_CARRIED', 'TH_ERR', 'TICK_WHY', 'tickOkWhy', 'DRV_ERR', 'REC', 'RCP_WHY', 'SB_WHY', 'PUSH_WHY', 'PR_WHY', 'GHTOK_WHY', 'TRUST_WHY', 'RELOG_WHY', 'MOVE_WHY', 'REPO_WHY', 'PP_WHY', 'NET_WHY', 'ideaAnswer', 'reviewSeen']; // 顯示端已包 fpSay(fp_win_why_wrapped / fp_win_maps_wrapped 核)
+  { const SINK = ['PV_CARRIED', 'TH_ERR', 'TICK_WHY', 'tickOkWhy', 'DRV_ERR', 'REC', 'RCP_WHY', 'SB_WHY', 'PUSH_WHY', 'PR_WHY', 'GHTOK_WHY', 'TRUST_WHY', 'RELOG_WHY', 'MOVE_WHY', 'REPO_WHY', 'PP_WHY', 'NET_WHY', 'SR_W', 'ideaAnswer', 'reviewSeen']; // 顯示端已包 fpSay(fp_win_why_wrapped / fp_win_maps_wrapped 核)
     const SELF = ['FP_WIN_SAY', 'fpSay']; // 換字表本身
     const BYAIBD = ['OM_L', 'PAIR_WAIT_KK'];  // PAIR_WAIT_KK:aibd 的 key_kind 說這台是 Touch ID 才出指紋字,Windows 走 pairSay 不會讀它(pair_wait_key_kind 核); // 本人確認方式:哪一句由 aibd 回的 method 決定(Windows 一律 windows_hello,那句的「指紋」是 Windows Hello 的選項之一),不能再經 fpSay 換字;om_windows_no_choice 核
     const KEEP = [['FP_WHAT', '機器與金鑰指紋'], ['pvDialog', '預覽的指紋不對'], ['pvDialog', '這一份的指紋(sha256'], ['hsRow', '驗證窗列出指紋、真的 IP'], ['upConsent', '清單指紋'], ['hsLine', '指紋 '], // 雜湊 / 主機金鑰,不是本人確認
@@ -1664,7 +1694,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     { const u = mk(); u.S.pair = { view: 'code' }; u.get = async () => { throw Object.assign(new Error('401'), { status: 401 }); }; vm.runInContext('get = this.get', u);
       const w = mk(); w.get = u.get; vm.runInContext('get = this.get', w);
       (async () => { await u.X.guideLoad(); await w.X.guideLoad(); const ph = u.X.guidePreHtml();
-        ok((ph.match(/>✓</g) || []).length === 1 && (ph.match(/>▶</g) || []).length === 1 && (ph.match(/>🔒</g) || []).length === 4 && w.S.guide === null, 'reason: guide_unpaired_401_draws_two ' + ph); })().catch((e) => { console.error(e); process.exitCode = 1; }); }
+        ok((ph.match(/>✓</g) || []).length === 1 && (ph.match(/>▶</g) || []).length === 1 && (ph.match(/>🔒</g) || []).length === 4 && w.S.guide === null, 'reason: guide_unpaired_401_draws_two ' + ph); })().catch(die); }
     // 終點白名單:next_act 只當鍵;沒有放行 / 本人確認 / 加測試機 / dgrs / work 那幾顆
     const GO = JSON.stringify(Object.values(X.GUIDE_GO).map((v) => v.to));
     ok(!/spok|lcgo|relogin|thadd|hsok|dgrs|work|apmode|danger/.test(GO) && Object.keys(X.GUIDE_GO).every((k) => X.GUIDE_GO[k].to.every((s) => /^(\[data-(add|startclaude|srvnew)="1"\]|\[data-lrailgo="host"\]|\.adlg\.ap \[data-ap(cat|sub)="life(:0)?"\]|\.adlg\.ap \.afoot \.go|#inp)$/.test(s))), 'reason: guide_targets_whitelist ' + GO);
@@ -1744,7 +1774,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
           X.PAIR_RE.no = false; rb.resp = { status: 404, body: null }; await X.pairReissue(); ok(X.PAIR_RE.no === true, 'reason: pair_reissue_old_aibd_hides_button');
           X.PAIR_RE.no = false; X.PAIR_RE.busy = true; const m = rb.calls.length; await X.pairReissue(); ok(rb.calls.length === m, 'reason: pair_reissue_one_at_a_time'); X.PAIR_RE.busy = false;
           X.PAIRING.on = true; await X.pairReissue(); ok(rb.calls.length === m, 'reason: pair_reissue_not_while_pairing'); X.PAIRING.on = false;
-        })().catch((e) => { console.error(e); process.exitCode = 1; });
+        })().catch(die);
         ok(ws.includes("${PAIR_RE.no ? '' : `<button type=\"button\" class=\"ib\" data-pairre=\"1\" ${PAIR_RE.busy || PAIRING.on ? 'disabled' : ''}>${PAIR_RE.busy ? '取得中…' : '重新取得配對碼'}</button>`}") && ws.includes("if (x.closest('[data-pairre]')) { pairReissue(); return; }") && !/pair\/reissue[^\n]*\.submit\(|requestSubmit/.test(ws.slice(r0, r1)), 'reason: pair_reissue_wired_no_auto_send'); }
         plat('win'); }
       // c2f0b 11-27 10:17:Mac 也有應用程式入口 ⇒ 拿碼的字換成「在應用程式資料夾點 AIB」(同 Windows 句型);終端機確認通道(按 y)兩句不換
@@ -1789,11 +1819,22 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     (async () => {
       await Promise.all([X.guideOnPanel(), X.guideOnPanel()]);
       ok(c.sent.length === 1 && c.sent[0][0] === 'guide_done' && c.sent[0][1] === undefined && c.S.gTourLine === true && c.S.gTourHere === true && c.S.guide.panel_lit === true, 'reason: guide_tour_once ' + JSON.stringify(c.sent));
+      // Andy 11-30:讀取比寫入慢(按指引鈕時發出的那一次還在路上)⇒ 點一次就解鎖。用頁面自己的 guideLoad,不用替身
+      { const cs = mk(); cs.S.guide = G(cOk, aOk, fOk, st('tour', false, 'not_yet', 'open_partner_panel')); let wrote = false, release, reads = 0;
+        const locked = () => G(cOk, aOk, fOk, st('tour', false, 'not_yet', 'open_partner_panel'));
+        Object.assign(cs, { AbortController, Date, soft: (p) => p, GUIDE_UNPAIRED: null, act: async () => { wrote = true; return { ok: true }; },
+          get: async () => { reads++; const before = wrote; if (reads === 1) await new Promise((r) => { release = r; }); const g = before ? G(cOk, aOk, fOk, tOk, true) : locked(); return Object.assign({ projects: [] }, g); } });
+        vm.runInContext(ws.slice(ws.indexOf('  function guideLoad('), ws.indexOf('  // Andy 11-30(andywin 實走):「去說一句」')) + '\nthis.guideLoad = guideLoad;', cs);
+        const clicked = cs.guideLoad(); // 按指引那顆鈕當下發的讀取(寫入之前)
+        const done = cs.X.guideOnPanel(); for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); release(); await done; await clicked;
+        ok(reads === 2 && cs.S.guide.panel_lit === true, 'reason: guide_tour_reads_after_write_not_before ' + reads);
+        // 沒說要新的照舊併成一次;說要新的、幾個人一起要,也只多一次
+        reads = 1; const first = cs.guideLoad(), same = cs.guideLoad(), f1 = cs.guideLoad(true), f2 = cs.guideLoad(true); ok(first === same, 'reason: guide_load_still_dedups'); await Promise.all([first, f1, f2]); ok(reads === 3, 'reason: guide_load_fresh_reads_once_more ' + reads); }
       const c2 = mk(); c2.S.guide = G(cOk, aOk, fOk, st('tour', false, 'not_yet', 'open_partner_panel')); c2.fail = Object.assign(new Error('x'), { status: 409 });
       await c2.X.guideOnPanel(); ok(c2.sent.length === 1 && !c2.S.gMsg && c2.loads === 1, 'reason: guide_tour_409_quiet');
       const c3 = mk(); c3.acts = []; c3.S.guide = G(cOk, aOk, fOk, st('tour', false, 'not_yet', 'open_partner_panel')); await c3.X.guideOnPanel(); ok(c3.sent.length === 0 && c3.S.gTourSent !== true, 'reason: guide_tour_needs_act'); // 90856 GD18 假咬:原本借 c2 的 guide(guideLoad 後已是 null)⇒ 第一行就 return,這條永遠綠;改用自己的第 6 步
       const c4 = mk(); c4.S.guide = G(cOk, aOk, st('first', false, 'none_yet', 'start_claude'), st('tour', false, 'after_first', 'open_partner_panel')); await c4.X.guideOnPanel(); ok(c4.sent.length === 0, 'reason: guide_tour_only_on_step_6');
-    })().catch((e) => { console.error(e); process.exitCode = 1; });
+    })().catch(die);
     // 略過:只存本機偏好、可以再看一次
     c.S.guide = G(st('claude', false, 'not_logged_in', 'provider_relogin'), aOk, fOk, st('tour', false, 'after_first', 'open_partner_panel'));
     X.guideSkip(true);
@@ -1824,21 +1865,56 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(hit({}) === 1 && hit({ key: 'Enter' }) === 0, 'reason: guide_esc_plain_does_not_close'); }
     // 接線(靜態):暗格點了不動作、指引鈕走原本那顆、打開面板記第 6 步、畫完重算路線、讀 guide、面板套暗格、配對頁加清單
     ok(/async function onMainClick\(e\) \{\n    const x = e\.target;\n    if \(x\.closest\('\.gdim'\)\) return;/.test(ws), 'reason: guide_dim_click_does_nothing');
-    ok(/S\.rg = null; S\.rgMsg = null;\n      guideOnPanel\(\);\n      render\(\);/.test(ws) && /function render\(\) \{\n    guidePaintSoon\(\);/.test(ws) && /if \(\(!S\.gInit \|\| prevN !== nextN\) && !S\.gBusy\) \{ S\.gInit = true; guideLoad\(\)\.then\(\(\) => renderSoft\(\)\)\.catch\(\(\) => \{\}\); \}/.test(ws), 'reason: guide_wired');
+    ok(/S\.rg = null; S\.rgMsg = null;\n      guideOnPanel\(\);\n      render\(\);/.test(ws) && /function render\(\) \{\n    guidePaintSoon\(\);/.test(ws) && /if \(!S\.gInit \|\| prevN !== nextN\) \{ S\.gInit = true; guideLoad\(true\)\.then\(\(\) => renderSoft\(\)\)\.catch\(\(\) => \{\}\); \}/.test(ws), 'reason: guide_wired');
     // loadCore 不得 await guideLoad()、首屏只等 seats/sessions/now、用 bumpGen AbortController + gen、背景 Promise.allSettled、slotsDone 才 loadRejoin
     {
       const lcBody = ws.slice(ws.indexOf('  async function loadCore()'), ws.indexOf('  async function loadOut('));
-      ok(!/await\s+guideLoad\s*\(/.test(lcBody) && !/8000/.test(lcBody) && /Promise\.allSettled\(/.test(lcBody) && /gen !== \(S\.gen \|\| 0\)/.test(lcBody) && /guideLoad\(\)\.then\(\(\) => renderSoft\(\)\)/.test(lcBody) && ws.includes('S.slotsDone && !S.aslots'), 'reason: loadcore_must_not_await_guide');
+      ok(!/await\s+guideLoad\s*\(/.test(lcBody) && !/8000/.test(lcBody) && /Promise\.allSettled\(/.test(lcBody) && /gen !== \(S\.gen \|\| 0\)/.test(lcBody) && /guideLoad\(true\)\.then\(\(\) => renderSoft\(\)\)/.test(lcBody) && ws.includes('S.slotsDone && !S.aslots'), 'reason: loadcore_must_not_await_guide');
       const firstAwait = lcBody.slice(lcBody.indexOf('await Promise.all(['), lcBody.indexOf(']);', lcBody.indexOf('await Promise.all([')));
       ok(firstAwait.includes('/api/v1/seats') && firstAwait.includes('/api/v1/sessions') && firstAwait.includes('/api/v1/now') && !/inbox|version|thermal|metrics|contacts|slots|usage|hosts/.test(firstAwait), 'reason: loadcore_first_paint_only_three');
       let gCalls = 0, gRes = null;
       const gBox = { S: { gen: 1 }, soft: (p) => p, get: () => { gCalls++; return new Promise((r) => { gRes = r; }); }, GUIDE_UNPAIRED: null, AbortController, Date, Array };
       vm.createContext(gBox);
-      vm.runInContext(ws.slice(ws.indexOf('  function guideLoad()'), ws.indexOf('  // 真 AIB 實看 B1')) + '\nthis.gl = guideLoad;', gBox);
+      vm.runInContext(ws.slice(ws.indexOf('  function guideLoad('), ws.indexOf('  // 真 AIB 實看 B1')) + '\nthis.gl = guideLoad;', gBox);
       const p1 = gBox.gl(), p2 = gBox.gl();
       ok(gCalls === 1 && p1 === p2 && !!gBox.S.gBusy, 'reason: guideload_inflight_dedup');
       gRes({ projects: [{ id: 'start', steps: [] }] });
       lateChecks.push(p1.then(() => { ok(gBox.S.gBusy === null && !!gBox.S.guide, 'reason: guideload_inflight_clear'); }));
+      // Andy 11-30:送出 → 席回一行 → 指引不用重新整理就前進(連續輸出只重讀一次;沒停在這一步不重讀)
+      { const timers = [], reads = [], paints = []; let done = false, out = [{ type: 'assistant' }];
+        const box = { S: { gen: 0, out: {}, guide: null, gBusy: null }, GUIDE_UNPAIRED: null, AbortController, Date, Array, Promise, soft: (p) => p, lastSession: () => ({ id: 's1' }), renderSoft: () => paints.push(done), setTimeout: (f) => { timers.push(f); return timers.length; }, encodeURIComponent,
+          get: async (u) => { if (u === '/api/v1/guide') { reads.push(u); return { panel_lit: false, projects: [{ id: 'start', steps: [{ id: 'first', done, why: done ? 'ok' : 'none_yet' }] }] }; } const o = out; out = []; return { output: o, next: 1 }; } };
+        vm.createContext(box);
+        vm.runInContext(ws.slice(ws.indexOf('  const GUIDE_STEPS = '), ws.indexOf('\n', ws.indexOf('  const GUIDE_STEPS = '))) + '\n' + ws.slice(ws.indexOf('  const gProj = '), ws.indexOf('  // 新手期 = aibd')) + ws.slice(ws.indexOf('  function guideLoad('), ws.indexOf('  // 真 AIB 實看 B1')) + ws.slice(ws.indexOf('  async function loadOut('), ws.indexOf('  const threadId = ')) + '\nthis.F = { guideLoad, loadOut, gFirstWaiting };', box);
+        lateChecks.push((async () => { const tick = () => new Promise((r) => setImmediate(r));
+          const fire = () => { ok(timers.length === 1, 'reason: guide_first_nudge_not_queued ' + timers.length); timers.shift()(); };
+          await box.F.guideLoad(); ok(box.F.gFirstWaiting() === true && reads.length === 1, 'reason: guide_first_waiting');
+          done = true; await box.F.loadOut('seat_a'); out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); ok(timers.length === 1 && reads.length === 1, 'reason: guide_first_output_nudges_once ' + timers.length);
+          fire(); await tick(); await tick(); await tick();
+          ok(reads.length === 2 && box.F.gFirstWaiting() === false && paints.includes(true), 'reason: guide_first_advances_without_reload ' + reads.length);
+          out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); ok(timers.length === 0, 'reason: guide_first_done_no_more_reads');
+          const spin = async () => { for (let i = 0; i < 5; i++) await tick(); };
+          // 3e53b L2:重讀過還沒打勾 ⇒ 下一批輸出要能再排(旗標沒清掉,之後全部擋住 = 原症狀)
+          done = false; await box.F.guideLoad(); out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); fire(); await spin();
+          out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); ok(box.F.gFirstWaiting() === true && timers.length === 1, 'reason: guide_first_nudge_again_after_read ' + timers.length);
+          fire(); await spin();
+          // 3e53b L1:回話時正有一次讀在路上(它拿到的是舊結果)⇒ 等它完再讀一次
+          let release; const get0 = box.get; box.get = async (u) => { if (u !== '/api/v1/guide') return get0(u); const stale = await get0(u); await new Promise((r) => { release = r; }); return stale; };
+          const inflight = box.F.guideLoad(); await spin(); box.get = get0;
+          done = true; out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); fire(); await spin();
+          const n = reads.length; release(); await inflight; await spin();
+          ok(reads.length === n + 1 && box.F.gFirstWaiting() === false, 'reason: guide_first_waits_for_read_in_flight ' + reads.length + ' ' + n);
+          // 3e53b L5:在路上的那一次讀失敗了 ⇒ 照樣再讀、旗標照清(不然之後全部擋住)
+          done = false; await box.F.guideLoad(); await spin(); let fail;
+          box.get = async (u) => { if (u !== '/api/v1/guide') return get0(u); await new Promise((r, j) => { fail = j; }); };
+          const dead = box.F.guideLoad().catch(() => {}); await spin(); box.get = get0;
+          done = true; out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); fire(); await spin();
+          const m = reads.length; fail(new Error('net')); await dead; await spin();
+          ok(reads.length === m + 1 && box.F.gFirstWaiting() === false && !box.S.gNudge, 'reason: guide_first_survives_failed_read ' + reads.length + ' ' + m);
+        })()); }
+      // 寫完 / 聽到變了之後的重讀都要新的一次(併到之前發出的 = Andy 的兩次點擊)
+      ok(["if (GUIDE_ACTS.has(type) && S.gInit && typeof guideLoad === 'function') guideLoad(true).then(", 'R.busy = false; render(); guideLoad(true).then(', 'H.busy = false; render(); guideLoad(true).then(', "if (typeof guideLoad === 'function') guideLoad(true).then(() => render())", 'test(blk)) guideLoad(true).then(', 'await guideLoad(true); render();'].every((x) => ws.includes(x)), 'reason: guide_reload_after_write_is_fresh');
+      ok(/if \(typeof guideNudge === 'function' && Date\.now\(\) - \(S\.gAt \|\| 0\) > 5000 && S\.sessions\.some\(\(x\) => x\.state === 'running'\)\) guideNudge\(\);/.test(lcBody), 'reason: guide_first_fallback_in_tick');
       // checking 與 ? 不出按鈕且 guideCur 不跳到後面步驟
       const cBox = mk();
       const gChk = G(st('claude', false, 'checking', 'provider_install'), aOk, st('first', false, 'none_yet', 'start_claude'), st('tour', false, 'after_first', 'open_partner_panel'));
@@ -2081,7 +2157,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       const h7 = cn.F.netAskHtml(); ok(h7.includes('data-netans="r7|deny"') && !h7.includes('data-netans="r7|hour1"') && !h7.includes('data-netans="r7|once"') && !h7.split('data-netans="r7|deny"')[1].includes('位址 + 埠'), 'reason: net_asked_card_only_deny');
       acts.length = 0; await cn.F.netAnswer('r7', 'once'); ok(acts.length === 0, 'reason: net_asked_card_other_choice_not_sent');
       cn.fingerAct = fpR; await cn.F.netAnswer('r7', 'deny'); ok(acts.length === 1 && acts[0][1] === 'net_card_answer' && acts[0][2].choice === 'deny', 'reason: net_asked_card_deny_sent'); }
-    reply.net_allow_revoke = null; const actRv = cn.act; cn.act = async (ty, bd) => { if (ty === 'net_allow_revoke') { const e = new Error('x'); e.code = 'not_on_list'; throw e; } return actRv(ty, bd); }; vm.runInContext('0', cn); await cn.F.netRevoke('seat_a1', '192.168.1.20', '445'); ok(S.net.amsg.bad && S.net.amsg.text === '沒有收回:這個位址已經不在清單上(可能已收回或這一位重開過)', 'reason: net_revoke_not_on_list ' + JSON.stringify(S.net.amsg));
+    reply.net_allow_revoke = null; const actRv = cn.act; cn.act = async (ty, bd) => { if (ty === 'net_allow_revoke') { const e = new Error('x'); e.code = 'not_on_list'; throw e; } return actRv(ty, bd); }; vm.runInContext('0', cn); await cn.F.netRevoke('seat_a1', '192.168.1.20', '445'); ok(S.net.amsg.bad && S.net.amsg.text === '沒有收回:這個位址已經不在清單上(可能已收回或這一位再啟動過)', 'reason: net_revoke_not_on_list ' + JSON.stringify(S.net.amsg));
     S.version.capabilities.acts = []; ok(cn.F.netAskHtml() === '<div class="apn">NO</div>' && cn.F.netAllowHtml('x') === '<div class="apn">這一版 AIB 還沒有</div>', 'reason: net_without_acts_says_not_yet');
   })());
   // 6770f IFACE-merge r3 §2 每組可改(name / seat_to / rebind):名單照 aibd 補好預設的 plan 畫;改了才送那一欄、送整張表;名稱去控制字、最多 20 字、跟原名一樣不送
@@ -2480,6 +2556,7 @@ const fpcChecks = (async () => {
   vm.runInContext(blk + '\nthis.FPC = FPC; this.FP_WHAT = FP_WHAT; this.fpcOpen = fpcOpen; this.fpcDone = fpcDone; this.fpcHtml = fpcHtml; this.fingerAct = fingerAct; this.fpPairCode = fpPairCode;', ctx);
   // 字:表裡每一種都有動作句;權杖不上卡;aibd 給了 words / shown 就照它
   for (const [t, f] of Object.entries(ctx.FP_WHAT)) { const w = f({ name: 'n', path: '/p', mode: 'dgrs', seat_id: 'seat_a', repo: 'r', branch: 'web/x', title: 't', token: 'ghp_SECRET', provider: 'claude', old_code: 'abcde', why: 'y', every_min: 5, text: 'hi', persona_uid: 'p1' }, { plan: { head: '0123456789ab', branch: 'web/a' } }); ok(typeof w[0] === 'string' && w[0].length > 1 && Array.isArray(w[1]), 'reason: fpc_words ' + t); ok(!JSON.stringify(w).includes('ghp_SECRET'), 'reason: fpc_secret_on_card ' + t); }
+  { ctx.S.hs = { list: [{ id: 'h9', name: 'site-ct' }] }; const w = ctx.FP_WHAT.managed_host_remove({ id: 'h9' }); ok(w[0] === '拿掉主機「site-ct」並收回鑰匙' && w[1].some(([k, v, up]) => k === '之後' && up === true && /正在跑的會被停掉/.test(v)), 'reason: fpc_host_remove_words'); ctx.S.hs = undefined; }
   { const w = ctx.FP_WHAT.site_first_register && ctx.FP_WHAT.site_first_register({ code: 's-abc123' }); ok(w && /測試站 s-abc123 的容器/.test(w[0]) && /不是宿主/.test(w[0]) && w[1].some(([k, v]) => k === '主機金鑰' && /SHA256/.test(v)), 'reason: fp_site_first_register_words'); } // 6770f IFACE-site-first §二
   ok(ctx.FP_WHAT.seat_open({ mode: 'dgrs', persona_uid: 'p1', repo: 'ez2-aib' })[1].some(([k, v, up]) => k === '權限' && up === true && /跟你本人一樣/.test(v)), 'reason: fpc_dgrs_not_marked_up');
   { const w = ctx.FP_WHAT.persona_propose_approve({ request_id: 'pq9', diff_sha: 'f'.repeat(64) }); ok(w[0] === '把提案寫回人格卡「寫手」' && w[1].some(([k, v, up]) => k === '改動' && v === '+3 −1 行' && up) && w[1].some(([k, v, up]) => k === '對照碼' && v === 'abcdef012345' && up), 'reason: pp_fp_card ' + JSON.stringify(w)); }
@@ -2491,7 +2568,7 @@ const fpcChecks = (async () => {
     ctx.S.seats = undefined; }
   { const w = ctx.FP_WHAT.merge_run({ plan_sha: 'x', plan: {} }, { window_sha12: 'abcdef012345' }); ok(w[1].some(([k, v, up]) => k === '對照碼' && v === 'abcdef012345' && up), 'reason: mg_fp_card_code ' + JSON.stringify(w)); ok(ctx.FP_WHAT.merge_undo({ batch_id: 'mb_9' })[1].some(([k, v]) => k === '批次' && v === 'mb_9'), 'reason: mg_fp_undo_card'); }
   { const r1 = ctx.FP_WHAT.seat_restart({ seat_id: 'seat_abcde' }), r2 = ctx.FP_WHAT.seat_model_set({ seat_id: 'seat_abcde', model: 'sonnet' }), r3 = ctx.FP_WHAT.seat_clear({ seat_id: 'seat_abcde', handoff_at: 'zz' }), r4 = ctx.FP_WHAT.seat_clear({ seat_id: 'seat_abcde' });
-    ok(/^重開 @/.test(r1[0]) && r1[1].some(([k, , up]) => k === '夥伴' && up) && / 換成 sonnet$/.test(r2[0]) && r2[1].some(([k, v, up]) => k === '模型' && v === 'sonnet' && up) && /^清空 @/.test(r3[0]) && r3[1].some(([k, v]) => k === '交接單' && v === 'zz') && r4[1].some(([k, v]) => k === '交接單' && v === '(沒帶)'), 'reason: a11_cards ' + JSON.stringify([r1, r2, r3])); }
+    ok(/^再啟動 @/.test(r1[0]) && r1[1].some(([k, , up]) => k === '夥伴' && up) && / 換成 sonnet$/.test(r2[0]) && r2[1].some(([k, v, up]) => k === '模型' && v === 'sonnet' && up) && /^清空 @/.test(r3[0]) && r3[1].some(([k, v]) => k === '交接單' && v === 'zz') && r4[1].some(([k, v]) => k === '交接單' && v === '(沒帶)'), 'reason: a11_cards ' + JSON.stringify([r1, r2, r3])); }
   // 08de5 A11:dgrs 席這四支都會 202 要指紋 ⇒ 頁面不准再用 act 直送
   ok(!/\bact\(['"]seat_(open|restart|clear|model_set)['"]/.test(ws) && ['seat_restart', 'seat_clear', 'seat_model_set'].every((t) => ws.includes("fingerAct('" + t + "'") || ws.includes('fingerAct("' + t + '"')), 'reason: a11_all_via_finger');
   { const o = ctx.fpcOpen('item_icon_approve', { kind: 'skill', id: 'pdf', sha256: 'f'.repeat(64) }, { shown: [{ k: '自帶圖示', v: 'ffffffff', up: true }], preview: 'PHN2Zz4=' }, Date.now() + 60000); const hh = ctx.fpcHtml(o);
@@ -2673,23 +2750,23 @@ const ptChecks = (async () => {
   store.reply.perm_template_remove = { done: true }; store.acts.length = 0;
   await F.ptClick(mk('[data-ptdelok]'));
   ok(store.acts[0][0] === 'perm_template_remove' && store.acts[0][1].tpl_uid === 'tpl_a' && store.acts[0][1].rev === 3 && S.add.tpl === '' && /已刪模板/.test(S.pt.msg.text), 'reason: pt_remove');
-  // 有 7b:模板能選、選了底跟著換;夥伴列能套,結果只說「重開之後才生效」
+  // 有 7b:模板能選、選了底跟著換;夥伴列能套,結果只說「再啟動之後才生效」
   store.has.perm_template_apply = true;
   ok(!/data-ptpick="tpl_a" disabled/.test(F.ptBlock(S.add)), 'reason: pt_pick_with_7b');
   await F.ptClick(mk('[data-ptpick]')); ok(S.add.tpl === 'tpl_a' && S.add.mode === 'work', 'reason: pt_pick_sets_base');
   ok(/data-ptsa="seat_x"/.test(F.ptSeatBtn({ seat_id: 'seat_x' })), 'reason: pt_seat_btn');
-  await F.ptClick(mk('[data-ptsa]')); ok(S.pt.seat === 'seat_x' && /data-ptap="tpl_a"/.test(F.ptSeatBox({ seat_id: 'seat_x' })) && /重開這一位之後才生效/.test(F.ptSeatBox({ seat_id: 'seat_x' })), 'reason: pt_seat_box');
+  await F.ptClick(mk('[data-ptsa]')); ok(S.pt.seat === 'seat_x' && /data-ptap="tpl_a"/.test(F.ptSeatBox({ seat_id: 'seat_x' })) && /再啟動這一位之後才生效/.test(F.ptSeatBox({ seat_id: 'seat_x' })), 'reason: pt_seat_box');
   store.reply.perm_template_apply = { done: true, not_enforceable: ['net'] }; store.acts.length = 0;
   await F.ptClick(mk('[data-ptap]'));
   const ap = store.acts.find(([t]) => t === 'perm_template_apply');
   ok(ap && ap[1].seat_id === 'seat_x' && ap[1].tpl_uid === 'tpl_a' && ap[1].rev === 3 && Object.keys(ap[1]).length === 3, 'reason: pt_apply_body');
-  ok(/已套用「SEO <寫手>」:重開這一位之後才生效;這幾項這一版還沒有/.test(S.pt.seatMsg.text) && !/已調低|立刻生效/.test(blk), 'reason: pt_apply_says_now');
+  ok(/已套用「SEO <寫手>」:再啟動這一位之後才生效;這幾項這一版還沒有/.test(S.pt.seatMsg.text) && !/已調低|立刻生效/.test(blk), 'reason: pt_apply_says_now');
   // 08de5 11-23 02:56:not_enforceable 是 [{item, platform, words}];調高驗證後回 pending_restart
   ok(F.ptNeWords([{ item: 'net', platform: 'windows', words: 'x' }, { item: 'base:host' }]) === '這幾項這一版還沒有,用它開的夥伴實際拿不到:自己連外網(windows)、連主機的模式' && F.ptNeWords(['push']) === '這幾項這一版還沒有,用它開的夥伴實際拿不到:推送 / 開 PR', 'reason: pt_ne_object_shape');
   store.reply.perm_template_apply = { pending_restart: true }; await F.ptApply('seat_x', 'tpl_a');
-  ok(/已套用「SEO <寫手>」:驗證過了;重開這一位之後才生效/.test(S.pt.seatMsg.text), 'reason: pt_pending_restart_words');
+  ok(/已套用「SEO <寫手>」:驗證過了;再啟動這一位之後才生效/.test(S.pt.seatMsg.text), 'reason: pt_pending_restart_words');
   store.reply.perm_template_apply = { restarting: true }; await F.ptApply('seat_x', 'tpl_a');
-  ok(/AIB 正在重開這一位,重開完才生效/.test(S.pt.seatMsg.text), 'reason: pt_restarting_words');
+  ok(/AIB 正在再啟動這一位,啟動完才生效/.test(S.pt.seatMsg.text), 'reason: pt_restarting_words');
   // 沒有 7b ⇒ 夥伴列只寫「這一版還沒有」、不送
   store.has.perm_template_apply = false; store.acts.length = 0;
   ok(F.ptSeatBox({ seat_id: 'seat_x' }).includes(F.PT_NO_APPLY) && !/data-ptap/.test(F.ptSeatBox({ seat_id: 'seat_x' })), 'reason: pt_apply_without_7b');
@@ -2700,7 +2777,7 @@ const ptChecks = (async () => {
   ok(/loadRegistry\(\);\n      if \(!S\.pt\.off\) ptLoad\(\);/.test(ws), 'reason: pt_not_loaded_on_open');
   ok(/if \(T\) \{ body\.tpl_uid = T\.tpl_uid; body\.rev = T\.rev; body\.mode = T\.base; \}/.test(ws) && ws.includes("const r = await fingerAct('seat_open', body, (t, sec) => {"), 'reason: pt_open_body');
   ok(/\$\{trustHtml\(s\)\}\$\{ptSeatBtn\(s\)\}/.test(ws) && /\$\{hoBox\(s\)\}\$\{ptSeatBox\(s\)\}/.test(ws), 'reason: pt_seat_hooks');
-  ok(/perm_template_add: \(b\) =>/.test(ws) && /perm_template_apply: \(b\) =>/.test(ws) && /\['生效', '重開這一位之後'\]/.test(ws), 'reason: pt_card_words');
+  ok(/perm_template_add: \(b\) =>/.test(ws) && /perm_template_apply: \(b\) =>/.test(ws) && /\['生效', '再啟動這一位之後'\]/.test(ws), 'reason: pt_card_words');
   // ebab8 14:38 / 08de5 win4(f5dbc6c24b):頁面卡跟系統窗同順序 —— aibd 的固定字(底、品牌、人格編號、頭碼)在前,AI 寫得到的名字在後、截 8 字;標題不放名字
   {
     const fpEntry = (k) => { const a = ws.indexOf('    ' + k + ': ('); if (a < 0) return ''; const m = /\n    (\/\/|[a-z_0-9]+: \(|\};)|\n  \};/.exec(ws.slice(a + 5)); return ws.slice(a + 4 + k.length + 2, m ? a + 5 + m.index : a).replace(/,\s*$/, ''); };
@@ -2735,7 +2812,7 @@ const ptChecks = (async () => {
   // IFACE-page2 r2 A(08de5 04:09):錯碼的字、套用回應三種 + 重開不成的原因、權限紀錄與收回(只在 version.acts 有才讀 / 才放收回鈕)
   { const ae = (code, extra) => Object.assign(new Error(code), { status: 409, code: '', body: { error: Object.assign({ code }, extra || {}) } });
     ok(F.ptWhy(ae('template_more_than_given', { message: '這一版關不掉:推送 / 開 PR' })) === '這一版關不掉:推送 / 開 PR' && F.ptWhy(ae('template_more_than_given')) === '模板關了這一版還關不掉的項目' && /換底模式請開一位新的/.test(F.ptWhy(ae('template_base_differs'))) && F.ptWhy(ae('revoked_already')) === '這一筆已經收回了' && /開席那一筆不能收回/.test(F.ptWhy(ae('nothing_to_revoke'))), 'reason: pt_r2_errors');
-    ok(F.ptRes({ seat_id: 's', unchanged: true }) === '沒有變(權限跟現在一樣)' && F.ptRes({ restarting: true, session_id: 'x' }) === 'AIB 正在重開這一位,重開完才生效' && F.ptRes({ pending_restart: true, restart_failed: true }) === '驗證過了;重開這一位之後才生效(重開沒成功,請手動重開這一位)' && F.ptRes({ done: true }) === '', 'reason: pt_r2_result_words');
+    ok(F.ptRes({ seat_id: 's', unchanged: true }) === '沒有變(權限跟現在一樣)' && F.ptRes({ restarting: true, session_id: 'x' }) === 'AIB 正在再啟動這一位,啟動完才生效' && F.ptRes({ pending_restart: true, restart_failed: true }) === '驗證過了;再啟動這一位之後才生效(再啟動沒成功,請按「再啟動」)' && F.ptRes({ done: true }) === '', 'reason: pt_r2_result_words');
     S.pt.seat = 'seat_a'; S.pt.log = {}; delete store.has.seat_perm_log;
     ok(/權限紀錄與收回:這一版 AIB 還沒有/.test(F.ptLogHtml('seat_a')), 'reason: pt_log_not_gated');
     store.has.seat_perm_log = true; store.has.seat_perm_revoke = true; store.acts.length = 0;
@@ -2744,7 +2821,7 @@ const ptChecks = (async () => {
     ok(store.acts[0][0] === 'seat_perm_log' && store.acts[0][1].seat_id === 'seat_a' && lh.includes('現在:沙盒開發') && lh.includes('data-ptrv="7"') && !lh.includes('data-ptrv="6"') && !lh.includes('data-ptrv="5"') && lh.includes('已收回') && lh.includes('完全權限 → 沙盒開發'), 'reason: pt_log_rows');
     store.acts.length = 0; store.reply.seat_perm_revoke = { seat_id: 'seat_a', restarting: true, session_id: 'z', not_enforceable: [] };
     await F.ptRevoke('seat_a', '7');
-    ok(store.acts[0][0] === 'seat_perm_revoke' && JSON.stringify(store.acts[0][1]) === '{"seat_id":"seat_a","log_id":7}' && S.pt.seatMsg.text === '已收回:AIB 正在重開這一位,重開完才生效' && store.acts[1][0] === 'seat_perm_log', 'reason: pt_revoke_sent');
+    ok(store.acts[0][0] === 'seat_perm_revoke' && JSON.stringify(store.acts[0][1]) === '{"seat_id":"seat_a","log_id":7}' && S.pt.seatMsg.text === '已收回:AIB 正在再啟動這一位,啟動完才生效' && store.acts[1][0] === 'seat_perm_log', 'reason: pt_revoke_sent');
     store.reply.seat_perm_revoke = {}; await F.ptRevoke('seat_a', '7'); ok(S.pt.seatMsg.bad && /沒有收回:AIB 沒有回結果/.test(S.pt.seatMsg.text), 'reason: pt_revoke_claims_without_result');
     store.reply.seat_perm_revoke = ae('revoked_already'); await F.ptRevoke('seat_a', '7'); ok(S.pt.seatMsg.bad && S.pt.seatMsg.text === '沒有收回:這一筆已經收回了', 'reason: pt_revoke_error');
     S.pt.seat = ''; }
@@ -3012,6 +3089,16 @@ const hsChecks = (async () => {
       { const RW = vm.runInContext('RP_W', ctx), ks = Object.keys(RW['zh-TW']); ok(ks.length === 12 && ['en', 'ja', 'ko'].every((l) => ks.every((k) => typeof RW[l][k] === 'string' && RW[l][k] && RW[l][k] !== RW['zh-TW'][k])), 'reason: repair_words_four_languages'); }
       S.hs.f = null; S.hs.msg = null; store.reply.managed_host_add = { done: true, id: 's2', reach_line: RL }; }
     await F.hsClick(mk('[data-hsnew]')); ok(S.hs.at === 'add' && /data-hsf="name"/.test(F.hsRow(S.add)) && !/data-hsf="name"/.test(F.srvHtml()), 'reason: srv_dialog_form_stays_in_dialog');
+    vm.runInContext(ws.slice(ws.indexOf('  const SR_W = {'), ws.indexOf('  const srHost = (s) =>')), ctx); // 站容器那一段用 srW
+    { const keep = S.hs.list, open0 = S.hs.open, SITE = { id: 'c1', name: 'site-a', kind: 'test_container', source: 'site' }, SRV = { id: 's1', name: 'srv-a', kind: 'server', source: 'manual', addr: '192.0.2.20' };
+      S.hs.list = [SRV, SITE, { id: 'c2', name: 'plain-b', kind: 'test_container', source: 'trusted' }]; S.hs.open = ''; S.hs.f = null; let h = F.srvHtml();
+      ok(h.includes('可交給夥伴的網站容器:site-a') && h.includes('data-hsrdel="c1">收回網站鑰匙<') && !h.includes('plain-b') && !h.includes('data-hsrdel="c2"'), 'reason: sr_site_card_own ' + h);
+      S.hs.list = [SRV, Object.assign({ via: 's1' }, SITE)]; ok(!F.srvHtml().includes('site-a'), 'reason: sr_site_nested_closed'); S.hs.open = 's1'; h = F.srvHtml(); ok(h.indexOf('site-a') > h.indexOf('class="hscx"') && (h.match(/class="hsc /g) || []).length === 1, 'reason: sr_site_under_its_server ' + h);
+      await F.hsClick(mk('[data-hsrdel]', { hsrdel: 'c1' })); h = F.srvHtml(); ok(h.includes('收回「site-a」的鑰匙?') && h.includes('按「收回」後要按指紋') && h.includes('data-hsrdelok="c1"') && !h.includes('data-hsrdel="c1"'), 'reason: sr_site_confirm_first ' + h);
+      await F.hsClick(mk('[data-hsrdelno]')); ok(S.hs.rdel === '' && F.srvHtml().includes('data-hsrdel="c1"'), 'reason: sr_site_confirm_cancel');
+      ok(ws.includes("const so = x.closest('[data-hsrdelok]'); if (so) { H.at = 'rail'; await hsRemove(so.dataset.hsrdelok); return true; }"), 'reason: sr_site_take_goes_through_hs_remove');
+      S.hs.list = keep; S.hs.open = open0; }
+    { const keep = S.hs.list, n0 = store.acts.length; S.hs.list = null; S.hs.ld = false; F.srvHtml(); F.srvHtml(); ok(store.acts.slice(n0).filter(([t]) => t === 'managed_host_list').length === 1, 'reason: sr_rail_reads_list_once'); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)); S.hs.list = keep; S.hs.ld = false; }
     store.has.managed_host_add = false; ok(F.srvHtml() === '' && F.srvOpen() === false, 'reason: srv_needs_act'); store.has.managed_host_add = true;
     // Andy 11-29 14:32:模組停在別的分頁時按指引,要切到「主機」分頁(記住)、把焦點放到表單並捲到看得到
     { const keepDoc = ctx.document, seen = [], kept = [];
@@ -3028,6 +3115,12 @@ const hsChecks = (async () => {
   // 拿掉:先問(寫立刻生效、正在跑的會停)、不用驗證、拿掉後也從這次勾選拿掉
   S.hs.f = null; S.add.hosts = ['h1']; await F.hsClick(mk('[data-hsdel]', { hsdel: 'h1' }));
   ok(/從清單拿掉「測試機&lt;1&gt;」\?立刻生效:用它的夥伴之後連不到,正在跑的會被停掉。/.test(F.hsRow(S.add)), 'reason: hs_remove_ask');
+  // Andy 11-29 17:4x:收回要本人指紋(aibd 先回 202 + 票)⇒ 一定走 fingerAct,帶票重送後才算拿掉;直接 act() 會把 202 當沒做完
+  { const keep = ctx.fingerAct, listKeep = store.reply.managed_host_list, seen = []; store.reply.managed_host_remove = { __status: 202, ticket: 'ot_1' };
+    ctx.fingerAct = async (type, b) => { const r = await ctx.act(type, b); seen.push(type); if (r && r.__status === 202) return { done: true, removed: true, stopped: 0 }; return r; };
+    await F.hsClick(mk('[data-hsdel]', { hsdel: 'h1' })); await F.hsClick(mk('[data-hsdelok]', { hsdelok: 'h1' }));
+    ok(seen.join() === 'managed_host_remove' && /^已拿掉/.test(S.hs.msg.text) && !/沒有拿掉/.test(S.hs.msg.text), 'reason: hs_remove_ticket_not_followed ' + S.hs.msg.text);
+    ctx.fingerAct = keep; store.reply.managed_host_list = listKeep; S.hs.msg = null; await F.hsLoad(); }
   store.reply.managed_host_remove = { done: true }; store.acts.length = 0;
   await F.hsClick(mk('[data-hsdelok]', { hsdelok: 'h1' }));
   ok(store.acts[0][0] === 'managed_host_remove' && JSON.stringify(store.acts[0][1]) === '{"id":"h1"}' && S.add.hosts.length === 0 && /正在跑的已停/.test(S.hs.msg.text), 'reason: hs_remove');
@@ -3091,7 +3184,7 @@ const hsChecks = (async () => {
     box.S.pairCarried = false; ok(box.f({ status: 403, body: { code: 'pair_carried', message: 'x', request_id: 'r' } }) === 'W:carried' && box.S.pairCarried === true && box.f({ code: 'pair_carried' }) === 'W:carried' && box.f({ body: { error: { code: 'pair_carried' } } }) === 'W:carried', 'reason: pair_carried_in_code_field_too');
     box.S.pairCarried = false; ok(box.f({ status: 403, body: { code: 'forbidden', reason: 'page_only' } }) === 'other' && box.S.pairCarried === false, 'reason: page_only_is_not_pair_carried');
     ok(ws.includes("${S.pairCarried && !S.pair ? `<div class=\"banner newver\" role=\"status\">${esc(rpW('carried'))}<button type=\"button\" class=\"k g\" data-repair=\"1\">${esc(rpW('again'))}</button></div>` : ''}") && ws.includes("if (x.closest('[data-repair]')) { dropToken(); S.paired = false; S.pairCarried = false; S.pair = { view: 'code' }; return render(); }"), 'reason: pair_carried_banner_missing'); }
-  ok(/if \(x\.closest\('\[data-hspick\],\[data-hsnew\],\[data-hsno\],\[data-hsok\],\[data-hsdel\],\[data-hsdelno\],\[data-hsdelok\],\[data-hscopy\],\[data-srvnew\],\[data-hsx\],\[data-hschk\]'\) && await hsClick\(x\)\) return;/.test(mainClick), 'reason: hs_click_not_wired');
+  ok(/if \(x\.closest\('\[data-hspick\],\[data-hsnew\],\[data-hsno\],\[data-hsok\],\[data-hsdel\],\[data-hsdelno\],\[data-hsdelok\],\[data-hsrdel\],\[data-hsrdelno\],\[data-hsrdelok\],\[data-hscopy\],\[data-srvnew\],\[data-hsx\],\[data-hschk\]'\) && await hsClick\(x\)\) return;/.test(mainClick), 'reason: hs_click_not_wired');
   ok(/if \(x\.closest\('\[data-ptnew\],\[data-ptfine\],\[data-ptedit\],\[data-ptdel\],\[data-ptdelno\],\[data-ptdelok\],\[data-ptbase\],\[data-ptit\],\[data-ptno\],\[data-ptok\],\[data-ptpick\],\[data-ptsa\],\[data-ptap\],\[data-ptrv\]'\) && await ptClick\(x\)\) return;/.test(mainClick), 'reason: pt_click_not_wired');
 })();
 
@@ -4169,7 +4262,50 @@ lateChecks.push((async () => {
   ok(!ws.includes('data-clredtyped') && !ws.includes("'beforeinput'") && !ws.includes('S.opt.red = { typed:'), 'reason: cl_red_typing_box_on_page_src');
   ok(ws.includes("const clT = x.closest('[data-cltab]');") && ws.includes("const clR = x.closest('[data-clrng]'); if (clR && S.opt) { S.opt.log = clNew(clR.dataset.clrng); return clLoad(); }") && ws.includes("if (x.closest('[data-clmore]')) return clLoad(true);") && ws.includes("if (x.closest('[data-clredgo]')) return clRedGo();"), 'reason: cl_clicks_not_wired');
 }
-Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), (e) => { console.error(e); process.exit(1); });
+// pv12 樣張五段(Andy 11-29「五段 可以」)
+{ const a = ws.indexOf('  // pv12 樣張五段(Andy'), b = ws.indexOf('  const present = () =>', a);
+  const S = { seats: [], sess: {} };
+  const box = vm.createContext({ S, esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), isArch: (s) => s.state === 'archived', seatName: (s) => s.display, seatShort: (s) => s.short || s.display,
+    lastSession: (id) => S.sess[id] || null, isStopped: (s) => { const x = S.sess[s.seat_id]; return !x || !(x.state === 'running' || x.state === 'pending'); },
+    seatById: (id) => S.seats.find((s) => s.seat_id === id), fpAt: (id) => '@' + id, askLang: () => 'zh-TW' });
+  vm.runInContext(ws.slice(a, b) + '\nthis.F = { SR_W, srW, srStuck, srStuckSay, srRestop, srCol, srMark, srCode, srTag, srLowered, srMarkLowered, stopLines, srHostCard };', box);
+  const F = box.F, H = { seat_id: 'h', display: '研究員', short: '研究員·0d0e', mode: 'host', provider: 'claude' }, D = { seat_id: 'd', display: '研究員', mode: 'dgrs' }, W = { seat_id: 'w', display: '做事', mode: 'work' };
+  S.seats = [H, D, W]; S.sess = { h: { id: 's1', state: 'exited' }, d: { id: 's2', state: 'running' }, w: { id: 's3', state: 'exited' } };
+  const keys = Object.keys(F.SR_W['zh-TW']);
+  ok(['en', 'ja', 'ko'].every((l) => keys.every((k) => typeof F.SR_W[l][k] === 'string' && F.SR_W[l][k]) && Object.keys(F.SR_W[l]).length === keys.length), 'reason: sr_four_languages');
+  ok(F.srMark(H).includes('class="hsm"') && F.srMark(D) === '' && F.srMark(W) === '' && F.srTag(H) === '<b class="hstag">管主機</b>' && F.srTag(W) === '', 'reason: sr_host_mark_only_host');
+  ok(F.srCode(H) === '<small class="ppcode">0d0e</small>' && F.srCode(W) === '', 'reason: sr_code_only_same_name');
+  let L = F.stopLines();
+  ok(L.includes('管主機的席不會自己回來,要你按再啟動。') && L.includes('data-restart="h"') && L.includes('<small>要按指紋</small>') && !L.includes('data-restart="d"') && !L.includes('data-restart="w"'), 'reason: sr_stop_line_host ' + L);
+  // 調低後被停下:只認停下的那一段;開了新的一段就不再算
+  F.srMarkLowered('d', { pending_restart: true }); ok(!S.lowered, 'reason: sr_lowered_needs_stopped');
+  S.sess.d = { id: 's2', state: 'exited' }; F.srMarkLowered('d', { pending_restart: true, restart_asks_owner: true, stopped: true }); L = F.stopLines();
+  ok(F.srLowered(D) && L.includes('已停下,再啟動後用新的權限。') && L.includes('data-restart="d"'), 'reason: sr_stop_line_lowered ' + L);
+  S.sess.d = { id: 's9', state: 'exited' }; ok(!F.srLowered(D) && !F.stopLines().includes('data-restart="d"'), 'reason: sr_lowered_forgotten_after_new_session');
+  // 停不乾淨:還佔著位子 ⇒ 鈕停用、寫查乾淨後才能按;乾淨的 stop_unconfirmed 照一般停下
+  S.sess.h = { id: 's1', state: 'stop_unconfirmed', holds_slot: true, stop: { survivors: [11, 12] } };
+  ok(F.srStuck(H) && /data-restart="h"[^>]*disabled>/.test(F.srCol(H, 'go')) && F.srCol(H, 'go').includes('<small>查乾淨後才能按</small>') && F.srStuckSay(H) === '停不乾淨,還有 2 個沒停;按「再停一次」' && F.stopLines().includes('停不乾淨'), 'reason: sr_stuck_disables_restart ' + F.srCol(H, 'go'));
+  // 3e53b M1:停不乾淨一定有鈕可按(席窗與原因列都走 srCol)
+  ok(/<button type="button" class="stop" data-stop="s1" >再停一次<\/button>/.test(F.srCol(H, 'go')) && F.stopLines().includes('data-stop="s1"'), 'reason: sr_stuck_keeps_stop_button ' + F.srCol(H, 'go'));
+  S.stopArm = 's1'; ok(F.srRestop(H).includes('>再按一次停止<'), 'reason: sr_restop_arm'); S.stopArm = null;
+  S.sess.h = { id: 's1', state: 'stop_unconfirmed', holds_slot: true, stop: { survivors: [] } };
+  ok(F.srStuckSay(H) === '停不乾淨(底下可能還有程序在跑);等一下沒好就按「再停一次」' && F.srRestop(H).includes('data-stop="s1"'), 'reason: sr_stuck_without_survivors');
+  { const U = { seat_id: 'u', display: 'x' }; S.sess.u = { id: 's7', state: 'exited' }; F.srMarkLowered('u', { restart_asks_owner: true, stopped: true }); ok(F.srCol(U, 'go').includes('<small>要按指紋</small>'), 'reason: sr_lowered_restart_says_finger'); }
+  S.sess.h = { id: 's1', state: 'stop_unconfirmed', holds_slot: false };
+  ok(!F.srStuck(H) && !F.srCol(H, 'go').includes('data-stop') && !/disabled/.test(F.srCol(H, 'go')) && !F.srCol(W, 'go').includes('<small>'), 'reason: sr_clean_stop_restartable');
+  const C = F.srHostCard('restart', { seat_id: 'h' });
+  ok(C[0] === '再啟動管主機的席 @h' && C[1].some(([k, v, up]) => k === '之後' && v.includes('主機再交給它') && up) && C[1].some(([, v, up]) => v === '之後它對這幾台下的指令不會再逐條問你' && up) && C[1].some(([k, v]) => k === '主機' && v.includes('以系統視窗為準')) && C[1].some(([k, v]) => k === '指紋' && v.startsWith('這次按一次')), 'reason: sr_host_card ' + JSON.stringify(C));
+  ok(F.srHostCard('restart', { seat_id: 'd' }) === null && F.srHostCard('model', { seat_id: 'h' }, [['模型', 'x', true]])[0] === '管主機的席 @h 換模型' && F.srHostCard('clear', { seat_id: 'h' })[0] === '清空管主機的席 @h 開新的一段', 'reason: sr_host_card_by_act');
+  ok(ws.includes("seat_restart: (b) => (typeof srHostCard === 'function' && srHostCard('restart', b)) || [") && ws.includes("seat_model_set: (b) => (typeof srHostCard === 'function' && srHostCard('model', b,") && ws.includes("seat_clear: (b) => (typeof srHostCard === 'function' && srHostCard('clear', b,"), 'reason: sr_host_card_wired');
+  ok(ws.includes("${pp}${stopLines()}${seat ? seatWin(seat)") && ws.includes("const stop = se && (se.state === 'running' || se.state === 'pending') ? `") && ws.includes("</button>` : isArch(s) ? '' : srCol(s, 'go');") && ws.includes(": srStuck(s) ? srStuckSay(s) : srW('stopped');") && (ws.match(/\$\{srMark\(s\)\}<span class="ppi/g) || []).length === 2 && (ws.match(/\$\{srCode\(s\)\}<\/span>`\)\.join/g) || []).length === 2, 'reason: sr_wired_bar_and_window');
+  ok((ws.match(/if \(typeof srMarkLowered === 'function'\) srMarkLowered\(seatId, r\);/g) || []).length === 2 && ws.includes("if (r && r.restart_asks_owner && r.stopped) return typeof srW === 'function' ? srW('lowered')"), 'reason: sr_lower_wired');
+}
+// #907:Rust 測試每一處起 node 都要帶 --no-concurrent-sparkplug(node 退出時會死結);不認寫法,只認「起 node 的那一段到下一個分號」
+// 例外只有起一行 -e 假程式的那種(不跑頁面測試)
+{ const T = 'crates/aibd/tests', bad = []; let seen = 0;
+  fs.readdirSync(path.join(root, T)).filter((f) => f.endsWith('.rs')).forEach((f) => { const s = read(path.join(T, f)); for (let at = s.indexOf('Command::new("node")'); at >= 0; at = s.indexOf('Command::new("node")', at + 1)) { let seg = s.slice(at, s.indexOf(';', at) + 1); if (/let mut node = $/.test(s.slice(Math.max(0, at - 15), at))) seg += s.slice(at + seg.length, s.indexOf(';', at + seg.length) + 1); if (seg.includes('"-e"')) continue; seen++; if (!seg.includes('"--no-concurrent-sparkplug"')) bad.push(f); } });
+  ok(seen >= 4 && !bad.length, 'reason: page_node_without_sparkplug_off ' + seen + ' ' + bad.join(' ')); }
+Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
 // 收起時一行摘要「出手 N · 在做 / 閒」、不列題目也沒有輸入框;展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數也沒有席時整格不出
 {

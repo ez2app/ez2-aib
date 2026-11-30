@@ -55,10 +55,6 @@ tv '                .filter(|s| seen.insert((*s).to_owned()));' \
 tv '            v["turn_output_at"] = json!(turn.and_then(|t| t.output_at));' \
    '            v["turn_output_at"] = json!(turn.and_then(|t| t.output_at).filter(|_| false)); // knife' \
    a_usage_row_says_its_seats_turn_under_way
-# TO11 / TO12 run on macOS only (ebab8 11-29 16:2x, 3e53b agreed; owner 08de5, to be found before
-# the next version): in #905 round 6 on Linux TO11 MISSES rc=0 while on macOS it BITES rc=101;
-# the cause is not known yet. The test itself still runs on Linux; only these two knives wait.
-if [ "$(uname -s)" = Darwin ]; then
 # TO11 a Claude seat: every line is read as the model's output (what 0eed7 hit, on a Claude seat)
 ts '                        if crate::turns::claude_speaks(line, cut) {' \
    '                        if crate::turns::claude_speaks(line, cut) || true { // knife' \
@@ -67,7 +63,6 @@ ts '                        if crate::turns::claude_speaks(line, cut) {' \
 ts '                        if crate::turns::codex_speaks(line, cut) {' \
    '                        if crate::turns::codex_speaks(line, cut) || true { // knife' \
    a_turn_the_model_never_answers_says_started_and_no_output
-else echo "knives-53: TO11 TO12 not run on $(uname -s) (macOS only, see above)"; fi
 # TO13 a cut user line (a long pasted text played back) counts as the model's output (5d33a L1)
 tt '            b"{\"type\":\"result\"",' \
    '            b"{\"type\":\"result\"", b"{\"type\":\"user\"", // knife' \

@@ -71,7 +71,7 @@ rs '    if runs {' \
    the_page_restarts_a_stopped_seat_once
 # RS2 the page's 重開 does not start the seat
 rs '    rejoin(st, &seat, meta).await.map_err(NotRestarted::Skip)' \
-   '    let _ = (meta, &seat); Err(NotRestarted::Unread) // knife' \
+   '    let _ = rejoin(st, &seat, meta); Err(NotRestarted::Unread) // knife (rejoin stays used: -D warnings; never polled, so nothing starts)' \
    the_page_restarts_a_stopped_seat_once
 # RJ13 a seat that exits 1 right after coming back is not told as failed (0eed7 L7)
 python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
@@ -81,13 +81,33 @@ python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
    -- cargo test -p aibd --locked --lib a_seat_that_ends_soon_after_coming_back_failed_to
 # RJ-H1 a host seat comes back by itself when aibd starts (3e53b 11-29 16:10, f163c: a preview started again)
 python3 -I scripts/knife.py crates/aibd/src/revive.rs \
-   '    mode == Some("host")' \
-   '    false && mode == Some("host") // knife' \
+   '        Some(Some("host")) => Some(Skip::HostWaits),' \
+   '        Some(Some("host")) => None, // knife' \
    --expect-fail a_host_seat_waits_for_the_owner_when_aibd_starts \
    -- cargo test -p aibd --locked --lib a_host_seat_waits_for_the_owner_when_aibd_starts
 # RJ-H2 the start-up loop does not ask (the seat is rejoined whatever its mode)
 python3 -I scripts/knife.py crates/aibd/src/revive.rs \
-   '            Ok(()) if waits_for_owner(meta.as_ref().and_then(|m| m.mode.as_deref())) => {' \
-   '            Ok(()) if false && waits_for_owner(meta.as_ref().and_then(|m| m.mode.as_deref())) => { // knife' \
+   '            Ok(()) => match waits_for_owner(meta.as_ref()) {' \
+   '            Ok(()) => match waits_for_owner(meta.as_ref()).filter(|_| false) { // knife' \
    --expect-fail a_host_seat_waits_for_the_owner_when_aibd_starts \
    -- cargo test -p aibd --locked --lib a_host_seat_waits_for_the_owner_when_aibd_starts
+# RJ-H3 a seat whose record or mode is not read comes back by itself (3e53b 11-29 L1)
+python3 -I scripts/knife.py crates/aibd/src/revive.rs \
+   '        _ => Some(Skip::ModeUnknownWaits),' \
+   '        _ => None, // knife' \
+   --expect-fail a_seat_whose_mode_is_not_read_waits_for_the_owner_when_aibd_starts \
+   -- cargo test -p aibd --locked --lib a_seat_whose_mode_is_not_read_waits_for_the_owner_when_aibd_starts
+# RJ-H4 aibd's start does not ask again once the record is read again (3e53b 11-29 L1)
+python3 -I scripts/knife.py crates/aibd/src/revive.rs \
+   '    if let Some(why) = waits_for_owner(Some(&meta)).filter(|_| at_start) {' \
+   '    if let Some(why) = waits_for_owner(Some(&meta)).filter(|_| at_start && false) { // knife' \
+   --expect-fail aibds_start_asks_again_once_the_record_is_read_again \
+   -- cargo test -p aibd --locked --lib aibds_start_asks_again_once_the_record_is_read_again
+# RJ-H5 a host seat that ran is picked up when aibd starts again: the line both looks share (the
+# start-up loop's and the second one after the record is read again), so breaking it brings the
+# seat back for real; RJ-H2 / RJ-H4 each keep one look in place by its text (3e53b 11-29 17:0x)
+python3 -I scripts/knife.py crates/aibd/src/revive.rs \
+   '        Some(Some("host")) => Some(Skip::HostWaits),' \
+   '        Some(Some("host")) => None, // knife' \
+   --expect-fail a_host_seat_stays_stopped_when_aibd_starts_again \
+   -- cargo test -p aibd --locked --test host_seat_waits_at_start a_host_seat_stays_stopped_when_aibd_starts_again

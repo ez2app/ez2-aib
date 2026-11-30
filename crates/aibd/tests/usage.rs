@@ -113,6 +113,14 @@ async fn a_turn_the_model_never_answers_says_started_and_no_output() {
         row["turn_started_at"].is_string(),
         "reason: turn_start_not_said {row}"
     );
+    // the line's time is written before the turn hears the line (on Linux a row read at once
+    // came in between, 3 runs of 3: knife TO11 lived, 90856 11-29): give the same line time to
+    // be heard by the turn, then read the row again
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let row = row_when(&d, &cred, &seat, &|u: &Value| {
+        u["last_output_at"].is_string() && u["turn_started_at"].is_string()
+    })
+    .await;
     assert!(
         row["last_output_at"].is_string(),
         "reason: init_not_read {row}"

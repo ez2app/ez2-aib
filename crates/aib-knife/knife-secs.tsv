@@ -226,7 +226,7 @@
 302	crates/aibd/knives/knives-57-receipt-runner.sh
 14	crates/aibd/knives/knives-871-plan-move-repo.sh
 126	crates/aibd/knives/knives-a1-edit-archive.sh
-64	crates/aibd/knives/knives-a11-dgrs-asks.sh
+150	crates/aibd/knives/knives-a11-dgrs-asks.sh
 93	crates/aibd/knives/knives-a13-model-list.sh
 77	crates/aibd/knives/knives-a15-quota.sh
 42	crates/aibd/knives/knives-a20-weak-pairing.sh
@@ -235,6 +235,7 @@
 354	crates/aibd/knives/knives-assistant.sh
 128	crates/aibd/knives/knives-brain-note.sh
 49	crates/aibd/knives/knives-c15-unreadable-gone.sh
+300	crates/aibd/knives/knives-c18-hostgate-c2f0b.sh	est
 88	crates/aibd/knives/knives-c3-import-fix.sh
 119	crates/aibd/knives/knives-default-model.sh
 98	crates/aibd/knives/knives-drive-plan.sh
@@ -260,7 +261,7 @@
 273	crates/aibd/knives/knives-owner-batch.sh
 21	crates/aibd/knives/knives-owner-preview-mark.sh
 27	crates/aibd/knives/knives-owner-probe-win.sh
-57	crates/aibd/knives/knives-owner-probe.sh
+480	crates/aibd/knives/knives-owner-probe.sh
 32	crates/aibd/knives/knives-owner-ticket.sh
 108	crates/aibd/knives/knives-owner-touch.sh
 50	crates/aibd/knives/knives-owner-wired.sh
@@ -272,14 +273,14 @@
 1100	crates/aibd/knives/knives-page2b-fc7f9.sh
 779	crates/aibd/knives/knives-page2c-fc7f9.sh
 405	crates/aibd/knives/knives-page2d-fc7f9.sh
-245	crates/aibd/knives/knives-passphrase-keep.sh
+700	crates/aibd/knives/knives-passphrase-keep.sh
 245	crates/aibd/knives/knives-passphrase.sh
 250	crates/aibd/knives/knives-perm-apply.sh
 125	crates/aibd/knives/knives-perm-tpl.sh
 361	crates/aibd/knives/knives-persona-propose.sh
 96	crates/aibd/knives/knives-persona-write.sh
 18	crates/aibd/knives/knives-post884-fc7f9.sh
-238	crates/aibd/knives/knives-pr-api.sh
+700	crates/aibd/knives/knives-pr-api.sh
 62	crates/aibd/knives/knives-pr-open.sh
 76	crates/aibd/knives/knives-preview-swap.sh
 93	crates/aibd/knives/knives-provider-login.sh
@@ -380,3 +381,5 @@
 540	crates/aibd/knives/knives-skill-fc7f9.sh
 460	crates/aibd/knives/knives-slim-fc7f9.sh
 850	crates/aibd/knives/knives-winsetup-90856.sh
+400	crates/aibd/knives/knives-host-reopen-c2f0b.sh	est
+300	crates/aibd/knives/knives-pv12five-fc7f9.sh	est

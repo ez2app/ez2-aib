@@ -5,6 +5,46 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+## 0.2.0-preview.12 — 2026-11-30
+
+- Removing a host or test container from the page, and taking a site's partner key back, complete:
+  the page sends the owner's approval back (fingerAct) instead of reading the 202 as not done. A
+  static page check keeps every act that asks the owner off plain `act()`, from the card words and
+  from aibd's own module docs.
+- A host seat started again from the page (再啟動, a model change, 清對話) asks the owner every
+  time; the ask is bound to the seat, the act, the model, the persona and every host as read now,
+  and a host no longer listed as a test container is refused before the owner is asked. A host
+  seat takes no permission template and cannot be lowered (refused).
+- Lowering a running full-permission (dgrs) seat stops it now; it does not start again by itself,
+  and the owner's 再啟動 asks.
+- aibd does not start a host seat, or a seat whose mode it cannot read, by itself: at its own start
+  and when an account relay hands over to the next account. The relay decides apart from stopping
+  and starting: only a judged seat can be stopped for the next account.
+- C18, a host seat reaches out only to its owner: its token makes `host_exec`, `host_list`, reading
+  its inbox and one message, and reading conversations, nothing else (two fences on the server; a
+  closed list); posting as the seat is refused, so its turn answer stays in its own window. It gets
+  no status-line gate.
+- `managed_host_list` rows say `via`, so the page shows a site's containers under their server.
+- Page: host-seat badge and tag; a line saying why a seat stopped, with 再啟動; the host rail lists
+  on first draw; a stopped seat offers 再啟動; 重開 is 再啟動 everywhere; 再停一次 for a seat that
+  did not stop cleanly.
+- Getting-started guide: the "say your first thing" step moves on by itself once a seat answers
+  (in preview.11 it waited for a reload); while the step waits, new seat output reads the guide
+  once, and a view without seat output asks again at most every 5 s while a seat runs.
+  The "open + AI 夥伴" step unlocks at the first click (preview.11 needed two): the panel's own
+  reload no longer joins the guide read that started before the step was written.
+- Windows install ends in `aibd setup`: the "AIB" shortcut, start at sign-in, a background start
+  and the page opened; `aibd setup --uninstall` takes them away again.
+- Tests and knives: the Claude usage test reads the row again before saying a turn had no output
+  (TO11 / TO12 on Linux again); three knives whose mutant no longer built under `-D warnings` keep
+  the changed code in use (RS2, AR-H2, HR4); new knife files for host reopen, C18 and the page;
+  seconds-table rows for them.
+- No database migration: from preview.11 the format is the same.
+- Page tests start node with background compiling turned off (node sometimes hung on exit and ran
+  knives into their time limit); a run that does not finish fails and never counts as a bite.
+- Verified: the cloud run on this version's final commit (Linux, macOS and Windows tests; knives on
+  Linux and macOS). Not verified: knives on Windows (see the release notes).
+
 ## 0.2.0-preview.11 — 2026-11-29
 
 - preview.10 was not published; preview.11 is the next public version after preview.9 and carries
@@ -13,16 +53,19 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
   mail from other seats, dispatch, a mention in a conversation and timed sends do not (a timed send
   cannot be set on it). Its open card and the fingerprint window say that the commands it then runs
   are not asked one by one. The open window lists only test containers.
-- A host seat is not picked up by itself when aibd starts (it waits for the owner). Pressing 重開 on
-  the page brings it back without asking the fingerprint again yet; the next version will ask.
-- The page takes a site's partner key back from its test container (asked with the owner's
-  fingerprint; the row is removed only once the key is seen shut).
+- A host seat is not picked up by itself when aibd starts (it waits for the owner). Anything on the
+  page that starts it again (重開, a model change, 清對話, lowering its permissions) brings it back
+  without asking the fingerprint again yet; the next version will ask.
+- Removing a registered host or test container from the page, and taking a site's partner key back,
+  do not complete in this version: the fingerprint window opens, but the page does not send the
+  owner's approval back, so nothing is changed (found on the preview walk 11-29; fixed next version).
 - A sandbox dev seat's sandbox also names aibd's own `trusted/` folder in its read denial (one more
   named rule beside "nothing outside the seat's folder"; not a defence against other programs of the
   same account).
 - The page's guides and their animation are new; the guide after a host is added is updated.
 - Still true: the host seat is a preview for throw-away test containers; its commands are not asked
-  one by one; a database at 0007 is refused by preview.9 and earlier.
+  one by one; it can still mail other seats and post in conversations, so what it read from a host
+  can reach them; a database at 0007 is refused by preview.9 and earlier.
 
 ## 0.2.0-preview.10 — 2026-11-29
 

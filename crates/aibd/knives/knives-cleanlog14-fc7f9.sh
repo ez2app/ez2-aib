@@ -53,7 +53,7 @@ k 'H.open = H.open === hx.dataset.hsx ? '\'''\'' : hx.dataset.hsx;' 'H.open = '\
 # HM9 授權行原文預設攤開
 k '<details class="hsraw"><summary' '<details class="hsraw" open><summary'
 # HM10 登記完指引不重讀
-k 'if (typeof guideLoad === '\''function'\'') guideLoad().then(() => render()).catch(() => {}); }' '}'
+k 'if (typeof guideLoad === '\''function'\'') guideLoad(true).then(() => render()).catch(() => {}); }' '}'
 # HM11 登記完不展開那張卡
 k 'H.open = r && typeof r.id === '\''string'\'' ? r.id : '\'''\'';' 'H.open = '\'''\'';'
 # HM12 缺主機金鑰時不打開進階

@@ -18,7 +18,7 @@ aibd 是 AIB 背景服務的 Rust 版本。**這是預覽版**:跟 Python 版 `a
 ## macOS
 
 ```sh
-V=0.2.0-preview.11
+V=0.2.0-preview.12
 F=aibd-$V-aarch64-apple-darwin
 B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
 cd ~/Downloads \
@@ -37,7 +37,7 @@ cd ~/Downloads \
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$V = "0.2.0-preview.11"
+$V = "0.2.0-preview.12"
 $F = "aibd-$V-x86_64-pc-windows-msvc.exe"
 $B = "https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V"
 $D = "$env:LOCALAPPDATA\aibd"; New-Item -ItemType Directory -Force $D | Out-Null
@@ -51,8 +51,15 @@ if (-not $want -or $want -ne $got) { Remove-Item "$D\aibd.exe"; throw "檢查碼
 Unblock-File "$D\aibd.exe"
 & "$D\aibd.exe" --version
 & "$D\aibd.exe" selfcheck
+if ($LASTEXITCODE -eq 0) { & "$D\aibd.exe" setup }
 ```
 整段一起貼上。檢查碼不一致時會停下並刪掉下載的檔案,不會執行。
+
+最後一步 `aibd setup` 會自己做完剩下的事,不用再打任何指令:把程式放到 `%LOCALAPPDATA%\AIB`、登入 Windows 時自動啟動、
+在桌面和開始功能表放「AIB」捷徑、在背景啟動、打開網頁。視窗會顯示一組配對碼(網頁上已經自動填好),照網頁的提示確認;網頁進得去之後再關掉這個黑色視窗,AIB 會繼續在背景跑。
+之後要開 AIB 就點「AIB」捷徑。
+(電腦上已經有別的 `aib` 指令時不會另外放 `aib` 指令,用捷徑開。)請不要用「以系統管理員身分執行」。
+AIB 已在跑時,它會先問要不要結束舊的(按 Enter 才結束;開著的 AI 席會一起停,資料留著)。
 
 如果 SmartScreen 顯示「Windows 已保護您的電腦」,是因為檔案沒簽章;上面那段只有檢查碼一致才會執行。
 
@@ -77,7 +84,7 @@ Unblock-File "$D\aibd.exe"
 ```sh
 (
   set -e
-  V=0.2.0-preview.11
+  V=0.2.0-preview.12
   B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
   cd ~/Downloads && curl -fLO "$B/SHA256SUMS"
   for p in aib-drive aib-slice; do
@@ -167,4 +174,4 @@ Windows:這個預覽版的自動推進只會列清單(`aib-drive next`),不發�
 
 ## 移除
 
-macOS:有裝自動推進的話先照上面停掉並移除,再 `rm ~/.local/bin/aibd` · Windows:`Remove-Item -Recurse "$env:LOCALAPPDATA\aibd"`
+macOS:有裝自動推進的話先照上面停掉並移除,再 `rm ~/.local/bin/aibd` · Windows:先跑 `& "$env:LOCALAPPDATA\AIB\aibd.exe" setup --uninstall`(拿掉登入自動啟動、「AIB」捷徑、PATH 那一段和「設定 > 應用程式」裡的項目),在工作管理員結束 `aibd.exe`,再刪 `%LOCALAPPDATA%\AIB` 和 `%LOCALAPPDATA%\aibd`(資料夾 `%LOCALAPPDATA%\Ez2\AIB\data` 不在其中、會留著)

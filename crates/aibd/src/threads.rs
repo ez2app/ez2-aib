@@ -663,6 +663,16 @@ pub(crate) async fn load(
 
 /// `thread_send {thread_id, body, to?, idem_key?}`.
 pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
+    // C18 (3e53b PREREAD r1 point 1 a): a host seat posts in no conversation. The one fence for
+    // every path that posts as a seat, its brought-back turn answer included (reply_back only
+    // puts aibd's fixed words in its place); its answers stay in its own window.
+    if s.host && !s.is_person() {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            crate::host_exec::HOST_TOOLS_ONLY,
+            "a host seat's words stay in its own window",
+        );
+    }
     // N-ws-doc-link (5d33a CHECKLIST-doc-link D2): a post's document is registered by aibd or
     // the import, never by the sender, or a seat could hand the person's page any file
     if body.get("doc").is_some() {
@@ -1352,6 +1362,15 @@ pub async fn seat_act_auto(
     let store = st.store.clone();
     let id = seat_id.to_owned();
     let meta = blocking(move || store.seat_meta(&id)).await.flatten();
+    // C18 (3e53b REVIEW b61e4b8d9e F1): a seat whose record cannot be read (or is not there)
+    // brings nothing back; it may be a host seat (fail closed, with its own word)
+    if meta.is_none() {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            crate::host_exec::SEAT_RECORD_UNREAD,
+            "the seat's record could not be read",
+        );
+    }
     let s = Sender {
         key: format!("seat:{seat_id}"),
         safe: meta.as_ref().and_then(|m| m.mode.as_deref()) != Some("dgrs"),

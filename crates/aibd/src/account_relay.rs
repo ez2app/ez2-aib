@@ -956,6 +956,17 @@ pub fn relay_direction(order: &[String], from: &str, to: &str) -> &'static str {
 
 // ---- relaying a running seat (3e53b PRE-READ-multi-account §3 §4) ----
 
+/// Whether the seat is a dgrs one, for [`relay_ready`]. A host seat, or one whose mode is not
+/// read or not known, is not stopped and started on the next account by aibd at all: only the
+/// owner starts it (3e53b 11-29; it was left to there being no handoff). The reason is the
+/// one aibd's own start gives ([`crate::revive::waits_for_owner`]).
+pub fn relay_mode(meta: &aib_store::SeatMeta) -> Result<bool, &'static str> {
+    match crate::revive::waits_for_owner(Some(meta)) {
+        Some(why) => Err(why.as_str()),
+        None => Ok(meta.mode.as_deref() == Some("dgrs")),
+    }
+}
+
 /// May a waiting seat be relayed now? The reason it waits when not (`等接替`). A6: with no
 /// handoff read back, the seat is never stopped.
 pub fn relay_ready(
@@ -1097,6 +1108,118 @@ fn handoff_read_back(st: &AppState, seat_id: &str, cwd: &str) -> Option<crate::s
     Some(h)
 }
 
+/// The part of a relay that decides, apart from the part that stops and starts (3e53b 11-29,
+/// B). A [`Relayable`] is made here and nowhere else — its fields are this module's own — and
+/// the stop and the start ([`relay_go`]) take a `Relayable`, never a seat's record: a seat that
+/// was not judged cannot be stopped for the next account, whatever the code around it does.
+mod judged {
+    use super::{family, first_id, may_relay, relay_mode, relay_ready, still_waits, Book};
+
+    /// A seat that still waits and whose mode aibd itself may start: never a host seat, never a
+    /// seat whose mode is not read ([`relay_mode`]). Made by [`waits`] only.
+    #[derive(Debug)]
+    pub struct Waits {
+        seat_id: String,
+        family: &'static str,
+        from: String,
+        dgrs: bool,
+        cwd: String,
+        resume_id: Option<String>,
+    }
+
+    /// A waiting seat that may be stopped and started on the next account now. Made by
+    /// [`Waits::ready`] only.
+    #[derive(Debug)]
+    pub struct Relayable {
+        seat_id: String,
+        family: &'static str,
+        resume_id: Option<String>,
+    }
+
+    /// Does the seat still wait, and may aibd start it by itself? Nothing is read or changed
+    /// here: the record, the book and the time are the caller's.
+    pub fn waits(
+        seat_id: &str,
+        meta: Option<&aib_store::SeatMeta>,
+        book: &Book,
+        now: u64,
+    ) -> Result<Waits, &'static str> {
+        let from = meta.and_then(|m| {
+            family(&m.provider).map(|f| {
+                book.seats
+                    .get(seat_id)
+                    .cloned()
+                    .unwrap_or_else(|| first_id(f.name))
+            })
+        });
+        // gone, not a relay family, or its own account freed: nothing to relay
+        if !still_waits(
+            meta.is_some(),
+            from.as_deref().is_some_and(|a| book.full(a, now)),
+        ) {
+            return Err("no_longer_waits");
+        }
+        let (Some(meta), Some(from)) = (meta, from) else {
+            return Err("no_longer_waits");
+        };
+        let fam = family(&meta.provider).ok_or("not_supported")?;
+        let dgrs = relay_mode(meta)?;
+        Ok(Waits {
+            seat_id: seat_id.to_owned(),
+            family: fam.name,
+            from,
+            dgrs,
+            cwd: meta.cwd.clone(),
+            resume_id: meta.resume_id.clone(),
+        })
+    }
+
+    impl Waits {
+        /// The seat's folder, where its handoff is looked for.
+        pub fn cwd(&self) -> &str {
+            &self.cwd
+        }
+
+        /// May it be relayed now ([`relay_ready`])? The handoff and the mail are the caller's.
+        pub fn ready(
+            self,
+            book: &Book,
+            now: u64,
+            handoff_ok: bool,
+            queued: usize,
+        ) -> Result<Relayable, &'static str> {
+            relay_ready(
+                may_relay(book, &self.seat_id, now),
+                book.relay_to(self.family, &self.seat_id, &self.from, now, |_| true)
+                    .is_some(),
+                self.dgrs,
+                handoff_ok,
+                queued,
+            )?;
+            Ok(Relayable {
+                seat_id: self.seat_id,
+                family: self.family,
+                resume_id: self.resume_id,
+            })
+        }
+    }
+
+    impl Relayable {
+        pub fn seat_id(&self) -> &str {
+            &self.seat_id
+        }
+
+        pub fn family(&self) -> &'static str {
+            self.family
+        }
+
+        /// The conversation the seat keeps now (swapped for the new one once that started).
+        pub fn resume_id(&self) -> Option<&str> {
+            self.resume_id.as_deref()
+        }
+    }
+}
+
 /// One waiting seat: relayed to the next account, or why it still waits.
 async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'static str> {
     let Some(_held) = crate::revive::hold(seat_id) else {
@@ -1110,27 +1233,16 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         .flatten();
     let t = now();
     let book = read_book(home);
-    let from = meta.as_ref().and_then(|m| {
-        family(&m.provider).map(|f| {
-            book.seats
-                .get(seat_id)
-                .cloned()
-                .unwrap_or_else(|| first_id(f.name))
-        })
-    });
-    if !still_waits(
-        meta.is_some(),
-        from.as_deref().is_some_and(|a| book.full(a, t)),
-    ) {
-        // gone, not a relay family, or its own account freed: nothing to relay
-        let _ = with_book(home, |b| b.waiting.remove(seat_id));
-        return Err("no_longer_waits");
-    }
-    let (Some(meta), Some(from)) = (meta, from) else {
-        return Err("no_longer_waits");
+    let waits = match judged::waits(seat_id, meta.as_ref(), &book, t) {
+        Ok(w) => w,
+        Err(why) => {
+            if why == "no_longer_waits" {
+                let _ = with_book(home, |b| b.waiting.remove(seat_id));
+            }
+            return Err(why);
+        }
     };
-    let fam = family(&meta.provider).ok_or("not_supported")?;
-    let handoff = handoff_read_back(st, seat_id, &meta.cwd);
+    let handoff = handoff_read_back(st, seat_id, waits.cwd());
     let (db, key) = (st.messages.clone(), format!("seat:{seat_id}"));
     let rows = tokio::task::spawn_blocking(move || db.open_to(&key, aib_store::PAGE_MAX))
         .await
@@ -1138,17 +1250,23 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         .and_then(Result::ok)
         .unwrap_or_default();
     let (queued, unclosed) = crate::seat_clear::mail_counts(&rows);
-    relay_ready(
-        may_relay(&book, seat_id, t),
-        book.relay_to(fam.name, seat_id, &from, t, |_| true)
-            .is_some(),
-        meta.mode.as_deref() == Some("dgrs"),
-        handoff.is_some(),
-        queued,
-    )?;
+    let judged = waits.ready(&book, t, handoff.is_some(), queued)?;
     let Some(h) = handoff else {
         return Err("no_handoff");
     };
+    relay_go(st, home, judged, h, unclosed, t).await
+}
+
+/// The stop and the start of a relay, for a seat [`judged`] let through and nothing else.
+async fn relay_go(
+    st: &AppState,
+    home: &Path,
+    judged: judged::Relayable,
+    h: crate::seat_now::Handoff,
+    unclosed: usize,
+    t: u64,
+) -> Result<(), &'static str> {
+    let seat_id = judged.seat_id();
     // the old conversation stopped for sure before anything else (as seat_clear does: a stop
     // aibd could not look at keeps its slot, and a process may still run)
     let mine: Vec<_> = st
@@ -1195,7 +1313,7 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         }
     }
     let (from_label, to_label, direction) =
-        relay_pick(home, seat_id, fam.name, t).ok_or("all_full")?;
+        relay_pick(home, seat_id, judged.family(), t).ok_or("all_full")?;
     let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;
     let Ok(session) = crate::revive::start_fresh(st, seat_id, conv.clone()).await else {
         // stopped, not started: the kept resume id is the old one (重開 goes back to it), and
@@ -1206,7 +1324,7 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
     let (store, sid, old, new) = (
         st.store.clone(),
         seat_id.to_owned(),
-        meta.resume_id.clone(),
+        judged.resume_id().map(str::to_owned),
         conv,
     );
     let _ = tokio::task::spawn_blocking(move || {
@@ -1241,7 +1359,7 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         st,
         "account_relay",
         "account.relay",
-        json!({"provider": fam.name, "from_label": from_label, "to_label": to_label,
+        json!({"provider": judged.family(), "from_label": from_label, "to_label": to_label,
             "direction": direction, "seat": seat_id, "session_id": session, "first_line": typed}),
     )
     .await;
@@ -2658,6 +2776,143 @@ mod tests {
         assert!(still_waits(true, true));
         assert!(!still_waits(true, false), "reason: freed_seat_relayed");
         assert!(!still_waits(false, true), "reason: gone_seat_waits_forever");
+    }
+
+    /// 3e53b 11-29: a host seat, or a seat whose mode is not read, is never stopped for the
+    /// next account, said before the handoff is looked for; a dgrs seat is told as one.
+    #[test]
+    fn a_host_seat_is_not_stopped_for_the_next_account() {
+        let seat = |mode: Option<&str>| aib_store::SeatMeta {
+            seat_id: "seat_a".into(),
+            provider: "claude".into(),
+            role: None,
+            cwd: "/w".into(),
+            model: None,
+            model_pinned: false,
+            resume_id: None,
+            project_uid: None,
+            persona_uid: Some("p".into()),
+            brain_route: None,
+            updated_at: String::new(),
+            mode: mode.map(str::to_owned),
+            axis_id: None,
+            cabin: None,
+        };
+        assert_eq!(
+            relay_mode(&seat(Some("host"))),
+            Err("host_seat_waits_for_owner"),
+            "reason: host_seat_relayed"
+        );
+        for unread in [None, Some(""), Some("Host")] {
+            assert_eq!(
+                relay_mode(&seat(unread)),
+                Err("seat_mode_unknown_waits"),
+                "reason: unknown_mode_relayed {unread:?}"
+            );
+        }
+        assert_eq!(relay_mode(&seat(Some("safe"))), Ok(false));
+        assert_eq!(relay_mode(&seat(Some("work"))), Ok(false));
+        assert_eq!(relay_mode(&seat(Some("dgrs"))), Ok(true));
+    }
+
+    /// 3e53b 11-29 (B): what decides a relay is apart from what stops and starts; told on the
+    /// four kinds of seat, with the next account free and with every account full. Only a seat
+    /// let through here can be handed to the stop (`relay_go` takes a `Relayable`).
+    #[test]
+    fn only_a_judged_seat_is_stopped_for_the_next_account() {
+        let seat = |mode: Option<&str>| aib_store::SeatMeta {
+            seat_id: "seat_a".into(),
+            provider: "codex".into(),
+            role: None,
+            cwd: "/w".into(),
+            model: None,
+            model_pinned: false,
+            resume_id: Some("conv-1".into()),
+            project_uid: None,
+            persona_uid: Some("p".into()),
+            brain_route: None,
+            updated_at: String::new(),
+            mode: mode.map(str::to_owned),
+            axis_id: None,
+            cabin: None,
+        };
+        // the seat's own account (the first) is full; the second is free, or full too
+        let book = |next_full: bool| {
+            let mut b = Book {
+                accounts: vec![acct("codex:a", "第二組")],
+                ..Book::default()
+            };
+            b.limits.insert("codex:first".into(), Limit { until: 2000 });
+            if next_full {
+                b.limits.insert("codex:a".into(), Limit { until: 2000 });
+            }
+            b
+        };
+        for next_full in [false, true] {
+            let b = book(next_full);
+            // a host seat, a seat whose mode is not read: never, whatever the book says, and
+            // said before any handoff is looked for
+            assert_eq!(
+                judged::waits("seat_a", Some(&seat(Some("host"))), &b, 1000).unwrap_err(),
+                "host_seat_waits_for_owner",
+                "reason: host_seat_let_through next_full={next_full}"
+            );
+            for unread in [None, Some(""), Some("Host")] {
+                assert_eq!(
+                    judged::waits("seat_a", Some(&seat(unread)), &b, 1000).unwrap_err(),
+                    "seat_mode_unknown_waits",
+                    "reason: unknown_mode_let_through {unread:?} next_full={next_full}"
+                );
+            }
+            // a dgrs seat waits and is told it needs the owner; a safe seat goes when the
+            // next account is free
+            let dgrs = judged::waits("seat_a", Some(&seat(Some("dgrs"))), &b, 1000)
+                .unwrap()
+                .ready(&b, 1000, true, 0);
+            let safe = judged::waits("seat_a", Some(&seat(Some("safe"))), &b, 1000)
+                .unwrap()
+                .ready(&b, 1000, true, 0);
+            if next_full {
+                assert_eq!(dgrs.unwrap_err(), "all_full");
+                assert_eq!(safe.unwrap_err(), "all_full");
+            } else {
+                assert_eq!(
+                    dgrs.unwrap_err(),
+                    "dgrs_needs_owner",
+                    "reason: dgrs_seat_let_through"
+                );
+                let safe = safe.unwrap_or_else(|why| panic!("reason: safe_seat_waits {why}"));
+                assert_eq!(safe.seat_id(), "seat_a");
+                assert_eq!(safe.family(), "codex");
+                assert_eq!(safe.resume_id(), Some("conv-1"));
+            }
+        }
+        // its own account freed, or no record: it no longer waits (and nothing is let through)
+        let mut freed = book(false);
+        freed.limits.clear();
+        assert_eq!(
+            judged::waits("seat_a", Some(&seat(Some("safe"))), &freed, 1000).unwrap_err(),
+            "no_longer_waits"
+        );
+        assert_eq!(
+            judged::waits("seat_a", None, &book(false), 1000).unwrap_err(),
+            "no_longer_waits"
+        );
+        // without its handoff read back, a safe seat is not let through either
+        assert_eq!(
+            judged::waits("seat_a", Some(&seat(Some("safe"))), &book(false), 1000)
+                .unwrap()
+                .ready(&book(false), 1000, false, 0)
+                .unwrap_err(),
+            "no_handoff"
+        );
+        // the stop takes what the judge made, not a record
+        let src = include_str!("account_relay.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap_or(0)];
+        assert!(
+            code.contains("    judged: judged::Relayable,\n"),
+            "reason: the_stop_takes_an_unjudged_seat"
+        );
     }
 
     #[test]

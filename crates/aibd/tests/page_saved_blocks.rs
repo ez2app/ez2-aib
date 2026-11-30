@@ -18,7 +18,14 @@ fn web() -> PathBuf {
 #[test]
 fn the_page_draws_savings_and_plugins_only_from_what_it_was_told() {
     let script = web().join("test/saved-blocks.test.cjs");
-    let out = match Command::new("node").arg(&script).output() {
+    // Node can deadlock on exit: the main thread joins V8's background Sparkplug compiler, which is
+    // waiting for the main thread to collect (90856 11-30, sampled on macOS; #907 knife cells
+    // stuck at 0% CPU after a failing assertion's process.exit).
+    let out = match Command::new("node")
+        .arg("--no-concurrent-sparkplug")
+        .arg(&script)
+        .output()
+    {
         Ok(o) => o,
         Err(e) if std::env::var_os("AIB_PAGE_TESTS_NO_NODE").is_some() => {
             eprintln!("skip: node not found ({e}); AIB_PAGE_TESTS_NO_NODE is set");

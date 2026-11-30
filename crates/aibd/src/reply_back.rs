@@ -307,9 +307,30 @@ async fn post(st: crate::api::AppState, a: Answer) {
     };
     let body = json!({"type": crate::threads::SEND, "thread_id": o.thread, "body": text,
         "to": to, "idem_key": format!("turn:{}", o.post_id)});
-    let r = crate::threads::seat_act_auto(st, &a.seat, body, &o.post_id, a.failed.clone()).await;
-    tracing::info!(seat = %a.seat, thread = %o.thread, status = %r.status(), "turn answer brought back");
+    let r = crate::threads::seat_act_auto(st.clone(), &a.seat, body, &o.post_id, a.failed.clone())
+        .await;
+    let status = r.status();
+    tracing::info!(seat = %a.seat, thread = %o.thread, status = %status, "turn answer brought back");
+    // C18: a host seat's answer was refused where every seat's post is (threads::send_as); the
+    // conversation gets aibd's fixed words instead, none of the seat's
+    if status == axum::http::StatusCode::FORBIDDEN {
+        let b = axum::body::to_bytes(r.into_body(), 64 * 1024)
+            .await
+            .unwrap_or_default();
+        let code = serde_json::from_slice::<Value>(&b)
+            .ok()
+            .and_then(|v| v.get("code").and_then(Value::as_str).map(str::to_owned));
+        if code.as_deref() == Some(crate::host_exec::HOST_TOOLS_ONLY) {
+            crate::threads::system_post(&st, &o.thread, &o.post_id, HOST_KEPT, HOST_KEPT_AUTO, &[])
+                .await;
+        }
+    }
 }
+
+/// C18: what aibd posts where a host seat's turn answer would have gone.
+pub const HOST_KEPT: &str = "管主機席的回答只留在它自己的視窗,請到那一席看。";
+/// The `auto` mark of that post.
+pub const HOST_KEPT_AUTO: &str = "host_answer_kept";
 
 #[cfg(test)]
 mod tests {

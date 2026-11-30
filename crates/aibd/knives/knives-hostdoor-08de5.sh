@@ -68,16 +68,24 @@ hl crates/aibd/src/verify_run.rs \
    '    mode != Some("host")' \
    '    mode != Some("host") || true // knife' \
    a_host_seat_runs_no_check
-# HD13 the same on a real host seat: its role is asked before its mode
-hi crates/aibd/src/verify_run.rs \
+# HD13 the call site stops asking the mode. C18 (3e53b 20:29): a host seat's token is refused
+# before this act now, so no walk reaches this line; the call site is a second fence with no
+# behaviour test, pinned by its source text in the unit test (08de5 20:26 point 3)
+hl crates/aibd/src/verify_run.rs \
    '    if !mode_may_verify(mode.as_deref()) {' \
    '    if false && !mode_may_verify(mode.as_deref()) { // knife' \
-   another_seats_words_do_not_reach_a_host_seat_and_the_owners_do
-# HD14 a host seat is fetched into when its folder says so
-hi crates/aibd/src/seat_fetch.rs \
+   a_host_seat_runs_no_check
+# HD14 a host seat is fetched into: the rule itself (C18: the walk no longer reaches it)
+hl crates/aibd/src/seat_fetch.rs \
+   '    mode != Some("host")' \
+   '    mode != Some("host") || true // knife' \
+   a_host_seat_is_not_fetched_into
+# HD14b the call site stops asking the mode: a second fence with no behaviour test, pinned by
+# its source text in the unit test (C18; 08de5 20:26 point 3)
+hl crates/aibd/src/seat_fetch.rs \
    '    if !mode_may_fetch(meta.mode.as_deref()) {' \
    '    if false && !mode_may_fetch(meta.mode.as_deref()) { // knife' \
-   another_seats_words_do_not_reach_a_host_seat_and_the_owners_do
+   a_host_seat_is_not_fetched_into
 # HD15 a timed sentence already set on a host seat is sent (Andy 11-29 13:0x)
 hl crates/aibd/src/seat_tick.rs \
    '    if !mode_takes_tick(mode) {' \

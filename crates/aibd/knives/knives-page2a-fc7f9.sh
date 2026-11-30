@@ -130,7 +130,7 @@ k 'const r = await fingerAct('\''seat_open'\'', mb, () => { if (S.add === A) { A
 # PGFA5 (08de5 A11 / 90856 整合預檢:dgrs 席 seat_open / restart / model_set / clear 都走指紋)
 k 'const r = await fingerAct('\''seat_open'\'', body, (t, sec) => { if (S.add === A) { A.msg = FP_SEE; render(); } });' 'const r = body.repo ? await fingerAct('\''seat_open'\'', body, (t, sec) => { if (S.add === A) { A.msg = FP_SEE; render(); } }) : await act('\''seat_open'\'', body);'
 # PGFA6 (08de5 A11 / 90856 整合預檢:dgrs 席 seat_open / restart / model_set / clear 都走指紋)
-k '    seat_model_set: (b) => ['\''把 '\'' + fpAt(b.seat_id) + '\'' 換成 '\'' + b.model, [['\''夥伴'\'', fpAt(b.seat_id)], ['\''模型'\'', b.model, true],' '    seat_model_set: (b) => ['\''把 '\'' + fpAt(b.seat_id) + '\'' 換成 '\'' + b.model, [['\''夥伴'\'', fpAt(b.seat_id)], ['\''模型'\'', b.model],'
+k '    seat_model_set: (b) => (typeof srHostCard === '\''function'\'' && srHostCard('\''model'\'', b, [[srW('\''kModel'\''), String(b.model), true]])) || ['\''把 '\'' + fpAt(b.seat_id) + '\'' 換成 '\'' + b.model, [['\''夥伴'\'', fpAt(b.seat_id)], ['\''模型'\'', b.model, true],' '    seat_model_set: (b) => (typeof srHostCard === '\''function'\'' && srHostCard('\''model'\'', b, [[srW('\''kModel'\''), String(b.model), true]])) || ['\''把 '\'' + fpAt(b.seat_id) + '\'' 換成 '\'' + b.model, [['\''夥伴'\'', fpAt(b.seat_id)], ['\''模型'\'', b.model],'
 # PGFA7 (08de5 A11 / 90856 整合預檢:dgrs 席 seat_open / restart / model_set / clear 都走指紋)
 k 'return Number.isFinite(t) ? new Date(t).toLocaleString('\''zh-TW'\'', { hour12: false }) : v ? String(v) : '\''(沒帶)'\''; };' 'return Number.isFinite(t) ? new Date(t).toLocaleString('\''zh-TW'\'', { hour12: false }) : '\''(沒帶)'\''; };'
 # PGCN4 (f163c page2r11 N1:客戶名取原文位置)
@@ -153,3 +153,11 @@ k 'const hsGive = (h) => h.kind === '\''test_container'\'';' 'const hsGive = (h)
 k '`<div class="trm bad" data-hsoffmsg>${esc(HS_OTHER_NO)}</div>`' ''\'''\'''
 # PGHSV4(別的模式不列可點的主機;區標題是測試容器)
 k '<div class="aplab apgold">${esc(hsW('\''ct'\''))}</div>${rows}' '<div class="aplab apgold">伺服器</div>${rows}'
+# PGHRM1(Andy 11-29:收回要指紋,帶票重送)
+k 'const r = await fingerAct(HS_ACTS.remove, { id });' 'const r = await act(HS_ACTS.remove, { id });'
+# PGHRM2(收回的確認卡要講會停掉)
+k ', ['\''之後'\'', '\''用它的夥伴之後連不到,正在跑的會被停掉'\'', true]]]; },' ']]; },'
+# PGHRM3(要指紋的 act 改成 act() 直接叫)
+k 'await fingerAct('\''seat_restart'\'', { seat_id: rs.dataset.restart' 'await act('\''seat_restart'\'', { seat_id: rs.dataset.restart'
+# PGHRM4(aibd 要票的 act 頁面沒卡字)
+k '    managed_host_remove: (b) => {' '    managed_host_removex: (b) => {'

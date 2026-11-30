@@ -553,6 +553,15 @@ async fn apply_to(
         Ok(x) => x,
         Err(r) => return *r,
     };
+    // 3e53b PREREAD-host-reopen-owner 11-29: a host seat's permissions are fixed in this
+    // version (lowering one restarted it with no fingerprint)
+    if mode == "host" {
+        return refuse(
+            StatusCode::CONFLICT,
+            "template_base",
+            "a host seat's permissions are fixed in this version",
+        );
+    }
     if e.base != mode {
         return refuse(
             StatusCode::CONFLICT,
@@ -641,8 +650,12 @@ async fn apply_to(
         return Json(json!({"seat_id": seat_id, "pending_restart": true, "not_enforceable": ne}))
             .into_response();
     }
+    // 3e53b 16:5x + ebab8 17:09 (L3): a seat whose start asks the owner (dgrs) is stopped now —
+    // the owner lowered it to have less power now, turn or not — and not started again here: the
+    // owner's own 重開 asks. Only safe / work are restarted by aibd.
+    let waits = restart_waits_for_owner(&mode);
     // a lower: aibd restarts the seat now; until that is done the page says 重開後生效
-    if st.sessions.in_turn(seat_id) {
+    if !waits && st.sessions.in_turn(seat_id) {
         return Json(
             json!({"seat_id": seat_id, "pending_restart": true, "restart_after_turn": true,
             "not_enforceable": ne}),
@@ -669,6 +682,13 @@ async fn apply_to(
             .into_response();
         }
     }
+    if waits {
+        return Json(
+            json!({"seat_id": seat_id, "pending_restart": true, "restart_asks_owner": true,
+            "stopped": true, "not_enforceable": ne}),
+        )
+        .into_response();
+    }
     match crate::revive::restart(st, seat_id, json!({"page": "built_in", "perm": action})).await {
         Ok(session_id) => Json(
             json!({"seat_id": seat_id, "restarting": true, "session_id": session_id,
@@ -681,6 +701,12 @@ async fn apply_to(
         )
         .into_response(),
     }
+}
+
+/// Whether a lower leaves the seat for the owner's own 重開 instead of aibd restarting it: every
+/// mode a page restart asks the owner for, and one not read ([`crate::repos::page_owner`]).
+pub fn restart_waits_for_owner(mode: &str) -> bool {
+    crate::repos::page_owner(Some(mode)) != crate::repos::PageOwner::Free
 }
 
 /// `perm_template_apply {seat_id, tpl_uid, rev, ticket?}` from the built-in page.
@@ -874,6 +900,19 @@ mod tests {
             &items(&["chat", "code", "own", "cmd", "brain", "any"])
         ));
         assert!(open_needs_owner("host", &items(&["chat"])));
+        // 3e53b 16:5x: a lower restarts only a seat whose start asks nobody (safe / work)
+        for m in ["dgrs", "host", "", "full"] {
+            assert!(
+                restart_waits_for_owner(m),
+                "reason: lowered_seat_restarted_unasked {m}"
+            );
+        }
+        for m in ["safe", "work"] {
+            assert!(
+                !restart_waits_for_owner(m),
+                "reason: lowered_seat_left_stopped {m}"
+            );
+        }
     }
 
     /// 7B-2 (ebab8 01:47): only less, never more. An item off that the base gives and aibd

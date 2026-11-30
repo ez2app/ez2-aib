@@ -28,7 +28,14 @@ fn the_page_keeps_its_load_registry_section() {
 #[test]
 fn registering_a_fake_item_adds_a_row_and_a_step() {
     let script = web().join("test/load-registry.test.cjs");
-    let out = match Command::new("node").arg(&script).output() {
+    // Node can deadlock on exit: the main thread joins V8's background Sparkplug compiler, which is
+    // waiting for the main thread to collect (90856 11-30, sampled on macOS; #907 knife cells
+    // stuck at 0% CPU after a failing assertion's process.exit).
+    let out = match Command::new("node")
+        .arg("--no-concurrent-sparkplug")
+        .arg(&script)
+        .output()
+    {
         Ok(o) => o,
         // 5d33a db02945d N1: a quiet skip passes, so a receipt cannot tell whether the page
         // test ran. Without node this now fails, unless the run says out loud that it may skip.

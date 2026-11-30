@@ -53,7 +53,7 @@
     'thread_send', 'message_send',
   ]);
   const act = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f)).then((r) => {
-    if (GUIDE_ACTS.has(type) && S.gInit && typeof guideLoad === 'function') guideLoad().then(() => renderSoft()).catch(() => {});
+    if (GUIDE_ACTS.has(type) && S.gInit && typeof guideLoad === 'function') guideLoad(true).then(() => renderSoft()).catch(() => {});
     return r;
   });
   const soft = (p) => p.catch((e) => (e && (e.status === 404 || e.status === 403) ? null : Promise.reject(e)));
@@ -129,6 +129,47 @@
   const queuedOf = (s) => { if (s && s.queue && typeof s.queue === 'object') { const lim = Number(s.queue.limit) || 0; if (lim) S.maxRun = lim; return { pos: Number(s.queue.position) || 0, slots: lim || S.maxRun || 0 }; } const x = s && lastSession(s.seat_id); if (!x || x.state !== 'pending') return null; const q = x.queue || (S.qv && S.qv[x.id]) || {}; return { pos: Number(q.position) || 0, slots: Number(q.slots) || S.maxRun || 0 }; }; // a9136 fe15f9d18:席 JSON queue {position, limit};舊 aibd 讀場次
   const qText = (q) => '同時最多 ' + (q.slots || '幾') + ' 席在跑,都在用' + (q.pos ? ';它排第 ' + q.pos + ' 位' : '') + '。停掉一席它就開始;排到之前說的話它收不到';
   const isStopped = (s) => !!s && !isLegacy(s) && (() => { const x = lastSession(s.seat_id); return !x || !(x.state === 'running' || x.state === 'pending'); })();
+  // pv12 樣張五段(Andy 11-29「五段 可以」):管主機席角標與同名席碼、停下的原因列、管主機重開的卡字、站容器收回、停掉的席給「再啟動」
+  const SR_W = {
+    'zh-TW': { host: '管主機', hostSeat: '管主機的席', again: '再啟動', againT: '再啟動 @{x}(同一席開新的一段,之前的對話還在)', finger: '要按指紋', afterClean: '查乾淨後才能按',
+      stopped: '已停下', pending: '準備中', stuck: '停不乾淨(底下可能還有程序在跑);等一下沒好就按「再停一次」', stuckLeft: '停不乾淨,還有 {x} 個沒停;按「再停一次」', restop: '再停一次', restopArm: '再按一次停止', lowered: '已停下,再啟動後用新的權限', hostWaits: '管主機的席不會自己回來,要你按再啟動。', stop: '。',
+      cRestart: '再啟動管主機的席 {x}', cModel: '管主機的席 {x} 換模型', cClear: '清空管主機的席 {x} 開新的一段', kMate: '夥伴', kBrand: '品牌', kModel: '模型', kNote: '交接單', kAfter: '之後', kHost: '主機', kFinger: '指紋',
+      aKeep: '接原本的對話;它原本那幾台主機再交給它', aClear: '舊對話不帶,新的一段先讀交接單;它原本那幾台主機再交給它', aNoAsk: '之後它對這幾台下的指令不會再逐條問你', aHosts: '哪幾台與金鑰指紋,以系統視窗為準', aEach: '這次按一次;之後從頁面再啟動、換模型、清對話,每次各再按一次',
+      site: '可交給夥伴的網站容器:{x}', take: '收回網站鑰匙', takeAsk: '收回「{x}」的鑰匙?立刻生效:用它的夥伴之後連不到,正在跑的會被停掉。按「收回」後要按指紋。', takeNo: '不收回', takeOk: '收回' },
+    en: { host: 'Hosts', hostSeat: 'Host-managing seat', again: 'Start again', againT: 'Start @{x} again (same seat, new session; the earlier conversation is kept)', finger: 'Needs your fingerprint', afterClean: 'Available once it is clean',
+      stopped: 'Stopped', pending: 'Getting ready', stuck: 'Not stopped cleanly (processes may still be running). If it does not clear shortly, press Stop again', stuckLeft: 'Not stopped cleanly, {x} still running. Press Stop again', restop: 'Stop again', restopArm: 'Press once more to stop', lowered: 'Stopped. Start it again to use the new permissions', hostWaits: 'A host-managing seat does not come back by itself; press Start again.', stop: '.',
+      cRestart: 'Start host-managing seat {x} again', cModel: 'Change the model of host-managing seat {x}', cClear: 'Clear host-managing seat {x} and begin anew', kMate: 'Partner', kBrand: 'Brand', kModel: 'Model', kNote: 'Handoff note', kAfter: 'Then', kHost: 'Hosts', kFinger: 'Fingerprint',
+      aKeep: 'Continues its conversation; its hosts are handed to it again', aClear: 'The old conversation is not carried over, the new one reads the handoff note first; its hosts are handed to it again', aNoAsk: 'Its commands on those hosts will not be asked one by one', aHosts: 'Which hosts and their key fingerprints: the system window is authoritative', aEach: 'Once now; later each Start again, model change or clear from this page asks once more',
+      site: 'Site container you can hand to a partner: {x}', take: 'Take back the site key', takeAsk: 'Take back the key of “{x}”? Takes effect at once: partners using it can no longer connect and running work is stopped. You confirm with your fingerprint after pressing Take back.', takeNo: 'Keep it', takeOk: 'Take back' },
+    ja: { host: 'ホスト管理', hostSeat: 'ホストを管理する席', again: '再起動', againT: '@{x} を再起動(同じ席で新しい区切り。以前の会話は残ります)', finger: '指紋が必要', afterClean: '確認が取れたら押せます',
+      stopped: '停止しました', pending: '準備中', stuck: '停止しきれていません(下でプロセスが動いている可能性があります)。しばらくしても直らなければ「もう一度停止」を押してください', stuckLeft: '停止しきれていません。残り {x} 件。「もう一度停止」を押してください', restop: 'もう一度停止', restopArm: 'もう一度押すと停止', lowered: '停止しました。再起動すると新しい権限になります', hostWaits: 'ホストを管理する席は自動では戻りません。「再起動」を押してください。', stop: '。',
+      cRestart: 'ホストを管理する席 {x} を再起動', cModel: 'ホストを管理する席 {x} のモデルを変更', cClear: 'ホストを管理する席 {x} を消去して新しく開始', kMate: 'パートナー', kBrand: 'ブランド', kModel: 'モデル', kNote: '引き継ぎ書', kAfter: 'この後', kHost: 'ホスト', kFinger: '指紋',
+      aKeep: '元の会話を引き継ぎ、元のホストをもう一度渡します', aClear: '古い会話は持ち越さず、新しい区切りはまず引き継ぎ書を読みます。元のホストをもう一度渡します', aNoAsk: '以後、これらのホストへの指示は一件ずつ確認しません', aHosts: 'どのホストと鍵の指紋かは、システムの画面が正です', aEach: '今回 1 回。以後このページからの再起動・モデル変更・消去のたびにもう 1 回',
+      site: 'パートナーに渡せるサイトコンテナ:{x}', take: 'サイトの鍵を回収', takeAsk: '「{x}」の鍵を回収しますか?すぐに有効:使っているパートナーは接続できなくなり、実行中の作業は止まります。「回収」を押した後に指紋が必要です。', takeNo: '回収しない', takeOk: '回収' },
+    ko: { host: '호스트 관리', hostSeat: '호스트를 관리하는 좌석', again: '다시 시작', againT: '@{x} 다시 시작(같은 좌석에서 새 구간. 이전 대화는 남습니다)', finger: '지문 필요', afterClean: '정리가 확인되면 누를 수 있습니다',
+      stopped: '멈췄습니다', pending: '준비 중', stuck: '깨끗이 멈추지 못했습니다(아래에서 프로세스가 아직 돌 수 있습니다). 잠시 뒤에도 그대로면 「다시 멈추기」를 누르세요', stuckLeft: '깨끗이 멈추지 못했습니다. {x}개가 아직 돌고 있습니다. 「다시 멈추기」를 누르세요', restop: '다시 멈추기', restopArm: '한 번 더 누르면 멈춥니다', lowered: '멈췄습니다. 다시 시작하면 새 권한이 적용됩니다', hostWaits: '호스트를 관리하는 좌석은 저절로 돌아오지 않습니다. 「다시 시작」을 누르세요.', stop: '.',
+      cRestart: '호스트를 관리하는 좌석 {x} 다시 시작', cModel: '호스트를 관리하는 좌석 {x} 모델 바꾸기', cClear: '호스트를 관리하는 좌석 {x} 비우고 새로 시작', kMate: '파트너', kBrand: '브랜드', kModel: '모델', kNote: '인계서', kAfter: '이후', kHost: '호스트', kFinger: '지문',
+      aKeep: '원래 대화를 이어 가고, 원래 호스트를 다시 넘깁니다', aClear: '이전 대화는 가져가지 않고 새 구간은 먼저 인계서를 읽습니다. 원래 호스트를 다시 넘깁니다', aNoAsk: '이후 이 호스트들에 내리는 명령은 하나씩 묻지 않습니다', aHosts: '어느 호스트인지와 키 지문은 시스템 창이 기준입니다', aEach: '이번에 한 번. 이후 이 페이지에서 다시 시작·모델 바꾸기·비우기를 할 때마다 한 번씩',
+      site: '파트너에게 넘길 수 있는 사이트 컨테이너: {x}', take: '사이트 키 회수', takeAsk: '「{x}」의 키를 회수할까요? 바로 적용됩니다: 이 키를 쓰는 파트너는 접속할 수 없고 실행 중인 작업은 멈춥니다. 「회수」를 누른 뒤 지문이 필요합니다.', takeNo: '회수 안 함', takeOk: '회수' },
+  };
+  // 指紋字在代入名字之前經 fpSay(Windows 換成 Windows Hello;名字裡的字不動)
+  const srLang = () => (typeof askLang === 'function' && SR_W[askLang()] ? askLang() : 'zh-TW');
+  const srW = (k, x) => (typeof fpSay === 'function' ? fpSay : (t) => t)(SR_W[srLang()][k]).replace('{x}', () => String(x == null ? '' : x));
+  const srHost = (s) => !!s && s.mode === 'host';
+  const srStuck = (s) => { const x = lastSession(s.seat_id); return !!x && x.holds_slot === true && x.state !== 'running' && x.state !== 'pending'; };
+  const srStuckSay = (s) => { const x = lastSession(s.seat_id), v = x && x.stop && Array.isArray(x.stop.survivors) ? x.stop.survivors.length : 0; return v ? srW('stuckLeft', v) : srW('stuck'); };
+  // 3e53b M1:停不乾淨的席要留「再停一次」(還有活著的程序 aibd 不會自己再查,要人再按);仍送 session_stop 同一段
+  const srRestop = (s) => { if (!srStuck(s)) return ''; const x = lastSession(s.seat_id), id = String(x.id || x.session_id); return `<button type="button" class="stop" data-stop="${esc(id)}" ${S.sending ? 'disabled' : ''}>${esc(S.stopArm === id ? srW('restopArm') : srW('restop'))}</button>`; };
+  // 這一頁看到它因為調低權限被停下:記住停下的是哪一段,開了新的一段就不再算
+  const srLowered = (s) => !!(S.lowered && Object.prototype.hasOwnProperty.call(S.lowered, s.seat_id) && S.lowered[s.seat_id] === String((lastSession(s.seat_id) || {}).id || ''));
+  const srMarkLowered = (id, r) => { if (!(r && r.restart_asks_owner && r.stopped)) return; S.lowered = S.lowered || {}; S.lowered[id] = String((lastSession(id) || {}).id || ''); };
+  const srCol = (s, cls) => { const stuck = srStuck(s), note = stuck ? srW('afterClean') : srHost(s) || s.mode === 'dgrs' || srLowered(s) ? srW('finger') : ''; return `<span class="srcol">${srRestop(s)}<button type="button" class="${cls}" data-restart="${esc(s.seat_id)}" title="${esc(srW('againT', seatName(s)))}" ${stuck ? 'disabled' : ''}>${esc(srW('again'))}</button>${note ? `<small>${esc(note)}</small>` : ''}</span>`; };
+  const srMark = (s) => (srHost(s) ? `<i class="hsm" role="img" aria-label="${esc(srW('hostSeat'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="13" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 7.5h.01M7 16.5h.01" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></i>` : '');
+  const srCode = (s) => { const f = seatShort(s), i = f.lastIndexOf('·'); return i > 0 ? `<small class="ppcode">${esc(f.slice(i + 1))}</small>` : ''; };
+  const srTag = (s) => (srHost(s) ? `<b class="hstag">${esc(srW('host'))}</b>` : '');
+  const stopLines = () => S.seats.filter((s) => isStopped(s) && !isArch(s) && (srHost(s) || srLowered(s))).slice(0, 6).map((s) => `<div class="stopline"><span class="who">@${esc(seatShort(s))}${srHost(s) ? ' · ' + esc(srW('host')) : ''}</span><span class="why">${esc(srStuck(s) ? srStuckSay(s) : srLowered(s) ? srW('lowered') + srW('stop') : srW('hostWaits'))}</span>${srCol(s, 'k g')}</div>`).join('');
+  // 管主機的席再啟動 / 換模型 / 清空的卡(aibd 這三個回 202 不帶 shown,卡字在頁面)
+  const srHostCard = (kind, b, extra) => { const s = typeof seatById === 'function' ? seatById(b.seat_id) : null; if (!srHost(s)) return null; const who = fpAt(b.seat_id); return [srW(kind === 'model' ? 'cModel' : kind === 'clear' ? 'cClear' : 'cRestart', who), [[srW('kMate'), who, true], [srW('kBrand'), String(s.provider || '')]].concat(extra || [], [[srW('kAfter'), srW(kind === 'clear' ? 'aClear' : 'aKeep'), true], ['', srW('aNoAsk'), true], [srW('kHost'), srW('aHosts')], [srW('kFinger'), srW('aEach')]])]; };
   const present = () => S.seats.filter((s) => { if (isLegacy(s)) return s.alive !== false; const x = lastSession(s.seat_id); return x && (x.state === 'running' || x.state === 'pending'); });
   // ebab8 11-29 04:42(Andy 截圖「對應的 AI品牌Logo 都沒有出現」):頭像 / 訊息列 / 席窗抬頭 / 新增夥伴分頁共用一個標誌,
   // 用登入卡同一份官方檔(RELOG_LOGO,docs/design/BRAND-LOGOS-login-card.md 來源與 sha256),中性底、不染色;舊的自畫示意與「查不到就當 Claude」拿掉
@@ -270,8 +311,10 @@
         renderSoft();
       }).catch(() => { S.bgBusy = false; });
     }
+    // 沒在讀這一席輸出的畫面(例:項目對話)也要走得下去:停在「說第一句」又有席在跑,隔 5 秒以上再問一次
+    if (typeof guideNudge === 'function' && Date.now() - (S.gAt || 0) > 5000 && S.sessions.some((x) => x.state === 'running')) guideNudge();
     const nextN = S.seats.length + ':' + S.sessions.length;
-    if ((!S.gInit || prevN !== nextN) && !S.gBusy) { S.gInit = true; guideLoad().then(() => renderSoft()).catch(() => {}); } // 開頁 / guide_changed / 指引動作 / act / 席數變才讀
+    if (!S.gInit || prevN !== nextN) { S.gInit = true; guideLoad(true).then(() => renderSoft()).catch(() => {}); } // 開頁 / guide_changed / 指引動作 / act / 席數變才讀
   }
   // 席的輸出:每一行是 Claude Code stream-json 的一筆;只往後讀(after = next)
   async function loadOut(seatId) {
@@ -289,6 +332,7 @@
       o.next = r.next != null ? r.next : o.next;
       if (L.length < 500) break;
     }
+    if (added > 0 && typeof guideNudge === 'function') guideNudge();
     return added > 0;
   }
   const threadId = (a, b) => [a, b].sort().join('~');
@@ -506,8 +550,10 @@
   const gSkipped = () => { try { if (localStorage.getItem(GUIDE_SKIP) === '1') return true; } catch (e) { /* 本機偏好讀不到 ⇒ 看這一頁的 */ } return !!S.gSkip; };
   function guideSkip(on) { try { const i = document.getElementById('inp'); if (i && !i.disabled && S.drafts) S.drafts[S.mode] = i.value; } catch (e) { /* 沒有輸入框就不存 */ } // 客戶 11-26:關指引後字不見
     S.gSkip = on !== false; try { if (S.gSkip) localStorage.setItem(GUIDE_SKIP, '1'); else localStorage.removeItem(GUIDE_SKIP); } catch (e) { /* 只存本機偏好,存不了就只記這一頁 */ } render(); }
-  function guideLoad() {
-    if (S.gBusy) return S.gBusy;
+  // fresh = 剛寫完或剛聽到變了:路上那一次可能在那之前就發出,等它回來再讀一次(幾個人同時要,併成一次新的)。
+  // Andy 11-30:「打開 + AI 夥伴」要點兩次就是併到舊的那一次
+  function guideLoad(fresh) {
+    if (S.gBusy) return fresh === true ? S.gBusy.then(() => guideLoad()) : S.gBusy;
     const gen = S.gen || 0;
     let ac = null; try { ac = new AbortController(); } catch (_) {}
     S.gAt = Date.now();
@@ -515,6 +561,14 @@
     return (S.gBusy = soft(get('/api/v1/guide', ac ? { signal: ac.signal } : undefined)).catch((e) => (e && e.status === 401 && S.pair ? GUIDE_UNPAIRED : null))
       .then((r) => { if (gen !== (S.gen || 0)) return; S.guide = r && typeof r === 'object' && Array.isArray(r.projects) ? r : null; })
       .finally(() => { S.gBusy = null; S.gAt = Date.now(); }));
+  }
+  // Andy 11-30(andywin 實走):「去說一句」送出、席回話後不打勾、遮罩不退。完成條件在 aibd(任何一席寫出過一行),
+  // 但席第一次出聲沒有 guide.changed、seat_input 也不是指引動作 ⇒ 頁面沒有重讀時機。停在這一步時,看到新輸出就重讀一次(連續的輸出併成一次)
+  const gFirstWaiting = () => gSteps(gProj(S.guide, 'start'), 'start').some((s) => s.id === 'first' && s.done === false);
+  function guideNudge() {
+    if (S.gNudge || !gFirstWaiting()) return;
+    const go = () => { S.gNudge = null; guideLoad(true).then(() => renderSoft()).catch(() => {}); }; // true:正在讀的那一次可能比回話早發出 ⇒ 它完了再讀一次
+    S.gNudge = setTimeout(go, 1500);
   }
   // 真 AIB 實看 B1(fc7f9 13:58):開出 2.0 席後後端第 5 步仍回 start_claude,頂列一鍵鈕已不在 ⇒ 當 focus_chat(指輸入框,不是「+ AI 夥伴」)
   const gNa = (na) => (na === 'start_claude' && typeof present === 'function' && present().length > 0 ? 'focus_chat' : na);
@@ -556,7 +610,7 @@
     const G = S.guide, sc = G && typeof G.site_code === 'string' && SF_CODE.test(G.site_code) ? G.site_code : '', R = S.gsfReg || (S.gsfReg = {});
     if (!sc || R.busy) return; R.busy = true; R.err = ''; render();
     try { await fingerAct('site_first_register', { code: sc }); } catch (e) { const rc = e && (e.reason || e.code || (e.body && (e.body.reason || e.body.code))), fd = e && e.body && typeof e.body.field === 'string' && /^[a-z_.]{1,40}$/.test(e.body.field) ? e.body.field : ''; R.err = rc === 'finger_cancel' ? '' : (typeof rc === 'string' && Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ? SF_REG_WHY[rc] + (rc === 'site_receipt_bad' && fd ? '(欄位 ' + fd + ')' : '') : errText(e)); }
-    R.busy = false; render(); guideLoad().then(() => render()).catch(() => {});
+    R.busy = false; render(); guideLoad(true).then(() => render()).catch(() => {});
   }
   async function sfCopy() { const W = gW('site'); try { await navigator.clipboard.writeText(W.prompt); S.gsfCopied = true; } catch (e) { S.gsfCopied = false; } render(); }
   async function hrCheck() {
@@ -564,7 +618,7 @@
     H.busy = true; H.err = ''; render();
     try { const r = await act('host_reach', {}); H.r = r && typeof r === 'object' ? r : null; } catch (e) { H.err = errText(e); }
     if (!H.err && typeof ntHosts === 'function') ntHosts(H.r);
-    H.busy = false; render(); guideLoad().then(() => render()).catch(() => {}); // 讀回 reach_at / 打勾
+    H.busy = false; render(); guideLoad(true).then(() => render()).catch(() => {}); // 讀回 reach_at / 打勾
   }
   // 指引卡(Andy 11-29 09:37「很醜,請依照原有風格重新設計」、10:0x「可以,照這個做」):一個教學一張卡、直向步驟軸、
   // 只有現在那一步展開、黃主鈕只在那一步;做完的步驟收一行、次要動作滑過才出;還沒輪到但本來就能做的用小字鈕留著
@@ -671,7 +725,7 @@
     S.gTourSent = true; S.gMsg = '';
     try { const r = await act('guide_done'); if (r && r.ok) { S.gTourLine = true; S.gTourHere = true; } }
     catch (e) { if (!(e && e.status === 409)) { S.gTourSent = false; S.gMsg = gWord('why', 'write_failed'); } }
-    await guideLoad(); render();
+    await guideLoad(true); render();
   }
   // 指引那顆鈕:按畫面上原本那顆入口(就是路線的終點),不另開捷徑
   function guideGo(k) {
@@ -1258,7 +1312,7 @@
     const what = n === 0 ? '裡面現在沒有開著的席' : n > 0 ? `裡面開著的 ${n} 席會全部停下` : '裡面開著的席會全部停下';
     const st = S.pvStopping && S.pvStopping.id === x.id ? S.pvStopping : null;
     const pg = st ? `<div class="pvstoppg"><progress class="meterp" max="100" value="${Number(st.pct) || 0}"></progress><small>${esc(st.msg || '')}</small></div>` : '';
-    return `<div class="pvwarn" role="alert"><b>要關「${esc(x.name || '預覽')}」嗎?</b>${what}。資料夾、對話、串都留著;下次打開預覽後,在右欄「停了」那一席按「重開」就接回原本的資料夾和對話。${pg}<div class="pvwb"><button type="button" class="k" data-pvstopno="1" ${st ? 'disabled' : ''}>先不要</button><button type="button" class="k n" data-pvstopgo="${esc(x.id)}" ${st ? 'disabled' : ''}>${st ? '關閉中…' : '確定關掉'}</button></div></div>`;
+    return `<div class="pvwarn" role="alert"><b>要關「${esc(x.name || '預覽')}」嗎?</b>${what}。資料夾、對話、串都留著;下次打開預覽後,在右欄「停了」那一席按「再啟動」就接回原本的資料夾和對話。${pg}<div class="pvwb"><button type="button" class="k" data-pvstopno="1" ${st ? 'disabled' : ''}>先不要</button><button type="button" class="k n" data-pvstopgo="${esc(x.id)}" ${st ? 'disabled' : ''}>${st ? '關閉中…' : '確定關掉'}</button></div></div>`;
   }
   // 送出框上方的待審條(519d0 總帳 #7,MOCK-composer-inbox-519d0-1121;6f1cb 11-21):只算跟眼前這一席有關的信(寄給它或它寄的),沒結的才算;
   // 急紅(aibd level)/ 等你決定橘(held_human)/ 一般淡金 / 被擋灰(blocked);平常一行件數,點開最多 5 列,其餘到待審區看;沒信整條收起。
@@ -3574,7 +3628,7 @@
       const f = S.rejoin[id];
       if (rejoinedSince(id, f.at)) continue;
       const s = seatById(id) || { seat_id: id, name: id };
-      out.push({ lv: 2, tag: '注意', t: f.at, who: '@' + seatName(s), seat: id, text: '這席接回失敗,要重開', st: (f.sig ? '被訊號 ' + f.sig + ' 結束' : '結束碼 ' + (f.code != null ? f.code : '?')) + '(接回後 10 秒內)', restart: id, key: 'rejoin:' + id + ':' + f.at });
+      out.push({ lv: 2, tag: '注意', t: f.at, who: '@' + seatName(s), seat: id, text: '這席接回失敗,要再啟動', st: (f.sig ? '被訊號 ' + f.sig + ' 結束' : '結束碼 ' + (f.code != null ? f.code : '?')) + '(接回後 10 秒內)', restart: id, key: 'rejoin:' + id + ':' + f.at });
     }
     return out;
   }
@@ -3649,7 +3703,7 @@
   // 519d0 11-21 06:45 第 1 點:開席沒指定模型 ⇒ aibd 帶這個品牌的預設模型(version.default_models);第 2 點:額度用完的席換模型接著做
   const MODEL_RE = /^~?[0-9A-Za-z][0-9A-Za-z._:\/-]{0,63}$/;
   const dfltModel = (id) => { const m = S.version && S.version.default_models; const v = m && typeof m === "object" ? m[String(id || "").toLowerCase()] : ""; return typeof v === "string" ? v : ""; };
-  const MODEL_ERR = { default_model_not_listed: "這個模型現在不在這家的清單裡,重開視窗讀新清單再選", default_model_shape: "模型名稱只能是英文、數字和 . _ : / -(最多 64 字)", seat_model_shape: "模型名稱只能是英文、數字和 . _ : / -(最多 64 字)", default_model_provider: "這個品牌不能設預設模型", default_model_built_in_page_only: "用戶資料夾有自己的頁時不能改預設模型", seat_model_built_in_page_only: "用戶資料夾有自己的頁時不能換模型", seat_busy: "這一席正在做事,等這一輪做完再換", stop_unconfirmed: "模型換好了,但舊的那段沒確定停掉;等它停了按「重開」", seat_not_found: "找不到這一席", seat_archived: "這一席已封存", seat_running: "這一席正在重開" };
+  const MODEL_ERR = { default_model_not_listed: "這個模型現在不在這家的清單裡,重開視窗讀新清單再選", default_model_shape: "模型名稱只能是英文、數字和 . _ : / -(最多 64 字)", seat_model_shape: "模型名稱只能是英文、數字和 . _ : / -(最多 64 字)", default_model_provider: "這個品牌不能設預設模型", default_model_built_in_page_only: "用戶資料夾有自己的頁時不能改預設模型", seat_model_built_in_page_only: "用戶資料夾有自己的頁時不能換模型", seat_busy: "這一席正在做事,等這一輪做完再換", stop_unconfirmed: "模型換好了,但舊的那段沒確定停掉;等它停了按「再啟動」", seat_not_found: "找不到這一席", seat_archived: "這一席已封存", seat_running: "這一席正在重開" };
   // Andy 21:12「預設的模型,也應該是下拉式的指定,而不是用輸入的」(ebab8 21:12):[改] 出下拉,選項 = 這家的模型清單(跟上面同一份)+ 不指定;選了就存;沒清單不出 [改]、不退回自由輸入
   // ebab8 11-29 04:47(Andy「下拉框…很醜、沒有符合原設計風格」):自製選單鈕,浮出清單沿用 AI 登入視窗的 .armenu;不用瀏覽器原生 select。
   // items = [{ v, t, sel, off }];同時只開一個(S.dd);鍵盤:鈕上 Enter / Space 開關、↑↓ 開並進清單,清單裡 ↑↓ / Home / End 移、Enter 選、Esc 關回鈕
@@ -3789,7 +3843,7 @@
     const M = S.hoMsg && S.hoMsg.seat === s.seat_id ? `<div class="trm${S.hoMsg.bad ? ' bad' : ''}" data-homsg>${esc(S.hoMsg.text)}</div>` : '';
     if (!st) return M; // 清空後交接單已用掉,回應字照樣留著
     const C = S.hoConfirm && S.hoConfirm.seat === s.seat_id && st.by === 'aibd' && st.wrote === S.hoConfirm.at ? S.hoConfirm : null;
-    const ask = C ? `<div class="rcpq" data-hoconfirm><span>清空 <b>@${esc(seatShort(s))}</b>(${esc(s.seat_id)})· 交接單 <code>${esc(st.path)}</code> · 寫於 ${esc(hhmm(st.wrote))}。舊對話留著,按「重開」不會回去;新的一段第一句會叫它讀這份交接單。</span><button type="button" class="k" data-hoclearyes="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''}>確定清空</button><button type="button" class="k" data-hoclearno="${esc(s.seat_id)}">取消</button></div>` : '';
+    const ask = C ? `<div class="rcpq" data-hoconfirm><span>清空 <b>@${esc(seatShort(s))}</b>(${esc(s.seat_id)})· 交接單 <code>${esc(st.path)}</code> · 寫於 ${esc(hhmm(st.wrote))}。舊對話留著,按「再啟動」不會回去;新的一段第一句會叫它讀這份交接單。</span><button type="button" class="k" data-hoclearyes="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''}>確定清空</button><button type="button" class="k" data-hoclearno="${esc(s.seat_id)}">取消</button></div>` : '';
     return `<div class="trm" data-hostate>${st.done ? '交接單寫好了' + (st.by === 'aibd' ? '(' + esc(hhmm(st.wrote)) + ')' : '') + ':<code>' + esc(st.path) + '</code>' : '已請它寫交接單(' + esc(hhmm(st.at)) + ');還沒看到「交接單寫好了」'} ${C ? '' : hoClearBtn(s, st)}</div>${ask}${M}`;
   }
   const HO_ERR = {
@@ -3799,7 +3853,7 @@
     handoff_stale: '交接單之後它又做了事,或寫好超過 30 分鐘;請它再寫一次',
     seat_busy: '這一席正在做事,等這一回合結束再清空',
     stop_unconfirmed: '這一席停不確定,先看停止卡',
-    seat_running: '這一席正在重開或清空',
+    seat_running: '這一席正在再啟動或清空',
     dgrs_needs_switch: '這台沒開放對 dgrs 席打字,不能清空',
     seat_clear_built_in_page_only: '只有內建頁能清空',
     carried_pair_read_and_safe_only: '換版前延續來的配對不能清空,請重新配對',
@@ -3818,13 +3872,13 @@
       if (!(r && r.first_line === false)) (S.hoUsed = S.hoUsed || {})[id] = st.wrote;
       const bits = ['清空了,新的一段開好了'];
       if (r && r.first_line === false) bits.push('但第一句沒送進去:交接單還沒用掉,可以再按「叫他交接」旁的請它讀交接單,或直接對它打字');
-      if (r && r.kept === false) bits.push('這次清空沒記住新對話,之後「重開」會回到舊對話');
+      if (r && r.kept === false) bits.push('這次清空沒記住新對話,之後「再啟動」會回到舊對話');
       S.hoMsg = { seat: id, text: bits.join(';'), bad: !!(r && (r.first_line === false || r.kept === false)) };
       if (S.ho) delete S.ho[id];
     } catch (e) {
       const c = e && (e.code || (e.body && e.body.code));
       if (c) delete K[id]; // aibd 回答了 ⇒ 鑰匙不再用;連不上就留著,重按是同一次
-      S.hoMsg = { seat: id, text: HO_ERR[c] || (c === 'restart_refused' ? '停了但沒開起來:' + String((e && e.message) || '') + ';按「重開」會回到舊對話' : errText(e)), bad: true };
+      S.hoMsg = { seat: id, text: HO_ERR[c] || (c === 'restart_refused' ? '停了但沒開起來:' + String((e && e.message) || '') + ';按「再啟動」會回到舊對話' : errText(e)), bad: true };
     }
     S.sending = false; render();
   }
@@ -4247,7 +4301,7 @@
       const M = S.mswap && S.mswap.seat === x.quota ? S.mswap : null;
       b.push(M ? `<span class="msw"><input class="apq" data-mswin="1" value="${esc(M.v || '')}" placeholder="換成哪個模型,例:sonnet" aria-label="換成哪個模型" autocomplete="off" spellcheck="false"><button type="button" class="k g" data-mswgo="1" ${M.busy ? 'disabled' : ''}>換,接著做</button><button type="button" class="k" data-mswx="1">取消</button>${M.msg ? `<span class="bad" role="alert">${esc(M.msg)}</span>` : ''}</span>` : `<button type="button" class="k g" data-msw="${esc(x.quota)}" data-mswcard="${esc(x.card || '')}" title="同一席、同一段對話,換一個模型接著做">換模型</button>`);
     }
-    if (x.restart) b.push(`<button type="button" class="k g" data-restart="${esc(x.restart)}" data-rcard="${esc(x.card || '')}">重開</button>`);
+    if (x.restart) b.push(`<button type="button" class="k g" data-restart="${esc(x.restart)}" data-rcard="${esc(x.card || '')}">再啟動</button>`);
     if (x.tree) b.push(`<button type="button" class="k" data-tree-seat="${esc(x.tree)}" data-tree-name="${esc(x.treeName || '')}" title="只讀看它那一份:改了什麼、提交、檔案">看改了什麼</button>`); // b4297 第二輪 tree.js
     if (x.seat) b.push(`<button type="button" class="k" data-go="${esc(x.seat)}">看這一席</button>`);
     if (x.card && !(x.oa && x.oa.waiting)) b.push(`<button type="button" class="k" data-later="${esc(x.card)}" title="移到「暫不處理」;之後可以在事件框底下移回">移至暫不處理</button>`);
@@ -4933,7 +4987,7 @@
     const n = nowOf(s.seat_id);
     const se = lastSession(s.seat_id);
     const rw = !(se && se.state === 'running') && typeof s.start_refused_why === 'string' && s.start_refused_why ? `<span class="srw" role="note">上次沒開起來:${esc(openWhy(s.start_refused_why))}</span>` : ''; // 08de5 feda50dc4a:GET /seats 的 start_refused_why(固定字詞)
-    const stTxt = !se ? '沒在跑' : se.state === 'running' ? (n && n.state === 'busy' ? '在做' : n && n.state === 'reply' ? '等回應' : n && n.state === 'decide' ? '等你決定' : '在跑') : se.state;
+    const stTxt = !se ? '沒在跑' : se.state === 'running' ? (n && n.state === 'busy' ? '在做' : n && n.state === 'reply' ? '等回應' : n && n.state === 'decide' ? '等你決定' : '在跑') : se.state === 'pending' ? srW('pending') : srStuck(s) ? srStuckSay(s) : srW('stopped');
     const steps = n && n.total ? `<progress class="ctxp" max="${Number(n.total) | 0}" value="${Number(n.done) | 0}"></progress><small>${Number(n.done) | 0}/${Number(n.total) | 0}</small>` : '';
     // 用量(7ebca GET /api/v1/usage):這一席最新一場的 pct;≥ handoff_pct 黃、≥ red_pct 紅
     const u = S.usage && (S.usage.usage || []).find((x) => x.seat_id === s.seat_id && (!se || x.session_id === (se.id || se.session_id)));
@@ -4941,8 +4995,8 @@
     const use = u && u.pct != null ? `<span class="use ${uc}" title="${esc((u.model || '') + (u.used != null ? ' · ' + u.used + ' / ' + u.window : ''))}">用量<progress class="usep" max="100" value="${Math.max(0, Math.min(100, Number(u.pct) || 0))}"></progress>${Number(u.pct) | 0}%</span>` : '';
     const rows = outItems(s.seat_id).concat(sharedTo(s.seat_id), saidRows(s.seat_id), actItems(s.seat_id)).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
     { const wr = waitRow(s.seat_id, false); if (wr) rows.push(wr); else if (n && n.state === 'busy') rows.push({ h: '<div class="ev">在想…</div>' }); }
-    const stop = se && (se.state === 'running' || se.state === 'pending' || se.state === 'stop_unconfirmed') ? `<button type="button" class="stop" data-stop="${esc(se.id || se.session_id)}" ${S.sending ? 'disabled' : ''}>${S.stopArm === (se.id || se.session_id) ? '再按一次停止' : '■ 停止'}</button>` : '';
-    return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatName(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
+    const stop = se && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="stop" data-stop="${esc(se.id || se.session_id)}" ${S.sending ? 'disabled' : ''}>${S.stopArm === (se.id || se.session_id) ? '再按一次停止' : '■ 停止'}</button>` : isArch(s) ? '' : srCol(s, 'go');
+    return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
       ${seatInbox(s)}${judgeRowFor(s)}${decideBox(s)}<div class="tl" id="tl">${rows.length ? rows.map((r) => r.h).join('') : '<div class="empty">這一席還沒有輸出</div>'}</div>
       <div class="rowb">${QUICK.map((q, i) => `<button type="button" class="bt" data-quick="${i}" ${running(s.seat_id) && !carryLock(s) ? '' : 'disabled'}>${esc(q[0])}</button>`).join('')}</div>
       ${chatSavedHtml()}${cinbStrip(s)}${cinbCtx(s)}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" maxlength="32768" placeholder="只對 @${esc(seatName(s))} 說…${sendKey('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
@@ -7409,7 +7463,7 @@
       const st = r && String(r.state || '');
       if (st === 'ok') {
         const A = S.add, inAdd = !!(A && (A.needLogin === pv || providers().some((p) => p.key === pv && (p.nl || p.fo))));
-        const acct = R.acct; S.relog = { provider: pv, done: true, msg: acct ? '已登入 ' + RELOG_NAME[pv] + ' 帳號「' + acct + '」' : '已登入 ' + RELOG_NAME[pv] + (inAdd ? '' : ';按「重開」讓這一席接著做') };
+        const acct = R.acct; S.relog = { provider: pv, done: true, msg: acct ? '已登入 ' + RELOG_NAME[pv] + ' 帳號「' + acct + '」' : '已登入 ' + RELOG_NAME[pv] + (inAdd ? '' : ';按「再啟動」讓這一席接著做') };
         if (acct) { arLoad(true); return render(); }
         S.version = await soft(get('/api/v1/version')).catch(() => S.version); // 08de5 定案 4:capabilities 不快取 ⇒ 重抓一次就是 open=true;開席被 409 擋的那一次自動再送
         // f163c L1 / 3e53b M1:只在設定跟被擋那次一模一樣(同一家、同模式 / 人格 / 倉 …)才自動再送;改過就只重畫,讓人自己按「開」
@@ -7763,9 +7817,9 @@
     approval_answer: (b) => { if (typeof oaW !== 'function') return ['回答核准請求', []]; const W = oaW(), m = (oaState(b.card_id).meta) || {}; return [W.fpTitle(m.who || W.some, m.op || W.op.other), [[W.fpHold, W.holdS[b.choice] || String(b.choice), true], [W.fpLen, Number.isFinite(m.len) ? W.chars(m.len) : '']]]; },
     net_card_answer: (b) => { const c = netCard(b.request_id) || {}, o = (c.choices || []).find((x) => x && x.id === b.choice) || {}; return ['讓 ' + (c.seat_id ? fpAt(c.seat_id) : '夥伴') + ' 連 ' + String(c.dest_name || c.dest_ip || '內網'), [['夥伴', c.seat_id ? fpAt(c.seat_id) : ''], ['目的地', String(c.dest_ip || '') + ':' + String(c.dest_port || ''), true], ['開放', o.id ? netAlwaysWords(o, c) : String(b.choice), true]].concat(b.choice === 'always' ? [['影響', netAlwaysWho(c), true]] : [])]; },
     // 08de5 A11(734e430144):完全權限的席重開 / 換模型 / 清空也要本人驗證
-    seat_restart: (b) => ['重開 ' + fpAt(b.seat_id), [['夥伴', fpAt(b.seat_id), true], ['之後', '接原本的對話,照原本的權限繼續跑']]],
-    seat_model_set: (b) => ['把 ' + fpAt(b.seat_id) + ' 換成 ' + b.model, [['夥伴', fpAt(b.seat_id)], ['模型', b.model, true], ['之後', '下一個回合起用新模型']]],
-    seat_clear: (b) => ['清空 ' + fpAt(b.seat_id) + ' 開新的一段', [['夥伴', fpAt(b.seat_id), true], ['交接單', fpWhen(b.handoff_at)], ['之後', '舊對話不帶,新的一段先讀交接單']]],
+    seat_restart: (b) => (typeof srHostCard === 'function' && srHostCard('restart', b)) || ['再啟動 ' + fpAt(b.seat_id), [['夥伴', fpAt(b.seat_id), true], ['之後', '接原本的對話,照現在設定的權限繼續跑']]],
+    seat_model_set: (b) => (typeof srHostCard === 'function' && srHostCard('model', b, [[srW('kModel'), String(b.model), true]])) || ['把 ' + fpAt(b.seat_id) + ' 換成 ' + b.model, [['夥伴', fpAt(b.seat_id)], ['模型', b.model, true], ['之後', '下一個回合起用新模型']]],
+    seat_clear: (b) => (typeof srHostCard === 'function' && srHostCard('clear', b, [[srW('kNote'), fpWhen(b.handoff_at)]])) || ['清空 ' + fpAt(b.seat_id) + ' 開新的一段', [['夥伴', fpAt(b.seat_id), true], ['交接單', fpWhen(b.handoff_at)], ['之後', '舊對話不帶,新的一段先讀交接單']]],
     repo_register: (b) => ['登記程式倉 ' + b.name, [['倉', b.path], ['之後', '開夥伴只用名字,不再填路徑']]],
     // 08de5 win4 A11 / pa2:系統窗是「品牌 · 人格編號 · (完全權限,不帶倉 ·)名截 8」⇒ 卡也先品牌、人格編號、權限,人格名在後截 8
     seat_open: (b) => ['開一位' + (FP_MODE[b.mode] || b.mode) + '的夥伴', [['品牌', b.provider], ['人格', b.persona_uid], ['權限', FP_MODE[b.mode] === '完全權限' ? '完全權限:跟你本人一樣' + (b.repo ? '' : ',不帶倉') : b.mode === 'host' ? '管理主機:危險程度高' : FP_MODE[b.mode] || b.mode + ':不認得的模式,當成最高危險', b.mode !== 'safe' && b.mode !== 'work'], ['人格名', fpCut(((personas().find(([u]) => u === b.persona_uid) || [])[1]) || '', FP_NAME_SHOWN)], ['倉', b.repo || '系統新開的資料夾'], ['可管的主機', Array.isArray(b.hosts) && b.hosts.length ? b.hosts.map((id) => ((S.hs && S.hs.list) || []).find((h) => h.id === id) || { name: id }).map((h) => h.name).join('、') + ';代連 = 交出 shell' : '', true], ['權限模板', b.tpl_uid ? (ptOf(b.tpl_uid) ? '底 ' + (FP_MODE[ptOf(b.tpl_uid).base] || ptOf(b.tpl_uid).base) + ' · 模板 ' + fpCut(ptOf(b.tpl_uid).name, FP_NAME_SHOWN) + ':' + ptWords(ptItems(ptOf(b.tpl_uid).items)) : b.tpl_uid) : '', true]]],
@@ -7783,6 +7837,7 @@
     seat_tick_set: (b) => ['設定時送字給 ' + fpAt(b.seat_id), [['對象', fpAt(b.seat_id)], ['每', b.every_min + ' 分鐘'], ['送', b.file ? '檔案 ' + b.file : fpClip(String(b.text || ''), 80), true]]],
     seat_tick_pause: () => ['恢復自動送字', [['範圍', '全部夥伴的定時送字', true]]],
     // S2(fc7f9):加主機;開 host 席那張在 seat_open 多一行主機
+    managed_host_remove: (b) => { const h = ((typeof S !== 'undefined' && S.hs && S.hs.list) || []).find((x) => x.id === b.id) || {}, nm = String(h.name || b.id || ''); return ['拿掉主機「' + nm + '」並收回鑰匙', [['機器', nm], ['指紋', '機器與金鑰指紋以系統視窗為準'], ['之後', '用它的夥伴之後連不到,正在跑的會被停掉', true]]]; },
     // 3e53b DESIGN-hostmode 13.3 / 13.6 / 13.7:{from: trusted, name} = 把這台的測試機交給夥伴管(只收 hosts 名)
     managed_host_add: (b) => b.from === 'trusted' ? ['把測試機「' + b.name + '」交給夥伴管', [['來源', '這台的測試機清單'], ['之後', '可以指派給連主機的夥伴;代連 = 交出 shell'], ['收據', TH_EVID, true], ['指紋', '機器與金鑰指紋以系統視窗為準']]] : ['登記一台伺服器「' + b.name + '」(只檢查連線)', [['位址', String(b.hostname) + ':' + b.port], ['使用者', b.user], ['主機金鑰', b.hostkey ? '你貼的那把(系統視窗列它完整的 SHA256 值,請跟主機商後台對)' : '用你這台電腦認得的那把'], ['指紋', '機器與金鑰指紋以系統視窗為準'], ['做什麼', '只登記給檢查連線用;AI 不能跑指令、不能交給夥伴', true]]],
     // 6770f IFACE-site-first r0 §二:把開站收據的容器登記成可交管的測試容器(頁面只送站碼;窗裡的容器 / 金鑰以系統視窗為準)
@@ -7800,7 +7855,7 @@
     // S3 權限模板(fc7f9):aibd 的窗字 08de5 win4 起是「底 X · 權限模板 · 名截 8:…;這次多開 …」(套用 / 收回是「底 X · 模板 名截 8:…」),這裡同順序:底在前、名字在後截短,標題不放名字
     perm_template_add: (b) => ['新增權限模板', [['底', FP_MODE[b.base] || b.base, b.base === 'dgrs'], ['權限模板', fpCut(b.name, FP_NAME_SHOWN)], ['開的項目', ptWords(b.items) || '什麼都不開', true]]],
     perm_template_set: (b) => { const o = ptOf(b.tpl_uid), w = o ? ptItems(o.items) : {}; return ['改權限模板', [['底', FP_MODE[b.base] || b.base], ['權限模板', fpCut(b.name, FP_NAME_SHOWN)], ['開的項目', ptWords(b.items) || '什麼都不開'], ['這次多開', PT_ITEMS.filter(([k]) => b.items && b.items[k] && !w[k]).map(([, nm]) => nm).join('、') + (o && o.base !== b.base ? (PT_ITEMS.some(([k]) => b.items && b.items[k] && !w[k]) ? '、' : '') + '底 ' + (FP_MODE[o.base] || o.base) + ' → ' + (FP_MODE[b.base] || b.base) : ''), true], ['已開的夥伴', '不會跟著變,要重新套用']]]; },
-    perm_template_apply: (b) => { const o = ptOf(b.tpl_uid); return [fpAt(b.seat_id) + ' 套用權限模板', [['對象', fpAt(b.seat_id)], ['底', o ? FP_MODE[o.base] || o.base : '(AIB 會列)'], ['模板', o ? fpCut(o.name, FP_NAME_SHOWN) : b.tpl_uid], ['開的項目', o ? ptWords(ptItems(o.items)) : '(AIB 會列)', true], ['生效', '重開這一位之後']]]; },
+    perm_template_apply: (b) => { const o = ptOf(b.tpl_uid); return [fpAt(b.seat_id) + ' 套用權限模板', [['對象', fpAt(b.seat_id)], ['底', o ? FP_MODE[o.base] || o.base : '(AIB 會列)'], ['模板', o ? fpCut(o.name, FP_NAME_SHOWN) : b.tpl_uid], ['開的項目', o ? ptWords(ptItems(o.items)) : '(AIB 會列)', true], ['生效', '再啟動這一位之後']]]; },
     // 08de5 win4 / pa2 L3 L4:收回 = 套用 log 那筆的 from;窗是「底 X · 模板 名」,模板改過先寫(已改到 rev M,收回到 rev N)再寫名字,mode.x 寫模式本身,刪了寫已刪的模板
     seat_perm_revoke: (b) => { const it = ((((S.pt && S.pt.log) || {})[b.seat_id] || {}).items || []).find((x) => String(x.log_id) === String(b.log_id)) || {}, f = it.from || {}, o = f.tpl_uid ? ptOf(f.tpl_uid) : null;
       const nm = !f.tpl_uid ? '(AIB 會列)' : /^mode\./.test(f.tpl_uid) ? f.tpl_uid.slice(5) + ' 模式本身,沒有用模板' : !o ? '已刪的模板 · 當時 rev ' + f.rev : (o.rev !== f.rev ? '(已改到 rev ' + o.rev + ',收回到 rev ' + f.rev + ')' : '') + fpCut(o.name, FP_NAME_SHOWN);
@@ -8455,7 +8510,7 @@
   // 3e53b IFACE-netcard r0(A6c):夥伴連內網、又不在它的一直允許清單 ⇒ aibd 把連線掛著出一張卡(120 秒沒選 = 拒絕)。
   // 選項(id + words + needs_owner)照 aibd 給的順序畫,頁面不自己寫字、不送時段;要驗證的走 202 + 等你驗證卡。act 沒有 ⇒ 照舊寫這一版還沒有
   const NET_ACTS = { list: 'net_card_list', answer: 'net_card_answer', allow: 'net_allow_list', revoke: 'net_allow_revoke' };
-  const NET_WHY = { not_on_list: '這個位址已經不在清單上(可能已收回或這一位重開過)', page_only: '只有這台電腦內建的頁面能回答', net_card_expired: '這張卡已經過了 120 秒,連線被拒了', net_card_used: '這張卡已經回答過了', net_card_unknown: '找不到這張卡(可能已經逾時)', not_a_choice: '沒有這個選項', owner_check_not_approved: '指紋沒過,這張卡只剩拒絕;夥伴再連會出新的一張' };
+  const NET_WHY = { not_on_list: '這個位址已經不在清單上(可能已收回或這一位再啟動過)', page_only: '只有這台電腦內建的頁面能回答', net_card_expired: '這張卡已經過了 120 秒,連線被拒了', net_card_used: '這張卡已經回答過了', net_card_unknown: '找不到這張卡(可能已經逾時)', not_a_choice: '沒有這個選項', owner_check_not_approved: '指紋沒過,這張卡只剩拒絕;夥伴再連會出新的一張' };
   const NET_HINT = '這只是提示,夥伴也可能不經過這裡直接連';
   // 3e53b(f163c REVIEW-sandboxnet19 N2):允許綁「位址 + 埠」;換位址的網站(CDN)會一直出卡,一直允許也只記這一個位址
   const NET_BIND = '允許是綁這個「位址 + 埠」:像 CDN 這種每次換位址的網站會一直出卡,選「一直允許」也只記這一個位址';
@@ -8542,7 +8597,7 @@
     const msg = N.amsg && N.amsg.seat === sid ? `<div class="trm${N.amsg.bad ? ' bad' : ''}">${esc(N.amsg.text)}</div>` : '';
     if (!Array.isArray(L)) return `<div class="trm bad">讀不到:${esc(L.err || '')}</div>` + msg;
     const rv = netHas('revoke');
-    return (L.length ? `<div class="netal">${L.map((x) => { const ipp = x.ip !== undefined && x.port !== undefined, un = x.until !== undefined ? x.until : x.expires_at, bad = netStWhy(x), pn = x.persona_uid ? netPName(x.persona_uid) || String(x.persona_uid) : ''; return `<div class="netar${bad ? ' bad' : ''}"><span><code>${esc(ipp ? String(x.ip) + ':' + String(x.port) : String(x.addr || ''))}</code>${un ? ` <span class="apn">到 ${esc(fpWhen(un))} 要再確認</span>` : ''}${pn ? ` <span class="apn">綁人格「${esc(pn)}」</span>` : ''}${bad ? `<span class="netbad">${esc(bad)}</span>` : ''}</span>${rv && ipp ? `<button type="button" class="k" data-netrv="${esc(sid)}|${esc(String(x.ip))}|${esc(String(x.port))}" ${N.rv ? 'disabled' : ''}>收回</button>` : ''}</div>`; }).join('')}</div>` : '<div class="apn">沒有一直允許的位址</div>') + '<div class="apn">「到這一位關掉」那種不在這裡:這一位結束或重開就沒了</div>' + msg;
+    return (L.length ? `<div class="netal">${L.map((x) => { const ipp = x.ip !== undefined && x.port !== undefined, un = x.until !== undefined ? x.until : x.expires_at, bad = netStWhy(x), pn = x.persona_uid ? netPName(x.persona_uid) || String(x.persona_uid) : ''; return `<div class="netar${bad ? ' bad' : ''}"><span><code>${esc(ipp ? String(x.ip) + ':' + String(x.port) : String(x.addr || ''))}</code>${un ? ` <span class="apn">到 ${esc(fpWhen(un))} 要再確認</span>` : ''}${pn ? ` <span class="apn">綁人格「${esc(pn)}」</span>` : ''}${bad ? `<span class="netbad">${esc(bad)}</span>` : ''}</span>${rv && ipp ? `<button type="button" class="k" data-netrv="${esc(sid)}|${esc(String(x.ip))}|${esc(String(x.port))}" ${N.rv ? 'disabled' : ''}>收回</button>` : ''}</div>`; }).join('')}</div>` : '<div class="apn">沒有一直允許的位址</div>') + '<div class="apn">「到這一位關掉」那種不在這裡:這一位結束或再啟動就沒了</div>' + msg;
   }
   async function netRevoke(sid, ip, port) {
     const N = (S.net = S.net || {}); if (!netHas('revoke') || N.rv) return;
@@ -9909,12 +9964,19 @@
   const rpW = (k) => { const T = RP_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || RP_W['zh-TW']; return T[k] || RP_W['zh-TW'][k]; };
   const hsW = (k) => { const T = HS_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || HS_W['zh-TW']; return T[k] !== undefined ? T[k] : HS_W['zh-TW'][k]; };
   const hsStep = (h) => { const r = ((S.hreach && S.hreach.r && S.hreach.r.hosts) || []).find((x) => x && x.name === h.name), c = r && HR_CODES.includes(r.code) ? r.code : ''; return c === 'ok' ? { st: 'ok', k: 'ok', c: 'ok', code: c } : c === 'no_key' || !c ? { st: c ? 'key' : 'none', k: 'cur', c: '', code: c } : { st: 'bad', k: '', c: 'bad', code: c }; };
+  // 站流程做的容器(source site):有 via 就掛在那台伺服器卡下,沒有(aibd 還沒給 via)自己一張卡
+  const hsSites = () => (S.hs.list || []).filter((h) => h.source === 'site' && h.kind === 'test_container');
+  function hsSiteHtml(c) {
+    const H = S.hs;
+    if (H.rdel === c.id) return `<div class="cfm rgc">${esc(srW('takeAsk', c.name))}<span class="ptact"><button type="button" class="k" data-hsrdelno="1">${esc(srW('takeNo'))}</button><button type="button" class="go danger" data-hsrdelok="${esc(c.id)}" ${H.busy ? 'disabled' : ''}>${esc(srW('takeOk'))}</button></span></div>`;
+    return `<div class="hssite"><span class="apn">${esc(srW('site', c.name))}</span>${hsHas('remove') ? `<button type="button" class="k sm2 danger" data-hsrdel="${esc(c.id)}">${esc(srW('take'))}</button>` : ''}</div>`;
+  }
   function hsCardHtml(h) {
     const H = S.hs, P = hsStep(h), open = H.open === h.id, R = H.reach && H.reach.name === h.name ? H.reach : null, G = S.hreach || {};
     const stTxt = { ok: hsW('stOk'), key: hsW('stKey'), none: hsW('stKey'), bad: hsW('stBad') }[P.st];
     const pill = (n, w, s) => `<i class="hsp ${s}">${s === 'ok' ? '✓' : s === 'bad' ? '✗' : n} ${esc(w)}</i>`;
     const why = P.st === 'bad' && typeof gW === 'function' && gW('reach') && gW('reach')[P.code] ? `<div class="acnote bad">${esc(gW('reach')[P.code])}</div>` : '';
-    const det = open ? `<div class="hscx"><dl class="hsdl"><dt>${esc(hsW('addr'))}</dt><dd>${esc(String(h.addr || '') + (h.port ? ':' + Number(h.port) : ''))}</dd><dt>${esc(hsW('user'))}</dt><dd>${esc(String(h.user || ''))}</dd><dt>${esc(hsW('fp'))}</dt><dd class="hsfp">${esc(String(h.hostkey_sha256 || '').slice(0, 80))}</dd></dl>${why}<div class="apn hsnx">${esc(P.st === 'ok' ? hsW('nextOk') : hsW('next'))}</div><div class="hsact">${hasAct('host_reach') === true ? `<button type="button" class="go hsgo" data-hschk="1" ${G.busy ? 'disabled' : ''}>${esc(G.busy ? hsW('checking') : hsW('check'))}</button>` : ''}${R ? `<button type="button" class="k sm2" data-hscopy="1">${esc(R.copied ? hsW('copied') : hsW('copy'))}</button>` : ''}</div>${R ? `<details class="hsraw"><summary class="hsraws">${esc(hsW('raw'))}</summary>${R.open ? `<div class="apn">${esc(hsW('open'))}</div>` : ''}<code class="hsrl">${esc(R.line)}</code></details>` : ''}</div>` : '';
+    const det = open ? `<div class="hscx"><dl class="hsdl"><dt>${esc(hsW('addr'))}</dt><dd>${esc(String(h.addr || '') + (h.port ? ':' + Number(h.port) : ''))}</dd><dt>${esc(hsW('user'))}</dt><dd>${esc(String(h.user || ''))}</dd><dt>${esc(hsW('fp'))}</dt><dd class="hsfp">${esc(String(h.hostkey_sha256 || '').slice(0, 80))}</dd></dl>${why}<div class="apn hsnx">${esc(P.st === 'ok' ? hsW('nextOk') : hsW('next'))}</div><div class="hsact">${hasAct('host_reach') === true ? `<button type="button" class="go hsgo" data-hschk="1" ${G.busy ? 'disabled' : ''}>${esc(G.busy ? hsW('checking') : hsW('check'))}</button>` : ''}${R ? `<button type="button" class="k sm2" data-hscopy="1">${esc(R.copied ? hsW('copied') : hsW('copy'))}</button>` : ''}</div>${R ? `<details class="hsraw"><summary class="hsraws">${esc(hsW('raw'))}</summary>${R.open ? `<div class="apn">${esc(hsW('open'))}</div>` : ''}<code class="hsrl">${esc(R.line)}</code></details>` : ''}${hsSites().filter((c) => c.via === h.id).map(hsSiteHtml).join('')}</div>` : '';
     return `<div class="hsc ${P.st}${open ? ' on' : ''}"><button type="button" class="hsct" data-hsx="${esc(h.id)}" aria-expanded="${open}" title="${esc(hsLine(h))}"><span class="hsch"><span class="hscd"></span><b class="hscn">${esc(h.name)}</b><span class="hscs">${esc(stTxt)}</span></span><span class="hscp">${pill(1, hsW('s1'), 'ok')}${pill(2, hsW('s2'), P.k)}${pill(3, hsW('s3'), P.c)}</span></button>${det}</div>`;
   }
   const srvFl = (lab, opt, inp, help, wide) => `<label class="hsfl${wide ? ' hsflw' : ''}"><span class="hsl">${esc(lab)}</span>${inp}${help ? `<small class="hsh">${esc(help)}</small>` : ''}</label>`;
@@ -9933,8 +9995,10 @@
   // 左欄 功能 › 主機:伺服器(只檢查連線)一行一台 + 「+ 登記一台伺服器」;測試機(開發用)照舊接在下面
   function srvHtml() {
     if (!hsHas('add')) return ''; // 沒有 managed_host_add 就整區不畫
+    if (S.hs.list === null && !S.hs.ld && hsHas('list')) { S.hs.ld = true; hsLoad().finally(() => { S.hs.ld = false; }); } // 剛打開頁面左欄就要看得到伺服器與站容器(原本要先開過新增夥伴視窗)
     const H = S.hs, SV = (H.list || []).filter((h) => h.kind === 'server'), T = TH_G[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TH_G['zh-TW'], F = H.f && H.at === 'rail';
-    const rows = SV.length ? SV.map(hsCardHtml).join('') : F || H.list === null ? '' : `<div class="apn">${esc(hsW('none'))}</div>`;
+    const loose = hsSites().filter((c) => !SV.some((h) => h.id === c.via)).map((c) => `<div class="hsc"><div class="hscx">${hsSiteHtml(c)}</div></div>`).join('');
+    const rows = SV.length || loose ? SV.map(hsCardHtml).join('') + loose : F || H.list === null ? '' : `<div class="apn">${esc(hsW('none'))}</div>`;
     const msg = H.at === 'rail' && H.msg ? `<div class="trm${H.msg.bad ? ' bad' : ''}" data-hsmsg>${esc(H.msg.text)}</div>${H.msg.repair ? `<div class="hsact"><button type="button" class="go hsgo" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}` : '';
     return `<div class="thh hsh0"><b>${esc(T.title)}</b>${F ? '' : `<button type="button" class="k sm2" data-srvnew="1">${esc(hsW('add'))}</button>`}</div><details class="hshelp"><summary class="hshelps">${esc(hsW('help'))}</summary><ul class="hsnote"><li>${esc(hsW('h1'))}</li><li>${esc(hsW('h2'))}</li><li>${esc(hsW('h3'))}</li></ul></details>${rows}${F ? srvFormHtml(H) : ''}${msg}`;
   }
@@ -9975,7 +10039,7 @@
       if (!rgOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' });
       H.f = null; H.msg = { text: '已登記伺服器「' + body.name + '」(只檢查連線)' }; H.busy = false;
       H.reach = typeof r.reach_line === 'string' && /^restrict,command="[^"\n]{1,80}"(?:,from="[0-9A-Fa-f:.]{2,45}")? ssh-ed25519 [A-Za-z0-9+/]+={0,2} [A-Za-z0-9._-]{1,40}$/.test(r.reach_line) ? { name: body.name, line: r.reach_line, open: !/,from="/.test(r.reach_line) } : null; // 伺服器不勾給席(只檢查連線)
-      if (H.at === 'rail') { H.open = r && typeof r.id === 'string' ? r.id : ''; if (typeof guideLoad === 'function') guideLoad().then(() => render()).catch(() => {}); } // ebab8 11-29 07:37:登記完左上指引要立刻更新,不用重新整理
+      if (H.at === 'rail') { H.open = r && typeof r.id === 'string' ? r.id : ''; if (typeof guideLoad === 'function') guideLoad(true).then(() => render()).catch(() => {}); } // ebab8 11-29 07:37:登記完左上指引要立刻更新,不用重新整理
       return hsLoad();
     } catch (e) { if (H.at === 'rail' && (hsCode(e) === 'page_only' || hsCode(e) === 'pair_carried')) { H.msg = { bad: true, repair: true, text: rpW(hsCode(e) === 'pair_carried' ? 'carried' : 'stale') }; H.busy = false; return render(); }
       if (H.at === 'rail' && hsCode(e) === 'host_key_needed') { F.adv = true; H.msg = { bad: true, text: hsW('needKey') }; H.busy = false; render(); const i = document.querySelector('[data-hsf="hostkey"]'); if (i) i.focus(); return; }
@@ -9984,15 +10048,16 @@
   }
   async function hsRemove(id) {
     const H = S.hs, h = (H.list || []).find((x) => x.id === id); if (!h || H.busy) return;
+    // Andy 11-29 17:4x(實走第 9 項):收回走跳板的站容器,aibd 回 202 要本人指紋 ⇒ 走 fingerAct(帶票重送);用 act() 會把 202 當沒做完
     H.busy = true; render();
     try {
-      const r = await act(HS_ACTS.remove, { id });
+      const r = await fingerAct(HS_ACTS.remove, { id });
       if (!rgOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' });
       const n = r && Number.isInteger(r.stopped) && r.stopped >= 0 ? r.stopped : null;
-      H.del = ''; H.msg = { text: '已拿掉「' + h.name + '」;用它的夥伴已收回' + (n === null ? '、正在跑的已停' : n ? '、正在跑的已停(' + n + ' 個)' : ',當下沒有在跑的') + (r.path === 'hop' && r.verified === true ? '。已確認這把鑰匙連不進去;這台被 AI 用過,要乾淨請刪站重開,跳板上的通道會在刪站時一起拿掉' : '') }; H.busy = false;
+      H.del = ''; H.rdel = ''; H.msg = { text: '已拿掉「' + h.name + '」;用它的夥伴已收回' + (n === null ? '、正在跑的已停' : n ? '、正在跑的已停(' + n + ' 個)' : ',當下沒有在跑的') + (r.path === 'hop' && r.verified === true ? '。已確認這把鑰匙連不進去;這台被 AI 用過,要乾淨請刪站重開,跳板上的通道會在刪站時一起拿掉' : '') }; H.busy = false;
       if (S.add) S.add.hosts = (S.add.hosts || []).filter((x) => x !== id);
       return hsLoad();
-    } catch (e) { H.del = ''; H.msg = { bad: true, text: '沒有拿掉:' + hsWhy(e) }; }
+    } catch (e) { H.del = ''; H.rdel = ''; H.msg = { bad: true, text: '沒有拿掉:' + hsWhy(e) }; }
     H.busy = false; render();
   }
   async function hsClick(x) {
@@ -10007,6 +10072,9 @@
     if (x.closest('[data-hsok]')) { await hsAdd(); return true; }
     const dl = x.closest('[data-hsdel]'); if (dl) { H.del = dl.dataset.hsdel; render(); return true; }
     if (x.closest('[data-hsdelno]')) { H.del = ''; render(); return true; }
+    const sd = x.closest('[data-hsrdel]'); if (sd) { H.rdel = sd.dataset.hsrdel; H.at = 'rail'; H.msg = null; render(); return true; }
+    if (x.closest('[data-hsrdelno]')) { H.rdel = ''; render(); return true; }
+    const so = x.closest('[data-hsrdelok]'); if (so) { H.at = 'rail'; await hsRemove(so.dataset.hsrdelok); return true; }
     const dk = x.closest('[data-hsdelok]'); if (dk) { await hsRemove(dk.dataset.hsdelok); return true; }
     return false;
   }
@@ -10038,13 +10106,14 @@
   };
   // template_more_than_given:aibd 的 message 本身就是人話(哪幾項這一版關不掉),照原文;沒有 message 才用通用字
   const PT_MORE = '模板關了這一版還關不掉的項目';
-  const PT_RESTART = { restart_after_turn: '它這一輪做完才會重開', stop_unconfirmed: '沒確認它停了,請到它那格看一下', restart_failed: '重開沒成功,請手動重開這一位' };
+  const PT_RESTART = { restart_after_turn: '它這一輪做完才會再啟動', stop_unconfirmed: '沒確認它停了,請到它那格看一下', restart_failed: '再啟動沒成功,請按「再啟動」' };
   // 套模板 / 收回的回應(同一套):unchanged / pending_restart(+ 重開不成的原因)/ restarting;沒有 done 欄
   function ptRes(r) {
     const why = r ? Object.keys(PT_RESTART).find((k) => r[k]) : '';
     if (r && r.unchanged) return '沒有變(權限跟現在一樣)';
-    if (r && r.restarting) return 'AIB 正在重開這一位,重開完才生效';
-    if (r && r.pending_restart) return '驗證過了;重開這一位之後才生效' + (why ? '(' + PT_RESTART[why] + ')' : '');
+    if (r && r.restarting) return 'AIB 正在再啟動這一位,啟動完才生效';
+    if (r && r.restart_asks_owner && r.stopped) return typeof srW === 'function' ? srW('lowered') : '已停下,再啟動後用新的權限';
+    if (r && r.pending_restart) return '驗證過了;再啟動這一位之後才生效' + (why ? '(' + PT_RESTART[why] + ')' : '');
     return '';
   }
   const ptItems = (o) => { const r = {}; for (const [k] of PT_ITEMS) r[k] = !!(o && o[k] === true); return r; };
@@ -10141,13 +10210,13 @@
     } catch (e) { const c = ptCode(e); P.del = ''; if (c === 'unknown_act_type') P.off = PT_OFF; else P.msg = { bad: true, text: '沒有刪:' + ptWhy(e) }; P.busy = false; if (c === 'template_changed' || c === 'template_unknown') return ptLoad(); }
     render();
   }
-  // 已開的夥伴:夥伴列上「權限模板」⇒ 選一個套用。調高要驗證;調高調低都是重開這一位之後才生效(DECISION §一-2),重開前不說已經改好
+  // 已開的夥伴:夥伴列上「權限模板」⇒ 選一個套用。調高要驗證;調高調低都是再啟動這一位之後才生效(DECISION §一-2),再啟動前不說已經改好
   function ptSeatBtn(s) {
     if (!s || isArch(s)) return '';
     return `<button type="button" class="k ${S.pt.seat === s.seat_id ? 'on' : ''}" data-ptsa="${esc(s.seat_id)}" title="把一個權限模板套到這一位" aria-expanded="${S.pt.seat === s.seat_id}">權限模板</button>`;
   }
   // 08de5 7b perm_apply.rs(0742adfab8)才有 seat_perm_log / seat_perm_revoke(IFACE-page2 r2 A);頁面只在 version.acts 有才呼叫,沒有寫「這一版還沒有」
-  const PT_ACT = { open: '開席', lower: '調低', raise_pending: '調高(等重開)', restart_applied: '重開後生效', revoke: '收回' };
+  const PT_ACT = { open: '開席', lower: '調低', raise_pending: '調高(等再啟動)', restart_applied: '再啟動後生效', revoke: '收回' };
   const ptSet = (x) => (!x ? '—' : x.tpl_uid ? '模板「' + ((ptOf(x.tpl_uid) || {}).name || x.tpl_uid) + '」' : FP_MODE[x.base] || x.base || '—');
   async function ptLogLoad(seatId) {
     const P = S.pt; P.log = P.log || {};
@@ -10160,7 +10229,7 @@
     const L = (S.pt.log || {})[seatId]; if (!L) return '<div class="apn">權限紀錄讀取中…</div>';
     if (L.err) return `<div class="apn ptoff">權限紀錄讀不到:${esc(L.err)}</div>`;
     const canRv = hasAct('seat_perm_revoke') === true;
-    const head = `<div class="aplab">權限紀錄</div><div class="apn">現在:${esc(ptSet(L.now))}${L.pending ? ' · 重開後生效:' + esc(ptSet(L.pending)) : ''}</div>`;
+    const head = `<div class="aplab">權限紀錄</div><div class="apn">現在:${esc(ptSet(L.now))}${L.pending ? ' · 再啟動後生效:' + esc(ptSet(L.pending)) : ''}</div>`;
     return head + (L.items.length ? `<div class="ptlog">${L.items.slice(0, 20).map((x) => `<div class="ptlr ${x.revoked_at ? 'gone' : ''}"><span>${esc(String(x.at || '').replace('T', ' ').slice(5, 16))}</span><b>${esc(PT_ACT[x.action] || x.action || '')}</b><i>${esc(ptSet(x.from))} → ${esc(ptSet(x.to))}</i>${x.revoked_at ? '<em>已收回</em>' : canRv && x.action !== 'open' && x.action !== 'revoke' ? `<button type="button" class="k" data-ptrv="${esc(String(x.log_id))}" ${S.pt.busy ? 'disabled' : ''}>收回</button>` : ''}</div>`).join('')}</div>` : '<div class="apn">還沒有紀錄</div>');
   }
   async function ptRevoke(seatId, logId) {
@@ -10168,6 +10237,7 @@
     P.busy = true; P.seatMsg = { seat: seatId, text: '收回中…' }; render();
     try {
       const r = await fingerAct('seat_perm_revoke', { seat_id: seatId, log_id: /^\d+$/.test(logId) ? Number(logId) : logId }, () => { P.seatMsg = { seat: seatId, text: FP_SEE }; render(); });
+      if (typeof srMarkLowered === 'function') srMarkLowered(seatId, r);
       const w = ptRes(r); P.seatMsg = w ? { seat: seatId, text: '已收回:' + w } : { seat: seatId, bad: true, text: '沒有收回:AIB 沒有回結果' };
     } catch (e) { P.seatMsg = { seat: seatId, bad: true, text: '沒有收回:' + ptWhy(e) }; }
     P.busy = false; await ptLogLoad(seatId);
@@ -10180,7 +10250,7 @@
     else if (hasAct('perm_template_apply') !== true) inner = `<div class="apn ptoff">${esc(PT_NO_APPLY)}</div>`;
     else if (!P.list) inner = '<div class="apn">讀取中…</div>';
     else if (!P.list.length) inner = '<div class="apn">還沒有模板;到「+ AI 夥伴」→ 模式與權限 新增</div>';
-    else inner = `<div class="ptl">${P.list.map((t) => { const it = ptItems(t.items), ne = ptNeWords(t.not_enforceable); return `<div class="ptc"><button type="button" class="ptp" data-ptap="${esc(t.tpl_uid)}" ${P.busy ? 'disabled' : ''}><b>${esc(t.name)}</b><em>底 ${esc(FP_MODE[t.base] || t.base)}</em><i>${esc(ptWords(it) || '什麼都不開')}</i>${ne ? `<i class="ptne">${esc(ne)}</i>` : ''}</button></div>`; }).join('')}</div><div class="apn">調高要驗證;不論調高調低,都是重開這一位之後才生效。之後改了模板不會自動套過來,要再套一次</div>`;
+    else inner = `<div class="ptl">${P.list.map((t) => { const it = ptItems(t.items), ne = ptNeWords(t.not_enforceable); return `<div class="ptc"><button type="button" class="ptp" data-ptap="${esc(t.tpl_uid)}" ${P.busy ? 'disabled' : ''}><b>${esc(t.name)}</b><em>底 ${esc(FP_MODE[t.base] || t.base)}</em><i>${esc(ptWords(it) || '什麼都不開')}</i>${ne ? `<i class="ptne">${esc(ne)}</i>` : ''}</button></div>`; }).join('')}</div><div class="apn">調高要驗證;不論調高調低,都是再啟動這一位之後才生效。之後改了模板不會自動套過來,要再套一次</div>`;
     return `<div class="ptseat">${inner}${msg}${typeof soSeatHtml === 'function' ? soSeatHtml(s) : ''}${ptLogHtml(s.seat_id)}</div>`;
   }
   async function ptApply(seatId, uid) {
@@ -10190,7 +10260,8 @@
     try {
       const r = await fingerAct('perm_template_apply', { seat_id: seatId, tpl_uid: t.tpl_uid, rev: t.rev }, () => { P.seatMsg = { seat: seatId, text: FP_SEE }; render(); });
       const ne = ptNeWords(r && r.not_enforceable);
-      P.seatMsg = { seat: seatId, text: '已套用「' + t.name + '」:' + (ptRes(r) || '重開這一位之後才生效') + (ne ? ';' + ne : '') };
+      if (typeof srMarkLowered === 'function') srMarkLowered(seatId, r);
+      P.seatMsg = { seat: seatId, text: '已套用「' + t.name + '」:' + (ptRes(r) || '再啟動這一位之後才生效') + (ne ? ';' + ne : '') };
       if (hasAct('seat_perm_log') === true) await ptLogLoad(seatId);
     } catch (e) {
       const c = ptCode(e);
@@ -10615,7 +10686,7 @@
     // 0eed7 VERIFY-humanpath N1:單擊頭像是插 @、雙擊才開席窗,停止鈕在席窗裡 ⇒ 頭像下多一個看得到的「開」
     // a9136 654162420:停掉的席可以收掉(act seat_archive);先在頁面上問一次,不用瀏覽器彈窗
     const aa = S.archAsk && seatById(S.archAsk);
-    const archBar = aa ? `<div class="pvwarn">收掉 @${esc(seatShort(aa))}?收掉後不再列在這裡、也不能重開;它的對話紀錄還在。${aa.folder_owner && aa.folder_owner.how === 'tree' || S.seatGuest[aa.seat_id] ? '它自己一棵樹裡還沒合的提交會留著,右欄出一張卡提醒你。' : ''}<button type="button" class="k" data-archno="1">不要</button><button type="button" class="k g" data-archgo="${esc(aa.seat_id)}">收掉</button></div>` : '';
+    const archBar = aa ? `<div class="pvwarn">收掉 @${esc(seatShort(aa))}?收掉後不再列在這裡、也不能再啟動;它的對話紀錄還在。${aa.folder_owner && aa.folder_owner.how === 'tree' || S.seatGuest[aa.seat_id] ? '它自己一棵樹裡還沒合的提交會留著,右欄出一張卡提醒你。' : ''}<button type="button" class="k" data-archno="1">不要</button><button type="button" class="k g" data-archgo="${esc(aa.seat_id)}">收掉</button></div>` : '';
     const mb = S.mbAsk && seatById(S.mbAsk), mbt = mb && mb.tree ? mb.tree : null;
     const mbBar = mb ? `<div class="pvwarn">把 @${esc(seatShort(mb))} ${mbt && Number(mbt.unmerged) > 0 ? '的 ' + esc(String(mbt.unmerged)) + ' 個提交' : '的新提交'}合回主人那一份${mbt && mbt.base ? '(' + esc(mbt.base) + ')' : ''}?有衝突會停下、復原,不會硬蓋。${mbt && mbt.dirty > 0 ? '它還有 ' + esc(String(mbt.dirty)) + ' 個檔沒提交,AIB 會擋;先叫它提交再合回。' : ''}<button type="button" class="k" data-mbno="1">不要</button><button type="button" class="k g" data-mbgo="${esc(mb.seat_id)}">合回</button></div>` : '';
     const ctxBar = (s) => {
@@ -10627,10 +10698,10 @@
       const ttl = pct == null ? 'CTX 尚無用量資料' : `CTX ${pct}%${u.used != null && u.window ? ' · ' + u.used + ' / ' + u.window : ''}`;
       return `<progress class="seatctx ${lv}" max="100" value="${w}" title="${esc(ttl)}"></progress>`;
     };
-    const pp = archBar + mbBar + tickBar() + `<div class="pp">${P.length ? P.map((s) => `<span class="ppw"><span class="ppi">${logo(s, 'big', S.mode === s.seat_id ? 'pick' : '')}<span class="ppx"><em class="ppn" title="${esc(seatShort(s))}">${seatTail(s)}</em>${(() => { const q = queuedOf(s); return q ? `<small class="tt qd" title="${esc(qText(q))}">排隊中${q.pos ? ' · 第 ' + q.pos + ' 位' : ''}</small>` : ''; })()}${treeTag(s)}${tickTag(s)}<button type="button" class="ppo" data-openseat="${esc(s.seat_id)}" title="打開 @${esc(seatName(s))} 的席窗(看它在做什麼、停止)">開</button>${treeBtn(s)}</span></span>${ctxBar(s)}</span>`).join('') : '<span class="none">沒有在跑的 2.0 席</span>'}${stoppedSeats().map((s) => `<span class="ppw"><span class="ppi off" title="@${esc(seatName(s))} 停了">${logo(s, 'big', 'off')}<span class="ppx"><em class="ppn" title="${esc(seatShort(s))}">${seatTail(s)}</em><button type="button" class="ppo g" data-restart="${esc(s.seat_id)}" title="重開 @${esc(seatName(s))}(同一席開新的一段,之前的對話還在)">重開</button>${treeBtn(s)}<button type="button" class="ppo" data-archask="${esc(s.seat_id)}" title="收掉 @${esc(seatName(s))}(不再列在這裡;它自己一棵樹裡沒合的提交會留著並出卡提醒)">收掉</button></span></span>${ctxBar(s)}</span>`).join('')}<button type="button" class="addb" data-add="1" title="新增 AI 夥伴">+ AI 夥伴${netDot()}</button></div>`;
+    const pp = archBar + mbBar + tickBar() + `<div class="pp">${P.length ? P.map((s) => `<span class="ppw">${srMark(s)}<span class="ppi">${logo(s, 'big', S.mode === s.seat_id ? 'pick' : '')}<span class="ppx"><em class="ppn" title="${esc(seatShort(s))}">${seatTail(s)}</em>${srTag(s)}${(() => { const q = queuedOf(s); return q ? `<small class="tt qd" title="${esc(qText(q))}">排隊中${q.pos ? ' · 第 ' + q.pos + ' 位' : ''}</small>` : ''; })()}${treeTag(s)}${tickTag(s)}<button type="button" class="ppo" data-openseat="${esc(s.seat_id)}" title="打開 @${esc(seatName(s))} 的席窗(看它在做什麼、停止)">開</button>${treeBtn(s)}</span></span>${ctxBar(s)}${srCode(s)}</span>`).join('') : '<span class="none">沒有在跑的 2.0 席</span>'}${stoppedSeats().map((s) => `<span class="ppw">${srMark(s)}<span class="ppi off" title="@${esc(seatName(s))} 停了">${logo(s, 'big', 'off')}<span class="ppx"><em class="ppn" title="${esc(seatShort(s))}">${seatTail(s)}</em>${srTag(s)}<button type="button" class="ppo g" data-restart="${esc(s.seat_id)}" title="${esc(srW('againT', seatName(s)))}" ${srStuck(s) ? 'disabled' : ''}>${esc(srW('again'))}</button>${treeBtn(s)}<button type="button" class="ppo" data-archask="${esc(s.seat_id)}" title="收掉 @${esc(seatName(s))}(不再列在這裡;它自己一棵樹裡沒合的提交會留著並出卡提醒)">收掉</button></span></span>${ctxBar(s)}${srCode(s)}</span>`).join('')}<button type="button" class="addb" data-add="1" title="新增 AI 夥伴">+ AI 夥伴${netDot()}</button></div>`;
     const nt = S.nt ? `<button type="button" class="md ${S.mode === 'node' ? 'on' : ''}" data-mode="node">💬 ${esc(String(S.nt.title || S.nt.node || '項目').slice(0, 24))}</button>` : '';
     const tabs = `<div class="mode"><button type="button" class="md ${S.mode === 'shared' ? 'on' : ''}" data-mode="shared">共同對話</button>${nt}${seat ? `<button type="button" class="md on">${logo(seat, 'sm')} @${esc(seatName(seat))}</button>` : ''}</div>`;
-    const ctrPanel = `${S.add ? guideDim(addHtml()) : ''}<div class="box ctr">${S.q.trim() ? searchWin() : `<div class="ctrhd">${tabs}${catBar()}</div>${pp}${seat ? seatWin(seat) : S.mode === 'node' ? nodeWin() : S.mode === 'cat' ? catWin() : seatNowBox(P) + sharedWin()}`}</div>`;
+    const ctrPanel = `${S.add ? guideDim(addHtml()) : ''}<div class="box ctr">${S.q.trim() ? searchWin() : `<div class="ctrhd">${tabs}${catBar()}</div>${pp}${stopLines()}${seat ? seatWin(seat) : S.mode === 'node' ? nodeWin() : S.mode === 'cat' ? catWin() : seatNowBox(P) + sharedWin()}`}</div>`;
     const panelHtml = (id) => {
       const inner = id === 'tree' ? `<div class="box${lFold('tree') ? ' fold' : ''} pt-${esc(projTab())}" data-lblk="tree">${treeHtml()}</div>`
         : id === 'host' ? `<div class="box host${lFold('host') ? ' fold' : ''}" data-lblk="host">${funcHtml()}</div>`
@@ -10777,7 +10848,7 @@
     if (!T.length) { say('沒有 @ 到在場的席;今晚的共同對話要 @ 誰才送得到', 'err'); return false; }
     // 0eed7 17:54:@ 到停掉的席,aibd 才在串裡貼「沒在跑」⇒ 頁面先擋,叫人先重開
     const off = T.filter(isStopped);
-    if (off.length) { say(off.map((s) => '@' + seatShort(s)).join(' ') + ' 停了,這句沒送;先按它頭像下的「重開」再送', 'err'); return false; } // 0eed7 VERIFY L1:只用席名,不帶「· claude · work」
+    if (off.length) { say(off.map((s) => '@' + seatShort(s)).join(' ') + ' 停了,這句沒送;先按它頭像下的「再啟動」再送', 'err'); return false; } // 0eed7 VERIFY L1:只用席名,不帶「· claude · work」
     // a9136 02:36:改送 thread_send(aibd 投遞記來源,席回合結束把回答帶回同一串);舊 aibd 沒有串 ⇒ 退回一對一信
     if (!S.itemOff) {
       let tid = '';
@@ -10907,7 +10978,7 @@
     const gdo = x.closest('[data-ggo]'); if (gdo) return guideGo(gdo.dataset.ggo);
     const gtw = x.closest('[data-gtw]'); if (gtw) { const O = S.gOpen || (S.gOpen = {}), k = gtw.dataset.gtw, P = gProj(S.guide, k), was = gOwn(O, k) ? O[k] : !(P && gSteps(P, k).every((s) => ['ok', 'later'].includes(gState(s)))); gxToggle('guide', k, was, (on) => { O[k] = on; }); return; }
     if (x.closest('[data-gagain]')) return guideSkip(false);
-    if (x.closest('[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hscopy],[data-srvnew],[data-hsx],[data-hschk]') && await hsClick(x)) return; // S2 管理主機
+    if (x.closest('[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hsrdel],[data-hsrdelno],[data-hsrdelok],[data-hscopy],[data-srvnew],[data-hsx],[data-hschk]') && await hsClick(x)) return; // S2 管理主機
     if (x.closest('[data-rgedit],[data-rgdel],[data-rgno],[data-rgok],[data-rgback],[data-rgdelok],[data-rgundo],[data-rgao],[data-rgrs]') && await rgClick(x)) return; // S4 人格 / 大腦 / 角色
     if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; } // ebab8 22:39:換版補登卡
     if (x.closest('[data-soseat]') && typeof soSeatClick === 'function' && await soSeatClick(x)) return; // ebab8 22:39:已開席的帳號順序
@@ -11196,7 +11267,7 @@
       S.sending = true; render();
       try {
         await fingerAct('seat_restart', { seat_id: rs.dataset.restart, idem_key: idem() }); // 08de5 A11:dgrs 席 202 要指紋
-        say('已重開 @' + seatName(seatById(rs.dataset.restart) || { seat_id: rs.dataset.restart }));
+        say('已再啟動 @' + seatName(seatById(rs.dataset.restart) || { seat_id: rs.dataset.restart }));
         const rc = rs.dataset.rcard;
         if (rc) { S.dismissed.add(rc); act('slot_dismiss', { card_id: rc }).catch(() => S.dismissed.delete(rc)); }
       }
@@ -11204,8 +11275,8 @@
         // a9136 00:00:拒絕的 JSON 是 {code, message, request_id};restart_refused 的原因在 message(8 個 snake_case 字)⇒ 換人話,認不得的照原字
         const restartWhy = (e) => { const r = String((e && ((e.body && e.body.message) || e.message)) || '').trim(); const W = { folder_refused: '原本的資料夾不在了,或裡面有自己的 Claude 專案設定', persona_missing: '這一席的人格卡已經不在名單上', persona_text_unreadable: '這一席的人格卡讀不到', no_conversation_id: '找不到上一段對話的編號', provider_cannot_resume: '這個品牌不能接回上一段對話', no_mode: '這一席沒有記下模式', start_failed: '開不起來(AIB 沒說原因)', codex_folder_settings: '資料夾裡有 Codex 自己的專案設定(.codex),Codex 席不在這種資料夾開', codex_mcp_unlisted: '讀不到這台 Codex 的工具伺服器清單,先不開', codex_mcp_unnamed: '這台 Codex 有一個工具伺服器的名字關不掉,先不開', codex_mcp_aibd_taken: '這台 Codex 已有一個叫 aibd 的工具伺服器,跟這一席自己的撞名', stop_unconfirmed: '上一段還沒確認停乾淨', dgrs_input_off: RS.dgrs_needs_switch }; return Object.prototype.hasOwnProperty.call(W, r) ? W[r] : r ? openWhy(r) : '接回條件不合'; };
         // a9136 532b54da 的回應碼
-        const c = er && er.code, RS = { seat_not_found: '找不到這一席', seat_running: '這一席已經在跑了(或剛按過一次)', seat_archived: '這一席已封存,不能重開', restart_built_in_page_only: '用戶資料夾有自己的頁時不能重開席', dgrs_needs_switch: '這台還沒開「能改程式」的開關,這一席重開不了', dgrs_input_off: '這台還沒開「能改程式」的開關,這一席重開不了' };
-        say(er && er.status === 400 && (c === 'unknown_act_type' || c === 'invalid_request') ? '這版 AIB 還不能從頁面重開這一席,等新版' : c === 'restart_refused' ? '重開被擋:' + restartWhy(er) : RS[c] || errText(er), 'err');
+        const c = er && er.code, RS = { seat_not_found: '找不到這一席', seat_running: '這一席已經在跑了(或剛按過一次)', seat_archived: '這一席已封存,不能再啟動', restart_built_in_page_only: '用戶資料夾有自己的頁時不能再啟動席', dgrs_needs_switch: '這台還沒開「能改程式」的開關,這一席再啟動不了', dgrs_input_off: '這台還沒開「能改程式」的開關,這一席再啟動不了' };
+        say(er && er.status === 400 && (c === 'unknown_act_type' || c === 'invalid_request') ? '這版 AIB 還不能從頁面再啟動這一席,等新版' : c === 'restart_refused' ? '再啟動被擋:' + restartWhy(er) : RS[c] || errText(er), 'err');
       }
       finally { S.sending = false; render(); tick(true); }
       return;
@@ -11897,7 +11968,7 @@
           const blk = buf.slice(0, i); buf = buf.slice(i + 2);
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
           if (/^data:/m.test(blk)) {
-            if (/"type":"guide[._]changed"/.test(blk)) guideLoad().then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
+            if (/"type":"guide[._]changed"/.test(blk)) guideLoad(true).then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }
             poke();
           }
