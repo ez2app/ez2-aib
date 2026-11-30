@@ -3793,9 +3793,10 @@ mod tests {
         assert!(has("/d/sessions/seat_y") && has("/d/sessions/talk.json") && has("/d/seat-work"));
         // a folder outside the data folder: every top entry is denied
         let got = work_deny_list(Path::new("/d"), Path::new("/elsewhere/x"), None, &tree).unwrap();
-        assert!(got.iter().any(|g| g == "/d/seat-work") && got.iter().any(|g| g == "/d/trusted"));
+        let has = |p: &str| got.iter().any(|g| Path::new(g) == Path::new(p));
+        assert!(has("/d/seat-work") && has("/d/trusted"));
         assert!(
-            !got.iter().any(|g| g.starts_with("/h/")),
+            !got.iter().any(|g| Path::new(g).starts_with("/h")),
             "reason: home_without_a_home"
         );
         // a folder that cannot be listed: no list (the seat is not opened)
