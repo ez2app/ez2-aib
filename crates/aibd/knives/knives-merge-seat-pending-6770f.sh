@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# aib-knives: job=aibd-knives
+# aib-knives: os=any
 # SB1-SB4 (6770f 11-29; 3e53b on ec1d48f842): an undo puts back a seat's switch that was written pending and made, leaves
 # alone one never made, and the undo asks seat_back for every seat step. Each knife, put in, must turn the test red.
 # Run from the repo root.
 set -eo pipefail
 set -eu
-T=a_seat_switch_left_pending_goes_back_when_its_row_is_there
-sb() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "merge_plan::tests::$T" \
-         -- cargo test -p aibd --locked --lib "merge_plan::tests::$T"; }
+sb() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "merge_plan::tests::a_seat_switch_left_pending_goes_back_when_its_row_is_there" \
+         -- cargo test -p aibd --locked --lib "merge_plan::tests::a_seat_switch_left_pending_goes_back_when_its_row_is_there"; }
 # SB1 a pending step that was made stays (the gap as it was)
 sb crates/aibd/src/merge_plan.rs \
    '        (StepState::Done | StepState::Pending, true) => SeatBack::Restore,' \
@@ -22,9 +21,5 @@ sb crates/aibd/src/merge_acts.rs \
    '            "seat_next_persona" if state == StepState::Done => { // knife'
 # SB4 a row that cannot be read is skipped without a word (3e53b L1)
 sb crates/aibd/src/merge_acts.rs \
-   '                            settle(false, || false, &s.target, &mut kept_changed);
-                        }
-                        continue;' \
-   '                            let _ = &mut kept_changed; // knife
-                        }
-                        continue;'
+   '                            settle(false, || false, &s.target, &mut kept_changed);' \
+   '                            let _ = &mut kept_changed; // knife'
