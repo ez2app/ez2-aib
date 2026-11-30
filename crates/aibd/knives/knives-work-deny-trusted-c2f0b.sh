@@ -18,15 +18,19 @@ dt crates/aibd/src/seats.rs \
    a_work_seat_is_read_denied_aibds_trusted_folder
 it() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aibd --locked --test work_deny_trusted "$4"; }
-# DT3 the open does not call it
+# DT3 / DT4: since the closed list (08de5 c55496173c) also names trusted/, turning off the
+# trusted-only call leaves trusted/ denied and the end-to-end test green (lin-macmini receipt
+# 11-30 18:4x: DT3 MISSES). End to end, the open and the restart now lose the closed list;
+# the trusted-only function itself is DT1 / DT2.
+# DT3 the open does not add the closed list
 it crates/aibd/src/seats.rs \
-   '        if req.mode == "work" && !deny_trusted_in_work_settings(a, &data) {' \
-   '        if req.mode == "work_knife" && !deny_trusted_in_work_settings(a, &data) {' \
+   '            if !deny_rest_in_work_settings(a, data, &cwd) {' \
+   '            if !(true || deny_rest_in_work_settings(a, data, &cwd)) { // knife' \
    a_work_seat_starts_read_denied_aibds_trusted_folder_at_open_and_restart
-# DT4 the restart does not call it
+# DT4 the restart does not add the closed list
 it crates/aibd/src/revive.rs \
-   '        if mode == "work" && !crate::seats::deny_trusted_in_work_settings(&mut argv, &data) {' \
-   '        if mode == "work_knife" && !crate::seats::deny_trusted_in_work_settings(&mut argv, &data) {' \
+   '        if mode == "work" && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)' \
+   '        if mode == "work_knife" && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)' \
    a_work_seat_starts_read_denied_aibds_trusted_folder_at_open_and_restart
 # DT5 the gate folded after it takes the sandbox's denyRead away
 it crates/aibd/src/seats.rs \
