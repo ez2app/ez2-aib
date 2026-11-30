@@ -41,7 +41,7 @@ ez ez2_host.rs '            _ => return None,' \
   ez2_host::tests::the_host_comes_only_from_the_sheets_endpoint_file --lib
 # EZ8 a principal with a role the host does not know is taken
 ez ez2_host.rs '                && ROLES.contains(r) =>' \
-  '                && !r.is_empty() => // knife' \
+  '                && (ROLES.contains(r) || !r.is_empty()) => // knife' \
   ez2_host::tests::a_test_code_is_read_from_the_certificate_itself --lib
 # EZ9 a certificate with more than one principal is taken
 ez ez2_host.rs '    if !ps.0.is_empty() {' \
