@@ -17,7 +17,7 @@
   - 主機欄一打開就列出清單；網站的測試容器掛在它所屬伺服器的卡片下面，每個都有「收回網站鑰匙」（先確認、再指紋）。
   - 停下的席，視窗裡「停止」換成「再啟動」並用文字寫出狀態；頁面上原本叫「重開」的按鈕都改叫「再啟動」。
   - 沒有停乾淨的席多一個「再停一次」，並寫出還有幾個行程在跑。
-- **新手指引「說第一句」那一步，AI 回話後會自己打勾往下走**：preview.11 要重新整理頁面才會動。
+- **新手指引「說第一句」那一步，AI 回話後會自己打勾往下走**：preview.11 要重新整理頁面才會動。按「打開 + AI 夥伴」那一步，第一次按就會往下（preview.11 要按兩次）。
 - **Windows 安裝的最後一步會跑 `aibd setup`**：放「AIB」捷徑、登入 Windows 時自動啟動、在背景啟動並打開網頁，裝完不用再打指令（見下面「安裝」）。
 
 ## 仍然擋不了的（請照實知道）
@@ -46,7 +46,7 @@
 - **AIB does not bring back a host seat, or a seat whose kind it cannot read, by itself**: not when aibd starts again, and not when a full account hands over to the next one. They wait for you.
 - **A host seat reaches out only to you**: it has its two host tools (`host_list` / `host_exec`), reading its mail and reading conversations. Mailing other seats, posting in conversations, the seat list, progress writes and marking mail done are refused by AIB. Its turn's answer stays in its own window and is not carried into another conversation.
 - **Page**: a host seat has its own badge and a 管主機 tag, and seats with the same name show their code; a stopped host seat, and a full-permission seat stopped by lowering it, get a line saying why with 再啟動 beside it; the host rail lists hosts as soon as it opens, with site test containers under their server's card, each with 收回網站鑰匙 (take the key back: confirm, then fingerprint); a stopped seat's window offers 再啟動 in place of 停止 and says its state in words; every seat button the page called 重開 is now 再啟動; a seat that did not stop cleanly gets 再停一次 (stop again) and the number of processes still running.
-- **The getting-started guide's "say your first thing" step ticks itself and moves on once the AI answers**; in preview.11 it needed a page reload.
+- **The getting-started guide's "say your first thing" step ticks itself and moves on once the AI answers**; in preview.11 it needed a page reload. The "open + AI 夥伴" step moves on at the first click (preview.11 needed two).
 - **The Windows install ends by running `aibd setup`**: it puts an "AIB" shortcut in place, starts AIB when you sign in to Windows, starts it in the background and opens the page, so nothing is left to type (see the install section below).
 
 ### What it still cannot stop

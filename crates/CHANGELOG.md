@@ -31,6 +31,8 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 - Getting-started guide: the "say your first thing" step moves on by itself once a seat answers
   (in preview.11 it waited for a reload); while the step waits, new seat output reads the guide
   once, and a view without seat output asks again at most every 5 s while a seat runs.
+  The "open + AI 夥伴" step unlocks at the first click (preview.11 needed two): the panel's own
+  reload no longer joins the guide read that started before the step was written.
 - Windows install ends in `aibd setup`: the "AIB" shortcut, start at sign-in, a background start
   and the page opened; `aibd setup --uninstall` takes them away again.
 - Tests and knives: the Claude usage test reads the row again before saying a turn had no output
