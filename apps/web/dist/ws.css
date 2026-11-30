@@ -2401,7 +2401,6 @@ label.rvr{cursor:pointer}
 .ezadd2{display:block;margin:2px 0 0;padding:6px 2px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:12.5px;cursor:pointer}.ezadd2:hover{color:var(--gold)}
 .ezform .ezcode{background:var(--bg);border-color:var(--line2)}
 .ezfp{display:flex;align-items:center;gap:6px;min-width:0;padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)}.ezfp code{flex:1 1 auto;min-width:0;word-break:break-all;font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--dim)}
-.hsc.quiet .hsct{padding:7px 11px}.hsc.quiet .hscn{font-weight:600;color:var(--dim)}.hsc.quiet .hscs{color:var(--mute)}.hsc.quiet .hscd{background:var(--dim);opacity:.6}
 
 /* r2 網站為主:展開面板、鍵值列、錯誤摘要、用量列(同一組元件) */
 .ezcar{flex:0 0 auto;color:var(--mute);font-size:11px;margin-left:2px}

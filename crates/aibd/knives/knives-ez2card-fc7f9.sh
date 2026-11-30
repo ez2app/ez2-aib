@@ -71,7 +71,7 @@ k 'termW = term || (P.term === '"'"'none'"'"' ? ezW('"'"'pNone'"'"') : ezW('"'"'
 # EZ30 負數 / 非數字也當用量(CPU -3% 上畫面)
 k 'typeof v === '"'"'number'"'"' && isFinite(v) && v >= 0 ? v : null' 'typeof v === '"'"'number'"'"' ? v : null'
 # EZ31 用量 80% 不提醒
-k 'if (pct >= 80) out.push(' 'if (pct >= 101) out.push('
+k 'if (pct >= 80) out.push(' 'if (pct >= 81) out.push('
 # EZ32 按了知道了還一直在
 k 'const seen = ezSeen(); return out.filter((a) => !seen.has(a.id));' 'return out;'
 # EZ33 每次重畫都再浮一次
@@ -79,7 +79,7 @@ k 'if (!E.pushed.has(a.id)) { E.pushed.add(a.id);' 'if (true) { E.pushed.add(a.i
 # EZ34 提醒卡不畫在等你決定、也不算件數
 k 'const rd = rdc + ezal;' 'const rd = rdc;'
 # EZ35 授權快到期不提醒
-k 'left !== null && left >= 0 && left <= 3 && day' 'left !== null && left >= 0 && left <= -1 && day'
+k 'left !== null && left >= 0 && left <= 3 && day' 'left !== null && left >= 0 && left <= 2 && day'
 # EZ36 動作表標寫入也照送
 k 'a.name === name && a.writes === false &&' 'a.name === name &&'
 # EZ37 沒有動作表也照送
@@ -94,6 +94,16 @@ k 'ezW(si.domain ? '"'"'webSkip'"'"' : '"'"'unread'"'"')' 'ezW('"'"'webDown'"'"'
 k 'sslLeft !== null && sslLeft < 14 ?' 'sslLeft !== null && sslLeft < 0 ?'
 # EZ42 逾時寫成連不上
 k 'w.code === '"'"'timeout'"'"' ? ezW('"'"'webTimeout'"'"') : ezW('"'"'webDown'"'"')' 'ezW('"'"'webDown'"'"')'
+# EZ43 讀不到的磁碟當 0 加進合計(f163c M1)
+k 'if (v === null) unread++; else known += v;' 'known += v || 0;'
+# EZ44 合計不寫至少
+k 'const ezSumW = (S) => (S.unread ? ' 'const ezSumW = (S) => (false ? '
+# EZ45 浮動那則沒帶 id(f163c L2)
+k 'ntPush({ kind: '"'"'ez'"'"', id: a.id, title:' 'ntPush({ kind: '"'"'ez'"'"', title:'
+# EZ46 按知道了不收浮動那則(f163c L2)
+k 'if (typeof ntDropId === '"'"'function'"'"') ntDropId(v); }' ' }'
+# EZ47 列上狀態看不出是主機(f163c L1)
+k 'stRun: '"'"'主機運作中'"'"'' 'stRun: '"'"'執行中'"'"''
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ez2card-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ez2card-fc7f9: 全咬"
