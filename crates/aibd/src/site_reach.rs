@@ -255,7 +255,7 @@ impl Turns {
 mod tests {
     use super::*;
 
-    /// The lines are what OpenSSH printed on EU02 on 11-29 (the refusals) and what it prints
+    /// The lines are what OpenSSH printed on the test host on 11-29 (the refusals) and what it prints
     /// for the other cases; the users are the row's.
     #[test]
     fn an_ssh_that_ended_is_one_of_seven_and_a_wrong_host_key_is_never_unreachable() {
