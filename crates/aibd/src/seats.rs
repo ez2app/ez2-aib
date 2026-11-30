@@ -3718,7 +3718,8 @@ mod tests {
         use std::ffi::OsString;
         use std::path::Path;
         let tree = |d: &Path| -> Option<Vec<OsString>> {
-            let names: &[&str] = match d.to_str()? {
+            // the same test on Windows, where `join` writes `\`: the fake tree is keyed by `/`
+            let names: &[&str] = match d.to_str()?.replace('\\', "/").as_str() {
                 "/d" => &[
                     "trusted",
                     "pair-key",
@@ -3740,7 +3741,7 @@ mod tests {
             &tree,
         )
         .expect("reason: list_not_made");
-        let has = |p: &str| got.iter().any(|g| g == p);
+        let has = |p: &str| got.iter().any(|g| Path::new(g) == Path::new(p));
         for p in [
             "/d/trusted",
             "/d/pair-key",
@@ -3784,7 +3785,7 @@ mod tests {
             &tree,
         )
         .expect("reason: list_not_made");
-        let has = |p: &str| got.iter().any(|g| g == p);
+        let has = |p: &str| got.iter().any(|g| Path::new(g) == Path::new(p));
         assert!(
             !has("/d/sessions") && !has("/d/sessions/seat_x"),
             "reason: own_way_denied"
