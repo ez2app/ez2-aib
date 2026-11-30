@@ -332,20 +332,108 @@ fn endpoint_of(data: &Path) -> Option<Endpoint> {
     read_endpoint(&std::fs::read_to_string(dir(data).join(ENDPOINT)).ok()?)
 }
 
-/// The gate command for one of the three read-only actions; `ct` a container code of the gate's
-/// shape (8 lowercase base32).
-pub fn command(action: &str, ct: Option<&str>) -> Option<String> {
-    let code_ok = |c: &str| {
-        c.len() == 8
-            && c.bytes()
-                .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b))
-    };
-    match (action, ct) {
-        ("status", None) => Some("status".into()),
-        ("disk", None) => Some("disk".into()),
-        ("ct-status", Some(c)) if code_ok(c) => Some(format!("ct-status {c}")),
+/// What one action takes besides the card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arg {
+    None,
+    /// A container code of the gate's shape: 8 lowercase base32 (`a`–`z`, `2`–`7`).
+    Ct,
+}
+
+/// How an action's answer reaches the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Out {
+    /// The gate's lines through [`clean`]: its own alphabet, at most 64 of 80.
+    Lines,
+}
+
+/// One action an Ez2 host card can ask its host's gate for (DECISION-council-ez2scope 0b).
+/// The page draws its buttons from this table and aibd answers only what is on it; a new
+/// action is a new row here and the gate's own entry, nothing else.
+#[derive(Debug)]
+pub struct Action {
+    /// The word the page sends and the gate reads.
+    pub name: &'static str,
+    pub arg: Arg,
+    /// The lowest role the button is shown to. The gate decides what a certificate may do;
+    /// this only greys the page (3e53b DECISION §4: roles are refused at the gate).
+    pub min_role: &'static str,
+    /// Changes something on the host. A writing row is answered only by an act that asks the
+    /// owner's fingerprint (`finger`); `ez2_host_run` answers reading rows only.
+    pub writes: bool,
+    pub finger: bool,
+    pub out: Out,
+}
+
+/// Every action a card has. Batch 0: the three read-only ones, as before.
+pub const ACTIONS: &[Action] = &[
+    Action {
+        name: "status",
+        arg: Arg::None,
+        min_role: "viewer",
+        writes: false,
+        finger: false,
+        out: Out::Lines,
+    },
+    Action {
+        name: "disk",
+        arg: Arg::None,
+        min_role: "viewer",
+        writes: false,
+        finger: false,
+        out: Out::Lines,
+    },
+    Action {
+        name: "ct-status",
+        arg: Arg::Ct,
+        min_role: "viewer",
+        writes: false,
+        finger: false,
+        out: Out::Lines,
+    },
+];
+
+fn ct_ok(c: &str) -> bool {
+    c.len() == 8
+        && c.bytes()
+            .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b))
+}
+
+/// The gate command for a reading row of [`ACTIONS`] with the argument its row takes; `None`
+/// for anything else (a writing row included: that is not `ez2_host_run`'s).
+pub fn command(action_name: &str, ct: Option<&str>) -> Option<String> {
+    command_in(ACTIONS, action_name, ct)
+}
+
+fn command_in(table: &[Action], action_name: &str, ct: Option<&str>) -> Option<String> {
+    let a = table
+        .iter()
+        .find(|a| a.name == action_name)
+        .filter(|a| !a.writes)?;
+    match (a.arg, ct) {
+        (Arg::None, None) => Some(a.name.to_owned()),
+        (Arg::Ct, Some(c)) if ct_ok(c) => Some(format!("{} {c}", a.name)),
         _ => None,
     }
+}
+
+/// The table as the page reads it (from `ez2_host_list`).
+pub fn actions_shown() -> Value {
+    Value::Array(
+        ACTIONS
+            .iter()
+            .map(|a| {
+                json!({
+                    "name": a.name,
+                    "arg": match a.arg { Arg::None => "none", Arg::Ct => "ct" },
+                    "min_role": a.min_role,
+                    "writes": a.writes,
+                    "finger": a.finger,
+                    "out": match a.out { Out::Lines => "lines" },
+                })
+            })
+            .collect(),
+    )
 }
 
 /// What the gate printed, kept to its own alphabet: lowercase letters, digits, ` .:_-`; at most 64
@@ -559,7 +647,7 @@ pub async fn list(st: AppState) -> Response {
             .unwrap_or_default();
     let now = now_unix();
     let hosts: Vec<Value> = rows.iter().map(|r| shown(r, now, ep)).collect();
-    Json(json!({"hosts": hosts})).into_response()
+    Json(json!({"hosts": hosts, "actions": actions_shown()})).into_response()
 }
 
 #[derive(Deserialize)]
@@ -1104,6 +1192,80 @@ mod tests {
                 "reason: cert_path_{bad}"
             );
         }
+    }
+
+    #[test]
+    fn the_card_actions_are_one_table_the_page_reads() {
+        let names: Vec<&str> = ACTIONS.iter().map(|a| a.name).collect();
+        assert_eq!(
+            names,
+            ["status", "disk", "ct-status"],
+            "reason: table_changed"
+        );
+        for a in ACTIONS {
+            assert!(!a.writes, "reason: batch0_writes {}", a.name);
+            assert!(
+                !a.writes || a.finger,
+                "reason: write_without_finger {}",
+                a.name
+            );
+            assert!(
+                ROLES.contains(&a.min_role),
+                "reason: role_unknown {}",
+                a.name
+            );
+            assert!(
+                a.name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'),
+                "reason: name_shape {}",
+                a.name
+            );
+            assert_eq!(
+                ACTIONS.iter().filter(|b| b.name == a.name).count(),
+                1,
+                "reason: name_twice {}",
+                a.name
+            );
+        }
+        let shown = actions_shown();
+        let shown = shown.as_array().expect("array");
+        assert_eq!(shown.len(), ACTIONS.len(), "reason: page_table_short");
+        assert_eq!(shown[2]["name"], "ct-status");
+        assert_eq!(shown[2]["arg"], "ct", "reason: page_arg_lost");
+        assert_eq!(shown[0]["writes"], false);
+        assert_eq!(shown[0]["min_role"], "viewer");
+    }
+
+    #[test]
+    fn a_writing_row_is_never_answered_by_run() {
+        let table = [
+            Action {
+                name: "cache-clear",
+                arg: Arg::None,
+                min_role: "editor",
+                writes: true,
+                finger: true,
+                out: Out::Lines,
+            },
+            Action {
+                name: "sites",
+                arg: Arg::None,
+                min_role: "viewer",
+                writes: false,
+                finger: false,
+                out: Out::Lines,
+            },
+        ];
+        assert_eq!(
+            command_in(&table, "cache-clear", None),
+            None,
+            "reason: write_run"
+        );
+        assert_eq!(command_in(&table, "sites", None).as_deref(), Some("sites"));
+        assert_eq!(
+            command_in(&table, "sites", Some("qrst6723")),
+            None,
+            "reason: arg_taken"
+        );
     }
 
     #[test]

@@ -126,6 +126,13 @@ async fn a_test_code_becomes_a_card_only_with_the_owners_fingerprint() {
     assert_eq!(r.json["host"], card, "reason: card_fields");
     let r = act(&d, &cred, json!({"type": "ez2_host_list"})).await;
     assert_eq!(r.json["hosts"], json!([card]), "reason: listed");
+    // DECISION-council-ez2scope 0b: the page draws the card's buttons from aibd's table
+    assert_eq!(
+        r.json["actions"].as_array().map(Vec::len),
+        Some(aibd::ez2_host::ACTIONS.len()),
+        "reason: table_not_listed {}",
+        r.body
+    );
     for word in ["addr", "user", "port", "hostkey", "100.", "AAAA"] {
         assert!(!r.body.contains(word), "reason: card_says_{word}");
     }

@@ -24,12 +24,13 @@ ez ez2_host.rs '        "kind": "ez2",' \
   '        "kind": "ez2", "hostkey": "x", // knife' \
   ez2_host::tests::the_card_carries_no_address_account_or_host_key --lib
 # EZ4 an action other than the three reaches the gate
-ez ez2_host.rs '        ("disk", None) => Some("disk".into()),' \
-  '        (a, None) => Some(a.into()), // knife' \
+# (08de5 11-30 0b: the actions are a table; an unknown name now takes a row's place)
+ez ez2_host.rs '        .find(|a| a.name == action_name)' \
+  '        .find(|a| a.name == action_name || a.arg == Arg::None) // knife' \
   ez2_host::tests::only_the_three_read_only_actions_reach_the_gate --lib
 # EZ5 a container code of another shape reaches the gate
-ez ez2_host.rs "                .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b))" \
-  "                .all(|b| b != b' ') // knife" \
+ez ez2_host.rs "            .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b))" \
+  "            .all(|b| b != b' ') // knife" \
   ez2_host::tests::only_the_three_read_only_actions_reach_the_gate --lib
 # EZ6 what the host printed goes back outside the gate's alphabet
 ez ez2_host.rs "                    c.is_ascii_lowercase()" \
