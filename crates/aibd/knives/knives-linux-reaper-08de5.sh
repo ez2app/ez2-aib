@@ -50,10 +50,11 @@ lr crates/aibd/src/platform/tree.rs \
    '        true || start.is_some_and(|s| running_now(self.root, s)) || r.done(Duration::from_millis(500)) // knife' \
    a_seat_that_killed_its_reaper_is_never_observed_clean
 # LR9 C5: an exited line is believed while the seat runs
-lr crates/aibd/src/platform/reaper.rs \
+# (the seat can no longer write the pipe, r2c: the unit test names a running seat instead)
+ll crates/aibd/src/platform/reaper.rs \
    '            if pid == seat_pid && seat_gone(stat_of(pid), start) {' \
    '            if pid == seat_pid && (seat_gone(stat_of(pid), start) || true) { // knife' \
-   a_false_exited_line_is_not_believed_while_the_seat_runs
+   only_the_first_line_says_on_and_only_the_seat_aibd_read_can_end
 # LR10 r2b M1: the reaper stays dumpable, its pipe open to the seat through /proc
 lr crates/aibd/src/platform/reaper.rs \
    '    let hidden = prctl::set_dumpable(false).map_err(|_| ());' \
