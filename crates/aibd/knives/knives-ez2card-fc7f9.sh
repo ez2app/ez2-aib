@@ -55,13 +55,21 @@ k 'owner_check_finger_not_enrolled: '\''owner_check_unavailable'\'', ' ''
 # EZ22 移除寫得像要本人確認
 k 'const r = await act('\''ez2_host_remove'\'', { id });' 'const r = await fingerAct('\''ez2_host_remove'\'', { id });'
 # EZ23 有 Ez2 主機卡還寫「還沒有登記伺服器」
-k 'F || H.list === null || ezN ?' 'F || H.list === null ?'
+k 'F || H.list === null || ezAny ?' 'F || H.list === null ?'
 # EZ24 指引遮罩蓋住 Ez2 主機區
 k 'if (r && r.width && r.height) holes.push(gRect(r, 4));' ''
 # EZ25 鈕高回到 21px
 kc '.ezbox .k,.ezbox .go{min-height:44px;' '.ezbox .k,.ezbox .go{min-height:21px;'
 # EZ26 太長的貼上也送
 k 'return t.length <= 8192 &&' 'return t.length > 0 &&'
+# EZ27 用量不出總和那一行
+k "if (action === 'disk') R.disk = ezDisk(r.disk);" ''
+# EZ28 上限沒給時寫成一個數字
+k "d.cap === null ? ezW('dCapNone') :" "d.cap === null ? ezW('dCap', ezGB(0)) :"
+# EZ29 讀不到的台數不說
+k ".concat(d.unknown > 0 ? [ezW('dUnk', d.unknown)] : [])" ''
+# EZ30 負數 / 非整數也當用量
+k "Number.isSafeInteger(v) && v >= 0 ? v : null" "typeof v === 'number' ? v : null"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ez2card-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ez2card-fc7f9: 全咬"

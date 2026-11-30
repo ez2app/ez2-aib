@@ -5452,6 +5452,12 @@ lateChecks.push((async () => {
   await q.F.ezClick({ closest: () => ({ dataset: { ez: 'ct', ezid: 'h1', ezc: 'qrst6723' } }) }); run = q.calls.filter(([t]) => t === 'ez2_host_run');
   ok(JSON.stringify(run[1][1]) === '{"id":"h1","action":"ct-status","ct":"qrst6723"}', 'reason: ez_container_status_sends_the_code ' + JSON.stringify(run[1]));
   await q.F.ezRun('h1', 'reboot'); q.F.ezS().ct.h1 = '102; ls'; await q.F.ezRun('h1', 'ct_status'); ok(q.calls.filter(([t]) => t === 'ez2_host_run').length === 2, 'reason: ez_only_three_actions_code_shape');
+  { const p = mk(); p.F.ezS().list = [row]; const D = (disk, act) => { p.reply.ez2_host_run = { done: true, lines: ['x'], disk }; return p.F.ezRun('h1', act || 'disk').then(() => p.F.ezHtml()); };
+    let d = await D({ used: 123400000000, per: [{ code: '0123456789abcdef', used: 1, size: 320000000000 }], unknown: 1, cap: null });
+    ok(d.includes('<div class="ezdisk">已用 123 GB · 方案上限 尚未提供 · 有 1 台讀不到</div>') && !d.includes('320'), 'reason: ez_disk_total_no_cap ' + d.slice(0, 400));
+    d = await D({ used: 5000000000, unknown: 0, cap: 320000000000 }); ok(d.includes('>已用 5.0 GB · 方案上限 320 GB<'), 'reason: ez_disk_with_cap');
+    d = await D({ used: -1, cap: null }); const d2 = await D({ used: 1.5 }); const d3 = await D({ used: 9000000000 }, 'status'); ok(![d, d2, d3].some((x) => x.includes('ezdisk')), 'reason: ez_disk_only_good_numbers_on_disk');
+    p.F.ezS().run.h1.action = 'disk'; ok(['en', 'ja', 'ko'].every((l) => { const m = mk({ lang: l }); return ['dUsed', 'dCap', 'dCapNone', 'dUnk'].every((k) => m.F.EZ_W[l][k] && m.F.EZ_W[l][k] !== m.F.EZ_W['zh-TW'][k]); }), 'reason: ez_disk_words_translated'); }
   q.reply.ez2_host_run = ezE('ez2_refused'); await q.F.ezRun('h1', 'disk'); ok(q.F.ezHtml().includes('主機不允許這個動作'), 'reason: ez_run_error_words');
   for (const [state, want] of [['expired', '測試碼已過期'], ['no_endpoint', '還沒準備好']]) { q.F.ezS().list[0].state = state; ok(/data-eza="status"[^>]* disabled/.test(q.F.ezHtml()) && q.F.ezHtml().includes(want), 'reason: ez_card_state ' + state); }
   await q.F.ezClick({ closest: () => ({ dataset: { ez: 'del', ezid: 'h1' } }) }); ok(!q.calls.some(([t]) => /ez2_host_remove/.test(t)) && q.F.ezHtml().includes('從這台移除 Ez2 主機 #9f3a11c0?只刪這台的紀錄,不會撤銷主機那邊。 已發的測試碼最晚 2026-12-07 失效') && !/指紋|Touch ID/.test(q.F.ezHtml()), 'reason: ez_remove_asks_first');
