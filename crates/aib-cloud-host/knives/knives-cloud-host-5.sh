@@ -141,3 +141,27 @@ hk gate.rs '            c.ca_fp.clone(),' \
 hk gate.rs '    r.string()?; // reserved' \
    '    // knife' \
    the_certificate_sshd_accepted_is_read_from_the_auth_file
+# TC1 (PLAN-ez2-testcode-min §1, 6770f 14:54) the test certificate carries an extension (pty, forwarding…)
+hk testcode.rs '    put(&mut c, b""); // extensions: none' \
+   '    put(&mut c, b"\0\0\0\x0apermit-pty\0\0\0\0"); // knife' \
+   the_test_code_is_two_plain_certificates_from_one_dropped_ca
+# TC2 (PLAN §1) the certificates start now, so a host clock a little behind refuses them
+hk testcode.rs '            valid_after: now.saturating_sub(SKEW),' \
+   '            valid_after: { let _ = SKEW; now }, // knife' \
+   the_test_code_is_two_plain_certificates_from_one_dropped_ca
+# TC3 (90856 14:55) the short certificate lives a week, so expiry cannot be seen today
+hk testcode.rs '    let ten_min = line(&cert(1, TEN_MIN), "test-10m");' \
+   '    let ten_min = line(&cert(1, { let _ = TEN_MIN; WEEK }), "test-10m"); // knife' \
+   the_test_code_is_two_plain_certificates_from_one_dropped_ca
+# TC4 (PLAN §1) a key that is not ed25519 is signed
+hk testcode.rs '    (blob.len() == 51 && blob[..19] == ed_blob(&pk)[..19]).then_some(pk)' \
+   '    Some(pk) // knife' \
+   only_an_ed25519_public_key_line_and_a_known_principal_are_taken
+# TC5 (3e53b M3) a principal with a role the host does not know is signed
+hk testcode.rs '                && ROLES.contains(r)' \
+   '                && !r.is_empty() // knife' \
+   only_an_ed25519_public_key_line_and_a_known_principal_are_taken
+# TC6 (6770f 14:54) the fingerprint printed for the host sheet is not the CA that signed
+hk testcode.rs '        ca_fp: fingerprint(&ca_blob),' \
+   '        ca_fp: fingerprint(&ed_blob(user)), // knife' \
+   the_test_code_is_two_plain_certificates_from_one_dropped_ca
