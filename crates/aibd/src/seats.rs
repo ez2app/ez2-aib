@@ -738,10 +738,13 @@ pub fn deny_rest_in_work_settings(argv: &mut [String], data_dir: &str, cwd: &str
 /// `paths` added to `sandbox.filesystem.denyRead` of the `--settings` value that holds
 /// `sandbox`, each once. `false` when there is no such value.
 pub fn add_deny_read(argv: &mut [String], paths: &[String]) -> bool {
+    // written apart from fold_gate_into_work_settings's same test: its line is knife NG8's anchor
     let Some(i) = argv.windows(2).position(|w| {
         w[0] == "--settings"
-            && serde_json::from_str::<serde_json::Value>(&w[1])
-                .is_ok_and(|v| v.get("sandbox").is_some())
+            && matches!(
+                serde_json::from_str::<serde_json::Value>(&w[1]),
+                Ok(v) if v.get("sandbox").is_some()
+            )
     }) else {
         return false;
     };
