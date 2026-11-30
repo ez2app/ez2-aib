@@ -38,3 +38,5 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   '            if compare_from_user_page && false {' \
   --expect-fail only_the_built_in_page_is_told_about_a_newer_aibd \
   -- cargo test -p aibd --locked --test update_check_userpage only_the_built_in_page_is_told_about_a_newer_aibd
+# UC-K13 bidi / zero-width characters stay in a release text (3e53b REVIEW-updcompare L1)
+u '        .filter(|c| !hidden(*c))' '        .filter(|c| !hidden(*c) || c.len_utf8() > 0)' compare_lists_newer_versions_oldest_first_as_plain_text

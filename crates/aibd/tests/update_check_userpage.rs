@@ -85,6 +85,11 @@ async fn only_the_built_in_page_is_told_about_a_newer_aibd() {
     );
     let r = d.call("POST", "/api/v1/act", Some(&tok), Some(&cmp)).await;
     assert_eq!(r.code, 400, "reason: compare_told_seat_token {}", r.body);
+    assert!(
+        !r.body.contains("versions"),
+        "reason: compare_answered_seat_token {}",
+        r.body
+    );
     let r = d.call("POST", "/api/v1/act", None, Some(&ask)).await;
     assert!(
         r.code == 401 || r.code == 403,

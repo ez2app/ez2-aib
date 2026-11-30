@@ -304,6 +304,15 @@ pub async fn act(body: Value) -> Response {
     Json(a).into_response()
 }
 
+/// Characters that change how text shows without showing themselves: bidi embeddings,
+/// overrides and isolates, zero-width marks and joiners, the byte order mark.
+fn hidden(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+    )
+}
+
 /// A release text as plain text: `\r` and control characters other than newline and tab
 /// dropped, then cut at a character boundary to at most `max` bytes. The bool says it was cut.
 pub fn clean_notes(s: &str, max: usize) -> (String, bool) {
@@ -311,6 +320,7 @@ pub fn clean_notes(s: &str, max: usize) -> (String, bool) {
     for c in s
         .chars()
         .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())
+        .filter(|c| !hidden(*c))
     {
         if out.len() + c.len_utf8() > max {
             return (out, true);
@@ -526,12 +536,12 @@ mod tests {
         assert!(!reuse(Duration::from_secs(FAILED_S), false, true));
     }
 
-    /// UC8: the curl that is started has nothing of aibd's environment; on Windows only
-    /// SystemRoot, which its TLS needs (3e53b REVIEW-updcheck M1).
+    /// UC9 (3e53b REVIEW-updcompare L1): an unsigned release text can not show differently from
+    /// what it holds: control, bidi and zero-width characters are dropped.
     #[test]
     fn compare_lists_newer_versions_oldest_first_as_plain_text() {
         let mut a = rel("aibd-v0.2.0-preview.13", true, false);
-        a["body"] = json!("one\r\n\u{1b}[31mtwo\u{7}\tthree");
+        a["body"] = json!("one\r\n\u{1b}[31mtwo\u{7}\tthr\u{202E}e\u{200B}e\u{2066}\u{FEFF}");
         let mut b = rel("aibd-v0.2.0-preview.14", true, false);
         b["body"] = json!("x".repeat(NOTE_MAX + 10));
         let list = json!([
@@ -581,6 +591,8 @@ mod tests {
         assert_eq!((s.as_str(), cut), ("é", true));
     }
 
+    /// UC8: the curl that is started has nothing of aibd's environment; on Windows only
+    /// SystemRoot, which its TLS needs (3e53b REVIEW-updcheck M1).
     #[test]
     fn curl_starts_with_only_what_it_needs() {
         // no curl found is a failure here, not a silent pass (3e53b REVIEW-updcheck note)
