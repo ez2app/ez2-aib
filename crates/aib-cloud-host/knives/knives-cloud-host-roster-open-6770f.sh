@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# RO7-RO13 (6770f 11-30; DESIGN-roster-in-first-site-6770f-1129 1-7, 3e53b pre-read; Andy 11-29 07:46): a customer's
+# RO7-RO16 (6770f 11-30; RO14-RO16 f163c roster M1 / L2 / L3; DESIGN-roster-in-first-site-6770f-1129 1-7, 3e53b pre-read; Andy 11-29 07:46): a customer's
 # first site finds its account from the name alone at the plan, carries it into the opening record, finds it again at
 # the dns step before the roster is written, and abandoning it takes the roster back only as written.
 # Each knife, put in, must turn its test red. Run from the repo root.
@@ -8,6 +8,8 @@ set -eo pipefail
 set -eu
 rc() { python3 -I scripts/knife.py crates/aib-cloud-host/src/cfdns.rs "$1" "$2" --expect-fail "cfdns::tests::$3" \
          -- cargo test -p aib-cloud-host --locked "cfdns::tests::$3"; }
+rr() { python3 -I scripts/knife.py crates/aib-cloud-host/src/siteremovecmd.rs "$1" "$2" --expect-fail "siteremovecmd::tests::$3" \
+         -- cargo test -p aib-cloud-host --locked "siteremovecmd::tests::$3"; }
 rs() { python3 -I scripts/knife.py crates/aib-cloud-host/src/sitecreatecmd.rs "$1" "$2" --expect-fail "sitecreatecmd::tests::$3" \
          -- cargo test -p aib-cloud-host --locked "sitecreatecmd::tests::$3"; }
 # RO7 a customer without a roster is not asked about
@@ -38,3 +40,15 @@ rs '    } else if let Some(Err(w)) = &seen.owner {' \
 rs '            record["roster_new"] = owner.clone();' \
    '            let _ = owner; // knife' \
    a_first_site_s_owner_rides_from_the_plan_into_the_opening
+# RO14 the platform's own account may be written into a customer's roster
+rc '        others.push(own);' \
+   '        let _ = own; // knife' \
+   the_platform_s_own_account_is_never_a_customer_s
+# RO15 a roster's own mode is left to the umask
+rc '        fs::set_permissions(file, fs::Permissions::from_mode(mode))' \
+   '        fs::set_permissions(file, fs::Permissions::from_mode(mode & 0o755)) // knife' \
+   a_roster_without_accounts_gets_only_the_field
+# RO16 removing a first site does not say what became of its roster
+rr '                removed["roster"] = roster;' \
+   '                let _ = roster; // knife' \
+   a_removed_first_site_s_record_says_what_became_of_its_roster

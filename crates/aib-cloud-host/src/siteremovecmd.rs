@@ -464,6 +464,10 @@ pub trait RemoveHost {
     /// The removed record written under the removed records (0600), then the record taken
     /// out of the records.
     fn move_record(&mut self, removed: &Value) -> Result<(), String>;
+    /// A first site's roster taken back as its opening wrote it
+    /// ([`crate::cfdns::take_back_roster`], DESIGN-roster-in-first-site-6770f-1129 7): the
+    /// word the removed record keeps; `null` when the opening wrote none.
+    fn take_back_roster(&mut self) -> Result<Value, String>;
     /// The names in `dir`; `None`: there is no such directory.
     fn list_dir(&mut self, dir: &str) -> Result<Option<Vec<String>>, String>;
     /// Whether `path` is there (a file or a directory).
@@ -886,6 +890,12 @@ fn do_step(
             } else {
                 carried.licences_seen.as_str()
             });
+            // before the record moves: the site is then still this customer's own, not
+            // "another site" of theirs
+            let roster = host.take_back_roster()?;
+            if !roster.is_null() {
+                removed["roster"] = roster;
+            }
             host.move_record(&removed)
         }
         // the DNS key is not on this host: the plan stops before the DNS step, or it was
@@ -1490,6 +1500,23 @@ impl RemoveHost for HostRemover {
         write_whole(Path::new(&to), &text, 0o600)?;
         let from = format!("{}/{}.json", self.records, self.spec.code);
         fs::remove_file(&from).map_err(|e| format!("{from}: {e}"))
+    }
+
+    fn take_back_roster(&mut self) -> Result<Value, String> {
+        let path = Path::new(crate::sitecreatecmd::OPENED).join(format!("{}.json", self.spec.code));
+        let opening: Value = match fs::read_to_string(&path) {
+            Ok(text) => {
+                serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
+            }
+            // a site opened before openings were kept, or by hand: no roster of its own
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Value::Null),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        crate::cfdns::take_back_roster(
+            &crate::sitecreatecmd::HostPaths::host(),
+            &self.spec.code,
+            &opening,
+        )
     }
 
     fn list_dir(&mut self, dir: &str) -> Result<Option<Vec<String>>, String> {
@@ -2117,6 +2144,8 @@ mod tests {
         /// Destroying also rewrites the backup schedule.
         destroy_touches_schedule: bool,
         moved: Option<Value>,
+        /// What taking a first site's roster back answers.
+        roster: Value,
         /// Every path on the made-up host's disk that step 10 looks at.
         files: Vec<String>,
         /// A path that `remove_path` answers Ok for without removing.
@@ -2155,6 +2184,7 @@ mod tests {
             no_effect: None,
             destroy_touches_schedule: false,
             moved: None,
+            roster: Value::Null,
             files: FILES.iter().map(|f| (*f).to_owned()).collect(),
             sticky: None,
             refused: None,
@@ -2304,6 +2334,9 @@ mod tests {
             Ok(
                 json!({ "site": "site9", "ct": 119, "ip": "10.77.0.19", "hosts": "www.example.com" }),
             )
+        }
+        fn take_back_roster(&mut self) -> Result<Value, String> {
+            Ok(self.roster.clone())
         }
         fn move_record(&mut self, removed: &Value) -> Result<(), String> {
             if self.did("move_record") {
@@ -2535,6 +2568,35 @@ mod tests {
             h.steps,
             ["unserve", "archive", "stop", "destroy", "firewall", "lists", "record"]
         );
+    }
+
+    /// Removing a first site takes its roster back and the removed record says how; a site
+    /// whose opening wrote no roster says nothing of one (roster-in-open 7, f163c L3).
+    #[test]
+    fn a_removed_first_site_s_record_says_what_became_of_its_roster() {
+        for (word, kept) in [
+            (json!("removed"), json!("removed")),
+            (Value::Null, Value::Null),
+        ] {
+            let pl = place(if word.is_null() {
+                "roster-none"
+            } else {
+                "roster-back"
+            });
+            let mut h = fake();
+            h.roster = word;
+            let plan = sealed(&pl, &mut h, true);
+            apply(
+                &pl,
+                &plan,
+                &spec(),
+                "www.example.com",
+                &mut h,
+                "20261111T120000Z",
+            )
+            .unwrap();
+            assert_eq!(h.moved.clone().unwrap()["roster"], kept);
+        }
     }
 
     #[test]

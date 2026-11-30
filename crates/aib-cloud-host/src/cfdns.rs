@@ -542,7 +542,12 @@ pub(crate) fn find_owner<R: Runner>(
     let text = fs::read_to_string(&paths.cloudflare)
         .map_err(|e| format!("{KEY_UNSET}: {}: {}", paths.cloudflare.display(), e.kind()))?;
     let (creds, _) = creds_for(&paths.cloudflare, domain, &text)?;
-    let others = others_accounts(paths, tenant)?;
+    let mut others = others_accounts(paths, tenant)?;
+    // the platform's own account is never a customer's: a name under the entry's zone
+    // (or any zone of that account) stops at account_of_another_customer (f163c roster M1)
+    if let Some(own) = env_get(&text, ENTRY_ACCOUNT_KEY).filter(|a| !a.is_empty()) {
+        others.push(own);
+    }
     let names = sitedns::zone_candidates(domain);
     let mut found = Vec::new();
     {
@@ -573,7 +578,9 @@ pub(crate) fn find_owner<R: Runner>(
     }))
 }
 
-/// The roster the DNS step of a first site writes: the opening found its account
+/// The roster the DNS step of a first site writes (under the host lock, [`crate::opstore`]:
+/// one operation at a time on the host, so two first sites cannot both find an account
+/// free and write it; f163c roster L1): the opening found its account
 /// (`roster_new`, from the plan), this host finds it again now and the two must be the same
 /// account; then the customer's roster gets that one account (a new file, or the field
 /// added to a roster without one, nothing else of it changed), and is read back strictly.
@@ -724,6 +731,10 @@ fn write_roster_file(paths: &HostPaths, file: &Path, text: &str, made: bool) -> 
         let _ = fs::remove_file(&tmp);
     } else {
         fs::rename(&tmp, file).map_err(|e| format!("{}: {e}", file.display()))?;
+        // the mode given at open is masked by the umask: the roster's own is set again
+        // (f163c roster L2)
+        fs::set_permissions(file, fs::Permissions::from_mode(mode))
+            .map_err(|e| format!("{}: {e}", file.display()))?;
     }
     Ok(())
 }
@@ -2122,7 +2133,8 @@ mod tests {
             json!({"tenant_id": NEW_T, "members": [], "emails": ["a@example.test"]}).to_string(),
         )
         .unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        // group-writable: a umask of 022 alone would take that away (f163c roster L2)
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o664)).unwrap();
         let made = write_first_roster(&mut FakeCf::new(), &p, DOMAIN, &first_opening())
             .unwrap()
             .unwrap();
@@ -2134,7 +2146,7 @@ mod tests {
         );
         assert_eq!(
             fs::metadata(&file).unwrap().permissions().mode() & 0o777,
-            0o640
+            0o664
         );
     }
 
@@ -2200,5 +2212,22 @@ mod tests {
         );
         // an opening that wrote no roster: nothing
         assert_eq!(take_back_roster(&p, CODE, &opening()).unwrap(), Value::Null);
+    }
+
+    /// The platform's own account (the entry's) is never written into a customer's
+    /// roster: a name under one of its zones stops (f163c roster M1).
+    #[test]
+    fn the_platform_s_own_account_is_never_a_customer_s() {
+        let root = scratch("ro-own");
+        let p = paths(&root);
+        fs::remove_file(p.rosters.join("t-aaa.json")).unwrap();
+        let mut env = fs::read_to_string(&p.cloudflare).unwrap();
+        env.push_str(&format!("CF_ENTRY_ACCOUNT={ACC}\n"));
+        fs::write(&p.cloudflare, env).unwrap();
+        let e = find_owner(&mut FakeCf::new(), &p, DOMAIN, NEW_T).unwrap_err();
+        assert!(e.starts_with(sitedns::ACCOUNT_OF_ANOTHER), "{e}");
+        let e = write_first_roster(&mut FakeCf::new(), &p, DOMAIN, &first_opening()).unwrap_err();
+        assert!(e.starts_with(sitedns::ACCOUNT_OF_ANOTHER), "{e}");
+        assert!(!p.rosters.join(format!("{NEW_T}.json")).exists());
     }
 }
