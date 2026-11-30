@@ -16,8 +16,8 @@ rc '            (true, false) => Code::HopRefused,' \
    '            (true, false) => Code::TargetRefused, // knife' \
    an_ssh_that_ended_is_one_of_seven_and_a_wrong_host_key_is_never_unreachable
 # RC3 a refusal that does not tell its side is guessed
-rc '        return match (*user == hop_user, *user == target_user) {' \
-   '        return match (*user == hop_user || true, *user == target_user) { // knife' \
+rc '            (false, true) => Code::TargetRefused,' \
+   '            (false, true) => Code::TargetRefused, _ if true => Code::HopRefused, // knife' \
    an_ssh_that_ended_is_one_of_seven_and_a_wrong_host_key_is_never_unreachable
 # RC4 which side refused leaves the paired page
 rc '        Some(_) => "not_ok",' \
