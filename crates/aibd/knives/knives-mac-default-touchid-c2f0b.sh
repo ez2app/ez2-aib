@@ -14,7 +14,7 @@ ms() { python3 -I scripts/knife.py crates/aibd/src/selfcheck.rs "$1" "$2" --expe
 mi() { python3 -I scripts/knife.py crates/aibd/src/install.rs "$1" "$2" --expect-fail "install::tests::$3" \
   -- cargo test -p aibd --locked --lib "install::tests::$3"; }
 mc() { python3 -I scripts/knife.py crates/aibd/src/ctl.rs "$1" "$2" --expect-fail "ctl::tests::$3" \
-  -- cargo test -p aibd --locked --lib "ctl::tests::$3"; }
+  -- cargo test -p aibd --locked --bin aibd "ctl::tests::$3"; }
 # MT1 (K1 K2) macOS is not a system that proves the owner: unset pairing / owner asks stay off on a Mac
 mp '    matches!(os, "windows" | "macos")' '    matches!(os, "windows")' \
    a_mac_aibd_pairs_through_its_fingerprint_unless_told_otherwise
