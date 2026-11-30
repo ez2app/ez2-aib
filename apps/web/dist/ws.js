@@ -1808,15 +1808,18 @@
     S.upd = S.upd || {}; if (S.upd.at && Date.now() - S.upd.at < UPD_EVERY) return; S.upd.at = Date.now();
     act('update_check', {}).then((r) => { S.upd.info = r && typeof r === 'object' ? r : null; renderSoft(); }).catch(() => {});
   }
-  // Andy 11-30:停上去 / 打開升級視窗看過一次,紅點和呼吸光就收起來,AIB 下次重開前不再亮;出了更新的版本號再亮。
+  // Andy 11-30:點 AIB 字框 / 紅點、或打開升級視窗算看過(只停上去不算),紅點和呼吸光就收起來,AIB 下次重開前不再亮;出了更新的版本號再亮。
   // 記在 aibd 記憶體(update_seen / update_check 的 seen 布林,08de5 eb8a8b658d;aibd 重啟就清),不寫檔、不用瀏覽器儲存。舊 aibd 沒有 ⇒ 只記到這一頁重新整理
   const updSeen = (n) => !!n && !!S.upd && (S.upd.seenVer === n.latest || !!(S.upd.info && S.upd.info.seen === true && S.upd.info.latest === n.latest));
   function updMarkSeen() {
     const n = updNew(); if (!n || updSeen(n)) return;
     S.upd.seenVer = n.latest;
-    const e = typeof document !== 'undefined' && document.querySelector && document.querySelector('.brandt.hasnew'); if (e && e.classList) e.classList.add('updseen'); // 不重畫:停著的卡不能閃掉
+    const e = typeof document !== 'undefined' && document.querySelector && document.querySelector('.brandt.hasnew'); if (e && e.classList) e.classList.add('updseen'); // 不重畫:開著的卡不能閃掉
     if (hasAct('update_seen') === true) act('update_seen', { version: n.latest }).catch(() => {});
   }
+  // 頁面的定時器會整塊重畫;卡是靠滑鼠停著才開的,換了元素就消失、升級鈕按不到 ⇒ 重畫時正開著的卡用 hold 接著開,滑鼠移到別處才收
+  const updHold = () => !!(typeof document !== 'undefined' && document.querySelector && document.querySelector('.brandt.hasnew:hover, .brandt.hasnew.hold'));
+  function updUnhold(e) { const h = document.querySelector('.brandt.hold'), t = e && e.target; if (h && !(t && t.closest && t.closest('.brandt'))) h.classList.remove('hold'); }
   const updOnBrand = (e) => { const t = e && e.target; if (t && t.closest && t.closest('.brandt.hasnew')) updMarkSeen(); };
   const updCardHtml = (n) => `<div class="ucard"><div class="uvv"><span>${esc(n.current || '?')}</span><i aria-hidden="true">→</i><b>${esc(n.latest)}</b></div>${n.date ? `<div class="udt">${esc(updW('pub'))} ${esc(n.date)}</div>` : ''}<button type="button" class="go" data-updopen="1">${esc(updW('go'))}</button></div>`;
   function updOpen() {
@@ -1912,7 +1915,7 @@
     const say = v ? (VER_NOW[typeof askLang === 'function' ? askLang() : 'zh-TW'] || VER_NOW['zh-TW']) + v : '';
     const on = S.brandText != null; // 重畫整頁時動畫停在同一格
     const n = typeof updNew === 'function' ? updNew() : null; // 有新版:光圈 + 標記,版本提示換成升級卡
-    if (n) return `<div class="brandt big hasnew${updSeen(n) ? ' updseen' : ''}" role="group" tabindex="0" aria-label="${esc(uiW('brand') + (v ? ' · ' + say : '') + ' · ' + updW('has', n.latest))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span><i class="bnew" aria-hidden="true"></i>${updCardHtml(n)}</div>`;
+    if (n) return `<div class="brandt big hasnew${updSeen(n) ? ' updseen' : ''}${updHold() ? ' hold' : ''}" role="group" tabindex="0" aria-label="${esc(uiW('brand') + (v ? ' · ' + say : '') + ' · ' + updW('has', n.latest))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span><i class="bnew" aria-hidden="true"></i>${updCardHtml(n)}</div>`;
     return `<div class="brandt big${v ? ' hasver' : ''}" role="img"${v ? ' tabindex="0"' : ''} aria-label="${esc(uiW('brand') + (v ? ' · ' + say : ''))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span>${v ? `<span class="tip" role="tooltip">${esc(say)}</span>` : ''}</div>`;
   }
   const langPref = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { return 'auto'; } };
@@ -12162,6 +12165,7 @@
   }, 2000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });
   document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });
-  ['pointerover', 'focusin', 'click'].forEach((t) => document.addEventListener(t, (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); }));
+  document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
+  document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKey === 'function' && updKey(e)) e.preventDefault(); });
 })();

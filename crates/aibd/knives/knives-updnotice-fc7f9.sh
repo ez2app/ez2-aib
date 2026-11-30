@@ -67,6 +67,14 @@ kc 'animation:brdot 4.2s ease-in-out infinite}' '}'
 kc '.brandt.hasnew.updseen .bnew{display:none}' '.brandt.hasnew.updseen .bnew{opacity:1}'
 # UP28 不理 aibd 記得的看過
 k 'S.upd.info.seen === true &&' 'false &&'
+# UP29 停上去就當看過
+k 'document.addEventListener('\''click'\'', (e) => { if (typeof updOnBrand' '['\''pointerover'\'', '\''click'\''].forEach((t) => document.addEventListener(t, (e) => { if (typeof updOnBrand === '\''function'\'') updOnBrand(e); })); document.addEventListener('\''x'\'', (e) => { if (typeof updOnBrand'
+# UP30 重畫後開著的卡消失
+k '${updHold() ? '\'' hold'\'' : '\'''\''}' ''
+# UP31 移開了卡還不收
+k 'h.classList.remove('\''hold'\'');' ';'
+# UP32 hold 的卡不顯示
+kc '.brandt.hasnew.hold .ucard,' ''
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-updnotice-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-updnotice-fc7f9: 全咬"

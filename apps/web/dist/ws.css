@@ -2353,7 +2353,7 @@ label.rvr{cursor:pointer}
 .brandt .ucard .uvv{display:flex;gap:8px;align-items:center;font-size:14px}.brandt .ucard .uvv b{color:var(--gold);font-size:16px}
 .brandt .ucard .udt{color:var(--dim)}
 .brandt .ucard .go{width:calc(100% - 28px);min-height:34px;font-size:14px;cursor:pointer}
-.brandt.hasnew:hover .ucard,.brandt.hasnew:focus-visible .ucard,.brandt .ucard:focus-within{opacity:1;pointer-events:auto}
+.brandt.hasnew:hover .ucard,.brandt.hasnew.hold .ucard,.brandt.hasnew:focus-visible .ucard,.brandt .ucard:focus-within{opacity:1;pointer-events:auto}
 .updlg{width:min(560px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--panel);border:2px solid var(--gold);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
 .updlg h3{margin:0;font-size:18px}
 .updlg .ucmp{display:flex;align-items:center;gap:10px}.updlg .ucmp div{display:flex;flex-direction:column;flex:1;min-width:0;overflow-wrap:anywhere;border:1px solid var(--line2);border-radius:10px;padding:8px 12px}.updlg .ucmp .new{border-color:var(--gold)}.updlg .ucmp b{font-size:17px}.updlg small{color:var(--dim)}

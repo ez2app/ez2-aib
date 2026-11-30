@@ -4349,7 +4349,7 @@ lateChecks.push((async () => {
   const mk = (o = {}) => { const calls = [], timers = [], reply = {}; let now = 1e9;
     const box = vm.createContext({ S: { version: { version: '0.2.0-preview.12' }, upd: o.upd }, uiW: () => 'AIB 多 AI 工作區', askLang: () => o.lang || 'zh-TW', esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), hasAct: (t) => (o.acts || []).includes(t), render: () => 0, renderSoft: () => 0, errText: () => 'x', fpWin: () => !!o.win, Date: { now: () => now }, setTimeout: (f) => { timers.push(f); return 1; },
       act: async (t, body) => { calls.push([t, body]); const r = reply[t]; if (r instanceof Error) throw r; return r; }, fingerAct: async (t, body) => { calls.push(['fp:' + t, body]); const r = reply['fp:' + t]; if (r instanceof Error) throw r; return r || {}; } });
-    vm.runInContext(ws.slice(a, b) + '\nthis.F = { UPD_W, updNew, updTick, updOpen, updDlgHtml, updGo, updClick, updKey, brandHtml, updMarkSeen, updSeen, updOnBrand };', box);
+    vm.runInContext(ws.slice(a, b) + '\nthis.F = { UPD_W, updNew, updTick, updOpen, updDlgHtml, updGo, updClick, updKey, brandHtml, updMarkSeen, updSeen, updOnBrand, updUnhold };', box);
     return { box, F: box.F, S: box.S, calls, timers, reply, pass: (ms) => { now += ms; } }; };
   const INFO = { current: '0.2.0-preview.12', latest: '0.2.0-preview.13', newer: true, published_at: '2026-12-01T03:00:00Z', url: 'https://github.com/ez2app/ez2-aib/releases/tag/aibd-v0.2.0-preview.13' };
   const u = mk(); ok(['en', 'ja', 'ko'].every((l) => Object.keys(u.F.UPD_W['zh-TW']).every((k) => u.F.UPD_W[l][k]) && Object.keys(u.F.UPD_W['zh-TW'].s).join() === 'download,verify,approve,backup,swap,restart,confirm_or_roll_back' && Object.keys(u.F.UPD_W['zh-TW'].s).every((k) => u.F.UPD_W[l].s[k]) && Object.keys(u.F.UPD_W['zh-TW'].ph).every((k) => u.F.UPD_W[l].ph[k])), 'reason: upd_four_languages');
@@ -4357,15 +4357,19 @@ lateChecks.push((async () => {
   u.S.upd = { info: Object.assign({}, INFO, { url: 'https://evil.example/aib' }) }; ok(u.F.updNew().url === '', 'reason: upd_url_only_our_release_page');
   u.S.upd = { info: INFO }; const h = u.F.brandHtml();
   ok(h.startsWith('<div class="brandt big hasnew" role="group" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12 · 有新版本 0.2.0-preview.13">') && h.includes('<i class="bnew" aria-hidden="true"></i>') && h.includes('<span>0.2.0-preview.12</span><i aria-hidden="true">→</i><b>0.2.0-preview.13</b>') && h.includes('發版日期 2026-12-01') && h.includes('data-updopen="1">升級</button>') && !h.includes('class="tip"'), 'reason: upd_brand_card ' + h);
-  // 看過就收(Andy 挑丙):停上去 / 開視窗算看過;只告訴 aibd 一次;更新的版本號再亮;aibd 記得的照它
+  // 看過就收(Andy 挑丙):點字框 / 開視窗算看過,停上去不算;只告訴 aibd 一次;更新的版本號再亮;aibd 記得的照它
   { const q = mk({ upd: { info: INFO }, acts: ['update_seen'] }); q.reply.update_seen = {}; const brandEl = { cls: [], classList: { add: (c) => brandEl.cls.push(c) } };
     q.box.document = { querySelector: (s) => (s === '.brandt.hasnew' ? brandEl : null) };
-    q.F.updOnBrand({ target: { closest: () => null } }); ok(!q.calls.length && !q.F.brandHtml().includes(' updseen'), 'reason: upd_other_hover_is_not_seen');
+    q.F.updOnBrand({ target: { closest: () => null } }); ok(!q.calls.length && !q.F.brandHtml().includes(' updseen'), 'reason: upd_click_elsewhere_is_not_seen');
     q.F.updOnBrand({ target: { closest: (s) => (s === '.brandt.hasnew' ? {} : null) } }); q.F.updMarkSeen();
     ok(brandEl.cls.join() === 'updseen' && q.calls.length === 1 && JSON.stringify(q.calls[0]) === '["update_seen",{"version":"0.2.0-preview.13"}]' && q.F.brandHtml().startsWith('<div class="brandt big hasnew updseen"') && q.F.brandHtml().includes('data-updopen="1"'), 'reason: upd_seen_once_card_stays ' + JSON.stringify(q.calls));
     q.S.upd.info = Object.assign({}, INFO, { latest: '0.2.0-preview.14' }); ok(!q.F.brandHtml().includes(' updseen'), 'reason: upd_newer_version_lights_again');
     q.S.upd = { info: Object.assign({}, INFO, { seen: true }) }; ok(q.F.brandHtml().includes('hasnew updseen'), 'reason: upd_seen_from_aibd_after_reload'); q.S.upd = { info: Object.assign({}, INFO, { seen: false }) }; ok(!q.F.brandHtml().includes(' updseen'), 'reason: upd_unseen_from_aibd_still_lit');
     const o = mk({ upd: { info: INFO } }); o.F.updOpen(); ok(!o.calls.some(([t]) => t === 'update_seen') && o.F.brandHtml().includes('hasnew updseen'), 'reason: upd_open_counts_as_seen'); }
+  // 重畫時開著的卡接著開,滑鼠移到別處才收(定時器直接整頁重畫)
+  { const q = mk({ upd: { info: INFO } }); let on = null; const gone = []; q.box.document = { querySelector: (s) => (on && s.split(', ').includes(on) ? { classList: { remove: (c) => gone.push(c) } } : null) };
+    ok(!q.F.brandHtml().includes(' hold'), 'reason: upd_card_not_held_by_itself'); for (const k of ['.brandt.hasnew:hover', '.brandt.hasnew.hold']) { on = k; ok(q.F.brandHtml().startsWith('<div class="brandt big hasnew hold"'), 'reason: upd_card_survives_a_redraw ' + k); }
+    on = '.brandt.hold'; q.F.updUnhold({ target: { closest: () => ({}) } }); ok(!gone.length, 'reason: upd_held_while_pointer_is_on_it'); q.F.updUnhold({ target: { closest: () => null } }); ok(gone.join() === 'hold', 'reason: upd_released_when_pointer_leaves'); }
   // 查新版:aibd 沒有這個 act 不叫;有就 6 小時一次
   { const t = mk(); t.F.updTick(); ok(!t.calls.length, 'reason: upd_check_needs_act');
     const t2 = mk({ acts: ['update_check'] }); t2.reply.update_check = INFO; t2.F.updTick(); t2.F.updTick(); t2.pass(5 * 3600000); t2.F.updTick(); ok(t2.calls.length === 1, 'reason: upd_check_six_hours'); t2.pass(3600000); t2.F.updTick(); ok(t2.calls.length === 2, 'reason: upd_check_again_later'); }
@@ -4403,7 +4407,8 @@ lateChecks.push((async () => {
   ok(/\.brandt \.bnew\{[^}]*background:var\(--red\);[^}]*animation:brdot 4\.2s ease-in-out infinite\}/.test(css) && /@keyframes brdot\{0%,85\.714%,100%\{[^}]*\}42\.857%\{[^}]*\}\}/.test(css), 'reason: upd_dot_breathes_with_the_title');
   ok(/\.brandt\.big\.hasnew\.updseen,\.brandt\.big\.hasnew\.updseen \.btype\{animation:none;box-shadow:none\}/.test(css) && /\.brandt\.hasnew\.updseen \.bnew\{display:none\}/.test(css), 'reason: upd_seen_puts_the_light_out');
   ok((css.match(/\.updseen/g) || []).length === 3, 'reason: upd_seen_class_is_its_own');
-  ok(ws.includes("['pointerover', 'focusin', 'click'].forEach((t) => document.addEventListener(t, (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); }));") && !/localStorage[^\n]*upd|upd[^\n]*localStorage/i.test(ws.slice(ws.indexOf('const UPD_URL'), ws.indexOf('const VER_NOW'))), 'reason: upd_seen_wired_without_browser_storage');
+  ok(ws.includes("document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });") && !/(pointerover|mouseover|focusin)[^\n]*updOnBrand/.test(ws) && !ws.includes("['pointerover'") && !/localStorage[^\n]*upd|upd[^\n]*localStorage/i.test(ws.slice(ws.indexOf('const UPD_URL'), ws.indexOf('const VER_NOW'))), 'reason: upd_seen_wired_without_browser_storage');
+  ok(ws.includes("document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });") && css.includes('.brandt.hasnew:hover .ucard,.brandt.hasnew.hold .ucard,'), 'reason: upd_held_card_is_shown_and_released');
   ok(ws.includes("if (typeof updTick === 'function') updTick();") && ws.includes("${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;") && ws.includes("update_apply: (b) => ['升級 AIB', [['版本', '以系統確認視窗為準', true]") && ws.includes("if (typeof updKey === 'function' && updKey(e)) e.preventDefault();") && ws.includes('render(); updFocus();') && ws.includes('return !S.add && !(S.upd && S.upd.dlg) && '), 'reason: upd_wired');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
