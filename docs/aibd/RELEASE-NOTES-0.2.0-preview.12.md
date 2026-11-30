@@ -29,8 +29,10 @@
 - 從現在的 `aib` 匯入全部資料並取代。
 
 ## 這一版的驗證（照實）
-- macOS（Apple 晶片）與 Windows x64（一台實體 Windows 11 電腦）：整套編譯檢查與測試，在升版號前一刻的程式碼上跑過、全過；這一版只多了版號與說明文件。
-- 還沒驗：Linux；Windows 上的變種測試；另外一批會碰到這次改動的變種測試；發版檔案的實際操作走查。
+- 雲端那一輪在這一版最終的程式碼上跑：Linux、macOS、Windows 的整套編譯檢查與測試，以及 Linux 與 macOS 的變種測試；全過才合併發版。
+- 較早一輪（在加入頁面測試修正、頁面引導的一處小改與 Windows 安裝說明之前的程式碼上）：macOS（Apple 晶片）整套 5881 項過、0 項失敗；一台實體 Windows 11 電腦整套 4764 項過、0 項失敗；macOS 上的變種測試 1956 把全部咬到，沒有一把是因為編不過才算咬到。
+- 頁面測試改成起 node 時關掉背景編譯：node 結束時偶爾會卡住，讓變種測試跑到時限。跑不完的一律算失敗，不算咬到。
+- 還沒驗：Windows 上的變種測試。
 
 ## In English
 
@@ -54,8 +56,10 @@
 - Importing everything from the current `aib` and replacing it.
 
 ### What was verified (as it is)
-- macOS (Apple silicon) and Windows x64 (a physical Windows 11 PC): the full lint and test suite ran on the code just before the version bump and passed; this version adds only the version number and these notes.
-- Not verified yet: Linux; the mutation tests on Windows; a further set of mutation tests touching this version's changes; a hands-on walk of the release files.
+- The cloud run is on this version's final code: the full lint and test suite on Linux, macOS and Windows, and the mutation tests on Linux and macOS. It has to pass before this version is merged and released.
+- An earlier run (on the code before the page-test fixes, one small change to the page guide and the Windows install notes): on macOS (Apple silicon) 5881 tests passed, 0 failed; on a physical Windows 11 PC 4764 passed, 0 failed; on macOS all 1956 mutation tests caught their mutant, none counted only because it failed to build.
+- The page tests now start node with background compiling turned off: node sometimes hung while exiting, which ran mutation tests into their time limit. A run that does not finish counts as a failure, never as a catch.
+- Not verified yet: the mutation tests on Windows.
 
 ### Before you update
 - From preview.11 the database does not change format. From preview.9 or earlier, the first start changes it (migration 0007) and preview.9 cannot open it afterwards: stop aibd and back up the whole data folder first (see below).
