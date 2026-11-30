@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# RO7-RO16 (6770f 11-30; RO14-RO16 f163c roster M1 / L2 / L3; DESIGN-roster-in-first-site-6770f-1129 1-7, 3e53b pre-read; Andy 11-29 07:46): a customer's
+# RO7-RO18 (6770f 11-30; RO17-RO18 ebab8 #908 knife-anchors; RO14-RO16 f163c roster M1 / L2 / L3; DESIGN-roster-in-first-site-6770f-1129 1-7, 3e53b pre-read; Andy 11-29 07:46): a customer's
 # first site finds its account from the name alone at the plan, carries it into the opening record, finds it again at
 # the dns step before the roster is written, and abandoning it takes the roster back only as written.
 # Each knife, put in, must turn its test red. Run from the repo root.
@@ -52,3 +52,11 @@ rc '        fs::set_permissions(file, fs::Permissions::from_mode(mode))' \
 rr '                removed["roster"] = roster;' \
    '                let _ = roster; // knife' \
    a_removed_first_site_s_record_says_what_became_of_its_roster
+# RO17 the account found at the dns step is not kept in the opening record (ebab8 #908 knife-anchors)
+rc '        crate::sitecreatecmd::write_record(opening, &spec.code, record)?;' \
+   '        let _ = opening; // knife' \
+   a_dns_step_stopped_after_the_roster_still_keeps_what_it_wrote
+# RO18 a roster file that says it is another customer's is used all the same
+rc '    if tenant != roster.tenant_id {' \
+   '    if tenant != roster.tenant_id && false { // knife' \
+   a_roster_that_names_another_customer_is_not_used

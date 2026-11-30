@@ -457,7 +457,7 @@ fn tenant_roster(
             b.as_str()
         )
     })?;
-    if roster.tenant_id != tenant {
+    if tenant != roster.tenant_id {
         return Err(format!(
             "{}: {} is not {tenant}'s roster",
             sitedns::OWNER_UNKNOWN,
@@ -840,7 +840,8 @@ pub fn dns_step(
     // a first site whose plan found its account: the roster is written now, before any add
     if let Some(made) = write_first_roster(runner, paths, &domain, record)? {
         record["roster_made"] = made;
-        crate::sitecreatecmd::write_record(&paths.creating, &spec.code, record)?;
+        let opening = &paths.creating;
+        crate::sitecreatecmd::write_record(opening, &spec.code, record)?;
     }
     let accounts = customer_accounts(paths, record)?;
     let mut cf = Cf::new(runner, creds, &paths.cf_ledger, &spec.code).with_entry(entry.clone());
@@ -2067,6 +2068,22 @@ mod tests {
         assert!(e.starts_with(sitedns::ZONE_NOT_FOUND), "{e}");
     }
 
+    /// A roster file under one customer's name that says it is another's is not used: the
+    /// owner is unknown, never taken from it.
+    #[test]
+    fn a_roster_that_names_another_customer_is_not_used() {
+        let root = scratch("ro-other-id");
+        let p = paths(&root);
+        fs::copy(
+            p.rosters.join("t-aaa.json"),
+            p.rosters.join(format!("{NEW_T}.json")),
+        )
+        .unwrap();
+        let e = owner_needed(&p, NEW_T).unwrap_err();
+        assert!(e.starts_with(sitedns::OWNER_UNKNOWN), "{e}");
+        assert!(e.contains("is not t-bbb's roster"), "{e}");
+    }
+
     /// A roster that names accounts is used as it is: the host never adds one to it.
     #[test]
     fn a_roster_that_names_accounts_is_never_added_to() {
@@ -2117,6 +2134,22 @@ mod tests {
         assert!(cf.fed[first_post..]
             .iter()
             .all(|c| !c.contains("&status=active\"")));
+    }
+
+    /// A dns step that stops after the roster was written has already kept `roster_made` in
+    /// the opening record, so abandoning the site can take the roster back.
+    #[test]
+    fn a_dns_step_stopped_after_the_roster_still_keeps_what_it_wrote() {
+        let root = scratch("ro-write-stop");
+        let p = paths(&root);
+        fs::remove_file(p.rosters.join("t-aaa.json")).unwrap();
+        let mut cf = FakeCf::new();
+        cf.ssl = "flexible";
+        let mut rec = first_opening();
+        assert!(dns_step(&mut cf, &p, &spec(), &mut rec).is_err());
+        assert!(p.rosters.join(format!("{NEW_T}.json")).exists());
+        assert_eq!(saved(&p)["roster_made"]["made"], true);
+        assert_eq!(saved(&p)["roster_made"]["account"], ACC);
     }
 
     /// A roster without the field gets that one field; nothing else of it changes, its
