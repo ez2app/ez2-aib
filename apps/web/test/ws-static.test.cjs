@@ -5422,7 +5422,7 @@ lateChecks.push((async () => {
       hasAct: (t) => (o.acts || ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_host_remove']).includes(t),
       act: async (t, body) => { calls.push([t, body]); const r = reply[t]; if (r instanceof Error) throw r; return typeof r === 'function' ? r(body) : r; },
       fingerAct: async (t, body) => { calls.push(['fp:' + t, body]); const r = reply[t]; if (r instanceof Error) throw r; return r; } };
-    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.F = { EZ_W, ezHtml, ezAdd, ezRead, ezRemove, ezClick, ezS, ezLoad, ezCode, ezTyped };', box); return box; };
+    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.F = { EZ_W, ezHtml, ezAdd, ezRead, ezRemove, ezClick, ezS, ezLoad, ezCode, ezTyped, ezAlerts, ezAlertHtml };', box); return box; };
   const tick = () => new Promise((r) => setImmediate(r));
   const keys = (o) => Object.keys(o).sort().join();
   const q0 = mk(); ok(Object.keys(q0.F.EZ_W['zh-TW'].e).filter((k) => !['private_key', 'fail'].includes(k)).join() === (ws.split('const EZ_CODES = [')[1] || '').split(']')[0].replace(/'| /g, ''), 'reason: ez_every_backend_code_has_words');
@@ -5456,7 +5456,7 @@ lateChecks.push((async () => {
     await p.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: 'b.example.tw' } }) }); h = p.F.ezHtml();
     ok(ran().includes('{"id":"h1","action":"site","site":"b.example.tw"}') && ran().includes('{"id":"h1","action":"usage"}') && h.includes('200 · 0.4 秒') && h.includes('還沒有備份紀錄') && h.includes('>my-plugin<') && h.includes('<span class="ezln">—</span>') && !h.includes('203.0.113.9') && !h.includes('boom') && h.includes('記憶體 0.0') === false && h.includes('記憶體 1.0 GB / 2.0 GB') && h.includes('CPU 13%'), 'reason: ez_site_panel_fields ' + h.slice(0, 1600));
     ok(/<button type="button" class="go" disabled[^>]*>登入後台/.test(h) && /<button type="button" class="k" disabled[^>]*>清快取/.test(h) && !p.calls.some(([t]) => /^fp:/.test(t)), 'reason: ez_write_buttons_off_until_batch2');
-    const n0 = ran().length; await p.F.ezRead('h1', 'status'); await p.F.ezRead('h1', 'site'); await p.F.ezRead('h1', 'site', { site: 'a b' }); await p.F.ezRead('h1', 'usage', { site: 'b.example.tw' }); ok(ran().length === n0, 'reason: ez_only_four_read_actions');
+    await tick(); await tick(); const n0 = ran().length; await p.F.ezRead('h1', 'status'); await p.F.ezRead('h1', 'site'); await p.F.ezRead('h1', 'site', { site: 'a b' }); await p.F.ezRead('h1', 'usage', { site: 'b.example.tw' }); ok(ran().length === n0, 'reason: ez_only_four_read_actions');
     await p.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'use' } }) }); h = p.F.ezHtml();
     ok(h.includes('<b>5.0 GB</b><span>整台磁碟合計</span>') && h.includes('磁碟 2.0 GB · 記憶體 讀不到 · CPU 讀不到'), 'reason: ez_usage_unread_not_zero ' + h.slice(0, 1200));
     await p.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'plan' } }) }); h = p.F.ezHtml(); await tick(); h = p.F.ezHtml();
@@ -5464,6 +5464,23 @@ lateChecks.push((async () => {
     p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, disk_cap: 5.5e9, sites_cap: 3 } : { done: true, sites: [], usage: [] }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); h = p.F.ezHtml();
     ok(h.includes('ezkv warn') && h.includes('ezbar warn') && h.includes('<span>方案到期日</span><b>方案未載明</b>'), 'reason: ez_plan_over_80_and_no_term ' + h.slice(0, 1600));
     ok(['en', 'ja', 'ko'].every((l) => ['tabPlan', 'pNone', 'pTerm', 'pCard', 'unread', 'eT_fatal'].every((k) => mk({ lang: l }).F.EZ_W[l][k] && mk({ lang: l }).F.EZ_W[l][k] !== q0.F.EZ_W['zh-TW'][k])), 'reason: ez_r2_words_translated');
+  }
+  { // 批 1 通知(定稿第 13 / 16 節):授權 ≤ 3 天、磁碟 >= 80%;右下浮一次、右上留到按知道了;已讀記 localStorage
+    const p = mk(), store = {}, pushed = []; p.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } }; p.ntPush = (o) => pushed.push(o);
+    const soon = Math.floor(Date.now() / 1000) + 2 * 86400, far = Math.floor(Date.now() / 1000) + 30 * 86400;
+    p.F.ezS().list = [Object.assign({}, row, { id: 'h1', expires_at: soon }), Object.assign({}, row, { id: 'h2', code: 'abcd0002', expires_at: far }), Object.assign({}, row, { id: 'h3', code: 'abcd0003', expires_at: soon, state: 'expired' })];
+    p.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: [{ domain: 'a.example.tw', health: 'running' }] } : x.action === 'usage' ? { done: true, usage: [{ domain: 'a.example.tw', disk_used: x.id === 'h2' ? 85e8 : 1e8 }] } : x.action === 'plan' ? { done: true, disk_cap: 1e10 } : null);
+    for (let i = 0; i < 4; i++) { p.F.ezHtml(); await tick(); await tick(); }
+    let L = p.F.ezAlerts();
+    ok(L.length === 2 && L.some((a) => a.id.startsWith('ez:h1:exp:') && a.text.includes('還剩 2 天')) && L.some((a) => a.id.startsWith('ez:h2:use80:') && a.text.includes('85%(8.5 GB / 10.0 GB)')) && !L.some((a) => a.id.startsWith('ez:h3')), 'reason: ez_alerts_expiry_and_80 ' + JSON.stringify(L));
+    ok(pushed.length === 2 && pushed.every((o) => o.kind === 'ez'), 'reason: ez_alert_toast_once_per_id ' + pushed.length);
+    let a = p.F.ezAlertHtml(); ok((a.match(/data-ez="ack"/g) || []).length === 2 && a.includes('class="rdcard ezal"'), 'reason: ez_alert_in_decide_box');
+    const id2 = L.find((x) => x.id.startsWith('ez:h2')).id;
+    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'ack', ezal: 'ez:h1:rm -rf:2026-01-01' } }) }); ok(p.F.ezAlerts().length === 2, 'reason: ez_alert_ack_only_known_shape');
+    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'ack', ezal: id2 } }) }); L = p.F.ezAlerts();
+    ok(L.length === 1 && JSON.parse(store['aib.ez.alert.seen']).includes(id2), 'reason: ez_alert_ack_remembered');
+    const p2 = mk(); p2.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } }; p2.F.ezS().list = [Object.assign({}, row, { expires_at: soon })]; ok(p2.F.ezAlerts().length === 1, 'reason: ez_alert_works_without_storage');
+    ok(ws.includes("const all = Math.max(n, evCount(1, evByCls())) + (rdc ? 1 : 0) + ezn,") && ws.includes('const rd = rdc + ezal;'), 'reason: ez_alert_counted_in_badge');
   }
   q.reply.ez2_host_run = ezE('ez2_refused'); delete q.F.ezS().run.h1; q.F.ezHtml(); await tick(); await tick(); ok(q.F.ezHtml().includes('主機不允許這個動作'), 'reason: ez_run_error_words');
   for (const [state, want] of [['expired', '測試碼已過期'], ['no_endpoint', '還沒準備好']]) { q.F.ezS().list[0].state = state; ok(/data-ezt="sites"[^>]* disabled/.test(q.F.ezHtml()) && q.F.ezHtml().includes(want), 'reason: ez_card_state ' + state); }

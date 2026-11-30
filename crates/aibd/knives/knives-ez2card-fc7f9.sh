@@ -70,6 +70,16 @@ k 'ezNum(P.sites_cap) !== null ? String(P.sites_cap) : ezW('"'"'pNone'"'"')' 'St
 k 'kv(ezW('"'"'pTerm'"'"'), term || ezW('"'"'pNone'"'"'))' 'kv(ezW('"'"'pTerm'"'"'), term || ezDay(h.expires_at))'
 # EZ30 負數 / 非數字也當用量(CPU -3% 上畫面)
 k 'typeof v === '"'"'number'"'"' && isFinite(v) && v >= 0 ? v : null' 'typeof v === '"'"'number'"'"' ? v : null'
+# EZ31 用量 80% 不提醒
+k 'if (pct >= 80) out.push(' 'if (pct >= 101) out.push('
+# EZ32 按了知道了還一直在
+k 'const seen = ezSeen(); return out.filter((a) => !seen.has(a.id));' 'return out;'
+# EZ33 每次重畫都再浮一次
+k 'if (!E.pushed.has(a.id)) { E.pushed.add(a.id);' 'if (true) { E.pushed.add(a.id);'
+# EZ34 提醒不算進右上件數
+k '+ (rdc ? 1 : 0) + ezn,' '+ (rdc ? 1 : 0),'
+# EZ35 授權快到期不提醒
+k 'left !== null && left >= 0 && left <= 3 && day' 'left !== null && left >= 0 && left <= -1 && day'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ez2card-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ez2card-fc7f9: 全咬"
