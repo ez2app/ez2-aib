@@ -2321,3 +2321,60 @@ label.rvr{cursor:pointer}
 .srcol button:disabled{opacity:.45;cursor:not-allowed}
 .hssite{display:flex;flex-direction:column;align-items:flex-start;gap:6px;overflow-wrap:anywhere}
 .hssite .k.danger{color:var(--red);border-color:var(--red)}
+
+/* 版本號提示:品牌字外觀不變,只在滑到 / 鍵盤停住時浮出 */
+.brandt.hasver{position:relative}
+.brandt .tip{display:none;font-weight:400;top:calc(100% + 8px)}
+.brandt.hasver:hover .tip,.brandt.hasver:focus-visible .tip{display:block}
+
+/* 左上大字 AIB 與打字展開(Andy 11-30)。高度跟原本品牌字一樣;展開那一層蓋在上面往右長,不推右邊的計數 */
+.brandt.big{position:relative;font-size:22px;font-weight:900;letter-spacing:.06em;line-height:28.5px;padding:3px 16px}
+.brandt.big .bmark{display:block}
+.brandt.big .btype{position:absolute;top:-2px;left:-2px;min-width:calc(100% + 4px);box-sizing:border-box;z-index:4;display:flex;align-items:center;justify-content:flex-start;gap:2px;white-space:nowrap;padding:3px 16px;border-radius:9px;border:2px solid #000;background:var(--gold);color:var(--gold-ink);font-size:18px;letter-spacing:.02em;line-height:28px}
+.brandt.big .btype[hidden]{display:none}
+.brandt.big .bcur{display:inline-block;width:2px;height:18px;background:var(--gold-ink);opacity:.7}
+.brandt.big .tip{font-size:12px;letter-spacing:0;line-height:1.5}
+@media (prefers-reduced-motion:reduce){.brandt.big .btype{display:none}}
+
+/* 有新版:大字 AIB 外圈柔和呼吸(3.6 秒一呼吸、不閃)+ 右上 ↑;停上去 / 鍵盤停住出升級卡。減少動態:靜態光圈 */
+/* Andy:亮起與暗下一樣緩,最暗停一下:亮 1.8s、暗 1.8s、停 0.6s */
+.brandt.big.hasnew{animation:brbreath 4.2s ease-in-out infinite}
+.brandt.big.hasnew .btype{animation:brbreath 4.2s ease-in-out infinite}
+@keyframes brbreath{0%,85.714%,100%{box-shadow:0 0 0 1px rgba(232,185,58,.25),0 0 6px 1px rgba(232,185,58,.15)}42.857%{box-shadow:0 0 0 4px rgba(232,185,58,.55),0 0 18px 6px rgba(232,185,58,.45)}}
+/* 新版標記(Andy 挑丙):不放字的紅點,跟字框同節奏呼吸(4.2 秒、亮暗對稱);看過就和光暈一起收掉 */
+.brandt .bnew{position:absolute;top:-6px;right:-6px;z-index:6;width:12px;height:12px;border-radius:50%;background:var(--red);box-shadow:0 0 0 2px var(--panel),0 0 3px 3px rgba(226,96,90,.3);animation:brdot 4.2s ease-in-out infinite}
+@keyframes brdot{0%,85.714%,100%{box-shadow:0 0 0 2px var(--panel),0 0 3px 3px rgba(226,96,90,.3)}42.857%{box-shadow:0 0 0 2px var(--panel),0 0 10px 6px rgba(226,96,90,.75)}}
+.brandt.big.hasnew.updseen,.brandt.big.hasnew.updseen .btype{animation:none;box-shadow:none}
+.brandt.hasnew.updseen .bnew{display:none}
+@media (prefers-reduced-motion:reduce){.brandt .bnew{animation:none}}
+.brandt .ucard{position:absolute;top:100%;left:0;z-index:60;padding-top:10px;opacity:0;pointer-events:none;font-size:13px;font-weight:400;letter-spacing:0;line-height:1.5;white-space:nowrap;color:var(--text)}
+.brandt .ucard::after{content:"";position:absolute;inset:10px 0 0;z-index:-1;background:var(--panel);border:1px solid var(--gold);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.brandt .ucard>*{margin:8px 14px}
+.brandt .ucard .uvv{display:flex;gap:8px;align-items:center;font-size:14px}.brandt .ucard .uvv b{color:var(--gold);font-size:16px}
+.brandt .ucard .udt{color:var(--dim)}
+.brandt .ucard .go{width:calc(100% - 28px);min-height:34px;font-size:14px;cursor:pointer}
+.brandt.hasnew:hover .ucard,.brandt.hasnew.hold .ucard,.brandt.hasnew:focus-visible .ucard,.brandt .ucard:focus-within{opacity:1;pointer-events:auto}
+.updlg{width:min(560px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--panel);border:2px solid var(--gold);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
+.updlg h3{margin:0;font-size:18px}
+.updlg .ucmp{display:flex;align-items:center;gap:10px}.updlg .ucmp div{display:flex;flex-direction:column;flex:1;min-width:0;overflow-wrap:anywhere;border:1px solid var(--line2);border-radius:10px;padding:8px 12px}.updlg .ucmp .new{border-color:var(--gold)}.updlg .ucmp b{font-size:17px}.updlg small{color:var(--dim)}
+.updlg .usec{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.updlg .unotes{align-self:stretch;max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px 10px}.updlg .unotes pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 10px;font:13px/1.5 -apple-system,"PingFang TC",sans-serif}
+.updlg .usteps{margin:0;padding-left:20px}.updlg .ustop{color:var(--gold)}.updlg .ubk{display:flex;gap:8px;align-items:center;font-weight:700;flex:1 1 100%}.updlg .uact .apn{flex:1 1 100%}.updlg .uver{flex:1 1 100%;font-size:12px;color:var(--dim)}.updlg .unoown{border:1px solid var(--gold);border-radius:10px;padding:10px 12px}
+.updlg .uphase{font-weight:700;color:var(--gold)}.updlg .uact{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;position:sticky;bottom:-18px;margin:0 -18px -18px;padding:12px 18px;background:var(--panel);border-top:1px solid var(--line)}.updlg .uact .go{min-height:40px;font-size:15px}
+@media (prefers-reduced-motion:reduce){.brandt.big.hasnew,.brandt.big.hasnew .btype{animation:none;box-shadow:0 0 0 3px rgba(232,185,58,.5)}}
+
+/* Ez2 主機(貼測試碼) */
+.ezbox{margin-top:8px}
+.ezc{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0}
+.ezn{color:var(--gold)}
+.ezrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.ezrow .k.on{border-color:var(--gold)}
+.ezbox .k,.ezbox .go{min-height:44px;padding:4px 14px;font-size:12.5px;box-sizing:border-box}
+.ezbox .ezct{min-height:44px;box-sizing:border-box}
+.ezdisk{margin-top:6px;font-size:12.5px;font-weight:600}
+.ezbox .apn,.ezbox .trm{font-size:12px}
+.ezme{word-break:break-all}
+.ezct{width:9em;min-height:28px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:2px 8px}
+.ezform{margin-top:6px}
+.ezcode{width:100%;box-sizing:border-box;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:12px/1.4 ui-monospace,Menlo,monospace;word-break:break-all;resize:vertical}
+.ezout{max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.4 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin:6px 0 0}

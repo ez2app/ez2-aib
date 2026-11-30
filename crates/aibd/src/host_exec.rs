@@ -241,8 +241,8 @@ pub fn run_in(
     if let Some(d) = cwd {
         c.current_dir(d);
     }
+    crate::hosts::child_env(&mut c);
     c.args(args)
-        .env_clear()
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

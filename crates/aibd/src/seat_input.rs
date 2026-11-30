@@ -68,6 +68,9 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_move::MOVE,
     crate::seat_move::UNMOVE,
     crate::handoff_latest::KIND,
+    crate::update_check::KIND,
+    crate::update_check::COMPARE,
+    crate::update_check::SEEN,
     crate::test_host_web::LIST,
     crate::managed_host_web::LIST,
     crate::managed_host_web::CANDIDATES,
@@ -98,6 +101,11 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::test_host_web::ADD,
     crate::managed_host_web::ADD,
     crate::managed_host_web::REMOVE,
+    crate::ez2_host::KEY_ACT,
+    crate::ez2_host::ADD,
+    crate::ez2_host::LIST,
+    crate::ez2_host::RUN,
+    crate::ez2_host::REMOVE,
     crate::site_register::KIND,
     crate::test_host_web::REMOVE,
     crate::net_card_web::LIST,
@@ -1154,6 +1162,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::managed_host_web::ADD
             | crate::managed_host_web::REMOVE),
         ) => {
+            if crate::managed_host_web::only_carried(held_as_user_page(&page).await, page.carried) {
+                return crate::managed_host_web::refuse_pair_carried();
+            }
             if held_as_user_page(&page).await || page.carried {
                 return crate::managed_host_web::refuse_page_only();
             }
@@ -1167,9 +1178,33 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 _ => crate::managed_host_web::remove(st, body, by).await,
             };
         }
+        // 「＋ 加入 Ez2 主機」(IFACE-ez2-host-card-aibd-c2f0b-1130): the built-in page in this
+        // pairing only; taking a test code then needs the owner's fingerprint
+        Some(
+            k @ (crate::ez2_host::KEY_ACT
+            | crate::ez2_host::ADD
+            | crate::ez2_host::LIST
+            | crate::ez2_host::RUN
+            | crate::ez2_host::REMOVE),
+        ) => {
+            if held_as_user_page(&page).await || page.carried {
+                return crate::ez2_host::refuse_page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return match k {
+                crate::ez2_host::KEY_ACT => crate::ez2_host::key(st).await,
+                crate::ez2_host::ADD => crate::ez2_host::add(st, body, by).await,
+                crate::ez2_host::LIST => crate::ez2_host::list(st).await,
+                crate::ez2_host::RUN => crate::ez2_host::run(st, body).await,
+                _ => crate::ez2_host::remove(st, body, by).await,
+            };
+        }
         // B4 (IFACE-site-first-6770f-1128 r1): the signed open-a-site sheet's container registered
         // as a test container; the built-in page in this pairing only, then the owner's fingerprint
         Some(crate::site_register::KIND) => {
+            if crate::managed_host_web::only_carried(held_as_user_page(&page).await, page.carried) {
+                return crate::site_register::pair_carried();
+            }
             if held_as_user_page(&page).await || page.carried {
                 return crate::site_register::page_only();
             }
@@ -1296,6 +1331,44 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             let by = format!("page:{}", hex(&page.digest[..8]));
             let k = kind.as_deref().unwrap_or_default();
             return crate::skills_page::page_act(st, k, body, by).await;
+        }
+        // DESIGN-update-notice-08de5-1130 slice 2 (Andy 11-30): whether a newer aibd is out, for
+        // the version mark at the top left; read only, the built-in page only
+        Some(crate::update_check::KIND) => {
+            let update_from_user_page = held_as_user_page(&page).await;
+            if update_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "whether a newer aibd is out is told to the built-in page only",
+                );
+            }
+            return crate::update_check::act(body).await;
+        }
+        // DESIGN-update-notice r3–r5 U1: the versions between this one and the newest with
+        // their release text, and the upgrade's steps; read only, the built-in page only
+        Some(crate::update_check::COMPARE) => {
+            let compare_from_user_page = held_as_user_page(&page).await;
+            if compare_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "what changed between versions is told to the built-in page only",
+                );
+            }
+            return crate::update_check::compare_act(st).await;
+        }
+        // Andy 11-30 丙: the newer version's mark was clicked; in memory, the built-in page only
+        Some(crate::update_check::SEEN) => {
+            let seen_from_user_page = held_as_user_page(&page).await;
+            if seen_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the newer version's mark is the built-in page's",
+                );
+            }
+            return crate::update_check::seen_act(body).await;
         }
         // S6 (DESIGN-s6-handofflatest-08de5-1123): the newest handoff and memory pack of a seat
         // code, names and times only; the built-in page (a carried pairing too: it only reads)

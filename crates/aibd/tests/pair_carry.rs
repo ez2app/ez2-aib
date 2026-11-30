@@ -283,6 +283,77 @@ async fn a_carried_user_page_credential_keeps_its_mark() {
         .await;
     assert_eq!(r.code, 403, "{}", r.body);
     assert_eq!(r.json["code"], "stop_built_in_page_only");
+    // ebab8 11-29 07:35: a user folder page is told `page_only` and nothing of its pairing
+    for body in carried_only_acts() {
+        let r = d
+            .call("POST", "/api/v1/act", Some(&cred), Some(&body.to_string()))
+            .await;
+        assert_eq!(r.code, 403, "reason: user_page_taken {}", r.body);
+        assert_eq!(
+            r.json["reason"], "page_only",
+            "reason: user_page_told_of_its_pairing {}",
+            r.body
+        );
+    }
+    d.shutdown().await;
+}
+
+/// The acts whose refusal of a carried pairing says so (`pair_carried`): registering a site's
+/// container and the machines handed to a partner.
+fn carried_only_acts() -> Vec<serde_json::Value> {
+    vec![
+        serde_json::json!({"type": "site_first_register", "code": "abcd-1234"}),
+        serde_json::json!({"type": "managed_host_list"}),
+        serde_json::json!({"type": "managed_host_candidates", "kind": "test"}),
+    ]
+}
+
+/// ebab8 11-29 07:35 (Andy pressed 登記 once for nothing): the built-in page whose pairing was
+/// carried over an update is refused these acts as before, and told why in a word of its own,
+/// `pair_carried`, not `page_only` (which the page reads as 「不是內建頁」). Nothing was read or
+/// asked: the answer names no machine and opens no owner check.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_carried_built_in_page_is_told_its_pairing_is_from_before_the_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let cred = d.page(true).await;
+    // in this pairing the same acts are not refused for the page (whatever they then answer)
+    for body in carried_only_acts() {
+        let r = d
+            .call("POST", "/api/v1/act", Some(&cred), Some(&body.to_string()))
+            .await;
+        assert!(
+            r.json["reason"] != "pair_carried" && r.json["reason"] != "page_only",
+            "reason: this_pairing_refused_as_not_the_page {}",
+            r.body
+        );
+    }
+    d.shutdown().await;
+    put_carry(dir.path(), &cred, false, 5);
+    let mut d = Daemon::start(dir.path()).await;
+    for body in carried_only_acts() {
+        let r = d
+            .call("POST", "/api/v1/act", Some(&cred), Some(&body.to_string()))
+            .await;
+        assert_eq!(r.code, 403, "reason: carried_pair_taken {}", r.body);
+        assert_eq!(
+            r.json["reason"], "pair_carried",
+            "reason: carried_pair_read_as_not_the_page {}",
+            r.body
+        );
+        assert_eq!(r.json["code"], "forbidden", "{}", r.body);
+        let keys: Vec<&str> = r
+            .json
+            .as_object()
+            .map(|o| o.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        assert_eq!(
+            keys,
+            ["code", "message", "reason", "request_id"],
+            "reason: refusal_says_more {}",
+            r.body
+        );
+    }
     d.shutdown().await;
 }
 

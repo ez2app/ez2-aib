@@ -69,6 +69,9 @@ for (const t of acts) {
   // 7b81e feat/trust-t1(1b6ce17d10)才有;沒進全合頭前頁面收到 unknown_act_type 就收起鈕。那片合進來後拿掉這行
   // 7b81e feat/gh-view-7b81e-1120(1dae7efafe)才有 gh_view;card_add 跟 card_note / card_set 一樣 aibd 都還沒有(預覽才畫)。合進來後拿掉
   if (t === 'gh_view' && !rust.includes('"gh_view"')) { ok(ws.includes('7b81e 1dae7efafe'), 'branch-only act is marked: ' + t); continue; }
+  // 08de5 b66f9504ef(preview.13 的 update_* 在另一支):頁面只在 version.acts 有才叫。進來後拿掉這行
+  if (/^ez2_host_(key|add|list|run|remove)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('IFACE-ez2-host-card-aibd-c2f0b-1130'), 'branch-only act is marked: ' + t); continue; }
+  if (/^update_(check|compare|apply|status|seen)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('08de5 b66f9504ef'), 'branch-only act is marked: ' + t); continue; }
   // 第 5 件:repo_push 在 7b81e 000f98afc8、pr_open 在 4de2bce5d2;頁面收到 unknown_act_type 就收鈕寫原因。進來後拿掉這行
   if ((t === 'repo_push' || t === 'pr_open') && !rust.includes('"' + t + '"')) { ok(ws.includes('7b81e 4de2bce5d2'), 'branch-only act is marked: ' + t); continue; }
   // 7ebca feat/receipt-check-7ebca-1120(4758a4702b / 62153be32a)才有 receipt_*;同上,合進來後拿掉
@@ -506,7 +509,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   ok(W('主機金鑰指紋不對,這台可能被換過') === '主機金鑰指紋不對,這台可能被換過' && W('按指紋;主機金鑰指紋 ab') === '用 Windows Hello 確認;主機金鑰指紋 ab', 'reason: fp_say_keeps_hostkey_hash ' + W('按指紋;主機金鑰指紋 ab'));
   { const G = "(typeof fpSay === 'function' ? fpSay : (t) => t)("; const miss = ["S.hint = " + G + "msg)", "return " + G + "TICK_WHY[k]", "const tickOkWhy = (t) => " + G, "return " + G + "RCP_WHY[rs]", "return " + G + "T[rs] || errText(e))", "return " + G + "TRUST_WHY[rs]", "return " + G + "MOVE_WHY[rs]", "'沒有交回:' + " + G + "SB_WHY[k] || errText(e))", "G.msg = " + G + "GHTOK_WHY[rs]", "S.pushOff = " + G + "PUSH_WHY[rs])", "? " + G + "GHTOK_WHY[rs])", "S.prOff = " + G + "PR_WHY[rs])", "const ppWhy = (e) => " + G + "PP_WHY[", "const netWhy = (e) => " + G + "NET_WHY[", "return " + G + "HS_WHY[c] || REPO_WHY[c]", "return " + G + "PT_WHY[c] || REPO_WHY[c]", ": gateWhy(e) ? " + G + "gateWhy(e))", '<div class="apn apfn">${' + G + '`¹ '].filter((x) => !ws.includes(x)); ok(!miss.length, 'reason: fp_win_why_wrapped ' + miss.join(' | ')); }
   // ebab8 13:4x 總刀:畫面上任何字面「指紋」都要經 fpSay;例外只有下面三種(新加的字不在表上 ⇒ 紅,要先分類)
-  { const SINK = ['PV_CARRIED', 'TH_ERR', 'TICK_WHY', 'tickOkWhy', 'DRV_ERR', 'REC', 'RCP_WHY', 'SB_WHY', 'PUSH_WHY', 'PR_WHY', 'GHTOK_WHY', 'TRUST_WHY', 'RELOG_WHY', 'MOVE_WHY', 'REPO_WHY', 'PP_WHY', 'NET_WHY', 'SR_W', 'ideaAnswer', 'reviewSeen']; // 顯示端已包 fpSay(fp_win_why_wrapped / fp_win_maps_wrapped 核)
+  { const SINK = ['PV_CARRIED', 'TH_ERR', 'TICK_WHY', 'tickOkWhy', 'DRV_ERR', 'REC', 'RCP_WHY', 'SB_WHY', 'PUSH_WHY', 'PR_WHY', 'GHTOK_WHY', 'TRUST_WHY', 'RELOG_WHY', 'MOVE_WHY', 'REPO_WHY', 'PP_WHY', 'NET_WHY', 'SR_W', 'UPD_W', 'EZ_W', 'ideaAnswer', 'reviewSeen']; // 顯示端已包 fpSay(fp_win_why_wrapped / fp_win_maps_wrapped 核)
     const SELF = ['FP_WIN_SAY', 'fpSay']; // 換字表本身
     const BYAIBD = ['OM_L', 'PAIR_WAIT_KK'];  // PAIR_WAIT_KK:aibd 的 key_kind 說這台是 Touch ID 才出指紋字,Windows 走 pairSay 不會讀它(pair_wait_key_kind 核); // 本人確認方式:哪一句由 aibd 回的 method 決定(Windows 一律 windows_hello,那句的「指紋」是 Windows Hello 的選項之一),不能再經 fpSay 換字;om_windows_no_choice 核
     const KEEP = [['FP_WHAT', '機器與金鑰指紋'], ['pvDialog', '預覽的指紋不對'], ['pvDialog', '這一份的指紋(sha256'], ['hsRow', '驗證窗列出指紋、真的 IP'], ['upConsent', '清單指紋'], ['hsLine', '指紋 '], // 雜湊 / 主機金鑰,不是本人確認
@@ -3050,6 +3053,8 @@ const hsChecks = (async () => {
     S.hs.reach = null; S.hs.f = null;
     // ebab8 22:1x:左欄 功能 › 主機 也有同一張表(srvOpen 一個入口、兩處叫);開在哪一處就只畫在那一處
     const LM = {}, FM = {}; let saved = 0; ctx.lFoldMap = () => LM; ctx.fFoldMap = () => FM; ctx.lSave = () => { saved++; }; ctx.TH_G = { 'zh-TW': { title: '主機' } }; ctx.askLang = () => 'zh-TW';
+    // 90856 11-30 整頁量測:有 Ez2 主機卡時不寫「還沒有登記伺服器」
+    store.reply.managed_host_list = { hosts: [] }; await F.hsLoad(); { const sv = S.ez; S.ez = null; const n0 = F.srvHtml(); S.ez = { list: [{ id: 'z1', code: 'c1' }] }; const n1 = F.srvHtml(); S.ez.list = []; const n2 = F.srvHtml(); S.ez = sv; ok(n0.includes('還沒有登記伺服器') && !n1.includes('還沒有登記伺服器') && n2.includes('還沒有登記伺服器'), 'reason: srv_none_hidden_when_ez2_card'); }
     store.reply.managed_host_list = { hosts: [{ id: 'h1', name: '測試機', addr: '10.0.0.5', port: 22, user: 'ops', kind: 'test_container' }, { id: 's1', name: 'srv-a', addr: '192.0.2.20', port: 22, user: 'aibreach', kind: 'server' }] }; await F.hsLoad();
     // Andy 11-29 07:28 / 07:38:左欄主機模組重新設計 —— 一台一張卡(狀態點 + 名字 + 下一步 + 三步進度),位址 / 使用者 / SHA256 點開才出,說明收合,不寫死字(HS_W 四語)
     ctx.HR_CODES = ['ok', 'no_key', 'no_answer', 'refused', 'unexpected']; ctx.gW = () => ({ no_answer: '連不到(逾時)' }); let hrN = 0, glN = 0; ctx.hrCheck = async () => { hrN++; }; ctx.guideLoad = () => { glN++; return Promise.resolve(); }; store.has.host_reach = true;
@@ -4305,7 +4310,110 @@ lateChecks.push((async () => {
 { const T = 'crates/aibd/tests', bad = []; let seen = 0;
   fs.readdirSync(path.join(root, T)).filter((f) => f.endsWith('.rs')).forEach((f) => { const s = read(path.join(T, f)); for (let at = s.indexOf('Command::new("node")'); at >= 0; at = s.indexOf('Command::new("node")', at + 1)) { let seg = s.slice(at, s.indexOf(';', at) + 1); if (/let mut node = $/.test(s.slice(Math.max(0, at - 15), at))) seg += s.slice(at + seg.length, s.indexOf(';', at + seg.length) + 1); if (seg.includes('"-e"')) continue; seen++; if (!seg.includes('"--no-concurrent-sparkplug"')) bad.push(f); } });
   ok(seen >= 4 && !bad.length, 'reason: page_node_without_sparkplug_off ' + seen + ' ' + bad.join(' ')); }
-Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
+// 版本號提示片 1 + 打字動畫(Andy 11-30)
+{ const a = ws.indexOf('  const VER_NOW = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function brandHtml()')) + 5;
+  const S = { version: { version: '0.2.0-preview.12' } }; let lang = 'zh-TW', still = false, timers = [], now = 1000000;
+  const btx = { textContent: '' }, btype = { hidden: true, querySelector: () => btx };
+  const doc = { hidden: false, activeElement: null, dlg: null, querySelector: (q) => (q === 'dialog[open]' ? doc.dlg : q === '.brandt .btype' ? btype : null) };
+  const W = { 'zh-TW': 'AIB 多 AI 工作區', en: 'AIB Multi-AI Workspace', ja: 'AIB マルチAIワークスペース', ko: 'AIB 멀티 AI 워크스페이스' };
+  const box = vm.createContext({ S, uiW: () => W[lang], askLang: () => lang, esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), document: doc, matchMedia: () => ({ matches: still }), setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, Date: { now: () => now }, Math });
+  vm.runInContext(ws.slice(a, b) + '\nthis.F = { brandHtml, VER_NOW, BRAND_T, brandFrames, brandWords, brandPlay, brandBack, brandMayPlay };', box);
+  const F = box.F;
+  const h = F.brandHtml();
+  ok(h === '<div class="brandt big hasver" role="img" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true" hidden><span class="btx"></span><i class="bcur"></i></span><span class="tip" role="tooltip">目前版本 0.2.0-preview.12</span></div>', 'reason: ver_tip_shows_version ' + h);
+  lang = 'en'; ok(F.brandHtml().includes('>Current version 0.2.0-preview.12<') && ['zh-TW', 'en', 'ja', 'ko'].every((l) => F.VER_NOW[l]), 'reason: ver_tip_four_languages'); lang = 'zh-TW';
+  for (const bad of [undefined, null, {}, { version: '' }, { version: 5 }, { version: '<img src=x>' }, { version: 'x'.repeat(41) }]) { S.version = bad; const x = F.brandHtml(); ok(!x.includes('class="tip"') && !x.includes('tabindex') && x.includes('aria-label="AIB 多 AI 工作區"') && x.includes('>AIB</span>'), 'reason: ver_tip_none_without_a_version ' + JSON.stringify(bad)); }
+  // 畫格:(先等)→ AIB → AI Basic → AI Best → 完整名稱 → AIB 停一下才收;每一步只多或少一個字;節奏照 Andy「太快,再慢一點」
+  for (const l of ['zh-TW', 'en', 'ja', 'ko']) { lang = l; const fr = F.brandFrames(F.brandWords()), holds = fr.filter((x) => x.ms === 2350).map((x) => x.t), total = fr.reduce((n2, x) => n2 + x.ms, 0);
+    ok(fr[0].t === null && fr[0].ms === 1500 && fr[fr.length - 1].t === 'AIB' && fr[fr.length - 1].ms === 1000 && JSON.stringify(holds) === JSON.stringify(['AI Basic', 'AI Best', W[l]]), 'reason: brand_frames_order ' + l + ' ' + holds.join('|'));
+    ok(fr.slice(2).every((x, i) => Math.abs(Array.from(x.t).length - Array.from(fr[i + 1].t || 'AIB').length) <= 1) && total >= 12000 && total <= 17000 && fr.slice(1, -1).every((x) => x.ms === 2350 || (x.key ? x.ms === 150 : x.ms === 75)), 'reason: brand_frames_pace ' + l + ' ' + total); }
+  lang = 'zh-TW'; S.version = { version: '1' };
+  // 播一輪:跑完收回(那一層藏起來);播放中重畫停在同一格;播到一半不重開
+  ok(F.brandPlay() === true && btype.hidden === true && F.brandPlay() === false, 'reason: brand_play_starts_once'); // 先等 1.5 秒,還不蓋上
+  { const t0 = timers.shift(); ok(t0[1] === 1500, 'reason: brand_waits_before_typing'); t0[0](); } ok(btype.hidden === false && F.brandHtml().includes('<span class="btype" aria-hidden="true"><span class="btx">'), 'reason: brand_rerender_keeps_frame');
+  let seen = [], guard = 0; while (timers.length && guard++ < 200) { const t = timers.shift(); t[0](); seen.push(btx.textContent); }
+  ok(seen.includes('AI Basic') && seen.includes('AI Best') && seen.includes('AIB 多 AI 工作區') && btype.hidden === true && S.brandText === null && S.brandRun === null, 'reason: brand_play_ends_back_to_aib');
+  // 不播:減少動態、分頁在背景、正在打字、有彈窗
+  const no = (why) => { S.brandRun = null; ok(F.brandPlay() === false && !timers.length, 'reason: brand_stays_quiet_' + why); };
+  still = true; no('reduced_motion'); still = false; doc.hidden = true; no('hidden'); doc.hidden = false;
+  doc.activeElement = { tagName: 'TEXTAREA', value: '打到一半' }; no('typing'); doc.activeElement = { tagName: 'TEXTAREA', value: '' }; ok(F.brandMayPlay() === true, 'reason: brand_empty_box_is_not_typing'); doc.activeElement = null;
+  doc.dlg = {}; no('dialog'); doc.dlg = null; S.add = {}; no('add_window'); S.add = null;
+  // 回到前景:30 分內不播,滿 30 分才播
+  S.brandAt = now; now += 29 * 60000; F.brandBack(); ok(!timers.length, 'reason: brand_back_too_soon'); now += 60000; F.brandBack(); ok(timers.length === 1, 'reason: brand_back_after_half_hour'); timers = []; S.brandRun = null; S.brandText = null;
+  const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+  ok(/\.brandt \.tip\{display:none;/.test(css) && /\.brandt\.hasver:hover \.tip,\.brandt\.hasver:focus-visible \.tip\{display:block\}/.test(css), 'reason: ver_tip_hidden_until_hover_or_focus');
+  ok(!/\.brandt[^{},]*:focus(?!-visible)[^{},]*\.tip/.test(css), 'reason: ver_tip_not_stuck_after_click');
+  ok(/\.brandt\.big \.btype\{position:absolute;[^}]*white-space:nowrap;/.test(css) && /\.brandt\.big \.btype\[hidden\]\{display:none\}/.test(css) && /@media \(prefers-reduced-motion:reduce\)\{\.brandt\.big \.btype\{display:none\}\}/.test(css), 'reason: brand_overlay_does_not_push');
+  ok(ws.includes('<div class="bar0">${brandHtml()}${counts()}'), 'reason: ver_tip_wired');
+  ok(ws.includes("if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); }") && ws.includes("document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });"), 'reason: brand_play_wired');
+}
+// 新版提示與升級視窗(Andy 11-30;08de5 b66f9504ef r3)
+{ const a = ws.indexOf('  const UPD_URL = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function brandHtml()')) + 5;
+  const mk = (o = {}) => { const calls = [], timers = [], reply = {}; let now = 1e9;
+    const box = vm.createContext({ S: { version: { version: '0.2.0-preview.12' }, upd: o.upd }, uiW: () => 'AIB 多 AI 工作區', askLang: () => o.lang || 'zh-TW', esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), hasAct: (t) => (o.acts || []).includes(t), render: () => 0, renderSoft: () => 0, errText: () => 'x', fpWin: () => !!o.win, Date: { now: () => now }, setTimeout: (f) => { timers.push(f); return 1; },
+      act: async (t, body) => { calls.push([t, body]); const r = reply[t]; if (r instanceof Error) throw r; return r; }, fingerAct: async (t, body) => { calls.push(['fp:' + t, body]); const r = reply['fp:' + t]; if (r instanceof Error) throw r; return r || {}; } });
+    vm.runInContext(ws.slice(a, b) + '\nthis.F = { UPD_W, updNew, updTick, updOpen, updDlgHtml, updGo, updClick, updKey, brandHtml, updMarkSeen, updSeen, updOnBrand, updUnhold };', box);
+    return { box, F: box.F, S: box.S, calls, timers, reply, pass: (ms) => { now += ms; } }; };
+  const INFO = { current: '0.2.0-preview.12', latest: '0.2.0-preview.13', newer: true, published_at: '2026-12-01T03:00:00Z', url: 'https://github.com/ez2app/ez2-aib/releases/tag/aibd-v0.2.0-preview.13' };
+  const u = mk(); ok(['en', 'ja', 'ko'].every((l) => Object.keys(u.F.UPD_W['zh-TW']).every((k) => u.F.UPD_W[l][k]) && Object.keys(u.F.UPD_W['zh-TW'].s).join() === 'download,verify,approve,backup,swap,restart,confirm_or_roll_back' && Object.keys(u.F.UPD_W['zh-TW'].s).every((k) => u.F.UPD_W[l].s[k]) && Object.keys(u.F.UPD_W['zh-TW'].ph).every((k) => u.F.UPD_W[l].ph[k])), 'reason: upd_four_languages');
+  for (const bad of [null, Object.assign({}, INFO, { newer: false }), Object.assign({}, INFO, { disabled: true }), Object.assign({}, INFO, { latest: '<img>' }), Object.assign({}, INFO, { newer: 'yes' })]) { u.S.upd = { info: bad }; ok(u.F.updNew() === null && !u.F.brandHtml().includes('hasnew'), 'reason: upd_only_when_newer ' + JSON.stringify(bad)); }
+  u.S.upd = { info: Object.assign({}, INFO, { url: 'https://evil.example/aib' }) }; ok(u.F.updNew().url === '', 'reason: upd_url_only_our_release_page');
+  u.S.upd = { info: INFO }; const h = u.F.brandHtml();
+  ok(h.startsWith('<div class="brandt big hasnew" role="group" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12 · 有新版本 0.2.0-preview.13">') && h.includes('<i class="bnew" aria-hidden="true"></i>') && h.includes('<span>0.2.0-preview.12</span><i aria-hidden="true">→</i><b>0.2.0-preview.13</b>') && h.includes('發版日期 2026-12-01') && h.includes('data-updopen="1">升級</button>') && !h.includes('class="tip"'), 'reason: upd_brand_card ' + h);
+  // 看過就收(Andy 挑丙):點字框 / 開視窗算看過,停上去不算;只告訴 aibd 一次;更新的版本號再亮;aibd 記得的照它
+  { const q = mk({ upd: { info: INFO }, acts: ['update_seen'] }); q.reply.update_seen = {}; const brandEl = { cls: [], classList: { add: (c) => brandEl.cls.push(c) } };
+    q.box.document = { querySelector: (s) => (s === '.brandt.hasnew' ? brandEl : null) };
+    q.F.updOnBrand({ target: { closest: () => null } }); ok(!q.calls.length && !q.F.brandHtml().includes(' updseen'), 'reason: upd_click_elsewhere_is_not_seen');
+    q.F.updOnBrand({ target: { closest: (s) => (s === '.brandt.hasnew' ? {} : null) } }); q.F.updMarkSeen();
+    ok(brandEl.cls.join() === 'updseen' && q.calls.length === 1 && JSON.stringify(q.calls[0]) === '["update_seen",{"version":"0.2.0-preview.13"}]' && q.F.brandHtml().startsWith('<div class="brandt big hasnew updseen"') && q.F.brandHtml().includes('data-updopen="1"'), 'reason: upd_seen_once_card_stays ' + JSON.stringify(q.calls));
+    q.S.upd.info = Object.assign({}, INFO, { latest: '0.2.0-preview.14' }); ok(!q.F.brandHtml().includes(' updseen'), 'reason: upd_newer_version_lights_again');
+    q.S.upd = { info: Object.assign({}, INFO, { seen: true }) }; ok(q.F.brandHtml().includes('hasnew updseen'), 'reason: upd_seen_from_aibd_after_reload'); q.S.upd = { info: Object.assign({}, INFO, { seen: false }) }; ok(!q.F.brandHtml().includes(' updseen'), 'reason: upd_unseen_from_aibd_still_lit');
+    const o = mk({ upd: { info: INFO } }); o.F.updOpen(); ok(!o.calls.some(([t]) => t === 'update_seen') && o.F.brandHtml().includes('hasnew updseen'), 'reason: upd_open_counts_as_seen'); }
+  // 重畫時開著的卡接著開,滑鼠移到別處才收(定時器直接整頁重畫)
+  { const q = mk({ upd: { info: INFO } }); let on = null; const gone = []; q.box.document = { querySelector: (s) => (on && s.split(', ').includes(on) ? { classList: { remove: (c) => gone.push(c) } } : null) };
+    ok(!q.F.brandHtml().includes(' hold'), 'reason: upd_card_not_held_by_itself'); for (const k of ['.brandt.hasnew:hover', '.brandt.hasnew.hold']) { on = k; ok(q.F.brandHtml().startsWith('<div class="brandt big hasnew hold"'), 'reason: upd_card_survives_a_redraw ' + k); }
+    on = '.brandt.hold'; q.F.updUnhold({ target: { closest: () => ({}) } }); ok(!gone.length, 'reason: upd_held_while_pointer_is_on_it'); q.F.updUnhold({ target: { closest: () => null } }); ok(gone.join() === 'hold', 'reason: upd_released_when_pointer_leaves'); }
+  // 查新版:aibd 沒有這個 act 不叫;有就 6 小時一次
+  { const t = mk(); t.F.updTick(); ok(!t.calls.length, 'reason: upd_check_needs_act');
+    const t2 = mk({ acts: ['update_check'] }); t2.reply.update_check = INFO; t2.F.updTick(); t2.F.updTick(); t2.pass(5 * 3600000); t2.F.updTick(); ok(t2.calls.length === 1, 'reason: upd_check_six_hours'); t2.pass(3600000); t2.F.updTick(); ok(t2.calls.length === 2, 'reason: upd_check_again_later'); }
+  // 舊 aibd(沒有 update_apply):只說明與發版頁連結,沒有確認鈕、沒有指令
+  { const o = mk({ upd: { info: INFO } }); o.F.updOpen(); const d = o.F.updDlgHtml();
+    ok(!d.includes('data-updgo') && !d.includes('data-updbackup') && d.includes('跟你的 AI 說「幫我更新 AIB」') && d.includes('href="' + INFO.url + '"') && !/<code|curl |aibd update|brew |sudo /.test(d), 'reason: upd_old_aibd_no_button_no_command ' + d);
+    const w = mk({ upd: { info: INFO }, win: true }); w.F.updOpen(); ok(w.F.updDlgHtml().includes('AIB-Setup.exe'), 'reason: upd_old_aibd_windows_words'); }
+  lateChecks.push((async () => { const tick = () => new Promise((r) => setImmediate(r));
+    const g = mk({ upd: { info: INFO }, acts: ['update_compare', 'update_apply', 'update_status', 'owner_method_status'] }); g.reply.owner_method_status = { method: 'biometry', key_kind: 'touch_id' };
+    // aibd U1(d12011b1b2b)的回答形狀:versions 由舊到新、may_be_more、releases、plan 只有代號
+    g.reply.update_compare = { current: '0.2.0-preview.12', versions: [{ version: '0.2.0-preview.13', published_at: INFO.published_at, notes: '<img src=x onerror=1> 修好‮一​件', truncated: true, signed: false }, { version: '0.2.0-preview.14', published_at: INFO.published_at, notes: '再新一版', truncated: false, signed: false }], may_be_more: true, seats_running: 3, host_seats: 1, releases: 'https://github.com/ez2app/ez2-aib/releases', plan: ['download', 'verify', 'approve', 'backup', 'swap', 'restart', 'confirm_or_roll_back', 'rm -rf'] };
+    g.F.updOpen(); await tick(); let d = g.F.updDlgHtml();
+    ok(d.includes('&#60;img src=x onerror=1&#62; 修好一件') && !d.includes('<img') && !/[‮​]/.test(d) && d.includes('太長,這裡只顯示前段') && d.indexOf('0.2.0-preview.14</b><pre>') < d.indexOf('0.2.0-preview.13</b><pre>'), 'reason: upd_notes_are_text');
+    ok(d.includes('可能還有更早的版本沒列在這裡') && d.includes('href="https://github.com/ez2app/ez2-aib/releases" target'), 'reason: upd_may_be_more');
+    ok((d.match(/<li>/g) || []).length === 7 && d.includes('<li>請你本人確認</li>') && d.includes('這些說明沒有簽章') && d.includes('版本以系統確認視窗為準') && !d.includes('rm -rf') && d.includes('會停下 3 個開著的 AI 席;重啟後 AIB 會試著接回 · 其中管主機的 1 個要你按「再啟動」') && d.includes('data-updbackup="1" checked') && d.includes('<div class="uver">這個檔案跟 GitHub 上的發版一致;還沒有程式簽章 · AIB 不會在頁面上要你的密碼</div>') && d.includes('data-updgo="1">按指紋升級</button>') && !/type="password"/.test(d), 'reason: upd_dialog_plan_backup_verify ' + d);
+    { const q = mk({ upd: { info: INFO }, acts: ['update_compare'] }); q.reply.update_compare = { versions: [{ version: '0.2.0-preview.13', notes: 'n', signed: true }] }; q.F.updOpen(); await tick(); ok(!q.F.updDlgHtml().includes('這些說明沒有簽章'), 'reason: upd_signed_notes_not_marked'); }
+    { const q = mk({ upd: { info: INFO }, acts: ['update_compare'] }); q.reply.update_compare = { current: '0.2.0-preview.12', error: 'check_first' }; q.F.updOpen(); await tick(); ok(q.F.updDlgHtml().includes('讀不到版本說明'), 'reason: upd_check_first_says_so'); }
+    g.F.updClick({ closest: (q) => (q === '[data-updbackup]' ? { checked: false } : null) }); ok(g.F.updDlgHtml().includes('不勾也會留上一版供退回'), 'reason: upd_unticked_says_what_stays');
+    g.F.updClick({ closest: (q) => (q === '[data-updbackup]' ? { checked: true } : null) });
+    g.reply.update_status = { phase: 'restart' }; await g.F.updGo(); await tick();
+    const sent = g.calls.filter(([t]) => t === 'fp:update_apply'); ok(sent.length === 1 && JSON.stringify(sent[0][1]) === '{"backup":true}', 'reason: upd_apply_asks_the_person ' + JSON.stringify(sent));
+    d = g.F.updDlgHtml(); ok(d.includes('重啟中…') && d.includes('data-updgo="1" disabled') && g.timers.length === 1, 'reason: upd_progress_shown');
+    g.reply.update_status = new Error('down'); g.timers.shift()(); await tick(); ok(g.timers.length === 1, 'reason: upd_poll_survives_restart');
+    g.reply.update_status = { phase: 'rolled_back' }; g.timers.shift()(); await tick(); ok(g.F.updDlgHtml().includes('已換回上一版') && !g.timers.length, 'reason: upd_end_state_stops_polling');
+    // 鈕字跟著本人確認方式;沒有 ⇒ 不出鈕、不送、出說明卡
+    for (const [own, win, want] of [[{ method: 'password', key_kind: 'login_password' }, false, '輸入登入密碼升級'], [{ method: 'windows_hello', key_kind: null }, true, '用 Windows Hello 升級']]) { const q = mk({ upd: { info: INFO }, win, acts: ['update_apply', 'owner_method_status'] }); q.reply.owner_method_status = own; q.F.updOpen(); await tick(); ok(q.F.updDlgHtml().includes('data-updgo="1">' + want + '</button>'), 'reason: upd_button_words_follow_the_method ' + want); }
+    for (const [win, words] of [[true, '設定 → 帳戶 → 登入選項'], [false, '這台 Mac 現在沒有可用的本人確認方式']]) { const q = mk({ upd: { info: INFO }, win, acts: ['update_apply', 'owner_method_status'] }); q.reply.owner_method_status = { method: 'unknown', key_kind: null }; q.F.updOpen(); await tick(); const z = q.F.updDlgHtml(); await q.F.updGo();
+      ok(!z.includes('data-updgo') && z.includes(words) && z.includes('AIB 不會在頁面上要你的密碼') && !/type="password"/.test(z) && z.includes('href="ms-settings:signinoptions"') === win && !q.calls.some(([t]) => t === 'fp:update_apply'), 'reason: upd_no_owner_method_no_button ' + win + ' ' + z.slice(-300)); }
+    { const q = mk({ upd: { info: INFO } }); q.F.updOpen(); ok(q.F.updKey({ key: 'a' }) === false && q.F.updDlgHtml() !== '' && q.F.updKey({ key: 'Escape' }) === true && q.F.updDlgHtml() === '', 'reason: upd_escape_closes'); }
+    const no = mk({ upd: { info: INFO }, acts: ['update_apply', 'owner_method_status'] }); no.reply.owner_method_status = { method: 'biometry', key_kind: 'touch_id' }; no.reply['fp:update_apply'] = Object.assign(new Error('x'), { code: 'finger_cancel' }); no.F.updOpen(); await tick(); await no.F.updGo(); ok(no.F.updDlgHtml().includes('沒有升級:finger_cancel') && !no.timers.length && no.S.upd.dlg.busy === false, 'reason: upd_cancel_changes_nothing');
+    g.F.updClick({ closest: (q) => (q === '[data-updclose]' ? {} : null) }); ok(g.F.updDlgHtml() === '', 'reason: upd_close');
+  })());
+  const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+  ok(/\.brandt\.big\.hasnew\{animation:brbreath 4\.2s ease-in-out infinite\}/.test(css) && /@keyframes brbreath\{0%,85\.714%,100%\{[^}]*\}42\.857%\{[^}]*\}\}/.test(css) && /@media \(prefers-reduced-motion:reduce\)\{\.brandt\.big\.hasnew,\.brandt\.big\.hasnew \.btype\{animation:none;/.test(css), 'reason: upd_glow_breathes_or_stands_still');
+  ok(/\.brandt \.bnew\{[^}]*background:var\(--red\);[^}]*animation:brdot 4\.2s ease-in-out infinite\}/.test(css) && /@keyframes brdot\{0%,85\.714%,100%\{[^}]*\}42\.857%\{[^}]*\}\}/.test(css), 'reason: upd_dot_breathes_with_the_title');
+  ok(/\.brandt\.big\.hasnew\.updseen,\.brandt\.big\.hasnew\.updseen \.btype\{animation:none;box-shadow:none\}/.test(css) && /\.brandt\.hasnew\.updseen \.bnew\{display:none\}/.test(css), 'reason: upd_seen_puts_the_light_out');
+  ok((css.match(/\.updseen/g) || []).length === 3, 'reason: upd_seen_class_is_its_own');
+  ok(ws.includes("document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });") && !/(pointerover|mouseover|focusin)[^\n]*updOnBrand/.test(ws) && !ws.includes("['pointerover'") && !/localStorage[^\n]*upd|upd[^\n]*localStorage/i.test(ws.slice(ws.indexOf('const UPD_URL'), ws.indexOf('const VER_NOW'))), 'reason: upd_seen_wired_without_browser_storage');
+  ok(ws.includes("document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });") && css.includes('.brandt.hasnew:hover .ucard,.brandt.hasnew.hold .ucard,'), 'reason: upd_held_card_is_shown_and_released');
+  ok(ws.includes("if (typeof updTick === 'function') updTick();") && ws.includes("${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;") && ws.includes("update_apply: (b) => ['升級 AIB', [['版本', '以系統確認視窗為準', true]") && ws.includes("if (typeof updKey === 'function' && updKey(e)) e.preventDefault();") && ws.includes('render(); updFocus();') && ws.includes('return !S.add && !(S.upd && S.upd.dlg) && '), 'reason: upd_wired');
+}
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
 // 收起時一行摘要「出手 N · 在做 / 閒」、不列題目也沒有輸入框;展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數也沒有席時整格不出
 {
@@ -5305,3 +5413,58 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     }
   }
 }
+
+// ---------- Ez2 主機:貼測試碼(ebab8 11-30 15:08)----------
+lateChecks.push((async () => {
+  const a = ws.indexOf('  const EZ_W = {'), b = ws.indexOf('  // 左欄 功能 › 主機:伺服器(只檢查連線)');
+  ok(a > 0 && b > a, 'reason: ez_module_present');
+  const mk = (o = {}) => { const calls = [], reply = {}; const box = { S: {}, calls, reply, esc: (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), render: () => {}, askLang: () => o.lang || 'zh-TW', FP_SEE: '看系統視窗', document: { querySelector: () => null },
+      hasAct: (t) => (o.acts || ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_host_remove']).includes(t),
+      act: async (t, body) => { calls.push([t, body]); const r = reply[t]; if (r instanceof Error) throw r; return typeof r === 'function' ? r(body) : r; },
+      fingerAct: async (t, body) => { calls.push(['fp:' + t, body]); const r = reply[t]; if (r instanceof Error) throw r; return r; } };
+    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.F = { EZ_W, ezHtml, ezAdd, ezRun, ezRemove, ezClick, ezS, ezLoad, ezCode, ezTyped };', box); return box; };
+  const tick = () => new Promise((r) => setImmediate(r));
+  const keys = (o) => Object.keys(o).sort().join();
+  const q0 = mk(); ok(Object.keys(q0.F.EZ_W['zh-TW'].e).filter((k) => !['private_key', 'fail'].includes(k)).join() === (ws.split('const EZ_CODES = [')[1] || '').split(']')[0].replace(/'| /g, ''), 'reason: ez_every_backend_code_has_words');
+  ok(['en', 'ja', 'ko'].every((l) => keys(q0.F.EZ_W[l]) === keys(q0.F.EZ_W['zh-TW']) && keys(q0.F.EZ_W[l].e) === keys(q0.F.EZ_W['zh-TW'].e)), 'reason: ez_four_languages');
+  ok(mk({ acts: [] }).F.ezHtml() === '', 'reason: ez_hidden_without_the_act');
+  ok(!/(終端|指令列|ssh|terminal|command line|ターミナル|터미널)/i.test(JSON.stringify(q0.F.EZ_W)), 'reason: ez_never_points_at_a_terminal');
+  const T0 = 'ssh-ed25519-cert-v01@openssh.com', CERT = T0 + '\n AAAAIHNzaC1lZDI1\n NTE5LWNlcnQt dQo=\n ez2-7d\n', ONE = T0 + ' AAAAIHNzaC1lZDI1NTE5LWNlcnQtdQo=';
+  const row = { id: 'h1', kind: 'ez2', code: '9f3a11c0', customer: 'someone', role: 'owner', expires_at: Date.UTC(2026, 11, 7) / 1000, state: 'ok' };
+  const q = mk({ acts: ['ez2_host_key', 'ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_host_remove'] }); q.reply.ez2_host_list = { hosts: [Object.assign({ addr: '203.0.113.9', user: 'someuser' }, row), { id: 'bad id', code: 'X' }] }; q.reply.ez2_host_add = { done: true, host: row }; q.reply.ez2_host_key = { done: true, fingerprint: 'SHA256:abcdefghijklmnopqrstuvwxyz012345' };
+  q.F.ezHtml(); await tick(); let h = q.F.ezHtml();
+  ok(h.includes('Ez2 主機 #9f3a11c0') && !h.includes('203.0.113.9') && !h.includes('someuser') && !h.includes('someone') && !h.includes('bad id') && h.includes('有效到 2026-12-07') && h.includes('目前只能查看') && ['整體狀態', '容器狀態', '用量'].every((w) => h.includes('>' + w + '</button>')), 'reason: ez_card_shows_only_the_code ' + h.slice(0, 600));
+  await q.F.ezClick({ closest: () => ({ dataset: { ez: 'open' } }) }); h = q.F.ezHtml(); ok(/<textarea class="ezcode" data-ezf="code"/.test(h) && q.calls.some(([t]) => t === 'ez2_host_key') && h.includes('識別碼') && h.includes('SHA256:abcdefghijklmnopqrstuvwxyz012345'), 'reason: ez_paste_box_prepares_the_key');
+  q.F.ezS().code = '  ' + CERT; await q.F.ezAdd(); const sent = q.calls.find(([t]) => t === 'fp:ez2_host_add');
+  ok(sent && JSON.stringify(sent[1]) === JSON.stringify({ code: CERT.trim() }) && q.F.ezS().code === '' && !q.F.ezS().form && q.F.ezS().msg.text === '已加入 Ez2 主機 #9f3a11c0', 'reason: ez_add_sends_the_paste_as_is ' + JSON.stringify(sent));
+  { const two = ONE + ' extra\n' + ONE, fold = 'ssh-ed25519-cert-v01@\nopenssh.com ' + ONE.split(' ')[1]; ok(q.F.ezCode(two) === two && q.F.ezCode(fold) === fold && q.F.ezCode(' ' + ONE + ' ez2-10m\n') === ONE + ' ez2-10m' && q.F.ezCode('ssh-ed25519 AAAA') === '' && q.F.ezCode(T0 + ' ' + 'A'.repeat(4096 - T0.length)) === '' && q.F.ezCode(T0 + ' ' + 'A'.repeat(4095 - T0.length)).length === 4096, 'reason: ez_code_left_to_aibd'); }
+  for (const [text, want] of [['-----BEGIN OPENSSH PRIVATE KEY-----\nabc', '你貼的是私鑰'], ['hello', '這不是完整的測試碼'], ['', '這不是完整的測試碼']]) { const p = mk(); p.F.ezS().code = text; await p.F.ezAdd(); ok(!p.calls.length && p.F.ezS().msg.text.includes(want) && (want !== '你貼的是私鑰' || p.F.ezS().code === ''), 'reason: ez_bad_paste_not_sent ' + want); }
+  for (const k of ['-----BEGIN OPENSSH PRIVATE KEY-----\nab', '-----BEGIN RSA PRIVATE\nKEY-----', 'PuTTY-User-Key-File-3: ssh-ed25519', 'x\nPrivate-Lines: 1']) { const p = mk(), el = { value: k }; p.F.ezS().code = 'half'; ok(p.F.ezTyped(el) === true && el.value === '' && p.F.ezS().code === '' && p.F.ezS().msg.text.includes('你貼的是私鑰') && !p.calls.length, 'reason: ez_private_key_wiped_as_typed ' + k.slice(0, 20));
+    p.F.ezS().code = k; await p.F.ezAdd(); ok(!p.calls.length && p.F.ezS().code === '', 'reason: ez_private_key_never_sent ' + k.slice(0, 20)); }
+  { const p = mk(), el = { value: ONE }; ok(p.F.ezTyped(el) === false && el.value === ONE, 'reason: ez_test_code_stays_in_the_box'); }
+  for (const [code, want] of [['ez2_body', '送出的內容不對'], ['owner_check_finger_not_enrolled', '沒辦法確認是你本人'], ['owner_check_none', '沒辦法確認是你本人']]) { const p = mk(); p.reply.ez2_host_add = Object.assign(new Error('x'), { code, body: { code } }); p.F.ezS().code = ONE; await p.F.ezAdd(); ok(p.F.ezS().msg.text.includes(want), 'reason: ez_backend_codes_have_words ' + code + ' ' + p.F.ezS().msg.text); }
+  const ezE = (code, reason) => Object.assign(new Error('x'), { code, reason: reason || '', body: { code, reason } });
+  for (const [code, why, want] of [['ez2_code_not_this_machine', '', '不是發給這台電腦的'], ['ez2_no_endpoint', 'ssh 203.0.113.9', '還沒準備好'], ['owner_check_not_approved', '', '沒有按下確認'], ['ez2_code_key_id', '', '內容不對'], ['203.0.113.9 refused', '', '沒有成功'], ['toString', '', '沒有成功']]) { const p = mk(); p.reply.ez2_host_add = ezE(code, why); p.F.ezS().code = ONE; await p.F.ezAdd(); ok(p.F.ezS().msg.bad && p.F.ezS().msg.text.includes(want) && !p.F.ezS().msg.text.includes('203.0') && p.F.ezS().code === ONE, 'reason: ez_closed_error_words ' + code + ' ' + p.F.ezS().msg.text); }
+  q.reply.ez2_host_run = { done: true, lines: ['abcd2345 running', 'qrst6723 stopped <b>', 'from 203.0.113.9 and 2001:db8::5 at 12:30', 'x;rm now'] };
+  await q.F.ezRun('h1', 'status'); h = q.F.ezHtml(); let run = q.calls.filter(([t]) => t === 'ez2_host_run');
+  ok(JSON.stringify(run[0][1]) === '{"id":"h1","action":"status"}' && h.includes('qrst6723 stopped &lt;b&gt;') && !h.includes('203.0.113.9') && !h.includes('2001:db8') && h.includes('12:30'), 'reason: ez_output_shown_without_addresses ' + h.slice(0, 900));
+  ok(h.includes('data-ezc="abcd2345"') && h.includes('data-ezc="qrst6723"') && !h.includes('data-ezc="x') && !h.includes('class="ezct"'), 'reason: ez_container_buttons_from_status');
+  await q.F.ezClick({ closest: () => ({ dataset: { ez: 'ct', ezid: 'h1', ezc: 'qrst6723' } }) }); run = q.calls.filter(([t]) => t === 'ez2_host_run');
+  ok(JSON.stringify(run[1][1]) === '{"id":"h1","action":"ct-status","ct":"qrst6723"}', 'reason: ez_container_status_sends_the_code ' + JSON.stringify(run[1]));
+  await q.F.ezRun('h1', 'reboot'); q.F.ezS().ct.h1 = '102; ls'; await q.F.ezRun('h1', 'ct_status'); ok(q.calls.filter(([t]) => t === 'ez2_host_run').length === 2, 'reason: ez_only_three_actions_code_shape');
+  { const p = mk(); p.F.ezS().list = [row]; const D = (disk, act) => { p.reply.ez2_host_run = { done: true, lines: ['x'], disk }; return p.F.ezRun('h1', act || 'disk').then(() => p.F.ezHtml()); };
+    let d = await D({ used: 123400000000, per: [{ code: '0123456789abcdef', used: 1, size: 320000000000 }], unknown: 1, cap: null });
+    ok(d.includes('<div class="ezdisk">已用 123 GB · 方案上限 尚未提供 · 有 1 台讀不到</div>') && !d.includes('320'), 'reason: ez_disk_total_no_cap ' + d.slice(0, 400));
+    d = await D({ used: 5000000000, unknown: 0, cap: 320000000000 }); ok(d.includes('>已用 5.0 GB · 方案上限 320 GB<'), 'reason: ez_disk_with_cap');
+    d = await D({ used: -1, cap: null }); const d2 = await D({ used: 1.5 }); const d3 = await D({ used: 9000000000 }, 'status'); ok(![d, d2, d3].some((x) => x.includes('ezdisk')), 'reason: ez_disk_only_good_numbers_on_disk');
+    p.F.ezS().run.h1.action = 'disk'; ok(['en', 'ja', 'ko'].every((l) => { const m = mk({ lang: l }); return ['dUsed', 'dCap', 'dCapNone', 'dUnk'].every((k) => m.F.EZ_W[l][k] && m.F.EZ_W[l][k] !== m.F.EZ_W['zh-TW'][k]); }), 'reason: ez_disk_words_translated'); }
+  q.reply.ez2_host_run = ezE('ez2_refused'); await q.F.ezRun('h1', 'disk'); ok(q.F.ezHtml().includes('主機不允許這個動作'), 'reason: ez_run_error_words');
+  for (const [state, want] of [['expired', '測試碼已過期'], ['no_endpoint', '還沒準備好']]) { q.F.ezS().list[0].state = state; ok(/data-eza="status"[^>]* disabled/.test(q.F.ezHtml()) && q.F.ezHtml().includes(want), 'reason: ez_card_state ' + state); }
+  await q.F.ezClick({ closest: () => ({ dataset: { ez: 'del', ezid: 'h1' } }) }); ok(!q.calls.some(([t]) => /ez2_host_remove/.test(t)) && q.F.ezHtml().includes('從這台移除 Ez2 主機 #9f3a11c0?只刪這台的紀錄,不會撤銷主機那邊。 已發的測試碼最晚 2026-12-07 失效') && !/指紋|Touch ID/.test(q.F.ezHtml()), 'reason: ez_remove_asks_first');
+  q.reply.ez2_host_remove = { done: true }; await q.F.ezClick({ closest: () => ({ dataset: { ez: 'delok', ezid: 'h1' } }) }); ok(q.calls.some(([t, x]) => t === 'ez2_host_remove' && x.id === 'h1') && !q.calls.some(([t]) => t === 'fp:ez2_host_remove') && q.F.ezS().msg.text.startsWith('已從這台移除 Ez2 主機 #9f3a11c0 · 已發的測試碼最晚 2026-12-07'), 'reason: ez_remove_sends');
+  ok(ws.includes("if (x.closest('[data-ez]') && await ezClick(x)) return;") && ws.includes("if (typeof ezHtml === 'function') m.th += ezHtml();") && ws.includes("e.target.dataset.ezf && S.ez) { if (typeof ezTyped === 'function' && ezTyped(e.target)) return; S.ez[e.target.dataset.ezf] = e.target.value; return; }") && ws.includes("if (ezf) { const zi = document.querySelector('[data-ezf]');"), 'reason: ez_wired');
+  ok(ws.includes("ez2_host_add: () => ['加入 Ez2 主機'") && !ws.includes("ez2_host_remove: (b) =>"), 'reason: ez_fingerprint_cards');
+  ok(ws.includes("    { const z = document.querySelector('.ezbox'), r = z && z.getBoundingClientRect(); if (r && r.width && r.height) holes.push(gRect(r, 4)); }"), 'reason: ez_box_not_dimmed_by_the_guide');
+  { const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(css.includes('.ezbox .k,.ezbox .go{min-height:44px;') && css.includes('.ezbox .ezct{min-height:44px;'), 'reason: ez_buttons_44px'); }
+})());
+Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

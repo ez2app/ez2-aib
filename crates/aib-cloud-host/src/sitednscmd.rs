@@ -31,7 +31,7 @@ use aib_cloud::site::spec_from_record;
 use aib_cloud::sitedns::{self, Adopt, CfCall, Proxied, Record};
 use serde_json::Value;
 
-use crate::cfdns::{creds_from, customer_accounts, customer_zones, listing, Cf, KEY_UNSET};
+use crate::cfdns::{creds_for, customer_accounts, customer_zones, listing, Cf, KEY_UNSET};
 use crate::probe::{CADDYFILE, EDGE_CT};
 use crate::sitecreatecmd::{HostPaths, Runner};
 
@@ -160,11 +160,11 @@ pub fn adopt(
     let edge = edge_adapted(runner);
     let text = fs::read_to_string(&paths.cloudflare)
         .map_err(|e| format!("{KEY_UNSET}: {}: {}", paths.cloudflare.display(), e.kind()))?;
-    let (creds, origin) = creds_from(&text)?;
+    let domain = *names.first().ok_or("the site has no name")?;
+    let (creds, origin) = creds_for(&paths.cloudflare, domain, &text)?;
     let origin = origin
         .filter(|o| sitedns::valid_origin(o))
         .ok_or(sitedns::ORIGIN_UNSET)?;
-    let domain = *names.first().ok_or("the site has no name")?;
     let accounts = customer_accounts(paths, &rec)?;
     let mut cf = Cf::new(runner, creds, &paths.cf_ledger, &spec.code);
     let zones = customer_zones(&mut cf, &accounts, domain)?;

@@ -42,8 +42,8 @@ python3 -I scripts/knife.py crates/aib-store/src/registry_archive.rs \
   -- cargo test -p aib-store --locked --lib registry_archive::tests::every_archived_uid_is_read_past_the_list_limit
 # ra-failed (f163c regarch N4)
 python3 -I scripts/knife.py crates/aib-store/src/registry_archive.rs \
-  '        "undone" => &["done", "partial_undo"],' \
-  '        "undone" => &["done", "failed", "partial_undo"],' \
+  '        "undoing" => &["done", "partial_undo"],' \
+  '        "undoing" => &["done", "failed", "partial_undo"],' \
   --expect-fail registry_archive::tests::a_batch_moves_only_along_its_table \
   -- cargo test -p aib-store --locked --lib registry_archive::tests::a_batch_moves_only_along_its_table
 # sn-something
@@ -70,16 +70,17 @@ python3 -I scripts/knife.py crates/aib-store/src/registry_archive.rs \
   '"DELETE FROM seat_next WHERE batch_id = ?1 OR 1"' \
   --expect-fail 'registry_archive::tests::mg16_a_seat_switch_needs_something_checked_and_undo_clears_one_batch' \
   -- cargo test -p aib-store --locked --lib 'registry_archive::tests::mg16_a_seat_switch_needs_something_checked_and_undo_clears_one_batch'
-# ra-undo-done (stack10 84bdef21b1: merge_undo on a done batch ended partial_undo, every step refused)
+# ra-undo-done (stack10 84bdef21b1: merge_undo ended partial_undo, every step refused; since the
+# follow-up the undo's steps move while the batch is `undoing`)
 python3 -I scripts/knife.py crates/aib-store/src/registry_archive.rs \
-  '        "undone" => matches!(batch_state, "run" | "done" | "partial_undo"),' \
-  '        "undone" => matches!(batch_state, "run" | "done" | "partial_undo") && batch_state != "done",' \
+  '        "undone" => matches!(batch_state, "run" | "undoing"),' \
+  '        "undone" => matches!(batch_state, "run" | "undoing") && batch_state != "undoing",' \
   --expect-fail registry_archive::tests::a_done_batch_s_steps_can_be_undone_but_not_done_again \
   -- cargo test -p aib-store --locked --lib registry_archive::tests::a_done_batch_s_steps_can_be_undone_but_not_done_again
 # ra-undo-failed (N4: a failed batch was already put back)
 python3 -I scripts/knife.py crates/aib-store/src/registry_archive.rs \
-  '        "undone" => matches!(batch_state, "run" | "done" | "partial_undo"),' \
-  '        "undone" => matches!(batch_state, "run" | "done" | "partial_undo" | "failed"),' \
+  '        "undone" => matches!(batch_state, "run" | "undoing"),' \
+  '        "undone" => matches!(batch_state, "run" | "undoing" | "failed"),' \
   --expect-fail registry_archive::tests::mg9_steps_are_pending_first_in_order_and_only_while_running \
   -- cargo test -p aib-store --locked --lib registry_archive::tests::mg9_steps_are_pending_first_in_order_and_only_while_running
 # ra-done-run (R3: a done step only while the batch runs)
@@ -94,3 +95,21 @@ python3 -I scripts/knife.py crates/aib-store/src/registry_archive.rs \
   '                    .is_some_and(|bs| step_moves_in(&s, bs) || true),' \
   --expect-fail registry_archive::tests::mg9_steps_are_pending_first_in_order_and_only_while_running \
   -- cargo test -p aib-store --locked --lib registry_archive::tests::mg9_steps_are_pending_first_in_order_and_only_while_running
+# ra-claim-first (ebab8 11-26 01:20: no step of a done batch moves before the undo claims it)
+python3 -I scripts/knife.py crates/aib-store/src/registry_archive.rs \
+  '        "undone" => matches!(batch_state, "run" | "undoing"),' \
+  '        "undone" => matches!(batch_state, "run" | "undoing" | "done"),' \
+  --expect-fail registry_archive::tests::a_done_batch_s_steps_can_be_undone_but_not_done_again \
+  -- cargo test -p aib-store --locked --lib registry_archive::tests::a_done_batch_s_steps_can_be_undone_but_not_done_again
+# ra-claim-once (a second undo finds the batch taken)
+python3 -I scripts/knife.py crates/aib-store/src/registry_archive.rs \
+  '        "undoing" => &["done", "partial_undo"],' \
+  '        "undoing" => &["done", "partial_undo", "undoing"],' \
+  --expect-fail registry_archive::tests::a_batch_moves_only_along_its_table \
+  -- cargo test -p aib-store --locked --lib registry_archive::tests::a_batch_moves_only_along_its_table
+# ra-end-from-undoing (an undo ends only from `undoing`, never straight from done)
+python3 -I scripts/knife.py crates/aib-store/src/registry_archive.rs \
+  '        "undone" | "partial_undo" => &["undoing"],' \
+  '        "undone" | "partial_undo" => &["undoing", "done"],' \
+  --expect-fail registry_archive::tests::a_batch_moves_only_along_its_table \
+  -- cargo test -p aib-store --locked --lib registry_archive::tests::a_batch_moves_only_along_its_table

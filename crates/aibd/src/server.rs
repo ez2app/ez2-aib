@@ -202,6 +202,12 @@ pub async fn run(
             Ok(n) => tracing::info!(rows = n, "host runs an earlier aibd left marked"),
             Err(e) => tracing::warn!(error = %e, "host runs left not marked"),
         }
+        // 3e53b L1: an undo the last aibd held when it was ended is handed back
+        match crate::merge_acts::hand_back_at_start(&db) {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(batches = n, "merge undos the last run held are handed back"),
+            Err(e) => tracing::warn!(error = %e, "held merge undos not handed back"),
+        }
         Ok::<_, aib_store::StoreError>(db)
     })
     .await

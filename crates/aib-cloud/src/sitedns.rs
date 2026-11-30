@@ -229,6 +229,9 @@ pub fn valid_origin(ip: &str) -> bool {
 pub enum CfCall {
     /// The zones of one account that have this exact name.
     ListZones { account: String, name: String },
+    /// The active zones of this exact name in every account the key can see: asked only for
+    /// a customer whose roster names no account yet ([`pick_owner`]).
+    FindZones { name: String },
     /// A zone's SSL mode.
     SslMode { zone: String },
     /// One page of a zone's records.
@@ -286,6 +289,7 @@ impl CfCall {
     pub fn method(&self) -> &'static str {
         match self {
             CfCall::ListZones { .. } | CfCall::SslMode { .. } | CfCall::ListRecords { .. } => "GET",
+            CfCall::FindZones { .. } => "GET",
             CfCall::AlwaysHttps { .. } => "GET",
             CfCall::AddRecord { .. } | CfCall::PurgeHosts { .. } => "POST",
             CfCall::Delete(_) => "DELETE",
@@ -299,6 +303,7 @@ impl CfCall {
             CfCall::ListZones { account, name } => {
                 format!("/zones?account.id={account}&name={name}")
             }
+            CfCall::FindZones { name } => format!("/zones?name={name}&status=active"),
             CfCall::SslMode { zone } => format!("/zones/{zone}/settings/ssl"),
             CfCall::ListRecords { zone, page } => {
                 format!("/zones/{zone}/dns_records?per_page={PER_PAGE}&page={page}")
@@ -333,6 +338,12 @@ pub fn allowed_with(method: &str, path: &str, body: Option<&str>, entry: Option<
             let Some((a, n)) = q.split_once('&') else {
                 return false;
             };
+            // the one question without an account: active zones of one exact name
+            if n == "status=active" {
+                return a
+                    .strip_prefix("name=")
+                    .is_some_and(crate::edge::valid_domain);
+            }
             a.strip_prefix("account.id=").is_some_and(valid_id)
                 && n.strip_prefix("name=")
                     .is_some_and(crate::edge::valid_domain)
@@ -679,6 +690,134 @@ pub fn zones_from(answer: &Value) -> Option<Vec<Zone>> {
         });
     }
     Some(out)
+}
+
+/// The zone's name servers are not the ones the public DNS names for it: the zone the key
+/// showed is not the one the name is delegated to.
+pub const ZONE_NOT_DELEGATED: &str = "dns_zone_not_delegated";
+/// The zone's account is one another customer's roster already names: a new customer is
+/// never put on it by the opening of a site.
+pub const ACCOUNT_OF_ANOTHER: &str = "account_of_another_customer";
+/// The most characters of an account's name shown to the owner.
+pub const ACCOUNT_NAME_MAX: usize = 60;
+
+/// One zone as [`CfCall::FindZones`] shows it: with its account's name and its name servers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundZone {
+    pub zone: Zone,
+    /// as Cloudflare gave it; shown only through [`account_name_shown`]
+    pub account_name: String,
+    pub name_servers: Vec<String>,
+}
+
+/// The zones of one [`CfCall::FindZones`] answer, or `None` when it is not a successful
+/// listing whose every entry has an id, a name, a status, an account id and its name servers
+/// (an account without a name is shown with an empty one).
+pub fn found_zones_from(answer: &Value) -> Option<Vec<FoundZone>> {
+    let zones = zones_from(answer)?;
+    let listed = answer.get("result")?.as_array()?;
+    let mut out = Vec::new();
+    for (zone, z) in zones.into_iter().zip(listed) {
+        let name_servers = z
+            .get("name_servers")?
+            .as_array()?
+            .iter()
+            .map(|n| n.as_str().map(String::from))
+            .collect::<Option<Vec<String>>>()?;
+        let account_name = z
+            .get("account")
+            .and_then(|a| a.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        out.push(FoundZone {
+            zone,
+            account_name,
+            name_servers,
+        });
+    }
+    Some(out)
+}
+
+/// Two lists of name servers name the same servers: lower case, the ending dot aside, in any
+/// order, none twice; an empty list is the same as nothing.
+pub fn same_servers(a: &[String], b: &[String]) -> bool {
+    let norm = |l: &[String]| {
+        let mut v: Vec<String> = l
+            .iter()
+            .map(|n| n.strip_suffix('.').unwrap_or(n).to_ascii_lowercase())
+            .filter(|n| !n.is_empty())
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    };
+    let (a, b) = (norm(a), norm(b));
+    !a.is_empty() && a == b
+}
+
+/// An account's name as the owner is shown it: control and invisible format characters out
+/// (a name is its owner's own text), trimmed, at most [`ACCOUNT_NAME_MAX`] characters.
+pub fn account_name_shown(name: &str) -> String {
+    let format_char = |c: char| {
+        matches!(
+            c,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+    };
+    let clean: String = name
+        .chars()
+        .filter(|c| !c.is_control() && !format_char(*c))
+        .collect();
+    clean.trim().chars().take(ACCOUNT_NAME_MAX).collect()
+}
+
+/// The zone and account a new customer's site of `domain` is in, for a customer whose roster
+/// names no account yet (DESIGN-roster-in-first-site-6770f-1129, 3e53b pre-read): `found` is
+/// what [`CfCall::FindZones`] showed for each of [`zone_candidates`], in that order (`None`:
+/// that question was not answered); `public` the name servers the public DNS names for the
+/// zone picked, asked by the host itself (`None`: not answered); `others` the accounts other
+/// customers' rosters name. The longest name with a zone wins; two active zones of it are not
+/// chosen between; the zone must be the one the name is delegated to; an account another
+/// customer has is never taken. Nothing here can be told an account.
+pub fn pick_owner(
+    domain: &str,
+    found: &[Option<Vec<FoundZone>>],
+    public: &dyn Fn(&str) -> Option<Vec<String>>,
+    others: &[String],
+) -> Result<FoundZone, &'static str> {
+    let names = zone_candidates(domain);
+    if found.len() != names.len() {
+        return Err(UNREADABLE);
+    }
+    for (name, shown) in names.iter().zip(found) {
+        let shown = shown.as_ref().ok_or(UNREADABLE)?;
+        let here: Vec<&FoundZone> = shown
+            .iter()
+            .filter(|z| same_name(&z.zone.name, name) && z.zone.status == "active")
+            .collect();
+        match here.as_slice() {
+            [] => continue,
+            [one] => {
+                let servers = public(name).ok_or(ZONE_NOT_DELEGATED)?;
+                if !same_servers(&one.name_servers, &servers) {
+                    return Err(ZONE_NOT_DELEGATED);
+                }
+                if others.contains(&one.zone.account) {
+                    return Err(ACCOUNT_OF_ANOTHER);
+                }
+                return Ok((*one).clone());
+            }
+            [_, _, ..] => return Err(ZONE_AMBIGUOUS),
+        }
+    }
+    Err(ZONE_NOT_FOUND)
 }
 
 /// The zone of `domain` among every zone the customer's accounts showed. `accounts` are
@@ -1483,6 +1622,192 @@ mod tests {
         assert!(p.records[0].proxied);
         let no_info = json!({"success": true, "result": []});
         assert!(records_page(&no_info).is_none());
+    }
+
+    const ACC_A: &str = "0123456789abcdef0123456789abcdef";
+    const ACC_B: &str = "fedcba9876543210fedcba9876543210";
+
+    fn listed(id: &str, name: &str, status: &str, acc: &str, acc_name: &str, ns: &[&str]) -> Value {
+        json!({"id": id, "name": name, "status": status,
+               "account": {"id": acc, "name": acc_name}, "name_servers": ns})
+    }
+
+    fn shown(zones: &[Value]) -> Option<Vec<FoundZone>> {
+        found_zones_from(&json!({"success": true, "result": zones}))
+    }
+
+    /// DESIGN-roster-in-first-site (3e53b pre-read a–d): the one question without an account
+    /// is the active zones of one exact name, and nothing near it.
+    #[test]
+    fn the_only_question_without_an_account_is_one_name_s_active_zones() {
+        let call = CfCall::FindZones {
+            name: "example.com".to_string(),
+        };
+        assert_eq!(call.method(), "GET");
+        assert_eq!(call.path(), "/zones?name=example.com&status=active");
+        assert!(allowed("GET", &call.path(), None));
+        for no in [
+            "/zones?name=example.com",
+            "/zones?status=active",
+            "/zones?name=example.com&status=pending",
+            "/zones?name=example.com&status=active&per_page=50",
+            "/zones?name=&status=active",
+            "/zones?name=exa mple.com&status=active",
+            "/zones?status=active&name=example.com",
+            "/zones",
+        ] {
+            assert!(!allowed("GET", no, None), "reason: let_through {no}");
+        }
+        assert!(!allowed("POST", &call.path(), None));
+        assert!(!allowed("GET", &call.path(), Some("{}")));
+    }
+
+    /// The zone of a new customer's site: the longest name with one active zone whose name
+    /// servers are the public ones and whose account no other customer has. Every other case
+    /// stops with its own word and names no account.
+    #[test]
+    fn a_new_customer_s_zone_is_found_delegated_and_no_one_else_s() {
+        let z = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let ns = ["Ada.ns.example.net.", "bob.ns.example.net"];
+        let public = |_: &str| {
+            Some(vec![
+                "bob.ns.example.net.".to_string(),
+                "ada.NS.example.net".to_string(),
+            ])
+        };
+        let one = listed(z, "example.com", "active", ACC_A, "Shop Co", &ns);
+        // shop.example.com has no zone of its own, example.com has one
+        let found = [shown(&[]), shown(std::slice::from_ref(&one))];
+        let got = pick_owner("shop.example.com", &found, &public, &[]).unwrap();
+        assert_eq!(
+            (got.zone.id.as_str(), got.zone.account.as_str()),
+            (z, ACC_A)
+        );
+        assert_eq!(got.account_name, "Shop Co");
+        // the subdomain's own zone wins over the parent's
+        let own = listed(
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "shop.example.com",
+            "active",
+            ACC_B,
+            "",
+            &ns,
+        );
+        let both = [shown(&[own]), shown(std::slice::from_ref(&one))];
+        assert_eq!(
+            pick_owner("shop.example.com", &both, &public, &[])
+                .unwrap()
+                .zone
+                .account,
+            ACC_B
+        );
+        // none anywhere
+        assert_eq!(
+            pick_owner("shop.example.com", &[shown(&[]), shown(&[])], &public, &[]),
+            Err(ZONE_NOT_FOUND)
+        );
+        // a zone that is not active, or of another name, is not one
+        let pending = listed(z, "example.com", "pending", ACC_A, "x", &ns);
+        let other = listed(z, "example.org", "active", ACC_A, "x", &ns);
+        assert_eq!(
+            pick_owner(
+                "shop.example.com",
+                &[shown(&[]), shown(&[pending, other])],
+                &public,
+                &[]
+            ),
+            Err(ZONE_NOT_FOUND)
+        );
+        // two active zones of the name: not chosen between
+        let twin = listed(
+            "cccccccccccccccccccccccccccccccc",
+            "example.com",
+            "active",
+            ACC_B,
+            "y",
+            &ns,
+        );
+        assert_eq!(
+            pick_owner(
+                "shop.example.com",
+                &[shown(&[]), shown(&[one.clone(), twin])],
+                &public,
+                &[]
+            ),
+            Err(ZONE_AMBIGUOUS)
+        );
+        // the public DNS names other servers, fewer, or does not answer
+        for (case, p) in [
+            (
+                "other",
+                Some(vec![
+                    "x.ns.example.net".to_string(),
+                    "y.ns.example.net".to_string(),
+                ]),
+            ),
+            ("fewer", Some(vec!["ada.ns.example.net".to_string()])),
+            ("empty", Some(Vec::new())),
+            ("unanswered", None),
+        ] {
+            let public = move |_: &str| p.clone();
+            assert_eq!(
+                pick_owner("shop.example.com", &found, &public, &[]),
+                Err(ZONE_NOT_DELEGATED),
+                "{case}"
+            );
+        }
+        // the account is one another customer's roster names
+        assert_eq!(
+            pick_owner("shop.example.com", &found, &public, &[ACC_A.to_string()]),
+            Err(ACCOUNT_OF_ANOTHER)
+        );
+        assert!(pick_owner("shop.example.com", &found, &public, &[ACC_B.to_string()]).is_ok());
+        // a question that was not answered, or not asked for every name, is not "none"
+        assert_eq!(
+            pick_owner(
+                "shop.example.com",
+                &[None, shown(std::slice::from_ref(&one))],
+                &public,
+                &[]
+            ),
+            Err(UNREADABLE)
+        );
+        assert_eq!(
+            pick_owner("shop.example.com", &[shown(&[one])], &public, &[]),
+            Err(UNREADABLE)
+        );
+    }
+
+    /// A listing entry without its name servers or its account is not read at all; an
+    /// account's name is shown without control or direction characters and not at length.
+    #[test]
+    fn a_found_zone_needs_its_servers_and_a_name_is_shown_clean() {
+        let z = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        assert!(shown(&[
+            json!({"id": z, "name": "example.com", "status": "active", "account": {"id": ACC_A}})
+        ])
+        .is_none());
+        assert!(shown(&[
+            json!({"id": z, "name": "example.com", "status": "active", "name_servers": ["a"]})
+        ])
+        .is_none());
+        assert!(shown(&[json!({"id": z, "name": "example.com", "status": "active", "account": {"id": ACC_A}, "name_servers": ["a", 1]})]).is_none());
+        let no_name = shown(&[json!({"id": z, "name": "example.com", "status": "active", "account": {"id": ACC_A}, "name_servers": ["a"]})]).unwrap();
+        assert_eq!(no_name[0].account_name, "");
+        assert!(found_zones_from(&json!({"success": false, "result": []})).is_none());
+        assert_eq!(
+            account_name_shown("  Shop\u{202E}oC\u{200B}\u{7}\n pany  "),
+            "ShopoC pany"
+        );
+        assert_eq!(
+            account_name_shown(&"名".repeat(80)).chars().count(),
+            ACCOUNT_NAME_MAX
+        );
+        assert!(same_servers(
+            &["A.example.".to_string()],
+            &["a.example".to_string(), "a.EXAMPLE.".to_string()]
+        ));
+        assert!(!same_servers(&[], &[]));
     }
 
     #[test]

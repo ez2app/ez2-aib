@@ -62,6 +62,12 @@ pub fn page_only() -> Response {
     crate::managed_host_web::refuse_page_only()
 }
 
+/// The built-in page whose pairing was carried over an update (the same answer as the handoff
+/// acts): `pair_carried`, so the page says 「重新配對」 and not 「不是內建頁」.
+pub fn pair_carried() -> Response {
+    crate::managed_host_web::refuse_pair_carried()
+}
+
 /// The answer for a refusal: (status, code, field).
 pub fn refusal(why: &'static str) -> (StatusCode, &'static str, Option<&'static str>) {
     match why {

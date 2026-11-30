@@ -106,7 +106,9 @@ const KEEP_ENV: &[&str] = &[
 ];
 
 /// A probe child's environment: cleared, then [`KEEP_ENV`] and the system's own `PATH`.
-fn child_env(c: &mut Command) {
+/// Every system-ssh child uses it: on Windows ssh.exe started with no `SystemRoot` /
+/// `ProgramData` fails without a word (andywin 11-29; 3e53b REVIEW-ez2stack-card M1).
+pub(crate) fn child_env(c: &mut Command) {
     c.env_clear();
     for k in KEEP_ENV {
         if let Some(v) = std::env::var_os(k) {

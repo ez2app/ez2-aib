@@ -311,6 +311,7 @@
         renderSoft();
       }).catch(() => { S.bgBusy = false; });
     }
+    if (typeof updTick === 'function') updTick(); // 新版:最多 6 小時問一次
     // 沒在讀這一席輸出的畫面(例:項目對話)也要走得下去:停在「說第一句」又有席在跑,隔 5 秒以上再問一次
     if (typeof guideNudge === 'function' && Date.now() - (S.gAt || 0) > 5000 && S.sessions.some((x) => x.state === 'running')) guideNudge();
     const nextN = S.seats.length + ':' + S.sessions.length;
@@ -794,6 +795,7 @@
     const fr = R.from && R.from.getBoundingClientRect(), a = fr && fr.width ? gRect(fr, 4) : null;
     if (a) holes.push(a);
     for (const x of guideExits(document)) { const r = x.getBoundingClientRect(); if (r.width) holes.push(gRect(r, 3)); } // f163c N1:面板的 ✕ / 取消也點得到
+    { const z = document.querySelector('.ezbox'), r = z && z.getBoundingClientRect(); if (r && r.width && r.height) holes.push(gRect(r, 4)); } // Ez2 主機區(貼測試碼)指引中也點得到、不蓋暗(90856 11-30)
     const d = old || document.createElement('div');
     d.id = 'gtour'; d.className = 'gtour';
     d.innerHTML = `<svg class="gsvg" viewBox="0 0 ${vw} ${vh}" width="${vw}" height="${vh}" aria-hidden="true"><path class="gdimp" fill-rule="evenodd" d="${guidePathD(vw, vh, holes)}"/>${a ? `<path class="gline" d="${guideLineD(a, b)}"/>` : ''}<rect class="gring" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="8"/></svg><button type="button" class="k gskip" data-gskip="1">${esc(gW('skip'))} · Esc</button>`;
@@ -1761,6 +1763,162 @@
     ko: { brand: 'AIB 멀티 AI 워크스페이스', inbox: '📥 수신함', col_l: '기능', func: '모듈', tab_host: '호스트', tab_theme: '테마', tab_ext: '플러그인', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', fold_all: '모두 접기', open_all: '모두 펼치기', reset_lay: '기본값으로', fold_all_t: '모두 접기', open_all_t: '모두 펼치기', reset_lay_t: '기본 순서와 펼침 상태로 되돌리기', themeTip: '색상 테마 선택(즉시 적용)' },
   };
   const uiW = (k) => { const T = UI_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || UI_W['zh-TW']; return T[k] || UI_W['zh-TW'][k] || k; };
+  // 版本號提示片 1(Andy 11-30;DESIGN-update-notice-08de5 r1):滑到或鍵盤停在左上品牌字顯示這台 AIB 的版本。品牌字外觀不改;版本沒讀到或形狀不對就不出提示
+  // 新版提示與升級視窗(Andy 11-30;DESIGN-update-notice-08de5 r3;介面 08de5 b66f9504ef):有新版時大字 AIB 呼吸光圈 + ↑ 標記,停上去出卡,按「升級」看比對與步驟,
+  // 要本人驗證才換。版本號、檔案指紋一律以 aibd 回的為準,頁面不自己組;任何一步都不放指令
+  const UPD_URL = /^https:\/\/github\.com\/ez2app\/ez2-aib\/releases\/tag\/aibd-v[0-9A-Za-z.-]{1,40}$/;
+  const VER_RE = /^[0-9A-Za-z.+_-]{1,40}$/;
+  const UPD_W = {
+    'zh-TW': { has: '有新版本 {x}', go: '升級', from: '目前', to: '新版', pub: '發版日期', title: '升級 AIB', what: '這次改了什麼', loading: '讀取中…', noCmp: '讀不到版本說明,請打開發版頁看', more: '可能還有更早的版本沒列在這裡,看發版頁', cut: '(太長,這裡只顯示前段)', page: '打開發版頁',
+      steps: '會做這幾步', s: { download: '下載新版', verify: '核對檔案', approve: '請你本人確認', backup: '停下開著的 AI 席、備份', swap: '換上新版', restart: '重啟', confirm_or_roll_back: '檢查新版;沒過就換回上一版' }, stops: '開著的 AI 席會停下;重啟後 AIB 會試著接回,管主機的席要你按「再啟動」', dur: '時間看網路速度', backup: '先備份(執行檔、設定、資料庫)', noBackup: '不勾也會留上一版供退回,只是下次升級會蓋掉',
+      verify: '這個檔案跟 GitHub 上的發版一致;還沒有程式簽章', goTouch: '按指紋升級', goPw: '輸入登入密碼升級', goHello: '用 Windows Hello 升級', noPw: 'AIB 不會在頁面上要你的密碼', nameBy: '版本以系統確認視窗為準', unsigned: '這些說明沒有簽章,以發版頁為準', stopsN: '會停下 {n} 個開著的 AI 席;重啟後 AIB 會試著接回', hostsN: '其中管主機的 {n} 個要你按「再啟動」', winNoOwner: '這台電腦還沒設定 Windows Hello PIN,請到 設定 → 帳戶 → 登入選項 設一組 PIN,升級鈕就會出現', winOpen: '打開登入選項', macNoOwner: '這台 Mac 現在沒有可用的本人確認方式(Touch ID 或登入密碼),所以不能在這裡升級', cannot: '這一版 AIB 還不能在這一頁升級', macAsk: '一鍵更新做好前,請跟你的 AI 說「幫我更新 AIB」', winGet: 'Windows:在發版頁下載 AIB-Setup.exe,雙擊安裝', close: '稍後', sent: '等你確認', fail: '沒有升級:{x}',
+      ph: { download: '下載中…', verify: '核對檔案中…', approve: '等你確認', backup: '備份中…', swap: '換上新版中…', restart: '重啟中…', done: '升級完成', rolled_back: '新版沒通過檢查,已換回上一版', failed: '升級沒有完成' } },
+    en: { has: 'New version {x}', go: 'Upgrade', from: 'Current', to: 'New', pub: 'Released', title: 'Upgrade AIB', what: 'What changed', loading: 'Loading…', noCmp: 'Could not read the release notes; open the release page', more: 'There may be earlier versions not listed here; see the release page', cut: '(too long; only the beginning is shown)', page: 'Open the release page',
+      steps: 'What will happen', s: { download: 'Download the new version', verify: 'Check the file', approve: 'You confirm it is you', backup: 'Stop running AI seats and back up', swap: 'Swap in the new version', restart: 'Restart', confirm_or_roll_back: 'Check the new version; if it fails, go back' }, stops: 'Running AI seats will be stopped; after the restart AIB tries to bring them back. Host-managing seats need Start again', dur: 'How long depends on your network', backup: 'Back up first (program, settings, database)', noBackup: 'Without it the previous version is still kept for rollback, until the next upgrade',
+      verify: 'This file matches the release on GitHub; it has no code signature yet', goTouch: 'Upgrade with Touch ID', goPw: 'Upgrade with your login password', goHello: 'Upgrade with Windows Hello', noPw: 'AIB never asks for your password on this page', nameBy: 'The system confirmation window names the version', unsigned: 'These notes are not signed; the release page is the reference', stopsN: '{n} running AI seats will be stopped; after the restart AIB tries to bring them back', hostsN: '{n} of them manage hosts and need Start again', winNoOwner: 'Windows Hello PIN is not set up on this computer. Set a PIN under Settings → Accounts → Sign-in options and the upgrade button will appear', winOpen: 'Open sign-in options', macNoOwner: 'This Mac has no way to confirm it is you right now (Touch ID or login password), so it cannot upgrade here', cannot: 'This AIB cannot upgrade from this page yet', macAsk: 'Until one-click update is ready, tell your AI "please update AIB"', winGet: 'Windows: download AIB-Setup.exe from the release page and double-click it', close: 'Later', sent: 'Waiting for you', fail: 'Not upgraded: {x}',
+      ph: { download: 'Downloading…', verify: 'Checking the file…', approve: 'Waiting for you', backup: 'Backing up…', swap: 'Swapping in…', restart: 'Restarting…', done: 'Upgrade complete', rolled_back: 'The new version failed its check; the previous one is back', failed: 'The upgrade did not finish' } },
+    ja: { has: '新しいバージョン {x}', go: 'アップグレード', from: '現在', to: '新版', pub: '公開日', title: 'AIB をアップグレード', what: '今回の変更', loading: '読み込み中…', noCmp: '変更内容を読めません。リリースページを開いてください', more: 'ここに出ていない版があるかもしれません。リリースページをご覧ください', cut: '(長いので最初だけ表示)', page: 'リリースページを開く',
+      steps: '実行する手順', s: { download: '新版をダウンロード', verify: 'ファイルを確認', approve: '本人確認', backup: '動いている AI 席を止めてバックアップ', swap: '新版に入れ替え', restart: '再起動', confirm_or_roll_back: '新版を点検。通らなければ前の版に戻す' }, stops: '動いている AI 席は止まります。再起動後に AIB が戻そうとします。ホストを管理する席は「再起動」を押してください', dur: '時間は回線の速さ次第です', backup: '先にバックアップ(プログラム・設定・データベース)', noBackup: '外しても戻せるように前の版は残ります(次のアップグレードで上書き)',
+      verify: 'このファイルは GitHub のリリースと一致します。コード署名はまだありません', goTouch: 'Touch ID でアップグレード', goPw: 'ログインパスワードでアップグレード', goHello: 'Windows Hello でアップグレード', noPw: 'AIB がこのページでパスワードを求めることはありません', nameBy: 'バージョンはシステムの確認画面が正です', unsigned: 'この説明には署名がありません。リリースページが正です', stopsN: '動いている AI 席 {n} 個を止めます。再起動後に AIB が戻そうとします', hostsN: 'うちホスト管理の {n} 個は「再起動」を押してください', winNoOwner: 'この PC には Windows Hello の PIN がありません。設定 → アカウント → サインイン オプション で PIN を設定すると、アップグレードのボタンが出ます', winOpen: 'サインイン オプションを開く', macNoOwner: 'この Mac には今、本人確認の方法(Touch ID かログインパスワード)がないため、ここではアップグレードできません', cannot: 'この版の AIB はこのページからはまだアップグレードできません', macAsk: 'ワンクリック更新ができるまで、AI に「AIB を更新して」と伝えてください', winGet: 'Windows:リリースページから AIB-Setup.exe をダウンロードしてダブルクリック', close: 'あとで', sent: '確認待ち', fail: 'アップグレードしていません:{x}',
+      ph: { download: 'ダウンロード中…', verify: 'ファイル確認中…', approve: '確認待ち', backup: 'バックアップ中…', swap: '入れ替え中…', restart: '再起動中…', done: 'アップグレード完了', rolled_back: '新版が点検に通らず、前の版に戻しました', failed: 'アップグレードは完了しませんでした' } },
+    ko: { has: '새 버전 {x}', go: '업그레이드', from: '현재', to: '새 버전', pub: '배포일', title: 'AIB 업그레이드', what: '이번에 바뀐 것', loading: '읽는 중…', noCmp: '변경 내용을 읽을 수 없습니다. 배포 페이지를 여세요', more: '여기에 없는 이전 버전이 있을 수 있습니다. 배포 페이지를 보세요', cut: '(길어서 앞부분만 표시)', page: '배포 페이지 열기',
+      steps: '진행 순서', s: { download: '새 버전 내려받기', verify: '파일 확인', approve: '본인 확인', backup: '실행 중인 AI 좌석을 멈추고 백업', swap: '새 버전으로 교체', restart: '다시 시작', confirm_or_roll_back: '새 버전 점검. 통과 못 하면 이전 버전으로' }, stops: '실행 중인 AI 좌석은 멈춥니다. 다시 시작한 뒤 AIB가 되돌리려고 합니다. 호스트를 관리하는 좌석은 「다시 시작」을 누르세요', dur: '걸리는 시간은 네트워크 속도에 따라 다릅니다', backup: '먼저 백업(실행 파일·설정·데이터베이스)', noBackup: '끄더라도 되돌릴 이전 버전은 남습니다(다음 업그레이드 때 덮어씀)',
+      verify: '이 파일은 GitHub 배포본과 일치합니다. 코드 서명은 아직 없습니다', goTouch: 'Touch ID로 업그레이드', goPw: '로그인 암호로 업그레이드', goHello: 'Windows Hello로 업그레이드', noPw: 'AIB는 이 페이지에서 암호를 묻지 않습니다', nameBy: '버전은 시스템 확인 창이 기준입니다', unsigned: '이 설명에는 서명이 없습니다. 배포 페이지가 기준입니다', stopsN: '실행 중인 AI 좌석 {n}개를 멈춥니다. 다시 시작한 뒤 AIB가 되돌리려고 합니다', hostsN: '그중 호스트 관리 좌석 {n}개는 「다시 시작」을 눌러야 합니다', winNoOwner: '이 컴퓨터에는 Windows Hello PIN이 없습니다. 설정 → 계정 → 로그인 옵션에서 PIN을 설정하면 업그레이드 버튼이 나타납니다', winOpen: '로그인 옵션 열기', macNoOwner: '이 Mac에는 지금 본인 확인 방법(Touch ID 또는 로그인 암호)이 없어 여기서 업그레이드할 수 없습니다', cannot: '이 버전의 AIB는 아직 이 페이지에서 업그레이드할 수 없습니다', macAsk: '원클릭 업데이트가 준비되기 전에는 AI에게 「AIB 업데이트해 줘」라고 말하세요', winGet: 'Windows: 배포 페이지에서 AIB-Setup.exe를 내려받아 두 번 클릭', close: '나중에', sent: '확인 대기', fail: '업그레이드하지 않았습니다: {x}',
+      ph: { download: '내려받는 중…', verify: '파일 확인 중…', approve: '확인 대기', backup: '백업 중…', swap: '교체 중…', restart: '다시 시작 중…', done: '업그레이드 완료', rolled_back: '새 버전이 점검을 통과하지 못해 이전 버전으로 되돌렸습니다', failed: '업그레이드가 끝나지 않았습니다' } },
+  };
+  // 指紋字在代入之前經 fpSay(Windows 換成 Windows Hello)
+  const updLang = () => (typeof askLang === 'function' && UPD_W[askLang()] ? askLang() : 'zh-TW');
+  const updW = (k, x) => String((typeof fpSay === 'function' ? fpSay : (t) => t)(UPD_W[updLang()][k])).replace(/\{[xn]\}/, () => String(x == null ? '' : x));
+  // 本人確認方式照 aibd 的 owner_method_status:鈕字跟著它;讀不到 / 沒有 ⇒ 不出鈕,只說怎麼讓它出現
+  const updWay = (d) => (!d ? '' : d.key_kind === 'touch_id' ? 'goTouch' : d.key_kind === 'login_password' ? 'goPw' : d.method === 'windows_hello' ? 'goHello' : '');
+  // aibd 的 plan 只給步驟代號,字在頁面;不認得的代號不畫(發版內容裡的字永遠不會變成步驟)
+  const UPD_PLAN = ['download', 'verify', 'approve', 'backup', 'swap', 'restart', 'confirm_or_roll_back'];
+  const updSteps = (plan) => (Array.isArray(plan) ? plan : UPD_PLAN).filter((id) => UPD_PLAN.includes(id)).map((id) => (typeof fpSay === 'function' ? fpSay : (t) => t)(UPD_W[updLang()].s[id]));
+  // 說明裡看不見卻會改變顯示的字(雙向控制、零寬)頁面也丟掉(aibd 已丟,這裡再一次)
+  const updPlain = (t) => String(t || '').replace(/[\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '').slice(0, 20000);
+  const UPD_ALL = 'https://github.com/ez2app/ez2-aib/releases';
+  const updPhase = (p) => (['download', 'verify', 'approve', 'backup', 'swap', 'restart', 'done', 'rolled_back', 'failed'].includes(p) ? (typeof fpSay === 'function' ? fpSay : (t) => t)(UPD_W[updLang()].ph[p]) : p);
+  // 有新版才回;版本字與網址都核形狀(aibd 給的也照核)
+  function updNew() {
+    const i = S.upd && S.upd.info; if (!i || i.disabled || i.newer !== true || typeof i.latest !== 'string' || !VER_RE.test(i.latest)) return null;
+    return { latest: i.latest, current: typeof i.current === 'string' && VER_RE.test(i.current) ? i.current : '', date: typeof i.published_at === 'string' && /^\d{4}-\d\d-\d\d/.test(i.published_at) ? i.published_at.slice(0, 10) : '', url: typeof i.url === 'string' && UPD_URL.test(i.url) ? i.url : '' };
+  }
+  const UPD_EVERY = 6 * 3600000;
+  function updTick() {
+    if (typeof hasAct !== 'function' || hasAct('update_check') !== true) return;
+    S.upd = S.upd || {}; if (S.upd.at && Date.now() - S.upd.at < UPD_EVERY) return; S.upd.at = Date.now();
+    act('update_check', {}).then((r) => { S.upd.info = r && typeof r === 'object' ? r : null; renderSoft(); }).catch(() => {});
+  }
+  // Andy 11-30:點 AIB 字框 / 紅點、或打開升級視窗算看過(只停上去不算),紅點和呼吸光就收起來,AIB 下次重開前不再亮;出了更新的版本號再亮。
+  // 記在 aibd 記憶體(update_seen / update_check 的 seen 布林,08de5 eb8a8b658d;aibd 重啟就清),不寫檔、不用瀏覽器儲存。舊 aibd 沒有 ⇒ 只記到這一頁重新整理
+  const updSeen = (n) => !!n && !!S.upd && (S.upd.seenVer === n.latest || !!(S.upd.info && S.upd.info.seen === true && S.upd.info.latest === n.latest));
+  function updMarkSeen() {
+    const n = updNew(); if (!n || updSeen(n)) return;
+    S.upd.seenVer = n.latest;
+    const e = typeof document !== 'undefined' && document.querySelector && document.querySelector('.brandt.hasnew'); if (e && e.classList) e.classList.add('updseen'); // 不重畫:開著的卡不能閃掉
+    if (hasAct('update_seen') === true) act('update_seen', { version: n.latest }).catch(() => {});
+  }
+  // 頁面的定時器會整塊重畫;卡是靠滑鼠停著才開的,換了元素就消失、升級鈕按不到 ⇒ 重畫時正開著的卡用 hold 接著開,滑鼠移到別處才收
+  const updHold = () => !!(typeof document !== 'undefined' && document.querySelector && document.querySelector('.brandt.hasnew:hover, .brandt.hasnew.hold'));
+  function updUnhold(e) { const h = document.querySelector('.brandt.hold'), t = e && e.target; if (h && !(t && t.closest && t.closest('.brandt'))) h.classList.remove('hold'); }
+  const updOnBrand = (e) => { const t = e && e.target; if (t && t.closest && t.closest('.brandt.hasnew')) updMarkSeen(); };
+  const updCardHtml = (n) => `<div class="ucard"><div class="uvv"><span>${esc(n.current || '?')}</span><i aria-hidden="true">→</i><b>${esc(n.latest)}</b></div>${n.date ? `<div class="udt">${esc(updW('pub'))} ${esc(n.date)}</div>` : ''}<button type="button" class="go" data-updopen="1">${esc(updW('go'))}</button></div>`;
+  function updOpen() {
+    const n = updNew(); if (!n) return; updMarkSeen(); S.upd.dlg = { backup: true, cmp: null, cmpErr: false, busy: false, phase: '', err: '', own: undefined }; render(); updFocus();
+    const D = S.upd.dlg;
+    if (hasAct('owner_method_status') === true) act('owner_method_status', {}).then((r) => { D.own = r && typeof r === 'object' ? r : null; render(); }).catch(() => { D.own = null; render(); }); else D.own = null;
+    if (hasAct('update_compare') === true) act('update_compare', {}).then((r) => { D.cmp = r && typeof r === 'object' ? r : {}; render(); }).catch(() => { D.cmpErr = true; render(); }); else { D.cmpErr = true; render(); }
+  }
+  function updFocus() { const e = typeof document !== 'undefined' && document.querySelector && document.querySelector('.updlg [data-updclose]'); if (e && e.focus) e.focus(); }
+  function updKey(e) { if (e && e.key === 'Escape' && S.upd && S.upd.dlg) { S.upd.dlg = null; render(); return true; } return false; }
+  function updNotesHtml(D, n) {
+    if (D.cmpErr) return `<div class="apn">${esc(updW('noCmp'))}</div>`;
+    if (!D.cmp) return `<div class="apn">${esc(updW('loading'))}</div>`;
+    const L = Array.isArray(D.cmp.versions) ? D.cmp.versions.filter((v) => v && typeof v.version === 'string' && VER_RE.test(v.version)).slice(-5).reverse() : []; // aibd 由舊到新給;畫最新的在上
+    const more = D.cmp.may_be_more === true ? `<div class="apn">${esc(updW('more'))}${D.cmp.releases === UPD_ALL ? ` <a class="lk" href="${esc(UPD_ALL)}" target="_blank" rel="noopener noreferrer">${esc(updW('page'))}</a>` : ''}</div>` : '';
+    return (L.length ? `${L.some((v) => v.signed !== true) ? `<div class="apn">${esc(updW('unsigned'))}</div>` : ''}<div class="unotes">${L.map((v) => `<b>${esc(v.version)}</b><pre>${esc(updPlain(v.notes))}</pre>${v.truncated ? `<div class="apn">${esc(updW('cut'))}</div>` : ''}`).join('')}</div>` : `<div class="apn">${esc(updW('noCmp'))}</div>`) + more;
+  }
+  function updDlgHtml() {
+    const D = S.upd && S.upd.dlg, n = updNew(); if (!D || !n) return '';
+    const has = hasAct('update_apply') === true, way = has ? updWay(D.own) : '', can = has && !!way, win = typeof fpWin === 'function' && fpWin();
+    const num = (v) => (Number.isInteger(v) && v >= 0 && v < 1000 ? v : null), seats = num(D.cmp && D.cmp.seats_running), hosts = num(D.cmp && D.cmp.host_seats);
+    const stops = seats === null ? updW('stops') : updW('stopsN', seats) + (hosts ? ' · ' + updW('hostsN', hosts) : '');
+    const body = can
+      ? `<div class="usec"><b>${esc(updW('steps'))}</b><div class="ustop">${esc(stops)}</div><ol class="usteps">${updSteps(D.cmp && D.cmp.plan).map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="apn">${esc(updW('dur'))}</div></div>`
+      : !has ? `<div class="usec"><b>${esc(updW('cannot'))}</b><div class="apn">${esc(win ? updW('winGet') : updW('macAsk'))}</div></div>`
+        : D.own === undefined ? `<div class="apn">${esc(updW('loading'))}</div>`
+          : `<div class="usec unoown"><b>${esc(win ? updW('winNoOwner') : updW('macNoOwner'))}</b>${win ? `<a class="k" href="ms-settings:signinoptions">${esc(updW('winOpen'))}</a>` : ''}<div class="apn">${esc(updW('noPw'))}</div></div>`;
+    const st = D.phase ? `<div class="uphase" role="status">${esc(updPhase(D.phase))}</div>` : '';
+    return `<div class="dlgbg upbg"><div class="updlg" role="dialog" aria-modal="true" aria-label="${esc(updW('title'))}"><h3>${esc(updW('title'))}</h3>
+      <div class="ucmp"><div><small>${esc(updW('from'))}</small><b>${esc(n.current || '?')}</b></div><i aria-hidden="true">→</i><div class="new"><small>${esc(updW('to'))}</small><b>${esc(n.latest)}</b>${n.date ? `<small>${esc(n.date)}</small>` : ''}</div></div><small>${esc(updW('nameBy'))}</small>
+      <div class="usec"><b>${esc(updW('what'))}</b>${updNotesHtml(D, n)}${n.url ? `<a class="k" href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">${esc(updW('page'))}</a>` : ''}</div>
+      ${body}${st}${D.err ? `<div class="trm bad">${esc(updW('fail', D.err))}</div>` : ''}
+      <div class="uact">${can ? `<label class="ubk"><input type="checkbox" class="ubkc" data-updbackup="1"${D.backup ? ' checked' : ''}${D.busy ? ' disabled' : ''}> ${esc(updW('backup'))}</label>${D.backup ? '' : `<div class="apn">${esc(updW('noBackup'))}</div>`}<div class="uver">${esc(updW('verify'))} · ${esc(updW('noPw'))}</div>` : ''}<button type="button" class="k" data-updclose="1">${esc(updW('close'))}</button>${can && D.phase !== 'done' ? `<button type="button" class="go" data-updgo="1"${D.busy ? ' disabled' : ''}>${esc(updW(way))}</button>` : ''}</div></div></div>`;
+  }
+  const UPD_END = ['done', 'rolled_back', 'failed'];
+  async function updPoll(D, left) {
+    if (!S.upd || S.upd.dlg !== D || left <= 0) return;
+    try { const r = await act('update_status', {}); if (r && typeof r.phase === 'string' && /^[a-z_]{1,20}$/.test(r.phase)) { D.phase = r.phase; if (r.error && /^[a-z0-9_]{1,60}$/.test(String(r.error))) D.err = String(r.error); render(); if (UPD_END.includes(r.phase)) { D.busy = false; return render(); } } } catch (e) { /* 重啟中連不上是預期的,繼續問 */ }
+    setTimeout(() => updPoll(D, left - 1), 2000);
+  }
+  async function updGo() {
+    const D = S.upd && S.upd.dlg; if (!D || D.busy || hasAct('update_apply') !== true || !updWay(D.own)) return; // 版本與檔案由 aibd 填進核准視窗,頁面不送
+    D.busy = true; D.err = ''; D.phase = 'download'; render();
+    try { await fingerAct('update_apply', { backup: D.backup === true }); updPoll(D, 450); }
+    catch (e) { D.busy = false; D.phase = ''; D.err = String((e && (e.code || e.reason || (e.body && e.body.reason))) || (typeof errText === 'function' ? errText(e) : '')).slice(0, 80); render(); }
+  }
+  function updClick(x) {
+    if (x.closest('[data-updopen]')) { updOpen(); return true; }
+    if (x.closest('[data-updclose]')) { if (S.upd) S.upd.dlg = null; render(); return true; }
+    const b = x.closest('[data-updbackup]'); if (b) { if (S.upd && S.upd.dlg) { S.upd.dlg.backup = !!b.checked; render(); } return true; }
+    if (x.closest('[data-updgo]')) { updGo(); return true; }
+    return false;
+  }
+  const VER_NOW = { 'zh-TW': '目前版本 ', en: 'Current version ', ja: '現在のバージョン ', ko: '현재 버전 ' };
+  // Andy 11-30:平常只寫大字 AIB;偶爾自己打字展開 AI Basic → AI Best → 完整名稱,再收回 AIB。節奏要舒服、不像廣告:
+  // 開頁播一輪;之後只在分頁回到前景且距上次 ≥ 30 分才再播;正在打字、有彈窗、系統要求減少動態時不播。蓋在 AIB 上往右長,不推右邊
+  const BRAND_T = { type: 150, jitter: 20, del: 75, hold: 2350, first: 1500, last: 1000, again: 30 * 60000 };
+  // 一輪的畫格:每一格 { t: 這一格的字(null = 還沒開始), ms: 停多久, key: 打字那格(播時加一點快慢) }。換下一句時只退到兩句的共同開頭;最後退回 AIB 停一下才收
+  function brandFrames(words) {
+    const out = [{ t: null, ms: BRAND_T.first }]; let cur = Array.from('AIB');
+    words.concat(['AIB']).forEach((w, i) => {
+      const to = Array.from(w); let same = 0; while (same < cur.length && same < to.length && cur[same] === to[same]) same++;
+      while (cur.length > same) { cur = cur.slice(0, -1); out.push({ t: cur.join(''), ms: BRAND_T.del }); }
+      while (cur.length < to.length) { cur = to.slice(0, cur.length + 1); out.push({ t: cur.join(''), ms: BRAND_T.type, key: true }); }
+      if (i < words.length) out[out.length - 1] = { t: w, ms: BRAND_T.hold }; else out[out.length - 1] = { t: w, ms: BRAND_T.last };
+    });
+    return out;
+  }
+  const brandWords = () => ['AI Basic', 'AI Best', uiW('brand')];
+  function brandMayPlay() {
+    if (typeof document === 'undefined' || document.hidden) return false;
+    try { if (typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) return false; } catch (e) { return false; }
+    const a = document.activeElement;
+    if (a && (a.isContentEditable || ((a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && a.value))) return false;
+    return !S.add && !(S.upd && S.upd.dlg) && !(document.querySelector && document.querySelector('dialog[open]'));
+  }
+  function brandPaint() {
+    const box = document.querySelector && document.querySelector('.brandt .btype'); if (!box) return;
+    box.hidden = S.brandText == null; box.querySelector('.btx').textContent = S.brandText == null ? '' : S.brandText;
+  }
+  function brandPlay() {
+    if (S.brandRun || !brandMayPlay()) return false;
+    const frames = brandFrames(brandWords()); let i = 0; S.brandAt = Date.now();
+    const step = () => {
+      if (i >= frames.length) { S.brandRun = null; S.brandText = null; return brandPaint(); }
+      const f = frames[i++]; S.brandText = f.t; brandPaint(); S.brandRun = setTimeout(step, f.ms + (f.key ? Math.round((Math.random() * 2 - 1) * BRAND_T.jitter) : 0));
+    };
+    S.brandRun = 1; step(); return true;
+  }
+  const brandBack = () => { if (!document.hidden && S.brandAt && Date.now() - S.brandAt >= BRAND_T.again) brandPlay(); };
+  function brandHtml() {
+    const v = S.version && typeof S.version.version === 'string' && /^[0-9A-Za-z.+_-]{1,40}$/.test(S.version.version) ? S.version.version : '';
+    const say = v ? (VER_NOW[typeof askLang === 'function' ? askLang() : 'zh-TW'] || VER_NOW['zh-TW']) + v : '';
+    const on = S.brandText != null; // 重畫整頁時動畫停在同一格
+    const n = typeof updNew === 'function' ? updNew() : null; // 有新版:光圈 + 標記,版本提示換成升級卡
+    if (n) return `<div class="brandt big hasnew${updSeen(n) ? ' updseen' : ''}${updHold() ? ' hold' : ''}" role="group" tabindex="0" aria-label="${esc(uiW('brand') + (v ? ' · ' + say : '') + ' · ' + updW('has', n.latest))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span><i class="bnew" aria-hidden="true"></i>${updCardHtml(n)}</div>`;
+    return `<div class="brandt big${v ? ' hasver' : ''}" role="img"${v ? ' tabindex="0"' : ''} aria-label="${esc(uiW('brand') + (v ? ' · ' + say : ''))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span>${v ? `<span class="tip" role="tooltip">${esc(say)}</span>` : ''}</div>`;
+  }
   const langPref = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { return 'auto'; } };
   const langSel = () => { const p = langPref(); return `<select class="langsel" data-langsel aria-label="語系" title="切換介面語系"><option value="auto"${p === 'auto' ? ' selected' : ''}>🌐 自動</option><option value="zh-TW"${p === 'zh-TW' ? ' selected' : ''}>繁中</option><option value="en"${p === 'en' ? ' selected' : ''}>EN</option><option value="ja"${p === 'ja' ? ' selected' : ''}>日本語</option><option value="ko"${p === 'ko' ? ' selected' : ''}>한국어</option></select>`; };
   const FUNC_TABS = ['host', 'ext', 'theme', 'skill', 'gp', 'login'];
@@ -2707,6 +2865,7 @@
       sys: `<div class="thh"><b>本機狀態</b>${fBlkCtrl('sys')}</div>${h}`,
       th: (typeof srvHtml === 'function' ? srvHtml() : '') + testHostHtml(),
     };
+    if (typeof ezHtml === 'function') m.th += ezHtml(); // Ez2 主機接在主機區最後
     return fOrder().filter((id) => m[id]).map((id) => {
       let b = m[id]; if (!b) return '';
       if (id !== 'sys') {
@@ -7817,6 +7976,7 @@
     approval_answer: (b) => { if (typeof oaW !== 'function') return ['回答核准請求', []]; const W = oaW(), m = (oaState(b.card_id).meta) || {}; return [W.fpTitle(m.who || W.some, m.op || W.op.other), [[W.fpHold, W.holdS[b.choice] || String(b.choice), true], [W.fpLen, Number.isFinite(m.len) ? W.chars(m.len) : '']]]; },
     net_card_answer: (b) => { const c = netCard(b.request_id) || {}, o = (c.choices || []).find((x) => x && x.id === b.choice) || {}; return ['讓 ' + (c.seat_id ? fpAt(c.seat_id) : '夥伴') + ' 連 ' + String(c.dest_name || c.dest_ip || '內網'), [['夥伴', c.seat_id ? fpAt(c.seat_id) : ''], ['目的地', String(c.dest_ip || '') + ':' + String(c.dest_port || ''), true], ['開放', o.id ? netAlwaysWords(o, c) : String(b.choice), true]].concat(b.choice === 'always' ? [['影響', netAlwaysWho(c), true]] : [])]; },
     // 08de5 A11(734e430144):完全權限的席重開 / 換模型 / 清空也要本人驗證
+    update_apply: (b) => ['升級 AIB', [['版本', '以系統確認視窗為準', true], ['備份', b.backup ? '先備份執行檔、設定、資料庫' : '只留上一版供退回'], ['之後', '開著的 AI 席會停;管主機的席重啟後要你按「再啟動」', true], ['檔案', '檔案雜湊以系統確認視窗為準']]],
     seat_restart: (b) => (typeof srHostCard === 'function' && srHostCard('restart', b)) || ['再啟動 ' + fpAt(b.seat_id), [['夥伴', fpAt(b.seat_id), true], ['之後', '接原本的對話,照現在設定的權限繼續跑']]],
     seat_model_set: (b) => (typeof srHostCard === 'function' && srHostCard('model', b, [[srW('kModel'), String(b.model), true]])) || ['把 ' + fpAt(b.seat_id) + ' 換成 ' + b.model, [['夥伴', fpAt(b.seat_id)], ['模型', b.model, true], ['之後', '下一個回合起用新模型']]],
     seat_clear: (b) => (typeof srHostCard === 'function' && srHostCard('clear', b, [[srW('kNote'), fpWhen(b.handoff_at)]])) || ['清空 ' + fpAt(b.seat_id) + ' 開新的一段', [['夥伴', fpAt(b.seat_id), true], ['交接單', fpWhen(b.handoff_at)], ['之後', '舊對話不帶,新的一段先讀交接單']]],
@@ -7837,6 +7997,7 @@
     seat_tick_set: (b) => ['設定時送字給 ' + fpAt(b.seat_id), [['對象', fpAt(b.seat_id)], ['每', b.every_min + ' 分鐘'], ['送', b.file ? '檔案 ' + b.file : fpClip(String(b.text || ''), 80), true]]],
     seat_tick_pause: () => ['恢復自動送字', [['範圍', '全部夥伴的定時送字', true]]],
     // S2(fc7f9):加主機;開 host 席那張在 seat_open 多一行主機
+    ez2_host_add: () => ['加入 Ez2 主機', [['內容', '以系統確認視窗為準'], ['加入後', '這台的 AIB 可以查看那台主機的狀態、容器和用量(唯讀)', true]]],
     managed_host_remove: (b) => { const h = ((typeof S !== 'undefined' && S.hs && S.hs.list) || []).find((x) => x.id === b.id) || {}, nm = String(h.name || b.id || ''); return ['拿掉主機「' + nm + '」並收回鑰匙', [['機器', nm], ['指紋', '機器與金鑰指紋以系統視窗為準'], ['之後', '用它的夥伴之後連不到,正在跑的會被停掉', true]]]; },
     // 3e53b DESIGN-hostmode 13.3 / 13.6 / 13.7:{from: trusted, name} = 把這台的測試機交給夥伴管(只收 hosts 名)
     managed_host_add: (b) => b.from === 'trusted' ? ['把測試機「' + b.name + '」交給夥伴管', [['來源', '這台的測試機清單'], ['之後', '可以指派給連主機的夥伴;代連 = 交出 shell'], ['收據', TH_EVID, true], ['指紋', '機器與金鑰指紋以系統視窗為準']]] : ['登記一台伺服器「' + b.name + '」(只檢查連線)', [['位址', String(b.hostname) + ':' + b.port], ['使用者', b.user], ['主機金鑰', b.hostkey ? '你貼的那把(系統視窗列它完整的 SHA256 值,請跟主機商後台對)' : '用你這台電腦認得的那把'], ['指紋', '機器與金鑰指紋以系統視窗為準'], ['做什麼', '只登記給檢查連線用;AI 不能跑指令、不能交給夥伴', true]]],
@@ -9992,13 +10153,138 @@
     S.ftab = 'host'; try { localStorage.setItem('aib.ws.ftab', 'host'); } catch (e) { /* 存不了:這次有效就好 */ }
     render(); const i = document.querySelector('[data-hsf="name"]'); if (i) { i.focus(); if (i.scrollIntoView) i.scrollIntoView({ block: 'center' }); } return true;
   }
+  // ---------- Ez2 主機:貼測試碼(ebab8 11-30 15:08;IFACE-ez2-host-card-aibd-c2f0b-1130 r0;頁面提案 IFACE-page-ez2-testcode-fc7f9)----------
+  // 卡片只寫「Ez2 主機 #代號」:位址 / 帳號 / 主機商 aibd 就不給,頁面也不畫;回的字再遮一次 IP。三個動作都唯讀。
+  // 測試碼就是一張憑證(公開資料,沒有私鑰沒用),所以打到一半重畫可以填回;貼到私鑰則不送、立刻清掉。
+  const EZ_W = {
+    'zh-TW': { add: '＋ 加入 Ez2 主機', paste: '把測試碼整段貼進來(換行、空白沒關係)', ok: '加入', cancel: '取消', host: 'Ez2 主機 #{x}', ro: '目前只能查看:三個動作都不會改任何東西', status: '整體狀態', ct_status: '容器狀態', disk: '用量', dUsed: '已用 {x}', dCap: '方案上限 {x}', dCapNone: '方案上限 尚未提供', dUnk: '有 {x} 台讀不到', ct: '容器代號', del: '從這台移除', delAsk: '從這台移除 {x}?只刪這台的紀錄,不會撤銷主機那邊。', delOk: '移除', expired: '測試碼已過期,要換一張新的', until: '有效到 {x}', busyW: '處理中…', loading: '讀取中…', added: '已加入 {x}', removed: '已從這台移除 {x}', empty: '(沒有內容)', me: '這台電腦的識別碼(發測試碼的人用它核對):{x}', until2: '已發的測試碼最晚 {x} 失效', fpAdd: '加入 Ez2 主機', fpCan: '加入後', fpCanV: '這台的 AIB 可以查看那台主機的狀態、容器和用量(唯讀)', fpWhich: '哪一台', fpCode: '內容', fpCodeV: '以系統確認視窗為準',
+      e: { ez2_code_shape: '這不是完整的測試碼,整段重新複製再貼一次', private_key: '你貼的是私鑰,沒有送出、已清掉。請貼測試碼', ez2_code_not_this_machine: '這張測試碼不是發給這台電腦的', ez2_code_principal: '這張測試碼的內容不對,請跟給你的人換一張', ez2_code_expired: '測試碼已過期,要換一張新的', ez2_code_known: '這張測試碼已經加過了', owner_check_not_approved: '你沒有按下確認,什麼都沒做', owner_check_unavailable: '這台現在沒辦法確認是你本人', ez2_host_unknown: '找不到這台(可能已經拿掉了)', ez2_action: '這個動作或容器代號不對', ez2_no_endpoint: '這台電腦還沒準備好連 Ez2 主機,請跟給你測試碼的人說', ez2_refused: '主機不允許這個動作', ez2_unreachable: '現在連不到那台主機,等一下再試', ez2_timeout: '那台主機太久沒回應,等一下再試', ez2_body: '送出的內容不對,關掉重新試一次', fail: '沒有成功' } },
+    en: { add: '+ Add an Ez2 host', paste: 'Paste the whole test code (line breaks and spaces are fine)', ok: 'Add', cancel: 'Cancel', host: 'Ez2 host #{x}', ro: 'View only for now: none of the three actions changes anything', status: 'Overall status', ct_status: 'Container status', disk: 'Usage', dUsed: 'Used {x}', dCap: 'Plan limit {x}', dCapNone: 'Plan limit not provided yet', dUnk: '{x} host(s) could not be read', ct: 'Container code', del: 'Remove from this computer', delAsk: 'Remove {x} from this computer? Only this computer forgets it; nothing is revoked on the host.', delOk: 'Remove', expired: 'The test code has expired; a new one is needed', until: 'Valid until {x}', busyW: 'Working…', loading: 'Loading…', added: 'Added {x}', removed: 'Removed {x} from this computer', empty: '(nothing returned)', me: 'Identifier of this computer (whoever issues the code checks it): {x}', until2: 'The issued test code stops working by {x}', fpAdd: 'Add an Ez2 host', fpCan: 'After this', fpCanV: 'AIB on this computer can view that host: status, containers and usage (read only)', fpWhich: 'Which', fpCode: 'Details', fpCodeV: 'The system confirmation window is the reference',
+      e: { ez2_code_shape: 'This is not a complete test code. Copy the whole thing and paste again', private_key: 'That was a private key. It was not sent and has been cleared. Paste the test code', ez2_code_not_this_machine: 'This test code was not issued for this computer', ez2_code_principal: 'The content of this test code is wrong; ask whoever gave it for a new one', ez2_code_expired: 'The test code has expired; a new one is needed', ez2_code_known: 'This test code has already been added', owner_check_not_approved: 'You did not confirm, so nothing was done', owner_check_unavailable: 'This computer cannot confirm it is you right now', ez2_host_unknown: 'That host is not here (it may already be removed)', ez2_action: 'The action or container code is not valid', ez2_no_endpoint: 'This computer is not ready to reach an Ez2 host yet. Tell whoever gave you the code', ez2_refused: 'The host does not allow this action', ez2_unreachable: 'Cannot reach that host right now; try again shortly', ez2_timeout: 'The host took too long to answer; try again shortly', ez2_body: 'What was sent is not valid; close this and try again', fail: 'It did not work' } },
+    ja: { add: '＋ Ez2 ホストを追加', paste: 'テストコードをそのまま貼り付けてください(改行や空白は可)', ok: '追加', cancel: 'やめる', host: 'Ez2 ホスト #{x}', ro: '今は閲覧のみです。3 つの操作はどれも何も変えません', status: '全体の状態', ct_status: 'コンテナの状態', disk: '使用量', dUsed: '使用中 {x}', dCap: 'プラン上限 {x}', dCapNone: 'プラン上限は未提供', dUnk: '{x} 台を読み取れませんでした', ct: 'コンテナ番号', del: 'このパソコンから削除', delAsk: '{x} をこのパソコンから削除しますか?このパソコンの記録を消すだけで、ホスト側は取り消されません。', delOk: '削除', expired: 'テストコードの期限が切れました。新しいものが必要です', until: '{x} まで有効', busyW: '処理中…', loading: '読み込み中…', added: '{x} を追加しました', removed: '{x} をこのパソコンから削除しました', empty: '(内容はありません)', me: 'このパソコンの識別子(コードを発行する人が照合します):{x}', until2: '発行済みのテストコードは遅くとも {x} に失効します', fpAdd: 'Ez2 ホストを追加', fpCan: '追加後', fpCanV: 'このパソコンの AIB がそのホストの状態・コンテナ・使用量を閲覧できます(読み取りのみ)', fpWhich: '対象', fpCode: '内容', fpCodeV: 'システムの確認画面が正です',
+      e: { ez2_code_shape: 'テストコードが完全ではありません。全体をコピーし直して貼ってください', private_key: '秘密鍵が貼られました。送信せず消去しました。テストコードを貼ってください', ez2_code_not_this_machine: 'このテストコードはこのパソコン向けではありません', ez2_code_principal: 'テストコードの内容が正しくありません。くれた人に新しいものを頼んでください', ez2_code_expired: 'テストコードの期限が切れました。新しいものが必要です', ez2_code_known: 'このテストコードは追加済みです', owner_check_not_approved: '確認されなかったので何もしていません', owner_check_unavailable: 'このパソコンでは今、本人確認ができません', ez2_host_unknown: 'そのホストはありません(削除済みかもしれません)', ez2_action: '操作またはコンテナ番号が正しくありません', ez2_no_endpoint: 'このパソコンはまだ Ez2 ホストに接続する準備ができていません。コードをくれた人に伝えてください', ez2_refused: 'ホストがこの操作を許可していません', ez2_unreachable: '今はそのホストに接続できません。少し待って試してください', ez2_timeout: 'ホストの応答がありません。少し待って試してください', ez2_body: '送った内容が正しくありません。閉じてもう一度試してください', fail: 'うまくいきませんでした' } },
+    ko: { add: '+ Ez2 호스트 추가', paste: '테스트 코드를 통째로 붙여넣으세요(줄바꿈·공백 괜찮음)', ok: '추가', cancel: '취소', host: 'Ez2 호스트 #{x}', ro: '지금은 보기만 됩니다: 세 가지 동작은 아무것도 바꾸지 않습니다', status: '전체 상태', ct_status: '컨테이너 상태', disk: '사용량', dUsed: '사용 {x}', dCap: '요금제 한도 {x}', dCapNone: '요금제 한도 아직 없음', dUnk: '{x}대를 읽지 못했습니다', ct: '컨테이너 번호', del: '이 컴퓨터에서 제거', delAsk: '이 컴퓨터에서 {x}을(를) 제거할까요? 이 컴퓨터의 기록만 지우며 호스트 쪽은 취소되지 않습니다.', delOk: '제거', expired: '테스트 코드가 만료되었습니다. 새 코드가 필요합니다', until: '{x}까지 유효', busyW: '처리 중…', loading: '읽는 중…', added: '{x} 추가됨', removed: '이 컴퓨터에서 {x} 제거됨', empty: '(내용 없음)', me: '이 컴퓨터의 식별자(코드를 발급하는 사람이 대조합니다): {x}', until2: '발급된 테스트 코드는 늦어도 {x}에 만료됩니다', fpAdd: 'Ez2 호스트 추가', fpCan: '추가 후', fpCanV: '이 컴퓨터의 AIB가 그 호스트의 상태·컨테이너·사용량을 볼 수 있습니다(읽기 전용)', fpWhich: '대상', fpCode: '내용', fpCodeV: '시스템 확인 창이 기준입니다',
+      e: { ez2_code_shape: '완전한 테스트 코드가 아닙니다. 전체를 다시 복사해 붙여넣으세요', private_key: '개인 키가 붙여넣어졌습니다. 보내지 않고 지웠습니다. 테스트 코드를 붙여넣으세요', ez2_code_not_this_machine: '이 테스트 코드는 이 컴퓨터용이 아닙니다', ez2_code_principal: '테스트 코드 내용이 잘못되었습니다. 준 사람에게 새 코드를 요청하세요', ez2_code_expired: '테스트 코드가 만료되었습니다. 새 코드가 필요합니다', ez2_code_known: '이미 추가한 테스트 코드입니다', owner_check_not_approved: '확인하지 않아 아무것도 하지 않았습니다', owner_check_unavailable: '지금은 이 컴퓨터에서 본인 확인을 할 수 없습니다', ez2_host_unknown: '해당 호스트가 없습니다(이미 제거되었을 수 있음)', ez2_action: '동작 또는 컨테이너 번호가 올바르지 않습니다', ez2_no_endpoint: '이 컴퓨터는 아직 Ez2 호스트에 연결할 준비가 안 됐습니다. 코드를 준 사람에게 알려 주세요', ez2_refused: '호스트가 이 동작을 허용하지 않습니다', ez2_unreachable: '지금은 그 호스트에 연결할 수 없습니다. 잠시 후 다시 시도하세요', ez2_timeout: '호스트가 응답하지 않습니다. 잠시 후 다시 시도하세요', ez2_body: '보낸 내용이 올바르지 않습니다. 닫고 다시 시도하세요', fail: '실패했습니다' } },
+  };
+  const ezLang = () => { const l = typeof askLang === 'function' ? askLang() : 'zh-TW'; return EZ_W[l] ? l : 'zh-TW'; };
+  const ezW = (k, x) => String((typeof fpSay === 'function' ? fpSay : (t) => t)(EZ_W[ezLang()][k])).replace('{x}', () => String(x == null ? '' : x));
+  const ezS = () => (S.ez = S.ez || { list: null, ld: false, form: false, code: '', busy: false, msg: null, run: {}, ct: {}, del: '' });
+  // aibd 回 {code}(c2f0b r0 §3);有些路徑放在 reason / error ⇒ 挑第一個清單上認得的;兩個 ez2 別名收成同一句
+  const EZ_CODES = ['ez2_code_shape', 'ez2_code_not_this_machine', 'ez2_code_principal', 'ez2_code_expired', 'ez2_code_known', 'owner_check_not_approved', 'owner_check_unavailable', 'ez2_host_unknown', 'ez2_action', 'ez2_no_endpoint', 'ez2_refused', 'ez2_unreachable', 'ez2_timeout', 'ez2_body'];
+  const EZ_ALIAS = { ez2_code_key_id: 'ez2_code_principal', ez2_expired: 'ez2_code_expired', owner_check_finger_not_enrolled: 'owner_check_unavailable', owner_check_finger_not_now: 'owner_check_unavailable', owner_check_key_mismatch: 'owner_check_unavailable', owner_check_none: 'owner_check_unavailable', owner_check_use_system: 'owner_check_unavailable' };
+  const ezCodeOf = (e) => { const B = (e && e.body) || {}; const c = [B.code, e && e.code, B.reason, e && e.reason, B.error].map((v) => EZ_ALIAS[v] || v).find((v) => typeof v === 'string' && EZ_CODES.includes(v)); return c || 'fail'; };
+  const ezErr = (c) => String((typeof fpSay === 'function' ? fpSay : (t) => t)(Object.assign(Object.create(null), EZ_W[ezLang()].e)[c] || EZ_W[ezLang()].e.fail));
+  const ezWhy = (e) => ezErr(ezCodeOf(e));
+  const ezOk = (h) => !!h && typeof h.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(h.id) && typeof h.code === 'string' && /^[A-Za-z0-9-]{1,16}$/.test(h.code);
+  const ezName = (h) => ezW('host', h.code);
+  const ezDay = (v) => { if (typeof v === 'number' && v > 1e9 && v < 4e10) return new Date(v * 1000).toISOString().slice(0, 10); return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : ''; };
+  // 用量(c2f0b 83cb183212:action=disk 才有 disk 鍵;used 三台加總位元組、cap 目前一律 null、unknown 讀不到幾台);per[].size 是那台根碟、不是方案上限 ⇒ 不拿來用
+  const ezN = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
+  const ezDisk = (d) => { if (!d || typeof d !== 'object' || ezN(d.used) === null) return null; return { used: d.used, cap: ezN(d.cap), unknown: ezN(d.unknown) || 0 }; };
+  const ezGB = (n) => { const g = n / 1e9; return (g >= 100 ? String(Math.round(g)) : g.toFixed(1)) + ' GB'; };
+  const ezDiskLine = (d) => [ezW('dUsed', ezGB(d.used)), d.cap === null ? ezW('dCapNone') : ezW('dCap', ezGB(d.cap))].concat(d.unknown > 0 ? [ezW('dUnk', d.unknown)] : []).join(' · ');
+  // 測試碼:頁面只擋私鑰(另在 ezPriv)與明顯不是憑證的,原文交 aibd 整理(長度上限跟 aibd check 一樣 4096,3e53b N1)—— 折行 / 分組由 aibd read_code 接回,多貼的字與第二張憑證由 aibd 拒(兩處規則只留 aibd 一份)
+  function ezCode(text) {
+    const t = String(text || '').trim();
+    return t.length <= 4096 && t.replace(/\s+/g, '').startsWith('ssh-ed25519-cert-v01@openssh.com') ? t : '';
+  }
+  // aibd 不該給位址;真的混進來也不畫(IPv4、IPv6 字面)
+  const ezClean = (t) => String(t == null ? '' : t).slice(0, 20000).replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '〔…〕').replace(/(?:[0-9a-fA-F]{1,4}:){4,}[0-9a-fA-F:]*|[0-9a-fA-F]{1,4}::[0-9a-fA-F:]*/g, '〔…〕');
+  async function ezLoad() {
+    const E = ezS();
+    try { const r = await act('ez2_host_list', {}); E.list = Array.isArray(r && r.hosts) ? r.hosts.filter(ezOk).slice(0, 20) : []; } catch (e) { E.list = []; E.msg = { bad: true, text: ezWhy(e) }; }
+    render();
+  }
+  // 私鑰(OpenSSH / PEM / PuTTY)一貼上就清掉,不等按加入:不留在框裡、不進記憶體、重畫也填不回(3e53b L1 L2)
+  const ezPriv = (t) => /PRIVATEKEY|PuTTY-User-Key-File|Private-Lines/i.test(String(t || '').replace(/\s+/g, ''));
+  function ezTyped(el) { if (!ezPriv(el.value)) return false; el.value = ''; const E = ezS(); E.code = ''; E.msg = { bad: true, text: ezErr('private_key') }; render(); return true; }
+  async function ezAdd() {
+    const E = ezS(); if (E.busy || hasAct('ez2_host_add') !== true) return;
+    if (ezPriv(E.code)) { E.code = ''; E.msg = { bad: true, text: ezErr('private_key') }; return render(); }
+    const code = ezCode(E.code);
+    if (!code) { E.msg = { bad: true, text: ezErr('ez2_code_shape') }; return render(); }
+    E.busy = true; E.msg = { text: typeof FP_SEE === 'string' ? FP_SEE : ezW('busyW') }; render();
+    try {
+      const r = await fingerAct('ez2_host_add', { code });
+      if (!r || r.done !== true || !ezOk(r.host)) throw Object.assign(new Error('not_done'), { body: r });
+      E.code = ''; E.form = false; E.msg = { text: ezW('added', ezName(r.host)) }; E.busy = false; return ezLoad();
+    } catch (e) { E.msg = { bad: true, text: ezWhy(e) }; }
+    E.busy = false; render();
+  }
+  async function ezOpen() {
+    const E = ezS(); E.form = true; E.msg = null; render(); const t = document.querySelector('[data-ezf="code"]'); if (t && t.focus) t.focus();
+    if (hasAct('ez2_host_key') !== true) return; // 打開貼碼框時請 aibd 備好這台的鑰匙,回的識別碼給發碼的人核對
+    try { const r = await act('ez2_host_key', {}); E.me = r && typeof r.fingerprint === 'string' && /^SHA256:[A-Za-z0-9+/]{20,64}$/.test(r.fingerprint) ? r.fingerprint : ''; } catch (e) { E.me = ''; E.msg = { bad: true, text: ezWhy(e) }; }
+    render();
+  }
+  const EZ_RUN = { status: 'status', ct_status: 'ct-status', disk: 'disk' };
+  async function ezRun(id, action) {
+    const E = ezS(), R = (E.run[id] = E.run[id] || {}); if (R.busy || !Object.prototype.hasOwnProperty.call(EZ_RUN, action)) return;
+    const body = { id, action: EZ_RUN[action] };
+    if (action === 'ct_status') { const ct = String(E.ct[id] || '').trim(); if (!/^[a-z2-7]{8}$/.test(ct)) { R.action = action; R.done = false; R.err = ezErr('ez2_action'); return render(); } body.ct = ct; }
+    R.busy = true; R.action = action; R.err = ''; R.done = false; R.disk = null; render();
+    try {
+      const r = await act('ez2_host_run', body);
+      if (!r || r.done !== true || !Array.isArray(r.lines)) throw Object.assign(new Error('fail'), { body: r });
+      const L = r.lines.slice(0, 64).map((v) => ezClean(v).slice(0, 80)); R.text = L.join('\n'); R.done = true; if (action === 'disk') R.disk = ezDisk(r.disk);
+      const seen = L.map((v) => v.split(' ')[0]).filter((c) => /^[a-z2-7]{8}$/.test(c));
+      if (action !== 'ct_status' && seen.length) R.containers = [...new Set(seen)].slice(0, 40);
+    } catch (e) { R.err = ezWhy(e); }
+    R.busy = false; render();
+  }
+  async function ezRemove(id) {
+    const E = ezS(), h = (E.list || []).find((x) => x.id === id); if (!h || E.busy) return;
+    E.busy = true; render();
+    try {
+      const r = await act('ez2_host_remove', { id }); // 只刪這台的副本,aibd 不要本人確認(c2f0b r0.1 §5)⇒ 頁面不畫指紋卡
+      if (!r || r.done !== true) throw Object.assign(new Error('fail'), { body: r });
+      E.del = ''; delete E.run[id]; const d = ezDay(h.expires_at); E.msg = { text: ezW('removed', ezName(h)) + (d ? ' · ' + ezW('until2', d) : '') }; E.busy = false; return ezLoad();
+    } catch (e) { E.del = ''; E.msg = { bad: true, text: ezWhy(e) }; }
+    E.busy = false; render();
+  }
+  function ezCardHtml(h) {
+    const E = ezS(), R = E.run[h.id] || {}, can = hasAct('ez2_host_run') === true, gone = h.state === 'expired', noway = h.state === 'no_endpoint', dead = gone || noway;
+    const btn = (a) => `<button type="button" class="k sm2${R.action === a ? ' on' : ''}" data-ez="run" data-ezid="${esc(h.id)}" data-eza="${a}"${R.busy || dead ? ' disabled' : ''}>${esc(ezW(a))}</button>`;
+    const cts = (R.containers || []).map((c) => `<button type="button" class="k sm2" data-ez="ct" data-ezid="${esc(h.id)}" data-ezc="${esc(c)}"${R.busy || dead ? ' disabled' : ''}>${esc(c)}</button>`).join('');
+    const ct = !can ? '' : `<div class="ezrow">${cts ? cts : `<input class="ezct" data-ezct="${esc(h.id)}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="8" placeholder="${esc(ezW('ct'))}" aria-label="${esc(ezW('ct'))}" value="${esc(String(E.ct[h.id] || ''))}">${btn('ct_status')}`}</div>`;
+    const out = R.busy ? `<div class="apn">${esc(ezW('busyW'))}</div>` : R.err ? `<div class="trm bad">${esc(R.err)}</div>` : R.done ? `${R.action === 'disk' && R.disk ? `<div class="ezdisk">${esc(ezDiskLine(R.disk))}</div>` : ''}<pre class="ezout">${esc(R.text || ezW('empty'))}</pre>` : '';
+    const day = ezDay(h.expires_at), when = gone ? `<div class="trm bad">${esc(ezW('expired'))}</div>` : noway ? `<div class="trm bad">${esc(ezErr('ez2_no_endpoint'))}</div>` : day ? `<div class="apn">${esc(ezW('until', day))}</div>` : '';
+    const del = hasAct('ez2_host_remove') !== true ? '' : E.del === h.id
+      ? `<div class="cfm rgc">${esc(ezW('delAsk', ezName(h)))}${ezDay(h.expires_at) ? ' ' + esc(ezW('until2', ezDay(h.expires_at))) : ''}<span class="ptact"><button type="button" class="k" data-ez="delno">${esc(ezW('cancel'))}</button><button type="button" class="go danger" data-ez="delok" data-ezid="${esc(h.id)}"${E.busy ? ' disabled' : ''}>${esc(ezW('delOk'))}</button></span></div>`
+      : `<div class="ezrow"><button type="button" class="k sm2 ezdel" data-ez="del" data-ezid="${esc(h.id)}">${esc(ezW('del'))}</button></div>`;
+    return `<div class="ezc"><b class="ezn">${esc(ezName(h))}</b>${when}${can ? `<div class="ezrow">${btn('status')}${btn('disk')}</div>${ct}${out}` : ''}${del}</div>`;
+  }
+  function ezHtml() {
+    if (typeof hasAct !== 'function' || hasAct('ez2_host_add') !== true) return '';
+    const E = ezS();
+    if (E.list === null && !E.ld && hasAct('ez2_host_list') === true) { E.ld = true; ezLoad().finally(() => { E.ld = false; }); }
+    const L = E.list || [], form = E.form
+      ? `<div class="ezform"><textarea class="ezcode" data-ezf="code" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${esc(ezW('paste'))}" placeholder="${esc(ezW('paste'))}">${esc(E.code || '')}</textarea>${E.me ? `<div class="apn ezme">${esc(ezW('me', E.me))}</div>` : ''}<span class="ptact"><button type="button" class="k" data-ez="cancel">${esc(ezW('cancel'))}</button><button type="button" class="go" data-ez="add"${E.busy ? ' disabled' : ''}>${esc(ezW('ok'))}</button></span></div>`
+      : `<div class="ezrow"><button type="button" class="k sm2" data-ez="open">${esc(ezW('add'))}</button></div>`;
+    const msg = E.msg ? `<div class="trm${E.msg.bad ? ' bad' : ''}" data-ezmsg>${esc(E.msg.text)}</div>` : '';
+    return `<div class="ezbox">${L.map(ezCardHtml).join('')}${L.length ? `<div class="apn">${esc(ezW('ro'))}</div>` : ''}${form}${msg}</div>`;
+  }
+  async function ezClick(x) {
+    const b = x.closest('[data-ez]'); if (!b) return false;
+    const E = ezS(), k = b.dataset.ez, id = b.dataset.ezid;
+    if (k === 'open') await ezOpen();
+    else if (k === 'cancel') { E.form = false; E.code = ''; E.msg = null; render(); }
+    else if (k === 'add') await ezAdd();
+    else if (k === 'run') await ezRun(id, b.dataset.eza);
+    else if (k === 'ct') { E.ct[id] = b.dataset.ezc; await ezRun(id, 'ct_status'); }
+    else if (k === 'del') { E.del = id; render(); }
+    else if (k === 'delno') { E.del = ''; render(); }
+    else if (k === 'delok') await ezRemove(id);
+    return true;
+  }
   // 左欄 功能 › 主機:伺服器(只檢查連線)一行一台 + 「+ 登記一台伺服器」;測試機(開發用)照舊接在下面
   function srvHtml() {
     if (!hsHas('add')) return ''; // 沒有 managed_host_add 就整區不畫
     if (S.hs.list === null && !S.hs.ld && hsHas('list')) { S.hs.ld = true; hsLoad().finally(() => { S.hs.ld = false; }); } // 剛打開頁面左欄就要看得到伺服器與站容器(原本要先開過新增夥伴視窗)
     const H = S.hs, SV = (H.list || []).filter((h) => h.kind === 'server'), T = TH_G[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TH_G['zh-TW'], F = H.f && H.at === 'rail';
     const loose = hsSites().filter((c) => !SV.some((h) => h.id === c.via)).map((c) => `<div class="hsc"><div class="hscx">${hsSiteHtml(c)}</div></div>`).join('');
-    const rows = SV.length || loose ? SV.map(hsCardHtml).join('') + loose : F || H.list === null ? '' : `<div class="apn">${esc(hsW('none'))}</div>`;
+    const ezAny = typeof ezS === 'function' && (ezS().list || []).length > 0; // 有 Ez2 主機卡時不寫「還沒有登記伺服器」(90856 整頁量測 11-30)
+    const rows = SV.length || loose ? SV.map(hsCardHtml).join('') + loose : F || H.list === null || ezAny ? '' : `<div class="apn">${esc(hsW('none'))}</div>`;
     const msg = H.at === 'rail' && H.msg ? `<div class="trm${H.msg.bad ? ' bad' : ''}" data-hsmsg>${esc(H.msg.text)}</div>${H.msg.repair ? `<div class="hsact"><button type="button" class="go hsgo" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}` : '';
     return `<div class="thh hsh0"><b>${esc(T.title)}</b>${F ? '' : `<button type="button" class="k sm2" data-srvnew="1">${esc(hsW('add'))}</button>`}</div><details class="hshelp"><summary class="hshelps">${esc(hsW('help'))}</summary><ul class="hsnote"><li>${esc(hsW('h1'))}</li><li>${esc(hsW('h2'))}</li><li>${esc(hsW('h3'))}</li></ul></details>${rows}${F ? srvFormHtml(H) : ''}${msg}`;
   }
@@ -10640,7 +10926,7 @@
     return pairL(pairSay(`<form class="pairbox" id="pairf" method="post" action="/api/v1/pair/redeem"><h2>配對這一頁</h2>${P.code || CODE.cur || PREFILL ? '<p>' + PAIR_GET + '</p>' : PAIR_NOCODE + pairHowHtml(P.how)}${P.msg ? `<p class="bad">${esc(P.msg)}</p>` : ''}${P.ok ? `<p class="aok" role="status">${esc(P.ok)}</p>` : ''}${PAIR_RE.no ? '' : `<button type="button" class="ib" data-pairre="1" ${PAIR_RE.busy || PAIRING.on ? 'disabled' : ''}>${PAIR_RE.busy ? '取得中…' : '重新取得配對碼'}</button>`}<p class="pcd" id="pcd" aria-live="polite">${esc(cdText())}</p><input class="pcode" name="code" id="pcode" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required placeholder="ABCDE-FGHJK" maxlength="40" value="${esc(P.code || CODE.cur || PREFILL)}" ${P.code || CODE.cur || PREFILL ? 'autofocus' : ''}>${S.pairNew ? `<label class="cip"><input type="checkbox" class="ck" id="pcip" ${S.cip === false ? '' : 'checked'}> 在這一頁確認就好</label>` : ''}<button type="submit" class="go" ${PAIRING.on ? 'disabled' : ''}>${PAIRING.on ? '配對中…' : '配對'}</button></form>`));
   }
   function renderSoft() {
-    if (S.pair || S.add || (typeof document !== 'undefined' && document.querySelector && document.querySelector('dialog[open]'))) {
+    if (S.pair || S.add || (S.upd && S.upd.dlg) || (typeof document !== 'undefined' && document.querySelector && document.querySelector('dialog[open]'))) {
       const gb = typeof document !== 'undefined' && document.querySelector && document.querySelector('.gbox');
       if (gb && typeof guideHtml === 'function') { const h = guideHtml(); if (h) gb.outerHTML = h; }
       return;
@@ -10677,6 +10963,7 @@
     const arf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-arrenv]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null; // f163c L1:改名框重畫後焦點回來
     const ghf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ghnum]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
     const sqe = document.getElementById('sq'), sqF = sqe && document.activeElement === sqe ? { a: sqe.selectionStart, b: sqe.selectionEnd } : null;
+    const ezf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ezf]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
     const ae = document.activeElement, ansF = ae && ae.dataset && ae.dataset.ansfor ? { card: ae.dataset.ansfor, a: ae.selectionStart } : null;
     const seat = S.mode !== 'shared' && S.mode !== 'cat' ? seatById(S.mode) : null;
     if (S.mode === 'node' && !S.nt) S.mode = 'shared';
@@ -10718,16 +11005,18 @@
         ${ctrPanel}
         <div class="rcol"><button type="button" class="col-rail rcol-rail" data-rmin="0" title="展開事件欄" aria-label="展開事件欄"><span class="lcol-rico">◀</span><span class="lcol-rtxt">事件</span>${(() => { const tot = EV_CLS.reduce((a, k) => a + evCount(k, evByCls()), 0); return tot ? `<span class="rail-cnt">${tot}</span>` : ''; })()}</button><div class="box rcol-body">${slotsHtml()}</div></div>
       </div>`;
-    el.innerHTML = `${pvBar()}${bootBar()}<div class="bar0"><div class="brandt">${esc(uiW('brand'))}</div>${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
+    el.innerHTML = `${pvBar()}${bootBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
-      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}`;
+      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;
     const t = document.getElementById('tl');
     if (t) t.scrollTop = !keepScroll || keepScroll.atEnd ? t.scrollHeight : keepScroll.top;
     apRestore(el, apK); // S1b 2:加夥伴視窗停在原地
+    if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); } // 開頁播一輪(不能播就算了,下次回到前景再看時間)
     heatMount(); // 即時熱度:常駐節點放回位子
     ctPaint(el);
     if (dwf) { const di = document.querySelector('[data-drvwhy]'); if (di) { di.focus(); try { di.setSelectionRange(dwf.a, dwf.b); } catch (e) { /* 舊瀏覽器 */ } } }
     if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { ri.focus(); try { ri.setSelectionRange(arf.a, arf.b); } catch (e) { /* 不給設就算了 */ } } }
+    if (ezf) { const zi = document.querySelector('[data-ezf]'); if (zi) { zi.focus(); try { zi.setSelectionRange(ezf.a, ezf.b); } catch (e) { /* 不給設就算了 */ } } }
     if (ghf) { const gi = document.querySelector('[data-ghnum]'); if (gi) { gi.focus(); try { gi.setSelectionRange(ghf.a, ghf.b); } catch (e) { /* 數字框不給設 */ } } }
     if (focus) { const i = document.getElementById('inp'); if (i) { i.focus(); i.setSelectionRange(focus.a, focus.b); } }
     if (sqF) { const i = document.getElementById('sq'); if (i) { i.focus(); try { i.setSelectionRange(sqF.a, sqF.b); } catch (e) { /* type=search 某些瀏覽器不給 */ } } }
@@ -10983,6 +11272,8 @@
     if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; } // ebab8 22:39:換版補登卡
     if (x.closest('[data-soseat]') && typeof soSeatClick === 'function' && await soSeatClick(x)) return; // ebab8 22:39:已開席的帳號順序
     if (x.closest('[data-ptnew],[data-ptfine],[data-ptedit],[data-ptdel],[data-ptdelno],[data-ptdelok],[data-ptbase],[data-ptit],[data-ptno],[data-ptok],[data-ptpick],[data-ptsa],[data-ptap],[data-ptrv]') && await ptClick(x)) return; // S3 權限模板
+    if (x.closest('[data-ez]') && await ezClick(x)) return; // Ez2 主機:貼測試碼
+    if (typeof updClick === 'function' && updClick(x)) return; // 新版提示 / 升級視窗
     // c44:這一輪模型沒有回應 ⇒ 把你最後一句 @ 它的話再送一次(同一串、只送它)
     const hob = x.closest('[data-handoff]'); if (hob && !S.sending) return hoAsk(hob.dataset.handoff);
     const hcl = x.closest('[data-hoclear]'); if (hcl && !S.sending) { const st = hoState(hcl.dataset.hoclear); S.hoConfirm = st && st.wrote ? { seat: hcl.dataset.hoclear, at: st.wrote } : null; S.hoMsg = null; return render(); }
@@ -11634,6 +11925,8 @@
     if (e.target.dataset && e.target.dataset.apmq && S.add) { S.add.mq = e.target.value; const l = document.getElementById('addml'); if (l) l.innerHTML = mateRows(S.add); return; } // 只換清單,輸入框不重畫
     if (e.target.dataset && e.target.dataset.arrenv && S.ar) { S.ar.renV = e.target.value; return; } // f163c L1:改名框邊打邊記,不重畫(重畫時照它填回)
     if (e.target.dataset && e.target.dataset.gpf && S.gp && S.gp.f) { S.gp.f[e.target.dataset.gpf] = e.target.value; const n = document.querySelector('[data-gpcount]'); if (n && e.target.dataset.gpf === 'note') n.textContent = [...e.target.value.trim()].length + ' / 280'; return; } // GITHUB 評分:邊打邊記,不重畫
+    if (e.target.dataset && e.target.dataset.ezf && S.ez) { if (typeof ezTyped === 'function' && ezTyped(e.target)) return; S.ez[e.target.dataset.ezf] = e.target.value; return; } // Ez2 主機:邊打邊記,不重畫
+    if (e.target.dataset && e.target.dataset.ezct && S.ez) { S.ez.ct[e.target.dataset.ezct] = e.target.value; return; }
     if (e.target.dataset && e.target.dataset.hsf && S.hs.f) { S.hs.f[e.target.dataset.hsf] = e.target.value; return; } // S2:邊打邊記,不重畫
     if (e.target.dataset && e.target.dataset.rgf && S.rg) { S.rg[e.target.dataset.rgf] = e.target.value; if (S.rg.review) { S.rg.review = false; const d = document.querySelector('.rgdiff'); if (d) d.remove(); } return; } // S4:邊打邊記,不重畫;看過差異後又改字 ⇒ 差異作廢、要再按存檔重看(看到的 = 送出的)
     if (e.target.dataset && e.target.dataset.ptf && S.pt.f) { S.pt.f[e.target.dataset.ptf] = e.target.value; return; } // S3:模板名稱邊打邊記,不重畫(不掉焦點)
@@ -12004,4 +12297,8 @@
     tick();
   }, 2000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });
+  document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });
+  document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
+  document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });
+  document.addEventListener('keydown', (e) => { if (typeof updKey === 'function' && updKey(e)) e.preventDefault(); });
 })();

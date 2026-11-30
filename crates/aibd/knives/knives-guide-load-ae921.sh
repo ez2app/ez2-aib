@@ -14,6 +14,6 @@ k 'if (S.gBusy) return fresh === true' 'if (false) return fresh === true'
 # GLD4 guideCur 跳過 checking / unsure 挑後面步驟 => guide_checking_must_not_skip 紅
 k "const s = gSteps(P, id).find((x) => { const st = gState(x); return st !== 'ok' && st !== 'later'; });" "const s = gSteps(P, id).find((x) => gState(x) === 'bad');"
 # GLD5 renderSoft 在 S.add 開著時仍叫 render() => rendersoft_must_skip_when_add_open 紅
-k "if (S.pair || S.add || (typeof document !== 'undefined' && document.querySelector && document.querySelector('dialog[open]'))) {" "if (S.pair) {"
+k "if (S.pair || S.add || (S.upd && S.upd.dlg) || (typeof document !== 'undefined' && document.querySelector && document.querySelector('dialog[open]'))) {" "if (S.pair) {"
 # GLD6 act() 輪詢類也觸發 guideLoad() => act_must_not_trigger_guide_on_poll 紅
 k "if (GUIDE_ACTS.has(type) && S.gInit && typeof guideLoad === 'function')" "if (type !== 'guide_done' && S.gInit && typeof guideLoad === 'function')"

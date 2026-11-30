@@ -1147,4 +1147,24 @@ mod tests {
             Listing::Unusable
         );
     }
+
+    /// persona.add / brain.add are not in owner_ok's WIRED, so the add is refused before any
+    /// fingerprint window, with 403 owner_check_unavailable, never a 202 ticket (08de5
+    /// FINDING-three-page-sends-08de5-1129). `fingerprinted_add` has no branch that takes a
+    /// ticket back and creates anything: whoever wires these two names must add that branch
+    /// (and the page's fingerAct) in the same change, and change this test with it.
+    #[tokio::test]
+    async fn persona_and_brain_adds_are_refused_until_their_ticket_branch_is_written() {
+        for kind in ["persona.add", "brain.add"] {
+            assert!(!crate::owner_ok::WIRED.contains(&kind), "{kind} is wired");
+            let r = fingerprinted_add(kind, json!({"name": "n"}), "page".into()).await;
+            assert_eq!(r.status(), StatusCode::FORBIDDEN, "{kind}");
+            let b = axum::body::to_bytes(r.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let v: Value = serde_json::from_slice(&b).unwrap();
+            assert_eq!(v["reason"], crate::owner_ok::UNAVAILABLE, "{kind}: {v}");
+            assert!(v.get("ticket").is_none(), "{kind}: {v}");
+        }
+    }
 }
