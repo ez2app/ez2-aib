@@ -29,6 +29,10 @@ sk '    let want_fw = spec_firewall(spec);' \
 sk '                    .map(|l| l.split_once(" #").map_or(l, |(rule, _)| rule).trim())' \
    '                    .map(str::trim) // knife' \
    drift_expects_the_hop_rule_exactly_when_the_record_says_hop
+# HF7 the hop rule after customer ssh's private drop: the host is dropped first (3e53b L1)
+sk '    alloc::format!("[OPTIONS]\nenable: 1\npolicy_in: DROP\npolicy_out: DROP\nipfilter: 1\n\n[RULES]\n{hop}{ssh}GROUP {group}\n")' \
+   '    alloc::format!("[OPTIONS]\nenable: 1\npolicy_in: DROP\npolicy_out: DROP\nipfilter: 1\n\n[RULES]\n{ssh}{hop}GROUP {group}\n") // knife' \
+   with_customer_ssh_the_hop_rule_comes_before_the_private_drop
 # HF6 a released hop site is expected back without its rule
 qk '        crate::site::spec_firewall(spec)' \
    '        crate::site::desired_firewall(&spec.fw_group, spec.ssh_port) // knife' \

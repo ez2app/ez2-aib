@@ -158,7 +158,8 @@ pub struct SiteSpec {
     pub ssh_port: Option<u16>,
     /// Site-first ssh relay (6770f 11-29): the host itself (10.77.0.1, the inner bridge's
     /// address) may reach the CT's 22, nothing else gains anything. When set, the `.fw`
-    /// file carries [`HOP_RULE`] right before the group line.
+    /// file carries [`HOP_RULE`] as its first rule: before customer ssh's `DROP +private`,
+    /// which would otherwise drop the host first (3e53b L1 on 892f683152).
     pub hop: bool,
 }
 
@@ -464,7 +465,7 @@ pub fn desired_firewall(group: &str, ssh_port: Option<u16>) -> String {
 pub const HOP_RULE: &str = "IN ACCEPT -source 10.77.0.1/32 -p tcp -dport 22 -log nolog";
 
 /// The firewall file a site's record asks for: [`desired_firewall`] plus [`HOP_RULE`]
-/// before the group line when the record says `hop`. Everything that writes, restores or
+/// as the first rule when the record says `hop`. Everything that writes, restores or
 /// compares a site's `.fw` file uses this.
 pub fn spec_firewall(spec: &SiteSpec) -> String {
     firewall_text(&spec.fw_group, spec.ssh_port, spec.hop)
@@ -481,7 +482,7 @@ fn firewall_text(group: &str, ssh_port: Option<u16>, hop: bool) -> String {
     } else {
         String::new()
     };
-    alloc::format!("[OPTIONS]\nenable: 1\npolicy_in: DROP\npolicy_out: DROP\nipfilter: 1\n\n[RULES]\n{ssh}{hop}GROUP {group}\n")
+    alloc::format!("[OPTIONS]\nenable: 1\npolicy_in: DROP\npolicy_out: DROP\nipfilter: 1\n\n[RULES]\n{hop}{ssh}GROUP {group}\n")
 }
 
 /// The host-side record (`/var/lib/ez2-cloud/sites/<code>.json`) the shell writes after a
@@ -1816,6 +1817,22 @@ mod tests {
         assert!(record_gaps(&bad)
             .iter()
             .any(|g| g.code == "R01" && g.key == "hop"));
+    }
+
+    #[test]
+    fn with_customer_ssh_the_hop_rule_comes_before_the_private_drop() {
+        let both = site2().with_ssh_port(2112).unwrap().with_hop();
+        let fw = spec_firewall(&both);
+        let rules: Vec<&str> = fw.lines().skip_while(|l| *l != "[RULES]").skip(1).collect();
+        assert_eq!(
+            rules,
+            [
+                HOP_RULE,
+                "IN DROP -source +private -p tcp -dport 22 -log nolog",
+                "IN ACCEPT -p tcp -dport 22 -log nolog",
+                "GROUP ez2-site-v1"
+            ]
+        );
     }
 
     #[test]
