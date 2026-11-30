@@ -269,6 +269,58 @@ pub fn physical_memory() -> Option<u64> {
     Some(s.total_memory()).filter(|m| *m > 0)
 }
 
+/// What a system-ssh child keeps of aibd's own environment ([`crate::hosts::child_env`];
+/// 3e53b REVIEW-hosts-ssh-path L1 3): who and where home is, the agent socket, the language
+/// and the temporary folder. Values the system decides are not here: [`system_child_env`].
+#[cfg(not(windows))]
+pub const CHILD_KEEP_ENV: &[&str] = &["HOME", "USER", "LOGNAME", "SSH_AUTH_SOCK", "LANG", "TMPDIR"];
+/// What a system-ssh child keeps of aibd's own environment on Windows: who and where home is
+/// and the temporary folder. `SystemRoot` / `windir` / `SystemDrive` / `ProgramData` come from
+/// the OS instead ([`system_child_env`]).
+#[cfg(windows)]
+pub const CHILD_KEEP_ENV: &[&str] = &[
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "USERNAME",
+    "TEMP",
+    "TMP",
+];
+
+/// The system's own values for a system-ssh child, read from the OS and never from aibd's
+/// environment (a same-account process sets that; 3e53b REVIEW-ez2stack-card L3): `PATH` = the
+/// system's program folders.
+#[cfg(not(windows))]
+pub fn system_child_env(c: &mut std::process::Command) {
+    c.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+}
+
+/// The system's own values for a system-ssh child on Windows, read from the OS
+/// (`GetSystemDirectoryW`, `FOLDERID_ProgramData`): `PATH` = `<system dir>;<system dir>\OpenSSH`,
+/// `SystemRoot` and `windir` = the system dir's parent, `SystemDrive` = its drive, and
+/// `ProgramData`. ssh.exe started without `SystemRoot` / `ProgramData` fails without a word
+/// (andywin 11-29, 32 runs; 3e53b REVIEW-ez2stack-card M1). A value the OS does not give is
+/// left out: the run then fails the way it always did, it never takes aibd's own value.
+#[cfg(windows)]
+pub fn system_child_env(c: &mut std::process::Command) {
+    if let Some(d) = aib_sys::sysdir::system_dir() {
+        let mut p = d.clone().into_os_string();
+        p.push(";");
+        p.push(d.join("OpenSSH"));
+        c.env("PATH", p);
+        if let Some(root) = d.parent() {
+            c.env("SystemRoot", root);
+            c.env("windir", root);
+            if let Some(std::path::Component::Prefix(drive)) = root.components().next() {
+                c.env("SystemDrive", drive.as_os_str());
+            }
+        }
+    }
+    if let Some(p) = aib_sys::winshortcut::program_folder("ProgramData") {
+        c.env("ProgramData", p);
+    }
+}
+
 /// Single-instance lock. Held for the life of the returned `File`.
 /// Uses `std::fs::File::try_lock` (flock on Unix, LockFileEx on Windows).
 pub fn instance_lock(p: &Path) -> std::io::Result<Option<File>> {

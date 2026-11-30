@@ -27,14 +27,16 @@ pub fn folders() -> Result<Vec<PathBuf>, String> {
 #[cfg(windows)]
 pub fn program_folder(name: &str) -> Option<PathBuf> {
     use windows::Win32::UI::Shell::{
-        FOLDERID_LocalAppData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86,
-        FOLDERID_RoamingAppData,
+        FOLDERID_LocalAppData, FOLDERID_ProgramData, FOLDERID_ProgramFiles,
+        FOLDERID_ProgramFilesX86, FOLDERID_RoamingAppData,
     };
     let id = match name {
         "ProgramFiles" => &FOLDERID_ProgramFiles,
         "ProgramFiles(x86)" => &FOLDERID_ProgramFilesX86,
         "LOCALAPPDATA" => &FOLDERID_LocalAppData,
         "APPDATA" => &FOLDERID_RoamingAppData,
+        // a system ssh child's ProgramData (aibd hosts::child_env, 3e53b REVIEW-ez2stack-card L3)
+        "ProgramData" => &FOLDERID_ProgramData,
         _ => return None,
     };
     known(id).ok()

@@ -87,47 +87,20 @@ pub fn body(views: &[HostView], asof: &str) -> Value {
     })
 }
 
-/// What a probe child keeps of aibd's environment (3e53b REVIEW-hosts-ssh-path L1 3): who and
-/// where home is, the agent socket and the language; `PATH` is the system's own folders only.
-#[cfg(not(windows))]
-const KEEP_ENV: &[&str] = &["HOME", "USER", "LOGNAME", "SSH_AUTH_SOCK", "LANG", "TMPDIR"];
-#[cfg(windows)]
-const KEEP_ENV: &[&str] = &[
-    "SystemRoot",
-    "SystemDrive",
-    "windir",
-    "USERPROFILE",
-    "HOMEDRIVE",
-    "HOMEPATH",
-    "USERNAME",
-    "ProgramData",
-    "TEMP",
-    "TMP",
-];
-
-/// A probe child's environment: cleared, then [`KEEP_ENV`] and the system's own `PATH`.
-/// Every system-ssh child uses it: on Windows ssh.exe started with no `SystemRoot` /
-/// `ProgramData` fails without a word (andywin 11-29; 3e53b REVIEW-ez2stack-card M1).
+/// A probe child's environment: cleared, then what it keeps of aibd's
+/// ([`crate::platform::CHILD_KEEP_ENV`]: who and where home is, the language; 3e53b
+/// REVIEW-hosts-ssh-path L1 3) and the system's own values, read from the OS
+/// ([`crate::platform::system_child_env`]: `PATH`; on Windows also `SystemRoot` / `windir` /
+/// `SystemDrive` / `ProgramData`, which ssh.exe needs or fails without a word: andywin 11-29,
+/// 3e53b REVIEW-ez2stack-card M1, and L3: from the OS, not from aibd's environment).
 pub(crate) fn child_env(c: &mut Command) {
     c.env_clear();
-    for k in KEEP_ENV {
+    for k in crate::platform::CHILD_KEEP_ENV {
         if let Some(v) = std::env::var_os(k) {
             c.env(k, v);
         }
     }
-    #[cfg(not(windows))]
-    {
-        c.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
-    }
-    #[cfg(windows)]
-    {
-        if let Some(d) = aib_sys::sysdir::system_dir() {
-            let mut p = d.clone().into_os_string();
-            p.push(";");
-            p.push(d.join("OpenSSH"));
-            c.env("PATH", p);
-        }
-    }
+    crate::platform::system_child_env(c);
 }
 
 /// Run one ssh (or the local probe), at most [`ROUND_LIMIT`]; (exit code, stdout), `None`
@@ -281,6 +254,44 @@ pub async fn list(Extension(c): Extension<Caller>) -> Response {
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
     use super::*;
+
+    /// 3e53b REVIEW-ez2stack-card M1 / L3: a system-ssh child gets only the kept names and the
+    /// system's own values; on Windows `SystemRoot` / `windir` / `ProgramData` are there and
+    /// `SystemRoot` is the parent of the system dir the OS reports, not aibd's own variable.
+    #[test]
+    fn a_system_ssh_child_gets_the_kept_names_and_the_systems_own_values() {
+        let mut c = Command::new("x");
+        child_env(&mut c);
+        let set: Vec<String> = c
+            .get_envs()
+            .filter(|(_, v)| v.is_some())
+            .map(|(k, _)| k.to_string_lossy().into_owned())
+            .collect();
+        let system = ["PATH", "SystemRoot", "windir", "SystemDrive", "ProgramData"];
+        for k in &set {
+            assert!(
+                crate::platform::CHILD_KEEP_ENV.contains(&k.as_str())
+                    || system.contains(&k.as_str()),
+                "reason: extra_env {k}"
+            );
+        }
+        assert!(set.iter().any(|k| k == "PATH"), "reason: no_path");
+        if let Some(d) = aib_sys::sysdir::system_dir() {
+            let root = c
+                .get_envs()
+                .find(|(k, _)| *k == "SystemRoot")
+                .and_then(|(_, v)| v)
+                .map(std::path::PathBuf::from);
+            assert_eq!(
+                root.as_deref(),
+                d.parent(),
+                "reason: systemroot_not_from_os"
+            );
+            for k in ["windir", "ProgramData"] {
+                assert!(set.iter().any(|s| s == k), "reason: no_{k}");
+            }
+        }
+    }
 
     #[test]
     fn a_machine_is_shown_by_its_nickname_with_who_holds_it_and_never_where_it_is() {

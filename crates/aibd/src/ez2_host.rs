@@ -345,6 +345,9 @@ pub enum Arg {
 pub enum Out {
     /// The gate's lines through [`clean`]: its own alphabet, at most 64 of 80.
     Lines,
+    /// [`Out::Lines`] and `disk: {used, size}` summed over the containers ([`disk_of`]; the
+    /// card's disk total, 83cb183212).
+    Disk,
     /// [`Out::Lines`] and `sites: [{domain, state}]` ([`sites_of`]).
     Sites,
     /// [`Out::Lines`] and `usage: [{domain, disk_used, …}]` ([`usage_of`]).
@@ -359,6 +362,7 @@ impl Out {
     fn word(self) -> &'static str {
         match self {
             Out::Lines => "lines",
+            Out::Disk => "disk",
             Out::Sites => "sites",
             Out::Usage => "usage",
             Out::Backup => "backup",
@@ -403,7 +407,7 @@ pub const ACTIONS: &[Action] = &[
         min_role: "viewer",
         writes: false,
         finger: false,
-        out: Out::Lines,
+        out: Out::Disk,
     },
     Action {
         name: "ct-status",
@@ -596,6 +600,7 @@ pub fn plan_of(lines: &[String]) -> Value {
 fn shaped(out: Out, lines: &[String]) -> Option<(&'static str, Value)> {
     match out {
         Out::Lines => None,
+        Out::Disk => Some(("disk", disk_of(lines))),
         Out::Sites => Some(("sites", sites_of(lines))),
         Out::Usage => Some(("usage", usage_of(lines))),
         Out::Backup => Some(("backup", backup_of(lines))),
@@ -945,6 +950,10 @@ fn say(ssh: &Path, args: &[String]) -> Option<(Vec<u8>, Option<i32>)> {
     ended.map(|rc| (bytes, rc))
 }
 
+/// A local port nobody listens on, for the test that runs the real ssh to it.
+#[cfg(test)]
+const REFUSED_PORT: u16 = 1;
+
 /// `ez2_host_run {id, action, ct?}`: read-only, no fingerprint.
 pub async fn run(st: AppState, body: Value) -> Response {
     let Ok(req) = serde_json::from_value::<RunRaw>(body) else {
@@ -1006,6 +1015,35 @@ pub async fn run(st: AppState, body: Value) -> Response {
         }
         Err(why) => refuse(status_of(why), why),
     }
+}
+
+/// The gate's `disk` answer (`<code> <used> <size>` per container, `<code> unknown` when it
+/// could not read one) for the card's 「已用 / 方案上限」: each container and the used total.
+/// `cap` (the plan's shared limit, 將能 320 GB for three) is not in the gate's answer yet ⇒
+/// `null`, and the card says so; `size` is each container's own disk, never the plan's.
+/// A line of another shape is left out of the numbers (the raw lines still go to the page).
+pub fn disk_of(lines: &[String]) -> Value {
+    let mut per = Vec::new();
+    let mut used_total: u64 = 0;
+    let mut unknown = 0usize;
+    for l in lines {
+        let f: Vec<&str> = l.split(' ').collect();
+        match f.as_slice() {
+            [code, used, size] => match (used.parse::<u64>(), size.parse::<u64>()) {
+                (Ok(u), Ok(z)) => {
+                    used_total = used_total.saturating_add(u);
+                    per.push(json!({"code": code, "used": u, "size": z}));
+                }
+                _ => unknown += 1,
+            },
+            [code, "unknown"] => {
+                unknown += 1;
+                per.push(json!({"code": code, "used": null, "size": null}));
+            }
+            _ => {}
+        }
+    }
+    json!({"used": used_total, "per": per, "unknown": unknown, "cap": null})
 }
 
 /// `ez2_host_remove {id}`: this machine's copy only; the host's own revocation is the sheet's.
@@ -1336,11 +1374,10 @@ mod tests {
             String::from_utf8_lossy(&v.stderr).contains("OpenSSH"),
             "reason: ssh_silent {v:?}"
         );
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        // port 1 (tcpmux): below 1024, so no test or user process takes it; a port bound
+        // and let go could be taken by another process before ssh dials it (3e53b
+        // REVIEW-ez2stack-card, the small note)
+        let port = REFUSED_PORT;
         let d = tempfile::tempdir().unwrap();
         let known = d.path().join("known_hosts");
         std::fs::write(&known, "").unwrap();
@@ -1606,7 +1643,7 @@ mod tests {
             ("backup", Some("backup")),
             ("plan", Some("plan")),
             ("status", None),
-            ("disk", None),
+            ("disk", Some("disk")),
             ("ct-status", None),
         ] {
             let a = ACTIONS.iter().find(|a| a.name == name).expect("row");
@@ -1624,6 +1661,7 @@ mod tests {
             (Out::Usage, usage_of(&l)),
             (Out::Backup, backup_of(&l)),
             (Out::Plan, plan_of(&l)),
+            (Out::Disk, disk_of(&l)),
         ] {
             assert_eq!(
                 shaped(out, &l).map(|(_, v)| v),
@@ -1633,6 +1671,8 @@ mod tests {
         }
         let shown = actions_shown();
         assert_eq!(shown[6]["out"], "plan", "reason: page_out_word");
+        // 83cb183212: the card's disk total stays on the disk answer
+        assert_eq!(shown[1]["out"], "disk", "reason: page_disk_word");
     }
 
     #[test]
@@ -1709,6 +1749,30 @@ mod tests {
             "reason: gate_alphabet_only"
         );
         assert_eq!(clean(&b"a\n".repeat(100)).len(), 64);
+    }
+
+    #[test]
+    fn the_disk_answer_is_summed_per_container_and_the_plan_cap_is_not_guessed() {
+        let lines: Vec<String> = [
+            "aaaaaaaaaaaaaaaa 1000 8000",
+            "bbbbbbbbbbbbbbbb unknown",
+            "cccccccccccccccc 250 4000",
+            "not a disk line at all",
+        ]
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+        let d = disk_of(&lines);
+        assert_eq!(d["used"], 1250, "reason: used_total");
+        assert_eq!(d["unknown"], 1, "reason: unknown_count");
+        assert_eq!(d["per"].as_array().unwrap().len(), 3, "reason: per_rows");
+        assert_eq!(
+            d["per"][1]["used"],
+            Value::Null,
+            "reason: unknown_row_not_zero"
+        );
+        assert_eq!(d["cap"], Value::Null, "reason: cap_guessed");
+        assert_eq!(disk_of(&[])["used"], 0, "reason: empty");
     }
 
     #[test]
