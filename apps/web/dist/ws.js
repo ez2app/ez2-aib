@@ -10183,10 +10183,10 @@
   const ezDisk = (d) => { if (!d || typeof d !== 'object' || ezN(d.used) === null) return null; return { used: d.used, cap: ezN(d.cap), unknown: ezN(d.unknown) || 0 }; };
   const ezGB = (n) => { const g = n / 1e9; return (g >= 100 ? String(Math.round(g)) : g.toFixed(1)) + ' GB'; };
   const ezDiskLine = (d) => [ezW('dUsed', ezGB(d.used)), d.cap === null ? ezW('dCapNone') : ezW('dCap', ezGB(d.cap))].concat(d.unknown > 0 ? [ezW('dUnk', d.unknown)] : []).join(' · ');
-  // 測試碼:頁面只擋私鑰(另在 ezPriv)與明顯不是憑證的,原文交 aibd 整理 —— 折行 / 分組由 aibd read_code 接回,多貼的字與第二張憑證由 aibd 拒(兩處規則只留 aibd 一份)
+  // 測試碼:頁面只擋私鑰(另在 ezPriv)與明顯不是憑證的,原文交 aibd 整理(長度上限跟 aibd check 一樣 4096,3e53b N1)—— 折行 / 分組由 aibd read_code 接回,多貼的字與第二張憑證由 aibd 拒(兩處規則只留 aibd 一份)
   function ezCode(text) {
     const t = String(text || '').trim();
-    return t.length <= 8192 && t.replace(/\s+/g, '').startsWith('ssh-ed25519-cert-v01@openssh.com') ? t : '';
+    return t.length <= 4096 && t.replace(/\s+/g, '').startsWith('ssh-ed25519-cert-v01@openssh.com') ? t : '';
   }
   // aibd 不該給位址;真的混進來也不畫(IPv4、IPv6 字面)
   const ezClean = (t) => String(t == null ? '' : t).slice(0, 20000).replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '〔…〕').replace(/(?:[0-9a-fA-F]{1,4}:){4,}[0-9a-fA-F:]*|[0-9a-fA-F]{1,4}::[0-9a-fA-F:]*/g, '〔…〕');

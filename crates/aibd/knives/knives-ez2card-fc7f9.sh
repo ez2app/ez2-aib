@@ -61,7 +61,7 @@ k 'if (r && r.width && r.height) holes.push(gRect(r, 4));' ''
 # EZ25 鈕高回到 21px
 kc '.ezbox .k,.ezbox .go{min-height:44px;' '.ezbox .k,.ezbox .go{min-height:21px;'
 # EZ26 太長的貼上也送
-k 'return t.length <= 8192 &&' 'return t.length > 0 &&'
+k 'return t.length <= 4096 &&' 'return t.length <= 8192 &&'
 # EZ27 用量不出總和那一行
 k "if (action === 'disk') R.disk = ezDisk(r.disk);" ''
 # EZ28 上限沒給時寫成一個數字
