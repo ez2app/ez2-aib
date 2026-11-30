@@ -124,9 +124,10 @@ fn serial_code(key_id: &str) -> Option<&str> {
 /// with one `ez2:<customer>:<role>` principal and a serial code in its key id. Each refusal is
 /// its closed code (IFACE §3).
 pub fn read_code(text: &str) -> Result<Code, &'static str> {
-    // a line folded or grouped when pasted (fc7f9 IFACE-page-ez2-testcode): the base64 is every
-    // word after the type up to the first word that is not base64 (the comment); one more type
-    // word = two certificates = refused
+    // a line folded or grouped when pasted (fc7f9 IFACE-page-ez2-testcode): the base64 is the
+    // run of base64 words after the type, then at most one word (the comment; one that looks
+    // like base64 is tried as the comment when the whole run does not read); one more type word
+    // = two certificates = refused
     const TYPE: &str = "ssh-ed25519-cert-v01@openssh.com";
     let mut w = text.split_whitespace();
     if w.next() != Some(TYPE) {
@@ -140,11 +141,24 @@ pub fn read_code(text: &str) -> Result<Code, &'static str> {
     if rest.contains(&TYPE) {
         return Err("ez2_code_shape");
     }
-    let b: String = rest.iter().take_while(|t| b64_word(t)).copied().collect();
-    if rest.iter().filter(|t| !b64_word(t)).count() > 1 {
-        return Err("ez2_code_shape");
+    let run = rest.iter().take_while(|t| b64_word(t)).count();
+    let mut tried = Err("ez2_code_shape");
+    for k in [run, run.saturating_sub(1)] {
+        if k == 0 || rest.len() - k > 1 {
+            continue;
+        }
+        tried = read_blob(&rest[..k].concat());
+        // only a run that does not read at all is tried without its last word
+        if !matches!(tried, Err("ez2_code_shape")) {
+            break;
+        }
     }
-    let blob = b64().decode(&b).map_err(|_| "ez2_code_shape")?;
+    tried
+}
+
+/// One certificate's base64 (folded words joined) read field by field.
+fn read_blob(b: &str) -> Result<Code, &'static str> {
+    let blob = b64().decode(b).map_err(|_| "ez2_code_shape")?;
     let shape = || "ez2_code_shape";
     let mut r = Wire(&blob);
     if r.string().ok_or_else(shape)? != b"ssh-ed25519-cert-v01@openssh.com" {
@@ -769,6 +783,11 @@ mod tests {
         let good = blob(1, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:owner"], b"");
         assert!(read_code(&good).is_ok());
         assert!(read_code(&format!("  {good}  \n")).is_ok());
+        // a comment that looks like base64 is still a comment
+        assert!(
+            read_code(&format!("{good} ez2test")).is_ok(),
+            "reason: base64_like_comment"
+        );
         // folded and grouped when pasted: the same code
         let folded: String = CERT
             .split(' ')
