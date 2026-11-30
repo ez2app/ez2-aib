@@ -458,6 +458,16 @@ pub fn run_steps(
             }
             AbandonStep::Secrets => crate::siteidentity::drop_admin_secrets(&paths.secrets, code),
             AbandonStep::Record => {
+                // a first site's roster goes back as it came (roster-in-open 7)
+                match crate::cfdns::take_back_roster(paths, code, &record) {
+                    Ok(Value::Null) => {}
+                    Ok(word) => record["abandon"]["roster"] = word,
+                    Err(why) => {
+                        return Err(format!(
+                            "abandon_stopped: record failed: the roster: {why}; what is done is in the opening record of {code}, a new plan carries on"
+                        ))
+                    }
+                }
                 record["abandon"]["at"] = json!(crate::probe::unix_now());
                 if let Some(list) = record["abandon"]["done"].as_array_mut() {
                     list.push(json!(step.as_str()));

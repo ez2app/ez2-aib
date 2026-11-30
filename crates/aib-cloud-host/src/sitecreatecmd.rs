@@ -114,6 +114,10 @@ pub struct Seen {
     pub lock: Value,
     /// The unfinished operations on this domain's target: `Some([])` when there are none.
     pub unfinished: Option<Vec<Value>>,
+    /// The zone and account of a customer's first site, found by this host from the name
+    /// alone ([`crate::cfdns::find_owner`]): `None` when not asked (no customer, or their
+    /// roster names accounts already), `Err` with the stop word when it could not be found.
+    pub owner: Option<Result<Value, &'static str>>,
 }
 
 /// The domain as typed. Lower case only: what is typed is what is matched against the
@@ -378,6 +382,8 @@ pub fn plan_doc(domain: &str, blank: bool, seen: &Seen) -> Value {
         Some(*w)
     } else if let Some(w) = quota.stop() {
         Some(w)
+    } else if let Some(Err(w)) = &seen.owner {
+        Some(*w)
     } else {
         numbers.err()
     };
@@ -427,6 +433,9 @@ pub fn plan_doc(domain: &str, blank: bool, seen: &Seen) -> Value {
         "next_step": next_step.map(CreateStep::as_str),
         "stop": stop,
         "may_call_off": may_call_off,
+        // a first site's account, as this host found it; written into the roster at the dns
+        // step only after it is found the same again (DESIGN-roster-in-first-site-6770f-1129)
+        "roster_new": seen.owner.as_ref().and_then(|o| o.as_ref().ok()),
         "not_looked_at": ["DNS of the domain (asked at Cloudflare in the dns step, not by the plan)", "the licences left at the vendors"],
     })
 }
@@ -669,6 +678,8 @@ pub struct CloneInput {
     pub blank: bool,
     /// The customer named by the plan, written into the opening record.
     pub tenant: Option<String>,
+    /// The plan's `roster_new`, written into the opening record for the dns step.
+    pub roster_new: Option<Value>,
 }
 
 /// The plan as this host makes it now, under the lock, checked against the plan given:
@@ -721,6 +732,7 @@ pub fn recheck(
             ip,
             blank: g.blank,
             tenant,
+            roster_new: doc.get("roster_new").filter(|v| v.is_object()).cloned(),
         },
     ))
 }
@@ -795,6 +807,9 @@ pub fn clone_step(
     // only a plan that names a customer gives the opening one (an operator's plan may not)
     if let Some(tenant) = &input.tenant {
         record["tenant_id"] = json!(tenant);
+        if let Some(owner) = &input.roster_new {
+            record["roster_new"] = owner.clone();
+        }
     }
     write_record(creating, &input.code, &record)?;
     let clone = aib_cloud::site::plan(&spec)
@@ -1606,12 +1621,53 @@ pub(crate) fn see(domain: &str, records: &str, tenant: Option<String>) -> Seen {
         records: read_records(Path::new(records)),
         removed: gone_records(Path::new(REMOVED_RECORDS), Path::new(CREATING)),
         creating: read_records(Path::new(CREATING)),
-        tenant,
         entry_config: crate::probe::edge_caddyfile().ok(),
         admins: fs::read_to_string(SITE_ADMINS).ok(),
         platform: fs::read_to_string(PLATFORM_DOMAINS).ok(),
         lock: lock_state(Path::new(opstore::LOCK_FILE), proc_root),
         unfinished: unfinished_on(Path::new(opstore::OPS_DIR), domain),
+        owner: tenant_owner(
+            &HostPaths::host(),
+            domain,
+            tenant.as_deref(),
+            &mut HostRunner,
+        ),
+        tenant,
+    }
+}
+
+/// The stop word an owner-finding answer starts with; any other is "not known".
+pub(crate) fn owner_stop(e: &str) -> &'static str {
+    use aib_cloud::sitedns as d;
+    [
+        d::ZONE_NOT_FOUND,
+        d::ZONE_AMBIGUOUS,
+        d::ZONE_NOT_DELEGATED,
+        d::ACCOUNT_OF_ANOTHER,
+        d::KEY_REFUSED,
+        d::UNREADABLE,
+        d::CALL_NOT_ALLOWED,
+        crate::cfdns::KEY_UNSET,
+    ]
+    .into_iter()
+    .find(|w| e.split(':').next() == Some(*w))
+    .unwrap_or(d::OWNER_UNKNOWN)
+}
+
+/// [`Seen::owner`] for the customer `tenant`: asked only when their roster names no account.
+pub(crate) fn tenant_owner(
+    paths: &HostPaths,
+    domain: &str,
+    tenant: Option<&str>,
+    runner: &mut impl Runner,
+) -> Option<Result<Value, &'static str>> {
+    let tenant = tenant?;
+    match crate::cfdns::owner_needed(paths, tenant) {
+        Ok(false) => None,
+        Ok(true) => Some(
+            crate::cfdns::find_owner(runner, paths, domain, tenant).map_err(|e| owner_stop(&e)),
+        ),
+        Err(e) => Some(Err(owner_stop(&e))),
     }
 }
 
@@ -1866,6 +1922,7 @@ mod tests {
             platform: Some("# the platform's own\nours.example\n".to_owned()),
             lock: json!({ "state": "free" }),
             unfinished: Some(Vec::new()),
+            owner: None,
         }
     }
 
@@ -2502,6 +2559,90 @@ mod tests {
         assert!(err.contains("journal refused"), "{err}");
         assert!(again.calls.is_empty());
         assert!(!place.lock.lock.exists(), "the lock is given back");
+    }
+
+    /// A first site (roster-in-open): the account the host found is in the plan and goes
+    /// into the opening record; a stop in finding it stops the plan; an owner that moved
+    /// between the plan and the apply is `plan_changed` and nothing is cloned.
+    #[test]
+    fn a_first_site_s_owner_rides_from_the_plan_into_the_opening() {
+        let owner = json!({"zone": "example.test", "account": "0123456789abcdef0123456789abcdef", "account_name": "Acme"});
+        let found = || Seen {
+            owner: Some(Ok(owner.clone())),
+            ..host()
+        };
+        assert_eq!(
+            plan_doc("new.example.test", false, &found())["roster_new"],
+            owner
+        );
+        assert_eq!(
+            plan_doc("new.example.test", false, &host())["roster_new"],
+            Value::Null
+        );
+        for w in [
+            aib_cloud::sitedns::ZONE_NOT_FOUND,
+            aib_cloud::sitedns::ZONE_AMBIGUOUS,
+            aib_cloud::sitedns::ZONE_NOT_DELEGATED,
+            aib_cloud::sitedns::ACCOUNT_OF_ANOTHER,
+            aib_cloud::sitedns::OWNER_UNKNOWN,
+        ] {
+            let seen = Seen {
+                owner: Some(Err(w)),
+                ..host()
+            };
+            let doc = plan_doc("new.example.test", false, &seen);
+            assert_eq!(doc["stop"], w);
+            assert_eq!(doc["next"], "stop");
+            assert_eq!(owner_stop(&format!("{w}: new.example.test")), w);
+        }
+        assert_eq!(
+            owner_stop("dig: something else"),
+            aib_cloud::sitedns::OWNER_UNKNOWN
+        );
+
+        let mine = place("apply-owner");
+        let creating = mine.ops_dir.with_file_name("creating");
+        let plan = sealed(&mine, "new.example.test", &found());
+        let rec = apply(
+            &mine,
+            &plan,
+            "new.example.test",
+            &creating,
+            found,
+            || Ok([1, 2, 3, 4]),
+            &mut fake(healthy),
+        )
+        .unwrap();
+        assert_eq!(rec["roster_new"], owner);
+        let code = rec["site"].as_str().unwrap();
+        let on_disk: Value = serde_json::from_str(
+            &fs::read_to_string(creating.join(format!("{code}.json"))).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(on_disk["roster_new"], owner);
+
+        let moved = place("apply-owner-moved");
+        let creating = moved.ops_dir.with_file_name("creating");
+        let plan = sealed(&moved, "new.example.test", &found());
+        let mut other = owner.clone();
+        other["account"] = json!("fedcba9876543210fedcba9876543210");
+        let later = move || Seen {
+            owner: Some(Ok(other)),
+            ..host()
+        };
+        let mut runner = fake(healthy);
+        let e = apply(
+            &moved,
+            &plan,
+            "new.example.test",
+            &creating,
+            later,
+            || Ok([1, 2, 3, 4]),
+            &mut runner,
+        )
+        .unwrap_err();
+        assert!(e.contains("plan_changed"), "{e}");
+        assert!(fs::read_dir(&creating).map_or(true, |d| d.count() == 0));
     }
 
     #[test]
