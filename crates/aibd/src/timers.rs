@@ -432,6 +432,14 @@ pub static RECEIPT_LINK_WAIT: Timer = Timer::operation(
     "only while aibd says one line to a pinned test machine (a receipt's bundle, a read, a cancel): re-check its ssh until it ends, stop it at the line's own limit (N-webonly 4, b4297 11-21)",
 );
 
+/// 「＋ 加入 Ez2 主機」(IFACE-ez2-host-card-aibd-c2f0b-1130): one read-only gate action over ssh.
+pub static EZ2_HOST_WAIT: Timer = Timer::operation(
+    "ez2_host.wait",
+    ms(200),
+    secs(40),
+    "only while one Ez2 host card's read-only action runs: re-check its ssh until it ends, stop it at 40 s (IFACE-ez2-host-card, c2f0b 11-30)",
+);
+
 /// 「加一台測試機」(b4297 11-21): one fixed command through the owner's login, or one status
 /// through aibd's key.
 pub static TEST_HOST_WAIT: Timer = Timer::operation(
@@ -500,6 +508,7 @@ pub static ALL: &[&Timer] = &[
     &RECEIPT_POLL,
     &RECEIPT_OWNER_WAIT,
     &RECEIPT_LINK_WAIT,
+    &EZ2_HOST_WAIT,
     &TEST_HOST_WAIT,
     &MAIL_NUDGE_RECHECK,
     &TIME_SAVED_WAIT,
