@@ -3183,7 +3183,7 @@ fn execute_in(
     let value = match args {
         // 0d (3e53b REVIEW-ctlread 甲): a read-only act's answer as the page gets it, byte for
         // byte, for a receipt; which acts is aibd's to refuse (`ctl_read`), not this command's
-        ["act", kind, rest @ ..] if rest.len() <= 1 => return read_act(&c, kind, rest.first()),
+        ["act", kind, rest @ ..] if rest.len() <= 1 => return read_act(c, kind, rest.first()),
         ["seats"] | ["seat", "list"] => return seats(c),
         ["seat", "archive", seat] => {
             c.archive(id(seat)?)?;
