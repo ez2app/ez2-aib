@@ -261,8 +261,13 @@ pub fn run_dir(data: &Path) -> Result<PathBuf, &'static str> {
         std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700))
             .map_err(|_| "run_dir")?;
     }
+    // andywin 11-29: run_dir came back now and then with no words; the log keeps which step
+    // and what Windows said (HANDIN-hostwin4 r10)
     #[cfg(windows)]
-    crate::platform::windows::restrict_dir(&d).map_err(|_| "run_dir")?;
+    crate::platform::windows::restrict_dir(&d).map_err(|e| {
+        tracing::warn!(step = "restrict_dir", error = %e, "run_dir");
+        "run_dir"
+    })?;
     Ok(d)
 }
 

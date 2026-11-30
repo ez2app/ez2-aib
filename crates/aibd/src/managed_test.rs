@@ -289,9 +289,17 @@ pub fn ensure_partner_key(data: &Path, keygen: &Path) -> Result<String, &'static
         // 3e53b REVIEW-hostb3 N1: Windows ssh-keygen leaves the folder's inherited ACL on the
         // file; narrow it to the owner before it is checked (UNVERIFIED on Windows hardware)
         #[cfg(windows)]
-        crate::platform::windows::restrict_file(&key).map_err(|_| "key_unsafe")?;
+        crate::platform::windows::restrict_file(&key).map_err(|e| {
+            tracing::warn!(key = "partner", step = "restrict_file", error = %e, "key_unsafe");
+            "key_unsafe"
+        })?;
     }
     if !partner_key_perms_ok(&key) {
+        // which check said no, and on Windows the access list it saw (HANDIN-hostwin4 r10)
+        #[cfg(windows)]
+        if let Err(e) = crate::platform::windows::verify_owner_only(&key) {
+            tracing::warn!(key = "partner", step = "verify_owner_only", error = %e, "key_unsafe");
+        }
         return Err("key_unsafe");
     }
     let line = std::fs::read_to_string(&public).map_err(|_| "bad_public_key")?;

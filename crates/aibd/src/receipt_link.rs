@@ -178,9 +178,16 @@ pub fn ensure_key_as(
         // narrowed to the owner before it is checked (only a key just made; one that was
         // there is checked as it is)
         #[cfg(windows)]
-        crate::platform::windows::restrict_file(&key).map_err(|_| "key_unsafe")?;
+        crate::platform::windows::restrict_file(&key).map_err(|e| {
+            tracing::warn!(key = "receipts", step = "restrict_file", error = %e, "key_unsafe");
+            "key_unsafe"
+        })?;
     }
     if !private_file_ok(&key) {
+        #[cfg(windows)]
+        if let Err(e) = crate::platform::windows::verify_owner_only(&key) {
+            tracing::warn!(key = "receipts", step = "verify_owner_only", error = %e, "key_unsafe");
+        }
         return Err("key_unsafe");
     }
     let line = std::fs::read_to_string(&public).map_err(|_| "bad_public_key")?;
