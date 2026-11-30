@@ -54,6 +54,16 @@ lr crates/aibd/src/platform/reaper.rs \
    '            if pid == seat_pid && seat_gone(stat_of(pid), start) {' \
    '            if pid == seat_pid && (seat_gone(stat_of(pid), start) || true) { // knife' \
    a_false_exited_line_is_not_believed_while_the_seat_runs
+# LR10 r2b M1: the reaper stays dumpable, its pipe open to the seat through /proc
+lr crates/aibd/src/platform/reaper.rs \
+   '    let hidden = prctl::set_dumpable(false).map_err(|_| ());' \
+   '    let hidden = prctl::set_dumpable(true).map_err(|_| ()); // knife' \
+   the_seat_cannot_open_its_reapers_pipe
+# LR11 N1: of two children started in the same tick, one is taken as the seat
+ll crates/aibd/src/platform/reaper.rs \
+   '    at.next().is_none().then_some(one)' \
+   '    { let _ = at.next(); Some(one) } // knife' \
+   the_seat_is_the_one_earliest_child_never_a_tie
 # C2 (seat starts with no signal blocked) has its test (the_seat_starts_with_no_signal_blocked) but
 # no knife: std clears the child's mask on every spawn path, so no change in this code can
 # leave it blocked (told to 3e53b).

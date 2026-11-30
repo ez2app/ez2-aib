@@ -58,6 +58,12 @@ pub fn run_if_asked() -> Option<std::process::ExitCode> {
     Some(std::process::ExitCode::from(run(&rest)))
 }
 
+/// r2b M1: hidden only when the set worked and the read-back is 0 (not dumpable).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn not_dumpable(set: Result<(), ()>, got: Result<bool, ()>) -> bool {
+    matches!((set, got), (Ok(()), Ok(false)))
+}
+
 /// M2 kept for the reaper: on only when the set worked and the read-back is 1.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn subreaper_on(set: Result<(), ()>, got: Result<bool, ()>) -> bool {
@@ -91,9 +97,15 @@ fn run(args: &[OsString]) -> u8 {
     if blocked.thread_block().is_err() {
         return NOT_STARTED;
     }
+    // 3e53b r2b M1: not dumpable, so the seat (same user) cannot open /proc/<this>/fd/3 and
+    // write a false `done`; read back as 0
+    let hidden = prctl::set_dumpable(false).map_err(|_| ());
+    let hidden = not_dumpable(hidden, prctl::get_dumpable().map_err(|_| ()));
     let set = prctl::set_child_subreaper(true).map_err(|_| ());
     // C3: ON / OFF is said once, before the seat starts; a read-back that fails still starts it
-    if subreaper_on(set, prctl::get_child_subreaper().map_err(|_| ())) {
+    if !hidden {
+        say(&mut report, "OFF:dumpable");
+    } else if subreaper_on(set, prctl::get_child_subreaper().map_err(|_| ())) {
         say(&mut report, ON);
     } else {
         say(&mut report, "OFF:subreaper");
@@ -276,13 +288,18 @@ impl Reports {
             std::time::Instant::now() + std::time::Duration::from_secs(2),
         ));
         loop {
-            let seat = children_of(reaper)
+            let kids: Vec<(u32, u64)> = children_of(reaper)
                 .into_iter()
                 .filter_map(|c| start_of(c).map(|s| (c, s)))
-                .min_by_key(|&(_, s)| s);
-            if let Some(seat) = seat {
-                self.seat_is(seat);
-                return;
+                .collect();
+            match earliest(&kids) {
+                Some(seat) => {
+                    self.seat_is(seat);
+                    return;
+                }
+                // N1: two started in the same clock tick: which is the seat cannot be told
+                None if !kids.is_empty() => return,
+                None => {}
             }
             // the seat already ended before it could be read: its end comes with the reaper's
             if self.with(|s| s.pending.is_some() || s.eof) || !op.tick() {
@@ -335,6 +352,14 @@ impl Reports {
             self.exited(pid, end);
         }
     }
+}
+
+/// The one child with the earliest start; `None` when none, or when two share it (N1).
+fn earliest(kids: &[(u32, u64)]) -> Option<(u32, u64)> {
+    let min = kids.iter().map(|&(_, s)| s).min()?;
+    let mut at = kids.iter().filter(|&&(_, s)| s == min);
+    let one = *at.next()?;
+    at.next().is_none().then_some(one)
 }
 
 /// The reaper's children (`/proc/<pid>/task/<pid>/children`; the reaper has one thread).
@@ -483,6 +508,20 @@ mod tests {
         );
         r.line(DONE);
         assert!(r.done(std::time::Duration::ZERO));
+    }
+
+    #[test]
+    fn hidden_only_when_set_and_read_back_as_not_dumpable() {
+        assert!(not_dumpable(Ok(()), Ok(false)));
+        assert!(!not_dumpable(Ok(()), Ok(true)), "reason: dumpable_ignored");
+        assert!(!not_dumpable(Err(()), Ok(false)), "reason: set_ignored");
+    }
+
+    #[test]
+    fn the_seat_is_the_one_earliest_child_never_a_tie() {
+        assert_eq!(earliest(&[(9, 30), (7, 10), (8, 20)]), Some((7, 10)));
+        assert_eq!(earliest(&[(7, 10), (8, 10)]), None, "reason: tie_taken");
+        assert_eq!(earliest(&[]), None);
     }
 
     #[test]
