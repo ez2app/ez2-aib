@@ -18,7 +18,7 @@ rc '.is_none_or(|r| r.cloudflare_accounts.is_none()))' \
    a_first_site_s_owner_is_found_from_the_name_alone
 # RO8 other customers' rosters are not read: their account is taken
 rc "        if other == tenant || other.starts_with('.') {" \
-   '        if !other.is_empty() { // knife' \
+   "        if other == tenant || other.starts_with('.') || !other.is_empty() { // knife" \
    a_first_site_s_owner_stops_rather_than_guess
 # RO9 an account that moved since the plan is written all the same
 rc '    if now["account"] != planned["account"] || now["zone"] != planned["zone"] {' \
@@ -42,7 +42,7 @@ rs '            record["roster_new"] = owner.clone();' \
    a_first_site_s_owner_rides_from_the_plan_into_the_opening
 # RO14 the platform's own account may be written into a customer's roster
 rc '        others.push(own);' \
-   '        let _ = own; // knife' \
+   '        others.truncate(others.len()); let _ = own; // knife' \
    the_platform_s_own_account_is_never_a_customer_s
 # RO15 a roster's own mode is left to the umask
 rc '        fs::set_permissions(file, fs::Permissions::from_mode(mode))' \
