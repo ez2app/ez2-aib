@@ -141,7 +141,7 @@ hk gate.rs '            c.ca_fp.clone(),' \
 hk gate.rs '    r.string()?; // reserved' \
    '    // knife' \
    the_certificate_sshd_accepted_is_read_from_the_auth_file
-# EG23 (3e53b REVIEW-sign-eu02-ez2host-apply) a code the sheet never bound lets a key in
+# EG23 (3e53b 主機套用單審稿) a code the sheet never bound lets a key in
 hk gate.rs '            Bound::Free => "serial_unknown",' \
    '            Bound::Free => "same", // knife' \
    only_a_code_the_sheet_bound_lets_anyone_in

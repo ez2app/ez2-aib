@@ -10,7 +10,8 @@
 //!   `ct <code> <vmid> <site> <domain>` per line; DESIGN-ez2host-batch1-shapes-6770f-1130 §1): a
 //!   code is 8 random base32 letters, never the vmid (N1 / M7); the site code is `s-` and 6 of
 //!   a–z 0–9 or `site` and 1–3 digits (the two forms the host's site records have); the main domain
-//!   is lowercase LDH, dotted, at most 63 (so a `site <domain> …` line fits aibd's 80). Code, vmid,
+//!   is lowercase LDH, dotted, its last label with a letter (never an IP's shape; 3e53b L1), at
+//!   most [`DOMAIN_MAX`] 47 (so a `disk <domain> …` line fits aibd's 80). Code, vmid,
 //!   site code and domain are each at most once in all the tables. The old three-word line is
 //!   refused like any bad line (one shape only: the sheet checks the new tables with
 //!   `--check-tables --dir` before the gate is swapped). A table missing, not a plain file, not
@@ -125,6 +126,9 @@ pub fn domain_ok(s: &str) -> bool {
     let labels: Vec<&str> = s.split('.').collect();
     s.len() <= DOMAIN_MAX
         && labels.len() >= 2
+        && labels
+            .last()
+            .is_some_and(|t| t.bytes().any(|b| b.is_ascii_lowercase()))
         && labels.iter().all(|l| {
             !l.is_empty()
                 && !l.starts_with('-')
@@ -294,6 +298,7 @@ enum Action<'a> {
     Usage,
     Backup,
     Plan,
+    Site(&'a Ct),
 }
 
 fn parse<'a>(command: &str, mine: &'a [Ct]) -> Option<Action<'a>> {
@@ -305,6 +310,7 @@ fn parse<'a>(command: &str, mine: &'a [Ct]) -> Option<Action<'a>> {
         ["usage"] => Some(Action::Usage),
         ["backup"] => Some(Action::Backup),
         ["plan"] => Some(Action::Plan),
+        ["site", domain] => mine.iter().find(|c| c.domain == *domain).map(Action::Site),
         ["ct-status", code] => mine.iter().find(|c| c.code == *code).map(Action::CtStatus),
         _ => None,
     }
@@ -334,9 +340,9 @@ pub fn run(
     rule: TableRule,
     pct: &dyn Pct,
 ) -> (String, u8) {
-    // the tests keep the backup state file beside the tables' folder
-    let backup = table_dir.with_file_name("backup-last");
-    let (out, rc, _) = decide(customer, role, command, table_dir, &backup, rule, pct);
+    // the tests keep the state files beside the tables' folder
+    let state = table_dir.parent().unwrap_or(table_dir);
+    let (out, rc, _) = decide(customer, role, command, table_dir, state, rule, pct);
     (out, rc)
 }
 
@@ -354,7 +360,7 @@ fn decide(
     role: &str,
     command: Option<&str>,
     table_dir: &Path,
-    backup: &Path,
+    state: &Path,
     rule: TableRule,
     pct: &dyn Pct,
 ) -> (String, u8, Audit) {
@@ -388,9 +394,10 @@ fn decide(
             Action::Usage => "usage",
             Action::Backup => "backup",
             Action::Plan => "plan",
+            Action::Site(_) => "site",
         },
         ct: match action {
-            Action::CtStatus(c) => Some(c.code.clone()),
+            Action::CtStatus(c) | Action::Site(c) => Some(c.code.clone()),
             _ => None,
         },
         cmd_len,
@@ -436,34 +443,48 @@ fn decide(
         }
         // F3: three lines a site; `unknown` = not read (never 0), `none` = no limit
         Action::Usage => {
-            let n = |v: Option<u64>| v.map_or_else(|| "unknown".into(), |v| v.to_string());
-            let lim = |v: Option<Option<u64>>| match v {
-                None => "unknown".to_owned(),
-                Some(None) => "none".to_owned(),
-                Some(Some(v)) => v.to_string(),
-            };
             let vmids: Vec<u32> = by_domain.iter().map(|c| c.vmid).collect();
             let uses = pct.usage(&vmids);
             for (i, c) in by_domain.iter().enumerate() {
-                let u = uses.get(i).copied().unwrap_or_default();
-                let (du, ds) = pct
-                    .disk(c.vmid)
-                    .map_or((None, None), |(u, s)| (Some(u), Some(s)));
-                let d = &c.domain;
-                out.push_str(&format!("disk {d} {} {}\n", n(du), n(ds)));
-                out.push_str(&format!("mem {d} {} {}\n", n(u.mem), lim(u.mem_max)));
-                out.push_str(&format!("cpu {d} {} {}\n", n(u.cpu), lim(u.cpu_max)));
+                use_lines(&mut out, c, uses.get(i).copied().unwrap_or_default(), pct);
             }
+        }
+        // F23–F25 (ebab8 23:27, 6770f): one site by its main domain: state, use, versions, backup
+        // (the response and certificate are measured by aibd, where the customer is)
+        Action::Site(c) => {
+            let now = std::time::SystemTime::now();
+            let st = pct
+                .status(c.vmid)
+                .map_or_else(|()| "unknown".into(), |s| word(&s));
+            let d = &c.domain;
+            out.push_str(&format!("site {d} {st}\n"));
+            let u = pct.usage(&[c.vmid]).first().copied().unwrap_or_default();
+            use_lines(&mut out, c, u, pct);
+            let facts = facts_book(&state.join(FACTS_FILE), rule, now);
+            let f = facts
+                .as_ref()
+                .and_then(|b| b.iter().find(|(v, _, _)| *v == c.vmid));
+            let ver = |v: Option<&Option<String>>| {
+                v.and_then(Option::as_deref).unwrap_or("unknown").to_owned()
+            };
+            out.push_str(&format!(
+                "ver {} wp {} php {}\n",
+                c.domain,
+                ver(f.map(|x| &x.1)),
+                ver(f.map(|x| &x.2))
+            ));
+            let book = backup_book(&state.join(BACKUP_FILE), rule, now);
+            out.push_str(&format!(
+                "backup {} {}\n",
+                c.domain,
+                backup_word(book.as_deref(), c.vmid)
+            ));
         }
         // F6a: the day of the newest backup holding each site, from the root-written state file
         Action::Backup => {
-            let book = backup_book(backup, rule, std::time::SystemTime::now());
+            let book = backup_book(&state.join(BACKUP_FILE), rule, std::time::SystemTime::now());
             for c in &by_domain {
-                let day = match book.as_ref().map(|b| b.iter().find(|(v, _)| *v == c.vmid)) {
-                    Some(Some((_, Some(d)))) => day_word(*d),
-                    Some(Some((_, None))) => "none".to_owned(),
-                    _ => "unknown".to_owned(),
-                };
+                let day = backup_word(book.as_deref(), c.vmid);
                 out.push_str(&format!("backup {} {day}\n", c.domain));
             }
         }
@@ -628,7 +649,7 @@ pub fn serial_code(key_id: &str) -> Option<&str> {
 pub struct Serials<'a> {
     pub dir: &'a Path,
     pub owner_uid: u32,
-    /// `false` (the host, 3e53b REVIEW-sign-eu02-ez2host-apply): only a code the signed sheet
+    /// `false` (the host, 3e53b 主機套用單審稿): only a code the signed sheet
     /// bound beforehand lets anyone in; a first login binds nothing. `true` is the exchanger
     /// design's first-login binding, kept for later.
     pub bind_new: bool,
@@ -757,8 +778,9 @@ pub fn audit_line(
 #[derive(Clone, Copy)]
 pub struct Place<'a> {
     pub tables: &'a Path,
-    /// the root-written backup state file (`backup last`, hourly)
-    pub backup: &'a Path,
+    /// the root 0755 folder of the root-written state files ([`BACKUP_FILE`], [`FACTS_FILE`];
+    /// hourly timers; 3e53b M1: never the gate account's own home)
+    pub state: &'a Path,
     pub rule: TableRule,
     pub serials: Serials<'a>,
 }
@@ -804,7 +826,7 @@ pub fn serve(
         };
     }
     let (out, rc, a) = if matches!(bind, "same" | "new") {
-        decide(customer, role, command, at.tables, at.backup, at.rule, pct)
+        decide(customer, role, command, at.tables, at.state, at.rule, pct)
     } else {
         let a = Audit {
             action: "refused",
@@ -863,7 +885,7 @@ pub fn parse_status(text: &str) -> Option<String> {
 }
 
 /// `pct df <vmid>` → the `rootfs` row's size and used (bytes or K/M/G/T suffixed, as pct prints).
-/// 〔沒驗:EU02 那版 pct df 的欄位;6770f 單 C 空做時量一次〕
+/// 〔沒驗:代管主機那版 pct df 的欄位;6770f 單 C 空做時量一次〕
 pub fn parse_df(text: &str) -> Option<(u64, u64)> {
     let row = text.lines().find(|l| l.starts_with("rootfs"))?;
     let f: Vec<&str> = row.split_whitespace().collect();
@@ -976,13 +998,126 @@ impl Pct for HostPct {
     }
 }
 
+/// The `disk` / `mem` / `cpu` lines of one site.
+fn use_lines(out: &mut String, c: &Ct, u: Use, pct: &dyn Pct) {
+    let n = |v: Option<u64>| v.map_or_else(|| "unknown".into(), |v| v.to_string());
+    let lim = |v: Option<Option<u64>>| match v {
+        None => "unknown".to_owned(),
+        Some(None) => "none".to_owned(),
+        Some(Some(v)) => v.to_string(),
+    };
+    let (du, ds) = pct
+        .disk(c.vmid)
+        .map_or((None, None), |(u, s)| (Some(u), Some(s)));
+    let d = &c.domain;
+    out.push_str(&format!("disk {d} {} {}\n", n(du), n(ds)));
+    out.push_str(&format!("mem {d} {} {}\n", n(u.mem), lim(u.mem_max)));
+    out.push_str(&format!("cpu {d} {} {}\n", n(u.cpu), lim(u.cpu_max)));
+}
+
+/// One site's backup word from the book: the day, `none`, or `unknown`.
+fn backup_word(book: Option<&[BackupDay]>, vmid: u32) -> String {
+    match book.map(|b| b.iter().find(|(v, _)| *v == vmid)) {
+        Some(Some((_, Some(d)))) => day_word(*d),
+        Some(Some((_, None))) => "none".to_owned(),
+        _ => "unknown".to_owned(),
+    }
+}
+
 /// A day as `YYYY-MM-DD`.
 fn day_word((y, m, d): (u16, u8, u8)) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// The backup state file is taken only when it is this new.
+/// A state file is taken only when it is this new.
 pub const BACKUP_FRESH_SECS: u64 = 26 * 3600;
+
+/// The backup state file in the state folder (`aib-cloud-host backup last`, root timer).
+pub const BACKUP_FILE: &str = "backup-last";
+
+/// The site facts file in the state folder (`aib-cloud-host site facts`, root timer; 6770f 23:27).
+pub const FACTS_FILE: &str = "site-facts";
+
+/// A root-written state file's text: its folder and the one above kept like the tables' (3e53b
+/// M1); a plain file, the owner's, nobody else may write, not a link (the name checked, then the
+/// opened file is the one checked), at most 64 KB, written within [`BACKUP_FRESH_SECS`]; else
+/// `None`.
+fn kept_text(path: &Path, rule: TableRule, now: std::time::SystemTime) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    // 3e53b M1: the folder and the one above it are root's, nobody else may write, not links
+    // (the tables' rule), so the gate's own account cannot rename, remove or swap the file
+    let dir_kept = |p: &Path| {
+        std::fs::symlink_metadata(p).is_ok_and(|m| {
+            m.file_type().is_dir() && m.uid() == rule.owner_uid && m.mode() & 0o022 == 0
+        })
+    };
+    let dir = path.parent()?;
+    if !dir_kept(dir) || !dir.parent().is_some_and(dir_kept) {
+        return None;
+    }
+    let before = std::fs::symlink_metadata(path).ok()?;
+    if !before.file_type().is_file() || before.uid() != rule.owner_uid || before.mode() & 0o022 != 0
+    {
+        return None;
+    }
+    let f = std::fs::File::open(path).ok()?;
+    let m = f.metadata().ok()?;
+    if m.dev() != before.dev() || m.ino() != before.ino() || m.len() > 65_536 {
+        return None;
+    }
+    let age = now.duration_since(m.modified().ok()?).ok()?;
+    if age.as_secs() > BACKUP_FRESH_SECS {
+        return None;
+    }
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut std::io::Read::take(f, 65_536), &mut text).ok()?;
+    Some(text)
+}
+
+/// A WP or PHP version as the facts file may say it: 2 to 4 dotted numbers, at most 10 (so
+/// `ver <47> wp <10> php <10>` is 80).
+pub fn version_ok(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('.').collect();
+    s.len() <= 10
+        && (2..=4).contains(&parts.len())
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// One container's versions: `(wp, php)`, each `None` when the file says `unknown`.
+type Facts = (u32, Option<String>, Option<String>);
+
+/// The site facts file (6770f 23:27, F24): `ver <vmid> <wp|unknown> <php|unknown>` lines, kept and
+/// as fresh as the backup file; a version not of [`version_ok`]'s shape, a vmid twice, the word
+/// `unknown` alone or any other line ⇒ `None` (every site unknown).
+pub fn facts_book(path: &Path, rule: TableRule, now: std::time::SystemTime) -> Option<Vec<Facts>> {
+    let text = kept_text(path, rule, now)?;
+    let mut out: Vec<Facts> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let ["ver", vmid, wp, php] = line.split(' ').collect::<Vec<_>>()[..] else {
+            return None;
+        };
+        let vmid: u32 = vmid.parse().ok().filter(|v| *v > 0)?;
+        let v = |w: &str| -> Option<Option<String>> {
+            match w {
+                "unknown" => Some(None),
+                w if version_ok(w) => Some(Some(w.to_owned())),
+                _ => None,
+            }
+        };
+        let (wp, php) = (v(wp)?, v(php)?);
+        if out.iter().any(|(x, _, _)| *x == vmid) {
+            return None;
+        }
+        out.push((vmid, wp, php));
+    }
+    Some(out)
+}
 
 /// One container's newest backup day: `None` = the host says there is none.
 type BackupDay = (u32, Option<(u16, u8, u8)>);
@@ -997,23 +1132,7 @@ pub fn backup_book(
     rule: TableRule,
     now: std::time::SystemTime,
 ) -> Option<Vec<BackupDay>> {
-    use std::os::unix::fs::MetadataExt;
-    let before = std::fs::symlink_metadata(path).ok()?;
-    if !before.file_type().is_file() || before.uid() != rule.owner_uid || before.mode() & 0o022 != 0
-    {
-        return None;
-    }
-    let mut f = std::fs::File::open(path).ok()?;
-    let m = f.metadata().ok()?;
-    if m.dev() != before.dev() || m.ino() != before.ino() {
-        return None;
-    }
-    let age = now.duration_since(m.modified().ok()?).ok()?;
-    if age.as_secs() > BACKUP_FRESH_SECS {
-        return None;
-    }
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut f, &mut text).ok()?;
+    let text = kept_text(path, rule, now)?;
     let mut out: Vec<BackupDay> = Vec::new();
     for line in text.lines() {
         let line = line.trim_end();
@@ -1099,7 +1218,7 @@ impl Pct for NoHost {
 }
 
 /// `--try <dir> <customer> <role> <command>`: one action against `<dir>/<customer>.list` and
-/// `<dir>/backup-last`, both kept by the folder's owner (fake tables on a test machine), the host
+/// the state files in `<dir>` ([`BACKUP_FILE`], [`FACTS_FILE`]), all kept by the folder's owner (fake tables on a test machine), the host
 /// never asked. The same parse and answer as a real run.
 pub fn try_on(dir: &Path, customer: &str, role: &str, command: &str) -> (String, u8) {
     use std::os::unix::fs::MetadataExt;
@@ -1107,15 +1226,7 @@ pub fn try_on(dir: &Path, customer: &str, role: &str, command: &str) -> (String,
         return (format!("{REFUSED}\n"), 2);
     };
     let rule = TableRule { owner_uid: m.uid() };
-    let (out, rc, _) = decide(
-        customer,
-        role,
-        Some(command),
-        dir,
-        &dir.join("backup-last"),
-        rule,
-        &NoHost,
-    );
+    let (out, rc, _) = decide(customer, role, Some(command), dir, dir, rule, &NoHost);
     (out, rc)
 }
 
@@ -1415,6 +1526,20 @@ mod tests {
         std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o666)).unwrap();
         assert_eq!(ask(), want("unknown", "unknown"), "reason: writable_book");
         std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(ask(), want("2026-11-29", "unknown"), "reason: book_back");
+        // 3e53b M1: the folder or the one above it writable by others (the gate account could
+        // swap the file in) ⇒ not read (asked of the book alone: here the tables share the
+        // folder, and a loose table folder already refuses everything)
+        let at = std::time::SystemTime::now();
+        assert!(backup_book(&f, rule, at).is_some(), "reason: book_kept");
+        for dir in [d.0.join("ez2"), d.0.clone()] {
+            let was = std::fs::metadata(&dir).unwrap().permissions();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+            let got = backup_book(&f, rule, at);
+            std::fs::set_permissions(&dir, was).unwrap();
+            assert!(got.is_none(), "reason: writable_state_dir {dir:?}");
+        }
+        assert_eq!(ask(), want("2026-11-29", "unknown"), "reason: dirs_back");
         let now = std::time::SystemTime::now();
         let old = now - std::time::Duration::from_secs(BACKUP_FRESH_SECS + 60);
         std::fs::File::options()
@@ -1425,6 +1550,146 @@ mod tests {
             .unwrap();
         assert_eq!(ask(), want("unknown", "unknown"), "reason: stale_book");
         assert!(backup_book(&f, rule, old + std::time::Duration::from_secs(60)).is_some());
+    }
+
+    /// F23–F25 (ebab8 23:27; 6770f): one site by its exact main domain answers state, use,
+    /// versions and backup in at most 7 lines, no code / vmid / site code; a domain not in this
+    /// customer's table, of another customer, or not exact is refused like any other word.
+    #[test]
+    fn the_site_answer_is_one_site_by_its_exact_main_domain() {
+        let (d, rule) = tables();
+        let st = d.0.join("ez2");
+        let facts = st.join(FACTS_FILE);
+        let book = st.join(BACKUP_FILE);
+        std::fs::write(&facts, "ver 101 6.8.3 8.3.14\nver 137 unknown 8.2.1\n").unwrap();
+        std::fs::write(&book, "ct 101 2026-11-29\n").unwrap();
+        for f in [&facts, &book] {
+            std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        let (out, rc) = go(
+            &d.path(),
+            rule,
+            "viewer",
+            Some("site wabcd2345.example.com"),
+            &Fake,
+        );
+        assert_eq!(
+            (out.as_str(), rc),
+            (
+                "site wabcd2345.example.com running\n\
+                 disk wabcd2345.example.com 101000 8000000\n\
+                 mem wabcd2345.example.com 1010 4000000\n\
+                 cpu wabcd2345.example.com 250 none\n\
+                 ver wabcd2345.example.com wp 6.8.3 php 8.3.14\n\
+                 backup wabcd2345.example.com 2026-11-29\n",
+                0
+            ),
+            "reason: site_answer"
+        );
+        assert!(out.lines().count() <= 7 && out.lines().all(|l| l.len() <= 80));
+        let (out, _) = go(
+            &d.path(),
+            rule,
+            "viewer",
+            Some("site wqrst6723.example.com"),
+            &Fake,
+        );
+        assert!(
+            out.contains("ver wqrst6723.example.com wp unknown php 8.2.1\n")
+                && out.contains("backup wqrst6723.example.com unknown\n"),
+            "reason: site_unknowns {out}"
+        );
+        for leak in ["101", "abcd2345", "s-abcd23"] {
+            assert!(
+                !out.split_whitespace().any(|w| w == leak),
+                "reason: leaked {leak}: {out}"
+            );
+        }
+        let refused = (format!("{REFUSED}\n"), 2);
+        for cmd in [
+            "site wzzzz7777.example.com",
+            "site nothere.example.com",
+            "site WABCD2345.example.com",
+            "site wabcd2345.example.com.",
+            "site abcd2345",
+            "site s-abcd23",
+            "site",
+            "site wabcd2345.example.com x",
+        ] {
+            assert_eq!(
+                go(&d.path(), rule, "viewer", Some(cmd), &NeverAsked),
+                refused,
+                "reason: not_refused {cmd:?}"
+            );
+        }
+        // a facts file not kept, stale, or with one bad line ⇒ every version unknown
+        for bad in [
+            "ver 101 6.8.3 8.3.14\nver 101 6.8.3 8.3.14\n",
+            "ver 101 6.8 8.3.14-1\n",
+            "ver 101 latest 8.3\n",
+            "ver 101 6.8.3\n",
+            "unknown\n",
+            "ver 101 1.2.3.4.5 8.3\n",
+        ] {
+            std::fs::write(&facts, bad).unwrap();
+            let (out, _) = go(
+                &d.path(),
+                rule,
+                "viewer",
+                Some("site wabcd2345.example.com"),
+                &Fake,
+            );
+            assert!(
+                out.contains("ver wabcd2345.example.com wp unknown php unknown\n"),
+                "reason: bad_facts_taken {bad:?}: {out}"
+            );
+        }
+        std::fs::write(&facts, "ver 101 6.8.3 8.3.14\n").unwrap();
+        std::fs::set_permissions(&facts, std::fs::Permissions::from_mode(0o666)).unwrap();
+        let (out, _) = go(
+            &d.path(),
+            rule,
+            "viewer",
+            Some("site wabcd2345.example.com"),
+            &Fake,
+        );
+        assert!(
+            out.contains("wp unknown php unknown"),
+            "reason: writable_facts {out}"
+        );
+        std::fs::set_permissions(&facts, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let old =
+            std::time::SystemTime::now() - std::time::Duration::from_secs(BACKUP_FRESH_SECS + 60);
+        std::fs::File::options()
+            .write(true)
+            .open(&facts)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        let (out, _) = go(
+            &d.path(),
+            rule,
+            "viewer",
+            Some("site wabcd2345.example.com"),
+            &Fake,
+        );
+        assert!(
+            out.contains("wp unknown php unknown"),
+            "reason: stale_facts {out}"
+        );
+        assert!(
+            version_ok("6.8")
+                && version_ok("8.3.14")
+                && version_ok("1.2.3.4") // ip-literal-ok: a four-part version number, not an address
+                && version_ok("10.20.3000")
+        );
+        assert!(!version_ok("10.20.30000"), "reason: version_over_10");
+        let line = format!(
+            "ver {} wp 10.20.3000 php 10.20.3000",
+            "a".repeat(DOMAIN_MAX)
+        );
+        assert_eq!(line.len(), 80, "reason: ver_line_not_80");
+        assert!(!version_ok("6") && !version_ok("6.") && !version_ok(&"1.".repeat(11)));
     }
 
     /// The cgroup v2 files, read into numbers; anything else is not read.
@@ -1575,6 +1840,7 @@ mod tests {
             "plan 1",
             "backup abcd2345",
             "sites wabcd2345.example.com",
+            "site  wabcd2345.example.com",
             "SITES",
             "pct list",
             "bash",
@@ -1689,6 +1955,9 @@ mod tests {
             "ct abcd2345 101 s-a1b2c shop.example.com\n",
             "ct abcd2345 101 s-a1b2c3 Shop.example.com\n",
             "ct abcd2345 101 s-a1b2c3 localhost\n",
+            // 3e53b L1: an address's shape is not a domain (the last label needs a letter)
+            "ct abcd2345 101 s-a1b2c3 10.0.3.5\n",
+            "ct abcd2345 101 s-a1b2c3 shop.example.123\n",
             "ct abcd2345 101 s-a1b2c3 -shop.example.com\n",
             "ct abcd2345 101 s-a1b2c3 shop-.example.com\n",
             "ct abcd2345 101 s-a1b2c3 shop..example.com\n",
@@ -1817,6 +2086,20 @@ mod tests {
         ])
         .is_some());
         assert!(args(&["--customer".into(), "a".into()]).is_none());
+        // 3e53b --try (b): the forced command never takes the fake-table way in, nor more words
+        let s = |v: &[&str]| v.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        assert!(
+            args(&s(&["--try", "/d", "a", "owner"])).is_none(),
+            "reason: try_word"
+        );
+        assert!(
+            args(&s(&["--customer", "a", "--role", "owner", "--try"])).is_none(),
+            "reason: five_words"
+        );
+        assert!(
+            args(&s(&["--role", "owner", "--customer", "a"])).is_none(),
+            "reason: order"
+        );
     }
 
     /// A throwaway ed25519 public key made for this test (`ssh-keygen -t ed25519`), and what
@@ -1959,7 +2242,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             tables: &p,
-            backup: &p,
+            state: &p,
             rule,
             serials: Serials {
                 dir: &s,
@@ -2068,7 +2351,7 @@ mod tests {
         let p = d2.path();
         let at = Place {
             tables: &p,
-            backup: &p,
+            state: &p,
             rule,
             serials: b,
         };
@@ -2136,7 +2419,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             tables: &p,
-            backup: &p,
+            state: &p,
             rule,
             serials: Serials {
                 dir: &s,
@@ -2210,7 +2493,7 @@ mod tests {
         );
     }
 
-    /// 3e53b REVIEW-sign-eu02-ez2host-apply: on the host only a code the signed sheet bound lets
+    /// 3e53b 主機套用單審稿: on the host only a code the signed sheet bound lets
     /// anyone in (a first login binds nothing), and no certificate longer than 7 days + 5 minutes.
     #[test]
     fn only_a_code_the_sheet_bound_lets_anyone_in() {
@@ -2219,7 +2502,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             tables: &p,
-            backup: &p,
+            state: &p,
             rule,
             serials: Serials {
                 dir: &s,

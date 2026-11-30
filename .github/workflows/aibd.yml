@@ -4717,3 +4717,4 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-zone-token-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-roster-open-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-6.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-7.sh

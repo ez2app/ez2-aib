@@ -52,7 +52,8 @@ fn main() -> ExitCode {
     };
     let at = gate::Place {
         tables: std::path::Path::new("/etc/ez2/customers"),
-        backup: std::path::Path::new("/var/lib/ez2-host-gate/backup-last"),
+        // root 0755, written by the root timers (6770f f4089b439a; 3e53b M1)
+        state: std::path::Path::new("/var/lib/ez2-host-state"),
         rule: gate::TableRule { owner_uid: 0 },
         serials: gate::Serials {
             dir: std::path::Path::new("/var/lib/ez2-host-gate/serials"),

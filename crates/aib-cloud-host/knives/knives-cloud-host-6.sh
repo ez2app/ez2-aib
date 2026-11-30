@@ -72,16 +72,16 @@ hk gate.rs '        ["plan"] => Some(Action::Plan),' \
    '        ["plan", ..] => Some(Action::Plan), // knife' \
    another_customers_code_answers_like_one_that_does_not_exist
 # GS17 (F3: 讀不到不寫 0) a part not read is written 0
-hk gate.rs '            let n = |v: Option<u64>| v.map_or_else(|| "unknown".into(), |v| v.to_string());' \
-   '            let n = |v: Option<u64>| v.unwrap_or(0).to_string(); // knife' \
+hk gate.rs '    let n = |v: Option<u64>| v.map_or_else(|| "unknown".into(), |v| v.to_string());' \
+   '    let n = |v: Option<u64>| v.unwrap_or(0).to_string(); // knife' \
    the_usage_answer_has_three_lines_a_site_and_unknown_for_what_was_not_read
 # GS18 (F3) no limit is written unknown
-hk gate.rs '                Some(None) => "none".to_owned(),' \
-   '                Some(None) => "unknown".to_owned(), // knife' \
+hk gate.rs '        Some(None) => "none".to_owned(),' \
+   '        Some(None) => "unknown".to_owned(), // knife' \
    the_usage_answer_has_three_lines_a_site_and_unknown_for_what_was_not_read
 # GS19 (F3) the cpu line carries the memory numbers
-hk gate.rs '                out.push_str(&format!("cpu {d} {} {}\n", n(u.cpu), lim(u.cpu_max)));' \
-   '                out.push_str(&format!("cpu {d} {} {}\n", n(u.mem), lim(u.mem_max))); // knife' \
+hk gate.rs '    out.push_str(&format!("cpu {d} {} {}\n", n(u.cpu), lim(u.cpu_max)));' \
+   '    out.push_str(&format!("cpu {d} {} {}\n", n(u.mem), lim(u.mem_max))); // knife' \
    the_usage_answer_has_three_lines_a_site_and_unknown_for_what_was_not_read
 # GS20 (plan tab: 方案未載明、不猜) no plan line is written as 0
 hk gate.rs '                None => out.push_str("plan none\n"),' \
@@ -112,8 +112,8 @@ hk gate.rs '    if age.as_secs() > BACKUP_FRESH_SECS {' \
    '    if age.as_secs() > BACKUP_FRESH_SECS * 1000 { // knife' \
    the_backup_answer_reads_the_fresh_state_file_only
 # GS27 (F6a) a site the host says has no backup is shown unknown
-hk gate.rs '                    Some(Some((_, None))) => "none".to_owned(),' \
-   '                    Some(Some((_, None))) => "unknown".to_owned(), // knife' \
+hk gate.rs '        Some(Some((_, None))) => "none".to_owned(),' \
+   '        Some(Some((_, None))) => "unknown".to_owned(), // knife' \
    the_backup_answer_reads_the_fresh_state_file_only
 # GS28 (F6a) one vmid twice in the state file is taken
 hk gate.rs '        if out.iter().any(|(v, _)| *v == vmid) {' \
