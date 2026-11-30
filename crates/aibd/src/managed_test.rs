@@ -861,8 +861,27 @@ mod tests {
         assert!(keygen.is_file(), "reason: ssh_keygen_missing");
         let d = tempfile::tempdir().unwrap();
         let data = d.path().join("Application Support");
-        let public = ensure_partner_key(&data, &keygen).expect("reason: partner_key_not_made");
+        // r12: the step's warn line reaches the test output, and a refusal says what the file's
+        // and its folder's access lists are right after it (HANDIN-hostwin4 r13)
+        let _ = tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_ansi(false)
+            .try_init();
         let key = partner_key_path(&data);
+        let public = match ensure_partner_key(&data, &keygen) {
+            Ok(p) => p,
+            Err(why) => {
+                let w = crate::platform::windows::verify_owner_only(&key);
+                let f = crate::platform::windows::acl_entries(&key);
+                let dir = crate::platform::windows::acl_entries(key.parent().unwrap());
+                panic!(
+                    "reason: partner_key_not_made: {why:?}; verify now: {:?}; file: {:?}; folder: {:?}",
+                    w.err().map(|e| e.to_string()),
+                    f.map_err(|e| e.to_string()),
+                    dir.map_err(|e| e.to_string())
+                );
+            }
+        };
         assert!(partner_key_perms_ok(&key), "reason: made_key_open");
         // -y: the private file is loaded (its permissions checked) and its public half printed
         let load = || {

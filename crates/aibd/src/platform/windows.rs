@@ -48,9 +48,25 @@ fn icacls(path: &Path, args: &[&str]) -> io::Result<String> {
         .args(args)
         .output()?;
     if !o.status.success() {
+        // what icacls itself said (HANDIN-hostwin4 r12: 9 of 10 key_unsafe on andywin with no
+        // word of why): its exit code, its arguments and its own lines, cut to 400 bytes
+        let said = format!(
+            "{} {}",
+            String::from_utf8_lossy(&o.stdout).trim(),
+            String::from_utf8_lossy(&o.stderr).trim()
+        );
+        let mut said = said.trim().to_owned();
+        if said.len() > 400 {
+            let mut cut = 400;
+            while !said.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            said.truncate(cut);
+        }
         return Err(io::Error::other(format!(
-            "icacls failed on {}",
-            path.display()
+            "icacls {args:?} failed on {} (exit {:?}): {said}",
+            path.display(),
+            o.status.code()
         )));
     }
     Ok(String::from_utf8_lossy(&o.stdout).into_owned())
