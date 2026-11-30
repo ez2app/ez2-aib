@@ -99,6 +99,17 @@ fn raw(addr: SocketAddr, method: &str, path: &str, headers: &str, body: Option<&
 /// failed on Andy's Mac; mac-data-path-has-space). Tests that read `<dir>/data` themselves
 /// keep working: on unix `<dir>/data` is a link to it (aibd itself is given the real path).
 /// On Windows there is no link (it needs a privilege) and the folder stays `<dir>/data`.
+/// The path aibd is given as its data folder for `dir` (what it writes into the paths it
+/// reports): `<dir>/Application Support/aibd` on unix, `<dir>/data` on Windows. A test that
+/// compares a path aibd reports uses this, not `<dir>/data` (on unix that is only the link).
+pub fn data_path(dir: &Path) -> std::path::PathBuf {
+    if cfg!(unix) {
+        dir.join("Application Support").join("aibd")
+    } else {
+        dir.join("data")
+    }
+}
+
 fn data_dir_with_space(dir: &Path) -> std::path::PathBuf {
     #[cfg(unix)]
     {
