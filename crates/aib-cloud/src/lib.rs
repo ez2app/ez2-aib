@@ -49,6 +49,7 @@ pub mod client;
 pub mod create;
 pub mod customer;
 pub mod edge;
+pub mod errsum;
 pub mod fpkey;
 pub mod fploader;
 pub mod fresh;

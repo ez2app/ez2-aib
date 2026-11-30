@@ -89,7 +89,7 @@ fn log_view(out: &str, wanted: usize, hide: Option<&svc::HostHide>) -> Option<Ve
     )
 }
 
-fn read_host_hide(ct: u32) -> Option<svc::HostHide> {
+pub(crate) fn read_host_hide(ct: u32) -> Option<svc::HostHide> {
     let name = std::fs::read_to_string(HOSTNAME).ok();
     let mut cmd = Command::new("hostname");
     cmd.arg("-f").env("LC_ALL", "C");

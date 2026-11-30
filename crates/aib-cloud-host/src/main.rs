@@ -64,6 +64,8 @@ mod customercmd;
 #[cfg(unix)]
 mod edgecmd;
 #[cfg(unix)]
+mod errorscmd;
+#[cfg(unix)]
 mod hostneutral;
 #[cfg(unix)]
 mod leakcheckcmd;

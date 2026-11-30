@@ -168,6 +168,111 @@ fn must_have(records: &str) -> Result<Vec<u32>, String> {
     Ok(cts)
 }
 
+/// The remote to list (named on the command line, else `REMOTE=` of the backup job's env
+/// file) and rclone's settings from that file, read once.
+fn remote_and_env(remote: Option<String>) -> Result<(String, Vec<(String, String)>), String> {
+    let env_text = fs::read_to_string(BACKUP_ENV).ok();
+    let env = env_text.as_deref().map(rclone_env).unwrap_or_default();
+    let remote = match remote {
+        Some(r) if valid_remote(&r) => r,
+        Some(r) => return Err(format!("--remote {r:?} is not <name>:<path>")),
+        None => env_text
+            .as_deref()
+            .and_then(remote_from_env)
+            .ok_or_else(|| format!("no usable REMOTE= in {BACKUP_ENV}; pass --remote"))?,
+    };
+    Ok((remote, env))
+}
+
+/// `aib-cloud-host backup last [--remote <name>:<path>] [--records dir] [--write <file>]`
+/// (DECISION-council-ez2scope F6a): for every CT the site records name, the day folder of
+/// its newest usable off-site dump ([`backup::last_dumps`]). Lists the remote only: no
+/// object is read. Stops listing older folders once every CT is found, and looks at no
+/// more than [`backup::LAST_DAYS_MAX`]. Prints, or with `--write` writes whole (a file
+/// beside it, then renamed over; 0644, for the customer gate to read):
+///
+/// ```text
+/// ct <vmid> <YYYY-MM-DD|none>
+/// ```
+///
+/// or the one line `unknown` when any CT's is not known (the remote could not be listed, a
+/// folder newer than the one found could not be): the gate then shows every site as
+/// `unknown`, never an older day. How old the file is, the gate reads from its time
+/// (c2f0b's gate, DESIGN-ez2host-batch1-shapes: older than 26 hours = `unknown`). Exit 0
+/// every CT known, 3 the file says `unknown` (it is still written).
+pub fn last_cmd(args: &[String]) -> Result<u8, String> {
+    let mut remote: Option<String> = None;
+    let mut records = RECORDS.to_owned();
+    let mut write: Option<String> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--remote" => remote = Some(it.next().ok_or("--remote needs <name>:<path>")?.clone()),
+            "--records" => records = it.next().ok_or("--records needs a dir")?.clone(),
+            "--write" => write = Some(it.next().ok_or("--write needs a file")?.clone()),
+            other => return Err(format!("unknown argument {other}")),
+        }
+    }
+    let (remote, env) = remote_and_env(remote)?;
+    let cts = must_have(&records)?;
+    let last = match lsjson(&remote, &env) {
+        None => cts.iter().map(|&ct| (ct, backup::Last::Unknown)).collect(),
+        Some(top) => {
+            let mut dated: Vec<String> = top
+                .into_iter()
+                .filter(|(name, _, is_dir)| *is_dir && backup::day_number(name).is_some())
+                .map(|(name, _, _)| name)
+                .collect();
+            dated.sort_by(|a, b| b.cmp(a));
+            let all = dated.len();
+            let mut days: Vec<(String, Option<Vec<Object>>)> = Vec::new();
+            for d in dated.into_iter().take(backup::LAST_DAYS_MAX) {
+                let objs = lsjson(&format!("{remote}/{d}"), &env).map(objects);
+                days.push((d, objs));
+                let found = backup::last_dumps(&days, &cts, false);
+                if found.iter().all(|(_, l)| matches!(l, backup::Last::Day(_))) {
+                    break;
+                }
+            }
+            backup::last_dumps(&days, &cts, days.len() == all)
+        }
+    };
+    let text = last_text(&last);
+    match write {
+        None => print!("{text}"),
+        Some(path) => write_whole(&path, &text).map_err(|e| format!("{path}: {e}"))?,
+    }
+    let unknown = last.iter().any(|(_, l)| *l == backup::Last::Unknown);
+    Ok(if unknown { 3 } else { 0 })
+}
+
+/// The text `backup last` prints or writes: `ct <vmid> <day|none>` a CT, or the one line
+/// `unknown` when any is not known.
+pub fn last_text(last: &[(u32, backup::Last)]) -> String {
+    let mut out = String::new();
+    for (ct, l) in last {
+        let v = match l {
+            backup::Last::Day(d) => d.as_str(),
+            backup::Last::None => "none",
+            backup::Last::Unknown => return "unknown\n".to_owned(),
+        };
+        out.push_str(&format!("ct {ct} {v}\n"));
+    }
+    out
+}
+
+/// `text` written to a new file beside `path`, synced, made 0644 and renamed over `path`.
+fn write_whole(path: &str, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = format!("{path}.new");
+    let mut f = fs::File::create(&tmp)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644))?;
+    fs::rename(&tmp, path)
+}
+
 pub fn cmd(args: &[String]) -> Result<u8, String> {
     match run(args) {
         Ok(code) => Ok(code),
@@ -192,16 +297,7 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
     }
     // read once: the remote (unless named on the command line) and rclone's settings
-    let env_text = fs::read_to_string(BACKUP_ENV).ok();
-    let env = env_text.as_deref().map(rclone_env).unwrap_or_default();
-    let remote = match remote {
-        Some(r) if valid_remote(&r) => r,
-        Some(r) => return Err(format!("--remote {r:?} is not <name>:<path>")),
-        None => env_text
-            .as_deref()
-            .and_then(remote_from_env)
-            .ok_or_else(|| format!("no usable REMOTE= in {BACKUP_ENV}; pass --remote"))?,
-    };
+    let (remote, env) = remote_and_env(remote)?;
     let cts = must_have(&records)?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -398,6 +494,18 @@ pub fn fresh_cmd(args: &[String]) -> Result<u8, String> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_file_names_every_ct_once_or_says_unknown_whole() {
+        let mut last = vec![
+            (101, backup::Last::Day("2026-11-30".to_owned())),
+            (112, backup::Last::None),
+        ];
+        assert_eq!(last_text(&last), "ct 101 2026-11-30\nct 112 none\n");
+        // one CT not known: the whole file says so, no other line is left to be believed
+        last.push((118, backup::Last::Unknown));
+        assert_eq!(last_text(&last), "unknown\n");
+    }
 
     #[test]
     fn remotes() {

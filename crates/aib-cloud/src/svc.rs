@@ -367,6 +367,12 @@ impl HostHide {
         HostHide { words }
     }
 
+    /// The words hidden, lowercased, longest first: also what a short name the host sends
+    /// on (a plugin's folder in `site errors`) must not contain.
+    pub fn words(&self) -> &[String] {
+        &self.words
+    }
+
     /// `line` with every host word and host path replaced by [`HIDDEN`], and how many
     /// were.
     pub fn hide(&self, line: &str) -> (String, usize) {
