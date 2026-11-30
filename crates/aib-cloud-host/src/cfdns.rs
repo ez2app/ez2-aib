@@ -647,6 +647,52 @@ pub(crate) fn write_first_roster<R: Runner>(
     })))
 }
 
+/// What abandoning a first site does with the roster its dns step wrote
+/// (`roster_made`; DESIGN-roster-in-first-site-6770f-1129 7): taken back only while it is
+/// as written and the customer has no other site, opened or being opened; a new roster is
+/// removed, an added field is taken out again. The answer is the word the record keeps;
+/// what cannot be read stops the step.
+pub(crate) fn take_back_roster(
+    paths: &HostPaths,
+    code: &str,
+    record: &Value,
+) -> Result<Value, String> {
+    let Some(made) = record.get("roster_made").filter(|v| v.is_object()) else {
+        return Ok(Value::Null);
+    };
+    let tenant = record_tenant(record).ok_or("the opening record names no customer")?;
+    for dir in [&paths.records, &paths.creating, &paths.opened] {
+        let all = crate::sitecreatecmd::read_records(dir)
+            .ok_or_else(|| format!("{} could not be read", dir.display()))?;
+        if all.iter().any(|r| {
+            record_tenant(r) == Some(tenant) && r.get("site").and_then(Value::as_str) != Some(code)
+        }) {
+            return Ok(json!("kept_other_site"));
+        }
+    }
+    let file = paths.rosters.join(format!("{tenant}.json"));
+    let text = match fs::read_to_string(&file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(json!("gone")),
+        Err(e) => return Err(format!("{}: {e}", file.display())),
+    };
+    if Some(crate::opstore::sha256_hex(text.as_bytes())?.as_str()) != made["sha256"].as_str() {
+        return Ok(json!("kept_changed"));
+    }
+    if made["made"] == true {
+        fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        return Ok(json!("removed"));
+    }
+    let mut v: Value =
+        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+    if let Some(o) = v.as_object_mut() {
+        o.remove("cloudflare_accounts");
+    }
+    let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())? + "\n";
+    write_roster_file(paths, &file, &text, false)?;
+    Ok(json!("field_taken_out"))
+}
+
 /// A roster written whole through a file beside it: a new one only when none is there
 /// (another writer's file is never replaced), an existing one keeping its mode.
 fn write_roster_file(paths: &HostPaths, file: &Path, text: &str, made: bool) -> Result<(), String> {
@@ -2105,5 +2151,54 @@ mod tests {
         assert!(e.starts_with("plan_changed"), "{e}");
         assert!(!p.rosters.join(format!("{NEW_T}.json")).exists());
         assert_eq!(cf.adds(), 0);
+    }
+
+    /// Abandoning a first site takes its roster back only as written and only while the
+    /// customer has no other site.
+    #[test]
+    fn abandoning_a_first_site_takes_its_roster_back_as_written() {
+        let root = scratch("ro-back");
+        let p = paths(&root);
+        fs::remove_file(p.rosters.join("t-aaa.json")).unwrap();
+        let file = p.rosters.join(format!("{NEW_T}.json"));
+        let mut rec = first_opening();
+        rec["roster_made"] = write_first_roster(&mut FakeCf::new(), &p, DOMAIN, &rec)
+            .unwrap()
+            .unwrap();
+        // another site of the customer's being opened: kept
+        fs::write(
+            p.creating.join("s-other9.json"),
+            json!({"site": "s-other9", "tenant_id": NEW_T}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(take_back_roster(&p, CODE, &rec).unwrap(), "kept_other_site");
+        fs::remove_file(p.creating.join("s-other9.json")).unwrap();
+        // this opening's own record is not another site
+        fs::write(p.creating.join(format!("{CODE}.json")), rec.to_string()).unwrap();
+        // changed since: kept
+        let as_written = fs::read_to_string(&file).unwrap();
+        fs::write(&file, as_written.replace("[]", "[ ]")).unwrap();
+        assert_eq!(take_back_roster(&p, CODE, &rec).unwrap(), "kept_changed");
+        fs::write(&file, &as_written).unwrap();
+        assert_eq!(take_back_roster(&p, CODE, &rec).unwrap(), "removed");
+        assert!(!file.exists());
+        assert_eq!(take_back_roster(&p, CODE, &rec).unwrap(), "gone");
+        // a field added is taken out, the rest stays
+        fs::write(
+            &file,
+            json!({"tenant_id": NEW_T, "members": [], "emails": ["a@example.test"]}).to_string(),
+        )
+        .unwrap();
+        rec["roster_made"] = write_first_roster(&mut FakeCf::new(), &p, DOMAIN, &rec)
+            .unwrap()
+            .unwrap();
+        assert_eq!(take_back_roster(&p, CODE, &rec).unwrap(), "field_taken_out");
+        let back: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            back,
+            json!({"tenant_id": NEW_T, "members": [], "emails": ["a@example.test"]})
+        );
+        // an opening that wrote no roster: nothing
+        assert_eq!(take_back_roster(&p, CODE, &opening()).unwrap(), Value::Null);
     }
 }
