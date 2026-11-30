@@ -9,8 +9,13 @@
 //! - The customer's containers come from a root-owned table (`<dir>/<customer>.list`, one
 //!   `ct <code> <vmid>` per line): a code is 8 random base32 letters, never the vmid (N1 / M7).
 //!   A table missing, not a plain file, not root-owned, writable by anyone else, or with one line
-//!   not of that shape ⇒ everything is refused (90856 13).
-//! - Actions (MVP, read-only, every known role): `status`, `ct-status <code>`, `disk`. Anything else
+//!   not of that shape ⇒ everything is refused (90856 13). One more line may say what the customer
+//!   bought, `plan <bytes>` (all their containers together; ebab8 11-30 甲, Andy 16:1x: the plan is
+//!   a cap shared by the containers, not a reservation); a second one, or bytes not plain digits
+//!   above 0, refuses everything too.
+//! - Actions (MVP, read-only, every known role): `status`, `ct-status <code>`, `disk` (its last line
+//!   `plan <bytes>` when the table has one, nothing when not: the card then says the cap is not
+//!   given, it never guesses one). Anything else
 //!   — another word, one more argument, a second space, a code not in this customer's table, a code
 //!   of another customer, a code that does not exist — is the same one line `gate_refused`, exit 2,
 //!   decided from the table before any container is asked (N3 / M8: no "found it, then refused").
@@ -63,6 +68,20 @@ pub fn code_ok(s: &str) -> bool {
 
 /// The customer's table, or `None` (refuse everything).
 pub fn read_table(dir: &Path, customer: &str, rule: TableRule) -> Option<Vec<Ct>> {
+    read_table_plan(dir, customer, rule).map(|(cts, _)| cts)
+}
+
+/// `plan <bytes>`: plain digits (no sign, no space), above 0.
+fn plan_bytes(s: &str) -> Option<u64> {
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok().filter(|v| *v > 0)
+}
+
+/// The customer's table and the plan it names (`None` when the table has no `plan` line), or
+/// `None` (refuse everything).
+fn read_table_plan(dir: &Path, customer: &str, rule: TableRule) -> Option<(Vec<Ct>, Option<u64>)> {
     use std::os::unix::fs::MetadataExt;
     if !name_ok(customer) {
         return None;
@@ -98,12 +117,20 @@ pub fn read_table(dir: &Path, customer: &str, rule: TableRule) -> Option<Vec<Ct>
     let mut text = String::new();
     std::io::Read::read_to_string(&mut f, &mut text).ok()?;
     let mut out: Vec<Ct> = Vec::new();
+    let mut plan: Option<u64> = None;
     for line in text.lines() {
         let line = line.trim_end();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         let f: Vec<&str> = line.split(' ').collect();
+        if let ["plan", bytes] = f.as_slice() {
+            if plan.is_some() {
+                return None;
+            }
+            plan = Some(plan_bytes(bytes)?);
+            continue;
+        }
         let ["ct", code, vmid] = f.as_slice() else {
             return None;
         };
@@ -117,15 +144,15 @@ pub fn read_table(dir: &Path, customer: &str, rule: TableRule) -> Option<Vec<Ct>
         });
     }
     out.sort_by(|a, b| a.code.cmp(&b.code));
-    Some(out)
+    Some((out, plan))
 }
 
 /// The customer's table checked against every other table in the folder (3e53b M2, 90856): a vmid
 /// or a code of this customer found in another customer's table, or another table not kept safe /
 /// not readable, ⇒ `None` (refuse everything; a wrong setup refuses, never shares). The same work
 /// is done whatever is asked, so the answer says nothing of the other tables.
-pub fn own_table(dir: &Path, customer: &str, rule: TableRule) -> Option<Vec<Ct>> {
-    let mine = read_table(dir, customer, rule)?;
+pub fn own_table(dir: &Path, customer: &str, rule: TableRule) -> Option<(Vec<Ct>, Option<u64>)> {
+    let (mine, plan) = read_table_plan(dir, customer, rule)?;
     for e in std::fs::read_dir(dir).ok()? {
         let name = e.ok()?.file_name();
         let name = name.to_str()?;
@@ -143,7 +170,7 @@ pub fn own_table(dir: &Path, customer: &str, rule: TableRule) -> Option<Vec<Ct>>
             return None;
         }
     }
-    Some(mine)
+    Some((mine, plan))
 }
 
 /// The asked action, parsed against this customer's own codes only.
@@ -224,7 +251,7 @@ fn decide(
     if !ROLES.contains(&role) {
         return refuse();
     }
-    let Some(mine) = own_table(table_dir, customer, rule) else {
+    let Some((mine, plan)) = own_table(table_dir, customer, rule) else {
         return refuse();
     };
     let Some(action) = command.and_then(|c| parse(c, &mine)) else {
@@ -268,6 +295,9 @@ fn decide(
                     Ok((used, size)) => out.push_str(&format!("{} {used} {size}\n", c.code)),
                     Err(()) => out.push_str(&format!("{} unknown\n", c.code)),
                 }
+            }
+            if let Some(p) = plan {
+                out.push_str(&format!("plan {p}\n"));
             }
         }
     }
@@ -801,6 +831,43 @@ mod tests {
 
     /// M8 / N3: another customer's code and a code that does not exist answer byte for byte the
     /// same, decided before the host is asked; so does every other way out of the list (90856 12).
+    /// ebab8 11-30 甲: the plan the customer bought comes from the root-owned table, as the last
+    /// line of `disk` only; no plan line ⇒ no plan in the answer (the card says not given).
+    #[test]
+    fn the_disk_answer_ends_with_the_plan_the_table_names() {
+        let (d, rule) = tables();
+        let t = d.path().join("jiangneng.list");
+        std::fs::write(
+            &t,
+            "# 將能\nct abcd2345 101\nplan 343597383680\nct qrst6723 137\n",
+        )
+        .unwrap();
+        let (out, rc) = go(&d.path(), rule, "viewer", Some("disk"), &Fake);
+        assert_eq!(
+            (out.as_str(), rc),
+            (
+                "abcd2345 101000 8000000\nqrst6723 137000 8000000\nplan 343597383680\n",
+                0
+            ),
+            "reason: plan_not_in_disk"
+        );
+        let (out, rc) = go(&d.path(), rule, "owner", Some("status"), &Fake);
+        assert_eq!(
+            (out.as_str(), rc),
+            ("abcd2345 running\nqrst6723 stopped\n", 0),
+            "reason: plan_in_status"
+        );
+        // another customer's plan never shows; this one without a line answers without one
+        std::fs::write(d.path().join("other.list"), "ct zzzz7777 102\nplan 999\n").unwrap();
+        std::fs::write(&t, "ct abcd2345 101\n").unwrap();
+        let (out, rc) = go(&d.path(), rule, "owner", Some("disk"), &Fake);
+        assert_eq!(
+            (out.as_str(), rc),
+            ("abcd2345 101000 8000000\n", 0),
+            "reason: plan_guessed"
+        );
+    }
+
     #[test]
     fn another_customers_code_answers_like_one_that_does_not_exist() {
         let (d, rule) = tables();
@@ -920,6 +987,14 @@ mod tests {
             "ct abcd2345 0\n",
             "ct abcd2345 101 extra\n",
             "ct abcd2345 -1\n",
+            // the plan line: one at most, plain digits above 0, nothing more on the line
+            "ct abcd2345 101\nplan 1000\nplan 1000\n",
+            "ct abcd2345 101\nplan 0\n",
+            "ct abcd2345 101\nplan +1000\n",
+            "ct abcd2345 101\nplan 1e3\n",
+            "ct abcd2345 101\nplan 1000 2000\n",
+            "ct abcd2345 101\nplan\n",
+            "ct abcd2345 101\nplan 18446744073709551616\n",
         ] {
             std::fs::write(&t, bad).unwrap();
             assert_eq!(

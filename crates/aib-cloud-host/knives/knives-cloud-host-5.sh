@@ -173,3 +173,19 @@ hk testcode.rs '                && ROLES.contains(r)' \
 hk testcode.rs '        ca_fp: fingerprint(&ca_blob),' \
    '        ca_fp: fingerprint(&ed_blob(user)), // knife' \
    the_test_code_is_two_plain_certificates_from_one_dropped_ca
+# PL1 (ebab8 11-30 甲) a second plan line in the table is taken
+hk gate.rs '            if plan.is_some() {' \
+   '            if plan.is_some() && false { // knife' \
+   a_table_not_kept_safe_refuses_everything
+# PL2 (same) a plan with a sign or not plain digits is taken
+hk gate.rs '    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {' \
+   '    if s.is_empty() { // knife' \
+   a_table_not_kept_safe_refuses_everything
+# PL3 (same) a plan of 0 bytes is taken
+hk gate.rs '    s.parse().ok().filter(|v| *v > 0)' \
+   '    s.parse().ok() // knife' \
+   a_table_not_kept_safe_refuses_everything
+# PL4 (same) the disk answer leaves out the plan the table names
+hk gate.rs '                out.push_str(&format!("plan {p}\n"));' \
+   '                let _ = p; // knife' \
+   the_disk_answer_ends_with_the_plan_the_table_names
