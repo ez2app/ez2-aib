@@ -338,6 +338,8 @@ pub enum Arg {
     None,
     /// A container code of the gate's shape: 8 lowercase base32 (`a`–`z`, `2`–`7`).
     Ct,
+    /// A main domain of the gate's shape (lowercase LDH, dotted, at most 47).
+    Domain,
 }
 
 /// How an action's answer reaches the page.
@@ -356,6 +358,8 @@ pub enum Out {
     Backup,
     /// [`Out::Lines`] and `plan: {disk_cap, term, sites}` ([`plan_of`]).
     Plan,
+    /// [`Out::Lines`], `site: {…}` ([`site_of`]) and `web: {…}` measured here ([`web_of`]).
+    Site,
 }
 
 impl Out {
@@ -367,6 +371,7 @@ impl Out {
             Out::Usage => "usage",
             Out::Backup => "backup",
             Out::Plan => "plan",
+            Out::Site => "site",
         }
     }
 }
@@ -449,14 +454,27 @@ pub const ACTIONS: &[Action] = &[
         finger: false,
         out: Out::Plan,
     },
+    Action {
+        name: "site",
+        arg: Arg::Domain,
+        min_role: "viewer",
+        writes: false,
+        finger: false,
+        out: Out::Site,
+    },
 ];
 
-/// A main domain as the gate names it: lowercase LDH labels, dotted, at most 47 (the gate's
-/// DOMAIN_MAX). A line naming anything else is left out, never guessed at.
+/// A main domain as the gate names it: lowercase LDH labels, dotted, the last with a letter (an
+/// address's shape is not a domain; 3e53b L1), at most 47 (the gate's `DOMAIN_MAX`, ez2-host-gate
+/// gate.rs: the longest `disk <domain> <u64> <u64>` line still fits [`clean`]'s 80). A line
+/// naming anything else is left out, never guessed at.
 fn domain_ok(s: &str) -> bool {
     let labels: Vec<&str> = s.split('.').collect();
     s.len() <= 47
         && labels.len() >= 2
+        && labels
+            .last()
+            .is_some_and(|t| t.bytes().any(|b| b.is_ascii_lowercase()))
         && labels.iter().all(|l| {
             !l.is_empty()
                 && !l.starts_with('-')
@@ -474,18 +492,26 @@ fn num_of(s: &str) -> Option<u64> {
     s.parse().ok()
 }
 
-/// A gate day `YYYY-MM-DD` (month 1–12, day 1–31).
+/// A gate day `YYYY-MM-DD` that exists (month 1–12, the day within its month, Feb 29 in leap
+/// years only).
 fn day_ok(s: &str) -> bool {
     let b = s.as_bytes();
     let d = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
-    b.len() == 10
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && d(0..4)
-        && d(5..7)
-        && d(8..10)
-        && (1..=12).contains(&s[5..7].parse::<u8>().unwrap_or(0))
-        && (1..=31).contains(&s[8..10].parse::<u8>().unwrap_or(0))
+    b.len() == 10 && b[4] == b'-' && b[7] == b'-' && d(0..4) && d(5..7) && d(8..10) && {
+        // a day that exists: 2027-02-30 / 2026-11-31 are not dates
+        let y: u32 = s[0..4].parse().unwrap_or(0);
+        let m: u8 = s[5..7].parse().unwrap_or(0);
+        let d: u8 = s[8..10].parse().unwrap_or(0);
+        let leap = y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));
+        let last = match m {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if leap => 29,
+            2 => 28,
+            _ => 0,
+        };
+        (1..=last).contains(&d)
+    }
 }
 
 /// One value for the card (DECISION F3; f163c: 讀不到 / 0 / 未載明 are three things): a number;
@@ -596,6 +622,171 @@ pub fn plan_of(lines: &[String]) -> Value {
     p
 }
 
+/// `site <domain>` (ebab8 23:27 F23–F25; 6770f): `site` / `disk` / `mem` / `cpu` / `ver` /
+/// `backup` lines of one site ⇒ `{domain, state, disk_used, disk_size, mem_used, mem_cap,
+/// cpu_used, cpu_cap, wp, php, backup, web, ssl_until}`, each read as its batch-1 action reads
+/// it; a version is its text or null; `web` / `ssl_until` are this computer's look ([`web_of`]),
+/// null until it is taken.
+pub fn site_of(lines: &[String]) -> Value {
+    let mut v = json!({
+        "domain": null, "state": null, "disk_used": null, "disk_size": null, "mem_used": null,
+        "mem_cap": null, "cpu_used": null, "cpu_cap": null, "wp": null, "php": null,
+        "backup": null, "web": null, "ssl_until": null,
+    });
+    if let Some(s) = sites_of(lines).get(0) {
+        v["domain"] = s["domain"].clone();
+        v["state"] = s["state"].clone();
+    }
+    let Some(d) = v["domain"].as_str().map(str::to_owned) else {
+        return v;
+    };
+    if let Some(u) = usage_of(lines)
+        .as_array()
+        .and_then(|r| r.iter().find(|r| r["domain"] == d))
+    {
+        for k in [
+            "disk_used",
+            "disk_size",
+            "mem_used",
+            "mem_cap",
+            "cpu_used",
+            "cpu_cap",
+        ] {
+            v[k] = u[k].clone();
+        }
+    }
+    if let Some(b) = backup_of(lines)
+        .as_array()
+        .and_then(|r| r.iter().find(|r| r["domain"] == d))
+    {
+        v["backup"] = b["day"].clone();
+    }
+    for l in lines {
+        if let ["ver", dd, "wp", wp, "php", php] = l.split(' ').collect::<Vec<_>>()[..] {
+            if dd == d {
+                let ver = |w: &str| {
+                    let ok = w.len() <= 10
+                        && (2..=4).contains(&w.split('.').count())
+                        && w.split('.')
+                            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+                    if ok {
+                        json!(w)
+                    } else {
+                        Value::Null
+                    }
+                };
+                v["wp"] = ver(wp);
+                v["php"] = ver(php);
+            }
+        }
+    }
+    v
+}
+
+/// The arguments for one look at `https://<domain>/` from this computer (F23 / F25: what the
+/// customer's visitors see, Cloudflare's edge included; 6770f 23:27): no `.curlrc`, https only,
+/// no redirect followed (a 301 is the answer), 10 seconds, the body thrown away, then the status,
+/// times and the certificate chain.
+pub fn web_args(domain: &str, null_device: &str) -> Vec<String> {
+    [
+        "-q",
+        "--silent",
+        "--proto",
+        "=https",
+        "--max-redirs",
+        "0",
+        "--max-time",
+        "10",
+        "--output",
+        null_device,
+        "--write-out",
+        "code=%{http_code} total=%{time_total} ttfb=%{time_starttransfer}\\n%{certs}",
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .chain([format!("https://{domain}/")])
+    .collect()
+}
+
+/// A certificate's `Expire date:` as curl prints it: `Feb 22 23:53:08 2027 GMT` (macOS) or
+/// `2027-02-22 23:53:08 GMT` (Windows, measured on andywin 11-30) ⇒ `YYYY-MM-DD`.
+pub fn expire_day(s: &str) -> Option<String> {
+    let f: Vec<&str> = s.split_whitespace().collect();
+    let day = match f[..] {
+        [ymd, _, "GMT"] if day_ok(ymd) => ymd.to_owned(),
+        [mon, d, _, y, "GMT"] => {
+            const M: [&str; 12] = [
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+            ];
+            let m = M.iter().position(|x| *x == mon)? + 1;
+            let d: u8 = d.parse().ok()?;
+            format!("{y}-{m:02}-{d:02}")
+        }
+        _ => return None,
+    };
+    day_ok(&day).then_some(day)
+}
+
+/// What curl printed and its exit code ⇒ (`web {code, total_ms, ttfb_ms}`, `ssl_until`) as
+/// fc7f9's card reads them (23:30): the HTTP status, or `"timeout"` when curl gave up at 10
+/// seconds (its code 28) or was stopped, null when nothing came back; total and first-byte
+/// milliseconds; the first (the site's own) certificate's last day. Nothing read is null, never 0.
+pub fn web_of(out: &[u8], rc: Option<i32>) -> (Value, Value) {
+    let text = String::from_utf8_lossy(out);
+    let mut v = json!({"code": null, "total_ms": null, "ttfb_ms": null});
+    let ms = |w: &str| -> Value {
+        w.parse::<f64>()
+            .ok()
+            .filter(|x| x.is_finite() && *x > 0.0 && *x < 600.0)
+            .map_or(Value::Null, |x| json!((x * 1000.0).round() as u64))
+    };
+    if let Some(first) = text.lines().next() {
+        for w in first.split(' ') {
+            match w.split_once('=') {
+                Some(("code", c)) => {
+                    if let Some(c) = num_of(c).filter(|c| (100..=599).contains(c)) {
+                        v["code"] = json!(c);
+                    }
+                }
+                Some(("total", t)) => v["total_ms"] = ms(t),
+                Some(("ttfb", t)) => v["ttfb_ms"] = ms(t),
+                _ => {}
+            }
+        }
+    }
+    if v["code"].is_null() {
+        v["total_ms"] = Value::Null;
+        v["ttfb_ms"] = Value::Null;
+        if rc == Some(28) {
+            v["code"] = json!("timeout");
+        }
+    }
+    let ssl = text
+        .lines()
+        .find_map(|l| {
+            let (k, rest) = l.split_once(':')?;
+            k.eq_ignore_ascii_case("expire date")
+                .then(|| expire_day(rest))?
+        })
+        .map_or(Value::Null, Value::from);
+    (v, ssl)
+}
+
+/// The main domain this computer may look at for a `site` answer: the asked one, only when the
+/// gate's own `site` line names exactly it (3e53b / ebab8 23:27:55: aibd GETs only a domain the
+/// card's host answered for).
+fn look_for(asked: Option<String>, lines: &[String]) -> Option<String> {
+    asked.filter(|d| site_of(lines)["domain"].as_str() == Some(d.as_str()))
+}
+
+/// The look when curl did not end by itself (stopped at the run's limit, or never started).
+fn web_stopped() -> (Value, Value) {
+    (
+        json!({"code": "timeout", "total_ms": null, "ttfb_ms": null}),
+        Value::Null,
+    )
+}
+
 /// The card's fields for one action's answer, beside its lines.
 fn shaped(out: Out, lines: &[String]) -> Option<(&'static str, Value)> {
     match out {
@@ -605,6 +796,7 @@ fn shaped(out: Out, lines: &[String]) -> Option<(&'static str, Value)> {
         Out::Usage => Some(("usage", usage_of(lines))),
         Out::Backup => Some(("backup", backup_of(lines))),
         Out::Plan => Some(("plan", plan_of(lines))),
+        Out::Site => Some(("site", site_of(lines))),
     }
 }
 
@@ -645,6 +837,7 @@ fn command_in(table: &[Action], action_name: &str, ct: Option<&str>) -> Option<S
     match (a.arg, ct) {
         (Arg::None, None) => Some(a.name.to_owned()),
         (Arg::Ct, Some(c)) if ct_ok(c) => Some(format!("{} {c}", a.name)),
+        (Arg::Domain, Some(d)) if domain_ok(d) => Some(format!("{} {d}", a.name)),
         _ => None,
     }
 }
@@ -657,7 +850,7 @@ pub fn actions_shown() -> Value {
             .map(|a| {
                 json!({
                     "name": a.name,
-                    "arg": match a.arg { Arg::None => "none", Arg::Ct => "ct" },
+                    "arg": match a.arg { Arg::None => "none", Arg::Ct => "ct", Arg::Domain => "site" },
                     "min_role": a.min_role,
                     "writes": a.writes,
                     "finger": a.finger,
@@ -892,6 +1085,9 @@ struct RunRaw {
     action: String,
     #[serde(default)]
     ct: Option<String>,
+    /// a main domain (fc7f9 23:30: `{id, action: 'site', site: <domain>}`)
+    #[serde(default)]
+    site: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -959,15 +1155,22 @@ pub async fn run(st: AppState, body: Value) -> Response {
     let Ok(req) = serde_json::from_value::<RunRaw>(body) else {
         return refuse(StatusCode::BAD_REQUEST, "ez2_body");
     };
-    let Some(line) = command(&req.action, req.ct.as_deref()) else {
+    // one argument at most: a container code or a main domain, whichever the row takes
+    let arg = match (req.ct.as_deref(), req.site.as_deref()) {
+        (Some(_), Some(_)) => return refuse(StatusCode::BAD_REQUEST, "ez2_action"),
+        (c, d) => c.or(d),
+    };
+    let Some(line) = command(&req.action, arg) else {
         return refuse(StatusCode::BAD_REQUEST, "ez2_action");
     };
+    let look_at = (req.action == "site").then(|| req.site.clone()).flatten();
     let out = ACTIONS
         .iter()
         .find(|a| a.name == req.action)
         .map_or(Out::Lines, |a| a.out);
     let data = crate::registry::data_of(&st);
-    let done = tokio::task::spawn_blocking(move || -> Result<Vec<String>, &'static str> {
+    type Look = Option<(Value, Value)>;
+    let done = tokio::task::spawn_blocking(move || -> Result<(Vec<String>, Look), &'static str> {
         let row = load(&data)
             .into_iter()
             .find(|r| r.id == req.id)
@@ -999,17 +1202,28 @@ pub async fn run(st: AppState, body: Value) -> Response {
         } else if lines.iter().any(|l| l == "gate_refused") {
             Err("ez2_refused")
         } else {
-            Ok(lines)
+            // F23 / F25: the site as its visitors reach it, only for the main domain the gate
+            // itself answered for (ebab8 23:27:55 / 3e53b: never a name only the page sent)
+            let web = look_for(look_at, &lines).map(|d| {
+                let (curl, null_device) = crate::platform::system_curl();
+                say(&curl, &web_args(&d, null_device))
+                    .map_or_else(web_stopped, |(o, rc)| web_of(&o, rc))
+            });
+            Ok((lines, web))
         }
     })
     .await
     .unwrap_or(Err("store"));
     match done {
-        Ok(lines) => {
+        Ok((lines, web)) => {
             let fields = shaped(out, &lines);
             let mut v = json!({"done": true, "lines": lines});
             if let Some((k, f)) = fields {
                 v[k] = f;
+            }
+            if let Some((w, ssl)) = web {
+                v["site"]["web"] = w;
+                v["site"]["ssl_until"] = ssl;
             }
             Json(v).into_response()
         }
@@ -1487,7 +1701,8 @@ mod tests {
                 "sites",
                 "usage",
                 "backup",
-                "plan"
+                "plan",
+                "site"
             ],
             "reason: table_changed"
         );
@@ -1520,6 +1735,13 @@ mod tests {
         assert_eq!(shown.len(), ACTIONS.len(), "reason: page_table_short");
         assert_eq!(shown[2]["name"], "ct-status");
         assert_eq!(shown[2]["arg"], "ct", "reason: page_arg_lost");
+        // fc7f9 04:24: the page sends `site` only when the row's arg word is `site` (the request
+        // field's name, as `ct` is)
+        let site = shown
+            .iter()
+            .find(|r| r["name"] == "site")
+            .expect("site row");
+        assert_eq!(site["arg"], "site", "reason: page_site_arg");
         assert_eq!(shown[0]["writes"], false);
         assert_eq!(shown[0]["min_role"], "viewer");
     }
@@ -1642,6 +1864,7 @@ mod tests {
             ("usage", Some("usage")),
             ("backup", Some("backup")),
             ("plan", Some("plan")),
+            ("site", Some("site")),
             ("status", None),
             ("disk", Some("disk")),
             ("ct-status", None),
@@ -1673,6 +1896,127 @@ mod tests {
         assert_eq!(shown[6]["out"], "plan", "reason: page_out_word");
         // 83cb183212: the card's disk total stays on the disk answer
         assert_eq!(shown[1]["out"], "disk", "reason: page_disk_word");
+    }
+
+    /// F23–F25 (ebab8 23:27): `site <domain>` takes one main domain of the gate's shape; the
+    /// gate's lines of that one site become one card row.
+    #[test]
+    fn the_site_lines_become_one_row() {
+        assert_eq!(
+            command("site", Some("shop.example.com")).as_deref(),
+            Some("site shop.example.com"),
+            "reason: site_command"
+        );
+        let v = site_of(&ls(
+            "site shop.example.com running\ndisk shop.example.com 101000 8000000\n\
+             mem shop.example.com 1010 none\ncpu shop.example.com unknown unknown\n\
+             ver shop.example.com wp 6.8.3 php unknown\nbackup shop.example.com 2026-11-29\n",
+        ));
+        assert_eq!(
+            v,
+            json!({"domain": "shop.example.com", "state": "running", "disk_used": 101000,
+                   "disk_size": 8000000, "mem_used": 1010, "mem_cap": "none", "cpu_used": null,
+                   "cpu_cap": null, "wp": "6.8.3", "php": null, "backup": "2026-11-29",
+                   "web": null, "ssl_until": null}),
+            "reason: site_row"
+        );
+        // 3e53b / ebab8 23:27:55: the look is only at the domain the gate's site line names
+        let one = ls("site shop.example.com running\n");
+        let d = |s: &str| Some(s.to_owned());
+        assert_eq!(look_for(d("shop.example.com"), &one), d("shop.example.com"));
+        for asked in ["blog.example.com", "shop.example.com.", "evil.test"] {
+            assert_eq!(look_for(d(asked), &one), None, "reason: look_other {asked}");
+        }
+        assert_eq!(look_for(d("shop.example.com"), &ls("gate_refused\n")), None);
+        assert_eq!(look_for(None, &one), None);
+        // L1: an address's shape is never a site row
+        assert_eq!(
+            sites_of(&ls("site 10.0.3.5 running\n")),
+            json!([]),
+            "reason: ip_shape"
+        );
+        let v = site_of(&ls("ver shop.example.com wp 6.8.3 php 8.3\n"));
+        assert_eq!(v["domain"], Value::Null, "reason: no_site_line_no_row");
+        assert_eq!(v["wp"], Value::Null);
+        let v = site_of(&ls(
+            "site shop.example.com running\nver shop.example.com wp 6..3 php 99999999999\n",
+        ));
+        assert_eq!(
+            (v["wp"].clone(), v["php"].clone()),
+            (Value::Null, Value::Null),
+            "reason: bad_versions"
+        );
+    }
+
+    /// F23 / F25: curl's output on this Mac (SecureTransport) and on andywin (Schannel), as
+    /// measured 11-30; a timeout and no answer are null / timeout, never 0.
+    #[test]
+    fn the_web_look_reads_status_times_and_the_sites_certificate() {
+        let mac = "code=200 total=0.061113 ttfb=0.060924\nSubject:CN = example.com\nStart date:Nov 24 23:48:34 2026 GMT\nExpire date:Feb 22 23:53:08 2027 GMT\nSubject:C = US, O = SSL Corporation\nExpire date:May 27 19:49:44 2035 GMT\n";
+        assert_eq!(
+            web_of(mac.as_bytes(), Some(0)),
+            (
+                json!({"code": 200, "total_ms": 61, "ttfb_ms": 61}),
+                json!("2027-02-22")
+            ),
+            "reason: web_mac"
+        );
+        let win = "code=301 total=0.482039 ttfb=0.481916\nSubject:CN=example.com\nStart Date:2026-11-24 23:48:34 GMT\nExpire Date:2027-02-22 23:53:08 GMT\nSubject:C=US\nExpire Date:2035-05-27 19:49:44 GMT\n";
+        assert_eq!(
+            web_of(win.as_bytes(), Some(0)),
+            (
+                json!({"code": 301, "total_ms": 482, "ttfb_ms": 482}),
+                json!("2027-02-22")
+            ),
+            "reason: web_windows"
+        );
+        assert_eq!(
+            web_of(b"code=000 total=10.001 ttfb=0.000000\n", Some(28)),
+            (
+                json!({"code": "timeout", "total_ms": null, "ttfb_ms": null}),
+                Value::Null
+            ),
+            "reason: web_timeout"
+        );
+        assert_eq!(
+            web_of(b"", None).0["code"],
+            Value::Null,
+            "reason: no_answer"
+        );
+        assert_eq!(
+            web_of(b"code=000 total=0.01 ttfb=0\n", Some(6)).0["code"],
+            Value::Null,
+            "reason: no_answer_not_timeout"
+        );
+        assert_eq!(web_stopped().0["code"], json!("timeout"), "reason: stopped");
+        assert_eq!(
+            expire_day("Feb 29 1:00:00 2027 GMT"),
+            None,
+            "reason: not_leap"
+        );
+        assert_eq!(
+            expire_day("Feb 29 1:00:00 2028 GMT").as_deref(),
+            Some("2028-02-29"),
+            "reason: leap"
+        );
+        assert_eq!(expire_day("2026-11-31 00:00:00 GMT"), None, "reason: nov31");
+        assert_eq!(expire_day("Feb 30 1:00:00 2027 GMT"), None);
+        assert_eq!(expire_day("2027-13-01 00:00:00 GMT"), None);
+        assert_eq!(
+            expire_day("Dec  1 00:00:00 2027 GMT").as_deref(),
+            Some("2027-12-01")
+        );
+        let a = web_args("shop.example.com", "/dev/null");
+        assert_eq!(
+            a.last().map(String::as_str),
+            Some("https://shop.example.com/")
+        );
+        for must in ["-q", "=https", "--max-redirs", "--max-time"] {
+            assert!(
+                a.iter().any(|w| w == must),
+                "reason: web_arg_missing {must}"
+            );
+        }
     }
 
     #[test]
@@ -1740,6 +2084,12 @@ mod tests {
             ("sites", Some("qrst6723")),
             ("plan", Some("qrst6723")),
             ("sites all", None),
+            ("site", None),
+            ("site", Some("Shop.example.com")),
+            ("site", Some("shop.example.com x")),
+            ("site", Some("qrst6723")),
+            ("site", Some("10.0.3.5")),
+            ("ct-status", Some("shop.example.com")),
         ] {
             assert_eq!(command(a, ct), None, "reason: {a} {ct:?}");
         }

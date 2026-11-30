@@ -115,6 +115,22 @@ pub async fn shutdown_signal() {
     s.wait.await;
 }
 
+/// The system's own curl and the null device to throw a body into (ez2_host F23 / F25): macOS
+/// and Linux `/usr/bin/curl`; Windows the `curl.exe` in System32 (Windows 10 1803 and later ship
+/// it; Schannel, measured on andywin 11-30). Never one found on PATH.
+pub fn system_curl() -> (PathBuf, &'static str) {
+    #[cfg(windows)]
+    {
+        let dir =
+            aib_sys::sysdir::system_dir().unwrap_or_else(|| PathBuf::from("C:\\Windows\\System32"));
+        (dir.join("curl.exe"), "NUL")
+    }
+    #[cfg(not(windows))]
+    {
+        (PathBuf::from("/usr/bin/curl"), "/dev/null")
+    }
+}
+
 /// OS default data dir: macOS `~/Library/Application Support/app.Ez2.AIB`; Windows
 /// `%LOCALAPPDATA%\Ez2\AIB\data` for a new install, `%APPDATA%\Ez2\AIB\data` (roaming) only
 /// when an older install already has it ([`pick_data_dir`]). Never the 1.x `~/.ez2-aib`.
