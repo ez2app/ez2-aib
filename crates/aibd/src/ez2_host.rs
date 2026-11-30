@@ -81,6 +81,15 @@ impl<'a> Wire<'a> {
     }
 }
 
+/// An ed25519 CA key or signature as the certificate carries it: `string "ssh-ed25519"`, then
+/// one string of exactly `len` bytes, nothing after (90856 16:05: a cut signature is refused).
+fn ed25519_part(b: &[u8], len: usize) -> bool {
+    let mut w = Wire(b);
+    w.string() == Some(b"ssh-ed25519".as_slice())
+        && w.string().is_some_and(|k| k.len() == len)
+        && w.0.is_empty()
+}
+
 /// What a test code says, read from the certificate itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Code {
@@ -189,8 +198,8 @@ fn read_blob(b: &str) -> Result<Code, &'static str> {
     r.string().ok_or_else(shape)?; // extensions
     r.string().ok_or_else(shape)?; // reserved
     let ca = r.string().ok_or_else(shape)?;
-    r.string().ok_or_else(shape)?; // signature
-    if !r.0.is_empty() {
+    let sig = r.string().ok_or_else(shape)?;
+    if !r.0.is_empty() || !ed25519_part(ca, 32) || !ed25519_part(sig, 64) {
         return Err("ez2_code_shape");
     }
     let code = serial_code(&key_id).ok_or("ez2_code_key_id")?.to_owned();
@@ -733,6 +742,18 @@ mod tests {
     }
 
     /// A certificate laid out field by field, to change one field at a time.
+    /// CERT with its signature 20 bytes short but every length still consistent.
+    fn cut_signature() -> String {
+        let mut b = b64().decode(CERT.split(' ').nth(1).unwrap()).unwrap();
+        let n = b.len();
+        b.truncate(n - 20);
+        // signature string: 4-byte length at n-87; inner sig string length at n-87+4+4+11
+        let at = n - 87;
+        b[at..at + 4].copy_from_slice(&(83u32 - 20).to_be_bytes());
+        b[at + 19..at + 23].copy_from_slice(&(64u32 - 20).to_be_bytes());
+        format!("ssh-ed25519-cert-v01@openssh.com {}", b64().encode(b))
+    }
+
     fn blob(kind: u32, id: &str, principals: &[&str], tail: &[u8]) -> String {
         let mut c = Vec::new();
         put(&mut c, b"ssh-ed25519-cert-v01@openssh.com");
@@ -755,7 +776,10 @@ mod tests {
             &mut c,
             b"\0\0\0\x0bssh-ed25519\0\0\0\x20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         );
-        put(&mut c, &[2u8; 83]);
+        let mut sig = Vec::new();
+        put(&mut sig, b"ssh-ed25519");
+        put(&mut sig, &[2u8; 64]);
+        put(&mut c, &sig);
         c.extend_from_slice(tail);
         format!("ssh-ed25519-cert-v01@openssh.com {}", b64().encode(c))
     }
@@ -847,6 +871,7 @@ mod tests {
             (CERT.replace("AAAAIHNz", "AAAA!HNz"), "ez2_code_shape"),
             (CERT[..CERT.len() - 60].to_owned(), "ez2_code_shape"),
             (String::new(), "ez2_code_shape"),
+            (cut_signature(), "ez2_code_shape"),
         ] {
             assert_eq!(
                 read_code(&bad).err(),
