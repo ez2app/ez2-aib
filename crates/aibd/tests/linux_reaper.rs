@@ -147,7 +147,7 @@ fn the_seats_exit_code_and_signal_come_through_the_reaper() {
         Some(7),
         "reason: code_lost"
     );
-    let mut h = seat("s-reaper-sig", "kill -USR1 $$", &f);
+    let mut h = seat("s-reaper-sig", "sleep 0.3; kill -USR1 $$", &f);
     let _ = h.wait_root(Duration::from_secs(10)).unwrap();
     let end = h.root_end().unwrap();
     assert_eq!(
@@ -155,4 +155,102 @@ fn the_seats_exit_code_and_signal_come_through_the_reaper() {
         (None, Some(10)),
         "reason: signal_lost"
     );
+}
+
+/// C1: the seat ends while something it left runs on; aibd knows the seat's end at once, and
+/// the reaper stays to reap what is left.
+#[test]
+fn the_seats_end_is_known_at_once_while_the_reaper_stays() {
+    reaper_on();
+    let tmp = tempfile::tempdir().unwrap();
+    let f = tmp.path().join("bg pid");
+    let mut h = seat(
+        "s-reaper-c1",
+        // a real seat runs for a while; aibd reads which process the seat is meanwhile
+        "sleep 0.3; ( sh -c 'echo $$ > \"$1\"; exec sleep 30' bg \"$1\" & ) ; exit 3",
+        &f,
+    );
+    let reaper = h.root_pid();
+    let bg = pid_in(&f);
+    assert_eq!(
+        h.wait_root(Duration::from_secs(1)).unwrap(),
+        Some(3),
+        "reason: exit_late"
+    );
+    assert!(
+        state_parent(reaper).is_some_and(|(st, _)| st != "Z"),
+        "reason: reaper_gone"
+    );
+    let _ = h.cleanup(Duration::from_millis(500)).unwrap();
+    within(2, "bg_left", || state_parent(bg).is_none());
+}
+
+/// C2: the seat starts with no signal blocked (the reaper's TERM / INT / HUP block is its own).
+#[test]
+fn the_seat_starts_with_no_signal_blocked() {
+    reaper_on();
+    let tmp = tempfile::tempdir().unwrap();
+    let f = tmp.path().join("sigblk");
+    let mut h = seat(
+        "s-reaper-c2",
+        "grep '^SigBlk:' /proc/$$/status > \"$1.t\" && mv \"$1.t\" \"$1\"; exec sleep 30",
+        &f,
+    );
+    let mut got = String::new();
+    within(10, "no_sigblk", || {
+        got = std::fs::read_to_string(&f).unwrap_or_default();
+        !got.is_empty()
+    });
+    let _ = h.cleanup(Duration::from_millis(500)).unwrap();
+    let mask = got.trim().trim_start_matches("SigBlk:").trim();
+    assert!(
+        !mask.is_empty() && mask.bytes().all(|b| b == b'0'),
+        "reason: seat_mask_not_empty {got}"
+    );
+}
+
+/// C4: a seat that kills its own reaper sends its orphans to init: that stop is never
+/// observed_clean.
+#[test]
+fn a_seat_that_killed_its_reaper_is_never_observed_clean() {
+    reaper_on();
+    let tmp = tempfile::tempdir().unwrap();
+    let f = tmp.path().join("seat pid");
+    let mut h = seat(
+        "s-reaper-c4",
+        "echo $$ > \"$1\"; kill -9 $PPID; exec sleep 30",
+        &f,
+    );
+    let reaper = h.root_pid();
+    let _ = pid_in(&f);
+    within(5, "reaper_not_killed", || {
+        !state_parent(reaper).is_some_and(|(st, _)| st != "Z")
+    });
+    let rep = h.cleanup(Duration::from_millis(500)).unwrap();
+    assert_eq!(
+        rep.unverified_reason(),
+        Some("lineage_unavailable"),
+        "reason: reaper_loss_hidden {rep:?}"
+    );
+}
+
+/// C5: a line written into the reaper's pipe by someone else ("the seat exited") is checked
+/// against the seat itself; while the seat runs it is not believed.
+#[test]
+fn a_false_exited_line_is_not_believed_while_the_seat_runs() {
+    reaper_on();
+    let tmp = tempfile::tempdir().unwrap();
+    let f = tmp.path().join("seat pid");
+    let mut h = seat(
+        "s-reaper-c5",
+        "echo \"exited $$ 0 code 0\" > /proc/$PPID/fd/3 && echo $$ > \"$1\"; exec sleep 30",
+        &f,
+    );
+    let _ = pid_in(&f);
+    assert_eq!(
+        h.wait_root(Duration::from_secs(1)).unwrap(),
+        None,
+        "reason: fake_exit_taken"
+    );
+    let _ = h.cleanup(Duration::from_millis(500)).unwrap();
 }
