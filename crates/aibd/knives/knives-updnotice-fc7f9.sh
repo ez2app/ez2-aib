@@ -53,6 +53,20 @@ k 'e.key === '\''Escape'\'' && S.upd' 'e.key === '\''Esc'\'' && S.upd'
 k '${L.some((v) => v.signed !== true) ? `' '${false ? `'
 # UP21 有簽章的說明也標沒簽章
 k 'L.some((v) => v.signed !== true)' 'true'
+# UP22 看過還在亮
+k 'updSeen(n) ? '\'' updseen'\'' : '\'''\''' ''\'''\'''
+# UP23 每次停上去都再告訴 aibd
+k 'if (!n || updSeen(n)) return;' 'if (!n) return;'
+# UP24 更新的版本號也當看過
+k '(S.upd.seenVer === n.latest ||' '(!!S.upd.seenVer ||'
+# UP25 開升級視窗不算看過
+k 'updMarkSeen(); S.upd.dlg = {' 'S.upd.dlg = {'
+# UP26 紅點不呼吸
+kc 'animation:brdot 4.2s ease-in-out infinite}' '}'
+# UP27 看過紅點還在
+kc '.brandt.hasnew.updseen .bnew{display:none}' '.brandt.hasnew.updseen .bnew{opacity:1}'
+# UP28 不理 aibd 記得的看過
+k 'S.upd.info.seen === true &&' 'false &&'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-updnotice-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-updnotice-fc7f9: 全咬"
