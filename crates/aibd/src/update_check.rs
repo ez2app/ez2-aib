@@ -18,7 +18,7 @@
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -40,6 +40,9 @@ pub const TIME_MAX_S: u64 = 20;
 pub const FRESH_S: u64 = 6 * 3600;
 /// The shortest time between two forced asks (5 min).
 pub const FORCE_MIN_S: u64 = 300;
+/// How long a failed ask is kept, so a short outage does not hide a new release for 6 h
+/// (3e53b REVIEW-updcheck L2).
+pub const FAILED_S: u64 = 300;
 /// The switch's name in `bridge.json`.
 pub const SWITCH: &str = "update_check";
 
@@ -182,10 +185,10 @@ pub fn fetch() -> Result<Value, String> {
     let Some(curl) = crate::provider_fetch::curl_path() else {
         return Err("no_curl".into());
     };
-    let out = Command::new(curl)
+    // the shared launcher keeps Windows' SystemRoot, which curl.exe's TLS needs (3e53b
+    // REVIEW-updcheck M1)
+    let out = crate::provider_fetch::curl_command(&curl)
         .args(curl_args(&releases_url()))
-        .env_clear()
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .output()
@@ -194,7 +197,11 @@ pub fn fetch() -> Result<Value, String> {
         return Err("answer_too_big".into());
     }
     if !out.status.success() {
-        return Err("fetch_failed".into());
+        // curl's exit code only, never its words (3e53b REVIEW-updcheck L3)
+        return Err(match out.status.code() {
+            Some(c) => format!("fetch_failed:{c}"),
+            None => "fetch_failed".into(),
+        });
     }
     if out.stdout.len() as u64 > BODY_MAX {
         return Err("answer_too_big".into());
@@ -205,9 +212,13 @@ pub fn fetch() -> Result<Value, String> {
 struct Kept {
     at: Instant,
     answer: Value,
+    failed: bool,
 }
 
 static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+/// One ask at a time: a second page call waits for the first one's answer instead of starting
+/// its own curl or slipping past the 5-minute floor (3e53b REVIEW-updcheck L1).
+static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn now_s() -> u64 {
     SystemTime::now()
@@ -216,10 +227,19 @@ fn now_s() -> u64 {
         .unwrap_or(0)
 }
 
-/// Whether the kept answer is used: young enough, or forced too soon after it.
-pub fn reuse(age: Duration, force: bool) -> bool {
+/// Whether the kept answer is used: young enough, or forced too soon after it; a failed one
+/// is kept for [`FAILED_S`] at most.
+pub fn reuse(age: Duration, force: bool, failed: bool) -> bool {
     let limit = if force { FORCE_MIN_S } else { FRESH_S };
+    let limit = if failed { limit.min(FAILED_S) } else { limit };
     age < Duration::from_secs(limit)
+}
+
+fn kept(force: bool) -> Option<Value> {
+    let k = KEPT.lock().ok()?;
+    k.as_ref()
+        .filter(|k| reuse(k.at.elapsed(), force, k.failed))
+        .map(|k| k.answer.clone())
 }
 
 /// `bridge.json` says `"update_check": false`.
@@ -233,10 +253,13 @@ pub async fn act(body: Value) -> Response {
         return Json(json!({"current": CURRENT, "disabled": true})).into_response();
     }
     let force = body.get("force").and_then(Value::as_bool) == Some(true);
-    if let Ok(k) = KEPT.lock() {
-        if let Some(k) = k.as_ref().filter(|k| reuse(k.at.elapsed(), force)) {
-            return Json(k.answer.clone()).into_response();
-        }
+    if let Some(a) = kept(force) {
+        return Json(a).into_response();
+    }
+    let _one = ASKING.lock().await;
+    // a call that waited here finds what the one before it kept
+    if let Some(a) = kept(force) {
+        return Json(a).into_response();
     }
     let got = tokio::task::spawn_blocking(fetch)
         .await
@@ -246,6 +269,7 @@ pub async fn act(body: Value) -> Response {
         *k = Some(Kept {
             at: Instant::now(),
             answer: a.clone(),
+            failed: got.is_err(),
         });
     }
     Json(a).into_response()
@@ -387,12 +411,34 @@ mod tests {
             .any(|x| x.to_ascii_lowercase().contains("authorization")));
     }
 
-    /// UC7: a kept answer serves for 6 h; a forced ask goes out only after 5 min.
+    /// UC7: a kept answer serves for 6 h; a forced ask goes out only after 5 min; a failed one
+    /// is kept 5 min at most.
     #[test]
     fn kept_answers_are_reused_until_their_time() {
-        assert!(reuse(Duration::from_secs(FRESH_S - 1), false));
-        assert!(!reuse(Duration::from_secs(FRESH_S), false));
-        assert!(reuse(Duration::from_secs(FORCE_MIN_S - 1), true));
-        assert!(!reuse(Duration::from_secs(FORCE_MIN_S), true));
+        assert!(reuse(Duration::from_secs(FRESH_S - 1), false, false));
+        assert!(!reuse(Duration::from_secs(FRESH_S), false, false));
+        assert!(reuse(Duration::from_secs(FORCE_MIN_S - 1), true, false));
+        assert!(!reuse(Duration::from_secs(FORCE_MIN_S), true, false));
+        assert!(reuse(Duration::from_secs(FAILED_S - 1), false, true));
+        assert!(!reuse(Duration::from_secs(FAILED_S), false, true));
+    }
+
+    /// UC8: the curl that is started has nothing of aibd's environment; on Windows only
+    /// SystemRoot, which its TLS needs (3e53b REVIEW-updcheck M1).
+    #[test]
+    fn curl_starts_with_only_what_it_needs() {
+        let Some(curl) = crate::provider_fetch::curl_path() else {
+            return;
+        };
+        let c = crate::provider_fetch::curl_command(&curl);
+        let envs: Vec<String> = c
+            .get_envs()
+            .filter(|(_, v)| v.is_some())
+            .map(|(k, _)| k.to_string_lossy().into_owned())
+            .collect();
+        #[cfg(windows)]
+        assert_eq!(envs, ["SystemRoot"], "reason: windows_env {envs:?}");
+        #[cfg(not(windows))]
+        assert!(envs.is_empty(), "reason: unix_env {envs:?}");
     }
 }

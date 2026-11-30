@@ -18,6 +18,8 @@ u '        "--max-redirs",
         "5",' curl_gets_a_fixed_argument_list
 # UC-K5 a forced ask waits as long as an unforced one
 u 'let limit = if force { FORCE_MIN_S } else { FRESH_S };' 'let limit = if force { FRESH_S } else { FRESH_S };' kept_answers_are_reused_until_their_time
+# UC-K8 a failed ask is kept as long as a good one (3e53b REVIEW-updcheck L2)
+u 'let limit = if failed { limit.min(FAILED_S) } else { limit };' 'let limit = if failed { limit.max(FAILED_S) } else { limit };' kept_answers_are_reused_until_their_time
 # UC-K6 a long preview number is read
 u '(!s.is_empty() && s.len() <= 9 && s.bytes().all(|b| b.is_ascii_digit()))' '(!s.is_empty() && s.len() <= 12 && s.bytes().all(|b| b.is_ascii_digit()))' other_version_shapes_are_unreadable
 # UC-K7 a user folder page is told (ebab8 11-23 09:11 standing rule: built-in-page gates have an integration test and a knife)

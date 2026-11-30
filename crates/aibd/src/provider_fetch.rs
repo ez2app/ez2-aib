@@ -187,6 +187,18 @@ pub trait Fetch {
     ) -> Result<(), &'static str>;
 }
 
+/// The system curl at `curl` with an empty environment: Windows keeps only `SystemRoot`, which
+/// its TLS needs (the folder above `System32`); standard input from nothing.
+pub fn curl_command(curl: &Path) -> std::process::Command {
+    let mut c = std::process::Command::new(curl);
+    c.env_clear().stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    if let Some(root) = curl.parent().and_then(Path::parent) {
+        c.env("SystemRoot", root);
+    }
+    c
+}
+
 /// The system curl, empty environment (Windows keeps only `SystemRoot`, which its TLS needs).
 pub struct Curl;
 
@@ -199,16 +211,10 @@ impl Fetch for Curl {
         progress: &Progress,
     ) -> Result<(), &'static str> {
         let curl = curl_path().ok_or(ERR_OFFLINE)?;
-        let mut c = std::process::Command::new(&curl);
+        let mut c = curl_command(&curl);
         c.args(curl_args(row, out))
-            .env_clear()
-            .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
-        #[cfg(windows)]
-        if let Some(root) = curl.parent().and_then(Path::parent) {
-            c.env("SystemRoot", root);
-        }
         let mut child = c.spawn().map_err(|_| ERR_OFFLINE)?;
         let op = crate::timers::PROVIDER_FETCH_WAIT.begin(None);
         watch(&mut child, out, cancel, progress, &mut || op.tick())
