@@ -42,7 +42,7 @@ lr crates/aibd/src/platform/tree.rs \
 # LR7 C1: the seat's end waits for the reaper's
 lr crates/aibd/src/platform/reaper.rs \
    '                (self.on_exit)(end);' \
-   '                let _ = end; // knife' \
+   '                let _ = (&self.on_exit, end); // knife' \
    the_seats_end_is_known_at_once_while_the_reaper_stays
 # LR8 C4: a reaper the seat killed is taken as kept
 lr crates/aibd/src/platform/tree.rs \
