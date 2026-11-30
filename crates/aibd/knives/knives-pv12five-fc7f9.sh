@@ -63,6 +63,10 @@ k 'if (S.gNudge || !gFirstWaiting()) return;' 'if (!gFirstWaiting()) return;'
 # SR26 正在讀的那一次沒等(拿舊結果就算了)
 k 'if (S.gBusy) { S.gBusy.then(go, go); return; } S.gNudge = null;' 'S.gNudge = null;'
 # SR27 重讀後旗標沒清
-k 'return; } S.gNudge = null; guideLoad()' 'return; } guideLoad()'# 彙總:不咬的把數
+k 'return; } S.gNudge = null; guideLoad()' 'return; } guideLoad()'
+# SR28 解鎖那一步拿寫入前就發出的舊讀取(Andy 11-30 要點兩次)
+k '    if (S.gBusy) await S.gBusy.catch(() => {});' ''
+
+# 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-pv12five-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-pv12five-fc7f9: 全咬"

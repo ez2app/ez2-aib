@@ -1819,6 +1819,11 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     (async () => {
       await Promise.all([X.guideOnPanel(), X.guideOnPanel()]);
       ok(c.sent.length === 1 && c.sent[0][0] === 'guide_done' && c.sent[0][1] === undefined && c.S.gTourLine === true && c.S.gTourHere === true && c.S.guide.panel_lit === true, 'reason: guide_tour_once ' + JSON.stringify(c.sent));
+      // Andy 11-30:讀取比寫入慢(按指引鈕時發出的那一次還在路上)⇒ 點一次就解鎖,不是拿那次舊的
+      { const cs = mk(); cs.S.guide = G(cOk, aOk, fOk, st('tour', false, 'not_yet', 'open_partner_panel')); const load0 = cs.guideLoad; let release; const stale = new Promise((r) => { release = r; }).then(() => { cs.S.gBusy = null; });
+        cs.guideLoad = () => (cs.S.gBusy ? cs.S.gBusy : load0()); cs.S.gBusy = stale; cs.next = G(cOk, aOk, fOk, tOk, true);
+        const done = cs.X.guideOnPanel(); for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); release(); await done;
+        ok(cs.S.guide.panel_lit === true, 'reason: guide_tour_reads_after_write_not_before'); }
       const c2 = mk(); c2.S.guide = G(cOk, aOk, fOk, st('tour', false, 'not_yet', 'open_partner_panel')); c2.fail = Object.assign(new Error('x'), { status: 409 });
       await c2.X.guideOnPanel(); ok(c2.sent.length === 1 && !c2.S.gMsg && c2.loads === 1, 'reason: guide_tour_409_quiet');
       const c3 = mk(); c3.acts = []; c3.S.guide = G(cOk, aOk, fOk, st('tour', false, 'not_yet', 'open_partner_panel')); await c3.X.guideOnPanel(); ok(c3.sent.length === 0 && c3.S.gTourSent !== true, 'reason: guide_tour_needs_act'); // 90856 GD18 假咬:原本借 c2 的 guide(guideLoad 後已是 null)⇒ 第一行就 return,這條永遠綠;改用自己的第 6 步

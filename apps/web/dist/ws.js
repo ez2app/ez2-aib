@@ -723,6 +723,8 @@
     S.gTourSent = true; S.gMsg = '';
     try { const r = await act('guide_done'); if (r && r.ok) { S.gTourLine = true; S.gTourHere = true; } }
     catch (e) { if (!(e && e.status === 409)) { S.gTourSent = false; S.gMsg = gWord('why', 'write_failed'); } }
+    // Andy 11-30(andywin 實走):「打開 + AI 夥伴」要點兩次。guideGo 在 guide_done 寫完前就發了讀取,guideLoad 併到那一次舊的 ⇒ 等它回來再讀
+    if (S.gBusy) await S.gBusy.catch(() => {});
     await guideLoad(); render();
   }
   // 指引那顆鈕:按畫面上原本那顆入口(就是路線的終點),不另開捷徑
