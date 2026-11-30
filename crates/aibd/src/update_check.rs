@@ -521,7 +521,7 @@ mod tests {
         for s in [
             "",
             "0.2",
-            "0.2.0.1",
+            "0.2.0.1", // ip-literal-ok: a four-part version string, not an address
             "0.2.0-beta.1",
             "0.2.0-preview.",
             "0.2.0-preview.x",
