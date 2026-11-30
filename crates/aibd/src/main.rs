@@ -250,6 +250,12 @@ fn main() -> ExitCode {
         }
         Step::NotApplicable { .. } => None,
     };
+    // Linux (3e53b RULING-linux-stop-unconfirmed M2): aibd adopts what its sessions leave
+    // behind; set before the runtime, any timer or any child. Elsewhere `Off`, nothing changes.
+    match platform::become_subreaper() {
+        platform::subreaper::Subreaper::On => tracing::info!("child subreaper set"),
+        platform::subreaper::Subreaper::Off(why) => tracing::info!(why, "child subreaper off"),
+    }
     let code = match aibd::runtime::build() {
         Ok(rt) => rt.block_on(run()),
         Err(e) => {
