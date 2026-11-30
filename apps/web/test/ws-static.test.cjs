@@ -4305,6 +4305,20 @@ lateChecks.push((async () => {
 { const T = 'crates/aibd/tests', bad = []; let seen = 0;
   fs.readdirSync(path.join(root, T)).filter((f) => f.endsWith('.rs')).forEach((f) => { const s = read(path.join(T, f)); for (let at = s.indexOf('Command::new("node")'); at >= 0; at = s.indexOf('Command::new("node")', at + 1)) { let seg = s.slice(at, s.indexOf(';', at) + 1); if (/let mut node = $/.test(s.slice(Math.max(0, at - 15), at))) seg += s.slice(at + seg.length, s.indexOf(';', at + seg.length) + 1); if (seg.includes('"-e"')) continue; seen++; if (!seg.includes('"--no-concurrent-sparkplug"')) bad.push(f); } });
   ok(seen >= 4 && !bad.length, 'reason: page_node_without_sparkplug_off ' + seen + ' ' + bad.join(' ')); }
+// 版本號提示片 1(Andy 11-30)
+{ const a = ws.indexOf('  const VER_NOW = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function brandHtml()')) + 5;
+  const S = { version: { version: '0.2.0-preview.12' } }; let lang = 'zh-TW';
+  const box = vm.createContext({ S, uiW: () => 'AIB 多 AI 工作區', askLang: () => lang, esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';') });
+  vm.runInContext(ws.slice(a, b) + '\nthis.F = { brandHtml, VER_NOW };', box);
+  const h = box.F.brandHtml();
+  ok(h === '<div class="brandt hasver" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12">AIB 多 AI 工作區<span class="tip" role="tooltip">目前版本 0.2.0-preview.12</span></div>', 'reason: ver_tip_shows_version ' + h);
+  lang = 'en'; ok(box.F.brandHtml().includes('>Current version 0.2.0-preview.12<') && ['zh-TW', 'en', 'ja', 'ko'].every((l) => box.F.VER_NOW[l]), 'reason: ver_tip_four_languages');
+  lang = 'zh-TW';
+  for (const bad of [undefined, null, {}, { version: '' }, { version: 5 }, { version: '<img src=x>' }, { version: 'x'.repeat(41) }]) { S.version = bad; ok(box.F.brandHtml() === '<div class="brandt">AIB 多 AI 工作區</div>', 'reason: ver_tip_none_without_a_version ' + JSON.stringify(bad)); }
+  const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+  ok(/\.brandt \.tip\{display:none;/.test(css) && /\.brandt\.hasver:hover \.tip,\.brandt\.hasver:focus-visible \.tip,\.brandt\.hasver:focus \.tip\{display:block\}/.test(css), 'reason: ver_tip_hidden_until_hover_or_focus');
+  ok(ws.includes('<div class="bar0">${brandHtml()}${counts()}'), 'reason: ver_tip_wired');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
 // 收起時一行摘要「出手 N · 在做 / 閒」、不列題目也沒有輸入框;展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數也沒有席時整格不出
