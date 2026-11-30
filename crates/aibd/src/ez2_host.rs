@@ -547,8 +547,9 @@ struct IdRaw {
     id: String,
 }
 
-/// Run one prepared ssh and read at most [`MAX_ANSWER`], stopped at [`RUN_SECS`].
-fn say(ssh: &Path, args: &[String]) -> Option<Vec<u8>> {
+/// Run one prepared ssh and read at most [`MAX_ANSWER`], stopped at [`RUN_SECS`]: what it
+/// printed and its exit code (`None` = not started, or stopped at the limit).
+fn say(ssh: &Path, args: &[String]) -> Option<(Vec<u8>, Option<i32>)> {
     let mut c = Command::new(ssh);
     crate::hosts::child_env(&mut c);
     let mut child = c
@@ -569,22 +570,29 @@ fn say(ssh: &Path, args: &[String]) -> Option<Vec<u8>> {
         .ok()?;
     let limit = std::time::Instant::now() + std::time::Duration::from_secs(RUN_SECS);
     let op = crate::timers::EZ2_HOST_WAIT.begin(Some(limit));
-    let mut ended = false;
+    let mut ended = None;
     loop {
-        if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
-            ended = true;
-            break;
+        match child.try_wait() {
+            Ok(Some(st)) => {
+                ended = Some(st.code());
+                break;
+            }
+            Err(_) => {
+                ended = Some(None);
+                break;
+            }
+            Ok(None) => {}
         }
         if !op.tick() {
             break;
         }
     }
-    if !ended {
+    if ended.is_none() {
         let _ = child.kill();
     }
     let _ = child.wait();
     let bytes = reader.join().unwrap_or_default();
-    ended.then_some(bytes)
+    ended.map(|rc| (bytes, rc))
 }
 
 /// `ez2_host_run {id, action, ct?}`: read-only, no fingerprint.
@@ -616,7 +624,7 @@ pub async fn run(st: AppState, body: Value) -> Response {
             &cert_file(&data, &row.id),
             &line,
         )?;
-        let out = say(&ssh, &args).ok_or("ez2_timeout")?;
+        let (out, _rc) = say(&ssh, &args).ok_or("ez2_timeout")?;
         let lines = clean(&out);
         if lines.is_empty() {
             Err("ez2_unreachable")
@@ -897,6 +905,54 @@ mod tests {
         assert!(
             !w.to_string().contains("AAAA"),
             "reason: window_has_no_certificate_text"
+        );
+    }
+
+    /// Windows too (90856 15:48, 3e53b REVIEW-ez2stack-card M1): the system ssh started the way
+    /// the card starts it really runs: `-V` answers, and a run to a port nobody listens on ends
+    /// with ssh's own 255 and no output, never a silent start with nothing.
+    #[test]
+    fn the_system_ssh_runs_in_the_childs_environment() {
+        let ssh = crate::host_ssh::system_ssh().expect("reason: no_system_ssh");
+        let mut c = Command::new(&ssh);
+        crate::hosts::child_env(&mut c);
+        let v = c
+            .arg("-V")
+            .stdin(Stdio::null())
+            .output()
+            .expect("reason: ssh_not_started");
+        assert!(
+            String::from_utf8_lossy(&v.stderr).contains("OpenSSH"),
+            "reason: ssh_silent {v:?}"
+        );
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let d = tempfile::tempdir().unwrap();
+        let known = d.path().join("known_hosts");
+        std::fs::write(&known, "").unwrap();
+        let e = Endpoint {
+            addr: "127.0.0.1".parse().unwrap(),
+            port,
+            hostkey:
+                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPW6J+8Kcb9DzDq2/Eg9cOruVAEpknSGP4ysyp2Fw9q3"
+                    .into(),
+        };
+        let args = ssh_args(
+            &e,
+            &known,
+            &d.path().join("key"),
+            &d.path().join("key-cert.pub"),
+            "status",
+        )
+        .unwrap();
+        let (out, rc) = say(&ssh, &args).expect("reason: ssh_stopped_at_limit");
+        assert_eq!(
+            (clean(&out), rc),
+            (vec![], Some(255)),
+            "reason: unreachable_not_ssh"
         );
     }
 
