@@ -26,16 +26,34 @@ lr crates/aibd/src/platform/reaper.rs \
    an_orphan_ending_while_the_seat_runs_is_reaped_within_a_second
 # LR4 the reaper leaves when the seat ends, its adopted ones still running
 lr crates/aibd/src/platform/reaper.rs \
-   '            Ok(s) if s.pid() == Some(root) => end = Some(s),' \
-   '            Ok(s) if s.pid() == Some(root) => { end = Some(s); break; } // knife' \
+   '                end = Some(s);' \
+   '                end = Some(s); break; // knife' \
    a_double_forked_setsid_grandchild_is_adopted_stopped_reaped_and_observed_clean
-# LR5 a seat ended by a signal reads as an exit code
+# LR5 a seat ended by a signal is reported as an exit code
 lr crates/aibd/src/platform/reaper.rs \
-   '            let _ = raise(sig);' \
-   '            let _ = sig; // knife' \
+   'format!("exited {pid} {start} sig {}", *sig as i32),' \
+   'format!("exited {pid} {start} code {}", *sig as i32), // knife' \
    the_seats_exit_code_and_signal_come_through_the_reaper
 # LR6 a reaper stop still reads as lineage_unavailable (the third state ignored)
 lr crates/aibd/src/platform/tree.rs \
-   '            lineage_unavailable: (self.lineage.is_none() && !self.lineage_not_needed)' \
-   '            lineage_unavailable: (self.lineage.is_none() && !self.lineage_not_needed) || true // knife' \
+   '                && !(self.lineage_not_needed && reaper_kept))' \
+   '                && !(self.lineage_not_needed && reaper_kept && false)) // knife' \
    a_double_forked_setsid_grandchild_is_adopted_stopped_reaped_and_observed_clean
+# LR7 C1: the seat's end waits for the reaper's
+lr crates/aibd/src/platform/reaper.rs \
+   '                (self.on_exit)(end);' \
+   '                let _ = end; // knife' \
+   the_seats_end_is_known_at_once_while_the_reaper_stays
+# LR8 C4: a reaper the seat killed is taken as kept
+lr crates/aibd/src/platform/tree.rs \
+   '        start.is_some_and(|s| running_now(self.root, s)) || r.done(Duration::from_millis(500))' \
+   '        true || start.is_some_and(|s| running_now(self.root, s)) || r.done(Duration::from_millis(500)) // knife' \
+   a_seat_that_killed_its_reaper_is_never_observed_clean
+# LR9 C5: an exited line is believed while the seat runs
+lr crates/aibd/src/platform/reaper.rs \
+   '            if pid == seat_pid && seat_gone(stat_of(pid), start) {' \
+   '            if pid == seat_pid && (seat_gone(stat_of(pid), start) || true) { // knife' \
+   a_false_exited_line_is_not_believed_while_the_seat_runs
+# C2 (seat starts with no signal blocked) has its test (the_seat_starts_with_no_signal_blocked) but
+# no knife: std clears the child's mask on every spawn path, so no change in this code can
+# leave it blocked (told to 3e53b).

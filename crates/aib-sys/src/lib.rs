@@ -94,6 +94,8 @@ pub mod ondisk;
 pub mod presence_macos;
 pub mod prio;
 pub mod procargs;
+#[cfg(target_os = "linux")]
+pub mod report_fd;
 pub mod selfcheck;
 #[cfg(windows)]
 pub mod session;

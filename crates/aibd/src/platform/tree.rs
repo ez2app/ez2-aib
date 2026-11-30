@@ -339,8 +339,11 @@ pub struct TreeHandle {
     found_by_watch: Vec<u32>,
     found_by_lineage: Vec<u32>,
     lineage: Option<Arc<Lineage>>,
-    /// The platform said lineage is not needed (Linux reaper): orphans stay under the root.
+    /// The platform said lineage is not needed and this seat's reaper said ON (Linux):
+    /// orphans stay under the root.
     lineage_not_needed: bool,
+    /// Linux: what this seat's reaper reported (C1 / C3 / C4).
+    reports: Option<Arc<super::reaper::Reports>>,
     /// unique ids read while each process was alive (lineage on only)
     uniques: BTreeMap<u32, u64>,
     lineage_incomplete: bool,
@@ -609,8 +612,14 @@ struct RootExit {
 }
 
 impl RootExit {
+    /// The first end set stays: on Linux the seat reaper's report (C1) comes before the reaper's
+    /// own exit, which may be much later.
     fn set(&self, end: RootEnd) {
-        *self.status.lock().unwrap_or_else(|e| e.into_inner()) = Some(end);
+        let mut g = self.status.lock().unwrap_or_else(|e| e.into_inner());
+        if g.is_none() {
+            *g = Some(end);
+        }
+        drop(g);
         self.cv.notify_all();
     }
 
@@ -682,6 +691,8 @@ pub fn start_tree(spec: &SpawnSpec) -> Result<TreeHandle, StartFailedOr> {
     // held hook, whose own pipes are close-on-exec already
     #[cfg(target_os = "macos")]
     aib_sys::stdio_only::stdio_only(&mut c);
+    // Linux with a reaper: its report pipe, its fd 3 (3e53b REVIEW-subreaper r2 C1 / C3)
+    let reports = super::reaper::prepare(&mut c);
     // macOS: held between fork and exec while it is recorded, so it cannot
     // run, fork or exit first (G1 root_unrecorded); elsewhere right after
     #[cfg(target_os = "macos")]
@@ -706,6 +717,18 @@ pub fn start_tree(spec: &SpawnSpec) -> Result<TreeHandle, StartFailedOr> {
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let exit = Arc::new(RootExit::default());
+    let reports = reports.and_then(|p| {
+        let e = exit.clone();
+        p.started(Box::new(move |end| e.set(end)))
+    });
+    if let Some(r) = &reports {
+        r.find_seat(root);
+    }
+    // C3: lineage is not needed only for a seat whose reaper said ON before it started
+    let lineage_not_needed = spec.lineage.as_ref().is_some_and(|l| l.is_not_needed())
+        && reports
+            .as_ref()
+            .is_some_and(|r| r.on(Duration::from_secs(2)));
     let waited = match injected(spec, Inject::RootWait) {
         Ok(()) => start_root_wait_owned(child, root, exit.clone()),
         Err(e) => Err((e, Some(child))),
@@ -732,7 +755,8 @@ pub fn start_tree(spec: &SpawnSpec) -> Result<TreeHandle, StartFailedOr> {
         found_by_watch: Vec::new(),
         found_by_lineage: Vec::new(),
         lineage: spec.lineage.clone().filter(|l| l.enabled()),
-        lineage_not_needed: spec.lineage.as_ref().is_some_and(|l| l.is_not_needed()),
+        lineage_not_needed,
+        reports,
         uniques: BTreeMap::new(),
         lineage_incomplete: false,
         unread_gone: false,
@@ -1299,6 +1323,9 @@ impl TreeHandle {
     }
 
     fn cleanup_into(&mut self, grace: Duration, mut steps: Vec<Step>) -> std::io::Result<Report> {
+        // C4: the orphans were under the reaper only while it ran; one the seat ended early
+        // (no `done`, not running) lost them to init
+        let reaper_kept = self.reaper_kept();
         for sig in [imp::Sig::Terminate, imp::Sig::Kill] {
             let _ = self.sweep_marker();
             let alive = self.wait_gone(Duration::ZERO)?;
@@ -1351,9 +1378,10 @@ impl TreeHandle {
             found_by_watch: self.found_by_watch.clone(),
             forks_seen: self.forks_seen(),
             found_by_lineage: self.found_by_lineage.clone(),
-            lineage_unavailable: (self.lineage.is_none() && !self.lineage_not_needed)
+            lineage_unavailable: (self.lineage.is_none()
+                && !(self.lineage_not_needed && reaper_kept))
                 || self.lineage_incomplete,
-            adopted_by_subreaper: self.lineage_not_needed,
+            adopted_by_subreaper: self.lineage_not_needed && reaper_kept,
             containment_proven: false,
             candidates: check.count,
             candidates_unreadable: check.unreadable,
@@ -1443,6 +1471,16 @@ impl TreeHandle {
             }
         }
         out
+    }
+
+    /// C4 (3e53b REVIEW-subreaper r2): the seat's reaper is the one started (same pid and start)
+    /// and still running, or it said `done` before it left. No reaper: nothing to check.
+    fn reaper_kept(&self) -> bool {
+        let Some(r) = &self.reports else {
+            return true;
+        };
+        let start = self.known.get(&self.root).copied();
+        start.is_some_and(|s| running_now(self.root, s)) || r.done(Duration::from_millis(500))
     }
 
     /// Wait for the CLI itself to exit (it may leave descendants running).
