@@ -34,12 +34,16 @@ pub struct Lineage {
     /// G1: candidates the widened orphan check added over the narrow one,
     /// summed over every check (measured first, narrowed later if needed).
     orphan_extra: AtomicU64,
+    /// No lineage reader, and none needed: the platform brings orphans back to aibd (Linux
+    /// subreaper, 3e53b RULING-linux-stop-unconfirmed M1). Not the same as `disabled`.
+    not_needed: bool,
 }
 
 impl std::fmt::Debug for Lineage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Lineage")
             .field("enabled", &self.enabled())
+            .field("not_needed", &self.not_needed)
             .field("selfcheck", &self.selfcheck)
             .field("failures", &self.failures())
             .field("orphan_candidates_extra", &self.orphan_candidates_extra())
@@ -78,6 +82,7 @@ impl Lineage {
             selfcheck: reason.to_owned(),
             failures: AtomicU64::new(0),
             orphan_extra: AtomicU64::new(0),
+            not_needed: false,
         }
     }
 
@@ -89,9 +94,24 @@ impl Lineage {
                 selfcheck: "ok".into(),
                 failures: AtomicU64::new(0),
                 orphan_extra: AtomicU64::new(0),
+                not_needed: false,
             },
             Err(f) => Self::disabled(&format!("failed:{}", f.tag())),
         }
+    }
+
+    /// No reader and none needed (`reason`: what brings orphans back, `subreaper`); a stop
+    /// then is not `lineage_unavailable`. Only the platform layer makes one.
+    pub fn not_needed(reason: &str) -> Self {
+        Lineage {
+            not_needed: true,
+            ..Self::disabled(&format!("not_needed:{reason}"))
+        }
+    }
+
+    /// See [`Lineage::not_needed`].
+    pub fn is_not_needed(&self) -> bool {
+        self.not_needed
     }
 
     /// The real thing: where the platform has a lineage reader (macOS), the

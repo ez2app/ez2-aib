@@ -135,6 +135,9 @@ pub struct Report {
     /// Lineage was off or a pass was incomplete: a missing survivor cannot
     /// be ruled out, so the result is never `clean`.
     pub lineage_unavailable: bool,
+    /// Linux: aibd is the subreaper, so orphans came back to it and were scanned (3e53b
+    /// RULING-linux-stop-unconfirmed); its own blind spots are named.
+    pub adopted_by_subreaper: bool,
     /// The platform can prove containment (Windows J0 + session Job). Never
     /// on macOS / Linux today, so a cancel there is at best `unverified`
     /// with reason `observed_clean` (DECISION-23).
@@ -190,6 +193,11 @@ pub struct RootEnd {
 
 /// Blind spot named in every report without lineage.
 pub const BLIND_SPOT_REPARENTED: &str = "reparented_after_intermediate_exit";
+/// Linux subreaper (3e53b RULING-linux-stop-unconfirmed L5): a process started through
+/// another long-running program (`systemd-run --user`, a tmux server already running,
+/// anything under another subreaper) is never re-parented to aibd. The same rank as the
+/// launchd blind spot: named, never claimed clean.
+pub const BLIND_SPOT_OTHER_DAEMON: &str = "started_by_another_daemon";
 /// DECISION-23: what no layer on macOS can rule out, named in every report
 /// without proven containment. `env_cleared` covers `env -i` dropping the
 /// marker; `uid_changed` a child that switched account (sudo / setuid): the
@@ -258,6 +266,9 @@ impl Report {
         let mut v = Vec::new();
         if self.lineage_unavailable {
             v.push(BLIND_SPOT_REPARENTED);
+        }
+        if self.adopted_by_subreaper {
+            v.push(BLIND_SPOT_OTHER_DAEMON);
         }
         if !self.containment_proven {
             v.extend(BLIND_SPOTS_UNCONTAINED);
@@ -328,6 +339,8 @@ pub struct TreeHandle {
     found_by_watch: Vec<u32>,
     found_by_lineage: Vec<u32>,
     lineage: Option<Arc<Lineage>>,
+    /// The platform said lineage is not needed (Linux subreaper): orphans are aibd's children.
+    lineage_not_needed: bool,
     /// unique ids read while each process was alive (lineage on only)
     uniques: BTreeMap<u32, u64>,
     lineage_incomplete: bool,
@@ -717,6 +730,7 @@ pub fn start_tree(spec: &SpawnSpec) -> Result<TreeHandle, StartFailedOr> {
         found_by_watch: Vec::new(),
         found_by_lineage: Vec::new(),
         lineage: spec.lineage.clone().filter(|l| l.enabled()),
+        lineage_not_needed: spec.lineage.as_ref().is_some_and(|l| l.is_not_needed()),
         uniques: BTreeMap::new(),
         lineage_incomplete: false,
         unread_gone: false,
@@ -1317,6 +1331,7 @@ impl TreeHandle {
         // H1: every signal of this stop has been sent; only now may the root
         // be reaped (and its pid / group number become reusable)
         self.reap_root();
+        self.reap_adopted_zombies();
         let _ = self.sweep_marker();
         let mut survivors: Vec<u32> = self
             .wait_gone(Duration::ZERO)?
@@ -1335,7 +1350,9 @@ impl TreeHandle {
             found_by_watch: self.found_by_watch.clone(),
             forks_seen: self.forks_seen(),
             found_by_lineage: self.found_by_lineage.clone(),
-            lineage_unavailable: self.lineage.is_none() || self.lineage_incomplete,
+            lineage_unavailable: (self.lineage.is_none() && !self.lineage_not_needed)
+                || self.lineage_incomplete,
+            adopted_by_subreaper: self.lineage_not_needed,
             containment_proven: false,
             candidates: check.count,
             candidates_unreadable: check.unreadable,
@@ -1358,6 +1375,9 @@ impl TreeHandle {
     fn check_candidates(&mut self) -> CandidateCheck {
         let (Some(l), Some(&root_unique)) = (self.lineage.clone(), self.uniques.get(&self.root))
         else {
+            if self.lineage_not_needed {
+                return self.adopted_candidates();
+            }
             return CandidateCheck::default();
         };
         self.absorb();
@@ -1421,6 +1441,77 @@ impl TreeHandle {
             }
         }
         out
+    }
+
+    /// Linux subreaper (3e53b RULING-linux-stop-unconfirmed 甲): aibd's live children that
+    /// are neither this root nor recorded are what sessions left behind, or aibd's own
+    /// helpers and other seats' roots, which carry no marker of this session. Each is read
+    /// as a lineage candidate is: ours (a survivor), not ours, or unreadable (never clean).
+    fn adopted_candidates(&mut self) -> CandidateCheck {
+        let mut out = CandidateCheck {
+            complete: true,
+            ..CandidateCheck::default()
+        };
+        let Ok(mut sys) = new_system() else {
+            out.complete = false;
+            return out;
+        };
+        refresh(&mut sys, true);
+        let me = std::process::id();
+        let adopted: Vec<u32> = sys
+            .processes()
+            .iter()
+            .filter(|(pid, p)| {
+                p.parent().map(Pid::as_u32) == Some(me)
+                    && pid.as_u32() != self.root
+                    && !self.known.contains_key(&pid.as_u32())
+                    && !matches!(p.status(), ProcessStatus::Zombie | ProcessStatus::Dead)
+            })
+            .map(|(pid, _)| pid.as_u32())
+            .collect();
+        out.count = adopted.len();
+        let want = format!("{SESSION_ENV}={}", self.session_id);
+        for pid in adopted {
+            let Some(p) = sys.process(Pid::from_u32(pid)) else {
+                continue;
+            };
+            let marked = marked_of(&candidate_env(pid, p), &want);
+            let comm = p.name().to_string_lossy().into_owned();
+            match classify(marked, self.coalition, || coalition_of(pid)) {
+                Candidate::Ours => {
+                    self.known.insert(pid, p.start_time());
+                    self.found_by_marker.push(pid);
+                    out.marked_alive.push(pid);
+                }
+                Candidate::NotOurs => {}
+                Candidate::Unreadable => {
+                    let older = started_before(pid, self.root_start());
+                    out.older += usize::from(older.is_some());
+                    out.older_start.push(older);
+                    out.unreadable.push(pid);
+                    out.unreadable_comm.push(comm);
+                }
+                Candidate::OtherCoalition => {
+                    out.other_coalition.push(pid);
+                    out.other_coalition_comm.push(comm);
+                }
+            }
+        }
+        out
+    }
+
+    /// Linux subreaper (M3): a recorded process of this stop that aibd adopted is reaped once
+    /// it has exited, one `waitid` each; never the root (its wait owns it), never a pid this
+    /// stop did not find (aibd's own children are their owners' to wait for).
+    fn reap_adopted_zombies(&self) {
+        if !self.lineage_not_needed {
+            return;
+        }
+        for &pid in self.known.keys() {
+            if pid != self.root {
+                let _ = super::subreaper::reap_adopted(pid);
+            }
+        }
     }
 
     /// Wait for the CLI itself to exit (it may leave descendants running).
@@ -1928,6 +2019,37 @@ mod tests {
             rep().tree_status(),
             aib_core::outcome::Tree::Unverified("observed_clean")
         );
+    }
+
+    /// 3e53b RULING-linux-stop-unconfirmed M1 / L5: with lineage not needed (Linux subreaper)
+    /// a stop may say observed_clean, never clean, and names the other-daemon blind spot; a
+    /// lineage that is only off stays lineage_unavailable.
+    #[test]
+    fn a_subreaper_stop_may_be_observed_clean_and_names_its_blind_spot() {
+        let r = Report {
+            adopted_by_subreaper: true,
+            ..rep()
+        };
+        assert_eq!(r.clean_status(), "unverified");
+        assert_eq!(r.unverified_reason(), Some("observed_clean"));
+        assert!(
+            r.blind_spots().contains(&BLIND_SPOT_OTHER_DAEMON),
+            "reason: no_other_daemon_spot {:?}",
+            r.blind_spots()
+        );
+        assert!(!r.blind_spots().contains(&BLIND_SPOT_REPARENTED));
+        let l = Lineage::not_needed("subreaper");
+        assert!(l.is_not_needed() && !l.enabled(), "{l:?}");
+        assert_eq!(l.selfcheck_status(), "not_needed:subreaper");
+        for off in [
+            Lineage::disabled("unsupported"),
+            Lineage::disabled("failed:x"),
+        ] {
+            assert!(
+                !off.is_not_needed(),
+                "reason: off_reads_as_not_needed {off:?}"
+            );
+        }
     }
 
     #[test]
