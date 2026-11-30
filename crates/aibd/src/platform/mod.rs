@@ -561,6 +561,26 @@ mod windows_acl_tests {
         }
     }
 
+    /// 3e53b N5 (host-win 673313002e): a file just narrowed by `restrict_file` passes
+    /// `verify_owner_only` and its owner (`O:`, read from the OS) is this account's SID, on a
+    /// plain account and an elevated one alike (an elevated administrator's new file may be
+    /// owned by Administrators until `restrict_file` sets the owner).
+    #[test]
+    fn a_restricted_file_is_owned_by_this_account() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("key file");
+        std::fs::write(&p, b"x").unwrap();
+        windows::restrict_file(&p).expect("reason: restrict_failed");
+        windows::verify_owner_only(&p).expect("reason: verify_failed");
+        let (sddl, me) = windows::sddl_of(&p).expect("reason: sddl_unread");
+        assert_eq!(
+            sddl::owner_sid(&sddl).as_deref(),
+            Some(me.as_str()),
+            "reason: owner_not_me {sddl}"
+        );
+        println!("N5 owner={me} sddl={sddl}");
+    }
+
     #[test]
     fn verify_rejects_an_extra_entry() {
         let d = tempfile::tempdir().unwrap();
