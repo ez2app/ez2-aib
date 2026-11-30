@@ -135,8 +135,8 @@ pub struct Report {
     /// Lineage was off or a pass was incomplete: a missing survivor cannot
     /// be ruled out, so the result is never `clean`.
     pub lineage_unavailable: bool,
-    /// Linux: aibd is the subreaper, so orphans came back to it and were scanned (3e53b
-    /// RULING-linux-stop-unconfirmed); its own blind spots are named.
+    /// Linux: the seat's root was its reaper, so orphans stayed under it and were scanned
+    /// (3e53b RULING-linux-stop-unconfirmed, REVIEW-subreaper r1 乙); its blind spot is named.
     pub adopted_by_subreaper: bool,
     /// The platform can prove containment (Windows J0 + session Job). Never
     /// on macOS / Linux today, so a cancel there is at best `unverified`
@@ -195,7 +195,7 @@ pub struct RootEnd {
 pub const BLIND_SPOT_REPARENTED: &str = "reparented_after_intermediate_exit";
 /// Linux subreaper (3e53b RULING-linux-stop-unconfirmed L5): a process started through
 /// another long-running program (`systemd-run --user`, a tmux server already running,
-/// anything under another subreaper) is never re-parented to aibd. The same rank as the
+/// anything under another subreaper) is never re-parented to the seat's reaper. The same rank as the
 /// launchd blind spot: named, never claimed clean.
 pub const BLIND_SPOT_OTHER_DAEMON: &str = "started_by_another_daemon";
 /// DECISION-23: what no layer on macOS can rule out, named in every report
@@ -339,7 +339,7 @@ pub struct TreeHandle {
     found_by_watch: Vec<u32>,
     found_by_lineage: Vec<u32>,
     lineage: Option<Arc<Lineage>>,
-    /// The platform said lineage is not needed (Linux subreaper): orphans are aibd's children.
+    /// The platform said lineage is not needed (Linux reaper): orphans stay under the root.
     lineage_not_needed: bool,
     /// unique ids read while each process was alive (lineage on only)
     uniques: BTreeMap<u32, u64>,
@@ -652,11 +652,13 @@ pub fn spawn_tree(spec: &SpawnSpec) -> std::io::Result<TreeHandle> {
 /// may still be running ([`StartFailed`]) instead of dropping it. A failure
 /// before it started is `left: None` via the plain error.
 pub fn start_tree(spec: &SpawnSpec) -> Result<TreeHandle, StartFailedOr> {
-    let mut c = Command::new(&spec.program);
+    // Linux: the seat's own reaper is the root (platform::reaper); elsewhere the program itself
+    let (program, args) = super::reaper::wrap(&spec.program, &spec.args);
+    let mut c = Command::new(&program);
     if spec.env_clear {
         c.env_clear();
     }
-    c.args(&spec.args)
+    c.args(&args)
         .env(SESSION_ENV, &spec.session_id)
         .stdin(if spec.stdin_piped {
             Stdio::piped()
@@ -1331,7 +1333,6 @@ impl TreeHandle {
         // H1: every signal of this stop has been sent; only now may the root
         // be reaped (and its pid / group number become reusable)
         self.reap_root();
-        self.reap_adopted_zombies();
         let _ = self.sweep_marker();
         let mut survivors: Vec<u32> = self
             .wait_gone(Duration::ZERO)?
@@ -1375,10 +1376,11 @@ impl TreeHandle {
     fn check_candidates(&mut self) -> CandidateCheck {
         let (Some(l), Some(&root_unique)) = (self.lineage.clone(), self.uniques.get(&self.root))
         else {
-            if self.lineage_not_needed {
-                return self.adopted_candidates();
-            }
-            return CandidateCheck::default();
+            // the reaper (Linux) keeps orphans under the recorded root: no candidates to read
+            return CandidateCheck {
+                complete: self.lineage_not_needed,
+                ..CandidateCheck::default()
+            };
         };
         self.absorb();
         let c = l.late_exec_candidates(
@@ -1441,77 +1443,6 @@ impl TreeHandle {
             }
         }
         out
-    }
-
-    /// Linux subreaper (3e53b RULING-linux-stop-unconfirmed 甲): aibd's live children that
-    /// are neither this root nor recorded are what sessions left behind, or aibd's own
-    /// helpers and other seats' roots, which carry no marker of this session. Each is read
-    /// as a lineage candidate is: ours (a survivor), not ours, or unreadable (never clean).
-    fn adopted_candidates(&mut self) -> CandidateCheck {
-        let mut out = CandidateCheck {
-            complete: true,
-            ..CandidateCheck::default()
-        };
-        let Ok(mut sys) = new_system() else {
-            out.complete = false;
-            return out;
-        };
-        refresh(&mut sys, true);
-        let me = std::process::id();
-        let adopted: Vec<u32> = sys
-            .processes()
-            .iter()
-            .filter(|(pid, p)| {
-                p.parent().map(Pid::as_u32) == Some(me)
-                    && pid.as_u32() != self.root
-                    && !self.known.contains_key(&pid.as_u32())
-                    && !matches!(p.status(), ProcessStatus::Zombie | ProcessStatus::Dead)
-            })
-            .map(|(pid, _)| pid.as_u32())
-            .collect();
-        out.count = adopted.len();
-        let want = format!("{SESSION_ENV}={}", self.session_id);
-        for pid in adopted {
-            let Some(p) = sys.process(Pid::from_u32(pid)) else {
-                continue;
-            };
-            let marked = marked_of(&candidate_env(pid, p), &want);
-            let comm = p.name().to_string_lossy().into_owned();
-            match classify(marked, self.coalition, || coalition_of(pid)) {
-                Candidate::Ours => {
-                    self.known.insert(pid, p.start_time());
-                    self.found_by_marker.push(pid);
-                    out.marked_alive.push(pid);
-                }
-                Candidate::NotOurs => {}
-                Candidate::Unreadable => {
-                    let older = started_before(pid, self.root_start());
-                    out.older += usize::from(older.is_some());
-                    out.older_start.push(older);
-                    out.unreadable.push(pid);
-                    out.unreadable_comm.push(comm);
-                }
-                Candidate::OtherCoalition => {
-                    out.other_coalition.push(pid);
-                    out.other_coalition_comm.push(comm);
-                }
-            }
-        }
-        out
-    }
-
-    /// Linux subreaper (M3): a recorded process of this stop that aibd adopted is reaped once
-    /// it has exited, one `waitid` each; never the root (its wait owns it), never a pid this
-    /// stop did not find (aibd's own children are their owners' to wait for).
-    fn reap_adopted_zombies(&self) {
-        if !self.lineage_not_needed {
-            return;
-        }
-        for &pid in self.known.keys() {
-            if pid != self.root {
-                let _ = super::subreaper::reap_adopted(pid);
-            }
-        }
     }
 
     /// Wait for the CLI itself to exit (it may leave descendants running).
