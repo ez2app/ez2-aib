@@ -69,6 +69,8 @@ for (const t of acts) {
   // 7b81e feat/trust-t1(1b6ce17d10)才有;沒進全合頭前頁面收到 unknown_act_type 就收起鈕。那片合進來後拿掉這行
   // 7b81e feat/gh-view-7b81e-1120(1dae7efafe)才有 gh_view;card_add 跟 card_note / card_set 一樣 aibd 都還沒有(預覽才畫)。合進來後拿掉
   if (t === 'gh_view' && !rust.includes('"gh_view"')) { ok(ws.includes('7b81e 1dae7efafe'), 'branch-only act is marked: ' + t); continue; }
+  // 08de5 b66f9504ef(preview.13 的 update_* 在另一支):頁面只在 version.acts 有才叫。進來後拿掉這行
+  if (/^update_(check|compare|apply|status)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('08de5 b66f9504ef'), 'branch-only act is marked: ' + t); continue; }
   // 第 5 件:repo_push 在 7b81e 000f98afc8、pr_open 在 4de2bce5d2;頁面收到 unknown_act_type 就收鈕寫原因。進來後拿掉這行
   if ((t === 'repo_push' || t === 'pr_open') && !rust.includes('"' + t + '"')) { ok(ws.includes('7b81e 4de2bce5d2'), 'branch-only act is marked: ' + t); continue; }
   // 7ebca feat/receipt-check-7ebca-1120(4758a4702b / 62153be32a)才有 receipt_*;同上,合進來後拿掉
@@ -506,7 +508,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   ok(W('主機金鑰指紋不對,這台可能被換過') === '主機金鑰指紋不對,這台可能被換過' && W('按指紋;主機金鑰指紋 ab') === '用 Windows Hello 確認;主機金鑰指紋 ab', 'reason: fp_say_keeps_hostkey_hash ' + W('按指紋;主機金鑰指紋 ab'));
   { const G = "(typeof fpSay === 'function' ? fpSay : (t) => t)("; const miss = ["S.hint = " + G + "msg)", "return " + G + "TICK_WHY[k]", "const tickOkWhy = (t) => " + G, "return " + G + "RCP_WHY[rs]", "return " + G + "T[rs] || errText(e))", "return " + G + "TRUST_WHY[rs]", "return " + G + "MOVE_WHY[rs]", "'沒有交回:' + " + G + "SB_WHY[k] || errText(e))", "G.msg = " + G + "GHTOK_WHY[rs]", "S.pushOff = " + G + "PUSH_WHY[rs])", "? " + G + "GHTOK_WHY[rs])", "S.prOff = " + G + "PR_WHY[rs])", "const ppWhy = (e) => " + G + "PP_WHY[", "const netWhy = (e) => " + G + "NET_WHY[", "return " + G + "HS_WHY[c] || REPO_WHY[c]", "return " + G + "PT_WHY[c] || REPO_WHY[c]", ": gateWhy(e) ? " + G + "gateWhy(e))", '<div class="apn apfn">${' + G + '`¹ '].filter((x) => !ws.includes(x)); ok(!miss.length, 'reason: fp_win_why_wrapped ' + miss.join(' | ')); }
   // ebab8 13:4x 總刀:畫面上任何字面「指紋」都要經 fpSay;例外只有下面三種(新加的字不在表上 ⇒ 紅,要先分類)
-  { const SINK = ['PV_CARRIED', 'TH_ERR', 'TICK_WHY', 'tickOkWhy', 'DRV_ERR', 'REC', 'RCP_WHY', 'SB_WHY', 'PUSH_WHY', 'PR_WHY', 'GHTOK_WHY', 'TRUST_WHY', 'RELOG_WHY', 'MOVE_WHY', 'REPO_WHY', 'PP_WHY', 'NET_WHY', 'SR_W', 'ideaAnswer', 'reviewSeen']; // 顯示端已包 fpSay(fp_win_why_wrapped / fp_win_maps_wrapped 核)
+  { const SINK = ['PV_CARRIED', 'TH_ERR', 'TICK_WHY', 'tickOkWhy', 'DRV_ERR', 'REC', 'RCP_WHY', 'SB_WHY', 'PUSH_WHY', 'PR_WHY', 'GHTOK_WHY', 'TRUST_WHY', 'RELOG_WHY', 'MOVE_WHY', 'REPO_WHY', 'PP_WHY', 'NET_WHY', 'SR_W', 'UPD_W', 'ideaAnswer', 'reviewSeen']; // 顯示端已包 fpSay(fp_win_why_wrapped / fp_win_maps_wrapped 核)
     const SELF = ['FP_WIN_SAY', 'fpSay']; // 換字表本身
     const BYAIBD = ['OM_L', 'PAIR_WAIT_KK'];  // PAIR_WAIT_KK:aibd 的 key_kind 說這台是 Touch ID 才出指紋字,Windows 走 pairSay 不會讀它(pair_wait_key_kind 核); // 本人確認方式:哪一句由 aibd 回的 method 決定(Windows 一律 windows_hello,那句的「指紋」是 Windows Hello 的選項之一),不能再經 fpSay 換字;om_windows_no_choice 核
     const KEEP = [['FP_WHAT', '機器與金鑰指紋'], ['pvDialog', '預覽的指紋不對'], ['pvDialog', '這一份的指紋(sha256'], ['hsRow', '驗證窗列出指紋、真的 IP'], ['upConsent', '清單指紋'], ['hsLine', '指紋 '], // 雜湊 / 主機金鑰,不是本人確認
@@ -4341,6 +4343,46 @@ lateChecks.push((async () => {
   ok(/\.brandt\.big \.btype\{position:absolute;[^}]*white-space:nowrap;/.test(css) && /\.brandt\.big \.btype\[hidden\]\{display:none\}/.test(css) && /@media \(prefers-reduced-motion:reduce\)\{\.brandt\.big \.btype\{display:none\}\}/.test(css), 'reason: brand_overlay_does_not_push');
   ok(ws.includes('<div class="bar0">${brandHtml()}${counts()}'), 'reason: ver_tip_wired');
   ok(ws.includes("if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); }") && ws.includes("document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });"), 'reason: brand_play_wired');
+}
+// 新版提示與升級視窗(Andy 11-30;08de5 b66f9504ef r3)
+{ const a = ws.indexOf('  const UPD_URL = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function brandHtml()')) + 5;
+  const mk = (o = {}) => { const calls = [], timers = [], reply = {}; let now = 1e9;
+    const box = vm.createContext({ S: { version: { version: '0.2.0-preview.12' }, upd: o.upd }, uiW: () => 'AIB 多 AI 工作區', askLang: () => o.lang || 'zh-TW', esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), hasAct: (t) => (o.acts || []).includes(t), render: () => 0, renderSoft: () => 0, errText: () => 'x', fpWin: () => !!o.win, Date: { now: () => now }, setTimeout: (f) => { timers.push(f); return 1; },
+      act: async (t, body) => { calls.push([t, body]); const r = reply[t]; if (r instanceof Error) throw r; return r; }, fingerAct: async (t, body) => { calls.push(['fp:' + t, body]); const r = reply['fp:' + t]; if (r instanceof Error) throw r; return r || {}; } });
+    vm.runInContext(ws.slice(a, b) + '\nthis.F = { UPD_W, updNew, updTick, updOpen, updDlgHtml, updGo, updClick, brandHtml };', box);
+    return { box, F: box.F, S: box.S, calls, timers, reply, pass: (ms) => { now += ms; } }; };
+  const INFO = { current: '0.2.0-preview.12', latest: '0.2.0-preview.13', newer: true, published_at: '2026-12-01T03:00:00Z', url: 'https://github.com/ez2app/ez2-aib/releases/tag/aibd-v0.2.0-preview.13' };
+  const u = mk(); ok(['en', 'ja', 'ko'].every((l) => Object.keys(u.F.UPD_W['zh-TW']).every((k) => u.F.UPD_W[l][k]) && u.F.UPD_W[l].s.length === 6 && Object.keys(u.F.UPD_W['zh-TW'].ph).every((k) => u.F.UPD_W[l].ph[k])), 'reason: upd_four_languages');
+  for (const bad of [null, Object.assign({}, INFO, { newer: false }), Object.assign({}, INFO, { disabled: true }), Object.assign({}, INFO, { latest: '<img>' }), Object.assign({}, INFO, { newer: 'yes' })]) { u.S.upd = { info: bad }; ok(u.F.updNew() === null && !u.F.brandHtml().includes('hasnew'), 'reason: upd_only_when_newer ' + JSON.stringify(bad)); }
+  u.S.upd = { info: Object.assign({}, INFO, { url: 'https://evil.example/aib' }) }; ok(u.F.updNew().url === '', 'reason: upd_url_only_our_release_page');
+  u.S.upd = { info: INFO }; const h = u.F.brandHtml();
+  ok(h.startsWith('<div class="brandt big hasnew" role="group" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12 · 有新版本 0.2.0-preview.13">') && h.includes('<i class="bnew" aria-hidden="true">↑</i>') && h.includes('<span>0.2.0-preview.12</span><i aria-hidden="true">→</i><b>0.2.0-preview.13</b>') && h.includes('發版日期 2026-12-01') && h.includes('data-updopen="1">升級</button>') && !h.includes('class="tip"'), 'reason: upd_brand_card ' + h);
+  // 查新版:aibd 沒有這個 act 不叫;有就 6 小時一次
+  { const t = mk(); t.F.updTick(); ok(!t.calls.length, 'reason: upd_check_needs_act');
+    const t2 = mk({ acts: ['update_check'] }); t2.reply.update_check = INFO; t2.F.updTick(); t2.F.updTick(); t2.pass(5 * 3600000); t2.F.updTick(); ok(t2.calls.length === 1, 'reason: upd_check_six_hours'); t2.pass(3600000); t2.F.updTick(); ok(t2.calls.length === 2, 'reason: upd_check_again_later'); }
+  // 舊 aibd(沒有 update_apply):只說明與發版頁連結,沒有確認鈕、沒有指令
+  { const o = mk({ upd: { info: INFO } }); o.F.updOpen(); const d = o.F.updDlgHtml();
+    ok(!d.includes('data-updgo') && !d.includes('data-updbackup') && d.includes('跟你的 AI 說「幫我更新 AIB」') && d.includes('href="' + INFO.url + '"') && !/<code|curl |aibd update|brew |sudo /.test(d), 'reason: upd_old_aibd_no_button_no_command ' + d);
+    const w = mk({ upd: { info: INFO }, win: true }); w.F.updOpen(); ok(w.F.updDlgHtml().includes('AIB-Setup.exe'), 'reason: upd_old_aibd_windows_words'); }
+  lateChecks.push((async () => { const tick = () => new Promise((r) => setImmediate(r));
+    const g = mk({ upd: { info: INFO }, acts: ['update_compare', 'update_apply', 'update_status'] });
+    g.reply.update_compare = { versions: [{ version: '0.2.0-preview.13', published_at: INFO.published_at, notes: '<img src=x onerror=1> 修好一件', truncated: true }], older_not_shown: 2, plan: { seats_running: 3, host_seats: 1 } };
+    g.F.updOpen(); await tick(); let d = g.F.updDlgHtml();
+    ok(d.includes('&#60;img src=x onerror=1&#62; 修好一件') && !d.includes('<img') && d.includes('還有 2 版沒列在這裡') && d.includes('太長,這裡只顯示前段'), 'reason: upd_notes_are_text');
+    ok(d.includes('<li>請你用指紋確認</li>') && d.includes('會停下 3 個開著的 AI 席;重啟後 AIB 會試著接回') && d.includes('其中管主機的 1 個不會自己回來,要你按「再啟動」') && d.includes('data-updbackup="1" checked') && d.includes('<div class="uver">這個檔案跟 GitHub 上的發版一致;還沒有程式簽章</div>') && d.includes('data-updgo="1">用指紋確認升級</button>'), 'reason: upd_dialog_plan_backup_verify ' + d);
+    g.F.updClick({ closest: (q) => (q === '[data-updbackup]' ? { checked: false } : null) }); ok(g.F.updDlgHtml().includes('不勾也會留上一版供退回'), 'reason: upd_unticked_says_what_stays');
+    g.F.updClick({ closest: (q) => (q === '[data-updbackup]' ? { checked: true } : null) });
+    g.reply.update_status = { phase: 'restart' }; await g.F.updGo(); await tick();
+    const sent = g.calls.filter(([t]) => t === 'fp:update_apply'); ok(sent.length === 1 && JSON.stringify(sent[0][1]) === '{"version":"0.2.0-preview.13","backup":true}', 'reason: upd_apply_asks_the_person ' + JSON.stringify(sent));
+    d = g.F.updDlgHtml(); ok(d.includes('重啟中…') && d.includes('data-updgo="1" disabled') && g.timers.length === 1, 'reason: upd_progress_shown');
+    g.reply.update_status = new Error('down'); g.timers.shift()(); await tick(); ok(g.timers.length === 1, 'reason: upd_poll_survives_restart');
+    g.reply.update_status = { phase: 'rolled_back' }; g.timers.shift()(); await tick(); ok(g.F.updDlgHtml().includes('已換回上一版') && !g.timers.length, 'reason: upd_end_state_stops_polling');
+    const no = mk({ upd: { info: INFO }, acts: ['update_apply'] }); no.reply['fp:update_apply'] = Object.assign(new Error('x'), { code: 'finger_cancel' }); no.F.updOpen(); await no.F.updGo(); ok(no.F.updDlgHtml().includes('沒有升級:finger_cancel') && !no.timers.length && no.S.upd.dlg.busy === false, 'reason: upd_cancel_changes_nothing');
+    g.F.updClick({ closest: (q) => (q === '[data-updclose]' ? {} : null) }); ok(g.F.updDlgHtml() === '', 'reason: upd_close');
+  })());
+  const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+  ok(/\.brandt\.big\.hasnew\{animation:brbreath 3\.6s ease-in-out infinite\}/.test(css) && /@media \(prefers-reduced-motion:reduce\)\{\.brandt\.big\.hasnew,\.brandt\.big\.hasnew \.btype\{animation:none;/.test(css), 'reason: upd_glow_breathes_or_stands_still');
+  ok(ws.includes("if (typeof updTick === 'function') updTick();") && ws.includes("${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;") && ws.includes("update_apply: (b) => ['升級 AIB 到 '") && ws.includes('return !S.add && !(S.upd && S.upd.dlg) && '), 'reason: upd_wired');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。

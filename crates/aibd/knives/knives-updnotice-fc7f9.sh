@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# fc7f9 新版提示與升級視窗(Andy 11-30;08de5 r3):呼吸光圈 + 標記 + 卡;比對、步驟、備份、指紋確認;不放指令
+# k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.
+set -u
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
+kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.css: $1" >&2; }; }
+# UP1 沒有新版也出提示
+k 'if (!i || i.disabled || i.newer !== true ||' 'if (!i ||'
+# UP2 任何網址都給連
+k "url: typeof i.url === 'string' && UPD_URL.test(i.url) ? i.url : ''" "url: String(i.url || '')"
+# UP3 版本說明當 HTML 畫
+k '<pre>${esc(String(v.notes' '<pre>${(String(v.notes'
+# UP4 舊 aibd 也出確認鈕
+k "const can = hasAct('update_apply') === true," 'const can = true,'
+# UP5 備份預設不勾
+k 'S.upd.dlg = { backup: true,' 'S.upd.dlg = { backup: false,'
+# UP6 升級不經本人
+k "await fingerAct('update_apply'," "await act('update_apply',"
+# UP7 沒寫還沒有程式簽章
+k '<div class="uver">${esc(updW('\''verify'\''))}</div>' ''
+# UP8 重啟中連不上就停了
+k '/* 重啟中連不上是預期的,繼續問 */' 'D.busy = false; return;'
+# UP9 每次心跳都問
+k 'if (S.upd.at && Date.now() - S.upd.at < UPD_EVERY) return;' ''
+# UP10 開著升級視窗還播打字
+k '!(S.upd && S.upd.dlg) && !(document.querySelector' '!(document.querySelector'
+# UP11 減少動態還在呼吸
+kc '.brandt.big.hasnew .btype{animation:none;' '.brandt.big.hasnew .btype{'
+# UP12 按升級沒反應
+k "if (x.closest('[data-updopen]')) { updOpen(); return true; }" ''
+
+# 彙總:不咬的把數
+if [ -n "$KNIFE_MISS" ]; then echo "knives-updnotice-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-updnotice-fc7f9: 全咬"

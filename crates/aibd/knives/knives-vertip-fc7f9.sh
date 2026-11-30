@@ -34,7 +34,7 @@ k "matchMedia('(prefers-reduced-motion: reduce)').matches) return false; }" "mat
 # BR4 打字中照播
 k "(a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && a.value" "false"
 # BR5 有彈窗照播
-k 'return !S.add && !(document.querySelector' 'return true || !(document.querySelector'
+k 'return !S.add && !(S.upd && S.upd.dlg) && ' 'return true || '
 # BR6 一回到分頁就播
 k 'Date.now() - S.brandAt >= BRAND_T.again' 'true'
 # BR7 重畫整頁動畫就斷

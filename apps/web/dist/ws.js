@@ -311,6 +311,7 @@
         renderSoft();
       }).catch(() => { S.bgBusy = false; });
     }
+    if (typeof updTick === 'function') updTick(); // 新版:最多 6 小時問一次
     // 沒在讀這一席輸出的畫面(例:項目對話)也要走得下去:停在「說第一句」又有席在跑,隔 5 秒以上再問一次
     if (typeof guideNudge === 'function' && Date.now() - (S.gAt || 0) > 5000 && S.sessions.some((x) => x.state === 'running')) guideNudge();
     const nextN = S.seats.length + ':' + S.sessions.length;
@@ -1762,6 +1763,90 @@
   };
   const uiW = (k) => { const T = UI_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || UI_W['zh-TW']; return T[k] || UI_W['zh-TW'][k] || k; };
   // 版本號提示片 1(Andy 11-30;DESIGN-update-notice-08de5 r1):滑到或鍵盤停在左上品牌字顯示這台 AIB 的版本。品牌字外觀不改;版本沒讀到或形狀不對就不出提示
+  // 新版提示與升級視窗(Andy 11-30;DESIGN-update-notice-08de5 r3;介面 08de5 b66f9504ef):有新版時大字 AIB 呼吸光圈 + ↑ 標記,停上去出卡,按「升級」看比對與步驟,
+  // 要本人驗證才換。版本號、檔案指紋一律以 aibd 回的為準,頁面不自己組;任何一步都不放指令
+  const UPD_URL = /^https:\/\/github\.com\/ez2app\/ez2-aib\/releases\/tag\/aibd-v[0-9A-Za-z.-]{1,40}$/;
+  const VER_RE = /^[0-9A-Za-z.+_-]{1,40}$/;
+  const UPD_W = {
+    'zh-TW': { has: '有新版本 {x}', go: '升級', from: '目前', to: '新版', pub: '發版日期', title: '升級 AIB', what: '這次改了什麼', loading: '讀取中…', noCmp: '讀不到版本說明,請打開發版頁看', more: '還有 {x} 版沒列在這裡', cut: '(太長,這裡只顯示前段)', page: '打開發版頁',
+      steps: '會做這幾步', s: ['下載新版', '核對檔案', '請你用指紋確認', '停下開著的 AI 席、備份', '換上新版並重啟', '檢查新版;沒過就換回上一版'], stops: '會停下 {x} 個開著的 AI 席;重啟後 AIB 會試著接回', hosts: '其中管主機的 {x} 個不會自己回來,要你按「再啟動」', dur: '時間看網路速度', backup: '先備份(執行檔、設定、資料庫)', noBackup: '不勾也會留上一版供退回,只是下次升級會蓋掉',
+      verify: '這個檔案跟 GitHub 上的發版一致;還沒有程式簽章', confirm: '用指紋確認升級', cannot: '這一版 AIB 還不能在這一頁升級', macAsk: '一鍵更新做好前,請跟你的 AI 說「幫我更新 AIB」', winGet: 'Windows:在發版頁下載 AIB-Setup.exe,雙擊安裝', close: '稍後', sent: '等你確認', fail: '沒有升級:{x}',
+      ph: { download: '下載中…', verify: '核對檔案中…', approve: '等你確認', backup: '備份中…', swap: '換上新版中…', restart: '重啟中…', done: '升級完成', rolled_back: '新版沒通過檢查,已換回上一版', failed: '升級沒有完成' } },
+    en: { has: 'New version {x}', go: 'Upgrade', from: 'Current', to: 'New', pub: 'Released', title: 'Upgrade AIB', what: 'What changed', loading: 'Loading…', noCmp: 'Could not read the release notes; open the release page', more: '{x} more versions are not listed here', cut: '(too long; only the beginning is shown)', page: 'Open the release page',
+      steps: 'What will happen', s: ['Download the new version', 'Check the file', 'You confirm with your fingerprint', 'Stop running AI seats and back up', 'Swap in the new version and restart', 'Check the new version; if it fails, go back'], stops: '{x} running AI seats will be stopped; after the restart AIB tries to bring them back', hosts: '{x} of them manage hosts and do not come back by themselves; press Start again', dur: 'How long depends on your network', backup: 'Back up first (program, settings, database)', noBackup: 'Without it the previous version is still kept for rollback, until the next upgrade',
+      verify: 'This file matches the release on GitHub; it has no code signature yet', confirm: 'Confirm upgrade with fingerprint', cannot: 'This AIB cannot upgrade from this page yet', macAsk: 'Until one-click update is ready, tell your AI "please update AIB"', winGet: 'Windows: download AIB-Setup.exe from the release page and double-click it', close: 'Later', sent: 'Waiting for you', fail: 'Not upgraded: {x}',
+      ph: { download: 'Downloading…', verify: 'Checking the file…', approve: 'Waiting for you', backup: 'Backing up…', swap: 'Swapping in…', restart: 'Restarting…', done: 'Upgrade complete', rolled_back: 'The new version failed its check; the previous one is back', failed: 'The upgrade did not finish' } },
+    ja: { has: '新しいバージョン {x}', go: 'アップグレード', from: '現在', to: '新版', pub: '公開日', title: 'AIB をアップグレード', what: '今回の変更', loading: '読み込み中…', noCmp: '変更内容を読めません。リリースページを開いてください', more: 'ここに出ていない版が {x} あります', cut: '(長いので最初だけ表示)', page: 'リリースページを開く',
+      steps: '実行する手順', s: ['新版をダウンロード', 'ファイルを確認', '指紋で本人確認', '動いている AI 席を止めてバックアップ', '新版に入れ替えて再起動', '新版を点検。通らなければ前の版に戻す'], stops: '動いている AI 席 {x} 個を止めます。再起動後に AIB が戻そうとします', hosts: 'うちホスト管理の {x} 個は自動では戻らないので「再起動」を押してください', dur: '時間は回線の速さ次第です', backup: '先にバックアップ(プログラム・設定・データベース)', noBackup: '外しても戻せるように前の版は残ります(次のアップグレードで上書き)',
+      verify: 'このファイルは GitHub のリリースと一致します。コード署名はまだありません', confirm: '指紋で確認してアップグレード', cannot: 'この版の AIB はこのページからはまだアップグレードできません', macAsk: 'ワンクリック更新ができるまで、AI に「AIB を更新して」と伝えてください', winGet: 'Windows:リリースページから AIB-Setup.exe をダウンロードしてダブルクリック', close: 'あとで', sent: '確認待ち', fail: 'アップグレードしていません:{x}',
+      ph: { download: 'ダウンロード中…', verify: 'ファイル確認中…', approve: '確認待ち', backup: 'バックアップ中…', swap: '入れ替え中…', restart: '再起動中…', done: 'アップグレード完了', rolled_back: '新版が点検に通らず、前の版に戻しました', failed: 'アップグレードは完了しませんでした' } },
+    ko: { has: '새 버전 {x}', go: '업그레이드', from: '현재', to: '새 버전', pub: '배포일', title: 'AIB 업그레이드', what: '이번에 바뀐 것', loading: '읽는 중…', noCmp: '변경 내용을 읽을 수 없습니다. 배포 페이지를 여세요', more: '여기에 없는 버전이 {x}개 더 있습니다', cut: '(길어서 앞부분만 표시)', page: '배포 페이지 열기',
+      steps: '진행 순서', s: ['새 버전 내려받기', '파일 확인', '지문으로 본인 확인', '실행 중인 AI 좌석을 멈추고 백업', '새 버전으로 바꾸고 다시 시작', '새 버전 점검. 통과 못 하면 이전 버전으로'], stops: '실행 중인 AI 좌석 {x}개를 멈춥니다. 다시 시작한 뒤 AIB가 되돌리려고 합니다', hosts: '그중 호스트 관리 좌석 {x}개는 저절로 돌아오지 않으니 「다시 시작」을 누르세요', dur: '걸리는 시간은 네트워크 속도에 따라 다릅니다', backup: '먼저 백업(실행 파일·설정·데이터베이스)', noBackup: '끄더라도 되돌릴 이전 버전은 남습니다(다음 업그레이드 때 덮어씀)',
+      verify: '이 파일은 GitHub 배포본과 일치합니다. 코드 서명은 아직 없습니다', confirm: '지문으로 확인하고 업그레이드', cannot: '이 버전의 AIB는 아직 이 페이지에서 업그레이드할 수 없습니다', macAsk: '원클릭 업데이트가 준비되기 전에는 AI에게 「AIB 업데이트해 줘」라고 말하세요', winGet: 'Windows: 배포 페이지에서 AIB-Setup.exe를 내려받아 두 번 클릭', close: '나중에', sent: '확인 대기', fail: '업그레이드하지 않았습니다: {x}',
+      ph: { download: '내려받는 중…', verify: '파일 확인 중…', approve: '확인 대기', backup: '백업 중…', swap: '교체 중…', restart: '다시 시작 중…', done: '업그레이드 완료', rolled_back: '새 버전이 점검을 통과하지 못해 이전 버전으로 되돌렸습니다', failed: '업그레이드가 끝나지 않았습니다' } },
+  };
+  // 指紋字在代入之前經 fpSay(Windows 換成 Windows Hello)
+  const updLang = () => (typeof askLang === 'function' && UPD_W[askLang()] ? askLang() : 'zh-TW');
+  const updW = (k, x) => String((typeof fpSay === 'function' ? fpSay : (t) => t)(UPD_W[updLang()][k])).replace('{x}', () => String(x == null ? '' : x));
+  const updSteps = () => (typeof fpSay === 'function' ? fpSay : (t) => t)(UPD_W[updLang()].s.join('\n')).split('\n');
+  const updPhase = (p) => (['download', 'verify', 'approve', 'backup', 'swap', 'restart', 'done', 'rolled_back', 'failed'].includes(p) ? (typeof fpSay === 'function' ? fpSay : (t) => t)(UPD_W[updLang()].ph[p]) : p);
+  // 有新版才回;版本字與網址都核形狀(aibd 給的也照核)
+  function updNew() {
+    const i = S.upd && S.upd.info; if (!i || i.disabled || i.newer !== true || typeof i.latest !== 'string' || !VER_RE.test(i.latest)) return null;
+    return { latest: i.latest, current: typeof i.current === 'string' && VER_RE.test(i.current) ? i.current : '', date: typeof i.published_at === 'string' && /^\d{4}-\d\d-\d\d/.test(i.published_at) ? i.published_at.slice(0, 10) : '', url: typeof i.url === 'string' && UPD_URL.test(i.url) ? i.url : '' };
+  }
+  const UPD_EVERY = 6 * 3600000;
+  function updTick() {
+    if (typeof hasAct !== 'function' || hasAct('update_check') !== true) return;
+    S.upd = S.upd || {}; if (S.upd.at && Date.now() - S.upd.at < UPD_EVERY) return; S.upd.at = Date.now();
+    act('update_check', {}).then((r) => { S.upd.info = r && typeof r === 'object' ? r : null; renderSoft(); }).catch(() => {});
+  }
+  const updCardHtml = (n) => `<div class="ucard"><div class="uvv"><span>${esc(n.current || '?')}</span><i aria-hidden="true">→</i><b>${esc(n.latest)}</b></div>${n.date ? `<div class="udt">${esc(updW('pub'))} ${esc(n.date)}</div>` : ''}<button type="button" class="go" data-updopen="1">${esc(updW('go'))}</button></div>`;
+  function updOpen() {
+    const n = updNew(); if (!n) return; S.upd.dlg = { backup: true, cmp: null, cmpErr: false, busy: false, phase: '', err: '' }; render();
+    const D = S.upd.dlg;
+    if (hasAct('update_compare') === true) act('update_compare', {}).then((r) => { D.cmp = r && typeof r === 'object' ? r : {}; render(); }).catch(() => { D.cmpErr = true; render(); }); else { D.cmpErr = true; render(); }
+  }
+  function updNotesHtml(D, n) {
+    if (D.cmpErr) return `<div class="apn">${esc(updW('noCmp'))}</div>`;
+    if (!D.cmp) return `<div class="apn">${esc(updW('loading'))}</div>`;
+    const L = Array.isArray(D.cmp.versions) ? D.cmp.versions.filter((v) => v && typeof v.version === 'string' && VER_RE.test(v.version)).slice(0, 5) : [];
+    const more = Number.isInteger(D.cmp.older_not_shown) && D.cmp.older_not_shown > 0 ? `<div class="apn">${esc(updW('more', D.cmp.older_not_shown))}</div>` : '';
+    return (L.length ? `<div class="unotes">${L.map((v) => `<b>${esc(v.version)}</b><pre>${esc(String(v.notes || '').slice(0, 20000))}</pre>${v.truncated ? `<div class="apn">${esc(updW('cut'))}</div>` : ''}`).join('')}</div>` : `<div class="apn">${esc(updW('noCmp'))}</div>`) + more;
+  }
+  function updDlgHtml() {
+    const D = S.upd && S.upd.dlg, n = updNew(); if (!D || !n) return '';
+    const can = hasAct('update_apply') === true, plan = (D.cmp && D.cmp.plan) || {}, num = (v) => (Number.isInteger(v) && v >= 0 && v < 1000 ? v : null);
+    const seats = num(plan.seats_running), hosts = num(plan.host_seats), win = typeof fpWin === 'function' && fpWin();
+    const body = can
+      ? `<div class="usec"><b>${esc(updW('steps'))}</b><ol class="usteps">${updSteps().map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${seats ? `<div class="ustop">${esc(updW('stops', seats))}${hosts ? ' · ' + esc(updW('hosts', hosts)) : ''}</div>` : ''}<div class="apn">${esc(updW('dur'))}</div></div>`
+      : `<div class="usec"><b>${esc(updW('cannot'))}</b><div class="apn">${esc(win ? updW('winGet') : updW('macAsk'))}</div></div>`;
+    const st = D.phase ? `<div class="uphase" role="status">${esc(updPhase(D.phase))}</div>` : '';
+    return `<div class="dlgbg upbg"><div class="updlg" role="dialog" aria-modal="true" aria-label="${esc(updW('title'))}"><h3>${esc(updW('title'))}</h3>
+      <div class="ucmp"><div><small>${esc(updW('from'))}</small><b>${esc(n.current || '?')}</b></div><i aria-hidden="true">→</i><div class="new"><small>${esc(updW('to'))}</small><b>${esc(n.latest)}</b>${n.date ? `<small>${esc(n.date)}</small>` : ''}</div></div>
+      <div class="usec"><b>${esc(updW('what'))}</b>${updNotesHtml(D, n)}${n.url ? `<a class="k" href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">${esc(updW('page'))}</a>` : ''}</div>
+      ${body}${st}${D.err ? `<div class="trm bad">${esc(updW('fail', D.err))}</div>` : ''}
+      <div class="uact">${can ? `<label class="ubk"><input type="checkbox" class="ubkc" data-updbackup="1"${D.backup ? ' checked' : ''}${D.busy ? ' disabled' : ''}> ${esc(updW('backup'))}</label>${D.backup ? '' : `<div class="apn">${esc(updW('noBackup'))}</div>`}<div class="uver">${esc(updW('verify'))}</div>` : ''}<button type="button" class="k" data-updclose="1">${esc(updW('close'))}</button>${can && D.phase !== 'done' ? `<button type="button" class="go" data-updgo="1"${D.busy ? ' disabled' : ''}>${esc(updW('confirm'))}</button>` : ''}</div></div></div>`;
+  }
+  const UPD_END = ['done', 'rolled_back', 'failed'];
+  async function updPoll(D, left) {
+    if (!S.upd || S.upd.dlg !== D || left <= 0) return;
+    try { const r = await act('update_status', {}); if (r && typeof r.phase === 'string' && /^[a-z_]{1,20}$/.test(r.phase)) { D.phase = r.phase; if (r.error && /^[a-z0-9_]{1,60}$/.test(String(r.error))) D.err = String(r.error); render(); if (UPD_END.includes(r.phase)) { D.busy = false; return render(); } } } catch (e) { /* 重啟中連不上是預期的,繼續問 */ }
+    setTimeout(() => updPoll(D, left - 1), 2000);
+  }
+  async function updGo() {
+    const D = S.upd && S.upd.dlg, n = updNew(); if (!D || !n || D.busy || hasAct('update_apply') !== true) return;
+    D.busy = true; D.err = ''; D.phase = 'download'; render();
+    try { await fingerAct('update_apply', { version: n.latest, backup: D.backup === true }); updPoll(D, 450); }
+    catch (e) { D.busy = false; D.phase = ''; D.err = String((e && (e.code || e.reason || (e.body && e.body.reason))) || (typeof errText === 'function' ? errText(e) : '')).slice(0, 80); render(); }
+  }
+  function updClick(x) {
+    if (x.closest('[data-updopen]')) { updOpen(); return true; }
+    if (x.closest('[data-updclose]')) { if (S.upd) S.upd.dlg = null; render(); return true; }
+    const b = x.closest('[data-updbackup]'); if (b) { if (S.upd && S.upd.dlg) { S.upd.dlg.backup = !!b.checked; render(); } return true; }
+    if (x.closest('[data-updgo]')) { updGo(); return true; }
+    return false;
+  }
   const VER_NOW = { 'zh-TW': '目前版本 ', en: 'Current version ', ja: '現在のバージョン ', ko: '현재 버전 ' };
   // Andy 11-30:平常只寫大字 AIB;偶爾自己打字展開 AI Basic → AI Best → 完整名稱,再收回 AIB。節奏要舒服、不像廣告:
   // 開頁播一輪;之後只在分頁回到前景且距上次 ≥ 30 分才再播;正在打字、有彈窗、系統要求減少動態時不播。蓋在 AIB 上往右長,不推右邊
@@ -1783,7 +1868,7 @@
     try { if (typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) return false; } catch (e) { return false; }
     const a = document.activeElement;
     if (a && (a.isContentEditable || ((a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && a.value))) return false;
-    return !S.add && !(document.querySelector && document.querySelector('dialog[open]'));
+    return !S.add && !(S.upd && S.upd.dlg) && !(document.querySelector && document.querySelector('dialog[open]'));
   }
   function brandPaint() {
     const box = document.querySelector && document.querySelector('.brandt .btype'); if (!box) return;
@@ -1803,6 +1888,8 @@
     const v = S.version && typeof S.version.version === 'string' && /^[0-9A-Za-z.+_-]{1,40}$/.test(S.version.version) ? S.version.version : '';
     const say = v ? (VER_NOW[typeof askLang === 'function' ? askLang() : 'zh-TW'] || VER_NOW['zh-TW']) + v : '';
     const on = S.brandText != null; // 重畫整頁時動畫停在同一格
+    const n = typeof updNew === 'function' ? updNew() : null; // 有新版:光圈 + 標記,版本提示換成升級卡
+    if (n) return `<div class="brandt big hasnew" role="group" tabindex="0" aria-label="${esc(uiW('brand') + (v ? ' · ' + say : '') + ' · ' + updW('has', n.latest))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span><i class="bnew" aria-hidden="true">↑</i>${updCardHtml(n)}</div>`;
     return `<div class="brandt big${v ? ' hasver' : ''}" role="img"${v ? ' tabindex="0"' : ''} aria-label="${esc(uiW('brand') + (v ? ' · ' + say : ''))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span>${v ? `<span class="tip" role="tooltip">${esc(say)}</span>` : ''}</div>`;
   }
   const langPref = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { return 'auto'; } };
@@ -7861,6 +7948,7 @@
     approval_answer: (b) => { if (typeof oaW !== 'function') return ['回答核准請求', []]; const W = oaW(), m = (oaState(b.card_id).meta) || {}; return [W.fpTitle(m.who || W.some, m.op || W.op.other), [[W.fpHold, W.holdS[b.choice] || String(b.choice), true], [W.fpLen, Number.isFinite(m.len) ? W.chars(m.len) : '']]]; },
     net_card_answer: (b) => { const c = netCard(b.request_id) || {}, o = (c.choices || []).find((x) => x && x.id === b.choice) || {}; return ['讓 ' + (c.seat_id ? fpAt(c.seat_id) : '夥伴') + ' 連 ' + String(c.dest_name || c.dest_ip || '內網'), [['夥伴', c.seat_id ? fpAt(c.seat_id) : ''], ['目的地', String(c.dest_ip || '') + ':' + String(c.dest_port || ''), true], ['開放', o.id ? netAlwaysWords(o, c) : String(b.choice), true]].concat(b.choice === 'always' ? [['影響', netAlwaysWho(c), true]] : [])]; },
     // 08de5 A11(734e430144):完全權限的席重開 / 換模型 / 清空也要本人驗證
+    update_apply: (b) => ['升級 AIB 到 ' + String(b.version || ''), [['新版', String(b.version || ''), true], ['備份', b.backup ? '先備份執行檔、設定、資料庫' : '只留上一版供退回'], ['之後', '開著的 AI 席會停;管主機的席重啟後要你按「再啟動」', true], ['檔案', '版本與檔案雜湊以系統視窗為準']]],
     seat_restart: (b) => (typeof srHostCard === 'function' && srHostCard('restart', b)) || ['再啟動 ' + fpAt(b.seat_id), [['夥伴', fpAt(b.seat_id), true], ['之後', '接原本的對話,照現在設定的權限繼續跑']]],
     seat_model_set: (b) => (typeof srHostCard === 'function' && srHostCard('model', b, [[srW('kModel'), String(b.model), true]])) || ['把 ' + fpAt(b.seat_id) + ' 換成 ' + b.model, [['夥伴', fpAt(b.seat_id)], ['模型', b.model, true], ['之後', '下一個回合起用新模型']]],
     seat_clear: (b) => (typeof srHostCard === 'function' && srHostCard('clear', b, [[srW('kNote'), fpWhen(b.handoff_at)]])) || ['清空 ' + fpAt(b.seat_id) + ' 開新的一段', [['夥伴', fpAt(b.seat_id), true], ['交接單', fpWhen(b.handoff_at)], ['之後', '舊對話不帶,新的一段先讀交接單']]],
@@ -10684,7 +10772,7 @@
     return pairL(pairSay(`<form class="pairbox" id="pairf" method="post" action="/api/v1/pair/redeem"><h2>配對這一頁</h2>${P.code || CODE.cur || PREFILL ? '<p>' + PAIR_GET + '</p>' : PAIR_NOCODE + pairHowHtml(P.how)}${P.msg ? `<p class="bad">${esc(P.msg)}</p>` : ''}${P.ok ? `<p class="aok" role="status">${esc(P.ok)}</p>` : ''}${PAIR_RE.no ? '' : `<button type="button" class="ib" data-pairre="1" ${PAIR_RE.busy || PAIRING.on ? 'disabled' : ''}>${PAIR_RE.busy ? '取得中…' : '重新取得配對碼'}</button>`}<p class="pcd" id="pcd" aria-live="polite">${esc(cdText())}</p><input class="pcode" name="code" id="pcode" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required placeholder="ABCDE-FGHJK" maxlength="40" value="${esc(P.code || CODE.cur || PREFILL)}" ${P.code || CODE.cur || PREFILL ? 'autofocus' : ''}>${S.pairNew ? `<label class="cip"><input type="checkbox" class="ck" id="pcip" ${S.cip === false ? '' : 'checked'}> 在這一頁確認就好</label>` : ''}<button type="submit" class="go" ${PAIRING.on ? 'disabled' : ''}>${PAIRING.on ? '配對中…' : '配對'}</button></form>`));
   }
   function renderSoft() {
-    if (S.pair || S.add || (typeof document !== 'undefined' && document.querySelector && document.querySelector('dialog[open]'))) {
+    if (S.pair || S.add || (S.upd && S.upd.dlg) || (typeof document !== 'undefined' && document.querySelector && document.querySelector('dialog[open]'))) {
       const gb = typeof document !== 'undefined' && document.querySelector && document.querySelector('.gbox');
       if (gb && typeof guideHtml === 'function') { const h = guideHtml(); if (h) gb.outerHTML = h; }
       return;
@@ -10764,7 +10852,7 @@
       </div>`;
     el.innerHTML = `${pvBar()}${bootBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
-      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}`;
+      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;
     const t = document.getElementById('tl');
     if (t) t.scrollTop = !keepScroll || keepScroll.atEnd ? t.scrollHeight : keepScroll.top;
     apRestore(el, apK); // S1b 2:加夥伴視窗停在原地
@@ -11028,6 +11116,7 @@
     if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; } // ebab8 22:39:換版補登卡
     if (x.closest('[data-soseat]') && typeof soSeatClick === 'function' && await soSeatClick(x)) return; // ebab8 22:39:已開席的帳號順序
     if (x.closest('[data-ptnew],[data-ptfine],[data-ptedit],[data-ptdel],[data-ptdelno],[data-ptdelok],[data-ptbase],[data-ptit],[data-ptno],[data-ptok],[data-ptpick],[data-ptsa],[data-ptap],[data-ptrv]') && await ptClick(x)) return; // S3 權限模板
+    if (typeof updClick === 'function' && updClick(x)) return; // 新版提示 / 升級視窗
     // c44:這一輪模型沒有回應 ⇒ 把你最後一句 @ 它的話再送一次(同一串、只送它)
     const hob = x.closest('[data-handoff]'); if (hob && !S.sending) return hoAsk(hob.dataset.handoff);
     const hcl = x.closest('[data-hoclear]'); if (hcl && !S.sending) { const st = hoState(hcl.dataset.hoclear); S.hoConfirm = st && st.wrote ? { seat: hcl.dataset.hoclear, at: st.wrote } : null; S.hoMsg = null; return render(); }
