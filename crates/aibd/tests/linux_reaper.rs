@@ -262,9 +262,11 @@ fn the_seat_cannot_open_its_reapers_pipe() {
     reaper_on();
     let tmp = tempfile::tempdir().unwrap();
     let f = tmp.path().join("open");
+    // the try is in a subshell: `:` is a special built-in, and dash (Debian's /bin/sh) exits on
+    // its failed redirection, so a refused open would leave no answer (90856 trixie no_result)
     let mut h = seat(
         "s-reaper-dump",
-        "if : > /proc/$PPID/fd/3 2>/dev/null; then r=opened; else r=denied; fi; \\
+        "if ( : > /proc/$PPID/fd/3 ) 2>/dev/null; then r=opened; else r=denied; fi; \\
          echo $r > \"$1.t\" && mv \"$1.t\" \"$1\"; exec sleep 30",
         &f,
     );
