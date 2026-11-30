@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# SD1–SD3 (andywin r13, partner key renew M5; moved from knives-partner-renew-c2f0b.sh PR6 / PR12 /
+# PR13 when host-win was cut without the partner key renew, ebab8 11-30 20:05): a Windows access
+# list is judged by numeric SID, never by an account name. Plain text, tested on every system.
+# Run from the repo root.
+set -uo pipefail
+fail=0
+kq() { python3 -I scripts/knife.py crates/aibd/src/platform/sddl.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "$3" || fail=1; }
+# SD1 (M5) Administrators on the key's list refused on Windows (bites platform::sddl::tests::reach_key_list_is_judged_like_openssh)
+kq 's.eq_ignore_ascii_case(me) || s == "S-1-5-18" || s == "S-1-5-32-544")' 's.eq_ignore_ascii_case(me) || s == "S-1-5-18")' platform::sddl::tests::reach_key_list_is_judged_like_openssh
+# SD2 (andywin r13) owner-only passes with one entry of the owner among others (bites platform::sddl::tests::owner_only_is_judged_by_sid)
+kq '    if !aces.is_empty() && aces.iter().all(mine) {' '    if !aces.is_empty() && aces.iter().any(mine) {' platform::sddl::tests::owner_only_is_judged_by_sid
+# SD3 (andywin r13) the owner's own SID is taken away too (bites platform::sddl::tests::the_others_are_numeric_sids)
+kq '        if !s.eq_ignore_ascii_case(me) && !out.contains(&s) {' '        if !out.contains(&s) {' platform::sddl::tests::the_others_are_numeric_sids
+exit "$fail"

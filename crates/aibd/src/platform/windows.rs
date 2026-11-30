@@ -91,26 +91,20 @@ pub fn acl_entries(path: &Path) -> io::Result<Vec<String>> {
     Ok(entries)
 }
 
-/// Ok only if the DACL has exactly one entry and it is the current user.
+/// Ok only if the DACL has entries and every one allows the current user alone, judged by SID
+/// from the access list in SDDL (andywin r13: names read back from icacls are in the console code
+/// page and do not compare). The SDDL is saved into a file beside `path`.
 pub fn verify_owner_only(path: &Path) -> io::Result<()> {
-    let (_sid, name) = current_user()?;
-    let e = acl_entries(path)?;
-    let ok = e.len() == 1
-        && e[0]
-            .to_ascii_lowercase()
-            .starts_with(&format!("{}:", name.to_ascii_lowercase()));
-    if ok {
-        Ok(())
-    } else {
-        Err(io::Error::new(
+    let scratch = path
+        .parent()
+        .ok_or_else(|| io::Error::other("no folder to read the access list in"))?;
+    let (sddl, me) = sddl_of(path, scratch)?;
+    crate::platform::sddl::owner_only(&sddl, &me).map_err(|why| {
+        io::Error::new(
             io::ErrorKind::PermissionDenied,
-            format!(
-                "{} is not owner-only ({} ACL entries: {e:?})",
-                path.display(),
-                e.len()
-            ),
-        ))
-    }
+            format!("{}: {why}", path.display()),
+        )
+    })
 }
 
 fn set_owner_only(path: &Path, inherit: bool) -> io::Result<()> {
@@ -124,18 +118,49 @@ fn set_owner_only(path: &Path, inherit: bool) -> io::Result<()> {
     // A parent without inheritable ACEs makes Windows stamp the creator's
     // default DACL (self, SYSTEM, Administrators) onto the new object as
     // *explicit* entries; `/inheritance:r` cannot remove those and
-    // `/grant:r` only replaces our own. Remove every other principal.
-    let (_, name) = current_user()?;
-    let me = format!("{}:", name.to_ascii_lowercase());
-    for entry in acl_entries(path)? {
-        if entry.to_ascii_lowercase().starts_with(&me) {
-            continue;
-        }
-        if let Some((principal, _)) = entry.split_once(":(") {
-            icacls(path, &["/remove", principal])?;
-        }
+    // `/grant:r` only replaces our own. Remove every other principal, each by
+    // its numeric SID (andywin r13: a name read back from icacls is in the
+    // console code page and matched no account, exit 1332).
+    let scratch = path
+        .parent()
+        .ok_or_else(|| io::Error::other("no folder to read the access list in"))?;
+    let (sddl, me) = sddl_of(path, scratch)?;
+    for sid in crate::platform::sddl::others(&sddl, &me).map_err(io::Error::other)? {
+        icacls(path, &["/remove", &format!("*{sid}")])?;
     }
     verify_owner_only(path)
+}
+
+/// `path`'s access list in SDDL and the current user's SID (partner key renew M5): `icacls /save`
+/// writes it (UTF-16) into a file under `scratch`, which is read and removed. SIDs, not names, so
+/// SYSTEM and Administrators are known on any display language.
+pub fn sddl_of(path: &Path, scratch: &Path) -> io::Result<(String, String)> {
+    let (sid, _) = current_user()?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    let out = scratch.join(format!("acl-{}-{nanos}.txt", std::process::id()));
+    let saved = icacls(path, &["/save", &out.to_string_lossy(), "/q"]);
+    let bytes = std::fs::read(&out);
+    let _ = std::fs::remove_file(&out);
+    saved?;
+    let bytes = bytes?;
+    let units: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
+        .collect();
+    let text = String::from_utf16_lossy(&units);
+    // the line that is the SDDL (the line before it is the file's name, which may hold "D:")
+    let sddl = text
+        .lines()
+        .map(|l| l.trim_start_matches('\u{feff}').trim())
+        .rfind(|l| ["D:", "O:", "G:"].iter().any(|p| l.starts_with(p)))
+        .ok_or_else(|| io::Error::other("no access list in icacls /save"))?
+        .to_owned();
+    Ok((sddl, sid))
 }
 
 pub fn restrict_dir(p: &Path) -> io::Result<()> {
