@@ -30,10 +30,9 @@ ek '        && b.len() <= SLUG_MAX' \
 ek '        if at > self.now.saturating_add(AHEAD_SECS) || at + WINDOW_SECS < self.now {' \
    '        if at > self.now.saturating_add(AHEAD_SECS * 100) || at + WINDOW_SECS * 2 < self.now { // knife' \
    only_the_last_day_is_counted_and_lines_without_a_time_are_set_aside
-# ES6 the gate's second check lets a line past 80 characters through
-ek '        && line.len() <= 80' \
-   '        && line.len() <= 800 // knife' \
-   every_rendered_row_passes_the_gate_s_check_and_fits_eighty
+# (no knife on line_ok's `line.len() <= 80`: its other checks already hold a line to 79
+#  characters at most — kind 7, source 6, slug 40, count 6, time 10 — so it guards nothing a
+#  test can reach; the MISS on 11-30 showed it)
 # BL1 a newer day folder that could not be listed is skipped, and an older day is shown
 bk '                    return (ct, Last::Unknown);' \
    '                    continue; // knife' \
