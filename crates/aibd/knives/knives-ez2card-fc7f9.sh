@@ -104,6 +104,8 @@ k 'ntPush({ kind: '"'"'ez'"'"', id: a.id, title:' 'ntPush({ kind: '"'"'ez'"'"', 
 k 'if (typeof ntDropId === '"'"'function'"'"') ntDropId(v); }' ' }'
 # EZ47 列上狀態看不出是主機(f163c L1)
 k 'stRun: '"'"'主機運作中'"'"'' 'stRun: '"'"'執行中'"'"''
+# EZ48 動作表在最上層時不發給每一台(c2f0b 6a6e0367c3)
+k '.map((h) => (Array.isArray(h.actions) || !A ? h : Object.assign({}, h, { actions: A }))) : [];' ' : [];'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ez2card-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ez2card-fc7f9: 全咬"

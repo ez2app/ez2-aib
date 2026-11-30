@@ -10191,7 +10191,7 @@
   // aibd 不該給位址;真的混進來也不畫(IPv4、IPv6 字面)
   async function ezLoad() {
     const E = ezS();
-    try { const r = await act('ez2_host_list', {}); E.list = Array.isArray(r && r.hosts) ? r.hosts.filter(ezOk).slice(0, 20) : []; } catch (e) { E.list = []; E.msg = { bad: true, text: ezWhy(e) }; }
+    try { const r = await act('ez2_host_list', {}); const A = r && Array.isArray(r.actions) ? r.actions : null; E.list = Array.isArray(r && r.hosts) ? r.hosts.filter(ezOk).slice(0, 20).map((h) => (Array.isArray(h.actions) || !A ? h : Object.assign({}, h, { actions: A }))) : []; } catch (e) { E.list = []; E.msg = { bad: true, text: ezWhy(e) }; }
     render();
   }
   // 私鑰(OpenSSH / PEM / PuTTY)一貼上就清掉,不等按加入:不留在框裡、不進記憶體、重畫也填不回(3e53b L1 L2)
@@ -10251,7 +10251,7 @@
   };
   const ezSumW = (S) => (S.unread ? ezW('atLeast', ezGB(S.known)) : ezGB(S.known));
   const ezDayStr = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '');
-  // 動作表(08de5 0b,ez2_host_list 每台多回 actions:[{name, arg, min_role, writes, finger, out}]):頁面只畫 / 只送表上有、而且是唯讀的動作;沒有表 = 什麼都不送(往緊倒)
+  // 動作表(08de5 0b;c2f0b 6a6e0367c3 的 aibd 放在 ez2_host_list 回應最上層 actions:[{name, arg, min_role, writes, finger, out}],頁面發給每一台;某台自己帶就用它自己的):頁面只畫 / 只送表上有、而且是唯讀的動作;沒有表 = 什麼都不送(往緊倒)
   const ezCan = (h, name) => !!h && Array.isArray(h.actions) && h.actions.some((a) => a && a.name === name && a.writes === false && (name === 'site' ? a.arg === 'site' : a.arg === 'none' || a.arg === undefined));
   // 同一張卡一秒內第二次 aibd 回 429 ez2_too_fast:同卡排隊、間隔 1.1 秒;真的撞到就顯示「稍等一下」、最多再試 3 次
   const EZ_GAP = 1100, ezSleep = (ms) => (typeof setTimeout === 'function' ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());

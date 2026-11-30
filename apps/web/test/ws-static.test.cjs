@@ -5500,6 +5500,11 @@ lateChecks.push((async () => {
       const n0 = runs().length; await z.F.ezRead('h1', 'site', { site: 'other.example.tw' }); await z.F.ezRead('h1', 'site', { site: 'a.example.tw; ls' }); await z.F.ezRead('h1', 'site'); ok(runs().length === n0, 'reason: ez_site_only_known_domains');
       ok(['en', 'ja', 'ko'].every((l) => ['web', 'webTimeout', 'webDown', 'webSkip', 'ssl', 'ver'].every((k) => q0.F.EZ_W[l][k] && q0.F.EZ_W[l][k] !== q0.F.EZ_W['zh-TW'][k])), 'reason: ez_site_words_translated');
     }
+    { // c2f0b 6a6e0367c3:動作表在 ez2_host_list 回應最上層,不在每台底下 —— 頁面要發給每一台
+      const z = mk(); z.reply.ez2_host_list = { hosts: [Object.assign({}, row, { actions: undefined })], actions: ACTS }; z.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, lines: [], sites: [{ domain: 'a.example.tw', state: 'running' }] } : { done: true, lines: [] });
+      z.F.ezS().list = null; z.F.ezHtml(); for (let i = 0; i < 6; i++) { await tick(); z.F.ezHtml(); }
+      ok(z.calls.some(([t, x]) => t === 'ez2_host_run' && x.action === 'sites') && z.F.ezHtml().includes('>a.example.tw<'), 'reason: ez_top_level_action_table ' + JSON.stringify(z.calls.map(([t]) => t)));
+    }
     { // 一秒內第二次回 429 ez2_too_fast:顯示稍等一下、自己再試,不當錯誤
       const z = mk(); let n = 0; z.F.ezS().list = [row];
       z.reply.ez2_host_run = (b) => { if (b.action === 'sites' && n++ < 2) throw ezE('ez2_too_fast'); return { done: true, lines: [], sites: [{ domain: 'a.example.tw', state: 'running' }] }; };
