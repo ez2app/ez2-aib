@@ -86,15 +86,15 @@ hk gate.rs '                    Ok((used, size)) => out.push_str(&format!("{} {u
    '                    Ok((used, size)) => out.push_str(&format!("{} {used} {size}\n", c.vmid)), // knife' \
    a_customer_sees_its_own_containers_by_code_only
 # EG9 (3e53b M1) the audit line is not written
-hk gate.rs '    if !log(&audit_line(customer, role, cert, &a, rc)) {' \
-   '    if { let _ = (&log, audit_line(customer, role, cert, &a, rc)); false } { // knife' \
+hk gate.rs '    if !log(&audit_line(customer, role, cert, bind, &a, Some(rc))) {' \
+   '    if { let _ = audit_line(customer, role, cert, bind, &a, Some(rc)); false } { // knife' \
    every_run_writes_one_audit_line_before_it_answers
 # EG10 (3e53b M1) a refusal is not recorded
-hk gate.rs '    if !log(&audit_line(customer, role, cert, &a, rc)) {' \
-   '    if a.action != "refused" && !log(&audit_line(customer, role, cert, &a, rc)) { // knife' \
+hk gate.rs '    if !log(&audit_line(customer, role, cert, bind, &a, Some(rc))) {' \
+   '    if a.action != "refused" && !log(&audit_line(customer, role, cert, bind, &a, Some(rc))) { // knife' \
    every_run_writes_one_audit_line_before_it_answers
 # EG11 (3e53b M1) an answer goes out when its line could not be written
-hk gate.rs '        return (format!("{REFUSED}\n"), 2);' \
+hk gate.rs '        return refused(); // M1: no line, no answer' \
    '        let _ = 0; // knife' \
    every_run_writes_one_audit_line_before_it_answers
 # EG12 (3e53b L1) the folder above the tables is not checked
@@ -109,3 +109,35 @@ hk gate.rs '        let theirs = read_table(dir, other, rule)?;' \
 hk gate.rs '            .any(|t| mine.iter().any(|m| m.vmid == t.vmid || m.code == t.code))' \
    '            .any(|t| mine.iter().any(|m| m.code == t.code)) // knife' \
    a_table_not_kept_safe_refuses_everything
+# EG15 (design 3pass D) a serial bound to another key lets that key in
+hk gate.rs '                    if t.trim_end() == key_fp {' \
+   '                    if !t.is_empty() { // knife' \
+   the_first_key_to_log_in_with_a_serial_keeps_it
+# EG16 (design 3pass D) a certificate without a serial code is let in
+hk gate.rs '        None => "none",' \
+   '        None => "same", // knife' \
+   the_first_key_to_log_in_with_a_serial_keeps_it
+# EG17 (90856 14:48/14:50) binding overwrites instead of failing when the name exists
+hk gate.rs '        let linked = wrote.and_then(|()| std::fs::hard_link(&tmp, self.dir.join(code)));' \
+   '        let linked = wrote.and_then(|()| std::fs::rename(&tmp, self.dir.join(code))); // knife' \
+   keys_racing_for_one_serial_bind_exactly_one
+# EG18 (3e53b M1, 6770f 14:48) a serial is bound before its intent line is written
+hk gate.rs '        if !log(&audit_line(customer, role, cert, "intent", &intent, None)) {' \
+   '        if { let _ = audit_line(customer, role, cert, "intent", &intent, None); false } { // knife' \
+   a_serial_book_not_kept_safe_refuses
+# EG19 (design 3pass D) the serial book's folder is not checked
+hk gate.rs '        self.dir.parent().is_some_and(|p| self.kept(p, true)) && self.kept(self.dir, true)' \
+   '        self.dir.parent().is_some_and(|p| self.kept(p, true)) // knife' \
+   a_serial_book_not_kept_safe_refuses
+# EG20 (design 3pass D) a serial line others may read is trusted
+hk gate.rs '            kind_ok && m.uid() == self.owner_uid && m.mode() & 0o077 == 0' \
+   '            kind_ok && m.uid() == self.owner_uid && m.mode() & 0o022 == 0 // knife' \
+   a_serial_book_not_kept_safe_refuses
+# EG21 (3e53b r2 N7) the audit line does not say which CA signed
+hk gate.rs '            c.ca_fp.clone(),' \
+   '            "-".to_owned(), // knife' \
+   every_run_writes_one_audit_line_before_it_answers
+# EG22 (3e53b r2 N7) a certificate field is skipped, so the CA read is the wrong field
+hk gate.rs '    r.string()?; // reserved' \
+   '    // knife' \
+   the_certificate_sshd_accepted_is_read_from_the_auth_file

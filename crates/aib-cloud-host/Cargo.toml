@@ -25,3 +25,4 @@ path = "src/ez2gate.rs"
 [dependencies]
 aib-cloud = { path = "../aib-cloud" }
 serde_json = "1.0.154"
+sha2 = "0.10.9"
