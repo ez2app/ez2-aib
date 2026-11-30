@@ -172,6 +172,7 @@ pub mod session_policy_add;
 pub mod session_policy_setup;
 pub mod session_policy_swap;
 pub mod sessions;
+pub mod site_reach;
 pub mod site_receipt;
 pub mod site_register;
 // n=62: a site container's partner key taken back over its jump (DESIGN-site-host-revoke r4)
