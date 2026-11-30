@@ -22,6 +22,9 @@ fn names() -> Vec<String> {
         // own process; the owner check stays the OS window (Hello / LocalAuthentication)
         ("Logon", "UserW"),
         ("Logon", "UserExW"),
+        // ANSI forms too: a substring check does not cover them (3e53b 10:41)
+        ("Logon", "UserA"),
+        ("Logon", "UserExA"),
     ]
     .iter()
     .map(|(a, b)| format!("{a}{b}"))

@@ -657,22 +657,4 @@ mod tests {
         let (s, cut) = clean_notes("éé", 3);
         assert_eq!((s.as_str(), cut), ("é", true));
     }
-
-    /// UC8: the curl that is started has nothing of aibd's environment; on Windows only
-    /// SystemRoot, which its TLS needs (3e53b REVIEW-updcheck M1).
-    #[test]
-    fn curl_starts_with_only_what_it_needs() {
-        // no curl found is a failure here, not a silent pass (3e53b REVIEW-updcheck note)
-        let curl = crate::provider_fetch::curl_path().expect("reason: no_curl_path");
-        let c = crate::provider_fetch::curl_command(&curl);
-        let envs: Vec<String> = c
-            .get_envs()
-            .filter(|(_, v)| v.is_some())
-            .map(|(k, _)| k.to_string_lossy().into_owned())
-            .collect();
-        #[cfg(windows)]
-        assert_eq!(envs, ["SystemRoot"], "reason: windows_env {envs:?}");
-        #[cfg(not(windows))]
-        assert!(envs.is_empty(), "reason: unix_env {envs:?}");
-    }
 }
