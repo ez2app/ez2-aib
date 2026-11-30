@@ -276,8 +276,8 @@ pub fn physical_memory() -> Option<u64> {
 #[cfg(not(windows))]
 pub const CHILD_KEEP_ENV: &[&str] = &["HOME", "USER", "LOGNAME", "SSH_AUTH_SOCK", "LANG", "TMPDIR"];
 /// What a system-ssh child keeps of aibd's own environment on Windows: who and where home is
-/// and the temporary folder. `SystemRoot` / `windir` / `SystemDrive` / `ProgramData` come from
-/// the OS instead ([`system_child_env`]).
+/// and the temporary folder. `SystemRoot` / `ProgramData` come from the OS instead
+/// ([`system_values`]).
 #[cfg(windows)]
 pub const CHILD_KEEP_ENV: &[&str] = &[
     "USERPROFILE",
@@ -288,38 +288,45 @@ pub const CHILD_KEEP_ENV: &[&str] = &[
     "TMP",
 ];
 
-/// The system's own values for a system-ssh child, read from the OS and never from aibd's
-/// environment (a same-account process sets that; 3e53b REVIEW-ez2stack-card L3): `PATH` = the
-/// system's program folders.
-#[cfg(not(windows))]
-pub fn system_child_env(c: &mut std::process::Command) {
-    c.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+/// The two values Windows' own ssh.exe / ssh-keygen.exe do not work without, asked of the OS
+/// and never copied from aibd's environment (a same-account process sets that; 3e53b
+/// REVIEW-hostwin4 N2, REVIEW-ez2stack-card L3): `SystemRoot` = the system directory's parent
+/// (`GetSystemDirectoryW`), `ProgramData` = its known folder. Measured on andywin 11-29 (32 sets
+/// of names): without `ProgramData` they end at once with 255 and print nothing; without
+/// `SystemRoot` ssh cannot use the network. No other name of the fourteen tried is needed. A
+/// value the OS does not give is left out: the program fails closed. Off Windows: nothing.
+/// The one place for these (3e53b REVIEW-c2f0b-ez2after-four L1): [`crate::host_ssh::system_env`]
+/// and [`system_child_env`] both call it.
+#[cfg(windows)]
+pub fn system_values(c: &mut std::process::Command) {
+    if let Some(root) = aib_sys::sysdir::system_dir()
+        .as_deref()
+        .and_then(Path::parent)
+    {
+        c.env("SystemRoot", root);
+    }
+    if let Some(data) = aib_sys::winshortcut::program_folder("ProgramData") {
+        c.env("ProgramData", data);
+    }
 }
 
-/// The system's own values for a system-ssh child on Windows, read from the OS
-/// (`GetSystemDirectoryW`, `FOLDERID_ProgramData`): `PATH` = `<system dir>;<system dir>\OpenSSH`,
-/// `SystemRoot` and `windir` = the system dir's parent, `SystemDrive` = its drive, and
-/// `ProgramData`. ssh.exe started without `SystemRoot` / `ProgramData` fails without a word
-/// (andywin 11-29, 32 runs; 3e53b REVIEW-ez2stack-card M1). A value the OS does not give is
-/// left out: the run then fails the way it always did, it never takes aibd's own value.
-#[cfg(windows)]
+/// Off Windows the system's ssh needs none of aibd's values.
+#[cfg(not(windows))]
+pub fn system_values(_c: &mut std::process::Command) {}
+
+/// The system's own values for a system-ssh child, from the OS: `PATH` = the system's program
+/// folders (on Windows `<system dir>;<system dir>\OpenSSH`), then [`system_values`].
 pub fn system_child_env(c: &mut std::process::Command) {
+    #[cfg(not(windows))]
+    c.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+    #[cfg(windows)]
     if let Some(d) = aib_sys::sysdir::system_dir() {
         let mut p = d.clone().into_os_string();
         p.push(";");
         p.push(d.join("OpenSSH"));
         c.env("PATH", p);
-        if let Some(root) = d.parent() {
-            c.env("SystemRoot", root);
-            c.env("windir", root);
-            if let Some(std::path::Component::Prefix(drive)) = root.components().next() {
-                c.env("SystemDrive", drive.as_os_str());
-            }
-        }
     }
-    if let Some(p) = aib_sys::winshortcut::program_folder("ProgramData") {
-        c.env("ProgramData", p);
-    }
+    system_values(c);
 }
 
 /// Single-instance lock. Held for the life of the returned `File`.

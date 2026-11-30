@@ -12,14 +12,17 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn system32(exe: &str) -> PathBuf {
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    PathBuf::from(root).join("System32").join(exe)
+/// `exe` in the system folder the OS names (`GetSystemDirectoryW`), never from aibd's own
+/// `SystemRoot`, which a same-account process sets (3e53b SID review L2). Not known ⇒ refused.
+fn system32(exe: &str) -> io::Result<PathBuf> {
+    aib_sys::sysdir::system_dir()
+        .map(|d| d.join(exe))
+        .ok_or_else(|| io::Error::other("the system folder is not known"))
 }
 
 /// Current user's SID and `DOMAIN\user` name, from `whoami /user /fo csv /nh`.
 pub fn current_user() -> io::Result<(String, String)> {
-    let o = Command::new(system32("whoami.exe"))
+    let o = Command::new(system32("whoami.exe")?)
         .args(["/user", "/fo", "csv", "/nh"])
         .output()?;
     if !o.status.success() {
@@ -39,11 +42,12 @@ pub fn current_user() -> io::Result<(String, String)> {
 
 #[doc(hidden)]
 pub fn acl_entries_tool() -> PathBuf {
-    system32("icacls.exe")
+    // not known ⇒ an empty path, which no Command starts
+    system32("icacls.exe").unwrap_or_default()
 }
 
 fn icacls(path: &Path, args: &[&str]) -> io::Result<String> {
-    let o = Command::new(system32("icacls.exe"))
+    let o = Command::new(system32("icacls.exe")?)
         .arg(path)
         .args(args)
         .output()?;

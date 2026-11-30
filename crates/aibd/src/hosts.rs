@@ -90,8 +90,8 @@ pub fn body(views: &[HostView], asof: &str) -> Value {
 /// A probe child's environment: cleared, then what it keeps of aibd's
 /// ([`crate::platform::CHILD_KEEP_ENV`]: who and where home is, the language; 3e53b
 /// REVIEW-hosts-ssh-path L1 3) and the system's own values, read from the OS
-/// ([`crate::platform::system_child_env`]: `PATH`; on Windows also `SystemRoot` / `windir` /
-/// `SystemDrive` / `ProgramData`, which ssh.exe needs or fails without a word: andywin 11-29,
+/// ([`crate::platform::system_child_env`]: `PATH`; on Windows also `SystemRoot` /
+/// `ProgramData`, which ssh.exe needs or fails without a word: andywin 11-29,
 /// 3e53b REVIEW-ez2stack-card M1, and L3: from the OS, not from aibd's environment).
 pub(crate) fn child_env(c: &mut Command) {
     c.env_clear();
@@ -267,7 +267,7 @@ mod tests {
             .filter(|(_, v)| v.is_some())
             .map(|(k, _)| k.to_string_lossy().into_owned())
             .collect();
-        let system = ["PATH", "SystemRoot", "windir", "SystemDrive", "ProgramData"];
+        let system = ["PATH", "SystemRoot", "ProgramData"];
         for k in &set {
             assert!(
                 crate::platform::CHILD_KEEP_ENV.contains(&k.as_str())
@@ -276,7 +276,9 @@ mod tests {
             );
         }
         assert!(set.iter().any(|k| k == "PATH"), "reason: no_path");
-        if let Some(d) = aib_sys::sysdir::system_dir() {
+        #[cfg(windows)]
+        {
+            let d = aib_sys::sysdir::system_dir().expect("reason: system_dir_unreadable");
             let root = c
                 .get_envs()
                 .find(|(k, _)| *k == "SystemRoot")
@@ -287,9 +289,10 @@ mod tests {
                 d.parent(),
                 "reason: systemroot_not_from_os"
             );
-            for k in ["windir", "ProgramData"] {
-                assert!(set.iter().any(|s| s == k), "reason: no_{k}");
-            }
+            assert!(
+                set.iter().any(|s| s == "ProgramData"),
+                "reason: no_ProgramData"
+            );
         }
     }
 
