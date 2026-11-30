@@ -50,7 +50,9 @@ kc '@keyframes brbreath{0%,85.714%,100%{' '@keyframes brbreath{0%,100%{'
 # UP19 Esc 關不掉
 k 'e.key === '\''Escape'\'' && S.upd' 'e.key === '\''Esc'\'' && S.upd'
 # UP20 說明沒標沒簽章
-k '<div class="apn">${esc(updW('\''unsigned'\''))}</div>' ''
+k '${L.some((v) => v.signed !== true) ? `' '${false ? `'
+# UP21 有簽章的說明也標沒簽章
+k 'L.some((v) => v.signed !== true)' 'true'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-updnotice-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-updnotice-fc7f9: 全咬"

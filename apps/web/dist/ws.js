@@ -1822,7 +1822,7 @@
     if (!D.cmp) return `<div class="apn">${esc(updW('loading'))}</div>`;
     const L = Array.isArray(D.cmp.versions) ? D.cmp.versions.filter((v) => v && typeof v.version === 'string' && VER_RE.test(v.version)).slice(-5).reverse() : []; // aibd 由舊到新給;畫最新的在上
     const more = D.cmp.may_be_more === true ? `<div class="apn">${esc(updW('more'))}${D.cmp.releases === UPD_ALL ? ` <a class="lk" href="${esc(UPD_ALL)}" target="_blank" rel="noopener noreferrer">${esc(updW('page'))}</a>` : ''}</div>` : '';
-    return (L.length ? `<div class="apn">${esc(updW('unsigned'))}</div><div class="unotes">${L.map((v) => `<b>${esc(v.version)}</b><pre>${esc(updPlain(v.notes))}</pre>${v.truncated ? `<div class="apn">${esc(updW('cut'))}</div>` : ''}`).join('')}</div>` : `<div class="apn">${esc(updW('noCmp'))}</div>`) + more;
+    return (L.length ? `${L.some((v) => v.signed !== true) ? `<div class="apn">${esc(updW('unsigned'))}</div>` : ''}<div class="unotes">${L.map((v) => `<b>${esc(v.version)}</b><pre>${esc(updPlain(v.notes))}</pre>${v.truncated ? `<div class="apn">${esc(updW('cut'))}</div>` : ''}`).join('')}</div>` : `<div class="apn">${esc(updW('noCmp'))}</div>`) + more;
   }
   function updDlgHtml() {
     const D = S.upd && S.upd.dlg, n = updNew(); if (!D || !n) return '';
