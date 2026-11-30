@@ -159,8 +159,6 @@ pub fn curl_args(url: &str) -> Vec<String> {
         "--proto",
         "=https",
         "--tlsv1.2",
-        "--max-redirs",
-        "0",
         "--connect-timeout",
         "10",
         "--max-time",
@@ -169,6 +167,8 @@ pub fn curl_args(url: &str) -> Vec<String> {
     .map(|s| (*s).to_owned())
     .collect();
     a.push(TIME_MAX_S.to_string());
+    // no redirect: one line, so a knife can name it (90856 10:23, knife-anchors)
+    a.extend(["--max-redirs", "0"].map(str::to_owned));
     a.push("--max-filesize".into());
     a.push(BODY_MAX.to_string());
     a.push("--header".into());

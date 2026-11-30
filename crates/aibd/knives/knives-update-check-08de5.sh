@@ -13,9 +13,7 @@ u '"newer": cur.is_some_and(|c| ver > c),' '"newer": cur.is_some_and(|c| ver >= 
 # UC-K3 a row without draft:false is taken
 u 'if r.get("draft").and_then(Value::as_bool) != Some(false) {' 'if r.get("draft").and_then(Value::as_bool) == Some(true) {' the_newest_published_aibd_release_is_picked
 # UC-K4 curl follows redirects
-u '        "--max-redirs",
-        "0",' '        "--max-redirs",
-        "5",' curl_gets_a_fixed_argument_list
+u 'a.extend(["--max-redirs", "0"].map(str::to_owned));' 'a.extend(["--max-redirs", "5"].map(str::to_owned));' curl_gets_a_fixed_argument_list
 # UC-K5 a forced ask waits as long as an unforced one
 u 'let limit = if force { FORCE_MIN_S } else { FRESH_S };' 'let limit = if force { FRESH_S } else { FRESH_S };' kept_answers_are_reused_until_their_time
 # UC-K8 a failed ask is kept as long as a good one (3e53b REVIEW-updcheck L2)
