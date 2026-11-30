@@ -10153,27 +10153,40 @@
     S.ftab = 'host'; try { localStorage.setItem('aib.ws.ftab', 'host'); } catch (e) { /* 存不了:這次有效就好 */ }
     render(); const i = document.querySelector('[data-hsf="name"]'); if (i) { i.focus(); if (i.scrollIntoView) i.scrollIntoView({ block: 'center' }); } return true;
   }
-  // ---------- Ez2 主機:貼測試碼(ebab8 11-30 15:08;IFACE-page-ez2-testcode-fc7f9 r0,aibd 那半 c2f0b)----------
+  // ---------- Ez2 主機:貼測試碼(ebab8 11-30 15:08;IFACE-ez2-host-card-aibd-c2f0b-1130 r0;頁面提案 IFACE-page-ez2-testcode-fc7f9)----------
   // 卡片只寫「Ez2 主機 #代號」:位址 / 帳號 / 主機商 aibd 就不給,頁面也不畫;回的字再遮一次 IP。三個動作都唯讀。
   // 測試碼就是一張憑證(公開資料,沒有私鑰沒用),所以打到一半重畫可以填回;貼到私鑰則不送、立刻清掉。
   const EZ_W = {
-    'zh-TW': { add: '＋ 加入 Ez2 主機', paste: '把測試碼整段貼進來(換行、空白沒關係)', ok: '加入', cancel: '取消', host: 'Ez2 主機 #{x}', ro: '目前只能查看:三個動作都不會改任何東西', status: '整體狀態', ct_status: '容器狀態', disk: '用量', ct: '容器代號', del: '拿掉', delAsk: '從這台拿掉 {x}?', delOk: '拿掉', expired: '測試碼已過期,要換一張新的', until: '有效到 {x}', busyW: '處理中…', loading: '讀取中…', added: '已加入 {x}', removed: '已拿掉 {x}', empty: '(沒有內容)', fpAdd: '加入 Ez2 主機', fpDel: '拿掉 Ez2 主機', fpCan: '加入後', fpCanV: '這台的 AIB 可以查看那台主機的狀態、容器和用量(唯讀)', fpDelV: '這台的 AIB 不再連它', fpWhich: '哪一台', fpCode: '內容', fpCodeV: '以系統確認視窗為準',
-      e: { code_format: '這不是完整的測試碼,整段重新複製再貼一次', private_key: '你貼的是私鑰,沒有送出、已清掉。請貼測試碼', code_key_mismatch: '這張測試碼不是發給這台電腦的', code_expired: '測試碼已過期,要換一張新的', cert_expired: '測試碼已過期,要換一張新的', not_set_up: '這台電腦還沒準備好連 Ez2 主機,請跟給你測試碼的人說', not_approved: '你沒有按下確認,什麼都沒做', host_unreachable: '現在連不到那台主機,等一下再試', gate_refused: '主機不允許這個動作', busy: '上一個動作還沒做完', fail: '沒有成功' } },
-    en: { add: '+ Add an Ez2 host', paste: 'Paste the whole test code (line breaks and spaces are fine)', ok: 'Add', cancel: 'Cancel', host: 'Ez2 host #{x}', ro: 'View only for now: none of the three actions changes anything', status: 'Overall status', ct_status: 'Container status', disk: 'Usage', ct: 'Container code', del: 'Remove', delAsk: 'Remove {x} from this computer?', delOk: 'Remove', expired: 'The test code has expired; a new one is needed', until: 'Valid until {x}', busyW: 'Working…', loading: 'Loading…', added: 'Added {x}', removed: 'Removed {x}', empty: '(nothing returned)', fpAdd: 'Add an Ez2 host', fpDel: 'Remove an Ez2 host', fpCan: 'After this', fpCanV: 'AIB on this computer can view that host: status, containers and usage (read only)', fpDelV: 'AIB on this computer no longer connects to it', fpWhich: 'Which', fpCode: 'Details', fpCodeV: 'The system confirmation window is the reference',
-      e: { code_format: 'This is not a complete test code. Copy the whole thing and paste again', private_key: 'That was a private key. It was not sent and has been cleared. Paste the test code', code_key_mismatch: 'This test code was not issued for this computer', code_expired: 'The test code has expired; a new one is needed', cert_expired: 'The test code has expired; a new one is needed', not_set_up: 'This computer is not ready to reach an Ez2 host yet. Tell whoever gave you the code', not_approved: 'You did not confirm, so nothing was done', host_unreachable: 'Cannot reach that host right now; try again shortly', gate_refused: 'The host does not allow this action', busy: 'The previous action has not finished', fail: 'It did not work' } },
-    ja: { add: '＋ Ez2 ホストを追加', paste: 'テストコードをそのまま貼り付けてください(改行や空白は可)', ok: '追加', cancel: 'やめる', host: 'Ez2 ホスト #{x}', ro: '今は閲覧のみです。3 つの操作はどれも何も変えません', status: '全体の状態', ct_status: 'コンテナの状態', disk: '使用量', ct: 'コンテナ番号', del: '削除', delAsk: '{x} をこのパソコンから削除しますか?', delOk: '削除', expired: 'テストコードの期限が切れました。新しいものが必要です', until: '{x} まで有効', busyW: '処理中…', loading: '読み込み中…', added: '{x} を追加しました', removed: '{x} を削除しました', empty: '(内容はありません)', fpAdd: 'Ez2 ホストを追加', fpDel: 'Ez2 ホストを削除', fpCan: '追加後', fpCanV: 'このパソコンの AIB がそのホストの状態・コンテナ・使用量を閲覧できます(読み取りのみ)', fpDelV: 'このパソコンの AIB は接続しなくなります', fpWhich: '対象', fpCode: '内容', fpCodeV: 'システムの確認画面が正です',
-      e: { code_format: 'テストコードが完全ではありません。全体をコピーし直して貼ってください', private_key: '秘密鍵が貼られました。送信せず消去しました。テストコードを貼ってください', code_key_mismatch: 'このテストコードはこのパソコン向けではありません', code_expired: 'テストコードの期限が切れました。新しいものが必要です', cert_expired: 'テストコードの期限が切れました。新しいものが必要です', not_set_up: 'このパソコンはまだ Ez2 ホストに接続する準備ができていません。コードをくれた人に伝えてください', not_approved: '確認されなかったので何もしていません', host_unreachable: '今はそのホストに接続できません。少し待って試してください', gate_refused: 'ホストがこの操作を許可していません', busy: '前の操作がまだ終わっていません', fail: 'うまくいきませんでした' } },
-    ko: { add: '+ Ez2 호스트 추가', paste: '테스트 코드를 통째로 붙여넣으세요(줄바꿈·공백 괜찮음)', ok: '추가', cancel: '취소', host: 'Ez2 호스트 #{x}', ro: '지금은 보기만 됩니다: 세 가지 동작은 아무것도 바꾸지 않습니다', status: '전체 상태', ct_status: '컨테이너 상태', disk: '사용량', ct: '컨테이너 번호', del: '제거', delAsk: '이 컴퓨터에서 {x}을(를) 제거할까요?', delOk: '제거', expired: '테스트 코드가 만료되었습니다. 새 코드가 필요합니다', until: '{x}까지 유효', busyW: '처리 중…', loading: '읽는 중…', added: '{x} 추가됨', removed: '{x} 제거됨', empty: '(내용 없음)', fpAdd: 'Ez2 호스트 추가', fpDel: 'Ez2 호스트 제거', fpCan: '추가 후', fpCanV: '이 컴퓨터의 AIB가 그 호스트의 상태·컨테이너·사용량을 볼 수 있습니다(읽기 전용)', fpDelV: '이 컴퓨터의 AIB는 더 이상 연결하지 않습니다', fpWhich: '대상', fpCode: '내용', fpCodeV: '시스템 확인 창이 기준입니다',
-      e: { code_format: '완전한 테스트 코드가 아닙니다. 전체를 다시 복사해 붙여넣으세요', private_key: '개인 키가 붙여넣어졌습니다. 보내지 않고 지웠습니다. 테스트 코드를 붙여넣으세요', code_key_mismatch: '이 테스트 코드는 이 컴퓨터용이 아닙니다', code_expired: '테스트 코드가 만료되었습니다. 새 코드가 필요합니다', cert_expired: '테스트 코드가 만료되었습니다. 새 코드가 필요합니다', not_set_up: '이 컴퓨터는 아직 Ez2 호스트에 연결할 준비가 안 됐습니다. 코드를 준 사람에게 알려 주세요', not_approved: '확인하지 않아 아무것도 하지 않았습니다', host_unreachable: '지금은 그 호스트에 연결할 수 없습니다. 잠시 후 다시 시도하세요', gate_refused: '호스트가 이 동작을 허용하지 않습니다', busy: '이전 동작이 아직 끝나지 않았습니다', fail: '실패했습니다' } },
+    'zh-TW': { add: '＋ 加入 Ez2 主機', paste: '把測試碼整段貼進來(換行、空白沒關係)', ok: '加入', cancel: '取消', host: 'Ez2 主機 #{x}', ro: '目前只能查看:三個動作都不會改任何東西', status: '整體狀態', ct_status: '容器狀態', disk: '用量', ct: '容器代號', del: '拿掉', delAsk: '從這台拿掉 {x}?', delOk: '拿掉', expired: '測試碼已過期,要換一張新的', until: '有效到 {x}', busyW: '處理中…', loading: '讀取中…', added: '已加入 {x}', removed: '已拿掉 {x}', empty: '(沒有內容)', me: '這台電腦的識別碼(發測試碼的人用它核對):{x}', until2: '已發的測試碼最晚 {x} 失效', fpAdd: '加入 Ez2 主機', fpDel: '拿掉 Ez2 主機', fpCan: '加入後', fpCanV: '這台的 AIB 可以查看那台主機的狀態、容器和用量(唯讀)', fpDelV: '這台的 AIB 不再連它', fpWhich: '哪一台', fpCode: '內容', fpCodeV: '以系統確認視窗為準',
+      e: { ez2_code_shape: '這不是完整的測試碼,整段重新複製再貼一次', private_key: '你貼的是私鑰,沒有送出、已清掉。請貼測試碼', ez2_code_not_this_machine: '這張測試碼不是發給這台電腦的', ez2_code_principal: '這張測試碼的內容不對,請跟給你的人換一張', ez2_code_expired: '測試碼已過期,要換一張新的', ez2_code_known: '這張測試碼已經加過了', owner_check_not_approved: '你沒有按下確認,什麼都沒做', owner_check_unavailable: '這台現在沒辦法確認是你本人', ez2_host_unknown: '找不到這台(可能已經拿掉了)', ez2_action: '這個動作或容器代號不對', ez2_no_endpoint: '這台電腦還沒準備好連 Ez2 主機,請跟給你測試碼的人說', ez2_refused: '主機不允許這個動作', ez2_unreachable: '現在連不到那台主機,等一下再試', ez2_timeout: '那台主機太久沒回應,等一下再試', fail: '沒有成功' } },
+    en: { add: '+ Add an Ez2 host', paste: 'Paste the whole test code (line breaks and spaces are fine)', ok: 'Add', cancel: 'Cancel', host: 'Ez2 host #{x}', ro: 'View only for now: none of the three actions changes anything', status: 'Overall status', ct_status: 'Container status', disk: 'Usage', ct: 'Container code', del: 'Remove', delAsk: 'Remove {x} from this computer?', delOk: 'Remove', expired: 'The test code has expired; a new one is needed', until: 'Valid until {x}', busyW: 'Working…', loading: 'Loading…', added: 'Added {x}', removed: 'Removed {x}', empty: '(nothing returned)', me: 'Identifier of this computer (whoever issues the code checks it): {x}', until2: 'The issued test code stops working by {x}', fpAdd: 'Add an Ez2 host', fpDel: 'Remove an Ez2 host', fpCan: 'After this', fpCanV: 'AIB on this computer can view that host: status, containers and usage (read only)', fpDelV: 'AIB on this computer no longer connects to it', fpWhich: 'Which', fpCode: 'Details', fpCodeV: 'The system confirmation window is the reference',
+      e: { ez2_code_shape: 'This is not a complete test code. Copy the whole thing and paste again', private_key: 'That was a private key. It was not sent and has been cleared. Paste the test code', ez2_code_not_this_machine: 'This test code was not issued for this computer', ez2_code_principal: 'The content of this test code is wrong; ask whoever gave it for a new one', ez2_code_expired: 'The test code has expired; a new one is needed', ez2_code_known: 'This test code has already been added', owner_check_not_approved: 'You did not confirm, so nothing was done', owner_check_unavailable: 'This computer cannot confirm it is you right now', ez2_host_unknown: 'That host is not here (it may already be removed)', ez2_action: 'The action or container code is not valid', ez2_no_endpoint: 'This computer is not ready to reach an Ez2 host yet. Tell whoever gave you the code', ez2_refused: 'The host does not allow this action', ez2_unreachable: 'Cannot reach that host right now; try again shortly', ez2_timeout: 'The host took too long to answer; try again shortly', fail: 'It did not work' } },
+    ja: { add: '＋ Ez2 ホストを追加', paste: 'テストコードをそのまま貼り付けてください(改行や空白は可)', ok: '追加', cancel: 'やめる', host: 'Ez2 ホスト #{x}', ro: '今は閲覧のみです。3 つの操作はどれも何も変えません', status: '全体の状態', ct_status: 'コンテナの状態', disk: '使用量', ct: 'コンテナ番号', del: '削除', delAsk: '{x} をこのパソコンから削除しますか?', delOk: '削除', expired: 'テストコードの期限が切れました。新しいものが必要です', until: '{x} まで有効', busyW: '処理中…', loading: '読み込み中…', added: '{x} を追加しました', removed: '{x} を削除しました', empty: '(内容はありません)', me: 'このパソコンの識別子(コードを発行する人が照合します):{x}', until2: '発行済みのテストコードは遅くとも {x} に失効します', fpAdd: 'Ez2 ホストを追加', fpDel: 'Ez2 ホストを削除', fpCan: '追加後', fpCanV: 'このパソコンの AIB がそのホストの状態・コンテナ・使用量を閲覧できます(読み取りのみ)', fpDelV: 'このパソコンの AIB は接続しなくなります', fpWhich: '対象', fpCode: '内容', fpCodeV: 'システムの確認画面が正です',
+      e: { ez2_code_shape: 'テストコードが完全ではありません。全体をコピーし直して貼ってください', private_key: '秘密鍵が貼られました。送信せず消去しました。テストコードを貼ってください', ez2_code_not_this_machine: 'このテストコードはこのパソコン向けではありません', ez2_code_principal: 'テストコードの内容が正しくありません。くれた人に新しいものを頼んでください', ez2_code_expired: 'テストコードの期限が切れました。新しいものが必要です', ez2_code_known: 'このテストコードは追加済みです', owner_check_not_approved: '確認されなかったので何もしていません', owner_check_unavailable: 'このパソコンでは今、本人確認ができません', ez2_host_unknown: 'そのホストはありません(削除済みかもしれません)', ez2_action: '操作またはコンテナ番号が正しくありません', ez2_no_endpoint: 'このパソコンはまだ Ez2 ホストに接続する準備ができていません。コードをくれた人に伝えてください', ez2_refused: 'ホストがこの操作を許可していません', ez2_unreachable: '今はそのホストに接続できません。少し待って試してください', ez2_timeout: 'ホストの応答がありません。少し待って試してください', fail: 'うまくいきませんでした' } },
+    ko: { add: '+ Ez2 호스트 추가', paste: '테스트 코드를 통째로 붙여넣으세요(줄바꿈·공백 괜찮음)', ok: '추가', cancel: '취소', host: 'Ez2 호스트 #{x}', ro: '지금은 보기만 됩니다: 세 가지 동작은 아무것도 바꾸지 않습니다', status: '전체 상태', ct_status: '컨테이너 상태', disk: '사용량', ct: '컨테이너 번호', del: '제거', delAsk: '이 컴퓨터에서 {x}을(를) 제거할까요?', delOk: '제거', expired: '테스트 코드가 만료되었습니다. 새 코드가 필요합니다', until: '{x}까지 유효', busyW: '처리 중…', loading: '읽는 중…', added: '{x} 추가됨', removed: '{x} 제거됨', empty: '(내용 없음)', me: '이 컴퓨터의 식별자(코드를 발급하는 사람이 대조합니다): {x}', until2: '발급된 테스트 코드는 늦어도 {x}에 만료됩니다', fpAdd: 'Ez2 호스트 추가', fpDel: 'Ez2 호스트 제거', fpCan: '추가 후', fpCanV: '이 컴퓨터의 AIB가 그 호스트의 상태·컨테이너·사용량을 볼 수 있습니다(읽기 전용)', fpDelV: '이 컴퓨터의 AIB는 더 이상 연결하지 않습니다', fpWhich: '대상', fpCode: '내용', fpCodeV: '시스템 확인 창이 기준입니다',
+      e: { ez2_code_shape: '완전한 테스트 코드가 아닙니다. 전체를 다시 복사해 붙여넣으세요', private_key: '개인 키가 붙여넣어졌습니다. 보내지 않고 지웠습니다. 테스트 코드를 붙여넣으세요', ez2_code_not_this_machine: '이 테스트 코드는 이 컴퓨터용이 아닙니다', ez2_code_principal: '테스트 코드 내용이 잘못되었습니다. 준 사람에게 새 코드를 요청하세요', ez2_code_expired: '테스트 코드가 만료되었습니다. 새 코드가 필요합니다', ez2_code_known: '이미 추가한 테스트 코드입니다', owner_check_not_approved: '확인하지 않아 아무것도 하지 않았습니다', owner_check_unavailable: '지금은 이 컴퓨터에서 본인 확인을 할 수 없습니다', ez2_host_unknown: '해당 호스트가 없습니다(이미 제거되었을 수 있음)', ez2_action: '동작 또는 컨테이너 번호가 올바르지 않습니다', ez2_no_endpoint: '이 컴퓨터는 아직 Ez2 호스트에 연결할 준비가 안 됐습니다. 코드를 준 사람에게 알려 주세요', ez2_refused: '호스트가 이 동작을 허용하지 않습니다', ez2_unreachable: '지금은 그 호스트에 연결할 수 없습니다. 잠시 후 다시 시도하세요', ez2_timeout: '호스트가 응답하지 않습니다. 잠시 후 다시 시도하세요', fail: '실패했습니다' } },
   };
   const ezLang = () => { const l = typeof askLang === 'function' ? askLang() : 'zh-TW'; return EZ_W[l] ? l : 'zh-TW'; };
   const ezW = (k, x) => String((typeof fpSay === 'function' ? fpSay : (t) => t)(EZ_W[ezLang()][k])).replace('{x}', () => String(x == null ? '' : x));
   const ezS = () => (S.ez = S.ez || { list: null, ld: false, form: false, code: '', busy: false, msg: null, run: {}, ct: {}, del: '' });
-  const ezCodeOf = (e) => String((e && ((e.body && e.body.error && (typeof e.body.error === 'string' ? e.body.error : e.body.error.code)) || (e.body && e.body.reason) || e.reason || e.code)) || '');
+  // aibd 回 {code}(c2f0b r0 §3);有些路徑放在 reason / error ⇒ 挑第一個清單上認得的;兩個 ez2 別名收成同一句
+  const EZ_CODES = ['ez2_code_shape', 'ez2_code_not_this_machine', 'ez2_code_principal', 'ez2_code_expired', 'ez2_code_known', 'owner_check_not_approved', 'owner_check_unavailable', 'ez2_host_unknown', 'ez2_action', 'ez2_no_endpoint', 'ez2_refused', 'ez2_unreachable', 'ez2_timeout'];
+  const EZ_ALIAS = { ez2_code_key_id: 'ez2_code_principal', ez2_expired: 'ez2_code_expired' };
+  const ezCodeOf = (e) => { const B = (e && e.body) || {}; const c = [B.code, e && e.code, B.reason, e && e.reason, B.error].map((v) => EZ_ALIAS[v] || v).find((v) => typeof v === 'string' && EZ_CODES.includes(v)); return c || 'fail'; };
   const ezErr = (c) => String((typeof fpSay === 'function' ? fpSay : (t) => t)(Object.assign(Object.create(null), EZ_W[ezLang()].e)[c] || EZ_W[ezLang()].e.fail));
   const ezWhy = (e) => ezErr(ezCodeOf(e));
   const ezOk = (h) => !!h && typeof h.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(h.id) && typeof h.code === 'string' && /^[A-Za-z0-9-]{1,16}$/.test(h.code);
   const ezName = (h) => ezW('host', h.code);
+  const ezDay = (v) => { if (typeof v === 'number' && v > 1e9 && v < 4e10) return new Date(v * 1000).toISOString().slice(0, 10); return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : ''; };
+  // 測試碼 = 一行憑證「型別 base64 註解」;貼進來常被折行或分組 ⇒ 型別後面的 base64 接回一行,註解(ez2-…,帶減號)丟掉
+  function ezLine(text) {
+    const T = 'ssh-ed25519-cert-v01@openssh.com', t = String(text || '').trim().split(/\s+/); let head = '', i = 0;
+    while (i < t.length && head.length < T.length) head += t[i++];
+    if (head !== T) return '';
+    let b = '';
+    for (; i < t.length; i++) { if (!/^[A-Za-z0-9+/]+={0,2}$/.test(t[i]) || t[i].startsWith('ez2')) break; b += t[i]; if (t[i].endsWith('=')) break; }
+    return b.startsWith('AAAA') && b.length <= 8192 ? T + ' ' + b : '';
+  }
   // aibd 不該給位址;真的混進來也不畫(IPv4、IPv6 字面)
   const ezClean = (t) => String(t == null ? '' : t).slice(0, 20000).replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '〔…〕').replace(/(?:[0-9a-fA-F]{1,4}:){4,}[0-9a-fA-F:]*|[0-9a-fA-F]{1,4}::[0-9a-fA-F:]*/g, '〔…〕');
   async function ezLoad() {
@@ -10183,27 +10196,35 @@
   }
   async function ezAdd() {
     const E = ezS(); if (E.busy || hasAct('ez2_host_add') !== true) return;
-    const code = String(E.code || '').trim(), flat = code.replace(/\s+/g, '');
-    if (/PRIVATEKEY/.test(flat)) { E.code = ''; E.msg = { bad: true, text: ezErr('private_key') }; return render(); }
-    if (!flat.startsWith('ssh-ed25519-cert-v01@openssh.com') || code.length > 8192) { E.msg = { bad: true, text: ezErr('code_format') }; return render(); }
+    if (/PRIVATEKEY/.test(String(E.code || '').replace(/\s+/g, ''))) { E.code = ''; E.msg = { bad: true, text: ezErr('private_key') }; return render(); }
+    const code = ezLine(E.code);
+    if (!code) { E.msg = { bad: true, text: ezErr('ez2_code_shape') }; return render(); }
     E.busy = true; E.msg = { text: typeof FP_SEE === 'string' ? FP_SEE : ezW('busyW') }; render();
     try {
       const r = await fingerAct('ez2_host_add', { code });
-      if (!ezOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' });
-      E.code = ''; E.form = false; E.msg = { text: ezW('added', ezName(r)) }; E.busy = false; return ezLoad();
+      if (!r || r.done !== true || !ezOk(r.host)) throw Object.assign(new Error('not_done'), { body: r });
+      E.code = ''; E.form = false; E.msg = { text: ezW('added', ezName(r.host)) }; E.busy = false; return ezLoad();
     } catch (e) { E.msg = { bad: true, text: ezWhy(e) }; }
     E.busy = false; render();
   }
+  async function ezOpen() {
+    const E = ezS(); E.form = true; E.msg = null; render(); const t = document.querySelector('[data-ezf="code"]'); if (t && t.focus) t.focus();
+    if (hasAct('ez2_host_key') !== true) return; // 打開貼碼框時請 aibd 備好這台的鑰匙,回的識別碼給發碼的人核對
+    try { const r = await act('ez2_host_key', {}); E.me = r && typeof r.fingerprint === 'string' && /^SHA256:[A-Za-z0-9+/]{20,64}$/.test(r.fingerprint) ? r.fingerprint : ''; } catch (e) { E.me = ''; E.msg = { bad: true, text: ezWhy(e) }; }
+    render();
+  }
+  const EZ_RUN = { status: 'status', ct_status: 'ct-status', disk: 'disk' };
   async function ezRun(id, action) {
-    const E = ezS(), R = (E.run[id] = E.run[id] || {}); if (R.busy || !['status', 'ct_status', 'disk'].includes(action)) return;
-    const body = { id, action };
-    if (action === 'ct_status') { const ct = String(E.ct[id] || '').trim(); if (!/^\d{1,9}$/.test(ct)) { R.action = action; R.err = ezW('ct'); R.text = ''; return render(); } body.ct = ct; }
-    R.busy = true; R.action = action; R.err = ''; R.text = ''; render();
+    const E = ezS(), R = (E.run[id] = E.run[id] || {}); if (R.busy || !Object.prototype.hasOwnProperty.call(EZ_RUN, action)) return;
+    const body = { id, action: EZ_RUN[action] };
+    if (action === 'ct_status') { const ct = String(E.ct[id] || '').trim(); if (!/^[a-z2-7]{8}$/.test(ct)) { R.action = action; R.done = false; R.err = ezErr('ez2_action'); return render(); } body.ct = ct; }
+    R.busy = true; R.action = action; R.err = ''; R.done = false; render();
     try {
       const r = await act('ez2_host_run', body);
-      if (!r || typeof r.text !== 'string') throw Object.assign(new Error('fail'), { body: r });
-      R.text = ezClean(r.text); R.done = true;
-      if (Array.isArray(r.containers)) R.containers = r.containers.map(String).filter((c) => /^\d{1,9}$/.test(c)).slice(0, 40);
+      if (!r || r.done !== true || !Array.isArray(r.lines)) throw Object.assign(new Error('fail'), { body: r });
+      const L = r.lines.slice(0, 64).map((v) => ezClean(v).slice(0, 80)); R.text = L.join('\n'); R.done = true;
+      const seen = L.map((v) => v.split(' ')[0]).filter((c) => /^[a-z2-7]{8}$/.test(c));
+      if (action !== 'ct_status' && seen.length) R.containers = [...new Set(seen)].slice(0, 40);
     } catch (e) { R.err = ezWhy(e); }
     R.busy = false; render();
   }
@@ -10212,20 +10233,20 @@
     E.busy = true; render();
     try {
       const r = await fingerAct('ez2_host_remove', { id });
-      if (!r || r.id !== id) throw Object.assign(new Error('fail'), { body: r });
-      E.del = ''; delete E.run[id]; E.msg = { text: ezW('removed', ezName(h)) }; E.busy = false; return ezLoad();
+      if (!r || r.done !== true) throw Object.assign(new Error('fail'), { body: r });
+      E.del = ''; delete E.run[id]; const d = ezDay(h.expires_at); E.msg = { text: ezW('removed', ezName(h)) + (d ? ' · ' + ezW('until2', d) : '') }; E.busy = false; return ezLoad();
     } catch (e) { E.del = ''; E.msg = { bad: true, text: ezWhy(e) }; }
     E.busy = false; render();
   }
   function ezCardHtml(h) {
-    const E = ezS(), R = E.run[h.id] || {}, can = hasAct('ez2_host_run') === true, dead = h.expired === true;
+    const E = ezS(), R = E.run[h.id] || {}, can = hasAct('ez2_host_run') === true, gone = h.state === 'expired', noway = h.state === 'no_endpoint', dead = gone || noway;
     const btn = (a) => `<button type="button" class="k sm2${R.action === a ? ' on' : ''}" data-ez="run" data-ezid="${esc(h.id)}" data-eza="${a}"${R.busy || dead ? ' disabled' : ''}>${esc(ezW(a))}</button>`;
-    const cts = (R.containers || []).map((c) => `<button type="button" class="k sm2" data-ez="ct" data-ezid="${esc(h.id)}" data-ezc="${esc(c)}"${R.busy || dead ? ' disabled' : ''}>#${esc(c)}</button>`).join('');
-    const ct = !can ? '' : `<div class="ezrow">${cts || `<input class="ezct" data-ezct="${esc(h.id)}" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="${esc(ezW('ct'))}" aria-label="${esc(ezW('ct'))}" value="${esc(String(E.ct[h.id] || ''))}">`}${btn('ct_status')}</div>`;
+    const cts = (R.containers || []).map((c) => `<button type="button" class="k sm2" data-ez="ct" data-ezid="${esc(h.id)}" data-ezc="${esc(c)}"${R.busy || dead ? ' disabled' : ''}>${esc(c)}</button>`).join('');
+    const ct = !can ? '' : `<div class="ezrow">${cts ? cts : `<input class="ezct" data-ezct="${esc(h.id)}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="8" placeholder="${esc(ezW('ct'))}" aria-label="${esc(ezW('ct'))}" value="${esc(String(E.ct[h.id] || ''))}">${btn('ct_status')}`}</div>`;
     const out = R.busy ? `<div class="apn">${esc(ezW('busyW'))}</div>` : R.err ? `<div class="trm bad">${esc(R.err)}</div>` : R.done ? `<pre class="ezout">${esc(R.text || ezW('empty'))}</pre>` : '';
-    const when = dead ? `<div class="trm bad">${esc(ezW('expired'))}</div>` : typeof h.expires_at === 'string' && /^\d{4}-\d{2}-\d{2}/.test(h.expires_at) ? `<div class="apn">${esc(ezW('until', h.expires_at.slice(0, 10)))}</div>` : '';
+    const day = ezDay(h.expires_at), when = gone ? `<div class="trm bad">${esc(ezW('expired'))}</div>` : noway ? `<div class="trm bad">${esc(ezErr('ez2_no_endpoint'))}</div>` : day ? `<div class="apn">${esc(ezW('until', day))}</div>` : '';
     const del = hasAct('ez2_host_remove') !== true ? '' : E.del === h.id
-      ? `<div class="cfm rgc">${esc(ezW('delAsk', ezName(h)))}<span class="ptact"><button type="button" class="k" data-ez="delno">${esc(ezW('cancel'))}</button><button type="button" class="go danger" data-ez="delok" data-ezid="${esc(h.id)}"${E.busy ? ' disabled' : ''}>${esc(ezW('delOk'))}</button></span></div>`
+      ? `<div class="cfm rgc">${esc(ezW('delAsk', ezName(h)))}${ezDay(h.expires_at) ? ' ' + esc(ezW('until2', ezDay(h.expires_at))) : ''}<span class="ptact"><button type="button" class="k" data-ez="delno">${esc(ezW('cancel'))}</button><button type="button" class="go danger" data-ez="delok" data-ezid="${esc(h.id)}"${E.busy ? ' disabled' : ''}>${esc(ezW('delOk'))}</button></span></div>`
       : `<div class="ezrow"><button type="button" class="k sm2 ezdel" data-ez="del" data-ezid="${esc(h.id)}">${esc(ezW('del'))}</button></div>`;
     return `<div class="ezc"><b class="ezn">${esc(ezName(h))}</b>${when}${can ? `<div class="ezrow">${btn('status')}${btn('disk')}</div>${ct}${out}` : ''}${del}</div>`;
   }
@@ -10234,7 +10255,7 @@
     const E = ezS();
     if (E.list === null && !E.ld && hasAct('ez2_host_list') === true) { E.ld = true; ezLoad().finally(() => { E.ld = false; }); }
     const L = E.list || [], form = E.form
-      ? `<div class="ezform"><textarea class="ezcode" data-ezf="code" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${esc(ezW('paste'))}" placeholder="${esc(ezW('paste'))}">${esc(E.code || '')}</textarea><span class="ptact"><button type="button" class="k" data-ez="cancel">${esc(ezW('cancel'))}</button><button type="button" class="go" data-ez="add"${E.busy ? ' disabled' : ''}>${esc(ezW('ok'))}</button></span></div>`
+      ? `<div class="ezform"><textarea class="ezcode" data-ezf="code" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${esc(ezW('paste'))}" placeholder="${esc(ezW('paste'))}">${esc(E.code || '')}</textarea>${E.me ? `<div class="apn ezme">${esc(ezW('me', E.me))}</div>` : ''}<span class="ptact"><button type="button" class="k" data-ez="cancel">${esc(ezW('cancel'))}</button><button type="button" class="go" data-ez="add"${E.busy ? ' disabled' : ''}>${esc(ezW('ok'))}</button></span></div>`
       : `<div class="ezrow"><button type="button" class="k sm2" data-ez="open">${esc(ezW('add'))}</button></div>`;
     const msg = E.msg ? `<div class="trm${E.msg.bad ? ' bad' : ''}" data-ezmsg>${esc(E.msg.text)}</div>` : '';
     return `<div class="ezbox">${L.map(ezCardHtml).join('')}${L.length ? `<div class="apn">${esc(ezW('ro'))}</div>` : ''}${form}${msg}</div>`;
@@ -10242,7 +10263,7 @@
   async function ezClick(x) {
     const b = x.closest('[data-ez]'); if (!b) return false;
     const E = ezS(), k = b.dataset.ez, id = b.dataset.ezid;
-    if (k === 'open') { E.form = true; E.msg = null; render(); const t = document.querySelector('[data-ezf="code"]'); if (t && t.focus) t.focus(); }
+    if (k === 'open') await ezOpen();
     else if (k === 'cancel') { E.form = false; E.code = ''; E.msg = null; render(); }
     else if (k === 'add') await ezAdd();
     else if (k === 'run') await ezRun(id, b.dataset.eza);

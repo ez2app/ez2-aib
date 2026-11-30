@@ -13,23 +13,23 @@ kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
 # EZ1 沒有這個動作也畫入口
 k 'hasAct('\''ez2_host_add'\'') !== true) return '\'''\'';' 'false) return '\'''\'';'
 # EZ2 私鑰照樣送出
-k 'if (/PRIVATEKEY/.test(flat)) {' 'if (false) {'
+k 'if (/PRIVATEKEY/.test(String(E.code || '\'''\'')' 'if (/NEVERKEY/.test(String(E.code || '\'''\'')'
 # EZ3 不是憑證也送
-k '!flat.startsWith('\''ssh-ed25519-cert-v01@openssh.com'\'') ||' ''
+k 'if (!code) { E.msg = { bad: true, text: ezErr('\''ez2_code_shape'\'') }; return render(); }' ''
 # EZ4 加成功不清掉貼的碼
 k 'E.code = '\'''\''; E.form = false;' 'E.form = false;'
 # EZ5 原文錯誤直接顯示
-k 'ezErr(ezCodeOf(e));' 'ezCodeOf(e);'
+k 'const ezWhy = (e) => ezErr(ezCodeOf(e));' 'const ezWhy = (e) => String((e && e.code) || '\'''\'');'
 # EZ6 輸出不遮 IPv4
 k '.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '\''〔…〕'\'')' ''
 # EZ7 輸出不跳脫
 k '${esc(R.text || ezW('\''empty'\''))}' '${R.text || ezW('\''empty'\'')}'
 # EZ8 容器代號不核形狀就送
-k 'if (!/^\d{1,9}$/.test(ct)) {' 'if (!ct) {'
+k 'if (!/^[a-z2-7]{8}$/.test(ct)) {' 'if (!ct) {'
 # EZ9 清單收任何列
 k 'r.hosts.filter(ezOk)' 'r.hosts.filter(Boolean)'
 # EZ10 過期的卡鈕還能按
-k 'R.busy || dead ? '\'' disabled'\'' : '\'''\''}>${esc(ezW(a))}' 'R.busy ? '\'' disabled'\'' : '\'''\''}>${esc(ezW(a))}'
+k 'dead = gone || noway;' 'dead = gone;'
 # EZ11 拿掉不先問
 k 'else if (k === '\''del'\'') { E.del = id; render(); }' 'else if (k === '\''del'\'') await ezRemove(id);'
 # EZ12 沒接進主機區
@@ -38,6 +38,12 @@ k 'if (typeof ezHtml === '\''function'\'') m.th += ezHtml();' ''
 k 'if (x.closest('\''[data-ez]'\'') && await ezClick(x)) return;' ''
 # EZ14 打到一半重畫就掉
 k 'S.ez[e.target.dataset.ezf] = e.target.value; return;' 'return;'
+# EZ15 折行的碼不接回一行
+k 'b += t[i]; if' 'b = t[i]; if'
+# EZ16 打開貼碼框不備鑰匙
+k 'if (hasAct('\''ez2_host_key'\'') !== true) return;' 'return;'
+# EZ17 動作名照舊寫法送
+k 'ct_status: '\''ct-status'\'', disk' 'ct_status: '\''ct_status'\'', disk'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ez2card-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ez2card-fc7f9: 全咬"
