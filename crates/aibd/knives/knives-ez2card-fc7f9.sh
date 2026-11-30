@@ -80,6 +80,12 @@ k 'if (!E.pushed.has(a.id)) { E.pushed.add(a.id);' 'if (true) { E.pushed.add(a.i
 k '+ (rdc ? 1 : 0) + ezn,' '+ (rdc ? 1 : 0),'
 # EZ35 授權快到期不提醒
 k 'left !== null && left >= 0 && left <= 3 && day' 'left !== null && left >= 0 && left <= -1 && day'
+# EZ36 動作表標寫入也照送
+k 'a.name === name && a.writes === false &&' 'a.name === name &&'
+# EZ37 沒有動作表也照送
+k 'const ezCan = (h, name) => !!h &&' 'const ezCan = (h, name) => true || !!h &&'
+# EZ38 太快(429)當成錯誤
+k 'if (ezCodeOf(e) === '"'"'ez2_too_fast'"'"' && n < 3) {' 'if (false) {'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ez2card-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ez2card-fc7f9: 全咬"
