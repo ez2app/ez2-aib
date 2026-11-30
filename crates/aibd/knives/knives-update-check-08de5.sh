@@ -26,3 +26,15 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   '            if update_from_user_page && false {' \
   --expect-fail only_the_built_in_page_is_told_about_a_newer_aibd \
   -- cargo test -p aibd --locked --test update_check_userpage only_the_built_in_page_is_told_about_a_newer_aibd
+# UC-K9 control characters in a release text are passed on (DESIGN r3–r5 U1 update_compare)
+u ".filter(|c| *c == '\\n' || *c == '\\t' || !c.is_control())" ".filter(|c| *c == '\\n' || *c == '\\t' || c.is_control() || !c.is_control())" compare_lists_newer_versions_oldest_first_as_plain_text
+# UC-K10 this very version is listed as newer
+u 'if ver <= cur {' 'if ver < cur {' compare_lists_newer_versions_oldest_first_as_plain_text
+# UC-K11 the release texts are not capped in all
+u 'left -= notes.len();' 'left -= notes.len() / NOTES_MAX;' compare_says_when_versions_between_may_be_missing_and_caps_the_total
+# UC-K12 a user folder page is told what changed between versions
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
+  '            if compare_from_user_page {' \
+  '            if compare_from_user_page && false {' \
+  --expect-fail only_the_built_in_page_is_told_about_a_newer_aibd \
+  -- cargo test -p aibd --locked --test update_check_userpage only_the_built_in_page_is_told_about_a_newer_aibd

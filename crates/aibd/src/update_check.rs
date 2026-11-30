@@ -10,10 +10,15 @@
 //!   at most [`BODY_MAX`] bytes and [`TIME_MAX_S`] seconds.
 //! - Of GitHub's answer only `tag_name`, `published_at`, `prerelease` and `draft` are read, each
 //!   checked; the link the page opens is built from the tag ([`release_url`]), never taken from
-//!   the answer, and no release text is passed on.
+//!   the answer; release text only goes out through `update_compare`, as plain text.
 //! - The answer is kept in memory for [`FRESH_S`]; `force` asks again at most every
 //!   [`FORCE_MIN_S`]. Nothing asks while no page asks (no timer, no file).
 //! - `bridge.json` `"update_check": false` turns it off: no request, `{"disabled": true}`.
+//! - `update_compare {}` (DESIGN r3–r5 U1, Andy 10:1x 「跳出所有升級的比對與應有的流程說明」): from
+//!   the list the last `update_check` read (it never asks GitHub itself), each version newer
+//!   than this one with its release text as plain text ([`clean_notes`], at most
+//!   [`NOTE_MAX`] each and [`NOTES_MAX`] in all, marked unsigned), and the upgrade's steps as
+//!   ids only ([`PLAN`]): the page words them, nothing in a release text is taken as a step.
 
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -48,6 +53,22 @@ pub const SWITCH: &str = "update_check";
 
 /// The running build's version.
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
+/// The page asks for the versions between this one and the newest, with their notes.
+pub const COMPARE: &str = "update_compare";
+/// One release text at most this many bytes after cleaning.
+pub const NOTE_MAX: usize = 20 * 1024;
+/// All release texts in one answer at most this many bytes.
+pub const NOTES_MAX: usize = 100 * 1024;
+/// The steps an upgrade from the page takes (DESIGN r4), in order; ids only.
+pub const PLAN: &[&str] = &[
+    "download",
+    "verify",
+    "approve",
+    "backup",
+    "swap",
+    "restart",
+    "confirm_or_roll_back",
+];
 
 /// The list of the repository's newest releases.
 pub fn releases_url() -> String {
@@ -97,17 +118,22 @@ pub fn parse(s: &str) -> Option<Ver> {
 pub fn newest(list: &Value) -> Option<(Ver, String, String)> {
     list.as_array()?
         .iter()
-        .filter_map(|r| {
-            if r.get("draft").and_then(Value::as_bool) != Some(false) {
-                return None;
-            }
-            r.get("prerelease").and_then(Value::as_bool)?;
-            let tag = r.get("tag_name").and_then(Value::as_str)?;
-            let ver = parse(tag.strip_prefix(TAG_PREFIX)?)?;
-            let at = r.get("published_at").and_then(Value::as_str)?;
-            stamp_ok(at).then(|| (ver, tag.to_owned(), at.to_owned()))
-        })
+        .filter_map(published)
+        .map(|(ver, tag, at)| (ver, tag.to_owned(), at.to_owned()))
         .max_by(|a, b| a.0.cmp(&b.0))
+}
+
+/// One row of GitHub's list when it is a published aibd release: its version, tag and when it
+/// was published.
+fn published(r: &Value) -> Option<(Ver, &str, &str)> {
+    if r.get("draft").and_then(Value::as_bool) != Some(false) {
+        return None;
+    }
+    r.get("prerelease").and_then(Value::as_bool)?;
+    let tag = r.get("tag_name").and_then(Value::as_str)?;
+    let ver = parse(tag.strip_prefix(TAG_PREFIX)?)?;
+    let at = r.get("published_at").and_then(Value::as_str)?;
+    stamp_ok(at).then_some((ver, tag, at))
 }
 
 /// `2026-11-29T17:38:30Z` exactly.
@@ -213,6 +239,8 @@ struct Kept {
     at: Instant,
     answer: Value,
     failed: bool,
+    /// GitHub's list as read, for `update_compare`; none when the ask failed.
+    list: Option<Value>,
 }
 
 static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
@@ -270,9 +298,84 @@ pub async fn act(body: Value) -> Response {
             at: Instant::now(),
             answer: a.clone(),
             failed: got.is_err(),
+            list: got.ok(),
         });
     }
     Json(a).into_response()
+}
+
+/// A release text as plain text: `\r` and control characters other than newline and tab
+/// dropped, then cut at a character boundary to at most `max` bytes. The bool says it was cut.
+pub fn clean_notes(s: &str, max: usize) -> (String, bool) {
+    let mut out = String::new();
+    for c in s
+        .chars()
+        .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())
+    {
+        if out.len() + c.len_utf8() > max {
+            return (out, true);
+        }
+        out.push(c);
+    }
+    (out, false)
+}
+
+/// Every published aibd release in `list` newer than `current`, oldest first, with its notes.
+/// `may_be_more`: the list was full and none of it is at or below `current`, so versions between
+/// may not be shown.
+pub fn compare(current: &str, list: &Value) -> Value {
+    let Some(cur) = parse(current) else {
+        return json!({"current": current, "error": "current_version_unreadable"});
+    };
+    let rows = list.as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut seen_older = false;
+    let mut newer: Vec<(Ver, &str, &str, &str)> = rows
+        .iter()
+        .filter_map(|r| {
+            let (ver, tag, at) = published(r)?;
+            let v = tag.strip_prefix(TAG_PREFIX)?;
+            if ver <= cur {
+                seen_older = true;
+                return None;
+            }
+            let body = r.get("body").and_then(Value::as_str).unwrap_or_default();
+            Some((ver, v, at, body))
+        })
+        .collect();
+    newer.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut left = NOTES_MAX;
+    let versions: Vec<Value> = newer
+        .iter()
+        .map(|(_, v, at, body)| {
+            let (notes, cut) = clean_notes(body, NOTE_MAX.min(left));
+            left -= notes.len();
+            json!({"version": v, "published_at": at, "notes": notes,
+                   "truncated": cut, "signed": false})
+        })
+        .collect();
+    json!({
+        "current": current,
+        "versions": versions,
+        "may_be_more": rows.len() >= PER_PAGE as usize && !seen_older && !newer.is_empty(),
+        "releases": format!("https://github.com/{REPO}/releases"),
+        "plan": PLAN,
+    })
+}
+
+/// `{"type":"update_compare"}`: read only, from the list the last `update_check` kept; asks
+/// nothing itself.
+pub async fn compare_act() -> Response {
+    if switched_off() {
+        return Json(json!({"current": CURRENT, "disabled": true})).into_response();
+    }
+    let list = KEPT
+        .lock()
+        .ok()
+        .and_then(|k| k.as_ref().and_then(|k| k.list.clone()));
+    match list {
+        Some(l) => Json(compare(CURRENT, &l)).into_response(),
+        None => Json(json!({"current": CURRENT, "error": "check_first"})).into_response(),
+    }
 }
 
 #[cfg(test)]
@@ -425,6 +528,59 @@ mod tests {
 
     /// UC8: the curl that is started has nothing of aibd's environment; on Windows only
     /// SystemRoot, which its TLS needs (3e53b REVIEW-updcheck M1).
+    #[test]
+    fn compare_lists_newer_versions_oldest_first_as_plain_text() {
+        let mut a = rel("aibd-v0.2.0-preview.13", true, false);
+        a["body"] = json!("one\r\n\u{1b}[31mtwo\u{7}\tthree");
+        let mut b = rel("aibd-v0.2.0-preview.14", true, false);
+        b["body"] = json!("x".repeat(NOTE_MAX + 10));
+        let list = json!([
+            b,
+            rel("aibd-v0.2.0-preview.12", true, false),
+            rel("aibd-v0.2.0-preview.15", true, true),
+            rel("aib-slice-v9.9.9", true, false),
+            a
+        ]);
+        let c = compare("0.2.0-preview.12", &list);
+        let v = c["versions"].as_array().unwrap();
+        assert_eq!(v.len(), 2, "{c}");
+        assert_eq!(v[0]["version"], "0.2.0-preview.13");
+        assert_eq!(v[0]["notes"], "one\n[31mtwo\tthree");
+        assert_eq!(v[0]["truncated"], false);
+        assert_eq!(v[1]["notes"].as_str().unwrap().len(), NOTE_MAX);
+        assert_eq!(v[1]["truncated"], true);
+        assert!(v.iter().all(|x| x["signed"] == false));
+        assert_eq!(c["may_be_more"], false, "preview.12 is in the list");
+        assert_eq!(c["plan"], json!(PLAN));
+        assert_eq!(PLAN.first(), Some(&"download"));
+        assert_eq!(PLAN.last(), Some(&"confirm_or_roll_back"));
+    }
+
+    #[test]
+    fn compare_says_when_versions_between_may_be_missing_and_caps_the_total() {
+        let mut list = Vec::new();
+        for n in 20..27 {
+            let mut r = rel(&format!("aibd-v0.2.0-preview.{n}"), true, false);
+            r["body"] = json!("y".repeat(NOTE_MAX));
+            list.push(r);
+        }
+        let c = compare("0.2.0-preview.12", &json!(list));
+        assert_eq!(c["may_be_more"], true, "{}", c["may_be_more"]);
+        let total: usize = c["versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["notes"].as_str().unwrap().len())
+            .sum();
+        assert!(total <= NOTES_MAX, "{total}");
+        assert_eq!(
+            compare("nope", &json!(list))["error"],
+            "current_version_unreadable"
+        );
+        let (s, cut) = clean_notes("éé", 3);
+        assert_eq!((s.as_str(), cut), ("é", true));
+    }
+
     #[test]
     fn curl_starts_with_only_what_it_needs() {
         // no curl found is a failure here, not a silent pass (3e53b REVIEW-updcheck note)

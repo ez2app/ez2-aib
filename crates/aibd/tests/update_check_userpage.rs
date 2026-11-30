@@ -21,6 +21,8 @@ async fn only_the_built_in_page_is_told_about_a_newer_aibd() {
     let mut d = Daemon::start(dir.path()).await;
     let built_in = d.page(true).await;
     let ask = serde_json::json!({"type": "update_check"}).to_string();
+    // DESIGN-update-notice r3–r5 U1: update_compare sits behind the same gate
+    let cmp = serde_json::json!({"type": "update_compare"}).to_string();
 
     let web = data.join("web");
     std::fs::create_dir_all(&web).unwrap();
@@ -39,6 +41,9 @@ async fn only_the_built_in_page_is_told_about_a_newer_aibd() {
             "reason: version_shown_{who} {}",
             r.body
         );
+        let r = d.call("POST", "/api/v1/act", Some(cred), Some(&cmp)).await;
+        assert_eq!(r.code, 403, "reason: compare_told_{who} {}", r.body);
+        assert!(r.body.contains("page_only"), "{}", r.body);
     }
 
     std::fs::remove_file(&page).unwrap();
@@ -52,6 +57,15 @@ async fn only_the_built_in_page_is_told_about_a_newer_aibd() {
         r.body
     );
     assert_eq!(r.json["current"], env!("CARGO_PKG_VERSION"), "{}", r.body);
+    let r = d
+        .call("POST", "/api/v1/act", Some(&built_in), Some(&cmp))
+        .await;
+    assert_eq!(r.code, 200, "reason: compare_built_in_refused {}", r.body);
+    assert_eq!(
+        r.json["disabled"], true,
+        "reason: compare_switch_not_read {}",
+        r.body
+    );
 
     // 3e53b PREREAD-update-notice §3: a seat's token is refused (a seat may only send and read
     // its own mail: 400 unknown_act_type, 90856 10:28 on lin), and so is no credential
@@ -69,6 +83,8 @@ async fn only_the_built_in_page_is_told_about_a_newer_aibd() {
         "reason: answered_seat_token {}",
         r.body
     );
+    let r = d.call("POST", "/api/v1/act", Some(&tok), Some(&cmp)).await;
+    assert_eq!(r.code, 400, "reason: compare_told_seat_token {}", r.body);
     let r = d.call("POST", "/api/v1/act", None, Some(&ask)).await;
     assert!(
         r.code == 401 || r.code == 403,

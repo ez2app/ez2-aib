@@ -69,6 +69,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_move::UNMOVE,
     crate::handoff_latest::KIND,
     crate::update_check::KIND,
+    crate::update_check::COMPARE,
     crate::test_host_web::LIST,
     crate::managed_host_web::LIST,
     crate::managed_host_web::CANDIDATES,
@@ -1310,6 +1311,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::update_check::act(body).await;
+        }
+        // DESIGN-update-notice r3–r5 U1: the versions between this one and the newest with
+        // their release text, and the upgrade's steps; read only, the built-in page only
+        Some(crate::update_check::COMPARE) => {
+            let compare_from_user_page = held_as_user_page(&page).await;
+            if compare_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "what changed between versions is told to the built-in page only",
+                );
+            }
+            return crate::update_check::compare_act().await;
         }
         // S6 (DESIGN-s6-handofflatest-08de5-1123): the newest handoff and memory pack of a seat
         // code, names and times only; the built-in page (a carried pairing too: it only reads)
