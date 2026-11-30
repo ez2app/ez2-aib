@@ -356,7 +356,7 @@ pub fn compare(current: &str, list: &Value) -> Value {
             Some((ver, v, at, body))
         })
         .collect();
-    newer.sort_by(|a, b| a.0.cmp(&b.0));
+    newer.sort_by_key(|a| a.0);
     let mut left = NOTES_MAX;
     let versions: Vec<Value> = newer
         .iter()
