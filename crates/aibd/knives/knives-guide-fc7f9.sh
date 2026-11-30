@@ -64,7 +64,7 @@ k 'guideOnPanel();' 'void 0;'
 # GD26 畫完不重算路線層
 k '    guidePaintSoon(); // 新用戶指引路線層' '    void 0; // 新用戶指引路線層'
 # GD27 不讀 guide
-k 'if ((!S.gInit || prevN !== nextN) && !S.gBusy) { S.gInit = true; guideLoad().then(() => renderSoft()).catch(() => {}); }' 'if (false) guideLoad();'
+k 'if (!S.gInit || prevN !== nextN) { S.gInit = true; guideLoad(true).then(() => renderSoft()).catch(() => {}); }' 'if (false) guideLoad();'
 # GD28 面板沒套暗格
 k '${S.add ? guideDim(addHtml()) : '\'''\''}' '${S.add ? addHtml() : '\'''\''}'
 # GD29 配對頁沒有步驟清單
