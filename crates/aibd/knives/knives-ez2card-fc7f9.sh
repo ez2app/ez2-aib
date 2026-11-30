@@ -52,6 +52,8 @@ k '|PuTTY-User-Key-File|Private-Lines' ''
 k 'el.value = '\'''\''; const E' 'const E'
 # EZ21 沒登記指紋顯示成沒有成功
 k 'owner_check_finger_not_enrolled: '\''owner_check_unavailable'\'', ' ''
+# EZ22 移除寫得像要本人確認
+k 'const r = await act('\''ez2_host_remove'\'', { id });' 'const r = await fingerAct('\''ez2_host_remove'\'', { id });'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ez2card-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ez2card-fc7f9: 全咬"
