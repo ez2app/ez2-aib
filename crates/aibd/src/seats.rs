@@ -637,7 +637,7 @@ pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> boo
 
 /// What a work seat's sandbox is read-denied under aibd's data folder whether or not it is
 /// there yet (the listing below covers what is there when the seat starts).
-pub const WORK_DENY_NAMES: [&str; 9] = [
+pub const WORK_DENY_NAMES: [&str; 14] = [
     "trusted",
     "pair-key",
     "pair-key-pin.json",
@@ -646,7 +646,14 @@ pub const WORK_DENY_NAMES: [&str; 9] = [
     "sessions",
     "run",
     "session-policy.json",
+    // both names [`crate::folders::folder`] may give it (3e53b REVIEW-denyall L1)
     "seat-git",
+    "seat-git.noindex",
+    // the Ez2 host card's certificate and end point (ez2_host::DIR in pv13; L1)
+    "ez2host",
+    "messages.sqlite",
+    crate::contacts::CONTACTS_FILE,
+    crate::person::PERSON_FILE,
 ];
 
 /// The most paths one work seat is read-denied by name; more and the seat is not opened.
@@ -655,8 +662,8 @@ pub const WORK_DENY_MAX: usize = 4096;
 /// Every path a work seat's sandbox is read-denied by name (3e53b PRE-READ-work-sandbox r3, the
 /// closed list): everything in aibd's data folder `data` and in each folder on the way down to
 /// the seat's own `cwd`, except that way itself (so the other seats' folders, the keys, the
-/// libraries, the previews); [`WORK_DENY_NAMES`]; and, outside it, the account's `.ssh`,
-/// `.ez2-aib` and (macOS) `Library/LaunchAgents` under `home`. Never `cwd` or a folder above
+/// libraries, the previews); [`WORK_DENY_NAMES`]; and, outside it, the account folders this
+/// platform names under `home` ([`crate::platform::account_deny_dirs`]). Never `cwd` or a folder above
 /// it. claude's own rule (nothing outside the working folder) stays underneath for what
 /// appears later. `list` gives a folder's entries; `None` (a folder not read, a name that is
 /// not UTF-8, more than [`WORK_DENY_MAX`]): the seat is not opened.
@@ -670,11 +677,7 @@ pub fn work_deny_list(
     let mut out = std::collections::BTreeSet::new();
     let mut named: Vec<std::path::PathBuf> = WORK_DENY_NAMES.iter().map(|n| data.join(n)).collect();
     if let Some(h) = home {
-        named.push(h.join(".ssh"));
-        named.push(h.join(".ez2-aib"));
-        if cfg!(target_os = "macos") {
-            named.push(h.join("Library").join("LaunchAgents"));
-        }
+        named.extend(crate::platform::account_deny_dirs(h));
     }
     for p in named {
         if !above_or_self(&p) {
@@ -3750,7 +3753,19 @@ mod tests {
         ] {
             assert!(has(p), "reason: not_denied {p} {got:?}");
         }
-        assert_eq!(has("/h/Library/LaunchAgents"), cfg!(target_os = "macos"));
+        for p in crate::platform::account_deny_dirs(Path::new("/h")) {
+            assert!(has(p.to_str().unwrap()), "reason: account_not_denied {p:?}");
+        }
+        for n in [
+            "seat-git.noindex",
+            "ez2host",
+            "contacts.json",
+            "person.id",
+            "messages.sqlite",
+        ] {
+            assert!(has(&format!("/d/{n}")), "reason: named_not_denied {n}");
+        }
+        assert!(WORK_DENY_NAMES.contains(&format!("seat-git{}", crate::folders::SUFFIX).as_str()));
         for p in ["/d", "/d/seat-work", "/d/seat-work/seat_a", "/h"] {
             assert!(!has(p), "reason: own_way_denied {p}");
         }
@@ -3790,7 +3805,7 @@ mod tests {
         let revive = include_str!("revive.rs");
         assert!(
             revive
-                .contains("!crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)"),
+                .contains("!crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)\n        {\n            return Err(Skip::Start);"),
             "reason: restart_does_not_ask"
         );
     }

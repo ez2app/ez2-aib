@@ -146,6 +146,34 @@ impl OsDirs {
     }
 }
 
+/// The account folders a work seat's sandbox is read-denied under `home` on this platform: the
+/// keys, AIB's own folder and what starts at sign-in (3e53b REVIEW-denyall L2: the OS choice
+/// stays here, the seat code only takes the list).
+pub fn account_deny_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut v = vec![home.join(".ssh"), home.join(".ez2-aib")];
+    if cfg!(target_os = "macos") {
+        v.push(home.join("Library").join("LaunchAgents"));
+    } else if cfg!(windows) {
+        v.push(
+            [
+                "AppData",
+                "Roaming",
+                "Microsoft",
+                "Windows",
+                "Start Menu",
+                "Programs",
+                "Startup",
+            ]
+            .iter()
+            .fold(home.to_path_buf(), |p, n| p.join(n)),
+        );
+    } else {
+        v.push(home.join(".config").join("systemd").join("user"));
+        v.push(home.join(".config").join("autostart"));
+    }
+    v
+}
+
 /// Create a directory only the current user can enter, and verify it:
 /// 0700 on Unix; on Windows a protected DACL with one entry for the current
 /// user (CI-windows). Fails instead of continuing with a looser folder.
@@ -299,6 +327,27 @@ pub fn codesign() -> Box<dyn crate::install::update::Codesign> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 3e53b REVIEW-denyall L2: each platform names its keys, AIB's folder and what starts at
+    /// sign-in; nothing outside `home`.
+    #[test]
+    fn a_work_seat_is_denied_this_platforms_account_folders() {
+        let h = Path::new("/h");
+        let v = account_deny_dirs(h);
+        assert!(
+            v.contains(&h.join(".ssh")) && v.contains(&h.join(".ez2-aib")),
+            "{v:?}"
+        );
+        assert!(v.iter().all(|p| p.starts_with(h) && p != h), "{v:?}");
+        let start = if cfg!(target_os = "macos") {
+            h.join("Library/LaunchAgents")
+        } else if cfg!(windows) {
+            h.join("AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup")
+        } else {
+            h.join(".config/systemd/user")
+        };
+        assert!(v.contains(&start), "reason: no_sign_in_folder {v:?}");
+    }
 
     #[test]
     fn second_instance_lock_is_refused_then_free_after_drop() {

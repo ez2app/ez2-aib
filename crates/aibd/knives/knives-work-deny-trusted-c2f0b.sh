@@ -64,3 +64,8 @@ dt crates/aibd/src/seats.rs \
    '            if !deny_rest_in_work_settings(a, data, &cwd) {' \
    '            if false && !deny_rest_in_work_settings(a, data, &cwd) { // knife' \
    a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
+# DT12 a restart of a work seat goes on when the list was not added (3e53b REVIEW-denyall L3)
+dt crates/aibd/src/revive.rs \
+   '        if mode == "work" && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)' \
+   '        if mode == "work" && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd) && false' \
+   a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
