@@ -353,10 +353,11 @@ pub fn ssh_args(
     };
     let mut a = crate::trusted_hosts::ssh_args_file_key(&h, known, key, CONNECT_SECS)?;
     let at = a.iter().position(|w| w == "--").ok_or("no_destination")?;
-    let quoted = cert
-        .to_str()
-        .filter(|p| !p.contains(['"', '\'', ' ', '\n']));
-    let cert = quoted.ok_or("path_not_one_word")?;
+    // the Mac data folder is under "Application Support": quoted the way IdentityFile is
+    if !crate::trusted_hosts::config_path_ok(cert) {
+        return Err("path_not_one_word");
+    }
+    let cert = crate::trusted_hosts::ssh_quoted(cert);
     a.splice(
         at..at,
         ["-o".into(), format!("CertificateFile={cert}"), "-T".into()],
@@ -976,16 +977,23 @@ mod tests {
         ] {
             assert_eq!(read_endpoint(&bad), None, "reason: {bad}");
         }
+        // absolute on this platform, with the space the Mac data folder has (Application Support)
+        let k = if cfg!(windows) {
+            std::path::PathBuf::from(r"C:\Users\a\App Data\k")
+        } else {
+            std::path::PathBuf::from("/Users/a/Application Support/k")
+        };
         let args = ssh_args(
             &e,
-            Path::new("/k/known"),
-            Path::new("/k/key"),
-            Path::new("/k/z_1-cert.pub"),
+            &k.join("known"),
+            &k.join("key"),
+            &k.join("z_1-cert.pub"),
             "status",
         )
         .unwrap();
         let at = |w: &str| args.iter().position(|a| a == w);
-        let cert = at("CertificateFile=/k/z_1-cert.pub").expect("reason: certificate_option");
+        let want = format!("CertificateFile=\"{}\"", k.join("z_1-cert.pub").display());
+        let cert = at(&want).expect("reason: certificate_option");
         assert!(
             cert < at("--").unwrap(),
             "reason: option_before_destination"
@@ -1002,18 +1010,22 @@ mod tests {
         }
         assert!(
             args.iter()
-                .any(|a| a.starts_with("IdentityFile=") && a.contains("/k/key")),
+                .any(|a| a.starts_with("IdentityFile=")
+                    && a.contains(&*k.join("key").to_string_lossy())),
             "reason: identity_file"
         );
         assert_eq!(args.last().map(String::as_str), Some("status"));
-        assert!(ssh_args(
-            &e,
-            Path::new("/k/known"),
-            Path::new("/k/key"),
-            Path::new("/k/a b"),
-            "status"
-        )
-        .is_err());
+        for bad in ["a\"b", "relative-cert.pub"] {
+            let c = if bad.starts_with('r') {
+                std::path::PathBuf::from(bad)
+            } else {
+                k.join(bad)
+            };
+            assert!(
+                ssh_args(&e, &k.join("known"), &k.join("key"), &c, "status").is_err(),
+                "reason: cert_path_{bad}"
+            );
+        }
     }
 
     #[test]
