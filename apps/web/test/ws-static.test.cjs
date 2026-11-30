@@ -4305,20 +4305,42 @@ lateChecks.push((async () => {
 { const T = 'crates/aibd/tests', bad = []; let seen = 0;
   fs.readdirSync(path.join(root, T)).filter((f) => f.endsWith('.rs')).forEach((f) => { const s = read(path.join(T, f)); for (let at = s.indexOf('Command::new("node")'); at >= 0; at = s.indexOf('Command::new("node")', at + 1)) { let seg = s.slice(at, s.indexOf(';', at) + 1); if (/let mut node = $/.test(s.slice(Math.max(0, at - 15), at))) seg += s.slice(at + seg.length, s.indexOf(';', at + seg.length) + 1); if (seg.includes('"-e"')) continue; seen++; if (!seg.includes('"--no-concurrent-sparkplug"')) bad.push(f); } });
   ok(seen >= 4 && !bad.length, 'reason: page_node_without_sparkplug_off ' + seen + ' ' + bad.join(' ')); }
-// 版本號提示片 1(Andy 11-30)
+// 版本號提示片 1 + 打字動畫(Andy 11-30)
 { const a = ws.indexOf('  const VER_NOW = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function brandHtml()')) + 5;
-  const S = { version: { version: '0.2.0-preview.12' } }; let lang = 'zh-TW';
-  const box = vm.createContext({ S, uiW: () => 'AIB 多 AI 工作區', askLang: () => lang, esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';') });
-  vm.runInContext(ws.slice(a, b) + '\nthis.F = { brandHtml, VER_NOW };', box);
-  const h = box.F.brandHtml();
-  ok(h === '<div class="brandt hasver" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12">AIB 多 AI 工作區<span class="tip" role="tooltip">目前版本 0.2.0-preview.12</span></div>', 'reason: ver_tip_shows_version ' + h);
-  lang = 'en'; ok(box.F.brandHtml().includes('>Current version 0.2.0-preview.12<') && ['zh-TW', 'en', 'ja', 'ko'].every((l) => box.F.VER_NOW[l]), 'reason: ver_tip_four_languages');
-  lang = 'zh-TW';
-  for (const bad of [undefined, null, {}, { version: '' }, { version: 5 }, { version: '<img src=x>' }, { version: 'x'.repeat(41) }]) { S.version = bad; ok(box.F.brandHtml() === '<div class="brandt">AIB 多 AI 工作區</div>', 'reason: ver_tip_none_without_a_version ' + JSON.stringify(bad)); }
+  const S = { version: { version: '0.2.0-preview.12' } }; let lang = 'zh-TW', still = false, timers = [], now = 1000000;
+  const btx = { textContent: '' }, btype = { hidden: true, querySelector: () => btx };
+  const doc = { hidden: false, activeElement: null, dlg: null, querySelector: (q) => (q === 'dialog[open]' ? doc.dlg : q === '.brandt .btype' ? btype : null) };
+  const W = { 'zh-TW': 'AIB 多 AI 工作區', en: 'AIB Multi-AI Workspace', ja: 'AIB マルチAIワークスペース', ko: 'AIB 멀티 AI 워크스페이스' };
+  const box = vm.createContext({ S, uiW: () => W[lang], askLang: () => lang, esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), document: doc, matchMedia: () => ({ matches: still }), setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, Date: { now: () => now } });
+  vm.runInContext(ws.slice(a, b) + '\nthis.F = { brandHtml, VER_NOW, BRAND_T, brandFrames, brandWords, brandPlay, brandBack, brandMayPlay };', box);
+  const F = box.F;
+  const h = F.brandHtml();
+  ok(h === '<div class="brandt big hasver" role="img" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true" hidden><span class="btx"></span><i class="bcur"></i></span><span class="tip" role="tooltip">目前版本 0.2.0-preview.12</span></div>', 'reason: ver_tip_shows_version ' + h);
+  lang = 'en'; ok(F.brandHtml().includes('>Current version 0.2.0-preview.12<') && ['zh-TW', 'en', 'ja', 'ko'].every((l) => F.VER_NOW[l]), 'reason: ver_tip_four_languages'); lang = 'zh-TW';
+  for (const bad of [undefined, null, {}, { version: '' }, { version: 5 }, { version: '<img src=x>' }, { version: 'x'.repeat(41) }]) { S.version = bad; const x = F.brandHtml(); ok(!x.includes('class="tip"') && !x.includes('tabindex') && x.includes('aria-label="AIB 多 AI 工作區"') && x.includes('>AIB</span>'), 'reason: ver_tip_none_without_a_version ' + JSON.stringify(bad)); }
+  // 畫格:AIB → AI Basic → AI Best → 完整名稱 → AIB;每一步只多或少一個字;四語整輪不超過 10 秒
+  for (const l of ['zh-TW', 'en', 'ja', 'ko']) { lang = l; const fr = F.brandFrames(F.brandWords()), holds = fr.filter((x) => x.ms === 1300).map((x) => x.t), total = fr.reduce((n2, x) => n2 + x.ms, 0);
+    ok(fr[0].t === 'AIB' && fr[fr.length - 1].t === 'AIB' && JSON.stringify(holds) === JSON.stringify(['AI Basic', 'AI Best', W[l]]), 'reason: brand_frames_order ' + l + ' ' + holds.join('|'));
+    ok(fr.every((x, i) => i === 0 || Math.abs(Array.from(x.t).length - Array.from(fr[i - 1].t).length) <= 1) && total <= 10000 && fr.every((x) => x.ms === 1300 || x.ms === 1200 || (x.ms >= 30 && x.ms <= 80)), 'reason: brand_frames_pace ' + l + ' ' + total); }
+  lang = 'zh-TW'; S.version = { version: '1' };
+  // 播一輪:跑完收回(那一層藏起來);播放中重畫停在同一格;播到一半不重開
+  ok(F.brandPlay() === true && btype.hidden === false && F.brandPlay() === false, 'reason: brand_play_starts_once');
+  ok(F.brandHtml().includes('<span class="btype" aria-hidden="true"><span class="btx">AIB</span>'), 'reason: brand_rerender_keeps_frame');
+  let seen = [], guard = 0; while (timers.length && guard++ < 200) { const t = timers.shift(); t[0](); seen.push(btx.textContent); }
+  ok(seen.includes('AI Basic') && seen.includes('AI Best') && seen.includes('AIB 多 AI 工作區') && btype.hidden === true && S.brandText === null && S.brandRun === null, 'reason: brand_play_ends_back_to_aib');
+  // 不播:減少動態、分頁在背景、正在打字、有彈窗
+  const no = (why) => { S.brandRun = null; ok(F.brandPlay() === false && !timers.length, 'reason: brand_stays_quiet_' + why); };
+  still = true; no('reduced_motion'); still = false; doc.hidden = true; no('hidden'); doc.hidden = false;
+  doc.activeElement = { tagName: 'TEXTAREA', value: '打到一半' }; no('typing'); doc.activeElement = { tagName: 'TEXTAREA', value: '' }; ok(F.brandMayPlay() === true, 'reason: brand_empty_box_is_not_typing'); doc.activeElement = null;
+  doc.dlg = {}; no('dialog'); doc.dlg = null; S.add = {}; no('add_window'); S.add = null;
+  // 回到前景:30 分內不播,滿 30 分才播
+  S.brandAt = now; now += 29 * 60000; F.brandBack(); ok(!timers.length, 'reason: brand_back_too_soon'); now += 60000; F.brandBack(); ok(timers.length === 1, 'reason: brand_back_after_half_hour'); timers = []; S.brandRun = null; S.brandText = null;
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.brandt \.tip\{display:none;/.test(css) && /\.brandt\.hasver:hover \.tip,\.brandt\.hasver:focus-visible \.tip\{display:block\}/.test(css), 'reason: ver_tip_hidden_until_hover_or_focus');
   ok(!/\.brandt[^{},]*:focus(?!-visible)[^{},]*\.tip/.test(css), 'reason: ver_tip_not_stuck_after_click');
+  ok(/\.brandt\.big \.btype\{position:absolute;[^}]*white-space:nowrap;/.test(css) && /\.brandt\.big \.btype\[hidden\]\{display:none\}/.test(css) && /@media \(prefers-reduced-motion:reduce\)\{\.brandt\.big \.btype\{display:none\}\}/.test(css), 'reason: brand_overlay_does_not_push');
   ok(ws.includes('<div class="bar0">${brandHtml()}${counts()}'), 'reason: ver_tip_wired');
+  ok(ws.includes("if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); }") && ws.includes("document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });"), 'reason: brand_play_wired');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。

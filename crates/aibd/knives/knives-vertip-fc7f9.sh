@@ -13,18 +13,38 @@ kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
 # VT1 版本字不檢查形狀
 k '&& /^[0-9A-Za-z.+_-]{1,40}$/.test(S.version.version) ?' '?'
 # VT2 提示沒有版本號
-k "|| VER_NOW['zh-TW']) + v;" "|| VER_NOW['zh-TW']);"
+k "|| VER_NOW['zh-TW']) + v : '';" "|| VER_NOW['zh-TW']) : '';"
 # VT3 鍵盤停不上去
-k 'class="brandt hasver" tabindex="0"' 'class="brandt hasver"'
+k '${v ? '\'' tabindex="0"'\'' : '\'''\''}' ''
 # VT4 首頁沒接上
 k '<div class="bar0">${brandHtml()}${counts()}' '<div class="bar0">${counts()}'
 # VT5 提示一直開著
 kc '.brandt .tip{display:none;' '.brandt .tip{display:block;'
 # VT6 只有中文
-k "|| VER_NOW['zh-TW']) + v;" "&& VER_NOW['zh-TW']) + v;"
+k "|| VER_NOW['zh-TW']) + v : '';" "&& VER_NOW['zh-TW']) + v : '';"
 
 # VT7 滑鼠點一下提示就一直留著
 kc '.brandt.hasver:focus-visible .tip{display:block}' '.brandt.hasver:focus-visible .tip{display:block}.brandt.hasver:focus .tip{display:block}'
+# BR1 完整名稱沒打出來
+k "const brandWords = () => ['AI Basic', 'AI Best', uiW('brand')];" "const brandWords = () => ['AI Basic', 'AI Best'];"
+# BR2 太快(廣告感)
+k 'hold: 1300, first: 1200' 'hold: 200, first: 1200'
+# BR3 減少動態照播
+k "matchMedia('(prefers-reduced-motion: reduce)').matches) return false; }" "matchMedia('(prefers-reduced-motion: reduce)').matches) return true; }"
+# BR4 打字中照播
+k "(a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && a.value" "false"
+# BR5 有彈窗照播
+k 'return !S.add && !(document.querySelector' 'return true || !(document.querySelector'
+# BR6 一回到分頁就播
+k 'Date.now() - S.brandAt >= BRAND_T.again' 'true'
+# BR7 重畫整頁動畫就斷
+k 'const on = S.brandText != null;' 'const on = false;'
+# BR8 開頁不播
+k 'S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); }' 'S.brandSeen = true; }'
+# BR9 展開那層推到右邊的字
+kc '.brandt.big .btype{position:absolute;' '.brandt.big .btype{position:static;'
+# BR10 播完那層不收
+k 'S.brandRun = null; S.brandText = null; return brandPaint();' 'S.brandRun = null; return brandPaint();'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-vertip-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-vertip-fc7f9: 全咬"

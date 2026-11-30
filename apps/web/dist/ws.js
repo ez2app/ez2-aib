@@ -1763,11 +1763,47 @@
   const uiW = (k) => { const T = UI_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || UI_W['zh-TW']; return T[k] || UI_W['zh-TW'][k] || k; };
   // 版本號提示片 1(Andy 11-30;DESIGN-update-notice-08de5 r1):滑到或鍵盤停在左上品牌字顯示這台 AIB 的版本。品牌字外觀不改;版本沒讀到或形狀不對就不出提示
   const VER_NOW = { 'zh-TW': '目前版本 ', en: 'Current version ', ja: '現在のバージョン ', ko: '현재 버전 ' };
+  // Andy 11-30:平常只寫大字 AIB;偶爾自己打字展開 AI Basic → AI Best → 完整名稱,再收回 AIB。節奏要舒服、不像廣告:
+  // 開頁播一輪;之後只在分頁回到前景且距上次 ≥ 30 分才再播;正在打字、有彈窗、系統要求減少動態時不播。蓋在 AIB 上往右長,不推右邊
+  const BRAND_T = { type: 70, del: 35, hold: 1300, first: 1200, again: 30 * 60000 };
+  // 一輪的畫格:每一格 { t: 這一格的字, ms: 停多久 }。換下一句時只退到兩句的共同開頭;最後退回 AIB
+  function brandFrames(words) {
+    const out = [{ t: 'AIB', ms: BRAND_T.first }]; let cur = Array.from('AIB');
+    words.concat(['AIB']).forEach((w, i) => {
+      const to = Array.from(w); let same = 0; while (same < cur.length && same < to.length && cur[same] === to[same]) same++;
+      while (cur.length > same) { cur = cur.slice(0, -1); out.push({ t: cur.join(''), ms: BRAND_T.del }); }
+      while (cur.length < to.length) { cur = to.slice(0, cur.length + 1); out.push({ t: cur.join(''), ms: BRAND_T.type }); }
+      if (i < words.length) out[out.length - 1] = { t: w, ms: BRAND_T.hold };
+    });
+    return out;
+  }
+  const brandWords = () => ['AI Basic', 'AI Best', uiW('brand')];
+  function brandMayPlay() {
+    if (typeof document === 'undefined' || document.hidden) return false;
+    try { if (typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) return false; } catch (e) { return false; }
+    const a = document.activeElement;
+    if (a && (a.isContentEditable || ((a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && a.value))) return false;
+    return !S.add && !(document.querySelector && document.querySelector('dialog[open]'));
+  }
+  function brandPaint() {
+    const box = document.querySelector && document.querySelector('.brandt .btype'); if (!box) return;
+    box.hidden = S.brandText == null; box.querySelector('.btx').textContent = S.brandText == null ? '' : S.brandText;
+  }
+  function brandPlay() {
+    if (S.brandRun || !brandMayPlay()) return false;
+    const frames = brandFrames(brandWords()); let i = 0; S.brandAt = Date.now();
+    const step = () => {
+      if (i >= frames.length) { S.brandRun = null; S.brandText = null; return brandPaint(); }
+      S.brandText = frames[i].t; brandPaint(); S.brandRun = setTimeout(step, frames[i++].ms);
+    };
+    S.brandRun = 1; step(); return true;
+  }
+  const brandBack = () => { if (!document.hidden && S.brandAt && Date.now() - S.brandAt >= BRAND_T.again) brandPlay(); };
   function brandHtml() {
     const v = S.version && typeof S.version.version === 'string' && /^[0-9A-Za-z.+_-]{1,40}$/.test(S.version.version) ? S.version.version : '';
-    if (!v) return `<div class="brandt">${esc(uiW('brand'))}</div>`;
-    const say = (VER_NOW[typeof askLang === 'function' ? askLang() : 'zh-TW'] || VER_NOW['zh-TW']) + v;
-    return `<div class="brandt hasver" tabindex="0" aria-label="${esc(uiW('brand') + ' · ' + say)}">${esc(uiW('brand'))}<span class="tip" role="tooltip">${esc(say)}</span></div>`;
+    const say = v ? (VER_NOW[typeof askLang === 'function' ? askLang() : 'zh-TW'] || VER_NOW['zh-TW']) + v : '';
+    const on = S.brandText != null; // 重畫整頁時動畫停在同一格
+    return `<div class="brandt big${v ? ' hasver' : ''}" role="img"${v ? ' tabindex="0"' : ''} aria-label="${esc(uiW('brand') + (v ? ' · ' + say : ''))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span>${v ? `<span class="tip" role="tooltip">${esc(say)}</span>` : ''}</div>`;
   }
   const langPref = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { return 'auto'; } };
   const langSel = () => { const p = langPref(); return `<select class="langsel" data-langsel aria-label="語系" title="切換介面語系"><option value="auto"${p === 'auto' ? ' selected' : ''}>🌐 自動</option><option value="zh-TW"${p === 'zh-TW' ? ' selected' : ''}>繁中</option><option value="en"${p === 'en' ? ' selected' : ''}>EN</option><option value="ja"${p === 'ja' ? ' selected' : ''}>日本語</option><option value="ko"${p === 'ko' ? ' selected' : ''}>한국어</option></select>`; };
@@ -10732,6 +10768,7 @@
     const t = document.getElementById('tl');
     if (t) t.scrollTop = !keepScroll || keepScroll.atEnd ? t.scrollHeight : keepScroll.top;
     apRestore(el, apK); // S1b 2:加夥伴視窗停在原地
+    if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); } // 開頁播一輪(不能播就算了,下次回到前景再看時間)
     heatMount(); // 即時熱度:常駐節點放回位子
     ctPaint(el);
     if (dwf) { const di = document.querySelector('[data-drvwhy]'); if (di) { di.focus(); try { di.setSelectionRange(dwf.a, dwf.b); } catch (e) { /* 舊瀏覽器 */ } } }
@@ -12012,4 +12049,5 @@
     tick();
   }, 2000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });
+  document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });
 })();
