@@ -2325,4 +2325,4 @@ label.rvr{cursor:pointer}
 /* 版本號提示:品牌字外觀不變,只在滑到 / 鍵盤停住時浮出 */
 .brandt.hasver{position:relative}
 .brandt .tip{display:none;font-weight:400;top:calc(100% + 8px)}
-.brandt.hasver:hover .tip,.brandt.hasver:focus-visible .tip,.brandt.hasver:focus .tip{display:block}
+.brandt.hasver:hover .tip,.brandt.hasver:focus-visible .tip{display:block}

@@ -23,6 +23,8 @@ kc '.brandt .tip{display:none;' '.brandt .tip{display:block;'
 # VT6 只有中文
 k "|| VER_NOW['zh-TW']) + v;" "&& VER_NOW['zh-TW']) + v;"
 
+# VT7 滑鼠點一下提示就一直留著
+kc '.brandt.hasver:focus-visible .tip{display:block}' '.brandt.hasver:focus-visible .tip{display:block}.brandt.hasver:focus .tip{display:block}'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-vertip-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-vertip-fc7f9: 全咬"

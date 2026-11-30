@@ -4316,7 +4316,8 @@ lateChecks.push((async () => {
   lang = 'zh-TW';
   for (const bad of [undefined, null, {}, { version: '' }, { version: 5 }, { version: '<img src=x>' }, { version: 'x'.repeat(41) }]) { S.version = bad; ok(box.F.brandHtml() === '<div class="brandt">AIB 多 AI 工作區</div>', 'reason: ver_tip_none_without_a_version ' + JSON.stringify(bad)); }
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
-  ok(/\.brandt \.tip\{display:none;/.test(css) && /\.brandt\.hasver:hover \.tip,\.brandt\.hasver:focus-visible \.tip,\.brandt\.hasver:focus \.tip\{display:block\}/.test(css), 'reason: ver_tip_hidden_until_hover_or_focus');
+  ok(/\.brandt \.tip\{display:none;/.test(css) && /\.brandt\.hasver:hover \.tip,\.brandt\.hasver:focus-visible \.tip\{display:block\}/.test(css), 'reason: ver_tip_hidden_until_hover_or_focus');
+  ok(!/\.brandt[^{},]*:focus(?!-visible)[^{},]*\.tip/.test(css), 'reason: ver_tip_not_stuck_after_click');
   ok(ws.includes('<div class="bar0">${brandHtml()}${counts()}'), 'reason: ver_tip_wired');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
