@@ -28,13 +28,20 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 - Page: host-seat badge and tag; a line saying why a seat stopped, with 再啟動; the host rail lists
   on first draw; a stopped seat offers 再啟動; 重開 is 再啟動 everywhere; 再停一次 for a seat that
   did not stop cleanly.
+- Getting-started guide: the "say your first thing" step moves on by itself once a seat answers
+  (in preview.11 it waited for a reload); while the step waits, new seat output reads the guide
+  once, and a view without seat output asks again at most every 5 s while a seat runs.
+- Windows install ends in `aibd setup`: the "AIB" shortcut, start at sign-in, a background start
+  and the page opened; `aibd setup --uninstall` takes them away again.
 - Tests and knives: the Claude usage test reads the row again before saying a turn had no output
   (TO11 / TO12 on Linux again); three knives whose mutant no longer built under `-D warnings` keep
   the changed code in use (RS2, AR-H2, HR4); new knife files for host reopen, C18 and the page;
   seconds-table rows for them.
 - No database migration: from preview.11 the format is the same.
-- Not verified at this version's commit: Linux, knives on Windows, and a further set of knife files
-  that reference the changed code (see the release notes).
+- Page tests start node with background compiling turned off (node sometimes hung on exit and ran
+  knives into their time limit); a run that does not finish fails and never counts as a bite.
+- Verified: the cloud run on this version's final commit (Linux, macOS and Windows tests; knives on
+  Linux and macOS). Not verified: knives on Windows (see the release notes).
 
 ## 0.2.0-preview.11 — 2026-11-29
 

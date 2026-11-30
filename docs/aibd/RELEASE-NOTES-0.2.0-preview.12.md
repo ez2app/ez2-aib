@@ -17,6 +17,8 @@
   - 主機欄一打開就列出清單；網站的測試容器掛在它所屬伺服器的卡片下面，每個都有「收回網站鑰匙」（先確認、再指紋）。
   - 停下的席，視窗裡「停止」換成「再啟動」並用文字寫出狀態；頁面上原本叫「重開」的按鈕都改叫「再啟動」。
   - 沒有停乾淨的席多一個「再停一次」，並寫出還有幾個行程在跑。
+- **新手指引「說第一句」那一步，AI 回話後會自己打勾往下走**：preview.11 要重新整理頁面才會動。
+- **Windows 安裝的最後一步會跑 `aibd setup`**：放「AIB」捷徑、登入 Windows 時自動啟動、在背景啟動並打開網頁，裝完不用再打指令（見下面「安裝」）。
 
 ## 仍然擋不了的（請照實知道）
 - 同一台電腦、同一個帳號下別的 AI 工具（例如終端機裡的 AI）讀得到這台的夥伴鑰匙檔，可以不經 AIB 直接連進測試容器。
@@ -44,6 +46,8 @@
 - **AIB does not bring back a host seat, or a seat whose kind it cannot read, by itself**: not when aibd starts again, and not when a full account hands over to the next one. They wait for you.
 - **A host seat reaches out only to you**: it has its two host tools (`host_list` / `host_exec`), reading its mail and reading conversations. Mailing other seats, posting in conversations, the seat list, progress writes and marking mail done are refused by AIB. Its turn's answer stays in its own window and is not carried into another conversation.
 - **Page**: a host seat has its own badge and a 管主機 tag, and seats with the same name show their code; a stopped host seat, and a full-permission seat stopped by lowering it, get a line saying why with 再啟動 beside it; the host rail lists hosts as soon as it opens, with site test containers under their server's card, each with 收回網站鑰匙 (take the key back: confirm, then fingerprint); a stopped seat's window offers 再啟動 in place of 停止 and says its state in words; every seat button the page called 重開 is now 再啟動; a seat that did not stop cleanly gets 再停一次 (stop again) and the number of processes still running.
+- **The getting-started guide's "say your first thing" step ticks itself and moves on once the AI answers**; in preview.11 it needed a page reload.
+- **The Windows install ends by running `aibd setup`**: it puts an "AIB" shortcut in place, starts AIB when you sign in to Windows, starts it in the background and opens the page, so nothing is left to type (see the install section below).
 
 ### What it still cannot stop
 - Another AI tool of the same account on this computer (a terminal AI, for example) can read the partner key file and reach the test containers without AIB.
@@ -109,13 +113,13 @@ for /f "delims=" %h in ('certutil -hashfile "%D%\aibd.exe" SHA256 ^| findstr /v 
 findstr /b /i /c:"%GOT%  %F%" "%D%\SHA256SUMS" >nul || (del "%D%\aibd.exe" & echo checksum mismatch, download deleted)
 if exist "%D%\aibd.exe" "%D%\aibd.exe" --version && "%D%\aibd.exe" selfcheck && "%D%\aibd.exe" setup
 ```
+檢查碼不一致時會停下並刪掉下載的檔案，不會執行。
 
 最後一步 `aibd setup` 會自己做完剩下的事,不用再打任何指令:把程式放到 `%LOCALAPPDATA%\AIB`、登入 Windows 時自動啟動、
 在桌面和開始功能表放「AIB」捷徑、在背景啟動、打開網頁。視窗會顯示一組配對碼(網頁上已經自動填好),照網頁的提示確認;網頁進得去之後再關掉這個黑色視窗,AIB 會繼續在背景跑。
 之後要開 AIB 就點「AIB」捷徑。
 (電腦上已經有別的 `aib` 指令時不會另外放 `aib` 指令,用捷徑開。)請不要用「以系統管理員身分執行」。
 AIB 已在跑時,它會先問要不要結束舊的(按 Enter 才結束;開著的 AI 席會一起停,資料留著)。
-檢查碼不一致時會停下並刪掉下載的檔案，不會執行。
 
 **自動推進兩支程式(macOS,終端機,整段貼上;先照上面裝好 aibd)**
 ```sh
