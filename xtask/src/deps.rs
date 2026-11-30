@@ -42,6 +42,8 @@ pub type OwnDep = (
 pub const SYS_OWN_DEPS: &[OwnDep] = &[
     ("thiserror", None, "^2.0.21", &[]),
     ("libc", Some("cfg(target_os = \"macos\")"), "^0.2.191", &[]),
+    // report_fd: the Linux seat reaper's pipe (dup2 / fcntl), 08de5 11-30
+    ("libc", Some("cfg(target_os = \"linux\")"), "^0.2.191", &[]),
     (
         "windows-sys",
         Some("cfg(windows)"),
