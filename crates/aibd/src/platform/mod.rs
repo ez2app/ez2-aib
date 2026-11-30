@@ -21,6 +21,7 @@ pub mod session;
 pub mod session_unix;
 #[cfg(windows)]
 pub mod session_windows;
+pub mod subreaper;
 pub mod tree;
 
 #[cfg(unix)]
@@ -61,6 +62,12 @@ pub fn keep_child_zombies() -> Option<&'static str> {
         Step::Done(was) => was,
         Step::Unsupported { .. } | Step::NotApplicable { .. } => None,
     }
+}
+
+/// Linux: become the child subreaper of every session (3e53b RULING-linux-stop-unconfirmed
+/// 甲 M2). The first thing `run` does, before any thread or child; elsewhere `Off`.
+pub fn become_subreaper() -> subreaper::Subreaper {
+    subreaper::set_early()
 }
 
 /// The thermal sensors (R1): macOS reads T1 / T2; elsewhere both are
