@@ -419,6 +419,269 @@ pub(crate) fn customer_accounts(paths: &HostPaths, record: &Value) -> Result<Vec
         .ok_or_else(|| unknown(format!("{} names no Cloudflare account", file.display())))
 }
 
+/// What the ledger names a call of [`find_owner`] by: there is no site code yet.
+pub const OWNER_LEDGER_SITE: &str = "owner-find";
+
+/// The customer's roster, `None` when there is no file for them.
+fn tenant_roster(
+    paths: &HostPaths,
+    tenant: &str,
+) -> Result<Option<aib_cloud::roster::Roster>, String> {
+    let file = paths.rosters.join(format!("{tenant}.json"));
+    let text = match fs::read_to_string(&file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(format!(
+                "{}: {}: {}",
+                sitedns::OWNER_UNKNOWN,
+                file.display(),
+                e.kind()
+            ))
+        }
+    };
+    let records = paths.records.to_str().ok_or_else(|| {
+        format!(
+            "{}: the records directory is not text",
+            sitedns::OWNER_UNKNOWN
+        )
+    })?;
+    let codes = crate::rostercmd::site_codes(records)
+        .map_err(|e| format!("{}: {e}", sitedns::OWNER_UNKNOWN))?;
+    let codes: Vec<&str> = codes.iter().map(String::as_str).collect();
+    let roster = aib_cloud::roster::parse(&text, &codes).map_err(|b| {
+        format!(
+            "{}: {}: {}",
+            sitedns::OWNER_UNKNOWN,
+            file.display(),
+            b.as_str()
+        )
+    })?;
+    if roster.tenant_id != tenant {
+        return Err(format!(
+            "{}: {} is not {tenant}'s roster",
+            sitedns::OWNER_UNKNOWN,
+            file.display()
+        ));
+    }
+    Ok(Some(roster))
+}
+
+/// Whether the host itself must find the account of `tenant`'s first site
+/// (DESIGN-roster-in-first-site-6770f-1129 1, 5): only when they have no roster, or one
+/// that names no Cloudflare account. A roster that names accounts is never added to here.
+pub(crate) fn owner_needed(paths: &HostPaths, tenant: &str) -> Result<bool, String> {
+    Ok(tenant_roster(paths, tenant)?.is_none_or(|r| r.cloudflare_accounts.is_none()))
+}
+
+/// The Cloudflare accounts every other customer's roster names. A roster that cannot be
+/// read makes the answer unknown: an account may be another customer's.
+pub(crate) fn others_accounts(paths: &HostPaths, tenant: &str) -> Result<Vec<String>, String> {
+    let unknown = |why: String| format!("{}: {why}", sitedns::OWNER_UNKNOWN);
+    let dir = fs::read_dir(&paths.rosters)
+        .map_err(|e| unknown(format!("{}: {}", paths.rosters.display(), e.kind())));
+    let dir = match dir {
+        Ok(d) => d,
+        Err(_) if !paths.rosters.exists() => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut out = Vec::new();
+    for entry in dir {
+        let name = entry
+            .map_err(|e| unknown(e.kind().to_string()))?
+            .file_name();
+        let name = name
+            .to_str()
+            .ok_or_else(|| unknown("a roster's name is not text".to_owned()))?;
+        let Some(other) = name.strip_suffix(".json") else {
+            continue;
+        };
+        if other == tenant || other.starts_with('.') {
+            continue;
+        }
+        let roster =
+            tenant_roster(paths, other)?.ok_or_else(|| unknown(format!("{name} went away")))?;
+        out.extend(roster.cloudflare_accounts.unwrap_or_default());
+    }
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+/// The name servers the public DNS names for `name`, asked by this host (`dig`, else
+/// `host`); `None` when neither answered.
+fn public_servers(runner: &mut impl Runner, name: &str) -> Option<Vec<String>> {
+    let tidy = |l: &str| l.trim().trim_end_matches('.').to_ascii_lowercase();
+    if let Ok(out) = runner.run(&["dig", "+short", "NS", name].map(str::to_owned)) {
+        let v: Vec<String> = out.lines().map(tidy).filter(|l| !l.is_empty()).collect();
+        if !v.is_empty() {
+            return Some(v);
+        }
+    }
+    let out = runner
+        .run(&["host", "-t", "NS", name].map(str::to_owned))
+        .ok()?;
+    let v: Vec<String> = out
+        .lines()
+        .filter_map(|l| l.split(" name server ").nth(1))
+        .map(tidy)
+        .filter(|l| !l.is_empty())
+        .collect();
+    (!v.is_empty()).then_some(v)
+}
+
+/// The zone and account of `tenant`'s first site of `domain`, found by this host from the
+/// name alone ([`sitedns::pick_owner`]); what the plan and the opening record keep. Every
+/// question is a read; nothing here can be told an account.
+pub(crate) fn find_owner<R: Runner>(
+    runner: &mut R,
+    paths: &HostPaths,
+    domain: &str,
+    tenant: &str,
+) -> Result<Value, String> {
+    let text = fs::read_to_string(&paths.cloudflare)
+        .map_err(|e| format!("{KEY_UNSET}: {}: {}", paths.cloudflare.display(), e.kind()))?;
+    let (creds, _) = creds_for(&paths.cloudflare, domain, &text)?;
+    let others = others_accounts(paths, tenant)?;
+    let names = sitedns::zone_candidates(domain);
+    let mut found = Vec::new();
+    {
+        let mut cf = Cf::new(runner, creds, &paths.cf_ledger, OWNER_LEDGER_SITE);
+        for name in &names {
+            let (http, answer) = cf.call(&CfCall::FindZones { name: name.clone() }, None)?;
+            if http == 401 || http == 403 {
+                return Err(format!("{}: the zones of {name}", sitedns::KEY_REFUSED));
+            }
+            found.push(if http == 200 {
+                sitedns::found_zones_from(&answer)
+            } else {
+                None
+            });
+        }
+    }
+    let public: std::collections::HashMap<&str, Option<Vec<String>>> = names
+        .iter()
+        .map(|n| (n.as_str(), public_servers(runner, n)))
+        .collect();
+    let ask = |n: &str| public.get(n).cloned().flatten();
+    let owner =
+        sitedns::pick_owner(domain, &found, &ask, &others).map_err(|w| format!("{w}: {domain}"))?;
+    Ok(json!({
+        "zone": owner.zone.name,
+        "account": owner.zone.account,
+        "account_name": sitedns::account_name_shown(&owner.account_name),
+    }))
+}
+
+/// The roster the DNS step of a first site writes: the opening found its account
+/// (`roster_new`, from the plan), this host finds it again now and the two must be the same
+/// account; then the customer's roster gets that one account (a new file, or the field
+/// added to a roster without one, nothing else of it changed), and is read back strictly.
+/// `Ok(None)` when there is nothing to write (no `roster_new`, or the roster names accounts
+/// by now: it is then used as it is). The answer is what the opening record keeps.
+pub(crate) fn write_first_roster<R: Runner>(
+    runner: &mut R,
+    paths: &HostPaths,
+    domain: &str,
+    record: &Value,
+) -> Result<Option<Value>, String> {
+    let Some(planned) = record.get("roster_new").filter(|v| v.is_object()) else {
+        return Ok(None);
+    };
+    let tenant = record_tenant(record).ok_or_else(|| {
+        format!(
+            "{}: the opening record names no customer",
+            sitedns::OWNER_UNKNOWN
+        )
+    })?;
+    if !owner_needed(paths, tenant)? {
+        return Ok(None);
+    }
+    let now = find_owner(runner, paths, domain, tenant)?;
+    if now["account"] != planned["account"] || now["zone"] != planned["zone"] {
+        return Err(format!(
+            "plan_changed: the zone of {domain} is not in the account the plan found any more; nothing was written"
+        ));
+    }
+    let account = now["account"].as_str().ok_or("plan_changed: no account")?;
+    let file = paths.rosters.join(format!("{tenant}.json"));
+    let (doc, made) = match fs::read_to_string(&file) {
+        Ok(text) => {
+            let mut v: Value = serde_json::from_str(&text)
+                .map_err(|e| format!("{}: {}: {e}", sitedns::OWNER_UNKNOWN, file.display()))?;
+            if v.get("cloudflare_accounts").is_some() {
+                return Ok(None);
+            }
+            v["cloudflare_accounts"] = json!([account]);
+            (v, false)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (
+            json!({"tenant_id": tenant, "cloudflare_accounts": [account], "members": []}),
+            true,
+        ),
+        Err(e) => {
+            return Err(format!(
+                "{}: {}: {}",
+                sitedns::OWNER_UNKNOWN,
+                file.display(),
+                e.kind()
+            ))
+        }
+    };
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())? + "\n";
+    write_roster_file(paths, &file, &text, made)?;
+    // read back as the DNS step reads it: the account must be the one written
+    let back = tenant_roster(paths, tenant)?.and_then(|r| r.cloudflare_accounts);
+    if back.as_deref() != Some(&[account.to_owned()][..]) {
+        return Err(format!(
+            "{}: {} does not read back as written",
+            sitedns::OWNER_UNKNOWN,
+            file.display()
+        ));
+    }
+    Ok(Some(json!({
+        "file": file.display().to_string(),
+        "made": made,
+        "sha256": crate::opstore::sha256_hex(text.as_bytes())?,
+        "account": account,
+    })))
+}
+
+/// A roster written whole through a file beside it: a new one only when none is there
+/// (another writer's file is never replaced), an existing one keeping its mode.
+fn write_roster_file(paths: &HostPaths, file: &Path, text: &str, made: bool) -> Result<(), String> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    fs::create_dir_all(&paths.rosters).map_err(|e| format!("{}: {e}", paths.rosters.display()))?;
+    let mode = if made {
+        0o600
+    } else {
+        fs::metadata(file)
+            .map_err(|e| format!("{}: {e}", file.display()))?
+            .permissions()
+            .mode()
+            & 0o777
+    };
+    let tmp = file.with_extension("json.tmp");
+    let _ = fs::remove_file(&tmp);
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(&tmp)
+        .map_err(|e| format!("{}: {e}", tmp.display()))?;
+    f.write_all(text.as_bytes())
+        .and_then(|()| f.sync_all())
+        .map_err(|e| format!("{}: {e}", tmp.display()))?;
+    if made {
+        // a hard link fails when the name is taken: a roster made meanwhile is kept
+        fs::hard_link(&tmp, file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let _ = fs::remove_file(&tmp);
+    } else {
+        fs::rename(&tmp, file).map_err(|e| format!("{}: {e}", file.display()))?;
+    }
+    Ok(())
+}
+
 /// Every zone the customer's accounts have under the names a zone of `domain` may have.
 pub(crate) fn customer_zones<R: Runner>(
     cf: &mut Cf<'_, R>,
@@ -517,6 +780,11 @@ pub fn dns_step(
         )
     })?;
     let entry_account = env_get(&text, ENTRY_ACCOUNT_KEY);
+    // a first site whose plan found its account: the roster is written now, before any add
+    if let Some(made) = write_first_roster(runner, paths, &domain, record)? {
+        record["roster_made"] = made;
+        crate::sitecreatecmd::write_record(&paths.creating, &spec.code, record)?;
+    }
     let accounts = customer_accounts(paths, record)?;
     let mut cf = Cf::new(runner, creds, &paths.cf_ledger, &spec.code).with_entry(entry.clone());
     let zones = customer_zones(&mut cf, &accounts, &domain)?;
@@ -710,6 +978,8 @@ mod tests {
         zones_http: u16,
         /// deletes are answered but not done
         lose_deletes: bool,
+        /// what the public DNS names as the name servers of any name; `None`: no answer
+        public_ns: Option<&'static str>,
     }
 
     impl FakeCf {
@@ -717,7 +987,7 @@ mod tests {
             FakeCf {
                 fed: Vec::new(),
                 argv: Vec::new(),
-                zones: json!([{"id": ZID, "name": "example.com", "status": "active", "account": {"id": ACC}}]),
+                zones: json!([{"id": ZID, "name": "example.com", "status": "active", "account": {"id": ACC, "name": "Acme Ltd"}, "name_servers": ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"]}]),
                 ssl: "full",
                 records: vec![
                     json!({"id": RID, "type": "MX", "name": "example.com", "content": "mail.example.com", "proxied": false, "comment": null}),
@@ -725,6 +995,7 @@ mod tests {
                 lose_adds: false,
                 zones_http: 200,
                 lose_deletes: false,
+                public_ns: Some("ada.ns.cloudflare.com.\nbob.ns.cloudflare.com.\n"),
             }
         }
         fn deletes(&self) -> usize {
@@ -750,8 +1021,12 @@ mod tests {
     }
 
     impl Runner for FakeCf {
-        fn run(&mut self, _argv: &[String]) -> Result<String, String> {
-            Err("not a curl call".to_owned())
+        fn run(&mut self, argv: &[String]) -> Result<String, String> {
+            self.argv.push(argv.to_vec());
+            match (argv.first().map(String::as_str), self.public_ns) {
+                (Some("dig"), Some(ns)) => Ok(ns.to_owned()),
+                _ => Err("not answered".to_owned()),
+            }
         }
         fn run_input(&mut self, argv: &[String], input: &[u8]) -> Result<String, String> {
             let config = String::from_utf8(input.to_vec()).unwrap();
@@ -767,20 +1042,26 @@ mod tests {
                         json!({"success": false, "errors": [{"code": 9109}]}),
                     )
                 } else {
-                    let name = path.split("name=").nth(1).unwrap();
-                    let acc = path
-                        .split("account.id=")
+                    let name = path
+                        .split("name=")
                         .nth(1)
                         .unwrap()
                         .split('&')
                         .next()
                         .unwrap();
+                    // FindZones names no account: every account the key reaches answers
+                    let acc = path
+                        .split("account.id=")
+                        .nth(1)
+                        .map(|a| a.split('&').next().unwrap());
                     let list: Vec<Value> = self
                         .zones
                         .as_array()
                         .unwrap()
                         .iter()
-                        .filter(|z| z["name"] == name && z["account"]["id"] == acc)
+                        .filter(|z| {
+                            z["name"] == name && acc.is_none_or(|a| z["account"]["id"] == a)
+                        })
                         .cloned()
                         .collect();
                     (200, json!({"success": true, "result": list}))
@@ -1675,5 +1956,154 @@ mod tests {
             listed
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    // ------------------------------------------------ a first site's roster (roster-in-open)
+
+    const NEW_T: &str = "t-bbb";
+
+    fn first_opening() -> Value {
+        json!({"site": CODE, "ct": 131, "hosts": DOMAIN, "tenant_id": NEW_T, "step": "licenses",
+               "roster_new": {"zone": "example.com", "account": ACC, "account_name": "Acme Ltd"}})
+    }
+
+    /// A first site's owner is found from the name alone: no call names an account.
+    #[test]
+    fn a_first_site_s_owner_is_found_from_the_name_alone() {
+        let root = scratch("ro-find");
+        let p = paths(&root);
+        fs::remove_file(p.rosters.join("t-aaa.json")).unwrap();
+        let mut cf = FakeCf::new();
+        assert!(owner_needed(&p, NEW_T).unwrap());
+        let got = find_owner(&mut cf, &p, DOMAIN, NEW_T).unwrap();
+        assert_eq!(got["account"], ACC);
+        assert_eq!(got["zone"], "example.com");
+        assert_eq!(got["account_name"], "Acme Ltd");
+        assert!(
+            cf.fed.iter().all(|c| !c.contains("account.id")),
+            "a FindZones call named an account"
+        );
+        assert!(ledger(&p).iter().all(|l| l["site"] == OWNER_LEDGER_SITE));
+    }
+
+    /// The stops: the zone is in another customer's account; the public DNS does not
+    /// delegate the name to it; the public DNS did not answer; no zone at all.
+    #[test]
+    fn a_first_site_s_owner_stops_rather_than_guess() {
+        let root = scratch("ro-stops");
+        let p = paths(&root);
+        // t-aaa's roster names ACC: the zone is another customer's
+        let e = find_owner(&mut FakeCf::new(), &p, DOMAIN, NEW_T).unwrap_err();
+        assert!(e.starts_with(sitedns::ACCOUNT_OF_ANOTHER), "{e}");
+        fs::remove_file(p.rosters.join("t-aaa.json")).unwrap();
+        let mut cf = FakeCf::new();
+        cf.public_ns = Some("ns1.elsewhere.example.\nns2.elsewhere.example.\n");
+        let e = find_owner(&mut cf, &p, DOMAIN, NEW_T).unwrap_err();
+        assert!(e.starts_with(sitedns::ZONE_NOT_DELEGATED), "{e}");
+        let mut cf = FakeCf::new();
+        cf.public_ns = None;
+        let e = find_owner(&mut cf, &p, DOMAIN, NEW_T).unwrap_err();
+        assert!(e.starts_with(sitedns::ZONE_NOT_DELEGATED), "{e}");
+        let mut cf = FakeCf::new();
+        cf.zones = json!([]);
+        let e = find_owner(&mut cf, &p, DOMAIN, NEW_T).unwrap_err();
+        assert!(e.starts_with(sitedns::ZONE_NOT_FOUND), "{e}");
+    }
+
+    /// A roster that names accounts is used as it is: the host never adds one to it.
+    #[test]
+    fn a_roster_that_names_accounts_is_never_added_to() {
+        let root = scratch("ro-named");
+        let p = paths(&root);
+        assert!(!owner_needed(&p, "t-aaa").unwrap());
+        let before = fs::read(p.rosters.join("t-aaa.json")).unwrap();
+        let mut rec = first_opening();
+        rec["tenant_id"] = json!("t-aaa");
+        assert_eq!(
+            write_first_roster(&mut FakeCf::new(), &p, DOMAIN, &rec).unwrap(),
+            None
+        );
+        assert_eq!(fs::read(p.rosters.join("t-aaa.json")).unwrap(), before);
+    }
+
+    /// The dns step of a first site writes the roster before any add, with the one account
+    /// found again; a new roster has that account and no member, mode 600.
+    #[test]
+    fn the_dns_step_of_a_first_site_writes_its_roster_first() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = scratch("ro-write");
+        let p = paths(&root);
+        fs::remove_file(p.rosters.join("t-aaa.json")).unwrap();
+        let mut cf = FakeCf::new();
+        let mut rec = first_opening();
+        dns_step(&mut cf, &p, &spec(), &mut rec).unwrap();
+        let file = p.rosters.join(format!("{NEW_T}.json"));
+        let roster: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            roster,
+            json!({"tenant_id": NEW_T, "cloudflare_accounts": [ACC], "members": []})
+        );
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(rec["roster_made"]["made"], true);
+        assert_eq!(rec["roster_made"]["account"], ACC);
+        assert_eq!(saved(&p)["roster_made"], rec["roster_made"]);
+        assert!(rec["dns"]["done"].is_u64());
+        // the first add comes after the roster was written: every FindZones is before it
+        let first_post = cf
+            .fed
+            .iter()
+            .position(|c| c.contains("request = \"POST\""))
+            .unwrap();
+        assert!(cf.fed[first_post..]
+            .iter()
+            .all(|c| !c.contains("&status=active\"")));
+    }
+
+    /// A roster without the field gets that one field; nothing else of it changes, its
+    /// mode stays.
+    #[test]
+    fn a_roster_without_accounts_gets_only_the_field() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = scratch("ro-field");
+        let p = paths(&root);
+        fs::remove_file(p.rosters.join("t-aaa.json")).unwrap();
+        let file = p.rosters.join(format!("{NEW_T}.json"));
+        fs::write(
+            &file,
+            json!({"tenant_id": NEW_T, "members": [], "emails": ["a@example.test"]}).to_string(),
+        )
+        .unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        let made = write_first_roster(&mut FakeCf::new(), &p, DOMAIN, &first_opening())
+            .unwrap()
+            .unwrap();
+        assert_eq!(made["made"], false);
+        let roster: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            roster,
+            json!({"tenant_id": NEW_T, "members": [], "emails": ["a@example.test"], "cloudflare_accounts": [ACC]})
+        );
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+    }
+
+    /// The account found at the dns step is not the plan's: nothing is written, no add made.
+    #[test]
+    fn an_owner_that_moved_since_the_plan_writes_nothing() {
+        let root = scratch("ro-moved");
+        let p = paths(&root);
+        fs::remove_file(p.rosters.join("t-aaa.json")).unwrap();
+        let mut cf = FakeCf::new();
+        let mut rec = first_opening();
+        rec["roster_new"]["account"] = json!(OTHER);
+        let e = dns_step(&mut cf, &p, &spec(), &mut rec).unwrap_err();
+        assert!(e.starts_with("plan_changed"), "{e}");
+        assert!(!p.rosters.join(format!("{NEW_T}.json")).exists());
+        assert_eq!(cf.adds(), 0);
     }
 }
