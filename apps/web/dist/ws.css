@@ -2420,3 +2420,4 @@ label.rvr{cursor:pointer}
 .ezplan{display:flex;flex-direction:column;gap:5px}
 .ezkv.warn b{color:var(--gold)}
 .ezbar{height:6px;border-radius:3px;background:var(--line2);overflow:hidden}.ezbar i{display:block;height:100%;background:#3ecf8e}.ezbar.warn i{background:var(--gold)}
+.ezbar i.p0{width:0%}.ezbar i.p1{width:10%}.ezbar i.p2{width:20%}.ezbar i.p3{width:30%}.ezbar i.p4{width:40%}.ezbar i.p5{width:50%}.ezbar i.p6{width:60%}.ezbar i.p7{width:70%}.ezbar i.p8{width:80%}.ezbar i.p9{width:90%}.ezbar i.p10{width:100%}

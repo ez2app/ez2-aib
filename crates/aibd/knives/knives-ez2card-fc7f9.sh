@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fc7f9 Ez2 主機:貼測試碼卡(ebab8 11-30 15:08;IFACE-page-ez2-testcode-fc7f9):只顯示代號、三個唯讀動作、私鑰不送、不指到終端機
+# fc7f9 Ez2 主機:貼測試碼卡(ebab8 11-30 15:08)+ r2 網站為主(第四題定稿第 6 / 10 / 11 節,Andy 11-30 23:0x 定案):私鑰不送、四個唯讀動作、網址才畫、方案未載明不猜、不指到終端機
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.
 set -u
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -20,18 +20,18 @@ k 'if (!code) { E.msg = { bad: true, text: ezErr('\''ez2_code_shape'\'') }; retu
 k 'E.code = '\'''\''; E.form = false;' 'E.form = false;'
 # EZ5 原文錯誤直接顯示
 k 'const ezWhy = (e) => ezErr(ezCodeOf(e));' 'const ezWhy = (e) => String((e && e.code) || '\'''\'');'
-# EZ6 輸出不遮 IPv4
-k '.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '\''〔…〕'\'')' ''
-# EZ7 輸出不跳脫
-k '${esc(R.text || ezW('\''empty'\''))}' '${R.text || ezW('\''empty'\'')}'
-# EZ8 容器代號不核形狀就送
-k 'if (!/^[a-z2-7]{8}$/.test(ct)) {' 'if (!ct) {'
+# EZ6 錯誤來源不核 slug 形狀(路徑、IP 會上畫面)
+k '/^[a-z0-9][a-z0-9_-]{0,39}$/.test(v) ? v : '"'"'—'"'"'' 'v ? String(v) : '"'"'—'"'"''
+# EZ7 網站列不核網址(容器代號 / 標記會上畫面)
+k 'domain: ezDom(x.domain), health' 'domain: String(x.domain || '"'"''"'"'), health'
+# EZ8 唯讀動作不核名單
+k 'if (!EZ_READ.includes(action) || ' 'if (false || '
 # EZ9 清單收任何列
 k 'r.hosts.filter(ezOk)' 'r.hosts.filter(Boolean)'
 # EZ10 過期的卡鈕還能按
 k 'dead = gone || noway;' 'dead = gone;'
-# EZ11 拿掉不先問
-k 'else if (k === '\''del'\'') { E.del = id; render(); }' 'else if (k === '\''del'\'') await ezRemove(id);'
+# EZ11 移除不先問
+k 'else if (k === '"'"'del'"'"') { E.menu = '"'"''"'"'; E.del = id; render(); }' 'else if (k === '"'"'del'"'"') { E.menu = '"'"''"'"'; await ezRemove(id); }'
 # EZ12 沒接進主機區
 k 'if (typeof ezHtml === '\''function'\'') m.th += ezHtml();' ''
 # EZ13 按鈕沒接
@@ -42,8 +42,8 @@ k 'S.ez[e.target.dataset.ezf] = e.target.value; return;' 'return;'
 k "startsWith('ssh-ed25519-cert-v01@openssh.com') ? t : '';" "startsWith('ssh-ed25519-cert-v01@openssh.com') ? t.split(/\\s+/).slice(0, 2).join(' ') : '';"
 # EZ16 打開貼碼框不備鑰匙
 k 'if (hasAct('\''ez2_host_key'\'') !== true) return;' 'return;'
-# EZ17 動作名照舊寫法送
-k 'ct_status: '\''ct-status'\'', disk' 'ct_status: '\''ct_status'\'', disk'
+# EZ17 登入後台在第 2 / 3 批前就能按
+k 'class="go" disabled title=' 'class="go" title='
 # EZ18 私鑰按加入前還留在框裡
 k 'if (typeof ezTyped === '\''function'\'' && ezTyped(e.target)) return; ' ''
 # EZ19 PuTTY 私鑰不認得
@@ -58,18 +58,18 @@ k 'const r = await act('\''ez2_host_remove'\'', { id });' 'const r = await finge
 k 'F || H.list === null || ezAny ?' 'F || H.list === null ?'
 # EZ24 指引遮罩蓋住 Ez2 主機區
 k 'if (r && r.width && r.height) holes.push(gRect(r, 4));' ''
-# EZ25 鈕高回到 21px
-kc '.ezbox .k,.ezbox .go{min-height:44px;' '.ezbox .k,.ezbox .go{min-height:21px;'
+# EZ25 網站列高回到 21px
+kc '.ezli{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;' '.ezli{display:flex;align-items:center;gap:8px;width:100%;min-height:21px;'
 # EZ26 太長的貼上也送
 k 'return t.length <= 4096 &&' 'return t.length <= 8192 &&'
-# EZ27 用量不出總和那一行
-k "if (action === 'disk') R.disk = ezDisk(r.disk);" ''
-# EZ28 上限沒給時寫成一個數字
-k "d.cap === null ? ezW('dCapNone') :" "d.cap === null ? ezW('dCap', ezGB(0)) :"
-# EZ29 讀不到的台數不說
-k ".concat(d.unknown > 0 ? [ezW('dUnk', d.unknown)] : [])" ''
-# EZ30 負數 / 非整數也當用量
-k "Number.isSafeInteger(v) && v >= 0 ? v : null" "typeof v === 'number' ? v : null"
+# EZ27 讀不到的記憶體寫成數字
+k '(ezNum(u.mem_used) === null ? ezW('"'"'unread'"'"') :' '(false ? ezW('"'"'unread'"'"') :'
+# EZ28 方案沒寫網站數時寫成 0
+k 'ezNum(P.sites_cap) !== null ? String(P.sites_cap) : ezW('"'"'pNone'"'"')' 'String(P.sites_cap || 0)'
+# EZ29 方案到期日沒寫時拿卡效期頂上(兩個日期混在一起)
+k 'kv(ezW('"'"'pTerm'"'"'), term || ezW('"'"'pNone'"'"'))' 'kv(ezW('"'"'pTerm'"'"'), term || ezDay(h.expires_at))'
+# EZ30 負數 / 非數字也當用量(CPU -3% 上畫面)
+k 'typeof v === '"'"'number'"'"' && isFinite(v) && v >= 0 ? v : null' 'typeof v === '"'"'number'"'"' ? v : null'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ez2card-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ez2card-fc7f9: 全咬"
