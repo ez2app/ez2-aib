@@ -154,5 +154,4 @@ Windows:這個預覽版的自動推進只會列清單(`aib-drive next`),不發�
 
 ## 移除
 
-macOS:`~/.local/bin/aibd uninstall --yes`(有裝自動推進的話，也照上面移除)· Windows:`Remove-Item -Recurse "$env:LOCALAPPDATA\aibd"`
- · Windows:先跑 `& "$env:LOCALAPPDATA\AIB\aibd.exe" setup --uninstall`(拿掉登入自動啟動、「AIB」捷徑、PATH 那一段和「設定 > 應用程式」裡的項目),在工作管理員結束 `aibd.exe`,再刪 `%LOCALAPPDATA%\AIB` 和 `%LOCALAPPDATA%\aibd`(資料夾 `%LOCALAPPDATA%\Ez2\AIB\data` 不在其中、會留著)
+macOS:`~/.local/bin/aibd uninstall --yes`(有裝自動推進的話，也照上面移除)· Windows:先跑 `& "$env:LOCALAPPDATA\AIB\aibd.exe" setup --uninstall`(拿掉登入自動啟動、「AIB」捷徑、PATH 那一段和「設定 > 應用程式」裡的項目),在工作管理員結束 `aibd.exe`,再刪 `%LOCALAPPDATA%\AIB` 和 `%LOCALAPPDATA%\aibd`(資料夾 `%LOCALAPPDATA%\Ez2\AIB\data` 不在其中、會留著)
