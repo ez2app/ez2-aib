@@ -44,3 +44,13 @@ u '        .filter(|c| !hidden(*c))' '        .filter(|c| !hidden(*c) || c.len_u
 u '    let hosts = live.iter().filter(|(_, host)| *host != Some(false)).count();' '    let hosts = live.iter().filter(|(_, host)| *host == Some(true)).count();' seats_an_upgrade_stops_are_counted
 # UC-K15 an ended session is counted as one an upgrade stops
 u '        .filter(|(state, _)| matches!(*state, "running" | "pending"))' '        .filter(|(state, _)| !state.is_empty())' seats_an_upgrade_stops_are_counted
+# UC-K16 any seen version quiets the mark (Andy 11-30 丙: only the very version clicked)
+u '    let s = latest.is_some() && latest == seen;' '    let s = latest.is_some() && seen.is_some();' a_seen_mark_is_for_one_version
+# UC-K17 a version other than the newest kept can be marked seen
+u '    parse(version).is_some() && kept_latest == Some(version)' '    parse(version).is_some() && kept_latest.is_some()' a_seen_mark_is_for_one_version
+# UC-K18 a user folder page marks the newer version seen
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
+  '            if seen_from_user_page {' \
+  '            if seen_from_user_page && false {' \
+  --expect-fail only_the_built_in_page_is_told_about_a_newer_aibd \
+  -- cargo test -p aibd --locked --test update_check_userpage only_the_built_in_page_is_told_about_a_newer_aibd

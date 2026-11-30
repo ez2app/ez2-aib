@@ -55,6 +55,9 @@ pub const SWITCH: &str = "update_check";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 /// The page asks for the versions between this one and the newest, with their notes.
 pub const COMPARE: &str = "update_compare";
+/// The page says the person has seen the newer version's mark (Andy 11-30 11:0x 丙: the red
+/// dot and its breathing stop once clicked, and light again only after AIB restarts).
+pub const SEEN: &str = "update_seen";
 /// One release text at most this many bytes after cleaning.
 pub const NOTE_MAX: usize = 20 * 1024;
 /// All release texts in one answer at most this many bytes.
@@ -244,6 +247,9 @@ struct Kept {
 }
 
 static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+/// The newer version the person has seen the mark of; in memory only, so a restart of aibd
+/// lights the mark again (no file).
+static SEEN_VER: Mutex<Option<String>> = Mutex::new(None);
 /// One ask at a time: a second page call waits for the first one's answer instead of starting
 /// its own curl or slipping past the 5-minute floor (3e53b REVIEW-updcheck L1).
 static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -275,6 +281,54 @@ fn switched_off() -> bool {
     crate::bridge_cfg::dir().is_some_and(|d| crate::bridge_cfg::switch_off(&d, SWITCH))
 }
 
+/// `answer` with `seen`: whether its newer version is the one the person has seen the mark of.
+pub fn with_seen(mut a: Value, seen: Option<&str>) -> Value {
+    let latest = a.get("latest").and_then(Value::as_str);
+    let s = latest.is_some() && latest == seen;
+    a["seen"] = json!(s);
+    a
+}
+
+fn seen_now() -> Option<String> {
+    SEEN_VER.lock().ok().and_then(|s| s.clone())
+}
+
+/// Whether `version` may be marked seen: exactly the newest version the last check kept.
+pub fn seen_ok(version: &str, kept_latest: Option<&str>) -> bool {
+    parse(version).is_some() && kept_latest == Some(version)
+}
+
+/// `{"type":"update_seen","version":…}`: remember in memory that the person saw the mark of
+/// `version`, which must be the newest the last check kept (`not_the_latest` otherwise).
+pub async fn seen_act(body: Value) -> Response {
+    if switched_off() {
+        return Json(json!({"current": CURRENT, "disabled": true})).into_response();
+    }
+    let version = body
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let latest = KEPT.lock().ok().and_then(|k| {
+        k.as_ref().and_then(|k| {
+            k.answer
+                .get("latest")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+    });
+    if !seen_ok(version, latest.as_deref()) {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            Json(json!({"error": "not_the_latest"})),
+        )
+            .into_response();
+    }
+    if let Ok(mut s) = SEEN_VER.lock() {
+        *s = Some(version.to_owned());
+    }
+    Json(json!({"seen": true, "version": version})).into_response()
+}
+
 /// `{"type":"update_check","force":bool?}`: read only.
 pub async fn act(body: Value) -> Response {
     if switched_off() {
@@ -282,12 +336,12 @@ pub async fn act(body: Value) -> Response {
     }
     let force = body.get("force").and_then(Value::as_bool) == Some(true);
     if let Some(a) = kept(force) {
-        return Json(a).into_response();
+        return Json(with_seen(a, seen_now().as_deref())).into_response();
     }
     let _one = ASKING.lock().await;
     // a call that waited here finds what the one before it kept
     if let Some(a) = kept(force) {
-        return Json(a).into_response();
+        return Json(with_seen(a, seen_now().as_deref())).into_response();
     }
     let got = tokio::task::spawn_blocking(fetch)
         .await
@@ -301,7 +355,7 @@ pub async fn act(body: Value) -> Response {
             list: got.ok(),
         });
     }
-    Json(a).into_response()
+    Json(with_seen(a, seen_now().as_deref())).into_response()
 }
 
 /// Characters that change how text shows without showing themselves: bidi embeddings,
@@ -631,6 +685,24 @@ mod tests {
         ];
         assert_eq!(seat_counts(&rows), (3, 2));
         assert_eq!(seat_counts(&[]), (0, 0));
+    }
+
+    /// UC11 (Andy 11-30 丙): the mark is seen only for the very version clicked; a check that
+    /// finds a newer one lights it again; only the newest kept version can be marked seen.
+    #[test]
+    fn a_seen_mark_is_for_one_version() {
+        let a = json!({"latest": "0.2.0-preview.13"});
+        assert_eq!(with_seen(a.clone(), Some("0.2.0-preview.13"))["seen"], true);
+        assert_eq!(
+            with_seen(a.clone(), Some("0.2.0-preview.12"))["seen"],
+            false
+        );
+        assert_eq!(with_seen(a, None)["seen"], false);
+        assert_eq!(with_seen(json!({"latest": null}), None)["seen"], false);
+        assert!(seen_ok("0.2.0-preview.13", Some("0.2.0-preview.13")));
+        assert!(!seen_ok("0.2.0-preview.12", Some("0.2.0-preview.13")));
+        assert!(!seen_ok("0.2.0-preview.13", None));
+        assert!(!seen_ok("x", Some("x")));
     }
 
     #[test]

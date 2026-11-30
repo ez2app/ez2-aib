@@ -23,6 +23,9 @@ async fn only_the_built_in_page_is_told_about_a_newer_aibd() {
     let ask = serde_json::json!({"type": "update_check"}).to_string();
     // DESIGN-update-notice r3–r5 U1: update_compare sits behind the same gate
     let cmp = serde_json::json!({"type": "update_compare"}).to_string();
+    // Andy 11-30 丙: update_seen too
+    let seen =
+        serde_json::json!({"type": "update_seen", "version": "0.2.0-preview.99"}).to_string();
 
     let web = data.join("web");
     std::fs::create_dir_all(&web).unwrap();
@@ -43,6 +46,9 @@ async fn only_the_built_in_page_is_told_about_a_newer_aibd() {
         );
         let r = d.call("POST", "/api/v1/act", Some(cred), Some(&cmp)).await;
         assert_eq!(r.code, 403, "reason: compare_told_{who} {}", r.body);
+        assert!(r.body.contains("page_only"), "{}", r.body);
+        let r = d.call("POST", "/api/v1/act", Some(cred), Some(&seen)).await;
+        assert_eq!(r.code, 403, "reason: seen_taken_{who} {}", r.body);
         assert!(r.body.contains("page_only"), "{}", r.body);
     }
 
@@ -86,6 +92,13 @@ async fn only_the_built_in_page_is_told_about_a_newer_aibd() {
             r.body
         );
     }
+    let r = d.call("POST", "/api/v1/act", Some(&tok), Some(&seen)).await;
+    assert_eq!(r.code, 400, "reason: seen_taken_seat_token {}", r.body);
+    assert!(
+        !r.body.contains("\"seen\""),
+        "reason: seen_seat_token {}",
+        r.body
+    );
     let r = d.call("POST", "/api/v1/act", Some(&tok), Some(&cmp)).await;
     assert_eq!(r.code, 400, "reason: compare_told_seat_token {}", r.body);
     assert!(
