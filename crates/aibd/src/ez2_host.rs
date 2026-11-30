@@ -345,6 +345,26 @@ pub enum Arg {
 pub enum Out {
     /// The gate's lines through [`clean`]: its own alphabet, at most 64 of 80.
     Lines,
+    /// [`Out::Lines`] and `sites: [{domain, state}]` ([`sites_of`]).
+    Sites,
+    /// [`Out::Lines`] and `usage: [{domain, disk_used, …}]` ([`usage_of`]).
+    Usage,
+    /// [`Out::Lines`] and `backup: [{domain, day}]` ([`backup_of`]).
+    Backup,
+    /// [`Out::Lines`] and `plan: {disk_cap, term, sites}` ([`plan_of`]).
+    Plan,
+}
+
+impl Out {
+    fn word(self) -> &'static str {
+        match self {
+            Out::Lines => "lines",
+            Out::Sites => "sites",
+            Out::Usage => "usage",
+            Out::Backup => "backup",
+            Out::Plan => "plan",
+        }
+    }
 }
 
 /// One action an Ez2 host card can ask its host's gate for (DECISION-council-ez2scope 0b).
@@ -365,7 +385,9 @@ pub struct Action {
     pub out: Out,
 }
 
-/// Every action a card has. Batch 0: the three read-only ones, as before.
+/// Every action a card has. Batch 0: the three read-only ones, as before. Batch 1
+/// (DECISION-council-ez2scope r1 §3 F2 / F3 / F6a, §10; DESIGN-ez2host-batch1-shapes-6770f-1130
+/// §2): four more read-only ones, answered by main domain.
 pub const ACTIONS: &[Action] = &[
     Action {
         name: "status",
@@ -391,7 +413,195 @@ pub const ACTIONS: &[Action] = &[
         finger: false,
         out: Out::Lines,
     },
+    Action {
+        name: "sites",
+        arg: Arg::None,
+        min_role: "viewer",
+        writes: false,
+        finger: false,
+        out: Out::Sites,
+    },
+    Action {
+        name: "usage",
+        arg: Arg::None,
+        min_role: "viewer",
+        writes: false,
+        finger: false,
+        out: Out::Usage,
+    },
+    Action {
+        name: "backup",
+        arg: Arg::None,
+        min_role: "viewer",
+        writes: false,
+        finger: false,
+        out: Out::Backup,
+    },
+    Action {
+        name: "plan",
+        arg: Arg::None,
+        min_role: "viewer",
+        writes: false,
+        finger: false,
+        out: Out::Plan,
+    },
 ];
+
+/// A main domain as the gate names it: lowercase LDH labels, dotted, at most 47 (the gate's
+/// DOMAIN_MAX). A line naming anything else is left out, never guessed at.
+fn domain_ok(s: &str) -> bool {
+    let labels: Vec<&str> = s.split('.').collect();
+    s.len() <= 47
+        && labels.len() >= 2
+        && labels.iter().all(|l| {
+            !l.is_empty()
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.bytes()
+                    .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+        })
+}
+
+/// A gate number: plain digits, a u64.
+fn num_of(s: &str) -> Option<u64> {
+    if s.is_empty() || s.len() > 20 || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok()
+}
+
+/// A gate day `YYYY-MM-DD` (month 1–12, day 1–31).
+fn day_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    let d = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && d(0..4)
+        && d(5..7)
+        && d(8..10)
+        && (1..=12).contains(&s[5..7].parse::<u8>().unwrap_or(0))
+        && (1..=31).contains(&s[8..10].parse::<u8>().unwrap_or(0))
+}
+
+/// One value for the card (DECISION F3; f163c: 讀不到 / 0 / 未載明 are three things): a number;
+/// `null` = the host could not read it (`unknown`, or no line); `"none"` = there is none (no
+/// limit, not in the plan, no backup) — only where `none_ok`.
+fn value_of(w: &str, none_ok: bool) -> Value {
+    match (w, num_of(w)) {
+        (_, Some(n)) => json!(n),
+        ("none", _) if none_ok => json!("none"),
+        _ => Value::Null,
+    }
+}
+
+/// The site row for `domain` in `rows` (in the order first seen), made when new.
+fn row_for<'a>(rows: &'a mut Vec<Value>, domain: &str, blank: &Value) -> &'a mut Value {
+    let at = rows
+        .iter()
+        .position(|r| r["domain"] == domain)
+        .unwrap_or_else(|| {
+            let mut r = blank.clone();
+            r["domain"] = json!(domain);
+            rows.push(r);
+            rows.len() - 1
+        });
+    &mut rows[at]
+}
+
+/// `sites`: `site <domain> <running|stopped|unknown>` ⇒ `[{domain, state}]`; any other state
+/// word is `unknown`.
+pub fn sites_of(lines: &[String]) -> Value {
+    let mut rows = Vec::new();
+    for l in lines {
+        if let ["site", d, st] = l.split(' ').collect::<Vec<_>>()[..] {
+            if domain_ok(d) && !rows.iter().any(|r: &Value| r["domain"] == d) {
+                let st = if matches!(st, "running" | "stopped") {
+                    st
+                } else {
+                    "unknown"
+                };
+                rows.push(json!({"domain": d, "state": st}));
+            }
+        }
+    }
+    Value::Array(rows)
+}
+
+/// `usage`: `disk <domain> <used> <size>`, `mem <domain> <used> <cap>`, `cpu <domain> <used>
+/// <cap>` (thousandths of one core) ⇒ `[{domain, disk_used, disk_size, mem_used, mem_cap,
+/// cpu_used, cpu_cap}]`; a part with no line, `unknown` or not a number is `null`, never 0.
+pub fn usage_of(lines: &[String]) -> Value {
+    let blank = json!({
+        "domain": null, "disk_used": null, "disk_size": null, "mem_used": null,
+        "mem_cap": null, "cpu_used": null, "cpu_cap": null,
+    });
+    let mut rows: Vec<Value> = Vec::new();
+    for l in lines {
+        let f: Vec<&str> = l.split(' ').collect();
+        let [kind, d, a, b] = f[..] else { continue };
+        if !domain_ok(d) {
+            continue;
+        }
+        let (ka, kb, cap_none) = match kind {
+            "disk" => ("disk_used", "disk_size", false),
+            "mem" => ("mem_used", "mem_cap", true),
+            "cpu" => ("cpu_used", "cpu_cap", true),
+            _ => continue,
+        };
+        let r = row_for(&mut rows, d, &blank);
+        r[ka] = value_of(a, false);
+        r[kb] = value_of(b, cap_none);
+    }
+    Value::Array(rows)
+}
+
+/// `backup`: `backup <domain> <YYYY-MM-DD|none|unknown>` ⇒ `[{domain, day}]`: the day, `"none"`
+/// (the host says there is none) or `null` (not read).
+pub fn backup_of(lines: &[String]) -> Value {
+    let mut rows = Vec::new();
+    for l in lines {
+        if let ["backup", d, day] = l.split(' ').collect::<Vec<_>>()[..] {
+            if domain_ok(d) && !rows.iter().any(|r: &Value| r["domain"] == d) {
+                let day = match day {
+                    "none" => json!("none"),
+                    w if day_ok(w) => json!(w),
+                    _ => Value::Null,
+                };
+                rows.push(json!({"domain": d, "day": day}));
+            }
+        }
+    }
+    Value::Array(rows)
+}
+
+/// `plan`: `plan <bytes|none>`, `term <YYYY-MM-DD|none>`, `sites <n>` ⇒ `{disk_cap, term,
+/// sites}`: `"none"` = the customer's table does not name it (the card says 方案未載明), `null` =
+/// not read. Nothing else is in the plan yet (memory / CPU caps: not in the table, not sent).
+pub fn plan_of(lines: &[String]) -> Value {
+    let mut p = json!({"disk_cap": null, "term": null, "sites": null});
+    for l in lines {
+        match l.split(' ').collect::<Vec<_>>()[..] {
+            ["plan", w] => p["disk_cap"] = value_of(w, true),
+            ["term", "none"] => p["term"] = json!("none"),
+            ["term", w] if day_ok(w) => p["term"] = json!(w),
+            ["sites", w] => p["sites"] = value_of(w, false),
+            _ => {}
+        }
+    }
+    p
+}
+
+/// The card's fields for one action's answer, beside its lines.
+fn shaped(out: Out, lines: &[String]) -> Option<(&'static str, Value)> {
+    match out {
+        Out::Lines => None,
+        Out::Sites => Some(("sites", sites_of(lines))),
+        Out::Usage => Some(("usage", usage_of(lines))),
+        Out::Backup => Some(("backup", backup_of(lines))),
+        Out::Plan => Some(("plan", plan_of(lines))),
+    }
+}
 
 fn ct_ok(c: &str) -> bool {
     c.len() == 8
@@ -446,7 +656,7 @@ pub fn actions_shown() -> Value {
                     "min_role": a.min_role,
                     "writes": a.writes,
                     "finger": a.finger,
-                    "out": match a.out { Out::Lines => "lines" },
+                    "out": a.out.word(),
                 })
             })
             .collect(),
@@ -743,6 +953,10 @@ pub async fn run(st: AppState, body: Value) -> Response {
     let Some(line) = command(&req.action, req.ct.as_deref()) else {
         return refuse(StatusCode::BAD_REQUEST, "ez2_action");
     };
+    let out = ACTIONS
+        .iter()
+        .find(|a| a.name == req.action)
+        .map_or(Out::Lines, |a| a.out);
     let data = crate::registry::data_of(&st);
     let done = tokio::task::spawn_blocking(move || -> Result<Vec<String>, &'static str> {
         let row = load(&data)
@@ -782,7 +996,14 @@ pub async fn run(st: AppState, body: Value) -> Response {
     .await
     .unwrap_or(Err("store"));
     match done {
-        Ok(lines) => Json(json!({"done": true, "lines": lines})).into_response(),
+        Ok(lines) => {
+            let fields = shaped(out, &lines);
+            let mut v = json!({"done": true, "lines": lines});
+            if let Some((k, f)) = fields {
+                v[k] = f;
+            }
+            Json(v).into_response()
+        }
         Err(why) => refuse(status_of(why), why),
     }
 }
@@ -1222,7 +1443,15 @@ mod tests {
         let names: Vec<&str> = ACTIONS.iter().map(|a| a.name).collect();
         assert_eq!(
             names,
-            ["status", "disk", "ct-status"],
+            [
+                "status",
+                "disk",
+                "ct-status",
+                "sites",
+                "usage",
+                "backup",
+                "plan"
+            ],
             "reason: table_changed"
         );
         for a in ACTIONS {
@@ -1256,6 +1485,154 @@ mod tests {
         assert_eq!(shown[2]["arg"], "ct", "reason: page_arg_lost");
         assert_eq!(shown[0]["writes"], false);
         assert_eq!(shown[0]["min_role"], "viewer");
+    }
+
+    fn ls(text: &str) -> Vec<String> {
+        clean(text.as_bytes())
+    }
+
+    /// F2 (DECISION-council-ez2scope §3; 6770f shapes §2): the gate's `site` lines become the
+    /// card's rows; a state not running / stopped is `unknown`; a line naming no domain of the
+    /// gate's shape, or a domain twice, is left out.
+    #[test]
+    fn the_sites_lines_become_domain_and_state_rows() {
+        let v = sites_of(&ls(
+            "site blog.example.com stopped\nsite shop.example.com running\nsite odd.example.com starting\n\
+             site shop.example.com stopped\nsite localhost running\nsite abcd2345 running\nsite x.example.com\n",
+        ));
+        assert_eq!(
+            v,
+            json!([
+                {"domain": "blog.example.com", "state": "stopped"},
+                {"domain": "shop.example.com", "state": "running"},
+                {"domain": "odd.example.com", "state": "unknown"},
+            ]),
+            "reason: sites_rows"
+        );
+        // the gate's longest domain is 47: one more is not a domain it sends
+        let d47 = format!("{}.example.com", "a".repeat(35));
+        let v = sites_of(&ls(&format!("site {d47} running\nsite a{d47} running\n")));
+        assert_eq!(
+            v.as_array().map(Vec::len),
+            Some(1),
+            "reason: domain_over_47 {v}"
+        );
+    }
+
+    /// F3: three gate lines a site become one row; `unknown` or no line is null, never 0; a cap
+    /// of `none` (no limit) stays "none"; a used of `none` is not a number ⇒ null.
+    #[test]
+    fn the_usage_lines_become_one_row_a_site_with_null_for_unread() {
+        let v = usage_of(&ls(
+            "disk shop.example.com 101000 8000000\nmem shop.example.com 1010 4000000\ncpu shop.example.com 250 none\n\
+             disk blog.example.com unknown unknown\nmem blog.example.com none none\n\
+             cpu localhost 1 2\nnet shop.example.com 1 2\n",
+        ));
+        assert_eq!(
+            v,
+            json!([
+                {"domain": "shop.example.com", "disk_used": 101000, "disk_size": 8000000,
+                 "mem_used": 1010, "mem_cap": 4000000, "cpu_used": 250, "cpu_cap": "none"},
+                {"domain": "blog.example.com", "disk_used": null, "disk_size": null,
+                 "mem_used": null, "mem_cap": "none", "cpu_used": null, "cpu_cap": null},
+            ]),
+            "reason: usage_rows"
+        );
+        // a disk size of none is not a number and not "no limit"
+        let v = usage_of(&ls("disk shop.example.com 1 none\n"));
+        assert_eq!(v[0]["disk_size"], Value::Null, "reason: disk_none");
+    }
+
+    /// F6a: the day, "none" (the host says there is none) or null (not read / not a day).
+    #[test]
+    fn the_backup_lines_become_a_day_none_or_null() {
+        let v = backup_of(&ls(
+            "backup shop.example.com 2026-11-29\nbackup blog.example.com none\n\
+             backup a.example.com unknown\nbackup b.example.com 2026-13-01\nbackup c.example.com 29-11-2026\n",
+        ));
+        assert_eq!(
+            v,
+            json!([
+                {"domain": "shop.example.com", "day": "2026-11-29"},
+                {"domain": "blog.example.com", "day": "none"},
+                {"domain": "a.example.com", "day": null},
+                {"domain": "b.example.com", "day": null},
+                {"domain": "c.example.com", "day": null},
+            ]),
+            "reason: backup_rows"
+        );
+    }
+
+    /// Andy 11-30 23:0x (the plan tab) / 90856's four cases: both named, the cap missing, the term
+    /// missing, both missing; a bad value or no line is null (not read), never a guess.
+    #[test]
+    fn the_plan_lines_say_named_not_named_or_not_read() {
+        let cases = [
+            (
+                "plan 320000000000\nterm 2028-11-11\nsites 3\n",
+                json!({"disk_cap": 320000000000u64, "term": "2028-11-11", "sites": 3}),
+            ),
+            (
+                "plan none\nterm 2028-11-11\nsites 3\n",
+                json!({"disk_cap": "none", "term": "2028-11-11", "sites": 3}),
+            ),
+            (
+                "plan 320000000000\nterm none\nsites 3\n",
+                json!({"disk_cap": 320000000000u64, "term": "none", "sites": 3}),
+            ),
+            (
+                "plan none\nterm none\nsites 0\n",
+                json!({"disk_cap": "none", "term": "none", "sites": 0}),
+            ),
+            (
+                "plan 1e3\nterm 2028-1-1\nsites none\n",
+                json!({"disk_cap": null, "term": null, "sites": null}),
+            ),
+            ("", json!({"disk_cap": null, "term": null, "sites": null})),
+        ];
+        for (text, want) in cases {
+            assert_eq!(plan_of(&ls(text)), want, "reason: plan {text:?}");
+        }
+    }
+
+    /// Each batch-1 row's answer carries its card field beside the lines; the batch-0 rows only
+    /// their lines.
+    #[test]
+    fn each_row_names_the_field_its_answer_is_shaped_into() {
+        let l = ls("plan none\n");
+        for (name, key) in [
+            ("sites", Some("sites")),
+            ("usage", Some("usage")),
+            ("backup", Some("backup")),
+            ("plan", Some("plan")),
+            ("status", None),
+            ("disk", None),
+            ("ct-status", None),
+        ] {
+            let a = ACTIONS.iter().find(|a| a.name == name).expect("row");
+            assert_eq!(
+                shaped(a.out, &l).map(|(k, _)| k),
+                key,
+                "reason: field {name}"
+            );
+            assert_eq!(command(name, None).is_some(), a.arg == Arg::None, "{name}");
+        }
+        // and the field is that action's own reading of the lines
+        let l = ls("site shop.example.com running\ndisk shop.example.com 1 2\nbackup shop.example.com none\nplan none\n");
+        for (out, want) in [
+            (Out::Sites, sites_of(&l)),
+            (Out::Usage, usage_of(&l)),
+            (Out::Backup, backup_of(&l)),
+            (Out::Plan, plan_of(&l)),
+        ] {
+            assert_eq!(
+                shaped(out, &l).map(|(_, v)| v),
+                Some(want),
+                "reason: field_value {out:?}"
+            );
+        }
+        let shown = actions_shown();
+        assert_eq!(shown[6]["out"], "plan", "reason: page_out_word");
     }
 
     #[test]
@@ -1320,6 +1697,9 @@ mod tests {
             ("ct-status", Some("qrst;id;")),
             ("restart", None),
             ("status; id", None),
+            ("sites", Some("qrst6723")),
+            ("plan", Some("qrst6723")),
+            ("sites all", None),
         ] {
             assert_eq!(command(a, ct), None, "reason: {a} {ct:?}");
         }
