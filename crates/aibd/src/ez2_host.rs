@@ -1,0 +1,1018 @@
+//! 「＋ 加入 Ez2 主機」(IFACE-ez2-host-card-aibd-c2f0b-1130, PLAN-ez2-testcode-min-aib-side):
+//! the owner pastes a test code — one OpenSSH user certificate signed for this machine's Ez2 key —
+//! and the page shows a card「Ez2 主機 #代號」with three read-only actions the host's gate answers
+//! (`status`, `ct-status <code>`, `disk`).
+//!
+//! What the page never gets: the host's address, port, account or host key. Those come from
+//! `<data>/ez2host/endpoint`, written on this machine by the owner's signed host sheet; the card
+//! carries only the certificate's own words (customer, role, expiry, the serial code).
+//!
+//! Kept apart from `managed_hosts` (its kind check allows two kinds and an address is required).
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::api::AppState;
+
+pub const KEY_ACT: &str = "ez2_host_key";
+pub const ADD: &str = "ez2_host_add";
+pub const LIST: &str = "ez2_host_list";
+pub const RUN: &str = "ez2_host_run";
+pub const REMOVE: &str = "ez2_host_remove";
+/// The owner's fingerprint before a test code is taken.
+pub const OP_ADD: &str = "host.ez2_add";
+pub const DOES: &str = "加入一台 Ez2 主機(只能看狀態、容器狀態、用量;不能改東西)";
+
+/// aibd's key for Ez2 hosts, `<data>/trusted/<KEY>`; the test code is signed for its `.pub`.
+pub const KEY: &str = "ez2host_ed25519";
+pub const COMMENT: &str = "aib-ez2host";
+const KNOWN: &str = "ez2host_known_hosts";
+pub const DIR: &str = "ez2host";
+const BOOK: &str = "hosts.json";
+const ENDPOINT: &str = "endpoint";
+/// The account the host's gate runs as.
+const USER: &str = "ez2host";
+const ROLES: [&str; 6] = ["owner", "admin", "editor", "publisher", "analyst", "viewer"];
+const CONNECT_SECS: u32 = 20;
+const RUN_SECS: u64 = 40;
+const MAX_ANSWER: u64 = 16 * 1024;
+
+fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn b64() -> &'static base64::engine::GeneralPurpose {
+    &base64::engine::general_purpose::STANDARD
+}
+
+/// `SHA256:…` as `ssh-keygen -lf` prints it.
+pub fn fingerprint(blob: &[u8]) -> String {
+    use sha2::Digest;
+    format!(
+        "SHA256:{}",
+        base64::engine::general_purpose::STANDARD_NO_PAD.encode(sha2::Sha256::digest(blob))
+    )
+}
+
+struct Wire<'a>(&'a [u8]);
+
+impl<'a> Wire<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let (head, rest) = (self.0.get(..n)?, self.0.get(n..)?);
+        self.0 = rest;
+        Some(head)
+    }
+    fn string(&mut self) -> Option<&'a [u8]> {
+        let n = u32::from_be_bytes(self.take(4)?.try_into().ok()?) as usize;
+        self.take(n)
+    }
+    fn u64(&mut self) -> Option<u64> {
+        Some(u64::from_be_bytes(self.take(8)?.try_into().ok()?))
+    }
+}
+
+/// What a test code says, read from the certificate itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Code {
+    /// the certified ed25519 key (must be this machine's Ez2 key)
+    pub key: [u8; 32],
+    pub key_id: String,
+    /// the serial code in the key id, `ez2s-<16 hex>-…`
+    pub code: String,
+    pub customer: String,
+    pub role: String,
+    pub valid_after: u64,
+    pub valid_before: u64,
+    pub ca_fp: String,
+    /// the line as stored: type, base64, nothing else
+    pub line: String,
+}
+
+fn principal(p: &str) -> Option<(String, String)> {
+    let f: Vec<&str> = p.split(':').collect();
+    match f.as_slice() {
+        ["ez2", c, r]
+            if (1..=32).contains(&c.len())
+                && c.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                && ROLES.contains(r) =>
+        {
+            Some(((*c).to_owned(), (*r).to_owned()))
+        }
+        _ => None,
+    }
+}
+
+fn serial_code(key_id: &str) -> Option<&str> {
+    let rest = key_id.strip_prefix("ez2s-")?;
+    let code = rest.get(..16)?;
+    let hex = code.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    (hex && rest.as_bytes().get(16) == Some(&b'-')).then_some(code)
+}
+
+/// The pasted test code: one `ssh-ed25519-cert-v01@openssh.com <b64> [comment]` user certificate
+/// with one `ez2:<customer>:<role>` principal and a serial code in its key id. Each refusal is
+/// its closed code (IFACE §3).
+pub fn read_code(text: &str) -> Result<Code, &'static str> {
+    // a line folded or grouped when pasted (fc7f9 IFACE-page-ez2-testcode): the base64 is every
+    // word after the type up to the first word that is not base64 (the comment); one more type
+    // word = two certificates = refused
+    const TYPE: &str = "ssh-ed25519-cert-v01@openssh.com";
+    let mut w = text.split_whitespace();
+    if w.next() != Some(TYPE) {
+        return Err("ez2_code_shape");
+    }
+    let b64_word = |t: &str| {
+        t.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/' || c == b'=')
+    };
+    let rest: Vec<&str> = w.collect();
+    if rest.contains(&TYPE) {
+        return Err("ez2_code_shape");
+    }
+    let b: String = rest.iter().take_while(|t| b64_word(t)).copied().collect();
+    if rest.iter().filter(|t| !b64_word(t)).count() > 1 {
+        return Err("ez2_code_shape");
+    }
+    let blob = b64().decode(&b).map_err(|_| "ez2_code_shape")?;
+    let shape = || "ez2_code_shape";
+    let mut r = Wire(&blob);
+    if r.string().ok_or_else(shape)? != b"ssh-ed25519-cert-v01@openssh.com" {
+        return Err("ez2_code_shape");
+    }
+    r.string().ok_or_else(shape)?; // nonce
+    let key: [u8; 32] = r
+        .string()
+        .and_then(|k| k.try_into().ok())
+        .ok_or_else(shape)?;
+    r.u64().ok_or_else(shape)?; // serial
+    if r.take(4).ok_or_else(shape)? != 1u32.to_be_bytes() {
+        return Err("ez2_code_shape"); // a host certificate, not a user one
+    }
+    let key_id = std::str::from_utf8(r.string().ok_or_else(shape)?)
+        .map_err(|_| "ez2_code_key_id")?
+        .to_owned();
+    let mut ps = Wire(r.string().ok_or_else(shape)?);
+    let one = std::str::from_utf8(ps.string().ok_or("ez2_code_principal")?)
+        .map_err(|_| "ez2_code_principal")?;
+    if !ps.0.is_empty() {
+        return Err("ez2_code_principal");
+    }
+    let (customer, role) = principal(one).ok_or("ez2_code_principal")?;
+    let valid_after = r.u64().ok_or_else(shape)?;
+    let valid_before = r.u64().ok_or_else(shape)?;
+    r.string().ok_or_else(shape)?; // critical options
+    r.string().ok_or_else(shape)?; // extensions
+    r.string().ok_or_else(shape)?; // reserved
+    let ca = r.string().ok_or_else(shape)?;
+    r.string().ok_or_else(shape)?; // signature
+    if !r.0.is_empty() {
+        return Err("ez2_code_shape");
+    }
+    let code = serial_code(&key_id).ok_or("ez2_code_key_id")?.to_owned();
+    Ok(Code {
+        key,
+        code,
+        customer,
+        role,
+        valid_after,
+        valid_before,
+        ca_fp: fingerprint(ca),
+        line: format!("ssh-ed25519-cert-v01@openssh.com {b}"),
+        key_id,
+    })
+}
+
+/// The 32-byte key of this machine's `ssh-ed25519 <b64> <comment>` line.
+fn key_of(public_line: &str) -> Option<[u8; 32]> {
+    let blob = b64().decode(public_line.split(' ').nth(1)?).ok()?;
+    let mut r = Wire(&blob);
+    (r.string()? == b"ssh-ed25519")
+        .then(|| r.string()?.try_into().ok())
+        .flatten()
+}
+
+/// Where the host is, from the file the owner's signed sheet writes on this machine: `addr <ip>`,
+/// `port <n>`, `hostkey ssh-ed25519 <b64>`, nothing else.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Endpoint {
+    pub addr: std::net::IpAddr,
+    pub port: u16,
+    pub hostkey: String,
+}
+
+pub fn read_endpoint(text: &str) -> Option<Endpoint> {
+    let (mut addr, mut port, mut hostkey) = (None, None, None);
+    for l in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        match l.split_once(' ')? {
+            ("addr", v) if addr.is_none() => addr = Some(v.parse().ok()?),
+            ("port", v) if port.is_none() => port = Some(v.parse::<u16>().ok().filter(|p| *p > 0)?),
+            ("hostkey", v) if hostkey.is_none() => {
+                key_of(v)?;
+                hostkey = Some(v.split(' ').take(2).collect::<Vec<_>>().join(" "));
+            }
+            _ => return None,
+        }
+    }
+    Some(Endpoint {
+        addr: addr?,
+        port: port?,
+        hostkey: hostkey?,
+    })
+}
+
+/// One card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Row {
+    pub id: String,
+    pub code: String,
+    pub customer: String,
+    pub role: String,
+    pub key_id: String,
+    pub expires_at: u64,
+    pub ca_fp: String,
+}
+
+fn dir(data: &Path) -> PathBuf {
+    data.join(DIR)
+}
+
+fn load(data: &Path) -> Vec<Row> {
+    std::fs::read_to_string(dir(data).join(BOOK))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// The book written whole beside itself, then renamed over (never half a book).
+fn save(data: &Path, rows: &[Row]) -> Result<(), &'static str> {
+    let d = dir(data);
+    std::fs::create_dir_all(&d).map_err(|_| "store")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700));
+    }
+    let tmp = d.join(format!(".{BOOK}.{}", std::process::id()));
+    let text = serde_json::to_string_pretty(rows).map_err(|_| "store")?;
+    std::fs::write(&tmp, text).map_err(|_| "store")?;
+    std::fs::rename(&tmp, d.join(BOOK)).map_err(|_| "store")
+}
+
+fn cert_file(data: &Path, id: &str) -> PathBuf {
+    dir(data).join(format!("{id}-cert.pub"))
+}
+
+fn state(r: &Row, now: u64, endpoint: bool) -> &'static str {
+    if r.expires_at <= now {
+        "expired"
+    } else if !endpoint {
+        "no_endpoint"
+    } else {
+        "ok"
+    }
+}
+
+fn shown(r: &Row, now: u64, endpoint: bool) -> Value {
+    json!({
+        "id": r.id,
+        "kind": "ez2",
+        "code": r.code.get(..8).unwrap_or(&r.code),
+        "customer": r.customer,
+        "role": r.role,
+        "expires_at": r.expires_at,
+        "state": state(r, now, endpoint),
+    })
+}
+
+fn endpoint_of(data: &Path) -> Option<Endpoint> {
+    read_endpoint(&std::fs::read_to_string(dir(data).join(ENDPOINT)).ok()?)
+}
+
+/// The gate command for one of the three read-only actions; `ct` a container code of the gate's
+/// shape (8 lowercase base32).
+pub fn command(action: &str, ct: Option<&str>) -> Option<String> {
+    let code_ok = |c: &str| {
+        c.len() == 8
+            && c.bytes()
+                .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b))
+    };
+    match (action, ct) {
+        ("status", None) => Some("status".into()),
+        ("disk", None) => Some("disk".into()),
+        ("ct-status", Some(c)) if code_ok(c) => Some(format!("ct-status {c}")),
+        _ => None,
+    }
+}
+
+/// What the gate printed, kept to its own alphabet: lowercase letters, digits, ` .:_-`; at most 64
+/// lines of 80.
+pub fn clean(out: &[u8]) -> Vec<String> {
+    String::from_utf8_lossy(out)
+        .lines()
+        .take(64)
+        .map(|l| {
+            l.chars()
+                .filter(|c| {
+                    c.is_ascii_lowercase()
+                        || c.is_ascii_digit()
+                        || matches!(c, ' ' | '.' | ':' | '_' | '-')
+                })
+                .take(80)
+                .collect::<String>()
+        })
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+/// The ssh words for one action (the receipt link's pinning, plus this card's certificate).
+pub fn ssh_args(
+    e: &Endpoint,
+    known: &Path,
+    key: &Path,
+    cert: &Path,
+    line: &str,
+) -> Result<Vec<String>, &'static str> {
+    let h = crate::trusted_hosts::TrustedHost {
+        name: "ez2host".into(),
+        hostname: e.addr.to_string(),
+        port: e.port,
+        user: USER.into(),
+        hostkey: e.hostkey.clone(),
+        os: "linux".into(),
+    };
+    let mut a = crate::trusted_hosts::ssh_args_file_key(&h, known, key, CONNECT_SECS)?;
+    let at = a.iter().position(|w| w == "--").ok_or("no_destination")?;
+    let quoted = cert
+        .to_str()
+        .filter(|p| !p.contains(['"', '\'', ' ', '\n']));
+    let cert = quoted.ok_or("path_not_one_word")?;
+    a.splice(
+        at..at,
+        ["-o".into(), format!("CertificateFile={cert}"), "-T".into()],
+    );
+    a.push(line.into());
+    Ok(a)
+}
+
+fn refuse(status: StatusCode, code: &str) -> Response {
+    (status, Json(json!({"code": code}))).into_response()
+}
+
+fn status_of(code: &str) -> StatusCode {
+    match code {
+        "store" | "keygen_failed" | "key_unsafe" | "bad_public_key" | "system_dir_unreadable" => {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+        "ez2_code_known" => StatusCode::CONFLICT,
+        "ez2_host_unknown" => StatusCode::NOT_FOUND,
+        "ez2_no_endpoint" | "ez2_expired" | "ez2_refused" | "ez2_unreachable" | "ez2_timeout" => {
+            StatusCode::CONFLICT
+        }
+        _ => StatusCode::BAD_REQUEST,
+    }
+}
+
+fn this_key(data: &Path) -> Result<String, &'static str> {
+    let (_, keygen) = crate::test_host_web::programs()?;
+    crate::receipt_link::ensure_key_as(data, &keygen, KEY, COMMENT)
+}
+
+/// `ez2_host_key {}`: make the key once; only its fingerprint goes back.
+pub async fn key(st: AppState) -> Response {
+    let data = crate::registry::data_of(&st);
+    match tokio::task::spawn_blocking(move || this_key(&data))
+        .await
+        .unwrap_or(Err("store"))
+    {
+        Ok(line) => match key_of(&line) {
+            Some(k) => {
+                let mut blob = Vec::with_capacity(51);
+                for p in [&b"ssh-ed25519"[..], &k[..]] {
+                    blob.extend_from_slice(&(p.len() as u32).to_be_bytes());
+                    blob.extend_from_slice(p);
+                }
+                Json(json!({"done": true, "fingerprint": fingerprint(&blob)})).into_response()
+            }
+            None => refuse(StatusCode::INTERNAL_SERVER_ERROR, "bad_public_key"),
+        },
+        Err(why) => refuse(status_of(why), why),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddRaw {
+    #[serde(rename = "type")]
+    _kind: String,
+    code: String,
+    #[serde(default)]
+    ticket: Option<String>,
+}
+
+/// What the owner's window says (owner_ok plain words read it).
+pub fn window(c: &Code) -> Value {
+    json!({
+        "code": c.code.get(..8).unwrap_or(&c.code),
+        "customer": c.customer,
+        "role": c.role,
+        "expires_at": c.valid_before,
+        "ca_fingerprint": c.ca_fp,
+    })
+}
+
+/// Everything decided before the owner is asked: the code's shape, that it is this machine's key,
+/// not expired, not already here.
+pub fn check(code: &str, this_public: &str, now: u64, have: &[Row]) -> Result<Code, &'static str> {
+    if code.len() > 4096 {
+        return Err("ez2_code_shape");
+    }
+    let c = read_code(code)?;
+    if key_of(this_public) != Some(c.key) {
+        return Err("ez2_code_not_this_machine");
+    }
+    if c.valid_before <= now {
+        return Err("ez2_code_expired");
+    }
+    if have.iter().any(|r| r.code == c.code) {
+        return Err("ez2_code_known");
+    }
+    Ok(c)
+}
+
+/// `ez2_host_add {code, ticket?}` for the built-in page `by`: 202 + ticket first, then the card.
+pub async fn add(st: AppState, body: Value, by: String) -> Response {
+    let Ok(req) = serde_json::from_value::<AddRaw>(body) else {
+        return refuse(StatusCode::BAD_REQUEST, "ez2_body");
+    };
+    let data = crate::registry::data_of(&st);
+    let (d, text) = (data.clone(), req.code.clone());
+    let checked = tokio::task::spawn_blocking(move || {
+        let public = this_key(&d)?;
+        check(&text, &public, now_unix(), &load(&d))
+    })
+    .await
+    .unwrap_or(Err("store"));
+    let c = match checked {
+        Ok(c) => c,
+        Err(why) => return refuse(status_of(why), why),
+    };
+    let a = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_ADD,
+        resource: format!("ez2:{}:{}#{}", c.customer, c.role, &c.code[..8]),
+        params: serde_json::to_vec(&window(&c)).unwrap_or_default(),
+        by: by.clone(),
+    };
+    let Some(ticket) = req.ticket else {
+        return crate::repos::asked(&a);
+    };
+    if !crate::owner_ok::approved_for(&ticket, &a) {
+        return crate::repos::not_approved();
+    }
+    let row = Row {
+        id: format!("z_{}", c.code),
+        code: c.code.clone(),
+        customer: c.customer.clone(),
+        role: c.role.clone(),
+        key_id: c.key_id.clone(),
+        expires_at: c.valid_before,
+        ca_fp: c.ca_fp.clone(),
+    };
+    let (d, r2, line) = (data.clone(), row.clone(), c.line.clone());
+    let saved = tokio::task::spawn_blocking(move || {
+        let mut rows = load(&d);
+        if rows.iter().any(|x| x.code == r2.code) {
+            return Err("ez2_code_known");
+        }
+        std::fs::create_dir_all(dir(&d)).map_err(|_| "store")?;
+        std::fs::write(cert_file(&d, &r2.id), format!("{line}\n")).map_err(|_| "store")?;
+        rows.push(r2);
+        save(&d, &rows)
+    })
+    .await
+    .unwrap_or(Err("store"));
+    if let Err(why) = saved {
+        return refuse(status_of(why), why);
+    }
+    crate::seats::side_event(
+        &st,
+        "host",
+        "host.ez2_added",
+        json!({"id": row.id, "code": &row.code[..8], "customer": row.customer, "role": row.role, "by": by}),
+    )
+    .await;
+    let ep = endpoint_of(&data).is_some();
+    Json(json!({"done": true, "host": shown(&row, now_unix(), ep)})).into_response()
+}
+
+/// `ez2_host_list {}`.
+pub async fn list(st: AppState) -> Response {
+    let data = crate::registry::data_of(&st);
+    let (rows, ep) =
+        tokio::task::spawn_blocking(move || (load(&data), endpoint_of(&data).is_some()))
+            .await
+            .unwrap_or_default();
+    let now = now_unix();
+    let hosts: Vec<Value> = rows.iter().map(|r| shown(r, now, ep)).collect();
+    Json(json!({"hosts": hosts})).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunRaw {
+    #[serde(rename = "type")]
+    _kind: String,
+    id: String,
+    action: String,
+    #[serde(default)]
+    ct: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IdRaw {
+    #[serde(rename = "type")]
+    _kind: String,
+    id: String,
+}
+
+/// Run one prepared ssh and read at most [`MAX_ANSWER`], stopped at [`RUN_SECS`].
+fn say(ssh: &Path, args: &[String]) -> Option<Vec<u8>> {
+    let mut child = Command::new(ssh)
+        .args(args)
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let out = child.stdout.take()?;
+    let reader = std::thread::Builder::new()
+        .name("aibd-ez2-host".into())
+        .spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = out.take(MAX_ANSWER).read_to_end(&mut bytes);
+            bytes
+        })
+        .ok()?;
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(RUN_SECS);
+    let op = crate::timers::EZ2_HOST_WAIT.begin(Some(limit));
+    let mut ended = false;
+    loop {
+        if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
+            ended = true;
+            break;
+        }
+        if !op.tick() {
+            break;
+        }
+    }
+    if !ended {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    let bytes = reader.join().unwrap_or_default();
+    ended.then_some(bytes)
+}
+
+/// `ez2_host_run {id, action, ct?}`: read-only, no fingerprint.
+pub async fn run(st: AppState, body: Value) -> Response {
+    let Ok(req) = serde_json::from_value::<RunRaw>(body) else {
+        return refuse(StatusCode::BAD_REQUEST, "ez2_body");
+    };
+    let Some(line) = command(&req.action, req.ct.as_deref()) else {
+        return refuse(StatusCode::BAD_REQUEST, "ez2_action");
+    };
+    let data = crate::registry::data_of(&st);
+    let done = tokio::task::spawn_blocking(move || -> Result<Vec<String>, &'static str> {
+        let row = load(&data)
+            .into_iter()
+            .find(|r| r.id == req.id)
+            .ok_or("ez2_host_unknown")?;
+        if row.expires_at <= now_unix() {
+            return Err("ez2_expired");
+        }
+        let e = endpoint_of(&data).ok_or("ez2_no_endpoint")?;
+        let (ssh, _) = crate::test_host_web::programs()?;
+        let trusted = data.join(crate::trusted_hosts::DIR);
+        let known = trusted.join(KNOWN);
+        std::fs::write(&known, format!("ez2host {}\n", e.hostkey)).map_err(|_| "store")?;
+        let args = ssh_args(
+            &e,
+            &known,
+            &trusted.join(KEY),
+            &cert_file(&data, &row.id),
+            &line,
+        )?;
+        let out = say(&ssh, &args).ok_or("ez2_timeout")?;
+        let lines = clean(&out);
+        if lines.is_empty() {
+            Err("ez2_unreachable")
+        } else if lines.iter().any(|l| l == "gate_refused") {
+            Err("ez2_refused")
+        } else {
+            Ok(lines)
+        }
+    })
+    .await
+    .unwrap_or(Err("store"));
+    match done {
+        Ok(lines) => Json(json!({"done": true, "lines": lines})).into_response(),
+        Err(why) => refuse(status_of(why), why),
+    }
+}
+
+/// `ez2_host_remove {id}`: this machine's copy only; the host's own revocation is the sheet's.
+pub async fn remove(st: AppState, body: Value, by: String) -> Response {
+    let Ok(req) = serde_json::from_value::<IdRaw>(body) else {
+        return refuse(StatusCode::BAD_REQUEST, "ez2_body");
+    };
+    let data = crate::registry::data_of(&st);
+    let id = req.id.clone();
+    let gone = tokio::task::spawn_blocking(move || {
+        let mut rows = load(&data);
+        let before = rows.len();
+        rows.retain(|r| r.id != id);
+        if rows.len() == before {
+            return Err("ez2_host_unknown");
+        }
+        let _ = std::fs::remove_file(cert_file(&data, &id));
+        save(&data, &rows)
+    })
+    .await
+    .unwrap_or(Err("store"));
+    if let Err(why) = gone {
+        return refuse(status_of(why), why);
+    }
+    crate::seats::side_event(
+        &st,
+        "host",
+        "host.ez2_removed",
+        json!({"id": req.id, "by": by}),
+    )
+    .await;
+    Json(json!({"done": true})).into_response()
+}
+
+/// Not the built-in page in this pairing.
+pub fn refuse_page_only() -> Response {
+    refuse(StatusCode::FORBIDDEN, "page_only")
+}
+
+/// `YYYY-MM-DD HH:MM` (UTC) of a Unix time, for the owner's window.
+pub fn date_of(t: u64) -> String {
+    let (days, rest) = (t / 86_400, t % 86_400);
+    // civil from days (Howard Hinnant)
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}",
+        rest / 3600,
+        rest % 3600 / 60
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A certificate `ez2-testcode` signed (c2f0b 11-30 15:02, NARROW-ez2testcode): its key is a
+    /// throwaway one; the CA is gone. 7 days from 14:57:08 UTC+8.
+    const CERT: &str = "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIEW+6EWG9UwYYroRGrP0m9HcBU/yl1u1/hD2JHdytqezAAAAIEV+PisvFnustWmiXZdV2zd9U7vif8Mg1v6xiTNaOQWZAAAAAAAAAAEAAAABAAAAGmV6MnMtYTc2MWIxZjJlOGY3MDgyYS10ZXN0AAAAEwAAAA9lejI6c29uYXI6b3duZXIAAAAAaw0eRAAAAABrFlnwAAAAAAAAAAAAAAAAAAAAMwAAAAtzc2gtZWQyNTUxOQAAACDwMaaHryo2mSLN6p8guH2g6saAjABP9rcO5gfG6Kty7AAAAFMAAAALc3NoLWVkMjU1MTkAAABAeEo/9iYoULfTYm1rXZJa3nJeEwnfcvGtt1d6ZfmKR/pcfS0NzmAJb3JYUw5cxxJzOZt/9NdIjIFijWAJl1ccAw== ez2-test-7d";
+    const MINE: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEV+PisvFnustWmiXZdV2zd9U7vif8Mg1v6xiTNaOQWZ aib-ez2host";
+    /// `ssh-keygen -L` printed it: CA, from, to
+    const CA: &str = "SHA256:v3oVkJa5zNWqDIvY6IJucwMU4Aeccdd5oQ2yGcf2xkQ";
+    const FROM: u64 = 1_796_021_828; // 2026-11-30 14:57:08 +08
+    const TO: u64 = 1_796_626_928; // 2026-12-07 15:02:08 +08
+
+    fn put(o: &mut Vec<u8>, b: &[u8]) {
+        o.extend_from_slice(&(b.len() as u32).to_be_bytes());
+        o.extend_from_slice(b);
+    }
+
+    /// A certificate laid out field by field, to change one field at a time.
+    fn blob(kind: u32, id: &str, principals: &[&str], tail: &[u8]) -> String {
+        let mut c = Vec::new();
+        put(&mut c, b"ssh-ed25519-cert-v01@openssh.com");
+        put(&mut c, &[1u8; 32]);
+        put(&mut c, &key_of(MINE).unwrap());
+        c.extend_from_slice(&7u64.to_be_bytes());
+        c.extend_from_slice(&kind.to_be_bytes());
+        put(&mut c, id.as_bytes());
+        let mut p = Vec::new();
+        for n in principals {
+            put(&mut p, n.as_bytes());
+        }
+        put(&mut c, &p);
+        c.extend_from_slice(&FROM.to_be_bytes());
+        c.extend_from_slice(&TO.to_be_bytes());
+        for _ in 0..3 {
+            put(&mut c, b"");
+        }
+        put(
+            &mut c,
+            b"\0\0\0\x0bssh-ed25519\0\0\0\x20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        );
+        put(&mut c, &[2u8; 83]);
+        c.extend_from_slice(tail);
+        format!("ssh-ed25519-cert-v01@openssh.com {}", b64().encode(c))
+    }
+
+    #[test]
+    fn a_test_code_is_read_from_the_certificate_itself() {
+        let c = read_code(CERT).unwrap();
+        assert_eq!(
+            (
+                c.code.as_str(),
+                c.customer.as_str(),
+                c.role.as_str(),
+                c.ca_fp.as_str()
+            ),
+            ("a761b1f2e8f7082a", "sonar", "owner", CA),
+            "reason: certificate_words"
+        );
+        assert_eq!(
+            (c.valid_after, c.valid_before),
+            (FROM, TO),
+            "reason: validity"
+        );
+        assert_eq!(Some(c.key), key_of(MINE));
+        assert!(!c.line.contains("ez2-test-7d"), "reason: comment_not_kept");
+        let good = blob(1, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:owner"], b"");
+        assert!(read_code(&good).is_ok());
+        assert!(read_code(&format!("  {good}  \n")).is_ok());
+        // folded and grouped when pasted: the same code
+        let folded: String = CERT
+            .split(' ')
+            .nth(1)
+            .unwrap()
+            .as_bytes()
+            .chunks(70)
+            .map(|c| std::str::from_utf8(c).unwrap())
+            .collect::<Vec<_>>()
+            .join("\n  ");
+        let again = read_code(&format!(
+            "ssh-ed25519-cert-v01@openssh.com\n{folded}\n ez2-test-7d\n"
+        ))
+        .unwrap();
+        assert_eq!(again, read_code(CERT).unwrap(), "reason: folded_code");
+        for (bad, code) in [
+            (
+                blob(2, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:owner"], b""),
+                "ez2_code_shape",
+            ),
+            (
+                blob(1, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:owner"], b"x"),
+                "ez2_code_shape",
+            ),
+            (
+                blob(
+                    1,
+                    "ez2s-0123456789abcdef-t",
+                    &["ez2:jiangneng:owner", "ez2:x:owner"],
+                    b"",
+                ),
+                "ez2_code_principal",
+            ),
+            (
+                blob(1, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:root"], b""),
+                "ez2_code_principal",
+            ),
+            (
+                blob(1, "ez2s-0123456789abcdef-t", &["root"], b""),
+                "ez2_code_principal",
+            ),
+            (
+                blob(1, "ez2s-0123456789abcdef-t", &[], b""),
+                "ez2_code_principal",
+            ),
+            (
+                blob(1, "u1-test", &["ez2:jiangneng:owner"], b""),
+                "ez2_code_key_id",
+            ),
+            (
+                blob(1, "ez2s-0123456789ABCDEF-t", &["ez2:jiangneng:owner"], b""),
+                "ez2_code_key_id",
+            ),
+            (format!("{good}\n{good}"), "ez2_code_shape"),
+            (MINE.to_owned(), "ez2_code_shape"),
+            (format!("{CERT} more words"), "ez2_code_shape"),
+            (CERT.replace("AAAAIHNz", "AAAA!HNz"), "ez2_code_shape"),
+            (CERT[..CERT.len() - 60].to_owned(), "ez2_code_shape"),
+            (String::new(), "ez2_code_shape"),
+        ] {
+            assert_eq!(
+                read_code(&bad).err(),
+                Some(code),
+                "reason: {code} {}",
+                &bad[..bad.len().min(40)]
+            );
+        }
+    }
+
+    #[test]
+    fn only_this_machines_unexpired_new_code_is_taken() {
+        assert!(check(CERT, MINE, FROM + 10, &[]).is_ok());
+        let other = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPW6J+8Kcb9DzDq2/Eg9cOruVAEpknSGP4ysyp2Fw9q3 aib-ez2host";
+        assert_eq!(
+            check(CERT, other, FROM, &[]).err(),
+            Some("ez2_code_not_this_machine")
+        );
+        assert_eq!(
+            check(CERT, MINE, TO, &[]).err(),
+            Some("ez2_code_expired"),
+            "reason: expired"
+        );
+        let had = Row {
+            id: "z_a761b1f2e8f7082a".into(),
+            code: "a761b1f2e8f7082a".into(),
+            customer: "sonar".into(),
+            role: "owner".into(),
+            key_id: "k".into(),
+            expires_at: TO,
+            ca_fp: CA.into(),
+        };
+        assert_eq!(
+            check(CERT, MINE, FROM, &[had]).err(),
+            Some("ez2_code_known")
+        );
+        assert_eq!(
+            check(&"A".repeat(5000), MINE, FROM, &[]).err(),
+            Some("ez2_code_shape")
+        );
+    }
+
+    #[test]
+    fn the_card_carries_no_address_account_or_host_key() {
+        let r = Row {
+            id: "z_a761b1f2e8f7082a".into(),
+            code: "a761b1f2e8f7082a".into(),
+            customer: "jiangneng".into(),
+            role: "owner".into(),
+            key_id: "ez2s-a761b1f2e8f7082a-test".into(),
+            expires_at: TO,
+            ca_fp: CA.into(),
+        };
+        let v = shown(&r, FROM, true);
+        let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+        assert_eq!(
+            keys,
+            [
+                "code",
+                "customer",
+                "expires_at",
+                "id",
+                "kind",
+                "role",
+                "state"
+            ],
+            "reason: card_fields"
+        );
+        assert_eq!(
+            (v["code"].as_str(), v["kind"].as_str(), v["state"].as_str()),
+            (Some("a761b1f2"), Some("ez2"), Some("ok"))
+        );
+        assert_eq!(shown(&r, TO, true)["state"], "expired");
+        assert_eq!(shown(&r, FROM, false)["state"], "no_endpoint");
+        let w = window(&read_code(CERT).unwrap());
+        assert!(
+            !w.to_string().contains("AAAA"),
+            "reason: window_has_no_certificate_text"
+        );
+    }
+
+    #[test]
+    fn the_host_comes_only_from_the_sheets_endpoint_file() {
+        let hk = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPW6J+8Kcb9DzDq2/Eg9cOruVAEpknSGP4ysyp2Fw9q3";
+        let good = format!("addr 100.64.0.9\nport 22022\nhostkey {hk} root@x\n");
+        let e = read_endpoint(&good).unwrap();
+        assert_eq!(
+            (e.addr.to_string(), e.port, e.hostkey.as_str()),
+            ("100.64.0.9".into(), 22022, hk)
+        );
+        for bad in [
+            format!("addr eu02.example\nport 22022\nhostkey {hk}\n"),
+            format!("addr 100.64.0.9\nport 0\nhostkey {hk}\n"),
+            format!("addr 100.64.0.9\nhostkey {hk}\n"),
+            "addr 100.64.0.9\nport 22022\nhostkey ssh-rsa AAAA\n".to_owned(),
+            format!("addr 100.64.0.9\naddr 100.64.0.8\nport 22022\nhostkey {hk}\n"),
+            format!("addr 100.64.0.9\nport 22022\nhostkey {hk}\nuser root\n"),
+            format!("addr 100.64.0.9\nport 22022\nhostkey {hk}\nproxycommand x\n"),
+        ] {
+            assert_eq!(read_endpoint(&bad), None, "reason: {bad}");
+        }
+        let args = ssh_args(
+            &e,
+            Path::new("/k/known"),
+            Path::new("/k/key"),
+            Path::new("/k/z_1-cert.pub"),
+            "status",
+        )
+        .unwrap();
+        let at = |w: &str| args.iter().position(|a| a == w);
+        let cert = at("CertificateFile=/k/z_1-cert.pub").expect("reason: certificate_option");
+        assert!(
+            cert < at("--").unwrap(),
+            "reason: option_before_destination"
+        );
+        for o in [
+            "HostName=100.64.0.9",
+            "Port=22022",
+            "User=ez2host",
+            "StrictHostKeyChecking=yes",
+            "ForwardAgent=no",
+            "ClearAllForwardings=yes",
+        ] {
+            assert!(at(o).is_some(), "reason: {o}");
+        }
+        assert!(
+            args.iter()
+                .any(|a| a.starts_with("IdentityFile=") && a.contains("/k/key")),
+            "reason: identity_file"
+        );
+        assert_eq!(args.last().map(String::as_str), Some("status"));
+        assert!(ssh_args(
+            &e,
+            Path::new("/k/known"),
+            Path::new("/k/key"),
+            Path::new("/k/a b"),
+            "status"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn only_the_three_read_only_actions_reach_the_gate() {
+        assert_eq!(command("status", None).as_deref(), Some("status"));
+        assert_eq!(command("disk", None).as_deref(), Some("disk"));
+        assert_eq!(
+            command("ct-status", Some("qrst6723")).as_deref(),
+            Some("ct-status qrst6723")
+        );
+        for (a, ct) in [
+            ("status", Some("qrst6723")),
+            ("ct-status", None),
+            ("ct-status", Some("qrst672")),
+            ("ct-status", Some("QRST6723")),
+            ("ct-status", Some("qrst6789")),
+            ("ct-status", Some("qrst;id;")),
+            ("restart", None),
+            ("status; id", None),
+        ] {
+            assert_eq!(command(a, ct), None, "reason: {a} {ct:?}");
+        }
+        assert_eq!(
+            clean(b"qrst6723 running\nRoot@10.0.0.1 \x1b[31m\n\n"),
+            ["qrst6723 running", "oot10.0.0.1 31m"],
+            "reason: gate_alphabet_only"
+        );
+        assert_eq!(clean(&b"a\n".repeat(100)).len(), 64);
+    }
+
+    #[test]
+    fn the_book_is_written_whole_and_read_back() {
+        let d = std::env::temp_dir().join(format!("aibd-ez2host-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(load(&d).is_empty());
+        let r = Row {
+            id: "z_1".into(),
+            code: "0123456789abcdef".into(),
+            customer: "jiangneng".into(),
+            role: "owner".into(),
+            key_id: "ez2s-0123456789abcdef-t".into(),
+            expires_at: TO,
+            ca_fp: CA.into(),
+        };
+        save(&d, std::slice::from_ref(&r)).unwrap();
+        assert_eq!(load(&d), [r]);
+        let names: Vec<_> = std::fs::read_dir(dir(&d))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            names,
+            [std::ffi::OsString::from(BOOK)],
+            "reason: temporary_left"
+        );
+        assert_eq!(date_of(1_795_000_000), "2026-11-18 11:06");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

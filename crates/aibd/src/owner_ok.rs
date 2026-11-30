@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 46] = [
+pub const ACTIONS: [(&str, &str); 47] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -134,6 +134,7 @@ pub const ACTIONS: [(&str, &str); 46] = [
     (crate::managed_host_web::OP_ADD, "把測試容器交給 AI 夥伴管"),
     (crate::managed_host_web::OP_REMOVE, "從 AI 夥伴收回測試容器"),
     (crate::managed_server::OP_ADD, "登記一台主機只給檢查連線用"),
+    (crate::ez2_host::OP_ADD, "加入一台 Ez2 主機"),
     (crate::site_register::OP, "登記開站簽核單建的測試容器"),
     (
         crate::managed_host_web::OP_OPEN_HOST,
@@ -524,6 +525,29 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 n("port")?,
             )
         }
+        // 「＋ 加入 Ez2 主機」(IFACE-ez2-host-card): what is done, then the certificate's own words
+        // (customer, role, serial code, expiry as a date, signing CA) — never its text
+        crate::ez2_host::OP_ADD => {
+            let ca = v["ca_fingerprint"].as_str().filter(|fp| {
+                fp.len() <= 60
+                    && fp.strip_prefix("SHA256:").is_some_and(|b| {
+                        !b.is_empty()
+                            && b.bytes()
+                                .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+                    })
+            })?;
+            let code = piece(&v, "code")?;
+            if code.len() != 8 || !code.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            let until = crate::ez2_host::date_of(v["expires_at"].as_u64()?);
+            format!(
+                "{}:客戶 {} 的 Ez2 主機 #{code},角色 {},憑證到 {until}(UTC)為止,簽發 CA {ca}",
+                crate::ez2_host::DOES,
+                piece(&v, "customer")?,
+                piece(&v, "role")?,
+            )
+        }
         // B4 (IFACE-site-first r1; 3e53b 22:1x M1 / L1): what is done, the container and its
         // whole fingerprint beside the note that an AI can change the receipt, the server it is
         // reached through, the site and the sheet, the checks as the receipt's own words
@@ -838,6 +862,7 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::managed_host_web::OP_REMOVE, Idle::Changes),
     // a name already listed is host_name_taken before the ask
     (crate::managed_server::OP_ADD, Idle::Checked),
+    (crate::ez2_host::OP_ADD, Idle::Checked),
     // a container already registered is site_registered / host_name_taken before the ask
     (crate::site_register::OP, Idle::Checked),
     // every press opens a seat
@@ -906,6 +931,7 @@ pub const WIRED: &[&str] = &[
     crate::managed_host_web::OP_REMOVE,
     // a managed server registered by hand for the reach check only (6770f 11-28, ebab8 21:56)
     crate::managed_server::OP_ADD,
+    crate::ez2_host::OP_ADD,
     // the signed open-a-site sheet's test container registered, every piece of its receipt and
     // server row in the window (B4, IFACE-site-first r1; 3e53b M1 / L1)
     crate::site_register::OP,
@@ -2455,6 +2481,11 @@ mod tests {
                 crate::managed_server::OP_ADD,
                 r#"{"name":"srv-a","hostname":"192.0.2.20","port":22,"user":"aibreach","fingerprint":"SHA256:ab+/Cd","key_known":true,"from_locked":false}"#,
                 "只登記給檢查連線用;AI 不能跑指令、不能交給夥伴:主機 srv-a(aibreach@192.0.2.20 埠 22,主機鑰匙 SHA256:ab+/Cd)。這是你電腦裡的紀錄,AI 也改得到,請跟主機商後台 / 簽核單收據對一次。這把鑰匙沒鎖來源位址,因為這台的對外位址會變;它只能印一行 OK",
+            ),
+            (
+                crate::ez2_host::OP_ADD,
+                r#"{"code":"a761b1f2","customer":"jiangneng","role":"owner","expires_at":1795000000,"ca_fingerprint":"SHA256:v3oVkJa5zNWqDIvY6IJucwMU4Aeccdd5oQ2yGcf2xkQ"}"#,
+                "加入一台 Ez2 主機(只能看狀態、容器狀態、用量;不能改東西):客戶 jiangneng 的 Ez2 主機 #a761b1f2,角色 owner,憑證到 2026-11-18 11:06(UTC)為止,簽發 CA SHA256:v3oVkJa5zNWqDIvY6IJucwMU4Aeccdd5oQ2yGcf2xkQ",
             ),
             (
                 crate::site_register::OP,

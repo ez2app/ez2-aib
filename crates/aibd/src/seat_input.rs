@@ -98,6 +98,11 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::test_host_web::ADD,
     crate::managed_host_web::ADD,
     crate::managed_host_web::REMOVE,
+    crate::ez2_host::KEY_ACT,
+    crate::ez2_host::ADD,
+    crate::ez2_host::LIST,
+    crate::ez2_host::RUN,
+    crate::ez2_host::REMOVE,
     crate::site_register::KIND,
     crate::test_host_web::REMOVE,
     crate::net_card_web::LIST,
@@ -1165,6 +1170,27 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 }
                 crate::managed_host_web::ADD => crate::managed_host_web::add(st, body, by).await,
                 _ => crate::managed_host_web::remove(st, body, by).await,
+            };
+        }
+        // 「＋ 加入 Ez2 主機」(IFACE-ez2-host-card-aibd-c2f0b-1130): the built-in page in this
+        // pairing only; taking a test code then needs the owner's fingerprint
+        Some(
+            k @ (crate::ez2_host::KEY_ACT
+            | crate::ez2_host::ADD
+            | crate::ez2_host::LIST
+            | crate::ez2_host::RUN
+            | crate::ez2_host::REMOVE),
+        ) => {
+            if held_as_user_page(&page).await || page.carried {
+                return crate::ez2_host::refuse_page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return match k {
+                crate::ez2_host::KEY_ACT => crate::ez2_host::key(st).await,
+                crate::ez2_host::ADD => crate::ez2_host::add(st, body, by).await,
+                crate::ez2_host::LIST => crate::ez2_host::list(st).await,
+                crate::ez2_host::RUN => crate::ez2_host::run(st, body).await,
+                _ => crate::ez2_host::remove(st, body, by).await,
             };
         }
         // B4 (IFACE-site-first-6770f-1128 r1): the signed open-a-site sheet's container registered

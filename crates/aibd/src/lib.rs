@@ -35,6 +35,7 @@ pub mod drive_view;
 pub mod drive_wake;
 pub mod egress;
 pub mod events_push;
+pub mod ez2_host;
 pub mod folders;
 pub mod gh_token;
 pub mod gh_view;
