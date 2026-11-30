@@ -63,13 +63,29 @@ pub fn full_sid(sid: &str) -> Option<String> {
     Some(n.to_owned())
 }
 
+/// The owner's numeric SID (`O:` up to the next `G:` / `D:` / `S:` or the end); `None` when the
+/// string has no owner or an alias not listed (3e53b SID review L1: another account as owner can
+/// rewrite the list, so a list with no owner read is not judged good).
+pub fn owner_sid(sddl: &str) -> Option<String> {
+    let o = &sddl[sddl.find("O:")? + 2..];
+    let end = ["G:", "D:", "S:"]
+        .iter()
+        .filter_map(|m| o.find(m))
+        .min()
+        .unwrap_or(o.len());
+    full_sid(&o[..end])
+}
+
 fn is_allow(kind: &str) -> bool {
     matches!(kind, "A" | "OA" | "XA" | "ZA")
 }
 
-/// Owner-only: at least one entry, and every entry allows `me` (a numeric SID) and nobody else.
-/// `Err` says what was there, by SID.
+/// Owner-only: the owner is `me` (a numeric SID), and at least one entry, every entry allowing
+/// `me` and nobody else. `Err` says what was there, by SID.
 pub fn owner_only(sddl: &str, me: &str) -> Result<(), String> {
+    if !owner_sid(sddl).is_some_and(|o| o.eq_ignore_ascii_case(me)) {
+        return Err(format!("not owned by this account: {sddl}"));
+    }
     let aces = dacl_aces(sddl).ok_or_else(|| format!("no access list read: {sddl}"))?;
     let mine = |a: &Ace<'_>| {
         is_allow(a.kind) && full_sid(a.sid).is_some_and(|s| s.eq_ignore_ascii_case(me))
@@ -95,17 +111,22 @@ pub fn others(sddl: &str, me: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// OpenSSH's rule for a private key on Windows (partner key renew M5): every allow entry is `me`,
-/// SYSTEM or Administrators. `None`: nothing read.
+/// OpenSSH's rule for a private key on Windows (partner key renew M5): the owner and every allow
+/// entry are `me`, SYSTEM or Administrators. `None`: nothing read (no owner or no entries).
 pub fn owner_system_admins(sddl: &str, me: &str) -> Option<bool> {
+    let trusted = |s: &str| s.eq_ignore_ascii_case(me) || s == "S-1-5-18" || s == "S-1-5-32-544";
+    let owner = owner_sid(sddl)?;
     let aces = dacl_aces(sddl)?;
     if aces.is_empty() {
         return None;
     }
-    Some(aces.iter().filter(|a| is_allow(a.kind)).all(|a| {
-        full_sid(a.sid)
-            .is_some_and(|s| s.eq_ignore_ascii_case(me) || s == "S-1-5-18" || s == "S-1-5-32-544")
-    }))
+    Some(
+        trusted(&owner)
+            && aces
+                .iter()
+                .filter(|a| is_allow(a.kind))
+                .all(|a| full_sid(a.sid).is_some_and(|s| trusted(&s))),
+    )
 }
 
 #[cfg(test)]
@@ -119,20 +140,41 @@ mod tests {
     /// page); another reader, an inherited one, or none at all is not.
     #[test]
     fn owner_only_is_judged_by_sid() {
-        assert!(owner_only(&format!("D:PAI(A;;FA;;;{ME})"), ME).is_ok());
-        assert!(owner_only(&format!("D:PAI(A;OICI;FA;;;{ME})"), ME).is_ok());
-        assert!(owner_only(&format!("D:PAI(A;;FA;;;{ME})(A;;FR;;;WD)"), ME).is_err());
-        assert!(owner_only(&format!("D:AI(A;ID;FA;;;{ME})(A;ID;FA;;;SY)"), ME).is_err());
-        assert!(owner_only("D:PAI", ME).is_err(), "nobody at all");
-        assert!(owner_only(&format!("D:PAI(D;;FA;;;{ME})"), ME).is_err());
+        assert!(owner_only(&format!("O:{ME}D:PAI(A;;FA;;;{ME})"), ME).is_ok());
+        assert!(owner_only(&format!("O:{ME}G:{ME}D:PAI(A;OICI;FA;;;{ME})"), ME).is_ok());
+        assert!(owner_only(&format!("O:{ME}D:PAI(A;;FA;;;{ME})(A;;FR;;;WD)"), ME).is_err());
+        assert!(owner_only(&format!("O:{ME}D:AI(A;ID;FA;;;{ME})(A;ID;FA;;;SY)"), ME).is_err());
+        assert!(
+            owner_only(&format!("O:{ME}D:PAI"), ME).is_err(),
+            "nobody at all"
+        );
+        assert!(owner_only(&format!("O:{ME}D:PAI(D;;FA;;;{ME})"), ME).is_err());
         assert!(owner_only("O:SY", ME).is_err());
+    }
+
+    /// 3e53b SID review L1: the list alone is not enough; the owner must be this account (another
+    /// owner can rewrite the list), and a string with no owner is not judged good.
+    #[test]
+    fn owner_only_needs_this_account_as_owner() {
+        let list = format!("D:PAI(A;;FA;;;{ME})");
+        assert!(owner_only(&list, ME).is_err(), "reason: no_owner_taken");
+        for other in ["BA", "SY", "S-1-5-21-1-2-3-1002", "ZZ"] {
+            assert!(
+                owner_only(&format!("O:{other}{list}"), ME).is_err(),
+                "reason: owner_{other}_taken"
+            );
+        }
+        assert_eq!(owner_sid(&format!("O:{ME}G:SY{list}")).as_deref(), Some(ME));
+        assert_eq!(owner_sid("O:BAD:PAI").as_deref(), Some("S-1-5-32-544"));
     }
 
     /// r13: what set_owner_only takes away is said by numeric SID (`icacls /remove *S-1-…`),
     /// never by a name read back from icacls; an alias not known stops it.
     #[test]
     fn the_others_are_numeric_sids() {
-        let s = format!("D:PAI(A;;FA;;;{ME})(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;S-1-5-21-9-9-9-500)");
+        let s = format!(
+            "O:{ME}D:PAI(A;;FA;;;{ME})(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;S-1-5-21-9-9-9-500)"
+        );
         assert_eq!(
             others(&s, ME).unwrap(),
             ["S-1-5-18", "S-1-5-32-544", "S-1-5-21-9-9-9-500"]
@@ -149,14 +191,40 @@ mod tests {
     fn reach_key_list_is_judged_like_openssh() {
         let default = format!("O:{ME}G:{ME}D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;{ME})");
         assert_eq!(owner_system_admins(&default, ME), Some(true));
-        let long = format!("D:(A;;FA;;;S-1-5-18)(A;;FA;;;S-1-5-32-544)(A;ID;FA;;;{ME})");
+        let long = format!("O:BAD:(A;;FA;;;S-1-5-18)(A;;FA;;;S-1-5-32-544)(A;ID;FA;;;{ME})");
         assert_eq!(owner_system_admins(&long, ME), Some(true));
         for other in ["BU", "WD", "AU", "S-1-5-21-1-2-3-1002"] {
-            let s = format!("D:PAI(A;;FA;;;{ME})(A;;FR;;;{other})");
+            let s = format!("O:{ME}D:PAI(A;;FA;;;{ME})(A;;FR;;;{other})");
             assert_eq!(owner_system_admins(&s, ME), Some(false), "{other}");
         }
-        let deny = format!("D:PAI(D;;FA;;;WD)(A;;FA;;;{ME})");
+        let deny = format!("O:SYD:PAI(D;;FA;;;WD)(A;;FA;;;{ME})");
         assert_eq!(owner_system_admins(&deny, ME), Some(true));
         assert_eq!(owner_system_admins("O:SY", ME), None);
+    }
+
+    /// 3e53b SID review L1: OpenSSH's rule judges the owner too: me / SYSTEM / Administrators
+    /// pass, anyone else does not, and no owner read is nothing read.
+    #[test]
+    fn reach_key_owner_is_me_system_or_admins() {
+        let list = format!("D:PAI(A;;FA;;;{ME})");
+        for ok in [ME, "SY", "BA", "S-1-5-18"] {
+            assert_eq!(
+                owner_system_admins(&format!("O:{ok}{list}"), ME),
+                Some(true),
+                "reason: owner_{ok}_refused"
+            );
+        }
+        for other in ["BU", "WD", "S-1-5-21-1-2-3-1002"] {
+            assert_eq!(
+                owner_system_admins(&format!("O:{other}{list}"), ME),
+                Some(false),
+                "reason: owner_{other}_taken"
+            );
+        }
+        assert_eq!(
+            owner_system_admins(&list, ME),
+            None,
+            "reason: no_owner_read"
+        );
     }
 }

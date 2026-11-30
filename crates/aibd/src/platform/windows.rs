@@ -99,10 +99,7 @@ pub fn acl_entries(path: &Path) -> io::Result<Vec<String>> {
 /// from the access list in SDDL (andywin r13: names read back from icacls are in the console code
 /// page and do not compare). The SDDL is saved into a file beside `path`.
 pub fn verify_owner_only(path: &Path) -> io::Result<()> {
-    let scratch = path
-        .parent()
-        .ok_or_else(|| io::Error::other("no folder to read the access list in"))?;
-    let (sddl, me) = sddl_of(path, scratch)?;
+    let (sddl, me) = sddl_of(path)?;
     crate::platform::sddl::owner_only(&sddl, &me).map_err(|why| {
         io::Error::new(
             io::ErrorKind::PermissionDenied,
@@ -118,6 +115,9 @@ fn set_owner_only(path: &Path, inherit: bool) -> io::Result<()> {
     } else {
         format!("*{sid}:F")
     };
+    // this account as the owner first: an elevated administrator's new file is owned by
+    // Administrators, and the owner may rewrite the list (3e53b SID review L1)
+    icacls(path, &["/setowner", &format!("*{sid}")])?;
     icacls(path, &["/inheritance:r", "/grant:r", &grant])?;
     // A parent without inheritable ACEs makes Windows stamp the creator's
     // default DACL (self, SYSTEM, Administrators) onto the new object as
@@ -125,45 +125,22 @@ fn set_owner_only(path: &Path, inherit: bool) -> io::Result<()> {
     // `/grant:r` only replaces our own. Remove every other principal, each by
     // its numeric SID (andywin r13: a name read back from icacls is in the
     // console code page and matched no account, exit 1332).
-    let scratch = path
-        .parent()
-        .ok_or_else(|| io::Error::other("no folder to read the access list in"))?;
-    let (sddl, me) = sddl_of(path, scratch)?;
+    let (sddl, me) = sddl_of(path)?;
     for sid in crate::platform::sddl::others(&sddl, &me).map_err(io::Error::other)? {
         icacls(path, &["/remove", &format!("*{sid}")])?;
     }
     verify_owner_only(path)
 }
 
-/// `path`'s access list in SDDL and the current user's SID (partner key renew M5): `icacls /save`
-/// writes it (UTF-16) into a file under `scratch`, which is read and removed. SIDs, not names, so
-/// SYSTEM and Administrators are known on any display language.
-pub fn sddl_of(path: &Path, scratch: &Path) -> io::Result<(String, String)> {
+/// `path`'s owner and access list in SDDL (`O:…D:…`) and the current user's SID, read from the
+/// OS ([`aib_sys::winsddl::file_sddl`]; 3e53b SID review L1: `icacls /save` gave the list only,
+/// so another account as owner went unseen). SIDs, not names, so SYSTEM and Administrators are
+/// known on any display language. Not read ⇒ an error (the caller refuses).
+pub fn sddl_of(path: &Path) -> io::Result<(String, String)> {
     let (sid, _) = current_user()?;
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(0);
-    let out = scratch.join(format!("acl-{}-{nanos}.txt", std::process::id()));
-    let saved = icacls(path, &["/save", &out.to_string_lossy(), "/q"]);
-    let bytes = std::fs::read(&out);
-    let _ = std::fs::remove_file(&out);
-    saved?;
-    let bytes = bytes?;
-    let units: Vec<u16> = bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| u16::from_le_bytes(*c))
-        .collect();
-    let text = String::from_utf16_lossy(&units);
-    // the line that is the SDDL (the line before it is the file's name, which may hold "D:")
-    let sddl = text
-        .lines()
-        .map(|l| l.trim_start_matches('\u{feff}').trim())
-        .rfind(|l| ["D:", "O:", "G:"].iter().any(|p| l.starts_with(p)))
-        .ok_or_else(|| io::Error::other("no access list in icacls /save"))?
-        .to_owned();
+    let sddl = aib_sys::winsddl::file_sddl(path).ok_or_else(|| {
+        io::Error::other(format!("no owner / access list read: {}", path.display()))
+    })?;
     Ok((sddl, sid))
 }
 

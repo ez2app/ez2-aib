@@ -53,6 +53,7 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_Globalization", # ui_lang: GetUserDefaultUILanguage, the words of the shortcut's window (ebab8 11-26 12:39)
     "Win32_Graphics_Gdi", # AP26 W-5: CreateDesktopW / RegisterClassW need it (BitBlt etc.: test code only, source guard)
     "Win32_Security",
+    "Win32_Security_Authorization", # winsddl: a file's owner + access list as SDDL (GetNamedSecurityInfoW; 3e53b SID review L1)
     "Win32_Security_Credentials", # C1 credstore: CredWriteW / CredReadW / CredDeleteW (6770f account-relay, 3e53b PRE-READ-multi-account M2)
     "Win32_Security_Cryptography", # S10-3 / W1b hello_ncrypt: NCrypt Passport key + BCryptHash
     "Win32_Security_Cryptography_Catalog", # L1 (08de5 11-26): WinTrust signer helpers need it

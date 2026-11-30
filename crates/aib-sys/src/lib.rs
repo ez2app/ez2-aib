@@ -111,6 +111,7 @@ mod thermal_macos;
 pub mod typed;
 pub mod winlink;
 pub mod winrun;
+pub mod winsddl;
 pub mod winshortcut;
 pub mod winstop;
 #[cfg(windows)]

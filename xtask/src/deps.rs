@@ -56,6 +56,8 @@ pub const SYS_OWN_DEPS: &[OwnDep] = &[
             // PrintWindow stay out of non-test code by aib-sys `test_only_os_calls`
             "Win32_Graphics_Gdi",
             "Win32_Security",
+            // winsddl: a file's owner + access list as SDDL, GetNamedSecurityInfoW (3e53b SID review L1)
+            "Win32_Security_Authorization",
             // C1 credstore (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account M2):
             // CredWriteW / CredReadW / CredDeleteW, a generic credential kept on this machine
             "Win32_Security_Credentials",
