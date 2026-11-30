@@ -35,7 +35,7 @@ use alloc::vec::Vec;
 
 use serde_json::{json, Value};
 
-use crate::site::{caddy_marker, caddy_swap_block, desired_firewall, Error, SiteSpec};
+use crate::site::{caddy_marker, caddy_swap_block, Error, SiteSpec};
 
 /// The firewall group a quarantined CT is put in. It is defined on the host with no
 /// rules: with `policy_in` / `policy_out` DROP in the CT's file that means nothing in and
@@ -83,7 +83,7 @@ pub fn expected_firewall(spec: &SiteSpec, quarantined: bool) -> String {
     if quarantined {
         firewall()
     } else {
-        desired_firewall(&spec.fw_group, spec.ssh_port)
+        crate::site::spec_firewall(spec)
     }
 }
 
@@ -410,7 +410,7 @@ pub fn unquarantine_plan(
     // the one place where what comes back is not what was there: a CT that had no
     // firewall file gets the file its record says it should have, not "no firewall" again
     let firewall_back = if record.prev_firewall.is_empty() {
-        desired_firewall(&spec.fw_group, spec.ssh_port)
+        expected_firewall(spec, false)
     } else {
         record.prev_firewall.clone()
     };
@@ -472,7 +472,7 @@ pub fn archive_stale_plan(
         None => return refuse("no journal for the quarantine this record belongs to"),
     }
     let restored_firewall = if record.prev_firewall.is_empty() {
-        desired_firewall(&spec.fw_group, spec.ssh_port)
+        expected_firewall(spec, false)
     } else {
         record.prev_firewall.clone()
     };
@@ -519,7 +519,7 @@ pub fn guard(code: &str, ct_fw: &str, record: Option<&Record>, what: Reopens) ->
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
-    use crate::site::{caddy_block_upstream, Limits};
+    use crate::site::{caddy_block_upstream, desired_firewall, Limits};
 
     const OP: &str = "20261110T014500Z-0a1b2c3d";
     const PAGE: &str = "/srv/errors/quarantined.html";
@@ -543,6 +543,15 @@ mod tests {
 
     fn normal_fw() -> String {
         desired_firewall("ez2-site-v2", Some(2112))
+    }
+
+    #[test]
+    fn a_released_hop_site_is_expected_back_with_its_hop_rule() {
+        let hop = spec().with_hop();
+        let fw = expected_firewall(&hop, false);
+        assert!(fw.lines().any(|l| l == crate::site::HOP_RULE));
+        assert_eq!(expected_firewall(&spec(), false), normal_fw());
+        assert_eq!(expected_firewall(&hop, true), firewall());
     }
 
     /// An edge configuration with a global block, this site, and another site whose block

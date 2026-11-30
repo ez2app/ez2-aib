@@ -1281,7 +1281,7 @@ fn switched_record(rec: &mut Value, new_ct: u32, new_ip: &str, now: u64) -> Resu
 /// start it, check it answers 200 locally; with `--switch`, point the Edge at it. The old CT
 /// is left running for comparison (deleting it is a separate, human-approved step).
 fn cmd_site_restore(args: &[String]) -> Result<u8, String> {
-    use aib_cloud::site::{caddy_block_upstream, caddy_swap_block, desired_firewall, restore_plan};
+    use aib_cloud::site::{caddy_block_upstream, caddy_swap_block, restore_plan};
     let (code, records, rest) = site_args(args)?;
     let (mut backup, mut ct, mut ip, mut switch) = (None, None, None, false);
     let mut yes: Option<String> = None;
@@ -1379,7 +1379,7 @@ fn cmd_site_restore(args: &[String]) -> Result<u8, String> {
                 if step.id == "set" {
                     let fw = format!("/etc/pve/firewall/{new_ct}.fw");
                     if !Path::new(&fw).exists() {
-                        fs::write(&fw, desired_firewall(&spec.fw_group, spec.ssh_port))
+                        fs::write(&fw, aib_cloud::site::spec_firewall(&spec))
                             .map_err(|e| format!("{fw}: {e}"))?;
                     }
                 }
