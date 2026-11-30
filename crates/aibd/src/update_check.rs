@@ -309,7 +309,11 @@ pub async fn act(body: Value) -> Response {
 fn hidden(c: char) -> bool {
     matches!(
         c,
-        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+        '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
     )
 }
 
@@ -372,9 +376,50 @@ pub fn compare(current: &str, list: &Value) -> Value {
     })
 }
 
+/// What an upgrade would stop (3e53b REVIEW-pv13-updnotice M2, ebab8 10:38): of the live
+/// sessions (`running` / `pending`), how many, and how many are host seats. A seat whose record
+/// could not be read (`None`) is counted as a host seat: the card says at most that many stop
+/// and do not come back on their own.
+pub fn seat_counts(rows: &[(&str, Option<bool>)]) -> (usize, usize) {
+    let live: Vec<_> = rows
+        .iter()
+        .filter(|(state, _)| matches!(*state, "running" | "pending"))
+        .collect();
+    let hosts = live.iter().filter(|(_, host)| *host != Some(false)).count();
+    (live.len(), hosts)
+}
+
+/// [`seat_counts`] of this aibd now: a host seat is one whose record says mode `host`.
+async fn seats_now(st: &crate::api::AppState) -> (usize, usize) {
+    let live: Vec<(&'static str, Option<String>)> = st
+        .sessions
+        .list()
+        .into_iter()
+        .map(|s| (s.state, s.seat_id))
+        .collect();
+    let store = st.store.clone();
+    let rows = tokio::task::spawn_blocking(move || {
+        live.into_iter()
+            .map(|(state, seat)| {
+                let host = match seat {
+                    Some(id) => store
+                        .seat_meta(&id)
+                        .ok()
+                        .map(|m| m.is_some_and(|m| m.mode.as_deref() == Some("host"))),
+                    None => Some(false),
+                };
+                (state, host)
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    seat_counts(&rows)
+}
+
 /// `{"type":"update_compare"}`: read only, from the list the last `update_check` kept; asks
-/// nothing itself.
-pub async fn compare_act() -> Response {
+/// nothing itself. Adds `seats_running` / `host_seats` ([`seat_counts`]).
+pub async fn compare_act(st: crate::api::AppState) -> Response {
     if switched_off() {
         return Json(json!({"current": CURRENT, "disabled": true})).into_response();
     }
@@ -383,7 +428,13 @@ pub async fn compare_act() -> Response {
         .ok()
         .and_then(|k| k.as_ref().and_then(|k| k.list.clone()));
     match list {
-        Some(l) => Json(compare(CURRENT, &l)).into_response(),
+        Some(l) => {
+            let mut a = compare(CURRENT, &l);
+            let (running, hosts) = seats_now(&st).await;
+            a["seats_running"] = json!(running);
+            a["host_seats"] = json!(hosts);
+            Json(a).into_response()
+        }
         None => Json(json!({"current": CURRENT, "error": "check_first"})).into_response(),
     }
 }
@@ -541,7 +592,8 @@ mod tests {
     #[test]
     fn compare_lists_newer_versions_oldest_first_as_plain_text() {
         let mut a = rel("aibd-v0.2.0-preview.13", true, false);
-        a["body"] = json!("one\r\n\u{1b}[31mtwo\u{7}\tthr\u{202E}e\u{200B}e\u{2066}\u{FEFF}");
+        a["body"] =
+            json!("one\r\n\u{1b}[31mtwo\u{7}\tthr\u{061C}\u{202E}e\u{200B}e\u{2066}\u{FEFF}");
         let mut b = rel("aibd-v0.2.0-preview.14", true, false);
         b["body"] = json!("x".repeat(NOTE_MAX + 10));
         let list = json!([
@@ -564,6 +616,21 @@ mod tests {
         assert_eq!(c["plan"], json!(PLAN));
         assert_eq!(PLAN.first(), Some(&"download"));
         assert_eq!(PLAN.last(), Some(&"confirm_or_roll_back"));
+    }
+
+    /// UC10: what an upgrade would stop counts live sessions only, and a host seat or one whose
+    /// record could not be read as a host seat.
+    #[test]
+    fn seats_an_upgrade_stops_are_counted() {
+        let rows = [
+            ("running", Some(false)),
+            ("pending", Some(true)),
+            ("running", None),
+            ("exited", Some(true)),
+            ("killed", None),
+        ];
+        assert_eq!(seat_counts(&rows), (3, 2));
+        assert_eq!(seat_counts(&[]), (0, 0));
     }
 
     #[test]

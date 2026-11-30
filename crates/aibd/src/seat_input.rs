@@ -1323,7 +1323,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     "what changed between versions is told to the built-in page only",
                 );
             }
-            return crate::update_check::compare_act().await;
+            return crate::update_check::compare_act(st).await;
         }
         // S6 (DESIGN-s6-handofflatest-08de5-1123): the newest handoff and memory pack of a seat
         // code, names and times only; the built-in page (a carried pairing too: it only reads)

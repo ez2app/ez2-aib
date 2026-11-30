@@ -40,3 +40,7 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   -- cargo test -p aibd --locked --test update_check_userpage only_the_built_in_page_is_told_about_a_newer_aibd
 # UC-K13 bidi / zero-width characters stay in a release text (3e53b REVIEW-updcompare L1)
 u '        .filter(|c| !hidden(*c))' '        .filter(|c| !hidden(*c) || c.len_utf8() > 0)' compare_lists_newer_versions_oldest_first_as_plain_text
+# UC-K14 a seat whose record could not be read is not counted as a host seat (3e53b REVIEW-pv13-updnotice M2)
+u '    let hosts = live.iter().filter(|(_, host)| *host != Some(false)).count();' '    let hosts = live.iter().filter(|(_, host)| *host == Some(true)).count();' seats_an_upgrade_stops_are_counted
+# UC-K15 an ended session is counted as one an upgrade stops
+u '        .filter(|(state, _)| matches!(*state, "running" | "pending"))' '        .filter(|(state, _)| !state.is_empty())' seats_an_upgrade_stops_are_counted

@@ -78,11 +78,14 @@ async fn only_the_built_in_page_is_told_about_a_newer_aibd() {
         "reason: update_told_seat_token {}",
         r.body
     );
-    assert!(
-        !r.body.contains("disabled"),
-        "reason: answered_seat_token {}",
-        r.body
-    );
+    // 3e53b REVIEW f70378798b L: nothing about a version in the answer
+    for word in ["disabled", "newer", "latest"] {
+        assert!(
+            !r.body.contains(word),
+            "reason: answered_seat_token {word} {}",
+            r.body
+        );
+    }
     let r = d.call("POST", "/api/v1/act", Some(&tok), Some(&cmp)).await;
     assert_eq!(r.code, 400, "reason: compare_told_seat_token {}", r.body);
     assert!(
