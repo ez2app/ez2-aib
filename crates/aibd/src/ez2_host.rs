@@ -549,9 +549,10 @@ struct IdRaw {
 
 /// Run one prepared ssh and read at most [`MAX_ANSWER`], stopped at [`RUN_SECS`].
 fn say(ssh: &Path, args: &[String]) -> Option<Vec<u8>> {
-    let mut child = Command::new(ssh)
+    let mut c = Command::new(ssh);
+    crate::hosts::child_env(&mut c);
+    let mut child = c
         .args(args)
-        .env_clear()
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
