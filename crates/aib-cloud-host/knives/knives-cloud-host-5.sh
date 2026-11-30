@@ -53,3 +53,35 @@ hk cachecmd.rs '    next.checked_sub(now).filter(|left| *left > 0)' \
 hk cachecmd.rs '            if let Some(left) = wait_left(&lasts, &gate_on, now) {' \
    '            if let Some(left) = wait_left(&lasts, &gate_on, now).filter(|_| false) { // knife' \
    a_second_clear_of_a_site_inside_the_gap_is_refused_before_anything_runs
+# EG1 (DESIGN-ez2-host-serial-mvp r1.1 §1, 3e53b M3) a role not in the Ez2.PAGE table is let in
+hk gate.rs '    if !ROLES.contains(&role) {' \
+   '    if false && !ROLES.contains(&role) { // knife' \
+   an_unknown_role_or_customer_name_is_refused
+# EG2 (90856 13) a customer name with / or . reads another customer's table
+hk gate.rs "            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')" \
+   "            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'/' || b == b'.') // knife" \
+   an_unknown_role_or_customer_name_is_refused
+# EG3 (90856 13) a table not root's is read
+hk gate.rs '            kind_ok && m.uid() == rule.owner_uid && m.mode() & 0o022 == 0' \
+   '            kind_ok && { let _ = rule; m.mode() & 0o022 == 0 } // knife' \
+   a_table_not_kept_safe_refuses_everything
+# EG4 (90856 13) a table or folder others can write is read
+hk gate.rs '            kind_ok && m.uid() == rule.owner_uid && m.mode() & 0o022 == 0' \
+   '            kind_ok && m.uid() == rule.owner_uid // knife' \
+   a_table_not_kept_safe_refuses_everything
+# EG5 (90856 13) a link in place of the table is followed
+hk gate.rs '        std::fs::symlink_metadata(p).is_ok_and(|m| {' \
+   '        std::fs::metadata(p).is_ok_and(|m| { // knife' \
+   a_table_not_kept_safe_refuses_everything
+# EG6 (90856 13) one vmid under two codes is taken
+hk gate.rs '        if !code_ok(code) || out.iter().any(|c| c.code == *code || c.vmid == vmid) {' \
+   '        if !code_ok(code) || out.iter().any(|c| c.code == *code) { // knife' \
+   a_table_not_kept_safe_refuses_everything
+# EG7 (90856 12) an action with more words is taken
+hk gate.rs '        ["status"] => Some(Action::Status),' \
+   '        ["status", ..] => Some(Action::Status), // knife' \
+   another_customers_code_answers_like_one_that_does_not_exist
+# EG8 (N1 / M7) the disk answer names the vmid
+hk gate.rs '                    Ok((used, size)) => out.push_str(&format!("{} {used} {size}\n", c.code)),' \
+   '                    Ok((used, size)) => out.push_str(&format!("{} {used} {size}\n", c.vmid)), // knife' \
+   a_customer_sees_its_own_containers_by_code_only
