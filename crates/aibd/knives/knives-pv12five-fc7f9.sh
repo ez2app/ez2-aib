@@ -56,6 +56,10 @@ k 's.mode === '\''dgrs'\'' || srLowered(s) ? srW('\''finger'\'')' 's.mode === '\
 python3 -I scripts/knife.py crates/aibd/tests/page_tree.rs '.arg("--no-concurrent-sparkplug")' '.arg("--no-warnings")' \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS page_tree.rs sparkplug" >&2; }
+# SR24 席回話了指引不重讀(Andy 11-30 卡在「去說一句」)
+k 'if (added > 0 && typeof guideNudge === '\''function'\'') guideNudge();' ''
+# SR25 每一批輸出都排一次重讀
+k 'if (S.gNudge || !gFirstWaiting()) return;' 'if (!gFirstWaiting()) return;'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-pv12five-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-pv12five-fc7f9: 全咬"

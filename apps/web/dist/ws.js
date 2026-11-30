@@ -311,6 +311,8 @@
         renderSoft();
       }).catch(() => { S.bgBusy = false; });
     }
+    // 沒在讀這一席輸出的畫面(例:項目對話)也要走得下去:停在「說第一句」又有席在跑,隔 5 秒以上再問一次
+    if (typeof guideNudge === 'function' && Date.now() - (S.gAt || 0) > 5000 && S.sessions.some((x) => x.state === 'running')) guideNudge();
     const nextN = S.seats.length + ':' + S.sessions.length;
     if ((!S.gInit || prevN !== nextN) && !S.gBusy) { S.gInit = true; guideLoad().then(() => renderSoft()).catch(() => {}); } // 開頁 / guide_changed / 指引動作 / act / 席數變才讀
   }
@@ -330,6 +332,7 @@
       o.next = r.next != null ? r.next : o.next;
       if (L.length < 500) break;
     }
+    if (added > 0 && typeof guideNudge === 'function') guideNudge();
     return added > 0;
   }
   const threadId = (a, b) => [a, b].sort().join('~');
@@ -556,6 +559,14 @@
     return (S.gBusy = soft(get('/api/v1/guide', ac ? { signal: ac.signal } : undefined)).catch((e) => (e && e.status === 401 && S.pair ? GUIDE_UNPAIRED : null))
       .then((r) => { if (gen !== (S.gen || 0)) return; S.guide = r && typeof r === 'object' && Array.isArray(r.projects) ? r : null; })
       .finally(() => { S.gBusy = null; S.gAt = Date.now(); }));
+  }
+  // Andy 11-30(andywin 實走):「去說一句」送出、席回話後不打勾、遮罩不退。完成條件在 aibd(任何一席寫出過一行),
+  // 但席第一次出聲沒有 guide.changed、seat_input 也不是指引動作 ⇒ 頁面沒有重讀時機。停在這一步時,看到新輸出就重讀一次(連續的輸出併成一次)
+  const gFirstWaiting = () => gSteps(gProj(S.guide, 'start'), 'start').some((s) => s.id === 'first' && s.done === false);
+  function guideNudge() {
+    if (S.gNudge || !gFirstWaiting()) return;
+    const go = () => { if (S.gBusy) { S.gBusy.then(go, go); return; } S.gNudge = null; guideLoad().then(() => renderSoft()).catch(() => {}); }; // 正在讀的那一次可能比回話早發出 ⇒ 等它完再讀
+    S.gNudge = setTimeout(go, 1500);
   }
   // 真 AIB 實看 B1(fc7f9 13:58):開出 2.0 席後後端第 5 步仍回 start_claude,頂列一鍵鈕已不在 ⇒ 當 focus_chat(指輸入框,不是「+ AI 夥伴」)
   const gNa = (na) => (na === 'start_claude' && typeof present === 'function' && present().length > 0 ? 'focus_chat' : na);

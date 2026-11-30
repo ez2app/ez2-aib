@@ -1869,6 +1869,20 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(gCalls === 1 && p1 === p2 && !!gBox.S.gBusy, 'reason: guideload_inflight_dedup');
       gRes({ projects: [{ id: 'start', steps: [] }] });
       lateChecks.push(p1.then(() => { ok(gBox.S.gBusy === null && !!gBox.S.guide, 'reason: guideload_inflight_clear'); }));
+      // Andy 11-30:送出 → 席回一行 → 指引不用重新整理就前進(連續輸出只重讀一次;沒停在這一步不重讀)
+      { const timers = [], reads = [], paints = []; let done = false, out = [{ type: 'assistant' }];
+        const box = { S: { gen: 0, out: {}, guide: null, gBusy: null }, GUIDE_UNPAIRED: null, AbortController, Date, Array, Promise, soft: (p) => p, lastSession: () => ({ id: 's1' }), renderSoft: () => paints.push(done), setTimeout: (f) => { timers.push(f); return timers.length; }, encodeURIComponent,
+          get: async (u) => { if (u === '/api/v1/guide') { reads.push(u); return { panel_lit: false, projects: [{ id: 'start', steps: [{ id: 'first', done, why: done ? 'ok' : 'none_yet' }] }] }; } const o = out; out = []; return { output: o, next: 1 }; } };
+        vm.createContext(box);
+        vm.runInContext(ws.slice(ws.indexOf('  const GUIDE_STEPS = '), ws.indexOf('\n', ws.indexOf('  const GUIDE_STEPS = '))) + '\n' + ws.slice(ws.indexOf('  const gProj = '), ws.indexOf('  // 新手期 = aibd')) + ws.slice(ws.indexOf('  function guideLoad()'), ws.indexOf('  // 真 AIB 實看 B1')) + ws.slice(ws.indexOf('  async function loadOut('), ws.indexOf('  const threadId = ')) + '\nthis.F = { guideLoad, loadOut, gFirstWaiting };', box);
+        lateChecks.push((async () => { const tick = () => new Promise((r) => setImmediate(r));
+          await box.F.guideLoad(); ok(box.F.gFirstWaiting() === true && reads.length === 1, 'reason: guide_first_waiting');
+          done = true; await box.F.loadOut('seat_a'); out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); ok(timers.length === 1 && reads.length === 1, 'reason: guide_first_output_nudges_once ' + timers.length);
+          timers.shift()(); await tick(); await tick(); await tick();
+          ok(reads.length === 2 && box.F.gFirstWaiting() === false && paints.includes(true), 'reason: guide_first_advances_without_reload ' + reads.length);
+          out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); ok(timers.length === 0, 'reason: guide_first_done_no_more_reads');
+        })()); }
+      ok(/if \(typeof guideNudge === 'function' && Date\.now\(\) - \(S\.gAt \|\| 0\) > 5000 && S\.sessions\.some\(\(x\) => x\.state === 'running'\)\) guideNudge\(\);/.test(lcBody), 'reason: guide_first_fallback_in_tick');
       // checking 與 ? 不出按鈕且 guideCur 不跳到後面步驟
       const cBox = mk();
       const gChk = G(st('claude', false, 'checking', 'provider_install'), aOk, st('first', false, 'none_yet', 'start_claude'), st('tour', false, 'after_first', 'open_partner_panel'));
