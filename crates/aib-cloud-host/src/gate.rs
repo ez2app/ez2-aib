@@ -1680,7 +1680,7 @@ mod tests {
         assert!(
             version_ok("6.8")
                 && version_ok("8.3.14")
-                && version_ok("1.2.3.4") // ip-literal-ok: a four-part version number, not an address
+                && version_ok("1.2.3.400") // four parts; 400 keeps it from reading as an address
                 && version_ok("10.20.3000")
         );
         assert!(!version_ok("10.20.30000"), "reason: version_over_10");
