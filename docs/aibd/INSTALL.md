@@ -59,7 +59,8 @@ Paste it as one block. If the checksum does not match it stops and deletes the d
 
 The last step, `aibd setup`, does the rest without any further commands: it puts the program in `%LOCALAPPDATA%\AIB`,
 starts it when you sign in to Windows, puts an "AIB" shortcut on the desktop and in the Start menu, starts it in the
-background and opens the page. Open AIB with that shortcut from then on; closing this window does not stop it.
+background and opens the page. The window shows a pairing code (already filled in on the page): confirm as the page asks. Once you are in, close the window;
+AIB keeps running in the background. Open it with that shortcut from then on.
 (If another `aib` command is already on the computer, none is added — use the shortcut.) Do not run it "as administrator".
 If AIB is already running it asks before ending the old copy (only Enter ends it; open AI seats stop too, your data stays).
 
@@ -185,4 +186,4 @@ Windows: in this preview auto-advance only lists (`aib-drive next`); it does not
 
 ## Removing it
 
-macOS: stop and remove auto-advance first if you set it up (above), then `rm ~/.local/bin/aibd` · Windows: run `& "$env:LOCALAPPDATA\AIB\aibd.exe" setup --uninstall` (removes the start-at-sign-in entry), end `aibd.exe` in Task Manager, then delete `%LOCALAPPDATA%\AIB` and `%LOCALAPPDATA%\aibd` (your data folder `%LOCALAPPDATA%\Ez2\AIB\data` is not one of them and stays)
+macOS: stop and remove auto-advance first if you set it up (above), then `rm ~/.local/bin/aibd` · Windows: run `& "$env:LOCALAPPDATA\AIB\aibd.exe" setup --uninstall` (removes the start-at-sign-in entry, the "AIB" shortcuts, the PATH entry and the item under Settings > Apps), end `aibd.exe` in Task Manager, then delete `%LOCALAPPDATA%\AIB` and `%LOCALAPPDATA%\aibd` (your data folder `%LOCALAPPDATA%\Ez2\AIB\data` is not one of them and stays)
