@@ -20,7 +20,7 @@ et '        (Arg::None, None) => Some(a.name.to_owned()),' \
    a_writing_row_is_never_answered_by_run
 # ET3 a container code of any shape reaches the gate
 et '        (Arg::Ct, Some(c)) if ct_ok(c) => Some(format!("{} {c}", a.name)),' \
-   '        (Arg::Ct, Some(c)) if !c.is_empty() => Some(format!("{} {c}", a.name)), // knife' \
+   '        (Arg::Ct, Some(c)) if ct_ok(c) || !c.is_empty() => Some(format!("{} {c}", a.name)), // knife' \
    only_the_three_read_only_actions_reach_the_gate
 # ET4 the page is told a container row takes nothing
 et '"arg": match a.arg { Arg::None => "none", Arg::Ct => "ct" },' \
