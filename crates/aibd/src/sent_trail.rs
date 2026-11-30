@@ -19,6 +19,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -88,16 +89,59 @@ fn load(data: &Path) -> Trail {
 /// Where a trail file that does not parse is kept before it is written over (5d33a N1,
 /// REVIEW-webmerge2): the next write starts from none, the old text stays to be looked at.
 pub const BAD: &str = "sent-back.json.bad";
+/// How many kept copies there may be: [`BAD`], then `.bad.2` and `.bad.3`. None is ever
+/// written over, so the first bad text stays (08de5 REVIEW-senttrail-r2 L1).
+pub const BAD_MAX: usize = 3;
 
-/// A trail file that is there and does not parse is copied to [`BAD`] first.
-fn keep_bad(data: &Path) {
-    let Ok(b) = std::fs::read(file(data)) else {
-        return;
-    };
-    if serde_json::from_slice::<Trail>(&b).is_err() {
-        tracing::warn!("sent trail did not parse; kept as {BAD}, a new one is started");
-        let _ = std::fs::write(data.join(BAD), &b);
+fn bad_path(data: &Path, i: usize) -> PathBuf {
+    if i == 0 {
+        data.join(BAD)
+    } else {
+        data.join(format!("{BAD}.{}", i + 1))
     }
+}
+
+/// Whether the trail may be written now: there is no trail file, it parses, or its text is
+/// kept in one of the [`BAD_MAX`] copies (one already holding the same text counts). When the
+/// text cannot be kept (every place taken by other text, a folder, a full disk) or the trail
+/// file cannot be read, nothing is written and the old file stays where it is (08de5
+/// REVIEW-senttrail-r2 M1): that send is then not on the trail, the older ones are not lost.
+fn keep_bad(data: &Path) -> bool {
+    let b = match std::fs::read(file(data)) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
+        Err(_) => {
+            tracing::warn!("sent trail could not be read; nothing is written over it");
+            return false;
+        }
+    };
+    if serde_json::from_slice::<Trail>(&b).is_ok() {
+        return true;
+    }
+    for i in 0..BAD_MAX {
+        let p = bad_path(data, i);
+        if std::fs::read(&p).is_ok_and(|old| old == b) {
+            return true;
+        }
+        let made = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&p);
+        let mut f = match made {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => break,
+        };
+        if f.write_all(&b).and_then(|()| f.sync_all()).is_ok() {
+            tracing::warn!("sent trail did not parse; its text is kept, a new one is started");
+            return true;
+        }
+        drop(f);
+        let _ = std::fs::remove_file(&p); // a part written by this call only
+        break;
+    }
+    tracing::warn!("sent trail did not parse and its text could not be kept; nothing is written");
+    false
 }
 
 fn save(data: &Path, t: &Trail) -> bool {
@@ -113,7 +157,9 @@ fn with<T>(data: &Path, change: impl FnOnce(&mut Trail) -> Option<T>) -> Option<
     let _held = WRITING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    keep_bad(data);
+    if !keep_bad(data) {
+        return None;
+    }
     let mut t = load(data);
     let out = change(&mut t)?;
     save(data, &t).then_some(out)
@@ -337,9 +383,61 @@ mod tests {
             "t1"
         ));
         assert_eq!(
-            std::fs::read(d.path().join(BAD)).unwrap(),
-            b"{not json",
+            std::fs::read(d.path().join(BAD)).ok(),
+            Some(b"{not json".to_vec()),
             "reason: the_bad_trail_was_lost"
+        );
+        assert_eq!(
+            one(d.path())["branch"].as_str(),
+            Some("web/ab12c-1120-2"),
+            "reason: the_new_trail_is_not_the_one_send"
+        );
+    }
+
+    /// 08de5 REVIEW-senttrail-r2 M1: when the bad text cannot be kept anywhere, the trail file
+    /// is not written over and the send is reported as not on the trail.
+    #[test]
+    fn a_bad_trail_that_cannot_be_kept_is_not_written_over() {
+        let d = tempfile::Builder::new().prefix("a b").tempdir().unwrap();
+        std::fs::write(d.path().join(FILE), b"{not json").unwrap();
+        for i in 0..BAD_MAX {
+            std::fs::create_dir(bad_path(d.path(), i)).unwrap();
+        }
+        assert!(
+            !sent(d.path(), "seat_ab12c0000", "demo", B, H, "t0"),
+            "reason: a_send_was_said_to_be_on_the_trail"
+        );
+        assert_eq!(
+            std::fs::read(d.path().join(FILE)).ok(),
+            Some(b"{not json".to_vec()),
+            "reason: the_unkept_trail_was_written_over"
+        );
+    }
+
+    /// 08de5 REVIEW-senttrail-r2 L1: a second, different bad text is kept beside the first one,
+    /// never over it; the same bad text seen again is not kept twice.
+    #[test]
+    fn a_second_bad_trail_keeps_the_first_copy() {
+        let d = tempfile::Builder::new().prefix("a b").tempdir().unwrap();
+        std::fs::write(d.path().join(FILE), b"{first").unwrap();
+        assert!(sent(d.path(), "seat_ab12c0000", "demo", B, H, "t0"));
+        std::fs::write(d.path().join(FILE), b"{first").unwrap();
+        assert!(sent(d.path(), "seat_ab12c0000", "demo", B, H, "t1"));
+        assert!(
+            !bad_path(d.path(), 1).exists(),
+            "reason: the_same_bad_text_was_kept_twice"
+        );
+        std::fs::write(d.path().join(FILE), b"{second").unwrap();
+        assert!(sent(d.path(), "seat_ab12c0000", "demo", B, H, "t2"));
+        assert_eq!(
+            std::fs::read(d.path().join(BAD)).ok(),
+            Some(b"{first".to_vec()),
+            "reason: the_first_copy_was_written_over"
+        );
+        assert_eq!(
+            std::fs::read(bad_path(d.path(), 1)).ok(),
+            Some(b"{second".to_vec()),
+            "reason: the_second_bad_text_was_lost"
         );
     }
 
