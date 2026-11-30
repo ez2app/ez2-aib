@@ -137,16 +137,26 @@ pub fn read_code(text: &str) -> Result<Code, &'static str> {
     // run of base64 words after the type, then at most one word (the comment; one that looks
     // like base64 is tried as the comment when the whole run does not read); one more type word
     // = two certificates = refused
+    // The type word itself may be broken by the fold (`ssh-ed25519-cert-v01@` / `openssh.com`):
+    // the first words are joined up to the type's length and must then be exactly the type
+    // (3e53b REVIEW-fc7f9-ez2fix-vertip L1: the old page joined them, the rule lives here now)
     const TYPE: &str = "ssh-ed25519-cert-v01@openssh.com";
-    let mut w = text.split_whitespace();
-    if w.next() != Some(TYPE) {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut head = String::new();
+    let mut used = 0;
+    while head.len() < TYPE.len() {
+        let Some(t) = words.get(used) else { break };
+        head.push_str(t);
+        used += 1;
+    }
+    if head != TYPE {
         return Err("ez2_code_shape");
     }
     let b64_word = |t: &str| {
         t.bytes()
             .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/' || c == b'=')
     };
-    let rest: Vec<&str> = w.collect();
+    let rest: Vec<&str> = words[used..].to_vec();
     if rest.contains(&TYPE) {
         return Err("ez2_code_shape");
     }
@@ -827,6 +837,30 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(again, read_code(CERT).unwrap(), "reason: folded_code");
+        // the type word broken by the fold is joined back; joined to something else it is not
+        let b64 = CERT.split(' ').nth(1).unwrap();
+        for split in [
+            format!("ssh-ed25519-cert-v01@\nopenssh.com {b64} ez2-test-7d"),
+            format!("ssh-ed25519-\n cert-v01@open\nssh.com\n{folded}"),
+        ] {
+            assert_eq!(
+                read_code(&split),
+                read_code(CERT),
+                "reason: broken_type_not_joined {split:?}"
+            );
+        }
+        for bad in [
+            format!("ssh-ed25519-cert-v01@ openssh.comX {b64}"),
+            format!("ssh-ed25519-cert-v01@openssh.co {b64}"),
+            format!("ssh-ed25519 -cert-v01@openssh.com{b64}"),
+            "ssh-ed25519-cert-v01@".to_owned(),
+        ] {
+            assert_eq!(
+                read_code(&bad),
+                Err("ez2_code_shape"),
+                "reason: joined_to_something_else {bad:?}"
+            );
+        }
         for (bad, code) in [
             (
                 blob(2, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:owner"], b""),
