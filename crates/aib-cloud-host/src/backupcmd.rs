@@ -299,7 +299,7 @@ pub(crate) fn write_whole(path: &str, text: &str) -> std::io::Result<()> {
 
 pub(crate) fn write_whole_as(path: &str, text: &str, want_uid: u32) -> std::io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let p = std::path::Path::new(path);
     let (Some(dir), Some(name)) = (p.parent(), p.file_name().and_then(|n| n.to_str())) else {
         return Err(std::io::Error::other("not a file path"));
@@ -318,8 +318,11 @@ pub(crate) fn write_whole_as(path: &str, text: &str, want_uid: u32) -> std::io::
         .create_new(true)
         .mode(0o644)
         .open(&tmp)?;
+    // the mode asked of open() is cut by the umask (a root timer with 077 would leave a
+    // 0600 file the gate cannot read): set it on the open file itself (fchmod)
     let done = f
-        .write_all(text.as_bytes())
+        .set_permissions(fs::Permissions::from_mode(0o644))
+        .and_then(|()| f.write_all(text.as_bytes()))
         .and_then(|()| f.sync_all())
         .and_then(|()| fs::rename(&tmp, p));
     if done.is_err() {
@@ -560,6 +563,54 @@ mod tests {
         // one CT not known: the whole file says so, no other line is left to be believed
         last.push((118, backup::Last::Unknown));
         assert_eq!(last_text(&last), "unknown\n");
+    }
+
+    /// Run by [`the_state_file_is_readable_by_the_gate_whatever_the_umask`] in a child
+    /// started under `umask 077` (the umask is the whole process's: never changed here).
+    #[test]
+    #[ignore = "run only as the child of the umask test"]
+    fn umask_child_writes_the_state_file() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let Ok(dir) = std::env::var("AIB_WHOLEW_CHILD_DIR") else {
+            return;
+        };
+        let base = std::path::PathBuf::from(dir);
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o755)).unwrap();
+        let me = fs::metadata(&base).unwrap().uid();
+        let f = base.join("site-facts");
+        write_whole_as(f.to_str().unwrap(), "ver 112 6.8.3 8.3.21\n", me).unwrap();
+        assert_eq!(
+            fs::metadata(&f).unwrap().mode() & 0o777,
+            0o644,
+            "reason: umask_cut_mode"
+        );
+    }
+
+    #[test]
+    fn the_state_file_is_readable_by_the_gate_whatever_the_umask() {
+        let base = std::env::temp_dir().join(format!("wholew-umask-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        // the test binary's path goes as an argument ($1), never into the shell text
+        let out = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "umask 077 && exec \"$1\" --exact backupcmd::tests::umask_child_writes_the_state_file --ignored --nocapture",
+                "sh",
+            ])
+            .arg(&exe)
+            .env("AIB_WHOLEW_CHILD_DIR", &base)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        let _ = fs::remove_dir_all(&base);
+        assert!(said.contains("1 passed"), "the child did not run: {said}");
+        assert!(
+            out.status.success(),
+            "{said}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     #[test]

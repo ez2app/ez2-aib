@@ -75,3 +75,7 @@ hk backupcmd.rs '        && meta.uid() == want_uid' \
 hk backupcmd.rs '        .create_new(true)' \
    '        .create(true).truncate(true) // knife' \
    the_state_file_is_written_only_into_a_folder_its_owner_alone_writes
+# SW4 the mode is left to open() and the umask: a root timer under umask 077 writes 0600
+hk backupcmd.rs '        .set_permissions(fs::Permissions::from_mode(0o644))' \
+   '        .set_permissions(fs::Permissions::from_mode(fs::metadata(&tmp)?.permissions().mode())) // knife (keeps what open() and the umask left)' \
+   the_state_file_is_readable_by_the_gate_whatever_the_umask
