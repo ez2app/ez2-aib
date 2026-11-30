@@ -1011,7 +1011,7 @@ mod tests {
             ("100.64.0.9".into(), 22022, hk)
         );
         for bad in [
-            format!("addr eu02.example\nport 22022\nhostkey {hk}\n"),
+            format!("addr host.example\nport 22022\nhostkey {hk}\n"),
             format!("addr 100.64.0.9\nport 0\nhostkey {hk}\n"),
             format!("addr 100.64.0.9\nhostkey {hk}\n"),
             "addr 100.64.0.9\nport 22022\nhostkey ssh-rsa AAAA\n".to_owned(),
