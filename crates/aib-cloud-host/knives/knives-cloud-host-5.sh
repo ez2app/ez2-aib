@@ -62,16 +62,16 @@ hk gate.rs "            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() ||
    "            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'/' || b == b'.') // knife" \
    an_unknown_role_or_customer_name_is_refused
 # EG3 (90856 13) a table not root's is read
-hk gate.rs '            kind_ok && m.uid() == rule.owner_uid && m.mode() & 0o022 == 0' \
-   '            kind_ok && { let _ = rule; m.mode() & 0o022 == 0 } // knife' \
+hk gate.rs '        kind_ok && m.uid() == rule.owner_uid && m.mode() & 0o022 == 0' \
+   '        kind_ok && { let _ = rule; m.mode() & 0o022 == 0 } // knife' \
    a_table_not_kept_safe_refuses_everything
 # EG4 (90856 13) a table or folder others can write is read
-hk gate.rs '            kind_ok && m.uid() == rule.owner_uid && m.mode() & 0o022 == 0' \
-   '            kind_ok && m.uid() == rule.owner_uid // knife' \
+hk gate.rs '        kind_ok && m.uid() == rule.owner_uid && m.mode() & 0o022 == 0' \
+   '        kind_ok && m.uid() == rule.owner_uid // knife' \
    a_table_not_kept_safe_refuses_everything
 # EG5 (90856 13) a link in place of the table is followed
-hk gate.rs '        std::fs::symlink_metadata(p).is_ok_and(|m| {' \
-   '        std::fs::metadata(p).is_ok_and(|m| { // knife' \
+hk gate.rs '    let before = std::fs::symlink_metadata(&path).ok()?;' \
+   '    let before = std::fs::metadata(&path).ok()?; // knife' \
    a_table_not_kept_safe_refuses_everything
 # EG6 (90856 13) one vmid under two codes is taken
 hk gate.rs '        if !code_ok(code) || out.iter().any(|c| c.code == *code || c.vmid == vmid) {' \
@@ -85,3 +85,27 @@ hk gate.rs '        ["status"] => Some(Action::Status),' \
 hk gate.rs '                    Ok((used, size)) => out.push_str(&format!("{} {used} {size}\n", c.code)),' \
    '                    Ok((used, size)) => out.push_str(&format!("{} {used} {size}\n", c.vmid)), // knife' \
    a_customer_sees_its_own_containers_by_code_only
+# EG9 (3e53b M1) the audit line is not written
+hk gate.rs '    if !log(&audit_line(customer, role, cert, &a, rc)) {' \
+   '    if { let _ = (&log, audit_line(customer, role, cert, &a, rc)); false } { // knife' \
+   every_run_writes_one_audit_line_before_it_answers
+# EG10 (3e53b M1) a refusal is not recorded
+hk gate.rs '    if !log(&audit_line(customer, role, cert, &a, rc)) {' \
+   '    if a.action != "refused" && !log(&audit_line(customer, role, cert, &a, rc)) { // knife' \
+   every_run_writes_one_audit_line_before_it_answers
+# EG11 (3e53b M1) an answer goes out when its line could not be written
+hk gate.rs '        return (format!("{REFUSED}\n"), 2);' \
+   '        let _ = 0; // knife' \
+   every_run_writes_one_audit_line_before_it_answers
+# EG12 (3e53b L1) the folder above the tables is not checked
+hk gate.rs '    let parent_ok = dir.parent().is_some_and(safe_dir);' \
+   '    let parent_ok = true; // knife' \
+   a_table_not_kept_safe_refuses_everything
+# EG13 (3e53b M2) another table not kept safe is skipped instead of refusing
+hk gate.rs '        let theirs = read_table(dir, other, rule)?;' \
+   '        let Some(theirs) = read_table(dir, other, rule) else { continue }; // knife' \
+   a_table_not_kept_safe_refuses_everything
+# EG14 (3e53b M2, 90856) one vmid in two customers' tables is shown to both
+hk gate.rs '            .any(|t| mine.iter().any(|m| m.vmid == t.vmid || m.code == t.code))' \
+   '            .any(|t| mine.iter().any(|m| m.code == t.code)) // knife' \
+   a_table_not_kept_safe_refuses_everything

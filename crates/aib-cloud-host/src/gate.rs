@@ -67,21 +67,36 @@ pub fn read_table(dir: &Path, customer: &str, rule: TableRule) -> Option<Vec<Ct>
     if !name_ok(customer) {
         return None;
     }
-    let safe = |p: &Path, dir_too: bool| {
-        std::fs::symlink_metadata(p).is_ok_and(|m| {
-            let kind_ok = if dir_too {
-                m.file_type().is_dir()
-            } else {
-                m.file_type().is_file()
-            };
-            kind_ok && m.uid() == rule.owner_uid && m.mode() & 0o022 == 0
-        })
+    // one rule for the folder above, the folder and the file: the right kind, root's, nobody
+    // else may write; read without following a link
+    let kept = |m: &std::fs::Metadata, want_dir: bool| {
+        let kind_ok = if want_dir {
+            m.file_type().is_dir()
+        } else {
+            m.file_type().is_file()
+        };
+        kind_ok && m.uid() == rule.owner_uid && m.mode() & 0o022 == 0
     };
+    let safe_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| kept(&m, true));
     let path = dir.join(format!("{customer}.list"));
-    if !safe(dir, true) || !safe(&path, false) {
+    // L1 (3e53b): the folder above (/etc/ez2) is checked too
+    let parent_ok = dir.parent().is_some_and(safe_dir);
+    if !parent_ok || !safe_dir(dir) {
         return None;
     }
-    let text = std::fs::read_to_string(&path).ok()?;
+    // L2 (3e53b): the name is checked without following a link, then the file read is the one
+    // checked (same device and inode, read through the opened handle)
+    let before = std::fs::symlink_metadata(&path).ok()?;
+    if !kept(&before, false) {
+        return None;
+    }
+    let mut f = std::fs::File::open(&path).ok()?;
+    let now = f.metadata().ok()?;
+    if now.dev() != before.dev() || now.ino() != before.ino() {
+        return None;
+    }
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut f, &mut text).ok()?;
     let mut out: Vec<Ct> = Vec::new();
     for line in text.lines() {
         let line = line.trim_end();
@@ -103,6 +118,32 @@ pub fn read_table(dir: &Path, customer: &str, rule: TableRule) -> Option<Vec<Ct>
     }
     out.sort_by(|a, b| a.code.cmp(&b.code));
     Some(out)
+}
+
+/// The customer's table checked against every other table in the folder (3e53b M2, 90856): a vmid
+/// or a code of this customer found in another customer's table, or another table not kept safe /
+/// not readable, ⇒ `None` (refuse everything; a wrong setup refuses, never shares). The same work
+/// is done whatever is asked, so the answer says nothing of the other tables.
+pub fn own_table(dir: &Path, customer: &str, rule: TableRule) -> Option<Vec<Ct>> {
+    let mine = read_table(dir, customer, rule)?;
+    for e in std::fs::read_dir(dir).ok()? {
+        let name = e.ok()?.file_name();
+        let name = name.to_str()?;
+        let Some(other) = name.strip_suffix(".list") else {
+            continue;
+        };
+        if other == customer {
+            continue;
+        }
+        let theirs = read_table(dir, other, rule)?;
+        if theirs
+            .iter()
+            .any(|t| mine.iter().any(|m| m.vmid == t.vmid || m.code == t.code))
+        {
+            return None;
+        }
+    }
+    Some(mine)
 }
 
 /// The asked action, parsed against this customer's own codes only.
@@ -136,6 +177,7 @@ fn word(s: &str) -> String {
     }
 }
 
+#[cfg(test)]
 /// One run: `(stdout, exit code)`. `command` is `SSH_ORIGINAL_COMMAND` (`None` = a login with no
 /// command: refused, there is no shell).
 pub fn run(
@@ -146,15 +188,59 @@ pub fn run(
     rule: TableRule,
     pct: &dyn Pct,
 ) -> (String, u8) {
-    let refuse = || (format!("{REFUSED}\n"), 2u8);
+    let (out, rc, _) = decide(customer, role, command, table_dir, rule, pct);
+    (out, rc)
+}
+
+/// What one run did, for the audit line (M1): a closed action word, the container's code only,
+/// the length of what the client sent (never its text).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Audit {
+    pub action: &'static str,
+    pub ct: Option<String>,
+    pub cmd_len: usize,
+}
+
+fn decide(
+    customer: &str,
+    role: &str,
+    command: Option<&str>,
+    table_dir: &Path,
+    rule: TableRule,
+    pct: &dyn Pct,
+) -> (String, u8, Audit) {
+    let cmd_len = command.map_or(0, str::len);
+    let refuse = || {
+        (
+            format!("{REFUSED}\n"),
+            2u8,
+            Audit {
+                action: "refused",
+                ct: None,
+                cmd_len,
+            },
+        )
+    };
     if !ROLES.contains(&role) {
         return refuse();
     }
-    let Some(mine) = read_table(table_dir, customer, rule) else {
+    let Some(mine) = own_table(table_dir, customer, rule) else {
         return refuse();
     };
     let Some(action) = command.and_then(|c| parse(c, &mine)) else {
         return refuse();
+    };
+    let audit = Audit {
+        action: match action {
+            Action::Status => "status",
+            Action::Disk => "disk",
+            Action::CtStatus(_) => "ct-status",
+        },
+        ct: match action {
+            Action::CtStatus(c) => Some(c.code.clone()),
+            _ => None,
+        },
+        cmd_len,
     };
     let mut out = String::new();
     match action {
@@ -185,7 +271,121 @@ pub fn run(
             }
         }
     }
-    (out, 0)
+    (out, 0, audit)
+}
+
+/// The certificate's key id and serial from the file `SSH_USER_AUTH` names (sshd `ExposeAuthInfo`):
+/// its `publickey ssh-ed25519-cert-v01@openssh.com <base64>` line, those two fields only.
+pub fn cert_id(auth: &str) -> Option<(String, u64)> {
+    let b64 = auth.lines().find_map(|l| {
+        let f: Vec<&str> = l.split(' ').collect();
+        match f.as_slice() {
+            ["publickey", "ssh-ed25519-cert-v01@openssh.com", b, ..] => Some(*b),
+            _ => None,
+        }
+    })?;
+    let blob = b64_decode(b64)?;
+    let mut at = 0usize;
+    let mut take = |n: usize| -> Option<&[u8]> {
+        let s = blob.get(at..at.checked_add(n)?)?;
+        at += n;
+        Some(s)
+    };
+    let len = |b: &[u8]| -> Option<usize> { Some(u32::from_be_bytes(b.try_into().ok()?) as usize) };
+    let n = len(take(4)?)?;
+    if take(n)? != b"ssh-ed25519-cert-v01@openssh.com" {
+        return None;
+    }
+    let n = len(take(4)?)?;
+    take(n)?; // nonce
+    let n = len(take(4)?)?;
+    take(n)?; // public key
+    let serial = u64::from_be_bytes(take(8)?.try_into().ok()?);
+    take(4)?; // type
+    let n = len(take(4)?)?;
+    let id = std::str::from_utf8(take(n)?).ok()?;
+    let id: String = id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
+        .take(64)
+        .collect();
+    Some((id, serial))
+}
+
+fn b64_decode(s: &str) -> Option<Vec<u8>> {
+    let mut v = 0u32;
+    let mut n = 0u32;
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    for c in s.bytes() {
+        let d = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            _ => return None,
+        };
+        v = (v << 6) | u32::from(d);
+        n += 6;
+        if n >= 8 {
+            n -= 8;
+            out.push((v >> n) as u8);
+        }
+    }
+    Some(out)
+}
+
+/// The audit line: closed words and codes only, no client text, no vmid.
+pub fn audit_line(
+    customer: &str,
+    role: &str,
+    cert: Option<&(String, u64)>,
+    a: &Audit,
+    rc: u8,
+) -> String {
+    let customer = if name_ok(customer) { customer } else { "-" };
+    let role = if ROLES.contains(&role) { role } else { "-" };
+    let (id, serial) = cert.map_or(("-".to_owned(), "-".to_owned()), |(i, s)| {
+        (i.clone(), s.to_string())
+    });
+    format!(
+        "customer={customer} role={role} key_id={id} serial={serial} action={} ct={} cmd_len={} rc={rc}",
+        a.action,
+        a.ct.as_deref().unwrap_or("-"),
+        a.cmd_len
+    )
+}
+
+/// One run with its audit line written first (M1): the line cannot be written ⇒ nothing is
+/// answered but the refusal.
+#[allow(clippy::too_many_arguments)]
+pub fn serve(
+    customer: &str,
+    role: &str,
+    command: Option<&str>,
+    cert: Option<&(String, u64)>,
+    table_dir: &Path,
+    rule: TableRule,
+    pct: &dyn Pct,
+    log: &mut dyn FnMut(&str) -> bool,
+) -> (String, u8) {
+    let (out, rc, a) = decide(customer, role, command, table_dir, rule, pct);
+    if !log(&audit_line(customer, role, cert, &a, rc)) {
+        return (format!("{REFUSED}\n"), 2);
+    }
+    (out, rc)
+}
+
+/// The host's log (journald / syslog, which ez2host can add to but not change): `logger` with a
+/// fixed path and no environment.
+pub fn syslog(line: &str) -> bool {
+    std::process::Command::new("/usr/bin/logger")
+        .args(["-t", "ez2-host-gate", "-p", "authpriv.info", "--", line])
+        .env_clear()
+        .stdin(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 /// The real host: `sudo -n pct …` with the vmid only (sudoers allows exactly these two, 6770f's
@@ -289,12 +489,13 @@ mod tests {
         }
     }
 
-    /// A folder removed when dropped (this crate has no tempfile).
+    /// `<base>/ez2/customers` like the host's `/etc/ez2/customers`, removed when dropped (this crate
+    /// has no tempfile).
     struct Dir(std::path::PathBuf);
 
     impl Dir {
-        fn path(&self) -> &Path {
-            &self.0
+        fn path(&self) -> std::path::PathBuf {
+            self.0.join("ez2").join("customers")
         }
     }
 
@@ -312,20 +513,25 @@ mod tests {
             std::process::id(),
             N.fetch_add(1, Ordering::SeqCst)
         )));
-        let _ = std::fs::remove_dir_all(d.path());
-        std::fs::create_dir(d.path()).unwrap();
-        std::fs::set_permissions(d.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = std::fs::remove_dir_all(&d.0);
+        std::fs::create_dir_all(d.path()).unwrap();
+        for p in [d.0.join("ez2"), d.path()] {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         std::fs::write(
             d.path().join("jiangneng.list"),
             "# 將能\nct abcd2345 101\nct qrst6723 137\n",
         )
         .unwrap();
         std::fs::write(d.path().join("other.list"), "ct zzzz7777 102\n").unwrap();
+        // a table outside the folder (no cross-check sees it): what a path out of the folder or a
+        // link would reach
+        std::fs::write(d.0.join("ez2").join("stray.list"), "ct ssss2222 150\n").unwrap();
         for f in ["jiangneng.list", "other.list"] {
             std::fs::set_permissions(d.path().join(f), std::fs::Permissions::from_mode(0o644))
                 .unwrap();
         }
-        let uid = std::fs::metadata(d.path()).unwrap().uid();
+        let uid = std::fs::metadata(&d.0).unwrap().uid();
         (d, TableRule { owner_uid: uid })
     }
 
@@ -337,20 +543,20 @@ mod tests {
     #[test]
     fn a_customer_sees_its_own_containers_by_code_only() {
         let (d, rule) = tables();
-        let (out, rc) = go(d.path(), rule, "owner", Some("status"), &Fake);
+        let (out, rc) = go(&d.path(), rule, "owner", Some("status"), &Fake);
         assert_eq!(
             (out.as_str(), rc),
             ("abcd2345 running\nqrst6723 stopped\n", 0)
         );
-        let (out, rc) = go(d.path(), rule, "viewer", Some("ct-status qrst6723"), &Fake);
+        let (out, rc) = go(&d.path(), rule, "viewer", Some("ct-status qrst6723"), &Fake);
         assert_eq!((out.as_str(), rc), ("qrst6723 stopped\n", 0));
-        let (out, rc) = go(d.path(), rule, "owner", Some("disk"), &Fake);
+        let (out, rc) = go(&d.path(), rule, "owner", Some("disk"), &Fake);
         assert_eq!(
             (out.as_str(), rc),
             ("abcd2345 101000 8000000\nqrst6723 137000 8000000\n", 0)
         );
         for cmd in ["status", "disk", "ct-status abcd2345"] {
-            let (out, _) = go(d.path(), rule, "owner", Some(cmd), &Fake);
+            let (out, _) = go(&d.path(), rule, "owner", Some(cmd), &Fake);
             for leak in ["101", "137", "102", "zzzz7777", "other"] {
                 assert!(
                     !out.split_whitespace().any(|w| w == leak),
@@ -366,14 +572,14 @@ mod tests {
     fn another_customers_code_answers_like_one_that_does_not_exist() {
         let (d, rule) = tables();
         let theirs = go(
-            d.path(),
+            &d.path(),
             rule,
             "owner",
             Some("ct-status zzzz7777"),
             &NeverAsked,
         );
         let none = go(
-            d.path(),
+            &d.path(),
             rule,
             "owner",
             Some("ct-status aaaa2222"),
@@ -396,13 +602,13 @@ mod tests {
             "STATUS",
         ] {
             assert_eq!(
-                go(d.path(), rule, "owner", Some(cmd), &NeverAsked),
+                go(&d.path(), rule, "owner", Some(cmd), &NeverAsked),
                 theirs,
                 "reason: not_refused_alike {cmd:?}"
             );
         }
         assert_eq!(
-            go(d.path(), rule, "owner", None, &NeverAsked),
+            go(&d.path(), rule, "owner", None, &NeverAsked),
             theirs,
             "reason: shell"
         );
@@ -415,13 +621,14 @@ mod tests {
         let r = (format!("{REFUSED}\n"), 2);
         for role in ["root", "Owner", "", "owner "] {
             assert_eq!(
-                go(d.path(), rule, role, Some("status"), &NeverAsked),
+                go(&d.path(), rule, role, Some("status"), &NeverAsked),
                 r,
                 "{role:?}"
             );
         }
         for c in [
             "./other",
+            "../stray",
             "../other",
             "jiangneng/../other",
             "JIANGNENG",
@@ -430,7 +637,7 @@ mod tests {
             "nobody",
         ] {
             assert_eq!(
-                run(c, "owner", Some("status"), d.path(), rule, &NeverAsked),
+                run(c, "owner", Some("status"), &d.path(), rule, &NeverAsked),
                 r,
                 "{c:?}"
             );
@@ -447,25 +654,32 @@ mod tests {
             owner_uid: rule.owner_uid.wrapping_add(1),
         };
         assert_eq!(
-            go(d.path(), wrong, "owner", Some("status"), &NeverAsked),
+            go(&d.path(), wrong, "owner", Some("status"), &NeverAsked),
             r,
             "reason: owner_unchecked"
         );
         let t = d.path().join("jiangneng.list");
         std::fs::set_permissions(&t, std::fs::Permissions::from_mode(0o666)).unwrap();
         assert_eq!(
-            go(d.path(), rule, "owner", Some("status"), &NeverAsked),
+            go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
             r,
             "reason: writable_table"
         );
         std::fs::set_permissions(&t, std::fs::Permissions::from_mode(0o644)).unwrap();
         std::fs::set_permissions(d.path(), std::fs::Permissions::from_mode(0o777)).unwrap();
         assert_eq!(
-            go(d.path(), rule, "owner", Some("status"), &NeverAsked),
+            go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
             r,
             "reason: writable_dir"
         );
         std::fs::set_permissions(d.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(d.0.join("ez2"), std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert_eq!(
+            go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
+            r,
+            "reason: writable_parent"
+        );
+        std::fs::set_permissions(d.0.join("ez2"), std::fs::Permissions::from_mode(0o755)).unwrap();
         for bad in [
             "ct abcd2345 101\nct ABCD2345 102\n",
             "ct abcd2345 101\nct abcd2345 102\n",
@@ -476,15 +690,40 @@ mod tests {
         ] {
             std::fs::write(&t, bad).unwrap();
             assert_eq!(
-                go(d.path(), rule, "owner", Some("status"), &NeverAsked),
+                go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
                 r,
                 "{bad:?}"
             );
         }
-        std::fs::remove_file(&t).unwrap();
-        std::os::unix::fs::symlink(d.path().join("other.list"), &t).unwrap();
+        // M2: the same vmid (or code) in another customer's table ⇒ both refused; another table not
+        // kept safe ⇒ refused too
+        let o = d.path().join("other.list");
+        std::fs::write(&t, "ct abcd2345 101\n").unwrap();
+        std::fs::write(&o, "ct zzzz7777 101\n").unwrap();
         assert_eq!(
-            go(d.path(), rule, "owner", Some("status"), &NeverAsked),
+            go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
+            r,
+            "reason: shared_vmid"
+        );
+        std::fs::write(&o, "ct abcd2345 102\n").unwrap();
+        assert_eq!(
+            go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
+            r,
+            "reason: shared_code"
+        );
+        std::fs::write(&o, "ct zzzz7777 102\n").unwrap();
+        assert_eq!(go(&d.path(), rule, "owner", Some("status"), &Fake).1, 0);
+        std::fs::set_permissions(&o, std::fs::Permissions::from_mode(0o666)).unwrap();
+        assert_eq!(
+            go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
+            r,
+            "reason: unsafe_other_table"
+        );
+        std::fs::set_permissions(&o, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::fs::remove_file(&t).unwrap();
+        std::os::unix::fs::symlink(d.0.join("ez2").join("stray.list"), &t).unwrap();
+        assert_eq!(
+            go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
             r,
             "reason: link_followed"
         );
@@ -515,5 +754,130 @@ mod tests {
         ])
         .is_some());
         assert!(args(&["--customer".into(), "a".into()]).is_none());
+    }
+
+    fn cert_blob(id: &str, serial: u64) -> String {
+        let mut b = Vec::new();
+        let mut put = |x: &[u8]| {
+            b.extend_from_slice(&(x.len() as u32).to_be_bytes());
+            b.extend_from_slice(x);
+        };
+        put(b"ssh-ed25519-cert-v01@openssh.com");
+        put(&[7u8; 32]);
+        put(&[9u8; 32]);
+        b.extend_from_slice(&serial.to_be_bytes());
+        b.extend_from_slice(&1u32.to_be_bytes());
+        let mut put2 = |x: &[u8]| {
+            b.extend_from_slice(&(x.len() as u32).to_be_bytes());
+            b.extend_from_slice(x);
+        };
+        put2(id.as_bytes());
+        let t = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut o = String::new();
+        for ch in b.chunks(3) {
+            let v = u32::from(ch[0]) << 16
+                | u32::from(*ch.get(1).unwrap_or(&0)) << 8
+                | u32::from(*ch.get(2).unwrap_or(&0));
+            for i in 0..4 {
+                o.push(if i <= ch.len() {
+                    t[(v >> (18 - 6 * i) & 63) as usize] as char
+                } else {
+                    '='
+                });
+            }
+        }
+        o
+    }
+
+    #[test]
+    fn the_certificates_key_id_and_serial_are_read_from_the_auth_file() {
+        let auth = format!(
+            "publickey ssh-ed25519-cert-v01@openssh.com {} \n",
+            cert_blob("ez2-abcd2345-ab12cd34", 41)
+        );
+        assert_eq!(cert_id(&auth), Some(("ez2-abcd2345-ab12cd34".into(), 41)));
+        let odd = format!(
+            "publickey ssh-ed25519-cert-v01@openssh.com {}\n",
+            cert_blob("a b;$(x)", 1)
+        );
+        assert_eq!(cert_id(&odd), Some(("abx".into(), 1)));
+        assert_eq!(cert_id("publickey ssh-ed25519 AAAA\n"), None);
+        assert_eq!(
+            cert_id("publickey ssh-ed25519-cert-v01@openssh.com AAAA\n"),
+            None
+        );
+    }
+
+    /// M1: every run, a refusal too, writes one line first; closed words and codes only (no client
+    /// text, no vmid); a line that cannot be written ⇒ only the refusal is answered.
+    #[test]
+    fn every_run_writes_one_audit_line_before_it_answers() {
+        let (d, rule) = tables();
+        let cert = ("ez2-k1".to_owned(), 7u64);
+        let mut lines: Vec<String> = Vec::new();
+        let mut log = |l: &str| {
+            lines.push(l.to_owned());
+            true
+        };
+        let p = d.path();
+        let ok = serve(
+            "jiangneng",
+            "owner",
+            Some("ct-status qrst6723"),
+            Some(&cert),
+            &p,
+            rule,
+            &Fake,
+            &mut log,
+        );
+        assert_eq!(ok, ("qrst6723 stopped\n".into(), 0));
+        let no = serve(
+            "jiangneng",
+            "owner",
+            Some("ct-status zzzz7777; id"),
+            Some(&cert),
+            &p,
+            rule,
+            &NeverAsked,
+            &mut log,
+        );
+        assert_eq!(no.1, 2);
+        let _ = serve(
+            "jiangneng",
+            "root",
+            Some("status"),
+            None,
+            &p,
+            rule,
+            &NeverAsked,
+            &mut log,
+        );
+        assert_eq!(
+            lines,
+            [
+                "customer=jiangneng role=owner key_id=ez2-k1 serial=7 action=ct-status ct=qrst6723 cmd_len=18 rc=0",
+                "customer=jiangneng role=owner key_id=ez2-k1 serial=7 action=refused ct=- cmd_len=22 rc=2",
+                "customer=jiangneng role=- key_id=- serial=- action=refused ct=- cmd_len=6 rc=2",
+            ],
+            "reason: audit_lines"
+        );
+        assert!(!lines
+            .iter()
+            .any(|l| l.contains("zzzz7777") || l.contains("137")));
+        let mut broken = |_: &str| false;
+        assert_eq!(
+            serve(
+                "jiangneng",
+                "owner",
+                Some("status"),
+                Some(&cert),
+                &p,
+                rule,
+                &Fake,
+                &mut broken
+            ),
+            (format!("{REFUSED}\n"), 2),
+            "reason: answered_without_a_record"
+        );
     }
 }
