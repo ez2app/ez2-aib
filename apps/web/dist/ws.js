@@ -10133,6 +10133,8 @@
     return `<div class="hssite"><span class="apn">${esc(srW('site', c.name))}</span>${hsHas('remove') ? `<button type="button" class="k sm2 danger" data-hsrdel="${esc(c.id)}">${esc(srW('take'))}</button>` : ''}</div>`;
   }
   function hsCardHtml(h) {
+    const ezHas = typeof ezS === 'function' && (ezS().list || []).length > 0;
+    if (ezHas && hsStep(h).st !== 'ok' && S.hs.open !== h.id) return `<div class="hsc quiet"><button type="button" class="hsct" data-hsx="${esc(h.id)}" aria-expanded="false" title="${esc(hsLine(h))}"><span class="hsch"><span class="hscd"></span><b class="hscn">${esc(h.name)}</b><span class="hscs">${esc(ezW('srvQuiet'))}</span></span></button></div>`;
     const H = S.hs, P = hsStep(h), open = H.open === h.id, R = H.reach && H.reach.name === h.name ? H.reach : null, G = S.hreach || {};
     const stTxt = { ok: hsW('stOk'), key: hsW('stKey'), none: hsW('stKey'), bad: hsW('stBad') }[P.st];
     const pill = (n, w, s) => `<i class="hsp ${s}">${s === 'ok' ? '✓' : s === 'bad' ? '✗' : n} ${esc(w)}</i>`;
@@ -10157,7 +10159,7 @@
   // 卡片只寫「Ez2 主機 #代號」:位址 / 帳號 / 主機商 aibd 就不給,頁面也不畫;回的字再遮一次 IP。三個動作都唯讀。
   // 測試碼就是一張憑證(公開資料,沒有私鑰沒用),所以打到一半重畫可以填回;貼到私鑰則不送、立刻清掉。
   const EZ_W = {
-    'zh-TW': { add: '＋ 加入 Ez2 主機', paste: '把測試碼整段貼進來(換行、空白沒關係)', ok: '加入', cancel: '取消', host: 'Ez2 主機 #{x}', ro: '目前只能查看:三個動作都不會改任何東西', status: '整體狀態', ct_status: '容器狀態', disk: '用量', dUsed: '已用 {x}', dCap: '方案上限 {x}', dCapNone: '方案上限 尚未提供', dUnk: '有 {x} 台讀不到', ct: '容器代號', del: '從這台移除', delAsk: '從這台移除 {x}?只刪這台的紀錄,不會撤銷主機那邊。', delOk: '移除', expired: '測試碼已過期,要換一張新的', until: '有效到 {x}', busyW: '處理中…', loading: '讀取中…', added: '已加入 {x}', removed: '已從這台移除 {x}', empty: '(沒有內容)', me: '這台電腦的識別碼(發測試碼的人用它核對):{x}', until2: '已發的測試碼最晚 {x} 失效', fpAdd: '加入 Ez2 主機', fpCan: '加入後', fpCanV: '這台的 AIB 可以查看那台主機的狀態、容器和用量(唯讀)', fpWhich: '哪一台', fpCode: '內容', fpCodeV: '以系統確認視窗為準',
+    'zh-TW': { add: '＋ 加入 Ez2 主機', paste: '把測試碼整段貼進來(換行、空白沒關係)', ok: '加入', cancel: '取消', host: 'Ez2 主機 #{x}', ro: '目前只能查看:三個動作都不會改任何東西', status: '整體狀態', ct_status: '容器狀態', disk: '用量', dUsed: '已用 {x}', dCap: '方案上限 {x}', dCapNone: '方案上限 尚未提供', dUnk: '有 {x} 台讀不到', ct: '容器代號', del: '從這台移除', delAsk: '從這台移除 {x}?只刪這台的紀錄,不會撤銷主機那邊。', delOk: '移除', expired: '測試碼已過期,要換一張新的', until: '有效到 {x}', stRun: '執行中', stStop: '已停止', stUnk: '狀態不明', tabSites: '網站', tabUse: '用量', tabPlan: '方案', pRes: '方案資源', pDisk: '磁碟上限', pSites: '網站數', pMem: '記憶體上限', pCpu: 'CPU 上限', pNone: '方案未載明', pUsed: '已用 / 上限', pTerm: '方案到期日', pLife: '使用期限', pCard: '這台電腦的授權有效到', pCardEarly: '這台電腦的授權 {x} 天後要更新,方案本身不受影響', pNote: '價格、付款與續約請洽給你測試碼的人', web: '網站回應', webSec: '{x} 秒', webDown: '連不上', left: '還剩 {x} 天', soon: '快到期了,請跟給你測試碼的人換一張新的', login: '登入後台', cache: '清快取', later: '即將開放', uDisk: '磁碟', uMem: '記憶體', uCpu: 'CPU', unread: '讀不到', bak: '最近備份', bakNone: '還沒有備份紀錄', err24: '過去 24 小時錯誤', errNone: '過去 24 小時沒有錯誤', errT: { fatal: '嚴重錯誤', warning: '警告', http500: '500 錯誤' }, errSrc: '來源', total: '整台磁碟合計', loadSites: '讀取網站中…', fingerNote: '登入後台、清快取要按指紋,其他只能查看', siteN: '網站 {x}', more: '更多', raw: '原始內容', ro2: '只能查看:這裡的動作都不會改任何東西', addMore: '＋ 再加入一台 Ez2 主機', hint: '按「整體狀態」列出這台主機上的網站', meL: '這台電腦的識別碼', meH: '發測試碼的人會用它核對', copy: '複製', copied: '已複製', ft: '加入 Ez2 主機', pasteL: '測試碼', srvQuiet: '尚未完成設定', busyW: '處理中…', loading: '讀取中…', added: '已加入 {x}', removed: '已從這台移除 {x}', empty: '(沒有內容)', me: '這台電腦的識別碼(發測試碼的人用它核對):{x}', until2: '已發的測試碼最晚 {x} 失效', fpAdd: '加入 Ez2 主機', fpCan: '加入後', fpCanV: '這台的 AIB 可以查看那台主機的狀態、容器和用量(唯讀)', fpWhich: '哪一台', fpCode: '內容', fpCodeV: '以系統確認視窗為準',
       e: { ez2_code_shape: '這不是完整的測試碼,整段重新複製再貼一次', private_key: '你貼的是私鑰,沒有送出、已清掉。請貼測試碼', ez2_code_not_this_machine: '這張測試碼不是發給這台電腦的', ez2_code_principal: '這張測試碼的內容不對,請跟給你的人換一張', ez2_code_expired: '測試碼已過期,要換一張新的', ez2_code_known: '這張測試碼已經加過了', owner_check_not_approved: '你沒有按下確認,什麼都沒做', owner_check_unavailable: '這台現在沒辦法確認是你本人', ez2_host_unknown: '找不到這台(可能已經拿掉了)', ez2_action: '這個動作或容器代號不對', ez2_no_endpoint: '這台電腦還沒準備好連 Ez2 主機,請跟給你測試碼的人說', ez2_refused: '主機不允許這個動作', ez2_unreachable: '現在連不到那台主機,等一下再試', ez2_timeout: '那台主機太久沒回應,等一下再試', ez2_body: '送出的內容不對,關掉重新試一次', fail: '沒有成功' } },
     en: { add: '+ Add an Ez2 host', paste: 'Paste the whole test code (line breaks and spaces are fine)', ok: 'Add', cancel: 'Cancel', host: 'Ez2 host #{x}', ro: 'View only for now: none of the three actions changes anything', status: 'Overall status', ct_status: 'Container status', disk: 'Usage', dUsed: 'Used {x}', dCap: 'Plan limit {x}', dCapNone: 'Plan limit not provided yet', dUnk: '{x} host(s) could not be read', ct: 'Container code', del: 'Remove from this computer', delAsk: 'Remove {x} from this computer? Only this computer forgets it; nothing is revoked on the host.', delOk: 'Remove', expired: 'The test code has expired; a new one is needed', until: 'Valid until {x}', busyW: 'Working…', loading: 'Loading…', added: 'Added {x}', removed: 'Removed {x} from this computer', empty: '(nothing returned)', me: 'Identifier of this computer (whoever issues the code checks it): {x}', until2: 'The issued test code stops working by {x}', fpAdd: 'Add an Ez2 host', fpCan: 'After this', fpCanV: 'AIB on this computer can view that host: status, containers and usage (read only)', fpWhich: 'Which', fpCode: 'Details', fpCodeV: 'The system confirmation window is the reference',
       e: { ez2_code_shape: 'This is not a complete test code. Copy the whole thing and paste again', private_key: 'That was a private key. It was not sent and has been cleared. Paste the test code', ez2_code_not_this_machine: 'This test code was not issued for this computer', ez2_code_principal: 'The content of this test code is wrong; ask whoever gave it for a new one', ez2_code_expired: 'The test code has expired; a new one is needed', ez2_code_known: 'This test code has already been added', owner_check_not_approved: 'You did not confirm, so nothing was done', owner_check_unavailable: 'This computer cannot confirm it is you right now', ez2_host_unknown: 'That host is not here (it may already be removed)', ez2_action: 'The action or container code is not valid', ez2_no_endpoint: 'This computer is not ready to reach an Ez2 host yet. Tell whoever gave you the code', ez2_refused: 'The host does not allow this action', ez2_unreachable: 'Cannot reach that host right now; try again shortly', ez2_timeout: 'The host took too long to answer; try again shortly', ez2_body: 'What was sent is not valid; close this and try again', fail: 'It did not work' } },
@@ -10207,7 +10209,7 @@
     try {
       const r = await fingerAct('ez2_host_add', { code });
       if (!r || r.done !== true || !ezOk(r.host)) throw Object.assign(new Error('not_done'), { body: r });
-      E.code = ''; E.form = false; E.msg = { text: ezW('added', ezName(r.host)) }; E.busy = false; return ezLoad();
+      E.code = ''; E.form = false; E.msg = { text: ezW('added', ezName(r.host)), id: r.host.id }; E.busy = false; return ezLoad();
     } catch (e) { E.msg = { bad: true, text: ezWhy(e) }; }
     E.busy = false; render();
   }
@@ -10226,7 +10228,7 @@
     try {
       const r = await act('ez2_host_run', body);
       if (!r || r.done !== true || !Array.isArray(r.lines)) throw Object.assign(new Error('fail'), { body: r });
-      const L = r.lines.slice(0, 64).map((v) => ezClean(v).slice(0, 80)); R.text = L.join('\n'); R.done = true; if (action === 'disk') R.disk = ezDisk(r.disk);
+      const L = r.lines.slice(0, 64).map((v) => ezClean(v).slice(0, 80)); R.text = L.join('\n'); R.done = true; if (action === 'disk') R.disk = ezDisk(r.disk); if (action === 'status') R.rows = ezRows(R.text); else if (action === 'ct_status') { const one = ezRows(R.text)[0]; if (one) R.rows = (R.rows || []).map((x) => (x.code === one.code ? Object.assign({}, x, { st: one.st }) : x)); }
       const seen = L.map((v) => v.split(' ')[0]).filter((c) => /^[a-z2-7]{8}$/.test(c));
       if (action !== 'ct_status' && seen.length) R.containers = [...new Set(seen)].slice(0, 40);
     } catch (e) { R.err = ezWhy(e); }
@@ -10242,27 +10244,81 @@
     } catch (e) { E.del = ''; E.msg = { bad: true, text: ezWhy(e) }; }
     E.busy = false; render();
   }
+  // 狀態行「代號 狀態 [網址]」⇒ 列;代號不畫(只當 data),有網址就用網址,沒有就「網站 N」(aibd / 閘門目前不給網址,c2f0b)
+  const ezRows = (text) => String(text || '').split('\n').map((l) => l.trim().split(/\s+/)).filter((w) => /^[a-z2-7]{8}$/.test(w[0] || '')).slice(0, 40).map((w, i) => ({ code: w[0], st: String(w[1] || ''), name: /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(w[2] || '') ? w[2] : '', n: i + 1 }));
+  const ezStW = (st) => (st === 'running' ? ezW('stRun') : st === 'stopped' ? ezW('stStop') : st);
+  const ezStK = (st) => (st === 'running' ? 'ok' : st === 'stopped' ? 'off' : 'warn');
+  // 設計稿 r2(第四題定稿第 6 節):網站為主。act 形狀是暫定的(等 c2f0b gate sites / usage 與 08de5 動作表),頁面只認下面幾個欄位,其他一律不畫
+  //   sites → { sites: [{ domain, health: running|stopped|unknown }] }
+  //   usage → { usage: [{ domain, disk_used, mem_used, mem_cap, cpu_pct }] }(讀不到的欄位是 null)
+  //   site  → { backup_at, errors: [{ type: fatal|warning|http500, source, count24h, last_at }] }
+  const ezDom = (v) => (typeof v === 'string' && /^(?=.{3,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i.test(v) ? v.toLowerCase() : '');
+  const ezHealth = (v) => (v === 'running' ? 'ok' : v === 'stopped' ? 'off' : 'warn');
+  const ezHealthW = (v) => (v === 'running' ? ezW('stRun') : v === 'stopped' ? ezW('stStop') : ezW('stUnk'));
+  const ezNum = (v) => (typeof v === 'number' && isFinite(v) && v >= 0 ? v : null);
+  const ezUseLine = (u) => [ezW('uDisk') + ' ' + (ezNum(u.disk_used) === null ? ezW('unread') : ezGB(u.disk_used)), ezW('uMem') + ' ' + (ezNum(u.mem_used) === null ? ezW('unread') : ezGB(u.mem_used) + (ezNum(u.mem_cap) ? ' / ' + ezGB(u.mem_cap) : '')), ezW('uCpu') + ' ' + (ezNum(u.cpu_pct) === null ? ezW('unread') : Math.round(u.cpu_pct) + '%')].join(' · ');
+  const ezWhen = (v, short) => { const d = typeof v === 'number' && v > 1e9 && v < 4e10 ? new Date(v * 1000) : null; if (!d) return ''; const z = (n) => String(n).padStart(2, '0'), hm = z(d.getHours()) + ':' + z(d.getMinutes()); return short ? hm : d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' + hm; };
+  async function ezRead(id, action, extra) {
+    const E = ezS(), R = (E.run[id] = E.run[id] || {}), k = action + (extra && extra.site ? ':' + extra.site : '');
+    R.ld = R.ld || {}; R.got = R.got || {}; if (R.ld[k]) return; R.ld[k] = true; R.err = ''; render();
+    try { const r = await act('ez2_host_run', Object.assign({ id, action }, extra || {})); if (!r || r.done !== true) throw Object.assign(new Error('fail'), { body: r }); R.got[k] = r; } catch (e) { R.err = ezWhy(e); }
+    R.ld[k] = false; render();
+  }
+  function ezSiteHtml(h, R, s, dead) {
+    const open = R.open === s.domain, info = (R.got || {})['site:' + s.domain], use = (((R.got || {}).usage || {}).usage || []).find((u) => u && ezDom(u.domain) === s.domain);
+    const row = `<button type="button" class="ezli" data-ez="site" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" aria-expanded="${open}"${dead ? ' disabled' : ''}><span class="ezd ${ezHealth(s.health)}"></span><span class="ezln" title="${esc(s.domain)}">${esc(s.domain)}</span><i class="ezchip ${ezHealth(s.health)}">${esc(ezHealthW(s.health))}</i><span class="ezcar">${open ? '▾' : '▸'}</span></button>`;
+    if (!open) return `<li>${row}</li>`;
+    const errs = info && Array.isArray(info.errors) ? info.errors.filter((x) => x && EZ_W['zh-TW'].errT[x.type] && ezNum(x.count24h) !== null).slice(0, 8) : null;
+    const errHtml = errs === null ? '' : errs.length ? `<ul class="ezerr">${errs.map((x) => `<li><i class="ezchip ${x.type === 'warning' ? 'warn' : 'bad'}">${esc((Object.assign(Object.create(null), EZ_W[ezLang()].errT || EZ_W['zh-TW'].errT))[x.type])}</i><span class="ezln">${esc(String(x.source || '').replace(/[^a-z0-9_.-]/gi, '').slice(0, 40) || '—')}</span><b>${x.count24h}</b><small>${esc(ezWhen(x.last_at, true))}</small></li>`).join('')}</ul>` : `<div class="apn">${esc(ezW('errNone'))}</div>`;
+    const kv = (k, v) => `<div class="ezkv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`;
+    const web = info && info.web ? (ezNum(info.web.code) ? info.web.code + (ezNum(info.web.ms) !== null ? ' · ' + ezW('webSec', (info.web.ms / 1000).toFixed(1)) : '') : ezW('webDown')) : '';
+    const body = !info ? `<div class="apn">${esc(ezW('loading'))}</div>` : `${web ? kv(ezW('web'), web) : ''}${use ? kv(ezW('tabUse'), ezUseLine(use)) : ''}${kv(ezW('bak'), ezWhen(info.backup_at) || ezW('bakNone'))}${errs && errs.length ? `<div class="ezsub">${esc(ezW('err24'))}</div>` : ''}${errHtml}`;
+    const acts = `<div class="ezacts"><button type="button" class="go" disabled title="${esc(ezW('later'))}">${esc(ezW('login'))}<small>${esc(ezW('later'))}</small></button><button type="button" class="k" disabled title="${esc(ezW('later'))}">${esc(ezW('cache'))}<small>${esc(ezW('later'))}</small></button></div>`;
+    return `<li class="on">${row}<div class="ezsp">${acts}${body}</div></li>`;
+  }
+  // 方案分頁(定稿第 10 / 11 節):plan → { disk_cap, sites_cap, mem_cap, cpu_cap, term: 'YYYY-MM-DD' };null / 沒給 = 方案未載明;讀取失敗 = 讀不到(兩種字分開)
+  function ezPlanHtml(h, R, use, left) {
+    const P = (R.got || {}).plan;
+    if (!P) return `<div class="apn">${esc(ezW('loading'))}</div>`;
+    const kv = (k, v, cls) => `<div class="ezkv${cls ? ' ' + cls : ''}"><span>${esc(k)}</span><b>${esc(v)}</b></div>`;
+    const cap = ezNum(P.disk_cap), used = use.reduce((a, u) => a + (ezNum(u.disk_used) || 0), 0), pct = cap ? Math.round((used / cap) * 100) : null;
+    const term = typeof P.term === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(P.term) ? P.term : '';
+    const termDays = term ? Math.ceil((Date.parse(term + 'T23:59:59') - Date.now()) / 864e5) : null;
+    const early = term && left !== null && termDays !== null && left < termDays;
+    const bar = cap ? `<div class="ezbar${pct >= 80 ? ' warn' : ''}"><i style="width:${Math.min(100, pct)}%"></i></div>` : '';
+    return `<div class="ezplan"><div class="ezsub">${esc(ezW('pRes'))}</div>${kv(ezW('pDisk'), cap ? ezGB(cap) : ezW('pNone'))}${kv(ezW('pSites'), ezNum(P.sites_cap) !== null ? String(P.sites_cap) : ezW('pNone'))}${kv(ezW('pMem'), ezNum(P.mem_cap) ? ezGB(P.mem_cap) : ezW('pNone'))}${kv(ezW('pCpu'), ezNum(P.cpu_cap) ? String(P.cpu_cap) + ' vCPU' : ezW('pNone'))}<div class="ezsub">${esc(ezW('pUsed'))}</div>${kv(ezW('uDisk'), cap ? `${ezGB(used)} / ${ezGB(cap)} · ${pct}%` : `${ezGB(used)} / ${ezW('pNone')}`, pct >= 80 ? 'warn' : '')}${bar}<div class="ezsub">${esc(ezW('pLife'))}</div>${kv(ezW('pTerm'), term || ezW('pNone'))}${kv(ezW('pCard'), ezDay(h.expires_at) || '—')}${early ? `<div class="trm">${esc(ezW('pCardEarly', left))}</div>` : ''}<div class="ezfoot">${esc(ezW('pNote'))}</div></div>`;
+  }
   function ezCardHtml(h) {
-    const E = ezS(), R = E.run[h.id] || {}, can = hasAct('ez2_host_run') === true, gone = h.state === 'expired', noway = h.state === 'no_endpoint', dead = gone || noway;
-    const btn = (a) => `<button type="button" class="k sm2${R.action === a ? ' on' : ''}" data-ez="run" data-ezid="${esc(h.id)}" data-eza="${a}"${R.busy || dead ? ' disabled' : ''}>${esc(ezW(a))}</button>`;
-    const cts = (R.containers || []).map((c) => `<button type="button" class="k sm2" data-ez="ct" data-ezid="${esc(h.id)}" data-ezc="${esc(c)}"${R.busy || dead ? ' disabled' : ''}>${esc(c)}</button>`).join('');
-    const ct = !can ? '' : `<div class="ezrow">${cts ? cts : `<input class="ezct" data-ezct="${esc(h.id)}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="8" placeholder="${esc(ezW('ct'))}" aria-label="${esc(ezW('ct'))}" value="${esc(String(E.ct[h.id] || ''))}">${btn('ct_status')}`}</div>`;
-    const out = R.busy ? `<div class="apn">${esc(ezW('busyW'))}</div>` : R.err ? `<div class="trm bad">${esc(R.err)}</div>` : R.done ? `${R.action === 'disk' && R.disk ? `<div class="ezdisk">${esc(ezDiskLine(R.disk))}</div>` : ''}<pre class="ezout">${esc(R.text || ezW('empty'))}</pre>` : '';
-    const day = ezDay(h.expires_at), when = gone ? `<div class="trm bad">${esc(ezW('expired'))}</div>` : noway ? `<div class="trm bad">${esc(ezErr('ez2_no_endpoint'))}</div>` : day ? `<div class="apn">${esc(ezW('until', day))}</div>` : '';
-    const del = hasAct('ez2_host_remove') !== true ? '' : E.del === h.id
-      ? `<div class="cfm rgc">${esc(ezW('delAsk', ezName(h)))}${ezDay(h.expires_at) ? ' ' + esc(ezW('until2', ezDay(h.expires_at))) : ''}<span class="ptact"><button type="button" class="k" data-ez="delno">${esc(ezW('cancel'))}</button><button type="button" class="go danger" data-ez="delok" data-ezid="${esc(h.id)}"${E.busy ? ' disabled' : ''}>${esc(ezW('delOk'))}</button></span></div>`
-      : `<div class="ezrow"><button type="button" class="k sm2 ezdel" data-ez="del" data-ezid="${esc(h.id)}">${esc(ezW('del'))}</button></div>`;
-    return `<div class="ezc"><b class="ezn">${esc(ezName(h))}</b>${when}${can ? `<div class="ezrow">${btn('status')}${btn('disk')}</div>${ct}${out}` : ''}${del}</div>`;
+    const E = ezS(), R = (E.run[h.id] = E.run[h.id] || {}), can = hasAct('ez2_host_run') === true, gone = h.state === 'expired', noway = h.state === 'no_endpoint', dead = gone || noway;
+    const day = ezDay(h.expires_at), left = typeof h.expires_at === 'number' ? Math.ceil((h.expires_at * 1000 - Date.now()) / 864e5) : null, soon = !dead && left !== null && left <= 3;
+    const side = gone ? ezW('expired') : noway ? ezErr('ez2_no_endpoint') : day ? ezW('until', day) + (left !== null && left >= 0 ? ' · ' + ezW('left', left) : '') : '';
+    const tab = R.tab || 'sites';
+    if (can && !dead && !(R.got || {}).sites && !(R.ld || {}).sites && !R.err) setTimeout(() => ezRead(h.id, 'sites'), 0);
+    if (can && !dead && (tab === 'use' || tab === 'plan') && !(R.got || {}).usage && !(R.ld || {}).usage && !R.err) setTimeout(() => ezRead(h.id, 'usage'), 0);
+    if (can && !dead && tab === 'plan' && !(R.got || {}).plan && !(R.ld || {}).plan && !R.err) setTimeout(() => ezRead(h.id, 'plan'), 0);
+    const seg = (t, w) => `<button type="button" class="ezsb${tab === t ? ' on' : ''}" data-ez="tab" data-ezid="${esc(h.id)}" data-ezt="${t}"${dead ? ' disabled' : ''}>${esc(ezW(w))}</button>`;
+    const sites = (((R.got || {}).sites || {}).sites || []).map((x) => x && { domain: ezDom(x.domain), health: String(x.health || '') }).filter((x) => x && x.domain).slice(0, 40);
+    const use = (((R.got || {}).usage || {}).usage || []).filter((u) => u && ezDom(u.domain));
+    let body = '';
+    if (R.err) body = `<div class="trm bad">${esc(R.err)}</div>`;
+    else if (tab === 'sites') body = !(R.got || {}).sites ? `<div class="apn">${esc(ezW('loadSites'))}</div>` : `<ul class="ezl">${sites.map((s) => ezSiteHtml(h, R, s, dead)).join('')}</ul>`;
+    else if (tab === 'plan') body = ezPlanHtml(h, R, use, left);
+    else body = !(R.got || {}).usage ? `<div class="apn">${esc(ezW('loading'))}</div>` : `<div class="ezstat"><b>${esc(ezGB(use.reduce((a, u) => a + (ezNum(u.disk_used) || 0), 0)))}</b><span>${esc(ezW('total'))}</span></div><ul class="ezl ezuse">${use.map((u) => `<li><div class="ezur"><span class="ezln" title="${esc(ezDom(u.domain))}">${esc(ezDom(u.domain))}</span><small>${esc(ezUseLine(u))}</small></div></li>`).join('')}</ul>`;
+    const menu = hasAct('ez2_host_remove') !== true ? '' : `<span class="ezmenu"><button type="button" class="ezmb" data-ez="menu" data-ezid="${esc(h.id)}" aria-haspopup="true" aria-expanded="${E.menu === h.id}" aria-label="${esc(ezW('more'))}" title="${esc(ezW('more'))}">⋯</button>${E.menu === h.id ? `<span class="ezmp" role="menu"><button type="button" class="ezmi danger" role="menuitem" data-ez="del" data-ezid="${esc(h.id)}">${esc(ezW('del'))}</button></span>` : ''}</span>`;
+    const ask = E.del === h.id ? `<div class="cfm rgc">${esc(ezW('delAsk', ezName(h)))}${day ? ' ' + esc(ezW('until2', day)) : ''}<span class="ptact"><button type="button" class="k" data-ez="delno">${esc(ezW('cancel'))}</button><button type="button" class="go danger" data-ez="delok" data-ezid="${esc(h.id)}"${E.busy ? ' disabled' : ''}>${esc(ezW('delOk'))}</button></span></div>` : '';
+    const note = E.msg && E.msg.id === h.id ? `<div class="trm${E.msg.bad ? ' bad' : ' ok'}">${esc(E.msg.text)}</div>` : '';
+    const warn = soon ? `<div class="trm warn">${esc(ezW('soon'))}</div>` : '';
+    return `<div class="hsc ezc ${dead ? 'bad' : soon ? 'key' : 'ok'}"><div class="ezhd"><span class="hscd"></span><span class="ezht"><b class="hscn">${esc(ezName(h))}</b><span class="hscs">${esc(side)}</span></span>${menu}</div><div class="hscx">${note}${warn}${ask}${can ? `<div class="ezseg">${seg('sites', 'tabSites')}${seg('use', 'tabUse')}${seg('plan', 'tabPlan')}</div>${body}` : ''}<div class="ezfoot">${esc(ezW('fingerNote'))}</div></div></div>`;
   }
   function ezHtml() {
     if (typeof hasAct !== 'function' || hasAct('ez2_host_add') !== true) return '';
     const E = ezS();
     if (E.list === null && !E.ld && hasAct('ez2_host_list') === true) { E.ld = true; ezLoad().finally(() => { E.ld = false; }); }
     const L = E.list || [], form = E.form
-      ? `<div class="ezform"><textarea class="ezcode" data-ezf="code" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${esc(ezW('paste'))}" placeholder="${esc(ezW('paste'))}">${esc(E.code || '')}</textarea>${E.me ? `<div class="apn ezme">${esc(ezW('me', E.me))}</div>` : ''}<span class="ptact"><button type="button" class="k" data-ez="cancel">${esc(ezW('cancel'))}</button><button type="button" class="go" data-ez="add"${E.busy ? ' disabled' : ''}>${esc(ezW('ok'))}</button></span></div>`
-      : `<div class="ezrow"><button type="button" class="k sm2" data-ez="open">${esc(ezW('add'))}</button></div>`;
-    const msg = E.msg ? `<div class="trm${E.msg.bad ? ' bad' : ''}" data-ezmsg>${esc(E.msg.text)}</div>` : '';
-    return `<div class="ezbox">${L.map(ezCardHtml).join('')}${L.length ? `<div class="apn">${esc(ezW('ro'))}</div>` : ''}${form}${msg}</div>`;
+      ? `<div class="ptf hsform rail ezform"><b class="hsft">${esc(ezW('ft'))}</b><label class="hsfl"><span class="hsl">${esc(ezW('pasteL'))}</span><textarea class="ezcode" data-ezf="code" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${esc(ezW('paste'))}" placeholder="${esc(ezW('paste'))}">${esc(E.code || '')}</textarea></label>${E.me ? `<div class="hsfl"><span class="hsl">${esc(ezW('meL'))}</span><div class="ezfp"><code>${esc(E.me)}</code><button type="button" class="k sm2" data-ez="copyme">${esc(E.meCopied ? ezW('copied') : ezW('copy'))}</button></div><small class="hsh">${esc(ezW('meH'))}</small></div>` : ''}<span class="ptact"><button type="button" class="k" data-ez="cancel">${esc(ezW('cancel'))}</button><button type="button" class="go" data-ez="add"${E.busy ? ' disabled' : ''}>${esc(ezW('ok'))}</button></span></div>`
+      : `<button type="button" class="${L.length ? 'ezadd2' : 'k sm2 ezadd'}" data-ez="open">${esc(L.length ? ezW('addMore') : ezW('add'))}</button>`;
+    const msg = E.msg && !E.msg.id ? `<div class="trm${E.msg.bad ? ' bad' : ''}" data-ezmsg>${esc(E.msg.text)}</div>` : '';
+    return `<div class="ezbox">${L.map(ezCardHtml).join('')}${form}${msg}</div>`;
   }
   async function ezClick(x) {
     const b = x.closest('[data-ez]'); if (!b) return false;
@@ -10272,9 +10328,13 @@
     else if (k === 'add') await ezAdd();
     else if (k === 'run') await ezRun(id, b.dataset.eza);
     else if (k === 'ct') { E.ct[id] = b.dataset.ezc; await ezRun(id, 'ct_status'); }
-    else if (k === 'del') { E.del = id; render(); }
+    else if (k === 'tab') { const R = (E.run[id] = E.run[id] || {}); R.tab = b.dataset.ezt; R.err = ''; render(); }
+    else if (k === 'site') { const R = (E.run[id] = E.run[id] || {}), d = b.dataset.ezs; R.open = R.open === d ? '' : d; render(); if (R.open && !(R.got || {})['site:' + d]) { await ezRead(id, 'site', { site: d }); if (!(R.got || {}).usage) await ezRead(id, 'usage'); } }
+    else if (k === 'menu') { E.menu = E.menu === id ? '' : id; render(); }
+    else if (k === 'del') { E.menu = ''; E.del = id; render(); }
     else if (k === 'delno') { E.del = ''; render(); }
     else if (k === 'delok') await ezRemove(id);
+    else if (k === 'copyme') { try { await navigator.clipboard.writeText(String(E.me || '')); E.meCopied = true; } catch (e) { E.meCopied = false; } render(); }
     return true;
   }
   // 左欄 功能 › 主機:伺服器(只檢查連線)一行一台 + 「+ 登記一台伺服器」;測試機(開發用)照舊接在下面
