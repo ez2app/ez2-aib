@@ -285,6 +285,8 @@ pub struct Cert {
     pub key_fp: String,
     /// `SHA256:…` of the signing CA, as `ssh-keygen -lf` prints it
     pub ca_fp: String,
+    pub valid_after: u64,
+    pub valid_before: u64,
 }
 
 /// The certificate in sshd's auth-info text (`publickey ssh-ed25519-cert-v01@openssh.com <b64>`),
@@ -316,7 +318,8 @@ pub fn cert_of(auth: &str) -> Option<Cert> {
         .take(64)
         .collect();
     r.string()?; // principals
-    r.take(16)?; // valid after, valid before
+    let valid_after = u64::from_be_bytes(r.take(8)?.try_into().ok()?);
+    let valid_before = u64::from_be_bytes(r.take(8)?.try_into().ok()?);
     r.string()?; // critical options
     r.string()?; // extensions
     r.string()?; // reserved
@@ -331,6 +334,8 @@ pub fn cert_of(auth: &str) -> Option<Cert> {
         serial,
         key_fp: fingerprint(&key),
         ca_fp: fingerprint(ca),
+        valid_after,
+        valid_before,
     })
 }
 
@@ -414,7 +419,15 @@ pub fn serial_code(key_id: &str) -> Option<&str> {
 pub struct Serials<'a> {
     pub dir: &'a Path,
     pub owner_uid: u32,
+    /// `false` (the host, 3e53b REVIEW-sign-eu02-ez2host-apply): only a code the signed sheet
+    /// bound beforehand lets anyone in; a first login binds nothing. `true` is the exchanger
+    /// design's first-login binding, kept for later.
+    pub bind_new: bool,
 }
+
+/// The longest certificate the gate takes: 7 days and the 5 minutes it starts back (3e53b: who
+/// keeps a CA key could sign one for years).
+pub const MAX_LIFE: u64 = 7 * 86_400 + 300;
 
 /// What the host's book says about this serial and this key.
 #[derive(Debug, PartialEq, Eq)]
@@ -557,9 +570,11 @@ pub fn serve(
     let code = cert.and_then(|c| serial_code(&c.key_id).map(|s| (c, s)));
     let mut bind = match code {
         None => "none",
+        Some((c, _)) if c.valid_before.saturating_sub(c.valid_after) > MAX_LIFE => "life_too_long",
         Some((c, s)) => match at.serials.look(s, &c.key_fp) {
             Bound::Same => "same",
-            Bound::Free => "free",
+            Bound::Free if at.serials.bind_new => "free",
+            Bound::Free => "serial_unknown",
             Bound::No => "other",
         },
     };
@@ -1036,6 +1051,8 @@ mod tests {
                 serial: 41,
                 key_fp: PUB_FP.into(),
                 ca_fp: PUB_FP.into(),
+                valid_after: 0x6000_0000,
+                valid_before: 0x7f00_0000,
             },
             "reason: certificate_fields"
         );
@@ -1085,6 +1102,8 @@ mod tests {
             serial: 7,
             key_fp: key(k),
             ca_fp: key(200),
+            valid_after: 1_000,
+            valid_before: 1_000 + 7 * 86_400,
         }
     }
 
@@ -1114,6 +1133,7 @@ mod tests {
             serials: Serials {
                 dir: &s,
                 owner_uid: uid,
+                bind_new: true,
             },
         };
         let a = cert("ez2s-0123456789abcdef-a", 1);
@@ -1176,6 +1196,7 @@ mod tests {
         let b = Serials {
             dir: &s,
             owner_uid: uid,
+            bind_new: true,
         };
         assert_eq!(b.look(CODE, &key(1)), Bound::Free);
         assert_eq!(
@@ -1249,6 +1270,7 @@ mod tests {
         let b = Serials {
             dir: &s,
             owner_uid: uid,
+            bind_new: true,
         };
         for round in 0..20u8 {
             let code = format!("{round:016x}");
@@ -1286,6 +1308,7 @@ mod tests {
             serials: Serials {
                 dir: &s,
                 owner_uid: uid,
+                bind_new: true,
             },
         };
         std::fs::write(s.join(CODE), format!("{}\n", key(1))).unwrap();
@@ -1351,6 +1374,82 @@ mod tests {
             ),
             (format!("{REFUSED}\n"), 2),
             "reason: answered_without_a_record"
+        );
+    }
+
+    /// 3e53b REVIEW-sign-eu02-ez2host-apply: on the host only a code the signed sheet bound lets
+    /// anyone in (a first login binds nothing), and no certificate longer than 7 days + 5 minutes.
+    #[test]
+    fn only_a_code_the_sheet_bound_lets_anyone_in() {
+        let (d, rule) = tables();
+        let (s, uid) = book(&d);
+        let p = d.path();
+        let at = Place {
+            tables: &p,
+            rule,
+            serials: Serials {
+                dir: &s,
+                owner_uid: uid,
+                bind_new: false,
+            },
+        };
+        std::fs::write(s.join(CODE), format!("{}\n", key(1))).unwrap();
+        std::fs::set_permissions(s.join(CODE), std::fs::Permissions::from_mode(0o600)).unwrap();
+        let mut lines: Vec<String> = Vec::new();
+        let mut log = |l: &str| {
+            lines.push(l.to_owned());
+            true
+        };
+        let go = |c: &Cert, p: &dyn Pct, log: &mut dyn FnMut(&str) -> bool| {
+            serve("jiangneng", "owner", Some("status"), Some(c), at, p, log)
+        };
+        let r = (format!("{REFUSED}\n"), 2);
+        let a = cert("ez2s-0123456789abcdef-a", 1);
+        assert_eq!(go(&a, &Fake, &mut log).1, 0, "reason: bound_by_the_sheet");
+        let other_key = cert("ez2s-0123456789abcdef-b", 2);
+        assert_eq!(
+            go(&other_key, &NeverAsked, &mut log),
+            r,
+            "reason: other_key"
+        );
+        let unknown = cert("ez2s-fedcba9876543210-a", 1);
+        assert_eq!(
+            go(&unknown, &NeverAsked, &mut log),
+            r,
+            "reason: serial_unknown"
+        );
+        assert!(
+            !s.join("fedcba9876543210").exists(),
+            "reason: first_login_bound"
+        );
+        let long = Cert {
+            valid_before: a.valid_after + MAX_LIFE + 1,
+            ..a.clone()
+        };
+        assert_eq!(go(&long, &NeverAsked, &mut log), r, "reason: life_too_long");
+        let edge = Cert {
+            valid_before: a.valid_after + MAX_LIFE,
+            ..a.clone()
+        };
+        assert_eq!(
+            go(&edge, &Fake, &mut log).1,
+            0,
+            "reason: seven_days_and_five_minutes"
+        );
+        let binds: Vec<&str> = lines
+            .iter()
+            .map(|l| l.split(' ').find(|f| f.starts_with("bind=")).unwrap_or("?"))
+            .collect();
+        assert_eq!(
+            binds,
+            [
+                "bind=same",
+                "bind=other",
+                "bind=serial_unknown",
+                "bind=life_too_long",
+                "bind=same"
+            ],
+            "reason: bind_words"
         );
     }
 }

@@ -141,6 +141,14 @@ hk gate.rs '            c.ca_fp.clone(),' \
 hk gate.rs '    r.string()?; // reserved' \
    '    // knife' \
    the_certificate_sshd_accepted_is_read_from_the_auth_file
+# EG23 (3e53b REVIEW-sign-eu02-ez2host-apply) a code the sheet never bound lets a key in
+hk gate.rs '            Bound::Free => "serial_unknown",' \
+   '            Bound::Free => "same", // knife' \
+   only_a_code_the_sheet_bound_lets_anyone_in
+# EG24 (same review) a certificate longer than 7 days + 5 minutes is taken
+hk gate.rs '        Some((c, _)) if c.valid_before.saturating_sub(c.valid_after) > MAX_LIFE => "life_too_long",' \
+   '        Some((c, _)) if c.valid_before.saturating_sub(c.valid_after) > MAX_LIFE * 1000 => "life_too_long", // knife' \
+   only_a_code_the_sheet_bound_lets_anyone_in
 # TC1 (PLAN-ez2-testcode-min §1, 6770f 14:54) the test certificate carries an extension (pty, forwarding…)
 hk testcode.rs '    put(&mut c, b""); // extensions: none' \
    '    put(&mut c, b"\0\0\0\x0apermit-pty\0\0\0\0"); // knife' \

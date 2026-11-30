@@ -32,6 +32,8 @@ fn main() -> ExitCode {
         serials: gate::Serials {
             dir: std::path::Path::new("/var/lib/ez2-host-gate/serials"),
             owner_uid: me,
+            // only codes the signed sheet bound (3e53b): a first login binds nothing
+            bind_new: false,
         },
     };
     let (out, rc) = gate::serve(
