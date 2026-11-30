@@ -427,9 +427,8 @@ mod tests {
     /// SystemRoot, which its TLS needs (3e53b REVIEW-updcheck M1).
     #[test]
     fn curl_starts_with_only_what_it_needs() {
-        let Some(curl) = crate::provider_fetch::curl_path() else {
-            return;
-        };
+        // no curl found is a failure here, not a silent pass (3e53b REVIEW-updcheck note)
+        let curl = crate::provider_fetch::curl_path().expect("reason: no_curl_path");
         let c = crate::provider_fetch::curl_command(&curl);
         let envs: Vec<String> = c
             .get_envs()
