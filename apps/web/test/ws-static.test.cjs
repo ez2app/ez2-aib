@@ -1876,22 +1876,30 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         vm.createContext(box);
         vm.runInContext(ws.slice(ws.indexOf('  const GUIDE_STEPS = '), ws.indexOf('\n', ws.indexOf('  const GUIDE_STEPS = '))) + '\n' + ws.slice(ws.indexOf('  const gProj = '), ws.indexOf('  // 新手期 = aibd')) + ws.slice(ws.indexOf('  function guideLoad()'), ws.indexOf('  // 真 AIB 實看 B1')) + ws.slice(ws.indexOf('  async function loadOut('), ws.indexOf('  const threadId = ')) + '\nthis.F = { guideLoad, loadOut, gFirstWaiting };', box);
         lateChecks.push((async () => { const tick = () => new Promise((r) => setImmediate(r));
+          const fire = () => { ok(timers.length === 1, 'reason: guide_first_nudge_not_queued ' + timers.length); timers.shift()(); };
           await box.F.guideLoad(); ok(box.F.gFirstWaiting() === true && reads.length === 1, 'reason: guide_first_waiting');
           done = true; await box.F.loadOut('seat_a'); out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); ok(timers.length === 1 && reads.length === 1, 'reason: guide_first_output_nudges_once ' + timers.length);
-          timers.shift()(); await tick(); await tick(); await tick();
+          fire(); await tick(); await tick(); await tick();
           ok(reads.length === 2 && box.F.gFirstWaiting() === false && paints.includes(true), 'reason: guide_first_advances_without_reload ' + reads.length);
           out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); ok(timers.length === 0, 'reason: guide_first_done_no_more_reads');
           const spin = async () => { for (let i = 0; i < 5; i++) await tick(); };
           // 3e53b L2:重讀過還沒打勾 ⇒ 下一批輸出要能再排(旗標沒清掉,之後全部擋住 = 原症狀)
-          done = false; await box.F.guideLoad(); out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); timers.shift()(); await spin();
+          done = false; await box.F.guideLoad(); out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); fire(); await spin();
           out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); ok(box.F.gFirstWaiting() === true && timers.length === 1, 'reason: guide_first_nudge_again_after_read ' + timers.length);
-          timers.shift()(); await spin();
+          fire(); await spin();
           // 3e53b L1:回話時正有一次讀在路上(它拿到的是舊結果)⇒ 等它完再讀一次
           let release; const get0 = box.get; box.get = async (u) => { if (u !== '/api/v1/guide') return get0(u); const stale = await get0(u); await new Promise((r) => { release = r; }); return stale; };
           const inflight = box.F.guideLoad(); await spin(); box.get = get0;
-          done = true; out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); timers.shift()(); await spin();
+          done = true; out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); fire(); await spin();
           const n = reads.length; release(); await inflight; await spin();
           ok(reads.length === n + 1 && box.F.gFirstWaiting() === false, 'reason: guide_first_waits_for_read_in_flight ' + reads.length + ' ' + n);
+          // 3e53b L5:在路上的那一次讀失敗了 ⇒ 照樣再讀、旗標照清(不然之後全部擋住)
+          done = false; await box.F.guideLoad(); await spin(); let fail;
+          box.get = async (u) => { if (u !== '/api/v1/guide') return get0(u); await new Promise((r, j) => { fail = j; }); };
+          const dead = box.F.guideLoad().catch(() => {}); await spin(); box.get = get0;
+          done = true; out = [{ type: 'assistant' }]; await box.F.loadOut('seat_a'); fire(); await spin();
+          const m = reads.length; fail(new Error('net')); await dead; await spin();
+          ok(reads.length === m + 1 && box.F.gFirstWaiting() === false && !box.S.gNudge, 'reason: guide_first_survives_failed_read ' + reads.length + ' ' + m);
         })()); }
       ok(/if \(typeof guideNudge === 'function' && Date\.now\(\) - \(S\.gAt \|\| 0\) > 5000 && S\.sessions\.some\(\(x\) => x\.state === 'running'\)\) guideNudge\(\);/.test(lcBody), 'reason: guide_first_fallback_in_tick');
       // checking 與 ? 不出按鈕且 guideCur 不跳到後面步驟
