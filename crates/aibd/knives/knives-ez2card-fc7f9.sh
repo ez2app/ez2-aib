@@ -20,8 +20,8 @@ k 'if (!code) { E.msg = { bad: true, text: ezErr('\''ez2_code_shape'\'') }; retu
 k 'E.code = '\'''\''; E.form = false;' 'E.form = false;'
 # EZ5 原文錯誤直接顯示
 k 'const ezWhy = (e) => ezErr(ezCodeOf(e));' 'const ezWhy = (e) => String((e && e.code) || '\'''\'');'
-# EZ6 錯誤來源不核 slug 形狀(路徑、IP 會上畫面)
-k '/^[a-z0-9][a-z0-9_-]{0,39}$/.test(v) ? v : '"'"'—'"'"'' 'v ? String(v) : '"'"'—'"'"''
+# EZ6 none 當成 0 畫(未載明寫成數字)
+k 'const ezVal = (v, fmt, none) => (ezNum(v) !== null ? fmt(v) : v === '"'"'none'"'"' ? none : ezW('"'"'unread'"'"'));' 'const ezVal = (v, fmt, none) => (ezNum(v) !== null ? fmt(v) : fmt(0));'
 # EZ7 網站列不核網址(容器代號 / 標記會上畫面)
 k 'domain: ezDom(x.domain), health' 'domain: String(x.domain || '"'"''"'"'), health'
 # EZ8 唯讀動作不核名單
@@ -62,12 +62,12 @@ k 'if (r && r.width && r.height) holes.push(gRect(r, 4));' ''
 kc '.ezli{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;' '.ezli{display:flex;align-items:center;gap:8px;width:100%;min-height:21px;'
 # EZ26 太長的貼上也送
 k 'return t.length <= 4096 &&' 'return t.length <= 8192 &&'
-# EZ27 讀不到的記憶體寫成數字
-k '(ezNum(u.mem_used) === null ? ezW('"'"'unread'"'"') :' '(false ? ezW('"'"'unread'"'"') :'
-# EZ28 方案沒寫網站數時寫成 0
-k 'ezNum(P.sites_cap) !== null ? String(P.sites_cap) : ezW('"'"'pNone'"'"')' 'String(P.sites_cap || 0)'
-# EZ29 方案到期日沒寫時拿卡效期頂上(兩個日期混在一起)
-k 'kv(ezW('"'"'pTerm'"'"'), term || ezW('"'"'pNone'"'"'))' 'kv(ezW('"'"'pTerm'"'"'), term || ezDay(h.expires_at))'
+# EZ27 讀不到的備份寫成沒有備份
+k '(bk.day === '"'"'none'"'"' ? ezW('"'"'bakNone'"'"') : ezW('"'"'unread'"'"'))' 'ezW('"'"'bakNone'"'"')'
+# EZ28 CPU 千分之一核當成百分比
+k 'ezW('"'"'cpuCore'"'"', (u.cpu_used / 1000).toFixed(2))' 'Math.round(u.cpu_used) + '"'"'%'"'"''
+# EZ29 方案到期日讀不到時寫成方案未載明(兩種字混在一起)
+k 'termW = term || (P.term === '"'"'none'"'"' ? ezW('"'"'pNone'"'"') : ezW('"'"'unread'"'"'))' 'termW = term || ezW('"'"'pNone'"'"')'
 # EZ30 負數 / 非數字也當用量(CPU -3% 上畫面)
 k 'typeof v === '"'"'number'"'"' && isFinite(v) && v >= 0 ? v : null' 'typeof v === '"'"'number'"'"' ? v : null'
 # EZ31 用量 80% 不提醒
