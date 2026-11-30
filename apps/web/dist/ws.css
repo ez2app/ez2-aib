@@ -2369,6 +2369,8 @@ label.rvr{cursor:pointer}
 .ezn{color:var(--gold)}
 .ezrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
 .ezrow .k.on{border-color:var(--gold)}
+.ezbox .k,.ezbox .go{min-height:44px;padding:4px 14px;font-size:12.5px;box-sizing:border-box}
+.ezbox .ezct{min-height:44px;box-sizing:border-box}
 .ezbox .apn,.ezbox .trm{font-size:12px}
 .ezme{word-break:break-all}
 .ezct{width:9em;min-height:28px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:2px 8px}

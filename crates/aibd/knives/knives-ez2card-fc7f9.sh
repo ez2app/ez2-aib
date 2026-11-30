@@ -38,8 +38,8 @@ k 'if (typeof ezHtml === '\''function'\'') m.th += ezHtml();' ''
 k 'if (x.closest('\''[data-ez]'\'') && await ezClick(x)) return;' ''
 # EZ14 打到一半重畫就掉
 k 'S.ez[e.target.dataset.ezf] = e.target.value; return;' 'return;'
-# EZ15 折行的碼不接回一行
-k 'b += t[i]; if' 'b = t[i]; if'
+# EZ15 頁面又自己把碼接成一行(原文沒交 aibd)
+k "startsWith('ssh-ed25519-cert-v01@openssh.com') ? t : '';" "startsWith('ssh-ed25519-cert-v01@openssh.com') ? t.split(/\\s+/).slice(0, 2).join(' ') : '';"
 # EZ16 打開貼碼框不備鑰匙
 k 'if (hasAct('\''ez2_host_key'\'') !== true) return;' 'return;'
 # EZ17 動作名照舊寫法送
@@ -54,6 +54,14 @@ k 'el.value = '\'''\''; const E' 'const E'
 k 'owner_check_finger_not_enrolled: '\''owner_check_unavailable'\'', ' ''
 # EZ22 移除寫得像要本人確認
 k 'const r = await act('\''ez2_host_remove'\'', { id });' 'const r = await fingerAct('\''ez2_host_remove'\'', { id });'
+# EZ23 有 Ez2 主機卡還寫「還沒有登記伺服器」
+k 'F || H.list === null || ezN ?' 'F || H.list === null ?'
+# EZ24 指引遮罩蓋住 Ez2 主機區
+k 'if (r && r.width && r.height) holes.push(gRect(r, 4));' ''
+# EZ25 鈕高回到 21px
+kc '.ezbox .k,.ezbox .go{min-height:44px;' '.ezbox .k,.ezbox .go{min-height:21px;'
+# EZ26 太長的貼上也送
+k 'return t.length <= 8192 &&' 'return t.length > 0 &&'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ez2card-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ez2card-fc7f9: 全咬"

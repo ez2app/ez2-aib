@@ -795,6 +795,7 @@
     const fr = R.from && R.from.getBoundingClientRect(), a = fr && fr.width ? gRect(fr, 4) : null;
     if (a) holes.push(a);
     for (const x of guideExits(document)) { const r = x.getBoundingClientRect(); if (r.width) holes.push(gRect(r, 3)); } // f163c N1:面板的 ✕ / 取消也點得到
+    { const z = document.querySelector('.ezbox'), r = z && z.getBoundingClientRect(); if (r && r.width && r.height) holes.push(gRect(r, 4)); } // Ez2 主機區(貼測試碼)指引中也點得到、不蓋暗(90856 11-30)
     const d = old || document.createElement('div');
     d.id = 'gtour'; d.className = 'gtour';
     d.innerHTML = `<svg class="gsvg" viewBox="0 0 ${vw} ${vh}" width="${vw}" height="${vh}" aria-hidden="true"><path class="gdimp" fill-rule="evenodd" d="${guidePathD(vw, vh, holes)}"/>${a ? `<path class="gline" d="${guideLineD(a, b)}"/>` : ''}<rect class="gring" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="8"/></svg><button type="button" class="k gskip" data-gskip="1">${esc(gW('skip'))} · Esc</button>`;
@@ -10177,14 +10178,10 @@
   const ezOk = (h) => !!h && typeof h.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(h.id) && typeof h.code === 'string' && /^[A-Za-z0-9-]{1,16}$/.test(h.code);
   const ezName = (h) => ezW('host', h.code);
   const ezDay = (v) => { if (typeof v === 'number' && v > 1e9 && v < 4e10) return new Date(v * 1000).toISOString().slice(0, 10); return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : ''; };
-  // 測試碼 = 一行憑證「型別 base64 註解」;貼進來常被折行或分組 ⇒ 型別後面的 base64 接回一行,註解(ez2-…,帶減號)丟掉
-  function ezLine(text) {
-    const T = 'ssh-ed25519-cert-v01@openssh.com', t = String(text || '').trim().split(/\s+/); let head = '', i = 0;
-    while (i < t.length && head.length < T.length) head += t[i++];
-    if (head !== T) return '';
-    let b = '';
-    for (; i < t.length; i++) { if (!/^[A-Za-z0-9+/]+={0,2}$/.test(t[i]) || t[i].startsWith('ez2')) break; b += t[i]; if (t[i].endsWith('=')) break; }
-    return b.startsWith('AAAA') && b.length <= 8192 ? T + ' ' + b : '';
+  // 測試碼:頁面只擋私鑰(另在 ezPriv)與明顯不是憑證的,原文交 aibd 整理 —— 折行 / 分組由 aibd read_code 接回,多貼的字與第二張憑證由 aibd 拒(兩處規則只留 aibd 一份)
+  function ezCode(text) {
+    const t = String(text || '').trim();
+    return t.length <= 8192 && t.replace(/\s+/g, '').startsWith('ssh-ed25519-cert-v01@openssh.com') ? t : '';
   }
   // aibd 不該給位址;真的混進來也不畫(IPv4、IPv6 字面)
   const ezClean = (t) => String(t == null ? '' : t).slice(0, 20000).replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '〔…〕').replace(/(?:[0-9a-fA-F]{1,4}:){4,}[0-9a-fA-F:]*|[0-9a-fA-F]{1,4}::[0-9a-fA-F:]*/g, '〔…〕');
@@ -10199,7 +10196,7 @@
   async function ezAdd() {
     const E = ezS(); if (E.busy || hasAct('ez2_host_add') !== true) return;
     if (ezPriv(E.code)) { E.code = ''; E.msg = { bad: true, text: ezErr('private_key') }; return render(); }
-    const code = ezLine(E.code);
+    const code = ezCode(E.code);
     if (!code) { E.msg = { bad: true, text: ezErr('ez2_code_shape') }; return render(); }
     E.busy = true; E.msg = { text: typeof FP_SEE === 'string' ? FP_SEE : ezW('busyW') }; render();
     try {
@@ -10281,7 +10278,8 @@
     if (S.hs.list === null && !S.hs.ld && hsHas('list')) { S.hs.ld = true; hsLoad().finally(() => { S.hs.ld = false; }); } // 剛打開頁面左欄就要看得到伺服器與站容器(原本要先開過新增夥伴視窗)
     const H = S.hs, SV = (H.list || []).filter((h) => h.kind === 'server'), T = TH_G[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TH_G['zh-TW'], F = H.f && H.at === 'rail';
     const loose = hsSites().filter((c) => !SV.some((h) => h.id === c.via)).map((c) => `<div class="hsc"><div class="hscx">${hsSiteHtml(c)}</div></div>`).join('');
-    const rows = SV.length || loose ? SV.map(hsCardHtml).join('') + loose : F || H.list === null ? '' : `<div class="apn">${esc(hsW('none'))}</div>`;
+    const ezN = typeof ezS === 'function' && (ezS().list || []).length > 0; // 有 Ez2 主機卡時不寫「還沒有登記伺服器」(90856 整頁量測 11-30)
+    const rows = SV.length || loose ? SV.map(hsCardHtml).join('') + loose : F || H.list === null || ezN ? '' : `<div class="apn">${esc(hsW('none'))}</div>`;
     const msg = H.at === 'rail' && H.msg ? `<div class="trm${H.msg.bad ? ' bad' : ''}" data-hsmsg>${esc(H.msg.text)}</div>${H.msg.repair ? `<div class="hsact"><button type="button" class="go hsgo" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}` : '';
     return `<div class="thh hsh0"><b>${esc(T.title)}</b>${F ? '' : `<button type="button" class="k sm2" data-srvnew="1">${esc(hsW('add'))}</button>`}</div><details class="hshelp"><summary class="hshelps">${esc(hsW('help'))}</summary><ul class="hsnote"><li>${esc(hsW('h1'))}</li><li>${esc(hsW('h2'))}</li><li>${esc(hsW('h3'))}</li></ul></details>${rows}${F ? srvFormHtml(H) : ''}${msg}`;
   }
