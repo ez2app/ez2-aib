@@ -53,8 +53,15 @@ if (-not $want -or $want -ne $got) { Remove-Item "$D\aibd.exe"; throw "checksum 
 Unblock-File "$D\aibd.exe"
 & "$D\aibd.exe" --version
 & "$D\aibd.exe" selfcheck
+if ($LASTEXITCODE -eq 0) { & "$D\aibd.exe" setup }
 ```
 Paste it as one block. If the checksum does not match it stops and deletes the download; nothing is run.
+
+The last step, `aibd setup`, does the rest without any further commands: it puts the program in `%LOCALAPPDATA%\AIB`,
+starts it when you sign in to Windows, puts an "AIB" shortcut on the desktop and in the Start menu, starts it in the
+background and opens the page. Open AIB with that shortcut from then on; closing this window does not stop it.
+(If another `aib` command is already on the computer, none is added — use the shortcut.) Do not run it "as administrator".
+If AIB is already running it asks before ending the old copy (only Enter ends it; open AI seats stop too, your data stays).
 
 If SmartScreen says "Windows protected your PC", that is because the file is not signed. The block above only runs
 the file after the checksum matched.
@@ -178,4 +185,4 @@ Windows: in this preview auto-advance only lists (`aib-drive next`); it does not
 
 ## Removing it
 
-macOS: stop and remove auto-advance first if you set it up (above), then `rm ~/.local/bin/aibd` · Windows: `Remove-Item -Recurse "$env:LOCALAPPDATA\aibd"`
+macOS: stop and remove auto-advance first if you set it up (above), then `rm ~/.local/bin/aibd` · Windows: run `& "$env:LOCALAPPDATA\AIB\aibd.exe" setup --uninstall` (removes the start-at-sign-in entry), end `aibd.exe` in Task Manager, then delete `%LOCALAPPDATA%\AIB` and `%LOCALAPPDATA%\aibd` (your data folder `%LOCALAPPDATA%\Ez2\AIB\data` is not one of them and stays)
