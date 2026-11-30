@@ -510,7 +510,13 @@ mod tests {
         assert!(r.done(std::time::Duration::ZERO));
         // C5 (3e53b r2c N3): the seat named is running (this test process): not believed
         let me = std::process::id();
-        if let Some((_, start)) = stat_of(me) {
+        let mine = stat_of(me);
+        // N4: on Linux /proc must be read, or this part (and LR9) would be skipped quietly
+        assert!(
+            mine.is_some() || !cfg!(target_os = "linux"),
+            "reason: proc_unreadable"
+        );
+        if let Some((_, start)) = mine {
             let running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let r = reports(&running);
             r.line(ON);
