@@ -28,7 +28,7 @@ kc '.brandt.hasver:focus-visible .tip{display:block}' '.brandt.hasver:focus-visi
 # BR1 完整名稱沒打出來
 k "const brandWords = () => ['AI Basic', 'AI Best', uiW('brand')];" "const brandWords = () => ['AI Basic', 'AI Best'];"
 # BR2 太快(廣告感)
-k 'hold: 1300, first: 1200' 'hold: 200, first: 1200'
+k 'hold: 2350, first: 1500' 'hold: 200, first: 1500'
 # BR3 減少動態照播
 k "matchMedia('(prefers-reduced-motion: reduce)').matches) return false; }" "matchMedia('(prefers-reduced-motion: reduce)').matches) return true; }"
 # BR4 打字中照播
@@ -45,6 +45,10 @@ k 'S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); }' 'S.brandSeen = tr
 kc '.brandt.big .btype{position:absolute;' '.brandt.big .btype{position:static;'
 # BR10 播完那層不收
 k 'S.brandRun = null; S.brandText = null; return brandPaint();' 'S.brandRun = null; return brandPaint();'
+# BR11 開頁不等就蓋上
+k "const out = [{ t: null, ms: BRAND_T.first }];" "const out = [{ t: 'AIB', ms: BRAND_T.first }];"
+# BR12 打字太快
+k 'type: 150, jitter: 20' 'type: 70, jitter: 20'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-vertip-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-vertip-fc7f9: 全咬"

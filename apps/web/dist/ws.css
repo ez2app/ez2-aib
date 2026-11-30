@@ -2328,7 +2328,7 @@ label.rvr{cursor:pointer}
 .brandt.hasver:hover .tip,.brandt.hasver:focus-visible .tip{display:block}
 
 /* 左上大字 AIB 與打字展開(Andy 11-30)。高度跟原本品牌字一樣;展開那一層蓋在上面往右長,不推右邊的計數 */
-.brandt.big{position:relative;font-size:22px;font-weight:900;letter-spacing:.06em;line-height:28px;padding:3px 16px}
+.brandt.big{position:relative;font-size:22px;font-weight:900;letter-spacing:.06em;line-height:28.5px;padding:3px 16px}
 .brandt.big .bmark{display:block}
 .brandt.big .btype{position:absolute;top:-2px;left:-2px;min-width:calc(100% + 4px);box-sizing:border-box;z-index:4;display:flex;align-items:center;justify-content:flex-start;gap:2px;white-space:nowrap;padding:3px 16px;border-radius:9px;border:2px solid #000;background:var(--gold);color:var(--gold-ink);font-size:18px;letter-spacing:.02em;line-height:28px}
 .brandt.big .btype[hidden]{display:none}

@@ -4313,21 +4313,21 @@ lateChecks.push((async () => {
   const btx = { textContent: '' }, btype = { hidden: true, querySelector: () => btx };
   const doc = { hidden: false, activeElement: null, dlg: null, querySelector: (q) => (q === 'dialog[open]' ? doc.dlg : q === '.brandt .btype' ? btype : null) };
   const W = { 'zh-TW': 'AIB 多 AI 工作區', en: 'AIB Multi-AI Workspace', ja: 'AIB マルチAIワークスペース', ko: 'AIB 멀티 AI 워크스페이스' };
-  const box = vm.createContext({ S, uiW: () => W[lang], askLang: () => lang, esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), document: doc, matchMedia: () => ({ matches: still }), setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, Date: { now: () => now } });
+  const box = vm.createContext({ S, uiW: () => W[lang], askLang: () => lang, esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), document: doc, matchMedia: () => ({ matches: still }), setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, Date: { now: () => now }, Math });
   vm.runInContext(ws.slice(a, b) + '\nthis.F = { brandHtml, VER_NOW, BRAND_T, brandFrames, brandWords, brandPlay, brandBack, brandMayPlay };', box);
   const F = box.F;
   const h = F.brandHtml();
   ok(h === '<div class="brandt big hasver" role="img" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true" hidden><span class="btx"></span><i class="bcur"></i></span><span class="tip" role="tooltip">目前版本 0.2.0-preview.12</span></div>', 'reason: ver_tip_shows_version ' + h);
   lang = 'en'; ok(F.brandHtml().includes('>Current version 0.2.0-preview.12<') && ['zh-TW', 'en', 'ja', 'ko'].every((l) => F.VER_NOW[l]), 'reason: ver_tip_four_languages'); lang = 'zh-TW';
   for (const bad of [undefined, null, {}, { version: '' }, { version: 5 }, { version: '<img src=x>' }, { version: 'x'.repeat(41) }]) { S.version = bad; const x = F.brandHtml(); ok(!x.includes('class="tip"') && !x.includes('tabindex') && x.includes('aria-label="AIB 多 AI 工作區"') && x.includes('>AIB</span>'), 'reason: ver_tip_none_without_a_version ' + JSON.stringify(bad)); }
-  // 畫格:AIB → AI Basic → AI Best → 完整名稱 → AIB;每一步只多或少一個字;四語整輪不超過 10 秒
-  for (const l of ['zh-TW', 'en', 'ja', 'ko']) { lang = l; const fr = F.brandFrames(F.brandWords()), holds = fr.filter((x) => x.ms === 1300).map((x) => x.t), total = fr.reduce((n2, x) => n2 + x.ms, 0);
-    ok(fr[0].t === 'AIB' && fr[fr.length - 1].t === 'AIB' && JSON.stringify(holds) === JSON.stringify(['AI Basic', 'AI Best', W[l]]), 'reason: brand_frames_order ' + l + ' ' + holds.join('|'));
-    ok(fr.every((x, i) => i === 0 || Math.abs(Array.from(x.t).length - Array.from(fr[i - 1].t).length) <= 1) && total <= 10000 && fr.every((x) => x.ms === 1300 || x.ms === 1200 || (x.ms >= 30 && x.ms <= 80)), 'reason: brand_frames_pace ' + l + ' ' + total); }
+  // 畫格:(先等)→ AIB → AI Basic → AI Best → 完整名稱 → AIB 停一下才收;每一步只多或少一個字;節奏照 Andy「太快,再慢一點」
+  for (const l of ['zh-TW', 'en', 'ja', 'ko']) { lang = l; const fr = F.brandFrames(F.brandWords()), holds = fr.filter((x) => x.ms === 2350).map((x) => x.t), total = fr.reduce((n2, x) => n2 + x.ms, 0);
+    ok(fr[0].t === null && fr[0].ms === 1500 && fr[fr.length - 1].t === 'AIB' && fr[fr.length - 1].ms === 1000 && JSON.stringify(holds) === JSON.stringify(['AI Basic', 'AI Best', W[l]]), 'reason: brand_frames_order ' + l + ' ' + holds.join('|'));
+    ok(fr.slice(2).every((x, i) => Math.abs(Array.from(x.t).length - Array.from(fr[i + 1].t || 'AIB').length) <= 1) && total >= 12000 && total <= 17000 && fr.slice(1, -1).every((x) => x.ms === 2350 || (x.key ? x.ms === 150 : x.ms === 75)), 'reason: brand_frames_pace ' + l + ' ' + total); }
   lang = 'zh-TW'; S.version = { version: '1' };
   // 播一輪:跑完收回(那一層藏起來);播放中重畫停在同一格;播到一半不重開
-  ok(F.brandPlay() === true && btype.hidden === false && F.brandPlay() === false, 'reason: brand_play_starts_once');
-  ok(F.brandHtml().includes('<span class="btype" aria-hidden="true"><span class="btx">AIB</span>'), 'reason: brand_rerender_keeps_frame');
+  ok(F.brandPlay() === true && btype.hidden === true && F.brandPlay() === false, 'reason: brand_play_starts_once'); // 先等 1.5 秒,還不蓋上
+  { const t0 = timers.shift(); ok(t0[1] === 1500, 'reason: brand_waits_before_typing'); t0[0](); } ok(btype.hidden === false && F.brandHtml().includes('<span class="btype" aria-hidden="true"><span class="btx">'), 'reason: brand_rerender_keeps_frame');
   let seen = [], guard = 0; while (timers.length && guard++ < 200) { const t = timers.shift(); t[0](); seen.push(btx.textContent); }
   ok(seen.includes('AI Basic') && seen.includes('AI Best') && seen.includes('AIB 多 AI 工作區') && btype.hidden === true && S.brandText === null && S.brandRun === null, 'reason: brand_play_ends_back_to_aib');
   // 不播:減少動態、分頁在背景、正在打字、有彈窗
@@ -4352,7 +4352,7 @@ lateChecks.push((async () => {
     vm.runInContext(ws.slice(a, b) + '\nthis.F = { UPD_W, updNew, updTick, updOpen, updDlgHtml, updGo, updClick, brandHtml };', box);
     return { box, F: box.F, S: box.S, calls, timers, reply, pass: (ms) => { now += ms; } }; };
   const INFO = { current: '0.2.0-preview.12', latest: '0.2.0-preview.13', newer: true, published_at: '2026-12-01T03:00:00Z', url: 'https://github.com/ez2app/ez2-aib/releases/tag/aibd-v0.2.0-preview.13' };
-  const u = mk(); ok(['en', 'ja', 'ko'].every((l) => Object.keys(u.F.UPD_W['zh-TW']).every((k) => u.F.UPD_W[l][k]) && u.F.UPD_W[l].s.length === 6 && Object.keys(u.F.UPD_W['zh-TW'].ph).every((k) => u.F.UPD_W[l].ph[k])), 'reason: upd_four_languages');
+  const u = mk(); ok(['en', 'ja', 'ko'].every((l) => Object.keys(u.F.UPD_W['zh-TW']).every((k) => u.F.UPD_W[l][k]) && Object.keys(u.F.UPD_W['zh-TW'].s).join() === 'download,verify,approve,backup,swap,restart,confirm_or_roll_back' && Object.keys(u.F.UPD_W['zh-TW'].s).every((k) => u.F.UPD_W[l].s[k]) && Object.keys(u.F.UPD_W['zh-TW'].ph).every((k) => u.F.UPD_W[l].ph[k])), 'reason: upd_four_languages');
   for (const bad of [null, Object.assign({}, INFO, { newer: false }), Object.assign({}, INFO, { disabled: true }), Object.assign({}, INFO, { latest: '<img>' }), Object.assign({}, INFO, { newer: 'yes' })]) { u.S.upd = { info: bad }; ok(u.F.updNew() === null && !u.F.brandHtml().includes('hasnew'), 'reason: upd_only_when_newer ' + JSON.stringify(bad)); }
   u.S.upd = { info: Object.assign({}, INFO, { url: 'https://evil.example/aib' }) }; ok(u.F.updNew().url === '', 'reason: upd_url_only_our_release_page');
   u.S.upd = { info: INFO }; const h = u.F.brandHtml();
@@ -4366,10 +4366,13 @@ lateChecks.push((async () => {
     const w = mk({ upd: { info: INFO }, win: true }); w.F.updOpen(); ok(w.F.updDlgHtml().includes('AIB-Setup.exe'), 'reason: upd_old_aibd_windows_words'); }
   lateChecks.push((async () => { const tick = () => new Promise((r) => setImmediate(r));
     const g = mk({ upd: { info: INFO }, acts: ['update_compare', 'update_apply', 'update_status'] });
-    g.reply.update_compare = { versions: [{ version: '0.2.0-preview.13', published_at: INFO.published_at, notes: '<img src=x onerror=1> 修好一件', truncated: true }], older_not_shown: 2, plan: { seats_running: 3, host_seats: 1 } };
+    // aibd U1(d12011b1b2b)的回答形狀:versions 由舊到新、may_be_more、releases、plan 只有代號
+    g.reply.update_compare = { current: '0.2.0-preview.12', versions: [{ version: '0.2.0-preview.13', published_at: INFO.published_at, notes: '<img src=x onerror=1> 修好‮一​件', truncated: true, signed: false }, { version: '0.2.0-preview.14', published_at: INFO.published_at, notes: '再新一版', truncated: false, signed: false }], may_be_more: true, releases: 'https://github.com/ez2app/ez2-aib/releases', plan: ['download', 'verify', 'approve', 'backup', 'swap', 'restart', 'confirm_or_roll_back', 'rm -rf'] };
     g.F.updOpen(); await tick(); let d = g.F.updDlgHtml();
-    ok(d.includes('&#60;img src=x onerror=1&#62; 修好一件') && !d.includes('<img') && d.includes('還有 2 版沒列在這裡') && d.includes('太長,這裡只顯示前段'), 'reason: upd_notes_are_text');
-    ok(d.includes('<li>請你用指紋確認</li>') && d.includes('會停下 3 個開著的 AI 席;重啟後 AIB 會試著接回') && d.includes('其中管主機的 1 個不會自己回來,要你按「再啟動」') && d.includes('data-updbackup="1" checked') && d.includes('<div class="uver">這個檔案跟 GitHub 上的發版一致;還沒有程式簽章</div>') && d.includes('data-updgo="1">用指紋確認升級</button>'), 'reason: upd_dialog_plan_backup_verify ' + d);
+    ok(d.includes('&#60;img src=x onerror=1&#62; 修好一件') && !d.includes('<img') && !/[‮​]/.test(d) && d.includes('太長,這裡只顯示前段') && d.indexOf('0.2.0-preview.14</b><pre>') < d.indexOf('0.2.0-preview.13</b><pre>'), 'reason: upd_notes_are_text');
+    ok(d.includes('可能還有更早的版本沒列在這裡') && d.includes('href="https://github.com/ez2app/ez2-aib/releases" target'), 'reason: upd_may_be_more');
+    ok((d.match(/<li>/g) || []).length === 7 && d.includes('<li>請你用指紋確認</li>') && !d.includes('rm -rf') && d.includes('開著的 AI 席會停下;重啟後 AIB 會試著接回,管主機的席要你按「再啟動」') && d.includes('data-updbackup="1" checked') && d.includes('<div class="uver">這個檔案跟 GitHub 上的發版一致;還沒有程式簽章</div>') && d.includes('data-updgo="1">用指紋確認升級</button>'), 'reason: upd_dialog_plan_backup_verify ' + d);
+    { const q = mk({ upd: { info: INFO }, acts: ['update_compare'] }); q.reply.update_compare = { current: '0.2.0-preview.12', error: 'check_first' }; q.F.updOpen(); await tick(); ok(q.F.updDlgHtml().includes('讀不到版本說明'), 'reason: upd_check_first_says_so'); }
     g.F.updClick({ closest: (q) => (q === '[data-updbackup]' ? { checked: false } : null) }); ok(g.F.updDlgHtml().includes('不勾也會留上一版供退回'), 'reason: upd_unticked_says_what_stays');
     g.F.updClick({ closest: (q) => (q === '[data-updbackup]' ? { checked: true } : null) });
     g.reply.update_status = { phase: 'restart' }; await g.F.updGo(); await tick();

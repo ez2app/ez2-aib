@@ -15,7 +15,7 @@ k 'if (!i || i.disabled || i.newer !== true ||' 'if (!i ||'
 # UP2 任何網址都給連
 k "url: typeof i.url === 'string' && UPD_URL.test(i.url) ? i.url : ''" "url: String(i.url || '')"
 # UP3 版本說明當 HTML 畫
-k '<pre>${esc(String(v.notes' '<pre>${(String(v.notes'
+k '<pre>${esc(updPlain(v.notes))}</pre>' '<pre>${updPlain(v.notes)}</pre>'
 # UP4 舊 aibd 也出確認鈕
 k "const can = hasAct('update_apply') === true," 'const can = true,'
 # UP5 備份預設不勾
@@ -35,6 +35,10 @@ kc '.brandt.big.hasnew .btype{animation:none;' '.brandt.big.hasnew .btype{'
 # UP12 按升級沒反應
 k "if (x.closest('[data-updopen]')) { updOpen(); return true; }" ''
 
+# UP13 看不見的控制字照畫
+k '<pre>${esc(updPlain(v.notes))}</pre>' '<pre>${esc(String(v.notes))}</pre>'
+# UP14 不認得的步驟代號也畫
+k '.filter((id) => UPD_PLAN.includes(id)).map(' '.map('
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-updnotice-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-updnotice-fc7f9: 全咬"

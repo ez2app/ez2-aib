@@ -1768,27 +1768,32 @@
   const UPD_URL = /^https:\/\/github\.com\/ez2app\/ez2-aib\/releases\/tag\/aibd-v[0-9A-Za-z.-]{1,40}$/;
   const VER_RE = /^[0-9A-Za-z.+_-]{1,40}$/;
   const UPD_W = {
-    'zh-TW': { has: '有新版本 {x}', go: '升級', from: '目前', to: '新版', pub: '發版日期', title: '升級 AIB', what: '這次改了什麼', loading: '讀取中…', noCmp: '讀不到版本說明,請打開發版頁看', more: '還有 {x} 版沒列在這裡', cut: '(太長,這裡只顯示前段)', page: '打開發版頁',
-      steps: '會做這幾步', s: ['下載新版', '核對檔案', '請你用指紋確認', '停下開著的 AI 席、備份', '換上新版並重啟', '檢查新版;沒過就換回上一版'], stops: '會停下 {x} 個開著的 AI 席;重啟後 AIB 會試著接回', hosts: '其中管主機的 {x} 個不會自己回來,要你按「再啟動」', dur: '時間看網路速度', backup: '先備份(執行檔、設定、資料庫)', noBackup: '不勾也會留上一版供退回,只是下次升級會蓋掉',
+    'zh-TW': { has: '有新版本 {x}', go: '升級', from: '目前', to: '新版', pub: '發版日期', title: '升級 AIB', what: '這次改了什麼', loading: '讀取中…', noCmp: '讀不到版本說明,請打開發版頁看', more: '可能還有更早的版本沒列在這裡,看發版頁', cut: '(太長,這裡只顯示前段)', page: '打開發版頁',
+      steps: '會做這幾步', s: { download: '下載新版', verify: '核對檔案', approve: '請你用指紋確認', backup: '停下開著的 AI 席、備份', swap: '換上新版', restart: '重啟', confirm_or_roll_back: '檢查新版;沒過就換回上一版' }, stops: '開著的 AI 席會停下;重啟後 AIB 會試著接回,管主機的席要你按「再啟動」', dur: '時間看網路速度', backup: '先備份(執行檔、設定、資料庫)', noBackup: '不勾也會留上一版供退回,只是下次升級會蓋掉',
       verify: '這個檔案跟 GitHub 上的發版一致;還沒有程式簽章', confirm: '用指紋確認升級', cannot: '這一版 AIB 還不能在這一頁升級', macAsk: '一鍵更新做好前,請跟你的 AI 說「幫我更新 AIB」', winGet: 'Windows:在發版頁下載 AIB-Setup.exe,雙擊安裝', close: '稍後', sent: '等你確認', fail: '沒有升級:{x}',
       ph: { download: '下載中…', verify: '核對檔案中…', approve: '等你確認', backup: '備份中…', swap: '換上新版中…', restart: '重啟中…', done: '升級完成', rolled_back: '新版沒通過檢查,已換回上一版', failed: '升級沒有完成' } },
-    en: { has: 'New version {x}', go: 'Upgrade', from: 'Current', to: 'New', pub: 'Released', title: 'Upgrade AIB', what: 'What changed', loading: 'Loading…', noCmp: 'Could not read the release notes; open the release page', more: '{x} more versions are not listed here', cut: '(too long; only the beginning is shown)', page: 'Open the release page',
-      steps: 'What will happen', s: ['Download the new version', 'Check the file', 'You confirm with your fingerprint', 'Stop running AI seats and back up', 'Swap in the new version and restart', 'Check the new version; if it fails, go back'], stops: '{x} running AI seats will be stopped; after the restart AIB tries to bring them back', hosts: '{x} of them manage hosts and do not come back by themselves; press Start again', dur: 'How long depends on your network', backup: 'Back up first (program, settings, database)', noBackup: 'Without it the previous version is still kept for rollback, until the next upgrade',
+    en: { has: 'New version {x}', go: 'Upgrade', from: 'Current', to: 'New', pub: 'Released', title: 'Upgrade AIB', what: 'What changed', loading: 'Loading…', noCmp: 'Could not read the release notes; open the release page', more: 'There may be earlier versions not listed here; see the release page', cut: '(too long; only the beginning is shown)', page: 'Open the release page',
+      steps: 'What will happen', s: { download: 'Download the new version', verify: 'Check the file', approve: 'You confirm with your fingerprint', backup: 'Stop running AI seats and back up', swap: 'Swap in the new version', restart: 'Restart', confirm_or_roll_back: 'Check the new version; if it fails, go back' }, stops: 'Running AI seats will be stopped; after the restart AIB tries to bring them back. Host-managing seats need Start again', dur: 'How long depends on your network', backup: 'Back up first (program, settings, database)', noBackup: 'Without it the previous version is still kept for rollback, until the next upgrade',
       verify: 'This file matches the release on GitHub; it has no code signature yet', confirm: 'Confirm upgrade with fingerprint', cannot: 'This AIB cannot upgrade from this page yet', macAsk: 'Until one-click update is ready, tell your AI "please update AIB"', winGet: 'Windows: download AIB-Setup.exe from the release page and double-click it', close: 'Later', sent: 'Waiting for you', fail: 'Not upgraded: {x}',
       ph: { download: 'Downloading…', verify: 'Checking the file…', approve: 'Waiting for you', backup: 'Backing up…', swap: 'Swapping in…', restart: 'Restarting…', done: 'Upgrade complete', rolled_back: 'The new version failed its check; the previous one is back', failed: 'The upgrade did not finish' } },
-    ja: { has: '新しいバージョン {x}', go: 'アップグレード', from: '現在', to: '新版', pub: '公開日', title: 'AIB をアップグレード', what: '今回の変更', loading: '読み込み中…', noCmp: '変更内容を読めません。リリースページを開いてください', more: 'ここに出ていない版が {x} あります', cut: '(長いので最初だけ表示)', page: 'リリースページを開く',
-      steps: '実行する手順', s: ['新版をダウンロード', 'ファイルを確認', '指紋で本人確認', '動いている AI 席を止めてバックアップ', '新版に入れ替えて再起動', '新版を点検。通らなければ前の版に戻す'], stops: '動いている AI 席 {x} 個を止めます。再起動後に AIB が戻そうとします', hosts: 'うちホスト管理の {x} 個は自動では戻らないので「再起動」を押してください', dur: '時間は回線の速さ次第です', backup: '先にバックアップ(プログラム・設定・データベース)', noBackup: '外しても戻せるように前の版は残ります(次のアップグレードで上書き)',
+    ja: { has: '新しいバージョン {x}', go: 'アップグレード', from: '現在', to: '新版', pub: '公開日', title: 'AIB をアップグレード', what: '今回の変更', loading: '読み込み中…', noCmp: '変更内容を読めません。リリースページを開いてください', more: 'ここに出ていない版があるかもしれません。リリースページをご覧ください', cut: '(長いので最初だけ表示)', page: 'リリースページを開く',
+      steps: '実行する手順', s: { download: '新版をダウンロード', verify: 'ファイルを確認', approve: '指紋で本人確認', backup: '動いている AI 席を止めてバックアップ', swap: '新版に入れ替え', restart: '再起動', confirm_or_roll_back: '新版を点検。通らなければ前の版に戻す' }, stops: '動いている AI 席は止まります。再起動後に AIB が戻そうとします。ホストを管理する席は「再起動」を押してください', dur: '時間は回線の速さ次第です', backup: '先にバックアップ(プログラム・設定・データベース)', noBackup: '外しても戻せるように前の版は残ります(次のアップグレードで上書き)',
       verify: 'このファイルは GitHub のリリースと一致します。コード署名はまだありません', confirm: '指紋で確認してアップグレード', cannot: 'この版の AIB はこのページからはまだアップグレードできません', macAsk: 'ワンクリック更新ができるまで、AI に「AIB を更新して」と伝えてください', winGet: 'Windows:リリースページから AIB-Setup.exe をダウンロードしてダブルクリック', close: 'あとで', sent: '確認待ち', fail: 'アップグレードしていません:{x}',
       ph: { download: 'ダウンロード中…', verify: 'ファイル確認中…', approve: '確認待ち', backup: 'バックアップ中…', swap: '入れ替え中…', restart: '再起動中…', done: 'アップグレード完了', rolled_back: '新版が点検に通らず、前の版に戻しました', failed: 'アップグレードは完了しませんでした' } },
-    ko: { has: '새 버전 {x}', go: '업그레이드', from: '현재', to: '새 버전', pub: '배포일', title: 'AIB 업그레이드', what: '이번에 바뀐 것', loading: '읽는 중…', noCmp: '변경 내용을 읽을 수 없습니다. 배포 페이지를 여세요', more: '여기에 없는 버전이 {x}개 더 있습니다', cut: '(길어서 앞부분만 표시)', page: '배포 페이지 열기',
-      steps: '진행 순서', s: ['새 버전 내려받기', '파일 확인', '지문으로 본인 확인', '실행 중인 AI 좌석을 멈추고 백업', '새 버전으로 바꾸고 다시 시작', '새 버전 점검. 통과 못 하면 이전 버전으로'], stops: '실행 중인 AI 좌석 {x}개를 멈춥니다. 다시 시작한 뒤 AIB가 되돌리려고 합니다', hosts: '그중 호스트 관리 좌석 {x}개는 저절로 돌아오지 않으니 「다시 시작」을 누르세요', dur: '걸리는 시간은 네트워크 속도에 따라 다릅니다', backup: '먼저 백업(실행 파일·설정·데이터베이스)', noBackup: '끄더라도 되돌릴 이전 버전은 남습니다(다음 업그레이드 때 덮어씀)',
+    ko: { has: '새 버전 {x}', go: '업그레이드', from: '현재', to: '새 버전', pub: '배포일', title: 'AIB 업그레이드', what: '이번에 바뀐 것', loading: '읽는 중…', noCmp: '변경 내용을 읽을 수 없습니다. 배포 페이지를 여세요', more: '여기에 없는 이전 버전이 있을 수 있습니다. 배포 페이지를 보세요', cut: '(길어서 앞부분만 표시)', page: '배포 페이지 열기',
+      steps: '진행 순서', s: { download: '새 버전 내려받기', verify: '파일 확인', approve: '지문으로 본인 확인', backup: '실행 중인 AI 좌석을 멈추고 백업', swap: '새 버전으로 교체', restart: '다시 시작', confirm_or_roll_back: '새 버전 점검. 통과 못 하면 이전 버전으로' }, stops: '실행 중인 AI 좌석은 멈춥니다. 다시 시작한 뒤 AIB가 되돌리려고 합니다. 호스트를 관리하는 좌석은 「다시 시작」을 누르세요', dur: '걸리는 시간은 네트워크 속도에 따라 다릅니다', backup: '먼저 백업(실행 파일·설정·데이터베이스)', noBackup: '끄더라도 되돌릴 이전 버전은 남습니다(다음 업그레이드 때 덮어씀)',
       verify: '이 파일은 GitHub 배포본과 일치합니다. 코드 서명은 아직 없습니다', confirm: '지문으로 확인하고 업그레이드', cannot: '이 버전의 AIB는 아직 이 페이지에서 업그레이드할 수 없습니다', macAsk: '원클릭 업데이트가 준비되기 전에는 AI에게 「AIB 업데이트해 줘」라고 말하세요', winGet: 'Windows: 배포 페이지에서 AIB-Setup.exe를 내려받아 두 번 클릭', close: '나중에', sent: '확인 대기', fail: '업그레이드하지 않았습니다: {x}',
       ph: { download: '내려받는 중…', verify: '파일 확인 중…', approve: '확인 대기', backup: '백업 중…', swap: '교체 중…', restart: '다시 시작 중…', done: '업그레이드 완료', rolled_back: '새 버전이 점검을 통과하지 못해 이전 버전으로 되돌렸습니다', failed: '업그레이드가 끝나지 않았습니다' } },
   };
   // 指紋字在代入之前經 fpSay(Windows 換成 Windows Hello)
   const updLang = () => (typeof askLang === 'function' && UPD_W[askLang()] ? askLang() : 'zh-TW');
   const updW = (k, x) => String((typeof fpSay === 'function' ? fpSay : (t) => t)(UPD_W[updLang()][k])).replace('{x}', () => String(x == null ? '' : x));
-  const updSteps = () => (typeof fpSay === 'function' ? fpSay : (t) => t)(UPD_W[updLang()].s.join('\n')).split('\n');
+  // aibd 的 plan 只給步驟代號,字在頁面;不認得的代號不畫(發版內容裡的字永遠不會變成步驟)
+  const UPD_PLAN = ['download', 'verify', 'approve', 'backup', 'swap', 'restart', 'confirm_or_roll_back'];
+  const updSteps = (plan) => (Array.isArray(plan) ? plan : UPD_PLAN).filter((id) => UPD_PLAN.includes(id)).map((id) => (typeof fpSay === 'function' ? fpSay : (t) => t)(UPD_W[updLang()].s[id]));
+  // 說明裡看不見卻會改變顯示的字(雙向控制、零寬)頁面也丟掉(aibd 已丟,這裡再一次)
+  const updPlain = (t) => String(t || '').replace(/[\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '').slice(0, 20000);
+  const UPD_ALL = 'https://github.com/ez2app/ez2-aib/releases';
   const updPhase = (p) => (['download', 'verify', 'approve', 'backup', 'swap', 'restart', 'done', 'rolled_back', 'failed'].includes(p) ? (typeof fpSay === 'function' ? fpSay : (t) => t)(UPD_W[updLang()].ph[p]) : p);
   // 有新版才回;版本字與網址都核形狀(aibd 給的也照核)
   function updNew() {
@@ -1810,16 +1815,15 @@
   function updNotesHtml(D, n) {
     if (D.cmpErr) return `<div class="apn">${esc(updW('noCmp'))}</div>`;
     if (!D.cmp) return `<div class="apn">${esc(updW('loading'))}</div>`;
-    const L = Array.isArray(D.cmp.versions) ? D.cmp.versions.filter((v) => v && typeof v.version === 'string' && VER_RE.test(v.version)).slice(0, 5) : [];
-    const more = Number.isInteger(D.cmp.older_not_shown) && D.cmp.older_not_shown > 0 ? `<div class="apn">${esc(updW('more', D.cmp.older_not_shown))}</div>` : '';
-    return (L.length ? `<div class="unotes">${L.map((v) => `<b>${esc(v.version)}</b><pre>${esc(String(v.notes || '').slice(0, 20000))}</pre>${v.truncated ? `<div class="apn">${esc(updW('cut'))}</div>` : ''}`).join('')}</div>` : `<div class="apn">${esc(updW('noCmp'))}</div>`) + more;
+    const L = Array.isArray(D.cmp.versions) ? D.cmp.versions.filter((v) => v && typeof v.version === 'string' && VER_RE.test(v.version)).slice(-5).reverse() : []; // aibd 由舊到新給;畫最新的在上
+    const more = D.cmp.may_be_more === true ? `<div class="apn">${esc(updW('more'))}${D.cmp.releases === UPD_ALL ? ` <a class="lk" href="${esc(UPD_ALL)}" target="_blank" rel="noopener noreferrer">${esc(updW('page'))}</a>` : ''}</div>` : '';
+    return (L.length ? `<div class="unotes">${L.map((v) => `<b>${esc(v.version)}</b><pre>${esc(updPlain(v.notes))}</pre>${v.truncated ? `<div class="apn">${esc(updW('cut'))}</div>` : ''}`).join('')}</div>` : `<div class="apn">${esc(updW('noCmp'))}</div>`) + more;
   }
   function updDlgHtml() {
     const D = S.upd && S.upd.dlg, n = updNew(); if (!D || !n) return '';
-    const can = hasAct('update_apply') === true, plan = (D.cmp && D.cmp.plan) || {}, num = (v) => (Number.isInteger(v) && v >= 0 && v < 1000 ? v : null);
-    const seats = num(plan.seats_running), hosts = num(plan.host_seats), win = typeof fpWin === 'function' && fpWin();
+    const can = hasAct('update_apply') === true, win = typeof fpWin === 'function' && fpWin();
     const body = can
-      ? `<div class="usec"><b>${esc(updW('steps'))}</b><ol class="usteps">${updSteps().map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${seats ? `<div class="ustop">${esc(updW('stops', seats))}${hosts ? ' · ' + esc(updW('hosts', hosts)) : ''}</div>` : ''}<div class="apn">${esc(updW('dur'))}</div></div>`
+      ? `<div class="usec"><b>${esc(updW('steps'))}</b><ol class="usteps">${updSteps(D.cmp && D.cmp.plan).map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="ustop">${esc(updW('stops'))}</div><div class="apn">${esc(updW('dur'))}</div></div>`
       : `<div class="usec"><b>${esc(updW('cannot'))}</b><div class="apn">${esc(win ? updW('winGet') : updW('macAsk'))}</div></div>`;
     const st = D.phase ? `<div class="uphase" role="status">${esc(updPhase(D.phase))}</div>` : '';
     return `<div class="dlgbg upbg"><div class="updlg" role="dialog" aria-modal="true" aria-label="${esc(updW('title'))}"><h3>${esc(updW('title'))}</h3>
@@ -1850,15 +1854,15 @@
   const VER_NOW = { 'zh-TW': '目前版本 ', en: 'Current version ', ja: '現在のバージョン ', ko: '현재 버전 ' };
   // Andy 11-30:平常只寫大字 AIB;偶爾自己打字展開 AI Basic → AI Best → 完整名稱,再收回 AIB。節奏要舒服、不像廣告:
   // 開頁播一輪;之後只在分頁回到前景且距上次 ≥ 30 分才再播;正在打字、有彈窗、系統要求減少動態時不播。蓋在 AIB 上往右長,不推右邊
-  const BRAND_T = { type: 70, del: 35, hold: 1300, first: 1200, again: 30 * 60000 };
-  // 一輪的畫格:每一格 { t: 這一格的字, ms: 停多久 }。換下一句時只退到兩句的共同開頭;最後退回 AIB
+  const BRAND_T = { type: 150, jitter: 20, del: 75, hold: 2350, first: 1500, last: 1000, again: 30 * 60000 };
+  // 一輪的畫格:每一格 { t: 這一格的字(null = 還沒開始), ms: 停多久, key: 打字那格(播時加一點快慢) }。換下一句時只退到兩句的共同開頭;最後退回 AIB 停一下才收
   function brandFrames(words) {
-    const out = [{ t: 'AIB', ms: BRAND_T.first }]; let cur = Array.from('AIB');
+    const out = [{ t: null, ms: BRAND_T.first }]; let cur = Array.from('AIB');
     words.concat(['AIB']).forEach((w, i) => {
       const to = Array.from(w); let same = 0; while (same < cur.length && same < to.length && cur[same] === to[same]) same++;
       while (cur.length > same) { cur = cur.slice(0, -1); out.push({ t: cur.join(''), ms: BRAND_T.del }); }
-      while (cur.length < to.length) { cur = to.slice(0, cur.length + 1); out.push({ t: cur.join(''), ms: BRAND_T.type }); }
-      if (i < words.length) out[out.length - 1] = { t: w, ms: BRAND_T.hold };
+      while (cur.length < to.length) { cur = to.slice(0, cur.length + 1); out.push({ t: cur.join(''), ms: BRAND_T.type, key: true }); }
+      if (i < words.length) out[out.length - 1] = { t: w, ms: BRAND_T.hold }; else out[out.length - 1] = { t: w, ms: BRAND_T.last };
     });
     return out;
   }
@@ -1879,7 +1883,7 @@
     const frames = brandFrames(brandWords()); let i = 0; S.brandAt = Date.now();
     const step = () => {
       if (i >= frames.length) { S.brandRun = null; S.brandText = null; return brandPaint(); }
-      S.brandText = frames[i].t; brandPaint(); S.brandRun = setTimeout(step, frames[i++].ms);
+      const f = frames[i++]; S.brandText = f.t; brandPaint(); S.brandRun = setTimeout(step, f.ms + (f.key ? Math.round((Math.random() * 2 - 1) * BRAND_T.jitter) : 0));
     };
     S.brandRun = 1; step(); return true;
   }
