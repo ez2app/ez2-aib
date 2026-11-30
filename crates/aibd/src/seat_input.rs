@@ -68,6 +68,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_move::MOVE,
     crate::seat_move::UNMOVE,
     crate::handoff_latest::KIND,
+    crate::update_check::KIND,
     crate::test_host_web::LIST,
     crate::managed_host_web::LIST,
     crate::managed_host_web::CANDIDATES,
@@ -1296,6 +1297,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             let by = format!("page:{}", hex(&page.digest[..8]));
             let k = kind.as_deref().unwrap_or_default();
             return crate::skills_page::page_act(st, k, body, by).await;
+        }
+        // DESIGN-update-notice-08de5-1130 slice 2 (Andy 11-30): whether a newer aibd is out, for
+        // the version mark at the top left; read only, the built-in page only
+        Some(crate::update_check::KIND) => {
+            let update_from_user_page = held_as_user_page(&page).await;
+            if update_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "whether a newer aibd is out is told to the built-in page only",
+                );
+            }
+            return crate::update_check::act(body).await;
         }
         // S6 (DESIGN-s6-handofflatest-08de5-1123): the newest handoff and memory pack of a seat
         // code, names and times only; the built-in page (a carried pairing too: it only reads)

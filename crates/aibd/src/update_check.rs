@@ -1,0 +1,379 @@
+//! Whether a newer aibd is out (DESIGN-update-notice-08de5-1130 r1, slice 2; Andy 11-30 09:5x:
+//! the page's top-left 「AIB 多 AI 工作區」 shows the version on hover, and a mark when a newer one
+//! is out). This only tells: nothing is downloaded or swapped here (slice 3 waits for signed
+//! builds, Andy's choice A).
+//!
+//! - `update_check {force?}` from a confirmed built-in page (a user folder page is refused by the
+//!   caller; a seat's token never reaches it). It writes nothing to disk.
+//! - The one address is [`releases_url`], put together here; no token, no redirect, the system's
+//!   curl by absolute path with a fixed argument list and an empty environment ([`curl_args`]),
+//!   at most [`BODY_MAX`] bytes and [`TIME_MAX_S`] seconds.
+//! - Of GitHub's answer only `tag_name`, `published_at`, `prerelease` and `draft` are read, each
+//!   checked; the link the page opens is built from the tag ([`release_url`]), never taken from
+//!   the answer, and no release text is passed on.
+//! - The answer is kept in memory for [`FRESH_S`]; `force` asks again at most every
+//!   [`FORCE_MIN_S`]. Nothing asks while no page asks (no timer, no file).
+//! - `bridge.json` `"update_check": false` turns it off: no request, `{"disabled": true}`.
+
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub const KIND: &str = "update_check";
+/// The repository the releases are read from.
+pub const REPO: &str = "ez2app/ez2-aib";
+/// Only tags of aibd's releases count.
+pub const TAG_PREFIX: &str = "aibd-v";
+/// The most of GitHub's answer read; ten releases are about 60 KB.
+pub const BODY_MAX: u64 = 256 * 1024;
+/// The most one ask may take.
+pub const TIME_MAX_S: u64 = 20;
+/// How long an answer is kept before the page's next ask goes out again (6 h).
+pub const FRESH_S: u64 = 6 * 3600;
+/// The shortest time between two forced asks (5 min).
+pub const FORCE_MIN_S: u64 = 300;
+/// The switch's name in `bridge.json`.
+pub const SWITCH: &str = "update_check";
+
+/// The running build's version.
+pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
+
+/// The list of the repository's newest releases.
+pub fn releases_url() -> String {
+    format!("https://api.github.com/repos/{REPO}/releases?per_page=10")
+}
+
+/// The release page the page may open, from a checked tag.
+pub fn release_url(tag: &str) -> String {
+    format!("https://github.com/{REPO}/releases/tag/{tag}")
+}
+
+/// A version this module can compare: `major.minor.patch`, then an optional `-preview.N`.
+/// A release without a preview number is newer than any preview of the same three numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Ver {
+    nums: [u64; 3],
+    /// `u64::MAX` for a release without `-preview.N`, so it sorts after its previews.
+    pre: u64,
+}
+
+fn num(s: &str) -> Option<u64> {
+    (!s.is_empty() && s.len() <= 9 && s.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| s.parse().ok())
+        .flatten()
+}
+
+/// `0.2.0-preview.12` / `0.3.0`; anything else (other words, a build mark, spaces) is none.
+pub fn parse(s: &str) -> Option<Ver> {
+    let (core, pre) = match s.split_once('-') {
+        Some((c, p)) => (c, Some(p.strip_prefix("preview.").and_then(num)?)),
+        None => (s, None),
+    };
+    let mut it = core.split('.');
+    let nums = [num(it.next()?)?, num(it.next()?)?, num(it.next()?)?];
+    if it.next().is_some() {
+        return None;
+    }
+    Some(Ver {
+        nums,
+        pre: pre.unwrap_or(u64::MAX),
+    })
+}
+
+/// The newest published aibd release in GitHub's list: its tag's version, the tag and when it
+/// was published. Drafts, other tags, and rows whose fields are not of the expected kind are
+/// passed over.
+pub fn newest(list: &Value) -> Option<(Ver, String, String)> {
+    list.as_array()?
+        .iter()
+        .filter_map(|r| {
+            if r.get("draft").and_then(Value::as_bool) != Some(false) {
+                return None;
+            }
+            r.get("prerelease").and_then(Value::as_bool)?;
+            let tag = r.get("tag_name").and_then(Value::as_str)?;
+            let ver = parse(tag.strip_prefix(TAG_PREFIX)?)?;
+            let at = r.get("published_at").and_then(Value::as_str)?;
+            stamp_ok(at).then(|| (ver, tag.to_owned(), at.to_owned()))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+}
+
+/// `2026-11-29T17:38:30Z` exactly.
+fn stamp_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 20
+        && b.iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            10 => *c == b'T',
+            13 | 16 => *c == b':',
+            19 => *c == b'Z',
+            _ => c.is_ascii_digit(),
+        })
+}
+
+/// What the page is told, from the running version and what was read (or why nothing was).
+pub fn answer(current: &str, got: &Result<Value, String>, checked_at: u64) -> Value {
+    let cur = parse(current);
+    match got.as_ref().map(newest) {
+        Ok(Some((ver, tag, at))) => json!({
+            "current": current,
+            "latest": tag.strip_prefix(TAG_PREFIX),
+            "newer": cur.is_some_and(|c| ver > c),
+            "published_at": at,
+            "url": release_url(&tag),
+            "checked_at": checked_at,
+            "error": if cur.is_none() { Value::from("current_version_unreadable") } else { Value::Null },
+        }),
+        Ok(None) => json!({
+            "current": current, "latest": null, "newer": false, "published_at": null,
+            "url": null, "checked_at": checked_at, "error": "no_release_found",
+        }),
+        Err(why) => json!({
+            "current": current, "latest": null, "newer": false, "published_at": null,
+            "url": null, "checked_at": checked_at, "error": why,
+        }),
+    }
+}
+
+/// curl's whole argument list: no `.curlrc`, https only, TLS 1.2 or newer, an HTTP error is a
+/// failure, no redirect, at most [`BODY_MAX`] bytes in [`TIME_MAX_S`] seconds, the answer on
+/// standard output.
+pub fn curl_args(url: &str) -> Vec<String> {
+    let mut a: Vec<String> = [
+        "-q",
+        "--silent",
+        "--show-error",
+        "--fail",
+        "--proto",
+        "=https",
+        "--tlsv1.2",
+        "--max-redirs",
+        "0",
+        "--connect-timeout",
+        "10",
+        "--max-time",
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .collect();
+    a.push(TIME_MAX_S.to_string());
+    a.push("--max-filesize".into());
+    a.push(BODY_MAX.to_string());
+    a.push("--header".into());
+    a.push("Accept: application/vnd.github+json".into());
+    a.push("--user-agent".into());
+    a.push(format!("aibd/{CURRENT}"));
+    a.push("--url".into());
+    a.push(url.to_owned());
+    a
+}
+
+/// One ask, blocking: the list as JSON, or a short reason word.
+pub fn fetch() -> Result<Value, String> {
+    let Some(curl) = crate::provider_fetch::curl_path() else {
+        return Err("no_curl".into());
+    };
+    let out = Command::new(curl)
+        .args(curl_args(&releases_url()))
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|_| "curl_not_started".to_owned())?;
+    if !out.status.success() {
+        return Err("fetch_failed".into());
+    }
+    if out.stdout.len() as u64 > BODY_MAX {
+        return Err("answer_too_big".into());
+    }
+    serde_json::from_slice(&out.stdout).map_err(|_| "answer_not_json".into())
+}
+
+struct Kept {
+    at: Instant,
+    answer: Value,
+}
+
+static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+
+fn now_s() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Whether the kept answer is used: young enough, or forced too soon after it.
+pub fn reuse(age: Duration, force: bool) -> bool {
+    let limit = if force { FORCE_MIN_S } else { FRESH_S };
+    age < Duration::from_secs(limit)
+}
+
+/// `bridge.json` says `"update_check": false`.
+fn switched_off() -> bool {
+    crate::bridge_cfg::dir().is_some_and(|d| crate::bridge_cfg::switch_off(&d, SWITCH))
+}
+
+/// `{"type":"update_check","force":bool?}`: read only.
+pub async fn act(body: Value) -> Response {
+    if switched_off() {
+        return Json(json!({"current": CURRENT, "disabled": true})).into_response();
+    }
+    let force = body.get("force").and_then(Value::as_bool) == Some(true);
+    if let Ok(k) = KEPT.lock() {
+        if let Some(k) = k.as_ref().filter(|k| reuse(k.at.elapsed(), force)) {
+            return Json(k.answer.clone()).into_response();
+        }
+    }
+    let got = tokio::task::spawn_blocking(fetch)
+        .await
+        .unwrap_or_else(|_| Err("fetch_failed".into()));
+    let a = answer(CURRENT, &got, now_s());
+    if let Ok(mut k) = KEPT.lock() {
+        *k = Some(Kept {
+            at: Instant::now(),
+            answer: a.clone(),
+        });
+    }
+    Json(a).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rel(tag: &str, pre: bool, draft: bool) -> Value {
+        json!({"tag_name": tag, "prerelease": pre, "draft": draft,
+               "published_at": "2026-11-29T17:38:30Z", "html_url": "https://evil.example/x",
+               "body": "<img src=x onerror=alert(1)>"})
+    }
+
+    /// UC1: previews compare by their number; a plain release is newer than its previews.
+    #[test]
+    fn versions_compare_by_numbers_then_preview() {
+        let v = |s| parse(s).unwrap();
+        assert!(v("0.2.0-preview.12") > v("0.2.0-preview.11"));
+        assert!(v("0.2.0-preview.10") > v("0.2.0-preview.9"));
+        assert!(v("0.2.0") > v("0.2.0-preview.99"));
+        assert!(v("0.3.0-preview.1") > v("0.2.0"));
+        assert!(v("0.2.1-preview.1") > v("0.2.0-preview.12"));
+        assert_eq!(v("0.2.0-preview.12"), v("0.2.0-preview.12"));
+    }
+
+    /// UC2: anything that is not one of the two shapes is unreadable, never guessed.
+    #[test]
+    fn other_version_shapes_are_unreadable() {
+        for s in [
+            "",
+            "0.2",
+            "0.2.0.1",
+            "0.2.0-beta.1",
+            "0.2.0-preview.",
+            "0.2.0-preview.x",
+            "v0.2.0",
+            " 0.2.0",
+            "0.2.0+abc",
+            "0.2.0-preview.1-x",
+            "1234567890.0.0",
+        ] {
+            assert_eq!(parse(s), None, "{s}");
+        }
+    }
+
+    /// UC3: the newest aibd release wins; drafts, other tags and bad rows are passed over.
+    #[test]
+    fn the_newest_published_aibd_release_is_picked() {
+        let list = json!([
+            rel("aibd-v0.2.0-preview.13", true, true),
+            rel("cli-v9.9.9", false, false),
+            rel("aibd-v0.2.0-preview.12", true, false),
+            rel("aibd-v0.2.0-preview.11", true, false),
+            {"tag_name": "aibd-v0.2.0-preview.20", "prerelease": true, "draft": false, "published_at": "yesterday"},
+            {"tag_name": "aibd-v0.2.0-preview.21", "prerelease": "yes", "draft": false, "published_at": "2026-11-29T17:38:30Z"},
+            {"tag_name": "aibd-v0.2.0-preview.22", "prerelease": true, "published_at": "2026-11-29T17:38:30Z"},
+        ]);
+        let (v, tag, _) = newest(&list).unwrap();
+        assert_eq!(tag, "aibd-v0.2.0-preview.12");
+        assert_eq!(v, parse("0.2.0-preview.12").unwrap());
+        assert_eq!(newest(&json!({"message": "rate limited"})), None);
+    }
+
+    /// UC4: the page gets the tag's version and a link built from the tag, never GitHub's link or
+    /// release text; `newer` only when strictly newer than the running build.
+    #[test]
+    fn the_answer_has_checked_fields_and_a_built_link() {
+        let list = Ok(json!([rel("aibd-v0.2.0-preview.13", true, false)]));
+        let a = answer("0.2.0-preview.12", &list, 7);
+        assert_eq!(a["latest"], "0.2.0-preview.13");
+        assert_eq!(a["newer"], true);
+        assert_eq!(
+            a["url"],
+            "https://github.com/ez2app/ez2-aib/releases/tag/aibd-v0.2.0-preview.13"
+        );
+        assert_eq!(a["error"], Value::Null);
+        let s = a.to_string();
+        assert!(!s.contains("evil.example") && !s.contains("onerror"), "{s}");
+        assert_eq!(answer("0.2.0-preview.13", &list, 7)["newer"], false);
+        assert_eq!(answer("0.2.0-preview.14", &list, 7)["newer"], false);
+    }
+
+    /// UC5: a failed ask, an empty list and an unreadable running version say why and never
+    /// claim a newer one.
+    #[test]
+    fn failures_say_why_and_claim_nothing() {
+        let a = answer("0.2.0-preview.12", &Err("fetch_failed".into()), 7);
+        assert_eq!(
+            (a["newer"].clone(), a["error"].clone()),
+            (json!(false), json!("fetch_failed"))
+        );
+        let a = answer("0.2.0-preview.12", &Ok(json!([])), 7);
+        assert_eq!(
+            (a["newer"].clone(), a["error"].clone()),
+            (json!(false), json!("no_release_found"))
+        );
+        let list = Ok(json!([rel("aibd-v0.2.0-preview.13", true, false)]));
+        let a = answer("dev", &list, 7);
+        assert_eq!(
+            (a["newer"].clone(), a["error"].clone()),
+            (json!(false), json!("current_version_unreadable"))
+        );
+    }
+
+    /// UC6: curl gets https only, no redirect, a size and time cap, and the one address last.
+    #[test]
+    fn curl_gets_a_fixed_argument_list() {
+        let a = curl_args(&releases_url());
+        let has = |w: &[&str]| {
+            a.windows(w.len())
+                .any(|x| x.iter().zip(w).all(|(p, q)| p == q))
+        };
+        assert_eq!(a[0], "-q");
+        assert!(has(&["--proto", "=https"]) && has(&["--max-redirs", "0"]) && has(&["--fail"]));
+        assert!(has(&["--max-filesize", &BODY_MAX.to_string()]));
+        assert!(has(&["--max-time", &TIME_MAX_S.to_string()]));
+        assert_eq!(
+            &a[a.len() - 2..],
+            [
+                "--url",
+                "https://api.github.com/repos/ez2app/ez2-aib/releases?per_page=10"
+            ]
+        );
+        assert!(!a
+            .iter()
+            .any(|x| x.to_ascii_lowercase().contains("authorization")));
+    }
+
+    /// UC7: a kept answer serves for 6 h; a forced ask goes out only after 5 min.
+    #[test]
+    fn kept_answers_are_reused_until_their_time() {
+        assert!(reuse(Duration::from_secs(FRESH_S - 1), false));
+        assert!(!reuse(Duration::from_secs(FRESH_S), false));
+        assert!(reuse(Duration::from_secs(FORCE_MIN_S - 1), true));
+        assert!(!reuse(Duration::from_secs(FORCE_MIN_S), true));
+    }
+}
