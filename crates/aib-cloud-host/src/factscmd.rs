@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `aib-cloud-host site facts [--records dir] [--write <file>]` (DECISION-council-ez2scope
+//! `aib-cloud-host site facts [--records dir] [--write <name>]` (DECISION-council-ez2scope
 //! F24, 6770f 11-30): every site's WordPress and PHP versions, read inside its CT as the
 //! site's user (`wp core version` without plugins or themes, `php -r 'echo PHP_VERSION;'`),
 //! each bounded on the host (256 bytes, 20 seconds). One line a site, `ver <vmid> <wp>
@@ -31,7 +31,7 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
     while let Some(a) = it.next() {
         match a.as_str() {
             "--records" => records = it.next().ok_or("--records needs a dir")?.clone(),
-            "--write" => write = Some(it.next().ok_or("--write needs a file")?.clone()),
+            "--write" => write = Some(it.next().ok_or("--write needs a file name")?.clone()),
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -53,7 +53,9 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
     }
     match write {
         None => print!("{text}"),
-        Some(path) => {
+        Some(name) => {
+            let path = crate::backupcmd::state_path(&name)
+                .ok_or("--write takes a plain file name (it goes in the state folder)")?;
             crate::backupcmd::write_whole(&path, &text).map_err(|e| format!("{path}: {e}"))?
         }
     }

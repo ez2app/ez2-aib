@@ -63,3 +63,15 @@ fk '            .all(|p| !p.is_empty() && p.len() <= 4 && p.bytes().all(|c| c.is
 hk factscmd.rs '        let rec: Value = serde_json::from_str(&fs::read_to_string(&path).ok()?).ok()?;' \
    '        let Some(rec) = fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue }; // knife' \
    records_that_cannot_all_be_read_give_no_list
+# SW1 the state file is written into a folder others may write to (3e53b M1)
+hk backupcmd.rs '        && meta.mode() & 0o022 == 0' \
+   '        && meta.mode() & 0o022 == meta.mode() & 0o022 // knife' \
+   the_state_file_is_written_only_into_a_folder_its_owner_alone_writes
+# SW2 the state file is written into a folder of someone else's
+hk backupcmd.rs '        && meta.uid() == want_uid' \
+   '        && (meta.uid() == want_uid || want_uid != u32::MAX) // knife (still reads want_uid: -D warnings)' \
+   the_state_file_is_written_only_into_a_folder_its_owner_alone_writes
+# SW3 a link planted where the new file goes is followed (root writes through it)
+hk backupcmd.rs '        .create_new(true)' \
+   '        .create(true).truncate(true) // knife' \
+   the_state_file_is_written_only_into_a_folder_its_owner_alone_writes

@@ -184,7 +184,7 @@ fn remote_and_env(remote: Option<String>) -> Result<(String, Vec<(String, String
     Ok((remote, env))
 }
 
-/// `aib-cloud-host backup last [--remote <name>:<path>] [--records dir] [--write <file>]`
+/// `aib-cloud-host backup last [--remote <name>:<path>] [--records dir] [--write <name>]`
 /// (DECISION-council-ez2scope F6a): for every CT the site records name, the day folder of
 /// its newest usable off-site dump ([`backup::last_dumps`]). Lists the remote only: no
 /// object is read. Stops listing older folders once every CT is found, and looks at no
@@ -209,7 +209,7 @@ pub fn last_cmd(args: &[String]) -> Result<u8, String> {
         match a.as_str() {
             "--remote" => remote = Some(it.next().ok_or("--remote needs <name>:<path>")?.clone()),
             "--records" => records = it.next().ok_or("--records needs a dir")?.clone(),
-            "--write" => write = Some(it.next().ok_or("--write needs a file")?.clone()),
+            "--write" => write = Some(it.next().ok_or("--write needs a file name")?.clone()),
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -240,7 +240,11 @@ pub fn last_cmd(args: &[String]) -> Result<u8, String> {
     let text = last_text(&last);
     match write {
         None => print!("{text}"),
-        Some(path) => write_whole(&path, &text).map_err(|e| format!("{path}: {e}"))?,
+        Some(name) => {
+            let path = state_path(&name)
+                .ok_or("--write takes a plain file name (it goes in the state folder)")?;
+            write_whole(&path, &text).map_err(|e| format!("{path}: {e}"))?
+        }
     }
     let unknown = last.iter().any(|(_, l)| *l == backup::Last::Unknown);
     Ok(if unknown { 3 } else { 0 })
@@ -261,16 +265,67 @@ pub fn last_text(last: &[(u32, backup::Last)]) -> String {
     out
 }
 
-/// `text` written to a new file beside `path`, synced, made 0644 and renamed over `path`.
+/// Where the root timers write what the customer gate reads (3e53b M1 on c2f0b batch 1):
+/// a folder of root's, 0755 — never the gate user's home, where a link it plants would turn
+/// root's write onto any file.
+pub(crate) const STATE_DIR: &str = "/var/lib/ez2-host-state";
+
+/// `<STATE_DIR>/<name>` for a plain name (`[a-z0-9-]{1,32}`); `None` for anything else, so
+/// a timer's `--write` can name no other place.
+pub(crate) fn state_path(name: &str) -> Option<String> {
+    let ok = (1..=32).contains(&name.len())
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-');
+    ok.then(|| format!("{STATE_DIR}/{name}"))
+}
+
+/// Whether a folder may take a file root writes for others to read: a real folder (not a
+/// link), owned by `want_uid`, writable by its owner only.
+pub(crate) fn dir_safe(meta: &fs::Metadata, want_uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    !meta.file_type().is_symlink()
+        && meta.is_dir()
+        && meta.uid() == want_uid
+        && meta.mode() & 0o022 == 0
+}
+
+/// `text` written whole to `path`: its folder must pass [`dir_safe`] for root; a new file
+/// beside it is created exclusively (an entry already there, link or not, is refused, never
+/// followed), 0644, synced, then renamed over `path`.
 pub(crate) fn write_whole(path: &str, text: &str) -> std::io::Result<()> {
+    write_whole_as(path, text, 0)
+}
+
+pub(crate) fn write_whole_as(path: &str, text: &str, want_uid: u32) -> std::io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
-    let tmp = format!("{path}.new");
-    let mut f = fs::File::create(&tmp)?;
-    f.write_all(text.as_bytes())?;
-    f.sync_all()?;
-    fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644))?;
-    fs::rename(&tmp, path)
+    use std::os::unix::fs::OpenOptionsExt;
+    let p = std::path::Path::new(path);
+    let (Some(dir), Some(name)) = (p.parent(), p.file_name().and_then(|n| n.to_str())) else {
+        return Err(std::io::Error::other("not a file path"));
+    };
+    let dir = if dir.as_os_str().is_empty() {
+        std::path::Path::new(".")
+    } else {
+        dir
+    };
+    if !dir_safe(&fs::symlink_metadata(dir)?, want_uid) {
+        return Err(std::io::Error::other("the folder is not root's alone"));
+    }
+    let tmp = dir.join(format!(".{name}.{}.new", std::process::id()));
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o644)
+        .open(&tmp)?;
+    let done = f
+        .write_all(text.as_bytes())
+        .and_then(|()| f.sync_all())
+        .and_then(|()| fs::rename(&tmp, p));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    done
 }
 
 pub fn cmd(args: &[String]) -> Result<u8, String> {
@@ -505,6 +560,62 @@ mod tests {
         // one CT not known: the whole file says so, no other line is left to be believed
         last.push((118, backup::Last::Unknown));
         assert_eq!(last_text(&last), "unknown\n");
+    }
+
+    #[test]
+    fn the_state_file_is_written_only_into_a_folder_its_owner_alone_writes() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let base = std::env::temp_dir().join(format!("wholew-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o755)).unwrap();
+        let me = fs::metadata(&base).unwrap().uid();
+        let f = base.join("backup-last");
+        let fs_ = f.to_str().unwrap();
+        write_whole_as(fs_, "ct 112 none\n", me).unwrap();
+        assert_eq!(fs::read_to_string(&f).unwrap(), "ct 112 none\n");
+        assert_eq!(fs::metadata(&f).unwrap().mode() & 0o777, 0o644);
+        // a folder others may write to: refused, nothing written
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(
+            write_whole_as(fs_, "x\n", me).is_err(),
+            "reason: state_dir_open"
+        );
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            state_path("backup-last").as_deref(),
+            Some("/var/lib/ez2-host-state/backup-last")
+        );
+        for bad in ["", "../etc/shadow", "/etc/x", "a/b", "Backup", ".hidden"] {
+            assert_eq!(state_path(bad), None, "reason: state_name {bad:?}");
+        }
+        // a folder of someone else's (root's here is not ours): refused
+        assert!(
+            write_whole_as(fs_, "x\n", me + 1).is_err(),
+            "reason: state_dir_owner"
+        );
+        // a link planted where the new file goes is not followed
+        let victim = base.join("victim");
+        fs::write(&victim, "keep").unwrap();
+        std::os::unix::fs::symlink(
+            &victim,
+            base.join(format!(".backup-last.{}.new", std::process::id())),
+        )
+        .unwrap();
+        assert!(
+            write_whole_as(fs_, "x\n", me).is_err(),
+            "reason: state_tmp_link"
+        );
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
+        // the folder itself a link: refused
+        std::os::unix::fs::symlink(&base, base.with_extension("lnk")).unwrap();
+        let via = base.with_extension("lnk").join("backup-last");
+        assert!(
+            write_whole_as(via.to_str().unwrap(), "x\n", me).is_err(),
+            "reason: state_dir_link"
+        );
+        fs::remove_file(base.with_extension("lnk")).unwrap();
+        fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
