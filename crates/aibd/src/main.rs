@@ -15,6 +15,10 @@ fn init_tracing() {
 const USAGE: &str = "usage: aibd [--version | selfcheck [--json] | ctl ... | setup [--uninstall | --rollback] | status ... | install ... | uninstall ... | import <summary|handoff> [--dry-run | --undo] | start | stop | --help]\n  (no argument: start the local server; aibd ctl --help for client commands)";
 
 fn main() -> ExitCode {
+    // Linux: started as a seat's reaper (platform::reaper), before anything else runs
+    if let Some(code) = platform::reaper::run_if_asked() {
+        return code;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     // Windows setup (PLAN-win-customer-today-c2f0b-1126): the same program renamed
@@ -236,12 +240,6 @@ fn main() -> ExitCode {
         }
         Step::NotApplicable { .. } => None,
     };
-    // Linux (3e53b RULING-linux-stop-unconfirmed M2): aibd adopts what its sessions leave
-    // behind; set before the runtime, any timer or any child. Elsewhere `Off`, nothing changes.
-    match platform::become_subreaper() {
-        platform::subreaper::Subreaper::On => tracing::info!("child subreaper set"),
-        platform::subreaper::Subreaper::Off(why) => tracing::info!(why, "child subreaper off"),
-    }
     let code = match aibd::runtime::build() {
         Ok(rt) => rt.block_on(run()),
         Err(e) => {
@@ -259,6 +257,10 @@ fn main() -> ExitCode {
 }
 
 async fn run() -> ExitCode {
+    // Linux (3e53b REVIEW-subreaper r1 乙): seats start through this program as their reaper
+    if let Ok(exe) = std::env::current_exe() {
+        platform::reaper::use_exe(exe);
+    }
     let cfg = match Config::from_lookup(|k| std::env::var(k).ok(), platform::default_data_dir()) {
         Ok(c) => c,
         Err(e) => {

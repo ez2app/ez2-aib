@@ -372,17 +372,16 @@ impl Lifecycle for Unlisted {
         }
     }
 
-    /// Linux: with aibd the subreaper (set and read back), orphans come back to aibd and
-    /// lineage is not needed (3e53b RULING-linux-stop-unconfirmed 甲 M1); otherwise as before.
+    /// Linux: seats started through the reaper bring their orphans back under the recorded
+    /// root, so lineage is not needed (3e53b RULING-linux-stop-unconfirmed M1, REVIEW-subreaper
+    /// r1 乙); without the reaper as before.
     fn lineage() -> Step<crate::lineage::Lineage> {
-        match super::subreaper::state() {
-            super::subreaper::Subreaper::On => {
-                Step::Done(crate::lineage::Lineage::not_needed("subreaper"))
-            }
-            super::subreaper::Subreaper::Off(_) => Step::Unsupported {
-                step: StepId::Lineage,
-                why: "process lineage is read only on macOS (M1); aibd is not the subreaper",
-            },
+        if super::reaper::exe().is_some() {
+            return Step::Done(crate::lineage::Lineage::not_needed("reaper"));
+        }
+        Step::Unsupported {
+            step: StepId::Lineage,
+            why: "process lineage is read only on macOS (M1); seats not started through the reaper",
         }
     }
 }
