@@ -70,6 +70,7 @@ for (const t of acts) {
   // 7b81e feat/gh-view-7b81e-1120(1dae7efafe)才有 gh_view;card_add 跟 card_note / card_set 一樣 aibd 都還沒有(預覽才畫)。合進來後拿掉
   if (t === 'gh_view' && !rust.includes('"gh_view"')) { ok(ws.includes('7b81e 1dae7efafe'), 'branch-only act is marked: ' + t); continue; }
   // 08de5 b66f9504ef(preview.13 的 update_* 在另一支):頁面只在 version.acts 有才叫。進來後拿掉這行
+  if (/^ez2_host_(add|list|run|remove)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('IFACE-page-ez2-testcode-fc7f9'), 'branch-only act is marked: ' + t); continue; }
   if (/^update_(check|compare|apply|status|seen)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('08de5 b66f9504ef'), 'branch-only act is marked: ' + t); continue; }
   // 第 5 件:repo_push 在 7b81e 000f98afc8、pr_open 在 4de2bce5d2;頁面收到 unknown_act_type 就收鈕寫原因。進來後拿掉這行
   if ((t === 'repo_push' || t === 'pr_open') && !rust.includes('"' + t + '"')) { ok(ws.includes('7b81e 4de2bce5d2'), 'branch-only act is marked: ' + t); continue; }
@@ -508,7 +509,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   ok(W('主機金鑰指紋不對,這台可能被換過') === '主機金鑰指紋不對,這台可能被換過' && W('按指紋;主機金鑰指紋 ab') === '用 Windows Hello 確認;主機金鑰指紋 ab', 'reason: fp_say_keeps_hostkey_hash ' + W('按指紋;主機金鑰指紋 ab'));
   { const G = "(typeof fpSay === 'function' ? fpSay : (t) => t)("; const miss = ["S.hint = " + G + "msg)", "return " + G + "TICK_WHY[k]", "const tickOkWhy = (t) => " + G, "return " + G + "RCP_WHY[rs]", "return " + G + "T[rs] || errText(e))", "return " + G + "TRUST_WHY[rs]", "return " + G + "MOVE_WHY[rs]", "'沒有交回:' + " + G + "SB_WHY[k] || errText(e))", "G.msg = " + G + "GHTOK_WHY[rs]", "S.pushOff = " + G + "PUSH_WHY[rs])", "? " + G + "GHTOK_WHY[rs])", "S.prOff = " + G + "PR_WHY[rs])", "const ppWhy = (e) => " + G + "PP_WHY[", "const netWhy = (e) => " + G + "NET_WHY[", "return " + G + "HS_WHY[c] || REPO_WHY[c]", "return " + G + "PT_WHY[c] || REPO_WHY[c]", ": gateWhy(e) ? " + G + "gateWhy(e))", '<div class="apn apfn">${' + G + '`¹ '].filter((x) => !ws.includes(x)); ok(!miss.length, 'reason: fp_win_why_wrapped ' + miss.join(' | ')); }
   // ebab8 13:4x 總刀:畫面上任何字面「指紋」都要經 fpSay;例外只有下面三種(新加的字不在表上 ⇒ 紅,要先分類)
-  { const SINK = ['PV_CARRIED', 'TH_ERR', 'TICK_WHY', 'tickOkWhy', 'DRV_ERR', 'REC', 'RCP_WHY', 'SB_WHY', 'PUSH_WHY', 'PR_WHY', 'GHTOK_WHY', 'TRUST_WHY', 'RELOG_WHY', 'MOVE_WHY', 'REPO_WHY', 'PP_WHY', 'NET_WHY', 'SR_W', 'UPD_W', 'ideaAnswer', 'reviewSeen']; // 顯示端已包 fpSay(fp_win_why_wrapped / fp_win_maps_wrapped 核)
+  { const SINK = ['PV_CARRIED', 'TH_ERR', 'TICK_WHY', 'tickOkWhy', 'DRV_ERR', 'REC', 'RCP_WHY', 'SB_WHY', 'PUSH_WHY', 'PR_WHY', 'GHTOK_WHY', 'TRUST_WHY', 'RELOG_WHY', 'MOVE_WHY', 'REPO_WHY', 'PP_WHY', 'NET_WHY', 'SR_W', 'UPD_W', 'EZ_W', 'ideaAnswer', 'reviewSeen']; // 顯示端已包 fpSay(fp_win_why_wrapped / fp_win_maps_wrapped 核)
     const SELF = ['FP_WIN_SAY', 'fpSay']; // 換字表本身
     const BYAIBD = ['OM_L', 'PAIR_WAIT_KK'];  // PAIR_WAIT_KK:aibd 的 key_kind 說這台是 Touch ID 才出指紋字,Windows 走 pairSay 不會讀它(pair_wait_key_kind 核); // 本人確認方式:哪一句由 aibd 回的 method 決定(Windows 一律 windows_hello,那句的「指紋」是 Windows Hello 的選項之一),不能再經 fpSay 換字;om_windows_no_choice 核
     const KEEP = [['FP_WHAT', '機器與金鑰指紋'], ['pvDialog', '預覽的指紋不對'], ['pvDialog', '這一份的指紋(sha256'], ['hsRow', '驗證窗列出指紋、真的 IP'], ['upConsent', '清單指紋'], ['hsLine', '指紋 '], // 雜湊 / 主機金鑰,不是本人確認
@@ -4411,7 +4412,6 @@ lateChecks.push((async () => {
   ok(ws.includes("document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });") && css.includes('.brandt.hasnew:hover .ucard,.brandt.hasnew.hold .ucard,'), 'reason: upd_held_card_is_shown_and_released');
   ok(ws.includes("if (typeof updTick === 'function') updTick();") && ws.includes("${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;") && ws.includes("update_apply: (b) => ['升級 AIB', [['版本', '以系統確認視窗為準', true]") && ws.includes("if (typeof updKey === 'function' && updKey(e)) e.preventDefault();") && ws.includes('render(); updFocus();') && ws.includes('return !S.add && !(S.upd && S.upd.dlg) && '), 'reason: upd_wired');
 }
-Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
 // 收起時一行摘要「出手 N · 在做 / 閒」、不列題目也沒有輸入框;展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數也沒有席時整格不出
 {
@@ -5411,3 +5411,43 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
     }
   }
 }
+
+// ---------- Ez2 主機:貼測試碼(ebab8 11-30 15:08)----------
+lateChecks.push((async () => {
+  const a = ws.indexOf('  const EZ_W = {'), b = ws.indexOf('  // 左欄 功能 › 主機:伺服器(只檢查連線)');
+  ok(a > 0 && b > a, 'reason: ez_module_present');
+  const mk = (o = {}) => { const calls = [], reply = {}; const box = { S: {}, calls, reply, esc: (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), render: () => {}, askLang: () => o.lang || 'zh-TW', FP_SEE: '看系統視窗', document: { querySelector: () => null },
+      hasAct: (t) => (o.acts || ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_host_remove']).includes(t),
+      act: async (t, body) => { calls.push([t, body]); const r = reply[t]; if (r instanceof Error) throw r; return typeof r === 'function' ? r(body) : r; },
+      fingerAct: async (t, body) => { calls.push(['fp:' + t, body]); const r = reply[t]; if (r instanceof Error) throw r; return r; } };
+    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.F = { EZ_W, ezHtml, ezAdd, ezRun, ezRemove, ezClick, ezS, ezLoad };', box); return box; };
+  const tick = () => new Promise((r) => setImmediate(r));
+  const err = (code) => Object.assign(new Error('x'), { body: { error: code, reason: undefined } });
+  const keys = (o) => Object.keys(o).sort().join();
+  const q0 = mk(); ok(['en', 'ja', 'ko'].every((l) => keys(q0.F.EZ_W[l]) === keys(q0.F.EZ_W['zh-TW']) && keys(q0.F.EZ_W[l].e) === keys(q0.F.EZ_W['zh-TW'].e)), 'reason: ez_four_languages');
+  ok(mk({ acts: [] }).F.ezHtml() === '', 'reason: ez_hidden_without_the_act');
+  ok(!/(終端|指令列|ssh|terminal|command line|ターミナル|터미널)/i.test(JSON.stringify(q0.F.EZ_W)), 'reason: ez_never_points_at_a_terminal');
+  const CERT = 'ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1\n NTE5LWNlcnQt dQo= ez2';
+  const q = mk(); q.reply.ez2_host_list = { hosts: [{ id: 'h1', code: 'K7Q2', expires_at: '2026-12-07T00:00:00Z', addr: '203.0.113.9', user: 'someuser' }, { id: 'bad id', code: 'X' }] }; q.reply.ez2_host_add = { id: 'h1', code: 'K7Q2' };
+  q.F.ezHtml(); await tick(); let h = q.F.ezHtml();
+  ok(h.includes('Ez2 主機 #K7Q2') && !h.includes('203.0.113.9') && !h.includes('someuser') && !h.includes('bad id') && h.includes('有效到 2026-12-07') && h.includes('目前只能查看') && ['整體狀態', '容器狀態', '用量'].every((w) => h.includes('>' + w + '</button>')), 'reason: ez_card_shows_only_the_code ' + h.slice(0, 600));
+  await q.F.ezClick({ closest: () => ({ dataset: { ez: 'open' } }) }); ok(/<textarea class="ezcode" data-ezf="code"/.test(q.F.ezHtml()), 'reason: ez_paste_box');
+  q.F.ezS().code = '  ' + CERT + '\n'; await q.F.ezAdd(); const sent = q.calls.find(([t]) => t === 'fp:ez2_host_add');
+  ok(sent && JSON.stringify(sent[1]) === JSON.stringify({ code: CERT }) && q.F.ezS().code === '' && !q.F.ezS().form && q.F.ezS().msg.text === '已加入 Ez2 主機 #K7Q2', 'reason: ez_add_sends_the_pasted_code ' + JSON.stringify(sent));
+  for (const [text, want] of [['-----BEGIN OPENSSH PRIVATE KEY-----\nabc', '你貼的是私鑰'], ['hello', '這不是完整的測試碼'], ['', '這不是完整的測試碼']]) { const p = mk(); p.F.ezS().code = text; await p.F.ezAdd(); ok(!p.calls.length && p.F.ezS().msg.text.includes(want) && (want !== '你貼的是私鑰' || p.F.ezS().code === ''), 'reason: ez_bad_paste_not_sent ' + want); }
+  for (const [code, want] of [['code_key_mismatch', '不是發給這台電腦的'], ['not_set_up', '還沒準備好'], ['203.0.113.9 refused', '沒有成功'], ['toString', '沒有成功']]) { const p = mk(); p.reply.ez2_host_add = err(code); p.F.ezS().code = CERT; await p.F.ezAdd(); ok(p.F.ezS().msg.bad && p.F.ezS().msg.text.includes(want) && !p.F.ezS().msg.text.includes('203.0') && p.F.ezS().code === CERT, 'reason: ez_closed_error_words ' + code + ' ' + p.F.ezS().msg.text); }
+  q.reply.ez2_host_run = { text: 'ct 101 running <b>\nfrom 203.0.113.9 and 2001:db8::5 at 12:30', containers: ['101', 'x;rm', '102'] };
+  await q.F.ezRun('h1', 'status'); h = q.F.ezHtml(); let run = q.calls.filter(([t]) => t === 'ez2_host_run');
+  ok(JSON.stringify(run[0][1]) === '{"id":"h1","action":"status"}' && h.includes('ct 101 running &lt;b&gt;') && !h.includes('203.0.113.9') && !h.includes('2001:db8') && h.includes('12:30'), 'reason: ez_output_shown_without_addresses ' + h.slice(0, 900));
+  ok(h.includes('data-ezc="101"') && h.includes('data-ezc="102"') && !h.includes('x;rm') && !h.includes('class="ezct"'), 'reason: ez_container_buttons_from_status');
+  await q.F.ezClick({ closest: () => ({ dataset: { ez: 'ct', ezid: 'h1', ezc: '102' } }) }); run = q.calls.filter(([t]) => t === 'ez2_host_run');
+  ok(JSON.stringify(run[1][1]) === '{"id":"h1","action":"ct_status","ct":"102"}', 'reason: ez_container_status_sends_the_code ' + JSON.stringify(run[1]));
+  await q.F.ezRun('h1', 'reboot'); q.F.ezS().ct.h1 = '1; ls'; await q.F.ezRun('h1', 'ct_status'); ok(q.calls.filter(([t]) => t === 'ez2_host_run').length === 2, 'reason: ez_only_three_actions_digits_only');
+  q.reply.ez2_host_run = err('gate_refused'); await q.F.ezRun('h1', 'disk'); ok(q.F.ezHtml().includes('主機不允許這個動作'), 'reason: ez_run_error_words');
+  q.F.ezS().list[0].expired = true; ok(/data-eza="status"[^>]* disabled/.test(q.F.ezHtml()) && q.F.ezHtml().includes('測試碼已過期'), 'reason: ez_expired_card');
+  await q.F.ezClick({ closest: () => ({ dataset: { ez: 'del', ezid: 'h1' } }) }); ok(!q.calls.some(([t]) => t === 'fp:ez2_host_remove') && q.F.ezHtml().includes('從這台拿掉 Ez2 主機 #K7Q2?'), 'reason: ez_remove_asks_first');
+  q.reply.ez2_host_remove = { id: 'h1' }; await q.F.ezClick({ closest: () => ({ dataset: { ez: 'delok', ezid: 'h1' } }) }); ok(q.calls.some(([t, x]) => t === 'fp:ez2_host_remove' && x.id === 'h1') && q.F.ezS().msg.text === '已拿掉 Ez2 主機 #K7Q2', 'reason: ez_remove_sends');
+  ok(ws.includes("if (x.closest('[data-ez]') && await ezClick(x)) return;") && ws.includes("if (typeof ezHtml === 'function') m.th += ezHtml();") && ws.includes("e.target.dataset.ezf && S.ez) { S.ez[e.target.dataset.ezf] = e.target.value; return; }") && ws.includes("if (ezf) { const zi = document.querySelector('[data-ezf]');"), 'reason: ez_wired');
+  ok(ws.includes("ez2_host_add: () => ['加入 Ez2 主機'") && ws.includes("ez2_host_remove: (b) =>"), 'reason: ez_fingerprint_cards');
+})());
+Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

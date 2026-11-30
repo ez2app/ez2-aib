@@ -2864,6 +2864,7 @@
       sys: `<div class="thh"><b>本機狀態</b>${fBlkCtrl('sys')}</div>${h}`,
       th: (typeof srvHtml === 'function' ? srvHtml() : '') + testHostHtml(),
     };
+    if (typeof ezHtml === 'function') m.th += ezHtml(); // Ez2 主機接在主機區最後
     return fOrder().filter((id) => m[id]).map((id) => {
       let b = m[id]; if (!b) return '';
       if (id !== 'sys') {
@@ -7995,6 +7996,8 @@
     seat_tick_set: (b) => ['設定時送字給 ' + fpAt(b.seat_id), [['對象', fpAt(b.seat_id)], ['每', b.every_min + ' 分鐘'], ['送', b.file ? '檔案 ' + b.file : fpClip(String(b.text || ''), 80), true]]],
     seat_tick_pause: () => ['恢復自動送字', [['範圍', '全部夥伴的定時送字', true]]],
     // S2(fc7f9):加主機;開 host 席那張在 seat_open 多一行主機
+    ez2_host_add: () => ['加入 Ez2 主機', [['內容', '以系統確認視窗為準'], ['加入後', '這台的 AIB 可以查看那台主機的狀態、容器和用量(唯讀)', true]]],
+    ez2_host_remove: (b) => { const h = ((typeof S !== 'undefined' && S.ez && S.ez.list) || []).find((x) => x.id === b.id) || {}; return ['拿掉 Ez2 主機', [['哪一台', '#' + String(h.code || b.id || ''), true], ['之後', '這台的 AIB 不再連它']]]; },
     managed_host_remove: (b) => { const h = ((typeof S !== 'undefined' && S.hs && S.hs.list) || []).find((x) => x.id === b.id) || {}, nm = String(h.name || b.id || ''); return ['拿掉主機「' + nm + '」並收回鑰匙', [['機器', nm], ['指紋', '機器與金鑰指紋以系統視窗為準'], ['之後', '用它的夥伴之後連不到,正在跑的會被停掉', true]]]; },
     // 3e53b DESIGN-hostmode 13.3 / 13.6 / 13.7:{from: trusted, name} = 把這台的測試機交給夥伴管(只收 hosts 名)
     managed_host_add: (b) => b.from === 'trusted' ? ['把測試機「' + b.name + '」交給夥伴管', [['來源', '這台的測試機清單'], ['之後', '可以指派給連主機的夥伴;代連 = 交出 shell'], ['收據', TH_EVID, true], ['指紋', '機器與金鑰指紋以系統視窗為準']]] : ['登記一台伺服器「' + b.name + '」(只檢查連線)', [['位址', String(b.hostname) + ':' + b.port], ['使用者', b.user], ['主機金鑰', b.hostkey ? '你貼的那把(系統視窗列它完整的 SHA256 值,請跟主機商後台對)' : '用你這台電腦認得的那把'], ['指紋', '機器與金鑰指紋以系統視窗為準'], ['做什麼', '只登記給檢查連線用;AI 不能跑指令、不能交給夥伴', true]]],
@@ -10150,6 +10153,105 @@
     S.ftab = 'host'; try { localStorage.setItem('aib.ws.ftab', 'host'); } catch (e) { /* 存不了:這次有效就好 */ }
     render(); const i = document.querySelector('[data-hsf="name"]'); if (i) { i.focus(); if (i.scrollIntoView) i.scrollIntoView({ block: 'center' }); } return true;
   }
+  // ---------- Ez2 主機:貼測試碼(ebab8 11-30 15:08;IFACE-page-ez2-testcode-fc7f9 r0,aibd 那半 c2f0b)----------
+  // 卡片只寫「Ez2 主機 #代號」:位址 / 帳號 / 主機商 aibd 就不給,頁面也不畫;回的字再遮一次 IP。三個動作都唯讀。
+  // 測試碼就是一張憑證(公開資料,沒有私鑰沒用),所以打到一半重畫可以填回;貼到私鑰則不送、立刻清掉。
+  const EZ_W = {
+    'zh-TW': { add: '＋ 加入 Ez2 主機', paste: '把測試碼整段貼進來(換行、空白沒關係)', ok: '加入', cancel: '取消', host: 'Ez2 主機 #{x}', ro: '目前只能查看:三個動作都不會改任何東西', status: '整體狀態', ct_status: '容器狀態', disk: '用量', ct: '容器代號', del: '拿掉', delAsk: '從這台拿掉 {x}?', delOk: '拿掉', expired: '測試碼已過期,要換一張新的', until: '有效到 {x}', busyW: '處理中…', loading: '讀取中…', added: '已加入 {x}', removed: '已拿掉 {x}', empty: '(沒有內容)', fpAdd: '加入 Ez2 主機', fpDel: '拿掉 Ez2 主機', fpCan: '加入後', fpCanV: '這台的 AIB 可以查看那台主機的狀態、容器和用量(唯讀)', fpDelV: '這台的 AIB 不再連它', fpWhich: '哪一台', fpCode: '內容', fpCodeV: '以系統確認視窗為準',
+      e: { code_format: '這不是完整的測試碼,整段重新複製再貼一次', private_key: '你貼的是私鑰,沒有送出、已清掉。請貼測試碼', code_key_mismatch: '這張測試碼不是發給這台電腦的', code_expired: '測試碼已過期,要換一張新的', cert_expired: '測試碼已過期,要換一張新的', not_set_up: '這台電腦還沒準備好連 Ez2 主機,請跟給你測試碼的人說', not_approved: '你沒有按下確認,什麼都沒做', host_unreachable: '現在連不到那台主機,等一下再試', gate_refused: '主機不允許這個動作', busy: '上一個動作還沒做完', fail: '沒有成功' } },
+    en: { add: '+ Add an Ez2 host', paste: 'Paste the whole test code (line breaks and spaces are fine)', ok: 'Add', cancel: 'Cancel', host: 'Ez2 host #{x}', ro: 'View only for now: none of the three actions changes anything', status: 'Overall status', ct_status: 'Container status', disk: 'Usage', ct: 'Container code', del: 'Remove', delAsk: 'Remove {x} from this computer?', delOk: 'Remove', expired: 'The test code has expired; a new one is needed', until: 'Valid until {x}', busyW: 'Working…', loading: 'Loading…', added: 'Added {x}', removed: 'Removed {x}', empty: '(nothing returned)', fpAdd: 'Add an Ez2 host', fpDel: 'Remove an Ez2 host', fpCan: 'After this', fpCanV: 'AIB on this computer can view that host: status, containers and usage (read only)', fpDelV: 'AIB on this computer no longer connects to it', fpWhich: 'Which', fpCode: 'Details', fpCodeV: 'The system confirmation window is the reference',
+      e: { code_format: 'This is not a complete test code. Copy the whole thing and paste again', private_key: 'That was a private key. It was not sent and has been cleared. Paste the test code', code_key_mismatch: 'This test code was not issued for this computer', code_expired: 'The test code has expired; a new one is needed', cert_expired: 'The test code has expired; a new one is needed', not_set_up: 'This computer is not ready to reach an Ez2 host yet. Tell whoever gave you the code', not_approved: 'You did not confirm, so nothing was done', host_unreachable: 'Cannot reach that host right now; try again shortly', gate_refused: 'The host does not allow this action', busy: 'The previous action has not finished', fail: 'It did not work' } },
+    ja: { add: '＋ Ez2 ホストを追加', paste: 'テストコードをそのまま貼り付けてください(改行や空白は可)', ok: '追加', cancel: 'やめる', host: 'Ez2 ホスト #{x}', ro: '今は閲覧のみです。3 つの操作はどれも何も変えません', status: '全体の状態', ct_status: 'コンテナの状態', disk: '使用量', ct: 'コンテナ番号', del: '削除', delAsk: '{x} をこのパソコンから削除しますか?', delOk: '削除', expired: 'テストコードの期限が切れました。新しいものが必要です', until: '{x} まで有効', busyW: '処理中…', loading: '読み込み中…', added: '{x} を追加しました', removed: '{x} を削除しました', empty: '(内容はありません)', fpAdd: 'Ez2 ホストを追加', fpDel: 'Ez2 ホストを削除', fpCan: '追加後', fpCanV: 'このパソコンの AIB がそのホストの状態・コンテナ・使用量を閲覧できます(読み取りのみ)', fpDelV: 'このパソコンの AIB は接続しなくなります', fpWhich: '対象', fpCode: '内容', fpCodeV: 'システムの確認画面が正です',
+      e: { code_format: 'テストコードが完全ではありません。全体をコピーし直して貼ってください', private_key: '秘密鍵が貼られました。送信せず消去しました。テストコードを貼ってください', code_key_mismatch: 'このテストコードはこのパソコン向けではありません', code_expired: 'テストコードの期限が切れました。新しいものが必要です', cert_expired: 'テストコードの期限が切れました。新しいものが必要です', not_set_up: 'このパソコンはまだ Ez2 ホストに接続する準備ができていません。コードをくれた人に伝えてください', not_approved: '確認されなかったので何もしていません', host_unreachable: '今はそのホストに接続できません。少し待って試してください', gate_refused: 'ホストがこの操作を許可していません', busy: '前の操作がまだ終わっていません', fail: 'うまくいきませんでした' } },
+    ko: { add: '+ Ez2 호스트 추가', paste: '테스트 코드를 통째로 붙여넣으세요(줄바꿈·공백 괜찮음)', ok: '추가', cancel: '취소', host: 'Ez2 호스트 #{x}', ro: '지금은 보기만 됩니다: 세 가지 동작은 아무것도 바꾸지 않습니다', status: '전체 상태', ct_status: '컨테이너 상태', disk: '사용량', ct: '컨테이너 번호', del: '제거', delAsk: '이 컴퓨터에서 {x}을(를) 제거할까요?', delOk: '제거', expired: '테스트 코드가 만료되었습니다. 새 코드가 필요합니다', until: '{x}까지 유효', busyW: '처리 중…', loading: '읽는 중…', added: '{x} 추가됨', removed: '{x} 제거됨', empty: '(내용 없음)', fpAdd: 'Ez2 호스트 추가', fpDel: 'Ez2 호스트 제거', fpCan: '추가 후', fpCanV: '이 컴퓨터의 AIB가 그 호스트의 상태·컨테이너·사용량을 볼 수 있습니다(읽기 전용)', fpDelV: '이 컴퓨터의 AIB는 더 이상 연결하지 않습니다', fpWhich: '대상', fpCode: '내용', fpCodeV: '시스템 확인 창이 기준입니다',
+      e: { code_format: '완전한 테스트 코드가 아닙니다. 전체를 다시 복사해 붙여넣으세요', private_key: '개인 키가 붙여넣어졌습니다. 보내지 않고 지웠습니다. 테스트 코드를 붙여넣으세요', code_key_mismatch: '이 테스트 코드는 이 컴퓨터용이 아닙니다', code_expired: '테스트 코드가 만료되었습니다. 새 코드가 필요합니다', cert_expired: '테스트 코드가 만료되었습니다. 새 코드가 필요합니다', not_set_up: '이 컴퓨터는 아직 Ez2 호스트에 연결할 준비가 안 됐습니다. 코드를 준 사람에게 알려 주세요', not_approved: '확인하지 않아 아무것도 하지 않았습니다', host_unreachable: '지금은 그 호스트에 연결할 수 없습니다. 잠시 후 다시 시도하세요', gate_refused: '호스트가 이 동작을 허용하지 않습니다', busy: '이전 동작이 아직 끝나지 않았습니다', fail: '실패했습니다' } },
+  };
+  const ezLang = () => { const l = typeof askLang === 'function' ? askLang() : 'zh-TW'; return EZ_W[l] ? l : 'zh-TW'; };
+  const ezW = (k, x) => String((typeof fpSay === 'function' ? fpSay : (t) => t)(EZ_W[ezLang()][k])).replace('{x}', () => String(x == null ? '' : x));
+  const ezS = () => (S.ez = S.ez || { list: null, ld: false, form: false, code: '', busy: false, msg: null, run: {}, ct: {}, del: '' });
+  const ezCodeOf = (e) => String((e && ((e.body && e.body.error && (typeof e.body.error === 'string' ? e.body.error : e.body.error.code)) || (e.body && e.body.reason) || e.reason || e.code)) || '');
+  const ezErr = (c) => String((typeof fpSay === 'function' ? fpSay : (t) => t)(Object.assign(Object.create(null), EZ_W[ezLang()].e)[c] || EZ_W[ezLang()].e.fail));
+  const ezWhy = (e) => ezErr(ezCodeOf(e));
+  const ezOk = (h) => !!h && typeof h.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(h.id) && typeof h.code === 'string' && /^[A-Za-z0-9-]{1,16}$/.test(h.code);
+  const ezName = (h) => ezW('host', h.code);
+  // aibd 不該給位址;真的混進來也不畫(IPv4、IPv6 字面)
+  const ezClean = (t) => String(t == null ? '' : t).slice(0, 20000).replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '〔…〕').replace(/(?:[0-9a-fA-F]{1,4}:){4,}[0-9a-fA-F:]*|[0-9a-fA-F]{1,4}::[0-9a-fA-F:]*/g, '〔…〕');
+  async function ezLoad() {
+    const E = ezS();
+    try { const r = await act('ez2_host_list', {}); E.list = Array.isArray(r && r.hosts) ? r.hosts.filter(ezOk).slice(0, 20) : []; } catch (e) { E.list = []; E.msg = { bad: true, text: ezWhy(e) }; }
+    render();
+  }
+  async function ezAdd() {
+    const E = ezS(); if (E.busy || hasAct('ez2_host_add') !== true) return;
+    const code = String(E.code || '').trim(), flat = code.replace(/\s+/g, '');
+    if (/PRIVATEKEY/.test(flat)) { E.code = ''; E.msg = { bad: true, text: ezErr('private_key') }; return render(); }
+    if (!flat.startsWith('ssh-ed25519-cert-v01@openssh.com') || code.length > 8192) { E.msg = { bad: true, text: ezErr('code_format') }; return render(); }
+    E.busy = true; E.msg = { text: typeof FP_SEE === 'string' ? FP_SEE : ezW('busyW') }; render();
+    try {
+      const r = await fingerAct('ez2_host_add', { code });
+      if (!ezOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' });
+      E.code = ''; E.form = false; E.msg = { text: ezW('added', ezName(r)) }; E.busy = false; return ezLoad();
+    } catch (e) { E.msg = { bad: true, text: ezWhy(e) }; }
+    E.busy = false; render();
+  }
+  async function ezRun(id, action) {
+    const E = ezS(), R = (E.run[id] = E.run[id] || {}); if (R.busy || !['status', 'ct_status', 'disk'].includes(action)) return;
+    const body = { id, action };
+    if (action === 'ct_status') { const ct = String(E.ct[id] || '').trim(); if (!/^\d{1,9}$/.test(ct)) { R.action = action; R.err = ezW('ct'); R.text = ''; return render(); } body.ct = ct; }
+    R.busy = true; R.action = action; R.err = ''; R.text = ''; render();
+    try {
+      const r = await act('ez2_host_run', body);
+      if (!r || typeof r.text !== 'string') throw Object.assign(new Error('fail'), { body: r });
+      R.text = ezClean(r.text); R.done = true;
+      if (Array.isArray(r.containers)) R.containers = r.containers.map(String).filter((c) => /^\d{1,9}$/.test(c)).slice(0, 40);
+    } catch (e) { R.err = ezWhy(e); }
+    R.busy = false; render();
+  }
+  async function ezRemove(id) {
+    const E = ezS(), h = (E.list || []).find((x) => x.id === id); if (!h || E.busy) return;
+    E.busy = true; render();
+    try {
+      const r = await fingerAct('ez2_host_remove', { id });
+      if (!r || r.id !== id) throw Object.assign(new Error('fail'), { body: r });
+      E.del = ''; delete E.run[id]; E.msg = { text: ezW('removed', ezName(h)) }; E.busy = false; return ezLoad();
+    } catch (e) { E.del = ''; E.msg = { bad: true, text: ezWhy(e) }; }
+    E.busy = false; render();
+  }
+  function ezCardHtml(h) {
+    const E = ezS(), R = E.run[h.id] || {}, can = hasAct('ez2_host_run') === true, dead = h.expired === true;
+    const btn = (a) => `<button type="button" class="k sm2${R.action === a ? ' on' : ''}" data-ez="run" data-ezid="${esc(h.id)}" data-eza="${a}"${R.busy || dead ? ' disabled' : ''}>${esc(ezW(a))}</button>`;
+    const cts = (R.containers || []).map((c) => `<button type="button" class="k sm2" data-ez="ct" data-ezid="${esc(h.id)}" data-ezc="${esc(c)}"${R.busy || dead ? ' disabled' : ''}>#${esc(c)}</button>`).join('');
+    const ct = !can ? '' : `<div class="ezrow">${cts || `<input class="ezct" data-ezct="${esc(h.id)}" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="${esc(ezW('ct'))}" aria-label="${esc(ezW('ct'))}" value="${esc(String(E.ct[h.id] || ''))}">`}${btn('ct_status')}</div>`;
+    const out = R.busy ? `<div class="apn">${esc(ezW('busyW'))}</div>` : R.err ? `<div class="trm bad">${esc(R.err)}</div>` : R.done ? `<pre class="ezout">${esc(R.text || ezW('empty'))}</pre>` : '';
+    const when = dead ? `<div class="trm bad">${esc(ezW('expired'))}</div>` : typeof h.expires_at === 'string' && /^\d{4}-\d{2}-\d{2}/.test(h.expires_at) ? `<div class="apn">${esc(ezW('until', h.expires_at.slice(0, 10)))}</div>` : '';
+    const del = hasAct('ez2_host_remove') !== true ? '' : E.del === h.id
+      ? `<div class="cfm rgc">${esc(ezW('delAsk', ezName(h)))}<span class="ptact"><button type="button" class="k" data-ez="delno">${esc(ezW('cancel'))}</button><button type="button" class="go danger" data-ez="delok" data-ezid="${esc(h.id)}"${E.busy ? ' disabled' : ''}>${esc(ezW('delOk'))}</button></span></div>`
+      : `<div class="ezrow"><button type="button" class="k sm2 ezdel" data-ez="del" data-ezid="${esc(h.id)}">${esc(ezW('del'))}</button></div>`;
+    return `<div class="ezc"><b class="ezn">${esc(ezName(h))}</b>${when}${can ? `<div class="ezrow">${btn('status')}${btn('disk')}</div>${ct}${out}` : ''}${del}</div>`;
+  }
+  function ezHtml() {
+    if (typeof hasAct !== 'function' || hasAct('ez2_host_add') !== true) return '';
+    const E = ezS();
+    if (E.list === null && !E.ld && hasAct('ez2_host_list') === true) { E.ld = true; ezLoad().finally(() => { E.ld = false; }); }
+    const L = E.list || [], form = E.form
+      ? `<div class="ezform"><textarea class="ezcode" data-ezf="code" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${esc(ezW('paste'))}" placeholder="${esc(ezW('paste'))}">${esc(E.code || '')}</textarea><span class="ptact"><button type="button" class="k" data-ez="cancel">${esc(ezW('cancel'))}</button><button type="button" class="go" data-ez="add"${E.busy ? ' disabled' : ''}>${esc(ezW('ok'))}</button></span></div>`
+      : `<div class="ezrow"><button type="button" class="k sm2" data-ez="open">${esc(ezW('add'))}</button></div>`;
+    const msg = E.msg ? `<div class="trm${E.msg.bad ? ' bad' : ''}" data-ezmsg>${esc(E.msg.text)}</div>` : '';
+    return `<div class="ezbox">${L.map(ezCardHtml).join('')}${L.length ? `<div class="apn">${esc(ezW('ro'))}</div>` : ''}${form}${msg}</div>`;
+  }
+  async function ezClick(x) {
+    const b = x.closest('[data-ez]'); if (!b) return false;
+    const E = ezS(), k = b.dataset.ez, id = b.dataset.ezid;
+    if (k === 'open') { E.form = true; E.msg = null; render(); const t = document.querySelector('[data-ezf="code"]'); if (t && t.focus) t.focus(); }
+    else if (k === 'cancel') { E.form = false; E.code = ''; E.msg = null; render(); }
+    else if (k === 'add') await ezAdd();
+    else if (k === 'run') await ezRun(id, b.dataset.eza);
+    else if (k === 'ct') { E.ct[id] = b.dataset.ezc; await ezRun(id, 'ct_status'); }
+    else if (k === 'del') { E.del = id; render(); }
+    else if (k === 'delno') { E.del = ''; render(); }
+    else if (k === 'delok') await ezRemove(id);
+    return true;
+  }
   // 左欄 功能 › 主機:伺服器(只檢查連線)一行一台 + 「+ 登記一台伺服器」;測試機(開發用)照舊接在下面
   function srvHtml() {
     if (!hsHas('add')) return ''; // 沒有 managed_host_add 就整區不畫
@@ -10835,6 +10937,7 @@
     const arf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-arrenv]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null; // f163c L1:改名框重畫後焦點回來
     const ghf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ghnum]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
     const sqe = document.getElementById('sq'), sqF = sqe && document.activeElement === sqe ? { a: sqe.selectionStart, b: sqe.selectionEnd } : null;
+    const ezf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ezf]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
     const ae = document.activeElement, ansF = ae && ae.dataset && ae.dataset.ansfor ? { card: ae.dataset.ansfor, a: ae.selectionStart } : null;
     const seat = S.mode !== 'shared' && S.mode !== 'cat' ? seatById(S.mode) : null;
     if (S.mode === 'node' && !S.nt) S.mode = 'shared';
@@ -10887,6 +10990,7 @@
     ctPaint(el);
     if (dwf) { const di = document.querySelector('[data-drvwhy]'); if (di) { di.focus(); try { di.setSelectionRange(dwf.a, dwf.b); } catch (e) { /* 舊瀏覽器 */ } } }
     if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { ri.focus(); try { ri.setSelectionRange(arf.a, arf.b); } catch (e) { /* 不給設就算了 */ } } }
+    if (ezf) { const zi = document.querySelector('[data-ezf]'); if (zi) { zi.focus(); try { zi.setSelectionRange(ezf.a, ezf.b); } catch (e) { /* 不給設就算了 */ } } }
     if (ghf) { const gi = document.querySelector('[data-ghnum]'); if (gi) { gi.focus(); try { gi.setSelectionRange(ghf.a, ghf.b); } catch (e) { /* 數字框不給設 */ } } }
     if (focus) { const i = document.getElementById('inp'); if (i) { i.focus(); i.setSelectionRange(focus.a, focus.b); } }
     if (sqF) { const i = document.getElementById('sq'); if (i) { i.focus(); try { i.setSelectionRange(sqF.a, sqF.b); } catch (e) { /* type=search 某些瀏覽器不給 */ } } }
@@ -11142,6 +11246,7 @@
     if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; } // ebab8 22:39:換版補登卡
     if (x.closest('[data-soseat]') && typeof soSeatClick === 'function' && await soSeatClick(x)) return; // ebab8 22:39:已開席的帳號順序
     if (x.closest('[data-ptnew],[data-ptfine],[data-ptedit],[data-ptdel],[data-ptdelno],[data-ptdelok],[data-ptbase],[data-ptit],[data-ptno],[data-ptok],[data-ptpick],[data-ptsa],[data-ptap],[data-ptrv]') && await ptClick(x)) return; // S3 權限模板
+    if (x.closest('[data-ez]') && await ezClick(x)) return; // Ez2 主機:貼測試碼
     if (typeof updClick === 'function' && updClick(x)) return; // 新版提示 / 升級視窗
     // c44:這一輪模型沒有回應 ⇒ 把你最後一句 @ 它的話再送一次(同一串、只送它)
     const hob = x.closest('[data-handoff]'); if (hob && !S.sending) return hoAsk(hob.dataset.handoff);
@@ -11794,6 +11899,8 @@
     if (e.target.dataset && e.target.dataset.apmq && S.add) { S.add.mq = e.target.value; const l = document.getElementById('addml'); if (l) l.innerHTML = mateRows(S.add); return; } // 只換清單,輸入框不重畫
     if (e.target.dataset && e.target.dataset.arrenv && S.ar) { S.ar.renV = e.target.value; return; } // f163c L1:改名框邊打邊記,不重畫(重畫時照它填回)
     if (e.target.dataset && e.target.dataset.gpf && S.gp && S.gp.f) { S.gp.f[e.target.dataset.gpf] = e.target.value; const n = document.querySelector('[data-gpcount]'); if (n && e.target.dataset.gpf === 'note') n.textContent = [...e.target.value.trim()].length + ' / 280'; return; } // GITHUB 評分:邊打邊記,不重畫
+    if (e.target.dataset && e.target.dataset.ezf && S.ez) { S.ez[e.target.dataset.ezf] = e.target.value; return; } // Ez2 主機:邊打邊記,不重畫
+    if (e.target.dataset && e.target.dataset.ezct && S.ez) { S.ez.ct[e.target.dataset.ezct] = e.target.value; return; }
     if (e.target.dataset && e.target.dataset.hsf && S.hs.f) { S.hs.f[e.target.dataset.hsf] = e.target.value; return; } // S2:邊打邊記,不重畫
     if (e.target.dataset && e.target.dataset.rgf && S.rg) { S.rg[e.target.dataset.rgf] = e.target.value; if (S.rg.review) { S.rg.review = false; const d = document.querySelector('.rgdiff'); if (d) d.remove(); } return; } // S4:邊打邊記,不重畫;看過差異後又改字 ⇒ 差異作廢、要再按存檔重看(看到的 = 送出的)
     if (e.target.dataset && e.target.dataset.ptf && S.pt.f) { S.pt.f[e.target.dataset.ptf] = e.target.value; return; } // S3:模板名稱邊打邊記,不重畫(不掉焦點)
