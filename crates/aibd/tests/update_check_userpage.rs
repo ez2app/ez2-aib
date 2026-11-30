@@ -53,22 +53,33 @@ async fn only_the_built_in_page_is_told_about_a_newer_aibd() {
     );
     assert_eq!(r.json["current"], env!("CARGO_PKG_VERSION"), "{}", r.body);
 
-    // 3e53b PREREAD-update-notice §3: a seat's token is refused, and so is no credential
+    // 3e53b PREREAD-update-notice §3: a seat's token is refused (a seat may only send and read
+    // its own mail: 400 unknown_act_type, 90856 10:28 on lin), and so is no credential
     let (seat, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
     let tok = aibd::seat_token::tokens().issue(&seat).unwrap();
-    for (who, cred) in [("seat_token", Some(tok.as_str())), ("no_credential", None)] {
-        let r = d.call("POST", "/api/v1/act", cred, Some(&ask)).await;
-        assert!(
-            r.code == 401 || r.code == 403,
-            "reason: update_told_{who} {} {}",
-            r.code,
-            r.body
-        );
-        assert!(
-            !r.body.contains("disabled"),
-            "reason: answered_{who} {}",
-            r.body
-        );
-    }
+    let r = d.call("POST", "/api/v1/act", Some(&tok), Some(&ask)).await;
+    assert_eq!(
+        (r.code, r.json["code"].as_str()),
+        (400, Some("unknown_act_type")),
+        "reason: update_told_seat_token {}",
+        r.body
+    );
+    assert!(
+        !r.body.contains("disabled"),
+        "reason: answered_seat_token {}",
+        r.body
+    );
+    let r = d.call("POST", "/api/v1/act", None, Some(&ask)).await;
+    assert!(
+        r.code == 401 || r.code == 403,
+        "reason: update_told_no_credential {} {}",
+        r.code,
+        r.body
+    );
+    assert!(
+        !r.body.contains("disabled"),
+        "reason: answered_no_credential {}",
+        r.body
+    );
     d.shutdown().await;
 }
