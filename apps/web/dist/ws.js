@@ -1769,25 +1769,27 @@
   const VER_RE = /^[0-9A-Za-z.+_-]{1,40}$/;
   const UPD_W = {
     'zh-TW': { has: '有新版本 {x}', go: '升級', from: '目前', to: '新版', pub: '發版日期', title: '升級 AIB', what: '這次改了什麼', loading: '讀取中…', noCmp: '讀不到版本說明,請打開發版頁看', more: '可能還有更早的版本沒列在這裡,看發版頁', cut: '(太長,這裡只顯示前段)', page: '打開發版頁',
-      steps: '會做這幾步', s: { download: '下載新版', verify: '核對檔案', approve: '請你用指紋確認', backup: '停下開著的 AI 席、備份', swap: '換上新版', restart: '重啟', confirm_or_roll_back: '檢查新版;沒過就換回上一版' }, stops: '開著的 AI 席會停下;重啟後 AIB 會試著接回,管主機的席要你按「再啟動」', dur: '時間看網路速度', backup: '先備份(執行檔、設定、資料庫)', noBackup: '不勾也會留上一版供退回,只是下次升級會蓋掉',
-      verify: '這個檔案跟 GitHub 上的發版一致;還沒有程式簽章', confirm: '用指紋確認升級', cannot: '這一版 AIB 還不能在這一頁升級', macAsk: '一鍵更新做好前,請跟你的 AI 說「幫我更新 AIB」', winGet: 'Windows:在發版頁下載 AIB-Setup.exe,雙擊安裝', close: '稍後', sent: '等你確認', fail: '沒有升級:{x}',
+      steps: '會做這幾步', s: { download: '下載新版', verify: '核對檔案', approve: '請你本人確認', backup: '停下開著的 AI 席、備份', swap: '換上新版', restart: '重啟', confirm_or_roll_back: '檢查新版;沒過就換回上一版' }, stops: '開著的 AI 席會停下;重啟後 AIB 會試著接回,管主機的席要你按「再啟動」', dur: '時間看網路速度', backup: '先備份(執行檔、設定、資料庫)', noBackup: '不勾也會留上一版供退回,只是下次升級會蓋掉',
+      verify: '這個檔案跟 GitHub 上的發版一致;還沒有程式簽章', goTouch: '按指紋升級', goPw: '輸入登入密碼升級', goHello: '用 Windows Hello 升級', noPw: 'AIB 不會在頁面上要你的密碼', nameBy: '版本以系統確認視窗為準', unsigned: '這些說明沒有簽章,以發版頁為準', stopsN: '會停下 {n} 個開著的 AI 席;重啟後 AIB 會試著接回', hostsN: '其中管主機的 {n} 個要你按「再啟動」', winNoOwner: '這台電腦還沒設定 Windows Hello PIN,請到 設定 → 帳戶 → 登入選項 設一組 PIN,升級鈕就會出現', winOpen: '打開登入選項', macNoOwner: '這台 Mac 現在沒有可用的本人確認方式(Touch ID 或登入密碼),所以不能在這裡升級', mark: '新版', cannot: '這一版 AIB 還不能在這一頁升級', macAsk: '一鍵更新做好前,請跟你的 AI 說「幫我更新 AIB」', winGet: 'Windows:在發版頁下載 AIB-Setup.exe,雙擊安裝', close: '稍後', sent: '等你確認', fail: '沒有升級:{x}',
       ph: { download: '下載中…', verify: '核對檔案中…', approve: '等你確認', backup: '備份中…', swap: '換上新版中…', restart: '重啟中…', done: '升級完成', rolled_back: '新版沒通過檢查,已換回上一版', failed: '升級沒有完成' } },
     en: { has: 'New version {x}', go: 'Upgrade', from: 'Current', to: 'New', pub: 'Released', title: 'Upgrade AIB', what: 'What changed', loading: 'Loading…', noCmp: 'Could not read the release notes; open the release page', more: 'There may be earlier versions not listed here; see the release page', cut: '(too long; only the beginning is shown)', page: 'Open the release page',
-      steps: 'What will happen', s: { download: 'Download the new version', verify: 'Check the file', approve: 'You confirm with your fingerprint', backup: 'Stop running AI seats and back up', swap: 'Swap in the new version', restart: 'Restart', confirm_or_roll_back: 'Check the new version; if it fails, go back' }, stops: 'Running AI seats will be stopped; after the restart AIB tries to bring them back. Host-managing seats need Start again', dur: 'How long depends on your network', backup: 'Back up first (program, settings, database)', noBackup: 'Without it the previous version is still kept for rollback, until the next upgrade',
-      verify: 'This file matches the release on GitHub; it has no code signature yet', confirm: 'Confirm upgrade with fingerprint', cannot: 'This AIB cannot upgrade from this page yet', macAsk: 'Until one-click update is ready, tell your AI "please update AIB"', winGet: 'Windows: download AIB-Setup.exe from the release page and double-click it', close: 'Later', sent: 'Waiting for you', fail: 'Not upgraded: {x}',
+      steps: 'What will happen', s: { download: 'Download the new version', verify: 'Check the file', approve: 'You confirm it is you', backup: 'Stop running AI seats and back up', swap: 'Swap in the new version', restart: 'Restart', confirm_or_roll_back: 'Check the new version; if it fails, go back' }, stops: 'Running AI seats will be stopped; after the restart AIB tries to bring them back. Host-managing seats need Start again', dur: 'How long depends on your network', backup: 'Back up first (program, settings, database)', noBackup: 'Without it the previous version is still kept for rollback, until the next upgrade',
+      verify: 'This file matches the release on GitHub; it has no code signature yet', goTouch: 'Upgrade with Touch ID', goPw: 'Upgrade with your login password', goHello: 'Upgrade with Windows Hello', noPw: 'AIB never asks for your password on this page', nameBy: 'The system confirmation window names the version', unsigned: 'These notes are not signed; the release page is the reference', stopsN: '{n} running AI seats will be stopped; after the restart AIB tries to bring them back', hostsN: '{n} of them manage hosts and need Start again', winNoOwner: 'Windows Hello PIN is not set up on this computer. Set a PIN under Settings → Accounts → Sign-in options and the upgrade button will appear', winOpen: 'Open sign-in options', macNoOwner: 'This Mac has no way to confirm it is you right now (Touch ID or login password), so it cannot upgrade here', mark: 'NEW', cannot: 'This AIB cannot upgrade from this page yet', macAsk: 'Until one-click update is ready, tell your AI "please update AIB"', winGet: 'Windows: download AIB-Setup.exe from the release page and double-click it', close: 'Later', sent: 'Waiting for you', fail: 'Not upgraded: {x}',
       ph: { download: 'Downloading…', verify: 'Checking the file…', approve: 'Waiting for you', backup: 'Backing up…', swap: 'Swapping in…', restart: 'Restarting…', done: 'Upgrade complete', rolled_back: 'The new version failed its check; the previous one is back', failed: 'The upgrade did not finish' } },
     ja: { has: '新しいバージョン {x}', go: 'アップグレード', from: '現在', to: '新版', pub: '公開日', title: 'AIB をアップグレード', what: '今回の変更', loading: '読み込み中…', noCmp: '変更内容を読めません。リリースページを開いてください', more: 'ここに出ていない版があるかもしれません。リリースページをご覧ください', cut: '(長いので最初だけ表示)', page: 'リリースページを開く',
-      steps: '実行する手順', s: { download: '新版をダウンロード', verify: 'ファイルを確認', approve: '指紋で本人確認', backup: '動いている AI 席を止めてバックアップ', swap: '新版に入れ替え', restart: '再起動', confirm_or_roll_back: '新版を点検。通らなければ前の版に戻す' }, stops: '動いている AI 席は止まります。再起動後に AIB が戻そうとします。ホストを管理する席は「再起動」を押してください', dur: '時間は回線の速さ次第です', backup: '先にバックアップ(プログラム・設定・データベース)', noBackup: '外しても戻せるように前の版は残ります(次のアップグレードで上書き)',
-      verify: 'このファイルは GitHub のリリースと一致します。コード署名はまだありません', confirm: '指紋で確認してアップグレード', cannot: 'この版の AIB はこのページからはまだアップグレードできません', macAsk: 'ワンクリック更新ができるまで、AI に「AIB を更新して」と伝えてください', winGet: 'Windows:リリースページから AIB-Setup.exe をダウンロードしてダブルクリック', close: 'あとで', sent: '確認待ち', fail: 'アップグレードしていません:{x}',
+      steps: '実行する手順', s: { download: '新版をダウンロード', verify: 'ファイルを確認', approve: '本人確認', backup: '動いている AI 席を止めてバックアップ', swap: '新版に入れ替え', restart: '再起動', confirm_or_roll_back: '新版を点検。通らなければ前の版に戻す' }, stops: '動いている AI 席は止まります。再起動後に AIB が戻そうとします。ホストを管理する席は「再起動」を押してください', dur: '時間は回線の速さ次第です', backup: '先にバックアップ(プログラム・設定・データベース)', noBackup: '外しても戻せるように前の版は残ります(次のアップグレードで上書き)',
+      verify: 'このファイルは GitHub のリリースと一致します。コード署名はまだありません', goTouch: 'Touch ID でアップグレード', goPw: 'ログインパスワードでアップグレード', goHello: 'Windows Hello でアップグレード', noPw: 'AIB がこのページでパスワードを求めることはありません', nameBy: 'バージョンはシステムの確認画面が正です', unsigned: 'この説明には署名がありません。リリースページが正です', stopsN: '動いている AI 席 {n} 個を止めます。再起動後に AIB が戻そうとします', hostsN: 'うちホスト管理の {n} 個は「再起動」を押してください', winNoOwner: 'この PC には Windows Hello の PIN がありません。設定 → アカウント → サインイン オプション で PIN を設定すると、アップグレードのボタンが出ます', winOpen: 'サインイン オプションを開く', macNoOwner: 'この Mac には今、本人確認の方法(Touch ID かログインパスワード)がないため、ここではアップグレードできません', mark: '新版', cannot: 'この版の AIB はこのページからはまだアップグレードできません', macAsk: 'ワンクリック更新ができるまで、AI に「AIB を更新して」と伝えてください', winGet: 'Windows:リリースページから AIB-Setup.exe をダウンロードしてダブルクリック', close: 'あとで', sent: '確認待ち', fail: 'アップグレードしていません:{x}',
       ph: { download: 'ダウンロード中…', verify: 'ファイル確認中…', approve: '確認待ち', backup: 'バックアップ中…', swap: '入れ替え中…', restart: '再起動中…', done: 'アップグレード完了', rolled_back: '新版が点検に通らず、前の版に戻しました', failed: 'アップグレードは完了しませんでした' } },
     ko: { has: '새 버전 {x}', go: '업그레이드', from: '현재', to: '새 버전', pub: '배포일', title: 'AIB 업그레이드', what: '이번에 바뀐 것', loading: '읽는 중…', noCmp: '변경 내용을 읽을 수 없습니다. 배포 페이지를 여세요', more: '여기에 없는 이전 버전이 있을 수 있습니다. 배포 페이지를 보세요', cut: '(길어서 앞부분만 표시)', page: '배포 페이지 열기',
-      steps: '진행 순서', s: { download: '새 버전 내려받기', verify: '파일 확인', approve: '지문으로 본인 확인', backup: '실행 중인 AI 좌석을 멈추고 백업', swap: '새 버전으로 교체', restart: '다시 시작', confirm_or_roll_back: '새 버전 점검. 통과 못 하면 이전 버전으로' }, stops: '실행 중인 AI 좌석은 멈춥니다. 다시 시작한 뒤 AIB가 되돌리려고 합니다. 호스트를 관리하는 좌석은 「다시 시작」을 누르세요', dur: '걸리는 시간은 네트워크 속도에 따라 다릅니다', backup: '먼저 백업(실행 파일·설정·데이터베이스)', noBackup: '끄더라도 되돌릴 이전 버전은 남습니다(다음 업그레이드 때 덮어씀)',
-      verify: '이 파일은 GitHub 배포본과 일치합니다. 코드 서명은 아직 없습니다', confirm: '지문으로 확인하고 업그레이드', cannot: '이 버전의 AIB는 아직 이 페이지에서 업그레이드할 수 없습니다', macAsk: '원클릭 업데이트가 준비되기 전에는 AI에게 「AIB 업데이트해 줘」라고 말하세요', winGet: 'Windows: 배포 페이지에서 AIB-Setup.exe를 내려받아 두 번 클릭', close: '나중에', sent: '확인 대기', fail: '업그레이드하지 않았습니다: {x}',
+      steps: '진행 순서', s: { download: '새 버전 내려받기', verify: '파일 확인', approve: '본인 확인', backup: '실행 중인 AI 좌석을 멈추고 백업', swap: '새 버전으로 교체', restart: '다시 시작', confirm_or_roll_back: '새 버전 점검. 통과 못 하면 이전 버전으로' }, stops: '실행 중인 AI 좌석은 멈춥니다. 다시 시작한 뒤 AIB가 되돌리려고 합니다. 호스트를 관리하는 좌석은 「다시 시작」을 누르세요', dur: '걸리는 시간은 네트워크 속도에 따라 다릅니다', backup: '먼저 백업(실행 파일·설정·데이터베이스)', noBackup: '끄더라도 되돌릴 이전 버전은 남습니다(다음 업그레이드 때 덮어씀)',
+      verify: '이 파일은 GitHub 배포본과 일치합니다. 코드 서명은 아직 없습니다', goTouch: 'Touch ID로 업그레이드', goPw: '로그인 암호로 업그레이드', goHello: 'Windows Hello로 업그레이드', noPw: 'AIB는 이 페이지에서 암호를 묻지 않습니다', nameBy: '버전은 시스템 확인 창이 기준입니다', unsigned: '이 설명에는 서명이 없습니다. 배포 페이지가 기준입니다', stopsN: '실행 중인 AI 좌석 {n}개를 멈춥니다. 다시 시작한 뒤 AIB가 되돌리려고 합니다', hostsN: '그중 호스트 관리 좌석 {n}개는 「다시 시작」을 눌러야 합니다', winNoOwner: '이 컴퓨터에는 Windows Hello PIN이 없습니다. 설정 → 계정 → 로그인 옵션에서 PIN을 설정하면 업그레이드 버튼이 나타납니다', winOpen: '로그인 옵션 열기', macNoOwner: '이 Mac에는 지금 본인 확인 방법(Touch ID 또는 로그인 암호)이 없어 여기서 업그레이드할 수 없습니다', mark: '새 버전', cannot: '이 버전의 AIB는 아직 이 페이지에서 업그레이드할 수 없습니다', macAsk: '원클릭 업데이트가 준비되기 전에는 AI에게 「AIB 업데이트해 줘」라고 말하세요', winGet: 'Windows: 배포 페이지에서 AIB-Setup.exe를 내려받아 두 번 클릭', close: '나중에', sent: '확인 대기', fail: '업그레이드하지 않았습니다: {x}',
       ph: { download: '내려받는 중…', verify: '파일 확인 중…', approve: '확인 대기', backup: '백업 중…', swap: '교체 중…', restart: '다시 시작 중…', done: '업그레이드 완료', rolled_back: '새 버전이 점검을 통과하지 못해 이전 버전으로 되돌렸습니다', failed: '업그레이드가 끝나지 않았습니다' } },
   };
   // 指紋字在代入之前經 fpSay(Windows 換成 Windows Hello)
   const updLang = () => (typeof askLang === 'function' && UPD_W[askLang()] ? askLang() : 'zh-TW');
-  const updW = (k, x) => String((typeof fpSay === 'function' ? fpSay : (t) => t)(UPD_W[updLang()][k])).replace('{x}', () => String(x == null ? '' : x));
+  const updW = (k, x) => String((typeof fpSay === 'function' ? fpSay : (t) => t)(UPD_W[updLang()][k])).replace(/\{[xn]\}/, () => String(x == null ? '' : x));
+  // 本人確認方式照 aibd 的 owner_method_status:鈕字跟著它;讀不到 / 沒有 ⇒ 不出鈕,只說怎麼讓它出現
+  const updWay = (d) => (!d ? '' : d.key_kind === 'touch_id' ? 'goTouch' : d.key_kind === 'login_password' ? 'goPw' : d.method === 'windows_hello' ? 'goHello' : '');
   // aibd 的 plan 只給步驟代號,字在頁面;不認得的代號不畫(發版內容裡的字永遠不會變成步驟)
   const UPD_PLAN = ['download', 'verify', 'approve', 'backup', 'swap', 'restart', 'confirm_or_roll_back'];
   const updSteps = (plan) => (Array.isArray(plan) ? plan : UPD_PLAN).filter((id) => UPD_PLAN.includes(id)).map((id) => (typeof fpSay === 'function' ? fpSay : (t) => t)(UPD_W[updLang()].s[id]));
@@ -1808,29 +1810,36 @@
   }
   const updCardHtml = (n) => `<div class="ucard"><div class="uvv"><span>${esc(n.current || '?')}</span><i aria-hidden="true">→</i><b>${esc(n.latest)}</b></div>${n.date ? `<div class="udt">${esc(updW('pub'))} ${esc(n.date)}</div>` : ''}<button type="button" class="go" data-updopen="1">${esc(updW('go'))}</button></div>`;
   function updOpen() {
-    const n = updNew(); if (!n) return; S.upd.dlg = { backup: true, cmp: null, cmpErr: false, busy: false, phase: '', err: '' }; render();
+    const n = updNew(); if (!n) return; S.upd.dlg = { backup: true, cmp: null, cmpErr: false, busy: false, phase: '', err: '', own: undefined }; render(); updFocus();
     const D = S.upd.dlg;
+    if (hasAct('owner_method_status') === true) act('owner_method_status', {}).then((r) => { D.own = r && typeof r === 'object' ? r : null; render(); }).catch(() => { D.own = null; render(); }); else D.own = null;
     if (hasAct('update_compare') === true) act('update_compare', {}).then((r) => { D.cmp = r && typeof r === 'object' ? r : {}; render(); }).catch(() => { D.cmpErr = true; render(); }); else { D.cmpErr = true; render(); }
   }
+  function updFocus() { const e = typeof document !== 'undefined' && document.querySelector && document.querySelector('.updlg [data-updclose]'); if (e && e.focus) e.focus(); }
+  function updKey(e) { if (e && e.key === 'Escape' && S.upd && S.upd.dlg) { S.upd.dlg = null; render(); return true; } return false; }
   function updNotesHtml(D, n) {
     if (D.cmpErr) return `<div class="apn">${esc(updW('noCmp'))}</div>`;
     if (!D.cmp) return `<div class="apn">${esc(updW('loading'))}</div>`;
     const L = Array.isArray(D.cmp.versions) ? D.cmp.versions.filter((v) => v && typeof v.version === 'string' && VER_RE.test(v.version)).slice(-5).reverse() : []; // aibd 由舊到新給;畫最新的在上
     const more = D.cmp.may_be_more === true ? `<div class="apn">${esc(updW('more'))}${D.cmp.releases === UPD_ALL ? ` <a class="lk" href="${esc(UPD_ALL)}" target="_blank" rel="noopener noreferrer">${esc(updW('page'))}</a>` : ''}</div>` : '';
-    return (L.length ? `<div class="unotes">${L.map((v) => `<b>${esc(v.version)}</b><pre>${esc(updPlain(v.notes))}</pre>${v.truncated ? `<div class="apn">${esc(updW('cut'))}</div>` : ''}`).join('')}</div>` : `<div class="apn">${esc(updW('noCmp'))}</div>`) + more;
+    return (L.length ? `<div class="apn">${esc(updW('unsigned'))}</div><div class="unotes">${L.map((v) => `<b>${esc(v.version)}</b><pre>${esc(updPlain(v.notes))}</pre>${v.truncated ? `<div class="apn">${esc(updW('cut'))}</div>` : ''}`).join('')}</div>` : `<div class="apn">${esc(updW('noCmp'))}</div>`) + more;
   }
   function updDlgHtml() {
     const D = S.upd && S.upd.dlg, n = updNew(); if (!D || !n) return '';
-    const can = hasAct('update_apply') === true, win = typeof fpWin === 'function' && fpWin();
+    const has = hasAct('update_apply') === true, way = has ? updWay(D.own) : '', can = has && !!way, win = typeof fpWin === 'function' && fpWin();
+    const num = (v) => (Number.isInteger(v) && v >= 0 && v < 1000 ? v : null), seats = num(D.cmp && D.cmp.seats_running), hosts = num(D.cmp && D.cmp.host_seats);
+    const stops = seats === null ? updW('stops') : updW('stopsN', seats) + (hosts ? ' · ' + updW('hostsN', hosts) : '');
     const body = can
-      ? `<div class="usec"><b>${esc(updW('steps'))}</b><ol class="usteps">${updSteps(D.cmp && D.cmp.plan).map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="ustop">${esc(updW('stops'))}</div><div class="apn">${esc(updW('dur'))}</div></div>`
-      : `<div class="usec"><b>${esc(updW('cannot'))}</b><div class="apn">${esc(win ? updW('winGet') : updW('macAsk'))}</div></div>`;
+      ? `<div class="usec"><b>${esc(updW('steps'))}</b><div class="ustop">${esc(stops)}</div><ol class="usteps">${updSteps(D.cmp && D.cmp.plan).map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="apn">${esc(updW('dur'))}</div></div>`
+      : !has ? `<div class="usec"><b>${esc(updW('cannot'))}</b><div class="apn">${esc(win ? updW('winGet') : updW('macAsk'))}</div></div>`
+        : D.own === undefined ? `<div class="apn">${esc(updW('loading'))}</div>`
+          : `<div class="usec unoown"><b>${esc(win ? updW('winNoOwner') : updW('macNoOwner'))}</b>${win ? `<a class="k" href="ms-settings:signinoptions">${esc(updW('winOpen'))}</a>` : ''}<div class="apn">${esc(updW('noPw'))}</div></div>`;
     const st = D.phase ? `<div class="uphase" role="status">${esc(updPhase(D.phase))}</div>` : '';
     return `<div class="dlgbg upbg"><div class="updlg" role="dialog" aria-modal="true" aria-label="${esc(updW('title'))}"><h3>${esc(updW('title'))}</h3>
-      <div class="ucmp"><div><small>${esc(updW('from'))}</small><b>${esc(n.current || '?')}</b></div><i aria-hidden="true">→</i><div class="new"><small>${esc(updW('to'))}</small><b>${esc(n.latest)}</b>${n.date ? `<small>${esc(n.date)}</small>` : ''}</div></div>
+      <div class="ucmp"><div><small>${esc(updW('from'))}</small><b>${esc(n.current || '?')}</b></div><i aria-hidden="true">→</i><div class="new"><small>${esc(updW('to'))}</small><b>${esc(n.latest)}</b>${n.date ? `<small>${esc(n.date)}</small>` : ''}</div></div><small>${esc(updW('nameBy'))}</small>
       <div class="usec"><b>${esc(updW('what'))}</b>${updNotesHtml(D, n)}${n.url ? `<a class="k" href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">${esc(updW('page'))}</a>` : ''}</div>
       ${body}${st}${D.err ? `<div class="trm bad">${esc(updW('fail', D.err))}</div>` : ''}
-      <div class="uact">${can ? `<label class="ubk"><input type="checkbox" class="ubkc" data-updbackup="1"${D.backup ? ' checked' : ''}${D.busy ? ' disabled' : ''}> ${esc(updW('backup'))}</label>${D.backup ? '' : `<div class="apn">${esc(updW('noBackup'))}</div>`}<div class="uver">${esc(updW('verify'))}</div>` : ''}<button type="button" class="k" data-updclose="1">${esc(updW('close'))}</button>${can && D.phase !== 'done' ? `<button type="button" class="go" data-updgo="1"${D.busy ? ' disabled' : ''}>${esc(updW('confirm'))}</button>` : ''}</div></div></div>`;
+      <div class="uact">${can ? `<label class="ubk"><input type="checkbox" class="ubkc" data-updbackup="1"${D.backup ? ' checked' : ''}${D.busy ? ' disabled' : ''}> ${esc(updW('backup'))}</label>${D.backup ? '' : `<div class="apn">${esc(updW('noBackup'))}</div>`}<div class="uver">${esc(updW('verify'))} · ${esc(updW('noPw'))}</div>` : ''}<button type="button" class="k" data-updclose="1">${esc(updW('close'))}</button>${can && D.phase !== 'done' ? `<button type="button" class="go" data-updgo="1"${D.busy ? ' disabled' : ''}>${esc(updW(way))}</button>` : ''}</div></div></div>`;
   }
   const UPD_END = ['done', 'rolled_back', 'failed'];
   async function updPoll(D, left) {
@@ -1839,9 +1848,9 @@
     setTimeout(() => updPoll(D, left - 1), 2000);
   }
   async function updGo() {
-    const D = S.upd && S.upd.dlg, n = updNew(); if (!D || !n || D.busy || hasAct('update_apply') !== true) return;
+    const D = S.upd && S.upd.dlg; if (!D || D.busy || hasAct('update_apply') !== true || !updWay(D.own)) return; // 版本與檔案由 aibd 填進核准視窗,頁面不送
     D.busy = true; D.err = ''; D.phase = 'download'; render();
-    try { await fingerAct('update_apply', { version: n.latest, backup: D.backup === true }); updPoll(D, 450); }
+    try { await fingerAct('update_apply', { backup: D.backup === true }); updPoll(D, 450); }
     catch (e) { D.busy = false; D.phase = ''; D.err = String((e && (e.code || e.reason || (e.body && e.body.reason))) || (typeof errText === 'function' ? errText(e) : '')).slice(0, 80); render(); }
   }
   function updClick(x) {
@@ -1893,7 +1902,7 @@
     const say = v ? (VER_NOW[typeof askLang === 'function' ? askLang() : 'zh-TW'] || VER_NOW['zh-TW']) + v : '';
     const on = S.brandText != null; // 重畫整頁時動畫停在同一格
     const n = typeof updNew === 'function' ? updNew() : null; // 有新版:光圈 + 標記,版本提示換成升級卡
-    if (n) return `<div class="brandt big hasnew" role="group" tabindex="0" aria-label="${esc(uiW('brand') + (v ? ' · ' + say : '') + ' · ' + updW('has', n.latest))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span><i class="bnew" aria-hidden="true">↑</i>${updCardHtml(n)}</div>`;
+    if (n) return `<div class="brandt big hasnew" role="group" tabindex="0" aria-label="${esc(uiW('brand') + (v ? ' · ' + say : '') + ' · ' + updW('has', n.latest))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span><i class="bnew" aria-hidden="true">${esc(updW('mark'))}</i>${updCardHtml(n)}</div>`;
     return `<div class="brandt big${v ? ' hasver' : ''}" role="img"${v ? ' tabindex="0"' : ''} aria-label="${esc(uiW('brand') + (v ? ' · ' + say : ''))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span>${v ? `<span class="tip" role="tooltip">${esc(say)}</span>` : ''}</div>`;
   }
   const langPref = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { return 'auto'; } };
@@ -7952,7 +7961,7 @@
     approval_answer: (b) => { if (typeof oaW !== 'function') return ['回答核准請求', []]; const W = oaW(), m = (oaState(b.card_id).meta) || {}; return [W.fpTitle(m.who || W.some, m.op || W.op.other), [[W.fpHold, W.holdS[b.choice] || String(b.choice), true], [W.fpLen, Number.isFinite(m.len) ? W.chars(m.len) : '']]]; },
     net_card_answer: (b) => { const c = netCard(b.request_id) || {}, o = (c.choices || []).find((x) => x && x.id === b.choice) || {}; return ['讓 ' + (c.seat_id ? fpAt(c.seat_id) : '夥伴') + ' 連 ' + String(c.dest_name || c.dest_ip || '內網'), [['夥伴', c.seat_id ? fpAt(c.seat_id) : ''], ['目的地', String(c.dest_ip || '') + ':' + String(c.dest_port || ''), true], ['開放', o.id ? netAlwaysWords(o, c) : String(b.choice), true]].concat(b.choice === 'always' ? [['影響', netAlwaysWho(c), true]] : [])]; },
     // 08de5 A11(734e430144):完全權限的席重開 / 換模型 / 清空也要本人驗證
-    update_apply: (b) => ['升級 AIB 到 ' + String(b.version || ''), [['新版', String(b.version || ''), true], ['備份', b.backup ? '先備份執行檔、設定、資料庫' : '只留上一版供退回'], ['之後', '開著的 AI 席會停;管主機的席重啟後要你按「再啟動」', true], ['檔案', '版本與檔案雜湊以系統視窗為準']]],
+    update_apply: (b) => ['升級 AIB', [['版本', '以系統確認視窗為準', true], ['備份', b.backup ? '先備份執行檔、設定、資料庫' : '只留上一版供退回'], ['之後', '開著的 AI 席會停;管主機的席重啟後要你按「再啟動」', true], ['檔案', '檔案雜湊以系統確認視窗為準']]],
     seat_restart: (b) => (typeof srHostCard === 'function' && srHostCard('restart', b)) || ['再啟動 ' + fpAt(b.seat_id), [['夥伴', fpAt(b.seat_id), true], ['之後', '接原本的對話,照現在設定的權限繼續跑']]],
     seat_model_set: (b) => (typeof srHostCard === 'function' && srHostCard('model', b, [[srW('kModel'), String(b.model), true]])) || ['把 ' + fpAt(b.seat_id) + ' 換成 ' + b.model, [['夥伴', fpAt(b.seat_id)], ['模型', b.model, true], ['之後', '下一個回合起用新模型']]],
     seat_clear: (b) => (typeof srHostCard === 'function' && srHostCard('clear', b, [[srW('kNote'), fpWhen(b.handoff_at)]])) || ['清空 ' + fpAt(b.seat_id) + ' 開新的一段', [['夥伴', fpAt(b.seat_id), true], ['交接單', fpWhen(b.handoff_at)], ['之後', '舊對話不帶,新的一段先讀交接單']]],
@@ -12143,4 +12152,5 @@
   }, 2000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });
   document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });
+  document.addEventListener('keydown', (e) => { if (typeof updKey === 'function' && updKey(e)) e.preventDefault(); });
 })();

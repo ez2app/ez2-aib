@@ -2337,10 +2337,12 @@ label.rvr{cursor:pointer}
 @media (prefers-reduced-motion:reduce){.brandt.big .btype{display:none}}
 
 /* 有新版:大字 AIB 外圈柔和呼吸(3.6 秒一呼吸、不閃)+ 右上 ↑;停上去 / 鍵盤停住出升級卡。減少動態:靜態光圈 */
-.brandt.big.hasnew{animation:brbreath 3.6s ease-in-out infinite}
-.brandt.big.hasnew .btype{animation:brbreath 3.6s ease-in-out infinite}
-@keyframes brbreath{0%,100%{box-shadow:0 0 0 2px rgba(232,185,58,.35),0 0 8px 2px rgba(232,185,58,.25)}50%{box-shadow:0 0 0 4px rgba(232,185,58,.55),0 0 18px 6px rgba(232,185,58,.45)}}
-.brandt .bnew{position:absolute;top:-9px;right:-9px;z-index:6;width:20px;height:20px;border-radius:50%;background:var(--red);color:#fff;border:2px solid var(--panel);font:900 13px/16px -apple-system,sans-serif;font-style:normal;text-align:center;letter-spacing:0}
+/* Andy:亮起與暗下一樣緩,最暗停一下:亮 1.8s、暗 1.8s、停 0.6s */
+.brandt.big.hasnew{animation:brbreath 4.2s ease-in-out infinite}
+.brandt.big.hasnew .btype{animation:brbreath 4.2s ease-in-out infinite}
+@keyframes brbreath{0%,85.714%,100%{box-shadow:0 0 0 1px rgba(232,185,58,.25),0 0 6px 1px rgba(232,185,58,.15)}42.857%{box-shadow:0 0 0 4px rgba(232,185,58,.55),0 0 18px 6px rgba(232,185,58,.45)}}
+/* 新版標記:跟品牌同一套金色的小膠囊,貼在右上角,帶一點同色光(Andy:不要紅底白箭頭貼紙感) */
+.brandt .bnew{position:absolute;top:-10px;right:-18px;z-index:6;height:17px;padding:0 6px;border-radius:999px;background:var(--panel);color:var(--gold2);border:1px solid var(--gold);box-shadow:0 0 8px rgba(232,185,58,.45);font:700 11px/16px -apple-system,sans-serif;font-style:normal;letter-spacing:.04em;white-space:nowrap}
 .brandt .ucard{position:absolute;top:100%;left:0;z-index:60;padding-top:10px;opacity:0;pointer-events:none;font-size:13px;font-weight:400;letter-spacing:0;line-height:1.5;white-space:nowrap;color:var(--text)}
 .brandt .ucard::after{content:"";position:absolute;inset:10px 0 0;z-index:-1;background:var(--panel);border:1px solid var(--gold);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
 .brandt .ucard>*{margin:8px 14px}
@@ -2353,6 +2355,6 @@ label.rvr{cursor:pointer}
 .updlg .ucmp{display:flex;align-items:center;gap:10px}.updlg .ucmp div{display:flex;flex-direction:column;flex:1;min-width:0;overflow-wrap:anywhere;border:1px solid var(--line2);border-radius:10px;padding:8px 12px}.updlg .ucmp .new{border-color:var(--gold)}.updlg .ucmp b{font-size:17px}.updlg small{color:var(--dim)}
 .updlg .usec{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .updlg .unotes{align-self:stretch;max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px 10px}.updlg .unotes pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 10px;font:13px/1.5 -apple-system,"PingFang TC",sans-serif}
-.updlg .usteps{margin:0;padding-left:20px}.updlg .ustop{color:var(--gold)}.updlg .ubk{display:flex;gap:8px;align-items:center;font-weight:700;flex:1 1 100%}.updlg .uact .apn{flex:1 1 100%}.updlg .uver{flex:1 1 100%;font-size:12px;color:var(--dim)}
+.updlg .usteps{margin:0;padding-left:20px}.updlg .ustop{color:var(--gold)}.updlg .ubk{display:flex;gap:8px;align-items:center;font-weight:700;flex:1 1 100%}.updlg .uact .apn{flex:1 1 100%}.updlg .uver{flex:1 1 100%;font-size:12px;color:var(--dim)}.updlg .unoown{border:1px solid var(--gold);border-radius:10px;padding:10px 12px}
 .updlg .uphase{font-weight:700;color:var(--gold)}.updlg .uact{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;position:sticky;bottom:-18px;margin:0 -18px -18px;padding:12px 18px;background:var(--panel);border-top:1px solid var(--line)}.updlg .uact .go{min-height:40px;font-size:15px}
 @media (prefers-reduced-motion:reduce){.brandt.big.hasnew,.brandt.big.hasnew .btype{animation:none;box-shadow:0 0 0 3px rgba(232,185,58,.5)}}

@@ -17,13 +17,13 @@ k "url: typeof i.url === 'string' && UPD_URL.test(i.url) ? i.url : ''" "url: Str
 # UP3 版本說明當 HTML 畫
 k '<pre>${esc(updPlain(v.notes))}</pre>' '<pre>${updPlain(v.notes)}</pre>'
 # UP4 舊 aibd 也出確認鈕
-k "const can = hasAct('update_apply') === true," 'const can = true,'
+k 'const has = hasAct('\''update_apply'\'') === true,' 'const has = true,'
 # UP5 備份預設不勾
 k 'S.upd.dlg = { backup: true,' 'S.upd.dlg = { backup: false,'
 # UP6 升級不經本人
 k "await fingerAct('update_apply'," "await act('update_apply',"
 # UP7 沒寫還沒有程式簽章
-k '<div class="uver">${esc(updW('\''verify'\''))}</div>' ''
+k '<div class="uver">${esc(updW('\''verify'\''))} · ${esc(updW('\''noPw'\''))}</div>' ''
 # UP8 重啟中連不上就停了
 k '/* 重啟中連不上是預期的,繼續問 */' 'D.busy = false; return;'
 # UP9 每次心跳都問
@@ -39,6 +39,18 @@ k "if (x.closest('[data-updopen]')) { updOpen(); return true; }" ''
 k '<pre>${esc(updPlain(v.notes))}</pre>' '<pre>${esc(String(v.notes))}</pre>'
 # UP14 不認得的步驟代號也畫
 k '.filter((id) => UPD_PLAN.includes(id)).map(' '.map('
+# UP15 版本由頁面送(3e53b M1)
+k 'await fingerAct('\''update_apply'\'', { backup: D.backup === true });' 'await fingerAct('\''update_apply'\'', { version: '\''x'\'', backup: D.backup === true });'
+# UP16 沒有本人確認方式也出鈕
+k 'way = has ? updWay(D.own) : '\'''\'', can = has && !!way,' 'way = has ? updWay(D.own) : '\'''\'', can = has,'
+# UP17 Windows 的鈕字還寫指紋
+k 'd.method === '\''windows_hello'\'' ? '\''goHello'\''' 'd.method === '\''windows_hello'\'' ? '\''goTouch'\'''
+# UP18 呼吸不停在暗處(亮完掉回)
+kc '@keyframes brbreath{0%,85.714%,100%{' '@keyframes brbreath{0%,100%{'
+# UP19 Esc 關不掉
+k 'e.key === '\''Escape'\'' && S.upd' 'e.key === '\''Esc'\'' && S.upd'
+# UP20 說明沒標沒簽章
+k '<div class="apn">${esc(updW('\''unsigned'\''))}</div>' ''
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-updnotice-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-updnotice-fc7f9: 全咬"
