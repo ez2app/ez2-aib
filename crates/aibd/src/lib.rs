@@ -193,6 +193,8 @@ pub mod trusted_hosts;
 pub mod trusted_seats;
 pub mod turn_wire;
 pub mod turns;
+pub mod update_check;
+pub mod update_stage;
 pub mod urgent;
 pub mod usage;
 pub mod verify_preview;

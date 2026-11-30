@@ -118,6 +118,17 @@ pub fn switch_on(data_dir: &Path, name: &str) -> bool {
             .is_some_and(|v| v.get(name).and_then(Value::as_bool) == Some(true))
 }
 
+/// A switch that is on unless `<data>/bridge.json` says the JSON `false` for it (a missing,
+/// bad or too big file leaves it on).
+pub fn switch_off(data_dir: &Path, name: &str) -> bool {
+    let p = data_dir.join(FILE);
+    std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() <= MAX)
+        && std::fs::read(&p)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .is_some_and(|v| v.get(name).and_then(Value::as_bool) == Some(false))
+}
+
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// aibd's data folder, set once at start.
