@@ -1819,11 +1819,17 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     (async () => {
       await Promise.all([X.guideOnPanel(), X.guideOnPanel()]);
       ok(c.sent.length === 1 && c.sent[0][0] === 'guide_done' && c.sent[0][1] === undefined && c.S.gTourLine === true && c.S.gTourHere === true && c.S.guide.panel_lit === true, 'reason: guide_tour_once ' + JSON.stringify(c.sent));
-      // Andy 11-30:讀取比寫入慢(按指引鈕時發出的那一次還在路上)⇒ 點一次就解鎖,不是拿那次舊的
-      { const cs = mk(); cs.S.guide = G(cOk, aOk, fOk, st('tour', false, 'not_yet', 'open_partner_panel')); const load0 = cs.guideLoad; let release; const stale = new Promise((r) => { release = r; }).then(() => { cs.S.gBusy = null; });
-        cs.guideLoad = () => (cs.S.gBusy ? cs.S.gBusy : load0()); cs.S.gBusy = stale; cs.next = G(cOk, aOk, fOk, tOk, true);
-        const done = cs.X.guideOnPanel(); for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); release(); await done;
-        ok(cs.S.guide.panel_lit === true, 'reason: guide_tour_reads_after_write_not_before'); }
+      // Andy 11-30:讀取比寫入慢(按指引鈕時發出的那一次還在路上)⇒ 點一次就解鎖。用頁面自己的 guideLoad,不用替身
+      { const cs = mk(); cs.S.guide = G(cOk, aOk, fOk, st('tour', false, 'not_yet', 'open_partner_panel')); let wrote = false, release, reads = 0;
+        const locked = () => G(cOk, aOk, fOk, st('tour', false, 'not_yet', 'open_partner_panel'));
+        Object.assign(cs, { AbortController, Date, soft: (p) => p, GUIDE_UNPAIRED: null, act: async () => { wrote = true; return { ok: true }; },
+          get: async () => { reads++; const before = wrote; if (reads === 1) await new Promise((r) => { release = r; }); const g = before ? G(cOk, aOk, fOk, tOk, true) : locked(); return Object.assign({ projects: [] }, g); } });
+        vm.runInContext(ws.slice(ws.indexOf('  function guideLoad('), ws.indexOf('  // Andy 11-30(andywin 實走):「去說一句」')) + '\nthis.guideLoad = guideLoad;', cs);
+        const clicked = cs.guideLoad(); // 按指引那顆鈕當下發的讀取(寫入之前)
+        const done = cs.X.guideOnPanel(); for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); release(); await done; await clicked;
+        ok(reads === 2 && cs.S.guide.panel_lit === true, 'reason: guide_tour_reads_after_write_not_before ' + reads);
+        // 沒說要新的照舊併成一次;說要新的、幾個人一起要,也只多一次
+        reads = 1; const first = cs.guideLoad(), same = cs.guideLoad(), f1 = cs.guideLoad(true), f2 = cs.guideLoad(true); ok(first === same, 'reason: guide_load_still_dedups'); await Promise.all([first, f1, f2]); ok(reads === 3, 'reason: guide_load_fresh_reads_once_more ' + reads); }
       const c2 = mk(); c2.S.guide = G(cOk, aOk, fOk, st('tour', false, 'not_yet', 'open_partner_panel')); c2.fail = Object.assign(new Error('x'), { status: 409 });
       await c2.X.guideOnPanel(); ok(c2.sent.length === 1 && !c2.S.gMsg && c2.loads === 1, 'reason: guide_tour_409_quiet');
       const c3 = mk(); c3.acts = []; c3.S.guide = G(cOk, aOk, fOk, st('tour', false, 'not_yet', 'open_partner_panel')); await c3.X.guideOnPanel(); ok(c3.sent.length === 0 && c3.S.gTourSent !== true, 'reason: guide_tour_needs_act'); // 90856 GD18 假咬:原本借 c2 的 guide(guideLoad 後已是 null)⇒ 第一行就 return,這條永遠綠;改用自己的第 6 步
@@ -1859,17 +1865,17 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(hit({}) === 1 && hit({ key: 'Enter' }) === 0, 'reason: guide_esc_plain_does_not_close'); }
     // 接線(靜態):暗格點了不動作、指引鈕走原本那顆、打開面板記第 6 步、畫完重算路線、讀 guide、面板套暗格、配對頁加清單
     ok(/async function onMainClick\(e\) \{\n    const x = e\.target;\n    if \(x\.closest\('\.gdim'\)\) return;/.test(ws), 'reason: guide_dim_click_does_nothing');
-    ok(/S\.rg = null; S\.rgMsg = null;\n      guideOnPanel\(\);\n      render\(\);/.test(ws) && /function render\(\) \{\n    guidePaintSoon\(\);/.test(ws) && /if \(\(!S\.gInit \|\| prevN !== nextN\) && !S\.gBusy\) \{ S\.gInit = true; guideLoad\(\)\.then\(\(\) => renderSoft\(\)\)\.catch\(\(\) => \{\}\); \}/.test(ws), 'reason: guide_wired');
+    ok(/S\.rg = null; S\.rgMsg = null;\n      guideOnPanel\(\);\n      render\(\);/.test(ws) && /function render\(\) \{\n    guidePaintSoon\(\);/.test(ws) && /if \(!S\.gInit \|\| prevN !== nextN\) \{ S\.gInit = true; guideLoad\(true\)\.then\(\(\) => renderSoft\(\)\)\.catch\(\(\) => \{\}\); \}/.test(ws), 'reason: guide_wired');
     // loadCore 不得 await guideLoad()、首屏只等 seats/sessions/now、用 bumpGen AbortController + gen、背景 Promise.allSettled、slotsDone 才 loadRejoin
     {
       const lcBody = ws.slice(ws.indexOf('  async function loadCore()'), ws.indexOf('  async function loadOut('));
-      ok(!/await\s+guideLoad\s*\(/.test(lcBody) && !/8000/.test(lcBody) && /Promise\.allSettled\(/.test(lcBody) && /gen !== \(S\.gen \|\| 0\)/.test(lcBody) && /guideLoad\(\)\.then\(\(\) => renderSoft\(\)\)/.test(lcBody) && ws.includes('S.slotsDone && !S.aslots'), 'reason: loadcore_must_not_await_guide');
+      ok(!/await\s+guideLoad\s*\(/.test(lcBody) && !/8000/.test(lcBody) && /Promise\.allSettled\(/.test(lcBody) && /gen !== \(S\.gen \|\| 0\)/.test(lcBody) && /guideLoad\(true\)\.then\(\(\) => renderSoft\(\)\)/.test(lcBody) && ws.includes('S.slotsDone && !S.aslots'), 'reason: loadcore_must_not_await_guide');
       const firstAwait = lcBody.slice(lcBody.indexOf('await Promise.all(['), lcBody.indexOf(']);', lcBody.indexOf('await Promise.all([')));
       ok(firstAwait.includes('/api/v1/seats') && firstAwait.includes('/api/v1/sessions') && firstAwait.includes('/api/v1/now') && !/inbox|version|thermal|metrics|contacts|slots|usage|hosts/.test(firstAwait), 'reason: loadcore_first_paint_only_three');
       let gCalls = 0, gRes = null;
       const gBox = { S: { gen: 1 }, soft: (p) => p, get: () => { gCalls++; return new Promise((r) => { gRes = r; }); }, GUIDE_UNPAIRED: null, AbortController, Date, Array };
       vm.createContext(gBox);
-      vm.runInContext(ws.slice(ws.indexOf('  function guideLoad()'), ws.indexOf('  // 真 AIB 實看 B1')) + '\nthis.gl = guideLoad;', gBox);
+      vm.runInContext(ws.slice(ws.indexOf('  function guideLoad('), ws.indexOf('  // 真 AIB 實看 B1')) + '\nthis.gl = guideLoad;', gBox);
       const p1 = gBox.gl(), p2 = gBox.gl();
       ok(gCalls === 1 && p1 === p2 && !!gBox.S.gBusy, 'reason: guideload_inflight_dedup');
       gRes({ projects: [{ id: 'start', steps: [] }] });
@@ -1879,7 +1885,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         const box = { S: { gen: 0, out: {}, guide: null, gBusy: null }, GUIDE_UNPAIRED: null, AbortController, Date, Array, Promise, soft: (p) => p, lastSession: () => ({ id: 's1' }), renderSoft: () => paints.push(done), setTimeout: (f) => { timers.push(f); return timers.length; }, encodeURIComponent,
           get: async (u) => { if (u === '/api/v1/guide') { reads.push(u); return { panel_lit: false, projects: [{ id: 'start', steps: [{ id: 'first', done, why: done ? 'ok' : 'none_yet' }] }] }; } const o = out; out = []; return { output: o, next: 1 }; } };
         vm.createContext(box);
-        vm.runInContext(ws.slice(ws.indexOf('  const GUIDE_STEPS = '), ws.indexOf('\n', ws.indexOf('  const GUIDE_STEPS = '))) + '\n' + ws.slice(ws.indexOf('  const gProj = '), ws.indexOf('  // 新手期 = aibd')) + ws.slice(ws.indexOf('  function guideLoad()'), ws.indexOf('  // 真 AIB 實看 B1')) + ws.slice(ws.indexOf('  async function loadOut('), ws.indexOf('  const threadId = ')) + '\nthis.F = { guideLoad, loadOut, gFirstWaiting };', box);
+        vm.runInContext(ws.slice(ws.indexOf('  const GUIDE_STEPS = '), ws.indexOf('\n', ws.indexOf('  const GUIDE_STEPS = '))) + '\n' + ws.slice(ws.indexOf('  const gProj = '), ws.indexOf('  // 新手期 = aibd')) + ws.slice(ws.indexOf('  function guideLoad('), ws.indexOf('  // 真 AIB 實看 B1')) + ws.slice(ws.indexOf('  async function loadOut('), ws.indexOf('  const threadId = ')) + '\nthis.F = { guideLoad, loadOut, gFirstWaiting };', box);
         lateChecks.push((async () => { const tick = () => new Promise((r) => setImmediate(r));
           const fire = () => { ok(timers.length === 1, 'reason: guide_first_nudge_not_queued ' + timers.length); timers.shift()(); };
           await box.F.guideLoad(); ok(box.F.gFirstWaiting() === true && reads.length === 1, 'reason: guide_first_waiting');
@@ -1906,6 +1912,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
           const m = reads.length; fail(new Error('net')); await dead; await spin();
           ok(reads.length === m + 1 && box.F.gFirstWaiting() === false && !box.S.gNudge, 'reason: guide_first_survives_failed_read ' + reads.length + ' ' + m);
         })()); }
+      // 寫完 / 聽到變了之後的重讀都要新的一次(併到之前發出的 = Andy 的兩次點擊)
+      ok(["if (GUIDE_ACTS.has(type) && S.gInit && typeof guideLoad === 'function') guideLoad(true).then(", 'R.busy = false; render(); guideLoad(true).then(', 'H.busy = false; render(); guideLoad(true).then(', "if (typeof guideLoad === 'function') guideLoad(true).then(() => render())", 'test(blk)) guideLoad(true).then(', 'await guideLoad(true); render();'].every((x) => ws.includes(x)), 'reason: guide_reload_after_write_is_fresh');
       ok(/if \(typeof guideNudge === 'function' && Date\.now\(\) - \(S\.gAt \|\| 0\) > 5000 && S\.sessions\.some\(\(x\) => x\.state === 'running'\)\) guideNudge\(\);/.test(lcBody), 'reason: guide_first_fallback_in_tick');
       // checking 與 ? 不出按鈕且 guideCur 不跳到後面步驟
       const cBox = mk();

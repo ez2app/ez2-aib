@@ -61,11 +61,15 @@ k 'if (added > 0 && typeof guideNudge === '\''function'\'') guideNudge();' ''
 # SR25 每一批輸出都排一次重讀
 k 'if (S.gNudge || !gFirstWaiting()) return;' 'if (!gFirstWaiting()) return;'
 # SR26 正在讀的那一次沒等(拿舊結果就算了)
-k 'if (S.gBusy) { S.gBusy.then(go, go); return; } S.gNudge = null;' 'S.gNudge = null;'
+k 'S.gNudge = null; guideLoad(true)' 'S.gNudge = null; guideLoad()'
 # SR27 重讀後旗標沒清
-k 'return; } S.gNudge = null; guideLoad()' 'return; } guideLoad()'
+k 'S.gNudge = null; guideLoad(true)' 'guideLoad(true)'
 # SR28 解鎖那一步拿寫入前就發出的舊讀取(Andy 11-30 要點兩次)
-k '    if (S.gBusy) await S.gBusy.catch(() => {});' ''
+k 'await guideLoad(true); render();' 'await guideLoad(); render();'
+# SR29 要新的也併到路上那一次
+k 'return fresh === true ? S.gBusy.then(() => guideLoad()) : S.gBusy;' 'return S.gBusy;'
+# SR30 寫完的動作拿舊讀取
+k 'typeof guideLoad === '\''function'\'') guideLoad(true).then(() => renderSoft()).catch(() => {});' 'typeof guideLoad === '\''function'\'') guideLoad().then(() => renderSoft()).catch(() => {});'
 
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-pv12five-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi

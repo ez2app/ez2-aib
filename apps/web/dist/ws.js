@@ -53,7 +53,7 @@
     'thread_send', 'message_send',
   ]);
   const act = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f)).then((r) => {
-    if (GUIDE_ACTS.has(type) && S.gInit && typeof guideLoad === 'function') guideLoad().then(() => renderSoft()).catch(() => {});
+    if (GUIDE_ACTS.has(type) && S.gInit && typeof guideLoad === 'function') guideLoad(true).then(() => renderSoft()).catch(() => {});
     return r;
   });
   const soft = (p) => p.catch((e) => (e && (e.status === 404 || e.status === 403) ? null : Promise.reject(e)));
@@ -314,7 +314,7 @@
     // 沒在讀這一席輸出的畫面(例:項目對話)也要走得下去:停在「說第一句」又有席在跑,隔 5 秒以上再問一次
     if (typeof guideNudge === 'function' && Date.now() - (S.gAt || 0) > 5000 && S.sessions.some((x) => x.state === 'running')) guideNudge();
     const nextN = S.seats.length + ':' + S.sessions.length;
-    if ((!S.gInit || prevN !== nextN) && !S.gBusy) { S.gInit = true; guideLoad().then(() => renderSoft()).catch(() => {}); } // 開頁 / guide_changed / 指引動作 / act / 席數變才讀
+    if (!S.gInit || prevN !== nextN) { S.gInit = true; guideLoad(true).then(() => renderSoft()).catch(() => {}); } // 開頁 / guide_changed / 指引動作 / act / 席數變才讀
   }
   // 席的輸出:每一行是 Claude Code stream-json 的一筆;只往後讀(after = next)
   async function loadOut(seatId) {
@@ -550,8 +550,10 @@
   const gSkipped = () => { try { if (localStorage.getItem(GUIDE_SKIP) === '1') return true; } catch (e) { /* 本機偏好讀不到 ⇒ 看這一頁的 */ } return !!S.gSkip; };
   function guideSkip(on) { try { const i = document.getElementById('inp'); if (i && !i.disabled && S.drafts) S.drafts[S.mode] = i.value; } catch (e) { /* 沒有輸入框就不存 */ } // 客戶 11-26:關指引後字不見
     S.gSkip = on !== false; try { if (S.gSkip) localStorage.setItem(GUIDE_SKIP, '1'); else localStorage.removeItem(GUIDE_SKIP); } catch (e) { /* 只存本機偏好,存不了就只記這一頁 */ } render(); }
-  function guideLoad() {
-    if (S.gBusy) return S.gBusy;
+  // fresh = 剛寫完或剛聽到變了:路上那一次可能在那之前就發出,等它回來再讀一次(幾個人同時要,併成一次新的)。
+  // Andy 11-30:「打開 + AI 夥伴」要點兩次就是併到舊的那一次
+  function guideLoad(fresh) {
+    if (S.gBusy) return fresh === true ? S.gBusy.then(() => guideLoad()) : S.gBusy;
     const gen = S.gen || 0;
     let ac = null; try { ac = new AbortController(); } catch (_) {}
     S.gAt = Date.now();
@@ -565,7 +567,7 @@
   const gFirstWaiting = () => gSteps(gProj(S.guide, 'start'), 'start').some((s) => s.id === 'first' && s.done === false);
   function guideNudge() {
     if (S.gNudge || !gFirstWaiting()) return;
-    const go = () => { if (S.gBusy) { S.gBusy.then(go, go); return; } S.gNudge = null; guideLoad().then(() => renderSoft()).catch(() => {}); }; // 正在讀的那一次可能比回話早發出 ⇒ 等它完再讀
+    const go = () => { S.gNudge = null; guideLoad(true).then(() => renderSoft()).catch(() => {}); }; // true:正在讀的那一次可能比回話早發出 ⇒ 它完了再讀一次
     S.gNudge = setTimeout(go, 1500);
   }
   // 真 AIB 實看 B1(fc7f9 13:58):開出 2.0 席後後端第 5 步仍回 start_claude,頂列一鍵鈕已不在 ⇒ 當 focus_chat(指輸入框,不是「+ AI 夥伴」)
@@ -608,7 +610,7 @@
     const G = S.guide, sc = G && typeof G.site_code === 'string' && SF_CODE.test(G.site_code) ? G.site_code : '', R = S.gsfReg || (S.gsfReg = {});
     if (!sc || R.busy) return; R.busy = true; R.err = ''; render();
     try { await fingerAct('site_first_register', { code: sc }); } catch (e) { const rc = e && (e.reason || e.code || (e.body && (e.body.reason || e.body.code))), fd = e && e.body && typeof e.body.field === 'string' && /^[a-z_.]{1,40}$/.test(e.body.field) ? e.body.field : ''; R.err = rc === 'finger_cancel' ? '' : (typeof rc === 'string' && Object.prototype.hasOwnProperty.call(SF_REG_WHY, rc) ? SF_REG_WHY[rc] + (rc === 'site_receipt_bad' && fd ? '(欄位 ' + fd + ')' : '') : errText(e)); }
-    R.busy = false; render(); guideLoad().then(() => render()).catch(() => {});
+    R.busy = false; render(); guideLoad(true).then(() => render()).catch(() => {});
   }
   async function sfCopy() { const W = gW('site'); try { await navigator.clipboard.writeText(W.prompt); S.gsfCopied = true; } catch (e) { S.gsfCopied = false; } render(); }
   async function hrCheck() {
@@ -616,7 +618,7 @@
     H.busy = true; H.err = ''; render();
     try { const r = await act('host_reach', {}); H.r = r && typeof r === 'object' ? r : null; } catch (e) { H.err = errText(e); }
     if (!H.err && typeof ntHosts === 'function') ntHosts(H.r);
-    H.busy = false; render(); guideLoad().then(() => render()).catch(() => {}); // 讀回 reach_at / 打勾
+    H.busy = false; render(); guideLoad(true).then(() => render()).catch(() => {}); // 讀回 reach_at / 打勾
   }
   // 指引卡(Andy 11-29 09:37「很醜,請依照原有風格重新設計」、10:0x「可以,照這個做」):一個教學一張卡、直向步驟軸、
   // 只有現在那一步展開、黃主鈕只在那一步;做完的步驟收一行、次要動作滑過才出;還沒輪到但本來就能做的用小字鈕留著
@@ -723,9 +725,7 @@
     S.gTourSent = true; S.gMsg = '';
     try { const r = await act('guide_done'); if (r && r.ok) { S.gTourLine = true; S.gTourHere = true; } }
     catch (e) { if (!(e && e.status === 409)) { S.gTourSent = false; S.gMsg = gWord('why', 'write_failed'); } }
-    // Andy 11-30(andywin 實走):「打開 + AI 夥伴」要點兩次。guideGo 在 guide_done 寫完前就發了讀取,guideLoad 併到那一次舊的 ⇒ 等它回來再讀
-    if (S.gBusy) await S.gBusy.catch(() => {});
-    await guideLoad(); render();
+    await guideLoad(true); render();
   }
   // 指引那顆鈕:按畫面上原本那顆入口(就是路線的終點),不另開捷徑
   function guideGo(k) {
@@ -10039,7 +10039,7 @@
       if (!rgOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' });
       H.f = null; H.msg = { text: '已登記伺服器「' + body.name + '」(只檢查連線)' }; H.busy = false;
       H.reach = typeof r.reach_line === 'string' && /^restrict,command="[^"\n]{1,80}"(?:,from="[0-9A-Fa-f:.]{2,45}")? ssh-ed25519 [A-Za-z0-9+/]+={0,2} [A-Za-z0-9._-]{1,40}$/.test(r.reach_line) ? { name: body.name, line: r.reach_line, open: !/,from="/.test(r.reach_line) } : null; // 伺服器不勾給席(只檢查連線)
-      if (H.at === 'rail') { H.open = r && typeof r.id === 'string' ? r.id : ''; if (typeof guideLoad === 'function') guideLoad().then(() => render()).catch(() => {}); } // ebab8 11-29 07:37:登記完左上指引要立刻更新,不用重新整理
+      if (H.at === 'rail') { H.open = r && typeof r.id === 'string' ? r.id : ''; if (typeof guideLoad === 'function') guideLoad(true).then(() => render()).catch(() => {}); } // ebab8 11-29 07:37:登記完左上指引要立刻更新,不用重新整理
       return hsLoad();
     } catch (e) { if (H.at === 'rail' && (hsCode(e) === 'page_only' || hsCode(e) === 'pair_carried')) { H.msg = { bad: true, repair: true, text: rpW(hsCode(e) === 'pair_carried' ? 'carried' : 'stale') }; H.busy = false; return render(); }
       if (H.at === 'rail' && hsCode(e) === 'host_key_needed') { F.adv = true; H.msg = { bad: true, text: hsW('needKey') }; H.busy = false; render(); const i = document.querySelector('[data-hsf="hostkey"]'); if (i) i.focus(); return; }
@@ -11968,7 +11968,7 @@
           const blk = buf.slice(0, i); buf = buf.slice(i + 2);
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
           if (/^data:/m.test(blk)) {
-            if (/"type":"guide[._]changed"/.test(blk)) guideLoad().then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
+            if (/"type":"guide[._]changed"/.test(blk)) guideLoad(true).then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }
             poke();
           }
