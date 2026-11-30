@@ -130,6 +130,15 @@ fn tree(root: &Path, stand_ins: &[PathBuf]) -> BTreeMap<String, String> {
         for e in std::fs::read_dir(&d).unwrap().flatten() {
             let p = e.path();
             let rel = p.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+            // the harness keeps aibd's data in `Application Support/aibd` (a space, like a Mac)
+            // and `data` is a link to it: the folder is counted once, by its `data/…` names
+            if rel == "data" && e.file_type().is_ok_and(|t| t.is_symlink()) {
+                continue;
+            }
+            let rel = match rel.strip_prefix("Application Support/aibd") {
+                Some(x) => format!("data{x}"),
+                None => rel,
+            };
             if DBS.iter().any(|d| {
                 rel == *d
                     || rel
