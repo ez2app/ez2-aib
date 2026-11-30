@@ -86,6 +86,14 @@ k 'a.name === name && a.writes === false &&' 'a.name === name &&'
 k 'const ezCan = (h, name) => !!h &&' 'const ezCan = (h, name) => true || !!h &&'
 # EZ38 太快(429)當成錯誤
 k 'if (ezCodeOf(e) === '"'"'ez2_too_fast'"'"' && n < 3) {' 'if (false) {'
+# EZ39 單站送不在名單上的網域
+k '(action === '"'"'site'"'"' ? !known : extra !== undefined)' '(action === '"'"'site'"'"' ? !one : extra !== undefined)'
+# EZ40 這次沒量寫成連不上
+k 'ezW(si.domain ? '"'"'webSkip'"'"' : '"'"'unread'"'"')' 'ezW('"'"'webDown'"'"')'
+# EZ41 憑證 14 天內到期不標黃
+k 'sslLeft !== null && sslLeft < 14 ?' 'sslLeft !== null && sslLeft < 0 ?'
+# EZ42 逾時寫成連不上
+k 'w.code === '"'"'timeout'"'"' ? ezW('"'"'webTimeout'"'"') : ezW('"'"'webDown'"'"')' 'ezW('"'"'webDown'"'"')'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ez2card-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ez2card-fc7f9: 全咬"

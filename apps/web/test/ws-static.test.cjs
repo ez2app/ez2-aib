@@ -5479,6 +5479,27 @@ lateChecks.push((async () => {
       const sent = z.calls.filter(([t]) => t === 'ez2_host_run').map(([, b]) => b.action);
       ok(sent.join() === 'sites' && x.includes('data-ezt="sites"') && !x.includes('data-ezt="use"') && !x.includes('data-ezt="plan"'), 'reason: ez_tabs_follow_action_table ' + sent.join());
     }
+    { // 單站 act(c2f0b 12-01 04:24):site:<主網域> 只送 sites 回過的;web / ssl / 版本 / 備份 三分;domain null 整列讀不到
+      const z = mk(), soonSsl = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+      z.F.ezS().list = [Object.assign({}, row, { actions: ACTS.concat([{ name: 'site', arg: 'site', min_role: 'viewer', writes: false, finger: false, out: 'site' }]) })];
+      const SITE = { 'a.example.tw': { domain: 'a.example.tw', state: 'running', disk_used: 1e9, disk_size: 'none', mem_used: 5e8, mem_cap: 1e9, cpu_used: 100, cpu_cap: 1000, wp: '6.7.1', php: '8.3.12', backup: '2026-11-30', web: { code: 200, total_ms: 420, ttfb_ms: 180 }, ssl_until: '2027-02-01' },
+        'b.example.tw': { domain: 'b.example.tw', state: 'running', wp: 'unknown', php: null, backup: 'none', web: { code: 'timeout', total_ms: null, ttfb_ms: null }, ssl_until: soonSsl },
+        'c.example.tw': { domain: 'c.example.tw', state: 'stopped', wp: '6.7', php: '8.3', backup: null, web: { code: null, total_ms: null, ttfb_ms: null }, ssl_until: null },
+        'd.example.tw': { domain: 'd.example.tw', state: 'running', web: null, ssl_until: null },
+        'e.example.tw': { domain: null } };
+      z.reply.ez2_host_run = (b) => (b.action === 'sites' ? { done: true, lines: [], sites: Object.keys(SITE).map((domain) => ({ domain, state: 'running' })) } : b.action === 'site' ? { done: true, lines: [], site: SITE[b.site] } : { done: true, lines: [], usage: [], backup: [], plan: {} });
+      z.F.ezHtml(); for (let i = 0; i < 6; i++) await tick();
+      const pan = async (d) => { await z.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: d } }) }); await tick(); const x = z.F.ezHtml(); return x.slice(x.indexOf('class="ezsp"'), x.indexOf('class="ezsp"') + 1000); };
+      const runs = () => z.calls.filter(([t]) => t === 'ez2_host_run').map(([, b]) => JSON.stringify(b));
+      let x = await pan('a.example.tw');
+      ok(runs().includes('{"id":"h1","action":"site","site":"a.example.tw"}') && !runs().some((r) => r.includes('"backup"')) && x.includes('<span>網站回應</span><b>200 · 0.42 秒(首位元組 0.18 秒)</b>') && x.includes('<span>憑證到期</span><b>2027-02-01</b>') && x.includes('WordPress 6.7.1 · PHP 8.3.12') && x.includes('<span>最近備份</span><b>2026-11-30</b>') && x.includes('CPU 10%'), 'reason: ez_site_act_fields ' + x);
+      x = await pan('b.example.tw'); ok(x.includes('<b>逾時(10 秒)</b>') && x.includes('class="ezkv warn"><span>憑證到期</span>') && x.includes('WordPress 讀不到 · PHP 讀不到') && x.includes('<b>還沒有備份紀錄</b>'), 'reason: ez_site_timeout_ssl_soon ' + x);
+      x = await pan('c.example.tw'); ok(x.includes('<span>網站回應</span><b>連不上</b>') && x.includes('<span>憑證到期</span><b>讀不到</b>') && x.includes('<span>最近備份</span><b>讀不到</b>'), 'reason: ez_site_down_ssl_unread ' + x);
+      x = await pan('d.example.tw'); ok(x.includes('<span>網站回應</span><b>這次沒量</b>'), 'reason: ez_site_web_not_measured ' + x);
+      x = await pan('e.example.tw'); ok(x.includes('<span>網站回應</span><b>讀不到</b>') && x.includes('WordPress 讀不到 · PHP 讀不到'), 'reason: ez_site_row_null_domain ' + x);
+      const n0 = runs().length; await z.F.ezRead('h1', 'site', { site: 'other.example.tw' }); await z.F.ezRead('h1', 'site', { site: 'a.example.tw; ls' }); await z.F.ezRead('h1', 'site'); ok(runs().length === n0, 'reason: ez_site_only_known_domains');
+      ok(['en', 'ja', 'ko'].every((l) => ['web', 'webTimeout', 'webDown', 'webSkip', 'ssl', 'ver'].every((k) => q0.F.EZ_W[l][k] && q0.F.EZ_W[l][k] !== q0.F.EZ_W['zh-TW'][k])), 'reason: ez_site_words_translated');
+    }
     { // 一秒內第二次回 429 ez2_too_fast:顯示稍等一下、自己再試,不當錯誤
       const z = mk(); let n = 0; z.F.ezS().list = [row];
       z.reply.ez2_host_run = (b) => { if (b.action === 'sites' && n++ < 2) throw ezE('ez2_too_fast'); return { done: true, lines: [], sites: [{ domain: 'a.example.tw', state: 'running' }] }; };
