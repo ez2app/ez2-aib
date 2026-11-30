@@ -227,6 +227,7 @@ async fn merge_acts_enforce_page_only_owner_gate_plan_sha_and_undo() {
         "reason: assignment_not_moved_back"
     );
     assert_eq!(r.json["kept_changed"], json!([]), "{}", r.body);
+    assert_eq!(r.json["retry"], 0, "{}", r.body);
     assert!(
         msgs.archived("role", "r_two").unwrap().is_none(),
         "reason: archive_not_undone"
@@ -244,6 +245,18 @@ async fn merge_acts_enforce_page_only_owner_gate_plan_sha_and_undo() {
     )
     .await;
     assert_eq!(r.code, 409, "reason: undone_twice {}", r.body);
+    let r = act(
+        &d,
+        &page,
+        json!({"type": "merge_log", "batch_id": batch_id}),
+    )
+    .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(
+        r.json["batches"][0]["can_undo"], false,
+        "reason: undone_batch_offers_undo {}",
+        r.body
+    );
     assert_eq!(
         steps_of(&d, &page, &batch_id).await,
         steps,

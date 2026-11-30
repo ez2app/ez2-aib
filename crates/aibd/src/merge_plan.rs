@@ -99,6 +99,32 @@ pub fn back(state: StepState, now: &Value, before: &Value, after: &Value) -> Bac
     Back::Changed
 }
 
+/// What an undo does with a `seat_next_persona` step (the seat's switch at its next
+/// meeting).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeatBack {
+    /// The row is this step's: take it away and put the earlier one back.
+    Restore,
+    /// Nothing to do: already put back, or written `pending` and never made.
+    Skip,
+    /// The step was made and the row is no longer its: the seat switched at a meeting, or
+    /// another switch was set since. Leave it, list it.
+    Switched,
+}
+
+/// 3e53b 11-29 (on ec1d48f842): `ours` = the seat's row now is this batch's with the planned
+/// persona. A step left `pending` whose row is there was made (the run ended between the
+/// write and its `done` mark) and goes back like a done one; before this only `done` steps
+/// were looked at, so that row stayed for good and no list named it. A `pending` step whose
+/// row is not there is taken as never made.
+pub fn seat_back(state: StepState, ours: bool) -> SeatBack {
+    match (state, ours) {
+        (StepState::Undone, _) | (StepState::Pending, false) => SeatBack::Skip,
+        (StepState::Done | StepState::Pending, true) => SeatBack::Restore,
+        (StepState::Done, false) => SeatBack::Switched,
+    }
+}
+
 /// The kinds whose merge asks the owner (r1 §6): personas and brains; roles carry no
 /// permission and do not.
 pub fn needs_owner(kind: &str) -> bool {
@@ -115,6 +141,7 @@ pub fn window_text(
     seats_next_open: usize,
     days: Option<u32>,
     sha: &str,
+    net_revoked: usize,
 ) -> Option<String> {
     let what = match kind {
         "persona" => "人格",
@@ -129,10 +156,17 @@ pub fn window_text(
         Some(d) => format!("封存 {d} 天"),
         None => "永久封存".to_string(),
     };
+    // AP23 (ebab8 11-25 15:26, c2f0b): a merged persona's always-allow network grants are taken
+    // back for good and do not pass to the kept one; the window says how many, undo included
+    let net = match (net_revoked, undo) {
+        (0, _) => String::new(),
+        (n, false) => format!(",{n} 條一直允許失效"),
+        (n, true) => format!(",撤掉的 {n} 條一直允許不恢復"),
+    };
     let t = if undo {
-        format!("還原{what}合併 {groups} 組,{seats_next_open} 位下次開會換回。對照碼 {sha12}")
+        format!("還原{what}合併 {groups} 組,{seats_next_open} 位下次開會換回{net}。對照碼 {sha12}")
     } else {
-        format!("{what}合併 {groups} 組,{seats_next_open} 位下次開會換,{keep}。對照碼 {sha12}")
+        format!("{what}合併 {groups} 組,{seats_next_open} 位下次開會換,{keep}{net}。對照碼 {sha12}")
     };
     (t.chars().count() <= WINDOW_MAX).then_some(t)
 }
@@ -140,6 +174,47 @@ pub fn window_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 3e53b 11-29: a seat's switch written `pending` and made is put back like a done one;
+    /// one never made is left alone and not listed as switched.
+    #[test]
+    fn a_seat_switch_left_pending_goes_back_when_its_row_is_there() {
+        use SeatBack::{Restore, Skip, Switched};
+        let table = [
+            (StepState::Done, true, Restore),
+            (StepState::Done, false, Switched),
+            (StepState::Pending, true, Restore),
+            (StepState::Pending, false, Skip),
+            (StepState::Undone, true, Skip),
+            (StepState::Undone, false, Skip),
+        ];
+        for (state, ours, want) in table {
+            assert_eq!(
+                seat_back(state, ours),
+                want,
+                "reason: {state:?} ours={ours}"
+            );
+        }
+        // and the undo asks it for every seat step, whatever the step's state
+        let src = include_str!("merge_acts.rs").replace("\r\n", "\n");
+        assert!(
+            src.contains("            \"seat_next_persona\" => {\n")
+                && src.contains("match (merge_plan::seat_back(state, ours), now) {"),
+            "reason: undo_does_not_ask_seat_back"
+        );
+        // a seat's row that cannot be read is listed as kept, never taken as "no row" (L1)
+        let arm = &src[src
+            .find("            \"seat_next_persona\" => {\n")
+            .expect("arm")..];
+        let arm = &arm[..arm
+            .find("            \"role_rename\" => {")
+            .expect("next arm")];
+        assert!(
+            !arm.contains(".ok().flatten()")
+                && arm.contains("settle(false, || false, &s.target, &mut kept_changed);"),
+            "reason: unread_row_taken_as_no_row"
+        );
+    }
     use serde_json::json;
 
     #[test]
@@ -204,23 +279,41 @@ mod tests {
     }
 
     #[test]
+    fn the_window_says_how_many_always_allow_grants_end_and_that_undo_does_not_bring_them_back() {
+        let sha = "0123456789abcdef".repeat(4);
+        let run = window_text("persona", false, 1, 1, Some(30), &sha, 2).unwrap();
+        assert!(run.contains("2 條一直允許失效"), "{run}");
+        let undo = window_text("persona", true, 1, 1, Some(30), &sha, 2).unwrap();
+        assert!(undo.contains("撤掉的 2 條一直允許不恢復"), "{undo}");
+        // the longest real shape still fits: no cut window
+        let long = window_text("persona", false, 999, 999, Some(9_999), &sha, 999_999).unwrap();
+        assert!(long.chars().count() <= WINDOW_MAX, "{long}");
+        // none ⇒ the words stay as they were
+        let none = window_text("persona", false, 1, 1, Some(30), &sha, 0).unwrap();
+        assert!(!none.contains("一直允許"), "{none}");
+    }
+
+    #[test]
     fn the_window_has_counts_and_the_sha12_and_is_never_cut() {
         let sha = "0123456789abcdef".repeat(4);
-        let t = window_text("persona", false, 3, 2, Some(30), &sha).unwrap();
+        let t = window_text("persona", false, 3, 2, Some(30), &sha, 0).unwrap();
         assert!(
             t.contains("3 組") && t.contains("2 位") && t.contains("30 天"),
             "{t}"
         );
         assert!(t.ends_with("0123456789ab"), "{t}");
         assert!(t.chars().count() <= WINDOW_MAX);
-        let t = window_text("brain", true, 1, 0, None, &sha).unwrap();
+        let t = window_text("brain", true, 1, 0, None, &sha, 0).unwrap();
         assert!(t.starts_with("還原第二大腦合併"), "{t}");
-        assert!(window_text("persona", false, 1, 0, None, &sha)
+        assert!(window_text("persona", false, 1, 0, None, &sha, 0)
             .unwrap()
             .contains("永久"));
         // roles never open a window; a bad sha never makes one
-        assert_eq!(window_text("role", false, 1, 0, Some(30), &sha), None);
-        assert_eq!(window_text("persona", false, 1, 0, Some(30), "xyz"), None);
+        assert_eq!(window_text("role", false, 1, 0, Some(30), &sha, 0), None);
+        assert_eq!(
+            window_text("persona", false, 1, 0, Some(30), "xyz", 0),
+            None
+        );
         // too long ⇒ no window, not a cut one
         let huge = window_text(
             "persona",
@@ -229,6 +322,7 @@ mod tests {
             usize::MAX,
             Some(u32::MAX),
             &sha,
+            usize::MAX,
         );
         assert_eq!(huge, None);
     }

@@ -503,19 +503,19 @@ fn normalize_preview(st: &AppState, body: &Value) -> Result<NormalizedPreview, B
 
         let mut effects = Vec::new();
         if merged_name != keep_item.name {
-            effects.push(json!({"tag": "合併後名稱", "text": format!("改名為「{merged_name}」")}));
+            effects.push(json!({"kind": "rename", "name": merged_name, "tag": "合併後名稱", "text": format!("改名為「{merged_name}」")}));
             steps_text.push(format!("改名為「{merged_name}」"));
         }
         for (sid, target) in &seat_to {
             let code = crate::seats::seat_code(sid);
-            effects.push(json!({"tag": "換人格", "text": format!("@{code} 下次開改用 {target}")}));
+            effects.push(json!({"kind": "seat_next", "seat": code, "target": target, "tag": "換人格", "text": format!("@{code} 下次開改用 {target}")}));
             steps_text.push(format!("@{code} 下次開改用 {target}"));
         }
         let keep_label = match days_val.as_u64() {
             Some(d) => format!("封存（{d} 天內可還原）"),
             None => "永久封存".to_string(),
         };
-        effects.push(json!({"tag": "封存", "text": keep_label}));
+        effects.push(json!({"kind": "archive", "days": days_val.as_u64(), "tag": "封存", "text": keep_label}));
         steps_text.push(keep_label);
 
         norm_groups.push(json!({
@@ -579,6 +579,9 @@ pub async fn preview(st: AppState, body: Value) -> Response {
             "groups": out_groups,
             "steps": steps,
             "other_hosts": "別台 Mac / Windows 上的副本不會改,那邊的夥伴照舊用舊名",
+            // fc7f9 11-26 02:46: codes for the page's four languages; the sentences stay for
+            // pages that do not know them yet
+            "other_hosts_kind": "other_hosts_unchanged",
         });
         if kind == "brain" {
             let wants_copy = plan["groups"]
@@ -624,6 +627,16 @@ pub async fn preview(st: AppState, body: Value) -> Response {
                 });
             }
         }
+        if kind == "persona" {
+            let n = always_allow_rows(&st2, &merged_uids(&resp["plan"])).map_err(|()| {
+                Box::new(err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "net_allow_unreadable",
+                    "讀不到網路授權清單",
+                ))
+            })?;
+            resp["net_allow"] = net_allow_part("will_revoke", n);
+        }
         Ok(resp)
     })
     .await;
@@ -649,6 +662,39 @@ fn count_seats_and_days(plan: &Value) -> (usize, Option<u32>) {
         }
     }
     (seats, max_days)
+}
+
+/// AP23 (ebab8 11-25 12:18 / 15:26): the always-allow network rows whose signed params name
+/// one of `uids`. A merged persona's rows are taken back for good (net_allow::revoke_persona);
+/// they do not pass to the kept persona. `Err` = the list could not be read: the caller says
+/// so, never a count of 0 it does not know.
+fn always_allow_rows(st: &AppState, uids: &[&str]) -> Result<usize, ()> {
+    let rows = st.messages.net_allow_list().map_err(|_| ())?;
+    Ok(rows
+        .iter()
+        .filter(|r| {
+            crate::net_allow::parse_always_params(&r.params)
+                .is_some_and(|(uid, ..)| uids.contains(&uid.as_str()))
+        })
+        .count())
+}
+
+/// The uids a persona plan merges away (its groups' `merge` lists).
+fn merged_uids(plan: &Value) -> Vec<&str> {
+    plan["groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|g| g["merge"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+/// The `net_allow` part of a persona merge's answer (ebab8 11-26 02:29: a code and a count;
+/// the page writes the words in its four languages). `code` is `will_revoke` (preview),
+/// `revoked` (run) or `not_restored` (undo); `count` how many always-allow rows.
+fn net_allow_part(code: &'static str, count: usize) -> Value {
+    json!({"code": code, "count": count})
 }
 
 /// `merge_run {plan_sha, plan, ticket?}`.
@@ -703,9 +749,29 @@ pub async fn run(st: AppState, body: Value, by: String) -> Response {
     let (seats_next_open, days) = count_seats_and_days(&plan);
 
     if merge_plan::needs_owner(&kind) {
-        let Some(words) =
-            merge_plan::window_text(&kind, false, groups_len, seats_next_open, days, &plan_sha)
-        else {
+        let net = if kind == "persona" {
+            match always_allow_rows(&st, &merged_uids(&plan)) {
+                Ok(n) => n,
+                Err(()) => {
+                    return err(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "net_allow_unreadable",
+                        "讀不到網路授權清單",
+                    )
+                }
+            }
+        } else {
+            0
+        };
+        let Some(words) = merge_plan::window_text(
+            &kind,
+            false,
+            groups_len,
+            seats_next_open,
+            days,
+            &plan_sha,
+            net,
+        ) else {
             return bad("window_too_long", "驗證視窗文字過長");
         };
         let op = if kind == "persona" {
@@ -862,10 +928,15 @@ fn execute_merge(
             if let Ok(mut c) = plan_cache().lock() {
                 c.remove(plan_sha);
             }
-            Ok(json!({
+            let mut v = json!({
                 "batch_id": batch_id,
                 "state": "done",
-            }))
+            });
+            if kind == "persona" {
+                let n = net_revoked_in(st, &batch_id);
+                v["net_allow"] = net_allow_part("revoked", n);
+            }
+            Ok(v)
         }
         Err(code) => {
             // L2: stopped midway ⇒ what was done is put back now, the batch is `failed`
@@ -897,6 +968,14 @@ fn execute_merge(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "合併中途失敗，已做的步驟已倒回".to_owned(),
                 )
+            };
+            // AP23: revocation runs last, so this is 0 unless a later revoke step failed;
+            // a revoked row never comes back, so the answer says so instead of "all put back"
+            let gone = net_revoked_in(st, &batch_id);
+            let message = if gone > 0 {
+                format!("{message}(撤掉的 {gone} 條「一直允許」網路授權不會恢復)")
+            } else {
+                message
             };
             Err(Box::new(err(status, code, &message)))
         }
@@ -1005,6 +1084,28 @@ fn run_steps(
                 }
             }
             move_assignments(j, merge_list, keep)?;
+        }
+    }
+    if kind == "persona" {
+        // AP23: the merged uids' always-allow rows end last, after every step that can be put
+        // back, so a run stopped midway has revoked nothing (revoked rows never come back)
+        for g in groups {
+            for m in g["merge"].as_array().into_iter().flatten() {
+                let old_uid = m.as_str().unwrap_or_default();
+                let n = always_allow_rows(st, &[old_uid]).map_err(|()| "net_allow_unreadable")?;
+                let now = u64::try_from(at).unwrap_or(0);
+                j.step(
+                    "net_revoke",
+                    old_uid,
+                    &json!({"always": n}),
+                    &json!({"always": 0}),
+                    || {
+                        crate::net_allow::revoke_persona(&st.messages, old_uid, now)
+                            .map(|_| ())
+                            .map_err(|_| "net_revoke_failed")
+                    },
+                )?;
+            }
         }
     }
     Ok(())
@@ -1150,12 +1251,62 @@ fn undo_notes(data: &Path, batch_id: &str, seq: i64) -> Option<merge_notes::Took
     Some(merge_notes::take_back(&keep_dir, &c, &undo_dir))
 }
 
+/// AP23: how many always-allow rows a batch's `net_revoke` steps took back. A step left
+/// `pending` (revoke_persona stopped partway, or its done mark was not written) counts what is
+/// gone since (f163c L1 / c2f0b N1 on 9bfe2f1bc5): `before` minus the rows still there.
+fn net_revoked_in(st: &AppState, batch_id: &str) -> usize {
+    st.messages
+        .merge_steps(batch_id)
+        .unwrap_or_default()
+        .iter()
+        .filter(|s| s.op == "net_revoke")
+        .map(|s| {
+            let before = serde_json::from_str::<Value>(&s.before_json)
+                .ok()
+                .and_then(|b| b["always"].as_u64())
+                .map_or(0, |n| usize::try_from(n).unwrap_or(0));
+            let left = always_allow_rows(st, &[s.target.as_str()]).ok();
+            revoked_count(&s.state, before, left)
+        })
+        .sum()
+}
+
+/// One `net_revoke` step's count: a moved step took all of `before`; a pending one took what
+/// is no longer there (`left` unread ⇒ the whole `before`, never an under-count).
+fn revoked_count(step_state: &str, before: usize, left: Option<usize>) -> usize {
+    if step_state == "pending" {
+        before.saturating_sub(left.unwrap_or(0))
+    } else {
+        before
+    }
+}
+
 fn execute_undo(st: &AppState, batch: &MergeBatch) -> Result<Value, Box<Response>> {
+    // ebab8 11-26 01:20 (f163c N1 on 4acd150faf): claim the batch before any step moves; a
+    // second undo, or one racing this one, finds it taken
+    match st.messages.merge_batch_state(&batch.batch_id, "undoing") {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(Box::new(err(
+                StatusCode::CONFLICT,
+                "batch_state",
+                "這一批正在還原或已經還原",
+            )))
+        }
+        Err(_) => {
+            return Err(Box::new(err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "store",
+                "批次狀態寫入失敗",
+            )))
+        }
+    }
     let kept_changed = undo_steps(st, &batch.kind, &batch.batch_id).map_err(|()| {
+        leave_undoing(&st.messages, &batch.batch_id);
         Box::new(err(
             StatusCode::INTERNAL_SERVER_ERROR,
             "store",
-            "步驟讀取失敗",
+            "步驟讀取失敗，這一批可以再按還原",
         ))
     })?;
     let final_state = if kept_changed.is_empty() {
@@ -1163,12 +1314,29 @@ fn execute_undo(st: &AppState, batch: &MergeBatch) -> Result<Value, Box<Response
     } else {
         "partial_undo"
     };
-    let _ = st.messages.merge_batch_state(&batch.batch_id, final_state);
-    Ok(json!({
+    if !matches!(
+        st.messages.merge_batch_state(&batch.batch_id, final_state),
+        Ok(true)
+    ) {
+        leave_undoing(&st.messages, &batch.batch_id);
+        return Err(Box::new(err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "store",
+            "步驟已還原，批次狀態沒有寫進去",
+        )));
+    }
+    let retry = kept_changed.iter().filter(|k| k["retry"] == true).count();
+    let mut v = json!({
         "batch_id": batch.batch_id,
         "state": final_state,
         "kept_changed": kept_changed,
-    }))
+        "retry": retry,
+    });
+    if batch.kind == "persona" {
+        let n = net_revoked_in(st, &batch.batch_id);
+        v["net_allow"] = net_allow_part("not_restored", n);
+    }
+    Ok(v)
 }
 
 /// Put a batch's steps back, last first (its undo, or a run that stopped midway); what was
@@ -1180,11 +1348,9 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
     let mut kept_changed: Vec<Value> = Vec::new();
     // L1 (f163c REVIEW-macts da8e773f): a step is undone only when the store took the
     // put-back and the journal says so; else it is listed as kept and the batch is partial
-    let undone = |seq: i64| {
-        st.messages
-            .merge_step_state(batch_id, seq, "undone")
-            .is_ok()
-    };
+    // c2f0b L1 (4acd150faf): `Ok(false)` = the journal did not move the step (no such step,
+    // or not in a state that moves): that is not undone either
+    let undone = |seq: i64| journal_moved(&st.messages.merge_step_state(batch_id, seq, "undone"));
 
     for s in steps.iter().rev() {
         let state = match s.state.as_str() {
@@ -1212,13 +1378,25 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
                 let did = st.messages.alias_remove_batch(batch_id).is_ok();
                 settle(did, || undone(s.seq), &s.target, &mut kept_changed);
             }
-            "seat_next_persona" if state == StepState::Done => {
-                let now = st.messages.seat_next(&s.target).ok().flatten();
-                match now {
-                    Some(r)
-                        if r.batch_id == batch_id
-                            && r.persona_next.as_deref() == after["persona_next"].as_str() =>
-                    {
+            "seat_next_persona" => {
+                // 3e53b L1 (b018c906d6): a row that could not be read is not "no row" - a
+                // pending step would be skipped with its row still there; it is kept and listed
+                let now = match st.messages.seat_next(&s.target) {
+                    Ok(row) => row,
+                    Err(_) => {
+                        if state != StepState::Undone {
+                            settle(false, || false, &s.target, &mut kept_changed);
+                        }
+                        continue;
+                    }
+                };
+                let ours = now.as_ref().is_some_and(|r| {
+                    r.batch_id == batch_id
+                        && r.persona_next.as_deref() == after["persona_next"].as_str()
+                });
+                match (merge_plan::seat_back(state, ours), now) {
+                    (merge_plan::SeatBack::Skip, _) => {}
+                    (merge_plan::SeatBack::Restore, Some(r)) => {
                         let mut did = st
                             .messages
                             .seat_next_done(&s.target, batch_id, r.at)
@@ -1242,6 +1420,7 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
                     }
                     _ => kept_changed.push(json!({
                         "target": s.target,
+                        "kind": "seat_switched",
                         "why": "這位已經開會換過，或之後又排了別的換法",
                     })),
                 }
@@ -1266,7 +1445,7 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
                             settle(did, || undone(s.seq), &s.target, &mut kept_changed);
                         }
                         merge_plan::Back::Changed => {
-                            kept_changed.push(json!({"target": s.target, "why": "合併後已改過"}));
+                            kept_changed.push(json!({"target": s.target, "kind": "changed_after", "why": "合併後已改過"}));
                         }
                         merge_plan::Back::Skip => {}
                     }
@@ -1278,7 +1457,20 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
                 } else {
                     kept_changed.push(json!({
                         "target": s.target,
+                        "kind": "assign_changed",
                         "why": "這個指派合併後改過，沒有動它",
+                    }));
+                }
+            }
+            // AP23: revoked rows stay revoked; the step is closed and execute_undo says how many
+            "net_revoke" if state == StepState::Done => {
+                // f163c N1 (abce51ed53): a revoke never comes back, so a journal mark that did
+                // not take is listed without retry (a second undo would put nothing back)
+                if !undone(s.seq) {
+                    kept_changed.push(json!({
+                        "target": s.target,
+                        "kind": "net_not_restored",
+                        "why": "收回網路授權這一步沒能記成已還原(授權本來就不恢復)",
                     }));
                 }
             }
@@ -1287,6 +1479,7 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
                     if !t.changed.is_empty() {
                         kept_changed.push(json!({
                             "target": s.target,
+                            "kind": "notes_changed",
                             "why": "複製過去的筆記合併後改過，留在原地",
                             "files": t.changed,
                         }));
@@ -1303,13 +1496,49 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<Vec<Value>, (
     Ok(kept_changed)
 }
 
+/// c2f0b L1: a step counts as moved only when the journal says it moved (`Ok(true)`).
+fn journal_moved(r: &aib_store::Result<bool>) -> bool {
+    matches!(r, Ok(true))
+}
+
+/// f163c L1 (abce51ed53): an undo that stops after it claimed the batch hands it back as
+/// `partial_undo`, best effort, so a second undo can take it; left `undoing`, one store error
+/// would leave the batch never undone. `true` = the store took it.
+fn leave_undoing(db: &aib_store::MessageDb, batch_id: &str) -> bool {
+    matches!(db.merge_batch_state(batch_id, "partial_undo"), Ok(true))
+}
+
+/// The most batches handed back when aibd starts; an undo holds one batch at a time, so more
+/// than a few would be a store nobody recognises.
+const HAND_BACK_MAX: u32 = 1000;
+
+/// 3e53b L1 (REVIEW-mback62-sec 41f19115): an aibd that was ended (killed, a crash, the
+/// machine off) while an undo held a batch left it `undoing` for good: no undo takes an
+/// `undoing` batch, so it was neither undone nor able to be. One aibd runs on a machine, so a
+/// batch found `undoing` when aibd starts is the last run's, and each is handed back as
+/// `partial_undo`, which an undo takes again. The number handed back.
+pub fn hand_back_at_start(db: &aib_store::MessageDb) -> aib_store::Result<usize> {
+    let held = db.merge_batches(Some("undoing"), HAND_BACK_MAX)?;
+    Ok(held
+        .iter()
+        .filter(|b| leave_undoing(db, &b.batch_id))
+        .count())
+}
+
+/// The batch states merge_undo starts from: `done`, or a `partial_undo` tried again.
+fn undo_takes(state: &str) -> bool {
+    matches!(state, "done" | "partial_undo")
+}
+
 /// L1: a put-back counts only when the store took it (`did`) and the step was then marked
 /// undone; otherwise the target is listed as kept, so the batch ends `partial_undo`.
 fn settle(did: bool, marked: impl FnOnce() -> bool, target: &str, kept: &mut Vec<Value>) {
     if did && marked() {
         return;
     }
-    kept.push(json!({"target": target, "why": "這一步還原時寫入失敗，沒有倒回"}));
+    // ebab8 11-26 01:20: a write that failed may take on a second try (`retry`); a target
+    // changed since the merge (the other kept entries) stays as it is however often it runs
+    kept.push(json!({"target": target, "kind": "write_failed", "why": "這一步還原時寫入失敗，沒有倒回", "retry": true}));
 }
 
 /// M2: move one assignment back from the kept role to the merged one; `false` when it was
@@ -1395,7 +1624,7 @@ pub async fn log(st: AppState, body: Value) -> Response {
         let mut out = Vec::with_capacity(batches.len());
         for b in batches {
             let steps = st2.messages.merge_steps(&b.batch_id).unwrap_or_default();
-            let can_undo = b.state == "done" && b.keep_until.is_none_or(|k| now <= k);
+            let can_undo = undo_takes(&b.state) && b.keep_until.is_none_or(|k| now <= k);
             let steps_json: Vec<Value> = steps
                 .into_iter()
                 .map(|s| {
@@ -1456,7 +1685,9 @@ pub async fn undo(st: AppState, body: Value, by: String) -> Response {
         }
         Err(_) => return err(StatusCode::INTERNAL_SERVER_ERROR, "store", "讀取失敗"),
     };
-    if batch.state != "done" {
+    // a partial undo is undone again: the steps already back are skipped, a failed write is
+    // tried once more, a target changed since stays (ebab8 11-26 01:20)
+    if !undo_takes(&batch.state) {
         return err(StatusCode::CONFLICT, "batch_state", "這一批目前不能還原");
     }
     let now = now_i64();
@@ -1468,6 +1699,11 @@ pub async fn undo(st: AppState, body: Value, by: String) -> Response {
         let plan: Value = serde_json::from_str(&batch.plan_json).unwrap_or(Value::Null);
         let groups_len = plan["groups"].as_array().map_or(0, Vec::len);
         let (seats_next_open, days) = count_seats_and_days(&plan);
+        let net = if batch.kind == "persona" {
+            net_revoked_in(&st, &batch.batch_id)
+        } else {
+            0
+        };
         let Some(words) = merge_plan::window_text(
             &batch.kind,
             true,
@@ -1475,6 +1711,7 @@ pub async fn undo(st: AppState, body: Value, by: String) -> Response {
             seats_next_open,
             days,
             &batch.plan_sha,
+            net,
         ) else {
             return bad("window_too_long", "驗證視窗文字過長");
         };
@@ -1514,6 +1751,24 @@ mod tests {
     use super::settle;
 
     #[test]
+    fn a_revoke_stopped_partway_still_counts_the_rows_it_took() {
+        // f163c L1 / c2f0b N1 (9bfe2f1bc5): 2 rows, 1 taken, then the store failed
+        assert_eq!(
+            revoked_count("pending", 2, Some(1)),
+            1,
+            "reason: partial_revoke_unreported"
+        );
+        assert_eq!(revoked_count("pending", 2, Some(2)), 0);
+        assert_eq!(
+            revoked_count("pending", 2, None),
+            2,
+            "reason: unread_counted_as_none"
+        );
+        assert_eq!(revoked_count("done", 2, Some(2)), 2);
+        assert_eq!(revoked_count("undone", 3, Some(0)), 3);
+    }
+
+    #[test]
     fn a_put_back_counts_only_when_the_store_took_it_and_the_journal_says_undone() {
         let mut kept = Vec::new();
         settle(true, || true, "t1", &mut kept);
@@ -1522,6 +1777,137 @@ mod tests {
         settle(true, || false, "t3", &mut kept);
         let t: Vec<_> = kept.iter().map(|k| k["target"].clone()).collect();
         assert_eq!(t, vec!["t2", "t3"]);
+        // ebab8 11-26 01:20: a failed write is one a second undo may still take
+        assert!(
+            kept.iter().all(|k| k["retry"] == true),
+            "reason: write_failure_not_retryable {kept:?}"
+        );
+        // fc7f9 11-26 02:46: the page writes each kept entry from its kind
+        assert!(
+            kept.iter().all(|k| k["kind"] == "write_failed"),
+            "reason: kept_without_kind {kept:?}"
+        );
+    }
+
+    #[test]
+    fn a_step_counts_as_undone_only_when_the_journal_moved_it() {
+        // c2f0b L1 (4acd150faf): Ok(false) = the journal did not move the step
+        assert!(journal_moved(&Ok(true)));
+        assert!(!journal_moved(&Ok(false)), "reason: ok_false_counted");
+        assert!(!journal_moved(&Err(aib_store::StoreError::Invalid("x"))));
+    }
+
+    /// 3e53b L1 (REVIEW-mback62-sec 41f19115): what the last aibd left `undoing` is handed
+    /// back when aibd starts, and nothing else is touched.
+    #[test]
+    fn a_batch_the_last_aibd_left_undoing_is_handed_back_at_start() {
+        let d = tempfile::tempdir().unwrap();
+        let m = aib_store::MessageDb::open(&d.path().join("m.db")).unwrap();
+        let all: [(&str, i64); 5] = [
+            ("mb_run", 1),
+            ("mb_done", 2),
+            ("mb_held", 3),
+            ("mb_held2", 4),
+            ("mb_undone", 5),
+        ];
+        for (id, at) in all {
+            m.merge_batch_begin(MergeBatch {
+                batch_id: id.into(),
+                kind: "role".into(),
+                by_key: "page:test".into(),
+                at,
+                state: "run".into(),
+                plan_json: "{}".into(),
+                plan_sha: "0".repeat(64),
+                keep_until: None,
+            })
+            .unwrap();
+        }
+        for id in ["mb_done", "mb_held", "mb_held2", "mb_undone"] {
+            assert!(m.merge_batch_state(id, "done").unwrap());
+        }
+        for id in ["mb_held", "mb_held2", "mb_undone"] {
+            assert!(m.merge_batch_state(id, "undoing").unwrap());
+        }
+        assert!(m.merge_batch_state("mb_undone", "undone").unwrap());
+        assert_eq!(
+            hand_back_at_start(&m).unwrap(),
+            2,
+            "reason: not_handed_back"
+        );
+        let state = |id: &str| m.merge_batch(id).unwrap().unwrap().state;
+        for id in ["mb_held", "mb_held2"] {
+            assert_eq!(state(id), "partial_undo", "reason: left_undoing {id}");
+            assert!(undo_takes(&state(id)), "reason: never_undone_again {id}");
+        }
+        assert_eq!(
+            state("mb_run"),
+            "run",
+            "reason: a_running_batch_was_touched"
+        );
+        assert_eq!(state("mb_done"), "done", "reason: a_done_batch_was_touched");
+        assert_eq!(
+            state("mb_undone"),
+            "undone",
+            "reason: an_undone_batch_was_touched"
+        );
+        // a second start finds nothing held
+        assert_eq!(hand_back_at_start(&m).unwrap(), 0);
+        // and aibd does it where it opens the store, before it serves anything
+        let src = include_str!("server.rs").replace("\r\n", "\n");
+        let open = src.find("aib_store::MessageDb::open(&mp)").expect("open");
+        let bind = src.find("TcpListener::bind(cfg.bind)").expect("bind");
+        // only once this aibd holds the single-instance lock: a second aibd never gets here,
+        // so an undo the running one holds is not handed back under it (3e53b N1)
+        let lock = src
+            .find("let _lock = instance_lock_waiting(&run_dir.join(\"aibd.lock\")).await?;")
+            .expect("lock");
+        assert!(lock < open, "reason: store_opened_before_the_lock");
+        assert!(
+            src[open..bind].contains("crate::merge_acts::hand_back_at_start(&db)"),
+            "reason: not_run_at_start"
+        );
+    }
+
+    #[test]
+    fn an_undo_that_stops_after_its_claim_hands_the_batch_back_for_another_try() {
+        // f163c L1 (abce51ed53): a store error after the claim must not leave it undoing
+        let d = tempfile::tempdir().unwrap();
+        let m = aib_store::MessageDb::open(&d.path().join("m.db")).unwrap();
+        m.merge_batch_begin(MergeBatch {
+            batch_id: "mb_1".into(),
+            kind: "role".into(),
+            by_key: "page:test".into(),
+            at: 1,
+            state: "run".into(),
+            plan_json: "{}".into(),
+            plan_sha: "0".repeat(64),
+            keep_until: None,
+        })
+        .unwrap();
+        assert!(m.merge_batch_state("mb_1", "done").unwrap());
+        assert!(m.merge_batch_state("mb_1", "undoing").unwrap());
+        assert!(leave_undoing(&m, "mb_1"), "reason: claim_kept");
+        let b = m.merge_batch("mb_1").unwrap().unwrap();
+        assert!(
+            undo_takes(&b.state),
+            "reason: never_undone_again {}",
+            b.state
+        );
+        // nothing to hand back once the batch is not undoing
+        assert!(!leave_undoing(&m, "mb_1"));
+    }
+
+    #[test]
+    fn an_undo_starts_from_a_done_batch_or_a_partial_undo_tried_again() {
+        assert!(undo_takes("done"));
+        assert!(
+            undo_takes("partial_undo"),
+            "reason: partial_undo_not_retryable"
+        );
+        for s in ["run", "failed", "undoing", "undone", ""] {
+            assert!(!undo_takes(s), "reason: undo_from_{s}");
+        }
     }
 
     use super::*;
