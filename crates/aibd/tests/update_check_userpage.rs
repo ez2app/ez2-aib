@@ -5,12 +5,12 @@
 //! DESIGN-update-notice-08de5-1130 slice 2 (ebab8 11-23 09:11 standing rule: a built-in-page
 //! gate has an integration test and a knife). While a user folder page serves `/`, neither its
 //! own pairing nor a built-in credential is told whether a newer aibd is out (403 page_only);
-//! with the page gone, the built-in page is answered. `bridge.json` turns the check off, so this
+//! with the page gone, the built-in page is answered; a seat's token and no credential never are. `bridge.json` turns the check off, so this
 //! test sends nothing out. Its own test binary: the data folder is set once per process.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
-use harness::Daemon;
+use harness::{seat_dir, Daemon};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_built_in_page_is_told_about_a_newer_aibd() {
@@ -52,5 +52,23 @@ async fn only_the_built_in_page_is_told_about_a_newer_aibd() {
         r.body
     );
     assert_eq!(r.json["current"], env!("CARGO_PKG_VERSION"), "{}", r.body);
+
+    // 3e53b PREREAD-update-notice §3: a seat's token is refused, and so is no credential
+    let (seat, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
+    let tok = aibd::seat_token::tokens().issue(&seat).unwrap();
+    for (who, cred) in [("seat_token", Some(tok.as_str())), ("no_credential", None)] {
+        let r = d.call("POST", "/api/v1/act", cred, Some(&ask)).await;
+        assert!(
+            r.code == 401 || r.code == 403,
+            "reason: update_told_{who} {} {}",
+            r.code,
+            r.body
+        );
+        assert!(
+            !r.body.contains("disabled"),
+            "reason: answered_{who} {}",
+            r.body
+        );
+    }
     d.shutdown().await;
 }

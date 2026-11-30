@@ -27,8 +27,13 @@ pub const KIND: &str = "update_check";
 pub const REPO: &str = "ez2app/ez2-aib";
 /// Only tags of aibd's releases count.
 pub const TAG_PREFIX: &str = "aibd-v";
-/// The most of GitHub's answer read; ten releases are about 60 KB.
-pub const BODY_MAX: u64 = 256 * 1024;
+/// The most of GitHub's answer read. Each release carries its whole notes: ten were 160 KB on
+/// 11-30 (3e53b PREREAD-update-notice L1), so five are asked for and 1 MB leaves room to grow.
+pub const BODY_MAX: u64 = 1024 * 1024;
+/// How many of the newest releases are asked for.
+pub const PER_PAGE: u32 = 5;
+/// curl's exit code when the answer is bigger than `--max-filesize`.
+const CURL_TOO_BIG: i32 = 63;
 /// The most one ask may take.
 pub const TIME_MAX_S: u64 = 20;
 /// How long an answer is kept before the page's next ask goes out again (6 h).
@@ -43,7 +48,7 @@ pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 /// The list of the repository's newest releases.
 pub fn releases_url() -> String {
-    format!("https://api.github.com/repos/{REPO}/releases?per_page=10")
+    format!("https://api.github.com/repos/{REPO}/releases?per_page={PER_PAGE}")
 }
 
 /// The release page the page may open, from a checked tag.
@@ -185,6 +190,9 @@ pub fn fetch() -> Result<Value, String> {
         .stderr(Stdio::null())
         .output()
         .map_err(|_| "curl_not_started".to_owned())?;
+    if out.status.code() == Some(CURL_TOO_BIG) {
+        return Err("answer_too_big".into());
+    }
     if !out.status.success() {
         return Err("fetch_failed".into());
     }
@@ -301,6 +309,17 @@ mod tests {
         assert_eq!(tag, "aibd-v0.2.0-preview.12");
         assert_eq!(v, parse("0.2.0-preview.12").unwrap());
         assert_eq!(newest(&json!({"message": "rate limited"})), None);
+        // 3e53b PREREAD-update-notice §1a: only the whole tag shape aibd-v<x.y.z>[-preview.N]
+        for tag in [
+            "untagged-5238417fbad0be1e4df5",
+            "aibd-v0.2.0-preview.99 ",
+            "aibd-v0.2.0-preview.99/../x",
+            "aibd-vjavascript:alert(1)",
+            "aibd-v0.2.0-rc.1",
+            "xaibd-v0.2.0",
+        ] {
+            assert_eq!(newest(&json!([rel(tag, true, false)])), None, "{tag}");
+        }
     }
 
     /// UC4: the page gets the tag's version and a link built from the tag, never GitHub's link or
@@ -360,7 +379,7 @@ mod tests {
             &a[a.len() - 2..],
             [
                 "--url",
-                "https://api.github.com/repos/ez2app/ez2-aib/releases?per_page=10"
+                "https://api.github.com/repos/ez2app/ez2-aib/releases?per_page=5"
             ]
         );
         assert!(!a
