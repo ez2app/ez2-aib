@@ -60,6 +60,10 @@ python3 -I scripts/knife.py crates/aibd/tests/page_tree.rs '.arg("--no-concurren
 k 'if (added > 0 && typeof guideNudge === '\''function'\'') guideNudge();' ''
 # SR25 每一批輸出都排一次重讀
 k 'if (S.gNudge || !gFirstWaiting()) return;' 'if (!gFirstWaiting()) return;'
+# SR26 正在讀的那一次沒等(拿舊結果就算了)
+k 'if (S.gBusy) { S.gBusy.then(go, go); return; } S.gNudge = null;' 'S.gNudge = null;'
+# SR27 重讀後旗標沒清
+k 'return; } S.gNudge = null; guideLoad()' 'return; } guideLoad()'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-pv12five-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-pv12five-fc7f9: 全咬"
