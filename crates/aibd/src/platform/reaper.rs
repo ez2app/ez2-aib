@@ -64,12 +64,23 @@ fn subreaper_on(set: Result<(), ()>, got: Result<bool, ()>) -> bool {
     matches!((set, got), (Ok(()), Ok(true)))
 }
 
+/// One line to aibd on the report pipe (fd 3), when there is one.
+#[cfg(target_os = "linux")]
+fn say(report: &mut Option<std::fs::File>, line: &str) {
+    use std::io::Write;
+    if let Some(f) = report.as_mut() {
+        let _ = f.write_all(format!("{line}\n").as_bytes());
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn run(args: &[OsString]) -> u8 {
     use nix::errno::Errno;
     use nix::sys::prctl;
     use nix::sys::signal::{raise, SigSet, Signal};
     use nix::sys::wait::{waitpid, WaitStatus};
+    // C1 / C3: the pipe only this process was given; close-on-exec from here on
+    let mut report = aib_sys::report_fd::take_fd3();
     let Some((program, rest)) = args.split_first() else {
         return NOT_STARTED;
     };
@@ -81,9 +92,11 @@ fn run(args: &[OsString]) -> u8 {
         return NOT_STARTED;
     }
     let set = prctl::set_child_subreaper(true).map_err(|_| ());
-    if !subreaper_on(set, prctl::get_child_subreaper().map_err(|_| ())) {
-        eprintln!("aibd reaper: subreaper_off");
-        return NOT_STARTED;
+    // C3: ON / OFF is said once, before the seat starts; a read-back that fails still starts it
+    if subreaper_on(set, prctl::get_child_subreaper().map_err(|_| ())) {
+        say(&mut report, ON);
+    } else {
+        say(&mut report, "OFF:subreaper");
     }
     let Ok(seat) = std::process::Command::new(program).args(rest).spawn() else {
         return NOT_STARTED;
@@ -91,17 +104,23 @@ fn run(args: &[OsString]) -> u8 {
     let Ok(raw) = i32::try_from(seat.id()) else {
         return NOT_STARTED;
     };
+    let start = start_of(seat.id()).unwrap_or(0);
     let root = nix::unistd::Pid::from_raw(raw);
     // the seat is waited for below with everything adopted; its Child is never waited on
     let mut end = None;
     loop {
         match waitpid(None, None) {
-            Ok(s) if s.pid() == Some(root) => end = Some(s),
+            Ok(s) if s.pid() == Some(root) => {
+                // C1: aibd knows at once, not when the last adopted one ends
+                say(&mut report, &exited_line(seat.id(), start, &s));
+                end = Some(s);
+            }
             Ok(_) | Err(Errno::EINTR) => {}
             // no child left: the seat and all it left behind have ended
             Err(_) => break,
         }
     }
+    say(&mut report, DONE);
     match end {
         Some(WaitStatus::Exited(_, code)) => u8::try_from(code).unwrap_or(1),
         Some(WaitStatus::Signaled(_, sig, _)) => {
@@ -115,10 +134,271 @@ fn run(args: &[OsString]) -> u8 {
     }
 }
 
+/// `exited <pid> <start> code <n>` / `exited <pid> <start> sig <n>`.
+#[cfg(target_os = "linux")]
+fn exited_line(pid: u32, start: u64, s: &nix::sys::wait::WaitStatus) -> String {
+    use nix::sys::wait::WaitStatus;
+    match s {
+        WaitStatus::Signaled(_, sig, _) => format!("exited {pid} {start} sig {}", *sig as i32),
+        WaitStatus::Exited(_, c) => format!("exited {pid} {start} code {c}"),
+        _ => format!("exited {pid} {start} unknown"),
+    }
+}
+
 #[cfg(not(target_os = "linux"))]
 fn run(args: &[OsString]) -> u8 {
     let _ = args;
     NOT_STARTED
+}
+
+/// The first line: the reaper is the subreaper.
+const ON: &str = "ON";
+/// The last line: no child left.
+const DONE: &str = "done";
+
+/// `/proc/<pid>/stat`: (state, start time in clock ticks); `None` once it is gone.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn stat_of(pid: u32) -> Option<(String, u64)> {
+    let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    parse_stat(&s)
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_stat(s: &str) -> Option<(String, u64)> {
+    // fields after the name (which may hold spaces and `)`): state is field 3, start 22
+    let f: Vec<&str> = s[s.rfind(')')? + 1..].split_whitespace().collect();
+    Some((f.first()?.to_string(), f.get(19)?.parse().ok()?))
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn start_of(pid: u32) -> Option<u64> {
+    stat_of(pid).map(|(_, s)| s)
+}
+
+/// C5: aibd's own check of an `exited` line: the seat's pid is gone, a zombie, or another
+/// process now (a different start). Anything else = the line is not believed.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn seat_gone(now: Option<(String, u64)>, start: u64) -> bool {
+    match now {
+        None => true,
+        Some((state, s)) => state == "Z" || (start != 0 && s != start),
+    }
+}
+
+/// What one `exited` line says, when it is well formed.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_exited(line: &str) -> Option<(u32, u64, super::tree::RootEnd)> {
+    let mut f = line.strip_prefix("exited ")?.split(' ');
+    let pid = f.next()?.parse().ok()?;
+    let start = f.next()?.parse().ok()?;
+    let kind = f.next()?;
+    let n: i32 = f.next()?.parse().ok()?;
+    if f.next().is_some() {
+        return None;
+    }
+    let end = match kind {
+        "code" => super::tree::RootEnd {
+            code: Some(n),
+            signal: None,
+        },
+        "sig" => super::tree::RootEnd {
+            code: None,
+            signal: Some(n),
+        },
+        _ => return None,
+    };
+    Some((pid, start, end))
+}
+
+#[derive(Default)]
+struct State {
+    /// The first line: `Some(true)` = ON.
+    first: Option<bool>,
+    done: bool,
+    eof: bool,
+    /// C5: the seat as aibd itself read it (pid, start), not as any line says.
+    seat: Option<(u32, u64)>,
+    /// An `exited` line read before the seat was known: (pid, end).
+    pending: Option<(u32, super::tree::RootEnd)>,
+}
+
+/// What a seat's reaper has said on its pipe, read by one aibd thread.
+pub struct Reports {
+    st: std::sync::Mutex<State>,
+    cv: std::sync::Condvar,
+    on_exit: Box<dyn Fn(super::tree::RootEnd) + Send + Sync>,
+}
+
+impl Reports {
+    fn new(on_exit: Box<dyn Fn(super::tree::RootEnd) + Send + Sync>) -> Self {
+        Reports {
+            st: std::sync::Mutex::new(State::default()),
+            cv: std::sync::Condvar::new(),
+            on_exit,
+        }
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+        let mut g = self.st.lock().unwrap_or_else(|e| e.into_inner());
+        let t = f(&mut g);
+        drop(g);
+        self.cv.notify_all();
+        t
+    }
+
+    /// C3: ON said first, within `timeout`; otherwise (OFF, nothing, a closed pipe) false.
+    #[allow(clippy::disallowed_methods)] // one wake-up on the line or the deadline
+    pub fn on(&self, timeout: std::time::Duration) -> bool {
+        let g = self.st.lock().unwrap_or_else(|e| e.into_inner());
+        let (g, _) = self
+            .cv
+            .wait_timeout_while(g, timeout, |s| s.first.is_none() && !s.eof)
+            .unwrap_or_else(|e| e.into_inner());
+        g.first == Some(true)
+    }
+
+    /// C4: the reaper said it is done (nothing left under it), waiting up to `timeout` for
+    /// the line or the pipe's end.
+    #[allow(clippy::disallowed_methods)] // one wake-up on the line or the deadline
+    pub fn done(&self, timeout: std::time::Duration) -> bool {
+        let g = self.st.lock().unwrap_or_else(|e| e.into_inner());
+        let (g, _) = self
+            .cv
+            .wait_timeout_while(g, timeout, |s| !s.done && !s.eof)
+            .unwrap_or_else(|e| e.into_inner());
+        g.done
+    }
+
+    /// C5: the seat is the reaper's earliest child (what it adopts later descends from the
+    /// seat, so started after it), read by aibd from /proc, never from a line.
+    pub fn find_seat(&self, reaper: u32) {
+        let op = crate::timers::TREE_CANCEL_WAIT.begin(Some(
+            std::time::Instant::now() + std::time::Duration::from_secs(2),
+        ));
+        loop {
+            let seat = children_of(reaper)
+                .into_iter()
+                .filter_map(|c| start_of(c).map(|s| (c, s)))
+                .min_by_key(|&(_, s)| s);
+            if let Some(seat) = seat {
+                self.seat_is(seat);
+                return;
+            }
+            // the seat already ended before it could be read: its end comes with the reaper's
+            if self.with(|s| s.pending.is_some() || s.eof) || !op.tick() {
+                return;
+            }
+        }
+    }
+
+    fn seat_is(&self, seat: (u32, u64)) {
+        let pending = self.with(|s| {
+            s.seat = Some(seat);
+            s.pending.take()
+        });
+        if let Some((pid, end)) = pending {
+            self.exited(pid, end);
+        }
+    }
+
+    /// An `exited` line: believed only for the seat aibd read, gone or a zombie now (C5).
+    fn exited(&self, pid: u32, end: super::tree::RootEnd) {
+        let seat = self.with(|s| {
+            if s.seat.is_none() {
+                s.pending = Some((pid, end));
+            }
+            s.seat
+        });
+        if let Some((seat_pid, start)) = seat {
+            if pid == seat_pid && seat_gone(stat_of(pid), start) {
+                (self.on_exit)(end);
+            }
+        }
+    }
+
+    /// One line read from the pipe.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    fn line(&self, l: &str) {
+        let first = self.with(|s| {
+            if s.first.is_some() {
+                return false;
+            }
+            s.first = Some(l == ON);
+            true
+        });
+        if first {
+            return;
+        }
+        if l == DONE {
+            self.with(|s| s.done = true);
+        } else if let Some((pid, _, end)) = parse_exited(l) {
+            self.exited(pid, end);
+        }
+    }
+}
+
+/// The reaper's children (`/proc/<pid>/task/<pid>/children`; the reaper has one thread).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn children_of(pid: u32) -> Vec<u32> {
+    std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+        .unwrap_or_default()
+        .split_whitespace()
+        .filter_map(|c| c.parse().ok())
+        .collect()
+}
+
+/// The pipe set up for one seat's reaper, before it is started.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct Pending {
+    read: std::fs::File,
+    write: std::fs::File,
+}
+
+/// Linux, with a reaper: a report pipe for `cmd`'s child (its fd 3). Otherwise `None`.
+#[cfg(target_os = "linux")]
+pub fn prepare(cmd: &mut std::process::Command) -> Option<Pending> {
+    use std::os::fd::AsRawFd;
+    exe()?;
+    let (r, w) = nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC).ok()?;
+    aib_sys::report_fd::give_as_fd3(cmd, w.as_raw_fd());
+    Some(Pending {
+        read: r.into(),
+        write: w.into(),
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn prepare(cmd: &mut std::process::Command) -> Option<Pending> {
+    let _ = cmd;
+    None
+}
+
+impl Pending {
+    /// After the reaper started: aibd's write end is closed and one thread reads the lines.
+    /// `None` when the thread could not start (the seat then reads as without a reaper).
+    pub fn started(
+        self,
+        on_exit: Box<dyn Fn(super::tree::RootEnd) + Send + Sync>,
+    ) -> Option<std::sync::Arc<Reports>> {
+        use std::io::BufRead;
+        drop(self.write);
+        let r = std::sync::Arc::new(Reports::new(on_exit));
+        let r2 = r.clone();
+        let read = self.read;
+        std::thread::Builder::new()
+            .name("aibd-reaper-report".into())
+            .spawn(move || {
+                for l in std::io::BufReader::new(read).lines() {
+                    let Ok(l) = l else {
+                        break;
+                    };
+                    r2.line(&l);
+                }
+                r2.with(|s| s.eof = true);
+            })
+            .ok()?;
+        Some(r)
+    }
 }
 
 #[cfg(test)]
@@ -134,6 +414,75 @@ mod tests {
         );
         assert!(!subreaper_on(Ok(()), Err(())), "reason: read_back_ignored");
         assert!(!subreaper_on(Err(()), Ok(true)), "reason: set_ignored");
+    }
+
+    #[test]
+    fn an_exited_line_is_believed_only_when_the_seat_is_gone() {
+        assert!(seat_gone(None, 5), "gone");
+        assert!(seat_gone(Some(("Z".into(), 5)), 5), "zombie");
+        assert!(
+            seat_gone(Some(("S".into(), 9)), 5),
+            "pid now another process"
+        );
+        assert!(
+            !seat_gone(Some(("S".into(), 5)), 5),
+            "reason: running_seat_taken_as_exited"
+        );
+        assert!(
+            !seat_gone(Some(("R".into(), 5)), 0),
+            "reason: no_start_taken"
+        );
+        let e = parse_exited("exited 12 34 sig 10").unwrap();
+        assert_eq!((e.0, e.1, e.2.code, e.2.signal), (12, 34, None, Some(10)));
+        let e = parse_exited("exited 12 34 code 7").unwrap();
+        assert_eq!((e.2.code, e.2.signal), (Some(7), None));
+        for bad in [
+            "exited 12 34 code",
+            "exited x 34 code 1",
+            "exited 1 2 code 1 9",
+            "ON",
+        ] {
+            assert!(parse_exited(bad).is_none(), "{bad}");
+        }
+        let s = "77 (a ) b) S 1 77 77 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 4242 1 2";
+        assert_eq!(parse_stat(s), Some(("S".to_string(), 4242)));
+    }
+
+    #[test]
+    fn only_the_first_line_says_on_and_only_the_seat_aibd_read_can_end() {
+        let ended = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let reports = |e: &std::sync::Arc<std::sync::atomic::AtomicBool>| {
+            let e = e.clone();
+            Reports::new(Box::new(move |_| {
+                e.store(true, std::sync::atomic::Ordering::SeqCst)
+            }))
+        };
+        let r = reports(&ended);
+        r.line("OFF:subreaper");
+        r.line(ON);
+        assert!(!r.on(std::time::Duration::ZERO), "reason: late_on_taken");
+        let r = reports(&ended);
+        r.line(ON);
+        assert!(r.on(std::time::Duration::ZERO));
+        assert!(!r.done(std::time::Duration::ZERO));
+        // a pid that is gone but is not the seat aibd read: not believed
+        r.seat_is((u32::MAX - 1, 5));
+        r.line("exited 4294967293 1 code 0");
+        assert!(
+            !ended.load(std::sync::atomic::Ordering::SeqCst),
+            "reason: other_pid_taken"
+        );
+        // the seat itself, gone: believed, also when the line came before the seat was read
+        let r = reports(&ended);
+        r.line(ON);
+        r.line("exited 4294967294 1 code 0");
+        r.seat_is((u32::MAX - 1, 5));
+        assert!(
+            ended.load(std::sync::atomic::Ordering::SeqCst),
+            "reason: seat_end_lost"
+        );
+        r.line(DONE);
+        assert!(r.done(std::time::Duration::ZERO));
     }
 
     #[test]
