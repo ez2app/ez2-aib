@@ -50,6 +50,7 @@ pub mod create;
 pub mod customer;
 pub mod edge;
 pub mod errsum;
+pub mod facts;
 pub mod fpkey;
 pub mod fploader;
 pub mod fresh;

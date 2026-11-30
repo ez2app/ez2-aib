@@ -262,7 +262,7 @@ pub fn last_text(last: &[(u32, backup::Last)]) -> String {
 }
 
 /// `text` written to a new file beside `path`, synced, made 0644 and renamed over `path`.
-fn write_whole(path: &str, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_whole(path: &str, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
     let tmp = format!("{path}.new");

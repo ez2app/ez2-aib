@@ -53,3 +53,13 @@ hk backupcmd.rs '            backup::Last::Unknown => return "unknown\n".to_owne
 hk errorscmd.rs '        let rec: Value = serde_json::from_str(&fs::read_to_string(&path).ok()?).ok()?;' \
    '        let Some(rec) = fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue }; // knife' \
    a_records_folder_that_cannot_be_read_gives_no_words_at_all
+# FA1 a version with letters or words in it (a plugin's filter, a PHP error) reaches the card
+fk() { python3 -I scripts/knife.py crates/aib-cloud/src/facts.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-cloud --locked --lib "$3"; }
+fk '            .all(|p| !p.is_empty() && p.len() <= 4 && p.bytes().all(|c| c.is_ascii_digit()));' \
+   '            .all(|p| !p.is_empty() && p.len() <= 400); // knife' \
+   only_a_plain_version_is_written
+# FA2 a site record that cannot be read is skipped, and the file names fewer sites than there are
+hk factscmd.rs '        let rec: Value = serde_json::from_str(&fs::read_to_string(&path).ok()?).ok()?;' \
+   '        let Some(rec) = fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue }; // knife' \
+   records_that_cannot_all_be_read_give_no_list
