@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: job=aibd-knives
+# aib-knives: os=any
 # RC1-RC10 (6770f 11-29; IFACE-site-first r3 / r4, 3e53b PRE-READ-site-first-r3-reach-after-register L2 L3 (c)): what an ssh
 # that ended means, what of it leaves the paired page, what may go on, and when a check connects at all.
 # Each knife, put in, must turn its test red. Run from the repo root.
@@ -16,20 +16,16 @@ rc '            (true, false) => Code::HopRefused,' \
    '            (true, false) => Code::TargetRefused, // knife' \
    an_ssh_that_ended_is_one_of_seven_and_a_wrong_host_key_is_never_unreachable
 # RC3 a refusal that does not tell its side is guessed
-rc '            _ => Code::Other,
-        };' \
-   '            _ => Code::HopRefused, // knife
-        };' \
+rc '        return match (*user == hop_user, *user == target_user) {' \
+   '        return match (*user == hop_user || true, *user == target_user) { // knife' \
    an_ssh_that_ended_is_one_of_seven_and_a_wrong_host_key_is_never_unreachable
 # RC4 which side refused leaves the paired page
 rc '        Some(_) => "not_ok",' \
    '        Some(c) => c.as_str(), // knife' \
    only_three_words_leave_the_paired_page_and_only_ok_opens
 # RC5 a host seat is asked for though the check did not get in
-rc '    code == Code::Ok
-}' \
-   '    code == Code::Ok || code == Code::Unreachable // knife
-}' \
+rc '    code == Code::Ok' \
+   '    code == Code::Ok || code == Code::Unreachable // knife' \
    only_three_words_leave_the_paired_page_and_only_ok_opens
 # RC6 a wrong host key may be tried again
 rc '    !matches!(code, Code::Ok | Code::HostkeyMismatch)' \
@@ -48,8 +44,6 @@ rc '            if p == pin_now && now >= *at && now - *at < REUSE_SECS {' \
    '            if p == pin_now && now >= *at && now - *at < REUSE_SECS * 100 { // knife' \
    one_check_a_row_at_a_time_and_a_fresh_answer_is_used_again
 # RC10 a check that never said it ended holds its row for good (3e53b L1 on 01f3db9d7d)
-rc '            if now < *since || now - *since <= HELD_SECS {
-                return Turn::Busy;' \
-   '            if now < *since || now - *since <= HELD_SECS || true { // knife
-                return Turn::Busy;' \
+rc '            if now < *since || now - *since <= HELD_SECS {' \
+   '            if now < *since || now - *since <= HELD_SECS || true { // knife' \
    one_check_a_row_at_a_time_and_a_fresh_answer_is_used_again
