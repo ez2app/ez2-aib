@@ -243,7 +243,7 @@ fn a_false_exited_line_is_not_believed_while_the_seat_runs() {
     let f = tmp.path().join("seat pid");
     let mut h = seat(
         "s-reaper-c5",
-        "echo \"exited $$ 0 code 0\" > /proc/$PPID/fd/3 && echo $$ > \"$1\"; exec sleep 30",
+        "echo \"exited $$ 0 code 0\" > /proc/$PPID/fd/3 2>/dev/null; echo $$ > \"$1\"; exec sleep 30",
         &f,
     );
     let _ = pid_in(&f);
@@ -253,4 +253,30 @@ fn a_false_exited_line_is_not_believed_while_the_seat_runs() {
         "reason: fake_exit_taken"
     );
     let _ = h.cleanup(Duration::from_millis(500)).unwrap();
+}
+
+/// r2b M1: the seat cannot open its reaper's pipe through /proc (the reaper is not dumpable),
+/// while aibd still reads which processes are under it.
+#[test]
+fn the_seat_cannot_open_its_reapers_pipe() {
+    reaper_on();
+    let tmp = tempfile::tempdir().unwrap();
+    let f = tmp.path().join("open");
+    let mut h = seat(
+        "s-reaper-dump",
+        "if : > /proc/$PPID/fd/3 2>/dev/null; then r=opened; else r=denied; fi; \\
+         echo $r > \"$1.t\" && mv \"$1.t\" \"$1\"; exec sleep 30",
+        &f,
+    );
+    let reaper = h.root_pid();
+    let mut got = String::new();
+    within(10, "no_result", || {
+        got = std::fs::read_to_string(&f).unwrap_or_default();
+        !got.is_empty()
+    });
+    let kids = std::fs::read_to_string(format!("/proc/{reaper}/task/{reaper}/children"))
+        .unwrap_or_default();
+    let _ = h.cleanup(Duration::from_millis(500)).unwrap();
+    assert_eq!(got.trim(), "denied", "reason: pipe_open_to_seat");
+    assert!(!kids.trim().is_empty(), "reason: children_unreadable");
 }
