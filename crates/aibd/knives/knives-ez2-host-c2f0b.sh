@@ -59,3 +59,11 @@ ez ez2_host.rs '        ["-o".into(), format!("CertificateFile={cert}"), "-T".in
 ez ez2_host.rs '    let Some(ticket) = req.ticket else {' \
   '    let Some(ticket) = req.ticket.or(Some(String::new())) else { // knife' \
   a_test_code_becomes_a_card_only_with_the_owners_fingerprint '--test ez2_host_page'
+# EZT1 (3e53b REVIEW-fc7f9-ez2fix-vertip L1) a type word broken by the paste's fold is not joined back
+ez ez2_host.rs '    while head.len() < TYPE.len() {' \
+  '    while head.is_empty() { // knife' \
+  ez2_host::tests::a_test_code_is_read_from_the_certificate_itself --lib
+# EZT2 (same) the joined first words are taken without being exactly the type
+ez ez2_host.rs '    if head != TYPE {' \
+  '    if !head.starts_with(TYPE) { // knife' \
+  ez2_host::tests::a_test_code_is_read_from_the_certificate_itself --lib
