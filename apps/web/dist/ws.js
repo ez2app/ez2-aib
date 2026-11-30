@@ -4923,9 +4923,9 @@
     // 519d0 06:45 第 3 點(0eed7 VERIFY-pv6 L):頂端件數與右欄「待人決策」讀同一份數(evCount(1));
     // 這裡列的是 andy: 卡,右欄另有的(席開的卡、要指紋的建議…)寫一行帶過去
     const rdc = typeof rdCardHtml === 'function' ? rdCardHtml() : ''; // ebab8 22:48:補登卡也算一件,徽章數字要算進去
-    const ezal = typeof ezAlertHtml === 'function' ? ezAlertHtml() : '', ezn = ezal ? (ezal.match(/data-ez="ack"/g) || []).length : 0; // 批 1 Ez2 主機提醒(定稿第 16 節)也算件數
+    const ezal = typeof ezAlertHtml === 'function' ? ezAlertHtml() : ''; // 批 1 Ez2 主機提醒(定稿第 16 節)
     const rd = rdc + ezal; // 兩張卡都畫在頂端同一處
-    const all = Math.max(n, evCount(1, evByCls())) + (rdc ? 1 : 0) + ezn, rest = all - n - (rdc ? 1 : 0) - ezn;
+    const all = Math.max(n, evCount(1, evByCls())) + (rd ? 1 : 0), rest = all - n - (rd ? 1 : 0); // 頂端的卡(補登卡 / Ez2 主機提醒)整張算一件
     if (!all && !S.dqDone.length && !prog && !present().length && !rd) return '';
     const open = S.dqOpen === true;
     const act = L.filter((x) => x.tag === '決定' || x.tag === '出手').length;
@@ -10136,7 +10136,7 @@
   }
   function hsCardHtml(h) {
     const ezHas = typeof ezS === 'function' && (ezS().list || []).length > 0;
-    if (ezHas && hsStep(h).st !== 'ok' && S.hs.open !== h.id) return `<div class="hsc quiet"><button type="button" class="hsct" data-hsx="${esc(h.id)}" aria-expanded="false" title="${esc(hsLine(h))}"><span class="hsch"><span class="hscd"></span><b class="hscn">${esc(h.name)}</b><span class="hscs">${esc(ezW('srvQuiet'))}</span></span></button></div>`;
+    if (ezHas && hsStep(h).st !== 'ok' && S.hs.open !== h.id) return `<div class="hsc quiet"><button type="button" class="hsct" data-hsx="${esc(h.id)}" aria-expanded="false" title="${esc(hsLine(h))}"><span class="hsch"><span class="hscd"></span><b class="hscn">${esc(String(h.name || ''))}</b><span class="hscs">${esc(ezW('srvQuiet'))}</span></span></button></div>`;
     const H = S.hs, P = hsStep(h), open = H.open === h.id, R = H.reach && H.reach.name === h.name ? H.reach : null, G = S.hreach || {};
     const stTxt = { ok: hsW('stOk'), key: hsW('stKey'), none: hsW('stKey'), bad: hsW('stBad') }[P.st];
     const pill = (n, w, s) => `<i class="hsp ${s}">${s === 'ok' ? '✓' : s === 'bad' ? '✗' : n} ${esc(w)}</i>`;

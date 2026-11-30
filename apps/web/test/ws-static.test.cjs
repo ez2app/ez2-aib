@@ -5524,7 +5524,7 @@ lateChecks.push((async () => {
     await p.F.ezClick({ closest: () => ({ dataset: { ez: 'ack', ezal: id2 } }) }); L = p.F.ezAlerts();
     ok(L.length === 1 && JSON.parse(store['aib.ez.alert.seen']).includes(id2), 'reason: ez_alert_ack_remembered');
     const p2 = mk(); p2.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } }; p2.F.ezS().list = [Object.assign({}, row, { expires_at: soon })]; ok(p2.F.ezAlerts().length === 1, 'reason: ez_alert_works_without_storage');
-    ok(ws.includes("const all = Math.max(n, evCount(1, evByCls())) + (rdc ? 1 : 0) + ezn,") && ws.includes('const rd = rdc + ezal;'), 'reason: ez_alert_counted_in_badge');
+    ok(ws.includes("const all = Math.max(n, evCount(1, evByCls())) + (rd ? 1 : 0), rest = all - n - (rd ? 1 : 0);") && ws.includes('const rd = rdc + ezal;'), 'reason: ez_alert_counted_in_badge');
   }
   q.reply.ez2_host_run = ezE('ez2_refused'); delete q.F.ezS().run.h1; q.F.ezHtml(); await tick(); await tick(); ok(q.F.ezHtml().includes('主機不允許這個動作'), 'reason: ez_run_error_words');
   for (const [state, want] of [['expired', '測試碼已過期'], ['no_endpoint', '還沒準備好']]) { q.F.ezS().list[0].state = state; ok(/data-ezt="sites"[^>]* disabled/.test(q.F.ezHtml()) && q.F.ezHtml().includes(want), 'reason: ez_card_state ' + state); }
