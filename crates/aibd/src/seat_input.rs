@@ -1159,6 +1159,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::managed_host_web::ADD
             | crate::managed_host_web::REMOVE),
         ) => {
+            if crate::managed_host_web::only_carried(held_as_user_page(&page).await, page.carried) {
+                return crate::managed_host_web::refuse_pair_carried();
+            }
             if held_as_user_page(&page).await || page.carried {
                 return crate::managed_host_web::refuse_page_only();
             }
@@ -1196,6 +1199,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // B4 (IFACE-site-first-6770f-1128 r1): the signed open-a-site sheet's container registered
         // as a test container; the built-in page in this pairing only, then the owner's fingerprint
         Some(crate::site_register::KIND) => {
+            if crate::managed_host_web::only_carried(held_as_user_page(&page).await, page.carried) {
+                return crate::site_register::pair_carried();
+            }
             if held_as_user_page(&page).await || page.carried {
                 return crate::site_register::page_only();
             }
