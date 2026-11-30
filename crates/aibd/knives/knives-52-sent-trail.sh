@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# 送回倉 second slice knives SBT1-SBT10, SB11-SB12 (a9136 11-20, N-webonly-c6-merge; 519d0 22:19:
+# 送回倉 second slice knives SBT1-SBT10, SB11-SB12, SBT13-SBT16 (a9136 11-20, N-webonly-c6-merge; 519d0 22:19:
 # sent → pushed → pr_opened, a failed step is asked again, main is reached through a pull
 # request only; 5d33a N4: one send asks the fingerprint at one place).
 set -eo pipefail
@@ -56,3 +56,19 @@ kn send_back.rs '    if !stem.starts_with("web/") {' \
 kn send_back.rs '            crate::owner_ok::Asked::Unavailable(why) => {' \
    '            crate::owner_ok::Asked::Unavailable(_) if true => crate::repos::asked(&ask), crate::owner_ok::Asked::Unavailable(why) => {' \
    send_back::tests::one_send_asks_the_fingerprint_at_one_place
+# SBT13 a trail that does not parse is written over without a copy (5d33a N1, REVIEW-webmerge2)
+kn sent_trail.rs '        if f.write_all(&b).and_then(|()| f.sync_all()).is_ok() {' \
+   '        if f.write_all(&b[..0]).and_then(|()| f.sync_all()).is_ok() {' \
+   sent_trail::tests::a_trail_that_does_not_parse_is_kept_before_it_is_written_over
+# SBT14 a bad trail that could not be kept is written over anyway (08de5 REVIEW-senttrail-r2 M1)
+kn sent_trail.rs '    if !keep_bad(data) {' \
+   '    if !keep_bad(data) && data.as_os_str().is_empty() {' \
+   sent_trail::tests::a_bad_trail_that_cannot_be_kept_is_not_written_over
+# SBT15 the same bad text is kept again beside its first copy (08de5 REVIEW-senttrail-r2 L1)
+kn sent_trail.rs '        if std::fs::read(&p).is_ok_and(|old| old == b) {' \
+   '        if std::fs::read(&p).is_ok_and(|old| old == b && old.is_empty()) {' \
+   sent_trail::tests::a_second_bad_trail_keeps_the_first_copy
+# SBT16 a second bad text is written over the first copy (08de5 REVIEW-senttrail-r2 L1)
+kn sent_trail.rs '            .create_new(true)' \
+   '            .create(true).truncate(true)' \
+   sent_trail::tests::a_second_bad_trail_keeps_the_first_copy
