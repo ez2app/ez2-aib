@@ -96,10 +96,18 @@ pub fn split_shell_words(s: &str) -> Result<Vec<String>, String> {
                         return Err("dangling backslash".into());
                     }
                 }
-                '|' if chars.peek() == Some(&'|') && !has_token => {
+                '|' if chars.peek() == Some(&'|') => {
+                    if has_token {
+                        words.push(std::mem::take(&mut cur));
+                        has_token = false;
+                    }
                     break;
                 }
-                ';' if !has_token => {
+                ';' => {
+                    if has_token {
+                        words.push(std::mem::take(&mut cur));
+                        has_token = false;
+                    }
                     break;
                 }
                 _ => {
@@ -146,7 +154,9 @@ fn is_benign_boilerplate(line: &str) -> bool {
         || t.starts_with("umask ")
         || t.starts_with("export ")
         || t.starts_with("if ")
-        || t.starts_with("fi")
+        || t == "fi"
+        || t.starts_with("fi ")
+        || t.starts_with("fi;")
         || t.starts_with("echo ")
         || t.starts_with("printf ")
         || t.starts_with("exit ")

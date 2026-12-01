@@ -99,14 +99,14 @@ fn main() -> ExitCode {
         return usage();
     };
     let res = match (spec_file, sh_file) {
-        (Some(sp), None) => run_spec_file(&repo, &sp, &src, workers),
-        (None, Some(sh)) => run_sh_file(&repo, &sh, &src, workers),
+        (Some(sp), None) => run_spec_file(&repo, &sp, &src, workers).map(|s| (s, true)),
+        (None, Some(sh)) => run_sh_file(&repo, &sh, &src, workers).map(|s| (s, true)),
         _ => return usage(),
     };
     match res {
-        Ok(sum) => {
+        Ok((sum, noop_ran)) => {
             let total = sum.bit + sum.survived + sum.not_fallen + sum.not_run;
-            ExitCode::from(sum.exit_code(total) as u8)
+            ExitCode::from(sum.exit_code(noop_ran, total) as u8)
         }
         Err(e) => {
             eprintln!("aib-knife error: {e}");

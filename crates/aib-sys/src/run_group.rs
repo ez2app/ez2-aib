@@ -139,11 +139,8 @@ pub fn run_with_timeout(
     let deadline = Instant::now() + timeout;
     let mut timed_out = false;
     let rc = loop {
-        if let Some(code) = tree
-            .try_wait()
-            .map_err(|e| std::io::Error::other(e.tag()))?
-        {
-            break Some(code as i32);
+        if let Some(code) = tree.try_exit()? {
+            break Some(code);
         }
         if Instant::now() >= deadline {
             timed_out = true;

@@ -5,7 +5,7 @@
 //! page knives (`apps/web/...` -> `node apps/web/test/ws-static.test.cjs`).
 
 use crate::anchor::{apply, restored};
-use crate::outcome::{decide, Leftovers, Outcome, Run};
+use crate::outcome::{decide, decide_noop, Leftovers, Noop, Outcome, Run};
 use crate::read_sh::{parse_sh, ShItem};
 use crate::spec::{parse as parse_spec, Knife};
 use aib_sys::run_group::run_with_timeout;
@@ -37,18 +37,21 @@ pub struct Summary {
 }
 
 impl Summary {
-    pub fn exit_code(&self, total: usize) -> i32 {
-        if total == 0 || self.not_run > 0 {
-            return 2;
-        }
-        if self.survived > 0 || self.not_fallen > 0 {
+    /// Exit code aligned with `outcome::exit_code`:
+    /// 0 = all BIT and noop ran; 4 = all BIT and noop skipped; 1 = any red / not-run / empty.
+    pub fn exit_code(&self, noop_ran: bool, total: usize) -> i32 {
+        if total == 0 || self.not_run > 0 || self.survived > 0 || self.not_fallen > 0 {
             return 1;
         }
-        0
+        if noop_ran {
+            0
+        } else {
+            4
+        }
     }
 }
 
-/// An isolated temporary root guarded by a random-token marker file.
+/// An isolated temporary root guarded by a random-token marker file and `Drop`.
 pub struct TempRoot {
     pub path: PathBuf,
     token: String,
@@ -62,11 +65,32 @@ impl TempRoot {
         let path = std::env::temp_dir().join(format!("{prefix}-{token}"));
         fs::create_dir_all(&path)?;
         fs::write(path.join(MARKER_FILE), &token)?;
-        Ok(Self { path, token })
+        let r = Self { path, token };
+        let _ = fs::create_dir_all(r.worker_home());
+        let _ = fs::create_dir_all(r.worker_tmp());
+        Ok(r)
+    }
+
+    pub fn target_dir(&self) -> PathBuf {
+        self.path.join("target")
+    }
+
+    pub fn worker_home(&self) -> PathBuf {
+        self.path.join(".worker-home")
+    }
+
+    pub fn worker_tmp(&self) -> PathBuf {
+        self.path.join(".worker-tmp")
     }
 
     /// Remove only if the marker file inside `self.path` still holds `self.token`.
     pub fn cleanup(self) {
+        drop(self);
+    }
+}
+
+impl Drop for TempRoot {
+    fn drop(&mut self) {
         let marker = self.path.join(MARKER_FILE);
         if fs::read_to_string(&marker).ok().as_deref() == Some(self.token.as_str()) {
             let _ = fs::remove_dir_all(&self.path);
@@ -140,12 +164,15 @@ fn copy_dir_rec(src: &Path, dst: &Path, skipped_links: &mut usize) -> std::io::R
     Ok(())
 }
 
-/// Populate a fresh [`TempRoot`] from either `git archive <sha>` or worktree copy.
+/// Populate a fresh [`TempRoot`] from either `git archive -- <sha>` or worktree copy.
 pub fn populate_root(repo: &Path, src: &Source, root: &TempRoot) -> Result<(), String> {
     match src {
         Source::Commit(sha) => {
+            if sha.is_empty() || sha.starts_with('-') {
+                return Err(format!("invalid commit sha: {sha}"));
+            }
             let tar_out = std::process::Command::new("git")
-                .args(["-C", &repo.to_string_lossy(), "archive", sha])
+                .args(["-C", &repo.to_string_lossy(), "archive", "--", sha])
                 .output()
                 .map_err(|e| format!("git archive spawn: {e}"))?;
             if !tar_out.status.success() {
@@ -155,7 +182,7 @@ pub fn populate_root(repo: &Path, src: &Source, root: &TempRoot) -> Result<(), S
                 ));
             }
             let mut untar = std::process::Command::new("tar")
-                .args(["-x", "-C", &root.path.to_string_lossy()])
+                .args(["-x", "-f", "-", "-C", &root.path.to_string_lossy()])
                 .stdin(std::process::Stdio::piped())
                 .spawn()
                 .map_err(|e| format!("tar spawn: {e}"))?;
@@ -359,15 +386,7 @@ fn run_worker_batch(
     out_lock: Arc<Mutex<Summary>>,
 ) -> Result<(), String> {
     let mut root = TempRoot::create("aib-knife-root").map_err(|e| format!("temp root: {e}"))?;
-    if let Err(e) = populate_root(repo, src, &root) {
-        root.cleanup();
-        return Err(e);
-    }
-    let cargo_target = root.path.join("target");
-    let worker_home = root.path.join(".worker-home");
-    let worker_tmp = root.path.join(".worker-tmp");
-    let _ = fs::create_dir_all(&worker_home);
-    let _ = fs::create_dir_all(&worker_tmp);
+    populate_root(repo, src, &root)?;
     let mut baseline_ok: Option<Vec<String>> = None;
 
     for k in &knives {
@@ -377,17 +396,18 @@ fn run_worker_batch(
                 &root.path,
                 &cmd,
                 timeout_s,
-                Some(&cargo_target),
-                Some(&worker_home),
-                Some(&worker_tmp),
+                Some(&root.target_dir()),
+                Some(&root.worker_home()),
+                Some(&root.worker_tmp()),
             )
             .map_err(|e| format!("baseline spawn: {e}"))?;
-            if base.timed_out || base.rc != Some(0) {
+            let noop = decide_noop(&base, None);
+            if noop != Noop::Green {
                 let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
                 g.not_run += 1;
                 println!(
-                    "NOT-RUN {} reason=baseline_red rc={:?} timed_out={}",
-                    k.name, base.rc, base.timed_out
+                    "NOT-RUN {} reason=baseline({noop:?}) rc={:?}",
+                    k.name, base.rc
                 );
                 continue;
             }
@@ -424,9 +444,9 @@ fn run_worker_batch(
             &root.path,
             &cmd,
             timeout_s,
-            Some(&cargo_target),
-            Some(&worker_home),
-            Some(&worker_tmp),
+            Some(&root.target_dir()),
+            Some(&root.worker_home()),
+            Some(&root.worker_tmp()),
         );
         let restore_ok = fs::write(&target_path, orig.as_bytes()).is_ok()
             && fs::read(&target_path)
@@ -445,8 +465,6 @@ fn run_worker_batch(
                     root.cleanup();
                     root = TempRoot::create("aib-knife-root").map_err(|e| e.to_string())?;
                     populate_root(repo, src, &root)?;
-                    let _ = fs::create_dir_all(root.path.join(".worker-home"));
-                    let _ = fs::create_dir_all(root.path.join(".worker-tmp"));
                     baseline_ok = None;
                 }
                 continue;
