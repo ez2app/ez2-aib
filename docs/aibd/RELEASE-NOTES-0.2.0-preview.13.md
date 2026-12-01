@@ -8,13 +8,13 @@
 - **左上標題看得到版本、有新版會提醒**：
   - 滑鼠移到標題（或用鍵盤移過去）會顯示「目前版本」。
   - 有更新的版本時，標題旁亮一個會呼吸的紅點；點一下就熄，AIB 重新啟動前不會再亮。
-  - 升級視窗列出你這一版到最新版中間每一版的說明（只顯示純文字），並寫出升級會停掉幾個正在跑的席與步驟。
+  - 升級視窗從最新 5 筆版本中列出你這一版之後的版本說明（只顯示純文字），並寫出升級會停掉幾個正在跑的席與步驟。
   - AIB 只去 GitHub 查最新的 5 筆版本清單（不帶任何金鑰；成功結果快取 6 小時，失敗或強制查詢為 5 分鐘間隔），**不會自己下載換版**；升級照視窗裡的步驟做。設定 `"update_check": false` 可以關掉。
 - **標題偶爾會自己打字**：平常只寫 AIB，開頁時與離開超過 30 分鐘再回來時，會打出 AI Basic → AI Best → 完整名稱再收回 AIB。打字時右邊的「開發中 · 未驗 · 驗過」計數會慢慢淡出，收回 AIB 才淡入。系統設定「減少動態」、正在打字或有視窗開著時不播。
 - **Ez2 代管主機卡（Ez2 代管客戶用）**：
   - 在主機欄貼上 Ez2 給你的測試碼就能加入主機，要按一次本人指紋才保存；貼進來的私鑰會在落地時清掉，不會留在頁面上。
   - 卡片分三頁：**網站**（每個站的回應時間與 SSL 到期日）、**用量**（單張主機卡旗下所有網站加總；有站讀不到時報磁碟量下限與未讀站數，如「至少 X（N 個站讀不到）」，有方案上限才報百分比）、**方案**（你買的資源、已用 / 上限、使用期限）。
-  - 用量達 80%、90%、100% 時只出當下最高級距一次；授權到期提醒依卡片清單剩餘 0 到 3 天觸發。提醒從右下角浮出並自動淡出，同時留在右上「等你決定」直到按「知道了」才收。只在頁面開著、讀過那台主機時才會發現。
+  - 用量達 80%、90%、100% 時只出當下最高級距一次（只在頁面開著且讀過該主機用量時發現）；授權到期提醒依卡片清單剩餘 0 到 3 天觸發（於頁面開啟並讀取主機卡片清單時發現）。兩種提醒都從右下角浮出並自動淡出，同時留在右上「等你決定」直到按「知道了」才收。
   - 量網站回應時間與 SSL 只連主機名單上的網域、只走 https、不跟轉址、10 秒逾時，網頁內容直接丟掉。
   - 這張卡需要 Ez2 主機端同步更新後才有資料；主機端更新前會顯示讀不到。
 - **Claude 工作席讀不到 AIB 自己的資料夾**：開 Claude 工作席時，AIB 會把存放 AIB 憑證的資料夾加進它的禁讀清單。Codex 工作席照舊用它自己的白名單（本來就讀不到這個資料夾）。
@@ -33,16 +33,16 @@
 
 ## 這一版的驗證（照實）
 - 雲端那一輪在這一版最終程式碼上跑：Linux、macOS、Windows 的整套編譯檢查與測試（Windows 那一輪就是在內建 Administrator 帳號下跑的），以及 Linux 與 macOS 的變種測試；須全部通過才合併發版。
-- 一台 Mac mini（Apple 晶片）在整併頭 `d60a4f7213` 上跑過：aibd 程式庫 1847 項、執行檔 63 項、整合測試 390 項全過，該次收據涵蓋的變種測試（含 SD 7/7、WC1 與 ez2card 48 把）全部咬到，沒有一把是因為編不過才算咬到；後續在該頭上僅補了頁面標題淡出與刀錨點/版號文件調整，另跑 `ws-static` 3866 項與 `knife-anchors` 全數通過。
+- 一台 Mac mini（Apple 晶片）在整併頭 `d60a4f7213` 上跑過：aibd 程式庫 1847 項、執行檔 63 項、整合測試 390 項全過，該次收據涵蓋的變種測試（含 SD 7/7、WC1 與 ez2card 48 把）全部咬到，沒有一把是因為編不過才算咬到；後續在該頭上僅補了頁面標題淡出與 `BR10` 刀錨點修正（`6405f8d781`，本機實測 `ws-static` 3866/3866 與 `knife-anchors` 533 檔 9009 把刀全數通過）及版號/文件調整。
 - 主機卡的頁面只在替身資料上整頁走過；接上真的 Ez2 主機要等主機端更新後再走。
 - 還沒驗：Windows 上的變種測試，以及本版最終程式碼在實體 Windows 11 電腦上的整套實機驗證。
 
 ## In English
 
 ### What is new
-- **The title shows your version and tells you about a new one**: hover (or keyboard focus) shows 目前版本 (current version). When a newer version is out, a breathing red dot sits by the title; one click puts it out until aibd starts again. The upgrade window lists every version between yours and the newest with its notes (plain text), and says how many running seats an upgrade would stop and the steps. AIB only asks GitHub's release list for the latest 5 releases (no key; a successful check is cached 6 hours, a failed or forced check has a 5-minute interval) and **does not download or swap anything by itself**. `"update_check": false` turns it off.
+- **The title shows your version and tells you about a new one**: hover (or keyboard focus) shows 目前版本 (current version). When a newer version is out, a breathing red dot sits by the title; one click puts it out until aibd starts again. The upgrade window lists the newer versions among the latest 5 releases with their notes (plain text), and says how many running seats an upgrade would stop and the steps. AIB only asks GitHub's release list for the latest 5 releases (no key; a successful check is cached 6 hours, a failed or forced check has a 5-minute interval) and **does not download or swap anything by itself**. `"update_check": false` turns it off.
 - **The title types itself now and then**: it normally reads AIB; on opening the page, and when you come back after more than 30 minutes, it types AI Basic → AI Best → the full name and back to AIB. While it types, the 開發中 · 未驗 · 驗過 counts beside it fade out, and fade back in at AIB. It does not play with reduced motion, while you type, or while a dialog is open.
-- **Ez2 managed host card (for Ez2 managed customers)**: paste the test code Ez2 gave you to add a host; your fingerprint keeps it, and a pasted private key is wiped as it lands. Three tabs: **sites** (each site's response time and SSL expiry), **usage** (total across the sites under a single host card; when any site cannot be read it reports the disk-usage lower bound and unreadable site count, and reports a percentage only when a plan cap exists), **plan** (what you bought, used / cap, and the term). Usage notices emit only the current highest tier (80%, 90%, or 100%), and authorisation-expiry notices trigger when 0 to 3 days remain on the host card list; the bottom-right toast fades out while the top-right 等你決定 entry stays until you press 知道了. Notices are found only while the page is open and has read that host. Site checks reach only the domains on the host's list, https only, no redirects, 10 s at most, and the page body is thrown away. The card shows data once Ez2 has updated the host side.
+- **Ez2 managed host card (for Ez2 managed customers)**: paste the test code Ez2 gave you to add a host; your fingerprint keeps it, and a pasted private key is wiped as it lands. Three tabs: **sites** (each site's response time and SSL expiry), **usage** (total across the sites under a single host card; when any site cannot be read it reports the disk-usage lower bound and unreadable site count, and reports a percentage only when a plan cap exists), **plan** (what you bought, used / cap, and the term). Usage notices emit only the current highest tier (80%, 90%, or 100%) and are found only while the page is open and has read that host's usage; authorisation-expiry notices trigger when 0 to 3 days remain on the host card list and are found when the page loads that list. Both notices fade out as a bottom-right toast while staying in 等你決定 at the top right until you press 知道了. Site checks reach only the domains on the host's list, https only, no redirects, 10 s at most, and the page body is thrown away. The card shows data once Ez2 has updated the host side.
 - **A Claude work seat cannot read AIB's own credentials folder**: it goes on the seat's read-deny list when the seat opens. A Codex work seat keeps its own allow list (which never included that folder).
 - **Site create**: an Ez2 managed customer's first site finds its Cloudflare zone from the name alone, and each zone uses its own token, never the host's key.
 
@@ -59,7 +59,7 @@
 
 ### What was verified (as it is)
 - The cloud CI run on this version's final code covers the full lint and test suite on Linux, macOS and Windows (the Windows run is under the built-in Administrator account), plus the mutation tests on Linux and macOS, and must pass before merge and release.
-- On a Mac mini (Apple silicon), integration head `d60a4f7213` passed aibd's library 1847 tests, binaries 63 and integration 390, and the mutation tests covered in that receipt (including SD 7/7, WC1 and ez2card 48) all caught their mutants without failing to build; follow-up commits on top only updated the title-fade polish, knife anchor and release docs, with `ws-static` 3866 and `knife-anchors` passing.
+- On a Mac mini (Apple silicon), integration head `d60a4f7213` passed aibd's library 1847 tests, binaries 63 and integration 390, and the mutation tests covered in that receipt (including SD 7/7, WC1 and ez2card 48) all caught their mutants without failing to build; follow-up commits on top only updated the title-fade polish and `BR10` knife anchor (`6405f8d781`, verified locally with `ws-static` 3866/3866 and `knife-anchors` passing across 9009 knives in 533 files) plus version/release docs.
 - The host card page was walked end to end on stand-in data only; the walk on a real Ez2 host waits for the host-side update.
 - Not verified yet: the mutation tests on Windows, and a full-suite run on a physical Windows 11 machine on this final code.
 
