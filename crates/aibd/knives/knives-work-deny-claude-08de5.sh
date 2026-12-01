@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=unix
+# aib-knives: os=macos
 # WC1 (08de5 12-01; #909 seat_codex 500): the closed read list is added to a claude work seat
 # only, as the trusted list; a codex work seat has no sandbox settings and must still open.
 # Broken, its test turns red. Run from the repo root.
