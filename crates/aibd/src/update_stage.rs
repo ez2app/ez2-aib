@@ -515,7 +515,7 @@ mod tests {
         assert_eq!(sum_for(&s, "aibd-2"), Some("b".repeat(64)));
         assert_eq!(sum_for(&s, "aibd"), None);
         let twice = format!("{a}  aibd-1\n{a}  aibd-1\n");
-        assert_eq!(sum_for(&twice, "aibd-1"), None);
+        assert_eq!(sum_for(&twice, "aibd-1"), None, "reason: twice_taken");
         assert_eq!(sum_for("abc  aibd-1\n", "aibd-1"), None);
     }
 
@@ -573,9 +573,11 @@ mod tests {
         let old = tmp.path().join(STAGING).join("left-from-before");
         std::fs::create_dir_all(old.parent().unwrap()).unwrap();
         std::fs::write(&old, b"x").unwrap();
+        let got = stage(f, tmp.path(), l, V, "macos", "aarch64");
         assert_eq!(
-            stage(f, tmp.path(), l, V, "macos", "aarch64").unwrap_err(),
-            why
+            got.as_ref().err().map(String::as_str),
+            Some(why),
+            "reason: not_refused {got:?}"
         );
         assert!(
             !tmp.path().join(STAGING).exists(),
@@ -671,7 +673,7 @@ mod tests {
         ] {
             let a: Vec<String> = a.iter().map(|s| s.to_string_lossy().into_owned()).collect();
             let i = a.iter().position(|s| s == "--max-redirs").unwrap();
-            assert_eq!(a[i + 1], "0");
+            assert_eq!(a[i + 1], "0", "reason: follows_redirect");
             assert!(!a.iter().any(|s| s == "-L" || s == "--location"));
             assert!(a.windows(2).any(|w| w[0] == "--proto" && w[1] == "=https"));
         }

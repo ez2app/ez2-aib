@@ -268,6 +268,7 @@ fn another_build_in_the_target_or_the_recorded_place_is_refused() {
     let o = t.run(&[
         "install",
         "--no-start",
+        "--no-pair-key",
         "--dir",
         bin2.to_str().expect("utf8"),
     ]);
@@ -283,6 +284,7 @@ fn another_build_in_the_target_or_the_recorded_place_is_refused() {
     let o = t.run(&[
         "install",
         "--no-start",
+        "--no-pair-key",
         "--dir",
         bin3.to_str().expect("utf8"),
     ]);
@@ -320,6 +322,7 @@ fn another_label_sharing_the_data_folder_is_refused() {
         &[
             "install",
             "--no-start",
+            "--no-pair-key",
             "--dir",
             bin.to_str().expect("utf8"),
         ],

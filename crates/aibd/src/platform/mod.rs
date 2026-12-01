@@ -15,6 +15,7 @@ pub mod lifecycle;
 pub mod macos_codesign;
 #[cfg(target_os = "macos")]
 pub mod macos_launchd;
+pub mod sddl;
 pub mod session;
 #[cfg(unix)]
 pub mod session_unix;
@@ -114,6 +115,22 @@ pub async fn shutdown_signal() {
     s.wait.await;
 }
 
+/// The system's own curl and the null device to throw a body into (ez2_host F23 / F25): macOS
+/// and Linux `/usr/bin/curl`; Windows the `curl.exe` in System32 (Windows 10 1803 and later ship
+/// it; Schannel, measured on andywin 11-30). Never one found on PATH.
+pub fn system_curl() -> (PathBuf, &'static str) {
+    #[cfg(windows)]
+    {
+        let dir =
+            aib_sys::sysdir::system_dir().unwrap_or_else(|| PathBuf::from("C:\\Windows\\System32"));
+        (dir.join("curl.exe"), "NUL")
+    }
+    #[cfg(not(windows))]
+    {
+        (PathBuf::from("/usr/bin/curl"), "/dev/null")
+    }
+}
+
 /// OS default data dir: macOS `~/Library/Application Support/app.Ez2.AIB`; Windows
 /// `%LOCALAPPDATA%\Ez2\AIB\data` for a new install, `%APPDATA%\Ez2\AIB\data` (roaming) only
 /// when an older install already has it ([`pick_data_dir`]). Never the 1.x `~/.ez2-aib`.
@@ -146,12 +163,63 @@ impl OsDirs {
     }
 }
 
+/// The account folders a work seat's sandbox is read-denied under `home` on this platform: the
+/// keys, AIB's own folder and what starts at sign-in (3e53b REVIEW-denyall L2: the OS choice
+/// stays here, the seat code only takes the list).
+pub fn account_deny_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut v = vec![home.join(".ssh"), home.join(".ez2-aib")];
+    if cfg!(target_os = "macos") {
+        v.push(home.join("Library").join("LaunchAgents"));
+    } else if cfg!(windows) {
+        v.push(
+            [
+                "AppData",
+                "Roaming",
+                "Microsoft",
+                "Windows",
+                "Start Menu",
+                "Programs",
+                "Startup",
+            ]
+            .iter()
+            .fold(home.to_path_buf(), |p, n| p.join(n)),
+        );
+    } else {
+        v.push(home.join(".config").join("systemd").join("user"));
+        v.push(home.join(".config").join("autostart"));
+    }
+    v
+}
+
 /// Create a directory only the current user can enter, and verify it:
 /// 0700 on Unix; on Windows a protected DACL with one entry for the current
 /// user (CI-windows). Fails instead of continuing with a looser folder.
 pub fn create_private_dir(p: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(p)?;
     imp::restrict_dir(p)
+}
+
+/// Put `tmp` at `dst` so a power cut cannot leave half of it: flush `tmp`, rename, flush the
+/// folder (Windows: MoveFileExW WRITE_THROUGH). DESIGN-durable-replace-c2f0b-1128. A failed
+/// folder flush is only logged (the file is in place; 3e53b Q1).
+pub fn replace_file(tmp: &Path, dst: &Path) -> std::io::Result<()> {
+    aib_sys::durable::replace(tmp, dst).map(|p| warn_dir_sync(dst, p))
+}
+
+/// [`replace_file`] for a file whose bytes did not change (a name change only).
+pub fn rename_file(from: &Path, dst: &Path) -> std::io::Result<()> {
+    aib_sys::durable::rename(from, dst).map(|p| warn_dir_sync(dst, p))
+}
+
+/// Flush `p`'s bytes to the disk (opened for writing: Windows refuses a read-only flush).
+pub fn sync_file(p: &Path) -> std::io::Result<()> {
+    aib_sys::durable::sync_file(p)
+}
+
+fn warn_dir_sync(dst: &Path, p: aib_sys::durable::Placed) {
+    if let Some(e) = p.dir_sync {
+        tracing::warn!(path = %dst.display(), error = %e, "folder flush after rename failed (the file is in place)");
+    }
 }
 
 /// Write a file readable only by the current user, replacing any old one.
@@ -171,7 +239,8 @@ pub fn write_private_file(p: &Path, contents: &[u8]) -> std::io::Result<()> {
     f.write_all(contents)?;
     f.sync_all()?;
     drop(f);
-    std::fs::rename(&tmp, p)
+    // the temp file keeps the owner-only ACL / mode it was given above (3e53b Q2)
+    replace_file(&tmp, p)
 }
 
 /// The store's database file, owner only before SQLite writes anything to
@@ -215,6 +284,65 @@ pub fn physical_memory() -> Option<u64> {
     let mut s = sysinfo::System::new().ok()?;
     s.refresh_memory();
     Some(s.total_memory()).filter(|m| *m > 0)
+}
+
+/// What a system-ssh child keeps of aibd's own environment ([`crate::hosts::child_env`];
+/// 3e53b REVIEW-hosts-ssh-path L1 3): who and where home is, the agent socket, the language
+/// and the temporary folder. Values the system decides are not here: [`system_child_env`].
+#[cfg(not(windows))]
+pub const CHILD_KEEP_ENV: &[&str] = &["HOME", "USER", "LOGNAME", "SSH_AUTH_SOCK", "LANG", "TMPDIR"];
+/// What a system-ssh child keeps of aibd's own environment on Windows: who and where home is
+/// and the temporary folder. `SystemRoot` / `ProgramData` come from the OS instead
+/// ([`system_values`]).
+#[cfg(windows)]
+pub const CHILD_KEEP_ENV: &[&str] = &[
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "USERNAME",
+    "TEMP",
+    "TMP",
+];
+
+/// The two values Windows' own ssh.exe / ssh-keygen.exe do not work without, asked of the OS
+/// and never copied from aibd's environment (a same-account process sets that; 3e53b
+/// REVIEW-hostwin4 N2, REVIEW-ez2stack-card L3): `SystemRoot` = the system directory's parent
+/// (`GetSystemDirectoryW`), `ProgramData` = its known folder. Measured on andywin 11-29 (32 sets
+/// of names): without `ProgramData` they end at once with 255 and print nothing; without
+/// `SystemRoot` ssh cannot use the network. No other name of the fourteen tried is needed. A
+/// value the OS does not give is left out: the program fails closed. Off Windows: nothing.
+/// The one place for these (3e53b REVIEW-c2f0b-ez2after-four L1): [`crate::host_ssh::system_env`]
+/// and [`system_child_env`] both call it.
+#[cfg(windows)]
+pub fn system_values(c: &mut std::process::Command) {
+    if let Some(root) = aib_sys::sysdir::system_dir()
+        .as_deref()
+        .and_then(Path::parent)
+    {
+        c.env("SystemRoot", root);
+    }
+    if let Some(data) = aib_sys::winshortcut::program_folder("ProgramData") {
+        c.env("ProgramData", data);
+    }
+}
+
+/// Off Windows the system's ssh needs none of aibd's values.
+#[cfg(not(windows))]
+pub fn system_values(_c: &mut std::process::Command) {}
+
+/// The system's own values for a system-ssh child, from the OS: `PATH` = the system's program
+/// folders (on Windows `<system dir>;<system dir>\OpenSSH`), then [`system_values`].
+pub fn system_child_env(c: &mut std::process::Command) {
+    #[cfg(not(windows))]
+    c.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+    #[cfg(windows)]
+    if let Some(d) = aib_sys::sysdir::system_dir() {
+        let mut p = d.clone().into_os_string();
+        p.push(";");
+        p.push(d.join("OpenSSH"));
+        c.env("PATH", p);
+    }
+    system_values(c);
 }
 
 /// Single-instance lock. Held for the life of the returned `File`.
@@ -300,6 +428,70 @@ pub fn codesign() -> Box<dyn crate::install::update::Codesign> {
 mod tests {
     use super::*;
 
+    /// 3e53b REVIEW-denyall L2: each platform names its keys, AIB's folder and what starts at
+    /// sign-in; nothing outside `home`.
+    #[test]
+    fn a_work_seat_is_denied_this_platforms_account_folders() {
+        let h = Path::new("/h");
+        let v = account_deny_dirs(h);
+        assert!(
+            v.contains(&h.join(".ssh")) && v.contains(&h.join(".ez2-aib")),
+            "{v:?}"
+        );
+        assert!(v.iter().all(|p| p.starts_with(h) && p != h), "{v:?}");
+        let start = if cfg!(target_os = "macos") {
+            h.join("Library/LaunchAgents")
+        } else if cfg!(windows) {
+            h.join("AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup")
+        } else {
+            h.join(".config/systemd/user")
+        };
+        assert!(v.contains(&start), "reason: no_sign_in_folder {v:?}");
+    }
+
+    /// The code part of a source file (before its test module).
+    fn code_of(src: &'static str) -> &'static str {
+        // by "mod tests {", not by line ends (a Windows checkout may have CRLF)
+        src.find("mod tests {").map_or(src, |i| &src[..i])
+    }
+
+    /// DESIGN-durable-replace-c2f0b-1128: the places that put a new file in place go through
+    /// replace_file / rename_file, and an executable is flushed before its hash is checked.
+    #[test]
+    fn files_put_in_place_are_flushed_and_renamed_durably() {
+        let srcs = [
+            ("platform/mod.rs", code_of(include_str!("mod.rs"))),
+            ("install.rs", code_of(include_str!("../install.rs"))),
+            (
+                "install/update.rs",
+                code_of(include_str!("../install/update.rs")),
+            ),
+            ("ctl.rs", code_of(include_str!("../ctl.rs"))),
+        ];
+        for (name, code) in srcs {
+            assert!(
+                !code.contains("std::fs::rename("),
+                "{name}: a plain rename (use platform::replace_file / rename_file)"
+            );
+        }
+        for (name, code) in [srcs[1], srcs[2]] {
+            let flush = code.find("crate::platform::sync_file(&tmp)");
+            let hash = code.find("sha256_file(&tmp)");
+            assert!(
+                flush.is_some() && flush < hash,
+                "{name}: the copied executable is flushed before its hash is checked"
+            );
+        }
+        assert!(
+            srcs[3].1.contains("w.sync_all()"),
+            "ctl.rs: setup's copy is flushed"
+        );
+        assert!(
+            code_of(include_str!("mod.rs")).contains(concat!("    replace_", "file(&tmp, p)")),
+            "write_private_file puts its file in place durably"
+        );
+    }
+
     #[test]
     fn second_instance_lock_is_refused_then_free_after_drop() {
         let d = tempfile::tempdir().unwrap();
@@ -383,6 +575,26 @@ mod windows_acl_tests {
             assert_eq!(e.len(), 1, "{}: {e:?}", p.display());
             windows::verify_owner_only(p).unwrap();
         }
+    }
+
+    /// 3e53b N5 (host-win 673313002e): a file just narrowed by `restrict_file` passes
+    /// `verify_owner_only` and its owner (`O:`, read from the OS) is this account's SID, on a
+    /// plain account and an elevated one alike (an elevated administrator's new file may be
+    /// owned by Administrators until `restrict_file` sets the owner).
+    #[test]
+    fn a_restricted_file_is_owned_by_this_account() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("key file");
+        std::fs::write(&p, b"x").unwrap();
+        windows::restrict_file(&p).expect("reason: restrict_failed");
+        windows::verify_owner_only(&p).expect("reason: verify_failed");
+        let (sddl, me) = windows::sddl_of(&p).expect("reason: sddl_unread");
+        assert_eq!(
+            sddl::owner_sid(&sddl).as_deref(),
+            Some(me.as_str()),
+            "reason: owner_not_me {sddl}"
+        );
+        println!("N5 owner={me} sddl={sddl}");
     }
 
     #[test]

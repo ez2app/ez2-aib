@@ -5,7 +5,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | pair-key remove --test-dir D | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256> | preview dryrun <preview-id> on|off";
+const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | pair-key remove --test-dir D | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256> | preview dryrun <preview-id> on|off | act <ez2_host_list|ez2_host_run> [<json>]";
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 
 struct Client {
@@ -126,6 +126,34 @@ impl Client {
     }
 }
 
+/// `aibd ctl act <type> [<json object>]`: the answer's body is printed as sent; a status
+/// outside 2xx is the exit's failure (the body still printed, it says why).
+fn read_act(c: &Client, kind: &str, args: Option<&&str>) -> Result<(), String> {
+    let mut body = match args {
+        Some(a) => serde_json::from_str::<Value>(a).map_err(|e| format!("act arguments: {e}"))?,
+        None => json!({}),
+    };
+    let Some(o) = body.as_object_mut() else {
+        return Err("act arguments must be a JSON object".into());
+    };
+    o.insert("type".into(), Value::String(kind.to_owned()));
+    let bytes = serde_json::to_vec(&body).map_err(|e| e.to_string())?;
+    let headers = format!(
+        "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+        c.token
+    );
+    let (status, payload) =
+        status_and_body(&c.send_raw("POST", "/api/v1/act", &headers, &bytes)?)?;
+    let mut out = std::io::stdout().lock();
+    out.write_all(&payload).map_err(|e| e.to_string())?;
+    out.write_all(b"\n").map_err(|e| e.to_string())?;
+    if (200..300).contains(&status) {
+        Ok(())
+    } else {
+        Err(format!("HTTP {status}"))
+    }
+}
+
 /// What `ctl stop` / `ctl watch` say for a session that is gone with nothing seen left behind
 /// but that the platform cannot prove fully reaped (macOS blind spots; 0eed7 on a7d973ed: every
 /// stop looked like a failure).
@@ -148,6 +176,20 @@ fn data_dir() -> Result<std::path::PathBuf, String> {
 }
 
 fn parse_response(raw: &[u8]) -> Result<Value, String> {
+    let (status, payload) = status_and_body(raw)?;
+    if status == 204 && payload.is_empty() {
+        return Ok(Value::Null); // DELETE answers (pair/codes/{id})
+    }
+    let value: Value =
+        serde_json::from_slice(&payload).map_err(|e| format!("invalid JSON response: {e}"))?;
+    if !(200..300).contains(&status) {
+        return Err(format!("HTTP {status}: {value}"));
+    }
+    Ok(value)
+}
+
+/// The status and the body as sent (chunks joined), not parsed.
+fn status_and_body(raw: &[u8]) -> Result<(u16, Vec<u8>), String> {
     let split = raw
         .windows(4)
         .position(|x| x == b"\r\n\r\n")
@@ -185,15 +227,7 @@ fn parse_response(raw: &[u8]) -> Result<Value, String> {
         }
         bytes.to_vec()
     };
-    if status == 204 && payload.is_empty() {
-        return Ok(Value::Null); // DELETE answers (pair/codes/{id})
-    }
-    let value: Value =
-        serde_json::from_slice(&payload).map_err(|e| format!("invalid JSON response: {e}"))?;
-    if !(200..300).contains(&status) {
-        return Err(format!("HTTP {status}: {value}"));
-    }
-    Ok(value)
+    Ok((status, payload))
 }
 fn decode_chunks(mut data: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
@@ -428,13 +462,15 @@ fn timeout_s_arg(n: &str) -> Result<u64, String> {
 /// How often `web` asks whether the page has redeemed the code.
 const WEB_POLL: Duration = Duration::from_secs(1);
 
-/// What `aib web` says when aibd answers that pairing is off (a20). On Windows the terminal
-/// pairing exists as a **weak** pairing; elsewhere it is not in this build.
+/// What `aib web` says when aibd answers that pairing is off (a20). On Windows and macOS that
+/// means AIBD_PAIRING was set to off (unset is Windows Hello / Touch ID, ebab8 11-28), so the
+/// first way named is taking it out; the terminal pairing is named as **weak**.
 fn pairing_off_hint() -> String {
-    "pairing is off: start aibd with AIBD_PAIRING=terminal-unverified. This is a weak \
-     pairing: the y/N answer below only means someone on this account agreed, not you \
-     proving you are there (an AI running as your account can answer it; ADR 0006 §7). \
-     It goes away when Windows Hello / Touch ID pairing lands."
+    "pairing is off: AIBD_PAIRING is set to off. Take it out and aibd pairs through \
+     Touch ID / Windows Hello (macOS: aibd install --unset-env AIBD_PAIRING; Windows: \
+     remove it from the environment aibd starts with). AIBD_PAIRING=terminal-unverified is a weak pairing: the y/N answer below \
+     only means someone on this account agreed, not you proving you are there (an AI \
+     running as your account can answer it; ADR 0006 §7)."
         .to_string()
 }
 
@@ -763,7 +799,7 @@ fn pair(c: &Client, input: &mut dyn std::io::BufRead, keep: &Path) -> Result<(),
     let created = c.request("POST", "/api/v1/pair/codes", None).map_err(|e| {
         // pairing off ⇒ the code route is not mounted (404)
         if e.split_whitespace().take(2).eq(["HTTP", "404"]) {
-            "pairing is off: start aibd with AIBD_PAIRING=terminal-unverified".to_string()
+            "pairing is off: AIBD_PAIRING is set to off (take it out; macOS: aibd install --unset-env AIBD_PAIRING)".to_string()
         } else {
             e
         }
@@ -2551,8 +2587,12 @@ impl aibd::winsetup::Ops for SetupOps {
             .create_new(true)
             .open(to)
             .map_err(|e| format!("{}: {e}", to.display()))?;
-        sha256_copy(&mut r, Some(&mut w as &mut dyn Write))
-            .map_err(|e| format!("{}: {e}", to.display()))
+        let sha = sha256_copy(&mut r, Some(&mut w as &mut dyn Write))
+            .map_err(|e| format!("{}: {e}", to.display()))?;
+        // the copy on the disk before setup hashes it again and renames it in
+        w.sync_all()
+            .map_err(|e| format!("flush {}: {e}", to.display()))?;
+        Ok(sha)
     }
     fn hash(&self, p: &Path) -> Result<String, String> {
         let mut r = open_share_read(p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -2562,7 +2602,9 @@ impl aibd::winsetup::Ops for SetupOps {
         let _ = std::fs::remove_file(p);
     }
     fn rename(&self, from: &Path, to: &Path) -> Result<(), String> {
-        std::fs::rename(from, to).map_err(|e| e.to_string())
+        // MoveFileExW WRITE_THROUGH on Windows (DESIGN-durable-replace-c2f0b-1128); the bytes
+        // were flushed by copy_new
+        crate::platform::rename_file(from, to).map_err(|e| e.to_string())
     }
     fn hello_ready(&self) -> Result<(), String> {
         // B2: Windows Hello is a gesture asked at each owner action; nothing is made here
@@ -3147,6 +3189,9 @@ fn execute_in(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<(), String> {
     let value = match args {
+        // 0d (3e53b REVIEW-ctlread 甲): a read-only act's answer as the page gets it, byte for
+        // byte, for a receipt; which acts is aibd's to refuse (`ctl_read`), not this command's
+        ["act", kind, rest @ ..] if rest.len() <= 1 => return read_act(c, kind, rest.first()),
         ["seats"] | ["seat", "list"] => return seats(c),
         ["seat", "archive", seat] => {
             c.archive(id(seat)?)?;
@@ -5402,6 +5447,8 @@ mod tests {
         let w = pairing_off_hint();
         assert!(w.contains("AIBD_PAIRING=terminal-unverified"), "{w}");
         assert!(w.contains("not you proving you are there"), "{w}");
+        // ebab8 11-28: off on a Mac / Windows now means set to off; the way back is unsetting it
+        assert!(w.contains("--unset-env AIBD_PAIRING"), "{w}");
     }
 
     #[test]

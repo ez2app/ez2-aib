@@ -262,6 +262,8 @@ pub fn partner_public_now(data: &Path) -> Result<String, &'static str> {
 /// `partner_key_half`, never overwritten); after that only a plain owner-only file is used
 /// (`key_unsafe`), and only a `.pub` of this key's shape is read (`bad_public_key`).
 pub fn ensure_partner_key(data: &Path, keygen: &Path) -> Result<String, &'static str> {
+    static PARTNER_KEY_SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _setup = PARTNER_KEY_SETUP.lock().map_err(|_| "store")?;
     let key = partner_key_path(data);
     let public = key.with_file_name(format!("{PARTNER_KEY_FILE}.pub"));
     if std::fs::symlink_metadata(&key).is_err() {
@@ -275,10 +277,9 @@ pub fn ensure_partner_key(data: &Path, keygen: &Path) -> Result<String, &'static
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
         }
-        let made = std::process::Command::new(keygen)
+        let made = crate::host_ssh::system_env(&mut std::process::Command::new(keygen))
             .args(["-q", "-t", "ed25519", "-N", "", "-C", PARTNER_TAG, "-f"])
             .arg(&key)
-            .env_clear()
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -290,9 +291,17 @@ pub fn ensure_partner_key(data: &Path, keygen: &Path) -> Result<String, &'static
         // 3e53b REVIEW-hostb3 N1: Windows ssh-keygen leaves the folder's inherited ACL on the
         // file; narrow it to the owner before it is checked (UNVERIFIED on Windows hardware)
         #[cfg(windows)]
-        crate::platform::windows::restrict_file(&key).map_err(|_| "key_unsafe")?;
+        crate::platform::windows::restrict_file(&key).map_err(|e| {
+            tracing::warn!(key = "partner", step = "restrict_file", error = %e, "key_unsafe");
+            "key_unsafe"
+        })?;
     }
     if !partner_key_perms_ok(&key) {
+        // which check said no, and on Windows the access list it saw (HANDIN-hostwin4 r10)
+        #[cfg(windows)]
+        if let Err(e) = crate::platform::windows::verify_owner_only(&key) {
+            tracing::warn!(key = "partner", step = "verify_owner_only", error = %e, "key_unsafe");
+        }
         return Err("key_unsafe");
     }
     let line = std::fs::read_to_string(&public).map_err(|_| "bad_public_key")?;
@@ -839,6 +848,80 @@ mod tests {
             std::fs::set_permissions(&kp, std::fs::Permissions::from_mode(0o600)).unwrap();
             assert!(partner_key_perms_ok(&kp));
         }
+    }
+
+    /// GAP-hostmode-windows-c2f0b-1129 item 4(b) (3e53b REVIEW-hostb3 N1, till now UNVERIFIED
+    /// on Windows): the pair Windows' own ssh-keygen.exe makes is narrowed to the owner, so
+    /// OpenSSH loads it (it refuses a private key others may read: UNPROTECTED PRIVATE KEY
+    /// FILE). The control: once anybody else may read the file, aibd stops using it, and
+    /// OpenSSH refuses it too.
+    #[cfg(windows)]
+    #[test]
+    fn windows_ssh_takes_the_partner_key_only_while_it_is_the_owners_alone() {
+        let sys = aib_sys::sysdir::system_dir().expect("reason: system_dir_unreadable");
+        let keygen = sys.join("OpenSSH").join("ssh-keygen.exe");
+        assert!(keygen.is_file(), "reason: ssh_keygen_missing");
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().join("Application Support");
+        // r12: the step's warn line reaches the test output, and a refusal says what the file's
+        // and its folder's access lists are right after it (HANDIN-hostwin4 r13)
+        let _ = tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_ansi(false)
+            .try_init();
+        let key = partner_key_path(&data);
+        let public = match ensure_partner_key(&data, &keygen) {
+            Ok(p) => p,
+            Err(why) => {
+                let w = crate::platform::windows::verify_owner_only(&key);
+                let f = crate::platform::windows::acl_entries(&key);
+                let dir = crate::platform::windows::acl_entries(key.parent().unwrap());
+                panic!(
+                    "reason: partner_key_not_made: {why:?}; verify now: {:?}; file: {:?}; folder: {:?}",
+                    w.err().map(|e| e.to_string()),
+                    f.map_err(|e| e.to_string()),
+                    dir.map_err(|e| e.to_string())
+                );
+            }
+        };
+        assert!(partner_key_perms_ok(&key), "reason: made_key_open");
+        // -y: the private file is loaded (its permissions checked) and its public half printed
+        let load = || {
+            let o = crate::host_ssh::system_env(&mut std::process::Command::new(&keygen))
+                .arg("-y")
+                .arg("-f")
+                .arg(&key)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            (
+                o.status.success(),
+                String::from_utf8_lossy(&o.stdout).into_owned(),
+                String::from_utf8_lossy(&o.stderr).into_owned(),
+            )
+        };
+        let (ok, out, err) = load();
+        assert!(ok, "reason: ssh_refuses_the_partner_key {err}");
+        let blob = public.split(' ').nth(1).unwrap();
+        assert!(out.contains(blob), "reason: another_key_read {out}");
+        // the control: Everyone may read it
+        let widened = std::process::Command::new(crate::platform::windows::acl_entries_tool())
+            .arg(&key)
+            .args(["/grant", "*S-1-1-0:R"])
+            .output()
+            .unwrap();
+        assert!(widened.status.success(), "reason: control_not_set");
+        assert!(!partner_key_perms_ok(&key), "reason: open_key_taken");
+        assert_eq!(
+            ensure_partner_key(&data, &keygen),
+            Err("key_unsafe"),
+            "reason: open_key_taken"
+        );
+        let (ok, _, err) = load();
+        assert!(
+            !ok && err.contains("UNPROTECTED"),
+            "reason: control_ssh_takes_an_open_key {err}"
+        );
     }
 
     #[test]

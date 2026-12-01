@@ -59,7 +59,8 @@ async fn the_built_in_page_turns_on_the_preview_it_agreed_to_in_its_own_home_and
     let r = d.call("POST", "/api/v1/act", Some(&page), Some(&add)).await;
     assert_eq!(r.code, 200, "{}", r.body);
     let id = r.json["id"].as_str().unwrap().to_string();
-    let pv = dir.path().join("data").join("previews").join(&id);
+    // the path aibd itself was given (on unix `<dir>/data` is only a link to it)
+    let pv = harness::data_path(dir.path()).join("previews").join(&id);
     let r = d.call("GET", "/api/v1/previews", Some(&page), None).await;
     assert_eq!(row(&r.json, &id)["available"], false, "{}", r.body);
     std::fs::create_dir_all(&pv).unwrap();

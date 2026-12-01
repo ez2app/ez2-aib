@@ -123,7 +123,15 @@ fn private_file_ok(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && m.mode() & 0o077 == 0)
 }
 
-#[cfg(not(unix))]
+/// Windows: a plain file whose access list is the owner alone (OpenSSH there refuses a private
+/// key others may read; 3e53b REVIEW-hostwin4 L1, as the partner key).
+#[cfg(windows)]
+fn private_file_ok(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
+        && crate::platform::windows::verify_owner_only(p).is_ok()
+}
+
+#[cfg(not(any(unix, windows)))]
 fn private_file_ok(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
 }
@@ -155,10 +163,9 @@ pub fn ensure_key_as(
             let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
         }
         // no passphrase: aibd uses it unattended; nothing of the key is on a command line
-        let made = Command::new(keygen)
+        let made = crate::host_ssh::system_env(&mut Command::new(keygen))
             .args(["-q", "-t", "ed25519", "-N", "", "-C", comment, "-f"])
             .arg(&key)
-            .env_clear()
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -167,8 +174,20 @@ pub fn ensure_key_as(
         if !made {
             return Err("keygen_failed");
         }
+        // Windows' ssh-keygen leaves the folder's inherited access list on the new file: it is
+        // narrowed to the owner before it is checked (only a key just made; one that was
+        // there is checked as it is)
+        #[cfg(windows)]
+        crate::platform::windows::restrict_file(&key).map_err(|e| {
+            tracing::warn!(key = "receipts", step = "restrict_file", error = %e, "key_unsafe");
+            "key_unsafe"
+        })?;
     }
     if !private_file_ok(&key) {
+        #[cfg(windows)]
+        if let Err(e) = crate::platform::windows::verify_owner_only(&key) {
+            tracing::warn!(key = "receipts", step = "verify_owner_only", error = %e, "key_unsafe");
+        }
         return Err("key_unsafe");
     }
     let line = std::fs::read_to_string(&public).map_err(|_| "bad_public_key")?;
@@ -259,10 +278,9 @@ impl Link for SshLink {
             None => Stdio::null(),
         };
         // the line is one word to ssh: the machine's sshd hands it to the gate whole
-        let spawned = Command::new(&self.ssh)
+        let spawned = crate::host_ssh::system_env(&mut Command::new(&self.ssh))
             .args(&args)
             .arg(line)
-            .env_clear()
             .stdin(input)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -621,5 +639,40 @@ mod tests {
         );
         let link = SshLink::new(d2.path().to_path_buf(), never);
         assert!(!link.ready());
+    }
+
+    /// andywin 11-29 (4f6f63ee50): with an empty environment Windows' ssh-keygen.exe ended at
+    /// once and made nothing, so the receipts key could never be made there. With
+    /// [`crate::host_ssh::system_env`] the system's own ssh-keygen makes the pair.
+    #[cfg(windows)]
+    #[test]
+    fn windows_ssh_keygen_makes_the_receipts_key() {
+        let sys = aib_sys::sysdir::system_dir().expect("reason: system_dir_unreadable");
+        let keygen = sys.join("OpenSSH").join("ssh-keygen.exe");
+        assert!(keygen.is_file(), "reason: ssh_keygen_missing");
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().join("Application Support");
+        let line = ensure_key(&data, &keygen).expect("reason: receipts_key_not_made");
+        assert!(line.starts_with("ssh-ed25519 "), "{line}");
+        // made once: the second call reads the same pair
+        assert_eq!(ensure_key(&data, &keygen).as_deref(), Ok(line.as_str()));
+        // 3e53b REVIEW-hostwin4 L1: the key is the owner's alone ...
+        let key = trusted(&data).join(KEY);
+        assert!(
+            crate::platform::windows::verify_owner_only(&key).is_ok(),
+            "reason: made_key_open"
+        );
+        // ... and the control: once Everyone may read it, it is not used
+        let widened = Command::new(crate::platform::windows::acl_entries_tool())
+            .arg(&key)
+            .args(["/grant", "*S-1-1-0:R"])
+            .output()
+            .unwrap();
+        assert!(widened.status.success(), "reason: control_not_set");
+        assert_eq!(
+            ensure_key(&data, &keygen),
+            Err("key_unsafe"),
+            "reason: open_key_taken"
+        );
     }
 }

@@ -238,18 +238,33 @@ pub(crate) fn wait_with_timeout(
             // c477a #584 L1': the child was spawned as its own process group, so grandchildren
             // (pct exec → lxc-attach, pct restore → tar / zstd) that inherited our pipes die
             // with it; otherwise the pipe readers would wait for an EOF that never comes.
-            let _ = Command::new("kill")
-                .args(["-KILL", &format!("-{}", child.id())])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+            kill_group(child.id());
             let _ = child.kill();
             let _ = child.wait();
             return Err("timeout".to_owned());
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// End the whole process group `id` leads (a child made by [`own_group`]), by the system
+/// call itself and never through the `kill` program: procps-ng's kill (Debian 12, 4.0.2)
+/// reads `-<id>` without `--` as an option and ended unrelated processes, other users' too
+/// when run as root (90856 11-29, NARROW-lin-90856-killprobe-procps; 3e53b H). An id that
+/// could name anything but one group (0: the caller's own group; more than a pid can be)
+/// ends nothing.
+fn kill_group(id: u32) {
+    if let Some(group) = group_of(id) {
+        let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
+    }
+}
+
+/// The group a child's id names: a positive pid, or none.
+fn group_of(id: u32) -> Option<nix::unistd::Pid> {
+    i32::try_from(id)
+        .ok()
+        .filter(|p| *p > 1)
+        .map(nix::unistd::Pid::from_raw)
 }
 
 /// Every child becomes the leader of its own process group so a timeout can take its whole
@@ -312,12 +327,7 @@ pub(crate) fn run_capture(cmd: &mut Command, timeout: Duration) -> Result<String
     };
     // normal exit: anything the child left behind in its group (a backgrounded grandchild
     // still holding our pipes) is killed before we wait for the readers (c477a #585 r3 L).
-    let _ = Command::new("kill")
-        .args(["-KILL", &format!("-{}", child.id())])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    kill_group(child.id());
     let out = out_h.join().unwrap_or_default();
     let err = err_h.join().unwrap_or_default();
     if !status.success() {
@@ -377,14 +387,6 @@ pub(crate) fn run_capture_bounded(
     };
     // the reader is done (end of output, or the cap) or the time is up: in every case
     // nothing more is wanted from the group
-    let kill_group = |id: u32| {
-        let _ = Command::new("kill")
-            .args(["-KILL", &format!("-{id}")])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    };
     if !finished || more {
         kill_group(child.id());
         let _ = child.kill();
@@ -444,14 +446,6 @@ pub(crate) fn run_capture_tail(
         crate::opstop::tick(); // E11: run_capture_tail
         std::thread::sleep(Duration::from_millis(20));
     }
-    let kill_group = |id: u32| {
-        let _ = Command::new("kill")
-            .args(["-KILL", &format!("-{id}")])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    };
     if !reader.is_finished() {
         kill_group(child.id());
         let _ = child.kill();
@@ -514,14 +508,6 @@ pub(crate) fn run_bounded_input(
         std::thread::sleep(Duration::from_millis(20));
     }
     let finished = reader.is_finished();
-    let kill_group = |id: u32| {
-        let _ = Command::new("kill")
-            .args(["-KILL", &format!("-{id}")])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    };
     let (buf, more) = if finished {
         reader.join().unwrap_or_default()
     } else {
@@ -1295,7 +1281,7 @@ fn switched_record(rec: &mut Value, new_ct: u32, new_ip: &str, now: u64) -> Resu
 /// start it, check it answers 200 locally; with `--switch`, point the Edge at it. The old CT
 /// is left running for comparison (deleting it is a separate, human-approved step).
 fn cmd_site_restore(args: &[String]) -> Result<u8, String> {
-    use aib_cloud::site::{caddy_block_upstream, caddy_swap_block, desired_firewall, restore_plan};
+    use aib_cloud::site::{caddy_block_upstream, caddy_swap_block, restore_plan};
     let (code, records, rest) = site_args(args)?;
     let (mut backup, mut ct, mut ip, mut switch) = (None, None, None, false);
     let mut yes: Option<String> = None;
@@ -1393,7 +1379,7 @@ fn cmd_site_restore(args: &[String]) -> Result<u8, String> {
                 if step.id == "set" {
                     let fw = format!("/etc/pve/firewall/{new_ct}.fw");
                     if !Path::new(&fw).exists() {
-                        fs::write(&fw, desired_firewall(&spec.fw_group, spec.ssh_port))
+                        fs::write(&fw, aib_cloud::site::spec_firewall(&spec))
                             .map_err(|e| format!("{fw}: {e}"))?;
                     }
                 }
@@ -1477,6 +1463,8 @@ pub fn main(args: &[String]) -> Result<u8, String> {
             Some("verify") => crate::siteverify::cmd(&args[2..]),
             Some("scan") => crate::sitescancmd::cmd(&args[2..]),
             Some("usage") => crate::usagecmd::cmd(&args[2..]),
+            Some("errors") => crate::errorscmd::cmd(&args[2..]),
+            Some("facts") => crate::factscmd::cmd(&args[2..]),
             Some("notices") => crate::noticecmd::cmd(&args[2..]),
             Some("create") => crate::sitecreatecmd::cmd(&args[2..]),
             Some("remove") => crate::siteremovecmd::cmd(&args[2..]),
@@ -1499,7 +1487,7 @@ pub fn main(args: &[String]) -> Result<u8, String> {
             Some("resume") => cmd_site_suspend(&args[2..], false),
             Some("restore") => cmd_site_restore(&args[2..]),
             Some("brand-check") => crate::brandcheckcmd::cmd(&args[2..]),
-            _ => Err("site needs drift | verify [<code>] [--json] | scan <domain> | usage [--json] | notices --usage <file> [--state <file>] [--write] | mask <code> --plan | leakcheck <code> --out <file> | dns --adopt <code> --plan|--apply|--check | quarantine <code> --reason <r> --plan | unquarantine <code> --plan | quarantine-archive <code> --plan | remove <code> --address <main address> --plan | restore-wpress <code> --plan --from <id> | --plan --close resolved|abandoned | login-link <domain> [--login <user>] | scheduler <code> --check|--plan|--apply | suspend <code> | resume <code> | restore <code> --backup <vzdump> --ct <id> --ip <octet> [--switch --yes-<code>] | brand-check <code> [--json]".to_owned()),
+            _ => Err("site needs drift | verify [<code>] [--json] | scan <domain> | usage [--json] | errors <code> | facts [--write <name>] | notices --usage <file> [--state <file>] [--write] | mask <code> --plan | leakcheck <code> --out <file> | dns --adopt <code> --plan|--apply|--check | quarantine <code> --reason <r> --plan | unquarantine <code> --plan | quarantine-archive <code> --plan | remove <code> --address <main address> --plan | restore-wpress <code> --plan --from <id> | --plan --close resolved|abandoned | login-link <domain> [--login <user>] | scheduler <code> --check|--plan|--apply | suspend <code> | resume <code> | restore <code> --backup <vzdump> --ct <id> --ip <octet> [--switch --yes-<code>] | brand-check <code> [--json]".to_owned()),
         },
         Some("root-password") => cmd_root_password(&args[1..]),
         Some("customer") => crate::customercmd::cmd(&args[1..]),
@@ -1510,7 +1498,8 @@ pub fn main(args: &[String]) -> Result<u8, String> {
         Some("backup") => match args.get(1).map(String::as_str) {
             Some("check") => crate::backupcmd::cmd(&args[2..]),
             Some("fresh") => crate::backupcmd::fresh_cmd(&args[2..]),
-            _ => Err("backup needs check [--remote <name>:<path>] [--records dir] [--json] | fresh <code> [--max-minutes N]".to_owned()),
+            Some("last") => crate::backupcmd::last_cmd(&args[2..]),
+            _ => Err("backup needs check [--remote <name>:<path>] [--records dir] [--json] | fresh <code> [--max-minutes N] | last [--remote <name>:<path>] [--records dir] [--write <name>]".to_owned()),
         },
         Some("restore") => crate::restorecmd::cmd(&args[1..]),
         Some("spec") => crate::speccmd::cmd(&args[1..]),
@@ -1542,6 +1531,37 @@ pub fn main(args: &[String]) -> Result<u8, String> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// 90856 11-29: a group is ended by killpg itself; its end takes its own processes (the
+    /// child of the child too) and leaves another group's and this one alone.
+    #[test]
+    // a short wait so a signal that wrongly reached the other group has landed before it is looked at
+    #[allow(clippy::disallowed_methods)]
+    fn a_group_is_ended_by_name_and_nothing_beside_it() {
+        // 0 would be this very group, 1 is init's, and nothing over a pid's range is one
+        assert_eq!(group_of(0), None);
+        assert_eq!(group_of(1), None);
+        assert_eq!(group_of(u32::MAX), None);
+        assert_eq!(group_of(4321).map(nix::unistd::Pid::as_raw), Some(4321));
+        let mut target = own_group(Command::new("sleep").arg("30"))
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut beside = own_group(Command::new("sleep").arg("30"))
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        kill_group(target.id());
+        let ended = target.wait().unwrap();
+        assert!(!ended.success(), "reason: group_not_ended");
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(
+            beside.try_wait().unwrap().is_none(),
+            "reason: another_group_ended_too"
+        );
+        let _ = beside.kill();
+        let _ = beside.wait();
+    }
 
     #[test]
     fn a_switch_writes_when_the_site_took_the_ct_number() {

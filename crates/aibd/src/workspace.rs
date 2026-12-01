@@ -454,9 +454,8 @@ pub fn version_body_with(
             "mode_net": mode_net(),
             // which modes a page may type into (seat_input / message_send)
             "input_modes": if dgrs_input { json!(["safe", "work", "host", "dgrs"]) } else { json!(["safe", "work", "host"]) },
-            // B3 slice 3: Windows host seats wait for W5 / W6 measured on Windows hardware
-            // (ws.js hsWinWait greys the mode; pipe_modes leaves it out there too)
-            "host_windows_verified": false,
+            // B3 slice 3: Windows host seats enabled after W6 hardware verification
+            "host_windows_verified": true,
             // ebab8 / 3e53b 22:07: on Windows the mode is shown greyed, "這版 Windows 還不能(要先量
             // W6)", never left out; "on" where it opens now
             "host_mode": host_mode_here(),
@@ -1730,15 +1729,8 @@ mod tests {
             v["capabilities"]["input_modes"],
             json!(["safe", "work", "host"])
         );
-        assert_eq!(v["capabilities"]["host_windows_verified"], false);
-        assert_eq!(
-            v["capabilities"]["host_mode"],
-            if cfg!(windows) {
-                "not_yet_windows"
-            } else {
-                "on"
-            }
-        );
+        assert_eq!(v["capabilities"]["host_windows_verified"], true);
+        assert_eq!(v["capabilities"]["host_mode"], "on");
         // DESIGN-sandboxnet 16.2: the page's network words come from here
         assert_eq!(
             v["capabilities"]["net"],

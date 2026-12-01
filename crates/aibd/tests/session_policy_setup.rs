@@ -81,7 +81,8 @@ async fn the_page_writes_the_policy_once_after_a_fresh_owner_check() {
     let mut d = Daemon::start(dir.path()).await;
     let page = d.page(true).await;
     let user_page = d.page_form(true, "&to=user").await;
-    let file = dir.path().join("data").join("session-policy.json");
+    // the path aibd itself was given (on unix `<dir>/data` is only a link to it)
+    let file = harness::data_path(dir.path()).join("session-policy.json");
 
     // the state: nothing written yet, claude found native, codex only as a launcher
     let r = state(&d, &page).await;

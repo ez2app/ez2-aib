@@ -861,7 +861,7 @@ pub fn running(data_dir: &Path) -> bool {
 fn write_atomic(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = p.with_extension(format!("tmp-{}", std::process::id()));
     std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, p).inspect_err(|_| {
+    crate::platform::replace_file(&tmp, p).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
 }
@@ -1506,8 +1506,14 @@ fn install_steps(
         }
     }
     // ebab8 11-26 第四包: a fingerprint pairing gets its key here, made or checked, before
-    // anything is stopped, copied or written, so a failure changes nothing (3e53b r1 a–c)
-    let wants_key = !o.adopt && env.get(PAIRING_ENV).map(String::as_str) == Some(PAIRING_TOUCHID);
+    // anything is stopped, copied or written, so a failure changes nothing (3e53b r1 a–c).
+    // ebab8 11-28 18:42: an unset AIBD_PAIRING is that pairing on a Mac too, so a plain
+    // install makes the key (the plist is left without the variable: aibd reads it the same)
+    let wants_key = !o.adopt
+        && crate::pairing::ConfirmChannel::from_env_here(
+            env.get(PAIRING_ENV).map(String::as_str),
+            crate::pairing::presence_os(h.os),
+        ) == crate::pairing::ConfirmChannel::TouchId;
     if wants_key && o.no_pair_key {
         out.say("PAIR-KEY skipped (--no-pair-key): the fingerprint pairing stays unavailable until aibd install runs without it");
     } else if wants_key {
@@ -1623,13 +1629,18 @@ fn install_steps(
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let tmp = dir.join(format!(".{}.tmp-{}", exe_name(), std::process::id()));
         std::fs::copy(&h.exe, &tmp).map_err(|e| format!("copy to {}: {e}", tmp.display()))?;
+        // flushed before the hash, so the hash is of what is on the disk
+        if let Err(e) = crate::platform::sync_file(&tmp) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("flush {}: {e}", tmp.display()));
+        }
         let copied = sha256_file(&tmp).map_err(|e| e.to_string())?;
         if copied != me {
             let _ = std::fs::remove_file(&tmp);
             return Err("the copy does not hash like this executable".into());
         }
         make_executable(&tmp).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &target).map_err(|e| {
+        crate::platform::replace_file(&tmp, &target).map_err(|e| {
             let _ = std::fs::remove_file(&tmp);
             format!("rename into {target_s}: {e}")
         })?;
@@ -2617,6 +2628,53 @@ mod tests {
             m.p("bin0/aibd")
         );
         assert!(!m.p("bin/aib").exists(), "reason: test_label_took_aib");
+    }
+
+    /// ebab8 11-28 18:42 (3e53b PRE-READ-mac-default-touchid K7): a plain Mac install, nothing
+    /// set, makes the pairing key, and writes no pairing variable into the plist; a pairing
+    /// named off or weak (or one kept from the old plist) makes none and stays as written.
+    #[test]
+    fn a_plain_mac_install_makes_the_pairing_key() {
+        let m = Mac::new();
+        let f = FakeLd::default();
+        let hl = FakeHealth::answering(&[]);
+        let svc = f.svc(&hl);
+        let o = m.run("install", &["--no-start"], &svc);
+        assert_eq!(o.code, RC_OK, "{o:?}");
+        assert!(
+            o.stdout
+                .contains("PAIR-KEY made (it asks for your fingerprint)"),
+            "reason: plain_install_no_key {}",
+            o.stdout
+        );
+        assert_eq!(f.key_asked.borrow().as_slice(), &[m.p("data")]);
+        let e = plist_env(&m);
+        assert!(!e.contains_key(PAIRING_ENV), "{e:?}");
+        assert!(!e.contains_key(crate::owner_ok::SWITCH), "{e:?}");
+        for v in ["off", "terminal-unverified"] {
+            let m = Mac::new();
+            let f = FakeLd::default();
+            let svc = f.svc(&hl);
+            let pe = format!("{PAIRING_ENV}={v}");
+            let o = m.run("install", &["--no-start", "--env", &pe], &svc);
+            assert_eq!(o.code, RC_OK, "{o:?}");
+            assert!(
+                !o.stdout.contains("PAIR-KEY"),
+                "reason: key_for_{v} {}",
+                o.stdout
+            );
+            assert!(f.key_asked.borrow().is_empty(), "reason: key_for_{v}");
+            // kept from the old plist on a plain reinstall: still none
+            let o = m.run("install", &["--no-start"], &svc);
+            assert_eq!(o.code, RC_OK, "{o:?}");
+            assert!(
+                o.stdout.contains(&format!("KEPT-ENV {PAIRING_ENV}")),
+                "{}",
+                o.stdout
+            );
+            assert!(f.key_asked.borrow().is_empty(), "reason: kept_{v}_made_key");
+            assert_eq!(plist_env(&m)[PAIRING_ENV], v);
+        }
     }
 
     /// ebab8 11-26 第四包 / 3e53b PLAN-mac-firstrun r1 b: a pairing key that cannot be made now

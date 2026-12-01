@@ -222,6 +222,50 @@ pub fn check(
     out
 }
 
+/// When a CT's newest usable dump lies off-site (DECISION-council-ez2scope F6a: "最近一次備份").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Last {
+    /// The day folder (`YYYY-MM-DD`) of the newest dump of it of at least
+    /// [`DUMP_MIN_BYTES`].
+    Day(String),
+    /// Every day folder there is was listed and none holds one.
+    None,
+    /// Not known: a folder newer than any found could not be listed, or not every folder
+    /// was looked at. Never answered as an older day or as "none".
+    Unknown,
+}
+
+/// Most day folders [`last_dumps`] is meant to be handed (the bucket keeps 35 days).
+pub const LAST_DAYS_MAX: usize = 35;
+
+/// For each of `cts`, the newest day folder holding a usable dump of it. `days` are the
+/// day folders looked at, **newest first**, each with its objects (`None`: its listing
+/// failed); folders whose names are not dates are skipped. `complete`: `days` are all the
+/// day folders the remote has. A dump smaller than [`DUMP_MIN_BYTES`] does not count (a
+/// half-written upload is not a backup to show a customer).
+pub fn last_dumps(
+    days: &[(String, Option<Vec<Object>>)],
+    cts: &[u32],
+    complete: bool,
+) -> Vec<(u32, Last)> {
+    cts.iter()
+        .map(|&ct| {
+            for (day, objects) in days.iter().filter(|(d, _)| day_number(d).is_some()) {
+                let Some(objects) = objects else {
+                    return (ct, Last::Unknown);
+                };
+                if objects
+                    .iter()
+                    .any(|o| kind(&o.name) == Kind::Dump(ct) && o.size >= DUMP_MIN_BYTES)
+                {
+                    return (ct, Last::Day(day.clone()));
+                }
+            }
+            (ct, if complete { Last::None } else { Last::Unknown })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -413,5 +457,41 @@ mod tests {
         assert_eq!(r[0].outcome, Outcome::Green);
         assert_eq!(outcomes(&r[1..]), [Outcome::Unknown("unlisted"); 4]);
         assert_eq!(crate::verify::exit_code(&r), 3);
+    }
+
+    #[test]
+    fn the_last_dump_of_each_ct_is_its_newest_usable_one() {
+        let d = |n: &str, objs: Option<Vec<Object>>| (alloc::string::String::from(n), objs);
+        let dump = |ct: u32, size: u64| {
+            obj(
+                &alloc::format!("vzdump-lxc-{ct}-2026_11_10-03_00_05.tar.zst.age"),
+                size,
+            )
+        };
+        let days = [
+            d("2026-11-30", Some(vec![dump(110, 900 * MB), dump(111, MB)])),
+            d("not-a-day", None),
+            d(
+                "2026-11-29",
+                Some(vec![dump(111, 900 * MB), dump(112, 900 * MB)]),
+            ),
+        ];
+        assert_eq!(
+            last_dumps(&days, &[110, 111, 112, 113], true),
+            vec![
+                (110, Last::Day("2026-11-30".into())),
+                (111, Last::Day("2026-11-29".into())),
+                (112, Last::Day("2026-11-29".into())),
+                (113, Last::None),
+            ]
+        );
+        // not every folder looked at: a CT not found is not known, never "none"
+        assert_eq!(last_dumps(&days, &[113], false), vec![(113, Last::Unknown)]);
+        // a newer folder that could not be listed: not known, never the older day
+        let days = [
+            d("2026-11-30", None),
+            d("2026-11-29", Some(vec![dump(110, 900 * MB)])),
+        ];
+        assert_eq!(last_dumps(&days, &[110], true), vec![(110, Last::Unknown)]);
     }
 }

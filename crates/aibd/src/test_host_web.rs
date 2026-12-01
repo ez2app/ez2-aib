@@ -102,20 +102,11 @@ fn pinned(data: &Path) -> Result<Vec<TrustedHost>, &'static str> {
         .map_err(|_| "host_list_unreadable")
 }
 
-/// What a child keeps of aibd's environment: nothing, except on Windows the few names its
-/// system DLLs need to load at all (5d33a N2, same as `receipt_link`'s callers would need).
-const KEPT_ENV_WINDOWS: [&str; 3] = ["SystemRoot", "SystemDrive", "WINDIR"];
-
+/// What a child keeps of aibd's environment: nothing. On Windows it is given `ProgramData` and
+/// `SystemRoot`, which the system's ssh needs to start and to connect, read from the OS and not from
+/// aibd's environment ([`crate::host_ssh::system_env`]; 5d33a N2, 3e53b REVIEW-hostwin4 N2).
 fn clean_env(cmd: &mut Command) -> &mut Command {
-    cmd.env_clear();
-    if cfg!(windows) {
-        for k in KEPT_ENV_WINDOWS {
-            if let Some(v) = std::env::var_os(k) {
-                cmd.env(k, v);
-            }
-        }
-    }
-    cmd
+    crate::host_ssh::system_env(cmd)
 }
 
 /// `text` into a new file at `p`: whatever was there (a file or a link someone put) is removed
@@ -597,11 +588,24 @@ mod tests {
             .map(|(k, _)| k.to_string_lossy().into_owned())
             .collect();
         if cfg!(windows) {
-            assert!(
-                std::env::var_os("SystemRoot").is_none() || kept.iter().any(|k| k == "SystemRoot"),
-                "reason: windows_without_systemroot {kept:?}"
+            assert_eq!(
+                kept,
+                ["ProgramData", "SystemRoot"],
+                "reason: windows_environment {kept:?}"
             );
-            assert!(kept.iter().all(|k| KEPT_ENV_WINDOWS.contains(&k.as_str())));
+            // the values are the OS's own answers, whatever aibd's environment says
+            let root = aib_sys::sysdir::system_dir()
+                .and_then(|d| d.parent().map(Path::to_path_buf))
+                .expect("reason: system_dir_unreadable");
+            let data = aib_sys::winshortcut::program_folder("ProgramData")
+                .expect("reason: program_data_unreadable");
+            let given = |name: &str| {
+                c.get_envs()
+                    .find(|(k, _)| k.to_str() == Some(name))
+                    .and_then(|(_, v)| v.map(std::ffi::OsStr::to_os_string))
+            };
+            assert_eq!(given("SystemRoot").as_deref(), Some(root.as_os_str()));
+            assert_eq!(given("ProgramData").as_deref(), Some(data.as_os_str()));
         } else {
             assert_eq!(kept, Vec::<String>::new(), "reason: env_kept_off_windows");
         }

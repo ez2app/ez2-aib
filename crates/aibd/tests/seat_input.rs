@@ -144,7 +144,8 @@ async fn only_a_confirmed_page_types() {
     let (seat, _) = d.open("safe", &cwd).await;
     let r = d.act(None, &seat, "from the token").await;
     assert_eq!(r.code, 403, "{}", r.body);
-    assert_eq!(r.json["code"], "act_needs_a_paired_page");
+    // 0d: the start-up token reads two listed acts only (ctl_read)
+    assert_eq!(r.json["code"], "ctl_not_read");
     let weak = d.page(false).await;
     let r = d.act(Some(&weak), &seat, "from an unconfirmed page").await;
     assert_eq!(r.code, 403, "{}", r.body);

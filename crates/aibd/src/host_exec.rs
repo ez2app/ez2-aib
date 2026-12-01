@@ -223,7 +223,15 @@ fn capped(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<(Vec<u8>
     })
 }
 
-/// Step 5: run `prog args`, its own process group (unix), stopped at `timeout_s` or by `stop`.
+/// How long a stopped run's Job is waited on to be empty (Windows); the Job's close ends what is
+/// left either way.
+#[cfg(windows)]
+const TREE_GONE_S: u64 = 5;
+
+/// Step 5: run `prog args`, stopped at `timeout_s` or by `stop`, and everything it started with
+/// it: its own process group (unix), its own Job Object (Windows, DESIGN-hostmode §5 W4: the
+/// second ssh a ProxyJump starts is in the Job, so a take-back, a seat's close and the time
+/// limit end the jump too; without a Job the run is not started).
 pub fn run(prog: &Path, args: &[String], timeout_s: u64, stop: &Stop) -> Outcome {
     run_in(prog, args, None, timeout_s, stop)
 }
@@ -241,8 +249,8 @@ pub fn run_in(
     if let Some(d) = cwd {
         c.current_dir(d);
     }
-    crate::hosts::child_env(&mut c);
-    c.args(args)
+    crate::host_ssh::system_env(&mut c)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -263,7 +271,16 @@ pub fn run_in(
     if let Some(why) = stop.reason() {
         return none(Some(why), false);
     }
-    let Ok(mut child) = c.spawn() else {
+    #[cfg(windows)]
+    let Ok(job) = aib_sys::job::Job::new() else {
+        return none(None, false);
+    };
+    // suspended, put in the Job, then resumed: nothing of the run is ever outside it
+    #[cfg(windows)]
+    let spawned = job.spawn(&mut c).ok();
+    #[cfg(not(windows))]
+    let spawned = c.spawn().ok();
+    let Some(mut child) = spawned else {
         return none(None, false);
     };
     let out = child.stdout.take().map(capped);
@@ -301,8 +318,13 @@ pub fn run_in(
                 nix::sys::signal::Signal::SIGKILL,
             );
         }
+        #[cfg(windows)]
+        let _ = job.terminate(1);
         let _ = child.kill();
         let _ = child.wait();
+        // the answer says stopped once the tree is gone, not while the jump still runs
+        #[cfg(windows)]
+        let _ = job.wait_empty(std::time::Duration::from_secs(TREE_GONE_S));
         return none(stopped, true);
     }
     let _ = child.wait();

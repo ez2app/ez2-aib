@@ -156,6 +156,11 @@ pub struct SiteSpec {
     /// Customer ssh (SSH-1, 4.4.1 §25): public port `2000 + ct` DNATed to the CT's 22. When
     /// set, the `.fw` file carries two extra IN rules before the group line.
     pub ssh_port: Option<u16>,
+    /// Site-first ssh relay (6770f 11-29): the host itself (10.77.0.1, the inner bridge's
+    /// address) may reach the CT's 22, nothing else gains anything. When set, the `.fw`
+    /// file carries [`HOP_RULE`] as its first rule: before customer ssh's `DROP +private`,
+    /// which would otherwise drop the host first (3e53b L1 on 892f683152).
+    pub hop: bool,
 }
 
 pub const TEMPLATE_CT: u32 = 900;
@@ -193,6 +198,12 @@ impl SiteSpec {
         }
         self.ssh_port = Some(port);
         Ok(self)
+    }
+    /// Let the host reach the CT's 22 ([`HOP_RULE`]).
+    #[must_use]
+    pub fn with_hop(mut self) -> Self {
+        self.hop = true;
+        self
     }
 }
 const NET: &str = "10.77.0.";
@@ -299,6 +310,7 @@ impl SiteSpec {
         Ok(SiteSpec {
             fw_group: FW_GROUP.to_owned(),
             ssh_port: None,
+            hop: false,
             code: code.to_owned(),
             ct,
             ip_last,
@@ -446,24 +458,48 @@ pub fn idmap_set_ok(values: &[&str]) -> bool {
 /// versioned group, nothing else. The shell writes exactly this; `drift` compares against it
 /// ignoring comments and blank lines.
 pub fn desired_firewall(group: &str, ssh_port: Option<u16>) -> String {
+    firewall_text(group, ssh_port, false)
+}
+
+/// The one rule a `hop` site adds: the host's own inner address, port 22, nothing wider.
+pub const HOP_RULE: &str = "IN ACCEPT -source 10.77.0.1/32 -p tcp -dport 22 -log nolog";
+
+/// The firewall file a site's record asks for: [`desired_firewall`] plus [`HOP_RULE`]
+/// as the first rule when the record says `hop`. Everything that writes, restores or
+/// compares a site's `.fw` file uses this.
+pub fn spec_firewall(spec: &SiteSpec) -> String {
+    firewall_text(&spec.fw_group, spec.ssh_port, spec.hop)
+}
+
+fn firewall_text(group: &str, ssh_port: Option<u16>, hop: bool) -> String {
     let ssh = if ssh_port.is_some() {
         "IN DROP -source +private -p tcp -dport 22 -log nolog\nIN ACCEPT -p tcp -dport 22 -log nolog\n"
     } else {
         ""
     };
-    alloc::format!("[OPTIONS]\nenable: 1\npolicy_in: DROP\npolicy_out: DROP\nipfilter: 1\n\n[RULES]\n{ssh}GROUP {group}\n")
+    let hop = if hop {
+        alloc::format!("{HOP_RULE}\n")
+    } else {
+        String::new()
+    };
+    alloc::format!("[OPTIONS]\nenable: 1\npolicy_in: DROP\npolicy_out: DROP\nipfilter: 1\n\n[RULES]\n{hop}{ssh}GROUP {group}\n")
 }
 
 /// The host-side record (`/var/lib/ez2-cloud/sites/<code>.json`) the shell writes after a
 /// successful create; `created` is filled in by the shell.
 pub fn record(spec: &SiteSpec, created: &str) -> Value {
-    json!({
+    let mut rec = json!({
         "site": spec.code, "ct": spec.ct, "ip": spec.ip(), "hosts": spec.hosts.join(","),
         "wp": u8::from(spec.wp), "locale": spec.locale, "created": created, "template": TEMPLATE_CT, "fw_group": spec.fw_group,
         "ssh_port": spec.ssh_port,
         "limits": {"cores": spec.limits.cores, "cpulimit_x100": spec.limits.cpulimit_x100, "memory_mb": spec.limits.memory_mb,
                    "swap_mb": spec.limits.swap_mb, "pids_max": spec.limits.pids_max}
-    })
+    });
+    // only a hop site says so: every record written before 11-30 stays as it was
+    if spec.hop {
+        rec["hop"] = Value::Bool(true);
+    }
+    rec
 }
 
 /// Rebuild a spec from a record (what `site drift` starts from). Records written by the
@@ -522,6 +558,15 @@ pub fn spec_from_record(rec: &Value) -> Result<SiteSpec, Error> {
             spec = spec.with_ssh_port(port)?;
         }
     }
+    match rec.get("hop") {
+        None | Some(Value::Bool(false)) => {}
+        Some(Value::Bool(true)) => spec = spec.with_hop(),
+        Some(_) => {
+            return Err(Error::Observed(
+                "record hop is not true or false".to_owned(),
+            ))
+        }
+    }
     Ok(spec)
 }
 
@@ -553,6 +598,7 @@ const RECORD_KEYS: &[&str] = &[
     "template",
     "fw_group",
     "ssh_port",
+    "hop",
     "limits",
     crate::brand::KEY,
 ];
@@ -593,6 +639,9 @@ pub fn record_gaps(rec: &Value) -> Vec<RecordGap> {
         .is_some_and(|v| !v.is_null() && !v.as_u64().is_some_and(|n| u16::try_from(n).is_ok()))
     {
         out.push(gap("R01", "ssh_port"));
+    }
+    if obj.get("hop").is_some_and(|v| !v.is_boolean()) {
+        out.push(gap("R01", "hop"));
     }
     for key in ["locale", "fw_group"] {
         if !obj.get(key).is_some_and(Value::is_string) {
@@ -827,7 +876,7 @@ pub fn drift(
         }
     }
     // firewall file
-    let want_fw = desired_firewall(&spec.fw_group, spec.ssh_port);
+    let want_fw = spec_firewall(spec);
     match observed_fw {
         None => out.push(Drift {
             ct: spec.ct,
@@ -836,9 +885,10 @@ pub fn drift(
             got: "<missing file>".to_owned(),
         }),
         Some(fw) => {
+            // a comment after a rule (` # why`, PVE's own form) is not part of the rule
             let norm = |t: &str| {
                 t.lines()
-                    .map(str::trim)
+                    .map(|l| l.split_once(" #").map_or(l, |(rule, _)| rule).trim())
                     .filter(|l| !l.is_empty() && !l.starts_with('#'))
                     .collect::<Vec<_>>()
                     .join("\n")
@@ -1742,6 +1792,77 @@ mod tests {
         assert!(
             restore_plan(&sp, "/var/lib/vz/dump/other.tar.zst", 212, 22, &[]).is_err(),
             "not a vzdump name"
+        );
+    }
+
+    #[test]
+    fn a_hop_site_lets_the_host_alone_reach_its_22_and_says_so_in_its_record() {
+        let hop = site2().with_hop();
+        let fw = spec_firewall(&hop);
+        let rules: Vec<&str> = fw.lines().skip_while(|l| *l != "[RULES]").skip(1).collect();
+        assert_eq!(rules, [HOP_RULE, "GROUP ez2-site-v1"]);
+        assert_eq!(spec_firewall(&site2()), desired_firewall(FW_GROUP, None));
+        // the record carries it, and only a hop site has the key at all
+        let rec = record(&hop, "2026-11-29T00:00:00Z");
+        assert_eq!(rec["hop"], Value::Bool(true));
+        assert_eq!(spec_from_record(&rec).unwrap(), hop);
+        let plain = record(&site2(), "2026-11-29T00:00:00Z");
+        assert!(plain.get("hop").is_none());
+        assert!(!spec_from_record(&plain).unwrap().hop);
+        assert!(record_gaps(&rec).iter().all(|g| g.key != "hop"));
+        // anything but true / false is not read as either
+        let mut bad = rec.clone();
+        bad["hop"] = json!("yes");
+        assert!(spec_from_record(&bad).is_err());
+        assert!(record_gaps(&bad)
+            .iter()
+            .any(|g| g.code == "R01" && g.key == "hop"));
+    }
+
+    #[test]
+    fn with_customer_ssh_the_hop_rule_comes_before_the_private_drop() {
+        let both = site2().with_ssh_port(2112).unwrap().with_hop();
+        let fw = spec_firewall(&both);
+        let rules: Vec<&str> = fw.lines().skip_while(|l| *l != "[RULES]").skip(1).collect();
+        assert_eq!(
+            rules,
+            [
+                HOP_RULE,
+                "IN DROP -source +private -p tcp -dport 22 -log nolog",
+                "IN ACCEPT -p tcp -dport 22 -log nolog",
+                "GROUP ez2-site-v1"
+            ]
+        );
+    }
+
+    #[test]
+    fn drift_expects_the_hop_rule_exactly_when_the_record_says_hop() {
+        let keys = |d: Vec<Drift>| d.into_iter().map(|x| x.key).collect::<Vec<_>>();
+        let hop = site2().with_hop();
+        // the file as the 11-29 sheet left it: the rule with a comment after it
+        let applied = desired_firewall(FW_GROUP, None).replace(
+            "GROUP ",
+            &alloc::format!("{HOP_RULE} # aib hop: the host to this container only\nGROUP "),
+        );
+        assert_eq!(
+            keys(drift(&hop, CT112, Some(&applied)).unwrap()),
+            Vec::<String>::new()
+        );
+        // a record without hop: the extra rule is drift
+        assert_eq!(
+            keys(drift(&site2(), CT112, Some(&applied)).unwrap()),
+            ["firewall"]
+        );
+        // a hop record and a file without the rule: drift too
+        assert_eq!(
+            keys(drift(&hop, CT112, Some(&desired_firewall(FW_GROUP, None))).unwrap()),
+            ["firewall"]
+        );
+        // a wider rule with the same comment is still drift
+        let wider = applied.replace("10.77.0.1/32", "10.77.0.0/24");
+        assert_eq!(
+            keys(drift(&hop, CT112, Some(&wider)).unwrap()),
+            ["firewall"]
         );
     }
 

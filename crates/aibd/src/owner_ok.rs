@@ -986,12 +986,14 @@ pub fn switch_on(v: Option<String>) -> bool {
     v.as_deref() == Some("1")
 }
 
-/// [`SWITCH`] as this aibd reads it (Andy 11-26 03:1x): unset on Windows is on, so the page
-/// can ask Windows Hello with no `set`; a value given still decides (only `1` is on). Elsewhere
-/// unset stays off. The key check at start still has to pass either way.
-pub fn switch_on_here(v: Option<String>, windows: bool) -> bool {
+/// [`SWITCH`] as this aibd reads it (Andy 11-26 03:1x; macOS ebab8 11-28 18:42): unset on a
+/// system that can prove the owner ([`crate::pairing::presence_os`]: Windows, macOS) is on, so
+/// the page can ask the owner with nothing set; a value given still decides (only `1` is on).
+/// Elsewhere unset stays off. It is read only when the pairing is the fingerprint one, and the
+/// key check at start still has to pass either way.
+pub fn switch_on_here(v: Option<String>, presence_os: bool) -> bool {
     match v {
-        None => windows,
+        None => presence_os,
         v => switch_on(v),
     }
 }
@@ -3093,9 +3095,18 @@ mod tests {
             assert!(!switch_on(off.clone()), "reason: switch_on {off:?}");
         }
         // Andy 11-26 03:1x: unset is on only on Windows; a value given still decides
-        assert!(switch_on_here(None, true), "reason: windows_unset_off");
+        use crate::pairing::presence_os;
         assert!(
-            !switch_on_here(None, false),
+            switch_on_here(None, presence_os("windows")),
+            "reason: windows_unset_off"
+        );
+        // ebab8 11-28 18:42 (3e53b PRE-READ-mac-default-touchid K2)
+        assert!(
+            switch_on_here(None, presence_os("macos")),
+            "reason: mac_unset_off"
+        );
+        assert!(
+            !switch_on_here(None, presence_os("linux")),
             "reason: other_platform_unset_on"
         );
         for windows in [true, false] {

@@ -296,7 +296,7 @@ pub static HOST_EXEC_WAIT: Timer = Timer::operation(
     "host.exec_wait",
     ms(200),
     secs(crate::host_exec::TIMEOUT_MAX_S),
-    "only while a host seat's host_exec runs: re-check the one ssh run until it exits, kill its group at the seat's time (at most 600 s), when the host is taken back or the seat closes (B3 slice 4, c2f0b 11-28)",
+    "only while a host seat's host_exec runs: re-check the one ssh run until it exits, kill its group at the seat's time (at most 600 s), when the host is taken back or the seat closes (B3 slice 4, c2f0b 11-28). On Windows a stopped run then waits, outside this timer and on the calling thread, at most 5 s more for its Job to be empty (`TREE_GONE_S`, 3e53b REVIEW-hostwin4 N3)",
 );
 
 /// G2: one git (a fetch of the remote's main, the push) or the leak scan for a push.

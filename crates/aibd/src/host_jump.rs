@@ -261,8 +261,13 @@ pub fn run_dir(data: &Path) -> Result<PathBuf, &'static str> {
         std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700))
             .map_err(|_| "run_dir")?;
     }
+    // andywin 11-29: run_dir came back now and then with no words; the log keeps which step
+    // and what Windows said (HANDIN-hostwin4 r10)
     #[cfg(windows)]
-    crate::platform::windows::restrict_dir(&d).map_err(|_| "run_dir")?;
+    crate::platform::windows::restrict_dir(&d).map_err(|e| {
+        tracing::warn!(step = "restrict_dir", error = %e, "run_dir");
+        "run_dir"
+    })?;
     Ok(d)
 }
 
@@ -533,6 +538,183 @@ mod tests {
         assert!(!c.exists() && !k.exists(), "reason: run_files_kept");
         assert_eq!(clear_stale(&dir), 1);
         assert!(dir.join("keep.txt").exists());
+    }
+
+    /// GAP-hostmode-windows-c2f0b-1129 item 4(a) (DESIGN-hostmode §5 W5): Windows' own ssh.exe
+    /// takes this run's file whole (every pinned option, `NUL`, both blocks, the jump) and
+    /// reads both paths back, blanks and backslashes kept (`ssh -G`, nothing connects). The
+    /// two files are the owner's alone.
+    #[cfg(windows)]
+    #[test]
+    fn windows_ssh_reads_the_whole_run_file_alone() {
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().join("Application Support").join("app.Ez2.AIB");
+        let dir = run_dir(&data).unwrap();
+        let key = data.join("partner test_ed25519");
+        let hop = t("h_hop", "192.0.2.1", "aibhop", &key);
+        let box1 = t("h_box", "10.0.3.7", "partner", &key);
+        let files = write_run(&dir, Os::Windows, Some((&hop, KEY)), (&box1, KEY)).unwrap();
+        for p in [&files.config, &files.known_hosts] {
+            assert!(
+                crate::platform::windows::verify_owner_only(p).is_ok(),
+                "reason: run_file_open {p:?}"
+            );
+        }
+        let ssh = crate::host_ssh::system_ssh().expect("reason: ssh_missing");
+        // as ssh.exe prints a path: compared in lower case, either slash
+        let same = |s: &str| s.to_lowercase().replace('\\', "/");
+        let g = |host: &str| {
+            let o = crate::host_ssh::system_env(&mut std::process::Command::new(&ssh))
+                .arg("-G")
+                .arg("-F")
+                .arg(&files.config)
+                .arg(host)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            assert!(
+                o.status.success(),
+                "reason: ssh_refuses_the_run_file {host} {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
+            same(&String::from_utf8_lossy(&o.stdout)).replace("\r\n", "\n")
+        };
+        let (h, b) = (g(HOP), g(TARGET));
+        for (out, ip, user, al) in [
+            (&h, "192.0.2.1", "aibhop", "h-hop"),
+            (&b, "10.0.3.7", "partner", "h-box"),
+        ] {
+            for want in [
+                format!("hostname {ip}\n"),
+                format!("user {user}\n"),
+                format!("hostkeyalias {al}\n"),
+                "forwardagent no\n".to_owned(),
+                "identityagent none\n".to_owned(),
+                "identitiesonly yes\n".to_owned(),
+                "batchmode yes\n".to_owned(),
+                "clearallforwardings yes\n".to_owned(),
+                // ssh -G prints this option as true / false (andywin 11-29), not yes / no
+                "stricthostkeychecking true\n".to_owned(),
+                "globalknownhostsfile nul\n".to_owned(),
+                same(&format!("identityfile {}\n", key.display())),
+                same(&format!(
+                    "userknownhostsfile {}\n",
+                    files.known_hosts.display()
+                )),
+            ] {
+                assert!(
+                    out.contains(&want),
+                    "reason: ssh_reads_other {want} in {out}"
+                );
+            }
+        }
+        assert!(
+            b.contains(&format!("proxyjump {}\n", HOP.to_lowercase())),
+            "reason: target_not_through_the_jump {b}"
+        );
+        assert!(!h.contains("proxyjump aib"), "reason: jump_jumps");
+    }
+
+    /// A measurement inside the library's own test program (run with `-- --ignored --nocapture`):
+    /// on andywin (87005d9e48) run_dir and the two key tests failed here with the error text
+    /// swallowed, while the same steps passed in the integration test program. Every step with
+    /// its own error: the run folder, a key made by the system's ssh-keygen, its access list
+    /// before and after aibd narrows it.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "a measurement for a Windows computer: prints, asserts nothing"]
+    fn probe_the_run_folder_and_a_key_step_by_step() {
+        use crate::platform::windows as w;
+        let say = |s: String| {
+            println!("LIBPROBE {s}");
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+        };
+        let e = |r: std::io::Result<()>| r.map_err(|x| format!("{:?}: {x}", x.kind()));
+        say(format!("temp_dir = {:?}", std::env::temp_dir()));
+        say(format!(
+            "current_user = {:?}",
+            w::current_user().map_err(|x| x.to_string())
+        ));
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().join("Application Support").join("app.Ez2.AIB");
+        let run = run_files_dir(&data);
+        say(format!("run folder {}", run.display()));
+        say(format!(
+            "create_dir_all = {:?}",
+            e(std::fs::create_dir_all(&run))
+        ));
+        say(format!(
+            "entries before = {:?}",
+            w::acl_entries(&run).map_err(|x| x.to_string())
+        ));
+        say(format!("restrict_dir = {:?}", e(w::restrict_dir(&run))));
+        say(format!(
+            "entries after = {:?}",
+            w::acl_entries(&run).map_err(|x| x.to_string())
+        ));
+        say(format!("run_dir() = {:?}", run_dir(&data)));
+        let keygen =
+            aib_sys::sysdir::system_dir().map(|s| s.join("OpenSSH").join("ssh-keygen.exe"));
+        say(format!("keygen = {keygen:?}"));
+        let Some(keygen) = keygen else { return };
+        let dir = data.join("trusted");
+        say(format!(
+            "create trusted = {:?}",
+            e(std::fs::create_dir_all(&dir))
+        ));
+        let key = dir.join("probe_ed25519");
+        let o = crate::host_ssh::system_env(&mut std::process::Command::new(&keygen))
+            .args(["-q", "-t", "ed25519", "-N", "", "-C", "probe", "-f"])
+            .arg(&key)
+            .stdin(std::process::Stdio::null())
+            .output();
+        match o {
+            Ok(o) => say(format!(
+                "keygen rc={:?} out=[{}] err=[{}]",
+                o.status.code(),
+                String::from_utf8_lossy(&o.stdout).trim(),
+                String::from_utf8_lossy(&o.stderr).trim()
+            )),
+            Err(x) => say(format!("keygen not started {:?}", x.kind())),
+        }
+        say(format!("key is a file = {}", key.is_file()));
+        say(format!(
+            "key entries before = {:?}",
+            w::acl_entries(&key).map_err(|x| x.to_string())
+        ));
+        say(format!("restrict_file = {:?}", e(w::restrict_file(&key))));
+        say(format!(
+            "key entries after = {:?}",
+            w::acl_entries(&key).map_err(|x| x.to_string())
+        ));
+        say(format!(
+            "verify_owner_only = {:?}",
+            e(w::verify_owner_only(&key))
+        ));
+        // the same three steps twenty times: on andywin they failed in some runs and passed in
+        // others with no code changed; every failure with its own words
+        let mut bad = 0u32;
+        for i in 0..20u32 {
+            let k = dir.join(format!("loop_{i}_ed25519"));
+            let made = crate::host_ssh::system_env(&mut std::process::Command::new(&keygen))
+                .args(["-q", "-t", "ed25519", "-N", "", "-C", "probe", "-f"])
+                .arg(&k)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .map(|x| x.code());
+            let r = e(w::restrict_file(&k));
+            let v = e(w::verify_owner_only(&k));
+            if !matches!(made, Ok(Some(0))) || r.is_err() || v.is_err() {
+                bad += 1;
+                say(format!(
+                    "loop {i}: keygen={made:?} restrict={r:?} verify={v:?} entries={:?}",
+                    w::acl_entries(&k).map_err(|x| x.to_string())
+                ));
+            }
+        }
+        say(format!("loop: {bad} of 20 not the owner's alone"));
     }
 
     /// ebab8 11-29 10:36 (Andy's first host_exec: rc 255, "Can't open user config file

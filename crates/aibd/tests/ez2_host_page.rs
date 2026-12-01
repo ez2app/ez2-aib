@@ -46,6 +46,12 @@ async fn act(d: &Daemon, cred: &str, body: Value) -> Reply {
         .await
 }
 
+/// `POST /api/v1/act` with the start-up token (as `aibd ctl act` sends it).
+async fn token_act(d: &Daemon, body: Value) -> Reply {
+    d.call("POST", "/api/v1/act", None, Some(&body.to_string()))
+        .await
+}
+
 /// The window opens on its own thread after the 202: wait for it.
 async fn answered(n: &AtomicUsize, want: usize) {
     for _ in 0..100 {
@@ -126,6 +132,13 @@ async fn a_test_code_becomes_a_card_only_with_the_owners_fingerprint() {
     assert_eq!(r.json["host"], card, "reason: card_fields");
     let r = act(&d, &cred, json!({"type": "ez2_host_list"})).await;
     assert_eq!(r.json["hosts"], json!([card]), "reason: listed");
+    // DECISION-council-ez2scope 0b: the page draws the card's buttons from aibd's table
+    assert_eq!(
+        r.json["actions"].as_array().map(Vec::len),
+        Some(aibd::ez2_host::ACTIONS.len()),
+        "reason: table_not_listed {}",
+        r.body
+    );
     for word in ["addr", "user", "port", "hostkey", "100.", "AAAA"] {
         assert!(!r.body.contains(word), "reason: card_says_{word}");
     }
@@ -164,6 +177,80 @@ async fn a_test_code_becomes_a_card_only_with_the_owners_fingerprint() {
     );
     let r = act(&d, &cred, json!({"type": "ez2_host_list"})).await;
     assert_eq!(r.json["hosts"][0]["state"], "ok", "{}", r.body);
+
+    // 0d (3e53b REVIEW-ctlread 甲): the start-up token (`bearer: None`) reads the two listed
+    // acts and nothing else; refused before the body is read, an unknown type alike (403)
+    for other in [
+        json!({"type": "ez2_host_add", "code": CODE}),
+        json!({"type": "ez2_host_remove", "id": "z_00112233445566aa"}),
+        json!({"type": "ez2_host_key"}),
+        json!({"type": "managed_host_list"}),
+        json!({"type": "managed_host_candidates"}),
+        json!({"type": "managed_host_add"}),
+        json!({"type": "managed_host_remove"}),
+        json!({"type": "test_host_add"}),
+        json!({"type": "seat_input", "seat_id": "seat_x", "text": "hi"}),
+        json!({"type": "no_such_act"}),
+        json!({"no_type": 1}),
+    ] {
+        let r = token_act(&d, other.clone()).await;
+        assert_eq!(
+            (r.code, r.json["code"].as_str()),
+            (403, Some("ctl_not_read")),
+            "reason: token_not_refused {other} {}",
+            r.body
+        );
+    }
+    // the same answer as the page's, byte for byte
+    let page = act(&d, &cred, json!({"type": "ez2_host_list"})).await;
+    let ctl = token_act(&d, json!({"type": "ez2_host_list"})).await;
+    assert_eq!(
+        (ctl.code, &ctl.body),
+        (200, &page.body),
+        "reason: ctl_answer_differs"
+    );
+    // a run asks through command(): a name off the table is refused as on the page
+    let r = token_act(&d, run("restart")).await;
+    assert_eq!(
+        r.json["code"], "ez2_action",
+        "reason: token_run_unlisted {}",
+        r.body
+    );
+    // one card's gate at most once a second, the page and the token alike (6)
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let r = token_act(&d, run("status")).await;
+    assert_eq!(r.json["code"], "ez2_unreachable", "{}", r.body);
+    let r = act(&d, &cred, run("status")).await;
+    assert_eq!(
+        (r.code, r.json["code"].as_str()),
+        (429, Some("ez2_too_fast")),
+        "reason: gate_asked_twice_a_second {}",
+        r.body
+    );
+    // one event per answered call: its type, status and caller kind, never the body or answer (5)
+    let r = d.call("GET", "/api/v1/events?cursor=0", None, None).await;
+    let mine: Vec<&Value> = r.json["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["type"] == "act.ctl_read")
+        .collect();
+    assert_eq!(mine.len(), 3, "reason: ctl_read_not_journaled {mine:?}");
+    for e in &mine {
+        let mut keys: Vec<&str> = e["payload"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["caller", "status", "type"],
+            "reason: ctl_read_journals_more {e}"
+        );
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
 
     // taken away here: card and certificate gone
     let r = act(

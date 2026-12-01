@@ -20,7 +20,7 @@ you; the steps below check the file against `SHA256SUMS` before you run it.
 ## macOS
 
 ```sh
-V=0.2.0-preview.12
+V=0.2.0-preview.13
 F=aibd-$V-aarch64-apple-darwin
 B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
 cd ~/Downloads \
@@ -39,7 +39,7 @@ with `xattr -d com.apple.quarantine ~/.local/bin/aibd`.
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$V = "0.2.0-preview.12"
+$V = "0.2.0-preview.13"
 $F = "aibd-$V-x86_64-pc-windows-msvc.exe"
 $B = "https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V"
 $D = "$env:LOCALAPPDATA\aibd"; New-Item -ItemType Directory -Force $D | Out-Null
@@ -90,7 +90,7 @@ Run the aibd block above first, then:
 ```sh
 (
   set -e
-  V=0.2.0-preview.12
+  V=0.2.0-preview.13
   B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
   cd ~/Downloads && curl -fLO "$B/SHA256SUMS"
   for p in aib-drive aib-slice; do
@@ -114,45 +114,28 @@ mkdir -p ~/.ez2-aib/drive && echo "$HOME/<path to your clone>" > ~/.ez2-aib/driv
 Without this file the scan is refused, the pull-request part of the list stays unknown, and `open_review` /
 `notify_fix` never have anything to send.
 
-Then start aibd at login with auto-advance on. This writes `~/Library/LaunchAgents/app.ez2.aibd.plist`:
+Then start aibd at login with auto-advance on. `aibd install` writes `~/Library/LaunchAgents/app.ez2.aibd.plist`
+and starts it:
 
 ```sh
-mkdir -p ~/Library/LaunchAgents ~/Library/Logs
-P=~/Library/LaunchAgents/app.ez2.aibd.plist
-cat > "$P" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>app.ez2.aibd</string>
-  <key>ProgramArguments</key><array><string>$HOME/.local/bin/aibd</string></array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>AIBD_DRIVE_WAKE</key><string>1</string>
-    <key>AIB_DRIVE</key><string>$HOME/.local/bin/aib-drive</string>
-    <key>AIBD_LOG</key><string>info</string>
-    <key>PATH</key><string>$HOME/.local/bin:$HOME/.ez2-aib/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
-  </dict>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
-  <key>ThrottleInterval</key><integer>30</integer>
-  <key>ProcessType</key><string>Standard</string>
-  <key>StandardOutPath</key><string>$HOME/Library/Logs/ez2-aibd.log</string>
-  <key>StandardErrorPath</key><string>$HOME/Library/Logs/ez2-aibd.log</string>
-</dict>
-</plist>
-EOF
-launchctl bootout gui/$(id -u)/app.ez2.aibd 2>/dev/null || true
-plutil -lint "$P" && launchctl bootstrap gui/$(id -u) "$P" && launchctl list | grep app.ez2.aibd
+~/.local/bin/aibd install \
+  --env AIBD_DRIVE_WAKE=1 \
+  --env AIB_DRIVE="$HOME/.local/bin/aib-drive" \
+  --env AIBD_LOG=info \
+  --env PATH="$HOME/.local/bin:$HOME/.ez2-aib/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 ```
 
-Running it again (to update) first stops the aibd that is running, so the new file is the one loaded.
+The first time, macOS asks for your fingerprint once (a Mac without Touch ID asks for your login password): that
+makes the key aibd uses to pair this Mac's page with you. Later installs check the key and ask nothing.
+Pairing and the page's owner asks are on by default on macOS and Windows; nothing needs to be set for them.
+`--env AIBD_PAIRING=off` turns pairing off.
 
-Two lines in it matter:
-- `ProcessType` is `Standard`. With `Background`, macOS slows aibd and the programs it starts so much that a
-  round runs past its time limit.
-- `PATH` starts with `~/.local/bin`, where `aib` is. Without it, aibd's rounds cannot find `aib` and no message
-  is sent even with a switch on.
+Running it again (to update) stops the aibd that is running first, keeps every variable already in the plist
+(`--unset-env NAME` takes one out), and loads the new file. It writes `ProcessType` `Standard` (with
+`Background`, macOS slows aibd and the programs it starts so much that a round runs past its time limit).
+
+`PATH` starts with `~/.local/bin`, where `aib` is. Without it, aibd's rounds cannot find `aib` and no message
+is sent even with a switch on.
 
 Check it runs: within 10 minutes `~/.ez2-aib/drive/act-dryrun.jsonl` has a new line, and
 `~/.local/bin/aib-drive next --json` lists no source as `unknown` (`partial` is fine: on a new machine some parts are not complete yet).
@@ -172,18 +155,19 @@ pull request that is ready; `notify_fix` tells the author what to fix. Every cha
 - Pause new work, switches kept as they are: `aib-drive switch paused on --by <seat> --why "<why>"`
   (`paused off` to go on). Review requests and fix notices wait; reminders still go out. To send nothing
   at all, turn each switch off.
-- aibd itself until the next login: `launchctl bootout gui/$(id -u)/app.ez2.aibd`.
+- aibd itself until the next login: `~/.local/bin/aibd stop`.
 
 ### Remove it
 
 ```sh
-launchctl bootout gui/$(id -u)/app.ez2.aibd
-rm ~/Library/LaunchAgents/app.ez2.aibd.plist ~/.local/bin/aib-drive ~/.local/bin/aib-slice
+~/.local/bin/aibd uninstall --yes
+rm ~/.local/bin/aib-drive ~/.local/bin/aib-slice
 ```
+`aibd uninstall --yes` stops aibd and removes its plist and `~/.local/bin/aibd`; aibd's data folder stays.
 Its records in `~/.ez2-aib/drive/` stay; delete that folder yourself if you no longer want them.
 
 Windows: in this preview auto-advance only lists (`aib-drive next`); it does not send and does not start at login.
 
 ## Removing it
 
-macOS: stop and remove auto-advance first if you set it up (above), then `rm ~/.local/bin/aibd` · Windows: run `& "$env:LOCALAPPDATA\AIB\aibd.exe" setup --uninstall` (removes the start-at-sign-in entry, the "AIB" shortcuts, the PATH entry and the item under Settings > Apps), end `aibd.exe` in Task Manager, then delete `%LOCALAPPDATA%\AIB` and `%LOCALAPPDATA%\aibd` (your data folder `%LOCALAPPDATA%\Ez2\AIB\data` is not one of them and stays)
+macOS: `~/.local/bin/aibd uninstall --yes` (if you set up auto-advance, also remove it as above) · Windows: run `& "$env:LOCALAPPDATA\AIB\aibd.exe" setup --uninstall` (removes the start-at-sign-in entry, the "AIB" shortcuts, the PATH entry and the item under Settings > Apps), end `aibd.exe` in Task Manager, then delete `%LOCALAPPDATA%\AIB` and `%LOCALAPPDATA%\aibd` (your data folder `%LOCALAPPDATA%\Ez2\AIB\data` is not one of them and stays)

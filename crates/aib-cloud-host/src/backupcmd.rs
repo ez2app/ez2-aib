@@ -168,6 +168,169 @@ fn must_have(records: &str) -> Result<Vec<u32>, String> {
     Ok(cts)
 }
 
+/// The remote to list (named on the command line, else `REMOTE=` of the backup job's env
+/// file) and rclone's settings from that file, read once.
+fn remote_and_env(remote: Option<String>) -> Result<(String, Vec<(String, String)>), String> {
+    let env_text = fs::read_to_string(BACKUP_ENV).ok();
+    let env = env_text.as_deref().map(rclone_env).unwrap_or_default();
+    let remote = match remote {
+        Some(r) if valid_remote(&r) => r,
+        Some(r) => return Err(format!("--remote {r:?} is not <name>:<path>")),
+        None => env_text
+            .as_deref()
+            .and_then(remote_from_env)
+            .ok_or_else(|| format!("no usable REMOTE= in {BACKUP_ENV}; pass --remote"))?,
+    };
+    Ok((remote, env))
+}
+
+/// `aib-cloud-host backup last [--remote <name>:<path>] [--records dir] [--write <name>]`
+/// (DECISION-council-ez2scope F6a): for every CT the site records name, the day folder of
+/// its newest usable off-site dump ([`backup::last_dumps`]). Lists the remote only: no
+/// object is read. Stops listing older folders once every CT is found, and looks at no
+/// more than [`backup::LAST_DAYS_MAX`]. Prints, or with `--write` writes whole (a file
+/// beside it, then renamed over; 0644, for the customer gate to read):
+///
+/// ```text
+/// ct <vmid> <YYYY-MM-DD|none>
+/// ```
+///
+/// or the one line `unknown` when any CT's is not known (the remote could not be listed, a
+/// folder newer than the one found could not be): the gate then shows every site as
+/// `unknown`, never an older day. How old the file is, the gate reads from its time
+/// (c2f0b's gate, DESIGN-ez2host-batch1-shapes: older than 26 hours = `unknown`). Exit 0
+/// every CT known, 3 the file says `unknown` (it is still written).
+pub fn last_cmd(args: &[String]) -> Result<u8, String> {
+    let mut remote: Option<String> = None;
+    let mut records = RECORDS.to_owned();
+    let mut write: Option<String> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--remote" => remote = Some(it.next().ok_or("--remote needs <name>:<path>")?.clone()),
+            "--records" => records = it.next().ok_or("--records needs a dir")?.clone(),
+            "--write" => write = Some(it.next().ok_or("--write needs a file name")?.clone()),
+            other => return Err(format!("unknown argument {other}")),
+        }
+    }
+    let (remote, env) = remote_and_env(remote)?;
+    let cts = must_have(&records)?;
+    let last = match lsjson(&remote, &env) {
+        None => cts.iter().map(|&ct| (ct, backup::Last::Unknown)).collect(),
+        Some(top) => {
+            let mut dated: Vec<String> = top
+                .into_iter()
+                .filter(|(name, _, is_dir)| *is_dir && backup::day_number(name).is_some())
+                .map(|(name, _, _)| name)
+                .collect();
+            dated.sort_by(|a, b| b.cmp(a));
+            let all = dated.len();
+            let mut days: Vec<(String, Option<Vec<Object>>)> = Vec::new();
+            for d in dated.into_iter().take(backup::LAST_DAYS_MAX) {
+                let objs = lsjson(&format!("{remote}/{d}"), &env).map(objects);
+                days.push((d, objs));
+                let found = backup::last_dumps(&days, &cts, false);
+                if found.iter().all(|(_, l)| matches!(l, backup::Last::Day(_))) {
+                    break;
+                }
+            }
+            backup::last_dumps(&days, &cts, days.len() == all)
+        }
+    };
+    let text = last_text(&last);
+    match write {
+        None => print!("{text}"),
+        Some(name) => {
+            let path = state_path(&name)
+                .ok_or("--write takes a plain file name (it goes in the state folder)")?;
+            write_whole(&path, &text).map_err(|e| format!("{path}: {e}"))?
+        }
+    }
+    let unknown = last.iter().any(|(_, l)| *l == backup::Last::Unknown);
+    Ok(if unknown { 3 } else { 0 })
+}
+
+/// The text `backup last` prints or writes: `ct <vmid> <day|none>` a CT, or the one line
+/// `unknown` when any is not known.
+pub fn last_text(last: &[(u32, backup::Last)]) -> String {
+    let mut out = String::new();
+    for (ct, l) in last {
+        let v = match l {
+            backup::Last::Day(d) => d.as_str(),
+            backup::Last::None => "none",
+            backup::Last::Unknown => return "unknown\n".to_owned(),
+        };
+        out.push_str(&format!("ct {ct} {v}\n"));
+    }
+    out
+}
+
+/// Where the root timers write what the customer gate reads (3e53b M1 on c2f0b batch 1):
+/// a folder of root's, 0755 — never the gate user's home, where a link it plants would turn
+/// root's write onto any file.
+pub(crate) const STATE_DIR: &str = "/var/lib/ez2-host-state";
+
+/// `<STATE_DIR>/<name>` for a plain name (`[a-z0-9-]{1,32}`); `None` for anything else, so
+/// a timer's `--write` can name no other place.
+pub(crate) fn state_path(name: &str) -> Option<String> {
+    let ok = (1..=32).contains(&name.len())
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-');
+    ok.then(|| format!("{STATE_DIR}/{name}"))
+}
+
+/// Whether a folder may take a file root writes for others to read: a real folder (not a
+/// link), owned by `want_uid`, writable by its owner only.
+pub(crate) fn dir_safe(meta: &fs::Metadata, want_uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    !meta.file_type().is_symlink()
+        && meta.is_dir()
+        && meta.uid() == want_uid
+        && meta.mode() & 0o022 == 0
+}
+
+/// `text` written whole to `path`: its folder must pass [`dir_safe`] for root; a new file
+/// beside it is created exclusively (an entry already there, link or not, is refused, never
+/// followed), 0644, synced, then renamed over `path`.
+pub(crate) fn write_whole(path: &str, text: &str) -> std::io::Result<()> {
+    write_whole_as(path, text, 0)
+}
+
+pub(crate) fn write_whole_as(path: &str, text: &str, want_uid: u32) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let p = std::path::Path::new(path);
+    let (Some(dir), Some(name)) = (p.parent(), p.file_name().and_then(|n| n.to_str())) else {
+        return Err(std::io::Error::other("not a file path"));
+    };
+    let dir = if dir.as_os_str().is_empty() {
+        std::path::Path::new(".")
+    } else {
+        dir
+    };
+    if !dir_safe(&fs::symlink_metadata(dir)?, want_uid) {
+        return Err(std::io::Error::other("the folder is not root's alone"));
+    }
+    let tmp = dir.join(format!(".{name}.{}.new", std::process::id()));
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o644)
+        .open(&tmp)?;
+    // the mode asked of open() is cut by the umask (a root timer with 077 would leave a
+    // 0600 file the gate cannot read): set it on the open file itself (fchmod)
+    let done = f
+        .set_permissions(fs::Permissions::from_mode(0o644))
+        .and_then(|()| f.write_all(text.as_bytes()))
+        .and_then(|()| f.sync_all())
+        .and_then(|()| fs::rename(&tmp, p));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    done
+}
+
 pub fn cmd(args: &[String]) -> Result<u8, String> {
     match run(args) {
         Ok(code) => Ok(code),
@@ -192,16 +355,7 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
     }
     // read once: the remote (unless named on the command line) and rclone's settings
-    let env_text = fs::read_to_string(BACKUP_ENV).ok();
-    let env = env_text.as_deref().map(rclone_env).unwrap_or_default();
-    let remote = match remote {
-        Some(r) if valid_remote(&r) => r,
-        Some(r) => return Err(format!("--remote {r:?} is not <name>:<path>")),
-        None => env_text
-            .as_deref()
-            .and_then(remote_from_env)
-            .ok_or_else(|| format!("no usable REMOTE= in {BACKUP_ENV}; pass --remote"))?,
-    };
+    let (remote, env) = remote_and_env(remote)?;
     let cts = must_have(&records)?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -398,6 +552,122 @@ pub fn fresh_cmd(args: &[String]) -> Result<u8, String> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_file_names_every_ct_once_or_says_unknown_whole() {
+        let mut last = vec![
+            (101, backup::Last::Day("2026-11-30".to_owned())),
+            (112, backup::Last::None),
+        ];
+        assert_eq!(last_text(&last), "ct 101 2026-11-30\nct 112 none\n");
+        // one CT not known: the whole file says so, no other line is left to be believed
+        last.push((118, backup::Last::Unknown));
+        assert_eq!(last_text(&last), "unknown\n");
+    }
+
+    /// Run by [`the_state_file_is_readable_by_the_gate_whatever_the_umask`] in a child
+    /// started under `umask 077` (the umask is the whole process's: never changed here).
+    #[test]
+    #[ignore = "run only as the child of the umask test"]
+    fn umask_child_writes_the_state_file() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let Ok(dir) = std::env::var("AIB_WHOLEW_CHILD_DIR") else {
+            return;
+        };
+        let base = std::path::PathBuf::from(dir);
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o755)).unwrap();
+        let me = fs::metadata(&base).unwrap().uid();
+        let f = base.join("site-facts");
+        write_whole_as(f.to_str().unwrap(), "ver 112 6.8.3 8.3.21\n", me).unwrap();
+        assert_eq!(
+            fs::metadata(&f).unwrap().mode() & 0o777,
+            0o644,
+            "reason: umask_cut_mode"
+        );
+    }
+
+    #[test]
+    fn the_state_file_is_readable_by_the_gate_whatever_the_umask() {
+        let base = std::env::temp_dir().join(format!("wholew-umask-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        // the test binary's path goes as an argument ($1), never into the shell text
+        let out = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "umask 077 && exec \"$1\" --exact backupcmd::tests::umask_child_writes_the_state_file --ignored --nocapture",
+                "sh",
+            ])
+            .arg(&exe)
+            .env("AIB_WHOLEW_CHILD_DIR", &base)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        let _ = fs::remove_dir_all(&base);
+        assert!(said.contains("1 passed"), "the child did not run: {said}");
+        assert!(
+            out.status.success(),
+            "{said}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn the_state_file_is_written_only_into_a_folder_its_owner_alone_writes() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let base = std::env::temp_dir().join(format!("wholew-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o755)).unwrap();
+        let me = fs::metadata(&base).unwrap().uid();
+        let f = base.join("backup-last");
+        let fs_ = f.to_str().unwrap();
+        write_whole_as(fs_, "ct 112 none\n", me).unwrap();
+        assert_eq!(fs::read_to_string(&f).unwrap(), "ct 112 none\n");
+        assert_eq!(fs::metadata(&f).unwrap().mode() & 0o777, 0o644);
+        // a folder others may write to: refused, nothing written
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(
+            write_whole_as(fs_, "x\n", me).is_err(),
+            "reason: state_dir_open"
+        );
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            state_path("backup-last").as_deref(),
+            Some("/var/lib/ez2-host-state/backup-last")
+        );
+        for bad in ["", "../etc/shadow", "/etc/x", "a/b", "Backup", ".hidden"] {
+            assert_eq!(state_path(bad), None, "reason: state_name {bad:?}");
+        }
+        // a folder of someone else's (root's here is not ours): refused
+        assert!(
+            write_whole_as(fs_, "x\n", me + 1).is_err(),
+            "reason: state_dir_owner"
+        );
+        // a link planted where the new file goes is not followed
+        let victim = base.join("victim");
+        fs::write(&victim, "keep").unwrap();
+        std::os::unix::fs::symlink(
+            &victim,
+            base.join(format!(".backup-last.{}.new", std::process::id())),
+        )
+        .unwrap();
+        assert!(
+            write_whole_as(fs_, "x\n", me).is_err(),
+            "reason: state_tmp_link"
+        );
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
+        // the folder itself a link: refused
+        std::os::unix::fs::symlink(&base, base.with_extension("lnk")).unwrap();
+        let via = base.with_extension("lnk").join("backup-last");
+        assert!(
+            write_whole_as(via.to_str().unwrap(), "x\n", me).is_err(),
+            "reason: state_dir_link"
+        );
+        fs::remove_file(base.with_extension("lnk")).unwrap();
+        fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn remotes() {

@@ -73,6 +73,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::update_check::SEEN,
     crate::test_host_web::LIST,
     crate::managed_host_web::LIST,
+    crate::managed_host_web::PARTNER_PUBLIC,
     crate::managed_host_web::CANDIDATES,
     crate::time_saved::KIND,
     crate::account_usage::KIND,
@@ -280,6 +281,11 @@ pub fn user_line(text: &str) -> Result<Vec<u8>, TextRefused> {
     let mut line = msg.to_string().into_bytes();
     line.push(b'\n');
     Ok(line)
+}
+
+/// [`refuse`] for the start-up token's reads (`ctl_read`): the same shape and logged code.
+pub(crate) fn refuse_code(status: StatusCode, code: &'static str, message: &str) -> Response {
+    refuse(status, code, message)
 }
 
 fn refuse(status: StatusCode, code: &'static str, message: &str) -> Response {
@@ -581,6 +587,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             return crate::seat_send::act(st, key, body).await;
         }
+        // 0d (3e53b REVIEW-ctlread 甲): the start-up token reads the listed acts, nothing else
+        Caller::StartupToken => return crate::ctl_read::act(st, body).await,
         _ => {
             return refuse(
                 StatusCode::FORBIDDEN,
@@ -1158,6 +1166,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // owner's fingerprint
         Some(
             k @ (crate::managed_host_web::LIST
+            | crate::managed_host_web::PARTNER_PUBLIC
             | crate::managed_host_web::CANDIDATES
             | crate::managed_host_web::ADD
             | crate::managed_host_web::REMOVE),
@@ -1171,6 +1180,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             let by = format!("page:{}", hex(&page.digest[..8]));
             return match k {
                 crate::managed_host_web::LIST => crate::managed_host_web::list(st).await,
+                crate::managed_host_web::PARTNER_PUBLIC => {
+                    crate::managed_host_web::partner_public(st).await
+                }
                 crate::managed_host_web::CANDIDATES => {
                     crate::managed_host_web::candidates(st, &body).await
                 }

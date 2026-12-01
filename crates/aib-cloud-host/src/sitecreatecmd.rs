@@ -1192,7 +1192,7 @@ fn write_via_tmp(path: &Path, text: &str) -> Result<(), String> {
 /// (`pve-firewall compile` / `status`; [`CreateStep::Edge`], c477a B2 L1). How long it
 /// takes on this host is a host test.
 fn firewall_step(paths: &HostPaths, spec: &aib_cloud::site::SiteSpec) -> Result<(), String> {
-    let want = aib_cloud::site::desired_firewall(&spec.fw_group, spec.ssh_port);
+    let want = aib_cloud::site::spec_firewall(spec);
     let fw = paths.firewall.join(format!("{}.fw", spec.ct));
     write_via_tmp(&fw, &want).map_err(|e| format!("firewall_failed: {e}"))?;
     match fs::read_to_string(&fw) {

@@ -24,7 +24,7 @@ k crates/aibd/src/pairing.rs 'ConfirmChannel::TerminalUnverified => Some("termin
 k crates/aibd/src/pair_api.rs 'j["verified_person"] = serde_json::Value::Bool(false);' 'j["verified_person"] = serde_json::Value::Bool(true);' \
   the_whole_pairing_flow_unlocks_only_after_confirm
 # W4 the off hint stops saying the y/N answer is not the person
-kb 'pairing: the y/N answer below only means someone on this account agreed, not you' 'pairing: the y/N answer below means you agreed, not' \
+kb 'only means someone on this account agreed, not you proving you are there (an AI' 'means you agreed, proving you are there (an AI' \
    the_off_hint_names_the_weak_pairing
 # W5 (r3b) selfcheck stops saying the weak pairing is not the person
 kl crates/aibd/src/selfcheck.rs 'this machine agreed, not the person' 'this machine agreed, the person' \

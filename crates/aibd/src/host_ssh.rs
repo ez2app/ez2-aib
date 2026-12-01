@@ -71,6 +71,15 @@ pub fn system_ssh() -> Result<PathBuf, &'static str> {
     }
 }
 
+/// The environment of the system's own ssh / ssh-keygen: nothing at all, except the values the
+/// platform layer asks of the OS ([`crate::platform::system_values`]: on Windows `SystemRoot`
+/// and `ProgramData`, measured on andywin 11-29; elsewhere nothing).
+pub fn system_env(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    cmd.env_clear();
+    crate::platform::system_values(cmd);
+    cmd
+}
+
 /// A managed host as `host_exec` connects to it.
 pub struct Target<'a> {
     /// The list id: the known-hosts alias.

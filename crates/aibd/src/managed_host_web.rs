@@ -27,6 +27,7 @@ use serde_json::{json, Value};
 use crate::api::AppState;
 
 pub const LIST: &str = "managed_host_list";
+pub const PARTNER_PUBLIC: &str = "managed_host_partner_public";
 pub const CANDIDATES: &str = "managed_host_candidates";
 pub const ADD: &str = "managed_host_add";
 
@@ -198,6 +199,25 @@ fn row(h: &aib_store::managed_test::ManagedHost) -> Value {
         "hostkey_sha256": crate::test_host_add::fingerprint(&h.hostkey).unwrap_or_default(),
         "kind": h.kind, "source": h.source, "via": h.via,
     })
+}
+
+fn partner_public_reply(public: String) -> Result<Value, &'static str> {
+    let fingerprint = crate::test_host_add::fingerprint(&public).ok_or("bad_public_key")?;
+    Ok(json!({"public_key": public, "fingerprint": fingerprint}))
+}
+
+pub async fn partner_public(st: AppState) -> Response {
+    let data = crate::registry::data_of(&st);
+    let result = tokio::task::spawn_blocking(move || {
+        let (_, keygen) = crate::test_host_web::programs()?;
+        partner_public_reply(crate::managed_test::ensure_partner_key(&data, &keygen)?)
+    })
+    .await
+    .unwrap_or(Err("store"));
+    match result {
+        Ok(reply) => Json(reply).into_response(),
+        Err(why) => refuse(status_of(why), why),
+    }
 }
 
 pub async fn list(st: AppState) -> Response {
@@ -694,6 +714,19 @@ async fn remove_site(st: AppState, id: String, ticket: Option<String>, by: Strin
 mod tests {
     use super::*;
 
+    #[test]
+    fn partner_public_response_contains_only_the_public_line_and_fingerprint() {
+        let key =
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        let reply = super::partner_public_reply(key.into()).unwrap();
+        let fingerprint = crate::test_host_add::fingerprint(key).unwrap();
+        assert_eq!(
+            reply,
+            serde_json::json!({"public_key": key, "fingerprint": fingerprint})
+        );
+        assert!(super::partner_public_reply("not a key".into()).is_err());
+    }
+
     /// 3e53b PRE-READ r1 / REVIEW-hostb3 M1: only a test container this flow made is offered
     /// (a closed comparison: a server row, the host, or any other kind never), and a machine of
     /// aibd's test machine list (a receipt machine) is not handed over in this version.
@@ -754,6 +787,10 @@ mod tests {
             .find("crate::managed_host_web::list(st)")
             .expect("reason: arm_does_not_list");
         assert!(gate < read, "reason: listed_before_the_gate");
+        let public = arm
+            .find("crate::managed_host_web::partner_public(st)")
+            .expect("reason: partner_public_not_dispatched");
+        assert!(gate < public, "reason: partner_public_before_the_gate");
     }
 
     /// B3 slice 3 (3e53b L2): the open's ticket is bound to every host's id, address and host

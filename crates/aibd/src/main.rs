@@ -327,7 +327,7 @@ fn selfcheck(json: bool) -> ExitCode {
     // f163c / 3e53b N1 on c2904f8cfa: the row said off)
     rows.push(aibd::selfcheck::pairing_row(
         std::env::var("AIBD_PAIRING").ok().as_deref(),
-        cfg!(windows),
+        std::env::consts::OS,
     ));
     rows.push(aibd::selfcheck::web_live_row(aibd::static_files::WEB_LIVE));
     if json {

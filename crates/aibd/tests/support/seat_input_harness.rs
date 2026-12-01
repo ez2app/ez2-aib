@@ -94,6 +94,46 @@ fn raw(addr: SocketAddr, method: &str, path: &str, headers: &str, body: Option<&
     }
 }
 
+/// aibd's data folder for a test: under a folder whose name has a space, like a Mac's
+/// `Application Support` (c2f0b 11-30: a path refused for its space passed every test and
+/// failed on Andy's Mac; mac-data-path-has-space). Tests that read `<dir>/data` themselves
+/// keep working: on unix `<dir>/data` is a link to it (aibd itself is given the real path).
+/// On Windows there is no link (it needs a privilege) and the folder stays `<dir>/data`.
+/// The path aibd is given as its data folder for `dir` (what it writes into the paths it
+/// reports): `<dir>/Application Support/aibd` on unix, `<dir>/data` on Windows. A test that
+/// compares a path aibd reports uses this, not `<dir>/data` (on unix that is only the link).
+pub fn data_path(dir: &Path) -> std::path::PathBuf {
+    if cfg!(unix) {
+        dir.join("Application Support").join("aibd")
+    } else {
+        dir.join("data")
+    }
+}
+
+fn data_dir_with_space(dir: &Path) -> std::path::PathBuf {
+    #[cfg(unix)]
+    {
+        let real = dir.join("Application Support").join("aibd");
+        let link = dir.join("data");
+        match std::fs::symlink_metadata(&link) {
+            // already linked (a second daemon on the same folder)
+            Ok(m) if m.file_type().is_symlink() => return real,
+            // a test that put files in `<dir>/data` before starting: they move with it
+            Ok(_) => {
+                std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+                std::fs::rename(&link, &real).unwrap();
+            }
+            Err(_) => std::fs::create_dir_all(&real).unwrap(),
+        }
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        real
+    }
+    #[cfg(not(unix))]
+    {
+        dir.join("data")
+    }
+}
+
 impl Daemon {
     pub async fn start(dir: &Path) -> Daemon {
         Self::start_max(dir, 4).await
@@ -176,7 +216,7 @@ impl Daemon {
         let (st_tx, st_rx) = tokio::sync::oneshot::channel::<Started>();
         let c = Config {
             bind: "127.0.0.1:0".parse().unwrap(),
-            data_dir: dir.join("data"),
+            data_dir: data_dir_with_space(dir),
             allowed_origins: vec![],
             max_sessions: max,
             session_policy: policy,
