@@ -45,9 +45,7 @@ pub const PIPE_PROVIDERS: &[&str] = &["claude", "codex", "grok", "copilot", "agy
 /// The modes each of [`PIPE_PROVIDERS`] starts in (GET version's capabilities).
 pub fn pipe_modes(provider: &str) -> &'static [&'static str] {
     match provider {
-        // host (B3 slice 3): claude only, and not on Windows until W6 (claude `--tools ""`
-        // leaves no built-in there) is measured on Windows hardware
-        "claude" if cfg!(windows) => &["dgrs", "safe", "work"],
+        // host (B3 slice 3): claude only, enabled on Windows after W6 hardware verification
         "claude" => &["dgrs", "safe", "work", "host"],
         // S89-live-2 r3: a dgrs codex seat still reads the user's ~/.codex/AGENTS.md (the 1.x
         // seat start-up it then runs); only a seat CODEX_HOME keeps it out, and how that
@@ -1105,10 +1103,7 @@ mod tests {
         assert_eq!(pipe_modes("codex"), ["safe", "work"]);
         #[cfg(not(target_os = "macos"))]
         assert_eq!(pipe_modes("codex"), ["safe"]);
-        #[cfg(not(windows))]
         assert_eq!(pipe_modes("claude"), ["dgrs", "safe", "work", "host"]);
-        #[cfg(windows)]
-        assert_eq!(pipe_modes("claude"), ["dgrs", "safe", "work"]);
         for p in ["codex", "grok", "copilot", "agy"] {
             assert!(
                 !pipe_modes(p).contains(&"host"),
