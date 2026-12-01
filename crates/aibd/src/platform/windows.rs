@@ -117,7 +117,13 @@ fn set_owner_only(path: &Path, inherit: bool) -> io::Result<()> {
     };
     // this account as the owner first: an elevated administrator's new file is owned by
     // Administrators, and the owner may rewrite the list (3e53b SID review L1)
-    icacls(path, &["/setowner", &format!("*{sid}")])?;
+    let (before, me) = sddl_of(path)?;
+    let owner = crate::platform::sddl::owner_sid(&before)
+        .ok_or_else(|| io::Error::other("Windows owner SID could not be read"))?;
+    // Changing an already-correct owner may require WRITE_OWNER in a normal desktop.
+    if owner != me {
+        icacls(path, &["/setowner", &format!("*{sid}")])?;
+    }
     icacls(path, &["/inheritance:r", "/grant:r", &grant])?;
     // A parent without inheritable ACEs makes Windows stamp the creator's
     // default DACL (self, SYSTEM, Administrators) onto the new object as
@@ -157,4 +163,29 @@ pub fn private_file_options(_o: &mut OpenOptions) {}
 /// Called on the empty temp file before any secret is written into it.
 pub fn restrict_file(p: &Path) -> io::Result<()> {
     set_owner_only(p, false)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    #[test]
+    fn a_directory_already_owned_by_this_user_is_narrowed_and_verified() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("Windows desktop data");
+        std::fs::create_dir(&dir).unwrap();
+        let (before, me) = super::sddl_of(&dir).unwrap();
+        // An elevated runner can create this under Administrators. Exercise the same
+        // precondition as a normal desktop without assuming an account name.
+        if crate::platform::sddl::owner_sid(&before).as_deref() != Some(&me) {
+            super::icacls(&dir, &["/setowner", &format!("*{me}")]).unwrap();
+        }
+        let (before, me) = super::sddl_of(&dir).unwrap();
+        assert_eq!(
+            crate::platform::sddl::owner_sid(&before).as_deref(),
+            Some(me.as_str())
+        );
+        super::restrict_dir(&dir).unwrap();
+        super::verify_owner_only(&dir).unwrap();
+    }
 }
