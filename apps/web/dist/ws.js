@@ -9988,7 +9988,7 @@
   // 預設不顯示:aibd 開席能力(capabilities.providers[].modes)列出 host、而且有主機清單 act,才出「管理主機」那顆和「可管的主機」那列。
   // 主機清單的頁面 act 稿裡沒寫名字 ⇒ 只經過 HS_ACTS 這張表(接口留一層);名字照 IFACE-page2 r2 C(3e53b 定):managed_host_list / _add / _remove / _log。
   // 開席:mode=host + hosts(主機 id 陣列),一律走 fingerAct(開 host 席要本人驗證,驗證窗由 aibd 列每台的指紋 / IP:port / 使用者)。
-  const HS_ACTS = { list: 'managed_host_list', add: 'managed_host_add', remove: 'managed_host_remove', log: 'managed_host_log', cand: 'managed_host_candidates' };
+  const HS_ACTS = { public: 'managed_host_partner_public', list: 'managed_host_list', add: 'managed_host_add', remove: 'managed_host_remove', log: 'managed_host_log', cand: 'managed_host_candidates' };
   // 3e53b 06:0x(DESIGN-hostmode 13.3 + 13.6,f163c 預讀過;碼還沒寫、名字不改):managed_host_candidates {kind:test} ⇒ {hosts:[{name, os, already, refused}]}
   const TH_EVID = '交給夥伴的測試機,上面的收據在那段時間不能當證據';
   const HS_SHELL = '代連 = 把那台主機的 shell 交給這位 AI,不是唯讀。';
@@ -10396,6 +10396,28 @@
     else if (k === 'copyme') { try { await navigator.clipboard.writeText(String(E.me || '')); E.meCopied = true; } catch (e) { E.meCopied = false; } render(); }
     return true;
   }
+  const hsPubWords = {
+    'zh-TW': ['顯示夥伴公鑰', '複製公鑰', '已複製', '讀不到公鑰'],
+    'zh-CN': ['显示伙伴公钥', '复制公钥', '已复制', '无法读取公钥'],
+    en: ['Show partner public key', 'Copy public key', 'Copied', 'Could not read the public key'],
+    ja: ['パートナー公開鍵を表示', '公開鍵をコピー', 'コピーしました', '公開鍵を取得できません'],
+  };
+  const hsPubW = () => hsPubWords[typeof askLang === 'function' ? askLang() : 'zh-TW'] || hsPubWords['zh-TW'];
+  function hsPubHtml(H) {
+    if (!hsHas('public')) return '';
+    const W = hsPubW(), P = H.partnerPublic;
+    return `<div class="hsact"><button type="button" class="k sm2" data-hspublic="1"${H.partnerPublicBusy ? ' disabled' : ''}>${esc(W[0])}</button>${P ? `<button type="button" class="k sm2" data-hspubcopy="1">${esc(P.copied ? W[2] : W[1])}</button>` : ''}</div>${P ? `<div class="apn"><code>${esc(P.line)}</code><div>${esc(P.fingerprint)}</div></div>` : H.partnerPublicError ? `<div class="trm bad">${esc(W[3])}</div>` : ''}`;
+  }
+  async function hsPubRead(H) {
+    if (!hsHas('public') || H.partnerPublicBusy) return;
+    H.partnerPublicBusy = true; H.partnerPublic = null; H.partnerPublicError = false; render();
+    try {
+      const R = await act(HS_ACTS.public, {});
+      if (typeof R?.public_key !== 'string' || !/^ssh-ed25519 [A-Za-z0-9+/=]+(?: [A-Za-z0-9-]+)?$/.test(R.public_key) || !/^SHA256:[A-Za-z0-9+/=]+$/.test(R.fingerprint)) throw new Error('public_key');
+      H.partnerPublic = { line: R.public_key, fingerprint: R.fingerprint };
+    } catch (e) { H.partnerPublicError = true; }
+    finally { H.partnerPublicBusy = false; render(); }
+  }
   // 左欄 功能 › 主機:伺服器(只檢查連線)一行一台 + 「+ 登記一台伺服器」;測試機(開發用)照舊接在下面
   function srvHtml() {
     if (!hsHas('add')) return ''; // 沒有 managed_host_add 就整區不畫
@@ -10405,7 +10427,7 @@
     const ezAny = typeof ezS === 'function' && (ezS().list || []).length > 0; // 有 Ez2 主機卡時不寫「還沒有登記伺服器」(90856 整頁量測 11-30)
     const rows = SV.length || loose ? SV.map(hsCardHtml).join('') + loose : F || H.list === null || ezAny ? '' : `<div class="apn">${esc(hsW('none'))}</div>`;
     const msg = H.at === 'rail' && H.msg ? `<div class="trm${H.msg.bad ? ' bad' : ''}" data-hsmsg>${esc(H.msg.text)}</div>${H.msg.repair ? `<div class="hsact"><button type="button" class="go hsgo" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}` : '';
-    return `<div class="thh hsh0"><b>${esc(T.title)}</b>${F ? '' : `<button type="button" class="k sm2" data-srvnew="1">${esc(hsW('add'))}</button>`}</div><details class="hshelp"><summary class="hshelps">${esc(hsW('help'))}</summary><ul class="hsnote"><li>${esc(hsW('h1'))}</li><li>${esc(hsW('h2'))}</li><li>${esc(hsW('h3'))}</li></ul></details>${rows}${F ? srvFormHtml(H) : ''}${msg}`;
+    return `<div class="thh hsh0"><b>${esc(T.title)}</b>${F ? '' : `<button type="button" class="k sm2" data-srvnew="1">${esc(hsW('add'))}</button>`}</div><details class="hshelp"><summary class="hshelps">${esc(hsW('help'))}</summary><ul class="hsnote"><li>${esc(hsW('h1'))}</li><li>${esc(hsW('h2'))}</li><li>${esc(hsW('h3'))}</li></ul></details>${hsPubHtml(H)}${rows}${F ? srvFormHtml(H) : ''}${msg}`;
   }
   function hsRow(A) {
     const H = S.hs, L = (H.list || []).filter(hsGive), SV = (H.list || []).filter((h) => h.kind === 'server'), sel = (A.hosts || []).filter((id) => L.some((h) => h.id === id));
@@ -10468,6 +10490,8 @@
   async function hsClick(x) {
     const H = S.hs, A = S.add;
     const pk = x.closest('[data-hspick]'); if (pk && A) { const id = pk.dataset.hspick, L = A.hosts || []; A.hosts = L.includes(id) ? L.filter((y) => y !== id) : L.concat(id); A.key = idem(); render(); return true; }
+    if (x.closest('[data-hspublic]')) { await hsPubRead(H); return true; }
+    if (x.closest('[data-hspubcopy]')) { const P = H.partnerPublic; if (P) { try { await navigator.clipboard.writeText(P.line); P.copied = true; } catch (e) { P.copied = false; } render(); } return true; }
     if (x.closest('[data-hscopy]')) { const R = H.reach; if (R) { try { await navigator.clipboard.writeText(R.line); R.copied = true; } catch (e) { R.copied = false; } render(); } return true; } // 複製不了:字還在畫面上
     if (x.closest('[data-hschk]')) { await hrCheck(); return true; }
     const hx = x.closest('[data-hsx]'); if (hx) { H.open = H.open === hx.dataset.hsx ? '' : hx.dataset.hsx; render(); return true; }
@@ -11386,6 +11410,7 @@
     const gdo = x.closest('[data-ggo]'); if (gdo) return guideGo(gdo.dataset.ggo);
     const gtw = x.closest('[data-gtw]'); if (gtw) { const O = S.gOpen || (S.gOpen = {}), k = gtw.dataset.gtw, P = gProj(S.guide, k), was = gOwn(O, k) ? O[k] : !(P && gSteps(P, k).every((s) => ['ok', 'later'].includes(gState(s)))); gxToggle('guide', k, was, (on) => { O[k] = on; }); return; }
     if (x.closest('[data-gagain]')) return guideSkip(false);
+    if (x.closest('[data-hspublic],[data-hspubcopy]') && await hsClick(x)) return;
     if (x.closest('[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hsrdel],[data-hsrdelno],[data-hsrdelok],[data-hscopy],[data-srvnew],[data-hsx],[data-hschk]') && await hsClick(x)) return; // S2 管理主機
     if (x.closest('[data-rgedit],[data-rgdel],[data-rgno],[data-rgok],[data-rgback],[data-rgdelok],[data-rgundo],[data-rgao],[data-rgrs]') && await rgClick(x)) return; // S4 人格 / 大腦 / 角色
     if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; } // ebab8 22:39:換版補登卡

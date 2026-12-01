@@ -262,6 +262,8 @@ pub fn partner_public_now(data: &Path) -> Result<String, &'static str> {
 /// `partner_key_half`, never overwritten); after that only a plain owner-only file is used
 /// (`key_unsafe`), and only a `.pub` of this key's shape is read (`bad_public_key`).
 pub fn ensure_partner_key(data: &Path, keygen: &Path) -> Result<String, &'static str> {
+    static PARTNER_KEY_SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _setup = PARTNER_KEY_SETUP.lock().map_err(|_| "store")?;
     let key = partner_key_path(data);
     let public = key.with_file_name(format!("{PARTNER_KEY_FILE}.pub"));
     if std::fs::symlink_metadata(&key).is_err() {

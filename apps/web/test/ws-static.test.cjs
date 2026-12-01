@@ -2943,7 +2943,7 @@ const hsChecks = (async () => {
   const blk = (ws.split('  // ---------- S2 管理主機')[1] || '').split('  // ---------- S3 權限模板')[0];
   ok(blk.length > 6000, 'reason: hs_block_missing');
   const names = [...(blk.split('const HS_ACTS = {')[1] || '').split('};')[0].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-  ok(names.length === 5 && names.includes('managed_host_candidates'), 'reason: hs_acts_table');
+  ok(names.length === 6 && names.includes('managed_host_candidates') && names.includes('managed_host_partner_public'), 'reason: hs_acts_table');
   ok(/const hsCan = \(pv\) => [^\n]*hsHas\('list'\)/.test(blk) && /if \(!hsHas\('list'\)\)/.test(blk) && /const form = !hsHas\('add'\) \? ''/.test(blk) && /\$\{hsHas\('remove'\) \?/.test(blk), 'reason: hs_act_sent_ungated');
   ok(!/(?:act|fingerAct)\('managed_host_/.test(ws), 'reason: hs_act_name_outside_table');
   const store = { acts: [], has: {}, reply: {} };
@@ -2959,8 +2959,19 @@ const hsChecks = (async () => {
   ctx.fingerAct = ctx.act;
   ctx.thWant = () => true; ctx.thX = () => ({ title: '測試機', loading: '讀取中…', tap: '點一下開', given: '已交給夥伴管', give: '交給夥伴管', cantGive: '這台不能交', evid: '交給夥伴的測試機,上面的收據在那段時間不能當證據', testNo: '測試機還不能交給夥伴管:這一版 AIB 還沒有;要管就先在「伺服器」加一台主機' }); ctx.thW = () => ({ none: '開發用的功能,按了才讀這台的 ssh 設定', open: '從這台的 ssh 設定加' });
   const tloads = []; ctx.setTimeout = (f) => { tloads.push(f); }; ctx.thLoad = () => {};
-  vm.runInContext('// x' + blk + '\nthis.F = { hsModeBtn, hsCan, hsLoad, hsRow, hsRowOff, hsCheck, hsClick, HS_SHELL, hsWinWait, HS_WIN_NET, hsWhy, hsLogLoad, hsLogHtml, HS_WHY, hsTestChips, hsTestAdd, hsCandLoad, TH_EVID, srvHtml, srvOpen };', ctx);
+  vm.runInContext('// x' + blk + '\nthis.F = { hsModeBtn, hsCan, hsLoad, hsRow, hsRowOff, hsCheck, hsClick, HS_SHELL, hsWinWait, HS_WIN_NET, hsWhy, hsLogLoad, hsLogHtml, HS_WHY, hsTestChips, hsTestAdd, hsCandLoad, TH_EVID, srvHtml, srvOpen, hsPubHtml, hsPubRead };', ctx);
   const F = ctx.F;
+  const keyReply = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA aib-partner';
+  ok(F.hsPubHtml(S.hs) === '', 'reason: partner_public_requires_act');
+  store.has.managed_host_partner_public = true;
+  store.reply.managed_host_partner_public = { public_key: keyReply, fingerprint: 'SHA256:abc' };
+  ok(F.hsPubHtml(S.hs).includes('data-hspublic'), 'reason: partner_public_button');
+  await F.hsPubRead(S.hs);
+  ok(F.hsPubHtml(S.hs).includes(keyReply) && F.hsPubHtml(S.hs).includes('SHA256:abc'), 'reason: partner_public_shows_line_and_fingerprint');
+  store.reply.managed_host_partner_public = { public_key: 'PRIVATE KEY', fingerprint: 'SHA256:abc' };
+  await F.hsPubRead(S.hs);
+  ok(!F.hsPubHtml(S.hs).includes('PRIVATE KEY') && S.hs.partnerPublicError, 'reason: partner_public_rejects_invalid_line');
+  delete store.has.managed_host_partner_public; store.acts.length = 0;
   ok(ws.includes("work: ['沙盒開發', '中'], host: ['管理主機', '高'], dgrs:"), 'reason: hs_mode_words');
   // 預設不顯示:能力沒列 host、或沒有主機清單 act ⇒ 整顆不畫(不放灰的)
   const pvH = { modes: ['safe', 'work', 'host'] }, pvN = { modes: ['safe', 'work', 'dgrs'] };
@@ -3173,7 +3184,7 @@ const hsChecks = (async () => {
   ok(/if \(body\.mode === 'host'\) \{ const ids = [^\n]*if \(!ids\.length\) \{ A\.busy = false; A\.msg = HS_WHY\.hosts_missing;[^\n]*body\.hosts = ids; \}/.test(ws) && ws.includes("const r = await fingerAct('seat_open', body, (t, sec) => {"), 'reason: hs_open_body');
   ok(/\['可管的主機', Array\.isArray\(b\.hosts\)/.test(ws) && /managed_host_add: \(b\) =>/.test(ws), 'reason: hs_card_words');
   ok(/\.adlg \.adang\.d3\{color:var\(--orange\)\}/.test(read('apps/web/dist/ws.css')), 'reason: hs_css');
-  const mainClick = (ws.split('  async function onMainClick(e) {')[1] || '').slice(0, 1500);
+  const mainClick = (ws.split('  async function onMainClick(e) {')[1] || '').slice(0, 1800);
   // (c) 已配對的頁打開帶 #code 的網址:記下那組碼、橫幅問要不要用它重新配對;按了才丟掉分頁憑證、回配對畫面並把碼填好;按「不用」就收起
   { const src = (ws.match(/\n  const rpCode = [^\n]+/) || [''])[0], mkB = (pre, tok, pair) => { const b = vm.createContext({ S: { pair }, PREFILL: pre, token: () => tok }); vm.runInContext(src + '\nthis.rpCode = rpCode;', b); return b; };
     ok(src && mkB('ABCD-EFGH', 'cred', null).rpCode() === 'ABCD-EFGH' && mkB('ABCD-EFGH', '', null).rpCode() === '' && mkB('', 'cred', null).rpCode() === '' && mkB('ABCD-EFGH', 'cred', { view: 'code' }).rpCode() === '', 'reason: repair_code_only_when_paired_and_link_has_code');
@@ -3189,6 +3200,7 @@ const hsChecks = (async () => {
     box.S.pairCarried = false; ok(box.f({ status: 403, body: { code: 'pair_carried', message: 'x', request_id: 'r' } }) === 'W:carried' && box.S.pairCarried === true && box.f({ code: 'pair_carried' }) === 'W:carried' && box.f({ body: { error: { code: 'pair_carried' } } }) === 'W:carried', 'reason: pair_carried_in_code_field_too');
     box.S.pairCarried = false; ok(box.f({ status: 403, body: { code: 'forbidden', reason: 'page_only' } }) === 'other' && box.S.pairCarried === false, 'reason: page_only_is_not_pair_carried');
     ok(ws.includes("${S.pairCarried && !S.pair ? `<div class=\"banner newver\" role=\"status\">${esc(rpW('carried'))}<button type=\"button\" class=\"k g\" data-repair=\"1\">${esc(rpW('again'))}</button></div>` : ''}") && ws.includes("if (x.closest('[data-repair]')) { dropToken(); S.paired = false; S.pairCarried = false; S.pair = { view: 'code' }; return render(); }"), 'reason: pair_carried_banner_missing'); }
+  ok(mainClick.includes("if (x.closest('[data-hspublic],[data-hspubcopy]') && await hsClick(x)) return;"), 'reason: partner_public_click_not_wired');
   ok(/if \(x\.closest\('\[data-hspick\],\[data-hsnew\],\[data-hsno\],\[data-hsok\],\[data-hsdel\],\[data-hsdelno\],\[data-hsdelok\],\[data-hsrdel\],\[data-hsrdelno\],\[data-hsrdelok\],\[data-hscopy\],\[data-srvnew\],\[data-hsx\],\[data-hschk\]'\) && await hsClick\(x\)\) return;/.test(mainClick), 'reason: hs_click_not_wired');
   ok(/if \(x\.closest\('\[data-ptnew\],\[data-ptfine\],\[data-ptedit\],\[data-ptdel\],\[data-ptdelno\],\[data-ptdelok\],\[data-ptbase\],\[data-ptit\],\[data-ptno\],\[data-ptok\],\[data-ptpick\],\[data-ptsa\],\[data-ptap\],\[data-ptrv\]'\) && await ptClick\(x\)\) return;/.test(mainClick), 'reason: pt_click_not_wired');
 })();

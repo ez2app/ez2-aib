@@ -73,6 +73,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::update_check::SEEN,
     crate::test_host_web::LIST,
     crate::managed_host_web::LIST,
+    crate::managed_host_web::PARTNER_PUBLIC,
     crate::managed_host_web::CANDIDATES,
     crate::time_saved::KIND,
     crate::account_usage::KIND,
@@ -1165,6 +1166,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // owner's fingerprint
         Some(
             k @ (crate::managed_host_web::LIST
+            | crate::managed_host_web::PARTNER_PUBLIC
             | crate::managed_host_web::CANDIDATES
             | crate::managed_host_web::ADD
             | crate::managed_host_web::REMOVE),
@@ -1178,6 +1180,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             let by = format!("page:{}", hex(&page.digest[..8]));
             return match k {
                 crate::managed_host_web::LIST => crate::managed_host_web::list(st).await,
+                crate::managed_host_web::PARTNER_PUBLIC => {
+                    crate::managed_host_web::partner_public(st).await
+                }
                 crate::managed_host_web::CANDIDATES => {
                     crate::managed_host_web::candidates(st, &body).await
                 }

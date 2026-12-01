@@ -4798,7 +4798,6 @@ mod tests {
     /// (`mcp__aibd__…`): none of the work seat's list, no shell, no file tool; its program is
     /// started with no built-in tool and no settings file. Whoever widens a host seat's tools
     /// meets this test, and [`preview_refuses`] with it.
-    #[cfg(not(windows))]
     #[test]
     fn a_host_seat_has_no_tool_of_this_computer_which_is_why_a_preview_opens_it() {
         assert!(!preview_refuses("host", true));
