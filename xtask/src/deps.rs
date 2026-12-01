@@ -17,7 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const SYS_CRATE: &str = "aib-sys";
 /// aib-approve: macOS owner keys (presence_macos), DECISION-t135b-objc2-deps.
-pub const SYS_ALLOWED: &[&str] = &["aibd", "aib-procwatch", "aib-approve"];
+/// aib-knife: swift-knife runner (DESIGN-swift-knife-08de5-1129 r4 §10, ADR 0004).
+pub const SYS_ALLOWED: &[&str] = &["aibd", "aib-procwatch", "aib-approve", "aib-knife"];
 
 /// `(crate, through)`: `crate` may reach aib-sys, but only through `through`
 /// (a path that avoids `through` is still refused). DECISION-10 B: the
@@ -27,6 +28,7 @@ pub const SYS_ALLOWED: &[&str] = &["aibd", "aib-procwatch", "aib-approve"];
 pub const SYS_VIA: &[(&str, &str)] = &[
     ("aib-forkcount", "aib-procwatch"),
     ("aib-consent", "aib-approve"),
+    ("aib-xtask", "aib-knife"),
 ];
 
 /// One allowed dependency of aib-sys: `(name, target, version req, features)`.

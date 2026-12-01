@@ -8,7 +8,13 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+aib-sys = { path = "../aib-sys" }
+getrandom = "0.4.3"
 serde_json = "1"
+sha2 = "0.10.9"
+
+[dev-dependencies]
+tempfile = "3.27.0"
 
 [lints]
 workspace = true

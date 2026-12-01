@@ -186,7 +186,11 @@ dependencies = [
 name = "aib-knife"
 version = "0.2.0-preview.12"
 dependencies = [
+ "aib-sys",
+ "getrandom",
  "serde_json",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]

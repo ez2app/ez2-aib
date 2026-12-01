@@ -94,6 +94,7 @@ pub mod ondisk;
 pub mod presence_macos;
 pub mod prio;
 pub mod procargs;
+pub mod run_group;
 pub mod selfcheck;
 #[cfg(windows)]
 pub mod session;

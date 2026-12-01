@@ -21,4 +21,6 @@
 pub mod anchor;
 pub mod names;
 pub mod outcome;
+pub mod read_sh;
+pub mod runner;
 pub mod spec;
