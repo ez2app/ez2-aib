@@ -44,7 +44,7 @@ k 'S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); }' 'S.brandSeen = tr
 # BR9 展開那層推到右邊的字
 kc '.brandt.big .btype{position:absolute;' '.brandt.big .btype{position:static;'
 # BR10 播完那層不收
-k 'S.brandRun = null; S.brandText = null; return brandPaint();' 'S.brandRun = null; return brandPaint();'
+k 'S.brandRun = null; S.brandText = null; S.brandHide = false; return brandPaint();' 'S.brandRun = null; S.brandHide = false; return brandPaint();'
 # BR11 開頁不等就蓋上
 k "const out = [{ t: null, ms: BRAND_T.first }];" "const out = [{ t: 'AIB', ms: BRAND_T.first }];"
 # BR12 打字太快
