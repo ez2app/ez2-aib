@@ -4314,10 +4314,12 @@ lateChecks.push((async () => {
 { const a = ws.indexOf('  const VER_NOW = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function brandHtml()')) + 5;
   const S = { version: { version: '0.2.0-preview.12' } }; let lang = 'zh-TW', still = false, timers = [], now = 1000000;
   const btx = { textContent: '' }, btype = { hidden: true, querySelector: () => btx };
-  const doc = { hidden: false, activeElement: null, dlg: null, querySelector: (q) => (q === 'dialog[open]' ? doc.dlg : q === '.brandt .btype' ? btype : null) };
+  const ibCls = new Set(), ib = { classList: { toggle: (k, v) => (v ? ibCls.add(k) : ibCls.delete(k)) }, attrs: {}, setAttribute: (k, v) => { ib.attrs[k] = v; }, removeAttribute: (k) => { delete ib.attrs[k]; } };
+  const barCls = new Set(), bar = { classList: { toggle: (k, v) => (v ? barCls.add(k) : barCls.delete(k)) }, querySelector: (q) => (q === ':scope > span.ib' ? ib : null) };
+  const doc = { hidden: false, activeElement: null, dlg: null, querySelector: (q) => (q === 'dialog[open]' ? doc.dlg : q === '.brandt .btype' ? btype : q === '.bar0' ? bar : null) };
   const W = { 'zh-TW': 'AIB 多 AI 工作區', en: 'AIB Multi-AI Workspace', ja: 'AIB マルチAIワークスペース', ko: 'AIB 멀티 AI 워크스페이스' };
-  const box = vm.createContext({ S, uiW: () => W[lang], askLang: () => lang, esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), document: doc, matchMedia: () => ({ matches: still }), setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, Date: { now: () => now }, Math });
-  vm.runInContext(ws.slice(a, b) + '\nthis.F = { brandHtml, VER_NOW, BRAND_T, brandFrames, brandWords, brandPlay, brandBack, brandMayPlay };', box);
+  const box = vm.createContext({ S, uiW: () => W[lang], askLang: () => lang, esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), document: doc, matchMedia: () => ({ matches: still }), setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, clearTimeout: () => {}, Date: { now: () => now }, Math });
+  vm.runInContext(ws.slice(a, b) + '\n' + ws.slice(ws.indexOf('  function counts()'), ws.indexOf('\n  }\n', ws.indexOf('  function counts()')) + 5) + '\nthis.F = { brandHtml, counts, VER_NOW, BRAND_T, brandFrames, brandWords, brandPlay, brandBack, brandMayPlay };', box);
   const F = box.F;
   const h = F.brandHtml();
   ok(h === '<div class="brandt big hasver" role="img" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true" hidden><span class="btx"></span><i class="bcur"></i></span><span class="tip" role="tooltip">目前版本 0.2.0-preview.12</span></div>', 'reason: ver_tip_shows_version ' + h);
@@ -4328,11 +4330,18 @@ lateChecks.push((async () => {
     ok(fr[0].t === null && fr[0].ms === 1500 && fr[fr.length - 1].t === 'AIB' && fr[fr.length - 1].ms === 1000 && JSON.stringify(holds) === JSON.stringify(['AI Basic', 'AI Best', W[l]]), 'reason: brand_frames_order ' + l + ' ' + holds.join('|'));
     ok(fr.slice(2).every((x, i) => Math.abs(Array.from(x.t).length - Array.from(fr[i + 1].t || 'AIB').length) <= 1) && total >= 12000 && total <= 17000 && fr.slice(1, -1).every((x) => x.ms === 2350 || (x.key ? x.ms === 150 : x.ms === 75)), 'reason: brand_frames_pace ' + l + ' ' + total); }
   lang = 'zh-TW'; S.version = { version: '1' };
-  // 播一輪:跑完收回(那一層藏起來);播放中重畫停在同一格;播到一半不重開
-  ok(F.brandPlay() === true && btype.hidden === true && F.brandPlay() === false, 'reason: brand_play_starts_once'); // 先等 1.5 秒,還不蓋上
-  { const t0 = timers.shift(); ok(t0[1] === 1500, 'reason: brand_waits_before_typing'); t0[0](); } ok(btype.hidden === false && F.brandHtml().includes('<span class="btype" aria-hidden="true"><span class="btx">'), 'reason: brand_rerender_keeps_frame');
-  let seen = [], guard = 0; while (timers.length && guard++ < 200) { const t = timers.shift(); t[0](); seen.push(btx.textContent); }
-  ok(seen.includes('AI Basic') && seen.includes('AI Best') && seen.includes('AIB 多 AI 工作區') && btype.hidden === true && S.brandText === null && S.brandRun === null, 'reason: brand_play_ends_back_to_aib');
+  // 播一輪:跑完收回(那一層藏起來);播放中重畫停在同一格;播到一半不重開;展開中右邊計數膠囊漸隱、回 AIB 或中斷時漸現
+  S.tree = new Map([['n1', { status: '開發中' }]]);
+  ok(F.brandPlay() === true && btype.hidden === true && !barCls.has('brandon') && !ibCls.has('brandhide') && F.brandPlay() === false, 'reason: brand_play_starts_once'); // 先等 1.5 秒,還不蓋上
+  { const t0 = timers.shift(); ok(t0[1] === 1500, 'reason: brand_waits_before_typing'); t0[0](); }
+  ok(btype.hidden === false && barCls.has('brandon') && ibCls.has('brandhide') && ib.attrs['aria-hidden'] === 'true' && F.counts().includes('class="ib brandhide" aria-hidden="true"') && F.brandHtml().includes('<span class="btype" aria-hidden="true"><span class="btx">'), 'reason: brand_rerender_keeps_frame_and_hides_ib');
+  let seen = [], hideLog = [], guard = 0; while (timers.length && guard++ < 200) { const t = timers.shift(); t[0](); seen.push(btx.textContent); hideLog.push(barCls.has('brandon')); }
+  ok(seen.includes('AI Basic') && seen.includes('AI Best') && seen.includes('AIB 多 AI 工作區') && btype.hidden === true && S.brandText === null && S.brandRun === null && !S.brandHide && !barCls.has('brandon') && !ibCls.has('brandhide') && !('aria-hidden' in ib.attrs) && F.counts() === '<span class="ib">開發中 1 · 未驗 0 · 驗過 0</span>' && hideLog[hideLog.length - 2] === false && hideLog[hideLog.length - 1] === false, 'reason: brand_play_ends_back_to_aib');
+  // 播到一半被中斷(例:開始打字),不可卡在隱藏
+  ok(F.brandPlay() === true); timers.shift()[0](); ok(barCls.has('brandon') && S.brandHide === true, 'reason: brand_mid_hides_ib');
+  doc.activeElement = { tagName: 'TEXTAREA', value: '打字中' }; timers.shift()[0]();
+  ok(!barCls.has('brandon') && !ibCls.has('brandhide') && !S.brandHide && S.brandRun === null && !('aria-hidden' in ib.attrs), 'reason: brand_interrupt_unhides_ib');
+  doc.activeElement = null; timers = [];
   // 不播:減少動態、分頁在背景、正在打字、有彈窗
   const no = (why) => { S.brandRun = null; ok(F.brandPlay() === false && !timers.length, 'reason: brand_stays_quiet_' + why); };
   still = true; no('reduced_motion'); still = false; doc.hidden = true; no('hidden'); doc.hidden = false;
@@ -4344,6 +4353,7 @@ lateChecks.push((async () => {
   ok(/\.brandt \.tip\{display:none;/.test(css) && /\.brandt\.hasver:hover \.tip,\.brandt\.hasver:focus-visible \.tip\{display:block\}/.test(css), 'reason: ver_tip_hidden_until_hover_or_focus');
   ok(!/\.brandt[^{},]*:focus(?!-visible)[^{},]*\.tip/.test(css), 'reason: ver_tip_not_stuck_after_click');
   ok(/\.brandt\.big \.btype\{position:absolute;[^}]*white-space:nowrap;/.test(css) && /\.brandt\.big \.btype\[hidden\]\{display:none\}/.test(css) && /@media \(prefers-reduced-motion:reduce\)\{\.brandt\.big \.btype\{display:none\}\}/.test(css), 'reason: brand_overlay_does_not_push');
+  ok(/\.bar0>span\.ib\{transition:opacity \.7s ease,visibility 0s linear 0s\}/.test(css) && /\.bar0\.brandon>span\.ib,\.bar0>span\.ib\.brandhide\{opacity:0;visibility:hidden;pointer-events:none;transition:opacity \.7s ease,visibility 0s linear \.7s\}/.test(css) && /@media \(prefers-reduced-motion:reduce\)\{\.bar0>span\.ib,\.bar0\.brandon>span\.ib,\.bar0>span\.ib\.brandhide\{opacity:1;visibility:visible;pointer-events:auto;transition:none\}\}/.test(css), 'reason: brand_ib_fades_smoothly');
   ok(ws.includes('<div class="bar0">${brandHtml()}${counts()}'), 'reason: ver_tip_wired');
   ok(ws.includes("if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); }") && ws.includes("document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });"), 'reason: brand_play_wired');
 }

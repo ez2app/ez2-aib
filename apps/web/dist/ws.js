@@ -1900,14 +1900,23 @@
   }
   function brandPaint() {
     const box = document.querySelector && document.querySelector('.brandt .btype'); if (!box) return;
-    box.hidden = S.brandText == null; box.querySelector('.btx').textContent = S.brandText == null ? '' : S.brandText;
+    const on = S.brandText != null, hide = !!S.brandHide;
+    box.hidden = !on; box.querySelector('.btx').textContent = on ? S.brandText : '';
+    const bar = box.closest ? box.closest('.bar0') : (document.querySelector && document.querySelector('.bar0'));
+    if (bar && bar.classList) bar.classList.toggle('brandon', hide);
+    const ib = bar && bar.querySelector && bar.querySelector(':scope > span.ib');
+    if (ib) {
+      if (ib.classList) ib.classList.toggle('brandhide', hide);
+      if (hide && ib.setAttribute) ib.setAttribute('aria-hidden', 'true');
+      else if (!hide && ib.removeAttribute) ib.removeAttribute('aria-hidden');
+    }
   }
   function brandPlay() {
     if (S.brandRun || !brandMayPlay()) return false;
     const frames = brandFrames(brandWords()); let i = 0; S.brandAt = Date.now();
     const step = () => {
-      if (i >= frames.length) { S.brandRun = null; S.brandText = null; return brandPaint(); }
-      const f = frames[i++]; S.brandText = f.t; brandPaint(); S.brandRun = setTimeout(step, f.ms + (f.key ? Math.round((Math.random() * 2 - 1) * BRAND_T.jitter) : 0));
+      if (i >= frames.length || !brandMayPlay()) { if (S.brandRun && S.brandRun !== 1) clearTimeout(S.brandRun); S.brandRun = null; S.brandText = null; S.brandHide = false; return brandPaint(); }
+      const f = frames[i++]; S.brandText = f.t; S.brandHide = f.t != null && i < frames.length; brandPaint(); S.brandRun = setTimeout(step, f.ms + (f.key ? Math.round((Math.random() * 2 - 1) * BRAND_T.jitter) : 0));
     };
     S.brandRun = 1; step(); return true;
   }
@@ -10848,7 +10857,7 @@
     if (!S.tree) return '';
     let dev = 0, unv = 0, ok = 0;
     for (const n of S.tree.values()) { if (n.status === '開發中') dev++; else if (n.status === '未驗') unv++; else if (n.status === '實查通過' || n.status === '驗過') ok++; }
-    return `<span class="ib">開發中 ${dev} · 未驗 ${unv} · 驗過 ${ok}</span>`;
+    return `<span class="ib${S.brandHide ? ' brandhide' : ''}"${S.brandHide ? ' aria-hidden="true"' : ''}>開發中 ${dev} · 未驗 ${unv} · 驗過 ${ok}</span>`;
   }
   // 配對(519d0 09:4x:Andy 拿到碼卻沒地方輸入):沒憑證 ⇒ 輸入配對碼(內建頁,不帶 to=user);
   // 兌換後還沒確認 ⇒ 顯示短碼、請到終端機按 y;確認了才進工作台。

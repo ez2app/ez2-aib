@@ -2335,6 +2335,10 @@ label.rvr{cursor:pointer}
 .brandt.big .bcur{display:inline-block;width:2px;height:18px;background:var(--gold-ink);opacity:.7}
 .brandt.big .tip{font-size:12px;letter-spacing:0;line-height:1.5}
 @media (prefers-reduced-motion:reduce){.brandt.big .btype{display:none}}
+/* 打字展開時右邊計數膠囊(.bar0>span.ib)漸隱,退回最後一格 AIB 或中斷時漸現;不影響同列其他 .ib */
+.bar0>span.ib{transition:opacity .7s ease,visibility 0s linear 0s}
+.bar0.brandon>span.ib,.bar0>span.ib.brandhide{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .7s ease,visibility 0s linear .7s}
+@media (prefers-reduced-motion:reduce){.bar0>span.ib,.bar0.brandon>span.ib,.bar0>span.ib.brandhide{opacity:1;visibility:visible;pointer-events:auto;transition:none}}
 
 /* 有新版:大字 AIB 外圈柔和呼吸(3.6 秒一呼吸、不閃)+ 右上 ↑;停上去 / 鍵盤停住出升級卡。減少動態:靜態光圈 */
 /* Andy:亮起與暗下一樣緩,最暗停一下:亮 1.8s、暗 1.8s、停 0.6s */
