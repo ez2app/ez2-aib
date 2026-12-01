@@ -273,7 +273,11 @@ mod tests {
         let n = numeric("O:LAD:PAI(A;;FA;;;LA)", |_| {
             Some("Administrator".to_owned())
         });
-        assert!(owner_only(&n, ADMIN).is_err(), "reason: name_not_sid");
+        assert_eq!(n, "O:LAD:PAI(A;;FA;;;LA)", "reason: name_not_sid");
+        assert!(
+            owner_only(&n, ADMIN).is_err(),
+            "reason: name_not_sid_refused"
+        );
         // nothing to change
         let s = format!("O:{ME}D:PAI(A;OICI;FA;;;{ME})");
         assert_eq!(numeric(&s, os), s, "reason: numbers_kept");
