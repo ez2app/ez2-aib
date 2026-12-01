@@ -3022,8 +3022,10 @@ async fn open_checked_inner(
         }
     };
     // a work seat: everything else in aibd's data folder and the account's key folders are
-    // read-denied by name, now that its own folder is known; not added, not opened
-    if req.mode == "work" {
+    // read-denied by name, now that its own folder is known; not added, not opened. claude
+    // only, as the trusted list above: a codex work seat has no sandbox settings to add to
+    // (#909 seat_codex a_codex_work_seat_writes_its_own_folder_only: 500)
+    if req.mode == "work" && req.provider == "claude" {
         if let Ok(a) = argv.as_mut() {
             let private = st.sessions.private_dir().to_path_buf();
             let Some(data) = private.parent().and_then(|d| d.to_str()) else {
