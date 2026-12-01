@@ -99,7 +99,7 @@ fn main() -> ExitCode {
         return usage();
     };
     let res = match (spec_file, sh_file) {
-        (Some(sp), None) => run_spec_file(&repo, &sp, &src, workers).map(|s| (s, true)),
+        (Some(sp), None) => run_spec_file(&repo, &sp, &src, workers),
         (None, Some(sh)) => run_sh_file(&repo, &sh, &src, workers).map(|s| (s, true)),
         _ => return usage(),
     };

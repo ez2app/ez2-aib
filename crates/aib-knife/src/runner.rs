@@ -594,17 +594,20 @@ pub fn run_sh_file(
 }
 
 /// Run a JSON knife spec across `workers` isolated temporary roots.
+/// Returns `(Summary, noop_ran)`.
 pub fn run_spec_file(
     repo: &Path,
     spec_path: &Path,
     src: &Source,
     workers: usize,
-) -> Result<Summary, String> {
+) -> Result<(Summary, bool), String> {
     let spec_text =
         fs::read_to_string(spec_path).map_err(|e| format!("read {}: {e}", spec_path.display()))?;
     print_evidence_header(repo, src, spec_path, spec_text.as_bytes());
     let spec = parse_spec(&spec_text).map_err(|e| e.to_string())?;
-    run_knives_with_workers(repo, src, spec.knives, spec.noop, workers, 0)
+    let noop_ran = spec.noop;
+    let sum = run_knives_with_workers(repo, src, spec.knives, spec.noop, workers, 0)?;
+    Ok((sum, noop_ran))
 }
 
 #[cfg(test)]
