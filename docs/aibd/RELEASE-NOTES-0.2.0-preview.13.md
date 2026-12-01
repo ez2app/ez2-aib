@@ -19,6 +19,7 @@
   - 這張卡需要 Ez2 主機端同步更新後才有資料；主機端更新前會顯示讀不到。
 - **Claude 工作席讀不到 AIB 自己的資料夾**：開 Claude 工作席時，AIB 會把存放 AIB 憑證的資料夾加進它的禁讀清單。Codex 工作席照舊用它自己的白名單（本來就讀不到這個資料夾）。
 - **網站開站**：Ez2 代管客戶的第一個網站，只看網域名稱就能找到它在 Cloudflare 的區域；每個區域用自己的專用金鑰，不用主機的總金鑰。
+- **管主機席現在 Windows 也能開**：只用 Claude；Windows 沒有像 Mac 那樣的網路隔離，網路規則只是提示、擋不住，請只交給可丟的測試容器。
 
 ## 仍然擋不了的（請照實知道）
 - 同一台電腦、同一個帳號下別的 AI 工具（例如終端機裡的 AI）讀得到這台的夥伴鑰匙檔，可以不經 AIB 直接連進測試容器。
@@ -26,7 +27,7 @@
 - 版本提醒讀的是 GitHub 上公開的版本清單；GitHub 連不上時只會寫「查不到」，不會影響其他功能。
 
 ## 這一版還沒有
-- 管主機席在 Windows 上還不能開，也只用 Claude。
+- 管主機席目前只用 Claude（Codex 還沒有）。
 - 主機卡的清快取、操作紀錄、網站掛掉 / SSL 快到期的背景通知（下一版）。
 - 檔案簽章（Apple / Windows）：還沒有簽章，`aibd update` 還不能直接自動驗證升級；請照下面「安裝」整段重貼。
 - 從現在的 `aib` 匯入全部資料並取代。
@@ -34,8 +35,9 @@
 ## 這一版的驗證（照實）
 - 雲端那一輪在這一版最終程式碼上跑：Linux、macOS、Windows 的整套編譯檢查與測試（Windows 那一輪就是在內建 Administrator 帳號下跑的），以及 Linux 與 macOS 的變種測試；須全部通過才合併發版。
 - 一台 Mac mini（Apple 晶片）在整併頭 `d60a4f7213` 上跑過：aibd 程式庫 1847 項、執行檔 63 項、整合測試 390 項全過，該次收據涵蓋的變種測試（含 SD 7/7、WC1 與 ez2card 48 把）全部咬到，沒有一把是因為編不過才算咬到；後續在該頭上僅補了頁面標題淡出與 `BR10` 刀錨點修正（`6405f8d781`，本機實測 `ws-static` 3866/3866 與 `knife-anchors` 533 檔 9009 把刀全數通過）及版號/文件調整。
+- 一台實體 Windows 11 電腦（`andywin`）在 `896cbba256`（含 W6 翻轉 `d5369f1dc6`）上實機量過五項：ssh 路徑、只有你的帳號讀得到執行檔、Claude 開出來沒有內建工具、關席時整組程式停乾淨、暫存檔刪掉。
 - 主機卡的頁面只在替身資料上整頁走過；接上真的 Ez2 主機要等主機端更新後再走。
-- 還沒驗：Windows 上的變種測試，以及本版最終程式碼在實體 Windows 11 電腦上的整套實機驗證。
+- 還沒驗：Windows 上的變種測試、在 Windows 上「網頁實際對測試容器走一遍」，以及 `benwin` 乾淨機驗收（排在發版後）。
 
 ## In English
 
@@ -45,6 +47,7 @@
 - **Ez2 managed host card (for Ez2 managed customers)**: paste the test code Ez2 gave you to add a host; your fingerprint keeps it, and a pasted private key is wiped as it lands. Three tabs: **sites** (each site's response time and SSL expiry), **usage** (total across the sites under a single host card; when any site cannot be read it reports the disk-usage lower bound and unreadable site count, and reports a percentage only when a plan cap exists), **plan** (what you bought, used / cap, and the term). Usage notices emit only the current highest tier (80%, 90%, or 100%) and are found only while the page is open and has read that host's usage; authorisation-expiry notices trigger when 0 to 3 days remain on the host card list and are found when the page loads that list. Both notices fade out as a bottom-right toast while staying in 等你決定 at the top right until you press 知道了. Site checks reach only the domains on the host's list, https only, no redirects, 10 s at most, and the page body is thrown away. The card shows data once Ez2 has updated the host side.
 - **A Claude work seat cannot read AIB's own credentials folder**: it goes on the seat's read-deny list when the seat opens. A Codex work seat keeps its own allow list (which never included that folder).
 - **Site create**: an Ez2 managed customer's first site finds its Cloudflare zone from the name alone, and each zone uses its own token, never the host's key.
+- **The host seat now opens on Windows too**: Claude only; Windows does not have network isolation like Mac, so network rules are advisory only and cannot block access—use disposable test containers only.
 
 ### What it still cannot stop
 - Another AI tool of the same account on this computer can read the partner key file and reach the test containers without AIB.
@@ -52,7 +55,7 @@
 - The version notice reads GitHub's public release list; when GitHub cannot be reached it says so and nothing else is affected.
 
 ### Not in this version yet
-- The host seat does not open on Windows yet, and uses Claude only.
+- The host seat uses Claude only (Codex is not supported yet).
 - Host card cache clearing, the activity log, and background notices for a site down or an SSL certificate about to expire (next version).
 - Signed files (Apple / Windows): paste the whole install block below again to update.
 - Importing everything from the current `aib` and replacing it.
@@ -60,8 +63,9 @@
 ### What was verified (as it is)
 - The cloud CI run on this version's final code covers the full lint and test suite on Linux, macOS and Windows (the Windows run is under the built-in Administrator account), plus the mutation tests on Linux and macOS, and must pass before merge and release.
 - On a Mac mini (Apple silicon), integration head `d60a4f7213` passed aibd's library 1847 tests, binaries 63 and integration 390, and the mutation tests covered in that receipt (including SD 7/7, WC1 and ez2card 48) all caught their mutants without failing to build; follow-up commits on top only updated the title-fade polish and `BR10` knife anchor (`6405f8d781`, verified locally with `ws-static` 3866/3866 and `knife-anchors` passing across 9009 knives in 533 files) plus version/release docs.
+- On a physical Windows 11 machine (`andywin`), commit `896cbba256` (including W6 flip `d5369f1dc6`) passed all five checks (`ssh` path, executable readable only by your account, Claude opens with no built-in tools, all child processes stop cleanly when the seat closes, and temporary files are deleted).
 - The host card page was walked end to end on stand-in data only; the walk on a real Ez2 host waits for the host-side update.
-- Not verified yet: the mutation tests on Windows, and a full-suite run on a physical Windows 11 machine on this final code.
+- Not verified yet: the mutation tests on Windows, walking the web UI against a test container on Windows, and a clean-machine run on `benwin` (scheduled after release).
 
 ### Before you update
 - From preview.12 or preview.11 the database does not change format. From preview.9 or earlier, the first start changes it (migration 0007) and preview.9 cannot open it afterwards: stop aibd and back up the whole data folder first (see below).
