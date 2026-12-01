@@ -1,11 +1,14 @@
-//! `aib-knife`: single-worker Rust knife runner (DESIGN-swift-knife-08de5-1129 r4, slice 1).
+//! `aib-knife`: Rust knife runner (DESIGN-swift-knife-08de5-1129 r4).
 
-use aib_knife::runner::{run_sh_file, Source};
+use aib_knife::parity::verify_bash_parity;
+use aib_knife::runner::{run_sh_file, run_spec_file, Source};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
-    eprintln!("usage: aib-knife [--repo DIR] (--from-commit SHA | --from-worktree) <knives.sh>");
+    eprintln!(
+        "usage:\n  aib-knife [--repo DIR] [--workers N] (--from-commit SHA | --from-worktree) (--spec SPEC.json | <knives.sh>)\n  aib-knife --verify-parse <knives.sh>"
+    );
     ExitCode::from(3)
 }
 
@@ -14,6 +17,9 @@ fn main() -> ExitCode {
     let mut repo = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut source: Option<Source> = None;
     let mut sh_file: Option<PathBuf> = None;
+    let mut spec_file: Option<PathBuf> = None;
+    let mut verify_parse: Option<PathBuf> = None;
+    let mut workers: usize = 1;
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -22,6 +28,16 @@ fn main() -> ExitCode {
                     return usage();
                 };
                 repo = PathBuf::from(v);
+                i += 2;
+            }
+            "--workers" => {
+                let Some(v) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok()) else {
+                    return usage();
+                };
+                if v == 0 {
+                    return usage();
+                }
+                workers = v;
                 i += 2;
             }
             "--from-commit" => {
@@ -34,6 +50,20 @@ fn main() -> ExitCode {
             "--from-worktree" => {
                 source = Some(Source::Worktree);
                 i += 1;
+            }
+            "--spec" => {
+                let Some(v) = args.get(i + 1) else {
+                    return usage();
+                };
+                spec_file = Some(PathBuf::from(v));
+                i += 2;
+            }
+            "--verify-parse" => {
+                let Some(v) = args.get(i + 1) else {
+                    return usage();
+                };
+                verify_parse = Some(PathBuf::from(v));
+                i += 2;
             }
             "-h" | "--help" => {
                 return usage();
@@ -51,10 +81,29 @@ fn main() -> ExitCode {
             }
         }
     }
-    let (Some(src), Some(sh)) = (source, sh_file) else {
+
+    if let Some(sh) = verify_parse {
+        return match verify_bash_parity(&sh) {
+            Ok(n) => {
+                println!("PARITY-OK knives={n} file={}", sh.display());
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("PARITY-FAIL {}: {e}", sh.display());
+                ExitCode::from(1)
+            }
+        };
+    }
+
+    let Some(src) = source else {
         return usage();
     };
-    match run_sh_file(&repo, &sh, &src) {
+    let res = match (spec_file, sh_file) {
+        (Some(sp), None) => run_spec_file(&repo, &sp, &src, workers),
+        (None, Some(sh)) => run_sh_file(&repo, &sh, &src, workers),
+        _ => return usage(),
+    };
+    match res {
         Ok(sum) => {
             let total = sum.bit + sum.survived + sum.not_fallen + sum.not_run;
             ExitCode::from(sum.exit_code(total) as u8)

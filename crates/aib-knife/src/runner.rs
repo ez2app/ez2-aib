@@ -7,12 +7,14 @@
 use crate::anchor::{apply, restored};
 use crate::outcome::{decide, Leftovers, Outcome, Run};
 use crate::read_sh::{parse_sh, ShItem};
-use crate::spec::Knife;
+use crate::spec::{parse as parse_spec, Knife};
 use aib_sys::run_group::run_with_timeout;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const MARKER_FILE: &str = ".aib-knife-root";
@@ -259,12 +261,23 @@ fn run_cmd_in(
     cmd: &[String],
     timeout_s: u64,
     target_dir: Option<&Path>,
+    worker_home: Option<&Path>,
+    worker_tmp: Option<&Path>,
 ) -> std::io::Result<Run> {
     let prog = OsString::from(&cmd[0]);
     let args: Vec<OsString> = cmd[1..].iter().map(OsString::from).collect();
     let mut env = Vec::new();
     if let Some(t) = target_dir {
         env.push((OsString::from("CARGO_TARGET_DIR"), t.as_os_str().to_owned()));
+    }
+    if let Some(h) = worker_home {
+        env.push((OsString::from("HOME"), h.as_os_str().to_owned()));
+        env.push((OsString::from("USERPROFILE"), h.as_os_str().to_owned()));
+    }
+    if let Some(t) = worker_tmp {
+        env.push((OsString::from("TMPDIR"), t.as_os_str().to_owned()));
+        env.push((OsString::from("TEMP"), t.as_os_str().to_owned()));
+        env.push((OsString::from("TMP"), t.as_os_str().to_owned()));
     }
     let g = run_with_timeout(&prog, &args, root, &env, Duration::from_secs(timeout_s))?;
     Ok(Run {
@@ -281,149 +294,299 @@ fn tail_lines(s: &str, n: usize) -> String {
     lines[start..].join("\n")
 }
 
-/// Run one `.sh` knife script in an isolated temporary root.
-pub fn run_sh_file(repo: &Path, sh_path: &Path, src: &Source) -> Result<Summary, String> {
-    let sh_text =
-        fs::read_to_string(sh_path).map_err(|e| format!("read {}: {e}", sh_path.display()))?;
-    let items = parse_sh(&sh_text);
-
-    match src {
-        Source::Commit(sha) => println!("SOURCE commit={sha} (evidence-eligible)"),
-        Source::Worktree => println!("SOURCE worktree (NOT for evidence / 不可當證據)"),
+/// Group knives by effective command so the same test binary runs consecutively
+/// and keeps each worker's incremental target warm (DESIGN §5.2).
+pub fn group_knives_by_cmd(knives: Vec<Knife>) -> Vec<Knife> {
+    let mut buckets: BTreeMap<Vec<String>, Vec<Knife>> = BTreeMap::new();
+    for k in knives {
+        let (cmd, _) = effective_cmd(&k);
+        buckets.entry(cmd).or_default().push(k);
     }
-    println!("NOTE: AI self-run is not a release gate / AI 自己跑的結果不算放行");
+    buckets.into_values().flatten().collect()
+}
 
-    let mut summary = Summary::default();
+fn rustc_version_line() -> String {
+    std::process::Command::new("rustc")
+        .arg("--version")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_else(|| "unknown".into())
+}
+
+fn git_tree_sha(repo: &Path, sha: &str) -> String {
+    std::process::Command::new("git")
+        .args([
+            "-C",
+            &repo.to_string_lossy(),
+            "rev-parse",
+            &format!("{sha}^{{tree}}"),
+        ])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_else(|| "unknown".into())
+}
+
+fn print_evidence_header(repo: &Path, src: &Source, input_path: &Path, input_bytes: &[u8]) {
+    let sha_hex: String = sha256_bytes(input_bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    match src {
+        Source::Commit(sha) => {
+            println!(
+                "SOURCE commit={sha} tree={} (evidence-eligible)",
+                git_tree_sha(repo, sha)
+            );
+        }
+        Source::Worktree => {
+            println!("SOURCE worktree (NOT for evidence / 不可當證據)");
+        }
+    }
+    println!("INPUT path={} sha256={sha_hex}", input_path.display());
+    println!("TOOLCHAIN {}", rustc_version_line());
+    println!("NOTE: AI self-run is not a release gate / AI 自己跑的結果不算放行");
+}
+
+fn run_worker_batch(
+    repo: &Path,
+    src: &Source,
+    knives: Vec<Knife>,
+    run_noop: bool,
+    out_lock: Arc<Mutex<Summary>>,
+) -> Result<(), String> {
     let mut root = TempRoot::create("aib-knife-root").map_err(|e| format!("temp root: {e}"))?;
     if let Err(e) = populate_root(repo, src, &root) {
         root.cleanup();
         return Err(e);
     }
     let cargo_target = root.path.join("target");
+    let worker_home = root.path.join(".worker-home");
+    let worker_tmp = root.path.join(".worker-tmp");
+    let _ = fs::create_dir_all(&worker_home);
+    let _ = fs::create_dir_all(&worker_tmp);
     let mut baseline_ok: Option<Vec<String>> = None;
 
-    for item in &items {
-        match item {
-            ShItem::Unparseable { line, raw, why } => {
-                summary.not_run += 1;
-                println!("NOT-RUN line={line} reason=unparseable({why}) raw={raw}");
+    for k in &knives {
+        let (cmd, timeout_s) = effective_cmd(k);
+        if run_noop && baseline_ok.as_ref() != Some(&cmd) {
+            let base = run_cmd_in(
+                &root.path,
+                &cmd,
+                timeout_s,
+                Some(&cargo_target),
+                Some(&worker_home),
+                Some(&worker_tmp),
+            )
+            .map_err(|e| format!("baseline spawn: {e}"))?;
+            if base.timed_out || base.rc != Some(0) {
+                let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+                g.not_run += 1;
+                println!(
+                    "NOT-RUN {} reason=baseline_red rc={:?} timed_out={}",
+                    k.name, base.rc, base.timed_out
+                );
+                continue;
             }
-            ShItem::NonKnifeAction { line, raw } => {
-                summary.not_run += 1;
-                println!("NOT-RUN line={line} reason=non_knife_action raw={raw}");
+            baseline_ok = Some(cmd.clone());
+        }
+
+        let target_path = match resolve_safe_target(&root.path, &k.file) {
+            Ok(p) => p,
+            Err(why) => {
+                let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+                g.not_run += 1;
+                println!("NOT-RUN {} reason=unsafe_path({why})", k.name);
+                continue;
             }
-            ShItem::Knife(k) => {
-                let (cmd, timeout_s) = effective_cmd(k);
-                if baseline_ok.as_ref() != Some(&cmd) {
-                    let base = run_cmd_in(&root.path, &cmd, timeout_s, Some(&cargo_target))
-                        .map_err(|e| format!("baseline spawn: {e}"))?;
-                    if base.timed_out || base.rc != Some(0) {
-                        summary.not_run += 1;
-                        println!(
-                            "NOT-RUN {} reason=baseline_red rc={:?} timed_out={}",
-                            k.name, base.rc, base.timed_out
-                        );
-                        continue;
-                    }
-                    baseline_ok = Some(cmd.clone());
+        };
+        let orig =
+            fs::read_to_string(&target_path).map_err(|e| format!("read target {}: {e}", k.file))?;
+        let orig_sha = sha256_bytes(orig.as_bytes());
+        let mutated = match apply(&orig, &k.old, &k.new) {
+            Ok(m) => m,
+            Err(n) => {
+                let v = decide(n, None, None, &k.expect_fail);
+                let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+                g.not_run += 1;
+                println!("NOT-RUN {} {}", k.name, v.outcome);
+                continue;
+            }
+        };
+        fs::write(&target_path, mutated.as_bytes())
+            .map_err(|e| format!("write mutated {}: {e}", k.file))?;
+
+        let t0 = Instant::now();
+        let run_res = run_cmd_in(
+            &root.path,
+            &cmd,
+            timeout_s,
+            Some(&cargo_target),
+            Some(&worker_home),
+            Some(&worker_tmp),
+        );
+        let restore_ok = fs::write(&target_path, orig.as_bytes()).is_ok()
+            && fs::read(&target_path)
+                .ok()
+                .is_some_and(|b| restored(orig.as_bytes(), &b) && sha256_bytes(&b) == orig_sha);
+
+        let run = match run_res {
+            Ok(r) => r,
+            Err(e) => {
+                {
+                    let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+                    g.not_run += 1;
+                    println!("NOT-RUN {} reason=spawn_error({e})", k.name);
                 }
-
-                let target_path = match resolve_safe_target(&root.path, &k.file) {
-                    Ok(p) => p,
-                    Err(why) => {
-                        summary.not_run += 1;
-                        println!("NOT-RUN {} reason=unsafe_path({why})", k.name);
-                        continue;
-                    }
-                };
-                let orig = fs::read_to_string(&target_path)
-                    .map_err(|e| format!("read target {}: {e}", k.file))?;
-                let orig_sha = sha256_bytes(orig.as_bytes());
-                let mutated = match apply(&orig, &k.old, &k.new) {
-                    Ok(m) => m,
-                    Err(n) => {
-                        let v = decide(n, None, None, &k.expect_fail);
-                        summary.not_run += 1;
-                        println!("NOT-RUN {} {}", k.name, v.outcome);
-                        continue;
-                    }
-                };
-                fs::write(&target_path, mutated.as_bytes())
-                    .map_err(|e| format!("write mutated {}: {e}", k.file))?;
-
-                let t0 = Instant::now();
-                let run_res = run_cmd_in(&root.path, &cmd, timeout_s, Some(&cargo_target));
-                // Always restore original file
-                let restore_ok = fs::write(&target_path, orig.as_bytes()).is_ok()
-                    && fs::read(&target_path).ok().is_some_and(|b| {
-                        restored(orig.as_bytes(), &b) && sha256_bytes(&b) == orig_sha
-                    });
-
-                let run = match run_res {
-                    Ok(r) => r,
-                    Err(e) => {
-                        summary.not_run += 1;
-                        println!("NOT-RUN {} reason=spawn_error({e})", k.name);
-                        if !restore_ok {
-                            root.cleanup();
-                            root = TempRoot::create("aib-knife-root").map_err(|e| e.to_string())?;
-                            populate_root(repo, src, &root)?;
-                            baseline_ok = None;
-                        }
-                        continue;
-                    }
-                };
-                let secs = t0.elapsed().as_secs_f64();
-                let v = if is_page_knife(k) {
-                    decide_node_page(1, Some(restore_ok), Some(&run))
-                } else {
-                    decide(1, Some(restore_ok), Some(&run), &k.expect_fail)
-                };
-                match &v.outcome {
-                    Outcome::Bit => {
-                        summary.bit += 1;
-                        println!("BIT {} secs={secs:.1} failed={:?}", k.name, v.failed);
-                    }
-                    Outcome::Survived => {
-                        summary.survived += 1;
-                        println!(
-                            "SURVIVED {} secs={secs:.1} rc={:?} failed={:?}",
-                            k.name, run.rc, v.failed
-                        );
-                    }
-                    Outcome::NotFallen => {
-                        summary.not_fallen += 1;
-                        println!("NOT-FALLEN {} secs={secs:.1} rc={:?}", k.name, run.rc);
-                        if let Some(out) = &run.output {
-                            println!("--- tail 20 lines ---\n{}", tail_lines(out, 20));
-                        }
-                    }
-                    Outcome::AnchorMissing(_) | Outcome::Undecided(_) => {
-                        summary.not_run += 1;
-                        println!("NOT-RUN {} secs={secs:.1} {}", k.name, v.outcome);
-                    }
-                }
-                if v.stop {
-                    // Dirty root (restore mismatch / timeout): discard & recreate fresh root
+                if !restore_ok {
                     root.cleanup();
                     root = TempRoot::create("aib-knife-root").map_err(|e| e.to_string())?;
                     populate_root(repo, src, &root)?;
+                    let _ = fs::create_dir_all(root.path.join(".worker-home"));
+                    let _ = fs::create_dir_all(root.path.join(".worker-tmp"));
                     baseline_ok = None;
                 }
+                continue;
             }
+        };
+        let secs = t0.elapsed().as_secs_f64();
+        let v = if is_page_knife(k) {
+            decide_node_page(1, Some(restore_ok), Some(&run))
+        } else {
+            decide(1, Some(restore_ok), Some(&run), &k.expect_fail)
+        };
+        {
+            let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+            match &v.outcome {
+                Outcome::Bit => {
+                    g.bit += 1;
+                    println!("BIT {} secs={secs:.1} failed={:?}", k.name, v.failed);
+                }
+                Outcome::Survived => {
+                    g.survived += 1;
+                    println!(
+                        "SURVIVED {} secs={secs:.1} rc={:?} failed={:?}",
+                        k.name, run.rc, v.failed
+                    );
+                }
+                Outcome::NotFallen => {
+                    g.not_fallen += 1;
+                    println!("NOT-FALLEN {} secs={secs:.1} rc={:?}", k.name, run.rc);
+                    if let Some(out) = &run.output {
+                        println!("--- tail 20 lines ---\n{}", tail_lines(out, 20));
+                    }
+                }
+                Outcome::AnchorMissing(_) | Outcome::Undecided(_) => {
+                    g.not_run += 1;
+                    println!("NOT-RUN {} secs={secs:.1} {}", k.name, v.outcome);
+                }
+            }
+        }
+        if v.stop {
+            root.cleanup();
+            root = TempRoot::create("aib-knife-root").map_err(|e| e.to_string())?;
+            populate_root(repo, src, &root)?;
+            let _ = fs::create_dir_all(root.path.join(".worker-home"));
+            let _ = fs::create_dir_all(root.path.join(".worker-tmp"));
+            baseline_ok = None;
         }
     }
 
     root.cleanup();
+    Ok(())
+}
+
+/// Run a list of knives across `workers` isolated temporary roots.
+pub fn run_knives_with_workers(
+    repo: &Path,
+    src: &Source,
+    knives: Vec<Knife>,
+    run_noop: bool,
+    workers: usize,
+    pre_not_run: usize,
+) -> Result<Summary, String> {
+    let grouped = group_knives_by_cmd(knives);
+    let total = grouped.len() + pre_not_run;
+    let w = workers.max(1).min(grouped.len().max(1));
+    let summary = Arc::new(Mutex::new(Summary {
+        not_run: pre_not_run,
+        ..Summary::default()
+    }));
+
+    if w == 1 {
+        run_worker_batch(repo, src, grouped, run_noop, summary.clone())?;
+    } else {
+        let mut shards: Vec<Vec<Knife>> = vec![Vec::new(); w];
+        for (idx, k) in grouped.into_iter().enumerate() {
+            shards[idx % w].push(k);
+        }
+        let mut handles = Vec::with_capacity(w);
+        for shard in shards {
+            let repo_p = repo.to_path_buf();
+            let src_c = src.clone();
+            let sum_c = summary.clone();
+            handles.push(std::thread::spawn(move || {
+                run_worker_batch(&repo_p, &src_c, shard, run_noop, sum_c)
+            }));
+        }
+        for h in handles {
+            h.join()
+                .map_err(|_| "worker thread panicked".to_owned())??;
+        }
+    }
+
+    let out = summary.lock().unwrap_or_else(|e| e.into_inner()).clone();
     println!(
-        "SUMMARY bit={} survived={} not_fallen={} not_run={} total={}",
-        summary.bit,
-        summary.survived,
-        summary.not_fallen,
-        summary.not_run,
-        items.len()
+        "SUMMARY bit={} survived={} not_fallen={} not_run={} total={total}",
+        out.bit, out.survived, out.not_fallen, out.not_run
     );
-    Ok(summary)
+    Ok(out)
+}
+
+/// Run one `.sh` knife script across `workers` isolated temporary roots.
+pub fn run_sh_file(
+    repo: &Path,
+    sh_path: &Path,
+    src: &Source,
+    workers: usize,
+) -> Result<Summary, String> {
+    let sh_text =
+        fs::read_to_string(sh_path).map_err(|e| format!("read {}: {e}", sh_path.display()))?;
+    print_evidence_header(repo, src, sh_path, sh_text.as_bytes());
+    let items = parse_sh(&sh_text);
+    let mut knives = Vec::new();
+    let mut pre_not_run = 0usize;
+    for item in items {
+        match item {
+            ShItem::Knife(k) => knives.push(k),
+            ShItem::Unparseable { line, raw, why } => {
+                pre_not_run += 1;
+                println!("NOT-RUN line={line} reason=unparseable({why}) raw={raw}");
+            }
+            ShItem::NonKnifeAction { line, raw } => {
+                pre_not_run += 1;
+                println!("NOT-RUN line={line} reason=non_knife_action raw={raw}");
+            }
+        }
+    }
+    run_knives_with_workers(repo, src, knives, true, workers, pre_not_run)
+}
+
+/// Run a JSON knife spec across `workers` isolated temporary roots.
+pub fn run_spec_file(
+    repo: &Path,
+    spec_path: &Path,
+    src: &Source,
+    workers: usize,
+) -> Result<Summary, String> {
+    let spec_text =
+        fs::read_to_string(spec_path).map_err(|e| format!("read {}: {e}", spec_path.display()))?;
+    print_evidence_header(repo, src, spec_path, spec_text.as_bytes());
+    let spec = parse_spec(&spec_text).map_err(|e| e.to_string())?;
+    run_knives_with_workers(repo, src, spec.knives, spec.noop, workers, 0)
 }
 
 #[cfg(test)]
