@@ -8,20 +8,22 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 ## 0.2.0-preview.13 — 2026-12-01
 
 - Update notice: the page title shows this aibd's version on hover or focus; `update_check` asks
-  GitHub's release list (system curl, fixed arguments, https only, no redirect, 1 MB and 20 s at
-  most, no token, kept 6 h, `"update_check": false` turns it off) and a newer release lights a red
-  dot, put out by a click until aibd restarts. `update_compare` gives the versions in between with
-  their notes as plain text, the upgrade's steps and how many seats it would stop. Nothing is
-  downloaded or swapped by itself (signed builds first).
+  GitHub's release list for the latest 5 releases (system curl, fixed arguments, https only, no
+  redirect, 1 MB and 20 s at most, no token, successful check kept 6 h, failed/forced 5 min
+  interval, `"update_check": false` turns it off) and a newer release lights a red dot, put out by
+  a click until aibd restarts. `update_compare` gives the versions in between with their notes as
+  plain text, the upgrade's steps and how many seats it would stop. Nothing is downloaded or swapped
+  by itself (signed builds first).
 - The title is a large AIB that now and then types AI Basic, AI Best and the full name; the counts
   beside it fade out while it types and back in at AIB.
 - Ez2 managed host card: add a host by pasting a test code (owner's fingerprint keeps it; a pasted
   private key is wiped); tabs for sites (response time and SSL expiry, reached only for domains the
-  gate lists, https only, no redirect, 10 s), usage ("at least X%" when a host cannot be read) and
-  plan (resources, used / cap, term). Page notices at 80 / 90 / 100 % usage and 3 days before the
-  card's authorisation ends, as a toast and in 等你決定. The host-side gate takes the card's action
-  table and per-site rows; its state files live in `/var/lib/ez2-host-state` (root 0755, written
-  0644 whatever the umask).
+  gate lists, https only, no redirect, 10 s), usage (per-host site total; disk lower bound and
+  unreadable count when any site cannot be read, percentage only with a plan cap) and plan
+  (resources, used / cap, term). Page notices emit only the current highest tier (80 / 90 / 100 %)
+  and 0 to 3 days before the card's authorisation ends, fading out as a bottom-right toast while
+  staying in 等你決定 until 知道了. The host-side gate takes the card's action table and per-site rows;
+  its state files live in `/var/lib/ez2-host-state` (root 0755, written 0644 whatever the umask).
 - A Claude work seat gets aibd's trusted folder on its read-deny list; a Codex work seat keeps its
   own allow-list profile.
 - Windows platform layer: folder owner checks compare numeric SIDs, resolving SDDL aliases such as
