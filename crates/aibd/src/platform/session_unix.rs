@@ -118,7 +118,7 @@ pub fn spawn(spec: &Spec, lineage: Option<Arc<Lineage>>) -> Result<Box<dyn Runni
         discard_output: false,
         // S89-input: a seat's provider reads its messages from stdin
         stdin_piped: spec.input,
-        lineage: lineage.filter(|l| l.enabled()),
+        lineage: lineage.filter(|l| l.enabled() || l.is_not_needed()),
         inject: None,
     };
     match start_tree(&s) {
