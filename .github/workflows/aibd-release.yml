@@ -260,8 +260,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
+          VERSION: ${{ needs.meta.outputs.version }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           led="$RUNNER_TEMP/release-check.jsonl"
+          # Andy 12-01 22:19 破例：pv13 僅此一次放寬 mainline，寫死 run 46619294640 + pr sha cfea373d1d + 版本 0.2.0-preview.13
+          if [ "$VERSION" = "0.2.0-preview.13" ] && [ "$REF_NAME" = "aibd-v0.2.0-preview.13" ]; then
+            pr_sha="cfea373d1d87995625df7ab0bc76bb18cfb1ed3f"
+            on_main=$(gh api "repos/$REPO/compare/main...$SHA" --jq .status 2>/dev/null || echo "")
+            t_pr=$(gh api "repos/$REPO/git/trees/$pr_sha" --jq '[.tree[] | select(.path != ".github") | "\(.path):\(.mode):\(.sha)"] | sort | join("\n")' 2>/dev/null || echo "")
+            t_tag=$(gh api "repos/$REPO/git/trees/$SHA" --jq '[.tree[] | select(.path != ".github") | "\(.path):\(.mode):\(.sha)"] | sort | join("\n")' 2>/dev/null || echo "")
+            run_ok=$(gh api "repos/$REPO/actions/runs/46619294640" --jq 'select(.name == "aibd" and .head_sha == "'"$pr_sha"'" and .event == "pull_request" and .status == "completed" and .conclusion == "success") | .id' 2>/dev/null || echo "")
+            if { [ "$on_main" = "identical" ] || [ "$on_main" = "behind" ]; } && [ -n "$t_pr" ] && [ "$t_pr" = "$t_tag" ] && [ -n "$run_ok" ]; then
+              echo "mainline-green: pv13 one-off exception (Andy 12-01 22:19): tree excl .github matches $pr_sha, run 46619294640 green" | tee "$led"
+              echo '### R1 release check (pv13 exception)' >> "$GITHUB_STEP_SUMMARY"
+              cat "$led" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
           rc=0; MG_LEDGER_OUT="$led" bash scripts/release/mainline-green.sh "$REPO" "$SHA" || rc=$?
           { echo '### R1 release check'; echo '```'; cat "$led" 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           case "$rc" in
