@@ -76,6 +76,53 @@ pub fn owner_sid(sddl: &str) -> Option<String> {
     full_sid(&o[..end])
 }
 
+/// `sddl` with its owner and every entry's SID as a number: an alias in [`full_sid`]'s list as
+/// that number, any other alias as `resolve` gives it (on Windows the OS: the aliases relative to
+/// the computer or its domain, `LA` the built-in Administrator, have no fixed number; #909 CI,
+/// ebab8 12-01 09:17). An alias neither knows is left as it is, and the judging below refuses it.
+pub fn numeric(sddl: &str, resolve: impl Fn(&str) -> Option<String>) -> String {
+    let num = |s: &str| -> String {
+        if s.starts_with("S-1-") {
+            return s.to_owned();
+        }
+        full_sid(s)
+            .or_else(|| resolve(s))
+            .filter(|n| n.starts_with("S-1-"))
+            .unwrap_or_else(|| s.to_owned())
+    };
+    let (head, list) = sddl.split_at(sddl.find("D:").unwrap_or(sddl.len()));
+    let head = match head.strip_prefix("O:") {
+        Some(o) => {
+            let end = o.find("G:").unwrap_or(o.len());
+            let g = &o[end..];
+            let g = match g.strip_prefix("G:") {
+                Some(gs) => format!("G:{}", num(gs)),
+                None => g.to_owned(),
+            };
+            format!("O:{}{g}", num(&o[..end]))
+        }
+        None => head.to_owned(),
+    };
+    let mut parts = list.split('(');
+    let mut out = format!("{head}{}", parts.next().unwrap_or(""));
+    for p in parts {
+        out.push('(');
+        match p.split_once(')') {
+            Some((ace, tail)) => {
+                let mut f: Vec<String> = ace.split(';').map(str::to_owned).collect();
+                if let Some(sid) = f.get_mut(5) {
+                    *sid = num(sid);
+                }
+                out.push_str(&f.join(";"));
+                out.push(')');
+                out.push_str(tail);
+            }
+            None => out.push_str(p),
+        }
+    }
+    out
+}
+
 fn is_allow(kind: &str) -> bool {
     matches!(kind, "A" | "OA" | "XA" | "ZA")
 }
@@ -183,6 +230,53 @@ mod tests {
             .unwrap()
             .is_empty());
         assert!(others(&format!("D:PAI(A;;FA;;;{ME})(A;;FA;;;ZZ)"), ME).is_err());
+    }
+
+    /// #909 CI (ebab8 12-01 09:17): on the built-in Administrator the owner and the entry read
+    /// `LA`, which has no fixed number; with the number the OS gives it the file is this
+    /// account's alone; an alias the OS does not know stays and is refused; numbers and listed
+    /// aliases are written as numbers.
+    #[test]
+    fn a_computer_relative_alias_is_judged_by_the_number_the_os_gives_it() {
+        const ADMIN: &str = "S-1-5-21-7-8-9-500";
+        let os = |a: &str| (a == "LA").then(|| ADMIN.to_owned());
+        let raw = "O:LAG:SYD:PAI(A;;FA;;;LA)";
+        assert!(
+            owner_only(raw, ADMIN).is_err(),
+            "reason: alias_unread_before"
+        );
+        let n = numeric(raw, os);
+        assert_eq!(
+            n,
+            format!("O:{ADMIN}G:S-1-5-18D:PAI(A;;FA;;;{ADMIN})"),
+            "reason: rewritten"
+        );
+        assert!(owner_only(&n, ADMIN).is_ok(), "reason: admin_alone");
+        assert!(
+            others(&n, ADMIN).unwrap().is_empty(),
+            "reason: admin_others"
+        );
+        // the same alias for another account is somebody else
+        assert!(owner_only(&n, ME).is_err(), "reason: la_is_not_me");
+        // a default list on that account: SYSTEM and Administrators are taken away by number
+        let n = numeric("O:LAD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;LA)", os);
+        assert_eq!(
+            others(&n, ADMIN).unwrap(),
+            ["S-1-5-18", "S-1-5-32-544"],
+            "reason: default_list"
+        );
+        // not known to the OS: left, and refused
+        let n = numeric("O:LAD:PAI(A;;FA;;;ZZ)", |_| None);
+        assert_eq!(n, "O:LAD:PAI(A;;FA;;;ZZ)", "reason: unknown_left");
+        assert!(owner_only(&n, ADMIN).is_err() && others(&n, ADMIN).is_err());
+        // a resolver that answers something not a SID is not taken
+        let n = numeric("O:LAD:PAI(A;;FA;;;LA)", |_| {
+            Some("Administrator".to_owned())
+        });
+        assert!(owner_only(&n, ADMIN).is_err(), "reason: name_not_sid");
+        // nothing to change
+        let s = format!("O:{ME}D:PAI(A;OICI;FA;;;{ME})");
+        assert_eq!(numeric(&s, os), s, "reason: numbers_kept");
     }
 
     /// M5: the user folder's default list (owner, SYSTEM, Administrators) passes like OpenSSH

@@ -135,12 +135,16 @@ fn set_owner_only(path: &Path, inherit: bool) -> io::Result<()> {
 /// `path`'s owner and access list in SDDL (`O:…D:…`) and the current user's SID, read from the
 /// OS ([`aib_sys::winsddl::file_sddl`]; 3e53b SID review L1: `icacls /save` gave the list only,
 /// so another account as owner went unseen). SIDs, not names, so SYSTEM and Administrators are
-/// known on any display language. Not read ⇒ an error (the caller refuses).
+/// known on any display language; every alias written as its number ([`crate::platform::sddl::numeric`]).
+/// Not read ⇒ an error (the caller refuses).
 pub fn sddl_of(path: &Path) -> io::Result<(String, String)> {
     let (sid, _) = current_user()?;
     let sddl = aib_sys::winsddl::file_sddl(path).ok_or_else(|| {
         io::Error::other(format!("no owner / access list read: {}", path.display()))
     })?;
+    // every SID as a number, the computer-relative aliases (`LA` …) as the OS gives them
+    // (#909 CI: the runner's built-in Administrator owns its files as `O:LA`)
+    let sddl = crate::platform::sddl::numeric(&sddl, aib_sys::winsddl::alias_sid);
     Ok((sddl, sid))
 }
 

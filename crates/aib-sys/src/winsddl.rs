@@ -81,6 +81,64 @@ pub fn file_sddl(_path: &Path) -> Option<String> {
     None
 }
 
+/// The numeric SID (`S-1-…`) the OS gives an SDDL two-letter alias, `ConvertStringSidToSidW`
+/// then `ConvertSidToStringSidW` (`sddl.h`, public). The aliases relative to this computer or
+/// its domain (`LA` the built-in Administrator, `LG`, `DA` …) have no fixed number: the GitHub
+/// Windows runner's account is the built-in Administrator and its files' owner reads `O:LA`
+/// (#909 CI, ebab8 12-01 09:17). Not two capital letters, or not known to the OS ⇒ none.
+#[cfg(windows)]
+pub fn alias_sid(alias: &str) -> Option<String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSidToSidW,
+    };
+    use windows_sys::Win32::Security::PSID;
+    if alias.len() != 2 || !alias.bytes().all(|b| b.is_ascii_uppercase()) {
+        return None;
+    }
+    let wide: Vec<u16> = alias.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut sid: PSID = std::ptr::null_mut();
+    // SAFETY: `wide` is NUL-terminated and lives for the call; `sid` receives a LocalAlloc'd SID
+    // freed below.
+    let ok = unsafe { ConvertStringSidToSidW(wide.as_ptr(), &mut sid) };
+    if ok == 0 || sid.is_null() {
+        return None;
+    }
+    let mut text: windows_sys::core::PWSTR = std::ptr::null_mut();
+    // SAFETY: `sid` is the valid SID just made; `text` receives a LocalAlloc'd, NUL-terminated
+    // string freed below.
+    let ok = unsafe { ConvertSidToStringSidW(sid, &mut text) };
+    let out = if ok != 0 && !text.is_null() {
+        // a SID string is at most 184 units (15 sub-authorities); stop at its NUL
+        let mut n = 0usize;
+        while n < 256 {
+            // SAFETY: `text` is NUL-terminated and `n` is not past its NUL (the loop stops there).
+            let at = unsafe { text.add(n) };
+            // SAFETY: `at` points at a unit of that string.
+            if unsafe { *at } == 0 {
+                break;
+            }
+            n += 1;
+        }
+        // SAFETY: the `n` units before the NUL were written by the call above.
+        let units = unsafe { std::slice::from_raw_parts(text, n) };
+        String::from_utf16(units).ok()
+    } else {
+        None
+    };
+    // SAFETY: allocated by the OS with LocalAlloc for us to free, once; null is allowed.
+    unsafe { LocalFree(text.cast()) };
+    // SAFETY: the same, for the SID.
+    unsafe { LocalFree(sid.cast()) };
+    out.filter(|s| s.starts_with("S-1-"))
+}
+
+/// No alias is resolved off Windows.
+#[cfg(not(windows))]
+pub fn alias_sid(_alias: &str) -> Option<String> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,5 +160,29 @@ mod tests {
         }
         assert_eq!(file_sddl(&d.join("missing")), None, "reason: missing_read");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The OS turns a fixed alias into its number and a computer-relative one (`LA`, the
+    /// built-in Administrator) into this computer's `S-1-5-21-…-500`; not an alias ⇒ none.
+    #[test]
+    fn an_sddl_alias_is_read_as_the_number_the_os_gives_it() {
+        if cfg!(windows) {
+            assert_eq!(
+                alias_sid("BA").as_deref(),
+                Some("S-1-5-32-544"),
+                "reason: ba"
+            );
+            assert_eq!(alias_sid("SY").as_deref(), Some("S-1-5-18"), "reason: sy");
+            let la = alias_sid("LA").expect("reason: la_unread");
+            assert!(
+                la.starts_with("S-1-5-21-") && la.ends_with("-500"),
+                "reason: la_shape {la}"
+            );
+        } else {
+            assert_eq!(alias_sid("BA"), None, "reason: off_windows");
+        }
+        for not in ["", "B", "ba", "BAX", "S-1-5-18", "B\0"] {
+            assert_eq!(alias_sid(not), None, "reason: not_alias {not:?}");
+        }
     }
 }
