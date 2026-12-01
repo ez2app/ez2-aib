@@ -31,6 +31,7 @@ async fn start_with(
     session_policy: aibd::allowlist::SessionPolicy,
     max_sessions: usize,
 ) -> Daemon {
+    aibd::platform::reaper::use_exe(env!("CARGO_BIN_EXE_aibd").into());
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let (st_tx, st_rx) = tokio::sync::oneshot::channel::<Started>();
     let c = Config {
