@@ -43,6 +43,7 @@
 - 管主機席與管理網站席只用 Claude（Codex 還沒有）。
 - 檔案簽章（Apple / Windows）：還沒有，`aibd update` 還不能直接自動驗證升級；請照下面「安裝」整段重貼。
 - 從現在的 `aib` 匯入全部資料並取代。
+- 訊息剛送達的同一刻標成已讀，偶爾不會生效：系統回成功，但那封仍顯示未讀；再標一次即可。只影響標已讀，不影響訊息內容與送達。preview.13 起就有，下一版修。
 
 ## 這一版的驗證（照實）
 - 實測數字與收據見 GitHub 上這一版的 release 頁（倉裡這份不放實測數字）。
@@ -74,6 +75,7 @@
 - Host and manage-site seats use Claude only.
 - File signing (Apple / Windows); `aibd update` cannot verify an upgrade by itself yet.
 - Importing everything from the current `aib` to replace it.
+- Marking a message read at the same moment it is delivered sometimes does not take effect: the call reports success but the message still shows as unread. Mark it read again. Only the read mark is affected, not the message or its delivery. Present since preview.13; fixed in the next release.
 
 ### What was verified (as it is)
 - Measured numbers and receipts are on this version's GitHub release page (this file in the repository carries none).
