@@ -650,20 +650,32 @@ pub async fn read_as(st: AppState, me: String, with_body: bool, body: Value) -> 
         if !matches!(status_of(&r), Some(Status::Queued | Status::Delivered)) {
             continue;
         }
-        let Ok(item) = move_row(&r, &me, Status::Read, None, None, (None, None)) else {
-            continue;
-        };
-        let (db, id, rev, now) = (
-            st.messages.clone(),
-            r.message_id.clone(),
-            r.rev,
-            crate::sessions::now_rfc3339(),
-        );
-        // a row another write moved since it was read stays as that write left it
-        if let Ok(Ok(Updated::Done(after))) =
-            tokio::task::spawn_blocking(move || db.update(&id, rev, item, &now)).await
-        {
-            moved.push(*after);
+        // a row another write moved since it was read: when that write left it still open to
+        // be read (the deliverer's queued -> delivered, #913 Pro 13: 200 but still queued), read
+        // it again from where it is now; a row it closed or read stays as that write left it
+        let mut r = r;
+        for _ in 0..3 {
+            let Ok(item) = move_row(&r, &me, Status::Read, None, None, (None, None)) else {
+                break;
+            };
+            let (db, id, rev, now) = (
+                st.messages.clone(),
+                r.message_id.clone(),
+                r.rev,
+                crate::sessions::now_rfc3339(),
+            );
+            match tokio::task::spawn_blocking(move || db.update(&id, rev, item, &now)).await {
+                Ok(Ok(Updated::Done(after))) => {
+                    moved.push(*after);
+                    break;
+                }
+                Ok(Ok(Updated::Stale(cur)))
+                    if matches!(status_of(&cur), Some(Status::Queued | Status::Delivered)) =>
+                {
+                    r = *cur;
+                }
+                _ => break,
+            }
         }
     }
     // a shared conversation's mark stays the timeline's
