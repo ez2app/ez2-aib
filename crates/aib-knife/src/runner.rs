@@ -1,0 +1,644 @@
+//! Single-worker knife executor (DESIGN-swift-knife-08de5-1129 r4, slice 1).
+//!
+//! Runs knives in an isolated temporary root (`--from-commit <sha>` or `--from-worktree`),
+//! never mutating the caller's working tree. Supports both Cargo knives and direct Node
+//! page knives (`apps/web/...` -> `node apps/web/test/ws-static.test.cjs`).
+
+use crate::anchor::{apply, restored};
+use crate::outcome::{decide, decide_noop, Leftovers, Noop, Outcome, Run};
+use crate::read_sh::{parse_sh, ShItem};
+use crate::spec::{parse as parse_spec, Knife};
+use aib_sys::run_group::run_with_timeout;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const MARKER_FILE: &str = ".aib-knife-root";
+const PAGE_TIMEOUT_S: u64 = 60;
+
+/// Source tree mode for the temporary root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    Commit(String),
+    Worktree,
+}
+
+/// Four-category summary counts (DESIGN-swift-knife-08de5-1129 r4 §2 / §10.5).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Summary {
+    pub bit: usize,
+    pub survived: usize,
+    pub not_fallen: usize,
+    pub not_run: usize,
+}
+
+impl Summary {
+    /// Exit code aligned with `outcome::exit_code`:
+    /// 0 = all BIT and noop ran; 4 = all BIT and noop skipped; 1 = any red / not-run / empty.
+    pub fn exit_code(&self, noop_ran: bool, total: usize) -> i32 {
+        if total == 0 || self.not_run > 0 || self.survived > 0 || self.not_fallen > 0 {
+            return 1;
+        }
+        if noop_ran {
+            0
+        } else {
+            4
+        }
+    }
+}
+
+/// An isolated temporary root guarded by a random-token marker file and `Drop`.
+pub struct TempRoot {
+    pub path: PathBuf,
+    token: String,
+}
+
+impl TempRoot {
+    pub fn create(prefix: &str) -> std::io::Result<Self> {
+        let mut rnd = [0u8; 8];
+        getrandom::fill(&mut rnd).map_err(|e| std::io::Error::other(format!("getrandom: {e}")))?;
+        let token: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
+        let path = std::env::temp_dir().join(format!("{prefix}-{token}"));
+        fs::create_dir_all(&path)?;
+        fs::write(path.join(MARKER_FILE), &token)?;
+        let r = Self { path, token };
+        let _ = fs::create_dir_all(r.worker_home());
+        let _ = fs::create_dir_all(r.worker_tmp());
+        Ok(r)
+    }
+
+    pub fn target_dir(&self) -> PathBuf {
+        self.path.join("target")
+    }
+
+    pub fn worker_home(&self) -> PathBuf {
+        self.path.join(".worker-home")
+    }
+
+    pub fn worker_tmp(&self) -> PathBuf {
+        self.path.join(".worker-tmp")
+    }
+
+    /// Remove only if the marker file inside `self.path` still holds `self.token`.
+    pub fn cleanup(self) {
+        drop(self);
+    }
+}
+
+impl Drop for TempRoot {
+    fn drop(&mut self) {
+        let marker = self.path.join(MARKER_FILE);
+        if fs::read_to_string(&marker).ok().as_deref() == Some(self.token.as_str()) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+fn sha256_bytes(b: &[u8]) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(b);
+    h.finalize().into()
+}
+
+/// Validate a knife target path is strictly relative, inside `root`, and not a symlink.
+pub fn resolve_safe_target(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    let p = Path::new(rel);
+    if p.is_absolute() {
+        return Err(format!("absolute path refused: {rel}"));
+    }
+    for c in p.components() {
+        if matches!(
+            c,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        ) {
+            return Err(format!("path escapes root: {rel}"));
+        }
+    }
+    let joined = root.join(p);
+    let meta = fs::symlink_metadata(&joined).map_err(|e| format!("missing {rel}: {e}"))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("symlink target refused: {rel}"));
+    }
+    let canon_root = fs::canonicalize(root).map_err(|e| format!("canonicalize root: {e}"))?;
+    let canon_file = fs::canonicalize(&joined).map_err(|e| format!("canonicalize {rel}: {e}"))?;
+    if !canon_file.starts_with(&canon_root) {
+        return Err(format!("canonical path escapes root: {rel}"));
+    }
+    Ok(canon_file)
+}
+
+/// Copy worktree files into `dst`, skipping `.git`, `target*`, and symlinks.
+/// Returns the count of skipped symlinks.
+pub fn copy_worktree(src: &Path, dst: &Path) -> std::io::Result<usize> {
+    let mut skipped_links = 0usize;
+    copy_dir_rec(src, dst, &mut skipped_links)?;
+    Ok(skipped_links)
+}
+
+fn copy_dir_rec(src: &Path, dst: &Path, skipped_links: &mut usize) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let n = name.to_string_lossy();
+        if n == ".git" || n == "target" || n.starts_with("target-") || n == MARKER_FILE {
+            continue;
+        }
+        let ft = entry.file_type()?;
+        if ft.is_symlink() {
+            *skipped_links += 1;
+            continue;
+        }
+        let sp = entry.path();
+        let dp = dst.join(&name);
+        if ft.is_dir() {
+            copy_dir_rec(&sp, &dp, skipped_links)?;
+        } else if ft.is_file() {
+            fs::copy(&sp, &dp)?;
+        }
+    }
+    Ok(())
+}
+
+/// Populate a fresh [`TempRoot`] from either `git archive -- <sha>` or worktree copy.
+pub fn populate_root(repo: &Path, src: &Source, root: &TempRoot) -> Result<(), String> {
+    match src {
+        Source::Commit(sha) => {
+            if sha.is_empty() || sha.starts_with('-') {
+                return Err(format!("invalid commit sha: {sha}"));
+            }
+            let tar_out = std::process::Command::new("git")
+                .args(["-C", &repo.to_string_lossy(), "archive", "--", sha])
+                .output()
+                .map_err(|e| format!("git archive spawn: {e}"))?;
+            if !tar_out.status.success() {
+                return Err(format!(
+                    "git archive {sha} failed: {}",
+                    String::from_utf8_lossy(&tar_out.stderr)
+                ));
+            }
+            let mut untar = std::process::Command::new("tar")
+                .args(["-x", "-f", "-", "-C", &root.path.to_string_lossy()])
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .map_err(|e| format!("tar spawn: {e}"))?;
+            if let Some(mut stdin) = untar.stdin.take() {
+                use std::io::Write;
+                stdin
+                    .write_all(&tar_out.stdout)
+                    .map_err(|e| format!("tar write: {e}"))?;
+            }
+            let st = untar.wait().map_err(|e| format!("tar wait: {e}"))?;
+            if !st.success() {
+                return Err(format!("tar extract failed: {st}"));
+            }
+            Ok(())
+        }
+        Source::Worktree => {
+            let skipped =
+                copy_worktree(repo, &root.path).map_err(|e| format!("copy worktree: {e}"))?;
+            if skipped > 0 {
+                eprintln!("note: skipped {skipped} symlink(s) while copying worktree");
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Page knives on `apps/web/...` run `node apps/web/test/ws-static.test.cjs` directly.
+pub fn is_page_knife(k: &Knife) -> bool {
+    k.file.starts_with("apps/web/") && k.expect_fail == "the_page_is_checked_without_a_browser"
+}
+
+pub fn effective_cmd(k: &Knife) -> (Vec<String>, u64) {
+    if is_page_knife(k) {
+        return (
+            vec!["node".into(), "apps/web/test/ws-static.test.cjs".into()],
+            k.timeout_s.min(PAGE_TIMEOUT_S),
+        );
+    }
+    (k.cmd.clone(), k.timeout_s)
+}
+
+/// Judge a Node page-knife run (`ws-static.test.cjs`):
+/// `AssertionError` with `reason:` => `Bit`; other non-zero exit (SyntaxError, etc.) => `NotFallen`.
+pub fn decide_node_page(
+    anchor: usize,
+    restored: Option<bool>,
+    run: Option<&Run>,
+) -> crate::outcome::Verdict {
+    if anchor != 1 || restored != Some(true) {
+        return decide(
+            anchor,
+            restored,
+            run,
+            "the_page_is_checked_without_a_browser",
+        );
+    }
+    let Some(r) = run else {
+        return decide(
+            anchor,
+            restored,
+            None,
+            "the_page_is_checked_without_a_browser",
+        );
+    };
+    if r.timed_out || r.output.is_none() {
+        return decide(
+            anchor,
+            restored,
+            Some(r),
+            "the_page_is_checked_without_a_browser",
+        );
+    }
+    if r.rc == Some(0) {
+        return crate::outcome::Verdict {
+            outcome: Outcome::Survived,
+            stop: false,
+            failed: Vec::new(),
+        };
+    }
+    let out = r.output.as_deref().unwrap_or("");
+    if out.contains("AssertionError") && out.contains("reason:") {
+        let reasons: Vec<String> = out
+            .lines()
+            .filter_map(|l| l.split("reason:").nth(1))
+            .filter_map(|rest| rest.split_whitespace().next())
+            .map(str::to_owned)
+            .collect();
+        return crate::outcome::Verdict {
+            outcome: Outcome::Bit,
+            stop: false,
+            failed: reasons,
+        };
+    }
+    crate::outcome::Verdict {
+        outcome: Outcome::NotFallen,
+        stop: false,
+        failed: Vec::new(),
+    }
+}
+
+fn run_cmd_in(
+    root: &Path,
+    cmd: &[String],
+    timeout_s: u64,
+    target_dir: Option<&Path>,
+    worker_home: Option<&Path>,
+    worker_tmp: Option<&Path>,
+) -> std::io::Result<Run> {
+    let prog = OsString::from(&cmd[0]);
+    let args: Vec<OsString> = cmd[1..].iter().map(OsString::from).collect();
+    let mut env = Vec::new();
+    if let Some(t) = target_dir {
+        env.push((OsString::from("CARGO_TARGET_DIR"), t.as_os_str().to_owned()));
+    }
+    if let Some(h) = worker_home {
+        env.push((OsString::from("HOME"), h.as_os_str().to_owned()));
+        env.push((OsString::from("USERPROFILE"), h.as_os_str().to_owned()));
+    }
+    if let Some(t) = worker_tmp {
+        env.push((OsString::from("TMPDIR"), t.as_os_str().to_owned()));
+        env.push((OsString::from("TEMP"), t.as_os_str().to_owned()));
+        env.push((OsString::from("TMP"), t.as_os_str().to_owned()));
+    }
+    let g = run_with_timeout(&prog, &args, root, &env, Duration::from_secs(timeout_s))?;
+    Ok(Run {
+        rc: g.rc,
+        timed_out: g.timed_out,
+        leftovers: Leftovers::NoneSeen,
+        output: Some(g.output),
+    })
+}
+
+fn tail_lines(s: &str, n: usize) -> String {
+    let lines: Vec<&str> = s.lines().collect();
+    let start = lines.len().saturating_sub(n);
+    lines[start..].join("\n")
+}
+
+/// Group knives by effective command so the same test binary runs consecutively
+/// and keeps each worker's incremental target warm (DESIGN §5.2).
+pub fn group_knives_by_cmd(knives: Vec<Knife>) -> Vec<Knife> {
+    let mut buckets: BTreeMap<Vec<String>, Vec<Knife>> = BTreeMap::new();
+    for k in knives {
+        let (cmd, _) = effective_cmd(&k);
+        buckets.entry(cmd).or_default().push(k);
+    }
+    buckets.into_values().flatten().collect()
+}
+
+fn rustc_version_line() -> String {
+    std::process::Command::new("rustc")
+        .arg("--version")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_else(|| "unknown".into())
+}
+
+fn git_tree_sha(repo: &Path, sha: &str) -> String {
+    std::process::Command::new("git")
+        .args([
+            "-C",
+            &repo.to_string_lossy(),
+            "rev-parse",
+            &format!("{sha}^{{tree}}"),
+        ])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_else(|| "unknown".into())
+}
+
+fn print_evidence_header(repo: &Path, src: &Source, input_path: &Path, input_bytes: &[u8]) {
+    let sha_hex: String = sha256_bytes(input_bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    match src {
+        Source::Commit(sha) => {
+            println!(
+                "SOURCE commit={sha} tree={} (evidence-eligible)",
+                git_tree_sha(repo, sha)
+            );
+        }
+        Source::Worktree => {
+            println!("SOURCE worktree (NOT for evidence / 不可當證據)");
+        }
+    }
+    println!("INPUT path={} sha256={sha_hex}", input_path.display());
+    println!("TOOLCHAIN {}", rustc_version_line());
+    println!("NOTE: AI self-run is not a release gate / AI 自己跑的結果不算放行");
+}
+
+fn run_worker_batch(
+    repo: &Path,
+    src: &Source,
+    knives: Vec<Knife>,
+    run_noop: bool,
+    out_lock: Arc<Mutex<Summary>>,
+) -> Result<(), String> {
+    let mut root = TempRoot::create("aib-knife-root").map_err(|e| format!("temp root: {e}"))?;
+    populate_root(repo, src, &root)?;
+    let mut baseline_ok: Option<Vec<String>> = None;
+
+    for k in &knives {
+        let (cmd, timeout_s) = effective_cmd(k);
+        if run_noop && baseline_ok.as_ref() != Some(&cmd) {
+            let base = run_cmd_in(
+                &root.path,
+                &cmd,
+                timeout_s,
+                Some(&root.target_dir()),
+                Some(&root.worker_home()),
+                Some(&root.worker_tmp()),
+            )
+            .map_err(|e| format!("baseline spawn: {e}"))?;
+            let noop = decide_noop(&base, None);
+            if noop != Noop::Green {
+                let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+                g.not_run += 1;
+                println!(
+                    "NOT-RUN {} reason=baseline({noop:?}) rc={:?}",
+                    k.name, base.rc
+                );
+                continue;
+            }
+            baseline_ok = Some(cmd.clone());
+        }
+
+        let target_path = match resolve_safe_target(&root.path, &k.file) {
+            Ok(p) => p,
+            Err(why) => {
+                let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+                g.not_run += 1;
+                println!("NOT-RUN {} reason=unsafe_path({why})", k.name);
+                continue;
+            }
+        };
+        let orig =
+            fs::read_to_string(&target_path).map_err(|e| format!("read target {}: {e}", k.file))?;
+        let orig_sha = sha256_bytes(orig.as_bytes());
+        let mutated = match apply(&orig, &k.old, &k.new) {
+            Ok(m) => m,
+            Err(n) => {
+                let v = decide(n, None, None, &k.expect_fail);
+                let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+                g.not_run += 1;
+                println!("NOT-RUN {} {}", k.name, v.outcome);
+                continue;
+            }
+        };
+        fs::write(&target_path, mutated.as_bytes())
+            .map_err(|e| format!("write mutated {}: {e}", k.file))?;
+
+        let t0 = Instant::now();
+        let run_res = run_cmd_in(
+            &root.path,
+            &cmd,
+            timeout_s,
+            Some(&root.target_dir()),
+            Some(&root.worker_home()),
+            Some(&root.worker_tmp()),
+        );
+        let restore_ok = fs::write(&target_path, orig.as_bytes()).is_ok()
+            && fs::read(&target_path)
+                .ok()
+                .is_some_and(|b| restored(orig.as_bytes(), &b) && sha256_bytes(&b) == orig_sha);
+
+        let run = match run_res {
+            Ok(r) => r,
+            Err(e) => {
+                {
+                    let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+                    g.not_run += 1;
+                    println!("NOT-RUN {} reason=spawn_error({e})", k.name);
+                }
+                if !restore_ok {
+                    root.cleanup();
+                    root = TempRoot::create("aib-knife-root").map_err(|e| e.to_string())?;
+                    populate_root(repo, src, &root)?;
+                    baseline_ok = None;
+                }
+                continue;
+            }
+        };
+        let secs = t0.elapsed().as_secs_f64();
+        let v = if is_page_knife(k) {
+            decide_node_page(1, Some(restore_ok), Some(&run))
+        } else {
+            decide(1, Some(restore_ok), Some(&run), &k.expect_fail)
+        };
+        {
+            let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+            match &v.outcome {
+                Outcome::Bit => {
+                    g.bit += 1;
+                    println!("BIT {} secs={secs:.1} failed={:?}", k.name, v.failed);
+                }
+                Outcome::Survived => {
+                    g.survived += 1;
+                    println!(
+                        "SURVIVED {} secs={secs:.1} rc={:?} failed={:?}",
+                        k.name, run.rc, v.failed
+                    );
+                }
+                Outcome::NotFallen => {
+                    g.not_fallen += 1;
+                    println!("NOT-FALLEN {} secs={secs:.1} rc={:?}", k.name, run.rc);
+                    if let Some(out) = &run.output {
+                        println!("--- tail 20 lines ---\n{}", tail_lines(out, 20));
+                    }
+                }
+                Outcome::AnchorMissing(_) | Outcome::Undecided(_) => {
+                    g.not_run += 1;
+                    println!("NOT-RUN {} secs={secs:.1} {}", k.name, v.outcome);
+                }
+            }
+        }
+        if v.stop {
+            root.cleanup();
+            root = TempRoot::create("aib-knife-root").map_err(|e| e.to_string())?;
+            populate_root(repo, src, &root)?;
+            let _ = fs::create_dir_all(root.path.join(".worker-home"));
+            let _ = fs::create_dir_all(root.path.join(".worker-tmp"));
+            baseline_ok = None;
+        }
+    }
+
+    root.cleanup();
+    Ok(())
+}
+
+/// Run a list of knives across `workers` isolated temporary roots.
+pub fn run_knives_with_workers(
+    repo: &Path,
+    src: &Source,
+    knives: Vec<Knife>,
+    run_noop: bool,
+    workers: usize,
+    pre_not_run: usize,
+) -> Result<Summary, String> {
+    let grouped = group_knives_by_cmd(knives);
+    let total = grouped.len() + pre_not_run;
+    let w = workers.max(1).min(grouped.len().max(1));
+    let summary = Arc::new(Mutex::new(Summary {
+        not_run: pre_not_run,
+        ..Summary::default()
+    }));
+
+    if w == 1 {
+        run_worker_batch(repo, src, grouped, run_noop, summary.clone())?;
+    } else {
+        let mut shards: Vec<Vec<Knife>> = vec![Vec::new(); w];
+        for (idx, k) in grouped.into_iter().enumerate() {
+            shards[idx % w].push(k);
+        }
+        let mut handles = Vec::with_capacity(w);
+        for shard in shards {
+            let repo_p = repo.to_path_buf();
+            let src_c = src.clone();
+            let sum_c = summary.clone();
+            handles.push(std::thread::spawn(move || {
+                run_worker_batch(&repo_p, &src_c, shard, run_noop, sum_c)
+            }));
+        }
+        for h in handles {
+            h.join()
+                .map_err(|_| "worker thread panicked".to_owned())??;
+        }
+    }
+
+    let out = summary.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    println!(
+        "SUMMARY bit={} survived={} not_fallen={} not_run={} total={total}",
+        out.bit, out.survived, out.not_fallen, out.not_run
+    );
+    Ok(out)
+}
+
+/// Run one `.sh` knife script across `workers` isolated temporary roots.
+pub fn run_sh_file(
+    repo: &Path,
+    sh_path: &Path,
+    src: &Source,
+    workers: usize,
+) -> Result<Summary, String> {
+    let sh_text =
+        fs::read_to_string(sh_path).map_err(|e| format!("read {}: {e}", sh_path.display()))?;
+    print_evidence_header(repo, src, sh_path, sh_text.as_bytes());
+    let items = parse_sh(&sh_text);
+    let mut knives = Vec::new();
+    let mut pre_not_run = 0usize;
+    for item in items {
+        match item {
+            ShItem::Knife(k) => knives.push(k),
+            ShItem::Unparseable { line, raw, why } => {
+                pre_not_run += 1;
+                println!("NOT-RUN line={line} reason=unparseable({why}) raw={raw}");
+            }
+            ShItem::NonKnifeAction { line, raw } => {
+                pre_not_run += 1;
+                println!("NOT-RUN line={line} reason=non_knife_action raw={raw}");
+            }
+        }
+    }
+    run_knives_with_workers(repo, src, knives, true, workers, pre_not_run)
+}
+
+/// Run a JSON knife spec across `workers` isolated temporary roots.
+/// Returns `(Summary, noop_ran)`.
+pub fn run_spec_file(
+    repo: &Path,
+    spec_path: &Path,
+    src: &Source,
+    workers: usize,
+) -> Result<(Summary, bool), String> {
+    let spec_text =
+        fs::read_to_string(spec_path).map_err(|e| format!("read {}: {e}", spec_path.display()))?;
+    print_evidence_header(repo, src, spec_path, spec_text.as_bytes());
+    let spec = parse_spec(&spec_text).map_err(|e| e.to_string())?;
+    let noop_ran = spec.noop;
+    let sum = run_knives_with_workers(repo, src, spec.knives, spec.noop, workers, 0)?;
+    Ok((sum, noop_ran))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_parent_dir_and_absolute_paths() {
+        let root = TempRoot::create("aib-knife-test").unwrap();
+        assert!(resolve_safe_target(&root.path, "/etc/passwd").is_err());
+        assert!(resolve_safe_target(&root.path, "../outside").is_err());
+        fs::write(root.path.join("ok.txt"), "hello").unwrap();
+        assert!(resolve_safe_target(&root.path, "ok.txt").is_ok());
+        let p = root.path.clone();
+        root.cleanup();
+        assert!(!p.exists());
+    }
+
+    #[test]
+    fn page_knives_route_to_node_directly() {
+        let k = Knife {
+            name: "EZ1".into(),
+            file: "apps/web/dist/ws.js".into(),
+            old: "a".into(),
+            new: "b".into(),
+            expect_fail: "the_page_is_checked_without_a_browser".into(),
+            cmd: vec!["cargo".into(), "test".into()],
+            timeout_s: 900,
+        };
+        let (cmd, t) = effective_cmd(&k);
+        assert_eq!(cmd, vec!["node", "apps/web/test/ws-static.test.cjs"]);
+        assert_eq!(t, 60);
+    }
+}

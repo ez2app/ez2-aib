@@ -1,0 +1,84 @@
+{
+	email ops@example.test
+}
+
+(ez2_whitelabel) {
+	header {
+		-Server
+		-Via
+	}
+	handle_errors {
+		header -Server
+		respond "{err.status_code}" {err.status_code}
+	}
+}
+
+(ez2_cf_only) {
+	@not_cf not remote_ip __CF_RANGES__
+	abort @not_cf
+}
+
+# site:site5
+site5.example.test www.site5.example.test {
+	import ez2_whitelabel
+	route {
+		import ez2_cf_only
+		header {
+			-Server
+			-Via
+			-X-Powered-By
+		}
+		encode zstd gzip
+		reverse_proxy 10.77.0.15:80 {
+			header_up X-Real-IP {remote_host}
+			header_down -Server
+			header_down -X-Powered-By
+		}
+	}
+}
+
+# site:site6
+site6.example.test {
+	import ez2_whitelabel
+	route {
+		import ez2_cf_only
+		# ez2:suspended
+		header {
+			-Server
+			-Via
+			-X-Powered-By
+		}
+		header Cache-Control "no-store"
+		header Retry-After "3600"
+		root * /srv/errors
+		rewrite * /suspended.html
+		file_server {
+			status 503
+		}
+	}
+}
+
+# site:site7
+site7.example.test {
+	import ez2_whitelabel
+	route {
+		import ez2_cf_only
+		# ez2:quarantined
+		header {
+			-Server
+			-Via
+			-X-Powered-By
+		}
+		header Cache-Control "no-store"
+		root * /srv/quarantine
+		rewrite * /q.html
+		file_server {
+			status 503
+		}
+	}
+}
+
+# ez2 catch-all
+:80, :443 {
+	abort
+}

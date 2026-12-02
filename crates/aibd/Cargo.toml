@@ -24,6 +24,8 @@ aib-lease = { path = "../aib-lease" }
 aib-drive = { path = "../aib-drive" }
 aib-idea = { path = "../aib-idea" }
 aib-ledger = { path = "../aib-ledger" }
+# site_seat.rs: the customer grammar the host's entry runs, so every line aibd sends is one it takes (no I/O, serde_json only)
+aib-cloud = { path = "../aib-cloud" }
 aib-notify = { path = "../aib-notify" }
 aib-plugin = { path = "../aib-plugin" }
 aib-seatopen = { path = "../aib-seatopen" }

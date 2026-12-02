@@ -62,6 +62,8 @@ mod cfdns;
 #[cfg(unix)]
 mod customercmd;
 #[cfg(unix)]
+mod dns_check;
+#[cfg(unix)]
 mod edgecmd;
 #[cfg(unix)]
 mod errorscmd;
@@ -99,6 +101,25 @@ mod siteabandon;
 mod sitecreatecmd;
 #[cfg(unix)]
 mod sitecreaterun;
+// the gate's table reader and plan store, read by the root worker (site-op-run)
+#[cfg(unix)]
+#[allow(dead_code)]
+mod gate;
+// 6c, the part both ways share: used by go-live once Andy has chosen A or B
+#[cfg(unix)]
+mod owndomain_entry;
+// the entry's health exception: its host policy and folder (ebab8 13:14 乙)
+#[cfg(unix)]
+mod healthpolicy;
+#[cfg(unix)]
+mod site_archive;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod site_operation_dispatch;
+#[cfg(unix)]
+mod site_operation_worker;
+#[cfg(unix)]
+mod site_remove_op;
 #[cfg(unix)]
 mod sitednscmd;
 #[cfg(unix)]

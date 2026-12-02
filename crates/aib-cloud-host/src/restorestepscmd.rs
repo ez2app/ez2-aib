@@ -861,7 +861,7 @@ impl RestoreRunner {
 impl crate::sitecreatecmd::Runner for RestoreRunner {
     fn run(&mut self, argv: &[String]) -> Result<String, String> {
         let (program, args) = argv.split_first().ok_or("an empty command")?;
-        let mut cmd = Command::new(program);
+        let mut cmd = crate::dns_check::host_command(program);
         cmd.args(args);
         let time = Duration::from_secs(Self::seconds(argv));
         let keep_tail = Self::is_import(argv);

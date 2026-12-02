@@ -219,17 +219,27 @@ pub fn firewall_compiled(rules: &str, group: &str) -> bool {
 /// is refused: the entry is not changed around something nobody planned.
 pub fn edge_with_site(caddyfile: &str, spec: &SiteSpec) -> Result<Option<String>, String> {
     let block = caddy_block_upstream(spec, &spec.ip());
-    if caddyfile.contains(&block) {
+    edge_with_block(caddyfile, &spec.code, &spec.hosts, &block)
+}
+
+/// [`edge_with_site`] for any site block: `block` (its `# site:<code>` line first) naming
+/// `hosts`.
+fn edge_with_block(
+    caddyfile: &str,
+    code: &str,
+    hosts: &[String],
+    block: &str,
+) -> Result<Option<String>, String> {
+    if caddyfile.contains(block) {
         return Ok(None);
     }
-    let marker = caddy_marker(&spec.code);
+    let marker = caddy_marker(code);
     if caddyfile.lines().any(|l| l.trim_end() == marker) {
         return Err(format!(
-            "the entry already has a block for {} that is not this one",
-            spec.code
+            "the entry already has a block for {code} that is not this one"
         ));
     }
-    for host in &spec.hosts {
+    for host in hosts {
         let named = caddyfile.lines().any(|l| {
             !l.trim_start().starts_with('#')
                 && l.split(|c: char| c.is_whitespace() || c == ',' || c == '{')
@@ -239,13 +249,386 @@ pub fn edge_with_site(caddyfile: &str, spec: &SiteSpec) -> Result<Option<String>
             return Err(format!("{host} is already on the entry"));
         }
     }
+    // plan A (DESIGN 6c §2.5): the catch-all stays the file's last block, so a new site goes
+    // in front of it; a file without one gets the block at its end as before
+    let catchall = aib_cloud::shield::CATCHALL_BLOCK;
+    if caddyfile.matches(catchall).count() == 1 {
+        let (before, after) = caddyfile.split_once(catchall).unwrap_or((caddyfile, ""));
+        let mut out = before.trim_end().to_owned();
+        out.push_str("\n\n");
+        out.push_str(block);
+        out.push('\n');
+        out.push_str(catchall);
+        out.push_str(after);
+        return Ok(Some(out));
+    }
     let mut out = caddyfile.to_owned();
     if !out.ends_with('\n') {
         out.push('\n');
     }
     out.push('\n');
-    out.push_str(&block);
+    out.push_str(block);
     Ok(Some(out))
+}
+
+/// Plan A's read-back (Andy 12-02 10:0x, DESIGN 6c): the entry's configuration as it is,
+/// block by block ([`aib_cloud::shield::findings`]: each finding names its block), then as
+/// Caddy reads it (`caddy adapt`, nothing loaded): what makes the peer's address something
+/// else, and the route shape. Empty = guarded. `own_live`: live own-domain site codes, the
+/// only blocks reached directly. Anything not read is a finding, never a pass.
+pub fn shield_check(runner: &mut impl Runner, own_live: &[(String, String)]) -> Vec<String> {
+    shield_check_with(runner, own_live, crate::healthpolicy::host().as_ref())
+}
+
+/// [`shield_check`] with the health policy given (`None`: no exception). With the health block
+/// in the file, the folder it serves is read too ([`crate::healthpolicy::dir_findings`]).
+pub fn shield_check_with(
+    runner: &mut impl Runner,
+    own_live: &[(String, String)],
+    health: Option<&aib_cloud::shield::HealthPolicy>,
+) -> Vec<String> {
+    let own: Vec<aib_cloud::shield::OwnLive<'_>> = own_live
+        .iter()
+        .map(|(c, d)| (c.as_str(), d.as_str()))
+        .collect();
+    let text = match runner.run(&edge(&["cat", CADDYFILE])) {
+        Ok(t) => t,
+        Err(_) => return vec!["entry unreadable".to_owned()],
+    };
+    let mut out: Vec<String> = aib_cloud::shield::findings_with(&text, &own, health)
+        .into_iter()
+        .map(|f| format!("{} {}", f.at, f.what))
+        .collect();
+    let adapted = runner
+        .run(&edge(&[
+            "caddy",
+            "adapt",
+            "--config",
+            CADDYFILE,
+            "--adapter",
+            "caddyfile",
+        ]))
+        .ok()
+        .and_then(|j| serde_json::from_str::<Value>(&j).ok());
+    match adapted {
+        Some(v) => {
+            let exempt = aib_cloud::shield::own_hosts(&own);
+            out.extend(
+                crate::owndomain_entry::shield_findings_with(&v, &exempt, health)
+                    .into_iter()
+                    .map(|w| format!("adapt {w}")),
+            );
+        }
+        None => out.push("adapt unreadable".to_owned()),
+    }
+    if health.is_some() && has_keep(&text) {
+        out.extend(health_dir(runner));
+    }
+    out
+}
+
+/// Does the file hold the health block's marker?
+fn has_keep(text: &str) -> bool {
+    text.lines()
+        .any(|l| l.trim_end() == aib_cloud::shield::KEEP_MARKER)
+}
+
+/// The health folder as it may be ([`crate::healthpolicy::dir_findings`]); not read = a finding.
+fn health_dir(runner: &mut impl Runner) -> Vec<String> {
+    match runner.run(&edge(&crate::healthpolicy::dir_listing_args())) {
+        Ok(l) => crate::healthpolicy::dir_findings(&l),
+        Err(_) => vec!["health_dir unreadable".to_owned()],
+    }
+}
+
+/// Plan A, the entry half (Andy's order, ebab8 10:07 1: every platform block guarded and
+/// read back before the firewall opens): every `# site:` block not in `own_live` put in the
+/// guarded shape, the snippet and the catch-all in ([`aib_cloud::shield::guard_blocks`]),
+/// written as [`edge_write`] writes (validated, the old file kept, reloaded, put back on a
+/// failed reload), then read back with [`aib_cloud::shield::findings`]; a read-back that is
+/// not clean puts the old file back. `Ok(None)`: already guarded, nothing written. The
+/// firewall is not touched here.
+pub fn shield_apply(
+    runner: &mut impl Runner,
+    own_live: &[(String, String)],
+) -> Result<Option<String>, String> {
+    shield_apply_with(runner, own_live, crate::healthpolicy::host().as_ref())
+}
+
+/// [`shield_apply`] with the health policy given (`None`: no exception, and a health block
+/// stays an unmarked site, so nothing is written). With the health block in the plan, the
+/// folder it serves must be as it may be before anything is written.
+pub fn shield_apply_with(
+    runner: &mut impl Runner,
+    own_live: &[(String, String)],
+    health: Option<&aib_cloud::shield::HealthPolicy>,
+) -> Result<Option<String>, String> {
+    let own: Vec<aib_cloud::shield::OwnLive<'_>> = own_live
+        .iter()
+        .map(|(c, d)| (c.as_str(), d.as_str()))
+        .collect();
+    let text = runner
+        .run(&edge(&["cat", CADDYFILE]))
+        .map_err(|e| format!("the entry configuration could not be read: {e}"))?;
+    let planned = aib_cloud::shield::guard_blocks_with(&text, &own, health)
+        .ok_or("the entry configuration is not blocks this can read; nothing was changed")?;
+    let left = aib_cloud::shield::findings_with(&planned, &own, health);
+    let mut names: Vec<String> = left
+        .iter()
+        .map(|f| format!("{} {}", f.at, f.what))
+        .collect();
+    if health.is_some() && has_keep(&planned) {
+        names.extend(health_dir(runner));
+    }
+    if !names.is_empty() {
+        return Err(format!(
+            "the planned configuration would not be guarded; nothing was changed: {}",
+            names.join(", ")
+        ));
+    }
+    if planned == text {
+        return Ok(None);
+    }
+    let backup = edge_write(runner, &planned)?;
+    let back = runner.run(&edge(&["cat", CADDYFILE])).unwrap_or_default();
+    let left = aib_cloud::shield::findings_with(&back, &own, health);
+    if back != planned || !left.is_empty() {
+        let put = edge_put_back(runner, &backup);
+        return Err(format!(
+            "the entry did not read back guarded; the old configuration from {backup} {}",
+            if put {
+                "is back"
+            } else {
+                "could NOT be put back"
+            }
+        ));
+    }
+    Ok(Some(backup))
+}
+
+/// An own domain's site going live on the entry: what [`golive_entry`] needs, read by root.
+pub struct OwnGo<'a> {
+    /// the host's site code (`s-…`): the block's marker
+    pub site: &'a str,
+    pub domain: &'a str,
+    /// the domain, then `www.<domain>` when the owner signed with_www
+    pub names: &'a [String],
+    /// the site's container address
+    pub upstream: &'a str,
+    /// 32 hex, fresh for this go-live
+    pub nonce: &'a str,
+}
+
+/// How [`golive_entry`] ended.
+#[derive(Debug, PartialEq, Eq)]
+pub enum GoLiveEnd {
+    /// the own block on the entry, no one-time block, step 0 clean with the site counted
+    /// live, the site answering by every name with its certificate
+    Live,
+    /// the entry is the file from before go-live, read back (`code` for the page)
+    Failed(&'static str, String),
+    /// the entry may still hold the one-time block or the own block: a person looks
+    Left(String),
+}
+
+/// [`golive_entry`] holding the host lock (f163c M1, 3e53b L8): no site opened, archived or
+/// removed and no `edge shield` between reading the entry and the last read-back, the way
+/// back included. Held by another operation ⇒ `host_busy`, nothing looked at. The tables
+/// lock is not held here: the claim before and the books after take it each for one short
+/// write, outside this (the order: [`crate::opstore::under_lock`]). A lock that could not
+/// be given back after the run is [`GoLiveEnd::Left`]: a person looks at the entry and the lock.
+pub fn golive_locked(
+    lock: (&crate::opstore::LockPaths, &str, u32),
+    go: impl FnOnce() -> GoLiveEnd,
+) -> GoLiveEnd {
+    let (p, op, pid) = lock;
+    match crate::opstore::under_lock(p, op, pid, || Ok(go())) {
+        Ok(end) => end,
+        Err(e) if e.starts_with("done, but") => GoLiveEnd::Left(e),
+        Err(e) => GoLiveEnd::Failed("host_busy", e),
+    }
+}
+
+/// Go-live on the entry (SPEC-custom-domain-fields §4.2, plan A; ebab8 10:47 / 10:48, f163c
+/// L2, 3e53b L5). Before anything is written: no one-time block left on the entry, and the
+/// file planned at the end (the own block in front of the catch-all, never an `http://`
+/// block of its own: Caddy answers its names on 80 with 308 to https) is guarded with this
+/// site counted live. Then the one-time block goes on; root fetches it back through the
+/// public DNS for every name; and from there **every** way on takes it off again: not
+/// reached, the planned file not written or not read back as written, step 0 not clean
+/// after it, no answer by a name ⇒ the file from before go-live is put back and read back
+/// ([`GoLiveEnd::Failed`]), or a person is told it could not be ([`GoLiveEnd::Left`]).
+/// Killed in between, the one-time block stays: [`aib_cloud::shield::findings`] names it,
+/// so step 0 refuses every go-live after it until a person takes it off.
+pub fn golive_entry(
+    runner: &mut impl Runner,
+    get: &mut dyn crate::owndomain_entry::GetHttp,
+    go: &OwnGo<'_>,
+    own_live: &[(String, String)],
+) -> GoLiveEnd {
+    golive_entry_with(
+        runner,
+        get,
+        go,
+        own_live,
+        crate::healthpolicy::host().as_ref(),
+    )
+}
+
+/// [`golive_entry`] with the health policy given: the check before anything is written and
+/// step 0 after it read the entry with the same policy (f163c 20:47 M1: without it an entry
+/// holding the health block refuses every go-live with `health_without_policy`).
+pub fn golive_entry_with(
+    runner: &mut impl Runner,
+    get: &mut dyn crate::owndomain_entry::GetHttp,
+    go: &OwnGo<'_>,
+    own_live: &[(String, String)],
+    health: Option<&aib_cloud::shield::HealthPolicy>,
+) -> GoLiveEnd {
+    use crate::owndomain_entry::{own_site_block, reach_block};
+    let text = match runner.run(&edge(&["cat", CADDYFILE])) {
+        Ok(t) => t,
+        Err(e) => {
+            return GoLiveEnd::Failed(
+                "unavailable",
+                format!("the entry configuration could not be read: {e}"),
+            )
+        }
+    };
+    let left = aib_cloud::shield::reach_left(&text);
+    if !left.is_empty() {
+        return GoLiveEnd::Failed(
+            "reach_left",
+            format!(
+                "a one-time block is on the entry already: {}",
+                left.join(", ")
+            ),
+        );
+    }
+    let (Some(reach), Some(own_block)) = (
+        reach_block(go.names, go.nonce),
+        own_site_block(go.site, go.names, go.upstream),
+    ) else {
+        return GoLiveEnd::Failed(
+            "unavailable",
+            "the site's names, code or address make no block".to_owned(),
+        );
+    };
+    let Some(with) = aib_cloud::shield::with_reach(&text, go.site, &reach) else {
+        return GoLiveEnd::Failed(
+            "unavailable",
+            "the one-time block cannot go in front of the catch-all".to_owned(),
+        );
+    };
+    let planned = match edge_with_block(&text, go.site, go.names, &own_block) {
+        Ok(Some(t)) => t,
+        Ok(None) => {
+            return GoLiveEnd::Failed(
+                "unavailable",
+                "the own block is on the entry already".to_owned(),
+            )
+        }
+        Err(e) => return GoLiveEnd::Failed("already_used", e),
+    };
+    let mut live = own_live.to_vec();
+    live.push((go.site.to_owned(), go.domain.to_owned()));
+    let own: Vec<aib_cloud::shield::OwnLive<'_>> =
+        live.iter().map(|(c, d)| (c.as_str(), d.as_str())).collect();
+    let unguarded = aib_cloud::shield::findings_with(&planned, &own, health);
+    if go.names.first().map(String::as_str) != Some(go.domain) || !unguarded.is_empty() {
+        let names: Vec<String> = unguarded
+            .iter()
+            .map(|f| format!("{} {}", f.at, f.what))
+            .collect();
+        return GoLiveEnd::Failed(
+            "platform_not_shielded",
+            format!(
+                "the planned entry would not be guarded: {}",
+                names.join(", ")
+            ),
+        );
+    }
+    // 1. the one-time block on (a failed write puts the old file back itself)
+    let before = match edge_write(runner, &with) {
+        Ok(b) => b,
+        Err(e) if e.contains(NOT_PUT_BACK) => return GoLiveEnd::Left(e),
+        Err(e) => return GoLiveEnd::Failed("unavailable", e),
+    };
+    // 2.–5., each way out of them through the one way back (ebab8 10:47 / 10:48: the
+    // one-time block never stays)
+    match golive_on(runner, get, go, &planned, &live, health) {
+        Ok(()) => GoLiveEnd::Live,
+        Err((code, why)) => golive_undo(runner, &before, &text, code, &why),
+    }
+}
+
+/// Go-live once the one-time block is on: 2. root fetches it back through the public DNS,
+/// every name (3e53b L11); 3. one write takes it off and puts the own block on (the file
+/// with the one-time block kept under its own name), read back as planned; 4. step 0 again,
+/// the one-time block gone (f163c L2); 5. the certificate and an answer by every name: the
+/// domain with the site's own mark, `www.` with any answer (the site sends it on).
+fn golive_on(
+    runner: &mut impl Runner,
+    get: &mut dyn crate::owndomain_entry::GetHttp,
+    go: &OwnGo<'_>,
+    planned: &str,
+    live: &[(String, String)],
+    health: Option<&aib_cloud::shield::HealthPolicy>,
+) -> Result<(), (&'static str, String)> {
+    crate::owndomain_entry::reach_ok(get, go.names, go.nonce)
+        .map_err(|c| (c, "the owner's records do not reach the entry".to_owned()))?;
+    edge_write_kept_as(runner, planned, "-reach").map_err(|e| ("unavailable", e))?;
+    let back = runner.run(&edge(&["cat", CADDYFILE])).unwrap_or_default();
+    if back != planned {
+        return Err((
+            "unavailable",
+            "the entry did not read back as planned".to_owned(),
+        ));
+    }
+    let again = shield_check_with(runner, live, health);
+    if !again.is_empty() {
+        return Err(("platform_not_shielded", again.join(", ")));
+    }
+    for (i, name) in go.names.iter().enumerate() {
+        let check: fn(&str, &str) -> Result<(), String> =
+            if i == 0 { health_answer } else { answered };
+        asked_until(runner, name, "/wp-json/", check).map_err(|e| ("health_failed", e))?;
+    }
+    Ok(())
+}
+
+/// Any status line at all over https by the name: its certificate holds.
+fn answered(headers: &str, host: &str) -> Result<(), String> {
+    if headers.lines().any(|l| l.starts_with("HTTP/")) {
+        Ok(())
+    } else {
+        Err(format!("health: {host} answered nothing"))
+    }
+}
+
+/// Go-live's way back: the file from before it (`before`, its text `text`) in place and
+/// read back as it was.
+fn golive_undo(
+    runner: &mut impl Runner,
+    before: &str,
+    text: &str,
+    code: &'static str,
+    why: &str,
+) -> GoLiveEnd {
+    if !edge_put_back(runner, before) {
+        return GoLiveEnd::Left(format!(
+            "{why}; the file from before go-live ({before}) {NOT_PUT_BACK}"
+        ));
+    }
+    match runner.run(&edge(&["cat", CADDYFILE])) {
+        Ok(back) if back == text => GoLiveEnd::Failed(
+            code,
+            format!("{why}; the file from before go-live ({before}) is back"),
+        ),
+        _ => GoLiveEnd::Left(format!(
+            "{why}; the file from before go-live ({before}) was put back but does not read back as it was"
+        )),
+    }
 }
 
 /// Every other site's first name and its answer through the entry, by name, sorted.
@@ -352,6 +735,16 @@ fn edge_put_back(runner: &mut impl Runner, backup: &str) -> bool {
 /// entry's container, and nothing here removes them (TODO, with the removal's backups:
 /// keep the newest few, by a reviewed cleaning rule). Returns that backup's path.
 fn edge_write(runner: &mut impl Runner, text: &str) -> Result<String, String> {
+    edge_write_kept_as(runner, text, "")
+}
+
+/// [`edge_write`], the replaced configuration kept as `Caddyfile.bak-<time><tag>`: go-live
+/// writes twice within a second or so, and its second backup must not take the first's name.
+fn edge_write_kept_as(runner: &mut impl Runner, text: &str, tag: &str) -> Result<String, String> {
+    // a block importing the cf-only snippet brings the snippet (ebab8 13:14 甲 2)
+    let text = &aib_cloud::shield::with_snippet_where_imported(text).ok_or(
+        "the new entry configuration cannot be read as blocks; nothing was written".to_owned(),
+    )?;
     let write_new = format!("umask 022; cat > {CADDYFILE_NEW}");
     runner
         .run_input(&edge(&["sh", "-c", &write_new]), text.as_bytes())
@@ -369,7 +762,7 @@ fn edge_write(runner: &mut impl Runner, text: &str) -> Result<String, String> {
             "the new entry configuration is not valid; nothing was changed: {e}"
         ));
     }
-    let backup = format!("{CADDYFILE}.bak-{}", crate::probe::unix_now());
+    let backup = format!("{CADDYFILE}.bak-{}{tag}", crate::probe::unix_now());
     runner
         .run(&edge(&["cp", "-a", CADDYFILE, &backup]))
         .map_err(|e| format!("the entry configuration could not be kept as {backup}: {e}"))?;
@@ -380,15 +773,14 @@ fn edge_write(runner: &mut impl Runner, text: &str) -> Result<String, String> {
         let back = edge_put_back(runner, &backup);
         return Err(format!(
             "the entry did not reload; the old configuration from {backup} {}: {e}",
-            if back {
-                "is back"
-            } else {
-                "could NOT be put back"
-            }
+            if back { "is back" } else { NOT_PUT_BACK }
         ));
     }
     Ok(backup)
 }
+
+/// What [`edge_write`]'s error says when the old configuration did not go back.
+const NOT_PUT_BACK: &str = "could NOT be put back";
 
 /// The entry step: the firewall live, the site's block added, every other site the same.
 pub fn edge_step(
@@ -560,47 +952,7 @@ pub fn health_step(
 ) -> Result<(), String> {
     let created_at = started_at(opening);
     let host = first_host(spec)?;
-    let resolve = format!("{host}:443:127.0.0.1");
-    let url = format!("https://{host}/wp-json/");
-    // The entry gets the site's certificate a while after it reloads (audit 11-12 #3):
-    // the site is asked again at a fixed pause, about three minutes in all, before the
-    // step stops on the last answer.
-    let mut last = None;
-    for attempt in 0..HEALTH_TRIES {
-        if attempt > 0 {
-            runner
-                .run(&owned(&["sleep", HEALTH_PAUSE_SECS]))
-                .map_err(|e| format!("health: pause: {e}"))?;
-        }
-        let answered = runner
-            .run(&edge(&[
-                "curl",
-                "-s",
-                "-o",
-                "/dev/null",
-                "-D",
-                "-",
-                "-m",
-                "20",
-                "--resolve",
-                &resolve,
-                &url,
-            ]))
-            .map_err(|e| format!("health: {host} could not be asked: {e}"))
-            .and_then(|headers| health_answer(&headers, host));
-        match answered {
-            Ok(()) => {
-                last = None;
-                break;
-            }
-            Err(e) => last = Some(e),
-        }
-    }
-    if let Some(why) = last {
-        return Err(format!(
-            "{why} (asked {HEALTH_TRIES} times, {HEALTH_PAUSE_SECS} s apart)"
-        ));
-    }
+    asked_until(runner, host, "/wp-json/", health_answer)?;
     let path = paths.records.join(format!("{}.json", spec.code));
     let mut record = aib_cloud::site::record(spec, &iso_utc(created_at));
     // the customer the opening was for owns the site: their key sees it from now on
@@ -639,6 +991,57 @@ pub fn health_step(
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(format!("{}: {e}", opening.display())),
+    }
+}
+
+/// Ask `https://<host><path>` from the entry (by name, to itself) until `check` takes the
+/// answer's status line and headers. The entry gets the site's certificate a while after it
+/// reloads (audit 11-12 #3): the site is asked again at a fixed pause, about three minutes
+/// in all, before the step stops on the last answer.
+fn asked_until(
+    runner: &mut impl Runner,
+    host: &str,
+    path: &str,
+    check: fn(&str, &str) -> Result<(), String>,
+) -> Result<(), String> {
+    let resolve = format!("{host}:443:127.0.0.1");
+    let url = format!("https://{host}{path}");
+    let mut last = None;
+    for attempt in 0..HEALTH_TRIES {
+        if attempt > 0 {
+            runner
+                .run(&owned(&["sleep", HEALTH_PAUSE_SECS]))
+                .map_err(|e| format!("health: pause: {e}"))?;
+        }
+        let answered = runner
+            .run(&edge(&[
+                "curl",
+                "-s",
+                "-o",
+                "/dev/null",
+                "-D",
+                "-",
+                "-m",
+                "20",
+                "--resolve",
+                &resolve,
+                &url,
+            ]))
+            .map_err(|e| format!("health: {host} could not be asked: {e}"))
+            .and_then(|headers| check(&headers, host));
+        match answered {
+            Ok(()) => {
+                last = None;
+                break;
+            }
+            Err(e) => last = Some(e),
+        }
+    }
+    match last {
+        Some(why) => Err(format!(
+            "{why} (asked {HEALTH_TRIES} times, {HEALTH_PAUSE_SECS} s apart)"
+        )),
+        None => Ok(()),
     }
 }
 
@@ -908,7 +1311,41 @@ mod tests {
         assert!(!firewall_compiled(live, "ez2-site-v2"));
     }
 
-    const OTHER: &str = "(ez2_whitelabel) {\n}\n\n# site:site1\neu02-site1.example.test {\n\timport ez2_whitelabel\n}\n";
+    const OTHER: &str = "(ez2_whitelabel) {\n}\n\n# site:site1\nhost-site1.example.test {\n\timport ez2_whitelabel\n}\n";
+
+    /// Plan A: a new site's block goes in front of the catch-all, which stays the last block,
+    /// and the guarded file stays guarded.
+    #[test]
+    fn a_new_block_goes_before_the_catch_all() {
+        let s = spec();
+        let base = aib_cloud::shield::with_guard(OTHER).unwrap();
+        let text = edge_with_site(&base, &s).unwrap().unwrap();
+        assert!(
+            text.trim_end()
+                .ends_with(aib_cloud::shield::CATCHALL_BLOCK.trim_end()),
+            "reason: catchall_still_last"
+        );
+        assert_eq!(
+            text.matches("# site:s-b4test").count(),
+            1,
+            "reason: block_once"
+        );
+        assert!(
+            text.find("# site:s-b4test") < text.find("# ez2 catch-all"),
+            "reason: block_before_catchall"
+        );
+        let left: Vec<_> =
+            aib_cloud::shield::findings(&text, &[("site1", "host-site1.example.test")])
+                .into_iter()
+                .map(|f| (f.at, f.what))
+                .collect();
+        assert_eq!(left, [], "reason: still_guarded");
+        assert_eq!(
+            edge_with_site(&text, &s).unwrap(),
+            None,
+            "reason: second_add_nothing"
+        );
+    }
 
     #[test]
     fn the_site_s_block_is_added_once_and_nothing_else_moves() {
@@ -1003,10 +1440,217 @@ mod tests {
         }
     }
 
+    /// The entry as the shield functions see it: the file, the new file being written, the
+    /// kept copy, what `caddy adapt` gives, whether reload works, and a change `mv` makes to
+    /// what lands (a read-back that is not what was written).
+    struct ShieldEntry {
+        file: String,
+        new: Option<String>,
+        backup: Option<String>,
+        adapt: Option<String>,
+        reload_ok: bool,
+        spoil: Option<(&'static str, &'static str)>,
+        calls: Vec<String>,
+        health_dir: Option<String>,
+    }
+
+    impl ShieldEntry {
+        fn new(file: &str) -> Self {
+            ShieldEntry {
+                file: file.to_owned(),
+                new: None,
+                backup: None,
+                adapt: Some("{}".to_owned()),
+                reload_ok: true,
+                spoil: None,
+                calls: Vec::new(),
+                health_dir: None,
+            }
+        }
+    }
+
+    impl Runner for ShieldEntry {
+        fn run(&mut self, argv: &[String]) -> Result<String, String> {
+            let a = argv.join(" ");
+            self.calls.push(a.clone());
+            if a.ends_with("cat /etc/caddy/Caddyfile") {
+                return Ok(self.file.clone());
+            }
+            if a.contains("find /srv/health") {
+                return self
+                    .health_dir
+                    .clone()
+                    .ok_or_else(|| "find failed".to_owned());
+            }
+            if a.contains("caddy adapt") {
+                return self.adapt.clone().ok_or_else(|| "adapt failed".to_owned());
+            }
+            if a.contains("caddy validate") || a.contains("rm -f") {
+                return Ok(String::new());
+            }
+            if a.contains("cp -a /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak-") {
+                self.backup = Some(self.file.clone());
+                return Ok(String::new());
+            }
+            if a.contains("mv -f") {
+                let mut n = self.new.take().ok_or("no new file")?;
+                if let Some((from, to)) = self.spoil {
+                    n = n.replacen(from, to, 1);
+                }
+                self.file = n;
+                return Ok(String::new());
+            }
+            if a.contains("Caddyfile.bak-") && a.ends_with("/etc/caddy/Caddyfile") {
+                self.file = self.backup.clone().ok_or("no backup")?;
+                return Ok(String::new());
+            }
+            if a.contains("systemctl reload caddy") {
+                return if self.reload_ok
+                    || self.calls.iter().filter(|c| c.contains("reload")).count() > 1
+                {
+                    Ok(String::new())
+                } else {
+                    Err("reload failed".to_owned())
+                };
+            }
+            Err(format!("unexpected: {a}"))
+        }
+        fn run_input(&mut self, argv: &[String], input: &[u8]) -> Result<String, String> {
+            self.calls.push(argv.join(" "));
+            self.new = Some(String::from_utf8_lossy(input).into_owned());
+            Ok(String::new())
+        }
+    }
+
+    const OLD_ENTRY: &str = "{\n\temail x@example.test\n}\n\n(ez2_whitelabel) {\n\theader -Server\n}\n\n# site:site1\nsite1.example.test {\n\timport ez2_whitelabel\n\treverse_proxy 10.77.0.41:80\n}\n\n# site:s-ownown\nown.example {\n\timport ez2_whitelabel\n\treverse_proxy 10.77.0.42:80\n}\n";
+
+    /// Plan A (ebab8 10:07 1): every platform block guarded, written the checked way, read
+    /// back clean; a live own domain's block left as it is; a second apply writes nothing.
+    #[test]
+    fn shield_apply_guards_every_platform_block_and_reads_back() {
+        let own = vec![("s-ownown".to_owned(), "own.example".to_owned())];
+        let mut h = ShieldEntry::new(OLD_ENTRY);
+        let backup = shield_apply(&mut h, &own).expect("apply");
+        assert!(backup.is_some(), "reason: shield_written");
+        assert_eq!(
+            aib_cloud::shield::findings(&h.file, &[("s-ownown", "own.example")]),
+            [],
+            "reason: shield_clean"
+        );
+        assert!(
+            h.file.contains(
+                "own.example {\n\timport ez2_whitelabel\n\treverse_proxy 10.77.0.42:80\n}\n"
+            ),
+            "reason: shield_own_untouched"
+        );
+        let order: Vec<&str> = h
+            .calls
+            .iter()
+            .filter_map(|c| {
+                [
+                    "caddy validate",
+                    "Caddyfile.bak-",
+                    "mv -f",
+                    "systemctl reload",
+                ]
+                .into_iter()
+                .find(|w| c.contains(w))
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                "caddy validate",
+                "Caddyfile.bak-",
+                "mv -f",
+                "systemctl reload"
+            ],
+            "reason: shield_order"
+        );
+        let before = h.calls.len();
+        assert_eq!(
+            shield_apply(&mut h, &own),
+            Ok(None),
+            "reason: shield_twice_nothing"
+        );
+        assert_eq!(h.calls.len(), before + 1, "reason: shield_twice_reads_only");
+        // the own site, once not live, is guarded too
+        let mut all = ShieldEntry::new(OLD_ENTRY);
+        shield_apply(&mut all, &[]).expect("apply all");
+        assert_eq!(
+            aib_cloud::shield::findings(&all.file, &[]),
+            [],
+            "reason: shield_all"
+        );
+    }
+
+    /// A reload that fails, or a file that does not read back as written and guarded, puts
+    /// the old file back.
+    #[test]
+    fn shield_apply_puts_the_old_file_back_when_it_does_not_hold() {
+        let mut h = ShieldEntry::new(OLD_ENTRY);
+        h.reload_ok = false;
+        assert!(
+            shield_apply(&mut h, &[]).is_err(),
+            "reason: shield_reload_err"
+        );
+        assert_eq!(h.file, OLD_ENTRY, "reason: shield_reload_back");
+        let mut h = ShieldEntry::new(OLD_ENTRY);
+        h.spoil = Some(("\t\timport ez2_cf_only\n", ""));
+        let e = shield_apply(&mut h, &[]).unwrap_err();
+        assert!(
+            e.contains("did not read back guarded"),
+            "reason: shield_readback_err {e}"
+        );
+        assert_eq!(h.file, OLD_ENTRY, "reason: shield_readback_back");
+    }
+
+    /// The read-back names each block that is not guarded; what cannot be read is a finding,
+    /// and an adapt output with no servers is one too.
+    #[test]
+    fn shield_check_names_blocks_and_never_passes_what_it_could_not_read() {
+        let mut h = ShieldEntry::new(OLD_ENTRY);
+        let left = shield_check(&mut h, &[("s-ownown".to_owned(), "own.example".to_owned())]);
+        assert!(
+            left.contains(&"site1 block_not_guarded".to_owned()),
+            "reason: check_names {left:?}"
+        );
+        assert!(
+            !left.iter().any(|l| l.starts_with("s-ownown")),
+            "reason: check_own_exempt"
+        );
+        shield_apply(&mut h, &[]).unwrap();
+        assert_eq!(
+            shield_check(&mut h, &[]),
+            ["adapt no_http_servers"],
+            "reason: check_only_adapt_left"
+        );
+        h.adapt = Some(r#"{"apps":{"http":{"servers":{"s":{"trusted_proxies":{}}}}}}"#.to_owned());
+        assert!(
+            shield_check(&mut h, &[]).contains(&"adapt trusted_proxies".to_owned()),
+            "reason: check_adapt_words"
+        );
+        h.adapt = None;
+        assert!(
+            shield_check(&mut h, &[]).contains(&"adapt unreadable".to_owned()),
+            "reason: check_adapt_unreadable"
+        );
+        struct Gone;
+        impl Runner for Gone {
+            fn run(&mut self, _: &[String]) -> Result<String, String> {
+                Err("no".to_owned())
+            }
+        }
+        assert!(
+            shield_check(&mut Gone, &[]).contains(&"entry unreadable".to_owned()),
+            "reason: check_entry_unreadable"
+        );
+    }
+
     fn with_other_record(paths: &HostPaths) {
         fs::write(
             paths.records.join("site1.json"),
-            r#"{"site":"site1","hosts":"eu02-site1.example.test,ez2.example.test"}"#,
+            r#"{"site":"site1","hosts":"host-site1.example.test,ez2.example.test"}"#,
         )
         .unwrap();
     }
@@ -1034,6 +1678,22 @@ mod tests {
         edge_step_fed(&mut h, &paths).unwrap();
         assert_eq!(h.fed.len(), 1);
         assert!(h.fed[0].contains("# site:s-b4test"));
+        // (ebab8 13:14 甲 2) an entry from before the shield has no snippet: the new block
+        // imports it, so the written file brings it once, and nothing else of the shield
+        let snippet = aib_cloud::site::caddy_cf_only_snippet();
+        assert!(
+            !OTHER.contains("ez2_cf_only"),
+            "the fake entry is from before the shield"
+        );
+        assert_eq!(
+            h.fed[0].matches(snippet.as_str()).count(),
+            1,
+            "reason: new_block_brings_the_snippet"
+        );
+        assert!(
+            !h.fed[0].contains(aib_cloud::shield::CATCHALL_BLOCK),
+            "reason: no_catch_all_with_the_snippet"
+        );
         let order: Vec<&str> = h
             .calls
             .iter()
@@ -1056,6 +1716,68 @@ mod tests {
                 "mv -f",
                 "systemctl reload"
             ]
+        );
+    }
+
+    /// (ebab8 14:22, c2f0b r5 L) once the shield is on, an archived site's block is the
+    /// suspended shape behind the same guard, and the next site's opening asks every record,
+    /// the archived one too, from inside the entry: the guard lets the loopback through, so
+    /// the archived site's 503 is an answer, and the opening goes on.
+    #[test]
+    fn an_archived_site_s_503_by_the_loopback_is_an_answer_and_the_opening_goes_on() {
+        // the archived block imports the guard, and the guard lets the loopback through
+        let archived = aib_cloud::site::SiteSpec::new(
+            "site9",
+            119,
+            19,
+            &["host-site9.example.test"],
+            true,
+            "zh_TW",
+            aib_cloud::site::Limits::TEST_TIER,
+        )
+        .unwrap();
+        let block = aib_cloud::site::caddy_block_suspended(&archived, "/srv/errors/suspended.html");
+        assert!(
+            block.contains("\troute {\n\t\timport ez2_cf_only\n") && block.contains("status 503"),
+            "reason: archived_block_guarded"
+        );
+        let guard = aib_cloud::site::caddy_cf_only_snippet();
+        let not_cf = guard
+            .lines()
+            .find(|l| l.contains("@not_cf not remote_ip"))
+            .unwrap_or("");
+        assert!(
+            not_cf.split_whitespace().any(|w| w == "127.0.0.1/32"),
+            "reason: guard_lets_the_loopback_through"
+        );
+        let paths = scratch("edge-archived");
+        with_other_record(&paths);
+        fs::write(
+            paths.records.join("site9.json"),
+            r#"{"site":"site9","hosts":"host-site9.example.test","state":"archived"}"#,
+        )
+        .unwrap();
+        // records sorted: site1 then site9; before and after the write, 200 and 503
+        let mut h = host(entry(
+            "-A veth131i0-IN -j GROUP-ez2-site-v1-IN\n",
+            true,
+            vec!["200", "503", "200", "503"],
+        ));
+        edge_step_fed(&mut h, &paths).expect("reason: archived_503_lets_the_opening_go_on");
+        assert!(
+            h.calls
+                .iter()
+                .any(|c| c.contains("--resolve host-site9.example.test:443:127.0.0.1")),
+            "reason: archived_site_asked_by_the_loopback"
+        );
+        let mut again = host(entry("", true, vec!["200", "503"]));
+        assert_eq!(
+            others(&mut again, &paths.records, "s-b4test"),
+            [
+                ("host-site1.example.test".to_owned(), Some(200)),
+                ("host-site9.example.test".to_owned(), Some(503)),
+            ],
+            "reason: archived_503_is_an_answer"
         );
     }
 
@@ -1388,5 +2110,575 @@ mod tests {
             Ok("HTTP/2 200\r\nlink: <https://b4.example.test/wp-json/>; rel=\"x\"\r\n".to_owned())
         });
         assert!(health_step(&mut h, &paths, &s, &json!({"started_at": 1})).is_err());
+    }
+
+    /// (ebab8 13:22 一) the snippet lets 127.0.0.1/32 and ::1/128 through, nothing else of 127/8:
+    /// every place the host asks a site from inside the entry names the loopback by its literal
+    /// address. A name (`localhost`, the container's own name → 127.0.1.1 on Debian) or another
+    /// address would be aborted by the guard, seen only on the host; this turns red first.
+    #[test]
+    fn every_call_from_inside_the_entry_names_the_loopback_literally() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut resolves = 0;
+        for e in fs::read_dir(&dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().and_then(|x| x.to_str()) != Some("rs") {
+                continue;
+            }
+            let all = fs::read_to_string(&p).unwrap();
+            let code = all.split("\n#[cfg(test)]").next().unwrap_or("");
+            let lines: Vec<&str> = code
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect();
+            let n_resolve = lines.iter().filter(|l| l.contains("\"--resolve\"")).count();
+            let n_literal = lines
+                .iter()
+                .filter(|l| l.contains(":443:127.0.0.1\")") || l.contains(":443:[::1]\")"))
+                .count();
+            for l in &lines {
+                assert!(
+                    !l.contains(":443:")
+                        || l.contains(":443:127.0.0.1\")")
+                        || l.contains(":443:[::1]\")"),
+                    "reason: resolve_not_literal_loopback {}: {l}",
+                    p.display()
+                );
+            }
+            assert_eq!(
+                n_resolve,
+                n_literal,
+                "reason: resolve_not_literal_loopback {}",
+                p.display()
+            );
+            if n_resolve > 0 {
+                for l in &lines {
+                    for bad in ["localhost", "127.0.1.1", "://127."] {
+                        assert!(
+                            !l.contains(bad),
+                            "reason: entry_call_by_name {}: {l}",
+                            p.display()
+                        );
+                    }
+                }
+            }
+            resolves += n_resolve;
+        }
+        // sitelive others() and health step, the removal's comparison
+        assert!(resolves >= 3, "reason: resolve_sites_found {resolves}");
+    }
+
+    /// (ebab8 13:14 乙) the shield with the host's health policy: the health block as the entry
+    /// had it (R5B) is guarded by its readers when its folder is as it may be; otherwise, or
+    /// with no policy, nothing is written.
+    #[test]
+    fn shield_apply_keeps_the_health_block_only_for_its_readers() {
+        let r5b = "health.example.org {\n\timport ez2_whitelabel\n\tencode zstd gzip\n\t# kept by hand\n\thandle /.well-known/ez2-health-*.json {\n\t\troot * /srv/health\n\t\turi strip_prefix /.well-known\n\t\tfile_server\n\t}\n\trespond 404\n}\n";
+        let entry = format!("{OLD_ENTRY}\n{r5b}");
+        let own = vec![("s-ownown".to_owned(), "own.example".to_owned())];
+        let p =
+            aib_cloud::shield::health_policy("name health.example.org\nsource 203.0.113.7/32\n")
+                .unwrap();
+        let good = "d caddy 755 health\nf root 644 ez2-health-5f3a9c0e1b2d4f6a8c7e9b10.json\n";
+        let mut h = ShieldEntry::new(&entry);
+        h.health_dir = Some(good.to_owned());
+        shield_apply_with(&mut h, &own, Some(&p)).expect("apply with the policy");
+        assert!(
+            h.file.contains("# ez2:keep health\nhealth.example.org {\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_health_src\n")
+                && h.file.contains("(ez2_health_src) {\n\t@not_src not remote_ip 203.0.113.7/32\n"),
+            "reason: sl_health_guarded {}",
+            h.file
+        );
+        let left: Vec<String> = shield_check_with(&mut h, &own, Some(&p))
+            .into_iter()
+            .filter(|f| !f.starts_with("adapt "))
+            .collect();
+        assert_eq!(left, Vec::<String>::new(), "reason: sl_health_reads_clean");
+        // the folder not as it may be: nothing written, and the check names it
+        let writes = |h: &ShieldEntry| h.calls.iter().filter(|c| c.contains("mv -f")).count();
+        for (why, listing, want) in [
+            (
+                "two_files",
+                Some("d caddy 755 health\nf root 644 ez2-health-5f3a9c0e1b2d4f6a8c7e9b10.json\nf root 644 x.json\n"),
+                "health_dir entries 2",
+            ),
+            ("unread", None, "health_dir unreadable"),
+        ] {
+            let mut h = ShieldEntry::new(&entry);
+            h.health_dir = listing.map(str::to_owned);
+            let e = shield_apply_with(&mut h, &own, Some(&p)).unwrap_err();
+            assert!(
+                e.contains(want) && writes(&h) == 0 && h.file == entry,
+                "reason: sl_health_dir_refused {why} {e}"
+            );
+        }
+        let mut h = ShieldEntry::new(&entry);
+        h.health_dir = Some(good.to_owned());
+        shield_apply_with(&mut h, &own, Some(&p)).unwrap();
+        h.health_dir = Some(
+            "d caddy 755 health\nl root 777 ez2-health-5f3a9c0e1b2d4f6a8c7e9b10.json\n".to_owned(),
+        );
+        assert!(
+            shield_check_with(&mut h, &own, Some(&p)).contains(&"health_dir entry_link".to_owned()),
+            "reason: sl_health_check_reads_the_folder"
+        );
+        // no policy: the health block is an unmarked site, nothing written
+        let mut h = ShieldEntry::new(&entry);
+        h.health_dir = Some(good.to_owned());
+        let e = shield_apply_with(&mut h, &own, None).unwrap_err();
+        assert!(
+            e.contains("health.example.org unmarked_site") && writes(&h) == 0,
+            "reason: sl_no_policy_nothing_written {e}"
+        );
+    }
+
+    // ------------------------------------------------------------------ go-live
+
+    const GO_SITE1: &str = "{\n\temail x@example.test\n}\n\n(ez2_whitelabel) {\n\theader -Server\n}\n\n# site:site1\nsite1.example.test {\n\timport ez2_whitelabel\n\treverse_proxy 10.77.0.41:80\n}\n";
+    const ADAPT_CLEAN: &str = r#"{"apps":{"http":{"servers":{"srv0":{"routes":[]}}}}}"#;
+    const ADAPT_FORGED: &str = r#"{"apps":{"http":{"servers":{"srv0":{"listener_wrappers":[{"wrapper":"proxy_protocol"}],"routes":[]}}}}}"#;
+    const NONCE: &str = "0123456789abcdef0123456789abcdef";
+
+    /// The entry for go-live: the file shared with the fetch (it answers the nonce only while
+    /// the one-time block is really in the file), every kept copy by its path, and the faults
+    /// a test sets.
+    struct GoEntry {
+        file: std::rc::Rc<std::cell::RefCell<String>>,
+        new: Option<String>,
+        kept: Vec<(String, String)>,
+        written: Vec<String>,
+        calls: Vec<String>,
+        validates: usize,
+        validate_fails_at: usize,
+        moves: usize,
+        forged_from_move: usize,
+        status: &'static str,
+        put_back_ok: bool,
+        health_dir: Option<String>,
+    }
+
+    impl GoEntry {
+        fn new(file: &str) -> Self {
+            GoEntry {
+                file: std::rc::Rc::new(std::cell::RefCell::new(file.to_owned())),
+                new: None,
+                kept: Vec::new(),
+                written: Vec::new(),
+                calls: Vec::new(),
+                validates: 0,
+                validate_fails_at: 0,
+                moves: 0,
+                forged_from_move: 0,
+                status: "200",
+                put_back_ok: true,
+                health_dir: None,
+            }
+        }
+        fn now(&self) -> String {
+            self.file.borrow().clone()
+        }
+    }
+
+    impl Runner for GoEntry {
+        fn run(&mut self, argv: &[String]) -> Result<String, String> {
+            self.calls.push(argv.join(" "));
+            let a: Vec<&str> = argv.iter().map(String::as_str).collect();
+            let rest = match a.as_slice() {
+                ["pct", "exec", "101", "--", rest @ ..] => rest,
+                ["sleep", _] => return Ok(String::new()),
+                _ => return Err(format!("unexpected: {}", argv.join(" "))),
+            };
+            match rest {
+                ["cat", f] if *f == CADDYFILE => Ok(self.now()),
+                ["find", ..] => self
+                    .health_dir
+                    .clone()
+                    .ok_or_else(|| "find failed".to_owned()),
+                ["caddy", "adapt", ..] => {
+                    let forged = self.forged_from_move > 0 && self.moves >= self.forged_from_move;
+                    Ok(if forged { ADAPT_FORGED } else { ADAPT_CLEAN }.to_owned())
+                }
+                ["caddy", "validate", ..] => {
+                    self.validates += 1;
+                    if self.validates == self.validate_fails_at {
+                        Err("not valid".to_owned())
+                    } else {
+                        Ok(String::new())
+                    }
+                }
+                ["rm", "-f", _] | ["systemctl", "reload", "caddy"] => Ok(String::new()),
+                ["cp", "-a", from, to] if *from == CADDYFILE => {
+                    self.kept.push(((*to).to_owned(), self.now()));
+                    Ok(String::new())
+                }
+                ["cp", "-a", from, to] if *to == CADDYFILE => {
+                    let back = self
+                        .kept
+                        .iter()
+                        .find(|(p, _)| p.as_str() == *from)
+                        .map(|(_, t)| t.clone());
+                    match back {
+                        Some(t) if self.put_back_ok => {
+                            *self.file.borrow_mut() = t;
+                            Ok(String::new())
+                        }
+                        _ => Err("cp failed".to_owned()),
+                    }
+                }
+                ["mv", "-f", _, _] => {
+                    self.moves += 1;
+                    let n = self.new.take().ok_or("no new file")?;
+                    *self.file.borrow_mut() = n;
+                    Ok(String::new())
+                }
+                ["curl", .., resolve, url] => {
+                    let host = resolve.split(':').next().unwrap_or("");
+                    if !url.starts_with(&format!("https://{host}/")) {
+                        return Err("curl asked another name".to_owned());
+                    }
+                    Ok(if host.starts_with("www.") {
+                        "HTTP/2 301\r\nlocation: https://own.example/\r\n".to_owned()
+                    } else {
+                        format!(
+                            "HTTP/2 {}\r\nlink: <https://{host}/wp-json/>; rel=\"x\"\r\n",
+                            self.status
+                        )
+                    })
+                }
+                _ => Err(format!("unexpected: {}", argv.join(" "))),
+            }
+        }
+        fn run_input(&mut self, argv: &[String], input: &[u8]) -> Result<String, String> {
+            self.calls.push(argv.join(" "));
+            let t = String::from_utf8_lossy(input).into_owned();
+            self.written.push(t.clone());
+            self.new = Some(t);
+            Ok(String::new())
+        }
+    }
+
+    /// The fetch through the public DNS: the nonce back only for a name on the one-time
+    /// block that is in the entry's file right now (`reaches = false`: the owner's records
+    /// point elsewhere).
+    struct Fetch {
+        file: std::rc::Rc<std::cell::RefCell<String>>,
+        reaches: bool,
+        asked: Vec<String>,
+    }
+
+    impl crate::owndomain_entry::GetHttp for Fetch {
+        fn get(&mut self, url: &str) -> Result<String, String> {
+            self.asked.push(url.to_owned());
+            let (host, path) = url
+                .strip_prefix("http://")
+                .and_then(|r| r.split_once('/'))
+                .ok_or("bad url")?;
+            let nonce = path.rsplit('/').next().unwrap_or("");
+            let f = self.file.borrow();
+            let on = f.contains(&format!("http://{host}"))
+                && f.contains(&format!("ez2-reach/{nonce} {{"));
+            if self.reaches && on {
+                Ok(nonce.to_owned())
+            } else {
+                Err("refused".to_owned())
+            }
+        }
+    }
+
+    fn go_start() -> String {
+        aib_cloud::shield::guard_blocks(GO_SITE1, &[]).unwrap()
+    }
+
+    fn go_names() -> Vec<String> {
+        vec!["own.example".to_owned(), "www.own.example".to_owned()]
+    }
+
+    fn go_run(h: &mut GoEntry, reaches: bool) -> (GoLiveEnd, Vec<String>) {
+        let names = go_names();
+        let go = OwnGo {
+            site: "s-ownown",
+            domain: "own.example",
+            names: &names,
+            upstream: "10.77.0.42",
+            nonce: NONCE,
+        };
+        let mut f = Fetch {
+            file: h.file.clone(),
+            reaches,
+            asked: Vec::new(),
+        };
+        let end = golive_entry_with(h, &mut f, &go, &[], None);
+        (end, f.asked)
+    }
+
+    /// f163c 20:47 M1: an entry holding the guarded health block (policy r4 and the first
+    /// guard sheet on the host) goes live when go-live reads it with the host's policy, the
+    /// check before the writes and step 0 after them alike; without the policy it is refused
+    /// before anything is written (`health_without_policy`), never let through.
+    #[test]
+    fn golive_entry_reads_the_entry_with_the_health_policy() {
+        let r5b = "health.example.org {\n\timport ez2_whitelabel\n\tencode zstd gzip\n\thandle /.well-known/ez2-health-*.json {\n\t\troot * /srv/health\n\t\turi strip_prefix /.well-known\n\t\tfile_server\n\t}\n\trespond 404\n}\n";
+        let p = aib_cloud::shield::health_policy("name health.example.org\nsource 192.0.2.1/32\n")
+            .unwrap();
+        let start =
+            aib_cloud::shield::guard_blocks_with(&format!("{GO_SITE1}\n{r5b}"), &[], Some(&p))
+                .expect("guarded with the health block");
+        assert!(
+            start.contains("# ez2:keep health\nhealth.example.org {"),
+            "reason: golive_health_fixture {start}"
+        );
+        let names = go_names();
+        let go = OwnGo {
+            site: "s-ownown",
+            domain: "own.example",
+            names: &names,
+            upstream: "10.77.0.42",
+            nonce: NONCE,
+        };
+        let good = "d caddy 755 health\nf root 644 ez2-health-5f3a9c0e1b2d4f6a8c7e9b10.json\n";
+        let mut h = GoEntry::new(&start);
+        h.health_dir = Some(good.to_owned());
+        let mut f = Fetch {
+            file: h.file.clone(),
+            reaches: true,
+            asked: Vec::new(),
+        };
+        let end = golive_entry_with(&mut h, &mut f, &go, &[], Some(&p));
+        assert_eq!(end, GoLiveEnd::Live, "reason: golive_health_live");
+        let now = h.now();
+        assert!(
+            now.contains("# site:s-ownown\nown.example, www.own.example {\n")
+                && now.contains("# ez2:keep health\nhealth.example.org {"),
+            "reason: golive_health_both_kept {now}"
+        );
+        assert_eq!(
+            aib_cloud::shield::findings_with(&now, &[("s-ownown", "own.example")], Some(&p)),
+            [],
+            "reason: golive_health_guarded_after"
+        );
+        assert!(
+            h.calls.iter().any(|c| c.contains("find /srv/health")),
+            "reason: golive_health_step0_reads_folder"
+        );
+        // without the policy: refused before any write, the entry as it was
+        let mut h = GoEntry::new(&start);
+        h.health_dir = Some(good.to_owned());
+        let mut f = Fetch {
+            file: h.file.clone(),
+            reaches: true,
+            asked: Vec::new(),
+        };
+        let end = golive_entry_with(&mut h, &mut f, &go, &[], None);
+        assert!(
+            matches!(&end, GoLiveEnd::Failed("platform_not_shielded", why) if why.contains("health_without_policy")),
+            "reason: golive_health_no_policy_refused {end:?}"
+        );
+        assert!(
+            h.written.is_empty() && h.now() == start,
+            "reason: golive_health_no_policy_nothing_written"
+        );
+    }
+
+    /// ebab8 10:47 / 10:48, f163c L2, 3e53b L5 / L11: the one-time block goes on, both
+    /// names are fetched back while it is there, then one write takes it off and puts the
+    /// own block on (both names, no `http://` block: Caddy's own 308 on 80), step 0 runs
+    /// again after that, and every name answers by its certificate.
+    #[test]
+    fn golive_entry_takes_the_one_time_block_off_and_goes_live() {
+        let start = go_start();
+        let mut h = GoEntry::new(&start);
+        let (end, asked) = go_run(&mut h, true);
+        assert_eq!(end, GoLiveEnd::Live, "reason: golive_entry_live");
+        let now = h.now();
+        assert_eq!(
+            aib_cloud::shield::reach_left(&now),
+            [] as [&str; 0],
+            "reason: golive_reach_off"
+        );
+        assert_eq!(h.written.len(), 2, "reason: golive_two_writes");
+        assert!(
+            h.written[0]
+                .contains("# ez2 reach:s-ownown\nhttp://own.example, http://www.own.example {"),
+            "reason: golive_reach_was_on"
+        );
+        assert_eq!(
+            asked,
+            [
+                format!("http://own.example/.well-known/ez2-reach/{NONCE}"),
+                format!("http://www.own.example/.well-known/ez2-reach/{NONCE}"),
+            ],
+            "reason: golive_both_names_fetched"
+        );
+        assert!(
+            now.contains("# site:s-ownown\nown.example, www.own.example {\n"),
+            "reason: golive_own_block_both_names"
+        );
+        assert!(!now.contains("http://"), "reason: golive_no_http_block");
+        assert_eq!(
+            aib_cloud::shield::findings(&now, &[("s-ownown", "own.example")]),
+            [],
+            "reason: golive_guarded_after"
+        );
+        // ebab8 12:28 three: the check runs in this process, through the runner, never as
+        // another aib-cloud-host (which would take the host lock and refuse this one)
+        assert!(
+            h.calls.iter().all(|c| !c.contains("aib-cloud-host")),
+            "reason: golive_check_in_process {:?}",
+            h.calls
+        );
+        let second_move = h
+            .calls
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.contains("mv -f"))
+            .map(|(i, _)| i)
+            .nth(1)
+            .expect("two moves");
+        assert!(
+            h.calls[second_move..]
+                .iter()
+                .any(|c| c.contains("caddy adapt")),
+            "reason: golive_step0_after_off"
+        );
+        // the two kept copies never share a name: the first is the file before go-live
+        assert_eq!(h.kept.len(), 2, "reason: golive_two_kept");
+        assert_ne!(h.kept[0].0, h.kept[1].0, "reason: golive_kept_names");
+        assert_eq!(h.kept[0].1, start, "reason: golive_first_kept_is_before");
+        for name in go_names() {
+            assert!(
+                h.calls
+                    .iter()
+                    .any(|c| c.contains(&format!("--resolve {name}:443:127.0.0.1"))),
+                "reason: golive_asked_by {name}"
+            );
+        }
+    }
+
+    /// Every way on after the one-time block is on takes it off: the file from before
+    /// go-live is back, to the byte.
+    #[test]
+    fn golive_entry_puts_the_file_before_back_on_every_failure() {
+        let start = go_start();
+        // the owner's records do not reach the entry
+        let mut h = GoEntry::new(&start);
+        let (end, _) = go_run(&mut h, false);
+        assert!(
+            matches!(end, GoLiveEnd::Failed("dns_not_reaching", _)),
+            "reason: golive_off_dns {end:?}"
+        );
+        assert_eq!(h.now(), start, "reason: golive_back_dns");
+        // the planned file is not valid
+        let mut h = GoEntry::new(&start);
+        h.validate_fails_at = 2;
+        let (end, _) = go_run(&mut h, true);
+        assert!(
+            matches!(end, GoLiveEnd::Failed("unavailable", _)),
+            "reason: golive_off_write {end:?}"
+        );
+        assert_eq!(h.now(), start, "reason: golive_back_write");
+        // step 0 is not clean once the one-time block is off
+        let mut h = GoEntry::new(&start);
+        h.forged_from_move = 2;
+        let (end, _) = go_run(&mut h, true);
+        assert!(
+            matches!(end, GoLiveEnd::Failed("platform_not_shielded", _)),
+            "reason: golive_off_step0 {end:?}"
+        );
+        assert_eq!(h.now(), start, "reason: golive_back_step0");
+        // the site does not answer by its name
+        let mut h = GoEntry::new(&start);
+        h.status = "502";
+        let (end, _) = go_run(&mut h, true);
+        assert!(
+            matches!(end, GoLiveEnd::Failed("health_failed", _)),
+            "reason: golive_off_health {end:?}"
+        );
+        assert_eq!(h.now(), start, "reason: golive_back_health");
+        // the file cannot be put back: a person is told, never a plain failure
+        let mut h = GoEntry::new(&start);
+        h.put_back_ok = false;
+        let (end, _) = go_run(&mut h, false);
+        assert!(
+            matches!(end, GoLiveEnd::Left(_)),
+            "reason: golive_left_told {end:?}"
+        );
+    }
+
+    /// One left behind (a go-live killed in between): nothing is written on top of it.
+    /// f163c M1 / 3e53b L8: go-live runs holding the host lock; held by another live
+    /// operation ⇒ host_busy and go-live not started; free ⇒ it runs with the lock on and
+    /// the lock is gone after.
+    #[test]
+    fn golive_runs_holding_the_host_lock() {
+        let d = std::env::temp_dir().join(format!(
+            "aib-sitelive-golivelock-{}-{}",
+            std::process::id(),
+            crate::probe::unix_now()
+        ));
+        let _ = std::fs::remove_dir_all(&d);
+        let filler = (3..22).map(|i| i.to_string()).collect::<Vec<_>>().join(" ");
+        for (pid, start) in [(4242, 77), (5151, 88)] {
+            std::fs::create_dir_all(d.join(format!("proc/{pid}"))).unwrap();
+            std::fs::write(
+                d.join(format!("proc/{pid}/stat")),
+                format!("{pid} (aib-cloud-host) {filler} {start} 0 0\n"),
+            )
+            .unwrap();
+        }
+        let boot = "0f0e0d0c-0b0a-4908-8706-050403020100";
+        std::fs::write(d.join("boot_id"), format!("{boot}\n")).unwrap();
+        let p = crate::opstore::LockPaths {
+            lock: d.join("host.lock"),
+            proc_root: d.join("proc"),
+            boot_id: d.join("boot_id"),
+        };
+        let me = "20261110T120100Z-1a1b1c1d";
+        let held = format!(
+            "{{\"op\":\"20261110T120000Z-0a0b0c0d\",\"pid\":4242,\"start_time\":77,\"boot_id\":\"{boot}\"}}\n"
+        );
+        std::fs::write(&p.lock, &held).unwrap();
+        let mut ran = false;
+        let end = golive_locked((&p, me, 5151), || {
+            ran = true;
+            GoLiveEnd::Live
+        });
+        assert!(
+            !ran && matches!(end, GoLiveEnd::Failed("host_busy", _)),
+            "reason: golive_ran_while_locked {end:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&p.lock).unwrap(),
+            held,
+            "reason: golive_holder_kept"
+        );
+        std::fs::remove_file(&p.lock).unwrap();
+        let end = golive_locked((&p, me, 5151), || {
+            if p.lock.exists() {
+                GoLiveEnd::Live
+            } else {
+                GoLiveEnd::Failed("x", "no lock".to_owned())
+            }
+        });
+        assert_eq!(end, GoLiveEnd::Live, "reason: golive_holds_the_lock");
+        assert!(!p.lock.exists(), "reason: golive_gives_the_lock_back");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn golive_entry_refuses_a_one_time_block_left_behind() {
+        let reach =
+            crate::owndomain_entry::reach_block(&["old.example".to_owned()], NONCE).unwrap();
+        let left = aib_cloud::shield::with_reach(&go_start(), "s-oldold", &reach).unwrap();
+        let mut h = GoEntry::new(&left);
+        let (end, asked) = go_run(&mut h, true);
+        assert!(
+            matches!(end, GoLiveEnd::Failed("reach_left", _)),
+            "reason: golive_reach_left {end:?}"
+        );
+        assert!(
+            h.written.is_empty() && asked.is_empty(),
+            "reason: golive_reach_left_nothing"
+        );
+        assert_eq!(h.now(), left, "reason: golive_reach_left_untouched");
     }
 }

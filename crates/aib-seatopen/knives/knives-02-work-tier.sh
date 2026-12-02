@@ -16,7 +16,7 @@ wt '                    "--restricted",' '                    "--verbose", // kn
 wt '                    "none",' '                    "host", // knife' \
    a_work_seat_has_its_listed_tools_confined_and_asks_nobody
 # WT3 a work seat gets no tool list at all (a safe seat's work args are skipped)
-wt '            if mode == "work" {' '            if mode == "work-not" { // knife' \
+wt '            if crate::in_folder(mode) {' '            if false && crate::in_folder(mode) { // knife' \
    a_work_seat_has_its_listed_tools_confined_and_asks_nobody
 # WT4 a Bash rule beyond reading slips onto the list
 wl '    "Bash(pwd)",' '    "Bash(rm *)", // knife' \
@@ -28,7 +28,7 @@ wl '    "Bash(pwd)",' '    "Bash(rm *)", // knife' \
 wl '    "Bash(git diff --stat)",' '    "Bash(git diff --stat *)", // knife' \
    a_work_seat_has_its_listed_tools_confined_and_asks_nobody
 # WT6 a work seat's commands run outside claude's sandbox (condition 5)
-wt '                    work_settings_for(crate::home_uid(), cfg!(unix))?,' '                    { let _ = work_settings_for; String::from("{}") }, // knife' \
+wt '                    folder_settings_for(mode, crate::home_uid(), cfg!(unix))?,' '                    { let _ = (folder_settings_for, mode); String::from("{}") }, // knife' \
    a_work_seat_has_its_listed_tools_confined_and_asks_nobody
 # WT7 a work seat loads the project / local settings its folder may hold (a hook it wrote)
 wt '                    a[i + 1] = crate::WORK_SETTING_SOURCES.to_owned();' '                    a[i + 1] = String::from("project,local"); // knife' \
@@ -43,5 +43,5 @@ wl '            &format!(r#""denyRead":["/var/folders","/private/tmp/claude-{u}"
 wt '    if uid.is_none() && unix {' '    if uid.is_none() && unix && false { // knife' \
    a_work_seat_has_its_listed_tools_confined_and_asks_nobody
 # WT11 the argv leaves claude's temp folder out (the uid dropped)
-wt '                    work_settings_for(crate::home_uid(), cfg!(unix))?,' '                    { let _ = work_settings_for; crate::work_settings(None) }, // knife' \
+wt '        work_settings_for(uid, unix)' '        { let _ = (work_settings_for, uid, unix); Ok(crate::work_settings(None)) } // knife' \
    a_work_seat_has_its_listed_tools_confined_and_asks_nobody

@@ -66,6 +66,28 @@ pub struct Use {
     pub cpu_max: Option<Option<u64>>,
 }
 
+/// Whether a row's domain is served: an owner's own domain is `Waiting` for its DNS until
+/// it goes live, `Lost` once another tenant proved it first (3e53b M1; left for a person).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mark {
+    #[default]
+    Live,
+    Waiting,
+    Lost,
+}
+
+impl Mark {
+    // the root worker writes rows; the gate only reads them
+    #[allow(dead_code)]
+    fn word(self) -> &'static str {
+        match self {
+            Mark::Live => "",
+            Mark::Waiting => " waiting",
+            Mark::Lost => " lost",
+        }
+    }
+}
+
 /// One container of a customer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ct {
@@ -75,20 +97,55 @@ pub struct Ct {
     pub site: String,
     /// the site's main domain: what the customer sees and names
     pub domain: String,
+    /// an own domain not live yet (a sixth word on the line); every other row is `Live`
+    pub mark: Mark,
+}
+
+impl Ct {
+    // the root worker writes rows; the gate only reads them
+    #[allow(dead_code)]
+    /// The row's line in the table, as written and as matched exactly.
+    pub fn line(&self) -> String {
+        format!(
+            "ct {} {} {} {}{}",
+            self.code,
+            self.vmid,
+            self.site,
+            self.domain,
+            self.mark.word()
+        )
+    }
 }
 
 /// What the table says the customer bought (`None` = the table has no such line).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Plan {
     pub bytes: Option<u64>,
     /// `(year, month, day)`
     pub term: Option<(u16, u8, u8)>,
+    pub name: Option<String>,
+    pub mem: Option<u64>,
+    pub cpu: Option<u64>,
 }
 
 /// Who may own the table and how it may be read.
 #[derive(Debug, Clone, Copy)]
 pub struct TableRule {
     pub owner_uid: u32,
+    /// How a root-owned host policy file is read (`site-ops-zones`): on the host
+    /// [`aib_cloud_host::site_operation_proof::read_host_policy`] (every folder up to `/`
+    /// checked); tests hand in a reader for a scratch folder (3e53b REVIEW-D L2).
+    pub read_policy: fn(&Path, u32, usize) -> Option<String>,
+}
+
+impl TableRule {
+    /// The host's rule: tables owned by `owner_uid`, policies read the trusted way.
+    pub fn host(owner_uid: u32) -> Self {
+        TableRule {
+            owner_uid,
+            read_policy: aib_cloud_host::site_operation_proof::read_host_policy,
+        }
+    }
 }
 
 fn name_ok(s: &str) -> bool {
@@ -178,6 +235,15 @@ fn plan_bytes(s: &str) -> Option<u64> {
     s.parse().ok().filter(|v| *v > 0)
 }
 
+/// `name <plan-name>`: non-empty single token without whitespace or control chars, and not `"none"`.
+fn plan_name(s: &str) -> Option<String> {
+    (!s.is_empty()
+        && s.len() <= 64
+        && s != "none"
+        && !s.chars().any(|c| c.is_control() || c.is_whitespace()))
+    .then(|| s.to_owned())
+}
+
 /// The customer's table and the plan it names, or `None` (refuse everything).
 fn read_table_plan(dir: &Path, customer: &str, rule: TableRule) -> Option<(Vec<Ct>, Plan)> {
     use std::os::unix::fs::MetadataExt;
@@ -236,8 +302,34 @@ fn read_table_plan(dir: &Path, customer: &str, rule: TableRule) -> Option<(Vec<C
             plan.term = Some(term_date(date)?);
             continue;
         }
-        let ["ct", code, vmid, site, domain] = f.as_slice() else {
-            return None;
+        if let ["name", name] = f.as_slice() {
+            if plan.name.is_some() {
+                return None;
+            }
+            plan.name = Some(plan_name(name)?);
+            continue;
+        }
+        if let ["mem", bytes] = f.as_slice() {
+            if plan.mem.is_some() {
+                return None;
+            }
+            plan.mem = Some(plan_bytes(bytes)?);
+            continue;
+        }
+        if let ["cpu", millicores] = f.as_slice() {
+            if plan.cpu.is_some() {
+                return None;
+            }
+            plan.cpu = Some(plan_bytes(millicores)?);
+            continue;
+        }
+        let (code, vmid, site, domain, mark) = match f.as_slice() {
+            ["ct", code, vmid, site, domain] => (code, vmid, site, domain, Mark::Live),
+            ["ct", code, vmid, site, domain, "waiting"] => {
+                (code, vmid, site, domain, Mark::Waiting)
+            }
+            ["ct", code, vmid, site, domain, "lost"] => (code, vmid, site, domain, Mark::Lost),
+            _ => return None,
         };
         let vmid: u32 = vmid.parse().ok().filter(|v| *v > 0)?;
         let ct = Ct {
@@ -245,11 +337,13 @@ fn read_table_plan(dir: &Path, customer: &str, rule: TableRule) -> Option<(Vec<C
             vmid,
             site: (*site).to_owned(),
             domain: (*domain).to_owned(),
+            mark,
         };
+        // within one table a domain is listed once, whatever its mark
         if !code_ok(code)
             || !site_ok(site)
             || !domain_ok(domain)
-            || out.iter().any(|c| shares(c, &ct))
+            || out.iter().any(|c| shares(c, &ct) || c.domain == ct.domain)
         {
             return None;
         }
@@ -259,9 +353,14 @@ fn read_table_plan(dir: &Path, customer: &str, rule: TableRule) -> Option<(Vec<C
     Some((out, plan))
 }
 
-/// Two lines naming the same container, code, site or domain.
+/// Two lines naming the same container, code, site or live domain. 3e53b M1: an own
+/// domain only waited on (or lost) holds nothing across tenants, so two tenants may each
+/// wait on one name; the first to prove it goes live (`site-domains`, written once).
 fn shares(a: &Ct, b: &Ct) -> bool {
-    a.vmid == b.vmid || a.code == b.code || a.site == b.site || a.domain == b.domain
+    a.vmid == b.vmid
+        || a.code == b.code
+        || a.site == b.site
+        || (a.domain == b.domain && a.mark == Mark::Live && b.mark == Mark::Live)
 }
 
 /// The customer's table checked against every other table in the folder (3e53b M2, 90856): a vmid,
@@ -295,6 +394,8 @@ enum Action<'a> {
     Disk,
     CtStatus(&'a Ct),
     Sites,
+    SiteOpsTargets,
+    SiteOpsZones,
     Usage,
     Backup,
     Plan,
@@ -307,6 +408,8 @@ fn parse<'a>(command: &str, mine: &'a [Ct]) -> Option<Action<'a>> {
         ["status"] => Some(Action::Status),
         ["disk"] => Some(Action::Disk),
         ["sites"] => Some(Action::Sites),
+        ["site-ops-targets"] => Some(Action::SiteOpsTargets),
+        ["site-ops-zones"] => Some(Action::SiteOpsZones),
         ["usage"] => Some(Action::Usage),
         ["backup"] => Some(Action::Backup),
         ["plan"] => Some(Action::Plan),
@@ -328,6 +431,10 @@ fn word(s: &str) -> String {
         w
     }
 }
+
+/// Root's markers of archived sites, beside the tables' folder (`/etc/ez2/site-archived/<code>`,
+/// one line `archived`): the worker writes one when an archive is read back.
+pub const ARCHIVED_DIR: &str = "site-archived";
 
 #[cfg(test)]
 /// One run: `(stdout, exit code)`. `command` is `SSH_ORIGINAL_COMMAND` (`None` = a login with no
@@ -385,12 +492,17 @@ fn decide(
     let Some(action) = command.and_then(|c| parse(c, &mine)) else {
         return refuse();
     };
+    if matches!(action, Action::SiteOpsTargets | Action::SiteOpsZones) && role != "owner" {
+        return refuse();
+    }
     let audit = Audit {
         action: match action {
             Action::Status => "status",
             Action::Disk => "disk",
             Action::CtStatus(_) => "ct-status",
             Action::Sites => "sites",
+            Action::SiteOpsTargets => "site-ops-targets",
+            Action::SiteOpsZones => "site-ops-zones",
             Action::Usage => "usage",
             Action::Backup => "backup",
             Action::Plan => "plan",
@@ -440,6 +552,66 @@ fn decide(
                     .map_or_else(|()| "unknown".into(), |s| word(&s));
                 out.push_str(&format!("site {} {s}\n", c.domain));
             }
+            // CONTRACT §43 (ebab8 22:08): the owner's archive button needs the public code and
+            // whether the site is archived already (root's marker, written by site-op-run)
+            if role == "owner" {
+                let marks = table_dir.parent().map(|b| b.join(ARCHIVED_DIR));
+                for c in &by_domain {
+                    let archived = marks
+                        .as_ref()
+                        .and_then(|m| (rule.read_policy)(&m.join(&c.code), rule.owner_uid, 64))
+                        .is_some_and(|t| t == "archived\n");
+                    let can = if archived { "no" } else { "yes" };
+                    out.push_str(&format!("archive {} {} {can}\n", c.domain, c.code));
+                }
+                // ebab8 05:36 B (fc7f9): the permanent-removal button's signal, archived sites
+                // only: yes = root's marker says archived and the container is stopped now (the
+                // gate's own reading; site-plan remove checks the marker again, the worker the rest)
+                for c in &by_domain {
+                    let archived = marks
+                        .as_ref()
+                        .and_then(|m| (rule.read_policy)(&m.join(&c.code), rule.owner_uid, 64))
+                        .is_some_and(|t| t == "archived\n");
+                    if archived {
+                        let stopped = pct.status(c.vmid).is_ok_and(|s| word(&s) == "stopped");
+                        let can = if stopped { "yes" } else { "no" };
+                        out.push_str(&format!("remove {} {} {can}\n", c.domain, c.code));
+                    }
+                }
+                // fc7f9 12:20 / ebab8 12:18 one: the go-live button's signal, only for an own
+                // domain's site waiting for DNS (the only kind that can go live; and aibd keeps
+                // the first 64 lines of an answer, fc7f9 12:39). Go-live is not open on this host
+                // yet, so `no`; the commit that opens it (GOLIVE_OPEN) gives `yes` where
+                // site-plan golive would plan, and the compile-time guard below stops it being
+                // opened without that
+                const _: () = assert!(!aib_cloud_host::site_operation_proof::GOLIVE_OPEN);
+                for c in by_domain.iter().filter(|c| c.mark == Mark::Waiting) {
+                    out.push_str(&format!("golive {} {} no\n", c.domain, c.code));
+                }
+            }
+        }
+        // Lifecycle planning uses the public code from the same tenant table as the gate.
+        // This lookup grants no write access and does not need to contact a container.
+        Action::SiteOpsTargets => {
+            for c in &by_domain {
+                out.push_str(&format!("site {} {}\n", c.code, c.domain));
+            }
+        }
+        Action::SiteOpsZones => {
+            use aib_cloud_host::site_operation_proof::parse_create_zone;
+            let Some(policy_path) = table_dir
+                .parent()
+                .map(|base| base.join("site-create-zones").join(customer))
+            else {
+                return refuse();
+            };
+            let Some(policy) = (rule.read_policy)(&policy_path, rule.owner_uid, 254) else {
+                return refuse();
+            };
+            let Some(zone) = parse_create_zone(&policy) else {
+                return refuse();
+            };
+            out.push_str(&format!("zone {zone}\n"));
         }
         // F3: three lines a site; `unknown` = not read (never 0), `none` = no limit
         Action::Usage => {
@@ -499,6 +671,18 @@ fn decide(
                 None => out.push_str("term none\n"),
             }
             out.push_str(&format!("sites {}\n", mine.len()));
+            match &plan.name {
+                Some(n) => out.push_str(&format!("name {n}\n")),
+                None => out.push_str("name none\n"),
+            }
+            match plan.mem {
+                Some(m) => out.push_str(&format!("mem {m}\n")),
+                None => out.push_str("mem none\n"),
+            }
+            match plan.cpu {
+                Some(c) => out.push_str(&format!("cpu {c}\n")),
+                None => out.push_str("cpu none\n"),
+            }
         }
     }
     (out, 0, audit)
@@ -655,6 +839,29 @@ pub struct Serials<'a> {
     pub bind_new: bool,
 }
 
+/// Where the installed gate keeps its serial book (the gate's own account, 0700).
+pub const SERIALS_DIR: &str = "/var/lib/ez2-host-gate/serials";
+
+/// The temporary name of one bind: pid, a count this process keeps (so two binds in one process
+/// never share it, even on the same clock reading), the clock's nanoseconds.
+fn tmp_name(nanos: u32) -> String {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!(".tmp-{}-{n}-{nanos}", std::process::id())
+}
+
+impl Serials<'static> {
+    /// The installed gate's book (ez2-host-gate's entry): only codes a signed sheet bound
+    /// beforehand let anyone in, a first login binds nothing (3e53b); a test holds it to that.
+    pub fn live(owner_uid: u32) -> Self {
+        Serials {
+            dir: Path::new(SERIALS_DIR),
+            owner_uid,
+            bind_new: false, // live entry: a first login binds nothing
+        }
+    }
+}
+
 /// The longest certificate the gate takes: 7 days and the 5 minutes it starts back (3e53b: who
 /// keeps a CA key could sign one for years).
 pub const MAX_LIFE: u64 = 7 * 86_400 + 300;
@@ -714,31 +921,46 @@ impl Serials<'_> {
     /// then a hard link gives it its name (fails when the name exists), then the temporary name goes
     /// (90856 14:50). Two first logins at once: one link wins, the other reads it back. The name
     /// never shows a half-written file.
+    ///
+    /// c2f0b 12-02 (keys_racing red): the temporary name carries a count kept by this process,
+    /// so two binds in one process never share it (pid and the clock alone did, on a clock that
+    /// only has microseconds); a name already taken is not used and not removed; and what the
+    /// link named is read back, so a bind is `Same` only when the line is this key's.
     pub fn bind(&self, code: &str, key_fp: &str) -> Bound {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        self.bind_at(code, key_fp, &tmp_name(nanos), &|| {})
+    }
+
+    /// [`Self::bind`] with the temporary name given; `between` runs after the write and before
+    /// the link (a test's hook; a no-op otherwise).
+    fn bind_at(&self, code: &str, key_fp: &str, tmp: &str, between: &dyn Fn()) -> Bound {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
         if !self.folder_ok() || !fp_ok(key_fp) {
             return Bound::No;
         }
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.subsec_nanos());
-        let tmp = self
-            .dir
-            .join(format!(".tmp-{}-{nanos}", std::process::id()));
-        let wrote = std::fs::OpenOptions::new()
+        let tmp = self.dir.join(tmp);
+        // a name that is there already is someone else's: not written, not removed
+        let Ok(mut f) = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .open(&tmp)
-            .and_then(|mut f| {
-                f.write_all(format!("{key_fp}\n").as_bytes())?;
-                f.sync_all()
-            });
+        else {
+            return Bound::No;
+        };
+        let wrote = f
+            .write_all(format!("{key_fp}\n").as_bytes())
+            .and_then(|()| f.sync_all());
+        drop(f);
+        between();
         let linked = wrote.and_then(|()| std::fs::hard_link(&tmp, self.dir.join(code)));
         let _ = std::fs::remove_file(&tmp);
         match linked {
-            Ok(()) => Bound::Same,
+            // the link named whatever file the name held: the line must be this key's
+            Ok(()) => self.look(code, key_fp),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => self.look(code, key_fp),
             Err(_) => Bound::No,
         }
@@ -778,6 +1000,11 @@ pub fn audit_line(
 #[derive(Clone, Copy)]
 pub struct Place<'a> {
     pub tables: &'a Path,
+    /// customer site operations (`site-plan` / `site-apply` / `site-op-status`); `None` ⇒ refused
+    pub ops: Option<(
+        crate::site_operation_dispatch::OpPlace<'a>,
+        &'a dyn crate::site_operation_dispatch::Worker,
+    )>,
     /// the root 0755 folder of the root-written state files ([`BACKUP_FILE`], [`FACTS_FILE`];
     /// hourly timers; 3e53b M1: never the gate account's own home)
     pub state: &'a Path,
@@ -825,7 +1052,10 @@ pub fn serve(
             _ => "other",
         };
     }
-    let (out, rc, a) = if matches!(bind, "same" | "new") {
+    let serial = code.map(|(_, s)| s);
+    let (out, rc, a) = if matches!(bind, "same" | "new") && command.is_some_and(is_site_op) {
+        site_op(customer, role, command.unwrap_or(""), serial, at, len)
+    } else if matches!(bind, "same" | "new") {
         decide(customer, role, command, at.tables, at.state, at.rule, pct)
     } else {
         let a = Audit {
@@ -840,6 +1070,128 @@ pub fn serve(
         return refused(); // M1: no line, no answer
     }
     (out, rc)
+}
+
+/// `site-plan …`, `site-apply …`, `site-op-status …`: the write path, kept apart from [`decide`].
+fn is_site_op(command: &str) -> bool {
+    [
+        "site-plan ",
+        "site-apply ",
+        "site-op-status ",
+        "site-dns-check ",
+    ]
+    .iter()
+    .any(|p| command.starts_with(p))
+}
+
+/// The owner's site operations (CONTRACT-jiangneng-site-ops-216d5-1201): the tenant from the
+/// host's `--customer`, the serial code from the accepted certificate; every refusal is the one
+/// refusal. Closed unless [`Place::ops`] is set and its root switch exists.
+fn site_op(
+    customer: &str,
+    role: &str,
+    command: &str,
+    serial: Option<&str>,
+    at: Place,
+    cmd_len: usize,
+) -> (String, u8, Audit) {
+    use crate::site_operation_dispatch as d;
+    let words: Vec<&str> = command.split(' ').collect();
+    let action: &'static str = match words.first() {
+        Some(&"site-plan") => "site-plan",
+        Some(&"site-apply") => "site-apply",
+        Some(&"site-dns-check") => "site-dns-check",
+        _ => "site-op-status",
+    };
+    let refuse = || {
+        (
+            format!("{REFUSED}\n"),
+            2u8,
+            Audit {
+                action: "refused",
+                ct: None,
+                cmd_len,
+            },
+        )
+    };
+    let (Some((place, worker)), Some(serial)) = (at.ops, serial) else {
+        return refuse();
+    };
+    // the DNS check only reads (SPEC-custom-domain-fields §3): a viewer may ask it too
+    if role != "owner" && !(role == "viewer" && action == "site-dns-check") {
+        return refuse();
+    }
+    let Some((mine, _)) = own_table(at.tables, customer, at.rule) else {
+        return refuse();
+    };
+    // every domain of every table: a new name must be no one's
+    let mut all: Vec<Ct> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(at.tables) {
+        for e in rd.flatten() {
+            let name = e.file_name();
+            if let Some(c) = name.to_str().and_then(|n| n.strip_suffix(".list")) {
+                match read_table(at.tables, c, at.rule) {
+                    Some(t) => all.extend(t),
+                    None => return refuse(),
+                }
+            }
+        }
+    } else {
+        return refuse();
+    }
+    let tenant = d::Tenant {
+        name: customer,
+        serial,
+        sites: mine
+            .iter()
+            .map(|c| (c.code.as_str(), c.domain.as_str()))
+            .collect(),
+        taken_domains: all.iter().map(|c| c.domain.as_str()).collect(),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |t| t.as_secs());
+    // 08de5 REVIEW L3: the proof is everything after the first space (JSON may hold spaces;
+    // parse_apply_proof still takes only plan_id and signature)
+    let answer = match (command.strip_prefix("site-apply "), words.as_slice()) {
+        (Some(json), _) => d::apply(place, &tenant, json, now, worker),
+        (None, ["site-plan", a @ ("archive" | "remove" | "golive"), target]) => {
+            d::plan(place, &tenant, a, target, now)
+        }
+        // SPEC-custom-domain-fields §1.4: a domain-only reason after the one refusal line
+        (None, ["site-plan", "create", target, www @ ..]) if www.len() <= 1 => {
+            match d::plan_with(place, &tenant, "create", target, www.first().copied(), now) {
+                Err(Some(code)) => {
+                    let (out, rc, audit) = refuse();
+                    return (format!("{out}code {code}\n"), rc, audit);
+                }
+                other => other.map_err(|_| ()),
+            }
+        }
+        (None, ["site-op-status", op]) => d::status(place, &tenant, op, now),
+        (None, ["site-dns-check", domain]) => {
+            match d::dns_check(place, &tenant, domain, now, &d::DoH) {
+                Err(Some(code)) => {
+                    let (out, rc, audit) = refuse();
+                    return (format!("{out}code {code}\n"), rc, audit);
+                }
+                other => other.map_err(|_| ()),
+            }
+        }
+        _ => Err(()),
+    };
+    match answer {
+        Ok(out) => (
+            out,
+            0,
+            Audit {
+                action,
+                ct: None,
+                cmd_len,
+            },
+        ),
+        Err(()) => refuse(),
+    }
 }
 
 /// The host journal through its native socket, so the record's `_EXE` is the gate itself (90856 /
@@ -916,6 +1268,16 @@ pub fn parse_mem_current(text: &str) -> Option<u64> {
         .flatten()
 }
 
+/// Working set in bytes: `memory.current` minus `inactive_file` from `memory.stat`.
+pub fn parse_mem_working_set(current_text: &str, stat_text: &str) -> Option<u64> {
+    let current = parse_mem_current(current_text)?;
+    let inactive = stat_text.lines().find_map(|l| {
+        let (k, v) = l.split_once(' ')?;
+        (k == "inactive_file").then(|| parse_mem_current(v))?
+    })?;
+    Some(current.saturating_sub(inactive))
+}
+
 /// A cgroup v2 `memory.max`: bytes, or `max` (no limit ⇒ `Some(None)`).
 pub fn parse_mem_max(text: &str) -> Option<Option<u64>> {
     match text.trim() {
@@ -986,8 +1348,8 @@ impl Pct for HostPct {
             .zip(first)
             .map(|(v, u0)| Use {
                 mem: read(*v, "memory.current")
-                    .as_deref()
-                    .and_then(parse_mem_current),
+                    .zip(read(*v, "memory.stat"))
+                    .and_then(|(c, st)| parse_mem_working_set(&c, &st)),
                 mem_max: read(*v, "memory.max").as_deref().and_then(parse_mem_max),
                 cpu: u0
                     .zip(usec(*v))
@@ -1225,7 +1587,7 @@ pub fn try_on(dir: &Path, customer: &str, role: &str, command: &str) -> (String,
     let Ok(m) = std::fs::metadata(dir) else {
         return (format!("{REFUSED}\n"), 2);
     };
-    let rule = TableRule { owner_uid: m.uid() };
+    let rule = TableRule::host(m.uid());
     let (out, rc, _) = decide(customer, role, Some(command), dir, dir, rule, &NoHost);
     (out, rc)
 }
@@ -1339,11 +1701,87 @@ mod tests {
                 .unwrap();
         }
         let uid = std::fs::metadata(&d.0).unwrap().uid();
-        (d, TableRule { owner_uid: uid })
+        (d, TableRule::host(uid))
     }
 
     fn go(d: &Path, rule: TableRule, role: &str, cmd: Option<&str>, p: &dyn Pct) -> (String, u8) {
         run("jiangneng", role, cmd, d, rule, p)
+    }
+
+    /// CONTRACT §43: the owner's site list says which sites may be archived; a viewer's does
+    /// not carry codes at all.
+    #[test]
+    fn the_owners_site_list_says_which_sites_may_be_archived() {
+        // the scratch folder sits under a user's tree: the marker itself is read, not its parents
+        fn marks_reader(p: &Path, _uid: u32, max: usize) -> Option<String> {
+            let t = std::fs::read_to_string(p).ok()?;
+            (t.len() <= max).then_some(t)
+        }
+        let (d, rule) = tables();
+        let rule = TableRule {
+            read_policy: marks_reader,
+            ..rule
+        };
+        std::fs::write(
+            d.path().join("jiangneng.list"),
+            "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 site12 blog.example.com\n",
+        )
+        .unwrap();
+        let marks = d.path().parent().unwrap().join(ARCHIVED_DIR);
+        std::fs::create_dir_all(&marks).unwrap();
+        std::fs::write(marks.join("qrst6723"), "archived\n").unwrap();
+        let (out, rc) = go(&d.path(), rule, "owner", Some("sites"), &Fake);
+        assert_eq!(
+            (out.as_str(), rc),
+            // f163c M1: the same bytes aibd's sites_of reads (fixtures/site-ops/README.md)
+            (include_str!("../fixtures/site-ops/sites-owner.txt"), 0),
+            "reason: sites_can_archive"
+        );
+        let (out, _) = go(&d.path(), rule, "viewer", Some("sites"), &Fake);
+        assert!(
+            !out.contains("archive ") && !out.contains("remove "),
+            "reason: sites_can_archive_owner_only"
+        );
+        // archived but still running (the worker stops it first): not yet removable
+        std::fs::write(marks.join("abcd2345"), "archived\n").unwrap();
+        let (out, _) = go(&d.path(), rule, "owner", Some("sites"), &Fake);
+        assert!(
+            out.contains("remove shop.example.com abcd2345 no\n")
+                && out.contains("remove blog.example.com qrst6723 yes\n"),
+            "reason: sites_remove_needs_stopped {out}"
+        );
+        // a marker that is not exactly `archived` gives no remove line
+        std::fs::write(marks.join("qrst6723"), "archived later\n").unwrap();
+        let (out, _) = go(&d.path(), rule, "owner", Some("sites"), &Fake);
+        assert!(
+            !out.contains("remove blog.example.com"),
+            "reason: sites_remove_needs_marker {out}"
+        );
+    }
+
+    /// fc7f9 12:20 / 12:39: the owner's sites says `golive <domain> <code> no` for an own
+    /// domain's site waiting for DNS only (go-live not open yet); never for a live site, never
+    /// to a viewer.
+    #[test]
+    fn the_owners_site_list_says_golive_only_for_a_site_waiting_for_dns() {
+        let (d, rule) = tables();
+        std::fs::write(
+            d.path().join("jiangneng.list"),
+            "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 s-wait01 own.example waiting\n",
+        )
+        .unwrap();
+        let (out, rc) = go(&d.path(), rule, "owner", Some("sites"), &Fake);
+        assert_eq!(rc, 0, "reason: sites_golive_rc");
+        assert!(
+            out.contains("golive own.example qrst6723 no\n")
+                && !out.contains("golive shop.example.com"),
+            "reason: sites_golive_waiting_only {out}"
+        );
+        let (out, _) = go(&d.path(), rule, "viewer", Some("sites"), &Fake);
+        assert!(
+            !out.contains("golive "),
+            "reason: sites_golive_owner_only {out}"
+        );
     }
 
     /// Own containers by code: status, one code, disk; no vmid, nothing of the other customer.
@@ -1383,13 +1821,16 @@ mod tests {
         let t = d.path().join("jiangneng.list");
         std::fs::write(
             &t,
-            "# 將能\nct abcd2345 101 s-abcd23 wabcd2345.example.com\nplan 320000000000\nterm 2027-11-30\nct qrst6723 137 s-qrst67 wqrst6723.example.com\n",
+            "# 將能\nct abcd2345 101 s-abcd23 wabcd2345.example.com\nplan 320000000000\nterm 2027-11-30\nname pro\nmem 4294967296\ncpu 2000\nct qrst6723 137 s-qrst67 wqrst6723.example.com\n",
         )
         .unwrap();
         let (out, rc) = go(&d.path(), rule, "viewer", Some("plan"), &NeverAsked);
         assert_eq!(
             (out.as_str(), rc),
-            ("plan 320000000000\nterm 2027-11-30\nsites 2\n", 0),
+            (
+                "plan 320000000000\nterm 2027-11-30\nsites 2\nname pro\nmem 4294967296\ncpu 2000\n",
+                0
+            ),
             "reason: plan_not_said"
         );
         let (out, rc) = go(&d.path(), rule, "viewer", Some("disk"), &Fake);
@@ -1401,16 +1842,153 @@ mod tests {
         // another customer's plan never shows; this one without the lines says none
         std::fs::write(
             d.path().join("other.list"),
-            "ct zzzz7777 102 s-zzzz77 wzzzz7777.example.com\nplan 999\nterm 2030-01-01\n",
+            "ct zzzz7777 102 s-zzzz77 wzzzz7777.example.com\nplan 999\nterm 2030-01-01\nname vip\nmem 1024\ncpu 500\n",
         )
         .unwrap();
         std::fs::write(&t, "ct abcd2345 101 s-abcd23 wabcd2345.example.com\n").unwrap();
         let (out, rc) = go(&d.path(), rule, "owner", Some("plan"), &NeverAsked);
         assert_eq!(
             (out.as_str(), rc),
-            ("plan none\nterm none\nsites 1\n", 0),
+            (
+                "plan none\nterm none\nsites 1\nname none\nmem none\ncpu none\n",
+                0
+            ),
             "reason: plan_guessed"
         );
+    }
+
+    #[test]
+    fn parse_mem_working_set_subtracts_inactive_file_cache() {
+        let stat = "anon 158334976\nfile 906194944\ninactive_file 712343552\n";
+        assert_eq!(
+            parse_mem_working_set("1136656384\n", stat),
+            Some(1136656384 - 712343552)
+        );
+        assert_eq!(
+            parse_mem_working_set("100\n", "inactive_file 250\n"),
+            Some(0)
+        );
+        assert_eq!(parse_mem_working_set("100\n", "anon 50\n"), None);
+        assert_eq!(parse_mem_working_set("x\n", stat), None);
+    }
+
+    #[test]
+    fn site_ops_targets_only_lists_the_owners_public_codes() {
+        let (d, rule) = tables();
+        std::fs::write(
+            d.path().join("jiangneng.list"),
+            "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 site12 blog.example.com\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("other.list"),
+            "ct zzzz7777 102 s-zz9999 other.example.net\n",
+        )
+        .unwrap();
+        let (out, rc) = go(
+            &d.path(),
+            rule,
+            "owner",
+            Some("site-ops-targets"),
+            &NeverAsked,
+        );
+        assert_eq!(
+            (out.as_str(), rc),
+            (
+                "site qrst6723 blog.example.com\nsite abcd2345 shop.example.com\n",
+                0
+            )
+        );
+        for role in ROLES.into_iter().filter(|role| *role != "owner") {
+            let (out, rc) = go(&d.path(), rule, role, Some("site-ops-targets"), &NeverAsked);
+            assert_eq!((out.as_str(), rc), ("gate_refused\n", 2));
+        }
+        let (out, rc) = go(
+            &d.path(),
+            rule,
+            "owner",
+            Some("site-ops-targets other"),
+            &NeverAsked,
+        );
+        assert_eq!((out.as_str(), rc), ("gate_refused\n", 2));
+    }
+
+    #[test]
+    fn site_ops_zones_refuses_without_a_trusted_policy_or_owner() {
+        let (d, rule) = tables();
+        std::fs::write(
+            d.path().join("jiangneng.list"),
+            "ct abcd2345 101 s-a1b2c3 shop.example.com\n",
+        )
+        .unwrap();
+        for (role, cmd) in [
+            ("owner", "site-ops-zones"),
+            ("viewer", "site-ops-zones"),
+            ("owner", "site-ops-zones different-customer"),
+        ] {
+            let (out, rc) = go(&d.path(), rule, role, Some(cmd), &NeverAsked);
+            assert_eq!((out.as_str(), rc), ("gate_refused\n", 2));
+        }
+    }
+
+    /// 3e53b REVIEW-D L2: with a policy the reader trusts, the owner gets the zone; the same
+    /// file then refuses a viewer, a stray word and a tenant with no policy, so those refusals
+    /// are the role and tenant checks, not an untrusted temp folder.
+    #[test]
+    fn site_ops_zones_gives_the_owner_its_zone_from_a_trusted_policy() {
+        fn scratch_reader(p: &Path, _uid: u32, max: usize) -> Option<String> {
+            let t = std::fs::read_to_string(p).ok()?;
+            (t.len() <= max).then_some(t)
+        }
+        let (d, rule) = tables();
+        let rule = TableRule {
+            read_policy: scratch_reader,
+            ..rule
+        };
+        let base = d.path().parent().unwrap().to_path_buf();
+        let zones = base.join("site-create-zones");
+        std::fs::create_dir_all(&zones).unwrap();
+        std::fs::write(zones.join("jiangneng"), "sonar-inc.dev\n").unwrap();
+        std::fs::write(
+            d.path().join("jiangneng.list"),
+            "ct abcd2345 101 s-a1b2c3 shop.example.com\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("other.list"),
+            "ct zzzz7777 102 s-zz9999 other.example.net\n",
+        )
+        .unwrap();
+        let (out, rc) = go(
+            &d.path(),
+            rule,
+            "owner",
+            Some("site-ops-zones"),
+            &NeverAsked,
+        );
+        assert_eq!(
+            (out.as_str(), rc),
+            ("zone sonar-inc.dev\n", 0),
+            "reason: owner_zone"
+        );
+        let refused = ("gate_refused\n", 2);
+        for (role, cmd) in [
+            ("viewer", "site-ops-zones"),
+            ("owner", "site-ops-zones different-customer"),
+        ] {
+            let (out, rc) = go(&d.path(), rule, role, Some(cmd), &NeverAsked);
+            assert_eq!((out.as_str(), rc), refused, "reason: {role} {cmd}");
+        }
+        let (out, rc) = run(
+            "other",
+            "owner",
+            Some("site-ops-zones"),
+            &d.path(),
+            rule,
+            &NeverAsked,
+        );
+        assert_eq!((out.as_str(), rc), refused, "reason: tenant_without_policy");
+        let _ = std::fs::remove_dir_all(&zones);
     }
 
     /// F2 (DECISION-council-ez2scope §3; 6770f shapes §2): each site by its main domain, sorted by
@@ -1787,7 +2365,10 @@ mod tests {
         .unwrap();
         assert_eq!(
             try_on(&d.path(), "jiangneng", "viewer", "plan"),
-            ("plan none\nterm 2028-11-11\nsites 1\n".into(), 0),
+            (
+                "plan none\nterm 2028-11-11\nsites 1\nname none\nmem none\ncpu none\n".into(),
+                0
+            ),
             "reason: try_plan"
         );
         assert_eq!(
@@ -1898,6 +2479,7 @@ mod tests {
         let (d, rule) = tables();
         let wrong = TableRule {
             owner_uid: rule.owner_uid.wrapping_add(1),
+            ..rule
         };
         assert_eq!(
             go(&d.path(), wrong, "owner", Some("status"), &NeverAsked),
@@ -2036,6 +2618,43 @@ mod tests {
             r,
             "reason: shared_domain"
         );
+        // 3e53b M1: an own domain waited on (or lost) by one side holds nothing across
+        // tables; live on both sides still does; a sixth word other than those = bad line
+        for (mine, theirs, ok) in [
+            ("", " waiting", true),
+            (" waiting", " waiting", true),
+            (" waiting", " lost", true),
+            (" lost", "", true),
+            ("", "", false),
+            (" waited", "", false),
+            (" waiting extra", "", false),
+        ] {
+            std::fs::write(
+                &t,
+                format!("ct abcd2345 101 s-a1b2c3 shop.example.com{mine}\n"),
+            )
+            .unwrap();
+            std::fs::write(
+                &o,
+                format!("ct zzzz7777 102 s-zz9999 shop.example.com{theirs}\n"),
+            )
+            .unwrap();
+            let rc = go(&d.path(), rule, "owner", Some("status"), &Fake).1;
+            assert_eq!(rc == 0, ok, "reason: m1_mark_cross {mine:?} {theirs:?}");
+        }
+        // within one table a name is listed once, whatever its mark
+        std::fs::write(
+            &t,
+            "ct abcd2345 101 s-a1b2c3 shop.example.com waiting\nct abcd2346 103 s-a1b2c4 shop.example.com lost\n",
+        )
+        .unwrap();
+        std::fs::write(&o, "ct zzzz7777 102 s-zz9999 other.example.net\n").unwrap();
+        assert_eq!(
+            go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
+            r,
+            "reason: m1_same_table_twice"
+        );
+        std::fs::write(&t, "ct abcd2345 101 s-a1b2c3 shop.example.com\n").unwrap();
         std::fs::write(&o, "ct zzzz7777 102 s-a1b2c3 other.example.net\n").unwrap();
         assert_eq!(
             go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
@@ -2231,6 +2850,57 @@ mod tests {
         (s, std::fs::metadata(&d.0).unwrap().uid())
     }
 
+    /// Site-op words route only to `site_op`, and with no dispatch place wired, no serial, or a
+    /// role other than owner, every one is the same plain refusal.
+    #[test]
+    fn site_op_words_refuse_without_dispatch_serial_or_owner() {
+        assert!(
+            is_site_op("site-plan create a.sonar-inc.dev"),
+            "reason: plan_routes"
+        );
+        assert!(is_site_op("site-apply {}"), "reason: apply_routes");
+        assert!(is_site_op("site-op-status x"), "reason: status_routes");
+        assert!(
+            !is_site_op("site-planx create a"),
+            "reason: prefix_needs_space"
+        );
+        assert!(!is_site_op("status"), "reason: other_word");
+        let (d, rule) = tables();
+        let (s, uid) = book(&d);
+        let p = d.path();
+        let at = Place {
+            ops: None,
+            tables: &p,
+            state: &p,
+            rule,
+            serials: Serials {
+                dir: &s,
+                owner_uid: uid,
+                bind_new: true,
+            },
+        };
+        let r = format!("{REFUSED}\n");
+        for (role, serial) in [
+            ("owner", Some(CODE)),
+            ("owner", None),
+            ("viewer", Some(CODE)),
+        ] {
+            for c in [
+                "site-plan create a.sonar-inc.dev",
+                "site-apply {}",
+                "site-op-status x",
+            ] {
+                let (out, rc, audit) = site_op("jiangneng", role, c, serial, at, c.len());
+                assert_eq!(
+                    (out.as_str(), rc),
+                    (r.as_str(), 2),
+                    "reason: refused {role} {c}"
+                );
+                assert_eq!(audit.action, "refused", "reason: audit_refused {role} {c}");
+            }
+        }
+    }
+
     const CODE: &str = "0123456789abcdef";
 
     /// Design 3pass §2 (D): the first key to log in with a serial keeps it; another key with the same
@@ -2241,6 +2911,7 @@ mod tests {
         let (s, uid) = book(&d);
         let p = d.path();
         let at = Place {
+            ops: None,
             tables: &p,
             state: &p,
             rule,
@@ -2350,6 +3021,7 @@ mod tests {
         let (d2, rule) = tables();
         let p = d2.path();
         let at = Place {
+            ops: None,
             tables: &p,
             state: &p,
             rule,
@@ -2410,6 +3082,112 @@ mod tests {
         );
     }
 
+    /// 3e53b 12-02 L2: the installed gate's book binds no first login, in the book the
+    /// signed sheets write to (the entry takes it from Serials::live).
+    #[test]
+    fn the_installed_gate_binds_no_first_login() {
+        let live = Serials::live(0);
+        assert!(!live.bind_new, "reason: live_bind_new_off");
+        assert_eq!(
+            live.dir,
+            Path::new("/var/lib/ez2-host-gate/serials"),
+            "reason: live_book_place"
+        );
+    }
+
+    /// f163c 12-02 L3: the installed entry takes its book from Serials::live and sets no
+    /// bind_new of its own (a literal written back in ez2gate.rs would pass the test above).
+    #[test]
+    fn the_installed_entry_takes_the_live_book() {
+        let entry = include_str!("ez2gate.rs");
+        assert_eq!(
+            entry.matches("serials: gate::Serials::live(me),").count(),
+            1,
+            "reason: entry_uses_live"
+        );
+        assert!(
+            !entry.contains("bind_new"),
+            "reason: entry_sets_no_bind_new"
+        );
+    }
+
+    /// f163c 12-02 L1: two binds in one process on the same clock reading get two names.
+    #[test]
+    fn two_binds_on_one_clock_reading_get_two_temporary_names() {
+        assert_ne!(tmp_name(7), tmp_name(7), "reason: tmp_names_differ");
+    }
+
+    /// c2f0b 12-02 (keys_racing red, race_round_11): a temporary name already taken (another
+    /// bind's, same process) is neither used nor removed, and nothing is bound by it.
+    #[test]
+    fn a_temporary_name_already_taken_is_not_used_or_removed() {
+        use std::os::unix::fs::OpenOptionsExt;
+        let (d, _) = tables();
+        let (s, uid) = book(&d);
+        let b = Serials {
+            dir: &s,
+            owner_uid: uid,
+            bind_new: true,
+        };
+        let theirs = s.join(".tmp-same");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&theirs)
+            .unwrap();
+        std::fs::write(&theirs, format!("{}\n", key(9))).unwrap();
+        let got = b.bind_at("00000000000000aa", &key(1), ".tmp-same", &|| {});
+        assert_eq!(got, Bound::No, "reason: taken_name_refused");
+        assert_eq!(
+            std::fs::read_to_string(&theirs).ok(),
+            Some(format!("{}\n", key(9))),
+            "reason: taken_name_kept"
+        );
+        assert_eq!(
+            b.look("00000000000000aa", &key(1)),
+            Bound::Free,
+            "reason: taken_name_binds_nothing"
+        );
+    }
+
+    /// c2f0b 12-02: the temporary file swapped for another key's between the write and the
+    /// link (what a shared name lets happen) ⇒ the caller is not let in on the other key's line.
+    #[test]
+    fn a_temporary_file_swapped_before_the_link_does_not_let_the_caller_in() {
+        use std::os::unix::fs::OpenOptionsExt;
+        let (d, _) = tables();
+        let (s, uid) = book(&d);
+        let b = Serials {
+            dir: &s,
+            owner_uid: uid,
+            bind_new: true,
+        };
+        let tmp = s.join(".tmp-swap");
+        let swap = || {
+            std::fs::remove_file(&tmp).unwrap();
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&tmp)
+                .unwrap();
+            std::io::Write::write_all(&mut f, format!("{}\n", key(9)).as_bytes()).unwrap();
+        };
+        let got = b.bind_at("00000000000000bb", &key(1), ".tmp-swap", &swap);
+        assert_eq!(got, Bound::No, "reason: swapped_not_let_in");
+        assert_eq!(
+            b.look("00000000000000bb", &key(1)),
+            Bound::No,
+            "reason: swapped_not_bound_to_caller"
+        );
+        assert_eq!(
+            b.look("00000000000000bb", &key(9)),
+            Bound::Same,
+            "reason: swapped_line_is_the_other_key"
+        );
+    }
+
     /// M1 / N7: every run, a refusal too, writes its line first; closed words, codes and
     /// fingerprints only (no client text, no vmid); a line that cannot be written ⇒ only the refusal.
     #[test]
@@ -2418,6 +3196,7 @@ mod tests {
         let (s, uid) = book(&d);
         let p = d.path();
         let at = Place {
+            ops: None,
             tables: &p,
             state: &p,
             rule,
@@ -2501,6 +3280,7 @@ mod tests {
         let (s, uid) = book(&d);
         let p = d.path();
         let at = Place {
+            ops: None,
             tables: &p,
             state: &p,
             rule,

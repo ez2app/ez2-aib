@@ -308,7 +308,7 @@ pub fn run_step(
         Some((&hop, plan.hop.hostkey.as_str())),
         (&target, &plan.target.hostkey),
     )?;
-    let args = verbose(crate::host_jump::argv(&files.config, command)?);
+    let args = verbose(crate::host_jump::argv(&files.config, command, None)?);
     let cwd = files.dir().ok_or("run_dir")?;
     let o = crate::host_exec::run_in(
         ssh,

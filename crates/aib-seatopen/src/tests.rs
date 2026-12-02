@@ -962,6 +962,7 @@ fn each_mode_is_told_by_name_with_its_network() {
         ("safe", "【安全】"),
         ("work", "【工作】"),
         ("dgrs", "【完全權限】"),
+        ("site", "【管理網站】"),
     ] {
         for blocked in [true, false] {
             let t = mode_note(m, blocked);
@@ -984,4 +985,32 @@ fn each_mode_is_told_by_name_with_its_network() {
         d.contains("主人在這台打開"),
         "reason: dgrs_switch_untold {d}"
     );
+}
+
+/// 3e53b / ebab8 12-02 00:4x: on Windows a site seat starts with no sandbox (claude refuses to
+/// start without a working one), reads outside its folder still refused; a work seat keeps its
+/// sandbox everywhere (it refuses to start on Windows: tight, not a hole); on unix a site seat
+/// has the work sandbox.
+#[test]
+fn a_site_seat_on_windows_has_no_sandbox_and_a_work_seat_keeps_it() {
+    let win = crate::pipe::folder_settings_for("site", None, false).unwrap();
+    assert_eq!(win, SITE_WIN_SETTINGS);
+    assert!(!win.contains("sandbox"), "reason: site_win_sandbox");
+    assert!(
+        win.contains(r#""blockReadsOutsideWorkingDirectories":true"#),
+        "reason: site_win_reads_outside"
+    );
+    assert!(!sandboxed("site", false) && sandboxed("site", true));
+    assert!(sandboxed("work", false) && sandboxed("work", true));
+    let work_win = crate::pipe::folder_settings_for("work", Some(1), false).unwrap();
+    assert!(
+        work_win.contains(r#""failIfUnavailable":true"#),
+        "reason: work_seat_loosened"
+    );
+    let site_mac = crate::pipe::folder_settings_for("site", Some(501), true).unwrap();
+    assert!(
+        site_mac.contains(r#""failIfUnavailable":true"#),
+        "reason: site_unix_unsandboxed"
+    );
+    assert!(!SITE_BUILTINS.contains("Bash"));
 }

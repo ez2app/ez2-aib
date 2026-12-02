@@ -34,7 +34,7 @@ k '  const SF_CODE = /^s-[a-z0-9]{6}$/;' '  const SF_CODE = /^.+$/;'
 # SFC2 站碼舊形狀(s+4 碼)(3e53b 22:58 站碼 s-xxxxxx)
 k '  const SF_CODE = /^s-[a-z0-9]{6}$/;' '  const SF_CODE = /^s-?[a-z0-9]{4,6}$/;'
 # SFC3 送出時不核形狀(3e53b 22:58 站碼 s-xxxxxx)
-k 'sc = G && typeof G.site_code === '\''string'\'' && SF_CODE.test(G.site_code) ? G.site_code : '\'''\'', R' 'sc = G && typeof G.site_code === '\''string'\'' ? G.site_code : '\'''\'', R'
+k 'sc = G && sfCodeOk(G.site_code, G) ? G.site_code : '\'''\'', R' 'sc = G && typeof G.site_code === '\''string'\'' ? G.site_code : '\'''\'', R'
 # GP01 標籤不看 pick_list(ebab8 23:01 GITHUB 分頁)
 k '${FUNC_TABS.filter((k) => k !== '\''gp'\'' || hasAct('\''pick_list'\'') === true).map(' '${FUNC_TABS.filter((k) => k !== '\''gp'\'' || true).map('
 # GP02 不送語系(ebab8 23:01 GITHUB 分頁)

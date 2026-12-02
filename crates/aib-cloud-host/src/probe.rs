@@ -1022,7 +1022,7 @@ fn cmd_site_drift(args: &[String]) -> Result<u8, String> {
 
 pub(crate) const EDGE_CT: &str = "101";
 pub(crate) const CADDYFILE: &str = "/etc/caddy/Caddyfile";
-const SUSPENDED_PAGE: &str = "/srv/errors/suspended.html";
+pub(crate) const SUSPENDED_PAGE: &str = "/srv/errors/suspended.html";
 
 /// Read one site record. The CLI code is validated before it touches a path (c477a #585 L3:
 /// `../` would otherwise walk out of the records dir) and must equal the record's own `site`,
@@ -1104,11 +1104,66 @@ pub(crate) fn edge_caddyfile() -> Result<String, String> {
 /// Push a new Caddyfile to the Edge: backup → write → `caddy validate` → reload. On a failed
 /// validation the backup is restored and nothing is reloaded.
 pub(crate) fn edge_apply_caddyfile(text: &str) -> Result<String, String> {
-    let stamp = unix_now();
+    edge_apply_with(text, unix_now(), &mut |call| match call {
+        EdgeCall::Run(argv, secs) => {
+            let mut cmd = Command::new("pct");
+            cmd.args(argv);
+            run_capture(&mut cmd, Duration::from_secs(secs))
+        }
+        EdgeCall::Put(bytes, stamp) => edge_put(bytes, stamp),
+    })
+}
+
+/// One step of [`edge_apply_with`]: a `pct` call (its arguments after `pct`, a time limit in
+/// seconds), or the new file's bytes to put at the entry's Caddyfile (0644).
+pub(crate) enum EdgeCall<'a> {
+    Run(&'a [&'a str], u64),
+    Put(&'a [u8], u64),
+}
+
+/// The steps of [`edge_apply_caddyfile`], each done by `call` (f163c 13:21: the archive's and
+/// the removal's way into the entry gets its own seam, so a test sees the file it writes).
+pub(crate) fn edge_apply_with(
+    text: &str,
+    stamp: u64,
+    call: &mut dyn FnMut(EdgeCall<'_>) -> Result<String, String>,
+) -> Result<String, String> {
+    // a block importing the cf-only snippet brings the snippet (ebab8 13:14 甲 2)
+    let text = &aib_cloud::shield::with_snippet_where_imported(text).ok_or(
+        "the new entry configuration cannot be read as blocks; nothing was written".to_owned(),
+    )?;
     let backup = format!("{CADDYFILE}.bak-{stamp}");
-    let mut cp = Command::new("pct");
-    cp.args(["exec", EDGE_CT, "--", "cp", "-a", CADDYFILE, &backup]);
-    run_capture(&mut cp, Duration::from_secs(15))?;
+    call(EdgeCall::Run(
+        &["exec", EDGE_CT, "--", "cp", "-a", CADDYFILE, &backup],
+        15,
+    ))?;
+    call(EdgeCall::Put(text.as_bytes(), stamp))?;
+    let undo = ["exec", EDGE_CT, "--", "cp", "-a", &backup, CADDYFILE];
+    let reload = ["exec", EDGE_CT, "--", "systemctl", "reload", "caddy"];
+    if let Err(e) = call(EdgeCall::Run(
+        &[
+            "exec", EDGE_CT, "--", "caddy", "validate", "--config", CADDYFILE,
+        ],
+        30,
+    )) {
+        let _ = call(EdgeCall::Run(&undo, 15));
+        return Err(format!(
+            "caddy validate failed, Caddyfile restored from {backup}: {e}"
+        ));
+    }
+    if let Err(e) = call(EdgeCall::Run(&reload, 30)) {
+        // c477a #585 L2: a validated file that failed to reload must not stay on disk, or the
+        // next unrelated reload brings it live. Put the backup back and reload that.
+        let _ = call(EdgeCall::Run(&undo, 15));
+        let _ = call(EdgeCall::Run(&reload, 30));
+        return Err(format!(
+            "caddy reload failed, Caddyfile restored from {backup} and reloaded: {e}"
+        ));
+    }
+    Ok(backup)
+}
+
+fn edge_put(bytes: &[u8], stamp: u64) -> Result<String, String> {
     // c477a #585 L1: a guessable /tmp name written as root follows a planted symlink; use /run,
     // create_new (fails if anything is there) and 0600.
     let tmp = format!(
@@ -1124,42 +1179,13 @@ pub(crate) fn edge_apply_caddyfile(text: &str) -> Result<String, String> {
             oo.mode(0o600);
         }
         let mut f = oo.open(&tmp).map_err(|e| format!("{tmp}: {e}"))?;
-        f.write_all(text.as_bytes())
-            .map_err(|e| format!("{tmp}: {e}"))?;
+        f.write_all(bytes).map_err(|e| format!("{tmp}: {e}"))?;
     }
     let mut push = Command::new("pct");
     push.args(["push", EDGE_CT, &tmp, CADDYFILE, "--perms", "0644"]);
     let pushed = run_capture(&mut push, Duration::from_secs(20));
     let _ = fs::remove_file(&tmp);
-    pushed?;
-    let mut val = Command::new("pct");
-    val.args([
-        "exec", EDGE_CT, "--", "caddy", "validate", "--config", CADDYFILE,
-    ]);
-    if let Err(e) = run_capture(&mut val, Duration::from_secs(30)) {
-        let mut undo = Command::new("pct");
-        undo.args(["exec", EDGE_CT, "--", "cp", "-a", &backup, CADDYFILE]);
-        let _ = run_capture(&mut undo, Duration::from_secs(15));
-        return Err(format!(
-            "caddy validate failed, Caddyfile restored from {backup}: {e}"
-        ));
-    }
-    let mut reload = Command::new("pct");
-    reload.args(["exec", EDGE_CT, "--", "systemctl", "reload", "caddy"]);
-    if let Err(e) = run_capture(&mut reload, Duration::from_secs(30)) {
-        // c477a #585 L2: a validated file that failed to reload must not stay on disk, or the
-        // next unrelated reload brings it live. Put the backup back and reload that.
-        let mut undo = Command::new("pct");
-        undo.args(["exec", EDGE_CT, "--", "cp", "-a", &backup, CADDYFILE]);
-        let _ = run_capture(&mut undo, Duration::from_secs(15));
-        let mut re = Command::new("pct");
-        re.args(["exec", EDGE_CT, "--", "systemctl", "reload", "caddy"]);
-        let _ = run_capture(&mut re, Duration::from_secs(30));
-        return Err(format!(
-            "caddy reload failed, Caddyfile restored from {backup} and reloaded: {e}"
-        ));
-    }
-    Ok(backup)
+    pushed
 }
 
 fn site_args(args: &[String]) -> Result<(String, String, Vec<String>), String> {
@@ -1489,6 +1515,7 @@ pub fn main(args: &[String]) -> Result<u8, String> {
             Some("brand-check") => crate::brandcheckcmd::cmd(&args[2..]),
             _ => Err("site needs drift | verify [<code>] [--json] | scan <domain> | usage [--json] | errors <code> | facts [--write <name>] | notices --usage <file> [--state <file>] [--write] | mask <code> --plan | leakcheck <code> --out <file> | dns --adopt <code> --plan|--apply|--check | quarantine <code> --reason <r> --plan | unquarantine <code> --plan | quarantine-archive <code> --plan | remove <code> --address <main address> --plan | restore-wpress <code> --plan --from <id> | --plan --close resolved|abandoned | login-link <domain> [--login <user>] | scheduler <code> --check|--plan|--apply | suspend <code> | resume <code> | restore <code> --backup <vzdump> --ct <id> --ip <octet> [--switch --yes-<code>] | brand-check <code> [--json]".to_owned()),
         },
+        Some("site-op-run") => crate::site_operation_worker::cmd(&args[1..]),
         Some("root-password") => cmd_root_password(&args[1..]),
         Some("customer") => crate::customercmd::cmd(&args[1..]),
         Some("roster") => crate::rostercmd::cmd(&args[1..]),
@@ -1954,6 +1981,110 @@ mod tests {
             t2.elapsed() < Duration::from_secs(6),
             "took {:?}",
             t2.elapsed()
+        );
+    }
+
+    /// The fake entry for [`edge_apply_with`]: each call's arguments joined by spaces, each
+    /// put file's text; the call whose arguments hold `fail` fails.
+    fn edge_apply_fake(
+        text: &str,
+        fail: &str,
+    ) -> (Result<String, String>, Vec<String>, Vec<String>) {
+        let mut calls = Vec::new();
+        let mut puts = Vec::new();
+        let r = edge_apply_with(text, 7, &mut |c| match c {
+            EdgeCall::Run(argv, _) => {
+                let line = argv.join(" ");
+                calls.push(line.clone());
+                if !fail.is_empty() && line.contains(fail) {
+                    Err("fake failure".to_owned())
+                } else {
+                    Ok(String::new())
+                }
+            }
+            EdgeCall::Put(bytes, _) => {
+                puts.push(String::from_utf8(bytes.to_vec()).unwrap());
+                Ok(String::new())
+            }
+        });
+        (r, calls, puts)
+    }
+
+    /// (f163c 13:21, ebab8 13:22 二) the archive's and the removal's way into the entry: a file
+    /// whose block imports the cf-only snippet is put with the snippet in it, never without;
+    /// nothing else of the shield comes with it; a failed validate puts the backup back.
+    #[test]
+    fn the_entry_file_put_by_archive_and_removal_never_imports_a_missing_snippet() {
+        let spec = aib_cloud::site::SiteSpec::new(
+            "s-b4test",
+            131,
+            41,
+            &["b4.example.test"],
+            true,
+            "zh_TW",
+            aib_cloud::site::Limits::START,
+        )
+        .unwrap();
+        let pre = "(ez2_whitelabel) {\n}\n\n# site:site1\nsite1.example.test {\n\timport ez2_whitelabel\n\treverse_proxy 10.77.0.41:80\n}\n";
+        let page = aib_cloud::site::caddy_block_suspended(&spec, SUSPENDED_PAGE);
+        assert!(
+            page.lines().any(|l| l.trim() == "import ez2_cf_only"),
+            "the suspension page imports the snippet"
+        );
+        assert!(
+            !pre.contains("(ez2_cf_only)"),
+            "an entry from before the shield"
+        );
+        let snippet = aib_cloud::site::caddy_cf_only_snippet();
+        let (r, calls, puts) = edge_apply_fake(&format!("{pre}\n{page}"), "");
+        assert_eq!(
+            r.as_deref(),
+            Ok("/etc/caddy/Caddyfile.bak-7"),
+            "reason: put_ok"
+        );
+        assert_eq!(puts.len(), 1, "reason: put_once");
+        assert_eq!(
+            puts[0].matches(snippet.as_str()).count(),
+            1,
+            "reason: put_brings_the_snippet"
+        );
+        assert!(
+            !puts[0].contains(aib_cloud::shield::CATCHALL_BLOCK),
+            "reason: put_no_catch_all"
+        );
+        let order: Vec<&str> = calls
+            .iter()
+            .map(|c| {
+                if c.contains("caddy validate") {
+                    "validate"
+                } else if c.contains("systemctl reload") {
+                    "reload"
+                } else {
+                    "backup"
+                }
+            })
+            .collect();
+        assert_eq!(order, ["backup", "validate", "reload"], "reason: put_order");
+        // nothing imports it: put byte for byte
+        let (_, _, puts) = edge_apply_fake(pre, "");
+        assert_eq!(puts, [pre], "reason: no_import_put_as_is");
+        // a failed validate: the backup back, no reload
+        let (r, calls, _) = edge_apply_fake(&format!("{pre}\n{page}"), "caddy validate");
+        assert!(r.is_err(), "reason: validate_fail_is_err");
+        assert_eq!(
+            calls.last().map(String::as_str),
+            Some("exec 101 -- cp -a /etc/caddy/Caddyfile.bak-7 /etc/caddy/Caddyfile"),
+            "reason: validate_fail_puts_back"
+        );
+        assert!(
+            !calls.iter().any(|c| c.contains("reload")),
+            "reason: validate_fail_no_reload"
+        );
+        // a file that cannot be read as blocks: nothing called, nothing put
+        let (r, calls, puts) = edge_apply_fake("x {\n\timport ez2_cf_only\n", "");
+        assert!(
+            r.is_err() && calls.is_empty() && puts.is_empty(),
+            "reason: unreadable_nothing_written"
         );
     }
 }

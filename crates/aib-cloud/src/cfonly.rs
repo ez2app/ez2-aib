@@ -113,6 +113,30 @@ impl fmt::Display for Range {
     }
 }
 
+impl Range {
+    /// Is `addr` (an IPv4 address as a number) inside this range?
+    pub fn holds(&self, addr: u32) -> bool {
+        let mask = u32::MAX
+            .checked_shl(32 - u32::from(self.prefix))
+            .unwrap_or(0);
+        addr & mask == self.addr
+    }
+}
+
+/// An IPv4 address written as four plain numbers (no leading zeros, nothing else), as a
+/// number; `None` for anything else.
+pub fn v4(s: &str) -> Option<u32> {
+    let parts: Vec<&str> = s.split('.').collect();
+    if parts.len() != 4 {
+        return None;
+    }
+    let mut addr = 0u32;
+    for p in parts {
+        addr = (addr << 8) | octet(p)?;
+    }
+    Some(addr)
+}
+
 fn octet(s: &str) -> Option<u32> {
     let ok = (1..=3).contains(&s.len())
         && s.bytes().all(|b| b.is_ascii_digit())

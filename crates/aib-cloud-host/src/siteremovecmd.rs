@@ -50,7 +50,6 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use aib_cloud::site::{customer_ssh_port, SiteSpec};
@@ -65,7 +64,7 @@ const RECORDS: &str = "/var/lib/ez2-cloud/sites";
 const REMOVED_RECORDS: &str = "/var/lib/ez2-cloud/sites-removed";
 /// Where the archives of removed sites are kept.
 pub const ARCHIVES: &str = "/var/lib/vz/ez2-removed";
-const EXPORT_LIST: &str = "/etc/ez2-cloud/sites.list";
+pub(crate) const EXPORT_LIST: &str = "/etc/ez2-cloud/sites.list";
 const NETWORK_FILE: &str = "/etc/network/interfaces";
 /// How old an archive may be and still count while the container is there.
 pub const FRESH_SECS: u64 = 24 * 3600;
@@ -222,7 +221,7 @@ pub fn plan_from(
 }
 
 fn capture(program: &str, args: &[&str], seconds: u64) -> Option<String> {
-    let mut cmd = Command::new(program);
+    let mut cmd = crate::dns_check::host_command(program);
     cmd.args(args);
     run_capture(&mut cmd, Duration::from_secs(seconds)).ok()
 }
@@ -1257,7 +1256,7 @@ pub struct HostRemover {
 }
 
 fn run(program: &str, args: &[&str], seconds: u64) -> Result<String, String> {
-    let mut cmd = Command::new(program);
+    let mut cmd = crate::dns_check::host_command(program);
     cmd.args(args);
     run_capture(&mut cmd, Duration::from_secs(seconds)).map_err(|e| format!("{program}: {e}"))
 }

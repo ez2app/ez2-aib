@@ -69,7 +69,8 @@ mw '        .filter(|h| crate::managed_test::handoff_target(&h.kind))' '        
 mw 'pub const TRUSTED_HANDOFF_OPEN: bool = false;' 'pub const TRUSTED_HANDOFF_OPEN: bool = true;' \
   only_test_containers_are_offered_and_receipt_machines_are_not_handed_over
 # HB17 a user folder page / carried pairing reads the managed hosts (bites managed_hosts_answer_the_built_in_page_in_this_pairing_only)
-sin '                return crate::managed_host_web::refuse_page_only();' '                let _ = crate::managed_host_web::refuse_page_only();' \
+sin $'                return crate::managed_host_web::refuse_page_only();\n            }\n            let by = format!("page:{}", hex(&page.digest[..8]));' \
+  $'                let _ = crate::managed_host_web::refuse_page_only(); // knife\n            }\n            let by = format!("page:{}", hex(&page.digest[..8]));' \
   managed_hosts_answer_the_built_in_page_in_this_pairing_only
 # ---- B3 slice 3: host seats (claude only, no built-in, no settings file, fingerprinted with every host) ----
 so() { python3 -I scripts/knife.py crates/aib-seatopen/src/pipe.rs "$1" "$2" \
@@ -95,7 +96,7 @@ mw '        "persona_name": persona_name, "mode": "host", "hosts": hs,' '       
 mw '            .all(|h| crate::managed_test::handoff_target(&h.kind))' '            .any(|h| crate::managed_test::handoff_target(&h.kind))' \
   a_host_seat_ask_is_bound_to_every_host_and_the_whole_open
 # HB24 the window names only one of the hosts (bites the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead)
-ow '                each.join("、")' '                each.first().cloned().unwrap_or_default()' \
+ow $'                each.len(),\n                each.join("、")' $'                each.len(),\n                each.first().cloned().unwrap_or_default() // knife' \
   the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead
 # HB25 the token path opens a host seat (bites a_host_seat_opens_from_the_page_with_hosts_only)
 se '        from_page && hosts > 0' '        (from_page || !from_page) && hosts > 0' \

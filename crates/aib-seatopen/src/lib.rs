@@ -84,10 +84,37 @@ pub const MODES: &[&str] = &["dgrs", "safe"];
 /// claude seat with no built-in tool at all and no settings file (`--tools ""`,
 /// `--setting-sources ""`); its only reach is aibd's own tools, which run commands on the test
 /// containers the owner assigned it (fingerprint at open). Locally it is a safe seat.
-pub const SEAT_MODES: &[&str] = &["dgrs", "safe", "work", "host"];
+///
+/// `site` (管理網站, DESIGN-jn-siteseat-08de5-1202 r2; ebab8 12-02 00:37 A): a claude seat
+/// started as a `work` seat (its own folder, [`WORK_TOOLS`], refusals final) that aibd also
+/// gives its site tools. On Windows there is no OS sandbox: only claude's `--restricted` keeps
+/// the file tools in the folder (the page says so).
+pub const SEAT_MODES: &[&str] = &["dgrs", "safe", "work", "host", "site"];
+
+/// Whether `mode` is started as a work seat in its own folder (`work`, `site`).
+pub fn in_folder(mode: &str) -> bool {
+    mode == "work" || mode == "site"
+}
+
+/// Whether `mode`'s `--settings` holds claude's sandbox (`unix` = this build is unix): a work
+/// seat always (on Windows claude then refuses to start: c2f0b 12-02 00:46, held tight); a site
+/// seat only where the sandbox runs. On Windows a site seat has no command to sandbox (no Bash,
+/// [`SITE_BUILTINS`]) and is given [`SITE_WIN_SETTINGS`] (3e53b / ebab8 12-02 00:4x).
+pub fn sandboxed(mode: &str, unix: bool) -> bool {
+    mode == "work" || (mode == "site" && unix)
+}
+
+/// A site seat's `--settings` on Windows: no sandbox (claude refuses to start without a working
+/// one), reads outside its folder still refused; `--restricted` and [`SITE_BUILTINS`] unchanged.
+pub const SITE_WIN_SETTINGS: &str =
+    r#"{"permissions":{"blockReadsOutsideWorkingDirectories":true}}"#;
 
 /// W1: the built-ins a `work` seat has (`--tools`).
 pub const WORK_TOOLS: &str = "Read,Glob,Grep,Edit,Write,Bash";
+
+/// A `site` seat's built-ins (3e53b on ebab8 12-02 00:37 A, condition 1): the file tools only;
+/// no Bash, PowerShell or WebFetch is named, so none is there to allow.
+pub const SITE_BUILTINS: &str = "Read,Glob,Grep,Edit,Write";
 
 /// W1 condition 5 (5d33a CHECK-preview-work-seat, PREREAD-worktierpv2 M2): a work seat's
 /// commands run in claude's own sandbox, never outside it (`failIfUnavailable`,
@@ -231,8 +258,8 @@ pub fn net_now(mode: &str, work_blocked: bool) -> (&'static str, &'static str) {
     match mode {
         "safe" => ("none", "不能上網(沒有任何工具)"),
         "host" => ("host", "只能經 aibd 連指派給你的測試容器"),
-        "work" if work_blocked => ("blocked", "不能上網(沙盒擋住)"),
-        "work" => ("open", "可以上網"),
+        "work" | "site" if work_blocked => ("blocked", "不能上網(沙盒擋住)"),
+        "work" | "site" => ("open", "可以上網"),
         "dgrs" => ("open", "可以上網"),
         _ => ("unknown", "這一版還沒有說明"),
     }
@@ -252,6 +279,9 @@ pub fn mode_note(mode: &str, work_blocked: bool) -> String {
         ),
         "work" => format!(
             "你這一席是【工作】模式:只能在自己的資料夾改檔、只能跑下面列的指令;{net}。"
+        ),
+        "site" => format!(
+            "你這一席是【管理網站】模式:只能在自己的資料夾讀寫檔案，不能跑指令;對網站只能用 site_* 工具(推程式要主人開推送窗);{net}。"
         ),
         "dgrs" => format!(
             "你這一席是【完全權限】模式:能改這台電腦上你這個帳號能改的檔、能跑任何指令;{net};完全權限模式由主人在這台打開。"

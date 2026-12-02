@@ -27,8 +27,8 @@ pg crates/aibd/src/seat_input.rs \
    '        Caller::StartupToken if false => return crate::ctl_read::act(st, body).await, // knife'
 # CR4 a card's gate is asked twice in a second
 pg crates/aibd/src/ez2_host.rs \
-   '        if !take_turn(&row.id, std::time::Instant::now()) {' \
-   '        if !take_turn(&row.id, std::time::Instant::now()) && row.id.is_empty() { // knife'
+   '    if !take_turn(&row.id, std::time::Instant::now()) {' \
+   '    if !take_turn(&row.id, std::time::Instant::now()) && row.id.is_empty() { // knife'
 # CR5 the event keeps what was asked
 pg crates/aibd/src/ctl_read.rs \
    '        payload: json!({"type": kind, "status": status, "caller": "startup_token"}),' \

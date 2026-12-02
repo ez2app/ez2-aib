@@ -17,8 +17,8 @@ python3 -I scripts/knife.py crates/aib-sys/src/hello_ncrypt.rs \
   -- cargo test -p aib-sys --locked --lib the_passport_key_is_made_and_probed_with_the_gesture_required
 # GR3 the key is made without the gesture flag
 python3 -I scripts/knife.py crates/aib-sys/src/hello_ncrypt.rs \
-  '            NCRYPT_PIN_CACHE_IS_GESTURE_REQUIRED_PROPERTY,' \
-  '            NCRYPT_USE_CONTEXT_PROPERTY, // knife' \
+  '            set_u32(&k, NCRYPT_PIN_CACHE_IS_GESTURE_REQUIRED_PROPERTY, 1)' \
+  '            set_u32(&k, NCRYPT_USE_CONTEXT_PROPERTY, 1) // knife' \
   --expect-fail the_passport_key_is_made_and_probed_with_the_gesture_required \
   -- cargo test -p aib-sys --locked --lib the_passport_key_is_made_and_probed_with_the_gesture_required
 # GR4 a signature no longer reads the gesture flag first (3e53b REVIEW fc543b4b L1)

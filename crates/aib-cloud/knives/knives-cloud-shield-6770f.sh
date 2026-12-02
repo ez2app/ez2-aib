@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# aib-knives: job=cloud-knives
+# SH1-SH27 (6770f 12-02, plan A, ebab8 10:07 / 10:28, 3e53b 10:08): the text check of the entry file names every
+# platform block without the Cloudflare-only guard (one missing = refused), a wildcard name, an unmarked site, the
+# snippet missing / different / after a site, the catch-all not last once, and words that make the source forgeable;
+# guard_blocks wraps every platform block but a live own domain's and leaves guarded ones alone. SH14-SH23 (3e53b
+# e17b31fbf3 M1 / L2): a live own domain's block is left out only under the names the tables give it (domain, or
+# domain and www.domain), a code given twice is not; braces inside the route never close it early or stay open.
+# Each knife, put in, must turn its test red. Run from the repo root.
+set -eo pipefail
+set -eu
+sh() { python3 -I scripts/knife.py crates/aib-cloud/src/shield.rs "$1" "$2" --expect-fail "shield::tests::$3" \
+         -- cargo test -p aib-cloud --locked --lib "shield::tests::$3"; }
+# SH1 the guard not the route's first line still counts as guarded
+sh '        if *g == guard && inner.iter().all(|l| l.starts_with("\t\t") || l.is_empty()));' \
+   '        if (*g == guard || g.starts_with("\t\t")) && inner.iter().all(|l| l.starts_with("\t\t") || l.is_empty())); // knife' \
+   one_block_without_the_guard_is_named
+# SH2 something answering between two routes, at the site level, still counts as guarded
+sh '        if *g == guard && inner.iter().all(|l| l.starts_with("\t\t") || l.is_empty()));' \
+   '        if *g == guard && inner.iter().all(|l| l.starts_with('"'"'\t'"'"') || l.is_empty())); // knife' \
+   one_block_without_the_guard_is_named
+# SH3 a snippet with other ranges passes
+sh '        (1, 1) => {}' \
+   '        (_, 1) => {} // knife' \
+   the_snippet_must_be_there_once_with_the_dated_ranges
+# SH4 the snippet after a site passes
+sh '        if snippet_at.is_some_and(|s| s > i) {' \
+   '        if snippet_at.is_some_and(|s| s > i + 99) { // knife' \
+   the_snippet_must_be_there_once_with_the_dated_ranges
+# SH5 a wildcard block passes
+sh "        if names.contains('*') {" \
+   '        if names.contains("**") { // knife' \
+   names_the_guard_cannot_cover_are_refused
+# SH6 a site block without a marker passes
+sh '            out.push(found(names, "unmarked_site"));' \
+   '            let _ = names; // knife' \
+   names_the_guard_cannot_cover_are_refused
+# SH7 a refused word (trusted_proxies, proxy_protocol, client_ip, on_demand, tls internal) passes
+sh '        if caddyfile.contains(word) {' \
+   '        if caddyfile.contains(word) && word.is_empty() { // knife' \
+   names_the_guard_cannot_cover_are_refused
+# SH8 one platform block without the guard passes (missing one = refused)
+sh '        if !guarded(&b.body) && !own_exempt(caddyfile, own_live, code, b.head) {' \
+   '        if !guarded(&b.body) && own_exempt(caddyfile, own_live, code, b.head) { // knife' \
+   one_block_without_the_guard_is_named
+# SH9 a live own domain's block is checked like a platform block
+sh '        if !guarded(&b.body) && !own_exempt(caddyfile, own_live, code, b.head) {' \
+   '        if !guarded(&b.body) && !own_exempt(caddyfile, &[], code, b.head) { // knife' \
+   one_block_without_the_guard_is_named
+# SH10 the catch-all twice passes
+sh '    let catchall_last = caddyfile.matches(CATCHALL_BLOCK).count() == 1' \
+   '    let catchall_last = caddyfile.matches(CATCHALL_BLOCK).count() >= 1 // knife' \
+   the_catch_all_is_the_last_block_once
+# SH11 the catch-all before a site passes
+sh '        && caddyfile.trim_end().ends_with(CATCHALL_BLOCK.trim_end());' \
+   '        && !caddyfile.is_empty(); // knife' \
+   the_catch_all_is_the_last_block_once
+# SH12 guard_blocks leaves the platform's old blocks as they are
+sh '        let platform = code.is_some_and(|c| !own_exempt(caddyfile, own_live, c, l.trim_end()));' \
+   '        let platform = code.is_some_and(|c| !own_exempt(caddyfile, own_live, c, l.trim_end()) && c.is_empty()); // knife' \
+   guard_blocks_wraps_old_blocks_and_keeps_their_lines
+# SH13 guard_blocks wraps a block that is already guarded a second time
+sh '        if platform && !guarded(&body) {' \
+   '        if platform { // knife' \
+   guard_blocks_wraps_old_blocks_and_keeps_their_lines
+# SH14 a code the tables give twice is left out
+sh '    let (Some((_, domain)), None) = (rows.next(), rows.next()) else {' \
+   '    let (Some((_, domain)), _) = (rows.next(), rows.next()) else { // knife' \
+   an_own_block_is_left_out_only_with_the_tables_names
+# SH15 an own block with one more name, a platform name, is left out (ebab8 10:37)
+sh '    names == [*domain] || names == [*domain, www.as_str()]' \
+   '    names == [*domain] || (names.len() == 2 && !www.is_empty()) // knife' \
+   an_own_block_is_left_out_only_with_the_tables_names
+# SH16 a block with only the www name, or any one name, is left out
+sh '    names == [*domain] || names == [*domain, www.as_str()]' \
+   '    names.len() == 1 || names == [*domain, www.as_str()] // knife' \
+   an_own_block_is_left_out_only_with_the_tables_names
+# SH17 a name given twice after the pair is left out
+sh '    names == [*domain] || names == [*domain, www.as_str()]' \
+   '    names == [*domain] || names.starts_with(&[*domain, www.as_str()]) // knife' \
+   an_own_block_is_left_out_only_with_the_tables_names
+# SH18 a code the tables list is named block_not_guarded, not own_names_differ
+sh '            let listed = own_live.iter().any(|(c, _)| *c == code);' \
+   '            let listed = own_live.is_empty() && code.is_empty(); // knife' \
+   an_own_block_is_left_out_only_with_the_tables_names
+# SH19 the www name is not among the hosts Caddy's reading leaves out
+sh '        out.push(alloc::format!("www.{d}"));' \
+   '        // knife' \
+   an_own_block_is_left_out_only_with_the_tables_names
+# SH20 a brace that closes the route early passes
+sh '            if depth < 0 {' \
+   '            if depth < -99 { // knife' \
+   a_route_closed_early_is_not_guarded
+# SH21 a route left open passes
+sh '    depth == 0' \
+   '    depth >= 0 // knife' \
+   a_route_closed_early_is_not_guarded
+# SH22 a brace inside quotes counts
+sh "                '\"' => quoted = !quoted," \
+   "                '\"' => quoted = false, // knife" \
+   a_route_closed_early_is_not_guarded
+# SH23 guard_blocks leaves an own code's block with other names unguarded
+sh '        let platform = code.is_some_and(|c| !own_exempt(caddyfile, own_live, c, l.trim_end()));' \
+   '        let platform = code.is_some_and(|c| !own_exempt(caddyfile, own_live, c, "own.example")); // knife' \
+   an_own_block_is_left_out_only_with_the_tables_names
+# SH24 an own marker on two blocks is left out (f163c / ebab8 10:37)
+sh '    if !marked_once(caddyfile, code) {' \
+   '    if !marked_once(caddyfile, code) && code.is_empty() { // knife' \
+   an_own_block_is_left_out_only_with_the_tables_names
+# SH25 an own marker on two blocks is named own_names_differ, not own_marker_twice
+sh '            } else if marked_once(caddyfile, code) {' \
+   '            } else if !code.is_empty() { // knife' \
+   an_own_block_is_left_out_only_with_the_tables_names
+# SH26 a one-time block left in the file is not named (ebab8 10:47 / 10:48: one left behind is a finding)
+sh '            out.push(found(code, "reach_left"));' \
+   '            let _ = code; // knife' \
+   a_reach_block_is_named_while_it_is_there
+# SH27 a second one-time block goes on top of one left behind
+sh "    if one.len() != 1 || block.starts_with('#') || !reach_left(caddyfile).is_empty() {" \
+   "    if one.len() != 1 || block.starts_with('#') { // knife" \
+   a_reach_block_is_named_while_it_is_there

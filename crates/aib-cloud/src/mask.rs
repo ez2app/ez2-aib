@@ -140,13 +140,18 @@ pub const PROC_HIDE: &[&str] = &[
 /// the mask must never be why a customer's site is down.
 pub const HOOK_LINE: &str = "lxc.hook.mount: /usr/local/sbin/ez2-ct-mask-hook";
 
-/// The wrapper [`HOOK_LINE`] names: the last start's verdict removed first (the verdict
-/// file is on the host and outlives a restart: a hook that cannot run, or is cut off by
-/// the time limit, must not leave an old `ok` standing — c477a, #642 seg. 1 M1), a time
-/// limit, and exit 0 whatever happens. The hook
-/// leaves its verdict in a file for `site verify` to read; a wrapper that could not even
-/// start the binary leaves none, which reads as not masked.
-pub const HOOK_WRAPPER: &str = "#!/bin/sh\n# installed by aib-cloud-host; see aib_cloud::mask\n# the verdict of an earlier start must not stand for this one\ncase \"${LXC_NAME:-}\" in ''|*[!0-9]*) ;; *) rm -f \"/run/ez2-cloud/mask/$LXC_NAME/result\" ;; esac\n/usr/bin/timeout 20 /usr/local/sbin/aib-cloud-host ct mask >/dev/null 2>&1\nexit 0\n";
+/// The wrapper [`HOOK_LINE`] names: a time limit, and exit 0 whatever happens. The hook
+/// itself writes nothing on the host (it runs as the container's root, which must not be
+/// able to write anything another container reads — 3e53b 12-01 23:3x); whether the covers
+/// are in place is measured from the host by root ([`PREPARED`], `ct mask-measure`).
+pub const HOOK_WRAPPER: &str = "#!/bin/sh\n# installed by aib-cloud-host; see aib_cloud::mask\n/usr/bin/timeout 20 /usr/local/sbin/aib-cloud-host ct mask >/dev/null 2>&1\nexit 0\n";
+
+/// Where the host's root prepares, before a CT starts, the files the hook mounts over
+/// the CT's `/proc` and `/sys` (`<PREPARED>/<ct>/`): directories 0755 and files 0644,
+/// owned by the host's root, so a container's root can read them and write none. Not
+/// under `/run` (gone at a restart of the host: every CT would start unmasked) and not
+/// under `/var/lib/ez2-cloud` (0700: the container's root cannot pass through it).
+pub const PREPARED: &str = "/var/lib/ez2-host-state/mask";
 
 /// Other full views of `/proc` and `/sys` a container has and that must be covered too:
 /// with nesting on, the runtime keeps an unmasked copy of each for nested containers
@@ -337,23 +342,25 @@ pub const CONFIG_STEP: crate::sitecreate::CreateStep = crate::sitecreate::Create
 /// When the files inside the CT are written while a site is opened: with the site's other
 /// secrets and settings, before [`crate::sitecreate::CreateStep::Edge`] makes it reachable.
 ///
-/// The CT already runs by then (`Start` comes before `Identity`): a file under
-/// `/etc/sysctl.d` is only read at the next start. So the step that writes
-/// [`SYSCTL_FILE`] then runs [`SYSCTL_APPLY`] inside the CT and reads
-/// `/proc/sys/user/max_user_namespaces` back ([`userns_closed`] must say `Some(true)`) —
-/// or restarts the CT before `Edge`. A step that wrote the file and read nothing back has
-/// not closed anything (c477a, ct-mask2 L2). The same goes for a site that is already
-/// open when the mask is put on it.
+/// The CT already runs by then (`Start` comes before `Identity`). The user-namespace limit
+/// is not one of these files: the hook writes it at every start ([`USERNS_LIMIT`]) and
+/// this step reads it back and tries it ([`USERNS_TRY`]) before `Edge`.
 pub const FILES_STEP: crate::sitecreate::CreateStep = crate::sitecreate::CreateStep::Identity;
 
 /// Inside the CT: no new user namespaces for anyone in it. A site user who can make one
 /// can mount a new `/proc` or `/sys` of their own, and the covers are not on those.
-/// Written inside the CT (its own root sets its own limit), so the CT's configuration
-/// carries no key `site drift` would call drift.
-pub const SYSCTL_FILE: &str = "/etc/sysctl.d/90-ez2-mask.conf";
-
-/// What makes [`SYSCTL_FILE`] count in a CT that already runs (run inside it, as its root).
-pub const SYSCTL_APPLY: &str = "sysctl -p /etc/sysctl.d/90-ez2-mask.conf";
+///
+/// The hook writes `0` here at every start of the CT (create r8 12-02: inside a running
+/// unprivileged CT `/proc/sys` is mounted read-only, so a `sysctl -p` there can never set
+/// it; and Proxmox refuses `lxc.sysctl.user.*` in a CT's configuration). The hook runs in
+/// the CT's own user namespace as its root, before the runtime locks `/proc/sys`; the
+/// `user.*` limits are kept per user namespace, so what it sets is the CT's own limit and
+/// never the host's: a process that is not in the CT's namespace has no right to change
+/// the host's (host uid 100000 holds no capability there) and is refused. It is set again
+/// at every start, so it holds after a restart; the CT's root cannot raise it later, its
+/// `/proc/sys` being read-only. Measured by the host, never taken from the hook:
+/// [`userns_closed`] on what this reads inside the CT, and [`USERNS_TRY`].
+pub const USERNS_LIMIT: &str = "/proc/sys/user/max_user_namespaces";
 
 /// Whether `/proc/sys/user/max_user_namespaces`, read inside the CT, says no new user
 /// namespaces: `Some(true)` for 0, `Some(false)` for another number, `None` for anything
@@ -362,9 +369,22 @@ pub fn userns_closed(proc_value: Option<&str>) -> Option<bool> {
     proc_value?.trim().parse::<u64>().ok().map(|n| n == 0)
 }
 
-/// The text of [`SYSCTL_FILE`].
-pub const SYSCTL_TEXT: &str =
-    "# installed by aib-cloud-host; see aib_cloud::mask\nuser.max_user_namespaces = 0\n";
+/// Run inside the CT by its root (`sh -c`): an unprivileged user (uid and gid 65534) tries
+/// to make a user namespace. Prints one word: `refused` (the kernel said no space: the
+/// limit is 0), `made` (it worked: the CT is open), `missing` (no `setpriv` or `unshare`
+/// to try with) or `other` (refused for another reason: not a reading of the limit).
+pub const USERNS_TRY: &str = "command -v setpriv >/dev/null 2>&1 && command -v unshare >/dev/null 2>&1 || { echo missing; exit 0; }; out=$(LC_ALL=C setpriv --reuid=65534 --regid=65534 --clear-groups -- unshare -U true 2>&1) && { echo made; exit 0; }; case $out in *'No space left on device'*) echo refused;; *) echo other;; esac";
+
+/// What [`USERNS_TRY`] printed: `Some(true)` refused by the limit, `Some(false)` a user
+/// namespace was made, `None` anything else (nothing to try with, another refusal, more
+/// or other words) — not a reading either way.
+pub fn userns_try_refused(out: Option<&str>) -> Option<bool> {
+    match out?.trim() {
+        "refused" => Some(true),
+        "made" => Some(false),
+        _ => None,
+    }
+}
 
 /// Inside the CT: present (empty), the platform leaves `/etc/hosts` alone at each start
 /// instead of writing its own block — which carries the platform's name and the host's
@@ -925,7 +945,6 @@ mod tests {
 
     #[test]
     fn the_ct_files_say_only_what_they_must() {
-        assert!(SYSCTL_TEXT.contains("user.max_user_namespaces = 0\n"));
         let h = hosts_text("s-abc123").unwrap();
         assert!(h.contains("127.0.1.1\ts-abc123\n"));
         for word in ["PVE", "ts.net", "tail"] {
@@ -951,7 +970,6 @@ mod tests {
             MOTD_TEXT,
             ISSUE_TEXT,
             TIMESYNCD_TEXT,
-            SYSCTL_TEXT,
             h.as_str(),
         ] {
             for word in ["PVE", "ts.net", "tail", "vendor-x"] {
@@ -1039,7 +1057,19 @@ mod tests {
         assert_eq!(userns_closed(Some("63289\n")), Some(false));
         assert_eq!(userns_closed(Some("")), None);
         assert_eq!(userns_closed(None), None);
-        assert!(SYSCTL_APPLY.ends_with(SYSCTL_FILE));
+        assert_eq!(USERNS_LIMIT, "/proc/sys/user/max_user_namespaces");
+        assert_eq!(userns_try_refused(Some("refused\n")), Some(true));
+        assert_eq!(userns_try_refused(Some("made\n")), Some(false));
+        for other in ["missing", "other", "", "refused made", "Refused"] {
+            assert_eq!(userns_try_refused(Some(other)), None, "{other:?}");
+        }
+        assert_eq!(userns_try_refused(None), None);
+        // an unprivileged user tries, in the C locale, and only the limit's own refusal counts
+        assert!(
+            USERNS_TRY.contains("--reuid=65534 --regid=65534 --clear-groups -- unshare -U true")
+        );
+        assert!(USERNS_TRY.contains("LC_ALL=C "));
+        assert!(USERNS_TRY.contains("*'No space left on device'*) echo refused"));
     }
 
     #[test]

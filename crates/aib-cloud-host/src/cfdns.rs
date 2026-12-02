@@ -285,10 +285,20 @@ fn curl_config(creds: &Creds, call: &CfCall, body: Option<&str>) -> String {
 
 /// The argument list: nothing but the program and "read the rest from standard input".
 pub fn curl_argv() -> Vec<String> {
-    ["curl", "-K", "-"]
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect()
+    // ebab8 06:19: the full path (HostRunner gives it an empty environment), no curlrc,
+    // https only, no proxy; the rest still only from standard input
+    [
+        crate::dns_check::CURL,
+        "--proto",
+        "=https",
+        "--noproxy",
+        "*",
+        "-K",
+        "-",
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .collect()
 }
 
 /// Cloudflare through a runner, for one site.
@@ -860,6 +870,13 @@ pub fn dns_step(
     sitedns::ssl_mode(&ssl).map_err(|w| format!("{w}: the SSL mode of {}", zone.name))?;
     let names: Vec<&str> = spec.hosts.iter().map(String::as_str).collect();
     let before = listing(&mut cf, &zone.id)?;
+    // Customer operations set this in their host-owned opening record. The DNS
+    // step runs under the opening lock; only a recorded DNS attempt may resume.
+    if record["customer_site_operation"] == true && record.get("dns").is_none() {
+        sitedns::require_unused_names(&zone.name, &names, before.as_deref()).map_err(|code| {
+            format!("{code}: a requested DNS name is occupied or cannot be checked")
+        })?;
+    }
     let (target, entry_skipped) = sitedns::target_for(
         &zone,
         &names,
@@ -1451,6 +1468,8 @@ mod tests {
         let mut rec = opening();
         dns_step(&mut cf, &p, &spec(), &mut rec).unwrap();
         assert!(cf.argv.iter().all(|a| *a == curl_argv()));
+        // ebab8 06:19: full path, no curlrc first
+        assert_eq!(curl_argv()[0], crate::dns_check::CURL);
         assert!(cf
             .fed
             .iter()
@@ -1483,6 +1502,28 @@ mod tests {
         let e = dns_step(&mut cf, &p, &spec(), &mut opening()).unwrap_err();
         assert!(e.starts_with(sitedns::NAME_TAKEN), "{e}");
         assert_eq!(cf.adds(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_customer_opening_never_adds_over_an_existing_apex_record() {
+        let root = scratch("customer-apex-occupied");
+        let p = paths(&root);
+        let mut cf = FakeCf::new();
+        let mut spec = spec();
+        spec.hosts = vec!["example.com".into()];
+        cf.records.push(json!({
+            "id": RID, "type": "A", "name": "example.com", "content": ORIGIN,
+            "proxied": true, "comment": null
+        }));
+        let before = cf.records.clone();
+        let mut rec = opening();
+        rec["customer_site_operation"] = json!(true);
+        let error = dns_step(&mut cf, &p, &spec, &mut rec).unwrap_err();
+        assert!(error.starts_with(sitedns::NAME_TAKEN), "{error}");
+        assert_eq!(cf.adds(), 0);
+        assert_eq!(cf.records, before);
+        assert!(rec.get("dns").is_none());
         let _ = fs::remove_dir_all(&root);
     }
 

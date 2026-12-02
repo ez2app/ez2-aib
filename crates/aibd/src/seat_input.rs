@@ -107,7 +107,18 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::ez2_host::LIST,
     crate::ez2_host::RUN,
     crate::ez2_host::REMOVE,
+    crate::site_seat::PAGE_LIST,
+    crate::site_seat::PAGE_OPEN,
+    crate::site_seat::PAGE_END,
+    crate::site_op_web::CREATE_PLAN,
+    crate::site_op_web::ARCHIVE_PLAN,
+    crate::site_op_web::REMOVE_PLAN,
+    crate::site_op_web::APPLY,
+    crate::site_op_web::STATUS,
+    crate::site_op_web::GOLIVE,
     crate::site_register::KIND,
+    crate::owner_key_web::STATUS,
+    crate::owner_key_web::INIT,
     crate::test_host_web::REMOVE,
     crate::net_card_web::LIST,
     crate::net_card_web::ANSWER,
@@ -426,6 +437,10 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             if let Some(r) = crate::host_exec::host_seat_gate(&st, &key, &body).await {
                 return r;
             }
+            // 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): the same closed list, its site tools
+            if let Some(r) = crate::site_seat::site_seat_gate(&st, &key, &body).await {
+                return r;
+            }
             // N-now: by `type` (b4297 05:24 split); anything else stays seat_send's answer
             if matches!(
                 body.get("type").and_then(Value::as_str),
@@ -470,6 +485,17 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     );
                 };
                 return crate::host_exec::seat_act(st, &seat, body).await;
+            }
+            // 管理網站 seat: one line of the customer grammar to the host's entry, never a shell
+            if crate::site_seat::is_seat_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::site_seat::seat_act(st, &seat, body).await;
             }
             // G4 (DESIGN-trusted-g1g4 §1): a trusted seat reads a PR, its checks or a run
             if crate::gh_view::is_seat_act(&body) {
@@ -1211,8 +1237,70 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 _ => crate::ez2_host::remove(st, body, by).await,
             };
         }
+        // 管理網站 seat's push window (DESIGN-jn-siteseat-08de5-1202 r2; 3e53b L3): the built-in
+        // page in this pairing only; opening needs the owner's fingerprint, ending does not
+        Some(
+            k @ (crate::site_seat::PAGE_LIST
+            | crate::site_seat::PAGE_OPEN
+            | crate::site_seat::PAGE_END),
+        ) => {
+            if held_as_user_page(&page).await || page.carried {
+                return crate::ez2_host::refuse_page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return match k {
+                crate::site_seat::PAGE_LIST => crate::site_seat::list_act().await,
+                crate::site_seat::PAGE_OPEN => crate::site_seat::open_act(body, by).await,
+                _ => crate::site_seat::end_act(body).await,
+            };
+        }
+        // G3 (CONTRACT-jiangneng-site-ops-216d5-1201): a site opened / archived on an Ez2 host
+        // card; the built-in page in this pairing only, applying needs the owner's key
+        Some(
+            k @ (crate::site_op_web::CREATE_PLAN
+            | crate::site_op_web::ARCHIVE_PLAN
+            | crate::site_op_web::REMOVE_PLAN
+            | crate::site_op_web::APPLY
+            | crate::site_op_web::GOLIVE
+            | crate::site_op_web::STATUS),
+        ) => {
+            if held_as_user_page(&page).await || page.carried {
+                return crate::ez2_host::refuse_page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            use crate::site_op_sign::Action;
+            return match k {
+                crate::site_op_web::CREATE_PLAN => {
+                    crate::site_op_web::plan(st, body, Action::Create).await
+                }
+                crate::site_op_web::ARCHIVE_PLAN => {
+                    crate::site_op_web::plan(st, body, Action::Archive).await
+                }
+                crate::site_op_web::REMOVE_PLAN => {
+                    crate::site_op_web::plan(st, body, Action::Remove).await
+                }
+                crate::site_op_web::APPLY => crate::site_op_web::apply(st, body, by).await,
+                crate::site_op_web::GOLIVE => crate::site_op_web::golive(st, body, by).await,
+                _ => crate::site_op_web::status(st, body).await,
+            };
+        }
         // B4 (IFACE-site-first-6770f-1128 r1): the signed open-a-site sheet's container registered
         // as a test container; the built-in page in this pairing only, then the owner's fingerprint
+        // 「啟用本人驗證」(Andy 12-01 21:2x): this computer's owner key read or made; the built-in
+        // page in this pairing only, making it then needs the owner's check
+        Some(k @ (crate::owner_key_web::STATUS | crate::owner_key_web::INIT)) => {
+            if crate::managed_host_web::only_carried(held_as_user_page(&page).await, page.carried) {
+                return crate::managed_host_web::refuse_pair_carried();
+            }
+            if held_as_user_page(&page).await || page.carried {
+                return crate::managed_host_web::refuse_page_only();
+            }
+            if k == crate::owner_key_web::STATUS {
+                return crate::owner_key_web::status(st).await;
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::owner_key_web::init(st, body, by).await;
+        }
         Some(crate::site_register::KIND) => {
             if crate::managed_host_web::only_carried(held_as_user_page(&page).await, page.carried) {
                 return crate::site_register::pair_carried();

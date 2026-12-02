@@ -6,8 +6,8 @@
 set -eu
 # WHS1 outside the desktop session the key is read and checked anyway
 python3 -I scripts/knife.py crates/aibd/src/touch.rs \
-  '    session?;' \
-  '    let _ = session.is_ok(); // knife: no gate' \
+  $'    session?;\n    let key = load(&key_dir(data))?;' \
+  $'    let _ = session.is_ok(); // knife: no gate\n    let key = load(&key_dir(data))?;' \
   --expect-fail outside_the_desktop_session_the_key_is_never_read \
   -- cargo test -p aibd --locked --lib outside_the_desktop_session_the_key_is_never_read
 # WHS2 the start-up check is skipped after the gate (a weak key is taken)

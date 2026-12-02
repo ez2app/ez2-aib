@@ -42,7 +42,7 @@ k '<div class="amds">${mode}</div>${winHost && !(S.version && S.version.capabili
 # PGSF17
 k 's = (m) => (m === sel ? '\'' s'\'' : '\'''\''), can' 's = (m) => '\'''\'', can'
 # PGSF18
-k '<em class="adang d4">危險程度:最高</em></button>`; // S1b 5' '</button>`; // S1b 5'
+k '<em class="adang d4">危險程度:最高</em></button>${ssModeBtn(A)}`; // S1b 5' '</button>${ssModeBtn(A)}`; // S1b 5'
 # PGSF20
 k 'return n ? ` · ${n} 個人格` : personas().some(([u]) => personaBuiltin(u)) ? ` · 用${esc(pbW()[1])}的 ${esc(pbW()[0])}` : '\'' · <span class="apwarn">這台還沒有對應人格</span>'\''; }' 'return '\'''\''; }'
 # PGSF21

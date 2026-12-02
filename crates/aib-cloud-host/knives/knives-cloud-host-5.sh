@@ -74,8 +74,8 @@ hk gate.rs '    let before = std::fs::symlink_metadata(&path).ok()?;' \
    '    let before = std::fs::metadata(&path).ok()?; // knife' \
    a_table_not_kept_safe_refuses_everything
 # EG6 (90856 13) one vmid under two codes is taken
-hk gate.rs '            || out.iter().any(|c| shares(c, &ct))' \
-   '            || out.iter().any(|c| c.code == ct.code) // knife' \
+hk gate.rs '            || out.iter().any(|c| shares(c, &ct) || c.domain == ct.domain)' \
+   '            || out.iter().any(|c| c.code == ct.code || c.domain == ct.domain) // knife' \
    a_table_not_kept_safe_refuses_everything
 # EG7 (90856 12) an action with more words is taken
 hk gate.rs '        ["status"] => Some(Action::Status),' \
@@ -149,6 +149,18 @@ hk gate.rs '            Bound::Free => "serial_unknown",' \
 hk gate.rs '        Some((c, _)) if c.valid_before.saturating_sub(c.valid_after) > MAX_LIFE => "life_too_long",' \
    '        Some((c, _)) if c.valid_before.saturating_sub(c.valid_after) > MAX_LIFE * 1000 => "life_too_long", // knife' \
    only_a_code_the_sheet_bound_lets_anyone_in
+# EG25 (3e53b 12-02 L2 on c2f0b's bind fix) the installed gate binds a first login
+hk gate.rs '            bind_new: false, // live entry: a first login binds nothing' \
+   '            bind_new: true, // knife' \
+   the_installed_gate_binds_no_first_login
+# EG26 (f163c 12-02 L3) the entry writes its own bind_new back
+hk ez2gate.rs '        serials: gate::Serials::live(me),' \
+   '        serials: gate::Serials { bind_new: true, ..gate::Serials::live(me) }, // knife' \
+   the_installed_entry_takes_the_live_book
+# EG27 (f163c 12-02 L1) the temporary name loses the process count
+hk gate.rs '    format!(".tmp-{}-{n}-{nanos}", std::process::id())' \
+   '    { let _ = n; format!(".tmp-{}-{nanos}", std::process::id()) } // knife' \
+   two_binds_on_one_clock_reading_get_two_temporary_names
 # TC1 (PLAN-ez2-testcode-min §1, 6770f 14:54) the test certificate carries an extension (pty, forwarding…)
 hk testcode.rs '    put(&mut c, b""); // extensions: none' \
    '    put(&mut c, b"\0\0\0\x0apermit-pty\0\0\0\0"); // knife' \

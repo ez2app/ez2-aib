@@ -30,8 +30,9 @@ ck client.rs '        && edge(b.first())' \
    '        && b.first().is_some() // knife' \
    nothing_can_be_read_as_an_option
 # mask: a cpuinfo field nobody named reaches the container
-ck mask.rs '        _ => None,' \
-   '        _ => Some(value.into()), // knife' \
+# (anchor moved off `_ => None,`: 30a95860be added a second one in userns_try_refused)
+ck mask.rs '        | "cache_alignment" => Some(value.into()),' \
+   '        | "cache_alignment" => Some(value.into()), k if !k.is_empty() => Some(value.into()), // knife' \
    a_field_nobody_named_is_not_passed_on
 # mask: the real model name reaches the container
 ck mask.rs '        "model name" => Some(CPU_MODEL.into()),' \

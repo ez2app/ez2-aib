@@ -9,11 +9,11 @@ ng() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" \
   --expect-fail seats::tests::a_seat_gets_aibds_one_server_and_its_two_tools_only \
   -- cargo test -p aibd --locked --lib seats::tests::a_seat_gets_aibds_one_server_and_its_two_tools_only; }
 # NG1 the gate is on with no switch
-ng '    if gate && mode != "work" && mode != "host" {' \
-   '    if (gate || true) && mode != "work" && mode != "host" { // knife'
+ng '    if gate && !aib_seatopen::in_folder(mode) && mode != "host" {' \
+   '    if (gate || true) && !aib_seatopen::in_folder(mode) && mode != "host" { // knife'
 # NG2 a work seat gets a second --settings after its sandbox one
-ng '    if gate && mode != "work" && mode != "host" {' \
-   '    if gate && mode != "host" { // knife'
+ng '    if gate && !aib_seatopen::in_folder(mode) && mode != "host" {' \
+   '    if gate && mode != "site" && mode != "host" { // knife'
 # NG3 a data dir with a space is split by the hook's shell
 ng '    let cmd = format!("{} ctl now-gate --data-dir {}", q(aibd_exe), q(data_dir));' \
    '    let _ = &q; let cmd = format!("{} ctl now-gate --data-dir {}", aibd_exe, data_dir); // knife'
@@ -36,5 +36,5 @@ nw '    v["hooks"] = gate["hooks"].clone();' \
 nw '    v["hooks"] = gate["hooks"].clone();' \
    '    v = if v.is_object() { gate.clone() } else { v }; // knife'
 # NG8 any --settings value is taken, a file path included
-nw '                .is_ok_and(|v| v.get("sandbox").is_some())' \
-   '                .map_or(true, |_| true) // knife'
+nw '            && serde_json::from_str::<serde_json::Value>(&w[1]).is_ok_and(|v| {' \
+   '            && serde_json::from_str::<serde_json::Value>(&w[1]).map_or(true, |v| { // knife'

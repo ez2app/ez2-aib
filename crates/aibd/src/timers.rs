@@ -440,6 +440,32 @@ pub static EZ2_HOST_WAIT: Timer = Timer::operation(
     "only while one Ez2 host card's read-only action runs: re-check its ssh until it ends, stop it at 40 s (IFACE-ez2-host-card, c2f0b 11-30)",
 );
 
+/// f163c L1 (ebab8 12-02 03:4x): a site apply refused for its 1 s gate turn (nothing sent; the
+/// plan and the Hello signature are spent) waits one tick and asks again, at most 3 times.
+pub static SITE_APPLY_TURN_WAIT: Timer = Timer::operation(
+    "site_apply.turn_wait",
+    ms(1100),
+    secs(5),
+    "only while a site apply's gate call was refused for its 1 s turn (ez2_too_fast, nothing sent): wait 1.1 s and ask again, at most 3 times, stop at 5 s (f163c L1, 08de5 12-02)",
+);
+
+/// 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): one line to the host's entry account (a push
+/// carries its package on stdin).
+pub static SITE_SEAT_WAIT: Timer = Timer::operation(
+    "site_seat.wait",
+    ms(200),
+    secs(300),
+    "only while one site_* line runs on the host's entry: re-check its ssh until it ends, stop it at the line's limit (40 s a read, 300 s a push)",
+);
+
+/// 管理網站 seat: a push or an undo with no window waits for the owner to open one.
+pub static SITE_SEAT_OWNER: Timer = Timer::operation(
+    "site_seat.owner",
+    ms(500),
+    secs(120),
+    "only while a site push / undo waits for the owner's push window: re-check aibd's window list until one is open for that seat and site, or 120 s (DESIGN-jn-siteseat r2)",
+);
+
 /// 「加一台測試機」(b4297 11-21): one fixed command through the owner's login, or one status
 /// through aibd's key.
 pub static TEST_HOST_WAIT: Timer = Timer::operation(
@@ -509,6 +535,9 @@ pub static ALL: &[&Timer] = &[
     &RECEIPT_OWNER_WAIT,
     &RECEIPT_LINK_WAIT,
     &EZ2_HOST_WAIT,
+    &SITE_SEAT_WAIT,
+    &SITE_SEAT_OWNER,
+    &SITE_APPLY_TURN_WAIT,
     &TEST_HOST_WAIT,
     &MAIL_NUDGE_RECHECK,
     &TIME_SAVED_WAIT,

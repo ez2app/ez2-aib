@@ -23,7 +23,7 @@ et '        (Arg::Ct, Some(c)) if ct_ok(c) => Some(format!("{} {c}", a.name)),' 
    '        (Arg::Ct, Some(c)) if ct_ok(c) || !c.is_empty() => Some(format!("{} {c}", a.name)), // knife' \
    only_the_three_read_only_actions_reach_the_gate
 # ET4 the page is told a container row takes nothing
-et '"arg": match a.arg { Arg::None => "none", Arg::Ct => "ct", Arg::Domain => "site" },' \
-   '"arg": match a.arg { Arg::None => "none", Arg::Ct => "none", Arg::Domain => "site" }, // knife' \
+et '"arg": match a.arg { Arg::None => "none", Arg::Ct => "ct", Arg::Domain | Arg::AnyDomain => "site" },' \
+   '"arg": match a.arg { Arg::None => "none", Arg::Ct => "none", Arg::Domain | Arg::AnyDomain => "site" }, // knife' \
    the_card_actions_are_one_table_the_page_reads
 echo "KNIVES-OK ez2-acttable 4"

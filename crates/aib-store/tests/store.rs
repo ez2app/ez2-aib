@@ -22,11 +22,17 @@ fn migrations_apply_once_and_reopen_is_idempotent() {
     let db = dir.path().join("aibd.sqlite");
     {
         let s = Store::open(&db).unwrap();
-        assert_eq!(s.applied_migrations().unwrap(), vec![1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(
+            s.applied_migrations().unwrap(),
+            vec![1, 2, 3, 4, 5, 6, 7, 8]
+        );
         assert!(s.integrity_ok().unwrap());
     }
     let s = Store::open(&db).unwrap();
-    assert_eq!(s.applied_migrations().unwrap(), vec![1, 2, 3, 4, 5, 6, 7]);
+    assert_eq!(
+        s.applied_migrations().unwrap(),
+        vec![1, 2, 3, 4, 5, 6, 7, 8]
+    );
 }
 
 #[test]

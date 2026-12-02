@@ -1,0 +1,539 @@
+{
+	"apps": {
+		"http": {
+			"servers": {
+				"srv0": {
+					"listen": [
+						":443"
+					],
+					"routes": [
+						{
+							"match": [
+								{
+									"host": [
+										"site5.example.test",
+										"www.site5.example.test"
+									]
+								}
+							],
+							"handle": [
+								{
+									"handler": "subroute",
+									"routes": [
+										{
+											"handle": [
+												{
+													"handler": "headers",
+													"response": {
+														"deferred": true,
+														"delete": [
+															"Server",
+															"Via"
+														]
+													}
+												},
+												{
+													"handler": "subroute",
+													"routes": [
+														{
+															"handle": [
+																{
+																	"abort": true,
+																	"handler": "static_response"
+																}
+															],
+															"match": [
+																{
+																	"not": [
+																		{
+																			"remote_ip": {
+																				"ranges": [
+																					"__CF_RANGES__",
+																					"127.0.0.1/32",
+																					"::1/128"
+																				]
+																			}
+																		}
+																	]
+																}
+															]
+														},
+														{
+															"handle": [
+																{
+																	"handler": "headers",
+																	"response": {
+																		"deferred": true,
+																		"delete": [
+																			"Server",
+																			"Via",
+																			"X-Powered-By"
+																		]
+																	}
+																},
+																{
+																	"encodings": {
+																		"gzip": {},
+																		"zstd": {}
+																	},
+																	"handler": "encode",
+																	"prefer": [
+																		"zstd",
+																		"gzip"
+																	]
+																},
+																{
+																	"handler": "reverse_proxy",
+																	"headers": {
+																		"request": {
+																			"set": {
+																				"X-Real-Ip": [
+																					"{http.request.remote.host}"
+																				]
+																			}
+																		},
+																		"response": {
+																			"delete": [
+																				"Server",
+																				"X-Powered-By"
+																			]
+																		}
+																	},
+																	"upstreams": [
+																		{
+																			"dial": "10.77.0.15:80"
+																		}
+																	]
+																}
+															]
+														}
+													]
+												}
+											]
+										}
+									]
+								}
+							],
+							"terminal": true
+						},
+						{
+							"match": [
+								{
+									"host": [
+										"site6.example.test"
+									]
+								}
+							],
+							"handle": [
+								{
+									"handler": "subroute",
+									"routes": [
+										{
+											"handle": [
+												{
+													"handler": "headers",
+													"response": {
+														"deferred": true,
+														"delete": [
+															"Server",
+															"Via"
+														]
+													}
+												},
+												{
+													"handler": "subroute",
+													"routes": [
+														{
+															"handle": [
+																{
+																	"abort": true,
+																	"handler": "static_response"
+																}
+															],
+															"match": [
+																{
+																	"not": [
+																		{
+																			"remote_ip": {
+																				"ranges": [
+																					"__CF_RANGES__",
+																					"127.0.0.1/32",
+																					"::1/128"
+																				]
+																			}
+																		}
+																	]
+																}
+															]
+														},
+														{
+															"handle": [
+																{
+																	"handler": "headers",
+																	"response": {
+																		"deferred": true,
+																		"delete": [
+																			"Server",
+																			"Via",
+																			"X-Powered-By"
+																		]
+																	}
+																},
+																{
+																	"handler": "headers",
+																	"response": {
+																		"set": {
+																			"Cache-Control": [
+																				"no-store"
+																			]
+																		}
+																	}
+																},
+																{
+																	"handler": "headers",
+																	"response": {
+																		"set": {
+																			"Retry-After": [
+																				"3600"
+																			]
+																		}
+																	}
+																},
+																{
+																	"handler": "vars",
+																	"root": "/srv/errors"
+																}
+															]
+														},
+														{
+															"group": "group3",
+															"handle": [
+																{
+																	"handler": "rewrite",
+																	"uri": "/suspended.html"
+																}
+															]
+														},
+														{
+															"handle": [
+																{
+																	"handler": "file_server",
+																	"hide": [
+																		"/in/1-platform-guarded.Caddyfile"
+																	],
+																	"status_code": 503
+																}
+															]
+														}
+													]
+												}
+											]
+										}
+									]
+								}
+							],
+							"terminal": true
+						},
+						{
+							"match": [
+								{
+									"host": [
+										"site7.example.test"
+									]
+								}
+							],
+							"handle": [
+								{
+									"handler": "subroute",
+									"routes": [
+										{
+											"handle": [
+												{
+													"handler": "headers",
+													"response": {
+														"deferred": true,
+														"delete": [
+															"Server",
+															"Via"
+														]
+													}
+												},
+												{
+													"handler": "subroute",
+													"routes": [
+														{
+															"handle": [
+																{
+																	"abort": true,
+																	"handler": "static_response"
+																}
+															],
+															"match": [
+																{
+																	"not": [
+																		{
+																			"remote_ip": {
+																				"ranges": [
+																					"__CF_RANGES__",
+																					"127.0.0.1/32",
+																					"::1/128"
+																				]
+																			}
+																		}
+																	]
+																}
+															]
+														},
+														{
+															"handle": [
+																{
+																	"handler": "headers",
+																	"response": {
+																		"deferred": true,
+																		"delete": [
+																			"Server",
+																			"Via",
+																			"X-Powered-By"
+																		]
+																	}
+																},
+																{
+																	"handler": "headers",
+																	"response": {
+																		"set": {
+																			"Cache-Control": [
+																				"no-store"
+																			]
+																		}
+																	}
+																},
+																{
+																	"handler": "vars",
+																	"root": "/srv/quarantine"
+																}
+															]
+														},
+														{
+															"group": "group5",
+															"handle": [
+																{
+																	"handler": "rewrite",
+																	"uri": "/q.html"
+																}
+															]
+														},
+														{
+															"handle": [
+																{
+																	"handler": "file_server",
+																	"hide": [
+																		"/in/1-platform-guarded.Caddyfile"
+																	],
+																	"status_code": 503
+																}
+															]
+														}
+													]
+												}
+											]
+										}
+									]
+								}
+							],
+							"terminal": true
+						},
+						{
+							"handle": [
+								{
+									"handler": "subroute",
+									"routes": [
+										{
+											"handle": [
+												{
+													"abort": true,
+													"handler": "static_response"
+												}
+											]
+										}
+									]
+								}
+							],
+							"terminal": true
+						}
+					],
+					"errors": {
+						"routes": [
+							{
+								"match": [
+									{
+										"host": [
+											"site5.example.test",
+											"www.site5.example.test"
+										]
+									}
+								],
+								"handle": [
+									{
+										"handler": "subroute",
+										"routes": [
+											{
+												"handle": [
+													{
+														"handler": "subroute",
+														"routes": [
+															{
+																"handle": [
+																	{
+																		"handler": "headers",
+																		"response": {
+																			"deferred": true,
+																			"delete": [
+																				"Server"
+																			]
+																		}
+																	},
+																	{
+																		"body": "{http.error.status_code}",
+																		"handler": "static_response",
+																		"status_code": "{http.error.status_code}"
+																	}
+																]
+															}
+														]
+													}
+												]
+											}
+										]
+									}
+								],
+								"terminal": true
+							},
+							{
+								"match": [
+									{
+										"host": [
+											"site6.example.test"
+										]
+									}
+								],
+								"handle": [
+									{
+										"handler": "subroute",
+										"routes": [
+											{
+												"handle": [
+													{
+														"handler": "subroute",
+														"routes": [
+															{
+																"handle": [
+																	{
+																		"handler": "headers",
+																		"response": {
+																			"deferred": true,
+																			"delete": [
+																				"Server"
+																			]
+																		}
+																	},
+																	{
+																		"body": "{http.error.status_code}",
+																		"handler": "static_response",
+																		"status_code": "{http.error.status_code}"
+																	}
+																]
+															}
+														]
+													}
+												]
+											}
+										]
+									}
+								],
+								"terminal": true
+							},
+							{
+								"match": [
+									{
+										"host": [
+											"site7.example.test"
+										]
+									}
+								],
+								"handle": [
+									{
+										"handler": "subroute",
+										"routes": [
+											{
+												"handle": [
+													{
+														"handler": "subroute",
+														"routes": [
+															{
+																"handle": [
+																	{
+																		"handler": "headers",
+																		"response": {
+																			"deferred": true,
+																			"delete": [
+																				"Server"
+																			]
+																		}
+																	},
+																	{
+																		"body": "{http.error.status_code}",
+																		"handler": "static_response",
+																		"status_code": "{http.error.status_code}"
+																	}
+																]
+															}
+														]
+													}
+												]
+											}
+										]
+									}
+								],
+								"terminal": true
+							}
+						]
+					}
+				},
+				"srv1": {
+					"listen": [
+						":80"
+					],
+					"routes": [
+						{
+							"handle": [
+								{
+									"abort": true,
+									"handler": "static_response"
+								}
+							]
+						}
+					]
+				}
+			}
+		},
+		"tls": {
+			"automation": {
+				"policies": [
+					{
+						"issuers": [
+							{
+								"email": "ops@example.test",
+								"module": "acme"
+							},
+							{
+								"ca": "https://acme.zerossl.com/v2/DV90",
+								"email": "ops@example.test",
+								"module": "acme"
+							}
+						]
+					}
+				]
+			}
+		}
+	}
+}

@@ -536,6 +536,18 @@ pub const HOST_READS: [&str; 3] = [
 /// host_list / host_exec (B3 slice 4): a host seat's tools on its assigned test containers.
 pub const HOST_TOOLS: [&str; 2] = ["mcp__aibd__host_list", "mcp__aibd__host_exec"];
 
+/// 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): its site tools, and nothing of a shell.
+pub const SITE_TOOLS: [&str; 8] = [
+    "mcp__aibd__site_list",
+    "mcp__aibd__site_status",
+    "mcp__aibd__site_logs",
+    "mcp__aibd__site_push",
+    "mcp__aibd__site_push_list",
+    "mcp__aibd__site_push_undo",
+    "mcp__aibd__site_php_reload",
+    "mcp__aibd__site_cache_flush",
+];
+
 /// Whether a claude seat of `mode` is allowed [`RECEIPT_TOOL`].
 pub fn receipt_tool_for(mode: &str) -> bool {
     crate::receipt_run::mode_may_ask(Some(mode))
@@ -591,8 +603,11 @@ pub fn fold_gate_into_work_settings(argv: &mut [String], gate_json: &str) -> boo
     };
     let Some(i) = argv.windows(2).position(|w| {
         w[0] == "--settings"
-            && serde_json::from_str::<serde_json::Value>(&w[1])
-                .is_ok_and(|v| v.get("sandbox").is_some())
+            && serde_json::from_str::<serde_json::Value>(&w[1]).is_ok_and(|v| {
+                v.get("sandbox").is_some()
+                    || v.pointer("/permissions/blockReadsOutsideWorkingDirectories")
+                        .is_some()
+            })
     }) else {
         return false;
     };
@@ -637,8 +652,10 @@ pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> boo
 
 /// What a work seat's sandbox is read-denied under aibd's data folder whether or not it is
 /// there yet (the listing below covers what is there when the seat starts).
-pub const WORK_DENY_NAMES: [&str; 14] = [
+pub const WORK_DENY_NAMES: [&str; 15] = [
     "trusted",
+    // 管理網站 seats' site lists (site_seat::DIR; 3e53b 12-02 00:49)
+    "sitedev",
     "pair-key",
     "pair-key-pin.json",
     "sites",
@@ -733,6 +750,94 @@ pub fn deny_rest_in_work_settings(argv: &mut [String], data_dir: &str, cwd: &str
         return false;
     };
     add_deny_read(argv, &paths)
+}
+
+/// A site seat on Windows (no sandbox, `aib_seatopen::SITE_WIN_SETTINGS`; 3e53b 12-02 00:49):
+/// the same closed list as [`deny_rest_in_work_settings`], as `permissions.deny` rules
+/// `Read` / `Edit` / `Write` on each path and everything under it: a second way of judging
+/// beside `blockReadsOutsideWorkingDirectories` (a junction, case or prefix one of them reads
+/// wrong, the other still holds). `false`: not added, and the seat does not open.
+pub fn deny_site_win_settings(argv: &mut [String], data_dir: &str, cwd: &str) -> bool {
+    let (Ok(data_real), Ok(cwd_real)) =
+        (std::fs::canonicalize(data_dir), std::fs::canonicalize(cwd))
+    else {
+        return false;
+    };
+    let Some(home) = home_dir(|k| std::env::var(k).ok()) else {
+        return false;
+    };
+    let list = |d: &std::path::Path| -> Option<Vec<std::ffi::OsString>> {
+        std::fs::read_dir(d)
+            .ok()?
+            .map(|e| e.ok().map(|e| e.file_name()))
+            .collect()
+    };
+    let Some(paths) = work_deny_list(&data_real, &cwd_real, Some(&home), &list) else {
+        return false;
+    };
+    add_deny_rules(argv, &paths)
+}
+
+/// A path as claude's permission rules write an absolute one: `//` then the path with `/`
+/// (`C:\Users\a` → `//c/Users/a`; `/Users/a` → `//Users/a`); a `\\?\` prefix dropped.
+pub fn rule_path(p: &str) -> String {
+    let p = p.strip_prefix(r"\\?\").unwrap_or(p);
+    let b = p.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        let rest = p[2..].replace('\\', "/");
+        return format!("//{}{}", (b[0] as char).to_ascii_lowercase(), rest);
+    }
+    format!("/{}", p.replace('\\', "/"))
+}
+
+/// `paths` added as `Read` / `Edit` / `Write` deny rules (the path, and all under it) to
+/// `permissions.deny` of the `--settings` value that holds `permissions`, each once.
+pub fn add_deny_rules(argv: &mut [String], paths: &[String]) -> bool {
+    let Some(i) = argv.windows(2).position(|w| {
+        w[0] == "--settings"
+            && matches!(
+                serde_json::from_str::<serde_json::Value>(&w[1]),
+                Ok(v) if v.get("permissions").is_some_and(serde_json::Value::is_object)
+            )
+    }) else {
+        return false;
+    };
+    let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&argv[i + 1]) else {
+        return false;
+    };
+    let Some(perm) = v
+        .get_mut("permissions")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return false;
+    };
+    let deny = perm
+        .entry("deny")
+        .or_insert_with(|| serde_json::Value::Array(Vec::new()));
+    let Some(deny) = deny.as_array_mut() else {
+        return false;
+    };
+    for p in paths {
+        // Windows names are case-blind; if claude compares rules by case, an all-lower copy
+        // keeps a re-cased path denied too (3e53b 00:51)
+        let r0 = rule_path(p);
+        let mut rs = vec![r0.clone()];
+        if r0.to_lowercase() != r0 {
+            rs.push(r0.to_lowercase());
+        }
+        for (tool, r) in ["Read", "Edit", "Write"]
+            .into_iter()
+            .flat_map(|t| rs.iter().map(move |r| (t, r)))
+        {
+            for rule in [format!("{tool}({r})"), format!("{tool}({r}/**)")] {
+                if !deny.iter().any(|d| d.as_str() == Some(rule.as_str())) {
+                    deny.push(serde_json::Value::String(rule));
+                }
+            }
+        }
+    }
+    argv[i + 1] = v.to_string();
+    true
 }
 
 /// `paths` added to `sandbox.filesystem.denyRead` of the `--settings` value that holds
@@ -860,7 +965,7 @@ pub fn talk_args(config_path: &str, mode: &str) -> Vec<String> {
 pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> {
     // C18 (3e53b 20:29 condition 4a): a host seat talks to nobody; it keeps three reads of the
     // owner's words and its host tools (aibd refuses the rest, host_exec::host_seat_gate)
-    let mut allowed: Vec<&str> = if mode == "host" {
+    let mut allowed: Vec<&str> = if mode == "host" || mode == crate::site_seat::MODE {
         HOST_READS.to_vec()
     } else {
         TALK_TOOLS.to_vec()
@@ -879,8 +984,18 @@ pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> 
     if crate::host_exec::mode_may_exec(Some(mode)) {
         allowed.extend(HOST_TOOLS);
     }
+    if crate::site_seat::mode_may_site(Some(mode)) {
+        allowed.extend(SITE_TOOLS);
+    }
     if mode == "work" {
         allowed.extend(aib_seatopen::WORK_ALLOWED);
+    } else if mode == crate::site_seat::MODE {
+        // 3e53b condition 1: the file tools of the work list, no command at all
+        allowed.extend(
+            aib_seatopen::WORK_ALLOWED
+                .iter()
+                .filter(|t| !t.starts_with("Bash")),
+        );
     }
     let mut a: Vec<String> = vec![
         "--mcp-config".into(),
@@ -892,7 +1007,7 @@ pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> 
     // its sandbox comes in its own `--settings` (aib-seatopen pipe.rs), and a second one could
     // take that one's place: its hooks go into that one ([`fold_gate_into_work_settings`]).
     // C18: nor a host seat's, which writes no status line (seat_now is refused to it)
-    if gate && mode != "work" && mode != "host" {
+    if gate && !aib_seatopen::in_folder(mode) && mode != "host" {
         a.push("--settings".into());
         a.push(
             gate_settings_path(std::path::Path::new(config_path))
@@ -1452,6 +1567,10 @@ struct RawOpen {
     /// (closed comparison `test_container`); never from a body, so the token path opens none.
     #[serde(skip)]
     hosts: Vec<String>,
+    /// 管理網站 seat (DESIGN-jn-siteseat r2): its site codes, checked and fingerprinted by
+    /// [`page_open`]; never from a body.
+    #[serde(skip)]
+    sites: Vec<String>,
 }
 
 /// A refused open: `invalid_request` with a stable `reason` a screen picks its words by
@@ -1560,7 +1679,10 @@ fn open_refused_early(provider: &str, mode: &str, in_preview: bool) -> Option<Re
         ));
     }
     if !aib_seatopen::SEAT_MODES.contains(&mode) {
-        return Some(Refusal("mode", "mode must be dgrs, safe, work or host"));
+        return Some(Refusal(
+            "mode",
+            "mode must be dgrs, safe, work, host or site",
+        ));
     }
     // S89-live-2 (5d33a wave 2 B5): a provider that starts, but not in this mode (codex is
     // safe only), is refused here too, before anything is written; the page only greys it
@@ -2016,6 +2138,10 @@ struct PageOpen {
     /// every one (its ticket comes back in `ticket`).
     #[serde(default)]
     hosts: Vec<String>,
+    /// 管理網站 seat: with `mode: "site"`, its site codes (1–16); the owner's fingerprint names
+    /// every one.
+    #[serde(default)]
+    sites: Vec<String>,
 }
 
 /// `POST /api/v1/act {type: "seat_open", provider, mode, persona_uid, model?, idem_key}` from a
@@ -2153,6 +2279,12 @@ pub async fn page_open(
     // a folder or a template, and is always asked, the ticket bound to the whole open
     if req.mode == "host" || !req.hosts.is_empty() {
         if let Err(r) = host_open_check(&st, &req, &opened_by).await {
+            return *r;
+        }
+    }
+    // 管理網站 seat (DESIGN-jn-siteseat r2): names its sites, nothing else, always asked
+    if req.mode == crate::site_seat::MODE || !req.sites.is_empty() {
+        if let Err(r) = site_open_check(&st, &req, &opened_by).await {
             return *r;
         }
     }
@@ -2309,6 +2441,7 @@ pub async fn page_open(
         mempack: None,
         account_order: req.account_order,
         hosts: req.hosts,
+        sites: req.sites,
     };
     let raw = RawOpen {
         cwd: tree_cwd.or(raw.cwd),
@@ -2393,12 +2526,71 @@ async fn host_open_check(
     Ok(())
 }
 
+/// 管理網站 seat: `sites` 1–16 distinct codes, only with `mode: "site"`, alone (no repo,
+/// template, shared folder or handoff), then the owner's fingerprint bound to the brand, model,
+/// persona and every site. Which sites a tenant has is the host's to say (each call is checked
+/// there); here only their shape.
+async fn site_open_check(
+    st: &AppState,
+    req: &PageOpen,
+    opened_by: &serde_json::Value,
+) -> Result<(), Box<Response>> {
+    let refuse = |why: &'static str, msg: &'static str| Box::new(Refusal(why, msg).into_response());
+    if req.mode != crate::site_seat::MODE || !req.hosts.is_empty() {
+        return Err(refuse("sites", "sites go with mode site only"));
+    }
+    if !crate::site_seat::sites_ok(&req.sites) {
+        return Err(refuse("sites", "sites are 1-16 distinct site codes"));
+    }
+    if req.repo.is_some()
+        || req.tpl_uid.is_some()
+        || req.with_seat.is_some()
+        || req.own_tree
+        || req.handoff.is_some()
+        || req.mempack.is_some()
+    {
+        return Err(refuse(
+            "site_seat_alone",
+            "a site seat opens in its own folder with no repo, template, shared folder or handoff",
+        ));
+    }
+    // ebab8 12-02 05:36 A: a stopped (or archived) site gets no seat, before any Hello
+    let (data, sites) = (crate::registry::data_of(st), req.sites.clone());
+    let stopped = tokio::task::spawn_blocking(move || crate::ez2_host::any_stopped(&data, &sites));
+    if stopped.await.unwrap_or(false) {
+        return Err(refuse(
+            "site_stopped",
+            "this site is stopped; a seat cannot change it",
+        ));
+    }
+    let name = persona_name_or_uid(st, &req.persona_uid).await;
+    let pairing = opened_by["pairing"].as_str().unwrap_or("").to_owned();
+    let a = crate::site_seat::open_ask(
+        &req.provider,
+        req.model.as_deref(),
+        &req.persona_uid,
+        &name,
+        &req.sites,
+        format!("page:{pairing}"),
+    );
+    let Some(t) = req.ticket.as_deref() else {
+        return Err(Box::new(crate::repos::asked(&a)));
+    };
+    if !crate::owner_ok::approved_for(t, &a) {
+        return Err(Box::new(crate::repos::not_approved()));
+    }
+    Ok(())
+}
+
 /// B3 slice 3: whether an open of `mode` may go on: a host seat only from the built-in page
 /// (`from_page`, its hosts checked and fingerprinted there) and with hosts; any other mode
 /// with none (hosts are never given to another mode).
 pub fn host_open_allowed(mode: &str, from_page: bool, hosts: usize) -> bool {
     if mode == "host" {
         from_page && hosts > 0
+    } else if mode == crate::site_seat::MODE {
+        // 管理網站 seat: the built-in page only (its sites are written there, after the owner)
+        from_page && hosts == 0
     } else {
         hosts == 0
     }
@@ -2810,7 +3002,7 @@ async fn open_checked_inner(
         }
     }
     // 5d33a M1 on ecf54f91d: a work seat given a folder by path works under <data>/seat-work
-    if let (Some(c), true) = (req.cwd.as_deref(), req.mode == "work") {
+    if let (Some(c), true) = (req.cwd.as_deref(), aib_seatopen::in_folder(&req.mode)) {
         if let Err(why) = work_cwd_ok(c, &seat_work_root(st.sessions.private_dir())) {
             return Refusal(why, "a work seat's folder is under aibd's seat-work folder")
                 .into_response();
@@ -2906,10 +3098,13 @@ async fn open_checked_inner(
         let Some(data) = private.parent().and_then(|d| d.to_str()).map(str::to_owned) else {
             return internal();
         };
-        if req.mode == "work" && !deny_trusted_in_work_settings(a, &data) {
+        if aib_seatopen::sandboxed(&req.mode, cfg!(unix))
+            && !deny_trusted_in_work_settings(a, &data)
+        {
             return internal();
         }
-        let work_gate = (now_gate_on() && req.mode == "work").then(|| gate_settings(exe, &data));
+        let work_gate = (now_gate_on() && aib_seatopen::in_folder(&req.mode))
+            .then(|| gate_settings(exe, &data));
         let (exe, dry, start) = (exe.to_owned(), req.dry_run, session_uuid.clone());
         let kept = tokio::task::spawn_blocking(move || {
             if dry {
@@ -3025,13 +3220,28 @@ async fn open_checked_inner(
     // read-denied by name, now that its own folder is known; not added, not opened. claude
     // only, as the trusted list above: a codex work seat has no sandbox settings to add to
     // (#909 seat_codex a_codex_work_seat_writes_its_own_folder_only: 500)
-    if req.mode == "work" && req.provider == "claude" {
+    if aib_seatopen::sandboxed(&req.mode, cfg!(unix)) && req.provider == "claude" {
         if let Ok(a) = argv.as_mut() {
             let private = st.sessions.private_dir().to_path_buf();
             let Some(data) = private.parent().and_then(|d| d.to_str()) else {
                 return internal();
             };
             if !deny_rest_in_work_settings(a, data, &cwd) {
+                return internal();
+            }
+        }
+    }
+    // a site seat with no sandbox (Windows): the same list as permission deny rules
+    if aib_seatopen::in_folder(&req.mode)
+        && !aib_seatopen::sandboxed(&req.mode, cfg!(unix))
+        && req.provider == "claude"
+    {
+        if let Ok(a) = argv.as_mut() {
+            let private = st.sessions.private_dir().to_path_buf();
+            let Some(data) = private.parent().and_then(|d| d.to_str()) else {
+                return internal();
+            };
+            if !deny_site_win_settings(a, data, &cwd) {
                 return internal();
             }
         }
@@ -3179,6 +3389,32 @@ async fn open_checked_inner(
                             format!("hosts_fail_{sid}"),
                             now_rfc3339(),
                             "aibd:seat_hosts_failed",
+                        )
+                    })
+                    .await;
+                    return internal();
+                }
+            }
+            // 管理網站 seat: its sites are kept before it starts; not kept ⇒ it does not start
+            if req.mode == crate::site_seat::MODE {
+                let (data, id, ss) = (
+                    crate::registry::data_of(&st),
+                    seat_id.clone(),
+                    req.sites.clone(),
+                );
+                let kept = tokio::task::spawn_blocking(move || {
+                    crate::site_seat::set_seat_sites(&data, &id, &ss)
+                })
+                .await;
+                if !matches!(kept, Ok(Ok(()))) {
+                    let store = st.store.clone();
+                    let sid = seat_id.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        store.archive_seat(
+                            &sid,
+                            format!("sites_fail_{sid}"),
+                            now_rfc3339(),
+                            "aibd:seat_sites_failed",
                         )
                     })
                     .await;
@@ -3505,7 +3741,7 @@ pub(crate) async fn start_session(
         }
     }
     let mut repo_note: Option<String> = None;
-    if mode == "work" {
+    if aib_seatopen::in_folder(mode) {
         req.env
             .extend(work_git_env(&seat_git_hooks(st.sessions.private_dir())));
         // 0eed7 VERIFY N2: its commits carry its own name, not the folder's
@@ -3713,6 +3949,29 @@ mod tests {
         let mut plain = vec!["--settings".to_owned(), other.to_owned()];
         assert!(!fold_gate_into_work_settings(&mut plain, &gate));
         assert_eq!(plain[1], other, "reason: folded_into_other_settings");
+        // f163c / ebab8 12-02 (NG8): a --settings that is a file path, before the sandbox JSON,
+        // is passed over: the gate goes into the sandbox one and the path is left as it was
+        let path = "/some/settings.json";
+        let mut both = vec![
+            "--settings".to_owned(),
+            path.to_owned(),
+            "--settings".to_owned(),
+            before[0].to_string(),
+        ];
+        assert!(
+            fold_gate_into_work_settings(&mut both, &gate),
+            "reason: path_first_not_folded"
+        );
+        assert_eq!(both[1], path, "reason: path_settings_changed");
+        let v: serde_json::Value = serde_json::from_str(&both[3]).unwrap();
+        assert_eq!(
+            v["hooks"], g["hooks"],
+            "reason: path_first_gate_not_in_sandbox"
+        );
+        assert_eq!(
+            v["sandbox"], before[0]["sandbox"],
+            "reason: path_first_sandbox_changed"
+        );
     }
 
     /// 3e53b PRE-READ-work-sandbox r3: the closed list. Everything in the data folder and on
@@ -4352,6 +4611,7 @@ mod tests {
             mempack: None,
             account_order: None,
             hosts: Vec::new(),
+            sites: Vec::new(),
         }
     }
 
@@ -4791,6 +5051,164 @@ mod tests {
             !preview_refuses("host", true),
             "reason: host_refused_in_preview"
         );
+    }
+
+    /// 管理網站 seat (ebab8 12-02 00:37 A; 3e53b to review the tool range): its folder's work
+    /// tools, its site tools and the owner's-words reads; no host tool, no talk tool, no gate
+    /// settings file; started as a work seat (`--restricted`, the work tool list).
+    #[test]
+    fn a_site_seat_works_in_its_folder_with_site_tools_and_no_host_tool() {
+        let h = talk_args_with("/tmp/aibd-talk.json", crate::site_seat::MODE, true);
+        assert_eq!(h[2], "--allowedTools");
+        let tools: Vec<&str> = h[3].split(',').collect();
+        for t in SITE_TOOLS {
+            assert!(tools.contains(&t), "reason: site_seat_lacks {t}");
+        }
+        for w in aib_seatopen::WORK_ALLOWED {
+            assert_eq!(
+                tools.contains(w),
+                !w.starts_with("Bash"),
+                "reason: site_seat_work_tool {w}"
+            );
+        }
+        for word in ["Bash", "PowerShell", "WebFetch", "WebSearch", "Task"] {
+            assert!(!h[3].contains(word), "reason: site_seat_gets {word}");
+        }
+        for t in HOST_TOOLS {
+            assert!(!tools.contains(&t), "reason: site_seat_gets_host_tool {t}");
+        }
+        assert!(!h[3].contains("host_exec") && !h[3].contains("host_list"));
+        for t in TALK_TOOLS {
+            assert!(
+                HOST_READS.contains(&t) || !tools.contains(&t),
+                "reason: site_seat_gets_talk_tool {t}"
+            );
+        }
+        assert!(
+            !h.iter().any(|w| w == "--settings"),
+            "reason: gate_settings_beside_work_settings"
+        );
+        let a = aib_seatopen::pipe_argv(
+            "claude",
+            crate::site_seat::MODE,
+            None,
+            "11111111-2222-4333-8444-555555555555",
+        )
+        .unwrap();
+        assert!(
+            a.iter().any(|w| w == "--restricted"),
+            "reason: not_restricted"
+        );
+        assert!(
+            a.iter().any(|w| w == "--strict-mcp-config"),
+            "reason: other_mcp"
+        );
+        assert!(
+            !a.iter().any(|w| w == "--add-dir"),
+            "reason: another_folder"
+        );
+        let at = a
+            .iter()
+            .position(|w| w == "--tools")
+            .expect("reason: no_tools_flag");
+        assert_eq!(
+            a[at + 1],
+            aib_seatopen::SITE_BUILTINS,
+            "reason: site_builtins"
+        );
+        for word in ["Bash", "PowerShell", "WebFetch"] {
+            assert!(!a[at + 1].contains(word), "reason: site_seat_names {word}");
+        }
+        assert!(
+            !a.iter().any(|w| w == "--dangerously-skip-permissions"),
+            "reason: site_seat_skips_permissions"
+        );
+        for p in ["codex", "grok", "copilot", "agy"] {
+            assert!(
+                !aib_seatopen::pipe_modes(p).contains(&crate::site_seat::MODE),
+                "reason: site_seat_on {p}"
+            );
+        }
+    }
+
+    /// 3e53b 12-02 00:49: a Windows site seat's closed list as Read / Edit / Write deny rules
+    /// (the path and all under it), absolute paths written as claude's rules write them; the
+    /// status gate folded in keeps `permissions` (and into a work seat's, `sandbox`).
+    #[test]
+    fn a_windows_site_seat_denies_the_closed_list_by_rule() {
+        assert_eq!(
+            rule_path(r"C:\Users\a\AppData\aib\trusted"),
+            "//c/Users/a/AppData/aib/trusted"
+        );
+        assert_eq!(rule_path(r"\\?\D:\x\y"), "//d/x/y");
+        assert_eq!(rule_path("/Users/a/data/trusted"), "//Users/a/data/trusted");
+        let mut a = vec![
+            "--settings".to_owned(),
+            aib_seatopen::SITE_WIN_SETTINGS.to_owned(),
+        ];
+        assert!(add_deny_rules(
+            &mut a,
+            &[r"C:\d\trusted".to_owned(), r"C:\d\sitedev".to_owned()]
+        ));
+        assert!(
+            add_deny_rules(&mut a, &[r"C:\d\trusted".to_owned()]),
+            "reason: second_add"
+        );
+        let v: serde_json::Value = serde_json::from_str(&a[1]).unwrap();
+        let deny: Vec<&str> = v["permissions"]["deny"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        for p in ["//c/d/trusted", "//c/d/sitedev"] {
+            for tool in ["Read", "Edit", "Write"] {
+                for rule in [format!("{tool}({p})"), format!("{tool}({p}/**)")] {
+                    assert!(deny.contains(&rule.as_str()), "reason: rule_missing {rule}");
+                }
+            }
+        }
+        assert_eq!(deny.len(), 12, "reason: rule_twice");
+        let mut c = vec![
+            "--settings".to_owned(),
+            aib_seatopen::SITE_WIN_SETTINGS.to_owned(),
+        ];
+        assert!(add_deny_rules(&mut c, &[r"C:\Users\A\Trusted".to_owned()]));
+        for rule in [
+            "Read(//c/Users/A/Trusted/**)",
+            "Read(//c/users/a/trusted/**)",
+            "Write(//c/users/a/trusted)",
+        ] {
+            assert!(c[1].contains(rule), "reason: case_rule_missing {rule}");
+        }
+        assert_eq!(
+            v["permissions"]["blockReadsOutsideWorkingDirectories"], true,
+            "reason: block_reads_lost"
+        );
+        assert!(v.get("sandbox").is_none());
+        // the gate folds into the permissions value; neither key is lost
+        let gate = r#"{"hooks":{"Stop":[]}}"#;
+        assert!(fold_gate_into_work_settings(&mut a, gate));
+        let v: serde_json::Value = serde_json::from_str(&a[1]).unwrap();
+        assert!(
+            v.get("hooks").is_some() && v.get("permissions").is_some(),
+            "reason: fold_lost_permissions"
+        );
+        let mut w = vec![
+            "--settings".to_owned(),
+            aib_seatopen::work_settings(Some(501)),
+        ];
+        assert!(fold_gate_into_work_settings(&mut w, gate));
+        let v: serde_json::Value = serde_json::from_str(&w[1]).unwrap();
+        assert!(
+            v.get("hooks").is_some()
+                && v.get("sandbox").is_some()
+                && v.get("permissions").is_some(),
+            "reason: fold_lost_sandbox"
+        );
+        // no permissions value: not added (the seat does not open)
+        let mut none = vec!["--settings".to_owned(), "{}".to_owned()];
+        assert!(!add_deny_rules(&mut none, &["/x".to_owned()]));
     }
 
     /// Why a preview may open a host seat (3e53b 4d7d1caa4c N1, c2f0b 11-29 09:58): on this

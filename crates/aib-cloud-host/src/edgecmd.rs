@@ -162,9 +162,20 @@ pub struct Curl;
 
 impl Fetch for Curl {
     fn get(&mut self, url: &str) -> Result<String, String> {
-        let mut cmd = Command::new("curl");
-        cmd.args(["-fsS", "--proto", "=https", "--max-time", "20", url])
-            .env("LC_ALL", "C");
+        // ebab8 06:19: the crate's one curl (full path, empty environment), no curlrc, no proxy
+        let mut cmd = crate::dns_check::curl_cmd();
+        cmd.args([
+            "-fsS",
+            "--proto",
+            "=https",
+            "--noproxy",
+            "*",
+            "--max-time",
+            "20",
+            "--max-filesize",
+            "1048576",
+            url,
+        ]);
         run_capture(&mut cmd, Duration::from_secs(30))
     }
 }
@@ -306,10 +317,79 @@ fn cmd_cf_only(args: &[String]) -> Result<u8, String> {
     Ok(rc)
 }
 
+/// `edge shield --check | --apply` (plan A, Andy 12-02 10:0x; ebab8 10:07 1-2): `--apply`
+/// puts every platform block of the entry in the guarded shape with the snippet and the
+/// catch-all, validated, reloaded and read back (the old file back when not clean);
+/// `--check` reads back only, rc 0 when nothing is found. The firewall is not touched: it
+/// opens only after `--check` gives rc 0, by its own sheet, and closes first on the way back.
+fn cmd_shield(args: &[String]) -> Result<u8, String> {
+    let usage = "edge shield --check | --apply";
+    let apply = match args {
+        [a] if a == "--check" => false,
+        [a] if a == "--apply" => true,
+        _ => return Err(usage.to_owned()),
+    };
+    let paths = crate::opstore::LockPaths::host()?;
+    let op = crate::opstore::op_id(crate::probe::unix_now(), crate::opstore::random4()?);
+    let (doc, rc) = shield_run(
+        apply,
+        (&paths, &op, std::process::id()),
+        crate::site_operation_worker::host_own_live,
+        &mut crate::sitecreatecmd::HostRunner,
+    )?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?
+    );
+    Ok(rc)
+}
+
+/// [`cmd_shield`] with its host lock, tables and runner handed in: the whole of `--apply`
+/// (reading the tables, writing, validating, reloading, reading back and its own put-back)
+/// and of `--check` runs holding the host lock, so no site is opened, archived or removed
+/// in between (3e53b M4, ebab8 12:14); held by another operation ⇒ refused, nothing read or
+/// changed. The tables lock is not taken here (see [`crate::opstore::under_lock`] for the order).
+fn shield_run(
+    apply: bool,
+    lock: (&crate::opstore::LockPaths, &str, u32),
+    own_of: impl FnOnce() -> Option<Vec<(String, String)>>,
+    runner: &mut impl crate::sitecreatecmd::Runner,
+) -> Result<(serde_json::Value, u8), String> {
+    let (p, op, pid) = lock;
+    crate::opstore::under_lock(p, op, pid, || shield_body(apply, own_of, runner))
+}
+
+fn shield_body(
+    apply: bool,
+    own_of: impl FnOnce() -> Option<Vec<(String, String)>>,
+    runner: &mut impl crate::sitecreatecmd::Runner,
+) -> Result<(serde_json::Value, u8), String> {
+    let own =
+        own_of().ok_or("the tables or site-domains could not be read; nothing was looked at")?;
+    if apply {
+        let backup = crate::sitelive::shield_apply(runner, &own)?;
+        Ok((
+            json!({ "apply": "edge shield", "changed": backup.is_some(), "backup": backup, "own_live": own,
+                    "next": "run `edge shield --check` now: --apply reads the text back only, --check also reads it as Caddy adapts it" }),
+            0,
+        ))
+    } else {
+        let left = crate::sitelive::shield_check(runner, &own);
+        let rc = u8::from(!left.is_empty());
+        Ok((
+            json!({ "check": "edge shield", "ok": left.is_empty(), "found": left, "own_live": own }),
+            rc,
+        ))
+    }
+}
+
 pub fn cmd(args: &[String]) -> Result<u8, String> {
-    let usage = "edge domain preflight <name> --ip <our ipv4> | edge domain add|rm <site> <name> [--ip <our ipv4>] --plan | edge cf-only --plan | --check [--builtin] [--accept-diff] [--fw <file>]";
+    let usage = "edge domain preflight <name> --ip <our ipv4> | edge domain add|rm <site> <name> [--ip <our ipv4>] --plan | edge cf-only --plan | --check [--builtin] [--accept-diff] [--fw <file>] | edge shield --check | --apply";
     if args.first().map(String::as_str) == Some("cf-only") {
         return cmd_cf_only(&args[1..]);
+    }
+    if args.first().map(String::as_str) == Some("shield") {
+        return cmd_shield(&args[1..]);
     }
     if args.first().map(String::as_str) != Some("domain") {
         return Err(usage.to_owned());
@@ -401,6 +481,74 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    /// A runner that must never be asked: the shield is refused before it looks.
+    struct NoRunner;
+
+    impl crate::sitecreatecmd::Runner for NoRunner {
+        fn run(&mut self, argv: &[String]) -> Result<String, String> {
+            panic!("reason: shield_ran_while_locked {argv:?}");
+        }
+    }
+
+    /// 3e53b M4 / ebab8 12:14: `edge shield --apply` and `--check` take the host lock first;
+    /// held by another live operation ⇒ refused with "nothing was changed", the tables not
+    /// read, the entry not looked at, the holder's lock file as it was.
+    #[test]
+    fn shield_is_refused_while_another_operation_holds_the_host_lock() {
+        let d = std::env::temp_dir().join(format!(
+            "aib-edgecmd-shieldlock-{}-{}",
+            std::process::id(),
+            crate::probe::unix_now()
+        ));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("proc/4242")).unwrap();
+        fs::create_dir_all(d.join("proc/5151")).unwrap();
+        let filler = (3..22).map(|i| i.to_string()).collect::<Vec<_>>().join(" ");
+        fs::write(
+            d.join("proc/4242/stat"),
+            format!("4242 (aib-cloud-host) {filler} 77 0 0\n"),
+        )
+        .unwrap();
+        fs::write(
+            d.join("proc/5151/stat"),
+            format!("5151 (aib-cloud-host) {filler} 88 0 0\n"),
+        )
+        .unwrap();
+        let boot = "0f0e0d0c-0b0a-4908-8706-050403020100";
+        fs::write(d.join("boot_id"), format!("{boot}\n")).unwrap();
+        let p = crate::opstore::LockPaths {
+            lock: d.join("host.lock"),
+            proc_root: d.join("proc"),
+            boot_id: d.join("boot_id"),
+        };
+        let held = format!(
+            "{{\"op\":\"20261110T120000Z-0a0b0c0d\",\"pid\":4242,\"start_time\":77,\"boot_id\":\"{boot}\"}}\n"
+        );
+        fs::write(&p.lock, &held).unwrap();
+        for apply in [true, false] {
+            let mut read = false;
+            let r = shield_run(
+                apply,
+                (&p, "20261110T120100Z-1a1b1c1d", 5151),
+                || {
+                    read = true;
+                    Some(Vec::new())
+                },
+                &mut NoRunner,
+            );
+            assert!(
+                !read && r.as_ref().is_err_and(|e| e.contains("nothing was changed")),
+                "reason: shield_not_refused_while_locked apply={apply} {r:?}"
+            );
+            assert_eq!(
+                fs::read_to_string(&p.lock).unwrap(),
+                held,
+                "reason: shield_lock_holder_kept"
+            );
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
 
     /// A fetch that answers from a string and counts its calls.
     struct Fake(Result<String, String>, usize);

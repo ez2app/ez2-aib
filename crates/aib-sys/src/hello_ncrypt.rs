@@ -15,8 +15,9 @@
 //! Enclave gives.
 
 use crate::hello::{
-    classify, der_to_raw, ecc_blob_to_x963, gesture_required, impl_is_hardware, probe_outcome,
-    raw_to_der, reason_wide, run_limited, x963_to_ecc_blob, HelloError,
+    at_step, cache_every_use, classify, der_to_raw, ecc_blob_to_x963, gesture_required,
+    impl_is_hardware, probe_outcome, raw_to_der, reason_wide, run_limited, x963_to_ecc_blob,
+    HelloError, NGC_CACHE_EVERY_USE, NGC_CACHE_TYPE,
 };
 use windows_sys::Win32::Security::Cryptography::{
     BCryptDestroyKey, BCryptHash, BCryptImportKeyPair, BCryptVerifySignature,
@@ -65,10 +66,14 @@ fn wide(s: &str) -> Result<Vec<u16>, HelloError> {
     Ok(s.encode_utf16().chain(std::iter::once(0)).collect())
 }
 
+/// The provider's name for `blob`, scoped to this user ([`crate::hello::ngc_key_name`]).
 fn name_of(blob: &[u8]) -> Result<Vec<u16>, HelloError> {
-    std::str::from_utf8(blob)
-        .map_err(|_| HelloError::BadKey)
-        .and_then(wide)
+    let b = std::str::from_utf8(blob).map_err(|_| HelloError::BadKey)?;
+    let sid = crate::winstop::own_sid()
+        .ok()
+        .and_then(|s| crate::winsddl::sid_text(&s))
+        .ok_or(HelloError::BadArg("user sid"))?;
+    wide(&crate::hello::ngc_key_name(&sid, b)?)
 }
 
 fn provider() -> Result<Prov, HelloError> {
@@ -175,8 +180,21 @@ pub fn provider_ready() -> Result<(), HelloError> {
     provider().map(drop)
 }
 
-/// Make a Passport key named `blob`; its X9.63 public key. Making it may itself ask for Hello.
+/// What the Hello window says when the owner key is made (3e53b condition 2, 08de5 21:4x).
+pub const CREATE_TEXT: &str = "AIB:建立這台電腦的擁有者鑰匙";
+
+/// Make a Passport key named `blob`; its X9.63 public key. Making it may itself ask for Hello,
+/// with [`CREATE_TEXT`] in the window.
 pub fn create(blob: &[u8]) -> Result<[u8; 65], HelloError> {
+    create_described(blob, CREATE_TEXT)
+}
+
+/// [`create`] with the window's text given. The text goes in as the use context, the property
+/// the provider takes on a key being made (andywin 12-01, create + set property only, never
+/// finalized: use context rc 0; NCRYPT_UI_POLICY refused 0x80090005).
+pub fn create_described(blob: &[u8], text: &str) -> Result<[u8; 65], HelloError> {
+    let text = reason_wide(text)?;
+    let ngc = wide(NGC_CACHE_TYPE)?;
     let p = provider()?;
     let name = name_of(blob)?;
     let mut k: NCRYPT_KEY_HANDLE = 0;
@@ -190,30 +208,58 @@ pub fn create(blob: &[u8]) -> Result<[u8; 65], HelloError> {
             0,
             0,
         )
-    })?;
+    })
+    .map_err(at_step("create_persisted_key"))?;
     let mut k = Key(k);
-    // 3e53b REVIEW-winfirst M1: every use asks for the gesture (no PIN / gesture cache)
-    let one: u32 = 1;
-    // SAFETY: a key handle being made; a static property name and a 4-byte value, its size given
-    let set = ok(unsafe {
+    // SAFETY: a key handle being made; the text is NUL-terminated UTF-16, its size in bytes
+    let said = ok(unsafe {
         NCryptSetProperty(
             k.0,
-            NCRYPT_PIN_CACHE_IS_GESTURE_REQUIRED_PROPERTY,
-            (&raw const one).cast(),
-            4,
+            NCRYPT_USE_CONTEXT_PROPERTY,
+            text.as_ptr().cast(),
+            (text.len() * 2) as u32,
             0,
         )
-    });
+    })
+    .map_err(at_step("set_use_context"));
+    // 3e53b REVIEW-winfirst M1: every use asks for the gesture (no PIN / gesture cache);
+    // RISK-win-hello-once option A: and the Passport provider keeps no cache for this key
+    let set = said
+        .and_then(|()| {
+            set_u32(&k, NCRYPT_PIN_CACHE_IS_GESTURE_REQUIRED_PROPERTY, 1)
+                .map_err(at_step("set_gesture_property"))
+        })
+        .and_then(|()| {
+            set_u32(&k, ngc.as_ptr(), NGC_CACHE_EVERY_USE).map_err(at_step("set_ngc_cache_type"))
+        });
     if let Err(e) = set {
-        // SAFETY: the unfinished key; NCryptDeleteKey frees the handle on success
-        if ok(unsafe { NCryptDeleteKey(k.0, 0) }).is_ok() {
-            k.0 = 0;
-        }
+        drop_key(&mut k);
         return Err(e);
     }
     // SAFETY: a key handle being made
-    ok(unsafe { NCryptFinalizeKey(k.0, 0) })?;
-    export_public(&k)
+    ok(unsafe { NCryptFinalizeKey(k.0, 0) }).map_err(at_step("finalize_key"))?;
+    // the value must still be there once the key is made (measured: it is); a key that lost it
+    // is not kept
+    if let Err(e) = cache_every_use(read_u32(&k, ngc.as_ptr())) {
+        drop_key(&mut k);
+        return Err(e);
+    }
+    export_public(&k).map_err(at_step("export_public"))
+}
+
+/// Delete a key this call made (unfinished, or finished but refused); the handle is freed with it.
+fn drop_key(k: &mut Key) {
+    // SAFETY: a key handle NCrypt gave; NCryptDeleteKey frees the handle on success
+    if ok(unsafe { NCryptDeleteKey(k.0, 0) }).is_ok() {
+        k.0 = 0;
+    }
+}
+
+/// Set a 4-byte property on a key being made; no Hello window.
+fn set_u32(k: &Key, name: windows_sys::core::PCWSTR, v: u32) -> Result<(), HelloError> {
+    // SAFETY: a key handle being made; a NUL-terminated property name and a 4-byte value, its
+    // size given
+    ok(unsafe { NCryptSetProperty(k.0, name, (&raw const v).cast(), 4, 0) })
 }
 
 /// A 4-byte property of an open key; no Hello window.
@@ -234,11 +280,28 @@ pub fn public_key(blob: &[u8]) -> Result<[u8; 65], HelloError> {
     export_public(&open(&p, blob)?)
 }
 
+/// The key's public key, needs no Hello; `Ok(None)` only when Windows says plainly that no
+/// key of that name is there ([`crate::hello::key_absent`]). Any other failure is `Err` and
+/// says nothing about the key (3e53b L1: a busy TPM never makes a good key look gone).
+pub fn public_key_if_there(blob: &[u8]) -> Result<Option<[u8; 65]>, HelloError> {
+    let p = provider()?;
+    let name = name_of(blob)?;
+    let mut k: NCRYPT_KEY_HANDLE = 0;
+    // SAFETY: the provider is open, the name is NUL-terminated UTF-16
+    let hr = unsafe { NCryptOpenKey(p.0, &mut k, name.as_ptr(), 0, 0) };
+    if crate::hello::key_absent(hr as u32) {
+        return Ok(None);
+    }
+    ok(hr)?;
+    export_public(&Key(k)).map(Some)
+}
+
 /// `Ok` only when a silent signature is refused: the key asks for the owner every time (WH5).
 pub fn probe(blob: &[u8]) -> Result<(), HelloError> {
     let p = provider()?;
     let k = open(&p, blob)?;
     gesture_required(read_u32(&k, NCRYPT_PIN_CACHE_IS_GESTURE_REQUIRED_PROPERTY))?;
+    cache_every_use(read_u32(&k, wide(NGC_CACHE_TYPE)?.as_ptr()))?;
     let d = sha256(b"aibd/hello-probe/v1")?;
     match sign_digest(&k, &d, NCRYPT_SILENT_FLAG) {
         Ok(_) => Err(HelloError::WeakKey),
@@ -259,6 +322,9 @@ pub fn sign(blob: &[u8], reason: &str, msg: &[u8]) -> Result<Vec<u8>, HelloError
     // at start-up; a key turned to 0 after it was made is refused here, not at the next restart
     let gesture = read_u32(&k, NCRYPT_PIN_CACHE_IS_GESTURE_REQUIRED_PROPERTY);
     gesture_required(gesture)?;
+    // RISK-win-hello-once option A: a key without NgcCacheType 1 (made before it, or by another
+    // program) is refused here too: pair again
+    cache_every_use(read_u32(&k, wide(NGC_CACHE_TYPE)?.as_ptr()))?;
     // SAFETY: the key is open; the text is NUL-terminated UTF-16, its size in bytes
     ok(unsafe {
         NCryptSetProperty(

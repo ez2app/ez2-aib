@@ -29,7 +29,7 @@ impl fmt::Display for PipeRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PipeRefused::Provider(p) => write!(f, "{p} cannot be started over pipes yet"),
-            PipeRefused::Mode => f.write_str("mode must be dgrs, safe, work or host"),
+            PipeRefused::Mode => f.write_str("mode must be dgrs, safe, work, host or site"),
             PipeRefused::Model => f.write_str("model has the wrong shape"),
             PipeRefused::SessionId => f.write_str("session id is not a uuid"),
             PipeRefused::ProviderMode(p, m) => write!(f, "{p} cannot be started in {m} mode yet"),
@@ -46,7 +46,7 @@ pub const PIPE_PROVIDERS: &[&str] = &["claude", "codex", "grok", "copilot", "agy
 pub fn pipe_modes(provider: &str) -> &'static [&'static str] {
     match provider {
         // host (B3 slice 3): claude only, enabled on Windows after W6 hardware verification
-        "claude" => &["dgrs", "safe", "work", "host"],
+        "claude" => &["dgrs", "safe", "work", "host", "site"],
         // S89-live-2 r3: a dgrs codex seat still reads the user's ~/.codex/AGENTS.md (the 1.x
         // seat start-up it then runs); only a seat CODEX_HOME keeps it out, and how that
         // home shares the login is not measured yet. A safe seat has no tool to run it with.
@@ -547,12 +547,16 @@ fn argv_with(
             // seat's folder and ignores settings files; --permission-prompts none refuses
             // whatever is not on the list (aibd adds it to --allowedTools, talk_args) instead
             // of asking anyone. Before the id flag: --tools takes the words after it.
-            if mode == "work" {
+            if crate::in_folder(mode) {
                 let at = a.iter().position(|w| w == id_flag).unwrap_or(a.len());
                 let w = [
                     "--restricted",
                     "--tools",
-                    crate::WORK_TOOLS,
+                    if mode == "site" {
+                        crate::SITE_BUILTINS
+                    } else {
+                        crate::WORK_TOOLS
+                    },
                     "--permission-mode",
                     "dontAsk",
                     "--permission-prompts",
@@ -562,7 +566,7 @@ fn argv_with(
                 a.splice(at..at, w.iter().map(|s| (*s).to_owned()));
                 a.insert(
                     at + w.len(),
-                    work_settings_for(crate::home_uid(), cfg!(unix))?,
+                    folder_settings_for(mode, crate::home_uid(), cfg!(unix))?,
                 );
                 // M1: no project / local settings (the seat can write in its folder)
                 if let Some(i) = a.iter().position(|w| w == "--setting-sources") {
@@ -695,6 +699,20 @@ pub fn add_persona_file(provider: &str, argv: &mut Vec<String>, file: &str) -> b
 /// A work seat's `--settings` for the account `uid`. 5d33a PREREAD-workguard-e54bf5f2 L1: on
 /// unix an unknown uid would leave claude's temp folder readable, so the seat is not opened
 /// (fail closed).
+/// The `--settings` of a seat started in its folder ([`crate::in_folder`]): the work sandbox,
+/// except a site seat where there is none ([`crate::sandboxed`]).
+pub fn folder_settings_for(
+    mode: &str,
+    uid: Option<u32>,
+    unix: bool,
+) -> Result<String, PipeRefused> {
+    if crate::sandboxed(mode, unix) {
+        work_settings_for(uid, unix)
+    } else {
+        Ok(crate::SITE_WIN_SETTINGS.to_owned())
+    }
+}
+
 fn work_settings_for(uid: Option<u32>, unix: bool) -> Result<String, PipeRefused> {
     if uid.is_none() && unix {
         return Err(PipeRefused::ProviderMode("claude".into(), "work".into()));
@@ -1103,7 +1121,10 @@ mod tests {
         assert_eq!(pipe_modes("codex"), ["safe", "work"]);
         #[cfg(not(target_os = "macos"))]
         assert_eq!(pipe_modes("codex"), ["safe"]);
-        assert_eq!(pipe_modes("claude"), ["dgrs", "safe", "work", "host"]);
+        assert_eq!(
+            pipe_modes("claude"),
+            ["dgrs", "safe", "work", "host", "site"]
+        );
         for p in ["codex", "grok", "copilot", "agy"] {
             assert!(
                 !pipe_modes(p).contains(&"host"),

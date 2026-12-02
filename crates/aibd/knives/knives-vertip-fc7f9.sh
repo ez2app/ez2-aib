@@ -49,6 +49,14 @@ k 'S.brandRun = null; S.brandText = null; S.brandHide = false; return brandPaint
 k "const out = [{ t: null, ms: BRAND_T.first }];" "const out = [{ t: 'AIB', ms: BRAND_T.first }];"
 # BR12 打字太快
 k 'type: 150, jitter: 20' 'type: 70, jitter: 20'
+# BR13 鍵盤 Enter / 空白不算看過
+k "document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });" ''
+# BR14 只認空白、Enter 不算
+k "(e.key !== 'Enter' && e.key !== ' ')" "(e.key !== ' ')"
+# BR15 空白鍵讓頁面往下捲
+k "if (e.key === ' ' && e.preventDefault) e.preventDefault(); updMarkSeen();" "updMarkSeen();"
+# BR16 組字中按 Enter 也算
+k "|| (typeof imeBusy === 'function' && imeBusy(e))) return false; if (e.key === ' '" ") return false; if (e.key === ' '"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-vertip-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-vertip-fc7f9: 全咬"

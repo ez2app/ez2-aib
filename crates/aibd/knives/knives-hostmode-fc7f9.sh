@@ -10,9 +10,9 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 # HM1 host 沒有名字與等級
 k 'host: ['\''管理主機'\'', '\''高'\''], dgrs:' 'dgrs:'
 # HM2 host 用低危險的顏色
-k 'm === '\''host'\'' ? 3 : 4);' 'm === '\''host'\'' ? 1 : 4);'
+k 'm === '\''host'\'' || m === '\''site'\'' ? 3 : 4);' 'm === '\''host'\'' || m === '\''site'\'' ? 1 : 4);'
 # HM3 不認得的模式當低
-k 'm === '\''host'\'' ? 3 : 4);' 'm === '\''host'\'' ? 3 : 1);'
+k 'm === '\''host'\'' || m === '\''site'\'' ? 3 : 4);' 'm === '\''host'\'' || m === '\''site'\'' ? 3 : m === '\''dgrs'\'' ? 4 : 1);'
 # HM4 不認得的模式名字退成 safe
 k 'm ? [String(m), '\''最高'\''] : AP_MODE.safe);' 'AP_MODE.safe);'
 # HM5 我的夥伴清單又退成 safe
@@ -27,7 +27,7 @@ k '· ${apModeOf(A.mode)[0]} · ${pn}' '· ${(AP_MODE[A.mode] || AP_MODE.safe)[0
 # HM9 host 能力表又寫能讀寫資料夾
 k 'const AP_LEVEL = { host: { chat: 1, host: 1,' 'const AP_LEVEL = { host: { chat: 1, own: 1, host: 1,'
 # HM10 確認卡的模式名少 host
-k 'work: '\''沙盒開發'\'', host: '\''管理主機'\'', dgrs: '\''完全權限'\'' };' 'work: '\''沙盒開發'\'', dgrs: '\''完全權限'\'' };'
+k 'work: '\''沙盒開發'\'', host: '\''管理主機'\'', site: '\''管理網站'\'', dgrs: '\''完全權限'\'' };' 'work: '\''沙盒開發'\'', site: '\''管理網站'\'', dgrs: '\''完全權限'\'' };'
 
 # HM11 host 網路格採用 capabilities.net
 k 'if (k === '\''net'\'' && m === '\''host'\'') return' 'if (false) return'

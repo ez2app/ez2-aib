@@ -262,6 +262,8 @@ pub fn plan_doc(domain: &str, code: &str, seen: &Seen) -> Value {
         _ if seen.unfinished.as_ref().is_some_and(|u| !u.is_empty()) => Some(UNFINISHED_OPERATION),
         _ if seen.customer_ask.is_none() => Some(siteabandon::PROBE_UNKNOWN),
         _ if seen.customer_ask == Some(Some("opening")) => Some(CUSTOMER_RUN_GOING),
+        // an own domain waiting for its owner's DNS is a site of theirs, not a left opening
+        _ if seen.customer_ask == Some(Some("waiting_dns")) => Some(CUSTOMER_RUN_GOING),
         _ => None,
     };
     let next = match (&seen.opening, seen.abandoned, own_stop) {

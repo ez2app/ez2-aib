@@ -2,3 +2,15 @@ aib
 Copyright 2024-2026 Ez2 | 一極圖
 
 This product includes software developed by Ez2.
+
+Third-party material
+--------------------
+
+crates/aib-cloud/src/public_suffix_icann.rs
+  Public Suffix List, ICANN DOMAINS section, snapshot taken 2026-12-02 (UTC);
+  upstream VERSION line not recorded with this snapshot
+  Source: https://publicsuffix.org/list/public_suffix_list.dat
+          (https://github.com/publicsuffix/list)
+  Copyright: Mozilla Foundation and the Public Suffix List contributors
+  Licence: Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/
+  Only this file is under MPL-2.0; the rest of the repository keeps its own licence.

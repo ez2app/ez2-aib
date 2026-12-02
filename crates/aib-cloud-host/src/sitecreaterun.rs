@@ -172,6 +172,9 @@ fn asks(dir: &Path) -> Option<Vec<Value>> {
 fn ask_state(places: &Places, ask: &Value, now: u64) -> &'static str {
     match ask.get("state").and_then(Value::as_str) {
         Some("open") => "open",
+        // an owner's own domain opened up to its licences, waiting for the owner's records:
+        // a site, not a stopped opening (never abandoned as one)
+        Some("waiting_dns") => "waiting_dns",
         Some("waiting") => {
             let at = ask.get("asked_at").and_then(Value::as_u64).unwrap_or(0);
             if now.saturating_sub(at) < START_GRACE_S {
@@ -241,6 +244,7 @@ fn first_host(rec: &Value) -> Option<&str> {
 fn opening_of(
     places: &Places,
     domain: &str,
+    tenant: &str,
     now: u64,
 ) -> Result<Option<(String, Option<String>)>, ()> {
     let names = sitecreatecmd::same_names(domain);
@@ -254,18 +258,27 @@ fn opening_of(
             aib_cloud::site::record_tenant(r).map(str::to_owned),
         )
     };
+    // 3e53b M1: another tenant's own domain waiting for its DNS holds nothing (only a live
+    // one in `site-domains` does); this tenant's own does
+    let mut others_waiting = Vec::new();
     for ask in asks(&places.asked).ok_or(())? {
-        if named(ask.get("domain").and_then(Value::as_str))
-            && ask_state(places, &ask, now) == "opening"
-        {
-            return Ok(Some(code_and_tenant(&ask)));
+        if !named(ask.get("domain").and_then(Value::as_str)) {
+            continue;
+        }
+        match ask_state(places, &ask, now) {
+            "opening" => return Ok(Some(code_and_tenant(&ask))),
+            "waiting_dns" if aib_cloud::site::record_tenant(&ask) != Some(tenant) => {
+                others_waiting.push(code_and_tenant(&ask).0);
+            }
+            _ => {}
         }
     }
     let creating = sitecreatecmd::read_records(&places.creating).ok_or(())?;
     Ok(creating
         .iter()
-        .find(|r| named(first_host(r)))
-        .map(code_and_tenant))
+        .filter(|r| named(first_host(r)))
+        .map(code_and_tenant)
+        .find(|(code, owner)| !(others_waiting.contains(code) && owner.as_deref() != Some(tenant))))
 }
 
 /// Every code given: live, removed and opening sites, and every ask.
@@ -337,6 +350,25 @@ pub fn start(
     domain: &str,
     blank: bool,
     plan: impl FnOnce() -> Result<Value, String>,
+    random: impl FnMut() -> Result<[u8; 4], String>,
+    launch: impl FnOnce(&str) -> Result<(), String>,
+    now: u64,
+) -> Asked {
+    start_with(
+        places, tenant, domain, blank, None, plan, random, launch, now,
+    )
+}
+
+/// [`start`] for an owner's own domain too: `own_www` (the signed www mode) goes into the ask,
+/// and [`run`] then stops after the licences at `waiting_dns` (SPEC-custom-domain-fields §2).
+#[allow(clippy::too_many_arguments)]
+pub fn start_with(
+    places: &Places,
+    tenant: &str,
+    domain: &str,
+    blank: bool,
+    own_www: Option<&str>,
+    plan: impl FnOnce() -> Result<Value, String>,
     mut random: impl FnMut() -> Result<[u8; 4], String>,
     launch: impl FnOnce(&str) -> Result<(), String>,
     now: u64,
@@ -352,7 +384,7 @@ pub fn start(
     if aib_cloud::sitecreate::is_platform(domain, &ours) {
         return Asked::Refused("domain_taken", None);
     }
-    match opening_of(places, domain, now) {
+    match opening_of(places, domain, tenant, now) {
         Err(()) => return Asked::Unavailable,
         Ok(Some((code, owner))) => {
             // whose opening it is is not told to anyone else
@@ -395,6 +427,9 @@ pub fn start(
         "state": "waiting",
         "asked_at": now,
     });
+    if let Some(w) = own_www {
+        ask["own_www"] = json!(w);
+    }
     if write_new_ask(&places.asked, &code, &ask).is_err() {
         return Asked::Unavailable;
     }
@@ -529,6 +564,21 @@ pub trait Steps {
     fn apply(&mut self, plan: &Value, domain: &str, code: &str) -> Result<(), String>;
     /// `--continue` to the end.
     fn carry_on(&mut self, domain: &str, code: &str) -> Result<Option<Value>, String>;
+    /// `--continue` up to `last`, the DNS step left out when `skip_dns` (an owner's own domain:
+    /// up to the licences, then to the end at go-live).
+    fn carry_on_to(
+        &mut self,
+        domain: &str,
+        code: &str,
+        last: CreateStep,
+        skip_dns: bool,
+    ) -> Result<Option<Value>, String> {
+        if last == CreateStep::Health && !skip_dns {
+            self.carry_on(domain, code)
+        } else {
+            Err("not_carried: this run has no partial carry-on".into())
+        }
+    }
 }
 
 pub struct HostSteps {
@@ -554,13 +604,24 @@ impl Steps for HostSteps {
     }
 
     fn carry_on(&mut self, domain: &str, code: &str) -> Result<Option<Value>, String> {
+        self.carry_on_to(domain, code, CreateStep::Health, false)
+    }
+
+    fn carry_on_to(
+        &mut self,
+        domain: &str,
+        code: &str,
+        last: CreateStep,
+        skip_dns: bool,
+    ) -> Result<Option<Value>, String> {
         sitecreatecmd::continue_apply_by(
             &self.place,
             domain,
             code,
             &self.paths,
             &mut HostRunner,
-            CreateStep::Health,
+            last,
+            skip_dns,
             opstore::BY_CUSTOMER_KEY,
         )
     }
@@ -678,12 +739,33 @@ pub fn run(
             return stop(&mut ask, Some(CreateStep::Clone.as_str().to_owned()), &e);
         }
     }
+    // an owner's own domain stops after the licences: no DNS of ours, no entry, no outside
+    // health until the owner's records are seen (go-live carries it on)
+    let own = ask.get("own_www").and_then(Value::as_str).is_some();
     let end = if opened_path.exists() {
         Ok(None)
+    } else if own {
+        while_locked(
+            || steps.carry_on_to(domain, code, CreateStep::Licenses, true),
+            &mut *pause,
+        )
     } else {
         while_locked(|| steps.carry_on(domain, code), &mut *pause)
     };
+    let at_licences = || {
+        read_json(&opening_path)
+            .and_then(|r| r.get("step")?.as_str().map(str::to_owned))
+            .as_deref()
+            == Some(CreateStep::Licenses.as_str())
+    };
     match end {
+        Ok(_) if own && !opened_path.exists() && at_licences() => {
+            ask["state"] = json!("waiting_dns");
+            ask["step_done"] = json!(CreateStep::Licenses.as_str());
+            ask["at"] = json!(now());
+            rewrite_ask(&places.asked, code, &ask)?;
+            Ok("waiting_dns")
+        }
         Ok(Some(rec)) if rec.get("held").is_some_and(Value::is_string) => {
             let why = format!("held: {}", rec["held"].as_str().unwrap_or(""));
             stop(&mut ask, Some(CreateStep::Start.as_str().to_owned()), &why)
@@ -738,7 +820,7 @@ fn launch(domain: &str, code: &str) -> Result<(), String> {
 
 /// Wait [`LOCK_PAUSE`] through a child, as `probe` pauses between its checks (ADR 0005: this
 /// command has no timer registry).
-fn pause() {
+pub(crate) fn pause() {
     if let Ok(mut child) = Command::new("sleep")
         .arg(LOCK_PAUSE.as_secs().to_string())
         .spawn()
@@ -1210,6 +1292,22 @@ mod tests {
             }
             r
         }
+        fn carry_on_to(
+            &mut self,
+            domain: &str,
+            code: &str,
+            last: CreateStep,
+            skip_dns: bool,
+        ) -> Result<Option<Value>, String> {
+            let r = self.carry_on(domain, code);
+            self.calls.pop();
+            self.calls.push(match (last, skip_dns) {
+                (CreateStep::Licenses, true) => "carry_on_to licenses skip_dns",
+                (CreateStep::Health, false) => "carry_on",
+                _ => "carry_on_to other",
+            });
+            r
+        }
     }
 
     fn fake<'a>(p: &'a Places) -> FakeSteps<'a> {
@@ -1317,6 +1415,82 @@ mod tests {
         let mut steps = fake(&p);
         assert_eq!(ran(&p, &code, &mut steps), Ok("open"));
         assert_eq!(steps.calls, ["carry_on"]);
+    }
+
+    /// An owner's own domain (SPEC-custom-domain-fields §2): the run carries on up to the
+    /// licences only, DNS left out, and the ask says `waiting_dns`; the domain stays held, the
+    /// run is not taken up again, an abandon does not see a left opening.
+    #[test]
+    fn an_own_domain_run_stops_at_waiting_dns_after_the_licences() {
+        let p = scratch("run-own");
+        let code = asked(&p);
+        let mut ask = ask_on(&p, &code);
+        ask["own_www"] = json!("apex_only");
+        rewrite_ask(&p.asked, &code, &ask).unwrap();
+        let mut steps = fake(&p);
+        steps.carry = vec![Ok(Some(json!({ "step": "licenses" })))];
+        steps.reach = Some("licenses");
+        assert_eq!(
+            ran(&p, &code, &mut steps),
+            Ok("waiting_dns"),
+            "reason: own_run_waiting"
+        );
+        assert_eq!(
+            steps.calls,
+            ["apply", "carry_on_to licenses skip_dns"],
+            "reason: own_run_stops_at_licences"
+        );
+        let ask = ask_on(&p, &code);
+        assert_eq!(ask["state"], "waiting_dns", "reason: own_ask_state");
+        assert_eq!(ask["step_done"], "licenses");
+        assert_eq!(
+            ask_now(&p, &code, NOW + 999_999),
+            Ok(Some("waiting_dns")),
+            "reason: own_not_stopped"
+        );
+        let mut again = fake(&p);
+        assert!(
+            ran(&p, &code, &mut again).is_err(),
+            "reason: own_not_run_again"
+        );
+        assert!(again.calls.is_empty());
+        // the opening record still holds the domain
+        let d = ask["domain"].as_str().unwrap();
+        let mine = ask["tenant_id"].as_str().expect("ask tenant");
+        assert!(
+            opening_of(&p, d, mine, NOW).unwrap().is_some(),
+            "reason: own_domain_held"
+        );
+        // 3e53b M1: for another tenant the waiting opening holds nothing
+        assert_eq!(
+            opening_of(&p, d, "t-other0", NOW),
+            Ok(None),
+            "reason: m1_other_tenant_not_held"
+        );
+        // control: an own run that stopped short of the licences is a stop, not waiting_dns
+        let p = scratch("run-own-short");
+        let code = asked(&p);
+        let mut ask = ask_on(&p, &code);
+        ask["own_www"] = json!("none");
+        rewrite_ask(&p.asked, &code, &ask).unwrap();
+        let mut steps = fake(&p);
+        steps.carry = vec![Err("identity_failed: no".to_owned())];
+        steps.reach = Some("install");
+        assert_eq!(
+            ran(&p, &code, &mut steps),
+            Ok("stopped"),
+            "reason: own_short_stopped"
+        );
+        // control: without own_www the run goes to the end as before
+        let p = scratch("run-own-ctl");
+        let code = asked(&p);
+        let mut steps = fake(&p);
+        assert_eq!(
+            ran(&p, &code, &mut steps),
+            Ok("open"),
+            "reason: zone_run_open"
+        );
+        assert_eq!(steps.calls, ["apply", "carry_on"]);
     }
 
     /// A run that is still going is not run twice.

@@ -1,0 +1,1474 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The entry's guard for plan A (DESIGN 6c, Andy 12-02 10:0x "先A,A守住"): with the edge's
+//! firewall open on 80 / 443 for owners' own domains, every platform site block drops what
+//! did not come through Cloudflare itself. Pure text over the entry's Caddyfile:
+//!
+//! * [`findings`]: what keeps the file from being guarded, each naming the block it is in.
+//!   Empty = guarded. A platform block that does not open with the guard, a snippet that
+//!   is missing or holds other ranges than [`crate::cfonly::BUILTIN_V4`], a site with no
+//!   `# site:` marker, a wildcard name, a catch-all that is not the file's last block, and
+//!   anything that makes the peer's address something else than the direct peer
+//!   (`trusted_proxies`, `proxy_protocol`, `client_ip`) or hands out certificates for any
+//!   name (`on_demand`, `tls internal`).
+//! * [`with_guard`]: the file with the snippet put before the first site and the catch-all
+//!   last; the platform blocks themselves are made by [`crate::site::caddy_platform_block`].
+//!
+//! * [`with_reach`]: go-live's one-time block, marked `# ez2 reach:<code>`, put in front of
+//!   the catch-all; go-live takes it out again by putting the file before it back. While one
+//!   is in the file
+//!   [`findings`] names it (`reach_left`): go-live takes it out on every way it ends, so one
+//!   found by a check is one left behind (ebab8 10:47 / 10:48).
+//!
+//! Only own-domain sites that are live (`site-domains`) are left out of the block check: they
+//! are reached directly, by design. Which ones, and their names, come from the tables, never
+//! from the file (3e53b M1): a block marked with a live own site's code is left out only when
+//! its names are exactly that row's domain, or the domain and its `www.` name. Every other
+//! `# site:` block is a platform block.
+
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::site::{caddy_cf_only_snippet, CF_ONLY};
+
+/// The entry's last block (DESIGN 6c §2.5, 3e53b L3): a Host no site names, or the bare
+/// address, gets its connection dropped, never a site's page or a default one.
+pub const CATCHALL_BLOCK: &str = "# ez2 catch-all\n:80, :443 {\n\tabort\n}\n";
+
+/// The snippet that lets only the health reader's addresses through (ebab8 13:14 乙).
+pub const HEALTH_SRC: &str = "ez2_health_src";
+
+/// The line above the one block the health exception may be: it never counts by itself, only
+/// with the host policy's name on the block and the block in [`HEALTH_INNER`]'s shape
+/// (3e53b 12:53 二: a marker that vouches for itself is a way out of the guard).
+pub const KEEP_MARKER: &str = "# ez2:keep health";
+
+/// The health block's lines below `import ez2_whitelabel`, at the site level, as the entry
+/// held them on 12-02 (R5B, line by line and in order; its one comment line is not kept):
+/// one fixed path into one fixed folder, everything else 404.
+pub const HEALTH_INNER: [&str; 7] = [
+    "\tencode zstd gzip",
+    "\thandle /.well-known/ez2-health-*.json {",
+    "\t\troot * /srv/health",
+    "\t\turi strip_prefix /.well-known",
+    "\t\tfile_server",
+    "\t}",
+    "\trespond 404",
+];
+
+/// The one folder the health block serves.
+pub const HEALTH_DIR: &str = "/srv/health";
+
+/// At most this many reader addresses.
+pub const HEALTH_SOURCES_MAX: usize = 8;
+
+/// The host's health policy (a root file on the host, never in this repo): the one name the
+/// health block may carry and the reader addresses let through to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HealthPolicy {
+    pub name: String,
+    pub sources: Vec<String>,
+}
+
+/// An address a health reader may not be: private, shared, loopback, link-local, benchmark,
+/// multicast or reserved, the unspecified range, or Cloudflare's (ebab8 13:24, f163c 13:14).
+fn source_refused(a: u32) -> bool {
+    let within = |net: u32, prefix: u32| a & u32::MAX.checked_shl(32 - prefix).unwrap_or(0) == net;
+    let special = [
+        (0x0000_0000, 8),  // 0/8
+        (0x0A00_0000, 8),  // 10/8
+        (0x6440_0000, 10), // 100.64/10
+        (0x7F00_0000, 8),  // 127/8
+        (0xA9FE_0000, 16), // 169.254/16
+        (0xAC10_0000, 12), // 172.16/12
+        (0xC000_0000, 24), // 192.0.0/24
+        (0xC0A8_0000, 16), // 192.168/16
+        (0xC612_0000, 15), // 198.18/15
+        (0xE000_0000, 3),  // 224/3: multicast, reserved, broadcast
+    ];
+    special.iter().any(|(n, p)| within(*n, *p))
+        || crate::cfonly::builtin_ranges().map_or(true, |rs| rs.iter().any(|r| r.holds(a)))
+}
+
+/// The policy file's text: blank and `#` lines, one `name <domain>`, and one to
+/// [`HEALTH_SOURCES_MAX`] `source <a.b.c.d>/32`, each address once and none refused by
+/// [`source_refused`]. Anything else, anywhere, and the whole file is no policy (`None`).
+pub fn health_policy(text: &str) -> Option<HealthPolicy> {
+    let mut name: Option<String> = None;
+    let mut sources: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        match line.split(' ').collect::<Vec<_>>().as_slice() {
+            ["name", n] if name.is_none() && crate::edge::valid_domain(n) => {
+                name = Some((*n).to_owned());
+            }
+            ["source", s] => {
+                let a = s.strip_suffix("/32").and_then(crate::cfonly::v4)?;
+                if source_refused(a) || sources.iter().any(|x| x == s) {
+                    return None;
+                }
+                sources.push((*s).to_owned());
+            }
+            _ => return None,
+        }
+    }
+    if sources.is_empty() || sources.len() > HEALTH_SOURCES_MAX {
+        return None;
+    }
+    Some(HealthPolicy {
+        name: name?,
+        sources,
+    })
+}
+
+/// The `(ez2_health_src)` snippet: everything but the policy's addresses dropped. Unlike the
+/// cf-only snippet it lets no loopback through (3e53b 13:50 二, f163c M2): nothing in this repo
+/// asks the health name from inside the entry, so the narrowest guard is the readers alone. Who
+/// reads it from outside the repo (a monitor, the host itself) is not measured yet (c2f0b's
+/// read-only sheet); do not copy the loopback in from the cf-only snippet without that.
+pub fn health_snippet(p: &HealthPolicy) -> String {
+    alloc::format!(
+        "({HEALTH_SRC}) {{\n\t@not_src not remote_ip {}\n\tabort @not_src\n}}\n",
+        p.sources.join(" ")
+    )
+}
+
+/// The health block's body when guarded: the white-label import, then one route opening with
+/// the health guard and holding [`HEALTH_INNER`] one level deeper, nothing else.
+fn health_guarded(body: &[&str]) -> bool {
+    let mut want: Vec<String> = alloc::vec![
+        "\timport ez2_whitelabel".to_owned(),
+        "\troute {".to_owned(),
+        alloc::format!("\t\timport {HEALTH_SRC}"),
+    ];
+    want.extend(HEALTH_INNER.iter().map(|l| alloc::format!("\t{l}")));
+    want.push("\t}".to_owned());
+    body.len() == want.len() && body.iter().zip(&want).all(|(a, b)| a == b)
+}
+
+/// The health block's body as the entry held it before (R5B): the white-label import then
+/// [`HEALTH_INNER`], comment lines aside.
+fn health_unguarded(body: &[&str]) -> bool {
+    let kept: Vec<&str> = body
+        .iter()
+        .copied()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect();
+    kept.first() == Some(&"\timport ez2_whitelabel") && kept[1..] == HEALTH_INNER[..]
+}
+/// The line before go-live's one-time block, the site's code after it.
+pub const REACH_MARK: &str = "# ez2 reach:";
+
+/// One thing that keeps the entry from being guarded: `at` is the site code, the line or
+/// the snippet it was found in; `what` a fixed word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    pub at: String,
+    pub what: &'static str,
+}
+
+fn found(at: &str, what: &'static str) -> Finding {
+    Finding {
+        at: at.to_owned(),
+        what,
+    }
+}
+
+/// Words that make the source address something else than the direct peer, or give a
+/// certificate to any name asked for: refused anywhere in the file.
+const REFUSED_WORDS: [(&str, &str); 5] = [
+    ("trusted_proxies", "trusted_proxies"),
+    ("proxy_protocol", "proxy_protocol"),
+    ("client_ip", "client_ip"),
+    ("on_demand", "on_demand"),
+    ("tls internal", "tls_internal"),
+];
+
+/// The lines of one top-level block, from its first line to the `}` at column 0.
+struct Block<'a> {
+    marker: Option<&'a str>,
+    /// the comment line right above is [`KEEP_MARKER`]: counts only with the policy's name
+    /// and the exact shape, never by itself
+    keep: bool,
+    reach: Option<&'a str>,
+    head: &'a str,
+    body: Vec<&'a str>,
+}
+
+/// The file's top-level blocks in order; `None` when a block never closes (refused whole).
+fn blocks(caddyfile: &str) -> Option<Vec<Block<'_>>> {
+    let mut out = Vec::new();
+    let mut marker = None;
+    let mut keep = false;
+    let mut reach = None;
+    let mut it = caddyfile.lines();
+    while let Some(l) = it.next() {
+        if l.trim().is_empty() {
+            continue;
+        }
+        if l.starts_with('#') {
+            marker = l.strip_prefix("# site:").map(str::trim_end);
+            keep = l.trim_end() == KEEP_MARKER;
+            reach = l.strip_prefix(REACH_MARK).map(str::trim_end);
+            continue;
+        }
+        if l.starts_with(char::is_whitespace) {
+            return None;
+        }
+        let head = l.trim_end();
+        let mut body = Vec::new();
+        if head.ends_with('{') {
+            loop {
+                let b = it.next()?;
+                if b == "}" {
+                    break;
+                }
+                body.push(b);
+            }
+        }
+        out.push(Block {
+            marker,
+            keep,
+            reach,
+            head,
+            body,
+        });
+        marker = None;
+        keep = false;
+        reach = None;
+    }
+    Some(out)
+}
+
+/// A live own-domain site as the tables give it: (site code, main domain).
+pub type OwnLive<'a> = (&'a str, &'a str);
+
+/// The names on a site block's first line, as Caddy's host matcher holds them: no scheme,
+/// no port.
+fn head_names(head: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    for w in head.trim_end_matches('{').split([' ', ',']) {
+        let w = w.trim();
+        let w = w.split_once("://").map_or(w, |(_, r)| r);
+        let w = w.rsplit_once(':').map_or(w, |(h, _)| h);
+        if !w.is_empty() {
+            out.push(w);
+        }
+    }
+    out
+}
+
+/// Is `# site:<code>` in `caddyfile` once (f163c / ebab8 10:37: an own site's marker on two
+/// blocks leaves out neither)?
+fn marked_once(caddyfile: &str, code: &str) -> bool {
+    caddyfile
+        .lines()
+        .filter(|l| l.strip_prefix("# site:").map(str::trim_end) == Some(code))
+        .count()
+        == 1
+}
+
+/// Is the block marked `code` with first line `head` a live own domain's, left out of the
+/// guard? Only when the tables give that code once, its marker is in the file once, and the
+/// block names exactly its domain, or the domain and `www.<domain>` (3e53b M1: one name more
+/// is a platform name unguarded).
+fn own_exempt(caddyfile: &str, own_live: &[OwnLive<'_>], code: &str, head: &str) -> bool {
+    if !marked_once(caddyfile, code) {
+        return false;
+    }
+    let mut rows = own_live.iter().filter(|(c, _)| *c == code);
+    let (Some((_, domain)), None) = (rows.next(), rows.next()) else {
+        return false;
+    };
+    let www = alloc::format!("www.{domain}");
+    let names = head_names(head);
+    names == [*domain] || names == [*domain, www.as_str()]
+}
+
+/// The names the tables give the live own sites (domain and `www.` name each): the routes
+/// Caddy's own reading leaves out. Never read from the file.
+pub fn own_hosts(own_live: &[OwnLive<'_>]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (_, d) in own_live {
+        out.push((*d).to_owned());
+        out.push(alloc::format!("www.{d}"));
+    }
+    out
+}
+
+/// Is this top-level block a site (not the global options, a snippet or the catch-all)?
+fn is_site(b: &Block<'_>) -> bool {
+    !(b.head == "{" || b.head.starts_with('(') || b.head == ":80, :443 {")
+}
+
+/// A platform block's body: the white-label import, then one route opening with the guard
+/// and closing the block; nothing else at the site level. Inside the route the braces never
+/// close more than they opened (3e53b L2: a `}` at any indent that ends the route early puts
+/// what follows at the site level).
+fn guarded(body: &[&str]) -> bool {
+    let guard = alloc::format!("\t\timport {CF_ONLY}");
+    let shape = matches!(body, ["\timport ez2_whitelabel", "\troute {", g, inner @ .., "\t}"]
+        if *g == guard && inner.iter().all(|l| l.starts_with("\t\t") || l.is_empty()));
+    // the route's lines: the guard line and what follows it, to the route's own `}`
+    shape && braces_hold(&body[2..body.len() - 1])
+}
+
+/// The lines' braces, counted outside quotes, never go below zero and end at zero.
+fn braces_hold(lines: &[&str]) -> bool {
+    let mut depth: i64 = 0;
+    for l in lines {
+        let mut quoted = false;
+        let mut escaped = false;
+        for ch in l.chars() {
+            match ch {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => quoted = !quoted,
+                '{' if !quoted => depth += 1,
+                '}' if !quoted => depth -= 1,
+                _ => {}
+            }
+            if depth < 0 {
+                return false;
+            }
+        }
+    }
+    depth == 0
+}
+
+/// What keeps `caddyfile` from being guarded; empty = guarded. `own_live`: the codes of
+/// own-domain sites that are live, the only `# site:` blocks not checked for the guard.
+pub fn findings(caddyfile: &str, own_live: &[OwnLive<'_>]) -> Vec<Finding> {
+    findings_with(caddyfile, own_live, None)
+}
+
+/// [`findings`] with the host's health policy (`None`: no policy, or one that could not be
+/// read: then no block is the health exception). The one block above [`KEEP_MARKER`] is
+/// left out of the platform check only when it names exactly the policy's name, is in the
+/// guarded health shape, the marker is in the file once, and `(ez2_health_src)` holds the
+/// policy's addresses exactly and comes first; anything else about it is a finding.
+pub fn findings_with(
+    caddyfile: &str,
+    own_live: &[OwnLive<'_>],
+    health: Option<&HealthPolicy>,
+) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for (word, what) in REFUSED_WORDS {
+        if caddyfile.contains(word) {
+            out.push(found("caddyfile", what));
+        }
+    }
+    let snippet = caddy_cf_only_snippet();
+    let head = alloc::format!("({CF_ONLY}) {{");
+    match (
+        caddyfile.matches(snippet.as_str()).count(),
+        caddyfile.lines().filter(|l| l.trim_end() == head).count(),
+    ) {
+        (1, 1) => {}
+        (_, 0) => out.push(found(CF_ONLY, "snippet_missing")),
+        _ => out.push(found(CF_ONLY, "snippet_differs")),
+    }
+    let hs_head = alloc::format!("({HEALTH_SRC}) {{");
+    let hs_heads = caddyfile
+        .lines()
+        .filter(|l| l.trim_end() == hs_head)
+        .count();
+    let keeps = caddyfile
+        .lines()
+        .filter(|l| l.trim_end() == KEEP_MARKER)
+        .count();
+    if keeps > 1 {
+        out.push(found("health", "keep_marker_twice"));
+    }
+    if hs_heads > 0 || keeps > 0 {
+        let differs = |p: &HealthPolicy| {
+            caddyfile.matches(health_snippet(p).as_str()).count() != 1 || hs_heads != 1
+        };
+        match health {
+            None => out.push(found(HEALTH_SRC, "health_without_policy")),
+            Some(p) if differs(p) => out.push(found(HEALTH_SRC, "health_snippet_differs")),
+            Some(_) => {}
+        }
+    }
+    let Some(all) = blocks(caddyfile) else {
+        out.push(found("caddyfile", "unreadable"));
+        return out;
+    };
+    let snippet_at = all.iter().position(|b| b.head == head);
+    let hs_at = all.iter().position(|b| b.head == hs_head);
+    for (i, b) in all.iter().enumerate() {
+        if !is_site(b) {
+            continue;
+        }
+        let names = b.head.trim_end_matches('{').trim_end();
+        if names.contains('*') {
+            out.push(found(names, "wildcard_site"));
+        }
+        if let Some(code) = b.reach {
+            out.push(found(code, "reach_left"));
+            continue;
+        }
+        if b.marker.is_none() && b.keep {
+            let accepted = keeps == 1
+                && health.is_some_and(|p| head_names(b.head) == [p.name.as_str()])
+                && health_guarded(&b.body);
+            if !accepted {
+                out.push(found(names, "keep_not_accepted"));
+            } else if hs_at.is_none_or(|s| s > i) {
+                out.push(found(names, "health_snippet_after_site"));
+            }
+            continue;
+        }
+        let Some(code) = b.marker else {
+            out.push(found(names, "unmarked_site"));
+            continue;
+        };
+        if snippet_at.is_some_and(|s| s > i) {
+            out.push(found(code, "snippet_after_site"));
+        }
+        if !guarded(&b.body) && !own_exempt(caddyfile, own_live, code, b.head) {
+            let listed = own_live.iter().any(|(c, _)| *c == code);
+            let what = if !listed {
+                "block_not_guarded"
+            } else if marked_once(caddyfile, code) {
+                "own_names_differ"
+            } else {
+                "own_marker_twice"
+            };
+            out.push(found(code, what));
+        }
+    }
+    let catchall_last = caddyfile.matches(CATCHALL_BLOCK).count() == 1
+        && caddyfile.trim_end().ends_with(CATCHALL_BLOCK.trim_end());
+    if !catchall_last {
+        out.push(found("catch-all", "catchall_not_last"));
+    }
+    out
+}
+
+/// `caddyfile` with the snippet (put before the first site, or replaced in place when it
+/// holds other ranges) and the catch-all as the last block. The site blocks are not
+/// touched; `None` when the file cannot be read as blocks.
+pub fn with_guard(caddyfile: &str) -> Option<String> {
+    put_snippet(caddyfile, true)
+}
+
+/// (ebab8 13:14 甲 2) What the entry's writers send: a file where some block imports
+/// [`CF_ONLY`] gets the snippet (before the first site, or the old one replaced in place)
+/// when it does not hold the current one exactly once; anything else is left byte for byte,
+/// the catch-all included (adding that is the shield's own apply). A block made by
+/// [`crate::site::caddy_platform_block`] — a new site, a suspension page, a quarantine —
+/// imports the snippet, and an entry from before the shield has none: Caddy refuses the
+/// whole file ("File to import not found"), so every creation, archive and restore would
+/// stop at its validate. `None` when the file cannot be read as blocks.
+pub fn with_snippet_where_imported(caddyfile: &str) -> Option<String> {
+    let import = alloc::format!("import {CF_ONLY}");
+    if !caddyfile.lines().any(|l| l.trim() == import) {
+        return Some(caddyfile.to_owned());
+    }
+    let snippet = caddy_cf_only_snippet();
+    let head = alloc::format!("({CF_ONLY}) {{");
+    if caddyfile.matches(snippet.as_str()).count() == 1
+        && caddyfile.lines().filter(|l| l.trim_end() == head).count() == 1
+    {
+        return Some(caddyfile.to_owned());
+    }
+    put_snippet(caddyfile, false)
+}
+
+fn put_snippet(caddyfile: &str, catchall: bool) -> Option<String> {
+    blocks(caddyfile)?;
+    let head = alloc::format!("({CF_ONLY}) {{");
+    // the file's lines without the old snippet (and the catch-all for the guard); `at` =
+    // where a site (or its comment lines) begins first, or where the old snippet stood
+    let text = if catchall {
+        caddyfile.replace(CATCHALL_BLOCK, "")
+    } else {
+        caddyfile.to_owned()
+    };
+    let mut kept: Vec<&str> = Vec::new();
+    let mut at: Option<usize> = None;
+    let mut comments_from: Option<usize> = None;
+    let mut it = text.lines();
+    while let Some(l) = it.next() {
+        if l.trim_end() == head {
+            for b in it.by_ref() {
+                if b == "}" {
+                    break;
+                }
+            }
+            at.get_or_insert(kept.len());
+            continue;
+        }
+        if l.starts_with('#') || l.trim().is_empty() {
+            if l.starts_with('#') {
+                comments_from.get_or_insert(kept.len());
+            }
+            kept.push(l);
+            continue;
+        }
+        let starts_site = l != "{" && !l.starts_with('(');
+        if starts_site {
+            at.get_or_insert(comments_from.unwrap_or(kept.len()));
+        }
+        comments_from = None;
+        kept.push(l);
+        if l.trim_end().ends_with('{') {
+            for b in it.by_ref() {
+                kept.push(b);
+                if b == "}" {
+                    break;
+                }
+            }
+        }
+    }
+    let at = at.unwrap_or(kept.len());
+    let snippet = caddy_cf_only_snippet();
+    let mut out = String::new();
+    for l in &kept[..at] {
+        out.push_str(l);
+        out.push('\n');
+    }
+    if !out.is_empty() && !out.ends_with("\n\n") {
+        out.push('\n');
+    }
+    out.push_str(&snippet);
+    out.push('\n');
+    for l in kept[at..].iter().skip_while(|l| l.trim().is_empty()) {
+        out.push_str(l);
+        out.push('\n');
+    }
+    let mut out = out.trim_end().to_owned();
+    if catchall {
+        out.push_str("\n\n");
+        out.push_str(CATCHALL_BLOCK);
+    } else {
+        out.push('\n');
+    }
+    Some(out)
+}
+
+/// `caddyfile` with every `# site:` block not left out by `own_live` (see [`findings`]) put in the guarded shape, its
+/// own lines kept as they are, one level deeper inside the route (an upstream a blue-green
+/// restore changed stays the one it is), then [`with_guard`]. A block already guarded is
+/// left as it is. `None` when the file cannot be read as blocks.
+pub fn guard_blocks(caddyfile: &str, own_live: &[OwnLive<'_>]) -> Option<String> {
+    guard_blocks_with(caddyfile, own_live, None)
+}
+
+/// [`guard_blocks`] with the host's health policy: the one unmarked block that names exactly
+/// the policy's name and holds the health lines as the entry had them (R5B, comment lines
+/// aside) gets [`KEEP_MARKER`] above it and the health guard instead of Cloudflare's, its lines
+/// one level deeper in the route, and `(ez2_health_src)` goes right after the cf-only snippet.
+/// Any other shape under that name is left as it is, so [`findings_with`] names it and the
+/// apply is refused. No policy: nothing is made the health block.
+pub fn guard_blocks_with(
+    caddyfile: &str,
+    own_live: &[OwnLive<'_>],
+    health: Option<&HealthPolicy>,
+) -> Option<String> {
+    blocks(caddyfile)?;
+    let mut out = String::new();
+    let mut code: Option<&str> = None;
+    let mut keep = false;
+    let mut it = caddyfile.lines();
+    while let Some(l) = it.next() {
+        let head = !(l.trim().is_empty()
+            || l.starts_with('#')
+            || !l.trim_end().ends_with('{')
+            || l.starts_with(char::is_whitespace));
+        if !head {
+            out.push_str(l);
+            out.push('\n');
+        }
+        if l.starts_with('#') {
+            code = l.strip_prefix("# site:").map(str::trim_end);
+            keep = l.trim_end() == KEEP_MARKER;
+            continue;
+        }
+        if !head {
+            continue;
+        }
+        let mut body: Vec<&str> = Vec::new();
+        for b in it.by_ref() {
+            if b == "}" {
+                break;
+            }
+            body.push(b);
+        }
+        let health_name =
+            code.is_none() && health.is_some_and(|p| head_names(l) == [p.name.as_str()]);
+        if health_name && !health_guarded(&body) && health_unguarded(&body) {
+            if !keep {
+                out.push_str(KEEP_MARKER);
+                out.push('\n');
+            }
+            out.push_str(l);
+            out.push('\n');
+            out.push_str("\timport ez2_whitelabel\n\troute {\n");
+            out.push_str(&alloc::format!("\t\timport {HEALTH_SRC}\n"));
+            for h in HEALTH_INNER {
+                out.push('\t');
+                out.push_str(h);
+                out.push('\n');
+            }
+            out.push_str("\t}\n}\n");
+            code = None;
+            keep = false;
+            continue;
+        }
+        out.push_str(l);
+        out.push('\n');
+        let platform = code.is_some_and(|c| !own_exempt(caddyfile, own_live, c, l.trim_end()));
+        if platform && !guarded(&body) {
+            out.push_str("\timport ez2_whitelabel\n\troute {\n");
+            out.push_str(&alloc::format!("\t\timport {CF_ONLY}\n"));
+            for b in body.iter().filter(|b| **b != "\timport ez2_whitelabel") {
+                if !b.is_empty() {
+                    out.push('\t');
+                }
+                out.push_str(b);
+                out.push('\n');
+            }
+            out.push_str("\t}\n");
+        } else {
+            for b in &body {
+                out.push_str(b);
+                out.push('\n');
+            }
+        }
+        out.push_str("}\n");
+        code = None;
+        keep = false;
+    }
+    let out = with_guard(&out)?;
+    match health {
+        Some(p) if out.lines().any(|l| l.trim_end() == KEEP_MARKER) => put_health_snippet(&out, p),
+        _ => Some(out),
+    }
+}
+
+/// `text` (the cf-only snippet in it once) with any `(ez2_health_src)` block and the blank
+/// line after it taken out, and the policy's one put right after the cf-only snippet.
+fn put_health_snippet(text: &str, p: &HealthPolicy) -> Option<String> {
+    let hs_head = alloc::format!("({HEALTH_SRC}) {{");
+    let mut kept = String::new();
+    let mut it = text.lines().peekable();
+    while let Some(l) = it.next() {
+        if l.trim_end() == hs_head {
+            for b in it.by_ref() {
+                if b == "}" {
+                    break;
+                }
+            }
+            if it.peek().is_some_and(|n| n.trim().is_empty()) {
+                it.next();
+            }
+            continue;
+        }
+        kept.push_str(l);
+        kept.push('\n');
+    }
+    let cf = caddy_cf_only_snippet();
+    let at = kept.find(cf.as_str())? + cf.len();
+    Some(alloc::format!(
+        "{}\n{}{}",
+        &kept[..at],
+        health_snippet(p),
+        &kept[at..]
+    ))
+}
+
+/// The sites whose one-time block is in `caddyfile`, by the code on its mark line.
+pub fn reach_left(caddyfile: &str) -> Vec<&str> {
+    caddyfile
+        .lines()
+        .filter_map(|l| l.strip_prefix(REACH_MARK).map(str::trim_end))
+        .collect()
+}
+
+/// `caddyfile` with go-live's one-time `block` for `code`, marked, right before the
+/// catch-all (which stays last). `None` when another one-time block is there already (one
+/// left behind is a person's to look at, never a second one on top), the catch-all is not
+/// the last block once, the block is not one top-level block, or the file cannot be read.
+pub fn with_reach(caddyfile: &str, code: &str, block: &str) -> Option<String> {
+    blocks(caddyfile)?;
+    let one = blocks(block)?;
+    if one.len() != 1 || block.starts_with('#') || !reach_left(caddyfile).is_empty() {
+        return None;
+    }
+    if code.is_empty() || !code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return None;
+    }
+    if caddyfile.matches(CATCHALL_BLOCK).count() != 1
+        || !caddyfile.trim_end().ends_with(CATCHALL_BLOCK.trim_end())
+    {
+        return None;
+    }
+    let (before, after) = caddyfile.split_once(CATCHALL_BLOCK)?;
+    let mut out = before.trim_end().to_owned();
+    out.push_str("\n\n");
+    out.push_str(REACH_MARK);
+    out.push_str(code);
+    out.push('\n');
+    out.push_str(block.trim_end());
+    out.push_str("\n\n");
+    out.push_str(CATCHALL_BLOCK);
+    out.push_str(after);
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::site::{caddy_block_suspended, caddy_block_upstream, Limits, SiteSpec};
+
+    fn spec(code: &str, host: &str) -> SiteSpec {
+        SiteSpec::new(code, 112, 12, &[host], true, "zh_TW", Limits::TEST_TIER).unwrap()
+    }
+
+    const HEAD: &str = "{\n\temail x@example.test\n}\n\n(ez2_whitelabel) {\n\theader -Server\n\thandle_errors {\n\t\trespond \"x\"\n\t}\n}\n";
+
+    fn file(blocks: &[String]) -> String {
+        let mut f = alloc::format!("{HEAD}\n{}\n", caddy_cf_only_snippet());
+        for b in blocks {
+            f.push_str(b);
+            f.push('\n');
+        }
+        f.push_str(CATCHALL_BLOCK);
+        f
+    }
+
+    fn whats(f: &[Finding]) -> Vec<(&str, &str)> {
+        f.iter().map(|x| (x.at.as_str(), x.what)).collect()
+    }
+
+    #[test]
+    fn every_platform_shape_is_guarded_and_the_file_reads_clean() {
+        let a = spec("site2", "a.example.test");
+        let b = spec("site3", "b.example.test");
+        let f = file(&[
+            caddy_block_upstream(&a, "10.77.0.12"),
+            caddy_block_suspended(&b, "/srv/errors/suspended.html"),
+            crate::quarantine::caddy_block(&spec("site4", "c.example.test"), "/srv/q/q.html"),
+        ]);
+        assert_eq!(
+            whats(&findings(&f, &[])),
+            [],
+            "reason: clean_file_has_findings"
+        );
+        // the guard is the route's first line, the white-label import stays at the site level
+        assert!(
+            caddy_block_upstream(&a, "10.77.0.12")
+                .starts_with("# site:site2\na.example.test {\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_cf_only\n"),
+            "reason: block_shape"
+        );
+        // the snippet is the dated list, whole
+        let s = caddy_cf_only_snippet();
+        for r in crate::cfonly::BUILTIN_V4 {
+            assert!(s.contains(r), "reason: snippet_range {r}");
+        }
+        assert!(s.ends_with("\tabort @not_cf\n}\n"), "reason: snippet_abort");
+        // (ebab8 13:14 甲) the entry's own loopback is let through, as the last words of the
+        // one remote_ip line, and nothing wider: no private range the customers' CTs sit in
+        let line = s.lines().find(|l| l.contains("remote_ip")).unwrap_or("");
+        assert!(
+            line.ends_with(" 127.0.0.1/32 ::1/128"),
+            "reason: snippet_loopback {line}"
+        );
+        let words: Vec<&str> = line.split_whitespace().skip(3).collect();
+        assert_eq!(
+            words.len(),
+            crate::cfonly::BUILTIN_V4.len() + 2,
+            "reason: snippet_only_cf_and_loopback {line}"
+        );
+        for w in ["10.", "172.16.", "192.168.", "127.0.0.0/8", "0.0.0.0"] {
+            assert!(
+                !words.iter().any(|x| x.starts_with(w)),
+                "reason: snippet_no_private {w}"
+            );
+        }
+    }
+
+    #[test]
+    fn one_block_without_the_guard_is_named() {
+        let a = spec("site2", "a.example.test");
+        let old = "# site:s-oldold\nold.example.test {\n\timport ez2_whitelabel\n\treverse_proxy 10.77.0.20:80\n}\n";
+        let f = file(&[caddy_block_upstream(&a, "10.77.0.12"), old.to_owned()]);
+        assert_eq!(
+            whats(&findings(&f, &[])),
+            [("s-oldold", "block_not_guarded")],
+            "reason: unguarded_block_named"
+        );
+        // a live own-domain site is reached directly, by design
+        assert_eq!(
+            whats(&findings(&f, &[("s-oldold", "old.example.test")])),
+            [],
+            "reason: own_live_exempt"
+        );
+        // the guard moved after something that answers is not the guard
+        let late = caddy_block_upstream(&a, "10.77.0.12").replace(
+            "\troute {\n\t\timport ez2_cf_only\n\t\theader {",
+            "\troute {\n\t\theader {",
+        );
+        let late = late.replace("\t}\n}\n", "\t\timport ez2_cf_only\n\t}\n}\n");
+        assert_eq!(
+            whats(&findings(&file(&[late]), &[])),
+            [("site2", "block_not_guarded")],
+            "reason: guard_not_first"
+        );
+        // something answering at the site level, outside the route
+        let outside = caddy_block_upstream(&a, "10.77.0.12").replace(
+            "\timport ez2_whitelabel\n",
+            "\timport ez2_whitelabel\n\trespond \"hi\"\n",
+        );
+        assert_eq!(
+            whats(&findings(&file(&[outside]), &[])),
+            [("site2", "block_not_guarded")],
+            "reason: site_level_answer"
+        );
+        // the route closed after the guard and something answering after it, at the site level
+        let between = caddy_block_upstream(&a, "10.77.0.12").replace(
+            "\t\timport ez2_cf_only\n",
+            "\t\timport ez2_cf_only\n\t}\n\trespond \"hi\"\n\troute {\n",
+        );
+        assert_eq!(
+            whats(&findings(&file(&[between]), &[])),
+            [("site2", "block_not_guarded")],
+            "reason: answer_between_routes"
+        );
+        // a line at the site's indent inside the route: the guarded shape is exact, not only
+        // what Caddy would read the same
+        let shallow = caddy_block_upstream(&a, "10.77.0.12").replace(
+            "\t\timport ez2_cf_only\n",
+            "\t\timport ez2_cf_only\n\trespond \"hi\"\n",
+        );
+        assert_eq!(
+            whats(&findings(&file(&[shallow]), &[])),
+            [("site2", "block_not_guarded")],
+            "reason: site_indent_inside_route"
+        );
+    }
+
+    #[test]
+    fn the_snippet_must_be_there_once_with_the_dated_ranges() {
+        let a = caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12");
+        let f = file(core::slice::from_ref(&a));
+        let gone = f.replace(&caddy_cf_only_snippet(), "");
+        assert_eq!(
+            whats(&findings(&gone, &[])),
+            [("ez2_cf_only", "snippet_missing")],
+            "reason: snippet_missing"
+        );
+        let other = f.replace(" 131.0.72.0/22", ""); // ip-literal-ok: Cloudflare 官方 ips-v4
+        assert_eq!(
+            whats(&findings(&other, &[])),
+            [("ez2_cf_only", "snippet_differs")],
+            "reason: snippet_ranges"
+        );
+        let after = f.replace(&caddy_cf_only_snippet(), "").replace(
+            CATCHALL_BLOCK,
+            &alloc::format!("{}\n{CATCHALL_BLOCK}", caddy_cf_only_snippet()),
+        );
+        assert!(
+            whats(&findings(&after, &[])).contains(&("site2", "snippet_after_site")),
+            "reason: snippet_after_site"
+        );
+    }
+
+    #[test]
+    fn names_the_guard_cannot_cover_are_refused() {
+        let a = caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12");
+        let wild = a.replace("a.example.test {", "*.example.test {");
+        assert!(
+            whats(&findings(&file(&[wild]), &[])).contains(&("*.example.test", "wildcard_site")),
+            "reason: wildcard"
+        );
+        let bare = "other.example.test {\n\treverse_proxy 10.77.0.30:80\n}\n".to_owned();
+        assert_eq!(
+            whats(&findings(&file(&[a.clone(), bare]), &[])),
+            [("other.example.test", "unmarked_site")],
+            "reason: unmarked"
+        );
+        for (word, what) in REFUSED_WORDS {
+            let f = file(core::slice::from_ref(&a)).replace(
+                "\temail x@example.test\n",
+                &alloc::format!("\temail x@example.test\n\t{word}\n"),
+            );
+            assert!(
+                whats(&findings(&f, &[])).contains(&("caddyfile", what)),
+                "reason: refused_word {word}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_catch_all_is_the_last_block_once() {
+        let a = caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12");
+        let f = file(core::slice::from_ref(&a));
+        let no = f.replace(CATCHALL_BLOCK, "");
+        assert_eq!(
+            whats(&findings(&no, &[])),
+            [("catch-all", "catchall_not_last")],
+            "reason: catchall_missing"
+        );
+        let early = no.replace(
+            "# site:site2",
+            &alloc::format!("{CATCHALL_BLOCK}\n# site:site2"),
+        );
+        assert_eq!(
+            whats(&findings(&early, &[])),
+            [("catch-all", "catchall_not_last")],
+            "reason: catchall_early"
+        );
+        let twice = alloc::format!("{f}\n{CATCHALL_BLOCK}");
+        assert_eq!(
+            whats(&findings(&twice, &[])),
+            [("catch-all", "catchall_not_last")],
+            "reason: catchall_twice"
+        );
+    }
+
+    #[test]
+    fn with_guard_puts_the_snippet_first_and_the_catch_all_last() {
+        let a = caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12");
+        let bare = alloc::format!("{HEAD}\n{a}");
+        let g = with_guard(&bare).unwrap();
+        assert_eq!(whats(&findings(&g, &[])), [], "reason: with_guard_clean");
+        assert!(g.starts_with(HEAD), "reason: head_kept");
+        assert_eq!(with_guard(&g).unwrap(), g, "reason: with_guard_twice_same");
+        // an old snippet with other ranges is replaced where it stands
+        let old = g.replace(" 131.0.72.0/22", ""); // ip-literal-ok: Cloudflare 官方 ips-v4
+        assert_eq!(with_guard(&old).unwrap(), g, "reason: old_snippet_replaced");
+        // a catch-all in the middle goes last
+        let mid = g.replace(CATCHALL_BLOCK, "").replace(
+            "# site:site2",
+            &alloc::format!("{CATCHALL_BLOCK}\n# site:site2"),
+        );
+        assert_eq!(
+            whats(&findings(&with_guard(&mid).unwrap(), &[])),
+            [],
+            "reason: catchall_moved"
+        );
+        assert_eq!(
+            with_guard("x {\n\tabort\n"),
+            None,
+            "reason: unclosed_refused"
+        );
+    }
+
+    /// (ebab8 13:14 甲 2) a writer's file: the snippet comes with the first block that
+    /// imports it, nothing else changes (no catch-all, no other block guarded).
+    #[test]
+    fn a_block_that_imports_the_snippet_brings_the_snippet_and_nothing_else() {
+        let old = "# site:site1\nsite1.example.test {\n\timport ez2_whitelabel\n\treverse_proxy 10.77.0.41:80\n}\n";
+        let unmarked = "health.example.org {\n\timport ez2_whitelabel\n\trespond 404\n}\n";
+        let pre = alloc::format!("{HEAD}\n{unmarked}\n{old}");
+        // nothing imports it: byte for byte
+        assert_eq!(
+            with_snippet_where_imported(&pre).unwrap(),
+            pre,
+            "reason: no_import_untouched"
+        );
+        // a new site on an entry from before the shield: the snippet once, before the first
+        // site; the head, the other blocks and their order as they were; no catch-all
+        let new = caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12");
+        let f = alloc::format!("{pre}\n{new}");
+        let w = with_snippet_where_imported(&f).unwrap();
+        let snippet = caddy_cf_only_snippet();
+        assert_eq!(
+            w.matches(snippet.as_str()).count(),
+            1,
+            "reason: snippet_brought"
+        );
+        assert_eq!(
+            w.replacen(&alloc::format!("{snippet}\n"), "", 1),
+            f,
+            "reason: only_the_snippet_added"
+        );
+        assert!(
+            w.find(snippet.as_str()) < w.find("health.example.org"),
+            "reason: snippet_before_the_first_site"
+        );
+        assert!(!w.contains(CATCHALL_BLOCK), "reason: no_catch_all_added");
+        assert!(
+            whats(&findings(&w, &[])).contains(&("health.example.org", "unmarked_site"))
+                && whats(&findings(&w, &[])).contains(&("site1", "block_not_guarded")),
+            "reason: others_not_guarded"
+        );
+        // (ebab8 13:22 二) the snippet there is not the shield applied: the check still names
+        // every old block and the missing catch-all, and the new block is not among them
+        assert_eq!(
+            whats(&findings(&w, &[])),
+            [
+                ("health.example.org", "unmarked_site"),
+                ("site1", "block_not_guarded"),
+                ("catch-all", "catchall_not_last"),
+            ],
+            "reason: snippet_there_is_not_guarded"
+        );
+        // the current snippet already there: byte for byte; an old one: replaced in place
+        assert_eq!(
+            with_snippet_where_imported(&w).unwrap(),
+            w,
+            "reason: snippet_twice_same"
+        );
+        let old_snippet = w.replace(" 127.0.0.1/32 ::1/128", "");
+        assert_eq!(
+            with_snippet_where_imported(&old_snippet).unwrap(),
+            w,
+            "reason: old_snippet_replaced_in_place"
+        );
+        assert_eq!(
+            with_snippet_where_imported("x {\n\timport ez2_cf_only\n"),
+            None,
+            "reason: unclosed_refused"
+        );
+    }
+
+    #[test]
+    fn guard_blocks_wraps_old_blocks_and_keeps_their_lines() {
+        let old = "# site:site1\nsite1.example.test {\n\timport ez2_whitelabel\n\theader {\n\t\t-Server\n\t}\n\treverse_proxy 10.77.0.41:80\n}\n";
+        let own = "# site:s-ownown\nown.example {\n\timport ez2_whitelabel\n\treverse_proxy 10.77.0.42:80\n}\n";
+        let new = caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12");
+        let f = alloc::format!("{HEAD}\n{old}\n{own}\n{new}");
+        let g = guard_blocks(&f, &[("s-ownown", "own.example")]).unwrap();
+        assert_eq!(
+            whats(&findings(&g, &[("s-ownown", "own.example")])),
+            [],
+            "reason: guarded_after"
+        );
+        assert!(
+            g.contains("# site:site1\nsite1.example.test {\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_cf_only\n\t\theader {\n\t\t\t-Server\n\t\t}\n\t\treverse_proxy 10.77.0.41:80\n\t}\n}\n"),
+            "reason: old_lines_kept_deeper {g}"
+        );
+        assert!(g.contains(own), "reason: own_live_untouched");
+        assert!(g.contains(&new), "reason: guarded_untouched");
+        assert_eq!(
+            guard_blocks(&g, &[("s-ownown", "own.example")]).unwrap(),
+            g,
+            "reason: twice_same"
+        );
+        // the own site, once not live, is a platform-shaped block to guard
+        assert_eq!(
+            whats(&findings(&g, &[])),
+            [("s-ownown", "block_not_guarded")],
+            "reason: own_not_live_checked"
+        );
+    }
+
+    /// 3e53b M1: a block marked with a live own site's code is left out only with the names
+    /// the tables give it (the domain, or the domain and its `www.` name), never by the names
+    /// it carries itself; a code the tables give twice is not left out.
+    #[test]
+    fn an_own_block_is_left_out_only_with_the_tables_names() {
+        let own_block = |names: &str| {
+            alloc::format!("# site:s-ownown\n{names} {{\n\timport ez2_whitelabel\n\treverse_proxy 10.77.0.42:80\n}}\n")
+        };
+        let own = [("s-ownown", "own.example")];
+        for names in [
+            "own.example",
+            "own.example, www.own.example",
+            "https://own.example:443",
+        ] {
+            assert_eq!(
+                whats(&findings(&file(&[own_block(names)]), &own)),
+                [],
+                "reason: own_names_match {names}"
+            );
+        }
+        for names in [
+            "own.example, a.example.test",
+            "a.example.test",
+            "www.own.example",
+            "own.example, www.own.example, www.own.example",
+            "own.example, shop.own.example",
+        ] {
+            assert_eq!(
+                whats(&findings(&file(&[own_block(names)]), &own)),
+                [("s-ownown", "own_names_differ")],
+                "reason: own_names_differ {names}"
+            );
+        }
+        assert_eq!(
+            whats(&findings(
+                &file(&[own_block("own.example")]),
+                &[("s-ownown", "else.example")]
+            )),
+            [("s-ownown", "own_names_differ")],
+            "reason: own_table_domain_differs"
+        );
+        assert_eq!(
+            whats(&findings(
+                &file(&[own_block("own.example")]),
+                &[("s-ownown", "own.example"), ("s-ownown", "own.example")]
+            )),
+            [("s-ownown", "own_names_differ")],
+            "reason: own_code_twice"
+        );
+        // guard_blocks guards a block whose names are not the table's, and leaves a matching one
+        let f = file(&[own_block("own.example, a.example.test")]);
+        let g = guard_blocks(&f, &own).unwrap();
+        assert_eq!(whats(&findings(&g, &own)), [], "reason: own_differ_guarded");
+        assert!(
+            g.contains("own.example, a.example.test {\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_cf_only\n"),
+            "reason: own_differ_wrapped {g}"
+        );
+        let f = file(&[own_block("own.example")]);
+        assert_eq!(
+            guard_blocks(&f, &own).unwrap(),
+            f,
+            "reason: own_match_untouched"
+        );
+        // the same own marker on two blocks: neither is left out, both named
+        let twice = file(&[own_block("own.example"), own_block("own.example")]);
+        assert_eq!(
+            whats(&findings(&twice, &own)),
+            [
+                ("s-ownown", "own_marker_twice"),
+                ("s-ownown", "own_marker_twice")
+            ],
+            "reason: own_marker_twice"
+        );
+        let g = guard_blocks(&twice, &own).unwrap();
+        assert_eq!(whats(&findings(&g, &own)), [], "reason: own_twice_guarded");
+        assert_eq!(
+            g.matches("\t\timport ez2_cf_only\n").count(),
+            2,
+            "reason: own_twice_both_wrapped"
+        );
+        assert_eq!(
+            own_hosts(&own),
+            ["own.example", "www.own.example"],
+            "reason: own_hosts_from_table"
+        );
+    }
+
+    /// 3e53b L2: a `}` inside the route that closes it early puts what follows at the site
+    /// level; the text check counts the braces, not only the indent.
+    #[test]
+    fn a_route_closed_early_is_not_guarded() {
+        let a = caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12");
+        let early = a.replace(
+            "\t\timport ez2_cf_only\n",
+            "\t\timport ez2_cf_only\n\t\t}\n\t\trespond \"hi\"\n\t\troute {\n",
+        );
+        assert_eq!(
+            whats(&findings(&file(&[early]), &[])),
+            [("site2", "block_not_guarded")],
+            "reason: route_closed_early"
+        );
+        let open = a.replace(
+            "\t\timport ez2_cf_only\n",
+            "\t\timport ez2_cf_only\n\t\thandle {\n",
+        );
+        assert_eq!(
+            whats(&findings(&file(&[open]), &[])),
+            [("site2", "block_not_guarded")],
+            "reason: route_left_open"
+        );
+        // a brace inside quotes is text
+        let quoted = a.replace(
+            "\t\timport ez2_cf_only\n",
+            "\t\timport ez2_cf_only\n\t\theader X-A \"}\"\n",
+        );
+        assert_eq!(
+            whats(&findings(&file(&[quoted]), &[])),
+            [],
+            "reason: quoted_brace"
+        );
+    }
+
+    // ---- 乙: the health block, only the policy's readers (ebab8 13:14 乙, 13:24) ----
+
+    const R5B: &str = "health.example.org {\n\timport ez2_whitelabel\n\tencode zstd gzip\n\t# a comment the entry had\n\thandle /.well-known/ez2-health-*.json {\n\t\troot * /srv/health\n\t\turi strip_prefix /.well-known\n\t\tfile_server\n\t}\n\trespond 404\n}\n";
+
+    fn policy() -> HealthPolicy {
+        health_policy(
+            "# readers\nname health.example.org\nsource 203.0.113.7/32\nsource 198.51.100.9/32\n",
+        )
+        .unwrap()
+    }
+
+    /// The entry before the shield: the health block as it was (R5B) and one platform site.
+    fn pre_entry() -> String {
+        let old = "# site:site1\nsite1.example.test {\n\timport ez2_whitelabel\n\treverse_proxy 10.77.0.41:80\n}\n";
+        alloc::format!("{HEAD}\n{R5B}\n{old}")
+    }
+
+    #[test]
+    fn the_health_policy_takes_one_name_and_only_public_single_addresses() {
+        let p = policy();
+        assert_eq!(p.name, "health.example.org", "reason: policy_name");
+        assert_eq!(
+            p.sources,
+            ["203.0.113.7/32", "198.51.100.9/32"],
+            "reason: policy_sources"
+        );
+        let base = "name health.example.org\n";
+        for (why, extra) in [
+            ("no_source", ""),
+            ("not_32", "source 203.0.113.0/24\n"),
+            ("no_prefix", "source 203.0.113.7\n"),
+            ("private_10", "source 10.1.2.3/32\n"),
+            ("private_172", "source 172.20.0.5/32\n"),
+            ("private_192", "source 192.168.1.5/32\n"),
+            ("loopback", "source 127.0.0.1/32\n"),
+            ("shared", "source 100.64.0.9/32\n"),
+            ("link_local", "source 169.254.1.1/32\n"),
+            ("zero", "source 0.0.0.0/32\n"),
+            ("multicast", "source 224.0.0.1/32\n"), // ip-literal-ok: reserved multicast sample, refused
+            ("cloudflare", "source 173.245.48.1/32\n"), // ip-literal-ok: Cloudflare 官方 ips-v4 段內
+            ("leading_zero", "source 203.0.113.07/32\n"),
+            ("twice", "source 203.0.113.7/32\nsource 203.0.113.7/32\n"),
+            ("unknown_line", "source 203.0.113.7/32\nallow all\n"),
+            (
+                "two_names",
+                "source 203.0.113.7/32\nname other.example.org\n",
+            ),
+            ("v6", "source 2001:db8::1/128\n"),
+            ("source_space", "source 203.0.113.7/32 {\n"),
+            ("source_brace", "source 203.0.113.7/32{\n"),
+            ("source_tab", "source\t203.0.113.7/32\n"),
+            (
+                "name_space",
+                "source 203.0.113.7/32\nname health.example.org x\n",
+            ),
+        ] {
+            assert_eq!(
+                health_policy(&alloc::format!("{base}{extra}")),
+                None,
+                "reason: policy_refused {why}"
+            );
+        }
+        assert_eq!(
+            health_policy("source 203.0.113.7/32\n"),
+            None,
+            "reason: policy_refused no_name"
+        );
+        for (why, name) in [
+            ("brace", "health.example.org{"),
+            ("brace_alone", "{"),
+            ("upper", "Health.example.org"),
+            ("underscore", "health_x.example.org"),
+            ("one_label", "health"),
+            ("trailing_dot", "health.example.org."),
+        ] {
+            assert_eq!(
+                health_policy(&alloc::format!("name {name}\nsource 203.0.113.7/32\n")),
+                None,
+                "reason: policy_name_refused {why}"
+            );
+        }
+        assert_eq!(
+            health_policy("name *.example.org\nsource 203.0.113.7/32\n"),
+            None,
+            "reason: policy_refused wildcard_name"
+        );
+        let nine: String = (1..=9)
+            .map(|i| alloc::format!("source 203.0.113.{i}/32\n"))
+            .collect();
+        assert_eq!(
+            health_policy(&alloc::format!("{base}{nine}")),
+            None,
+            "reason: policy_refused too_many"
+        );
+    }
+
+    #[test]
+    fn the_health_block_is_guarded_by_its_readers_and_nothing_else_is_let_out() {
+        let p = policy();
+        let g = guard_blocks_with(&pre_entry(), &[], Some(&p)).unwrap();
+        assert_eq!(
+            whats(&findings_with(&g, &[], Some(&p))),
+            [],
+            "reason: health_guarded_clean {g}"
+        );
+        assert!(
+            g.contains("# ez2:keep health\nhealth.example.org {\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_health_src\n\t\tencode zstd gzip\n\t\thandle /.well-known/ez2-health-*.json {\n\t\t\troot * /srv/health\n\t\t\turi strip_prefix /.well-known\n\t\t\tfile_server\n\t\t}\n\t\trespond 404\n\t}\n}\n"),
+            "reason: health_block_shape {g}"
+        );
+        assert_eq!(
+            g.matches("(ez2_health_src) {\n\t@not_src not remote_ip 203.0.113.7/32 198.51.100.9/32\n\tabort @not_src\n}\n").count(),
+            1,
+            "reason: health_snippet_once"
+        );
+        assert!(
+            g.find("(ez2_health_src)") > g.find("(ez2_cf_only)")
+                && g.find("(ez2_health_src)") < g.find("health.example.org {"),
+            "reason: health_snippet_before_the_block"
+        );
+        assert_eq!(
+            guard_blocks_with(&g, &[], Some(&p)).unwrap(),
+            g,
+            "reason: health_guard_twice_same"
+        );
+        // no policy (none, or one that could not be read): nothing is the exception
+        assert_eq!(
+            guard_blocks(&pre_entry(), &[])
+                .map(|x| whats(&findings(&x, &[]))
+                    .contains(&("health.example.org", "unmarked_site"))),
+            Some(true),
+            "reason: no_policy_health_unmarked"
+        );
+        let f = findings(&g, &[]);
+        let w = whats(&f);
+        assert!(
+            w.contains(&("ez2_health_src", "health_without_policy"))
+                && w.contains(&("health.example.org", "keep_not_accepted")),
+            "reason: no_policy_keep_refused {w:?}"
+        );
+    }
+
+    /// 3e53b 12:53 四: each way out of the exception is refused.
+    #[test]
+    fn the_keep_marker_never_vouches_for_itself() {
+        let p = policy();
+        let g = guard_blocks_with(&pre_entry(), &[], Some(&p)).unwrap();
+        let refused = |text: &str, pol: &HealthPolicy| findings_with(text, &[], Some(pol));
+        let has =
+            |f: &[Finding], at: &str, what: &str| f.iter().any(|x| x.at == at && x.what == what);
+        // a name the policy does not give
+        let other = HealthPolicy {
+            name: "other.example.org".to_owned(),
+            ..p.clone()
+        };
+        assert!(
+            has(
+                &refused(&g, &other),
+                "health.example.org",
+                "keep_not_accepted"
+            ),
+            "reason: keep_other_name"
+        );
+        let n = guard_blocks_with(&pre_entry(), &[], Some(&other)).unwrap();
+        assert!(
+            !n.contains(KEEP_MARKER)
+                && whats(&findings_with(&n, &[], Some(&other)))
+                    .contains(&("health.example.org", "unmarked_site")),
+            "reason: keep_not_made_for_other_name"
+        );
+        // the marker twice
+        let twice = g.replace(
+            "# site:site1\n",
+            "# ez2:keep health\nother.example.org {\n\trespond 200\n}\n\n# site:site1\n",
+        );
+        let w = refused(&twice, &p);
+        assert!(
+            has(&w, "health", "keep_marker_twice")
+                && has(&w, "health.example.org", "keep_not_accepted")
+                && has(&w, "other.example.org", "keep_not_accepted"),
+            "reason: keep_twice {w:?}"
+        );
+        // the path made wider, a listing, one more handler, a line taken out
+        for (why, from, to) in [
+            (
+                "wildcard_path",
+                "handle /.well-known/ez2-health-*.json {",
+                "handle /* {",
+            ),
+            (
+                "browse",
+                "\t\t\tfile_server\n",
+                "\t\t\tfile_server browse\n",
+            ),
+            (
+                "proxy",
+                "\t\trespond 404\n",
+                "\t\treverse_proxy 10.77.0.9:80\n\t\trespond 404\n",
+            ),
+            ("root", "root * /srv/health", "root * /"),
+            ("no_404", "\t\trespond 404\n", ""),
+        ] {
+            let bad = g.replace(from, to);
+            assert_ne!(bad, g, "the mutation applies {why}");
+            assert!(
+                has(
+                    &refused(&bad, &p),
+                    "health.example.org",
+                    "keep_not_accepted"
+                ),
+                "reason: keep_shape {why}"
+            );
+            // and the apply never makes such a block the exception
+            let pre =
+                pre_entry().replace(from.trim_start_matches('\t'), to.trim_start_matches('\t'));
+            assert_ne!(
+                pre,
+                pre_entry(),
+                "the mutation applies to the old shape {why}"
+            );
+            let made = guard_blocks_with(&pre, &[], Some(&p)).unwrap();
+            assert!(
+                !made.contains(KEEP_MARKER),
+                "reason: keep_not_made_for_shape {why}"
+            );
+        }
+        // other readers in the snippet than the policy's
+        let more = HealthPolicy {
+            sources: alloc::vec!["203.0.113.7/32".to_owned()],
+            ..p.clone()
+        };
+        assert!(
+            has(
+                &refused(&g, &more),
+                "ez2_health_src",
+                "health_snippet_differs"
+            ),
+            "reason: health_snippet_other_readers"
+        );
+    }
+
+    const REACH: &str = "http://own.example, http://www.own.example {\n\thandle /.well-known/ez2-reach/0123 {\n\t\trespond \"0123\" 200\n\t}\n\thandle {\n\t\tabort\n\t}\n}\n";
+
+    /// ebab8 10:47 / 10:48: the one-time block goes in front of the catch-all, marked; while
+    /// it is there the check names it.
+    #[test]
+    fn a_reach_block_is_named_while_it_is_there() {
+        let a = caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12");
+        let f = file(&[a]);
+        let with = with_reach(&f, "s-ownown", REACH).expect("with_reach");
+        assert!(
+            with.ends_with(&alloc::format!(
+                "\n\n{REACH_MARK}s-ownown\n{REACH}\n{CATCHALL_BLOCK}"
+            )),
+            "reason: reach_before_catchall"
+        );
+        assert_eq!(reach_left(&with), ["s-ownown"], "reason: reach_listed");
+        assert_eq!(
+            whats(&findings(&with, &[])),
+            [("s-ownown", "reach_left")],
+            "reason: reach_named"
+        );
+        assert_eq!(reach_left(&f), [] as [&str; 0], "reason: none_left");
+        // one left behind: never a second on top; a bad code or block is refused
+        assert_eq!(
+            with_reach(&with, "s-other", REACH),
+            None,
+            "reason: reach_twice"
+        );
+        assert_eq!(with_reach(&f, "s own", REACH), None, "reason: reach_code");
+        assert_eq!(
+            with_reach(&f, "s-ownown", &alloc::format!("{REACH}{REACH}")),
+            None,
+            "reason: reach_one_block"
+        );
+        let no_catchall = f.replace(CATCHALL_BLOCK, "");
+        assert_eq!(
+            with_reach(&no_catchall, "s-ownown", REACH),
+            None,
+            "reason: reach_needs_catchall"
+        );
+        // the guard leaves it as it is (it is not a platform block) and still names it
+        let g = guard_blocks(&with, &[]).expect("guard_blocks");
+        assert!(g.contains(REACH), "reason: reach_not_wrapped");
+        assert_eq!(
+            whats(&findings(&g, &[])),
+            [("s-ownown", "reach_left")],
+            "reason: reach_named_after_guard"
+        );
+    }
+}

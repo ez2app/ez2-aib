@@ -17,7 +17,7 @@ python3 -I scripts/knife.py crates/aib-seatopen/src/lib.rs \
   -- cargo test -p aib-seatopen --locked --lib 'tests::each_mode_is_told_by_name_with_its_network'
 # a14-worknet (f163c REVIEW-a14code L2: the work line follows what aibd says)
 python3 -I scripts/knife.py crates/aib-seatopen/src/lib.rs \
-  '        "work" if work_blocked => ("blocked", "不能上網(沙盒擋住)"),' \
-  '        "work" if work_blocked || mode == "work" => ("blocked", "不能上網(沙盒擋住)"),' \
+  '        "work" | "site" if work_blocked => ("blocked", "不能上網(沙盒擋住)"),' \
+  '        "work" | "site" if work_blocked || mode == "work" => ("blocked", "不能上網(沙盒擋住)"),' \
   --expect-fail 'tests::each_mode_is_told_by_name_with_its_network' \
   -- cargo test -p aib-seatopen --locked --lib 'tests::each_mode_is_told_by_name_with_its_network'

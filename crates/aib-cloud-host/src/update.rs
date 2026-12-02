@@ -251,14 +251,21 @@ pub fn parse_args(args: &[String]) -> Result<Plan, String> {
 
 // ---------------------------------------------------------------- the steps
 
-fn fetch(url: &str, to: &Path) -> Result<(), String> {
+/// The fetch's curl: [`crate::dns_check::curl_cmd`] and its flags. A redirect (the release
+/// download) stays on https (ebab8 06:42: one knife on it).
+fn fetch_cmd(url: &str, to: &Path) -> Command {
     let proto = if url.starts_with("file://") {
         "=file"
     } else {
         "=https"
     };
-    let mut cmd = Command::new("curl");
+    // ebab8 06:19: the crate's one curl (full path, empty environment), no curlrc, no proxy
+    let mut cmd = crate::dns_check::curl_cmd();
     cmd.args([
+        "--noproxy",
+        "*",
+        "--proto-redir",
+        "=https",
         "--fail",
         "--silent",
         "--show-error",
@@ -272,7 +279,11 @@ fn fetch(url: &str, to: &Path) -> Result<(), String> {
     ])
     .arg(to)
     .arg(url);
-    run_capture(&mut cmd, FETCH_TIMEOUT)
+    cmd
+}
+
+fn fetch(url: &str, to: &Path) -> Result<(), String> {
+    run_capture(&mut fetch_cmd(url, to), FETCH_TIMEOUT)
         .map(|_| ())
         .map_err(|e| format!("fetch {url}: {e}"))
 }
@@ -463,6 +474,41 @@ pub fn swap_in(new: &Path, dest: &Path, prev: &Path) -> Result<(), String> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// ebab8 06:42 (f163c L1): the download follows a redirect only to https, through the one
+    /// curl, no curlrc, no proxy.
+    #[test]
+    fn the_fetch_follows_a_redirect_to_https_only() {
+        let c = fetch_cmd("https://example.com/a", Path::new("/tmp/x"));
+        assert_eq!(c.get_program(), crate::dns_check::CURL);
+        let args: Vec<String> = c
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args.first().map(String::as_str),
+            Some("-q"),
+            "reason: fetch_q_first"
+        );
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "--proto-redir" && w[1] == "=https"),
+            "reason: fetch_redirect_https_only {args:?}"
+        );
+        assert!(
+            args.windows(2).any(|w| w[0] == "--noproxy" && w[1] == "*"),
+            "reason: fetch_no_proxy {args:?}"
+        );
+        assert!(
+            args.iter().any(|a| a == "--location"),
+            "reason: fetch_follows_redirects"
+        );
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "--proto" && w[1] == "=https"),
+            "reason: fetch_https_only {args:?}"
+        );
+    }
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| (*x).to_owned()).collect()

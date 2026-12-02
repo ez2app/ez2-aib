@@ -133,6 +133,48 @@ pub fn alias_sid(alias: &str) -> Option<String> {
     out.filter(|s| s.starts_with("S-1-"))
 }
 
+/// A SID's bytes (as `GetTokenInformation(TokenUser)` gives them) as `S-1-…` text, by
+/// `ConvertSidToStringSidW`; not a valid SID ⇒ none.
+#[cfg(windows)]
+pub fn sid_text(sid: &[u8]) -> Option<String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::IsValidSid;
+    // a SID is 8 bytes then 4 per sub-authority, their count in byte 1 (3e53b N2)
+    if sid.len() < 8 || sid.len() != 8 + 4 * usize::from(sid[1]) {
+        return None;
+    }
+    let mut own = sid.to_vec();
+    let psid = own.as_mut_ptr().cast();
+    // SAFETY: `psid` points at `own`, at least 8 bytes, which lives for both calls.
+    if unsafe { IsValidSid(psid) } == 0 {
+        return None;
+    }
+    let mut text: windows_sys::core::PWSTR = std::ptr::null_mut();
+    // SAFETY: a valid SID; `text` receives a LocalAlloc'd, NUL-terminated string freed below.
+    let ok = unsafe { ConvertSidToStringSidW(psid, &mut text) };
+    let out = if ok != 0 && !text.is_null() {
+        let mut n = 0usize;
+        while n < 256 {
+            // SAFETY: `text` is NUL-terminated and `n` is not past its NUL (the loop stops there).
+            let at = unsafe { text.add(n) };
+            // SAFETY: `at` points at a unit of that string.
+            if unsafe { *at } == 0 {
+                break;
+            }
+            n += 1;
+        }
+        // SAFETY: the `n` units before the NUL were written by the call above.
+        let units = unsafe { std::slice::from_raw_parts(text, n) };
+        String::from_utf16(units).ok()
+    } else {
+        None
+    };
+    // SAFETY: allocated by the OS with LocalAlloc for us to free, once; null is allowed.
+    unsafe { LocalFree(text.cast()) };
+    out.filter(|s| s.starts_with("S-1-"))
+}
+
 /// No alias is resolved off Windows.
 #[cfg(not(windows))]
 pub fn alias_sid(_alias: &str) -> Option<String> {

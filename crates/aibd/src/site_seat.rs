@@ -1,0 +1,1906 @@
+//! `site_seat`: the 管理網站 seat (DESIGN-jn-siteseat-08de5-1202 r0; Andy 12-02 00:06 「客戶要的就是
+//! 能用管理席，開發程式推回網站」). The seat's AI sees only the `site_*` tools; aibd turns each one
+//! into one line of the customer grammar (`aib_cloud::customer::parse_owner_request`) sent to
+//! the host's entry account, whose forced command is `aib-cloud-host customer`. No shell on
+//! the host or in a container is ever given.
+//!
+//! This file is the part with no I/O: the tool bodies (a closed set of fields each), the line
+//! each one becomes (the same parser the host runs says yes to every line aibd sends that the
+//! host already knows; `push`, `push-list` and `push-undo` are S1's and are only shaped here),
+//! the fields of an answer that reach the AI ([`shown`]: a closed list, addresses masked), and
+//! the push package ([`pack`]: one plain ustar, regular files and folders only, our modes).
+use serde_json::{json, Map, Value};
+use std::path::Path;
+
+/// The seat mode.
+pub const MODE: &str = "site";
+
+pub const LIST: &str = "site_list";
+pub const STATUS: &str = "site_status";
+pub const LOGS: &str = "site_logs";
+pub const PUSH: &str = "site_push";
+pub const PUSH_LIST: &str = "site_push_list";
+pub const PUSH_UNDO: &str = "site_push_undo";
+pub const PHP_RELOAD: &str = "site_php_reload";
+pub const CACHE_FLUSH: &str = "site_cache_flush";
+
+/// Every act a 管理網站 seat's token makes (a closed list, as `host_exec::HOST_SEAT_ACTS`).
+pub const SITE_SEAT_ACTS: [&str; 8] = [
+    LIST,
+    STATUS,
+    LOGS,
+    PUSH,
+    PUSH_LIST,
+    PUSH_UNDO,
+    PHP_RELOAD,
+    CACHE_FLUSH,
+];
+
+/// Whether a seat opened in `mode` has the site tools.
+pub fn mode_may_site(mode: Option<&str>) -> bool {
+    mode == Some(MODE)
+}
+
+pub fn is_seat_act(body: &Value) -> bool {
+    body.get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|t| SITE_SEAT_ACTS.contains(&t))
+}
+
+/// Where a push lands under `wp-content/` (DESIGN §3): these three, nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Theme,
+    Plugin,
+    MuPlugin,
+}
+
+impl Kind {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "theme" => Kind::Theme,
+            "plugin" => Kind::Plugin,
+            "mu-plugin" => Kind::MuPlugin,
+            _ => return None,
+        })
+    }
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Theme => "theme",
+            Kind::Plugin => "plugin",
+            Kind::MuPlugin => "mu-plugin",
+        }
+    }
+}
+
+/// One tool call, read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    List,
+    Status {
+        site: String,
+    },
+    Logs {
+        site: String,
+        source: String,
+        lines: Option<u32>,
+        minutes: Option<u32>,
+    },
+    Push {
+        site: String,
+        kind: Kind,
+        slug: String,
+        dir: String,
+    },
+    PushList {
+        site: String,
+        kind: Kind,
+        slug: String,
+    },
+    PushUndo {
+        site: String,
+        kind: Kind,
+        slug: String,
+        backup: Option<String>,
+    },
+    PhpReload {
+        site: String,
+    },
+    CacheFlush {
+        site: String,
+    },
+}
+
+impl Ask {
+    /// Whether it changes something on the site.
+    pub fn writes(&self) -> bool {
+        matches!(
+            self,
+            Ask::Push { .. }
+                | Ask::PushUndo { .. }
+                | Ask::PhpReload { .. }
+                | Ask::CacheFlush { .. }
+        )
+    }
+    /// Whether it needs the owner's window for this seat and site (DESIGN r2: a push or an
+    /// undo; Andy 12-02 00:12 §9-2).
+    pub fn asks_owner(&self) -> bool {
+        matches!(self, Ask::Push { .. } | Ask::PushUndo { .. })
+    }
+    pub fn site(&self) -> Option<&str> {
+        match self {
+            Ask::List => None,
+            Ask::Status { site }
+            | Ask::Logs { site, .. }
+            | Ask::Push { site, .. }
+            | Ask::PushList { site, .. }
+            | Ask::PushUndo { site, .. }
+            | Ask::PhpReload { site }
+            | Ask::CacheFlush { site } => Some(site),
+        }
+    }
+}
+
+/// A slug: `[a-z0-9][a-z0-9-]{0,62}`.
+pub fn slug_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    (1..=63).contains(&b.len())
+        && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+}
+
+/// A backup's id as the host gives it: `YYYYMMDDtHHMMSSz` (lowercase, so it stays in the grammar).
+pub fn backup_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 16
+        && b[8] == b't'
+        && b[15] == b'z'
+        && b[..8].iter().chain(&b[9..15]).all(u8::is_ascii_digit)
+}
+
+fn site_of(o: &Map<String, Value>) -> Result<String, &'static str> {
+    let s = o.get("site").and_then(Value::as_str).ok_or("site")?;
+    if aib_cloud::site::valid_code(s) {
+        Ok(s.to_owned())
+    } else {
+        Err("site")
+    }
+}
+
+fn kind_slug(o: &Map<String, Value>) -> Result<(Kind, String), &'static str> {
+    let k = o
+        .get("kind")
+        .and_then(Value::as_str)
+        .and_then(Kind::parse)
+        .ok_or("kind")?;
+    let s = o
+        .get("slug")
+        .and_then(Value::as_str)
+        .filter(|s| slug_ok(s))
+        .ok_or("slug")?;
+    Ok((k, s.to_owned()))
+}
+
+fn small(o: &Map<String, Value>, k: &str, max: u32) -> Result<Option<u32>, &'static str> {
+    match o.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| (1..=max).contains(n))
+            .map(Some)
+            .ok_or("range"),
+    }
+}
+
+/// A tool body: `{type, …}` with exactly the fields its tool names, or a fixed word.
+pub fn parse(body: &Value) -> Result<Ask, &'static str> {
+    let o = body.as_object().ok_or("invalid_request")?;
+    let t = o
+        .get("type")
+        .and_then(Value::as_str)
+        .ok_or("invalid_request")?;
+    let fields: &[&str] = match t {
+        LIST => &[],
+        STATUS | PHP_RELOAD | CACHE_FLUSH => &["site"],
+        LOGS => &["site", "source", "lines", "minutes"],
+        PUSH => &["site", "kind", "slug", "dir"],
+        PUSH_LIST => &["site", "kind", "slug"],
+        PUSH_UNDO => &["site", "kind", "slug", "backup"],
+        _ => return Err("invalid_request"),
+    };
+    if !o
+        .keys()
+        .all(|k| k == "type" || fields.contains(&k.as_str()))
+    {
+        return Err("unknown_field");
+    }
+    Ok(match t {
+        LIST => Ask::List,
+        STATUS => Ask::Status { site: site_of(o)? },
+        PHP_RELOAD => Ask::PhpReload { site: site_of(o)? },
+        CACHE_FLUSH => Ask::CacheFlush { site: site_of(o)? },
+        LOGS => {
+            let source = o.get("source").and_then(Value::as_str).ok_or("source")?;
+            if aib_cloud::svc::LogSource::parse(source).is_none() {
+                return Err("source");
+            }
+            Ask::Logs {
+                site: site_of(o)?,
+                source: source.to_owned(),
+                lines: small(o, "lines", aib_cloud::svc::LOG_LINES_MAX)?,
+                minutes: small(o, "minutes", aib_cloud::svc::LOG_MINUTES_MAX)?,
+            }
+        }
+        PUSH => {
+            let (kind, slug) = kind_slug(o)?;
+            let dir = o
+                .get("dir")
+                .and_then(Value::as_str)
+                .filter(|d| !d.is_empty())
+                .ok_or("dir")?;
+            Ask::Push {
+                site: site_of(o)?,
+                kind,
+                slug,
+                dir: dir.to_owned(),
+            }
+        }
+        PUSH_LIST => {
+            let (kind, slug) = kind_slug(o)?;
+            Ask::PushList {
+                site: site_of(o)?,
+                kind,
+                slug,
+            }
+        }
+        _ => {
+            let (kind, slug) = kind_slug(o)?;
+            let backup = match o.get("backup") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(
+                    v.as_str()
+                        .filter(|b| backup_ok(b))
+                        .ok_or("backup")?
+                        .to_owned(),
+                ),
+            };
+            Ask::PushUndo {
+                site: site_of(o)?,
+                kind,
+                slug,
+                backup,
+            }
+        }
+    })
+}
+
+/// The line `ask` becomes, for a customer key (`site <code> <request>`); `List` is `sites`.
+/// `pushed` = (bytes, sha256 hex) of the package that follows on stdin, for `Push` only.
+pub fn line(ask: &Ask, pushed: Option<(u64, &str)>) -> Option<String> {
+    let s = |site: &str, rest: String| format!("site {site} {rest}");
+    Some(match ask {
+        Ask::List => "sites".into(),
+        Ask::Status { site } => s(site, "status".into()),
+        Ask::PhpReload { site } => s(site, "php-reload".into()),
+        Ask::CacheFlush { site } => s(site, "cache flush".into()),
+        Ask::Logs {
+            site,
+            source,
+            lines,
+            minutes,
+        } => {
+            let mut r = format!("logs {source}");
+            if let Some(n) = lines {
+                r.push_str(&format!(" lines {n}"));
+            }
+            if let Some(n) = minutes {
+                r.push_str(&format!(" minutes {n}"));
+            }
+            s(site, r)
+        }
+        Ask::Push {
+            site, kind, slug, ..
+        } => {
+            let (bytes, sha) = pushed?;
+            if sha.len() != 64
+                || !sha
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+            {
+                return None;
+            }
+            s(site, format!("push {} {slug} {bytes} {sha}", kind.word()))
+        }
+        Ask::PushList { site, kind, slug } => s(site, format!("push-list {} {slug}", kind.word())),
+        Ask::PushUndo {
+            site,
+            kind,
+            slug,
+            backup,
+        } => s(
+            site,
+            match backup {
+                Some(b) => format!("push-undo {} {slug} {b}", kind.word()),
+                None => format!("push-undo {} {slug}", kind.word()),
+            },
+        ),
+    })
+}
+
+/// The longest string field passed on, and the most rows of a list.
+const STR_MAX: usize = 2000;
+const ROWS_MAX: usize = 500;
+
+/// Any IPv4 or IPv6-looking run, and each of `hide`, becomes `…` (the host masks first; this is
+/// the second layer, DESIGN §5).
+pub fn mask(text: &str, hide: &[&str]) -> String {
+    let mut t: String = text.chars().take(STR_MAX).collect();
+    for w in hide.iter().filter(|w| w.len() >= 3) {
+        t = t.replace(w, "…");
+    }
+    let b: Vec<char> = t.chars().collect();
+    let mut out = String::with_capacity(t.len());
+    let mut i = 0;
+    while i < b.len() {
+        let mut j = i;
+        while j < b.len() && (b[j].is_ascii_hexdigit() || b[j] == '.' || b[j] == ':') {
+            j += 1;
+        }
+        let run: String = b[i..j].iter().collect();
+        let left_ok = i == 0 || !b[i - 1].is_ascii_alphanumeric();
+        let right_ok = j == b.len() || !b[j].is_ascii_alphanumeric();
+        if j > i && left_ok && right_ok && looks_like_address(&run) {
+            out.push('…');
+            i = j;
+        } else if let Some((_, port)) = run
+            .split_once(':')
+            .filter(|(a, p)| left_ok && right_ok && looks_like_address(a) && !p.contains(':'))
+        {
+            // an IPv4 address with its port: the address goes, the port stays
+            out.push('…');
+            out.push(':');
+            out.push_str(port);
+            i = j;
+        } else if j > i {
+            out.push_str(&run);
+            i = j;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn looks_like_address(run: &str) -> bool {
+    let run = run.trim_matches('.');
+    let v4 = run.split('.').count() == 4
+        && run
+            .split('.')
+            .all(|p| !p.is_empty() && p.len() <= 3 && p.bytes().all(|c| c.is_ascii_digit()));
+    let v6 = run.matches(':').count() >= 2 && run.parse::<std::net::Ipv6Addr>().is_ok();
+    v4 || v6
+}
+
+fn str_field(v: &Value, hide: &[&str]) -> Option<Value> {
+    v.as_str().map(|s| Value::String(mask(s, hide)))
+}
+
+/// What of the host's `answer` reaches the AI: the fields named for that tool, strings masked;
+/// anything else is dropped. `log` is the host's text answer (logs: lines; status: one JSON).
+pub fn shown(ask: &Ask, answer: &Value, hide: &[&str]) -> Value {
+    let mut out = Map::new();
+    let keep = |out: &mut Map<String, Value>, k: &str| {
+        if let Some(v) = answer.get(k) {
+            let v = match v {
+                Value::String(_) => str_field(v, hide),
+                Value::Number(_) | Value::Bool(_) => Some(v.clone()),
+                _ => None,
+            };
+            if let Some(v) = v {
+                out.insert(k.to_owned(), v);
+            }
+        }
+    };
+    for k in ["done", "code", "site"] {
+        keep(&mut out, k);
+    }
+    match ask {
+        Ask::List => {
+            let rows = answer["sites"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let rows: Vec<Value> = rows
+                .iter()
+                .take(ROWS_MAX)
+                .filter_map(|r| {
+                    let code = r["site"]
+                        .as_str()
+                        .filter(|c| aib_cloud::site::valid_code(c))?;
+                    let hosts: Vec<Value> = r["hosts"]
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[])
+                        .iter()
+                        .filter_map(|h| h.as_str())
+                        .filter(|h| aib_cloud::edge::valid_domain(h))
+                        .take(16)
+                        .map(|h| json!(h))
+                        .collect();
+                    Some(json!({"site": code, "domains": hosts}))
+                })
+                .collect();
+            out.insert("sites".into(), Value::Array(rows));
+        }
+        Ask::Status { .. } => {
+            let rows = answer["checks"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let rows: Vec<Value> = rows
+                .iter()
+                .take(ROWS_MAX)
+                .map(|r| {
+                    let mut m = Map::new();
+                    for k in ["id", "result", "code"] {
+                        if let Some(v) = str_field(&r[k], hide) {
+                            m.insert(k.into(), v);
+                        }
+                    }
+                    Value::Object(m)
+                })
+                .collect();
+            out.insert("checks".into(), Value::Array(rows));
+        }
+        Ask::Logs { .. } => {
+            let rows = answer["lines"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let rows: Vec<Value> = rows
+                .iter()
+                .take(ROWS_MAX * 4)
+                .filter_map(|l| str_field(l, hide))
+                .collect();
+            out.insert("lines".into(), Value::Array(rows));
+            keep(&mut out, "cut");
+        }
+        Ask::Push { .. } | Ask::PushUndo { .. } => {
+            for k in ["kind", "slug", "files", "bytes", "backup", "rolled_back"] {
+                keep(&mut out, k);
+            }
+            if let Some(h) = answer.get("health").and_then(Value::as_object) {
+                let mut m = Map::new();
+                for k in ["home", "admin"] {
+                    if let Some(n) = h.get(k).and_then(Value::as_u64) {
+                        m.insert(k.into(), json!(n));
+                    }
+                }
+                out.insert("health".into(), Value::Object(m));
+            }
+            if let Some(rows) = answer.get("lint").and_then(Value::as_array) {
+                let rows: Vec<Value> = rows
+                    .iter()
+                    .take(5)
+                    .filter_map(|r| {
+                        let f = str_field(&r["file"], hide)?;
+                        Some(json!({"file": f, "line": r["line"].as_u64()}))
+                    })
+                    .collect();
+                out.insert("lint".into(), Value::Array(rows));
+            }
+            if let Some(rows) = answer.get("log_tail").and_then(Value::as_array) {
+                let rows: Vec<Value> = rows
+                    .iter()
+                    .take(20)
+                    .filter_map(|l| str_field(l, hide))
+                    .collect();
+                out.insert("log_tail".into(), Value::Array(rows));
+            }
+        }
+        Ask::PushList { .. } => {
+            let rows = answer["backups"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let rows: Vec<Value> = rows
+                .iter()
+                .take(50)
+                .filter_map(|r| {
+                    let id = r["id"].as_str().filter(|b| backup_ok(b))?;
+                    Some(json!({"id": id, "bytes": r["bytes"].as_u64(), "files": r["files"].as_u64(),
+                        "sha256": r["sha256"].as_str().filter(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))}))
+                })
+                .collect();
+            out.insert("backups".into(), Value::Array(rows));
+        }
+        Ask::PhpReload { .. } | Ask::CacheFlush { .. } => {}
+    }
+    Value::Object(out)
+}
+
+/// Push limits (DESIGN §3; Andy may change them, §9 question 1).
+pub const PACK_MAX_BYTES: u64 = 64 * 1024 * 1024;
+pub const PACK_MAX_FILES: usize = 8000;
+pub const FILE_MAX_BYTES: u64 = 16 * 1024 * 1024;
+const SEG_MAX: usize = 128;
+const DEPTH_MAX: usize = 16;
+/// Left out of a package without a word (tooling, not the site's).
+const SKIPPED: [&str; 3] = [".git", "node_modules", ".DS_Store"];
+/// Refused: one of these anywhere refuses the whole package.
+const REFUSED_NAMES: [&str; 4] = [".htaccess", ".user.ini", "php.ini", "wp-config.php"];
+
+/// One push package, ready to send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Package {
+    pub tar: Vec<u8>,
+    pub files: usize,
+    /// The files' bytes together (not the tar's).
+    pub bytes: u64,
+    /// Each file: path in the tar and its size, sorted.
+    pub list: Vec<(String, u64)>,
+}
+
+fn refused_name(seg: &str) -> bool {
+    REFUSED_NAMES.contains(&seg) || seg.to_ascii_lowercase().ends_with(".phar")
+}
+
+fn seg_ok(seg: &str) -> bool {
+    !seg.is_empty()
+        && seg != "."
+        && seg != ".."
+        && seg.len() <= SEG_MAX
+        && !seg
+            .bytes()
+            .any(|c| c == 0 || c == b'/' || c == b'\\' || c < 0x20)
+}
+
+/// `dir` packed as `<slug>/…` (a mu-plugin may also carry `<slug>.php` next to `dir`, given as
+/// `loader`). Symbolic links, devices and the like refuse the whole package; so do the names
+/// of [`REFUSED_NAMES`] and `*.phar`; [`SKIPPED`] are left out. Modes are ours (folders 0755,
+/// files 0644), owners 0, times 0, entries sorted: the same folder packs to the same bytes.
+pub fn pack(dir: &Path, slug: &str, loader: Option<&Path>) -> Result<Package, &'static str> {
+    if !slug_ok(slug) {
+        return Err("slug");
+    }
+    let meta = std::fs::symlink_metadata(dir).map_err(|_| "dir")?;
+    if !meta.is_dir() {
+        return Err("dir");
+    }
+    let mut dirs: Vec<String> = vec![format!("{slug}/")];
+    let mut files: Vec<(String, std::path::PathBuf, u64)> = Vec::new();
+    walk(dir, slug, 1, &mut dirs, &mut files)?;
+    if let Some(l) = loader {
+        let m = std::fs::symlink_metadata(l).map_err(|_| "loader")?;
+        if !m.is_file() {
+            return Err("loader");
+        }
+        files.push((format!("{slug}.php"), l.to_path_buf(), m.len()));
+    }
+    dirs.sort();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    if files.len() > PACK_MAX_FILES {
+        return Err("too_many_files");
+    }
+    let bytes: u64 = files.iter().map(|f| f.2).sum();
+    if bytes > PACK_MAX_BYTES {
+        return Err("too_big");
+    }
+    let mut tar = Vec::new();
+    for d in &dirs {
+        header(&mut tar, d, 0, true)?;
+    }
+    let mut list = Vec::with_capacity(files.len());
+    for (name, path, size) in &files {
+        let data = std::fs::read(path).map_err(|_| "read")?;
+        if data.len() as u64 != *size {
+            return Err("changed_while_packing");
+        }
+        header(&mut tar, name, *size, false)?;
+        tar.extend_from_slice(&data);
+        tar.resize(tar.len().div_ceil(512) * 512, 0);
+        list.push((name.clone(), *size));
+    }
+    tar.resize(tar.len() + 1024, 0);
+    Ok(Package {
+        tar,
+        files: files.len(),
+        bytes,
+        list,
+    })
+}
+
+fn walk(
+    at: &Path,
+    prefix: &str,
+    depth: usize,
+    dirs: &mut Vec<String>,
+    files: &mut Vec<(String, std::path::PathBuf, u64)>,
+) -> Result<(), &'static str> {
+    if depth > DEPTH_MAX {
+        return Err("too_deep");
+    }
+    for e in std::fs::read_dir(at).map_err(|_| "read")? {
+        let e = e.map_err(|_| "read")?;
+        let name = e.file_name();
+        let seg = name.to_str().ok_or("name")?;
+        if SKIPPED.contains(&seg) {
+            continue;
+        }
+        if !seg_ok(seg) {
+            return Err("name");
+        }
+        if refused_name(seg) {
+            return Err("refused_file");
+        }
+        let m = std::fs::symlink_metadata(e.path()).map_err(|_| "read")?;
+        let rel = format!("{prefix}/{seg}");
+        if m.is_dir() {
+            dirs.push(format!("{rel}/"));
+            walk(&e.path(), &rel, depth + 1, dirs, files)?;
+        } else if m.is_file() {
+            if m.len() > FILE_MAX_BYTES {
+                return Err("file_too_big");
+            }
+            files.push((rel, e.path(), m.len()));
+        } else {
+            // a symbolic link, a socket, a device …: never followed, never sent
+            return Err("not_a_file");
+        }
+        if files.len() > PACK_MAX_FILES {
+            return Err("too_many_files");
+        }
+    }
+    Ok(())
+}
+
+/// One ustar header; a name past 100 bytes is split at a `/` into prefix (≤ 155) + name (≤ 100).
+fn header(out: &mut Vec<u8>, path: &str, size: u64, dir: bool) -> Result<(), &'static str> {
+    let p = path.as_bytes();
+    let (prefix, name): (&[u8], &[u8]) = if p.len() <= 100 {
+        (&[], p)
+    } else {
+        let cut = (0..p.len())
+            .rev()
+            .find(|&i| p[i] == b'/' && i <= 155 && p.len() - i - 1 <= 100 && i + 1 < p.len())
+            .ok_or("path_too_long")?;
+        (&p[..cut], &p[cut + 1..])
+    };
+    let mut h = [0u8; 512];
+    h[..name.len()].copy_from_slice(name);
+    let oct = |h: &mut [u8; 512], at: usize, len: usize, v: u64| {
+        let s = format!("{v:0w$o}", w = len - 1);
+        h[at..at + len - 1].copy_from_slice(s.as_bytes());
+    };
+    oct(&mut h, 100, 8, if dir { 0o755 } else { 0o644 });
+    oct(&mut h, 108, 8, 0);
+    oct(&mut h, 116, 8, 0);
+    oct(&mut h, 124, 12, size);
+    oct(&mut h, 136, 12, 0);
+    h[148..156].copy_from_slice(b"        ");
+    h[156] = if dir { b'5' } else { b'0' };
+    h[257..263].copy_from_slice(b"ustar\0");
+    h[263..265].copy_from_slice(b"00");
+    h[345..345 + prefix.len()].copy_from_slice(prefix);
+    let sum: u64 = h.iter().map(|&b| u64::from(b)).sum();
+    let s = format!("{sum:06o}\0 ");
+    h[148..156].copy_from_slice(s.as_bytes());
+    out.extend_from_slice(&h);
+    Ok(())
+}
+
+/// sha256 of a package, lowercase hex (the push line carries it).
+pub fn sha256_hex(b: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(b)
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
+}
+
+use axum::response::IntoResponse as _;
+
+// ---- I/O: the key, the entry, one line, the owner's window (S3 slice 2) ----
+
+/// aibd's key for the host's entry account, `<data>/trusted/<KEY>` (a roster line names its `.pub`).
+pub const KEY: &str = "sitedev_ed25519";
+pub const COMMENT: &str = "aib-sitedev";
+const KNOWN: &str = "sitedev_known_hosts";
+/// `<data>/sitedev/seats/<seat>.json`: the site codes a seat was opened with (the page writes it
+/// at the open, after the owner's window; slice 3).
+pub const DIR: &str = "sitedev";
+const CONNECT_SECS: u32 = 20;
+const READ_SECS: u64 = 40;
+const PUSH_SECS: u64 = 300;
+/// The most of stdout (and of stderr) read back.
+const OUT_CAP: u64 = 1024 * 1024;
+
+/// The most a push window's card waits for the site's backup line.
+const BACKUP_SECS: u64 = 20;
+
+/// The read-only line asking how fresh `site`'s own backup is (customer grammar `backup`).
+pub fn backup_line(site: &str) -> String {
+    format!("site {site} backup")
+}
+
+/// What the card says of the site's backup: `{state: "day", day}` from `last YYYY-MM-DD`,
+/// `{state: "none"}` from `last none`, anything else (no answer, a refusal, another shape)
+/// `{state: "unread"}`. Never the host's words.
+pub fn backup_of(ran: Option<&Ran>) -> Value {
+    let day_ok = |d: &str| {
+        let b = d.as_bytes();
+        b.len() == 10
+            && b[4] == b'-'
+            && b[7] == b'-'
+            && b.iter()
+                .enumerate()
+                .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+    };
+    let Some(r) = ran.filter(|r| r.rc == Some(0)) else {
+        return json!({"state": "unread"});
+    };
+    let t = String::from_utf8_lossy(&r.out);
+    match t.trim().strip_prefix("last ") {
+        Some("none") => json!({"state": "none"}),
+        Some(d) if day_ok(d) => json!({"state": "day", "day": d}),
+        _ => json!({"state": "unread"}),
+    }
+}
+
+/// The owner's operation: open a push window for one seat and one site (owner_ok ACTIONS /
+/// WIRED / IDLE).
+pub const OP_WINDOW: &str = "site.push_window";
+/// Page acts (the built-in page in this pairing only): what waits and what is open; open a
+/// window (the owner's fingerprint); end one early (no fingerprint: it only takes away).
+pub const PAGE_LIST: &str = "site_window_list";
+pub const PAGE_OPEN: &str = "site_window_open";
+pub const PAGE_END: &str = "site_window_end";
+/// The owner's operation: open a 管理網站 seat on these sites (reads, cache flush, PHP reload;
+/// pushes still need a window).
+pub const OP_OPEN: &str = "seat.open_site";
+/// The most sites one seat names.
+pub const MAX_SITES: usize = 16;
+
+/// 1–[`MAX_SITES`] distinct site codes.
+pub fn sites_ok(sites: &[String]) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    !sites.is_empty()
+        && sites.len() <= MAX_SITES
+        && sites
+            .iter()
+            .all(|c| aib_cloud::site::valid_code(c) && seen.insert(c.as_str()))
+}
+
+/// The owner's ask for opening a 管理網站 seat, bound to the brand, model, persona and sites.
+pub fn open_ask(
+    provider: &str,
+    model: Option<&str>,
+    persona_uid: &str,
+    persona_name: &str,
+    sites: &[String],
+    by: String,
+) -> crate::owner_ok::Ask {
+    let params = json!({
+        "kind": "open_site", "provider": provider, "model": model, "persona_uid": persona_uid,
+        "persona_name": persona_name, "mode": MODE, "sites": sites,
+    });
+    let n = sites.len().to_string();
+    crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_OPEN,
+        resource: crate::owner_ok::fixed_then_name(
+            &[provider, persona_uid, "管理網站", n.as_str(), "個站"],
+            persona_name,
+        ),
+        params: serde_json::to_vec(&params).unwrap_or_default(),
+        by,
+    }
+}
+
+/// Pushes and undos one site takes in an hour (aibd's count; the host's is the one that holds).
+pub const RATE_PER_HOUR: usize = 20;
+/// The longest a window lasts ("today" included).
+pub const WINDOW_MAX_SECS: u64 = 24 * 3600;
+
+fn seat_file(data: &Path, seat: &str) -> Option<std::path::PathBuf> {
+    seat_ok(seat).then(|| data.join(DIR).join("seats").join(format!("{seat}.json")))
+}
+
+fn seat_ok(seat: &str) -> bool {
+    !seat.is_empty()
+        && seat.len() <= 64
+        && seat
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+}
+
+/// The site codes `seat` may reach; none when the file is missing or not exactly a list of codes.
+pub fn seat_sites(data: &Path, seat: &str) -> Vec<String> {
+    let Some(f) = seat_file(data, seat) else {
+        return Vec::new();
+    };
+    let Ok(t) = std::fs::read_to_string(f) else {
+        return Vec::new();
+    };
+    let Ok(v) = serde_json::from_str::<Vec<String>>(&t) else {
+        return Vec::new();
+    };
+    if v.iter().all(|c| aib_cloud::site::valid_code(c)) && v.len() <= 16 {
+        v
+    } else {
+        Vec::new()
+    }
+}
+
+/// Written whole beside itself, then renamed over.
+pub fn set_seat_sites(data: &Path, seat: &str, sites: &[String]) -> Result<(), &'static str> {
+    if !sites_ok(sites) {
+        return Err("site");
+    }
+    let f = seat_file(data, seat).ok_or("seat")?;
+    let d = f.parent().ok_or("store")?;
+    std::fs::create_dir_all(d).map_err(|_| "store")?;
+    let tmp = d.join(format!(".{seat}.{}", std::process::id()));
+    std::fs::write(&tmp, serde_json::to_vec(sites).map_err(|_| "store")?).map_err(|_| "store")?;
+    std::fs::rename(&tmp, &f).map_err(|_| "store")
+}
+
+/// The ssh words for one line to the entry account (pinned host key, this key only, no agent).
+pub fn ssh_args(
+    e: &crate::ez2_host::Endpoint,
+    known: &Path,
+    key: &Path,
+    line: &str,
+) -> Result<Vec<String>, &'static str> {
+    let h = crate::trusted_hosts::TrustedHost {
+        name: "ez2entry".into(),
+        hostname: e.addr.to_string(),
+        port: e.port,
+        user: aib_cloud::roster::ENTRY_ACCOUNT.into(),
+        hostkey: e.hostkey.clone(),
+        os: "linux".into(),
+    };
+    let mut a = crate::trusted_hosts::ssh_args_file_key(&h, known, key, CONNECT_SECS)?;
+    let at = a.iter().position(|w| w == "--").ok_or("no_destination")?;
+    a.insert(at, "-T".into());
+    a.push(line.into());
+    Ok(a)
+}
+
+/// How one line ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ran {
+    pub out: Vec<u8>,
+    pub err: Vec<u8>,
+    /// `None`: stopped at the limit, or no exit code.
+    pub rc: Option<i32>,
+}
+
+/// `prog args`, `stdin` written whole then closed, stdout / stderr each read to [`OUT_CAP`],
+/// stopped at `secs`.
+pub fn run(prog: &Path, args: &[String], stdin: Option<Vec<u8>>, secs: u64) -> Option<Ran> {
+    use std::io::{Read, Write};
+    use std::process::{Command, Stdio};
+    let mut c = Command::new(prog);
+    crate::hosts::child_env(&mut c);
+    let mut child = c
+        .args(args)
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let writer = match (stdin, child.stdin.take()) {
+        (Some(bytes), Some(mut w)) => std::thread::Builder::new()
+            .name("aibd-site-in".into())
+            .spawn(move || {
+                let _ = w.write_all(&bytes);
+            })
+            .ok(),
+        _ => None,
+    };
+    fn reader<R: Read + Send + 'static>(
+        r: Option<R>,
+        name: &str,
+    ) -> Option<std::thread::JoinHandle<Vec<u8>>> {
+        let r = r?;
+        std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                let mut b = Vec::new();
+                let _ = r.take(OUT_CAP).read_to_end(&mut b);
+                b
+            })
+            .ok()
+    }
+    let out = reader(child.stdout.take(), "aibd-site-out");
+    let err = reader(child.stderr.take(), "aibd-site-err");
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    let op = crate::timers::SITE_SEAT_WAIT.begin(Some(limit));
+    let mut ended: Option<Option<i32>> = None;
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) => {
+                ended = Some(st.code());
+                break;
+            }
+            Err(_) => break,
+            Ok(None) => {}
+        }
+        if !op.tick() {
+            break;
+        }
+    }
+    if ended.is_none() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    if let Some(w) = writer {
+        let _ = w.join();
+    }
+    Some(Ran {
+        out: out.and_then(|t| t.join().ok()).unwrap_or_default(),
+        err: err.and_then(|t| t.join().ok()).unwrap_or_default(),
+        rc: ended.flatten(),
+    })
+}
+
+/// The fixed refusal word in stderr (`refused: <word>`, `not available yet`, …), or `failed`.
+fn word_of(err: &[u8]) -> &'static str {
+    let t = String::from_utf8_lossy(err);
+    const KNOWN_WORDS: [&str; 12] = [
+        "role_forbidden",
+        "tenant_mismatch",
+        "bad_arguments",
+        "malformed_request",
+        "unknown_request",
+        "bad_payload",
+        "php_lint",
+        "busy",
+        "health_failed",
+        "provider_check",
+        "already_opening",
+        "quota_exceeded",
+    ];
+    if t.contains("not available yet") {
+        return "not_available";
+    }
+    KNOWN_WORDS
+        .iter()
+        .find(|w| t.contains(*w))
+        .copied()
+        .unwrap_or("failed")
+}
+
+/// The host's answer to `ask` as one JSON value (before [`shown`]): JSON answers as they are,
+/// logs as `{lines}`; a non-zero end as `{done:false, code:<word>}` (a push's own
+/// `{done:false, …}` JSON is kept: it says why and what was put back).
+pub fn answer_of(ask: &Ask, ran: &Ran) -> Value {
+    let text = String::from_utf8_lossy(&ran.out);
+    let json_line = || {
+        serde_json::from_str::<Value>(text.trim())
+            .ok()
+            .filter(Value::is_object)
+    };
+    let ok = ran.rc == Some(0);
+    match ask {
+        Ask::Logs { .. } if ok => {
+            let lines: Vec<Value> = text.lines().map(|l| json!(l)).collect();
+            json!({"done": true, "lines": lines,
+                "cut": String::from_utf8_lossy(&ran.err).contains("output cut")})
+        }
+        Ask::Push { .. } | Ask::PushUndo { .. } => match json_line() {
+            Some(mut v) => {
+                if !ok && v.get("done") != Some(&json!(false)) {
+                    v["done"] = json!(false);
+                }
+                v
+            }
+            None => {
+                json!({"done": false, "code": if ok { "failed" } else { word_of(&ran.err) }})
+            }
+        },
+        // status ends non-zero when a check fails; its view is the answer all the same
+        Ask::Status { .. } => {
+            json_line().unwrap_or_else(|| json!({"done": false, "code": word_of(&ran.err)}))
+        }
+        _ if ok => {
+            let mut v = json_line().unwrap_or_else(|| json!({}));
+            v["done"] = json!(true);
+            v
+        }
+        _ => json!({"done": false, "code": word_of(&ran.err)}),
+    }
+}
+
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// A push or an undo the AI asked for while its seat had no window on that site: the page shows
+/// it as a card with the three lengths (DESIGN r2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waiting {
+    pub id: String,
+    pub seat: String,
+    pub site: String,
+    pub what: Value,
+    pub at: u64,
+}
+
+/// What a push or an undo did inside a window: the page shows it (DESIGN r2: a notice every time).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub seat: String,
+    pub site: String,
+    pub what: Value,
+    pub result: String,
+    pub at: u64,
+}
+
+/// aibd's memory of windows (never on disk: gone when aibd starts again).
+#[derive(Debug, Default)]
+pub struct Windows {
+    /// (seat, site, until).
+    pub open: Vec<(String, String, u64)>,
+    pub waiting: Vec<Waiting>,
+    pub notices: Vec<Notice>,
+    /// (site, at) of each push / undo sent.
+    pub sent: Vec<(String, u64)>,
+}
+
+impl Windows {
+    pub fn until(&self, seat: &str, site: &str, now: u64) -> Option<u64> {
+        self.open
+            .iter()
+            .find(|w| w.0 == seat && w.1 == site && w.2 > now)
+            .map(|w| w.2)
+    }
+    /// Opens (or replaces) the window of one seat and one site, at most [`WINDOW_MAX_SECS`].
+    pub fn open_for(&mut self, seat: &str, site: &str, until: u64, now: u64) -> u64 {
+        let until = until.min(now + WINDOW_MAX_SECS);
+        self.open
+            .retain(|w| !(w.0 == seat && w.1 == site) && w.2 > now);
+        self.open.push((seat.into(), site.into(), until));
+        self.waiting.retain(|w| !(w.seat == seat && w.site == site));
+        until
+    }
+    pub fn end(&mut self, seat: &str, site: &str) -> bool {
+        let n = self.open.len();
+        self.open.retain(|w| !(w.0 == seat && w.1 == site));
+        n != self.open.len()
+    }
+    /// Whether one more push to `site` stays under [`RATE_PER_HOUR`]; counts it when it does.
+    pub fn take_turn(&mut self, site: &str, now: u64) -> bool {
+        self.sent.retain(|s| s.1 + 3600 > now);
+        if self.sent.iter().filter(|s| s.0 == site).count() >= RATE_PER_HOUR {
+            return false;
+        }
+        self.sent.push((site.into(), now));
+        true
+    }
+    fn note(&mut self, n: Notice) {
+        self.notices.push(n);
+        let over = self.notices.len().saturating_sub(50);
+        self.notices.drain(..over);
+    }
+}
+
+pub static WINDOWS: std::sync::Mutex<Windows> = std::sync::Mutex::new(Windows {
+    open: Vec::new(),
+    waiting: Vec::new(),
+    notices: Vec::new(),
+    sent: Vec::new(),
+});
+
+fn windows() -> std::sync::MutexGuard<'static, Windows> {
+    WINDOWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// What a waiting card and a notice say about a push or an undo.
+pub fn what(ask: &Ask, pkg: Option<(&Package, &str)>) -> Option<Value> {
+    Some(match ask {
+        Ask::Push {
+            site, kind, slug, ..
+        } => {
+            let (p, sha) = pkg?;
+            json!({"action": "push", "site": site, "kind": kind.word(), "slug": slug,
+                "files": p.files, "bytes": p.bytes, "sha256": sha.get(..12)?})
+        }
+        Ask::PushUndo {
+            site,
+            kind,
+            slug,
+            backup,
+        } => {
+            json!({"action": "undo", "site": site, "kind": kind.word(), "slug": slug,
+                "backup": backup.as_deref().unwrap_or("latest")})
+        }
+        _ => return None,
+    })
+}
+
+/// Waits (at most 120 s) until the seat has a window on the site; the page shows the card.
+fn wait_window(seat: &str, site: &str, what: Value) -> Result<(), &'static str> {
+    let t0 = now();
+    if windows().until(seat, site, t0).is_some() {
+        return Ok(());
+    }
+    let mut b = [0u8; 8];
+    getrandom::fill(&mut b).map_err(|_| "store")?;
+    let id: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    {
+        let mut w = windows();
+        w.waiting.retain(|x| !(x.seat == seat && x.site == site));
+        w.waiting.push(Waiting {
+            id: id.clone(),
+            seat: seat.into(),
+            site: site.into(),
+            what,
+            at: t0,
+        });
+    }
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let t = crate::timers::SITE_SEAT_OWNER.begin(Some(limit));
+    loop {
+        if windows().until(seat, site, now()).is_some() {
+            return Ok(());
+        }
+        if !t.tick() {
+            windows().waiting.retain(|x| x.id != id);
+            return Err("owner_window_needed");
+        }
+    }
+}
+
+/// The real path of `dir` when it is inside the seat's own folder `root` (links resolved first).
+pub fn inside(root: &Path, dir: &str) -> Option<std::path::PathBuf> {
+    let r = std::fs::canonicalize(root).ok()?;
+    let d = Path::new(dir);
+    let d = if d.is_absolute() {
+        d.to_path_buf()
+    } else {
+        r.join(d)
+    };
+    let d = std::fs::canonicalize(d).ok()?;
+    (d.starts_with(&r) && d != r).then_some(d)
+}
+
+/// Everything one call does, blocking: the seat's sites, the package, the window, the line,
+/// the answer narrowed. `root` is the seat's own folder (a push's `dir` must be inside it).
+pub fn call(
+    data: &Path,
+    seat: &str,
+    root: Option<&Path>,
+    ask: &Ask,
+) -> Result<Value, &'static str> {
+    let sites = seat_sites(data, seat);
+    if let Some(s) = ask.site() {
+        if !sites.iter().any(|x| x == s) {
+            return Err("site_unknown");
+        }
+    }
+    let endpoint = crate::ez2_host::endpoint_of(data).ok_or("ez2_no_endpoint")?;
+    let mut pkg: Option<(Package, String)> = None;
+    if let Ask::Push {
+        kind, slug, dir, ..
+    } = ask
+    {
+        let at = root
+            .and_then(|r| inside(r, dir))
+            .ok_or("dir_outside_seat")?;
+        let loader = (*kind == Kind::MuPlugin)
+            .then(|| at.with_file_name(format!("{slug}.php")))
+            .filter(|l| l.is_file());
+        let p = pack(&at, slug, loader.as_deref())?;
+        let sha = sha256_hex(&p.tar);
+        pkg = Some((p, sha));
+    }
+    let shown_what = what(ask, pkg.as_ref().map(|(p, s)| (p, s.as_str())));
+    let line = line(
+        ask,
+        pkg.as_ref().map(|(p, s)| (p.tar.len() as u64, s.as_str())),
+    )
+    .ok_or("invalid_request")?;
+    let (ssh, keygen) = crate::test_host_web::programs()?;
+    crate::receipt_link::ensure_key_as(data, &keygen, KEY, COMMENT)?;
+    let trusted = data.join(crate::trusted_hosts::DIR);
+    let known = trusted.join(KNOWN);
+    std::fs::write(&known, format!("ez2entry {}\n", endpoint.hostkey)).map_err(|_| "store")?;
+    if ask.asks_owner() {
+        let site = ask.site().ok_or("site")?;
+        let mut card = shown_what.clone().ok_or("store")?;
+        // S2 L4 (3e53b, ebab8 00:59): the owner's card says how fresh the site's own backup
+        // is (one read-only line, asked only when there is no window yet)
+        if windows().until(seat, site, now()).is_none() {
+            let b = ssh_args(&endpoint, &known, &trusted.join(KEY), &backup_line(site))
+                .ok()
+                .and_then(|a| run(&ssh, &a, None, BACKUP_SECS));
+            card["site_backup"] = backup_of(b.as_ref());
+        }
+        wait_window(seat, site, card)?;
+        if !windows().take_turn(site, now()) {
+            return Err("busy");
+        }
+    }
+    let args = ssh_args(&endpoint, &known, &trusted.join(KEY), &line)?;
+    let secs = if pkg.is_some() { PUSH_SECS } else { READ_SECS };
+    let ran = run(&ssh, &args, pkg.map(|(p, _)| p.tar), secs).ok_or("ez2_unreachable")?;
+    if ran.rc.is_none() {
+        return Err("ez2_timeout");
+    }
+    let hide = [endpoint.addr.to_string()];
+    let hide: Vec<&str> = hide.iter().map(String::as_str).collect();
+    let out = shown(ask, &answer_of(ask, &ran), &hide);
+    if let (Some(w), Some(site)) = (shown_what.filter(|_| ask.asks_owner()), ask.site()) {
+        let result = match (out["done"].as_bool(), out["code"].as_str()) {
+            (Some(true), _) => "done".to_owned(),
+            (_, Some(c)) => c.to_owned(),
+            _ => "failed".to_owned(),
+        };
+        windows().note(Notice {
+            seat: seat.into(),
+            site: site.into(),
+            what: w,
+            result,
+            at: now(),
+        });
+    }
+    Ok(out)
+}
+
+fn refuse(status: axum::http::StatusCode, code: &str) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    (status, axum::Json(json!({"code": code, "message": code}))).into_response()
+}
+
+/// The seat act: the seat is the token's (never the body's) and must be a 管理網站 seat.
+pub async fn seat_act(
+    st: crate::api::AppState,
+    seat_id: &str,
+    body: Value,
+) -> axum::response::Response {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    let (store, sid) = (st.store.clone(), seat_id.to_owned());
+    let meta = tokio::task::spawn_blocking(move || store.seat_meta(&sid).ok().flatten())
+        .await
+        .ok()
+        .flatten();
+    let Some(meta) = meta else {
+        return refuse(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    if !mode_may_site(meta.mode.as_deref()) {
+        return refuse(StatusCode::FORBIDDEN, "site_mode_only");
+    }
+    let ask = match parse(&body) {
+        Ok(a) => a,
+        Err(c) => return refuse(StatusCode::BAD_REQUEST, c),
+    };
+    let data = crate::registry::data_of(&st);
+    let root = Some(std::path::PathBuf::from(&meta.cwd)).filter(|p| !p.as_os_str().is_empty());
+    let sid = seat_id.to_owned();
+    let done = tokio::task::spawn_blocking(move || call(&data, &sid, root.as_deref(), &ask)).await;
+    match done {
+        Ok(Ok(v)) => axum::Json(v).into_response(),
+        Ok(Err(c @ "site_unknown")) => refuse(StatusCode::NOT_FOUND, c),
+        Ok(Err(c @ ("busy" | "owner_window_needed"))) => refuse(StatusCode::TOO_MANY_REQUESTS, c),
+        Ok(Err(c)) => refuse(StatusCode::BAD_REQUEST, c),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+    }
+}
+
+/// The only acts a 管理網站 seat's token makes: its site tools and the owner's-words reads a host
+/// seat keeps (C18's list, the same reasons).
+pub fn site_seat_may(body: &Value) -> bool {
+    body.get("type").and_then(Value::as_str).is_some_and(|t| {
+        SITE_SEAT_ACTS.contains(&t)
+            || [
+                crate::messages::INBOX,
+                crate::messages::READ,
+                crate::threads::LIST,
+                crate::threads::VIEW,
+            ]
+            .contains(&t)
+    })
+}
+
+/// C18 for a 管理網站 seat: any other act is refused; a record that cannot be read is refused too.
+pub async fn site_seat_gate(
+    st: &crate::api::AppState,
+    key: &crate::seat_token::Key,
+    body: &Value,
+) -> Option<axum::response::Response> {
+    use axum::http::StatusCode;
+    if site_seat_may(body) {
+        return None;
+    }
+    let seat = crate::seat_token::tokens().seat(key)?;
+    let store = st.store.clone();
+    match tokio::task::spawn_blocking(move || store.seat_meta(&seat)).await {
+        Ok(Ok(meta)) => meta
+            .is_some_and(|m| mode_may_site(m.mode.as_deref()))
+            .then(|| refuse(StatusCode::FORBIDDEN, "site_seat_tools_only")),
+        _ => Some(refuse(
+            StatusCode::FORBIDDEN,
+            crate::host_exec::SEAT_RECORD_UNREAD,
+        )),
+    }
+}
+
+/// `site_window_list {}` (page): the cards waiting, the windows open, the last notices.
+pub fn page_list() -> Value {
+    let now = now();
+    let w = windows();
+    json!({
+        "done": true,
+        "waiting": w.waiting.iter().filter(|x| x.at + 120 > now)
+            .map(|x| json!({"id": x.id, "seat": x.seat, "site": x.site, "what": x.what, "at": x.at}))
+            .collect::<Vec<_>>(),
+        "open": w.open.iter().filter(|x| x.2 > now)
+            .map(|x| json!({"seat": x.0, "site": x.1, "until": x.2}))
+            .collect::<Vec<_>>(),
+        "notices": w.notices.iter().rev().take(20)
+            .map(|n| json!({"seat": n.seat, "site": n.site, "what": n.what, "result": n.result, "at": n.at}))
+            .collect::<Vec<_>>(),
+    })
+}
+
+/// A page body for open / end: `{type, id}` names a waiting card (open), `{type, seat, site}`
+/// a window (end); `until` is the page's own end of the length the owner chose (30 min, 1 h,
+/// or today's 23:59 in the owner's clock), kept to [60 s, 24 h] from now.
+pub fn page_body(body: &Value, open: bool) -> Result<(String, String, u64), &'static str> {
+    let o = body.as_object().ok_or("invalid_request")?;
+    let fields: &[&str] = if open {
+        &["type", "id", "until", "ticket"]
+    } else {
+        &["type", "seat", "site"]
+    };
+    if !o.keys().all(|k| fields.contains(&k.as_str())) {
+        return Err("unknown_field");
+    }
+    if !open {
+        let seat = o
+            .get("seat")
+            .and_then(Value::as_str)
+            .filter(|s| seat_ok(s))
+            .ok_or("seat")?;
+        let site = o
+            .get("site")
+            .and_then(Value::as_str)
+            .filter(|s| aib_cloud::site::valid_code(s))
+            .ok_or("site")?;
+        return Ok((seat.into(), site.into(), 0));
+    }
+    let id = o.get("id").and_then(Value::as_str).ok_or("id")?;
+    let now = now();
+    let until = o
+        .get("until")
+        .and_then(Value::as_u64)
+        .filter(|u| *u >= now + 60 && *u <= now + WINDOW_MAX_SECS)
+        .ok_or("until")?;
+    let w = windows();
+    let card = w
+        .waiting
+        .iter()
+        .find(|x| x.id == id)
+        .ok_or("window_card_gone")?;
+    Ok((card.seat.clone(), card.site.clone(), until))
+}
+
+/// The owner's ask for one window: the same seat, site and end the card showed.
+pub fn window_ask(seat: &str, site: &str, until: u64, by: String) -> crate::owner_ok::Ask {
+    crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_WINDOW,
+        resource: format!("site:{site}"),
+        params: serde_json::to_vec(&json!({"seat": seat, "site": site, "until": until}))
+            .unwrap_or_default(),
+        by,
+    }
+}
+
+/// `site_window_list` (page): read only.
+pub async fn list_act() -> axum::response::Response {
+    axum::Json(page_list()).into_response()
+}
+
+/// `site_window_open` (page, the owner's fingerprint): first call raises the card (202 +
+/// ticket), the second (same body + `ticket`) opens the window once that ticket was approved
+/// for exactly this seat, site and end.
+pub async fn open_act(body: Value, by: String) -> axum::response::Response {
+    use axum::http::StatusCode;
+    let (seat, site, until) = match page_body(&body, true) {
+        Ok(t) => t,
+        Err(c) => return refuse(StatusCode::BAD_REQUEST, c),
+    };
+    let ask = window_ask(&seat, &site, until, by);
+    let Some(ticket) = body.get("ticket").and_then(Value::as_str) else {
+        return crate::repos::asked(&ask);
+    };
+    if !crate::owner_ok::approved_for(ticket, &ask) {
+        return crate::repos::not_approved();
+    }
+    let until = windows().open_for(&seat, &site, until, now());
+    axum::Json(json!({"done": true, "seat": seat, "site": site, "until": until})).into_response()
+}
+
+/// `site_window_end` (page): ends a window early; no fingerprint (it only takes away).
+pub async fn end_act(body: Value) -> axum::response::Response {
+    use axum::http::StatusCode;
+    match page_body(&body, false) {
+        Ok((seat, site, _)) => {
+            let ended = windows().end(&seat, &site);
+            axum::Json(json!({"done": true, "ended": ended})).into_response()
+        }
+        Err(c) => refuse(StatusCode::BAD_REQUEST, c),
+    }
+}
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+    use super::*;
+
+    /// Every line aibd sends for a request the host already knows is one the host's own parser
+    /// takes, as the same request.
+    #[test]
+    fn known_lines_parse_on_the_host_as_sent() {
+        use aib_cloud::customer::{parse_owner_request, OwnerRequest, Request};
+        let asks = [
+            json!({"type": STATUS, "site": "s-7jaygm"}),
+            json!({"type": LOGS, "site": "s-7jaygm", "source": "wp", "lines": 50, "minutes": 30}),
+            json!({"type": LOGS, "site": "s-7jaygm", "source": "php"}),
+            json!({"type": PHP_RELOAD, "site": "s-7jaygm"}),
+            json!({"type": CACHE_FLUSH, "site": "s-7jaygm"}),
+            json!({"type": LIST}),
+        ];
+        for b in asks {
+            let a = parse(&b).unwrap();
+            let l = line(&a, None).unwrap();
+            let r = parse_owner_request(&l).unwrap_or_else(|e| panic!("{l}: {e:?}"));
+            match (&a, r) {
+                (Ask::List, OwnerRequest::Sites) => {}
+                (
+                    Ask::Status { .. },
+                    OwnerRequest::Site {
+                        site,
+                        request: Request::Status,
+                    },
+                ) => assert_eq!(site, "s-7jaygm"),
+                (
+                    Ask::PhpReload { .. },
+                    OwnerRequest::Site {
+                        request: Request::PhpReload,
+                        ..
+                    },
+                ) => {}
+                (
+                    Ask::CacheFlush { .. },
+                    OwnerRequest::Site {
+                        request: Request::CacheFlush,
+                        ..
+                    },
+                ) => {}
+                (
+                    Ask::Logs { lines, minutes, .. },
+                    OwnerRequest::Site {
+                        request:
+                            Request::Logs {
+                                lines: l2,
+                                minutes: m2,
+                                ..
+                            },
+                        ..
+                    },
+                ) => {
+                    assert_eq!(lines.unwrap_or(200), l2);
+                    assert_eq!(minutes.unwrap_or(60), m2);
+                }
+                (a, r) => panic!("reason: line_means_another_request {a:?} {r:?}"),
+            }
+        }
+    }
+
+    /// Each tool takes its own fields only; codes, slugs, sources and numbers out of shape are
+    /// refused before any line is made.
+    #[test]
+    fn bodies_are_closed_and_checked() {
+        assert_eq!(
+            parse(&json!({"type": STATUS, "site": "s-a1", "host": "x"})).unwrap_err(),
+            "unknown_field",
+            "reason: extra_field"
+        );
+        assert_eq!(
+            parse(&json!({"type": STATUS, "site": "S A"})).unwrap_err(),
+            "site"
+        );
+        assert_eq!(
+            parse(&json!({"type": LOGS, "site": "s-a1", "source": "syslog"})).unwrap_err(),
+            "source"
+        );
+        assert_eq!(
+            parse(&json!({"type": LOGS, "site": "s-a1", "source": "wp", "lines": 0})).unwrap_err(),
+            "range"
+        );
+        assert_eq!(
+            parse(&json!({"type": LOGS, "site": "s-a1", "source": "wp", "lines": 2001}))
+                .unwrap_err(),
+            "range"
+        );
+        assert_eq!(
+            parse(
+                &json!({"type": PUSH, "site": "s-a1", "kind": "uploads", "slug": "x", "dir": "d"})
+            )
+            .unwrap_err(),
+            "kind"
+        );
+        assert_eq!(
+            parse(
+                &json!({"type": PUSH, "site": "s-a1", "kind": "theme", "slug": "../x", "dir": "d"})
+            )
+            .unwrap_err(),
+            "slug"
+        );
+        assert_eq!(parse(&json!({"type": PUSH_UNDO, "site": "s-a1", "kind": "theme", "slug": "x", "backup": "yesterday"})).unwrap_err(), "backup");
+        assert_eq!(
+            parse(&json!({"type": "host_exec", "host": "x", "command": "id"})).unwrap_err(),
+            "invalid_request",
+            "reason: host_tool_as_site_tool"
+        );
+        let u = parse(&json!({"type": PUSH_UNDO, "site": "s-a1", "kind": "mu-plugin", "slug": "jn-fix", "backup": "20261202t001500z"})).unwrap();
+        assert_eq!(
+            line(&u, None).unwrap(),
+            "site s-a1 push-undo mu-plugin jn-fix 20261202t001500z"
+        );
+        assert!(u.asks_owner() && u.writes());
+        let st = parse(&json!({"type": STATUS, "site": "s-a1"})).unwrap();
+        assert!(!st.asks_owner() && !st.writes());
+        let cf = parse(&json!({"type": CACHE_FLUSH, "site": "s-a1"})).unwrap();
+        assert!(cf.writes() && !cf.asks_owner());
+        assert_eq!(line(&cf, None).unwrap(), "site s-a1 cache flush");
+        assert!(!parse(&json!({"type": PHP_RELOAD, "site": "s-a1"}))
+            .unwrap()
+            .asks_owner());
+    }
+
+    /// A push line carries the package's size and sha256, lowercase hex only, and stays in the
+    /// site grammar's characters.
+    #[test]
+    fn push_line_carries_size_and_sha() {
+        let a = parse(
+            &json!({"type": PUSH, "site": "s-a1", "kind": "plugin", "slug": "jn-shop", "dir": "x"}),
+        )
+        .unwrap();
+        assert_eq!(line(&a, None), None, "reason: push_without_package");
+        let sha = "a".repeat(64);
+        assert_eq!(
+            line(&a, Some((10240, &sha))).unwrap(),
+            format!("site s-a1 push plugin jn-shop 10240 {sha}")
+        );
+        assert_eq!(
+            line(&a, Some((1, &"A".repeat(64)))),
+            None,
+            "reason: upper_hex"
+        );
+        assert_eq!(line(&a, Some((1, "abc"))), None);
+        let l = line(&a, Some((u64::MAX, &sha))).unwrap();
+        assert!(
+            l.len() <= aib_cloud::customer::OWNER_REQUEST_MAX
+                && l.bytes().all(|c| c.is_ascii_lowercase()
+                    || c.is_ascii_digit()
+                    || c == b'-'
+                    || c == b' ')
+        );
+    }
+
+    /// Only named fields reach the AI; addresses and the host's own words are masked.
+    #[test]
+    fn answers_are_narrowed_and_masked() {
+        let hide = ["eu-host-name"];
+        let logs = parse(&json!({"type": LOGS, "site": "s-a1", "source": "php"})).unwrap();
+        let a = json!({"done": true, "lines": ["PHP Fatal at 192.0.2.10:9000 on eu-host-name", "from 2001:db8::1 ok", "version 8.3.12 fine"], "path": "/var/lib/x", "ct": 119});
+        let s = shown(&logs, &a, &hide);
+        assert_eq!(s["lines"][0], "PHP Fatal at …:9000 on …");
+        assert_eq!(s["lines"][1], "from … ok");
+        assert_eq!(
+            s["lines"][2], "version 8.3.12 fine",
+            "reason: version_masked_as_address"
+        );
+        assert!(
+            s.get("path").is_none() && s.get("ct").is_none(),
+            "reason: unnamed_field_passed"
+        );
+        let cf = parse(&json!({"type": CACHE_FLUSH, "site": "s-a1"})).unwrap();
+        let s = shown(
+            &cf,
+            &json!({"done": true, "code": "ok", "site": "s-a1", "host": "shop.example.com", "zone": "z1"}),
+            &hide,
+        );
+        assert!(
+            s.get("host").is_none() && s.get("zone").is_none(),
+            "reason: flush_extra_field"
+        );
+        assert_eq!(s["done"], true);
+        let list = shown(
+            &Ask::List,
+            &json!({"sites": [{"site": "s-a1", "hosts": ["shop.example.com", "not a domain"], "ct": 119}, {"site": "BAD"}]}),
+            &hide,
+        );
+        assert_eq!(
+            list["sites"],
+            json!([{"site": "s-a1", "domains": ["shop.example.com"]}])
+        );
+    }
+
+    fn tree() -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("inc/sub")).unwrap();
+        std::fs::write(d.path().join("style.css"), "/* x */").unwrap();
+        std::fs::write(d.path().join("inc/sub/a.php"), "<?php echo 1;").unwrap();
+        std::fs::create_dir_all(d.path().join(".git/objects")).unwrap();
+        std::fs::write(d.path().join(".git/HEAD"), "ref").unwrap();
+        d
+    }
+
+    /// The same folder packs to the same bytes, under `<slug>/`, our modes, tooling left out.
+    #[test]
+    fn pack_is_plain_and_the_same_each_time() {
+        let d = tree();
+        let p = pack(d.path(), "jn-theme", None).unwrap();
+        let q = pack(d.path(), "jn-theme", None).unwrap();
+        assert_eq!(p.tar, q.tar, "reason: pack_not_deterministic");
+        assert_eq!(p.files, 2);
+        assert_eq!(
+            p.list.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(),
+            ["jn-theme/inc/sub/a.php", "jn-theme/style.css"]
+        );
+        assert!(
+            !p.list.iter().any(|x| x.0.contains(".git")),
+            "reason: git_packed"
+        );
+        // headers: ustar magic, 0644 files, 0755 folders, checksum right
+        let mut at = 0;
+        let mut seen = 0;
+        while at + 512 <= p.tar.len() && p.tar[at] != 0 {
+            let h = &p.tar[at..at + 512];
+            assert_eq!(&h[257..263], b"ustar\0");
+            let mode = std::str::from_utf8(&h[100..107]).unwrap();
+            assert_eq!(mode, if h[156] == b'5' { "0000755" } else { "0000644" });
+            let want = u64::from_str_radix(std::str::from_utf8(&h[148..154]).unwrap(), 8).unwrap();
+            let got: u64 = h
+                .iter()
+                .enumerate()
+                .map(|(i, &b)| {
+                    if (148..156).contains(&i) {
+                        32
+                    } else {
+                        u64::from(b)
+                    }
+                })
+                .sum();
+            assert_eq!(want, got, "reason: bad_checksum");
+            let size = u64::from_str_radix(std::str::from_utf8(&h[124..135]).unwrap(), 8).unwrap();
+            at += 512 + (size as usize).div_ceil(512) * 512;
+            seen += 1;
+        }
+        assert_eq!(seen, 5, "3 folders + 2 files");
+        assert_eq!(sha256_hex(&p.tar).len(), 64);
+    }
+
+    /// A link, a refused name, or a file past the limit refuses the whole package.
+    #[test]
+    fn pack_refuses_links_and_refused_names() {
+        let d = tree();
+        std::fs::write(d.path().join(".htaccess"), "x").unwrap();
+        assert_eq!(
+            pack(d.path(), "t", None).unwrap_err(),
+            "refused_file",
+            "reason: htaccess_packed"
+        );
+        let d = tree();
+        std::fs::write(d.path().join("x.PHAR"), "x").unwrap();
+        assert_eq!(pack(d.path(), "t", None).unwrap_err(), "refused_file");
+        let d = tree();
+        std::fs::write(d.path().join("inc/wp-config.php"), "x").unwrap();
+        assert_eq!(pack(d.path(), "t", None).unwrap_err(), "refused_file");
+        #[cfg(unix)]
+        {
+            let d = tree();
+            std::os::unix::fs::symlink("/etc/passwd", d.path().join("inc/p")).unwrap();
+            assert_eq!(
+                pack(d.path(), "t", None).unwrap_err(),
+                "not_a_file",
+                "reason: symlink_followed"
+            );
+        }
+        let d = tree();
+        assert_eq!(pack(d.path(), "Bad", None).unwrap_err(), "slug");
+        assert_eq!(
+            pack(&d.path().join("style.css"), "t", None).unwrap_err(),
+            "dir"
+        );
+    }
+
+    /// A long path is split into prefix + name; one that cannot be split is refused.
+    #[test]
+    fn long_paths_use_the_prefix_or_are_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let deep = d.path().join("a".repeat(60)).join("b".repeat(60));
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("c.php"), "<?php").unwrap();
+        let p = pack(d.path(), "t", None).unwrap();
+        assert!(p.list[0].0.len() > 100);
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("z".repeat(120)), "x").unwrap();
+        assert_eq!(pack(d.path(), "t", None).unwrap_err(), "path_too_long");
+    }
+
+    /// DESIGN r2 / 3e53b L3: a window is one seat and one site, at most 24 h; ending it takes it
+    /// away; the 21st push to a site in an hour is refused.
+    #[test]
+    fn windows_are_per_seat_and_site_and_rate_limited() {
+        let mut w = Windows::default();
+        let t0 = 1_800_000_000;
+        assert_eq!(w.until("s1", "s-a1", t0), None);
+        let u = w.open_for("s1", "s-a1", t0 + 10 * WINDOW_MAX_SECS, t0);
+        assert_eq!(u, t0 + WINDOW_MAX_SECS, "reason: window_over_24h");
+        assert_eq!(w.until("s1", "s-a1", t0), Some(u));
+        assert_eq!(
+            w.until("s2", "s-a1", t0),
+            None,
+            "reason: window_shared_by_seats"
+        );
+        assert_eq!(
+            w.until("s1", "s-b2", t0),
+            None,
+            "reason: window_shared_by_sites"
+        );
+        assert_eq!(w.until("s1", "s-a1", u), None, "reason: window_past_end");
+        assert!(w.end("s1", "s-a1") && w.until("s1", "s-a1", t0).is_none());
+        assert!(!w.end("s1", "s-a1"));
+        for i in 0..RATE_PER_HOUR as u64 {
+            assert!(w.take_turn("s-a1", t0 + i), "reason: turn_{i}_refused");
+        }
+        assert!(!w.take_turn("s-a1", t0 + 30), "reason: rate_not_limited");
+        assert!(w.take_turn("s-b2", t0 + 30), "reason: rate_crossed_sites");
+        assert!(w.take_turn("s-a1", t0 + 3600), "reason: rate_never_frees");
+    }
+
+    /// The page's open names a waiting card and an end inside [60 s, 24 h]; end names seat and
+    /// site; any other field is refused.
+    #[test]
+    fn page_bodies_are_closed() {
+        assert_eq!(
+            page_body(
+                &json!({"type": PAGE_END, "seat": "s1", "site": "s-a1"}),
+                false
+            )
+            .unwrap(),
+            ("s1".into(), "s-a1".into(), 0)
+        );
+        assert_eq!(
+            page_body(
+                &json!({"type": PAGE_END, "seat": "s1", "site": "s-a1", "until": 1}),
+                false
+            )
+            .unwrap_err(),
+            "unknown_field"
+        );
+        assert_eq!(
+            page_body(
+                &json!({"type": PAGE_END, "seat": "../x", "site": "s-a1"}),
+                false
+            )
+            .unwrap_err(),
+            "seat"
+        );
+        let n = now();
+        assert_eq!(
+            page_body(
+                &json!({"type": PAGE_OPEN, "id": "nope", "until": n + 1800}),
+                true
+            )
+            .unwrap_err(),
+            "window_card_gone"
+        );
+        assert_eq!(
+            page_body(
+                &json!({"type": PAGE_OPEN, "id": "nope", "until": n + WINDOW_MAX_SECS + 60}),
+                true
+            )
+            .unwrap_err(),
+            "until"
+        );
+        assert_eq!(
+            page_body(
+                &json!({"type": PAGE_OPEN, "id": "nope", "until": n + 5}),
+                true
+            )
+            .unwrap_err(),
+            "until"
+        );
+    }
+
+    /// A site seat opens on 1–16 distinct codes; the owner's window names every one.
+    #[test]
+    fn open_names_every_site() {
+        let s = |v: &[&str]| v.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        assert!(sites_ok(&s(&["s-a1", "s-b2"])));
+        assert!(!sites_ok(&s(&[])), "reason: no_sites");
+        assert!(!sites_ok(&s(&["s-a1", "s-a1"])), "reason: twice");
+        assert!(!sites_ok(&s(&["S-A1"])), "reason: bad_code");
+        let many: Vec<String> = (0..=MAX_SITES).map(|i| format!("s-a{i}")).collect();
+        assert!(!sites_ok(&many), "reason: over_max");
+        let a = open_ask(
+            "claude",
+            None,
+            "p1",
+            "將能",
+            &s(&["s-a1", "s-b2"]),
+            "page:x".into(),
+        );
+        assert_eq!(a.operation, OP_OPEN);
+        let w = crate::owner_ok::plain_words(OP_OPEN, &a.params).expect("reason: no_words");
+        assert!(
+            w.contains("s-a1") && w.contains("s-b2") && w.contains("推送窗"),
+            "{w}"
+        );
+        let u = now() + 1800;
+        let w = crate::owner_ok::plain_words(
+            OP_WINDOW,
+            &serde_json::to_vec(&json!({"seat": "s1", "site": "s-a1", "until": u})).unwrap(),
+        )
+        .expect("reason: no_window_words");
+        assert!(w.contains("s-a1") && w.contains("30 分鐘"), "{w}");
+        assert!(
+            crate::owner_ok::plain_words(
+                OP_WINDOW,
+                &serde_json::to_vec(
+                    &json!({"seat": "s1", "site": "s-a1", "until": now() + 2 * WINDOW_MAX_SECS})
+                )
+                .unwrap(),
+            )
+            .is_none(),
+            "reason: window_words_over_24h"
+        );
+    }
+
+    /// S2 L4: the backup line on the card is one of three, never the host's own words.
+    #[test]
+    fn the_backup_line_is_day_none_or_unread() {
+        let r = |rc: Option<i32>, out: &str| Ran {
+            out: out.as_bytes().to_vec(),
+            err: Vec::new(),
+            rc,
+        };
+        assert_eq!(backup_line("s-a1"), "site s-a1 backup");
+        assert_eq!(
+            backup_of(Some(&r(Some(0), "last 2026-12-01\n"))),
+            json!({"state": "day", "day": "2026-12-01"})
+        );
+        assert_eq!(
+            backup_of(Some(&r(Some(0), "last none\n"))),
+            json!({"state": "none"})
+        );
+        for (rc, out) in [
+            (Some(4), "last 2026-12-01"),
+            (None, "last 2026-12-01"),
+            (Some(0), "last 2026-1-01"),
+            (Some(0), "last 2026-12-01 eu-host"),
+            (Some(0), "ct 118 2026-12-01"),
+            (Some(0), ""),
+        ] {
+            assert_eq!(
+                backup_of(Some(&r(rc, out))),
+                json!({"state": "unread"}),
+                "reason: {rc:?} {out:?}"
+            );
+        }
+        assert_eq!(backup_of(None), json!({"state": "unread"}));
+    }
+}

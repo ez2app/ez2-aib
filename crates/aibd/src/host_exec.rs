@@ -436,7 +436,7 @@ fn exec_between(
             .map(|(t, h)| (t, h.hostkey.as_str())),
         (&target, &route.target.hostkey),
     )?;
-    let args = crate::host_jump::argv(&files.config, command)?;
+    let args = crate::host_jump::argv(&files.config, command, Some(target.user))?;
     let cwd = files.dir().ok_or("run_dir")?;
     let o = run_in(env.ssh, &args, Some(cwd), timeout, reg.stop());
     drop(files);
@@ -969,6 +969,54 @@ mod tests {
             m.host_exec_log_of("seat_a", 5).unwrap().len(),
             2,
             "reason: refused_run_logged"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_partner_run_exports_writable_home_and_logs_only_the_requested_command() {
+        use std::os::unix::fs::PermissionsExt;
+        let (d, m) = db();
+        let data = d.path().join("data");
+        std::fs::create_dir_all(data.join("trusted")).unwrap();
+        let mut partner = row("h_partner_home", "test_container", "10.0.3.7");
+        partner.user = "aibpartner".into();
+        m.managed_host_add(&partner).unwrap();
+        m.seat_hosts_set(
+            "seat_partner_home",
+            &["h_partner_home".into()],
+            1,
+            "page:00",
+        )
+        .unwrap();
+        let fake = d.path().join("ssh");
+        std::fs::write(&fake, "#!/bin/sh\nprintf '%s' \"$8\"\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let env = Env {
+            data: &data,
+            ssh: &fake,
+            own: &[],
+            now: 7,
+        };
+        let command = "printf '%s' \"$HOME\"";
+        let result = exec(
+            &m,
+            &env,
+            "seat_partner_home",
+            "n-h_partner_home",
+            command,
+            None,
+        )
+        .unwrap();
+        let sent = result["stdout"].as_str().unwrap();
+        let (setup, body) = sent.split_once('\n').unwrap();
+        assert!(setup.contains("[ -w /home/aibpartner/work ]"));
+        assert!(setup.contains("export HOME=/home/aibpartner/work"));
+        assert_eq!(body, command);
+        assert_eq!(result["rc"], 0);
+        assert_eq!(
+            m.host_exec_log_of("seat_partner_home", 1).unwrap()[0].command,
+            command
         );
     }
 

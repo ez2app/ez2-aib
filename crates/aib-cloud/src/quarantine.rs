@@ -93,10 +93,11 @@ pub fn caddy_block(spec: &SiteSpec, page_path: &str) -> String {
     let (dir, file) = page_path
         .rsplit_once('/')
         .unwrap_or(("/srv/errors", page_path));
-    alloc::format!(
-        "{marker}\n{hosts} {{\n\timport ez2_whitelabel\n\t# ez2:quarantined\n\theader {{\n\t\t-Server\n\t\t-Via\n\t\t-X-Powered-By\n\t}}\n\theader Cache-Control \"no-store\"\n\troot * {dir}\n\trewrite * /{file}\n\tfile_server {{\n\t\tstatus 503\n\t}}\n}}\n",
-        marker = caddy_marker(&spec.code),
-        hosts = spec.hosts.join(" "),
+    crate::site::caddy_platform_block(
+        spec,
+        &alloc::format!(
+            "\t# ez2:quarantined\n\theader {{\n\t\t-Server\n\t\t-Via\n\t\t-X-Powered-By\n\t}}\n\theader Cache-Control \"no-store\"\n\troot * {dir}\n\trewrite * /{file}\n\tfile_server {{\n\t\tstatus 503\n\t}}\n"
+        ),
     )
 }
 
@@ -662,7 +663,7 @@ mod tests {
         let block = caddy_block(&spec(), PAGE);
         assert_eq!(
             block
-                .matches("\theader {\n\t\t-Server\n\t\t-Via\n\t\t-X-Powered-By\n\t}\n")
+                .matches("\t\theader {\n\t\t\t-Server\n\t\t\t-Via\n\t\t\t-X-Powered-By\n\t\t}\n")
                 .count(),
             1,
             "{block}"

@@ -5,6 +5,37 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+## 0.2.0-preview.14 — 2026-12-03
+
+- Ez2 managed host card, site operations: 「＋ 新增網站」 plans a site from its domain (the plan says
+  what will be done and who sets DNS) and opens it after one owner check (Mac fingerprint / Windows
+  Hello); an open site can be stopped and archived after its domain is typed again. The page's
+  plan / apply / status bodies carry their type; a site apply refused for the gate's 1 s turn waits
+  and asks again up to 3 times. Permanent removal shows only on archived sites and stays drawn as
+  not yet open until the gate gives `can_remove`; own-domain go-live is in (gate `golive` line,
+  one-time entry block, host lock held) but switched off at compile time (`GOLIVE_OPEN = false`).
+- Store: migration 0008 rebuilds `seat_meta` for site seats (rows kept); after the first start of
+  this version, preview.13 and earlier refuse the data folder (`UnknownMigration`), so stop aibd and
+  back up the whole folder before updating.
+- Plan tab: the plan's name as written, caps and term, with the end in local time to the minute.
+- Manage-site work seat (`mode: site`): opened on sites chosen from the site rows after an owner
+  check; no Bash, only its site tools; pushes need an owner's push window per seat and site; the
+  card shows the site's last whole-site backup; stopped or archived sites get none. On Windows the
+  closed list is also Read / Edit / Write deny rules (case-blind copies), with no sandbox settings.
+- Windows owner key: made with `NgcCacheType = 1` (Hello on every use), read back after finalize;
+  the page says Hello asks twice with the same PIN; with no key that can sign, a site apply says why
+  before any Hello.
+- Gate answers are read whole up to a plan's most sites (512 lines kept); past the limit the page
+  says so and shows no partial list; an unreadable site row shows its code without buttons.
+- Page: Enter or Space on the focused title puts the new-version dot out; the archive plan prints the
+  retention days once; a delete whose worker stopped reporting says it is not known how far it went.
+- Windows: a Claude seat's transcripts are found after the seat restarts, so 再啟動 works again.
+- Host side (aib-cloud-host / ez2-host-gate): the cf-only snippet lets the entry's own loopback
+  through and the health block in only for the host policy's readers; an archived site's 503 asked
+  by the loopback counts as an answer; self-service archive and permanent removal never take a
+  cut-off or unprovable host lock over (`host_cut_off`); `backup last` reads backup.env as bash does
+  and logs why a listing failed; CI runs the backup-last, go-live and takeover knife files.
+
 ## 0.2.0-preview.13 — 2026-12-01
 
 - Update notice: the page title shows this aibd's version on hover or focus; `update_check` asks

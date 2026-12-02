@@ -213,9 +213,11 @@ hk customercmd.rs '        None if under_sudo && !has_connection => None,' \
 # customer entry: through sudo any records directory is taken (33e28, #642 L2)
 hk customercmd.rs '    !under_sudo || records == RECORDS' '    !under_sudo || !records.is_empty() // knife' \
    through_sudo_the_records_directory_is_ours_only
-# ct mask: the wrapper leaves the last start's verdict in place (c477a, #642 seg. 1 M1)
-hk ../../aib-cloud/src/mask.rs '*) rm -f ' '*) : ' \
-   a_start_whose_hook_cannot_run_leaves_no_old_verdict
+# ct mask (r5, 3e53b 12-01): the wrapper writes on the host again (the old verdict removal
+# went with 7c43201fa1; the hook runs as the container's root and must leave nothing there)
+hk ../../aib-cloud/src/mask.rs 'see aib_cloud::mask\n/usr/bin/timeout 20 ' \
+   'see aib_cloud::mask\nrm -f /run/ez2-cloud/mask/x\n/usr/bin/timeout 20 ' \
+   the_wrapper_writes_nothing_and_never_fails_a_start
 # customer key: a site list that is not one is taken as it is
 hk customercmd.rs '    ok.then_some(codes)' '    (ok || true).then_some(codes) // knife' \
    the_site_list_of_an_entry_is_codes_or_an_error
@@ -229,10 +231,35 @@ hk customercmd.rs '    roles.iter().any(|r| r.may(request.operation()))' \
 # ct mask: a cover is mounted through a link that leads out of the container
 hk maskcmd.rs '    (real == path).then(|| {' '    (real == path || true).then(|| { // knife' \
    nothing_is_mounted_on_the_host_or_through_a_link
-# ct mask: the hook goes on inside the host own mount namespace
-hk maskcmd.rs '        (Some(ours), Some(hosts)) if ours != hosts => Ok(()),' \
-   '        (Some(ours), Some(hosts)) if ours != hosts || true => Ok(()), // knife' \
+# ct mask measure (r5): a cover left writable is counted as masked
+hk maskcmd.rs "                if !opts.split(',').any(|o| o == \"ro\") {" \
+   "                if false && !opts.split(',').any(|o| o == \"ro\") { // knife" \
+   masked_is_measured_from_the_ct_s_own_mount_table
+# ct mask measure: the CT's cpuinfo text is not compared with the prepared one
+hk maskcmd.rs '    if seen != want {' '    if seen != want && false { // knife' \
+   masked_is_measured_from_the_ct_s_own_mount_table
+# ct mask measure (c2f0b ctmask3 M1): a point the hook could not cover is let through
+hk maskcmd.rs '            None => return Err(format!("{point} is not covered")),' \
+   '            None => {} // knife' \
+   masked_is_measured_from_the_ct_s_own_mount_table
+# ct mask measure (L1): any source path / another CT's files count
+hk maskcmd.rs '            Some((d, r, opts)) if *r == source && *d == dev => {' \
+   '            Some((d, _r, opts)) if !source.is_empty() && *d == dev => { // knife' \
+   masked_is_measured_from_the_ct_s_own_mount_table
+# ct mask measure (L1): a mount from another device counts
+hk maskcmd.rs '            Some((d, r, opts)) if *r == source && *d == dev => {' \
+   '            Some((d, r, opts)) if *r == source && (*d == dev || !d.is_empty()) => { // knife' \
+   masked_is_measured_from_the_ct_s_own_mount_table
+# ct mask measure: nothing expected reads as masked
+hk maskcmd.rs '    if expected.is_empty() {' '    if expected.is_empty() && false { // knife' \
+   masked_is_measured_from_the_ct_s_own_mount_table
+# ct mask hook (c2f0b ctmask3 L2): a uid_map row that maps the host's root in is accepted
+hk maskcmd.rs '        if f[1] == "0" {' '        if f[1] == "0" && false { // knife' \
    nothing_is_mounted_on_the_host_or_through_a_link
+# ct mask prepare: the prepared files are left writable by the container's root
+hk maskcmd.rs '            .and_then(|()| fs::set_permissions(p, fs::Permissions::from_mode(0o644)))' \
+   '            .and_then(|()| fs::set_permissions(p, fs::Permissions::from_mode(0o666))) // knife' \
+   prepared_files_are_readable_by_all_and_rebuilt_whole
 # site mask: the hook's verdict is not read
 hk sitemaskcmd.rs '        (Some(true), Some(v)) if mask::result_is_masked(v.as_deref()) => "masked",' \
    '        (Some(true), Some(v)) if mask::result_is_masked(v.as_deref()) || true => "masked", // knife' \

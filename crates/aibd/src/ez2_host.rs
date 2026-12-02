@@ -43,7 +43,14 @@ const USER: &str = "ez2host";
 const ROLES: [&str; 6] = ["owner", "admin", "editor", "publisher", "analyst", "viewer"];
 const CONNECT_SECS: u32 = 20;
 const RUN_SECS: u64 = 40;
-const MAX_ANSWER: u64 = 16 * 1024;
+/// The most a gate answer may be (08de5 12-02, ebab8 12:42 item four: fc7f9 saw 64 lines cut the
+/// sites list past 16 sites without a word). A plan holds at most 100 sites (site_operation_quota)
+/// and `sites` prints up to 4 lines each (site, archive, remove, golive): 512 lines with room, each
+/// at most about 300 bytes (a 253-character domain): 160 KiB. Past either, [`gate_read`] answers
+/// `ez2_answer_too_long` and the page shows no partial list.
+const MAX_ANSWER: u64 = 160 * 1024;
+/// See [`MAX_ANSWER`].
+const MAX_LINES: usize = 512;
 
 fn now_unix() -> u64 {
     std::time::SystemTime::now()
@@ -280,7 +287,7 @@ fn dir(data: &Path) -> PathBuf {
     data.join(DIR)
 }
 
-fn load(data: &Path) -> Vec<Row> {
+pub(crate) fn load(data: &Path) -> Vec<Row> {
     std::fs::read_to_string(dir(data).join(BOOK))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
@@ -328,7 +335,7 @@ fn shown(r: &Row, now: u64, endpoint: bool) -> Value {
     })
 }
 
-fn endpoint_of(data: &Path) -> Option<Endpoint> {
+pub(crate) fn endpoint_of(data: &Path) -> Option<Endpoint> {
     read_endpoint(&std::fs::read_to_string(dir(data).join(ENDPOINT)).ok()?)
 }
 
@@ -340,6 +347,9 @@ pub enum Arg {
     Ct,
     /// A main domain of the gate's shape (lowercase LDH, dotted, at most 47).
     Domain,
+    /// A custom domain too (lowercase LDH, dotted, at most 253: [`crate::site_op_sign::domain_ok`]);
+    /// the page sends it as `site` like [`Arg::Domain`].
+    AnyDomain,
 }
 
 /// How an action's answer reaches the page.
@@ -360,6 +370,8 @@ pub enum Out {
     Plan,
     /// [`Out::Lines`], `site: {…}` ([`site_of`]) and `web: {…}` measured here ([`web_of`]).
     Site,
+    /// [`Out::Lines`] and the DNS check's fields at the top ([`dns_check_of`]).
+    DnsCheck,
 }
 
 impl Out {
@@ -372,6 +384,7 @@ impl Out {
             Out::Backup => "backup",
             Out::Plan => "plan",
             Out::Site => "site",
+            Out::DnsCheck => "dns_check",
         }
     }
 }
@@ -462,6 +475,15 @@ pub const ACTIONS: &[Action] = &[
         finger: false,
         out: Out::Site,
     },
+    // 6770f r0 3: read only, owner and viewer, this tenant's own waiting_dns / running sites
+    Action {
+        name: "site-dns-check",
+        arg: Arg::AnyDomain,
+        min_role: "viewer",
+        writes: false,
+        finger: false,
+        out: Out::DnsCheck,
+    },
 ];
 
 /// A main domain as the gate names it: lowercase LDH labels, dotted, the last with a letter (an
@@ -543,19 +565,116 @@ fn row_for<'a>(rows: &'a mut Vec<Value>, domain: &str, blank: &Value) -> &'a mut
 /// word is `unknown`.
 pub fn sites_of(lines: &[String]) -> Value {
     let mut rows = Vec::new();
+    // ebab8 12:48: a site line that cannot be read (too long, wrong shape) is never dropped
+    // without a word: it becomes a row with no domain and no button (see the end)
+    let mut unreadable = 0usize;
     for l in lines {
         if let ["site", d, st] = l.split(' ').collect::<Vec<_>>()[..] {
             if domain_ok(d) && !rows.iter().any(|r: &Value| r["domain"] == d) {
-                let st = if matches!(st, "running" | "stopped") {
+                // waiting_dns: a custom domain opened, its DNS not seen yet (6770f r0 2)
+                let st = if matches!(st, "running" | "stopped" | "waiting_dns") {
                     st
                 } else {
                     "unknown"
                 };
                 rows.push(json!({"domain": d, "state": st}));
+            } else if !domain_ok(d) {
+                unreadable += 1;
+            }
+        } else if l == "site" || l.starts_with("site ") {
+            unreadable += 1;
+        }
+    }
+    // CONTRACT §43: `archive <domain> <code> yes|no` (the owner's list only) gives the row its
+    // public code and whether the archive button is offered; a row without it has neither.
+    // ebab8 12-02 05:36 B: `remove <domain> <code> yes|no` (the gate's own reading: archived,
+    // stopped, marked) the same way for the remove button, once per row, never another code.
+    // ebab8 12:20 / 6770f 12:4x: `golive <domain> <code> yes|no` the same way for the go-live
+    // button, on an own domain's site waiting for its DNS only (6770f a03fa705f1; no until going
+    // live is open; no line = not offered, the page shows it only on yes)
+    for (word, flag) in [
+        ("archive", "can_archive"),
+        ("remove", "can_remove"),
+        ("golive", "can_golive"),
+    ] {
+        for l in lines {
+            let [w, d, code, can] = l.split(' ').collect::<Vec<_>>()[..] else {
+                continue;
+            };
+            // the gate's public code: 8 of a-z and 2-7
+            let code_ok =
+                code.len() == 8 && code.bytes().all(|b| matches!(b, b'a'..=b'z' | b'2'..=b'7'));
+            if w != word || !code_ok || !matches!(can, "yes" | "no") {
+                continue;
+            }
+            if let Some(r) = rows.iter_mut().find(|r| {
+                r["domain"] == d
+                    && r.get(flag).is_none()
+                    && r.get("site_code").is_none_or(|c| c == code)
+            }) {
+                r["site_code"] = json!(code);
+                r[flag] = json!(can == "yes");
             }
         }
     }
+    // the unreadable rows: as many as the unreadable site lines, or as many public codes as the
+    // owner's lines give for a domain that cannot be read; each carries a code when there is one
+    // (the page shows it with "ask operations"), never a can_* flag, so never a button
+    let mut lost: Vec<&str> = Vec::new();
+    for l in lines {
+        if let [w, d, code, _] = l.split(' ').collect::<Vec<_>>()[..] {
+            if matches!(w, "archive" | "remove" | "golive")
+                && !domain_ok(d)
+                && crate::site_op_sign::site_code_ok(code)
+                && !lost.contains(&code)
+            {
+                lost.push(code);
+            }
+        }
+    }
+    for i in 0..unreadable.max(lost.len()) {
+        let mut r = json!({"state": "unknown", "unreadable": true});
+        if let Some(c) = lost.get(i) {
+            r["site_code"] = json!(c);
+        }
+        rows.push(r);
+    }
     Value::Array(rows)
+}
+
+/// Whether a [`sites_of`] answer names any of `codes` as stopped (an archived site is stopped).
+pub fn stopped_in(rows: &Value, codes: &[String]) -> bool {
+    rows.as_array().is_some_and(|rs| {
+        rs.iter().any(|r| {
+            r["state"] == "stopped"
+                && r["site_code"]
+                    .as_str()
+                    .is_some_and(|c| codes.iter().any(|x| x == c))
+        })
+    })
+}
+
+/// ebab8 12-02 05:36 A (second guard): an owner card's own `sites` answer says one of `codes`
+/// is stopped. A host that cannot be read says nothing here.
+///
+/// The first guard is on the host (3e53b L1): every in-site line a site seat sends lands in
+/// `aib-cloud-host` `customercmd::serve`, whose `logs` / `login-link` / `cache flush` run inside
+/// the container (`pct exec`), which Proxmox refuses for a stopped one (the seat sees `failed`);
+/// `php-reload` / `restart` / `backup` answer `not_available`. The host has no `stopped` word
+/// for a seat, so this guard is what gives the page `site_stopped` — if `serve` ever stops
+/// going through the container, this one is open while the host cannot be read.
+pub fn any_stopped(data: &Path, codes: &[String]) -> bool {
+    let (Some(e), Some(line)) = (endpoint_of(data), command("sites", None)) else {
+        return false;
+    };
+    let now = now_unix();
+    load(data)
+        .iter()
+        .filter(|r| r.role == "owner" && r.expires_at > now)
+        .any(|row| {
+            gate_read(data, row, &e, &line)
+                .is_ok_and(|(lines, _)| stopped_in(&sites_of(&lines), codes))
+        })
 }
 
 /// `usage`: `disk <domain> <used> <size>`, `mem <domain> <used> <cap>`, `cpu <domain> <used>
@@ -605,14 +724,27 @@ pub fn backup_of(lines: &[String]) -> Value {
     Value::Array(rows)
 }
 
-/// `plan`: `plan <bytes|none>`, `term <YYYY-MM-DD|none>`, `sites <n>` ⇒ `{disk_cap, term,
-/// sites}`: `"none"` = the customer's table does not name it (the card says 方案未載明), `null` =
-/// not read. Nothing else is in the plan yet (memory / CPU caps: not in the table, not sent).
+/// `plan`: `plan <bytes|none>`, `term <YYYY-MM-DD|none>`, `sites <n>`, `name <token|none>`,
+/// `mem <bytes|none>`, `cpu <millicores|none>` ⇒ `{name, disk_cap, mem_cap, cpu_cap, term, sites}`:
+/// `"none"` = the customer's table does not name it, `null` = not read.
 pub fn plan_of(lines: &[String]) -> Value {
-    let mut p = json!({"disk_cap": null, "term": null, "sites": null});
+    let mut p = json!({
+        "name": null,
+        "disk_cap": null,
+        "mem_cap": null,
+        "cpu_cap": null,
+        "term": null,
+        "sites": null,
+    });
     for l in lines {
         match l.split(' ').collect::<Vec<_>>()[..] {
             ["plan", w] => p["disk_cap"] = value_of(w, true),
+            ["name", "none"] => p["name"] = json!("none"),
+            ["name", w] if !w.is_empty() && !w.chars().any(|c| c.is_control()) => {
+                p["name"] = json!(w)
+            }
+            ["mem", w] => p["mem_cap"] = value_of(w, true),
+            ["cpu", w] => p["cpu_cap"] = value_of(w, true),
             ["term", "none"] => p["term"] = json!("none"),
             ["term", w] if day_ok(w) => p["term"] = json!(w),
             ["sites", w] => p["sites"] = value_of(w, false),
@@ -633,7 +765,12 @@ pub fn site_of(lines: &[String]) -> Value {
         "mem_cap": null, "cpu_used": null, "cpu_cap": null, "wp": null, "php": null,
         "backup": null, "web": null, "ssl_until": null,
     });
-    if let Some(s) = sites_of(lines).get(0) {
+    // the first row read whole (an unreadable row has no domain: the card then shows none)
+    let rows = sites_of(lines);
+    if let Some(s) = rows
+        .as_array()
+        .and_then(|r| r.iter().find(|r| r["domain"].is_string()))
+    {
         v["domain"] = s["domain"].clone();
         v["state"] = s["state"].clone();
     }
@@ -797,7 +934,76 @@ fn shaped(out: Out, lines: &[String]) -> Option<(&'static str, Value)> {
         Out::Backup => Some(("backup", backup_of(lines))),
         Out::Plan => Some(("plan", plan_of(lines))),
         Out::Site => Some(("site", site_of(lines))),
+        Out::DnsCheck => Some(("dns_check", dns_check_of(lines)?)),
     }
+}
+
+/// `site-dns-check` (6770f r0 3): one key a line, in the gate's order, each in its own words;
+/// `txt_why` only when txt_ok is no, `a_names_missing` only when a_ok is no. Booleans for the
+/// page (`{a_ok, txt_ok, ready, live}` as it reads them), `a_names_missing` a list. Any other
+/// shape is `None` (the page then gets the lines only and shows no answer).
+pub fn dns_check_of(lines: &[String]) -> Option<Value> {
+    let mut it = lines.iter().map(|l| l.split_once(' ')).peekable();
+    let mut next = |k: &str| match it.peek() {
+        Some(Some((key, v))) if *key == k => {
+            let v = (*v).to_owned();
+            it.next();
+            Some(v)
+        }
+        _ => None,
+    };
+    let yes = |v: Option<String>| match v.as_deref() {
+        Some("yes") => Some(true),
+        Some("no") => Some(false),
+        _ => None,
+    };
+    let domain = next("domain").filter(|d| crate::site_op_sign::domain_ok(d))?;
+    let state = next("state").filter(|s| s == "waiting_dns" || s == "running")?;
+    let txt_ok = yes(next("txt_ok"))?;
+    let txt_why = if txt_ok {
+        None
+    } else {
+        Some(next("txt_why").filter(|w| {
+            matches!(
+                w.as_str(),
+                "missing" | "wrong_value" | "one_resolver" | "resolver_error"
+            )
+        })?)
+    };
+    let a_ok = yes(next("a_ok"))?;
+    let missing: Vec<String> = if a_ok {
+        Vec::new()
+    } else {
+        let m = next("a_names_missing")?;
+        let names: Vec<String> = m.split(',').map(str::to_owned).collect();
+        if names.is_empty()
+            || names.len() > 4
+            || !names.iter().all(|d| crate::site_op_sign::domain_ok(d))
+        {
+            return None;
+        }
+        names
+    };
+    let ready = yes(next("ready"))?;
+    let live = yes(next("live"))?;
+    let checked_at = next("checked_at")
+        .filter(|t| !t.starts_with('0') && t.len() <= 12 && t.bytes().all(|b| b.is_ascii_digit()))?
+        .parse::<u64>()
+        .ok()?;
+    if it.next().is_some() {
+        return None;
+    }
+    let mut v = json!({
+        "domain": domain, "state": state, "txt_ok": txt_ok, "a_ok": a_ok, "ready": ready,
+        "live": live, "checked_at": checked_at,
+    });
+    if let Some(w) = txt_why {
+        v["txt_why"] = json!(w);
+    }
+    if !missing.is_empty() {
+        v["a_names_missing"] = json!(missing);
+    }
+    Some(v)
 }
 
 fn ct_ok(c: &str) -> bool {
@@ -838,6 +1044,9 @@ fn command_in(table: &[Action], action_name: &str, ct: Option<&str>) -> Option<S
         (Arg::None, None) => Some(a.name.to_owned()),
         (Arg::Ct, Some(c)) if ct_ok(c) => Some(format!("{} {c}", a.name)),
         (Arg::Domain, Some(d)) if domain_ok(d) => Some(format!("{} {d}", a.name)),
+        (Arg::AnyDomain, Some(d)) if crate::site_op_sign::domain_ok(d) => {
+            Some(format!("{} {d}", a.name))
+        }
         _ => None,
     }
 }
@@ -850,7 +1059,7 @@ pub fn actions_shown() -> Value {
             .map(|a| {
                 json!({
                     "name": a.name,
-                    "arg": match a.arg { Arg::None => "none", Arg::Ct => "ct", Arg::Domain => "site" },
+                    "arg": match a.arg { Arg::None => "none", Arg::Ct => "ct", Arg::Domain | Arg::AnyDomain => "site" },
                     "min_role": a.min_role,
                     "writes": a.writes,
                     "finger": a.finger,
@@ -861,20 +1070,76 @@ pub fn actions_shown() -> Value {
     )
 }
 
-/// What the gate printed, kept to its own alphabet: lowercase letters, digits, ` .:_-`; at most 64
-/// lines of 80.
+/// The gate's refusal codes a page may read (6770f r0 1.4 / 3 / 4.1: domain kind, the tenant's
+/// own plan, dns-check); `gate_refused` then `code <x>` on the next line. Not in this list, or
+/// no such line: the one refusal (`ez2_refused`). A dns-check too soon is the page's own word.
+const GATE_CODES: [&str; 13] = [
+    "domain_ip_literal",
+    "domain_shape",
+    "domain_public_suffix",
+    "domain_platform_zone",
+    "domain_taken",
+    "dns_name_taken",
+    "www_mode_required",
+    "www_mode_not_root",
+    "custom_domain_off",
+    "quota_exceeded",
+    "not_waiting_dns",
+    "not_registered",
+    "too_fast",
+];
+
+/// What a refused gate answer says to the page: its listed code, else `ez2_refused`.
+pub(crate) fn refused_code(lines: &[String]) -> &'static str {
+    let code = lines
+        .iter()
+        .position(|l| l == "gate_refused")
+        .and_then(|i| lines.get(i + 1))
+        .and_then(|l| l.strip_prefix("code "))
+        .and_then(|c| GATE_CODES.iter().find(|k| **k == c));
+    match code {
+        Some(&"too_fast") => "ez2_too_fast",
+        Some(c) => c,
+        None => "ez2_refused",
+    }
+}
+
+/// Site-op answer lines that carry domains (a custom domain is up to 253, `dns_names` four).
+const WIDE_LINES: [&str; 6] = [
+    "target ",
+    "domain ",
+    "dns_names ",
+    "verify_txt_name ",
+    "verify_txt_value ",
+    "a_names_missing ",
+];
+
+/// What the gate printed, kept to its own alphabet: lowercase letters, digits, ` .:_-,`; at most
+/// [`MAX_LINES`] lines of 80 ([`WIDE_LINES`] up to 1100). The plan's `name` line, `operation` lines and a
+/// custom domain's `verify_txt_value` also keep `A`-`Z` (Andy 12-02 02:28: the plan is called
+/// Max); the gate sends each as one token with no space or control character.
 pub fn clean(out: &[u8]) -> Vec<String> {
     String::from_utf8_lossy(out)
         .lines()
-        .take(64)
+        .take(MAX_LINES)
         .map(|l| {
+            // the gate's operation id is `YYYYMMDDTHHMMSSZ-…` (site_op_web::op_id_ok reads it
+            // strictly after; Andy 12-02: without its T and Z every apply was unreadable); a
+            // custom domain's TXT value is base64url (6770f r0 1.2: the owner copies it as is)
+            let named = ["name ", "operation ", "verify_txt_value "]
+                .iter()
+                .any(|k| l.starts_with(k));
+            // a custom domain is up to 253, four of them on dns_names (r0 1.2 / 3): those lines
+            // are read strictly after (site_op_sign / site_op_web), every other line keeps 80
+            let wide = WIDE_LINES.iter().any(|k| l.starts_with(k));
             l.chars()
                 .filter(|c| {
                     c.is_ascii_lowercase()
                         || c.is_ascii_digit()
-                        || matches!(c, ' ' | '.' | ':' | '_' | '-')
+                        || matches!(c, ' ' | '.' | ':' | '_' | '-' | ',')
+                        || (named && c.is_ascii_uppercase())
                 })
-                .take(80)
+                .take(if wide { 1100 } else { 80 })
                 .collect::<String>()
         })
         .filter(|l| !l.is_empty())
@@ -922,11 +1187,15 @@ fn status_of(code: &str) -> StatusCode {
             StatusCode::INTERNAL_SERVER_ERROR
         }
         "ez2_code_known" => StatusCode::CONFLICT,
+        c if GATE_CODES.contains(&c) => StatusCode::CONFLICT,
         "ez2_too_fast" => StatusCode::TOO_MANY_REQUESTS,
         "ez2_host_unknown" => StatusCode::NOT_FOUND,
-        "ez2_no_endpoint" | "ez2_expired" | "ez2_refused" | "ez2_unreachable" | "ez2_timeout" => {
-            StatusCode::CONFLICT
-        }
+        "ez2_no_endpoint"
+        | "ez2_expired"
+        | "ez2_refused"
+        | "ez2_unreachable"
+        | "ez2_timeout"
+        | "ez2_answer_too_long" => StatusCode::CONFLICT,
         _ => StatusCode::BAD_REQUEST,
     }
 }
@@ -1067,12 +1336,34 @@ pub async fn add(st: AppState, body: Value, by: String) -> Response {
 /// `ez2_host_list {}`.
 pub async fn list(st: AppState) -> Response {
     let data = crate::registry::data_of(&st);
-    let (rows, ep) =
-        tokio::task::spawn_blocking(move || (load(&data), endpoint_of(&data).is_some()))
-            .await
-            .unwrap_or_default();
-    let now = now_unix();
-    let hosts: Vec<Value> = rows.iter().map(|r| shown(r, now, ep)).collect();
+    let hosts = tokio::task::spawn_blocking(move || {
+        let rows = load(&data);
+        let endpoint = endpoint_of(&data);
+        let now = now_unix();
+        rows.iter()
+            .map(|row| {
+                let mut card = shown(row, now, endpoint.is_some());
+                if row.role == "owner" && row.expires_at > now {
+                    if let Some(endpoint) = endpoint.as_ref() {
+                        if let Ok((lines, Some(0))) =
+                            gate_read(&data, row, endpoint, SITE_OPS_ZONES)
+                        {
+                            if let Some((zones, custom)) = site_ops_zones(&lines) {
+                                remember_zone(&row.id, zones[0]);
+                                card["site_ops"] = json!({ "zones": zones });
+                                if let Some(c) = custom {
+                                    card["site_ops"]["custom_domain"] = json!(c);
+                                }
+                            }
+                        }
+                    }
+                }
+                card
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
     Json(json!({"hosts": hosts, "actions": actions_shown()})).into_response()
 }
 
@@ -1098,7 +1389,8 @@ struct IdRaw {
     id: String,
 }
 
-/// Run one prepared ssh and read at most [`MAX_ANSWER`], stopped at [`RUN_SECS`]: what it
+/// Run one prepared ssh and read at most [`MAX_ANSWER`] and one byte more (so [`too_long`] can
+/// tell), stopped at [`RUN_SECS`]: what it
 /// printed and its exit code (`None` = not started, or stopped at the limit).
 fn say(ssh: &Path, args: &[String]) -> Option<(Vec<u8>, Option<i32>)> {
     let mut c = Command::new(ssh);
@@ -1111,11 +1403,16 @@ fn say(ssh: &Path, args: &[String]) -> Option<(Vec<u8>, Option<i32>)> {
         .spawn()
         .ok()?;
     let out = child.stdout.take()?;
+    let full = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = full.clone();
     let reader = std::thread::Builder::new()
         .name("aibd-ez2-host".into())
         .spawn(move || {
             let mut bytes = Vec::new();
-            let _ = out.take(MAX_ANSWER).read_to_end(&mut bytes);
+            let _ = out.take(MAX_ANSWER + 1).read_to_end(&mut bytes);
+            if bytes.len() as u64 > MAX_ANSWER {
+                seen.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             bytes
         })
         .ok()?;
@@ -1134,6 +1431,13 @@ fn say(ssh: &Path, args: &[String]) -> Option<(Vec<u8>, Option<i32>)> {
             }
             Ok(None) => {}
         }
+        // read past the limit: the rest is not wanted, and ssh ignores SIGPIPE, so it would
+        // wait out RUN_SECS on a full pipe (f163c / 3e53b 12:48 L1)
+        if full.load(std::sync::atomic::Ordering::Relaxed) {
+            let _ = child.kill();
+            ended = Some(None);
+            break;
+        }
         if !op.tick() {
             break;
         }
@@ -1146,9 +1450,84 @@ fn say(ssh: &Path, args: &[String]) -> Option<(Vec<u8>, Option<i32>)> {
     ended.map(|rc| (bytes, rc))
 }
 
+/// What [`gate_read`] gives back: the cleaned lines, or `ez2_answer_too_long` past the limit
+/// (ebab8 12:42: say so; a partial list could light a button on half a site).
+fn answer_of(out: &[u8], rc: Option<i32>) -> Result<(Vec<String>, Option<i32>), &'static str> {
+    if too_long(out) {
+        return Err("ez2_answer_too_long");
+    }
+    Ok((clean(out), rc))
+}
+
+/// More than [`MAX_ANSWER`] bytes or [`MAX_LINES`] lines: [`clean`] would drop the rest.
+fn too_long(out: &[u8]) -> bool {
+    out.len() as u64 > MAX_ANSWER || String::from_utf8_lossy(out).lines().count() > MAX_LINES
+}
+
 /// A local port nobody listens on, for the test that runs the real ssh to it.
 #[cfg(test)]
 const REFUSED_PORT: u16 = 1;
+
+pub(crate) fn gate_read(
+    data: &Path,
+    row: &Row,
+    endpoint: &Endpoint,
+    command: &str,
+) -> Result<(Vec<String>, Option<i32>), &'static str> {
+    let (ssh, _) = crate::test_host_web::programs()?;
+    let trusted = data.join(crate::trusted_hosts::DIR);
+    let known = trusted.join(KNOWN);
+    std::fs::write(&known, format!("ez2host {}\n", endpoint.hostkey)).map_err(|_| "store")?;
+    let args = ssh_args(
+        endpoint,
+        &known,
+        &trusted.join(KEY),
+        &cert_file(data, &row.id),
+        command,
+    )?;
+    // 3e53b REVIEW-ctlread 6: a gate is asked at most once a second per card, from the page
+    // or the start-up token alike, so its audit is not washed out
+    if !take_turn(&row.id, std::time::Instant::now()) {
+        return Err("ez2_too_fast");
+    }
+    let (out, rc) = say(&ssh, &args).ok_or("ez2_timeout")?;
+    answer_of(&out, rc)
+}
+
+const SITE_OPS_ZONES: &str = "site-ops-zones";
+
+/// The platform zone each owner card's gate last answered (`site-ops-zones`), kept so a create
+/// plan can say whether the host sets the DNS itself (ebab8 12-02 04:21).
+static ZONES: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn remember_zone(id: &str, zone: &str) {
+    let mut z = ZONES.lock().unwrap_or_else(|e| e.into_inner());
+    z.retain(|(k, _)| k != id);
+    z.push((id.to_owned(), zone.to_owned()));
+}
+
+/// The zone [`remember_zone`] kept for card `id`; none before its gate answered one.
+pub fn zone_of(id: &str) -> Option<String> {
+    let z = ZONES.lock().unwrap_or_else(|e| e.into_inner());
+    z.iter().find(|(k, _)| k == id).map(|(_, v)| v.clone())
+}
+
+/// `site-ops-zones`: `zone <domain>`, then (SPEC-custom-domain-fields 6770f r0 1.5) at most one
+/// `custom_domain yes|no` (whether this tenant may open its own domain; `None` when the gate
+/// does not say). Any other shape is no answer.
+fn site_ops_zones(lines: &[String]) -> Option<([&str; 1], Option<bool>)> {
+    let (line, custom) = match lines {
+        [line] => (line, None),
+        [line, c] => match c.as_str() {
+            "custom_domain yes" => (line, Some(true)),
+            "custom_domain no" => (line, Some(false)),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let zone = line.strip_prefix("zone ").filter(|zone| domain_ok(zone))?;
+    Some(([zone], custom))
+}
 
 /// `ez2_host_run {id, action, ct?}`: read-only, no fingerprint.
 pub async fn run(st: AppState, body: Value) -> Response {
@@ -1160,7 +1539,12 @@ pub async fn run(st: AppState, body: Value) -> Response {
         (Some(_), Some(_)) => return refuse(StatusCode::BAD_REQUEST, "ez2_action"),
         (c, d) => c.or(d),
     };
-    let Some(line) = command(&req.action, arg) else {
+    let read_zones = req.action == SITE_OPS_ZONES && arg.is_none();
+    let line = if read_zones {
+        SITE_OPS_ZONES.to_owned()
+    } else if let Some(line) = command(&req.action, arg) {
+        line
+    } else {
         return refuse(StatusCode::BAD_REQUEST, "ez2_action");
     };
     let look_at = (req.action == "site").then(|| req.site.clone()).flatten();
@@ -1169,38 +1553,28 @@ pub async fn run(st: AppState, body: Value) -> Response {
         .find(|a| a.name == req.action)
         .map_or(Out::Lines, |a| a.out);
     let data = crate::registry::data_of(&st);
+    let card_id = req.id.clone();
     type Look = Option<(Value, Value)>;
     let done = tokio::task::spawn_blocking(move || -> Result<(Vec<String>, Look), &'static str> {
         let row = load(&data)
             .into_iter()
             .find(|r| r.id == req.id)
             .ok_or("ez2_host_unknown")?;
+        if read_zones && row.role != "owner" {
+            return Err("ez2_refused");
+        }
         if row.expires_at <= now_unix() {
             return Err("ez2_expired");
         }
         let e = endpoint_of(&data).ok_or("ez2_no_endpoint")?;
-        let (ssh, _) = crate::test_host_web::programs()?;
-        let trusted = data.join(crate::trusted_hosts::DIR);
-        let known = trusted.join(KNOWN);
-        std::fs::write(&known, format!("ez2host {}\n", e.hostkey)).map_err(|_| "store")?;
-        let args = ssh_args(
-            &e,
-            &known,
-            &trusted.join(KEY),
-            &cert_file(&data, &row.id),
-            &line,
-        )?;
-        // 3e53b REVIEW-ctlread 6: a gate is asked at most once a second per card, from the page
-        // or the start-up token alike, so its audit is not washed out
-        if !take_turn(&row.id, std::time::Instant::now()) {
-            return Err("ez2_too_fast");
+        let (lines, rc) = gate_read(&data, &row, &e, &line)?;
+        if read_zones && rc != Some(0) {
+            return Err("ez2_refused");
         }
-        let (out, _rc) = say(&ssh, &args).ok_or("ez2_timeout")?;
-        let lines = clean(&out);
         if lines.is_empty() {
             Err("ez2_unreachable")
         } else if lines.iter().any(|l| l == "gate_refused") {
-            Err("ez2_refused")
+            Err(refused_code(&lines))
         } else {
             // F23 / F25: the site as its visitors reach it, only for the main domain the gate
             // itself answered for (ebab8 23:27:55 / 3e53b: never a name only the page sent)
@@ -1216,10 +1590,30 @@ pub async fn run(st: AppState, body: Value) -> Response {
     .unwrap_or(Err("store"));
     match done {
         Ok((lines, web)) => {
+            if read_zones {
+                return match site_ops_zones(&lines) {
+                    Some((zones, custom)) => {
+                        remember_zone(&card_id, zones[0]);
+                        let mut v = json!({"done": true, "zones": zones});
+                        if let Some(c) = custom {
+                            v["custom_domain"] = json!(c);
+                        }
+                        Json(v).into_response()
+                    }
+                    None => refuse(status_of("ez2_refused"), "ez2_refused"),
+                };
+            }
             let fields = shaped(out, &lines);
             let mut v = json!({"done": true, "lines": lines});
-            if let Some((k, f)) = fields {
-                v[k] = f;
+            match fields {
+                // the page reads the check's fields at the top (ae921 66fd939967)
+                Some(("dns_check", Value::Object(m))) => {
+                    for (k, f) in m {
+                        v[k] = f;
+                    }
+                }
+                Some((k, f)) => v[k] = f,
+                None => {}
             }
             if let Some((w, ssl)) = web {
                 v["site"]["web"] = w;
@@ -1689,6 +2083,155 @@ mod tests {
         }
     }
 
+    /// ebab8 12-02 04:21: the zone a card's gate answered is kept per card, the newest wins,
+    /// and a card never read has none (its plan keeps the A + TXT words).
+    #[test]
+    fn each_card_keeps_the_zone_its_gate_answered() {
+        assert_eq!(zone_of("ez2s-zone-never-read"), None, "reason: unread_none");
+        remember_zone("ez2s-zone-a", "one.example");
+        remember_zone("ez2s-zone-b", "two.example");
+        remember_zone("ez2s-zone-a", "three.example");
+        assert_eq!(
+            zone_of("ez2s-zone-a").as_deref(),
+            Some("three.example"),
+            "reason: newest"
+        );
+        assert_eq!(
+            zone_of("ez2s-zone-b").as_deref(),
+            Some("two.example"),
+            "reason: per_card"
+        );
+    }
+
+    /// 6770f r0 3: the DNS check's lines become the page's booleans, in the gate's order only;
+    /// a long custom domain is a `site` argument of this action (not of `site`).
+    #[test]
+    fn the_dns_check_lines_become_the_page_s_fields() {
+        let all =
+            "domain own.example\nstate waiting_dns\ntxt_ok no\ntxt_why one_resolver\na_ok no\n\
+                   a_names_missing www.own.example\nready no\nlive no\nchecked_at 1764650000\n";
+        assert_eq!(
+            dns_check_of(&ls(all)),
+            Some(json!({
+                "domain": "own.example", "state": "waiting_dns", "txt_ok": false,
+                "txt_why": "one_resolver", "a_ok": false, "a_names_missing": ["www.own.example"],
+                "ready": false, "live": false, "checked_at": 1_764_650_000u64,
+            })),
+            "reason: dns_check_read"
+        );
+        let ok = "domain own.example\nstate running\ntxt_ok yes\na_ok yes\nready yes\nlive yes\nchecked_at 1764650000\n";
+        assert_eq!(
+            dns_check_of(&ls(ok)).map(|v| (v["txt_ok"].clone(), v["live"].clone())),
+            Some((json!(true), json!(true))),
+            "reason: dns_check_all_yes"
+        );
+        for (why, bad) in [
+            (
+                "why_when_ok",
+                ok.replacen("txt_ok yes\n", "txt_ok yes\ntxt_why missing\n", 1),
+            ),
+            ("no_why_when_no", ok.replacen("txt_ok yes", "txt_ok no", 1)),
+            ("why_unknown", all.replacen("one_resolver", "gone", 1)),
+            (
+                "order",
+                ok.replacen("a_ok yes\nready yes", "ready yes\na_ok yes", 1),
+            ),
+            (
+                "state_other",
+                ok.replacen("state running", "state stopped", 1),
+            ),
+            ("extra", format!("{ok}x y\n")),
+            ("checked_zero", ok.replacen("1764650000", "01764650000", 1)),
+            ("bool_word", ok.replacen("live yes", "live true", 1)),
+        ] {
+            assert_eq!(dns_check_of(&ls(&bad)), None, "reason: {why}");
+        }
+        let long = format!("{}.example", "a".repeat(60));
+        assert_eq!(
+            command("site-dns-check", Some(&long)),
+            Some(format!("site-dns-check {long}")),
+            "reason: dns_check_long_domain"
+        );
+        assert_eq!(command("site", Some(&long)), None, "reason: site_still_47");
+        assert_eq!(
+            command("site-dns-check", None),
+            None,
+            "reason: dns_check_needs_domain"
+        );
+    }
+
+    /// 6770f r0 1.4: `gate_refused` then `code <x>` gives the page that code when it is one of
+    /// the listed ones; another code, a code not right after, or none is the one refusal.
+    #[test]
+    fn a_refusal_s_listed_code_reaches_the_page() {
+        let r = |t: &str| refused_code(&ls(t));
+        assert_eq!(
+            r("gate_refused\ncode domain_taken\n"),
+            "domain_taken",
+            "reason: listed"
+        );
+        assert_eq!(
+            r("gate_refused\ncode too_fast\n"),
+            "ez2_too_fast",
+            "reason: too_fast_page_word"
+        );
+        for (t, why) in [
+            ("gate_refused\n", "reason: no_code"),
+            (
+                "gate_refused\ncode owner_not_registered\n",
+                "reason: not_listed",
+            ),
+            ("code domain_taken\ngate_refused\n", "reason: code_before"),
+            (
+                "gate_refused\nx\ncode domain_taken\n",
+                "reason: code_not_next",
+            ),
+            (
+                "gate_refused\ncode domain_taken extra\n",
+                "reason: code_extra_word",
+            ),
+        ] {
+            assert_eq!(r(t), "ez2_refused", "{why}");
+        }
+        assert_eq!(
+            status_of("domain_taken"),
+            StatusCode::CONFLICT,
+            "reason: listed_conflict"
+        );
+    }
+
+    #[test]
+    fn the_site_zone_reply_is_a_single_valid_domain() {
+        assert_eq!(
+            site_ops_zones(&["zone example.com".into()]),
+            Some((["example.com"], None))
+        );
+        // 6770f r0 1.5: one more line says whether the tenant may open its own domain
+        for (c, want) in [("custom_domain yes", true), ("custom_domain no", false)] {
+            assert_eq!(
+                site_ops_zones(&["zone example.com".into(), c.into()]),
+                Some((["example.com"], Some(want))),
+                "reason: zones_custom_domain {c}"
+            );
+        }
+        for bad in [
+            vec![],
+            vec!["zone Example.com".into()],
+            vec!["zone example.com extra".into()],
+            vec!["zone example.com".into(), "zone another.example".into()],
+            vec!["gate_refused".into()],
+            vec!["zone example.com".into(), "custom_domain maybe".into()],
+            vec!["custom_domain yes".into(), "zone example.com".into()],
+            vec![
+                "zone example.com".into(),
+                "custom_domain yes".into(),
+                "custom_domain yes".into(),
+            ],
+        ] {
+            assert_eq!(site_ops_zones(&bad), None);
+        }
+    }
+
     #[test]
     fn the_card_actions_are_one_table_the_page_reads() {
         let names: Vec<&str> = ACTIONS.iter().map(|a| a.name).collect();
@@ -1702,7 +2245,8 @@ mod tests {
                 "usage",
                 "backup",
                 "plan",
-                "site"
+                "site",
+                "site-dns-check"
             ],
             "reason: table_changed"
         );
@@ -1750,9 +2294,120 @@ mod tests {
         clean(text.as_bytes())
     }
 
+    #[test]
+    fn the_archive_lines_give_rows_their_code_and_button() {
+        let v = sites_of(&ls(
+            "site blog.example.com stopped\nsite shop.example.com running\nsite new.example.com running\n\
+             archive blog.example.com qrst6723 no\narchive shop.example.com abcd2345 yes\n\
+             archive shop.example.com zzzz7777 yes\narchive new.example.com ABCD2345 yes\n\
+             archive gone.example.com bcde3456 yes\n",
+        ));
+        assert_eq!(
+            v,
+            json!([
+                {"domain": "blog.example.com", "state": "stopped", "site_code": "qrst6723", "can_archive": false},
+                {"domain": "shop.example.com", "state": "running", "site_code": "abcd2345", "can_archive": true},
+                {"domain": "new.example.com", "state": "running"},
+            ]),
+            "reason: sites_can_archive_rows"
+        );
+    }
+
+    /// f163c M1: the gate's own owner `sites` answer (its gate.rs test pins the same file,
+    /// fixtures/site-ops/README.md) gives the archived site its code and can_remove.
+    #[test]
+    fn the_gate_s_own_sites_answer_gives_can_remove() {
+        let v = sites_of(&clean(
+            include_str!("../../aib-cloud-host/fixtures/site-ops/sites-owner.txt").as_bytes(),
+        ));
+        assert_eq!(
+            v,
+            json!([
+                {"domain": "blog.example.com", "state": "stopped", "site_code": "qrst6723", "can_archive": false, "can_remove": true},
+                {"domain": "shop.example.com", "state": "running", "site_code": "abcd2345", "can_archive": true},
+            ]),
+            "reason: gate_sites_can_remove"
+        );
+    }
+
+    /// ebab8 12:20 / 6770f 12:4x: `golive <domain> <code> yes|no` gives can_golive the way
+    /// remove gives can_remove: yes only on yes, once per row, the row's own code only, a bad
+    /// word or another code left out (the page then shows go-live as not open yet)
+    #[test]
+    fn the_golive_line_gives_can_golive_only_on_yes() {
+        let v = sites_of(&ls(
+            "site own.example.com running\nsite two.example.com running\nsite old.example.com running\n\
+             golive own.example.com abcd2345 yes\ngolive own.example.com abcd2345 no\n\
+             golive two.example.com efgh2345 no\ngolive old.example.com mnop2345 maybe\n\
+             golive zzz.example.com qrst6723 yes\n",
+        ));
+        assert_eq!(
+            v,
+            json!([
+                {"domain": "own.example.com", "state": "running", "site_code": "abcd2345", "can_golive": true},
+                {"domain": "two.example.com", "state": "running", "site_code": "efgh2345", "can_golive": false},
+                {"domain": "old.example.com", "state": "running"},
+            ]),
+            "reason: sites_can_golive_rows"
+        );
+        let v = sites_of(&ls(
+            "site own.example.com running\narchive own.example.com abcd2345 yes\n\
+             golive own.example.com zzzz2345 yes\n",
+        ));
+        assert_eq!(
+            v,
+            json!([{"domain": "own.example.com", "state": "running", "site_code": "abcd2345", "can_archive": true}]),
+            "reason: golive_other_code_left_out"
+        );
+    }
+
+    /// ebab8 12-02 05:36 B: `remove <domain> <code> yes|no` gives can_remove like archive gives
+    /// can_archive; a remove line with another code than the row's, a second one, or a bad
+    /// word is left out. A: `stopped_in` names a stopped row by its code only.
+    #[test]
+    fn the_remove_line_gives_can_remove_and_stopped_rows_are_found() {
+        let v = sites_of(&ls(
+            "site blog.example.com stopped\nsite shop.example.com running\nsite old.example.com stopped\n\
+             archive blog.example.com qrst6723 no\narchive shop.example.com abcd2345 yes\n\
+             remove blog.example.com qrst6723 yes\nremove blog.example.com qrst6723 no\n\
+             remove shop.example.com zzzz2345 yes\nremove old.example.com mnop2345 maybe\n",
+        ));
+        assert_eq!(
+            v,
+            json!([
+                {"domain": "blog.example.com", "state": "stopped", "site_code": "qrst6723", "can_archive": false, "can_remove": true},
+                {"domain": "shop.example.com", "state": "running", "site_code": "abcd2345", "can_archive": true},
+                {"domain": "old.example.com", "state": "stopped"},
+            ]),
+            "reason: sites_can_remove_rows"
+        );
+        let v = sites_of(&ls(
+            "site old.example.com stopped\nremove old.example.com mnop2345 no\n",
+        ));
+        assert_eq!(
+            v,
+            json!([{"domain": "old.example.com", "state": "stopped", "site_code": "mnop2345", "can_remove": false}]),
+            "reason: remove_line_alone"
+        );
+        let codes = |c: &[&str]| c.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let rows = sites_of(&ls(
+            "site blog.example.com stopped\nsite shop.example.com running\n\
+             archive blog.example.com qrst6723 no\narchive shop.example.com abcd2345 yes\n",
+        ));
+        assert!(
+            stopped_in(&rows, &codes(&["qrst6723"])),
+            "reason: stopped_found"
+        );
+        assert!(
+            !stopped_in(&rows, &codes(&["abcd2345", "zzzz2345"])),
+            "reason: running_or_unknown_not_stopped"
+        );
+    }
+
     /// F2 (DECISION-council-ez2scope §3; 6770f shapes §2): the gate's `site` lines become the
-    /// card's rows; a state not running / stopped is `unknown`; a line naming no domain of the
-    /// gate's shape, or a domain twice, is left out.
+    /// card's rows; a state not running / stopped is `unknown`; a domain twice is left out; a line
+    /// naming no domain of the gate's shape is a row with no domain and no button (ebab8 12-02
+    /// 12:48: never dropped without a word)
     #[test]
     fn the_sites_lines_become_domain_and_state_rows() {
         let v = sites_of(&ls(
@@ -1765,6 +2420,9 @@ mod tests {
                 {"domain": "blog.example.com", "state": "stopped"},
                 {"domain": "shop.example.com", "state": "running"},
                 {"domain": "odd.example.com", "state": "unknown"},
+                {"state": "unknown", "unreadable": true},
+                {"state": "unknown", "unreadable": true},
+                {"state": "unknown", "unreadable": true},
             ]),
             "reason: sites_rows"
         );
@@ -1772,8 +2430,13 @@ mod tests {
         let d47 = format!("{}.example.com", "a".repeat(35));
         let v = sites_of(&ls(&format!("site {d47} running\nsite a{d47} running\n")));
         assert_eq!(
-            v.as_array().map(Vec::len),
-            Some(1),
+            (
+                v.as_array().map(Vec::len),
+                &v[0]["domain"],
+                &v[1]["unreadable"],
+                v[1].get("domain")
+            ),
+            (Some(2), &json!(d47), &json!(true), None),
             "reason: domain_over_47 {v}"
         );
     }
@@ -1828,26 +2491,29 @@ mod tests {
     fn the_plan_lines_say_named_not_named_or_not_read() {
         let cases = [
             (
-                "plan 320000000000\nterm 2028-11-11\nsites 3\n",
-                json!({"disk_cap": 320000000000u64, "term": "2028-11-11", "sites": 3}),
+                "plan 320000000000\nterm 2028-11-11\nsites 3\nname pro\nmem 4294967296\ncpu 2000\n",
+                json!({"name": "pro", "disk_cap": 320000000000u64, "mem_cap": 4294967296u64, "cpu_cap": 2000u64, "term": "2028-11-11", "sites": 3}),
             ),
             (
-                "plan none\nterm 2028-11-11\nsites 3\n",
-                json!({"disk_cap": "none", "term": "2028-11-11", "sites": 3}),
+                "plan none\nterm 2028-11-11\nsites 3\nname none\nmem none\ncpu none\n",
+                json!({"name": "none", "disk_cap": "none", "mem_cap": "none", "cpu_cap": "none", "term": "2028-11-11", "sites": 3}),
             ),
             (
                 "plan 320000000000\nterm none\nsites 3\n",
-                json!({"disk_cap": 320000000000u64, "term": "none", "sites": 3}),
+                json!({"name": null, "disk_cap": 320000000000u64, "mem_cap": null, "cpu_cap": null, "term": "none", "sites": 3}),
             ),
             (
                 "plan none\nterm none\nsites 0\n",
-                json!({"disk_cap": "none", "term": "none", "sites": 0}),
+                json!({"name": null, "disk_cap": "none", "mem_cap": null, "cpu_cap": null, "term": "none", "sites": 0}),
             ),
             (
-                "plan 1e3\nterm 2028-1-1\nsites none\n",
-                json!({"disk_cap": null, "term": null, "sites": null}),
+                "plan 1e3\nterm 2028-1-1\nsites none\nmem -1\ncpu abc\n",
+                json!({"name": null, "disk_cap": null, "mem_cap": null, "cpu_cap": null, "term": null, "sites": null}),
             ),
-            ("", json!({"disk_cap": null, "term": null, "sites": null})),
+            (
+                "",
+                json!({"name": null, "disk_cap": null, "mem_cap": null, "cpu_cap": null, "term": null, "sites": null}),
+            ),
         ];
         for (text, want) in cases {
             assert_eq!(plan_of(&ls(text)), want, "reason: plan {text:?}");
@@ -1930,11 +2596,13 @@ mod tests {
         assert_eq!(look_for(d("shop.example.com"), &ls("gate_refused\n")), None);
         assert_eq!(look_for(None, &one), None);
         // L1: an address's shape is never a site row
+        let ip = sites_of(&ls("site 10.0.3.5 running\n"));
         assert_eq!(
-            sites_of(&ls("site 10.0.3.5 running\n")),
-            json!([]),
+            ip,
+            json!([{"state": "unknown", "unreadable": true}]),
             "reason: ip_shape"
         );
+        assert!(!ip.to_string().contains("10.0.3"), "reason: ip_never_shown");
         let v = site_of(&ls("ver shop.example.com wp 6.8.3 php 8.3\n"));
         assert_eq!(v["domain"], Value::Null, "reason: no_site_line_no_row");
         assert_eq!(v["wp"], Value::Null);
@@ -2098,7 +2766,51 @@ mod tests {
             ["qrst6723 running", "oot10.0.0.1 31m"],
             "reason: gate_alphabet_only"
         );
-        assert_eq!(clean(&b"a\n".repeat(100)).len(), 64);
+        assert_eq!(clean(&b"a\n".repeat(600)).len(), MAX_LINES);
+        // the plan's name keeps its capitals; no other line does (08de5 12-02, Andy 02:28)
+        assert_eq!(
+            clean(b"name Max\nsite Shop.EXAMPLE.com\nxname Max\n"),
+            ["name Max", "site hop..com", "xname ax"],
+            "reason: capitals_only_on_the_name_line"
+        );
+        // 6770f r0 1.2 (custom domain): the TXT value keeps its base64url capitals, dns_names
+        // its commas, a 253 long domain its whole length; other lines as before
+        let long = format!(
+            "{}.{}.{}.{}",
+            "a".repeat(63),
+            "b".repeat(63),
+            "c".repeat(63),
+            "d".repeat(61)
+        );
+        assert_eq!(long.len(), 253);
+        let text = format!(
+            "verify_txt_value Ab-9_zQ\ndns_names own.example,www.own.example\ntarget {long}\n\
+             site {long} running\nsite_code AbcD\n"
+        );
+        assert_eq!(
+            clean(text.as_bytes()),
+            [
+                "verify_txt_value Ab-9_zQ".to_owned(),
+                "dns_names own.example,www.own.example".to_owned(),
+                format!("target {long}"),
+                format!("site {}", &long[..75]),
+                "site_code bc".to_owned(),
+            ],
+            "reason: custom_domain_lines_kept"
+        );
+        // 3e53b 02:3x: the name line still loses bidi controls and CJK
+        assert_eq!(
+            clean("name Pr\u{202e}o\u{4e2d}\u{200b}\n".as_bytes()),
+            ["name Pro"],
+            "reason: name_line_keeps_ascii_only"
+        );
+        assert_eq!(
+            plan_of(&clean(
+                b"plan 256000000000\nname START\nmem 17179869184\ncpu 8000\n"
+            ))["name"],
+            "START",
+            "reason: plan_name_keeps_capitals"
+        );
     }
 
     #[test]
@@ -2152,5 +2864,142 @@ mod tests {
         );
         assert_eq!(date_of(1_795_000_000), "2026-11-18 11:06");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ebab8 12:42 item four (fc7f9 saw it): a plan's most sites, every line at its longest,
+    /// comes back whole; one line or one byte past the limit is `too_long`, never a cut list
+    #[test]
+    fn a_full_plan_of_sites_is_read_whole_and_past_the_limit_is_said() {
+        // 100 sites (site_operation_quota), each 4 lines, each domain 47 characters (the longest
+        // domain_ok takes, so the longest row sites_of keeps)
+        let mut text = String::new();
+        for i in 0..100 {
+            let domain = format!("s{i:03}{}.example.com", "a".repeat(31));
+            assert!(
+                domain.len() == 47 && domain_ok(&domain),
+                "reason: longest_domain"
+            );
+            let code = format!(
+                "ab{}{}cdef",
+                (b'a' + (i / 26) as u8) as char,
+                (b'a' + (i % 26) as u8) as char
+            );
+            text.push_str(&format!("site {domain} running\n"));
+            text.push_str(&format!("archive {domain} {code} no\n"));
+            text.push_str(&format!("remove {domain} {code} yes\n"));
+            text.push_str(&format!("golive {domain} {code} no\n"));
+        }
+        assert!(!too_long(text.as_bytes()), "reason: full_plan_fits");
+        let lines = clean(text.as_bytes());
+        assert_eq!(lines.len(), 400, "reason: full_plan_every_line_kept");
+        let rows = sites_of(&lines);
+        assert_eq!(
+            rows.as_array().map(Vec::len),
+            Some(100),
+            "reason: full_plan_every_site_row"
+        );
+        assert_eq!(
+            (
+                &rows[99]["site_code"],
+                &rows[99]["can_remove"],
+                &rows[99]["can_golive"]
+            ),
+            (&json!("abdvcdef"), &json!(true), &json!(false)),
+            "reason: full_plan_last_row_whole"
+        );
+        assert_eq!(
+            lines.last().map(String::as_str),
+            Some(format!("golive s099{}.example.com abdvcdef no", "a".repeat(31)).as_str()),
+            "reason: full_plan_last_line_whole"
+        );
+        // lines: MAX_LINES is kept, one more is said
+        assert!(
+            !too_long(&b"a\n".repeat(MAX_LINES)),
+            "reason: max_lines_fits"
+        );
+        assert!(
+            too_long(&b"a\n".repeat(MAX_LINES + 1)),
+            "reason: one_line_over_said"
+        );
+        // bytes: MAX_ANSWER is kept, one more is said (in few lines, so only the bytes count)
+        let n = MAX_ANSWER as usize;
+        assert!(!too_long(&vec![b'a'; n]), "reason: max_bytes_fits");
+        assert!(too_long(&vec![b'a'; n + 1]), "reason: one_byte_over_said");
+        assert_eq!(
+            answer_of(&b"a\n".repeat(MAX_LINES + 1), Some(0)),
+            Err("ez2_answer_too_long"),
+            "reason: gate_read_says_too_long"
+        );
+        assert_eq!(
+            answer_of(b"site a.example running\n", Some(0)),
+            Ok((vec!["site a.example running".to_string()], Some(0))),
+            "reason: gate_read_short_answer"
+        );
+        assert_eq!(
+            status_of("ez2_answer_too_long"),
+            StatusCode::CONFLICT,
+            "reason: too_long_is_conflict"
+        );
+    }
+
+    /// `say` reads one byte past [`MAX_ANSWER`], so a longer answer is seen as longer (with only
+    /// MAX_ANSWER read it would look exactly full and pass)
+    #[cfg(unix)]
+    #[test]
+    fn say_reads_one_byte_past_the_limit() {
+        // like ssh: SIGPIPE ignored, 1 MB (past the pipe's buffer), then still running; say must
+        // stop it once it has read past the limit, not wait out RUN_SECS (f163c / 3e53b 12:48 L1)
+        let args = [
+            "-c".to_string(),
+            "trap '' PIPE; /usr/bin/head -c 1048576 /dev/zero; exec /bin/sleep 30".to_string(),
+        ];
+        let t0 = std::time::Instant::now();
+        let (out, _) = say(Path::new("/bin/sh"), &args).expect("reason: stopped_not_timed_out");
+        assert!(
+            t0.elapsed() < std::time::Duration::from_secs(10),
+            "reason: stopped_once_full {:?}",
+            t0.elapsed()
+        );
+        assert_eq!(out.len() as u64, MAX_ANSWER + 1, "reason: read_one_past");
+        assert!(too_long(&out), "reason: past_limit_said");
+        let args = [
+            "-c".to_string(),
+            "printf 'site a.example running\\n'".to_string(),
+        ];
+        let (out, rc) = say(Path::new("/bin/sh"), &args).expect("reason: sh_ran");
+        assert_eq!(
+            (clean(&out), rc),
+            (vec!["site a.example running".to_string()], Some(0)),
+            "reason: short_answer_whole"
+        );
+    }
+
+    /// ebab8 12:48 (3e53b / f163c saw it): a site line that cannot be read is never dropped
+    /// without a word, nor does it fail the list: it is a row with no domain and no button,
+    /// carrying the public code when the owner's lines give one
+    #[test]
+    fn unreadable_site_lines_become_rows_without_buttons() {
+        let long = format!("{}.example.com", "a".repeat(48));
+        assert!(!domain_ok(&long), "reason: past_domain_ok");
+        let lines = ls(&format!(
+            "site ok.example.com running\nsite {long} running\nsite cut\narchive ok.example.com abcd2345 yes\narchive {long} efgh2345 yes\ngolive {long} efgh2345 yes\n"
+        ));
+        let v = sites_of(&lines);
+        assert_eq!(
+            v,
+            json!([
+                {"domain": "ok.example.com", "state": "running", "site_code": "abcd2345", "can_archive": true},
+                {"state": "unknown", "unreadable": true, "site_code": "efgh2345"},
+                {"state": "unknown", "unreadable": true},
+            ]),
+            "reason: unreadable_rows_listed"
+        );
+        // a card's own site: the first row read whole, never an unreadable one
+        let one = site_of(&ls(&format!("site {long} running\n")));
+        assert_eq!(
+            one["domain"],
+            Value::Null,
+            "reason: site_of_skips_unreadable"
+        );
     }
 }
