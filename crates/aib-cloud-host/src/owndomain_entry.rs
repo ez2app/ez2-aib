@@ -661,19 +661,24 @@ mod tests {
 
     #[test]
     fn the_noncf_cap_is_text_for_v4_ranges_only() {
-        let r = noncf_conn_limit(&["173.245.48.0/20".to_owned(), "103.21.244.0/22".to_owned()]) // ip-literal-ok: Cloudflare 官方 ips-v4
-            .unwrap();
+        // two of Cloudflare's own ranges, from the list the code keeps (no address written here)
+        let (a, b) = (
+            aib_cloud::cfonly::BUILTIN_V4[0],
+            aib_cloud::cfonly::BUILTIN_V4[1],
+        );
+        let net = a.split('/').next().unwrap();
+        let r = noncf_conn_limit(&[a.to_owned(), b.to_owned()]).unwrap();
         assert_eq!(
             r,
-            "tcp dport { 80, 443 } ip saddr != { 173.245.48.0/20, 103.21.244.0/22 } ct state new meter ez2_noncf { ip saddr ct count over 64 } drop\n", // ip-literal-ok: Cloudflare 官方 ips-v4
+            format!("tcp dport {{ 80, 443 }} ip saddr != {{ {a}, {b} }} ct state new meter ez2_noncf {{ ip saddr ct count over 64 }} drop\n"),
             "reason: noncf_rule"
         );
         for bad in [
             vec![],
-            vec!["173.245.48.0".to_owned()], // ip-literal-ok: Cloudflare 官方 ips-v4
+            vec![net.to_owned()],
             vec!["2400:cb00::/32".to_owned()], // ip-literal-ok: 故意的壞值(IPv6 段,只收 IPv4)
-            vec!["173.245.48.0/40".to_owned()], // ip-literal-ok: Cloudflare 官方 ips-v4
-            vec!["173.245.48.0/20 } accept".to_owned()], // ip-literal-ok: Cloudflare 官方 ips-v4
+            vec![format!("{net}/40")],
+            vec![format!("{a} }} accept")],
         ] {
             assert_eq!(
                 noncf_conn_limit(&bad),

@@ -863,7 +863,11 @@ mod tests {
             [("ez2_cf_only", "snippet_missing")],
             "reason: snippet_missing"
         );
-        let other = f.replace(" 131.0.72.0/22", ""); // ip-literal-ok: Cloudflare 官方 ips-v4
+        let last = alloc::format!(
+            " {}",
+            crate::cfonly::BUILTIN_V4[crate::cfonly::BUILTIN_V4.len() - 1]
+        );
+        let other = f.replace(&last, "");
         assert_eq!(
             whats(&findings(&other, &[])),
             [("ez2_cf_only", "snippet_differs")],
@@ -941,7 +945,11 @@ mod tests {
         assert!(g.starts_with(HEAD), "reason: head_kept");
         assert_eq!(with_guard(&g).unwrap(), g, "reason: with_guard_twice_same");
         // an old snippet with other ranges is replaced where it stands
-        let old = g.replace(" 131.0.72.0/22", ""); // ip-literal-ok: Cloudflare 官方 ips-v4
+        let last = alloc::format!(
+            " {}",
+            crate::cfonly::BUILTIN_V4[crate::cfonly::BUILTIN_V4.len() - 1]
+        );
+        let old = g.replace(&last, "");
         assert_eq!(with_guard(&old).unwrap(), g, "reason: old_snippet_replaced");
         // a catch-all in the middle goes last
         let mid = g.replace(CATCHALL_BLOCK, "").replace(
@@ -1209,6 +1217,9 @@ mod tests {
             "reason: policy_sources"
         );
         let base = "name health.example.org\n";
+        // one address inside Cloudflare's first range, from the list the code keeps
+        let net = crate::cfonly::BUILTIN_V4[0].split('/').next().unwrap();
+        let cf_one = alloc::format!("source {}.1/32\n", net.rsplit_once('.').unwrap().0);
         for (why, extra) in [
             ("no_source", ""),
             ("not_32", "source 203.0.113.0/24\n"),
@@ -1221,7 +1232,7 @@ mod tests {
             ("link_local", "source 169.254.1.1/32\n"),
             ("zero", "source 0.0.0.0/32\n"),
             ("multicast", "source 224.0.0.1/32\n"), // ip-literal-ok: reserved multicast sample, refused
-            ("cloudflare", "source 173.245.48.1/32\n"), // ip-literal-ok: Cloudflare 官方 ips-v4 段內
+            ("cloudflare", cf_one.as_str()),
             ("leading_zero", "source 203.0.113.07/32\n"),
             ("twice", "source 203.0.113.7/32\nsource 203.0.113.7/32\n"),
             ("unknown_line", "source 203.0.113.7/32\nallow all\n"),
