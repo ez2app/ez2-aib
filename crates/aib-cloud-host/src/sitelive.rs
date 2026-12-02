@@ -2184,7 +2184,7 @@ mod tests {
         h.health_dir = Some(good.to_owned());
         shield_apply_with(&mut h, &own, Some(&p)).expect("apply with the policy");
         assert!(
-            h.file.contains("# ez2:keep health\nhealth.example.org {\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_health_src\n")
+            h.file.contains("# ez2:keep health\nhealth.example.org {\n\timport ez2_whitelabel\n\tlog {\n\t\toutput file /var/log/caddy/ez2-health.log {\n\t\t\troll_size 1MiB\n\t\t\troll_keep 3\n\t\t\tmode 0640\n\t\t}\n\t\tformat json\n\t}\n\troute {\n\t\timport ez2_health_src\n")
                 && h.file.contains("(ez2_health_src) {\n\t@not_src not remote_ip 203.0.113.7/32\n"),
             "reason: sl_health_guarded {}",
             h.file

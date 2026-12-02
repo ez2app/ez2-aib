@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-knives
-# HK1-HK8, HK19 (6770f 12-02, ebab8 13:14 乙 / 13:24; 3e53b 12:53 二-四, f163c 13:14): the health block is let out of the
+# HK1-HK8, HK19, HL1-HL7 (6770f 12-02, ebab8 13:14 乙 / 13:24; 3e53b 12:53 二-四, f163c 13:14): the health block is let out of the
 # cf-only guard only for the host policy's name, in the R5B shape, behind the policy's readers; the policy takes one
 # name and only public single IPv4 addresses. Each knife, put in, must turn its test red. Run from the repo root.
 set -eo pipefail
@@ -16,8 +16,8 @@ st '            let accepted = keeps == 1' \
    '            let accepted = keeps >= 1 // knife' \
    the_keep_marker_never_vouches_for_itself
 # HK3 the health shape read by its first lines only (wider path, browse, proxy, root, no 404 get through)
-st '    body.len() == want.len() && body.iter().zip(&want).all(|(a, b)| a == b)' \
-   '    body.iter().zip(&want).take(3).all(|(a, b)| a == b) // knife' \
+st '        .any(|want| body.len() == want.len() && body.iter().zip(want).all(|(a, b)| a == b))' \
+   '        .any(|want| body.iter().zip(want).take(3).all(|(a, b)| a == b)) // knife' \
    the_keep_marker_never_vouches_for_itself
 # HK4 a private, loopback or other special address taken as a reader
 st '                if source_refused(a) || sources.iter().any(|x| x == s) {' \
@@ -43,3 +43,33 @@ st '        if health_name && !health_guarded(&body) && health_unguarded(&body) 
 st '            ["name", n] if name.is_none() && crate::edge::valid_domain(n) => {' \
    '            ["name", n] if name.is_none() => { // knife' \
    the_health_policy_takes_one_name_and_only_public_single_addresses
+# HL1-HL7 (6770f 12-02 21:3x; ebab8 21:26 甲, c2f0b / 3e53b 21:2x): the health block may keep one access log,
+# word for word (one path, one size, three kept, one mode, json); no other log anywhere, the white-label snippet included
+# HL1 the log block's lines not compared (another output, format, size, a line more or less get through)
+st '        .any(|want| body.len() == want.len() && body.iter().zip(want).all(|(a, b)| a == b))' \
+   '        .any(|want| { fn out<'"'"'a>(v: &[&'"'"'a str]) -> Vec<&'"'"'a str> { let mut s = false; v.iter().copied().filter(|l| { if *l == "\tlog {" { s = true; } let k = !s; if s && *l == "\t}" { s = false; } k }).collect() } let w: Vec<&str> = want.iter().map(String::as_str).collect(); out(body) == out(&w) }) // knife' \
+   the_health_block_keeps_one_access_log_of_one_shape_and_no_other_log_is_let_in
+# HL2 the output line read by its first words only (another path gets through)
+st '        .any(|want| body.len() == want.len() && body.iter().zip(want).all(|(a, b)| a == b))' \
+   '        .any(|want| body.len() == want.len() && body.iter().zip(want).all(|(a, b)| a == b || (a.starts_with("\t\toutput file ") && b.starts_with("\t\toutput file ")))) // knife' \
+   the_health_block_keeps_one_access_log_of_one_shape_and_no_other_log_is_let_in
+# HL3 a log outside the health block (the white-label snippet, the global options, a site) not looked for
+st '    if caddyfile.lines().filter(|l| is_log_line(l)).count() > health_log {' \
+   '    if false && caddyfile.lines().filter(|l| is_log_line(l)).count() > health_log { // knife' \
+   the_health_block_keeps_one_access_log_of_one_shape_and_no_other_log_is_let_in
+# HL4 a bare `log` line not taken for a log
+st '    t == "log" || t.starts_with("log ") || t.starts_with("log\t")' \
+   '    t.starts_with("log ") || t.starts_with("log\t") // knife' \
+   the_health_block_keeps_one_access_log_of_one_shape_and_no_other_log_is_let_in
+# HL5 the health block's log counted without the policy accepting the block
+st '            if accepted && b.body.contains(&HEALTH_LOG[0]) {' \
+   '            if b.body.contains(&HEALTH_LOG[0]) { // knife' \
+   the_health_block_keeps_one_access_log_of_one_shape_and_no_other_log_is_let_in
+# HL6 one log more let through beside the health block's
+st '                health_log += 1;' \
+   '                health_log += 2; // knife' \
+   the_health_block_keeps_one_access_log_of_one_shape_and_no_other_log_is_let_in
+# HL7 the apply writes the health block without its log
+st '            for h in health_guarded_lines(true) {' \
+   '            for h in health_guarded_lines(false) { // knife' \
+   the_health_block_keeps_one_access_log_of_one_shape_and_no_other_log_is_let_in
