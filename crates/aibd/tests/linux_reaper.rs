@@ -102,7 +102,17 @@ fn a_double_forked_setsid_grandchild_is_adopted_stopped_reaped_and_observed_clea
         .collect::<Vec<_>>()
         .join(" ");
     let gc_comm = std::fs::read_to_string(format!("/proc/{gc}/comm")).unwrap_or_default();
-    eprintln!("diag gc={gc} comm={} {sig_lines}", gc_comm.trim());
+    // f163c 19:0x N1: the reaper's own mask next to the grandchild's (passed down, or set below)
+    let reaper_sig = std::fs::read_to_string(format!("/proc/{reaper}/status"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.starts_with("SigBlk") || l.starts_with("SigIgn"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    eprintln!(
+        "diag gc={gc} comm={} {sig_lines} reaper={reaper} {reaper_sig}",
+        gc_comm.trim()
+    );
     let rep = h.cleanup(Duration::from_millis(500)).unwrap();
     eprintln!("diag steps={:?}", rep.steps);
     if state_parent(gc).is_some_and(|(st, _)| st != "Z") {
