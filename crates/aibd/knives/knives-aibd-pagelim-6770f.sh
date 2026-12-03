@@ -30,5 +30,7 @@ kr crates/aibd/src/seats.rs '            return Err(Box::new(settings_changed(&r
 kr crates/aibd/src/pairing.rs '            return (0, Vec::new());' '            return (left, next); // knife' --lib the_plan_counts_an_open_window_and_the_cool_down
 # AL6 冷卻中還說能按
 kr crates/aibd/src/pairing.rs '            Some(t) => (0, next.into_iter().map(|w| w.max(t - now)).collect()),' '            Some(_t) => (left, next), // knife' --lib the_plan_counts_an_open_window_and_the_cool_down
+# AG1 未確認的頁面憑證也讀得到 owner-check(剩幾格指紋;3e53b 條件 1)
+kr crates/aibd/src/guard.rs 'const UNCONFIRMED_PATHS: &[&str] = &[PAIR_STATUS, PAIR_REVOKE, GUIDE];' 'const UNCONFIRMED_PATHS: &[&str] = &[PAIR_STATUS, PAIR_REVOKE, GUIDE, OWNER_CHECK]; // knife' '--test owner_check_get' a_paired_page_reads_the_owner_check_class_and_nothing_else_does
 if [ -n "$KNIFE_MISS" ]; then echo "knives-aibd-pagelim-6770f: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-aibd-pagelim-6770f: 全咬"

@@ -11429,13 +11429,15 @@
   const pairHowHtml = (open) => (open ? pairSay('<ol class="phow">' + PAIR_HOW1 + '<li>AIB 會在瀏覽器打開配對頁、帶好配對碼;按「配對」,再照畫面確認是你本人</li></ol>') : '<button type="button" class="ib" data-pairhow="1">怎麼拿配對碼</button>');
   // 配對畫面四語(Andy 11-29 08:50 之後整頁;ebab8):畫面的字在畫出前整句換;中文是原句,也是鍵。一次掃過、換出來的字不再掃
   // 6770f A4(c2f0b FINDINGS-andywin-nowin A4;aibd 側 216d5):aibd 撤掉這一頁的配對時,pair/status 的 401 帶 reason ⇒ 照原因說;限流寫幾點可再開;沒帶或不認得照舊
+  // aibd 給的秒數(next_at / retry_at)照這台瀏覽器的本機時區寫成 HH:MM:SS;不是正數就空字(c2f0b M1;f163c / c2f0b / fc7f9 N:四處共用這一支)
+  const epHms = (x) => { const d = new Date(Number(x) * 1000); return Number(x) > 0 && Number.isFinite(d.getTime()) ? [d.getHours(), d.getMinutes(), d.getSeconds()].map((v) => String(v).padStart(2, '0')).join(':') : ''; };
   // 216d5 23:42:逾時碼 pair_touch_timeout;視窗不在前景只記診斷、不撤配對,所以沒有那一條
   const PAIR_END = { pair_touch_limited: '剛才確認太多次,這次沒配對成', pair_touch_busy: '已經有一個確認視窗開著,這次沒配對成;先回那一個', pair_touch_cooling: '剛按了不同意,這次沒配對成;稍等一下再打開一次 AIB', user_cancel: '確認視窗按了取消,這次沒配對成;要配對就再打開一次 AIB', pair_touch_timeout: '確認視窗等到時間到都沒有回應,這次沒配對成;要配對就再打開一次 AIB' };
   function pairEndMsg(e, dflt) {
     const b = (e && e.body) || {}, rs = String(b.reason || ''); if (!Object.prototype.hasOwnProperty.call(PAIR_END, rs)) return dflt;
     if (rs === 'pair_touch_timeout' && typeof fpWin === 'function' && fpWin()) return PAIR_END[rs] + ';沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab'; // c2f0b N3:今晚 andywin 就是窗在後面才逾時
     if (rs !== 'pair_touch_limited') return PAIR_END[rs];
-    const ep = ((x) => { const d = new Date(Number(x) * 1000); return Number(x) > 0 && Number.isFinite(d.getTime()) ? [d.getHours(), d.getMinutes(), d.getSeconds()].map((v) => String(v).padStart(2, '0')).join(':') : ''; }), H = Array.isArray(b.next_at) ? b.next_at.map(ep) : Array.isArray(b.next_hms) ? b.next_hms.map(String) : [], t = H.find((x) => /^\d\d:\d\d:\d\d$/.test(x)) || ep(b.retry_at) || String(b.retry_hms || ''); // c2f0b M1:秒數照本機時區寫,不靠 aibd 的 *_hms
+    const ep = epHms, H = Array.isArray(b.next_at) ? b.next_at.map(ep) : Array.isArray(b.next_hms) ? b.next_hms.map(String) : [], t = H.find((x) => /^\d\d:\d\d:\d\d$/.test(x)) || ep(b.retry_at) || String(b.retry_hms || ''); // c2f0b M1:秒數照本機時區寫,不靠 aibd 的 *_hms
     return PAIR_END[rs] + (/^\d\d:\d\d:\d\d$/.test(t) ? ';' + t.slice(0, 5) + ' 後再打開一次 AIB' : ';晚點再打開一次 AIB');
   }
   const PAIR_L = [
@@ -11677,13 +11679,13 @@
   function say(msg, kind) { S.hint = (typeof fpSay === 'function' ? fpSay : (t) => t)(msg); S.hintKind = kind || ''; } // 3e53b 2a6a99a871 L1:提示列也跟平台走
   // 6770f(fc7f9 FINDING-seatopen-403 1–6,Andy 17:4x 連按 7 次):aibd 的 next_hms = 下兩個能跳確認的時刻(HH:MM:SS);同一刻兩格就寫「可按 2 次」
   // c2f0b 9778bccc3f M1:時刻由 next_at(秒)照這台瀏覽器的本機時區寫(aibd 不再給 next_hms;Windows 沒有 date 程式、給不出來)
-  const fpLimHms = (b) => (b && Array.isArray(b.next_at) ? b.next_at.map(((x) => { const d = new Date(Number(x) * 1000); return Number(x) > 0 && Number.isFinite(d.getTime()) ? [d.getHours(), d.getMinutes(), d.getSeconds()].map((v) => String(v).padStart(2, '0')).join(':') : ''; })) : b && Array.isArray(b.next_hms) ? b.next_hms.map(String) : []).filter((x) => /^\d\d:\d\d:\d\d$/.test(x)).map((x) => x.slice(0, 5)).slice(0, 2);
+  const fpLimHms = (b) => (b && Array.isArray(b.next_at) ? b.next_at.map(epHms) : b && Array.isArray(b.next_hms) ? b.next_hms.map(String) : []).filter((x) => /^\d\d:\d\d:\d\d$/.test(x)).map((x) => x.slice(0, 5)).slice(0, 2);
   const fpLimWhen = (H) => (H.length > 1 && H[1] === H[0] ? ',' + H[0] + ' 後可按 2 次' : ',' + H[0] + ' 後可按 1 次' + (H[1] ? ',' + H[1] + ' 後再 1 次' : ''));
   // 限流時記下 aibd 給的時刻(retry_at 秒):開 / 登記鈕停到那時、鈕上寫幾點可再按,到點自動恢復;新增視窗與登記表單共用 S.fpLim
   function fpLimSee(e) {
     const b = (e && e.body) || {}; if (!e || (e.reason || b.reason) !== 'pair_touch_limited') return;
     const at = Number(b.retry_at) * 1000; if (!Number.isFinite(at) || at <= Date.now()) return;
-    const H = fpLimHms(b), t = ((x) => { const d = new Date(Number(x) * 1000); return Number(x) > 0 && Number.isFinite(d.getTime()) ? [d.getHours(), d.getMinutes(), d.getSeconds()].map((v) => String(v).padStart(2, '0')).join(':') : ''; })(b.retry_at) || String(b.retry_hms || '');
+    const H = fpLimHms(b), t = epHms(b.retry_at) || String(b.retry_hms || '');
     S.fpLim = { until: at, hm: H[0] || (/^\d\d:\d\d:\d\d$/.test(t) ? t.slice(0, 5) : '') };
     clearTimeout(S.fpLimT); S.fpLimT = setTimeout(() => { S.fpLim = null; if (S.add && typeof ocLoad === 'function') ocLoad(); render(); }, Math.min(at - Date.now() + 500, 3600000));
   }
@@ -11698,7 +11700,7 @@
   // 0eed7 pv7 L(519d0 07:46):指紋閘擋下的三種講真正原因;滿了講幾點幾分幾秒後可以再試(鐘點是 aibd 給的 retry_hms,同指紋窗的字)
   function gateWhy(e) {
     const b = (e && e.body) || {}, rs = e && (e.reason || b.reason || e.code);
-    if (rs === 'pair_touch_limited') { const t = ((x) => { const d = new Date(Number(x) * 1000); return Number(x) > 0 && Number.isFinite(d.getTime()) ? [d.getHours(), d.getMinutes(), d.getSeconds()].map((v) => String(v).padStart(2, '0')).join(':') : ''; })(b.retry_at) || String(b.retry_hms || ''), H = typeof fpLimHms === 'function' ? fpLimHms(b) : []; return (typeof fpSay === 'function' ? fpSay : (t) => t)('剛才按太多次指紋' + (H.length ? fpLimWhen(H) + ';這段時間按了也不會跳出確認' : /^\d\d:\d\d:\d\d$/.test(t) ? ',' + t.slice(0, 5) + ' 後再試' : ',晚點再試') + '(10 分鐘最多 3 次、一小時最多 6 次' + (H.length ? ';配對、搬席、加權限、登記倉、開席共用,取消或沒按也算' : '') + ')'); } // f163c 36317e8b N1:自己包,不靠呼叫端;6770f(fc7f9 FINDING-seatopen-403 5):aibd 給 next_hms 才寫下兩個時刻,沒給不猜
+    if (rs === 'pair_touch_limited') { const t = (typeof epHms === 'function' ? epHms(b.retry_at) : '') || String(b.retry_hms || ''), H = typeof fpLimHms === 'function' ? fpLimHms(b) : []; return (typeof fpSay === 'function' ? fpSay : (t) => t)('剛才按太多次指紋' + (H.length ? fpLimWhen(H) + ';這段時間按了也不會跳出確認' : /^\d\d:\d\d:\d\d$/.test(t) ? ',' + t.slice(0, 5) + ' 後再試' : ',晚點再試') + '(10 分鐘最多 3 次、一小時最多 6 次' + (H.length ? ';配對、搬席、加權限、登記倉、開席共用,取消或沒按也算' : '') + ')'); } // f163c 36317e8b N1:自己包,不靠呼叫端;6770f(fc7f9 FINDING-seatopen-403 5):aibd 給 next_hms 才寫下兩個時刻,沒給不猜
     return (typeof fpSay === 'function' ? fpSay : (t) => t)(rs === 'pair_touch_busy' || rs === 'pair_touch_cooling' ? REPO_WHY[rs] : '');
   }
   function errText(e) { return (typeof fpSay === 'function' ? fpSay : (t) => t)(errText0(e)); }
