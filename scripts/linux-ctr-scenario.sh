@@ -6,6 +6,7 @@
 #   先 docker pull 基底,BASE-DIGEST 才印得出來。
 # r5(f163c 23:3x 兩件待定):MODES 加 host = 直接在 runner 上跑(非容器、PID 1 是 systemd;取代原定的 orb ×3);
 #   KNIVES = 要跑的刀檔(預設空);在 ctr 情境裡複製一份可寫的樹(不含 .git)跑,ctr 情境的測試有紅就不跑刀、不計咬。
+# r6(f163c r5 L1):每個刀檔先抽出它用到的 cargo test 目標(--lib / --test X),在 ctr 跑一次未變種的基準,綠才跑那檔的刀。
 # r1 / r2:權杖前置三向、src 唯讀、chmod 只放寬 t / ch、BASE 可釘 digest、fetch 以外 --network none。
 #
 # 做什麼:在 ubuntu runner 上建一個測試映像(官方 rust:trixie + lld + jq + procps + 非 root 使用者 tester),
@@ -177,6 +178,14 @@ for kf in $KNIVES; do
   kn=$(basename "$kf" .sh)
   if [ ! -f "$SRC/$kf" ]; then warn "SKIP-ABSENT knife $kf(這顆頭沒有)"; continue; fi
   if [ "$RED_CTR" -gt 0 ]; then warn "SKIP knife $kf:ctr 情境基準測試有 $RED_CTR 次紅,刀不跑、不計咬"; continue; fi
+  # r6 L1:刀檔自己用到的目標(--lib、--test X)先跑一次未變種的基準;紅 ⇒ 這檔不跑、不計咬
+  KT=$(grep -oE -- '--(lib|test [A-Za-z0-9_]+)' "$SRC/$kf" | sort -u | tr '\n' ' ')
+  if [ -n "$KT" ]; then
+    LB="$OUTDIR/logs/kb-$kn.log"; s=$SECONDS
+    RUN ctr "kb-$kn" "cargo test --offline --locked -p aibd $KT --no-fail-fast" > "$LB" 2>&1; rc=$?
+    echo "KNIFE-BASELINE $kf targets=[${KT% }] rc=$rc secs=$((SECONDS-s)) $(grep -E '^test result:' "$LB" | awk '{p+=$4; f+=$6} END{printf "passed=%d failed=%d", p, f}')" | tee -a "$SUMMARY"
+    if [ $rc -ne 0 ]; then KRED=$((KRED+1)); warn "SKIP knife $kf:基準紅(rc=$rc),刀不跑、不計咬"; grp "KNIFE-BASELINE-RED $kf"; grep -E '^test .* FAILED$|panicked|reason' "$LB" | head -40; endgrp; continue; fi
+  fi
   L="$OUTDIR/logs/k-$kn.log"; s=$SECONDS
   RUN ctr "k-$kn" "rm -rf /t/ksrc && mkdir -p /t/ksrc && tar -C /src --exclude=./.git -cf - . | tar -C /t/ksrc -xf - && cd /t/ksrc && export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=/t/kt && bash $kf; r=\$?; rm -rf /t/ksrc; exit \$r" > "$L" 2>&1
   rc=$?
