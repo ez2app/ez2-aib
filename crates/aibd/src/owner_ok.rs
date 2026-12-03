@@ -1145,6 +1145,11 @@ pub trait WindowGate: Send + Sync {
     fn wait(&self) -> Option<std::time::Duration> {
         None
     }
+    /// How many windows may open now, and the next two moments one may (from now); none when
+    /// the gate does not count windows.
+    fn plan(&self) -> Option<(usize, Vec<std::time::Duration>)> {
+        None
+    }
 }
 
 impl WindowGate for crate::pairing::Pairing {
@@ -1156,6 +1161,9 @@ impl WindowGate for crate::pairing::Pairing {
     }
     fn wait(&self) -> Option<std::time::Duration> {
         self.touch_wait()
+    }
+    fn plan(&self) -> Option<(usize, Vec<std::time::Duration>)> {
+        Some(self.touch_plan())
     }
     fn closed(&self, yes: bool) {
         self.window_closed(yes)
@@ -1345,7 +1353,34 @@ pub fn retry_at() -> Option<u64> {
 /// real reason, and for `pair_touch_limited` the time to try again (0eed7 pv7 L: it said "cannot
 /// be asked on this machine yet").
 pub fn refusal(why: &'static str) -> serde_json::Value {
-    refusal_at(why, retry_at())
+    let mut v = refusal_at(why, retry_at());
+    if why == "pair_touch_limited" {
+        if let Some(plan) = touch_plan() {
+            with_plan(&mut v, &plan);
+        }
+    }
+    v
+}
+
+/// [`Owner::touch_plan`] of this aibd's owner; none before it is set up.
+pub fn touch_plan() -> Option<(usize, Vec<u64>)> {
+    OWNER.get().and_then(|o| o.touch_plan())
+}
+
+/// fc7f9 FINDING-seatopen-403 5–6: `remaining` windows now and the next moments one may open
+/// (`next_at` epoch seconds, `next_hms` this machine's clock), so the page says "18:16 one,
+/// 18:21 another" and how many are left before the button is pressed, not after.
+pub(crate) fn with_plan(v: &mut serde_json::Value, plan: &(usize, Vec<u64>)) {
+    v["remaining"] = serde_json::json!(plan.0);
+    v["next_at"] = serde_json::json!(plan.1);
+    let hms: Option<Vec<String>> = plan
+        .1
+        .iter()
+        .map(|at| crate::touch::clock_text(*at))
+        .collect();
+    if let Some(hms) = hms {
+        v["next_hms"] = serde_json::json!(hms);
+    }
 }
 
 pub(crate) fn refusal_at(why: &'static str, at: Option<u64>) -> serde_json::Value {
@@ -1540,6 +1575,17 @@ impl Owner {
 
     fn slots(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, Slot>> {
         self.slots.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// [`touch_plan`] for this owner: the gate's plan on its clock, rounded up to the second.
+    pub fn touch_plan(&self) -> Option<(usize, Vec<u64>)> {
+        let (left, next) = self.gate.plan()?;
+        let now = (self.clock)();
+        let at = next
+            .iter()
+            .map(|w| now + w.as_secs() + u64::from(w.subsec_nanos() > 0))
+            .collect();
+        Some((left, at))
     }
 
     /// [`retry_at`] for this owner: its clock plus the gate's wait, rounded up to the second.

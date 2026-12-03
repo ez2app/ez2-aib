@@ -372,6 +372,48 @@ pub fn check_unchanged(
     }
 }
 
+/// Which of the settings differ from the registered list, for the page (fc7f9
+/// FINDING-seatopen-settings-changed 3, Andy 17:42: before pressing again he has to know what
+/// changed, it is the check against settings planted in the repo): a file's name when it is
+/// new, gone or changed, `.git/config` for the shared config; sorted, at most `MAX_SAID`.
+pub fn what_changed(registered: &Manifest, now: &Manifest) -> Vec<String> {
+    const MAX_SAID: usize = 8;
+    let mut out: Vec<String> = registered
+        .files
+        .iter()
+        .filter(|f| !now.files.contains(f))
+        .chain(now.files.iter().filter(|f| !registered.files.contains(f)))
+        .map(|(name, _)| name.clone())
+        .collect();
+    if registered.git_config != now.git_config {
+        out.push(".git/config".into());
+    }
+    out.sort();
+    out.dedup();
+    out.truncate(MAX_SAID);
+    out
+}
+
+/// [`check_unchanged`] that also says what changed (empty when the settings are the
+/// registered ones); a settings read that fails is its own refusal.
+pub fn changed_since(
+    registered: &Manifest,
+    tree: &Path,
+    hooks: &Path,
+) -> Result<Vec<String>, &'static str> {
+    let now = manifest_for(tree, hooks)?;
+    if &now == registered {
+        return Ok(Vec::new());
+    }
+    let said = what_changed(registered, &now);
+    // a difference the list cannot name (only a watched key's order, say) still refuses
+    Ok(if said.is_empty() {
+        vec!["?".into()]
+    } else {
+        said
+    })
+}
+
 /// A registered repo's name: 1–40 of a-z 0-9 -, not starting with `-`.
 pub fn repo_name_ok(name: &str) -> bool {
     (1..=40).contains(&name.len())
@@ -1110,6 +1152,40 @@ pub fn collect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// fc7f9 FINDING-seatopen-settings-changed 3: the refusal names what changed — a file
+    /// changed, added or gone, and the shared config — and nothing when the lists are equal
+    #[test]
+    fn what_changed_names_each_file_and_the_shared_config() {
+        let m = |files: &[(&str, &str)], cfg: &str| Manifest {
+            files: files
+                .iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect(),
+            keys: Vec::new(),
+            git_config: cfg.into(),
+        };
+        let reg = m(
+            &[("CLAUDE.md", "aa"), (".claude/settings.json", "bb")],
+            "c1",
+        );
+        assert!(what_changed(&reg, &reg).is_empty());
+        let now = m(&[("CLAUDE.md", "a2"), (".mcp.json", "dd")], "c2");
+        assert_eq!(
+            what_changed(&reg, &now),
+            vec![
+                ".claude/settings.json",
+                ".git/config",
+                ".mcp.json",
+                "CLAUDE.md"
+            ]
+        );
+        let only_cfg = m(
+            &[("CLAUDE.md", "aa"), (".claude/settings.json", "bb")],
+            "c9",
+        );
+        assert_eq!(what_changed(&reg, &only_cfg), vec![".git/config"]);
+    }
 
     /// `p` for sh, in single quotes (a test folder may hold a blank: TMPDIR under
     /// `Application Support`, 90856 hl4); the mark goes to the program as `$1`, never into it.
