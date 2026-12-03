@@ -107,7 +107,21 @@ fn a_double_forked_setsid_grandchild_is_adopted_stopped_reaped_and_observed_clea
         rep.blind_spots().contains(&"started_by_another_daemon"),
         "reason: no_blind_spot {rep:?}"
     );
-    within(2, "not_reaped", || state_parent(gc).is_none());
+    // 90856 lin 16daeea0a4 (OrbStack container, PID 1 not aibd): not_reaped once; say where the
+    // grandchild was left and who would have to reap it
+    let t = Instant::now();
+    while state_parent(gc).is_some() {
+        assert!(
+            t.elapsed() < Duration::from_secs(2),
+            "reason: not_reaped gc={gc} gc_state_parent={:?} reaper={reaper} reaper_state_parent={:?} pid1_comm={:?} steps={:?}",
+            state_parent(gc),
+            state_parent(reaper),
+            std::fs::read_to_string("/proc/1/comm").ok(),
+            rep.steps
+        );
+        #[allow(clippy::disallowed_methods)] // test pacing only
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// 3e53b r1 M1: an orphan that ends while the seat runs is reaped at once, not left a zombie;
