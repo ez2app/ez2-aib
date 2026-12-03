@@ -737,6 +737,25 @@ mod tests {
             (1, 1, fast),
             "reason: past_timer_end"
         );
+        // the apply asks through it (a call straight to gate_once loses the plan again)
+        let src = include_str!("site_op_web.rs");
+        let body = |head: &str| {
+            let f = &src[src.find(head).unwrap()..];
+            f[..f.find("\n}\n").unwrap()].to_owned()
+        };
+        assert!(
+            body("async fn ask_gate_waiting(")
+                .contains("waiting_turn(|| op.tick(), || gate_once(&data, &host_id, &line))"),
+            "reason: apply_not_waiting"
+        );
+        assert!(
+            // split so this line does not find itself
+            src.contains(concat!(
+                "    match ask_gate_",
+                "waiting(st, host_id, line).await {"
+            )),
+            "reason: apply_not_waiting"
+        );
     }
 
     const OP_ID: &str = "20261201T213000Z-0a1b2c3d";
