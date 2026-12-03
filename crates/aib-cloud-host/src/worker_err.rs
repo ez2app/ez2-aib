@@ -88,16 +88,19 @@ fn is_v4(w: &str) -> bool {
 }
 
 /// A word that looks like an IPv6 address: hex digits and at least two colons, nothing else
-/// (a dotted tail allowed).
+/// (a dotted tail allowed), and `::`, seven colons or a letter `a`–`f` in it — so a time of
+/// day (`13:42:51`) is not one (c2f0b N1).
 fn is_v6(w: &str) -> bool {
-    w.matches(':').count() >= 2
+    let colons = w.matches(':').count();
+    colons >= 2
         && w.bytes().any(|b| b.is_ascii_hexdigit())
         && w.bytes()
             .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
+        && (w.contains("::") || colons >= 7 || w.bytes().any(|b| b.is_ascii_alphabetic()))
 }
 
 /// A word that is a domain name: two labels or more of letters, digits and `-`, the last all
-/// letters (two or more). A word with a `/` is a path and is left alone.
+/// letters (two or more).
 fn is_domain(w: &str) -> bool {
     let labels: Vec<&str> = w.split('.').collect();
     labels.len() >= 2
@@ -109,35 +112,57 @@ fn is_domain(w: &str) -> bool {
             .is_some_and(|t| t.len() >= 2 && t.bytes().all(|b| b.is_ascii_alphabetic()))
 }
 
-/// One word (its trailing `. : ,` already off) masked: an address becomes `x.x.x.x` (its
-/// `:port` kept) or `x:x::x`, a domain name `<name>`; any other word (a path, a site code, an
-/// operation id) stays.
-fn mask_word(core: &str) -> Option<String> {
-    if core.contains('/') {
+/// The host part of a word masked: an IPv4 address becomes `x.x.x.x`, an IPv6 one `x:x::x`, a
+/// domain name `<name>`; one with colons that is not IPv6 (`name:443`, `name:443:10.0.0.1`)
+/// is masked piece by piece. `None`: nothing in it to mask.
+fn mask_host(h: &str) -> Option<String> {
+    if h.is_empty() {
         return None;
     }
-    if is_v4(core) {
+    if is_v4(h) {
         return Some("x.x.x.x".to_owned());
     }
-    if let Some((host, port)) = core.rsplit_once(':') {
-        if is_v4(host) && !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) {
-            return Some(format!("x.x.x.x:{port}"));
-        }
+    if is_v6(h) {
+        return Some("x:x::x".to_owned());
     }
-    if is_v6(core) {
-        Some("x:x::x".to_owned())
-    } else if is_domain(&core.to_ascii_lowercase()) {
-        Some("<name>".to_owned())
-    } else {
-        None
+    if is_domain(&h.to_ascii_lowercase()) {
+        return Some("<name>".to_owned());
     }
+    if h.contains(':') {
+        let joined = h
+            .split(':')
+            .map(|p| mask_host(p).unwrap_or_else(|| p.to_owned()))
+            .collect::<Vec<_>>()
+            .join(":");
+        return (joined != h).then_some(joined);
+    }
+    None
+}
+
+/// One word (its trailing `. : ,` already off) masked (3e53b / c2f0b L1): a `scheme://` is
+/// kept, then what comes before the first `/` is the host part ([`mask_host`]) and the rest a
+/// path, kept — so `https://<name>/wp-json/`, `x.x.x.x/24` and `x:x::x/64`, while a path that
+/// starts with `/` (`/srv/errors/suspended.html`) has no host part and stays whole; a site
+/// code or an operation id stays.
+fn mask_word(core: &str) -> Option<String> {
+    let (scheme, rest) = match core.find("://") {
+        Some(i) => core.split_at(i + 3),
+        None => ("", core),
+    };
+    let (host, path) = match rest.find('/') {
+        Some(i) => rest.split_at(i),
+        None => (rest, ""),
+    };
+    let masked = mask_host(host)?;
+    Some(format!("{scheme}{masked}{path}"))
 }
 
 /// `text` with every address and domain name masked; words are cut at blanks and at
-/// `" ' ( ) , ; < > [ ] { } =` so a name inside quotes or after `=` is found too.
+/// `" ' ( ) , ; < > [ ] { } = @` so a name inside quotes, after `=` or after `user@` is found
+/// too.
 pub fn mask(text: &str) -> String {
     const CUTS: &[char] = &[
-        '"', '\'', '(', ')', ',', ';', '<', '>', '[', ']', '{', '}', '=',
+        '"', '\'', '(', ')', ',', ';', '<', '>', '[', ']', '{', '}', '=', '@',
     ];
     let mut out = String::with_capacity(text.len());
     let mut word = String::new();
@@ -305,9 +330,31 @@ mod tests {
             "reason: mask_v4_tail_kept"
         );
         assert_eq!(
-            mask("Caddyfile.bak-1796274730 vm-115-disk-0 s-hxmmjb 0.5s"),
-            "Caddyfile.bak-1796274730 vm-115-disk-0 s-hxmmjb 0.5s",
+            mask("Caddyfile.bak-1796274730 vm-115-disk-0 s-hxmmjb 0.5s /srv/errors/suspended.html"),
+            "Caddyfile.bak-1796274730 vm-115-disk-0 s-hxmmjb 0.5s /srv/errors/suspended.html",
             "reason: mask_leaves_non_names"
+        );
+        // (3e53b / c2f0b L1) a URL's host, a range's address, a user's domain
+        assert_eq!(
+            mask("GET https://shop.example.test/wp-json/ http://203.0.113.7:8080/x"),
+            "GET https://<name>/wp-json/ http://x.x.x.x:8080/x",
+            "reason: mask_url_host"
+        );
+        assert_eq!(
+            mask("allow 203.0.113.0/24 and 2001:db8::/64"),
+            "allow x.x.x.x/24 and x:x::x/64",
+            "reason: mask_cidr"
+        );
+        assert_eq!(
+            mask("ssh root@shop.example.test resolve shop.example.test:443:127.0.0.1"),
+            "ssh root@<name> resolve <name>:443:x.x.x.x",
+            "reason: mask_user_and_resolve"
+        );
+        // (c2f0b N1) a time of day is not an address
+        assert_eq!(
+            mask("at 13:42:51 and 05:00:00"),
+            "at 13:42:51 and 05:00:00",
+            "reason: mask_time_kept"
         );
     }
 }
