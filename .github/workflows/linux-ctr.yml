@@ -45,7 +45,9 @@ jobs:
           RUNS: "3"
           # r5(f163c 23:3x):host = runner 本身(非容器,取代 orb ×3);刀在 ctr 情境、基準綠才跑
           MODES: ctr init host
-          KNIVES: crates/aibd/knives/knives-linux-reaper-08de5.sh crates/aibd/knives/knives-bridge-tier-6770f.sh
+          KNIVES: ""
+          BASELINE_TARGETS: --lib --test linux_reaper --test tree
+          BASELINE_WATCH: a_child_left_holding_the_output_is_killed_at_the_limit a_root_wait_failure_is_stopped_through_the_handle
         run: bash scripts/linux-ctr-scenario.sh
       - name: summary
         if: always()
