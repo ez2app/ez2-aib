@@ -68,6 +68,7 @@ pub mod install;
 pub mod ledger_cards;
 pub mod legacy_send;
 pub mod lineage;
+pub mod log_tail;
 pub mod logfile;
 pub mod look_cache;
 pub mod macapp;
