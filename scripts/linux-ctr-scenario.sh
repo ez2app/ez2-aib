@@ -175,6 +175,34 @@ for mode in $MODES; do
   done
 done
 
+# 3a. verify-only(90856 12-04,ebab8 00:20 准;DRAFT 勿合):BASELINE_TARGETS 設了 ⇒ 同一組未變種基準在 $MODES 每個情境各跑一次,
+#     BASELINE_WATCH 點名的測試逐情境印 ok / FAILED。頭裡沒有的 --test 印 SKIP-ABSENT。
+bt_targets() {
+  local out=""
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --lib) out="$out --lib"; shift ;;
+      --test) if [ -f "$SRC/crates/aibd/tests/$2.rs" ]; then out="$out --test $2"; else warn "BASELINE SKIP-ABSENT --test $2(這顆頭沒有)" >&2; fi; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  echo "$out"
+}
+if [ -n "${BASELINE_TARGETS:-}" ]; then
+  BT=$(bt_targets $BASELINE_TARGETS)
+  for m in $MODES; do
+    LB="$OUTDIR/logs/base-$m.log"; s=$SECONDS
+    if [ "$m" = host ]; then RUNH host "base-$m" "cargo test --locked -p aibd$BT --no-fail-fast" > "$LB" 2>&1; rc=$?
+    else RUN "$m" "base-$m" "cargo test --offline --locked -p aibd$BT --no-fail-fast" > "$LB" 2>&1; rc=$?; fi
+    echo "BASELINE mode=$m targets=[${BT# }] rc=$rc secs=$((SECONDS-s)) $(grep -E '^test result:' "$LB" | awk '{p+=$4; f+=$6} END{printf "passed=%d failed=%d", p, f}')" | tee -a "$SUMMARY"
+    for w in ${BASELINE_WATCH:-}; do
+      r=$(grep -E "^test ([A-Za-z0-9_:]*::)?$w \.\.\. " "$LB" | awk '{print $NF}' | head -1)
+      echo "  WATCH mode=$m $w: ${r:-not-run}" | tee -a "$SUMMARY"
+    done
+    if [ $rc -ne 0 ]; then err "BASELINE mode=$m rc=$rc"; grp "BASELINE-RED mode=$m"; grep -E '^test .* FAILED$|panicked|assertion|reason' "$LB" | head -40; endgrp; fi
+  done
+fi
+
 # 3b. r5 刀檔:在 ctr 情境複製一份可寫的樹(不含 .git)跑;src 掛載仍唯讀。ctr 的基準測試有紅 ⇒ 不跑、不計咬
 KRED=0
 for kf in $KNIVES; do
