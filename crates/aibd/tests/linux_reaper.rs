@@ -101,7 +101,8 @@ fn a_double_forked_setsid_grandchild_is_adopted_stopped_reaped_and_observed_clea
         .filter(|l| l.starts_with("Sig") || l.starts_with("Shd"))
         .collect::<Vec<_>>()
         .join(" ");
-    eprintln!("diag gc={gc} {sig_lines}");
+    let gc_comm = std::fs::read_to_string(format!("/proc/{gc}/comm")).unwrap_or_default();
+    eprintln!("diag gc={gc} comm={} {sig_lines}", gc_comm.trim());
     let rep = h.cleanup(Duration::from_millis(500)).unwrap();
     eprintln!("diag steps={:?}", rep.steps);
     if state_parent(gc).is_some_and(|(st, _)| st != "Z") {
@@ -225,11 +226,32 @@ fn the_seat_starts_with_no_signal_blocked() {
         got = std::fs::read_to_string(&f).unwrap_or_default();
         !got.is_empty()
     });
+    // 3e53b 19:01: the line above is read by grep while sh waits for it (sh may block all
+    // signals around its fork); read the seat from outside too, once it is `sleep`
+    let reaper = h.root_pid();
+    let mut outside = String::new();
+    within(10, "seat_not_sleep", || {
+        let kids = std::fs::read_to_string(format!("/proc/{reaper}/task/{reaper}/children"))
+            .unwrap_or_default();
+        kids.split_whitespace().any(|k| {
+            let comm = std::fs::read_to_string(format!("/proc/{k}/comm")).unwrap_or_default();
+            if comm.trim() != "sleep" {
+                return false;
+            }
+            outside = std::fs::read_to_string(format!("/proc/{k}/status"))
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| l.starts_with("SigBlk"))
+                .collect();
+            true
+        })
+    });
+    eprintln!("diag inside={} outside={outside}", got.trim());
     let _ = h.cleanup(Duration::from_millis(500)).unwrap();
     let mask = got.trim().trim_start_matches("SigBlk:").trim();
     assert!(
         !mask.is_empty() && mask.bytes().all(|b| b == b'0'),
-        "reason: seat_mask_not_empty {got}"
+        "reason: seat_mask_not_empty {got} outside_after_exec={outside}"
     );
 }
 
