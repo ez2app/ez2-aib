@@ -684,6 +684,14 @@ pub async fn register(st: AppState, body: Value, by: String) -> Response {
     Json(json!({"done": true, "name": c.name})).into_response()
 }
 
+/// Before the open's fingerprint (3e53b 18:18): the repo's settings are what was registered, so a
+/// changed repo is refused at once and no fingerprint is spent on an open that cannot happen.
+/// [`prepare_tree`] checks again after the fingerprint.
+pub fn settings_unchanged(repo: &Repo, hooks: &Path) -> Result<(), &'static str> {
+    std::fs::create_dir_all(hooks).map_err(|_| "hooks")?;
+    seat_worktree::check_unchanged(&repo.manifest, Path::new(&repo.path), hooks)
+}
+
 /// After the open's fingerprint: the repo's settings are what was registered (else
 /// `project_settings_changed`, the page asks again), and the seat's tree is opened on the
 /// repo's head under `<seat-work>/<tree id>/<repo>` with a `seat/<id>-<MMDD>` branch.

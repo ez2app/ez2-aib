@@ -14,4 +14,6 @@ rc '            if key.is_empty() || BRANCH_TRACKING_KEYS.contains(&key.as_str()
 rc '            let same_older = registered.git_config == older' '            let same_older = false && registered.git_config == older // knife' a_repo_registered_with_the_older_hash_still_opens_until_its_config_changes
 # RC4 tracking keys are left out of every section, not only [branch]
 rc '            in_branch = name.eq_ignore_ascii_case("branch");' '            in_branch = true || name.eq_ignore_ascii_case("branch"); // knife' only_branch_sections_lose_their_tracking_keys
-echo "KNIVES-OK repocfg 4"
+# RP1 (3e53b 18:18) a repo whose settings moved still asks the owner's fingerprint before it is refused
+python3 -I scripts/knife.py crates/aibd/src/repos.rs '    seat_worktree::check_unchanged(&repo.manifest, Path::new(&repo.path), hooks)' '    seat_worktree::check_unchanged(&repo.manifest, Path::new(&repo.path), hooks).or(Ok(())) // knife' --expect-fail a_repo_reaches_a_seat_only_through_the_owners_fingerprint -- cargo test -p aibd --locked --test seats_page_open_repo a_repo_reaches_a_seat_only_through_the_owners_fingerprint
+echo "KNIVES-OK repocfg 5"

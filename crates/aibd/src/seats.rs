@@ -2635,6 +2635,23 @@ async fn repo_tree(
     // asked again; a dgrs seat (no sandbox) is asked at every open as before
     // 5d33a PREREAD-workrepo L: fail closed, every mode but work is asked
     let asked_now = req.mode != "work";
+    // 3e53b 18:18: settings that moved since the registration are said before the fingerprint
+    // is asked (each ask is one of a few the hour allows); checked again after it
+    let (pre, hooks) = (repo.clone(), seat_git_hooks(st.sessions.private_dir()));
+    match tokio::task::spawn_blocking(move || crate::repos::settings_unchanged(&pre, &hooks)).await
+    {
+        Ok(Ok(())) => {}
+        Ok(Err(why)) => {
+            return Err(Box::new(
+                Refusal(
+                    why,
+                    "the repo's settings changed since it was registered (or could not be read): register it again; no fingerprint was asked",
+                )
+                .into_response(),
+            ))
+        }
+        Err(_) => return Err(Box::new(internal())),
+    }
     let pairing = opened_by["pairing"].as_str().unwrap_or("").to_owned();
     let ask = crate::repos::open_ask(
         &repo,
