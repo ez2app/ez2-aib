@@ -123,6 +123,7 @@ pub mod preview_tree;
 pub mod preview_up;
 pub mod provider_fetch;
 pub mod provider_login;
+pub mod quit;
 /// L2: the production download, whose signer is fixed (kept a child of `provider_fetch` so
 /// only it can call the private `provider_fetch::run`; 3e53b / f163c REVIEW-l2-maker r3).
 pub use provider_fetch::maker as provider_maker;

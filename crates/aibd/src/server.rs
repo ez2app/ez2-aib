@@ -553,7 +553,11 @@ pub async fn run(
     let sweep = sessions.clone();
     let carry_dir = dirs.data_dir();
     let shutdown = async move {
-        shutdown.await;
+        // 無終端機第 2 段: the page's 「結束 AIB」 stops aibd the same way a signal does
+        tokio::select! {
+            () = shutdown => {}
+            () = crate::quit::asked() => tracing::info!("aibd stopping: the page asked"),
+        }
         // S89-pair-carry: a clean stop with a new build in place writes the carry file
         if let Some((path, digest)) = exe {
             let written = tokio::task::spawn_blocking(move || {
