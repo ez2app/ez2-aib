@@ -143,6 +143,15 @@ async fn only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running(
             "reason: {name} refused ({code}): {out}"
         );
         assert!(!out.contains("\"quitting\""), "reason: {name} not quitting");
+        // the seat's ask must reach the end of the seat path (seat_send's own refusal), past
+        // every branch a seat act could take: refused earlier would leave QT5 unproven (90856,
+        // f163c, ebab8 17:07)
+        if *name == "seat_token" {
+            assert!(
+                code == 400 && out.contains("\"unknown_act_type\""),
+                "reason: seat_token refused by the seat path itself ({code}): {out}"
+            );
+        }
         // aibd keeps answering while it stops its sessions: the ask itself is what must not happen
         assert_eq!(
             aibd::quit::times_asked(),
