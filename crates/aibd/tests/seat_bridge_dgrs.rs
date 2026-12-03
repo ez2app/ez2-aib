@@ -116,10 +116,16 @@ async fn a_dgrs_seats_letter_crosses_to_a_moved_dgrs_seat_and_a_safe_ones_does_n
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     // a written row stays in the inbox until the seat closes it; a refused one leaves
-    assert!(
-        rows.is_empty(),
-        "reason: never_redelivered (seat running after {start_ms} ms) {rows:?}"
-    );
+    if !rows.is_empty() {
+        // 3e53b N1: the seat's state now (a seat that ran and then exited is not a delivery fault)
+        let now = d
+            .call("GET", &format!("/api/v1/sessions/{e_sid}"), None, None)
+            .await;
+        panic!(
+            "reason: never_redelivered (seat running after {start_ms} ms; now {}) {rows:?}",
+            now.json
+        );
+    }
     let ok_row = db
         .by_idem("import", "dm:q_00000000000000b0")
         .unwrap()
