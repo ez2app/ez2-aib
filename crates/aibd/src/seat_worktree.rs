@@ -174,6 +174,12 @@ const NESTED_FILES: [&str; 3] = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"];
 /// lists them) and the shared `.git/config` hash: what registration shows and what every
 /// open compares.
 pub fn manifest_for(tree: &Path, hooks: &Path) -> Result<Manifest, &'static str> {
+    manifest_and_older(tree, hooks).map(|(m, _)| m)
+}
+
+/// [`manifest_for`] and the `.git/config` hash as aibd took it before branch tracking keys were
+/// left out (a repo registered then still opens while its config is otherwise the same).
+fn manifest_and_older(tree: &Path, hooks: &Path) -> Result<(Manifest, String), &'static str> {
     let mut m = manifest(tree)?;
     let mut spec: Vec<String> = vec![
         "ls-files".into(),
@@ -213,8 +219,59 @@ pub fn manifest_for(tree: &Path, hooks: &Path) -> Result<Manifest, &'static str>
     .map_err(|_| "settings_unreadable")?;
     let cfg =
         std::fs::read(Path::new(&common).join("config")).map_err(|_| "settings_unreadable")?;
-    m.git_config = sha12(&config_but_aibds_own(&cfg));
-    Ok(m)
+    let own_left_out = config_but_aibds_own(&cfg);
+    m.git_config = sha12(&config_but_branch_tracking(&own_left_out));
+    Ok((m, sha12(&own_left_out)))
+}
+
+/// Branch tracking keys git writes into the shared config whenever a branch gets an upstream
+/// (FINDING-repo-settings-changed-gitconfig 3e53b 12-03: 654 of them after the seats' branches,
+/// so every registered repo was refused). None of them names a program.
+const BRANCH_TRACKING_KEYS: [&str; 4] = ["remote", "merge", "rebase", "pushremote"];
+
+/// The config without [`BRANCH_TRACKING_KEYS`] in `[branch "…"]` sections; a branch section
+/// left with no other key loses its header too. Every other key, in a branch section or not,
+/// still changes the hash (a program-naming key like core.fsmonitor or a branch section's
+/// unknown key alike).
+fn config_but_branch_tracking(cfg: &[u8]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(cfg);
+    let mut out = String::new();
+    // a branch section's header waits until one of its keys is kept
+    let mut header: Option<&str> = None;
+    let mut in_branch = false;
+    for line in text.lines() {
+        let t = line.trim_start();
+        if let Some(rest) = t.strip_prefix('[') {
+            let name = rest
+                .split(|c: char| c == ']' || c == '"' || c.is_whitespace() || c == '.')
+                .next()
+                .unwrap_or("");
+            in_branch = name.eq_ignore_ascii_case("branch");
+            header = if in_branch { Some(line) } else { None };
+            if !in_branch {
+                out.push_str(line);
+                out.push('\n');
+            }
+            continue;
+        }
+        if in_branch {
+            let key = t
+                .split(|c: char| c == '=' || c.is_whitespace())
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if key.is_empty() || BRANCH_TRACKING_KEYS.contains(&key.as_str()) {
+                continue;
+            }
+            if let Some(h) = header.take() {
+                out.push_str(h);
+                out.push('\n');
+            }
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.into_bytes()
 }
 
 /// The shared config without the one key aibd itself writes there when it opens a tree
@@ -245,9 +302,21 @@ pub fn check_unchanged(
     tree: &Path,
     hooks: &Path,
 ) -> Result<(), &'static str> {
-    match manifest_for(tree, hooks) {
-        Ok(now) if &now == registered => Ok(()),
-        Ok(_) => Err("project_settings_changed"),
+    match manifest_and_older(tree, hooks) {
+        Ok((now, older)) => {
+            let same = &now == registered;
+            // registered before branch tracking keys were left out: its hash is the older one
+            let same_older = registered.git_config == older
+                && &Manifest {
+                    git_config: older,
+                    ..now
+                } == registered;
+            if same || same_older {
+                Ok(())
+            } else {
+                Err("project_settings_changed")
+            }
+        }
         Err(e) => Err(e),
     }
 }
@@ -1802,6 +1871,90 @@ mod tests {
             check_unchanged(&reg, r.path(), &hooks),
             Err("project_settings_changed"),
             "reason: other_extension_missed"
+        );
+    }
+
+    /// FINDING-repo-settings-changed-gitconfig: a seat's new branch with an upstream leaves a
+    /// registered repo opening; every key that could name a program still refuses it.
+    #[test]
+    fn branch_tracking_keys_do_not_change_the_settings_and_program_keys_still_do() {
+        let r = repo_with(&[]);
+        let (_d, h) = hooks_dir();
+        let reg = manifest_for(r.path(), &h).unwrap();
+        for (k, v) in [
+            ("branch.seat-a.remote", "origin"),
+            ("branch.seat-a.merge", "refs/heads/seat-a"),
+            ("branch.seat-a.rebase", "true"),
+            ("branch.Seat-B.pushRemote", "origin"),
+        ] {
+            g(r.path(), &["config", k, v]);
+        }
+        assert_eq!(
+            check_unchanged(&reg, r.path(), &h),
+            Ok(()),
+            "reason: branch_tracking_left_out"
+        );
+        for (k, v) in [
+            ("core.fsmonitor", "/bin/true"),
+            ("core.hooksPath", "/tmp/h"),
+            ("core.sshCommand", "/bin/true"),
+            ("alias.x", "!true"),
+            ("filter.x.clean", "/bin/true"),
+            ("include.path", "/tmp/c"),
+            ("credential.helper", "/bin/true"),
+            ("branch.seat-a.description", "any other branch key"),
+        ] {
+            g(r.path(), &["config", k, v]);
+            assert_eq!(
+                check_unchanged(&reg, r.path(), &h),
+                Err("project_settings_changed"),
+                "reason: {k}_changes_the_settings"
+            );
+            g(r.path(), &["config", "--unset", k]);
+            assert_eq!(
+                check_unchanged(&reg, r.path(), &h),
+                Ok(()),
+                "reason: {k}_unset"
+            );
+        }
+    }
+
+    /// A repo registered before this change holds the older hash: it still opens while its
+    /// config is the same, and is still refused when a program key comes in.
+    #[test]
+    fn a_repo_registered_with_the_older_hash_still_opens_until_its_config_changes() {
+        let r = repo_with(&[]);
+        let (_d, h) = hooks_dir();
+        g(r.path(), &["config", "branch.seat-a.remote", "origin"]);
+        let (now, older) = manifest_and_older(r.path(), &h).unwrap();
+        assert_ne!(
+            now.git_config, older,
+            "reason: hashes_differ_with_a_branch_key"
+        );
+        let reg = Manifest {
+            git_config: older,
+            ..now
+        };
+        assert_eq!(
+            check_unchanged(&reg, r.path(), &h),
+            Ok(()),
+            "reason: older_hash_opens"
+        );
+        g(r.path(), &["config", "core.fsmonitor", "/bin/true"]);
+        assert_eq!(
+            check_unchanged(&reg, r.path(), &h),
+            Err("project_settings_changed"),
+            "reason: older_hash_still_catches_a_program_key"
+        );
+    }
+
+    #[test]
+    fn only_branch_sections_lose_their_tracking_keys() {
+        let cfg = b"[core]\n\tbare = false\n[branch \"a\"]\n\tremote = origin\n\tmerge = refs/heads/a\n[branch \"b\"]\n\tRemote = origin\n\tdescription = kept\n[remote \"origin\"]\n\turl = x\n\tmerge = kept-outside-branch\n";
+        let out = String::from_utf8(config_but_branch_tracking(cfg)).unwrap();
+        assert_eq!(
+            out,
+            "[core]\n\tbare = false\n[branch \"b\"]\n\tdescription = kept\n[remote \"origin\"]\n\turl = x\n\tmerge = kept-outside-branch\n"
         );
     }
 
