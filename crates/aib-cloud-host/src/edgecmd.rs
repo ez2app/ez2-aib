@@ -407,7 +407,10 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
     if args.first().map(String::as_str) != Some("domain") {
         return Err(usage.to_owned());
     }
-    let sub = args.get(1).map(String::as_str).ok_or(usage)?;
+    let sub = args
+        .get(1)
+        .map(String::as_str)
+        .ok_or_else(|| usage.clone())?;
     let mut positional: Vec<&str> = Vec::new();
     let mut ip: Option<&str> = None;
     let mut plan_only = false;
