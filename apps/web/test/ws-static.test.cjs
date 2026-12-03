@@ -5994,7 +5994,7 @@ lateChecks.push((async () => {
       await okClick(k);
       h = k.F.ezHtml();
       ok(k.calls.some(([t]) => t === 'fp:owner_key_init') && h.includes('金鑰指紋 <span class="okfp">' + FA) && !h.includes('data-ez="okinit"'), 'reason: ez_ok_rebuild_via_fingerAct');
-      ok(ws.includes("okBusy: '會跳兩次 Windows Hello：第一次建立金鑰、第二次確認金鑰可用，兩次都用同一組 PIN / 指紋…'") && (ws.match(/okBusy: '[^']*(兩次|twice|2 回|두 번)/g) || []).length === 4, 'reason: ez_ok_busy_says_hello_twice'); // c2f0b / ebab8 02:59:B 版建鑰 + 自檢 = 兩次 Hello;Mac 不走這條(owner_key_mac_use_install)
+      ok(ws.includes("okBusy: '會跳兩次 Windows Hello：第一次是本人確認、第二次是建立金鑰，兩次都用同一組 PIN / 指紋…'") && (ws.match(/okBusy: '[^']*(兩次|twice|2 回|두 번)/g) || []).length === 4, 'reason: ez_ok_busy_says_hello_twice'); // 順序照 andywin 實機 log(ebab8 12-03 16:27):第一次 = 本人核准票(owner_key_init 202)、第二次 = 建鑰(200 鑰匙落地),建好當下自檢靜默;原 c2f0b / ebab8 02:59:B 版建鑰 + 自檢 = 兩次 Hello;Mac 不走這條(owner_key_mac_use_install)
       ok(['okNone', 'okInit', 'okOn', 'okFp', 'okHw', 'okBusy', 'okBad', 'okRebuild', 'owner_key_exists', 'owner_key_not_desktop', 'pair_key_weak', 'owner_key_mac_use_install', 'owner_key_rate_limited', 'owner_key_unusable'].every((x) => ws.slice(ws.indexOf('  const EZ_W = {'), ws.indexOf('  const EZ_CODES')).split(x + ': \'').length === 5) && /^    owner_key_init: \(\) => \['建立這台電腦的擁有者鑰匙/m.test(ws) && /await fingerAct\('owner_key_init', \{\}\)/.test(ws), 'reason: ez_ok_words_four_langs_and_card');
     }
     // 停機並封存：兩次確認 + 顯示後端給的 retention_days（不硬編 30）+ needs_recovery 顯示 operation_id
