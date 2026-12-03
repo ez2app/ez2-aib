@@ -21,4 +21,6 @@ k "if (!T.length && allH.length) { say(" "if (false) { say("
 k "const hkg = x.closest('[data-hkgo]'); if (hkg) {" "const hkg = null; if (hkg) {"
 # HK7 不看 aibd 的 host_told
 k "sr && Array.isArray(sr.host_told) ? sr.host_told.length :" "false ? 0 :"
+# HK8 @all 連明點名的管主機席也拿掉
+k "T.filter((s) => srHost(s) && !named.has(s.seat_id))" "T.filter((s) => srHost(s))"
 [ -z "${KNIFE_MISS}" ]

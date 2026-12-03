@@ -6119,7 +6119,7 @@ const hkChecks = (async () => {
   const fn = (ws.match(/  async function sendShared\(text\) \{[\s\S]*?\n  \}\n/) || [''])[0];
   ok(fn.includes('const allH'), 'reason: hk_sendshared_found');
   const sent = [], said = [];
-  const d = vm.createContext({ S: {}, targets: (t) => { d.targets.amb = []; return /@all/.test(t) ? seats.slice() : [seats[0]]; }, soleTarget: () => null, say: (m, k) => said.push([m, k || '']),
+  const d = vm.createContext({ S: {}, targets: (t) => { d.targets.amb = []; return /@all/.test(t) ? seats.slice() : /@主機甲/.test(t) ? [seats[0]] : []; }, soleTarget: () => null, say: (m, k) => said.push([m, k || '']),
     srHost: (s) => !!s && s.mode === 'host', isStopped: () => false, ensureShared: async () => 'th_1', act: async (t, b) => { sent.push([t, b]); return {}; }, idem: () => 'i', waitMark: () => {}, running: () => true, turnOf: () => null,
     queuedOf: () => false, seatName: (s) => s.name, seatShort: (s) => s.name, sendDirect: async () => true, hkAllW: F.hkAllW, errText: () => 'E' });
   vm.runInContext(fn + '\nthis.go = sendShared;', d);
@@ -6127,6 +6127,8 @@ const hkChecks = (async () => {
   ok(sent.length === 1 && JSON.stringify(sent[0][1].to) === '["seat_workbbbb2"]' && said[0][0] === '已送給 @工作乙;回答會回到這裡;這次有 1 個管主機的夥伴不會在這裡回', 'reason: hk_all_skips_host ' + JSON.stringify([sent, said]));
   sent.length = 0; said.length = 0; await d.go('@主機甲 看一下');
   ok(sent.length === 1 && JSON.stringify(sent[0][1].to) === '["seat_hostaaaa1"]' && !said[0][0].includes('管主機'), 'reason: hk_named_host_still_called');
+  sent.length = 0; said.length = 0; await d.go('@all @主機甲 都看一下');
+  ok(sent.length === 1 && JSON.stringify(sent[0][1].to) === '["seat_hostaaaa1","seat_workbbbb2"]' && !said[0][0].includes('管主機'), 'reason: hk_all_plus_named_host_keeps_it ' + JSON.stringify([sent, said]));
   seats.splice(1, 1); sent.length = 0; said.length = 0; await d.go('@all 在嗎');
   ok(sent.length === 0 && said[0][1] === 'err' && said[0][0].includes('要叫它請直接 @ 它'), 'reason: hk_all_only_host_not_sent');
   { const fn2 = (ws.match(/  async function sendNode\(text\) \{[\s\S]*?\n  \}\n/) || [''])[0]; const said2 = []; let rep = {};
