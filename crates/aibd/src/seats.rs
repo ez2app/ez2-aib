@@ -2275,6 +2275,13 @@ pub async fn page_open(
     {
         return refused.into_response();
     }
+    // 3e53b FINDING-ask-before-precheck 1: a repo that cannot be opened is said before any
+    // fingerprint is asked (host, dgrs, template or the repo's own)
+    if let Some(name) = req.repo.as_deref() {
+        if let Err(r) = repo_ready(&st, &req, name).await {
+            return *r;
+        }
+    }
     // B3 slice 3 (3e53b PRE-READ-host-b2b4 r1 L2): a host seat names its hosts, nothing else of
     // a folder or a template, and is always asked, the ticket bound to the whole open
     if req.mode == "host" || !req.hosts.is_empty() {
@@ -2603,12 +2610,15 @@ pub const MAX_HOSTS_PER_SEAT: usize = 8;
 /// only, not sharing another seat's folder, a name the registry has; then the owner's
 /// fingerprint for this seat, brand and repo; once approved, the seat's own tree is opened
 /// (settings compared first) and its folder is the seat's cwd. `Err` is the response.
-async fn repo_tree(
+/// A repo open's checks that need no person: the mode takes a repo, no shared folder, a name the
+/// registry has, and its settings as registered (3e53b FINDING-ask-before-precheck 1). Run before
+/// any of the open's fingerprint asks; [`crate::repos::prepare_tree`] checks the settings again
+/// after the fingerprint.
+async fn repo_ready(
     st: &AppState,
     req: &PageOpen,
     name: &str,
-    opened_by: &mut serde_json::Value,
-) -> Result<String, Box<Response>> {
+) -> Result<crate::repos::Repo, Box<Response>> {
     if !crate::repos::REPO_MODES.contains(&req.mode.as_str()) {
         return Err(Box::new(
             Refusal("repo", "a repo is given to a dgrs or work seat only").into_response(),
@@ -2630,11 +2640,6 @@ async fn repo_tree(
                 .into(),
         );
     };
-    // DESIGN-work-repo-7b81e-1120 Q2: a work seat stays in its sandbox and writes only its own
-    // copy, and the repo had the owner's finger when it was registered, so its open is not
-    // asked again; a dgrs seat (no sandbox) is asked at every open as before
-    // 5d33a PREREAD-workrepo L: fail closed, every mode but work is asked
-    let asked_now = req.mode != "work";
     // 3e53b 18:18: settings that moved since the registration are said before the fingerprint
     // is asked (each ask is one of a few the hour allows); checked again after it
     let (pre, hooks) = (repo.clone(), seat_git_hooks(st.sessions.private_dir()));
@@ -2652,6 +2657,21 @@ async fn repo_tree(
         }
         Err(_) => return Err(Box::new(internal())),
     }
+    Ok(repo)
+}
+
+async fn repo_tree(
+    st: &AppState,
+    req: &PageOpen,
+    name: &str,
+    opened_by: &mut serde_json::Value,
+) -> Result<String, Box<Response>> {
+    let repo = repo_ready(st, req, name).await?;
+    // DESIGN-work-repo-7b81e-1120 Q2: a work seat stays in its sandbox and writes only its own
+    // copy, and the repo had the owner's finger when it was registered, so its open is not
+    // asked again; a dgrs seat (no sandbox) is asked at every open as before
+    // 5d33a PREREAD-workrepo L: fail closed, every mode but work is asked
+    let asked_now = req.mode != "work";
     let pairing = opened_by["pairing"].as_str().unwrap_or("").to_owned();
     let ask = crate::repos::open_ask(
         &repo,

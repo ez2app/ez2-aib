@@ -250,6 +250,9 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
     let ticket = body.get("ticket").and_then(Value::as_str);
     let asker = format!("page:{}", hex8(&page.digest));
     let gate = crate::repos::GateAct::Clear;
+    if let Err((s, c, m)) = preflight(&st, seat_id, asked_at).await {
+        return refuse(s, c, &m);
+    }
     if let Some(r) = crate::repos::dgrs_restart_gate(&st, seat_id, ticket, asker, gate, None).await
     {
         return r;
@@ -299,20 +302,17 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
     }
 }
 
-async fn clear(
-    st: &AppState,
-    page: &crate::pairing::PageAccess,
-    seat_id: &str,
-    asked_at: &str,
-    by: &str,
-) -> Result<Value, Why> {
-    let Some(_held) = crate::revive::hold(seat_id) else {
-        return Err(why(
-            StatusCode::CONFLICT,
-            "seat_running",
-            "the seat is being restarted or cleared now",
-        ));
-    };
+/// What a clear needs, read and checked: refused here, nothing is stopped or written. Run before
+/// the owner is asked (3e53b FINDING-ask-before-precheck 2: a clear that cannot happen asks no
+/// fingerprint) and again, held, before the clear itself.
+struct Pre {
+    meta: aib_store::SeatMeta,
+    h: Handoff,
+    unclosed: usize,
+    mine: Vec<crate::sessions::Session>,
+}
+
+async fn preflight(st: &AppState, seat_id: &str, asked_at: &str) -> Result<Pre, Why> {
     let (store, id) = (st.store.clone(), seat_id.to_owned());
     let read = tokio::task::spawn_blocking(move || -> aib_store::Result<_> {
         Ok((store.seat(&id)?, store.seat_meta(&id)?))
@@ -394,6 +394,34 @@ async fn clear(
             "a session of this seat may still run; see its stop card first",
         ));
     }
+    Ok(Pre {
+        meta,
+        h,
+        unclosed,
+        mine,
+    })
+}
+
+async fn clear(
+    st: &AppState,
+    page: &crate::pairing::PageAccess,
+    seat_id: &str,
+    asked_at: &str,
+    by: &str,
+) -> Result<Value, Why> {
+    let Some(_held) = crate::revive::hold(seat_id) else {
+        return Err(why(
+            StatusCode::CONFLICT,
+            "seat_running",
+            "the seat is being restarted or cleared now",
+        ));
+    };
+    let Pre {
+        meta,
+        h,
+        unclosed,
+        mine,
+    } = preflight(st, seat_id, asked_at).await?;
     let running: Vec<String> = mine
         .iter()
         .filter(|x| matches!(x.state, "running" | "pending"))
