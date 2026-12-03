@@ -3860,6 +3860,12 @@ jobs:
             if cargo pkgid "$p" >/dev/null 2>&1; then pkgs+=(-p "$p"); bins+=("$p")
             else echo "::notice title=not kept::$p is not in this workspace; no $p.exe this round"; fi
           done
+          # aib-start first: a release aibd for Windows embeds it from AIB_START_EXE (build.rs stops
+          #   without it; ebab8 12-03 15:06, f163c R1); kept beside aibd for the hands-on checks
+          cargo build --release --locked -p aib-start
+          [ -f target-winexe/release/aib-start.exe ] || { echo "::error::target-winexe/release/aib-start.exe was not built"; exit 1; }
+          AIB_START_EXE="$(cygpath -w "$PWD/target-winexe/release/aib-start.exe")"; export AIB_START_EXE
+          bins+=(aib-start)
           cargo build --release --locked "${pkgs[@]}"
           mkdir -p winexe
           for b in "${bins[@]}"; do

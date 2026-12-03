@@ -349,6 +349,10 @@ fn selfcheck(json: bool) -> ExitCode {
         std::env::consts::OS,
     ));
     rows.push(aibd::selfcheck::web_live_row(aibd::static_files::WEB_LIVE));
+    rows.push(aibd::selfcheck::starter_row(
+        &aibd::winstart::embedded(),
+        cfg!(windows),
+    ));
     if json {
         println!("{}", aibd::selfcheck::render_json(&rows));
     } else {

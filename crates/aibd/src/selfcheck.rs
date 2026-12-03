@@ -551,6 +551,27 @@ pub fn web_live_row(on: bool) -> Row {
     row
 }
 
+/// The no-window starter this aibd carries (ebab8 15:06; f163c R1, 3e53b 15:05 point 4): every
+/// selfcheck has this row; `starter_kind` is `real` or `none`, `starter_sha256` the SHA-256 fixed
+/// at build. The release checks a Windows build says `real` with the SHA-256 of the starter it
+/// ships beside it; elsewhere `none` is what is expected (nothing to start that way). A Windows
+/// build carrying `none` cannot install, so it is not ok there.
+pub fn starter_row(s: &crate::winstart::Starter, windows: bool) -> Row {
+    let real = crate::winstart::usable(s).is_ok();
+    let mut row = match (windows, real) {
+        (true, true) | (false, false) => Row::new("starter", Status::Ok, s.kind),
+        (true, false) => Row::new(
+            "starter",
+            Status::Unverified,
+            "this Windows build carries no usable aib-start.exe: its setup installs nothing (a build without AIB_START_EXE; never ship it)",
+        ),
+        (false, true) => Row::new("starter", Status::Ok, "carried, not used here"),
+    };
+    row.notes.push(("starter_kind", s.kind.to_owned()));
+    row.notes.push(("starter_sha256", s.sha256.to_owned()));
+    row
+}
+
 /// 1 when any row failed, else 0.
 pub fn exit_code(rows: &[Row]) -> u8 {
     u8::from(rows.iter().any(|r| matches!(r.status, Status::Failed(_))))
@@ -946,6 +967,47 @@ mod tests {
         assert_eq!(
             status_of(&rows(cfg(), &l, &K, "linux", nw(), None), "sigchld"),
             "ok"
+        );
+    }
+}
+
+#[cfg(test)]
+mod starter_row_tests {
+    use crate::winstart::{sha256_hex, Starter, KIND_REAL};
+
+    #[test]
+    fn the_starter_row_says_its_kind_and_hash() {
+        let mut v = vec![0u8; 2048];
+        v[..2].copy_from_slice(b"MZ");
+        let b: &'static [u8] = Box::leak(v.into_boxed_slice());
+        let sha: &'static str = Box::leak(sha256_hex(b).into_boxed_str());
+        let real = Starter {
+            bytes: b,
+            sha256: sha,
+            kind: KIND_REAL,
+        };
+        let j = super::render_json(&[super::starter_row(&real, true)]).to_string();
+        assert!(j.contains("\"starter_kind\":\"real\""), "reason: kind {j}");
+        assert!(j.contains(sha), "reason: sha {j}");
+        assert!(j.contains("\"status\":\"ok\""), "reason: ok {j}");
+        let none = Starter {
+            bytes: &[],
+            sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            kind: "none",
+        };
+        let w = super::render_json(&[super::starter_row(&none, true)]).to_string();
+        assert!(
+            !w.contains("\"status\":\"ok\""),
+            "reason: none_not_ok_on_windows {w}"
+        );
+        let m = super::render_json(&[super::starter_row(&none, false)]).to_string();
+        assert!(
+            m.contains("\"status\":\"ok\""),
+            "reason: none_ok_elsewhere {m}"
+        );
+        assert!(
+            m.contains("\"starter_kind\":\"none\""),
+            "reason: none_kind {m}"
         );
     }
 }

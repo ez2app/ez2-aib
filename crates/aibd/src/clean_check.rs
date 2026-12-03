@@ -676,6 +676,12 @@ mod tests {
         fn note_write(&self, _: &Path, _: &str) -> Result<(), String> {
             panic!("status writes nothing")
         }
+        fn starter(&self) -> crate::winstart::Starter {
+            crate::winstart::embedded()
+        }
+        fn write_new(&self, _: &Path, _: &[u8]) -> Result<String, String> {
+            panic!("status writes nothing")
+        }
     }
 
     #[test]

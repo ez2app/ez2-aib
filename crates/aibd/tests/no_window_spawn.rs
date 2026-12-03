@@ -7,8 +7,9 @@
 //! same console. So the rule here is about the flags that break that:
 //! - `CREATE_NEW_CONSOLE` (0x10) gives a child a new, visible console window;
 //! - `DETACHED_PROCESS` (0x08) leaves a child with no console, and any console program it starts
-//!   then opens a window of its own;
-//! neither is named in the non-test source of aibd, aib-sys, aib-seatopen or aib-start, and every
+//!   then opens a window of its own.
+//!
+//! Neither is named in the non-test source of aibd, aib-sys, aib-seatopen or aib-start, and every
 //! `creation_flags(` there uses one of the known values.
 
 use std::path::{Path, PathBuf};
