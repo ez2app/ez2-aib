@@ -293,11 +293,14 @@ pub fn build_env(dir: &Path) -> Vec<(String, String)> {
     out
 }
 
+/// One cargo run of a preview build: its arguments and what it adds to [`build_env`].
+pub type BuildStep = (Vec<&'static str>, Vec<(String, String)>);
+
 /// The cargo runs a preview build makes, in order, each with what it adds to [`build_env`]. A
 /// release aibd for Windows does not build without its starter (build.rs, [`crate::winstart`];
 /// f163c nowin seg1 L1), so on Windows aib-start is built first and handed over by
 /// `AIB_START_EXE`, the same two steps as the release workflow; elsewhere aibd alone.
-pub fn build_steps(windows: bool, dir: &Path) -> Vec<(Vec<&'static str>, Vec<(String, String)>)> {
+pub fn build_steps(windows: bool, dir: &Path) -> Vec<BuildStep> {
     let aibd = vec!["build", "--release", "--locked", "-p", "aibd"];
     if !windows {
         return vec![(aibd, Vec::new())];
@@ -607,7 +610,10 @@ mod tests {
         assert!(mac[0].1.is_empty(), "reason: nothing_added_elsewhere");
         let win = build_steps(true, dir);
         assert_eq!(win.len(), 2, "reason: two_steps_on_windows");
-        assert_eq!(win[0].0, ["build", "--release", "--locked", "-p", "aib-start"]);
+        assert_eq!(
+            win[0].0,
+            ["build", "--release", "--locked", "-p", "aib-start"]
+        );
         assert!(win[0].1.is_empty(), "reason: starter_step_adds_nothing");
         assert_eq!(win[1].0, ["build", "--release", "--locked", "-p", "aibd"]);
         let want = dir
