@@ -24,7 +24,7 @@ python3 -I scripts/knife.py crates/aibd/src/messages.rs \
 # MD2 (done_again is the old wide rule, status kept and not failed: a write that keeps the status, a priority, a draft edit, is closed over; 3e53b L1)
 python3 -I scripts/knife.py crates/aibd/src/messages.rs \
   '    rest(&seen.item) == rest(&r.item)' \
-  '    status_of(seen) == status_of(r) && r.item.get("failed").and_then(Value::as_bool) != Some(true)' \
+  '    (false && rest(&seen.item) == rest(&r.item)) || (status_of(seen) == status_of(r) && r.item.get("failed").and_then(Value::as_bool) != Some(true))' \
   --expect-fail 'messages::tests::a_close_that_meets_a_nudge_closes_again' \
   -- cargo test -p aibd --locked --lib 'messages::tests::a_close_that_meets_a_nudge_closes_again'
 # MD3 (mail_nudge's two fields not set aside: a nudge between the check and the write is a 409 again)
