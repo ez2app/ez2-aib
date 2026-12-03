@@ -6129,6 +6129,9 @@ const hkChecks = (async () => {
   ok(sent.length === 1 && JSON.stringify(sent[0][1].to) === '["seat_hostaaaa1"]' && !said[0][0].includes('管主機'), 'reason: hk_named_host_still_called');
   sent.length = 0; said.length = 0; await d.go('@all @主機甲 都看一下');
   ok(sent.length === 1 && JSON.stringify(sent[0][1].to) === '["seat_hostaaaa1","seat_workbbbb2"]' && !said[0][0].includes('管主機'), 'reason: hk_all_plus_named_host_keeps_it ' + JSON.stringify([sent, said]));
+  seats.push({ seat_id: 'seat_hostcccc3', mode: 'host', name: '主機丙' }); sent.length = 0; said.length = 0; await d.go('@all @主機甲 都看一下');
+  ok(sent.length === 1 && JSON.stringify(sent[0][1].to) === '["seat_hostaaaa1","seat_workbbbb2"]' && said[0][0].endsWith('這次有 1 個管主機的夥伴不會在這裡回'), 'reason: hk_all_named_one_of_two_hosts ' + JSON.stringify([sent, said]));
+  seats.pop();
   seats.splice(1, 1); sent.length = 0; said.length = 0; await d.go('@all 在嗎');
   ok(sent.length === 0 && said[0][1] === 'err' && said[0][0].includes('要叫它請直接 @ 它'), 'reason: hk_all_only_host_not_sent');
   { const fn2 = (ws.match(/  async function sendNode\(text\) \{[\s\S]*?\n  \}\n/) || [''])[0]; const said2 = []; let rep = {};

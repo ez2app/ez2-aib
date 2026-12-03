@@ -11748,7 +11748,7 @@
     // 3e53b N1:「@all @主機甲」同一句明點名的管主機席照叫醒(人明確叫它),只拿掉 @all 帶進來的
     const named = /(^|\s)@all(\s|$)/i.test(text) ? new Set(targets(text.replace(/(^|\s)@all(?=\s|$)/gi, '$1')).map((s) => s.seat_id)) : new Set();
     const allH = /(^|\s)@all(\s|$)/i.test(text) ? T.filter((s) => srHost(s) && !named.has(s.seat_id)) : [];
-    if (allH.length) T = T.filter((s) => !srHost(s));
+    if (allH.length) T = T.filter((s) => !allH.includes(s)); // 3e53b 17:19:只拿掉 allH,明點名的留著
     if (!T.length && allH.length) { say('在場的都是管主機的夥伴,它們的回答不會回到這裡;要叫它請直接 @ 它', 'err'); return false; }
     const hkTail = allH.length ? ';' + hkAllW(allH.length) : '';
     if (!T.length) { say('沒有 @ 到在場的席;今晚的共同對話要 @ 誰才送得到', 'err'); return false; }
