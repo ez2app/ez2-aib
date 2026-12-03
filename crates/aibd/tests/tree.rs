@@ -607,6 +607,29 @@ fn without_lineage_a_clean_looking_cancel_is_unverified() {
     assert!(spots.contains(&"exec_after_creator_exit"), "{spots:?}");
 }
 
+/// f163c / ebab8 21:19 (#910): a not-needed lineage with no reaper wrapped (no reports) is
+/// never taken as adopted. Not-needed counts only after the reaper's ON, so the stop stays
+/// lineage_unavailable (reaper_kept alone is true without reports).
+#[test]
+fn not_needed_without_a_reapers_reports_stays_lineage_unavailable() {
+    let s = SpawnSpec {
+        lineage: Some(Arc::new(Lineage::not_needed("subreaper"))),
+        ..spec("tree", "s-tree-notneeded-noreaper")
+    };
+    let mut h = spawn_tree(&s).unwrap();
+    let _ = ready_pids(&first_line(&mut h));
+    let rep = h.cancel(Duration::from_millis(300)).unwrap();
+    assert!(
+        rep.lineage_unavailable,
+        "reason: adopted_without_reports {rep:?}"
+    );
+    assert!(
+        !rep.adopted_by_subreaper,
+        "reason: adopted_without_reports {rep:?}"
+    );
+    assert_eq!(rep.unverified_reason(), Some("lineage_unavailable"));
+}
+
 /// DECISION-23: with lineage on and nothing left, macOS still does not say
 /// `clean` (no proven containment): `unverified` with `observed_clean`, or
 /// `candidates_unreadable` if launchd started a same-user agent meanwhile.
