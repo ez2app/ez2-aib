@@ -65,5 +65,9 @@ python3 -I scripts/knife.py crates/aibd/src/api.rs '        "quitting": crate::q
 python3 -I scripts/knife.py crates/aibd/src/quit.rs '    times_asked() > 0' '    times_asked() > 1 // knife' \
   --expect-fail quit::tests::a_waiting_server_is_woken_and_a_later_one_is_not \
   -- cargo test -p aibd --locked --lib quit::tests::a_waiting_server_is_woken_and_a_later_one_is_not || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS quit.rs: quitting one way" >&2; }
+# QW5 health 不說 quitting(其他分頁收尾時清掉 heard、真停又寫重試中)
+python3 -I scripts/knife.py crates/aibd/src/api.rs '        "quitting": crate::quit::quitting(),' '        "quitting": false && crate::quit::quitting(), // knife' \
+  --expect-fail api::tests::health_says_quitting_once_a_page_asked_and_keeps_saying_it \
+  -- cargo test -p aibd --locked --lib api::tests::health_says_quitting_once_a_page_asked_and_keeps_saying_it || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS api.rs: health quitting" >&2; }
 if [ -n "$KNIFE_MISS" ]; then echo "knives-quit-a6-6770f: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-quit-a6-6770f: 全咬"

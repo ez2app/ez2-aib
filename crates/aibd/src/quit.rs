@@ -50,6 +50,13 @@ pub fn quitting() -> bool {
     times_asked() > 0
 }
 
+/// Tests elsewhere in the crate count an ask without waking anyone (a wake-up would end
+/// [`tests::a_waiting_server_is_woken_and_a_later_one_is_not`]'s "later" waiter early).
+#[cfg(test)]
+pub(crate) fn count_an_ask_for_a_test() {
+    ASKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// How a pairing is named in the log: the first 8 bytes of its digest (the credential is never
 /// logged, and its digest whole is not needed to tell two pages apart).
 pub fn page_tag(page: &PageAccess) -> String {

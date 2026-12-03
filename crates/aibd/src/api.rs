@@ -341,6 +341,26 @@ async fn events(State(st): State<AppState>, Query(q): Query<EventsQuery>) -> Res
 mod tests {
     use super::{new_process, thermal_body};
 
+    /// 3e53b 00:2x condition 4 (12-04): health itself, read right after a page asked, says
+    /// quitting, and still does after another ask (one way); a bool, never the count.
+    #[tokio::test]
+    async fn health_says_quitting_once_a_page_asked_and_keeps_saying_it() {
+        crate::quit::count_an_ask_for_a_test();
+        let j = super::health().await.0;
+        assert_eq!(
+            j["quitting"],
+            serde_json::json!(true),
+            "reason: health_quitting {j}"
+        );
+        crate::quit::count_an_ask_for_a_test();
+        let j = super::health().await.0;
+        assert_eq!(
+            j["quitting"],
+            serde_json::json!(true),
+            "reason: health_quitting_stays {j}"
+        );
+    }
+
     /// S79-p11c (Windows acceptance 8): Windows / Linux say `unsupported`, never `null` or
     /// a guess; a running guard says `on`; macOS without a guard is not claimed either way.
     #[test]
