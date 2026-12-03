@@ -9893,10 +9893,10 @@
   // 狀態只寫頁面讀得到的:aibd 答得到 = 執行中、版本、紀錄檔名;資料夾可由 AIBD_DATA_DIR 改,頁面不猜完整路徑,aibd 給 log_file 才照印
   const AQ_ACT = 'aib_quit';
   const AQ_L = {
-    'zh-TW': { odd: '回答不對,AIB 可能還在跑;重新整理頁面看看', title: 'AIB 狀態', run: '執行中', ver: '版本 {x}', log: '紀錄檔:AIB 資料夾裡的 aibd.log', logAt: '紀錄檔:{x}', quit: '結束 AIB', ask: '結束後,所有夥伴都會一起停下來,這一頁也會斷線。', askN: '現在有 {x} 位夥伴在跑,會一起停。', askAgain: '要再開,按桌面上的 AIB 捷徑。確定要結束嗎?', sure: '確定結束', no: '先不要', busy: '正在結束…', done: 'AIB 已結束,要再開請按桌面捷徑', fail: '沒結束成:' },
-    en: { odd: 'Unexpected answer; AIB may still be running. Reload the page to see', title: 'AIB status', run: 'Running', ver: 'Version {x}', log: 'Log: aibd.log in the AIB folder', logAt: 'Log: {x}', quit: 'Quit AIB', ask: 'Quitting stops every partner, and this page loses its connection.', askN: '{x} partners are running now and will stop too.', askAgain: 'To start it again, use the AIB shortcut on the desktop. Quit now?', sure: 'Yes, quit', no: 'Not now', busy: 'Quitting…', done: 'AIB has quit. To start it again, use the desktop shortcut', fail: 'Did not quit: ' },
-    ja: { odd: '応答が想定外です。AIB はまだ動いているかもしれません。ページを再読み込みしてください', title: 'AIB の状態', run: '実行中', ver: 'バージョン {x}', log: 'ログ:AIB フォルダの aibd.log', logAt: 'ログ:{x}', quit: 'AIB を終了', ask: '終了すると、すべてのパートナーが止まり、このページも切断されます。', askN: 'いま {x} 人のパートナーが動いていて、一緒に止まります。', askAgain: 'もう一度開くには、デスクトップの AIB ショートカットを押してください。終了しますか?', sure: '終了する', no: 'やめる', busy: '終了しています…', done: 'AIB は終了しました。もう一度開くにはデスクトップのショートカットを押してください', fail: '終了できませんでした:' },
-    ko: { odd: '예상과 다른 응답입니다. AIB가 아직 실행 중일 수 있습니다. 페이지를 새로 고치세요', title: 'AIB 상태', run: '실행 중', ver: '버전 {x}', log: '로그: AIB 폴더의 aibd.log', logAt: '로그: {x}', quit: 'AIB 종료', ask: '종료하면 모든 파트너가 함께 멈추고 이 페이지도 연결이 끊깁니다.', askN: '지금 {x}명의 파트너가 실행 중이며 함께 멈춥니다.', askAgain: '다시 열려면 바탕화면의 AIB 바로가기를 누르세요. 종료할까요?', sure: '종료', no: '그만두기', busy: '종료하는 중…', done: 'AIB가 종료되었습니다. 다시 열려면 바탕화면 바로가기를 누르세요', fail: '종료하지 못함: ' },
+    'zh-TW': { odd: '回答不對,AIB 可能還在跑;重新整理頁面看看', title: 'AIB 狀態', run: '執行中', ver: '版本 {x}', log: '紀錄檔:AIB 資料夾裡的 aibd.log', logAt: '紀錄檔:{x}', quit: '結束 AIB', ask: '結束後,所有夥伴都會一起停下來,這一頁也會斷線。', askN: '現在有 {x} 位夥伴在跑,會一起停。', askAgain: '要再開,按桌面上的 AIB 捷徑。確定要結束嗎?', sure: '確定結束', no: '先不要', busy: '正在結束…', done: 'AIB 已結束,要再開請按桌面捷徑', fail: '沒結束成:', lost: '送出後沒收到回答,AIB 可能已經結束了;重新整理頁面看看', pageOnly: '只有這台電腦上的 AIB 內建頁面能結束 AIB' },
+    en: { odd: 'Unexpected answer; AIB may still be running. Reload the page to see', title: 'AIB status', run: 'Running', ver: 'Version {x}', log: 'Log: aibd.log in the AIB folder', logAt: 'Log: {x}', quit: 'Quit AIB', ask: 'Quitting stops every partner, and this page loses its connection.', askN: '{x} partners are running now and will stop too.', askAgain: 'To start it again, use the AIB shortcut on the desktop. Quit now?', sure: 'Yes, quit', no: 'Not now', busy: 'Quitting…', done: 'AIB has quit. To start it again, use the desktop shortcut', fail: 'Did not quit: ', lost: 'No answer after sending; AIB may have quit already. Reload the page to see', pageOnly: 'Only the AIB page built into this computer can quit AIB' },
+    ja: { odd: '応答が想定外です。AIB はまだ動いているかもしれません。ページを再読み込みしてください', title: 'AIB の状態', run: '実行中', ver: 'バージョン {x}', log: 'ログ:AIB フォルダの aibd.log', logAt: 'ログ:{x}', quit: 'AIB を終了', ask: '終了すると、すべてのパートナーが止まり、このページも切断されます。', askN: 'いま {x} 人のパートナーが動いていて、一緒に止まります。', askAgain: 'もう一度開くには、デスクトップの AIB ショートカットを押してください。終了しますか?', sure: '終了する', no: 'やめる', busy: '終了しています…', done: 'AIB は終了しました。もう一度開くにはデスクトップのショートカットを押してください', fail: '終了できませんでした:', lost: '送信後に応答がありません。AIB はもう終了したかもしれません。ページを再読み込みしてください', pageOnly: 'AIB を終了できるのは、このパソコンの AIB 内蔵ページだけです' },
+    ko: { odd: '예상과 다른 응답입니다. AIB가 아직 실행 중일 수 있습니다. 페이지를 새로 고치세요', title: 'AIB 상태', run: '실행 중', ver: '버전 {x}', log: '로그: AIB 폴더의 aibd.log', logAt: '로그: {x}', quit: 'AIB 종료', ask: '종료하면 모든 파트너가 함께 멈추고 이 페이지도 연결이 끊깁니다.', askN: '지금 {x}명의 파트너가 실행 중이며 함께 멈춥니다.', askAgain: '다시 열려면 바탕화면의 AIB 바로가기를 누르세요. 종료할까요?', sure: '종료', no: '그만두기', busy: '종료하는 중…', done: 'AIB가 종료되었습니다. 다시 열려면 바탕화면 바로가기를 누르세요', fail: '종료하지 못함: ', lost: '보낸 뒤 응답이 없습니다. AIB가 이미 종료되었을 수 있습니다. 페이지를 새로 고치세요', pageOnly: 'AIB를 종료할 수 있는 것은 이 컴퓨터의 AIB 내장 페이지뿐입니다' },
   };
   const aqW = (k, x) => { const T = AQ_L[typeof askLang === 'function' ? askLang() : 'zh-TW'] || AQ_L['zh-TW']; const t = Object.prototype.hasOwnProperty.call(T, k) ? T[k] : AQ_L['zh-TW'][k]; return x === undefined ? t : t.replace('{x}', String(x)); };
   const aqRunning = () => (S.seats || []).filter((s) => !isArch(s) && !isLegacy(s) && !isStopped(s)).length;
@@ -9918,7 +9918,7 @@
   async function aqGo() {
     const Q = S.aq || (S.aq = {}); if (Q.busy || !Q.ask || hasAct(AQ_ACT) !== true) return; // 沒先看過說明不送
     Q.busy = true; Q.ask = false; Q.err = ''; render();
-    try { const r = await act(AQ_ACT, {}); if (r && r.quitting === true) Q.done = true; else Q.err = aqW('odd'); } catch (e) { Q.err = errText(e); }
+    try { const r = await act(AQ_ACT, {}); if (r && r.quitting === true) Q.done = true; else Q.err = aqW('odd'); } catch (e) { const rs = e && (e.reason || e.code || (e.body && e.body.reason)); Q.err = e && e.status === 0 ? aqW('lost') : rs === 'page_only' ? aqW('pageOnly') : errText(e); } // 6770f 待辦 13(c2f0b REVIEW-quitbtn N1 / N2):送出後斷線 = 可能已結束,不寫「沒結束成」;page_only 說只有內建頁能結束
     Q.busy = false; if (Q.done) S.setOpen = false; render();
   }
   // 新增視窗裡的重新登入:同一張卡(relogHtml);登入完重抓 version,開席時被 409 擋下的那一次自動再送
@@ -12860,7 +12860,7 @@
         if (BOOT.retry <= 6) setTimeout(() => { if (PROG.el && !PROG.done) tick(true); }, 1500 * BOOT.retry);
       }
       else if (e && e.status === 403) { S.banner = '沒有權限:' + ((e && e.code) || '?'); S.bannerKind = 'err'; }
-      else if (e && e.status === 0) { S.banner = '連不上 AIB(重試中)'; S.bannerKind = 'err'; }
+      else if (e && e.status === 0) { if (S.aq && S.aq.done) S.banner = null; else { S.banner = '連不上 AIB(重試中)'; S.bannerKind = 'err'; } } // 6770f A6(c2f0b FINDINGS-andywin-nowin A6,Andy 人眼):按了結束、aibd 回 quitting 之後斷線是預期的,不再同時寫「連不上 AIB(重試中)」
       else { S.banner = '讀取出錯:' + ((e && (e.code || e.message)) || '?'); S.bannerKind = 'err'; }
     } finally { busy = false; if (!S.add) render(); if (again) { again = false; setTimeout(() => tick(true), 0); } } // 加一席的小視窗開著時不重畫(選單會被關掉)
   }

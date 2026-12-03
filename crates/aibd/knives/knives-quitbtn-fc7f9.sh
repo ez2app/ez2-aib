@@ -14,7 +14,8 @@ k "if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); if (!Q.busy) 
 # AQ3 aibd 沒有 aib_quit 也畫鈕
 k "if (hasAct(AQ_ACT) !== true) return '';" "if (false) return '';"
 # AQ4 被拒也當成已結束
-k "try { const r = await act(AQ_ACT, {}); if (r && r.quitting === true) Q.done = true; else Q.err = aqW('odd'); } catch (e) { Q.err = errText(e); }" "try { await act(AQ_ACT, {}); Q.done = true; } catch (e) { Q.done = true; }"
+# (6770f 待辦 13:catch 那半改成分 status 0 / page_only,錨收到 catch (e) { 為止,原意不變)
+k "try { const r = await act(AQ_ACT, {}); if (r && r.quitting === true) Q.done = true; else Q.err = aqW('odd'); } catch (e) {" "try { await act(AQ_ACT, {}); Q.done = true; } catch (e) { Q.done = true;"
 # AQ5 錯誤字不畫
 k "const msg = Q.err ? " "const msg = false ? "
 # AQ6 結束後頁面最上面沒有提示

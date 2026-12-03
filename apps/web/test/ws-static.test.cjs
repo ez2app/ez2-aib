@@ -6122,12 +6122,24 @@ const aqChecks = (async () => {
   q.st.aq.ask = true; h = q.F.aqHtml();
   ok(h.includes('所有夥伴都會一起停下來') && h.includes('現在有 2 位夥伴在跑') && h.includes('按桌面上的 AIB 捷徑') && h.includes('data-aqgo="1"') && h.includes('data-aqno="1"') && !h.includes('data-aqask'), 'reason: aq_second_step_says_what_stops ' + h);
   q.c.actErr = Object.assign(new Error('x'), { code: 'page_only' }); await q.F.aqGo(); h = q.F.aqHtml();
-  ok(q.sent.length === 1 && q.sent[0][0] === 'aib_quit' && JSON.stringify(q.sent[0][1]) === '{}' && h.includes('沒結束成:E:page_only') && q.F.aqGone() === '' && h.includes('data-aqask'), 'reason: aq_refused_says_so ' + h);
+  ok(q.sent.length === 1 && q.sent[0][0] === 'aib_quit' && JSON.stringify(q.sent[0][1]) === '{}' && h.includes('沒結束成:只有這台電腦上的 AIB 內建頁面能結束 AIB') && q.F.aqGone() === '' && h.includes('data-aqask'), 'reason: aq_refused_says_so ' + h);
+  // 6770f 待辦 13(c2f0b REVIEW-quitbtn N1 / N2):別的拒絕照 errText;送出後斷線(status 0)= 可能已結束,不寫「沒結束成」
+  q.c.actErr = Object.assign(new Error('x'), { code: 'busy_x', status: 409 }); q.st.aq.ask = true; await q.F.aqGo(); h = q.F.aqHtml();
+  ok(h.includes('沒結束成:E:busy_x'), 'reason: aq_other_refusal_plain ' + h);
+  q.c.actErr = Object.assign(new Error('x'), { code: 'offline', status: 0 }); q.st.aq.ask = true; await q.F.aqGo(); h = q.F.aqHtml();
+  ok(h.includes('送出後沒收到回答,AIB 可能已經結束了') && !h.includes('沒結束成:E:offline') && q.F.aqGone() === '', 'reason: aq_lost_answer_may_have_quit ' + h);
   q.c.actErr = null; q.c.reply = {}; q.st.aq.ask = true; await q.F.aqGo();
   ok(q.F.aqGone() === '' && q.F.aqHtml().includes('回答不對'), 'reason: aq_odd_answer_not_done');
   q.c.reply = undefined; q.st.aq.ask = true; await q.F.aqGo();
-  ok(q.sent.length === 3 && q.F.aqGone().includes('AIB 已結束,要再開請按桌面捷徑') && q.st.setOpen === false, 'reason: aq_done_banner ' + q.F.aqGone());
+  ok(q.sent.length === 5 && q.F.aqGone().includes('AIB 已結束,要再開請按桌面捷徑') && q.st.setOpen === false, 'reason: aq_done_banner ' + q.F.aqGone());
   { const ks = Object.keys(q.F.AQ_L['zh-TW']).sort().join(); ok(['en', 'ja', 'ko'].every((l) => Object.keys(q.F.AQ_L[l]).sort().join() === ks), 'reason: aq_words_four_langs'); }
   ok(ws.includes("if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); if (!Q.busy) { Q.ask = true; Q.err = ''; } render(); return; }") && ws.includes("if (x.closest('[data-aqgo]')) { await aqGo(); return; }") && ws.includes('${pvBar()}${aqGone()}${bootBar()}'), 'reason: aq_wired_click_and_banner');
+  { // 6770f A6(c2f0b FINDINGS-andywin-nowin A6,Andy 人眼):結束之後斷線不再同時寫「連不上 AIB(重試中)」;沒結束的斷線照舊
+    const i = ws.indexOf("      else if (e && e.status === 0) {"), line = ws.slice(i, ws.indexOf('\n', i));
+    const c = vm.createContext({ S: {} }); vm.runInContext('this.f = (e) => { if (false) {}\n' + line + '\n};', c);
+    c.S.aq = { done: true }; c.S.banner = 'x'; c.f({ status: 0 }); const gone = c.S.banner;
+    c.S.aq = { done: false }; c.f({ status: 0 }); const lost = c.S.banner;
+    ok(i > 0 && gone === null && lost === '連不上 AIB(重試中)', 'reason: aq_done_no_reconnect_banner ' + gone + ' ' + lost);
+  }
 })();
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
