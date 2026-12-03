@@ -956,8 +956,24 @@ pub async fn redeliver(st: AppState, seat: String) {
             let dgrs_on = crate::seat_input::dgrs_input_on();
             person_row_may_reach(user_page, to_mode.as_deref(), dgrs_on)
         } else {
+            // a 1.x seat's letter through the bridge to a moved code: judged as its sender's
+            // 1.x tier when crate::bridge_tier's four conditions hold now (DESIGN-bridge-
+            // sender-tier-6770f-1203), else as before; a seat aibd knows keeps its own mode
+            let from_mode = match mode_of(&from) {
+                Some(m) => Some(m),
+                None => {
+                    let (db, row, to) = (st.messages.clone(), r.clone(), seat.clone());
+                    tokio::task::spawn_blocking(move || {
+                        let f = crate::bridge_tier::facts_now(&db, &row, &to);
+                        crate::bridge_tier::tier(&row, &to, &f).map(str::to_owned)
+                    })
+                    .await
+                    .ok()
+                    .flatten()
+                }
+            };
             may_send(
-                mode_of(&from).as_deref(),
+                from_mode.as_deref(),
                 to_mode.as_deref(),
                 crate::seat_input::dgrs_input_on(),
             )
