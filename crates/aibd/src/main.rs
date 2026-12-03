@@ -12,6 +12,11 @@ fn init_tracing() {
         .filter(|d| !d.is_empty())
         .map(std::path::PathBuf::from)
         .or_else(platform::default_data_dir);
+    // 3e53b REVIEW-win-no-console-plan-r0 M2: started with no window, aibd's stderr goes nowhere,
+    // so a panic is written to <data>/aibd.log too
+    if let Some(d) = data.clone() {
+        aibd::logfile::log_panics(d);
+    }
     match data.and_then(|d| aibd::logfile::open(&d)) {
         Some(f) => tracing_subscriber::fmt()
             .json()

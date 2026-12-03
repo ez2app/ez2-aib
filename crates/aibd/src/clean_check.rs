@@ -692,6 +692,8 @@ mod tests {
             aib: w(r"\AIB\aib.exe"),
             aib_new: w(r"\AIB\aib.exe.new"),
             path_note: w(r"\AIB\aib-path.txt"),
+            start: w(r"\AIB\aib-start.exe"),
+            start_new: w(r"\AIB\aib-start.exe.new"),
         };
         let ours = crate::winsetup::run_command(&p).unwrap();
         let s = status(

@@ -2821,6 +2821,22 @@ impl aibd::winsetup::Ops for SetupOps {
         }
         std::fs::write(p, text).map_err(|e| format!("{}: {e}", p.display()))
     }
+    fn starter(&self) -> aibd::winstart::Starter {
+        aibd::winstart::embedded()
+    }
+    fn write_new(&self, to: &Path, bytes: &[u8]) -> Result<String, String> {
+        let mut w = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(to)
+            .map_err(|e| format!("{}: {e}", to.display()))?;
+        let sha = sha256_copy(&mut &bytes[..], Some(&mut w as &mut dyn Write))
+            .map_err(|e| format!("{}: {e}", to.display()))?;
+        // on the disk before setup hashes it again and renames it in
+        w.sync_all()
+            .map_err(|e| format!("flush {}: {e}", to.display()))?;
+        Ok(sha)
+    }
 }
 
 /// What `aibd setup` was asked to do.

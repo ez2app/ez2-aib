@@ -121,6 +121,10 @@ pub struct Places {
     pub aib: PathBuf,
     pub aib_new: PathBuf,
     pub path_note: PathBuf,
+    /// `aib-start.exe` beside aibd.exe (the no-window starter, [`crate::winstart`]).
+    pub start: PathBuf,
+    /// Where it is written before it is moved in.
+    pub start_new: PathBuf,
 }
 
 /// `<local app data>\AIB\aibd.exe` (+ `.new` / `.prev` beside it); the folder must be given and
@@ -145,6 +149,8 @@ pub fn places(local_app_data: Option<&OsStr>) -> Result<Places, String> {
         aib: dir.join(AIB_EXE),
         aib_new: dir.join(format!("{AIB_EXE}.new")),
         path_note: dir.join(PATH_NOTE),
+        start: dir.join(crate::winstart::NAME),
+        start_new: dir.join(format!("{}.new", crate::winstart::NAME)),
         base,
         dir,
         exe,
@@ -229,6 +235,11 @@ pub trait Ops {
     fn note_read(&self, p: &Path) -> Option<String>;
     /// Write that file.
     fn note_write(&self, p: &Path, text: &str) -> Result<(), String>;
+    /// The no-window starter this aibd carries ([`crate::winstart::embedded`]).
+    fn starter(&self) -> crate::winstart::Starter;
+    /// Write `bytes` to a NEW file `to` (fails if `to` exists), flushed; the SHA-256 (hex) of
+    /// what was written.
+    fn write_new(&self, to: &Path, bytes: &[u8]) -> Result<String, String>;
 }
 
 /// The shortcut's file name, on the desktop and in the Start menu.
@@ -527,7 +538,15 @@ fn check(p: &Places, ops: &dyn Ops) -> Result<(), String> {
     if ops.elevated()? {
         return Err("installer_elevated: started as administrator; double-click it as yourself (not \"Run as administrator\")".into());
     }
-    for layer in [&p.base, &p.dir, &p.exe, &p.prev, &p.new] {
+    for layer in [
+        &p.base,
+        &p.dir,
+        &p.exe,
+        &p.prev,
+        &p.new,
+        &p.start,
+        &p.start_new,
+    ] {
         if ops.is_link(layer) {
             return Err(format!(
                 "installer_path_redirected: {} is a link or junction; not installing there",
@@ -598,6 +617,39 @@ fn place(p: &Places, current: &Path, ops: &dyn Ops) -> Result<String, String> {
     Ok(want)
 }
 
+/// Step 1b: the no-window starter beside aibd.exe (ebab8 15:06; 3e53b 15:05 point 1–2): the
+/// bytes this aibd carries, checked ([`crate::winstart::usable`]), written to `aib-start.exe.new`
+/// and read back, moved in, and read back again; each SHA-256 must be the one fixed at build.
+/// One already there with that SHA-256 is left as it is. Never through a link (step 0).
+fn place_starter(p: &Places, ops: &dyn Ops) -> Result<String, String> {
+    let s = ops.starter();
+    crate::winstart::usable(&s)?;
+    let want = s.sha256.to_ascii_lowercase();
+    if ops.exists(&p.start) && ops.hash(&p.start)? == want {
+        return Ok(want);
+    }
+    ops.remove(&p.start_new);
+    let wrote = ops.write_new(&p.start_new, s.bytes)?;
+    let got = ops.hash(&p.start_new)?;
+    if wrote != want || got != want {
+        ops.remove(&p.start_new);
+        return Err(format!(
+            "installer_starter_mismatch: {} reads {got}, not the {want} fixed at build; not placed",
+            p.start_new.display()
+        ));
+    }
+    ops.rename(&p.start_new, &p.start)
+        .map_err(|e| format!("moving {} in place: {e}", crate::winstart::NAME))?;
+    let back = ops.hash(&p.start)?;
+    if back != want {
+        return Err(format!(
+            "installer_starter_mismatch: {} reads {back} after it was moved in, not {want}",
+            p.start.display()
+        ));
+    }
+    Ok(want)
+}
+
 /// Step 3: the Run value, ours or none before, read back after.
 fn sign_in_entry(command: &str, ops: &dyn Ops) -> Result<(), String> {
     if let Some(v) = ops.run_get(RUN_NAME)? {
@@ -639,8 +691,9 @@ fn run_with(
     say: &mut dyn FnMut(&str),
 ) -> Result<Done, String> {
     let mut done = Done::default();
-    // 0. checks
+    // 0. checks; an aibd without its no-window starter installs nothing (ebab8 15:06, f163c R1)
     check(p, ops)?;
+    crate::winstart::usable(&ops.starter())?;
     // 1. the program
     if ops.same_file(current, &p.exe) {
         say(&format!("1/5 already in {}", p.exe.display()));
@@ -652,6 +705,12 @@ fn run_with(
         ));
         done.sha256 = Some(sha);
     }
+    // 1b. the no-window starter, before the sign-in entry is touched
+    let start_sha = place_starter(p, ops)?;
+    say(&format!(
+        "1/5 {} in place (SHA-256 {start_sha})",
+        crate::winstart::NAME
+    ));
     // 2. Windows Hello (B2, Andy 11-26 10:1x; DECISION-win-hello-fallback-3e53b-1126): no key is
     //    made; AIB asks for Hello at each action that needs the owner. Not set up ⇒ the setup
     //    goes on and those actions stay closed (B3) until a PIN is set; no reinstall needed.
@@ -848,12 +907,13 @@ fn uninstall_with(
             }
         }
         ops.remove(&p.aib_new);
-        for f in [&p.exe, &p.prev, &p.new] {
+        // the starter is ours by its name in our folder (a link there was refused in step 0)
+        for f in [&p.exe, &p.prev, &p.new, &p.start, &p.start_new] {
             ops.remove(f);
         }
         // 3e53b REVIEW-winsetup-w2 L1: Windows does not delete a running program (Settings runs
         // this very aibd.exe), so what is left is looked at again and said as it is
-        let left: Vec<String> = [&p.exe, &p.prev, &p.new]
+        let left: Vec<String> = [&p.exe, &p.prev, &p.new, &p.start]
             .into_iter()
             .filter(|f| ops.exists(f))
             .map(|f| f.display().to_string())
@@ -969,6 +1029,25 @@ mod tests {
         user_path: RefCell<Option<(String, PathKind)>>,
         path_changes: RefCell<usize>,
         notes: RefCell<BTreeMap<PathBuf, String>>,
+        /// The starter carried is the empty stand-in of a debug build.
+        no_starter: bool,
+        /// write_new writes other bytes than it was given.
+        starter_garbled: bool,
+        /// Files written by write_new, by their SHA-256 (moved along by rename).
+        written: RefCell<BTreeMap<PathBuf, String>>,
+    }
+
+    const fn program() -> [u8; 2048] {
+        let mut a = [0u8; 2048];
+        a[0] = b'M';
+        a[1] = b'Z';
+        a
+    }
+    /// The stand-in starter's bytes.
+    static PROGRAM: [u8; 2048] = program();
+    fn program_sha() -> &'static str {
+        static SHA: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        SHA.get_or_init(|| crate::winstart::sha256_hex(&PROGRAM))
     }
 
     impl Fake {
@@ -1002,6 +1081,9 @@ mod tests {
             Ok(self.copy_sha.clone().unwrap_or_else(|| "aa".into()))
         }
         fn hash(&self, p: &Path) -> Result<String, String> {
+            if let Some(h) = self.written.borrow().get(p) {
+                return Ok(h.clone());
+            }
             if let Some(h) = self.hashes.get(p) {
                 return Ok(h.clone());
             }
@@ -1025,6 +1107,10 @@ mod tests {
             let mut f = self.files.borrow_mut();
             f.retain(|x| x != from && x != to);
             f.push(to.to_path_buf());
+            let mut w = self.written.borrow_mut();
+            if let Some(h) = w.remove(from) {
+                w.insert(to.to_path_buf(), h);
+            }
             Ok(())
         }
         fn hello_ready(&self) -> Result<(), String> {
@@ -1163,6 +1249,35 @@ mod tests {
             self.notes.borrow_mut().insert(p.to_path_buf(), t.into());
             Ok(())
         }
+        fn starter(&self) -> crate::winstart::Starter {
+            if self.no_starter {
+                return crate::winstart::Starter {
+                    bytes: &[],
+                    sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                    kind: "none",
+                };
+            }
+            crate::winstart::Starter {
+                bytes: &PROGRAM,
+                sha256: program_sha(),
+                kind: crate::winstart::KIND_REAL,
+            }
+        }
+        fn write_new(&self, to: &Path, bytes: &[u8]) -> Result<String, String> {
+            self.log(format!("write {}", to.display()));
+            if self.exists(to) {
+                return Err("exists".into());
+            }
+            self.files.borrow_mut().push(to.to_path_buf());
+            let sha = crate::winstart::sha256_hex(bytes);
+            let on_disk = if self.starter_garbled {
+                "garbled".to_string()
+            } else {
+                sha.clone()
+            };
+            self.written.borrow_mut().insert(to.to_path_buf(), on_disk);
+            Ok(sha)
+        }
     }
 
     fn here() -> Places {
@@ -1203,6 +1318,8 @@ mod tests {
             vec![
                 format!("copy dl/AIB-Setup.exe {}", p.new.display()),
                 format!("rename {} {}", p.new.display(), p.exe.display()),
+                format!("write {}", p.start_new.display()),
+                format!("rename {} {}", p.start_new.display(), p.start.display()),
                 "hello".to_string(),
                 format!("run AIB={CMD}"),
                 format!("lnk {}", Path::new("desk").join(SHORTCUT).display()),
@@ -1216,8 +1333,113 @@ mod tests {
             ],
             "reason: order"
         );
-        // one line per step, plus one per shortcut and two for aib
-        assert_eq!(lines.len(), 9, "reason: one line per step {lines:?}");
+        // one line per step, plus one for the starter, one per shortcut and two for aib
+        assert_eq!(lines.len(), 10, "reason: one line per step {lines:?}");
+    }
+
+    /// ebab8 15:06 / f163c R1 / 3e53b 15:05 point 1: an aibd without its no-window starter
+    /// (the empty stand-in of a debug build) installs nothing: no copy, no Run value.
+    #[test]
+    fn an_aibd_without_its_starter_installs_nothing() {
+        let f = Fake {
+            no_starter: true,
+            healthy_after: Some(3),
+            ..Fake::default()
+        };
+        let (r, lines) = go(&f);
+        let e = r.unwrap_err();
+        assert!(e.starts_with("installer_no_starter"), "reason: refused {e}");
+        assert!(
+            f.calls.borrow().is_empty(),
+            "reason: nothing_done {:?}",
+            f.calls.borrow()
+        );
+        assert!(f.run.borrow().is_empty(), "reason: no_run_value");
+        assert!(lines.is_empty(), "reason: no_step_said {lines:?}");
+    }
+
+    /// A starter that does not read back as the bytes fixed at build is not moved in, and the
+    /// sign-in entry is not touched.
+    #[test]
+    fn a_starter_that_reads_back_wrong_is_not_moved_in_and_the_run_value_is_left() {
+        let p = here();
+        let f = Fake {
+            starter_garbled: true,
+            healthy_after: Some(3),
+            ..Fake::default()
+        };
+        let (r, _) = go(&f);
+        let e = r.unwrap_err();
+        assert!(
+            e.starts_with("installer_starter_mismatch"),
+            "reason: refused {e}"
+        );
+        assert!(!f.exists(&p.start), "reason: not_moved_in");
+        assert!(!f.exists(&p.start_new), "reason: new_removed");
+        assert!(f.run.borrow().is_empty(), "reason: no_run_value");
+        assert!(!f.has("hello"), "reason: stopped_before_step_2");
+    }
+
+    /// The starter already there with the SHA-256 fixed at build is left as it is; one with
+    /// other bytes is replaced.
+    #[test]
+    fn the_starter_is_written_only_when_it_is_not_already_the_right_one() {
+        let p = here();
+        let mut hashes = BTreeMap::new();
+        hashes.insert(p.start.clone(), program_sha().to_string());
+        let f = Fake {
+            healthy_after: Some(3),
+            files: RefCell::new(vec![p.start.clone()]),
+            hashes,
+            ..Fake::default()
+        };
+        let (r, lines) = go(&f);
+        assert!(r.is_ok(), "reason: ok {r:?}");
+        assert!(
+            !f.has("write "),
+            "reason: not_rewritten {:?}",
+            f.calls.borrow()
+        );
+        assert!(
+            lines.iter().any(|l| l.contains(program_sha())),
+            "reason: said {lines:?}"
+        );
+        let mut hashes = BTreeMap::new();
+        hashes.insert(p.start.clone(), "old".to_string());
+        let f = Fake {
+            healthy_after: Some(3),
+            files: RefCell::new(vec![p.start.clone()]),
+            hashes,
+            ..Fake::default()
+        };
+        let (r, _) = go(&f);
+        assert!(r.is_ok(), "reason: ok {r:?}");
+        assert!(f.has("write "), "reason: rewritten");
+        assert_eq!(
+            f.hash(&p.start).unwrap(),
+            program_sha(),
+            "reason: right_bytes_in_place"
+        );
+    }
+
+    /// The starter or its new copy as a link ⇒ nothing installed (step 0).
+    #[test]
+    fn a_link_where_the_starter_goes_installs_nothing() {
+        let p = here();
+        for l in [p.start.clone(), p.start_new.clone()] {
+            let f = Fake {
+                links: vec![l.clone()],
+                ..Fake::default()
+            };
+            let (r, _) = go(&f);
+            let e = r.unwrap_err();
+            assert!(
+                e.starts_with("installer_path_redirected"),
+                "reason: link {} {e}",
+                l.display()
+            );
+            assert!(f.calls.borrow().is_empty(), "reason: nothing_done");
+        }
     }
 
     #[cfg(windows)]
@@ -1892,6 +2114,12 @@ mod tests {
         }
         fn note_write(&self, p: &Path, t: &str) -> Result<(), String> {
             self.0.note_write(p, t)
+        }
+        fn starter(&self) -> crate::winstart::Starter {
+            self.0.starter()
+        }
+        fn write_new(&self, to: &Path, bytes: &[u8]) -> Result<String, String> {
+            self.0.write_new(to, bytes)
         }
     }
 

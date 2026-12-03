@@ -209,5 +209,7 @@ pub mod verify_preview;
 pub mod verify_run;
 pub mod wake;
 pub mod winsetup;
+pub mod winstart;
+pub mod starter_rule;
 pub mod work_audit;
 pub mod workspace;
