@@ -129,7 +129,14 @@ fn archive_locked(host: &mut dyn ArchiveHost, tenant: &str, row: &Ct, op: &str, 
                 // pv15: without the page the block answers 404, not the 503 page; refused
                 // before the record, so nothing is changed (the owner reads "host setup is
                 // not ready, contact us")
-                if host.page_ready().is_err() {
+                // the owner's code stays the same; the reason goes to results/<op>.err
+                // (crate::worker_err; c2f0b / 3e53b N1: page missing, caddy cannot read it,
+                // or the entry did not answer)
+                if let Err(why) = host.page_ready() {
+                    eprintln!(
+                        "archive {}: platform_not_shielded: suspension page not ready: {why}",
+                        row.site
+                    );
                     return Done::Failed("platform_not_shielded");
                 }
                 let page =

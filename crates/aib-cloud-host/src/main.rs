@@ -146,6 +146,7 @@ mod speccmd;
 mod update;
 #[cfg(unix)]
 mod usagecmd;
+mod worker_err;
 
 use std::process::ExitCode;
 

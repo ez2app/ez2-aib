@@ -551,7 +551,7 @@ fn go_live(at: &WorkPlace, op: &str, job: &Job, go: &GoLive, does: &mut dyn Does
     if !left.is_empty() {
         eprintln!(
             "go-live {}: platform_not_shielded: {}",
-            go.domain,
+            go.site,
             left.join(", ")
         );
         return Done::Failed("platform_not_shielded");
@@ -1078,11 +1078,11 @@ impl Does for HostDoes {
                 ("domain", go.domain.clone()),
             ]),
             GoLiveEnd::Failed(code, why) => {
-                eprintln!("go-live {}: {code}: {why}", go.domain);
+                eprintln!("go-live {}: {code}: {why}", go.site);
                 Done::Failed(code)
             }
             GoLiveEnd::Left(why) => {
-                eprintln!("go-live {}: ENTRY LEFT: {why}", go.domain);
+                eprintln!("go-live {}: ENTRY LEFT: {why}", go.site);
                 Done::NeedsRecovery("golive_entry_left")
             }
         }
@@ -1326,7 +1326,20 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         read_policy: proof::read_host_policy,
         now: crate::probe::unix_now,
     };
-    match run(&at, op, &mut HostDoes)? {
+    // the gate starts this with stderr on /dev/null: the worker's own words go to
+    // results/<op>.err instead (pv15, ebab8 13:43), cut and masked at the end
+    let err = crate::worker_err::open(at.results, op, at.root_uid);
+    if let Some(f) = &err {
+        let _ = nix::unistd::dup2_stderr(f);
+    }
+    let out = run(&at, op, &mut HostDoes);
+    if err.is_some() {
+        if let Err(e) = &out {
+            eprintln!("site-op-run {op}: {e}");
+        }
+        crate::worker_err::finish(at.results, op);
+    }
+    match out? {
         Done::Succeeded(_) => Ok(0),
         _ => Ok(1),
     }
