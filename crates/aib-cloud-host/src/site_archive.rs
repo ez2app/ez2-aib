@@ -53,6 +53,9 @@ pub trait ArchiveHost {
     /// Shut down, or stopped hard when a shutdown does not end it (08de5 L5: the database
     /// inside gets its chance to close). `Ok` says which: `shutdown` or `stop`.
     fn stop(&mut self, ct: u32) -> Result<&'static str, String>;
+    /// Whether the entry can serve the suspension page ([`crate::probe::edge_page_ready`]):
+    /// asked before anything changes, only when the suspension block is to be put in.
+    fn page_ready(&mut self) -> Result<(), String>;
     /// The edge configuration.
     fn entry(&mut self) -> Result<String, String>;
     /// The edge configuration replaced, validated and reloaded; put back when it does not
@@ -123,6 +126,12 @@ fn archive_locked(host: &mut dyn ArchiveHost, tenant: &str, row: &Ct, op: &str, 
         match aib_cloud::site::caddy_block_is_suspended(&entry, &row.site) {
             Ok(true) => None,
             Ok(false) => {
+                // pv15: without the page the block answers 404, not the 503 page; refused
+                // before the record, so nothing is changed (the owner reads "host setup is
+                // not ready, contact us")
+                if host.page_ready().is_err() {
+                    return Done::Failed("platform_not_shielded");
+                }
                 let page =
                     aib_cloud::site::caddy_block_suspended(&spec, crate::probe::SUSPENDED_PAGE);
                 match aib_cloud::site::caddy_swap_block(&entry, &row.site, &page) {
@@ -334,6 +343,10 @@ impl ArchiveHost for HostArchive {
         pct(&["stop", &ct], 180).map(|_| "stop")
     }
 
+    fn page_ready(&mut self) -> Result<(), String> {
+        crate::probe::edge_page_ready(crate::probe::SUSPENDED_PAGE)
+    }
+
     fn entry(&mut self) -> Result<String, String> {
         crate::probe::edge_caddyfile()
     }
@@ -393,6 +406,13 @@ mod tests {
             }
             self.status = "stopped".into();
             Ok("shutdown")
+        }
+        fn page_ready(&mut self) -> Result<(), String> {
+            self.calls.push("page".into());
+            if self.fail == "page" {
+                return Err("no page".into());
+            }
+            Ok(())
         }
         fn entry(&mut self) -> Result<String, String> {
             Ok(self.entry.clone())
@@ -470,6 +490,7 @@ mod tests {
             vec![
                 "lock",
                 "record s-aaaaaa",
+                "page",
                 "archive_record \"archiving\"",
                 "write_entry",
                 "stop 115",
@@ -592,6 +613,28 @@ mod tests {
                 "reason: archive_fail_{fail}"
             );
         }
+    }
+
+    #[test]
+    fn a_missing_suspension_page_refuses_before_anything_changes() {
+        let mut h = fake("t-4my9g4");
+        h.fail = "page";
+        let done = archive(&mut h, "t-4my9g4", &row(), "op1", NOW);
+        assert_eq!(
+            done,
+            Done::Failed("platform_not_shielded"),
+            "reason: archive_page_missing_refused"
+        );
+        assert_eq!(
+            h.calls,
+            vec!["lock", "record s-aaaaaa", "page", "unlock"],
+            "reason: archive_page_missing_nothing_changed"
+        );
+        assert_eq!(h.entry, ENTRY, "reason: archive_page_missing_entry_kept");
+        assert!(
+            h.archived.is_none(),
+            "reason: archive_page_missing_no_record"
+        );
     }
 
     #[test]

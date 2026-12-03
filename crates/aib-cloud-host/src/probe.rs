@@ -1024,6 +1024,26 @@ pub(crate) const EDGE_CT: &str = "101";
 pub(crate) const CADDYFILE: &str = "/etc/caddy/Caddyfile";
 pub(crate) const SUSPENDED_PAGE: &str = "/srv/errors/suspended.html";
 
+/// `pct` arguments that succeed only when `page` is a non-empty regular file the `caddy`
+/// account can read inside the entry CT (pv15, ebab8 12-03 12:43): the suspension block points
+/// every request of the site at the page, and a missing or unreadable one answers 404 / 403
+/// instead of the 503 page, with nothing to stop the archive or the suspension before.
+pub(crate) fn edge_page_ready_argv(page: &str) -> Vec<&str> {
+    vec![
+        "exec", EDGE_CT, "--", "runuser", "-u", "caddy", "--", "test", "-f", page, "-a", "-s",
+        page, "-a", "-r", page,
+    ]
+}
+
+/// Whether the entry can serve `page` ([`edge_page_ready_argv`]); `Err` says why not.
+pub(crate) fn edge_page_ready(page: &str) -> Result<(), String> {
+    let mut cmd = Command::new("pct");
+    cmd.args(edge_page_ready_argv(page));
+    run_capture(&mut cmd, Duration::from_secs(15))
+        .map(|_| ())
+        .map_err(|e| format!("the entry cannot serve {page} as the caddy account: {e}"))
+}
+
 /// Read one site record. The CLI code is validated before it touches a path (c477a #585 L3:
 /// `../` would otherwise walk out of the records dir) and must equal the record's own `site`,
 /// so the Caddy block we swap and the spec we render always belong to the same site.
@@ -1257,6 +1277,11 @@ fn cmd_site_suspend(args: &[String], suspend: bool) -> Result<u8, String> {
             let now = caddy_block_is_suspended(&current, &code).map_err(|e| e.to_string())?;
             if now == suspend {
                 return Ok(None);
+            }
+            // pv15: the page the suspension block serves is there first; nothing changed yet
+            if suspend {
+                edge_page_ready(SUSPENDED_PAGE)
+                    .map_err(|e| format!("{e}; {code} was not suspended"))?;
             }
             let block = if suspend {
                 caddy_block_suspended(&spec, SUSPENDED_PAGE)
@@ -1570,6 +1595,33 @@ pub fn main(args: &[String]) -> Result<u8, String> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// pv15: the page check asks inside the entry CT, as the caddy account, for a non-empty
+    /// regular file it can read — the three tests on the one page, nothing run as root.
+    #[test]
+    fn the_page_check_asks_the_entry_as_caddy() {
+        let argv = edge_page_ready_argv(SUSPENDED_PAGE);
+        assert_eq!(
+            argv[..7],
+            ["exec", EDGE_CT, "--", "runuser", "-u", "caddy", "--"],
+            "reason: page_check_as_caddy_in_entry"
+        );
+        assert_eq!(
+            argv[7..],
+            [
+                "test",
+                "-f",
+                SUSPENDED_PAGE,
+                "-a",
+                "-s",
+                SUSPENDED_PAGE,
+                "-a",
+                "-r",
+                SUSPENDED_PAGE
+            ],
+            "reason: page_check_file_nonempty_readable"
+        );
+    }
 
     /// 90856 11-29: a group is ended by killpg itself; its end takes its own processes (the
     /// child of the child too) and leaves another group's and this one alone.
