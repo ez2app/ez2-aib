@@ -10,6 +10,8 @@
 //! before anyone is asked; a template for a host seat is not taken. Its own binary: the owner is
 //! set once, before aibd starts.
 
+#[path = "support/handoff_note.rs"]
+mod handoff_note;
 #[path = "support/seat_input_harness.rs"]
 mod harness;
 #[path = "support/host_seat_open.rs"]
@@ -113,11 +115,12 @@ async fn a_host_seat_started_again_from_the_page_asks_the_owner_each_time() {
     );
 
     // 清對話 is its own ask: its ticket does not restart the seat
+    let at = handoff_note::said(dir.path(), &h);
     let asked = n.load(Ordering::SeqCst);
     let r = act(
         &d,
         &page,
-        json!({"type": "seat_clear", "seat_id": h, "handoff_at": "2026-11-29T09:00:00Z",
+        json!({"type": "seat_clear", "seat_id": h, "handoff_at": at,
                "idem_key": "hr-c1"}),
     )
     .await;
@@ -196,11 +199,12 @@ async fn a_host_seat_started_again_from_the_page_asks_the_owner_each_time() {
     );
 
     // 清對話 on the running host seat: asked before anything is stopped
+    let at = handoff_note::said(dir.path(), &h);
     let asked = n.load(Ordering::SeqCst);
     let r = act(
         &d,
         &page,
-        json!({"type": "seat_clear", "seat_id": h, "handoff_at": "2026-11-29T09:00:00Z",
+        json!({"type": "seat_clear", "seat_id": h, "handoff_at": at,
                "idem_key": "hr-c2"}),
     )
     .await;
