@@ -8,8 +8,9 @@
 //! It leaves when the seat has ended and no child is left, with the seat's exit: its code, or
 //! the same signal raised on itself. The stop's scans see the orphans under the recorded root
 //! (the reaper), so lineage is not needed. TERM / INT / HUP are blocked in it (not handled):
-//! a group signal ends the seat and the reaper stays to reap; children start with an empty
-//! mask (std resets it). Anywhere but Linux nothing is wrapped.
+//! a group signal ends the seat and the reaper stays to reap. The seat is started with an
+//! empty mask and those signals (and PIPE) at default, set in the spawn itself: std passes the
+//! mask on (90856 lin d7cdbd2e40). Anywhere but Linux nothing is wrapped.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -124,21 +125,20 @@ fn run(args: &[OsString]) -> u8 {
     } else {
         say(&mut report, "OFF:subreaper");
     }
-    let Ok(seat) = std::process::Command::new(program).args(rest).spawn() else {
+    let Some(root) = spawn_seat(program, rest) else {
         return NOT_STARTED;
     };
-    let Ok(raw) = i32::try_from(seat.id()) else {
+    let Ok(seat_id) = u32::try_from(root.as_raw()) else {
         return NOT_STARTED;
     };
-    let start = start_of(seat.id()).unwrap_or(0);
-    let root = nix::unistd::Pid::from_raw(raw);
-    // the seat is waited for below with everything adopted; its Child is never waited on
+    let start = start_of(seat_id).unwrap_or(0);
+    // the seat is waited for below with everything adopted
     let mut end = None;
     loop {
         match waitpid(None, None) {
             Ok(s) if s.pid() == Some(root) => {
                 // C1: aibd knows at once, not when the last adopted one ends
-                say(&mut report, &exited_line(seat.id(), start, &s));
+                say(&mut report, &exited_line(seat_id, start, &s));
                 end = Some(s);
             }
             Ok(_) | Err(Errno::EINTR) => {}
@@ -158,6 +158,59 @@ fn run(args: &[OsString]) -> u8 {
         }
         _ => NOT_STARTED,
     }
+}
+
+/// The signals the seat starts with unblocked and at their default action: the reaper's own
+/// block (TERM / INT / HUP) and the Rust runtime's ignored PIPE.
+#[cfg(target_os = "linux")]
+fn seat_defaults() -> nix::sys::signal::SigSet {
+    use nix::sys::signal::{SigSet, Signal};
+    let mut s = SigSet::empty();
+    for sig in [
+        Signal::SIGTERM,
+        Signal::SIGINT,
+        Signal::SIGHUP,
+        Signal::SIGPIPE,
+    ] {
+        s.add(sig);
+    }
+    s
+}
+
+/// 90856 lin d7cdbd2e40: std's `Command` passes the parent's signal mask on (Rust 1.99.1
+/// "inherit the signal mask from the parent"), so the seat and every grandchild that never
+/// waits for a child (dash resets its mask only after a wait) kept the reaper's TERM / INT /
+/// HUP block, and a stop's SIGTERM never reached them. The seat is started with
+/// `posix_spawnp` and an empty mask, those signals at their default; argv / env as bytes
+/// (non-UTF-8 kept), the PATH search as `Command`. `None` = not started.
+#[cfg(target_os = "linux")]
+fn spawn_seat(program: &OsString, rest: &[OsString]) -> Option<nix::unistd::Pid> {
+    use nix::spawn::{posix_spawnp, PosixSpawnAttr, PosixSpawnFileActions, PosixSpawnFlags};
+    use nix::sys::signal::SigSet;
+    use std::ffi::CString;
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let c = |o: &std::ffi::OsStr| CString::new(o.as_bytes()).ok();
+    let path = c(program)?;
+    let mut argv = vec![path.clone()];
+    for a in rest {
+        argv.push(c(a)?);
+    }
+    let mut envp = Vec::new();
+    for (k, v) in std::env::vars_os() {
+        let mut kv = k.into_vec();
+        kv.push(b'=');
+        kv.extend(v.into_vec());
+        envp.push(CString::new(kv).ok()?);
+    }
+    let mut attr = PosixSpawnAttr::init().ok()?;
+    attr.set_sigmask(&SigSet::empty()).ok()?;
+    attr.set_sigdefault(&seat_defaults()).ok()?;
+    attr.set_flags(
+        PosixSpawnFlags::POSIX_SPAWN_SETSIGMASK | PosixSpawnFlags::POSIX_SPAWN_SETSIGDEF,
+    )
+    .ok()?;
+    let actions = PosixSpawnFileActions::init().ok()?;
+    posix_spawnp(&path, &actions, &attr, &argv, &envp).ok()
 }
 
 /// `exited <pid> <start> code <n>` / `exited <pid> <start> sig <n>`.
@@ -497,6 +550,28 @@ mod tests {
         }
         let s = "77 (a ) b) S 1 77 77 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 4242 1 2";
         assert_eq!(parse_stat(s), Some(("S".to_string(), 4242)));
+    }
+
+    /// f163c / ebab8 21:17: a stop without lineage frees the slot only on ON + DONE. A
+    /// `done` after OFF:dumpable (the seat could write the pipe) or OFF:subreaper (the
+    /// orphans went to PID 1) is no ON: tree.rs keeps lineage_unavailable.
+    #[test]
+    fn done_after_an_off_is_never_on_and_on_then_done_is_both() {
+        for off in ["OFF:dumpable", "OFF:subreaper"] {
+            let r = Reports::new(Box::new(|_| {}));
+            r.line(off);
+            r.line(DONE);
+            assert!(r.done(std::time::Duration::ZERO), "{off}");
+            assert!(
+                !r.on(std::time::Duration::ZERO),
+                "reason: done_after_off_taken {off}"
+            );
+        }
+        let r = Reports::new(Box::new(|_| {}));
+        r.line(ON);
+        r.line(DONE);
+        assert!(r.on(std::time::Duration::ZERO), "reason: on_lost");
+        assert!(r.done(std::time::Duration::ZERO), "reason: done_lost");
     }
 
     #[test]

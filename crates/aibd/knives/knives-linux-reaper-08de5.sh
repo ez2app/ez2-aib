@@ -75,6 +75,19 @@ ll crates/aibd/src/platform/reaper.rs \
    '        return Some(PathBuf::from(LINUX_SELF_EXE));' \
    '        { let _ = LINUX_SELF_EXE; return std::env::current_exe().ok(); } // knife' \
    the_reaper_program_is_proc_self_exe_on_linux
-# C2 (seat starts with no signal blocked) has its test (the_seat_starts_with_no_signal_blocked) but
-# no knife: std clears the child's mask on every spawn path, so no change in this code can
-# leave it blocked (told to 3e53b).
+# LR14 (90856 lin d7cdbd2e40) the seat inherits the reaper's TERM / INT / HUP block (std passes
+# the mask on; the spawn must set it empty)
+lr crates/aibd/src/platform/reaper.rs \
+   '        PosixSpawnFlags::POSIX_SPAWN_SETSIGMASK | PosixSpawnFlags::POSIX_SPAWN_SETSIGDEF,' \
+   '        PosixSpawnFlags::POSIX_SPAWN_SETSIGDEF, // knife' \
+   a_double_forked_setsid_grandchild_is_adopted_stopped_reaped_and_observed_clean
+# LR15 (f163c r1 L1) the seat inherits the Rust runtime's ignored PIPE (no SETSIGDEF)
+lr crates/aibd/src/platform/reaper.rs \
+   '        PosixSpawnFlags::POSIX_SPAWN_SETSIGMASK | PosixSpawnFlags::POSIX_SPAWN_SETSIGDEF,' \
+   '        PosixSpawnFlags::POSIX_SPAWN_SETSIGMASK, // knife' \
+   the_seat_starts_with_no_signal_blocked
+# LR16 (f163c / ebab8 21:17) any first line is taken as ON, so a DONE after OFF frees the slot
+ll crates/aibd/src/platform/reaper.rs \
+   '        g.first == Some(true)' \
+   '        g.first.is_some() // knife' \
+   done_after_an_off_is_never_on_and_on_then_done_is_both
