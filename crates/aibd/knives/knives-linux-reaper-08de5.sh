@@ -91,3 +91,9 @@ ll crates/aibd/src/platform/reaper.rs \
    '        g.first == Some(true)' \
    '        g.first.is_some() // knife' \
    done_after_an_off_is_never_on_and_on_then_done_is_both
+# LR17 (f163c / ebab8 21:19) no reaper's reports is taken as ON: a not-needed lineage without a reaper reads as adopted
+python3 -I scripts/knife.py crates/aibd/src/platform/tree.rs \
+   '            .is_some_and(|r| r.on(Duration::from_secs(2)));' \
+   '            .map_or(true, |r| r.on(Duration::from_secs(2))); // knife' \
+   --expect-fail not_needed_without_a_reapers_reports_stays_lineage_unavailable \
+   -- cargo test -p aibd --locked --test tree not_needed_without_a_reapers_reports_stays_lineage_unavailable
