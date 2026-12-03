@@ -1494,7 +1494,7 @@ mod tests {
             if a.contains("caddy adapt") {
                 return self.adapt.clone().ok_or_else(|| "adapt failed".to_owned());
             }
-            if a.contains("caddy validate") || a.contains("rm -f") || a.contains("install -o caddy")
+            if a.contains("caddy validate") || a.contains("rm -f") || a.contains("runuser -u caddy")
             {
                 return Ok(String::new());
             }
@@ -2202,6 +2202,79 @@ mod tests {
         }
     }
 
+    /// (3e53b / c2f0b M2, 12-03) the look at a health log already there, run for real: a plain
+    /// file of the owner, 0640, one link passes; a link, a second hard link, another owner
+    /// (root's, as a root validate would leave it), another mode or no file stops, and nothing
+    /// is changed. Linux only: GNU `stat -c`, as in the entry.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_health_log_already_there_passes_only_as_caddys_plain_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let id = |a: &str| {
+            let o = std::process::Command::new("id").arg(a).output().unwrap();
+            String::from_utf8(o.stdout).unwrap().trim().to_owned()
+        };
+        let (user, group) = (id("-un"), id("-gn"));
+        let base = std::env::temp_dir().join(format!("healthlog-look-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        struct Wipe(std::path::PathBuf);
+        impl Drop for Wipe {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Wipe(base);
+        let look = |f: &std::path::Path, user: &str| {
+            let script = format!(
+                "f='{}'; {}",
+                f.display(),
+                aib_cloud::shield::health_log_check(user, &group)
+            );
+            let o = std::process::Command::new("sh")
+                .args(["-c", &script])
+                .output()
+                .unwrap();
+            (
+                o.status.code(),
+                String::from_utf8_lossy(&o.stderr).into_owned(),
+            )
+        };
+        let ok = dir.0.as_path().join("ok.log");
+        std::fs::write(&ok, "").unwrap();
+        std::fs::set_permissions(&ok, std::fs::Permissions::from_mode(0o640)).unwrap();
+        assert_eq!(look(&ok, &user).0, Some(0), "reason: plain_file_passes");
+        let before = std::fs::metadata(&ok).unwrap();
+        let link = dir.0.as_path().join("link.log");
+        std::os::unix::fs::symlink(&ok, &link).unwrap();
+        let (rc, why) = look(&link, &user);
+        assert_eq!(rc, Some(1), "reason: symlink_refused");
+        assert!(
+            why.contains("nothing was changed"),
+            "reason: symlink_says_why {why}"
+        );
+        let hard = dir.0.as_path().join("hard.log");
+        std::fs::hard_link(&ok, &hard).unwrap();
+        assert_eq!(look(&hard, &user).0, Some(1), "reason: hardlink_refused");
+        std::fs::remove_file(&hard).unwrap();
+        assert_eq!(look(&ok, "root").0, Some(1), "reason: other_owner_refused");
+        let wide = dir.0.as_path().join("wide.log");
+        std::fs::write(&wide, "").unwrap();
+        std::fs::set_permissions(&wide, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(look(&wide, &user).0, Some(1), "reason: other_mode_refused");
+        assert_eq!(
+            look(&dir.0.as_path().join("none.log"), &user).0,
+            Some(1),
+            "reason: missing_refused"
+        );
+        let after = std::fs::metadata(&ok).unwrap();
+        assert_eq!(
+            (before.permissions().mode(), after.len()),
+            (after.permissions().mode(), 0),
+            "reason: look_changes_nothing"
+        );
+    }
+
     /// (90856 12-03 10:3x) the health log is made Caddy's before the root validate, only when
     /// the new configuration keeps it; a failure there changes nothing and validates nothing.
     #[test]
@@ -2213,10 +2286,7 @@ mod tests {
             fail: "",
         };
         edge_write_kept_as(&mut r, &with, "").expect("reason: with_log_written");
-        let prep = r
-            .calls
-            .iter()
-            .position(|c| c.contains("install -o caddy -g caddy -m 0640"));
+        let prep = r.calls.iter().position(|c| c.contains("runuser -u caddy"));
         let validate = r.calls.iter().position(|c| c.contains("caddy validate"));
         assert!(
             prep.is_some() && validate.is_some() && prep < validate,
@@ -2225,7 +2295,7 @@ mod tests {
         );
         let mut r = EdgeLog {
             calls: Vec::new(),
-            fail: "install -o caddy",
+            fail: "runuser -u caddy",
         };
         assert!(
             edge_write_kept_as(&mut r, &with, "").is_err(),
@@ -2392,7 +2462,7 @@ mod tests {
                     }
                 }
                 ["rm", "-f", _] | ["systemctl", "reload", "caddy"] => Ok(String::new()),
-                ["sh", "-c", c] if c.contains("install -o caddy") => Ok(String::new()),
+                ["sh", "-c", c] if c.contains("runuser -u caddy") => Ok(String::new()),
                 ["cp", "-a", from, to] if *from == CADDYFILE => {
                     self.kept.push(((*to).to_owned(), self.now()));
                     Ok(String::new())

@@ -75,18 +75,39 @@ pub const HEALTH_LOG: [&str; 8] = [
 /// The file [`HEALTH_LOG`] writes; the same path as its `output file` line.
 pub const HEALTH_LOG_FILE: &str = "/var/log/caddy/ez2-health.log";
 
-/// (90856 12-03 10:3x, caddy v2.11.9 measured) What the entry's writers run inside the entry
-/// before `caddy validate` when the new configuration keeps [`HEALTH_LOG`]: `validate` runs as
-/// root and opens the log, so a missing file would be made root's and the reload after it
-/// refused (`permission denied`), and every later reload too. The file is made, or left, as
-/// Caddy's own (caddy:caddy 0640) first. `None` when the configuration has no health log:
-/// nothing is touched.
+/// The user Caddy runs as in the entry, who owns [`HEALTH_LOG_FILE`].
+pub const HEALTH_LOG_USER: &str = "caddy";
+
+/// (90856 12-03 10:3x, caddy v2.11.9 measured; 3e53b / c2f0b M1-M2, ebab8 10:35) What the
+/// entry's writers run inside the entry before `caddy validate` when the new configuration
+/// keeps [`HEALTH_LOG`]: `validate` runs as root and opens the log, so a missing file would be
+/// made root's and the reload after it refused (`permission denied`), and every later reload
+/// too. A missing file is made by Caddy's own user (umask 037: 0640); root writes, chowns and
+/// chmods nothing in that folder, which Caddy's user can write (a link it put there would
+/// carry root's change elsewhere). A file already there is looked at without following a
+/// link and must be a plain file, Caddy's, 0640, one link; anything else stops the write with
+/// why, and nothing is mended. `None` when the configuration has no health log: nothing runs.
+///
+/// Left open (c2f0b L, next version): between this look and validate's open, Caddy's user
+/// could still put a link in the file's place; validate only opens it to create, writing
+/// nothing, and that needs Caddy's user in the entry already taken.
 pub fn health_log_prepare(caddyfile: &str) -> Option<String> {
     caddyfile.lines().any(|l| l == HEALTH_LOG[1]).then(|| {
+        let u = HEALTH_LOG_USER;
         alloc::format!(
-            "f={HEALTH_LOG_FILE}; [ -e \"$f\" ] || install -o caddy -g caddy -m 0640 /dev/null \"$f\"; chown caddy:caddy \"$f\" && chmod 0640 \"$f\""
+            "f={HEALTH_LOG_FILE}; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u {u} -- sh -c 'umask 037; : >> \"$1\"' sh \"$f\" || exit 1; fi; {}",
+            health_log_check(u, u)
         )
     })
+}
+
+/// The look at `$f` [`health_log_prepare`] ends with: not a link, a plain file, owned by
+/// `user:group`, mode 0640, one link; else a reason on stderr and exit 1. `stat` without `-L`
+/// reads the name itself, never what a link points at.
+pub fn health_log_check(user: &str, group: &str) -> String {
+    alloc::format!(
+        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '%U:%G %a %h' -- \"$f\")\" != '{user}:{group} 640 1' ]; then echo \"health log $f is not a plain {user}:{group} 0640 file with one link; nothing was changed\" >&2; exit 1; fi"
+    )
 }
 
 /// The one folder the health block serves.
@@ -1356,9 +1377,16 @@ mod tests {
         let prep = health_log_prepare(&g).expect("reason: prep_with_log");
         assert_eq!(
             prep,
-            "f=/var/log/caddy/ez2-health.log; [ -e \"$f\" ] || install -o caddy -g caddy -m 0640 /dev/null \"$f\"; chown caddy:caddy \"$f\" && chmod 0640 \"$f\"",
+            "f=/var/log/caddy/ez2-health.log; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u caddy -- sh -c 'umask 037; : >> \"$1\"' sh \"$f\" || exit 1; fi; if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '%U:%G %a %h' -- \"$f\")\" != 'caddy:caddy 640 1' ]; then echo \"health log $f is not a plain caddy:caddy 0640 file with one link; nothing was changed\" >&2; exit 1; fi",
             "reason: prep_shape"
         );
+        // root makes, chowns, chmods nothing in Caddy's folder (3e53b / c2f0b M1)
+        for root_write in ["install ", "chown", "chmod", "touch", "> \"$f\"", "rm "] {
+            assert!(
+                !prep.contains(root_write),
+                "reason: root_writes_nothing {root_write}"
+            );
+        }
         let old = g.replacen(&(HEALTH_LOG.join("\n") + "\n"), "", 1);
         assert_eq!(
             health_log_prepare(&old),

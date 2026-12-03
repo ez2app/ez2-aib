@@ -2030,15 +2030,13 @@ mod tests {
         let with = "(ez2_whitelabel) {\n}\n\nh.example.test {\n\timport ez2_whitelabel\n\tlog {\n\t\toutput file /var/log/caddy/ez2-health.log {\n\t\t\troll_size 1MiB\n\t\t\troll_keep 3\n\t\t\tmode 0640\n\t\t}\n\t\tformat json\n\t}\n\trespond 404\n}\n";
         let (r, calls, _) = edge_apply_fake(with, "");
         assert!(r.is_ok(), "reason: with_log_applied {r:?}");
-        let prep = calls
-            .iter()
-            .position(|c| c.contains("install -o caddy -g caddy -m 0640"));
+        let prep = calls.iter().position(|c| c.contains("runuser -u caddy"));
         let validate = calls.iter().position(|c| c.contains("caddy validate"));
         assert!(
             prep.is_some() && validate.is_some() && prep < validate,
             "reason: prep_before_validate {calls:?}"
         );
-        let (r, calls, _) = edge_apply_fake(with, "install -o caddy");
+        let (r, calls, _) = edge_apply_fake(with, "runuser -u caddy");
         assert!(r.is_err(), "reason: prep_failure_refused");
         assert!(
             !calls
