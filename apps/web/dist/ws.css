@@ -2447,3 +2447,5 @@ label.rvr{cursor:pointer}
 .ezq{display:flex;flex-direction:column;gap:4px;min-width:0;padding:9px 11px;border:1px solid var(--line);border-radius:9px}.ezq>span{font-size:11.5px;color:var(--dim)}.ezq>b{font-size:13px;font-weight:600;color:var(--text);overflow-wrap:anywhere}.ezq small{font-size:11px;color:var(--dim)}
 .ezq.warn>b{color:var(--orange)}.ezq.bad>b{color:var(--red)}
 .ezdl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:2px 0;font-size:12px}.ezdl dt{color:var(--dim)}.ezdl dd{margin:0;color:var(--text);text-align:right;overflow-wrap:anywhere}
+.msg.sysn .sysl{background:none;border:0;padding:0;font:inherit;color:var(--text);text-decoration:underline;cursor:pointer}
+.tf[data-tfull]{cursor:pointer}

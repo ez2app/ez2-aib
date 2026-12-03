@@ -20,8 +20,8 @@ wt '        &["config", "--worktree", "core.hooksPath", &hooks_s],' \
    '        &["config", "--worktree", "core.askPass", &hooks_s], // knife' \
    a_tree_opens_without_hooks_and_what_is_left_is_counted_before_it_goes
 # WT3 a tree whose settings changed since the fingerprint still opens
-wt '        Ok(now) if &now == registered => Ok(()),' \
-   '        Ok(now) if &now == registered || true => Ok(()), // knife' \
+wt '            if same || same_older {' \
+   '            if same || same_older || true { // knife' \
    a_tree_whose_settings_moved_is_refused_and_an_equal_one_opens
 # WT4 a top settings file linked to somewhere else is read through
 wt '        if meta.file_type().is_symlink() {' \
@@ -60,14 +60,15 @@ wt "    let mut nested: Vec<&str> = listed.split('\\0').filter(|r| r.contains('/
    "    let mut nested: Vec<&str> = listed.split('\\0').filter(|r| r.contains('/') && false).collect(); // knife" \
    a_claude_md_in_a_sub_folder_is_listed_and_a_new_one_is_caught
 # WT13 the shared .git/config changing goes unseen — 5d33a L2
-wt '    m.git_config = sha12(&config_but_aibds_own(&cfg));' \
-   '    m.git_config = sha12(&config_but_aibds_own(&cfg)[..0]); // knife' \
+wt '    m.git_config = config_hash(&cfg_path, hooks)?;' \
+   '    m.git_config = config_hash(&cfg_path, hooks).map(|_| String::new())?; // knife' \
    the_shared_git_config_changing_is_caught
 # WT14 the key aibd writes into the shared config when it opens a tree counts as a seat's
-# change, so the second seat of a repo is refused (b4297 11-19 wiring)
+# change, so the second seat of a repo is refused (b4297 11-19 wiring); since 08de5 12-03 this is
+# the older hash's input (a repo registered before the git-listed hash); RC7 is the same for the new one
 wt '        if t == "[extensions]" || t == "worktreeconfig=true" {' \
    '        if false && (t == "[extensions]" || t == "worktreeconfig=true") { // knife' \
-   a_second_tree_of_the_same_repo_still_matches_what_was_registered
+   a_repo_registered_with_the_older_hash_still_opens_until_its_config_changes
 # WT15 an archived seat's tree is taken away with uncommitted work in it (b4297 11-20 collect)
 wt '    if left.uncommitted > 0 {' \
    '    if false && left.uncommitted > 0 { // knife' \

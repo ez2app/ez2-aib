@@ -414,6 +414,19 @@ pub async fn dgrs_restart_gate(
         }
         Step::Ask => {}
     }
+    // 3e53b FINDING-ask-before-precheck 2: with the page's dgrs switch off the act refuses after
+    // the fingerprint anyway (restart, model, clear): said now, nobody asked
+    if dgrs_off_here(meta.mode.as_deref(), crate::seat_input::dgrs_input_on()) {
+        return Some(
+            (
+                StatusCode::FORBIDDEN,
+                Json(json!({"code": "dgrs_needs_switch",
+                    "message": "this machine has not turned dgrs seats on for the page (AIBD_SEAT_INPUT_DGRS=1)",
+                    "request_id": crate::guard::request_id()})),
+            )
+                .into_response(),
+        );
+    }
     let a = if page_owner(meta.mode.as_deref()) == PageOwner::Host {
         // c2f0b DESIGN-host-reopen-owner r1 / 3e53b condition 1: the hosts read again and checked
         // as at the open, before anything is asked; one that is not ⇒ refused, nobody asked
@@ -535,6 +548,11 @@ pub enum GateAct {
     Model,
     /// 清對話 (seat_clear): stops a running seat, starts it on a new conversation
     Clear,
+}
+
+/// A dgrs seat while this machine keeps the page's dgrs switch off: no act of the page starts it.
+fn dgrs_off_here(mode: Option<&str>, dgrs_on: bool) -> bool {
+    mode == Some("dgrs") && !dgrs_on
 }
 
 fn gate_step(act: GateAct, mode: Option<&str>, archived: bool, runs: bool) -> Step {
@@ -682,6 +700,14 @@ pub async fn register(st: AppState, body: Value, by: String) -> Response {
     )
     .await;
     Json(json!({"done": true, "name": c.name})).into_response()
+}
+
+/// Before the open's fingerprint (3e53b 18:18): the repo's settings are what was registered, so a
+/// changed repo is refused at once and no fingerprint is spent on an open that cannot happen.
+/// [`prepare_tree`] checks again after the fingerprint.
+pub fn settings_unchanged(repo: &Repo, hooks: &Path) -> Result<(), &'static str> {
+    std::fs::create_dir_all(hooks).map_err(|_| "hooks")?;
+    seat_worktree::check_unchanged(&repo.manifest, Path::new(&repo.path), hooks)
 }
 
 /// After the open's fingerprint: the repo's settings are what was registered (else

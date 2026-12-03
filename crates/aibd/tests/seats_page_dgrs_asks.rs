@@ -9,6 +9,8 @@
 //! A safe seat is not asked. Its own binary: the owner (a fake presence that says yes and
 //! counts) and the dgrs switch are set once, before aibd starts.
 
+#[path = "support/handoff_note.rs"]
+mod handoff_note;
 #[path = "support/seat_input_harness.rs"]
 mod harness;
 use harness::{seat_dir, Daemon};
@@ -191,9 +193,28 @@ async fn a_dgrs_seat_starts_from_the_page_only_through_the_owner() {
     assert_ne!(me["model"], "sonnet", "reason: model_written_unasked {me}");
 
     // (L2) 清對話 on a running dgrs seat: asked before anything is stopped
+    // 清對話 with no handoff said: refused before the window (3e53b FINDING-ask-before-precheck 2)
     let asked = n.load(Ordering::SeqCst);
     let r = post(json!({"type": "seat_clear", "seat_id": seat,
-                        "handoff_at": "2026-11-23T03:00:00Z", "idem_key": "a11-c1"}))
+                        "handoff_at": "2026-11-23T03:00:00Z", "idem_key": "a11-c0"}))
+    .await;
+    assert_eq!(
+        r.code, 409,
+        "reason: clear_without_handoff_asked {}",
+        r.body
+    );
+    assert_eq!(r.json["code"], "no_handoff", "{}", r.body);
+    assert!(r.json.get("ticket").is_none(), "{}", r.body);
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert_eq!(
+        n.load(Ordering::SeqCst),
+        asked,
+        "reason: window_for_a_clear_with_no_handoff"
+    );
+    let at = handoff_note::said(dir.path(), &seat);
+    let asked = n.load(Ordering::SeqCst);
+    let r = post(json!({"type": "seat_clear", "seat_id": seat,
+                        "handoff_at": at, "idem_key": "a11-c1"}))
     .await;
     assert_eq!(r.code, 202, "reason: dgrs_clear_unasked {}", r.body);
 

@@ -246,14 +246,11 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
         );
     }
     // A11 r1 L2: a new conversation starts a dgrs seat again with no sandbox: the owner first,
-    // before the key is claimed or anything stopped
+    // before the key is claimed or anything stopped (a used key is only read before that, and
+    // answered from its row with no window; c2f0b N1 on 1a28f6edf1)
     let ticket = body.get("ticket").and_then(Value::as_str);
     let asker = format!("page:{}", hex8(&page.digest));
     let gate = crate::repos::GateAct::Clear;
-    if let Some(r) = crate::repos::dgrs_restart_gate(&st, seat_id, ticket, asker, gate, None).await
-    {
-        return r;
-    }
     let mut rest = body.clone();
     if let Some(o) = rest.as_object_mut() {
         o.remove("idem_key");
@@ -264,23 +261,37 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
         key: key.to_owned(),
         request: crate::idem::request_digest(&rest),
     };
+    // a key already used is answered from its row first, read only: a replay of a done clear
+    // (whose handoff is used up) or a conflict asks no window and checks nothing again (3e53b
+    // 19:0x); the claim below still decides a key that comes in between
+    let (store, k) = (st.store.clone(), idem.clone());
+    let seen = tokio::task::spawn_blocking(move || store.idem_peek(&k.scope, &k.key)).await;
+    match seen {
+        Ok(Ok(None)) => {}
+        Ok(Ok(Some((request, status, response)))) => {
+            return used_key_answer(request == idem.request, status, response)
+        }
+        _ => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not cleared"),
+    }
+    if let Err((s, c, m)) = preflight(&st, seat_id, asked_at).await {
+        return refuse(s, c, &m);
+    }
+    if let Some(r) = crate::repos::dgrs_restart_gate(&st, seat_id, ticket, asker, gate, None).await
+    {
+        return r;
+    }
     let (store, k) = (st.store.clone(), idem.clone());
     let claim =
         tokio::task::spawn_blocking(move || store.idem_claim(&k, &crate::sessions::now_rfc3339()))
             .await;
     match claim {
         Ok(Ok(IdemClaim::Fresh)) => {}
-        Ok(Ok(IdemClaim::Replay { response, .. })) => {
-            let mut again = response;
-            again["replayed"] = json!(true);
-            return Json(again).into_response();
+        Ok(Ok(IdemClaim::Replay { status, response })) => {
+            return used_key_answer(true, status, response)
         }
-        Ok(Ok(IdemClaim::Conflict | IdemClaim::InProgress)) => {
-            return refuse(
-                StatusCode::CONFLICT,
-                "idempotency_conflict",
-                "this idem_key was used for another clear, or that clear is still running",
-            )
+        Ok(Ok(IdemClaim::Conflict)) => return used_key_answer(false, 0, Value::Null),
+        Ok(Ok(IdemClaim::InProgress)) => {
+            return used_key_answer(true, aib_store::IN_PROGRESS, Value::Null)
         }
         _ => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not cleared"),
     }
@@ -299,20 +310,32 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
     }
 }
 
-async fn clear(
-    st: &AppState,
-    page: &crate::pairing::PageAccess,
-    seat_id: &str,
-    asked_at: &str,
-    by: &str,
-) -> Result<Value, Why> {
-    let Some(_held) = crate::revive::hold(seat_id) else {
-        return Err(why(
+/// The answer to a key already used: its first answer again, or a conflict when it was used for
+/// another clear or that clear still runs.
+fn used_key_answer(same_request: bool, status: u16, response: Value) -> Response {
+    if !same_request || status == aib_store::IN_PROGRESS {
+        return refuse(
             StatusCode::CONFLICT,
-            "seat_running",
-            "the seat is being restarted or cleared now",
-        ));
-    };
+            "idempotency_conflict",
+            "this idem_key was used for another clear, or that clear is still running",
+        );
+    }
+    let mut again = response;
+    again["replayed"] = json!(true);
+    Json(again).into_response()
+}
+
+/// What a clear needs, read and checked: refused here, nothing is stopped or written. Run before
+/// the owner is asked (3e53b FINDING-ask-before-precheck 2: a clear that cannot happen asks no
+/// fingerprint) and again, held, before the clear itself.
+struct Pre {
+    meta: aib_store::SeatMeta,
+    h: Handoff,
+    unclosed: usize,
+    mine: Vec<crate::sessions::Session>,
+}
+
+async fn preflight(st: &AppState, seat_id: &str, asked_at: &str) -> Result<Pre, Why> {
     let (store, id) = (st.store.clone(), seat_id.to_owned());
     let read = tokio::task::spawn_blocking(move || -> aib_store::Result<_> {
         Ok((store.seat(&id)?, store.seat_meta(&id)?))
@@ -394,6 +417,34 @@ async fn clear(
             "a session of this seat may still run; see its stop card first",
         ));
     }
+    Ok(Pre {
+        meta,
+        h,
+        unclosed,
+        mine,
+    })
+}
+
+async fn clear(
+    st: &AppState,
+    page: &crate::pairing::PageAccess,
+    seat_id: &str,
+    asked_at: &str,
+    by: &str,
+) -> Result<Value, Why> {
+    let Some(_held) = crate::revive::hold(seat_id) else {
+        return Err(why(
+            StatusCode::CONFLICT,
+            "seat_running",
+            "the seat is being restarted or cleared now",
+        ));
+    };
+    let Pre {
+        meta,
+        h,
+        unclosed,
+        mine,
+    } = preflight(st, seat_id, asked_at).await?;
     let running: Vec<String> = mine
         .iter()
         .filter(|x| matches!(x.state, "running" | "pending"))

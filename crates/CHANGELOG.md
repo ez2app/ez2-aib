@@ -5,6 +5,31 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+## 0.2.0-preview.15 — 2026-12-04
+
+- Page, conversation times: 年-月-日 時:分:秒 with the year always, in this machine's own time zone
+  (no longer fixed Asia/Taipei); the full time on hover / tap carries the offset; inside a
+  clickable row the time shows in full on hover only, so a tap still opens the row (FT11 / FT12).
+- Page, host seats in the shared conversation: a host seat's "answer stays in its own window" post
+  is a quiet system line naming the seat; `@all` no longer calls host seats, one named outright is
+  still called; the send line says how many will not answer here (HK7–HK10).
+- Repo settings: a registered repo whose shared `.git/config` moved is refused before the owner's
+  fingerprint is asked (`project_settings_changed`, "register it again; no fingerprint was asked")
+  and checked again after it; the hash is taken over git's own listing and compared as bytes;
+  in branch sections merge / rebase, and remote / pushRemote whose value is `.` or a remote
+  this repo already has, do not count (a URL or a path still does); a repo
+  registered with the older hash still opens while its config is the same.
+- A page act refused with no person needed says so before the owner's window; a used seat-clear
+  key is answered from its row (no second check, no window for a replay).
+- Host card / site ops: the health block keeps one access log word for word; archive asks for the
+  suspension page first; the site-op worker's error is kept cut and masked; the archive plan's
+  ninth line is the domain and days, so the plan id the owner signs covers them; one operation per
+  site code at a time, released when it is over. These run on the host and take effect once it is
+  updated (the host was updated on 12-03 up to the first health-log version).
+- Messages: a read / done that meets a row the deliverer moved, or a newer revision, is redone from
+  the row as it is now (the preview.13 "marked read but still unread" race).
+- No migration: preview.14 data opens as is (still 0008).
+
 ## 0.2.0-preview.14 — 2026-12-03
 
 - Ez2 managed host card, site operations: 「＋ 新增網站」 plans a site from its domain (the plan says
