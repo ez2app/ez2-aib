@@ -16,4 +16,6 @@ qa crates/aibd/src/quit.rs '    ask();' '    let _ = ask; // knife' only_the_con
 qa crates/aibd/src/server.rs '            () = crate::quit::asked() => tracing::info!("aibd stopping: the page asked"),' '            () = std::future::pending::<()>() => tracing::info!("aibd stopping: the page asked"), // knife' only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running
 # QT4 (f163c seg2a M1) the act is never told the page is a user folder page
 qa crates/aibd/src/seat_input.rs '            return crate::quit::act(&page, held_as_user_page(&page).await);' '            return crate::quit::act(&page, false && held_as_user_page(&page).await); // knife' only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running
-echo "KNIVES-OK quit 4"
+# QT5 (3e53b seg2a N1, ebab8 16:23) a seat token reaches aib_quit: the seat path grows an aib_quit branch
+qa crates/aibd/src/seat_input.rs '            if crate::threads::is_thread_act(&body) {' '            if body.get("type").and_then(Value::as_str) == Some(crate::quit::KIND) { crate::quit::ask(); return refuse(StatusCode::FORBIDDEN, "knife", "knife"); } if crate::threads::is_thread_act(&body) { // knife' only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running
+echo "KNIVES-OK quit 5"
