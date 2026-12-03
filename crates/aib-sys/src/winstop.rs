@@ -121,6 +121,40 @@ pub fn stop_one(exe: &Path, wait: std::time::Duration) -> Result<(u32, u64), Str
     }
 }
 
+/// Offer foreground ownership to the installed daemon of this user and session.
+#[cfg(windows)]
+pub fn allow_installed_foreground(pid: u32) -> Result<bool, String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+
+    if pid == 0 || pid == u32::MAX {
+        return Err("invalid daemon PID".into());
+    }
+    let install = crate::winshortcut::program_folder("LOCALAPPDATA")
+        .ok_or("no LocalAppData")?
+        .join("AIB");
+    let exe = install.join("aibd.exe");
+    for path in [&install, &exe] {
+        let meta = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+        use std::os::windows::fs::MetadataExt;
+        const REPARSE_POINT: u32 = 0x400;
+        if meta.file_attributes() & REPARSE_POINT != 0 {
+            return Err("installed daemon path contains a reparse point".into());
+        }
+    }
+    let want = std::fs::canonicalize(exe).map_err(|e| e.to_string())?;
+    let process = crate::job::Process::open(pid).map_err(|e| format!("{e:?}"))?;
+    let seen = win::seen(&process)?;
+    let (sid, session) = win::own_identity()?;
+    if seen.path != want || seen.sid != sid || seen.session != session {
+        return Err("daemon image, user or session did not match".into());
+    }
+    // SAFETY: the verified process handle remains open across the call. The PID was
+    // checked against the installed image and is never the all-processes sentinel.
+    let granted = unsafe { AllowSetForegroundWindow(pid) } != 0;
+    drop(process);
+    Ok(granted)
+}
+
 #[cfg(windows)]
 mod win {
     use super::Seen;

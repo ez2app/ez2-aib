@@ -254,6 +254,23 @@ async fn reissue_answer(p: &Arc<Pairing>, headers: &HeaderMap) -> Response {
     }
 }
 
+/// The shortcut needs the server PID to offer foreground rights. The pairing-code
+/// namespace takes the start-up token only; the browser cannot use this route.
+pub async fn process() -> Response {
+    no_store(json(StatusCode::OK, serde_json::json!(std::process::id())))
+}
+
+/// Only the start-up token can read this method (the guard covers all of pair/codes).
+pub async fn live_page(Extension(p): Extension<Arc<Pairing>>) -> Response {
+    let live = p.has_live_page();
+    let journal = p.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        journal.journal("pair.live_page", serde_json::json!({"live": live}));
+    })
+    .await;
+    no_store(json(StatusCode::OK, serde_json::json!(live)))
+}
+
 /// `POST /api/v1/pair/codes`; an empty body, or `{"terminal": true|false}` (SPEC §19b-3:
 /// `aibd ctl web` pairs its terminal in the same step).
 pub async fn create_code(Extension(p): Extension<Arc<Pairing>>, body: Body) -> Response {

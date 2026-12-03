@@ -53,7 +53,7 @@ impl Mode {
     pub fn aibd_args(self) -> &'static [&'static str] {
         match self {
             Mode::SignIn => &[],
-            Mode::Open => &["ctl", "web"],
+            Mode::Open => &["ctl", "web", "--reuse-page"],
         }
     }
 
@@ -387,7 +387,11 @@ mod tests {
             Mode::SignIn.aibd_args().is_empty(),
             "reason: server_no_args"
         );
-        assert_eq!(Mode::Open.aibd_args(), ["ctl", "web"], "reason: web_only");
+        assert_eq!(
+            Mode::Open.aibd_args(),
+            ["ctl", "web", "--reuse-page"],
+            "reason: web_only"
+        );
     }
 
     fn root() -> PathBuf {

@@ -3356,6 +3356,26 @@ fn execute_in(
         ["watch", session] => return watch(c, session),
         // S79-p11c: what this machine says about thermal protection (Windows: unsupported)
         ["thermal"] => c.request("GET", "/api/v1/thermal", None)?,
+        ["web", "--reuse-page"] if cfg!(windows) => {
+            if c.request("GET", "/api/v1/pair/codes", None)
+                .is_ok_and(|live| live.as_bool() == Some(true))
+            {
+                return aibd::platform::open_in_browser(&format!("http://{}/", c.addr))
+                    .map_err(|e| format!("could not open AIB in the browser: {e}"));
+            }
+            #[cfg(windows)]
+            {
+                let granted = c
+                    .request("GET", "/api/v1/pair/codes/process", None)
+                    .ok()
+                    .and_then(|pid| u32::try_from(pid.as_u64()?).ok())
+                    .and_then(|pid| aib_sys::winstop::allow_installed_foreground(pid).ok());
+                if granted != Some(true) {
+                    eprintln!("AIB could not offer foreground ownership to its installed daemon.");
+                }
+            }
+            return web(c, true, &mut std::io::stdin().lock(), WEB_POLL, None, true);
+        }
         ["web", flags @ ..]
             if flags.len() <= 2
                 && flags.iter().all(|f| *f == "--no-open" || *f == "--keep")

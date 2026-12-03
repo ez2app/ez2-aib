@@ -1425,6 +1425,19 @@ impl Pairing {
         known
     }
 
+    /// Whether the Windows shortcut can open the page without issuing a new code.
+    pub fn has_live_page(&self) -> bool {
+        let now = (self.clock)();
+        self.channel == ConfirmChannel::TouchId
+            && self.lock().pairs.values().any(|pair| {
+                // Only redeeming a code gives a pairing a short code. Terminal credentials
+                // and preview passes are confirmed separately and have no short code.
+                !pair.short_code.is_empty()
+                    && pair.carry.is_none()
+                    && pair.state(now) == PairState::Confirmed
+            })
+    }
+
     /// What a clean stop writes for the carry-over (S89-pair-carry): every credential that is
     /// confirmed and in time now, and was not itself carried over (once only, 5d33a F2).
     /// A revoked, expired or still unconfirmed one is not written.
@@ -1595,6 +1608,21 @@ mod tests {
         );
         advance(&o, REISSUE_WINDOW);
         assert!(p.reissue_code().is_ok(), "reason: limited_forever");
+    }
+
+    #[test]
+    fn shortcut_reuses_only_a_live_page_confirmed_here() {
+        use crate::touch::Who;
+        let (p, _) = touch_with(Some(true));
+        assert!(!p.has_live_page(), "reason: no_confirmed_page");
+        let code = p.create_code_for(true).unwrap();
+        let page = p.redeem_with(&code.code, false, false, None).unwrap();
+        assert!(!p.has_live_page(), "reason: pending_is_not_confirmed");
+        p.ask_touch(&page.pair_id, &Who::Page).unwrap();
+        assert!(p.has_live_page(), "reason: confirmed_page_is_reusable");
+        assert!(p.take_terminal(&page.pair_id).unwrap().is_some());
+        p.revoke_credential(&p.access(&page.credential).unwrap().digest);
+        assert!(!p.has_live_page(), "reason: revoked_is_not_live");
     }
 
     /// DESIGN-pair-touchid r3 / 5d33a CHECK-pair-touchid: with the TouchId channel neither the
