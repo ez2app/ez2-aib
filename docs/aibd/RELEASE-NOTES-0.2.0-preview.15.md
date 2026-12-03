@@ -13,6 +13,7 @@
 - **倉庫設定變了先講，不白耗指紋**：登記過的倉庫若 `.git/config` 在登記後變了，在問本人指紋 / Windows Hello **之前**就拒絕，並寫「重新登記；沒有問指紋」；分支段裡的 merge / rebase，以及值是「.」或本倉已設定遠端名稱的 remote / pushRemote 不算變更；寫成網址或路徑仍算變更。不需要本人確認就會被拒的頁面操作，也在本人視窗之前先說原因。
 - **主機卡與站作業（Ez2 代管客戶用；主機端那幾項要等主機換上新執行檔才生效，由 Ez2 安排，客戶不需要做任何事）**：
   - 健康區塊逐字保留一份入口存取紀錄（已生效）。
+  - 永久刪除：已開，只限已封存且已停機的站、要本人簽章（已生效）。
   - 封存計畫多一行網域與天數，本人簽的計畫碼涵蓋它們；主機只照簽過的內容封存。
   - 封存站時先準備停機頁；站作業失敗的原因會被裁切、遮罩後留下，不再只寫「失敗」。
   - 同一個站一次只做一件作業；作業結束就放開，不會卡住。
@@ -33,7 +34,7 @@
 - Linux 上停掉的席不會放回名額，排隊的席與寄給它們的信會卡住，重開 AIB 才恢復（preview.14 也是這樣；Mac / Windows 不受影響）；修正已在雲端 Linux 驗過（run 47139112312），排下一版。
 - 主機端在換上這一版之前，沒有「同一站一次只做一件事」的保護（這版才加）；在那之前，不要對同一個站同時送兩個操作。
 - 主機端：preview.14 說明寫的「主機端新執行檔尚未換上」，現況是已於 12-03 換上（到健康紀錄第一版為止，入口防護同日生效）；這一版其餘的主機端變更（封存先準備停機頁、封存計畫的網域與天數、作業錯誤原因留存、一站一次一件、健康紀錄擁有者比對等）還沒換上，要等 Ez2 維運換上才生效。
-- 永久刪除：已開，只限已封存且已停機的站、要本人簽章；自有網域上線：開關關著。
+- 自有網域上線：開關關著。
 - 主機卡的清快取、操作紀錄、網站掛掉 / SSL 快到期的背景通知。
 - 管主機席與管理網站席只用 Claude（Codex 還沒有）。
 - 檔案簽章（Apple / Windows）：還沒有，`aibd update` 還不能直接自動驗證升級；請照下面「安裝」整段重貼。
@@ -51,7 +52,7 @@ The Python `aib` (1.x) is no longer developed or fixed; this Rust preview is its
 - **Conversation times**: shown as year-month-day hour:minute:second, the year always included (some conversations are reread months later); in this computer's own time zone instead of fixed Taipei time; hover or tap shows the full time with its offset. Inside clickable rows the time shows in full on hover only, so a tap still opens the row.
 - **Host seats in the shared conversation**: a host seat's "answer stays in its own window" post is a quiet system line (click the name to go there); `@all` in the shared conversation no longer calls host seats, while a host seat named outright is still called; the send line says how many will not answer here.
 - **A changed repo is refused before the owner check**: if a registered repo's `.git/config` changed since it was registered, opening it is refused *before* the owner fingerprint / Windows Hello is asked ("register it again; no fingerprint was asked"). In branch sections, merge / rebase, and remote / pushRemote whose value is `.` or the name of a remote this repo already has, do not count as a change; a URL or a path still does. A page action that is refused anyway says why before the owner window.
-- **Host card and site operations (Ez2 managed customers; the host-side parts take effect once Ez2 updates the host program, nothing for customers to do)**: the health block keeps one access log word for word (already live); the archive plan carries the domain and days on its own line, so the plan id the owner signs covers them, and the host archives only as signed; archiving prepares the suspension page first; a failed site operation keeps its reason (cut and masked); one operation per site at a time, released when it ends.
+- **Host card and site operations (Ez2 managed customers; the host-side parts take effect once Ez2 updates the host program, nothing for customers to do)**: the health block keeps one access log word for word (already live); permanent removal is open, only for archived and stopped sites, with the owner's signature (already live); the archive plan carries the domain and days on its own line, so the plan id the owner signs covers them, and the host archives only as signed; archiving prepares the suspension page first; a failed site operation keeps its reason (cut and masked); one operation per site at a time, released when it ends.
 - **Fixed**: marking a message read at the moment it is delivered sometimes did not take effect (since preview.13); a used seat-clear key is answered from its first result, with no second check and no window for a replay.
 
 ### What it still cannot stop
@@ -67,7 +68,7 @@ The Python `aib` (1.x) is no longer developed or fixed; this Rust preview is its
 - On Linux a stopped seat does not give its slot back, so queued seats and the messages written to them stay stuck until AIB is restarted (preview.14 does the same; Mac and Windows are not affected); the fix has passed on cloud Linux (run 47139112312) and is planned for the next version.
 - Until the host side is updated to this version, it does not have the "one operation per site at a time" protection (added in this version); until then, do not send two operations to the same site at once.
 - Host side: preview.14 said the host-side binary was not yet rolled out; it was rolled out on 12-03 (up to the first health-log version, with entry protection live the same day). This version's other host-side changes (suspension page first, the archive plan's domain and days, kept operation errors, one operation per site, the health log's owner check) are not rolled out yet and take effect once Ez2 operations update the host.
-- Permanent removal: open, only for archived and stopped sites, with the owner's signature; own-domain go-live: switched off.
+- Own-domain go-live: switched off.
 - Host card cache clearing, the activity log, background notices for a site down or SSL near expiry.
 - Host and manage-site seats use Claude only.
 - File signing (Apple / Windows); `aibd update` cannot verify an upgrade by itself yet.
