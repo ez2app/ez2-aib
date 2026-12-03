@@ -9893,10 +9893,10 @@
   // 狀態只寫頁面讀得到的:aibd 答得到 = 執行中、版本、紀錄檔名;資料夾可由 AIBD_DATA_DIR 改,頁面不猜完整路徑,aibd 給 log_file 才照印
   const AQ_ACT = 'aib_quit';
   const AQ_L = {
-    'zh-TW': { odd: '回答不對,AIB 可能還在跑;重新整理頁面看看', title: 'AIB 狀態', run: '執行中', ver: '版本 {x}', log: '紀錄檔:AIB 資料夾裡的 aibd.log', logAt: '紀錄檔:{x}', quit: '結束 AIB', ask: 'AIB 會停止,所有正在進行的夥伴都會中斷。', askN: '現在有 {x} 位夥伴在跑,會一起停。', askAgain: '要再開,按桌面上的 AIB 捷徑。確定要結束嗎?', sure: '確定結束', no: '取消', busy: '正在結束…', done: 'AIB 已結束,要再開請按桌面捷徑', fail: '沒結束成:', lost: '送出後沒收到回答,AIB 可能已經結束了;重新整理頁面看看', pageOnly: '只有這台電腦上的 AIB 內建頁面能結束 AIB', askTitle: '要結束 AIB 嗎?', askPage: '這個 AIB 頁面也會關閉。', endTitle: 'AIB 已結束', endBody: '可以關掉這個分頁;要再開請按桌面上的 AIB 捷徑。' },
-    en: { odd: 'Unexpected answer; AIB may still be running. Reload the page to see', title: 'AIB status', run: 'Running', ver: 'Version {x}', log: 'Log: aibd.log in the AIB folder', logAt: 'Log: {x}', quit: 'Quit AIB', ask: 'AIB will stop, and every partner at work will be cut off.', askN: '{x} partners are running now and will stop too.', askAgain: 'To start it again, use the AIB shortcut on the desktop. Quit now?', sure: 'Yes, quit', no: 'Cancel', busy: 'Quitting…', done: 'AIB has quit. To start it again, use the desktop shortcut', fail: 'Did not quit: ', lost: 'No answer after sending; AIB may have quit already. Reload the page to see', pageOnly: 'Only the AIB page built into this computer can quit AIB', askTitle: 'Quit AIB?', askPage: 'This AIB page will close too.', endTitle: 'AIB has quit', endBody: 'You can close this tab. To start AIB again, use the AIB shortcut on the desktop.' },
-    ja: { odd: '応答が想定外です。AIB はまだ動いているかもしれません。ページを再読み込みしてください', title: 'AIB の状態', run: '実行中', ver: 'バージョン {x}', log: 'ログ:AIB フォルダの aibd.log', logAt: 'ログ:{x}', quit: 'AIB を終了', ask: 'AIB が停止し、作業中のパートナーはすべて中断されます。', askN: 'いま {x} 人のパートナーが動いていて、一緒に止まります。', askAgain: 'もう一度開くには、デスクトップの AIB ショートカットを押してください。終了しますか?', sure: '終了する', no: 'キャンセル', busy: '終了しています…', done: 'AIB は終了しました。もう一度開くにはデスクトップのショートカットを押してください', fail: '終了できませんでした:', lost: '送信後に応答がありません。AIB はもう終了したかもしれません。ページを再読み込みしてください', pageOnly: 'AIB を終了できるのは、このパソコンの AIB 内蔵ページだけです', askTitle: 'AIB を終了しますか?', askPage: 'この AIB ページも閉じます。', endTitle: 'AIB は終了しました', endBody: 'このタブは閉じてかまいません。もう一度開くには、デスクトップの AIB ショートカットを押してください。' },
-    ko: { odd: '예상과 다른 응답입니다. AIB가 아직 실행 중일 수 있습니다. 페이지를 새로 고치세요', title: 'AIB 상태', run: '실행 중', ver: '버전 {x}', log: '로그: AIB 폴더의 aibd.log', logAt: '로그: {x}', quit: 'AIB 종료', ask: 'AIB가 멈추고, 작업 중인 모든 파트너가 중단됩니다.', askN: '지금 {x}명의 파트너가 실행 중이며 함께 멈춥니다.', askAgain: '다시 열려면 바탕화면의 AIB 바로가기를 누르세요. 종료할까요?', sure: '종료', no: '취소', busy: '종료하는 중…', done: 'AIB가 종료되었습니다. 다시 열려면 바탕화면 바로가기를 누르세요', fail: '종료하지 못함: ', lost: '보낸 뒤 응답이 없습니다. AIB가 이미 종료되었을 수 있습니다. 페이지를 새로 고치세요', pageOnly: 'AIB를 종료할 수 있는 것은 이 컴퓨터의 AIB 내장 페이지뿐입니다', askTitle: 'AIB를 종료할까요?', askPage: '이 AIB 페이지도 닫힙니다.', endTitle: 'AIB가 종료되었습니다', endBody: '이 탭은 닫아도 됩니다. 다시 열려면 바탕화면의 AIB 바로가기를 누르세요.' },
+    'zh-TW': { odd: '回答不對,AIB 可能還在跑;重新整理頁面看看', title: 'AIB 狀態', run: '執行中', ver: '版本 {x}', log: '紀錄檔:AIB 資料夾裡的 aibd.log', logAt: '紀錄檔:{x}', quit: '結束 AIB', ask: 'AIB 會停止,所有正在進行的夥伴都會中斷。', askN: '現在有 {x} 位夥伴在跑,會一起停。', askAgain: '要再開,按桌面上的 AIB 捷徑。確定要結束嗎?', sure: '確定結束', no: '取消', busy: '正在結束…', done: 'AIB 已結束,要再開請按桌面捷徑', fail: '沒結束成:', lost: '送出後沒收到回答,AIB 可能已經結束了;重新整理頁面看看', pageOnly: '只有這台電腦上的 AIB 內建頁面能結束 AIB', askTitle: '要結束 AIB 嗎?', askPage: '這個 AIB 頁面也會關閉。', endTitle: 'AIB 已結束', endBody: '可以關掉這個分頁;要再開請按桌面上的 AIB 捷徑。', maybeTitle: 'AIB 可能已經結束', maybeBody: '送出後沒收到回答。重新整理頁面看看;要再開請按桌面上的 AIB 捷徑。' },
+    en: { odd: 'Unexpected answer; AIB may still be running. Reload the page to see', title: 'AIB status', run: 'Running', ver: 'Version {x}', log: 'Log: aibd.log in the AIB folder', logAt: 'Log: {x}', quit: 'Quit AIB', ask: 'AIB will stop, and every partner at work will be cut off.', askN: '{x} partners are running now and will stop too.', askAgain: 'To start it again, use the AIB shortcut on the desktop. Quit now?', sure: 'Yes, quit', no: 'Cancel', busy: 'Quitting…', done: 'AIB has quit. To start it again, use the desktop shortcut', fail: 'Did not quit: ', lost: 'No answer after sending; AIB may have quit already. Reload the page to see', pageOnly: 'Only the AIB page built into this computer can quit AIB', askTitle: 'Quit AIB?', askPage: 'This AIB page will close too.', endTitle: 'AIB has quit', endBody: 'You can close this tab. To start AIB again, use the AIB shortcut on the desktop.', maybeTitle: 'AIB may have quit', maybeBody: 'No answer came back after sending. Reload the page to see; to start AIB again, use the AIB shortcut on the desktop.' },
+    ja: { odd: '応答が想定外です。AIB はまだ動いているかもしれません。ページを再読み込みしてください', title: 'AIB の状態', run: '実行中', ver: 'バージョン {x}', log: 'ログ:AIB フォルダの aibd.log', logAt: 'ログ:{x}', quit: 'AIB を終了', ask: 'AIB が停止し、作業中のパートナーはすべて中断されます。', askN: 'いま {x} 人のパートナーが動いていて、一緒に止まります。', askAgain: 'もう一度開くには、デスクトップの AIB ショートカットを押してください。終了しますか?', sure: '終了する', no: 'キャンセル', busy: '終了しています…', done: 'AIB は終了しました。もう一度開くにはデスクトップのショートカットを押してください', fail: '終了できませんでした:', lost: '送信後に応答がありません。AIB はもう終了したかもしれません。ページを再読み込みしてください', pageOnly: 'AIB を終了できるのは、このパソコンの AIB 内蔵ページだけです', askTitle: 'AIB を終了しますか?', askPage: 'この AIB ページも閉じます。', endTitle: 'AIB は終了しました', endBody: 'このタブは閉じてかまいません。もう一度開くには、デスクトップの AIB ショートカットを押してください。', maybeTitle: 'AIB は終了したかもしれません', maybeBody: '送信後に応答がありませんでした。ページを再読み込みして確認してください。もう一度開くには、デスクトップの AIB ショートカットを押してください。' },
+    ko: { odd: '예상과 다른 응답입니다. AIB가 아직 실행 중일 수 있습니다. 페이지를 새로 고치세요', title: 'AIB 상태', run: '실행 중', ver: '버전 {x}', log: '로그: AIB 폴더의 aibd.log', logAt: '로그: {x}', quit: 'AIB 종료', ask: 'AIB가 멈추고, 작업 중인 모든 파트너가 중단됩니다.', askN: '지금 {x}명의 파트너가 실행 중이며 함께 멈춥니다.', askAgain: '다시 열려면 바탕화면의 AIB 바로가기를 누르세요. 종료할까요?', sure: '종료', no: '취소', busy: '종료하는 중…', done: 'AIB가 종료되었습니다. 다시 열려면 바탕화면 바로가기를 누르세요', fail: '종료하지 못함: ', lost: '보낸 뒤 응답이 없습니다. AIB가 이미 종료되었을 수 있습니다. 페이지를 새로 고치세요', pageOnly: 'AIB를 종료할 수 있는 것은 이 컴퓨터의 AIB 내장 페이지뿐입니다', askTitle: 'AIB를 종료할까요?', askPage: '이 AIB 페이지도 닫힙니다.', endTitle: 'AIB가 종료되었습니다', endBody: '이 탭은 닫아도 됩니다. 다시 열려면 바탕화면의 AIB 바로가기를 누르세요.', maybeTitle: 'AIB가 종료되었을 수 있습니다', maybeBody: '보낸 뒤 응답이 없었습니다. 페이지를 새로 고쳐 확인하세요. 다시 열려면 바탕화면의 AIB 바로가기를 누르세요.' },
   };
   const aqW = (k, x) => { const T = AQ_L[typeof askLang === 'function' ? askLang() : 'zh-TW'] || AQ_L['zh-TW']; const t = Object.prototype.hasOwnProperty.call(T, k) ? T[k] : AQ_L['zh-TW'][k]; return x === undefined ? t : t.replace('{x}', String(x)); };
   const aqRunning = () => (S.seats || []).filter((s) => !isArch(s) && !isLegacy(s) && !isStopped(s)).length;
@@ -9916,25 +9916,43 @@
   }
   // 202 之後:先把整頁換成一張靜態卡(不留能按的舊畫面、停掉所有輪詢與計時、不再連 AIB),再試著關這一頁;
   // 瀏覽器只讓腳本關「腳本開的 / 歷程只有一筆」的分頁,關不掉就留這張卡。同一台開著的其他 AIB 分頁經 BroadcastChannel 收到後走同一條
-  function aqEnd(fromOther) {
-    const Q = S.aq || (S.aq = {}); Q.done = true; Q.ended = true; Q.ask = false; Q.busy = false;
-    if (!fromOther && typeof BroadcastChannel === 'function') { try { new BroadcastChannel('aib-quit').postMessage('quit'); } catch (e) { /* 沒有就只關這一頁 */ } }
+  // maybe = 送出後沒收到回答(status 0):照實寫「可能已經結束」、不關頁(c2f0b / f163c L1,ebab8 00:02:Andy 22:50 在 andywin 看到兩句矛盾的就是這種)
+  function aqEnd(fromOther, maybe) {
+    const Q = S.aq || (S.aq = {}); if (!maybe) Q.done = true; Q.ended = true; Q.ask = false; Q.busy = false;
+    if (!fromOther && typeof BroadcastChannel === 'function') { try { new BroadcastChannel('aib-quit').postMessage(maybe ? 'maybe' : 'quit'); } catch (e) { /* 沒有就只關這一頁 */ } }
     if (typeof document === 'undefined' || !document.body) return;
     let top = 0; try { top = setTimeout(() => {}, 0); } catch (e) { top = 0; }
-    for (let i = top; i > 0; i--) { clearTimeout(i); clearInterval(i); } // 這一頁所有計時器(輪詢、倒數、推播重連)全停
+    // 這一頁所有計時器(輪詢、倒數、推播重連)全停;清的是這一頁自己的計時器編號,頁面 CSP 只載我們自己的 dist,沒有別人的計時器會被誤清(c2f0b N1)
+    for (let i = top; i > 0; i--) { clearTimeout(i); clearInterval(i); }
     try { window.fetch = () => Promise.reject(new Error('aib_quit')); } catch (e) { /* 唯讀就靠計時器已停 */ }
-    try { document.title = aqW('endTitle'); } catch (e) { /* 標題不擋 */ }
-    document.body.innerHTML = `<main class="aqend" role="status"><h1>${esc(aqW('endTitle'))}</h1><p>${esc(aqW('endBody'))}</p></main>`;
-    try { window.close(); } catch (e) { /* 關不掉就留靜態卡 */ }
+    const tk = maybe ? 'maybeTitle' : 'endTitle', bk = maybe ? 'maybeBody' : 'endBody';
+    try { document.title = aqW(tk); } catch (e) { /* 標題不擋 */ }
+    document.body.innerHTML = `<main class="aqend" role="status"><h1>${esc(aqW(tk))}</h1><p>${esc(aqW(bk))}</p></main>`;
+    if (!maybe) { try { window.close(); } catch (e) { /* 關不掉就留靜態卡 */ } }
   }
-  if (typeof BroadcastChannel === 'function') { try { new BroadcastChannel('aib-quit').onmessage = (m) => { if (m && m.data === 'quit' && !(S.aq && S.aq.ended)) aqEnd(true); }; } catch (e) { /* 舊瀏覽器:其他分頁斷線時照 A6 不寫重試中 */ } }
+  // 別的分頁說結束了:先自己問 AIB 還在不在(原本的 fetch 打 health,幾秒內每秒一次);連不上才換卡,還答得到就照舊(c2f0b L1:舊頁殘留 / 自己的錯不讓 Andy 以為關了)
+  async function aqHeard(kind) {
+    if (S.aq && S.aq.ended) return;
+    for (let i = 0; i < 5; i++) {
+      let up = false; try { const r = await window.fetch('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); up = !!r; } catch (e) { up = false; }
+      if (!up) { aqEnd(true, kind === 'maybe'); return; }
+      await new Promise((res) => setTimeout(res, 1000));
+    }
+  }
+  if (typeof BroadcastChannel === 'function') { try { new BroadcastChannel('aib-quit').onmessage = (m) => { if (m && (m.data === 'quit' || m.data === 'maybe')) aqHeard(m.data); }; } catch (e) { /* 舊瀏覽器:其他分頁斷線時照舊寫連不上 */ } }
+  // c2f0b N2:警告視窗開著時 Esc = 取消;Tab 只在兩顆鈕之間轉
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('keydown', (e) => {
+    const d = document.querySelector('.aqdlg'); if (!d || !(S.aq && S.aq.ask)) return;
+    if (e.key === 'Escape') { e.preventDefault(); S.aq.ask = false; render(); return; }
+    if (e.key === 'Tab') { const b = [...d.querySelectorAll('button')]; if (!b.length) return; const i = b.indexOf(document.activeElement), j = e.shiftKey ? (i <= 0 ? b.length - 1 : i - 1) : (i < 0 || i >= b.length - 1 ? 0 : i + 1); e.preventDefault(); b[j].focus(); }
+  });
   // 結束之後:整頁最上面一條常駐字(之後連不上的提示都是預期的,不另外解釋)
   const aqGone = () => (S.aq && S.aq.done ? `<div class="box aqdone" role="status"><b>${esc(aqW('done'))}</b></div>` : '');
   async function aqGo() {
     const Q = S.aq || (S.aq = {}); if (Q.busy || !Q.ask || hasAct(AQ_ACT) !== true) return; // 沒先看過說明不送
     Q.busy = true; Q.ask = false; Q.err = ''; render();
     try { const r = await act(AQ_ACT, {}); if (r && r.quitting === true) Q.done = true; else Q.err = aqW('odd'); } catch (e) { const rs = e && (e.reason || e.code || (e.body && e.body.reason)); Q.lost = !!(e && e.status === 0); Q.err = e && e.status === 0 ? aqW('lost') : rs === 'page_only' ? aqW('pageOnly') : errText(e); } // 6770f 待辦 13(c2f0b REVIEW-quitbtn N1 / N2):送出後斷線 = 可能已結束,不寫「沒結束成」;page_only 說只有內建頁能結束
-    Q.busy = false; if (Q.done) S.setOpen = false; render(); if (Q.done) aqEnd(false);
+    Q.busy = false; if (Q.done) S.setOpen = false; render(); if (Q.done) aqEnd(false); else if (Q.lost) aqEnd(false, true);
   }
   // 新增視窗裡的重新登入:同一張卡(relogHtml);登入完重抓 version,開席時被 409 擋下的那一次自動再送
   const addLoginCard = (k) => `<span class="anlc">${relogHtml(k)}</span>`;

@@ -28,14 +28,24 @@ k 'for (let i = top; i > 0; i--) { clearTimeout(i); clearInterval(i); }' 'for (l
 # QD6 202 後還能連 AIB
 k 'window.fetch = () => Promise.reject(new Error('\''aib_quit'\''));' 'void 0;'
 # QD7 不告訴其他分頁
-k 'new BroadcastChannel('\''aib-quit'\'').postMessage('\''quit'\'');' 'void 0;'
+k 'new BroadcastChannel('\''aib-quit'\'').postMessage(maybe ? '\''maybe'\'' : '\''quit'\'');' 'void 0;'
 # QD8 其他分頁收到不收
-k 'if (m && m.data === '\''quit'\'' && !(S.aq && S.aq.ended)) aqEnd(true);' 'if (false) aqEnd(true);'
+k 'if (m && (m.data === '\''quit'\'' || m.data === '\''maybe'\'')) aqHeard(m.data);' 'if (false) aqHeard(m.data);'
 # QD9 不試著關頁
 k 'try { window.close(); }' 'try { void 0; }'
 # QD10 202 後不收尾
 k 'render(); if (Q.done) aqEnd(false);' 'render();'
 # QD11 送出後沒回答仍寫重試中(fc7f9 N1)
 k '(S.aq.done || S.aq.lost)' '(S.aq.done)'
+# QD12 送出後沒回答不換卡(兩句矛盾)
+k 'else if (Q.lost) aqEnd(false, true);' ';'
+# QD13 收到廣播不先問 AIB 在不在
+k 'if (!up) { aqEnd(true, kind === '\''maybe'\''); return; }' '{ aqEnd(true, kind === '\''maybe'\''); return; }'
+# QD14 沒回答也廣播成已結束
+k 'maybe ? '\''maybe'\'' : '\''quit'\''' ''\''quit'\'''
+# QD15 Esc 不取消
+k 'if (e.key === '\''Escape'\'') { e.preventDefault(); S.aq.ask = false;' 'if (false) { e.preventDefault(); S.aq.ask = false;'
+# QD16 可能結束也關頁
+k 'if (!maybe) { try { window.close();' 'if (true) { try { window.close();'
 if [ -n "$KNIFE_MISS" ]; then echo "knives-quit-a6-6770f: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-quit-a6-6770f: 全咬"

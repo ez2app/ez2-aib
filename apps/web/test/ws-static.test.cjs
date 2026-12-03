@@ -6128,7 +6128,7 @@ const aqChecks = (async () => {
   // 6770f 待辦 13(c2f0b REVIEW-quitbtn N1 / N2):別的拒絕照 errText;送出後斷線(status 0)= 可能已結束,不寫「沒結束成」
   q.c.actErr = Object.assign(new Error('x'), { code: 'busy_x', status: 409 }); q.st.aq.ask = true; await q.F.aqGo(); h = q.F.aqHtml();
   ok(h.includes('沒結束成:E:busy_x'), 'reason: aq_other_refusal_plain ' + h);
-  q.c.actErr = Object.assign(new Error('x'), { code: 'offline', status: 0 }); q.st.aq.ask = true; await q.F.aqGo(); h = q.F.aqHtml();
+  q.c.actErr = Object.assign(new Error('x'), { code: 'offline', status: 0 }); q.st.aq.ask = true; await q.F.aqGo(); h = q.F.aqHtml(); q.st.aq.ended = false; q.st.aq.lost = false;
   ok(h.includes('送出後沒收到回答,AIB 可能已經結束了') && !h.includes('沒結束成:E:offline') && q.F.aqGone() === '', 'reason: aq_lost_answer_may_have_quit ' + h);
   q.c.actErr = null; q.c.reply = {}; q.st.aq.ask = true; await q.F.aqGo();
   ok(q.F.aqGone() === '' && q.F.aqHtml().includes('回答不對'), 'reason: aq_odd_answer_not_done');
@@ -6145,20 +6145,29 @@ const aqChecks = (async () => {
     ok(i > 0 && gone === null && lost === '連不上 AIB(重試中)' && lost2 === null, 'reason: aq_done_no_reconnect_banner ' + gone + ' ' + lost + ' ' + lost2); // fc7f9 N1:送出後沒回答也不寫重試中
   }
   { // Andy 12-03 23:50:202 之後整頁換靜態卡、停掉所有計時與連線、試著關頁;同一台其他分頁收到後走同一條;取消不送、確定才送、202 後不再送
-    const mk = () => { const E = { bcs: [], posted: [], cleared: [], closed: 0, body: { innerHTML: '<old data-aqask="1">' } };
+    const mk = (net) => { const E = { bcs: [], posted: [], cleared: [], closed: 0, probes: 0, body: { innerHTML: '<old data-aqask="1">' } };
       class BC { constructor(n) { this.n = n; E.bcs.push(this); } postMessage(m) { E.posted.push([this.n, m]); } }
-      const win = { fetch: () => 'net', close: () => { E.closed += 1; } };
-      const q = mkq(['aib_quit'], {}, { BroadcastChannel: BC, document: { body: E.body, title: '', querySelector: () => null }, window: win, setTimeout: () => 5, clearTimeout: (i) => E.cleared.push(i), clearInterval: (i) => E.cleared.push(i) });
+      const win = { fetch: (u) => { E.probes += 1; return net === 'down' ? Promise.reject(new Error('down')) : Promise.resolve({ ok: true, u }); }, close: () => { E.closed += 1; } };
+      const q = mkq(['aib_quit'], {}, { BroadcastChannel: BC, document: { body: E.body, title: '', querySelector: () => null }, window: win, setTimeout: (f) => { if (typeof f === 'function') f(); return 5; }, clearTimeout: (i) => E.cleared.push(i), clearInterval: (i) => E.cleared.push(i) });
       return { q, E, win }; };
     const A = mk(); A.q.st.aq = { ask: true }; await A.q.F.aqGo();
     let fe = ''; try { await A.win.fetch('/api/v1/version'); fe = 'sent'; } catch (e) { fe = String(e.message); }
     ok(A.q.sent.length === 1 && A.E.body.innerHTML.includes('<h1>AIB 已結束</h1>') && A.E.body.innerHTML.includes('可以關掉這個分頁;要再開請按桌面上的 AIB 捷徑') && !A.E.body.innerHTML.includes('data-aq') && A.E.closed === 1 && fe === 'aib_quit' && [1, 2, 3, 4, 5].every((i) => A.E.cleared.includes(i)), 'reason: aq_end_static_and_close ' + A.E.body.innerHTML + ' ' + fe + ' ' + A.E.cleared);
     ok(A.E.posted.length === 1 && A.E.posted[0][0] === 'aib-quit' && A.E.posted[0][1] === 'quit', 'reason: aq_end_tells_other_tabs ' + JSON.stringify(A.E.posted));
     await A.q.F.aqGo(); ok(A.q.sent.length === 1, 'reason: aq_no_send_after_202');
-    const B = mk(); const lis = B.E.bcs.find((x) => typeof x.onmessage === 'function');
-    lis.onmessage({ data: 'other' }); const before = B.E.body.innerHTML; lis.onmessage({ data: 'quit' });
-    ok(before.includes('<old') && B.E.body.innerHTML.includes('<h1>AIB 已結束</h1>') && B.E.closed === 1 && B.E.posted.length === 0 && B.q.sent.length === 0 && B.q.st.aq.ended === true, 'reason: aq_other_tab_ends_too ' + B.E.body.innerHTML);
-    ok(ws.includes("render(); const c = document.querySelector('.aqdlg [data-aqno]'); if (c) c.focus(); return; }") && ws.includes('render(); if (Q.done) aqEnd(false);') && ws.includes("if (x.closest('[data-aqno]')) { if (S.aq) S.aq.ask = false; render(); return; }"), 'reason: aq_dialog_wired');
+    const tick0 = () => new Promise((r) => setImmediate(r));
+    const B = mk('down'); const lis = B.E.bcs.find((x) => typeof x.onmessage === 'function');
+    lis.onmessage({ data: 'other' }); await tick0(); const before = B.E.body.innerHTML; lis.onmessage({ data: 'quit' }); await tick0(); await tick0();
+    ok(before.includes('<old') && B.E.probes === 1 && B.E.body.innerHTML.includes('<h1>AIB 已結束</h1>') && B.E.closed === 1 && B.E.posted.length === 0 && B.q.sent.length === 0 && B.q.st.aq.ended === true, 'reason: aq_other_tab_ends_too ' + B.E.body.innerHTML);
+    // c2f0b L1:收到廣播先自己問 health,AIB 還答得到就不換卡(問 5 次)
+    const C = mk('up'); C.E.bcs.find((x) => typeof x.onmessage === 'function').onmessage({ data: 'quit' }); for (let i = 0; i < 20; i++) await tick0();
+    ok(C.E.probes === 5 && C.E.body.innerHTML.includes('<old') && C.E.closed === 0 && !(C.q.st.aq && C.q.st.aq.ended), 'reason: aq_other_tab_checks_aib_first ' + C.E.probes);
+    // f163c / c2f0b L1(ebab8 00:02):送出後沒收到回答 ⇒ 也換卡,照實寫「可能已經結束」、不關頁,告訴其他分頁 maybe;收方照 maybe 寫
+    const M = mk('down'); M.q.c.actErr = Object.assign(new Error('x'), { code: 'offline', status: 0 }); M.q.st.aq = { ask: true }; await M.q.F.aqGo();
+    ok(M.E.body.innerHTML.includes('<h1>AIB 可能已經結束</h1>') && M.E.body.innerHTML.includes('重新整理頁面看看') && M.E.closed === 0 && JSON.stringify(M.E.posted) === '[["aib-quit","maybe"]]' && M.q.F.aqGone() === '', 'reason: aq_lost_says_maybe_and_tells_tabs ' + M.E.body.innerHTML + JSON.stringify(M.E.posted));
+    const N = mk('down'); N.E.bcs.find((x) => typeof x.onmessage === 'function').onmessage({ data: 'maybe' }); await tick0(); await tick0();
+    ok(N.E.body.innerHTML.includes('<h1>AIB 可能已經結束</h1>') && N.E.closed === 0, 'reason: aq_other_tab_hears_maybe ' + N.E.body.innerHTML);
+    ok(ws.includes("render(); const c = document.querySelector('.aqdlg [data-aqno]'); if (c) c.focus(); return; }") && ws.includes('render(); if (Q.done) aqEnd(false);') && ws.includes("if (x.closest('[data-aqno]')) { if (S.aq) S.aq.ask = false; render(); return; }"), 'reason: aq_dialog_wired'); ok(ws.includes("if (e.key === 'Escape') { e.preventDefault(); S.aq.ask = false; render(); return; }"), 'reason: aq_dialog_esc_cancels');
   }
 })();
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
