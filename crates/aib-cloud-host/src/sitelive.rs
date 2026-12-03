@@ -2257,7 +2257,13 @@ mod tests {
         std::fs::hard_link(&ok, &hard).unwrap();
         assert_eq!(look(&hard, &user).0, Some(1), "reason: hardlink_refused");
         std::fs::remove_file(&hard).unwrap();
-        assert_eq!(look(&ok, "root").0, Some(1), "reason: other_owner_refused");
+        // a file of another owner than the one asked for (in the entry: root's, as a root
+        // validate leaves it, when caddy is asked for); the test may itself run as root
+        assert_eq!(
+            look(&ok, &format!("{user}-other")).0,
+            Some(1),
+            "reason: other_owner_refused"
+        );
         let wide = dir.0.as_path().join("wide.log");
         std::fs::write(&wide, "").unwrap();
         std::fs::set_permissions(&wide, std::fs::Permissions::from_mode(0o644)).unwrap();
