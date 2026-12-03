@@ -2206,12 +2206,14 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_health_log_already_there_passes_only_as_caddys_plain_file() {
-        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let id = |a: &str| {
             let o = std::process::Command::new("id").arg(a).output().unwrap();
             String::from_utf8(o.stdout).unwrap().trim().to_owned()
         };
-        let (user, group) = (id("-un"), id("-gn"));
+        // (ebab8 12-03 11:09) the owner is checked by number: lin runs as a uid with no name,
+        // where `id -un` prints nothing and `stat %U` prints UNKNOWN
+        let (uid, gid): (u32, u32) = (id("-u").parse().unwrap(), id("-g").parse().unwrap());
         let base = std::env::temp_dir().join(format!("healthlog-look-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
@@ -2222,6 +2224,23 @@ mod tests {
             }
         }
         let dir = Wipe(base);
+        let names = dir.0.as_path().join("names.log");
+        std::fs::write(&names, "").unwrap();
+        let owned = std::fs::metadata(&names).unwrap();
+        assert_eq!(
+            (owned.uid(), owned.gid()),
+            (uid, gid),
+            "reason: test_file_is_ours_by_number"
+        );
+        // the names the check compares are the ones `stat` itself prints for that owner
+        let o = std::process::Command::new("stat")
+            .args(["-c", "%U %G", "--"])
+            .arg(&names)
+            .output()
+            .unwrap();
+        let o = String::from_utf8(o.stdout).unwrap();
+        let (user, group) = o.trim().split_once(' ').unwrap();
+        let (user, group) = (user.to_owned(), group.to_owned());
         let look = |f: &std::path::Path, user: &str| {
             let script = format!(
                 "f='{}'; {}",
