@@ -306,8 +306,11 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
             }
         }
         "archive" => {
-            if !mine.iter().any(|c| c.code == s.target) {
+            let Some(row) = mine.iter().find(|c| c.code == s.target) else {
                 return Err("forbidden");
+            };
+            if !archive_as_signed(&s, &row.domain) {
+                return Err("state_changed");
             }
         }
         "golive" => {
@@ -373,6 +376,13 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
         www: s.www,
         domain: s.domain,
     })
+}
+
+/// 216d5 N2 (ebab8 12-03 11:32 d): an archive plan's ninth line — the domain and days the
+/// owner signed — is still the row's domain and the days the archive keeps it.
+fn archive_as_signed(s: &d::Stored, row_domain: &str) -> bool {
+    s.domain.as_deref() == Some(row_domain)
+        && s.retention_days.map(u64::from) == Some(crate::site_archive::RETAIN_DAYS)
 }
 
 fn unhex(s: &str) -> Option<Vec<u8>> {
@@ -3072,6 +3082,53 @@ mod tests {
                 verified(&dd.0, "own.example"),
                 None,
                 "reason: golive_lock_no_claim {case}"
+            );
+        }
+    }
+
+    /// d (216d5 N2): a site whose domain changed after the archive plan is not archived.
+    #[test]
+    fn a_site_whose_domain_changed_is_not_archived() {
+        refused_after("archive", "abcdefgh", "state_changed", |b, _, _| {
+            write(
+                &b.join("etc/customers/jiangneng.list"),
+                "plan 50000000000\nct abcdefgh 115 s-aaaaaa else.example.test\n",
+            );
+        });
+    }
+
+    /// d (216d5 N2): the signed days must be the archive's own; the domain the row's.
+    #[test]
+    fn an_archive_plan_is_carried_out_only_as_signed() {
+        let signed = |domain: Option<&str>, days: Option<u32>| d::Stored {
+            tenant: "jiangneng".into(),
+            serial: "0123456789abcdef".into(),
+            action: "archive".into(),
+            target: "abcdefgh".into(),
+            nonce: [0; 32],
+            issued: NOW,
+            expires: NOW + 600,
+            domain: domain.map(str::to_owned),
+            www: None,
+            retention_days: days,
+        };
+        let days = u32::try_from(crate::site_archive::RETAIN_DAYS).unwrap();
+        assert!(
+            archive_as_signed(
+                &signed(Some("shop.example.test"), Some(days)),
+                "shop.example.test"
+            ),
+            "reason: archive_signed_control"
+        );
+        for (dom, r, why) in [
+            (Some("shop.example.test"), Some(days + 1), "other_days"),
+            (Some("shop.example.test"), None, "no_days"),
+            (Some("else.example.test"), Some(days), "other_domain"),
+            (None, Some(days), "no_domain"),
+        ] {
+            assert!(
+                !archive_as_signed(&signed(dom, r), "shop.example.test"),
+                "reason: archive_not_as_signed {why}"
             );
         }
     }

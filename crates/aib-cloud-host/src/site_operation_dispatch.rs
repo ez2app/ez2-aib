@@ -264,6 +264,10 @@ pub struct Stored {
     /// `create` of an owner's own domain only (SPEC-custom-domain-fields-6770f-1202 §1.2): the
     /// www mode as a ninth line, so the plan id (which the owner signs) covers it too
     pub www: Option<String>,
+    /// `archive` only (216d5 N2, ebab8 12-03 11:32 d): the days the archive is kept, on the
+    /// ninth line after the domain (`<domain> <days>`), so the plan id covers what the card
+    /// says; root refuses a plan whose days are not the archive's own
+    pub retention_days: Option<u32>,
 }
 
 impl Stored {
@@ -278,9 +282,13 @@ impl Stored {
             self.issued,
             self.expires
         );
-        if let Some(d) = self.domain.as_ref().or(self.www.as_ref()) {
-            t.push_str(d);
-            t.push('\n');
+        match (&self.domain, self.retention_days, &self.www) {
+            (Some(d), Some(r), _) => t.push_str(&format!("{d} {r}\n")),
+            (Some(d), None, _) | (None, _, Some(d)) => {
+                t.push_str(d);
+                t.push('\n');
+            }
+            (None, _, None) => {}
         }
         t
     }
@@ -292,16 +300,24 @@ impl Stored {
 
     pub(crate) fn parse(t: &str) -> Option<Stored> {
         let l: Vec<&str> = t.strip_suffix('\n')?.split('\n').collect();
-        // a remove plan has the domain as a ninth line (and must); a create plan of an owner's
-        // own domain has its www mode there; nothing else has one
-        let (head, domain, www) = match l.split_at_checked(8) {
+        // a remove / golive plan has the domain as a ninth line (and must); an archive plan the
+        // domain and its days (and must); a create plan of an owner's own domain has its www
+        // mode there; nothing else has one
+        let (head, domain, www, retention_days) = match l.split_at_checked(8) {
             Some((h, [d])) if matches!(h.get(3), Some(&("remove" | "golive"))) => {
-                (h, Some((*d).to_owned()), None)
+                (h, Some((*d).to_owned()), None, None)
+            }
+            Some((h, [dr])) if h.get(3) == Some(&"archive") => {
+                let (d, r) = dr.split_once(' ')?;
+                let r: u32 = r.parse().ok()?;
+                (h, Some(d.to_owned()), None, Some(r))
             }
             Some((h, [m])) if h.get(3) == Some(&"create") && WWW_MODES.contains(m) => {
-                (h, None, Some((*m).to_owned()))
+                (h, None, Some((*m).to_owned()), None)
             }
-            Some((h, [])) if !matches!(h.get(3), Some(&("remove" | "golive"))) => (h, None, None),
+            Some((h, [])) if !matches!(h.get(3), Some(&("remove" | "golive" | "archive"))) => {
+                (h, None, None, None)
+            }
             _ => return None,
         };
         let ["ez2-site-plan-v1", tenant, serial, action, target, nonce, issued, expires] = head
@@ -324,6 +340,7 @@ impl Stored {
             expires: expires.parse().ok()?,
             domain,
             www,
+            retention_days,
         };
         (s.text() == t).then_some(s)
     }
@@ -868,8 +885,10 @@ fn plan_stored(
         nonce,
         issued: now,
         expires: now + PLAN_SECS,
-        domain: matches!(action, "remove" | "golive").then(|| domain_of(t, target).to_owned()),
+        domain: matches!(action, "remove" | "golive" | "archive")
+            .then(|| domain_of(t, target).to_owned()),
         www: own.as_ref().map(|o| o.www.to_owned()),
+        retention_days: (action == "archive").then_some(RETENTION_DAYS),
     };
     // the proof module's own shape checks, before anything is stored
     proof::signing_payload(&s.proof_plan().ok_or(())?).map_err(|_| ())?;
@@ -883,9 +902,11 @@ fn plan_stored(
         s.expires
     );
     if action == "archive" {
+        // both lines are the ones the plan id covers (216d5 N2)
         out.push_str(&format!(
-            "domain {}\nretention_days {RETENTION_DAYS}\n",
-            domain_of(t, target)
+            "domain {}\nretention_days {}\n",
+            s.domain.as_deref().unwrap_or_default(),
+            s.retention_days.unwrap_or_default()
         ));
     } else if action == "golive" {
         // the domain line is the one the plan id covers
@@ -2726,5 +2747,52 @@ mod tests {
             "reason: orphan_after_failed_free"
         );
         assert!(w.0.borrow().is_empty(), "reason: orphan_nothing_started");
+    }
+
+    /// d (216d5 N2, ebab8 12-03 11:32): an archive plan's domain and days are its ninth line,
+    /// so the plan id the owner signs covers what the card says; the card's two lines are the
+    /// stored ones; an archive plan without them no longer reads.
+    #[test]
+    fn an_archive_plan_signs_its_domain_and_days() {
+        let d = dirs(true);
+        let p = place(&d);
+        let at = at!(p);
+        let t = tenant();
+        let out = plan(at, &t, "archive", "abcdefgh", NOW).unwrap();
+        let id = line(&out, "plan_id");
+        let stored = std::fs::read_to_string(plan_path(at, id)).unwrap();
+        let ninth = format!("{} {}", line(&out, "domain"), line(&out, "retention_days"));
+        assert_eq!(
+            stored.lines().nth(8),
+            Some(ninth.as_str()),
+            "reason: archive_ninth_line {stored}"
+        );
+        assert_eq!(
+            line(&out, "retention_days"),
+            RETENTION_DAYS.to_string(),
+            "reason: archive_card_days"
+        );
+        let s = Stored::parse(&stored).expect("reason: archive_parses");
+        assert_eq!(s.id(), id, "reason: archive_id_is_hash");
+        let days = Stored {
+            retention_days: Some(RETENTION_DAYS + 1),
+            ..s.clone()
+        };
+        assert_ne!(days.id(), id, "reason: archive_days_change_id");
+        let dom = Stored {
+            domain: Some("else.sonar-inc.dev".into()),
+            ..s.clone()
+        };
+        assert_ne!(dom.id(), id, "reason: archive_domain_change_id");
+        let old: String = stored.lines().take(8).map(|l| format!("{l}\n")).collect();
+        assert!(
+            Stored::parse(&old).is_none(),
+            "reason: archive_old_plan_unread"
+        );
+        let no_days = stored.replace(&format!(" {RETENTION_DAYS}\n"), "\n");
+        assert!(
+            Stored::parse(&no_days).is_none(),
+            "reason: archive_needs_days"
+        );
     }
 }
