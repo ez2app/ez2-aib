@@ -1138,8 +1138,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     const cut = (head, end) => { const i = ws.indexOf(head); return ws.slice(i, ws.indexOf(end, i) + end.length); };
     vm.runInContext(cut('  const PAIR_END = {', '};\n') + cut('  function pairEndMsg(e, dflt) {', '\n  }\n') + '\nthis.E = pairEndMsg;', sb);
     const D = '這個配對已失效,請重新輸入配對碼', E = (b) => sb.E({ status: 401, body: b }, D);
-    const lim = E({ reason: 'pair_touch_limited', retry_hms: '18:16:23', next_hms: ['18:16:23', '18:21:05'] }), lim0 = E({ reason: 'pair_touch_limited' }), can = E({ reason: 'user_cancel' }), fg = E({ reason: 'not_foreground' });
-    ok(lim === '剛才確認太多次,這次沒配對成;18:16 後再打開一次 AIB' && lim0 === '剛才確認太多次,這次沒配對成;晚點再打開一次 AIB' && can.startsWith('確認視窗按了取消') && fg.includes('Alt+Tab') && E({}) === D && E({ reason: 'zz' }) === D && sb.E(null, D) === D, 'reason: pair_end_reason_words ' + lim);
+    const lim = E({ reason: 'pair_touch_limited', retry_hms: '18:16:23', next_hms: ['18:16:23', '18:21:05'] }), lim0 = E({ reason: 'pair_touch_limited' }), can = E({ reason: 'user_cancel' }), fg = E({ reason: 'pair_touch_timeout' });
+    ok(lim === '剛才確認太多次,這次沒配對成;18:16 後再打開一次 AIB' && lim0 === '剛才確認太多次,這次沒配對成;晚點再打開一次 AIB' && can.startsWith('確認視窗按了取消') && fg.startsWith('確認視窗等到時間到') && E({ reason: 'not_foreground' }) === D && E({}) === D && E({ reason: 'zz' }) === D && sb.E(null, D) === D, 'reason: pair_end_reason_words ' + lim);
     sb.L = 'en'; const en = [lim, lim0, can, fg, E({ reason: 'pair_touch_busy' }), E({ reason: 'pair_touch_cooling' })].map((t) => X.pairL(t)); sb.L = 'ja'; const ja = X.pairL(lim); sb.L = 'en';
     ok(en[0] === 'Too many confirmations just now; this pairing did not go through; open AIB again after 18:16' && en.every((t) => !/[一-鿿]/.test(t)) && !ja.includes('這次沒配對成') && ja.includes('18:16 以降にもう一度 AIB を開いてください'), 'reason: pair_end_four_languages ' + en.join(' | ') + ' | ' + ja);
     ok(ws.includes("msg: pairEndMsg(e, '這個配對已失效,請重新輸入配對碼')"), 'reason: pair_end_wired');

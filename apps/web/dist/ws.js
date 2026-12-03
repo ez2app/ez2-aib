@@ -11428,7 +11428,8 @@
   const pairHowHtml = (open) => (open ? pairSay('<ol class="phow">' + PAIR_HOW1 + '<li>AIB 會在瀏覽器打開配對頁、帶好配對碼;按「配對」,再照畫面確認是你本人</li></ol>') : '<button type="button" class="ib" data-pairhow="1">怎麼拿配對碼</button>');
   // 配對畫面四語(Andy 11-29 08:50 之後整頁;ebab8):畫面的字在畫出前整句換;中文是原句,也是鍵。一次掃過、換出來的字不再掃
   // 6770f A4(c2f0b FINDINGS-andywin-nowin A4;aibd 側 216d5):aibd 撤掉這一頁的配對時,pair/status 的 401 帶 reason ⇒ 照原因說;限流寫幾點可再開;沒帶或不認得照舊
-  const PAIR_END = { pair_touch_limited: '剛才確認太多次,這次沒配對成', pair_touch_busy: '已經有一個確認視窗開著,這次沒配對成;先回那一個', pair_touch_cooling: '剛按了不同意,這次沒配對成;稍等一下再打開一次 AIB', user_cancel: '確認視窗按了取消,這次沒配對成;要配對就再打開一次 AIB', not_foreground: '確認視窗沒能跳到最前面,這次沒配對成;再打開一次 AIB,沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' };
+  // 216d5 23:42:逾時碼 pair_touch_timeout;視窗不在前景只記診斷、不撤配對,所以沒有那一條
+  const PAIR_END = { pair_touch_limited: '剛才確認太多次,這次沒配對成', pair_touch_busy: '已經有一個確認視窗開著,這次沒配對成;先回那一個', pair_touch_cooling: '剛按了不同意,這次沒配對成;稍等一下再打開一次 AIB', user_cancel: '確認視窗按了取消,這次沒配對成;要配對就再打開一次 AIB', pair_touch_timeout: '確認視窗等到時間到都沒有回應,這次沒配對成;要配對就再打開一次 AIB' };
   function pairEndMsg(e, dflt) {
     const b = (e && e.body) || {}, rs = String(b.reason || ''); if (!Object.prototype.hasOwnProperty.call(PAIR_END, rs)) return dflt;
     if (rs !== 'pair_touch_limited') return PAIR_END[rs];
@@ -11479,7 +11480,7 @@
     ['已經有一個確認視窗開著,這次沒配對成;先回那一個', 'A confirmation window was already open; this pairing did not go through. Answer that one first', '確認ウィンドウがすでに開いていたため、今回のペアリングはできませんでした。先にそちらに答えてください', '확인 창이 이미 열려 있어 이번 페어링은 되지 않았습니다. 먼저 그 창에 답하세요'],
     ['剛按了不同意,這次沒配對成;稍等一下再打開一次 AIB', 'You just declined; this pairing did not go through. Wait a moment, then open AIB again', '直前に拒否したため、今回のペアリングはできませんでした。少し待ってからもう一度 AIB を開いてください', '방금 거절해서 이번 페어링은 되지 않았습니다. 잠시 후 AIB를 다시 여세요'],
     ['確認視窗按了取消,這次沒配對成;要配對就再打開一次 AIB', 'The confirmation was cancelled; this pairing did not go through. To pair, open AIB again', '確認ウィンドウで取り消したため、今回のペアリングはできませんでした。ペアリングするにはもう一度 AIB を開いてください', '확인 창에서 취소해 이번 페어링은 되지 않았습니다. 페어링하려면 AIB를 다시 여세요'],
-    ['確認視窗沒能跳到最前面,這次沒配對成;再打開一次 AIB,', 'The confirmation window could not come to the front; this pairing did not go through. Open AIB again; ', '確認ウィンドウを最前面に出せなかったため、今回のペアリングはできませんでした。もう一度 AIB を開いてください。', '확인 창을 맨 앞으로 띄우지 못해 이번 페어링은 되지 않았습니다. AIB를 다시 여세요. '],
+    ['確認視窗等到時間到都沒有回應,這次沒配對成;要配對就再打開一次 AIB', 'The confirmation window got no answer before it timed out; this pairing did not go through. To pair, open AIB again', '確認ウィンドウが時間内に応答されなかったため、今回のペアリングはできませんでした。ペアリングするにはもう一度 AIB を開いてください', '확인 창에 시간 안에 응답이 없어 이번 페어링은 되지 않았습니다. 페어링하려면 AIB를 다시 여세요'],
     ['沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab', 'Don’t see the window? Look for “Windows Security” on the taskbar, or press Alt+Tab', 'ウィンドウが見えない場合は、タスクバーの「Windows セキュリティ」を見るか Alt+Tab を押してください', '창이 보이지 않으면 작업 표시줄의 “Windows 보안”을 보거나 Alt+Tab을 누르세요'],
     [';晚點再打開一次 AIB', '; open AIB again later', '。後でもう一度 AIB を開いてください', '. 나중에 AIB를 다시 여세요'],
     ['配對已失效,請重新輸入配對碼', 'The pairing is no longer valid; enter a code again', 'ペアリングは無効になりました。コードを入力し直してください', '페어링이 더 이상 유효하지 않습니다. 코드를 다시 입력하세요'],
