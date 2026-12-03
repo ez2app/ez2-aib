@@ -92,7 +92,7 @@ pub const HEALTH_LOG_USER: &str = "caddy";
 /// could still put a link in the file's place; validate only opens it to create, writing
 /// nothing, and that needs Caddy's user in the entry already taken.
 pub fn health_log_prepare(caddyfile: &str) -> Option<String> {
-    caddyfile.lines().any(|l| l == HEALTH_LOG[1]).then(|| {
+    caddyfile.contains(HEALTH_LOG_FILE).then(|| {
         let u = HEALTH_LOG_USER;
         alloc::format!(
             "f={HEALTH_LOG_FILE}; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u {u} -- sh -c 'umask 037; : >> \"$1\"' sh \"$f\" || exit 1; fi; {}",

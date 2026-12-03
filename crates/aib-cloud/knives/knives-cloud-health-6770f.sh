@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-knives
-# HK1-HK8, HK19, HL1-HL7, HL10-HL12 (6770f 12-02, ebab8 13:14 乙 / 13:24; 3e53b 12:53 二-四, f163c 13:14): the health block is let out of the
+# HK1-HK8, HK19, HL1-HL7, HL10-HL12, HL15 (6770f 12-02, ebab8 13:14 乙 / 13:24; 3e53b 12:53 二-四, f163c 13:14): the health block is let out of the
 # cf-only guard only for the host policy's name, in the R5B shape, behind the policy's readers; the policy takes one
 # name and only public single IPv4 addresses. Each knife, put in, must turn its test red. Run from the repo root.
 set -eo pipefail
@@ -78,10 +78,14 @@ st '        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '"'"'%U:%G %a 
    '        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '"'"'%U:%G %a'"'"' -- \"$f\")\" != '"'"'{user}:{group} 640'"'"' ]; then echo \"health log $f is not a plain {user}:{group} 0640 file with one link; nothing was changed\" >&2; exit 1; fi" // knife' \
    the_health_log_is_made_caddys_before_a_root_validate_and_only_when_kept
 # HL11 the log made Caddy's for a configuration that keeps no health log
-st '    caddyfile.lines().any(|l| l == HEALTH_LOG[1]).then(|| {' \
+st '    caddyfile.contains(HEALTH_LOG_FILE).then(|| {' \
    '    Some(()).map(|_| { let _ = caddyfile; // knife' \
    the_health_log_is_made_caddys_before_a_root_validate_and_only_when_kept
 # HL12 (6770f 12-03, 3e53b / c2f0b M1) the missing log made by root instead of Caddy's user
 st '            "f={HEALTH_LOG_FILE}; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u {u} -- sh -c '"'"'umask 037; : >> \"$1\"'"'"' sh \"$f\" || exit 1; fi; {}",' \
    '            "f={HEALTH_LOG_FILE}; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then sh -c '"'"'umask 037; : >> \"$1\"'"'"' sh \"$f\" || exit 1; fi; {}", // knife' \
+   the_health_log_is_made_caddys_before_a_root_validate_and_only_when_kept
+# HL15 (c2f0b N2, 12-03) a log already there looked at through its link (no -L refusal and stat following the link)
+st '        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '"'"'%U:%G %a %h'"'"' -- \"$f\")\" != '"'"'{user}:{group} 640 1'"'"' ]; then echo \"health log $f is not a plain {user}:{group} 0640 file with one link; nothing was changed\" >&2; exit 1; fi"' \
+   '        "if [ ! -f \"$f\" ] || [ \"$(stat -L -c '"'"'%U:%G %a %h'"'"' -- \"$f\")\" != '"'"'{user}:{group} 640 1'"'"' ]; then echo \"health log $f is not a plain {user}:{group} 0640 file with one link; nothing was changed\" >&2; exit 1; fi" // knife' \
    the_health_log_is_made_caddys_before_a_root_validate_and_only_when_kept

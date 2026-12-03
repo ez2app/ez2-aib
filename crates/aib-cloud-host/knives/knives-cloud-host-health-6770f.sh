@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# HK9-HK18, HK20-HK24, HL8-HL9 (6770f 12-02, ebab8 13:14 乙; 3e53b, f163c 13:02 / 13:14): the health policy is read only from a root
+# HK9-HK18, HK20-HK24, HL8-HL9, HL13-HL14 (6770f 12-02, ebab8 13:14 乙; 3e53b, f163c 13:02 / 13:14): the health policy is read only from a root
 # file nobody else writes, not through a link, not too large; the health folder holds one root file of the health
 # name; Caddy's reading of the health block is let through only behind the policy's readers and in the health
 # shape; the shield writes the health block only when its folder is as it may be. Each knife must turn its test red.
@@ -77,4 +77,13 @@ k sitelive.rs '    if let Some(prep) = aib_cloud::shield::health_log_prepare(tex
 # HL9 the site-create / archive / removal writer validates without making the log Caddy's first
 k probe.rs '    if let Some(prep) = aib_cloud::shield::health_log_prepare(text) {' \
   '    if let Some(prep) = None::<String> { // knife' \
+  probe::tests::the_health_log_is_made_caddys_before_the_entry_is_validated
+# HL13-HL14 (c2f0b N1, 12-03) a validate run before the log is made Caddy's (the prep kept, but too late)
+# HL13 the go-live / shield writer
+k sitelive.rs "    // the health log made Caddy's before a root validate can make it root's (90856 12-03)" \
+  '    let _ = runner.run(&edge(&["caddy", "validate", "--config", CADDYFILE_NEW])); // knife' \
+  sitelive::tests::the_entry_writer_makes_the_health_log_caddys_before_it_validates
+# HL14 the site-create / archive / removal writer
+k probe.rs "    // the health log made Caddy's before a root validate can make it root's (90856 12-03)" \
+  '    let _ = call(EdgeCall::Run(&["exec", EDGE_CT, "--", "caddy", "validate", "--config", CADDYFILE], 30)); // knife' \
   probe::tests::the_health_log_is_made_caddys_before_the_entry_is_validated

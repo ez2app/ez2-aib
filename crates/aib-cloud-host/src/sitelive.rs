@@ -2178,9 +2178,6 @@ mod tests {
         assert!(resolves >= 3, "reason: resolve_sites_found {resolves}");
     }
 
-    /// (ebab8 13:14 乙) the shield with the host's health policy: the health block as the entry
-    /// had it (R5B) is guarded by its readers when its folder is as it may be; otherwise, or
-    /// with no policy, nothing is written.
     /// The entry's writer for [`edge_write_kept_as`]: every call's arguments joined by spaces;
     /// the call holding `fail` fails.
     struct EdgeLog {
@@ -2333,6 +2330,9 @@ mod tests {
     }
 
     #[test]
+    /// (ebab8 13:14 乙) the shield with the host's health policy: the health block as the entry
+    /// had it (R5B) is guarded by its readers when its folder is as it may be; otherwise, or
+    /// with no policy, nothing is written.
     fn shield_apply_keeps_the_health_block_only_for_its_readers() {
         let r5b = "health.example.org {\n\timport ez2_whitelabel\n\tencode zstd gzip\n\t# kept by hand\n\thandle /.well-known/ez2-health-*.json {\n\t\troot * /srv/health\n\t\turi strip_prefix /.well-known\n\t\tfile_server\n\t}\n\trespond 404\n}\n";
         let entry = format!("{OLD_ENTRY}\n{r5b}");
