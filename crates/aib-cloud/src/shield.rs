@@ -255,6 +255,28 @@ const REFUSED_WORDS: [(&str, &str); 5] = [
     ("tls internal", "tls_internal"),
 ];
 
+/// (3e53b L1 on 50924f2047, pv15) An `import` of anything but a snippet this file defines
+/// itself (`(<name>) {`): Caddy takes any other name as a file or a glob, which brings lines
+/// none of these checks reads — a `log`, a refused word — so it is a finding of its own. A
+/// bare `import` is one too. [`CF_ONLY`] and [`HEALTH_SRC`] are left to their own findings.
+fn imports_outside(caddyfile: &str) -> bool {
+    let defined: Vec<&str> = caddyfile
+        .lines()
+        .filter_map(|l| l.trim_end().strip_prefix('(')?.strip_suffix(") {"))
+        .collect();
+    caddyfile.lines().any(|l| {
+        let Some(rest) = l.trim().strip_prefix("import") else {
+            return false;
+        };
+        if !(rest.is_empty() || rest.starts_with(char::is_whitespace)) {
+            return false;
+        }
+        let target = rest.split_whitespace().next().unwrap_or("");
+        // the guard's own two snippets have their own findings when they are missing
+        !defined.contains(&target) && target != CF_ONLY && target != HEALTH_SRC
+    })
+}
+
 /// A `log` directive's line, wherever it stands: `log`, `log {`, `log <name> {`.
 fn is_log_line(l: &str) -> bool {
     let t = l.trim();
@@ -434,6 +456,9 @@ pub fn findings_with(
         if caddyfile.contains(word) {
             out.push(found("caddyfile", what));
         }
+    }
+    if imports_outside(caddyfile) {
+        out.push(found("caddyfile", "import_outside_file"));
     }
     let snippet = caddy_cf_only_snippet();
     let head = alloc::format!("({CF_ONLY}) {{");
@@ -1030,6 +1055,9 @@ mod tests {
             crate::cfonly::BUILTIN_V4[crate::cfonly::BUILTIN_V4.len() - 1]
         );
         let old = g.replace(&last, "");
+        // the range taken out was there, or the next line proves nothing (3e53b / f163c L on
+        // aead5860e1)
+        assert_ne!(old, g, "reason: old_snippet_differs");
         assert_eq!(with_guard(&old).unwrap(), g, "reason: old_snippet_replaced");
         // a catch-all in the middle goes last
         let mid = g.replace(CATCHALL_BLOCK, "").replace(
@@ -1366,6 +1394,56 @@ mod tests {
             health_policy(&alloc::format!("{base}{nine}")),
             None,
             "reason: policy_refused too_many"
+        );
+    }
+
+    #[test]
+    fn an_import_of_anything_but_a_snippet_of_the_file_is_a_finding() {
+        let g = with_guard(&alloc::format!(
+            "{HEAD}\n{}",
+            caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12")
+        ))
+        .unwrap();
+        assert_eq!(
+            whats(&findings(&g, &[])),
+            [],
+            "reason: import_snippets_clean"
+        );
+        for (from, to, why) in [
+            (
+                "\timport ez2_whitelabel\n",
+                "\timport /etc/caddy/more.caddy\n",
+                "file",
+            ),
+            ("\timport ez2_whitelabel\n", "\timport conf.d/*\n", "glob"),
+            ("\timport ez2_whitelabel\n", "\timport\n", "bare"),
+            (
+                "\timport ez2_whitelabel\n",
+                "\timport ez2_whitelabel2\n",
+                "undefined",
+            ),
+            (
+                "\timport ez2_whitelabel\n",
+                "\t\timport\text.caddy\n",
+                "tab",
+            ),
+        ] {
+            assert!(g.contains(from), "reason: import_fixture_has {why}");
+            let bad = g.replacen(from, to, 1);
+            assert!(
+                whats(&findings(&bad, &[])).contains(&("caddyfile", "import_outside_file")),
+                "reason: import_outside_found {why}"
+            );
+        }
+        // a word that only begins with import is not an import
+        let other = g.replacen(
+            "\timport ez2_whitelabel\n",
+            "\timport ez2_whitelabel\n\timports none\n",
+            1,
+        );
+        assert!(
+            !whats(&findings(&other, &[])).contains(&("caddyfile", "import_outside_file")),
+            "reason: import_word_only"
         );
     }
 

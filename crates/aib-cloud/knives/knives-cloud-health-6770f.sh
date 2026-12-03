@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-knives
-# HK1-HK8, HK19, HL1-HL7, HL10-HL12, HL15-HL17 (6770f 12-02, ebab8 13:14 乙 / 13:24; 3e53b 12:53 二-四, f163c 13:14): the health block is let out of the
+# HK1-HK8, HK19, HL1-HL7, HL10-HL12, HL15-HL17, IO1-IO3 (6770f 12-02, ebab8 13:14 乙 / 13:24; 3e53b 12:53 二-四, f163c 13:14): the health block is let out of the
 # cf-only guard only for the host policy's name, in the R5B shape, behind the policy's readers; the policy takes one
 # name and only public single IPv4 addresses. Each knife, put in, must turn its test red. Run from the repo root.
 set -eo pipefail
@@ -97,3 +97,15 @@ st '        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '"'"'%u:%g %a 
 st '            "f={HEALTH_LOG_FILE}; u=$(id -u {u}) && g=$(id -g {u}) || {{ echo \"no {u} account in the entry; nothing was changed\" >&2; exit 1; }}; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u {u} -- sh -c '"'"'umask 037; : >> \"$1\"'"'"' sh \"$f\" || exit 1; fi; {}",' \
    '            "f={HEALTH_LOG_FILE}; u=$(id -u {u}) && g=$(id -g {u}) || true; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u {u} -- sh -c '"'"'umask 037; : >> \"$1\"'"'"' sh \"$f\" || exit 1; fi; {}", // knife' \
    the_health_log_is_made_caddys_before_a_root_validate_and_only_when_kept
+# IO1 (pv15, 3e53b L1 on 50924f2047) an import of a file or a glob not a finding
+st '    if imports_outside(caddyfile) {' \
+   '    if false && imports_outside(caddyfile) { // knife' \
+   an_import_of_anything_but_a_snippet_of_the_file_is_a_finding
+# IO2 any name taken for a snippet of the file
+st '        !defined.contains(&target) && target != CF_ONLY && target != HEALTH_SRC' \
+   '        defined.is_empty() && target != CF_ONLY && target != HEALTH_SRC // knife' \
+   an_import_of_anything_but_a_snippet_of_the_file_is_a_finding
+# IO3 a word that only begins with import taken for an import
+st '        if !(rest.is_empty() || rest.starts_with(char::is_whitespace)) {' \
+   '        if !(rest.is_empty() || true) { // knife' \
+   an_import_of_anything_but_a_snippet_of_the_file_is_a_finding
