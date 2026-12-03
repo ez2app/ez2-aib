@@ -323,6 +323,7 @@ enum Stored {
 
 struct Pair {
     code_hash: Hash,
+    touch_failure: Option<&'static str>,
     issued: Instant,
     stored: Stored,
     cred: Option<Hash>,
@@ -593,7 +594,7 @@ impl Pairing {
     /// Blocking (the fingerprint window): call it off the async threads.
     pub fn ask_touch(&self, pair_id: &str, who: &crate::touch::Who) -> Result<(), &'static str> {
         let Some(presence) = self.presence.get() else {
-            self.cancel(pair_id);
+            self.revoke_touch_failure(pair_id, "pair_key_missing");
             return Err("pair_key_missing");
         };
         let got = {
@@ -612,7 +613,7 @@ impl Pairing {
         let (short, user_page, nonce) = match got {
             Ok(v) => v,
             Err(e) => {
-                self.cancel(pair_id);
+                self.revoke_touch_failure(pair_id, e);
                 return Err(e);
             }
         };
@@ -631,7 +632,7 @@ impl Pairing {
         let asked = presence.ask_until(&why, &msg, TOUCH_WINDOW);
         self.touch_done(crate::touch::ends_quietly(&asked));
         if let Err(e) = asked {
-            self.cancel(pair_id);
+            self.revoke_touch_failure(pair_id, e);
             return Err(e);
         }
         let mut inner = self.lock();
@@ -650,6 +651,34 @@ impl Pairing {
             crate::owner_method::after_pairing(&public);
         }
         confirmed
+    }
+
+    fn revoke_touch_failure(&self, pair_id: &str, reason: &'static str) {
+        let mut inner = self.lock();
+        if let Some(pair) = inner.pairs.get_mut(pair_id) {
+            if pair.stored == Stored::Awaiting {
+                pair.touch_failure = Some(reason);
+            }
+        }
+        Self::revoke(&mut inner, pair_id);
+    }
+
+    /// A failed check is visible only to the bearer of the credential it revoked.
+    pub(crate) fn revoked_touch_failure(&self, bearer: &str) -> Option<&'static str> {
+        let digest = sha(bearer.as_bytes());
+        let mut inner = self.lock();
+        Self::purge(&mut inner, (self.clock)());
+        let mut reason = None;
+        for pair in inner.pairs.values() {
+            if pair.stored == Stored::Revoked
+                && pair
+                    .cred
+                    .is_some_and(|value| bool::from(value.ct_eq(&digest)))
+            {
+                reason = pair.touch_failure;
+            }
+        }
+        reason
     }
 
     /// 5d33a REVIEW-touchid-8ec571dc M1 (DESIGN r3 §3, against a same-account AI raising window
@@ -992,6 +1021,7 @@ impl Pairing {
             pair_id.clone(),
             Pair {
                 code_hash: sha(code.as_bytes()),
+                touch_failure: None,
                 issued: now,
                 stored: Stored::Issued,
                 cred: None,
@@ -1322,6 +1352,7 @@ impl Pairing {
             Pair {
                 // no code leads here: a random digest nothing hashes to
                 code_hash: dead,
+                touch_failure: None,
                 issued: now,
                 stored: Stored::Confirmed,
                 cred: Some(digest),
@@ -1397,6 +1428,7 @@ impl Pairing {
             Pair {
                 // no code leads here: a random digest nothing hashes to
                 code_hash: dead,
+                touch_failure: None,
                 issued: now,
                 stored: Stored::Confirmed,
                 cred: Some(digest),
@@ -1481,6 +1513,7 @@ impl Pairing {
                 Pair {
                     // no code leads here: a random digest nothing hashes to
                     code_hash: dead,
+                    touch_failure: None,
                     issued: now,
                     stored: Stored::Confirmed,
                     cred: Some(c.digest),
@@ -1595,6 +1628,27 @@ mod tests {
         );
         advance(&o, REISSUE_WINDOW);
         assert!(p.reissue_code().is_ok(), "reason: limited_forever");
+    }
+
+    #[test]
+    fn touch_failure_only_belongs_to_the_revoked_credential() {
+        let (p, _) = touch_with(None);
+        let code = p.create_code().unwrap();
+        let page = p.redeem_with(&code.code, false, false, None).unwrap();
+        assert_eq!(
+            p.ask_touch(&page.pair_id, &crate::touch::Who::Page),
+            Err("pair_key_missing")
+        );
+        assert!(p.access(&page.credential).is_none());
+        assert_eq!(
+            p.revoked_touch_failure(&page.credential),
+            Some("pair_key_missing")
+        );
+        assert_eq!(p.revoked_touch_failure("another credential"), None);
+        let plain = p.create_code().unwrap();
+        let other = p.redeem_with(&plain.code, false, false, None).unwrap();
+        p.cancel(&other.pair_id);
+        assert_eq!(p.revoked_touch_failure(&other.credential), None);
     }
 
     /// DESIGN-pair-touchid r3 / 5d33a CHECK-pair-touchid: with the TouchId channel neither the

@@ -661,6 +661,13 @@ async fn redeem_answer(
                 tokio::task::spawn_blocking(move || {
                     let out = p.ask_touch(&id, &who);
                     let why = out.err().unwrap_or("ok");
+                    if why != "ok" {
+                        let retry_at = (why == "pair_touch_limited")
+                            .then(|| p.touch_wait())
+                            .flatten()
+                            .map(|wait| crate::owner_ok::unix_now() + wait.as_secs().max(1));
+                        tracing::warn!(outcome = why, ?retry_at, "pair.touch failed");
+                    }
                     p.journal(
                         "pair.touch",
                         serde_json::json!({"outcome": why, "pair_id": id}),

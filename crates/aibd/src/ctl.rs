@@ -700,7 +700,7 @@ fn web_with_shortcut(
         let ran_out =
             state == Some("expired") || (state == Some("issued") && Instant::now() >= deadline);
         if ran_out && shortcut {
-            println!("pair.code unredeemed");
+            eprintln!("pair.code unredeemed");
             return Ok(());
         }
         if ran_out && rotations < aibd::pairing::MAX_ROTATIONS {
