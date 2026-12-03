@@ -65,6 +65,16 @@ ll crates/aibd/src/platform/reaper.rs \
    '    at.next().is_none().then_some(one)' \
    '    { let _ = at.next(); Some(one) } // knife' \
    the_seat_is_the_one_earliest_child_never_a_tie
+# LR12 (3e53b / f163c #910 M2) a real seat drops the not-needed lineage, so the reaper never reaches it
+ll crates/aibd/src/platform/session_unix.rs \
+   '    lineage.filter(|l| l.enabled() || l.is_not_needed())' \
+   '    lineage.filter(|l| l.enabled()) // knife' \
+   a_seat_keeps_a_not_needed_or_enabled_lineage_and_drops_a_disabled_one
+# LR13 (f163c #910 L1) the reaper program is the path read at start, not /proc/self/exe
+ll crates/aibd/src/platform/reaper.rs \
+   '        return Some(PathBuf::from(LINUX_SELF_EXE));' \
+   '        { let _ = LINUX_SELF_EXE; return std::env::current_exe().ok(); } // knife' \
+   the_reaper_program_is_proc_self_exe_on_linux
 # C2 (seat starts with no signal blocked) has its test (the_seat_starts_with_no_signal_blocked) but
 # no knife: std clears the child's mask on every spawn path, so no change in this code can
 # leave it blocked (told to 3e53b).
