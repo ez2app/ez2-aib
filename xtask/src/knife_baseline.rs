@@ -1,4 +1,4 @@
-//! `aib-xtask knife-baseline [--root ROOT] [--limit-min N] SCRIPT...`: before a knife script's
+//! `aib-xtask knife-baseline [--root ROOT] [--limit-min N] [--list] SCRIPT...`: before a knife script's
 //! knives are run, run each of their own commands once on the tree as it is, with no knife in it
 //! (ebab8 12-03 16:33). A knife "bites" when its command fails with the knife in; that says nothing
 //! when the command fails without it too. On 12-03 a receipt read "logtail 7/7 bite" while the
@@ -139,7 +139,7 @@ pub fn wrapped(cmd: &[String]) -> Vec<String> {
 }
 
 fn usage() -> u8 {
-    eprintln!("usage: aib-xtask knife-baseline [--root ROOT] [--limit-min N] SCRIPT...");
+    eprintln!("usage: aib-xtask knife-baseline [--root ROOT] [--limit-min N] [--list] SCRIPT...");
     2
 }
 
@@ -151,9 +151,14 @@ fn refused(what: &str, why: &str) -> u8 {
 pub fn run(args: &[String]) -> u8 {
     let mut root = Path::new(".");
     let mut limit = LIMIT_MIN * 60;
+    let mut list = false;
     let mut rest = args;
     loop {
         match rest {
+            [f, more @ ..] if f == "--list" => {
+                list = true;
+                rest = more;
+            }
             [f, r, more @ ..] if f == "--root" => {
                 root = Path::new(r);
                 rest = more;
@@ -172,7 +177,39 @@ pub fn run(args: &[String]) -> u8 {
         return usage();
     }
     let scripts: Vec<String> = rest.iter().map(|s| s.replace('\\', "/")).collect();
+    if list {
+        return list_in(root, &scripts);
+    }
     run_in(root, &scripts, limit)
+}
+
+/// `--list`: each script's distinct commands, nothing run (what a receipt would run, e.g. to find
+/// commands that print no `test X ... ok` line before they are judged red; 3e53b r3 N).
+pub fn list_in(root: &Path, scripts: &[String]) -> u8 {
+    let (_, all, _) = crate::knife_anchors::collect(root);
+    let mut bad = 0;
+    for s in scripts {
+        match plan(&all, std::slice::from_ref(s)) {
+            Ok(p) => {
+                for (cmd, need) in &p.commands {
+                    println!(
+                        "KNIFE-BASELINE plan {s}\t{}\t{}",
+                        need.knives.len(),
+                        cmd.join(" ")
+                    );
+                }
+            }
+            Err(e) => {
+                bad += 1;
+                println!("KNIFE-BASELINE refused: {e}");
+            }
+        }
+    }
+    if bad > 0 {
+        2
+    } else {
+        0
+    }
 }
 
 /// [`run`] once its words are read: `limit` is each command's in seconds.
@@ -401,6 +438,19 @@ mod tests {
         assert_eq!(one("slow.sh", 1), 1, "reason: past_the_limit");
         assert!(t.elapsed().as_secs() < 20, "reason: stopped_at_the_limit");
         assert_eq!(one("empty.sh", 60), 2, "reason: no_knife");
+        // --list reads the same plan and runs nothing: the slow one answers at once
+        let t = std::time::Instant::now();
+        assert_eq!(
+            list_in(&d, &["xtask/knives/slow.sh".into()]),
+            0,
+            "reason: list_reads"
+        );
+        assert!(t.elapsed().as_secs() < 5, "reason: list_runs_nothing");
+        assert_eq!(
+            list_in(&d, &["xtask/knives/empty.sh".into()]),
+            2,
+            "reason: list_refuses_no_knife"
+        );
         // a knife left in the file it cuts: not a baseline, nothing is run
         std::fs::write(d.join("src/a.rs"), "fn b() {} // knife\n").unwrap();
         assert_eq!(one("green.sh", 60), 2, "reason: knife_left_in");
