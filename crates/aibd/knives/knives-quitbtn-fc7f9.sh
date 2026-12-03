@@ -12,13 +12,11 @@ k 'if (Q.busy || !Q.ask || hasAct(AQ_ACT) !== true) return; // 沒先看過說�
 # AQ2 第一下就直接結束
 k "if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); if (!Q.busy) { Q.ask = true; Q.err = ''; } render(); return; }" "if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); Q.ask = true; await aqGo(); return; }"
 # AQ3 aibd 沒有 aib_quit 也畫鈕
-k "  function aqHtml() {
-    if (hasAct(AQ_ACT) !== true) return '';" "  function aqHtml() {
-    if (false) return '';"
+k "if (hasAct(AQ_ACT) !== true) return '';" "if (false) return '';"
 # AQ4 被拒也當成已結束
 k "try { const r = await act(AQ_ACT, {}); if (r && r.quitting === true) Q.done = true; else Q.err = aqW('odd'); } catch (e) { Q.err = errText(e); }" "try { await act(AQ_ACT, {}); Q.done = true; } catch (e) { Q.done = true; }"
 # AQ5 錯誤字不畫
-k "const msg = Q.err ? \`<div class=\"aerr\" role=\"alert\">\${esc(aqW('fail') + Q.err)}</div>\` : '';" "const msg = '';"
+k "const msg = Q.err ? " "const msg = false ? "
 # AQ6 結束後頁面最上面沒有提示
 k '${pvBar()}${aqGone()}${bootBar()}' '${pvBar()}${bootBar()}'
 # AQ7 第二下的說明不說會停哪些
