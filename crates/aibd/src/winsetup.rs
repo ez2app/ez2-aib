@@ -691,14 +691,19 @@ fn place_starter(p: &Places, ops: &dyn Ops) -> Result<String, String> {
     Ok(want)
 }
 
+/// Step 3's error when the new Run value read back wrong and the older one was put back.
+const PUT_BACK: &str = "installer_run_mismatch: the sign-in entry did not read back as written; the older entry (aibd.exe) was put back";
+
 /// Step 3: the Run value, ours (now or an older setup's, 3e53b L1) or none before, read back
 /// after. `Ok(true)` when an older setup's value (aibd.exe with its console) was replaced.
 fn sign_in_entry(c: &Commands, ops: &dyn Ops) -> Result<bool, String> {
     let before = ops.run_get(RUN_NAME)?;
     if let Some(v) = &before {
         if !c.run_ours(v) {
+            // 3e53b / c2f0b N on 0cca90625c: an AIB set up from another LocalAppData folder, or
+            // by a setup from before or after this one, also lands here; say what to do then
             return Err(format!(
-                "installer_run_foreign: there is already a sign-in entry named {RUN_NAME} ({v}); left as it is, not installing over it"
+                "installer_run_foreign: there is already a sign-in entry named {RUN_NAME} ({v}); left as it is, not installing over it. If that is an AIB set up in another folder or by another version, uninstall that one first (Settings > Apps, or its aibd.exe setup --uninstall), then run this setup again"
             ));
         }
     }
@@ -707,9 +712,17 @@ fn sign_in_entry(c: &Commands, ops: &dyn Ops) -> Result<bool, String> {
         .map_err(|e| format!("could not write the sign-in entry: {e}"))?;
     if ops.run_get(RUN_NAME)?.as_deref() != Some(c.run.as_str()) {
         let _ = ops.run_delete_if(RUN_NAME, &c.run);
-        // the older entry still started AIB: put it back rather than leave none
+        // the older entry still started AIB: put it back rather than leave none, and read that
+        // back too (c2f0b L1 on 0cca90625c)
         if replaced {
             let _ = ops.run_set(RUN_NAME, &c.exe);
+            return Err(match ops.run_get(RUN_NAME) {
+                Ok(Some(v)) if v == c.exe => PUT_BACK.to_owned(),
+                got => format!(
+                    "installer_run_mismatch: the sign-in entry did not read back as written, and putting the older entry back read back as {got:?}, not {}; left as it is, run the setup again",
+                    c.exe
+                ),
+            });
         }
         return Err(
             "installer_run_mismatch: the sign-in entry did not read back as written; removed"
@@ -1073,6 +1086,8 @@ mod tests {
         disk_sha: Option<String>,
         run: RefCell<BTreeMap<String, String>>,
         run_mangle: bool,
+        /// run_set changes only the starter's value on its way in (the put-back reads true).
+        run_mangle_starter: bool,
         settings: RefCell<BTreeMap<String, String>>,
         stuck: Vec<PathBuf>,
         bad_rename: Option<PathBuf>,
@@ -1185,7 +1200,8 @@ mod tests {
         }
         fn run_set(&self, name: &str, command: &str) -> Result<(), String> {
             self.log(format!("run {name}={command}"));
-            let v = if self.run_mangle {
+            let v = if self.run_mangle || (self.run_mangle_starter && command.contains("aib-start"))
+            {
                 format!("{command} x")
             } else {
                 command.to_string()
@@ -1863,6 +1879,50 @@ mod tests {
             "reason: {:?}",
             f.calls.borrow()
         );
+    }
+
+    /// c2f0b L1 on 0cca90625c: an older setup's entry replaced, the new one reads back wrong ⇒
+    /// the older entry is put back and read back; the setup stops and starts nothing.
+    #[test]
+    fn a_replaced_entry_that_reads_back_different_puts_the_older_one_back() {
+        let f = Fake {
+            run_mangle_starter: true,
+            healthy_after: Some(1),
+            ..Fake::default()
+        };
+        f.run.borrow_mut().insert("AIB".into(), CMD.into());
+        let (r, _) = go(&f);
+        let e = r.unwrap_err();
+        assert!(
+            e.starts_with("installer_run_mismatch") && e.contains("was put back"),
+            "reason: words {e}"
+        );
+        assert_eq!(
+            f.run.borrow().get("AIB").map(String::as_str),
+            Some(CMD),
+            "reason: older_entry_back"
+        );
+        assert!(!f.has("start"), "reason: started {:?}", f.calls.borrow());
+    }
+
+    /// The put-back reads back wrong too ⇒ the error says so and what it reads; nothing starts.
+    #[test]
+    fn a_put_back_that_reads_back_different_is_said_so() {
+        let f = Fake {
+            run_mangle: true,
+            healthy_after: Some(1),
+            ..Fake::default()
+        };
+        f.run.borrow_mut().insert("AIB".into(), CMD.into());
+        let (r, _) = go(&f);
+        let e = r.unwrap_err();
+        assert!(
+            e.starts_with("installer_run_mismatch")
+                && e.contains("putting the older entry back read back as")
+                && !e.contains("was put back"),
+            "reason: words {e}"
+        );
+        assert!(!f.has("start"), "reason: started {:?}", f.calls.borrow());
     }
 
     #[test]
