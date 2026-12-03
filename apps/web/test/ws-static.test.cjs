@@ -6163,7 +6163,7 @@ const aqChecks = (async () => {
     ok(before.includes('<old') && B.E.probes === 1 && B.E.body.innerHTML.includes('<h1>AIB 已結束</h1>') && B.E.closed === 1 && B.E.posted.length === 0 && B.q.sent.length === 0 && B.q.st.aq.ended === true, 'reason: aq_other_tab_ends_too ' + B.E.body.innerHTML);
     // c2f0b L1:收到廣播先自己問 health,AIB 還答得到就不換卡(問 5 次)
     const C = mk('up'); C.E.bcs.find((x) => typeof x.onmessage === 'function').onmessage({ data: 'quit' }); for (let i = 0; i < 20; i++) await tick0();
-    ok(C.E.probes === 15 && C.q.st.aq.heard === 'quit' && C.E.body.innerHTML.includes('<old') && C.E.closed === 0 && !(C.q.st.aq && C.q.st.aq.ended), 'reason: aq_other_tab_checks_aib_first ' + C.E.probes);
+    ok(C.E.probes === 15 && C.q.st.aq.heard === null && C.E.body.innerHTML.includes('<old') && C.E.closed === 0 && !(C.q.st.aq && C.q.st.aq.ended), 'reason: aq_other_tab_checks_aib_first ' + C.E.probes);
     const D = mk('5xx'); D.E.bcs.find((x) => typeof x.onmessage === 'function').onmessage({ data: 'quit' }); await tick0(); await tick0();
     ok(D.E.probes === 1 && D.E.body.innerHTML.includes('<h1>AIB 已結束</h1>'), 'reason: aq_other_tab_5xx_is_not_up ' + D.E.probes); // f163c N1
     // f163c / c2f0b L1(ebab8 00:02):送出後沒收到回答 ⇒ 也換卡,照實寫「可能已經結束」、不關頁,告訴其他分頁 maybe;收方照 maybe 寫

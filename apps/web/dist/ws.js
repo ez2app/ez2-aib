@@ -9939,6 +9939,7 @@
       if (!up) { aqEnd(true, kind === 'maybe'); return; }
       await new Promise((res) => setTimeout(res, 1000));
     }
+    if (!Q.ended) Q.heard = null; // fc7f9 L1:15 秒都答得到 = AIB 其實還在(送的那頁只是自己斷線 / 舊分頁);之後短暫斷線照一般斷線處理
   }
   if (typeof BroadcastChannel === 'function') { try { new BroadcastChannel('aib-quit').onmessage = (m) => { if (m && (m.data === 'quit' || m.data === 'maybe')) aqHeard(m.data); }; } catch (e) { /* 舊瀏覽器:其他分頁斷線時照舊寫連不上 */ } }
   // c2f0b N2:警告視窗開著時 Esc = 取消;Tab 只在兩顆鈕之間轉

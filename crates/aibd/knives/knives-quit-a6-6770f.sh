@@ -53,5 +53,7 @@ k 'if (S.aq && S.aq.heard && !S.aq.ended) aqEnd(true, S.aq.heard === '\''maybe'\
 k 'up = !!(r && r.ok);' 'up = !!r;'
 # QD19 其他分頁只問幾秒就放棄(fc7f9 N1)
 k 'for (let i = 0; i < 15; i++) {' 'for (let i = 0; i < 5; i++) {'
+# QD20 AIB 一直答得到也不清 heard(之後短暫斷線整頁誤換卡;fc7f9 L1)
+k '    if (!Q.ended) Q.heard = null;' '    if (false) Q.heard = null;'
 if [ -n "$KNIFE_MISS" ]; then echo "knives-quit-a6-6770f: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-quit-a6-6770f: 全咬"
