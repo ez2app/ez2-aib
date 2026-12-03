@@ -260,10 +260,7 @@ const REFUSED_WORDS: [(&str, &str); 5] = [
 /// none of these checks reads — a `log`, a refused word — so it is a finding of its own. A
 /// bare `import` is one too. [`CF_ONLY`] and [`HEALTH_SRC`] are left to their own findings.
 fn imports_outside(caddyfile: &str) -> bool {
-    let defined: Vec<&str> = caddyfile
-        .lines()
-        .filter_map(|l| l.trim_end().strip_prefix('(')?.strip_suffix(") {"))
-        .collect();
+    let defined: Vec<&str> = caddyfile.lines().filter_map(snippet_name).collect();
     caddyfile.lines().any(|l| {
         let Some(rest) = l.trim().strip_prefix("import") else {
             return false;
@@ -271,10 +268,24 @@ fn imports_outside(caddyfile: &str) -> bool {
         if !(rest.is_empty() || rest.starts_with(char::is_whitespace)) {
             return false;
         }
-        let target = rest.split_whitespace().next().unwrap_or("");
+        let target = rest
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_matches('"');
         // the guard's own two snippets have their own findings when they are missing
         !defined.contains(&target) && target != CF_ONLY && target != HEALTH_SRC
     })
+}
+
+/// The name a line defines as a snippet: `(<name>)` then `{`, read loosely (c2f0b / f163c L1
+/// on 17f2b2fe81, ebab8 14:00): indented or not, any blanks around `{` or none, a `#` comment
+/// after it. A name with a blank in it is none.
+fn snippet_name(line: &str) -> Option<&str> {
+    let t = line.trim();
+    let t = t.split_once('#').map_or(t, |(code, _)| code).trim_end();
+    let (name, after) = t.strip_prefix('(')?.split_once(')')?;
+    (!name.is_empty() && !name.contains(char::is_whitespace) && after.trim() == "{").then_some(name)
 }
 
 /// A `log` directive's line, wherever it stands: `log`, `log {`, `log <name> {`.
@@ -1435,6 +1446,28 @@ mod tests {
                 "reason: import_outside_found {why}"
             );
         }
+        // (c2f0b / f163c L1) the snippet defined another way still counts as the file's own
+        for (def, why) in [
+            ("(ez2_whitelabel){\n", "no_blank"),
+            ("\t(ez2_whitelabel)   {\n", "indent_blanks"),
+            ("(ez2_whitelabel) { # white label\n", "comment"),
+        ] {
+            let loose = g.replacen("(ez2_whitelabel) {\n", def, 1);
+            assert_ne!(loose, g, "reason: import_def_fixture {why}");
+            assert!(
+                !whats(&findings(&loose, &[])).contains(&("caddyfile", "import_outside_file")),
+                "reason: import_def_loose {why}"
+            );
+        }
+        let quoted = g.replacen(
+            "\timport ez2_whitelabel\n",
+            "\timport \"ez2_whitelabel\"\n",
+            1,
+        );
+        assert!(
+            !whats(&findings(&quoted, &[])).contains(&("caddyfile", "import_outside_file")),
+            "reason: import_quoted_snippet"
+        );
         // a word that only begins with import is not an import
         let other = g.replacen(
             "\timport ez2_whitelabel\n",

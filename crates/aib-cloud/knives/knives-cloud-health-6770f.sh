@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-knives
-# HK1-HK8, HK19, HL1-HL7, HL10-HL12, HL15-HL17, IO1-IO3 (6770f 12-02, ebab8 13:14 乙 / 13:24; 3e53b 12:53 二-四, f163c 13:14): the health block is let out of the
+# HK1-HK8, HK19, HL1-HL7, HL10-HL12, HL15-HL17, IO1-IO6 (6770f 12-02, ebab8 13:14 乙 / 13:24; 3e53b 12:53 二-四, f163c 13:14): the health block is let out of the
 # cf-only guard only for the host policy's name, in the R5B shape, behind the policy's readers; the policy takes one
 # name and only public single IPv4 addresses. Each knife, put in, must turn its test red. Run from the repo root.
 set -eo pipefail
@@ -108,4 +108,16 @@ st '        !defined.contains(&target) && target != CF_ONLY && target != HEALTH_
 # IO3 a word that only begins with import taken for an import
 st '        if !(rest.is_empty() || rest.starts_with(char::is_whitespace)) {' \
    '        if !(rest.is_empty() || true) { // knife' \
+   an_import_of_anything_but_a_snippet_of_the_file_is_a_finding
+# IO4 (c2f0b / f163c L1, 17f2b2fe81) the definition read strictly again (only `(name) {`)
+st '    (!name.is_empty() && !name.contains(char::is_whitespace) && after.trim() == "{").then_some(name)' \
+   '    (!name.is_empty() && !name.contains(char::is_whitespace) && after == " {").then_some(name) // knife' \
+   an_import_of_anything_but_a_snippet_of_the_file_is_a_finding
+# IO5 a comment after the definition breaks it
+st '    let t = t.split_once('"'"'#'"'"').map_or(t, |(code, _)| code).trim_end();' \
+   '    let t = t.split_once('"'"'\u{0}'"'"').map_or(t, |(code, _)| code).trim_end(); // knife' \
+   an_import_of_anything_but_a_snippet_of_the_file_is_a_finding
+# IO6 a quoted snippet name taken for a file
+st '            .trim_matches('"'"'"'"'"');' \
+   '            ; // knife' \
    an_import_of_anything_but_a_snippet_of_the_file_is_a_finding
