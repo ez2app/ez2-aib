@@ -93,7 +93,17 @@ fn a_double_forked_setsid_grandchild_is_adopted_stopped_reaped_and_observed_clea
             && state_parent(gc).is_some_and(|(_, parent)| parent == reaper),
         "reason: reaper_left_early"
     );
+    // 90856 lin be9416fdb5: the grandchild needed the SIGKILL round (SIGTERM did not end it in
+    // 500 ms); its signal state before the stop says why (run with --nocapture)
+    let sig_lines = std::fs::read_to_string(format!("/proc/{gc}/status"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.starts_with("Sig") || l.starts_with("Shd"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    eprintln!("diag gc={gc} {sig_lines}");
     let rep = h.cleanup(Duration::from_millis(500)).unwrap();
+    eprintln!("diag steps={:?}", rep.steps);
     if state_parent(gc).is_some_and(|(st, _)| st != "Z") {
         let _ = Command::new("kill").args(["-9", &gc.to_string()]).status();
     }
@@ -113,7 +123,7 @@ fn a_double_forked_setsid_grandchild_is_adopted_stopped_reaped_and_observed_clea
     while state_parent(gc).is_some() {
         assert!(
             t.elapsed() < Duration::from_secs(2),
-            "reason: not_reaped gc={gc} gc_state_parent={:?} reaper={reaper} reaper_state_parent={:?} pid1_comm={:?} steps={:?}",
+            "reason: not_reaped gc={gc} gc_state_parent={:?} reaper={reaper} reaper_state_parent={:?} pid1_comm={:?} steps={:?} gc_sig_before={sig_lines}",
             state_parent(gc),
             state_parent(reaper),
             std::fs::read_to_string("/proc/1/comm").ok(),
