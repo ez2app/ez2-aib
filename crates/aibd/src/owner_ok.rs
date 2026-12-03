@@ -3455,6 +3455,24 @@ mod tests {
         );
         // and when it fits again: ten minutes after the first of the three (0eed7 pv7 L)
         let at = o.retry_at().expect("reason: limit_no_retry");
+        // fc7f9 FINDING-seatopen-403 5–6: none left now and the next two moments, on the owner's
+        // clock, and the refusal carries them
+        let (left, next) = o.touch_plan().expect("reason: limit_no_plan");
+        assert_eq!(left, 0, "reason: limit_plan_left");
+        assert!(
+            next.len() == 2
+                && next
+                    .iter()
+                    .all(|n| (20_000 + 590..=20_000 + 601).contains(n)),
+            "reason: limit_plan_next {next:?}"
+        );
+        let mut vp = refusal_at("pair_touch_limited", Some(at));
+        with_plan(&mut vp, &(left, next.clone()));
+        assert_eq!(
+            (vp["remaining"].clone(), vp["next_at"].clone()),
+            (serde_json::json!(0), serde_json::json!(next)),
+            "reason: limit_plan_shown {vp}"
+        );
         assert!(
             (20_000 + 590..=20_000 + 600).contains(&at),
             "reason: limit_retry_at {at}"

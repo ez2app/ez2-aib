@@ -8293,6 +8293,7 @@
     pair_carried: ['這一頁的配對是換版前延續的,只能看;重新配對後再做', 'This page’s pairing was carried over from the previous version and can only look; pair again first', 'このページのペアリングは前の版から引き継いだもので見るだけです。ペアリングし直してください', '이 페이지의 페어링은 이전 버전에서 이어진 것이라 보기만 됩니다. 다시 페어링하세요'],
     unknown_act_type: ['這一版 AIB 還沒有這個動作', 'This version of AIB does not have this action yet', 'この版の AIB にはこの操作がまだありません', '이 버전의 AIB에는 아직 이 동작이 없습니다'],
     pair_touch_limited: ['剛才確認太多次,晚點再按', 'Too many confirmations just now; try again later', '確認が多すぎます。しばらくしてから押してください', '방금 확인이 너무 많았습니다. 나중에 다시 누르세요'],
+    project_settings_changed: ['倉裡的專案設定(CLAUDE.md、.claude、git 設定)在登記後改過;先確認是你同意的改動,再重新登記這個倉', 'The repository’s project settings (CLAUDE.md, .claude, git config) changed after it was registered; check the change is yours, then register the repository again', 'リポジトリのプロジェクト設定(CLAUDE.md、.claude、git の設定)が登録後に変わりました。自分が認めた変更か確認してから、リポジトリを登録し直してください', '저장소의 프로젝트 설정(CLAUDE.md, .claude, git 설정)이 등록 후 바뀌었습니다. 본인이 허락한 변경인지 확인한 뒤 저장소를 다시 등록하세요'],
     pair_touch_busy: ['已經有一個確認視窗開著,先回那一個', 'A confirmation window is already open; answer that one first', '確認ウィンドウがすでに開いています。先にそちらに答えてください', '확인 창이 이미 열려 있습니다. 먼저 그 창에 답하세요'],
   };
   const FP_REF_AGAIN = ['pair_touch_limited', 'pair_touch_busy'];
@@ -8313,7 +8314,8 @@
   }
   async function fingerAct(type, body, wait, extra, extra2) {
     if (S.dryRun === true && !DRY_ACTS.includes(type)) throw Object.assign(new Error('dry_run_unsupported'), { code: 'not_implemented', reason: 'dry_run_unsupported', body: { reason: 'dry_run_unsupported', dry_run: true } }); // 試跑中這個動作不送(aibd 也會回 501)
-    let r = await act(type, body);
+    let r;
+    try { r = await act(type, body); } catch (e) { fpLimSee(e); throw e; } // 6770f(fc7f9 FINDING-seatopen-403):限流記下時刻,開 / 登記鈕停到那時
     if (!(r && r.__status === 202 && r.ticket)) return r;
     const first = r, more = extra ? extra(first) : {};
     // 試跑:202 帶 dry_run ⇒ 不跳窗、不輪詢,直接帶單號重送一次拿 would(這張單號永遠不能執行)
@@ -8365,7 +8367,7 @@
     settings_not_file: '倉裡的專案設定不是一般檔案,AIB 不收',
     settings_too_many: '倉裡的專案設定檔太多,AIB 不收',
     settings_too_deep: '倉裡的專案設定資料夾太深,AIB 不收',
-    project_settings_changed: '這個倉的專案設定在登記後改過;要重新登記(會再按一次指紋)',
+    project_settings_changed: '這個倉的專案設定(CLAUDE.md、.claude、git 設定、掛鉤)在登記後改過,席沒有開;先確認是你或你同意的改動,再重新登記(會按一次指紋),登記好再開',
     repos_unwritable: 'AIB 寫不進倉的名單',
     repos_unreadable: 'AIB 讀不到倉的名單',
     owner_check_unavailable: '要本人指紋,這台的 AIB 還沒接上指紋;先不能登記',
@@ -8388,6 +8390,13 @@
     tree_not_opened: '在這個倉開不出這一席自己的一份(分支);看倉是不是在改到一半',
   };
   const repoWhy = (e) => { const rs = e && (e.reason || (e.body && e.body.reason) || e.code); return (typeof fpSay === 'function' ? fpSay : (t) => t)(gateWhy(e) || REPO_WHY[rs] || (rs === 'repo' ? '這個倉不能這樣開:' + errText(e) : errText(e))); };
+  // 6770f(fc7f9 FINDING-seatopen-settings-changed 2–8,Andy 17:42 / 18:21):倉設定在登記後改過 ⇒ aibd 回 repo / path / changed;
+  // 錯誤卡直接給「重新登記」鈕:展開「存哪裡」、捲過去、名字與路徑預填,不讓人去找收合列(他三次都直接按「開」)
+  const pscOf = (e, repo) => { const b = (e && e.body) || {}; if (!e || (e.reason || b.reason) !== 'project_settings_changed') return null; return { name: String(b.repo || repo || ''), path: typeof b.path === 'string' ? b.path : '', changed: Array.isArray(b.changed) ? b.changed.map(String).filter((x) => x && x !== '?').slice(0, 8) : [] }; };
+  function pscHtml(A) {
+    const P = A && A.psc; if (!P || !P.name) return '';
+    return `<div class="occ warn apsc" role="status">${P.changed.length ? `<div>變了的:<b>${esc(P.changed.join('、'))}</b></div>` : ''}<div>${esc((typeof fpSay === 'function' ? fpSay : (t) => t)('這道檢查是防有人在倉裡塞設定、讓新席用你的權限跑。先確認上面是你或你同意的改動,再按重新登記(要按一次指紋),登記好再按「開」'))}</div><button type="button" class="go" data-addpsc="1" ${fpLimOn() ? 'disabled' : ''}>${esc(fpLimOn() ? fpLimBtn() : '重新登記 ' + P.name)}</button></div>`;
+  }
   // 519d0 06:2x 判:做事席也能帶登記的倉(沙盒照舊、一律開自己的一份),7b81e 做;aibd 在 GET version 給 repo_modes 才開給做事席,沒給 = 只有能改程式席
   const repoModes = () => (S.version && Array.isArray(S.version.repo_modes) ? S.version.repo_modes.map(String) : ['dgrs']);
   const curRepo = (A) => { const R = S.version && Array.isArray(S.version.repos) ? S.version.repos.map((x) => String((x && x.name) || x || '')) : []; return A.repo && R.includes(A.repo) && repoModes().includes(A.mode) ? A.repo : ''; };
@@ -8396,7 +8405,7 @@
     const R = S.version && Array.isArray(S.version.repos) ? S.version.repos.map((x) => String((x && x.name) || x || '')).filter(Boolean) : null;
     if (!R) return '';
     const F = A.repoF;
-    const form = F ? `<div class="anf"><input class="apq" data-addrf="name" value="${esc(F.name || '')}" maxlength="40" placeholder="倉的名字(例 ez2-aib)" aria-label="倉的名字" autocomplete="off"><input class="apq" data-addrf="path" value="${esc(F.path || '')}" placeholder="這台 Mac 上倉的最上層資料夾,例 /Users/你/ez2-aib" aria-label="倉的資料夾" autocomplete="off" spellcheck="false"><div class="apn">${F.ticket ? FP_SEE : esc((typeof fpSay === 'function' ? fpSay : (t) => t)('AIB 會先讀這個倉(最上層、遠端、專案設定),再請你在這台按一次指紋;按過才記下來。之後開席只用名字,不再填路徑。'))}</div>${F.msg ? `<div class="apn bad">${esc(F.msg)}</div>` : ''}<div class="anfb"><button type="button" class="k" data-addrx="1">取消</button><button type="button" class="go ${F.busy ? 'busy' : ''}" data-addrs="1" ${F.busy ? 'disabled' : ''}>${F.busy ? (F.ticket ? (typeof fpSay === 'function' ? fpSay : (t) => t)('等指紋…') : '讀倉中…') : '登記'}</button></div></div>` : '';
+    const form = F ? `<div class="anf"><input class="apq" data-addrf="name" value="${esc(F.name || '')}" maxlength="40" placeholder="倉的名字(例 ez2-aib)" aria-label="倉的名字" autocomplete="off"><input class="apq" data-addrf="path" value="${esc(F.path || '')}" placeholder="這台 Mac 上倉的最上層資料夾,例 /Users/你/ez2-aib" aria-label="倉的資料夾" autocomplete="off" spellcheck="false"><div class="apn">${F.ticket ? FP_SEE : esc((typeof fpSay === 'function' ? fpSay : (t) => t)('AIB 會先讀這個倉(最上層、遠端、專案設定),再請你在這台按一次指紋;按過才記下來。之後開席只用名字,不再填路徑。'))}</div>${F.msg ? `<div class="apn bad">${esc(F.msg)}</div>` : ''}<div class="anfb"><button type="button" class="k" data-addrx="1">取消</button><button type="button" class="go ${F.busy ? 'busy' : ''}" data-addrs="1" ${F.busy || fpLimOn() ? 'disabled' : ''}>${F.busy ? (F.ticket ? (typeof fpSay === 'function' ? fpSay : (t) => t)('等指紋…') : '讀倉中…') : fpLimOn() ? esc(fpLimBtn()) : '登記'}</button></div></div>` : '';
     const cur = A.repo && R.includes(A.repo) ? A.repo : '';
     return `<div class="asec"><span>在登記過的倉裡做(開自己的分支)</span><div class="apn">選登記過的倉 ⇒ 這一席在那個倉的自己一份(自己的分支)上改,${esc((typeof fpSay === 'function' ? fpSay : (t) => t)(A.mode === 'work' ? '開的時候不用按指紋(做事席照舊在沙盒裡)' : '開之前要按一次指紋'))};不選 = 系統新開一個空資料夾</div><div class="apl"><button type="button" class="apr ${cur ? '' : 'on'}" data-addrepo=""><b>系統新開的資料夾</b></button>${R.map((n) => `<button type="button" class="apr ${cur === n ? 'on' : ''}" data-addrepo="${esc(n)}"><b>${esc(n)}</b><i>倉</i></button>`).join('')}${F ? '' : '<button type="button" class="apr" data-addrnew="1"><b>+ 登記一個倉</b></button>'}</div>${cur ? `<div class="anf"><input class="apq" data-addf="base" value="${esc(A.base || '')}" maxlength="40" placeholder="從哪一顆開始(選填,40 碼提交;空白 = 倉現在的頭)" aria-label="從哪一顆提交開始" autocomplete="off" spellcheck="false"></div>` : ''}${form}</div>`;
   }
@@ -8423,9 +8432,10 @@
       const nm = String((r && r.name) || name);
       const v = await soft(get('/api/v1/version')).catch(() => null);
       if (v) S.version = Object.assign({}, S.version, { repos: v.repos });
-      if (S.add === A) { A.repoF = null; A.repo = nm; A.key = idem(); }
+      if (S.add === A) { A.repoF = null; A.repo = nm; A.key = idem(); A.psc = null; }
       say('登記好了 倉 ' + nm);
     } catch (e) { F.busy = false; F.ticket = ''; F.msg = '沒登記成:' + repoWhy(e); }
+    if (typeof ocLoad === 'function') ocLoad();
     render();
   }
   // a9136 00bb67ef4:with_seat + own_tree:true = 開在那一席倉的自己一棵樹;第三個以上做事席預設勾(同資料夾最多兩個寫的)
@@ -10063,7 +10073,8 @@
     // Andy 11-19 11:3x「最下方有一個下拉但又很怪的東西」⇒ 跟人格 / 第二大腦同一種:找 + 清單,選了的寫在上面
     A.node = node;
     const where = `<div class="apl"><button type="button" class="apr ${!node ? 'on' : ''}" data-addnu="" aria-pressed="${!node}"><b>不指定</b><i>自由發揮,不綁專案</i></button></div><div class="aps"><input class="apq" data-addnq="1" value="${esc(A.nq || '')}" placeholder="找已有專案(標題或編號)" aria-label="找已有專案" autocomplete="off"><div class="apl" id="addnl">${nodeRows(A)}</div></div><div class="apn">讀自進度樹;選了之後它只專注做這個專案,不會再默默帶入左樹選中的那一項${node && A.roleAuto ? ';掛到專案要一個角色,先幫你選了「作者」,角色那列可改' : node && !A.role ? ';掛到專案要一個角色,請在角色那列選一個(不選就只開席、不掛)' : ''}</div>`;
-    const step = A.busy ? (A.step === 2 ? '掛角色中…' : '開席中…') : '開';
+    const lim = !A.busy && A.mode === 'dgrs' && fpLimOn(); // 6770f(fc7f9 FINDING-seatopen-403 1):限流中按了也不會跳確認 ⇒ 鈕停到 aibd 給的時刻
+    const step = A.busy ? (A.step === 2 ? '掛角色中…' : '開席中…') : lim ? fpLimBtn() : '開';
     // Andy 11-19 11:3x:品牌不能開時整個視窗還能一路選到底、「開」是灰的卻沒說為什麼 ⇒ 最上面講原因和怎麼辦,其餘先不顯示
     // Andy 11-26 02:0x「用那台既有的登入,過期或沒有一樣彈出綁定視窗」:沒登入 / 過期不叫人去終端機,就地接同一張重新登入卡(TABLE-win-login-on-open-fc7f9-1126 §F)
     const FIX = { 這台沒裝: '在這台裝好它的命令列程式,再重開這個視窗', 這台沒設定: '', 這版還不能開: '這版 AIB 還不會開它,等新版' };
@@ -10102,10 +10113,10 @@
       <div class="apsrc">${esc(apSrc())}</div>${guideTourLine()}${spAddHtml()}
       ${apTop(A)}${set}
       ${apMine(A)}
-      ${A.msg ? `<div class="aerr" role="alert">${esc(A.msg)}</div>` : ''}${typeof dgHtml === 'function' ? dgHtml(A) : ''}${rfHtml(A)}${A.refuse && A.refuse.err ? `<div class="aerr" role="alert">${esc(A.refuse.err)}</div>` : ''}
+      ${A.msg ? `<div class="aerr" role="alert">${esc(A.msg)}</div>` : ''}${pscHtml(A)}${typeof dgHtml === 'function' ? dgHtml(A) : ''}${rfHtml(A)}${A.refuse && A.refuse.err ? `<div class="aerr" role="alert">${esc(A.refuse.err)}</div>` : ''}
       ${(() => { const mx = S.maxRun || Number(S.version && (S.version.max_sessions || (S.version.sessions && S.version.sessions.max))) || 0; const run = (S.sessions || []).filter((x) => x.state === 'running' || x.state === 'starting').length; return mx && run >= mx ? `<div class="qwarn">現在已經有 ${run} 席在跑,同時最多 ${mx} 席;這一席開了會先排隊,停掉一席它才開始</div>` : ''; })()}
-      ${apGrp(A)}
-      <div class="afoot">${!addNoRepo(A) ? `<span class="apsum">${esc(A.plan && pv ? apSum(A, pv) : '先選一個方案')}</span>` : ''}${addNoRepo(A) ? `<span class="anorepo" role="alert">${esc(NO_REPO)}${A.noRepoAsk ? ';確定要開就再按一次' : ''}</span>` : ''}<button type="button" class="k" data-addx="1">取消</button><button type="button" class="go ${A.busy ? 'busy' : ''}" data-addgo="1" ${A.busy || !pv || !A.plan || tpGrey ? 'disabled' : ''}>${A.busy ? '<i class="spn"></i>' : ''}${esc(addNoRepo(A) && A.noRepoAsk && !A.busy ? '確定不用倉,開' : !A.busy && (A.mates || []).length ? `開這一組(${(A.mates || []).length + 1} 位)` : step)}</button></div></div></div>`;
+      ${apGrp(A)}${fpLeftHtml(A)}
+      <div class="afoot">${!addNoRepo(A) ? `<span class="apsum">${esc(A.plan && pv ? apSum(A, pv) : '先選一個方案')}</span>` : ''}${addNoRepo(A) ? `<span class="anorepo" role="alert">${esc(NO_REPO)}${A.noRepoAsk ? ';確定要開就再按一次' : ''}</span>` : ''}<button type="button" class="k" data-addx="1">取消</button><button type="button" class="go ${A.busy ? 'busy' : ''}" data-addgo="1" ${lim || A.busy || !pv || !A.plan || tpGrey ? 'disabled' : ''}>${A.busy ? '<i class="spn"></i>' : ''}${esc(lim ? step : addNoRepo(A) && A.noRepoAsk && !A.busy ? '確定不用倉,開' : !A.busy && (A.mates || []).length ? `開這一組(${(A.mates || []).length + 1} 位)` : step)}</button></div></div></div>`;
   }
   // S0-5(2e2cd 11-23,BRIEF-seatopen-ui P1 / D2;11-22 21:06、21:08 兩個空資料夾席):做事 / 全開席、這台有登記過的倉、
   // 「在哪裡改」那段有出來、卻選了「系統新開的資料夾」(也沒有跟別席同一個資料夾)⇒ 這一席沒有程式倉
@@ -11268,7 +11279,7 @@
     if (c === 'persona_source_unavailable' || why === 'persona_source_unavailable') return '這台的人格卡檔讀不到(檔壞了或沒有權限),開不了任何席' + (e && e.body && e.body.file ? '(' + String(e.body.file) + ')' : '');
     { const rf = typeof fpRefused === 'function' ? fpRefused(e) : null; if (rf && rf.known) return rf.why; } // 本人確認卡與這條紅字同一句
     // b4297 ed8d14cf:403 看 code、400 看 reason
-    if (e && e.status === 400 && why) return why === 'provider_unsupported' ? '這個品牌這台開不了' : why === 'provider_mode_unsupported' ? '這個品牌不支援這個模式' : why === 'persona_missing' ? '找不到這個人格' : why === 'brain' ? '這個第二大腦不在清單裡,重開視窗再選' : why === 'key_missing' ? '頁面送的識別碼不對,重開這個小視窗再試' : 'AIB 拒絕了這個動作(' + why + ')';
+    if (e && e.status === 400 && why) return why === 'provider_unsupported' ? '這個品牌這台開不了' : why === 'provider_mode_unsupported' ? '這個品牌不支援這個模式' : why === 'persona_missing' ? '找不到這個人格' : why === 'brain' ? '這個第二大腦不在清單裡,重開視窗再選' : why === 'key_missing' ? '頁面送的識別碼不對,重開這個小視窗再試' : (typeof fpSay === 'function' ? fpSay : (t) => t)(REPO_WHY[why] || '') || 'AIB 拒絕了這個動作(' + why + ')';
     return c === 'shared_folder_writers_full' ? '這個資料夾已經有兩席在寫,請開在自己的資料夾' : c === 'open_built_in_page_only' ? '用戶資料夾有自己的頁時不能開席' : c === 'dgrs_needs_switch' ? '這台還沒開「能改程式」的開關' : c === 'provider_unsupported' ? '這個品牌這台開不了' : c === 'provider_mode_unsupported' ? '這個品牌不支援這個模式' : e && e.status === 400 && c === 'invalid_request' ? '這版 AIB 還不能從頁面開席' : errText(e);
   }
   async function doAdd(onlySnap) { // onlySnap:登入完自動再送時,要跟被擋那次的 body 快照一樣才送
@@ -11283,7 +11294,7 @@
     if (hoPath && !hoPathOk(hoPath)) { A.msg = '交接單要是完整路徑、檔名 HANDOFF-….md(一行、不超過 400 字)'; A.err = true; return render(); }
     if (A.mode === 'host' && (hoPath || mpPath)) { A.msg = HS_WHY.host_seat_alone; A.err = true; return render(); } // c2f0b 52cee67861:管理主機的席不帶交接單,送了 aibd 回 host_seat_alone
     try { localStorage.setItem('ws.lastPersona', persona); localStorage.setItem('ws.lastProvider', pv.key); } catch (e) { /* 記不住就下次再選 */ }
-    A.busy = true; A.step = 1; A.msg = ''; A.grp = null; A.refuse = null; render();
+    A.psc = null; A.busy = true; A.step = 1; A.msg = ''; A.grp = null; A.refuse = null; render();
     let body0 = null;
     try {
       // brain 只在清單是 aibd 給的才送(示意的 uid 不送;舊 aibd 不認這一欄)
@@ -11349,9 +11360,9 @@
       if (nl && RELOG_NAME[A.provider]) { A.needLogin = A.provider; A.msg = '這台的 ' + RELOG_NAME[A.provider] + ' 還沒登入,席沒有開。按下面「登入 ' + RELOG_NAME[A.provider] + '」,登入完會自動再開一次'; A.err = true; A.key = idem(); }
       else if (rfOwn(rgCode(e))) { A.refuse = { code: rgCode(e), provider: A.provider }; A.msg = ''; A.err = true; A.key = idem(); }
       else if (body0 && body0.account_order && soErr(e)) { A.msg = '沒開成:' + soErr(e); A.err = true; A.key = idem(); if (soErr(e) === SO_ERR.order_changed) arLoad(true); } // 帳號剛變:重讀,畫面照新的(刪掉的不算、新加的接後面)
-      else { A.msg = body0 && body0.repo ? '沒開成:' + repoWhy(e) : addErr(e); A.err = true; A.key = idem(); } // 沒開成 ⇒ 下一次是新的一席,換新的 idem_key
+      else { A.psc = body0 && body0.repo ? pscOf(e, body0.repo) : null; A.msg = body0 && body0.repo ? '沒開成:' + repoWhy(e) : addErr(e); A.err = true; A.key = idem(); } // 沒開成 ⇒ 下一次是新的一席,換新的 idem_key
     }
-    A.busy = false; render();
+    A.busy = false; if (typeof ocLoad === 'function') ocLoad(); render();
   }
 
   // ---------- 整頁 ----------
@@ -11646,10 +11657,29 @@
 
   // ---------- 動作 ----------
   function say(msg, kind) { S.hint = (typeof fpSay === 'function' ? fpSay : (t) => t)(msg); S.hintKind = kind || ''; } // 3e53b 2a6a99a871 L1:提示列也跟平台走
+  // 6770f(fc7f9 FINDING-seatopen-403 1–6,Andy 17:4x 連按 7 次):aibd 的 next_hms = 下兩個能跳確認的時刻(HH:MM:SS);同一刻兩格就寫「可按 2 次」
+  const fpLimHms = (b) => (b && Array.isArray(b.next_hms) ? b.next_hms.map(String).filter((x) => /^\d\d:\d\d:\d\d$/.test(x)).map((x) => x.slice(0, 5)).slice(0, 2) : []);
+  const fpLimWhen = (H) => (H.length > 1 && H[1] === H[0] ? ',' + H[0] + ' 後可按 2 次' : ',' + H[0] + ' 後可按 1 次' + (H[1] ? ',' + H[1] + ' 後再 1 次' : ''));
+  // 限流時記下 aibd 給的時刻(retry_at 秒):開 / 登記鈕停到那時、鈕上寫幾點可再按,到點自動恢復;新增視窗與登記表單共用 S.fpLim
+  function fpLimSee(e) {
+    const b = (e && e.body) || {}; if (!e || (e.reason || b.reason) !== 'pair_touch_limited') return;
+    const at = Number(b.retry_at) * 1000; if (!Number.isFinite(at) || at <= Date.now()) return;
+    const H = fpLimHms(b), t = String(b.retry_hms || '');
+    S.fpLim = { until: at, hm: H[0] || (/^\d\d:\d\d:\d\d$/.test(t) ? t.slice(0, 5) : '') };
+    clearTimeout(S.fpLimT); S.fpLimT = setTimeout(() => { S.fpLim = null; if (S.add && typeof ocLoad === 'function') ocLoad(); render(); }, Math.min(at - Date.now() + 500, 3600000));
+  }
+  const fpLimOn = () => !!(S.fpLim && S.fpLim.until > Date.now());
+  const fpLimBtn = () => (S.fpLim && S.fpLim.hm ? S.fpLim.hm + ' 後可再按' : '晚點再按');
+  // 按之前就說還剩幾次(aibd 的 GET owner-check 給 touch.remaining 才寫;沒給不猜)
+  function fpLeftHtml(A) {
+    const T = S.oc && S.oc.d && S.oc.d.touch; if (!A || !T || !(A.mode === 'dgrs' || A.repoF) || !Number.isInteger(T.remaining)) return '';
+    const H = fpLimHms(T), n = T.remaining;
+    return `<div class="apn apfl" role="status">${esc(n > 0 ? (typeof fpSay === 'function' ? fpSay : (t) => t)('現在還能連續按指紋 ' + n + ' 次(配對、搬席、加權限、登記倉、開席共用;取消或沒按也算)') : (typeof fpSay === 'function' ? fpSay : (t) => t)('現在不能再按指紋' + (H.length ? fpLimWhen(H) : ',晚點再按') + '(配對、搬席、加權限、登記倉、開席共用)'))}</div>`;
+  }
   // 0eed7 pv7 L(519d0 07:46):指紋閘擋下的三種講真正原因;滿了講幾點幾分幾秒後可以再試(鐘點是 aibd 給的 retry_hms,同指紋窗的字)
   function gateWhy(e) {
     const b = (e && e.body) || {}, rs = e && (e.reason || b.reason || e.code);
-    if (rs === 'pair_touch_limited') { const t = String(b.retry_hms || ''); return (typeof fpSay === 'function' ? fpSay : (t) => t)('剛才按太多次指紋' + (/^\d\d:\d\d:\d\d$/.test(t) ? ',' + t.slice(0, 5) + ' 後再試' : ',晚點再試') + '(10 分鐘最多 3 次、一小時最多 6 次)'); } // f163c 36317e8b N1:自己包,不靠呼叫端
+    if (rs === 'pair_touch_limited') { const t = String(b.retry_hms || ''), H = typeof fpLimHms === 'function' ? fpLimHms(b) : []; return (typeof fpSay === 'function' ? fpSay : (t) => t)('剛才按太多次指紋' + (H.length ? fpLimWhen(H) + ';這段時間按了也不會跳出確認' : /^\d\d:\d\d:\d\d$/.test(t) ? ',' + t.slice(0, 5) + ' 後再試' : ',晚點再試') + '(10 分鐘最多 3 次、一小時最多 6 次' + (H.length ? ';配對、搬席、加權限、登記倉、開席共用,取消或沒按也算' : '') + ')'); } // f163c 36317e8b N1:自己包,不靠呼叫端;6770f(fc7f9 FINDING-seatopen-403 5):aibd 給 next_hms 才寫下兩個時刻,沒給不猜
     return (typeof fpSay === 'function' ? fpSay : (t) => t)(rs === 'pair_touch_busy' || rs === 'pair_touch_cooling' ? REPO_WHY[rs] : '');
   }
   function errText(e) { return (typeof fpSay === 'function' ? fpSay : (t) => t)(errText0(e)); }
@@ -12291,6 +12321,7 @@
       if (x.closest('[data-addown]') && !TREE_HOLD) { S.add.ownTree = x.closest('[data-addown]').dataset.addown === '1'; return render(); }
       const wsb = x.closest('[data-addws]'); if (wsb) { S.add.withSeat = wsb.dataset.addws; S.add.noRepoAsk = false; return render(); }
       const rp = x.closest('[data-addrepo]'); if (rp) { S.add.repo = rp.dataset.addrepo; S.add.noRepoAsk = false; S.add.key = idem(); return render(); }
+      if (x.closest('[data-addpsc]')) { const P = S.add.psc || {}; S.add.rowOpen = 'repo'; S.add.repoF = { name: P.name || '', path: P.path || '' }; S.add.reveal = true; render(); const f = document.querySelector(P.path ? '[data-addrs]' : '[data-addrf="path"]'); if (f) { if (f.scrollIntoView) f.scrollIntoView({ block: 'center' }); if (f.focus) f.focus(); } return; } // 6770f(fc7f9 FINDING-seatopen-settings-changed 2 / 7 / 8):展開存哪裡、表單預填、捲到登記鈕
       if (x.closest('[data-addrnew]')) { S.add.repoF = { name: '', path: '' }; render(); const i = document.querySelector('[data-addrf="name"]'); if (i) i.focus(); return; }
       if (x.closest('[data-addrx]')) { if (!(S.add.repoF && S.add.repoF.busy)) S.add.repoF = null; return render(); }
       if (x.closest('[data-addrs]')) return repoReg();

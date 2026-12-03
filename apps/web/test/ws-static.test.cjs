@@ -3992,6 +3992,37 @@ lateChecks.push((async () => {
     ok(ws.includes("<span class=\"${R.bad ? 'bad' : 'trs on'} rlmsg\" role=\"status\">") && /\.rlmsg\{display:block/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: relog_msg_own_line');
     ok(ws.includes("${PV.some((p) => p.nl) ? '先登入下面任一家 AI,就能開始加夥伴。' : '還沒有能開的 AI:照下面任一家的「怎麼辦」弄好,就能開始加夥伴。'}") && ws.includes("claude: '裝好 Claude 並登入'") && !ws.includes('找到 Claude 並已登入') && !ws.includes('沒登入或已過期'), 'reason: clean_install_next_step_words');
   }
+  { // 6770f(fc7f9 FINDING-seatopen-403 1–6,3e53b 18:08 實際時刻):aibd 給 next_hms ⇒ 寫下兩個時刻、按了也不會跳、共用額度;鈕停到 retry_at、到點恢復
+    const cut = (head, end) => { const i = ws.indexOf(head); return ws.slice(i, ws.indexOf(end, i) + end.length); };
+    const src = [cut('  const fpLimHms = (b) =>', ';\n'), cut('  const fpLimWhen = (H) =>', ';\n'), cut('  function fpLimSee(e) {', '\n  }\n'), cut('  const fpLimOn = () =>', ';\n'), cut('  const fpLimBtn = () =>', ';\n'), cut('  function fpLeftHtml(A) {', '\n  }\n'), cut('  function gateWhy(e) {', '\n  }\n')].join('');
+    const T = []; const g = vm.createContext({ REPO_WHY: {}, S: {}, esc: (x) => String(x), render: () => {}, setTimeout: (f, ms) => { T.push(ms); return 1; }, clearTimeout: () => {}, Date });
+    vm.runInContext(src + '\nthis.G = gateWhy; this.see = fpLimSee; this.on = fpLimOn; this.btn = fpLimBtn; this.left = fpLeftHtml;', g);
+    const two = g.G({ reason: 'pair_touch_limited', body: { retry_hms: '18:16:23', next_hms: ['18:16:23', '18:21:05'] } }), same = g.G({ reason: 'pair_touch_limited', body: { next_hms: ['18:16:23', '18:16:23'] } });
+    ok(two === '剛才按太多次指紋,18:16 後可按 1 次,18:21 後再 1 次;這段時間按了也不會跳出確認(10 分鐘最多 3 次、一小時最多 6 次;配對、搬席、加權限、登記倉、開席共用,取消或沒按也算)' && same.includes(',18:16 後可按 2 次;') && !/指紋窗/.test(two + same), 'reason: limit_next_two_moments ' + two);
+    const soon = Math.floor(Date.now() / 1000) + 600;
+    g.see({ reason: 'pair_touch_limited', body: { retry_at: soon, retry_hms: '18:16:23', next_hms: ['18:16:23', '18:21:05'] } });
+    ok(g.on() && g.btn() === '18:16 後可再按' && T.length === 1 && T[0] > 599000 && T[0] < 601000, 'reason: limit_stops_the_button ' + g.btn() + ' ' + T);
+    g.S.fpLim = null; g.see({ reason: 'pair_touch_busy', body: { retry_at: soon } }); g.see({ reason: 'pair_touch_limited', body: { retry_at: 1 } });
+    ok(!g.on() && T.length === 1, 'reason: limit_only_its_own_code_and_future');
+    g.S.oc = { d: { touch: { remaining: 2, next_at: [], next_hms: ['18:00:00', '18:00:00'] } } };
+    const l2 = g.left({ mode: 'dgrs' }); g.S.oc.d.touch = { remaining: 0, next_hms: ['18:16:23', '18:21:05'] }; const l0 = g.left({ mode: 'dgrs' }), lw = g.left({ mode: 'work' }); g.S.oc.d = {}; const ln = g.left({ mode: 'dgrs' });
+    ok(l2.includes('現在還能連續按指紋 2 次(配對、搬席、加權限、登記倉、開席共用;取消或沒按也算)') && l0.includes('現在不能再按指紋,18:16 後可按 1 次,18:21 後再 1 次') && lw === '' && ln === '', 'reason: limit_left_before_pressing ' + l0);
+    ok(ws.includes("try { r = await act(type, body); } catch (e) { fpLimSee(e); throw e; }") && ws.includes("${lim || A.busy || !pv || !A.plan || tpGrey ? 'disabled' : ''}") && ws.includes("esc(lim ? step : ") && ws.includes("${F.busy || fpLimOn() ? 'disabled' : ''}") && ws.includes('${apGrp(A)}${fpLeftHtml(A)}') && ws.includes("const lim = !A.busy && A.mode === 'dgrs' && fpLimOn();"), 'reason: limit_wired');
+  }
+  { // 6770f(fc7f9 FINDING-seatopen-settings-changed 1–9,Andy 17:42 / 18:21):倉設定改過 ⇒ 白話 + 變了哪些 + 錯誤卡直接給重新登記鈕(展開存哪裡、預填)
+    const cut = (head, end) => { const i = ws.indexOf(head); return ws.slice(i, ws.indexOf(end, i) + end.length); };
+    const g = vm.createContext({ S: {}, esc: (x) => String(x), fpLimOn: () => false, fpLimBtn: () => 'X' });
+    vm.runInContext(cut('  const pscOf = (e, repo) =>', ';\n') + cut('  function pscHtml(A) {', '\n  }\n') + '\nthis.of = pscOf; this.h = pscHtml;', g);
+    const e = { status: 400, reason: 'project_settings_changed', body: { reason: 'project_settings_changed', repo: 'ez2-aib', path: '/Users/x/ez2-aib', changed: ['.git/config', 'CLAUDE.md'] } };
+    const P = g.of(e, 'other'), h = g.h({ psc: P });
+    ok(P.name === 'ez2-aib' && P.path === '/Users/x/ez2-aib' && P.changed.join() === '.git/config,CLAUDE.md' && g.of({ reason: 'repo', body: {} }, 'x') === null && g.of({ reason: 'project_settings_changed', body: { changed: ['?'] } }, 'old').name === 'old' && g.of({ reason: 'project_settings_changed', body: { changed: ['?'] } }, 'old').changed.length === 0, 'reason: psc_reads_aibds_fields');
+    ok(h.includes('變了的:<b>.git/config、CLAUDE.md</b>') && h.includes('data-addpsc="1"') && h.includes('重新登記 ez2-aib') && h.includes('塞設定') && g.h({ psc: null }) === '', 'reason: psc_card ' + h);
+    g.fpLimOn = () => true; ok(g.h({ psc: P }).includes('disabled>X<'), 'reason: psc_card_waits_for_the_limit');
+    ok(ws.includes('${pscHtml(A)}') && ws.includes("S.add.rowOpen = 'repo'; S.add.repoF = { name: P.name || '', path: P.path || '' }; S.add.reveal = true;") && ws.includes("A.psc = body0 && body0.repo ? pscOf(e, body0.repo) : null;") && ws.includes('A.key = idem(); A.psc = null; }'), 'reason: psc_wired');
+    const i0 = ws.indexOf('  function addErr(e) {'), ae = ws.slice(i0, ws.indexOf('\n  }\n', i0) + 4), cx = vm.createContext({ REPO_WHY: { project_settings_changed: 'RW' }, HS_WHY: {}, fpRefused: () => null, errText: () => 'ET' }); vm.runInContext(ae + '\nthis.f = addErr;', cx);
+    ok(cx.f({ status: 400, code: 'invalid_request', reason: 'project_settings_changed' }) === 'RW' && cx.f({ status: 400, code: 'invalid_request', reason: 'zz_new' }) === 'AIB 拒絕了這個動作(zz_new)', 'reason: add_err_repo_words');
+    ok(/project_settings_changed: \['倉裡的專案設定/.test(ws) && /\.adlg\.ap\{scroll-padding-bottom:84px\}/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: psc_card_words_and_footer_room');
+  }
   { // ebab8 11-29 04:42(Andy 截圖「對應的 AI品牌Logo 都沒有出現」):五家都用自己的標誌、官方檔同登入卡那份;沒檔的寫字、不認得的不當 Claude
     const a = ws.indexOf('  const PV_KEY = {'), b = ws.indexOf('  const modelText = (s) =>', a);
     const lgx = { esc: (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) };
