@@ -10,9 +10,9 @@ ar() { python3 -I scripts/knife.py crates/aib-cloud-host/src/site_archive.rs "$1
 pr() { python3 -I scripts/knife.py crates/aib-cloud-host/src/probe.rs "$1" "$2" \
          --expect-fail "probe::tests::$3" \
          -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "probe::tests::$3"; }
-# EP1 the archive never asks for the page
+# EP1 the archive asks for the page but goes on without it
 ar '                if let Err(why) = host.page_ready() {' \
-   '                if let Err(why) = Ok::<(), String>(()) { // knife' \
+   '                if let Err(why) = host.page_ready().or_else(|_| Ok::<(), String>(())) { // knife' \
    a_missing_suspension_page_refuses_before_anything_changes
 # EP2 the page asked for as root, not as the caddy account
 pr '        "exec", EDGE_CT, "--", "runuser", "-u", "caddy", "--", "test", "-f", page, "-a", "-s",' \
