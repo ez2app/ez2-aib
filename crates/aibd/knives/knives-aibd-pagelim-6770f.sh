@@ -18,12 +18,10 @@ kr crates/aibd/src/pairing.rs '    while left < RECONFIRM_LONG_MAX && passes(&si
 kr crates/aibd/src/owner_ok.rs '        Some(self.touch_plan())' '        None // knife' --lib a_no_cools_the_window_and_an_hour_holds_six
 # AL4 remaining 寫錯
 kr crates/aibd/src/owner_ok.rs '    v["remaining"] = serde_json::json!(plan.0);' '    v["remaining"] = serde_json::json!(plan.1.len()); // knife' --lib a_no_cools_the_window_and_an_hour_holds_six
-# AS1 跳指紋前不先比倉設定(白花一個指紋窗)
-kr crates/aibd/src/seats.rs '            if let Some(changed) = settings_now(st, &repo).await {' '            if let Some(changed) = settings_now(st, &repo).await.filter(|_| false) { // knife' '--test seats_page_open_repo' a_repo_reaches_a_seat_only_through_the_owners_fingerprint
+# AS1 跳指紋前的拒絕(repo_ready,第二批 3e53b FINDING-ask-before-precheck)不說變了哪些
+kr crates/aibd/src/seats.rs '            let changed = settings_now(st, &repo).await.unwrap_or_default();' '            let changed: Vec<String> = Vec::new(); // knife' '--test seats_page_open_repo' a_repo_reaches_a_seat_only_through_the_owners_fingerprint
 # AS2 拒絕不帶變了哪些
 kr crates/aibd/src/seats.rs '        "changed": changed,' '        "changed": changed.iter().take(0).collect::<Vec<_>>(), // knife' '--test seats_page_open_repo' a_repo_reaches_a_seat_only_through_the_owners_fingerprint
-# AS3 指紋後(做事席)的設定變更走通用拒絕
-kr crates/aibd/src/seats.rs '        Ok(Err("project_settings_changed")) => {' '        Ok(Err("project_settings_changed_knife")) => {' '--test seats_page_open_repo' a_repo_reaches_a_seat_only_through_the_owners_fingerprint
 # AS4 共用 .git/config 改了不列
 kr crates/aibd/src/seat_worktree.rs '    if registered.git_config != now.git_config {' '    if false && registered.git_config != now.git_config { // knife' --lib what_changed_names_each_file_and_the_shared_config
 if [ -n "$KNIFE_MISS" ]; then echo "knives-aibd-pagelim-6770f: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi

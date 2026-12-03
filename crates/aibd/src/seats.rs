@@ -1581,11 +1581,12 @@ struct Refusal(&'static str, &'static str);
 
 /// 400 `project_settings_changed` with what changed and the repo's name and folder (fc7f9
 /// FINDING-seatopen-settings-changed 2–3: the page fills its register form and says which file,
-/// Andy could not find where to register again and did not know what changed).
+/// Andy could not find where to register again and did not know what changed); the message is
+/// the one [`repo_ready`] gave before (no fingerprint was asked) or after the fingerprint.
 fn settings_changed(repo: &crate::repos::Repo, changed: &[String]) -> Response {
     let body = serde_json::json!({
         "code": ErrorCode::InvalidRequest.as_str(),
-        "message": "the seat's tree was not opened (the repo's settings changed since it was registered: register it again)",
+        "message": "the repo's settings changed since it was registered: register it again",
         "request_id": crate::guard::request_id(),
         "reason": "project_settings_changed",
         "repo": repo.name,
@@ -2686,6 +2687,12 @@ async fn repo_ready(
     match tokio::task::spawn_blocking(move || crate::repos::settings_unchanged(&pre, &hooks)).await
     {
         Ok(Ok(())) => {}
+        // fc7f9 FINDING-seatopen-settings-changed 2–3 (Andy 17:42): the page names what changed
+        // and fills its register form with the repo's name and folder
+        Ok(Err("project_settings_changed")) => {
+            let changed = settings_now(st, &repo).await.unwrap_or_default();
+            return Err(Box::new(settings_changed(&repo, &changed)));
+        }
         Ok(Err(why)) => {
             return Err(Box::new(
                 Refusal(
@@ -2721,12 +2728,6 @@ async fn repo_tree(
     );
     if asked_now {
         let Some(ticket) = req.ticket.as_deref() else {
-            // fc7f9 FINDING-seatopen-settings-changed (Andy 17:42): changed settings were found
-            // only after the fingerprint, so the window was spent and he had to register (one
-            // more) and open again (one more) inside 3 in 10 minutes; say it before asking
-            if let Some(changed) = settings_now(st, &repo).await {
-                return Err(Box::new(settings_changed(&repo, &changed)));
-            }
             return Err(Box::new(crate::repos::asked(&ask)));
         };
         if !crate::owner_ok::approved_for(ticket, &ask) {

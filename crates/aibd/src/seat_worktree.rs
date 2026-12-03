@@ -394,16 +394,20 @@ pub fn what_changed(registered: &Manifest, now: &Manifest) -> Vec<String> {
     out
 }
 
-/// [`check_unchanged`] that also says what changed (empty when the settings are the
-/// registered ones); a settings read that fails is its own refusal.
+/// [`check_unchanged`] that also says what changed (empty when [`check_unchanged`] passes); a
+/// settings read that fails is its own refusal. A registration made before branch tracking keys
+/// were left out is compared on its older config hash, as [`check_unchanged`] does.
 pub fn changed_since(
     registered: &Manifest,
     tree: &Path,
     hooks: &Path,
 ) -> Result<Vec<String>, &'static str> {
-    let now = manifest_for(tree, hooks)?;
-    if &now == registered {
+    if check_unchanged(registered, tree, hooks).is_ok() {
         return Ok(Vec::new());
+    }
+    let (mut now, older) = manifest_and_older(tree, hooks)?;
+    if registered.git_config == older {
+        now.git_config = older;
     }
     let said = what_changed(registered, &now);
     // a difference the list cannot name (only a watched key's order, say) still refuses
