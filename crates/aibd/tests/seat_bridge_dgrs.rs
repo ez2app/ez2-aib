@@ -108,10 +108,18 @@ async fn a_dgrs_seats_letter_crosses_to_a_moved_dgrs_seat_and_a_safe_ones_does_n
         ok_row.item
     );
     // each written line: aibd's sender block, then the letter as a block of its own
-    let typed: Vec<String> = read_log(&e_dir)
-        .iter()
-        .map(|(_, l)| format!("{}\n{}", text_of(l), String::from_utf8_lossy(l)))
-        .collect();
+    // the row says written before the fake CLI's log has the line: wait for it
+    let mut typed: Vec<String> = Vec::new();
+    for _ in 0..100 {
+        typed = read_log(&e_dir)
+            .iter()
+            .map(|(_, l)| format!("{}\n{}", text_of(l), String::from_utf8_lossy(l)))
+            .collect();
+        if typed.iter().any(|t| t.contains("來自6770f")) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
     assert!(
         typed.iter().any(|t| t.contains("來自6770f")),
         "reason: dgrs_sender_refused {typed:?}"
@@ -125,6 +133,22 @@ async fn a_dgrs_seats_letter_crosses_to_a_moved_dgrs_seat_and_a_safe_ones_does_n
         Some("read"),
         "reason: old_seat_read_not_kept {:?}",
         ok_row.item
+    );
+    // f163c REVIEW r1 L1: the old seat's read + wait is copied onto this row (dm_view, dm_wait),
+    // yet the new seat still has it to handle: it stays in that seat's open inbox (what
+    // message_inbox lists and redeliver reads: aibd's own status, never dm_view / dm_wait)
+    assert_ne!(
+        ok_row.item["dm_view"], "unread",
+        "reason: wait_not_copied {:?}",
+        ok_row.item
+    );
+    let open: Vec<aib_store::MessageRow> = db.open_to(&format!("seat:{e}"), 50).unwrap();
+    let still = open
+        .iter()
+        .find(|r| r.idem_key.as_deref() == Some("dm:q_00000000000000b0"));
+    assert!(
+        still.is_some_and(|r| r.item["status"] != "done"),
+        "reason: new_seat_row_not_pending {open:?}"
     );
     let ledger: Value = serde_json::from_slice(
         &std::fs::read(q.join("f163c").join("q_00000000000000b0.json")).unwrap(),
@@ -161,6 +185,38 @@ async fn a_dgrs_seats_letter_crosses_to_a_moved_dgrs_seat_and_a_safe_ones_does_n
         Some("safe_cannot_send_to_dgrs"),
         "reason: safe_sender_not_refused {:?}",
         safe_row.item
+    );
+    // f163c REVIEW-bridgetier N2: a letter the old seat closed (against the rule) before the
+    // mirror's pass
+    let done_p = q.join("f163c").join("q_00000000000000b2.json");
+    std::fs::write(
+        &done_p,
+        json!({"id": "q_00000000000000b2", "status": "done", "sender_kind": "seat",
+            "sender_seat": "6770f", "sender_label": "@6770f", "sender_hub": "aihub-cab1",
+            "seat": "f163c", "msg": "已結的信", "sent_at": 1_796_290_010,
+            "done_at": 1_796_290_020, "done_why": "舊席先結"})
+        .to_string(),
+    )
+    .unwrap();
+    let c = aibd::dm_import::pass_with(&[done_p], dir.path(), &db, true, &quiet).unwrap();
+    let done_row = db.by_idem("import", "dm:q_00000000000000b2").unwrap();
+    // what happens now, written down (DESIGN r1 §3): the mirror still brings it to the new seat,
+    // marked done from the ledger, and it is queued to be typed like any other
+    assert_eq!(c.new, 1, "reason: done_letter_not_mirrored {c:?}");
+    let done_row = done_row.unwrap();
+    assert_eq!(
+        done_row.to_key,
+        format!("seat:{e}"),
+        "reason: done_letter_elsewhere"
+    );
+    assert_eq!(
+        done_row.item["dm_status"], "done",
+        "reason: ledger_done_not_copied"
+    );
+    assert_ne!(
+        done_row.item["status"], "done",
+        "reason: aibd_status_follows_ledger {:?}",
+        done_row.item
     );
     d.shutdown().await;
 }

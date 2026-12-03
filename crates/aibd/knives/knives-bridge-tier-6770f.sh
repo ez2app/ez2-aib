@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# Bridge sender tier knives BT1a–BT5 (DESIGN-bridge-sender-tier-6770f-1203; 3e53b REVIEW-design-bridge-tier-r0 L1 / N4):
+# Bridge sender tier knives BT1a–BT5, BT1c, BT3c (DESIGN-bridge-sender-tier-6770f-1203; 3e53b REVIEW-design-bridge-tier-r0 L1 / N4):
 # a 1.x letter to a moved dgrs seat is judged dgrs only when the row is the mirror's and its ledger letter matches,
 # the sender is a seat of the cabin in bridge.json, a live dgrs seat there, and the receiver stands for that code.
 # Each condition, broken, turns its own test red. Run from the repo root.
@@ -44,3 +44,11 @@ bt '    !dm_to.is_empty() && moved_code == Some(dm_to)' \
 bi '                        crate::bridge_tier::tier(&row, &to, &f).map(str::to_owned)' \
    '                        crate::bridge_tier::tier(&row, &to, &f).map(str::to_owned).filter(|_| false) // knife' \
    a_dgrs_seats_letter_crosses_to_a_moved_dgrs_seat_and_a_safe_ones_does_not
+# BT1c a ledger letter from another seat than the row's counts (f163c REVIEW-bridgetier N1)
+bt '        && crate::dm_import::sender_of(letter).as_deref() == Some(from)' \
+   '        && (true || crate::dm_import::sender_of(letter).as_deref() == Some(from)) // knife' \
+   a_row_whose_ledger_letter_is_gone_or_other_has_no_tier
+# BT3c a seat file that is a link or too big is read (3e53b REVIEW-bridgetier N2)
+bt '            std::fs::symlink_metadata(f.path()).is_ok_and(|m| m.is_file() && m.len() <= SEAT_MAX)' \
+   '            std::fs::symlink_metadata(f.path()).is_ok_and(|m| true || (m.is_file() && m.len() <= SEAT_MAX)) // knife' \
+   a_seat_file_that_is_a_link_or_too_big_is_not_read
