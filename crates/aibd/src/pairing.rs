@@ -1630,6 +1630,100 @@ mod tests {
         assert!(p.reissue_code().is_ok(), "reason: limited_forever");
     }
 
+    async fn rejected_pair_request(
+        pairing: Arc<Pairing>,
+        method: axum::http::Method,
+        path: &str,
+        credential: &str,
+    ) -> serde_json::Value {
+        use axum::{
+            body::Body,
+            http::{Request, StatusCode},
+            middleware, Router,
+        };
+        use tower::ServiceExt;
+
+        let cfg = crate::guard::GuardConfig::new(
+            47770,
+            false,
+            vec![],
+            crate::token::Token::from_test_value("guard-test-startup-token"),
+        )
+        .with_pairing(pairing);
+        let app = Router::new()
+            .fallback(|| async { StatusCode::NO_CONTENT })
+            .layer(middleware::from_fn_with_state(
+                Arc::new(cfg),
+                crate::guard::guard,
+            ));
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", "localhost:47770")
+            .header("authorization", format!("Bearer {credential}"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        let bytes = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn pair_status_401_omits_touch_failure_for_a_wrong_token() {
+        use crate::guard::{PAIR_STATUS, SLOTS};
+        use axum::http::Method;
+
+        let pairing = on_with(fake().0);
+        let code = pairing.create_code().unwrap();
+        let page = pairing.redeem_with(&code.code, false, false, None).unwrap();
+        pairing.revoke_touch_failure(&page.pair_id, "user_cancel");
+        let pairing = Arc::new(pairing);
+        for (method, path, bearer) in [
+            (Method::GET, PAIR_STATUS, "unrelated-test-token"),
+            (Method::GET, SLOTS, page.credential.as_str()),
+            (Method::POST, PAIR_STATUS, page.credential.as_str()),
+        ] {
+            let body = rejected_pair_request(pairing.clone(), method, path, bearer).await;
+            assert!(body.get("reason").is_none(), "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn pair_status_401_only_the_touch_limit_includes_retry_at() {
+        use crate::guard::PAIR_STATUS;
+        use axum::http::Method;
+
+        for reason in [
+            "pair_touch_limited",
+            "pair_touch_busy",
+            "pair_touch_cooling",
+            "user_cancel",
+            crate::touch::TIMEOUT,
+        ] {
+            let pairing = Arc::new(on_with(fake().0));
+            for _ in 0..RECONFIRM_SHORT_MAX {
+                pairing.window_open().unwrap();
+                pairing.window_closed(true);
+            }
+            assert!(pairing.touch_wait().is_some());
+            let code = pairing.create_code().unwrap();
+            let page = pairing.redeem_with(&code.code, false, false, None).unwrap();
+            pairing.revoke_touch_failure(&page.pair_id, reason);
+            let body =
+                rejected_pair_request(pairing, Method::GET, PAIR_STATUS, &page.credential).await;
+            assert_eq!(body["reason"].as_str(), Some(reason));
+            if reason == "pair_touch_limited" {
+                assert!(body["retry_at"]
+                    .as_u64()
+                    .is_some_and(|at| at > crate::owner_ok::unix_now()));
+            } else {
+                assert!(body.get("retry_at").is_none(), "{body}");
+            }
+            assert!(body.get("retry_hms").is_none(), "{body}");
+        }
+    }
+
     #[test]
     fn touch_failure_only_belongs_to_the_revoked_credential() {
         let (p, _) = touch_with(None);

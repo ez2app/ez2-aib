@@ -291,7 +291,7 @@ pub fn check(meta: &Value) -> Vec<String> {
                 || dep["uses_default_features"] != false
                 || !dep["features"].as_array().is_some_and(Vec::is_empty)
             {
-                errs.push("aib-start only allows a normal, Windows-only aib-sys dependency with no features or defaults".into());
+                errs.push("aib-start may only depend on aib-sys: normal dependency, Windows only, no default or extra features".into());
             }
         }
     }
