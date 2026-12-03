@@ -1,13 +1,14 @@
 #!/bin/bash
-# DRAFT r2 90856 12-03 22:0x:雲端「rust (Linux)」job 的「容器情境」段(ebab8 21:45 派;腳本歸 90856、aibd.yml 接線歸 08de5)
-# r2 22:0x:依 3e53b r1 N1 把權杖前置改三向(rc 0 停 / rc 1 過 / 其他停「無法確認」)。
-# r1 21:5x:依 3e53b REVIEW-linux-ctr-scenario-90856-3e53b-1203.md 改 M1(權杖前置 + chmod 範圍 + src 唯讀)、L1(BASE 可釘 digest、印 digest 與 apt 版本)、N1(--network none)。
-# 狀態:草稿,沒在 GitHub 跑過(本機只做 bash 3.2 / 5 -n 與假 docker 走流程,見說明頁);不改 aibd.yml、不推。
+# 90856 12-03:「rust (Linux) ctr」格的容器情境(.github/workflows/linux-ctr.yml 呼叫;PR #917)
+# 審查:3e53b r2 可 0/0/0/0(REVIEW-linux-ctr-scenario-90856-3e53b-1203);r3 依 f163c REVIEW-pr917-linux-ctr-f163c-1203
+#   L1(缺檔 / 紅寫 ::warning:: 與 summary.txt,早退前也寫)、L2(TESTS 可覆寫、預設加 seat_send_redeliver_dgrs)、N1(檔頭更新)。
+# r1 / r2:權杖前置三向、src 唯讀、chmod 只放寬 t / ch、BASE 可釘 digest、fetch 以外 --network none。
 #
 # 做什麼:在 ubuntu runner 上建一個測試映像(官方 rust:trixie + lld + jq + procps + 非 root 使用者 tester),
 #   1. ctr  = 普通容器(PID 1 是 bash,不是 init;非 root;RUSTFLAGS=-D warnings)——同 90856 lin 收據的形狀
 #   2. init = 同上加 docker run --init(PID 1 = docker-init/tini)當對照
-#   每個情境跑 RUNS 次(預設 3):--test linux_reaper 與 --test seat_bridge_dgrs(頭裡沒有該檔 ⇒ 印 SKIP-ABSENT,不算綠)。
+#   每個情境跑 RUNS 次(預設 3):TESTS 裡每一支 --test(預設 linux_reaper、seat_bridge_dgrs、seat_send_redeliver_dgrs;
+#   頭裡沒有該檔 ⇒ 印 SKIP-ABSENT,不算綠)。
 #   每次先印 /proc/1/comm、id -u、nproc、df;紅的那次整份 --nocapture 原文(reason / diag)直接印進 job 紀錄。
 #
 # 估計(GitHub ubuntu-latest:4 vCPU、16 GB RAM、開工約 14 GB 空;數字是估的,第一次跑請照實回填):
@@ -16,8 +17,8 @@
 #   時間:建映像 2–4 分、fetch 約 1 分、冷編 aibd 兩支測試 10–15 分(lin 10 核較快,4 vCPU 估 1.5–2 倍)、
 #         每次 linux_reaper 約 10–40 秒、seat_bridge_dgrs 約 10–60 秒 × 2 情境 × 3 次 ⇒ 合計約 18–30 分。
 #
-# 用法(在倉根):bash DRAFT-linux-ctr-scenario-90856-1203.sh
-#   環境變數:SRC(倉根,預設 $GITHUB_WORKSPACE 或目前目錄)、RUNS(預設 3)、MODES(預設 "ctr init")、
+# 用法(在倉根):bash scripts/linux-ctr-scenario.sh
+#   環境變數:SRC(倉根,預設 $GITHUB_WORKSPACE 或目前目錄)、RUNS(預設 3)、MODES(預設 "ctr init")、TESTS(空白分隔的 aibd 測試名)、
 #             OUTDIR(預設 ${RUNNER_TEMP:-/tmp}/linux-ctr)、MIN_FREE_GB(預設 8)、
 #             EXPECT=record(預設:只記錄、rc 0)| green(任一次紅或測試檔缺 ⇒ rc 1,#910 + 信橋進主線後用)
 # 退出碼:0 = 跑完(record)或全綠(green);1 = EXPECT=green 而有紅 / 缺檔;2 = 前置失敗(docker、磁碟、映像、編譯)。
@@ -30,7 +31,7 @@ OUTDIR=${OUTDIR:-${RUNNER_TEMP:-/tmp}/linux-ctr}
 MIN_FREE_GB=${MIN_FREE_GB:-8}
 EXPECT=${EXPECT:-record}
 IMG=aib-ctr-tester:local
-TESTS="linux_reaper seat_bridge_dgrs"
+TESTS=${TESTS:-linux_reaper seat_bridge_dgrs seat_send_redeliver_dgrs}   # f163c L2:可覆寫;seat_send_redeliver_dgrs 是同型 Linux 紅一直沒被看到的那支
 TAG=aib-ctr-$$
 
 say() { echo "[ctr $(date -u "+%F %T UTC")] $*"; }
@@ -68,7 +69,11 @@ PRESENT=""; ABSENT=""
 for t in $TESTS; do
   if [ -f "$SRC/crates/aibd/tests/$t.rs" ]; then PRESENT="$PRESENT $t"; else ABSENT="$ABSENT $t"; say "SKIP-ABSENT $t(這顆頭沒有 crates/aibd/tests/$t.rs;不算綠)"; fi
 done
-[ -n "$PRESENT" ] || { say "兩支都不在這顆頭"; [ "$EXPECT" = green ] && exit 1; exit 0; }
+# f163c L1:缺檔 / 紅在 record 模式也綠,所以一律寫 ::warning:: 與 summary.txt,別讓「格綠」被讀成「Linux 綠」
+warn() { [ -n "${GITHUB_ACTIONS:-}" ] && echo "::warning::$*"; echo "WARNING $*" >> "$OUTDIR/summary.txt"; }
+: > "$OUTDIR/summary.txt"
+[ -n "$ABSENT" ] && warn "SKIP-ABSENT:$ABSENT(這顆頭沒有這些測試檔,沒跑;不是綠)"
+[ -n "$PRESENT" ] || { warn "TESTS 全部不在這顆頭,什麼都沒跑"; [ "$EXPECT" = green ] && exit 1; exit 0; }
 
 # 1. 測試映像(形狀同 lin 的 90856-lin-tester:aib-lin-base + jq + tester uid 1000)
 BASE=${BASE:-rust:trixie}   # 3e53b L1:第一輪 record 印出 digest 後,接線寫死 BASE=rust:trixie@sha256:<digest>
@@ -118,7 +123,7 @@ say "BUILD rc=$rc secs=$((SECONDS-s)) target=$(du -sh "$OUTDIR/t" | cut -f1) fre
 
 # 3. 每情境 × 每次 × 每支
 RED=0
-SUMMARY="$OUTDIR/summary.txt"; : > "$SUMMARY"
+SUMMARY="$OUTDIR/summary.txt"   # 前面可能已寫了 WARNING 行,這裡接著寫
 for mode in $MODES; do
   for i in $(seq 1 "$RUNS"); do
     for t in $PRESENT; do
@@ -146,5 +151,6 @@ cat "$SUMMARY"
 [ -n "$ABSENT" ] && echo "SKIP-ABSENT:$ABSENT"
 echo "RED runs=$RED expect=$EXPECT free_end=$(freegb "$OUTDIR")GB"
 endgrp
+[ $RED -gt 0 ] && warn "RED runs=$RED(record 模式不讓格紅;紅的原文在上面 RED 群組)"
 if [ "$EXPECT" = green ] && { [ $RED -gt 0 ] || [ -n "$ABSENT" ]; }; then exit 1; fi
 exit 0
