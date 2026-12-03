@@ -10,7 +10,7 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
 # QA1 結束後的斷線照樣寫連不上(兩句矛盾)
-k 'else if (e && e.status === 0) { if (S.aq && (S.aq.done || S.aq.lost)) S.banner = null; else {' 'else if (e && e.status === 0) { if (false) S.banner = null; else {'
+k 'else if (S.aq && (S.aq.done || S.aq.lost)) S.banner = null; else {' 'else if (false) S.banner = null; else {'
 # QA2 送出後斷線寫成「沒結束成」
 k 'Q.err = e && e.status === 0 ? aqW('\''lost'\'') :' 'Q.err = false ? aqW('\''lost'\'') :'
 # QA3 page_only 印原始碼
@@ -47,5 +47,11 @@ k 'maybe ? '\''maybe'\'' : '\''quit'\''' ''\''quit'\'''
 k 'if (e.key === '\''Escape'\'') { e.preventDefault(); S.aq.ask = false;' 'if (false) { e.preventDefault(); S.aq.ask = false;'
 # QD16 可能結束也關頁
 k 'if (!maybe) { try { window.close();' 'if (true) { try { window.close();'
+# QD17 聽到結束後斷線仍寫重試中(f163c M1)
+k 'if (S.aq && S.aq.heard && !S.aq.ended) aqEnd(true, S.aq.heard === '\''maybe'\''); else if' 'if (false) aqEnd(true, S.aq.heard === '\''maybe'\''); else if'
+# QD18 health 5xx 也當 AIB 還在(f163c N1)
+k 'up = !!(r && r.ok);' 'up = !!r;'
+# QD19 其他分頁只問幾秒就放棄(fc7f9 N1)
+k 'for (let i = 0; i < 15; i++) {' 'for (let i = 0; i < 5; i++) {'
 if [ -n "$KNIFE_MISS" ]; then echo "knives-quit-a6-6770f: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-quit-a6-6770f: 全咬"

@@ -9931,10 +9931,11 @@
     if (!maybe) { try { window.close(); } catch (e) { /* 關不掉就留靜態卡 */ } }
   }
   // 別的分頁說結束了:先自己問 AIB 還在不在(原本的 fetch 打 health,幾秒內每秒一次);連不上才換卡,還答得到就照舊(c2f0b L1:舊頁殘留 / 自己的錯不讓 Andy 以為關了)
+  // f163c M1:有夥伴在跑時 aibd 收尾常超過幾秒 ⇒ 先記下聽到了(S.aq.heard),之後這頁任何斷線都直接換卡、不寫「重試中」;health 只是提早換卡(fc7f9 N1:問 15 秒)
   async function aqHeard(kind) {
-    if (S.aq && S.aq.ended) return;
-    for (let i = 0; i < 5; i++) {
-      let up = false; try { const r = await window.fetch('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); up = !!r; } catch (e) { up = false; }
+    const Q = S.aq || (S.aq = {}); if (Q.ended) return; if (Q.heard !== 'quit') Q.heard = kind;
+    for (let i = 0; i < 15; i++) {
+      let up = false; try { const r = await window.fetch('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); up = !!(r && r.ok); } catch (e) { up = false; } // f163c N1:5xx 不算還在
       if (!up) { aqEnd(true, kind === 'maybe'); return; }
       await new Promise((res) => setTimeout(res, 1000));
     }
@@ -12893,7 +12894,7 @@
         if (BOOT.retry <= 6) setTimeout(() => { if (PROG.el && !PROG.done) tick(true); }, 1500 * BOOT.retry);
       }
       else if (e && e.status === 403) { S.banner = '沒有權限:' + ((e && e.code) || '?'); S.bannerKind = 'err'; }
-      else if (e && e.status === 0) { if (S.aq && (S.aq.done || S.aq.lost)) S.banner = null; else { S.banner = '連不上 AIB(重試中)'; S.bannerKind = 'err'; } } // 6770f A6(c2f0b FINDINGS-andywin-nowin A6,Andy 人眼):按了結束、aibd 回 quitting 之後斷線是預期的,不再同時寫「連不上 AIB(重試中)」
+      else if (e && e.status === 0) { if (S.aq && S.aq.heard && !S.aq.ended) aqEnd(true, S.aq.heard === 'maybe'); else if (S.aq && (S.aq.done || S.aq.lost)) S.banner = null; else { S.banner = '連不上 AIB(重試中)'; S.bannerKind = 'err'; } } // 6770f A6(c2f0b FINDINGS-andywin-nowin A6,Andy 人眼):按了結束、aibd 回 quitting 之後斷線是預期的,不再同時寫「連不上 AIB(重試中)」
       else { S.banner = '讀取出錯:' + ((e && (e.code || e.message)) || '?'); S.bannerKind = 'err'; }
     } finally { busy = false; if (!S.add) render(); if (again) { again = false; setTimeout(() => tick(true), 0); } } // 加一席的小視窗開著時不重畫(選單會被關掉)
   }

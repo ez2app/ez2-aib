@@ -6142,12 +6142,14 @@ const aqChecks = (async () => {
     c.S.aq = { done: true }; c.S.banner = 'x'; c.f({ status: 0 }); const gone = c.S.banner;
     c.S.aq = { done: false }; c.f({ status: 0 }); const lost = c.S.banner;
     c.S.aq = { lost: true }; c.S.banner = 'x'; c.f({ status: 0 }); const lost2 = c.S.banner;
+    { const ends = []; c.aqEnd = (o, m) => ends.push([o, m]); c.S.aq = { heard: 'quit' }; c.S.banner = 'x'; c.f({ status: 0 }); c.S.aq = { heard: 'maybe' }; c.f({ status: 0 });
+      ok(JSON.stringify(ends) === '[[true,false],[true,true]]' && c.S.banner === 'x' && ws.includes('if (S.aq && S.aq.heard && !S.aq.ended) aqEnd(true,'), 'reason: aq_heard_then_lost_ends_not_retrying ' + JSON.stringify(ends)); } // f163c M1
     ok(i > 0 && gone === null && lost === '連不上 AIB(重試中)' && lost2 === null, 'reason: aq_done_no_reconnect_banner ' + gone + ' ' + lost + ' ' + lost2); // fc7f9 N1:送出後沒回答也不寫重試中
   }
   { // Andy 12-03 23:50:202 之後整頁換靜態卡、停掉所有計時與連線、試著關頁;同一台其他分頁收到後走同一條;取消不送、確定才送、202 後不再送
     const mk = (net) => { const E = { bcs: [], posted: [], cleared: [], closed: 0, probes: 0, body: { innerHTML: '<old data-aqask="1">' } };
       class BC { constructor(n) { this.n = n; E.bcs.push(this); } postMessage(m) { E.posted.push([this.n, m]); } }
-      const win = { fetch: (u) => { E.probes += 1; return net === 'down' ? Promise.reject(new Error('down')) : Promise.resolve({ ok: true, u }); }, close: () => { E.closed += 1; } };
+      const win = { fetch: (u) => { E.probes += 1; return net === 'down' ? Promise.reject(new Error('down')) : Promise.resolve({ ok: net !== '5xx', u }); }, close: () => { E.closed += 1; } };
       const q = mkq(['aib_quit'], {}, { BroadcastChannel: BC, document: { body: E.body, title: '', querySelector: () => null }, window: win, setTimeout: (f) => { if (typeof f === 'function') f(); return 5; }, clearTimeout: (i) => E.cleared.push(i), clearInterval: (i) => E.cleared.push(i) });
       return { q, E, win }; };
     const A = mk(); A.q.st.aq = { ask: true }; await A.q.F.aqGo();
@@ -6161,7 +6163,9 @@ const aqChecks = (async () => {
     ok(before.includes('<old') && B.E.probes === 1 && B.E.body.innerHTML.includes('<h1>AIB 已結束</h1>') && B.E.closed === 1 && B.E.posted.length === 0 && B.q.sent.length === 0 && B.q.st.aq.ended === true, 'reason: aq_other_tab_ends_too ' + B.E.body.innerHTML);
     // c2f0b L1:收到廣播先自己問 health,AIB 還答得到就不換卡(問 5 次)
     const C = mk('up'); C.E.bcs.find((x) => typeof x.onmessage === 'function').onmessage({ data: 'quit' }); for (let i = 0; i < 20; i++) await tick0();
-    ok(C.E.probes === 5 && C.E.body.innerHTML.includes('<old') && C.E.closed === 0 && !(C.q.st.aq && C.q.st.aq.ended), 'reason: aq_other_tab_checks_aib_first ' + C.E.probes);
+    ok(C.E.probes === 15 && C.q.st.aq.heard === 'quit' && C.E.body.innerHTML.includes('<old') && C.E.closed === 0 && !(C.q.st.aq && C.q.st.aq.ended), 'reason: aq_other_tab_checks_aib_first ' + C.E.probes);
+    const D = mk('5xx'); D.E.bcs.find((x) => typeof x.onmessage === 'function').onmessage({ data: 'quit' }); await tick0(); await tick0();
+    ok(D.E.probes === 1 && D.E.body.innerHTML.includes('<h1>AIB 已結束</h1>'), 'reason: aq_other_tab_5xx_is_not_up ' + D.E.probes); // f163c N1
     // f163c / c2f0b L1(ebab8 00:02):送出後沒收到回答 ⇒ 也換卡,照實寫「可能已經結束」、不關頁,告訴其他分頁 maybe;收方照 maybe 寫
     const M = mk('down'); M.q.c.actErr = Object.assign(new Error('x'), { code: 'offline', status: 0 }); M.q.st.aq = { ask: true }; await M.q.F.aqGo();
     ok(M.E.body.innerHTML.includes('<h1>AIB 可能已經結束</h1>') && M.E.body.innerHTML.includes('重新整理頁面看看') && M.E.closed === 0 && JSON.stringify(M.E.posted) === '[["aib-quit","maybe"]]' && M.q.F.aqGone() === '', 'reason: aq_lost_says_maybe_and_tells_tabs ' + M.E.body.innerHTML + JSON.stringify(M.E.posted));
