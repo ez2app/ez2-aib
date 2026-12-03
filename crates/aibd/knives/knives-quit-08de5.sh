@@ -14,4 +14,6 @@ qu '    if user_page {' '    if false && user_page { // knife' a_user_folder_pag
 qa crates/aibd/src/quit.rs '    ask();' '    let _ = ask; // knife' only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running
 # QT3 the server does not listen for the page's ask
 qa crates/aibd/src/server.rs '            () = crate::quit::asked() => tracing::info!("aibd stopping: the page asked"),' '            () = std::future::pending::<()>() => tracing::info!("aibd stopping: the page asked"), // knife' only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running
-echo "KNIVES-OK quit 3"
+# QT4 (f163c seg2a M1) the act is never told the page is a user folder page
+qa crates/aibd/src/seat_input.rs '            return crate::quit::act(&page, held_as_user_page(&page).await);' '            return crate::quit::act(&page, false && held_as_user_page(&page).await); // knife' only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running
+echo "KNIVES-OK quit 4"

@@ -5,13 +5,14 @@
 //! 無終端機第 2 段 (3e53b REVIEW-win-no-console-plan-r0 M1 and 16:10): the page's 「結束 AIB」
 //! is `{"type":"aib_quit"}` on `POST /api/v1/act`. A real aibd is asked by everyone who must
 //! not end it (no credential, a wrong one, a foreign Origin, a foreign Host, a GET, a plain
-//! text form, an unconfirmed page, the start-up token) and answers each without stopping; then
+//! text form, an unconfirmed page, a user folder page, a seat, the start-up token) and answers
+//! each without stopping; then
 //! the confirmed page asks and aibd ends. One test function: the ask wakes every aibd waiting
 //! in this process.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
-use harness::Daemon;
+use harness::{seat_dir, Daemon};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
@@ -58,6 +59,11 @@ async fn only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running(
     let (addr, token) = d.addr_token();
     let unconfirmed = d.page(false).await;
     let cred = d.page(true).await;
+    // a user folder page: HTML an AI can write (f163c seg2a M1)
+    let user = d.page_form(true, "&to=user").await;
+    // a seat: the AI on the same account (3e53b seg2a N1)
+    let (seat, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
+    let seat_tok = aibd::seat_token::tokens().issue(&seat).unwrap();
     let port = addr.port();
     let host = format!("Host: 127.0.0.1:{port}\r\n");
     let own = format!("Origin: http://127.0.0.1:{port}\r\n");
@@ -87,7 +93,9 @@ async fn only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running(
             QUIT,
         ),
         ("get", format!("{host}{own}{}", bearer(&cred)), "GET", ""),
-        // what a cross-site form can send: text/plain and no header of its own
+        // what a cross-site form can send: text/plain and no header of its own. It carries no
+        // credential, so the guard's 401 stops it first; text/plain itself is shown by the
+        // next case, which has a valid one (f163c seg2a N3)
         (
             "plain_form",
             format!("{host}Origin: https://evil.example\r\nContent-Type: text/plain\r\n"),
@@ -103,6 +111,18 @@ async fn only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running(
         (
             "unconfirmed_page",
             format!("{host}{own}{json}{}", bearer(&unconfirmed)),
+            "POST",
+            QUIT,
+        ),
+        (
+            "user_folder_page",
+            format!("{host}{own}{json}{}", bearer(&user)),
+            "POST",
+            QUIT,
+        ),
+        (
+            "seat_token",
+            format!("{host}{own}{json}{}", bearer(&seat_tok)),
             "POST",
             QUIT,
         ),
