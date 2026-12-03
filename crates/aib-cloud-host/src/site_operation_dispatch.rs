@@ -1082,16 +1082,16 @@ fn busy_except(at: OpPlace, action: &str, target: &str, except: Option<&str>) ->
         let Some(plan_id) = record.lines().nth(3).filter(|id| unhex32(id).is_some()) else {
             return true;
         };
-        let Some(plan) = read_small(&at.store.join("plans").join(plan_id), at.store_uid, 1024)
-            .and_then(|text| Stored::parse(&text))
-            .filter(|plan| plan.id() == plan_id)
-        else {
+        // an operation that is over holds nothing, whatever its plan reads as now (f163c /
+        // 3e53b M1 on 59edd2926a: an archive applied before the ninth line, or a plan cleaned
+        // up later); a silent one is not over (needs_recovery): time 0
+        if matches!(state_of(at, op, 0).as_str(), "succeeded" | "failed") {
+            continue;
+        }
+        let Some((a, t)) = plan_target(at, plan_id) else {
             return true;
         };
-        if same_target(&plan.action, &plan.target, action, target)
-            // a silent one still holds its target (needs_recovery is not over): time 0
-            && !matches!(state_of(at, op, 0).as_str(), "succeeded" | "failed")
-        {
+        if same_target(&a, &t, action, target) {
             return true;
         }
     }
@@ -1118,17 +1118,30 @@ fn busy_except(at: OpPlace, action: &str, target: &str, except: Option<&str>) ->
         if except == Some(op.as_str()) || std::fs::symlink_metadata(ops_dir.join(&op)).is_ok() {
             continue;
         }
-        let Some(plan) = read_small(&at.store.join("plans").join(plan_id), at.store_uid, 1024)
-            .and_then(|text| Stored::parse(&text))
-            .filter(|plan| plan.id() == plan_id)
-        else {
+        let Some((a, t)) = plan_target(at, plan_id) else {
             return true;
         };
-        if same_target(&plan.action, &plan.target, action, target) {
+        if same_target(&a, &t, action, target) {
             return true;
         }
     }
     false
+}
+
+/// What [`busy`] needs of a stored plan: its action and target, the text being its id. Lenient
+/// on the ninth line, so a plan an older gate stored (an archive of eight lines) still names
+/// its own target instead of holding every target (f163c / 3e53b M1 on 59edd2926a).
+fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
+    use sha2::Digest;
+    let text = read_small(&at.store.join("plans").join(plan_id), at.store_uid, 1024)?;
+    if hex(&sha2::Sha256::digest(text.as_bytes())) != plan_id {
+        return None;
+    }
+    let l: Vec<&str> = text.strip_suffix('\n')?.split('\n').collect();
+    if l.first() != Some(&"ez2-site-plan-v1") || !(8..=9).contains(&l.len()) {
+        return None;
+    }
+    Some(((*l.get(3)?).to_owned(), (*l.get(4)?).to_owned()))
 }
 
 /// `site-apply <json>`
@@ -2793,6 +2806,55 @@ mod tests {
         assert!(
             Stored::parse(&no_days).is_none(),
             "reason: archive_needs_days"
+        );
+    }
+
+    /// f163c / 3e53b M1 on 59edd2926a: an archive stored by the gate before the ninth line
+    /// (eight lines) holds only its own site while it is not over, and nothing once it is; an
+    /// operation over holds nothing even when its plan is gone.
+    #[test]
+    fn an_old_archive_record_holds_only_its_site_and_only_until_over() {
+        use sha2::Digest;
+        let d = dirs(true);
+        let p = place(&d);
+        let at = at!(p);
+        let store = d.base.join("store");
+        let old = format!(
+            "ez2-site-plan-v1\njiangneng\n0123456789abcdef\narchive\nabcdefgh\n{}\n{NOW}\n{}\n",
+            "22".repeat(32),
+            NOW + 600
+        );
+        let id = hex(&sha2::Sha256::digest(old.as_bytes()));
+        assert!(
+            Stored::parse(&old).is_none(),
+            "reason: old_archive_strict_unread"
+        );
+        write(&store.join("plans").join(&id), &old);
+        let op = "20261202T120000Z-000000ab";
+        write(
+            &store.join("ops").join(op),
+            &format!("{op}\njiangneng\n0123456789abcdef\n{id}\n"),
+        );
+        // not over: its own site is held, nothing else
+        assert!(
+            busy(at, "golive", "abcdefgh") && busy(at, "remove", "abcdefgh"),
+            "reason: old_archive_open_holds_its_site"
+        );
+        assert!(
+            !busy(at, "create", "new.sonar-inc.dev") && !busy(at, "archive", "bcdefghi"),
+            "reason: old_archive_open_holds_nothing_else"
+        );
+        // over: nothing held
+        write(&d.base.join("results").join(op), "succeeded\n");
+        assert!(
+            !busy(at, "create", "new.sonar-inc.dev") && !busy(at, "golive", "abcdefgh"),
+            "reason: old_archive_over_holds_nothing"
+        );
+        // over and its plan gone: still nothing held
+        std::fs::remove_file(store.join("plans").join(&id)).unwrap();
+        assert!(
+            !busy(at, "create", "new.sonar-inc.dev"),
+            "reason: over_without_plan_holds_nothing"
         );
     }
 }

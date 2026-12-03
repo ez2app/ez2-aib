@@ -378,6 +378,10 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
     })
 }
 
+// the days the card shows (and the owner signs) are the days the archive keeps (f163c N on
+// 59edd2926a): one number, two crates' constants
+const _: () = assert!(d::RETENTION_DAYS as u64 == crate::site_archive::RETAIN_DAYS);
+
 /// 216d5 N2 (ebab8 12-03 11:32 d): an archive plan's ninth line — the domain and days the
 /// owner signed — is still the row's domain and the days the archive keeps it.
 fn archive_as_signed(s: &d::Stored, row_domain: &str) -> bool {

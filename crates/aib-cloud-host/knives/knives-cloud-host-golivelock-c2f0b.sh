@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# GL1-GL7 (c2f0b 12-03; f163c dispatch L1 + 216d5 L6, ebab8 12-03 11:32 a / b / c): two operations on one site code
+# GL1-GL7, OA1-OA2 (c2f0b 12-03; f163c dispatch L1 + 216d5 L6, ebab8 12-03 11:32 a / b / c): two operations on one site code
 # never run at once whatever their actions; a plan consumed without its record still holds its target; go-live looks at
 # its site again under the tables lock before it claims the name. Each knife must turn its own test red. Run from the
 # repo root.
@@ -12,12 +12,12 @@ t() { python3 -I scripts/knife.py "crates/aib-cloud-host/src/$1" "$2" "$3" \
 D=site_operation_dispatch
 W=site_operation_worker
 # GL1 (a) busy matches only the same action again: an open archive lets a go-live of the site through
-t $D.rs $'        if same_target(&plan.action, &plan.target, action, target)\n' \
-   $'        if plan.action == action && plan.target == target\n' \
+t $D.rs '    a_target == b_target && (a == b || (CODE_ACTIONS.contains(&a) && CODE_ACTIONS.contains(&b)))' \
+   '    a_target == b_target && a == b' \
    $D an_unfinished_archive_holds_its_site_for_a_golive
 # GL2 (c) a consumed plan with no record is not looked at
-t $D.rs '        if same_target(&plan.action, &plan.target, action, target) {' \
-   '        if false && same_target(&plan.action, &plan.target, action, target) {' \
+t $D.rs '        if except == Some(op.as_str()) || std::fs::symlink_metadata(ops_dir.join(&op)).is_ok() {' \
+   '        if true || except == Some(op.as_str()) || std::fs::symlink_metadata(ops_dir.join(&op)).is_ok() {' \
    $D a_consumed_plan_without_a_record_holds_its_target
 # GL3 (b) root's archived marker not read again under the lock
 t $W.rs '    if archived {' \
@@ -39,4 +39,12 @@ t $W.rs '    still()?;' \
 t $D.rs '        if except == Some(op) {' \
    '        if false && except == Some(op) {' \
    $W golive_looks_at_its_site_again_under_the_lock
-echo "GL1-GL7 bit"
+# OA1 (M1 on 59edd2926a) an operation that is over still has its plan read: an old archive, done, holds its site
+t $D.rs '        if matches!(state_of(at, op, 0).as_str(), "succeeded" | "failed") {' \
+   '        if false && matches!(state_of(at, op, 0).as_str(), "succeeded" | "failed") {' \
+   $D an_old_archive_record_holds_only_its_site_and_only_until_over
+# OA2 (M1 on 59edd2926a) busy reads plans strictly: an old eight-line archive not over holds every target
+t $D.rs '    if l.first() != Some(&"ez2-site-plan-v1") || !(8..=9).contains(&l.len()) {' \
+   '    if l.first() != Some(&"ez2-site-plan-v1") || Stored::parse(&text).is_none() {' \
+   $D an_old_archive_record_holds_only_its_site_and_only_until_over
+echo "GL1-GL7 OA1-OA2 bit"
