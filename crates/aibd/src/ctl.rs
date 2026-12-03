@@ -2874,11 +2874,23 @@ fn setup_log(base: &Path, line: &str) {
     }
 }
 
+/// The local app data folder the setup installs into: asked of the OS on Windows, as the
+/// no-window starter asks it (無終端機第 4 段; first-segment hand-off "known difference": the
+/// two read different places when LOCALAPPDATA was changed, and aib-start found no aibd).
+/// Elsewhere (setup refuses off Windows anyway) the environment.
+fn local_app_data() -> Option<std::ffi::OsString> {
+    if cfg!(windows) {
+        aib_sys::winshortcut::program_folder("LOCALAPPDATA").map(PathBuf::into_os_string)
+    } else {
+        std::env::var_os("LOCALAPPDATA")
+    }
+}
+
 /// `aibd setup [--uninstall | --rollback]` (and `AIB-Setup.exe` with no arguments): Windows
 /// only. `pause` keeps the window open at the end when it was double-clicked, so the last lines
 /// can be read. Every line also goes to `setup.log` in the AIB folder.
 pub fn setup(pause: bool, mode: SetupMode) -> Result<(), String> {
-    let dir = aibd::winsetup::places(std::env::var_os("LOCALAPPDATA").as_deref())
+    let dir = aibd::winsetup::places(local_app_data().as_deref())
         .map(|p| p.base)
         .ok();
     let mut say = |l: &str| {
@@ -2906,7 +2918,7 @@ fn setup_inner(mode: SetupMode, say: &mut dyn FnMut(&str)) -> Result<(), String>
     if !cfg!(windows) {
         return Err("aibd setup is the Windows installer; on a Mac use `aibd install`".into());
     }
-    let p = aibd::winsetup::places(std::env::var_os("LOCALAPPDATA").as_deref())?;
+    let p = aibd::winsetup::places(local_app_data().as_deref())?;
     match mode {
         SetupMode::Uninstall => return aibd::winsetup::uninstall(&p, &SetupOps, say),
         SetupMode::Rollback => return aibd::winsetup::rollback(&p, &SetupOps, say),
@@ -2933,7 +2945,7 @@ pub fn setup_status(json: bool) -> u8 {
         eprintln!("aibd setup --status is the Windows installer's; on macOS use `aibd status`");
         return 5;
     }
-    let p = match aibd::winsetup::places(std::env::var_os("LOCALAPPDATA").as_deref()) {
+    let p = match aibd::winsetup::places(local_app_data().as_deref()) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("aibd setup --status: {e}");
@@ -3184,7 +3196,7 @@ fn run_here(args: &[&str]) -> Result<(), String> {
         // Windows (ebab8 11-26 12:20): the installed aibd.exe starts itself, as the setup does;
         // once it answers, wake_if_down below has nothing to do
         if cfg!(windows) {
-            if let Ok(p) = aibd::winsetup::places(std::env::var_os("LOCALAPPDATA").as_deref()) {
+            if let Ok(p) = aibd::winsetup::places(local_app_data().as_deref()) {
                 let me =
                     std::env::current_exe().map_err(|e| format!("this program's path: {e}"))?;
                 let data = std::env::var_os("AIBD_DATA_DIR").map(PathBuf::from);

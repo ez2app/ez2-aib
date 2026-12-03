@@ -244,11 +244,15 @@ pub fn status(
     ops: &dyn crate::winsetup::Ops,
     running: bool,
 ) -> Result<Status, String> {
-    let run_ours = crate::winsetup::run_command(p)?;
-    let run = Held::of(ops.run_get(crate::winsetup::RUN_NAME)?, &run_ours);
+    let c = crate::winsetup::commands(p)?;
+    // an older setup's value (the quoted aibd.exe) is ours too (無終端機第 4 段)
+    let run = match ops.run_get(crate::winsetup::RUN_NAME)? {
+        Some(v) if c.run_ours(&v) => Held::Ours,
+        v => Held::of(v, &c.run),
+    };
     let uninstall = Held::of(
         ops.settings_get("UninstallString")?,
-        &crate::winsetup::uninstall_command(&run_ours),
+        &crate::winsetup::uninstall_command(&c.exe),
     );
     let installed = if ops.exists(&p.exe) {
         Some(ops.hash(&p.exe)?)
@@ -701,22 +705,30 @@ mod tests {
             start: w(r"\AIB\aib-start.exe"),
             start_new: w(r"\AIB\aib-start.exe.new"),
         };
-        let ours = crate::winsetup::run_command(&p).unwrap();
-        let s = status(
-            &p,
-            &Setup {
-                run: Some(ours.clone()),
-                entry: Some(crate::winsetup::uninstall_command(&ours)),
-                exe: true,
-            },
-            true,
-        )
-        .unwrap();
+        let c = crate::winsetup::commands(&p).unwrap();
         assert_eq!(
-            (s.run.clone(), s.uninstall.clone()),
-            (Held::Ours, Held::Ours)
+            c.run, r#""C:\Users\t\AppData\Local\AIB\aib-start.exe" --signin"#,
+            "reason: run_is_the_starter"
         );
-        assert!(!s.clean());
+        // today's value and an older setup's (the quoted aibd.exe) are both ours
+        for run in [c.run.clone(), c.exe.clone()] {
+            let s = status(
+                &p,
+                &Setup {
+                    run: Some(run.clone()),
+                    entry: Some(crate::winsetup::uninstall_command(&c.exe)),
+                    exe: true,
+                },
+                true,
+            )
+            .unwrap();
+            assert_eq!(
+                (s.run.clone(), s.uninstall.clone()),
+                (Held::Ours, Held::Ours),
+                "reason: ours {run}"
+            );
+            assert!(!s.clean());
+        }
         let other = format!("\"C:\\Other\\aib.exe\" {}", "x".repeat(200));
         let s = status(
             &p,

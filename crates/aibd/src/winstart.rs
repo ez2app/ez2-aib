@@ -11,6 +11,9 @@
 
 /// The starter's file name beside aibd.exe (aib-start's own `NAME`).
 pub const NAME: &str = "aib-start.exe";
+/// What the sign-in entry gives the starter (`aib_start::SIGNIN`; the two crates do not depend
+/// on each other, so a test reads the starter's source for it).
+pub const SIGNIN: &str = "--signin";
 
 /// The kind of starter a build carries: `real` (from `AIB_START_EXE`) or `none`.
 pub const KIND_REAL: &str = "real";
@@ -147,5 +150,14 @@ mod tests {
             assert!(s.bytes.is_empty(), "reason: none_off_windows");
             assert!(usable(&s).is_err(), "reason: refused_off_windows");
         }
+    }
+
+    #[test]
+    fn the_sign_in_flag_is_the_one_the_starter_knows() {
+        let src = include_str!("../../aib-start/src/lib.rs");
+        assert!(
+            src.contains(&format!("pub const SIGNIN: &str = \"{SIGNIN}\";")),
+            "reason: aib_start_signin_differs"
+        );
     }
 }
