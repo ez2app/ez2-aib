@@ -608,11 +608,21 @@ fn read_again(host: bool, r: &MessageRow) -> bool {
     open_to_read(r) && (!host || host_reads_row(r))
 }
 
-/// A row another write moved on that message_done closes again: that write left it in the
-/// status the closer saw (mail_nudge's mark on an unread row at a turn end), not failed; a
-/// read, a close or a refusal between is the closer's 409.
-fn done_again(seen: Option<Status>, r: &MessageRow) -> bool {
-    status_of(r) == seen && r.item.get("failed").and_then(Value::as_bool) != Some(true)
+/// The fields mail_nudge writes on an unread row at a turn end (mail_nudge::named_item).
+const NUDGE_FIELDS: [&str; 2] = ["nudged", "nudged_at"];
+
+/// A row another write moved on that message_done closes again: that write was mail_nudge's
+/// mark alone, the row as the closer saw it in every other field (3e53b REVIEW-pv15-msgread L1,
+/// ebab8 11:40: a wider rule would let a later write that keeps the status, a draft edit, a
+/// hold, a priority, be closed over without a 409); anything else between is the closer's 409.
+fn done_again(seen: &MessageRow, r: &MessageRow) -> bool {
+    let rest = |m: &Map<String, Value>| {
+        m.iter()
+            .filter(|(k, _)| !NUDGE_FIELDS.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    rest(&seen.item) == rest(&r.item)
 }
 
 /// Write `item` (made from `row`) at the revision `row` was read at. When another write moved
@@ -851,7 +861,7 @@ pub async fn done_as(st: AppState, me: String, with_body: bool, body: Value) -> 
         me.clone(),
     );
     let (why2, ev3) = (why.map(str::to_owned), evidence.map(str::to_owned));
-    let seen = status_of(&row);
+    let seen = row.clone();
     let after = match tokio::task::spawn_blocking(move || {
         let make = |r: &MessageRow| {
             move_row(
@@ -864,7 +874,7 @@ pub async fn done_as(st: AppState, me: String, with_body: bool, body: Value) -> 
             )
             .ok()
         };
-        let again = |r: &MessageRow| done_again(seen, r);
+        let again = |r: &MessageRow| done_again(&seen, r);
         write_again(&db, row, item, &now, make, again)
     })
     .await
@@ -1236,30 +1246,54 @@ mod tests {
         );
     }
 
-    /// message_done at the revision the closer saw: a write between that check and the write
-    /// that left the row as the closer saw it (mail_nudge's mark on an unread row) is made again
-    /// on the row as it is now; a read, a close or a refusal between is the 409.
+    /// message_done at the revision the closer saw: mail_nudge's mark between that check and the
+    /// write is made again on the row as it is now; a read, a refusal, or any other field changed
+    /// with the status kept (3e53b L1) is the 409.
     #[test]
     fn a_close_that_meets_a_nudge_closes_again() {
         let d = tempfile::tempdir().unwrap();
         let db = MessageDb::open(&d.path().join("msg.db")).unwrap();
         let now = crate::sessions::now_rfc3339();
-        for (why, set, want) in [
-            ("nudged", vec![("nudged_at", json!(9))], true),
-            ("read", vec![("status", json!("read"))], false),
-            ("failed", vec![("failed", json!(true))], false),
+        let nudge = |r: &MessageRow| {
+            crate::mail_nudge::named_item(r.item.clone(), crate::mail_nudge::Step::Write, 9)
+        };
+        for (why, want) in [
+            ("nudged", true),
+            ("nudged_and_edited", false),
+            ("edited", false),
+            ("read", false),
+            ("failed", false),
         ] {
             // a row to close is delivered (queued -> done is not a move)
             let (q, me) = queued(&db);
             moved_on(&db, &q, &[("status", json!("delivered"))]);
             let seen = db.get(&q.message_id).unwrap().unwrap();
-            moved_on(&db, &seen, &set);
+            let mut item = seen.item.clone();
+            match why {
+                "nudged" => item = nudge(&seen),
+                "nudged_and_edited" => {
+                    item = nudge(&seen);
+                    item.insert("priority".into(), json!("high"));
+                }
+                "edited" => {
+                    item.insert("priority".into(), json!("high"));
+                }
+                "read" => {
+                    item.insert("status".into(), json!("read"));
+                }
+                _ => {
+                    item.insert("failed".into(), json!(true));
+                }
+            }
+            assert!(matches!(
+                db.update(&seen.message_id, seen.rev, item, &now).unwrap(),
+                Updated::Done(_)
+            ));
             let mk =
                 |r: &MessageRow| move_row(r, &me, Status::Done, Some("x"), None, (None, None)).ok();
-            let item = mk(&seen).unwrap();
-            let st = status_of(&seen);
+            let first = mk(&seen).unwrap();
             let got =
-                write_again(&db, seen.clone(), item, &now, mk, |r| done_again(st, r)).unwrap();
+                write_again(&db, seen.clone(), first, &now, mk, |r| done_again(&seen, r)).unwrap();
             let row = db.get(&seen.message_id).unwrap().unwrap();
             if want {
                 assert!(

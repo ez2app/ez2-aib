@@ -21,12 +21,24 @@ python3 -I scripts/knife.py crates/aibd/src/messages.rs \
   'const MOVE_TRIES: usize = 1;' \
   --expect-fail 'messages::tests::a_close_that_meets_a_nudge_closes_again' \
   -- cargo test -p aibd --locked --lib 'messages::tests::a_close_that_meets_a_nudge_closes_again'
-# MD2 (done_again holds for a row read or refused meanwhile: the close is written over them)
+# MD2 (done_again is the old wide rule, status kept and not failed: a write that keeps the status, a priority, a draft edit, is closed over; 3e53b L1)
 python3 -I scripts/knife.py crates/aibd/src/messages.rs \
-  '    status_of(r) == seen && r.item.get("failed").and_then(Value::as_bool) != Some(true)' \
-  '    seen.is_some() || r.item.get("failed").and_then(Value::as_bool) != Some(true)' \
+  '    rest(&seen.item) == rest(&r.item)' \
+  '    status_of(seen) == status_of(r) && r.item.get("failed").and_then(Value::as_bool) != Some(true)' \
   --expect-fail 'messages::tests::a_close_that_meets_a_nudge_closes_again' \
   -- cargo test -p aibd --locked --lib 'messages::tests::a_close_that_meets_a_nudge_closes_again'
+# MD3 (mail_nudge's two fields not set aside: a nudge between the check and the write is a 409 again)
+python3 -I scripts/knife.py crates/aibd/src/messages.rs \
+  'const NUDGE_FIELDS: [&str; 2] = ["nudged", "nudged_at"];' \
+  'const NUDGE_FIELDS: [&str; 2] = ["-", "-"];' \
+  --expect-fail 'messages::tests::a_close_that_meets_a_nudge_closes_again' \
+  -- cargo test -p aibd --locked --lib 'messages::tests::a_close_that_meets_a_nudge_closes_again'
+# MR4 (a host seat reads again a row refused meanwhile: 3e53b / f163c N1)
+python3 -I scripts/knife.py crates/aibd/src/messages.rs \
+  '    open_to_read(r) && (!host || host_reads_row(r))' \
+  '    open_to_read(r) || host' \
+  --expect-fail 'messages::tests::a_read_that_meets_a_newer_revision_reads_again' \
+  -- cargo test -p aibd --locked --lib 'messages::tests::a_read_that_meets_a_newer_revision_reads_again'
 # MR3 (message_read answers with the row read before the writes)
 python3 -I scripts/knife.py crates/aibd/src/messages.rs \
   '    let last = now_row.unwrap_or(last);' \
