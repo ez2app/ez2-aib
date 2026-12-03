@@ -2,7 +2,7 @@
 # rust (Linux) ctr:aibd 的 Linux 行程樹測試在「普通容器」(PID 1 是 bash、不是 init;非 root)與 docker --init 對照裡各跑 3 次。
 # 為什麼:#910 reaper 與信橋的 Linux 結論過去只靠一台測試機,它磁碟一緊整條線就停;這格把同一個情境搬到 GitHub 的 ubuntu runner。
 # 腳本:scripts/linux-ctr-scenario.sh(90856;3e53b 審 r2 可 0/0/0/0,REVIEW-linux-ctr-scenario-90856-3e53b-1203)。
-#   - 頭裡沒有 crates/aibd/tests/linux_reaper.rs / seat_bridge_dgrs.rs ⇒ 印 SKIP-ABSENT,不算綠。
+#   - 測 linux_reaper / seat_bridge_dgrs / seat_send_redeliver_dgrs(TESTS 可覆寫);頭裡沒有的印 SKIP-ABSENT + ::warning::,不算綠。
 #   - EXPECT=record:只記錄、rc 0(#910 與信橋還沒進 main 前用);兩者進 main 後改 green,紅就紅。
 #   - 不是必過格;不動 aibd.yml。
 # 安全(3e53b M1):checkout 不留權杖(persist-credentials: false),腳本前置還會再查 .git/config;
