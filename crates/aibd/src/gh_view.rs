@@ -969,7 +969,7 @@ mod tests {
         );
         let t = Instant::now();
         let (rc, out) = run(command(
-            std::ffi::OsStr::new("sh"),
+            std::ffi::OsStr::new("bash"),
             &["-c".to_owned(), script],
             d.path(),
         ));
