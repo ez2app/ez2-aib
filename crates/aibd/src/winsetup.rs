@@ -719,7 +719,7 @@ fn sign_in_entry(c: &Commands, ops: &dyn Ops) -> Result<bool, String> {
             return Err(match ops.run_get(RUN_NAME) {
                 Ok(Some(v)) if v == c.exe => PUT_BACK.to_owned(),
                 got => format!(
-                    "installer_run_mismatch: the sign-in entry did not read back as written, and putting the older entry back read back as {got:?}, not {}; left as it is, run the setup again",
+                    "installer_run_mismatch: the sign-in entry did not read back as written, and putting the older entry back read back as {got:?}, not {}; left as it is. Running this setup again would stop at that entry: uninstall first (Settings > Apps, or aibd.exe setup --uninstall), or delete the sign-in entry AIB, then run this setup again",
                     c.exe
                 ),
             });
@@ -1919,6 +1919,8 @@ mod tests {
         assert!(
             e.starts_with("installer_run_mismatch")
                 && e.contains("putting the older entry back read back as")
+                && e.contains("uninstall first")
+                && !e.contains("left as it is, run the setup again")
                 && !e.contains("was put back"),
             "reason: words {e}"
         );
