@@ -33,6 +33,8 @@ pub const DGRS: &str = "dgrs";
 pub const HUB_PREFIX: &str = "aihub-";
 /// A ledger letter larger than this is not read.
 pub const LETTER_MAX: u64 = 1024 * 1024;
+/// A 1.x seat file read for its mode is at most this (they are a few hundred bytes).
+const SEAT_MAX: u64 = 64 * 1024;
 
 /// What the four conditions are judged against, read when the row is delivered.
 #[derive(Debug, Default)]
@@ -131,7 +133,10 @@ pub fn cabin_dgrs_seats(instances: &Path, cabin: &str) -> Vec<String> {
     let mut out: Vec<String> = files
         .flatten()
         .filter(|f| f.path().extension().is_some_and(|e| e == "json"))
-        .filter(|f| f.file_type().is_ok_and(|t| t.is_file()))
+        // 3e53b REVIEW-bridgetier N2: as ledger_letter, a plain file (not a link), size capped
+        .filter(|f| {
+            std::fs::symlink_metadata(f.path()).is_ok_and(|m| m.is_file() && m.len() <= SEAT_MAX)
+        })
         .filter_map(|f| std::fs::read(f.path()).ok())
         .filter_map(|b| serde_json::from_slice::<Value>(&b).ok())
         .filter(|v| t(v, "mode") == DGRS)
@@ -309,6 +314,18 @@ mod tests {
         let mut r = row();
         r.item.insert("sender_kind".into(), json!("human"));
         assert_eq!(tier(&r, TO, &facts()), None, "reason: row_sender_kind");
+        // 3e53b REVIEW-bridgetier N1: the row says seat, its ledger letter says a person
+        let person = Facts {
+            letter: Some(json!({"id": "q_979953157e0db808", "seat": "f163c",
+                "sender_kind": "human", "sender_seat": "6770f", "human_id": "h1",
+                "sender_hub": format!("aihub-{CABIN}")})),
+            ..facts()
+        };
+        assert_eq!(
+            tier(&row(), TO, &person),
+            None,
+            "reason: ledger_sender_kind"
+        );
         let other = Facts {
             letter: Some(json!({"id": "q_979953157e0db808", "seat": "f163c",
                 "sender_kind": "seat", "sender_seat": "6770f",
@@ -367,6 +384,32 @@ mod tests {
         assert!(
             cabin_dgrs_seats(d.path(), "../x").is_empty(),
             "reason: cabin_path"
+        );
+    }
+
+    /// 3e53b REVIEW-bridgetier N2: a seat file that is a link, or too big, is not read
+    #[cfg(unix)] // symlink
+    #[test]
+    fn a_seat_file_that_is_a_link_or_too_big_is_not_read() {
+        let d = tempfile::tempdir().unwrap();
+        let seats = d.path().join(CABIN).join("seats");
+        std::fs::create_dir_all(&seats).unwrap();
+        let real = d.path().join("elsewhere.json");
+        std::fs::write(
+            &real,
+            json!({"mode": "dgrs", "session_uuid": "3d00eebb-e555-4a41-8bf9-ae12d8aebab8"})
+                .to_string(),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&real, seats.join("w4.json")).unwrap();
+        let mut big =
+            json!({"mode": "dgrs", "session_uuid": "3d00eebb-e555-4a41-8bf9-ae12d8a08de5"});
+        big["pad"] = json!("x".repeat(usize::try_from(SEAT_MAX).unwrap()));
+        std::fs::write(seats.join("w5.json"), big.to_string()).unwrap();
+        assert!(
+            cabin_dgrs_seats(d.path(), CABIN).is_empty(),
+            "reason: link_or_big_read {:?}",
+            cabin_dgrs_seats(d.path(), CABIN)
         );
     }
 
