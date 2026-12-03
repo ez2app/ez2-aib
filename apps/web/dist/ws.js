@@ -5679,6 +5679,7 @@
   const AUTO_CLS = { turn_end: ' auto', turn_failed: ' auto fail' };
   // a9136 75c087ca7:叫到沒在跑的席 ⇒ aibd 以 system:aibd 補一則,item.auto = not_running、item.not_running = [席碼];畫成系統提示,不算哪一席說的
   function sysNote(p) {
+    if (autoOf(p) === HK_AUTO) return hkNote(p);
     if (autoOf(p) !== 'not_running') return '';
     const L = (p.item && Array.isArray(p.item.not_running) ? p.item.not_running : p.not_running) || [];
     // item.not_running 是完整 seat_id(a9136 183eaeed);換成席碼顯示,同 seats.rs seat_code
@@ -5687,6 +5688,16 @@
     // 開起來後 aibd 會自動補送(seat_send redeliver),不必再叫 ⇒ 字不能叫人重發
     return `<div class="msg sysn" data-pid="${esc(pidOf(p))}"><span class="sysi">系統</span>${who} 現在沒在跑,開了就會收到這則<span class="tm">${esc(hhmm(p.created))}</span></div>`;
   }
+  // ebab8 12-03 17:02(Andy 16:58「為什麼一直會出 system:aibd 紅字」):點名管主機的席,它的回答照規定不進這一串,aibd 貼 auto = host_answer_kept 一則
+  // ⇒ 畫成跟「沒在跑」同款的淡色系統提示;aibd 給了 host_kept = [seat_id] 就寫哪一席、點了切過去,沒給(舊貼文)只寫「管主機的夥伴」,不猜
+  const HK_AUTO = 'host_answer_kept';
+  function hkNote(p) {
+    const L = (p.item && Array.isArray(p.item.host_kept) ? p.item.host_kept : Array.isArray(p.host_kept) ? p.host_kept : []).map((c) => String(c).replace(/^seat:/, ''));
+    const who = L.map((id) => { const s = seatById(id); return s ? `<button type="button" class="sysl" data-hkgo="${esc(s.seat_id)}" title="到這一席的視窗看它的回答">@${esc(seatShort(s))}</button>` : '@' + esc(id.replace(/^(seat_|old_)/, '').slice(0, 5)); }).join('、');
+    return `<div class="msg sysn hk" data-pid="${esc(pidOf(p))}"><span class="sysi">系統</span>${who || '管主機的夥伴'} 的回答只留在它自己的視窗${who ? ',點名字過去看' : ''}<span class="tm">${esc(hhmm(p.created))}</span></div>`;
+  }
+  // @all 不叫醒管主機的夥伴(ebab8 12-03 17:02,08de5 aibd 同步改「只告知」):送出處一行
+  const hkAllW = (n) => '這次有 ' + n + ' 個管主機的夥伴不會在這裡回';
   function autoTag(p) {
     const a = autoOf(p);
     if (a !== 'turn_end' && a !== 'turn_failed') return '';
@@ -6218,7 +6229,8 @@
     const f = { thread_id: S.nt.thread_id, body: text, idem_key: idem() };
     if (all || to.length) f.to = to;
     await act('thread_send', f);
-    say(all ? '已送給這一項的全部席' : to.length ? '已送,叫了 ' + to.length + ' 席' : '已記在這一項');
+    const hkN = all ? (S.nt.members || []).filter((m) => srHost(seatById(String(m.seat || '').replace(/^seat:/, '')))).length : 0;
+    say(all ? '已送給這一項的全部席' + (hkN ? ';' + hkAllW(hkN) : '') : to.length ? '已送,叫了 ' + to.length + ' 席' : '已記在這一項');
   }
 
   // ---------- 卡片視窗(第四波,SPEC §15:樣子與內容照流程表 board/stations.html 的 #dlg)----------
@@ -11731,6 +11743,11 @@
     let T = targets(text);
     { const one = soleTarget(text, T); if (one) T = [one]; }
     if ((targets.amb || []).length) { say(targets.amb.map((n) => '@' + n).join(' ') + ' 有兩席以上同名,這句沒送;點 @ 選頭像(名字後面有席碼),或打 @席碼', 'err'); return false; }
+    // @all 是頁面展開成席清單送的(aibd 看不到 all)⇒ 管主機的夥伴在這裡拿掉;它仍是這串成員,aibd 歸成只告知(threads.rs split_to 的 cc)
+    const allH = /(^|\s)@all(\s|$)/i.test(text) ? T.filter(srHost) : [];
+    if (allH.length) T = T.filter((s) => !srHost(s));
+    if (!T.length && allH.length) { say('在場的都是管主機的夥伴,它們的回答不會回到這裡;要叫它請直接 @ 它', 'err'); return false; }
+    const hkTail = allH.length ? ';' + hkAllW(allH.length) : '';
     if (!T.length) { say('沒有 @ 到在場的席;今晚的共同對話要 @ 誰才送得到', 'err'); return false; }
     // 0eed7 17:54:@ 到停掉的席,aibd 才在串裡貼「沒在跑」⇒ 頁面先擋,叫人先重開
     const off = T.filter(isStopped);
@@ -11740,7 +11757,7 @@
       let tid = '';
       try { tid = await ensureShared(); } catch (e) { if (!(e && (e.status === 404 || e.status === 405 || e.code === 'unknown_act_type'))) { say(errText(e), 'err'); return false; } }
       if (tid) {
-        try { await act('thread_send', { thread_id: tid, body: text, to: T.map((s) => s.seat_id), idem_key: idem() }); for (const x of T) waitMark(x.seat_id, null, running(x.seat_id) && !!(turnOf(x.seat_id) || {}).running); { const QT = T.filter((s) => queuedOf(s)); say(QT.length ? '已送出,但 ' + QT.map((s) => '@' + seatShort(s)).join(' ') + ' 還在排隊,排到才看得到' : '已送給 ' + T.map((s) => '@' + seatName(s)).join(' ') + ';回答會回到這裡', QT.length ? 'err' : ''); } return true; }
+        try { await act('thread_send', { thread_id: tid, body: text, to: T.map((s) => s.seat_id), idem_key: idem() }); for (const x of T) waitMark(x.seat_id, null, running(x.seat_id) && !!(turnOf(x.seat_id) || {}).running); { const QT = T.filter((s) => queuedOf(s)); say(QT.length ? '已送出,但 ' + QT.map((s) => '@' + seatShort(s)).join(' ') + ' 還在排隊,排到才看得到' + hkTail : '已送給 ' + T.map((s) => '@' + seatName(s)).join(' ') + ';回答會回到這裡' + hkTail, QT.length ? 'err' : ''); } return true; }
         catch (e) {
           // 開串之後才加的席不是成員 ⇒ 退回一對一信(回答不會帶回這裡,照實說)
           if (!(e && e.code === 'to_not_a_member')) { say(errText(e), 'err'); return false; }
@@ -11861,6 +11878,7 @@
     const x = e.target;
     if (x.closest('.gdim')) return; // 新手期暗格:畫面上不能按(不是權限,也不報錯)
     if (ddClick(x)) return;
+    const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) setMode(hkg.dataset.hkgo); return; }
     const gdo = x.closest('[data-ggo]'); if (gdo) return guideGo(gdo.dataset.ggo);
     const gtw = x.closest('[data-gtw]'); if (gtw) { const O = S.gOpen || (S.gOpen = {}), k = gtw.dataset.gtw, P = gProj(S.guide, k), was = gOwn(O, k) ? O[k] : !(P && gSteps(P, k).every((s) => ['ok', 'later'].includes(gState(s)))); gxToggle('guide', k, was, (on) => { O[k] = on; }); return; }
     if (x.closest('[data-gagain]')) return guideSkip(false);

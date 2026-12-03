@@ -6098,4 +6098,37 @@ lateChecks.push((async () => {
     ok(ws.includes("h.source === 'site' || h.source === 'site_live'") && ws.includes("hsSiteProbe(c)") && ws.includes('不影響容器登記與管主機連線，仍可往下登記容器') && ws.includes('ez2_site_lifecycle_apply: (b) =>'), 'reason: hs_live_and_probe_wired');
   }
 })());
-Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
+// ebab8 12-03 17:02(Andy 16:58 system:aibd 紅字):host_answer_kept 畫成淡色系統提示、寫哪一席可點;共同對話 @all 不叫醒管主機的夥伴、送出處一行
+const hkChecks = (async () => {
+  const blk = (ws.split('  const pidOf = (p) =>')[1] || '').split('  function autoTag(p) {')[0];
+  ok(blk.includes('function hkNote') && blk.includes('function sysNote'), 'reason: hk_block_found');
+  const E = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const seats = [{ seat_id: 'seat_hostaaaa1', mode: 'host', name: '主機甲' }, { seat_id: 'seat_workbbbb2', mode: 'work', name: '工作乙' }];
+  const c = vm.createContext({ esc: E, hhmm: () => '16:58', seatById: (id) => seats.find((s) => s.seat_id === id) || null, seatShort: (s) => s.name });
+  vm.runInContext('const pidOf = (p) =>' + blk + '\nthis.F = { sysNote, hkNote, hkAllW, HK_AUTO };', c);
+  const F = c.F;
+  let h = F.sysNote({ id: 'q_1', item: { auto: 'host_answer_kept', host_kept: ['seat_hostaaaa1'] } });
+  ok(h.startsWith('<div class="msg sysn hk"') && h.includes('data-hkgo="seat_hostaaaa1"') && h.includes('>@主機甲</button> 的回答只留在它自己的視窗,點名字過去看'), 'reason: hk_names_seat_clickable ' + h);
+  h = F.sysNote({ id: 'q_2', auto: 'host_answer_kept', host_kept: ['seat:seat_gonezzzz9'] });
+  ok(h.includes('@gonez 的回答') && !h.includes('data-hkgo'), 'reason: hk_unknown_seat_code_not_button ' + h);
+  h = F.sysNote({ id: 'q_3', item: { auto: 'host_answer_kept' } });
+  ok(h.includes('管主機的夥伴 的回答只留在它自己的視窗') && !h.includes('點名字') && !h.includes('data-hkgo'), 'reason: hk_old_post_no_guess ' + h);
+  ok(F.sysNote({ item: { auto: 'turn_end' } }) === '' && F.sysNote({ item: { auto: 'not_running', not_running: ['seat_workbbbb2'] } }).includes('現在沒在跑'), 'reason: hk_other_autos_unchanged');
+  ok(F.hkAllW(2) === '這次有 2 個管主機的夥伴不會在這裡回', 'reason: hk_all_words');
+  // 共同對話 sendShared:@all 拿掉 host 席、送出處提示;全是 host 不送
+  const fn = (ws.match(/  async function sendShared\(text\) \{[\s\S]*?\n  \}\n/) || [''])[0];
+  ok(fn.includes('const allH'), 'reason: hk_sendshared_found');
+  const sent = [], said = [];
+  const d = vm.createContext({ S: {}, targets: (t) => { d.targets.amb = []; return /@all/.test(t) ? seats.slice() : [seats[0]]; }, soleTarget: () => null, say: (m, k) => said.push([m, k || '']),
+    srHost: (s) => !!s && s.mode === 'host', isStopped: () => false, ensureShared: async () => 'th_1', act: async (t, b) => { sent.push([t, b]); return {}; }, idem: () => 'i', waitMark: () => {}, running: () => true, turnOf: () => null,
+    queuedOf: () => false, seatName: (s) => s.name, seatShort: (s) => s.name, sendDirect: async () => true, hkAllW: F.hkAllW, errText: () => 'E' });
+  vm.runInContext(fn + '\nthis.go = sendShared;', d);
+  await d.go('@all 大家看一下');
+  ok(sent.length === 1 && JSON.stringify(sent[0][1].to) === '["seat_workbbbb2"]' && said[0][0] === '已送給 @工作乙;回答會回到這裡;這次有 1 個管主機的夥伴不會在這裡回', 'reason: hk_all_skips_host ' + JSON.stringify([sent, said]));
+  sent.length = 0; said.length = 0; await d.go('@主機甲 看一下');
+  ok(sent.length === 1 && JSON.stringify(sent[0][1].to) === '["seat_hostaaaa1"]' && !said[0][0].includes('管主機'), 'reason: hk_named_host_still_called');
+  seats.splice(1, 1); sent.length = 0; said.length = 0; await d.go('@all 在嗎');
+  ok(sent.length === 0 && said[0][1] === 'err' && said[0][0].includes('要叫它請直接 @ 它'), 'reason: hk_all_only_host_not_sent');
+  ok(ws.includes("const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) setMode(hkg.dataset.hkgo); return; }") && ws.includes("'已送給這一項的全部席' + (hkN ? ';' + hkAllW(hkN) : '')"), 'reason: hk_wired_click_and_node_hint');
+})();
+Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, hkChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
