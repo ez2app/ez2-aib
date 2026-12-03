@@ -217,64 +217,98 @@ fn manifest_and_older(tree: &Path, hooks: &Path) -> Result<(Manifest, String), &
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
     )
     .map_err(|_| "settings_unreadable")?;
-    let cfg =
-        std::fs::read(Path::new(&common).join("config")).map_err(|_| "settings_unreadable")?;
-    let own_left_out = config_but_aibds_own(&cfg);
-    m.git_config = sha12(&config_but_branch_tracking(&own_left_out));
-    Ok((m, sha12(&own_left_out)))
+    let cfg_path = Path::new(&common).join("config");
+    let cfg = std::fs::read(&cfg_path).map_err(|_| "settings_unreadable")?;
+    m.git_config = config_hash(&cfg_path, hooks)?;
+    Ok((m, sha12(&config_but_aibds_own(&cfg))))
 }
 
-/// Branch tracking keys git writes into the shared config whenever a branch gets an upstream
-/// (FINDING-repo-settings-changed-gitconfig 3e53b 12-03: 654 of them after the seats' branches,
-/// so every registered repo was refused). None of them names a program.
-const BRANCH_TRACKING_KEYS: [&str; 4] = ["remote", "merge", "rebase", "pushremote"];
-
-/// The config without [`BRANCH_TRACKING_KEYS`] in `[branch "…"]` sections; a branch section
-/// left with no other key loses its header too. Every other key, in a branch section or not,
-/// still changes the hash (a program-naming key like core.fsmonitor or a branch section's
-/// unknown key alike).
-fn config_but_branch_tracking(cfg: &[u8]) -> Vec<u8> {
-    let text = String::from_utf8_lossy(cfg);
-    let mut out = String::new();
-    // a branch section's header waits until one of its keys is kept
-    let mut header: Option<&str> = None;
-    let mut in_branch = false;
-    for line in text.lines() {
-        let t = line.trim_start();
-        if let Some(rest) = t.strip_prefix('[') {
-            let name = rest
-                .split(|c: char| c == ']' || c == '"' || c.is_whitespace() || c == '.')
-                .next()
-                .unwrap_or("");
-            in_branch = name.eq_ignore_ascii_case("branch");
-            header = if in_branch { Some(line) } else { None };
-            if !in_branch {
-                out.push_str(line);
-                out.push('\n');
-            }
-            continue;
-        }
-        if in_branch {
-            let key = t
-                .split(|c: char| c == '=' || c.is_whitespace())
-                .next()
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if key.is_empty() || BRANCH_TRACKING_KEYS.contains(&key.as_str()) {
-                continue;
-            }
-            if let Some(h) = header.take() {
-                out.push_str(h);
-                out.push('\n');
-            }
-        }
-        out.push_str(line);
-        out.push('\n');
+/// The shared config's hash, read by git itself (3e53b / c2f0b / ebab8 12-03 18:5x: no parser of
+/// aibd's own, so a continued line, a quoted `]`, a comment or an old `[branch.a]` header means
+/// what git takes it to mean): `git config --file <config> --no-includes --list -z`, through the
+/// same [`git_command`] as every other git call (aibd's own HOME, no system config, the same
+/// `PATH`, no hooks, no fsmonitor). `--file` reads that one file: no `-c` / `GIT_CONFIG_*`
+/// value and no included file comes in, and listing runs no program. Left out are only keys
+/// shown harmless; anything else, recognised or not, counts ([`kept`]). git failing (none on
+/// the machine, a config it cannot read) is `settings_unreadable`: the open is refused.
+fn config_hash(cfg: &Path, hooks: &Path) -> Result<String, &'static str> {
+    let dir = cfg.parent().unwrap_or(cfg);
+    let file = cfg.to_string_lossy().into_owned();
+    let out = git_command(
+        dir,
+        hooks,
+        &["config", "--file", &file, "--no-includes", "--list", "-z"],
+    )
+    .output()
+    .map_err(|_| "settings_unreadable")?;
+    if !out.status.success() {
+        return Err("settings_unreadable");
     }
-    out.into_bytes()
+    let entries = config_entries(&out.stdout);
+    let mut kept_bytes = Vec::new();
+    for (k, v) in kept(&entries) {
+        kept_bytes.extend_from_slice(k.as_bytes());
+        if let Some(v) = v {
+            kept_bytes.push(b'\n');
+            kept_bytes.extend_from_slice(v.as_bytes());
+        }
+        kept_bytes.push(0);
+    }
+    Ok(sha12(&kept_bytes))
 }
 
-/// The shared config without the one key aibd itself writes there when it opens a tree
+/// `--list -z` as git writes it: `key\nvalue\0`, or `key\0` for a key with no `=` (true).
+/// Section and key names come lower-cased, a subsection as written.
+fn config_entries(listed: &[u8]) -> Vec<(String, Option<String>)> {
+    listed
+        .split(|b| *b == 0)
+        .filter(|e| !e.is_empty())
+        .map(|e| {
+            let e = String::from_utf8_lossy(e);
+            match e.split_once('\n') {
+                Some((k, v)) => (k.to_owned(), Some(v.to_owned())),
+                None => (e.into_owned(), None),
+            }
+        })
+        .collect()
+}
+
+/// The entries the hash counts. Left out:
+/// - `extensions.worktreeconfig=true`, the one key aibd itself writes when it opens a tree
+/// - `branch.<b>.merge` / `branch.<b>.rebase`: which ref a branch follows, and whether `pull`
+///   rebases (FINDING-repo-settings-changed-gitconfig 3e53b: git writes them for every seat
+///   branch with an upstream; neither names a program or a place)
+/// - `branch.<b>.remote` / `branch.<b>.pushremote` only when the value is `.` or exactly the
+///   name of a `[remote "<name>"]` of this file (c2f0b L1: a URL or a path there pushes
+///   elsewhere, so it counts); a subsection name compares as git does, case and all
+fn kept(entries: &[(String, Option<String>)]) -> Vec<&(String, Option<String>)> {
+    let remotes: Vec<&str> = entries
+        .iter()
+        .filter_map(|(k, _)| k.strip_prefix("remote.")?.rsplit_once('.').map(|(n, _)| n))
+        .collect();
+    entries
+        .iter()
+        .filter(|(k, v)| {
+            let v = v.as_deref();
+            if k == "extensions.worktreeconfig" && v == Some("true") {
+                return false;
+            }
+            let Some((_, key)) = k.strip_prefix("branch.").and_then(|r| r.rsplit_once('.')) else {
+                return true;
+            };
+            match key {
+                "merge" | "rebase" => false,
+                "remote" | "pushremote" => {
+                    !matches!(v, Some(name) if name == "." || remotes.contains(&name))
+                }
+                _ => true,
+            }
+        })
+        .collect()
+}
+
+/// The older hash's input (kept so a repo registered before [`config_hash`] still opens while
+/// its config is the same): the shared config without the one key aibd itself writes there when it opens a tree
 /// ([`open_tree`] sets `extensions.worktreeConfig`): without this, the first seat's tree
 /// changed the hash and every later open of the same repo was refused as
 /// `project_settings_changed`. An `[extensions]` header line is left out too (it is there only
@@ -1875,17 +1909,26 @@ mod tests {
     }
 
     /// FINDING-repo-settings-changed-gitconfig: a seat's new branch with an upstream leaves a
-    /// registered repo opening; every key that could name a program still refuses it.
+    /// registered repo opening; every key that could name a program or a place still refuses it.
     #[test]
     fn branch_tracking_keys_do_not_change_the_settings_and_program_keys_still_do() {
         let r = repo_with(&[]);
         let (_d, h) = hooks_dir();
+        g(
+            r.path(),
+            &[
+                "config",
+                "remote.origin.url",
+                "https://example.invalid/r.git",
+            ],
+        );
         let reg = manifest_for(r.path(), &h).unwrap();
         for (k, v) in [
             ("branch.seat-a.remote", "origin"),
             ("branch.seat-a.merge", "refs/heads/seat-a"),
             ("branch.seat-a.rebase", "true"),
             ("branch.Seat-B.pushRemote", "origin"),
+            ("branch.seat-c.remote", "."),
         ] {
             g(r.path(), &["config", k, v]);
         }
@@ -1901,14 +1944,20 @@ mod tests {
             ("alias.x", "!true"),
             ("filter.x.clean", "/bin/true"),
             ("include.path", "/tmp/c"),
+            ("includeIf.gitdir:/x/.path", "/tmp/c"),
             ("credential.helper", "/bin/true"),
             ("branch.seat-a.description", "any other branch key"),
+            // c2f0b L1: a branch's remote / pushRemote naming a place pushes there
+            ("branch.seat-d.pushRemote", "/path/evil.git"),
+            ("branch.seat-d.remote", "https://example.invalid/evil.git"),
+            // a subsection name is compared as git compares it
+            ("branch.seat-d.remote", "Origin"),
         ] {
             g(r.path(), &["config", k, v]);
             assert_eq!(
                 check_unchanged(&reg, r.path(), &h),
                 Err("project_settings_changed"),
-                "reason: {k}_changes_the_settings"
+                "reason: {k}={v}_changes_the_settings"
             );
             g(r.path(), &["config", "--unset", k]);
             assert_eq!(
@@ -1925,7 +1974,10 @@ mod tests {
     fn a_repo_registered_with_the_older_hash_still_opens_until_its_config_changes() {
         let r = repo_with(&[]);
         let (_d, h) = hooks_dir();
-        g(r.path(), &["config", "branch.seat-a.remote", "origin"]);
+        g(
+            r.path(),
+            &["config", "branch.seat-a.merge", "refs/heads/seat-a"],
+        );
         let (now, older) = manifest_and_older(r.path(), &h).unwrap();
         assert_ne!(
             now.git_config, older,
@@ -1940,6 +1992,13 @@ mod tests {
             Ok(()),
             "reason: older_hash_opens"
         );
+        // the key aibd writes when it opens a tree is left out of the older hash too
+        g(r.path(), &["config", "extensions.worktreeConfig", "true"]);
+        assert_eq!(
+            check_unchanged(&reg, r.path(), &h),
+            Ok(()),
+            "reason: older_hash_counts_aibds_own_key"
+        );
         g(r.path(), &["config", "core.fsmonitor", "/bin/true"]);
         assert_eq!(
             check_unchanged(&reg, r.path(), &h),
@@ -1948,13 +2007,97 @@ mod tests {
         );
     }
 
+    /// The hash of a config file written by hand (the shapes no `git config` call writes).
+    fn hash_of(text: &str) -> Result<String, &'static str> {
+        let d = tempfile::tempdir().unwrap();
+        let (_hd, h) = hooks_dir();
+        let f = d.path().join("config");
+        std::fs::write(&f, text).unwrap();
+        config_hash(&f, &h)
+    }
+
+    /// c2f0b / 3e53b 18:5x: the shapes a hand parser gets wrong mean what git takes them to mean.
+    /// Each row: a config, the same with only something harmless changed (same hash), the same
+    /// with something that counts changed (another hash).
     #[test]
-    fn only_branch_sections_lose_their_tracking_keys() {
-        let cfg = b"[core]\n\tbare = false\n[branch \"a\"]\n\tremote = origin\n\tmerge = refs/heads/a\n[branch \"b\"]\n\tRemote = origin\n\tdescription = kept\n[remote \"origin\"]\n\turl = x\n\tmerge = kept-outside-branch\n";
-        let out = String::from_utf8(config_but_branch_tracking(cfg)).unwrap();
+    fn the_config_is_read_as_git_reads_it() {
+        let rows: [(&str, &str, &str, &str); 7] = [
+            (
+                // 3e53b L1: a continued value hides a line that looks like a branch header
+                "continued",
+                "[core]\n\teditor = echo B \\\n[branch \"x\"]\n",
+                "[core]\n\teditor = echo B \\\n[branch \"x\"]\n[branch \"y\"]\n\tmerge = refs/heads/y\n",
+                "[core]\n\teditor = echo B \\\n[branch \"evil\"]\n",
+            ),
+            (
+                "quoted ] \" \\",
+                "[core]\n\tsshCommand = \"a ] \\\" \\\\ b\"\n",
+                "[core]\n\tsshCommand = \"a ] \\\" \\\\ b\" # a comment\n",
+                "[core]\n\tsshCommand = \"a ] \\\" \\\\ c\"\n",
+            ),
+            (
+                "comments",
+                "[core]\n\tpager = less ; one\n",
+                "# a line\n[core]\n\tpager = less # two\n",
+                "[core]\n\tpager = more ; one\n",
+            ),
+            (
+                "case",
+                "[core]\n\tfsmonitor = false\n",
+                "[CORE]\n\tFsMonitor = false\n",
+                "[core]\n\tfsmonitor = /bin/true\n",
+            ),
+            (
+                "subsection with a blank",
+                "[remote \"a b\"]\n\turl = u\n",
+                "[remote \"a b\"]\n\turl = u\n[branch \"x y\"]\n\tremote = a b\n\tmerge = m\n",
+                "[remote \"a b\"]\n\turl = u\n[branch \"x y\"]\n\tremote = a  b\n",
+            ),
+            (
+                "old [branch.a] header",
+                "[core]\n\tbare = false\n",
+                "[core]\n\tbare = false\n[branch.a]\n\tmerge = refs/heads/a\n\trebase = true\n",
+                "[core]\n\tbare = false\n[branch.a]\n\tpushremote = /tmp/evil.git\n",
+            ),
+            (
+                // --no-includes: the include key counts, the file it names is never read
+                "include",
+                "[include]\n\tpath = /nonexistent/a\n",
+                "[include]\n\tpath = /nonexistent/a\n[extensions]\n\tworktreeConfig = true\n",
+                "[include]\n\tpath = /nonexistent/b\n",
+            ),
+        ];
+        for (name, base, same, other) in rows {
+            let b = hash_of(base).unwrap();
+            assert_eq!(hash_of(same).unwrap(), b, "reason: {name}_harmless_counted");
+            assert_ne!(hash_of(other).unwrap(), b, "reason: {name}_change_missed");
+        }
+        // a config git cannot read refuses the open
+        assert_eq!(hash_of("[core\n"), Err("settings_unreadable"));
+    }
+
+    /// Only the file named is read: a value given on git's command line or in GIT_CONFIG_* of
+    /// aibd's own environment never reaches the list (git_command clears the environment, and
+    /// --file leaves the -c values out).
+    #[test]
+    fn only_the_file_itself_is_listed() {
+        let d = tempfile::tempdir().unwrap();
+        let (_hd, h) = hooks_dir();
+        let f = d.path().join("config");
+        std::fs::write(&f, "[core]\n\tbare = false\n").unwrap();
+        let file = f.to_string_lossy().into_owned();
+        let out = git_command(
+            d.path(),
+            &h,
+            &["config", "--file", &file, "--no-includes", "--list", "-z"],
+        )
+        .output()
+        .unwrap();
+        assert!(out.status.success());
         assert_eq!(
-            out,
-            "[core]\n\tbare = false\n[branch \"b\"]\n\tdescription = kept\n[remote \"origin\"]\n\turl = x\n\tmerge = kept-outside-branch\n"
+            config_entries(&out.stdout),
+            vec![("core.bare".to_owned(), Some("false".to_owned()))],
+            "reason: command_line_values_listed"
         );
     }
 

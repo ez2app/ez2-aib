@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
-# RC (08de5 12-03; 3e53b FINDING-repo-settings-changed-gitconfig): a registered repo's shared .git/config hash leaves out
-# only branch tracking keys (remote / merge / rebase / pushRemote in [branch] sections); every other key still refuses the
-# open, and a repo registered with the older hash still opens while its config is the same. Mutants keep names in use.
+# RC (08de5 12-03; 3e53b FINDING-repo-settings-changed-gitconfig, 3e53b / c2f0b L1, ebab8 18:57): the shared .git/config
+# hash is taken over git's own `config --file --no-includes --list -z`; it leaves out only branch merge / rebase, a branch
+# remote / pushRemote that is "." or a [remote] of the file, and aibd's own extensions.worktreeConfig; every other key
+# still refuses the open, and a repo registered with the older hash still opens while its config is the same.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 cd "$(git rev-parse --show-toplevel)"
 rc() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "seat_worktree::tests::$3" -- cargo test -p aibd --locked --lib "seat_worktree::tests::$3"; }
-# RC1 no key is left out: a seat's new branch refuses the registered repo again
-rc 'const BRANCH_TRACKING_KEYS: [&str; 4] = ["remote", "merge", "rebase", "pushremote"];' 'const BRANCH_TRACKING_KEYS: [&str; 4] = ["k1", "k2", "k3", "k4"]; // knife' branch_tracking_keys_do_not_change_the_settings_and_program_keys_still_do
-# RC2 every key of a branch section is left out, not only the tracking ones
-rc '            if key.is_empty() || BRANCH_TRACKING_KEYS.contains(&key.as_str()) {' '            if true || key.is_empty() || BRANCH_TRACKING_KEYS.contains(&key.as_str()) { // knife' branch_tracking_keys_do_not_change_the_settings_and_program_keys_still_do
-# RC3 a repo registered with the older hash is refused at once
+# RC1 a branch key other than merge / rebase is left out too
+rc '                "merge" | "rebase" => false,' '                "merge" | "rebase" | "description" => false, // knife' branch_tracking_keys_do_not_change_the_settings_and_program_keys_still_do
+# RC2 c2f0b L1: a branch remote / pushRemote naming a URL or a path is left out
+rc '                    !matches!(v, Some(name) if name == "." || remotes.contains(&name))' '                    !matches!(v, Some(name) if true || name == "." || remotes.contains(&name)) // knife' branch_tracking_keys_do_not_change_the_settings_and_program_keys_still_do
+# RC3 a remote name compared without its case (git compares a subsection as written)
+rc '                    !matches!(v, Some(name) if name == "." || remotes.contains(&name))' '                    !matches!(v, Some(name) if name == "." || remotes.iter().any(|r| r.eq_ignore_ascii_case(name))) // knife' branch_tracking_keys_do_not_change_the_settings_and_program_keys_still_do
+# RC4 a repo registered with the older hash is refused at once
 rc '            let same_older = registered.git_config == older' '            let same_older = false && registered.git_config == older // knife' a_repo_registered_with_the_older_hash_still_opens_until_its_config_changes
-# RC4 tracking keys are left out of every section, not only [branch]
-rc '            in_branch = name.eq_ignore_ascii_case("branch");' '            in_branch = true || name.eq_ignore_ascii_case("branch"); // knife' only_branch_sections_lose_their_tracking_keys
+# RC5 every extension is left out, not only the one aibd writes
+rc '            if k == "extensions.worktreeconfig" && v == Some("true") {' '            if k.starts_with("extensions.") || (k == "extensions.worktreeconfig" && v == Some("true")) { // knife' a_second_tree_of_the_same_repo_still_matches_what_was_registered
+# RC6 a config git cannot read is hashed as empty instead of refusing the open
+rc '    if !out.status.success() {' '    if false && !out.status.success() { // knife' the_config_is_read_as_git_reads_it
+# RC7 the key aibd writes when it opens a tree counts, so a repo's second seat is refused
+rc '            if k == "extensions.worktreeconfig" && v == Some("true") {' '            if false && k == "extensions.worktreeconfig" && v == Some("true") { // knife' a_second_tree_of_the_same_repo_still_matches_what_was_registered
 # RP1 (3e53b 18:18) a repo whose settings moved still asks the owner's fingerprint before it is refused
 python3 -I scripts/knife.py crates/aibd/src/repos.rs '    seat_worktree::check_unchanged(&repo.manifest, Path::new(&repo.path), hooks)' '    seat_worktree::check_unchanged(&repo.manifest, Path::new(&repo.path), hooks).or(Ok(())) // knife' --expect-fail a_repo_reaches_a_seat_only_through_the_owners_fingerprint -- cargo test -p aibd --locked --test seats_page_open_repo a_repo_reaches_a_seat_only_through_the_owners_fingerprint
-echo "KNIVES-OK repocfg 5"
+echo "KNIVES-OK repocfg 8"
