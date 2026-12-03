@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+#![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
 #![cfg(unix)]
 
 //! 無終端機第 2 段 (3e53b 16:10 point 4): the page reads the end of aibd.log through

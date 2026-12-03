@@ -71,6 +71,7 @@ pub fn mask_line(line: &str, secrets: &[String]) -> String {
             } else {
                 0
             };
+            out.push_str(&tail[..skip]);
             let body = &tail[skip..];
             let n = body.bytes().position(value_end).unwrap_or(body.len());
             if n > 0 {
