@@ -9884,8 +9884,43 @@
     return `<div class="occ omcard" role="alertdialog" aria-label="${esc(W.pickT)}"><b>${esc(W.pickT)}</b>${body}${msg}</div>`;
   }
   // 設定面板(⚙️ 設定):目前只有本人確認方式;aibd 沒有 owner_method_status 就不出這顆鈕
-  const setBtn = () => (hasAct(OM_ST) === true ? `<button type="button" class="ib${S.setOpen ? ' on' : ''}" data-setopen="1" aria-expanded="${S.setOpen ? 'true' : 'false'}" title="${esc(omW().set)}">⚙️ ${esc(omW().set)}</button>` : '');
-  const setHtml = () => (S.setOpen && hasAct(OM_ST) === true ? `<div class="box setp" role="region" aria-label="${esc(omW().set)}">${omHtml()}<button type="button" class="k" data-setopen="0">${esc(omW().setClose)}</button></div>` : '');
+  // 08de5 12-03 無終端機第 2 段:aibd 有 aib_quit 時設定面板也出(沒有 owner_method_status 的版本只放 AIB 狀態與結束鈕)
+  const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true;
+  const setBtn = () => (setCan() ? `<button type="button" class="ib${S.setOpen ? ' on' : ''}" data-setopen="1" aria-expanded="${S.setOpen ? 'true' : 'false'}" title="${esc(omW().set)}">⚙️ ${esc(omW().set)}</button>` : '');
+  const setHtml = () => (S.setOpen && setCan() ? `<div class="box setp" role="region" aria-label="${esc(omW().set)}">${hasAct(OM_ST) === true ? omHtml() : ''}${aqHtml()}<button type="button" class="k" data-setopen="0">${esc(omW().setClose)}</button></div>` : '');
+  // 結束 AIB(ebab8 12-03 16:20;aibd 08de5 197f9433de act aib_quit 回 202 {quitting:true}):沒有終端機視窗時,人從這裡結束 aibd。
+  // 會把所有席一起停 ⇒ 先按「結束 AIB」只出說明,再按「確定結束」才送(只防誤按;能不能按由 aibd 判:只收這台內建頁的已確認配對)。
+  // 狀態只寫頁面讀得到的:aibd 答得到 = 執行中、版本、紀錄檔名;資料夾可由 AIBD_DATA_DIR 改,頁面不猜完整路徑,aibd 給 log_file 才照印
+  const AQ_ACT = 'aib_quit';
+  const AQ_L = {
+    'zh-TW': { odd: '回答不對,AIB 可能還在跑;重新整理頁面看看', title: 'AIB 狀態', run: '執行中', ver: '版本 {x}', log: '紀錄檔:AIB 資料夾裡的 aibd.log', logAt: '紀錄檔:{x}', quit: '結束 AIB', ask: '結束後,所有夥伴都會一起停下來,這一頁也會斷線。', askN: '現在有 {x} 位夥伴在跑,會一起停。', askAgain: '要再開,按桌面上的 AIB 捷徑。確定要結束嗎?', sure: '確定結束', no: '先不要', busy: '正在結束…', done: 'AIB 已結束,要再開請按桌面捷徑', fail: '沒結束成:' },
+    en: { odd: 'Unexpected answer; AIB may still be running. Reload the page to see', title: 'AIB status', run: 'Running', ver: 'Version {x}', log: 'Log: aibd.log in the AIB folder', logAt: 'Log: {x}', quit: 'Quit AIB', ask: 'Quitting stops every partner, and this page loses its connection.', askN: '{x} partners are running now and will stop too.', askAgain: 'To start it again, use the AIB shortcut on the desktop. Quit now?', sure: 'Yes, quit', no: 'Not now', busy: 'Quitting…', done: 'AIB has quit. To start it again, use the desktop shortcut', fail: 'Did not quit: ' },
+    ja: { odd: '応答が想定外です。AIB はまだ動いているかもしれません。ページを再読み込みしてください', title: 'AIB の状態', run: '実行中', ver: 'バージョン {x}', log: 'ログ:AIB フォルダの aibd.log', logAt: 'ログ:{x}', quit: 'AIB を終了', ask: '終了すると、すべてのパートナーが止まり、このページも切断されます。', askN: 'いま {x} 人のパートナーが動いていて、一緒に止まります。', askAgain: 'もう一度開くには、デスクトップの AIB ショートカットを押してください。終了しますか?', sure: '終了する', no: 'やめる', busy: '終了しています…', done: 'AIB は終了しました。もう一度開くにはデスクトップのショートカットを押してください', fail: '終了できませんでした:' },
+    ko: { odd: '예상과 다른 응답입니다. AIB가 아직 실행 중일 수 있습니다. 페이지를 새로 고치세요', title: 'AIB 상태', run: '실행 중', ver: '버전 {x}', log: '로그: AIB 폴더의 aibd.log', logAt: '로그: {x}', quit: 'AIB 종료', ask: '종료하면 모든 파트너가 함께 멈추고 이 페이지도 연결이 끊깁니다.', askN: '지금 {x}명의 파트너가 실행 중이며 함께 멈춥니다.', askAgain: '다시 열려면 바탕화면의 AIB 바로가기를 누르세요. 종료할까요?', sure: '종료', no: '그만두기', busy: '종료하는 중…', done: 'AIB가 종료되었습니다. 다시 열려면 바탕화면 바로가기를 누르세요', fail: '종료하지 못함: ' },
+  };
+  const aqW = (k, x) => { const T = AQ_L[typeof askLang === 'function' ? askLang() : 'zh-TW'] || AQ_L['zh-TW']; const t = Object.prototype.hasOwnProperty.call(T, k) ? T[k] : AQ_L['zh-TW'][k]; return x === undefined ? t : t.replace('{x}', String(x)); };
+  const aqRunning = () => (S.seats || []).filter((s) => !isArch(s) && !isLegacy(s) && !isStopped(s)).length;
+  function aqHtml() {
+    if (hasAct(AQ_ACT) !== true) return '';
+    const Q = S.aq || (S.aq = {}), V = S.version || {};
+    const v = typeof V.version === 'string' && /^[0-9A-Za-z.+_-]{1,40}$/.test(V.version) ? V.version : '';
+    const lf = typeof V.log_file === 'string' && V.log_file.length <= 300 && !/[\u0000-\u001f]/.test(V.log_file) ? V.log_file : '';
+    const st = `<span class="aok">● ${esc(aqW('run'))}</span>${v ? ' · ' + esc(aqW('ver', v)) : ''} · ${esc(lf ? aqW('logAt', lf) : aqW('log'))}`;
+    const msg = Q.err ? `<div class="aerr" role="alert">${esc(aqW('fail') + Q.err)}</div>` : '';
+    const n = aqRunning();
+    const body = Q.busy ? `<button type="button" class="k" disabled>${esc(aqW('busy'))}</button>`
+      : Q.ask ? `<div class="omw" role="alertdialog" aria-label="${esc(aqW('quit'))}">${esc(aqW('ask'))}${n ? esc(aqW('askN', n)) : ''}${esc(aqW('askAgain'))}</div><button type="button" class="k" data-aqno="1">${esc(aqW('no'))}</button><button type="button" class="k danger" data-aqgo="1">${esc(aqW('sure'))}</button>`
+      : `<button type="button" class="k" data-aqask="1">${esc(aqW('quit'))}</button>`;
+    return `<div class="occ aq"><b>${esc(aqW('title'))}</b><div class="apn">${st}</div>${body}${msg}</div>`;
+  }
+  // 結束之後:整頁最上面一條常駐字(之後連不上的提示都是預期的,不另外解釋)
+  const aqGone = () => (S.aq && S.aq.done ? `<div class="box aqdone" role="status"><b>${esc(aqW('done'))}</b></div>` : '');
+  async function aqGo() {
+    const Q = S.aq || (S.aq = {}); if (Q.busy || !Q.ask || hasAct(AQ_ACT) !== true) return; // 沒先看過說明不送
+    Q.busy = true; Q.ask = false; Q.err = ''; render();
+    try { const r = await act(AQ_ACT, {}); if (r && r.quitting === true) Q.done = true; else Q.err = aqW('odd'); } catch (e) { Q.err = errText(e); }
+    Q.busy = false; if (Q.done) S.setOpen = false; render();
+  }
   // 新增視窗裡的重新登入:同一張卡(relogHtml);登入完重抓 version,開席時被 409 擋下的那一次自動再送
   const addLoginCard = (k) => `<span class="anlc">${relogHtml(k)}</span>`;
   const addSnap = (b) => JSON.stringify(Object.assign({}, b, { idem_key: '' })); // 開席 body 快照(idem_key 每次新的,不算)
@@ -11602,7 +11637,7 @@
         ${ctrPanel}
         <div class="rcol"><button type="button" class="col-rail rcol-rail" data-rmin="0" title="展開事件欄" aria-label="展開事件欄"><span class="lcol-rico">◀</span><span class="lcol-rtxt">事件</span>${(() => { const tot = EV_CLS.reduce((a, k) => a + evCount(k, evByCls()), 0); return tot ? `<span class="rail-cnt">${tot}</span>` : ''; })()}</button><div class="box rcol-body">${slotsHtml()}</div></div>
       </div>`;
-    el.innerHTML = `${pvBar()}${bootBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
+    el.innerHTML = `${pvBar()}${aqGone()}${bootBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
       ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;
     const t = document.getElementById('tl');
@@ -12225,7 +12260,10 @@
     if (S.add && x.closest('[data-spok]')) { spInit(); return; }
     if (S.add && x.closest('[data-spadd]')) { spAdd(); return; }
     { const sf = S.add && x.closest('[data-spfix]'); if (sf) { spFix(sf.dataset.spfix); return; } }
-    { const so = x.closest('[data-setopen]'); if (so) { S.setOpen = so.dataset.setopen === '1' ? !S.setOpen : false; if (S.setOpen) { S.om = null; omLoad(); } render(); return; } }
+    { const so = x.closest('[data-setopen]'); if (so) { S.setOpen = so.dataset.setopen === '1' ? !S.setOpen : false; if (S.setOpen) { S.om = null; omLoad(); } if (!S.setOpen && S.aq) { S.aq.ask = false; S.aq.err = ''; } render(); return; } }
+    if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); if (!Q.busy) { Q.ask = true; Q.err = ''; } render(); return; } // 結束 AIB 第一下:只出說明
+    if (x.closest('[data-aqno]')) { if (S.aq) S.aq.ask = false; render(); return; }
+    if (x.closest('[data-aqgo]')) { await aqGo(); return; }
     if (x.closest('[data-omask]') && S.om) { S.om.ask = true; S.om.msg = null; render(); return; }
     if (x.closest('[data-omno]') && S.om) { S.om.ask = false; render(); return; }
     if (x.closest('[data-ompick]')) { omMark(); render(); return; }

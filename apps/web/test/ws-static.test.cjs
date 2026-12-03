@@ -6098,4 +6098,36 @@ lateChecks.push((async () => {
     ok(ws.includes("h.source === 'site' || h.source === 'site_live'") && ws.includes("hsSiteProbe(c)") && ws.includes('不影響容器登記與管主機連線，仍可往下登記容器') && ws.includes('ez2_site_lifecycle_apply: (b) =>'), 'reason: hs_live_and_probe_wired');
   }
 })());
-Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
+// 結束 AIB(ebab8 12-03 16:20;aibd act aib_quit 回 202 {quitting:true}):沒有 aib_quit 不出、先說明再送、送出才畫「已結束」、錯了照實寫
+const aqChecks = (async () => {
+  const blk = (ws.split('  // 08de5 12-03 無終端機第 2 段')[1] || '').split('  // 新增視窗裡的重新登入')[0];
+  ok(blk.includes('const AQ_ACT') && blk.includes('function aqGo'), 'reason: aq_block_found');
+  const mkq = (acts, o) => {
+    const st = Object.assign({ seats: [], version: { version: '0.2.0-preview.15' }, setOpen: true }, o || {}), sent = [];
+    const c = vm.createContext({ S: st, lang: 'zh-TW', esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), render: () => {},
+      hasAct: (t) => acts.includes(t), OM_ST: 'owner_method_status', omHtml: () => '<i>OM</i>', omW: () => ({ set: '設定', setClose: '關閉' }),
+      isArch: (s) => s.state === 'archived', isLegacy: () => false, isStopped: (s) => s.run !== true, errText: (e) => 'E:' + ((e && e.code) || ''),
+      act: async (t, b) => { sent.push([t, b]); if (c.actErr) throw c.actErr; return c.reply === undefined ? { quitting: true } : c.reply; } });
+    vm.runInContext('const askLang = () => lang;\n//' + blk + '\nthis.F = { setBtn, setHtml, aqHtml, aqGone, aqGo, AQ_L };', c);
+    return { c, F: c.F, st, sent };
+  };
+  { const q = mkq([]); ok(q.F.setBtn() === '' && q.F.setHtml() === '' && q.F.aqHtml() === '', 'reason: aq_hidden_without_act'); }
+  { const q = mkq(['owner_method_status']); ok(q.F.setHtml().includes('<i>OM</i>') && !q.F.setHtml().includes('data-aqask'), 'reason: aq_settings_without_quit_unchanged'); }
+  const q = mkq(['aib_quit'], { seats: [{ run: true }, { run: true }, { run: false }, { run: true, state: 'archived' }] });
+  let h = q.F.setHtml();
+  ok(q.F.setBtn().includes('data-setopen="1"') && !h.includes('<i>OM</i>') && h.includes('data-aqask="1"') && h.includes('>結束 AIB<'), 'reason: aq_button_in_settings ' + h);
+  ok(h.includes('● 執行中') && h.includes('版本 0.2.0-preview.15') && h.includes('紀錄檔:AIB 資料夾裡的 aibd.log') && !h.includes('data-aqgo'), 'reason: aq_status_line ' + h);
+  { const q2 = mkq(['aib_quit'], { version: { version: '<b>', log_file: 'C:\\aib\\data\\aibd.log' } }); const h2 = q2.F.aqHtml(); ok(!h2.includes('版本') && h2.includes('紀錄檔:C:\\aib\\data\\aibd.log'), 'reason: aq_version_shape_and_log_file ' + h2); }
+  await q.F.aqGo(); ok(q.sent.length === 0, 'reason: aq_no_send_before_ask');
+  q.st.aq.ask = true; h = q.F.aqHtml();
+  ok(h.includes('所有夥伴都會一起停下來') && h.includes('現在有 2 位夥伴在跑') && h.includes('按桌面上的 AIB 捷徑') && h.includes('data-aqgo="1"') && h.includes('data-aqno="1"') && !h.includes('data-aqask'), 'reason: aq_second_step_says_what_stops ' + h);
+  q.c.actErr = Object.assign(new Error('x'), { code: 'page_only' }); await q.F.aqGo(); h = q.F.aqHtml();
+  ok(q.sent.length === 1 && q.sent[0][0] === 'aib_quit' && JSON.stringify(q.sent[0][1]) === '{}' && h.includes('沒結束成:E:page_only') && q.F.aqGone() === '' && h.includes('data-aqask'), 'reason: aq_refused_says_so ' + h);
+  q.c.actErr = null; q.c.reply = {}; q.st.aq.ask = true; await q.F.aqGo();
+  ok(q.F.aqGone() === '' && q.F.aqHtml().includes('回答不對'), 'reason: aq_odd_answer_not_done');
+  q.c.reply = undefined; q.st.aq.ask = true; await q.F.aqGo();
+  ok(q.sent.length === 3 && q.F.aqGone().includes('AIB 已結束,要再開請按桌面捷徑') && q.st.setOpen === false, 'reason: aq_done_banner ' + q.F.aqGone());
+  { const ks = Object.keys(q.F.AQ_L['zh-TW']).sort().join(); ok(['en', 'ja', 'ko'].every((l) => Object.keys(q.F.AQ_L[l]).sort().join() === ks), 'reason: aq_words_four_langs'); }
+  ok(ws.includes("if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); if (!Q.busy) { Q.ask = true; Q.err = ''; } render(); return; }") && ws.includes("if (x.closest('[data-aqgo]')) { await aqGo(); return; }") && ws.includes('${pvBar()}${aqGone()}${bootBar()}'), 'reason: aq_wired_click_and_banner');
+})();
+Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
