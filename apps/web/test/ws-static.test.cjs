@@ -6143,25 +6143,33 @@ const hkChecks = (async () => {
     ok(said2[0] === '已送給這一項的全部席;這次有 2 個管主機的夥伴不會在這裡回' && said2[1] === '已送給這一項的全部席;這次有 1 個管主機的夥伴不會在這裡回', 'reason: hk_node_uses_host_told ' + JSON.stringify(said2)); }
   ok(ws.includes("const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) setMode(hkg.dataset.hkgo); return; }") , 'reason: hk_wired_click_and_node_hint');
 })();
-// Andy 12-03 17:0x 對話時間要年月日時分秒(ebab8 17:03:Asia/Taipei、一律加年;窄欄滑過 / 點一下看完整)
+// Andy 12-03 17:0x 對話時間要年月日時分秒;17:1x「用本機時區,因為其他用戶不一定在台北時間」;ebab8 17:06:滑過 / 點開帶偏移、一律加年、測非台北 + 跨日跨年
 const ftChecks = (async () => {
-  const a = ws.indexOf('  const DISP_TZ = '), b = ws.indexOf('\n', ws.indexOf('  const tfs = '));
+  const a = ws.indexOf('  // 時間一律用這台'), b = ws.indexOf('\n', ws.indexOf('  const tfs = '));
   ok(a > 0 && b > a, 'reason: ft_block_found');
+  ok(!/timeZone: '|DISP_TZ = '|DISP_TZL|'台北'/.test(ws.replace(/\/\/[^\n]*/g, '')), 'reason: ft_no_hard_coded_taipei'); // merge_batch_tz 是 aibd 設定值的顯示,不算
   const E = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-  const c = vm.createContext({ esc: E, Intl, Date: class extends Date { static now() { return Date.parse('2026-12-03T09:00:00Z'); } } });
-  vm.runInContext(ws.slice(a, b) + '\nthis.F = { fullT, rowT, tfs, hhmm };', c);
-  const F = c.F;
-  ok(F.fullT('2026-12-03T08:58:07Z') === '2026-12-03 16:58:07' && F.fullT(Date.parse('2026-06-30T16:05:09Z')) === '2026-07-01 00:05:09' && F.fullT('2026-12-03 16:58:07+08:00') === '2026-12-03 16:58:07', 'reason: ft_full_taipei_with_year_and_seconds ' + F.fullT('2026-12-03T08:58:07Z'));
-  ok(F.fullT('') === '' && F.fullT('nope') === '', 'reason: ft_bad_input_empty');
-  ok(F.rowT('2026-12-03T08:58:07Z') === '16:58' && F.rowT('2026-11-21T02:38:00Z') === '11-21 10:38' && F.rowT('2025-11-21T02:38:00Z') === '2025-11-21', 'reason: ft_row_short_by_age ' + [F.rowT('2026-12-03T08:58:07Z'), F.rowT('2026-11-21T02:38:00Z'), F.rowT('2025-11-21T02:38:00Z')]);
-  let h = F.tfs('2026-11-21T02:38:00Z');
-  ok(h === '<span class="tf" data-tfull="2026-11-21 10:38:00" title="2026-11-21 10:38:00">11-21 10:38</span>', 'reason: ft_short_has_full_title_and_tap ' + h);
-  h = F.tfs('2026-11-21T02:38:00Z', null, false); ok(!h.includes('data-tfull') && h.includes('title="2026-11-21 10:38:00"'), 'reason: ft_row_in_fold_title_only');
-  ok(F.tfs('2026-11-21T02:38:00Z', '<b>') .includes('>&lt;b></span>') && F.tfs('x', 'y') === 'y', 'reason: ft_short_escaped_and_bad_time_plain');
-  // 對話本體(展開那則、各席輸出、系統提示)寫完整;收合列 msg-tm 留短 + title
+  // 同步切 TZ、建一份頁面時間碼、量完立刻還原(這段沒有 await,其他檢查不會在中間跑)
+  const inTz = (tz, now, f) => { const old = process.env.TZ; process.env.TZ = tz; try { const RD = Date, c = vm.createContext({ esc: E, Intl, Date: class extends RD { static now() { return RD.parse(now); } } }); vm.runInContext(ws.slice(a, b) + '\nthis.F = { fullT, fullTz, rowT, tfs, tzOff, DISP_TZ };', c); return f(c.F); } finally { if (old === undefined) delete process.env.TZ; else process.env.TZ = old; } };
+  const at = '2026-12-31T23:30:05Z', now = '2027-01-01T01:00:00Z';
+  const R = { UTC: inTz('UTC', now, (F) => [F.DISP_TZ, F.fullT(at), F.fullTz(at), F.rowT(at)]),
+    LA: inTz('America/Los_Angeles', now, (F) => [F.DISP_TZ, F.fullT(at), F.fullTz(at), F.rowT(at), F.fullTz('2026-07-01T12:00:00Z')]),
+    TPE: inTz('Asia/Taipei', now, (F) => [F.DISP_TZ, F.fullT(at), F.fullTz(at), F.rowT(at), F.rowT('2025-11-21T02:38:00Z'), F.fullT(Date.parse('2026-06-30T16:05:09Z')), F.fullT('2026-12-03 16:58:07+08:00')]) };
+  ok(R.UTC[0] === 'UTC' && R.UTC[1] === '2026-12-31 23:30:05' && R.UTC[2] === '2026-12-31 23:30:05 +00:00' && R.UTC[3] === '2026-12-31', 'reason: ft_utc_local ' + R.UTC);
+  ok(R.LA[0] === 'America/Los_Angeles' && R.LA[1] === '2026-12-31 15:30:05' && R.LA[2] === '2026-12-31 15:30:05 -08:00' && R.LA[3] === '15:30' && R.LA[4] === '2026-07-01 05:00:00 -07:00', 'reason: ft_la_local_and_dst ' + R.LA);
+  ok(R.TPE[1] === '2027-01-01 07:30:05' && R.TPE[2] === '2027-01-01 07:30:05 +08:00' && R.TPE[3] === '07:30' && R.TPE[4] === '2025-11-21' && R.TPE[5] === '2026-07-01 00:05:09' && R.TPE[6] === '2026-12-03 16:58:07', 'reason: ft_taipei_cross_year ' + R.TPE);
+  // 同一則訊息:不同時區看到的完整時間不同,但帶偏移後換算是同一刻
+  ok(R.UTC[2] !== R.TPE[2] && Date.parse(R.UTC[2].replace(' ', 'T').replace(' ', '')) === Date.parse(R.TPE[2].replace(' ', 'T').replace(' ', '')) && Date.parse(R.LA[2].replace(' ', 'T').replace(' ', '')) === Date.parse(at), 'reason: ft_offset_makes_same_moment');
+  inTz('Asia/Taipei', '2026-12-03T09:00:00Z', (F) => {
+    const h = F.tfs('2026-11-21T02:38:00Z');
+    ok(h === '<span class="tf" data-tfull="2026-11-21 10:38:00 +08:00" title="2026-11-21 10:38:00 +08:00">11-21 10:38</span>', 'reason: ft_short_has_full_title_and_tap ' + h);
+    const h2 = F.tfs('2026-11-21T02:38:00Z', null, false); ok(!h2.includes('data-tfull') && h2.includes('title="2026-11-21 10:38:00 +08:00"'), 'reason: ft_row_in_fold_title_only');
+    ok(F.tfs('2026-11-21T02:38:00Z', '<b>').includes('>&lt;b></span>') && F.tfs('x', 'y') === 'y' && F.fullT('') === '' && F.fullT('nope') === '' && F.tzOff('nope') === '', 'reason: ft_escaped_and_bad_input');
+  });
+  // 對話本體寫完整(滑過看偏移);收合列 msg-tm 留短 + title
   const cnt = (t) => ws.split(t).length - 1;
   ok(cnt('const tm = fullT(') === 4 && cnt('tmH = tfs(') === 4 && cnt('<span class="msg-tm">${tmH}</span>') === 3 && ws.includes('<span class="msg-tm">${o.tmH || esc(tm)}</span>'), 'reason: ft_message_rows_full_in_body_short_in_row');
-  ok(ws.includes('<div class="tm">${esc(fullT(it.occurred_at))}<') && ws.split('<span class="tm">${esc(fullT(p.created))}</span></div>`;').length === 3 , 'reason: ft_seat_output_and_system_note_full');
+  ok(ws.includes('<div class="tm">${tfs(it.occurred_at, fullT(it.occurred_at), false)}<') && cnt('<span class="tm">${tfs(p.created, fullT(p.created), false)}</span></div>`;') === 2 && !ws.includes('esc(fullT('), 'reason: ft_body_full_with_offset_title');
   ok(ws.includes("const tfx = x.closest('[data-tfull]'); if (tfx) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; }"), 'reason: ft_tap_shows_full');
   ok(ws.includes("const dayOf = (iso) => { const p = tparts(tMs(iso)); return p ? p.y + '-' + p.mo + '-' + p.d : ''; };"), 'reason: ft_day_fold_has_year');
 })();
