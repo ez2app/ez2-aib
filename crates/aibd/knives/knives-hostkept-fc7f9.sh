@@ -19,4 +19,6 @@ k "const hkTail = allH.length ? ';' + hkAllW(allH.length) : '';" "const hkTail =
 k "if (!T.length && allH.length) { say(" "if (false) { say("
 # HK6 席名不能點
 k "const hkg = x.closest('[data-hkgo]'); if (hkg) {" "const hkg = null; if (hkg) {"
+# HK7 不看 aibd 的 host_told
+k "sr && Array.isArray(sr.host_told) ? sr.host_told.length :" "false ? 0 :"
 [ -z "${KNIFE_MISS}" ]

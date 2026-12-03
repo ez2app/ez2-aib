@@ -6228,8 +6228,9 @@
     }
     const f = { thread_id: S.nt.thread_id, body: text, idem_key: idem() };
     if (all || to.length) f.to = to;
-    await act('thread_send', f);
-    const hkN = all ? (S.nt.members || []).filter((m) => srHost(seatById(String(m.seat || '').replace(/^seat:/, '')))).length : 0;
+    const sr = await act('thread_send', f);
+    // 08de5 17:0x:aibd 回 host_told = 這次只告知、沒叫醒的管主機席(舊 aibd 沒有 ⇒ 照串成員裡管主機的數)
+    const hkN = !all ? 0 : sr && Array.isArray(sr.host_told) ? sr.host_told.length : (S.nt.members || []).filter((m) => srHost(seatById(String(m.seat || '').replace(/^seat:/, '')))).length;
     say(all ? '已送給這一項的全部席' + (hkN ? ';' + hkAllW(hkN) : '') : to.length ? '已送,叫了 ' + to.length + ' 席' : '已記在這一項');
   }
 

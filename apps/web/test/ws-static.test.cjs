@@ -6129,6 +6129,12 @@ const hkChecks = (async () => {
   ok(sent.length === 1 && JSON.stringify(sent[0][1].to) === '["seat_hostaaaa1"]' && !said[0][0].includes('管主機'), 'reason: hk_named_host_still_called');
   seats.splice(1, 1); sent.length = 0; said.length = 0; await d.go('@all 在嗎');
   ok(sent.length === 0 && said[0][1] === 'err' && said[0][0].includes('要叫它請直接 @ 它'), 'reason: hk_all_only_host_not_sent');
-  ok(ws.includes("const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) setMode(hkg.dataset.hkgo); return; }") && ws.includes("'已送給這一項的全部席' + (hkN ? ';' + hkAllW(hkN) : '')"), 'reason: hk_wired_click_and_node_hint');
+  { const fn2 = (ws.match(/  async function sendNode\(text\) \{[\s\S]*?\n  \}\n/) || [''])[0]; const said2 = []; let rep = {};
+    const e = vm.createContext({ S: { nt: { thread_id: 't', members: [{ seat: 'seat:seat_hostaaaa1' }, { seat: 'seat:seat_x' }] } }, targets: () => [], idem: () => 'i', act: async () => rep, say: (m) => said2.push(m),
+      srHost: (s) => !!s && s.mode === 'host', seatById: (id) => (id === 'seat_hostaaaa1' ? { mode: 'host' } : null), hkAllW: F.hkAllW, seatName: () => '' });
+    vm.runInContext(fn2 + '\nthis.go = sendNode;', e); e.targets.amb = [];
+    rep = { host_told: ['a', 'b'] }; await e.go('@all 看'); rep = {}; await e.go('@all 看');
+    ok(said2[0] === '已送給這一項的全部席;這次有 2 個管主機的夥伴不會在這裡回' && said2[1] === '已送給這一項的全部席;這次有 1 個管主機的夥伴不會在這裡回', 'reason: hk_node_uses_host_told ' + JSON.stringify(said2)); }
+  ok(ws.includes("const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) setMode(hkg.dataset.hkgo); return; }") , 'reason: hk_wired_click_and_node_hint');
 })();
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, hkChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
