@@ -111,6 +111,10 @@ mod tests {
         };
         let e = usable(&none).unwrap_err();
         assert!(e.starts_with("installer_no_starter"), "reason: none {e}");
+        // a program marked none (a test flag) is refused whatever its bytes
+        let flagged = Starter { kind: "none", ..ok };
+        let e = usable(&flagged).unwrap_err();
+        assert!(e.starts_with("installer_no_starter"), "reason: flagged {e}");
         // marked real but empty or not a program
         let e = usable(&Starter { bytes: &[], ..ok }).unwrap_err();
         assert!(
