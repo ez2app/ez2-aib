@@ -1,14 +1,19 @@
-//! `aib-xtask knife-baseline [--root ROOT] SCRIPT...`: before a knife script's knives are run,
-//! run each of their own commands once on the tree as it is, with no knife in it (ebab8 12-03
-//! 16:33). A knife "bites" when its command fails with the knife in; that says nothing when the
-//! command fails without it too. On 12-03 a receipt read "logtail 7/7 bite" while the test three
-//! of them cut was red on its own (the same lie as a knife that does not compile).
+//! `aib-xtask knife-baseline [--root ROOT] [--limit-min N] SCRIPT...`: before a knife script's
+//! knives are run, run each of their own commands once on the tree as it is, with no knife in it
+//! (ebab8 12-03 16:33). A knife "bites" when its command fails with the knife in; that says nothing
+//! when the command fails without it too. On 12-03 a receipt read "logtail 7/7 bite" while the
+//! test three of them cut was red on its own (the same lie as a knife that does not compile).
+//!
+//! A bridge until `aib-knife` runs the knives in CI (#911 L1-L4; ebab8 16:47): the run and the
+//! verdict are aib-knife's own ([`aib_knife::runner::run_plain`], [`decide_noop`]), so the two
+//! never judge a baseline two ways.
 //!
 //! - **Which commands**: every knife written in the named scripts (`knife-anchors`' own scan),
-//!   its command after `--`, each distinct command once.
-//! - **Green** = the command exits 0 and its output names every test its knives expect to fail
-//!   (a filter that matches no test exits 0 too, and every knife on it would then "bite" for
-//!   nothing it checks).
+//!   its command after `--`, each distinct command once, under `umask 022` as the scripts set
+//!   (their own `export` / `cd` lines are not applied: said on a line of its own).
+//! - **Green** = aib-knife's noop verdict: exit 0 within the limit, and every test its knives
+//!   expect to fail seen on a `test <name> ... ok` line, one test per name (a filter that matched
+//!   nothing exits 0 too; a short name two tests end in is not "seen").
 //! - **Refused before running** (exit 2): a script with no knife found, a knife whose words cannot
 //!   be read (the knife cannot be run either), or a file a knife cuts that has changes in the
 //!   working tree (a knife left in by a run killed halfway is not a baseline).
@@ -16,17 +21,21 @@
 //! Output: `KNIFE-BASELINE green|red <command>` per command (red: why, and the knives on it),
 //! then `KNIFE-BASELINE scripts=<n> knives=<n> commands=<n> red=<n>`.
 //! Exit: 0 every command green, 1 a command red (the scripts' knife results mean nothing),
-//! 2 a bad call or a refusal above.
+//! 2 a bad call or a refusal above. A receipt stops its knives on anything but 0.
 
 use crate::knife_anchors::Knife;
+use aib_knife::outcome::{decide_noop, Noop, Run};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
+/// A command's limit when `--limit-min` is not given.
+pub const LIMIT_MIN: u64 = 30;
+
 /// One distinct command and what its knives need from it.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Need {
-    /// The tests the knives on it expect to fail (each must show in its output).
+    /// The tests the knives on it expect to fail (each must be seen passing).
     pub tests: Vec<String>,
     /// Where those knives are written (`<file>:<line>`).
     pub knives: Vec<String>,
@@ -73,20 +82,34 @@ pub fn plan(all: &[Knife], scripts: &[String]) -> Result<Plan, String> {
     Ok(p)
 }
 
-/// Why a command's run is not a baseline, or `None` when it is green.
-pub fn judge(ok: bool, output: &str, tests: &[String]) -> Option<String> {
-    if !ok {
-        return Some("it fails with no knife in".into());
+/// Why a run is not a baseline (aib-knife's noop verdict), or `None` when it is green.
+pub fn verdict(r: &Run, tests: &[String]) -> Option<String> {
+    match decide_noop(r, Some(tests)) {
+        Noop::Green => None,
+        Noop::Red => Some(format!("it fails with no knife in (rc {:?})", r.rc)),
+        Noop::Dirty(why) => Some(format!("it did not end cleanly: {why:?}")),
+        Noop::NotSeenPassing(m) => Some(format!("not seen passing: {}", m.join(", "))),
     }
-    let missing: Vec<&str> = tests
-        .iter()
-        .filter(|t| !output.contains(t.as_str()))
-        .map(String::as_str)
-        .collect();
-    (!missing.is_empty()).then(|| format!("these tests did not run: {}", missing.join(", ")))
 }
 
-/// Paths among `cut` with changes in the working tree (`git status --porcelain`); Err = not read.
+/// The paths of `git status --porcelain -z` output (a rename gives both of its paths).
+pub fn status_paths(z: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut parts = z.split(|b| *b == 0).filter(|p| !p.is_empty());
+    while let Some(e) = parts.next() {
+        let Some(path) = e.get(3..) else { continue };
+        out.push(String::from_utf8_lossy(path).into_owned());
+        // `R` / `C`: the next entry is the path it came from
+        if matches!(e.first(), Some(b'R' | b'C')) {
+            if let Some(from) = parts.next() {
+                out.push(String::from_utf8_lossy(from).into_owned());
+            }
+        }
+    }
+    out
+}
+
+/// Paths among `cut` with changes in the working tree; Err = not read.
 fn dirty(root: &Path, cut: &[String]) -> Result<Vec<String>, String> {
     if cut.is_empty() {
         return Ok(Vec::new());
@@ -94,83 +117,84 @@ fn dirty(root: &Path, cut: &[String]) -> Result<Vec<String>, String> {
     let o = Command::new("git")
         .arg("-C")
         .arg(root)
-        .args(["status", "--porcelain", "--"])
+        .args(["status", "--porcelain", "-z", "--"])
         .args(cut)
         .output()
         .map_err(|e| format!("git: {e}"))?;
     if !o.status.success() {
         return Err(String::from_utf8_lossy(&o.stderr).trim().to_string());
     }
-    Ok(String::from_utf8_lossy(&o.stdout)
-        .lines()
-        .filter_map(|l| l.get(3..).map(str::to_string))
-        .collect())
+    Ok(status_paths(&o.stdout))
 }
 
 /// The knife scripts start with `umask 022` (S88: self-hosted runners start at 077); the
-/// baseline runs under the same mode (3e53b N2). The rest of a script's preamble (`export`, `cd`)
-/// is not applied: [`run`] says so.
-pub fn command(cmd: &[String]) -> Command {
+/// baseline runs under the same mode (3e53b N2).
+pub fn wrapped(cmd: &[String]) -> Vec<String> {
+    let mut w = Vec::new();
     if cfg!(unix) {
-        let mut c = Command::new("sh");
-        c.args(["-c", "umask 022 && exec \"$0\" \"$@\""]).args(cmd);
-        c
-    } else {
-        let mut c = Command::new(&cmd[0]);
-        c.args(&cmd[1..]);
-        c
+        w.extend(["sh", "-c", "umask 022 && exec \"$0\" \"$@\""].map(String::from));
     }
+    w.extend(cmd.iter().cloned());
+    w
 }
 
 fn usage() -> u8 {
-    eprintln!("usage: aib-xtask knife-baseline [--root ROOT] SCRIPT...");
+    eprintln!("usage: aib-xtask knife-baseline [--root ROOT] [--limit-min N] SCRIPT...");
+    2
+}
+
+fn refused(what: &str, why: &str) -> u8 {
+    println!("KNIFE-BASELINE refused: {what}: {why}");
     2
 }
 
 pub fn run(args: &[String]) -> u8 {
-    let (root, scripts) = match args {
-        [f, root, rest @ ..] if f == "--root" => (Path::new(root), rest),
-        rest => (Path::new("."), rest),
-    };
-    if scripts.is_empty() || scripts.iter().any(|s| s.starts_with('-')) {
+    let mut root = Path::new(".");
+    let mut limit = LIMIT_MIN * 60;
+    let mut rest = args;
+    loop {
+        match rest {
+            [f, r, more @ ..] if f == "--root" => {
+                root = Path::new(r);
+                rest = more;
+            }
+            [f, n, more @ ..] if f == "--limit-min" => {
+                let Some(m) = n.parse::<u64>().ok().filter(|m| *m > 0) else {
+                    return usage();
+                };
+                limit = m * 60;
+                rest = more;
+            }
+            _ => break,
+        }
+    }
+    if rest.is_empty() || rest.iter().any(|s| s.starts_with('-')) {
         return usage();
     }
-    let scripts: Vec<String> = scripts.iter().map(|s| s.replace('\\', "/")).collect();
+    let scripts: Vec<String> = rest.iter().map(|s| s.replace('\\', "/")).collect();
+    run_in(root, &scripts, limit)
+}
+
+/// [`run`] once its words are read: `limit` is each command's in seconds.
+pub fn run_in(root: &Path, scripts: &[String], limit: u64) -> u8 {
     let (_, all, _) = crate::knife_anchors::collect(root);
-    let p = match plan(&all, &scripts) {
+    let p = match plan(&all, scripts) {
         Ok(p) => p,
-        Err(e) => {
-            println!("KNIFE-BASELINE refused: {e}");
-            return 2;
-        }
+        Err(e) => return refused("the scripts", &e),
     };
     match dirty(root, &p.cut) {
         Ok(d) if d.is_empty() => {}
-        Ok(d) => {
-            println!(
-                "KNIFE-BASELINE refused: a file a knife cuts has changes: {}",
-                d.join(", ")
-            );
-            return 2;
-        }
-        Err(e) => {
-            println!("KNIFE-BASELINE refused: the tree cannot be read: {e}");
-            return 2;
-        }
+        Ok(d) => return refused("a file a knife cuts has changes", &d.join(", ")),
+        Err(e) => return refused("the tree cannot be read", &e),
     }
-    println!("KNIFE-BASELINE note: umask 022 as the scripts set; their own export / cd lines are not applied");
+    println!(
+        "KNIFE-BASELINE note: umask 022 as the scripts set; their own export / cd lines are not applied; limit {limit} s a command"
+    );
     let mut red = 0;
     for (cmd, need) in &p.commands {
         let line = cmd.join(" ");
-        if cmd.is_empty() {
-            continue;
-        }
-        let why = match command(cmd).current_dir(root).output() {
-            Ok(o) => {
-                let mut text = String::from_utf8_lossy(&o.stdout).into_owned();
-                text.push_str(&String::from_utf8_lossy(&o.stderr));
-                judge(o.status.success(), &text, &need.tests)
-            }
+        let why = match aib_knife::runner::run_plain(root, &wrapped(cmd), limit) {
+            Ok(r) => verdict(&r, &need.tests),
             Err(e) => Some(format!("it did not start: {e}")),
         };
         match why {
@@ -250,23 +274,53 @@ mod tests {
         );
     }
 
+    fn run_of(rc: Option<i32>, timed_out: bool, output: &str) -> Run {
+        Run {
+            rc,
+            timed_out,
+            leftovers: aib_knife::outcome::Leftovers::NoneSeen,
+            output: Some(output.into()),
+        }
+    }
+
     #[test]
     fn red_without_a_knife_or_a_test_that_never_ran_is_not_a_baseline() {
         let t = vec!["log_tail::tests::a".to_string()];
+        let ok = "test log_tail::tests::a ... ok\n";
         assert_eq!(
-            judge(true, "test log_tail::tests::a ... ok", &t),
+            verdict(&run_of(Some(0), false, ok), &t),
             None,
             "reason: green"
         );
         assert!(
-            judge(false, "test log_tail::tests::a ... FAILED", &t).is_some(),
+            verdict(&run_of(Some(101), false, ok), &t).is_some(),
             "reason: red"
+        );
+        assert!(
+            verdict(&run_of(Some(0), true, ok), &t).is_some(),
+            "reason: past_the_limit"
         );
         // a filter that matched nothing: exit 0, `0 passed`
         assert!(
-            judge(true, "running 0 tests\ntest result: ok. 0 passed", &t).is_some(),
+            verdict(
+                &run_of(Some(0), false, "running 0 tests\ntest result: ok. 0 passed"),
+                &t
+            )
+            .is_some(),
             "reason: never_ran"
         );
+        // the name only in other text, or only as the start of another test's name (f163c L2)
+        let near = "error: log_tail::tests::a\ntest log_tail::tests::ab ... ok\n";
+        assert!(
+            verdict(&run_of(Some(0), false, near), &t).is_some(),
+            "reason: not_a_pass_line"
+        );
+    }
+
+    #[test]
+    fn a_rename_and_a_path_with_spaces_are_read_whole() {
+        let z = b" M a.rs\0R  new.rs\0old.rs\0?? a b.rs\0";
+        assert_eq!(status_paths(z), vec!["a.rs", "new.rs", "old.rs", "a b.rs"]);
     }
 
     #[cfg(unix)]
@@ -276,30 +330,35 @@ mod tests {
             .iter()
             .map(|s| (*s).to_string())
             .collect();
-        let o = command(&cmd).output().unwrap();
+        let r = aib_knife::runner::run_plain(Path::new("."), &wrapped(&cmd), 30).unwrap();
         assert_eq!(
-            String::from_utf8_lossy(&o.stdout).trim(),
+            r.output.unwrap_or_default().trim(),
             "0022",
             "reason: umask_022"
         );
     }
 
-    #[test]
-    fn a_file_a_knife_cuts_with_changes_is_seen() {
-        let d = std::env::temp_dir().join(format!("aib-xtask-kb-{}", std::process::id()));
+    /// A git tree for `run_in`: `src/a.rs` committed, the knife scripts in `xtask/knives`.
+    fn tree(tag: &str, scripts: &[(&str, &str)]) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("aib-xtask-kb-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        std::fs::create_dir_all(d.join("src")).unwrap();
+        std::fs::create_dir_all(d.join("xtask/knives")).unwrap();
         let g = |a: &[&str]| {
-            assert!(Command::new("git")
+            let o = Command::new("git")
                 .arg("-C")
                 .arg(&d)
                 .args(a)
                 .output()
-                .unwrap()
-                .status
-                .success());
+                .unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         };
         g(&["init", "-q"]);
+        std::fs::write(d.join("src/a.rs"), "fn a() {}\n").unwrap();
+        for (name, body) in scripts {
+            std::fs::write(d.join("xtask/knives").join(name), body).unwrap();
+        }
+        g(&["add", "."]);
         g(&[
             "-c",
             "user.name=t",
@@ -307,32 +366,44 @@ mod tests {
             "user.email=t@example.com",
             "commit",
             "-q",
-            "--allow-empty",
             "-m",
             "0",
         ]);
-        std::fs::write(d.join("cut.rs"), "fn a() {}\n").unwrap();
-        g(&["add", "cut.rs"]);
-        g(&[
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@example.com",
-            "commit",
-            "-q",
-            "-m",
-            "1",
-        ]);
-        assert!(
-            dirty(&d, &["cut.rs".into()]).unwrap().is_empty(),
-            "reason: clean"
+        d
+    }
+
+    /// One knife on `src/a.rs` expecting `t::a`, its command `sh -c <shell>`.
+    fn script(shell: &str) -> String {
+        format!(
+            "#!/usr/bin/env bash\npython3 -I scripts/knife.py src/a.rs 'fn a' 'fn b' --expect-fail t::a -- sh -c '{shell}'\n"
+        )
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_exit_code_says_green_red_or_refused() {
+        let green = script(r#"echo "test t::a ... ok""#);
+        let d = tree(
+            "run",
+            &[
+                ("green.sh", green.as_str()),
+                ("red.sh", &script(r#"echo "test t::a ... ok"; exit 1"#)),
+                ("never.sh", &script("echo running 0 tests")),
+                ("slow.sh", &script("sleep 30")),
+                ("empty.sh", "#!/usr/bin/env bash\necho nothing\n"),
+            ],
         );
-        std::fs::write(d.join("cut.rs"), "fn a() {} // knife\n").unwrap();
-        assert_eq!(
-            dirty(&d, &["cut.rs".into()]).unwrap(),
-            vec!["cut.rs"],
-            "reason: knife_left_in"
-        );
+        let one = |s: &str, limit: u64| run_in(&d, &[format!("xtask/knives/{s}")], limit);
+        assert_eq!(one("green.sh", 60), 0, "reason: green");
+        assert_eq!(one("red.sh", 60), 1, "reason: red");
+        assert_eq!(one("never.sh", 60), 1, "reason: never_ran");
+        let t = std::time::Instant::now();
+        assert_eq!(one("slow.sh", 1), 1, "reason: past_the_limit");
+        assert!(t.elapsed().as_secs() < 20, "reason: stopped_at_the_limit");
+        assert_eq!(one("empty.sh", 60), 2, "reason: no_knife");
+        // a knife left in the file it cuts: not a baseline, nothing is run
+        std::fs::write(d.join("src/a.rs"), "fn b() {} // knife\n").unwrap();
+        assert_eq!(one("green.sh", 60), 2, "reason: knife_left_in");
         let _ = std::fs::remove_dir_all(&d);
     }
 }
