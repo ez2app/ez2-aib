@@ -606,6 +606,19 @@ fn web(
     keep: Option<&Path>,
     keep_tab: bool,
 ) -> Result<(), String> {
+    web_with_shortcut(c, open, input, poll, keep, keep_tab, false)
+}
+
+#[allow(clippy::disallowed_methods)]
+fn web_with_shortcut(
+    c: &Client,
+    open: bool,
+    input: &mut dyn std::io::BufRead,
+    poll: Duration,
+    keep: Option<&Path>,
+    keep_tab: bool,
+    shortcut: bool,
+) -> Result<(), String> {
     let health = c.request("GET", "/api/v1/health", None)?;
     if health.get("status").and_then(Value::as_str) != Some("ok") {
         return Err(format!("aibd is not healthy: {health}"));
@@ -627,7 +640,7 @@ fn web(
         .request(
             "POST",
             "/api/v1/pair/codes",
-            Some(json!({"terminal": true})),
+            Some(json!({"terminal": !shortcut})),
         )
         .map_err(|e| {
             if e.starts_with("HTTP 404") {
@@ -639,15 +652,28 @@ fn web(
     let (mut pair_id, code, mut expires_in) = new_code_of(&created)?;
     // SPEC §19c (Andy 11-18 20:3x): the code rides after # (never sent to the server) and the
     // page puts it in the box; the code is printed too, in case the box is empty
-    let url = format!("http://{}/#code={code}", c.addr);
+    #[cfg(windows)]
+    if shortcut {
+        let granted = created
+            .get("daemon_pid")
+            .and_then(Value::as_u64)
+            .and_then(|pid| u32::try_from(pid).ok())
+            .and_then(|pid| aib_sys::winstop::allow_installed_foreground(pid).ok());
+        if granted != Some(true) {
+            eprintln!("AIB could not offer foreground ownership to its installed daemon.");
+        }
+    }
+    let suffix = if shortcut { "&shortcut=1" } else { "" };
+    let url = format!("http://{}/#code={code}{suffix}", c.addr);
     // the AIB shortcut's own window (Windows): two plain lines in the user's language, the code
     // kept; a terminal keeps the full line (ebab8 11-26 12:39)
-    if aib_sys::winrun::own_console() {
+    // The launcher persists stdout; never hand it the one-time code.
+    if !shortcut && aib_sys::winrun::own_console() {
         for l in aibd::winsetup::shortcut_wait_lines(aib_sys::winrun::ui_lang(), &code, expires_in)
         {
             println!("{l}");
         }
-    } else {
+    } else if !shortcut {
         println!(
             "Open {url} : the code is already in the box; tick or untick, then send. \
              The code, if the box is empty: {code}  (valid {expires_in} s)"
@@ -655,6 +681,9 @@ fn web(
     }
     if open {
         if let Err(e) = aibd::platform::open_in_browser(&url) {
+            if shortcut {
+                return Err("could not open AIB in the browser".into());
+            }
             println!("(could not open the browser: {e}; open {url} yourself)");
         }
     }
@@ -670,6 +699,10 @@ fn web(
         // with the code it shows and puts the new one in the box
         let ran_out =
             state == Some("expired") || (state == Some("issued") && Instant::now() >= deadline);
+        if ran_out && shortcut {
+            println!("pair.code unredeemed");
+            return Ok(());
+        }
         if ran_out && rotations < aibd::pairing::MAX_ROTATIONS {
             let made = c.request(
                 "POST",
@@ -3356,25 +3389,16 @@ fn execute_in(
         ["watch", session] => return watch(c, session),
         // S79-p11c: what this machine says about thermal protection (Windows: unsupported)
         ["thermal"] => c.request("GET", "/api/v1/thermal", None)?,
-        ["web", "--reuse-page"] if cfg!(windows) => {
-            if c.request("GET", "/api/v1/pair/codes", None)
-                .is_ok_and(|live| live.as_bool() == Some(true))
-            {
-                return aibd::platform::open_in_browser(&format!("http://{}/", c.addr))
-                    .map_err(|e| format!("could not open AIB in the browser: {e}"));
-            }
-            #[cfg(windows)]
-            {
-                let granted = c
-                    .request("GET", "/api/v1/pair/codes/process", None)
-                    .ok()
-                    .and_then(|pid| u32::try_from(pid.as_u64()?).ok())
-                    .and_then(|pid| aib_sys::winstop::allow_installed_foreground(pid).ok());
-                if granted != Some(true) {
-                    eprintln!("AIB could not offer foreground ownership to its installed daemon.");
-                }
-            }
-            return web(c, true, &mut std::io::stdin().lock(), WEB_POLL, None, true);
+        ["web", "--shortcut"] if cfg!(windows) => {
+            return web_with_shortcut(
+                c,
+                true,
+                &mut std::io::stdin().lock(),
+                WEB_POLL,
+                None,
+                true,
+                true,
+            );
         }
         ["web", flags @ ..]
             if flags.len() <= 2
@@ -5650,6 +5674,30 @@ mod tests {
             assert!(e.contains("pairing ended"), "{state}: {e}");
             assert_eq!(server.join().unwrap().len(), 4, "{state}");
         }
+    }
+
+    #[test]
+    fn shortcut_stops_after_its_first_unredeemed_code() {
+        let (c, server) = fake(vec![
+            HEALTH,
+            PAGE,
+            CREATED,
+            r#"{"pair_id":"p_1","state":"expired","expires_in":0}"#,
+        ]);
+        let mut input = std::io::Cursor::new(Vec::new());
+        web_with_shortcut(
+            &c,
+            false,
+            &mut input,
+            Duration::from_millis(1),
+            None,
+            true,
+            true,
+        )
+        .unwrap();
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 4, "reason: shortcut_rotated_code");
+        assert!(requests[2].ends_with(r#"{"terminal":false}"#));
     }
 
     /// SPEC §19f: the code runs out while ctl web waits ⇒ it asks for a new one replacing the

@@ -109,9 +109,9 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         ACT, ASSIGNMENTS, BRAINS, BRAIN_CANDIDATES, CONTACTS, DOC, EVENTS, EVENTS_STREAM, FLOWS,
         GUIDE, HEALTH, HOST, HOSTS, METRICS, NODE, NODES_PLAN, NODE_ASSIGNMENTS, NODE_PREVIEW_TREE,
         NODE_USAGE, NOW, OWNER_CHECK, OWNER_TICKET, PAIR_CODE, PAIR_CODES, PAIR_CONFIRM, PAIR_NEXT,
-        PAIR_PREFS, PAIR_PREVIEW, PAIR_PROCESS, PAIR_RECONFIRM, PAIR_REDEEM, PAIR_REISSUE,
-        PAIR_REVOKE, PAIR_STATUS, PERSONAS, PREFS, PREVIEW, PREVIEW_DRYRUN, PREVIEW_HANDOFF,
-        PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS, SEATS_OPEN, SEAT_SESSIONS, SEAT_TREE,
+        PAIR_PREFS, PAIR_PREVIEW, PAIR_RECONFIRM, PAIR_REDEEM, PAIR_REISSUE, PAIR_REVOKE,
+        PAIR_STATUS, PERSONAS, PREFS, PREVIEW, PREVIEW_DRYRUN, PREVIEW_HANDOFF, PREVIEW_SWAP,
+        PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS, SEATS_OPEN, SEAT_SESSIONS, SEAT_TREE,
         SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION, SESSIONS, SESSION_OUTPUT, SESSION_POLICY, SLOTS,
         THERMAL, THREADS, THREAD_LIST, TREE, USAGE, VERSION,
     };
@@ -168,10 +168,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
             .delete(sessions::delete_one)
             .fallback(nope),
         SESSION_OUTPUT => get(sessions::output).fallback(nope),
-        PAIR_CODES => get(pair_api::live_page)
-            .post(pair_api::create_code)
-            .fallback(nope),
-        PAIR_PROCESS => get(pair_api::process).fallback(nope),
+        PAIR_CODES => post(pair_api::create_code).fallback(nope),
         PAIR_CODE => get(pair_api::get_code)
             .delete(pair_api::cancel)
             .fallback(nope),

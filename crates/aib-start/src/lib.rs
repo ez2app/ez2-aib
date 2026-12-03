@@ -53,7 +53,7 @@ impl Mode {
     pub fn aibd_args(self) -> &'static [&'static str] {
         match self {
             Mode::SignIn => &[],
-            Mode::Open => &["ctl", "web", "--reuse-page"],
+            Mode::Open => &["ctl", "web", "--shortcut"],
         }
     }
 
@@ -389,7 +389,7 @@ mod tests {
         );
         assert_eq!(
             Mode::Open.aibd_args(),
-            ["ctl", "web", "--reuse-page"],
+            ["ctl", "web", "--shortcut"],
             "reason: web_only"
         );
     }

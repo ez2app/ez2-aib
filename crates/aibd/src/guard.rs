@@ -88,7 +88,6 @@ pub const SESSIONS: &str = "/api/v1/sessions";
 pub const SESSION: &str = "/api/v1/sessions/{id}";
 pub const SESSION_OUTPUT: &str = "/api/v1/sessions/{id}/output";
 pub const PAIR_CODES: &str = "/api/v1/pair/codes";
-pub const PAIR_PROCESS: &str = "/api/v1/pair/codes/process";
 pub const PAIR_CODE: &str = "/api/v1/pair/codes/{id}";
 pub const PAIR_CONFIRM: &str = "/api/v1/pair/codes/{id}/confirm";
 pub const PAIR_REDEEM: &str = "/api/v1/pair/redeem";
@@ -166,7 +165,6 @@ pub const ROUTES: &[&str] = &[
     SESSION,
     SESSION_OUTPUT,
     PAIR_CODES,
-    PAIR_PROCESS,
     PAIR_CODE,
     PAIR_CONFIRM,
     PAIR_REDEEM,
