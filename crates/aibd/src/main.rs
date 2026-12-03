@@ -3,13 +3,27 @@ use aibd::{config::Config, platform, server};
 use std::process::ExitCode;
 
 fn init_tracing() {
+    use tracing_subscriber::fmt::writer::MakeWriterExt;
     let filter = tracing_subscriber::EnvFilter::try_from_env("AIBD_LOG")
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    tracing_subscriber::fmt()
-        .json()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .init();
+    // ebab8 12-02 03:30: the same lines also into <data>/aibd.log, so a desktop aibd's answers
+    // can be read without its window; no file there (or it cannot be opened) ⇒ stderr only
+    let data = std::env::var_os("AIBD_DATA_DIR")
+        .filter(|d| !d.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(platform::default_data_dir);
+    match data.and_then(|d| aibd::logfile::open(&d)) {
+        Some(f) => tracing_subscriber::fmt()
+            .json()
+            .with_env_filter(filter)
+            .with_writer(std::io::stderr.and(std::sync::Mutex::new(f)))
+            .init(),
+        None => tracing_subscriber::fmt()
+            .json()
+            .with_env_filter(filter)
+            .with_writer(std::io::stderr)
+            .init(),
+    }
 }
 
 const USAGE: &str = "usage: aibd [--version | selfcheck [--json] | ctl ... | setup [--uninstall | --rollback] | status ... | install ... | uninstall ... | import <summary|handoff> [--dry-run | --undo] | start | stop | --help]\n  (no argument: start the local server; aibd ctl --help for client commands)";

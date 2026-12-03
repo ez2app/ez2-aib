@@ -222,8 +222,8 @@ ck quarantine.rs '        None => return refuse("no journal for the quarantine t
    '        None => {} // knife' \
    a_stale_record_can_be_archived_when_the_host_is_fully_restored
 # edge block: the live block stops stripping Server / Via / X-Powered-By (E6 C1, S3)
-ck site.rs 'import ez2_whitelabel\n\theader {{\n\t\t-Server\n\t\t-Via\n\t\t-X-Powered-By\n\t}}\n\tencode zstd gzip' \
-   'import ez2_whitelabel\n\tencode zstd gzip' \
+ck site.rs '"\theader {{\n\t\t-Server\n\t\t-Via\n\t\t-X-Powered-By\n\t}}\n\tencode zstd gzip' \
+   '"\tencode zstd gzip' \
    a_site_block_strips_server_headers
 # edge block: the quarantine page stops stripping them (E6 C1, S3)
 ck quarantine.rs '\t# ez2:quarantined\n\theader {{\n\t\t-Server\n\t\t-Via\n\t\t-X-Powered-By\n\t}}\n' \

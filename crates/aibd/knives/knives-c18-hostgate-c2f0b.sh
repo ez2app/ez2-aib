@@ -66,12 +66,12 @@ ga crates/aibd/src/reply_back.rs \
    '        if code.as_deref() == Some("nope") {' \
    a_host_seats_answer_stays_in_its_own_window
 # HG10 a host seat is given the talk tools (send, post, status line, handoff, proposal)
-sr '    let mut allowed: Vec<&str> = if mode == "host" {' \
-   '    let mut allowed: Vec<&str> = if mode == "nope" {' \
+sr '    let mut allowed: Vec<&str> = if mode == "host" || mode == crate::site_seat::MODE {' \
+   '    let mut allowed: Vec<&str> = if mode == "nope" || mode == crate::site_seat::MODE { // knife' \
    a_seat_gets_aibds_one_server_and_its_two_tools_only
 # HG11 a host seat gets the status-line gate (it would be stopped every turn for no seat_now)
-sr '    if gate && mode != "work" && mode != "host" {' \
-   '    if gate && mode != "work" {' \
+sr '    if gate && !aib_seatopen::in_folder(mode) && mode != "host" {' \
+   '    if gate && !aib_seatopen::in_folder(mode) { // knife' \
    a_seat_gets_aibds_one_server_and_its_two_tools_only
 # HG12 a token issued host-only is let by at the act gate when the seat's record says otherwise
 gi crates/aibd/src/host_exec.rs \

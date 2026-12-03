@@ -1111,6 +1111,15 @@ fn mcp(c: &Client, input: &mut dyn std::io::BufRead, out: &mut dyn Write) -> Res
 /// seat is a member of (`thread_*`, third wave 3: a seat answering in a thread calls other
 /// seats with `to`).
 fn mcp_tools() -> Value {
+    let mut all = mcp_base_tools();
+    if let (Some(a), Value::Array(more)) = (all.as_array_mut(), site_tools()) {
+        a.extend(more);
+    }
+    all
+}
+
+/// Every tool but the 管理網站 seat's (one `json!` past this size reaches the macro's recursion limit).
+fn mcp_base_tools() -> Value {
     json!([
         {
             "name": "seat_list",
@@ -1462,6 +1471,71 @@ fn mcp_tools() -> Value {
                 "required": ["host", "command"],
                 "additionalProperties": false,
             },
+        },
+    ])
+}
+
+/// 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): one line of the customer grammar each, no shell.
+fn site_tools() -> Value {
+    json!([
+        {
+            "name": "site_list",
+            "description": "List the sites you may work on (管理網站 seats only): each site's code and its domains.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+        },
+        {
+            "name": "site_status",
+            "description": "The site's own checks (管理網站 seats only).",
+            "inputSchema": {"type": "object", "properties": {"site": {"type": "string"}}, "required": ["site"], "additionalProperties": false},
+        },
+        {
+            "name": "site_logs",
+            "description": "A bounded log of the site, host details masked (管理網站 seats only). source: nginx, php, db or wp (WordPress debug.log).",
+            "inputSchema": {"type": "object", "properties": {
+                "site": {"type": "string"},
+                "source": {"type": "string", "enum": ["nginx", "php", "db", "wp"]},
+                "lines": {"type": "integer", "minimum": 1, "maximum": 2000},
+                "minutes": {"type": "integer", "minimum": 1, "maximum": 10080},
+            }, "required": ["site", "source"], "additionalProperties": false},
+        },
+        {
+            "name": "site_push",
+            "description": "Replace one folder of the site with a folder from your own working folder (管理網站 seats only): wp-content/themes|plugins|mu-plugins/<slug>/. The owner opens a short push window for this seat and site on this computer (the call waits up to 120 s; without one it ends owner_window_needed); every push is shown to the owner. The host backs the old folder up first, checks every .php, and puts the old one back by itself if the site breaks. Refused: links, .htaccess, .user.ini, php.ini, wp-config.php, *.phar; at most 64 MB, 8000 files, 16 MB a file.",
+            "inputSchema": {"type": "object", "properties": {
+                "site": {"type": "string"},
+                "kind": {"type": "string", "enum": ["theme", "plugin", "mu-plugin"]},
+                "slug": {"type": "string", "description": "[a-z0-9][a-z0-9-]{0,62}"},
+                "dir": {"type": "string", "description": "a folder inside your working folder"},
+            }, "required": ["site", "kind", "slug", "dir"], "additionalProperties": false},
+        },
+        {
+            "name": "site_push_list",
+            "description": "The host's backups of one pushed folder, newest first (管理網站 seats only).",
+            "inputSchema": {"type": "object", "properties": {
+                "site": {"type": "string"},
+                "kind": {"type": "string", "enum": ["theme", "plugin", "mu-plugin"]},
+                "slug": {"type": "string"},
+            }, "required": ["site", "kind", "slug"], "additionalProperties": false},
+        },
+        {
+            "name": "site_push_undo",
+            "description": "Put a pushed folder back to a backup (the newest when none is named) (管理網站 seats only). Needs the owner's push window, as site_push.",
+            "inputSchema": {"type": "object", "properties": {
+                "site": {"type": "string"},
+                "kind": {"type": "string", "enum": ["theme", "plugin", "mu-plugin"]},
+                "slug": {"type": "string"},
+                "backup": {"type": "string", "description": "an id from site_push_list"},
+            }, "required": ["site", "kind", "slug"], "additionalProperties": false},
+        },
+        {
+            "name": "site_php_reload",
+            "description": "Reload PHP on the site (管理網站 seats only).",
+            "inputSchema": {"type": "object", "properties": {"site": {"type": "string"}}, "required": ["site"], "additionalProperties": false},
+        },
+        {
+            "name": "site_cache_flush",
+            "description": "Flush the site's page cache (管理網站 seats only; this site's own name only).",
+            "inputSchema": {"type": "object", "properties": {"site": {"type": "string"}}, "required": ["site"], "additionalProperties": false},
         },
     ])
 }
@@ -1870,6 +1944,15 @@ fn host_exec(c: &Client, args: &Value) -> Result<String, String> {
     Ok(r.to_string())
 }
 
+/// A 管理網站 seat's tool: the arguments go as they are (aibd checks every field); the answer is
+/// aibd's narrowed JSON.
+fn site_act(c: &Client, tool: &str, args: &Value) -> Result<String, String> {
+    let mut body = args.as_object().cloned().unwrap_or_default();
+    body.insert("type".into(), json!(tool));
+    let r = c.request("POST", "/api/v1/act", Some(Value::Object(body)))?;
+    Ok(r.to_string())
+}
+
 fn seat_handoff(c: &Client, args: &Value) -> Result<String, String> {
     let path = args["path"].as_str().ok_or("seat_handoff needs path")?;
     let mut body = json!({"type": aibd::seat_now::HANDOFF, "path": path});
@@ -2157,6 +2240,11 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
                 Some("brain_note") => brain_note(c, args),
                 Some("host_list") => host_list(c),
                 Some("host_exec") => host_exec(c, args),
+                Some(t)
+                    if t.starts_with("site_") && aibd::site_seat::SITE_SEAT_ACTS.contains(&t) =>
+                {
+                    site_act(c, t, args)
+                }
                 Some("dm_waiting") => dm_act(c, json!({"type": "dm_waiting"})),
                 Some("dm_show") => dm_act(c, json!({"type": "dm_show", "id": args["id"]})),
                 Some("dm_done") => dm_done(c, args),
@@ -4244,7 +4332,16 @@ mod tests {
                 // B3 slice 4: listed to every seat (3e53b REVIEW-hostexec N2); only a host
                 // seat's claude is let use them (--allowedTools) and aibd refuses any other
                 "host_list",
-                "host_exec"
+                "host_exec",
+                // 管理網站 seat: listed to every seat; only a 管理網站 seat may use them
+                "site_list",
+                "site_status",
+                "site_logs",
+                "site_push",
+                "site_push_list",
+                "site_push_undo",
+                "site_php_reload",
+                "site_cache_flush"
             ],
             "reason: extra_tool"
         );

@@ -246,8 +246,8 @@ hk siteidentity.rs '        .map_err(|e| format!("identity_unchecked: active plu
    '        .unwrap_or_default(); // knife' \
    two_factor_sign_in_is_not_forced_on_a_new_site
 # e1a 11-12: health asks the REST address, not the front page
-hk sitelive.rs '    let url = format!("https://{host}/wp-json/");' \
-   '    let url = format!("https://{host}/"); // knife' \
+hk sitelive.rs '    asked_until(runner, host, "/wp-json/", health_answer)?;' \
+   '    asked_until(runner, host, "/", health_answer)?; // knife' \
    health_asks_the_rest_address_and_takes_401_with_the_mark
 # B4 health: a record already there for the code is written over
 hk sitelive.rs '        Ok(there) if there == text => {}' \

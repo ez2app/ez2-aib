@@ -133,7 +133,26 @@ pub fn claude_dir_for(config: &std::path::Path, cwd: &str) -> std::path::PathBuf
         .ok()
         .and_then(|p| p.to_str().map(str::to_owned))
         .unwrap_or_else(|| cwd.to_owned());
+    #[cfg(windows)]
+    let real = claude_windows_path(&real);
     aib_seatopen::claude_project_dir(config, &real)
+}
+
+#[cfg(windows)]
+fn claude_windows_path(path: &str) -> std::borrow::Cow<'_, str> {
+    use std::borrow::Cow;
+
+    // Windows canonicalize adds an extended-length prefix. Claude names the
+    // transcript directory from the ordinary drive or UNC spelling.
+    if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
+        return Cow::Owned(format!(r"\\{unc}"));
+    }
+    if let Some(drive) = path.strip_prefix(r"\\?\") {
+        if matches!(drive.as_bytes(), [letter, b':', b'\\', ..] if letter.is_ascii_alphabetic()) {
+            return Cow::Borrowed(drive);
+        }
+    }
+    Cow::Borrowed(path)
 }
 
 /// The stop reason of a stop whose only unreadable candidates started before the session's
@@ -761,14 +780,23 @@ async fn rejoin_with(
         // codex flag
         argv.extend(crate::seats::codex_talk_args(&exe, &data));
     } else {
-        if mode == "work" && !crate::seats::deny_trusted_in_work_settings(&mut argv, &data) {
-            return Err(Skip::Start);
-        }
-        if mode == "work" && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)
+        if aib_seatopen::sandboxed(&mode, cfg!(unix))
+            && !crate::seats::deny_trusted_in_work_settings(&mut argv, &data)
         {
             return Err(Skip::Start);
         }
-        let work_gate = (crate::seats::now_gate_on() && mode == "work")
+        if aib_seatopen::sandboxed(&mode, cfg!(unix))
+            && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)
+        {
+            return Err(Skip::Start);
+        }
+        if aib_seatopen::in_folder(&mode)
+            && !aib_seatopen::sandboxed(&mode, cfg!(unix))
+            && !crate::seats::deny_site_win_settings(&mut argv, &data, &meta.cwd)
+        {
+            return Err(Skip::Start);
+        }
+        let work_gate = (crate::seats::now_gate_on() && aib_seatopen::in_folder(&mode))
             .then(|| crate::seats::gate_settings(&exe, &data));
         let (p2, c2) = (private.clone(), conv.clone());
         let cfg = tokio::task::spawn_blocking(move || {
@@ -1421,6 +1449,38 @@ mod tests {
         assert_eq!(
             claude_dir_for(c, "/no/such/place"),
             aib_seatopen::claude_project_dir(c, "/no/such/place")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_restart_finds_existing_claude_conversation() {
+        let temp = tempfile::tempdir().unwrap();
+        let cwd = temp.path().join("W6 Customer Path");
+        std::fs::create_dir(&cwd).unwrap();
+        let config = temp.path().join("claude");
+        let canonical = std::fs::canonicalize(&cwd).unwrap();
+        let canonical = canonical.to_str().unwrap();
+        let ordinary = canonical.strip_prefix(r"\\?\").unwrap();
+        let project = aib_seatopen::claude_project_dir(&config, ordinary);
+        std::fs::create_dir_all(&project).unwrap();
+        let id = "11111111-2222-4333-8444-555555555555";
+        std::fs::write(project.join(format!("{id}.jsonl")), "{}\n").unwrap();
+
+        let found = claude_dir_for(&config, cwd.to_str().unwrap());
+        assert_eq!(found, project);
+        assert_eq!(
+            conversation(Some(id), Some(&found), true, || None),
+            Some((id.to_owned(), true))
+        );
+        assert_eq!(
+            claude_windows_path(r"\\?\UNC\server\share"),
+            r"\\server\share"
+        );
+        assert_eq!(claude_windows_path(r"C:\ordinary"), r"C:\ordinary");
+        assert_eq!(
+            claude_windows_path(r"\\?\Volume{fake}\folder"),
+            r"\\?\Volume{fake}\folder"
         );
     }
 

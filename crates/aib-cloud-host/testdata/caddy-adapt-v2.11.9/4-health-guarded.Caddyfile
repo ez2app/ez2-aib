@@ -1,0 +1,44 @@
+{
+	email ops@example.test
+}
+
+(ez2_whitelabel) {
+	header {
+		-Server
+		-Via
+	}
+	handle_errors {
+		header -Server
+		respond "{err.status_code}" {err.status_code}
+	}
+}
+
+(ez2_cf_only) {
+	@not_cf not remote_ip __CF_RANGES__
+	abort @not_cf
+}
+
+(ez2_health_src) {
+	@not_src not remote_ip 203.0.113.7/32 198.51.100.9/32
+	abort @not_src
+}
+
+# ez2:keep health
+health.example.org {
+	import ez2_whitelabel
+	route {
+		import ez2_health_src
+		encode zstd gzip
+		handle /.well-known/ez2-health-*.json {
+			root * /srv/health
+			uri strip_prefix /.well-known
+			file_server
+		}
+		respond 404
+	}
+}
+
+# ez2 catch-all
+:80, :443 {
+	abort
+}

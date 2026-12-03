@@ -588,6 +588,53 @@ mv /var/lib/aib-cloud/host.lock /var/lib/aib-cloud/host.lock.damaged";
 /// Take the host lock for operation `op`, as process `pid`. `Busy` is an error: the caller
 /// waits or gives up and writes nothing.
 pub fn acquire(p: &LockPaths, op: &str, pid: u32) -> Result<Got, String> {
+    acquire_with(p, op, pid, TakeOver::Always)
+}
+
+/// When [`acquire_with`] may take a cut-off holder's lock over (its process gone, or from
+/// before a reboot). Refused, the holder's lock file is left exactly as it is and named.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum TakeOver<'a> {
+    /// Always ([`acquire`]): the hand tools (`op recovered`, `op archive`) and the tests.
+    Always,
+    /// Never: what keeps no journal of its own (`under_lock`, the self-service archive and
+    /// permanent removal) — a cut-off holder's lock file is the only trace it leaves
+    /// (ebab8 12:27, 12:39 三 A).
+    Never,
+    /// Only when the cut-off operation is this one resuming itself, or has a journal in this
+    /// folder that can be read: the journal then says how it is resumed and keeps its target
+    /// refused until then. A holder with no journal, or one that cannot be read, left nothing
+    /// else behind, so it is refused (ebab8 12:39 三 B, 3e53b).
+    WithJournal(&'a Path),
+}
+
+/// The words every refusal over a cut-off holder carries, so a caller can tell it from busy.
+pub const CUT_OFF: &str = "was cut off holding the host lock";
+
+/// The words every refusal over a lock file that cannot be proven free carries (damaged, or
+/// naming no holder): like a cut-off holder, waiting does not end it, a person does (3e53b L1).
+pub const NOT_PROVEN_FREE: &str = "cannot be proven free";
+
+/// What a refusal over a cut-off holder says to do (c2f0b L1 on 64cc1963b0).
+pub const CUT_OFF_HELP: &str = "look at the operation named in the lock file: if it has a journal, check the host, then `op recovered <op>`; \
+if it has none, make sure its process is gone (`pgrep -a aib-cloud-host`) and move the lock file aside (keep it): \
+mv /var/lib/aib-cloud/host.lock /var/lib/aib-cloud/host.lock.cut-off";
+
+/// Does operation `op` have a journal in `dir` that can be read? No file, an invalid id, an
+/// empty or unreadable journal: no.
+fn has_journal(dir: &Path, op: &str) -> bool {
+    journal_path(dir, op)
+        .and_then(|j| read_journal(&j))
+        .is_ok_and(|(entries, _)| !entries.is_empty())
+}
+
+/// [`acquire`], with a cut-off holder taken over only as `take_over` allows.
+pub(crate) fn acquire_with(
+    p: &LockPaths,
+    op: &str,
+    pid: u32,
+    take_over: TakeOver<'_>,
+) -> Result<Got, String> {
     if !op::valid_op_id(op) {
         return Err(format!("operation id {op:?} is not valid"));
     }
@@ -627,6 +674,15 @@ pub fn acquire(p: &LockPaths, op: &str, pid: u32) -> Result<Got, String> {
                 put_lock(&p.lock, pid, &text, write_new)?;
                 Ok(Got::Taken)
             }
+            Lock::TakeOver if !may_take_over(take_over, current.as_ref(), op) => {
+                Err(match &current {
+                    Some(h) => format!(
+                        "operation {} (pid {}) {CUT_OFF}; the lock file is left as it is; not writing ({CUT_OFF_HELP})",
+                        h.op, h.pid
+                    ),
+                    None => format!("the host lock {NOT_PROVEN_FREE}; not writing"),
+                })
+            }
             Lock::TakeOver => {
                 put_lock(&p.lock, pid, &text, write_new)?;
                 Ok(Got::TookOver(current.unwrap_or_else(|| me.clone())))
@@ -637,12 +693,20 @@ pub fn acquire(p: &LockPaths, op: &str, pid: u32) -> Result<Got, String> {
                     h.op, h.pid
                 ),
                 _ => format!(
-                    "{} cannot be read as a holder and cannot be proven free; not writing ({DAMAGED_LOCK_HELP})",
+                    "{} cannot be read as a holder and {NOT_PROVEN_FREE}; not writing ({DAMAGED_LOCK_HELP})",
                     p.lock.display()
                 ),
             }),
         }
     })
+}
+
+fn may_take_over(take_over: TakeOver<'_>, holder: Option<&Holder>, op: &str) -> bool {
+    match (take_over, holder) {
+        (TakeOver::Always, _) => true,
+        (TakeOver::Never, _) | (TakeOver::WithJournal(_), None) => false,
+        (TakeOver::WithJournal(dir), Some(h)) => h.op == op || has_journal(dir, &h.op),
+    }
 }
 
 /// Give the lock back. Only the holder may: the file is read back and must name `op` and
@@ -663,6 +727,44 @@ pub fn release(p: &LockPaths, op: &str, pid: u32) -> Result<(), String> {
             )),
         }
     })
+}
+
+/// Run `f` holding the host lock as operation `op` (process `pid`): what changes the entry
+/// without a journal (`edge shield --apply`, its own put-back, and `--check` reading the same
+/// file) uses it so a site being opened, archived or removed never writes the entry in
+/// between (3e53b M4, ebab8 12:14). Refused at once, `f` not run, when another operation
+/// holds the lock or was cut off holding it: never taken over, its lock file left exactly as
+/// it is and the cut-off operation named, to be finished by its own rules first (ebab8 12:27);
+/// the refusal says nothing was changed. The lock is given back however `f` ends; a lock
+/// that cannot be given back is an error even after `f` succeeded, since every operation
+/// after it would be refused until a person looks.
+///
+/// Lock order: the host lock is the outer one. The tables lock (`results/.tables.lock`) is
+/// only ever taken inside it or on its own for one short write (claim, publish, settle), and
+/// nothing holding the tables lock waits for the host lock, so the two never wait on each other.
+pub fn under_lock<T>(
+    p: &LockPaths,
+    op: &str,
+    pid: u32,
+    f: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    match acquire_with(p, op, pid, TakeOver::Never) {
+        Ok(Got::Taken) => {}
+        // never with take_over false; refused all the same, nothing touched
+        Ok(Got::TookOver(h)) => {
+            return Err(format!(
+                "operation {} (pid {}) was cut off holding the host lock; nothing was changed",
+                h.op, h.pid
+            ))
+        }
+        Err(e) => return Err(format!("{e}; nothing was changed")),
+    }
+    let r = f();
+    match (r, release(p, op, pid)) {
+        (r, Ok(())) => r,
+        (Ok(_), Err(e)) => Err(format!("done, but the host lock was not given back: {e}")),
+        (Err(why), Err(e)) => Err(format!("{why}; and the host lock was not given back: {e}")),
+    }
 }
 
 // ------------------------------------------------------------------ running a writing operation
@@ -740,6 +842,18 @@ pub enum Told {
 /// host's [`NOTES`] only when a customer's key approved it.
 pub fn tell(place: &OpPlace, approval: &str, line: &str) -> Told {
     tell_in(&place.ops_dir, approval, line)
+}
+
+/// One line into the host's [`NOTES`] whoever approved; false when it could not be written.
+fn note(ops_dir: &Path, line: &str) -> bool {
+    let text = format!("{} {line}\n", crate::probe::unix_now());
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(ops_dir.join(NOTES))
+        .and_then(|mut f| f.write_all(text.as_bytes()))
+        .is_ok()
 }
 
 /// [`tell`] for one that has only the operations folder (`opstop`'s progress writer).
@@ -838,15 +952,21 @@ pub fn run_op_prepared_as<P, T>(
     }
     let op_id = op_id.to_owned();
     let pid = std::process::id();
-    if let Got::TookOver(h) = acquire(&place.lock, &op_id, pid)? {
-        tell(
-            place,
-            approval,
-            &format!(
-                "took the host lock over from operation {} (pid {}, gone); its journal says how to resume it",
-                h.op, h.pid
-            ),
+    if let Got::TookOver(h) = acquire_with(
+        &place.lock,
+        &op_id,
+        pid,
+        TakeOver::WithJournal(&place.ops_dir),
+    )? {
+        // the operation id and nothing else of the holder (3e53b); a customer's key already
+        // puts it in the notes, root's standard error alone is gone once read (ebab8 12:39 三 B)
+        let line = format!(
+            "took the host lock over from operation {}; its journal says how to resume it",
+            h.op
         );
+        if tell(place, approval, &line) == Told::Stderr {
+            note(&place.ops_dir, &line);
+        }
     }
     let result = journaled(place, &op_id, command, target, approval, prepare, change);
     if let Err(e) = release(&place.lock, &op_id, pid) {
@@ -1311,6 +1431,107 @@ mod tests {
             proc_root: d.join("proc"),
             boot_id: d.join("boot_id"),
         }
+    }
+
+    /// `under_lock` (3e53b M4): another live operation holds the lock ⇒ refused, `f` never
+    /// runs, the holder's file untouched; a free lock ⇒ `f` runs holding it and the lock is
+    /// gone afterwards, also when `f` fails.
+    #[test]
+    fn under_lock_refuses_while_held_and_gives_back_however_it_ends() {
+        let d = scratch("underlock");
+        let p = paths(&d, BOOT_A);
+        fake_proc(&p.proc_root, 4242, 77);
+        fake_proc(&p.proc_root, 5151, 88);
+        let other = Holder {
+            op: OP1.to_owned(),
+            pid: 4242,
+            start_time: 77,
+            boot_id: BOOT_A.to_owned(),
+        };
+        let held = format!("{}\n", holder_json(&other));
+        fs::write(&p.lock, &held).unwrap();
+        let mut ran = false;
+        let busy = under_lock(&p, OP2, 5151, || {
+            ran = true;
+            Ok(())
+        });
+        assert!(
+            !ran && busy
+                .as_ref()
+                .is_err_and(|e| e.contains("nothing was changed")),
+            "reason: under_lock_ran_while_held {busy:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(&p.lock).unwrap(),
+            held,
+            "reason: under_lock_holder_kept"
+        );
+        fs::remove_file(&p.lock).unwrap();
+        let seen = under_lock(&p, OP2, 5151, || {
+            Ok(fs::read_to_string(&p.lock)
+                .map(|t| holder_from_text(&t))
+                .ok()
+                .flatten())
+        })
+        .expect("reason: under_lock_free_runs");
+        assert!(
+            seen.is_some_and(|h| h.op == OP2 && h.pid == 5151),
+            "reason: under_lock_f_runs_holding_the_lock"
+        );
+        assert!(!p.lock.exists(), "reason: under_lock_given_back");
+        // ebab8 12:27: a holder cut off (its process gone, or from before a reboot) is refused
+        // too, its lock file left byte for byte and its operation named; never taken over
+        for (gone, why) in [
+            (
+                Holder {
+                    op: OP1.to_owned(),
+                    pid: 6363,
+                    start_time: 99,
+                    boot_id: BOOT_A.to_owned(),
+                },
+                "pid gone",
+            ),
+            (
+                Holder {
+                    op: OP1.to_owned(),
+                    pid: 4242,
+                    start_time: 77,
+                    boot_id: BOOT_B.to_owned(),
+                },
+                "other boot",
+            ),
+        ] {
+            let left = format!("{}\n", holder_json(&gone));
+            fs::write(&p.lock, &left).unwrap();
+            let mut ran = false;
+            let r = under_lock(&p, OP2, 5151, || {
+                ran = true;
+                Ok(())
+            });
+            assert!(
+                !ran && r
+                    .as_ref()
+                    .is_err_and(|e| e.contains(OP1) && e.contains("cut off")),
+                "reason: under_lock_took_over_cut_off {why} {r:?}"
+            );
+            assert_eq!(
+                fs::read_to_string(&p.lock).unwrap(),
+                left,
+                "reason: under_lock_cut_off_lock_kept {why}"
+            );
+        }
+        fs::remove_file(&p.lock).unwrap();
+        let failed: Result<(), String> = under_lock(&p, OP2, 5151, || Err("no".to_owned()));
+        assert_eq!(
+            failed,
+            Err("no".to_owned()),
+            "reason: under_lock_f_error_kept"
+        );
+        assert!(
+            !p.lock.exists(),
+            "reason: under_lock_given_back_after_failure"
+        );
+        let _ = fs::remove_dir_all(&d);
     }
 
     fn entry(op: &str, seq: u32, state: State, approval: &str) -> Entry {
@@ -2345,5 +2566,155 @@ mod tests {
             ]
         );
         assert!(!pl.lock.lock.exists());
+    }
+
+    /// A cut-off holder's lock file, written as the dead process left it.
+    fn cut_off_lock(pl: &OpPlace, op: &str) -> String {
+        let gone = Holder {
+            op: op.to_owned(),
+            pid: 6363,
+            start_time: 99,
+            boot_id: BOOT_A.to_owned(),
+        };
+        let left = format!("{}\n", holder_json(&gone));
+        fs::write(&pl.lock.lock, &left).unwrap();
+        left
+    }
+
+    /// ebab8 12:39 三 B: an operation finds the host lock held by one that was cut off. It
+    /// takes the lock over only when the cut-off one has a journal that can be read (which
+    /// then keeps its own target refused) or is this same operation resuming itself, and
+    /// says so in the host's notes whoever approved; a holder with no journal, or one that
+    /// cannot be read, is refused, its lock file left byte for byte.
+    #[test]
+    fn a_cut_off_holder_is_taken_over_only_with_a_journal() {
+        let run = |pl: &OpPlace, op: &str, prepared: &mut bool| {
+            run_op_prepared_as(
+                pl,
+                op,
+                "site.suspend",
+                "site:site2",
+                BY_LOCAL_ROOT,
+                || {
+                    *prepared = true;
+                    Ok(Some((json!({}), ())))
+                },
+                |_, ()| Ok::<(), String>(()),
+            )
+        };
+        // no journal, and a journal that cannot be read: refused, nothing touched
+        for (why, journal) in [
+            ("no journal", None),
+            ("unreadable journal", Some("not json\n")),
+        ] {
+            let pl = place("takeover-refused");
+            if let Some(j) = journal {
+                fs::write(journal_path(&pl.ops_dir, OP1).unwrap(), j).unwrap();
+            }
+            let left = cut_off_lock(&pl, OP1);
+            let mut prepared = false;
+            let r = run(&pl, OP2, &mut prepared);
+            assert!(
+                !prepared
+                    && r.as_ref().is_err_and(|e| e.contains(OP1)
+                        && e.contains("cut off")
+                        && e.contains("op recovered")),
+                "reason: takeover_without_journal {why} {r:?}"
+            );
+            assert_eq!(
+                fs::read_to_string(&pl.lock.lock).unwrap(),
+                left,
+                "reason: takeover_refused_lock_kept {why}"
+            );
+            assert!(
+                !journal_path(&pl.ops_dir, OP2).unwrap().exists(),
+                "reason: takeover_refused_no_journal_written {why}"
+            );
+        }
+        // a journal that reads: the cut-off one left at `failed` on another target
+        let pl = place("takeover-journal");
+        let failed = run_op_prepared_as(
+            &pl,
+            OP1,
+            "site.suspend",
+            "site:site9",
+            BY_LOCAL_ROOT,
+            || Ok(Some((json!({}), ()))),
+            |_, ()| Err::<(), String>("cut".to_owned()),
+        );
+        assert!(failed.is_err());
+        cut_off_lock(&pl, OP1);
+        let mut prepared = false;
+        let r = run(&pl, OP2, &mut prepared);
+        assert!(
+            prepared && r == Ok(Some(())),
+            "reason: takeover_with_journal {r:?}"
+        );
+        let notes = fs::read_to_string(pl.ops_dir.join(NOTES)).unwrap_or_default();
+        assert!(
+            notes.contains(&format!("took the host lock over from operation {OP1}"))
+                && !notes.contains("6363"),
+            "reason: takeover_noted {notes:?}"
+        );
+        assert!(!pl.lock.lock.exists(), "the lock is given back");
+        // the same operation resuming itself (a run cut off before its first journal line)
+        let pl = place("takeover-self");
+        cut_off_lock(&pl, OP2);
+        let mut prepared = false;
+        let r = run(&pl, OP2, &mut prepared);
+        assert!(
+            prepared && r == Ok(Some(())),
+            "reason: takeover_own_resume {r:?}"
+        );
+    }
+
+    /// ebab8 12:39 三 A: self-service archive and permanent removal keep no journal, so a
+    /// cut-off holder is never taken over: `host_cut_off` at once (no waiting), its lock file
+    /// left byte for byte. A live holder is asked again, then `host_busy`; a free lock is
+    /// taken under the operation's own id.
+    #[test]
+    fn archive_never_takes_a_cut_off_holder_over() {
+        let pl = place("archive-lock");
+        let left = cut_off_lock(&pl, OP1);
+        let me = std::process::id();
+        let mut pauses = 0;
+        let r = crate::site_archive::lock_at(&pl.lock, OP2, me, &mut || pauses += 1);
+        assert_eq!(r, Err("host_cut_off"), "reason: archive_took_over_cut_off");
+        assert_eq!(
+            fs::read_to_string(&pl.lock.lock).unwrap(),
+            left,
+            "reason: archive_cut_off_lock_kept"
+        );
+        assert_eq!(pauses, 0, "reason: archive_waited_on_cut_off");
+        // 3e53b L1: a lock file that cannot be read as a holder is not busy either
+        fs::write(&pl.lock.lock, "not a holder\n").unwrap();
+        let r = crate::site_archive::lock_at(&pl.lock, OP2, me, &mut || pauses += 1);
+        assert_eq!(
+            r,
+            Err("host_cut_off"),
+            "reason: archive_damaged_lock_as_busy"
+        );
+        assert_eq!(
+            fs::read_to_string(&pl.lock.lock).unwrap(),
+            "not a holder\n",
+            "reason: archive_damaged_lock_kept"
+        );
+        assert_eq!(pauses, 0, "reason: archive_waited_on_damaged");
+        fs::write(&pl.lock.lock, &left).unwrap();
+        // a live holder: asked again up to the limit, then busy
+        fake_proc(&pl.lock.proc_root, 6363, 99);
+        let r = crate::site_archive::lock_at(&pl.lock, OP2, me, &mut || pauses += 1);
+        assert_eq!(r, Err("host_busy"));
+        assert_eq!(pauses, crate::sitecreaterun::LOCK_TRIES - 1);
+        fs::remove_file(&pl.lock.lock).unwrap();
+        assert_eq!(
+            crate::site_archive::lock_at(&pl.lock, OP2, me, &mut || ()),
+            Ok(())
+        );
+        assert_eq!(
+            holder_from_text(&fs::read_to_string(&pl.lock.lock).unwrap()).map(|h| h.op),
+            Some(OP2.to_owned()),
+            "reason: archive_free_lock_taken"
+        );
     }
 }

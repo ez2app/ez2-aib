@@ -131,6 +131,8 @@ for (const t of acts) {
   if (t === 'site_first_register' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (s.why === 'not_registered' && sc && hasAct('site_first_register') === true) {"), 'reason: branch_only_act_not_gated ' + t); continue; }
   // 08de5 DESIGN-auto-answer-2.0 r4 第二片(等人卡的三個 act)合進來前:頁面看 version.acts 才畫、才送。合進來後拿掉這行
   if (/^approval_(answer|object|grant_revoke)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('" + t + "') !== true) return;"), 'reason: branch_only_act_ungated ' + t); continue; }
+  // 08de5 啟用本人驗證(Andy 21:2x):aibd 的 owner_key_status / owner_key_init 還沒進這條線(c2f0b 對名字中);頁面兩個都在 version.acts 才畫、才送。合進來後拿掉這行
+  if (/^owner_key_(status|init)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const ezOkCan = () => hasAct('owner_key_status') === true && hasAct('owner_key_init') === true;") && ws.includes("if (!ezOkCan()) return '';") && ws.includes('if (K.busy || !ezOkCan() || !K.got || K.got.present) return;'), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -932,7 +934,9 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(X.apModeOf('host').join() === '管理主機,高' && X.apDan('host') === 3 && X.seatModeTag('host').includes('smode d3') && X.apDan('safe') === 1 && X.apDan('work') === 2 && X.apDan('dgrs') === 4, 'reason: host_mode_level');
   ok(X.apModeOf('zzz').join() === 'zzz,最高' && X.apDan('zzz') === 4 && X.apDan('constructor') === 4 && X.apModeOf('constructor')[1] === '最高' && X.apModeOf('').join() === '討論研究,低' && X.apDan('') === 1 && X.seatModeTag('zzz').includes('危險程度:最高') && X.seatModeTag('') === '', 'reason: unknown_mode_shown_as_safe');
   ok(ws.includes("m = x.mode || 'safe';") && ws.includes('<em class="adang d${apDan(m)}">${esc(apModeOf(m)[0])}</em>') && ws.includes("sel = AP_LEVEL[A.mode] ? A.mode : A.mode ? 'dgrs' : 'safe'") && ws.includes('· ${apModeOf(A.mode)[0]} · ${pn}') && ws.includes('<em class="adang d${apDan(A.mode)}">危險程度:${esc(apModeOf(A.mode)[1])}</em>') && !/AP_MODE\[A\.mode\] \|\| AP_MODE\.safe/.test(ws), 'reason: mode_falls_back_to_safe');
-  ok(ws.includes("b.mode === 'host' ? '管理主機:危險程度高' : FP_MODE[b.mode] || b.mode + ':不認得的模式,當成最高危險', b.mode !== 'safe' && b.mode !== 'work']"), 'reason: fp_card_host_not_marked');
+  ok(ws.includes("b.mode === 'host' ? '管理主機:危險程度高' : b.mode === 'site' ? '管理網站:危險程度高(推程式另外開窗)' : FP_MODE[b.mode] || b.mode + ':不認得的模式,當成最高危險', b.mode !== 'safe' && b.mode !== 'work']"), 'reason: fp_card_host_not_marked');
+  // 08de5 管理網站席(DESIGN-jn-siteseat r2):名字與高危險,跟管理主機同級
+  ok(X.apModeOf('site').join() === '管理網站,高' && X.apDan('site') === 3 && X.seatModeTag('site').includes('smode d3'), 'reason: site_mode_level');
 }
 
 // Andy 11-29 10:1x / 10:4x「用慢的那個」:左欄專案展開一項一項往下長
@@ -1010,7 +1014,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
 {
   const L = (ws.match(/  const AP_LEVEL = \{ host: \{([^}]*)\}/) || [])[1] || '';
   ok(/chat: 1/.test(L) && /host: 1/.test(L) && !/own|brain|code|cmd|any|net|push/.test(L) && !ws.includes('那台也連不出去') && ws.includes("if (k === 'net' && m === 'host') return") && !ws.includes("'host:own'"), 'reason: host_cmp_overclaims ' + L);
-  ok(ws.includes("const FP_MODE = { safe: '討論研究', work: '沙盒開發', host: '管理主機', dgrs: '完全權限' };") && !ws.includes('FP_MODE.host ='), 'reason: fp_mode_patched_at_load');
+  ok(ws.includes("const FP_MODE = { safe: '討論研究', work: '沙盒開發', host: '管理主機', site: '管理網站', dgrs: '完全權限' };") && !ws.includes('FP_MODE.host =') && !ws.includes('FP_MODE.site ='), 'reason: fp_mode_patched_at_load');
 }
 
 // 浮動訊息堆(Andy 11-29):嚴格最舊先走、要決定的不進堆、確認卡出現讓位、最多 4;同內容併一則;背景與滑鼠停著不倒數
@@ -1398,7 +1402,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ctx.S.seats = []; ctx.S.personaList = [['aib000', 'AIB 夥伴'], ['p2', '別的']]; ok(ctx.apFirstDefaults({ node: '' }) === false, 'reason: first_open_defaults_with_other_personas');
     ctx.S.personaList = [['p9', '別的']]; ok(ctx.apFirstDefaults({ node: '' }) === false, 'reason: first_open_defaults_without_builtin');
     ctx.personas = keep; ctx.S.personaList = []; }
-  ok(/if \(x\.closest\('\[data-add\],\[data-startclaude\]'\)\) \{\n      S\.add = \{ provider: '', mode: 'safe', persona: '', role: '', brain: '', key: idem\(\), autoGo: !!x\.closest\('\[data-startclaude\]'\) \};/.test(ws), 'reason: start_claude_not_wired');
+  ok(/if \(x\.closest\('\[data-add\],\[data-startclaude\],\[data-ssopen\]'\)\) \{\n      S\.add = \{ provider: '', mode: 'safe', persona: '', role: '', brain: '', key: idem\(\), autoGo: !!x\.closest\('\[data-startclaude\]'\) \};/.test(ws), 'reason: start_claude_not_wired');
   ok(/if \(A && A\.autoGo && A\.plan && A\.persona && !A\.busy && A\.provider === 'claude'\) \{ A\.autoGo = false; doAdd\(\); \} \}/.test(ws) && /\{ const A = S\.add; if \(A && apFirstDefaults\(A\)\) render\(\);/.test(ws), 'reason: start_claude_not_auto_open');
   ok(/<span class="none">沒有在跑的 2\.0 席<\/span>/.test(ws), 'reason: start_claude_none_label_missing');
   // 只有一席在跑、沒 @ ⇒ 交給那一席;空狀態照實說
@@ -1634,6 +1638,11 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         { const i0 = ws.indexOf('  const SF_REG_WHY = '), M = vm.runInNewContext('(' + ws.slice(ws.indexOf('{', i0), ws.indexOf('};', i0) + 1) + ')');
           ok(['site_receipt_missing', 'site_registered', 'host_name_taken', 'site_host_not_server', 'site_domain_refused', 'site_receipt_bad', 'bad_site_first_register', 'page_only', 'store', 'interfaces_unreadable'].every((k) => typeof M[k] === 'string' && M[k].length > 4), 'reason: site_first_reg_every_code_words'); }
         r.fingerAct = async () => { throw Object.assign(new Error('x'), { code: 'finger_cancel' }); }; await r.X.sfReg(); ok(!r.S.gsfReg.err, 'reason: site_first_reg_cancel_quiet');
+        r.S.guide = gH(st('host_handoff', false, 'no_container', 'site_first_register'), st('site_first', false, 'not_registered', 'site_first_register'), { site_code: 'jn-115', site_kind: 'live', site_url: 'https://live.example.tw' });
+        const hLive = r.X.guideHtml();
+        ok(hLive.includes('正式站') && hLive.includes('登記這個正式站') && hLive.includes('jn-115'), 'reason: site_first_live_badge_and_code');
+        r.S.guide = gH(st('host_handoff', true, 'ok'), st('site_first', true, 'ok'), { site_kind: 'live', site_url: 'https://live.example.tw' });
+        ok(r.X.guideHtml().includes('正式站') && r.X.guideHtml().includes('live.example.tw'), 'reason: site_first_live_ok_badge');
         r.S.gsfReg = null; r.acts = ['guide_done']; r.guideLoad = undefined; }
       // 6770f 284d8ea527:頁面測試讀 aibd 同一份夾具 crates/aibd/src/site_first.fixtures.json(7 個指引情境);夾具跟 6770f B4 頭一起進,這棵樹還沒有時跳過(合進來後就會跑)
       { const fx = path.join(__dirname, '../../../crates/aibd/src/site_first.fixtures.json');
@@ -3179,7 +3188,7 @@ const hsChecks = (async () => {
     ok(store.acts[0][0] === 'managed_host_log' && JSON.stringify(store.acts[0][1]) === '{"seat_id":"seat_h","limit":20}' && lh.includes('uptime &lt;x&gt;') && lh.includes('rc 0') && lh.includes('被停掉') && lh.includes('紀錄,不是防線'), 'reason: hs_log_rows'); }
   ok(ws.includes("${apCmp({ mode: m }, { ro: true })}${m === 'host' ? hsLogHtml(id) : ''}") && ws.includes("if (c === 'host_ssh_missing' || c === 'host_verify_failed') return HS_WHY[c] + '。席沒有開';"), 'reason: hs_r2_wired');
   ok(/if \(A\.mode === 'host' && \(!hsCan\(pv\) \|\| hsWinWait\(\)\)\) A\.mode = 'safe';/.test(ws), 'reason: hs_mode_not_reset');
-  ok(ws.includes('危險程度:中</em></button>${hsModeBtn(A, pv) || apHostCard(A, pv)}<button') && /A\.mode !== 'dgrs' && A\.mode !== 'work' && A\.mode !== 'host' \? 'on'/.test(ws) && ws.includes('host: hsCan(pv) && !hsWinWait(), net: pv })}'), 'reason: hs_mode_row'); // 第三顆;能開才換上、對照表那欄才能點
+  ok(ws.includes('危險程度:中</em></button>${hsModeBtn(A, pv) || apHostCard(A, pv)}<button') && /A\.mode !== 'dgrs' && A\.mode !== 'work' && A\.mode !== 'host' && A\.mode !== 'site' \? 'on'/.test(ws) && ws.includes('host: hsCan(pv) && !hsWinWait(), net: pv })}'), 'reason: hs_mode_row'); // 第三顆;能開才換上、對照表那欄才能點
   ok(/\$\{A\.mode === 'host' \? hsRow\(A\) : hsRowOff\(A\)\}\n      \$\{repoBlk\.trim\(\) \? apRow\(A, 'repo', '存哪裡'/.test(ws), 'reason: hs_row_place');
   ok(/if \(body\.mode === 'host'\) \{ const ids = [^\n]*if \(!ids\.length\) \{ A\.busy = false; A\.msg = HS_WHY\.hosts_missing;[^\n]*body\.hosts = ids; \}/.test(ws) && ws.includes("const r = await fingerAct('seat_open', body, (t, sec) => {"), 'reason: hs_open_body');
   ok(/\['可管的主機', Array\.isArray\(b\.hosts\)/.test(ws) && /managed_host_add: \(b\) =>/.test(ws), 'reason: hs_card_words');
@@ -4374,7 +4383,7 @@ lateChecks.push((async () => {
   const mk = (o = {}) => { const calls = [], timers = [], reply = {}; let now = 1e9;
     const box = vm.createContext({ S: { version: { version: '0.2.0-preview.12' }, upd: o.upd }, uiW: () => 'AIB 多 AI 工作區', askLang: () => o.lang || 'zh-TW', esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), hasAct: (t) => (o.acts || []).includes(t), render: () => 0, renderSoft: () => 0, errText: () => 'x', fpWin: () => !!o.win, Date: { now: () => now }, setTimeout: (f) => { timers.push(f); return 1; },
       act: async (t, body) => { calls.push([t, body]); const r = reply[t]; if (r instanceof Error) throw r; return r; }, fingerAct: async (t, body) => { calls.push(['fp:' + t, body]); const r = reply['fp:' + t]; if (r instanceof Error) throw r; return r || {}; } });
-    vm.runInContext(ws.slice(a, b) + '\nthis.F = { UPD_W, updNew, updTick, updOpen, updDlgHtml, updGo, updClick, updKey, brandHtml, updMarkSeen, updSeen, updOnBrand, updUnhold };', box);
+    vm.runInContext(ws.slice(a, b) + '\nthis.F = { UPD_W, updNew, updTick, updOpen, updDlgHtml, updGo, updClick, updKey, brandHtml, updMarkSeen, updSeen, updOnBrand, updUnhold, updKeyBrand };', box);
     return { box, F: box.F, S: box.S, calls, timers, reply, pass: (ms) => { now += ms; } }; };
   const INFO = { current: '0.2.0-preview.12', latest: '0.2.0-preview.13', newer: true, published_at: '2026-12-01T03:00:00Z', url: 'https://github.com/ez2app/ez2-aib/releases/tag/aibd-v0.2.0-preview.13' };
   const u = mk(); ok(['en', 'ja', 'ko'].every((l) => Object.keys(u.F.UPD_W['zh-TW']).every((k) => u.F.UPD_W[l][k]) && Object.keys(u.F.UPD_W['zh-TW'].s).join() === 'download,verify,approve,backup,swap,restart,confirm_or_roll_back' && Object.keys(u.F.UPD_W['zh-TW'].s).every((k) => u.F.UPD_W[l].s[k]) && Object.keys(u.F.UPD_W['zh-TW'].ph).every((k) => u.F.UPD_W[l].ph[k])), 'reason: upd_four_languages');
@@ -4390,6 +4399,11 @@ lateChecks.push((async () => {
     ok(brandEl.cls.join() === 'updseen' && q.calls.length === 1 && JSON.stringify(q.calls[0]) === '["update_seen",{"version":"0.2.0-preview.13"}]' && q.F.brandHtml().startsWith('<div class="brandt big hasnew updseen"') && q.F.brandHtml().includes('data-updopen="1"'), 'reason: upd_seen_once_card_stays ' + JSON.stringify(q.calls));
     q.S.upd.info = Object.assign({}, INFO, { latest: '0.2.0-preview.14' }); ok(!q.F.brandHtml().includes(' updseen'), 'reason: upd_newer_version_lights_again');
     q.S.upd = { info: Object.assign({}, INFO, { seen: true }) }; ok(q.F.brandHtml().includes('hasnew updseen'), 'reason: upd_seen_from_aibd_after_reload'); q.S.upd = { info: Object.assign({}, INFO, { seen: false }) }; ok(!q.F.brandHtml().includes(' updseen'), 'reason: upd_unseen_from_aibd_still_lit');
+    { const K = mk({ upd: { info: INFO }, acts: ['update_seen'] }); K.reply.update_seen = {}; K.box.document = { querySelector: () => null }; let pd = 0; const on = { matches: (s) => s === '.brandt.hasnew' }, off = { matches: () => false }; const ev = (key, target, extra) => Object.assign({ key, target, preventDefault: () => { pd++; } }, extra || {});
+      const r0 = [K.F.updKeyBrand(ev('Tab', on)), K.F.updKeyBrand(ev('Enter', off)), K.F.updKeyBrand(ev('a', on))]; K.box.imeBusy = () => true; const r1 = K.F.updKeyBrand(ev('Enter', on)); delete K.box.imeBusy; const n0 = K.calls.length;
+      const r2 = K.F.updKeyBrand(ev(' ', on)); ok(r0.every((x) => x === false) && r1 === false && n0 === 0 && r2 === true && pd === 1 && K.calls.length === 1 && K.F.brandHtml().includes('hasnew updseen'), 'reason: upd_keyboard_enter_space_is_seen ' + JSON.stringify([r0, r1, n0, r2, pd, K.calls]));
+      const E = mk({ upd: { info: INFO } }); E.box.document = { querySelector: () => null }; ok(E.F.updKeyBrand(ev('Enter', on)) === true && E.F.brandHtml().includes('hasnew updseen'), 'reason: upd_keyboard_enter_is_seen'); }
+    ok(ws.includes("document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });"), 'reason: upd_keyboard_wired');
     const o = mk({ upd: { info: INFO } }); o.F.updOpen(); ok(!o.calls.some(([t]) => t === 'update_seen') && o.F.brandHtml().includes('hasnew updseen'), 'reason: upd_open_counts_as_seen'); }
   // 重畫時開著的卡接著開,滑鼠移到別處才收(定時器直接整頁重畫)
   { const q = mk({ upd: { info: INFO } }); let on = null; const gone = []; q.box.document = { querySelector: (s) => (on && s.split(', ').includes(on) ? { classList: { remove: (c) => gone.push(c) } } : null) };
@@ -5444,10 +5458,11 @@ lateChecks.push((async () => {
       hasAct: (t) => (o.acts || ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_host_remove']).includes(t),
       act: async (t, body) => { calls.push([t, body]); const r = reply[t]; if (r instanceof Error) throw r; return typeof r === 'function' ? r(body) : r; },
       fingerAct: async (t, body) => { calls.push(['fp:' + t, body]); const r = reply[t]; if (r instanceof Error) throw r; return r; } };
-    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.F = { EZ_W, ezHtml, ezAdd, ezRead, ezRemove, ezClick, ezS, ezLoad, ezCode, ezTyped, ezAlerts, ezAlertHtml };', box); return box; };
+    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.F = { EZ_W, ezHtml, ezAdd, ezRead, ezRemove, ezClick, ezS, ezLoad, ezCode, ezTyped, ezAlerts, ezAlertHtml, ezCanWww, ezCanGo };', box); return box; };
   const tick = () => new Promise((r) => setImmediate(r));
   const keys = (o) => Object.keys(o).sort().join();
   const q0 = mk(); ok(Object.keys(q0.F.EZ_W['zh-TW'].e).filter((k) => !['private_key', 'fail'].includes(k)).join() === (ws.split('const EZ_CODES = [')[1] || '').split(']')[0].replace(/'| /g, ''), 'reason: ez_every_backend_code_has_words');
+  ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => typeof q0.F.EZ_W[l].e.ez2_answer_too_long === 'string') && q0.F.EZ_W['zh-TW'].e.ez2_answer_too_long.includes('沒有顯示不完整的清單') && q0.F.EZ_W.en.e.ez2_answer_too_long.includes('no partial list'), 'reason: ez_answer_too_long_words'); // ebab8 12:42 item four: past the gate answer limit the page says so
   ok(['en', 'ja', 'ko'].every((l) => keys(q0.F.EZ_W[l]) === keys(q0.F.EZ_W['zh-TW']) && keys(q0.F.EZ_W[l].e) === keys(q0.F.EZ_W['zh-TW'].e)), 'reason: ez_four_languages');
   ok(mk({ acts: [] }).F.ezHtml() === '', 'reason: ez_hidden_without_the_act');
   ok(!/(終端|指令列|ssh|terminal|command line|ターミナル|터미널)/i.test(JSON.stringify(q0.F.EZ_W)), 'reason: ez_never_points_at_a_terminal');
@@ -5456,7 +5471,7 @@ lateChecks.push((async () => {
   const row = { id: 'h1', kind: 'ez2', code: '9f3a11c0', customer: 'someone', role: 'owner', expires_at: Date.UTC(2026, 11, 7) / 1000, state: 'ok', actions: ACTS };
   const q = mk({ acts: ['ez2_host_key', 'ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_host_remove'] }); q.reply.ez2_host_list = { hosts: [Object.assign({ addr: '203.0.113.9', user: 'someuser' }, row), { id: 'bad id', code: 'X' }] }; q.reply.ez2_host_add = { done: true, host: row }; q.reply.ez2_host_key = { done: true, fingerprint: 'SHA256:abcdefghijklmnopqrstuvwxyz012345' };
   q.F.ezHtml(); await tick(); let h = q.F.ezHtml();
-  ok(h.includes('Ez2 主機 #9f3a11c0') && !h.includes('203.0.113.9') && !h.includes('someuser') && !h.includes('someone') && !h.includes('bad id') && h.includes('有效到 2026-12-07') && ['網站', '用量', '方案'].every((w) => h.includes('>' + w + '</button>')) && h.includes('class="ezmb"') && !h.includes('從這台移除'), 'reason: ez_card_shows_only_the_code ' + h.slice(0, 600));
+  ok(h.includes('Ez2 主機 #9f3a11c0') && !h.includes('203.0.113.9') && !h.includes('someuser') && !h.includes('someone') && !h.includes('bad id') && h.includes('有效到 2026-12-07') && ['網站', '方案'].every((w) => h.includes('>' + w + '</button>')) && !h.includes('>用量</button>') && h.includes('class="ezmb"') && !h.includes('從這台移除'), 'reason: ez_card_shows_only_the_code ' + h.slice(0, 600));
   await q.F.ezClick({ closest: () => ({ dataset: { ez: 'open' } }) }); h = q.F.ezHtml(); ok(/<textarea class="ezcode" data-ezf="code"/.test(h) && q.calls.some(([t]) => t === 'ez2_host_key') && h.includes('識別碼') && h.includes('SHA256:abcdefghijklmnopqrstuvwxyz012345'), 'reason: ez_paste_box_prepares_the_key');
   q.F.ezS().code = '  ' + CERT; await q.F.ezAdd(); const sent = q.calls.find(([t]) => t === 'fp:ez2_host_add');
   ok(sent && JSON.stringify(sent[1]) === JSON.stringify({ code: CERT.trim() }) && q.F.ezS().code === '' && !q.F.ezS().form && q.F.ezS().msg.text === '已加入 Ez2 主機 #9f3a11c0', 'reason: ez_add_sends_the_paste_as_is ' + JSON.stringify(sent));
@@ -5468,6 +5483,16 @@ lateChecks.push((async () => {
   for (const [code, want] of [['ez2_body', '送出的內容不對'], ['owner_check_finger_not_enrolled', '沒辦法確認是你本人'], ['owner_check_none', '沒辦法確認是你本人']]) { const p = mk(); p.reply.ez2_host_add = Object.assign(new Error('x'), { code, body: { code } }); p.F.ezS().code = ONE; await p.F.ezAdd(); ok(p.F.ezS().msg.text.includes(want), 'reason: ez_backend_codes_have_words ' + code + ' ' + p.F.ezS().msg.text); }
   const ezE = (code, reason) => Object.assign(new Error('x'), { code, reason: reason || '', body: { code, reason } });
   for (const [code, why, want] of [['ez2_code_not_this_machine', '', '不是發給這台電腦的'], ['ez2_no_endpoint', 'ssh 203.0.113.9', '還沒準備好'], ['owner_check_not_approved', '', '沒有按下確認'], ['ez2_code_key_id', '', '內容不對'], ['203.0.113.9 refused', '', '沒有成功'], ['toString', '', '沒有成功']]) { const p = mk(); p.reply.ez2_host_add = ezE(code, why); p.F.ezS().code = ONE; await p.F.ezAdd(); ok(p.F.ezS().msg.bad && p.F.ezS().msg.text.includes(want) && !p.F.ezS().msg.text.includes('203.0') && p.F.ezS().code === ONE, 'reason: ez_closed_error_words ' + code + ' ' + p.F.ezS().msg.text); }
+  { // ebab8 12:42 / 12:48:站清單不截(原本只畫前 40 列)、讀不出的列照樣列出:無按鈕、站碼 + 找維運
+    const p = mk(); p.F.ezS().list = [row];
+    const many = Array.from({ length: 45 }, (_, i) => ({ domain: 's' + i + '.example.tw', state: 'running' }));
+    p.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, lines: [], sites: many.concat([{ state: 'unknown', unreadable: true, site_code: 'abcdefgh' }, { state: 'unknown', unreadable: true }]) }
+      : x.action === 'usage' ? { done: true, lines: [], usage: [] } : x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: 10e9, term: '2028-11-11', sites: 'none' } } : null);
+    let h = p.F.ezHtml(); for (let n = 0; n < 4; n++) { await tick(); h = p.F.ezHtml(); }
+    const bad = h.split('<li class="ezbad">').slice(1).map((x) => x.slice(0, x.indexOf('</li>')));
+    ok(h.includes('>s44.example.tw<') && h.includes('<b>47 個網站</b>') && bad.length === 2 && bad[0].includes('這個站的資料讀不出來') && bad[0].includes('(abcdefgh)') && !bad[1].includes('(') && bad.every((x) => !x.includes('<button') && !x.includes('data-ez')), 'reason: ez_sites_no_cut_unreadable_rows ' + bad.join(' | ') + ' ' + h.slice(h.indexOf('ezsum'), h.indexOf('ezsum') + 80));
+    ok(['en', 'ja', 'ko'].every((l) => typeof p.F.EZ_W[l].siteUnread === 'string' && p.F.EZ_W[l].siteUnread.includes('{x}')), 'reason: ez_site_unread_words');
+  }
   { // r2 網站為主(定稿第 6 / 10 / 11 節;欄位照 c2f0b 23:20 定案):四個唯讀動作、網址才畫、代號不畫;數字 / 'none' / null 三分
     const p = mk(); p.F.ezS().list = [row]; const ran = () => p.calls.filter(([t]) => t === 'ez2_host_run').map(([, x]) => JSON.stringify(x));
     const PLAN = { disk_cap: 10e9, term: '2028-11-11', sites: 'none' };
@@ -5477,22 +5502,59 @@ lateChecks.push((async () => {
       : x.action === 'plan' ? { done: true, lines: [], plan: PLAN } : null);
     let h = p.F.ezHtml(); for (let n = 0; n < 4; n++) { await tick(); h = p.F.ezHtml(); }
     ok(ran()[0] === '{"id":"h1","action":"sites"}' && h.includes('>shop.example.tw<') && h.includes('>b.example.tw<') && !h.includes('abcd2345') && !h.includes('&lt;b&gt;') && /ezchip ok">主機運作中/.test(h) && /ezchip off">主機已停止/.test(h) && /ezchip warn">主機狀態不明/.test(h), 'reason: ez_sites_rows_domain_only ' + h.slice(0, 900));
-    const panel = async (d) => { await p.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: d } }) }); await tick(); const x = p.F.ezHtml(); return x.slice(x.indexOf('class="ezsp"'), x.indexOf('class="ezsp"') + 900); };
-    let s1 = await panel('b.example.tw');
-    ok(ran().includes('{"id":"h1","action":"backup"}') && ran().includes('{"id":"h1","action":"usage"}') && s1.includes('磁碟 3.0 GB / 20.0 GB · 記憶體 1.0 GB / 2.0 GB · CPU 13%') && s1.includes('<span>最近備份</span><b>2026-11-30</b>'), 'reason: ez_site_panel_fields ' + s1);
-    s1 = await panel('c.example.tw'); ok(s1.includes('磁碟 0.0 GB · 記憶體 0.0 GB · CPU 1.50 核') && s1.includes('<span>最近備份</span><b>還沒有備份紀錄</b>'), 'reason: ez_zero_is_zero_none_is_none ' + s1);
-    s1 = await panel('shop.example.tw'); ok(s1.includes('磁碟 2.0 GB · 記憶體 讀不到 · CPU 讀不到') && s1.includes('<span>最近備份</span><b>讀不到</b>'), 'reason: ez_null_is_unread ' + s1);
+    // 設計稿 r2 定稿(Andy 12-02 00:36 / 00:39 / 00:45 / 00:48):每列 = 站名 + 狀態 + 該站即時 CPU / 記憶體 / 磁碟;不點開就有;點開只多按鈕列
+    const li = (d) => { const x = p.F.ezHtml(), i = x.indexOf('>' + d + '<'); return x.slice(i, x.indexOf('</li>', i)); };
+    ok(h.includes('<div class="ezsum"><b>3 個網站</b><span>1 個已停止</span></div>') && ran().includes('{"id":"h1","action":"usage"}'), 'reason: ez_site_summary_and_usage_with_sites ' + h.slice(h.indexOf('ezsum') - 12, h.indexOf('ezsum') + 120));
+    let s1 = li('b.example.tw');
+    ok(s1.includes('<span>CPU</span><b>13%</b>') && s1.includes('<span>記憶體</span><b>0.9 / 1.9 GB</b>') && s1.includes('<span>磁碟</span><b>3.0 / 20.0 GB</b>') && s1.includes('<div class="ezbar"><i class="p5"></i></div>') && !s1.includes('class="ezsp"'), 'reason: ez_site_row_meters ' + s1);
+    s1 = li('c.example.tw'); ok(s1.includes('<span>磁碟</span><b>0.0 GB</b>') && s1.includes('<span>記憶體</span><b>0.0 GB</b>') && s1.includes('<span>CPU</span><b>1.50 核</b>') && (s1.match(/<div class="ezbar"><\/div>/g) || []).length === 3, 'reason: ez_zero_is_zero_no_cap_no_fill ' + s1);
+    s1 = li('shop.example.tw'); ok(s1.includes('<span>磁碟</span><b>2.0 GB</b>') && s1.includes('<span>記憶體</span><b>讀不到</b>') && s1.includes('<span>CPU</span><b>讀不到</b>'), 'reason: ez_null_is_unread ' + s1);
+    ok(!/整台|磁碟合計|最近備份|網站回應|憑證到期/.test(p.F.ezHtml()), 'reason: ez_no_host_totals_no_site_extras');
+    const panel = async (d) => { await p.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: d } }) }); await tick(); const x = p.F.ezHtml(); return x.slice(x.indexOf('class="ezsp"'), x.indexOf('</li>', x.indexOf('class="ezsp"'))); };
+    const n1 = ran().length; s1 = await panel('b.example.tw');
+    { const st = p.F.ezS().run.h1.got.sites.sites.find((x) => x.domain === 'b.example.tw'), was = st.state; // 永久刪除 Andy 02:10:只在已停止站列、虛線即將開放
+      st.state = 'running'; delete p.F.ezS().run.h1.open; const sr = await panel('b.example.tw'); st.state = 'stopped'; delete p.F.ezS().run.h1.open; const ss = await panel('b.example.tw'); st.state = was; delete p.F.ezS().run.h1.open; s1 = await panel('b.example.tw');
+      ok(!sr.includes('永久刪除') && /<button type="button" class="k ezsoon" disabled[^>]*>永久刪除<small>即將開放<\/small><\/button>/.test(ss) && !/data-ez="del/.test(ss), 'reason: ez_delete_soon_only_on_stopped ' + ss); }
+    ok(ran().length === n1 && /<button type="button" class="k ezsoon" disabled[^>]*>免密登入<small>即將開放<\/small>/.test(s1) && /<button type="button" class="k ezsoon" disabled[^>]*>清快取/.test(s1) && /<button type="button" class="k ezsoon" disabled[^>]*>用 AI 改這個站/.test(s1) && !s1.includes('data-ssopen') && s1.includes('<div class="ezhelp">站已停止，不能用 AI 改</div>') && !s1.includes('在這台電腦開一個 AI 工作區') && !p.calls.some(([t]) => /^fp:/.test(t)), 'reason: ez_open_row_buttons_only ' + s1);
     h = p.F.ezHtml();
-    ok(/<button type="button" class="go" disabled[^>]*>登入後台/.test(h) && /<button type="button" class="k" disabled[^>]*>清快取/.test(h) && !p.calls.some(([t]) => /^fp:/.test(t)), 'reason: ez_write_buttons_off_until_batch2');
     await tick(); await tick(); p.F.ezS().list[0] = Object.assign({}, p.F.ezS().list[0], { actions: ACTS.concat([{ name: 'status', arg: 'none', writes: false }, { name: 'site', arg: 'none', writes: false }]) }); const n0 = ran().length; await p.F.ezRead('h1', 'status'); await p.F.ezRead('h1', 'site'); await p.F.ezRead('h1', 'ct-status'); await p.F.ezRead('h1', 'usage', { site: 'b.example.tw' }); ok(ran().length === n0, 'reason: ez_only_four_read_actions');
     await p.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'use' } }) }); h = p.F.ezHtml();
-    ok(h.includes('<b>5.0 GB</b><span>整台磁碟合計</span>') && h.includes('磁碟 2.0 GB · 記憶體 讀不到 · CPU 讀不到'), 'reason: ez_usage_unread_not_zero ' + h.slice(0, 1200));
+    ok(!h.includes('data-ezt="use"') && h.includes('data-ezt="sites"') && h.includes('<b>3 個網站</b>') && !h.includes('ezstat'), 'reason: ez_no_usage_tab ' + h.slice(h.indexOf('ezseg'), h.indexOf('ezseg') + 400));
     await p.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'plan' } }) }); h = p.F.ezHtml(); await tick(); h = p.F.ezHtml();
-    ok(ran().includes('{"id":"h1","action":"plan"}') && h.includes('<span>磁碟上限</span><b>10.0 GB</b>') && h.includes('<span>網站數</span><b>方案未載明</b>') && h.includes('<span>記憶體上限</span><b>方案未載明</b>') && h.includes('5.0 GB / 10.0 GB · 50%') && h.includes('class="p5"') && h.includes('<span>方案到期日</span><b>2028-11-11</b>') && h.includes('<span>這台電腦的授權有效到</span><b>2026-12-07</b>') && !/NT\$|價格:|\$\d/.test(h), 'reason: ez_plan_tab ' + h.slice(h.indexOf('ezseg'), h.indexOf('ezseg') + 2400));
-    p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: 5.5e9, sites: 3, term: 'none' } } : { done: true, lines: [], sites: [], usage: [], backup: [] }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); h = p.F.ezHtml();
-    ok(h.includes('ezkv warn') && h.includes('ezbar warn') && h.includes('<span>方案到期日</span><b>方案未載明</b>') && h.includes('<span>網站數</span><b>3</b>'), 'reason: ez_plan_over_80_and_no_term ' + h.slice(h.indexOf('ezplan'), h.indexOf('ezplan') + 1600));
-    p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: null, sites: null, term: null } } : { done: true, lines: [] }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); h = p.F.ezHtml();
-    ok(h.includes('<span>磁碟上限</span><b>讀不到</b>') && h.includes('<span>網站數</span><b>讀不到</b>') && h.includes('<span>方案到期日</span><b>讀不到</b>') && !h.includes('ezbar'), 'reason: ez_plan_unread_vs_not_stated ' + h.slice(h.indexOf('ezplan'), h.indexOf('ezplan') + 1600));
+    const pl = () => { const x = p.F.ezHtml(); return x.slice(x.indexOf('class="ezplan"'), x.indexOf('class="ezfoot"', x.indexOf('class="ezplan"'))); };
+    let P1 = pl();
+    ok(ran().includes('{"id":"h1","action":"plan"}') && P1.includes('<b class="ezpn">方案名稱尚未設定</b>') && P1.includes('<span>磁碟</span><b>5.0 GB / 10.0 GB · 50%</b><div class="ezbar"><i class="p5"></i></div><small>剩 5.0 GB</small>') && P1.includes('<span>網站數</span><b>尚未設定</b>') && /<dt>方案到期日<\/dt><dd>2028-11-11 · 還剩 \d+ 天<\/dd>/.test(P1) && P1.includes('<dt>這台電腦的授權有效到</dt><dd>2026-12-07') && P1.includes('<span>方案記憶體上限</span><b>尚未設定</b>') && P1.includes('<span>方案 CPU 上限</span><b>尚未設定</b>') && !/方案未載明|NT\$|價格:|\$\d|16 GB|8 核/.test(P1), 'reason: ez_plan_tab ' + P1);
+    p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: 5.5e9, sites: 3, term: 'none', name: 'START', mem_cap: 16 * 2 ** 30, cpu_cap: 8000 } } : { done: true, lines: [], sites: [], usage: [], backup: [] }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); P1 = pl();
+    ok(P1.includes('<b class="ezpn">START</b>') && P1.includes('<div class="ezq warn"><span>磁碟</span>') && P1.includes('ezbar warn') && P1.includes('<dt>方案到期日</dt><dd>尚未設定</dd>') && P1.includes('<span>網站數</span><b>3</b>') && P1.includes('<span>方案記憶體上限</span><b>16.0 GB</b>') && P1.includes('<span>方案 CPU 上限</span><b>8 核</b>'), 'reason: ez_plan_name_over_80_and_no_term ' + P1);
+    p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: 5.2e9, sites: 3, term: 'none', name: '<b>x' } } : { done: true, lines: [] }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); P1 = pl();
+    ok(P1.includes('<div class="ezq bad"><span>磁碟</span>') && P1.includes('ezbar bad') && P1.includes('<b class="ezpn">&lt;b&gt;x</b>'), 'reason: ez_plan_over_95_and_name_escaped ' + P1);
+    p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: null, sites: null, term: null, mem_cap: null } } : { done: true, lines: [] }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); P1 = pl();
+    ok(P1.includes('<span>磁碟</span><b>5.0 GB / 讀不到</b>') && P1.includes('<span>網站數</span><b>讀不到</b>') && P1.includes('<dt>方案到期日</dt><dd>讀不到</dd>') && !P1.includes('ezbar') && P1.includes('<span>方案記憶體上限</span><b>讀不到</b>'), 'reason: ez_plan_unread_vs_not_set ' + P1);
+    // aibd plan_of a546ea9c33 的形狀:表有 plan / term 但沒有 name / mem / cpu 行 ⇒ null;name 寫 none ⇒ 'none';兩者都寫尚未設定,不是讀不到
+    p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { name: 'none', disk_cap: 320e9, mem_cap: null, cpu_cap: null, term: '2028-11-11', sites: 3 } } : { done: true, lines: [] }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); P1 = pl();
+    ok(P1.includes('<b class="ezpn">方案名稱尚未設定</b>') && P1.includes('<span>方案記憶體上限</span><b>尚未設定</b>') && P1.includes('<span>方案 CPU 上限</span><b>尚未設定</b>') && !P1.includes('>none<'), 'reason: ez_plan_aibd_null_lines_are_not_set ' + P1);
+    { const R = p.F.ezS().run.h1, keepP = R.got.plan, T = (nm) => { R.got.plan = { done: true, plan: { name: nm, disk_cap: 256e9, term: 'none', sites: 4 } }; return pl(); }; // Andy 02:30:五方案列、目前方案高亮(不分大小寫);不在五個裡照實寫、都不亮
+      const a = T('Pro'), b = T('pro'), c = T('START'), d = T(null); R.got.plan = keepP;
+      const row = (x) => (x.match(/<div class="eztiers"[^>]*>.*?<\/div>/) || [''])[0];
+      ok(row(a) === '<div class="eztiers" role="list" aria-label="方案"><span role="listitem" class="eztier">Go</span><span role="listitem" class="eztier">Plus</span><span role="listitem" class="eztier on" aria-current="true">Pro<small>目前方案</small></span><span role="listitem" class="eztier">Max</span><span role="listitem" class="eztier">Ultra</span></div>'
+        && b.includes('class="eztier on" aria-current="true">Pro<small>') && b.includes('<b class="ezpn">pro</b>') && c.includes('<b class="ezpn">START</b>') && !c.includes('eztier on') && !d.includes('eztier on') && /eztier"[^>]*>Ultra/.test(d), 'reason: ez_plan_tiers_current ' + row(a)); }
+    { const R = p.F.ezS().run.h1, n0 = ran().filter((x) => x.includes('"action":"plan"')).length; // ebab8 02:27:切到方案分頁,舊於 60 秒的方案重讀;60 秒內不重讀
+      p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { name: 'Max', disk_cap: 256e9, term: 'none', sites: 3 } } : { done: true, lines: [] });
+      R.gotAt = { plan: Date.now() }; await p.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'plan' } }) }); await tick(); await tick();
+      const n1 = ran().filter((x) => x.includes('"action":"plan"')).length;
+      R.gotAt = { plan: Date.now() - 61e3 }; await p.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'plan' } }) }); p.F.ezHtml(); await tick(); await tick(); P1 = pl();
+      ok(n1 === n0 && ran().filter((x) => x.includes('"action":"plan"')).length === n0 + 1 && P1.includes('<b class="ezpn">Max</b>'), 'reason: ez_plan_rereads_when_stale ' + P1); }
+    // 08de5 01:58 空狀態:用量一列都沒讀到 = 讀不到,不是 0.0 GB、不畫比例條;網站一個都沒有要說一句
+    p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: 256e9, sites: 'none', term: 'none' } } : { done: true, lines: [], sites: [], usage: [] }); Object.assign(p.F.ezS().run.h1.got, { sites: { sites: [{ domain: 'a.example.tw', state: 'running' }] }, usage: { usage: [] } }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); P1 = pl(); // 有站但用量沒讀到
+    ok(P1.includes('<span>磁碟</span><b>讀不到 / 256 GB</b>') && !P1.includes('ezbar') && !P1.includes('0.0 GB') && !P1.includes('<small>剩'), 'reason: ez_plan_no_usage_is_unread_not_zero ' + P1);
+    p.F.ezS().run.h1.ld = Object.assign({}, p.F.ezS().run.h1.ld, { usage: true }); P1 = pl(); delete p.F.ezS().run.h1.ld.usage;
+    ok(P1.includes('<span>磁碟</span><b>讀取中… / 256 GB</b>') && !P1.includes('讀不到 / 256 GB'), 'reason: ez_plan_usage_loading_not_unread ' + P1);
+    { const G0 = p.F.ezS().run.h1.got, sv = G0.sites, uv = G0.usage; G0.sites = { done: true, sites: [] }; G0.usage = { done: true, usage: [] }; const Z = pl(); G0.sites = sv; G0.usage = uv; // ebab8 02:11:0 個站 = 0 GB
+      ok(Z.includes('<span>磁碟</span><b>0 GB / 256 GB · 0%</b>') && !Z.includes('讀不到 / 256 GB'), 'reason: ez_plan_zero_sites_is_zero_gb ' + Z); }
+    p.F.ezS().run.h1.got.sites = { sites: [] };
+    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'sites' } }) }); h = p.F.ezHtml();
+    ok(h.includes('<div class="apn ezno">這台主機上還沒有網站</div>') && !h.includes('<ul class="ezl">') && !h.includes('class="ezsum"'), 'reason: ez_no_sites_says_so ' + h.slice(h.indexOf('ezseg'), h.indexOf('ezseg') + 500));
+    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'plan' } }) });
     { // 動作表(08de5 0b):沒表 / 表上沒有 / 寫入類 ⇒ 不畫分頁、不送
       const z = mk(); z.reply.ez2_host_run = { done: true, lines: [], sites: [] };
       z.F.ezS().list = [Object.assign({}, row, { actions: undefined })]; let x = z.F.ezHtml(); await tick(); await tick(); x = z.F.ezHtml();
@@ -5501,26 +5563,18 @@ lateChecks.push((async () => {
       const sent = z.calls.filter(([t]) => t === 'ez2_host_run').map(([, b]) => b.action);
       ok(sent.join() === 'sites' && x.includes('data-ezt="sites"') && !x.includes('data-ezt="use"') && !x.includes('data-ezt="plan"'), 'reason: ez_tabs_follow_action_table ' + sent.join());
     }
-    { // 單站 act(c2f0b 12-01 04:24):site:<主網域> 只送 sites 回過的;web / ssl / 版本 / 備份 三分;domain null 整列讀不到
-      const z = mk(), soonSsl = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
-      z.F.ezS().list = [Object.assign({}, row, { actions: ACTS.concat([{ name: 'site', arg: 'site', min_role: 'viewer', writes: false, finger: false, out: 'site' }]) })];
-      const SITE = { 'a.example.tw': { domain: 'a.example.tw', state: 'running', disk_used: 1e9, disk_size: 'none', mem_used: 5e8, mem_cap: 1e9, cpu_used: 100, cpu_cap: 1000, wp: '6.7.1', php: '8.3.12', backup: '2026-11-30', web: { code: 200, total_ms: 420, ttfb_ms: 180 }, ssl_until: '2027-02-01' },
-        'b.example.tw': { domain: 'b.example.tw', state: 'running', wp: 'unknown', php: null, backup: 'none', web: { code: 'timeout', total_ms: null, ttfb_ms: null }, ssl_until: soonSsl },
-        'c.example.tw': { domain: 'c.example.tw', state: 'stopped', wp: '6.7', php: '8.3', backup: null, web: { code: null, total_ms: null, ttfb_ms: null }, ssl_until: null },
-        'd.example.tw': { domain: 'd.example.tw', state: 'running', web: null, ssl_until: null },
-        'e.example.tw': { domain: null } };
-      z.reply.ez2_host_run = (b) => (b.action === 'sites' ? { done: true, lines: [], sites: Object.keys(SITE).map((domain) => ({ domain, state: 'running' })) } : b.action === 'site' ? { done: true, lines: [], site: SITE[b.site] } : { done: true, lines: [], usage: [], backup: [], plan: {} });
+    { // 點開一列只讀 usage(表上有 site 動作也不送單站 / 備份);站碼合 08de5 樣式才畫「用 AI 改這個站」data-ssopen,其他照未開放;用量 80 / 95 變色
+      const z = mk(); z.F.ezS().list = [Object.assign({}, row, { actions: ACTS.concat([{ name: 'site', arg: 'site', min_role: 'viewer', writes: false, finger: false, out: 'site' }]) })];
+      z.ssCode = vm.runInNewContext('(' + ws.match(/\n  const ssCode = (\(c\) => [^\n]+);\n/)[1] + ')'); // 頁面上同一層的 ssCode(08de5),測試切片外 ⇒ 照原文帶進來
+      z.reply.ez2_host_run = (b) => (b.action === 'sites' ? { done: true, lines: [], sites: [{ domain: 'a.example.tw', state: 'running', site_code: 'abcd2345' }, { domain: 'b.example.tw', state: 'running', site_code: 'Bad Code;' }] } : b.action === 'usage' ? { done: true, lines: [], usage: [{ domain: 'a.example.tw', disk_used: 9.5e9, disk_size: 1e10, mem_used: 0.8 * 2 ** 30, mem_cap: 2 ** 30, cpu_used: 100, cpu_cap: 1000 }] } : { done: true, lines: [], plan: {} });
       z.F.ezHtml(); for (let i = 0; i < 6; i++) await tick();
-      const pan = async (d) => { await z.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: d } }) }); await tick(); const x = z.F.ezHtml(); return x.slice(x.indexOf('class="ezsp"'), x.indexOf('class="ezsp"') + 1000); };
-      const runs = () => z.calls.filter(([t]) => t === 'ez2_host_run').map(([, b]) => JSON.stringify(b));
+      const runs = () => z.calls.filter(([t]) => t === 'ez2_host_run').map(([, b]) => b.action);
+      const pan = async (d) => { await z.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: d } }) }); await tick(); const x = z.F.ezHtml(), i = x.indexOf('>' + d + '<'); return x.slice(i, x.indexOf('</li>', i)); };
       let x = await pan('a.example.tw');
-      ok(runs().includes('{"id":"h1","action":"site","site":"a.example.tw"}') && !runs().some((r) => r.includes('"backup"')) && x.includes('<span>網站回應</span><b>200 · 0.42 秒(首位元組 0.18 秒)</b>') && x.includes('<span>憑證到期</span><b>2027-02-01</b>') && x.includes('WordPress 6.7.1 · PHP 8.3.12') && x.includes('<span>最近備份</span><b>2026-11-30</b>') && x.includes('CPU 10%'), 'reason: ez_site_act_fields ' + x);
-      x = await pan('b.example.tw'); ok(x.includes('<b>逾時(10 秒)</b>') && x.includes('class="ezkv warn"><span>憑證到期</span>') && x.includes('WordPress 讀不到 · PHP 讀不到') && x.includes('<b>還沒有備份紀錄</b>'), 'reason: ez_site_timeout_ssl_soon ' + x);
-      x = await pan('c.example.tw'); ok(x.includes('<span>網站回應</span><b>連不上</b>') && x.includes('<span>憑證到期</span><b>讀不到</b>') && x.includes('<span>最近備份</span><b>讀不到</b>'), 'reason: ez_site_down_ssl_unread ' + x);
-      x = await pan('d.example.tw'); ok(x.includes('<span>網站回應</span><b>這次沒量</b>'), 'reason: ez_site_web_not_measured ' + x);
-      x = await pan('e.example.tw'); ok(x.includes('<span>網站回應</span><b>讀不到</b>') && x.includes('WordPress 讀不到 · PHP 讀不到'), 'reason: ez_site_row_null_domain ' + x);
-      const n0 = runs().length; await z.F.ezRead('h1', 'site', { site: 'other.example.tw' }); await z.F.ezRead('h1', 'site', { site: 'a.example.tw; ls' }); await z.F.ezRead('h1', 'site'); ok(runs().length === n0, 'reason: ez_site_only_known_domains');
-      ok(['en', 'ja', 'ko'].every((l) => ['web', 'webTimeout', 'webDown', 'webSkip', 'ssl', 'ver'].every((k) => q0.F.EZ_W[l][k] && q0.F.EZ_W[l][k] !== q0.F.EZ_W['zh-TW'][k])), 'reason: ez_site_words_translated');
+      ok(!runs().includes('site') && !runs().includes('backup') && x.includes('<button type="button" class="k" data-ssopen="abcd2345">用 AI 改這個站</button>') && x.includes('<span>磁碟</span><b>9.5 / 10.0 GB</b></span><div class="ezbar bad"><i class="p10"></i></div>') && x.includes('<span>記憶體</span><b>0.8 / 1.0 GB</b></span><div class="ezbar warn"><i class="p8"></i></div>') && x.includes('<div class="ezbar"><i class="p1"></i></div>'), 'reason: ez_open_reads_usage_only_ai_button_levels ' + runs().join() + ' ' + x);
+      await z.F.ezRead('h1', 'site', { site: 'other.example.tw' }); await z.F.ezRead('h1', 'site', { site: 'a.example.tw; ls' }); await z.F.ezRead('h1', 'site'); ok(!runs().includes('site'), 'reason: ez_site_only_known_domains ' + runs().join()); // 動作表有 site,頁面不再用;名單外 / 壞網域 / 沒帶都不送
+      x = await pan('b.example.tw'); ok(!x.includes('data-ssopen') && /class="k ezsoon" disabled[^>]*>用 AI 改這個站/.test(x) && x.includes('<div class="ezms ezmsw">讀不到</div>'), 'reason: ez_bad_code_no_ai_button_missing_row_unread ' + x);
+      ok(['en', 'ja', 'ko'].every((l) => ['aiEdit', 'aiEditH', 'nSites', 'allRun', 'nStop', 'pUnset', 'pNameNone', 'qLeft', 'login', 'fingerNote'].every((k) => q0.F.EZ_W[l][k] && q0.F.EZ_W[l][k] !== q0.F.EZ_W['zh-TW'][k])) && q0.F.EZ_W['zh-TW'].login === '免密登入' && q0.F.EZ_W.en.login === 'Passwordless sign-in', 'reason: ez_r2_final_words_translated');
     }
     { // c2f0b 6a6e0367c3:動作表在 ez2_host_list 回應最上層,不在每台底下 —— 頁面要發給每一台
       const z = mk(); z.reply.ez2_host_list = { hosts: [Object.assign({}, row, { actions: undefined })], actions: ACTS }; z.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, lines: [], sites: [{ domain: 'a.example.tw', state: 'running' }] } : { done: true, lines: [] });
@@ -5534,16 +5588,16 @@ lateChecks.push((async () => {
       ok(n === 3 && x.includes('>a.example.tw<') && !x.includes('trm bad'), 'reason: ez_too_fast_retries ' + n);
       ok(['en', 'ja', 'ko'].every((l) => q0.F.EZ_W[l].e.ez2_too_fast && q0.F.EZ_W[l].e.ez2_too_fast !== q0.F.EZ_W['zh-TW'].e.ez2_too_fast) && q0.F.EZ_W['zh-TW'].e.ez2_too_fast === '稍等一下', 'reason: ez_too_fast_words');
     }
-    { // f163c M1:讀不到的磁碟不當 0 —— 合計 / 方案比例寫「至少」並報幾站讀不到(b 讀不到、c 在 sites 有但 usage 沒列)
+    { // f163c M1:讀不到的磁碟不當 0 —— 列上寫讀不到、方案比例寫「至少」並報幾站讀不到(b 讀不到、c 在 sites 有但 usage 沒列)
       const z = mk(); z.F.ezS().list = [row];
       z.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, lines: [], sites: ['a', 'b', 'c'].map((d) => ({ domain: d + '.example.tw', state: 'running' })) } : x.action === 'usage' ? { done: true, lines: [], usage: [{ domain: 'a.example.tw', disk_used: 6e9 }, { domain: 'b.example.tw', disk_used: null }] } : x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: 1e10, sites: 'none', term: 'none' } } : null);
       for (let i = 0; i < 4; i++) { z.F.ezHtml(); await tick(); await tick(); }
-      await z.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'use' } }) }); let x = z.F.ezHtml();
-      ok(x.includes('<b>至少 6.0 GB</b><span>整台磁碟合計</span><span class="ezsep">·</span><span>2 個站讀不到</span>'), 'reason: ez_disk_sum_unread_not_zero ' + x.slice(x.indexOf('ezstat'), x.indexOf('ezstat') + 300));
+      let x = z.F.ezHtml(); const lb = x.slice(x.indexOf('>b.example.tw<'), x.indexOf('</li>', x.indexOf('>b.example.tw<'))), lc = x.slice(x.indexOf('>c.example.tw<'), x.indexOf('</li>', x.indexOf('>c.example.tw<')));
+      ok(lb.includes('<span>磁碟</span><b>讀不到</b>') && lc.includes('<div class="ezms ezmsw">讀不到</div>'), 'reason: ez_disk_unread_not_zero ' + lb + lc);
       await z.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'plan' } }) }); await tick(); x = z.F.ezHtml();
-      ok(x.includes('至少 6.0 GB / 10.0 GB · 至少 60%(2 個站讀不到)'), 'reason: ez_plan_sum_marks_unread ' + x.slice(x.indexOf('ezplan'), x.indexOf('ezplan') + 1200));
+      ok(x.includes('至少 6.0 GB / 10.0 GB · 至少 60%(2 個站讀不到)') && !x.includes('<small>剩'), 'reason: ez_plan_sum_marks_unread ' + x.slice(x.indexOf('ezplan'), x.indexOf('ezplan') + 1200));
     }
-    ok(['en', 'ja', 'ko'].every((l) => ['tabPlan', 'pNone', 'pTerm', 'pCard', 'unread', 'cpuCore', 'atLeast', 'nUnread', 'stRun'].every((k) => mk({ lang: l }).F.EZ_W[l][k] && mk({ lang: l }).F.EZ_W[l][k] !== q0.F.EZ_W['zh-TW'][k])), 'reason: ez_r2_words_translated');
+    ok(['en', 'ja', 'ko'].every((l) => ['tabPlan', 'pUnset', 'pTerm', 'pCard', 'unread', 'cpuCore', 'atLeast', 'nUnread', 'stRun'].every((k) => mk({ lang: l }).F.EZ_W[l][k] && mk({ lang: l }).F.EZ_W[l][k] !== q0.F.EZ_W['zh-TW'][k])), 'reason: ez_r2_words_translated');
   }
   { // 批 1 通知(定稿第 13 / 16 節):授權 ≤ 3 天、磁碟 >= 80%;右下浮一次、右上留到按知道了;已讀記 localStorage
     const p = mk(), store = {}, pushed = []; p.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } }; p.ntPush = (o) => pushed.push(o);
@@ -5576,5 +5630,472 @@ lateChecks.push((async () => {
   ok(ws.includes("ez2_host_add: () => ['加入 Ez2 主機'") && !ws.includes("ez2_host_remove: (b) =>"), 'reason: ez_fingerprint_cards');
   ok(ws.includes("    { const z = document.querySelector('.ezbox'), r = z && z.getBoundingClientRect(); if (r && r.width && r.height) holes.push(gRect(r, 4)); }"), 'reason: ez_box_not_dimmed_by_the_guide');
   { const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(css.includes('.ezli{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;') && css.includes('.ezsb{flex:1 1 0;min-height:36px;') && css.includes('.ezacts .go,.ezacts .k{min-height:40px;') && css.includes('.ezmb{border:0;background:transparent;font:inherit;display:flex;align-items:center;justify-content:center;width:32px;height:32px;'), 'reason: ez_r2_touch_sizes'); }
+  // 代管網站生命週期（D 契約）:能力閘門、新增規劃→Hello→輪詢、封存兩次確認→不硬編期限→Hello→needs_recovery
+  {
+    const lc = mk({ acts: ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_create_plan', 'ez2_site_archive_plan', 'ez2_site_lifecycle_apply', 'ez2_site_lifecycle_status'] });
+    lc.F.ezS().list = [Object.assign({}, row, { actions: ACTS, site_ops: { create: true } })];
+    lc.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: [{ domain: 'shop.example.tw', state: 'running', site_code: 'jn-115', can_archive: true }, { domain: 'ro.example.tw', state: 'running', site_code: 'jn-116' }] } : { done: true });
+    lc.F.ezHtml(); await tick(); await tick();
+    await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: 'shop.example.tw' } }) });
+    const h0 = lc.F.ezHtml();
+    ok(h0.includes('data-ez="lcnew"') && h0.includes('data-ez="arch"') && h0.includes('data-ezsc="jn-115"'), 'reason: ez_lc_buttons_gated_by_capability');
+    { const keep = lc.reply.ez2_site_archive_plan; lc.reply.ez2_site_archive_plan = () => { throw Object.assign(new Error('x'), { body: { code: 'ez2_refused' } }); }; // 3e53b 02:1x:開關沒開 = gate 一種拒絕,翻成人話
+      await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'arch', ezid: 'h1', ezs: 'shop.example.tw', ezsc: 'jn-115' } }) });
+      const hr = lc.F.ezHtml(); lc.reply.ez2_site_archive_plan = keep; delete lc.F.ezS().run.h1.lc;
+      ok(hr.includes('主機沒有收這個動作：主機還沒開放開站 / 關站，或這個網域 / 站不在你的方案裡。沒有改任何東西。') && !lc.calls.some(([t]) => t.startsWith('fp:')), 'reason: ez_lc_gate_refused_says_not_open ' + hr); ok(!hr.includes('本人驗證金鑰沒有登記'), 'reason: ez_lc_plan_refused_no_key_line'); }
+    { const H = lc.F.ezS().list[0], keep = H.site_ops; // ebab8 02:11:aibd 只送 {zones};owner + 合法 zones 就畫開站鈕,viewer / 空 zones / 沒 site_ops 不畫
+      H.site_ops = { zones: ['zone.example'] }; const z1 = lc.F.ezHtml();
+      H.role = 'viewer'; const z2 = lc.F.ezHtml(); H.role = 'owner';
+      H.site_ops = { zones: [] }; const z3 = lc.F.ezHtml(); delete H.site_ops; const z4 = lc.F.ezHtml(); H.site_ops = keep;
+      ok(z1.includes('data-ez="lcnew"') && !z2.includes('data-ez="lcnew"') && !z3.includes('data-ez="lcnew"') && !z4.includes('data-ez="lcnew"'), 'reason: ez_lc_create_from_owner_zones'); }
+    await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: 'ro.example.tw' } }) });
+    ok(!lc.F.ezHtml().includes('data-ez="arch"'), 'reason: ez_lc_archive_hidden_without_can_archive');
+    await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: 'shop.example.tw' } }) });
+    // 新增網站：規劃不觸發 fingerAct，缺必要欄不給確認，齊備才可 apply 並於 succeeded 後重讀 sites；提示字依 zones 動態產生且不硬編客戶網域
+    await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) });
+    ok(lc.F.ezHtml().includes('placeholder="網域 / 子網域"'), 'reason: ez_lc_placeholder_fallback');
+    lc.F.ezS().list[0].site_ops.zones = ['zone.example'];
+    ok(lc.F.ezHtml().includes('placeholder="網域 / 子網域"') && !lc.F.ezHtml().includes('zone.example'), 'reason: ez_lc_placeholder_same_with_zones');
+    ok(ws.includes('h.site_ops.zones') && /siteDomPh:\s*'網域 \/ 子網域'/.test(ws) && !ws.includes('siteDomPhZone') && !/siteDomPh[^,]*\.(com|net|org|dev|io|tw|jp|kr)\b/i.test(ws), 'reason: ez_lc_no_hardcoded_customer_domain');
+    // 開站區域(20:40 契約):動作表上有 site-ops-zones 才送;頂層 zones 放到 h.site_ops.zones、壞值剔除;create_plan 成功回的頂層 zones 也採用;表上沒有就不送
+    {
+      const ZA = { name: 'site-ops-zones', arg: 'none', min_role: 'viewer', writes: false, finger: false, out: 'zones' };
+      const keepActs = lc.F.ezS().list[0].actions, keepRun = lc.reply.ez2_host_run;
+      delete lc.F.ezS().list[0].site_ops.zones; delete (lc.F.ezS().run.h1.got || {})['site-ops-zones'];
+      let n0 = lc.calls.filter(([t, x]) => t === 'ez2_host_run' && x && x.action === 'site-ops-zones').length;
+      await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) });
+      ok(lc.calls.filter(([t, x]) => t === 'ez2_host_run' && x && x.action === 'site-ops-zones').length === n0 && !lc.F.ezS().list[0].site_ops.zones, 'reason: ez_lc_zones_not_asked_without_action_row');
+      lc.F.ezS().list[0].actions = keepActs.concat([ZA]);
+      lc.reply.ez2_host_run = (x) => (x.action === 'site-ops-zones' ? { done: true, zones: ['Zone2.Example', 'bad zone', 7, '192.0.2.4', '10.0.0.7'] } : keepRun(x));
+      await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) });
+      ok(JSON.stringify(lc.F.ezS().list[0].site_ops.zones) === '["zone2.example"]' && lc.F.ezS().list[0].site_ops.create === true, 'reason: ez_lc_zones_from_host_run ' + JSON.stringify(lc.F.ezS().list[0].site_ops));
+      ok(lc.F.ezHtml().includes('placeholder="網域 / 子網域"') && !lc.F.ezHtml().includes('zone2.example'), 'reason: ez_lc_zones_not_in_placeholder');
+      lc.reply.ez2_host_run = (x) => (x.action === 'site-ops-zones' ? { done: true } : keepRun(x));
+      lc.F.ezS().list[0].site_ops.zones = ['keep.example'];
+      delete lc.F.ezS().run.h1.got['site-ops-zones'];
+      await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) });
+      ok(JSON.stringify(lc.F.ezS().list[0].site_ops.zones) === '["keep.example"]', 'reason: ez_lc_zones_missing_does_not_fill');
+      lc.reply.ez2_site_create_plan = { plan_id: 'pz', plan_sha256: 'shaz', expires_at: '2026-12-01T12:00:00Z', summary: { action: 'create', domain: 'a.zone3.example', preset: 'wp-std', dns_impact: 'A' }, zones: ['zone3.example'] };
+      lc.F.ezS().run.h1.lc.domain = 'a.zone3.example';
+      await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
+      ok(JSON.stringify(lc.F.ezS().list[0].site_ops.zones) === '["zone3.example"]', 'reason: ez_lc_zones_from_create_plan');
+      lc.F.ezS().list[0].actions = keepActs; lc.reply.ez2_host_run = keepRun; lc.F.ezS().list[0].site_ops.zones = ['zone.example'];
+      await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) });
+    }
+    lc.F.ezS().run.h1.lc.domain = 'new.example.tw';
+    lc.reply.ez2_site_create_plan = { plan_id: 'p0', plan_sha256: 'sha0', expires_at: '2026-12-01T12:00:00Z', summary: { action: 'create', domain: 'new.example.tw', preset: 'wp-std' } };
+    await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
+    ok(!lc.F.ezHtml().includes('data-ez="lcapply"'), 'reason: ez_lc_missing_summary_blocks_confirm');
+    lc.reply.ez2_site_create_plan = { plan_id: 'p1', plan_sha256: 'sha1', expires_at: '2026-12-01T12:00:00Z', summary: { action: 'create', domain: 'new.example.tw', preset: 'wp-std', dns_impact: 'A -> host' } };
+    await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
+    ok(!lc.calls.some(([t]) => t.startsWith('fp:')) && lc.F.ezHtml().includes('wp-std') && lc.F.ezHtml().includes('A -&gt; host'), 'reason: ez_lc_create_plan_without_hello');
+    { // ebab8 / Andy 04:2x:有效期寫本地時刻;aibd 送 unix 秒
+      const E0 = 1796152517, d = new Date(E0 * 1000), p = (n) => String(n).padStart(2, '0'), want = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+      const keepP = lc.F.ezS().run.h1.lc.plan; lc.F.ezS().run.h1.lc.plan = Object.assign({}, keepP, { expires_at: E0 }); const hx = lc.F.ezHtml();
+      lc.F.ezS().run.h1.lc.plan = Object.assign({}, keepP, { expires_at: '2026-12-01T12:00:00Z' }); const hi = lc.F.ezHtml(); const di = new Date(Date.parse('2026-12-01T12:00:00Z')), wi = `${di.getFullYear()}-${p(di.getMonth() + 1)}-${p(di.getDate())} ${p(di.getHours())}:${p(di.getMinutes())}`;
+      lc.F.ezS().run.h1.lc.plan = Object.assign({}, keepP, { expires_at: '2026-12-01' }); const hd = lc.F.ezHtml(); lc.F.ezS().run.h1.lc.plan = keepP;
+      ok(hx.includes('計畫有效至 ' + want) && hi.includes('計畫有效至 ' + wi) && hd.includes('計畫有效至 2026-12-01<'), 'reason: ez_lc_plan_expiry_local_time ' + want + ' | ' + (hx.match(/計畫有效至[^<]*/) || [''])[0]);
+    }
+    ok(lc.F.ezHtml().includes('<div class="apn ezhello">接下來跳出的 Hello / 指紋，是要新增網站 new.example.tw</div>'), 'reason: ez_lc_create_hello_line ' + lc.F.ezHtml());
+    lc.reply.ez2_site_lifecycle_apply = { operation_id: 'op1', state: 'queued' };
+    lc.reply.ez2_site_lifecycle_status = { operation_id: 'op1', state: 'succeeded', result: { site_code: 'jn-117', domain: 'new.example.tw' } };
+    await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcapply', ezid: 'h1' } }) });
+    await tick(); await tick();
+    ok(lc.calls.some(([t, b]) => t === 'fp:ez2_site_lifecycle_apply' && b.plan_id === 'p1') && lc.F.ezHtml().includes('已新增網站 new.example.tw'), 'reason: ez_lc_create_apply_and_succeeded');
+    { // 08de5 03:38:apply 後第一次 status 撞同卡 1 秒一次(429 ez2_too_fast)⇒ 再等、不停輪詢、不寫錯;第二次 succeeded 才收尾
+      const keepS = lc.reply.ez2_site_lifecycle_status; let n429 = 0;
+      lc.reply.ez2_site_lifecycle_status = (x) => { if (n429++ === 0) throw Object.assign(new Error('x'), { body: { code: 'ez2_too_fast' } }); return { operation_id: x.operation_id, state: 'succeeded', result: { site_code: 'jn-118', domain: 'slow.example.tw' } }; };
+      lc.reply.ez2_site_lifecycle_apply = { operation_id: 'op429', state: 'queued' };
+      lc.reply.ez2_site_create_plan = { plan_id: 'p429', plan_sha256: 'sha429', expires_at: '2026-12-01T12:00:00Z', summary: { action: 'create', domain: 'slow.example.tw', preset: 'wp-std', dns_impact: 'A' } };
+      await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) }); lc.F.ezS().run.h1.lc.domain = 'slow.example.tw';
+      await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
+      await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcapply', ezid: 'h1' } }) });
+      for (let i = 0; i < 40 && !lc.F.ezHtml().includes('已新增網站 slow.example.tw'); i++) await new Promise((r) => setTimeout(r, 100));
+      const h429 = lc.F.ezHtml(); lc.reply.ez2_site_lifecycle_status = keepS;
+      ok(n429 === 2 && h429.includes('已新增網站 slow.example.tw') && !h429.includes('稍等') && !(lc.F.ezS().run.h1.lc || {}).err, 'reason: ez_lc_poll_waits_through_too_fast n=' + n429 + ' ' + h429.slice(0, 300));
+      ok(ws.includes('for (const t0 = Date.now(); Date.now() - t0 < 900e3;) {') && !/for \(let n = 0; n < 90; n\+\+\) \{\n        const gap/.test(ws), 'reason: ez_lc_poll_limit_is_15_minutes');
+      { // ebab8 03:4x:apply 403 forbidden 在跳 Hello 前就拒 ⇒ 照 reason 說人話;不認得的 reason 照舊
+        const keepA = lc.reply.ez2_site_lifecycle_apply, said = {};
+        for (const [k, body] of [['key', { code: 'forbidden', reason: 'owner_key_needed' }], ['lim', { code: 'forbidden', reason: 'pair_touch_limited', retry_hms: '03:52:10' }], ['badt', { code: 'forbidden', reason: 'pair_touch_limited', retry_hms: '<b>x</b>' }], ['busy', { code: 'forbidden', reason: 'pair_touch_busy' }], ['off', { code: 'forbidden', reason: 'owner_check_unavailable' }], ['other', { code: 'forbidden', reason: 'category_not_for_page' }]]) {
+          lc.reply.ez2_site_lifecycle_apply = Object.assign(new Error('x'), { body });
+          await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) }); lc.F.ezS().run.h1.lc.domain = 'slow.example.tw';
+          await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
+          await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcapply', ezid: 'h1' } }) });
+          said[k] = String((lc.F.ezS().run.h1.lc || {}).err || '');
+        }
+        lc.reply.ez2_site_lifecycle_apply = keepA;
+        ok(said.key.startsWith('這台電腦還沒有能簽章的本人驗證金鑰') && said.key.includes('請先按「啟用本人驗證」') && ws.includes("okInit: '啟用本人驗證'") && ws.includes('First press "Turn on owner check"') && ws.includes("okInit: 'Turn on owner check'") && said.off.startsWith('這台電腦的本人驗證現在用不了') && said.lim.includes('請在 03:52:10 之後再按一次') && said.badt.includes('什麼都沒送出。再按一次') && !said.badt.includes('<b>') && said.busy.startsWith('已經有一個 Hello 視窗') && !said.other.includes('本人驗證金鑰') && !said.other.includes('Hello 次數'), 'reason: ez_lc_forbidden_says_reason ' + JSON.stringify(said));
+        ok((ws.match(/siteKeyNeeded: '/g) || []).length === 4 && (ws.match(/siteHelloLimit: '[^']*\{x\}/g) || []).length === 4 && (ws.match(/siteHelloAt: '[^']*\{x\}/g) || []).length === 4 && (ws.match(/siteHelloBusy: '/g) || []).length === 4 && (ws.match(/siteOwnerOff: '/g) || []).length === 4, 'reason: ez_lc_forbidden_words_four_languages');
+      }
+      ok(ws.includes("if (ezCodeOf(e) === 'ez2_too_fast') continue; throw e;") && ws.includes("L.confirm2 = false; ezLcSaveOp(id, op); R.at = Date.now();"), 'reason: ez_lc_poll_spaced_per_card'); // 第二輪合併:golive 也有同一段,這裡只認 apply 那處
+    }
+    // 自有網域 DNS 步驟(Andy 20:5x 三更正 / ebab8 20:55 TXT):create_plan 的 dns_target + verify_txt 留到完成;卡上一次顯示 A 與 TXT 兩條;表上有 site-dns-check 才有「檢查 DNS」;沒指到寫還沒指過來;live 才寫已上線
+    {
+      const DA = { name: 'site-dns-check', arg: 'site', min_role: 'viewer', writes: false, finger: false, out: 'dns' };
+      const keepActs = lc.F.ezS().list[0].actions, keepRun = lc.reply.ez2_host_run, TV = 'abcdefghijklmnop0123456789ABCDEF';
+      const OK_TXT = { name: '_ez2-verify.own.example', value: TV }, NAMES = ['own.example', 'www.own.example'];
+      let opn = 0;
+      const go = async (plan, res, st) => {
+        const op = 'opd' + (++opn);
+        lc.reply.ez2_site_create_plan = Object.assign({ plan_id: 'pd', plan_sha256: 'shad', expires_at: '2026-12-01T12:00:00Z', summary: { action: 'create', domain: 'own.example', preset: 'wp-std', dns_impact: 'A' } }, plan);
+        lc.reply.ez2_site_lifecycle_apply = { operation_id: op, state: 'queued' };
+        lc.reply.ez2_site_lifecycle_status = { operation_id: op, state: st || 'succeeded', result: Object.assign({ site_code: 'jn-120', domain: 'own.example' }, res) };
+        if (lc.F.ezS().run.h1.got) delete lc.F.ezS().run.h1.got['site-dns-check:own.example'];
+        await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) });
+        lc.F.ezS().run.h1.lc.domain = 'own.example';
+        await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
+        await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcwwwgo', ezid: 'h1' } }) });
+        await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcapply', ezid: 'h1' } }) });
+        await tick(); await tick();
+        return lc.F.ezHtml();
+      };
+      let h = await go({ dns_target: '192.0.2.7', dns_names: NAMES, verify_txt: OK_TXT }, {});
+      ok(h.includes('把 own.example / www.own.example 的 A 記錄指到 192.0.2.7') && h.includes('再加一筆 TXT 記錄：名稱 _ez2-verify.own.example，值 ' + TV), 'reason: ez_dns_plan_a_and_txt_shown');
+      ok(!h.includes('data-ez="lcdns"'), 'reason: ez_dns_no_button_without_row');
+      // 6770f 22:04:create_plan 只帶 dns_target + verify_txt,dns_names 在 status 結果;狀態 waiting_dns 也要收尾畫 DNS 步驟
+      h = await go({ dns_target: '192.0.2.7', verify_txt: OK_TXT }, { dns_names: NAMES }, 'waiting_dns');
+      ok(h.includes('<div class="apn">站已建好，還沒上線：等你把 DNS 指過來</div>') && !h.includes('已新增網站 own.example') && !h.includes('<div class="trm ok">') && h.includes('把 own.example / www.own.example 的 A 記錄指到 192.0.2.7') && h.includes('TXT 記錄') && !h.includes('執行中'), 'reason: ez_dns_waiting_dns_state_finishes');
+      h = await go({ dns_target: '192.0.2.7', dns_names: NAMES, verify_txt: { name: '_ez2-verify.other.example', value: TV } }, {});
+      ok(h.includes('A 記錄指到 192.0.2.7') && !h.includes('TXT 記錄'), 'reason: ez_dns_txt_name_must_match');
+      for (const bad of ['_acme-challenge.own.example', 'own.example', 'x_ez2-verify.own.example']) {
+        h = await go({ dns_target: '192.0.2.7', dns_names: NAMES, verify_txt: { name: bad, value: TV } }, {});
+        ok(h.includes('A 記錄指到 192.0.2.7') && !h.includes('TXT 記錄'), 'reason: ez_dns_txt_same_domain_wrong_prefix ' + bad);
+      }
+      h = await go({ dns_target: '192.0.2.7', dns_names: NAMES, verify_txt: { name: '_ez2-verify.own.example', value: 'short"<b>' } }, {});
+      ok(h.includes('A 記錄指到 192.0.2.7') && !h.includes('TXT 記錄'), 'reason: ez_dns_txt_value_shape');
+      h = await go({ dns_target: '999.0.2.7', dns_names: NAMES, verify_txt: OK_TXT }, {});
+      ok(!h.includes('A 記錄') && !h.includes('999.0.2.7'), 'reason: ez_dns_bad_target_shows_nothing');
+      h = await go({ dns_target: '192.0.2.7', dns_names: NAMES, verify_txt: OK_TXT }, { dns_target: '192.0.2.9' });
+      ok(h.includes('A 記錄指到 192.0.2.9') && !h.includes('192.0.2.7'), 'reason: ez_dns_result_target_wins');
+      lc.F.ezS().list[0].actions = keepActs.concat([DA]);
+      let G = { done: true, dns: [{ name: 'own.example', ok: true }, { name: 'www.own.example', ok: false }], live: false };
+      lc.reply.ez2_host_run = (x) => (x.action === 'site-dns-check' ? G : keepRun(x));
+      h = await go({ dns_target: '192.0.2.7', dns_names: NAMES, verify_txt: OK_TXT }, {});
+      ok(h.includes('data-ez="lcdns"') && !h.includes('DNS 還沒指過來'), 'reason: ez_dns_button_with_row');
+      const n0 = lc.calls.length;
+      await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcdns', ezid: 'h1' } }) });
+      const sent = lc.calls.slice(n0).filter(([t, x]) => t === 'ez2_host_run' && x && x.action === 'site-dns-check');
+      ok(sent.length === 1 && JSON.stringify(sent[0][1]) === '{"id":"h1","action":"site-dns-check","site":"own.example"}', 'reason: ez_dns_check_sends_site ' + JSON.stringify(sent));
+      h = lc.F.ezHtml();
+      ok(h.includes('own.example：已指到') && h.includes('www.own.example：還沒指到') && h.includes('DNS 還沒指過來；明天起可改用 Cloudflare 權杖自動設定') && h.includes('data-ez="lcdns"') && !h.includes('網站已上線'), 'reason: ez_dns_check_rows_not_yet');
+      G = { done: true, dns: [{ name: 'own.example', ok: true }, { name: 'www.own.example', ok: true }], live: true };
+      await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcdns', ezid: 'h1' } }) });
+      h = lc.F.ezHtml();
+      ok(h.includes('網站已上線') && !h.includes('data-ez="lcdns"') && !h.includes('DNS 還沒指過來'), 'reason: ez_dns_live');
+      lc.F.ezS().list[0].actions = keepActs; lc.reply.ez2_host_run = keepRun;
+      ok(['domain_ip_literal', 'domain_platform_zone', 'domain_public_suffix', 'custom_domain_off', 'dns_txt_not_ready', 'dns_not_reaching', 'cert_failed', 'cert_backoff', 'health_failed', 'platform_not_shielded', 'domain_taken', 'dns_name_taken', 'siteCreatedWaitDns', 'siteDnsTodo', 'siteDnsTxt', 'siteDnsNotYet', 'siteDnsCheck', 'siteWaitDns', 'siteWwwAsk', 'siteWwwBoth', 'siteWwwBothH', 'siteWwwOnly', 'siteWwwOnlyH', 'siteWwwBack', 'siteWwwGo', 'siteWwwPending', 'siteCopyA', 'siteCopyTxtN', 'siteCopyTxtV', 'siteCopyFail', 'siteDnsAOk', 'siteDnsANo', 'siteDnsTxtOk', 'siteDnsTxtNo', 'siteDnsWhyMissing', 'siteDnsWhyWrong', 'siteDnsWhyOne', 'siteDnsWhyErr', 'siteDnsProxy', 'siteGolive', 'siteGoliveRun'].every((k) => ws.split(k + ': \'').length === 5) && /v === 'waiting_dns' \? ezW\('siteWaitDns'\)/.test(ws) && ws.split("ezW('siteDnsTodo'").length === 2, 'reason: ez_dns_words_four_langs');
+      // 12-02 自有網域分流 + 根網域 www 確認 + DNS 複製鈕 + a_ok/txt_ok + 上線鈕
+      {
+        for (const pzDom of ['sub.zone.example', 'zone.example']) {
+          const nPlan0 = lc.calls.length;
+          lc.F.ezS().list[0].site_ops.zones = ['zone.example'];
+          lc.reply.ez2_site_create_plan = { plan_id: 'pz2', plan_sha256: 'shaz2', expires_at: '2026-12-01T12:00:00Z', summary: { action: 'create', domain: pzDom, preset: 'wp-std', dns_impact: 'A' } };
+          await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) });
+          lc.F.ezS().run.h1.lc.domain = pzDom;
+          await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
+          ok(lc.calls.slice(nPlan0).some(([t, x]) => t === 'ez2_site_create_plan' && x && x.domain === pzDom && !x.www_mode) && !lc.F.ezHtml().includes('data-ez="lcwwwgo"'), 'reason: ez_platform_zone_skips_www_prompt ' + pzDom);
+        }
+
+        const nSub0 = lc.calls.length;
+        lc.reply.ez2_site_create_plan = { plan_id: 'psub', plan_sha256: 'shasub', expires_at: '2026-12-01T12:00:00Z', summary: { action: 'create', domain: 'www.own.example', preset: 'wp-std', dns_impact: 'A' } };
+        await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) });
+        lc.F.ezS().run.h1.lc.domain = 'www.own.example';
+        await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
+        ok(lc.calls.slice(nSub0).some(([t, x]) => t === 'ez2_site_create_plan' && x && x.domain === 'www.own.example' && !x.www_mode) && !lc.F.ezHtml().includes('data-ez="lcwwwgo"'), 'reason: ez_www_subdomain_skips_www_prompt');
+
+        const nRoot0 = lc.calls.length;
+        await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) });
+        lc.F.ezS().run.h1.lc.domain = 'own.example';
+        await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
+        ok(!lc.calls.slice(nRoot0).some(([t]) => t === 'ez2_site_create_plan'), 'reason: ez_root_domain_waits_for_www_confirm');
+        const wh = lc.F.ezHtml();
+        ok(wh.includes('data-ez="lcwwwgo"') && wh.includes('www.own.example') && wh.includes('自動轉址到 own.example') && wh.includes('不啟用 www.own.example'), 'reason: ez_root_domain_www_prompt_copy');
+        await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcwwwback', ezid: 'h1' } }) });
+        ok(!lc.F.ezHtml().includes('data-ez="lcwwwgo"') && lc.F.ezHtml().includes('data-ez="lcplan"'), 'reason: ez_www_back_returns_to_input');
+        await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
+        await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcwww', ezid: 'h1', ezv: 'apex_only' } }) });
+        const nGo0 = lc.calls.length;
+        lc.reply.ez2_site_create_plan = { plan_id: 'papex', plan_sha256: 'shaapex', expires_at: '2026-12-01T12:00:00Z', summary: { action: 'create', domain: 'own.example', preset: 'wp-std', dns_impact: 'A' } };
+        await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcwwwgo', ezid: 'h1' } }) });
+        ok(lc.calls.slice(nGo0).some(([t, x]) => t === 'ez2_site_create_plan' && x && x.domain === 'own.example' && !('www_mode' in x)), 'reason: ez_www_confirm_submits_without_unknown_field');
+
+        // M2 + L1: 有 ez2_site_create_plan_www 能力才送 www_mode；www_mode_required 補問、www_mode_not_root 重送
+        const kWww = mk({ acts: ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_create_plan', 'ez2_site_create_plan_www', 'ez2_site_lifecycle_apply', 'ez2_site_lifecycle_status'] });
+        kWww.F.ezS().list = [Object.assign({}, row, { actions: ACTS, site_ops: { create: true, zones: ['zone.example'] } })];
+        kWww.F.ezS().run.h1 = { got: { sites: { done: true, sites: [] } } };
+        kWww.reply.ez2_host_run = { done: true, zones: ['zone.example'] };
+        kWww.reply.ez2_site_create_plan = { plan_id: 'pw', plan_sha256: 'shaw', expires_at: '2026-12-01T12:00:00Z', summary: { action: 'create', domain: 'own.example', preset: 'wp-std', dns_impact: 'A' } };
+        await kWww.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) });
+        kWww.F.ezS().run.h1.lc.domain = 'own.example';
+        await kWww.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
+        ok(!kWww.F.ezHtml().includes('主機開放後才生效'), 'reason: ez_www_pending_hidden_when_supported');
+        await kWww.F.ezClick({ closest: () => ({ dataset: { ez: 'lcwww', ezid: 'h1', ezv: 'apex_only' } }) });
+        await kWww.F.ezClick({ closest: () => ({ dataset: { ez: 'lcwwwgo', ezid: 'h1' } }) });
+        ok(kWww.calls.some(([t, x]) => t === 'ez2_site_create_plan' && x && x.www_mode === 'apex_only'), 'reason: ez_www_mode_sent_when_supported');
+        kWww.reply.ez2_site_create_plan = Object.assign(new Error('req'), { body: { code: 'www_mode_required' } });
+        await kWww.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) });
+        kWww.F.ezS().run.h1.lc.domain = 'sub.own.example';
+        await kWww.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
+        ok(kWww.F.ezHtml().includes('data-ez="lcwwwgo"') && !kWww.F.ezHtml().includes('trm bad'), 'reason: ez_www_mode_required_opens_prompt');
+
+        const kGo = mk({ acts: ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_create_plan', 'ez2_site_lifecycle_apply', 'ez2_site_lifecycle_status', 'ez2_site_golive'] });
+        kGo.F.ezS().list = [Object.assign({}, row, { actions: ACTS.concat([DA]), site_ops: { create: true, zones: ['zone.example'] } })];
+        const GO = [{ domain: 'own.example', state: 'running', site_code: 'abcd2345', can_golive: true }]; // 6770f 12:4x:閘 golive <網域> <碼> yes → aibd can_golive
+        kGo.F.ezS().run.h1 = { got: { sites: { done: true, sites: GO } } };
+        kGo.reply.ez2_site_create_plan = { plan_id: 'pgo', plan_sha256: 'shago', expires_at: '2026-12-01T12:00:00Z', summary: { action: 'create', domain: 'own.example', preset: 'wp-std', dns_impact: 'A' }, dns_target: '192.0.2.7', dns_names: NAMES, verify_txt: OK_TXT };
+        kGo.reply.ez2_site_lifecycle_apply = { operation_id: 'opgo', state: 'queued' };
+        kGo.reply.ez2_site_lifecycle_status = { operation_id: 'opgo', state: 'waiting_dns', result: { site_code: 'jn-121', domain: 'own.example' } };
+        kGo.reply.ez2_host_run = (x) => (x.action === 'site-dns-check' ? { done: true, a_ok: true, txt_ok: false, txt_why: 'one_resolver', a_names_missing: ['www.own.example'], ready: false, live: false } : { done: true, sites: GO });
+        const copied = [], ss = new Map();
+        const ssObj = { getItem: (k) => (ss.has(k) ? ss.get(k) : null), setItem: (k, v) => ss.set(k, String(v)), removeItem: (k) => ss.delete(k) };
+        kGo.navigator = { clipboard: { writeText: async (s) => { copied.push(s); } } };
+        kGo.sessionStorage = ssObj;
+        await kGo.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) });
+        kGo.F.ezS().run.h1.lc.domain = 'own.example';
+        await kGo.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
+        await kGo.F.ezClick({ closest: () => ({ dataset: { ez: 'lcwwwgo', ezid: 'h1' } }) });
+        await kGo.F.ezClick({ closest: () => ({ dataset: { ez: 'lcapply', ezid: 'h1' } }) });
+        await tick(); await tick();
+        let dh = kGo.F.ezHtml();
+        ok(dh.includes('data-ez="lccp"') && dh.includes('data-ezcp="a"') && dh.includes('data-ezcp="txtn"') && dh.includes('data-ezcp="txtv"') && dh.includes('data-ez="lcgolive"'), 'reason: ez_dns_copy_and_golive_buttons_shown');
+        await kGo.F.ezClick({ closest: () => ({ dataset: { ez: 'lccp', ezid: 'h1', ezcp: 'a' } }) });
+        await kGo.F.ezClick({ closest: () => ({ dataset: { ez: 'lccp', ezid: 'h1', ezcp: 'txtn' } }) });
+        await kGo.F.ezClick({ closest: () => ({ dataset: { ez: 'lccp', ezid: 'h1', ezcp: 'txtv' } }) });
+        ok(copied[0] === '192.0.2.7' && copied[1] === '_ez2-verify.own.example' && copied[2] === TV && kGo.F.ezHtml().includes('已複製'), 'reason: ez_dns_copy_writes_clipboard');
+        kGo.navigator = { clipboard: { writeText: async () => { throw new Error('denied'); } } };
+        await kGo.F.ezClick({ closest: () => ({ dataset: { ez: 'lccp', ezid: 'h1', ezcp: 'a' } }) });
+        ok(kGo.F.ezHtml().includes('複製沒成功，請手動選取複製'), 'reason: ez_dns_copy_fail_shows_hint');
+        await kGo.F.ezClick({ closest: () => ({ dataset: { ez: 'lcdns', ezid: 'h1' } }) });
+        dh = kGo.F.ezHtml();
+        ok(dh.includes('A 記錄：已指到') && dh.includes('TXT 驗證：還沒讀到') && dh.includes('只有一部分的 DNS 看到') && dh.includes('www.own.example：還沒指到') && dh.includes('DNS 還沒指過來'), 'reason: ez_dns_separate_a_txt_ok');
+        // L2: 真重新整理（全新 mk 實例共享同份 sessionStorage），卡在且不留舊檢查結果
+        const kRef = mk({ acts: ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_create_plan', 'ez2_site_lifecycle_apply', 'ez2_site_lifecycle_status', 'ez2_site_golive'] });
+        kRef.sessionStorage = ssObj;
+        kRef.F.ezS().list = [Object.assign({}, row, { actions: ACTS.concat([DA]), site_ops: { create: true, zones: ['zone.example'] } })];
+        kRef.F.ezS().run.h1 = { got: { sites: { done: true, sites: GO } } };
+        const rh = kRef.F.ezHtml();
+        ok(rh.includes('data-ez="lccp"') && rh.includes('data-ez="lcgolive"') && !rh.includes('A 記錄：已指到'), 'reason: ez_dns_card_persists_across_refresh');
+        // ebab8 12:20 / 6770f 12:4x:上線鈕只看主機每站的 can_golive;主機說 no、沒那列、別的站說 yes,都只畫「上線 · 即將開放」,按也不送
+        for (const [nm, sites] of [['no', [{ domain: 'own.example', state: 'running', site_code: 'abcd2345', can_golive: false }]], ['none', []], ['other', [{ domain: 'own.example', state: 'running', site_code: 'abcd2345' }, { domain: 'other.example', state: 'running', site_code: 'efgh2345', can_golive: true }]], ['notbool', [{ domain: 'own.example', state: 'running', site_code: 'abcd2345', can_golive: 'yes' }]]]) {
+          kRef.F.ezS().run.h1.got.sites = { done: true, sites }; kRef.reply.ez2_host_run = () => ({ done: true, sites });
+          const nh = kRef.F.ezHtml(), n0 = kRef.calls.length;
+          ok(!nh.includes('data-ez="lcgolive"') && /class="k ezsoon" disabled[^>]*>上線<small>/.test(nh) && nh.includes('data-ez="lccp"'), 'reason: ez_golive_soon_without_host_yes ' + nm);
+          await kRef.F.ezClick({ closest: () => ({ dataset: { ez: 'lcgolive', ezid: 'h1' } }) });
+          await tick(); await tick();
+          ok(!kRef.calls.slice(n0).some(([t]) => t === 'fp:ez2_site_golive'), 'reason: ez_golive_click_without_host_yes_not_sent ' + nm);
+        }
+        kRef.F.ezS().run.h1.got.sites = { done: true, sites: GO };
+        ok(kRef.F.ezCanGo(kRef.F.ezS().run.h1, 'OWN.example') === true && kRef.F.ezCanGo(kRef.F.ezS().run.h1, '') === false, 'reason: ez_golive_host_yes_by_domain');
+        { const kNoAct = mk({ acts: ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_create_plan', 'ez2_site_lifecycle_apply', 'ez2_site_lifecycle_status'] }); ok(kNoAct.F.ezCanGo({ got: { sites: { sites: GO } } }, 'own.example') === false, 'reason: ez_golive_needs_the_act_too'); }
+        // 自有網域的 www 選項只看主機自己說的 custom_domain,不因 aibd 認得 golive 就當開放
+        ok(kGo.F.ezCanWww({ site_ops: { custom_domain: true } }) === true && kGo.F.ezCanWww({ site_ops: { custom_domain: false } }) === false && kGo.F.ezCanWww({ site_ops: {} }) === false && kGo.F.ezCanWww(null) === false, 'reason: ez_www_follows_host_custom_domain');
+        ok(kGo.F.EZ_W['zh-TW'].e.golive_not_ready.includes('上線還沒開放') && kGo.F.EZ_W['zh-TW'].e.golive_not_ready.includes('沒有被動到') && ['en', 'ja', 'ko'].every((l) => typeof kGo.F.EZ_W[l].e.golive_not_ready === 'string' && typeof kGo.F.EZ_W[l].siteGoliveS === 'string'), 'reason: ez_golive_not_ready_words');
+        // M1 + L2: golive 回 {done:true, state:'running'} 不得寫「網站已上線」、DNS 卡要還在；重新整理後接回輪詢仍帶 DNS 卡，到 succeeded 才算上線
+        kGo.reply.ez2_site_golive = { operation_id: 'opg1', state: 'running', done: true };
+        kGo.reply.ez2_site_lifecycle_status = { operation_id: 'opg1', state: 'running' };
+        const nLive0 = kGo.calls.length;
+        await kGo.F.ezClick({ closest: () => ({ dataset: { ez: 'lcgolive', ezid: 'h1' } }) });
+        const ghRun = kGo.F.ezHtml();
+        ok(kGo.calls.slice(nLive0).some(([t, x]) => t === 'fp:ez2_site_golive' && x && x.host_id === 'h1' && x.domain === 'own.example') && !ghRun.includes('網站已上線') && ghRun.includes('上線中（申請憑證約 1–2 分）') && ghRun.includes('data-ez="lccp"'), 'reason: ez_golive_running_not_marked_live');
+        kGo.reply.ez2_site_lifecycle_status = { operation_id: 'opg1', state: 'succeeded' };
+        const ssRef = new Map([['ez2_lc_op:h1', JSON.stringify({ host_id: 'h1', operation_id: 'opg1', action: 'golive' })], ['ez2_lc_dns:h1', ss.get('ez2_lc_dns:h1')]]);
+        const kGoRef = mk({ acts: ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_create_plan', 'ez2_site_lifecycle_apply', 'ez2_site_lifecycle_status', 'ez2_site_golive'] });
+        kGoRef.sessionStorage = { getItem: (k) => (ssRef.has(k) ? ssRef.get(k) : null), setItem: (k, v) => ssRef.set(k, String(v)), removeItem: (k) => ssRef.delete(k) };
+        kGoRef.F.ezS().list = [Object.assign({}, row, { actions: ACTS.concat([DA]), site_ops: { create: true, zones: ['zone.example'] } })];
+        kGoRef.F.ezS().run.h1 = { got: { sites: { done: true, sites: GO } } };
+        kGoRef.reply.ez2_site_lifecycle_status = { operation_id: 'opg1', state: 'succeeded' };
+        kGoRef.reply.ez2_host_run = { done: true, sites: GO };
+        const ghRef = kGoRef.F.ezHtml();
+        ok(ghRef.includes('上線中（申請憑證約 1–2 分）') && ghRef.includes('data-ez="lccp"'), 'reason: ez_golive_refresh_keeps_dns_card');
+        await tick(); await new Promise((r) => setTimeout(r, 1200));
+        for (let i = 0; i < 20 && !kGoRef.F.ezHtml().includes('網站已上線'); i++) await new Promise((r) => setTimeout(r, 100));
+        ok(kGoRef.F.ezHtml().includes('網站已上線') && !kGoRef.F.ezHtml().includes('data-ez="lcgolive"'), 'reason: ez_dns_golive_finger_act_and_live');
+        // 第二輪合併(ebab8 05:45 / fc7f9 MERGE-lcop):重新整理後接回 golive 操作，完成時是上線字、不是開站字;不認得的 action 不帶
+        const reLc = async (action) => {
+          const sm = new Map([['ez2_lc_op:h1', JSON.stringify({ host_id: 'h1', operation_id: 'opr1', action })]]);
+          const k = mk({ acts: ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_create_plan', 'ez2_site_lifecycle_apply', 'ez2_site_lifecycle_status', 'ez2_site_golive'] });
+          k.sessionStorage = { getItem: (x) => (sm.has(x) ? sm.get(x) : null), setItem: (x, v) => sm.set(x, String(v)), removeItem: (x) => sm.delete(x) };
+          k.F.ezS().list = [Object.assign({}, row, { actions: ACTS.concat([DA]), site_ops: { create: true, zones: ['zone.example'] } })];
+          k.F.ezS().run.h1 = { got: { sites: { done: true, sites: [] } } };
+          k.reply.ez2_host_run = () => ({ done: true, sites: [] });
+          k.reply.ez2_site_lifecycle_status = { operation_id: 'opr1', state: 'succeeded', result: { domain: 'own.example' } };
+          k.F.ezHtml();
+          for (let i = 0; i < 30 && !/網站已上線|已新增網站/.test(k.F.ezHtml()); i++) await new Promise((r) => setTimeout(r, 100));
+          return { h: k.F.ezHtml(), op: k.F.ezS().run.h1.lc && k.F.ezS().run.h1.lc.op };
+        };
+        { const g = await reLc('golive'); ok(g.h.includes('網站已上線') && !g.h.includes('已新增網站'), 'reason: ez_lc_reload_golive_stays_golive ' + g.h); }
+        { const z = await reLc('zzz'); ok(z.op && z.op.action !== 'zzz' && !z.h.includes('網站已上線'), 'reason: ez_lc_reload_unknown_action_dropped ' + JSON.stringify(z.op)); }
+      }
+    }
+    // 啟用本人驗證(Andy 21:2x):aibd 有 owner_key_status + owner_key_init 才畫;沒鑰匙才有鈕;按鈕走 fingerAct;成功畫指紋;狀態讀不到不畫鈕
+    {
+      const sitesRun = lc.reply.ez2_host_run, OKA = ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_create_plan', 'ez2_site_lifecycle_apply', 'owner_key_status', 'owner_key_init'];
+      const FA = 'SHA256:' + 'A'.repeat(43), FB = 'SHA256:' + 'B'.repeat(42) + 'Q';
+      const okmk = async (status, acts) => { const k = mk({ acts: acts || OKA }); k.F.ezS().list = [Object.assign({}, row, { actions: ACTS })]; k.reply.ez2_host_run = sitesRun; k.reply.owner_key_status = status; k.F.ezHtml(); await tick(); await tick(); return k; };
+      const okClick = (k) => k.F.ezClick({ closest: () => ({ dataset: { ez: 'okinit' } }) });
+      ok(!lc.F.ezHtml().includes('data-ez="okinit"') && !lc.calls.some(([t]) => t === 'owner_key_status'), 'reason: ez_ok_hidden_without_acts');
+      // 還沒有任何主機卡(Andy 在 andywin 22:34):盒子最上面就有「啟用本人驗證」,只一處
+      {
+        const k0 = mk({ acts: OKA }); k0.F.ezS().list = []; k0.reply.owner_key_status = { present: false };
+        k0.F.ezHtml(); await tick(); await tick();
+        const h0 = k0.F.ezHtml();
+        ok(h0.split('data-ez="okinit"').length === 2 && h0.indexOf('data-ez="okinit"') < h0.indexOf('data-ez="open"'), 'reason: ez_ok_shown_with_no_card');
+      }
+      let k = await okmk({ present: false }, OKA.filter((a) => a !== 'owner_key_init'));
+      ok(!k.F.ezHtml().includes('data-ez="okinit"') && !k.calls.some(([t]) => t === 'owner_key_status'), 'reason: ez_ok_hidden_without_init_act');
+      k = await okmk(new Error('x'));
+      ok(!k.F.ezHtml().includes('data-ez="okinit"') && !k.F.ezHtml().includes('本人驗證'), 'reason: ez_ok_no_button_when_status_unread');
+      k = await okmk({ fingerprint: FA });
+      ok(!k.F.ezHtml().includes('data-ez="okinit"'), 'reason: ez_ok_no_button_when_status_shapeless');
+      k = await okmk({ present: false });
+      let h = k.F.ezHtml();
+      ok(h.includes('這台電腦還沒有本人驗證金鑰') && h.includes('data-ez="okinit"') && h.includes('啟用本人驗證'), 'reason: ez_ok_button_when_absent');
+      k.F.ezS().list[0].site_ops = { create: true }; k.reply.ez2_site_create_plan = null;
+      await k.F.ezClick({ closest: () => ({ dataset: { ez: 'lcnew', ezid: 'h1' } }) });
+      h = k.F.ezHtml();
+      ok(h.includes('data-ezlc="domain"') && h.split('data-ez="okinit"').length === 2 && h.indexOf('data-ez="okinit"') > h.indexOf('hsft'), 'reason: ez_ok_once_in_create_form');
+      await k.F.ezClick({ closest: () => ({ dataset: { ez: 'lccancel', ezid: 'h1' } }) });
+      k.reply.owner_key_init = { done: true, fingerprint: FA, hw_backed: true };
+      await okClick(k);
+      h = k.F.ezHtml();
+      ok(k.calls.some(([t, b]) => t === 'fp:owner_key_init' && JSON.stringify(b) === '{}') && !k.calls.some(([t]) => t === 'owner_key_init'), 'reason: ez_ok_init_via_fingerAct');
+      ok(h.includes('本人驗證已啟用 · 金鑰指紋 <span class="okfp">' + FA + '</span> · 金鑰存在這台電腦的安全晶片裡') && !h.includes('data-ez="okinit"'), 'reason: ez_ok_init_shows_fp');
+      k = await okmk({ present: true, fingerprint: FB, hw_backed: false });
+      h = k.F.ezHtml();
+      ok(h.includes('金鑰指紋 <span class="okfp">' + FB) && !h.includes('安全晶片') && !h.includes('data-ez="okinit"'), 'reason: ez_ok_present_shows_fp_no_button');
+      // ebab8 21:58:指紋整條、可一次選取、不截斷(和 K 單對的錨)
+      ok(h.includes('<span class="okfp">' + FB + '</span>') && /\.okfp\{word-break:break-all;user-select:all;/.test(fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8')), 'reason: ez_ok_fp_whole_selectable');
+      k = await okmk({ present: false });
+      k.reply.owner_key_init = { done: true, fingerprint: '<b>x' };
+      k.reply.owner_key_status = { present: true, fingerprint: FB };
+      await okClick(k); await tick();
+      h = k.F.ezHtml();
+      ok(h.includes('金鑰指紋 <span class="okfp">' + FB) && !h.includes('&lt;b&gt;x') && k.calls.filter(([t]) => t === 'owner_key_status').length === 2, 'reason: ez_ok_bad_fp_rereads_status');
+      k = await okmk({ present: false });
+      k.reply.owner_key_init = Object.assign(new Error('x'), { code: 'owner_key_not_desktop' });
+      await okClick(k);
+      h = k.F.ezHtml();
+      ok(h.includes('要在這台電腦的桌面上打開這個頁面才能啟用') && h.includes('data-ez="okinit"'), 'reason: ez_ok_not_desktop_words');
+      k.reply.owner_key_init = Object.assign(new Error('x'), { code: 'finger_cancel' });
+      await okClick(k);
+      h = k.F.ezHtml();
+      ok(!h.includes('trm bad') && h.includes('data-ez="okinit"'), 'reason: ez_ok_cancel_quiet');
+      k.reply.owner_key_init = Object.assign(new Error('x'), { code: 'owner_key_rate_limited' });
+      await okClick(k);
+      ok(k.F.ezHtml().includes('失敗太多次了，請 10 分鐘後再試'), 'reason: ez_ok_rate_limited_words');
+      k.reply.owner_key_init = Object.assign(new Error('x'), { code: 'owner_key_mac_use_install' });
+      await okClick(k);
+      ok(k.F.ezHtml().includes('Mac 的本人驗證金鑰在安裝 AIB 時建立；請重新安裝 AIB'), 'reason: ez_ok_mac_words');
+      // N3:鑰匙檔在、但 Windows 打不開 ⇒ 說打不開 + 重建鈕(一樣走 fingerAct),不是「已啟用」
+      k = await okmk(Object.assign(new Error('x'), { code: 'owner_key_unusable' }));
+      h = k.F.ezHtml();
+      ok(h.includes('這台電腦的本人驗證金鑰打不開') && h.includes('重建本人驗證') && h.includes('data-ez="okinit"') && !h.includes('本人驗證已啟用') && !h.includes('這台電腦還沒有本人驗證金鑰'), 'reason: ez_ok_unusable_rebuild_button');
+      k.reply.owner_key_init = { done: true, fingerprint: FA, hw_backed: true };
+      await okClick(k);
+      h = k.F.ezHtml();
+      ok(k.calls.some(([t]) => t === 'fp:owner_key_init') && h.includes('金鑰指紋 <span class="okfp">' + FA) && !h.includes('data-ez="okinit"'), 'reason: ez_ok_rebuild_via_fingerAct');
+      ok(ws.includes("okBusy: '會跳兩次 Windows Hello：第一次建立金鑰、第二次確認金鑰可用，兩次都用同一組 PIN / 指紋…'") && (ws.match(/okBusy: '[^']*(兩次|twice|2 回|두 번)/g) || []).length === 4, 'reason: ez_ok_busy_says_hello_twice'); // c2f0b / ebab8 02:59:B 版建鑰 + 自檢 = 兩次 Hello;Mac 不走這條(owner_key_mac_use_install)
+      ok(['okNone', 'okInit', 'okOn', 'okFp', 'okHw', 'okBusy', 'okBad', 'okRebuild', 'owner_key_exists', 'owner_key_not_desktop', 'pair_key_weak', 'owner_key_mac_use_install', 'owner_key_rate_limited', 'owner_key_unusable'].every((x) => ws.slice(ws.indexOf('  const EZ_W = {'), ws.indexOf('  const EZ_CODES')).split(x + ': \'').length === 5) && /^    owner_key_init: \(\) => \['建立這台電腦的擁有者鑰匙/m.test(ws) && /await fingerAct\('owner_key_init', \{\}\)/.test(ws), 'reason: ez_ok_words_four_langs_and_card');
+    }
+    // 停機並封存：兩次確認 + 顯示後端給的 retention_days（不硬編 30）+ needs_recovery 顯示 operation_id
+    lc.calls.length = 0;
+    lc.reply.ez2_site_archive_plan = { plan_id: 'p2', plan_sha256: 'sha2', expires_at: '2026-12-01T12:00:00Z', summary: { action: 'archive', domain: 'shop.example.tw', site_code: 'jn-115', stop_impact: '停機', retention_days: 45 } };
+    await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'arch', ezid: 'h1', ezs: 'shop.example.tw', ezsc: 'jn-115' } }) });
+    const hArch1 = lc.F.ezHtml();
+    ok(!lc.calls.some(([t]) => t.startsWith('fp:')) && hArch1.includes('<div class="apn ezret">封存期限：45 天</div>') && !hArch1.includes('<b>45</b>') && hArch1.includes('可由維運簽核還原') && hArch1.includes('data-ez="lcstep2"'), 'reason: ez_lc_archive_step1_and_retention');
+    await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcstep2', ezid: 'h1' } }) });
+    ok(lc.F.ezHtml().includes('再次確認') && lc.F.ezHtml().includes('data-ez="lcapply"'), 'reason: ez_lc_archive_step2');
+    lc.reply.ez2_site_lifecycle_apply = { operation_id: 'op2', state: 'running' };
+    lc.reply.ez2_site_lifecycle_status = { operation_id: 'op2', state: 'needs_recovery' };
+    { const h2 = lc.F.ezHtml(); // 3e53b SPEC P2 / 殘餘:封存打網域、Hello 前先寫要做什麼;打錯不送指紋
+      ok(h2.includes('請輸入網域 shop.example.tw 再按確認') && h2.includes('data-ezlc="archdom"') && h2.includes('接下來跳出的 Hello / 指紋，是要停機並封存 shop.example.tw'), 'reason: ez_lc_archive_type_domain_and_hello_line ' + h2);
+      const L = lc.F.ezS().run.h1.lc; L.archdom = 'shop.example.t'; const n0 = lc.calls.length;
+      await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcapply', ezid: 'h1' } }) });
+      ok(lc.calls.length === n0 && lc.F.ezHtml().includes('輸入的網域和要封存的站不同，沒有送出'), 'reason: ez_lc_archive_wrong_domain_not_sent');
+      L.archdom = ' Shop.Example.TW ';
+      const keepA = lc.reply.ez2_site_lifecycle_apply; lc.reply.ez2_site_lifecycle_apply = Object.assign(new Error('x'), { body: { code: 'ez2_refused' } }); // f163c N1:規劃後開關被關,套用時 gate 拒
+      await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcapply', ezid: 'h1' } }) }); const hx = lc.F.ezHtml(); lc.reply.ez2_site_lifecycle_apply = keepA;
+      ok(hx.includes('主機沒有收這個動作：主機還沒開放開站 / 關站') && !L.op, 'reason: ez_lc_apply_refused_says_not_open ' + hx);
+      ok(hx.includes('沒有改任何東西。 按過 Hello 後才被拒，也可能是這台電腦的本人驗證金鑰沒有登記在這台主機上') && (ws.match(/siteRefusedKey: '/g) || []).length === 4, 'reason: ez_lc_apply_refused_names_unregistered_key ' + hx); }
+    await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcapply', ezid: 'h1' } }) });
+    await tick(); await tick();
+    ok(lc.F.ezHtml().includes('op2') && lc.F.ezHtml().includes('聯絡維運'), 'reason: ez_lc_needs_recovery_shows_op_id');
+    ok(ws.includes('e.target.dataset.ezlc && S.ez'), 'reason: ez_lc_input_wired');
+    // 永久刪除(fc7f9 12-02;ebab8 05:25 / Andy 04:46 不冷卻 / 3e53b SPEC-site-purge §2):鈕只在已停止 + 主機給 can_remove 的站;打完整網域才亮;走 fingerAct;字典不原樣印
+    {
+      const RM_ACTS = ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_archive_plan', 'ez2_site_remove_plan', 'ez2_site_lifecycle_apply', 'ez2_site_lifecycle_status'];
+      const SITES = [{ domain: 'old.example.tw', state: 'stopped', site_code: 'abcdefg2', can_archive: false, can_remove: true }, { domain: 'gone.example.tw', state: 'stopped', site_code: 'abcdefg3', can_archive: false }, { domain: 'live.example.tw', state: 'running', site_code: 'abcdefg4', can_archive: true, can_remove: true }];
+      const rk = (acts = RM_ACTS) => { const m = mk({ acts }); m.F.ezS().list = [Object.assign({}, row, { actions: ACTS })]; m.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: SITES.map((s) => Object.assign({}, s)) } : x.action === 'usage' ? { done: true, usage: [] } : { done: true }); return m; };
+      const openRow = async (m, d) => { m.F.ezHtml(); await tick(); await tick(); await m.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: d } }) }); return m.F.ezHtml(); };
+      const PLAN = { done: true, plan_id: 'p9', plan_sha256: 'p9', expires_at: '2026-12-02T06:00:00Z', summary: { action: 'remove', domain: 'old.example.tw', site_code: 'abcdefg2', remove_impact: '網站內容、資料庫與封存檔都會永久刪除,不可還原' } };
+      const r = rk(); const hOld = await openRow(r, 'old.example.tw');
+      ok(hOld.includes('data-ez="rm"') && hOld.includes('data-ezsc="abcdefg2"') && !/永久刪除<small>即將開放/.test(hOld), 'reason: ez_rm_button_on_stopped_site_the_host_allows ' + hOld);
+      const hLive = await openRow(r, 'live.example.tw');
+      ok(!hLive.includes('data-ez="rm"') && !hLive.includes('>永久刪除<'), 'reason: ez_rm_never_on_a_running_site ' + hLive);
+      const hGone = await openRow(r, 'gone.example.tw');
+      ok(!hGone.includes('data-ssopen=') && /用 AI 改這個站<small>站已停止<\/small>/.test(hGone) && hGone.includes('<div class="ezhelp">站已停止，不能用 AI 改</div>') && !hGone.includes('先還原'), 'reason: ez_ai_edit_off_on_stopped_site ' + hGone);
+      ok(!hGone.includes('data-ez="rm"') && /永久刪除<small>即將開放<\/small>/.test(hGone), 'reason: ez_rm_soon_without_can_remove ' + hGone);
+      { const r2 = rk(RM_ACTS.filter((t) => t !== 'ez2_site_remove_plan')); const h2 = await openRow(r2, 'old.example.tw'); ok(!h2.includes('data-ez="rm"') && /永久刪除<small>即將開放<\/small>/.test(h2), 'reason: ez_rm_soon_without_the_act ' + h2); }
+      // 拒絕:對 running 站送 rm 點擊(畫面沒鈕、硬點)也不規劃
+      r.reply.ez2_site_remove_plan = PLAN;
+      await r.F.ezClick({ closest: () => ({ dataset: { ez: 'rm', ezid: 'h1', ezs: 'live.example.tw', ezsc: 'abcdefg4' } }) });
+      ok(!r.calls.some(([t]) => t === 'ez2_site_remove_plan'), 'reason: ez_rm_click_on_running_site_not_planned');
+      await openRow(r, 'old.example.tw');
+      await r.F.ezClick({ closest: () => ({ dataset: { ez: 'rm', ezid: 'h1', ezs: 'old.example.tw', ezsc: 'abcdefg2' } }) });
+      const pc = r.calls.find(([t]) => t === 'ez2_site_remove_plan');
+      ok(pc && JSON.stringify(pc[1]) === JSON.stringify({ host_id: 'h1', site_code: 'abcdefg2' }) && !r.calls.some(([t]) => t.startsWith('fp:')), 'reason: ez_rm_plan_names_the_site_code_only ' + JSON.stringify(pc));
+      const c1 = r.F.ezHtml();
+      ok(['永久刪除會把這個站整個拿掉，刪了就救不回來', '網站內容、資料庫、封存檔、DNS 記錄', '外掛授權名額還回方案', '立即執行，沒有等待期，也不能取消', '請輸入完整網域 old.example.tw，確認鈕才會亮', '接下來跳出的 Hello / 指紋，是要永久刪除 old.example.tw'].every((w) => c1.includes(w)), 'reason: ez_rm_card_says_what_goes_and_now ' + c1);
+      const goBtn = (x) => (x.match(/<button type="button" class="go danger" data-ez="lcapply"[^>]*>/) || [''])[0];
+      ok(/ disabled>$/.test(goBtn(c1)) && c1.includes('data-ezlc="rmdom"'), 'reason: ez_rm_confirm_dark_until_typed ' + goBtn(c1));
+      const L = r.F.ezS().run.h1.lc;
+      for (const typed of ['', 'old.example.t', 'old.example.tw.x', 'gone.example.tw']) {
+        L.rmdom = typed; const n0 = r.calls.length;
+        ok(/ disabled>$/.test(goBtn(r.F.ezHtml())), 'reason: ez_rm_partial_domain_stays_dark ' + typed);
+        await r.F.ezClick({ closest: () => ({ dataset: { ez: 'lcapply', ezid: 'h1' } }) });
+        ok(r.calls.length === n0 && r.F.ezHtml().includes('輸入的網域和要刪除的站不同，沒有送出'), 'reason: ez_rm_partial_domain_not_sent ' + typed); }
+      L.rmdom = '  OLD.example.TW '; L.err = '';
+      ok(!/ disabled>$/.test(goBtn(r.F.ezHtml())), 'reason: ez_rm_full_domain_lights_confirm');
+      r.reply.ez2_site_lifecycle_apply = { operation_id: '20261202T050000Z-0a1b2c3d', state: 'succeeded' };
+      const nRead = r.calls.filter(([t, x]) => t === 'ez2_host_run' && x && x.action === 'sites').length;
+      await r.F.ezClick({ closest: () => ({ dataset: { ez: 'lcapply', ezid: 'h1' } }) }); await tick(); await tick();
+      const ap = r.calls.find(([t]) => t === 'fp:ez2_site_lifecycle_apply');
+      ok(ap && JSON.stringify(ap[1]) === JSON.stringify({ host_id: 'h1', plan_id: 'p9', plan_sha256: 'p9' }) && !r.calls.some(([t]) => t === 'ez2_site_lifecycle_apply'), 'reason: ez_rm_apply_through_fingerAct ' + JSON.stringify(ap));
+      const hDone = r.F.ezHtml();
+      ok(hDone.includes('已永久刪除 old.example.tw') && r.calls.filter(([t, x]) => t === 'ez2_host_run' && x && x.action === 'sites').length > nRead, 'reason: ez_rm_done_rereads_sites ' + hDone);
+      await tick(); await tick();
+      ok(r.calls.filter(([t, x]) => t === 'ez2_host_run' && x && x.action === 'usage').length >= 2, 'reason: ez_rm_done_rereads_usage');
+      // 結果字典:失敗照刪除專用字;不認得的寫通用一句、不原樣印;停半路講明沒有刪完
+      const fin = async (state, code) => { const m = rk(); await openRow(m, 'old.example.tw'); m.reply.ez2_site_remove_plan = PLAN; await m.F.ezClick({ closest: () => ({ dataset: { ez: 'rm', ezid: 'h1', ezs: 'old.example.tw', ezsc: 'abcdefg2' } }) }); m.F.ezS().run.h1.lc.rmdom = 'old.example.tw'; m.reply.ez2_site_lifecycle_apply = Object.assign({ operation_id: '20261202T050000Z-0a1b2c3d', state }, code ? { code } : {}); await m.F.ezClick({ closest: () => ({ dataset: { ez: 'lcapply', ezid: 'h1' } }) }); return m.F.ezHtml(); };
+      for (const [code, want] of [['licences_unknown', '讀不到外掛授權的狀態，所以停下、什麼都沒刪'], ['not_archived', '只有已封存的站能永久刪除'], ['state_changed', '可能已被還原'], ['forbidden', '只有擁有者可以']]) {
+        const hf = await fin('failed', code); ok(hf.includes('class="trm bad">沒有刪除：') && hf.includes(want) && !hf.includes('已永久刪除') && !hf.includes('>' + code + '<'), 'reason: ez_rm_failed_words ' + code + ' ' + hf); }
+      { const hw = await fin('needs_recovery', 'worker_not_started'); ok(hw.includes('沒有刪除：主機還沒開始做，站沒有被動到（操作編號：20261202T050000Z-0a1b2c3d）。請找維運。') && !hw.includes('沒有刪完') && !hw.includes('已永久刪除') && !hw.includes('>worker_not_started<'), 'reason: ez_rm_worker_not_started_says_untouched ' + hw); }
+      { const hs = await fin('needs_recovery', 'worker_silent'); ok(hs.includes('沒有刪完：刪除程序沒有回報，不知道刪到哪裡（操作編號：20261202T050000Z-0a1b2c3d）') && !hs.includes('站沒有被動到') && !hs.includes('已永久刪除'), 'reason: ez_rm_worker_silent_says_unknown ' + hs);
+        const hr = await fin('needs_recovery', 'recovery_no_code'); ok(hr.includes('沒有刪完：停在「刪除途中」這一步') && !hr.includes('站沒有被動到') && !hr.includes('recovery_no_code'), 'reason: ez_rm_recovery_no_code_half_done ' + hr); }
+      { const hu = await fin('failed', 'zzz_new_code'); ok(hu.includes('原因這頁還不認得') && !hu.includes('zzz_new_code') && !hu.includes('已永久刪除'), 'reason: ez_rm_unknown_code_generic ' + hu); }
+      for (const [code, step] of [['remove_destroy', '刪除網站內容與資料庫'], ['remove_dns', '撤 DNS 記錄'], ['remove_zzz', '刪除途中']]) {
+        const hn = await fin('needs_recovery', code); ok(hn.includes('沒有刪完：停在「' + step + '」這一步（操作編號：20261202T050000Z-0a1b2c3d）') && hn.includes('請找維運接手') && !hn.includes('已永久刪除') && !hn.includes('remove_zzz'), 'reason: ez_rm_half_done_says_not_done ' + code + ' ' + hn); }
+      { const m = rk(); await openRow(m, 'old.example.tw'); m.reply.ez2_site_remove_plan = Object.assign(new Error('x'), { body: { code: 'site_op_not_archived' } }); await m.F.ezClick({ closest: () => ({ dataset: { ez: 'rm', ezid: 'h1', ezs: 'old.example.tw', ezsc: 'abcdefg2' } }) });
+        ok(m.F.ezHtml().includes('沒有刪除：這個站還沒封存') && !m.calls.some(([t]) => t.startsWith('fp:')), 'reason: ez_rm_plan_refusal_words'); }
+      { const keys = Object.keys(r.F.EZ_W['zh-TW'].rm).sort().join(); ok(['en', 'ja', 'ko'].every((l) => Object.keys(r.F.EZ_W[l].rm).sort().join() === keys) && ['forbidden', 'not_archived', 'unavailable', 'licences_not_given_back', 'licences_unknown', 'no_record', 'bad_record', 'no_plan', 'bad_plan', 'plan_changed', 'not_consumed', 'plan_expired', 'no_table', 'state_changed', 'remove_dns', 'remove_entry', 'remove_destroy', 'remove_records'].every((k) => typeof r.F.EZ_W['zh-TW'].rm[k] === 'string' && r.F.EZ_W['zh-TW'].rm[k]), 'reason: ez_rm_every_gate_code_has_words'); }
+      ok(!c1.includes('網站內容、資料庫與封存檔都會永久刪除') && (c1.match(/網站內容/g) || []).length === 1, 'reason: ez_rm_card_says_what_goes_once ' + c1);
+      { const W = (win, mac, lang) => { const m = mk({ acts: RM_ACTS, lang }); m.fpWin = () => win; m.pairMac = () => mac; return [m.F.EZ_W, m]; };
+        const say = (win, mac, lang, k, x) => { const m = mk({ acts: RM_ACTS, lang }); m.fpWin = () => win; m.pairMac = () => mac; vm.runInContext('this.Z = ezW', m); return m.Z(k, x); };
+        const w = say(true, false, 'zh-TW', 'siteRmNow'), mc = say(false, true, 'zh-TW', 'siteRmNow'), hw = say(true, false, 'zh-TW', 'siteHelloNext', '永久刪除 a.tw'), hm = say(false, true, 'zh-TW', 'siteHelloNext', '永久刪除 a.tw');
+        ok(w.includes('通過 Windows Hello 後立即執行') && !w.includes('Touch ID') && !w.includes('/') && mc.includes('通過 Touch ID 後立即執行') && !mc.includes('Windows') && !mc.includes('指紋') && hw.includes('接下來跳出的 Windows Hello，是要') && hm.includes('接下來跳出的 Touch ID，是要'), 'reason: ez_rm_hello_word_follows_platform ' + [w, mc, hw, hm].join(' | '));
+        const kw = say(true, false, 'ko', 'siteHelloNext', 'x'), km = say(false, true, 'ko', 'siteHelloNext', 'x'), en = say(false, true, 'en', 'siteRmNow');
+        ok(kw.includes('Windows Hello는') && km.includes('Touch ID는') && en.includes('confirm with Touch ID') && !en.includes('fingerprint'), 'reason: ez_rm_hello_word_other_languages ' + [kw, km, en].join(' | ')); }
+      ok(ws.includes("actW = S0 && S0.action === 'remove' ? '永久刪除' :") && ws.includes("if (e.target.dataset.ezlc === 'rmdom' && typeof ezRmTyped === 'function')"), 'reason: ez_rm_finger_card_and_typing_wired');
+      // 開站 / 封存成功後也重讀用量(Andy 04:33 讀不到、04:35 已停止的站還顯示記憶體)
+      { const m = rk(); await openRow(m, 'live.example.tw'); m.reply.ez2_site_archive_plan = { plan_id: 'p8', plan_sha256: 'p8', expires_at: '2026-12-02T06:00:00Z', summary: { action: 'archive', domain: 'live.example.tw', site_code: 'abcdefg4', stop_impact: '停機', retention_days: 30 } };
+        await m.F.ezClick({ closest: () => ({ dataset: { ez: 'arch', ezid: 'h1', ezs: 'live.example.tw', ezsc: 'abcdefg4' } }) }); await m.F.ezClick({ closest: () => ({ dataset: { ez: 'lcstep2', ezid: 'h1' } }) });
+        m.F.ezS().run.h1.lc.archdom = 'live.example.tw'; m.reply.ez2_site_lifecycle_apply = { operation_id: '20261202T050000Z-0a1b2c3e', state: 'succeeded' };
+        const n0 = m.calls.filter(([t, x]) => t === 'ez2_host_run' && x && x.action === 'usage').length;
+        await m.F.ezClick({ closest: () => ({ dataset: { ez: 'lcapply', ezid: 'h1' } }) }); m.F.ezHtml(); await tick(); await tick();
+        ok(m.F.ezHtml().includes('已停機並封存 live.example.tw') && m.calls.filter(([t, x]) => t === 'ez2_host_run' && x && x.action === 'usage').length > n0, 'reason: ez_archive_done_rereads_usage'); }
+    }
+    // B + C：site_live 正式站標示、個別容器可用狀態只在探測成功時顯示可用、aibreach 紅燈說明仍可登記
+    ok(ws.includes("h.source === 'site' || h.source === 'site_live'") && ws.includes("hsSiteProbe(c)") && ws.includes('不影響容器登記與管主機連線，仍可往下登記容器') && ws.includes('ez2_site_lifecycle_apply: (b) =>'), 'reason: hs_live_and_probe_wired');
+  }
 })());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

@@ -965,11 +965,56 @@ pub fn caddy_marker(code: &str) -> String {
 /// response, and the CT's `Server` / `X-Powered-By` before they are copied out, so a block
 /// does not depend on the hand-kept snippet on the Edge to stay quiet.
 pub fn caddy_block_upstream(spec: &SiteSpec, upstream_ip: &str) -> String {
+    caddy_platform_block(
+        spec,
+        &alloc::format!(
+            "\theader {{\n\t\t-Server\n\t\t-Via\n\t\t-X-Powered-By\n\t}}\n\tencode zstd gzip\n\treverse_proxy {ip}:80 {{\n\t\theader_up X-Real-IP {{remote_host}}\n\t\theader_down -Server\n\t\theader_down -X-Powered-By\n\t}}\n",
+            ip = upstream_ip
+        ),
+    )
+}
+
+/// The snippet every platform site block imports first in its route (DESIGN 6c plan A, Andy
+/// 12-02 10:0x): a connection whose direct peer is not one of Cloudflare's ranges is
+/// dropped. The ranges are [`crate::cfonly::BUILTIN_V4`], the one dated list in the code;
+/// `remote_ip` reads the direct peer only (no `trusted_proxies` anywhere: [`crate::shield`]).
+pub const CF_ONLY: &str = "ez2_cf_only";
+
+/// The entry's own loopback, let through besides Cloudflare (ebab8 13:14, 甲): the host asks
+/// its sites from inside the entry with `pct exec 101 -- curl --resolve <name>:443:127.0.0.1`
+/// (the edge step's others, the health step, the removal's and the restore's comparisons),
+/// and Caddy sees that peer as 127.0.0.1 — without these every such call is aborted and
+/// every site creation stops at "another site could not be asked". Only a process inside the
+/// entry can be that peer: DNAT keeps the visitor's own source address, and the kernel drops
+/// a 127.0.0.0/8 or ::1 source arriving on any card but lo. The narrowest that is enough: the
+/// one address the calls use, and ::1 for a `localhost` that resolves to IPv6.
+pub const LOOPBACK: [&str; 2] = ["127.0.0.1/32", "::1/128"];
+
+/// The `(ez2_cf_only)` snippet text, from [`crate::cfonly::BUILTIN_V4`] and [`LOOPBACK`].
+pub fn caddy_cf_only_snippet() -> String {
     alloc::format!(
-        "{marker}\n{hosts} {{\n\timport ez2_whitelabel\n\theader {{\n\t\t-Server\n\t\t-Via\n\t\t-X-Powered-By\n\t}}\n\tencode zstd gzip\n\treverse_proxy {ip}:80 {{\n\t\theader_up X-Real-IP {{remote_host}}\n\t\theader_down -Server\n\t\theader_down -X-Powered-By\n\t}}\n}}\n",
+        "({CF_ONLY}) {{\n\t@not_cf not remote_ip {} {}\n\tabort @not_cf\n}}\n",
+        crate::cfonly::BUILTIN_V4.join(" "),
+        LOOPBACK.join(" ")
+    )
+}
+
+/// A platform site block: the white-label import at the site level (its `handle_errors`
+/// may not sit inside a route), then one route whose first line imports [`CF_ONLY`], so the
+/// drop comes before anything that answers, in the file's own order. `body` is the block's
+/// own lines one tab deep; every platform shape (live, suspended, quarantined) is made here
+/// and a caller cannot leave the first line out.
+pub fn caddy_platform_block(spec: &SiteSpec, body: &str) -> String {
+    let mut inner = String::new();
+    for l in body.lines() {
+        inner.push('\t');
+        inner.push_str(l);
+        inner.push('\n');
+    }
+    alloc::format!(
+        "{marker}\n{hosts} {{\n\timport ez2_whitelabel\n\troute {{\n\t\timport {CF_ONLY}\n{inner}\t}}\n}}\n",
         marker = caddy_marker(&spec.code),
         hosts = spec.hosts.join(" "),
-        ip = upstream_ip
     )
 }
 
@@ -977,12 +1022,13 @@ pub fn caddy_block_upstream(spec: &SiteSpec, upstream_ip: &str) -> String {
 /// no caching), nothing reaches the CT. The page file lives on the Edge; its wording is the
 /// customer-facing text Andy decides (§14 P2), this only wires it.
 pub fn caddy_block_suspended(spec: &SiteSpec, page_path: &str) -> String {
-    alloc::format!(
-        "{marker}\n{hosts} {{\n\timport ez2_whitelabel\n\t# ez2:suspended\n\theader {{\n\t\t-Server\n\t\t-Via\n\t\t-X-Powered-By\n\t}}\n\theader Cache-Control \"no-store\"\n\theader Retry-After \"3600\"\n\troot * {dir}\n\trewrite * /{file}\n\tfile_server {{\n\t\tstatus 503\n\t}}\n}}\n",
-        marker = caddy_marker(&spec.code),
-        hosts = spec.hosts.join(" "),
-        dir = page_path.rsplit_once('/').map_or("/srv/errors", |(d, _)| d),
-        file = page_path.rsplit_once('/').map_or(page_path, |(_, f)| f)
+    caddy_platform_block(
+        spec,
+        &alloc::format!(
+            "\t# ez2:suspended\n\theader {{\n\t\t-Server\n\t\t-Via\n\t\t-X-Powered-By\n\t}}\n\theader Cache-Control \"no-store\"\n\theader Retry-After \"3600\"\n\troot * {dir}\n\trewrite * /{file}\n\tfile_server {{\n\t\tstatus 503\n\t}}\n",
+            dir = page_path.rsplit_once('/').map_or("/srv/errors", |(d, _)| d),
+            file = page_path.rsplit_once('/').map_or(page_path, |(_, f)| f)
+        ),
     )
 }
 
@@ -1650,7 +1696,7 @@ mod tests {
     /// Edge), and the live block also drops the CT's own before Caddy copies them out.
     #[test]
     fn a_site_block_strips_server_headers() {
-        const STRIP: &str = "\theader {\n\t\t-Server\n\t\t-Via\n\t\t-X-Powered-By\n\t}\n";
+        const STRIP: &str = "\t\theader {\n\t\t\t-Server\n\t\t\t-Via\n\t\t\t-X-Powered-By\n\t\t}\n";
         let sp = site2();
         let up = caddy_block_upstream(&sp, &sp.ip());
         assert_eq!(up.matches(STRIP).count(), 1, "{up}");

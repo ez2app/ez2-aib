@@ -29,8 +29,8 @@ it crates/aibd/src/seats.rs \
    a_work_seat_starts_read_denied_aibds_trusted_folder_at_open_and_restart
 # DT4 the restart does not add the closed list
 it crates/aibd/src/revive.rs \
-   '        if mode == "work" && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)' \
-   '        if mode == "work_knife" && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)' \
+   '            && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)' \
+   '            && !(true || crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd))' \
    a_work_seat_starts_read_denied_aibds_trusted_folder_at_open_and_restart
 # DT5 the gate folded after it takes the sandbox's denyRead away
 it crates/aibd/src/seats.rs \
@@ -70,11 +70,11 @@ dt crates/aibd/src/seats.rs \
    a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
 # DT12 a restart of a work seat goes on when the list was not added (3e53b REVIEW-denyall L3)
 dt crates/aibd/src/revive.rs \
-   '        if mode == "work" && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)' \
-   '        if mode == "work" && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd) && false' \
+   '            && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd)' \
+   '            && !crate::seats::deny_rest_in_work_settings(&mut argv, &data, &meta.cwd) && false' \
    a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
 # DT13 a seat folder that cannot be resolved is used as written and the seat opens (3e53b REVIEW-denyall N3)
 dt crates/aibd/src/seats.rs \
-   '        (std::fs::canonicalize(data_dir), std::fs::canonicalize(cwd))' \
-   '        (std::fs::canonicalize(data_dir), std::fs::canonicalize(cwd).or_else(|_| Ok::<_, std::io::Error>(std::path::PathBuf::from(cwd)))) // knife' \
+   $'    // REVIEW-denyall N3)\n    let (Ok(data_real), Ok(cwd_real)) =\n        (std::fs::canonicalize(data_dir), std::fs::canonicalize(cwd))' \
+   $'    // REVIEW-denyall N3)\n    let (Ok(data_real), Ok(cwd_real)) =\n        (std::fs::canonicalize(data_dir), std::fs::canonicalize(cwd).or_else(|_| Ok::<_, std::io::Error>(std::path::PathBuf::from(cwd)))) // knife' \
    a_work_seat_whose_folder_cannot_be_resolved_is_not_opened

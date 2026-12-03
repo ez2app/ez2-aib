@@ -5,7 +5,11 @@
 use std::process::ExitCode;
 
 #[cfg(unix)]
+mod dns_check;
+#[cfg(unix)]
 mod gate;
+#[cfg(unix)]
+mod site_operation_dispatch;
 
 #[cfg(unix)]
 fn main() -> ExitCode {
@@ -19,7 +23,7 @@ fn main() -> ExitCode {
         _ => None,
     };
     if let Some(dir) = check_dir {
-        let (out, rc) = gate::check_tables(&dir, gate::TableRule { owner_uid: 0 });
+        let (out, rc) = gate::check_tables(&dir, gate::TableRule::host(0));
         print!("{out}");
         return ExitCode::from(rc);
     }
@@ -50,17 +54,24 @@ fn main() -> ExitCode {
         use std::os::unix::fs::MetadataExt;
         std::fs::metadata("/proc/self").map_or(u32::MAX, |m| m.uid())
     };
+    // the gate's own account owns its operation store; root owns the switch, owners, zones, results
+    let op_place = site_operation_dispatch::OpPlace {
+        store: std::path::Path::new(site_operation_dispatch::STORE),
+        results: std::path::Path::new(site_operation_dispatch::RESULTS),
+        etc: std::path::Path::new("/etc/ez2"),
+        enabled: std::path::Path::new(site_operation_dispatch::ENABLED_FILE),
+        root_uid: 0,
+        store_uid: me,
+        read_policy: aib_cloud_host::site_operation_proof::read_host_policy,
+    };
     let at = gate::Place {
+        ops: Some((op_place, &site_operation_dispatch::HostWorker)),
         tables: std::path::Path::new("/etc/ez2/customers"),
         // root 0755, written by the root timers (6770f f4089b439a; 3e53b M1)
         state: std::path::Path::new("/var/lib/ez2-host-state"),
-        rule: gate::TableRule { owner_uid: 0 },
-        serials: gate::Serials {
-            dir: std::path::Path::new("/var/lib/ez2-host-gate/serials"),
-            owner_uid: me,
-            // only codes the signed sheet bound (3e53b): a first login binds nothing
-            bind_new: false,
-        },
+        rule: gate::TableRule::host(0),
+        // only codes the signed sheet bound (3e53b): a first login binds nothing
+        serials: gate::Serials::live(me),
     };
     let (out, rc) = gate::serve(
         customer,

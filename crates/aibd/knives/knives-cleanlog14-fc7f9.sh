@@ -43,7 +43,7 @@ k 'c === '\''no_key'\'' || !c ? { st: c ? '\''key'\'' : '\''none'\'', k: '\''cur
 # HM4 不認得的結果碼當成連得上
 k 'c = r && HR_CODES.includes(r.code) ? r.code : '\'''\''; return c === '\''ok'\''' 'c = r ? r.code : '\'''\''; return c === '\''ok'\'' || c === '\''made_up'\'''
 # HM5 連不上不寫原因
-k '? `<div class="acnote bad">${esc(gW('\''reach'\'')[P.code])}</div>` : '\'''\'';' '? '\'''\'' : '\'''\'';'
+k '<div class="acnote bad">${esc(gW('\''reach'\'')[P.code])}</div>' '<div class="acnote bad"></div>'
 # HM6 卡上的檢查連線不是主鈕
 k 'class="go hsgo" data-hschk="1"' 'class="k sm2" data-hschk="1"'
 # HM7 卡上的檢查連線沒接動作

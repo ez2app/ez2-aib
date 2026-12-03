@@ -53,10 +53,10 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use aib_cloud::edge::valid_domain;
+use aib_cloud::mask;
 use aib_cloud::quota::{self, Verdict};
 use aib_cloud::sitecreate::{self, AfterFailure, CreateStep, Next, Probe, STEPS};
 use aib_cloud::sitedefaults::{admin_login, site_title};
@@ -543,7 +543,7 @@ impl HostRunner {
 impl Runner for HostRunner {
     fn run(&mut self, argv: &[String]) -> Result<String, String> {
         let (program, args) = argv.split_first().ok_or("an empty command")?;
-        let mut cmd = Command::new(program);
+        let mut cmd = crate::dns_check::host_command(program);
         cmd.args(args);
         let timeout = Duration::from_secs(Self::seconds(argv));
         if args.first().is_some_and(|a| a == "exec") {
@@ -555,7 +555,7 @@ impl Runner for HostRunner {
 
     fn run_input(&mut self, argv: &[String], input: &[u8]) -> Result<String, String> {
         let (program, args) = argv.split_first().ok_or("an empty command")?;
-        let mut cmd = Command::new(program);
+        let mut cmd = crate::dns_check::host_command(program);
         cmd.args(args);
         let timeout = Duration::from_secs(Self::seconds(argv));
         crate::probe::run_bounded_input(&mut cmd, timeout, CT_OUT_MAX, input)
@@ -777,6 +777,7 @@ pub fn clone_step(
     domain: &str,
     op: &str,
     input: &CloneInput,
+    customer: bool,
 ) -> Result<Value, String> {
     let ct = input.ct;
     for list in ["pct", "qm"] {
@@ -804,6 +805,12 @@ pub fn clone_step(
         "started_at": crate::probe::unix_now(),
         "at": crate::probe::unix_now(),
     });
+    // 3e53b REVIEW-D L1: a customer's opening is marked here, by the host, inside the op
+    // lock; the DNS step then refuses a name already in use ([`crate::cfdns`]). Nothing the
+    // page sends can set or clear it.
+    if customer {
+        record["customer_site_operation"] = json!(true);
+    }
     // only a plan that names a customer gives the opening one (an operator's plan may not)
     if let Some(tenant) = &input.tenant {
         record["tenant_id"] = json!(tenant);
@@ -921,7 +928,10 @@ pub fn apply_by(
             let seen = see();
             recheck(domain, &g, &seen, &place.fingerprint, pick).map(Some)
         },
-        |op, input: CloneInput| clone_step(runner, creating, domain, op, &input),
+        |op, input: CloneInput| {
+            let customer = approval == opstore::BY_CUSTOMER_KEY;
+            clone_step(runner, creating, domain, op, &input, customer)
+        },
     )?;
     done.ok_or_else(|| "nothing to do".to_owned())
 }
@@ -1118,8 +1128,21 @@ pub fn with_pids(text: &str, n: u32) -> String {
     out
 }
 
-/// Limits and network: `pct set` from the provisioning plan, the pids line, then
-/// `pct config` must show every limit key as declared.
+/// The address [`mask::config_fixes`] is handed only to judge: the limits step has made
+/// net0's address local before it asks, so a fix that would use this one is not proposed.
+const MASK_PLACEHOLDER_MAC: &str = "02:00:00:00:00:00";
+
+/// What the mask still needs in `shown` (`pct config` output).
+fn mask_fixes(shown: &str) -> Result<Vec<mask::ConfigFix>, String> {
+    let cfg =
+        aib_cloud::site::parse_pct_config(shown).map_err(|e| format!("limits_unchecked: {e:?}"))?;
+    mask::config_fixes(&cfg, MASK_PLACEHOLDER_MAC)
+        .map_err(|e| format!("limits_unchecked: mask: {e:?}"))
+}
+
+/// Limits and network: `pct set` from the provisioning plan, the pids line, the mask's
+/// settings, then `pct config` must show every limit key as declared and nothing the mask
+/// still needs (`mask:<key>`).
 fn limits_step(
     runner: &mut impl Runner,
     paths: &HostPaths,
@@ -1149,19 +1172,50 @@ fn limits_step(
         text = with_net0_hwaddr(&text, &local_hwaddr(raw))
             .ok_or("limits_failed: net0 hwaddr could not be replaced")?;
     }
+    // The host-information mask's container settings (aib_cloud::mask::CONFIG_STEP), before
+    // the first start: the hook line goes in the file (only once the wrapper it names is in
+    // place: a missing wrapper fails every start), the rest through `pct set`.
+    crate::sitemaskcmd::wrapper_in_place(runner).map_err(|e| format!("limits_failed: {e}"))?;
+    let text = crate::sitemaskcmd::with_hook_line(&text);
     write_via_tmp(&conf, &text).map_err(|e| format!("limits_failed: {e}"))?;
-    // TODO(ct-mask2): the rest of the host-information mask's container settings
-    // (aib_cloud::mask, branch feat/aib-cloud-ct-mask2) are written here, in the limits
-    // step, once that branch is in main
-    let shown = runner
-        .run(&argv(&["pct", "config", &spec.ct.to_string()]))
+    // the files the hook mounts, prepared by the host's root from the cores just written:
+    // the hook itself, as the container's root, reads nothing of /etc/pve and writes nothing
+    runner
+        .run(&crate::sitemaskcmd::prepare_argv(spec.ct))
+        .map_err(|e| format!("limits_failed: mask prepare: {e}"))?;
+    let n = spec.ct.to_string();
+    let mut shown = runner
+        .run(&argv(&["pct", "config", &n]))
         .map_err(|e| format!("limits_unchecked: pct config: {e}"))?;
+    // the rest of the mask's settings, judged on what the host shows; set, then read again
+    let fixes = mask_fixes(&shown)?;
+    // the placeholder only judges: a fix carrying it (net0 without a local address of its own)
+    // is never written, so no two CTs share it; the read back below names what is still owed
+    // (f163c 40349f2dca M1)
+    let to_set: Vec<&mask::ConfigFix> = fixes
+        .iter()
+        .filter(|f| f.key != "lxc.hook.mount" && !f.value.contains(MASK_PLACEHOLDER_MAC))
+        .collect();
+    for fix in &to_set {
+        let flag = format!("--{}", fix.key);
+        runner
+            .run(&argv(&["pct", "set", &n, &flag, &fix.value]))
+            .map_err(|e| format!("limits_failed: mask: pct set {flag}: {e}"))?;
+    }
+    if !to_set.is_empty() {
+        shown = runner
+            .run(&argv(&["pct", "config", &n]))
+            .map_err(|e| format!("limits_unchecked: pct config: {e}"))?;
+    }
     let differ = aib_cloud::site::limits_differ(spec, &shown)
         .map_err(|e| format!("limits_unchecked: {e:?}"))?;
     let mut keys: Vec<&str> = differ.iter().map(|d| d.key.as_str()).collect();
     if net0_hwaddr(&shown).is_some_and(|mac| !mac_is_local(&mac)) {
         keys.push("hwaddr");
     }
+    let still = mask_fixes(&shown)?;
+    let mask_keys: Vec<String> = still.iter().map(|f| format!("mask:{}", f.key)).collect();
+    keys.extend(mask_keys.iter().map(String::as_str));
     if keys.is_empty() {
         Ok(())
     } else {
@@ -1352,10 +1406,19 @@ pub fn continue_steps(
                 return Ok(record);
             }
         }
+        if matches!(step, CreateStep::Dns | CreateStep::Edge) {
+            // nothing is made reachable from a CT that is not masked (any more)
+            if let Err(why) = crate::sitemaskcmd::still_masked(runner, spec.ct) {
+                return Err(keep(paths, &spec, &mut record, step, &why));
+            }
+        }
         let done = match step {
             CreateStep::Limits => limits_step(runner, paths, &spec),
             CreateStep::Firewall => firewall_step(paths, &spec),
-            CreateStep::Start => start_step(runner, spec.ct),
+            // the mask's files inside, the hook's verdict and the namespace limit read
+            // back, right after the first start: a failure here is undone like the start's
+            CreateStep::Start => start_step(runner, spec.ct)
+                .and_then(|()| crate::sitemaskcmd::apply_in_ct(runner, spec.ct, &spec.code)),
             CreateStep::Install => crate::siteidentity::install_step(runner, paths, &spec, &record),
             CreateStep::Identity => {
                 crate::siteidentity::identity_step(runner, paths, &spec, &mut record)
@@ -1469,11 +1532,13 @@ pub fn continue_apply(
         paths,
         runner,
         last,
+        false,
         opstore::BY_LOCAL_ROOT,
     )
 }
 
 /// [`continue_apply`] under the approval named (the customer key's, for their opening).
+#[allow(clippy::too_many_arguments)]
 pub fn continue_apply_by(
     place: &opstore::OpPlace,
     domain: &str,
@@ -1481,6 +1546,7 @@ pub fn continue_apply_by(
     paths: &HostPaths,
     runner: &mut impl Runner,
     last: CreateStep,
+    skip_dns: bool,
     approval: &str,
 ) -> Result<Option<Value>, String> {
     // the same target as the clone's, so an unfinished clone holds this back
@@ -1498,7 +1564,12 @@ pub fn continue_apply_by(
                 .get("step")
                 .and_then(Value::as_str)
                 .ok_or("the opening record has no step")?;
-            let steps = steps_after(reached, last)?;
+            let mut steps = steps_after(reached, last)?;
+            // an owner's own domain: its DNS is the owner's, never a record of ours
+            // (SPEC-custom-domain-fields §2; Andy 12-02 04:46)
+            if skip_dns {
+                steps.retain(|s| *s != CreateStep::Dns);
+            }
             if steps.is_empty() {
                 return Ok(None);
             }
@@ -1547,7 +1618,7 @@ pub fn opening_report(dir: &Path) -> Value {
 }
 
 fn capture(program: &str, args: &[&str], seconds: u64) -> Option<String> {
-    let mut cmd = Command::new(program);
+    let mut cmd = crate::dns_check::host_command(program);
     cmd.args(args);
     run_capture(&mut cmd, Duration::from_secs(seconds)).ok()
 }
@@ -2299,16 +2370,61 @@ mod tests {
         doc
     }
 
+    /// What a masked host answers to the mask's own reads and writes: the wrapper in
+    /// place, the hook's verdict `ok`, the namespace limit 0, files inside the CT as they
+    /// were written, the platform's file gone. `None`: not one of the mask's commands.
+    fn mask_answer(
+        argv: &[String],
+        files: &mut std::collections::HashMap<String, String>,
+        input: Option<&[u8]>,
+    ) -> Option<Result<String, String>> {
+        let a: Vec<&str> = argv.iter().map(String::as_str).collect();
+        match a.as_slice() {
+            ["cat", "/usr/local/sbin/ez2-ct-mask-hook"] => Some(Ok(mask::HOOK_WRAPPER.to_owned())),
+            [crate::sitecreaterun::HOST_BIN, "ct", "mask-measure", _] => {
+                Some(Ok("ok 7\n".to_owned()))
+            }
+            [crate::sitecreaterun::HOST_BIN, "ct", "mask-prepare", _] => {
+                Some(Ok("prepared\n".to_owned()))
+            }
+            ["pct", "exec", _, "--", "cat", "/proc/sys/user/max_user_namespaces"] => {
+                Some(Ok("0\n".to_owned()))
+            }
+            ["pct", "exec", _, "--", "sh", "-c", t] if *t == mask::USERNS_TRY => {
+                Some(Ok("refused\n".to_owned()))
+            }
+            ["pct", "exec", _, "--", "sh", "-c", "cat > \"$1\"", "sh", path] => {
+                let text = String::from_utf8(input?.to_vec()).ok()?;
+                files.insert((*path).to_owned(), text);
+                Some(Ok(String::new()))
+            }
+            ["pct", "exec", _, "--", "cat", path] => files.get(*path).cloned().map(Ok),
+            ["pct", "exec", _, "--", "sh", "-c", t, "sh", _] if t.starts_with("if [ -e") => {
+                Some(Ok("no\n".to_owned()))
+            }
+            _ => None,
+        }
+    }
+
     /// A host that answers from a script and remembers every command.
     struct Fake<F: FnMut(&[String]) -> Result<String, String>> {
         calls: Vec<String>,
         answer: F,
+        files: std::collections::HashMap<String, String>,
     }
 
     impl<F: FnMut(&[String]) -> Result<String, String>> Runner for Fake<F> {
         fn run(&mut self, argv: &[String]) -> Result<String, String> {
             self.calls.push(argv.join(" "));
+            if let Some(a) = mask_answer(argv, &mut self.files, None) {
+                return a;
+            }
             (self.answer)(argv)
+        }
+        fn run_input(&mut self, argv: &[String], input: &[u8]) -> Result<String, String> {
+            self.calls.push(argv.join(" "));
+            mask_answer(argv, &mut self.files, Some(input))
+                .unwrap_or_else(|| Err("this runner cannot feed a program".to_owned()))
         }
     }
 
@@ -2316,7 +2432,26 @@ mod tests {
         Fake {
             calls: Vec::new(),
             answer,
+            files: std::collections::HashMap::new(),
         }
+    }
+
+    /// The host commands of the mask right after CT 131's first start, in order.
+    fn mask_start_calls() -> Vec<String> {
+        let mut v = vec![
+            "/usr/local/sbin/aib-cloud-host ct mask-measure 131".to_owned(),
+            "pct exec 131 -- mkdir -p /etc/systemd/timesyncd.conf.d".to_owned(),
+        ];
+        for (path, _) in crate::sitemaskcmd::ct_files(CODE).unwrap() {
+            v.push(format!("pct exec 131 -- sh -c cat > \"$1\" sh {path}"));
+            v.push(format!("pct exec 131 -- cat {path}"));
+        }
+        v.push("pct exec 131 -- rm -f -- /etc/appliance.info".to_owned());
+        v.push("pct exec 131 -- sh -c if [ -e \"$1\" ] || [ -L \"$1\" ]; then echo yes; else echo no; fi sh /etc/appliance.info".to_owned());
+        v.push("/usr/local/sbin/aib-cloud-host ct mask-measure 131".to_owned());
+        v.push("pct exec 131 -- cat /proc/sys/user/max_user_namespaces".to_owned());
+        v.push(format!("pct exec 131 -- sh -c {}", mask::USERNS_TRY));
+        v
     }
 
     const GONE: &str = "Configuration file 'nodes/x/lxc/126.conf' does not exist";
@@ -2471,6 +2606,18 @@ mod tests {
         assert_eq!(rec["site"], "s-mine01");
         assert_eq!(rec["tenant_id"], "t-acme1");
         assert!(creating.join("s-mine01.json").exists());
+        // 3e53b REVIEW-D L1: the host marks a customer's opening record itself
+        assert_eq!(
+            rec["customer_site_operation"], true,
+            "reason: customer_mark"
+        );
+        let on_disk: Value =
+            serde_json::from_str(&std::fs::read_to_string(creating.join("s-mine01.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            on_disk["customer_site_operation"], true,
+            "reason: customer_mark_on_disk"
+        );
         let path = opstore::journal_path(&mine.ops_dir, OP).unwrap();
         let lines = opstore::read_journal(&path).unwrap().0;
         assert_eq!(lines[1].approval, opstore::BY_CUSTOMER_KEY);
@@ -2514,6 +2661,11 @@ mod tests {
         assert_eq!(rec["ct"], ct);
         assert_eq!(rec["ip"], plan["ip"]);
         assert_eq!(rec["op"], OP);
+        // an operator's opening is not a customer operation (the DNS step keeps its old way)
+        assert!(
+            rec.get("customer_site_operation").is_none(),
+            "reason: operator_unmarked"
+        );
         let code = rec["site"].as_str().unwrap().to_owned();
         assert_eq!(
             runner.calls,
@@ -2898,7 +3050,7 @@ mod tests {
     /// `pct config` as the limits step should leave it, with a locally administered
     /// hardware address on net0 (what the host-information mask will write).
     fn shown_config() -> String {
-        aib_cloud::site::desired(&spec131())
+        let mut shown: String = aib_cloud::site::desired(&spec131())
             .iter()
             .map(|(k, v)| {
                 if *k == "net0" {
@@ -2907,7 +3059,15 @@ mod tests {
                     format!("{k}: {v}\n")
                 }
             })
-            .collect()
+            .collect();
+        // and what the mask's settings leave (aib_cloud::mask::config_fixes is empty)
+        shown.push_str(&format!(
+            "{}\nnameserver: {}\nsearchdomain: {}\n",
+            mask::HOOK_LINE,
+            mask::NEUTRAL_RESOLVER,
+            aib_cloud::verify::SEARCH_DOMAIN
+        ));
+        shown
     }
 
     /// A host where every B2 command works and the container runs once started.
@@ -2977,7 +3137,9 @@ mod tests {
                 "limits config",
                 "start config",
                 "start start",
-                "start status"
+                "start status",
+                "start exec",
+                "start exec"
             ]
         );
     }
@@ -3006,22 +3168,26 @@ mod tests {
             .unwrap()
             .argv
             .join(" ");
-        assert_eq!(
-            runner.calls,
-            [
-                set,
-                "pct config 131".to_owned(),
-                "pct config 131".to_owned(),
-                "pct start 131".to_owned(),
-                "pct status 131".to_owned(),
-            ]
-        );
+        let mut want = vec![
+            set,
+            "cat /usr/local/sbin/ez2-ct-mask-hook".to_owned(),
+            "/usr/local/sbin/aib-cloud-host ct mask-prepare 131".to_owned(),
+            "pct config 131".to_owned(),
+            "pct config 131".to_owned(),
+            "pct start 131".to_owned(),
+            "pct status 131".to_owned(),
+        ];
+        want.extend(mask_start_calls());
+        assert_eq!(runner.calls, want);
         assert!(rec.get("held").is_none());
         // one pids line, in the main section, the snapshot left as it was
         let conf = fs::read_to_string(paths.lxc_conf.join("131.conf")).unwrap();
         assert_eq!(conf.matches("lxc.cgroup2.pids.max").count(), 1);
         assert!(
-            conf.contains("lxc.cgroup2.pids.max: 2048\n\n[snap1]\nmemory: 512\n"),
+            conf.contains(&format!(
+                "lxc.cgroup2.pids.max: 2048\n{}\n\n[snap1]\nmemory: 512\n",
+                mask::HOOK_LINE
+            )),
             "{conf}"
         );
         assert_eq!(
@@ -3046,10 +3212,11 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        assert_eq!(
-            runner.calls,
-            ["pct config 131", "pct start 131", "pct status 131"]
-        );
+        let mut want: Vec<String> = ["pct config 131", "pct start 131", "pct status 131"]
+            .map(str::to_owned)
+            .to_vec();
+        want.extend(mask_start_calls());
+        assert_eq!(runner.calls, want);
         // done with this slice: nothing runs and nothing is journaled
         let (place, paths) = opened("b2done", "start");
         // B2 alone (the tests above stop at the start): nothing past it
@@ -3189,13 +3356,207 @@ mod tests {
             e.starts_with("kept_for_a_person: dns failed: cloudflare_key_unset"),
             "{e}"
         );
-        assert!(runner.calls.is_empty());
+        // only the mask read again before the DNS; nothing asked of Cloudflare
+        assert_eq!(
+            runner.calls,
+            [
+                "/usr/local/sbin/aib-cloud-host ct mask-measure 131".to_owned(),
+                "pct exec 131 -- cat /proc/sys/user/max_user_namespaces".to_owned(),
+                format!("pct exec 131 -- sh -c {}", mask::USERNS_TRY),
+            ]
+        );
         let rec: Value = serde_json::from_str(
             &fs::read_to_string(paths.creating.join(format!("{CODE}.json"))).unwrap(),
         )
         .unwrap();
         assert_eq!(rec["kept"]["step"], "dns");
         assert_eq!(rec["step"], "licenses");
+    }
+
+    /// A runner that answers one of the mask's host reads its own way, the rest as `R`.
+    struct Override<R: Runner> {
+        inner: R,
+        path_ends: &'static str,
+        answer: Result<String, String>,
+    }
+
+    impl<R: Runner> Runner for Override<R> {
+        fn run(&mut self, argv: &[String]) -> Result<String, String> {
+            let read = argv.first().is_some_and(|a| a == "cat")
+                && argv.get(1).is_some_and(|a| a.ends_with(self.path_ends));
+            if read || argv.iter().any(|a| a == self.path_ends) {
+                self.inner.run(argv).ok();
+                return self.answer.clone();
+            }
+            self.inner.run(argv)
+        }
+        fn run_input(&mut self, argv: &[String], input: &[u8]) -> Result<String, String> {
+            self.inner.run_input(argv, input)
+        }
+    }
+
+    /// Without the hook's wrapper on the host the hook line would fail every start: the
+    /// limits step stops with `mask_hook_missing` and the opening is undone.
+    #[test]
+    fn no_hook_wrapper_on_the_host_undoes_the_opening() {
+        let (place, paths) = opened("mkwrap", "clone");
+        let mut runner = Override {
+            inner: fake(b2_host(shown_config())),
+            path_ends: "ez2-ct-mask-hook",
+            answer: Err("No such file or directory".to_owned()),
+        };
+        let err = continue_apply(
+            &place,
+            "new.example.test",
+            CODE,
+            &paths,
+            &mut runner,
+            CreateStep::Start,
+        )
+        .unwrap_err();
+        assert!(err.starts_with("limits_failed: mask_hook_missing"), "{err}");
+        assert!(err.contains("undone: CT 131 destroyed"), "{err}");
+        assert!(!runner.inner.calls.contains(&"pct start 131".to_owned()));
+    }
+
+    /// The hook did not mask the CT at its first start: the opening is undone, nothing
+    /// is written inside.
+    #[test]
+    fn a_start_the_hook_did_not_mask_is_undone() {
+        let (place, paths) = opened("mkverdict", "clone");
+        let mut runner = Override {
+            inner: fake(b2_host(shown_config())),
+            path_ends: "mask-measure",
+            answer: Ok("failed proc\n".to_owned()),
+        };
+        let err = continue_apply(
+            &place,
+            "new.example.test",
+            CODE,
+            &paths,
+            &mut runner,
+            CreateStep::Start,
+        )
+        .unwrap_err();
+        assert!(err.starts_with("mask_not_masked"), "{err}");
+        assert!(err.contains("undone: CT 131 destroyed"), "{err}");
+        assert!(
+            !runner.inner.calls.iter().any(|c| c.contains("sh -c cat >")),
+            "{:?}",
+            runner.inner.calls
+        );
+    }
+
+    /// Settings of the mask the host does not show after `pct set` are named, and the
+    /// opening is undone before any start.
+    #[test]
+    fn mask_settings_that_did_not_take_are_undone() {
+        let (place, paths) = opened("mkkeys", "clone");
+        let bare: String = aib_cloud::site::desired(&spec131())
+            .iter()
+            .map(|(k, v)| {
+                if *k == "net0" {
+                    format!("{k}: {v},hwaddr=02:5A:00:12:34:56,type=veth\n")
+                } else {
+                    format!("{k}: {v}\n")
+                }
+            })
+            .collect();
+        let mut runner = fake(b2_host(bare));
+        let err = continue_apply(
+            &place,
+            "new.example.test",
+            CODE,
+            &paths,
+            &mut runner,
+            CreateStep::Start,
+        )
+        .unwrap_err();
+        assert!(
+            err.starts_with(
+                "limits_not_applied: mask:lxc.hook.mount,mask:nameserver,mask:searchdomain"
+            ),
+            "{err}"
+        );
+        assert!(runner
+            .calls
+            .contains(&"pct set 131 --nameserver 1.1.1.1".to_owned())); // ip-literal-ok: the public resolver the mask sets
+        assert!(!runner.calls.contains(&"pct start 131".to_owned()));
+    }
+
+    /// net0 without a hardware address: the mask's placeholder is never written to a CT
+    /// (it would give each such CT the same address); the opening is undone.
+    #[test]
+    fn a_net0_without_hwaddr_never_gets_the_placeholder() {
+        let (place, paths) = opened("mknomac", "clone");
+        let nomac = shown_config().replace(",hwaddr=02:5A:00:12:34:56", "");
+        let mut runner = fake(b2_host(nomac));
+        let err = continue_apply(
+            &place,
+            "new.example.test",
+            CODE,
+            &paths,
+            &mut runner,
+            CreateStep::Start,
+        )
+        .unwrap_err();
+        assert!(err.starts_with("limits_not_applied: mask:net0"), "{err}");
+        assert!(
+            !runner
+                .calls
+                .iter()
+                .any(|c| c.contains(MASK_PLACEHOLDER_MAC)),
+            "{:?}",
+            runner.calls
+        );
+        assert!(!runner.calls.contains(&"pct start 131".to_owned()));
+    }
+
+    /// The same check before the entry step: a CT whose hook verdict is gone is kept for
+    /// a person and nothing is asked of the entry (f163c 40349f2dca N1).
+    #[test]
+    fn an_unmasked_ct_gets_no_entry() {
+        let (_place, paths) = opened("mkedge", "dns");
+        let opening = read_opening(&paths.creating, CODE, "new.example.test").unwrap();
+        struct Gone;
+        impl Runner for Gone {
+            fn run(&mut self, argv: &[String]) -> Result<String, String> {
+                match argv.last().map(String::as_str) {
+                    Some(_) if argv.iter().any(|a| a == "mask-measure") => {
+                        Err("No such file or directory".to_owned())
+                    }
+                    _ => panic!("nothing else may run: {argv:?}"),
+                }
+            }
+        }
+        let e = continue_steps(&mut Gone, &paths, opening, &[CreateStep::Edge]).unwrap_err();
+        assert!(
+            e.starts_with("kept_for_a_person: edge failed: mask_unchecked"),
+            "{e}"
+        );
+    }
+
+    /// A CT whose namespace limit is open again before the DNS: kept for a person, and
+    /// Cloudflare is not asked.
+    #[test]
+    fn an_unmasked_ct_is_not_made_reachable() {
+        let (_place, paths) = opened("mkdns", "licenses");
+        let opening = read_opening(&paths.creating, CODE, "new.example.test").unwrap();
+        struct Open;
+        impl Runner for Open {
+            fn run(&mut self, argv: &[String]) -> Result<String, String> {
+                match argv.last().map(String::as_str) {
+                    Some("/proc/sys/user/max_user_namespaces") => Ok("15000\n".to_owned()),
+                    Some(_) if argv.iter().any(|a| a == "mask-measure") => Ok("ok 7\n".to_owned()),
+                    _ => panic!("nothing else may run: {argv:?}"),
+                }
+            }
+        }
+        let e = continue_steps(&mut Open, &paths, opening, &[CreateStep::Dns]).unwrap_err();
+        assert!(
+            e.starts_with("kept_for_a_person: dns failed: mask_userns_open"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -3515,6 +3876,7 @@ mod tests {
     /// A runner like [`fake`] whose random bytes are fixed, and whose `pct config` shows
     /// the configuration file as the limits step left it.
     struct MacHost {
+        files: std::collections::HashMap<String, String>,
         calls: Vec<String>,
         conf: std::path::PathBuf,
         config: String,
@@ -3524,8 +3886,16 @@ mod tests {
     }
 
     impl Runner for MacHost {
+        fn run_input(&mut self, argv: &[String], input: &[u8]) -> Result<String, String> {
+            self.calls.push(argv.join(" "));
+            mask_answer(argv, &mut self.files, Some(input))
+                .unwrap_or_else(|| Err("this runner cannot feed a program".to_owned()))
+        }
         fn run(&mut self, argv: &[String]) -> Result<String, String> {
             self.calls.push(argv.join(" "));
+            if let Some(a) = mask_answer(argv, &mut self.files, None) {
+                return a;
+            }
             match argv[1].as_str() {
                 "config" if self.follow_file => {
                     let file = fs::read_to_string(&self.conf).unwrap();
@@ -3560,6 +3930,7 @@ mod tests {
         )
         .unwrap();
         MacHost {
+            files: std::collections::HashMap::new(),
             calls: Vec::new(),
             conf,
             config: shown_config(),

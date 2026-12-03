@@ -12,7 +12,6 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use aib_cloud::arc::{self, Advice, HostRoom, Usage};
@@ -34,7 +33,7 @@ fn read(path: &str) -> Option<String> {
 }
 
 fn observe(program: &str, args: &[&str]) -> Option<String> {
-    let mut cmd = Command::new(program);
+    let mut cmd = crate::dns_check::host_command(program);
     cmd.args(args).env("LC_ALL", "C");
     run_capture(&mut cmd, Duration::from_secs(10)).ok()
 }

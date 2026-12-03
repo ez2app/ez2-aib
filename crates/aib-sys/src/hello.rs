@@ -50,6 +50,9 @@ pub enum HelloError {
     /// An earlier Hello window is still up: no second one (S10-3b-2).
     #[error("an earlier Windows Hello window is still open")]
     StillOpen,
+    /// An NCrypt step refused with this code (andywin 12-01: the step names where it stopped).
+    #[error("{0} failed: os error 0x{1:08x}")]
+    Step(&'static str, u32),
 }
 
 impl HelloError {
@@ -67,8 +70,39 @@ impl HelloError {
             HelloError::Os(_) => "se_error",
             HelloError::TimedOut => "timeout",
             HelloError::StillOpen => "owner_window_still_open",
+            HelloError::Step(..) => "se_error",
         }
     }
+}
+
+/// An unknown OS code from `step` names the step; cancel, no Hello and the rest stay as
+/// [`classify`] gave them.
+pub fn at_step(step: &'static str) -> impl Fn(HelloError) -> HelloError {
+    move |e| match e {
+        HelloError::Os(c) => HelloError::Step(step, c),
+        e => e,
+    }
+}
+
+/// The Passport (NGC) provider's name for aibd's key `blob`: `<user SID>//aibd/pair/<blob>`.
+/// A bare name is refused with NTE_INVALID_PARAMETER (0x80090027); the SID-scoped
+/// `<SID>//<domain>/<sub>/<name>` form was measured on andywin 12-01 (c2f0b, create +
+/// set property only, never finalized). `blob` is aibd's own `aibd-pair-<hex>`.
+pub fn ngc_key_name(sid: &str, blob: &str) -> Result<String, HelloError> {
+    let sid_ok = sid.len() <= 184
+        && sid.starts_with("S-1-")
+        && sid[4..].bytes().all(|b| b.is_ascii_digit() || b == b'-');
+    let blob_ok = (1..=64).contains(&blob.len())
+        && blob
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if !sid_ok {
+        return Err(HelloError::BadArg("user sid"));
+    }
+    if !blob_ok {
+        return Err(HelloError::BadKey);
+    }
+    Ok(format!("{sid}//aibd/pair/{blob}"))
 }
 
 /// `HRESULT`s NCrypt returns (values from windows-sys 0.61.2; kept here so the mapping is
@@ -113,6 +147,16 @@ pub fn classify(code: u32) -> HelloError {
     }
 }
 
+/// Whether an `NCryptOpenKey` `HRESULT` says plainly that no key of that name is there
+/// (08de5 owner_key_status, 3e53b L1): only these; a busy TPM, a locked container or anything
+/// else says nothing about the key.
+pub fn key_absent(code: u32) -> bool {
+    matches!(
+        code,
+        hr::NTE_BAD_KEYSET | hr::NTE_NO_KEY | hr::NTE_NOT_FOUND
+    )
+}
+
 /// A silent (`NCRYPT_SILENT_FLAG`) test signature's result → whether the key is good: it
 /// must refuse with [`hr::NTE_SILENT_CONTEXT`] (it wants the owner). A signature made
 /// silently is a weak key; any other failure means the key could not be probed.
@@ -130,6 +174,25 @@ pub fn probe_outcome(code: u32) -> Result<(), HelloError> {
 pub fn gesture_required(read: Result<u32, HelloError>) -> Result<(), HelloError> {
     match read {
         Ok(1) => Ok(()),
+        _ => Err(HelloError::WeakKey),
+    }
+}
+
+/// The Passport (NGC) provider's per-key cache property (no `NCRYPT_*` constant names it).
+/// Measured on andywin 12-02 (c2f0b ngcdiag v4, Andy present): a key made with it set to
+/// [`NGC_CACHE_EVERY_USE`] before `NCryptFinalizeKey` reads 1 after, and a silent signature from
+/// another process in the same desktop session is refused (`NTE_SILENT_CONTEXT`) at +1 and +5
+/// minutes, while a key made without it (it reads 4) signs silently. RISK-win-hello-once H3.
+pub const NGC_CACHE_TYPE: &str = "NgcCacheType";
+/// The `NgcCacheType` value that asks for Hello on every use.
+pub const NGC_CACHE_EVERY_USE: u32 = 1;
+
+/// 3e53b RISK-win-hello-once option A: the pairing key's `NgcCacheType` must read
+/// [`NGC_CACHE_EVERY_USE`]. Anything else, or a value that could not be read (a key made before
+/// this check, or by another program), is a weak key: pair again.
+pub fn cache_every_use(read: Result<u32, HelloError>) -> Result<(), HelloError> {
+    match read {
+        Ok(NGC_CACHE_EVERY_USE) => Ok(()),
         _ => Err(HelloError::WeakKey),
     }
 }
@@ -398,6 +461,43 @@ mod tests {
         );
     }
 
+    /// andywin 12-01: the Passport provider takes only a SID-scoped name; a bare blob, another
+    /// shape of SID, or a blob with a slash is refused here before NCrypt sees it.
+    #[test]
+    fn the_passport_key_name_is_scoped_to_the_user_sid() {
+        let sid = "S-1-5-21-3077321972-4061659188-3401260457-1001";
+        assert_eq!(
+            ngc_key_name(sid, "aibd-pair-00ff").unwrap(),
+            format!("{sid}//aibd/pair/aibd-pair-00ff"),
+            "reason: ngc_name_shape"
+        );
+        for bad in ["", "S-1-5//x", "s-1-5-21", "S-1-5-21-1 "] {
+            assert_eq!(
+                ngc_key_name(bad, "aibd-pair-00ff"),
+                Err(HelloError::BadArg("user sid")),
+                "reason: ngc_bad_sid {bad:?}"
+            );
+        }
+        for bad in ["", "a/b", "A", &"a".repeat(65)] {
+            assert_eq!(
+                ngc_key_name(sid, bad),
+                Err(HelloError::BadKey),
+                "reason: ngc_bad_blob {bad:?}"
+            );
+        }
+        // an unknown code names its step; a cancel stays a cancel
+        assert_eq!(
+            at_step("create_persisted_key")(HelloError::Os(0x8009_0027)).to_string(),
+            "create_persisted_key failed: os error 0x80090027",
+            "reason: step_named"
+        );
+        assert_eq!(
+            at_step("finalize_key")(HelloError::Cancel),
+            HelloError::Cancel,
+            "reason: cancel_kept"
+        );
+    }
+
     /// The Windows code (compiled on Windows only) sets the gesture property before the key is
     /// finalized and reads it back in the probe; read from the source so every receipt machine
     /// checks it (3e53b REVIEW-winfirst M1).
@@ -415,6 +515,19 @@ mod tests {
             matches!((set, fin), (Some(s), Some(f)) if s < f),
             "reason: gesture_set_before_finalize"
         );
+        // 3e53b condition 2: the making window says what it is, set before the key is finalized
+        let made = src.find("pub fn create_described(").unwrap_or(usize::MAX);
+        let said = src[made.min(src.len())..]
+            .find("NCRYPT_USE_CONTEXT_PROPERTY")
+            .map(|i| i + made);
+        assert!(
+            matches!((said, fin), (Some(s), Some(f)) if s < f),
+            "reason: create_text_before_finalize"
+        );
+        assert!(
+            src.contains("pub const CREATE_TEXT: &str = \"AIB:建立這台電腦的擁有者鑰匙\";"),
+            "reason: create_text_words"
+        );
         let probe = src.find("pub fn probe(").unwrap_or(usize::MAX);
         let end = src[probe.min(src.len())..]
             .find("\n}\n")
@@ -431,6 +544,56 @@ mod tests {
         assert!(
             matches!((read, ctx), (Some(r), Some(c)) if r < c),
             "reason: sign_reads_gesture_first"
+        );
+    }
+
+    /// RISK-win-hello-once option A: only `NgcCacheType` 1 (Hello on every use) is good; the
+    /// default a key gets without it (4, measured on andywin) and an unreadable value are weak.
+    #[test]
+    fn a_key_whose_cache_type_is_not_every_use_is_weak() {
+        assert_eq!(cache_every_use(Ok(1)), Ok(()));
+        assert_eq!(cache_every_use(Ok(4)), Err(HelloError::WeakKey));
+        assert_eq!(cache_every_use(Ok(0)), Err(HelloError::WeakKey));
+        assert_eq!(cache_every_use(Ok(2)), Err(HelloError::WeakKey));
+        assert_eq!(
+            cache_every_use(Err(HelloError::Os(0x8009_0029))),
+            Err(HelloError::WeakKey)
+        );
+    }
+
+    /// The Windows code (compiled on Windows only) sets `NgcCacheType` before the key is
+    /// finalized, reads it back after, and the probe and every signature read it again before
+    /// any window; read from the source so every receipt machine checks it.
+    #[test]
+    fn the_passport_key_is_made_probed_and_used_with_cache_every_use() {
+        let src = include_str!("hello_ncrypt.rs");
+        let create = src.find("pub fn create(").unwrap_or(usize::MAX);
+        let body = &src[create.min(src.len())..];
+        let set = body.find("set_u32(&k, ngc.as_ptr(), NGC_CACHE_EVERY_USE)");
+        let fin = body.find("NCryptFinalizeKey(k.0");
+        let back = body.find("cache_every_use(read_u32(&k, ngc.as_ptr()))");
+        assert!(
+            matches!((set, fin, back), (Some(s), Some(f), Some(b)) if s < f && f < b),
+            "reason: cache_set_before_finalize_read_after"
+        );
+        let probe = src.find("pub fn probe(").unwrap_or(usize::MAX);
+        let end = src[probe.min(src.len())..]
+            .find("\n}\n")
+            .map_or(src.len(), |i| i + probe);
+        let pb = &src[probe.min(src.len())..end];
+        let read = pb.find("cache_every_use(");
+        let silent = pb.find("NCRYPT_SILENT_FLAG");
+        assert!(
+            matches!((read, silent), (Some(r), Some(s)) if r < s),
+            "reason: probe_reads_cache_type_first"
+        );
+        let sign = src.find("pub fn sign(").unwrap_or(usize::MAX);
+        let sb = &src[sign.min(src.len())..];
+        let read = sb.find("cache_every_use(");
+        let ctx = sb.find("NCRYPT_USE_CONTEXT_PROPERTY");
+        assert!(
+            matches!((read, ctx), (Some(r), Some(c)) if r < c),
+            "reason: sign_reads_cache_type_first"
         );
     }
 
@@ -512,6 +675,24 @@ mod tests {
         assert_eq!(classify(hr::NTE_PERM).code(), "auth_failed");
         assert_eq!(classify(0x8000_4005), HelloError::Os(0x8000_4005));
         assert_eq!(classify(0x8000_4005).code(), "se_error");
+    }
+
+    #[test]
+    fn only_no_such_key_is_absent() {
+        for c in [hr::NTE_BAD_KEYSET, hr::NTE_NO_KEY, hr::NTE_NOT_FOUND] {
+            assert!(key_absent(c), "reason: key_absent_named 0x{c:08x}");
+        }
+        for c in [
+            hr::NTE_DEVICE_NOT_READY,
+            hr::NTE_PERM,
+            hr::NTE_USER_CANCELLED,
+            hr::NTE_BAD_PROVIDER,
+            0x8009_0005,
+            0x8000_4005,
+            0,
+        ] {
+            assert!(!key_absent(c), "reason: key_absent_only_no_key 0x{c:08x}");
+        }
     }
 
     /// B2: only Verified is a yes; cancel, no Hello, retries used up and unknown values refuse.

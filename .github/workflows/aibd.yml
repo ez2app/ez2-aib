@@ -1424,10 +1424,10 @@ jobs:
           mk '    if m.resume_id.as_deref() == Some("") {' \
             '    if m.resume_id.as_deref() == Some("") && false { // knife' \
             an_empty_resume_id_is_refused_never_stored_as_a_value
-          # M5 the database takes an empty resume id (no CHECK). 0007 rebuilds seat_meta last, so its
-          # definition is the one in force (0004's, then 0006's, alone changed nothing: #869 round 4
-          # and #904 round 4, M5 rc 0)
-          python3 -I scripts/knife.py migrations/0007_seat_host.sql \
+          # M5 the database takes an empty resume id (no CHECK). 0008 rebuilds seat_meta last, so its
+          # definition is the one in force (0004's, 0006's, then 0007's alone changed nothing: #869
+          # round 4, #904 round 4 and #913 round 2, M5 rc 0). A later rebuild moves this knife again.
+          python3 -I scripts/knife.py migrations/0008_seat_site.sql \
             '    resume_id    TEXT    CHECK (resume_id IS NULL OR length(resume_id) >= 1),' \
             '    resume_id    TEXT, -- knife' \
             --expect-fail the_database_itself_refuses_empty_resume_ids_null_keys_and_bad_seat_lists \
@@ -4082,6 +4082,9 @@ jobs:
           ./crates/aib-cloud/knives/knives-cloud-decision-4.sh
           ./crates/aib-cloud/knives/knives-cloud-decision-5.sh
           ./crates/aib-cloud/knives/knives-cloud-roster-open-6770f.sh
+          ./crates/aib-cloud/knives/knives-cloud-shield-6770f.sh
+          ./crates/aib-cloud/knives/knives-cloud-loopback-6770f.sh
+          ./crates/aib-cloud/knives/knives-cloud-health-6770f.sh
       # S66-4 shadow (7b81e, 519d0 11-15): which knives this pull request would have had to run if a knife
       # whose inputs did not change could be skipped. Nothing is skipped; never turns the cell red.
       - name: knife-affected (shadow)
@@ -4096,7 +4099,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-        run: ./xtask/ci/knife-affected-shadow.sh "cloud decision knives (macOS)" --source=crates/aib-cloud/knives/knives-cloud-decision-1.sh --source=crates/aib-cloud/knives/knives-cloud-decision-2.sh --source=crates/aib-cloud/knives/knives-cloud-decision-3.sh --source=crates/aib-cloud/knives/knives-cloud-decision-4.sh --source=crates/aib-cloud/knives/knives-cloud-decision-5.sh --source=crates/aib-cloud/knives/knives-cloud-roster-open-6770f.sh
+        run: ./xtask/ci/knife-affected-shadow.sh "cloud decision knives (macOS)" --source=crates/aib-cloud/knives/knives-cloud-decision-1.sh --source=crates/aib-cloud/knives/knives-cloud-decision-2.sh --source=crates/aib-cloud/knives/knives-cloud-decision-3.sh --source=crates/aib-cloud/knives/knives-cloud-decision-4.sh --source=crates/aib-cloud/knives/knives-cloud-decision-5.sh --source=crates/aib-cloud/knives/knives-cloud-roster-open-6770f.sh --source=crates/aib-cloud/knives/knives-cloud-shield-6770f.sh --source=crates/aib-cloud/knives/knives-cloud-loopback-6770f.sh --source=crates/aib-cloud/knives/knives-cloud-health-6770f.sh
       - uses: actions/upload-artifact@v4
         if: env.RUN == 'true' && !cancelled() && runner.os == 'macOS' && github.event_name == 'pull_request'
         continue-on-error: true
@@ -4716,6 +4719,18 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-5.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-zone-token-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-roster-open-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-subsite-mask-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-killgroup-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-removeline-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-owndomain-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-siteop-run-fc7f9.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-6.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-7.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-site-ops-apex.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-shield-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-shieldlock-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-loopback-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-health-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-backuplast-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-takeover-c2f0b.sh

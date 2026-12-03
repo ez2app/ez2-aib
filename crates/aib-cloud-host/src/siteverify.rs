@@ -20,7 +20,6 @@
 //! only. Output carries check ids and short codes, not what was read.
 
 use std::fs;
-use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use aib_cloud::quarantine;
@@ -61,7 +60,7 @@ struct CtReader;
 impl Runner for CtReader {
     fn run(&mut self, argv: &[String]) -> Result<String, String> {
         let (program, args) = argv.split_first().ok_or("an empty command")?;
-        let mut cmd = Command::new(program);
+        let mut cmd = crate::dns_check::host_command(program);
         cmd.args(args).env("LC_ALL", "C");
         crate::probe::run_bounded_input(&mut cmd, Duration::from_secs(CT_SECONDS), CT_OUT_MAX, b"")
     }
@@ -166,7 +165,7 @@ pub(crate) fn s15_dns_proxied(
 
 /// Run a read-only command; `None` when it could not be run, timed out or failed.
 fn observe(program: &str, args: &[&str], seconds: u64) -> Option<String> {
-    let mut cmd = Command::new(program);
+    let mut cmd = crate::dns_check::host_command(program);
     // fixed locale: `df`, `lvs` and `pct` change their output with it
     cmd.args(args).env("LC_ALL", "C");
     run_capture(&mut cmd, Duration::from_secs(seconds)).ok()
@@ -461,8 +460,13 @@ fn site_checks_for(
                 Some("status: stopped") => Some(false),
                 _ => None,
             },
-            fs::read_to_string(format!("{}/{ct}/result", crate::maskcmd::STATE))
-                .ok()
+            (status.as_deref().map(str::trim) == Some("status: running"))
+                .then(|| {
+                    ct.parse().map_or_else(
+                        |_| "NOT MASKED no ct\n".to_owned(),
+                        crate::maskcmd::measured,
+                    )
+                })
                 .as_deref(),
         ),
         verify::s11_resolver(config.as_deref()),
@@ -742,7 +746,11 @@ mod tests {
         // a site's checks are what a customer's status is made of (`customer` reads
         // site_checks): the host's H14 is never among them (f1fae, #642)
         assert!(r.iter().all(|x| x.id.starts_with('S')), "{r:?}");
-        if Command::new("pct").arg("--version").output().is_err() {
+        if std::process::Command::new("pct")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             assert!(r.iter().all(|x| x.outcome != Outcome::Green), "{r:?}");
             assert_ne!(verify::exit_code(&r), 0);
         }

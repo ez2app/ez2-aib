@@ -11,7 +11,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 eb() { python3 -I scripts/knife.py crates/aibd/src/ez2_host.rs "$1" "$2" --expect-fail "$3" \
   -- cargo test -p aibd --locked --lib "ez2_host::tests::$3"; }
 # B1 (F2) a state word not running / stopped reaches the card
-eb '                let st = if matches!(st, "running" | "stopped") {' \
+eb '                let st = if matches!(st, "running" | "stopped" | "waiting_dns") {' \
    '                let st = if !st.is_empty() { // knife' \
    the_sites_lines_become_domain_and_state_rows
 # B2 (gate DOMAIN_MAX) a domain longer than 47 is taken
@@ -75,7 +75,7 @@ eb '        "backup": null, "web": null, "ssl_until": null,' \
    '        "backup": null, // knife' \
    the_site_lines_become_one_row
 # B17 (fc7f9 04:24) the page is told the site row takes a container code
-eb '"arg": match a.arg { Arg::None => "none", Arg::Ct => "ct", Arg::Domain => "site" },' \
-   '"arg": match a.arg { Arg::None => "none", Arg::Ct => "ct", Arg::Domain => "ct" }, // knife' \
+eb '"arg": match a.arg { Arg::None => "none", Arg::Ct => "ct", Arg::Domain | Arg::AnyDomain => "site" },' \
+   '"arg": match a.arg { Arg::None => "none", Arg::Ct => "ct", Arg::Domain => "ct", Arg::AnyDomain => "site" }, // knife' \
    the_card_actions_are_one_table_the_page_reads
 echo "KNIVES-OK ez2-batch1 17"

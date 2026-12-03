@@ -1019,6 +1019,64 @@ pub fn plan(
     plan_to(zone, names, records, code, Target::Origin(origin))
 }
 
+/// Fresh customer openings leave existing records alone. The zone's own
+/// SOA and NS are infrastructure, so they do not occupy the apex as a site.
+pub fn require_unused_names(
+    zone: &str,
+    names: &[&str],
+    records: Option<&[Record]>,
+) -> Result<(), &'static str> {
+    let records = records.ok_or(UNREADABLE)?;
+    if names.is_empty() {
+        return Err(UNREADABLE);
+    }
+    let occupies = |record: &Record| {
+        !((record.kind == "SOA" || record.kind == "NS") && same_name(&record.name, zone))
+            && names.iter().any(|name| same_name(name, &record.name))
+    };
+    if records.iter().any(occupies) {
+        return Err(NAME_TAKEN);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn fresh_opening_refuses_an_occupied_zone_apex() {
+    let zone = "example.com";
+    let record = |kind: &str, name: &str| Record {
+        id: "record".into(),
+        kind: kind.into(),
+        name: name.into(),
+        content: "192.0.2.10".into(),
+        proxied: true,
+        comment: "".into(),
+    };
+    let delegation = [record("SOA", zone), record("NS", zone)];
+    assert_eq!(
+        require_unused_names(zone, &[zone], Some(&delegation)),
+        Ok(())
+    );
+    for kind in ["A", "AAAA", "CNAME", "TXT"] {
+        let occupied = [delegation[0].clone(), record(kind, "EXAMPLE.COM.")];
+        assert_eq!(
+            require_unused_names(zone, &[zone], Some(&occupied)),
+            Err(NAME_TAKEN),
+            "{kind}"
+        );
+    }
+    let child = "shop.example.com";
+    assert_eq!(
+        require_unused_names(zone, &[child], Some(&[record("A", zone)])),
+        Ok(())
+    );
+    assert_eq!(
+        require_unused_names(zone, &[child], Some(&[record("NS", child)])),
+        Err(NAME_TAKEN)
+    );
+    assert_eq!(require_unused_names(zone, &[zone], None), Err(UNREADABLE));
+}
+
 /// [`plan`], pointing where `target` says (E6 S5): the host's address, or the entry name
 /// of its settings.
 pub fn plan_to(

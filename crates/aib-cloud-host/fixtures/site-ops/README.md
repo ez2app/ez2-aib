@@ -1,0 +1,17 @@
+# site-ops fixtures (f163c M1, 12-02)
+
+The gate's and the root worker's own answers, byte for byte, with only the random parts pinned
+(plan id / plan_sha256 = `11`×32, nonce = `22`×32, operation id = `20261201T130000Z-0123abcd`).
+
+- written by: `site_operation_dispatch` tests (plan-*, apply-*, status-*) and
+  `site_operation_worker` tests (result-*): a change in what the host prints turns those red
+  until the file here changes too.
+- read by: aibd `site_op_sign` tests (`parse_plan`) and `site_op_web` tests (`operation_of`,
+  `status_body`), unchanged: the two ends cannot each stay green while not fitting each other.
+- `sites-owner.txt`: the gate's owner `sites` answer (gate.rs `sites_can_archive` test; live sites only, so no `golive` line: that one is only for an own domain's site waiting for DNS, gate.rs `sites_golive_waiting_only`), read
+  by aibd `ez2_host::sites_of` (can_archive / can_remove).
+- `status-remove-needs-recovery.txt` carries the `code` line since 6770f c7dc834d85.
+- `result-remove-failed.txt` / `status-remove-failed.txt`: a refused remove (`not_archived`), the page's most common end (f163c L1).
+- `plan-create-own.txt`: a custom domain create with `www_mode with_www` (6770f r0 1.2), TXT value
+  pinned to `AbCdEf0123456789_-xyzQ`; aibd reads it through `ez2_host::clean` first.
+- `plan-golive.txt` / `payload-golive.txt`: the gate's own go-live plan (dispatch golive test) and the bytes its proof checks (site_operation_proof test); aibd parses the plan through `ez2_host::clean` and signs exactly `payload-golive.txt` (08de5 r2: one shape both ends).

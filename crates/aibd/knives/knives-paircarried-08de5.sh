@@ -18,8 +18,10 @@ si '                return crate::site_register::pair_carried();' \
    '                return crate::site_register::page_only(); // knife' \
    a_carried_built_in_page_is_told_its_pairing_is_from_before_the_update
 # PCR2 the machines handed to a partner, from a carried pairing, read as not the built-in page
-si '                return crate::managed_host_web::refuse_pair_carried();' \
-   '                return crate::managed_host_web::refuse_page_only(); // knife' \
+# (the `refuse_pair_carried` line alone is also the owner key acts' since 12-01, so the anchor
+# carries the partner arm's last kind: exactly once)
+si $'            | crate::managed_host_web::REMOVE),\n        ) => {\n            if crate::managed_host_web::only_carried(held_as_user_page(&page).await, page.carried) {\n                return crate::managed_host_web::refuse_pair_carried();' \
+   $'            | crate::managed_host_web::REMOVE),\n        ) => {\n            if crate::managed_host_web::only_carried(held_as_user_page(&page).await, page.carried) {\n                return crate::managed_host_web::refuse_page_only(); // knife' \
    a_carried_built_in_page_is_told_its_pairing_is_from_before_the_update
 # PCR3 a user folder page is told its pairing was carried
 mh '    carried && !user_page' \

@@ -36,7 +36,6 @@
 //! says what); 2 a usage error.
 
 use std::fs;
-use std::process::Command;
 use std::time::Duration;
 
 use aib_cloud::mask::{self, ConfigFix, PlanError};
@@ -44,6 +43,8 @@ use aib_cloud::site::parse_pct_config;
 use serde_json::{json, Value};
 
 use crate::probe::run_capture;
+use crate::sitecreatecmd::Runner;
+use crate::siteidentity::in_ct;
 
 const RECORDS: &str = "/var/lib/ez2-cloud/sites";
 /// Where the hook's wrapper is installed (the path `mask::HOOK_LINE` names).
@@ -60,6 +61,203 @@ pub struct Seen {
     pub verdict: Option<Option<String>>,
     /// The wrapper as installed; `Some(None)` when it is known not to be there.
     pub wrapper: Option<Option<String>>,
+}
+
+/// What asks the host's root whether CT `ct` is masked: measured from outside the CT
+/// (`ct mask-measure`), printing `ok <n>` or `NOT MASKED <why>` (r5 12-01: no verdict the
+/// hook wrote is read any more).
+pub fn measure_argv(ct: u32) -> Vec<String> {
+    own(&[
+        crate::sitecreaterun::HOST_BIN,
+        "ct",
+        "mask-measure",
+        &ct.to_string(),
+    ])
+}
+
+/// What prepares, as the host's root before a start, the files the hook mounts.
+pub fn prepare_argv(ct: u32) -> Vec<String> {
+    own(&[
+        crate::sitecreaterun::HOST_BIN,
+        "ct",
+        "mask-prepare",
+        &ct.to_string(),
+    ])
+}
+
+/// `text` (a container's configuration file) with exactly one `lxc.hook.mount` line, the
+/// mask's ([`mask::HOOK_LINE`]), at the end of the main section: `pct set` has no option
+/// for it. Snapshot sections (from the first `[`) are left as they are.
+pub fn with_hook_line(text: &str) -> String {
+    let mut main = Vec::new();
+    let mut rest = Vec::new();
+    for line in text.lines() {
+        if !rest.is_empty() || line.starts_with('[') {
+            rest.push(line);
+        } else if !line.starts_with("lxc.hook.mount:") {
+            main.push(line);
+        }
+    }
+    while main.last().is_some_and(|l| l.trim().is_empty()) {
+        main.pop();
+    }
+    let mut out = String::new();
+    for line in &main {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.push_str(mask::HOOK_LINE);
+    out.push('\n');
+    if !rest.is_empty() {
+        out.push('\n');
+        for line in rest {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The files the mask writes inside a site CT named `hostname`, in the order written (the
+/// same list [`plan_doc`] prints as `ct_files`). `None` when the name cannot stand in a
+/// hosts file as it is.
+pub fn ct_files(hostname: &str) -> Option<Vec<(&'static str, String)>> {
+    Some(vec![
+        (mask::HOSTS_KEEP_FILE, String::new()),
+        ("/etc/hosts", mask::hosts_text(hostname)?),
+        (mask::RESOLV_KEEP_FILE, String::new()),
+        ("/etc/resolv.conf", mask::resolv_text()),
+        ("/etc/motd", mask::MOTD_TEXT.to_owned()),
+        ("/etc/issue", mask::ISSUE_TEXT.to_owned()),
+        (mask::TIMESYNCD_FILE, mask::TIMESYNCD_TEXT.to_owned()),
+    ])
+}
+
+/// The hook's wrapper on the host is the one this version installs. Without it the hook
+/// line would make every start of the CT fail, so the line is not written (`mask_hook_missing`);
+/// installing the wrapper is a host write made by a reviewed sheet before any opening.
+pub fn wrapper_in_place(runner: &mut impl Runner) -> Result<(), String> {
+    match runner.run(&own(&["cat", WRAPPER])) {
+        Ok(t) if t == mask::HOOK_WRAPPER => Ok(()),
+        Ok(_) => Err(format!(
+            "mask_hook_missing: {WRAPPER} differs from this version's"
+        )),
+        Err(e) => Err(format!("mask_hook_missing: {WRAPPER}: {e}")),
+    }
+}
+
+/// Inside a running CT: the hook's verdict says masked, and no new user namespaces can be
+/// made — the limit the hook set reads 0 and an unprivileged user who tries is refused by
+/// it ([`mask::USERNS_TRY`]). What the steps before the DNS and the entry check again: a
+/// CT that is not masked must not be made reachable.
+pub fn still_masked(runner: &mut impl Runner, ct: u32) -> Result<(), String> {
+    let verdict = runner
+        .run(&measure_argv(ct))
+        .map_err(|e| format!("mask_unchecked: the measured mask of CT {ct}: {e}"))?;
+    if !mask::result_is_masked(Some(&verdict)) {
+        return Err(format!(
+            "mask_not_masked: CT {ct} measured {:?}",
+            verdict.trim()
+        ));
+    }
+    let userns = runner
+        .run(&in_ct(ct, &["cat", mask::USERNS_LIMIT]))
+        .map_err(|e| format!("mask_unchecked: user namespaces in CT {ct}: {e}"))?;
+    match mask::userns_closed(Some(&userns)) {
+        Some(true) => {}
+        Some(false) => {
+            return Err(format!(
+                "mask_userns_open: CT {ct} still allows new user namespaces"
+            ))
+        }
+        None => {
+            return Err(format!(
+                "mask_unchecked: CT {ct} max_user_namespaces reads {:?}",
+                userns.trim()
+            ))
+        }
+    }
+    let tried = runner
+        .run(&in_ct(ct, &["sh", "-c", mask::USERNS_TRY]))
+        .map_err(|e| format!("mask_unchecked: a user namespace tried in CT {ct}: {e}"))?;
+    match mask::userns_try_refused(Some(&tried)) {
+        Some(true) => Ok(()),
+        Some(false) => Err(format!(
+            "mask_userns_open: CT {ct}: an unprivileged user made a user namespace"
+        )),
+        None => Err(format!(
+            "mask_unchecked: CT {ct}: a user namespace tried says {:?}",
+            tried.trim()
+        )),
+    }
+}
+
+/// After the first start of a new site's CT: the hook's verdict, then the files of
+/// [`ct_files`] written and each read back, the platform's own files removed and seen
+/// gone, the user-namespace limit the hook set read back and tried ([`still_masked`]). Any
+/// part that does not read back as written is an error with a `mask_` word; nothing here
+/// is left half-said as done.
+pub fn apply_in_ct(runner: &mut impl Runner, ct: u32, hostname: &str) -> Result<(), String> {
+    let verdict = runner
+        .run(&measure_argv(ct))
+        .map_err(|e| format!("mask_unchecked: the measured mask of CT {ct}: {e}"))?;
+    if !mask::result_is_masked(Some(&verdict)) {
+        return Err(format!(
+            "mask_not_masked: CT {ct} not masked at its start ({:?})",
+            verdict.trim()
+        ));
+    }
+    let files = ct_files(hostname)
+        .ok_or_else(|| format!("mask_files_failed: {hostname:?} cannot stand in a hosts file"))?;
+    let dir = mask::TIMESYNCD_FILE
+        .rsplit_once('/')
+        .map_or("/", |(d, _)| d);
+    runner
+        .run(&in_ct(ct, &["mkdir", "-p", dir]))
+        .map_err(|e| format!("mask_files_failed: mkdir {dir}: {e}"))?;
+    for (path, text) in &files {
+        runner
+            .run_input(
+                &in_ct(ct, &["sh", "-c", "cat > \"$1\"", "sh", path]),
+                text.as_bytes(),
+            )
+            .map_err(|e| format!("mask_files_failed: {path}: {e}"))?;
+        let back = runner
+            .run(&in_ct(ct, &["cat", path]))
+            .map_err(|e| format!("mask_files_unchecked: {path}: {e}"))?;
+        if back != *text {
+            return Err(format!(
+                "mask_files_not_written: {path} reads back otherwise"
+            ));
+        }
+    }
+    for path in mask::PLATFORM_FILES {
+        runner
+            .run(&in_ct(ct, &["rm", "-f", "--", path]))
+            .map_err(|e| format!("mask_files_failed: rm {path}: {e}"))?;
+        let there = runner
+            .run(&in_ct(
+                ct,
+                &[
+                    "sh",
+                    "-c",
+                    "if [ -e \"$1\" ] || [ -L \"$1\" ]; then echo yes; else echo no; fi",
+                    "sh",
+                    path,
+                ],
+            ))
+            .map_err(|e| format!("mask_files_unchecked: {path}: {e}"))?;
+        match there.trim() {
+            "no" => {}
+            "yes" => return Err(format!("mask_files_not_written: {path} is still there")),
+            other => return Err(format!("mask_files_unchecked: {path}: {other:?}")),
+        }
+    }
+    still_masked(runner, ct)
+}
+
+fn own(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|s| (*s).to_owned()).collect()
 }
 
 fn wrapper_word(w: &Option<Option<String>>) -> &'static str {
@@ -134,13 +332,12 @@ pub fn plan_doc(code: &str, ct: u32, seen: &Seen, new_hwaddr: &str) -> (Value, u
         "level": "L2",
         "host_once": { "wrapper": WRAPPER, "now": wrapper, "text": mask::HOOK_WRAPPER },
         "config_fixes": fixes_json,
+        "userns": {
+            "set_by": "the hook, at every start", "step": mask::FILES_STEP.as_str(),
+            "read_back": { "read": mask::USERNS_LIMIT, "want": "0" },
+            "try": { "sh": mask::USERNS_TRY, "want": "refused" }
+        },
         "ct_files": [
-            {
-                "path": mask::SYSCTL_FILE, "text": mask::SYSCTL_TEXT, "step": mask::FILES_STEP.as_str(),
-                "then": mask::SYSCTL_APPLY,
-                "read_back": { "read": "/proc/sys/user/max_user_namespaces", "want": "0" },
-                "or": "restart the CT before the edge step"
-            },
             { "path": mask::HOSTS_KEEP_FILE, "text": "", "step": mask::FILES_STEP.as_str() },
             { "path": "/etc/hosts", "text": hosts, "step": mask::FILES_STEP.as_str() },
             { "path": mask::RESOLV_KEEP_FILE, "text": "", "step": mask::FILES_STEP.as_str() },
@@ -162,7 +359,7 @@ pub fn plan_doc(code: &str, ct: u32, seen: &Seen, new_hwaddr: &str) -> (Value, u
 }
 
 fn capture(program: &str, args: &[&str], seconds: u64) -> Option<String> {
-    let mut cmd = Command::new(program);
+    let mut cmd = crate::dns_check::host_command(program);
     cmd.args(args);
     run_capture(&mut cmd, Duration::from_secs(seconds)).ok()
 }
@@ -187,11 +384,7 @@ fn see(ct: u32) -> Seen {
         _ => None,
     };
     let verdict = if running == Some(true) {
-        match fs::read_to_string(format!("/run/ez2-cloud/mask/{ct}/result")) {
-            Ok(t) => Some(Some(t)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(None),
-            Err(_) => None,
-        }
+        Some(Some(crate::maskcmd::measured(ct)))
     } else {
         Some(None)
     };
@@ -247,6 +440,101 @@ mod tests {
 
     const NEW: &str = "02:11:22:33:44:55";
 
+    /// A CT for [`apply_in_ct`]: files as written unless `garble` names one, the
+    /// platform file still there when `platform_left`.
+    struct Ct {
+        files: std::collections::HashMap<String, String>,
+        garble: Option<&'static str>,
+        platform_left: bool,
+        limit: &'static str,
+        tried: &'static str,
+    }
+
+    impl Runner for Ct {
+        fn run(&mut self, argv: &[String]) -> Result<String, String> {
+            let a: Vec<&str> = argv.iter().map(String::as_str).collect();
+            match a.as_slice() {
+                [_, "ct", "mask-measure", _] => Ok("ok 3\n".to_owned()),
+                [.., "cat", "/proc/sys/user/max_user_namespaces"] => Ok(self.limit.to_owned()),
+                [.., "sh", "-c", t] if *t == mask::USERNS_TRY => Ok(self.tried.to_owned()),
+                [.., "cat", path] if self.garble == Some(*path) => Ok("other\n".to_owned()),
+                [.., "cat", path] => self.files.get(*path).cloned().ok_or("no file".to_owned()),
+                [.., "sh", "-c", _, "sh", _] if self.platform_left => Ok("yes\n".to_owned()),
+                [.., "sh", "-c", _, "sh", _] => Ok("no\n".to_owned()),
+                _ => Ok(String::new()),
+            }
+        }
+        fn run_input(&mut self, argv: &[String], input: &[u8]) -> Result<String, String> {
+            let path = argv.last().cloned().unwrap_or_default();
+            self.files
+                .insert(path, String::from_utf8(input.to_vec()).unwrap());
+            Ok(String::new())
+        }
+    }
+
+    fn ct(garble: Option<&'static str>, platform_left: bool) -> Ct {
+        Ct {
+            files: std::collections::HashMap::new(),
+            garble,
+            platform_left,
+            limit: "0\n",
+            tried: "refused\n",
+        }
+    }
+
+    /// The limit the hook set reads 0 and an unprivileged user is refused by it: closed.
+    /// Another number, a user namespace made, or nothing to try with is not (create r8:
+    /// the limit was never set and nothing but a read said so).
+    #[test]
+    fn the_user_namespace_limit_is_read_back_and_tried() {
+        let with = |limit, tried| Ct {
+            limit,
+            tried,
+            ..ct(None, false)
+        };
+        assert_eq!(still_masked(&mut with("0\n", "refused\n"), 131), Ok(()));
+        let e = apply_in_ct(&mut with("2147483647\n", "refused\n"), 131, "s-abc123").unwrap_err();
+        assert!(e.starts_with("mask_userns_open: "), "{e}");
+        let e = still_masked(&mut with("0\n", "made\n"), 131).unwrap_err();
+        assert!(e.starts_with("mask_userns_open: "), "{e}");
+        for tried in ["missing\n", "other\n", ""] {
+            let e = still_masked(&mut with("0\n", tried), 131).unwrap_err();
+            assert!(e.starts_with("mask_unchecked: "), "{tried:?} {e}");
+        }
+        let e = still_masked(&mut with("", "refused\n"), 131).unwrap_err();
+        assert!(e.starts_with("mask_unchecked: "), "{e}");
+    }
+
+    /// Every file reads back as written and the platform file is gone: done. A file that
+    /// reads back otherwise, or a platform file still there, is not.
+    #[test]
+    fn the_files_inside_must_read_back() {
+        assert_eq!(apply_in_ct(&mut ct(None, false), 131, "s-abc123"), Ok(()));
+        let e = apply_in_ct(&mut ct(Some("/etc/hosts"), false), 131, "s-abc123").unwrap_err();
+        assert!(e.starts_with("mask_files_not_written: /etc/hosts"), "{e}");
+        let e = apply_in_ct(&mut ct(None, true), 131, "s-abc123").unwrap_err();
+        assert!(
+            e.starts_with("mask_files_not_written: /etc/appliance.info"),
+            "{e}"
+        );
+    }
+
+    /// One hook line, the mask's, at the end of the main section: another hook and a
+    /// second copy go, a snapshot keeps its own lines.
+    #[test]
+    fn the_hook_line_is_written_once_in_the_main_section() {
+        let text = "arch: amd64\nlxc.hook.mount: /tmp/other\nmemory: 512\nlxc.hook.mount: /usr/local/sbin/ez2-ct-mask-hook\n\n[snap1]\nlxc.hook.mount: /tmp/old\n";
+        let out = with_hook_line(text);
+        assert_eq!(
+            out,
+            format!(
+                "arch: amd64\nmemory: 512\n{}\n\n[snap1]\nlxc.hook.mount: /tmp/old\n",
+                mask::HOOK_LINE
+            )
+        );
+        assert_eq!(with_hook_line(&out), out, "written again: the same");
+    }
+
     /// A masked CT config as the host reads it.
     const MASKED_CONFIG: &str = "arch: amd64\nhostname: s-abc123\nlxc.hook.mount: /usr/local/sbin/ez2-ct-mask-hook\nnameserver: 1.1.1.1\nnet0: name=eth0,bridge=vmbr1,hwaddr=06:AA:BB:CC:DD:EE,ip=10.77.0.9/24,gw=10.77.0.1,type=veth\nsearchdomain: invalid\n"; // ip-literal-ok: sample CT config with a public resolver, never a host of ours
 
@@ -275,7 +563,7 @@ mod tests {
         assert_eq!(doc["config_fixes"], json!([]));
         assert_eq!(doc["verdict"], "masked");
         assert_eq!(doc["restart_needed"], false);
-        assert!(doc["ct_files"][2]["text"]
+        assert!(doc["ct_files"][1]["text"]
             .as_str()
             .unwrap()
             .contains("s-abc123"));
@@ -399,8 +687,13 @@ mod tests {
         let (doc, rc) = plan_doc("s-abc123", 119, &seen(Some(two), Some(false), None), NEW);
         assert_eq!(rc, 1);
         assert_eq!(doc["other_nics"], json!(["net1"]));
-        assert_eq!(doc["ct_files"][0]["then"], mask::SYSCTL_APPLY);
-        assert_eq!(doc["ct_files"][0]["read_back"]["want"], "0");
+        assert_eq!(doc["userns"]["read_back"]["want"], "0");
+        assert_eq!(doc["userns"]["try"]["want"], "refused");
+        assert!(doc["ct_files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| !f["path"].as_str().unwrap().starts_with("/etc/sysctl.d/")));
     }
 
     #[test]

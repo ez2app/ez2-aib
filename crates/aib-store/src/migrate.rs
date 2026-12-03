@@ -47,6 +47,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "seat_host",
         sql: include_str!("../../../migrations/0007_seat_host.sql"),
     },
+    Migration {
+        version: 8,
+        name: "seat_site",
+        sql: include_str!("../../../migrations/0008_seat_site.sql"),
+    },
 ];
 
 /// FNV-1a 64-bit: detects edits to an applied migration. Not a security hash.
@@ -246,6 +251,79 @@ mod tests {
             "reason: host_refused"
         );
         for word in ["root", "HOST", "host ", ""] {
+            assert!(
+                c.execute(
+                    "UPDATE seat_meta SET mode = ?1 WHERE seat_id = 'seat_0'",
+                    [word]
+                )
+                .is_err(),
+                "reason: other_mode_let_in {word:?}"
+            );
+        }
+    }
+
+    /// 0008 (管理網站, DESIGN-jn-siteseat r2): a database at 0007 keeps its seat_meta rows and
+    /// index, then takes a site seat; any other word is still refused.
+    #[test]
+    fn rebuilding_seat_meta_for_site_keeps_its_rows() {
+        let mut c = Connection::open_in_memory().unwrap();
+        apply(&mut c, &MIGRATIONS[..7]).unwrap();
+        for (i, mode) in [Some("dgrs"), Some("safe"), Some("work"), Some("host"), None]
+            .into_iter()
+            .enumerate()
+        {
+            let id = format!("seat_{i}");
+            c.execute(
+                "INSERT INTO seats (seat_id, name, state, created_at, updated_at)
+                     VALUES (?1, ?1, 'CREATED', 't', 't')",
+                [&id],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO seat_meta (seat_id, provider, cwd, model_pinned, resume_id,
+                                        updated_at, mode, cabin)
+                     VALUES (?1, 'claude', ?2, 1, ?3, 't', ?4, 'c')",
+                rusqlite::params![id, format!("/w{i}"), format!("r{i}"), mode],
+            )
+            .unwrap();
+        }
+        let all = |c: &Connection| -> Vec<(String, String, Option<String>)> {
+            let mut st = c
+                .prepare("SELECT seat_id, cwd, mode FROM seat_meta ORDER BY seat_id")
+                .unwrap();
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+                .collect::<std::result::Result<_, _>>()
+                .unwrap()
+        };
+        let rows = all(&c);
+        assert!(
+            c.execute(
+                "UPDATE seat_meta SET mode = 'site' WHERE seat_id = 'seat_4'",
+                []
+            )
+            .is_err(),
+            "reason: 0007_already_took_site"
+        );
+        apply(&mut c, MIGRATIONS).unwrap();
+        assert_eq!(all(&c), rows, "reason: rows_lost");
+        let idx: i64 = c
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'seat_meta_resume'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(idx, 1, "reason: index_lost");
+        assert!(
+            c.execute(
+                "UPDATE seat_meta SET mode = 'site' WHERE seat_id = 'seat_4'",
+                []
+            )
+            .is_ok(),
+            "reason: site_refused"
+        );
+        for word in ["root", "SITE", "site ", ""] {
             assert!(
                 c.execute(
                     "UPDATE seat_meta SET mode = ?1 WHERE seat_id = 'seat_0'",

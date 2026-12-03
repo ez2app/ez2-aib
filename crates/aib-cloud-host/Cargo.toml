@@ -31,9 +31,12 @@ path = "src/ez2testcode.rs"
 [dependencies]
 aib-cloud = { path = "../aib-cloud" }
 serde_json = "1.0.154"
+serde = { version = "1.0.229", features = ["derive"] }
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["fast", "zeroize"] }
 getrandom = "0.4.3"
 sha2 = "0.10.9"
+p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
+base64 = "0.23.1"
 zeroize = "1.9.2"
 
 # probe.rs ends a child's whole process group with killpg(2) itself: the `kill` program's

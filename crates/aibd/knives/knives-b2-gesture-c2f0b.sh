@@ -30,6 +30,6 @@ tg '        (self.window)(reason, limit)' '        (self.window)(std::str::from_
 # G8 readiness is not read at the ask (a PIN set later needs a restart; no Hello shows a window)
 tg '        (self.ready)()?;' '        let _ = &self.ready;' without_the_gesture_set_up_it_refuses_and_a_later_pin_counts
 # G9 a keyless owner check answers a whole list in one window
-python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs '        if !self.presence.signs() {' '        if !self.presence.signs() && false {' --expect-fail "owner_ok::tests::a_keyless_owner_check_does_not_take_a_batch" \
+python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs '            return Asked::Unavailable(BATCH_ONE_AT_A_TIME);' '            let _ = BATCH_ONE_AT_A_TIME; // knife' --expect-fail "owner_ok::tests::a_keyless_owner_check_does_not_take_a_batch" \
         -- cargo test -p aibd --locked --lib "owner_ok::tests::a_keyless_owner_check_does_not_take_a_batch" || fail=1
 exit "$fail"

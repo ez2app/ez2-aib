@@ -22,7 +22,7 @@ k '產簽核單給我審;簽核單要在畫面印出容器主機鑰匙的完整 
 # SR1 沒 act 也畫登記鈕(6770f 22:2x site_code / IFACE-site-first §二)
 k 'if (s.why === '\''not_registered'\'' && sc && hasAct('\''site_first_register'\'') === true) {' 'if (s.why === '\''not_registered'\'' && sc) {'
 # SR2 站碼不核形狀(6770f 22:2x site_code / IFACE-site-first §二)
-k '    const sc = G && typeof G.site_code === '\''string'\'' && SF_CODE.test(G.site_code) ? G.site_code : '\'''\'';' '    const sc = G && typeof G.site_code === '\''string'\'' ? G.site_code : '\'''\'';'
+k '    const sc = G && sfCodeOk(G.site_code, G) ? G.site_code : '\'''\'';' '    const sc = G && typeof G.site_code === '\''string'\'' ? G.site_code : '\'''\'';'
 # SR3 送出多帶欄位(6770f 22:2x site_code / IFACE-site-first §二)
 k 'await fingerAct('\''site_first_register'\'', { code: sc });' 'await fingerAct('\''site_first_register'\'', { code: sc, site_url: G.site_url });'
 # SR4 錯誤不顯示(6770f 22:2x site_code / IFACE-site-first §二)

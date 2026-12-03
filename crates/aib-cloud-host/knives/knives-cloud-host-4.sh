@@ -29,8 +29,8 @@ hk sitecreaterun.rs '            if now.saturating_sub(at) < START_GRACE_S {' \
    '            if now.saturating_sub(at) < START_GRACE_S || true { // knife' \
    the_same_domain_while_it_is_opening_is_refused
 # E1: an opening record of the domain does not hold it
-hk sitecreaterun.rs '        .find(|r| named(first_host(r)))' \
-   '        .find(|r| named(first_host(r)) && false) // knife' \
+hk sitecreaterun.rs '        .filter(|r| named(first_host(r)))' \
+   '        .filter(|r| named(first_host(r)) && false) // knife' \
    the_same_domain_while_it_is_opening_is_refused
 # E1: a full plan is told as our trouble, not as the customer's quota
 hk sitecreaterun.rs '        "quota_exceeded" => Some("quota_exceeded"),' \

@@ -1,0 +1,64 @@
+{
+	email ops@example.test
+}
+
+(ez2_whitelabel) {
+	header {
+		-Server
+		-Via
+	}
+	handle_errors {
+		header -Server
+		respond "{err.status_code}" {err.status_code}
+	}
+}
+
+(ez2_cf_only) {
+	@not_cf not remote_ip __CF_RANGES__
+	abort @not_cf
+}
+
+# site:site5
+site5.example.test www.site5.example.test {
+	import ez2_whitelabel
+	route {
+		import ez2_cf_only
+		header {
+			-Server
+			-Via
+			-X-Powered-By
+		}
+		encode zstd gzip
+		reverse_proxy 10.77.0.15:80 {
+			header_up X-Real-IP {remote_host}
+			header_down -Server
+			header_down -X-Powered-By
+		}
+	}
+}
+
+# site:s-ownown
+own.example.net, www.own.example.net {
+	import ez2_whitelabel
+	reverse_proxy 10.77.0.20:80 {
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 30s
+			max_conns_per_host 32
+		}
+	}
+}
+
+http://own.example.net, http://www.own.example.net {
+	handle /.well-known/ez2-reach/00000000000000000000000000000000 {
+		respond "00000000000000000000000000000000" 200
+	}
+	handle {
+		abort
+	}
+}
+
+# ez2 catch-all
+:80, :443 {
+	abort
+}

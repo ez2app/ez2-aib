@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 47] = [
+pub const ACTIONS: [(&str, &str); 51] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -135,6 +135,13 @@ pub const ACTIONS: [(&str, &str); 47] = [
     (crate::managed_host_web::OP_REMOVE, "從 AI 夥伴收回測試容器"),
     (crate::managed_server::OP_ADD, "登記一台主機只給檢查連線用"),
     (crate::ez2_host::OP_ADD, "加入一台 Ez2 主機"),
+    (
+        crate::site_seat::OP_WINDOW,
+        "讓管理網站席在一段時間內推程式到網站",
+    ),
+    (crate::site_seat::OP_OPEN, "開一個管理網站席"),
+    (crate::owner_key_web::OP, "建立這台電腦的擁有者鑰匙"),
+    (crate::site_op_web::OP, "在 Ez2 主機上開站 / 停機封存"),
     (crate::site_register::OP, "登記開站簽核單建的測試容器"),
     (
         crate::managed_host_web::OP_OPEN_HOST,
@@ -311,6 +318,22 @@ fn after_words(v: &serde_json::Value) -> String {
         s.push_str(" · 完成後會停用");
     }
     s
+}
+
+/// When a site plan stops holding, in the window: `到 HH:MM(本機時間)` from this computer's
+/// clock ([`crate::touch::until_text`]), else the minutes left; never UTC (f163c N1 / L3, 12-02:
+/// the page already shows local time).
+fn plan_until(expires_at: u64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let left = expires_at.saturating_sub(now);
+    let t = crate::touch::until_text(std::time::Duration::from_secs(left));
+    if t.len() == 5 && t.as_bytes()[2] == b':' {
+        format!("到 {t}(本機時間)")
+    } else {
+        format!("{} 分鐘後", left.div_ceil(60))
+    }
 }
 
 pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
@@ -527,6 +550,74 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
         }
         // 「＋ 加入 Ez2 主機」(IFACE-ez2-host-card): what is done, then the certificate's own words
         // (customer, role, serial code, expiry as a date, signing CA) — never its text
+        // 「啟用本人驗證」(Andy 12-01 21:2x): only what is made; nothing in the window comes from
+        // the request but the fixed kind
+        crate::owner_key_web::OP => {
+            if v["kind"] != "owner_key_init" || v.as_object().is_none_or(|o| o.len() != 1) {
+                return None;
+            }
+            crate::owner_key_web::DOES.to_owned()
+        }
+        // G3: what the gate's plan does, to which site, for which customer, and until when the
+        // plan holds; every value is the gate's (site_op_sign::window_params), cleaned here
+        crate::site_op_web::OP => {
+            let domain = piece(&v, "domain")?;
+            let tenant = piece(&v, "tenant")?;
+            let plan = piece(&v, "plan")?;
+            let until = plan_until(n("expires_at")?);
+            let short = plan.get(..12)?;
+            match v["action"].as_str()? {
+                // 6770f r0 1.3: a root with www says where www goes (www_mode is signed)
+                "create" if v["www_mode"] == "with_www" => format!(
+                    "Ez2:新增 {domain}(www.{domain} 轉到這裡;客戶 {tenant};計畫 {short},{until}作廢)"
+                ),
+                "create" => format!(
+                    "Ez2:新增 {domain}(客戶 {tenant};計畫 {short},{until}作廢)"
+                ),
+                "golive" => format!(
+                    "Ez2:讓 {domain} 上線、對外公開(站碼 {};客戶 {tenant};計畫 {short},{until}作廢)",
+                    piece(&v, "target")?,
+                ),
+                "archive" => format!(
+                    "Ez2:停機並封存 {domain}(站碼 {};客戶 {tenant};封存留 {} 天;計畫 {short},{until}作廢)",
+                    piece(&v, "target")?,
+                    n("retention_days")?,
+                ),
+                "remove" => format!(
+                    "Ez2:永久刪除 {domain}(站碼 {};客戶 {tenant};網站內容、資料庫、封存檔、DNS 記錄與外掛授權一起移除,按下立即執行、不可還原;計畫 {short},{until}作廢)",
+                    piece(&v, "target")?,
+                ),
+                _ => return None,
+            }
+        }
+        crate::site_seat::OP_OPEN => {
+            let sites = v["sites"]
+                .as_array()
+                .filter(|s| !s.is_empty() && s.len() <= crate::site_seat::MAX_SITES)?;
+            let mut each = Vec::new();
+            for s in sites {
+                each.push(s.as_str().filter(|c| aib_cloud::site::valid_code(c))?);
+            }
+            format!(
+                "開一個管理網站席({},人格 {}):可以看這些站的狀態與紀錄、清快取、重載 PHP:{}。推程式到網站或退回，每次都要你另外開推送窗",
+                piece(&v, "provider")?,
+                piece(&v, "persona_uid")?,
+                each.join("、"),
+            )
+        }
+        crate::site_seat::OP_WINDOW => {
+            let until = v["until"].as_u64()?;
+            let left = until.checked_sub(crate::site_seat::now())?;
+            if left == 0 || left > crate::site_seat::WINDOW_MAX_SECS {
+                return None;
+            }
+            format!(
+                "讓管理網站席 {} 在接下來約 {} 分鐘內，可以把程式推到網站 {}、或退回推過的版本(每次推送仍會通知你，頁面可提前結束)",
+                piece(&v, "seat")?,
+                left.div_ceil(60),
+                piece(&v, "site")?,
+            )
+        }
         crate::ez2_host::OP_ADD => {
             let ca = v["ca_fingerprint"].as_str().filter(|fp| {
                 fp.len() <= 60
@@ -863,6 +954,11 @@ pub const IDLE: &[(&str, Idle)] = &[
     // a name already listed is host_name_taken before the ask
     (crate::managed_server::OP_ADD, Idle::Checked),
     (crate::ez2_host::OP_ADD, Idle::Checked),
+    // 管理網站 seat: every push / undo changes the site; every link is a new one
+    (crate::site_seat::OP_WINDOW, Idle::Changes),
+    (crate::site_seat::OP_OPEN, Idle::Changes),
+    // a key already there is owner_key_exists before the ask
+    (crate::owner_key_web::OP, Idle::Checked),
     // a container already registered is site_registered / host_name_taken before the ask
     (crate::site_register::OP, Idle::Checked),
     // every press opens a seat
@@ -896,6 +992,9 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::account_relay::OP_REMOVE, Idle::Changes),
     // AUDIT #5
     (crate::account_relay::OP_ORDER, Idle::Unaudited),
+    // every press is a new plan the gate made; a plan used once or past its time is refused
+    // before the ask (site_op_plan_unknown)
+    (crate::site_op_web::OP, Idle::Changes),
 ];
 
 pub const WIRED: &[&str] = &[
@@ -932,6 +1031,11 @@ pub const WIRED: &[&str] = &[
     // a managed server registered by hand for the reach check only (6770f 11-28, ebab8 21:56)
     crate::managed_server::OP_ADD,
     crate::ez2_host::OP_ADD,
+    // 管理網站 seat (DESIGN-jn-siteseat-08de5-1202 r2): the owner's push window for one seat and site
+    crate::site_seat::OP_WINDOW,
+    crate::site_seat::OP_OPEN,
+    // this computer's owner key made from the built-in page (Andy 12-01 21:2x; ebab8 21:30)
+    crate::owner_key_web::OP,
     // the signed open-a-site sheet's test container registered, every piece of its receipt and
     // server row in the window (B4, IFACE-site-first r1; 3e53b M1 / L1)
     crate::site_register::OP,
@@ -972,6 +1076,9 @@ pub const WIRED: &[&str] = &[
     crate::account_relay::OP_ADD,
     crate::account_relay::OP_REMOVE,
     crate::account_relay::OP_ORDER,
+    // G3: a site opened / archived on an Ez2 host; the key signs the gate's plan bytes
+    // ([`ask_signing`]), the window shows the plan's own action and domain
+    crate::site_op_web::OP,
 ];
 
 /// How long a ticket lives: the owner answers and the page resends within it.
@@ -1191,6 +1298,40 @@ pub fn ask_typed(ask: &Ask, typed: TypedAsk) -> Asked {
     }
 }
 
+/// G3: [`ask`] whose window has the owner's key sign `msg` (the Ez2 gate's own bytes) instead
+/// of the ticket's [`binding`]; [`approved_signed_for`] hands that signature back once. Needs a
+/// key that signs (a gesture alone proves nothing to the gate) and is never collected.
+pub fn ask_signing(ask: &Ask, msg: Vec<u8>) -> Asked {
+    // f163c REVIEW-jng3 N1: only the site operation, only the gate's own signed text; another
+    // caller wired here later does not get a key that signs anything it is handed
+    if !signing_allowed(ask.operation, &msg) {
+        return Asked::Unavailable(UNAVAILABLE);
+    }
+    if crate::dryrun::on() {
+        return Asked::Unavailable(crate::dryrun::UNSUPPORTED);
+    }
+    if !page_category(ask.category) {
+        return Asked::Unavailable("category_not_for_page");
+    }
+    if !WIRED.contains(&ask.operation) {
+        return Asked::Unavailable(UNAVAILABLE);
+    }
+    if COLLECT.try_with(|_| ()).is_ok() {
+        return Asked::Unavailable("signing_not_in_batch");
+    }
+    match OWNER.get() {
+        Some(o) => o.ask_signing(ask, msg, |f| {
+            std::thread::spawn(f);
+        }),
+        None => Asked::Unavailable(UNAVAILABLE),
+    }
+}
+
+/// What [`ask_signing`] may have the key sign: the site operation's `ez2-site-op-v1` text only.
+pub fn signing_allowed(operation: &str, msg: &[u8]) -> bool {
+    operation == crate::site_op_web::OP && msg.starts_with(b"ez2-site-op-v1\n")
+}
+
 /// The fingerprint window's first words after the owner typed the phrase.
 pub const TYPED_DONE: &str = "已打字確認 · ";
 
@@ -1213,6 +1354,9 @@ pub(crate) fn refusal_at(why: &'static str, at: Option<u64>) -> serde_json::Valu
         "pair_touch_cooling" => "a fingerprint window was just declined; wait a little",
         "pair_touch_limited" => {
             "at most 3 fingerprint windows in 10 minutes and 6 in an hour; try again later"
+        }
+        "owner_key_needed" => {
+            "this needs the owner's key kept in this computer's security chip; a gesture alone cannot sign it"
         }
         _ => "this needs the owner's fingerprint, and it cannot be asked on this machine yet",
     };
@@ -1420,6 +1564,33 @@ impl Owner {
         typed: Option<TypedAsk>,
         spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
     ) -> Asked {
+        self.ask_inner(ask, typed, None, spawn)
+    }
+
+    /// [`ask_signing`] for this owner: no key that signs ⇒ `owner_key_needed`, no window.
+    pub fn ask_signing(
+        self: &std::sync::Arc<Self>,
+        ask: &Ask,
+        msg: Vec<u8>,
+        spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
+    ) -> Asked {
+        // f163c REVIEW-jng3 r2 N5: the method itself, not only the module's entry
+        if !signing_allowed(ask.operation, &msg) {
+            return Asked::Unavailable(UNAVAILABLE);
+        }
+        if !self.presence.signs() {
+            return Asked::Unavailable("owner_key_needed");
+        }
+        self.ask_inner(ask, None, Some(msg), spawn)
+    }
+
+    fn ask_inner(
+        self: &std::sync::Arc<Self>,
+        ask: &Ask,
+        typed: Option<TypedAsk>,
+        signed: Option<Vec<u8>>,
+        spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
+    ) -> Asked {
         let now = (self.clock)();
         // 預覽試跑 (3e53b M2 M3): while dry no window and no ticket; an act with a plan asks
         // [`Owner::ask_dry`]
@@ -1486,7 +1657,7 @@ impl Owner {
             None => words,
         };
         let why = format!("{}{words}", self.mark);
-        let msg = binding(&ticket, ask);
+        let msg = signed.unwrap_or_else(|| binding(&ticket, ask));
         let t = ticket.clone();
         // no countdown beside it (Andy 11-28 08:3x「把上方的取消」; 3e53b PRE-READ-hud-off):
         // the system window alone says the code and until when
@@ -2685,6 +2856,11 @@ mod tests {
     struct Says(Result<(), &'static str>);
     impl crate::touch::Presence for Says {
         fn ask(&self, _reason: &str, msg: &[u8]) -> Result<(), &'static str> {
+            // ebab8 12-02 (knife G9): a list reaching this keyless check is refused, not a
+            // panic, so the test's own reason says it; anything else still stops here
+            if msg.starts_with(b"aibd/owner-batch/v1\n") {
+                return Err("keyless_batch_reached_the_window");
+            }
             assert!(
                 msg.starts_with(b"aibd/owner-ok/v1\n"),
                 "precondition: binding"
@@ -4108,6 +4284,98 @@ mod dry_tests {
         assert!(
             o.child(&t, &clean()).is_some(),
             "reason: control_no_item_ticket"
+        );
+    }
+
+    /// A key-backed check that keeps the bytes it was asked to sign as its "signature".
+    struct Echo {
+        signs: bool,
+        asked: AtomicUsize,
+    }
+    impl crate::touch::Presence for Echo {
+        fn ask(&self, _reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn ask_until_keep(
+            &self,
+            _reason: &str,
+            msg: &[u8],
+            _limit: std::time::Duration,
+            keep: &mut Vec<u8>,
+        ) -> Result<(), &'static str> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            keep.clear();
+            keep.extend_from_slice(msg);
+            Ok(())
+        }
+        fn signs(&self) -> bool {
+            self.signs
+        }
+    }
+
+    /// G3: a signing ask has the key sign the bytes it was given (the Ez2 gate's), handed back
+    /// once; a plain ask still signs the ticket's binding; a gesture-only check and an empty
+    /// message raise no window.
+    #[test]
+    fn a_signing_ask_signs_the_given_bytes_once() {
+        set_dry(false);
+        let key = Arc::new(Echo {
+            signs: true,
+            asked: AtomicUsize::new(0),
+        });
+        let o = Arc::new(Owner::new(key.clone(), Arc::new(Gate::default()), now).dry_by(dry));
+        let a = Ask {
+            operation: crate::site_op_web::OP,
+            ..clean()
+        };
+        let msg = b"ez2-site-op-v1\ntenant-one\n".to_vec();
+        let t = ticket(o.ask_signing(&a, msg.clone(), inline));
+        assert_eq!(
+            o.approved_signed_for(&t, &a),
+            Some(msg.clone()),
+            "reason: signed_the_given_bytes"
+        );
+        assert!(
+            o.approved_signed_for(&t, &a).is_none(),
+            "reason: handed_back_twice"
+        );
+        let plain = ticket(o.ask(&a, inline));
+        assert_eq!(
+            o.approved_signed_for(&plain, &a),
+            Some(binding(&plain, &a)),
+            "reason: control_plain_ask_signs_binding"
+        );
+        assert_eq!(
+            o.ask_signing(&a, Vec::new(), inline),
+            Asked::Unavailable(UNAVAILABLE),
+            "reason: empty_message_asked"
+        );
+        assert_eq!(
+            o.ask_signing(&clean(), msg.clone(), inline),
+            Asked::Unavailable(UNAVAILABLE),
+            "reason: other_operation_asked"
+        );
+        assert_eq!(
+            o.ask_signing(&a, b"aibd/owner-ok/v1\n".to_vec(), inline),
+            Asked::Unavailable(UNAVAILABLE),
+            "reason: other_text_asked"
+        );
+        assert_eq!(key.asked.load(Ordering::SeqCst), 2, "reason: windows");
+        let gesture = Arc::new(Echo {
+            signs: false,
+            asked: AtomicUsize::new(0),
+        });
+        let g = Arc::new(Owner::new(gesture.clone(), Arc::new(Gate::default()), now).dry_by(dry));
+        assert_eq!(
+            g.ask_signing(&a, msg, inline),
+            Asked::Unavailable("owner_key_needed"),
+            "reason: gesture_signs"
+        );
+        assert_eq!(
+            gesture.asked.load(Ordering::SeqCst),
+            0,
+            "reason: gesture_window"
         );
     }
 

@@ -899,6 +899,30 @@ pub fn ensure_pair_key_here(data: &Path) -> Result<PairKeyMade, String> {
     )
 }
 
+/// Whether `<data>/pair-key` holds an owner key (either file): Windows then signs with it
+/// ([`presence_after_session`]) instead of the gesture, which signs nothing.
+pub fn owner_key_there(data: &Path) -> bool {
+    let d = key_dir(data);
+    d.join("key.blob").exists() || d.join("key.pub").exists()
+}
+
+/// Windows' owner check, written for every platform so its three cases are tested everywhere
+/// (3e53b 03:3x): an owner key in `<data>/pair-key` ⇒ that key, checked at start
+/// ([`presence_after_session`]: a key that fails refuses, never the gesture); no key ⇒ the
+/// gesture, which signs nothing (a site operation then stays refused).
+pub fn win_presence(
+    session: Result<(), &'static str>,
+    data: &Path,
+    dev: Box<dyn KeyDevice>,
+    gesture: impl FnOnce() -> SharedPresence,
+) -> Result<SharedPresence, &'static str> {
+    if owner_key_there(data) {
+        return presence_after_session(session, data, dev);
+    }
+    session?;
+    Ok(gesture())
+}
+
 /// Windows (3e53b READ-winhello-wiring W5): the desktop-session gate comes before anything is
 /// read, so aibd outside the signed-in user's console session (session 0, ssh, another
 /// session) refuses at once — no key read, no Hello window it could never show. Then the
@@ -936,10 +960,19 @@ pub fn presence_here(data: &Path) -> Result<SharedPresence, &'static str> {
     // action stays closed, the page shows the set-a-PIN card)
     #[cfg(windows)]
     {
-        let _ = data;
         // the desk now; whether Hello is set up is read at each ask (3e53b L2)
-        aib_sys::hello::interactive_session().map_err(|e| e.code())?;
-        Ok(Arc::new(win_gesture()))
+        let session = aib_sys::hello::interactive_session()
+            .map(|_| ())
+            .map_err(|e| e.code());
+        // Andy 12-02 03:29: an owner key made by 「啟用本人驗證」 (owner_key_web) is the one the
+        // site operation signs with; read with its start-up check (NgcCacheType read back), a
+        // key there that fails refuses, never falls back to the gesture
+        win_presence(
+            session,
+            data,
+            Box::new(WinHello),
+            || Arc::new(win_gesture()),
+        )
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
@@ -1270,6 +1303,88 @@ pub mod tests {
         .unwrap();
         std::fs::write(d.path().join("key.pub"), [4; 64]).unwrap();
         assert_eq!(load(d.path()).unwrap_err(), "pair_key_mismatch");
+    }
+
+    /// 3e53b 03:3x three cases: a key that passes the start-up check signs; a key that fails
+    /// refuses at start and never falls back to the gesture; no key keeps the gesture (signs
+    /// nothing). Outside the desktop session nothing is read either way.
+    #[cfg(unix)]
+    #[test]
+    fn windows_signs_with_a_good_key_refuses_a_bad_one_and_keeps_the_gesture_without_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let gesture =
+            || -> SharedPresence { Arc::new(GesturePresence::new(|| Ok(()), |_, _| Ok(()))) };
+        let with_key = || {
+            let d = tempfile::tempdir().unwrap();
+            let dir = key_dir(d.path());
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::write(dir.join("key.blob"), [1, 2, 3]).unwrap();
+            std::fs::write(dir.join("key.pub"), [4; PUBLIC_KEY_LEN]).unwrap();
+            for f in ["key.blob", "key.pub"] {
+                std::fs::set_permissions(dir.join(f), std::fs::Permissions::from_mode(0o600))
+                    .unwrap();
+            }
+            d
+        };
+        let good = with_key();
+        let p = win_presence(
+            Ok(()),
+            good.path(),
+            Box::new(dev(true, true, true)),
+            gesture,
+        );
+        assert!(
+            p.as_ref().is_ok_and(|p| p.signs()),
+            "reason: good_key_signs"
+        );
+        let bad = with_key();
+        let p = win_presence(
+            Ok(()),
+            bad.path(),
+            Box::new(dev(false, true, true)),
+            gesture,
+        );
+        assert_eq!(
+            p.err(),
+            Some("pair_key_weak"),
+            "reason: bad_key_refused_no_gesture"
+        );
+        let none = tempfile::tempdir().unwrap();
+        let p = win_presence(
+            Ok(()),
+            none.path(),
+            Box::new(dev(true, true, true)),
+            gesture,
+        );
+        assert!(
+            p.as_ref().is_ok_and(|p| !p.signs()),
+            "reason: no_key_gesture_signs_nothing"
+        );
+        for d in [&good, &none] {
+            let p = win_presence(
+                Err("session"),
+                d.path(),
+                Box::new(dev(true, true, true)),
+                gesture,
+            );
+            assert_eq!(p.err(), Some("session"), "reason: outside_session_refused");
+        }
+    }
+
+    /// Andy 12-02 03:29: Windows signs with the owner key once either key file is there; an
+    /// empty or missing folder keeps the gesture.
+    #[test]
+    fn an_owner_key_file_turns_windows_to_the_key() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(!owner_key_there(d.path()), "reason: no_folder_gesture");
+        std::fs::create_dir(key_dir(d.path())).unwrap();
+        assert!(!owner_key_there(d.path()), "reason: empty_folder_gesture");
+        for f in ["key.pub", "key.blob"] {
+            let e = tempfile::tempdir().unwrap();
+            std::fs::create_dir(key_dir(e.path())).unwrap();
+            std::fs::write(key_dir(e.path()).join(f), [4]).unwrap();
+            assert!(owner_key_there(e.path()), "reason: {f}_alone_is_the_key");
+        }
     }
 
     /// S10-3b-1 (3e53b READ-winhello-wiring W5): outside the desktop session nothing is read

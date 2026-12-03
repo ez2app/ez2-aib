@@ -693,7 +693,7 @@ fn get<'a>(cfg: &'a [(String, String)], key: &str) -> Option<&'a str> {
 /// S10: the site is masked (4.5 §7; c477a's list). The CT's configuration carries the
 /// mask's hook line — that key, the wrapper's path, once — and, for a running CT, the
 /// hook's verdict file says every cover is in place. A stopped CT has no verdict to read:
-/// the line alone is checked. `mask_result` is `/run/ez2-cloud/mask/<ct>/result`.
+/// the line alone is checked. `mask_result` is what `aib-cloud-host ct mask-measure <ct>` prints (measured by the host's root).
 pub fn s10_masked(
     pct_config: Option<&str>,
     running: Option<bool>,

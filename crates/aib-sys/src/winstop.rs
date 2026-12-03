@@ -56,6 +56,12 @@ pub fn pick(seen: &[Seen], path: &Path, sid: &[u8], session: u32) -> Pick {
     }
 }
 
+/// This process's user SID bytes (the Windows Hello key name is scoped to it, `hello_ncrypt`).
+#[cfg(windows)]
+pub fn own_sid() -> Result<Vec<u8>, String> {
+    win::own_identity().map(|(sid, _)| sid)
+}
+
 /// End the one running copy of `exe` (this user, this session; never this process), then wait
 /// up to `wait` for it to be gone. `Ok((pid, created))` of the one ended. Errors are lines for
 /// the setup: `stop_link`, `stop_none`, `stop_many`, `stop_failed`, `stop_still_running`.

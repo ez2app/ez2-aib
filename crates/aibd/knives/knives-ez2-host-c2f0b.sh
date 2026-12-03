@@ -36,9 +36,9 @@ ez ez2_host.rs "            .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').con
 ez ez2_host.rs "                    c.is_ascii_lowercase()" \
   "                    !c.is_control() // knife" \
   ez2_host::tests::only_the_three_read_only_actions_reach_the_gate --lib
-# EZ7 an endpoint file with another line (user, proxycommand) is read
-ez ez2_host.rs '            _ => return None,' \
-  '            _ => continue, // knife' \
+# EZ7 an endpoint file with a line the reader does not take (addr named twice, user, proxycommand) is read
+ez ez2_host.rs $'            _ => return None,\n        }\n    }\n    Some(Endpoint {' \
+  $'            _ => continue, // knife\n        }\n    }\n    Some(Endpoint {' \
   ez2_host::tests::the_host_comes_only_from_the_sheets_endpoint_file --lib
 # EZ8 a principal with a role the host does not know is taken
 ez ez2_host.rs '                && ROLES.contains(r) =>' \

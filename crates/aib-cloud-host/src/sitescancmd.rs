@@ -22,7 +22,6 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 use aib_cloud::scan::{self, Check, Seen, WRAP_MERGED, WRAP_QUIET};
@@ -49,7 +48,7 @@ pub struct HostExec;
 impl Exec for HostExec {
     fn run(&mut self, argv: &[String]) -> Result<(String, bool), String> {
         let (program, args) = argv.split_first().ok_or("an empty command")?;
-        let mut cmd = Command::new(program);
+        let mut cmd = crate::dns_check::host_command(program);
         cmd.args(args).env("LC_ALL", "C");
         crate::probe::run_capture_bounded(&mut cmd, Duration::from_secs(SECONDS), OUT_MAX)
     }

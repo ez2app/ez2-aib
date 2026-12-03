@@ -159,7 +159,11 @@ pub fn config_text(
 /// `-F` is given the file's own name, never its path (see the top of this file): ssh is started
 /// in the file's folder ([`RunFiles::dir`]), and the jump's ssh it starts through the shell is
 /// handed the same blank-free word.
-pub fn argv(config: &Path, command: &str) -> Result<Vec<String>, &'static str> {
+pub fn argv(
+    config: &Path,
+    command: &str,
+    remote_user: Option<&str>,
+) -> Result<Vec<String>, &'static str> {
     if !config_path_ok(config) {
         return Err("config_path");
     }
@@ -172,6 +176,14 @@ pub fn argv(config: &Path, command: &str) -> Result<Vec<String>, &'static str> {
     {
         return Err("command");
     }
+    // The partner account's home and SSH keys are root-owned. Leave the SSH login
+    // directory alone, but point tools at the account's writable working directory.
+    let remote_command = match remote_user {
+        Some("aibpartner") => format!(
+            "if [ -d /home/aibpartner/work ] && [ -w /home/aibpartner/work ]; then export HOME=/home/aibpartner/work; fi\n{command}"
+        ),
+        _ => command.to_owned(),
+    };
     Ok(vec![
         "-F".into(),
         name.into(),
@@ -180,7 +192,7 @@ pub fn argv(config: &Path, command: &str) -> Result<Vec<String>, &'static str> {
         "none".into(),
         "--".into(),
         TARGET.into(),
-        command.into(),
+        remote_command,
     ])
 }
 
@@ -409,7 +421,7 @@ mod tests {
         );
         let cf = r("/Users/First Last/Application Support/AIB/run/hk/cf-0123456789abcdef01234567");
         assert_eq!(
-            argv(&cf, "uptime").unwrap(),
+            argv(&cf, "uptime", None).unwrap(),
             [
                 "-F",
                 "cf-0123456789abcdef01234567",
@@ -421,7 +433,7 @@ mod tests {
                 "uptime"
             ]
         );
-        assert!(argv(&cf, "").is_err());
+        assert!(argv(&cf, "", None).is_err());
         // only a run file's own name goes to -F: never a path, never another file
         for bad in [
             "/x/cf-01",
@@ -431,7 +443,7 @@ mod tests {
             "/x/cf 0123456789abcdef01234567",
         ] {
             assert!(
-                argv(&r(bad), "uptime").is_err(),
+                argv(&r(bad), "uptime", None).is_err(),
                 "reason: config_name {bad:?}"
             );
         }
@@ -741,7 +753,7 @@ mod tests {
         let mut box1 = t("h_box", "127.0.0.2", "partner", &key);
         box1.port = 1;
         let files = write_run(&dir, Os::here(), Some((&hop, KEY)), (&box1, KEY)).unwrap();
-        let args = argv(&files.config, "true").unwrap();
+        let args = argv(&files.config, "true", None).unwrap();
         assert!(
             !args[1].contains(' '),
             "reason: config_path_with_blank {args:?}"

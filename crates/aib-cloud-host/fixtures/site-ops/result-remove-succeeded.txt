@@ -1,0 +1,4 @@
+succeeded
+action remove
+site_code abcdefgh
+domain shop.sonar-inc.dev

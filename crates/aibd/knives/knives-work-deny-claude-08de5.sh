@@ -10,7 +10,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 wc() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
   -- cargo test -p aibd --locked --test seat_codex "$3"; }
 # WC1 every brand's work seat needs the closed list in its sandbox settings
-wc '    if req.mode == "work" && req.provider == "claude" {' \
-   '    if req.mode == "work" && (req.provider == "claude" || !req.provider.is_empty()) { // knife' \
+wc '    if aib_seatopen::sandboxed(&req.mode, cfg!(unix)) && req.provider == "claude" {' \
+   '    if aib_seatopen::sandboxed(&req.mode, cfg!(unix)) && (req.provider == "claude" || !req.provider.is_empty()) { // knife' \
    a_codex_work_seat_writes_its_own_folder_only
 echo "KNIVES-OK work-deny-claude 1"

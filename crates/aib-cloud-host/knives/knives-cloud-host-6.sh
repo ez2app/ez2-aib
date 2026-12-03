@@ -32,12 +32,12 @@ hk gate.rs '    s.len() <= DOMAIN_MAX' \
    '    s.len() <= 253 // knife' \
    a_table_not_kept_safe_refuses_everything
 # GS7 (6770f §1: four columns unique) the same main domain in two lines is taken
-hk gate.rs '    a.vmid == b.vmid || a.code == b.code || a.site == b.site || a.domain == b.domain' \
-   '    a.vmid == b.vmid || a.code == b.code || a.site == b.site // knife' \
+hk gate.rs '            || out.iter().any(|c| shares(c, &ct) || c.domain == ct.domain)' \
+   '            || out.iter().any(|c| shares(c, &ct)) // knife' \
    a_table_not_kept_safe_refuses_everything
 # GS8 (same) the same site code in two lines is taken
-hk gate.rs '    a.vmid == b.vmid || a.code == b.code || a.site == b.site || a.domain == b.domain' \
-   '    a.vmid == b.vmid || a.code == b.code || a.domain == b.domain // knife' \
+hk gate.rs '        || a.site == b.site' \
+   '        || false // knife' \
    a_table_not_kept_safe_refuses_everything
 # GS9 (Andy 23:0x) a second term line is taken
 hk gate.rs '            if plan.term.is_some() {' \
