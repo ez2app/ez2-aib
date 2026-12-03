@@ -12,6 +12,7 @@ su() { python3 -I scripts/knife.py crates/aibd/src/winsetup.rs "$1" "$2" --expec
 sr() { python3 -I scripts/knife.py crates/aibd/src/starter_rule.rs "$1" "$2" --expect-fail "starter_rule::tests::$3" -- cargo test -p aibd --locked --lib "starter_rule::tests::$3"; }
 sc() { python3 -I scripts/knife.py crates/aibd/src/selfcheck.rs "$1" "$2" --expect-fail "selfcheck::starter_row_tests::$3" -- cargo test -p aibd --locked --lib "selfcheck::starter_row_tests::$3"; }
 lf() { python3 -I scripts/knife.py crates/aibd/src/logfile.rs "$1" "$2" --expect-fail "logfile::tests::$3" -- cargo test -p aibd --locked --lib "logfile::tests::$3"; }
+pu() { python3 -I scripts/knife.py crates/aibd/src/preview_up.rs "$1" "$2" --expect-fail "preview_up::tests::$3" -- cargo test -p aibd --locked --lib "preview_up::tests::$3"; }
 lp() { python3 -I scripts/knife.py crates/aibd/src/logfile.rs "$1" "$2" --expect-fail "$3" -- cargo test -p aibd --locked --test panic_log "$3"; }
 # NW1 a starter not marked real (the debug stand-in, a test flag) is written out
 ws '    if s.kind != KIND_REAL {' '    if s.kind != KIND_REAL && s.bytes.is_empty() { // knife' only_a_real_starter_with_its_own_hash_is_written_out
@@ -31,4 +32,6 @@ sc '    let real = crate::winstart::usable(s).is_ok();' '    let real = crate::w
 lp '        append_line(&data, &panic_record(&info.to_string()));' '        let _ = (&data, panic_record(&info.to_string())); // knife' a_panic_is_written_to_the_log_and_still_said
 # LF1 (ebab8 15:01: what was already there gets a knife too) the log grows without end: never moved aside
 lf '    if std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() >= LIMIT) {' '    if std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() >= LIMIT && false) { // knife' the_log_is_kept_in_the_data_folder_and_moved_aside_when_too_large
-echo "KNIVES-OK nowindow 9"
+# PU1 (f163c seg1 L1) a preview for Windows is built in one step, without its starter: build.rs refuses it
+pu '    if !windows {' '    if true || !windows { // knife' a_preview_for_windows_builds_its_starter_first_and_hands_it_over
+echo "KNIVES-OK nowindow 10"
