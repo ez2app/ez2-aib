@@ -250,8 +250,19 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
     let ticket = body.get("ticket").and_then(Value::as_str);
     let asker = format!("page:{}", hex8(&page.digest));
     let gate = crate::repos::GateAct::Clear;
-    if let Err((s, c, m)) = preflight(&st, seat_id, asked_at).await {
-        return refuse(s, c, &m);
+    // a key already used is answered by its claim below (a replay of a done clear has no handoff
+    // left to check); only a new one is checked before the window
+    let (store, scope, k) = (
+        st.store.clone(),
+        format!("act {KIND} {}", hex8(&page.digest)),
+        key.to_owned(),
+    );
+    let used = tokio::task::spawn_blocking(move || store.idem_peek(&scope, &k)).await;
+    let used = matches!(used, Ok(Ok(Some(_))));
+    if !used {
+        if let Err((s, c, m)) = preflight(&st, seat_id, asked_at).await {
+            return refuse(s, c, &m);
+        }
     }
     if let Some(r) = crate::repos::dgrs_restart_gate(&st, seat_id, ticket, asker, gate, None).await
     {

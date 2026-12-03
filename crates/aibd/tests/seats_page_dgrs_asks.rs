@@ -211,7 +211,7 @@ async fn a_dgrs_seat_starts_from_the_page_only_through_the_owner() {
         asked,
         "reason: window_for_a_clear_with_no_handoff"
     );
-    let at = handoff_note::said(&d, dir.path(), &seat).await;
+    let at = handoff_note::said(dir.path(), &seat);
     let asked = n.load(Ordering::SeqCst);
     let r = post(json!({"type": "seat_clear", "seat_id": seat,
                         "handoff_at": at, "idem_key": "a11-c1"}))

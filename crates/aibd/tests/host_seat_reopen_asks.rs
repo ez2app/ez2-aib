@@ -115,7 +115,7 @@ async fn a_host_seat_started_again_from_the_page_asks_the_owner_each_time() {
     );
 
     // 清對話 is its own ask: its ticket does not restart the seat
-    let at = handoff_note::said(&d, dir.path(), &h).await;
+    let at = handoff_note::said(dir.path(), &h);
     let asked = n.load(Ordering::SeqCst);
     let r = act(
         &d,
@@ -199,7 +199,7 @@ async fn a_host_seat_started_again_from_the_page_asks_the_owner_each_time() {
     );
 
     // 清對話 on the running host seat: asked before anything is stopped
-    let at = handoff_note::said(&d, dir.path(), &h).await;
+    let at = handoff_note::said(dir.path(), &h);
     let asked = n.load(Ordering::SeqCst);
     let r = act(
         &d,

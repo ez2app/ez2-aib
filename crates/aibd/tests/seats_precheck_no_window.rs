@@ -6,9 +6,8 @@
 //! with no person needed is said before the owner's window, so a refused act asks no fingerprint
 //! (each is one of a few the hour allows; Andy lost four on 12-03 to the repo open's order).
 //! This machine keeps the page's dgrs switch off: 重開 / 換模型 / 清對話 of a dgrs seat are
-//! refused with no window, and 換模型 writes no model; a repo whose settings moved since it was
-//! registered is refused with no window, and a repo given to a host seat is refused before the
-//! host seat's own window. Its own binary: the owner (a fake presence that says yes
+//! refused with no window, and 換模型 writes no model; a repo given to a host seat is refused before
+//! the host seat's own window. Its own binary: the owner (a fake presence that says yes
 //! and counts) is set once, before aibd starts, and the dgrs switch is never turned on.
 
 #[path = "support/seat_input_harness.rs"]
@@ -19,15 +18,6 @@ mod host_seat;
 use harness::{seat_dir, Daemon};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-fn git(repo: &std::path::Path, args: &[&str]) {
-    let ok = std::process::Command::new("git")
-        .args(args)
-        .current_dir(repo)
-        .status()
-        .unwrap();
-    assert!(ok.success(), "git {args:?}");
-}
 
 /// No window was asked: no ticket in the answer, and none counted (a window answers on its own
 /// thread, so the count is read again after a while).
@@ -117,53 +107,9 @@ async fn a_page_act_that_cannot_happen_asks_no_fingerprint() {
         "reason: model_written_though_refused"
     );
 
-    // a registered repo whose settings moved since: refused before any window
-    let repo = dir.path().join("my-repo");
-    std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-q"]);
-    std::fs::write(repo.join("a.txt"), "a").unwrap();
-    git(&repo, &["add", "a.txt"]);
-    git(
-        &repo,
-        &[
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t.invalid",
-            "commit",
-            "-q",
-            "-m",
-            "a",
-        ],
-    );
+    // (a repo whose settings moved since its registration is refused with no window in
+    // seats_page_open_repo: here the switch is off, so a page's dgrs open is refused first)
     let data = dir.path().join("data");
-    std::fs::create_dir_all(&data).unwrap();
-    let hooks = dir.path().join("fixture-hooks");
-    std::fs::create_dir_all(&hooks).unwrap();
-    let c = aibd::repos::check("my-repo", repo.to_str().unwrap(), &data, &hooks).unwrap();
-    let reg = aibd::repos::Repo {
-        name: c.name,
-        path: c.top.to_string_lossy().into_owned(),
-        remote: c.remote,
-        manifest: c.manifest,
-        added_at: 1,
-    };
-    std::fs::write(
-        data.join("repos.json"),
-        json!({"repos": [serde_json::to_value(&reg).unwrap()]}).to_string(),
-    )
-    .unwrap();
-    std::fs::write(repo.join("CLAUDE.md"), "rules added after the registration").unwrap();
-    let before = n.load(Ordering::SeqCst);
-    let r = post(
-        json!({"type": "seat_open", "provider": "claude", "mode": "dgrs",
-                        "persona_uid": "un0eba", "idem_key": "pc-o1", "repo": "my-repo"}),
-    )
-    .await;
-    assert_eq!(r.code, 400, "reason: changed_repo_not_refused {}", r.body);
-    assert_eq!(r.json["reason"], "project_settings_changed", "{}", r.body);
-    no_window(&n, before, &r, "repo").await;
-
     // a host seat with a repo: refused before the host seat's own window (repo_ready runs before
     // every ask of the open, not only the repo's)
     host_seat::managed_host(&data, "mh_p1");
