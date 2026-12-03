@@ -34,7 +34,11 @@ async fn a_paired_page_reads_the_owner_check_class_and_nothing_else_does() {
         .await;
     assert_eq!(r.code, 401, "reason: read_with_a_wrong_token {}", r.body);
     // 3e53b on 5921f6e14f (c2f0b N1): how many fingerprint windows are left is read only with a
-    // confirmed page credential; a wrong token and an unconfirmed page get no touch field
+    // confirmed page credential; a wrong token and an unconfirmed page get no touch field.
+    // No positive control here (f163c N1 on 7e2118594a): this test aibd has no owner check set
+    // up (no fingerprint key), so even a confirmed page reads no touch; what guards the route is
+    // the refusal itself (code != 200), and the knife AG1 bites on that. The touch fields are
+    // checked where they are made: owner_ok a_no_cools_the_window_and_an_hour_holds_six.
     assert!(
         r.json["touch"].is_null(),
         "reason: touch_without_a_credential {}",

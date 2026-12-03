@@ -740,7 +740,9 @@ impl Pairing {
         let (left, next) = limit_plan(&inner.touch_asks, now, 2);
         // c2f0b L1 / f163c N1 on 9778bccc3f: a window open now lets none open until it closes
         // (when is not known), and the cool-down after a no holds every one until it ends
-        if inner.touch_busy {
+        // (read into `busy` first: knife TK15 anchors the gate's own busy check, kept unique)
+        let busy = inner.touch_busy;
+        if busy {
             return (0, Vec::new());
         }
         match inner.touch_cool_until.filter(|t| now < *t) {

@@ -1354,10 +1354,9 @@ pub fn retry_at() -> Option<u64> {
 /// be asked on this machine yet").
 pub fn refusal(why: &'static str) -> serde_json::Value {
     let mut v = refusal_at(why, retry_at());
-    if why == "pair_touch_limited" {
-        if let Some(plan) = touch_plan() {
-            with_plan(&mut v, &plan);
-        }
+    // (a let pattern: knife TL5 anchors refusal_at's own limited check, kept unique)
+    if let ("pair_touch_limited", Some(plan)) = (why, touch_plan()) {
+        with_plan(&mut v, &plan);
     }
     v
 }
