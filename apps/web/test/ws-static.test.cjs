@@ -6110,7 +6110,7 @@ const hkChecks = (async () => {
   let h = F.sysNote({ id: 'q_1', item: { auto: 'host_answer_kept', host_kept: ['seat_hostaaaa1'] } });
   ok(h.startsWith('<div class="msg sysn hk"') && h.includes('data-hkgo="seat_hostaaaa1"') && h.includes('>@主機甲</button> 的回答只留在它自己的視窗,點名字過去看'), 'reason: hk_names_seat_clickable ' + h);
   h = F.sysNote({ id: 'q_2', auto: 'host_answer_kept', host_kept: ['seat:seat_gonezzzz9'] });
-  ok(h.includes('@gonez 的回答') && !h.includes('data-hkgo'), 'reason: hk_unknown_seat_code_not_button ' + h);
+  ok(h.includes('@gonez 的回答只留在它自己的視窗<') && !h.includes('data-hkgo') && !h.includes('點名字'), 'reason: hk_unknown_seat_code_not_button ' + h);
   h = F.sysNote({ id: 'q_3', item: { auto: 'host_answer_kept' } });
   ok(h.includes('管主機的夥伴 的回答只留在它自己的視窗') && !h.includes('點名字') && !h.includes('data-hkgo'), 'reason: hk_old_post_no_guess ' + h);
   ok(F.sysNote({ item: { auto: 'turn_end' } }) === '' && F.sysNote({ item: { auto: 'not_running', not_running: ['seat_workbbbb2'] } }).includes('現在沒在跑'), 'reason: hk_other_autos_unchanged');

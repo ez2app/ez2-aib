@@ -5694,7 +5694,7 @@
   function hkNote(p) {
     const L = (p.item && Array.isArray(p.item.host_kept) ? p.item.host_kept : Array.isArray(p.host_kept) ? p.host_kept : []).map((c) => String(c).replace(/^seat:/, ''));
     const who = L.map((id) => { const s = seatById(id); return s ? `<button type="button" class="sysl" data-hkgo="${esc(s.seat_id)}" title="到這一席的視窗看它的回答">@${esc(seatShort(s))}</button>` : '@' + esc(id.replace(/^(seat_|old_)/, '').slice(0, 5)); }).join('、');
-    return `<div class="msg sysn hk" data-pid="${esc(pidOf(p))}"><span class="sysi">系統</span>${who || '管主機的夥伴'} 的回答只留在它自己的視窗${who ? ',點名字過去看' : ''}<span class="tm">${esc(hhmm(p.created))}</span></div>`;
+    return `<div class="msg sysn hk" data-pid="${esc(pidOf(p))}"><span class="sysi">系統</span>${who || '管主機的夥伴'} 的回答只留在它自己的視窗${who.includes('data-hkgo') ? ',點名字過去看' : ''}<span class="tm">${esc(hhmm(p.created))}</span></div>`;
   }
   // @all 不叫醒管主機的夥伴(ebab8 12-03 17:02,08de5 aibd 同步改「只告知」):送出處一行
   const hkAllW = (n) => '這次有 ' + n + ' 個管主機的夥伴不會在這裡回';

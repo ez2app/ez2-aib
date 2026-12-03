@@ -23,4 +23,6 @@ k "const hkg = x.closest('[data-hkgo]'); if (hkg) {" "const hkg = null; if (hkg)
 k "sr && Array.isArray(sr.host_told) ? sr.host_told.length :" "false ? 0 :"
 # HK8 @all 連明點名的管主機席也拿掉
 k "T.filter((s) => srHost(s) && !named.has(s.seat_id))" "T.filter((s) => srHost(s))"
+# HK9 沒有鈕也叫人點名字
+k "\${who.includes('data-hkgo') ? ',點名字過去看' : ''}" "\${who ? ',點名字過去看' : ''}"
 [ -z "${KNIFE_MISS}" ]
