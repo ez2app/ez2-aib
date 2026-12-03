@@ -3193,7 +3193,7 @@ const hsChecks = (async () => {
   ok(/if \(body\.mode === 'host'\) \{ const ids = [^\n]*if \(!ids\.length\) \{ A\.busy = false; A\.msg = HS_WHY\.hosts_missing;[^\n]*body\.hosts = ids; \}/.test(ws) && ws.includes("const r = await fingerAct('seat_open', body, (t, sec) => {"), 'reason: hs_open_body');
   ok(/\['可管的主機', Array\.isArray\(b\.hosts\)/.test(ws) && /managed_host_add: \(b\) =>/.test(ws), 'reason: hs_card_words');
   ok(/\.adlg \.adang\.d3\{color:var\(--orange\)\}/.test(read('apps/web/dist/ws.css')), 'reason: hs_css');
-  const mainClick = (ws.split('  async function onMainClick(e) {')[1] || '').slice(0, 1800);
+  const mainClick = (ws.split('  async function onMainClick(e) {')[1] || '').slice(0, 2400); // fc7f9 12-03:前面多了 data-hkgo / data-tfull 兩行
   // (c) 已配對的頁打開帶 #code 的網址:記下那組碼、橫幅問要不要用它重新配對;按了才丟掉分頁憑證、回配對畫面並把碼填好;按「不用」就收起
   { const src = (ws.match(/\n  const rpCode = [^\n]+/) || [''])[0], mkB = (pre, tok, pair) => { const b = vm.createContext({ S: { pair }, PREFILL: pre, token: () => tok }); vm.runInContext(src + '\nthis.rpCode = rpCode;', b); return b; };
     ok(src && mkB('ABCD-EFGH', 'cred', null).rpCode() === 'ABCD-EFGH' && mkB('ABCD-EFGH', '', null).rpCode() === '' && mkB('', 'cred', null).rpCode() === '' && mkB('ABCD-EFGH', 'cred', { view: 'code' }).rpCode() === '', 'reason: repair_code_only_when_paired_and_link_has_code');
@@ -3840,6 +3840,7 @@ lateChecks.push((async () => {
   const box = {
     S: { opt: { kind: 'clean', src: 'disk', items: [], picks: {}, trash: null } }, acts: ['clean_log'],
     hasAct: (t) => box.acts.includes(t), render: () => 0, errText: (e) => String(e), FP_SEE: 'see', esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
+    tfs: (v, t) => (t == null ? '' : String(t)),
     tparts: (ms) => { const d = new Date(ms + 8 * 3600e3), z = (n) => String(n).padStart(2, '0'); return { mo: z(d.getUTCMonth() + 1), d: z(d.getUTCDate()), h: z(d.getUTCHours()), mi: z(d.getUTCMinutes()) }; },
     act: async (t, b) => { calls.push([t, b]); if (box.fail) throw { body: { reason: 'nope' } }; if (box.empty) return { state: 'ok', cleans: [], more: false }; return b.before ? { state: 'ok', cleans: [{ event: 'e9', at: 1790000000, kind: 'manual', items: [] }], more: false, cut: true } : { state: 'ok', cleans: ENT, more: true, unreadable_lines: 2 }; },
   };
@@ -3879,7 +3880,7 @@ lateChecks.push((async () => {
   }));
   // CL2 / CL5:記錄文字全跳脫、垃圾桶 / 狀態不明不算已空出
   {
-    const b2 = { S: { opt: { kind: 'clean', tab: 'log', items: [], picks: {}, log: null } }, hasAct: () => true, render: () => 0, errText: (e) => String(e), esc: box.esc,
+    const b2 = { S: { opt: { kind: 'clean', tab: 'log', items: [], picks: {}, log: null } }, hasAct: () => true, render: () => 0, errText: (e) => String(e), esc: box.esc, tfs: box.tfs,
       act: async () => ({ state: 'ok', cleans: [{ event: 'x"><img src=x onerror=alert(1)>', at: 1795849000, kind: 'receipt_tree', host: '<img src=x onerror=alert(2)>', items: [{ path: '<img src=x onerror=alert(3)>', bytes: { estimated: 130 * MB, freed: 0, trashed: 100 * MB }, why: '<b>w</b>', state: 'in_trash', level: 2 }, { path: '/p', bytes: 'x', state: 'freed' }, { path: '/q', bytes: { estimated: 60 * MB, freed: 50 * MB, trashed: 0 }, state: 'weird' }, { path: '/r', bytes: { estimated: 9 * MB, freed: 0, trashed: 0 }, state: 'not_cleaned', reason: '<u>' }, { path: '/s', bytes: { estimated: 25 * MB, freed: 0, trashed: 20 * MB }, state: 'left_trash' }], skipped: [{ path: '<svg onload=1>', reason: '<i>' }] }], more: false }) };
     vm.createContext(b2); vm.runInContext(ws.slice(sA, eA) + '\nthis.oh = optHtml; this.cl = clLoad; this.clNew = clNew;', b2);
     b2.S.opt.log = b2.clNew('month');
@@ -5176,14 +5177,14 @@ lateChecks.push((async () => {
   const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItems(seatId) {', a)) + 4;
   const L = (line, stream) => ({ type: 'session.output', occurred_at: '2026-11-29T06:05:0' + (L.n = (L.n || 0) + 1) + 'Z', payload: { line, stream: stream || 'stdout' } });
   const mk = (why) => { L.n = 0; const box = { S: { out: { s1: { items: [L('{"type":"system","subtype":"init"}'), L('error: Individual quota reached <b>', 'stderr'), L('AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED"}', 'stderr'), L(JSON.stringify(Object.assign({ type: 'result', is_error: true }, why ? { why } : {})))] } } },
-      lastSession: () => ({ id: 's1' }), esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), hhmm: () => '06:05', wkHtml: () => '', resText: () => '', seatById: () => ({ provider: 'agy' }), pvKey: (k) => k,
+      lastSession: () => ({ id: 's1' }), esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), hhmm: () => '06:05', fullT: () => '06:05', tfs: () => '06:05', wkHtml: () => '', resText: () => '', seatById: () => ({ provider: 'agy' }), pvKey: (k) => k,
       ADD_BRANDS: [['agy', 'Antigravity', 'bg']], resetRow: (k, n) => `<rr ${k} ${n}>` };
     vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = outItems;', box); return box.f('seat_1').map((r) => r.h).join('\n'); };
   const q = mk('provider_quota'), plain = mk(''), odd = mk('constructor');
-  { L.n = 0; const box = { S: { out: { s1: { items: [L('old noise', 'stderr'), L('{"type":"result","is_error":true}'), L('quota line', 'stderr'), L('{"type":"result","is_error":true,"why":"provider_quota"}')] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v), hhmm: () => 'x', wkHtml: () => '', resText: () => '', seatById: () => ({ provider: 'agy' }), pvKey: (k) => k, ADD_BRANDS: [['agy', 'Antigravity', 'bg']], resetRow: () => '' };
+  { L.n = 0; const box = { S: { out: { s1: { items: [L('old noise', 'stderr'), L('{"type":"result","is_error":true}'), L('quota line', 'stderr'), L('{"type":"result","is_error":true,"why":"provider_quota"}')] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v), hhmm: () => 'x', fullT: () => 'x', tfs: () => 'x', wkHtml: () => '', resText: () => '', seatById: () => ({ provider: 'agy' }), pvKey: (k) => k, ADD_BRANDS: [['agy', 'Antigravity', 'bg']], resetRow: () => '' };
     vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = outItems;', box); const h2 = box.f('seat_1').map((r) => r.h).join('\n');
     ok(h2.includes('程式印的原始訊息(1 行)</summary><div class="wk err"><span>quota line</span>') && h2.indexOf('old noise') < h2.indexOf('<details'), 'reason: turn_quota_only_this_turn ' + h2); }
-  { L.n = 0; const box = { S: { out: { s1: { items: [L('cut turn noise', 'stderr'), L('{"type":"system","subtype":"init"}'), L('quota line', 'stderr'), L('{"type":"result","is_error":true,"why":"provider_quota"}')] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v), hhmm: () => 'x', wkHtml: () => '', resText: () => '', seatById: () => ({ provider: 'agy' }), pvKey: (k) => k, ADD_BRANDS: [['agy', 'Antigravity', 'bg']], resetRow: () => '' };
+  { L.n = 0; const box = { S: { out: { s1: { items: [L('cut turn noise', 'stderr'), L('{"type":"system","subtype":"init"}'), L('quota line', 'stderr'), L('{"type":"result","is_error":true,"why":"provider_quota"}')] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v), hhmm: () => 'x', fullT: () => 'x', tfs: () => 'x', wkHtml: () => '', resText: () => '', seatById: () => ({ provider: 'agy' }), pvKey: (k) => k, ADD_BRANDS: [['agy', 'Antigravity', 'bg']], resetRow: () => '' };
     vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = outItems;', box); const h3 = box.f('seat_1').map((r) => r.h).join('\n');
     ok(h3.includes('程式印的原始訊息(1 行)') && h3.indexOf('cut turn noise') < h3.indexOf('▶ 開始'), 'reason: turn_quota_cut_turn_not_mixed ' + h3); } // 3e53b N2
   ok(q.includes('<div class="ev bad">✗ Antigravity 帳號額度用完了(供應商回報);等重算或到官方頁處理 · 06:05</div><rr agy Antigravity>') && q.includes('<details class="wkraw"><summary class="wkraws">程式印的原始訊息(2 行)</summary><div class="wk err"><span>error: Individual quota reached &lt;b></span>') && !q.includes('這一回合出錯') && (q.match(/class="wk err"/g) || []).length === 2 && q.indexOf('<details') < q.indexOf('✗ Antigravity'), 'reason: turn_quota_plain_words ' + q.slice(0, 500));
@@ -6104,7 +6105,7 @@ const hkChecks = (async () => {
   ok(blk.includes('function hkNote') && blk.includes('function sysNote'), 'reason: hk_block_found');
   const E = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   const seats = [{ seat_id: 'seat_hostaaaa1', mode: 'host', name: '主機甲' }, { seat_id: 'seat_workbbbb2', mode: 'work', name: '工作乙' }];
-  const c = vm.createContext({ esc: E, hhmm: () => '16:58', seatById: (id) => seats.find((s) => s.seat_id === id) || null, seatShort: (s) => s.name });
+  const c = vm.createContext({ esc: E, hhmm: () => '16:58', fullT: () => '16:58', tfs: () => '16:58', seatById: (id) => seats.find((s) => s.seat_id === id) || null, seatShort: (s) => s.name });
   vm.runInContext('const pidOf = (p) =>' + blk + '\nthis.F = { sysNote, hkNote, hkAllW, HK_AUTO };', c);
   const F = c.F;
   let h = F.sysNote({ id: 'q_1', item: { auto: 'host_answer_kept', host_kept: ['seat_hostaaaa1'] } });
@@ -6142,4 +6143,26 @@ const hkChecks = (async () => {
     ok(said2[0] === '已送給這一項的全部席;這次有 2 個管主機的夥伴不會在這裡回' && said2[1] === '已送給這一項的全部席;這次有 1 個管主機的夥伴不會在這裡回', 'reason: hk_node_uses_host_told ' + JSON.stringify(said2)); }
   ok(ws.includes("const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) setMode(hkg.dataset.hkgo); return; }") , 'reason: hk_wired_click_and_node_hint');
 })();
-Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, hkChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
+// Andy 12-03 17:0x 對話時間要年月日時分秒(ebab8 17:03:Asia/Taipei、一律加年;窄欄滑過 / 點一下看完整)
+const ftChecks = (async () => {
+  const a = ws.indexOf('  const DISP_TZ = '), b = ws.indexOf('\n', ws.indexOf('  const tfs = '));
+  ok(a > 0 && b > a, 'reason: ft_block_found');
+  const E = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const c = vm.createContext({ esc: E, Intl, Date: class extends Date { static now() { return Date.parse('2026-12-03T09:00:00Z'); } } });
+  vm.runInContext(ws.slice(a, b) + '\nthis.F = { fullT, rowT, tfs, hhmm };', c);
+  const F = c.F;
+  ok(F.fullT('2026-12-03T08:58:07Z') === '2026-12-03 16:58:07' && F.fullT(Date.parse('2026-06-30T16:05:09Z')) === '2026-07-01 00:05:09' && F.fullT('2026-12-03 16:58:07+08:00') === '2026-12-03 16:58:07', 'reason: ft_full_taipei_with_year_and_seconds ' + F.fullT('2026-12-03T08:58:07Z'));
+  ok(F.fullT('') === '' && F.fullT('nope') === '', 'reason: ft_bad_input_empty');
+  ok(F.rowT('2026-12-03T08:58:07Z') === '16:58' && F.rowT('2026-11-21T02:38:00Z') === '11-21 10:38' && F.rowT('2025-11-21T02:38:00Z') === '2025-11-21', 'reason: ft_row_short_by_age ' + [F.rowT('2026-12-03T08:58:07Z'), F.rowT('2026-11-21T02:38:00Z'), F.rowT('2025-11-21T02:38:00Z')]);
+  let h = F.tfs('2026-11-21T02:38:00Z');
+  ok(h === '<span class="tf" data-tfull="2026-11-21 10:38:00" title="2026-11-21 10:38:00">11-21 10:38</span>', 'reason: ft_short_has_full_title_and_tap ' + h);
+  h = F.tfs('2026-11-21T02:38:00Z', null, false); ok(!h.includes('data-tfull') && h.includes('title="2026-11-21 10:38:00"'), 'reason: ft_row_in_fold_title_only');
+  ok(F.tfs('2026-11-21T02:38:00Z', '<b>') .includes('>&lt;b></span>') && F.tfs('x', 'y') === 'y', 'reason: ft_short_escaped_and_bad_time_plain');
+  // 對話本體(展開那則、各席輸出、系統提示)寫完整;收合列 msg-tm 留短 + title
+  const cnt = (t) => ws.split(t).length - 1;
+  ok(cnt('const tm = fullT(') === 4 && cnt('tmH = tfs(') === 4 && cnt('<span class="msg-tm">${tmH}</span>') === 3 && ws.includes('<span class="msg-tm">${o.tmH || esc(tm)}</span>'), 'reason: ft_message_rows_full_in_body_short_in_row');
+  ok(ws.includes('<div class="tm">${esc(fullT(it.occurred_at))}<') && ws.split('<span class="tm">${esc(fullT(p.created))}</span></div>`;').length === 3 , 'reason: ft_seat_output_and_system_note_full');
+  ok(ws.includes("const tfx = x.closest('[data-tfull]'); if (tfx) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; }"), 'reason: ft_tap_shows_full');
+  ok(ws.includes("const dayOf = (iso) => { const p = tparts(tMs(iso)); return p ? p.y + '-' + p.mo + '-' + p.d : ''; };"), 'reason: ft_day_fold_has_year');
+})();
+Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, hkChecks, ftChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

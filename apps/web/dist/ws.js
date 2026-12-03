@@ -90,14 +90,21 @@
   const chvSpan = (open, cls = 'evchv') => `<span class="${cls}${open ? '' : ' fold'}" aria-hidden="true">${CHV_SVG}</span>`;
   // 時間一律照顯示時區(519d0 11-18 21:2x 裁:照 board-config tz_name = Asia/Taipei,不用這台本機時區;aibd 之後給設定就換)
   const DISP_TZ = 'Asia/Taipei', DISP_TZL = '台北';
-  const TP = (() => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: DISP_TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }); } catch (e) { return null; } })();
-  // 顯示時區的 {mo, d, h, mi}(字串、補零);格式器不能用就退本機
+  const TP = (() => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: DISP_TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); } catch (e) { return null; } })();
+  // 顯示時區的 {y, mo, d, h, mi, s}(字串、補零);格式器不能用就退本機
   function tparts(ms) {
     const dt = new Date(ms); if (!Number.isFinite(dt.getTime())) return null;
-    if (TP) { const o = {}; for (const x of TP.formatToParts(dt)) o[x.type] = x.value; return { mo: o.month, d: o.day, h: o.hour === '24' ? '00' : o.hour, mi: o.minute }; }
-    const z = (n) => String(n).padStart(2, '0'); return { mo: z(dt.getMonth() + 1), d: z(dt.getDate()), h: z(dt.getHours()), mi: z(dt.getMinutes()) };
+    if (TP) { const o = {}; for (const x of TP.formatToParts(dt)) o[x.type] = x.value; return { y: o.year, mo: o.month, d: o.day, h: o.hour === '24' ? '00' : o.hour, mi: o.minute, s: o.second }; }
+    const z = (n) => String(n).padStart(2, '0'); return { y: String(dt.getFullYear()), mo: z(dt.getMonth() + 1), d: z(dt.getDate()), h: z(dt.getHours()), mi: z(dt.getMinutes()), s: z(dt.getSeconds()) };
   }
   const hhmm = (iso) => { const p = tparts(new Date(iso).getTime()); return p ? p.h + ':' + p.mi : ''; };
+  // Andy 12-03 17:0x「應該要有 年月日時分秒…有些對話會過好幾個月才回來看」(ebab8 17:03:顯示時區照舊、一律加年)
+  const tMs = (v) => (typeof v === 'number' ? v : new Date(String(v == null ? '' : v).replace(/^(\d{4}-\d\d-\d\d) /, '$1T')).getTime());
+  const fullT = (v) => { const p = tparts(tMs(v)); return p ? p.y + '-' + p.mo + '-' + p.d + ' ' + p.h + ':' + p.mi + ':' + p.s : ''; };
+  // 窄欄的短時間:今天 = 時:分、今年 = 月-日 時:分、更早 = 年-月-日
+  const rowT = (v) => { const p = tparts(tMs(v)), n = tparts(Date.now()); if (!p) return ''; return n && p.y === n.y && p.mo === n.mo && p.d === n.d ? p.h + ':' + p.mi : n && p.y === n.y ? p.mo + '-' + p.d + ' ' + p.h + ':' + p.mi : p.y + '-' + p.mo + '-' + p.d; };
+  // 留短的地方:滑過 title、點一下(手機)換成完整;tap = false 用在點了會展開的訊息列(展開就看得到完整)
+  const tfs = (v, short, tap) => { const f = fullT(v), t = short == null ? rowT(v) : short; return f ? `<span class="tf"${tap === false ? '' : ` data-tfull="${esc(f)}"`} title="${esc(f)}">${esc(t)}</span>` : esc(t || ''); };
   const ago = (iso) => { const d = new Date(iso).getTime(); if (!Number.isFinite(d)) return ''; const m = Math.max(0, Math.round((Date.now() - d) / 60000)); return m < 1 ? '剛剛' : m < 60 ? m + ' 分前' : Math.round(m / 60) + ' 時前'; };
 
   // ---------- 席 ----------
@@ -372,7 +379,7 @@
     // a review pair's node (aibd assign::join_rows, R-<author code>) is not on the tree: name it, not its id (5d33a PREREAD-reviewpair 1)
     const pairName = (n) => { const m = /^R-([0-9A-Za-z]{1,5})$/.exec(String(n || '')); return m ? '審查 @' + m[1] : ''; };
     const tt = (t) => (S.tree && t.node && S.tree.get(t.node) ? S.tree.get(t.node).title : '') || pairName(t.node) || t.title || t.node || t.thread_id;
-    return `${headHtml()}<div class="tl" id="tl">${L.length ? L.map((t) => `<div class="cth" data-th="${esc(t.thread_id)}" data-tt="${esc(String(tt(t)).slice(0, 60))}"><b>${esc(String(tt(t)).slice(0, 80))}</b><span class="tm">${esc(hhmm(t.created))}</span></div>`).join('') : `<div class="empty">${esc(name)}還沒有對話</div>`}</div>`;
+    return `${headHtml()}<div class="tl" id="tl">${L.length ? L.map((t) => `<div class="cth" data-th="${esc(t.thread_id)}" data-tt="${esc(String(tt(t)).slice(0, 60))}"><b>${esc(String(tt(t)).slice(0, 80))}</b><span class="tm">${tfs(t.created)}</span></div>`).join('') : `<div class="empty">${esc(name)}還沒有對話</div>`}</div>`;
   }
   // 一段對話直接用 thread_id 打開(分類清單裡沒有掛項目的那些,例如匯入的);讀與已讀照項目對話
   // 開一串並捲到某一則:那則在收合的日子裡就先展開那一天,再閃一下
@@ -3291,7 +3298,7 @@
       const sum = items.reduce((a, i) => a + (clSt(i && i.state) === 'listed' ? 0 : clIb(i)), 0);
       const K = CL_KIND[r.kind] || [String(r.kind || '清理'), ''];
       const tag = `<span class="cltag${K[1] ? ' ' + K[1] : ''}">${esc(K[0])}</span>${clOther(r) ? `<span class="cltag host">${esc(String(r.host))}</span>` : ''}`;
-      h += `<div class="cllg${open ? ' open' : ''}"><button type="button" class="clsum" data-cllog="${esc(key)}" aria-expanded="${open}">${clChv(open)}<span class="when">${clWhen(r.at)}</span><span class="what">${items.length} 項${tag}</span><span class="sz">${clSize(sum)}</span></button>`;
+      h += `<div class="cllg${open ? ' open' : ''}"><button type="button" class="clsum" data-cllog="${esc(key)}" aria-expanded="${open}">${clChv(open)}<span class="when">${tfs(r.at, clWhen(r.at))}</span><span class="what">${items.length} 項${tag}</span><span class="sz">${clSize(sum)}</span></button>`;
       if (open) {
         h += '<div class="cldet">' + items.map((i) => {
           const s0 = clSt(i && i.state), un = Number(i && i.until) > 0 ? clDay(i.until) : '';
@@ -3770,15 +3777,15 @@
       case 'seat.receipt_done': return p.green ? { c: 'ok', h: '🧾 收據綠' + h12 } : p.state === 'passed_in_sandbox' ? { c: '', h: '🧾 收據沙盒內通過(略過 21 支,不算綠)' + h12 } : p.state === 'lost' ? { c: 'bad', h: '🧾 收據沒跑完:測試機失聯' + h12 } : p.state === 'done' ? { c: '', h: '🧾 收據跑完(窄,不算綠)' + h12 } : { c: 'bad', h: '🧾 收據紅' + h12 + why };
       case 'seat.receipt_withdrawn': return { c: '', h: '🧾 收據撤了' + h12 };
       case 'seat.sent_to_repo': return { c: 'ok', h: '↩ 送回「' + String(p.repo || '') + '」建了新分支 ' + String(p.branch || '') + (p.commits != null ? '(' + (Number(p.commits) | 0) + ' 個提交)' : '') + h12 };
-      case 'seat.trusted': return { c: 'ok', h: '🔓 升成受信任' + (p.until ? ',到 ' + hhmm(Number(p.until) * 1000) : '') };
+      case 'seat.trusted': return { c: 'ok', h: '🔓 升成受信任' + (p.until ? ',到 ' + fullT(Number(p.until) * 1000) : '') };
       case 'seat.untrusted': return { c: '', h: '🔒 收回受信任' };
     }
     return { c: '', h: x.type };
   }
   // 席窗:這一席的;共同串:每一席的,前面標是誰
-  const actItems = (id) => S.actv.filter((x) => x.seat === id).map((x) => { const a = actText(x); return { t: x.t, h: `<div class="ev ${a.c}" data-actev="${esc(x.type)}">${esc(a.h)} · ${esc(hhmm(x.t))}</div>` }; });
+  const actItems = (id) => S.actv.filter((x) => x.seat === id).map((x) => { const a = actText(x); return { t: x.t, h: `<div class="ev ${a.c}" data-actev="${esc(x.type)}">${esc(a.h)} · ${tfs(x.t)}</div>` }; });
   function actRows() {
-    return S.actv.map((x) => { const sx = seatById(x.seat) || { seat_id: x.seat, provider: 'claude' }, a = actText(x); return { t: x.t, h: `<div class="msg tkr" data-actev="${esc(x.type)}"><div class="body ${a.c}">${logo(sx, 'sm')} @${esc(seatShort(sx))} ${esc(a.h)}</div><div class="st">${esc(hhmm(x.t))}</div></div>` }; });
+    return S.actv.map((x) => { const sx = seatById(x.seat) || { seat_id: x.seat, provider: 'claude' }, a = actText(x); return { t: x.t, h: `<div class="msg tkr" data-actev="${esc(x.type)}"><div class="body ${a.c}">${logo(sx, 'sm')} @${esc(seatShort(sx))} ${esc(a.h)}</div><div class="st">${tfs(x.t)}</div></div>` }; });
   }
   async function loadRejoin() {
     if (EVR.off || EVR.busy) return;
@@ -3831,10 +3838,10 @@
     for (const x of S.tickLog || []) {
       const s = seatById(x.seat) || { seat_id: x.seat, provider: 'claude' }, t = S.ticks && S.ticks.get(x.seat);
       // a9136 64a09bb2af:seat.tick_stuck {seat, rounds, why}(第 3 輪一筆、之後每 3 輪)
-      if (x.stuck) { out.push({ t: x.at, h: `<div class="msg tkr"><div class="body bad">⏱ 自動送 ${logo(s, 'sm')} @${esc(seatShort(s))} 連續 ${x.stuck} 輪送不進去:${esc(TICK_SKIP[x.why] || x.why || '原因不明')}</div><div class="st">${esc(hhmm(x.at))}</div></div>` }); continue; }
+      if (x.stuck) { out.push({ t: x.at, h: `<div class="msg tkr"><div class="body bad">⏱ 自動送 ${logo(s, 'sm')} @${esc(seatShort(s))} 連續 ${x.stuck} 輪送不進去:${esc(TICK_SKIP[x.why] || x.why || '原因不明')}</div><div class="st">${tfs(x.at)}</div></div>` }); continue; }
       const txt = t && TDIG[String(t.text || '')] === x.dig ? String(t.text || '') : '';
       const what = x.sent ? `自動送 ${logo(s, 'sm')} @${esc(seatShort(s))}:${txt ? '「' + esc(txt.slice(0, 200)) + '」' : '<span class="st">(那句後來改過或已停掉)</span>'}<button type="button" class="k" data-openseat="${esc(x.seat)}" title="它怎麼回的在它的席窗">看它回了什麼</button>` : `略過一次 ${logo(s, 'sm')} @${esc(seatShort(s))}:${esc(TICK_SKIP[x.why] || x.why || '沒送成')}`;
-      out.push({ t: x.at, h: `<div class="msg tkr"><div class="body">⏱ ${what}</div><div class="st">${esc(hhmm(x.at))}</div></div>` });
+      out.push({ t: x.at, h: `<div class="msg tkr"><div class="body">⏱ ${what}</div><div class="st">${tfs(x.at)}</div></div>` });
     }
     return out;
   }
@@ -4016,8 +4023,8 @@
     const M = S.hoMsg && S.hoMsg.seat === s.seat_id ? `<div class="trm${S.hoMsg.bad ? ' bad' : ''}" data-homsg>${esc(S.hoMsg.text)}</div>` : '';
     if (!st) return M; // 清空後交接單已用掉,回應字照樣留著
     const C = S.hoConfirm && S.hoConfirm.seat === s.seat_id && st.by === 'aibd' && st.wrote === S.hoConfirm.at ? S.hoConfirm : null;
-    const ask = C ? `<div class="rcpq" data-hoconfirm><span>清空 <b>@${esc(seatShort(s))}</b>(${esc(s.seat_id)})· 交接單 <code>${esc(st.path)}</code> · 寫於 ${esc(hhmm(st.wrote))}。舊對話留著,按「再啟動」不會回去;新的一段第一句會叫它讀這份交接單。</span><button type="button" class="k" data-hoclearyes="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''}>確定清空</button><button type="button" class="k" data-hoclearno="${esc(s.seat_id)}">取消</button></div>` : '';
-    return `<div class="trm" data-hostate>${st.done ? '交接單寫好了' + (st.by === 'aibd' ? '(' + esc(hhmm(st.wrote)) + ')' : '') + ':<code>' + esc(st.path) + '</code>' : '已請它寫交接單(' + esc(hhmm(st.at)) + ');還沒看到「交接單寫好了」'} ${C ? '' : hoClearBtn(s, st)}</div>${ask}${M}`;
+    const ask = C ? `<div class="rcpq" data-hoconfirm><span>清空 <b>@${esc(seatShort(s))}</b>(${esc(s.seat_id)})· 交接單 <code>${esc(st.path)}</code> · 寫於 ${esc(fullT(st.wrote))}。舊對話留著,按「再啟動」不會回去;新的一段第一句會叫它讀這份交接單。</span><button type="button" class="k" data-hoclearyes="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''}>確定清空</button><button type="button" class="k" data-hoclearno="${esc(s.seat_id)}">取消</button></div>` : '';
+    return `<div class="trm" data-hostate>${st.done ? '交接單寫好了' + (st.by === 'aibd' ? '(' + esc(fullT(st.wrote)) + ')' : '') + ':<code>' + esc(st.path) + '</code>' : '已請它寫交接單(' + esc(fullT(st.at)) + ');還沒看到「交接單寫好了」'} ${C ? '' : hoClearBtn(s, st)}</div>${ask}${M}`;
   }
   const HO_ERR = {
     no_handoff: '這一席沒有交接單(可能已經用掉了),請它再寫一次',
@@ -4077,7 +4084,7 @@
     if (nUnread) bits.push(`<b class="snw">${nUnread} 封信沒讀</b>`);
     const u = S.usage && (S.usage.usage || []).find((x) => x.seat_id === s.seat_id && (!se || x.session_id === (se.id || se.session_id)));
     if (u && u.pct != null) bits.push('用量 ' + (Number(u.pct) | 0) + '%');
-    const tu = trustUntil(s); if (tu) bits.push('受信任到 ' + esc(hhmm(tu * 1000)));
+    const tu = trustUntil(s); if (tu) bits.push('受信任到 ' + esc(fullT(tu * 1000)));
     return `<div class="snl" data-seatnow="${esc(s.seat_id)}">${logo(s, 'sm')}<button type="button" class="snn" data-openseat="${esc(s.seat_id)}" title="打開 @${esc(seatName(s))} 的席窗">@${esc(seatShort(s))}</button> ${bits.join(' · ')}</div>`;
   }
   // 唯讀看 PR 與檢查格(519d0 22:25 第 3 點):act gh_view {what: pr | checks | run, number}(7b81e 1dae7efafe)。
@@ -4317,7 +4324,7 @@
   // 對話框重畫時倒數與「幾分前」不進 HTML(不然每秒換掉整個框,滑著的鈕會跳):畫完再填,每秒只改字
   function oaTick(root) {
     for (const b of (root || document).querySelectorAll('[data-oaleft]')) { const t = oaW().sp + '(' + oaLeft(b.dataset.oaleft) + ')'; if (b.textContent !== t) b.textContent = t; }
-    for (const b of (root || document).querySelectorAll('[data-oaago]')) { const t = b.dataset.oaago ? when(b.dataset.oaago) + ' · ' + DISP_TZL + ' ' + evTime(b.dataset.oaago) : ''; if (b.textContent !== t) b.textContent = t; }
+    for (const b of (root || document).querySelectorAll('[data-oaago]')) { const t = b.dataset.oaago ? when(b.dataset.oaago) + ' · ' + DISP_TZL + ' ' + fullT(b.dataset.oaago) : ''; if (b.textContent !== t) b.textContent = t; }
   }
   function oaRepaint() { if (S.card && S.card.ev && S.card.ev.oa) renderCard(); }
   const oaFind = (card) => slots().find((y) => y.card === card && y.oa) || (S.card && S.card.ev && S.card.ev.card === card ? S.card.ev : null);
@@ -4571,7 +4578,7 @@
     const tag = x.tag || LV_TAG[x.lv] || '';
     const showTag = tag && !(box && (tag === EV_NAME[box] || tag === LV_TAG[box])); // 「決定」在待人決策框、「用量」在額度框…都算同名
     const full = x.text + (x.ref ? ' · ' + x.ref : '');
-    return `<div class="ec l${x.lv}"><div class="eh one${showTag ? '' : ' nt'}" data-evopen="${esc(x.key)}" data-full="${esc(full)}" tabindex="0" role="button" title="${esc(full)}">${showTag ? `<span class="ek ${TAG_K[x.tag] || 'k3'}">${esc(tag)}</span>` : ''}<span class="et">${esc(x.text)}</span>${x.ref ? `<span class="ecd">${esc(x.ref)}</span>` : ''}${x.ref && S.tree && S.tree.get(x.ref) ? upTag(x.ref, 'sm') + upBtn(x.ref, 'sm ev') : ''}<span class="ew">${esc(when(x.t))}</span></div></div>`;
+    return `<div class="ec l${x.lv}"><div class="eh one${showTag ? '' : ' nt'}" data-evopen="${esc(x.key)}" data-full="${esc(full)}" tabindex="0" role="button" title="${esc(full)}">${showTag ? `<span class="ek ${TAG_K[x.tag] || 'k3'}">${esc(tag)}</span>` : ''}<span class="et">${esc(x.text)}</span>${x.ref ? `<span class="ecd">${esc(x.ref)}</span>` : ''}${x.ref && S.tree && S.tree.get(x.ref) ? upTag(x.ref, 'sm') + upBtn(x.ref, 'sm ev') : ''}<span class="ew">${tfs(x.t, when(x.t))}</span></div></div>`;
   }
   function evPager(k, P) {
     if (P.pages <= 1) return '';
@@ -4842,14 +4849,14 @@
     const fold = evFold('drive');
     const cur = drvState(st);
     const on = st ? (cur ? `<b class="${DRV_TO[cur][2]}">${DRV_TO[cur][1]}</b>` : '') + (st.unapproved === true ? '<b class="drvbad">' + (typeof fpSay === 'function' ? fpSay : (t) => t)('未經指紋的開啟') + '</b>' : '') : '<span class="drvq">開關狀態 AIB 還沒給</span>';
-    const who = st && st.by ? `<span class="drvby" title="${esc(st.why || '')}">${esc(String(st.by))} ${esc(hhmm(st.at))}</span>` : '';
+    const who = st && st.by ? `<span class="drvby" title="${esc(st.why || '')}">${esc(String(st.by))} ${tfs(st.at)}</span>` : '';
     const tog = ['on', 'off', 'paused'].filter((to) => drvCan(st, to)).map((to) => `<button type="button" class="k" data-drvtog="${to}">${DRV_TO[to][0]}</button>`).join('');
     if (fold) return `<div class="ecls drvbox fold" data-drv="1" data-evblk="drive"><div class="ecl"><span class="ek kdrv">自動推進</span> ${on}${who}${tog}${st ? '' : '<span class="drvq">拼的</span>'}${evBlkCtrl('drive')}</div></div>`;
     const form = DRV.open && drvCan(st, DRV.open) ? `<div class="drvf"><input class="drvwhy" data-drvwhy="1" maxlength="200" placeholder="為什麼${DRV_TO[DRV.open][0]}(必填;會記下誰、何時、這句)" value="${esc(DRV.why)}"><button type="button" class="go" data-drvgo="1">確定${DRV_TO[DRV.open][0]}</button><button type="button" class="k" data-drvx="1">取消</button>${DRV.open === 'on' ? '<span class="drvq">' + (typeof fpSay === 'function' ? fpSay : (t) => t)('打開要 Andy 在這台按指紋') + '</span>' : ''}</div>` : '';
     const dots = (r) => { const i = DRV_STAGES.findIndex((z) => z[0] === r.st); return DRV_STAGES.map((z, k) => { const known = r.real ? !r.partial : k === 0 || z[0] === 'started', on = r.real ? i >= 0 && k <= i && known : k === 0 || (z[0] === 'started' && r.st === 'started'); return `<i class="drvd ${on ? 'on' : known ? '' : 'unk'}" title="${esc(z[1] + (on ? '' : known ? ':還沒' : ':AIB 還沒給'))}"></i>`; }).join(''); };
-    const list = rows.map((r) => { const x = seatByCode(r.to); return `<div class="drvr">${x ? logo(x, 'sm') : ''}<b class="drvto">@${esc(x ? seatShort(x) : r.to)}</b><span class="drvt">${esc(r.text.slice(0, 60))}</span><span class="drvdots">${dots(r)}</span>${r.real && r.partial ? `<small class="drvsw">${esc((Object.hasOwn(DRV_STAGE_WORD, r.raw) && DRV_STAGE_WORD[r.raw]) || '不明' + (r.raw ? '(' + r.raw.slice(0, 16) + ')' : ''))}</small>` : ''}<span class="tm">${esc(hhmm(r.at))}</span></div>`; }).join('') || '<div class="empty">還沒有派工</div>';
+    const list = rows.map((r) => { const x = seatByCode(r.to); return `<div class="drvr">${x ? logo(x, 'sm') : ''}<b class="drvto">@${esc(x ? seatShort(x) : r.to)}</b><span class="drvt">${esc(r.text.slice(0, 60))}</span><span class="drvdots">${dots(r)}</span>${r.real && r.partial ? `<small class="drvsw">${esc((Object.hasOwn(DRV_STAGE_WORD, r.raw) && DRV_STAGE_WORD[r.raw]) || '不明' + (r.raw ? '(' + r.raw.slice(0, 16) + ')' : ''))}</small>` : ''}<span class="tm">${tfs(r.at)}</span></div>`; }).join('') || '<div class="empty">還沒有派工</div>';
     const D = drvLists(st);
-    const nx = D && D.next.length ? `<div class="drvs"><span class="drvh">下一步${D.complete ? '' : '(只列到一部分)'}${D.asOf ? ' · ' + esc(hhmm(D.asOf)) : ''}</span>${D.next.slice(0, 7).map((n) => `<div class="drvn" title="${esc(n.why)}"><i class="drvl">${esc(n.tag.slice(0, 12))}</i>${esc(n.what.slice(0, 70))}${n.to ? ' → @' + esc(n.to.slice(0, 20)) : ''}</div>`).join('')}</div>` : '';
+    const nx = D && D.next.length ? `<div class="drvs"><span class="drvh">下一步${D.complete ? '' : '(只列到一部分)'}${D.asOf ? ' · ' + tfs(D.asOf) : ''}</span>${D.next.slice(0, 7).map((n) => `<div class="drvn" title="${esc(n.why)}"><i class="drvl">${esc(n.tag.slice(0, 12))}</i>${esc(n.what.slice(0, 70))}${n.to ? ' → @' + esc(n.to.slice(0, 20)) : ''}</div>`).join('')}</div>` : '';
     const bl = D && D.blockers.length ? `<div class="drvs"><span class="drvh">卡點</span>${D.blockers.slice(0, 5).map((b) => `<div class="drvn drvb" title="${esc(b.blocks ? '擋住:' + b.blocks : '')}">${esc(b.what.slice(0, 70))}${b.who ? ' · 等 ' + esc(b.who.slice(0, 20)) : ''}</div>`).join('')}</div>` : '';
     const none = D && D.none ? '<div class="drvs"><span class="drvq">這台沒有自動推進的帳(沒有 1.x),下一步 / 派工 / 卡點都空</span></div>' : '';
     const foot = `<div class="drvfoot">${andy ? `等你決定 ${andy} 件(在最上面)` : '沒有等你決定的'}${st ? '' : ' · 這塊是用「自動推進的信」拼的:只有「送到」確定,「開工」看那席之後有沒有開始回合;已讀 / 接單 AIB 還沒給'}${DRV.note ? ' · ' + esc(DRV.note) : ''}</div>`;
@@ -5088,10 +5095,10 @@
       let j = null;
       try { j = JSON.parse(p.line); } catch (e) { j = null; }
       if (!j || typeof j !== 'object') { if (p.line.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(p.line)}</div></div>` }); continue; }
-      if (j.type === 'system' && j.subtype === 'init') { errAt = []; rows.push({ t: it.occurred_at, h: `<div class="ev gn">▶ 開始${j.model ? ' · ' + esc(j.model) : ''} · ${esc(hhmm(it.occurred_at))}</div>` }); continue; }
+      if (j.type === 'system' && j.subtype === 'init') { errAt = []; rows.push({ t: it.occurred_at, h: `<div class="ev gn">▶ 開始${j.model ? ' · ' + esc(j.model) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
       if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
         for (const c of j.message.content) {
-          if (c.type === 'text' && c.text && c.text.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(c.text)}</div><div class="tm">${esc(hhmm(it.occurred_at))}</div></div>` });
+          if (c.type === 'text' && c.text && c.text.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(c.text)}</div><div class="tm">${esc(fullT(it.occurred_at))}</div></div>` });
           else if (c.type === 'tool_use') rows.push({ t: it.occurred_at, h: wkHtml(c, RES.get(c.id)) });
         }
         continue;
@@ -5100,7 +5107,7 @@
         const sx = typeof seatById === 'function' ? seatById(seatId) : null, bk = sx && typeof pvKey === 'function' ? pvKey(sx.provider || 'claude') : '', bn = (typeof ADD_BRANDS !== 'undefined' && (ADD_BRANDS.find(([k]) => k === bk) || [])[1]) || 'AI';
         const tw = j.is_error ? turnWhy(j.why, bn) : '';
         if (tw && errAt.length) { const raw = errAt.map((i) => rows[i].h).join(''), at = rows[errAt[0]].t, n = errAt.length; for (const i of errAt.slice().reverse()) rows.splice(i, 1); rows.push({ t: at, h: `<details class="wkraw"><summary class="wkraws">程式印的原始訊息(${n} 行)</summary>${raw}</details>` }); }
-        rows.push({ t: it.occurred_at, h: `<div class="ev ${j.is_error ? 'bad' : 'ok'}">${j.is_error ? (tw ? '✗ ' + esc(tw) : '✗ 這一回合出錯') : '✓ 這一回合做完'} · ${esc(hhmm(it.occurred_at))}</div>${tw && typeof resetRow === 'function' ? resetRow(bk, bn) : ''}` });
+        rows.push({ t: it.occurred_at, h: `<div class="ev ${j.is_error ? 'bad' : 'ok'}">${j.is_error ? (tw ? '✗ ' + esc(tw) : '✗ 這一回合出錯') : '✓ 這一回合做完'} · ${tfs(it.occurred_at)}</div>${tw && typeof resetRow === 'function' ? resetRow(bk, bn) : ''}` });
         errAt = [];
       }
     }
@@ -5196,8 +5203,8 @@
     const code = String(s.code || s.seat_id).replace(/^old_/, '');
     const LT = (S.legacyThreads && S.legacyThreads[code]) || null;
     if (!LT && !S.legacyLoading) loadLegacyThreads(code);
-    const thr = LT && LT.length ? `<div class="ltl"><div class="dsec">它的信件(從舊信件帳匯入)</div>${LT.map((t) => `<button type="button" class="ltr" data-th="${esc(t.thread_id)}" data-tt="${esc(t.title || '')}"><span>${esc(t.title || t.thread_id)}</span><span class="na">${t.posts_count != null ? Number(t.posts_count) + ' 則' : ''}${t.last_at ? ' · ' + esc(when(t.last_at)) : ''}</span></button>`).join('')}</div>` : '';
-    const rows = sharedTo(s.seat_id).concat((Array.isArray(s.mirror) ? s.mirror : []).map((m) => ({ t: m.created, h: `<div class="out"><div class="body">${esc(String(m.body || ''))}</div><div class="tm">${esc(hhmm(m.created))}${m.to ? ' · 寄給 @' + esc(String(m.to).replace(/^seat:/, '')) : ''}</div></div>` }))).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
+    const thr = LT && LT.length ? `<div class="ltl"><div class="dsec">它的信件(從舊信件帳匯入)</div>${LT.map((t) => `<button type="button" class="ltr" data-th="${esc(t.thread_id)}" data-tt="${esc(t.title || '')}"><span>${esc(t.title || t.thread_id)}</span><span class="na">${t.posts_count != null ? Number(t.posts_count) + ' 則' : ''}${t.last_at ? ' · ' + tfs(t.last_at, when(t.last_at)) : ''}</span></button>`).join('')}</div>` : '';
+    const rows = sharedTo(s.seat_id).concat((Array.isArray(s.mirror) ? s.mirror : []).map((m) => ({ t: m.created, h: `<div class="out"><div class="body">${esc(String(m.body || ''))}</div><div class="tm">${esc(fullT(m.created))}${m.to ? ' · 寄給 @' + esc(String(m.to).replace(/^seat:/, '')) : ''}</div></div>` }))).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatName(s))}</span><small>${esc(['舊式席', modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${n && n.item ? `<span class="turn">${esc(String(n.item).slice(0, 40))}</span>` : ''}${steps}${s.mirror ? '' : '<span class="pvdemo" title="鏡像還沒接上:這一席的信與輸出還讀不到">示意</span>'}</div>
       ${judgeRowFor(s)}<div class="tl" id="tl">${thr}${rows.length ? rows.map((r) => r.h).join('') : thr ? '' : '<div class="empty">這是舊式席(不是網頁開的);它的信接上鏡像(7ebca N-web-dmbridge)後會出現在這裡</div>'}</div>
       ${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" maxlength="32768" placeholder="寫信給 @${esc(code)}(走舊信件帳)${sendKey('寄出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="legacy" data-code="${esc(code)}" ${S.sending ? 'disabled' : ''}>寄信</button>${enter2Box()}</span></div>${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
@@ -5472,7 +5479,7 @@
     const msgPv = (txt) => String(txt || '').replace(/\s+/g, ' ').trim();
     const msgCard = (o, open) => {
       const pv = msgPv(o.pv), tm = o.tm || '';
-      const whoExtra = `<span class="msg-pv">${esc(pv)}</span>${tm ? `<span class="msg-tm">${esc(tm)}</span>` : ''}<span class="msg-chv" aria-hidden="true">${CHV_SVG}</span>`;
+      const whoExtra = `<span class="msg-pv">${esc(pv)}</span>${tm ? `<span class="msg-tm">${o.tmH || esc(tm)}</span>` : ''}<span class="msg-chv" aria-hidden="true">${CHV_SVG}</span>`;
       return `<div class="msg ${open ? '' : 'fold '}${o.cls || ''}"${o.pid ? ` data-pid="${esc(o.pid)}"` : ''} data-mkey="${esc(o.key)}">${o.pre || ''}<div class="who">${o.who}${whoExtra}</div><div class="msg-det"><div class="msg-det-in">${o.det}</div></div></div>`;
     };
     const foldMsgList = (rows, scope) => {
@@ -5498,13 +5505,13 @@
       const seen = mine ? `<div class="seen">${to.map((x) => `${logo(sOf(x), 'sm')}<span class="st ${x.state === 'failed' ? 'bad' : stOf(x) === '已讀' || stOf(x) === '已回' ? 'ok' : ''}">${esc(stOf(x))}</span>`).join(' ')}</div>` : '';
       const key = 'm:' + (m.message_id || m.created || '');
       const pv = typeof txt === 'string' ? txt : `(${m.len != null ? m.len : '?'} 字)`;
-      const tm = hhmm(m.created);
+      const tm = fullT(m.created), tmH = tfs(m.created, null, false);
       const det = `<div class="body">${body}</div>${mine ? '' : workLine(m._seat, m.created)}<div class="tm">${esc(tm)}</div>${seen}`;
-      return { t: String(m.created || ''), key, mk: (open) => msgCard({ cls: `${mine ? 'me' : ''} ${!mine && m.unread ? 'unread' : ''}`.trim(), key, who: `${who}${copyBtn('m:' + (m.message_id || m.created), txt)}${favBtn('m:' + (m.message_id || m.created), txt, m.from_seat, m.created, { seat_id: m._seat, message_id: m.message_id })}`, pv, tm, det }, open) };
+      return { t: String(m.created || ''), key, mk: (open) => msgCard({ cls: `${mine ? 'me' : ''} ${!mine && m.unread ? 'unread' : ''}`.trim(), key, who: `${who}${copyBtn('m:' + (m.message_id || m.created), txt)}${favBtn('m:' + (m.message_id || m.created), txt, m.from_seat, m.created, { seat_id: m._seat, message_id: m.message_id })}`, pv, tm, tmH, det }, open) };
     });
     const noteRows = (S.autoNotes || []).map((n) => {
       const s = seatById(n.seat) || { seat_id: n.seat, provider: 'claude' };
-      return { t: n.t, key: 'an:' + n.t + ':' + n.seat, mk: (open) => `<div class="msg ${open ? '' : 'fold '}auto fail" data-mkey="an:${esc(n.t)}:${esc(n.seat)}"><div class="who">${logo(s, 'sm')}<b class="wn">${esc(seatShort(s))}</b><span class="autot bad">已自動停止</span><span class="msg-pv">${esc(n.msg)}</span><span class="msg-tm">${esc(hhmm(n.t))}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in"><div class="body">${esc(n.msg)}</div><div class="tm">${esc(hhmm(n.t))}</div></div></div></div>` };
+      return { t: n.t, key: 'an:' + n.t + ':' + n.seat, mk: (open) => `<div class="msg ${open ? '' : 'fold '}auto fail" data-mkey="an:${esc(n.t)}:${esc(n.seat)}"><div class="who">${logo(s, 'sm')}<b class="wn">${esc(seatShort(s))}</b><span class="autot bad">已自動停止</span><span class="msg-pv">${esc(n.msg)}</span><span class="msg-tm">${tfs(n.t, null, false)}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in"><div class="body">${esc(n.msg)}</div><div class="tm">${esc(fullT(n.t))}</div></div></div></div>` };
     });
     const allRows = direct.concat(itemRows(), pairRows(), noteRows, tickRows(), runRows(), actRows()).sort((a, b) => a.t.localeCompare(b.t));
     return foldMsgList(allRows, 'shared').join('');
@@ -5517,10 +5524,10 @@
       const body = typeof m.body === 'string' ? esc(m.body) : `<span class="st">(${esc(m.len != null ? m.len : m.body && m.body.len != null ? m.body.len : '?')} 字,內建頁可讀)</span>`;
       const key = 'pr:' + (m.message_id || m.created || '') + ':' + (m.from_seat || '');
       const pv = typeof m.body === 'string' ? m.body : `(${m.len != null ? m.len : m.body && m.body.len != null ? m.body.len : '?'} 字)`;
-      const tm = hhmm(m.created);
+      const tm = fullT(m.created), tmH = tfs(m.created, null, false);
       const who = `${logo(sOf(m.from_seat), 'sm')}<span class="at">→</span>${logo(sOf(m.to_seat), 'sm')}`;
       const det = `<div class="body">${body}</div><div class="tm">${esc(tm)}</div>`;
-      out.push({ t: String(m.created || ''), key, mk: (open) => `<div class="msg ${open ? '' : 'fold '}pr" data-mkey="${esc(key)}"><div class="who">${who}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${esc(tm)}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` });
+      out.push({ t: String(m.created || ''), key, mk: (open) => `<div class="msg ${open ? '' : 'fold '}pr" data-mkey="${esc(key)}"><div class="who">${who}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${tmH}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` });
     }
     return out;
   }
@@ -5553,11 +5560,11 @@
       }).join('');
       const pid = pidOf(p), key = 'p:' + pid;
       const pv = typeof p.body === 'string' ? p.body : `(${p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?'} 字)`;
-      const tm = hhmm(p.created);
+      const tm = fullT(p.created), tmH = tfs(p.created, null, false);
       const pre = p._shared ? '' : `<div class="ith" data-node="${esc(p._node)}" title="打開這一項的對話">📌 ${esc(String(p._title).slice(0, 40))}</div>`;
       const whoHtml = `${who}${autoTag(p)}${copyBtn('p:' + pid, p.body)}${favBtn('p:' + pid, p.body, p.from_seat || (p.sender_kind === 'human' ? 'human:' : ''), p.created, { thread_id: p._tid || (S.nt && S.nt.thread_id) || '', message_id: pid })}`;
       const det = `<div class="body">${body}</div>${mine || !p._shared ? '' : workLine(p.from_seat, p.created)}${docLink(p)}<div class="tm">${esc(tm)}</div>${calls ? `<div class="seen"><span class="at">@</span>${calls}</div>` : ''}`;
-      return { t: String(p.created || ''), key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}it ${mine ? 'me' : ''}${AUTO_CLS[autoOf(p)] || ''}" data-pid="${esc(pid)}" data-mkey="${esc(key)}">${pre}<div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${esc(tm)}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
+      return { t: String(p.created || ''), key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}it ${mine ? 'me' : ''}${AUTO_CLS[autoOf(p)] || ''}" data-pid="${esc(pid)}" data-mkey="${esc(key)}">${pre}<div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${tmH}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
     });
   }
   // 0eed7 VERIFY-humanthread L1:內文提到的 @ 也會送 ⇒ 輸入框下面即時列「會送給誰」,送出前看得到
@@ -5686,7 +5693,7 @@
     const code = (c) => { const id = String(c).replace(/^seat:/, ''); const s = seatById(id); return (s && s.code) || id.replace(/^(seat_|old_)/, '').slice(0, 5); };
     const who = L.map((c) => '@' + esc(code(c))).join('、') || '有席';
     // 開起來後 aibd 會自動補送(seat_send redeliver),不必再叫 ⇒ 字不能叫人重發
-    return `<div class="msg sysn" data-pid="${esc(pidOf(p))}"><span class="sysi">系統</span>${who} 現在沒在跑,開了就會收到這則<span class="tm">${esc(hhmm(p.created))}</span></div>`;
+    return `<div class="msg sysn" data-pid="${esc(pidOf(p))}"><span class="sysi">系統</span>${who} 現在沒在跑,開了就會收到這則<span class="tm">${esc(fullT(p.created))}</span></div>`;
   }
   // ebab8 12-03 17:02(Andy 16:58「為什麼一直會出 system:aibd 紅字」):點名管主機的席,它的回答照規定不進這一串,aibd 貼 auto = host_answer_kept 一則
   // ⇒ 畫成跟「沒在跑」同款的淡色系統提示;aibd 給了 host_kept = [seat_id] 就寫哪一席、點了切過去,沒給(舊貼文)只寫「管主機的夥伴」,不猜
@@ -5694,7 +5701,7 @@
   function hkNote(p) {
     const L = (p.item && Array.isArray(p.item.host_kept) ? p.item.host_kept : Array.isArray(p.host_kept) ? p.host_kept : []).map((c) => String(c).replace(/^seat:/, ''));
     const who = L.map((id) => { const s = seatById(id); return s ? `<button type="button" class="sysl" data-hkgo="${esc(s.seat_id)}" title="到這一席的視窗看它的回答">@${esc(seatShort(s))}</button>` : '@' + esc(id.replace(/^(seat_|old_)/, '').slice(0, 5)); }).join('、');
-    return `<div class="msg sysn hk" data-pid="${esc(pidOf(p))}"><span class="sysi">系統</span>${who || '管主機的夥伴'} 的回答只留在它自己的視窗${who.includes('data-hkgo') ? ',點名字過去看' : ''}<span class="tm">${esc(hhmm(p.created))}</span></div>`;
+    return `<div class="msg sysn hk" data-pid="${esc(pidOf(p))}"><span class="sysi">系統</span>${who || '管主機的夥伴'} 的回答只留在它自己的視窗${who.includes('data-hkgo') ? ',點名字過去看' : ''}<span class="tm">${esc(fullT(p.created))}</span></div>`;
   }
   // @all 不叫醒管主機的夥伴(ebab8 12-03 17:02,08de5 aibd 同步改「只告知」):送出處一行
   const hkAllW = (n) => '這次有 ' + n + ' 個管主機的夥伴不會在這裡回';
@@ -5708,7 +5715,7 @@
   }
   // 519d0 NOTE-import-regroup r1 §9:長串照日期收合,預設展開最近兩天;舊的那幾天一行「日期 · N 則」,點了展開
   const DAY_FOLD_MIN = 30;
-  const dayOf = (iso) => { try { return new Date(iso).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit' }).replace('/', '-'); } catch (e) { return ''; } };
+  const dayOf = (iso) => { const p = tparts(tMs(iso)); return p ? p.y + '-' + p.mo + '-' + p.d : ''; }; // ebab8 17:03:收合標題也加年
   function dayFold(posts, rows, tid) {
     if (posts.length < DAY_FOLD_MIN) return rows.join('');
     const G = [];
@@ -5847,7 +5854,7 @@
   }
   function ctHistHtml() {
     const L = CT.hist || [];
-    const rows = L.slice(0, 30).map((x, i) => { const favd = (CT.favs || []).some((f) => f.text === x.text); return `<button type="button" class="cthr ${i === CT.histSel ? 'on' : ''}" data-cthist="${i}"><span class="cthx">${esc(String(x.text).split('\n')[0].slice(0, 120))}</span><em>${esc(hhmm(x.at))}${x.to ? ' · ' + esc(String(x.to).replace(/^seat:/, '@')) : ''}</em><span class="cthfv${favd ? ' on' : ''}" data-cthfav="${i}" role="button" tabindex="-1" title="${favd ? '已在收藏中' : '加入收藏'}">${favd ? '★' : '☆'}</span><span class="cthd" data-cthdel="${i}" role="button" tabindex="-1" title="刪這則">✕</span></button>`; }).join('');
+    const rows = L.slice(0, 30).map((x, i) => { const favd = (CT.favs || []).some((f) => f.text === x.text); return `<button type="button" class="cthr ${i === CT.histSel ? 'on' : ''}" data-cthist="${i}"><span class="cthx">${esc(String(x.text).split('\n')[0].slice(0, 120))}</span><em>${tfs(x.at)}${x.to ? ' · ' + esc(String(x.to).replace(/^seat:/, '@')) : ''}</em><span class="cthfv${favd ? ' on' : ''}" data-cthfav="${i}" role="button" tabindex="-1" title="${favd ? '已在收藏中' : '加入收藏'}">${favd ? '★' : '☆'}</span><span class="cthd" data-cthdel="${i}" role="button" tabindex="-1" title="刪這則">✕</span></button>`; }).join('');
     return `<div class="cthist" data-cthbox><div class="cthh"><b>送出紀錄</b> ${L.length} / 100 · ↑↓ 選、Enter 放回、Esc 關<button type="button" class="k sm2" data-cthclear="1">清空</button></div>${rows || '<div class="empty">還沒有送出過</div>'}<div class="cthf">看起來像密碼或權杖的內容不會存</div></div>`;
   }
   function ctHistPut(i) {
@@ -5906,7 +5913,7 @@
         return `<div class="fvr"><textarea class="inp fved-inp" data-fvedinp rows="3">${esc(CT.favEditTxt || '')}</textarea><select class="fvsel fved-tag" data-fvedtag>${catOpts(CT.favEditTag)}</select><div class="fvb"><button type="button" class="k sm2" data-fvedx="1">取消</button><button type="button" class="go sm2" data-fvedsave="1">儲存</button></div></div>`;
       }
       const hasJump = !!(f.ref && f.ref.message_id);
-      return `<div class="fvr"><div class="fvm"><b>${esc(f.from ? f.from.replace(/^seat:/, '@').replace(/^human:.*/, '你') : '')}</b>${esc(hhmm(f.at))}${f.tag ? ' · ' + esc(f.tag) : ''}</div><div class="fvt" title="${esc(f.text)}">${esc(String(f.text).slice(0, 160))}</div><div class="fvb"><button type="button" class="k sm2" data-fvput="${i}">貼回輸入框</button>${hasJump ? `<button type="button" class="k sm2" data-fvjump="${i}">跳到原對話</button>` : ''}<button type="button" class="k sm2" data-fvedit="${i}">✏️ 編輯</button><button type="button" class="k sm2" data-fvmv="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑ 上移</button><button type="button" class="k sm2" data-fvmv="${i}:1" ${i >= L.length - 1 ? 'disabled' : ''}>↓ 下移</button><button type="button" class="k sm2" data-fvdel="${i}">☆ 取消</button></div></div>`;
+      return `<div class="fvr"><div class="fvm"><b>${esc(f.from ? f.from.replace(/^seat:/, '@').replace(/^human:.*/, '你') : '')}</b>${tfs(f.at)}${f.tag ? ' · ' + esc(f.tag) : ''}</div><div class="fvt" title="${esc(f.text)}">${esc(String(f.text).slice(0, 160))}</div><div class="fvb"><button type="button" class="k sm2" data-fvput="${i}">貼回輸入框</button>${hasJump ? `<button type="button" class="k sm2" data-fvjump="${i}">跳到原對話</button>` : ''}<button type="button" class="k sm2" data-fvedit="${i}">✏️ 編輯</button><button type="button" class="k sm2" data-fvmv="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑ 上移</button><button type="button" class="k sm2" data-fvmv="${i}:1" ${i >= L.length - 1 ? 'disabled' : ''}>↓ 下移</button><button type="button" class="k sm2" data-fvdel="${i}">☆ 取消</button></div></div>`;
     }).join('');
     return `<div class="cthist ctfavpop" data-ctfavbox><div class="cthh"><b>收藏</b> ${all.length} 則 · Esc 關<button type="button" class="k sm2" data-ct="fav">收起</button></div>${tabs}${mgr}${conf}${addBox}<input class="apq fvq" data-fvq type="search" placeholder="搜尋收藏…" value="${esc(CT.favQ)}">${rows || '<div class="empty">此分類還沒有收藏;可在上方貼入指令，或點對話右上的 ☆</div>'}<div class="cthf">${ctHas('fav_add') ? '收藏存在 AIB,換電腦、換瀏覽器都在' : 'AIB 還沒有收藏:只在這一頁有效'}</div></div>`;
   }
@@ -6181,10 +6188,10 @@
       const im = impTag(p);
       const pid = pidOf(p), key = 'p:' + pid;
       const pv = typeof p.body === 'string' ? p.body : `(${p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?'} 字)`;
-      const tm = hhmm(p.created);
+      const tm = fullT(p.created), tmH = tfs(p.created, null, false);
       const whoHtml = `${im && /seat:import$/.test(String(p.from_seat || p.from_key || '')) ? '<span class="lg sm imp" title="寄件人不明(匯入)">匯</span>' : who}${im}${autoTag(p)}${copyBtn('p:' + pid, p.body)}${favBtn('p:' + pid, p.body, p.from_seat || (p.sender_kind === 'human' ? 'human:' : ''), p.created, { thread_id: p._tid || (S.nt && S.nt.thread_id) || '', message_id: pid })}`;
       const det = `<div class="body">${body}</div>${docLink(p)}${im ? dmFoot(p) : ''}<div class="tm">${esc(tm)}</div>${calls ? `<div class="seen">${calls}</div>` : ''}${rb ? `<div class="seen rb"><span class="st">讀過</span>${rb}</div>` : ''}`;
-      return { key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}${mine ? 'me' : ''}${im ? ' imp' : ''}${AUTO_CLS[autoOf(p)] || ''}${S.hlPid && S.hlPid === pid ? ' hl' : ''}" data-pid="${esc(pid)}" data-mkey="${esc(key)}"><div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${esc(tm)}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
+      return { key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}${mine ? 'me' : ''}${im ? ' imp' : ''}${AUTO_CLS[autoOf(p)] || ''}${S.hlPid && S.hlPid === pid ? ' hl' : ''}" data-pid="${esc(pid)}" data-mkey="${esc(key)}"><div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${tmH}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
     });
     let lastKey = '';
     for (let i = items.length - 1; i >= 0; i--) if (items[i].key) { lastKey = items[i].key; break; }
@@ -6502,7 +6509,7 @@
       if (!L.length) return '';
       const last = L[L.length - 1].item || {}, tr = last.track;
       const low = L.slice(-3).length === 3 && L.slice(-3).every((p) => p.item && p.item.track != null && p.item.track < 70); // 70 = 主軸上(座艙 ON_TRACK_MIN)
-      const det = open === k ? `<div class="crl">${pulls.length ? `<div class="cri pull">拉回:${pulls.slice(-5).map((p) => `${esc(hhmm(p.created))} ${esc((p.item || {}).from_track)}→${esc((p.item || {}).track)}%`).join(' · ')}</div>` : ''}${L.slice().reverse().slice(0, 20).map((p) => { const it = p.item || {}; const tx = (v) => (typeof v === 'string' ? esc(v) : v && v.len != null ? `(${v.len} 字)` : ''); return `<div class="cri"><b>${it.track != null ? esc(it.track) + '%' : '—'}</b><span>${esc(hhmm(p.created))}</span>${it.why ? `<i>為什麼:${tx(it.why)}</i>` : ''}${it.idea ? `<i>建議:${tx(it.idea)}</i>` : ''}${it.card_said ? `<i class="cs">卡號取自:${esc({ status_line: '狀態列', card_text: '卡上文字', reply: '回覆', file: '檔案', pr: 'PR' }[it.card_said] || '')}${{ status_line: 1, card_text: 1, reply: 1, file: 1, pr: 1 }[it.card_said] ? '' : tx(it.card_said)}</i>` : ''}</div>`; }).join('')}</div>` : '';
+      const det = open === k ? `<div class="crl">${pulls.length ? `<div class="cri pull">拉回:${pulls.slice(-5).map((p) => `${tfs(p.created)} ${esc((p.item || {}).from_track)}→${esc((p.item || {}).track)}%`).join(' · ')}</div>` : ''}${L.slice().reverse().slice(0, 20).map((p) => { const it = p.item || {}; const tx = (v) => (typeof v === 'string' ? esc(v) : v && v.len != null ? `(${v.len} 字)` : ''); return `<div class="cri"><b>${it.track != null ? esc(it.track) + '%' : '—'}</b><span>${tfs(p.created)}</span>${it.why ? `<i>為什麼:${tx(it.why)}</i>` : ''}${it.idea ? `<i>建議:${tx(it.idea)}</i>` : ''}${it.card_said ? `<i class="cs">卡號取自:${esc({ status_line: '狀態列', card_text: '卡上文字', reply: '回覆', file: '檔案', pr: 'PR' }[it.card_said] || '')}${{ status_line: 1, card_text: 1, reply: 1, file: 1, pr: 1 }[it.card_said] ? '' : tx(it.card_said)}</i>` : ''}</div>`; }).join('')}</div>` : '';
       return `<button type="button" class="crr ${low ? 'low' : ''} ${open === k ? 'on' : ''}" data-corr="${esc(k)}"><span class="crw">@${esc(k)}</span><b>${tr != null ? esc(tr) + '%' : '—'}</b>${sparkPct(L.map((p) => p.item && p.item.track))}<small>最近 ${L.length} 次判斷${pulls.length ? ' · 拉回 ' + pulls.length + ' 次' : ''}</small></button>${det}`;
     }).join('');
     return `<div class="dsec"><span>各席判斷(自評 · 席寫的,讀這張卡最近四串)</span><span>${G.size} 席</span></div><div class="crs">${rows}</div>`;
@@ -6839,7 +6846,7 @@
     }
     if (S.card.ev && S.card.ev.oa && S.card.ev.oa.waiting && Array.isArray(S.aslots)) { const live = slots().find((y) => y.card === S.card.ev.card && y.oa); S.card.ev = live || Object.assign({}, S.card.ev, { oa: Object.assign({}, S.card.ev.oa, { gone: true }) }); }
     const ev = S.card.ev;
-    const evSec = ev ? `<div class="dsec">這則事件</div><div class="evd"><div class="evh"><span class="ek ${TAG_K[ev.tag] || 'k3'}">${esc(ev.tag || LV_TAG[ev.lv] || '')}</span><b>${ev.oa && ev.oa.waiting ? esc(ev.oa.title) + (ev.oa.expires ? `<span data-oaleft="${esc(ev.oa.expires)}"></span>` : '') : esc(ev.text)}</b></div><div class="fg">${ev.oa ? fldH('什麼時候', `<span data-oaago="${esc(ev.t || '')}"></span>`) : fld('什麼時候', ev.t ? when(ev.t) + ' · ' + DISP_TZL + ' ' + evTime(ev.t) : '')}${ev.seat ? fldH('哪一席', logo(seatById(ev.seat) || { seat_id: ev.seat, name: ev.seat }, 'sm') + ' ' + esc(ev.who || '')) : ev.who ? fld('誰', ev.who) : ''}${ev.kind === 'andy.review_list' ? '' : ev.kind === 'idea.consent' ? fld('做法', ev.rec) + fld('好處', ev.why) + fld('代價', ev.st) : (ev.oa && !ev.oa.waiting ? '' : fld('我們的建議', ev.rec)) + (ev.st ? fldH('狀態', stateHtml(ev.st)) : fld('狀態', ''))}${fld('出處', ev.src)}${ev.ref ? fld('卡號', ev.ref) : ''}</div><div class="evact">${evBody(ev, true)}</div></div>` : '';
+    const evSec = ev ? `<div class="dsec">這則事件</div><div class="evd"><div class="evh"><span class="ek ${TAG_K[ev.tag] || 'k3'}">${esc(ev.tag || LV_TAG[ev.lv] || '')}</span><b>${ev.oa && ev.oa.waiting ? esc(ev.oa.title) + (ev.oa.expires ? `<span data-oaleft="${esc(ev.oa.expires)}"></span>` : '') : esc(ev.text)}</b></div><div class="fg">${ev.oa ? fldH('什麼時候', `<span data-oaago="${esc(ev.t || '')}"></span>`) : fld('什麼時候', ev.t ? when(ev.t) + ' · ' + DISP_TZL + ' ' + fullT(ev.t) : '')}${ev.seat ? fldH('哪一席', logo(seatById(ev.seat) || { seat_id: ev.seat, name: ev.seat }, 'sm') + ' ' + esc(ev.who || '')) : ev.who ? fld('誰', ev.who) : ''}${ev.kind === 'andy.review_list' ? '' : ev.kind === 'idea.consent' ? fld('做法', ev.rec) + fld('好處', ev.why) + fld('代價', ev.st) : (ev.oa && !ev.oa.waiting ? '' : fld('我們的建議', ev.rec)) + (ev.st ? fldH('狀態', stateHtml(ev.st)) : fld('狀態', ''))}${fld('出處', ev.src)}${ev.ref ? fld('卡號', ev.ref) : ''}</div><div class="evact">${evBody(ev, true)}</div></div>` : '';
     if (S.card.only) {
       const html = `<div class="dw"><div class="dh u-todo"><div class="dh1"><span class="pill u-todo">${esc(ev ? ev.tag || LV_TAG[ev.lv] || '事件' : '事件')}</span><b class="evst" title="${esc(ev ? (ev.oa && ev.oa.title) || ev.text : '')}">${esc(shortTitle(ev ? (ev.oa && ev.oa.title) || ev.text : ''))}</b><button type="button" class="x" data-cclose="1" aria-label="關閉" autofocus>✕</button></div>
           <div class="evpin"><span class="na">${S.card.pin ? (S.card.pinDemo ? '已選:' : '已掛到:') : '未對應專案項目'}</span>${S.card.pin ? `<a data-card="${esc(S.card.pin)}">${esc((S.tree && S.tree.get(S.card.pin) || {}).title || S.card.pin)}</a>${S.card.pinDemo ? '<span class="pvdemo" title="這版 AIB 還不能掛,只標在頁面上">示意</span>' : ''}` : ''}<button type="button" class="k" data-pinopen="1">${S.card.pin ? '換一項' : '掛到項目'}</button>${S.card.pin && !S.card.pinDemo ? '<button type="button" class="k" data-pinoff="1">拿掉</button>' : ''}${S.card.pinMsg ? `<span class="pinmsg ${S.card.pinBad ? 'bad' : ''}">${esc(S.card.pinMsg)}</span>` : ''}</div>
@@ -7539,7 +7546,7 @@
     const F = S.trustF && S.trustF.seat === s.seat_id ? S.trustF : null;
     if (F) return `<span class="trs" data-trustwait>${FP_SEE}</span>`;
     const u = trustUntil(s);
-    if (u) return `<span class="trs on">受信任到 ${hhmm(u * 1000)}</span><button type="button" class="k" data-untrust="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''}>收回</button>`;
+    if (u) return `<span class="trs on">受信任到 ${esc(fullT(u * 1000))}</span><button type="button" class="k" data-untrust="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''}>收回</button>`;
     return `<button type="button" class="k" data-trust="${esc(s.seat_id)}" title="${(typeof fpSay === 'function' ? fpSay : (t) => t)('按這台的指紋,把這一席升成受信任 12 小時')}" ${S.sending || S.trustF ? 'disabled' : ''}>升成受信任</button>`;
   }
   // 重新登入 AI(a9136 DESIGN-relogin-card r2,Andy 11-21 09:1x「為什麼不直接彈窗」):按 ⇒ 指紋 ⇒ aibd 起登入程式、回登入頁網址
@@ -7870,7 +7877,7 @@
         S.trustF = { seat: id, left: 120 }; render();
         const r = await fingerAct('seat_trust', { seat_id: id }, (t, sec) => { if (S.trustF && S.trustF.seat === id) { S.trustF.left = sec; render(); } });
         S.trust[id] = Number(r && r.trusted_until) || 0;
-        S.trustMsg = { seat: id, text: (r && r.already ? '本來就是受信任' : '已升成受信任') + (S.trust[id] ? ',到 ' + hhmm(S.trust[id] * 1000) : '') };
+        S.trustMsg = { seat: id, text: (r && r.already ? '本來就是受信任' : '已升成受信任') + (S.trust[id] ? ',到 ' + fullT(S.trust[id] * 1000) : '') };
       } else {
         const r = await act('seat_untrust', { seat_id: id });
         S.trust[id] = 0;
@@ -11881,6 +11888,7 @@
     const x = e.target;
     if (x.closest('.gdim')) return; // 新手期暗格:畫面上不能按(不是權限,也不報錯)
     if (ddClick(x)) return;
+    const tfx = x.closest('[data-tfull]'); if (tfx) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; } // 窄欄時間點一下換完整(觸控沒有滑過)
     const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) setMode(hkg.dataset.hkgo); return; }
     const gdo = x.closest('[data-ggo]'); if (gdo) return guideGo(gdo.dataset.ggo);
     const gtw = x.closest('[data-gtw]'); if (gtw) { const O = S.gOpen || (S.gOpen = {}), k = gtw.dataset.gtw, P = gProj(S.guide, k), was = gOwn(O, k) ? O[k] : !(P && gSteps(P, k).every((s) => ['ok', 'later'].includes(gState(s)))); gxToggle('guide', k, was, (on) => { O[k] = on; }); return; }
