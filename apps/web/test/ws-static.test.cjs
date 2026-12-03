@@ -6149,7 +6149,7 @@ const aqChecks = (async () => {
   { // Andy 12-03 23:50:202 之後整頁換靜態卡、停掉所有計時與連線、試著關頁;同一台其他分頁收到後走同一條;取消不送、確定才送、202 後不再送
     const mk = (net) => { const E = { bcs: [], posted: [], cleared: [], closed: 0, probes: 0, body: { innerHTML: '<old data-aqask="1">' } };
       class BC { constructor(n) { this.n = n; E.bcs.push(this); } postMessage(m) { E.posted.push([this.n, m]); } }
-      const win = { fetch: (u) => { E.probes += 1; return net === 'down' ? Promise.reject(new Error('down')) : Promise.resolve({ ok: net !== '5xx', u }); }, close: () => { E.closed += 1; } };
+      const win = { fetch: (u) => { E.probes += 1; return net === 'down' ? Promise.reject(new Error('down')) : Promise.resolve({ ok: net !== '5xx', u, json: async () => ({ status: 'ok', quitting: net === 'quitting' }) }); }, close: () => { E.closed += 1; } };
       const q = mkq(['aib_quit'], {}, { BroadcastChannel: BC, document: { body: E.body, title: '', querySelector: () => null }, window: win, setTimeout: (f) => { if (typeof f === 'function') f(); return 5; }, clearTimeout: (i) => E.cleared.push(i), clearInterval: (i) => E.cleared.push(i) });
       return { q, E, win }; };
     const A = mk(); A.q.st.aq = { ask: true }; await A.q.F.aqGo();
@@ -6162,8 +6162,11 @@ const aqChecks = (async () => {
     lis.onmessage({ data: 'other' }); await tick0(); const before = B.E.body.innerHTML; lis.onmessage({ data: 'quit' }); await tick0(); await tick0();
     ok(before.includes('<old') && B.E.probes === 1 && B.E.body.innerHTML.includes('<h1>AIB 已結束</h1>') && B.E.closed === 1 && B.E.posted.length === 0 && B.q.sent.length === 0 && B.q.st.aq.ended === true, 'reason: aq_other_tab_ends_too ' + B.E.body.innerHTML);
     // c2f0b L1:收到廣播先自己問 health,AIB 還答得到就不換卡(問 5 次)
+    // ebab8 12-04 00:16(f163c):health 說 quitting ⇒ 留 heard 繼續等;答得到又沒說 quitting ⇒ 清 heard、不換卡
+    const W = mk('quitting'); W.E.bcs.find((x) => typeof x.onmessage === 'function').onmessage({ data: 'quit' }); for (let i = 0; i < 60; i++) await tick0();
+    ok(W.E.probes === 15 && W.q.st.aq.heard === 'quit' && W.E.body.innerHTML.includes('<old') && !(W.q.st.aq && W.q.st.aq.ended), 'reason: aq_other_tab_waits_while_quitting ' + W.E.probes + ' ' + W.q.st.aq.heard);
     const C = mk('up'); C.E.bcs.find((x) => typeof x.onmessage === 'function').onmessage({ data: 'quit' }); for (let i = 0; i < 20; i++) await tick0();
-    ok(C.E.probes === 15 && C.q.st.aq.heard === null && C.E.body.innerHTML.includes('<old') && C.E.closed === 0 && !(C.q.st.aq && C.q.st.aq.ended), 'reason: aq_other_tab_checks_aib_first ' + C.E.probes);
+    ok(C.E.probes === 1 && C.q.st.aq.heard === null && C.E.body.innerHTML.includes('<old') && C.E.closed === 0 && !(C.q.st.aq && C.q.st.aq.ended), 'reason: aq_other_tab_checks_aib_first ' + C.E.probes);
     const D = mk('5xx'); D.E.bcs.find((x) => typeof x.onmessage === 'function').onmessage({ data: 'quit' }); await tick0(); await tick0();
     ok(D.E.probes === 1 && D.E.body.innerHTML.includes('<h1>AIB 已結束</h1>'), 'reason: aq_other_tab_5xx_is_not_up ' + D.E.probes); // f163c N1
     // f163c / c2f0b L1(ebab8 00:02):送出後沒收到回答 ⇒ 也換卡,照實寫「可能已經結束」、不關頁,告訴其他分頁 maybe;收方照 maybe 寫

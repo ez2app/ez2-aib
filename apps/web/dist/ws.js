@@ -9935,11 +9935,13 @@
   async function aqHeard(kind) {
     const Q = S.aq || (S.aq = {}); if (Q.ended) return; if (Q.heard !== 'quit') Q.heard = kind;
     for (let i = 0; i < 15; i++) {
-      let up = false; try { const r = await window.fetch('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); up = !!(r && r.ok); } catch (e) { up = false; } // f163c N1:5xx 不算還在
+      let up = false, winding = false; try { const r = await window.fetch('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); up = !!(r && r.ok); if (up) { try { const j = await r.json(); winding = !!(j && j.quitting === true); } catch (e) { winding = false; } } } catch (e) { up = false; } // f163c N1:5xx 不算還在
       if (!up) { aqEnd(true, kind === 'maybe'); return; }
+      // ebab8 12-04 00:16(f163c):aibd 的 health 說 quitting = 正在收尾(有夥伴時可超過 15 秒)⇒ 留著 heard 繼續等;答得到又沒說 quitting = 沒在結束(睡眠喚醒 / 換版重啟 / 舊分頁誤報)⇒ 清掉 heard,照一般斷線
+      if (!winding) { if (!Q.ended) Q.heard = null; return; }
       await new Promise((res) => setTimeout(res, 1000));
     }
-    if (!Q.ended) Q.heard = null; // fc7f9 L1:15 秒都答得到 = AIB 其實還在(送的那頁只是自己斷線 / 舊分頁);之後短暫斷線照一般斷線處理
+    // 15 秒都說 quitting:留著 heard,aibd 真停時斷線那一下就換卡(不寫重試中)
   }
   if (typeof BroadcastChannel === 'function') { try { new BroadcastChannel('aib-quit').onmessage = (m) => { if (m && (m.data === 'quit' || m.data === 'maybe')) aqHeard(m.data); }; } catch (e) { /* 舊瀏覽器:其他分頁斷線時照舊寫連不上 */ } }
   // c2f0b N2:警告視窗開著時 Esc = 取消;Tab 只在兩顆鈕之間轉

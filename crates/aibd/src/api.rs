@@ -236,6 +236,10 @@ async fn health() -> Json<serde_json::Value> {
         // web-live (3e53b PRE-READ-web-live r1): a dev build; the release run refuses `true`.
         // No folder here: health is read without a token and carries no path (043dd S3)
         "web_live": crate::static_files::WEB_LIVE,
+        // 結束 AIB(f163c / ebab8 12-04 00:16): a page asked aibd to quit and it is winding down
+        // (it serves until its sessions have stopped). Other tabs that heard of the quit keep
+        // waiting for the end while this is true; a bool, nothing about who asked
+        "quitting": crate::quit::times_asked() > 0,
     }))
 }
 
