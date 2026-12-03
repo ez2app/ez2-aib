@@ -2,6 +2,8 @@
 # 90856 12-03:「rust (Linux) ctr」格的容器情境(.github/workflows/linux-ctr.yml 呼叫;PR #917)
 # 審查:3e53b r2 可 0/0/0/0(REVIEW-linux-ctr-scenario-90856-3e53b-1203);r3 依 f163c REVIEW-pr917-linux-ctr-f163c-1203
 #   L1(缺檔 / 紅寫 ::warning:: 與 summary.txt,早退前也寫)、L2(TESTS 可覆寫、預設加 seat_send_redeliver_dgrs)、N1(檔頭更新)。
+# r4(run 47137886086 紅):工具鏈要裝 rust-toolchain.toml 列的 rustfmt / clippy(不然非 root 開跑時 rustup 要補裝、寫不進 /usr/local/rustup);
+#   先 docker pull 基底,BASE-DIGEST 才印得出來。
 # r1 / r2:權杖前置三向、src 唯讀、chmod 只放寬 t / ch、BASE 可釘 digest、fetch 以外 --network none。
 #
 # 做什麼:在 ubuntu runner 上建一個測試映像(官方 rust:trixie + lld + jq + procps + 非 root 使用者 tester),
@@ -78,6 +80,8 @@ warn() { [ -n "${GITHUB_ACTIONS:-}" ] && echo "::warning::$*"; echo "WARNING $*"
 # 1. 測試映像(形狀同 lin 的 90856-lin-tester:aib-lin-base + jq + tester uid 1000)
 BASE=${BASE:-rust:trixie}   # 3e53b L1:第一輪 record 印出 digest 後,接線寫死 BASE=rust:trixie@sha256:<digest>
 case $BASE in *@sha256:*) ;; *) say "BASE-UNPINNED $BASE(第一輪用;下面印 digest,之後寫死)";; esac
+# r4:先明著 pull,digest 才會落在本機映像庫(buildkit 只把基底放進建置快取,r3 那輪 BASE-DIGEST 印成空白)
+docker pull -q "$BASE" >/dev/null || die "docker pull $BASE 失敗"
 grp "build image $IMG ($BASE + $TC)"
 docker build -t "$IMG" --build-arg "BASE=$BASE" --build-arg "TC=$TC" - <<'DOCKERFILE'
 ARG BASE
@@ -85,12 +89,12 @@ FROM ${BASE}
 ARG TC
 RUN apt-get update && apt-get install -y --no-install-recommends lld jq procps \
  && rm -rf /var/lib/apt/lists/* \
- && rustup toolchain install "$TC" --profile minimal \
+ && rustup toolchain install "$TC" --profile minimal --component rustfmt --component clippy \
  && rustup default "$TC" \
  && groupadd -g 1000 tester && useradd -m -u 1000 -g 1000 -s /bin/bash tester
 DOCKERFILE
 rc=$?; endgrp; [ $rc -eq 0 ] || die "docker build rc=$rc"
-say "BASE-DIGEST $(docker image inspect "$BASE" --format '{{index .RepoDigests 0}}' 2>/dev/null || echo unknown)"
+dg=$(docker image inspect "$BASE" --format '{{join .RepoDigests " "}}' 2>/dev/null); say "BASE-DIGEST ${dg:-unknown}"
 say "APT $(docker run --rm "$IMG" dpkg-query -W -f '${Package}=${Version} ' lld jq procps 2>/dev/null)"
 
 # 3e53b M1:只放寬容器要寫的 target / CARGO_HOME;src 唯讀掛載、不 chmod(.git 不放寬)
