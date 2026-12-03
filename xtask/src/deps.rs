@@ -1,4 +1,4 @@
-//! `aib-xtask deps [--manifest-path P]`: only `aibd` and `aib-procwatch` may
+//! `aib-xtask deps [--manifest-path P]`: only explicitly allowed crates may
 //! depend on `aib-sys` (API list v0.2, section 9; DECISION-10 B added
 //! aib-procwatch for its child listing), and `aib-forkcount` may reach it only
 //! through aib-procwatch ([`SYS_VIA`]). The one crate with `unsafe` OS calls must not
@@ -18,7 +18,15 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const SYS_CRATE: &str = "aib-sys";
 /// aib-approve: macOS owner keys (presence_macos), DECISION-t135b-objc2-deps.
 /// aib-knife: swift-knife runner (DESIGN-swift-knife-08de5-1129 r4 §10, ADR 0004).
-pub const SYS_ALLOWED: &[&str] = &["aibd", "aib-procwatch", "aib-approve", "aib-knife"];
+/// aib-start: Windows only, to hand foreground rights to the just-spawned ctl web via
+/// winstop::allow_installed_foreground.
+pub const SYS_ALLOWED: &[&str] = &[
+    "aibd",
+    "aib-procwatch",
+    "aib-approve",
+    "aib-knife",
+    "aib-start",
+];
 
 /// `(crate, through)`: `crate` may reach aib-sys, but only through `through`
 /// (a path that avoids `through` is still refused). DECISION-10 B: the
@@ -268,6 +276,25 @@ fn path_to_sys(
 pub fn check(meta: &Value) -> Vec<String> {
     let g = graph(meta);
     let mut errs = Vec::new();
+    for starter in meta["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["name"] == "aib-start")
+    {
+        for dep in starter["dependencies"].as_array().into_iter().flatten() {
+            if dep["name"] != SYS_CRATE
+                || dep["target"] != "cfg(windows)"
+                || !dep["kind"].is_null()
+                || !dep["rename"].is_null()
+                || dep["optional"] != false
+                || dep["uses_default_features"] != false
+                || !dep["features"].as_array().is_some_and(Vec::is_empty)
+            {
+                errs.push("aib-start only allows a normal, Windows-only aib-sys dependency with no features or defaults".into());
+            }
+        }
+    }
     for name in g.keys() {
         if name == SYS_CRATE || SYS_ALLOWED.contains(&name.as_str()) {
             continue;

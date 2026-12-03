@@ -342,7 +342,16 @@ pub mod win {
             .spawn();
         match started {
             Ok(c) => {
-                say(Some(m), "started", &format!("pid {}", c.id()));
+                let pid = c.id();
+                if m == Mode::Open {
+                    let result = aib_sys::winstop::allow_installed_foreground(pid);
+                    let detail = match result {
+                        Ok(granted) => format!("pid {pid}: {granted}"),
+                        Err(error) => format!("pid {pid}: {error}"),
+                    };
+                    say(Some(m), "foreground", &detail);
+                }
+                say(Some(m), "started", &format!("pid {pid}"));
                 0
             }
             Err(e) => {
