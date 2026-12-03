@@ -51,6 +51,7 @@ async fn a_dgrs_seats_letter_crosses_to_a_moved_dgrs_seat_and_a_safe_ones_does_n
         .await;
     assert_eq!(r.json["session"]["state"], "pending", "{}", r.body);
     let e = r.json["seat"]["seat_id"].as_str().unwrap().to_string();
+    let e_sid = r.json["session"]["id"].as_str().unwrap().to_string();
     let db = aib_store::MessageDb::open(&dir.path().join("data").join("messages.sqlite")).unwrap();
     db.seat_move("f163c", &e, "page:0123abcd", "2026-12-03T09:21:08Z")
         .unwrap();
@@ -82,8 +83,27 @@ async fn a_dgrs_seats_letter_crosses_to_a_moved_dgrs_seat_and_a_safe_ones_does_n
         .call("DELETE", &format!("/api/v1/sessions/{hold}"), None, None)
         .await;
     assert!(r.code < 300, "{}", r.body);
+    // 90856 lin bc13adce6d: never_redelivered after 10 s, the rows never tried. Say first
+    // whether the waiting seat started (a slow start on Linux is not a delivery fault)
+    let t0 = std::time::Instant::now();
+    let mut started = Value::Null;
+    for _ in 0..300 {
+        let s = d
+            .call("GET", &format!("/api/v1/sessions/{e_sid}"), None, None)
+            .await;
+        started = s.json.clone();
+        if s.json["state"] == "running" || s.json["session"]["state"] == "running" {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let start_ms = t0.elapsed().as_millis();
+    assert!(
+        started["state"] == "running" || started["session"]["state"] == "running",
+        "reason: seat_never_started after {start_ms} ms {started}"
+    );
     let mut rows: Vec<aib_store::MessageRow> = Vec::new();
-    for _ in 0..100 {
+    for _ in 0..200 {
         rows = db
             .open_to(&format!("seat:{e}"), 50)
             .unwrap()
@@ -96,7 +116,10 @@ async fn a_dgrs_seats_letter_crosses_to_a_moved_dgrs_seat_and_a_safe_ones_does_n
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     // a written row stays in the inbox until the seat closes it; a refused one leaves
-    assert!(rows.is_empty(), "reason: never_redelivered {rows:?}");
+    assert!(
+        rows.is_empty(),
+        "reason: never_redelivered (seat running after {start_ms} ms) {rows:?}"
+    );
     let ok_row = db
         .by_idem("import", "dm:q_00000000000000b0")
         .unwrap()
