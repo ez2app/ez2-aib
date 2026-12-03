@@ -246,7 +246,8 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
         );
     }
     // A11 r1 L2: a new conversation starts a dgrs seat again with no sandbox: the owner first,
-    // before the key is claimed or anything stopped
+    // before the key is claimed or anything stopped (a used key is only read before that, and
+    // answered from its row with no window; c2f0b N1 on 1a28f6edf1)
     let ticket = body.get("ticket").and_then(Value::as_str);
     let asker = format!("page:{}", hex8(&page.digest));
     let gate = crate::repos::GateAct::Clear;

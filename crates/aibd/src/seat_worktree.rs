@@ -246,31 +246,49 @@ fn config_hash(cfg: &Path, hooks: &Path) -> Result<String, &'static str> {
     }
     let entries = config_entries(&out.stdout);
     let mut kept_bytes = Vec::new();
-    for (k, v) in kept(&entries) {
-        kept_bytes.extend_from_slice(k.as_bytes());
-        if let Some(v) = v {
-            kept_bytes.push(b'\n');
-            kept_bytes.extend_from_slice(v.as_bytes());
-        }
+    for e in kept(&entries) {
+        kept_bytes.extend_from_slice(e.raw);
         kept_bytes.push(0);
     }
     Ok(sha12(&kept_bytes))
 }
 
+/// One `--list -z` entry as git wrote it, in bytes (3e53b / c2f0b L1 on 1a28f6edf1: a value is
+/// never turned into text, so two different non-UTF-8 values never hash alike).
+#[derive(Debug, PartialEq)]
+struct Entry<'a> {
+    /// `key\nvalue`, or `key` for a key with no `=` (true): what the hash takes
+    raw: &'a [u8],
+    key: &'a [u8],
+    value: Option<&'a [u8]>,
+}
+
 /// `--list -z` as git writes it: `key\nvalue\0`, or `key\0` for a key with no `=` (true).
 /// Section and key names come lower-cased, a subsection as written.
-fn config_entries(listed: &[u8]) -> Vec<(String, Option<String>)> {
+fn config_entries(listed: &[u8]) -> Vec<Entry<'_>> {
     listed
         .split(|b| *b == 0)
         .filter(|e| !e.is_empty())
-        .map(|e| {
-            let e = String::from_utf8_lossy(e);
-            match e.split_once('\n') {
-                Some((k, v)) => (k.to_owned(), Some(v.to_owned())),
-                None => (e.into_owned(), None),
-            }
+        .map(|raw| match raw.iter().position(|b| *b == b'\n') {
+            Some(i) => Entry {
+                raw,
+                key: &raw[..i],
+                value: Some(&raw[i + 1..]),
+            },
+            None => Entry {
+                raw,
+                key: raw,
+                value: None,
+            },
         })
         .collect()
+}
+
+/// `section.<sub>.key` split at the first and the last dot, in bytes: `(sub, key)`.
+fn sub_and_key<'a>(k: &'a [u8], section: &[u8]) -> Option<(&'a [u8], &'a [u8])> {
+    let rest = k.strip_prefix(section)?.strip_prefix(b".")?;
+    let dot = rest.iter().rposition(|b| *b == b'.')?;
+    Some((&rest[..dot], &rest[dot + 1..]))
 }
 
 /// The entries the hash counts. Left out:
@@ -280,26 +298,25 @@ fn config_entries(listed: &[u8]) -> Vec<(String, Option<String>)> {
 ///   branch with an upstream; neither names a program or a place)
 /// - `branch.<b>.remote` / `branch.<b>.pushremote` only when the value is `.` or exactly the
 ///   name of a `[remote "<name>"]` of this file (c2f0b L1: a URL or a path there pushes
-///   elsewhere, so it counts); a subsection name compares as git does, case and all
-fn kept(entries: &[(String, Option<String>)]) -> Vec<&(String, Option<String>)> {
-    let remotes: Vec<&str> = entries
+///   elsewhere, so it counts); names compare byte for byte, case and all, as git compares them
+fn kept<'a>(entries: &'a [Entry<'a>]) -> Vec<&'a Entry<'a>> {
+    let remotes: Vec<&[u8]> = entries
         .iter()
-        .filter_map(|(k, _)| k.strip_prefix("remote.")?.rsplit_once('.').map(|(n, _)| n))
+        .filter_map(|e| sub_and_key(e.key, b"remote").map(|(name, _)| name))
         .collect();
     entries
         .iter()
-        .filter(|(k, v)| {
-            let v = v.as_deref();
-            if k == "extensions.worktreeconfig" && v == Some("true") {
+        .filter(|e| {
+            if e.key == b"extensions.worktreeconfig" && e.value == Some(b"true".as_slice()) {
                 return false;
             }
-            let Some((_, key)) = k.strip_prefix("branch.").and_then(|r| r.rsplit_once('.')) else {
+            let Some((_, key)) = sub_and_key(e.key, b"branch") else {
                 return true;
             };
             match key {
-                "merge" | "rebase" => false,
-                "remote" | "pushremote" => {
-                    !matches!(v, Some(name) if name == "." || remotes.contains(&name))
+                b"merge" | b"rebase" => false,
+                b"remote" | b"pushremote" => {
+                    !matches!(e.value, Some(name) if name == b"." || remotes.contains(&name))
                 }
                 _ => true,
             }
@@ -2008,7 +2025,7 @@ mod tests {
     }
 
     /// The hash of a config file written by hand (the shapes no `git config` call writes).
-    fn hash_of(text: &str) -> Result<String, &'static str> {
+    fn hash_of(text: impl AsRef<[u8]>) -> Result<String, &'static str> {
         let d = tempfile::tempdir().unwrap();
         let (_hd, h) = hooks_dir();
         let f = d.path().join("config");
@@ -2072,6 +2089,18 @@ mod tests {
             assert_eq!(hash_of(same).unwrap(), b, "reason: {name}_harmless_counted");
             assert_ne!(hash_of(other).unwrap(), b, "reason: {name}_change_missed");
         }
+        // 3e53b / c2f0b L1: two values that differ only in bytes that are not UTF-8
+        assert_ne!(
+            hash_of(b"[core]\n\teditor = /tmp/a\xff\n").unwrap(),
+            hash_of(b"[core]\n\teditor = /tmp/a\xfe\n").unwrap(),
+            "reason: non_utf8_values_hash_alike"
+        );
+        // and a branch remote is compared as bytes, not as text
+        assert_ne!(
+            hash_of(b"[remote \"a\xff\"]\n\turl = u\n").unwrap(),
+            hash_of(b"[remote \"a\xff\"]\n\turl = u\n[branch \"x\"]\n\tremote = a\xfe\n").unwrap(),
+            "reason: non_utf8_remote_name_matched_as_text"
+        );
         // a config git cannot read refuses the open
         assert_eq!(hash_of("[core\n"), Err("settings_unreadable"));
     }
@@ -2094,9 +2123,13 @@ mod tests {
         .output()
         .unwrap();
         assert!(out.status.success());
+        let listed: Vec<(&[u8], Option<&[u8]>)> = config_entries(&out.stdout)
+            .iter()
+            .map(|e| (e.key, e.value))
+            .collect();
         assert_eq!(
-            config_entries(&out.stdout),
-            vec![("core.bare".to_owned(), Some("false".to_owned()))],
+            listed,
+            vec![(b"core.bare".as_slice(), Some(b"false".as_slice()))],
             "reason: command_line_values_listed"
         );
     }
