@@ -1011,14 +1011,37 @@ fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
     }
 }
 
-/// An operation not yet over (not succeeded / failed) on the same action and target
-/// (08de5 REVIEW M2): a new opening is on no table until its worker finishes, so the table
-/// check alone would let two plans for one new name each start a worker. A record or plan
-/// that cannot be read counts as busy (08de5 re-review L5): a person looks, nothing starts.
-/// So does an operations folder or entry that cannot be read, and a plan whose text is not its
-/// id (216d5 76ef669c55, f163c D-head D1).
+/// Plan actions whose target is a site code (f163c dispatch L1, ebab8 12-03 11:32 a): two of
+/// them on one site are never in flight together, whatever the actions — an archive still
+/// running and a go-live of the same site would otherwise both start.
+const CODE_ACTIONS: [&str; 3] = ["archive", "remove", "golive"];
+
+/// One plan holds another's target: the same target, and the same action or both actions on
+/// a site code. A `create` target is a domain (it has a dot), never a site code.
+fn same_target(a: &str, a_target: &str, b: &str, b_target: &str) -> bool {
+    a_target == b_target && (a == b || (CODE_ACTIONS.contains(&a) && CODE_ACTIONS.contains(&b)))
+}
+
+/// An operation not yet over (not succeeded / failed) on the same target (08de5 REVIEW M2):
+/// a new opening is on no table until its worker finishes, so the table check alone would
+/// let two plans for one new name each start a worker; on a site code any action counts
+/// ([`same_target`]). A record or plan that cannot be read counts as busy (08de5 re-review
+/// L5): a person looks, nothing starts. So does an operations folder or entry that cannot be
+/// read, and a plan whose text is not its id (216d5 76ef669c55, f163c D-head D1).
 fn busy(at: OpPlace, action: &str, target: &str) -> bool {
-    let Ok(entries) = std::fs::read_dir(at.store.join("ops")) else {
+    busy_except(at, action, target, None)
+}
+
+/// The root worker's look at the same thing for its own running operation `op` (ebab8 12-03
+/// 11:32 b): another operation on the target not over yet.
+#[allow(dead_code)] // the gate binary has no worker
+pub(crate) fn others_open(at: OpPlace, action: &str, target: &str, op: &str) -> bool {
+    busy_except(at, action, target, Some(op))
+}
+
+fn busy_except(at: OpPlace, action: &str, target: &str, except: Option<&str>) -> bool {
+    let ops_dir = at.store.join("ops");
+    let Ok(entries) = std::fs::read_dir(&ops_dir) else {
         return true;
     };
     for entry in entries {
@@ -1029,6 +1052,9 @@ fn busy(at: OpPlace, action: &str, target: &str) -> bool {
         let Some(op) = name.to_str().filter(|n| op_id_ok(n)) else {
             continue;
         };
+        if except == Some(op) {
+            continue;
+        }
         let Some(record) = read_small(&entry.path(), at.store_uid, 512) else {
             return true;
         };
@@ -1041,11 +1067,43 @@ fn busy(at: OpPlace, action: &str, target: &str) -> bool {
         else {
             return true;
         };
-        if plan.action == action
-            && plan.target == target
+        if same_target(&plan.action, &plan.target, action, target)
             // a silent one still holds its target (needs_recovery is not over): time 0
             && !matches!(state_of(at, op, 0).as_str(), "succeeded" | "failed")
         {
+            return true;
+        }
+    }
+    // 216d5 L6: a plan consumed (fsynced) whose record was never written — the gate stopped
+    // between the two — is on no record above; its worker never started, so it is not over
+    // either (`existing` marks it needs_recovery when the plan comes back): it holds its target
+    let Ok(used) = std::fs::read_dir(at.store.join("consumed")) else {
+        return true;
+    };
+    for entry in used {
+        let Ok(entry) = entry else {
+            return true;
+        };
+        let name = entry.file_name();
+        let Some(plan_id) = name.to_str().filter(|n| unhex32(n).is_some()) else {
+            continue;
+        };
+        let Some(op) = read_small(&entry.path(), at.store_uid, 64)
+            .and_then(|t| t.strip_suffix('\n').map(str::to_owned))
+            .filter(|o| op_id_ok(o))
+        else {
+            return true;
+        };
+        if except == Some(op.as_str()) || std::fs::symlink_metadata(ops_dir.join(&op)).is_ok() {
+            continue;
+        }
+        let Some(plan) = read_small(&at.store.join("plans").join(plan_id), at.store_uid, 1024)
+            .and_then(|text| Stored::parse(&text))
+            .filter(|plan| plan.id() == plan_id)
+        else {
+            return true;
+        };
+        if same_target(&plan.action, &plan.target, action, target) {
             return true;
         }
     }
@@ -2582,5 +2640,91 @@ mod tests {
             plan(at, &t, "golive", "cdefghij", NOW + 5).is_ok(),
             "reason: golive_control_back"
         );
+    }
+
+    // ---- one site, one operation at a time (f163c dispatch L1, 216d5 L6; ebab8 12-03 11:32) ----
+
+    /// a: an archive of a site not over yet holds the site for a go-live and a removal (any
+    /// action on a site code); another site is free; once root says the archive failed, the
+    /// go-live may go.
+    #[test]
+    fn an_unfinished_archive_holds_its_site_for_a_golive() {
+        let d = own_dirs();
+        let _ = opened_own(&d, "own.example", "apex_only");
+        let p = place(&d);
+        let at = at!(p);
+        let t = with_row("own.example");
+        let (sk, _) = key();
+        let w = Starts(Default::default(), true, None);
+        let arch = plan(at, &t, "archive", "cdefghij", NOW + 5).unwrap();
+        let gol = plan(at, &t, "golive", "cdefghij", NOW + 5).unwrap();
+        let a = apply(at, &t, &sign(&sk, &arch, "jiangneng"), NOW + 6, &w).unwrap();
+        let op = a
+            .strip_prefix("operation ")
+            .and_then(|r| r.strip_suffix(" queued\n"))
+            .unwrap_or_else(|| panic!("reason: archive_queued {a}"))
+            .to_owned();
+        assert!(
+            apply(at, &t, &sign(&sk, &gol, "jiangneng"), NOW + 7, &w).is_err(),
+            "reason: open_archive_refuses_golive"
+        );
+        assert!(
+            busy(at, "remove", "cdefghij") && busy(at, "golive", "cdefghij"),
+            "reason: open_archive_holds_the_code"
+        );
+        assert!(
+            !busy(at, "golive", "bcdefghi") && !busy(at, "archive", "abcdefgh"),
+            "reason: other_code_free"
+        );
+        write(&d.base.join("results").join(&op), "failed\n");
+        assert!(
+            apply(at, &t, &sign(&sk, &gol, "jiangneng"), NOW + 8, &w).is_ok(),
+            "reason: archive_over_golive_goes"
+        );
+        assert_eq!(w.0.borrow().len(), 2, "reason: archive_golive_started");
+    }
+
+    /// c (216d5 L6): a plan consumed with no record yet (the gate stopped between the two)
+    /// holds its target for another plan; once it is answered (needs_recovery) it still
+    /// holds; root's failed frees it. Another target is never held.
+    #[test]
+    fn a_consumed_plan_without_a_record_holds_its_target() {
+        let d = dirs(true);
+        let p = place(&d);
+        let at = at!(p);
+        let t = tenant();
+        let (sk, owner) = key();
+        write(&d.base.join("etc/owners/jiangneng"), &owner);
+        let first = plan(at, &t, "create", "new.sonar-inc.dev", NOW).unwrap();
+        let op = new_op_id(NOW).unwrap();
+        assert!(matches!(
+            replay::consume(&d.base.join("store/consumed"), line(&first, "plan_id"), &op),
+            Ok(replay::Consumption::New)
+        ));
+        assert!(
+            busy(at, "create", "new.sonar-inc.dev"),
+            "reason: orphan_consumed_busy"
+        );
+        assert!(
+            !busy(at, "create", "two.sonar-inc.dev"),
+            "reason: orphan_other_target_free"
+        );
+        let w = Starts(Default::default(), true, None);
+        let second = plan(at, &t, "create", "new.sonar-inc.dev", NOW + 1).unwrap();
+        assert!(
+            apply(at, &t, &sign(&sk, &second, "jiangneng"), NOW + 2, &w).is_err(),
+            "reason: orphan_refuses_second_plan"
+        );
+        let back = apply(at, &t, &sign(&sk, &first, "jiangneng"), NOW + 3, &w).unwrap();
+        assert!(
+            back.contains(" needs_recovery\n") && busy(at, "create", "new.sonar-inc.dev"),
+            "reason: orphan_answered_still_holds {back}"
+        );
+        write(&d.base.join("results").join(&op), "failed\n");
+        assert!(
+            !busy(at, "create", "new.sonar-inc.dev"),
+            "reason: orphan_after_failed_free"
+        );
+        assert!(w.0.borrow().is_empty(), "reason: orphan_nothing_started");
     }
 }

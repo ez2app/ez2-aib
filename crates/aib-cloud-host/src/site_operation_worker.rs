@@ -522,7 +522,7 @@ fn op_place<'a>(at: &WorkPlace<'a>) -> d::OpPlace<'a> {
 /// tenants' live parents and children looked at again), and only then the entry. A failed
 /// entry gives the claim back; a carried-out one makes the row live, marks other tenants'
 /// rows waiting on the name (or its parent / child) `lost` and drops the TXT value.
-fn go_live(at: &WorkPlace, job: &Job, go: &GoLive, does: &mut dyn Does) -> Done {
+fn go_live(at: &WorkPlace, op: &str, job: &Job, go: &GoLive, does: &mut dyn Does) -> Done {
     // not before a live own site becomes a full record in the export list (ebab8 12:18 one):
     // nothing looked at, nothing claimed
     if !does.golive_open() {
@@ -546,9 +546,11 @@ fn go_live(at: &WorkPlace, job: &Job, go: &GoLive, does: &mut dyn Does) -> Done 
     if let Err(code) = does.txt_seen(&go.domain, &go.token) {
         return Done::Failed(code);
     }
-    // 2. the name, once
+    // 2. the name, once — and, under the same lock, the site still waiting for it (f163c
+    // dispatch L1, ebab8 12-03 11:32 b): the checks before step 0 ran before any lock
     let lock = at.results.join(".tables.lock");
-    if let Err(code) = claim_domain(at, &lock, &job.gate_tenant, &go.domain) {
+    let still = || golive_still_waiting(at, op, job);
+    if let Err(code) = claim_domain(at, &lock, &job.gate_tenant, &go.domain, &still) {
         return Done::Failed(code);
     }
     // 3. the entry
@@ -602,16 +604,49 @@ fn own_live_of(rows: &[gate::Ct], has_record: impl Fn(&str) -> bool) -> Vec<(Str
     out
 }
 
-/// Write `site-domains/<domain>` = `<gate_tenant>\n` once: refused when the name, its parent
-/// or its child is another tenant's live domain, or the record is already there.
+/// Go-live's own site, read again under the tables lock (the lock `unpublish` takes a removed
+/// row out under): not archived (root's marker), its row still in the tenant's table with the
+/// signed domain and waiting, and no other operation on the site not over yet. Anything else
+/// is `state_changed`; a table or the gate's store that cannot be read is too (the tight side).
+fn golive_still_waiting(at: &WorkPlace, op: &str, job: &Job) -> Result<(), &'static str> {
+    let archived = (at.read_policy)(
+        &at.etc.join(crate::gate::ARCHIVED_DIR).join(&job.target),
+        at.root_uid,
+        64,
+    )
+    .is_some();
+    if archived {
+        return Err("state_changed");
+    }
+    let rule = TableRule {
+        owner_uid: at.root_uid,
+        read_policy: at.read_policy,
+    };
+    let (mine, _) = gate::own_table(at.tables, &job.gate_tenant, rule).ok_or("state_changed")?;
+    let waiting = mine.iter().any(|c| {
+        c.code == job.target
+            && job.domain.as_deref() == Some(c.domain.as_str())
+            && c.mark == gate::Mark::Waiting
+    });
+    if !waiting || d::others_open(op_place(at), "golive", &job.target, op) {
+        return Err("state_changed");
+    }
+    Ok(())
+}
+
+/// Write `site-domains/<domain>` = `<gate_tenant>\n` once: refused when `still` (run first,
+/// under the lock) refuses, when the name, its parent or its child is another tenant's live
+/// domain, or the record is already there.
 fn claim_domain(
     at: &WorkPlace,
     lock: &Path,
     gate_tenant: &str,
     domain: &str,
+    still: &dyn Fn() -> Result<(), &'static str>,
 ) -> Result<(), &'static str> {
     use std::os::unix::fs::OpenOptionsExt;
     let _held = take_lock(lock).ok_or("unavailable")?;
+    still()?;
     if !d::own_policy_ok(op_place(at), gate_tenant, domain) {
         return Err("domain_taken");
     }
@@ -794,7 +829,7 @@ pub fn run(at: &WorkPlace, op: &str, does: &mut dyn Does) -> Result<Done, String
                     "archive" => does.archive(&job.tenant, &job.gate_tenant, &job.target, op),
                     "remove" => does.remove(&job.tenant, &job.gate_tenant, &job.target, op),
                     "golive" => match go_live_of(at, &job) {
-                        Some(go) => go_live(at, &job, &go, does),
+                        Some(go) => go_live(at, op, &job, &go, does),
                         None => Done::Failed("unavailable"),
                     },
                     // an action check() let through but nothing here carries out: never a
@@ -2896,12 +2931,18 @@ mod tests {
         );
         let lock = dd.0.join("results/.tables.lock");
         assert_eq!(
-            claim_domain(&work(&dd.0), &lock, "jiangneng", "own.example"),
+            claim_domain(&work(&dd.0), &lock, "jiangneng", "own.example", &|| Ok(())),
             Err("domain_taken"),
             "reason: golive_claim_once"
         );
         assert_eq!(
-            claim_domain(&work(&dd.0), &lock, "jiangneng", "fresh.example"),
+            claim_domain(
+                &work(&dd.0),
+                &lock,
+                "jiangneng",
+                "fresh.example",
+                &|| Ok(())
+            ),
             Ok(()),
             "reason: golive_claim_fresh"
         );
@@ -2942,5 +2983,96 @@ mod tests {
             include_str!("../fixtures/site-ops/result-remove-failed.txt"),
             "reason: fixture_result_remove_failed"
         );
+    }
+
+    /// b (f163c dispatch L1, ebab8 12-03 11:32): what changes after the checks before step 0
+    /// and before the claim — the site archived, its row taken out, another operation on the
+    /// site consumed — is seen again under the tables lock: `state_changed`, no claim, no
+    /// entry. The fake makes the change when root looks at the TXT (step 1).
+    #[test]
+    fn golive_looks_at_its_site_again_under_the_lock() {
+        struct Meanwhile(Rec, Box<dyn FnMut()>);
+        impl Does for Meanwhile {
+            fn golive_open(&self) -> bool {
+                true
+            }
+            fn create(&mut self, t: &str, g: &str, dom: &str, op: &str) -> Done {
+                self.0.create(t, g, dom, op)
+            }
+            fn archive(&mut self, t: &str, g: &str, code: &str, op: &str) -> Done {
+                self.0.archive(t, g, code, op)
+            }
+            fn remove(&mut self, t: &str, g: &str, code: &str, op: &str) -> Done {
+                self.0.remove(t, g, code, op)
+            }
+            fn shielded(&mut self, own_live: &[(String, String)]) -> Vec<String> {
+                self.0.shielded(own_live)
+            }
+            fn txt_seen(&mut self, dom: &str, tok: &str) -> Result<(), &'static str> {
+                (self.1)();
+                self.0.txt_seen(dom, tok)
+            }
+            fn golive(&mut self, t: &str, g: &str, go: &GoLive, own: &[(String, String)]) -> Done {
+                self.0.golive(t, g, go, own)
+            }
+        }
+        let other = "ct bcdefghi 120 s-bbbbbb other.example.com\n";
+        for case in ["archived", "row_gone", "other_op", "control"] {
+            let dd = dirs();
+            let op = golive_ready(&dd.0, other);
+            let b = dd.0.clone();
+            let change: Box<dyn FnMut()> = match case {
+                "archived" => Box::new(move || mark_archived(&b, "cdefghij", "archived\n")),
+                "row_gone" => Box::new(move || {
+                    write(
+                        &b.join("etc/customers/jiangneng.list"),
+                        "plan 50000000000\nct abcdefgh 115 s-aaaaaa shop.example.test\n",
+                    )
+                }),
+                // an archive of the site whose plan the gate consumed (its worker not started)
+                "other_op" => Box::new(move || {
+                    let at = gate_at(&b);
+                    let mut t = tenant();
+                    t.sites.push(("cdefghij", "own.example"));
+                    let out = d::plan(at, &t, "archive", "cdefghij", NOW).expect("archive plan");
+                    let id = out
+                        .lines()
+                        .find_map(|l| l.strip_prefix("plan_id "))
+                        .unwrap()
+                        .to_owned();
+                    let op2 = d::new_op_id(NOW + 1).unwrap();
+                    aib_cloud_host::site_operation_replay::consume(
+                        &b.join("store/consumed"),
+                        &id,
+                        &op2,
+                    )
+                    .unwrap();
+                }),
+                _ => Box::new(|| {}),
+            };
+            let mut m = Meanwhile(Rec(Vec::new(), None, true, None), change);
+            let done = run(&work(&dd.0), &op, &mut m).expect("run");
+            if case == "control" {
+                assert!(
+                    matches!(done, Done::Succeeded(_)),
+                    "reason: golive_lock_control {done:?}"
+                );
+                continue;
+            }
+            assert_eq!(
+                done,
+                Done::Failed("state_changed"),
+                "reason: golive_lock_recheck {case}"
+            );
+            assert!(
+                !m.0 .0.iter().any(|c| c.starts_with("golive ")),
+                "reason: golive_lock_no_entry {case}"
+            );
+            assert_eq!(
+                verified(&dd.0, "own.example"),
+                None,
+                "reason: golive_lock_no_claim {case}"
+            );
+        }
     }
 }
