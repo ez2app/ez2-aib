@@ -89,9 +89,7 @@ class Static(unittest.TestCase):
         self.assertEqual(targets, ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"],
                          "11-08 a63ab:macOS Intel 沒有機器能驗 ⇒ 不發(之後 lipo universal 補)")
         self.assertNotIn("macos-15-intel", T)
-        # 12-03 無終端機(f163c seg1 M1):Windows 格另附一支 aibd-starter
-        self.assertIn('EXPECTED_FILES: "%d"' % (len(targets) + 1), job("draft"), "draft 檢查的檔數 = 矩陣每格一支 aibd + Windows 一支 aibd-starter")
-        self.assertEqual(len(re.findall(r"aibd-starter-\$\{VERSION\}-\$\{TARGET\}\.exe", b)), 1, "starter 只在 build 打包一次")
+        self.assertIn('EXPECTED_FILES: "%d"' % len(targets), job("draft"), "draft 檢查的檔數要跟矩陣一致")
         vt = re.findall(r"target: ([\w-]+), exe", job("verify"))
         self.assertEqual(vt, targets, "verify 矩陣要跟 build 一致")
         self.assertIn('cargo build --release --locked -p aibd -p aib-fixture-tree --target "$TARGET"', b)

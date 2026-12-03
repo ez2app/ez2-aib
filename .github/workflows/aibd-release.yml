@@ -323,7 +323,8 @@ jobs:
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      EXPECTED_FILES: "3"      # = build 矩陣的目標數 + Windows 的 aibd-starter(12-03);加 Intel / universal 時一起改
+      EXPECTED_FILES: "2"      # = build 矩陣的目標數;加 Intel / universal 時一起改
+      STARTER_FILES: "1"       # Windows 格另附的 aibd-starter(12-03 無終端機);不併進 EXPECTED_FILES,那是矩陣數
       TOOL_FILES: "4"          # preview.7:aib-drive + aib-slice × tools 矩陣的兩個目標
     steps:
       - uses: actions/checkout@v4
@@ -337,8 +338,11 @@ jobs:
       - name: SHA256SUMS
         run: |
           cd dist
-          n=$(ls aibd-* | wc -l)
+          # aibd per build target, and apart from them the starter the Windows cell ships (12-03)
+          n=$(find . -maxdepth 1 -name 'aibd-*' ! -name 'aibd-starter-*' | wc -l)
           [ "$n" -eq "$EXPECTED_FILES" ] || { echo "::error::expected $EXPECTED_FILES files, got $n"; ls -l; exit 1; }
+          s=$(find . -maxdepth 1 -name 'aibd-starter-*' | wc -l)
+          [ "$s" -eq "$STARTER_FILES" ] || { echo "::error::expected $STARTER_FILES aibd-starter file, got $s"; ls -l; exit 1; }
           sha256sum aibd-* > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/download-artifact@v4
@@ -382,7 +386,7 @@ jobs:
           done
           [ "$(printf '%s\n' "$ids" | grep -c .)" = 1 ] || { echo "::error::expected exactly one draft for $TAG, got: '$ids'"; exit 1; }
           got=$(gh api "repos/$GH_REPO/releases/$ids" --jq '"draft=\(.draft) tag=\(.tag_name) assets=\(.assets | length)"')
-          want="draft=true tag=$TAG assets=$((EXPECTED_FILES + 1))"
+          want="draft=true tag=$TAG assets=$((EXPECTED_FILES + STARTER_FILES + 1))"
           [ "$got" = "$want" ] || { echo "::error::release $ids reads back as '$got', want '$want'"; exit 1; }
           echo "draft release id: $ids ($got)"
           echo "release_id=$ids" >> "$GITHUB_OUTPUT"
@@ -404,7 +408,7 @@ jobs:
             printf '%s\n' "$names" | grep -qxF "$f" || { echo "::error::$f is not on draft $RID after upload"; exit 1; }
           done
           got=$(gh api "repos/$GH_REPO/releases/$RID" --jq '"draft=\(.draft) assets=\(.assets | length)"')
-          want="draft=true assets=$((EXPECTED_FILES + 1 + TOOL_FILES))"
+          want="draft=true assets=$((EXPECTED_FILES + STARTER_FILES + 1 + TOOL_FILES))"
           [ "$got" = "$want" ] || { echo "::error::draft $RID reads back as '$got', want '$want'"; exit 1; }
           echo "$got"
 
