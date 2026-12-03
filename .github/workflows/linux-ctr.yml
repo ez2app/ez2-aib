@@ -40,6 +40,8 @@ jobs:
         env:
           SRC: ${{ github.workspace }}
           EXPECT: record
+          # f163c N2:run 47138976522(12-03)印出的 rust:trixie digest;要換基底就改這行並重看第一輪的 APT 行
+          BASE: rust:trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5
           RUNS: "3"
         run: bash scripts/linux-ctr-scenario.sh
       - name: summary
