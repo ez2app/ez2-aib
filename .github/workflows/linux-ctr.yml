@@ -36,13 +36,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: container scenario (ctr + --init, 3 runs each)
+      - name: container + host scenario (ctr, --init, host; 3 runs each) + knives
         env:
           SRC: ${{ github.workspace }}
           EXPECT: record
           # f163c N2:run 47138976522(12-03)印出的 rust:trixie digest;要換基底就改這行並重看第一輪的 APT 行
           BASE: rust:trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5
           RUNS: "3"
+          # r5(f163c 23:3x):host = runner 本身(非容器,取代 orb ×3);刀在 ctr 情境、基準綠才跑
+          MODES: ctr init host
+          KNIVES: crates/aibd/knives/knives-linux-reaper-08de5.sh crates/aibd/knives/knives-bridge-tier-6770f.sh
         run: bash scripts/linux-ctr-scenario.sh
       - name: summary
         if: always()

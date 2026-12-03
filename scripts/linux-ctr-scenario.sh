@@ -4,6 +4,8 @@
 #   L1(缺檔 / 紅寫 ::warning:: 與 summary.txt,早退前也寫)、L2(TESTS 可覆寫、預設加 seat_send_redeliver_dgrs)、N1(檔頭更新)。
 # r4(run 47137886086 紅):工具鏈要裝 rust-toolchain.toml 列的 rustfmt / clippy(不然非 root 開跑時 rustup 要補裝、寫不進 /usr/local/rustup);
 #   先 docker pull 基底,BASE-DIGEST 才印得出來。
+# r5(f163c 23:3x 兩件待定):MODES 加 host = 直接在 runner 上跑(非容器、PID 1 是 systemd;取代原定的 orb ×3);
+#   KNIVES = 要跑的刀檔(預設空);在 ctr 情境裡複製一份可寫的樹(不含 .git)跑,ctr 情境的測試有紅就不跑刀、不計咬。
 # r1 / r2:權杖前置三向、src 唯讀、chmod 只放寬 t / ch、BASE 可釘 digest、fetch 以外 --network none。
 #
 # 做什麼:在 ubuntu runner 上建一個測試映像(官方 rust:trixie + lld + jq + procps + 非 root 使用者 tester),
@@ -22,7 +24,8 @@
 # 用法(在倉根):bash scripts/linux-ctr-scenario.sh
 #   環境變數:SRC(倉根,預設 $GITHUB_WORKSPACE 或目前目錄)、RUNS(預設 3)、MODES(預設 "ctr init")、TESTS(空白分隔的 aibd 測試名)、
 #             OUTDIR(預設 ${RUNNER_TEMP:-/tmp}/linux-ctr)、MIN_FREE_GB(預設 8)、
-#             EXPECT=record(預設:只記錄、rc 0)| green(任一次紅或測試檔缺 ⇒ rc 1,#910 + 信橋進主線後用)
+#             EXPECT=record(預設:只記錄、rc 0)| green(任一次紅、測試檔缺或刀沒咬 ⇒ rc 1,#910 + 信橋進主線後用)、
+#             KNIVES(空白分隔的刀檔路徑,預設空;頭裡沒有的印 SKIP-ABSENT)
 # 退出碼:0 = 跑完(record)或全綠(green);1 = EXPECT=green 而有紅 / 缺檔;2 = 前置失敗(docker、磁碟、映像、編譯)。
 set -u -o pipefail
 
@@ -48,6 +51,8 @@ trap cleanup EXIT
 
 case $EXPECT in record|green) ;; *) die "EXPECT=$EXPECT(只收 record / green)";; esac
 case $RUNS in ''|*[!0-9]*) die "RUNS=$RUNS 不是數字";; esac
+for m in $MODES; do case $m in ctr|init|host) ;; *) die "MODES 裡的 $m 不認得(只收 ctr / init / host)";; esac; done
+KNIVES=${KNIVES:-}
 [ -f "$SRC/Cargo.toml" ] && [ -f "$SRC/rust-toolchain.toml" ] || die "SRC=$SRC 不是倉根"
 command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 || die "docker 不能用"
 # 3e53b M1:src 會掛進容器,checkout 若留了權杖(persist-credentials 預設 true ⇒ .git/config 的 http.*.extraheader)就停;不印值
@@ -87,7 +92,7 @@ docker build -t "$IMG" --build-arg "BASE=$BASE" --build-arg "TC=$TC" - <<'DOCKER
 ARG BASE
 FROM ${BASE}
 ARG TC
-RUN apt-get update && apt-get install -y --no-install-recommends lld jq procps \
+RUN apt-get update && apt-get install -y --no-install-recommends lld jq procps python3 \
  && rm -rf /var/lib/apt/lists/* \
  && rustup toolchain install "$TC" --profile minimal --component rustfmt --component clippy \
  && rustup default "$TC" \
@@ -95,7 +100,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends lld jq procps \
 DOCKERFILE
 rc=$?; endgrp; [ $rc -eq 0 ] || die "docker build rc=$rc"
 dg=$(docker image inspect "$BASE" --format '{{join .RepoDigests " "}}' 2>/dev/null); say "BASE-DIGEST ${dg:-unknown}"
-say "APT $(docker run --rm "$IMG" dpkg-query -W -f '${Package}=${Version} ' lld jq procps 2>/dev/null)"
+say "APT $(docker run --rm "$IMG" dpkg-query -W -f '${Package}=${Version} ' lld jq procps python3 2>/dev/null)"
 
 # 3e53b M1:只放寬容器要寫的 target / CARGO_HOME;src 唯讀掛載、不 chmod(.git 不放寬)
 chmod -R a+rwX "$OUTDIR/t" "$OUTDIR/ch" || die "chmod 失敗"
@@ -113,6 +118,14 @@ RUN() {
     "$IMG" bash -c "export PATH=/usr/local/cargo/bin:\$PATH; $*"
 }
 TARGS=""; for t in $PRESENT; do TARGS="$TARGS --test $t"; done
+# r5 RUNH <name> <cmd>:host 情境 = 直接在 runner 上(非容器;runner 使用者;target 另放 th,不和容器的 uid 1000 檔混)
+#   host 沒有 --network none(runner 本身要網路);編譯一樣 -D warnings,不用 lld(runner 不一定有)
+RUNH() {
+  shift 2   # <mode> <name>,與 RUN 同參數形狀
+  ( cd "$SRC" && env CARGO_TARGET_DIR="$OUTDIR/th" CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
+      RUSTFLAGS="-D warnings" bash -c "$*" )
+}
+case " $MODES " in *" host "*) HOST=1 ;; *) HOST=0 ;; esac
 
 # 2. 依賴 + 一次編好(之後每次只跑,不重編)
 grp "cargo fetch"
@@ -124,15 +137,24 @@ RUN ctr build "cargo test --offline --locked -p aibd $TARGS --no-run" > "$OUTDIR
 tail -15 "$OUTDIR/logs/build.log"; endgrp
 say "BUILD rc=$rc secs=$((SECONDS-s)) target=$(du -sh "$OUTDIR/t" | cut -f1) free=$(freegb "$OUTDIR")GB"
 [ $rc -eq 0 ] || { cat "$OUTDIR/logs/build.log"; die "build rc=$rc(編不過不是容器情境的結論)"; }
+if [ $HOST -eq 1 ]; then
+  grp "build aibd tests on the runner host:$TARGS (-D warnings)"
+  s=$SECONDS
+  RUNH host build-host "cargo test --locked -p aibd $TARGS --no-run" > "$OUTDIR/logs/build-host.log" 2>&1; rc=$?
+  tail -15 "$OUTDIR/logs/build-host.log"; endgrp
+  say "BUILD-HOST rc=$rc secs=$((SECONDS-s)) target=$(du -sh "$OUTDIR/th" 2>/dev/null | cut -f1) free=$(freegb "$OUTDIR")GB"
+  [ $rc -eq 0 ] || { cat "$OUTDIR/logs/build-host.log"; die "host build rc=$rc"; }
+fi
 
 # 3. 每情境 × 每次 × 每支
-RED=0
+RED=0; RED_CTR=0
 SUMMARY="$OUTDIR/summary.txt"   # 前面可能已寫了 WARNING 行,這裡接著寫
 for mode in $MODES; do
   for i in $(seq 1 "$RUNS"); do
     for t in $PRESENT; do
       n="$mode-$i-$t"; L="$OUTDIR/logs/$n.log"; s=$SECONDS
-      RUN "$mode" "$n" "echo \"ENV pid1=\$(cat /proc/1/comm) uid=\$(id -u) nproc=\$(nproc) free=\$(df -Pk /t | awk 'NR==2{printf \"%dGB\", \$4/1048576}')\"; cargo test --offline --locked -p aibd --test $t --no-fail-fast -- --nocapture" > "$L" 2>&1
+      C="echo \"ENV pid1=\$(cat /proc/1/comm) uid=\$(id -u) nproc=\$(nproc) free=\$(df -Pk \$CARGO_TARGET_DIR | awk 'NR==2{printf \"%dGB\", \$4/1048576}')\"; cargo test --offline --locked -p aibd --test $t --no-fail-fast -- --nocapture"
+      if [ "$mode" = host ]; then RUNH host "$n" "$C" > "$L" 2>&1; else RUN "$mode" "$n" "$C" > "$L" 2>&1; fi
       rc=$?
       envl=$(grep -m1 '^ENV ' "$L" || echo "ENV ?")
       sum=$(grep -E '^test result:' "$L" | awk '{p+=$4; f+=$6; i+=$8} END{printf "passed=%d failed=%d ignored=%d", p, f, i}')
@@ -140,7 +162,7 @@ for mode in $MODES; do
       line="RESULT mode=$mode run=$i test=$t rc=$rc secs=$((SECONDS-s)) $sum ${envl#ENV } failed_names=[${fails% }]"
       echo "$line" | tee -a "$SUMMARY"
       if [ $rc -ne 0 ]; then
-        RED=$((RED+1))
+        RED=$((RED+1)); [ "$mode" = ctr ] && RED_CTR=$((RED_CTR+1))
         grp "RED $n 原文(reason / diag / panicked)"; cat "$L"; endgrp
       else
         grep -E '^diag|reason' "$L" | head -20 | sed 's/^/    /' || true
@@ -149,12 +171,30 @@ for mode in $MODES; do
   done
 done
 
+# 3b. r5 刀檔:在 ctr 情境複製一份可寫的樹(不含 .git)跑;src 掛載仍唯讀。ctr 的基準測試有紅 ⇒ 不跑、不計咬
+KRED=0
+for kf in $KNIVES; do
+  kn=$(basename "$kf" .sh)
+  if [ ! -f "$SRC/$kf" ]; then warn "SKIP-ABSENT knife $kf(這顆頭沒有)"; continue; fi
+  if [ "$RED_CTR" -gt 0 ]; then warn "SKIP knife $kf:ctr 情境基準測試有 $RED_CTR 次紅,刀不跑、不計咬"; continue; fi
+  L="$OUTDIR/logs/k-$kn.log"; s=$SECONDS
+  RUN ctr "k-$kn" "rm -rf /t/ksrc && mkdir -p /t/ksrc && tar -C /src --exclude=./.git -cf - . | tar -C /t/ksrc -xf - && cd /t/ksrc && export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=/t/kt && bash $kf; r=\$?; rm -rf /t/ksrc; exit \$r" > "$L" 2>&1
+  rc=$?
+  b=$(grep -cE '^KNIFE .*: BITES' "$L"); m=$(grep -cE '^KNIFE .*: MISSES' "$L"); x=$(grep -cE '^KNIFE .*nothing changed' "$L")
+  echo "KNIFE-FILE $kf rc=$rc secs=$((SECONDS-s)) BITES=$b MISSES=$m INVALID=$x" | tee -a "$SUMMARY"
+  grep -E '^KNIFE ' "$L" | sed 's/^/    /' | tee -a "$SUMMARY"
+  if [ $rc -ne 0 ] || [ "$m" -gt 0 ] || [ "$x" -gt 0 ] || [ "$b" -eq 0 ]; then
+    KRED=$((KRED+1)); grp "KNIFE-RED $kf 原文末段"; tail -60 "$L"; endgrp
+  fi
+done
+
 # 4. 總結(job 紀錄最後一段;08de5 的 yml 可把 summary.txt 貼進 GITHUB_STEP_SUMMARY)
 grp "SUMMARY head=$HEAD"
 cat "$SUMMARY"
 [ -n "$ABSENT" ] && echo "SKIP-ABSENT:$ABSENT"
-echo "RED runs=$RED expect=$EXPECT free_end=$(freegb "$OUTDIR")GB"
+echo "RED runs=$RED knife_red_files=$KRED expect=$EXPECT free_end=$(freegb "$OUTDIR")GB"
 endgrp
 [ $RED -gt 0 ] && warn "RED runs=$RED(record 模式不讓格紅;紅的原文在上面 RED 群組)"
-if [ "$EXPECT" = green ] && { [ $RED -gt 0 ] || [ -n "$ABSENT" ]; }; then exit 1; fi
+[ $KRED -gt 0 ] && warn "KNIFE-RED files=$KRED(刀沒全咬或刀檔停了;原文在 KNIFE-RED 群組)"
+if [ "$EXPECT" = green ] && { [ $RED -gt 0 ] || [ -n "$ABSENT" ] || [ $KRED -gt 0 ]; }; then exit 1; fi
 exit 0
