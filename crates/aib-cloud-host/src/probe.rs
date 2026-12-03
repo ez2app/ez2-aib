@@ -1140,6 +1140,18 @@ pub(crate) fn edge_apply_with(
     call(EdgeCall::Put(text.as_bytes(), stamp))?;
     let undo = ["exec", EDGE_CT, "--", "cp", "-a", &backup, CADDYFILE];
     let reload = ["exec", EDGE_CT, "--", "systemctl", "reload", "caddy"];
+    // the health log made Caddy's before a root validate can make it root's (90856 12-03)
+    if let Some(prep) = aib_cloud::shield::health_log_prepare(text) {
+        if let Err(e) = call(EdgeCall::Run(
+            &["exec", EDGE_CT, "--", "sh", "-c", &prep],
+            15,
+        )) {
+            let _ = call(EdgeCall::Run(&undo, 15));
+            return Err(format!(
+                "the health log could not be made Caddy's, Caddyfile restored from {backup}: {e}"
+            ));
+        }
+    }
     if let Err(e) = call(EdgeCall::Run(
         &[
             "exec", EDGE_CT, "--", "caddy", "validate", "--config", CADDYFILE,
@@ -2008,6 +2020,44 @@ mod tests {
             }
         });
         (r, calls, puts)
+    }
+
+    /// (90856 12-03 10:3x) a file keeping the health log has the log made Caddy's after it is
+    /// put and before the root validate; a failure there puts the backup back and validates
+    /// nothing; a file without the log runs no such step.
+    #[test]
+    fn the_health_log_is_made_caddys_before_the_entry_is_validated() {
+        let with = "(ez2_whitelabel) {\n}\n\nh.example.test {\n\timport ez2_whitelabel\n\tlog {\n\t\toutput file /var/log/caddy/ez2-health.log {\n\t\t\troll_size 1MiB\n\t\t\troll_keep 3\n\t\t\tmode 0640\n\t\t}\n\t\tformat json\n\t}\n\trespond 404\n}\n";
+        let (r, calls, _) = edge_apply_fake(with, "");
+        assert!(r.is_ok(), "reason: with_log_applied {r:?}");
+        let prep = calls
+            .iter()
+            .position(|c| c.contains("install -o caddy -g caddy -m 0640"));
+        let validate = calls.iter().position(|c| c.contains("caddy validate"));
+        assert!(
+            prep.is_some() && validate.is_some() && prep < validate,
+            "reason: prep_before_validate {calls:?}"
+        );
+        let (r, calls, _) = edge_apply_fake(with, "install -o caddy");
+        assert!(r.is_err(), "reason: prep_failure_refused");
+        assert!(
+            !calls
+                .iter()
+                .any(|c| c.contains("caddy validate") || c.contains("reload")),
+            "reason: prep_failure_validates_nothing {calls:?}"
+        );
+        assert!(
+            calls
+                .last()
+                .is_some_and(|c| c.contains("cp -a") && c.ends_with(CADDYFILE)),
+            "reason: prep_failure_puts_back {calls:?}"
+        );
+        let without = with.replace("\tlog {\n\t\toutput file /var/log/caddy/ez2-health.log {\n\t\t\troll_size 1MiB\n\t\t\troll_keep 3\n\t\t\tmode 0640\n\t\t}\n\t\tformat json\n\t}\n", "");
+        let (_, calls, _) = edge_apply_fake(&without, "");
+        assert!(
+            !calls.iter().any(|c| c.contains("ez2-health.log")),
+            "reason: no_log_no_prep {calls:?}"
+        );
     }
 
     /// (f163c 13:21, ebab8 13:22 二) the archive's and the removal's way into the entry: a file

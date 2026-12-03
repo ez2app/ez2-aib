@@ -749,6 +749,15 @@ fn edge_write_kept_as(runner: &mut impl Runner, text: &str, tag: &str) -> Result
     runner
         .run_input(&edge(&["sh", "-c", &write_new]), text.as_bytes())
         .map_err(|e| format!("the new entry configuration could not be written: {e}"))?;
+    // the health log made Caddy's before a root validate can make it root's (90856 12-03)
+    if let Some(prep) = aib_cloud::shield::health_log_prepare(text) {
+        if let Err(e) = runner.run(&edge(&["sh", "-c", &prep])) {
+            let _ = runner.run(&edge(&["rm", "-f", CADDYFILE_NEW]));
+            return Err(format!(
+                "the health log could not be made Caddy's; nothing was changed: {e}"
+            ));
+        }
+    }
     if let Err(e) = runner.run(&edge(&[
         "caddy",
         "validate",
@@ -1485,7 +1494,8 @@ mod tests {
             if a.contains("caddy adapt") {
                 return self.adapt.clone().ok_or_else(|| "adapt failed".to_owned());
             }
-            if a.contains("caddy validate") || a.contains("rm -f") {
+            if a.contains("caddy validate") || a.contains("rm -f") || a.contains("install -o caddy")
+            {
                 return Ok(String::new());
             }
             if a.contains("cp -a /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak-") {
@@ -2171,6 +2181,81 @@ mod tests {
     /// (ebab8 13:14 乙) the shield with the host's health policy: the health block as the entry
     /// had it (R5B) is guarded by its readers when its folder is as it may be; otherwise, or
     /// with no policy, nothing is written.
+    /// The entry's writer for [`edge_write_kept_as`]: every call's arguments joined by spaces;
+    /// the call holding `fail` fails.
+    struct EdgeLog {
+        calls: Vec<String>,
+        fail: &'static str,
+    }
+
+    impl Runner for EdgeLog {
+        fn run(&mut self, argv: &[String]) -> Result<String, String> {
+            let line = argv.join(" ");
+            self.calls.push(line.clone());
+            if !self.fail.is_empty() && line.contains(self.fail) {
+                return Err("fake failure".to_owned());
+            }
+            Ok(String::new())
+        }
+        fn run_input(&mut self, argv: &[String], _input: &[u8]) -> Result<String, String> {
+            self.run(argv)
+        }
+    }
+
+    /// (90856 12-03 10:3x) the health log is made Caddy's before the root validate, only when
+    /// the new configuration keeps it; a failure there changes nothing and validates nothing.
+    #[test]
+    fn the_entry_writer_makes_the_health_log_caddys_before_it_validates() {
+        let log = aib_cloud::shield::HEALTH_LOG.join("\n");
+        let with = format!("(ez2_whitelabel) {{\n}}\n\nh.example.test {{\n\timport ez2_whitelabel\n{log}\n\trespond 404\n}}\n");
+        let mut r = EdgeLog {
+            calls: Vec::new(),
+            fail: "",
+        };
+        edge_write_kept_as(&mut r, &with, "").expect("reason: with_log_written");
+        let prep = r
+            .calls
+            .iter()
+            .position(|c| c.contains("install -o caddy -g caddy -m 0640"));
+        let validate = r.calls.iter().position(|c| c.contains("caddy validate"));
+        assert!(
+            prep.is_some() && validate.is_some() && prep < validate,
+            "reason: sl_prep_before_validate {:?}",
+            r.calls
+        );
+        let mut r = EdgeLog {
+            calls: Vec::new(),
+            fail: "install -o caddy",
+        };
+        assert!(
+            edge_write_kept_as(&mut r, &with, "").is_err(),
+            "reason: sl_prep_failure_refused"
+        );
+        assert!(
+            !r.calls.iter().any(|c| c.contains("caddy validate")
+                || c.contains("mv -f")
+                || c.contains("reload")),
+            "reason: sl_prep_failure_changes_nothing {:?}",
+            r.calls
+        );
+        assert!(
+            r.calls.last().is_some_and(|c| c.contains("rm -f")),
+            "reason: sl_prep_failure_removes_new {:?}",
+            r.calls
+        );
+        let without = with.replace(&format!("{log}\n"), "");
+        let mut r = EdgeLog {
+            calls: Vec::new(),
+            fail: "",
+        };
+        edge_write_kept_as(&mut r, &without, "").expect("reason: without_log_written");
+        assert!(
+            !r.calls.iter().any(|c| c.contains("ez2-health.log")),
+            "reason: sl_no_log_no_prep {:?}",
+            r.calls
+        );
+    }
+
     #[test]
     fn shield_apply_keeps_the_health_block_only_for_its_readers() {
         let r5b = "health.example.org {\n\timport ez2_whitelabel\n\tencode zstd gzip\n\t# kept by hand\n\thandle /.well-known/ez2-health-*.json {\n\t\troot * /srv/health\n\t\turi strip_prefix /.well-known\n\t\tfile_server\n\t}\n\trespond 404\n}\n";
@@ -2307,6 +2392,7 @@ mod tests {
                     }
                 }
                 ["rm", "-f", _] | ["systemctl", "reload", "caddy"] => Ok(String::new()),
+                ["sh", "-c", c] if c.contains("install -o caddy") => Ok(String::new()),
                 ["cp", "-a", from, to] if *from == CADDYFILE => {
                     self.kept.push(((*to).to_owned(), self.now()));
                     Ok(String::new())

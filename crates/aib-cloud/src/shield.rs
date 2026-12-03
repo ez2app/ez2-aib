@@ -72,6 +72,23 @@ pub const HEALTH_LOG: [&str; 8] = [
     "\t}",
 ];
 
+/// The file [`HEALTH_LOG`] writes; the same path as its `output file` line.
+pub const HEALTH_LOG_FILE: &str = "/var/log/caddy/ez2-health.log";
+
+/// (90856 12-03 10:3x, caddy v2.11.9 measured) What the entry's writers run inside the entry
+/// before `caddy validate` when the new configuration keeps [`HEALTH_LOG`]: `validate` runs as
+/// root and opens the log, so a missing file would be made root's and the reload after it
+/// refused (`permission denied`), and every later reload too. The file is made, or left, as
+/// Caddy's own (caddy:caddy 0640) first. `None` when the configuration has no health log:
+/// nothing is touched.
+pub fn health_log_prepare(caddyfile: &str) -> Option<String> {
+    caddyfile.lines().any(|l| l == HEALTH_LOG[1]).then(|| {
+        alloc::format!(
+            "f={HEALTH_LOG_FILE}; [ -e \"$f\" ] || install -o caddy -g caddy -m 0640 /dev/null \"$f\"; chown caddy:caddy \"$f\" && chmod 0640 \"$f\""
+        )
+    })
+}
+
 /// The one folder the health block serves.
 pub const HEALTH_DIR: &str = "/srv/health";
 
@@ -1325,6 +1342,33 @@ mod tests {
             health_policy(&alloc::format!("{base}{nine}")),
             None,
             "reason: policy_refused too_many"
+        );
+    }
+
+    #[test]
+    fn the_health_log_is_made_caddys_before_a_root_validate_and_only_when_kept() {
+        let p = policy();
+        let g = guard_blocks_with(&pre_entry(), &[], Some(&p)).unwrap();
+        assert!(
+            HEALTH_LOG[1].contains(HEALTH_LOG_FILE),
+            "reason: health_log_file_is_the_output"
+        );
+        let prep = health_log_prepare(&g).expect("reason: prep_with_log");
+        assert_eq!(
+            prep,
+            "f=/var/log/caddy/ez2-health.log; [ -e \"$f\" ] || install -o caddy -g caddy -m 0640 /dev/null \"$f\"; chown caddy:caddy \"$f\" && chmod 0640 \"$f\"",
+            "reason: prep_shape"
+        );
+        let old = g.replacen(&(HEALTH_LOG.join("\n") + "\n"), "", 1);
+        assert_eq!(
+            health_log_prepare(&old),
+            None,
+            "reason: no_log_nothing_touched"
+        );
+        assert_eq!(
+            health_log_prepare(&pre_entry()),
+            None,
+            "reason: pre_entry_untouched"
         );
     }
 
