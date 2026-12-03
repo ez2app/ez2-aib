@@ -32,6 +32,27 @@ fn within(secs: u64, what: &str, mut ok: impl FnMut() -> bool) {
     }
 }
 
+/// One layer's signal lines, read by the shell itself with builtins only.
+const L: &str = "while read -r l; do case $l in PPid*|SigBlk*|SigIgn*) printf \"%s \" \"$l\";; esac; done < /proc/self/status";
+
+/// SIGHUP | SIGINT | SIGTERM (bits 0, 1, 14).
+const TERM_INT_HUP: u64 = 0x4003;
+/// SIGHUP | SIGTERM | SIGPIPE (bits 0, 14, 12).
+const TERM_HUP_PIPE: u64 = 0x5001;
+/// SIGHUP | SIGINT | SIGTERM | SIGPIPE.
+const TERM_INT_HUP_PIPE: u64 = 0x5003;
+
+/// The hex mask after `key:` in `/proc/<pid>/status` lines (joined by spaces or not); a
+/// missing or unreadable one is all ones, so an assertion on it fails.
+fn sig_bits(lines: &str, key: &str) -> u64 {
+    lines
+        .split(&format!("{key}:"))
+        .nth(1)
+        .and_then(|r| r.split_whitespace().next())
+        .and_then(|h| u64::from_str_radix(h, 16).ok())
+        .unwrap_or(u64::MAX)
+}
+
 fn pid_in(f: &Path) -> u32 {
     let mut p = 0;
     within(10, "no_pid_written", || {
@@ -75,13 +96,24 @@ fn a_double_forked_setsid_grandchild_is_adopted_stopped_reaped_and_observed_clea
     reaper_on();
     let tmp = tempfile::tempdir().unwrap();
     let f = tmp.path().join("gc pid");
-    let mut h = seat(
-        "s-reaper-gc",
-        "( setsid sh -c 'echo $$ > \"$1\"; exec sleep 30' gc \"$1\" & ) ; exit 0",
-        &f,
+    // 90856 lin d7cdbd2e40 (gc blocked TERM / INT / HUP like the reaper): each layer writes
+    // its own PPid / SigBlk / SigIgn with builtins only (no child waited for: dash resets its
+    // mask after a wait, which would hide what was passed down)
+    let script = format!(
+        "{L} > \"$1.seat\"; ( {L} > \"$1.sub\"; setsid sh -c '{L} > \"$1.gcsh\"; \
+         echo $$ > \"$1\"; exec sleep 30' gc \"$1\" & ) ; exit 0"
     );
+    let mut h = seat("s-reaper-gc", &script, &f);
     let reaper = h.root_pid();
     let gc = pid_in(&f);
+    let layer =
+        |ext: &str| std::fs::read_to_string(format!("{}.{ext}", f.display())).unwrap_or_default();
+    let layers = format!(
+        "seat=[{}] sub=[{}] gcsh=[{}]",
+        layer("seat").trim(),
+        layer("sub").trim(),
+        layer("gcsh").trim()
+    );
     within(10, "not_adopted", || {
         state_parent(gc).is_some_and(|(_, parent)| parent == reaper)
     });
@@ -110,11 +142,29 @@ fn a_double_forked_setsid_grandchild_is_adopted_stopped_reaped_and_observed_clea
         .collect::<Vec<_>>()
         .join(" ");
     eprintln!(
-        "diag gc={gc} comm={} {sig_lines} reaper={reaper} {reaper_sig}",
+        "diag gc={gc} comm={} {sig_lines} reaper={reaper} {reaper_sig} {layers}",
         gc_comm.trim()
+    );
+    // what the seat was started with reaches the grandchild: nothing blocked, TERM / HUP /
+    // PIPE at default (INT may be ignored: dash ignores INT / QUIT in a background job)
+    assert_eq!(
+        sig_bits(&sig_lines, "SigBlk") & TERM_INT_HUP,
+        0,
+        "reason: gc_sig_blocked {sig_lines} reaper={reaper_sig} {layers}"
+    );
+    assert_eq!(
+        sig_bits(&sig_lines, "SigIgn") & TERM_HUP_PIPE,
+        0,
+        "reason: gc_sig_ignored {sig_lines} reaper={reaper_sig} {layers}"
     );
     let rep = h.cleanup(Duration::from_millis(500)).unwrap();
     eprintln!("diag steps={:?}", rep.steps);
+    // the grandchild ends in the TERM round, while the reaper is there to reap it
+    assert!(
+        rep.steps.iter().all(|s| !s.signal.starts_with("SIGKILL")),
+        "reason: needed_kill_round steps={:?} {sig_lines} {layers}",
+        rep.steps
+    );
     if state_parent(gc).is_some_and(|(st, _)| st != "Z") {
         let _ = Command::new("kill").args(["-9", &gc.to_string()]).status();
     }
@@ -251,8 +301,9 @@ fn the_seat_starts_with_no_signal_blocked() {
             outside = std::fs::read_to_string(format!("/proc/{k}/status"))
                 .unwrap_or_default()
                 .lines()
-                .filter(|l| l.starts_with("SigBlk"))
-                .collect();
+                .filter(|l| l.starts_with("SigBlk") || l.starts_with("SigIgn"))
+                .collect::<Vec<_>>()
+                .join(" ");
             true
         })
     });
@@ -262,6 +313,12 @@ fn the_seat_starts_with_no_signal_blocked() {
     assert!(
         !mask.is_empty() && mask.bytes().all(|b| b == b'0'),
         "reason: seat_mask_not_empty {got} outside_after_exec={outside}"
+    );
+    // 90856 lin d7cdbd2e40: nor ignored (the Rust runtime ignores PIPE; the seat gets default)
+    assert_eq!(
+        sig_bits(&outside, "SigIgn") & TERM_INT_HUP_PIPE,
+        0,
+        "reason: seat_sig_ignored outside_after_exec={outside}"
     );
 }
 
