@@ -29,4 +29,8 @@ python3 -I scripts/knife.py crates/aibd/src/winstart.rs 'pub const SIGNIN: &str 
 ws '            let _ = ops.run_set(RUN_NAME, &c.exe);' '            let _ = (RUN_NAME, &c.exe); // knife' a_replaced_entry_that_reads_back_different_puts_the_older_one_back
 # NW11 the put-back is not read back: a wrong one is said to be put back
 ws '                Ok(Some(v)) if v == c.exe => PUT_BACK.to_owned(),' '                Ok(Some(v)) if true || v == c.exe => PUT_BACK.to_owned(), // knife' a_put_back_that_reads_back_different_is_said_so
-echo "KNIVES-OK winstart4 11"
+# SI1 (第 4 段 third commit) selfcheck calls any aib-start.exe on disk the carried one
+python3 -I scripts/knife.py crates/aibd/src/selfcheck.rs '        OnDisk::File(got) if *got == want => Row::new(N, Status::Ok, "the one this aibd carries"),' '        OnDisk::File(got) if true || *got == want => Row::new(N, Status::Ok, "the one this aibd carries"), // knife' --expect-fail selfcheck::starter_installed_tests::the_carried_starter_on_disk_is_ok_and_another_or_none_says_run_the_setup_again -- cargo test -p aibd --locked --lib selfcheck::starter_installed_tests::the_carried_starter_on_disk_is_ok_and_another_or_none_says_run_the_setup_again
+# SI2 (3e53b / ebab8 21:49) an apply handler shows up and nothing outside the setup places the starter: the U3 guard goes red
+python3 -I scripts/knife.py crates/aibd/src/update_stage.rs '//! anything, and no act reaches it yet (U3 puts it behind' '//! fn update_apply( stand-in for a U3 handler // knife' --expect-fail update_stage::tests::an_apply_handler_also_places_the_starter -- cargo test -p aibd --locked --lib update_stage::tests::an_apply_handler_also_places_the_starter
+echo "KNIVES-OK winstart4 13"

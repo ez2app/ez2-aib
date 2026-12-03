@@ -353,6 +353,21 @@ fn selfcheck(json: bool) -> ExitCode {
         &aibd::winstart::embedded(),
         cfg!(windows),
     ));
+    // the starter beside the installed aibd.exe, read only (第 4 段 third commit): off Windows
+    // nothing is read
+    let on_disk = if cfg!(windows) {
+        match ctl::local_app_data().and_then(|d| aibd::winsetup::places(Some(&d)).ok()) {
+            Some(p) => aibd::selfcheck::read_installed(&p.start),
+            None => aibd::selfcheck::OnDisk::Unknown,
+        }
+    } else {
+        aibd::selfcheck::OnDisk::Unknown
+    };
+    rows.push(aibd::selfcheck::starter_installed_row(
+        &aibd::winstart::embedded(),
+        &on_disk,
+        cfg!(windows),
+    ));
     if json {
         println!("{}", aibd::selfcheck::render_json(&rows));
     } else {

@@ -2878,7 +2878,7 @@ fn setup_log(base: &Path, line: &str) {
 /// no-window starter asks it (無終端機第 4 段; first-segment hand-off "known difference": the
 /// two read different places when LOCALAPPDATA was changed, and aib-start found no aibd).
 /// Elsewhere (setup refuses off Windows anyway) the environment.
-fn local_app_data() -> Option<std::ffi::OsString> {
+pub(crate) fn local_app_data() -> Option<std::ffi::OsString> {
     if cfg!(windows) {
         aib_sys::winshortcut::program_folder("LOCALAPPDATA").map(PathBuf::into_os_string)
     } else {

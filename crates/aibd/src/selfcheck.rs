@@ -572,6 +572,78 @@ pub fn starter_row(s: &crate::winstart::Starter, windows: bool) -> Row {
     row
 }
 
+/// What sits where the setup puts the no-window starter (`<LocalAppData>\AIB\aib-start.exe`), as
+/// [`read_installed`] finds it (08de5 第 4 段 third commit; ebab8 21:42, 3e53b / c2f0b).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OnDisk {
+    /// The install folder is not known here (the OS gave no LocalAppData).
+    Unknown,
+    Absent,
+    /// A link (or other non-file) stands there; it is not followed or read.
+    NotAFile,
+    Unreadable(String),
+    /// The file's SHA-256.
+    File(String),
+}
+
+/// Read what is at `p` without following a link there: a link (or anything but a plain file)
+/// is [`OnDisk::NotAFile`], never read. Read only; nothing is written or fixed.
+pub fn read_installed(p: &std::path::Path) -> OnDisk {
+    let meta = match std::fs::symlink_metadata(p) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return OnDisk::Absent,
+        Err(e) => return OnDisk::Unreadable(e.kind().to_string()),
+    };
+    if !meta.file_type().is_file() {
+        return OnDisk::NotAFile;
+    }
+    match std::fs::read(p) {
+        // looked at again after the read: a link put there meanwhile is not taken as the file
+        Ok(b) if std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file()) => {
+            OnDisk::File(crate::winstart::sha256_hex(&b))
+        }
+        Ok(_) => OnDisk::NotAFile,
+        Err(e) => OnDisk::Unreadable(e.kind().to_string()),
+    }
+}
+
+/// The installed no-window starter against the one this aibd carries (08de5 第 4 段 third
+/// commit). `aibd update` does not replace it on Windows (it refuses there) and the setup does
+/// (place_starter); an aibd.exe swapped in by hand leaves the older starter beside it, and this
+/// row says so. It is a reminder, not a guard: the same user can replace either file (3e53b);
+/// anything but the carried file says to run the setup again. Off Windows: unsupported.
+pub fn starter_installed_row(s: &crate::winstart::Starter, on_disk: &OnDisk, windows: bool) -> Row {
+    const N: &str = "starter_installed";
+    const AGAIN: &str =
+        "run aibd.exe setup again to put the aib-start.exe this aibd carries beside it";
+    if !windows {
+        return Row::new(N, Status::Unsupported, "Windows only");
+    }
+    let want = s.sha256.to_ascii_lowercase();
+    let mut row = match on_disk {
+        OnDisk::File(got) if *got == want => Row::new(N, Status::Ok, "the one this aibd carries"),
+        OnDisk::File(got) => {
+            let mut r = Row::new(
+                N,
+                Status::Unverified,
+                format!("aib-start.exe beside aibd.exe is not the one this aibd carries: {AGAIN}"),
+            );
+            r.notes.push(("installed_sha256", got.clone()));
+            r
+        }
+        OnDisk::Absent => Row::new(N, Status::Unverified, format!("no aib-start.exe beside aibd.exe: {AGAIN}")),
+        OnDisk::NotAFile => Row::new(
+            N,
+            Status::Unverified,
+            "aib-start.exe beside aibd.exe is not a plain file (a link?); not read. The setup refuses a link there: remove it, then run aibd.exe setup again",
+        ),
+        OnDisk::Unreadable(e) => Row::new(N, Status::Unverified, format!("aib-start.exe beside aibd.exe could not be read ({e})")),
+        OnDisk::Unknown => Row::new(N, Status::Unverified, "the install folder is not known here (no LocalAppData from the OS)"),
+    };
+    row.notes.push(("starter_sha256", want));
+    row
+}
+
 /// 1 when any row failed, else 0.
 pub fn exit_code(rows: &[Row]) -> u8 {
     u8::from(rows.iter().any(|r| matches!(r.status, Status::Failed(_))))
@@ -1028,5 +1100,96 @@ mod web_live_row_tests {
     #[test]
     fn a_normal_build_is_not_web_live() {
         assert!(!std::hint::black_box(crate::static_files::WEB_LIVE));
+    }
+}
+
+#[cfg(test)]
+mod starter_installed_tests {
+    use super::{read_installed, starter_installed_row, OnDisk};
+    use crate::winstart::{sha256_hex, Starter, KIND_REAL};
+
+    fn carried() -> Starter {
+        let mut v = vec![0u8; 2048];
+        v[..2].copy_from_slice(b"MZ");
+        let b: &'static [u8] = Box::leak(v.into_boxed_slice());
+        let sha: &'static str = Box::leak(sha256_hex(b).into_boxed_str());
+        Starter {
+            bytes: b,
+            sha256: sha,
+            kind: KIND_REAL,
+        }
+    }
+
+    fn status(s: &Starter, d: &OnDisk, windows: bool) -> String {
+        starter_installed_row(s, d, windows).status.label()
+    }
+
+    #[test]
+    fn the_carried_starter_on_disk_is_ok_and_another_or_none_says_run_the_setup_again() {
+        let s = carried();
+        let same = OnDisk::File(s.sha256.to_string());
+        assert_eq!(status(&s, &same, true), "ok", "reason: same_ok");
+        let other = OnDisk::File(sha256_hex(b"older"));
+        let r = starter_installed_row(&s, &other, true);
+        assert_eq!(r.status.label(), "unverified", "reason: other_not_ok");
+        assert!(
+            r.detail.contains("run aibd.exe setup again"),
+            "reason: words {}",
+            r.detail
+        );
+        assert!(
+            !r.detail.contains("tamper"),
+            "reason: not_a_guard {}",
+            r.detail
+        );
+        let r = starter_installed_row(&s, &OnDisk::Absent, true);
+        assert_eq!(r.status.label(), "unverified", "reason: absent_not_ok");
+        assert!(
+            r.detail.contains("run aibd.exe setup again"),
+            "reason: words {}",
+            r.detail
+        );
+        for d in [
+            OnDisk::NotAFile,
+            OnDisk::Unknown,
+            OnDisk::Unreadable("x".into()),
+        ] {
+            assert_eq!(status(&s, &d, true), "unverified", "reason: {d:?}");
+        }
+        assert_eq!(
+            status(&s, &same, false),
+            "unsupported",
+            "reason: off_windows"
+        );
+        // never a failure: the release smoke wants selfcheck to exit 0
+        assert_eq!(
+            super::exit_code(&[starter_installed_row(&s, &other, true)]),
+            0
+        );
+    }
+
+    #[test]
+    fn the_file_is_read_without_following_a_link() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("aib-start.exe");
+        assert_eq!(read_installed(&p), OnDisk::Absent, "reason: absent");
+        std::fs::write(&p, b"MZ starter").unwrap();
+        assert_eq!(
+            read_installed(&p),
+            OnDisk::File(sha256_hex(b"MZ starter")),
+            "reason: file"
+        );
+        #[cfg(unix)]
+        {
+            let real = d.path().join("real.exe");
+            std::fs::write(&real, b"MZ starter").unwrap();
+            std::fs::remove_file(&p).unwrap();
+            std::os::unix::fs::symlink(&real, &p).unwrap();
+            assert_eq!(
+                read_installed(&p),
+                OnDisk::NotAFile,
+                "reason: link_not_followed"
+            );
+        }
     }
 }
