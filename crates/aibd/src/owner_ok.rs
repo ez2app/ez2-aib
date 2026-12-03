@@ -1368,19 +1368,13 @@ pub fn touch_plan() -> Option<(usize, Vec<u64>)> {
 }
 
 /// fc7f9 FINDING-seatopen-403 5–6: `remaining` windows now and the next moments one may open
-/// (`next_at` epoch seconds, `next_hms` this machine's clock), so the page says "18:16 one,
-/// 18:21 another" and how many are left before the button is pressed, not after.
+/// (`next_at` epoch seconds), so the page says "18:16 one, 18:21 another" and how many are left
+/// before the button is pressed, not after.
 pub(crate) fn with_plan(v: &mut serde_json::Value, plan: &(usize, Vec<u64>)) {
+    // c2f0b on 9778bccc3f M1 / L2: no clock words here (they ran `date`, which Windows does
+    // not have, twice per owner-check read); the page writes next_at in its own local time
     v["remaining"] = serde_json::json!(plan.0);
     v["next_at"] = serde_json::json!(plan.1);
-    let hms: Option<Vec<String>> = plan
-        .1
-        .iter()
-        .map(|at| crate::touch::clock_text(*at))
-        .collect();
-    if let Some(hms) = hms {
-        v["next_hms"] = serde_json::json!(hms);
-    }
 }
 
 pub(crate) fn refusal_at(why: &'static str, at: Option<u64>) -> serde_json::Value {

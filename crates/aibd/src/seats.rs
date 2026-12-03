@@ -1581,12 +1581,20 @@ struct Refusal(&'static str, &'static str);
 
 /// 400 `project_settings_changed` with what changed and the repo's name and folder (fc7f9
 /// FINDING-seatopen-settings-changed 2–3: the page fills its register form and says which file,
-/// Andy could not find where to register again and did not know what changed); the message is
-/// the one [`repo_ready`] gave before (no fingerprint was asked) or after the fingerprint.
-fn settings_changed(repo: &crate::repos::Repo, changed: &[String]) -> Response {
+/// Andy could not find where to register again and did not know what changed).
+/// `fingerprint_asked` says whether a window was spent on this open (f163c / c2f0b on 9778bccc3f
+/// M1): false before any ask ([`repo_ready`], with its words "no fingerprint was asked" kept),
+/// true when a dgrs seat's settings moved after its fingerprint.
+fn settings_changed(repo: &crate::repos::Repo, changed: &[String], asked: bool) -> Response {
+    let message = if asked {
+        "the repo's settings changed after the fingerprint (since it was registered): register it again"
+    } else {
+        "the repo's settings changed since it was registered (or could not be read): register it again; no fingerprint was asked"
+    };
     let body = serde_json::json!({
         "code": ErrorCode::InvalidRequest.as_str(),
-        "message": "the repo's settings changed since it was registered: register it again",
+        "message": message,
+        "fingerprint_asked": asked,
         "request_id": crate::guard::request_id(),
         "reason": "project_settings_changed",
         "repo": repo.name,
@@ -2691,7 +2699,7 @@ async fn repo_ready(
         // and fills its register form with the repo's name and folder
         Ok(Err("project_settings_changed")) => {
             let changed = settings_now(st, &repo).await.unwrap_or_default();
-            return Err(Box::new(settings_changed(&repo, &changed)));
+            return Err(Box::new(settings_changed(&repo, &changed, false)));
         }
         Ok(Err(why)) => {
             return Err(Box::new(
@@ -2769,7 +2777,7 @@ async fn repo_tree(
         }
         Ok(Err("project_settings_changed")) => {
             let changed = settings_now(st, &repo_again).await.unwrap_or_default();
-            Err(Box::new(settings_changed(&repo_again, &changed)))
+            Err(Box::new(settings_changed(&repo_again, &changed, asked_now)))
         }
         Ok(Err(why)) => Err(Refusal(
             why,

@@ -736,7 +736,17 @@ impl Pairing {
     /// [`limit_plan`] of this aibd's windows now: how many may open, and the next two moments.
     pub fn touch_plan(&self) -> (usize, Vec<Duration>) {
         let inner = self.lock();
-        limit_plan(&inner.touch_asks, (self.clock)(), 2)
+        let now = (self.clock)();
+        let (left, next) = limit_plan(&inner.touch_asks, now, 2);
+        // c2f0b L1 / f163c N1 on 9778bccc3f: a window open now lets none open until it closes
+        // (when is not known), and the cool-down after a no holds every one until it ends
+        if inner.touch_busy {
+            return (0, Vec::new());
+        }
+        match inner.touch_cool_until.filter(|t| now < *t) {
+            Some(t) => (0, next.into_iter().map(|w| w.max(t - now)).collect()),
+            None => (left, next),
+        }
     }
 
     /// The window [`Self::touch_gate`] let open has closed; a no starts the cool-down.
@@ -1569,6 +1579,24 @@ impl Pairing {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// c2f0b L1 / f163c N1 on 9778bccc3f: an open window leaves none and names no moment; the
+    /// cool-down after a no leaves none until it ends
+    #[test]
+    fn the_plan_counts_an_open_window_and_the_cool_down() {
+        let p = Pairing::default();
+        assert_eq!(p.touch_plan().0, RECONFIRM_SHORT_MAX, "reason: plan_fresh");
+        assert_eq!(p.window_open(), Ok(()));
+        assert_eq!(p.touch_plan(), (0, Vec::new()), "reason: plan_window_open");
+        p.window_closed(false);
+        let (left, next) = p.touch_plan();
+        assert!(
+            left == 0
+                && next.len() == 2
+                && next.iter().all(|w| *w > Duration::ZERO && *w <= TOUCH_COOL),
+            "reason: plan_cool_down {left} {next:?}"
+        );
+    }
 
     /// 3e53b 12-03 18:08: six windows in an hour (17:16:22 pairing, 17:21:04 a move, three
     /// seat opens 17:40:44 / 17:41:51 / 17:42:13, 17:50:45 a grant); at 18:04:42 none is left,

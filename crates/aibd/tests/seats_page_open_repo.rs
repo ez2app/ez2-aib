@@ -370,6 +370,15 @@ async fn a_repo_reaches_a_seat_only_through_the_owners_fingerprint() {
             "reason: changed_no_form_fill {mode} {}",
             r.body
         );
+        // f163c / c2f0b M1 on 9778bccc3f: before any ask it says so, as batch 2 did
+        assert!(
+            r.json["fingerprint_asked"] == json!(false)
+                && r.json["message"]
+                    .as_str()
+                    .is_some_and(|m| m.ends_with("no fingerprint was asked")),
+            "reason: changed_asked_unsaid {mode} {}",
+            r.body
+        );
     }
     assert_eq!(
         seats(&d.call("GET", "/api/v1/seats", None, None).await.json),

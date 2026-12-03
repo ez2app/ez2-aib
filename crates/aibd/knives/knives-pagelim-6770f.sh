@@ -49,5 +49,11 @@ k '[[/;(\d\d:\d\d) 後再打開一次 AIB/g,' '[[/;(\d\d:\d\d) 後再打開一�
 k ''\''沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab。'\'' : '\'''\''}</div>' ''\'''\'' : '\'''\''}</div>'
 # WA2 配對等待那行在 Windows 不說窗在哪找
 k '(left > 0 ? '\''(還有 '\'' + left + '\'' 秒)'\'' : '\'''\'') + '\'';沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab'\'' : kk === '\''touch_id'\''' '(left > 0 ? '\''(還有 '\'' + left + '\'' 秒)'\'' : '\'''\'') : kk === '\''touch_id'\'''
+# PL8 限流時刻只認 next_hms(Windows 沒 date 就整句空,c2f0b M1)
+k 'b && Array.isArray(b.next_at) ? b.next_at.map(' 'false ? b.next_at.map('
+# PL9 限流那句只認 retry_hms
+k 'if (rs === '\''pair_touch_limited'\'') { const t = ' 'if (rs === '\''pair_touch_limited'\'') { const t = String(b.retry_hms || '\'''\''), t0 = '
+# PA4 被撤配對的時刻只認 *_hms
+k 'H = Array.isArray(b.next_at) ? b.next_at.map(ep)' 'H = false ? b.next_at.map(ep)'
 if [ -n "$KNIFE_MISS" ]; then echo "knives-pagelim-6770f: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-pagelim-6770f: 全咬"

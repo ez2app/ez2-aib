@@ -1142,6 +1142,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(lim === '剛才確認太多次,這次沒配對成;18:16 後再打開一次 AIB' && lim0 === '剛才確認太多次,這次沒配對成;晚點再打開一次 AIB' && can.startsWith('確認視窗按了取消') && fg.startsWith('確認視窗等到時間到') && E({ reason: 'not_foreground' }) === D && E({}) === D && E({ reason: 'zz' }) === D && sb.E(null, D) === D, 'reason: pair_end_reason_words ' + lim);
     sb.L = 'en'; const en = [lim, lim0, can, fg, E({ reason: 'pair_touch_busy' }), E({ reason: 'pair_touch_cooling' })].map((t) => X.pairL(t)); sb.L = 'ja'; const ja = X.pairL(lim); sb.L = 'en';
     ok(en[0] === 'Too many confirmations just now; this pairing did not go through; open AIB again after 18:16' && en.every((t) => !/[一-鿿]/.test(t)) && !ja.includes('這次沒配對成') && ja.includes('18:16 以降にもう一度 AIB を開いてください'), 'reason: pair_end_four_languages ' + en.join(' | ') + ' | ' + ja);
+    { const x = Math.floor(Date.now() / 1000) + 900, d = new Date(x * 1000), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      ok(E({ reason: 'pair_touch_limited', retry_at: x }) === '剛才確認太多次,這次沒配對成;' + hm + ' 後再打開一次 AIB' && E({ reason: 'pair_touch_limited', retry_at: x, next_at: [x + 60] }).endsWith(';' + new Date((x + 60) * 1000).toTimeString().slice(0, 5) + ' 後再打開一次 AIB'), 'reason: pair_end_times_from_seconds'); } // c2f0b M1
     ok(ws.includes("msg: pairEndMsg(e, '這個配對已失效,請重新輸入配對碼')"), 'reason: pair_end_wired');
   }
   { // 6770f A2(c2f0b FINDINGS-andywin-nowin A2):Windows 上窗可能在後面 ⇒ 配對等待框、本人確認卡、啟動進度都說去哪找;Mac 不出
@@ -4021,6 +4023,15 @@ lateChecks.push((async () => {
     g.S.oc = { d: { touch: { remaining: 2, next_at: [], next_hms: ['18:00:00', '18:00:00'] } } };
     const l2 = g.left({ mode: 'dgrs' }); g.S.oc.d.touch = { remaining: 0, next_hms: ['18:16:23', '18:21:05'] }; const l0 = g.left({ mode: 'dgrs' }), lw = g.left({ mode: 'work' }); g.S.oc.d = {}; const ln = g.left({ mode: 'dgrs' });
     ok(l2.includes('現在還能連續按指紋 2 次(配對、搬席、加權限、登記倉、開席共用;取消或沒按也算)') && l0.includes('現在不能再按指紋,18:16 後可按 1 次,18:21 後再 1 次') && lw === '' && ln === '', 'reason: limit_left_before_pressing ' + l0);
+    { // c2f0b 9778bccc3f M1:aibd 只給秒數(Windows 沒 date、不給 *_hms)⇒ 頁面照本機時區寫,不是整句空
+      const hm = (x) => { const d = new Date(x * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+      const a1 = Math.floor(Date.now() / 1000) + 700, a2 = a1 + 282;
+      const w = g.G({ reason: 'pair_touch_limited', body: { retry_at: a1, next_at: [a1, a2] } }), w1 = g.G({ reason: 'pair_touch_limited', body: { retry_at: a1 } });
+      g.S.fpLim = null; g.see({ reason: 'pair_touch_limited', body: { retry_at: a1, next_at: [a1, a2] } });
+      g.S.oc = { d: { touch: { remaining: 0, next_at: [a1, a2] } } }; const lt = g.left({ mode: 'dgrs' });
+      ok(w.includes(',' + hm(a1) + ' 後可按 1 次,' + hm(a2) + ' 後再 1 次;') && w1.includes(',' + hm(a1) + ' 後再試') && g.btn() === hm(a1) + ' 後可再按' && lt.includes('現在不能再按指紋,' + hm(a1) + ' 後可按 1 次'), 'reason: limit_times_from_seconds ' + w + ' | ' + w1 + ' | ' + g.btn());
+      g.S.fpLim = null; T.length = 1;
+    }
     ok(ws.includes("try { r = await act(type, body); } catch (e) { fpLimSee(e); throw e; }") && ws.includes("${lim || A.busy || !pv || !A.plan || tpGrey ? 'disabled' : ''}") && ws.includes("esc(lim ? step : ") && ws.includes("${F.busy || fpLimOn() ? 'disabled' : ''}") && ws.includes('${apGrp(A)}${fpLeftHtml(A)}') && ws.includes("const lim = !A.busy && A.mode === 'dgrs' && fpLimOn();"), 'reason: limit_wired');
   }
   { // 6770f(fc7f9 FINDING-seatopen-settings-changed 1–9,Andy 17:42 / 18:21):倉設定改過 ⇒ 白話 + 變了哪些 + 錯誤卡直接給重新登記鈕(展開存哪裡、預填)

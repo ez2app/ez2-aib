@@ -24,5 +24,11 @@ kr crates/aibd/src/seats.rs '            let changed = settings_now(st, &repo).a
 kr crates/aibd/src/seats.rs '        "changed": changed,' '        "changed": changed.iter().take(0).collect::<Vec<_>>(), // knife' '--test seats_page_open_repo' a_repo_reaches_a_seat_only_through_the_owners_fingerprint
 # AS4 共用 .git/config 改了不列
 kr crates/aibd/src/seat_worktree.rs '    if registered.git_config != now.git_config {' '    if false && registered.git_config != now.git_config { // knife' --lib what_changed_names_each_file_and_the_shared_config
+# AS5 跳指紋前的拒絕說成問過指紋(f163c / c2f0b M2)
+kr crates/aibd/src/seats.rs '            return Err(Box::new(settings_changed(&repo, &changed, false)));' '            return Err(Box::new(settings_changed(&repo, &changed, true))); // knife' '--test seats_page_open_repo' a_repo_reaches_a_seat_only_through_the_owners_fingerprint
+# AL5 開著一個窗還說能按(c2f0b L1 / f163c N1)
+kr crates/aibd/src/pairing.rs '            return (0, Vec::new());' '            return (left, next); // knife' --lib the_plan_counts_an_open_window_and_the_cool_down
+# AL6 冷卻中還說能按
+kr crates/aibd/src/pairing.rs '            Some(t) => (0, next.into_iter().map(|w| w.max(t - now)).collect()),' '            Some(_t) => (left, next), // knife' --lib the_plan_counts_an_open_window_and_the_cool_down
 if [ -n "$KNIFE_MISS" ]; then echo "knives-aibd-pagelim-6770f: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-aibd-pagelim-6770f: 全咬"
