@@ -143,6 +143,12 @@ async fn only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running(
             "reason: {name} refused ({code}): {out}"
         );
         assert!(!out.contains("\"quitting\""), "reason: {name} not quitting");
+        // aibd keeps answering while it stops its sessions: the ask itself is what must not happen
+        assert_eq!(
+            aibd::quit::times_asked(),
+            0,
+            "reason: {name} never asked aibd to quit"
+        );
         assert!(
             tokio::task::spawn_blocking(move || alive(addr))
                 .await
@@ -157,6 +163,7 @@ async fn only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running(
         .await
         .unwrap();
     assert_eq!(code, 202, "reason: page_accepted {out}");
+    assert_eq!(aibd::quit::times_asked(), 1, "reason: the_page_asked_once");
     assert!(
         out.contains("\"quitting\":true"),
         "reason: page_answer {out}"

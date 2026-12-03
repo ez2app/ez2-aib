@@ -28,9 +28,19 @@ pub async fn asked() {
     ASKED.notified().await;
 }
 
+/// How many times [`ask`] ran in this process: a test of a real aibd sees that no refused caller
+/// asked, where "aibd still answers" cannot (it serves until its sessions have stopped).
+static ASKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Wake every server waiting in [`asked`].
 pub fn ask() {
+    ASKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     ASKED.notify_waiters();
+}
+
+/// [`ask`]'s count so far in this process.
+pub fn times_asked() -> u64 {
+    ASKS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// How a pairing is named in the log: the first 8 bytes of its digest (the credential is never
