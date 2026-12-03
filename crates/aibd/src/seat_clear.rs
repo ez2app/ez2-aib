@@ -250,24 +250,6 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
     let ticket = body.get("ticket").and_then(Value::as_str);
     let asker = format!("page:{}", hex8(&page.digest));
     let gate = crate::repos::GateAct::Clear;
-    // a key already used is answered by its claim below (a replay of a done clear has no handoff
-    // left to check); only a new one is checked before the window
-    let (store, scope, k) = (
-        st.store.clone(),
-        format!("act {KIND} {}", hex8(&page.digest)),
-        key.to_owned(),
-    );
-    let used = tokio::task::spawn_blocking(move || store.idem_peek(&scope, &k)).await;
-    let used = matches!(used, Ok(Ok(Some(_))));
-    if !used {
-        if let Err((s, c, m)) = preflight(&st, seat_id, asked_at).await {
-            return refuse(s, c, &m);
-        }
-    }
-    if let Some(r) = crate::repos::dgrs_restart_gate(&st, seat_id, ticket, asker, gate, None).await
-    {
-        return r;
-    }
     let mut rest = body.clone();
     if let Some(o) = rest.as_object_mut() {
         o.remove("idem_key");
@@ -278,23 +260,37 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
         key: key.to_owned(),
         request: crate::idem::request_digest(&rest),
     };
+    // a key already used is answered from its row first, read only: a replay of a done clear
+    // (whose handoff is used up) or a conflict asks no window and checks nothing again (3e53b
+    // 19:0x); the claim below still decides a key that comes in between
+    let (store, k) = (st.store.clone(), idem.clone());
+    let seen = tokio::task::spawn_blocking(move || store.idem_peek(&k.scope, &k.key)).await;
+    match seen {
+        Ok(Ok(None)) => {}
+        Ok(Ok(Some((request, status, response)))) => {
+            return used_key_answer(request == idem.request, status, response)
+        }
+        _ => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not cleared"),
+    }
+    if let Err((s, c, m)) = preflight(&st, seat_id, asked_at).await {
+        return refuse(s, c, &m);
+    }
+    if let Some(r) = crate::repos::dgrs_restart_gate(&st, seat_id, ticket, asker, gate, None).await
+    {
+        return r;
+    }
     let (store, k) = (st.store.clone(), idem.clone());
     let claim =
         tokio::task::spawn_blocking(move || store.idem_claim(&k, &crate::sessions::now_rfc3339()))
             .await;
     match claim {
         Ok(Ok(IdemClaim::Fresh)) => {}
-        Ok(Ok(IdemClaim::Replay { response, .. })) => {
-            let mut again = response;
-            again["replayed"] = json!(true);
-            return Json(again).into_response();
+        Ok(Ok(IdemClaim::Replay { status, response })) => {
+            return used_key_answer(true, status, response)
         }
-        Ok(Ok(IdemClaim::Conflict | IdemClaim::InProgress)) => {
-            return refuse(
-                StatusCode::CONFLICT,
-                "idempotency_conflict",
-                "this idem_key was used for another clear, or that clear is still running",
-            )
+        Ok(Ok(IdemClaim::Conflict)) => return used_key_answer(false, 0, Value::Null),
+        Ok(Ok(IdemClaim::InProgress)) => {
+            return used_key_answer(true, aib_store::IN_PROGRESS, Value::Null)
         }
         _ => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not cleared"),
     }
@@ -311,6 +307,21 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
         Ok(v) => Json(v).into_response(),
         Err((s, c, m)) => refuse(s, c, &m),
     }
+}
+
+/// The answer to a key already used: its first answer again, or a conflict when it was used for
+/// another clear or that clear still runs.
+fn used_key_answer(same_request: bool, status: u16, response: Value) -> Response {
+    if !same_request || status == aib_store::IN_PROGRESS {
+        return refuse(
+            StatusCode::CONFLICT,
+            "idempotency_conflict",
+            "this idem_key was used for another clear, or that clear is still running",
+        );
+    }
+    let mut again = response;
+    again["replayed"] = json!(true);
+    Json(again).into_response()
 }
 
 /// What a clear needs, read and checked: refused here, nothing is stopped or written. Run before
