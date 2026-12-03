@@ -14,4 +14,13 @@ python3 -I scripts/knife.py crates/aibd/src/ctl.rs \
   '        if ran_out && shortcut {' '        if ran_out && shortcut && false {' \
   --expect-fail shortcut_stops_after_its_first_unredeemed_code \
   -- cargo test -p aibd --locked --bin aibd shortcut_stops_after_its_first_unredeemed_code
-echo "KNIVES-OK nowin-pair 4"
+pairing() {
+  python3 -I scripts/knife.py crates/aibd/src/pairing.rs "$1" "$2" \
+    --expect-fail pairing::tests::touch_failure_only_belongs_to_the_revoked_credential \
+    -- cargo test -p aibd --locked --lib pairing::tests::touch_failure_only_belongs_to_the_revoked_credential
+}
+pairing '.is_some_and(|value| bool::from(value.ct_eq(&digest)))' \
+  '.is_some_and(|value| true | bool::from(value.ct_eq(&digest)))'
+pairing '                pair.touch_failure = Some(reason);' \
+  '                pair.touch_failure = if false { Some(reason) } else { None };'
+echo "KNIVES-OK nowin-pair 6"
