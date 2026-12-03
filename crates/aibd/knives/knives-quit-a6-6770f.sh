@@ -58,8 +58,12 @@ k 'if (!winding) { if (!Q.ended) Q.heard = null; return; }' 'if (true) { if (!Q.
 # QW2 答得到又沒說 quitting 仍留 heard(睡眠喚醒 / 換版重啟時整頁誤換成已結束;fc7f9 L1)
 k 'if (!winding) { if (!Q.ended) Q.heard = null; return; }' 'if (!winding) { return; }'
 # QW3 aibd 沒在結束時 health 也說 quitting(其他分頁一直等、之後斷線誤換卡)
-python3 -I scripts/knife.py crates/aibd/src/api.rs '        "quitting": crate::quit::times_asked() > 0,' '        "quitting": true || crate::quit::times_asked() > 0, // knife' \
+python3 -I scripts/knife.py crates/aibd/src/api.rs '        "quitting": crate::quit::quitting(),' '        "quitting": true || crate::quit::quitting(), // knife' \
   --expect-fail only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running \
   -- cargo test -p aibd --locked --test quit_api only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS api.rs: quitting" >&2; }
+# QW4 quitting 回 false(問過一次後又說沒在結束;3e53b 條件 4)
+python3 -I scripts/knife.py crates/aibd/src/quit.rs '    times_asked() > 0' '    times_asked() > 1 // knife' \
+  --expect-fail quit::tests::a_waiting_server_is_woken_and_a_later_one_is_not \
+  -- cargo test -p aibd --locked --lib quit::tests::a_waiting_server_is_woken_and_a_later_one_is_not || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS quit.rs: quitting one way" >&2; }
 if [ -n "$KNIFE_MISS" ]; then echo "knives-quit-a6-6770f: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-quit-a6-6770f: 全咬"

@@ -239,7 +239,7 @@ async fn health() -> Json<serde_json::Value> {
         // 結束 AIB(f163c / ebab8 12-04 00:16): a page asked aibd to quit and it is winding down
         // (it serves until its sessions have stopped). Other tabs that heard of the quit keep
         // waiting for the end while this is true; a bool, nothing about who asked
-        "quitting": crate::quit::times_asked() > 0,
+        "quitting": crate::quit::quitting(),
     }))
 }
 
