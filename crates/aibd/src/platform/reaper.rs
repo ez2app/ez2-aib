@@ -30,6 +30,20 @@ pub fn use_exe(exe: PathBuf) {
     }
 }
 
+/// The program to start seats through: on Linux `/proc/self/exe`, which still runs this
+/// very aibd after its file is replaced or deleted (an update), where the path
+/// `current_exe` read would then be `… (deleted)` or another version (f163c #910 L1).
+/// Elsewhere `current_exe`.
+pub fn own_exe() -> Option<PathBuf> {
+    if cfg!(target_os = "linux") {
+        return Some(PathBuf::from(LINUX_SELF_EXE));
+    }
+    std::env::current_exe().ok()
+}
+
+/// What [`own_exe`] gives on Linux.
+const LINUX_SELF_EXE: &str = "/proc/self/exe";
+
 /// The program seats are started through, if any.
 pub fn exe() -> Option<&'static Path> {
     EXE.get().map(PathBuf::as_path)
@@ -429,6 +443,18 @@ impl Pending {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// f163c #910 L1: on Linux the reaper program is `/proc/self/exe`, never the path read
+    /// at start (which an update turns into `… (deleted)`); elsewhere this program's path.
+    #[test]
+    fn the_reaper_program_is_proc_self_exe_on_linux() {
+        let exe = own_exe().expect("own exe");
+        if cfg!(target_os = "linux") {
+            assert_eq!(exe, Path::new("/proc/self/exe"));
+        } else {
+            assert_eq!(Some(exe), std::env::current_exe().ok());
+        }
+    }
 
     #[test]
     fn on_only_when_set_and_read_back_as_one() {

@@ -272,7 +272,7 @@ fn main() -> ExitCode {
 
 async fn run() -> ExitCode {
     // Linux (3e53b REVIEW-subreaper r1 乙): seats start through this program as their reaper
-    if let Ok(exe) = std::env::current_exe() {
+    if let Some(exe) = platform::reaper::own_exe() {
         platform::reaper::use_exe(exe);
     }
     let cfg = match Config::from_lookup(|k| std::env::var(k).ok(), platform::default_data_dir()) {
