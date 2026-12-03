@@ -107,6 +107,21 @@ fn dirty(root: &Path, cut: &[String]) -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// The knife scripts start with `umask 022` (S88: self-hosted runners start at 077); the
+/// baseline runs under the same mode (3e53b N2). The rest of a script's preamble (`export`, `cd`)
+/// is not applied: [`run`] says so.
+pub fn command(cmd: &[String]) -> Command {
+    if cfg!(unix) {
+        let mut c = Command::new("sh");
+        c.args(["-c", "umask 022 && exec \"$0\" \"$@\""]).args(cmd);
+        c
+    } else {
+        let mut c = Command::new(&cmd[0]);
+        c.args(&cmd[1..]);
+        c
+    }
+}
+
 fn usage() -> u8 {
     eprintln!("usage: aib-xtask knife-baseline [--root ROOT] SCRIPT...");
     2
@@ -143,13 +158,14 @@ pub fn run(args: &[String]) -> u8 {
             return 2;
         }
     }
+    println!("KNIFE-BASELINE note: umask 022 as the scripts set; their own export / cd lines are not applied");
     let mut red = 0;
     for (cmd, need) in &p.commands {
         let line = cmd.join(" ");
-        let Some((prog, rest)) = cmd.split_first() else {
+        if cmd.is_empty() {
             continue;
-        };
-        let why = match Command::new(prog).args(rest).current_dir(root).output() {
+        }
+        let why = match command(cmd).current_dir(root).output() {
             Ok(o) => {
                 let mut text = String::from_utf8_lossy(&o.stdout).into_owned();
                 text.push_str(&String::from_utf8_lossy(&o.stderr));
@@ -250,6 +266,21 @@ mod tests {
         assert!(
             judge(true, "running 0 tests\ntest result: ok. 0 passed", &t).is_some(),
             "reason: never_ran"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_baseline_runs_under_the_scripts_umask() {
+        let cmd: Vec<String> = ["sh", "-c", "umask"]
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        let o = command(&cmd).output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&o.stdout).trim(),
+            "0022",
+            "reason: umask_022"
         );
     }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-xtask knife-baseline knives KB1-KB5 (08de5 12-03; ebab8 16:33: a knife "bites" only against a command that is green
+# aib-xtask knife-baseline knives KB1-KB6 (08de5 12-03; ebab8 16:33: a knife "bites" only against a command that is green
 # with no knife in, the 12-03 logtail 7/7 that bit a test already red).
 # Run by the "aib-xtask knives (macOS)" step in aibd.yml (one line runs xtask/knives/*.sh).
 # Run from the repo root. Each knife must turn its own test red.
@@ -28,4 +28,8 @@ kb '            .filter(|k| crate::knife_precheck::written_in(&k.at) == s)' \
 kb '        if mine.is_empty() {' \
    '        if false && mine.is_empty() { // knife' \
    a_script_with_no_knife_or_an_unknown_word_is_refused
-echo "KNIVES-OK baseline 5"
+# KB6 (3e53b N2) the baseline runs under the caller's umask, not the scripts' 022
+kb '        c.args(["-c", "umask 022 && exec \"$0\" \"$@\""]).args(cmd);' \
+   '        c.args(["-c", "umask 077 && exec \"$0\" \"$@\""]).args(cmd); // knife' \
+   the_baseline_runs_under_the_scripts_umask
+echo "KNIVES-OK baseline 6"
