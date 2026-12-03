@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-knives
-# HK1-HK8, HK19, HL1-HL7, HL10-HL12, HL15 (6770f 12-02, ebab8 13:14 乙 / 13:24; 3e53b 12:53 二-四, f163c 13:14): the health block is let out of the
+# HK1-HK8, HK19, HL1-HL7, HL10-HL12, HL15-HL17 (6770f 12-02, ebab8 13:14 乙 / 13:24; 3e53b 12:53 二-四, f163c 13:14): the health block is let out of the
 # cf-only guard only for the host policy's name, in the R5B shape, behind the policy's readers; the policy takes one
 # name and only public single IPv4 addresses. Each knife, put in, must turn its test red. Run from the repo root.
 set -eo pipefail
@@ -74,18 +74,26 @@ st '            for h in health_guarded_lines(true) {' \
    '            for h in health_guarded_lines(false) { // knife' \
    the_health_block_keeps_one_access_log_of_one_shape_and_no_other_log_is_let_in
 # HL10 (6770f 12-03, 3e53b / c2f0b M2) a log already there looked at without its link count (a hard link to another file passes)
-st '        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '"'"'%U:%G %a %h'"'"' -- \"$f\")\" != '"'"'{user}:{group} 640 1'"'"' ]; then echo \"health log $f is not a plain {user}:{group} 0640 file with one link; nothing was changed\" >&2; exit 1; fi"' \
-   '        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '"'"'%U:%G %a'"'"' -- \"$f\")\" != '"'"'{user}:{group} 640'"'"' ]; then echo \"health log $f is not a plain {user}:{group} 0640 file with one link; nothing was changed\" >&2; exit 1; fi" // knife' \
+st '        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '"'"'%u:%g %a %h'"'"' -- \"$f\")\" != \"{uid}:{gid} 640 1\" ]; then echo \"health log $f is not a plain file of {uid}:{gid}, 0640, one link; nothing was changed\" >&2; exit 1; fi"' \
+   '        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '"'"'%u:%g %a'"'"' -- \"$f\")\" != \"{uid}:{gid} 640\" ]; then echo \"health log $f is not a plain file of {uid}:{gid}, 0640, one link; nothing was changed\" >&2; exit 1; fi" // knife' \
    the_health_log_is_made_caddys_before_a_root_validate_and_only_when_kept
 # HL11 the log made Caddy's for a configuration that keeps no health log
 st '    caddyfile.contains(HEALTH_LOG_FILE).then(|| {' \
    '    Some(()).map(|_| { let _ = caddyfile; // knife' \
    the_health_log_is_made_caddys_before_a_root_validate_and_only_when_kept
 # HL12 (6770f 12-03, 3e53b / c2f0b M1) the missing log made by root instead of Caddy's user
-st '            "f={HEALTH_LOG_FILE}; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u {u} -- sh -c '"'"'umask 037; : >> \"$1\"'"'"' sh \"$f\" || exit 1; fi; {}",' \
-   '            "f={HEALTH_LOG_FILE}; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then sh -c '"'"'umask 037; : >> \"$1\"'"'"' sh \"$f\" || exit 1; fi; {}", // knife' \
+st '            "f={HEALTH_LOG_FILE}; u=$(id -u {u}) && g=$(id -g {u}) || {{ echo \"no {u} account in the entry; nothing was changed\" >&2; exit 1; }}; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u {u} -- sh -c '"'"'umask 037; : >> \"$1\"'"'"' sh \"$f\" || exit 1; fi; {}",' \
+   '            "f={HEALTH_LOG_FILE}; u=$(id -u {u}) && g=$(id -g {u}) || {{ echo \"no {u} account in the entry; nothing was changed\" >&2; exit 1; }}; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then sh -c '"'"'umask 037; : >> \"$1\"'"'"' sh \"$f\" || exit 1; fi; {}", // knife' \
    the_health_log_is_made_caddys_before_a_root_validate_and_only_when_kept
 # HL15 (c2f0b N2, 12-03) a log already there looked at through its link (no -L refusal and stat following the link)
-st '        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '"'"'%U:%G %a %h'"'"' -- \"$f\")\" != '"'"'{user}:{group} 640 1'"'"' ]; then echo \"health log $f is not a plain {user}:{group} 0640 file with one link; nothing was changed\" >&2; exit 1; fi"' \
-   '        "if [ ! -f \"$f\" ] || [ \"$(stat -L -c '"'"'%U:%G %a %h'"'"' -- \"$f\")\" != '"'"'{user}:{group} 640 1'"'"' ]; then echo \"health log $f is not a plain {user}:{group} 0640 file with one link; nothing was changed\" >&2; exit 1; fi" // knife' \
+st '        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '"'"'%u:%g %a %h'"'"' -- \"$f\")\" != \"{uid}:{gid} 640 1\" ]; then echo \"health log $f is not a plain file of {uid}:{gid}, 0640, one link; nothing was changed\" >&2; exit 1; fi"' \
+   '        "if [ ! -f \"$f\" ] || [ \"$(stat -L -c '"'"'%u:%g %a %h'"'"' -- \"$f\")\" != \"{uid}:{gid} 640 1\" ]; then echo \"health log $f is not a plain file of {uid}:{gid}, 0640, one link; nothing was changed\" >&2; exit 1; fi" // knife' \
+   the_health_log_is_made_caddys_before_a_root_validate_and_only_when_kept
+# HL16 (pv15, c2f0b c1355 N1) the owner compared by name again (two unnamed uids both print UNKNOWN)
+st '        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '"'"'%u:%g %a %h'"'"' -- \"$f\")\" != \"{uid}:{gid} 640 1\" ]; then echo \"health log $f is not a plain file of {uid}:{gid}, 0640, one link; nothing was changed\" >&2; exit 1; fi"' \
+   '        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '"'"'%U:%G %a %h'"'"' -- \"$f\")\" != \"{uid}:{gid} 640 1\" ]; then echo \"health log $f is not a plain file of {uid}:{gid}, 0640, one link; nothing was changed\" >&2; exit 1; fi" // knife' \
+   the_health_log_is_made_caddys_before_a_root_validate_and_only_when_kept
+# HL17 (pv15) no caddy account in the entry and the look goes on with empty numbers
+st '            "f={HEALTH_LOG_FILE}; u=$(id -u {u}) && g=$(id -g {u}) || {{ echo \"no {u} account in the entry; nothing was changed\" >&2; exit 1; }}; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u {u} -- sh -c '"'"'umask 037; : >> \"$1\"'"'"' sh \"$f\" || exit 1; fi; {}",' \
+   '            "f={HEALTH_LOG_FILE}; u=$(id -u {u}) && g=$(id -g {u}) || true; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u {u} -- sh -c '"'"'umask 037; : >> \"$1\"'"'"' sh \"$f\" || exit 1; fi; {}", // knife' \
    the_health_log_is_made_caddys_before_a_root_validate_and_only_when_kept

@@ -2232,15 +2232,8 @@ mod tests {
             (uid, gid),
             "reason: test_file_is_ours_by_number"
         );
-        // the names the check compares are the ones `stat` itself prints for that owner
-        let o = std::process::Command::new("stat")
-            .args(["-c", "%U %G", "--"])
-            .arg(&names)
-            .output()
-            .unwrap();
-        let o = String::from_utf8(o.stdout).unwrap();
-        let (user, group) = o.trim().split_once(' ').unwrap();
-        let (user, group) = (user.to_owned(), group.to_owned());
+        // the check compares numbers (pv15, c2f0b c1355 N1): no name is looked up at all
+        let (user, group) = (uid.to_string(), gid.to_string());
         let look = |f: &std::path::Path, user: &str| {
             let script = format!(
                 "f='{}'; {}",
@@ -2276,7 +2269,7 @@ mod tests {
         // a file of another owner than the one asked for (in the entry: root's, as a root
         // validate leaves it, when caddy is asked for); the test may itself run as root
         assert_eq!(
-            look(&ok, &format!("{user}-other")).0,
+            look(&ok, &uid.wrapping_add(1).to_string()).0,
             Some(1),
             "reason: other_owner_refused"
         );

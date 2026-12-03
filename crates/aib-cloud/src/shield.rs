@@ -95,18 +95,21 @@ pub fn health_log_prepare(caddyfile: &str) -> Option<String> {
     caddyfile.contains(HEALTH_LOG_FILE).then(|| {
         let u = HEALTH_LOG_USER;
         alloc::format!(
-            "f={HEALTH_LOG_FILE}; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u {u} -- sh -c 'umask 037; : >> \"$1\"' sh \"$f\" || exit 1; fi; {}",
-            health_log_check(u, u)
+            "f={HEALTH_LOG_FILE}; u=$(id -u {u}) && g=$(id -g {u}) || {{ echo \"no {u} account in the entry; nothing was changed\" >&2; exit 1; }}; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u {u} -- sh -c 'umask 037; : >> \"$1\"' sh \"$f\" || exit 1; fi; {}",
+            health_log_check("$u", "$g")
         )
     })
 }
 
-/// The look at `$f` [`health_log_prepare`] ends with: not a link, a plain file, owned by
-/// `user:group`, mode 0640, one link; else a reason on stderr and exit 1. `stat` without `-L`
-/// reads the name itself, never what a link points at.
-pub fn health_log_check(user: &str, group: &str) -> String {
+/// The look at `$f` [`health_log_prepare`] ends with: not a link, a plain file, owned by the
+/// numbers `uid:gid`, mode 0640, one link; else a reason on stderr and exit 1. `stat` without
+/// `-L` reads the name itself, never what a link points at. The owner is compared by number,
+/// never by name (c2f0b c1355 N1, pv15): two uids without a name both print `UNKNOWN`, and a
+/// name compare would take the one for the other. `uid` / `gid` go inside double quotes:
+/// numbers, or the shell's own `$u` / `$g` that [`health_log_prepare`] sets from `id`.
+pub fn health_log_check(uid: &str, gid: &str) -> String {
     alloc::format!(
-        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '%U:%G %a %h' -- \"$f\")\" != '{user}:{group} 640 1' ]; then echo \"health log $f is not a plain {user}:{group} 0640 file with one link; nothing was changed\" >&2; exit 1; fi"
+        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '%u:%g %a %h' -- \"$f\")\" != \"{uid}:{gid} 640 1\" ]; then echo \"health log $f is not a plain file of {uid}:{gid}, 0640, one link; nothing was changed\" >&2; exit 1; fi"
     )
 }
 
@@ -1377,7 +1380,7 @@ mod tests {
         let prep = health_log_prepare(&g).expect("reason: prep_with_log");
         assert_eq!(
             prep,
-            "f=/var/log/caddy/ez2-health.log; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u caddy -- sh -c 'umask 037; : >> \"$1\"' sh \"$f\" || exit 1; fi; if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '%U:%G %a %h' -- \"$f\")\" != 'caddy:caddy 640 1' ]; then echo \"health log $f is not a plain caddy:caddy 0640 file with one link; nothing was changed\" >&2; exit 1; fi",
+            "f=/var/log/caddy/ez2-health.log; u=$(id -u caddy) && g=$(id -g caddy) || { echo \"no caddy account in the entry; nothing was changed\" >&2; exit 1; }; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u caddy -- sh -c 'umask 037; : >> \"$1\"' sh \"$f\" || exit 1; fi; if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '%u:%g %a %h' -- \"$f\")\" != \"$u:$g 640 1\" ]; then echo \"health log $f is not a plain file of $u:$g, 0640, one link; nothing was changed\" >&2; exit 1; fi",
             "reason: prep_shape"
         );
         // root makes, chowns, chmods nothing in Caddy's folder (3e53b / c2f0b M1)
