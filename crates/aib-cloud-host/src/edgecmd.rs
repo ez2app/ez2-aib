@@ -215,6 +215,14 @@ fn plan_notes() -> Vec<String> {
     ]
 }
 
+/// What a `--check` that is not clean says last, and the usage line too (ebab8 12-03 12:55, 3e53b
+/// 12:50): under plan A (Andy 12-02 04:46 / 10:07) the edge keeps 80 / 443 open to everyone and
+/// the Cloudflare-only rule sits in every platform block (`edge shield`), because a firewall rule
+/// cannot see the name asked for and would drop a customer's own domain and its certificate
+/// checks. So this firewall set is left off on purpose there, and its non-zero check is expected:
+/// never wire it into monitoring as a regression.
+pub const ROUTE_A_NOTE: &str = "plan A: the edge firewall keeps 80 / 443 open on purpose and the guard is in each platform block (edge shield --check); a non-zero cf-only check is expected there, not a regression";
+
 /// `edge cf-only`: the plan (or the read-back) from what was read on the host. A fetched
 /// list that fails the check is refused, never replaced by the built-in one behind the
 /// person's back; one that differs from the built-in one gives no steps (rc 2) until
@@ -245,10 +253,13 @@ pub fn cf_only(
     now.extend(cfonly::readback(fw.unwrap_or_default(), &ranges));
     if opts.check {
         let rc = u8::from(!now.is_empty());
-        let doc = json!({
+        let mut doc = json!({
             "check": "edge cf-only", "ok": now.is_empty(), "found": now, "source": source,
             "added_to_builtin": added, "dropped_from_builtin": dropped,
         });
+        if rc != 0 {
+            doc["note"] = json!(ROUTE_A_NOTE);
+        }
         return Ok((doc, rc));
     }
     // c477a N2: the plan edits the edge's own file; it does not make one
@@ -284,7 +295,9 @@ pub fn cf_only(
 }
 
 fn cmd_cf_only(args: &[String]) -> Result<u8, String> {
-    let usage = "edge cf-only --plan | --check [--builtin] [--accept-diff] [--fw <file>]";
+    let usage = format!(
+        "edge cf-only --plan | --check [--builtin] [--accept-diff] [--fw <file>]\n({ROUTE_A_NOTE})"
+    );
     let mut fw_path = format!("/etc/pve/firewall/{}.fw", aib_cloud::site::EDGE_CT);
     let (mut plan, mut opts) = (false, CfOpts::default());
     let mut it = args.iter();
@@ -384,7 +397,7 @@ fn shield_body(
 }
 
 pub fn cmd(args: &[String]) -> Result<u8, String> {
-    let usage = "edge domain preflight <name> --ip <our ipv4> | edge domain add|rm <site> <name> [--ip <our ipv4>] --plan | edge cf-only --plan | --check [--builtin] [--accept-diff] [--fw <file>] | edge shield --check | --apply";
+    let usage = format!("edge domain preflight <name> --ip <our ipv4> | edge domain add|rm <site> <name> [--ip <our ipv4>] --plan | edge cf-only --plan | --check [--builtin] [--accept-diff] [--fw <file>] | edge shield --check | --apply\n(cf-only: {ROUTE_A_NOTE})");
     if args.first().map(String::as_str) == Some("cf-only") {
         return cmd_cf_only(&args[1..]);
     }
@@ -394,7 +407,10 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
     if args.first().map(String::as_str) != Some("domain") {
         return Err(usage.to_owned());
     }
-    let sub = args.get(1).map(String::as_str).ok_or(usage)?;
+    let sub = args
+        .get(1)
+        .map(String::as_str)
+        .ok_or_else(|| usage.clone())?;
     let mut positional: Vec<&str> = Vec::new();
     let mut ip: Option<&str> = None;
     let mut plan_only = false;
@@ -613,6 +629,18 @@ mod tests {
         open.pct_config = Some(format!("{EDGE_CFG}net1: name=eth1,bridge=vmbr0\n"));
         let (doc, rc) = cf_only(&mut again, CHECK, &open).unwrap();
         assert_eq!((rc, doc["found"].clone()), (1, json!(["nic_firewall_off"])));
+        // not clean: the plan A note is the last word (ebab8 12-03 12:55); clean: no note
+        assert_eq!(
+            doc["note"],
+            json!(ROUTE_A_NOTE),
+            "reason: note_when_not_clean"
+        );
+        let (clean, rc) = cf_only(&mut again, CHECK, &facts(text)).unwrap();
+        assert_eq!(
+            (rc, clean.get("note")),
+            (0, None),
+            "reason: no_note_when_clean"
+        );
         // the built-in list never fetches
         let mut none = Fake(Err("offline".into()), 0);
         let builtin = CfOpts {

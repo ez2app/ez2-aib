@@ -594,6 +594,62 @@ pub async fn read(st: AppState, page: PageAccess, body: Value) -> Response {
     read_as(st, me, with_body, body).await
 }
 
+/// How many times message_read / message_done write a row other writes keep moving.
+const MOVE_TRIES: usize = 3;
+
+/// A row message_read moves to read: queued or delivered.
+fn open_to_read(r: &MessageRow) -> bool {
+    matches!(status_of(r), Some(Status::Queued | Status::Delivered))
+}
+
+/// A row another write moved on that message_read reads again: still open to be read, and one
+/// this reader reads (a host seat the owner's rows only).
+fn read_again(host: bool, r: &MessageRow) -> bool {
+    open_to_read(r) && (!host || host_reads_row(r))
+}
+
+/// The fields mail_nudge writes on an unread row at a turn end (mail_nudge::named_item).
+const NUDGE_FIELDS: [&str; 2] = ["nudged", "nudged_at"];
+
+/// A row another write moved on that message_done closes again: that write was mail_nudge's
+/// mark alone, the row as the closer saw it in every other field (3e53b REVIEW-pv15-msgread L1,
+/// ebab8 11:40: a wider rule would let a later write that keeps the status, a draft edit, a
+/// hold, a priority, be closed over without a 409); anything else between is the closer's 409.
+fn done_again(seen: &MessageRow, r: &MessageRow) -> bool {
+    let rest = |m: &Map<String, Value>| {
+        m.iter()
+            .filter(|(k, _)| !NUDGE_FIELDS.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    rest(&seen.item) == rest(&r.item)
+}
+
+/// Write `item` (made from `row`) at the revision `row` was read at. When another write moved
+/// the row on and `again` holds for the row as it is now, `make` makes the item again from
+/// there and it is written at the new revision, [`MOVE_TRIES`] writes at most (as seat_send
+/// settle_row does for the deliverer). Otherwise what the store said stands: the row written,
+/// missing, or stale with the row as it is now.
+fn write_again(
+    db: &MessageDb,
+    mut row: MessageRow,
+    mut item: Map<String, Value>,
+    now: &str,
+    make: impl Fn(&MessageRow) -> Option<Map<String, Value>>,
+    again: impl Fn(&MessageRow) -> bool,
+) -> aib_store::Result<Updated> {
+    for _ in 1..MOVE_TRIES {
+        match db.update(&row.message_id, row.rev, item, now)? {
+            Updated::Stale(cur) if again(&cur) => match make(&cur) {
+                Some(i) => (row, item) = (*cur, i),
+                None => return Ok(Updated::Stale(cur)),
+            },
+            u => return Ok(u),
+        }
+    }
+    db.update(&row.message_id, row.rev, item, now)
+}
+
 /// [`read`] for the receiver `me` (a page key or `seat:<seat id>`).
 pub async fn read_as(st: AppState, me: String, with_body: bool, body: Value) -> Response {
     let (Some(thread_id), Some(upto)) = (
@@ -645,27 +701,36 @@ pub async fn read_as(st: AppState, me: String, with_body: bool, body: Value) -> 
         }
         _ => return internal("messages not read"),
     };
-    let mut moved = Vec::new();
-    for r in rows {
-        if !matches!(status_of(&r), Some(Status::Queued | Status::Delivered)) {
-            continue;
+    // the rows written in one blocking task; the answer's row is the one this read wrote, or
+    // the row as it is after the writes (not the one read before them)
+    let (db, m, now, upto_id) = (
+        st.messages.clone(),
+        me.clone(),
+        crate::sessions::now_rfc3339(),
+        last.message_id.clone(),
+    );
+    let written = tokio::task::spawn_blocking(move || {
+        let make = |r: &MessageRow| move_row(r, &m, Status::Read, None, None, (None, None)).ok();
+        // a row another write moved since it was read: when that write left it still open to be
+        // read (the deliverer's queued -> delivered, #913 Pro 13: 200 but still queued) and this
+        // reader still reads it, it is read again from where it is now; a row that write closed
+        // or read stays as that write left it
+        let again = |r: &MessageRow| read_again(host, r);
+        let mut moved = Vec::new();
+        for r in rows.into_iter().filter(open_to_read) {
+            let Some(item) = make(&r) else { continue };
+            if let Ok(Updated::Done(after)) = write_again(&db, r, item, &now, make, again) {
+                moved.push(*after);
+            }
         }
-        let Ok(item) = move_row(&r, &me, Status::Read, None, None, (None, None)) else {
-            continue;
+        let now_row = match moved.iter().find(|r| r.message_id == upto_id) {
+            Some(r) => Some(r.clone()),
+            None => db.get(&upto_id).ok().flatten(),
         };
-        let (db, id, rev, now) = (
-            st.messages.clone(),
-            r.message_id.clone(),
-            r.rev,
-            crate::sessions::now_rfc3339(),
-        );
-        // a row another write moved since it was read stays as that write left it
-        if let Ok(Ok(Updated::Done(after))) =
-            tokio::task::spawn_blocking(move || db.update(&id, rev, item, &now)).await
-        {
-            moved.push(*after);
-        }
-    }
+        (moved, now_row)
+    })
+    .await;
+    let (moved, now_row) = written.unwrap_or_default();
     // a shared conversation's mark stays the timeline's
     let keep_mark = !shared;
     let (db, t, m, u) = (
@@ -692,10 +757,7 @@ pub async fn read_as(st: AppState, me: String, with_body: bool, body: Value) -> 
             moved.clone(),
         )
         .await;
-    let last = moved
-        .into_iter()
-        .find(|r| r.message_id == last.message_id)
-        .unwrap_or(last);
+    let last = now_row.unwrap_or(last);
     Json(json!({
         "message": object(&last, &me, with_body),
         "read": n,
@@ -785,17 +847,38 @@ pub async fn done_as(st: AppState, me: String, with_body: bool, body: Value) -> 
         tokio::task::spawn_blocking(move || evidence::classify(&me2, ev2.as_deref(), &probe))
             .await
             .unwrap_or((None, None));
-    let item = match move_row(&row, &me, Status::Done, why, evidence, evidence_ref) {
+    let item = match move_row(&row, &me, Status::Done, why, evidence, evidence_ref.clone()) {
         Ok(i) => i,
         Err(r) => return *r,
     };
-    let (db, i, rev, now) = (
+    // the revision the closer gave was the row's; a write between that check and this one that
+    // left the row in the status the closer saw (mail_nudge marks unread rows at a turn end) is
+    // not the closer's conflict: the close is made again on the row as it is now. Any other
+    // write (the row read, closed, failed) stays the 409 it was.
+    let (db, now, me2) = (
         st.messages.clone(),
-        row.message_id.clone(),
-        row.rev,
         crate::sessions::now_rfc3339(),
+        me.clone(),
     );
-    let after = match tokio::task::spawn_blocking(move || db.update(&i, rev, item, &now)).await {
+    let (why2, ev3) = (why.map(str::to_owned), evidence.map(str::to_owned));
+    let seen = row.clone();
+    let after = match tokio::task::spawn_blocking(move || {
+        let make = |r: &MessageRow| {
+            move_row(
+                r,
+                &me2,
+                Status::Done,
+                why2.as_deref(),
+                ev3.as_deref(),
+                evidence_ref.clone(),
+            )
+            .ok()
+        };
+        let again = |r: &MessageRow| done_again(&seen, r);
+        write_again(&db, row, item, &now, make, again)
+    })
+    .await
+    {
         Ok(Ok(Updated::Done(a))) => *a,
         Ok(Ok(Updated::Stale(now))) => return stale(&now),
         Ok(Ok(Updated::Missing)) => {
@@ -1061,6 +1144,176 @@ pub fn scratch_db() -> Arc<MessageDb> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A queued row to seat_b, inserted; the row as read, and its reader key.
+    fn queued(db: &MessageDb) -> (MessageRow, String) {
+        let r =
+            crate::seat_send::queued_row("seat_a", "seat_b", Some("safe"), "你好", "ab").unwrap();
+        let (id, me) = (r.message_id.clone(), r.to_key.clone());
+        db.insert(r).unwrap();
+        (db.get(&id).unwrap().unwrap(), me)
+    }
+
+    /// Another write moves the row on from `seen` (the deliverer's queued -> delivered, or the
+    /// seat's read / close, or a refusal): its revision goes up by one.
+    fn moved_on(db: &MessageDb, seen: &MessageRow, set: &[(&str, Value)]) {
+        let mut item = seen.item.clone();
+        for (k, v) in set {
+            item.insert((*k).into(), v.clone());
+        }
+        item.insert("touched_by".into(), json!("other"));
+        let now = crate::sessions::now_rfc3339();
+        assert!(matches!(
+            db.update(&seen.message_id, seen.rev, item, &now).unwrap(),
+            Updated::Done(_)
+        ));
+    }
+
+    /// #913 Pro 13 (90856, 1 in 2): message_read answered 200 while the row stayed queued, its
+    /// write lost to the deliverer's revision and skipped. A row the deliverer moved between the
+    /// read and the write is read again from where it is now; a row another write read or
+    /// closed, or one refused, stays as that write left it.
+    #[test]
+    fn a_read_that_meets_a_newer_revision_reads_again() {
+        let d = tempfile::tempdir().unwrap();
+        let db = MessageDb::open(&d.path().join("msg.db")).unwrap();
+        let now = crate::sessions::now_rfc3339();
+        for (why, set, want) in [
+            (
+                "delivered",
+                vec![("status", json!("delivered"))],
+                Some("read"),
+            ),
+            ("pending", vec![("session_id", json!("s1"))], Some("read")),
+            ("read_by_other", vec![("status", json!("read"))], None),
+            ("closed_by_other", vec![("status", json!("done"))], None),
+        ] {
+            let (seen, me) = queued(&db);
+            moved_on(&db, &seen, &set);
+            let item = move_row(&seen, &me, Status::Read, None, None, (None, None)).unwrap();
+            let make =
+                |r: &MessageRow| move_row(r, &me, Status::Read, None, None, (None, None)).ok();
+            let got = write_again(&db, seen.clone(), item, &now, make, |r| {
+                read_again(false, r)
+            })
+            .unwrap();
+            let row = db.get(&seen.message_id).unwrap().unwrap();
+            match want {
+                Some(status) => {
+                    assert!(
+                        matches!(got, Updated::Done(_)),
+                        "reason: stale_read_dropped_{why}"
+                    );
+                    assert_eq!(
+                        row.item["status"], status,
+                        "reason: stale_read_dropped_{why}"
+                    );
+                    assert_eq!(
+                        row.item["touched_by"], "other",
+                        "reason: other_write_lost_{why}"
+                    );
+                }
+                None => {
+                    assert!(
+                        matches!(got, Updated::Stale(_)),
+                        "reason: read_over_other_{why}"
+                    );
+                    assert_eq!(
+                        row.item["status"], set[0].1,
+                        "reason: read_over_other_{why}"
+                    );
+                }
+            }
+        }
+        // a host seat reads the owner's rows only: a row refused meanwhile is not read again
+        let (seen, me) = queued(&db);
+        moved_on(&db, &seen, &[("failed", json!(true))]);
+        let item = move_row(&seen, &me, Status::Read, None, None, (None, None)).unwrap();
+        let make = |r: &MessageRow| move_row(r, &me, Status::Read, None, None, (None, None)).ok();
+        let got =
+            write_again(&db, seen.clone(), item, &now, make, |r| read_again(true, r)).unwrap();
+        assert!(
+            matches!(got, Updated::Stale(_)),
+            "reason: host_reads_refused_again"
+        );
+        // message_read answers with the row as written, not the one it read before the write
+        let src = include_str!("messages.rs");
+        let read =
+            &src[src.find("pub async fn read_as(").unwrap()..src.find("pub const INBOX").unwrap()];
+        assert!(
+            read.contains("let last = now_row.unwrap_or(last);"),
+            "reason: answer_is_the_row_read_before"
+        );
+    }
+
+    /// message_done at the revision the closer saw: mail_nudge's mark between that check and the
+    /// write is made again on the row as it is now; a read, a refusal, or any other field changed
+    /// with the status kept (3e53b L1) is the 409.
+    #[test]
+    fn a_close_that_meets_a_nudge_closes_again() {
+        let d = tempfile::tempdir().unwrap();
+        let db = MessageDb::open(&d.path().join("msg.db")).unwrap();
+        let now = crate::sessions::now_rfc3339();
+        let nudge = |r: &MessageRow| {
+            crate::mail_nudge::named_item(r.item.clone(), crate::mail_nudge::Step::Write, 9)
+        };
+        for (why, want) in [
+            ("nudged", true),
+            ("nudged_and_edited", false),
+            ("edited", false),
+            ("read", false),
+            ("failed", false),
+        ] {
+            // a row to close is delivered (queued -> done is not a move)
+            let (q, me) = queued(&db);
+            moved_on(&db, &q, &[("status", json!("delivered"))]);
+            let seen = db.get(&q.message_id).unwrap().unwrap();
+            let mut item = seen.item.clone();
+            match why {
+                "nudged" => item = nudge(&seen),
+                "nudged_and_edited" => {
+                    item = nudge(&seen);
+                    item.insert("priority".into(), json!("high"));
+                }
+                "edited" => {
+                    item.insert("priority".into(), json!("high"));
+                }
+                "read" => {
+                    item.insert("status".into(), json!("read"));
+                }
+                _ => {
+                    item.insert("failed".into(), json!(true));
+                }
+            }
+            assert!(matches!(
+                db.update(&seen.message_id, seen.rev, item, &now).unwrap(),
+                Updated::Done(_)
+            ));
+            let mk =
+                |r: &MessageRow| move_row(r, &me, Status::Done, Some("x"), None, (None, None)).ok();
+            let first = mk(&seen).unwrap();
+            let got =
+                write_again(&db, seen.clone(), first, &now, mk, |r| done_again(&seen, r)).unwrap();
+            let row = db.get(&seen.message_id).unwrap().unwrap();
+            if want {
+                assert!(
+                    matches!(got, Updated::Done(_)),
+                    "reason: stale_close_409_{why}"
+                );
+                assert_eq!(row.item["status"], "done", "reason: stale_close_409_{why}");
+                assert_eq!(row.item["nudged_at"], 9, "reason: other_write_lost_{why}");
+            } else {
+                assert!(
+                    matches!(got, Updated::Stale(_)),
+                    "reason: closed_over_other_{why}"
+                );
+                assert_ne!(
+                    row.item["status"], "done",
+                    "reason: closed_over_other_{why}"
+                );
+            }
+        }
+    }
 
     /// 3e53b REVIEW-jia7: a host seat's inbox shows the owner's rows only.
     #[test]

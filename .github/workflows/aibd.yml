@@ -4740,3 +4740,8 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-backuplast-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-takeover-c2f0b.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-archivesign-c2f0b.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-golivelock-c2f0b.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-cfonly-routea-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-errpage-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-workererr-6770f.sh
