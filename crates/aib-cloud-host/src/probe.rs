@@ -1024,6 +1024,26 @@ pub(crate) const EDGE_CT: &str = "101";
 pub(crate) const CADDYFILE: &str = "/etc/caddy/Caddyfile";
 pub(crate) const SUSPENDED_PAGE: &str = "/srv/errors/suspended.html";
 
+/// `pct` arguments that succeed only when `page` is a non-empty regular file the `caddy`
+/// account can read inside the entry CT (pv15, ebab8 12-03 12:43): the suspension block points
+/// every request of the site at the page, and a missing or unreadable one answers 404 / 403
+/// instead of the 503 page, with nothing to stop the archive or the suspension before.
+pub(crate) fn edge_page_ready_argv(page: &str) -> Vec<&str> {
+    vec![
+        "exec", EDGE_CT, "--", "runuser", "-u", "caddy", "--", "test", "-f", page, "-a", "-s",
+        page, "-a", "-r", page,
+    ]
+}
+
+/// Whether the entry can serve `page` ([`edge_page_ready_argv`]); `Err` says why not.
+pub(crate) fn edge_page_ready(page: &str) -> Result<(), String> {
+    let mut cmd = Command::new("pct");
+    cmd.args(edge_page_ready_argv(page));
+    run_capture(&mut cmd, Duration::from_secs(15))
+        .map(|_| ())
+        .map_err(|e| format!("the entry cannot serve {page} as the caddy account: {e}"))
+}
+
 /// Read one site record. The CLI code is validated before it touches a path (c477a #585 L3:
 /// `../` would otherwise walk out of the records dir) and must equal the record's own `site`,
 /// so the Caddy block we swap and the spec we render always belong to the same site.
@@ -1140,6 +1160,18 @@ pub(crate) fn edge_apply_with(
     call(EdgeCall::Put(text.as_bytes(), stamp))?;
     let undo = ["exec", EDGE_CT, "--", "cp", "-a", &backup, CADDYFILE];
     let reload = ["exec", EDGE_CT, "--", "systemctl", "reload", "caddy"];
+    // the health log made Caddy's before a root validate can make it root's (90856 12-03)
+    if let Some(prep) = aib_cloud::shield::health_log_prepare(text) {
+        if let Err(e) = call(EdgeCall::Run(
+            &["exec", EDGE_CT, "--", "sh", "-c", &prep],
+            15,
+        )) {
+            let _ = call(EdgeCall::Run(&undo, 15));
+            return Err(format!(
+                "the health log could not be made Caddy's, Caddyfile restored from {backup}: {e}"
+            ));
+        }
+    }
     if let Err(e) = call(EdgeCall::Run(
         &[
             "exec", EDGE_CT, "--", "caddy", "validate", "--config", CADDYFILE,
@@ -1245,6 +1277,11 @@ fn cmd_site_suspend(args: &[String], suspend: bool) -> Result<u8, String> {
             let now = caddy_block_is_suspended(&current, &code).map_err(|e| e.to_string())?;
             if now == suspend {
                 return Ok(None);
+            }
+            // pv15: the page the suspension block serves is there first; nothing changed yet
+            if suspend {
+                edge_page_ready(SUSPENDED_PAGE)
+                    .map_err(|e| format!("{e}; {code} was not suspended"))?;
             }
             let block = if suspend {
                 caddy_block_suspended(&spec, SUSPENDED_PAGE)
@@ -1558,6 +1595,33 @@ pub fn main(args: &[String]) -> Result<u8, String> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// pv15: the page check asks inside the entry CT, as the caddy account, for a non-empty
+    /// regular file it can read — the three tests on the one page, nothing run as root.
+    #[test]
+    fn the_page_check_asks_the_entry_as_caddy() {
+        let argv = edge_page_ready_argv(SUSPENDED_PAGE);
+        assert_eq!(
+            argv[..7],
+            ["exec", EDGE_CT, "--", "runuser", "-u", "caddy", "--"],
+            "reason: page_check_as_caddy_in_entry"
+        );
+        assert_eq!(
+            argv[7..],
+            [
+                "test",
+                "-f",
+                SUSPENDED_PAGE,
+                "-a",
+                "-s",
+                SUSPENDED_PAGE,
+                "-a",
+                "-r",
+                SUSPENDED_PAGE
+            ],
+            "reason: page_check_file_nonempty_readable"
+        );
+    }
 
     /// 90856 11-29: a group is ended by killpg itself; its end takes its own processes (the
     /// child of the child too) and leaves another group's and this one alone.
@@ -2008,6 +2072,42 @@ mod tests {
             }
         });
         (r, calls, puts)
+    }
+
+    /// (90856 12-03 10:3x) a file keeping the health log has the log made Caddy's after it is
+    /// put and before the root validate; a failure there puts the backup back and validates
+    /// nothing; a file without the log runs no such step.
+    #[test]
+    fn the_health_log_is_made_caddys_before_the_entry_is_validated() {
+        let with = "(ez2_whitelabel) {\n}\n\nh.example.test {\n\timport ez2_whitelabel\n\tlog {\n\t\toutput file /var/log/caddy/ez2-health.log {\n\t\t\troll_size 1MiB\n\t\t\troll_keep 3\n\t\t\tmode 0640\n\t\t}\n\t\tformat json\n\t}\n\trespond 404\n}\n";
+        let (r, calls, _) = edge_apply_fake(with, "");
+        assert!(r.is_ok(), "reason: with_log_applied {r:?}");
+        let prep = calls.iter().position(|c| c.contains("runuser -u caddy"));
+        let validate = calls.iter().position(|c| c.contains("caddy validate"));
+        assert!(
+            prep.is_some() && validate.is_some() && prep < validate,
+            "reason: prep_before_validate {calls:?}"
+        );
+        let (r, calls, _) = edge_apply_fake(with, "runuser -u caddy");
+        assert!(r.is_err(), "reason: prep_failure_refused");
+        assert!(
+            !calls
+                .iter()
+                .any(|c| c.contains("caddy validate") || c.contains("reload")),
+            "reason: prep_failure_validates_nothing {calls:?}"
+        );
+        assert!(
+            calls
+                .last()
+                .is_some_and(|c| c.contains("cp -a") && c.ends_with(CADDYFILE)),
+            "reason: prep_failure_puts_back {calls:?}"
+        );
+        let without = with.replace("\tlog {\n\t\toutput file /var/log/caddy/ez2-health.log {\n\t\t\troll_size 1MiB\n\t\t\troll_keep 3\n\t\t\tmode 0640\n\t\t}\n\t\tformat json\n\t}\n", "");
+        let (_, calls, _) = edge_apply_fake(&without, "");
+        assert!(
+            !calls.iter().any(|c| c.contains("ez2-health.log")),
+            "reason: no_log_no_prep {calls:?}"
+        );
     }
 
     /// (f163c 13:21, ebab8 13:22 二) the archive's and the removal's way into the entry: a file

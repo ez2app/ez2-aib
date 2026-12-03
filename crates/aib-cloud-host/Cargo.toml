@@ -43,4 +43,4 @@ zeroize = "1.9.2"
 # reading of `-<pgid>` differs between systems (procps-ng 4.0.2 on Debian 12 ended unrelated
 # processes; 90856 11-29, 3e53b H). The modules that use it are cfg(unix) (see main.rs).
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31.3", features = ["signal"] }
+nix = { version = "0.31.3", features = ["signal", "fs"] }

@@ -237,6 +237,10 @@ pub fn text(due: &[(&str, &str)]) -> String {
 }
 
 /// The item of a row named once more, or given up on.
+///
+/// The fields written here are the ones messages::NUDGE_FIELDS lists: a close that meets this
+/// write closes again only over those fields, so a field added here is added there too
+/// (f163c REVIEW-pv15-msgread N).
 pub fn named_item(
     mut item: serde_json::Map<String, Value>,
     how: Step,

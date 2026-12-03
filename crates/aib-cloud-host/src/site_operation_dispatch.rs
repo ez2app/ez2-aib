@@ -264,6 +264,10 @@ pub struct Stored {
     /// `create` of an owner's own domain only (SPEC-custom-domain-fields-6770f-1202 §1.2): the
     /// www mode as a ninth line, so the plan id (which the owner signs) covers it too
     pub www: Option<String>,
+    /// `archive` only (216d5 N2, ebab8 12-03 11:32 d): the days the archive is kept, on the
+    /// ninth line after the domain (`<domain> <days>`), so the plan id covers what the card
+    /// says; root refuses a plan whose days are not the archive's own
+    pub retention_days: Option<u32>,
 }
 
 impl Stored {
@@ -278,9 +282,13 @@ impl Stored {
             self.issued,
             self.expires
         );
-        if let Some(d) = self.domain.as_ref().or(self.www.as_ref()) {
-            t.push_str(d);
-            t.push('\n');
+        match (&self.domain, self.retention_days, &self.www) {
+            (Some(d), Some(r), _) => t.push_str(&format!("{d} {r}\n")),
+            (Some(d), None, _) | (None, _, Some(d)) => {
+                t.push_str(d);
+                t.push('\n');
+            }
+            (None, _, None) => {}
         }
         t
     }
@@ -292,16 +300,24 @@ impl Stored {
 
     pub(crate) fn parse(t: &str) -> Option<Stored> {
         let l: Vec<&str> = t.strip_suffix('\n')?.split('\n').collect();
-        // a remove plan has the domain as a ninth line (and must); a create plan of an owner's
-        // own domain has its www mode there; nothing else has one
-        let (head, domain, www) = match l.split_at_checked(8) {
+        // a remove / golive plan has the domain as a ninth line (and must); an archive plan the
+        // domain and its days (and must); a create plan of an owner's own domain has its www
+        // mode there; nothing else has one
+        let (head, domain, www, retention_days) = match l.split_at_checked(8) {
             Some((h, [d])) if matches!(h.get(3), Some(&("remove" | "golive"))) => {
-                (h, Some((*d).to_owned()), None)
+                (h, Some((*d).to_owned()), None, None)
+            }
+            Some((h, [dr])) if h.get(3) == Some(&"archive") => {
+                let (d, r) = dr.split_once(' ')?;
+                let r: u32 = r.parse().ok()?;
+                (h, Some(d.to_owned()), None, Some(r))
             }
             Some((h, [m])) if h.get(3) == Some(&"create") && WWW_MODES.contains(m) => {
-                (h, None, Some((*m).to_owned()))
+                (h, None, Some((*m).to_owned()), None)
             }
-            Some((h, [])) if !matches!(h.get(3), Some(&("remove" | "golive"))) => (h, None, None),
+            Some((h, [])) if !matches!(h.get(3), Some(&("remove" | "golive" | "archive"))) => {
+                (h, None, None, None)
+            }
             _ => return None,
         };
         let ["ez2-site-plan-v1", tenant, serial, action, target, nonce, issued, expires] = head
@@ -324,6 +340,7 @@ impl Stored {
             expires: expires.parse().ok()?,
             domain,
             www,
+            retention_days,
         };
         (s.text() == t).then_some(s)
     }
@@ -868,8 +885,10 @@ fn plan_stored(
         nonce,
         issued: now,
         expires: now + PLAN_SECS,
-        domain: matches!(action, "remove" | "golive").then(|| domain_of(t, target).to_owned()),
+        domain: matches!(action, "remove" | "golive" | "archive")
+            .then(|| domain_of(t, target).to_owned()),
         www: own.as_ref().map(|o| o.www.to_owned()),
+        retention_days: (action == "archive").then_some(RETENTION_DAYS),
     };
     // the proof module's own shape checks, before anything is stored
     proof::signing_payload(&s.proof_plan().ok_or(())?).map_err(|_| ())?;
@@ -883,9 +902,11 @@ fn plan_stored(
         s.expires
     );
     if action == "archive" {
+        // both lines are the ones the plan id covers (216d5 N2)
         out.push_str(&format!(
-            "domain {}\nretention_days {RETENTION_DAYS}\n",
-            domain_of(t, target)
+            "domain {}\nretention_days {}\n",
+            s.domain.as_deref().unwrap_or_default(),
+            s.retention_days.unwrap_or_default()
         ));
     } else if action == "golive" {
         // the domain line is the one the plan id covers
@@ -1011,14 +1032,37 @@ fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
     }
 }
 
-/// An operation not yet over (not succeeded / failed) on the same action and target
-/// (08de5 REVIEW M2): a new opening is on no table until its worker finishes, so the table
-/// check alone would let two plans for one new name each start a worker. A record or plan
-/// that cannot be read counts as busy (08de5 re-review L5): a person looks, nothing starts.
-/// So does an operations folder or entry that cannot be read, and a plan whose text is not its
-/// id (216d5 76ef669c55, f163c D-head D1).
+/// Plan actions whose target is a site code (f163c dispatch L1, ebab8 12-03 11:32 a): two of
+/// them on one site are never in flight together, whatever the actions — an archive still
+/// running and a go-live of the same site would otherwise both start.
+const CODE_ACTIONS: [&str; 3] = ["archive", "remove", "golive"];
+
+/// One plan holds another's target: the same target, and the same action or both actions on
+/// a site code. A `create` target is a domain (it has a dot), never a site code.
+fn same_target(a: &str, a_target: &str, b: &str, b_target: &str) -> bool {
+    a_target == b_target && (a == b || (CODE_ACTIONS.contains(&a) && CODE_ACTIONS.contains(&b)))
+}
+
+/// An operation not yet over (not succeeded / failed) on the same target (08de5 REVIEW M2):
+/// a new opening is on no table until its worker finishes, so the table check alone would
+/// let two plans for one new name each start a worker; on a site code any action counts
+/// ([`same_target`]). A record or plan that cannot be read counts as busy (08de5 re-review
+/// L5): a person looks, nothing starts. So does an operations folder or entry that cannot be
+/// read, and a plan whose text is not its id (216d5 76ef669c55, f163c D-head D1).
 fn busy(at: OpPlace, action: &str, target: &str) -> bool {
-    let Ok(entries) = std::fs::read_dir(at.store.join("ops")) else {
+    busy_except(at, action, target, None)
+}
+
+/// The root worker's look at the same thing for its own running operation `op` (ebab8 12-03
+/// 11:32 b): another operation on the target not over yet.
+#[allow(dead_code)] // the gate binary has no worker
+pub(crate) fn others_open(at: OpPlace, action: &str, target: &str, op: &str) -> bool {
+    busy_except(at, action, target, Some(op))
+}
+
+fn busy_except(at: OpPlace, action: &str, target: &str, except: Option<&str>) -> bool {
+    let ops_dir = at.store.join("ops");
+    let Ok(entries) = std::fs::read_dir(&ops_dir) else {
         return true;
     };
     for entry in entries {
@@ -1029,27 +1073,75 @@ fn busy(at: OpPlace, action: &str, target: &str) -> bool {
         let Some(op) = name.to_str().filter(|n| op_id_ok(n)) else {
             continue;
         };
+        if except == Some(op) {
+            continue;
+        }
         let Some(record) = read_small(&entry.path(), at.store_uid, 512) else {
             return true;
         };
         let Some(plan_id) = record.lines().nth(3).filter(|id| unhex32(id).is_some()) else {
             return true;
         };
-        let Some(plan) = read_small(&at.store.join("plans").join(plan_id), at.store_uid, 1024)
-            .and_then(|text| Stored::parse(&text))
-            .filter(|plan| plan.id() == plan_id)
+        // an operation that is over holds nothing, whatever its plan reads as now (f163c /
+        // 3e53b M1 on 59edd2926a: an archive applied before the ninth line, or a plan cleaned
+        // up later); a silent one is not over (needs_recovery): time 0
+        if matches!(state_of(at, op, 0).as_str(), "succeeded" | "failed") {
+            continue;
+        }
+        let Some((a, t)) = plan_target(at, plan_id) else {
+            return true;
+        };
+        if same_target(&a, &t, action, target) {
+            return true;
+        }
+    }
+    // 216d5 L6: a plan consumed (fsynced) whose record was never written — the gate stopped
+    // between the two — is on no record above; its worker never started, so it is not over
+    // either (`existing` marks it needs_recovery when the plan comes back): it holds its target
+    let Ok(used) = std::fs::read_dir(at.store.join("consumed")) else {
+        return true;
+    };
+    for entry in used {
+        let Ok(entry) = entry else {
+            return true;
+        };
+        let name = entry.file_name();
+        let Some(plan_id) = name.to_str().filter(|n| unhex32(n).is_some()) else {
+            continue;
+        };
+        let Some(op) = read_small(&entry.path(), at.store_uid, 64)
+            .and_then(|t| t.strip_suffix('\n').map(str::to_owned))
+            .filter(|o| op_id_ok(o))
         else {
             return true;
         };
-        if plan.action == action
-            && plan.target == target
-            // a silent one still holds its target (needs_recovery is not over): time 0
-            && !matches!(state_of(at, op, 0).as_str(), "succeeded" | "failed")
-        {
+        if except == Some(op.as_str()) || std::fs::symlink_metadata(ops_dir.join(&op)).is_ok() {
+            continue;
+        }
+        let Some((a, t)) = plan_target(at, plan_id) else {
+            return true;
+        };
+        if same_target(&a, &t, action, target) {
             return true;
         }
     }
     false
+}
+
+/// What [`busy`] needs of a stored plan: its action and target, the text being its id. Lenient
+/// on the ninth line, so a plan an older gate stored (an archive of eight lines) still names
+/// its own target instead of holding every target (f163c / 3e53b M1 on 59edd2926a).
+fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
+    use sha2::Digest;
+    let text = read_small(&at.store.join("plans").join(plan_id), at.store_uid, 1024)?;
+    if hex(&sha2::Sha256::digest(text.as_bytes())) != plan_id {
+        return None;
+    }
+    let l: Vec<&str> = text.strip_suffix('\n')?.split('\n').collect();
+    if l.first() != Some(&"ez2-site-plan-v1") || !(8..=9).contains(&l.len()) {
+        return None;
+    }
+    Some(((*l.get(3)?).to_owned(), (*l.get(4)?).to_owned()))
 }
 
 /// `site-apply <json>`
@@ -2581,6 +2673,188 @@ mod tests {
         assert!(
             plan(at, &t, "golive", "cdefghij", NOW + 5).is_ok(),
             "reason: golive_control_back"
+        );
+    }
+
+    // ---- one site, one operation at a time (f163c dispatch L1, 216d5 L6; ebab8 12-03 11:32) ----
+
+    /// a: an archive of a site not over yet holds the site for a go-live and a removal (any
+    /// action on a site code); another site is free; once root says the archive failed, the
+    /// go-live may go.
+    #[test]
+    fn an_unfinished_archive_holds_its_site_for_a_golive() {
+        let d = own_dirs();
+        let _ = opened_own(&d, "own.example", "apex_only");
+        let p = place(&d);
+        let at = at!(p);
+        let t = with_row("own.example");
+        let (sk, _) = key();
+        let w = Starts(Default::default(), true, None);
+        let arch = plan(at, &t, "archive", "cdefghij", NOW + 5).unwrap();
+        let gol = plan(at, &t, "golive", "cdefghij", NOW + 5).unwrap();
+        let a = apply(at, &t, &sign(&sk, &arch, "jiangneng"), NOW + 6, &w).unwrap();
+        let op = a
+            .strip_prefix("operation ")
+            .and_then(|r| r.strip_suffix(" queued\n"))
+            .unwrap_or_else(|| panic!("reason: archive_queued {a}"))
+            .to_owned();
+        assert!(
+            apply(at, &t, &sign(&sk, &gol, "jiangneng"), NOW + 7, &w).is_err(),
+            "reason: open_archive_refuses_golive"
+        );
+        assert!(
+            busy(at, "remove", "cdefghij") && busy(at, "golive", "cdefghij"),
+            "reason: open_archive_holds_the_code"
+        );
+        assert!(
+            !busy(at, "golive", "bcdefghi") && !busy(at, "archive", "abcdefgh"),
+            "reason: other_code_free"
+        );
+        write(&d.base.join("results").join(&op), "failed\n");
+        assert!(
+            apply(at, &t, &sign(&sk, &gol, "jiangneng"), NOW + 8, &w).is_ok(),
+            "reason: archive_over_golive_goes"
+        );
+        assert_eq!(w.0.borrow().len(), 2, "reason: archive_golive_started");
+    }
+
+    /// c (216d5 L6): a plan consumed with no record yet (the gate stopped between the two)
+    /// holds its target for another plan; once it is answered (needs_recovery) it still
+    /// holds; root's failed frees it. Another target is never held.
+    #[test]
+    fn a_consumed_plan_without_a_record_holds_its_target() {
+        let d = dirs(true);
+        let p = place(&d);
+        let at = at!(p);
+        let t = tenant();
+        let (sk, owner) = key();
+        write(&d.base.join("etc/owners/jiangneng"), &owner);
+        let first = plan(at, &t, "create", "new.sonar-inc.dev", NOW).unwrap();
+        let op = new_op_id(NOW).unwrap();
+        assert!(matches!(
+            replay::consume(&d.base.join("store/consumed"), line(&first, "plan_id"), &op),
+            Ok(replay::Consumption::New)
+        ));
+        assert!(
+            busy(at, "create", "new.sonar-inc.dev"),
+            "reason: orphan_consumed_busy"
+        );
+        assert!(
+            !busy(at, "create", "two.sonar-inc.dev"),
+            "reason: orphan_other_target_free"
+        );
+        let w = Starts(Default::default(), true, None);
+        let second = plan(at, &t, "create", "new.sonar-inc.dev", NOW + 1).unwrap();
+        assert!(
+            apply(at, &t, &sign(&sk, &second, "jiangneng"), NOW + 2, &w).is_err(),
+            "reason: orphan_refuses_second_plan"
+        );
+        let back = apply(at, &t, &sign(&sk, &first, "jiangneng"), NOW + 3, &w).unwrap();
+        assert!(
+            back.contains(" needs_recovery\n") && busy(at, "create", "new.sonar-inc.dev"),
+            "reason: orphan_answered_still_holds {back}"
+        );
+        write(&d.base.join("results").join(&op), "failed\n");
+        assert!(
+            !busy(at, "create", "new.sonar-inc.dev"),
+            "reason: orphan_after_failed_free"
+        );
+        assert!(w.0.borrow().is_empty(), "reason: orphan_nothing_started");
+    }
+
+    /// d (216d5 N2, ebab8 12-03 11:32): an archive plan's domain and days are its ninth line,
+    /// so the plan id the owner signs covers what the card says; the card's two lines are the
+    /// stored ones; an archive plan without them no longer reads.
+    #[test]
+    fn an_archive_plan_signs_its_domain_and_days() {
+        let d = dirs(true);
+        let p = place(&d);
+        let at = at!(p);
+        let t = tenant();
+        let out = plan(at, &t, "archive", "abcdefgh", NOW).unwrap();
+        let id = line(&out, "plan_id");
+        let stored = std::fs::read_to_string(plan_path(at, id)).unwrap();
+        let ninth = format!("{} {}", line(&out, "domain"), line(&out, "retention_days"));
+        assert_eq!(
+            stored.lines().nth(8),
+            Some(ninth.as_str()),
+            "reason: archive_ninth_line {stored}"
+        );
+        assert_eq!(
+            line(&out, "retention_days"),
+            RETENTION_DAYS.to_string(),
+            "reason: archive_card_days"
+        );
+        let s = Stored::parse(&stored).expect("reason: archive_parses");
+        assert_eq!(s.id(), id, "reason: archive_id_is_hash");
+        let days = Stored {
+            retention_days: Some(RETENTION_DAYS + 1),
+            ..s.clone()
+        };
+        assert_ne!(days.id(), id, "reason: archive_days_change_id");
+        let dom = Stored {
+            domain: Some("else.sonar-inc.dev".into()),
+            ..s.clone()
+        };
+        assert_ne!(dom.id(), id, "reason: archive_domain_change_id");
+        let old: String = stored.lines().take(8).map(|l| format!("{l}\n")).collect();
+        assert!(
+            Stored::parse(&old).is_none(),
+            "reason: archive_old_plan_unread"
+        );
+        let no_days = stored.replace(&format!(" {RETENTION_DAYS}\n"), "\n");
+        assert!(
+            Stored::parse(&no_days).is_none(),
+            "reason: archive_needs_days"
+        );
+    }
+
+    /// f163c / 3e53b M1 on 59edd2926a: an archive stored by the gate before the ninth line
+    /// (eight lines) holds only its own site while it is not over, and nothing once it is; an
+    /// operation over holds nothing even when its plan is gone.
+    #[test]
+    fn an_old_archive_record_holds_only_its_site_and_only_until_over() {
+        use sha2::Digest;
+        let d = dirs(true);
+        let p = place(&d);
+        let at = at!(p);
+        let store = d.base.join("store");
+        let old = format!(
+            "ez2-site-plan-v1\njiangneng\n0123456789abcdef\narchive\nabcdefgh\n{}\n{NOW}\n{}\n",
+            "22".repeat(32),
+            NOW + 600
+        );
+        let id = hex(&sha2::Sha256::digest(old.as_bytes()));
+        assert!(
+            Stored::parse(&old).is_none(),
+            "reason: old_archive_strict_unread"
+        );
+        write(&store.join("plans").join(&id), &old);
+        let op = "20261202T120000Z-000000ab";
+        write(
+            &store.join("ops").join(op),
+            &format!("{op}\njiangneng\n0123456789abcdef\n{id}\n"),
+        );
+        // not over: its own site is held, nothing else
+        assert!(
+            busy(at, "golive", "abcdefgh") && busy(at, "remove", "abcdefgh"),
+            "reason: old_archive_open_holds_its_site"
+        );
+        assert!(
+            !busy(at, "create", "new.sonar-inc.dev") && !busy(at, "archive", "bcdefghi"),
+            "reason: old_archive_open_holds_nothing_else"
+        );
+        // over: nothing held
+        write(&d.base.join("results").join(op), "succeeded\n");
+        assert!(
+            !busy(at, "create", "new.sonar-inc.dev") && !busy(at, "golive", "abcdefgh"),
+            "reason: old_archive_over_holds_nothing"
+        );
+        // over and its plan gone: still nothing held
+        std::fs::remove_file(store.join("plans").join(&id)).unwrap();
+        assert!(
+            !busy(at, "create", "new.sonar-inc.dev"),
+            "reason: over_without_plan_holds_nothing"
         );
     }
 }

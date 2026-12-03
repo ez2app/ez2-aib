@@ -56,6 +56,63 @@ pub const HEALTH_INNER: [&str; 7] = [
     "\trespond 404",
 ];
 
+/// The one access log the guarded health block may keep, right below its `import
+/// ez2_whitelabel` and word for word (ebab8 21:23, c2f0b / 3e53b 21:2x 甲): who asked the
+/// health name and was let through or refused, the address Caddy saw and the request's headers
+/// (`Cf-Connecting-Ip` among them), into one root-chosen file, three of 1 MiB kept. Any other
+/// `log` (another output, another format, a line more or less) is no health block.
+pub const HEALTH_LOG: [&str; 8] = [
+    "\tlog {",
+    "\t\toutput file /var/log/caddy/ez2-health.log {",
+    "\t\t\troll_size 1MiB",
+    "\t\t\troll_keep 3",
+    "\t\t\tmode 0640",
+    "\t\t}",
+    "\t\tformat json",
+    "\t}",
+];
+
+/// The file [`HEALTH_LOG`] writes; the same path as its `output file` line.
+pub const HEALTH_LOG_FILE: &str = "/var/log/caddy/ez2-health.log";
+
+/// The user Caddy runs as in the entry, who owns [`HEALTH_LOG_FILE`].
+pub const HEALTH_LOG_USER: &str = "caddy";
+
+/// (90856 12-03 10:3x, caddy v2.11.9 measured; 3e53b / c2f0b M1-M2, ebab8 10:35) What the
+/// entry's writers run inside the entry before `caddy validate` when the new configuration
+/// keeps [`HEALTH_LOG`]: `validate` runs as root and opens the log, so a missing file would be
+/// made root's and the reload after it refused (`permission denied`), and every later reload
+/// too. A missing file is made by Caddy's own user (umask 037: 0640); root writes, chowns and
+/// chmods nothing in that folder, which Caddy's user can write (a link it put there would
+/// carry root's change elsewhere). A file already there is looked at without following a
+/// link and must be a plain file, Caddy's, 0640, one link; anything else stops the write with
+/// why, and nothing is mended. `None` when the configuration has no health log: nothing runs.
+///
+/// Left open (c2f0b L, next version): between this look and validate's open, Caddy's user
+/// could still put a link in the file's place; validate only opens it to create, writing
+/// nothing, and that needs Caddy's user in the entry already taken.
+pub fn health_log_prepare(caddyfile: &str) -> Option<String> {
+    caddyfile.contains(HEALTH_LOG_FILE).then(|| {
+        let u = HEALTH_LOG_USER;
+        alloc::format!(
+            "f={HEALTH_LOG_FILE}; u=$(id -u {u}) && g=$(id -g {u}) || {{ echo \"no {u} account in the entry; nothing was changed\" >&2; exit 1; }}; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u {u} -- sh -c 'umask 037; : >> \"$1\"' sh \"$f\" || exit 1; fi; {}",
+            health_log_check("$u", "$g")
+        )
+    })
+}
+
+/// The look at `$f` [`health_log_prepare`] ends with: not a link, a plain file, owned by the
+/// numbers `uid:gid`, mode 0640, one link; else a reason on stderr and exit 1. `stat` without
+/// `-L` reads the name itself, never what a link points at. The owner is compared by number,
+/// never by name (c2f0b c1355 N1, pv15): two uids without a name both print `UNKNOWN`, and a
+/// name compare would take the one for the other. `uid` / `gid` go inside double quotes:
+/// numbers, or the shell's own `$u` / `$g` that [`health_log_prepare`] sets from `id`.
+pub fn health_log_check(uid: &str, gid: &str) -> String {
+    alloc::format!(
+        "if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '%u:%g %a %h' -- \"$f\")\" != \"{uid}:{gid} 640 1\" ]; then echo \"health log $f is not a plain file of {uid}:{gid}, 0640, one link; nothing was changed\" >&2; exit 1; fi"
+    )
+}
+
 /// The one folder the health block serves.
 pub const HEALTH_DIR: &str = "/srv/health";
 
@@ -136,17 +193,28 @@ pub fn health_snippet(p: &HealthPolicy) -> String {
     )
 }
 
-/// The health block's body when guarded: the white-label import, then one route opening with
-/// the health guard and holding [`HEALTH_INNER`] one level deeper, nothing else.
+/// The health block's body when guarded: the white-label import, [`HEALTH_LOG`] or nothing,
+/// then one route opening with the health guard and holding [`HEALTH_INNER`] one level deeper,
+/// nothing else. Without the log is the shape before 12-02 21:23 and still holds.
 fn health_guarded(body: &[&str]) -> bool {
-    let mut want: Vec<String> = alloc::vec![
-        "\timport ez2_whitelabel".to_owned(),
-        "\troute {".to_owned(),
-        alloc::format!("\t\timport {HEALTH_SRC}"),
-    ];
+    let with_log = health_guarded_lines(true);
+    let without = health_guarded_lines(false);
+    [with_log, without]
+        .iter()
+        .any(|want| body.len() == want.len() && body.iter().zip(want).all(|(a, b)| a == b))
+}
+
+/// The guarded health body's lines, with [`HEALTH_LOG`] or without it.
+fn health_guarded_lines(log: bool) -> Vec<String> {
+    let mut want: Vec<String> = alloc::vec!["\timport ez2_whitelabel".to_owned()];
+    if log {
+        want.extend(HEALTH_LOG.iter().map(|l| (*l).to_owned()));
+    }
+    want.push("\troute {".to_owned());
+    want.push(alloc::format!("\t\timport {HEALTH_SRC}"));
     want.extend(HEALTH_INNER.iter().map(|l| alloc::format!("\t{l}")));
     want.push("\t}".to_owned());
-    body.len() == want.len() && body.iter().zip(&want).all(|(a, b)| a == b)
+    want
 }
 
 /// The health block's body as the entry held it before (R5B): the white-label import then
@@ -186,6 +254,45 @@ const REFUSED_WORDS: [(&str, &str); 5] = [
     ("on_demand", "on_demand"),
     ("tls internal", "tls_internal"),
 ];
+
+/// (3e53b L1 on 50924f2047, pv15) An `import` of anything but a snippet this file defines
+/// itself (`(<name>) {`): Caddy takes any other name as a file or a glob, which brings lines
+/// none of these checks reads — a `log`, a refused word — so it is a finding of its own. A
+/// bare `import` is one too. [`CF_ONLY`] and [`HEALTH_SRC`] are left to their own findings.
+fn imports_outside(caddyfile: &str) -> bool {
+    let defined: Vec<&str> = caddyfile.lines().filter_map(snippet_name).collect();
+    caddyfile.lines().any(|l| {
+        let Some(rest) = l.trim().strip_prefix("import") else {
+            return false;
+        };
+        if !(rest.is_empty() || rest.starts_with(char::is_whitespace)) {
+            return false;
+        }
+        let target = rest
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_matches('"');
+        // the guard's own two snippets have their own findings when they are missing
+        !defined.contains(&target) && target != CF_ONLY && target != HEALTH_SRC
+    })
+}
+
+/// The name a line defines as a snippet: `(<name>)` then `{`, read loosely (c2f0b / f163c L1
+/// on 17f2b2fe81, ebab8 14:00): indented or not, any blanks around `{` or none, a `#` comment
+/// after it. A name with a blank in it is none.
+fn snippet_name(line: &str) -> Option<&str> {
+    let t = line.trim();
+    let t = t.split_once('#').map_or(t, |(code, _)| code).trim_end();
+    let (name, after) = t.strip_prefix('(')?.split_once(')')?;
+    (!name.is_empty() && !name.contains(char::is_whitespace) && after.trim() == "{").then_some(name)
+}
+
+/// A `log` directive's line, wherever it stands: `log`, `log {`, `log <name> {`.
+fn is_log_line(l: &str) -> bool {
+    let t = l.trim();
+    t == "log" || t.starts_with("log ") || t.starts_with("log\t")
+}
 
 /// The lines of one top-level block, from its first line to the `}` at column 0.
 struct Block<'a> {
@@ -361,6 +468,9 @@ pub fn findings_with(
             out.push(found("caddyfile", what));
         }
     }
+    if imports_outside(caddyfile) {
+        out.push(found("caddyfile", "import_outside_file"));
+    }
     let snippet = caddy_cf_only_snippet();
     let head = alloc::format!("({CF_ONLY}) {{");
     match (
@@ -399,6 +509,7 @@ pub fn findings_with(
     };
     let snippet_at = all.iter().position(|b| b.head == head);
     let hs_at = all.iter().position(|b| b.head == hs_head);
+    let mut health_log = 0;
     for (i, b) in all.iter().enumerate() {
         if !is_site(b) {
             continue;
@@ -415,6 +526,9 @@ pub fn findings_with(
             let accepted = keeps == 1
                 && health.is_some_and(|p| head_names(b.head) == [p.name.as_str()])
                 && health_guarded(&b.body);
+            if accepted && b.body.contains(&HEALTH_LOG[0]) {
+                health_log += 1;
+            }
             if !accepted {
                 out.push(found(names, "keep_not_accepted"));
             } else if hs_at.is_none_or(|s| s > i) {
@@ -440,6 +554,11 @@ pub fn findings_with(
             };
             out.push(found(code, what));
         }
+    }
+    // the one access log is the accepted health block's (3e53b 21:2x: a log in ez2_whitelabel
+    // or any other block, the global options included, is refused)
+    if caddyfile.lines().filter(|l| is_log_line(l)).count() > health_log {
+        out.push(found("caddyfile", "log_outside_health"));
     }
     let catchall_last = caddyfile.matches(CATCHALL_BLOCK).count() == 1
         && caddyfile.trim_end().ends_with(CATCHALL_BLOCK.trim_end());
@@ -608,14 +727,11 @@ pub fn guard_blocks_with(
             }
             out.push_str(l);
             out.push('\n');
-            out.push_str("\timport ez2_whitelabel\n\troute {\n");
-            out.push_str(&alloc::format!("\t\timport {HEALTH_SRC}\n"));
-            for h in HEALTH_INNER {
-                out.push('\t');
-                out.push_str(h);
+            for h in health_guarded_lines(true) {
+                out.push_str(&h);
                 out.push('\n');
             }
-            out.push_str("\t}\n}\n");
+            out.push_str("}\n");
             code = None;
             keep = false;
             continue;
@@ -950,6 +1066,9 @@ mod tests {
             crate::cfonly::BUILTIN_V4[crate::cfonly::BUILTIN_V4.len() - 1]
         );
         let old = g.replace(&last, "");
+        // the range taken out was there, or the next line proves nothing (3e53b / f163c L on
+        // aead5860e1)
+        assert_ne!(old, g, "reason: old_snippet_differs");
         assert_eq!(with_guard(&old).unwrap(), g, "reason: old_snippet_replaced");
         // a catch-all in the middle goes last
         let mid = g.replace(CATCHALL_BLOCK, "").replace(
@@ -1290,6 +1409,188 @@ mod tests {
     }
 
     #[test]
+    fn an_import_of_anything_but_a_snippet_of_the_file_is_a_finding() {
+        let g = with_guard(&alloc::format!(
+            "{HEAD}\n{}",
+            caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12")
+        ))
+        .unwrap();
+        assert_eq!(
+            whats(&findings(&g, &[])),
+            [],
+            "reason: import_snippets_clean"
+        );
+        for (from, to, why) in [
+            (
+                "\timport ez2_whitelabel\n",
+                "\timport /etc/caddy/more.caddy\n",
+                "file",
+            ),
+            ("\timport ez2_whitelabel\n", "\timport conf.d/*\n", "glob"),
+            ("\timport ez2_whitelabel\n", "\timport\n", "bare"),
+            (
+                "\timport ez2_whitelabel\n",
+                "\timport ez2_whitelabel2\n",
+                "undefined",
+            ),
+            (
+                "\timport ez2_whitelabel\n",
+                "\t\timport\text.caddy\n",
+                "tab",
+            ),
+        ] {
+            assert!(g.contains(from), "reason: import_fixture_has {why}");
+            let bad = g.replacen(from, to, 1);
+            assert!(
+                whats(&findings(&bad, &[])).contains(&("caddyfile", "import_outside_file")),
+                "reason: import_outside_found {why}"
+            );
+        }
+        // (c2f0b / f163c L1) the snippet defined another way still counts as the file's own
+        for (def, why) in [
+            ("(ez2_whitelabel){\n", "no_blank"),
+            ("\t(ez2_whitelabel)   {\n", "indent_blanks"),
+            ("(ez2_whitelabel) { # white label\n", "comment"),
+        ] {
+            let loose = g.replacen("(ez2_whitelabel) {\n", def, 1);
+            assert_ne!(loose, g, "reason: import_def_fixture {why}");
+            assert!(
+                !whats(&findings(&loose, &[])).contains(&("caddyfile", "import_outside_file")),
+                "reason: import_def_loose {why}"
+            );
+        }
+        let quoted = g.replacen(
+            "\timport ez2_whitelabel\n",
+            "\timport \"ez2_whitelabel\"\n",
+            1,
+        );
+        assert!(
+            !whats(&findings(&quoted, &[])).contains(&("caddyfile", "import_outside_file")),
+            "reason: import_quoted_snippet"
+        );
+        // a word that only begins with import is not an import
+        let other = g.replacen(
+            "\timport ez2_whitelabel\n",
+            "\timport ez2_whitelabel\n\timports none\n",
+            1,
+        );
+        assert!(
+            !whats(&findings(&other, &[])).contains(&("caddyfile", "import_outside_file")),
+            "reason: import_word_only"
+        );
+    }
+
+    #[test]
+    fn the_health_log_is_made_caddys_before_a_root_validate_and_only_when_kept() {
+        let p = policy();
+        let g = guard_blocks_with(&pre_entry(), &[], Some(&p)).unwrap();
+        assert!(
+            HEALTH_LOG[1].contains(HEALTH_LOG_FILE),
+            "reason: health_log_file_is_the_output"
+        );
+        let prep = health_log_prepare(&g).expect("reason: prep_with_log");
+        assert_eq!(
+            prep,
+            "f=/var/log/caddy/ez2-health.log; u=$(id -u caddy) && g=$(id -g caddy) || { echo \"no caddy account in the entry; nothing was changed\" >&2; exit 1; }; if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then runuser -u caddy -- sh -c 'umask 037; : >> \"$1\"' sh \"$f\" || exit 1; fi; if [ -L \"$f\" ] || [ ! -f \"$f\" ] || [ \"$(stat -c '%u:%g %a %h' -- \"$f\")\" != \"$u:$g 640 1\" ]; then echo \"health log $f is not a plain file of $u:$g, 0640, one link; nothing was changed\" >&2; exit 1; fi",
+            "reason: prep_shape"
+        );
+        // root makes, chowns, chmods nothing in Caddy's folder (3e53b / c2f0b M1)
+        for root_write in ["install ", "chown", "chmod", "touch", "> \"$f\"", "rm "] {
+            assert!(
+                !prep.contains(root_write),
+                "reason: root_writes_nothing {root_write}"
+            );
+        }
+        let old = g.replacen(&(HEALTH_LOG.join("\n") + "\n"), "", 1);
+        assert_eq!(
+            health_log_prepare(&old),
+            None,
+            "reason: no_log_nothing_touched"
+        );
+        assert_eq!(
+            health_log_prepare(&pre_entry()),
+            None,
+            "reason: pre_entry_untouched"
+        );
+    }
+
+    #[test]
+    fn the_health_block_keeps_one_access_log_of_one_shape_and_no_other_log_is_let_in() {
+        let p = policy();
+        let g = guard_blocks_with(&pre_entry(), &[], Some(&p)).unwrap();
+        let log = HEALTH_LOG.join("\n") + "\n";
+        assert!(g.contains(&log), "reason: health_log_written");
+        // the shape guarded before 12-02 21:23 (no log) still holds
+        let old = g.replacen(&log, "", 1);
+        assert_eq!(
+            whats(&findings_with(&old, &[], Some(&p))),
+            [],
+            "reason: health_without_log_clean"
+        );
+        assert_eq!(
+            guard_blocks_with(&old, &[], Some(&p)).unwrap(),
+            old,
+            "reason: health_without_log_left"
+        );
+        for (from, to, why) in [
+            ("\t\tformat json\n", "\t\tformat json\n\t\tlevel DEBUG\n", "log_line_more"),
+            ("\t\tformat json\n", "", "log_line_less"),
+            ("\t\tformat json\n", "\t\tformat console\n", "log_format_other"),
+            ("/var/log/caddy/ez2-health.log", "/tmp/ez2-health.log", "log_path_other"),
+            (
+                "\t\toutput file /var/log/caddy/ez2-health.log {\n\t\t\troll_size 1MiB\n\t\t\troll_keep 3\n\t\t\tmode 0640\n\t\t}\n",
+                "\t\toutput discard\n",
+                "log_output_discard",
+            ),
+            ("\t\toutput file", "\t\toutput net", "log_output_net"),
+            ("roll_size 1MiB", "roll_size 1GiB", "log_roll_size"),
+            ("roll_keep 3", "roll_keep 300", "log_roll_keep"),
+            ("mode 0640", "mode 0666", "log_mode"),
+            ("\tlog {\n", "\tlog_skip\n\tlog {\n", "log_skip"),
+            ("\tlog {\n", "\tlog {\n\t}\n\tlog {\n", "log_twice"),
+        ] {
+            assert_eq!(g.matches(from).count(), 1, "reason: anchor {why}");
+            let bad = g.replacen(from, to, 1);
+            assert!(
+                whats(&findings_with(&bad, &[], Some(&p)))
+                    .contains(&("health.example.org", "keep_not_accepted")),
+                "reason: {why} refused"
+            );
+        }
+        // a log anywhere else: in the white-label snippet every site imports, the global
+        // options, another site's block; with the health log kept or without it
+        let wl = "(ez2_whitelabel) {\n";
+        let sites = "# site:site1\nsite1.example.test {\n";
+        assert_eq!(g.matches(wl).count(), 1, "reason: anchor whitelabel");
+        assert_eq!(g.matches(sites).count(), 1, "reason: anchor site1");
+        assert!(g.starts_with("{\n"), "reason: anchor global");
+        for base in [&g, &old] {
+            for (from, to, why) in [
+                (wl, "(ez2_whitelabel) {\n\tlog\n", "log_in_whitelabel"),
+                (
+                    wl,
+                    "(ez2_whitelabel) {\n\tlog {\n\t\toutput file /var/log/caddy/ez2-health.log\n\t}\n",
+                    "log_block_in_whitelabel",
+                ),
+                ("{\n", "{\n\tlog default {\n\t\toutput stdout\n\t}\n", "log_in_global"),
+                (sites, "# site:site1\nsite1.example.test {\n\tlog\n", "log_in_site"),
+            ] {
+                let bad = base.replacen(from, to, 1);
+                assert!(
+                    whats(&findings_with(&bad, &[], Some(&p)))
+                        .contains(&("caddyfile", "log_outside_health")),
+                    "reason: {why} refused"
+                );
+            }
+        }
+        // the health log does not make a log elsewhere count: no policy, no health log
+        assert!(
+            whats(&findings(&g, &[])).contains(&("caddyfile", "log_outside_health")),
+            "reason: health_log_needs_the_policy"
+        );
+    }
+
+    #[test]
     fn the_health_block_is_guarded_by_its_readers_and_nothing_else_is_let_out() {
         let p = policy();
         let g = guard_blocks_with(&pre_entry(), &[], Some(&p)).unwrap();
@@ -1299,9 +1600,10 @@ mod tests {
             "reason: health_guarded_clean {g}"
         );
         assert!(
-            g.contains("# ez2:keep health\nhealth.example.org {\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_health_src\n\t\tencode zstd gzip\n\t\thandle /.well-known/ez2-health-*.json {\n\t\t\troot * /srv/health\n\t\t\turi strip_prefix /.well-known\n\t\t\tfile_server\n\t\t}\n\t\trespond 404\n\t}\n}\n"),
+            g.contains("# ez2:keep health\nhealth.example.org {\n\timport ez2_whitelabel\n\tlog {\n\t\toutput file /var/log/caddy/ez2-health.log {\n\t\t\troll_size 1MiB\n\t\t\troll_keep 3\n\t\t\tmode 0640\n\t\t}\n\t\tformat json\n\t}\n\troute {\n\t\timport ez2_health_src\n\t\tencode zstd gzip\n\t\thandle /.well-known/ez2-health-*.json {\n\t\t\troot * /srv/health\n\t\t\turi strip_prefix /.well-known\n\t\t\tfile_server\n\t\t}\n\t\trespond 404\n\t}\n}\n"),
             "reason: health_block_shape {g}"
         );
+        assert_eq!(g.matches("\tlog {").count(), 1, "reason: health_log_once");
         assert_eq!(
             g.matches("(ez2_health_src) {\n\t@not_src not remote_ip 203.0.113.7/32 198.51.100.9/32\n\tabort @not_src\n}\n").count(),
             1,

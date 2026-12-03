@@ -749,6 +749,15 @@ fn edge_write_kept_as(runner: &mut impl Runner, text: &str, tag: &str) -> Result
     runner
         .run_input(&edge(&["sh", "-c", &write_new]), text.as_bytes())
         .map_err(|e| format!("the new entry configuration could not be written: {e}"))?;
+    // the health log made Caddy's before a root validate can make it root's (90856 12-03)
+    if let Some(prep) = aib_cloud::shield::health_log_prepare(text) {
+        if let Err(e) = runner.run(&edge(&["sh", "-c", &prep])) {
+            let _ = runner.run(&edge(&["rm", "-f", CADDYFILE_NEW]));
+            return Err(format!(
+                "the health log could not be made Caddy's; nothing was changed: {e}"
+            ));
+        }
+    }
     if let Err(e) = runner.run(&edge(&[
         "caddy",
         "validate",
@@ -1485,7 +1494,8 @@ mod tests {
             if a.contains("caddy adapt") {
                 return self.adapt.clone().ok_or_else(|| "adapt failed".to_owned());
             }
-            if a.contains("caddy validate") || a.contains("rm -f") {
+            if a.contains("caddy validate") || a.contains("rm -f") || a.contains("runuser -u caddy")
+            {
                 return Ok(String::new());
             }
             if a.contains("cp -a /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak-") {
@@ -2168,10 +2178,173 @@ mod tests {
         assert!(resolves >= 3, "reason: resolve_sites_found {resolves}");
     }
 
+    /// The entry's writer for [`edge_write_kept_as`]: every call's arguments joined by spaces;
+    /// the call holding `fail` fails.
+    struct EdgeLog {
+        calls: Vec<String>,
+        fail: &'static str,
+    }
+
+    impl Runner for EdgeLog {
+        fn run(&mut self, argv: &[String]) -> Result<String, String> {
+            let line = argv.join(" ");
+            self.calls.push(line.clone());
+            if !self.fail.is_empty() && line.contains(self.fail) {
+                return Err("fake failure".to_owned());
+            }
+            Ok(String::new())
+        }
+        fn run_input(&mut self, argv: &[String], _input: &[u8]) -> Result<String, String> {
+            self.run(argv)
+        }
+    }
+
+    /// (3e53b / c2f0b M2, 12-03) the look at a health log already there, run for real: a plain
+    /// file of the owner, 0640, one link passes; a link, a second hard link, another owner
+    /// (root's, as a root validate would leave it), another mode or no file stops, and nothing
+    /// is changed. Linux only: GNU `stat -c`, as in the entry.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_health_log_already_there_passes_only_as_caddys_plain_file() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let id = |a: &str| {
+            let o = std::process::Command::new("id").arg(a).output().unwrap();
+            String::from_utf8(o.stdout).unwrap().trim().to_owned()
+        };
+        // (ebab8 12-03 11:09) the owner is checked by number: lin runs as a uid with no name,
+        // where `id -un` prints nothing and `stat %U` prints UNKNOWN
+        let (uid, gid): (u32, u32) = (id("-u").parse().unwrap(), id("-g").parse().unwrap());
+        let base = std::env::temp_dir().join(format!("healthlog-look-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        struct Wipe(std::path::PathBuf);
+        impl Drop for Wipe {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Wipe(base);
+        let names = dir.0.as_path().join("names.log");
+        std::fs::write(&names, "").unwrap();
+        let owned = std::fs::metadata(&names).unwrap();
+        assert_eq!(
+            (owned.uid(), owned.gid()),
+            (uid, gid),
+            "reason: test_file_is_ours_by_number"
+        );
+        // the check compares numbers (pv15, c2f0b c1355 N1): no name is looked up at all
+        let (user, group) = (uid.to_string(), gid.to_string());
+        let look = |f: &std::path::Path, user: &str| {
+            let script = format!(
+                "f='{}'; {}",
+                f.display(),
+                aib_cloud::shield::health_log_check(user, &group)
+            );
+            let o = std::process::Command::new("sh")
+                .args(["-c", &script])
+                .output()
+                .unwrap();
+            (
+                o.status.code(),
+                String::from_utf8_lossy(&o.stderr).into_owned(),
+            )
+        };
+        let ok = dir.0.as_path().join("ok.log");
+        std::fs::write(&ok, "").unwrap();
+        std::fs::set_permissions(&ok, std::fs::Permissions::from_mode(0o640)).unwrap();
+        assert_eq!(look(&ok, &user).0, Some(0), "reason: plain_file_passes");
+        let before = std::fs::metadata(&ok).unwrap();
+        let link = dir.0.as_path().join("link.log");
+        std::os::unix::fs::symlink(&ok, &link).unwrap();
+        let (rc, why) = look(&link, &user);
+        assert_eq!(rc, Some(1), "reason: symlink_refused");
+        assert!(
+            why.contains("nothing was changed"),
+            "reason: symlink_says_why {why}"
+        );
+        let hard = dir.0.as_path().join("hard.log");
+        std::fs::hard_link(&ok, &hard).unwrap();
+        assert_eq!(look(&hard, &user).0, Some(1), "reason: hardlink_refused");
+        std::fs::remove_file(&hard).unwrap();
+        // a file of another owner than the one asked for (in the entry: root's, as a root
+        // validate leaves it, when caddy is asked for); the test may itself run as root
+        assert_eq!(
+            look(&ok, &uid.wrapping_add(1).to_string()).0,
+            Some(1),
+            "reason: other_owner_refused"
+        );
+        let wide = dir.0.as_path().join("wide.log");
+        std::fs::write(&wide, "").unwrap();
+        std::fs::set_permissions(&wide, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(look(&wide, &user).0, Some(1), "reason: other_mode_refused");
+        assert_eq!(
+            look(&dir.0.as_path().join("none.log"), &user).0,
+            Some(1),
+            "reason: missing_refused"
+        );
+        let after = std::fs::metadata(&ok).unwrap();
+        assert_eq!(
+            (before.permissions().mode(), after.len()),
+            (after.permissions().mode(), 0),
+            "reason: look_changes_nothing"
+        );
+    }
+
+    /// (90856 12-03 10:3x) the health log is made Caddy's before the root validate, only when
+    /// the new configuration keeps it; a failure there changes nothing and validates nothing.
+    #[test]
+    fn the_entry_writer_makes_the_health_log_caddys_before_it_validates() {
+        let log = aib_cloud::shield::HEALTH_LOG.join("\n");
+        let with = format!("(ez2_whitelabel) {{\n}}\n\nh.example.test {{\n\timport ez2_whitelabel\n{log}\n\trespond 404\n}}\n");
+        let mut r = EdgeLog {
+            calls: Vec::new(),
+            fail: "",
+        };
+        edge_write_kept_as(&mut r, &with, "").expect("reason: with_log_written");
+        let prep = r.calls.iter().position(|c| c.contains("runuser -u caddy"));
+        let validate = r.calls.iter().position(|c| c.contains("caddy validate"));
+        assert!(
+            prep.is_some() && validate.is_some() && prep < validate,
+            "reason: sl_prep_before_validate {:?}",
+            r.calls
+        );
+        let mut r = EdgeLog {
+            calls: Vec::new(),
+            fail: "runuser -u caddy",
+        };
+        assert!(
+            edge_write_kept_as(&mut r, &with, "").is_err(),
+            "reason: sl_prep_failure_refused"
+        );
+        assert!(
+            !r.calls.iter().any(|c| c.contains("caddy validate")
+                || c.contains("mv -f")
+                || c.contains("reload")),
+            "reason: sl_prep_failure_changes_nothing {:?}",
+            r.calls
+        );
+        assert!(
+            r.calls.last().is_some_and(|c| c.contains("rm -f")),
+            "reason: sl_prep_failure_removes_new {:?}",
+            r.calls
+        );
+        let without = with.replace(&format!("{log}\n"), "");
+        let mut r = EdgeLog {
+            calls: Vec::new(),
+            fail: "",
+        };
+        edge_write_kept_as(&mut r, &without, "").expect("reason: without_log_written");
+        assert!(
+            !r.calls.iter().any(|c| c.contains("ez2-health.log")),
+            "reason: sl_no_log_no_prep {:?}",
+            r.calls
+        );
+    }
+
+    #[test]
     /// (ebab8 13:14 乙) the shield with the host's health policy: the health block as the entry
     /// had it (R5B) is guarded by its readers when its folder is as it may be; otherwise, or
     /// with no policy, nothing is written.
-    #[test]
     fn shield_apply_keeps_the_health_block_only_for_its_readers() {
         let r5b = "health.example.org {\n\timport ez2_whitelabel\n\tencode zstd gzip\n\t# kept by hand\n\thandle /.well-known/ez2-health-*.json {\n\t\troot * /srv/health\n\t\turi strip_prefix /.well-known\n\t\tfile_server\n\t}\n\trespond 404\n}\n";
         let entry = format!("{OLD_ENTRY}\n{r5b}");
@@ -2184,7 +2357,7 @@ mod tests {
         h.health_dir = Some(good.to_owned());
         shield_apply_with(&mut h, &own, Some(&p)).expect("apply with the policy");
         assert!(
-            h.file.contains("# ez2:keep health\nhealth.example.org {\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_health_src\n")
+            h.file.contains("# ez2:keep health\nhealth.example.org {\n\timport ez2_whitelabel\n\tlog {\n\t\toutput file /var/log/caddy/ez2-health.log {\n\t\t\troll_size 1MiB\n\t\t\troll_keep 3\n\t\t\tmode 0640\n\t\t}\n\t\tformat json\n\t}\n\troute {\n\t\timport ez2_health_src\n")
                 && h.file.contains("(ez2_health_src) {\n\t@not_src not remote_ip 203.0.113.7/32\n"),
             "reason: sl_health_guarded {}",
             h.file
@@ -2307,6 +2480,7 @@ mod tests {
                     }
                 }
                 ["rm", "-f", _] | ["systemctl", "reload", "caddy"] => Ok(String::new()),
+                ["sh", "-c", c] if c.contains("runuser -u caddy") => Ok(String::new()),
                 ["cp", "-a", from, to] if *from == CADDYFILE => {
                     self.kept.push(((*to).to_owned(), self.now()));
                     Ok(String::new())
