@@ -2,6 +2,7 @@
 # 6770f 頁面待辦 16 / 17(ebab8 12-03 23:09 派;fc7f9 FINDING-seatopen-settings-changed、FINDING-seatopen-403):
 # 開席被拒 project_settings_changed 給白話、變了哪些、錯誤卡直接給重新登記鈕(展開存哪裡、預填);
 # 指紋限流時開 / 登記鈕停到 aibd 給的時刻、寫下兩個時刻、按之前就寫還剩幾次。
+# A2 / A4(c2f0b FINDINGS-andywin-nowin):Windows 上說窗可能在工作列;被撤的配對照 aibd 給的原因與時刻說。
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red. 每把都跑、最後彙總。
 set -u
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -38,5 +39,15 @@ k 'A.psc = body0 && body0.repo ? pscOf(e, body0.repo) : null;' 'A.psc = null;'
 k 'project_settings_changed: ['\''倉裡的專案設定' 'project_settings_changed_x: ['\''倉裡的專案設定'
 # PS6 捲到某一列時被底部固定橫條蓋住
 kc '.adlg.ap{scroll-padding-bottom:84px}' '.adlg.ap{}'
+# PA1 被撤的配對不照原因說
+k 'msg: pairEndMsg(e, '\''這個配對已失效,請重新輸入配對碼'\'')' 'msg: '\''這個配對已失效,請重新輸入配對碼'\'''
+# PA2 限流不寫幾點可再開
+k '(/^\d\d:\d\d:\d\d$/.test(t) ? '\'';'\'' + t.slice(0, 5) + '\'' 後再打開一次 AIB'\''' '(false ? '\'';'\'' + t.slice(0, 5) + '\'' 後再打開一次 AIB'\'''
+# PA3 時刻那句不翻
+k '[[/;(\d\d:\d\d) 後再打開一次 AIB/g,' '[[/;(\d\d:\d\d) 後再打開一次 AIBx/g,'
+# WA1 本人確認卡在 Windows 不說窗在哪找
+k ''\''沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab。'\'' : '\'''\''}</div>' ''\'''\'' : '\'''\''}</div>'
+# WA2 配對等待那行在 Windows 不說窗在哪找
+k '(left > 0 ? '\''(還有 '\'' + left + '\'' 秒)'\'' : '\'''\'') + '\'';沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab'\'' : kk === '\''touch_id'\''' '(left > 0 ? '\''(還有 '\'' + left + '\'' 秒)'\'' : '\'''\'') : kk === '\''touch_id'\'''
 if [ -n "$KNIFE_MISS" ]; then echo "knives-pagelim-6770f: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-pagelim-6770f: 全咬"

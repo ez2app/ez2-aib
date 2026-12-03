@@ -8123,7 +8123,7 @@
     const rows = o.lines.filter((x) => x[1]).map(([k, v, up]) => `<span class="k">${esc(k)}</span><span${up ? ' class="up"' : ''}>${esc(v)}</span>`).join('');
     const foot = o.st === 'ok' ? (o.would ? `<div class="fph"><b>試跑:沒有寫入。</b>真的做會是下面這份清單(同一份計畫)。${o.why ? esc(o.why) : ''}</div>${dryWouldHtml(o.would)}<div class="fpa"><button type="button" class="k" data-fpcok="1">好</button></div>` : `<div class="fph">已執行。${o.why ? esc(o.why) : ''}</div>`)
       : o.st === 'no' ? `${o.ref ? `<div class="fph"><b>${esc(o.why)}</b></div>${o.tail ? `<div class="fph">${esc(o.tail)}</div>` : ''}` : `<div class="fph">${esc(o.why || '取消或逾時')} = 不執行,什麼都沒改。要做再按一次。</div>`}<div class="fpa"><button type="button" class="k" data-fpcok="1">好</button></div>`
-      : `<div class="fph">${(typeof fpWin === 'function' && fpWin()) ? '請在這台電腦跳出的 <b>Windows Hello</b> 視窗確認(輸入 PIN 就可以)。' : '請在這台電腦跳出的<b>系統視窗</b>按指紋;沒有指紋就輸入電腦登入密碼。'}視窗可能在其他視窗後面。</div><div class="fpcode">對照碼 <b data-fpcode>${o.code ? esc(o.code) : o.codeWait ? '…' : '算不出來'}</b></div><div class="fph dim">${o.code || o.codeWait ? '系統視窗上的<b>對照碼</b>跟這張卡一樣才按;動作、對象以系統視窗為準。對照碼不一樣就按取消。' : '這台算不出對照碼:動作、對象以系統視窗為準,看不懂就按取消。'}</div><div class="fpa"><button type="button" class="k" data-fpcx="1">取消這次</button></div>`;
+      : `<div class="fph">${(typeof fpWin === 'function' && fpWin()) ? '請在這台電腦跳出的 <b>Windows Hello</b> 視窗確認(輸入 PIN 就可以)。' : '請在這台電腦跳出的<b>系統視窗</b>按指紋;沒有指紋就輸入電腦登入密碼。'}視窗可能在其他視窗後面。${(typeof fpWin === 'function' && fpWin()) ? '沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab。' : ''}</div><div class="fpcode">對照碼 <b data-fpcode>${o.code ? esc(o.code) : o.codeWait ? '…' : '算不出來'}</b></div><div class="fph dim">${o.code || o.codeWait ? '系統視窗上的<b>對照碼</b>跟這張卡一樣才按;動作、對象以系統視窗為準。對照碼不一樣就按取消。' : '這台算不出對照碼:動作、對象以系統視窗為準,看不懂就按取消。'}</div><div class="fpa"><button type="button" class="k" data-fpcx="1">取消這次</button></div>`;
     return `<div class="fpc ${o.st} ${!o.st && left <= 30 ? 'late' : ''} ${!o.st && left <= 10 ? 'urg' : ''}" role="status" aria-live="polite"><div class="fpl"><svg viewBox="0 0 56 56" class="ring" aria-hidden="true"><circle cx="28" cy="28" r="25" class="bg"/><circle cx="28" cy="28" r="25" class="fg" data-sty="stroke-dashoffset:${off.toFixed(1)}"/></svg><span class="fpi">${icon}</span>${o.st ? '' : `<span class="sec">還有 ${left} 秒</span>`}</div><div class="fpm"><b>${head}${esc(o.what)}</b>${rows ? `<div class="fpt">${rows}</div>` : ''}${foot}</div></div>`;
   }
   function fpcPaint() {
@@ -11409,7 +11409,7 @@
   const PAIR_GET = '打開 AIB,它會打開這一頁並給你配對碼,把碼打在這裡。', PAIR_AGAIN = '請再打開一次 AIB', PAIR_HOW1 = '<li>打開 AIB</li>';
   const PAIR_WAIT_MAC = '<h2>在本人確認視窗確認</h2><p>本人確認視窗會寫同一組碼,一樣才確認;不一樣按取消。</p>'; // 中性句:頁面還沒讀到確認方式、或 Mac 判不出是指紋還是密碼時用
   const PAIR_WIN_SAY = [[PAIR_GET, '從開始選單或桌面點「AIB」,它會打開這一頁並給你配對碼,把碼打在這裡。'], [PAIR_AGAIN, '請從開始選單或桌面再點一次「AIB」'], [PAIR_HOW1, '<li>從開始選單或桌面點「AIB」</li>'],
-    [PAIR_WAIT_MAC, '<h2>在 Windows Hello 視窗確認</h2><p>Windows Hello 視窗會寫同一組碼,一樣才輸入 PIN;不一樣按取消。</p>']];
+    [PAIR_WAIT_MAC, '<h2>在 Windows Hello 視窗確認</h2><p>Windows Hello 視窗會寫同一組碼,一樣才輸入 PIN;不一樣按取消。</p><p>沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab。</p>']]; // 6770f A2
   const PAIR_MAC_SAY = [[PAIR_GET, '用 Spotlight(⌘ 空白鍵)搜「AIB」打開,它會打開這一頁並給你配對碼,把碼打在這裡。'], [PAIR_AGAIN, '請再用 Spotlight 搜「AIB」打開一次'], [PAIR_HOW1, '<li>用 Spotlight(⌘ 空白鍵)搜「AIB」打開</li>']];
   // Mac 的判斷跟 fpWin 同一套來源(aibd 的 os,沒有才看瀏覽器);兩個都不是(Linux…)就不換字
   const pairMac = () => { const o = String((typeof S !== 'undefined' && S && ((S.version && (S.version.os || (S.version.capabilities && S.version.capabilities.os))) || (S.thermal && S.thermal.os))) || '').toLowerCase(); return o ? /^(mac|darwin)/.test(o) : /Mac/.test(String((globalThis.navigator && navigator.platform) || '')); };
@@ -11427,6 +11427,14 @@
   const PAIR_NOCODE = '<p>這一頁還沒配對:要一組配對碼,才能用這台電腦的 AIB。</p>';
   const pairHowHtml = (open) => (open ? pairSay('<ol class="phow">' + PAIR_HOW1 + '<li>AIB 會在瀏覽器打開配對頁、帶好配對碼;按「配對」,再照畫面確認是你本人</li></ol>') : '<button type="button" class="ib" data-pairhow="1">怎麼拿配對碼</button>');
   // 配對畫面四語(Andy 11-29 08:50 之後整頁;ebab8):畫面的字在畫出前整句換;中文是原句,也是鍵。一次掃過、換出來的字不再掃
+  // 6770f A4(c2f0b FINDINGS-andywin-nowin A4;aibd 側 216d5):aibd 撤掉這一頁的配對時,pair/status 的 401 帶 reason ⇒ 照原因說;限流寫幾點可再開;沒帶或不認得照舊
+  const PAIR_END = { pair_touch_limited: '剛才確認太多次,這次沒配對成', pair_touch_busy: '已經有一個確認視窗開著,這次沒配對成;先回那一個', pair_touch_cooling: '剛按了不同意,這次沒配對成;稍等一下再打開一次 AIB', user_cancel: '確認視窗按了取消,這次沒配對成;要配對就再打開一次 AIB', not_foreground: '確認視窗沒能跳到最前面,這次沒配對成;再打開一次 AIB,沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' };
+  function pairEndMsg(e, dflt) {
+    const b = (e && e.body) || {}, rs = String(b.reason || ''); if (!Object.prototype.hasOwnProperty.call(PAIR_END, rs)) return dflt;
+    if (rs !== 'pair_touch_limited') return PAIR_END[rs];
+    const H = Array.isArray(b.next_hms) ? b.next_hms.map(String) : [], t = H.find((x) => /^\d\d:\d\d:\d\d$/.test(x)) || String(b.retry_hms || '');
+    return PAIR_END[rs] + (/^\d\d:\d\d:\d\d$/.test(t) ? ';' + t.slice(0, 5) + ' 後再打開一次 AIB' : ';晚點再打開一次 AIB');
+  }
   const PAIR_L = [
     [PAIR_GET, 'Open AIB. It opens this page and gives you a pairing code; type the code here.', 'AIB を開いてください。このページが開いてペアリングコードが表示されるので、ここに入力します。', 'AIB를 여세요. 이 페이지가 열리고 페어링 코드를 알려 줍니다. 여기에 입력하세요.'],
     [PAIR_AGAIN, 'please open AIB again', 'もう一度 AIB を開いてください', 'AIB를 다시 여세요'],
@@ -11467,6 +11475,13 @@
     ['這個配對已失效,請重新輸入配對碼', 'This pairing is no longer valid; enter a code again', 'このペアリングは無効になりました。コードを入力し直してください', '이 페어링은 더 이상 유효하지 않습니다. 코드를 다시 입력하세요'],
     ['配對已過期,請重新輸入配對碼', 'The pairing expired; enter a code again', 'ペアリングの期限が切れました。コードを入力し直してください', '페어링이 만료되었습니다. 코드를 다시 입력하세요'],
     ['配對已取消,請重新輸入配對碼', 'The pairing was cancelled; enter a code again', 'ペアリングは取り消されました。コードを入力し直してください', '페어링이 취소되었습니다. 코드를 다시 입력하세요'],
+    ['剛才確認太多次,這次沒配對成', 'Too many confirmations just now; this pairing did not go through', '確認が多すぎたため、今回のペアリングはできませんでした', '방금 확인이 너무 많아 이번 페어링은 되지 않았습니다'],
+    ['已經有一個確認視窗開著,這次沒配對成;先回那一個', 'A confirmation window was already open; this pairing did not go through. Answer that one first', '確認ウィンドウがすでに開いていたため、今回のペアリングはできませんでした。先にそちらに答えてください', '확인 창이 이미 열려 있어 이번 페어링은 되지 않았습니다. 먼저 그 창에 답하세요'],
+    ['剛按了不同意,這次沒配對成;稍等一下再打開一次 AIB', 'You just declined; this pairing did not go through. Wait a moment, then open AIB again', '直前に拒否したため、今回のペアリングはできませんでした。少し待ってからもう一度 AIB を開いてください', '방금 거절해서 이번 페어링은 되지 않았습니다. 잠시 후 AIB를 다시 여세요'],
+    ['確認視窗按了取消,這次沒配對成;要配對就再打開一次 AIB', 'The confirmation was cancelled; this pairing did not go through. To pair, open AIB again', '確認ウィンドウで取り消したため、今回のペアリングはできませんでした。ペアリングするにはもう一度 AIB を開いてください', '확인 창에서 취소해 이번 페어링은 되지 않았습니다. 페어링하려면 AIB를 다시 여세요'],
+    ['確認視窗沒能跳到最前面,這次沒配對成;再打開一次 AIB,', 'The confirmation window could not come to the front; this pairing did not go through. Open AIB again; ', '確認ウィンドウを最前面に出せなかったため、今回のペアリングはできませんでした。もう一度 AIB を開いてください。', '확인 창을 맨 앞으로 띄우지 못해 이번 페어링은 되지 않았습니다. AIB를 다시 여세요. '],
+    ['沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab', 'Don’t see the window? Look for “Windows Security” on the taskbar, or press Alt+Tab', 'ウィンドウが見えない場合は、タスクバーの「Windows セキュリティ」を見るか Alt+Tab を押してください', '창이 보이지 않으면 작업 표시줄의 “Windows 보안”을 보거나 Alt+Tab을 누르세요'],
+    [';晚點再打開一次 AIB', '; open AIB again later', '。後でもう一度 AIB を開いてください', '. 나중에 AIB를 다시 여세요'],
     ['配對已失效,請重新輸入配對碼', 'The pairing is no longer valid; enter a code again', 'ペアリングは無効になりました。コードを入力し直してください', '페어링이 더 이상 유효하지 않습니다. 코드를 다시 입력하세요'],
     ['這張預覽的開門票用過或過期了,請照常打配對碼', 'This preview’s entry ticket was used or expired; type a pairing code as usual', 'このプレビューの入場チケットは使用済みか期限切れです。通常どおりコードを入力してください', '이 미리보기의 입장권은 사용했거나 만료되었습니다. 평소처럼 코드를 입력하세요'],
     ['試太多次了,等一下再試', 'Too many tries; wait a moment', '試行回数が多すぎます。少し待ってください', '너무 많이 시도했습니다. 잠시 후 다시 하세요'],
@@ -11474,7 +11489,7 @@
     ['配對碼不對或已過期', 'The pairing code is wrong or expired', 'コードが違うか期限切れです', '코드가 틀렸거나 만료되었습니다'],
     ['被 AIB 擋下(', 'Blocked by AIB (', 'AIB に拒否されました(', 'AIB가 막았습니다('],
   ];
-  const PAIR_LN = [[/這組碼還剩 (\d+) 秒/g, [(n) => n + ' s left for this code', (n) => 'このコードの残り ' + n + ' 秒', (n) => '이 코드 남은 시간 ' + n + '초']], [/確認後這一頁自己會打開\((\d*)( 秒內)?\)。/g, [(n) => 'This page opens by itself after you confirm' + (n ? ' (within ' + n + ' s)' : '') + '.', (n) => '確認するとこのページが自動で開きます' + (n ? '(' + n + ' 秒以内)' : '') + '。', (n) => '확인하면 이 페이지가 자동으로 열립니다' + (n ? '(' + n + '초 이내)' : '') + '.']]];
+  const PAIR_LN = [[/;(\d\d:\d\d) 後再打開一次 AIB/g, [(t) => '; open AIB again after ' + t, (t) => '。' + t + ' 以降にもう一度 AIB を開いてください', (t) => '. ' + t + ' 이후에 AIB를 다시 여세요']], [/這組碼還剩 (\d+) 秒/g, [(n) => n + ' s left for this code', (n) => 'このコードの残り ' + n + ' 秒', (n) => '이 코드 남은 시간 ' + n + '초']], [/確認後這一頁自己會打開\((\d*)( 秒內)?\)。/g, [(n) => 'This page opens by itself after you confirm' + (n ? ' (within ' + n + ' s)' : '') + '.', (n) => '確認するとこのページが自動で開きます' + (n ? '(' + n + ' 秒以内)' : '') + '。', (n) => '확인하면 이 페이지가 자동으로 열립니다' + (n ? '(' + n + '초 이내)' : '') + '.']]];
   const PAIR_L_RE = new RegExp(PAIR_L.map((r) => r[0]).sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
   function pairL(t) {
     const i = ['en', 'ja', 'ko'].indexOf(typeof askLang === 'function' ? askLang() : 'zh-TW');
@@ -12805,7 +12820,7 @@
   // f163c e7e78fe4 N1:「在這頁確認」的兌換還沒回(還不知道到期)時不能永遠寫在等你 ⇒ 從送出起最多 150 秒(配對確認窗約 2 分 + 餘裕),過了轉 slow 寫原因
   const PAIR_HOLD_MAX = 150000;
   const pairHoldLeft = () => (PAIR_HOLD.until ? Math.ceil((PAIR_HOLD.until - Date.now()) / 1000) : PAIR_HOLD.at ? Math.ceil((PAIR_HOLD.at + PAIR_HOLD_MAX - Date.now()) / 1000) : null);
-  const pairHoldSay = (chan, left, kk) => (chan === 'terminal-unverified' ? '等你在終端機按 y' : typeof fpWin === 'function' && fpWin() ? '等你在 Windows Hello 視窗確認' : kk === 'touch_id' ? '等你用 Touch ID 確認' : kk === 'login_password' ? '等你輸入登入密碼確認' : '等你在本人確認視窗確認') + (left > 0 ? '(還有 ' + left + ' 秒)' : '');
+  const pairHoldSay = (chan, left, kk) => (chan === 'terminal-unverified' ? '等你在終端機按 y' : typeof fpWin === 'function' && fpWin() ? '等你在 Windows Hello 視窗確認' + (left > 0 ? '(還有 ' + left + ' 秒)' : '') + ';沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' : kk === 'touch_id' ? '等你用 Touch ID 確認' : kk === 'login_password' ? '等你輸入登入密碼確認' : '等你在本人確認視窗確認') + (left > 0 && !(chan !== 'terminal-unverified' && typeof fpWin === 'function' && fpWin()) ? '(還有 ' + left + ' 秒)' : ''); // 6770f A2(c2f0b FINDINGS-andywin-nowin A2):Windows 那句自帶秒數,後面接「沒看到視窗」
   function pairHoldPaint() {
     if (!PROG.el || PROG.done || !PROG.st.pair || (PROG.st.pair.s !== 'hold' && PROG.st.pair.s !== 'cur')) return;
     if (!pairHeld()) return;
@@ -12852,7 +12867,7 @@
       if (!token()) { if (!S.pair || S.pair.view !== 'code') S.pair = { view: 'code', msg: S.pair && S.pair.msg }; return; }
       if (!S.paired) {
         let st = null;
-        try { st = await get('/api/v1/pair/status'); } catch (e) { if (e && (e.status === 401 || e.status === 403)) { dropToken(); S.pair = { view: 'code', msg: '這個配對已失效,請重新輸入配對碼' }; return; } throw e; }
+        try { st = await get('/api/v1/pair/status'); } catch (e) { if (e && (e.status === 401 || e.status === 403)) { dropToken(); S.pair = { view: 'code', msg: pairEndMsg(e, '這個配對已失效,請重新輸入配對碼') }; return; } throw e; }
         if (st.state === 'awaiting_confirmation') { S.pair = { view: 'wait', short: st.short_code || '', left: st.expires_in, chan: typeof st.channel === 'string' ? st.channel : '', kk: typeof st.key_kind === 'string' ? st.key_kind : '' }; Object.assign(PAIR_HOLD, { on: true, chan: S.pair.chan, kk: S.pair.kk, until: Number(st.expires_in) > 0 ? Date.now() + Number(st.expires_in) * 1000 : 0 }); pairHoldPaint(); return; }
         if (st.state !== 'confirmed') { dropToken(); S.pair = { view: 'code', msg: '配對' + (st.state === 'expired' ? '已過期' : '已取消') + ',請重新輸入配對碼' }; return; }
         if (st.user_page) { S.banner = '這是用戶資料夾頁的配對:只能叫安全模式的席,讀不到本文'; S.bannerKind = 'err'; }

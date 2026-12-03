@@ -1134,6 +1134,20 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   const gone = X.PAIR_L.map((r) => r[0]).filter((k) => !rest.includes(k) && !rest.includes(k.replace(/^>|<\/button>$/g, '')) && !/^這組碼|^被 AIB|^,拿|^配對已(過期|取消),/.test(k)); // 後兩句是程式拼起來的:下一行另查拼法還在
   ok(rest.includes("msg: '配對' + (st.state === 'expired' ? '已過期' : '已取消') + ',請重新輸入配對碼'"), 'reason: pair_composed_words_changed');
   ok(gone.length === 0, 'reason: pair_words_source_gone ' + gone.join(' | '));
+  { // 6770f A4(c2f0b FINDINGS-andywin-nowin A4;aibd 側 216d5 回 401 reason / retry_hms / next_hms):被撤的配對照原因說、限流寫幾點,四語;沒帶或不認得照舊
+    const cut = (head, end) => { const i = ws.indexOf(head); return ws.slice(i, ws.indexOf(end, i) + end.length); };
+    vm.runInContext(cut('  const PAIR_END = {', '};\n') + cut('  function pairEndMsg(e, dflt) {', '\n  }\n') + '\nthis.E = pairEndMsg;', sb);
+    const D = '這個配對已失效,請重新輸入配對碼', E = (b) => sb.E({ status: 401, body: b }, D);
+    const lim = E({ reason: 'pair_touch_limited', retry_hms: '18:16:23', next_hms: ['18:16:23', '18:21:05'] }), lim0 = E({ reason: 'pair_touch_limited' }), can = E({ reason: 'user_cancel' }), fg = E({ reason: 'not_foreground' });
+    ok(lim === '剛才確認太多次,這次沒配對成;18:16 後再打開一次 AIB' && lim0 === '剛才確認太多次,這次沒配對成;晚點再打開一次 AIB' && can.startsWith('確認視窗按了取消') && fg.includes('Alt+Tab') && E({}) === D && E({ reason: 'zz' }) === D && sb.E(null, D) === D, 'reason: pair_end_reason_words ' + lim);
+    sb.L = 'en'; const en = [lim, lim0, can, fg, E({ reason: 'pair_touch_busy' }), E({ reason: 'pair_touch_cooling' })].map((t) => X.pairL(t)); sb.L = 'ja'; const ja = X.pairL(lim); sb.L = 'en';
+    ok(en[0] === 'Too many confirmations just now; this pairing did not go through; open AIB again after 18:16' && en.every((t) => !/[一-鿿]/.test(t)) && !ja.includes('這次沒配對成') && ja.includes('18:16 以降にもう一度 AIB を開いてください'), 'reason: pair_end_four_languages ' + en.join(' | ') + ' | ' + ja);
+    ok(ws.includes("msg: pairEndMsg(e, '這個配對已失效,請重新輸入配對碼')"), 'reason: pair_end_wired');
+  }
+  { // 6770f A2(c2f0b FINDINGS-andywin-nowin A2):Windows 上窗可能在後面 ⇒ 配對等待框、本人確認卡、啟動進度都說去哪找;Mac 不出
+    const W = '沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab';
+    ok(ws.includes("<p>" + W + "。</p>']]; // 6770f A2") && ws.includes("視窗可能在其他視窗後面。${(typeof fpWin === 'function' && fpWin()) ? '" + W + "。' : ''}</div>"), 'reason: a2_window_behind_wired');
+  }
   const page = '<h2>配對這一頁</h2><p>' + X.PAIR_GET + '</p><label> 在這一頁確認就好</label><button type="submit" class="go" >配對</button><p>這組碼還剩 42 秒</p><p class="st">確認後這一頁自己會打開(30 秒內)。</p>' + X.PAIR_NOCODE + '<p>這組碼過期了,等 AIB 換一組新的…</p>';
   for (const [l, want] of [['en', 'Pair this page'], ['ja', 'このページをペアリング'], ['ko', '이 페이지 페어링']]) { sb.L = l; const o = X.pairL(page); ok(o.includes(want) && !/配對這一頁|打開 AIB,它|在這一頁確認就好|>配對</.test(o) && o.includes('42') && o.includes('30'), 'reason: pair_page_translated ' + l + ' ' + o.slice(0, 200)); }
   sb.L = 'en'; ok(!/[一-鿿]/.test(X.pairL(page)), 'reason: pair_page_left_chinese ' + X.pairL(page));
@@ -1747,7 +1761,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         vm.runInContext('const fpWin = () => this.win; const S = { pair: null }; const PAIRING = { on: false }; const PAIR_HOLD = { on: false, chan: undefined, until: 0, at: 0 }; const PROG = { el: {}, done: false, st: { pair: { s: "cur", why: "" } } };\nconst progSet = (k, s, w) => { PROG.st[k] = { s, why: w || "" }; this.sets.push([s, w]); };\nDate.now = () => this.now;\n' + ws.slice(h0, h1) + '\nthis.X = { S, PAIRING, PAIR_HOLD, PROG, pairHeld, pairHoldSay, pairHoldPaint };', hb);
         const X = hb.X;
         ok(X.pairHoldSay('', 42) === '等你在本人確認視窗確認(還有 42 秒)' && X.pairHoldSay(undefined, null) === '等你在本人確認視窗確認' && X.pairHoldSay('terminal-unverified', 5) === '等你在終端機按 y(還有 5 秒)' && X.pairHoldSay('', 9, 'touch_id') === '等你用 Touch ID 確認(還有 9 秒)' && X.pairHoldSay('', 0, 'login_password') === '等你輸入登入密碼確認' && X.pairHoldSay('terminal-unverified', 0, 'touch_id') === '等你在終端機按 y', 'reason: pair_hold_words_mac');
-        hb.win = true; ok(X.pairHoldSay('', 42) === '等你在 Windows Hello 視窗確認(還有 42 秒)', 'reason: pair_hold_words_win'); hb.win = false;
+        hb.win = true; ok(X.pairHoldSay('', 42) === '等你在 Windows Hello 視窗確認(還有 42 秒);沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' && X.pairHoldSay('', null) === '等你在 Windows Hello 視窗確認;沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' && X.pairHoldSay('terminal-unverified', 5) === '等你在終端機按 y(還有 5 秒)', 'reason: pair_hold_words_win ' + X.pairHoldSay('', 42)); hb.win = false; // 6770f A2
         ok(!X.pairHeld(), 'reason: pair_hold_off_by_default');
         X.PAIR_HOLD.on = true; X.PAIRING.on = true; ok(X.pairHeld(), 'reason: pair_hold_while_redeem_confirms_in_page');
         X.pairHoldPaint(); ok(X.PROG.st.pair.s === 'hold' && X.PROG.st.pair.why === '等你在本人確認視窗確認', 'reason: pair_hold_paints_hold_not_slow ' + JSON.stringify(X.PROG.st.pair));
