@@ -1144,6 +1144,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(en[0] === 'Too many confirmations just now; this pairing did not go through; open AIB again after 18:16' && en.every((t) => !/[一-鿿]/.test(t)) && !ja.includes('這次沒配對成') && ja.includes('18:16 以降にもう一度 AIB を開いてください'), 'reason: pair_end_four_languages ' + en.join(' | ') + ' | ' + ja);
     { const x = Math.floor(Date.now() / 1000) + 900, d = new Date(x * 1000), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
       ok(E({ reason: 'pair_touch_limited', retry_at: x }) === '剛才確認太多次,這次沒配對成;' + hm + ' 後再打開一次 AIB' && E({ reason: 'pair_touch_limited', retry_at: x, next_at: [x + 60] }).endsWith(';' + new Date((x + 60) * 1000).toTimeString().slice(0, 5) + ' 後再打開一次 AIB'), 'reason: pair_end_times_from_seconds'); } // c2f0b M1
+    sb.fpWin = () => true; const tw = E({ reason: 'pair_touch_timeout' }); sb.fpWin = () => false; const tm = E({ reason: 'pair_touch_timeout' });
+    ok(tw === tm + ';沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' && !tm.includes('Alt+Tab'), 'reason: pair_end_timeout_win ' + tw); // c2f0b N3
     ok(ws.includes("msg: pairEndMsg(e, '這個配對已失效,請重新輸入配對碼')"), 'reason: pair_end_wired');
   }
   { // 6770f A2(c2f0b FINDINGS-andywin-nowin A2):Windows 上窗可能在後面 ⇒ 配對等待框、本人確認卡、啟動進度都說去哪找;Mac 不出
@@ -4041,6 +4043,8 @@ lateChecks.push((async () => {
     const e = { status: 400, reason: 'project_settings_changed', body: { reason: 'project_settings_changed', repo: 'ez2-aib', path: '/Users/x/ez2-aib', changed: ['.git/config', 'CLAUDE.md'] } };
     const P = g.of(e, 'other'), h = g.h({ psc: P });
     ok(P.name === 'ez2-aib' && P.path === '/Users/x/ez2-aib' && P.changed.join() === '.git/config,CLAUDE.md' && g.of({ reason: 'repo', body: {} }, 'x') === null && g.of({ reason: 'project_settings_changed', body: { changed: ['?'] } }, 'old').name === 'old' && g.of({ reason: 'project_settings_changed', body: { changed: ['?'] } }, 'old').changed.length === 0, 'reason: psc_reads_aibds_fields');
+    { const f = g.of({ status: 400, body: { reason: 'project_settings_changed', repo: 'r', fingerprint_asked: false } }), t = g.of({ status: 400, body: { reason: 'project_settings_changed', repo: 'r', fingerprint_asked: true } }), n = g.of({ status: 400, body: { reason: 'project_settings_changed', repo: 'r' } });
+      ok(g.h({ psc: f }).includes('這次沒有用到指紋') && g.h({ psc: t }).includes('這次已經用掉一次指紋') && !/這次(沒有用到|已經用掉)/.test(g.h({ psc: n })), 'reason: psc_says_if_asked'); } // fc7f9 N3
     ok(h.includes('變了的:<b>.git/config、CLAUDE.md</b>') && h.includes('data-addpsc="1"') && h.includes('重新登記 ez2-aib') && h.includes('塞設定') && g.h({ psc: null }) === '', 'reason: psc_card ' + h);
     g.fpLimOn = () => true; ok(g.h({ psc: P }).includes('disabled>X<'), 'reason: psc_card_waits_for_the_limit');
     ok(ws.includes('${pscHtml(A)}') && ws.includes("S.add.rowOpen = 'repo'; S.add.repoF = { name: P.name || '', path: P.path || '' }; S.add.reveal = true;") && ws.includes("A.psc = body0 && body0.repo ? pscOf(e, body0.repo) : null;") && ws.includes('A.key = idem(); A.psc = null; }'), 'reason: psc_wired');

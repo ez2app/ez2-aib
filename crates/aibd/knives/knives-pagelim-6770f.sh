@@ -55,5 +55,9 @@ k 'b && Array.isArray(b.next_at) ? b.next_at.map(' 'false ? b.next_at.map('
 k 'if (rs === '\''pair_touch_limited'\'') { const t = ' 'if (rs === '\''pair_touch_limited'\'') { const t = String(b.retry_hms || '\'''\''), t0 = '
 # PA4 被撤配對的時刻只認 *_hms
 k 'H = Array.isArray(b.next_at) ? b.next_at.map(ep)' 'H = false ? b.next_at.map(ep)'
+# PS7 卡片不說這次有沒有用到指紋(fc7f9 N3)
+k 'asked: typeof b.fingerprint_asked === '\''boolean'\'' ? b.fingerprint_asked : null' 'asked: null'
+# PA5 Windows 逾時不說窗在哪找(c2f0b N3)
+k 'if (rs === '\''pair_touch_timeout'\'' && typeof fpWin === '\''function'\'' && fpWin())' 'if (false && rs === '\''pair_touch_timeout'\'' && typeof fpWin === '\''function'\'' && fpWin())'
 if [ -n "$KNIFE_MISS" ]; then echo "knives-pagelim-6770f: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-pagelim-6770f: 全咬"

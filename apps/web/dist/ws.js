@@ -8392,10 +8392,11 @@
   const repoWhy = (e) => { const rs = e && (e.reason || (e.body && e.body.reason) || e.code); return (typeof fpSay === 'function' ? fpSay : (t) => t)(gateWhy(e) || REPO_WHY[rs] || (rs === 'repo' ? '這個倉不能這樣開:' + errText(e) : errText(e))); };
   // 6770f(fc7f9 FINDING-seatopen-settings-changed 2–8,Andy 17:42 / 18:21):倉設定在登記後改過 ⇒ aibd 回 repo / path / changed;
   // 錯誤卡直接給「重新登記」鈕:展開「存哪裡」、捲過去、名字與路徑預填,不讓人去找收合列(他三次都直接按「開」)
-  const pscOf = (e, repo) => { const b = (e && e.body) || {}; if (!e || (e.reason || b.reason) !== 'project_settings_changed') return null; return { name: String(b.repo || repo || ''), path: typeof b.path === 'string' ? b.path : '', changed: Array.isArray(b.changed) ? b.changed.map(String).filter((x) => x && x !== '?').slice(0, 8) : [] }; };
+  // fc7f9 N3:aibd 說這次有沒有用到指紋(fingerprint_asked)才寫,沒給不猜
+  const pscOf = (e, repo) => { const b = (e && e.body) || {}; if (!e || (e.reason || b.reason) !== 'project_settings_changed') return null; return { name: String(b.repo || repo || ''), path: typeof b.path === 'string' ? b.path : '', changed: Array.isArray(b.changed) ? b.changed.map(String).filter((x) => x && x !== '?').slice(0, 8) : [], asked: typeof b.fingerprint_asked === 'boolean' ? b.fingerprint_asked : null }; };
   function pscHtml(A) {
     const P = A && A.psc; if (!P || !P.name) return '';
-    return `<div class="occ warn apsc" role="status">${P.changed.length ? `<div>變了的:<b>${esc(P.changed.join('、'))}</b></div>` : ''}<div>${esc((typeof fpSay === 'function' ? fpSay : (t) => t)('這道檢查是防有人在倉裡塞設定、讓新席用你的權限跑。先確認上面是你或你同意的改動,再按重新登記(要按一次指紋),登記好再按「開」'))}</div><button type="button" class="go" data-addpsc="1" ${fpLimOn() ? 'disabled' : ''}>${esc(fpLimOn() ? fpLimBtn() : '重新登記 ' + P.name)}</button></div>`;
+    return `<div class="occ warn apsc" role="status">${P.changed.length ? `<div>變了的:<b>${esc(P.changed.join('、'))}</b></div>` : ''}${P.asked === null || P.asked === undefined ? '' : `<div>${esc(P.asked ? (typeof fpSay === 'function' ? fpSay : (t) => t)('這次已經用掉一次指紋') : (typeof fpSay === 'function' ? fpSay : (t) => t)('這次沒有用到指紋'))}</div>`}<div>${esc((typeof fpSay === 'function' ? fpSay : (t) => t)('這道檢查是防有人在倉裡塞設定、讓新席用你的權限跑。先確認上面是你或你同意的改動,再按重新登記(要按一次指紋),登記好再按「開」'))}</div><button type="button" class="go" data-addpsc="1" ${fpLimOn() ? 'disabled' : ''}>${esc(fpLimOn() ? fpLimBtn() : '重新登記 ' + P.name)}</button></div>`;
   }
   // 519d0 06:2x 判:做事席也能帶登記的倉(沙盒照舊、一律開自己的一份),7b81e 做;aibd 在 GET version 給 repo_modes 才開給做事席,沒給 = 只有能改程式席
   const repoModes = () => (S.version && Array.isArray(S.version.repo_modes) ? S.version.repo_modes.map(String) : ['dgrs']);
@@ -11432,6 +11433,7 @@
   const PAIR_END = { pair_touch_limited: '剛才確認太多次,這次沒配對成', pair_touch_busy: '已經有一個確認視窗開著,這次沒配對成;先回那一個', pair_touch_cooling: '剛按了不同意,這次沒配對成;稍等一下再打開一次 AIB', user_cancel: '確認視窗按了取消,這次沒配對成;要配對就再打開一次 AIB', pair_touch_timeout: '確認視窗等到時間到都沒有回應,這次沒配對成;要配對就再打開一次 AIB' };
   function pairEndMsg(e, dflt) {
     const b = (e && e.body) || {}, rs = String(b.reason || ''); if (!Object.prototype.hasOwnProperty.call(PAIR_END, rs)) return dflt;
+    if (rs === 'pair_touch_timeout' && typeof fpWin === 'function' && fpWin()) return PAIR_END[rs] + ';沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab'; // c2f0b N3:今晚 andywin 就是窗在後面才逾時
     if (rs !== 'pair_touch_limited') return PAIR_END[rs];
     const ep = ((x) => { const d = new Date(Number(x) * 1000); return Number(x) > 0 && Number.isFinite(d.getTime()) ? [d.getHours(), d.getMinutes(), d.getSeconds()].map((v) => String(v).padStart(2, '0')).join(':') : ''; }), H = Array.isArray(b.next_at) ? b.next_at.map(ep) : Array.isArray(b.next_hms) ? b.next_hms.map(String) : [], t = H.find((x) => /^\d\d:\d\d:\d\d$/.test(x)) || ep(b.retry_at) || String(b.retry_hms || ''); // c2f0b M1:秒數照本機時區寫,不靠 aibd 的 *_hms
     return PAIR_END[rs] + (/^\d\d:\d\d:\d\d$/.test(t) ? ';' + t.slice(0, 5) + ' 後再打開一次 AIB' : ';晚點再打開一次 AIB');
