@@ -10,7 +10,8 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 # AQ1 沒先看說明也送(少一道確認)
 k 'if (Q.busy || !Q.ask || hasAct(AQ_ACT) !== true) return; // 沒先看過說明不送' 'if (Q.busy || hasAct(AQ_ACT) !== true) return; // knife'
 # AQ2 第一下就直接結束
-k "if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); if (!Q.busy) { Q.ask = true; Q.err = ''; } render(); return; }" "if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); Q.ask = true; await aqGo(); return; }"
+# (6770f 12-03 23:5x 警告視窗:這行後面多了聚焦取消鈕,錨收到 render(); 為止,原意不變)
+k "if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); if (!Q.busy) { Q.ask = true; Q.err = ''; } render();" "if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); Q.ask = true; await aqGo(); render();"
 # AQ3 aibd 沒有 aib_quit 也畫鈕
 k "if (hasAct(AQ_ACT) !== true) return '';" "if (false) return '';"
 # AQ4 被拒也當成已結束

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 6770f 「結束 AIB」A6 與待辦 13(c2f0b FINDINGS-andywin-nowin A6、REVIEW-quitbtn N1 / N2;ebab8 12-03 23:29 疊 #915):
 # 結束之後斷線不再同時寫「連不上 AIB(重試中)」;送出後斷線說可能已結束;page_only 說只有內建頁能結束。
+# QD:Andy 12-03 23:50 警告視窗:取消不送、確定才送、202 後換靜態卡停輪詢試關頁、其他分頁同收。
 # k broken turns the_page_is_checked_without_a_browser (ws-static) red. 每把都跑、最後彙總。
 set -u
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -9,10 +10,32 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
 # QA1 結束後的斷線照樣寫連不上(兩句矛盾)
-k 'else if (e && e.status === 0) { if (S.aq && S.aq.done) S.banner = null; else {' 'else if (e && e.status === 0) { if (false) S.banner = null; else {'
+k 'else if (e && e.status === 0) { if (S.aq && (S.aq.done || S.aq.lost)) S.banner = null; else {' 'else if (e && e.status === 0) { if (false) S.banner = null; else {'
 # QA2 送出後斷線寫成「沒結束成」
 k 'Q.err = e && e.status === 0 ? aqW('\''lost'\'') :' 'Q.err = false ? aqW('\''lost'\'') :'
 # QA3 page_only 印原始碼
 k 'rs === '\''page_only'\'' ? aqW('\''pageOnly'\'') :' 'false ? aqW('\''pageOnly'\'') :'
+# QD1 取消也送出結束
+k 'if (x.closest('\''[data-aqno]'\'')) { if (S.aq) S.aq.ask = false; render(); return; }' 'if (x.closest('\''[data-aqno]'\'')) { if (S.aq) S.aq.ask = true; await aqGo(); return; }'
+# QD2 按結束不跳警告視窗
+k 'const dlg = Q.ask && !Q.busy ?' 'const dlg = false ?'
+# QD3 警告視窗不說這一頁也會關
+k '<p><b>${esc(aqW('\''askPage'\''))}</b></p>' ''
+# QD4 202 後不換靜態卡(留能按的舊畫面)
+k 'document.body.innerHTML = `<main class="aqend"' 'void `<main class="aqend"'
+# QD5 202 後計時器照跑(還在輪詢)
+k 'for (let i = top; i > 0; i--) { clearTimeout(i); clearInterval(i); }' 'for (let i = 0; i > 0; i--) { clearTimeout(i); clearInterval(i); }'
+# QD6 202 後還能連 AIB
+k 'window.fetch = () => Promise.reject(new Error('\''aib_quit'\''));' 'void 0;'
+# QD7 不告訴其他分頁
+k 'new BroadcastChannel('\''aib-quit'\'').postMessage('\''quit'\'');' 'void 0;'
+# QD8 其他分頁收到不收
+k 'if (m && m.data === '\''quit'\'' && !(S.aq && S.aq.ended)) aqEnd(true);' 'if (false) aqEnd(true);'
+# QD9 不試著關頁
+k 'try { window.close(); }' 'try { void 0; }'
+# QD10 202 後不收尾
+k 'render(); if (Q.done) aqEnd(false);' 'render();'
+# QD11 送出後沒回答仍寫重試中(fc7f9 N1)
+k '(S.aq.done || S.aq.lost)' '(S.aq.done)'
 if [ -n "$KNIFE_MISS" ]; then echo "knives-quit-a6-6770f: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-quit-a6-6770f: 全咬"

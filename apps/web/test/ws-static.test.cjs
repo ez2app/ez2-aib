@@ -6102,12 +6102,12 @@ lateChecks.push((async () => {
 const aqChecks = (async () => {
   const blk = (ws.split('  // 08de5 12-03 無終端機第 2 段')[1] || '').split('  // 新增視窗裡的重新登入')[0];
   ok(blk.includes('const AQ_ACT') && blk.includes('function aqGo'), 'reason: aq_block_found');
-  const mkq = (acts, o) => {
+  const mkq = (acts, o, x) => {
     const st = Object.assign({ seats: [], version: { version: '0.2.0-preview.15' }, setOpen: true }, o || {}), sent = [];
-    const c = vm.createContext({ S: st, lang: 'zh-TW', esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), render: () => {},
+    const c = vm.createContext(Object.assign({ S: st, lang: 'zh-TW', esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), render: () => {},
       hasAct: (t) => acts.includes(t), OM_ST: 'owner_method_status', omHtml: () => '<i>OM</i>', omW: () => ({ set: '設定', setClose: '關閉' }),
       isArch: (s) => s.state === 'archived', isLegacy: () => false, isStopped: (s) => s.run !== true, errText: (e) => 'E:' + ((e && e.code) || ''),
-      act: async (t, b) => { sent.push([t, b]); if (c.actErr) throw c.actErr; return c.reply === undefined ? { quitting: true } : c.reply; } });
+      act: async (t, b) => { sent.push([t, b]); if (c.actErr) throw c.actErr; return c.reply === undefined ? { quitting: true } : c.reply; } }, x || {}));
     vm.runInContext('const askLang = () => lang;\n//' + blk + '\nthis.F = { setBtn, setHtml, aqHtml, aqGone, aqGo, AQ_L };', c);
     return { c, F: c.F, st, sent };
   };
@@ -6120,7 +6120,9 @@ const aqChecks = (async () => {
   { const q2 = mkq(['aib_quit'], { version: { version: '<b>', log_file: 'C:\\aib\\data\\aibd.log' } }); const h2 = q2.F.aqHtml(); ok(!h2.includes('版本') && h2.includes('紀錄檔:C:\\aib\\data\\aibd.log'), 'reason: aq_version_shape_and_log_file ' + h2); }
   await q.F.aqGo(); ok(q.sent.length === 0, 'reason: aq_no_send_before_ask');
   q.st.aq.ask = true; h = q.F.aqHtml();
-  ok(h.includes('所有夥伴都會一起停下來') && h.includes('現在有 2 位夥伴在跑') && h.includes('按桌面上的 AIB 捷徑') && h.includes('data-aqgo="1"') && h.includes('data-aqno="1"') && !h.includes('data-aqask'), 'reason: aq_second_step_says_what_stops ' + h);
+  { const d = h.slice(h.indexOf('<div class="dlgbg aqbg">')); // Andy 12-03 23:50:頁面自己的警告視窗,一窗說完(AIB 停、夥伴中斷、這一頁也會關、按捷徑再開),取消 / 確定結束
+    ok(d.startsWith('<div class="dlgbg aqbg"><div class="updlg aqdlg" role="alertdialog" aria-modal="true"') && d.includes('AIB 會停止,所有正在進行的夥伴都會中斷。') && d.includes('現在有 2 位夥伴在跑') && d.includes('<b>這個 AIB 頁面也會關閉。</b>') && d.includes('按桌面上的 AIB 捷徑') && d.includes('data-aqgo="1"') && d.includes('>取消<') && !/\b(alert|confirm)\(/.test(blk), 'reason: aq_second_step_says_what_stops ' + h); }
+  { const ca = mkq(['aib_quit']); ca.st.aq = { ask: true }; ok(ca.F.aqHtml().includes('aqdlg'), 'reason: aq_dialog_shown'); ca.st.aq.ask = false; await ca.F.aqGo(); ok(ca.sent.length === 0 && !ca.F.aqHtml().includes('aqdlg'), 'reason: aq_cancel_sends_nothing'); }
   q.c.actErr = Object.assign(new Error('x'), { code: 'page_only' }); await q.F.aqGo(); h = q.F.aqHtml();
   ok(q.sent.length === 1 && q.sent[0][0] === 'aib_quit' && JSON.stringify(q.sent[0][1]) === '{}' && h.includes('沒結束成:只有這台電腦上的 AIB 內建頁面能結束 AIB') && q.F.aqGone() === '' && h.includes('data-aqask'), 'reason: aq_refused_says_so ' + h);
   // 6770f 待辦 13(c2f0b REVIEW-quitbtn N1 / N2):別的拒絕照 errText;送出後斷線(status 0)= 可能已結束,不寫「沒結束成」
@@ -6133,13 +6135,30 @@ const aqChecks = (async () => {
   q.c.reply = undefined; q.st.aq.ask = true; await q.F.aqGo();
   ok(q.sent.length === 5 && q.F.aqGone().includes('AIB 已結束,要再開請按桌面捷徑') && q.st.setOpen === false, 'reason: aq_done_banner ' + q.F.aqGone());
   { const ks = Object.keys(q.F.AQ_L['zh-TW']).sort().join(); ok(['en', 'ja', 'ko'].every((l) => Object.keys(q.F.AQ_L[l]).sort().join() === ks), 'reason: aq_words_four_langs'); }
-  ok(ws.includes("if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); if (!Q.busy) { Q.ask = true; Q.err = ''; } render(); return; }") && ws.includes("if (x.closest('[data-aqgo]')) { await aqGo(); return; }") && ws.includes('${pvBar()}${aqGone()}${bootBar()}'), 'reason: aq_wired_click_and_banner');
+  ok(ws.includes("if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); if (!Q.busy) { Q.ask = true; Q.err = ''; } render();") && ws.includes("if (x.closest('[data-aqgo]')) { await aqGo(); return; }") && ws.includes('${pvBar()}${aqGone()}${bootBar()}'), 'reason: aq_wired_click_and_banner');
   { // 6770f A6(c2f0b FINDINGS-andywin-nowin A6,Andy 人眼):結束之後斷線不再同時寫「連不上 AIB(重試中)」;沒結束的斷線照舊
     const i = ws.indexOf("      else if (e && e.status === 0) {"), line = ws.slice(i, ws.indexOf('\n', i));
     const c = vm.createContext({ S: {} }); vm.runInContext('this.f = (e) => { if (false) {}\n' + line + '\n};', c);
     c.S.aq = { done: true }; c.S.banner = 'x'; c.f({ status: 0 }); const gone = c.S.banner;
     c.S.aq = { done: false }; c.f({ status: 0 }); const lost = c.S.banner;
-    ok(i > 0 && gone === null && lost === '連不上 AIB(重試中)', 'reason: aq_done_no_reconnect_banner ' + gone + ' ' + lost);
+    c.S.aq = { lost: true }; c.S.banner = 'x'; c.f({ status: 0 }); const lost2 = c.S.banner;
+    ok(i > 0 && gone === null && lost === '連不上 AIB(重試中)' && lost2 === null, 'reason: aq_done_no_reconnect_banner ' + gone + ' ' + lost + ' ' + lost2); // fc7f9 N1:送出後沒回答也不寫重試中
+  }
+  { // Andy 12-03 23:50:202 之後整頁換靜態卡、停掉所有計時與連線、試著關頁;同一台其他分頁收到後走同一條;取消不送、確定才送、202 後不再送
+    const mk = () => { const E = { bcs: [], posted: [], cleared: [], closed: 0, body: { innerHTML: '<old data-aqask="1">' } };
+      class BC { constructor(n) { this.n = n; E.bcs.push(this); } postMessage(m) { E.posted.push([this.n, m]); } }
+      const win = { fetch: () => 'net', close: () => { E.closed += 1; } };
+      const q = mkq(['aib_quit'], {}, { BroadcastChannel: BC, document: { body: E.body, title: '', querySelector: () => null }, window: win, setTimeout: () => 5, clearTimeout: (i) => E.cleared.push(i), clearInterval: (i) => E.cleared.push(i) });
+      return { q, E, win }; };
+    const A = mk(); A.q.st.aq = { ask: true }; await A.q.F.aqGo();
+    let fe = ''; try { await A.win.fetch('/api/v1/version'); fe = 'sent'; } catch (e) { fe = String(e.message); }
+    ok(A.q.sent.length === 1 && A.E.body.innerHTML.includes('<h1>AIB 已結束</h1>') && A.E.body.innerHTML.includes('可以關掉這個分頁;要再開請按桌面上的 AIB 捷徑') && !A.E.body.innerHTML.includes('data-aq') && A.E.closed === 1 && fe === 'aib_quit' && [1, 2, 3, 4, 5].every((i) => A.E.cleared.includes(i)), 'reason: aq_end_static_and_close ' + A.E.body.innerHTML + ' ' + fe + ' ' + A.E.cleared);
+    ok(A.E.posted.length === 1 && A.E.posted[0][0] === 'aib-quit' && A.E.posted[0][1] === 'quit', 'reason: aq_end_tells_other_tabs ' + JSON.stringify(A.E.posted));
+    await A.q.F.aqGo(); ok(A.q.sent.length === 1, 'reason: aq_no_send_after_202');
+    const B = mk(); const lis = B.E.bcs.find((x) => typeof x.onmessage === 'function');
+    lis.onmessage({ data: 'other' }); const before = B.E.body.innerHTML; lis.onmessage({ data: 'quit' });
+    ok(before.includes('<old') && B.E.body.innerHTML.includes('<h1>AIB 已結束</h1>') && B.E.closed === 1 && B.E.posted.length === 0 && B.q.sent.length === 0 && B.q.st.aq.ended === true, 'reason: aq_other_tab_ends_too ' + B.E.body.innerHTML);
+    ok(ws.includes("render(); const c = document.querySelector('.aqdlg [data-aqno]'); if (c) c.focus(); return; }") && ws.includes('render(); if (Q.done) aqEnd(false);') && ws.includes("if (x.closest('[data-aqno]')) { if (S.aq) S.aq.ask = false; render(); return; }"), 'reason: aq_dialog_wired');
   }
 })();
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
