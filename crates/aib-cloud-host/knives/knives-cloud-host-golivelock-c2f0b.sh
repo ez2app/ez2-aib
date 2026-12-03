@@ -24,12 +24,13 @@ t $W.rs '    if archived {' \
    '    if false && archived {' \
    $W golive_looks_at_its_site_again_under_the_lock
 # GL4 (b) the row (taken out, another domain, not waiting) not read again under the lock
+#   (variants keep every variable used: CI builds them with -D warnings, 90856 12-03)
 t $W.rs '    if !waiting || d::others_open(op_place(at), "golive", &job.target, op) {' \
-   '    if d::others_open(op_place(at), "golive", &job.target, op) {' \
+   '    if (false && !waiting) || d::others_open(op_place(at), "golive", &job.target, op) {' \
    $W golive_looks_at_its_site_again_under_the_lock
 # GL5 (b) another operation on the site not looked for under the lock
 t $W.rs '    if !waiting || d::others_open(op_place(at), "golive", &job.target, op) {' \
-   '    if !waiting {' \
+   '    if !waiting || (false && d::others_open(op_place(at), "golive", &job.target, op)) {' \
    $W golive_looks_at_its_site_again_under_the_lock
 # GL6 (b) the claim does not run the look at all
 t $W.rs '    still()?;' \
