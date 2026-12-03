@@ -107,6 +107,8 @@
   const fullTz = (v) => { const f = fullT(v); return f ? f + ' ' + tzOff(v) : ''; };
   const rowT = (v) => { const p = tparts(tMs(v)), n = tparts(Date.now()); if (!p) return ''; return n && p.y === n.y && p.mo === n.mo && p.d === n.d ? p.h + ':' + p.mi : n && p.y === n.y ? p.mo + '-' + p.d + ' ' + p.h + ':' + p.mi : p.y + '-' + p.mo + '-' + p.d; };
   // 留短的地方:滑過 title、點一下(手機)換成完整;tap = false 用在點了會展開的訊息列(展開就看得到完整)
+  // 在可點的列裡(按鈕 / 開串 / 開事件 / 開訊息)點時間要照常開列,不換字(c2f0b L on 81aa603e05);那幾處 tap = false,這條再擋一次
+  const TF_ROW = 'button,a,[data-th],[data-evopen],[data-cllog],[data-cthist],[data-mkey]';
   const tfs = (v, short, tap) => { const f = fullTz(v), t = short == null ? rowT(v) : short; return f ? `<span class="tf"${tap === false ? '' : ` data-tfull="${esc(f)}"`} title="${esc(f)}">${esc(t)}</span>` : esc(t || ''); };
   const ago = (iso) => { const d = new Date(iso).getTime(); if (!Number.isFinite(d)) return ''; const m = Math.max(0, Math.round((Date.now() - d) / 60000)); return m < 1 ? '剛剛' : m < 60 ? m + ' 分前' : Math.round(m / 60) + ' 時前'; };
 
@@ -382,7 +384,7 @@
     // a review pair's node (aibd assign::join_rows, R-<author code>) is not on the tree: name it, not its id (5d33a PREREAD-reviewpair 1)
     const pairName = (n) => { const m = /^R-([0-9A-Za-z]{1,5})$/.exec(String(n || '')); return m ? '審查 @' + m[1] : ''; };
     const tt = (t) => (S.tree && t.node && S.tree.get(t.node) ? S.tree.get(t.node).title : '') || pairName(t.node) || t.title || t.node || t.thread_id;
-    return `${headHtml()}<div class="tl" id="tl">${L.length ? L.map((t) => `<div class="cth" data-th="${esc(t.thread_id)}" data-tt="${esc(String(tt(t)).slice(0, 60))}"><b>${esc(String(tt(t)).slice(0, 80))}</b><span class="tm">${tfs(t.created)}</span></div>`).join('') : `<div class="empty">${esc(name)}還沒有對話</div>`}</div>`;
+    return `${headHtml()}<div class="tl" id="tl">${L.length ? L.map((t) => `<div class="cth" data-th="${esc(t.thread_id)}" data-tt="${esc(String(tt(t)).slice(0, 60))}"><b>${esc(String(tt(t)).slice(0, 80))}</b><span class="tm">${tfs(t.created, null, false)}</span></div>`).join('') : `<div class="empty">${esc(name)}還沒有對話</div>`}</div>`;
   }
   // 一段對話直接用 thread_id 打開(分類清單裡沒有掛項目的那些,例如匯入的);讀與已讀照項目對話
   // 開一串並捲到某一則:那則在收合的日子裡就先展開那一天,再閃一下
@@ -3301,7 +3303,7 @@
       const sum = items.reduce((a, i) => a + (clSt(i && i.state) === 'listed' ? 0 : clIb(i)), 0);
       const K = CL_KIND[r.kind] || [String(r.kind || '清理'), ''];
       const tag = `<span class="cltag${K[1] ? ' ' + K[1] : ''}">${esc(K[0])}</span>${clOther(r) ? `<span class="cltag host">${esc(String(r.host))}</span>` : ''}`;
-      h += `<div class="cllg${open ? ' open' : ''}"><button type="button" class="clsum" data-cllog="${esc(key)}" aria-expanded="${open}">${clChv(open)}<span class="when">${tfs(r.at, clWhen(r.at))}</span><span class="what">${items.length} 項${tag}</span><span class="sz">${clSize(sum)}</span></button>`;
+      h += `<div class="cllg${open ? ' open' : ''}"><button type="button" class="clsum" data-cllog="${esc(key)}" aria-expanded="${open}">${clChv(open)}<span class="when">${tfs(r.at, clWhen(r.at), false)}</span><span class="what">${items.length} 項${tag}</span><span class="sz">${clSize(sum)}</span></button>`;
       if (open) {
         h += '<div class="cldet">' + items.map((i) => {
           const s0 = clSt(i && i.state), un = Number(i && i.until) > 0 ? clDay(i.until) : '';
@@ -4581,7 +4583,7 @@
     const tag = x.tag || LV_TAG[x.lv] || '';
     const showTag = tag && !(box && (tag === EV_NAME[box] || tag === LV_TAG[box])); // 「決定」在待人決策框、「用量」在額度框…都算同名
     const full = x.text + (x.ref ? ' · ' + x.ref : '');
-    return `<div class="ec l${x.lv}"><div class="eh one${showTag ? '' : ' nt'}" data-evopen="${esc(x.key)}" data-full="${esc(full)}" tabindex="0" role="button" title="${esc(full)}">${showTag ? `<span class="ek ${TAG_K[x.tag] || 'k3'}">${esc(tag)}</span>` : ''}<span class="et">${esc(x.text)}</span>${x.ref ? `<span class="ecd">${esc(x.ref)}</span>` : ''}${x.ref && S.tree && S.tree.get(x.ref) ? upTag(x.ref, 'sm') + upBtn(x.ref, 'sm ev') : ''}<span class="ew">${tfs(x.t, when(x.t))}</span></div></div>`;
+    return `<div class="ec l${x.lv}"><div class="eh one${showTag ? '' : ' nt'}" data-evopen="${esc(x.key)}" data-full="${esc(full)}" tabindex="0" role="button" title="${esc(full)}">${showTag ? `<span class="ek ${TAG_K[x.tag] || 'k3'}">${esc(tag)}</span>` : ''}<span class="et">${esc(x.text)}</span>${x.ref ? `<span class="ecd">${esc(x.ref)}</span>` : ''}${x.ref && S.tree && S.tree.get(x.ref) ? upTag(x.ref, 'sm') + upBtn(x.ref, 'sm ev') : ''}<span class="ew">${tfs(x.t, when(x.t), false)}</span></div></div>`;
   }
   function evPager(k, P) {
     if (P.pages <= 1) return '';
@@ -5206,7 +5208,7 @@
     const code = String(s.code || s.seat_id).replace(/^old_/, '');
     const LT = (S.legacyThreads && S.legacyThreads[code]) || null;
     if (!LT && !S.legacyLoading) loadLegacyThreads(code);
-    const thr = LT && LT.length ? `<div class="ltl"><div class="dsec">它的信件(從舊信件帳匯入)</div>${LT.map((t) => `<button type="button" class="ltr" data-th="${esc(t.thread_id)}" data-tt="${esc(t.title || '')}"><span>${esc(t.title || t.thread_id)}</span><span class="na">${t.posts_count != null ? Number(t.posts_count) + ' 則' : ''}${t.last_at ? ' · ' + tfs(t.last_at, when(t.last_at)) : ''}</span></button>`).join('')}</div>` : '';
+    const thr = LT && LT.length ? `<div class="ltl"><div class="dsec">它的信件(從舊信件帳匯入)</div>${LT.map((t) => `<button type="button" class="ltr" data-th="${esc(t.thread_id)}" data-tt="${esc(t.title || '')}"><span>${esc(t.title || t.thread_id)}</span><span class="na">${t.posts_count != null ? Number(t.posts_count) + ' 則' : ''}${t.last_at ? ' · ' + tfs(t.last_at, when(t.last_at), false) : ''}</span></button>`).join('')}</div>` : '';
     const rows = sharedTo(s.seat_id).concat((Array.isArray(s.mirror) ? s.mirror : []).map((m) => ({ t: m.created, h: `<div class="out"><div class="body">${esc(String(m.body || ''))}</div><div class="tm">${tfs(m.created, fullT(m.created), false)}${m.to ? ' · 寄給 @' + esc(String(m.to).replace(/^seat:/, '')) : ''}</div></div>` }))).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatName(s))}</span><small>${esc(['舊式席', modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${n && n.item ? `<span class="turn">${esc(String(n.item).slice(0, 40))}</span>` : ''}${steps}${s.mirror ? '' : '<span class="pvdemo" title="鏡像還沒接上:這一席的信與輸出還讀不到">示意</span>'}</div>
       ${judgeRowFor(s)}<div class="tl" id="tl">${thr}${rows.length ? rows.map((r) => r.h).join('') : thr ? '' : '<div class="empty">這是舊式席(不是網頁開的);它的信接上鏡像(7ebca N-web-dmbridge)後會出現在這裡</div>'}</div>
@@ -5857,7 +5859,7 @@
   }
   function ctHistHtml() {
     const L = CT.hist || [];
-    const rows = L.slice(0, 30).map((x, i) => { const favd = (CT.favs || []).some((f) => f.text === x.text); return `<button type="button" class="cthr ${i === CT.histSel ? 'on' : ''}" data-cthist="${i}"><span class="cthx">${esc(String(x.text).split('\n')[0].slice(0, 120))}</span><em>${tfs(x.at)}${x.to ? ' · ' + esc(String(x.to).replace(/^seat:/, '@')) : ''}</em><span class="cthfv${favd ? ' on' : ''}" data-cthfav="${i}" role="button" tabindex="-1" title="${favd ? '已在收藏中' : '加入收藏'}">${favd ? '★' : '☆'}</span><span class="cthd" data-cthdel="${i}" role="button" tabindex="-1" title="刪這則">✕</span></button>`; }).join('');
+    const rows = L.slice(0, 30).map((x, i) => { const favd = (CT.favs || []).some((f) => f.text === x.text); return `<button type="button" class="cthr ${i === CT.histSel ? 'on' : ''}" data-cthist="${i}"><span class="cthx">${esc(String(x.text).split('\n')[0].slice(0, 120))}</span><em>${tfs(x.at, null, false)}${x.to ? ' · ' + esc(String(x.to).replace(/^seat:/, '@')) : ''}</em><span class="cthfv${favd ? ' on' : ''}" data-cthfav="${i}" role="button" tabindex="-1" title="${favd ? '已在收藏中' : '加入收藏'}">${favd ? '★' : '☆'}</span><span class="cthd" data-cthdel="${i}" role="button" tabindex="-1" title="刪這則">✕</span></button>`; }).join('');
     return `<div class="cthist" data-cthbox><div class="cthh"><b>送出紀錄</b> ${L.length} / 100 · ↑↓ 選、Enter 放回、Esc 關<button type="button" class="k sm2" data-cthclear="1">清空</button></div>${rows || '<div class="empty">還沒有送出過</div>'}<div class="cthf">看起來像密碼或權杖的內容不會存</div></div>`;
   }
   function ctHistPut(i) {
@@ -11890,7 +11892,7 @@
     const x = e.target;
     if (x.closest('.gdim')) return; // 新手期暗格:畫面上不能按(不是權限,也不報錯)
     if (ddClick(x)) return;
-    const tfx = x.closest('[data-tfull]'); if (tfx) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; } // 窄欄時間點一下換完整(觸控沒有滑過)
+    const tfx = x.closest('[data-tfull]'); if (tfx && !tfx.parentElement.closest(TF_ROW)) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; } // 窄欄時間點一下換完整(觸控沒有滑過)
     const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) setMode(hkg.dataset.hkgo); return; }
     const gdo = x.closest('[data-ggo]'); if (gdo) return guideGo(gdo.dataset.ggo);
     const gtw = x.closest('[data-gtw]'); if (gtw) { const O = S.gOpen || (S.gOpen = {}), k = gtw.dataset.gtw, P = gProj(S.guide, k), was = gOwn(O, k) ? O[k] : !(P && gSteps(P, k).every((s) => ['ok', 'later'].includes(gState(s)))); gxToggle('guide', k, was, (on) => { O[k] = on; }); return; }

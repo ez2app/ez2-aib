@@ -6170,7 +6170,16 @@ const ftChecks = (async () => {
   const cnt = (t) => ws.split(t).length - 1;
   ok(cnt('const tm = fullT(') === 4 && cnt('tmH = tfs(') === 4 && cnt('<span class="msg-tm">${tmH}</span>') === 3 && ws.includes('<span class="msg-tm">${o.tmH || esc(tm)}</span>'), 'reason: ft_message_rows_full_in_body_short_in_row');
   ok(ws.includes('<div class="tm">${tfs(it.occurred_at, fullT(it.occurred_at), false)}<') && cnt('<span class="tm">${tfs(p.created, fullT(p.created), false)}</span></div>`;') === 2 && !ws.includes('esc(fullT('), 'reason: ft_body_full_with_offset_title');
-  ok(ws.includes("const tfx = x.closest('[data-tfull]'); if (tfx) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; }"), 'reason: ft_tap_shows_full');
+  ok(ws.includes("const tfx = x.closest('[data-tfull]'); if (tfx && !tfx.parentElement.closest(TF_ROW)) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; }"), 'reason: ft_tap_shows_full');
+  // c2f0b L:可點的列裡的時間不換字(點了照常開列)—— 五處 tap = false,且 TF_ROW 擋按鈕 / 開串 / 開事件 / 歷史句 / 清理紀錄 / 訊息列
+  ok(['<span class="tm">${tfs(t.created, null, false)}</span>', '${tfs(r.at, clWhen(r.at), false)}', '${tfs(x.t, when(x.t), false)}', "tfs(t.last_at, when(t.last_at), false)", "${tfs(x.at, null, false)}${x.to"].every((t) => ws.includes(t)), 'reason: ft_clickable_rows_no_tap_swap');
+  { const m = ws.match(/const TF_ROW = '([^']+)'/); const sel = m ? m[1].split(',') : []; ok(['button', 'a', '[data-th]', '[data-evopen]', '[data-cllog]', '[data-cthist]', '[data-mkey]'].every((x) => sel.includes(x)), 'reason: ft_tap_guard_covers_rows ' + sel); }
+  { // 實跑點擊:時間在可點列裡 ⇒ 不換字、往下交給列;不在 ⇒ 換字並停
+    const fn = (ws.match(/    const tfx = x\.closest\('\[data-tfull\]'\);[^\n]*\n/) || [''])[0], TF_ROW = (ws.match(/const TF_ROW = '[^']+';/) || [''])[0];
+    const mkEl = (inRow) => { const el = { textContent: '11-21 10:38', dataset: { tfull: '2026-11-21 10:38:00 +08:00' }, removeAttribute() { delete this.dataset.tfull; }, parentElement: { closest: (q) => (inRow && q.split(',').includes('[data-th]') ? {} : null) } }; return el; };
+    const run = (el) => vm.runInContext('(() => { ' + TF_ROW + ' const x = { closest: (q) => (q === \'[data-tfull]\' ? el : null) };\n' + fn + ' return "fell"; })()', vm.createContext({ el }));
+    const a1 = mkEl(true), a2 = mkEl(false); const r1 = run(a1), r2 = run(a2);
+    ok(r1 === 'fell' && a1.textContent === '11-21 10:38' && r2 === undefined && a2.textContent === '2026-11-21 10:38:00 +08:00', 'reason: ft_tap_in_row_falls_through ' + [r1, a1.textContent, r2, a2.textContent]); }
   ok(ws.includes("const dayOf = (iso) => { const p = tparts(tMs(iso)); return p ? p.y + '-' + p.mo + '-' + p.d : ''; };"), 'reason: ft_day_fold_has_year');
 })();
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, hkChecks, ftChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

@@ -16,7 +16,7 @@ k "new Intl.DateTimeFormat('en-GB', { timeZone: DISP_TZ, year: 'numeric'" "new I
 # FT4 窄欄時間沒有 title
 k "data-tfull=\"\${esc(f)}\"\`} title=\"\${esc(f)}\">" "data-tfull=\"\${esc(f)}\"\`}>"
 # FT5 點一下不換完整
-k "if (tfx) { tfx.textContent = tfx.dataset.tfull;" "if (false) { tfx.textContent = tfx.dataset.tfull;"
+k "if (tfx && !tfx.parentElement.closest(TF_ROW)) { tfx.textContent" "if (false) { tfx.textContent"
 # FT6 日期收合標題不加年
 k "const dayOf = (iso) => { const p = tparts(tMs(iso)); return p ? p.y + '-' + p.mo" "const dayOf = (iso) => { const p = tparts(tMs(iso)); return p ? p.mo"
 # FT7 今天以外也只寫時:分
@@ -27,4 +27,8 @@ k "return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;" "retur
 k "const tfs = (v, short, tap) => { const f = fullTz(v)," "const tfs = (v, short, tap) => { const f = fullT(v),"
 # FT10 偏移正負號反
 k "return (m < 0 ? '-' : '+') + z(" "return (m < 0 ? '+' : '-') + z("
+# FT11 可點列裡點時間也攔下(列不開)
+k "if (tfx && !tfx.parentElement.closest(TF_ROW)) {" "if (tfx) {"
+# FT12 對話清單的時間給點一下換字
+k '<span class="tm">${tfs(t.created, null, false)}</span>' '<span class="tm">${tfs(t.created)}</span>'
 [ -z "${KNIFE_MISS}" ]
