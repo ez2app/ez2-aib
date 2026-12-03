@@ -6,9 +6,8 @@
 # turn its test red. Run from the repo root.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-T=an_apply_too_fast_for_its_turn_waits_instead_of_losing_the_plan
-wt() { python3 -I scripts/knife.py crates/aibd/src/site_op_web.rs "$1" "$2" --expect-fail "site_op_web::tests::$T" \
-         -- cargo test -p aibd --locked --lib "site_op_web::tests::$T"; }
+wt() { python3 -I scripts/knife.py crates/aibd/src/site_op_web.rs "$1" "$2" --expect-fail "site_op_web::tests::an_apply_too_fast_for_its_turn_waits_instead_of_losing_the_plan" \
+         -- cargo test -p aibd --locked --lib "site_op_web::tests::an_apply_too_fast_for_its_turn_waits_instead_of_losing_the_plan"; }
 # WT1 no retry at all: a too-fast refusal loses the spent plan (reason: no_wait)
 wt '    for _ in 0..APPLY_TURN_TRIES {' '    for _ in 0..0 {'
 # WT2 any refusal is asked again (reason: retried_other)
