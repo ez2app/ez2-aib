@@ -22,8 +22,8 @@ me '    match rev_check(Presence::Live { rev: row.rev }, if_rev, false) {' \
    '    match rev_check(Presence::Live { rev: row.rev }, { let _ = if_rev; IfRev::Value(row.rev) }, false) { // knife' \
    only_the_receiver_closes_and_a_stale_rev_is_409
 # MS4 a read moves nothing
-me '        if !matches!(status_of(&r), Some(Status::Queued | Status::Delivered)) {' \
-   '        if true || !matches!(status_of(&r), Some(Status::Queued | Status::Delivered)) { // knife' \
+me '    matches!(status_of(r), Some(Status::Queued | Status::Delivered))' \
+   '    true || matches!(status_of(r), Some(Status::Queued | Status::Delivered)) // knife' \
    a_delivered_message_stays_unread_until_the_page_reads_it
 # MS5 the text reaches the journal
 me '        "sha256": r.body_sha256,' \

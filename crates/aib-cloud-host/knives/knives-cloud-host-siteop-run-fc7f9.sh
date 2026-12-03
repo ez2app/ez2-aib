@@ -39,8 +39,10 @@ wk site_operation_worker.rs '            if taken(at.tables, rule, &s.target).ok
    '            if taken(at.tables, rule, &s.target).ok_or("no_table")? && false { // knife' \
    a_domain_taken_since_the_plan_is_refused
 # a site gone from the tenant's table is archived
-wk site_operation_worker.rs '            if !mine.iter().any(|c| c.code == s.target) {' \
-   '            if !mine.iter().any(|c| c.code == s.target) && false { // knife' \
+# (pv15 the archive arm now takes the row for its signed domain: the same let-else opens three
+# arms, so the anchor runs from "archive" to the signed-domain check)
+wk site_operation_worker.rs $'        "archive" => {\n            let Some(row) = mine.iter().find(|c| c.code == s.target) else {\n                return Err("forbidden");\n            };\n            if !archive_as_signed(&s, &row.domain) {' \
+   $'        "archive" => {\n            let found = mine.iter().find(|c| c.code == s.target); // knife\n            if !found.is_none_or(|row| archive_as_signed(&s, &row.domain)) {' \
    a_site_gone_from_the_table_is_not_archived
 # a new table line may reuse another table's container number
 wk site_operation_worker.rs '        .any(|c| c.vmid == vmid || c.site == site || same_name(c))' \
