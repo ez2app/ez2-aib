@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+# rust (Linux) ctr:aibd 的 Linux 行程樹測試在「普通容器」(PID 1 是 bash、不是 init;非 root)與 docker --init 對照裡各跑 3 次。
+# 為什麼:#910 reaper 與信橋的 Linux 結論過去只靠一台測試機,它磁碟一緊整條線就停;這格把同一個情境搬到 GitHub 的 ubuntu runner。
+# 腳本:scripts/linux-ctr-scenario.sh(90856;3e53b 審 r2 可 0/0/0/0,REVIEW-linux-ctr-scenario-90856-3e53b-1203)。
+#   - 頭裡沒有 crates/aibd/tests/linux_reaper.rs / seat_bridge_dgrs.rs ⇒ 印 SKIP-ABSENT,不算綠。
+#   - EXPECT=record:只記錄、rc 0(#910 與信橋還沒進 main 前用);兩者進 main 後改 green,紅就紅。
+#   - 不是必過格;不動 aibd.yml。
+# 安全(3e53b M1):checkout 不留權杖(persist-credentials: false),腳本前置還會再查 .git/config;
+#   權限只 contents: read;不用 pull_request_target;src 唯讀掛進容器、只有 fetch 連網。
+# 觸發:動到 aibd / aib-sys / 這兩個檔的 PR;推到 verify/linux-ctr/** 的驗證分支(某顆頭 + 這兩個檔);手動。
+name: linux-ctr
+on:
+  pull_request:
+    paths:
+      - "crates/aibd/**"
+      - "crates/aib-sys/**"
+      - "scripts/linux-ctr-scenario.sh"
+      - ".github/workflows/linux-ctr.yml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+  push:
+    branches: ["verify/linux-ctr/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: true
+jobs:
+  ctr:
+    name: rust (Linux) ctr
+    runs-on: ubuntu-latest
+    # 估 18–30 分(冷編 aibd 兩支測試 + 2 情境 × 3 次);60 分是上限不是預期
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: container scenario (ctr + --init, 3 runs each)
+        env:
+          SRC: ${{ github.workspace }}
+          EXPECT: record
+          RUNS: "3"
+        run: bash scripts/linux-ctr-scenario.sh
+      - name: summary
+        if: always()
+        run: |
+          f="$RUNNER_TEMP/linux-ctr/summary.txt"
+          { echo '### rust (Linux) ctr'; echo '```'; if [ -s "$f" ]; then cat "$f"; else echo "(no summary: stopped before the test runs; see the step log)"; fi; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
