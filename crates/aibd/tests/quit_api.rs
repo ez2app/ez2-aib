@@ -9,6 +9,10 @@
 //! each without stopping; then
 //! the confirmed page asks and aibd ends. One test function: the ask wakes every aibd waiting
 //! in this process.
+//!
+//! Keep it one test function: `aibd::quit::times_asked()` counts every ask in this process
+//! (a process-global static), so a second test here that asks would move the count the first
+//! one reads (3e53b / c2f0b N on 2aaf2af977). Another asking test goes in its own binary.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
