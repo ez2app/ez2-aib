@@ -7,6 +7,7 @@
 # r5(f163c 23:3x 兩件待定):MODES 加 host = 直接在 runner 上跑(非容器、PID 1 是 systemd;取代原定的 orb ×3);
 #   KNIVES = 要跑的刀檔(預設空);在 ctr 情境裡複製一份可寫的樹(不含 .git)跑,ctr 情境的測試有紅就不跑刀、不計咬。
 # r6(f163c r5 L1):每個刀檔先抽出它用到的 cargo test 目標(--lib / --test X),在 ctr 跑一次未變種的基準,綠才跑那檔的刀。
+# r7(f163c r6 L):刀基準紅與 KNIFE-RED 改打 ::error::(record 模式 job 仍 success,但 run 頁與摘要標紅)。
 # r1 / r2:權杖前置三向、src 唯讀、chmod 只放寬 t / ch、BASE 可釘 digest、fetch 以外 --network none。
 #
 # 做什麼:在 ubuntu runner 上建一個測試映像(官方 rust:trixie + lld + jq + procps + 非 root 使用者 tester),
@@ -79,6 +80,8 @@ for t in $TESTS; do
 done
 # f163c L1:缺檔 / 紅在 record 模式也綠,所以一律寫 ::warning:: 與 summary.txt,別讓「格綠」被讀成「Linux 綠」
 warn() { [ -n "${GITHUB_ACTIONS:-}" ] && echo "::warning::$*"; echo "WARNING $*" >> "$OUTDIR/summary.txt"; }
+# 刀那段的紅(基準紅 / 沒全咬)用 ::error:: 標在 run 頁上;record 模式 job 仍是 success(格不擋),綠勾旁看得到紅(f163c r6 L)
+err() { [ -n "${GITHUB_ACTIONS:-}" ] && echo "::error::$*"; echo "ERROR $*" >> "$OUTDIR/summary.txt"; }
 : > "$OUTDIR/summary.txt"
 [ -n "$ABSENT" ] && warn "SKIP-ABSENT:$ABSENT(這顆頭沒有這些測試檔,沒跑;不是綠)"
 [ -n "$PRESENT" ] || { warn "TESTS 全部不在這顆頭,什麼都沒跑"; [ "$EXPECT" = green ] && exit 1; exit 0; }
@@ -184,7 +187,7 @@ for kf in $KNIVES; do
     LB="$OUTDIR/logs/kb-$kn.log"; s=$SECONDS
     RUN ctr "kb-$kn" "cargo test --offline --locked -p aibd $KT --no-fail-fast" > "$LB" 2>&1; rc=$?
     echo "KNIFE-BASELINE $kf targets=[${KT% }] rc=$rc secs=$((SECONDS-s)) $(grep -E '^test result:' "$LB" | awk '{p+=$4; f+=$6} END{printf "passed=%d failed=%d", p, f}')" | tee -a "$SUMMARY"
-    if [ $rc -ne 0 ]; then KRED=$((KRED+1)); warn "SKIP knife $kf:基準紅(rc=$rc),刀不跑、不計咬"; grp "KNIFE-BASELINE-RED $kf"; grep -E '^test .* FAILED$|panicked|reason' "$LB" | head -40; endgrp; continue; fi
+    if [ $rc -ne 0 ]; then KRED=$((KRED+1)); err "SKIP knife $kf:基準紅(rc=$rc),刀不跑、不計咬"; grp "KNIFE-BASELINE-RED $kf"; grep -E '^test .* FAILED$|panicked|reason' "$LB" | head -40; endgrp; continue; fi
   fi
   L="$OUTDIR/logs/k-$kn.log"; s=$SECONDS
   RUN ctr "k-$kn" "rm -rf /t/ksrc && mkdir -p /t/ksrc && tar -C /src --exclude=./.git -cf - . | tar -C /t/ksrc -xf - && cd /t/ksrc && export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=/t/kt && bash $kf; r=\$?; rm -rf /t/ksrc; exit \$r" > "$L" 2>&1
@@ -204,6 +207,6 @@ cat "$SUMMARY"
 echo "RED runs=$RED knife_red_files=$KRED expect=$EXPECT free_end=$(freegb "$OUTDIR")GB"
 endgrp
 [ $RED -gt 0 ] && warn "RED runs=$RED(record 模式不讓格紅;紅的原文在上面 RED 群組)"
-[ $KRED -gt 0 ] && warn "KNIFE-RED files=$KRED(刀沒全咬或刀檔停了;原文在 KNIFE-RED 群組)"
+[ $KRED -gt 0 ] && err "KNIFE-RED files=$KRED(刀沒全咬或刀檔停了;原文在 KNIFE-RED 群組)"
 if [ "$EXPECT" = green ] && { [ $RED -gt 0 ] || [ -n "$ABSENT" ] || [ $KRED -gt 0 ]; }; then exit 1; fi
 exit 0
