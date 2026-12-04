@@ -101,21 +101,19 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             );
             Ok(0)
         }
-        // what installing the check writes: the snippet and the timer (prints only)
-        Some("mask-hookscript") => {
-            print!("{}", mask::HOOKSCRIPT);
-            Ok(0)
-        }
+        Some("mask-prepare-all") => crate::maskcheck::prepare_all(),
+        // what installing the check writes: the boot service and the timer (prints only)
         Some("mask-units") => {
             print!(
-                "# ez2-mask-check.service\n{}\n# ez2-mask-check.timer\n{}",
+                "# ez2-mask-prepare.service\n{}\n# ez2-mask-check.service\n{}\n# ez2-mask-check.timer\n{}",
+                mask::PREPARE_SERVICE,
                 mask::CHECK_SERVICE,
                 mask::CHECK_TIMER
             );
             Ok(0)
         }
         _ => Err(
-            "ct needs: mask (run by the container runtime, see aib_cloud::mask::HOOK_LINE) | mask-prepare <ct> | mask-measure <ct> | mask-check <ct> | mask-check-all | mask-status | mask-line | mask-wrapper | mask-hookscript | mask-units (print what installing the mask writes)"
+            "ct needs: mask (run by the container runtime, see aib_cloud::mask::HOOK_LINE) | mask-prepare <ct> | mask-measure <ct> | mask-prepare-all | mask-check <ct> | mask-check-all | mask-status | mask-line | mask-wrapper | mask-units (print what installing the mask writes)"
                 .to_owned(),
         ),
     }

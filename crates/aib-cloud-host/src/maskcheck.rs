@@ -6,7 +6,7 @@
 //! starts, the failure is shown).
 //!
 //! Which CTs (f163c r0 L1): every CT a site record names (not removed, not archived), and
-//! every CT whose configuration carries the mask's hook line or snippet. A CT a record names
+//! every CT whose configuration carries the mask's hook line. A CT a record names
 //! but that has no hook line is `fail hook_missing` (a hand-made CT, a restore that lost the
 //! line); one that is gone is `fail ct_missing`; a stopped one is `stopped`. When the files
 //! the hook mounts are missing they are prepared again on the way (the next start is masked);
@@ -63,14 +63,6 @@ fn main_section(conf: &str) -> impl Iterator<Item = &str> {
 /// Whether the configuration carries the mask's hook line.
 pub fn has_hook_line(conf: &str) -> bool {
     main_section(conf).any(|l| l == mask::HOOK_LINE)
-}
-
-/// Whether the configuration carries the mask's snippet.
-fn has_hookscript(conf: &str) -> bool {
-    main_section(conf).any(|l| {
-        l.strip_prefix("hookscript:")
-            .is_some_and(|v| mask::hookscript_ok(v.trim()))
-    })
 }
 
 /// The code of a `still_masked` refusal (`mask_userns_open: …` → `mask_userns_open`); any
@@ -150,10 +142,12 @@ pub fn running_cts(list: &str) -> Option<Vec<u32>> {
 }
 
 /// Every CT to measure: the CTs of the site records that are not removed or archived,
-/// every CT whose configuration carries the mask's hook line or snippet, and every running
+/// every CT whose configuration carries the mask's hook line, and every running
 /// CT that is not the platform's own (`running`, already without those).
-pub fn to_check(records: &Path, conf_dir: &Path, running: &[u32]) -> BTreeSet<u32> {
+pub fn to_check(records: &Path, conf_dir: &Path, running: &[u32]) -> (BTreeSet<u32>, usize) {
     let mut out: BTreeSet<u32> = running.iter().copied().collect();
+    // 3e53b N3: a record that cannot be read is counted, not silently skipped
+    let mut unreadable = 0;
     if let Ok(dir) = fs::read_dir(records) {
         for e in dir.flatten() {
             let p = e.path();
@@ -164,6 +158,7 @@ pub fn to_check(records: &Path, conf_dir: &Path, running: &[u32]) -> BTreeSet<u3
                 .ok()
                 .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             else {
+                unreadable += 1;
                 continue;
             };
             if rec.get("removed").is_some()
@@ -186,23 +181,29 @@ pub fn to_check(records: &Path, conf_dir: &Path, running: &[u32]) -> BTreeSet<u3
             else {
                 continue;
             };
-            if fs::read_to_string(e.path()).is_ok_and(|c| has_hook_line(&c) || has_hookscript(&c)) {
+            if fs::read_to_string(e.path()).is_ok_and(|c| has_hook_line(&c)) {
                 out.insert(ct);
             }
         }
     }
-    out
+    (out, unreadable)
 }
 
 /// Write `<dir>/<ct>/result` as the host's root: the folder made 0755 if it is not there,
 /// refused if it is a link or not a directory; the line written to a new file, then renamed
 /// over the old one.
-pub fn write_result(dir: &Path, ct: u32, v: &Verdict) -> Result<(), String> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+pub fn write_result(dir: &Path, ct: u32, v: &Verdict, uid: u32) -> Result<(), String> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
     let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    // 3e53b L2: a folder already there must be the writer's own (`uid`: root on the host) and
+    // writable by no one else, or someone else could swap what is under it after the check
     let real_dir = |p: &Path| -> Result<(), String> {
         match fs::symlink_metadata(p) {
-            Ok(m) if m.file_type().is_dir() => Ok(()),
+            Ok(m) if m.file_type().is_dir() && m.uid() == uid && m.mode() & 0o022 == 0 => Ok(()),
+            Ok(m) if m.file_type().is_dir() => Err(format!(
+                "{}: not the writer's own or writable by others",
+                p.display()
+            )),
             Ok(_) => Err(format!("{}: not a directory", p.display())),
             Err(_) => {
                 fs::create_dir(p).map_err(|e| at(p, e))?;
@@ -211,7 +212,12 @@ pub fn write_result(dir: &Path, ct: u32, v: &Verdict) -> Result<(), String> {
         }
     };
     if let Some(parent) = dir.parent() {
-        fs::create_dir_all(parent).map_err(|e| at(parent, e))?;
+        if !parent.exists() {
+            fs::create_dir_all(parent).map_err(|e| at(parent, e))?;
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o755))
+                .map_err(|e| at(parent, e))?;
+        }
+        real_dir(parent)?;
     }
     real_dir(dir)?;
     let own_dir = dir.join(ct.to_string());
@@ -229,21 +235,6 @@ pub fn write_result(dir: &Path, ct: u32, v: &Verdict) -> Result<(), String> {
     fs::rename(&tmp, own_dir.join("result")).map_err(|e| at(&tmp, e))
 }
 
-/// Whether the snippet on the host is the mask's own: a regular file, the host root's,
-/// 0755 or tighter for group and others, its text [`mask::HOOKSCRIPT`]. `None` when there is
-/// none (not installed yet: nothing to say).
-pub fn snippet_ok(path: &Path) -> Option<bool> {
-    use std::os::unix::fs::MetadataExt;
-    let m = fs::symlink_metadata(path).ok()?;
-    let text = fs::read(path).ok();
-    Some(
-        m.file_type().is_file()
-            && m.uid() == 0
-            && m.mode() & 0o022 == 0
-            && text.as_deref() == Some(mask::HOOKSCRIPT.as_bytes()),
-    )
-}
-
 /// Whether the files the hook mounts for `ct` are all there.
 fn prepared(ct: u32) -> bool {
     let base = PathBuf::from(format!("{}/{ct}", mask::PREPARED));
@@ -259,7 +250,7 @@ pub fn check_one(ct: u32) -> Result<u8, String> {
         let _ = crate::maskcmd::prepare(ct, Path::new(mask::PREPARED), Path::new(PVE_CONF));
     }
     let v = check(&mut crate::sitecreatecmd::HostRunner, ct, conf.as_deref());
-    write_result(Path::new(mask::RESULT_DIR), ct, &v)?;
+    write_result(Path::new(mask::RESULT_DIR), ct, &v, 0)?;
     print!("{ct} {}", v.line());
     Ok(u8::from(!matches!(
         v,
@@ -267,22 +258,31 @@ pub fn check_one(ct: u32) -> Result<u8, String> {
     )))
 }
 
-/// A CT that carries the snippet: `snippet_missing` when the snippet is gone (the runtime
-/// refuses to start that CT, f163c r1 L1), `hook_changed` when it is not ours; `None` (measure
-/// it) otherwise.
-pub fn snippet_verdict(carries: bool, snippet: Option<bool>) -> Option<Verdict> {
-    match (carries, snippet) {
-        (true, None) => Some(Verdict::Fail("snippet_missing")),
-        (true, Some(false)) => Some(Verdict::Fail("hook_changed")),
-        _ => None,
+/// `ct mask-prepare-all` (before guests start): the files the hook mounts, prepared for every
+/// site record's CT and every CT carrying the hook line; one that cannot be is said, the rest
+/// go on; always 0 (it must never hold up the host's start).
+pub fn prepare_all() -> Result<u8, String> {
+    let (cts, _) = to_check(Path::new(RECORDS), Path::new(PVE_CONF), &[]);
+    for ct in cts {
+        match crate::maskcmd::prepare(ct, Path::new(mask::PREPARED), Path::new(PVE_CONF)) {
+            Ok(n) => println!("{ct} prepared {n}"),
+            Err(why) => println!("{ct} not prepared {why}"),
+        }
     }
+    Ok(0)
 }
 
-/// `ct mask-check-all`: every CT of [`to_check`]; a changed snippet makes each CT that
-/// carries it `fail hook_changed`. Exit 1 when any CT is not masked.
+/// `ct mask-check-all`: every CT of [`to_check`]. Exit 1 when any CT is not masked, a
+/// result cannot be written, a record cannot be read or the running list is unknown.
 pub fn check_all() -> Result<u8, String> {
-    let snippet = snippet_ok(Path::new(mask::HOOKSCRIPT_PATH));
-    let platform = platform_cts(&fs::read_to_string(PLATFORM_CTS).unwrap_or_default());
+    // f163c r2 N1: no list at all is said (every platform CT is then measured and red)
+    let platform = match fs::read_to_string(PLATFORM_CTS) {
+        Ok(t) => platform_cts(&t),
+        Err(_) => {
+            println!("platform list absent ({PLATFORM_CTS})");
+            BTreeSet::new()
+        }
+    };
     let mut runner = crate::sitecreatecmd::HostRunner;
     // a list that cannot be read is said and the rest still measured (f163c r1 L2: a gap
     // that is seen)
@@ -304,20 +304,23 @@ pub fn check_all() -> Result<u8, String> {
         ),
         None => println!("running unknown (pct list unreadable): only records and hooked CTs"),
     }
-    let mut bad = u8::from(listed.is_none());
-    for ct in to_check(Path::new(RECORDS), Path::new(PVE_CONF), &running) {
+    let (cts, unreadable) = to_check(Path::new(RECORDS), Path::new(PVE_CONF), &running);
+    if unreadable > 0 {
+        println!("records unreadable {unreadable}");
+    }
+    let mut bad = u8::from(listed.is_none() || unreadable > 0);
+    for ct in cts {
         let conf = fs::read_to_string(format!("{PVE_CONF}/{ct}.conf")).ok();
         if conf.is_some() && !prepared(ct) {
             let _ = crate::maskcmd::prepare(ct, Path::new(mask::PREPARED), Path::new(PVE_CONF));
         }
-        let v = if let Some(v) =
-            snippet_verdict(conf.as_deref().is_some_and(has_hookscript), snippet)
-        {
-            v
-        } else {
-            check(&mut crate::sitecreatecmd::HostRunner, ct, conf.as_deref())
-        };
-        write_result(Path::new(mask::RESULT_DIR), ct, &v)?;
+        let v = check(&mut crate::sitecreatecmd::HostRunner, ct, conf.as_deref());
+        // 3e53b L1: one CT that cannot be written down does not stop the round
+        if let Err(why) = write_result(Path::new(mask::RESULT_DIR), ct, &v, 0) {
+            println!("{ct} fail write_failed {why}");
+            bad = 1;
+            continue;
+        }
         print!("{ct} {}", v.line());
         if !matches!(v, Verdict::Masked(_) | Verdict::Stopped) {
             bad = 1;
@@ -478,11 +481,14 @@ mod tests {
         w(conf_dir.join("130.conf"), &conf(true));
         w(
             conf_dir.join("131.conf"),
-            &format!("cores: 1\nhookscript: {}\n", mask::HOOKSCRIPT_VALUE),
+            "cores: 1\nhookscript: local:snippets/x\n",
         );
         w(conf_dir.join("101.conf"), &conf(false));
-        let got: Vec<u32> = to_check(&rec, &conf_dir, &[]).into_iter().collect();
-        assert_eq!(got, vec![123, 130, 131], "reason: which_cts");
+        w(rec.join("s-d.json"), "not json");
+        let (got, unreadable) = to_check(&rec, &conf_dir, &[]);
+        assert_eq!(unreadable, 1, "reason: bad_record_counted");
+        let got: Vec<u32> = got.into_iter().collect();
+        assert_eq!(got, vec![123, 130], "reason: which_cts");
         // ebab8 20:11: a running CT with neither a record nor a hook is measured too, the
         // platform's own are not
         let list = "VMID       Status     Lock         Name\n101        running                 fw\n140        running                 handmade\n141        stopped                 off\n";
@@ -493,8 +499,8 @@ mod tests {
             .filter(|c| !platform.contains(c))
             .collect();
         assert_eq!(running, vec![140], "reason: running_not_platform");
-        let got: Vec<u32> = to_check(&rec, &conf_dir, &running).into_iter().collect();
-        assert_eq!(got, vec![123, 130, 131, 140], "reason: running_scanned");
+        let got: Vec<u32> = to_check(&rec, &conf_dir, &running).0.into_iter().collect();
+        assert_eq!(got, vec![123, 130, 140], "reason: running_scanned");
         assert_eq!(running_cts("garbage\n"), None, "reason: not_a_list");
         assert_eq!(running_cts(""), Some(Vec::new()));
         let _ = fs::remove_dir_all(&d);
@@ -504,8 +510,24 @@ mod tests {
     fn the_result_is_one_line_in_a_real_folder_and_status_reads_it() {
         let d = scratch("write");
         let dir = d.join("mask");
-        assert!(write_result(&dir, 123, &Verdict::Fail("hook_missing")).is_ok());
-        assert!(write_result(&dir, 124, &Verdict::Masked(40)).is_ok());
+        let me = {
+            use std::os::unix::fs::MetadataExt;
+            fs::metadata(&d).map_or(u32::MAX, |m| m.uid())
+        };
+        assert!(write_result(&dir, 123, &Verdict::Fail("hook_missing"), me).is_ok());
+        assert!(write_result(&dir, 124, &Verdict::Masked(40), me).is_ok());
+        // 3e53b L2: a folder not the writer's own, or that others can write, is refused
+        assert!(
+            write_result(&dir, 126, &Verdict::Stopped, me.wrapping_add(1)).is_err(),
+            "reason: not_own"
+        );
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o777));
+            let others = write_result(&dir, 127, &Verdict::Stopped, me);
+            let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o755));
+            assert!(others.is_err(), "reason: others_write");
+        }
         let got = fs::read_to_string(dir.join("123/result")).unwrap_or_default();
         assert_eq!(got, "fail hook_missing\n", "reason: one_line");
         assert!(!mask::result_is_masked(Some(&got)));
@@ -525,7 +547,7 @@ mod tests {
             fs::create_dir_all(&elsewhere).unwrap_or(());
             let _ = std::os::unix::fs::symlink(&elsewhere, dir.join("125"));
             assert!(
-                write_result(&dir, 125, &Verdict::Stopped).is_err(),
+                write_result(&dir, 125, &Verdict::Stopped, me).is_err(),
                 "reason: link"
             );
             assert!(!elsewhere.join("result").exists());
@@ -534,32 +556,20 @@ mod tests {
     }
 
     #[test]
-    fn the_snippet_always_exits_0_and_takes_only_a_number() {
-        // f163c r0 L2: under 甲 the snippet never stops a start
-        let s = mask::HOOKSCRIPT;
-        assert!(s.ends_with("esac\nexit 0\n"), "reason: exit_0");
-        assert_eq!(
-            s.matches("/usr/bin/timeout 20 ").count(),
-            2,
-            "reason: limits"
-        );
-        assert!(s.contains("''|*[!0-9]*) exit 0"), "reason: number_only");
+    fn boot_preparation_never_holds_up_the_host_and_no_hookscript() {
+        // 3e53b / ebab8 20:16: before the guests, never a failed boot, never a hookscript
+        let u = mask::PREPARE_SERVICE;
         assert!(
-            !s.contains("exit 1") && !s.contains("set -e"),
-            "reason: no_fail_exit"
+            u.contains("Before=pve-guests.service"),
+            "reason: before_guests"
         );
-        assert!(mask::hookscript_ok(mask::HOOKSCRIPT_VALUE));
-        // f163c r1 L1: a CT carrying a snippet that is gone or changed is a failure
-        assert_eq!(
-            snippet_verdict(true, None),
-            Some(Verdict::Fail("snippet_missing"))
+        assert!(
+            u.contains("ExecStart=-/usr/bin/timeout 300 "),
+            "reason: never_fails"
         );
-        assert_eq!(
-            snippet_verdict(true, Some(false)),
-            Some(Verdict::Fail("hook_changed"))
-        );
-        assert_eq!(snippet_verdict(true, Some(true)), None);
-        assert_eq!(snippet_verdict(false, None), None);
-        assert!(!mask::hookscript_ok("local:snippets/x.sh"));
+        assert!(u.contains("ct mask-prepare-all"));
+        assert!(!mask::FAIL_CODES
+            .iter()
+            .any(|c| c.contains("snippet") || c.contains("hook_changed")));
     }
 }
