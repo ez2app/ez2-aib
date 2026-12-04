@@ -1379,10 +1379,13 @@ impl TreeHandle {
                 signal: sig.name(),
                 targets,
             });
-            self.wait_gone(if sig == imp::Sig::Kill {
+            // without the reaper's steps the KILL round waits its 2 s as before
+            self.wait_gone(if sig != imp::Sig::Kill {
+                grace
+            } else if reaper_on {
                 kill_until.saturating_duration_since(Instant::now())
             } else {
-                grace
+                Duration::from_secs(2)
             })?;
         }
         // rule 5: a reaper killed with its children kept nothing (no adopted, no clean)
