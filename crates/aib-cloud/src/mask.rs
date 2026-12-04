@@ -176,8 +176,10 @@ pub const FAIL_CODES: [&str; 5] = [
 /// Before the host starts its guests (`Before=pve-guests.service`), the files the hook mounts
 /// are prepared for every site CT (`ct mask-prepare-all`), so a CT started at boot is masked;
 /// never `hookscript` (3e53b / ebab8 20:16: a missing snippet makes PVE refuse to start the
-/// CT, the opposite of 甲). It never fails the boot: each CT on its own, exit 0.
-pub const PREPARE_SERVICE: &str = "[Unit]\nDescription=ez2 host-information mask: prepare every site CT before guests start\nBefore=pve-guests.service\n\n[Service]\nType=oneshot\nExecStart=-/usr/bin/timeout 300 /usr/local/sbin/aib-cloud-host ct mask-prepare-all\n\n[Install]\nWantedBy=multi-user.target\n";
+/// CT, the opposite of 甲). It never fails the boot: each CT on its own, exit 0. After
+/// pmxcfs (`/etc/pve`, where each CT's cores are read; 3e53b r3 L4); at worst it holds the
+/// guests back the 300 s of its limit (N4).
+pub const PREPARE_SERVICE: &str = "[Unit]\nDescription=ez2 host-information mask: prepare every site CT before guests start\nAfter=pve-cluster.service local-fs.target\nBefore=pve-guests.service\n\n[Service]\nType=oneshot\nExecStart=-/usr/bin/timeout 300 /usr/local/sbin/aib-cloud-host ct mask-prepare-all\n\n[Install]\nWantedBy=multi-user.target\n";
 
 /// The systemd service and timer that measure every site CT (`ct mask-check-all`) a minute
 /// after the host starts and every five minutes after.

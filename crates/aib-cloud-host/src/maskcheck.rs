@@ -563,6 +563,11 @@ mod tests {
             u.contains("Before=pve-guests.service"),
             "reason: before_guests"
         );
+        // 3e53b r3 L4: /etc/pve is mounted by pmxcfs; before it every prepare fails
+        assert!(
+            u.contains("After=pve-cluster.service local-fs.target\n"),
+            "reason: after_pmxcfs"
+        );
         assert!(
             u.contains("ExecStart=-/usr/bin/timeout 300 "),
             "reason: never_fails"

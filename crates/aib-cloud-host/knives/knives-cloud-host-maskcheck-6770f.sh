@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# MC1-MC15, MC7 / MC9 / MC10 / MC11 retired with the hookscript path (ebab8 20:16) (6770f 12-04, PLAN ct-mask-silent-fail r1; Andy 20:0x 甲): the host's root measures every site CT
+# MC1-MC16, MC7 / MC9 / MC10 / MC11 retired with the hookscript path (ebab8 20:16) (6770f 12-04, PLAN ct-mask-silent-fail r1; Andy 20:0x 甲): the host's root measures every site CT
 # from outside and writes the verdict down; a CT with no hook line, gone, or unmasked is a failure, not silence;
 # the snippet always exits 0; only the mask's own snippet is not drift. Each knife must turn its test red.
 # Run from the repo root.
@@ -44,3 +44,6 @@ mc '                unreadable += 1;' \
 # MC15 the boot preparation runs after the guests, or can fail the boot (3e53b / ebab8 20:16)
 mm 'Before=pve-guests.service\n' \
    'After=pve-guests.service\n' boot_preparation_never_holds_up_the_host_and_no_hookscript
+# MC16 the boot preparation can run before /etc/pve is there (3e53b r3 L4)
+mm 'After=pve-cluster.service local-fs.target\n' \
+   'After=local-fs.target\n' boot_preparation_never_holds_up_the_host_and_no_hookscript
