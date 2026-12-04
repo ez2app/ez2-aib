@@ -45,6 +45,9 @@ mv() { python3 -I scripts/knife.py crates/aibd/src/seat_plan_move.rs "$1" "$2" -
 # MV1 an empty persona binding is taken
 mv '    (!uid.is_empty()).then(|| uid.to_owned())' '    Some(uid.to_owned()) // knife' \
    the_persona_is_the_seat_codes_binding
+# MV1b (6770f 12-05, PLAN-cabin r5 第 6 點) today's wrapped bindings.json is not read
+mv '        Some(inner) if inner.is_object() => inner,' '        Some(inner) if inner.is_object() && inner.is_null() => inner,' \
+   the_persona_is_the_seat_codes_binding
 # MV2 an older handoff is taken
 mv '        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)))' '        .min_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0))) // knife' \
    the_newest_handoff_and_pack_of_that_seat_are_taken

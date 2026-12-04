@@ -30,10 +30,17 @@ pub fn code_ok(code: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// The persona `code` is bound to in `bindings.json` (`{"<code>": {"persona_uid": …}}`).
+/// The persona `code` is bound to in `bindings.json`: the file as written today
+/// (`{"schema_version": …, "bindings": {"<code>": {"persona_uid": …}}}`) or the older flat
+/// shape (`{"<code>": {"persona_uid": …}}`; PLAN-cabin r5 第 6 點: the move found no persona
+/// in today's file).
 pub fn persona_of(bindings: &str, code: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(bindings).ok()?;
-    let uid = v.get(code)?.get("persona_uid")?.as_str()?;
+    let all = match v.get("bindings") {
+        Some(inner) if inner.is_object() => inner,
+        _ => &v,
+    };
+    let uid = all.get(code)?.get("persona_uid")?.as_str()?;
     (!uid.is_empty()).then(|| uid.to_owned())
 }
 
@@ -205,6 +212,19 @@ mod tests {
         assert_eq!(persona_of(b, "a9136").as_deref(), Some("un0eba"));
         assert_eq!(persona_of(b, "6f1cb"), None, "reason: empty_uid_taken");
         assert_eq!(persona_of(b, "b4297"), None);
+        // today's file wraps them (6770f 12-05, PLAN-cabin r5 第 6 點)
+        let wrapped = format!(r#"{{"schema_version": 2, "bindings": {b}}}"#);
+        assert_eq!(
+            persona_of(&wrapped, "a9136").as_deref(),
+            Some("un0eba"),
+            "reason: wrapped_bindings_unread"
+        );
+        assert_eq!(
+            persona_of(&wrapped, "6f1cb"),
+            None,
+            "reason: empty_uid_taken"
+        );
+        assert_eq!(persona_of(r#"{"bindings": "x"}"#, "a9136"), None);
         assert!(code_ok("a9136"));
         for bad in ["A9136", "a913", "a91366", "a913g", "../a9"] {
             assert!(!code_ok(bad), "reason: code_shape {bad}");
