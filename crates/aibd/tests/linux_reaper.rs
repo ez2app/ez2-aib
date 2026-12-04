@@ -271,6 +271,10 @@ fn the_seats_end_is_known_at_once_while_the_reaper_stays() {
 }
 
 /// C2: the seat starts with no signal blocked (the reaper's TERM / INT / HUP block is its own).
+/// ebab8 12:03 (run 47259071448 host 2 / 3 red): both checks are read from outside, on the
+/// seat itself — the pid it wrote before `exec sleep` (exec keeps the pid), whose parent is
+/// this seat's reaper — never on "a child of the reaper named sleep". What sh reads of itself
+/// is only diagnosis: sh blocks every signal around its fork / wait (sigfillset shape).
 #[test]
 fn the_seat_starts_with_no_signal_blocked() {
     reaper_on();
@@ -278,47 +282,56 @@ fn the_seat_starts_with_no_signal_blocked() {
     let f = tmp.path().join("sigblk");
     let mut h = seat(
         "s-reaper-c2",
-        "grep '^SigBlk:' /proc/$$/status > \"$1.t\" && mv \"$1.t\" \"$1\"; exec sleep 30",
+        "echo $$ > \"$1.pid.t\" && mv \"$1.pid.t\" \"$1.pid\"; \
+         grep '^SigBlk:' /proc/$$/status > \"$1.t\" && mv \"$1.t\" \"$1\"; exec sleep 30",
         &f,
     );
-    let mut got = String::new();
-    within(10, "no_sigblk", || {
-        got = std::fs::read_to_string(&f).unwrap_or_default();
-        !got.is_empty()
-    });
-    // 3e53b 19:01: the line above is read by grep while sh waits for it (sh may block all
-    // signals around its fork); read the seat from outside too, once it is `sleep`
     let reaper = h.root_pid();
-    let mut outside = String::new();
-    within(10, "seat_not_sleep", || {
-        let kids = std::fs::read_to_string(format!("/proc/{reaper}/task/{reaper}/children"))
-            .unwrap_or_default();
-        kids.split_whitespace().any(|k| {
-            let comm = std::fs::read_to_string(format!("/proc/{k}/comm")).unwrap_or_default();
-            if comm.trim() != "sleep" {
-                return false;
-            }
-            outside = std::fs::read_to_string(format!("/proc/{k}/status"))
-                .unwrap_or_default()
-                .lines()
-                .filter(|l| l.starts_with("SigBlk") || l.starts_with("SigIgn"))
-                .collect::<Vec<_>>()
-                .join(" ");
-            true
-        })
+    let seat_pid = pid_in(&f.with_extension("pid"));
+    let mut inside = String::new();
+    within(10, "no_sigblk", || {
+        inside = std::fs::read_to_string(&f).unwrap_or_default();
+        !inside.is_empty()
     });
-    eprintln!("diag inside={} outside={outside}", got.trim());
+    // the seat once it is `sleep`, and only while its parent is this seat's reaper
+    let mut outside = String::new();
+    let mut who = String::new();
+    within(10, "seat_not_sleep", || {
+        let comm = std::fs::read_to_string(format!("/proc/{seat_pid}/comm")).unwrap_or_default();
+        let parent = state_parent(seat_pid).map(|(_, p)| p);
+        let cmd = std::fs::read(format!("/proc/{seat_pid}/cmdline"))
+            .map(|b| String::from_utf8_lossy(&b).replace('\0', " "))
+            .unwrap_or_default();
+        who = format!(
+            "seat={seat_pid} ppid={parent:?} comm={} cmdline={} reaper(root)={reaper}",
+            comm.trim(),
+            cmd.trim()
+        );
+        if comm.trim() != "sleep" || parent != Some(reaper) {
+            return false;
+        }
+        outside = std::fs::read_to_string(format!("/proc/{seat_pid}/status"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("SigBlk") || l.starts_with("SigIgn"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        // still the same seat under the same reaper after the read
+        state_parent(seat_pid).is_some_and(|(_, p)| p == reaper)
+    });
+    eprintln!("diag {who} inside={} outside={outside}", inside.trim());
     let _ = h.cleanup(Duration::from_millis(500)).unwrap();
-    let mask = got.trim().trim_start_matches("SigBlk:").trim();
-    assert!(
-        !mask.is_empty() && mask.bytes().all(|b| b == b'0'),
-        "reason: seat_mask_not_empty {got} outside_after_exec={outside}"
+    assert_eq!(
+        sig_bits(&outside, "SigBlk"),
+        0,
+        "reason: seat_mask_not_empty {who} outside={outside} inside={}",
+        inside.trim()
     );
     // 90856 lin d7cdbd2e40: nor ignored (the Rust runtime ignores PIPE; the seat gets default)
     assert_eq!(
         sig_bits(&outside, "SigIgn") & TERM_INT_HUP_PIPE,
         0,
-        "reason: seat_sig_ignored outside_after_exec={outside}"
+        "reason: seat_sig_ignored {who} outside={outside}"
     );
 }
 
