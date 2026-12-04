@@ -202,14 +202,41 @@ fn short(s: &str, n: usize) -> String {
     if c.len() <= n {
         return no_sha(&c.iter().collect::<String>());
     }
-    let head = (n - 1) / 2;
-    let cut: String = c[..head]
+    // f163c wincap N1: -DRY- / -APPLY- / -UNDO- / -MEASURE- sit mid-name; the cut keeps it
+    let s: String = c.iter().collect();
+    let mode = MODES
         .iter()
-        .chain(std::iter::once(&'…'))
-        .chain(&c[c.len() - (n - 1 - head)..])
-        .collect();
+        .filter_map(|m| {
+            s.find(m)
+                .map(|at| (s[..at].chars().count(), m.chars().count()))
+        })
+        .min();
+    let head = (n - 1) / 2;
+    let tail = n - 1 - head;
+    let cut: String = match mode {
+        Some((at, len)) if at + len > head && at < c.len() - tail => {
+            let room = n - 2 - len;
+            let head = (room / 2).min(at);
+            let tail = (room - head).min(c.len() - at - len);
+            c[..head]
+                .iter()
+                .chain(std::iter::once(&'…'))
+                .chain(&c[at..at + len])
+                .chain(std::iter::once(&'…'))
+                .chain(&c[c.len() - tail..])
+                .collect()
+        }
+        _ => c[..head]
+            .iter()
+            .chain(std::iter::once(&'…'))
+            .chain(&c[c.len() - tail..])
+            .collect(),
+    };
     no_sha(&cut)
 }
+
+/// The words of a sheet's name that say what it does (kept when the name is cut).
+const MODES: [&str; 4] = ["-APPLY", "-DRY", "-UNDO", "-MEASURE"];
 
 /// What the owner key signs: the full sha256 and the request id.
 pub fn binding(sha: &str, rid: &str) -> Vec<u8> {
@@ -624,6 +651,22 @@ mod tests {
         );
         assert_eq!(short("abc", 10), "abc", "reason: short_kept");
         assert_eq!(short("abcdefghij-xyz", 5), "ab…yz", "reason: head_tail");
+        // f163c wincap N1: the mode word mid-name survives the cut
+        for mode in ["APPLY", "DRY", "UNDO", "MEASURE"] {
+            let n = format!(
+                "SIGN-site-remote-partner-key-{mode}-118-customerpath-x2b6m-1201-r4-groups.sh"
+            );
+            let w = window(&n, SHEET.as_bytes());
+            let line = w.lines().nth(1).unwrap_or("");
+            assert!(
+                line.contains(&format!("-{mode}")),
+                "reason: mode_kept {line}"
+            );
+            assert!(
+                line.chars().count() <= 6 + NAME_MAX,
+                "reason: mode_cap {line}"
+            );
+        }
         // the cut puts two pieces of hex digits side by side: no_sha again
         assert!(
             !short("0123456-zzzzzzzzzz-6543210", 15).contains("0123456"),
