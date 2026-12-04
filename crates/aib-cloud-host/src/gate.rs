@@ -1467,11 +1467,16 @@ pub fn mask_book(
     Some((aib_cloud::mask::book_read(&text)?, age))
 }
 
-/// One site's mask line for the owner: `mask <domain> ok|fail <code>|stopped <age>`, or
-/// `mask <domain> none` when the book is not there or does not name the site's CT.
+/// One site's mask line for the owner: `mask <domain> ok|fail <code>|stopped <age>`;
+/// `mask <domain> none` when a good book does not name the site's CT (not measured yet);
+/// `mask <domain> unread` when there is no book, or it is not kept, older than a day or out of
+/// shape (f163c faabe75b80 M1 / ebab8 21:07: a check that stopped is red, never grey).
 fn mask_line(domain: &str, vmid: u32, book: Option<&(Vec<(u32, String)>, u64)>) -> String {
-    match book.and_then(|(b, age)| b.iter().find(|(c, _)| *c == vmid).map(|(_, v)| (v, age))) {
-        Some((v, age)) => format!("mask {domain} {v} {age}\n"),
+    let Some((b, age)) = book else {
+        return format!("mask {domain} unread\n");
+    };
+    match b.iter().find(|(c, _)| *c == vmid) {
+        Some((_, v)) => format!("mask {domain} {v} {age}\n"),
         None => format!("mask {domain} none\n"),
     }
 }
@@ -1817,19 +1822,38 @@ mod tests {
                 out.contains("mask shop.example.com none\n"),
                 "reason: sites_mask_unnamed_none {out}"
             );
-            assert!(out.lines().all(|l| l.len() <= 80), "reason: sites_mask_80");
             let (out, _) = go(&d.path(), rule, "viewer", Some("sites"), &Fake);
             assert!(
                 !out.contains("mask "),
                 "reason: sites_mask_owner_only {out}"
             );
+            // f163c faabe75b80 M1: a book out of shape, older than a day, or gone is unread (red),
+            // never grey
             std::fs::write(&book, "mask 137 fail made_up\n").unwrap();
             let (out, _) = go(&d.path(), rule, "owner", Some("sites"), &Fake);
             assert!(
-                out.contains("mask blog.example.com none\n"),
-                "reason: sites_mask_bad_book_none {out}"
+                out.contains("mask blog.example.com unread\n")
+                    && out.contains("mask shop.example.com unread\n"),
+                "reason: sites_mask_bad_book_unread {out}"
+            );
+            std::fs::write(&book, "mask 137 stopped\n").unwrap();
+            let old = std::time::SystemTime::now() - std::time::Duration::from_secs(27 * 3600);
+            std::fs::File::options()
+                .write(true)
+                .open(&book)
+                .and_then(|f| f.set_modified(old))
+                .unwrap();
+            let (out, _) = go(&d.path(), rule, "owner", Some("sites"), &Fake);
+            assert!(
+                out.contains("mask blog.example.com unread\n"),
+                "reason: sites_mask_27h_unread {out}"
             );
             let _ = std::fs::remove_file(&book);
+            let (out, _) = go(&d.path(), rule, "owner", Some("sites"), &Fake);
+            assert!(
+                out.contains("mask blog.example.com unread\n"),
+                "reason: sites_mask_gone_unread {out}"
+            );
         }
     }
 

@@ -3,5 +3,5 @@ site shop.example.com running
 archive blog.example.com qrst6723 no
 archive shop.example.com abcd2345 yes
 remove blog.example.com qrst6723 yes
-mask blog.example.com none
-mask shop.example.com none
+mask blog.example.com unread
+mask shop.example.com unread

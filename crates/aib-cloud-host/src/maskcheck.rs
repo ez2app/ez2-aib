@@ -378,7 +378,9 @@ pub fn write_book(dir: &Path, text: &str, uid: u32) -> Result<(), String> {
         }
         Err(e) => return Err(at(dir, e)),
     }
-    let tmp = dir.join(format!("{}.new", mask::BOOK_NAME));
+    // 3e53b faabe75b80 N1: two rounds at once (the timer and a hand run) each write their own
+    // file; the last rename wins whole
+    let tmp = dir.join(format!("{}.new.{}", mask::BOOK_NAME, std::process::id()));
     let _ = fs::remove_file(&tmp);
     let mut f = fs::OpenOptions::new()
         .write(true)
@@ -633,7 +635,22 @@ mod tests {
             &Verdict::Fail("mask_userns_open").line(),
         ));
         text.push_str(&mask::book_line(118, &Verdict::Stopped.line()));
-        assert!(write_book(&d, &text, me).is_ok());
+        // another round's file being written (3e53b N1) does not stop this one
+        // (a name only one writer at a time can use would be taken: a folder there cannot be removed)
+        let others = [
+            d.join(format!("{}.new", mask::BOOK_NAME)),
+            d.join(format!("{}.new.1", mask::BOOK_NAME)),
+        ];
+        for o in &others {
+            fs::create_dir(o).unwrap();
+        }
+        assert!(
+            write_book(&d, &text, me).is_ok(),
+            "reason: other_round_writing"
+        );
+        for o in &others {
+            let _ = fs::remove_dir(o);
+        }
         let got = fs::read_to_string(d.join(mask::BOOK_NAME)).unwrap_or_default();
         assert_eq!(
             got, "mask 115 ok 169\nmask 116 fail mask_userns_open\nmask 118 stopped\n",
@@ -649,7 +666,8 @@ mod tests {
             "reason: book_read"
         );
         assert!(
-            !d.join(format!("{}.new", mask::BOOK_NAME)).exists(),
+            !d.join(format!("{}.new.{}", mask::BOOK_NAME, std::process::id()))
+                .exists(),
             "reason: renamed"
         );
         // a folder not the writer's own, or that others can write, or a link, is refused

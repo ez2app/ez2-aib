@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# MC1-MC26, MG1-MG2 (MC20-MC26 / MG: ebab8 20:43 第 3 項 the mask book and the gate's mask line, 3e53b r6 N6), MC7 / MC9 / MC10 / MC11 retired with the hookscript path (ebab8 20:16) (6770f 12-04, PLAN ct-mask-silent-fail r1; Andy 20:0x 甲): the host's root measures every site CT
+# MC1-MC27, MG1-MG3 (MC20-MC26 / MG: ebab8 20:43 第 3 項 the mask book and the gate's mask line, 3e53b r6 N6), MC7 / MC9 / MC10 / MC11 retired with the hookscript path (ebab8 20:16) (6770f 12-04, PLAN ct-mask-silent-fail r1; Andy 20:0x 甲): the host's root measures every site CT
 # from outside and writes the verdict down; a CT with no hook line, gone, or unmasked is a failure, not silence;
 # the snippet always exits 0; only the mask's own snippet is not drift. Each knife must turn its test red.
 # Run from the repo root.
@@ -80,9 +80,15 @@ mm '        if out.iter().any(|(c, _)| *c == ct) {' \
 # MC26 the book's file is not renamed over (a reader can meet half a round)
 mc '    fs::rename(&tmp, dir.join(mask::BOOK_NAME)).map_err(|e| at(&tmp, e))' \
    '    fs::copy(&tmp, dir.join(mask::BOOK_NAME)).map(|_| ()).map_err(|e| at(&tmp, e))' the_round_is_one_book_the_gate_reads_whole_or_not_at_all
+# MC27 every round writes the same spare name: two rounds at once, one fails (3e53b faabe75b80 N1)
+mc '    let tmp = dir.join(format!("{}.new.{}", mask::BOOK_NAME, std::process::id()));' \
+   '    let tmp = dir.join(format!("{}.new", mask::BOOK_NAME));' the_round_is_one_book_the_gate_reads_whole_or_not_at_all
 # MG1 a site the book does not name, or a book out of shape, is shown as masked
 mg '        None => format!("mask {domain} none\n"),' \
    '        None => format!("mask {domain} ok 0\n"),' the_owners_site_list_says_which_sites_may_be_archived
 # MG2 one CT's verdict is given to another site
-mg '    match book.and_then(|(b, age)| b.iter().find(|(c, _)| *c == vmid).map(|(_, v)| (v, age))) {' \
-   '    match book.and_then(|(b, age)| b.iter().find(|(c, _)| *c == vmid || true).map(|(_, v)| (v, age))) {' the_owners_site_list_says_which_sites_may_be_archived
+mg '    match b.iter().find(|(c, _)| *c == vmid) {' \
+   '    match b.iter().find(|(c, _)| *c == vmid || true) {' the_owners_site_list_says_which_sites_may_be_archived
+# MG3 a book that is gone, stale or out of shape is shown grey, not red (f163c faabe75b80 M1)
+mg '        return format!("mask {domain} unread\n");' \
+   '        return format!("mask {domain} none\n");' the_owners_site_list_says_which_sites_may_be_archived
