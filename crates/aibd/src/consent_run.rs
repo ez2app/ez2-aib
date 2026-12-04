@@ -11,8 +11,11 @@
 //! - **The window comes from the bytes only** ([`window`], F2a): sha256 (first 16, 3e53b L2), the
 //!   sheet's name, the sheet's own `# 目的:` line marked as the sheet's words (f163c N), and its
 //!   `HOST=` lines. Nothing in the request reaches it.
-//! - **The finger:** the owner key aibd already checks ([`crate::touch::presence_here`]) signs the
-//!   full sha256 and the request id ([`binding`]); the window text is the key's `localizedReason`.
+//! - **The finger:** the owner key aibd already checks, read without touching its folders
+//!   ([`crate::touch::presence_read_only_with`], f163c REVIEW-frontdoor1 M1), signs the full sha256 and
+//!   the request id ([`binding`]) once per request (no reuse of a fingerprint, presence_macos
+//!   reuse 0); the window text is the key's `localizedReason`; the signature is kept in the done
+//!   record (`owner_sig`, N2).
 //!   No owner key ⇒ nothing runs (`owner_key_needed`), never the 1.x dialog.
 //! - **SIGN only** (r8: 431 of 431 readable records on the Mac were SIGN sheets): any other kind
 //!   is `not_allowed` / [`SIGN_ONLY`] in the done record, which `aib consent ask` hands back to
@@ -69,32 +72,38 @@ pub fn purpose(bytes: &[u8]) -> String {
         .unwrap_or_else(|| "(單子沒寫 # 目的:)".to_owned())
 }
 
-/// The values of the sheet's `HOST=` lines (f163c N: not taken out of REMOTE commands).
-pub fn hosts(bytes: &[u8]) -> Vec<String> {
+/// The values of the sheet's `HOST=` lines, indented or `export`ed too (f163c N: not taken out
+/// of REMOTE commands; REVIEW-frontdoor1 N1), each once, and how many there are in all.
+pub fn hosts(bytes: &[u8]) -> (Vec<String>, usize) {
     let mut v: Vec<String> = Vec::new();
     for l in head(bytes) {
+        let l = l.trim_start();
+        let l = l.strip_prefix("export ").map_or(l, str::trim_start);
         if let Some(h) = l.strip_prefix("HOST=") {
-            let h = prepare::plain(h.trim_matches(['"', '\'']), 60);
+            let h = prepare::plain(h.trim().trim_matches(['"', '\'']), 60);
             if !h.is_empty() && !v.contains(&h) {
                 v.push(h);
             }
         }
     }
+    let all = v.len();
     v.truncate(HOSTS_MAX);
-    v
+    (v, all)
 }
 
 /// What the finger window says: only from `name` (a checked SIGN file name) and the bytes.
 pub fn window(name: &str, bytes: &[u8]) -> String {
     let sha = sha_hex(bytes);
-    let hosts = hosts(bytes);
+    let (hosts, all) = hosts(bytes);
     let hosts = if hosts.is_empty() {
-        "單子沒寫 HOST=".to_owned()
+        "(單子沒寫 HOST=)".to_owned()
+    } else if all > hosts.len() {
+        format!("{} 等 {all} 個", hosts.join("、"))
     } else {
         hosts.join("、")
     };
     format!(
-        "執行簽核單 {name}\nsha256 前 16:{}\n單子自己寫的:{}\n要連的主機:{hosts}\n跟審查席公布的 sha 對不上、或不是你在等的單,就取消。",
+        "執行簽核單 {name}\nsha256 前 16:{}\n單子自己寫的:{}\n單子寫的 HOST=:{hosts}\n跟審查席公布的 sha 對不上、或不是你在等的單,就取消。",
         &sha[..WINDOW_SHA],
         purpose(bytes)
     )
@@ -105,21 +114,29 @@ pub fn binding(sha: &str, rid: &str) -> Vec<u8> {
     format!("aibd-consent-run\n{sha}\n{rid}\n").into_bytes()
 }
 
-/// The SIGN file name of a request (`bash <…>/SIGN-….sh`), or `None`.
-pub fn sign_name(req: &Map<String, Value>) -> Option<String> {
-    let path = req.get("argv")?.as_array()?.get(1)?.as_str()?;
-    let name = Path::new(path).file_name()?.to_str()?;
+/// The SIGN file name of the file prepare read and copied (not the name asked for: a link's
+/// name is not the sheet's, f163c REVIEW-frontdoor1 L1), or `None`.
+pub fn sign_name(ready: &Ready) -> Option<String> {
+    let (copy, _) = ready.sign_copy.as_ref()?;
+    let name = copy.file_name()?.to_str()?;
     request::sign_name_ok(name).then(|| name.to_owned())
 }
 
-/// Asks the owner; `Ok` only for the finger.
+/// What `aib consent ask --json` hands back with [`SIGN_ONLY`] (f163c 15:10: a reason the asking
+/// seat can read).
+pub const SIGN_ONLY_SAY: &str = "aibd 的核准只收 `bash ~/.ez2-aib/pending/SIGN-….sh` 簽核單;--program 共用程式、aib / claude plugin 指令請寫成一張 SIGN 單,送審後再送";
+
+/// Asks the owner; `Ok` only for the finger, with the owner key's signature of `msg` (kept in
+/// the done record, f163c REVIEW-frontdoor1 N2).
 pub trait Ask {
-    fn ask(&self, reason: &str, msg: &[u8]) -> Result<(), &'static str>;
+    fn ask(&self, reason: &str, msg: &[u8]) -> Result<Vec<u8>, &'static str>;
 }
 
 impl Ask for crate::touch::SharedPresence {
-    fn ask(&self, reason: &str, msg: &[u8]) -> Result<(), &'static str> {
-        crate::touch::Presence::ask_until(&**self, reason, msg, ASK_LIMIT)
+    fn ask(&self, reason: &str, msg: &[u8]) -> Result<Vec<u8>, &'static str> {
+        let mut sig = Vec::new();
+        crate::touch::Presence::ask_until_keep(&**self, reason, msg, ASK_LIMIT, &mut sig)?;
+        Ok(sig)
     }
 }
 
@@ -127,7 +144,7 @@ impl Ask for crate::touch::SharedPresence {
 pub struct NoKey(pub &'static str);
 
 impl Ask for NoKey {
-    fn ask(&self, _: &str, _: &[u8]) -> Result<(), &'static str> {
+    fn ask(&self, _: &str, _: &[u8]) -> Result<Vec<u8>, &'static str> {
         Err(self.0)
     }
 }
@@ -161,6 +178,41 @@ fn why(w: &str) -> Detail {
     vec![("why".to_owned(), Value::from(w))]
 }
 
+impl<A: Ask> Runner<A> {
+    /// The supervised run of the checked bytes. The supervisor looks by itself neither for a
+    /// quiet run nor for a long one (f163c REVIEW-frontdoor1 M3): both are put at the hard limit,
+    /// which ends the run first. A finger window that means stop would look like the approval
+    /// window, and after a "keep waiting" the supervisor drops stop requests for `ask_every`;
+    /// only a stop someone asks for (`<id>.stop`) opens a window.
+    fn job(
+        &self,
+        q: &Queue,
+        rid: &str,
+        log: &Path,
+        env: Vec<(String, String)>,
+        script: Vec<u8>,
+    ) -> Job {
+        Job {
+            id: rid.to_owned(),
+            argv: vec!["/bin/bash".into(), supervise::SCRIPT_ARG.into()],
+            env,
+            cwd: self.home.clone(),
+            log: log.to_path_buf(),
+            state: q.state_path(rid),
+            stop_request: q.stop_path(rid),
+            ask: self.ask_stop.clone(),
+            quiet: supervise::HARD_DEFAULT,
+            ask_after: supervise::HARD_DEFAULT,
+            ask_every: supervise::ASK_EVERY_DEFAULT,
+            hard: supervise::HARD_DEFAULT,
+            grace: supervise::GRACE_DEFAULT,
+            ask_limit: supervise::ASK_LIMIT_DEFAULT,
+            tick: self.tick,
+            script: Some(script),
+        }
+    }
+}
+
 impl<A: Ask> Handler for Runner<A> {
     type Run = Approved;
 
@@ -170,9 +222,11 @@ impl<A: Ask> Handler for Runner<A> {
             Err(stop) => return Ok(Decision::Record(stop.result.into(), detail(stop.detail))),
         };
         if ready.kind != Kind::SignScript {
-            return Ok(Decision::Record("not_allowed".into(), why(SIGN_ONLY)));
+            let mut d = why(SIGN_ONLY);
+            d.push(("say".into(), Value::from(SIGN_ONLY_SAY)));
+            return Ok(Decision::Record("not_allowed".into(), d));
         }
-        let Some(name) = sign_name(req) else {
+        let Some(name) = sign_name(&ready) else {
             return Ok(Decision::Record("invalid".into(), why("sign_name")));
         };
         // the bytes checked against the sha prepare took: these are shown and run, never the path
@@ -187,18 +241,28 @@ impl<A: Ask> Handler for Runner<A> {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
+        // the id is half of what the finger signs (3e53b REVIEW-frontdoor1 N1)
+        if !request::id_ok(&rid) {
+            return Ok(Decision::Record("invalid".into(), why("request_id")));
+        }
         let mut d = detail(ready.lint_rec.clone());
         d.push(("sha256".into(), Value::from(sha.clone())));
         d.push(("runner".into(), Value::from("aibd")));
         match self.ask.ask(&window(&name, &bytes), &binding(&sha, &rid)) {
-            Ok(()) => Ok(Decision::Execute(
-                d,
-                Approved {
-                    bytes,
-                    sha,
-                    _ready: ready,
-                },
-            )),
+            Ok(sig) => {
+                d.push((
+                    "owner_sig".into(),
+                    Value::from(crate::owner_method::hex(&sig)),
+                ));
+                Ok(Decision::Execute(
+                    d,
+                    Approved {
+                        bytes,
+                        sha,
+                        _ready: ready,
+                    },
+                ))
+            }
             Err(w) => {
                 d.push(("why".into(), Value::from(w)));
                 Ok(Decision::Record("denied".into(), d))
@@ -229,24 +293,7 @@ impl<A: Ask> Handler for Runner<A> {
             ),
         ];
         env.extend(self.locale.iter().cloned());
-        let job = Job {
-            id: rid.to_owned(),
-            argv: vec!["/bin/bash".into(), supervise::SCRIPT_ARG.into()],
-            env,
-            cwd: self.home.clone(),
-            log: log.clone(),
-            state: q.state_path(rid),
-            stop_request: q.stop_path(rid),
-            ask: self.ask_stop.clone(),
-            quiet: supervise::quiet_period(None),
-            ask_after: supervise::ASK_AFTER_DEFAULT,
-            ask_every: supervise::ASK_EVERY_DEFAULT,
-            hard: supervise::HARD_DEFAULT,
-            grace: supervise::GRACE_DEFAULT,
-            ask_limit: supervise::ASK_LIMIT_DEFAULT,
-            tick: self.tick,
-            script: Some(run.bytes),
-        };
+        let job = self.job(q, rid, &log, env, run.bytes);
         let rec = supervise::supervise(&job);
         q.cleanup_running(rid);
         let mut d = extra;
@@ -305,6 +352,12 @@ impl<A: Ask> Handler for Runner<A> {
 }
 
 /// `consent ask-stop --id <id> --why <quiet|long|request> …`: the finger means stop (0).
+///
+/// Only a stop someone asked for (`request`: a seat or the page put `<id>.stop`) opens a window
+/// (f163c REVIEW-frontdoor1 M3): the supervisor's own "quiet" / "long" looks answer "keep
+/// waiting" without a window, since a finger window that means stop looks like the approval
+/// window, and a sheet stopped half way needs its UNDO. They stay in `aib consent status`
+/// (quiet_s / elapsed_s); the hard limit still ends a run.
 pub fn ask_stop(ask: &dyn Ask, args: &[&str]) -> u8 {
     let get = |k: &str| {
         args.windows(2)
@@ -316,15 +369,19 @@ pub fn ask_stop(ask: &dyn Ask, args: &[&str]) -> u8 {
     if !request::id_ok(id) {
         return 2;
     }
-    let because = match get("--why") {
-        "quiet" => "很久沒有輸出",
-        "long" => "跑很久了",
-        "request" => "有席位請你停",
-        _ => "",
-    };
-    let reason = format!("要停下簽核單 {id} 嗎?{because}\n按指紋 = 停下整組行程;取消 = 繼續等。");
+    if get("--why") != "request" {
+        tracing::info!(
+            id,
+            why = get("--why"),
+            "consent: a long or quiet run, no window; keep waiting"
+        );
+        return 1;
+    }
+    let reason = format!(
+        "這是「停下」,不是核准。有人請你停下簽核單 {id}。\n按指紋 = 停下整組行程(單子可能停在半套,要照它的 UNDO);取消 = 繼續跑。"
+    );
     match ask.ask(&reason, format!("aibd-consent-stop\n{id}\n").as_bytes()) {
-        Ok(()) => 0,
+        Ok(_) => 0,
         Err(_) => 1,
     }
 }
@@ -356,7 +413,8 @@ pub fn run_once_here(aibd: &Path) -> u8 {
     let a = aibd.display().to_string();
     let ask_stop = vec![a.clone(), a, "consent".into(), "ask-stop".into()];
     let q = Queue::new(&state_root);
-    let n = match crate::touch::presence_here(&data) {
+    // read only: the main aibd may be changing the owner's method (f163c REVIEW-frontdoor1 M1)
+    let n = match crate::touch::presence_read_only(&data) {
         Ok(p) => queue::run_once(
             &q,
             &mut Runner {
@@ -402,7 +460,7 @@ pub fn ask_stop_here(args: &[&str]) -> u8 {
     let Some(data) = crate::platform::default_data_dir() else {
         return 2;
     };
-    match crate::touch::presence_here(&data) {
+    match crate::touch::presence_read_only(&data) {
         Ok(p) => ask_stop(&p, args),
         Err(_) => 1,
     }
@@ -420,10 +478,11 @@ mod tests {
     }
 
     impl Ask for Finger {
-        fn ask(&self, reason: &str, msg: &[u8]) -> Result<(), &'static str> {
+        fn ask(&self, reason: &str, msg: &[u8]) -> Result<Vec<u8>, &'static str> {
             self.seen.borrow_mut().push((reason.into(), msg.into()));
             if self.yes {
-                Ok(())
+                // the fake signature: the message itself, so the record shows what was signed
+                Ok(msg.to_vec())
             } else {
                 Err("pair_touch_denied")
             }
@@ -431,7 +490,7 @@ mod tests {
     }
 
     // lint-clean as aib-consent prepare's own sample (rehearsal header, pipefail)
-    const SHEET: &str = "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\n# 目的:把 s018 站封存\nHOST=eu02\nset -euo pipefail\nprintf hi > \"$HOME/out.txt\"\n";
+    const SHEET: &str = "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\n# 目的:把示範站封存\nHOST=host-a\nset -euo pipefail\nprintf hi > \"$HOME/out.txt\"\n";
 
     #[test]
     fn the_window_is_made_from_the_bytes_only() {
@@ -440,10 +499,10 @@ mod tests {
         assert!(w.contains(&sha[..WINDOW_SHA]), "reason: sha16 {w}");
         assert!(!w.contains(&sha[..WINDOW_SHA + 1]));
         assert!(
-            w.contains("單子自己寫的:把 s018 站封存"),
+            w.contains("單子自己寫的:把示範站封存"),
             "reason: purpose {w}"
         );
-        assert!(w.contains("要連的主機:eu02"), "reason: host {w}");
+        assert!(w.contains("單子寫的 HOST=:host-a"), "reason: host {w}");
         assert!(w.contains("SIGN-x-1204.sh"));
         let mut changed = SHEET.as_bytes().to_vec();
         changed.push(b'\n');
@@ -454,8 +513,13 @@ mod tests {
 
     #[test]
     fn hosts_come_from_host_lines_not_from_commands() {
-        let b = b"HOST=a\nREMOTE=\"ssh root@b\"\nHOST='a'\nHOST=c\nHOST=d\nHOST=e\n";
-        assert_eq!(hosts(b), ["a", "c", "d"], "reason: host_lines");
+        let b = b"HOST=a\nREMOTE=\"ssh root@b\"\nHOST='a'\n  HOST=c\nexport HOST=d\nHOST=e\n";
+        let (shown, all) = hosts(b);
+        assert_eq!(shown, ["a", "c", "d"], "reason: host_lines");
+        assert_eq!(all, 4, "reason: host_count");
+        let w = window("SIGN-x.sh", b);
+        assert!(w.contains("a、c、d 等 4 個"), "reason: more_said {w}");
+        assert!(!w.contains("root@b"), "reason: not_from_commands");
     }
 
     /// A home with a SIGN sheet in `~/.ez2-aib/pending` and a request for it.
@@ -528,7 +592,11 @@ mod tests {
         match r.decide(&mut req).unwrap() {
             Decision::Record(w, d) => {
                 assert_eq!(w, "not_allowed");
-                assert_eq!(d, why(SIGN_ONLY), "reason: sign_only");
+                assert_eq!(d[0], why(SIGN_ONLY)[0], "reason: sign_only");
+                assert!(
+                    d.contains(&("say".to_owned(), json!(SIGN_ONLY_SAY))),
+                    "reason: say"
+                );
             }
             Decision::Execute(..) => panic!("ran a non-SIGN request"),
         }
@@ -566,6 +634,11 @@ mod tests {
         );
         assert!(shown.contains(&sha_hex(SHEET.as_bytes())[..WINDOW_SHA]));
         assert_eq!(rec["runner"], "aibd");
+        assert_eq!(
+            rec["owner_sig"],
+            crate::owner_method::hex(&binding(&sha_hex(SHEET.as_bytes()), "r1")),
+            "reason: signature_kept"
+        );
     }
 
     #[test]
@@ -595,21 +668,186 @@ mod tests {
             ..Finger::default()
         };
         assert_eq!(
-            ask_stop(&yes, &["--id", "r1", "--why", "quiet"]),
+            ask_stop(&yes, &["--id", "r1", "--why", "request"]),
             0,
             "reason: finger_stops"
         );
         assert!(yes.seen.borrow()[0].0.contains("r1"));
+        assert!(yes.seen.borrow()[0].0.starts_with("這是「停下」,不是核准"));
         let no = Finger::default();
         assert_eq!(
-            ask_stop(&no, &["--id", "r1", "--why", "long"]),
+            ask_stop(&no, &["--id", "r1", "--why", "request"]),
             1,
             "reason: cancel_waits"
         );
+        // f163c M3: the supervisor's own looks never open a window, whatever the finger
+        let quiet = Finger {
+            yes: true,
+            ..Finger::default()
+        };
+        for w in ["quiet", "long", ""] {
+            assert_eq!(
+                ask_stop(&quiet, &["--id", "r1", "--why", w]),
+                1,
+                "reason: no_window_keeps_running {w}"
+            );
+        }
+        assert!(quiet.seen.borrow().is_empty(), "reason: no_window");
         assert_eq!(
             ask_stop(&yes, &["--id", "../x", "--why", "long"]),
             2,
             "reason: bad_id"
         );
+    }
+
+    #[test]
+    fn two_sheets_in_one_pass_ask_two_fingers() {
+        // f163c 15:10: one finger is one sheet, even when one run-once takes two
+        let (_d, home, req) = setup(SHEET);
+        let pending = home.join(".ez2-aib/pending");
+        std::fs::write(
+            pending.join("SIGN-u-6770f-1204.sh"),
+            SHEET.replace("hi", "two"),
+        )
+        .unwrap();
+        let q = Queue::new(&home.join(".ez2-aib"));
+        std::fs::create_dir_all(q.inbox()).unwrap();
+        for (id, name) in [
+            ("r1", "SIGN-t-6770f-1204.sh"),
+            ("r2", "SIGN-u-6770f-1204.sh"),
+        ] {
+            let mut r = req.clone();
+            r.insert("id".into(), json!(id));
+            r.insert(
+                "argv".into(),
+                json!(["bash", pending.join(name).display().to_string()]),
+            );
+            std::fs::write(
+                q.inbox().join(format!("{id}.json")),
+                Value::Object(r).to_string(),
+            )
+            .unwrap();
+        }
+        struct Later;
+        impl queue::Clock for Later {
+            fn now(&self) -> f64 {
+                queue::unix_now() + 60.0 // the requests are not fresh any more
+            }
+            fn sleep(&mut self, _: u64) {}
+        }
+        let mut r = runner(
+            Finger {
+                yes: true,
+                ..Finger::default()
+            },
+            &home,
+        );
+        assert_eq!(
+            queue::run_once(&q, &mut r, &mut Later, 0).unwrap(),
+            2,
+            "reason: both_taken"
+        );
+        let seen = r.ask.seen.borrow();
+        assert_eq!(seen.len(), 2, "reason: two_fingers");
+        assert_ne!(seen[0].1, seen[1].1, "reason: each_its_own_binding");
+        for id in ["r1", "r2"] {
+            let rec: Value = serde_json::from_slice(
+                &std::fs::read(q.done().join(format!("{id}.json"))).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(rec["result"], "ok", "reason: ran {id}");
+        }
+    }
+
+    #[test]
+    fn a_link_shows_the_name_of_the_sheet_it_points_to() {
+        // f163c REVIEW-frontdoor1 L1: the window's name is the file read
+        let (_d, home, mut req) = setup(SHEET);
+        let pending = home.join(".ez2-aib/pending");
+        let link = pending.join("SIGN-reviewed-6770f-1204.sh");
+        std::os::unix::fs::symlink(pending.join("SIGN-t-6770f-1204.sh"), &link).unwrap();
+        req.insert("argv".into(), json!(["bash", link.display().to_string()]));
+        let mut r = runner(Finger::default(), &home);
+        let _ = r.decide(&mut req).unwrap();
+        let seen = r.ask.seen.borrow();
+        assert_eq!(seen.len(), 1, "reason: asked");
+        let w = &seen[0].0;
+        assert!(
+            w.contains("SIGN-t-6770f-1204.sh"),
+            "reason: target_name {w}"
+        );
+        assert!(!w.contains("SIGN-reviewed"), "reason: not_link_name {w}");
+    }
+
+    #[test]
+    fn the_read_only_key_leaves_a_change_of_method_alone() {
+        // f163c REVIEW-frontdoor1 M1: run-once beside a main aibd asking for a new method
+        let d = tempfile::tempdir().unwrap();
+        let new = d.path().join("pair-key.new");
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join("key.blob"), b"b").unwrap();
+        let dev = crate::touch::tests::FakeDev {
+            public: [0; crate::touch::PUBLIC_KEY_LEN],
+            probe_ok: true,
+            sign_ok: true,
+            good_sig: true,
+        };
+        let got = crate::touch::presence_read_only_with(d.path(), Box::new(dev));
+        assert!(got.is_err(), "reason: no_key_no_run");
+        assert!(new.join("key.blob").exists(), "reason: new_left_alone");
+    }
+
+    #[test]
+    fn a_fingerprint_is_never_reused_for_another_signature() {
+        // f163c 15:10: two sheets ⇒ two fingers also at the Secure Enclave: every LAContext
+        // that signs says reuse 0
+        let src = include_str!("../../aib-sys/src/presence_macos.rs");
+        let set = src
+            .matches("setTouchIDAuthenticationAllowableReuseDuration(")
+            .count();
+        let zero = src
+            .matches("setTouchIDAuthenticationAllowableReuseDuration(0.0)")
+            .count();
+        assert!(set >= 2 && set == zero, "reason: reuse_zero {set} {zero}");
+    }
+
+    #[test]
+    fn an_empty_request_id_is_refused() {
+        // 3e53b REVIEW-frontdoor1 N1: the id is half of what the finger signs
+        let (_d, home, mut req) = setup(SHEET);
+        req.insert("id".into(), json!(""));
+        let mut r = runner(
+            Finger {
+                yes: true,
+                ..Finger::default()
+            },
+            &home,
+        );
+        match r.decide(&mut req).unwrap() {
+            Decision::Record(w, d) => {
+                assert_eq!(w, "invalid", "reason: no_id");
+                assert_eq!(d, why("request_id"));
+            }
+            Decision::Execute(..) => panic!("ran with no request id"),
+        }
+        assert!(r.ask.seen.borrow().is_empty(), "reason: not_asked");
+    }
+
+    #[test]
+    fn the_supervisor_opens_no_window_by_itself() {
+        // f163c REVIEW-frontdoor1 M3: only a stop someone asks for opens a window
+        let d = tempfile::tempdir().unwrap();
+        let r = runner(Finger::default(), d.path());
+        let q = Queue::new(d.path());
+        let j = r.job(
+            &q,
+            "r1",
+            &d.path().join("r1.log"),
+            Vec::new(),
+            b"true\n".to_vec(),
+        );
+        assert!(j.quiet >= j.hard, "reason: no_quiet_window");
+        assert!(j.ask_after >= j.hard, "reason: no_long_window");
+        assert_eq!(j.script.as_deref(), Some(&b"true\n"[..]));
     }
 }
