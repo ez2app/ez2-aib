@@ -110,6 +110,14 @@ fn show(runner: &mut impl Runner, bridge: &str) -> Result<Vec<Port>, &'static st
 /// One round: every port of `bridge` judged, the ones to set set and read back. Returns the
 /// round's text (one line per port, `<ct|-> <port> <word>`) and whether all is well.
 pub fn round(runner: &mut impl Runner, bridge: &str, platform: &BTreeSet<u32>) -> (String, bool) {
+    // 3e53b PLAN r1 M1: a platform list without the entry would isolate the entry too and cut
+    // every site; then no port is touched at all, and the round is red
+    if !platform.contains(&aib_cloud::site::EDGE_CT) {
+        return (
+            format!("- {bridge} fail platform_list_without_entry\n"),
+            false,
+        );
+    }
     let ports = match show(runner, bridge) {
         Ok(p) => p,
         Err(code) => return (format!("- {bridge} fail {code}\n"), false),
@@ -398,6 +406,20 @@ mod tests {
             text.contains("101 veth101i0 fail platform_isolated"),
             "reason: platform_isolated_unseen"
         );
+        // a list without the entry (empty, or 101 missing): nothing touched
+        for list in [BTreeSet::new(), [124].into()] {
+            let mut b = Bridge::new();
+            let (text, well) = round(&mut b, "vmbr0", &list);
+            assert!(
+                !well && text.contains("fail platform_list_without_entry"),
+                "reason: entry_not_listed"
+            );
+            assert!(
+                b.ran.is_empty(),
+                "reason: touched_without_entry {:?}",
+                b.ran
+            );
+        }
         let mut b = Bridge::new();
         b.unreadable = true;
         assert_eq!(

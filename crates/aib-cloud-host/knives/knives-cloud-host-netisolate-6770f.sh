@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# NI1-NI8 (6770f 12-05, PLAN-net-isolate-r1-6770f-1205 on 3e53b PLAN-bridge-port-isolate-3e53b-1204): every guest's
+# NI1-NI9 (6770f 12-05, PLAN-net-isolate-r1-6770f-1205 on 3e53b PLAN-bridge-port-isolate-3e53b-1204): every guest's
 # port on the sites' bridge is isolated and read back; the platform's ports are not, and one found isolated is a failure;
 # a port that is no guest's is never touched; only the named bridge is read; a port whose flag is not said fails; the
 # round's file is written only in a folder no one else writes; the bridge file is one name. Each knife must turn its own
@@ -42,3 +42,7 @@ ni '        Ok(m) if m.file_type().is_dir() && m.uid() == uid && m.mode() & 0o02
 ni "            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.');" \
    '            .all(|_| true);' \
    the_bridge_file_is_one_name_or_the_round_stops
+# NI9 (3e53b PLAN r1 M1) a platform list without the entry isolates the entry too
+ni '    if !platform.contains(&aib_cloud::site::EDGE_CT) {' \
+   '    if false && !platform.contains(&aib_cloud::site::EDGE_CT) {' \
+   a_set_not_read_back_and_a_platform_isolated_are_failures
