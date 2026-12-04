@@ -178,7 +178,6 @@ pub fn no_sha(s: &str) -> String {
 pub fn window(name: &str, bytes: &[u8]) -> String {
     let sha = sha_hex(bytes);
     let (hosts, all) = hosts(bytes);
-    let hosts: Vec<String> = hosts.iter().map(|h| no_sha(h.as_str())).collect();
     let hosts = if hosts.is_empty() {
         "(前 60 行沒有 HOST= 行,不代表不連主機)".to_owned()
     } else if all > hosts.len() {
@@ -710,6 +709,15 @@ mod tests {
         assert!(
             w.contains("已審") && w.contains("SIGN-….sh"),
             "reason: rest_kept {w}"
+        );
+        // ebab8 23:44 (FD26 was an equivalent mutant): the sha goes before the cut. A name of 67
+        // whose head keeps 10 digits of it and whose tail starts with one hex letter: cut first,
+        // the run `77c706272d…a` is 11 digits in two pieces, under the 12 two pieces need.
+        let cut = format!("SIGN-{}{fake}zza{}-1204.sh", "z".repeat(14), "z".repeat(21));
+        let w = window(&cut, b.as_bytes());
+        assert!(
+            !w.contains(&fake[..10]),
+            "reason: no_sha_before_the_cut {w}"
         );
         assert_eq!(
             no_sha("ct-900 1204"),

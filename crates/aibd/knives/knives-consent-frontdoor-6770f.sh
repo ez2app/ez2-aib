@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run is macOS only (the approval agent is a LaunchAgent)
-# FD1–FD36, FD8 / FD18 / FD22 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
+# FD1–FD37, FD8 / FD18 / FD22 / FD26 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
 # r2: f163c 15:10 + REVIEW-frontdoor1 M1 / M3 / L1 / N1 / N2, 3e53b N1):
 # aibd itself is the approval agent: the window comes from the sheet's bytes only, the bytes shown
 # are the bytes run, only SIGN sheets, nothing runs without the owner key; the agent becomes aibd
@@ -110,10 +110,6 @@ ft $'    let key = load(&key_dir(data))?;\n    let read_only = KeyPresence::new(
 fr '        short(&purpose(bytes), PURPOSE_MAX),' \
    '        purpose(bytes),' \
    the_sheets_own_words_cannot_show_a_second_sha
-# FD26 the HOST= values reach the window as written (c2f0b L1)
-fr '    let hosts: Vec<String> = hosts.iter().map(|h| no_sha(h.as_str())).collect();' \
-   '    let hosts: Vec<String> = hosts.iter().map(|h| h.to_string()).collect();' \
-   the_sheets_own_words_cannot_show_a_second_sha
 # FD27 runs of hex digits are kept (c2f0b L1)
 fr '        let enough = if pieces.len() > 1 { 12 } else { 8 };' \
    '        let enough = if pieces.len() > 1 { 120 } else { 80 };' \
@@ -154,3 +150,7 @@ fr '        Some((at, len)) if at + len > head && at < c.len() - tail => {' \
 fr '        .zip(at_end.iter().map(|p| p.1).max())' \
    '        .zip(at_end.iter().map(|p| p.1).min())' \
    a_long_sheet_still_makes_a_five_line_window
+# FD37 the name is cut before the sha is taken out (ebab8 23:44: FD26 retired, the one layer left has a knife)
+fr '    let c: Vec<char> = no_sha(s).chars().collect();' \
+   '    let c: Vec<char> = s.chars().collect();' \
+   the_sheets_own_words_cannot_show_a_second_sha
