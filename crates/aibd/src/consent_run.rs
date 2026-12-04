@@ -91,32 +91,38 @@ pub fn hosts(bytes: &[u8]) -> (Vec<String>, usize) {
     (v, all)
 }
 
-/// The sheet's own words with nothing in them that reads like a sha (c2f0b REVIEW-frontdoor1 L1,
-/// f163c / 3e53b r6 L1): full-width letters and digits, and Cyrillic / Greek letters that look
-/// like hex digits, are read as ASCII first; a run of hex digits,
-/// one to three characters that are neither letters nor digits allowed between two of them, becomes `…` when it holds eight or more
-/// digits with no separator, or twelve or more with one (a seat code and a date, `c2f0b-1203`,
-/// stay; any 16-digit sha does not); a run of digits and dots only (an IPv4 address) stays; the
-/// words sha256 and 前 16 in any spelling become `…` too. So the window shows one sha, the one
-/// computed from the bytes.
+/// Characters the sheet's own words keep (c2f0b r6 L1): ASCII you can see, the space, CJK
+/// letters and punctuation, general punctuation and arrows; anything else becomes `?`, so no
+/// look-alike letter (Cyrillic, Greek, mathematical bold…) can pass for a hex digit.
+fn kept(c: char) -> bool {
+    c == ' '
+        || c.is_ascii_graphic()
+        || matches!(c as u32,
+            0x2010..=0x2027 | 0x2190..=0x21FF | 0x3000..=0x303F | 0x3040..=0x30FF
+            | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0xAC00..=0xD7AF
+            | 0xFF00..=0xFFEF)
+}
+
+/// The sheet's own words with nothing in them that reads like a sha (c2f0b REVIEW-frontdoor1 L1;
+/// f163c / 3e53b / c2f0b r6–r8 L1; ebab8 15:56: this is the last change to it). Full-width
+/// letters and digits are read as ASCII, then every character not [`kept`] becomes `?`. A run
+/// of hex digits with any characters that are neither letters nor digits between them is one
+/// run; it becomes `…` when it holds eight or more digits in one piece, or twelve or more in
+/// pieces (a seat code and a date, `c2f0b-1203`, stay; any 16-digit sha does not). An IPv4
+/// address (four pieces of one to three digits, dots between) stays. The words sha256 and
+/// 前 16 become `…` too. What it cannot promise: the window's first line, computed by aibd, is
+/// the only sha that counts; the words under 「單子自己寫的:」 are the sheet's and not to be
+/// trusted.
 pub fn no_sha(s: &str) -> String {
     let c: Vec<char> = s
         .chars()
         .map(|c| match c {
             '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
             '\u{3000}' => ' ',
-            // letters that look like hex digits (3e53b r6 L1): Cyrillic, Greek
-            'а' | 'Α' => 'a',
-            'В' | 'Β' => 'B',
-            'с' | 'С' => 'c',
-            'е' | 'Е' | 'Ε' => 'e',
-            'А' => 'A',
-            'О' | 'о' | 'Ο' | 'ο' => '0',
             c => c,
         })
+        .map(|c| if kept(c) { c } else { '?' })
         .collect();
-    const MAX_GAP: usize = 3;
-    let sep = |c: char| !c.is_alphanumeric();
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
     while i < c.len() {
@@ -125,32 +131,28 @@ pub fn no_sha(s: &str) -> String {
             i += 1;
             continue;
         }
-        // one run: hex digits, one to three characters that are neither letters nor digits
-        // between two of them (f163c r7 L1: two spaces, a slash, a no-break space, 、)
+        // one run: pieces of hex digits, anything neither a letter nor a digit between them
         let start = i;
-        let (mut digits, mut letter, mut dot, mut split) = (0usize, false, false, false);
+        let (mut pieces, mut letter, mut dots_only) = (Vec::new(), false, true);
         loop {
-            digits += 1;
-            letter |= c[i].is_ascii_alphabetic();
-            i += 1;
-            if i < c.len() && c[i].is_ascii_hexdigit() {
-                continue;
+            let from = i;
+            while i < c.len() && c[i].is_ascii_hexdigit() {
+                letter |= c[i].is_ascii_alphabetic();
+                i += 1;
             }
-            let gap = c[i..]
-                .iter()
-                .take(MAX_GAP + 1)
-                .take_while(|g| sep(**g))
-                .count();
-            if gap > 0 && gap <= MAX_GAP && c.get(i + gap).is_some_and(char::is_ascii_hexdigit) {
-                dot |= c[i..i + gap].contains(&'.');
-                split = true;
+            pieces.push(i - from);
+            let gap = c[i..].iter().take_while(|g| !g.is_alphanumeric()).count();
+            if gap > 0 && c.get(i + gap).is_some_and(char::is_ascii_hexdigit) {
+                dots_only &= gap == 1 && c[i] == '.';
                 i += gap;
                 continue;
             }
             break;
         }
-        let ipv4 = dot && !letter;
-        let enough = if split { 12 } else { 8 };
+        let digits: usize = pieces.iter().sum();
+        let ipv4 =
+            !letter && dots_only && pieces.len() == 4 && pieces.iter().all(|n| (1..=3).contains(n));
+        let enough = if pieces.len() > 1 { 12 } else { 8 };
         if digits >= enough && !ipv4 {
             out.push('…');
         } else {
@@ -604,12 +606,33 @@ mod tests {
             "77c7/0627/2dba/b838",
             "77c7\u{a0}0627\u{a0}2dba\u{a0}b838",
             "77c7、0627、2dba、b838",
+            "77c706\u{2009}272dba\u{2009}b838",
+            "77c706·272dba·b838",
+            "77c706,272dba|b838",
+            "77c7 \t 0627 -- 2dba // b838",
         ] {
             let got = no_sha(&format!("目的 {bent} 完"));
             assert_eq!(got, "目的 … 完", "reason: bent_sha {bent}");
         }
         assert_eq!(no_sha("ｓｈａ２５６ 前 16:x"), "… …:x", "reason: words");
         assert_eq!(no_sha("203.0.113.25"), "203.0.113.25", "reason: ipv4_kept");
+        // 3e53b r8 N1: only a real IPv4 shape is let through
+        assert_eq!(
+            no_sha("x 1234.5678.1234.5678 y"),
+            "x … y",
+            "reason: not_ipv4"
+        );
+        assert_eq!(
+            no_sha("x 1.2.3.4.5.6.7.8.9.10.11 y"),
+            "x … y",
+            "reason: not_ipv4_pieces"
+        );
+        // c2f0b r6 L1: letters that only look like hex digits never show as them
+        let bold = no_sha("𝟕𝟕𝐜𝟕𝟎𝟔𝟐𝟕𝟐𝐝𝐛𝐚𝐛𝟖𝟑𝟖");
+        assert!(
+            !bold.contains("77c7") && bold.contains('?'),
+            "reason: look_alike {bold}"
+        );
         // 3e53b r6 L1: Cyrillic а с е and о in place of a c e 0
         assert_eq!(
             no_sha("目的 77с7о6272dbаb838 完"),
