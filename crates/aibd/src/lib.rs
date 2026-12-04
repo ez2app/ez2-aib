@@ -20,6 +20,8 @@ pub mod codex_wire;
 pub mod config;
 pub mod consent_agent;
 pub mod consent_cards;
+#[cfg(target_os = "macos")]
+pub mod consent_run;
 pub mod contacts;
 pub mod contacts_api;
 pub mod copilot_wire;

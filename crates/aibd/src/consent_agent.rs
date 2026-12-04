@@ -56,6 +56,10 @@ pub enum Form {
     OneX { aib: String },
     /// `<aibd> <aib> consent run-once` (what aibd writes).
     Aibd { aibd: String, aib: String },
+    /// `<aibd> <aibd> consent run-once`: aibd itself is the approval agent, nothing in the tree
+    /// runs (PLAN-consent-frontdoor r9 first part). The second argument is aibd again because
+    /// 1.x `agent_loaded` wants `ProgramArguments[1]` to be a file.
+    Aibd2 { aibd: String },
     /// Anything else: never written.
     Foreign(String),
 }
@@ -102,6 +106,13 @@ pub fn read(text: &str) -> Result<Plist, String> {
             ["/bin/bash", aib, "consent", "run-once"] if aib_path_ok(aib) => Form::OneX {
                 aib: (*aib).to_owned(),
             },
+            [aibd, again, "consent", "run-once"]
+                if aibd == again && aibd.starts_with('/') && aibd.ends_with("/aibd") =>
+            {
+                Form::Aibd2 {
+                    aibd: (*aibd).to_owned(),
+                }
+            }
             [aibd, aib, "consent", "run-once"]
                 if aibd.starts_with('/') && aibd.ends_with("/aibd") && aib_path_ok(aib) =>
             {
@@ -235,6 +246,22 @@ pub fn look_once(
     reload: bool,
     failed: &mut Option<String>,
 ) -> Now {
+    look_once_to(l, plist, home, aibd, reload, false, failed)
+}
+
+/// [`look_once`] that, with `to_self` (this Mac has the owner key aibd checks at start),
+/// makes the agent's program aibd itself ([`Form::Aibd2`]); without it a 1.x or r6 plist only
+/// gets aibd in front of the tree's `aib`, as before (3e53b r8 3: never a form that would
+/// refuse every request).
+pub fn look_once_to(
+    l: &dyn Launchd,
+    plist: &Path,
+    home: &Path,
+    aibd: &str,
+    reload: bool,
+    to_self: bool,
+    failed: &mut Option<String>,
+) -> Now {
     let text = match std::fs::read_to_string(plist) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -251,29 +278,35 @@ pub fn look_once(
         return Now::Unknown(w.clone());
     }
     let is_loaded = matches!(st, Loaded::Yes { .. });
-    let aib = match &p.form {
-        Form::Foreign(w) => {
+    // the second argument the new file gets; None: the file stays as it is
+    let second = match (&p.form, to_self) {
+        (Form::Foreign(w), _) => {
             return if is_loaded {
                 Now::Loaded
             } else {
                 Now::Missing(format!("{NOT_LOADED}(設定檔不是 AIB 寫的:{w})"))
             };
         }
-        Form::OneX { aib } => Some(aib.clone()),
-        Form::Aibd { aibd: a, aib } if a != aibd => Some(aib.clone()),
-        Form::Aibd { .. } => None,
+        (Form::Aibd2 { aibd: a }, true) if a == aibd => None,
+        (Form::OneX { .. } | Form::Aibd { .. } | Form::Aibd2 { .. }, true) => Some(aibd.to_owned()),
+        // the owner key gone after the move: the tree's path is not known any more; left as it
+        // is (the runner refuses with owner_key_needed and the page says so)
+        (Form::Aibd2 { .. }, false) => None,
+        (Form::OneX { aib }, false) => Some(aib.clone()),
+        (Form::Aibd { aibd: a, aib }, false) if a != aibd => Some(aib.clone()),
+        (Form::Aibd { .. }, false) => None,
     };
     let cdir = consent_dir(&p, home);
     let hash = text_hash(&text);
     let tried = failed.as_deref() == Some(hash.as_str());
     // D2 only with the switch, loaded or not (ebab8 13:48: a loaded agent may have been
     // loaded by hand while macOS still disallows it; a new program could be let in = D1)
-    if let Some(aib) = aib.filter(|_| reload && !tried && !busy(&st, &cdir)) {
+    if let Some(second) = second.filter(|_| reload && !tried && !busy(&st, &cdir)) {
         if is_loaded && busy(&loaded(&l.print(LABEL)), &cdir) {
             // 3e53b L1: a run may have started since the first look
             return Now::Loaded;
         }
-        let new = render(aibd, &aib, &p);
+        let new = render(aibd, &second, &p);
         if let Err(e) = write_atomic(plist, &new) {
             return Now::Unknown(format!("plist write: {e}"));
         }
@@ -479,6 +512,78 @@ mod tests {
         assert_eq!(
             l.calls(),
             ["print", "print", "bootout", "bootstrap", "print"]
+        );
+    }
+
+    #[test]
+    fn with_the_owner_key_a_1x_or_r6_agent_becomes_aibd_itself() {
+        // PLAN-consent-frontdoor r9: `<aibd> <aibd> consent run-once`, nothing of the tree
+        for first_aibd in [false, true] {
+            let (d, plist, _) = place();
+            if first_aibd {
+                let p = read(&std::fs::read_to_string(&plist).unwrap()).unwrap();
+                std::fs::write(&plist, render(AIBD, AIB, &p)).unwrap();
+            }
+            let l = Fake::new(Some(None));
+            let n = look_once_to(&l, &plist, d.path(), AIBD, true, true, &mut None);
+            assert_eq!(n, Now::Swapped, "reason: to_self {first_aibd}");
+            let text = std::fs::read_to_string(&plist).unwrap();
+            assert_eq!(
+                read(&text).unwrap().form,
+                Form::Aibd2 { aibd: AIBD.into() },
+                "reason: aibd2"
+            );
+            assert!(!text.contains(AIB_TAIL), "reason: no_tree_path");
+            // the next look leaves it
+            let l = Fake::new(Some(None));
+            let n = look_once_to(&l, &plist, d.path(), AIBD, true, true, &mut None);
+            assert_eq!(n, Now::Loaded);
+            assert!(!l.calls().contains(&"bootout".to_string()));
+        }
+    }
+
+    #[test]
+    fn without_the_owner_key_the_agent_keeps_the_trees_aib() {
+        // 3e53b r8 3: no key ⇒ never the form that refuses every request
+        let (d, plist, _) = place();
+        let l = Fake::new(Some(None));
+        let n = look_once_to(&l, &plist, d.path(), AIBD, true, false, &mut None);
+        assert_eq!(n, Now::Swapped);
+        assert!(
+            matches!(
+                read(&std::fs::read_to_string(&plist).unwrap())
+                    .unwrap()
+                    .form,
+                Form::Aibd { .. }
+            ),
+            "reason: no_key_keeps_tree"
+        );
+        // an agent already aibd itself while the key is gone: left as it is
+        let p = read(&std::fs::read_to_string(&plist).unwrap()).unwrap();
+        std::fs::write(&plist, render(AIBD, AIBD, &p)).unwrap();
+        let l = Fake::new(Some(None));
+        assert_eq!(
+            look_once_to(&l, &plist, d.path(), AIBD, true, false, &mut None),
+            Now::Loaded,
+            "reason: key_gone_left"
+        );
+    }
+
+    #[test]
+    fn aibd_twice_reads_as_aibd2_and_another_second_program_is_not_ours() {
+        let p = read(&onex("/r")).unwrap();
+        assert_eq!(
+            read(&render(AIBD, AIBD, &p)).unwrap().form,
+            Form::Aibd2 { aibd: AIBD.into() }
+        );
+        assert!(
+            matches!(
+                read(&render(AIBD, "/Users/u/.ez2-aib/bin/other/aibd", &p))
+                    .unwrap()
+                    .form,
+                Form::Foreign(_)
+            ),
+            "reason: two_aibds_must_match"
         );
     }
 

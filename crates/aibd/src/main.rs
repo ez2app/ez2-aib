@@ -97,6 +97,18 @@ fn main() -> ExitCode {
         [aib, "consent", "run-once"] if aibd::consent_agent::runner_path(&args).is_some() => {
             return ExitCode::from(platform::consent_runner(aib));
         }
+        // PLAN-consent-frontdoor r9 (first part): the approval agent run by aibd itself,
+        // `<aibd> <aibd> consent run-once` (the second argument is a file for 1.x agent_loaded)
+        // and the supervisor's question `… consent ask-stop`; hidden
+        #[cfg(target_os = "macos")]
+        [me, "consent", "run-once"] if aibd::consent_run::is_self(me) => {
+            let exe = std::path::Path::new(me);
+            return ExitCode::from(aibd::consent_run::run_once_here(exe));
+        }
+        #[cfg(target_os = "macos")]
+        [me, "consent", "ask-stop", rest @ ..] if aibd::consent_run::is_self(me) => {
+            return ExitCode::from(aibd::consent_run::ask_stop_here(rest));
+        }
         // DESIGN-gh-token-card L1: the one-shot credential helper a push's git runs (hidden)
         ["git-cred", rest @ ..] => return aibd::git_cred::main(rest),
         // account-relay M2: a Claude API key account seat's apiKeyHelper (hidden)

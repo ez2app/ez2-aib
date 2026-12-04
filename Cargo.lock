@@ -493,6 +493,7 @@ dependencies = [
  "aib-approve",
  "aib-cleanlog",
  "aib-cloud",
+ "aib-consent",
  "aib-core",
  "aib-dmq",
  "aib-dmq-store",

@@ -603,11 +603,28 @@ pub fn off_card(left: &[(String, Why)], at: &str) -> Option<Card> {
     ))
 }
 
-static CARDS: std::sync::Mutex<(Option<Card>, Option<Card>)> = std::sync::Mutex::new((None, None));
+/// The id of [`owner_key_card`].
+pub const OWNER_KEY_ID: &str = "agents:consent-owner-key";
+
+/// The slot-1 card while the approval agent stays the 1.x one for want of an owner key
+/// (3e53b r8 3): approvals still work the old way; the new one needs the key first.
+pub fn owner_key_card(at: &str) -> Card {
+    base_card(
+        OWNER_KEY_ID.into(),
+        1,
+        "agents.owner_key",
+        at,
+        "本人核准服務還沒換成新版".into(),
+        "要先在這台建擁有者鑰匙(頁面「啟用本人驗證」,完成後重開 AIB),AIB 才會把本人核准服務換成新版:窗上的字與按指紋後執行的內容出自同一支程式。換之前照舊可用。".into(),
+    )
+}
+
+type Cards = (Option<Card>, Option<Card>, Option<Card>);
+static CARDS: std::sync::Mutex<Cards> = std::sync::Mutex::new((None, None, None));
 
 /// Keep the cards of the last look; the not-running card keeps its first time while its id is
 /// the same.
-pub fn set_cards(off: Option<Card>, note: Option<Card>) {
+pub fn set_cards(off: Option<Card>, note: Option<Card>, key: Option<Card>) {
     let mut g = CARDS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -618,7 +635,14 @@ pub fn set_cards(off: Option<Card>, note: Option<Card>) {
         }
         (o, _) => o,
     };
-    *g = (off, note);
+    let key = match (key, g.2.take()) {
+        (Some(mut k), Some(p)) => {
+            k.at = p.at;
+            Some(k)
+        }
+        (k, _) => k,
+    };
+    *g = (off, note, key);
 }
 
 /// The cards now (the page reads them).
@@ -626,7 +650,11 @@ pub fn cards() -> Vec<Card> {
     let g = CARDS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    g.0.iter().chain(g.1.iter()).cloned().collect()
+    g.0.iter()
+        .chain(g.1.iter())
+        .chain(g.2.iter())
+        .cloned()
+        .collect()
 }
 
 /// `<data>/state/<name>`.
