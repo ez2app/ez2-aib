@@ -96,6 +96,10 @@ jobs:
           fi
       - name: test (host crate, native)
         run: cargo test -p aib-cloud-host --locked
+      # ebab8 12-05 00:27 (#925 Linux face, choice B): aib-cloud's own tests on Linux too; its shield /
+      # health code reaches the host through aib-cloud-host, and macOS alone ran them before
+      - name: test (aib-cloud, native)
+        run: cargo test -p aib-cloud --locked
       # #612 (33e28, c477a review M1 / M2 / L1): each knife breaks one self-update rule and must turn
       # its own test red (scripts/knife.py restores the file and checks the named test failed).
       - name: self-update knives
