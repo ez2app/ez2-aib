@@ -92,7 +92,8 @@ pub fn hosts(bytes: &[u8]) -> (Vec<String>, usize) {
 }
 
 /// The sheet's own words with nothing in them that reads like a sha (c2f0b REVIEW-frontdoor1 L1,
-/// f163c r6 L1): full-width letters and digits are read as ASCII first; a run of hex digits,
+/// f163c / 3e53b r6 L1): full-width letters and digits, and Cyrillic / Greek letters that look
+/// like hex digits, are read as ASCII first; a run of hex digits,
 /// one ` ` `-` `:` `_` `.` allowed between two of them, becomes `…` when it holds eight or more
 /// digits with no separator, or twelve or more with one (a seat code and a date, `c2f0b-1203`,
 /// stay; any 16-digit sha does not); a run of digits and dots only (an IPv4 address) stays; the
@@ -104,6 +105,13 @@ pub fn no_sha(s: &str) -> String {
         .map(|c| match c {
             '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
             '\u{3000}' => ' ',
+            // letters that look like hex digits (3e53b r6 L1): Cyrillic, Greek
+            'а' | 'Α' => 'a',
+            'В' | 'Β' => 'B',
+            'с' | 'С' => 'c',
+            'е' | 'Е' | 'Ε' => 'e',
+            'А' => 'A',
+            'О' | 'о' | 'Ο' | 'ο' => '0',
             c => c,
         })
         .collect();
@@ -591,6 +599,12 @@ mod tests {
         }
         assert_eq!(no_sha("ｓｈａ２５６ 前 16:x"), "… …:x", "reason: words");
         assert_eq!(no_sha("203.0.113.25"), "203.0.113.25", "reason: ipv4_kept");
+        // 3e53b r6 L1: Cyrillic а с е and о in place of a c e 0
+        assert_eq!(
+            no_sha("目的 77с7о6272dbаb838 完"),
+            "目的 … 完",
+            "reason: look_alike_letters"
+        );
         assert_eq!(
             no_sha("SIGN-s018-remove-c2f0b-1203.sh"),
             "SIGN-s018-remove-c2f0b-1203.sh",
