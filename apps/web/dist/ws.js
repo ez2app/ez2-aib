@@ -11432,7 +11432,7 @@
   // aibd 給的秒數(next_at / retry_at)照這台瀏覽器的本機時區寫成 HH:MM:SS;不是正數就空字(c2f0b M1;f163c / c2f0b / fc7f9 N:四處共用這一支)
   const epHms = (x) => { const d = new Date(Number(x) * 1000); return Number(x) > 0 && Number.isFinite(d.getTime()) ? [d.getHours(), d.getMinutes(), d.getSeconds()].map((v) => String(v).padStart(2, '0')).join(':') : ''; };
   // 216d5 23:42:逾時碼 pair_touch_timeout;視窗不在前景只記診斷、不撤配對,所以沒有那一條
-  const PAIR_END = { pair_touch_limited: '剛才確認太多次,這次沒配對成', owner_window_still_open: '有一個確認視窗還開著(可能在別的視窗後面),這次沒配對成;回掉它,半分鐘後再打開一次 AIB', pair_touch_busy: '已經有一個確認視窗開著,這次沒配對成;先回那一個', pair_touch_cooling: '剛按了不同意,這次沒配對成;稍等一下再打開一次 AIB', user_cancel: '確認視窗按了取消,這次沒配對成;要配對就再打開一次 AIB', pair_touch_timeout: '確認視窗等到時間到都沒有回應,這次沒配對成;要配對就再打開一次 AIB' };
+  const PAIR_END = { pair_touch_limited: '剛才確認太多次,這次沒配對成', owner_window_still_open: '有一個確認視窗還開著(可能在別的視窗後面),這次沒配對成;按取消關掉它,半分鐘後再打開一次 AIB', pair_touch_busy: '已經有一個確認視窗開著,這次沒配對成;先回那一個', pair_touch_cooling: '剛按了不同意,這次沒配對成;稍等一下再打開一次 AIB', user_cancel: '確認視窗按了取消,這次沒配對成;要配對就再打開一次 AIB', pair_touch_timeout: '確認視窗等到時間到都沒有回應,這次沒配對成;要配對就再打開一次 AIB' };
   // 08de5 FINDING-andywin-pair-hello-still-open(3e53b M):Windows 的 Hello 舊窗沒關,新配對一進來就被撤(owner_window_still_open);窗在、逾時、忙這三種都教人去哪找窗
   const PAIR_END_WIN = ['pair_touch_timeout', 'owner_window_still_open', 'pair_touch_busy'];
   function pairEndMsg(e, dflt) {
@@ -11482,7 +11482,7 @@
     ['這個配對已失效,請重新輸入配對碼', 'This pairing is no longer valid; enter a code again', 'このペアリングは無効になりました。コードを入力し直してください', '이 페어링은 더 이상 유효하지 않습니다. 코드를 다시 입력하세요'],
     ['配對已過期,請重新輸入配對碼', 'The pairing expired; enter a code again', 'ペアリングの期限が切れました。コードを入力し直してください', '페어링이 만료되었습니다. 코드를 다시 입력하세요'],
     ['配對已取消,請重新輸入配對碼', 'The pairing was cancelled; enter a code again', 'ペアリングは取り消されました。コードを入力し直してください', '페어링이 취소되었습니다. 코드를 다시 입력하세요'],
-    ['有一個確認視窗還開著(可能在別的視窗後面),這次沒配對成;回掉它,半分鐘後再打開一次 AIB', 'A confirmation window is still open (it may be behind another window); this pairing did not go through. Answer it, then open AIB again in half a minute', '確認ウィンドウがまだ開いています(ほかのウィンドウの後ろにあるかもしれません)。今回のペアリングはできませんでした。そのウィンドウに答えてから、30 秒ほどしてもう一度 AIB を開いてください', '확인 창이 아직 열려 있습니다(다른 창 뒤에 있을 수 있습니다). 이번 페어링은 되지 않았습니다. 그 창에 답한 뒤 30초쯤 지나 AIB를 다시 여세요'],
+    ['有一個確認視窗還開著(可能在別的視窗後面),這次沒配對成;按取消關掉它,半分鐘後再打開一次 AIB', 'A confirmation window is still open (it may be behind another window); this pairing did not go through. Press Cancel to close it, then open AIB again in half a minute', '確認ウィンドウがまだ開いています(ほかのウィンドウの後ろにあるかもしれません)。今回のペアリングはできませんでした。そのウィンドウで「キャンセル」を押して閉じてから、30 秒ほどしてもう一度 AIB を開いてください', '확인 창이 아직 열려 있습니다(다른 창 뒤에 있을 수 있습니다). 이번 페어링은 되지 않았습니다. 그 창에서 취소를 눌러 닫은 뒤 30초쯤 지나 AIB를 다시 여세요'],
     ['剛才確認太多次,這次沒配對成', 'Too many confirmations just now; this pairing did not go through', '確認が多すぎたため、今回のペアリングはできませんでした', '방금 확인이 너무 많아 이번 페어링은 되지 않았습니다'],
     ['已經有一個確認視窗開著,這次沒配對成;先回那一個', 'A confirmation window was already open; this pairing did not go through. Answer that one first', '確認ウィンドウがすでに開いていたため、今回のペアリングはできませんでした。先にそちらに答えてください', '확인 창이 이미 열려 있어 이번 페어링은 되지 않았습니다. 먼저 그 창에 답하세요'],
     ['剛按了不同意,這次沒配對成;稍等一下再打開一次 AIB', 'You just declined; this pairing did not go through. Wait a moment, then open AIB again', '直前に拒否したため、今回のペアリングはできませんでした。少し待ってからもう一度 AIB を開いてください', '방금 거절해서 이번 페어링은 되지 않았습니다. 잠시 후 AIB를 다시 여세요'],
