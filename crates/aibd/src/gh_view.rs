@@ -603,8 +603,9 @@ mod tests {
     /// is made first and marked close-on-exec after, so a child another test thread starts in
     /// between keeps the write end. `a_child_left_holding…` starts a child that lives until the
     /// limit; holding the long answer's pipe, it kept that reader open to the 20 s kill. The
-    /// tests that start such children take this lock, one at a time, and that left child closes
-    /// every descriptor above 2 first (repo_push's tests run git through the same reader).
+    /// tests that start such children take this lock, one at a time, and on macOS that left
+    /// child's shell starts with descriptors 0 to 2 only (repo_push's tests run git through the
+    /// same reader). Linux makes every pipe close-on-exec at once: nothing to leak there.
     #[cfg(unix)] // both tests that take it are unix-only (Windows clippy: never used)
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -960,19 +961,26 @@ mod tests {
         let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let d = tempfile::tempdir().unwrap();
         let mark = d.path().join("alive");
+        // plain POSIX sh: the same in dash (Linux /bin/sh) and bash (ebab8 12-04 10:40). The
+        // left child used to close descriptors 3 to 1023 itself with `exec $i>&-`; dash takes
+        // one-digit descriptors only, so at 10 it ran a program "10", the child left and the
+        // test failed on Linux before the limit was ever reached (run 47152855831: bash green)
         let script = format!(
-            // the left child first lets go of every other descriptor it may have been handed:
-            // another test's pipe, leaked into it (see ONE_AT_A_TIME), would be held 20 s too
-            "(trap '' HUP; i=3; while [ $i -lt 1024 ]; do eval \"exec $i>&-\" 2>/dev/null; \
-             i=$((i+1)); done; while :; do : > '{}'; sleep 1; done) & echo started; exit 0",
+            "(trap '' HUP; while :; do : > '{}'; sleep 1; done) & echo started; exit 0",
             mark.display()
         );
-        let t = Instant::now();
-        let (rc, out) = run(command(
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        let mut gh = command(
             std::ffi::OsStr::new("sh"),
             &["-c".to_owned(), script],
             d.path(),
-        ));
+        );
+        // another test's pipe, leaked into the left child (see ONE_AT_A_TIME), would be held
+        // 20 s too: on macOS the shell starts with descriptors 0 to 2 only
+        #[cfg(target_os = "macos")]
+        aib_sys::stdio_only::stdio_only(&mut gh);
+        let t = Instant::now();
+        let (rc, out) = run(gh);
         assert_eq!(
             (rc, out.len()),
             (None, 0),
