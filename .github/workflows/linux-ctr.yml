@@ -43,32 +43,17 @@ jobs:
           EXPECT: record
           # f163c N2:run 47138976522(12-03)印出的 rust:trixie digest;要換基底就改這行並重看第一輪的 APT 行
           BASE: rust:trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5
-          RUNS: "3"
+          RUNS: "10"
           # r5(f163c 23:3x):host = runner 本身(非容器,取代 orb ×3);刀在 ctr 情境、基準綠才跑
-          MODES: ctr init host
-          # verify-only(f163c N1 / ebab8 11:57):K2 咬靠時序 ⇒ knives-orphans 在 ctr 連跑 3 次;host 在下一步連跑 3 次;LR 刀照跑一次
-          KNIVES: crates/aibd/knives/knives-orphans-6770f.sh crates/aibd/knives/knives-orphans-6770f.sh crates/aibd/knives/knives-orphans-6770f.sh crates/aibd/knives/knives-linux-reaper-08de5.sh
+          MODES: ctr
+          # verify-only(f163c 11:1x):a_system_failure_after_spawn_stops_the_tree 在 ctr 的底率,orphans r1 eaf728e61b
+          TESTS: tree
+          KNIVES: ""
           # r8(ebab8 12-04 00:36 定甲;f163c 三條件):ctr 情境已知紅,一行一項「測試名|panic 位置與訊息|來源與判定」;
           # 只認 ctr、名稱與 panic 原文都要對上;init / host 同支紅照舊算紅;在 ctr 變綠 ⇒ ::error:: KNOWN-GREEN,拿掉這行
           KNOWN_RED_ctr: |
             a_root_wait_failure_is_stopped_through_the_handle|panicked at crates/aibd/tests/tree\.rs:[0-9]+:[0-9]+:.*group [0-9]+ not empty|環境(非產品):ctr 的 PID 1 是 bash、不收孤兒,孫子 sleep 被組訊號殺後成殭屍留在組裡;--init / host 綠。run 47149745369(main)/ 47149774690(#910);6770f 12-04 讀 log 判環境、f163c 核、ebab8 00:36 定
         run: bash scripts/linux-ctr-scenario.sh
-      - name: host knives-orphans x3 (verify-only; f163c N1, K2 is timing-based)
-        if: always()
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/linux-ctr/th
-          CARGO_INCREMENTAL: "0"
-          RUSTFLAGS: "-D warnings"
-        run: |
-          set +e   # 90856:shell 預設 bash -e,第一次刀檔 rc≠0 就整步中止、什麼都沒印(run 47254649083)
-          fail=0
-          for i in 1 2 3; do
-            bash crates/aibd/knives/knives-orphans-6770f.sh > "$RUNNER_TEMP/ko-$i.log" 2>&1; rc=$?
-            echo "HOST-KNIFE-RUN $i rc=$rc"; grep -E '^KNIFE |SKIP|KNIVES' "$RUNNER_TEMP/ko-$i.log" | sed 's/^/    /'
-            [ $rc -eq 0 ] || { fail=1; tail -60 "$RUNNER_TEMP/ko-$i.log"; }
-            git status --porcelain | head -3
-          done
-          exit $fail
       - name: summary
         if: always()
         run: |
