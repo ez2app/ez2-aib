@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run is macOS only (the approval agent is a LaunchAgent)
-# FD1–FD31, FD8 / FD18 / FD22 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
+# FD1–FD34, FD8 / FD18 / FD22 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
 # r2: f163c 15:10 + REVIEW-frontdoor1 M1 / M3 / L1 / N1 / N2, 3e53b N1):
 # aibd itself is the approval agent: the window comes from the sheet's bytes only, the bytes shown
 # are the bytes run, only SIGN sheets, nothing runs without the owner key; the agent becomes aibd
@@ -107,8 +107,8 @@ ft $'    let key = load(&key_dir(data))?;\n    let read_only = KeyPresence::new(
    $'    crate::owner_method::mend_dirs(data);\n    let key = load(&key_dir(data))?;\n    let read_only = KeyPresence::new(dev, key)?;' \
    during_a_change_of_method_the_key_in_use_signs
 # FD25 the sheet's purpose reaches the window as written (c2f0b L1: a second sha)
-fr '        no_sha(&purpose(bytes))' \
-   '        purpose(bytes)' \
+fr '        short(&purpose(bytes), PURPOSE_MAX),' \
+   '        purpose(bytes),' \
    the_sheets_own_words_cannot_show_a_second_sha
 # FD26 the HOST= values reach the window as written (c2f0b L1)
 fr '    let hosts: Vec<String> = hosts.iter().map(|h| no_sha(h.as_str())).collect();' \
@@ -134,3 +134,15 @@ fr '        .map(|c| if kept(c) { c } else { '"'"'?'"'"' })' \
 fr '            !letter && dots_only && pieces.len() == 4 && pieces.iter().all(|n| (1..=3).contains(n));' \
    '            !letter && dots_only && !pieces.is_empty() && pieces.iter().all(|n| (1..=4).contains(n));' \
    the_sheets_own_words_cannot_show_a_second_sha
+# FD32 the SIGN file name reaches the window at any length (Andy 12-04 16:05 via ebab8)
+fr '        short(name, NAME_MAX),' \
+   '        no_sha(name),' \
+   a_long_sheet_still_makes_a_five_line_window
+# FD33 the HOST= line reaches the window at any length
+fr '        short(&hosts, HOSTS_LINE_MAX)' \
+   '        no_sha(&hosts)' \
+   a_long_sheet_still_makes_a_five_line_window
+# FD34 the cut is not looked at again for a sha
+fr '    no_sha(&cut)' \
+   '    cut' \
+   a_long_sheet_still_makes_a_five_line_window
