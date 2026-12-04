@@ -267,8 +267,8 @@ mod tests {
 
     const GIB: u64 = 1024 * 1024 * 1024;
 
-    /// EU02 as PLAN-tier2 r2 §1 read it (memory rounded to 62 GiB): far from every line.
-    fn eu02() -> HostView {
+    /// The host as PLAN-tier2 r2 §1 read it (memory rounded to 62 GiB): far from every line.
+    fn roomy_host() -> HostView {
         HostView {
             mem_total_bytes: Some(62 * GIB),
             mem_available_bytes: Some(56 * GIB),
@@ -291,14 +291,14 @@ mod tests {
 
     #[test]
     fn today_s_host_takes_a_site() {
-        assert_eq!(judge(&Policy::START, &eu02(), &PRO_SITE), Ok(()));
+        assert_eq!(judge(&Policy::START, &roomy_host(), &PRO_SITE), Ok(()));
     }
 
     #[test]
     fn each_handed_line_holds_at_exactly_its_value_and_stops_one_past() {
         let p = Policy::START;
         // memory: (62 − 6) × 1.5 = 84 GiB
-        let mut h = eu02();
+        let mut h = roomy_host();
         h.handed_mem_bytes = Some(84 * GIB - GIB);
         assert_eq!(judge(&p, &h, &PRO_SITE), Ok(()), "reason: mem_at_line");
         h.handed_mem_bytes = Some(84 * GIB - GIB + 1);
@@ -308,7 +308,7 @@ mod tests {
             "reason: mem_past_line"
         );
         // cpu: (12 − 2) × 3.0 = 30 threads
-        let mut h = eu02();
+        let mut h = roomy_host();
         h.handed_cpu_milli = Some(30_000 - 2_000);
         assert_eq!(judge(&p, &h, &PRO_SITE), Ok(()), "reason: cpu_at_line");
         h.handed_cpu_milli = Some(30_000 - 1_999);
@@ -318,7 +318,7 @@ mod tests {
             "reason: cpu_past_line"
         );
         // disk: 377 × 2.0 = 754 GiB
-        let mut h = eu02();
+        let mut h = roomy_host();
         h.handed_disk_bytes = Some(754 * GIB - 16 * GIB);
         assert_eq!(judge(&p, &h, &PRO_SITE), Ok(()), "reason: disk_at_line");
         h.handed_disk_bytes = Some(754 * GIB - 16 * GIB + 1);
@@ -331,7 +331,7 @@ mod tests {
 
     #[test]
     fn the_reserve_is_taken_off_before_the_ratio() {
-        let mut h = eu02();
+        let mut h = roomy_host();
         // 84 GiB is the line with the 6 GiB reserve; without it the line would be 93 GiB
         h.handed_mem_bytes = Some(88 * GIB);
         assert_eq!(
@@ -344,7 +344,7 @@ mod tests {
             ..Policy::START
         };
         assert_eq!(
-            judge(&p, &eu02(), &PRO_SITE),
+            judge(&p, &roomy_host(), &PRO_SITE),
             Err(Stop::Policy),
             "reason: reserve_whole_host"
         );
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn real_use_brakes_whatever_is_handed_out() {
         let p = Policy::START;
-        let mut h = eu02();
+        let mut h = roomy_host();
         // 75 % of 62 GiB in use = 15.5 GiB available
         h.mem_available_bytes = Some(62 * GIB / 4 + 1);
         assert_eq!(judge(&p, &h, &PRO_SITE), Ok(()), "reason: mem_used_under");
@@ -363,7 +363,7 @@ mod tests {
             Err(Stop::MemUsed),
             "reason: mem_used_at"
         );
-        let mut h = eu02();
+        let mut h = roomy_host();
         h.pool_data_centi = Some(7999);
         assert_eq!(judge(&p, &h, &PRO_SITE), Ok(()), "reason: pool_under");
         h.pool_data_centi = Some(8000);
@@ -372,7 +372,7 @@ mod tests {
             Err(Stop::PoolFull),
             "reason: pool_data_at"
         );
-        let mut h = eu02();
+        let mut h = roomy_host();
         h.pool_meta_centi = Some(8000);
         assert_eq!(
             judge(&p, &h, &PRO_SITE),
@@ -383,7 +383,7 @@ mod tests {
 
     #[test]
     fn pressure_is_judged_only_once_it_has_a_line() {
-        let mut h = eu02();
+        let mut h = roomy_host();
         h.psi_mem_some60_centi = Some(9_000);
         assert_eq!(
             judge(&Policy::START, &h, &PRO_SITE),
@@ -432,7 +432,7 @@ mod tests {
             |h| h.pool_meta_centi = None,
         ];
         for (i, c) in clear.iter().enumerate() {
-            let mut h = eu02();
+            let mut h = roomy_host();
             c(&mut h);
             assert_eq!(
                 judge(&p, &h, &PRO_SITE),
@@ -449,7 +449,7 @@ mod tests {
             |h| h.pool_data_centi = Some(10_001),
         ];
         for (i, c) in senseless.iter().enumerate() {
-            let mut h = eu02();
+            let mut h = roomy_host();
             c(&mut h);
             assert_eq!(
                 judge(&p, &h, &PRO_SITE),
@@ -489,12 +489,12 @@ mod tests {
             },
         ] {
             assert_eq!(
-                judge(&p, &eu02(), &PRO_SITE),
+                judge(&p, &roomy_host(), &PRO_SITE),
                 Err(Stop::Policy),
                 "reason: bad_policy"
             );
         }
-        let mut h = eu02();
+        let mut h = roomy_host();
         h.handed_disk_bytes = Some(u64::MAX);
         assert_eq!(
             judge(&Policy::START, &h, &PRO_SITE),
