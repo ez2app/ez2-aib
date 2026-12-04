@@ -183,6 +183,19 @@ pub const GAP_ROOT_UNRECORDED: &str = "root_unrecorded";
 /// `SIGCHLD` auto-reaps). Latched: no group signal is sent after that.
 pub const GAP_ROOT_IDENTITY_LOST: &str = "root_identity_lost";
 
+/// pv16 (3e53b RULING-pv16-orphans rule 5): the KILL round had to signal the seat's group with
+/// its reaper in it (the reaper never said `done` after everything under it was killed, or
+/// something was still left): the reaper ended with whatever it had not reaped yet, and those
+/// went to init. Never `observed_clean`, never adopted.
+pub const GAP_REAPER_KILLED_WITH_CHILDREN: &str = "reaper_killed_with_children";
+
+/// [`GAP_REAPER_KILLED_WITH_CHILDREN`] when the steps under the reaper did not end the tree:
+/// the reaper did not say `done`, or `left` recorded processes still run. The group KILL that
+/// follows takes the reaper with them.
+fn reaper_steps_gap(done: bool, left: usize) -> Option<&'static str> {
+    (!done || left > 0).then_some(GAP_REAPER_KILLED_WITH_CHILDREN)
+}
+
 /// How the root ended, read without reaping it (macOS: M5 `WNOWAIT`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RootEnd {
@@ -1326,11 +1339,27 @@ impl TreeHandle {
         // C4: the orphans were under the reaper only while it ran; one the seat ended early
         // (no `done`, not running) lost them to init
         let reaper_kept = self.reaper_kept();
+        // pv16 (3e53b RULING-pv16-orphans rule 1): only a seat whose reaper said ON (Linux)
+        let reaper_on = self.reports.as_ref().is_some_and(|r| r.on(Duration::ZERO));
         for sig in [imp::Sig::Terminate, imp::Sig::Kill] {
             let _ = self.sweep_marker();
-            let alive = self.wait_gone(Duration::ZERO)?;
+            let mut alive = self.wait_gone(Duration::ZERO)?;
             if alive.is_empty() {
                 break;
+            }
+            // the KILL round's 2 s: the steps under the reaper take part of it, never more
+            // (rule 3: the stop's total deadline is not extended)
+            let kill_until = Instant::now() + Duration::from_secs(2);
+            if sig == imp::Sig::Kill && reaper_on {
+                let (done, left) =
+                    self.kill_under_the_reaper(&mut steps, kill_until - Duration::from_secs(1))?;
+                if let Some(gap) = reaper_steps_gap(done, left.len()) {
+                    self.gaps.insert(gap);
+                }
+                alive = left;
+                if alive.is_empty() {
+                    break;
+                }
             }
             let mut sys = new_system()?;
             refresh(&mut sys, false);
@@ -1351,11 +1380,13 @@ impl TreeHandle {
                 targets,
             });
             self.wait_gone(if sig == imp::Sig::Kill {
-                Duration::from_secs(2)
+                kill_until.saturating_duration_since(Instant::now())
             } else {
                 grace
             })?;
         }
+        // rule 5: a reaper killed with its children kept nothing (no adopted, no clean)
+        let reaper_kept = reaper_kept && !self.gaps.contains(GAP_REAPER_KILLED_WITH_CHILDREN);
         let exit_code = self.exit.get().and_then(|s| s.code);
         // H1: every signal of this stop has been sent; only now may the root
         // be reaped (and its pid / group number become reusable)
@@ -1471,6 +1502,53 @@ impl TreeHandle {
             }
         }
         out
+    }
+
+    /// pv16 steps 1 and 2 (3e53b RULING-pv16-orphans rules 2' and 3): SIGKILL each recorded
+    /// process but the reaper (the root, by pid and start) one by one through
+    /// [`Self::signal_checked`], never the group: the recorded ones are the root's descendants
+    /// by parent and start ([`Self::ppid_scan`]), so one that left the group (`setsid`) is in
+    /// them too. Up to 3 passes, for one forked in between. Then wait until `until` for the
+    /// reaper's `done` and for the root to end. Returns whether `done` came and what still runs.
+    fn kill_under_the_reaper(
+        &mut self,
+        steps: &mut Vec<Step>,
+        until: Instant,
+    ) -> std::io::Result<(bool, Vec<(u32, u64)>)> {
+        let root = (self.root, self.known.get(&self.root).copied());
+        for _ in 0..3 {
+            let alive = self.wait_gone(Duration::ZERO)?;
+            let under: Vec<(u32, u64)> = alive
+                .iter()
+                .copied()
+                .filter(|&(pid, start)| (pid, Some(start)) != root)
+                .collect();
+            if under.is_empty() {
+                break;
+            }
+            let mut sys = new_system()?;
+            refresh(&mut sys, false);
+            let mut targets = Vec::new();
+            for &(pid, start) in &under {
+                if self.signal_checked(&sys, &alive, To::Pid(pid, start), imp::Sig::Kill) {
+                    targets.push(pid);
+                }
+            }
+            steps.push(Step {
+                signal: "SIGKILL(under the reaper)",
+                targets,
+            });
+        }
+        let done = self
+            .reports
+            .clone()
+            .is_some_and(|r| r.done(until.saturating_duration_since(Instant::now())));
+        let left = self.wait_gone(if done {
+            until.saturating_duration_since(Instant::now())
+        } else {
+            Duration::ZERO
+        })?;
+        Ok((done, left))
     }
 
     /// C4 (3e53b REVIEW-subreaper r2): the seat's reaper is the one started (same pid and start)
@@ -1987,6 +2065,31 @@ mod tests {
         assert_eq!(
             rep().tree_status(),
             aib_core::outcome::Tree::Unverified("observed_clean")
+        );
+    }
+
+    /// pv16 (3e53b RULING-pv16-orphans rules 5 and 6 K3): when the steps under the reaper
+    /// did not end the tree (no `done`, or something left), the stop names the gap and is
+    /// never observed_clean or adopted; with `done` and nothing left there is no gap.
+    #[test]
+    fn a_reaper_killed_with_its_children_is_a_gap_never_observed_clean() {
+        assert_eq!(reaper_steps_gap(true, 0), None, "reason: gap_after_done");
+        for (done, left) in [(false, 0), (true, 1), (false, 2)] {
+            assert_eq!(
+                reaper_steps_gap(done, left),
+                Some(GAP_REAPER_KILLED_WITH_CHILDREN),
+                "reason: no_gap done={done} left={left}"
+            );
+        }
+        let r = Report {
+            known_gaps: vec![GAP_REAPER_KILLED_WITH_CHILDREN],
+            ..rep()
+        };
+        assert_eq!(r.clean_status(), "unverified");
+        assert_ne!(
+            r.unverified_reason(),
+            Some("observed_clean"),
+            "reason: observed_clean_with_the_gap {r:?}"
         );
     }
 
