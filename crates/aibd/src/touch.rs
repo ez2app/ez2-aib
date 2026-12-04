@@ -895,7 +895,7 @@ fn key_there_failed(dir: &Path, why: &str) -> String {
 pub fn ensure_pair_key_here(data: &Path) -> Result<PairKeyMade, String> {
     use crate::owner_probe::{class_of, key_kind, KeyKind, Mac};
     use aib_sys::presence_macos::{create, Acl};
-    ensure_pair_key(
+    let made = ensure_pair_key(
         &key_dir(data),
         || key_kind(class_of(&Mac::read())),
         |k| {
@@ -906,7 +906,29 @@ pub fn ensure_pair_key_here(data: &Path) -> Result<PairKeyMade, String> {
             create(acl).map_err(|e| format!("could not make the key: {}", e.code()))
         },
         &MacSe,
-    )
+    )?;
+    if let PairKeyMade::Made(k) = &made {
+        note_kind(data, *k);
+    }
+    Ok(made)
+}
+
+/// Writes what the key just made in `<data>/pair-key` takes ([`crate::owner_method::KIND_FILE`],
+/// 3e53b REVIEW-consent-auth L1). Not written: the done records say "fingerprint or password".
+pub fn note_kind(data: &Path, k: crate::owner_probe::KeyKind) {
+    let to = match k {
+        crate::owner_probe::KeyKind::Finger => crate::owner_method::Method::Biometry,
+        crate::owner_probe::KeyKind::LoginPassword => crate::owner_method::Method::Password,
+    };
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let wrote = std::fs::read(key_dir(data).join("key.pub"))
+        .ok()
+        .map(|p| crate::owner_method::write_kind(data, &p, to, at));
+    if !matches!(wrote, Some(Ok(()))) {
+        tracing::warn!("pairing key: what it takes was not written down");
+    }
 }
 
 /// Whether `<data>/pair-key` holds an owner key (either file): Windows then signs with it

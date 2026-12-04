@@ -316,14 +316,28 @@ pub struct Runner<A: Ask> {
     pub helper_sha16: Option<String>,
 }
 
-/// How the owner key asks, from what is known (3e53b SPEC-consent-auth-field): the method
-/// record names the key in use ⇒ its method; otherwise the access the key was made with is not
+/// How the owner key asks, from what is known (3e53b SPEC-consent-auth-field): the note written
+/// when the key in use was made, or the method record naming it ⇒ its method; otherwise the access the key was made with is not
 /// known here (a Mac without Touch ID makes a key that takes the login password) ⇒ the wider
 /// one, never `biometry` by guess.
-pub fn how_of(record: Option<&crate::owner_method::Record>, public: Option<&[u8]>) -> How {
+pub fn how_of(
+    kind: Option<&(String, crate::owner_method::Method)>,
+    record: Option<&crate::owner_method::Record>,
+    public: Option<&[u8]>,
+) -> How {
     let Some(public) = public else {
         return auth::SE_UNKNOWN;
     };
+    let of = |m| match m {
+        crate::owner_method::Method::Biometry => auth::SE_BIOMETRY,
+        crate::owner_method::Method::Password => auth::SE_USER_PRESENCE,
+    };
+    // what the key in use was made for, written when it was made (3e53b L1)
+    if let Some((sha, m)) = kind {
+        if *sha == crate::owner_method::sha256_hex(public) {
+            return of(*m);
+        }
+    }
     match record {
         Some(r) if r.new_pub_sha256 == crate::owner_method::sha256_hex(public) => match r.to {
             crate::owner_method::Method::Biometry => auth::SE_BIOMETRY,
@@ -589,6 +603,7 @@ pub fn run_once_here(aibd: &Path) -> u8 {
     let n = match crate::touch::presence_read_only(&data) {
         Ok(p) => {
             let how = how_of(
+                crate::owner_method::read_kind(&data).as_ref(),
                 crate::owner_method::read_record(&data).as_ref(),
                 p.public().as_ref().map(|k| &k[..]),
             );
@@ -1051,17 +1066,46 @@ mod tests {
         let finger = rec(Method::Biometry, &key);
         let password = rec(Method::Password, &key);
         let other = rec(Method::Biometry, &[9u8; 65]);
-        assert_eq!(how_of(Some(&finger), Some(&key)), auth::SE_BIOMETRY);
-        assert_eq!(how_of(Some(&password), Some(&key)), auth::SE_USER_PRESENCE);
+        assert_eq!(how_of(None, Some(&finger), Some(&key)), auth::SE_BIOMETRY);
+        assert_eq!(
+            how_of(None, Some(&password), Some(&key)),
+            auth::SE_USER_PRESENCE
+        );
         // a record of another key, no record, no public key: not known ⇒ never biometry
         for got in [
-            how_of(Some(&other), Some(&key)),
-            how_of(None, Some(&key)),
-            how_of(Some(&finger), None),
+            how_of(None, Some(&other), Some(&key)),
+            how_of(None, None, Some(&key)),
+            how_of(None, Some(&finger), None),
         ] {
             assert_eq!(got, auth::SE_UNKNOWN, "reason: unknown_is_the_wider");
             assert_eq!(got.method, "biometry_or_passcode");
         }
+        // 3e53b L1: a key made at pairing, with no record, is known by the note made with it
+        let made = |m| (sha256_hex(&key), m);
+        assert_eq!(
+            how_of(Some(&made(Method::Biometry)), None, Some(&key)),
+            auth::SE_BIOMETRY,
+            "reason: kind_note_of_this_key"
+        );
+        assert_eq!(
+            how_of(Some(&made(Method::Password)), Some(&finger), Some(&key)),
+            auth::SE_USER_PRESENCE,
+            "reason: kind_note_of_this_key"
+        );
+        let old_key = (sha256_hex(&[9u8; 65]), Method::Biometry);
+        assert_eq!(
+            how_of(Some(&old_key), None, Some(&key)),
+            auth::SE_UNKNOWN,
+            "reason: kind_note_of_another_key"
+        );
+        // written and read back as the file it is
+        let d = tempfile::tempdir().unwrap();
+        crate::owner_method::write_kind(d.path(), &key, Method::Biometry, 5).unwrap();
+        assert_eq!(
+            crate::owner_method::read_kind(d.path()),
+            Some(made(Method::Biometry)),
+            "reason: kind_read_back"
+        );
     }
 
     #[test]

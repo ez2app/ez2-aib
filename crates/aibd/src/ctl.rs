@@ -2556,6 +2556,9 @@ fn pair_key_init() -> Result<(), String> {
             "the new key failed the start-up check ({why}); nothing kept"
         ));
     }
+    if let Some(data) = dir.parent() {
+        aibd::touch::note_kind(data, kind);
+    }
     let asks = match kind {
         aibd::owner_probe::KeyKind::Finger => "it asks for your fingerprint",
         aibd::owner_probe::KeyKind::LoginPassword => {

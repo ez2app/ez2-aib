@@ -31,3 +31,7 @@ fr '                error: got.as_ref().err().map(|w| (*w).to_owned()),' \
 fr '                prompt_sha16: auth::sha16(shown.as_bytes()),' \
    '                prompt_sha16: auth::sha16(sha.as_bytes()),' \
    what_runs_is_the_bytes_shown_even_when_the_file_changes_after
+# AU6 (3e53b L1) the note made with another key is taken for the key in use
+fr '        if *sha == crate::owner_method::sha256_hex(public) {' \
+   '        if !sha.is_empty() {' \
+   how_is_biometry_only_when_the_record_names_this_key
