@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run is macOS only (the approval agent is a LaunchAgent)
-# FD1–FD34, FD8 / FD18 / FD22 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
+# FD1–FD35, FD8 / FD18 / FD22 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
 # r2: f163c 15:10 + REVIEW-frontdoor1 M1 / M3 / L1 / N1 / N2, 3e53b N1):
 # aibd itself is the approval agent: the window comes from the sheet's bytes only, the bytes shown
 # are the bytes run, only SIGN sheets, nothing runs without the owner key; the agent becomes aibd
@@ -145,4 +145,8 @@ fr '        short(&hosts, HOSTS_LINE_MAX)' \
 # FD34 the cut is not looked at again for a sha
 fr '    no_sha(&cut)' \
    '    cut' \
+   a_long_sheet_still_makes_a_five_line_window
+# FD35 the cut drops -APPLY- / -DRY- / -UNDO- from the middle of the name (f163c wincap N1)
+fr '        Some((at, len)) if at + len > head && at < c.len() - tail => {' \
+   '        Some((at, len)) if false && at + len > head && at < c.len() - tail => {' \
    a_long_sheet_still_makes_a_five_line_window
