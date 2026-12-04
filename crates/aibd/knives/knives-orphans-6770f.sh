@@ -19,8 +19,10 @@ lr crates/aibd/src/platform/tree.rs \
    '                if self.signal_checked(&sys, &alive, To::Pid(pid, start), imp::Sig::Kill) {' \
    '                if { let _ = start; self.signal_checked(&sys, &alive, To::Group, imp::Sig::Kill) } { // knife' \
    a_grandchild_that_ignores_term_is_killed_under_the_reaper_never_with_it
-# K2 no wait for the reaper's done (its line comes a moment after the kill)
+# K2 the round does not go by the reaper's done (taken as never said). 90856 run 47254649083:
+# done(ZERO) in its place still saw done 1 run in 3 (the rescans read /proc for a few ms,
+# long enough for the reaper's line), so "no wait" cannot be told apart by timing
 lr crates/aibd/src/platform/tree.rs \
    '            .is_some_and(|r| r.done(until.saturating_duration_since(Instant::now())));' \
-   '            .is_some_and(|r| r.done(Duration::ZERO)); // knife' \
+   '            .is_some_and(|r| { let _ = (r, until); false }); // knife' \
    a_grandchild_that_ignores_term_is_killed_under_the_reaper_never_with_it
