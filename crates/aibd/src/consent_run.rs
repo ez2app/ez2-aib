@@ -198,6 +198,8 @@ pub fn window(name: &str, bytes: &[u8]) -> String {
 /// tell it apart), then through [`no_sha`] again (the cut puts two pieces side by side).
 fn short(s: &str, n: usize) -> String {
     let c: Vec<char> = no_sha(s).chars().collect();
+    // not cut, still again: no_sha twice is not always once (`ab12cd sha256 ef34ab`: the word
+    // becomes `…` after the runs are judged, the second pass joins the two runs; FD38)
     if c.len() <= n {
         return no_sha(&c.iter().collect::<String>());
     }
@@ -772,6 +774,35 @@ mod tests {
             "SIGN-s018-remove-c2f0b-1203.sh",
             "reason: seat_and_date_kept"
         );
+    }
+
+    /// ebab8 12-05 00:1x (3e53b's way on 74fecc76a6): is short()'s no_sha on a name not cut a
+    /// layer nothing can test? Only if no_sha twice were no_sha once. It is for every shape
+    /// above, not for a sha word between two short runs: that layer stays, with FD38.
+    #[test]
+    fn no_sha_twice_is_not_always_once() {
+        for s in [
+            "目的 77c7 0627 2dba b838 完",
+            "７７ｃ７０６２７２ｄｂａｂ８３８",
+            "ｓｈａ２５６ 前 16:x",
+            "203.0.113.25",
+            "x 1234.5678.1234.5678 y",
+            "x 1.2.3.4.5.6.7.8.9.10.11 y",
+            "目的 77с7о6272dbаb838 完",
+            "SIGN-s018-remove-c2f0b-1203.sh",
+            "ct-900 1204",
+            "SIGN-77c706272dbab838-1204.sh",
+        ] {
+            let once = no_sha(s);
+            assert_eq!(no_sha(&once), once, "reason: no_sha_idempotent {s}");
+        }
+        let word = "目的 ab12cd sha256 ef34ab 完";
+        assert_eq!(
+            no_sha(word),
+            "目的 ab12cd … ef34ab 完",
+            "reason: word_after_runs"
+        );
+        assert_eq!(short(word, 40), "目的 … 完", "reason: short_no_sha_again");
     }
 
     #[test]
