@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
 # PC (08de5 12-03; 3e53b FINDING-ask-before-precheck-3e53b-1203, ebab8 18:22): what refuses a page act with no person
-# needed is said before the owner's window. 重開 / 換模型 / 清對話 of a dgrs seat with the page's dgrs switch off, a 清對話
+# needed is said before the owner's window (PC5–PC7: a repo copy's base and room, 12-05). 重開 / 換模型 / 清對話 of a dgrs seat with the page's dgrs switch off, a 清對話
 # with no handoff, and a repo given to a seat that cannot take it are refused with no window. Mutants keep names in use.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -14,4 +14,10 @@ python3 -I scripts/knife.py crates/aibd/src/seat_clear.rs '    if let Err((s, c,
 python3 -I scripts/knife.py crates/aibd/src/seats.rs '        if let Err(r) = repo_ready(&st, &req, name).await {' '        if let Err(r) = repo_ready(&st, &req, name).await.map(|_| ()).or(Ok::<(), Box<Response>>(())) { // knife' --expect-fail a_page_act_that_cannot_happen_asks_no_fingerprint -- cargo test -p aibd --locked --test seats_precheck_no_window a_page_act_that_cannot_happen_asks_no_fingerprint
 # PC4 a used clear key is checked again before it is answered (a replay of a done clear, its handoff used up, is refused)
 python3 -I scripts/knife.py crates/aibd/src/seat_clear.rs '            return used_key_answer(request == idem.request, status, response)' '            let _ = used_key_answer(request == idem.request, status, response); // knife' --expect-fail the_page_clears_a_seat_onto_a_new_conversation_that_reads_its_handoff -- cargo test -p aibd --locked --test seat_clear the_page_clears_a_seat_onto_a_new_conversation_that_reads_its_handoff
-echo "KNIVES-OK precheck 4"
+# PC5 a base the copy cannot start on (or no room for a copy) is said only after the repo open's fingerprint (ebab8 12-05 00:18)
+python3 -I scripts/knife.py crates/aibd/src/seats.rs '        crate::repos::copy_possible(&pre, &work, &hooks, base.as_deref())' '        { let _ = (&pre, &work, &hooks, &base); Ok::<(), &str>(()) } // knife' --expect-fail a_repo_reaches_a_seat_only_through_the_owners_fingerprint -- cargo test -p aibd --locked --test seats_page_open_repo a_repo_reaches_a_seat_only_through_the_owners_fingerprint
+# PC6 before the fingerprint, a commit the registered repo has but no branch reaches passes (the copy, branches only, has it not)
+python3 -I scripts/knife.py crates/aibd/src/repos.rs '        Ok(r) if !r.trim().is_empty() => Ok(()),' '        Ok(_) => Ok(()), // knife' --expect-fail a_tree_opens_only_while_the_settings_are_what_was_registered -- cargo test -p aibd --locked --lib repos::tests::a_tree_opens_only_while_the_settings_are_what_was_registered
+# PC7 before the fingerprint, nine copies in use pass
+python3 -I scripts/knife.py crates/aibd/src/repos.rs '    let copies = repo_copies(seat_work);' '    let copies = repo_copies(seat_work).min(0); // knife' --expect-fail a_tree_opens_only_while_the_settings_are_what_was_registered -- cargo test -p aibd --locked --lib repos::tests::a_tree_opens_only_while_the_settings_are_what_was_registered
+echo "KNIVES-OK precheck 7"

@@ -2712,7 +2712,48 @@ async fn repo_ready(
         }
         Err(_) => return Err(Box::new(internal())),
     }
-    Ok(repo)
+    // 3e53b FINDING-ask-before-precheck 1 (ebab8 12-05 00:18): a base not a full commit or not
+    // in the repo, a full disk, nine copies in use: said here, before any fingerprint
+    let (pre, base) = (repo.clone(), req.base.clone());
+    let work = seat_work_root(st.sessions.private_dir());
+    let hooks = seat_git_hooks(st.sessions.private_dir());
+    match tokio::task::spawn_blocking(move || {
+        crate::repos::copy_possible(&pre, &work, &hooks, base.as_deref())
+    })
+    .await
+    {
+        Ok(Ok(())) => Ok(repo),
+        Ok(Err(why)) => Err(Box::new(
+            Refusal(why, copy_refused_words(why, false)).into_response(),
+        )),
+        Err(_) => Err(Box::new(internal())),
+    }
+}
+
+/// What the page says when a seat's copy is not opened; `asked`: after the owner's fingerprint
+/// ([`repo_tree`]) or before it ([`repo_ready`], which says no fingerprint was asked).
+fn copy_refused_words(why: &str, asked: bool) -> &'static str {
+    match (why, asked) {
+        ("base", _) => "base is a full commit: 40 lower-case hex",
+        ("base_not_in_repo", true) => {
+            "the seat's tree was not opened (no branch of the registered repo reaches that base)"
+        }
+        ("base_not_in_repo", false) => {
+            "no branch of the registered repo reaches that base; no fingerprint was asked"
+        }
+        ("disk_low", true) => "the seat's tree was not opened (too little free disk for another copy)",
+        ("disk_low", false) => "too little free disk for another copy; no fingerprint was asked",
+        ("repo_copies_full", true) => {
+            "the seat's tree was not opened (this machine keeps 9 repo copies in use; archive a seat that has one, its copy then stops counting; the folders are under aibd's data seat-work/wt*)"
+        }
+        ("repo_copies_full", false) => {
+            "this machine keeps 9 repo copies in use (archive a seat that has one, its copy then stops counting; the folders are under aibd's data seat-work/wt*); no fingerprint was asked"
+        }
+        (_, true) => {
+            "the seat's tree was not opened (the repo's settings changed since it was registered: register it again)"
+        }
+        (_, false) => "the seat's copy cannot be opened; no fingerprint was asked",
+    }
 }
 
 async fn repo_tree(
@@ -2742,15 +2783,8 @@ async fn repo_tree(
             return Err(Box::new(crate::repos::not_approved()));
         }
     }
-    if req
-        .base
-        .as_deref()
-        .is_some_and(|b| !crate::repos::base_ok(b))
-    {
-        return Err(Box::new(
-            Refusal("base", "base is a full commit: 40 lower-case hex").into_response(),
-        ));
-    }
+    // (a base not a full commit was refused in repo_ready, before the ask; prepare_tree checks
+    // it again: one layer here would be one no test could tell from none, ebab8 12-04 23:44)
     let base = req.base.clone();
     // 5d33a PREREAD-workrepo N2: the clone runs inside the request; its time goes to the log
     let started = std::time::Instant::now();
@@ -2768,7 +2802,11 @@ async fn repo_tree(
     .await;
     match opened {
         Ok(Ok((tree, head))) => {
-            tracing::info!(repo = name, ms = started.elapsed().as_millis() as u64, "seat copy opened");
+            tracing::info!(
+                repo = name,
+                ms = started.elapsed().as_millis() as u64,
+                "seat copy opened"
+            );
             opened_by["repo"] = serde_json::json!(name);
             opened_by["base_head"] = serde_json::json!(head);
             tree.to_str()
@@ -2779,19 +2817,9 @@ async fn repo_tree(
             let changed = settings_now(st, &repo_again).await.unwrap_or_default();
             Err(Box::new(settings_changed(&repo_again, &changed, asked_now)))
         }
-        Ok(Err(why)) => Err(Refusal(
-            why,
-            if why == "base_not_in_repo" {
-                "the seat's tree was not opened (no branch of the registered repo reaches that base)"
-            } else if why == "disk_low" {
-                "the seat's tree was not opened (too little free disk for another copy)"
-            } else if why == "repo_copies_full" {
-                "the seat's tree was not opened (this machine keeps 9 repo copies in use; archive a seat that has one, its copy then stops counting; the folders are under aibd's data seat-work/wt*)"
-            } else {
-                "the seat's tree was not opened (the repo's settings changed since it was registered: register it again)"
-            },
-        )
-        .into_response().into()),
+        Ok(Err(why)) => Err(Box::new(
+            Refusal(why, copy_refused_words(why, true)).into_response(),
+        )),
         Err(_) => Err(Box::new(internal())),
     }
 }

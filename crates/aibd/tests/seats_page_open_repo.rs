@@ -182,6 +182,32 @@ async fn a_repo_reaches_a_seat_only_through_the_owners_fingerprint() {
         "reason: unchanged_again {}",
         r.body
     );
+    // 3e53b FINDING-ask-before-precheck 1 (ebab8 12-05 00:18): a base the copy cannot start
+    // on is said before the fingerprint too (the stub would say owner_check_unavailable)
+    for (key, base, why) in [
+        ("d5", "abc1234".to_owned(), "base"),
+        ("d6", "0".repeat(40), "base_not_in_repo"),
+    ] {
+        let mut b = open(key, "dgrs", "my-repo");
+        b["base"] = json!(base);
+        let r = post(b).await;
+        assert_eq!(r.code, 400, "reason: dgrs_base_asked {why} {}", r.body);
+        assert_eq!(r.json["reason"], why, "reason: dgrs_base_asked {}", r.body);
+    }
+    // a base a branch reaches still goes on to the fingerprint
+    let head = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    let mut b = open("d7", "dgrs", "my-repo");
+    b["base"] = json!(String::from_utf8_lossy(&head.stdout).trim());
+    let r = post(b).await;
+    assert_eq!(
+        r.json["reason"], "owner_check_unavailable",
+        "reason: dgrs_good_base_refused {}",
+        r.body
+    );
     let after = seats(&d.call("GET", "/api/v1/seats", None, None).await.json);
     assert_eq!(after, before, "reason: refused_open_wrote");
     let work = aibd::folders::folder(&data, "seat-work");
