@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# MC1-MC31, MG1-MG3 (MC28-MC31 b-2 pressure, 3e53b ANS-tenant-aware-leaks, ebab8 21:18) (MC20-MC26 / MG: ebab8 20:43 第 3 項 the mask book and the gate's mask line, 3e53b r6 N6), MC7 / MC9 / MC10 / MC11 retired with the hookscript path (ebab8 20:16) (6770f 12-04, PLAN ct-mask-silent-fail r1; Andy 20:0x 甲): the host's root measures every site CT
+# MC1-MC32, MG1-MG3 (MC28-MC32 b-2 pressure, 3e53b ANS-tenant-aware-leaks, ebab8 21:18) (MC20-MC26 / MG: ebab8 20:43 第 3 項 the mask book and the gate's mask line, 3e53b r6 N6), MC7 / MC9 / MC10 / MC11 retired with the hookscript path (ebab8 20:16) (6770f 12-04, PLAN ct-mask-silent-fail r1; Andy 20:0x 甲): the host's root measures every site CT
 # from outside and writes the verdict down; a CT with no hook line, gone, or unmasked is a failure, not silence;
 # the snippet always exits 0; only the mask's own snippet is not drift. Each knife must turn its test red.
 # Run from the repo root.
@@ -97,8 +97,11 @@ mk aib-cloud/src/mask.rs 'pub const PROC_PSI: &[&str] = &["pressure/io", "pressu
 mk aib-cloud-host/src/maskcmd.rs '    file(&new.join("psi0"), mask::PSI_ZERO)?;' \
    '    file(&new.join("psi0"), "")?;' prepared_files_are_readable_by_all_and_rebuilt_whole
 # MC31 a CT whose only open point is a pressure file is told apart from no mask (needs a restart)
-mc '            .starts_with("NOT MASKED /proc/pressure/")' \
-   '            .starts_with("NOT MASKED /proc/pressure/") && false' measured_by_the_host_masked_unmasked_and_stopped
+mc '        if psi_only_uncovered(&measured) {' \
+   '        if false && psi_only_uncovered(&measured) {' measured_by_the_host_masked_unmasked_and_stopped
+# MC32 a pressure point covered by something else (lxcfs over ours) is called "restart" (f163c / 3e53b L1)
+mc '        .and_then(|rest| rest.strip_suffix(" is not covered"))' \
+   '        .and_then(|rest| rest.split(" is ").next())' measured_by_the_host_masked_unmasked_and_stopped
 # MG1 a site the book does not name, or a book out of shape, is shown as masked
 mg '        None => format!("mask {domain} none\n"),' \
    '        None => format!("mask {domain} ok 0\n"),' the_owners_site_list_says_which_sites_may_be_archived

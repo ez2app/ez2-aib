@@ -740,6 +740,20 @@ mod tests {
             fs::write(root.join("proc/pressure").join(f), "x").unwrap();
         }
         let got = expected_covers(&root);
+        // b-2: the pressure points come last, so a CT measured "not masked" at one of them
+        // has every other point covered (f163c N1)
+        let n = got.len();
+        assert_eq!(
+            got[n - 2..]
+                .iter()
+                .map(|(p, k)| (p.as_str(), *k))
+                .collect::<Vec<_>>(),
+            [
+                ("/proc/pressure/io", "psi0"),
+                ("/proc/pressure/memory", "psi0")
+            ],
+            "reason: psi_last {got:?}"
+        );
         // b-2: host-wide io and memory pressure covered by the zero text; cpu is the CT's own
         assert!(
             got.contains(&("/proc/pressure/io".to_owned(), "psi0"))
