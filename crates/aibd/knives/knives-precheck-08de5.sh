@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
 # PC (08de5 12-03; 3e53b FINDING-ask-before-precheck-3e53b-1203, ebab8 18:22): what refuses a page act with no person
-# needed is said before the owner's window (PC5–PC7: a repo copy's base and room, 12-05). 重開 / 換模型 / 清對話 of a dgrs seat with the page's dgrs switch off, a 清對話
+# needed is said before the owner's window (PC5–PC7: a repo copy's base and room; PC8–PC9: a ctl-opened dgrs seat is said as such, 12-05). 重開 / 換模型 / 清對話 of a dgrs seat with the page's dgrs switch off, a 清對話
 # with no handoff, and a repo given to a seat that cannot take it are refused with no window. Mutants keep names in use.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -20,4 +20,8 @@ python3 -I scripts/knife.py crates/aibd/src/seats.rs '        crate::repos::copy
 python3 -I scripts/knife.py crates/aibd/src/repos.rs '        Ok(r) if !r.trim().is_empty() => Ok(()),' '        Ok(_) => Ok(()), // knife' --expect-fail a_tree_opens_only_while_the_settings_are_what_was_registered -- cargo test -p aibd --locked --lib repos::tests::a_tree_opens_only_while_the_settings_are_what_was_registered
 # PC7 before the fingerprint, nine copies in use pass
 python3 -I scripts/knife.py crates/aibd/src/repos.rs '    let copies = repo_copies(seat_work);' '    let copies = repo_copies(seat_work).min(0); // knife' --expect-fail a_tree_opens_only_while_the_settings_are_what_was_registered -- cargo test -p aibd --locked --lib repos::tests::a_tree_opens_only_while_the_settings_are_what_was_registered
-echo "KNIVES-OK precheck 7"
+# PC8 a seat the start token (ctl) opened is written as one the page opened (3e53b FINDING-ctl-open-dgrs-no-owner, ebab8 12-05 00:30 B)
+python3 -I scripts/knife.py crates/aibd/src/seats.rs '    payload["opened_via"] = serde_json::json!(if opened_by.is_some() { "page" } else { "ctl" });' '    payload["opened_via"] = serde_json::json!("page"); // knife' --expect-fail a_seat_opens_by_persona_and_shows_persona_provider_and_mode -- cargo test -p aibd --locked --test seats_open a_seat_opens_by_persona_and_shows_persona_provider_and_mode
+# PC9 the page does not mark a ctl-opened dgrs seat on its card
+python3 -I scripts/knife.py apps/web/dist/ws.js "        for (const e of ev) if (e.type === 'seat.opened' && e.payload && e.payload.seat_id && e.payload.opened_via === 'ctl' && e.payload.mode === 'dgrs') S.seatCtl[e.payload.seat_id] = true;" "        for (const e of ev) if (e.type === 'seat.opened' && e.payload && e.payload.seat_id && e.payload.opened_via === 'ctl-knife' && e.payload.mode === 'dgrs') S.seatCtl[e.payload.seat_id] = true;" --expect-fail the_page_is_checked_without_a_browser -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+echo "KNIVES-OK precheck 9"

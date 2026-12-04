@@ -214,7 +214,7 @@
     const code = s.code || String(s.seat_id).replace(/^seat_/, '').slice(0, 5); // aibd seats.rs seat_code
     const nm = seatName(s), seen = new Set(nm.split(/\s*·\s*/).map((x) => x.toLowerCase()));
     const extraParts = [modelText(s), s.mode, code].filter((x) => x && !seen.has(String(x).toLowerCase()) && !nm.toLowerCase().includes(String(x).toLowerCase()));
-    const tip = tipOverride || ('@' + nm + (extraParts.length ? ' · ' + extraParts.join(' · ') : '') + (isLegacy(s) ? ' · 舊式席(不是網頁開的)' : ''));
+    const tip = tipOverride || ('@' + nm + (extraParts.length ? ' · ' + extraParts.join(' · ') : '') + (isLegacy(s) ? ' · 舊式席(不是網頁開的)' : '') + (S.seatCtl && S.seatCtl[s.seat_id] ? ' · ctl 開的(沒經你本人驗證)' : ''));
  // 0eed7 L4:能改程式(dgrs)的席加紅角標,仍是同一個標誌
     const dg = s.mode === 'dgrs' ? 'dgm' : '';
     return `<span class="lg ${size || ''} ${b} ${ring} ${dg} ${extra || ''}" tabindex="0" data-seat="${esc(s.seat_id)}" aria-label="${esc(tip)}">${av.mark}${isLegacy(s) ? '<i class="oldb" aria-hidden="true">舊</i>' : ''}<span class="tip">${esc(tip)}</span></span>`;
@@ -3822,6 +3822,7 @@
   const WTR = { cur: -1, busy: false, off: false };
   S.wtKept = S.wtKept || {};
   S.seatGuest = S.seatGuest || {};
+  S.seatCtl = S.seatCtl || {}; // 3e53b FINDING-ctl-open-dgrs-no-owner(ebab8 12-05 乙):seat.opened 的 opened_via = ctl 的完全權限席 ⇒ 卡上照實說不是你開的
   S.seatTree = S.seatTree || {}; // b4297 第二輪:seat.opened 有 opened_by.base_head = 這一席有自己一份 git 樹 ⇒ 給「看改了什麼」(tree.js)
   const hasTree = (s) => !!(s && (S.seatTree[s.seat_id] || (s.folder_owner && s.folder_owner.how === 'tree')));
   // 自動推進計時(519d0 06:35 派工,a9136 seat_tick,ORDER-webonly 第 7 項):act seat_tick_list / _set {seat_id, every_min 5–1440, text}
@@ -3985,6 +3986,7 @@
         for (const e of ev) if (ACT_EV[e.type]) actKeep(e); // 收據 / 送回倉 / 受信任(519d0 22:19):這一圈不管 aibd 槽位有沒有都讀
         // 519d0 自測 H1:seat.opened 的 opened_by.with_seat = 這一席是借誰的資料夾開的(或開在誰倉裡的自己一棵樹)⇒ 它不是資料夾主人,不能再被 with_seat
         for (const e of ev) if (e.type === 'seat.opened' && e.payload && e.payload.seat_id && e.payload.opened_by && e.payload.opened_by.with_seat) S.seatGuest[e.payload.seat_id] = String(e.payload.opened_by.with_seat);
+        for (const e of ev) if (e.type === 'seat.opened' && e.payload && e.payload.seat_id && e.payload.opened_via === 'ctl' && e.payload.mode === 'dgrs') S.seatCtl[e.payload.seat_id] = true;
         for (const e of ev) if (e.type === 'seat.opened' && e.payload && e.payload.seat_id && e.payload.opened_by && /^[0-9a-f]{40}$/.test(String(e.payload.opened_by.base_head || ''))) S.seatTree[e.payload.seat_id] = true;
         for (const e of ev) if ((e.type === 'seat.worktree_kept' || e.type === 'seat.worktree_removed') && e.payload && e.payload.seat) S.wtKept[e.payload.seat] = { at: e.occurred_at, kind: e.type, branch: e.payload.branch, unmerged: Number(e.payload.unmerged) || 0, dirty: Number(e.payload.uncommitted) || 0, err: e.payload.error };
         // 0eed7 VERIFY-c18 L1:合回被作者那份的 git 設定擋下 → 事件 seat.merge_unsafe {seat_id, why};aibd 沒開槽位卡,頁面自己出一張

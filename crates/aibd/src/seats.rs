@@ -3446,6 +3446,9 @@ async fn open_checked_inner(
     });
 
     // 5d33a B1: which page opened it
+    // 3e53b FINDING-ctl-open-dgrs-no-owner (ebab8 12-05 00:30 chose B): a seat the start token
+    // opened (ctl) is written as such, so the page never shows it as one the owner opened
+    payload["opened_via"] = serde_json::json!(if opened_by.is_some() { "page" } else { "ctl" });
     if let Some(by) = opened_by {
         payload["opened_by"] = by;
     }

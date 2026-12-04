@@ -244,6 +244,8 @@ async fn a_seat_opens_by_persona_and_shows_persona_provider_and_mode() {
         "{p}"
     );
     assert_eq!(p["seat_id"], id.as_str());
+    // ebab8 12-05 00:30 (B): a dgrs seat the start token opened says so; the page shows it
+    assert_eq!(p["opened_via"], "ctl", "reason: ctl_open_unsaid {p}");
     assert!(
         !p.to_string().contains(&cwd()),
         "no cwd in the journal: {p}"

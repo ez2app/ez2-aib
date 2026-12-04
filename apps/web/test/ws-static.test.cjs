@@ -6360,4 +6360,16 @@ const shortcutChecks = (async () => {
     ok(JSON.stringify(calls) === JSON.stringify(want), 'reason: shortcut_pair_' + (answer ?? 'new'));
   }
 })();
+// 3e53b FINDING-ctl-open-dgrs-no-owner(ebab8 12-05 乙):ctl 開的完全權限席,卡上照實說不是本人開的;頁面開的、ctl 開的別種模式不標
+{
+  const line = (ws.match(/        for \(const e of ev\) if \(e\.type === 'seat\.opened' && e\.payload && e\.payload\.seat_id && e\.payload\.opened_via === 'ctl'[^\n]*\n/) || [''])[0];
+  const sb = { S: { seatCtl: {} }, ev: [
+    { type: 'seat.opened', payload: { seat_id: 'a', mode: 'dgrs', opened_via: 'ctl' } },
+    { type: 'seat.opened', payload: { seat_id: 'b', mode: 'dgrs', opened_via: 'page' } },
+    { type: 'seat.opened', payload: { seat_id: 'c', mode: 'safe', opened_via: 'ctl' } },
+  ] };
+  vm.runInContext(line, vm.createContext(sb));
+  ok(line !== '' && sb.S.seatCtl.a === true && !sb.S.seatCtl.b && !sb.S.seatCtl.c, 'reason: ctl_dgrs_marked ' + JSON.stringify(sb.S.seatCtl));
+  ok(ws.includes("(S.seatCtl && S.seatCtl[s.seat_id] ? ' · ctl 開的(沒經你本人驗證)' : '')"), 'reason: ctl_dgrs_tip');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
