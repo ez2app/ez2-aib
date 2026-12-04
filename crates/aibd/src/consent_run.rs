@@ -91,32 +91,60 @@ pub fn hosts(bytes: &[u8]) -> (Vec<String>, usize) {
     (v, all)
 }
 
-/// The sheet's own words with nothing in them that reads like a sha (c2f0b REVIEW-frontdoor1 L1):
-/// runs of eight or more hex digits become `…`, and so does the word sha256 in any spelling, so
-/// the window shows one sha only, the one computed from the bytes.
+/// The sheet's own words with nothing in them that reads like a sha (c2f0b REVIEW-frontdoor1 L1,
+/// f163c r6 L1): full-width letters and digits are read as ASCII first; a run of hex digits,
+/// one ` ` `-` `:` `_` `.` allowed between two of them, becomes `…` when it holds eight or more
+/// digits with no separator, or twelve or more with one (a seat code and a date, `c2f0b-1203`,
+/// stay; any 16-digit sha does not); a run of digits and dots only (an IPv4 address) stays; the
+/// words sha256 and 前 16 in any spelling become `…` too. So the window shows one sha, the one
+/// computed from the bytes.
 pub fn no_sha(s: &str) -> String {
+    let c: Vec<char> = s
+        .chars()
+        .map(|c| match c {
+            '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+            '\u{3000}' => ' ',
+            c => c,
+        })
+        .collect();
+    let sep = |c: char| matches!(c, ' ' | '-' | ':' | '_' | '.');
     let mut out = String::with_capacity(s.len());
-    let mut run = String::new();
-    let flush = |run: &mut String, out: &mut String| {
-        if run.len() >= 8 {
+    let mut i = 0;
+    while i < c.len() {
+        if !c[i].is_ascii_hexdigit() {
+            out.push(c[i]);
+            i += 1;
+            continue;
+        }
+        // one run: hex digits, a single separator between two of them
+        let start = i;
+        let (mut digits, mut letter, mut dot, mut split) = (0usize, false, false, false);
+        loop {
+            digits += 1;
+            letter |= c[i].is_ascii_alphabetic();
+            i += 1;
+            if i < c.len() && c[i].is_ascii_hexdigit() {
+                continue;
+            }
+            if i + 1 < c.len() && sep(c[i]) && c[i + 1].is_ascii_hexdigit() {
+                dot |= c[i] == '.';
+                split = true;
+                i += 1;
+                continue;
+            }
+            break;
+        }
+        let ipv4 = dot && !letter;
+        let enough = if split { 12 } else { 8 };
+        if digits >= enough && !ipv4 {
             out.push('…');
         } else {
-            out.push_str(run);
-        }
-        run.clear();
-    };
-    for c in s.chars() {
-        if c.is_ascii_hexdigit() {
-            run.push(c);
-        } else {
-            flush(&mut run, &mut out);
-            out.push(c);
+            out.extend(&c[start..i]);
         }
     }
-    flush(&mut run, &mut out);
-    for word in ["sha256", "sha-256", "sha_256", "sha 256"] {
-        while let Some(i) = out.to_ascii_lowercase().find(word) {
-            out.replace_range(i..i + word.len(), "…");
+    for word in ["sha256", "sha-256", "sha_256", "sha 256", "前 16", "前16"] {
+        while let Some(at) = out.to_ascii_lowercase().find(word) {
+            out.replace_range(at..at + word.len(), "…");
         }
     }
     out
@@ -543,13 +571,30 @@ mod tests {
         assert!(!w.contains("SHA256"), "reason: no_sha_word {w}");
         assert_eq!(w.matches("sha256").count(), 1, "reason: one_sha_line {w}");
         assert!(
-            w.contains("已審") && w.contains("SIGN-…-1204.sh"),
+            w.contains("已審") && w.contains("SIGN-….sh"),
             "reason: rest_kept {w}"
         );
         assert_eq!(
-            no_sha("ct-900 1204 6770f"),
-            "ct-900 1204 6770f",
+            no_sha("ct-900 1204"),
+            "ct-900 1204",
             "reason: short_runs_kept"
+        );
+        // f163c r6 L1: separators, full width, 前 16
+        for bent in [
+            "77c7 0627 2dba b838",
+            "77c706-272dba-b838",
+            "77c7:0627_2dba.b838",
+            "７７ｃ７０６２７２ｄｂａｂ８３８",
+        ] {
+            let got = no_sha(&format!("目的 {bent} 完"));
+            assert_eq!(got, "目的 … 完", "reason: bent_sha {bent}");
+        }
+        assert_eq!(no_sha("ｓｈａ２５６ 前 16:x"), "… …:x", "reason: words");
+        assert_eq!(no_sha("203.0.113.25"), "203.0.113.25", "reason: ipv4_kept");
+        assert_eq!(
+            no_sha("SIGN-s018-remove-c2f0b-1203.sh"),
+            "SIGN-s018-remove-c2f0b-1203.sh",
+            "reason: seat_and_date_kept"
         );
     }
 
