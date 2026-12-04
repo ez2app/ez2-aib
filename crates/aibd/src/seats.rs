@@ -1579,6 +1579,55 @@ struct RawOpen {
 #[derive(Debug)]
 struct Refusal(&'static str, &'static str);
 
+/// 400 `project_settings_changed` with what changed and the repo's name and folder (fc7f9
+/// FINDING-seatopen-settings-changed 2–3: the page fills its register form and says which file,
+/// Andy could not find where to register again and did not know what changed).
+/// `fingerprint_asked` says whether a window was spent on this open (f163c / c2f0b on 9778bccc3f
+/// M1): false before any ask ([`repo_ready`], with its words "no fingerprint was asked" kept),
+/// true when a dgrs seat's settings moved after its fingerprint.
+fn settings_changed(repo: &crate::repos::Repo, changed: &[String], asked: bool) -> Response {
+    let message = if asked {
+        "the repo's settings changed after the fingerprint (since it was registered): register it again"
+    } else {
+        "the repo's settings changed since it was registered (or could not be read): register it again; no fingerprint was asked"
+    };
+    let body = serde_json::json!({
+        "code": ErrorCode::InvalidRequest.as_str(),
+        "message": message,
+        "fingerprint_asked": asked,
+        "request_id": crate::guard::request_id(),
+        "reason": "project_settings_changed",
+        "repo": repo.name,
+        "path": repo.path,
+        "changed": changed,
+    });
+    let mut r = (StatusCode::BAD_REQUEST, Json(body)).into_response();
+    r.extensions_mut()
+        .insert(crate::guard::LoggedCode("project_settings_changed"));
+    r
+}
+
+/// The repo's settings against the registered list, off the async threads: `Some` with what
+/// changed when they differ; `None` when they are the same or could not be read here (the
+/// open after the fingerprint compares again and refuses with its own reason).
+async fn settings_now(st: &AppState, repo: &crate::repos::Repo) -> Option<Vec<String>> {
+    let repo = repo.clone();
+    let hooks = seat_git_hooks(st.sessions.private_dir());
+    tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&hooks).ok()?;
+        crate::seat_worktree::changed_since(
+            &repo.manifest,
+            std::path::Path::new(&repo.path),
+            &hooks,
+        )
+        .ok()
+        .filter(|c| !c.is_empty())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 /// 409 `not_logged_in` for `provider` (fc7f9 f40246bf6b reads `code`): no seat, no window.
 fn not_logged_in(provider: &str) -> Response {
     let body = serde_json::json!({
@@ -2646,6 +2695,12 @@ async fn repo_ready(
     match tokio::task::spawn_blocking(move || crate::repos::settings_unchanged(&pre, &hooks)).await
     {
         Ok(Ok(())) => {}
+        // fc7f9 FINDING-seatopen-settings-changed 2–3 (Andy 17:42): the page names what changed
+        // and fills its register form with the repo's name and folder
+        Ok(Err("project_settings_changed")) => {
+            let changed = settings_now(st, &repo).await.unwrap_or_default();
+            return Err(Box::new(settings_changed(&repo, &changed, false)));
+        }
         Ok(Err(why)) => {
             return Err(Box::new(
                 Refusal(
@@ -2706,6 +2761,7 @@ async fn repo_tree(
     let mmdd = format!("{}{}", &now[5..7], &now[8..10]);
     let work = seat_work_root(st.sessions.private_dir());
     let hooks = seat_git_hooks(st.sessions.private_dir());
+    let repo_again = repo.clone();
     let opened = tokio::task::spawn_blocking(move || {
         crate::repos::prepare_tree(&repo, &work, &hooks, &tree_id, &mmdd, base.as_deref())
     })
@@ -2718,6 +2774,10 @@ async fn repo_tree(
             tree.to_str()
                 .map(str::to_owned)
                 .ok_or_else(|| Box::new(internal()))
+        }
+        Ok(Err("project_settings_changed")) => {
+            let changed = settings_now(st, &repo_again).await.unwrap_or_default();
+            Err(Box::new(settings_changed(&repo_again, &changed, asked_now)))
         }
         Ok(Err(why)) => Err(Refusal(
             why,

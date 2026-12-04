@@ -32,6 +32,7 @@
 - 管理網站席把程式推上站：頁面與打包功能已在，但主機端還沒接，推送會被主機拒絕。
 - Linux 行程收養（#910 reaper）：還沒進這一版。
 - Linux 上停掉的席不會放回名額，排隊的席與寄給它們的信會卡住，重開 AIB 才恢復（preview.14 也是這樣；Mac / Windows 不受影響）；修正已在雲端 Linux 驗過（run 47139112312），排下一版。
+- 沒有 init 的容器裡（Docker 預設，含直接以 aibd 當第一號行程），停掉的席位留下的孫子行程結束後不會被收，留成殭屍（只佔行程表，不佔記憶體 / CPU）；用 --init 或一般有 init 的 Linux 不受影響。下一版起每個席位有自己的收屍器，一般停席都由它收；只有要強制結束時仍可能留下少數。
 - 主機端在換上這一版之前，沒有「同一站一次只做一件事」的保護（這版才加）；在那之前，不要對同一個站同時送兩個操作。
 - 主機端：preview.14 說明寫的「主機端新執行檔尚未換上」，現況是已於 12-03 換上（到健康紀錄第一版為止，入口防護同日生效）；這一版其餘的主機端變更（封存先準備停機頁、封存計畫的網域與天數、作業錯誤原因留存、一站一次一件、健康紀錄擁有者比對等）還沒換上，要等 Ez2 維運換上才生效。
 - 自有網域上線：開關關著。
@@ -42,6 +43,7 @@
 
 ## 這一版的驗證（照實）
 - 實測數字與收據見 GitHub 上這一版的 release 頁（倉裡這份不放實測數字）。
+- Linux 上「佔住輸出的子行程到時限被殺」那支測試因 sh 是 dash 而沒驗到；程式路徑與 macOS 相同，待修測試補證。
 - 已知沒驗：第二批在 Linux 上的測試；配對後頁面的實機走查與本人指紋 / Windows Hello 實際操作；Windows 上的變種測試；主機端整合項目。
 
 ## In English
@@ -66,6 +68,7 @@ The Python `aib` (1.x) is no longer developed or fixed; this Rust preview is its
 - Pushing code to a site from a manage-site seat (the host side refuses it).
 - Linux process subreaper (#910 reaper): not in this version yet.
 - On Linux a stopped seat does not give its slot back, so queued seats and the messages written to them stay stuck until AIB is restarted (preview.14 does the same; Mac and Windows are not affected); the fix has passed on cloud Linux (run 47139112312) and is planned for the next version.
+- In a container without an init (Docker's default, including running aibd itself as the first process), the grandchild processes a stopped seat leaves behind are not reaped when they exit and stay as zombies (they use process-table slots only, no memory or CPU); with --init, or on a normal Linux with an init, this does not happen. From the next version each seat has its own reaper that collects them on a normal stop; only a forced stop may still leave a few.
 - Until the host side is updated to this version, it does not have the "one operation per site at a time" protection (added in this version); until then, do not send two operations to the same site at once.
 - Host side: preview.14 said the host-side binary was not yet rolled out; it was rolled out on 12-03 (up to the first health-log version, with entry protection live the same day). This version's other host-side changes (suspension page first, the archive plan's domain and days, kept operation errors, one operation per site, the health log's owner check) are not rolled out yet and take effect once Ez2 operations update the host.
 - Own-domain go-live: switched off.
@@ -76,6 +79,7 @@ The Python `aib` (1.x) is no longer developed or fixed; this Rust preview is its
 
 ### What was verified (as it is)
 - Measured numbers and receipts are on this version's GitHub release page (this file in the repository carries none).
+- On Linux the test that "a child holding the output is killed at the time limit" did not actually check it, because sh there is dash; the code path is the same as on macOS, and a fixed test will prove it.
 - Not verified yet: batch two's tests on Linux; the paired-page live walkthrough and real owner fingerprint / Windows Hello use; mutation tests on Windows; host-side integration.
 
 ### Before you update

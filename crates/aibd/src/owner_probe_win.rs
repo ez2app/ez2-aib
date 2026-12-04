@@ -180,10 +180,24 @@ pub async fn state(
     axum::extract::State(st): axum::extract::State<crate::api::AppState>,
 ) -> axum::Json<Value> {
     let data = crate::registry::data_of(&st);
-    let class = tokio::task::spawn_blocking(move || this_class(&data))
-        .await
-        .unwrap_or(None);
-    axum::Json(page_body(platform_word(), class))
+    // fc7f9 FINDING-seatopen-403 6: how many fingerprint windows are left this hour, read
+    // before a button is pressed (pairing, seat open, grants and repo register share them);
+    // the clock words run `date`, so off the async threads too
+    let (class, touch) = tokio::task::spawn_blocking(move || {
+        let touch = crate::owner_ok::touch_plan().map(|plan| {
+            let mut t = json!({});
+            crate::owner_ok::with_plan(&mut t, &plan);
+            t
+        });
+        (this_class(&data), touch)
+    })
+    .await
+    .unwrap_or((None, None));
+    let mut body = page_body(platform_word(), class);
+    if let Some(t) = touch {
+        body["touch"] = t;
+    }
+    axum::Json(body)
 }
 
 #[cfg(windows)]

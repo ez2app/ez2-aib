@@ -158,6 +158,7 @@ impl Daemon {
     }
 
     async fn start_inner(dir: &Path, max: usize, also: &[&str]) -> Daemon {
+        aibd::platform::reaper::use_exe(env!("CARGO_BIN_EXE_aibd").into());
         // pairing is off unless this is set (server.rs); every test here sets the same value
         std::env::set_var("AIBD_PAIRING", "terminal-unverified");
         // a page opens a seat only for a brand logged in where the seats read it (08de5 11-26):

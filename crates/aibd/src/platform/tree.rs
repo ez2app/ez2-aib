@@ -135,6 +135,9 @@ pub struct Report {
     /// Lineage was off or a pass was incomplete: a missing survivor cannot
     /// be ruled out, so the result is never `clean`.
     pub lineage_unavailable: bool,
+    /// Linux: the seat's root was its reaper, so orphans stayed under it and were scanned
+    /// (3e53b RULING-linux-stop-unconfirmed, REVIEW-subreaper r1 乙); its blind spot is named.
+    pub adopted_by_subreaper: bool,
     /// The platform can prove containment (Windows J0 + session Job). Never
     /// on macOS / Linux today, so a cancel there is at best `unverified`
     /// with reason `observed_clean` (DECISION-23).
@@ -190,6 +193,11 @@ pub struct RootEnd {
 
 /// Blind spot named in every report without lineage.
 pub const BLIND_SPOT_REPARENTED: &str = "reparented_after_intermediate_exit";
+/// Linux subreaper (3e53b RULING-linux-stop-unconfirmed L5): a process started through
+/// another long-running program (`systemd-run --user`, a tmux server already running,
+/// anything under another subreaper) is never re-parented to the seat's reaper. The same rank as the
+/// launchd blind spot: named, never claimed clean.
+pub const BLIND_SPOT_OTHER_DAEMON: &str = "started_by_another_daemon";
 /// DECISION-23: what no layer on macOS can rule out, named in every report
 /// without proven containment. `env_cleared` covers `env -i` dropping the
 /// marker; `uid_changed` a child that switched account (sudo / setuid): the
@@ -258,6 +266,9 @@ impl Report {
         let mut v = Vec::new();
         if self.lineage_unavailable {
             v.push(BLIND_SPOT_REPARENTED);
+        }
+        if self.adopted_by_subreaper {
+            v.push(BLIND_SPOT_OTHER_DAEMON);
         }
         if !self.containment_proven {
             v.extend(BLIND_SPOTS_UNCONTAINED);
@@ -328,6 +339,11 @@ pub struct TreeHandle {
     found_by_watch: Vec<u32>,
     found_by_lineage: Vec<u32>,
     lineage: Option<Arc<Lineage>>,
+    /// The platform said lineage is not needed and this seat's reaper said ON (Linux):
+    /// orphans stay under the root.
+    lineage_not_needed: bool,
+    /// Linux: what this seat's reaper reported (C1 / C3 / C4).
+    reports: Option<Arc<super::reaper::Reports>>,
     /// unique ids read while each process was alive (lineage on only)
     uniques: BTreeMap<u32, u64>,
     lineage_incomplete: bool,
@@ -596,8 +612,14 @@ struct RootExit {
 }
 
 impl RootExit {
+    /// The first end set stays: on Linux the seat reaper's report (C1) comes before the reaper's
+    /// own exit, which may be much later.
     fn set(&self, end: RootEnd) {
-        *self.status.lock().unwrap_or_else(|e| e.into_inner()) = Some(end);
+        let mut g = self.status.lock().unwrap_or_else(|e| e.into_inner());
+        if g.is_none() {
+            *g = Some(end);
+        }
+        drop(g);
         self.cv.notify_all();
     }
 
@@ -639,11 +661,13 @@ pub fn spawn_tree(spec: &SpawnSpec) -> std::io::Result<TreeHandle> {
 /// may still be running ([`StartFailed`]) instead of dropping it. A failure
 /// before it started is `left: None` via the plain error.
 pub fn start_tree(spec: &SpawnSpec) -> Result<TreeHandle, StartFailedOr> {
-    let mut c = Command::new(&spec.program);
+    // Linux: the seat's own reaper is the root (platform::reaper); elsewhere the program itself
+    let (program, args) = super::reaper::wrap(&spec.program, &spec.args);
+    let mut c = Command::new(&program);
     if spec.env_clear {
         c.env_clear();
     }
-    c.args(&spec.args)
+    c.args(&args)
         .env(SESSION_ENV, &spec.session_id)
         .stdin(if spec.stdin_piped {
             Stdio::piped()
@@ -667,6 +691,8 @@ pub fn start_tree(spec: &SpawnSpec) -> Result<TreeHandle, StartFailedOr> {
     // held hook, whose own pipes are close-on-exec already
     #[cfg(target_os = "macos")]
     aib_sys::stdio_only::stdio_only(&mut c);
+    // Linux with a reaper: its report pipe, its fd 3 (3e53b REVIEW-subreaper r2 C1 / C3)
+    let reports = super::reaper::prepare(&mut c);
     // macOS: held between fork and exec while it is recorded, so it cannot
     // run, fork or exit first (G1 root_unrecorded); elsewhere right after
     #[cfg(target_os = "macos")]
@@ -691,6 +717,18 @@ pub fn start_tree(spec: &SpawnSpec) -> Result<TreeHandle, StartFailedOr> {
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let exit = Arc::new(RootExit::default());
+    let reports = reports.and_then(|p| {
+        let e = exit.clone();
+        p.started(Box::new(move |end| e.set(end)))
+    });
+    if let Some(r) = &reports {
+        r.find_seat(root);
+    }
+    // C3: lineage is not needed only for a seat whose reaper said ON before it started
+    let lineage_not_needed = spec.lineage.as_ref().is_some_and(|l| l.is_not_needed())
+        && reports
+            .as_ref()
+            .is_some_and(|r| r.on(Duration::from_secs(2)));
     let waited = match injected(spec, Inject::RootWait) {
         Ok(()) => start_root_wait_owned(child, root, exit.clone()),
         Err(e) => Err((e, Some(child))),
@@ -717,6 +755,8 @@ pub fn start_tree(spec: &SpawnSpec) -> Result<TreeHandle, StartFailedOr> {
         found_by_watch: Vec::new(),
         found_by_lineage: Vec::new(),
         lineage: spec.lineage.clone().filter(|l| l.enabled()),
+        lineage_not_needed,
+        reports,
         uniques: BTreeMap::new(),
         lineage_incomplete: false,
         unread_gone: false,
@@ -1283,6 +1323,9 @@ impl TreeHandle {
     }
 
     fn cleanup_into(&mut self, grace: Duration, mut steps: Vec<Step>) -> std::io::Result<Report> {
+        // C4: the orphans were under the reaper only while it ran; one the seat ended early
+        // (no `done`, not running) lost them to init
+        let reaper_kept = self.reaper_kept();
         for sig in [imp::Sig::Terminate, imp::Sig::Kill] {
             let _ = self.sweep_marker();
             let alive = self.wait_gone(Duration::ZERO)?;
@@ -1335,7 +1378,10 @@ impl TreeHandle {
             found_by_watch: self.found_by_watch.clone(),
             forks_seen: self.forks_seen(),
             found_by_lineage: self.found_by_lineage.clone(),
-            lineage_unavailable: self.lineage.is_none() || self.lineage_incomplete,
+            lineage_unavailable: (self.lineage.is_none()
+                && !(self.lineage_not_needed && reaper_kept))
+                || self.lineage_incomplete,
+            adopted_by_subreaper: self.lineage_not_needed && reaper_kept,
             containment_proven: false,
             candidates: check.count,
             candidates_unreadable: check.unreadable,
@@ -1358,7 +1404,11 @@ impl TreeHandle {
     fn check_candidates(&mut self) -> CandidateCheck {
         let (Some(l), Some(&root_unique)) = (self.lineage.clone(), self.uniques.get(&self.root))
         else {
-            return CandidateCheck::default();
+            // the reaper (Linux) keeps orphans under the recorded root: no candidates to read
+            return CandidateCheck {
+                complete: self.lineage_not_needed,
+                ..CandidateCheck::default()
+            };
         };
         self.absorb();
         let c = l.late_exec_candidates(
@@ -1421,6 +1471,16 @@ impl TreeHandle {
             }
         }
         out
+    }
+
+    /// C4 (3e53b REVIEW-subreaper r2): the seat's reaper is the one started (same pid and start)
+    /// and still running, or it said `done` before it left. No reaper: nothing to check.
+    fn reaper_kept(&self) -> bool {
+        let Some(r) = &self.reports else {
+            return true;
+        };
+        let start = self.known.get(&self.root).copied();
+        start.is_some_and(|s| running_now(self.root, s)) || r.done(Duration::from_millis(500))
     }
 
     /// Wait for the CLI itself to exit (it may leave descendants running).
@@ -1928,6 +1988,37 @@ mod tests {
             rep().tree_status(),
             aib_core::outcome::Tree::Unverified("observed_clean")
         );
+    }
+
+    /// 3e53b RULING-linux-stop-unconfirmed M1 / L5: with lineage not needed (Linux subreaper)
+    /// a stop may say observed_clean, never clean, and names the other-daemon blind spot; a
+    /// lineage that is only off stays lineage_unavailable.
+    #[test]
+    fn a_subreaper_stop_may_be_observed_clean_and_names_its_blind_spot() {
+        let r = Report {
+            adopted_by_subreaper: true,
+            ..rep()
+        };
+        assert_eq!(r.clean_status(), "unverified");
+        assert_eq!(r.unverified_reason(), Some("observed_clean"));
+        assert!(
+            r.blind_spots().contains(&BLIND_SPOT_OTHER_DAEMON),
+            "reason: no_other_daemon_spot {:?}",
+            r.blind_spots()
+        );
+        assert!(!r.blind_spots().contains(&BLIND_SPOT_REPARENTED));
+        let l = Lineage::not_needed("subreaper");
+        assert!(l.is_not_needed() && !l.enabled(), "{l:?}");
+        assert_eq!(l.selfcheck_status(), "not_needed:subreaper");
+        for off in [
+            Lineage::disabled("unsupported"),
+            Lineage::disabled("failed:x"),
+        ] {
+            assert!(
+                !off.is_not_needed(),
+                "reason: off_reads_as_not_needed {off:?}"
+            );
+        }
     }
 
     #[test]
