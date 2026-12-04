@@ -2449,3 +2449,5 @@ label.rvr{cursor:pointer}
 .ezdl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:2px 0;font-size:12px}.ezdl dt{color:var(--dim)}.ezdl dd{margin:0;color:var(--text);text-align:right;overflow-wrap:anywhere}
 .aq .k.danger{color:var(--red);border-color:var(--red)}
 .aqdone{border-color:var(--gold);text-align:center;padding:10px 12px;margin:6px 0}
+.msg.sysn .sysl{background:none;border:0;padding:0;font:inherit;color:var(--text);text-decoration:underline;cursor:pointer}
+.tf[data-tfull]{cursor:pointer}

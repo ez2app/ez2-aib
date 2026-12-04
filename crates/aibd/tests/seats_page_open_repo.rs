@@ -169,6 +169,19 @@ async fn a_repo_reaches_a_seat_only_through_the_owners_fingerprint() {
     let r = post(t).await;
     assert_eq!(r.code, 403, "{}", r.body);
     assert_eq!(r.json["reason"], "owner_check_not_approved", "{}", r.body);
+    // 3e53b 18:18: settings that moved since the registration are refused before the
+    // fingerprint is asked (the stub would say owner_check_unavailable if it were asked)
+    std::fs::write(repo.join("CLAUDE.md"), "rules added after the registration").unwrap();
+    let r = post(open("d3", "dgrs", "my-repo")).await;
+    assert_eq!(r.code, 400, "reason: changed_repo_asked {}", r.body);
+    assert_eq!(r.json["reason"], "project_settings_changed", "{}", r.body);
+    std::fs::remove_file(repo.join("CLAUDE.md")).unwrap();
+    let r = post(open("d4", "dgrs", "my-repo")).await;
+    assert_eq!(
+        r.json["reason"], "owner_check_unavailable",
+        "reason: unchanged_again {}",
+        r.body
+    );
     let after = seats(&d.call("GET", "/api/v1/seats", None, None).await.json);
     assert_eq!(after, before, "reason: refused_open_wrote");
     let work = aibd::folders::folder(&data, "seat-work");
