@@ -272,7 +272,7 @@ pub fn prepare_code(why: &str) -> &'static str {
 /// `ct mask-prepare-all` (before guests start): the files the hook mounts, prepared for every
 /// site record's CT and every CT carrying the hook line; each CT on its own. One that cannot
 /// be prepared is printed with its reason code and the exit is 1 (ebab8 20:30), so the
-/// service shows failed; the unit's `ExecStart=-` keeps that from holding up the host's start.
+/// service shows failed; nothing requires the unit, so that never holds up the host's start.
 pub fn prepare_all() -> Result<u8, String> {
     let mut bad = 0;
     if fs::read_dir(PVE_CONF).is_err() {
@@ -601,9 +601,15 @@ mod tests {
             u.contains("After=pve-cluster.service local-fs.target\n"),
             "reason: after_pmxcfs"
         );
+        // f163c r5 L1: a failure must show (no `-`), and must not hold the guests back
+        // (ordering only: nothing requires or binds to it)
         assert!(
-            u.contains("ExecStart=-/usr/bin/timeout 300 "),
-            "reason: never_fails"
+            u.contains("\nExecStart=/usr/bin/timeout 300 "),
+            "reason: failure_shows"
+        );
+        assert!(
+            !u.contains("Requires=") && !u.contains("BindsTo=") && !u.contains("RequiredBy="),
+            "reason: never_holds_up"
         );
         assert!(u.contains("ct mask-prepare-all"));
         assert!(!mask::FAIL_CODES
