@@ -30,6 +30,7 @@
 //! - **Told once:** after aibd loaded it again, one slot-6 (知道) card says so with the local
 //!   date and time ([`reload_note`]); its id carries the time, so a dismissed one stays off and
 //!   the next reload is a new card (Andy 12-04 13:49 D1:自動載回 + 頁面告訴一次).
+//!   The note lives in memory only: an aibd restart before the page reads it drops it (f163c r5 N3).
 //!
 //! A plist that is not ours (another label, another program) is never written.
 
@@ -369,7 +370,7 @@ pub fn reload_note(now: &Now, at: &str, local: &str) -> Option<crate::slots::Car
         global_seq: None,
         item: Some("本人核准服務已自動載回".into()),
         why: Some(format!(
-            "開機後本人核准服務沒有自己起來,AIB 已在 {local} 自動把它載回;按「同意」的視窗會照常跳出來,不用做什麼。"
+            "本人核准服務沒有在背景執行(多半是開機後沒自己起來),AIB 已在 {local} 自動把它載回;按「同意」的視窗會照常跳出來,不用做什麼。"
         )),
         pct: None,
         card: None,

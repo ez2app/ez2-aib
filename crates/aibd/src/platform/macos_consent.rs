@@ -53,7 +53,13 @@ pub fn start() {
                     reload,
                     &mut failed,
                 );
-                if ca::keep(now.clone(), crate::sessions::now_rfc3339(), &local_now()) {
+                // date(1) only for the reload note (f163c r5 N1)
+                let local = if now == Now::Reloaded {
+                    local_now()
+                } else {
+                    String::new()
+                };
+                if ca::keep(now.clone(), crate::sessions::now_rfc3339(), &local) {
                     match &now {
                         Now::Loaded => tracing::info!("consent agent: loaded"),
                         Now::Swapped => tracing::info!(
