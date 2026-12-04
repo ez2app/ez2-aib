@@ -258,18 +258,42 @@ pub fn check_one(ct: u32) -> Result<u8, String> {
     )))
 }
 
+/// The reason code of a failed [`crate::maskcmd::prepare`]: `conf_unreadable` when the CT's
+/// configuration could not be read (`/etc/pve` not yet mounted by pmxcfs, or the CT gone),
+/// `prepare_failed` otherwise.
+pub fn prepare_code(why: &str) -> &'static str {
+    if why.starts_with("conf:") {
+        "conf_unreadable"
+    } else {
+        "prepare_failed"
+    }
+}
+
 /// `ct mask-prepare-all` (before guests start): the files the hook mounts, prepared for every
-/// site record's CT and every CT carrying the hook line; one that cannot be is said, the rest
-/// go on; always 0 (it must never hold up the host's start).
+/// site record's CT and every CT carrying the hook line; each CT on its own. One that cannot
+/// be prepared is printed with its reason code and the exit is 1 (ebab8 20:30), so the
+/// service shows failed; the unit's `ExecStart=-` keeps that from holding up the host's start.
 pub fn prepare_all() -> Result<u8, String> {
-    let (cts, _) = to_check(Path::new(RECORDS), Path::new(PVE_CONF), &[]);
+    let mut bad = 0;
+    if fs::read_dir(PVE_CONF).is_err() {
+        println!("pve config absent ({PVE_CONF})");
+        bad = 1;
+    }
+    let (cts, unreadable) = to_check(Path::new(RECORDS), Path::new(PVE_CONF), &[]);
+    if unreadable > 0 {
+        println!("records unreadable {unreadable}");
+        bad = 1;
+    }
     for ct in cts {
         match crate::maskcmd::prepare(ct, Path::new(mask::PREPARED), Path::new(PVE_CONF)) {
             Ok(n) => println!("{ct} prepared {n}"),
-            Err(why) => println!("{ct} not prepared {why}"),
+            Err(why) => {
+                println!("{ct} fail {} {why}", prepare_code(&why));
+                bad = 1;
+            }
         }
     }
-    Ok(0)
+    Ok(bad)
 }
 
 /// `ct mask-check-all`: every CT of [`to_check`]. Exit 1 when any CT is not masked, a
@@ -562,6 +586,15 @@ mod tests {
         assert!(
             u.contains("Before=pve-guests.service"),
             "reason: before_guests"
+        );
+        // ebab8 20:30: a configuration that cannot be read is named, not lumped in
+        assert_eq!(
+            prepare_code("conf: No such file or directory"),
+            "conf_unreadable"
+        );
+        assert_eq!(
+            prepare_code("no cores: in the container's configuration"),
+            "prepare_failed"
         );
         // 3e53b r3 L4: /etc/pve is mounted by pmxcfs; before it every prepare fails
         assert!(
