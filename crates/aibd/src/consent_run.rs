@@ -761,6 +761,29 @@ mod tests {
     }
 
     #[test]
+    fn during_a_change_of_method_the_key_in_use_signs() {
+        // 3e53b r2 L1: the old key and pair-key.new are both there ⇒ the old one, .new untouched
+        let d = tempfile::tempdir().unwrap();
+        let key = d.path().join("pair-key");
+        let new = d.path().join("pair-key.new");
+        for k in [&key, &new] {
+            std::fs::create_dir_all(k).unwrap();
+            std::fs::write(k.join("key.blob"), b"b").unwrap();
+            std::fs::write(k.join("key.pub"), [0u8; crate::touch::PUBLIC_KEY_LEN]).unwrap();
+        }
+        let dev = crate::touch::tests::FakeDev {
+            public: [0; crate::touch::PUBLIC_KEY_LEN],
+            probe_ok: true,
+            sign_ok: true,
+            good_sig: true,
+        };
+        let got = crate::touch::presence_read_only_with(d.path(), Box::new(dev));
+        assert!(got.is_ok(), "reason: key_in_use_signs");
+        assert!(new.join("key.blob").exists(), "reason: new_left_alone");
+        assert!(key.join("key.blob").exists(), "reason: old_left_alone");
+    }
+
+    #[test]
     fn a_fingerprint_is_never_reused_for_another_signature() {
         // f163c 15:10: two sheets ⇒ two fingers also at the Secure Enclave: every LAContext
         // that signs says reuse 0
