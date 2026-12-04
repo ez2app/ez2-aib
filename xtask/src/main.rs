@@ -24,6 +24,7 @@ mod ci_scope;
 mod deps;
 mod knife_affected;
 mod knife_anchors;
+mod knife_baseline;
 mod knife_compile;
 mod knife_names;
 mod knife_precheck;
@@ -465,6 +466,7 @@ fn main() -> ExitCode {
         }
         [cmd, rest @ ..] if cmd == "knife-shards" => ExitCode::from(knife_shards::run(rest)),
         [cmd, rest @ ..] if cmd == "knife-precheck" => ExitCode::from(knife_precheck::run(rest)),
+        [cmd, rest @ ..] if cmd == "knife-baseline" => ExitCode::from(knife_baseline::run(rest)),
         [cmd, rest @ ..] if cmd == "tidy-scan" => tidy_scan_cmd(rest),
         [cmd, rest @ ..] if cmd == "ci-scope" => ci_scope_cmd(rest),
         [cmd, rest @ ..] if cmd == "knife-spec" => match knife_spec_args(rest) {

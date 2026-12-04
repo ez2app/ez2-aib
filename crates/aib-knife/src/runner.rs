@@ -315,6 +315,18 @@ fn run_cmd_in(
     })
 }
 
+/// `cmd` in `root` with no knife in, under the same process-group runner and limit as a knife
+/// (`aib-xtask knife-baseline`, ebab8 12-03 16:33): the caller's environment, no worker folders.
+pub fn run_plain(root: &Path, cmd: &[String], timeout_s: u64) -> std::io::Result<Run> {
+    if cmd.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "no command",
+        ));
+    }
+    run_cmd_in(root, cmd, timeout_s, None, None, None)
+}
+
 fn tail_lines(s: &str, n: usize) -> String {
     let lines: Vec<&str> = s.lines().collect();
     let start = lines.len().saturating_sub(n);

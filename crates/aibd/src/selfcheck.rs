@@ -503,6 +503,58 @@ fn reaping_row(r: &ChildReaping) -> Row {
     row
 }
 
+/// pv16 (3e53b RULING-pv16-orphans 題 2): `seat_reaper`, Linux only. `ok` when a seat's reaper
+/// can make itself the child subreaper; else `unverified` with a fixed reason code: seats
+/// still open (never blocked), but what they leave behind goes to init and a stop is never
+/// claimed clean. `probe` is [`crate::platform::reaper::probe`]'s answer (`None` off Linux).
+pub fn seat_reaper_row(os: &str, probe: Option<Result<(), String>>) -> Row {
+    match (os, probe) {
+        ("linux", Some(Ok(()))) => Row::new("seat_reaper", Status::Ok, "on"),
+        ("linux", Some(Err(why))) => {
+            Row::new("seat_reaper", Status::Unverified, format!("off:{why}"))
+        }
+        _ => Row::new("seat_reaper", Status::Unsupported, "Linux only"),
+    }
+}
+
+/// PID 1 names known to reap every orphan (f163c L1 on 22945703f5: a shell as PID 1 reaps none).
+const KNOWN_INITS: [&str; 8] = [
+    "init",
+    "systemd",
+    "tini",
+    "docker-init",
+    "dumb-init",
+    "catatonit",
+    "s6-svscan",
+    "runit",
+];
+
+/// pv16 (3e53b RULING-pv16-orphans 題 3 甲): `pid1_no_init`, Linux only. selfcheck is not the
+/// server, so it reads the name of this system's PID 1 (`/proc/1/comm`, given as `pid1_comm`).
+/// `ok` only for a known init; aibd itself, a shell or anything else there may reap no orphans
+/// (a container started without `--init`) ⇒ `unverified` with what to do. The name is never
+/// printed. Nothing changes how aibd runs.
+pub fn pid1_row(os: &str, pid1_comm: Option<&str>) -> Row {
+    const NAME: &str = "pid1_no_init";
+    if os != "linux" {
+        return Row::new(NAME, Status::Unsupported, "Linux only");
+    }
+    match pid1_comm.map(str::trim) {
+        Some(n) if KNOWN_INITS.contains(&n) => Row::new(NAME, Status::Ok, "PID 1 is an init"),
+        Some("aibd") => Row::new(
+            NAME,
+            Status::Unverified,
+            "aibd is PID 1 with no init: what stopped seats leave behind is never reaped; start the container with --init",
+        ),
+        Some(_) => Row::new(
+            NAME,
+            Status::Unverified,
+            "PID 1 is not a known init: what stopped seats leave behind may never be reaped; start the container with --init",
+        ),
+        None => Row::new(NAME, Status::Unverified, "PID 1 could not be read"),
+    }
+}
+
 /// a20: the pairing row, from `AIBD_PAIRING` **in the environment selfcheck runs in**,
 /// not the running aibd's, which a service may have started with another value (5d33a
 /// REVIEW-pweak L1); the row says so (`source=this_shell`). A weak pairing is `unverified`
@@ -608,6 +660,47 @@ pub fn render_json(rows: &[Row]) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    /// pv16 (3e53b RULING-pv16-orphans 題 2 / 3 甲): neither row ever fails the check; off
+    /// and PID 1 = aibd are `unverified` with a fixed code, never a path or pid.
+    #[test]
+    fn the_reaper_and_pid1_rows_say_off_or_pid1_and_never_fail() {
+        let on = seat_reaper_row("linux", Some(Ok(())));
+        assert_eq!((on.status.clone(), on.detail.as_str()), (Status::Ok, "on"));
+        let off = seat_reaper_row("linux", Some(Err("subreaper:EPERM".into())));
+        assert_eq!(off.status, Status::Unverified, "reason: off_not_unverified");
+        assert_eq!(off.detail, "off:subreaper:EPERM");
+        assert_eq!(seat_reaper_row("macos", None).status, Status::Unsupported);
+        let pid1 = pid1_row("linux", Some("aibd\n"));
+        assert_eq!(
+            pid1.status,
+            Status::Unverified,
+            "reason: pid1_aibd_not_flagged"
+        );
+        assert!(pid1.detail.contains("--init"), "{}", pid1.detail);
+        assert_eq!(pid1_row("linux", Some("tini\n")).status, Status::Ok);
+        assert_eq!(pid1_row("linux", Some("systemd\n")).status, Status::Ok);
+        // f163c L1: a shell as PID 1 (a plain container) reaps no orphans either
+        for sh in ["bash\n", "sh\n"] {
+            let r = pid1_row("linux", Some(sh));
+            assert_eq!(r.status, Status::Unverified, "reason: shell_pid1_ok {sh}");
+            assert!(
+                r.detail.contains("--init") && !r.detail.contains("bash"),
+                "{}",
+                r.detail
+            );
+        }
+        assert_eq!(pid1_row("linux", None).status, Status::Unverified);
+        assert_eq!(
+            pid1_row("windows", Some("aibd")).status,
+            Status::Unsupported
+        );
+        assert_eq!(
+            exit_code(&[on, off, pid1]),
+            0,
+            "reason: a_row_failed_the_check"
+        );
+    }
+
     #[test]
     fn the_pairing_row_names_a_weak_pairing_and_never_fails() {
         let off = pairing_row(None, "linux");
