@@ -502,7 +502,7 @@ pub static CLEAN_PATROL: Timer = Timer::resident(
 pub static CONSENT_AGENT_LOOK: Timer = Timer::resident(
     "consent_agent.look",
     secs(crate::consent_agent::LOOK_SECS),
-    "macOS, only the aibd launchd started as app.ez2.aibd: look whether the 1.x owner-approval agent page.ez2.aib-consent is loaded; not loaded is a page card; only with AIBD_CONSENT_AGENT_RELOAD=1 (Andy's decision) does its program become aibd while nothing is being approved (macOS login skipped the /bin/bash one) and is it loaded again (6770f 12-04)",
+    "macOS, only the aibd launchd started as app.ez2.aibd: look whether the 1.x owner-approval agent page.ez2.aib-consent is loaded; while it is loaded and nothing is being approved its program becomes aibd (macOS login skipped the /bin/bash one); not loaded is a page card and the plist is not touched, loaded again only with AIBD_CONSENT_AGENT_RELOAD=1 (Andy's decision; 6770f 12-04)",
 );
 
 pub static ALL: &[&Timer] = &[

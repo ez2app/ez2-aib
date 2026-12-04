@@ -41,9 +41,18 @@ pub fn start() {
         .name("aibd-consent-agent".into())
         .spawn(move || {
             let op = crate::timers::CONSENT_AGENT_LOOK.begin(None);
+            // the switch is read once: changing it means starting aibd again (f163c N2)
+            let reload = std::env::var(ca::RELOAD_SWITCH).is_ok_and(|v| v == "1");
+            let mut failed = None;
             loop {
-                let reload = std::env::var(ca::RELOAD_SWITCH).is_ok_and(|v| v == "1");
-                let now = ca::look_once(&super::macos_launchd::Real, &plist, &home, &aibd, reload);
+                let now = ca::look_once(
+                    &super::macos_launchd::Real,
+                    &plist,
+                    &home,
+                    &aibd,
+                    reload,
+                    &mut failed,
+                );
                 if ca::set_now(now.clone(), crate::sessions::now_rfc3339()) {
                     match &now {
                         Now::Loaded => tracing::info!("consent agent: loaded"),
