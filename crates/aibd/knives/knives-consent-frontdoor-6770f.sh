@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run is macOS only (the approval agent is a LaunchAgent)
-# FD1–FD23, FD8 / FD18 / FD22 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
+# FD1–FD24, FD8 / FD18 / FD22 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
 # r2: f163c 15:10 + REVIEW-frontdoor1 M1 / M3 / L1 / N1 / N2, 3e53b N1):
 # aibd itself is the approval agent: the window comes from the sheet's bytes only, the bytes shown
 # are the bytes run, only SIGN sheets, nothing runs without the owner key; the agent becomes aibd
@@ -102,3 +102,7 @@ fr '            ask_after: supervise::HARD_DEFAULT,' \
 fr 'const KEEP_RUNNING: u8 = 1;' \
    'const KEEP_RUNNING: u8 = 0;' \
    ask_stop_never_opens_a_window
+# FD24 with a change under way, run-once mends the folders and takes the new key away (3e53b r2 L1)
+ft $'    let key = load(&key_dir(data))?;\n    let read_only = KeyPresence::new(dev, key)?;' \
+   $'    crate::owner_method::mend_dirs(data);\n    let key = load(&key_dir(data))?;\n    let read_only = KeyPresence::new(dev, key)?;' \
+   during_a_change_of_method_the_key_in_use_signs

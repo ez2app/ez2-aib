@@ -941,7 +941,10 @@ pub fn presence_after_session(
 /// The owner key as it is now, read only (f163c REVIEW-frontdoor1 M1): no mending of a change
 /// of method cut short, no pin written. `consent run-once` / `ask-stop` run beside the main
 /// aibd, which may be in the middle of a change ([`crate::owner_method`] keeps `pair-key.new`
-/// while the owner is asked); a change under way means no key here, and then nothing runs.
+/// while the owner is asked). While a change is under way the key in use is still in
+/// `pair-key` and is the one that signs here (3e53b r2 L1); only a change caught between its two
+/// renames leaves no `pair-key`, and then nothing runs. Still the start-up [`check`] (the device
+/// reports the stored public key and refuses to sign without the owner).
 pub fn presence_read_only_with(
     data: &Path,
     dev: Box<dyn KeyDevice>,
