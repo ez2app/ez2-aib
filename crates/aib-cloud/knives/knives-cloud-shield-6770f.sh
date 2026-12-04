@@ -155,3 +155,9 @@ cl quarantine.rs '        t.starts_with("# site:") || t.starts_with(crate::shiel
 # OW14 the names are read as Caddy's host matcher holds them (scheme and port taken off): http://ez2.page passes
 sh "    let names: Vec<&str> = own_words(head);" \
    "    let names: Vec<&str> = { let _ = own_words(head); head_names(head) };" a_platform_block_of_our_own_is_read_with_its_mark
+# OW17 an own site's block written for plain HTTP is left out as the own site (f163c r3 N2)
+sh '            let w = w.strip_prefix("https://").unwrap_or(w);' \
+   '            let w = w.split_once("://").map_or(w, |x| x.1);' an_own_block_is_left_out_only_with_the_tables_names
+# OW18 an own site's block on another port is left out as the own site (f163c r3 N2)
+sh "            (!w.contains(':') && !w.contains('/')).then_some(w)" \
+   "            Some(w.rsplit_once(':').map_or(w, |x| x.0))" an_own_block_is_left_out_only_with_the_tables_names

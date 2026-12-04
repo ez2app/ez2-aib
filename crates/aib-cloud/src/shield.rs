@@ -438,8 +438,25 @@ fn own_exempt(caddyfile: &str, own_live: &[OwnLive<'_>], code: &str, head: &str)
         return false;
     };
     let www = alloc::format!("www.{domain}");
-    let names = head_names(head);
+    let Some(names) = own_site_names(head) else {
+        return false;
+    };
     names == [*domain] || names == [*domain, www.as_str()]
+}
+
+/// The names on an own site's first line, written as the site serves them: a bare name, or
+/// with `https://` and / or `:443` (3e53b M1). Any other scheme or port (f163c r3 N2:
+/// `http://<domain>` serves it without TLS, `<domain>:8443` is another site) ⇒ `None`, so the
+/// block is not left out as the own site's.
+fn own_site_names(head: &str) -> Option<Vec<&str>> {
+    own_words(head)
+        .into_iter()
+        .map(|w| {
+            let w = w.strip_prefix("https://").unwrap_or(w);
+            let w = w.strip_suffix(":443").unwrap_or(w);
+            (!w.contains(':') && !w.contains('/')).then_some(w)
+        })
+        .collect()
 }
 
 /// The names the tables give the live own sites (domain and `www.` name each): the routes
@@ -1383,6 +1400,7 @@ mod tests {
             "own.example",
             "own.example, www.own.example",
             "https://own.example:443",
+            "https://own.example, www.own.example:443",
         ] {
             assert_eq!(
                 whats(&findings(&file(&[own_block(names)]), &own)),
@@ -1396,6 +1414,11 @@ mod tests {
             "www.own.example",
             "own.example, www.own.example, www.own.example",
             "own.example, shop.own.example",
+            // f163c r3 N2: plain HTTP or another port is not the own site
+            "http://own.example",
+            "own.example:8443",
+            "own.example, http://www.own.example",
+            "https://own.example:8443",
         ] {
             assert_eq!(
                 whats(&findings(&file(&[own_block(names)]), &own)),

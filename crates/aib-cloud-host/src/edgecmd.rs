@@ -471,12 +471,7 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             let spec = load_spec(code, &records)?;
             let caddyfile = crate::probe::edge_caddyfile()?;
             let actions = if sub == "add" {
-                platform_refuses(
-                    name,
-                    fs::read_to_string(crate::sitecreatecmd::PLATFORM_DOMAINS)
-                        .ok()
-                        .as_deref(),
-                )?;
+                platform_refuses(name, crate::sitelive::platform_text().as_deref())?;
                 let ip = ip.ok_or("add needs --ip <the edge's public IPv4> for the preflight")?;
                 let ready = edge::preflight(name, &lookup(name), ip, CA);
                 if !ready.is_empty() {

@@ -350,16 +350,37 @@ pub const PLATFORM_LIST_MAX: u64 = 4096;
 
 /// [`platform_list`] from `path`: read whole within [`PLATFORM_LIST_MAX`], or empty.
 pub fn platform_list_from(path: &std::path::Path) -> Vec<String> {
+    platform_text_from(path)
+        .and_then(|t| aib_cloud::sitecreate::platform_domains(&t))
+        .unwrap_or_default()
+}
+
+/// The platform list's text as [`platform_list`] reads it, for a caller that parses it itself
+/// (`edge domain add`, 3e53b r3 N1: one bounded reader for every reader of the list).
+pub fn platform_text() -> Option<String> {
+    platform_text_from(std::path::Path::new(crate::sitecreatecmd::PLATFORM_DOMAINS))
+}
+
+/// The text of `path` when it is a regular file read whole within [`PLATFORM_LIST_MAX`];
+/// otherwise `None`. Opened without waiting (f163c r3 N3: a FIFO put there would hold the
+/// reader), and what was opened must be a regular file.
+pub fn platform_text_from(path: &std::path::Path) -> Option<String> {
     use std::io::Read;
-    let mut text = String::new();
-    let read = std::fs::File::open(path)
-        .and_then(|f| f.take(PLATFORM_LIST_MAX + 1).read_to_string(&mut text));
-    match read {
-        Ok(n) if n as u64 <= PLATFORM_LIST_MAX => {
-            aib_cloud::sitecreate::platform_domains(&text).unwrap_or_default()
-        }
-        _ => Vec::new(),
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    if !f.metadata().ok()?.is_file() {
+        return None;
     }
+    let mut text = String::new();
+    let n = f
+        .take(PLATFORM_LIST_MAX + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    (n as u64 <= PLATFORM_LIST_MAX).then_some(text)
 }
 
 /// Does the file hold the health block's marker?
@@ -1728,6 +1749,12 @@ mod tests {
             platform_list_from(&dir.join("absent")).is_empty(),
             "reason: list_absent"
         );
+        // not a regular file: a FIFO is not waited on, a folder is no list (f163c r3 N3)
+        let fifo = dir.join("fifo");
+        nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
+        assert!(platform_text_from(&fifo).is_none(), "reason: list_fifo");
+        assert!(platform_list_from(&fifo).is_empty(), "reason: list_fifo");
+        assert!(platform_text_from(&dir).is_none(), "reason: list_folder");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
