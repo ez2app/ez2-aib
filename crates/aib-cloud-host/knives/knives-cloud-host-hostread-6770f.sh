@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# HR1-HR10 (6770f 12-05, SPEC-hostcap-reader r2; 3e53b r0 L1-L3 / N1, r1 N2, r2 L1 / N1; ebab8 01:10 / 01:15): the host
+# HR1-HR12 (6770f 12-05, SPEC-hostcap-reader r2; 3e53b r0 L1-L3 / N1, r1 N2, r2 L1 / N1; ebab8 01:10 / 01:15): the host
 # capacity read and its note. A dangling link is no absent policy; a policy file others can write refuses; the note is
 # one line per stop per ten minutes, never through a link, a folder others can write or past its size; platform CTs are
 # not summed; a stuck /etc/pve read is noted as such; the plan stops with one word and no detail. Each knife must turn
@@ -30,8 +30,8 @@ hr $'        .mode(0o640)\n        .custom_flags(nix::libc::O_NOFOLLOW | nix::li
    $'        .mode(0o640)\n        .custom_flags(nix::libc::O_NONBLOCK)' \
    the_note_is_not_written_where_it_could_be_bent
 # HR5 the note grows past its size
-hr '    if !m.file_type().is_file() || m.uid() != want_uid || m.nlink() != 1 || m.len() > NOTE_MAX {' \
-   '    if !m.file_type().is_file() || m.uid() != want_uid || m.nlink() != 1 {' \
+hr $'        || m.len() > NOTE_MAX\n    {' \
+   $'\n    {' \
    the_note_is_not_written_where_it_could_be_bent
 # HR6 the platform's CTs are summed as well as kept in the reserve
 hr '            if g.template || platform.contains(id) {' \
@@ -53,3 +53,11 @@ sc '        Some(HOST_FULL)' \
 sc '    } else if let Some(Err(_)) = crate::hostread::judged(&seen.host) {' \
    '    } else if let Some(Err(_)) = None::<Result<(), ()>> {' \
    a_full_host_stops_the_plan_with_one_word_and_no_numbers
+# HR11 (3e53b hostread N2) a note file others can write is written to
+hr $'        || m.mode() & 0o022 != 0\n        || m.len() > NOTE_MAX' \
+   $'        || m.len() > NOTE_MAX' \
+   the_note_is_not_written_where_it_could_be_bent
+# HR12 (3e53b hostread N1) a policy file too long is read in part
+hr '    if m.len() > 4096 {' \
+   '    if false && m.len() > 4096 {' \
+   a_dangling_link_is_no_absent_policy

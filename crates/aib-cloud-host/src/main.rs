@@ -101,6 +101,7 @@ mod restorestepscmd;
 mod rostercmd;
 #[cfg(unix)]
 mod siteabandon;
+#[cfg(unix)]
 mod sitecreatecmd;
 #[cfg(unix)]
 mod sitecreaterun;

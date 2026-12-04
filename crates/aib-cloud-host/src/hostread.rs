@@ -326,6 +326,11 @@ pub fn note_code(h: &HostSeen) -> Option<&'static str> {
 /// The policy file as found: its absence read with `symlink_metadata`, so a dangling link is a
 /// link, not an absence (3e53b SPEC r2 L1); opened without following links, checked on the fd.
 pub fn read_policy(path: &Path) -> PolicyState {
+    read_policy_as(path, 0)
+}
+
+/// [`read_policy`] with the owner it must have (root on the host; the tests' own user).
+pub fn read_policy_as(path: &Path, want_uid: u32) -> PolicyState {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return PolicyState::Absent,
         Err(_) => return PolicyState::Bad,
@@ -342,10 +347,19 @@ pub fn read_policy(path: &Path) -> PolicyState {
     let Ok(m) = f.metadata() else {
         return PolicyState::Bad;
     };
+    // a file longer than this is not read in part (3e53b hostread N1)
+    if m.len() > 4096 {
+        return PolicyState::Bad;
+    }
     let mut text = String::new();
     let read = (&mut f).take(4096).read_to_string(&mut text).is_ok();
     policy_state(
-        Some((m.uid(), m.mode() & 0o7777, m.file_type().is_file())),
+        Some((
+            // 0 when the owner is the one wanted, as policy_state takes root
+            u32::from(m.uid() != want_uid),
+            m.mode() & 0o7777,
+            m.file_type().is_file(),
+        )),
         read.then_some(text.as_str()),
     )
 }
@@ -491,9 +505,11 @@ pub fn start_ask(guests: &[(u32, Option<Guest>)]) -> Option<Ask> {
     })
 }
 
-/// Notes `h` in `dir/NOTE_FILE` when it is `off` or a refusal, at most once per stop per
-/// [`NOTE_EVERY_S`]; only the page's path calls this, never the CLI plan (3e53b SPEC r0 L2).
-/// Returns whether a line was written; a note not written changes nothing in the plan.
+/// Notes `h` in `dir/NOTE_FILE` when it is `off` or a refusal. A stop the same as the last
+/// line's within [`NOTE_EVERY_S`] is not written again; only the last line is compared, so two
+/// stops that alternate are each written (3e53b hostread N3). Only the page's path calls this,
+/// never the CLI plan (3e53b SPEC r0 L2). Returns whether a line was written; a note not
+/// written changes nothing in the plan.
 pub fn note(dir: &Path, h: &HostSeen, now: u64, want_uid: u32) -> bool {
     let Some(code) = note_code(h) else {
         return false;
@@ -514,7 +530,12 @@ pub fn note(dir: &Path, h: &HostSeen, now: u64, want_uid: u32) -> bool {
         return false;
     };
     let Ok(m) = f.metadata() else { return false };
-    if !m.file_type().is_file() || m.uid() != want_uid || m.nlink() != 1 || m.len() > NOTE_MAX {
+    if !m.file_type().is_file()
+        || m.uid() != want_uid
+        || m.nlink() != 1
+        || m.mode() & 0o022 != 0
+        || m.len() > NOTE_MAX
+    {
         return false;
     }
     // the last line: the same stop within NOTE_EVERY_S is not written again
@@ -720,19 +741,48 @@ mod tests {
     fn a_dangling_link_is_no_absent_policy() {
         let d = scratch("policy");
         let p = d.join("hostcap.policy");
-        assert_eq!(read_policy(&p), PolicyState::Absent);
+        assert_eq!(read_policy_as(&p, me()), PolicyState::Absent);
         std::os::unix::fs::symlink(d.join("nowhere"), &p).unwrap();
         assert_eq!(
-            read_policy(&p),
+            read_policy_as(&p, me()),
             PolicyState::Bad,
             "reason: dangling_link_absent"
         );
         fs::remove_file(&p).unwrap();
         fs::write(&p, "mem_ratio_milli=1500\n").unwrap();
         assert_eq!(
-            read_policy(&p),
+            read_policy_as(&p, me()),
             PolicyState::Bad,
             "reason: not_root_or_short"
+        );
+        use std::os::unix::fs::PermissionsExt;
+        let full = "mem_ratio_milli=1500\ncpu_ratio_milli=3000\ndisk_ratio_milli=2000\n\
+                    reserve_mem_bytes=6442450944\nreserve_cpu_milli=2000\nmem_used_stop_pct=75\n\
+                    pool_stop_pct=80\npsi_mem_some60_stop_centi=off\n";
+        fs::write(&p, full).unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(
+            read_policy_as(&p, me()),
+            PolicyState::Set(Policy::START),
+            "reason: policy_read"
+        );
+        assert_eq!(
+            read_policy_as(&p, me() + 1),
+            PolicyState::Bad,
+            "reason: policy_of_another"
+        );
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o664)).unwrap();
+        assert_eq!(
+            read_policy_as(&p, me()),
+            PolicyState::Bad,
+            "reason: policy_group_writable"
+        );
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(&p, format!("{full}{}", "#".repeat(4097 - full.len()))).unwrap();
+        assert_eq!(
+            read_policy_as(&p, me()),
+            PolicyState::Bad,
+            "reason: policy_too_long"
         );
         let _ = fs::remove_dir_all(&d);
     }
@@ -800,6 +850,9 @@ mod tests {
         )
         .unwrap();
         assert!(!note(&d, &refused(), 1, me()), "reason: note_full");
+        fs::write(d.join(NOTE_FILE), "").unwrap();
+        fs::set_permissions(d.join(NOTE_FILE), fs::Permissions::from_mode(0o666)).unwrap();
+        assert!(!note(&d, &refused(), 1, me()), "reason: note_others_write");
         let _ = fs::remove_dir_all(&d);
     }
 
