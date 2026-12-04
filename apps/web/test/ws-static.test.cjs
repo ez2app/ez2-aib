@@ -1136,7 +1136,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(gone.length === 0, 'reason: pair_words_source_gone ' + gone.join(' | '));
   { // 6770f A4(c2f0b FINDINGS-andywin-nowin A4;aibd 側 216d5 回 401 reason / retry_hms / next_hms):被撤的配對照原因說、限流寫幾點,四語;沒帶或不認得照舊
     const cut = (head, end) => { const i = ws.indexOf(head); return ws.slice(i, ws.indexOf(end, i) + end.length); };
-    vm.runInContext(cut('  const epHms = (x) =>', ';\n') + cut('  const PAIR_END = {', '};\n') + cut('  function pairEndMsg(e, dflt) {', '\n  }\n') + '\nthis.E = pairEndMsg;', sb);
+    vm.runInContext(cut('  const epHms = (x) =>', ';\n') + cut('  const PAIR_END = {', '};\n') + cut('  const PAIR_END_WIN = [', '];\n') + cut('  function pairEndMsg(e, dflt) {', '\n  }\n') + '\nthis.E = pairEndMsg;', sb);
     const D = '這個配對已失效,請重新輸入配對碼', E = (b) => sb.E({ status: 401, body: b }, D);
     const lim = E({ reason: 'pair_touch_limited', retry_hms: '18:16:23', next_hms: ['18:16:23', '18:21:05'] }), lim0 = E({ reason: 'pair_touch_limited' }), can = E({ reason: 'user_cancel' }), fg = E({ reason: 'pair_touch_timeout' });
     ok(lim === '剛才確認太多次,這次沒配對成;18:16 後再打開一次 AIB' && lim0 === '剛才確認太多次,這次沒配對成;晚點再打開一次 AIB' && can.startsWith('確認視窗按了取消') && fg.startsWith('確認視窗等到時間到') && E({ reason: 'not_foreground' }) === D && E({}) === D && E({ reason: 'zz' }) === D && sb.E(null, D) === D, 'reason: pair_end_reason_words ' + lim);
@@ -1148,6 +1148,14 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(tw === tm + ';沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' && !tm.includes('Alt+Tab'), 'reason: pair_end_timeout_win ' + tw); // c2f0b N3
     { sb.fpWin = () => true; const tw2 = E({ reason: 'pair_touch_timeout' }); sb.fpWin = () => false; const L0 = sb.L, out = {}; for (const l of ['en', 'ja', 'ko']) { sb.L = l; out[l] = X.pairL(tw2); } sb.L = L0;
       ok(!/[一-鿿]/.test(out.en) && !/[一-鿿]/.test(out.ko) && !/(這次|視窗|工作列|沒看到|再打開)/.test(out.ja) && out.en.includes('Alt+Tab') && out.en.includes('timed out'), 'reason: pair_end_timeout_win_four_languages ' + JSON.stringify(out)); } // c2f0b N5
+    { // 08de5 FINDING-andywin-pair-hello-still-open(3e53b M):Hello 舊窗還開著 ⇒ 說窗還開著;Windows 上窗開著 / 忙 / 逾時都加去哪找窗,Mac 不加;四語
+      const H = ';沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab';
+      sb.fpWin = () => false; const so = E({ reason: 'owner_window_still_open' }), bz = E({ reason: 'pair_touch_busy' });
+      sb.fpWin = () => true; const sow = E({ reason: 'owner_window_still_open' }), bzw = E({ reason: 'pair_touch_busy' }); sb.fpWin = () => false;
+      ok(so.startsWith('有一個確認視窗還開著') && !so.includes('Alt+Tab') && sow === so + H && bzw === bz + H, 'reason: pair_end_still_open ' + sow);
+      const L0 = sb.L, out = {}; for (const l of ['en', 'ja', 'ko']) { sb.L = l; out[l] = X.pairL(sow); } sb.L = L0;
+      ok(!/[一-鿿]/.test(out.en) && !/[一-鿿]/.test(out.ko) && !/(這次|視窗|工作列|沒看到|再打開|還開著)/.test(out.ja) && out.en.includes('still open') && out.en.includes('Alt+Tab'), 'reason: pair_end_still_open_four_languages ' + JSON.stringify(out));
+    }
     ok(ws.includes("msg: pairEndMsg(e, '這個配對已失效,請重新輸入配對碼')"), 'reason: pair_end_wired');
   }
   { // 6770f A2(c2f0b FINDINGS-andywin-nowin A2):Windows 上窗可能在後面 ⇒ 配對等待框、本人確認卡、啟動進度都說去哪找;Mac 不出

@@ -58,6 +58,14 @@ k 'H = Array.isArray(b.next_at) ? b.next_at.map(ep)' 'H = false ? b.next_at.map(
 # PS7 卡片不說這次有沒有用到指紋(fc7f9 N3)
 k 'asked: typeof b.fingerprint_asked === '\''boolean'\'' ? b.fingerprint_asked : null' 'asked: null'
 # PA5 Windows 逾時不說窗在哪找(c2f0b N3)
-k 'if (rs === '\''pair_touch_timeout'\'' && typeof fpWin === '\''function'\'' && fpWin())' 'if (false && rs === '\''pair_touch_timeout'\'' && typeof fpWin === '\''function'\'' && fpWin())'
+k 'if (PAIR_END_WIN.includes(rs) && typeof fpWin === '\''function'\'' && fpWin())' 'if (false && PAIR_END_WIN.includes(rs) && typeof fpWin === '\''function'\'' && fpWin())'
+# SO1 Hello 舊窗還開著(owner_window_still_open)不說，落泛用「配對已失效」(08de5 FINDING-andywin-pair-hello-still-open,3e53b M)
+k 'owner_window_still_open: '\''有一個確認視窗還開著' 'zz_still_open: '\''有一個確認視窗還開著'
+# SO2 窗還開著時 Windows 不說去哪找
+k 'const PAIR_END_WIN = ['\''pair_touch_timeout'\'', '\''owner_window_still_open'\'', '\''pair_touch_busy'\''];' 'const PAIR_END_WIN = ['\''pair_touch_timeout'\'', '\''pair_touch_busy'\''];'
+# SO3 忙(pair_touch_busy)時 Windows 不說去哪找
+k ''\''owner_window_still_open'\'', '\''pair_touch_busy'\''];' ''\''owner_window_still_open'\''];'
+# SO4 Mac 也印 Windows 安全性的找窗句
+k 'if (PAIR_END_WIN.includes(rs) && typeof fpWin === '\''function'\'' && fpWin())' 'if (PAIR_END_WIN.includes(rs))'
 if [ -n "$KNIFE_MISS" ]; then echo "knives-pagelim-6770f: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-pagelim-6770f: 全咬"
