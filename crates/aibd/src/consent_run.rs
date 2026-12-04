@@ -204,13 +204,24 @@ fn short(s: &str, n: usize) -> String {
     }
     // f163c wincap N1: -DRY- / -APPLY- / -UNDO- / -MEASURE- sit mid-name; the cut keeps it
     let s: String = c.iter().collect();
-    let mode = MODES
+    // 3e53b wincap L1: from the first mode word to the end of the last (`-UNDO-DRY` stays whole)
+    let at_end: Vec<(usize, usize)> = MODES
         .iter()
-        .filter_map(|m| {
-            s.find(m)
-                .map(|at| (s[..at].chars().count(), m.chars().count()))
+        .flat_map(|m| {
+            s.match_indices(m).map(|(at, m)| {
+                let at = s[..at].chars().count();
+                (at, at + m.chars().count())
+            })
         })
-        .min();
+        .collect();
+    let mode = at_end
+        .iter()
+        .map(|p| p.0)
+        .min()
+        .zip(at_end.iter().map(|p| p.1).max())
+        .map(|(at, end)| (at, end - at))
+        .filter(|&(_, len)| len + 6 <= n)
+        .or_else(|| at_end.iter().min().map(|&(at, end)| (at, end - at)));
     let head = (n - 1) / 2;
     let tail = n - 1 - head;
     let cut: String = match mode {
@@ -651,6 +662,18 @@ mod tests {
         );
         assert_eq!(short("abc", 10), "abc", "reason: short_kept");
         assert_eq!(short("abcdefghij-xyz", 5), "ab…yz", "reason: head_tail");
+        // 3e53b wincap L1: two mode words side by side stay whole
+        let n = "SIGN-site-remote-partner-key-UNDO-DRY-118-customerpath-x2b6m-1201-r4-groups.sh";
+        let line = window(n, SHEET.as_bytes())
+            .lines()
+            .nth(1)
+            .unwrap_or("")
+            .to_owned();
+        assert!(line.contains("-UNDO-DRY"), "reason: modes_whole {line}");
+        assert!(
+            line.chars().count() <= 6 + NAME_MAX,
+            "reason: modes_cap {line}"
+        );
         // f163c wincap N1: the mode word mid-name survives the cut
         for mode in ["APPLY", "DRY", "UNDO", "MEASURE"] {
             let n = format!(
