@@ -1,0 +1,22 @@
+[package]
+name = "aib-start"
+description = "The no-window starter on Windows (aib-start.exe): starts the installed aibd.exe with no console window at sign-in, or `aibd ctl web` from the AIB shortcut. aibd embeds it and its setup writes it out."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[target.'cfg(windows)'.dependencies]
+aib-sys = { path = "../aib-sys", default-features = false }
+
+# Not the workspace lints: two calls into the shell (the known folders) need `unsafe`, kept in
+# one module with a SAFETY line each, as in aib-sys.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+unwrap_used = "warn"
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"

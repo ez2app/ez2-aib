@@ -12,6 +12,11 @@ fn init_tracing() {
         .filter(|d| !d.is_empty())
         .map(std::path::PathBuf::from)
         .or_else(platform::default_data_dir);
+    // 3e53b REVIEW-win-no-console-plan-r0 M2: started with no window, aibd's stderr goes nowhere,
+    // so a panic is written to <data>/aibd.log too
+    if let Some(d) = data.clone() {
+        aibd::logfile::log_panics(d);
+    }
     match data.and_then(|d| aibd::logfile::open(&d)) {
         Some(f) => tracing_subscriber::fmt()
             .json()
@@ -372,6 +377,25 @@ fn selfcheck(json: bool) -> ExitCode {
     rows.push(aibd::selfcheck::pid1_row(
         std::env::consts::OS,
         std::fs::read_to_string("/proc/1/comm").ok().as_deref(),
+    ));
+    rows.push(aibd::selfcheck::starter_row(
+        &aibd::winstart::embedded(),
+        cfg!(windows),
+    ));
+    // the starter beside the installed aibd.exe, read only (第 4 段 third commit): off Windows
+    // nothing is read
+    let on_disk = if cfg!(windows) {
+        match ctl::local_app_data().and_then(|d| aibd::winsetup::places(Some(&d)).ok()) {
+            Some(p) => aibd::selfcheck::read_installed(&p.start),
+            None => aibd::selfcheck::OnDisk::Unknown,
+        }
+    } else {
+        aibd::selfcheck::OnDisk::Unknown
+    };
+    rows.push(aibd::selfcheck::starter_installed_row(
+        &aibd::winstart::embedded(),
+        &on_disk,
+        cfg!(windows),
     ));
     if json {
         println!("{}", aibd::selfcheck::render_json(&rows));

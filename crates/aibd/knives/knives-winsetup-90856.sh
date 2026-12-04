@@ -38,16 +38,16 @@ ws '        if ops.is_link(layer) {' \
    '        if ops.is_link(layer) && false {' \
    a_link_or_junction_on_the_way_stops_the_setup
 # WS7 (COND 10) somebody else's AIB Run value is overwritten
-ws '        if v != command {' \
-   '        if v != command && false {' \
+ws '        if !c.run_ours(v) {' \
+   '        if !c.run_ours(v) && false {' \
    somebody_elses_run_value_is_left_and_the_setup_stops
 # WS8 (COND 3) the Run value is not read back
-ws '    if ops.run_get(RUN_NAME)?.as_deref() != Some(command) {' \
-   '    if ops.run_get(RUN_NAME)?.as_deref() != Some(command) && false {' \
+ws '    if ops.run_get(RUN_NAME)?.as_deref() != Some(c.run.as_str()) {' \
+   '    if ops.run_get(RUN_NAME)?.as_deref() != Some(c.run.as_str()) && false {' \
    a_run_value_that_reads_back_different_is_removed_and_the_setup_stops
 # WS9 (COND 8) uninstall removes a Run value that is not ours
-ws '        Some(v) if v == command => {' \
-   '        Some(v) if v == command || !v.is_empty() => {' \
+ws '        Some(v) if c.run_ours(&v) => {' \
+   '        Some(v) if c.run_ours(&v) || !v.is_empty() => {' \
    uninstall_removes_only_our_run_value
 # WS10 the page opens before aibd answers
 ws '    while !ops.healthy() {' \

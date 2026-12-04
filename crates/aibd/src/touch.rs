@@ -734,7 +734,17 @@ impl Presence for GesturePresence {
 pub fn win_gesture() -> GesturePresence {
     GesturePresence::new(
         || aib_sys::hello_consent::available().map_err(|e| e.code()),
-        |reason, limit| aib_sys::hello_consent::ask_until(reason, limit).map_err(hello_code),
+        |reason, limit| {
+            aib_sys::hello_consent::ask_until_with_foreground(reason, limit, |foreground| {
+                if !foreground {
+                    tracing::warn!(
+                        foreground,
+                        "Windows Hello owner window did not take foreground"
+                    );
+                }
+            })
+            .map_err(hello_code)
+        },
     )
 }
 

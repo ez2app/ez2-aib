@@ -484,8 +484,8 @@ mod tests {
             );
         }
         assert!(
-            srcs[3].1.contains("w.sync_all()"),
-            "ctl.rs: setup's copy is flushed"
+            srcs[3].1.matches("w.sync_all()").count() == 2,
+            "ctl.rs: setup's copy of aibd and the starter it writes out are both flushed"
         );
         assert!(
             code_of(include_str!("mod.rs")).contains(concat!("    replace_", "file(&tmp, p)")),

@@ -293,25 +293,59 @@ pub fn build_env(dir: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// Build aibd in `<dir>/src` (`cargo build --release --locked -p aibd`); the built file or the
-/// first error line. Blocking, can take minutes.
+/// One cargo run of a preview build: its arguments and what it adds to [`build_env`].
+pub type BuildStep = (Vec<&'static str>, Vec<(String, String)>);
+
+/// The cargo runs a preview build makes, in order, each with what it adds to [`build_env`]. A
+/// release aibd for Windows does not build without its starter (build.rs, [`crate::winstart`];
+/// f163c nowin seg1 L1), so on Windows aib-start is built first and handed over by
+/// `AIB_START_EXE`, the same two steps as the release workflow; elsewhere aibd alone.
+pub fn build_steps(windows: bool, dir: &Path) -> Vec<BuildStep> {
+    let aibd = vec!["build", "--release", "--locked", "-p", "aibd"];
+    if !windows {
+        return vec![(aibd, Vec::new())];
+    }
+    let starter = dir
+        .join("target")
+        .join("release")
+        .join(crate::winstart::NAME);
+    vec![
+        (
+            vec!["build", "--release", "--locked", "-p", "aib-start"],
+            Vec::new(),
+        ),
+        (
+            aibd,
+            vec![(
+                "AIB_START_EXE".to_owned(),
+                starter.to_string_lossy().into_owned(),
+            )],
+        ),
+    ]
+}
+
+/// Build aibd in `<dir>/src` ([`build_steps`]); the built file or the first error line.
+/// Blocking, can take minutes.
 pub fn build(dir: &Path) -> Result<PathBuf, String> {
-    let out = Command::new("cargo")
-        .env_clear()
-        .envs(build_env(dir))
-        .current_dir(dir.join("src"))
-        .args(["build", "--release", "--locked", "-p", "aibd"])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cargo: {e}"))?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        let first = err
-            .lines()
-            .find(|l| l.starts_with("error"))
-            .or_else(|| err.lines().last())
-            .unwrap_or("build failed");
-        return Err(first.chars().take(300).collect());
+    for (args, extra) in build_steps(cfg!(windows), dir) {
+        let out = Command::new("cargo")
+            .env_clear()
+            .envs(build_env(dir))
+            .envs(extra)
+            .current_dir(dir.join("src"))
+            .args(&args)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("cargo: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let first = err
+                .lines()
+                .find(|l| l.starts_with("error"))
+                .or_else(|| err.lines().last())
+                .unwrap_or("build failed");
+            return Err(first.chars().take(300).collect());
+        }
     }
     let bin = dir
         .join("target")
@@ -565,6 +599,34 @@ mod tests {
         assert_eq!(f.version, "abcdef012345 preview");
         assert_eq!(f.sha256, crate::preview::sha256_hex(b"bin-2"));
         assert!(!d.path().join("aibd.next").exists() && !d.path().join("VERSION.next").exists());
+    }
+
+    #[test]
+    fn a_preview_for_windows_builds_its_starter_first_and_hands_it_over() {
+        let dir = Path::new("/p");
+        let mac = build_steps(false, dir);
+        assert_eq!(mac.len(), 1, "reason: one_step_elsewhere");
+        assert_eq!(mac[0].0, ["build", "--release", "--locked", "-p", "aibd"]);
+        assert!(mac[0].1.is_empty(), "reason: nothing_added_elsewhere");
+        let win = build_steps(true, dir);
+        assert_eq!(win.len(), 2, "reason: two_steps_on_windows");
+        assert_eq!(
+            win[0].0,
+            ["build", "--release", "--locked", "-p", "aib-start"]
+        );
+        assert!(win[0].1.is_empty(), "reason: starter_step_adds_nothing");
+        assert_eq!(win[1].0, ["build", "--release", "--locked", "-p", "aibd"]);
+        let want = dir
+            .join("target")
+            .join("release")
+            .join("aib-start.exe")
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(
+            win[1].1,
+            [("AIB_START_EXE".to_owned(), want)],
+            "reason: aibd_step_is_given_the_starter_built_in_the_same_target"
+        );
     }
 
     #[test]

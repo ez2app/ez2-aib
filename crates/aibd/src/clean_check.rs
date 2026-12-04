@@ -244,11 +244,15 @@ pub fn status(
     ops: &dyn crate::winsetup::Ops,
     running: bool,
 ) -> Result<Status, String> {
-    let run_ours = crate::winsetup::run_command(p)?;
-    let run = Held::of(ops.run_get(crate::winsetup::RUN_NAME)?, &run_ours);
+    let c = crate::winsetup::commands(p)?;
+    // an older setup's value (the quoted aibd.exe) is ours too (無終端機第 4 段)
+    let run = match ops.run_get(crate::winsetup::RUN_NAME)? {
+        Some(v) if c.run_ours(&v) => Held::Ours,
+        v => Held::of(v, &c.run),
+    };
     let uninstall = Held::of(
         ops.settings_get("UninstallString")?,
-        &crate::winsetup::uninstall_command(&run_ours),
+        &crate::winsetup::uninstall_command(&c.exe),
     );
     let installed = if ops.exists(&p.exe) {
         Some(ops.hash(&p.exe)?)
@@ -676,6 +680,12 @@ mod tests {
         fn note_write(&self, _: &Path, _: &str) -> Result<(), String> {
             panic!("status writes nothing")
         }
+        fn starter(&self) -> crate::winstart::Starter {
+            crate::winstart::embedded()
+        }
+        fn write_new(&self, _: &Path, _: &[u8]) -> Result<String, String> {
+            panic!("status writes nothing")
+        }
     }
 
     #[test]
@@ -692,23 +702,33 @@ mod tests {
             aib: w(r"\AIB\aib.exe"),
             aib_new: w(r"\AIB\aib.exe.new"),
             path_note: w(r"\AIB\aib-path.txt"),
+            start: w(r"\AIB\aib-start.exe"),
+            start_new: w(r"\AIB\aib-start.exe.new"),
         };
-        let ours = crate::winsetup::run_command(&p).unwrap();
-        let s = status(
-            &p,
-            &Setup {
-                run: Some(ours.clone()),
-                entry: Some(crate::winsetup::uninstall_command(&ours)),
-                exe: true,
-            },
-            true,
-        )
-        .unwrap();
+        let c = crate::winsetup::commands(&p).unwrap();
         assert_eq!(
-            (s.run.clone(), s.uninstall.clone()),
-            (Held::Ours, Held::Ours)
+            c.run, r#""C:\Users\t\AppData\Local\AIB\aib-start.exe" --signin"#,
+            "reason: run_is_the_starter"
         );
-        assert!(!s.clean());
+        // today's value and an older setup's (the quoted aibd.exe) are both ours
+        for run in [c.run.clone(), c.exe.clone()] {
+            let s = status(
+                &p,
+                &Setup {
+                    run: Some(run.clone()),
+                    entry: Some(crate::winsetup::uninstall_command(&c.exe)),
+                    exe: true,
+                },
+                true,
+            )
+            .unwrap();
+            assert_eq!(
+                (s.run.clone(), s.uninstall.clone()),
+                (Held::Ours, Held::Ours),
+                "reason: ours {run}"
+            );
+            assert!(!s.clean());
+        }
         let other = format!("\"C:\\Other\\aib.exe\" {}", "x".repeat(200));
         let s = status(
             &p,

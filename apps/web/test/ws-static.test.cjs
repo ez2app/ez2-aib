@@ -3226,7 +3226,7 @@ const hsChecks = (async () => {
   { const src = (ws.match(/\n  const rpCode = [^\n]+/) || [''])[0], mkB = (pre, tok, pair) => { const b = vm.createContext({ S: { pair }, PREFILL: pre, token: () => tok }); vm.runInContext(src + '\nthis.rpCode = rpCode;', b); return b; };
     ok(src && mkB('ABCD-EFGH', 'cred', null).rpCode() === 'ABCD-EFGH' && mkB('ABCD-EFGH', '', null).rpCode() === '' && mkB('', 'cred', null).rpCode() === '' && mkB('ABCD-EFGH', 'cred', { view: 'code' }).rpCode() === '', 'reason: repair_code_only_when_paired_and_link_has_code');
     { const b = mkB('ABCD-EFGH', 'cred', null); b.rpCode(); b.S.repairCode = ''; ok(b.rpCode() === '', 'reason: repair_code_dismissed_stays_dismissed'); }
-    ok(ws.includes("${rpCode() ? `<div class=\"banner newver\" role=\"status\">${esc(rpW('got'))}<button type=\"button\" class=\"k g\" data-repaircode=\"1\">${esc(rpW('use'))}</button><button type=\"button\" class=\"k\" data-repairno=\"1\">${esc(rpW('no'))}</button></div>` : ''}"), 'reason: repair_banner_missing');
+    ok(ws.includes("`<div class=\"banner newver\" role=\"status\">${esc(rpW('got'))}<button type=\"button\" class=\"k g\" data-repaircode=\"1\">${esc(rpW('use'))}</button><button type=\"button\" class=\"k\" data-repairno=\"1\">${esc(rpW('no'))}</button></div>`" ) && ws.includes('rpCode() && SHORTCUT_PAIR ?'), 'reason: repair_banner_missing');
     ok(ws.includes("    if (x.closest('[data-repaircode]')) { const nc = rpCode(); S.repairCode = ''; if (!nc) return render(); dropToken(); S.paired = false; S.pair = { view: 'code', code: nc, msg: rpW('fill') }; return render(); }") && ws.includes("    if (x.closest('[data-repairno]')) { S.repairCode = ''; return render(); }"), 'reason: repair_banner_buttons_not_wired');
     ok(ws.includes("    else if (typeof token === 'function' && token()) { S.repairCode = nc; render(); }\n  });"), 'reason: repair_code_on_hashchange_when_paired'); }
   // 08de5 r3 §7:pair_carried 在共用的 errText 一處接住(三十幾個 act 各自的錯誤表都會落到它)⇒ 白話 + 頂部橫幅〔重新配對〕;形狀是 403 {code: forbidden, reason: pair_carried}
@@ -6065,7 +6065,7 @@ lateChecks.push((async () => {
       await okClick(k);
       h = k.F.ezHtml();
       ok(k.calls.some(([t]) => t === 'fp:owner_key_init') && h.includes('金鑰指紋 <span class="okfp">' + FA) && !h.includes('data-ez="okinit"'), 'reason: ez_ok_rebuild_via_fingerAct');
-      ok(ws.includes("okBusy: '會跳兩次 Windows Hello：第一次建立金鑰、第二次確認金鑰可用，兩次都用同一組 PIN / 指紋…'") && (ws.match(/okBusy: '[^']*(兩次|twice|2 回|두 번)/g) || []).length === 4, 'reason: ez_ok_busy_says_hello_twice'); // c2f0b / ebab8 02:59:B 版建鑰 + 自檢 = 兩次 Hello;Mac 不走這條(owner_key_mac_use_install)
+      ok(ws.includes("okBusy: '會跳兩次 Windows Hello：第一次是本人確認、第二次是建立金鑰，兩次都用同一組 PIN / 指紋…'") && (ws.match(/okBusy: '[^']*(兩次|twice|2 回|두 번)/g) || []).length === 4, 'reason: ez_ok_busy_says_hello_twice'); // 順序照 andywin 實機 log(ebab8 12-03 16:27):第一次 = 本人核准票(owner_key_init 202)、第二次 = 建鑰(200 鑰匙落地),建好當下自檢靜默;原 c2f0b / ebab8 02:59:B 版建鑰 + 自檢 = 兩次 Hello;Mac 不走這條(owner_key_mac_use_install)
       ok(['okNone', 'okInit', 'okOn', 'okFp', 'okHw', 'okBusy', 'okBad', 'okRebuild', 'owner_key_exists', 'owner_key_not_desktop', 'pair_key_weak', 'owner_key_mac_use_install', 'owner_key_rate_limited', 'owner_key_unusable'].every((x) => ws.slice(ws.indexOf('  const EZ_W = {'), ws.indexOf('  const EZ_CODES')).split(x + ': \'').length === 5) && /^    owner_key_init: \(\) => \['建立這台電腦的擁有者鑰匙/m.test(ws) && /await fingerAct\('owner_key_init', \{\}\)/.test(ws), 'reason: ez_ok_words_four_langs_and_card');
     }
     // 停機並封存：兩次確認 + 顯示後端給的 retention_days（不硬編 30）+ needs_recovery 顯示 operation_id
@@ -6169,6 +6169,85 @@ lateChecks.push((async () => {
     ok(ws.includes("h.source === 'site' || h.source === 'site_live'") && ws.includes("hsSiteProbe(c)") && ws.includes('不影響容器登記與管主機連線，仍可往下登記容器') && ws.includes('ez2_site_lifecycle_apply: (b) =>'), 'reason: hs_live_and_probe_wired');
   }
 })());
+// 結束 AIB(ebab8 12-03 16:20;aibd act aib_quit 回 202 {quitting:true}):沒有 aib_quit 不出、先說明再送、送出才畫「已結束」、錯了照實寫
+const aqChecks = (async () => {
+  const blk = (ws.split('  // 08de5 12-03 無終端機第 2 段')[1] || '').split('  // 新增視窗裡的重新登入')[0];
+  ok(blk.includes('const AQ_ACT') && blk.includes('function aqGo'), 'reason: aq_block_found');
+  const mkq = (acts, o, x) => {
+    const st = Object.assign({ seats: [], version: { version: '0.2.0-preview.15' }, setOpen: true }, o || {}), sent = [];
+    const c = vm.createContext(Object.assign({ S: st, lang: 'zh-TW', esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), render: () => {},
+      hasAct: (t) => acts.includes(t), OM_ST: 'owner_method_status', omHtml: () => '<i>OM</i>', omW: () => ({ set: '設定', setClose: '關閉' }),
+      isArch: (s) => s.state === 'archived', isLegacy: () => false, isStopped: (s) => s.run !== true, errText: (e) => 'E:' + ((e && e.code) || ''),
+      act: async (t, b) => { sent.push([t, b]); if (c.actErr) throw c.actErr; return c.reply === undefined ? { quitting: true } : c.reply; } }, x || {}));
+    vm.runInContext('const askLang = () => lang;\n//' + blk + '\nthis.F = { setBtn, setHtml, aqHtml, aqGone, aqGo, AQ_L };', c);
+    return { c, F: c.F, st, sent };
+  };
+  { const q = mkq([]); ok(q.F.setBtn() === '' && q.F.setHtml() === '' && q.F.aqHtml() === '', 'reason: aq_hidden_without_act'); }
+  { const q = mkq(['owner_method_status']); ok(q.F.setHtml().includes('<i>OM</i>') && !q.F.setHtml().includes('data-aqask'), 'reason: aq_settings_without_quit_unchanged'); }
+  const q = mkq(['aib_quit'], { seats: [{ run: true }, { run: true }, { run: false }, { run: true, state: 'archived' }] });
+  let h = q.F.setHtml();
+  ok(q.F.setBtn().includes('data-setopen="1"') && !h.includes('<i>OM</i>') && h.includes('data-aqask="1"') && h.includes('>結束 AIB<'), 'reason: aq_button_in_settings ' + h);
+  ok(h.includes('● 執行中') && h.includes('版本 0.2.0-preview.15') && h.includes('紀錄檔:AIB 資料夾裡的 aibd.log') && !h.includes('data-aqgo'), 'reason: aq_status_line ' + h);
+  { const q2 = mkq(['aib_quit'], { version: { version: '<b>', log_file: 'C:\\aib\\data\\aibd.log' } }); const h2 = q2.F.aqHtml(); ok(!h2.includes('版本') && h2.includes('紀錄檔:C:\\aib\\data\\aibd.log'), 'reason: aq_version_shape_and_log_file ' + h2); }
+  await q.F.aqGo(); ok(q.sent.length === 0, 'reason: aq_no_send_before_ask');
+  q.st.aq.ask = true; h = q.F.aqHtml();
+  { const d = h.slice(h.indexOf('<div class="dlgbg aqbg">')); // Andy 12-03 23:50:頁面自己的警告視窗,一窗說完(AIB 停、夥伴中斷、這一頁也會關、按捷徑再開),取消 / 確定結束
+    ok(d.startsWith('<div class="dlgbg aqbg"><div class="updlg aqdlg" role="alertdialog" aria-modal="true"') && d.includes('AIB 會停止,所有正在進行的夥伴都會中斷。') && d.includes('現在有 2 位夥伴在跑') && d.includes('<b>這個 AIB 頁面也會關閉。</b>') && d.includes('按桌面上的 AIB 捷徑') && d.includes('data-aqgo="1"') && d.includes('>取消<') && !/\b(alert|confirm)\(/.test(blk), 'reason: aq_second_step_says_what_stops ' + h); }
+  { const ca = mkq(['aib_quit']); ca.st.aq = { ask: true }; ok(ca.F.aqHtml().includes('aqdlg'), 'reason: aq_dialog_shown'); ca.st.aq.ask = false; await ca.F.aqGo(); ok(ca.sent.length === 0 && !ca.F.aqHtml().includes('aqdlg'), 'reason: aq_cancel_sends_nothing'); }
+  q.c.actErr = Object.assign(new Error('x'), { code: 'page_only' }); await q.F.aqGo(); h = q.F.aqHtml();
+  ok(q.sent.length === 1 && q.sent[0][0] === 'aib_quit' && JSON.stringify(q.sent[0][1]) === '{}' && h.includes('沒結束成:只有這台電腦上的 AIB 內建頁面能結束 AIB') && q.F.aqGone() === '' && h.includes('data-aqask'), 'reason: aq_refused_says_so ' + h);
+  // 6770f 待辦 13(c2f0b REVIEW-quitbtn N1 / N2):別的拒絕照 errText;送出後斷線(status 0)= 可能已結束,不寫「沒結束成」
+  q.c.actErr = Object.assign(new Error('x'), { code: 'busy_x', status: 409 }); q.st.aq.ask = true; await q.F.aqGo(); h = q.F.aqHtml();
+  ok(h.includes('沒結束成:E:busy_x'), 'reason: aq_other_refusal_plain ' + h);
+  q.c.actErr = Object.assign(new Error('x'), { code: 'offline', status: 0 }); q.st.aq.ask = true; await q.F.aqGo(); h = q.F.aqHtml(); q.st.aq.ended = false; q.st.aq.lost = false;
+  ok(h.includes('送出後沒收到回答,AIB 可能已經結束了') && !h.includes('沒結束成:E:offline') && q.F.aqGone() === '', 'reason: aq_lost_answer_may_have_quit ' + h);
+  q.c.actErr = null; q.c.reply = {}; q.st.aq.ask = true; await q.F.aqGo();
+  ok(q.F.aqGone() === '' && q.F.aqHtml().includes('回答不對'), 'reason: aq_odd_answer_not_done');
+  q.c.reply = undefined; q.st.aq.ask = true; await q.F.aqGo();
+  ok(q.sent.length === 5 && q.F.aqGone().includes('AIB 已結束,要再開請按桌面捷徑') && q.st.setOpen === false, 'reason: aq_done_banner ' + q.F.aqGone());
+  { const ks = Object.keys(q.F.AQ_L['zh-TW']).sort().join(); ok(['en', 'ja', 'ko'].every((l) => Object.keys(q.F.AQ_L[l]).sort().join() === ks), 'reason: aq_words_four_langs'); }
+  ok(ws.includes("if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); if (!Q.busy) { Q.ask = true; Q.err = ''; } render();") && ws.includes("if (x.closest('[data-aqgo]')) { await aqGo(); return; }") && ws.includes('${pvBar()}${aqGone()}${bootBar()}'), 'reason: aq_wired_click_and_banner');
+  { // 6770f A6(c2f0b FINDINGS-andywin-nowin A6,Andy 人眼):結束之後斷線不再同時寫「連不上 AIB(重試中)」;沒結束的斷線照舊
+    const i = ws.indexOf("      else if (e && e.status === 0) {"), line = ws.slice(i, ws.indexOf('\n', i));
+    const c = vm.createContext({ S: {} }); vm.runInContext('this.f = (e) => { if (false) {}\n' + line + '\n};', c);
+    c.S.aq = { done: true }; c.S.banner = 'x'; c.f({ status: 0 }); const gone = c.S.banner;
+    c.S.aq = { done: false }; c.f({ status: 0 }); const lost = c.S.banner;
+    c.S.aq = { lost: true }; c.S.banner = 'x'; c.f({ status: 0 }); const lost2 = c.S.banner;
+    { const ends = []; c.aqEnd = (o, m) => ends.push([o, m]); c.S.aq = { heard: 'quit' }; c.S.banner = 'x'; c.f({ status: 0 }); c.S.aq = { heard: 'maybe' }; c.f({ status: 0 });
+      ok(JSON.stringify(ends) === '[[true,false],[true,true]]' && c.S.banner === 'x' && ws.includes('if (S.aq && S.aq.heard && !S.aq.ended) aqEnd(true,'), 'reason: aq_heard_then_lost_ends_not_retrying ' + JSON.stringify(ends)); } // f163c M1
+    ok(i > 0 && gone === null && lost === '連不上 AIB(重試中)' && lost2 === null, 'reason: aq_done_no_reconnect_banner ' + gone + ' ' + lost + ' ' + lost2); // fc7f9 N1:送出後沒回答也不寫重試中
+  }
+  { // Andy 12-03 23:50:202 之後整頁換靜態卡、停掉所有計時與連線、試著關頁;同一台其他分頁收到後走同一條;取消不送、確定才送、202 後不再送
+    const mk = (net) => { const E = { bcs: [], posted: [], cleared: [], closed: 0, probes: 0, body: { innerHTML: '<old data-aqask="1">' } };
+      class BC { constructor(n) { this.n = n; E.bcs.push(this); } postMessage(m) { E.posted.push([this.n, m]); } }
+      const win = { fetch: (u) => { E.probes += 1; return net === 'down' ? Promise.reject(new Error('down')) : Promise.resolve({ ok: net !== '5xx', u, json: async () => ({ status: 'ok', quitting: net === 'quitting' }) }); }, close: () => { E.closed += 1; } };
+      const q = mkq(['aib_quit'], {}, { BroadcastChannel: BC, document: { body: E.body, title: '', querySelector: () => null }, window: win, setTimeout: (f) => { if (typeof f === 'function') f(); return 5; }, clearTimeout: (i) => E.cleared.push(i), clearInterval: (i) => E.cleared.push(i) });
+      return { q, E, win }; };
+    const A = mk(); A.q.st.aq = { ask: true }; await A.q.F.aqGo();
+    let fe = ''; try { await A.win.fetch('/api/v1/version'); fe = 'sent'; } catch (e) { fe = String(e.message); }
+    ok(A.q.sent.length === 1 && A.E.body.innerHTML.includes('<h1>AIB 已結束</h1>') && A.E.body.innerHTML.includes('可以關掉這個分頁;要再開請按桌面上的 AIB 捷徑') && !A.E.body.innerHTML.includes('data-aq') && A.E.closed === 1 && fe === 'aib_quit' && [1, 2, 3, 4, 5].every((i) => A.E.cleared.includes(i)), 'reason: aq_end_static_and_close ' + A.E.body.innerHTML + ' ' + fe + ' ' + A.E.cleared);
+    ok(A.E.posted.length === 1 && A.E.posted[0][0] === 'aib-quit' && A.E.posted[0][1] === 'quit', 'reason: aq_end_tells_other_tabs ' + JSON.stringify(A.E.posted));
+    await A.q.F.aqGo(); ok(A.q.sent.length === 1, 'reason: aq_no_send_after_202');
+    const tick0 = () => new Promise((r) => setImmediate(r));
+    const B = mk('down'); const lis = B.E.bcs.find((x) => typeof x.onmessage === 'function');
+    lis.onmessage({ data: 'other' }); await tick0(); const before = B.E.body.innerHTML; lis.onmessage({ data: 'quit' }); await tick0(); await tick0();
+    ok(before.includes('<old') && B.E.probes === 1 && B.E.body.innerHTML.includes('<h1>AIB 已結束</h1>') && B.E.closed === 1 && B.E.posted.length === 0 && B.q.sent.length === 0 && B.q.st.aq.ended === true, 'reason: aq_other_tab_ends_too ' + B.E.body.innerHTML);
+    // c2f0b L1:收到廣播先自己問 health,AIB 還答得到就不換卡(問 5 次)
+    // ebab8 12-04 00:16(f163c):health 說 quitting ⇒ 留 heard 繼續等;答得到又沒說 quitting ⇒ 清 heard、不換卡
+    const W = mk('quitting'); W.E.bcs.find((x) => typeof x.onmessage === 'function').onmessage({ data: 'quit' }); for (let i = 0; i < 60; i++) await tick0();
+    ok(W.E.probes === 15 && W.q.st.aq.heard === 'quit' && W.E.body.innerHTML.includes('<old') && !(W.q.st.aq && W.q.st.aq.ended), 'reason: aq_other_tab_waits_while_quitting ' + W.E.probes + ' ' + W.q.st.aq.heard);
+    const C = mk('up'); C.E.bcs.find((x) => typeof x.onmessage === 'function').onmessage({ data: 'quit' }); for (let i = 0; i < 20; i++) await tick0();
+    ok(C.E.probes === 1 && C.q.st.aq.heard === null && C.E.body.innerHTML.includes('<old') && C.E.closed === 0 && !(C.q.st.aq && C.q.st.aq.ended), 'reason: aq_other_tab_checks_aib_first ' + C.E.probes);
+    const D = mk('5xx'); D.E.bcs.find((x) => typeof x.onmessage === 'function').onmessage({ data: 'quit' }); await tick0(); await tick0();
+    ok(D.E.probes === 1 && D.E.body.innerHTML.includes('<h1>AIB 已結束</h1>'), 'reason: aq_other_tab_5xx_is_not_up ' + D.E.probes); // f163c N1
+    // f163c / c2f0b L1(ebab8 00:02):送出後沒收到回答 ⇒ 也換卡,照實寫「可能已經結束」、不關頁,告訴其他分頁 maybe;收方照 maybe 寫
+    const M = mk('down'); M.q.c.actErr = Object.assign(new Error('x'), { code: 'offline', status: 0 }); M.q.st.aq = { ask: true }; await M.q.F.aqGo();
+    ok(M.E.body.innerHTML.includes('<h1>AIB 可能已經結束</h1>') && M.E.body.innerHTML.includes('重新整理頁面看看') && M.E.closed === 0 && JSON.stringify(M.E.posted) === '[["aib-quit","maybe"]]' && M.q.F.aqGone() === '', 'reason: aq_lost_says_maybe_and_tells_tabs ' + M.E.body.innerHTML + JSON.stringify(M.E.posted));
+    const N = mk('down'); N.E.bcs.find((x) => typeof x.onmessage === 'function').onmessage({ data: 'maybe' }); await tick0(); await tick0();
+    ok(N.E.body.innerHTML.includes('<h1>AIB 可能已經結束</h1>') && N.E.closed === 0, 'reason: aq_other_tab_hears_maybe ' + N.E.body.innerHTML);
+    ok(ws.includes("render(); const c = document.querySelector('.aqdlg [data-aqno]'); if (c) c.focus(); return; }") && ws.includes('render(); if (Q.done) aqEnd(false);') && ws.includes("if (x.closest('[data-aqno]')) { if (S.aq) S.aq.ask = false; render(); return; }"), 'reason: aq_dialog_wired'); ok(ws.includes("if (e.key === 'Escape') { e.preventDefault(); S.aq.ask = false; render(); return; }"), 'reason: aq_dialog_esc_cancels');
+  }
+})();
 // ebab8 12-03 17:02(Andy 16:58 system:aibd 紅字):host_answer_kept 畫成淡色系統提示、寫哪一席可點;共同對話 @all 不叫醒管主機的夥伴、送出處一行
 const hkChecks = (async () => {
   const blk = (ws.split('  const pidOf = (p) =>')[1] || '').split('  function autoTag(p) {')[0];
@@ -6252,4 +6331,33 @@ const ftChecks = (async () => {
     ok(r1 === 'fell' && a1.textContent === '11-21 10:38' && r2 === undefined && a2.textContent === '2026-11-21 10:38:00 +08:00', 'reason: ft_tap_in_row_falls_through ' + [r1, a1.textContent, r2, a2.textContent]); }
   ok(ws.includes("const dayOf = (iso) => { const p = tparts(tMs(iso)); return p ? p.y + '-' + p.mo + '-' + p.d : ''; };"), 'reason: ft_day_fold_has_year');
 })();
-Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, hkChecks, ftChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
+const shortcutChecks = (async () => {
+  const a = ws.indexOf('  async function shortcutPair() {');
+  const b = ws.indexOf('  pvPass().then(shortcutPair)', a);
+  for (const [start, answer, want] of [
+    ['', null, ['submit']], ['cred', 'confirmed', ['status']],
+    ['cred', 'awaiting_confirmation', ['status']],
+    ['cred', 'revoked', ['status', 'drop', 'submit']],
+    ['cred', 'expired', ['status', 'drop', 'submit']],
+    ['cred', 401, ['status', 'drop', 'submit']],
+    ['cred', 503, ['status']],
+  ]) {
+    let cred = start;
+    const calls = [];
+    const c = vm.createContext({
+      SHORTCUT_PAIR: true, PREFILL: 'ABCD-EFGH', PAIRING: {}, S: {},
+      token: () => cred,
+      get: async (path) => {
+        assert.equal(path, '/api/v1/pair/status');
+        calls.push('status');
+        if (typeof answer === 'number') throw { status: answer };
+        return { state: answer };
+      },
+      dropToken: () => { calls.push('drop'); cred = ''; },
+      submitPair: async (code) => { assert.equal(code, 'ABCD-EFGH'); calls.push('submit'); },
+    });
+    await vm.runInContext(ws.slice(a, b) + '\nshortcutPair()', c);
+    ok(JSON.stringify(calls) === JSON.stringify(want), 'reason: shortcut_pair_' + (answer ?? 'new'));
+  }
+})();
+Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

@@ -92,6 +92,7 @@ async fn health_is_public_and_minimal() {
             "preview_update",
             "preview_updated",
             "preview_version",
+            "quitting",
             "started_at",
             "status",
             "version",
@@ -101,6 +102,8 @@ async fn health_is_public_and_minimal() {
     );
     assert_eq!(j["status"], "ok");
     assert_eq!(j["api_version"], "v1");
+    // 結束 AIB (12-04): one bool, nothing about who asked
+    assert!(j["quitting"].is_boolean(), "{j}");
     assert_eq!(j["version"], env!("CARGO_PKG_VERSION"));
     assert!(j["started_at"].as_u64().unwrap() > 1_700_000_000);
     let id = j["instance_id"].as_str().unwrap();

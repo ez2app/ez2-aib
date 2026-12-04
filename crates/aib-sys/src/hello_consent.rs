@@ -41,6 +41,7 @@ pub const OWNER_WINDOW_TITLE: &str = "AIB 正在請你確認本人 · 請看 Win
 /// own thread (which pumps its messages) until dropped.
 struct OwnerWindow {
     hwnd: isize,
+    foreground: bool,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -68,7 +69,7 @@ impl OwnerWindow {
     fn raise() -> Option<OwnerWindow> {
         // a rendezvous: the thread's send goes through only while this waits for it, so a window
         // made after the wait gave up is never left behind (3e53b REVIEW-pack2 L2)
-        let (tx, rx) = std::sync::mpsc::sync_channel::<isize>(0);
+        let (tx, rx) = std::sync::mpsc::sync_channel::<(isize, bool)>(0);
         let thread = std::thread::Builder::new()
             .name("aib-hello-owner".into())
             .spawn(move || {
@@ -80,8 +81,9 @@ impl OwnerWindow {
         #[allow(clippy::disallowed_methods)]
         let made = rx.recv_timeout(std::time::Duration::from_secs(5));
         match made {
-            Ok(h) if h != 0 => Some(OwnerWindow {
+            Ok((h, foreground)) if h != 0 => Some(OwnerWindow {
                 hwnd: h,
+                foreground,
                 thread: Some(thread),
             }),
             // it made no window and returns right after saying so
@@ -110,13 +112,14 @@ impl Drop for OwnerWindow {
 /// [`OwnerWindow`]'s thread: make the window, send its handle (0 when it failed), pump its
 /// messages until it is destroyed. Nobody to take the handle (the wait gave up): destroy the
 /// window and return. Returns the handle it made (tests).
-fn owner_thread(tx: &std::sync::mpsc::SyncSender<isize>) -> isize {
+fn owner_thread(tx: &std::sync::mpsc::SyncSender<(isize, bool)>) -> isize {
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, GetSystemMetrics,
-        RegisterClassW, SetForegroundWindow, TranslateMessage, MSG, SM_CXSCREEN, WNDCLASSW,
-        WS_CAPTION, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+        CreateWindowExW, DestroyWindow, DispatchMessageW, FlashWindowEx, GetForegroundWindow,
+        GetMessageW, GetSystemMetrics, RegisterClassW, SetForegroundWindow, TranslateMessage,
+        FLASHWINFO, FLASHW_TRAY, MSG, SM_CXSCREEN, WNDCLASSW, WS_CAPTION, WS_EX_TOPMOST, WS_POPUP,
+        WS_VISIBLE,
     };
     let wide = |s: &str| {
         s.encode_utf16()
@@ -155,17 +158,31 @@ fn owner_thread(tx: &std::sync::mpsc::SyncSender<isize>) -> isize {
             null(),
         )
     };
-    let sent = tx.send(hwnd as isize);
+
     if hwnd.is_null() {
+        let _ = tx.send((0, false));
         return 0;
     }
-    if sent.is_err() {
+    // SAFETY: hwnd belongs to this thread.
+    let raised = unsafe { SetForegroundWindow(hwnd) } != 0;
+    // SAFETY: this call takes no arguments and its returned handle is only compared.
+    let foreground = raised && unsafe { GetForegroundWindow() } == hwnd;
+    if !foreground {
+        let flash = FLASHWINFO {
+            cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+            hwnd,
+            dwFlags: FLASHW_TRAY,
+            uCount: 3,
+            dwTimeout: 0,
+        };
+        // SAFETY: the structure and own window remain live for this notification.
+        unsafe { FlashWindowEx(&flash) };
+    }
+    if tx.send((hwnd as isize, foreground)).is_err() {
         // SAFETY: the window this thread just made
         unsafe { DestroyWindow(hwnd) };
         return hwnd as isize;
     }
-    // SAFETY: our own window; Windows may refuse a background process the foreground
-    unsafe { SetForegroundWindow(hwnd) };
     // SAFETY: MSG is plain data; all-zero is a valid value
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     // SAFETY: (loop) this thread's own queue and a live MSG; ends at WM_QUIT (0) or an error (-1)
@@ -180,6 +197,10 @@ fn owner_thread(tx: &std::sync::mpsc::SyncSender<isize>) -> isize {
 
 /// Ask the owner now; blocks until Windows Hello answers. `Ok` only for a verified gesture.
 pub fn ask(reason: &str) -> Result<(), HelloError> {
+    ask_with_foreground(reason, |_| {})
+}
+
+fn ask_with_foreground(reason: &str, report: impl FnOnce(bool)) -> Result<(), HelloError> {
     if reason.is_empty() || reason.contains('\0') {
         return Err(HelloError::BadArg("prompt text"));
     }
@@ -187,6 +208,7 @@ pub fn ask(reason: &str) -> Result<(), HelloError> {
     let msg = HSTRING::from(reason);
     // lives until Windows answers: the Hello window belongs to it
     let owner = OwnerWindow::raise();
+    report(owner.as_ref().is_some_and(|window| window.foreground));
     // both arms are the same IAsyncOperation<UserConsentVerificationResult> (the interop
     // call takes its type from the first arm)
     let op = match &owner {
@@ -210,6 +232,18 @@ pub fn ask(reason: &str) -> Result<(), HelloError> {
 pub fn ask_until(reason: &str, limit: std::time::Duration) -> Result<(), HelloError> {
     let r = reason.to_string();
     run_limited(&WINDOW_OPEN, limit, move || ask(&r))
+}
+
+/// Like `ask_until`, reporting whether the AIB owner window took foreground before Hello opened.
+pub fn ask_until_with_foreground(
+    reason: &str,
+    limit: std::time::Duration,
+    report: impl FnOnce(bool) + Send + 'static,
+) -> Result<(), HelloError> {
+    let reason = reason.to_owned();
+    run_limited(&WINDOW_OPEN, limit, move || {
+        ask_with_foreground(&reason, report)
+    })
 }
 
 #[cfg(test)]
@@ -244,7 +278,7 @@ mod tests {
     #[test]
     fn a_window_nobody_waits_for_is_closed_by_its_thread() {
         use windows_sys::Win32::UI::WindowsAndMessaging::IsWindow;
-        let (tx, rx) = std::sync::mpsc::sync_channel::<isize>(0);
+        let (tx, rx) = std::sync::mpsc::sync_channel::<(isize, bool)>(0);
         drop(rx);
         // runs here, not on a thread: it must return by itself
         let h = owner_thread(&tx);

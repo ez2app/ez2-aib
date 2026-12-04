@@ -60,6 +60,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::repos::REGISTER,
     crate::gh_view::KIND,
     crate::seat_trust::TRUST,
+    crate::quit::KIND,
+    crate::log_tail::KIND,
     crate::seat_trust::UNTRUST,
     crate::drive_switch::TOGGLE,
     crate::drive_switch::STATUS,
@@ -735,6 +737,20 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(crate::messages::DONE) => return crate::messages::done(st, page, body).await,
         // N-workspace: the seat window's stop button
         Some(STOP) => return session_stop(st, page, body).await,
+        // 無終端機第 2 段 (3e53b M1): the page's 「結束 AIB」; AIB's own page only
+        Some(crate::quit::KIND) => {
+            return crate::quit::act(&page, held_as_user_page(&page).await);
+        }
+        // 無終端機第 2 段 (3e53b 16:10 point 4): the last lines of aibd.log, masked first
+        Some(crate::log_tail::KIND) => {
+            let data = st
+                .sessions
+                .private_dir()
+                .parent()
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or_default();
+            return crate::log_tail::act(data, held_as_user_page(&page).await).await;
+        }
         // N-workspace wave 2: add a seat (5d33a CHECKLIST B1: the built-in page only; a mode
         // other than safe needs this machine's switch, the same one dgrs input needs; off by
         // default)
