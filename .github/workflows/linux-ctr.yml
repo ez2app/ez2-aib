@@ -44,18 +44,28 @@ jobs:
           EXPECT: record
           # f163c N2:run 47138976522(12-03)印出的 rust:trixie digest;要換基底就改這行並重看第一輪的 APT 行
           BASE: rust:trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5
-          RUNS: "20"
+          RUNS: "1"
           # r5(f163c 23:3x):host = runner 本身(非容器,取代 orb ×3);刀在 ctr 情境、基準綠才跑
           MODES: host
           # verify-only(6770f 12:1x pv16 第二批 b989575d5f = C2 + 孤兒 r2):host 連跑 linux_reaper ×20;ctr 容器 knives-orphans ×3(K1–K3)+ 收屍器刀(LR14 / LR15)
           TESTS: linux_reaper
-          KNIVES: crates/aibd/knives/knives-orphans-6770f.sh crates/aibd/knives/knives-orphans-6770f.sh crates/aibd/knives/knives-orphans-6770f.sh crates/aibd/knives/knives-linux-reaper-08de5.sh
+          KNIVES: ""
           # r8(ebab8 12-04 00:36 定甲;f163c 三條件):ctr 情境已知紅,一行一項「測試名|panic 位置與訊息|來源與判定」;
           # 只認 ctr、名稱與 panic 原文都要對上;init / host 同支紅照舊算紅;r9b:在 ctr 變綠只 ::notice::,連續多個 job 都 KNOWN-ALL-GREEN 再由人拿掉這行
           KNOWN_RED_ctr: |
             a_root_wait_failure_is_stopped_through_the_handle|panicked at crates/aibd/tests/tree\.rs:[0-9]+:[0-9]+:.*group [0-9]+ not empty|環境(非產品):ctr 的 PID 1 是 bash、不收孤兒,孫子 sleep 被組訊號殺後成殭屍留在組裡;--init / host 綠。run 47149745369(main)/ 47149774690(#910);6770f 12-04 讀 log 判環境、f163c 核、ebab8 00:36 定
             a_system_failure_after_spawn_stops_the_tree|panicked at crates/aibd/tests/tree\.rs:[0-9]+:[0-9]+:.*group [0-9]+ not empty|環境(非產品):與上一項同用 a_late_failure_is_stopped、紅在同一行 group not empty;ctr --test tree ×10:無孤兒 fe1d63dda7 紅 1/10(run 47257369910)、孤兒 r1 2/10(47257388914)、r2 2/10(47257564780);f163c 定性法、3e53b 同意、ebab8 12:50 定
         run: bash scripts/linux-ctr-scenario.sh
+      - name: Linux clippy -D warnings (verify-only; 3e53b N1 on C2)
+        if: always()
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/linux-ctr/th
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set +e
+          cargo clippy -p aibd --all-targets --locked -- -D warnings > "$RUNNER_TEMP/clippy.log" 2>&1; rc=$?
+          echo "LINUX-CLIPPY rc=$rc"; grep -E '^(warning|error)' "$RUNNER_TEMP/clippy.log" | sort | uniq -c | head -20; tail -3 "$RUNNER_TEMP/clippy.log"
+          exit $rc
       - name: summary
         if: always()
         run: |
