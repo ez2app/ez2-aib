@@ -247,15 +247,16 @@ fn own_name(l: &str) -> Option<&str> {
 
 /// Are all the names on a [`OWN_MARK`] block's first line the platform's own (`platform`:
 /// the host's platform-domains, read whole; empty = none, and the block is refused)? A plain
-/// name is one of them or under one ([`crate::sitecreate::is_platform`]); a wildcard only
-/// `*.` right before one of them exactly (3e53b 21:46: `*.ez2.page`, never `*.*.ez2.page`,
-/// `*`, or a wildcard under a domain not on the list).
+/// name is on the list word for word (ebab8 23:2x on 3e53b N1: a name under a listed domain,
+/// `shop0123.ez2.page`, would take a tenant's traffic; the whole subdomain is only `*.`); a
+/// wildcard only `*.` right before a listed name exactly (3e53b 21:46: `*.ez2.page`, never
+/// `*.*.ez2.page`, `*`, or a wildcard under a domain not on the list).
 fn own_block_names(head: &str, platform: &[String]) -> bool {
     let names = head_names(head);
     !names.is_empty()
         && names.iter().all(|n| match n.strip_prefix("*.") {
             Some(rest) => !rest.contains('*') && platform.iter().any(|p| p == rest),
-            None => !n.contains('*') && crate::sitecreate::is_platform(n, platform),
+            None => !n.contains('*') && platform.iter().any(|p| p == n),
         })
 }
 
@@ -1103,12 +1104,15 @@ mod tests {
                 .contains(&("ez2page", "own_block_not_guarded")),
             "reason: own_not_guarded"
         );
-        // names: a wildcard only right under a listed domain; a list not read refuses all
+        // names: a wildcard only right under a listed domain; a plain name on the list word for
+        // word (ebab8 23:2x), never one under a listed domain; a list not read refuses all
         for (head, why) in [
             ("ez2.page, *.other.example {", "own_wild_unlisted"),
             ("ez2.page, *.*.ez2.page {", "own_wild_two_levels"),
             ("* {", "own_wild_bare"),
             ("ez2.page, shop.example {", "own_plain_unlisted"),
+            ("ez2.page, shop0123.ez2.page {", "own_plain_under_listed"),
+            ("www.ez2.page {", "own_www_unlisted"),
         ] {
             let g = f.replace("ez2.page, *.ez2.page {", head);
             assert!(
@@ -1117,6 +1121,34 @@ mod tests {
                 "reason: {why}"
             );
         }
+        // the list ebab8 23:2x set: both domains and their www names, each word for word
+        let list: Vec<String> = [
+            "ez2.page",
+            "www.ez2.page",
+            "andyimkt.com",
+            "www.andyimkt.com",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        let two = f.replace(
+            "ez2.page, *.ez2.page {",
+            "ez2.page, www.ez2.page, *.ez2.page, andyimkt.com, www.andyimkt.com {",
+        );
+        assert_eq!(
+            whats(&findings_full(&two, &[], None, &list)),
+            [],
+            "reason: own_listed_names_ok"
+        );
+        let sub = f.replace(
+            "ez2.page, *.ez2.page {",
+            "andyimkt.com, shop.andyimkt.com {",
+        );
+        assert!(
+            whats(&findings_full(&sub, &[], None, &list))
+                .contains(&("ez2page", "own_names_not_platform")),
+            "reason: own_plain_under_listed_andyimkt"
+        );
         let unread = findings_full(&f, &[], None, &[]);
         let w = whats(&unread);
         assert!(

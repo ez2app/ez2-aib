@@ -6,7 +6,7 @@
 # guard_blocks wraps every platform block but a live own domain's and leaves guarded ones alone. SH14-SH23 (3e53b
 # e17b31fbf3 M1 / L2): a live own domain's block is left out only under the names the tables give it (domain, or
 # domain and www.domain), a code given twice is not; braces inside the route never close it early or stay open.
-# OW1-OW8 (6770f 12-04, ANS-s6-platform-block, ebab8 21:45 / 21:47, 3e53b 21:46): a block under `# ez2:own <name>`
+# OW1-OW8, OW13 (6770f 12-04, ANS-s6-platform-block, ebab8 21:45 / 21:47 / 23:2x, 3e53b 21:46): a block under `# ez2:own <name>`
 # is the platform's own: guarded shape required, every name on the platform list (a wildcard only *.<listed>),
 # never unmarked; a customer's wildcard stays refused; edge domain add sees its names; a block never runs into it.
 # Each knife, put in, must turn its test red. Run from the repo root.
@@ -141,8 +141,11 @@ sh '            if !own_ok {' \
 sh "            Some(rest) => !rest.contains('*') && platform.iter().any(|p| p == rest)," \
    "            Some(rest) => crate::sitecreate::is_platform(rest, platform)," a_platform_block_of_our_own_is_read_with_its_mark
 # OW6 a plain name off the platform list is let through
-sh "            None => !n.contains('*') && crate::sitecreate::is_platform(n, platform)," \
+sh "            None => !n.contains('*') && platform.iter().any(|p| p == n)," \
    "            None => !n.contains('*')," a_platform_block_of_our_own_is_read_with_its_mark
+# OW13 a plain name under a listed domain is let through (ebab8 23:2x: word for word only)
+sh "            None => !n.contains('*') && platform.iter().any(|p| p == n)," \
+   "            None => !n.contains('*') && crate::sitecreate::is_platform(n, platform)," a_platform_block_of_our_own_is_read_with_its_mark
 # OW7 edge domain add does not see the platform block's names
 cl edge.rs '        if line.starts_with(crate::shield::OWN_MARK) {' \
    '        if false && line.starts_with(crate::shield::OWN_MARK) {' edge::tests::add_refusals
