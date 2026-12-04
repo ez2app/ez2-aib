@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+# rust (Linux) ctr:aibd 的 Linux 行程樹測試在「普通容器」(PID 1 是 bash、不是 init;非 root)與 docker --init 對照裡各跑 3 次。
+# 為什麼:#910 reaper 與信橋的 Linux 結論過去只靠一台測試機,它磁碟一緊整條線就停;這格把同一個情境搬到 GitHub 的 ubuntu runner。
+# 腳本:scripts/linux-ctr-scenario.sh(90856;3e53b 審 r2 可 0/0/0/0,REVIEW-linux-ctr-scenario-90856-3e53b-1203)。
+#   - 測 linux_reaper / seat_bridge_dgrs / seat_send_redeliver_dgrs(TESTS 可覆寫);頭裡沒有的印 SKIP-ABSENT + ::warning::,不算綠。
+#   - EXPECT=record:只記錄、rc 0(#910 與信橋還沒進 main 前用);兩者進 main 後改 green,紅就紅。
+#   - KNOWN_RED_ctr(r8):ctr 情境的已知紅清單(r9 起摘要第一行改 OK / RED,見下一行)。
+#   - r9b:名單項是「可能紅」—— 同 job ctr 全綠 KNOWN-ALL-GREEN、有紅有綠 KNOWN-MIXED,都只 ::notice::、不計 OK / RED;摘要第一行三項全 0 才 OK,否則 RED + 非 0 項。
+#   - 不是必過格;不動 aibd.yml。
+# 安全(3e53b M1):checkout 不留權杖(persist-credentials: false),腳本前置還會再查 .git/config;
+#   權限只 contents: read;不用 pull_request_target;src 唯讀掛進容器、只有 fetch 連網。
+# 觸發:動到 aibd / aib-sys / 這兩個檔的 PR;推到 verify/linux-ctr/** 的驗證分支(某顆頭 + 這兩個檔);手動。
+name: linux-ctr
+on:
+  pull_request:
+    paths:
+      - "crates/aibd/**"
+      - "crates/aib-sys/**"
+      - "scripts/linux-ctr-scenario.sh"
+      - ".github/workflows/linux-ctr.yml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+  push:
+    branches: ["verify/linux-ctr/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: true
+jobs:
+  ctr:
+    name: rust (Linux) ctr
+    runs-on: ubuntu-latest
+    # 估 18–30 分(冷編 aibd 兩支測試 + 2 情境 × 3 次);60 分是上限不是預期
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: container + host scenario (ctr, --init, host; 3 runs each) + knives
+        env:
+          SRC: ${{ github.workspace }}
+          EXPECT: record
+          # f163c N2:run 47138976522(12-03)印出的 rust:trixie digest;要換基底就改這行並重看第一輪的 APT 行
+          BASE: rust:trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5
+          RUNS: "10"
+          # r5(f163c 23:3x):host = runner 本身(非容器,取代 orb ×3);刀在 ctr 情境、基準綠才跑
+          MODES: host
+          # verify-only:the_seat_starts_with_no_signal_blocked 在 host 的底率,orphans r2 9954563844 with the gh_view test fix
+          TESTS: linux_reaper
+          KNIVES: ""
+          # r8(ebab8 12-04 00:36 定甲;f163c 三條件):ctr 情境已知紅,一行一項「測試名|panic 位置與訊息|來源與判定」;
+          # 只認 ctr、名稱與 panic 原文都要對上;init / host 同支紅照舊算紅;r9b:在 ctr 變綠只 ::notice::,連續多個 job 都 KNOWN-ALL-GREEN 再由人拿掉這行
+          KNOWN_RED_ctr: |
+            a_root_wait_failure_is_stopped_through_the_handle|panicked at crates/aibd/tests/tree\.rs:[0-9]+:[0-9]+:.*group [0-9]+ not empty|環境(非產品):ctr 的 PID 1 是 bash、不收孤兒,孫子 sleep 被組訊號殺後成殭屍留在組裡;--init / host 綠。run 47149745369(main)/ 47149774690(#910);6770f 12-04 讀 log 判環境、f163c 核、ebab8 00:36 定
+            a_system_failure_after_spawn_stops_the_tree|panicked at crates/aibd/tests/tree\.rs:[0-9]+:[0-9]+:.*group [0-9]+ not empty|環境(非產品):與上一項同用 a_late_failure_is_stopped、紅在同一行 group not empty;ctr --test tree ×10:無孤兒 fe1d63dda7 紅 1/10(run 47257369910)、孤兒 r1 2/10(47257388914)、r2 2/10(47257564780);f163c 定性法、3e53b 同意、ebab8 12:50 定
+        run: bash scripts/linux-ctr-scenario.sh
+      - name: summary
+        if: always()
+        run: |
+          f="$RUNNER_TEMP/linux-ctr/summary.txt"
+          { echo '### rust (Linux) ctr'; echo '```'; if [ -s "$f" ]; then cat "$f"; else echo "(no summary: stopped before the test runs; see the step log)"; fi; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
