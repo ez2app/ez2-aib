@@ -182,9 +182,12 @@ pub fn guest(text: &str, vm: bool, host_milli: u64) -> Option<Guest> {
     };
     let mut disk = 0u64;
     for (k, v) in &kv {
+        let numbered = |p: &str| k.strip_prefix(p).is_some_and(|n| n.parse::<u8>().is_ok());
+        // unused volumes, EFI and TPM state sit on the pool too (f163c hostread L2)
         let volume = *k == "rootfs"
-            || k.strip_prefix("mp")
-                .is_some_and(|n| n.parse::<u8>().is_ok())
+            || numbered("mp")
+            || numbered("unused")
+            || (vm && (*k == "efidisk0" || *k == "tpmstate0"))
             || (vm
                 && ["scsi", "virtio", "sata", "ide"]
                     .iter()
@@ -435,13 +438,20 @@ fn read_pve(host_milli: u64) -> PveRead {
     let spawned = std::thread::Builder::new()
         .name("hostread-pve".into())
         .spawn(move || {
+            // the flag is cleared however the read ends, a panic included (f163c hostread N1)
+            struct Clear;
+            impl Drop for Clear {
+                fn drop(&mut self) {
+                    PVE_READING.store(false, Ordering::SeqCst);
+                }
+            }
+            let _clear = Clear;
             let got = guests_in(Path::new(LXC), false, host_milli).and_then(|mut g| {
                 g.extend(guests_in(Path::new(QEMU), true, host_milli)?);
                 Some(g)
             });
             let storage = fs::read_to_string(STORAGE).ok().and_then(|t| local_lvm(&t));
             let _ = tx.send(got.map(|g| (g, storage)));
-            PVE_READING.store(false, Ordering::SeqCst);
         });
     if spawned.is_err() {
         PVE_READING.store(false, Ordering::SeqCst);
@@ -489,14 +499,15 @@ fn lvs(target: &str) -> Option<(u64, u32, u32)> {
     lines.next().is_none().then(|| lvs_pool(one))?
 }
 
-/// One new site: START's memory and CPU, the template's root disk (the clone's size), or
-/// `None` when there is not exactly one template on the pool.
+/// One new site: START's memory and CPU on the root disk of the template a site is cloned
+/// from ([`aib_cloud::site::TEMPLATE_CT`]); other templates are not looked at (f163c hostread
+/// L1). `None` when that template is not there, not a template, or has no disk on the pool.
 pub fn start_ask(guests: &[(u32, Option<Guest>)]) -> Option<Ask> {
-    let mut tpl = guests.iter().filter_map(|(_, g)| g.filter(|g| g.template));
-    let t = tpl.next()?;
-    if tpl.next().is_some() || t.disk == 0 {
-        return None;
-    }
+    let t = guests
+        .iter()
+        .find(|(id, _)| *id == aib_cloud::site::TEMPLATE_CT)?
+        .1
+        .filter(|g| g.template && g.disk > 0)?;
     let l = aib_cloud::site::Limits::START;
     Some(Ask {
         mem_bytes: u64::from(l.memory_mb) * 1024 * 1024,
@@ -655,7 +666,7 @@ mod tests {
     #[test]
     fn guests_count_at_their_worst_and_only_on_the_pool() {
         let ct = "arch: amd64\ncores: 2\ncpulimit: 2\nmemory: 1024\n\
-                  rootfs: local-lvm:vm-115-disk-0,size=16G\n\
+                  rootfs: local-lvm:vm-115-disk-0,size=16G\nunused0: local-lvm:vm-115-disk-9,size=2G\n\
                   mp0: /srv/share,mp=/share\nmp1: other-store:vm-115-disk-1,size=100G\n\
                   [snap1]\nmemory: 99999\n";
         assert_eq!(
@@ -663,20 +674,22 @@ mod tests {
             Some(Guest {
                 mem: GIB,
                 cpu: 2000,
-                disk: 16 * GIB,
+                disk: 18 * GIB,
                 template: false
             }),
             "reason: bind_mount_zero_other_store_not_counted"
         );
         let unsure = "memory: 1024\nrootfs: local-lvm:vm-1-disk-0,size=16 G\n";
         assert_eq!(guest(unsure, false, HOST), None, "reason: size_unread");
-        let vm = "cores: 2\nsockets: 2\nmemory: 2048\nscsi0: local-lvm:vm-200-disk-0,size=32G\nide2: none,media=cdrom\n";
+        let vm = "cores: 2\nsockets: 2\nmemory: 2048\nscsi0: local-lvm:vm-200-disk-0,size=32G\nide2: none,media=cdrom\n\
+                  efidisk0: local-lvm:vm-200-disk-1,efitype=4m,size=4M\n\
+                  tpmstate0: local-lvm:vm-200-disk-2,size=4M\n";
         assert_eq!(
             guest(vm, true, HOST),
             Some(Guest {
                 mem: 2 * GIB,
                 cpu: 4000,
-                disk: 32 * GIB,
+                disk: 32 * GIB + 8 * 1024 * 1024,
                 template: false
             }),
             "reason: vm_cores_times_sockets"
@@ -687,7 +700,7 @@ mod tests {
         let all = [(115, g(ct)), (101, g(ct)), (900, g(tpl))];
         assert_eq!(
             handed(&all, &platform),
-            (Some(GIB), Some(2000), Some(16 * GIB)),
+            (Some(GIB), Some(2000), Some(18 * GIB)),
             "reason: platform_and_template_not_summed"
         );
         let bad = [(115, g(ct)), (116, None)];
@@ -878,9 +891,9 @@ mod tests {
         assert_eq!(ask.mem_bytes, GIB);
         assert_eq!(ask.cpu_milli, 2000);
         assert_eq!(
-            start_ask(&[(900, t(8 * GIB, true)), (901, t(8 * GIB, true))]),
-            None,
-            "reason: two_templates"
+            start_ask(&[(900, t(8 * GIB, true)), (901, t(32 * GIB, true))]).map(|a| a.disk_bytes),
+            Some(8 * GIB),
+            "reason: other_template_ignored"
         );
         assert_eq!(
             start_ask(&[(115, t(16 * GIB, false))]),

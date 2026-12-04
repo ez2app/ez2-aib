@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# HR1-HR12 (6770f 12-05, SPEC-hostcap-reader r2; 3e53b r0 L1-L3 / N1, r1 N2, r2 L1 / N1; ebab8 01:10 / 01:15): the host
+# HR1-HR14 (6770f 12-05, SPEC-hostcap-reader r2; 3e53b r0 L1-L3 / N1, r1 N2, r2 L1 / N1; ebab8 01:10 / 01:15): the host
 # capacity read and its note. A dangling link is no absent policy; a policy file others can write refuses; the note is
 # one line per stop per ten minutes, never through a link, a folder others can write or past its size; platform CTs are
 # not summed; a stuck /etc/pve read is noted as such; the plan stops with one word and no detail. Each knife must turn
@@ -61,3 +61,11 @@ hr $'        || m.mode() & 0o022 != 0\n        || m.len() > NOTE_MAX' \
 hr '    if m.len() > 4096 {' \
    '    if false && m.len() > 4096 {' \
    a_dangling_link_is_no_absent_policy
+# HR13 (f163c hostread L1) a new site is sized by any template, not the one it is cloned from
+hr '        .find(|(id, _)| *id == aib_cloud::site::TEMPLATE_CT)?' \
+   $'        .filter(|(_, g)| g.is_some_and(|g| g.template))\n        .last()?' \
+   a_stuck_read_is_noted_as_such_and_a_new_site_is_the_template_s_size
+# HR14 (f163c hostread L2) an unused volume on the pool is not counted
+hr '            || numbered("unused")' \
+   '            || (false && numbered("unused"))' \
+   guests_count_at_their_worst_and_only_on_the_pool
