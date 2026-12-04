@@ -275,6 +275,13 @@ async fn run() -> ExitCode {
     if let Some(exe) = platform::reaper::own_exe() {
         platform::reaper::use_exe(exe);
     }
+    // pv16 (3e53b RULING-pv16-orphans 題 3 甲): said once at start; nothing else changes
+    #[cfg(target_os = "linux")]
+    if std::process::id() == 1 {
+        tracing::warn!(
+            "aibd is PID 1 with no init: what stopped seats leave behind is never reaped; start the container with --init"
+        );
+    }
     let cfg = match Config::from_lookup(|k| std::env::var(k).ok(), platform::default_data_dir()) {
         Ok(c) => c,
         Err(e) => {
@@ -352,6 +359,20 @@ fn selfcheck(json: bool) -> ExitCode {
         std::env::consts::OS,
     ));
     rows.push(aibd::selfcheck::web_live_row(aibd::static_files::WEB_LIVE));
+    // pv16 (3e53b RULING-pv16-orphans 題 2 / 3 甲): after the check tree above, since the
+    // probe makes this process the child subreaper
+    #[cfg(target_os = "linux")]
+    let reaper_probe = Some(platform::reaper::probe());
+    #[cfg(not(target_os = "linux"))]
+    let reaper_probe = None;
+    rows.push(aibd::selfcheck::seat_reaper_row(
+        std::env::consts::OS,
+        reaper_probe,
+    ));
+    rows.push(aibd::selfcheck::pid1_row(
+        std::env::consts::OS,
+        std::fs::read_to_string("/proc/1/comm").ok().as_deref(),
+    ));
     if json {
         println!("{}", aibd::selfcheck::render_json(&rows));
     } else {
