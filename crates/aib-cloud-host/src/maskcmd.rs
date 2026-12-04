@@ -248,6 +248,10 @@ fn apply(name: &str, rootfs: &str) -> Result<usize, String> {
             return Err(format!("{} not prepared", p.display()));
         }
     }
+    // b-2: prepared by an older binary (before the update's prepare-all), the pressure
+    // covers are skipped and said; everything else is still covered
+    let psi0 = state.join("psi0");
+    let psi0 = psi0.exists().then_some(psi0);
 
     let mut made = 0;
     // the CT's own user-namespace limit, while /proc/sys can still be written (see
@@ -280,6 +284,16 @@ fn apply(name: &str, rootfs: &str) -> Result<usize, String> {
     }
     for rel in mask::EXTRA_HIDE {
         cover(rel, None);
+    }
+    match &psi0 {
+        Some(p) => {
+            for name in mask::PROC_PSI {
+                cover(&format!("proc/{name}"), Some(p.as_path()));
+            }
+        }
+        None => {
+            first_failure.get_or_insert(format!("{}/psi0 not prepared", state.display()));
+        }
     }
     match first_failure {
         None => Ok(made),
@@ -325,7 +339,8 @@ fn prepare_from(ct: u32, base: &Path, conf_dir: &Path, host: &str) -> Result<usi
     dir_mode(&empty)?;
     file(&new.join("none"), "")?;
     file(&new.join("cpuinfo"), &text)?;
-    n += 2;
+    file(&new.join("psi0"), mask::PSI_ZERO)?;
+    n += 3;
     let cpu = new.join("cpu");
     fs::create_dir(&cpu).map_err(|e| at(&cpu, e))?;
     dir_mode(&cpu)?;
@@ -421,6 +436,9 @@ fn expected_covers(root: &Path) -> Vec<(String, &'static str)> {
     }
     for rel in mask::EXTRA_HIDE {
         add(rel, None);
+    }
+    for name in mask::PROC_PSI {
+        add(&format!("proc/{name}"), Some("psi0"));
     }
     want
 }
@@ -717,7 +735,36 @@ mod tests {
         fs::write(root.join("proc/cpuinfo"), "x").unwrap();
         fs::write(root.join("proc/mdstat"), "x").unwrap();
         std::os::unix::fs::symlink("/", root.join("proc/kcore")).unwrap();
+        fs::create_dir_all(root.join("proc/pressure")).unwrap();
+        for f in ["io", "memory", "cpu"] {
+            fs::write(root.join("proc/pressure").join(f), "x").unwrap();
+        }
         let got = expected_covers(&root);
+        // b-2: the pressure points come last, so a CT measured "not masked" at one of them
+        // has every other point covered (f163c N1)
+        let n = got.len();
+        assert_eq!(
+            got[n - 2..]
+                .iter()
+                .map(|(p, k)| (p.as_str(), *k))
+                .collect::<Vec<_>>(),
+            [
+                ("/proc/pressure/io", "psi0"),
+                ("/proc/pressure/memory", "psi0")
+            ],
+            "reason: psi_last {got:?}"
+        );
+        // b-2: host-wide io and memory pressure covered by the zero text; cpu is the CT's own
+        assert!(
+            got.contains(&("/proc/pressure/io".to_owned(), "psi0"))
+                && got.contains(&("/proc/pressure/memory".to_owned(), "psi0")),
+            "reason: psi_expected {got:?}"
+        );
+        assert!(
+            !got.iter()
+                .any(|(p, _)| p == "/proc/pressure/cpu" || p == "/proc/pressure"),
+            "reason: psi_cpu_left {got:?}"
+        );
         assert!(got.contains(&("/proc/cpuinfo".to_owned(), "cpuinfo")));
         assert!(got.contains(&("/sys/devices/system/cpu".to_owned(), "cpu")));
         assert!(got.contains(&("/sys/firmware".to_owned(), "empty")));
@@ -753,6 +800,7 @@ mod tests {
             (live.join("cpu"), 0o755),
             (live.join("none"), 0o644),
             (live.join("cpuinfo"), 0o644),
+            (live.join("psi0"), 0o644),
         ] {
             let mode = fs::metadata(&p).unwrap().permissions().mode() & 0o7777;
             assert_eq!(mode, want, "{}", p.display());
@@ -760,6 +808,11 @@ mod tests {
         assert!(!fs::read_to_string(live.join("cpuinfo"))
             .unwrap()
             .contains("Real CPU"));
+        assert_eq!(
+            fs::read_to_string(live.join("psi0")).unwrap(),
+            aib_cloud::mask::PSI_ZERO,
+            "reason: psi0_zero"
+        );
         // a second start rebuilds: nothing of the last one stays, no .new / .old left
         fs::write(live.join("stale"), "x").unwrap();
         prepare_from(131, &base, &conf, host).unwrap();

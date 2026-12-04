@@ -67,6 +67,19 @@ pub fn has_hook_line(conf: &str) -> bool {
 
 /// The code of a `still_masked` refusal (`mask_userns_open: …` → `mask_userns_open`); any
 /// other text is `mask_unchecked`.
+/// The measure's answer is "`/proc/pressure/<f>` has nothing over it" and nothing else.
+fn psi_only_uncovered(measured: &str) -> bool {
+    measured
+        .trim()
+        .strip_prefix("NOT MASKED /proc/pressure/")
+        .and_then(|rest| rest.strip_suffix(" is not covered"))
+        .is_some_and(|f| {
+            mask::PROC_PSI
+                .iter()
+                .any(|p| p.strip_prefix("pressure/") == Some(f))
+        })
+}
+
 fn code_of(why: &str) -> &'static str {
     let head = why.split(':').next().unwrap_or("");
     mask::FAIL_CODES
@@ -101,6 +114,13 @@ pub fn check(runner: &mut impl Runner, ct: u32, conf: Option<&str>) -> Verdict {
         .and_then(|n| n.parse::<usize>().ok())
         .filter(|n| *n > 0);
     let Some(covers) = covers else {
+        // b-2: only a pressure file with nothing over it (the first point measured that
+        // fails) is its own code: the CT ran through the update and needs a restart. Covered
+        // by something else (lxcfs over ours) or covered writable stays mask_not_masked: a
+        // restart would not fix it (f163c / 3e53b L1)
+        if psi_only_uncovered(&measured) {
+            return Verdict::Fail("mask_psi_open");
+        }
         return Verdict::Fail("mask_not_masked");
     };
     match crate::sitemaskcmd::still_masked(runner, ct) {
@@ -500,6 +520,37 @@ mod tests {
             check(&mut h, 123, Some(&conf(true))),
             Verdict::Fail("mask_not_masked"),
             "reason: not_masked"
+        );
+        let mut h = host(
+            "status: running\n",
+            "NOT MASKED /proc/pressure/io is not covered\n",
+            "refused\n",
+        );
+        assert_eq!(
+            check(&mut h, 123, Some(&conf(true))),
+            Verdict::Fail("mask_psi_open"),
+            "reason: psi_open"
+        );
+        for other in [
+            "NOT MASKED /proc/pressure/io is not covered by lxcfs\n",
+            "NOT MASKED /proc/pressure/memory is covered writable\n",
+        ] {
+            let mut h = host("status: running\n", other, "refused\n");
+            assert_eq!(
+                check(&mut h, 123, Some(&conf(true))),
+                Verdict::Fail("mask_not_masked"),
+                "reason: psi_covered_by_other {other}"
+            );
+        }
+        let mut h = host(
+            "status: running\n",
+            "NOT MASKED /proc/mdstat is not covered (/proc/pressure/io too)\n",
+            "refused\n",
+        );
+        assert_eq!(
+            check(&mut h, 123, Some(&conf(true))),
+            Verdict::Fail("mask_not_masked"),
+            "reason: other_first_not_psi"
         );
         let mut h = host("status: running\n", "ok 40\n", "made\n");
         assert_eq!(

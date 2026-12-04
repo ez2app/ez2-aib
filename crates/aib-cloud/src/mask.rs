@@ -134,6 +134,15 @@ pub const PROC_HIDE: &[&str] = &[
     "zoneinfo",
 ];
 
+/// Under `/proc`, the pressure files lxcfs hands through from the whole host (3e53b
+/// ANS-tenant-aware-leaks b-2, ebab8 21:18: three CTs read `pressure/io` totals rising
+/// together): covered by [`PSI_ZERO`], not an empty file, so a program that reads them still
+/// parses. `pressure/cpu` is left alone: lxcfs gives each CT its own.
+pub const PROC_PSI: &[&str] = &["pressure/io", "pressure/memory"];
+
+/// What a CT reads in each of [`PROC_PSI`]: the kernel's shape, nothing waiting, ever.
+pub const PSI_ZERO: &str = "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n";
+
 /// The line in a container's configuration that runs the mask when it starts. It names
 /// a wrapper, not the binary: the runtime treats a hook that is missing, that an older
 /// binary does not know, or that hangs, as a failed start (33e28, measured 11-10) — and
@@ -208,12 +217,15 @@ pub fn book_read(text: &str) -> Option<Vec<(u32, String)>> {
 }
 
 /// The codes a `fail` result carries.
-pub const FAIL_CODES: [&str; 5] = [
+pub const FAIL_CODES: [&str; 6] = [
     "ct_missing",
     "hook_missing",
     "mask_not_masked",
     "mask_userns_open",
     "mask_unchecked",
+    // b-2: a pressure file ([`PROC_PSI`]) is not covered — every other cover is; a CT that
+    // ran through the update keeps its old covers until it restarts
+    "mask_psi_open",
 ];
 
 /// Before the host starts its guests (`Before=pve-guests.service`), the files the hook mounts
