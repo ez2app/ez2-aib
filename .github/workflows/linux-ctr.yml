@@ -60,12 +60,15 @@ jobs:
           CARGO_INCREMENTAL: "0"
           RUSTFLAGS: "-D warnings"
         run: |
+          set +e   # 90856:shell 預設 bash -e,第一次刀檔 rc≠0 就整步中止、什麼都沒印(run 47254649083)
+          fail=0
           for i in 1 2 3; do
             bash crates/aibd/knives/knives-orphans-6770f.sh > "$RUNNER_TEMP/ko-$i.log" 2>&1; rc=$?
             echo "HOST-KNIFE-RUN $i rc=$rc"; grep -E '^KNIFE |SKIP|KNIVES' "$RUNNER_TEMP/ko-$i.log" | sed 's/^/    /'
-            [ $rc -eq 0 ] || tail -30 "$RUNNER_TEMP/ko-$i.log"
+            [ $rc -eq 0 ] || { fail=1; tail -60 "$RUNNER_TEMP/ko-$i.log"; }
             git status --porcelain | head -3
           done
+          exit $fail
       - name: summary
         if: always()
         run: |
