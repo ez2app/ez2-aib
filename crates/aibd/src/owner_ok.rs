@@ -1145,6 +1145,11 @@ pub trait WindowGate: Send + Sync {
     fn wait(&self) -> Option<std::time::Duration> {
         None
     }
+    /// How many windows may open now, and the next two moments one may (from now); none when
+    /// the gate does not count windows.
+    fn plan(&self) -> Option<(usize, Vec<std::time::Duration>)> {
+        None
+    }
 }
 
 impl WindowGate for crate::pairing::Pairing {
@@ -1156,6 +1161,9 @@ impl WindowGate for crate::pairing::Pairing {
     }
     fn wait(&self) -> Option<std::time::Duration> {
         self.touch_wait()
+    }
+    fn plan(&self) -> Option<(usize, Vec<std::time::Duration>)> {
+        Some(self.touch_plan())
     }
     fn closed(&self, yes: bool) {
         self.window_closed(yes)
@@ -1345,7 +1353,30 @@ pub fn retry_at() -> Option<u64> {
 /// real reason, and for `pair_touch_limited` the time to try again (0eed7 pv7 L: it said "cannot
 /// be asked on this machine yet").
 pub fn refusal(why: &'static str) -> serde_json::Value {
-    refusal_at(why, retry_at())
+    let mut v = refusal_at(why, retry_at());
+    // (matches!: knife TL5 anchors refusal_at's own limited check, kept unique); the plan is
+    // read only for this refusal, as before
+    if matches!(why, "pair_touch_limited") {
+        if let Some(plan) = touch_plan() {
+            with_plan(&mut v, &plan);
+        }
+    }
+    v
+}
+
+/// [`Owner::touch_plan`] of this aibd's owner; none before it is set up.
+pub fn touch_plan() -> Option<(usize, Vec<u64>)> {
+    OWNER.get().and_then(|o| o.touch_plan())
+}
+
+/// fc7f9 FINDING-seatopen-403 5–6: `remaining` windows now and the next moments one may open
+/// (`next_at` epoch seconds), so the page says "18:16 one, 18:21 another" and how many are left
+/// before the button is pressed, not after.
+pub(crate) fn with_plan(v: &mut serde_json::Value, plan: &(usize, Vec<u64>)) {
+    // c2f0b on 9778bccc3f M1 / L2: no clock words here (they ran `date`, which Windows does
+    // not have, twice per owner-check read); the page writes next_at in its own local time
+    v["remaining"] = serde_json::json!(plan.0);
+    v["next_at"] = serde_json::json!(plan.1);
 }
 
 pub(crate) fn refusal_at(why: &'static str, at: Option<u64>) -> serde_json::Value {
@@ -1540,6 +1571,17 @@ impl Owner {
 
     fn slots(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, Slot>> {
         self.slots.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// [`touch_plan`] for this owner: the gate's plan on its clock, rounded up to the second.
+    pub fn touch_plan(&self) -> Option<(usize, Vec<u64>)> {
+        let (left, next) = self.gate.plan()?;
+        let now = (self.clock)();
+        let at = next
+            .iter()
+            .map(|w| now + w.as_secs() + u64::from(w.subsec_nanos() > 0))
+            .collect();
+        Some((left, at))
     }
 
     /// [`retry_at`] for this owner: its clock plus the gate's wait, rounded up to the second.
@@ -3409,6 +3451,24 @@ mod tests {
         );
         // and when it fits again: ten minutes after the first of the three (0eed7 pv7 L)
         let at = o.retry_at().expect("reason: limit_no_retry");
+        // fc7f9 FINDING-seatopen-403 5–6: none left now and the next two moments, on the owner's
+        // clock, and the refusal carries them
+        let (left, next) = o.touch_plan().expect("reason: limit_no_plan");
+        assert_eq!(left, 0, "reason: limit_plan_left");
+        assert!(
+            next.len() == 2
+                && next
+                    .iter()
+                    .all(|n| (20_000 + 590..=20_000 + 601).contains(n)),
+            "reason: limit_plan_next {next:?}"
+        );
+        let mut vp = refusal_at("pair_touch_limited", Some(at));
+        with_plan(&mut vp, &(left, next.clone()));
+        assert_eq!(
+            (vp["remaining"].clone(), vp["next_at"].clone()),
+            (serde_json::json!(0), serde_json::json!(next)),
+            "reason: limit_plan_shown {vp}"
+        );
         assert!(
             (20_000 + 590..=20_000 + 600).contains(&at),
             "reason: limit_retry_at {at}"

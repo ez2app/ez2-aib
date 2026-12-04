@@ -440,6 +440,52 @@ fn limit_wait(asks: &VecDeque<Instant>, now: Instant) -> Option<Duration> {
     }
     ends.into_iter().max().map(|end| end - now)
 }
+/// What the 3 in 10 minutes / 6 an hour leave (fc7f9 FINDING-seatopen-403 5–6: Andy pressed
+/// seven times not knowing one hour's six were spent by pairing, a seat move and a grant):
+/// how many windows may open now one after another, and the next `k` moments (from `now`) a
+/// window may open when each one before it is taken as soon as it may.
+fn limit_plan(asks: &VecDeque<Instant>, now: Instant, k: usize) -> (usize, Vec<Duration>) {
+    let passes = |sim: &[Instant], t: Instant| {
+        let long = sim.iter().filter(|a| t < **a + RECONFIRM_LONG).count();
+        let short = sim.iter().filter(|a| t < **a + RECONFIRM_SHORT).count();
+        short < RECONFIRM_SHORT_MAX && long < RECONFIRM_LONG_MAX
+    };
+    let live: Vec<Instant> = asks
+        .iter()
+        .copied()
+        .filter(|t| now < *t + RECONFIRM_LONG)
+        .collect();
+    let mut sim = live.clone();
+    let mut left = 0;
+    while left < RECONFIRM_LONG_MAX && passes(&sim, now) {
+        sim.push(now);
+        left += 1;
+    }
+    let mut sim = live;
+    let mut next = Vec::new();
+    let mut t = now;
+    for _ in 0..k {
+        let at = if passes(&sim, t) {
+            t
+        } else {
+            // whether a window passes changes only where an earlier one stops counting
+            let mut ends: Vec<Instant> = sim
+                .iter()
+                .flat_map(|a| [*a + RECONFIRM_SHORT, *a + RECONFIRM_LONG])
+                .filter(|e| *e > t)
+                .collect();
+            ends.sort();
+            match ends.into_iter().find(|e| passes(&sim, *e)) {
+                Some(e) => e,
+                None => break,
+            }
+        };
+        next.push(at - now);
+        sim.push(at);
+        t = at;
+    }
+    (left, next)
+}
 /// After a window ended in a no, none for this long (5d33a REVIEW-touchid-8ec571dc M1).
 pub const TOUCH_COOL: Duration = Duration::from_secs(30);
 /// How long a fingerprint window of pairing stays open with no answer (the same as an owner
@@ -685,6 +731,24 @@ impl Pairing {
     pub fn touch_wait(&self) -> Option<Duration> {
         let inner = self.lock();
         limit_wait(&inner.touch_asks, (self.clock)())
+    }
+
+    /// [`limit_plan`] of this aibd's windows now: how many may open, and the next two moments.
+    pub fn touch_plan(&self) -> (usize, Vec<Duration>) {
+        let inner = self.lock();
+        let now = (self.clock)();
+        let (left, next) = limit_plan(&inner.touch_asks, now, 2);
+        // c2f0b L1 / f163c N1 on 9778bccc3f: a window open now lets none open until it closes
+        // (when is not known), and the cool-down after a no holds every one until it ends
+        // (read into `busy` first: knife TK15 anchors the gate's own busy check, kept unique)
+        let busy = inner.touch_busy;
+        if busy {
+            return (0, Vec::new());
+        }
+        match inner.touch_cool_until.filter(|t| now < *t) {
+            Some(t) => (0, next.into_iter().map(|w| w.max(t - now)).collect()),
+            None => (left, next),
+        }
     }
 
     /// The window [`Self::touch_gate`] let open has closed; a no starts the cool-down.
@@ -1517,6 +1581,67 @@ impl Pairing {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// c2f0b L1 / f163c N1 on 9778bccc3f: an open window leaves none and names no moment; the
+    /// cool-down after a no leaves none until it ends
+    #[test]
+    fn the_plan_counts_an_open_window_and_the_cool_down() {
+        let p = Pairing::default();
+        assert_eq!(p.touch_plan().0, RECONFIRM_SHORT_MAX, "reason: plan_fresh");
+        assert_eq!(p.window_open(), Ok(()));
+        assert_eq!(p.touch_plan(), (0, Vec::new()), "reason: plan_window_open");
+        p.window_closed(false);
+        let (left, next) = p.touch_plan();
+        assert!(
+            left == 0
+                && next.len() == 2
+                && next.iter().all(|w| *w > Duration::ZERO && *w <= TOUCH_COOL),
+            "reason: plan_cool_down {left} {next:?}"
+        );
+    }
+
+    /// 3e53b 12-03 18:08: six windows in an hour (17:16:22 pairing, 17:21:04 a move, three
+    /// seat opens 17:40:44 / 17:41:51 / 17:42:13, 17:50:45 a grant); at 18:04:42 none is left,
+    /// one at 18:16:22 and the next at 18:21:04, as the page has to say it
+    #[test]
+    fn the_plan_names_the_next_two_moments_a_window_may_open() {
+        let base = Instant::now();
+        let at = |h: u64, m: u64, s: u64| base + Duration::from_secs(h * 3600 + m * 60 + s);
+        let asks: VecDeque<Instant> = [
+            at(17, 16, 22),
+            at(17, 21, 4),
+            at(17, 40, 44),
+            at(17, 41, 51),
+            at(17, 42, 13),
+            at(17, 50, 45),
+        ]
+        .into_iter()
+        .collect();
+        let now = at(18, 4, 42);
+        let (left, next) = limit_plan(&asks, now, 2);
+        assert_eq!(left, 0);
+        assert_eq!(next, vec![at(18, 16, 22) - now, at(18, 21, 4) - now]);
+        // the first of them is what retry_at already says
+        assert_eq!(limit_wait(&asks, now), Some(next[0]));
+        // nothing asked: three may open now one after another, the first two now
+        let (left, next) = limit_plan(&VecDeque::new(), now, 2);
+        assert_eq!(left, RECONFIRM_SHORT_MAX);
+        assert_eq!(next, vec![Duration::ZERO, Duration::ZERO]);
+        // three in the last ten minutes: the next is the first's +10 min, then the second's
+        let asks: VecDeque<Instant> = [at(18, 0, 0), at(18, 1, 0), at(18, 2, 0)]
+            .into_iter()
+            .collect();
+        let (left, next) = limit_plan(&asks, now, 2);
+        assert_eq!(left, 0);
+        assert_eq!(next, vec![at(18, 10, 0) - now, at(18, 11, 0) - now]);
+        // two in the last ten minutes, four this hour: one now, then the short limit decides
+        let asks: VecDeque<Instant> = [at(17, 20, 0), at(17, 30, 0), at(18, 0, 0), at(18, 1, 0)]
+            .into_iter()
+            .collect();
+        let (left, next) = limit_plan(&asks, now, 2);
+        assert_eq!(left, 1);
+        assert_eq!(next, vec![Duration::ZERO, at(18, 10, 0) - now]);
+    }
 
     /// A clock the test moves by hand.
     fn fake() -> (Clock, Arc<AtomicU64>) {
