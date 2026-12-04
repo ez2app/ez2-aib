@@ -82,9 +82,11 @@ pub fn start(data: &Path) {
             let session = sysctl("kern.bootsessionuuid");
             let secs = sysctl("kern.boottime").and_then(|t| la::parse_boottime(&t));
             let mark = la::boot_window(&boot_file, session.as_deref(), secs, unix_now());
-            // aibd itself becomes the approval agent only with the owner key it checks at start,
-            // the one `consent run-once` signs with (PLAN-consent-frontdoor r9; 3e53b r8 3)
-            let to_self = crate::touch::presence_here(&data_dir).is_ok();
+            // aibd itself becomes the approval agent only where there is an owner key, the one
+            // `consent run-once` signs with (PLAN-consent-frontdoor r9; 3e53b r8 3). Looked at
+            // only: presence_here would mend the key folders beside the server's own start
+            // (f163c REVIEW-frontdoor1 M1); run-once checks the key itself before each pass
+            let to_self = crate::touch::owner_key_there(&data_dir);
             let mut note = la::read_note(&note_file);
             let mut failed = None;
             let mut failed_others = BTreeMap::new();
