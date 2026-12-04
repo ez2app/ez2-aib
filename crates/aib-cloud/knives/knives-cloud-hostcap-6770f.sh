@@ -33,3 +33,15 @@ hc '        if h.psi_mem_some60_centi.ok_or(Stop::Unread)? >= stop {' \
 hc '    if p.mem_ratio_milli == 0' \
    '    if (false && p.mem_ratio_milli == 0)' \
    a_policy_that_cannot_hold_refuses_and_huge_numbers_do_not_wrap
+# HC8 (L3) cpulimit 0, which is no limit, is summed as nothing
+hc '    let v = limit.filter(|l| *l > 0).or(cores).unwrap_or(host_milli);' \
+   '    let v = limit.or(cores).unwrap_or(host_milli).max(1);' \
+   each_ct_counts_at_its_worst_when_its_conf_is_unsure
+# HC9 (L3) a CT with no memory line is summed as nothing
+hc '        None => Some(PVE_DEFAULT_MEM_MIB * 1024 * 1024),' \
+   '        None => Some(0),' \
+   each_ct_counts_at_its_worst_when_its_conf_is_unsure
+# HC10 (L2) a pressure line not set yet still refuses when the pressure was not read
+hc '    if let Some(stop) = p.psi_mem_some60_stop_centi {' \
+   '    if let Some(stop) = p.psi_mem_some60_stop_centi.or(Some(u32::MAX)) {' \
+   pressure_is_judged_only_once_it_has_a_line
