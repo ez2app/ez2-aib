@@ -376,6 +376,7 @@ mod tests {
     }
 
     /// A git tree for `run_in`: `src/a.rs` committed, the knife scripts in `xtask/knives`.
+    #[cfg(unix)]
     fn tree(tag: &str, scripts: &[(&str, &str)]) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("aib-xtask-kb-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -410,6 +411,7 @@ mod tests {
     }
 
     /// One knife on `src/a.rs` expecting `t::a`, its command `sh -c <shell>`.
+    #[cfg(unix)]
     fn script(shell: &str) -> String {
         format!(
             "#!/usr/bin/env bash\npython3 -I scripts/knife.py src/a.rs 'fn a' 'fn b' --expect-fail t::a -- sh -c '{shell}'\n"
