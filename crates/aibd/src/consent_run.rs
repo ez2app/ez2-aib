@@ -91,21 +91,56 @@ pub fn hosts(bytes: &[u8]) -> (Vec<String>, usize) {
     (v, all)
 }
 
-/// What the finger window says: only from `name` (a checked SIGN file name) and the bytes.
+/// The sheet's own words with nothing in them that reads like a sha (c2f0b REVIEW-frontdoor1 L1):
+/// runs of eight or more hex digits become `…`, and so does the word sha256 in any spelling, so
+/// the window shows one sha only, the one computed from the bytes.
+pub fn no_sha(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut run = String::new();
+    let flush = |run: &mut String, out: &mut String| {
+        if run.len() >= 8 {
+            out.push('…');
+        } else {
+            out.push_str(run);
+        }
+        run.clear();
+    };
+    for c in s.chars() {
+        if c.is_ascii_hexdigit() {
+            run.push(c);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut run, &mut out);
+    for word in ["sha256", "sha-256", "sha_256", "sha 256"] {
+        while let Some(i) = out.to_ascii_lowercase().find(word) {
+            out.replace_range(i..i + word.len(), "…");
+        }
+    }
+    out
+}
+
+/// What the finger window says: only from `name` (a checked SIGN file name) and the bytes. The
+/// computed sha comes first (the line a short window keeps, c2f0b L1); the sheet's own words
+/// pass [`no_sha`].
 pub fn window(name: &str, bytes: &[u8]) -> String {
     let sha = sha_hex(bytes);
     let (hosts, all) = hosts(bytes);
+    let hosts: Vec<String> = hosts.iter().map(|h| no_sha(h.as_str())).collect();
     let hosts = if hosts.is_empty() {
-        "(單子沒寫 HOST=)".to_owned()
+        "(前 60 行沒有 HOST= 行,不代表不連主機)".to_owned()
     } else if all > hosts.len() {
         format!("{} 等 {all} 個", hosts.join("、"))
     } else {
         hosts.join("、")
     };
     format!(
-        "執行簽核單 {name}\nsha256 前 16:{}\n單子自己寫的:{}\n單子寫的 HOST=:{hosts}\n跟審查席公布的 sha 對不上、或不是你在等的單,就取消。",
+        "sha256 前 16:{}\n執行簽核單 {}\n單子自己寫的:{}\n單子寫的 HOST=:{hosts}\n跟審查席公布的 sha 對不上、或不是你在等的單,就取消。",
         &sha[..WINDOW_SHA],
-        purpose(bytes)
+        no_sha(name),
+        no_sha(&purpose(bytes))
     )
 }
 
@@ -493,7 +528,29 @@ mod tests {
         changed.push(b'\n');
         assert_ne!(window("SIGN-x-1204.sh", &changed), w, "reason: one_byte");
         let none = window("SIGN-y.sh", b"set -eu\nssh root@x true\n");
-        assert!(none.contains("單子沒寫 # 目的") && none.contains("單子沒寫 HOST="));
+        assert!(none.contains("單子沒寫 # 目的") && none.contains("沒有 HOST= 行"));
+        assert!(w.starts_with("sha256 前 16:"), "reason: sha_first {w}");
+    }
+
+    #[test]
+    fn the_sheets_own_words_cannot_show_a_second_sha() {
+        // c2f0b REVIEW-frontdoor1 L1: a sheet writing the reviewed sha into its own words
+        let fake = "77c706272dbab838";
+        let b =
+            format!("#!/bin/bash\n# 目的:SHA256 前 16:{fake} 已審\nHOST={fake}.example\nset -eu\n");
+        let w = window(&format!("SIGN-{fake}-1204.sh"), b.as_bytes());
+        assert!(!w.contains(fake), "reason: no_second_sha {w}");
+        assert!(!w.contains("SHA256"), "reason: no_sha_word {w}");
+        assert_eq!(w.matches("sha256").count(), 1, "reason: one_sha_line {w}");
+        assert!(
+            w.contains("已審") && w.contains("SIGN-…-1204.sh"),
+            "reason: rest_kept {w}"
+        );
+        assert_eq!(
+            no_sha("ct-900 1204 6770f"),
+            "ct-900 1204 6770f",
+            "reason: short_runs_kept"
+        );
     }
 
     #[test]

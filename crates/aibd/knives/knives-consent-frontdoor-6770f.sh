@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run is macOS only (the approval agent is a LaunchAgent)
-# FD1–FD24, FD8 / FD18 / FD22 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
+# FD1–FD27, FD8 / FD18 / FD22 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
 # r2: f163c 15:10 + REVIEW-frontdoor1 M1 / M3 / L1 / N1 / N2, 3e53b N1):
 # aibd itself is the approval agent: the window comes from the sheet's bytes only, the bytes shown
 # are the bytes run, only SIGN sheets, nothing runs without the owner key; the agent becomes aibd
@@ -106,3 +106,15 @@ fr 'const KEEP_RUNNING: u8 = 1;' \
 ft $'    let key = load(&key_dir(data))?;\n    let read_only = KeyPresence::new(dev, key)?;' \
    $'    crate::owner_method::mend_dirs(data);\n    let key = load(&key_dir(data))?;\n    let read_only = KeyPresence::new(dev, key)?;' \
    during_a_change_of_method_the_key_in_use_signs
+# FD25 the sheet's purpose reaches the window as written (c2f0b L1: a second sha)
+fr '        no_sha(&purpose(bytes))' \
+   '        purpose(bytes)' \
+   the_sheets_own_words_cannot_show_a_second_sha
+# FD26 the HOST= values reach the window as written (c2f0b L1)
+fr '    let hosts: Vec<String> = hosts.iter().map(|h| no_sha(h.as_str())).collect();' \
+   '    let hosts: Vec<String> = hosts.iter().map(|h| h.to_string()).collect();' \
+   the_sheets_own_words_cannot_show_a_second_sha
+# FD27 runs of hex digits are kept (c2f0b L1)
+fr '        if run.len() >= 8 {' \
+   '        if run.len() >= 80 {' \
+   the_sheets_own_words_cannot_show_a_second_sha
