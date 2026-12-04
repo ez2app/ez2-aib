@@ -53,7 +53,7 @@ pub fn start() {
                     reload,
                     &mut failed,
                 );
-                if ca::set_now(now.clone(), crate::sessions::now_rfc3339()) {
+                if ca::keep(now.clone(), crate::sessions::now_rfc3339(), &local_now()) {
                     match &now {
                         Now::Loaded => tracing::info!("consent agent: loaded"),
                         Now::Swapped => tracing::info!(
@@ -76,6 +76,25 @@ pub fn start() {
     if spawned.is_err() {
         LOOKING.store(false, Ordering::SeqCst);
     }
+}
+
+/// This Mac's local `YYYY-MM-DD HH:MM:SS` from `date(1)` (the workspace forbids `unsafe`, so no
+/// localtime_r; as [`crate::touch::until_text`]); UTC with 「UTC」 when `date` cannot say.
+fn local_now() -> String {
+    let out = std::process::Command::new("/bin/date")
+        .arg("+%Y-%m-%d %H:%M:%S")
+        .output();
+    match out {
+        Ok(o) if o.status.success() => {
+            let t = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if t.len() == 19 && t.is_ascii() && crate::touch::clock_ok(&t[11..]) {
+                return t;
+            }
+        }
+        _ => {}
+    }
+    let u = crate::sessions::now_rfc3339();
+    format!("{} UTC", u.get(..19).unwrap_or(&u).replace('T', " "))
 }
 
 /// `aibd <tree>/src/cockpit/aib consent run-once`: become the 1.x runner (same environment,

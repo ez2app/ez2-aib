@@ -27,6 +27,9 @@
 //!   [`RELOAD_SWITCH`]` = 1` until Andy decides. The switch is read when aibd starts: changing
 //!   it means starting aibd again (f163c N2).
 //! - **The page:** while it is not loaded, a slot-1 card says so in plain words ([`card`]).
+//! - **Told once:** after aibd loaded it again, one slot-6 (知道) card says so with the local
+//!   date and time ([`reload_note`]); its id carries the time, so a dismissed one stays off and
+//!   the next reload is a new card (Andy 12-04 13:49 D1:自動載回 + 頁面告訴一次).
 //!
 //! A plist that is not ours (another label, another program) is never written.
 
@@ -48,6 +51,9 @@ pub const LOOK_SECS: u64 = 60;
 pub const START_INTERVAL_S: u64 = 300;
 /// The card's id.
 pub const CARD_ID: &str = "consent:agent";
+/// The reload note's card id starts this way; the look's time follows, so each reload is told
+/// once and a dismissed one stays off ([`crate::slots`] keeps dismissals by card id).
+pub const RELOADED_ID: &str = "consent:agent-reloaded:";
 
 /// Which program a plist runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -333,6 +339,48 @@ pub fn runner_path<'a>(args: &[&'a str]) -> Option<&'a str> {
 }
 
 static NOW: std::sync::Mutex<Option<(Now, String)>> = std::sync::Mutex::new(None);
+static RELOADED: std::sync::Mutex<Option<crate::slots::Card>> = std::sync::Mutex::new(None);
+
+/// Keep a look ([`set_now`]); a reload also leaves one 知道 card until it is dismissed (Andy
+/// 12-04 13:49 D1:自動載回 + 頁面告訴一次). `local` is the look's local
+/// `YYYY-MM-DD HH:MM:SS`. True when the look changed.
+pub fn keep(now: Now, at: String, local: &str) -> bool {
+    if let Some(c) = reload_note(&now, &at, local) {
+        *RELOADED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(c);
+    }
+    set_now(now, at)
+}
+
+/// The one-time note after aibd loaded the agent again (slot 6, 知道).
+pub fn reload_note(now: &Now, at: &str, local: &str) -> Option<crate::slots::Card> {
+    if *now != Now::Reloaded {
+        return None;
+    }
+    Some(crate::slots::Card {
+        card_id: format!("{RELOADED_ID}{at}"),
+        slot: 6,
+        name: crate::slots::NAMES[5],
+        kind: "consent.agent_reloaded".into(),
+        seat_id: None,
+        session_id: None,
+        at: at.to_owned(),
+        global_seq: None,
+        item: Some("本人核准服務已自動載回".into()),
+        why: Some(format!(
+            "開機後本人核准服務沒有自己起來,AIB 已在 {local} 自動把它載回;按「同意」的視窗會照常跳出來,不用做什麼。"
+        )),
+        pct: None,
+        card: None,
+        rec: None,
+        state: None,
+        src: None,
+        tag: None,
+        open: None,
+        actions: crate::slots::actions(6),
+    })
+}
 
 /// Keep the last look (the page reads it); true when it changed.
 pub fn set_now(now: Now, at: String) -> bool {
@@ -376,10 +424,19 @@ pub fn cards() -> Vec<crate::slots::Card> {
     let g = NOW
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    g.as_ref()
+    let mut v: Vec<crate::slots::Card> = g
+        .as_ref()
         .and_then(|(n, at)| card(n, at))
         .into_iter()
-        .collect()
+        .collect();
+    drop(g);
+    v.extend(
+        RELOADED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone(),
+    );
+    v
 }
 
 #[cfg(test)]
@@ -401,6 +458,8 @@ mod tests {
     struct Fake {
         loaded: RefCell<Option<Option<u32>>>,
         boot_rc: i32,
+        /// false: bootstrap answers `boot_rc` but nothing gets loaded (read back must see it)
+        boot_loads: bool,
         out_rc: i32,
         calls: RefCell<Vec<String>>,
     }
@@ -410,6 +469,7 @@ mod tests {
             Fake {
                 loaded: RefCell::new(loaded),
                 boot_rc: 0,
+                boot_loads: true,
                 out_rc: 0,
                 calls: RefCell::new(Vec::new()),
             }
@@ -433,7 +493,7 @@ mod tests {
         }
         fn bootstrap(&self, _: &Path) -> LaunchdOut {
             self.calls.borrow_mut().push("bootstrap".into());
-            if self.boot_rc == 0 {
+            if self.boot_rc == 0 && self.boot_loads {
                 *self.loaded.borrow_mut() = Some(None);
             }
             lo(self.boot_rc, "", "")
@@ -691,6 +751,52 @@ mod tests {
             matches!(n, Now::Missing(_)),
             "reason: reload_readback {n:?}"
         );
+    }
+
+    #[test]
+    fn a_bootstrap_that_loads_nothing_is_not_taken_for_loaded() {
+        // swap: bootout and bootstrap say 0, print says not there
+        let (d, plist, _) = place();
+        let mut l = Fake::new(Some(None));
+        l.boot_loads = false;
+        let n = look_once(&l, &plist, d.path(), AIBD, true, &mut None);
+        assert_ne!(n, Now::Swapped, "reason: swap_readback");
+        // reload: bootstrap says 0, print says not there
+        let (d, plist, _) = place();
+        let mut l = Fake::new(None);
+        l.boot_loads = false;
+        let n = look_once(&l, &plist, d.path(), AIBD, true, &mut None);
+        assert!(
+            matches!(n, Now::Missing(_)),
+            "reason: reload_readback {n:?}"
+        );
+    }
+
+    #[test]
+    fn a_reload_leaves_one_note_with_the_full_local_time() {
+        let at = "2026-12-04T06:05:03.000Z";
+        let c =
+            reload_note(&Now::Reloaded, at, "2026-12-04 14:05:03").expect("reason: reload_note");
+        assert_eq!(c.card_id, format!("{RELOADED_ID}{at}"));
+        assert_eq!((c.slot, c.name), (6, "done"));
+        assert!(c
+            .why
+            .as_deref()
+            .is_some_and(|w| w.contains("2026-12-04 14:05:03") && w.contains("自動")));
+        for n in [
+            Now::Loaded,
+            Now::Swapped,
+            Now::Missing("x".into()),
+            Now::Unknown("x".into()),
+        ] {
+            assert!(
+                reload_note(&n, at, "t").is_none(),
+                "reason: only_reload {n:?}"
+            );
+        }
+        // a later reload is another card (a dismissed one stays off by its id)
+        let c2 = reload_note(&Now::Reloaded, "2026-12-05T00:00:00.000Z", "t").unwrap();
+        assert_ne!(c.card_id, c2.card_id);
     }
 
     #[test]
