@@ -12759,7 +12759,7 @@
   }
   // 彈窗要畫的:need 的項目照順序,各自狀態(todo / cur / ok / slow);進度 = ok / 全部
   function loadPlan(list, st) {
-    const rows = list.filter((x) => x.need).map((x) => ({ key: x.key, label: x.label, state: (st && st[x.key] && st[x.key].s) || 'todo', why: (st && st[x.key] && st[x.key].why) || '' }));
+    const rows = list.filter((x) => x.need).map((x) => ({ key: x.key, label: x.label, state: (st && st[x.key] && st[x.key].s) || 'todo', why: (st && st[x.key] && st[x.key].why) || '', hint: (st && st[x.key] && st[x.key].hint) || '' }));
     const ok = rows.filter((r) => r.state === 'ok').length, cur = rows.filter((r) => r.state === 'cur' || r.state === 'slow' || r.state === 'hold').length;
     return { rows, n: rows.length, ok, cur, pct: rows.length ? (ok / rows.length) * 100 : 100, glide: rows.length ? Math.min(100, ((ok + 0.85 * Math.min(cur, 1)) / rows.length) * 100) : 100 };
   }
@@ -12817,7 +12817,7 @@
       const li = PROG.el.querySelector(`.pgs li[data-k="${r.key}"]`); if (!li) continue;
       const cls = r.state === 'slow' ? 'cur slow' : r.state === 'hold' ? 'cur hold' : r.state;
       if (li.className !== cls) { li.className = cls; li.querySelector('.pgdot').innerHTML = r.state === 'ok' ? PG_CHECK : ''; }
-      const w = li.querySelector('.pgw'), wh = r.state === 'slow' && r.why ? `<span>${esc(r.why)}</span>${PROG.retry ? '<button type="button" class="k" data-pgretry="1">再試一次</button>' : ''}` : r.state === 'hold' && r.why ? `<span>${esc(r.why)}</span>` : ''; // 等本人確認:不是壞了,不給再試一次
+      const w = li.querySelector('.pgw'), wh = r.state === 'slow' && r.why ? `<span>${esc(r.why)}</span>${PROG.retry ? '<button type="button" class="k" data-pgretry="1">再試一次</button>' : ''}` : r.state === 'hold' && r.why ? `<span>${esc(r.why)}</span>${r.hint ? `<span class="pgwin${r.hint.charAt(0) === '!' ? ' b' : ''}">${esc(r.hint.replace(/^!/, ''))}</span>` : ''}` : ''; // 等本人確認:不是壞了,不給再試一次
       if (w.innerHTML !== wh) w.innerHTML = wh;
     }
     PROG.el.querySelector('.pgn').textContent = P.ok === P.n ? '完成' : '第 ' + Math.min(P.ok + 1, P.n) + ' / ' + P.n + ' 步'; // 條的起點 = 完成數 / 總數,最後一步時至少過 (n-1)/n
@@ -12825,7 +12825,7 @@
     progBar(Math.max(P.pct, 2), 380, 'cubic-bezier(.3,.7,.3,1)');
     if (P.ok < P.n) setTimeout(() => { if (PROG.seq === seq && !PROG.done) progBar(g, 6000, 'cubic-bezier(.08,.6,.2,1)'); }, 400);
   }
-  function progSet(key, s, why) { if (!PROG.el) return; PROG.st[key] = { s, why: why || '' }; progPaint(); }
+  function progSet(key, s, why, hint) { if (!PROG.el) return; PROG.st[key] = { s, why: why || '', hint: hint || '' }; progPaint(); }
   function progDone() {
     if (!PROG.el || PROG.done) return;
     for (const r of loadPlan(PROG.list, PROG.st).rows) PROG.st[r.key] = { s: 'ok' };
@@ -12854,12 +12854,24 @@
   const PAIR_HOLD_MAX = 150000;
   const pairHoldLeft = () => (PAIR_HOLD.until ? Math.ceil((PAIR_HOLD.until - Date.now()) / 1000) : PAIR_HOLD.at ? Math.ceil((PAIR_HOLD.at + PAIR_HOLD_MAX - Date.now()) / 1000) : null);
   const pairHoldSay = (chan, left, kk) => (chan === 'terminal-unverified' ? '等你在終端機按 y' : typeof fpWin === 'function' && fpWin() ? '等你在 Windows Hello 視窗確認' : kk === 'touch_id' ? '等你用 Touch ID 確認' : kk === 'login_password' ? '等你輸入登入密碼確認' : '等你在本人確認視窗確認') + (left > 0 ? '(還有 ' + left + ' 秒)' : '');
+  // 3e53b RULING F4 A2(c2f0b FINDINGS A2):Windows 的 Hello 窗可能沒到前景、在別的視窗後面 ⇒ 等確認那行下面教人去哪找;倒數過半還在等就加粗。
+  //   只在 Windows(fpWin)、只在一般確認通道;四語照頁面語言(askLang)。回 '' 或「! 開頭 = 加粗」的一句。
+  const PAIR_HOLD_WIN_HINT = { 'zh-TW': '沒看到視窗?看工作列閃的『Windows 安全性』或按 Alt+Tab', en: 'No window? Look for "Windows Security" flashing on the taskbar, or press Alt+Tab', ja: 'ウィンドウが見えない?タスクバーで点滅している「Windows セキュリティ」を探すか、Alt+Tab を押してください', ko: '창이 안 보이나요? 작업 표시줄에서 깜박이는 "Windows 보안"을 찾거나 Alt+Tab을 누르세요' };
+  const PAIR_HOLD_T0 = { until: 0, t0: 0 }; // 第一次看到這個到期的時間:aibd 給到期時沒給起點,過半從這裡算
+  const pairHoldHint = (chan) => {
+    if (chan || !(typeof fpWin === 'function' && fpWin())) return ''; // 只在一般通道(chan 空);開發用的確認通道另有自己的句子
+    const now = Date.now(); let half = false;
+    if (PAIR_HOLD.until) { if (PAIR_HOLD_T0.until !== PAIR_HOLD.until) { PAIR_HOLD_T0.until = PAIR_HOLD.until; PAIR_HOLD_T0.t0 = now; } half = now - PAIR_HOLD_T0.t0 >= (PAIR_HOLD.until - PAIR_HOLD_T0.t0) / 2; }
+    else if (PAIR_HOLD.at) half = now - PAIR_HOLD.at >= PAIR_HOLD_MAX / 2;
+    const lang = typeof askLang === 'function' ? askLang() : 'zh-TW';
+    return (half ? '!' : '') + (PAIR_HOLD_WIN_HINT[lang] || PAIR_HOLD_WIN_HINT['zh-TW']);
+  };
   function pairHoldPaint() {
     if (!PROG.el || PROG.done || !PROG.st.pair || (PROG.st.pair.s !== 'hold' && PROG.st.pair.s !== 'cur')) return;
     if (!pairHeld()) return;
     const n = pairHoldLeft();
     if (n != null && n <= 0) return progSet('pair', 'slow', '時間到了還沒確認;要重來按再試一次');
-    const w = pairHoldSay(PAIR_HOLD.chan, PAIR_HOLD.until ? n : null, PAIR_HOLD.kk); if (PROG.st.pair.s !== 'hold' || PROG.st.pair.why !== w) progSet('pair', 'hold', w); // 只有 aibd 給了到期才寫秒數;兌換還沒回時只寫在等你
+    const w = pairHoldSay(PAIR_HOLD.chan, PAIR_HOLD.until ? n : null, PAIR_HOLD.kk), h = pairHoldHint(PAIR_HOLD.chan); if (PROG.st.pair.s !== 'hold' || PROG.st.pair.why !== w || (PROG.st.pair.hint || '') !== h) progSet('pair', 'hold', w, h); // 只有 aibd 給了到期才寫秒數;兌換還沒回時只寫在等你
   }
   setInterval(pairHoldPaint, 1000);
   function boot() { S.boot = { at: Date.now() }; bootOpen(); progSet('pair', 'cur'); setTimeout(() => { if (S.boot && PROG.st.pair && PROG.st.pair.s === 'cur') { if (pairHeld()) pairHoldPaint(); else progSet('pair', 'slow', '超過 5 秒:aibd 還沒回配對結果'); } }, 5000); render(); }
