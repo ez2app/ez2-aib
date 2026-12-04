@@ -26,6 +26,7 @@ mod knife_affected;
 mod knife_anchors;
 mod knife_baseline;
 mod knife_compile;
+mod knife_migr;
 mod knife_names;
 mod knife_precheck;
 mod knife_shards;
