@@ -498,6 +498,14 @@ pub static CLEAN_PATROL: Timer = Timer::resident(
     "only while the disk-clean plugin is on: looks every 10 minutes, and once 6 hours have passed since the last patrol (state/disk-clean/patrol.json) writes to the clean log what its scan would clean and why the rest was left, the same scan the page asks; lists only, moves and deletes nothing (DESIGN-cleanlog r1, 6770f 11-28)",
 );
 
+/// 6770f PLAN-consent-agent-after-reboot-1204 / PLAN-agents-reload r5: the owner-approval agent and
+/// Ez2's other agents are there after a restart.
+pub static AGENTS_LOOK: Timer = Timer::resident(
+    "launch_agents.look",
+    secs(crate::consent_agent::LOOK_SECS),
+    "macOS, only the aibd launchd started as app.ez2.aibd: look whether the 1.x owner-approval agent page.ez2.aib-consent and the Ez2 agents on the list in launch_agents.rs are loaded; not running is one page card and nothing is written; only with AIBD_CONSENT_AGENT_RELOAD=1 (Andy's decision) does the approval agent's program become aibd while nothing is being approved and is it loaded again at any time, and are the others loaded again, only within 10 minutes of the first aibd start of a boot (macOS login skipped the /bin/bash ones); disabled agents are left; what was loaded again is one card kept on disk (6770f 12-04)",
+);
+
 pub static ALL: &[&Timer] = &[
     &TREE_CANCEL_WAIT,
     &SESSION_SLOT_RESCAN,
@@ -542,6 +550,7 @@ pub static ALL: &[&Timer] = &[
     &MAIL_NUDGE_RECHECK,
     &TIME_SAVED_WAIT,
     &CLEAN_PATROL,
+    &AGENTS_LOOK,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
