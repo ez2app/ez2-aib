@@ -4,6 +4,7 @@
 # 腳本:scripts/linux-ctr-scenario.sh(90856;3e53b 審 r2 可 0/0/0/0,REVIEW-linux-ctr-scenario-90856-3e53b-1203)。
 #   - 測 linux_reaper / seat_bridge_dgrs / seat_send_redeliver_dgrs(TESTS 可覆寫);頭裡沒有的印 SKIP-ABSENT + ::warning::,不算綠。
 #   - EXPECT=record:只記錄、rc 0(#910 與信橋還沒進 main 前用);兩者進 main 後改 green,紅就紅。
+#   - KNOWN_RED_ctr(r8):ctr 情境的已知紅清單;摘要第一行 BASELINE-RED / BASELINE-OK 加各計數。
 #   - 不是必過格;不動 aibd.yml。
 # 安全(3e53b M1):checkout 不留權杖(persist-credentials: false),腳本前置還會再查 .git/config;
 #   權限只 contents: read;不用 pull_request_target;src 唯讀掛進容器、只有 fetch 連網。
@@ -46,6 +47,10 @@ jobs:
           # r5(f163c 23:3x):host = runner 本身(非容器,取代 orb ×3);刀在 ctr 情境、基準綠才跑
           MODES: ctr init host
           KNIVES: crates/aibd/knives/knives-linux-reaper-08de5.sh crates/aibd/knives/knives-bridge-tier-6770f.sh
+          # r8(ebab8 12-04 00:36 定甲;f163c 三條件):ctr 情境已知紅,一行一項「測試名|panic 位置與訊息|來源與判定」;
+          # 只認 ctr、名稱與 panic 原文都要對上;init / host 同支紅照舊算紅;在 ctr 變綠 ⇒ ::error:: KNOWN-GREEN,拿掉這行
+          KNOWN_RED_ctr: |
+            a_root_wait_failure_is_stopped_through_the_handle|panicked at crates/aibd/tests/tree\.rs:[0-9]+:[0-9]+:.*group [0-9]+ not empty|環境(非產品):ctr 的 PID 1 是 bash、不收孤兒,孫子 sleep 被組訊號殺後成殭屍留在組裡;--init / host 綠。run 47149745369(main)/ 47149774690(#910);6770f 12-04 讀 log 判環境、f163c 核、ebab8 00:36 定
         run: bash scripts/linux-ctr-scenario.sh
       - name: summary
         if: always()

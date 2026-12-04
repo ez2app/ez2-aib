@@ -8,6 +8,10 @@
 #   KNIVES = 要跑的刀檔(預設空);在 ctr 情境裡複製一份可寫的樹(不含 .git)跑,ctr 情境的測試有紅就不跑刀、不計咬。
 # r6(f163c r5 L1):每個刀檔先抽出它用到的 cargo test 目標(--lib / --test X),在 ctr 跑一次未變種的基準,綠才跑那檔的刀。
 # r7(f163c r6 L):刀基準紅與 KNIFE-RED 改打 ::error::(record 模式 job 仍 success,但 run 頁與摘要標紅)。
+# r8(ebab8 12-04 00:36 定甲;f163c 三條件):KNOWN_RED_ctr = ctr 情境的已知紅清單,一行一項「測試名|panic 位置與訊息的正規式|來源 run + 判定」;
+#   只在 ctr 情境、測試名與 panic 原文(thread 行起 4 行)都對上才算 KNOWN(印 ::warning::、不計紅);名單外、或 init / host 同支紅,照舊算紅;
+#   名單裡的測試在 ctr 跑綠了 ⇒ ::error:: KNOWN-GREEN 叫人拿掉。刀基準只有已知紅時刀照跑,但咬在已知紅那支的刀判無效。
+#   摘要第一行寫 BASELINE-RED / BASELINE-OK 與各計數(3e53b 12-04 00:2x:別讓綠勾藏紅)。
 # r1 / r2:權杖前置三向、src 唯讀、chmod 只放寬 t / ch、BASE 可釘 digest、fetch 以外 --network none。
 #
 # 做什麼:在 ubuntu runner 上建一個測試映像(官方 rust:trixie + lld + jq + procps + 非 root 使用者 tester),
@@ -27,7 +31,8 @@
 #   環境變數:SRC(倉根,預設 $GITHUB_WORKSPACE 或目前目錄)、RUNS(預設 3)、MODES(預設 "ctr init")、TESTS(空白分隔的 aibd 測試名)、
 #             OUTDIR(預設 ${RUNNER_TEMP:-/tmp}/linux-ctr)、MIN_FREE_GB(預設 8)、
 #             EXPECT=record(預設:只記錄、rc 0)| green(任一次紅、測試檔缺或刀沒咬 ⇒ rc 1,#910 + 信橋進主線後用)、
-#             KNIVES(空白分隔的刀檔路徑,預設空;頭裡沒有的印 SKIP-ABSENT)
+#             KNIVES(空白分隔的刀檔路徑,預設空;頭裡沒有的印 SKIP-ABSENT)、
+#             KNOWN_RED_ctr(多行;每行「測試名|正規式|來源」,預設空)
 # 退出碼:0 = 跑完(record)或全綠(green);1 = EXPECT=green 而有紅 / 缺檔;2 = 前置失敗(docker、磁碟、映像、編譯)。
 set -u -o pipefail
 
@@ -55,6 +60,7 @@ case $EXPECT in record|green) ;; *) die "EXPECT=$EXPECT(只收 record / green)";
 case $RUNS in ''|*[!0-9]*) die "RUNS=$RUNS 不是數字";; esac
 for m in $MODES; do case $m in ctr|init|host) ;; *) die "MODES 裡的 $m 不認得(只收 ctr / init / host)";; esac; done
 KNIVES=${KNIVES:-}
+KNOWN_RED_ctr=${KNOWN_RED_ctr:-}
 [ -f "$SRC/Cargo.toml" ] && [ -f "$SRC/rust-toolchain.toml" ] || die "SRC=$SRC 不是倉根"
 command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 || die "docker 不能用"
 # 3e53b M1:src 會掛進容器,checkout 若留了權杖(persist-credentials 預設 true ⇒ .git/config 的 http.*.extraheader)就停;不印值
@@ -83,6 +89,36 @@ warn() { [ -n "${GITHUB_ACTIONS:-}" ] && echo "::warning::$*"; echo "WARNING $*"
 # 刀那段的紅(基準紅 / 沒全咬)用 ::error:: 標在 run 頁上;record 模式 job 仍是 success(格不擋),綠勾旁看得到紅(f163c r6 L)
 err() { [ -n "${GITHUB_ACTIONS:-}" ] && echo "::error::$*"; echo "ERROR $*" >> "$OUTDIR/summary.txt"; }
 : > "$OUTDIR/summary.txt"
+# r8 已知紅:KNOWN 行進摘要 + ::warning::;KNOWN-GREEN 用 err
+KNOWN_TOTAL=0; KNOWN_GREEN=0
+known() { [ -n "${GITHUB_ACTIONS:-}" ] && echo "::warning::KNOWN $*"; echo "KNOWN $*" >> "$OUTDIR/summary.txt"; KNOWN_TOTAL=$((KNOWN_TOTAL+1)); }
+# classify <mode> <log> <rc>:把這份紀錄的紅分成已知 / 未知。設 UNK(未知紅數)、KNOWN_NAMES(這份裡對上的已知紅測試名)
+#   只有 mode=ctr 才查名單;rc≠0 卻沒有任何 FAILED 行(編譯錯、逾時…)⇒ 一律算未知
+classify() {
+  local mode=$1 L=$2 rc=$3 f k pat src hit win fails
+  UNK=0; KNOWN_NAMES=""
+  fails=$(grep -E '^test .* FAILED$' "$L" | awk '{print $2}' | sort -u)
+  for f in $fails; do
+    hit=""
+    if [ "$mode" = ctr ] && [ -n "$KNOWN_RED_ctr" ]; then
+      win=$(grep -F -m1 -A3 "thread '$f' (" "$L" | tr '\n' ' ')
+      while IFS='|' read -r k pat src; do
+        [ -n "$k" ] && [ "$k" = "$f" ] || continue
+        if printf '%s' "$win" | grep -qE -- "$pat"; then hit=${src:-來源沒寫}; break; fi
+      done <<< "$KNOWN_RED_ctr"
+    fi
+    if [ -n "$hit" ]; then KNOWN_NAMES="$KNOWN_NAMES $f"; known "mode=$mode $f(${L##*/}):$hit"; else UNK=$((UNK+1)); fi
+  done
+  [ "$rc" -ne 0 ] && [ -z "$fails" ] && UNK=1
+  # 名單裡的測試在 ctr 這份跑綠 ⇒ 叫人拿掉
+  if [ "$mode" = ctr ] && [ -n "$KNOWN_RED_ctr" ]; then
+    while IFS='|' read -r k pat src; do
+      [ -n "$k" ] || continue
+      if grep -qE "^test $k \.\.\. ok$" "$L"; then KNOWN_GREEN=$((KNOWN_GREEN+1)); err "KNOWN-GREEN $k 在 ctr 綠了(${L##*/}):從 KNOWN_RED_ctr 拿掉(原記:$src)"; fi
+    done <<< "$KNOWN_RED_ctr"
+  fi
+  return 0
+}
 [ -n "$ABSENT" ] && warn "SKIP-ABSENT:$ABSENT(這顆頭沒有這些測試檔,沒跑;不是綠)"
 [ -n "$PRESENT" ] || { warn "TESTS 全部不在這顆頭,什麼都沒跑"; [ "$EXPECT" = green ] && exit 1; exit 0; }
 
@@ -165,7 +201,10 @@ for mode in $MODES; do
       fails=$(grep -E '^test .* FAILED$' "$L" | awk '{print $2}' | tr '\n' ' ')
       line="RESULT mode=$mode run=$i test=$t rc=$rc secs=$((SECONDS-s)) $sum ${envl#ENV } failed_names=[${fails% }]"
       echo "$line" | tee -a "$SUMMARY"
-      if [ $rc -ne 0 ]; then
+      classify "$mode" "$L" "$rc"
+      if [ $rc -ne 0 ] && [ $UNK -eq 0 ]; then
+        grp "KNOWN-ONLY $n 原文(只有已知紅:${KNOWN_NAMES# })"; cat "$L"; endgrp
+      elif [ $rc -ne 0 ]; then
         RED=$((RED+1)); [ "$mode" = ctr ] && RED_CTR=$((RED_CTR+1))
         grp "RED $n 原文(reason / diag / panicked)"; cat "$L"; endgrp
       else
@@ -176,7 +215,7 @@ for mode in $MODES; do
 done
 
 # 3b. r5 刀檔:在 ctr 情境複製一份可寫的樹(不含 .git)跑;src 掛載仍唯讀。ctr 的基準測試有紅 ⇒ 不跑、不計咬
-KRED=0
+KRED=0; BRED=0
 for kf in $KNIVES; do
   kn=$(basename "$kf" .sh)
   if [ ! -f "$SRC/$kf" ]; then warn "SKIP-ABSENT knife $kf(這顆頭沒有)"; continue; fi
@@ -187,7 +226,11 @@ for kf in $KNIVES; do
     LB="$OUTDIR/logs/kb-$kn.log"; s=$SECONDS
     RUN ctr "kb-$kn" "cargo test --offline --locked -p aibd $KT --no-fail-fast" > "$LB" 2>&1; rc=$?
     echo "KNIFE-BASELINE $kf targets=[${KT% }] rc=$rc secs=$((SECONDS-s)) $(grep -E '^test result:' "$LB" | awk '{p+=$4; f+=$6} END{printf "passed=%d failed=%d", p, f}')" | tee -a "$SUMMARY"
-    if [ $rc -ne 0 ]; then KRED=$((KRED+1)); err "SKIP knife $kf:基準紅(rc=$rc),刀不跑、不計咬"; grp "KNIFE-BASELINE-RED $kf"; grep -E '^test .* FAILED$|panicked|reason' "$LB" | head -40; endgrp; continue; fi
+    classify ctr "$LB" "$rc"; KB_KNOWN=$KNOWN_NAMES
+    if [ $rc -ne 0 ] && [ $UNK -gt 0 ]; then KRED=$((KRED+1)); BRED=$((BRED+1)); err "SKIP knife $kf:基準紅(rc=$rc,名單外 $UNK 支),刀不跑、不計咬"; grp "KNIFE-BASELINE-RED $kf"; grep -E '^test .* FAILED$|panicked|reason' "$LB" | head -40; endgrp; continue; fi
+    [ $rc -ne 0 ] && say "KNIFE-BASELINE $kf 只有已知紅(${KB_KNOWN# }),刀照跑;咬在這幾支的刀判無效"
+  else
+    KB_KNOWN=""
   fi
   L="$OUTDIR/logs/k-$kn.log"; s=$SECONDS
   RUN ctr "k-$kn" "rm -rf /t/ksrc && mkdir -p /t/ksrc && tar -C /src --exclude=./.git -cf - . | tar -C /t/ksrc -xf - && cd /t/ksrc && export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=/t/kt && bash $kf; r=\$?; rm -rf /t/ksrc; exit \$r" > "$L" 2>&1
@@ -198,9 +241,16 @@ for kf in $KNIVES; do
   if [ $rc -ne 0 ] || [ "$m" -gt 0 ] || [ "$x" -gt 0 ] || [ "$b" -eq 0 ]; then
     KRED=$((KRED+1)); grp "KNIFE-RED $kf 原文末段"; tail -60 "$L"; endgrp
   fi
+  # r8:咬在基準已知紅那支的刀不算咬(沒變種它也紅)
+  for k in $KB_KNOWN; do
+    if grep -E '^KNIFE .*: BITES' "$L" | grep -qF "'$k'"; then KRED=$((KRED+1)); err "KNIFE-VOID $kf:有刀咬在 $k,但它在基準就是已知紅,這把不算咬"; fi
+  done
 done
 
 # 4. 總結(job 紀錄最後一段;08de5 的 yml 可把 summary.txt 貼進 GITHUB_STEP_SUMMARY)
+# r8:第一行一眼看結論(3e53b:BASELINE-RED 放摘要第一行)
+if [ $BRED -gt 0 ]; then st="BASELINE-RED files=$BRED"; else st="BASELINE-OK"; fi
+{ echo "$st RED_runs=$RED KNIFE_RED_files=$KRED KNOWN=$KNOWN_TOTAL KNOWN_GREEN=$KNOWN_GREEN expect=$EXPECT head=$HEAD"; cat "$SUMMARY"; } > "$SUMMARY.new" && mv "$SUMMARY.new" "$SUMMARY"
 grp "SUMMARY head=$HEAD"
 cat "$SUMMARY"
 [ -n "$ABSENT" ] && echo "SKIP-ABSENT:$ABSENT"
@@ -208,5 +258,5 @@ echo "RED runs=$RED knife_red_files=$KRED expect=$EXPECT free_end=$(freegb "$OUT
 endgrp
 [ $RED -gt 0 ] && warn "RED runs=$RED(record 模式不讓格紅;紅的原文在上面 RED 群組)"
 [ $KRED -gt 0 ] && err "KNIFE-RED files=$KRED(刀沒全咬或刀檔停了;原文在 KNIFE-RED 群組)"
-if [ "$EXPECT" = green ] && { [ $RED -gt 0 ] || [ -n "$ABSENT" ] || [ $KRED -gt 0 ]; }; then exit 1; fi
+if [ "$EXPECT" = green ] && { [ $RED -gt 0 ] || [ -n "$ABSENT" ] || [ $KRED -gt 0 ] || [ $KNOWN_GREEN -gt 0 ]; }; then exit 1; fi
 exit 0
