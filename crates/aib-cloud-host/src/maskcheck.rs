@@ -333,6 +333,7 @@ pub fn check_all() -> Result<u8, String> {
         println!("records unreadable {unreadable}");
     }
     let mut bad = u8::from(listed.is_none() || unreadable > 0);
+    let mut book = String::new();
     for ct in cts {
         let conf = fs::read_to_string(format!("{PVE_CONF}/{ct}.conf")).ok();
         if conf.is_some() && !prepared(ct) {
@@ -340,6 +341,7 @@ pub fn check_all() -> Result<u8, String> {
         }
         let v = check(&mut crate::sitecreatecmd::HostRunner, ct, conf.as_deref());
         // 3e53b L1: one CT that cannot be written down does not stop the round
+        book.push_str(&mask::book_line(ct, &v.line()));
         if let Err(why) = write_result(Path::new(mask::RESULT_DIR), ct, &v, 0) {
             println!("{ct} fail write_failed {why}");
             bad = 1;
@@ -350,7 +352,46 @@ pub fn check_all() -> Result<u8, String> {
             bad = 1;
         }
     }
+    // ebab8 20:43 第 3 項: the whole round in one file the gate reads (an empty round too: its
+    // time says the check ran)
+    if let Err(why) = write_book(Path::new(mask::BOOK_DIR), &book, 0) {
+        println!("book fail write_failed {why}");
+        bad = 1;
+    }
     Ok(bad)
+}
+
+/// `<dir>/site-mask` written whole as the host's root: the folder must already be there, a real
+/// folder, the writer's own and writable by no one else (it is the gate's state folder, made by
+/// the install; never made here); the text written to a new file beside it, 0644, then renamed
+/// over the old one, so the gate never reads half a round.
+pub fn write_book(dir: &Path, text: &str, uid: u32) -> Result<(), String> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    match fs::symlink_metadata(dir) {
+        Ok(m) if m.file_type().is_dir() && m.uid() == uid && m.mode() & 0o022 == 0 => {}
+        Ok(_) => {
+            return Err(format!(
+                "{}: not a folder of the writer's own that only it can write",
+                dir.display()
+            ))
+        }
+        Err(e) => return Err(at(dir, e)),
+    }
+    // 3e53b faabe75b80 N1: two rounds at once (the timer and a hand run) each write their own
+    // file; the last rename wins whole
+    let tmp = dir.join(format!("{}.new.{}", mask::BOOK_NAME, std::process::id()));
+    let _ = fs::remove_file(&tmp);
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o644)
+        .open(&tmp)
+        .map_err(|e| at(&tmp, e))?;
+    std::io::Write::write_all(&mut f, text.as_bytes()).map_err(|e| at(&tmp, e))?;
+    f.sync_all().map_err(|e| at(&tmp, e))?;
+    drop(f);
+    fs::rename(&tmp, dir.join(mask::BOOK_NAME)).map_err(|e| at(&tmp, e))
 }
 
 /// `ct mask-status`: every result written, with its age in seconds; prints, changes nothing.
@@ -580,6 +621,90 @@ mod tests {
     }
 
     #[test]
+    fn the_round_is_one_book_the_gate_reads_whole_or_not_at_all() {
+        // ebab8 20:43 第 3 項: every verdict of the round in one file, written whole
+        let d = scratch("book");
+        let me = {
+            use std::os::unix::fs::MetadataExt;
+            fs::metadata(&d).map_or(u32::MAX, |m| m.uid())
+        };
+        let mut text = String::new();
+        text.push_str(&mask::book_line(115, &Verdict::Masked(169).line()));
+        text.push_str(&mask::book_line(
+            116,
+            &Verdict::Fail("mask_userns_open").line(),
+        ));
+        text.push_str(&mask::book_line(118, &Verdict::Stopped.line()));
+        // another round's file being written (3e53b N1) does not stop this one
+        // (a name only one writer at a time can use would be taken: a folder there cannot be removed)
+        let others = [
+            d.join(format!("{}.new", mask::BOOK_NAME)),
+            d.join(format!("{}.new.1", mask::BOOK_NAME)),
+        ];
+        for o in &others {
+            fs::create_dir(o).unwrap();
+        }
+        assert!(
+            write_book(&d, &text, me).is_ok(),
+            "reason: other_round_writing"
+        );
+        for o in &others {
+            let _ = fs::remove_dir(o);
+        }
+        let got = fs::read_to_string(d.join(mask::BOOK_NAME)).unwrap_or_default();
+        assert_eq!(
+            got, "mask 115 ok 169\nmask 116 fail mask_userns_open\nmask 118 stopped\n",
+            "reason: book_shape"
+        );
+        assert_eq!(
+            mask::book_read(&got),
+            Some(vec![
+                (115, "ok".to_owned()),
+                (116, "fail mask_userns_open".to_owned()),
+                (118, "stopped".to_owned())
+            ]),
+            "reason: book_read"
+        );
+        assert!(
+            !d.join(format!("{}.new.{}", mask::BOOK_NAME, std::process::id()))
+                .exists(),
+            "reason: renamed"
+        );
+        // a folder not the writer's own, or that others can write, or a link, is refused
+        assert!(
+            write_book(&d, &text, me.wrapping_add(1)).is_err(),
+            "reason: not_own"
+        );
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&d, fs::Permissions::from_mode(0o777));
+            let others = write_book(&d, &text, me);
+            let _ = fs::set_permissions(&d, fs::Permissions::from_mode(0o755));
+            assert!(others.is_err(), "reason: others_write");
+        }
+        let link = d.join("linked");
+        let _ = std::os::unix::fs::symlink(&d, &link);
+        assert!(write_book(&link, &text, me).is_err(), "reason: link");
+        assert!(
+            write_book(&d.join("absent"), &text, me).is_err(),
+            "reason: never_made"
+        );
+        // a book with any line out of shape is unread whole
+        for bad in [
+            "mask 115 ok 0\n",
+            "mask 115 fail made_up\n",
+            "mask 99 stopped\n",
+            "mask 115 ok 3\nmask 115 stopped\n",
+            "mask 115 masked\n",
+            "ver 115 6.4 8.2\n",
+        ] {
+            assert_eq!(mask::book_read(bad), None, "reason: unread {bad}");
+        }
+        assert_eq!(mask::book_read(""), Some(vec![]), "reason: empty_round");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn boot_preparation_never_holds_up_the_host_and_no_hookscript() {
         // 3e53b / ebab8 20:16: before the guests, never a failed boot, never a hookscript
         let u = mask::PREPARE_SERVICE;
@@ -608,7 +733,10 @@ mod tests {
             "reason: failure_shows"
         );
         assert!(
-            !u.contains("Requires=") && !u.contains("BindsTo=") && !u.contains("RequiredBy="),
+            !u.contains("Requires=")
+                && !u.contains("Requisite=")
+                && !u.contains("BindsTo=")
+                && !u.contains("RequiredBy="),
             "reason: never_holds_up"
         );
         assert!(u.contains("ct mask-prepare-all"));
