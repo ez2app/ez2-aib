@@ -125,10 +125,10 @@ pub fn caddy_block_text(caddyfile: &str, code: &str) -> Result<String, Error> {
     // the closing line must be this block's own: if another site's marker comes first,
     // this block's brace is malformed (trailing blank, say) and the text up to the next
     // "}" would be two sites' worth
-    if lines[*start + 1..*start + len]
-        .iter()
-        .any(|l| l.trim_start().starts_with("# site:"))
-    {
+    if lines[*start + 1..*start + len].iter().any(|l| {
+        let t = l.trim_start();
+        t.starts_with("# site:") || t.starts_with(crate::shield::OWN_MARK)
+    }) {
         return Err(Error::Observed(alloc::format!(
             "block for {code} runs into the next site's"
         )));
@@ -775,6 +775,15 @@ mod tests {
         assert_ne!(broken, file);
         assert!(caddy_block_text(&broken, "site2").is_err());
         assert!(caddy_block_text(&broken, "other").is_ok());
+        // the same with the platform's own block next (ANS-s6-platform-block): never taken in
+        let own = alloc::format!(
+            "{}\n# ez2:own ez2page\nez2.page {{\n\timport ez2_whitelabel\n}}\n",
+            broken.replace(&caddy_block_text(&broken, "other").unwrap(), "")
+        );
+        assert!(
+            caddy_block_text(&own, "site2").is_err(),
+            "reason: runs_into_own_block"
+        );
         for page in [
             "/srv/e/q.html\"",
             "/srv/e/q.html#x",

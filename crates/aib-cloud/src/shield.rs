@@ -230,6 +230,35 @@ fn health_unguarded(body: &[&str]) -> bool {
 /// The line before go-live's one-time block, the site's code after it.
 pub const REACH_MARK: &str = "# ez2 reach:";
 
+/// (ebab8 21:45 / 21:47, ANS-s6-platform-block) The line above a block of the platform's own,
+/// its name after it (`# ez2:own ez2page`): no customer's site, so not `# site:` (every
+/// by-code path leaves it alone) and never unmarked. It must be in the guarded shape, and
+/// every name on it one of the platform's own domains ([`own_block_names`]).
+pub const OWN_MARK: &str = "# ez2:own ";
+
+/// The name after [`OWN_MARK`]: lowercase letters, digits and `-`, 1 to 32.
+fn own_name(l: &str) -> Option<&str> {
+    let n = l.strip_prefix(OWN_MARK)?.trim_end();
+    let ok = (1..=32).contains(&n.len())
+        && n.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    ok.then_some(n)
+}
+
+/// Are all the names on a [`OWN_MARK`] block's first line the platform's own (`platform`:
+/// the host's platform-domains, read whole; empty = none, and the block is refused)? A plain
+/// name is one of them or under one ([`crate::sitecreate::is_platform`]); a wildcard only
+/// `*.` right before one of them exactly (3e53b 21:46: `*.ez2.page`, never `*.*.ez2.page`,
+/// `*`, or a wildcard under a domain not on the list).
+fn own_block_names(head: &str, platform: &[String]) -> bool {
+    let names = head_names(head);
+    !names.is_empty()
+        && names.iter().all(|n| match n.strip_prefix("*.") {
+            Some(rest) => !rest.contains('*') && platform.iter().any(|p| p == rest),
+            None => !n.contains('*') && crate::sitecreate::is_platform(n, platform),
+        })
+}
+
 /// One thing that keeps the entry from being guarded: `at` is the site code, the line or
 /// the snippet it was found in; `what` a fixed word.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -297,6 +326,8 @@ fn is_log_line(l: &str) -> bool {
 /// The lines of one top-level block, from its first line to the `}` at column 0.
 struct Block<'a> {
     marker: Option<&'a str>,
+    /// the comment line right above is [`OWN_MARK`] with a name
+    own: Option<&'a str>,
     /// the comment line right above is [`KEEP_MARKER`]: counts only with the policy's name
     /// and the exact shape, never by itself
     keep: bool,
@@ -309,6 +340,7 @@ struct Block<'a> {
 fn blocks(caddyfile: &str) -> Option<Vec<Block<'_>>> {
     let mut out = Vec::new();
     let mut marker = None;
+    let mut own = None;
     let mut keep = false;
     let mut reach = None;
     let mut it = caddyfile.lines();
@@ -318,6 +350,7 @@ fn blocks(caddyfile: &str) -> Option<Vec<Block<'_>>> {
         }
         if l.starts_with('#') {
             marker = l.strip_prefix("# site:").map(str::trim_end);
+            own = own_name(l);
             keep = l.trim_end() == KEEP_MARKER;
             reach = l.strip_prefix(REACH_MARK).map(str::trim_end);
             continue;
@@ -338,12 +371,14 @@ fn blocks(caddyfile: &str) -> Option<Vec<Block<'_>>> {
         }
         out.push(Block {
             marker,
+            own,
             keep,
             reach,
             head,
             body,
         });
         marker = None;
+        own = None;
         keep = false;
         reach = None;
     }
@@ -462,6 +497,19 @@ pub fn findings_with(
     own_live: &[OwnLive<'_>],
     health: Option<&HealthPolicy>,
 ) -> Vec<Finding> {
+    findings_full(caddyfile, own_live, health, &[])
+}
+
+/// [`findings_with`] with the host's platform domains (`/etc/ez2-cloud/platform-domains`,
+/// read whole; empty when not read): a block under [`OWN_MARK`] is the platform's own, not
+/// unmarked, when it is in the guarded shape (else `own_block_not_guarded`) and every name
+/// on it is on that list (else `own_names_not_platform`; a wildcard only `*.<listed>`).
+pub fn findings_full(
+    caddyfile: &str,
+    own_live: &[OwnLive<'_>],
+    health: Option<&HealthPolicy>,
+    platform: &[String],
+) -> Vec<Finding> {
     let mut out = Vec::new();
     for (word, what) in REFUSED_WORDS {
         if caddyfile.contains(word) {
@@ -515,11 +563,24 @@ pub fn findings_with(
             continue;
         }
         let names = b.head.trim_end_matches('{').trim_end();
-        if names.contains('*') {
+        let own_ok = b.own.is_some() && own_block_names(b.head, platform);
+        if names.contains('*') && !own_ok {
             out.push(found(names, "wildcard_site"));
         }
         if let Some(code) = b.reach {
             out.push(found(code, "reach_left"));
+            continue;
+        }
+        if let Some(name) = b.own {
+            if !own_ok {
+                out.push(found(name, "own_names_not_platform"));
+            }
+            if !guarded(&b.body) {
+                out.push(found(name, "own_block_not_guarded"));
+            }
+            if snippet_at.is_some_and(|at| at > i) {
+                out.push(found(name, "snippet_after_site"));
+            }
             continue;
         }
         if b.marker.is_none() && b.keep {
@@ -997,6 +1058,82 @@ mod tests {
             whats(&findings(&after, &[])).contains(&("site2", "snippet_after_site")),
             "reason: snippet_after_site"
         );
+    }
+
+    const OWN: &str = "# ez2:own ez2page\nez2.page, *.ez2.page {\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_cf_only\n\t\treverse_proxy 10.77.0.124:80\n\t}\n}\n";
+
+    fn ours() -> Vec<String> {
+        alloc::vec!["ez2.page".to_owned()]
+    }
+
+    #[test]
+    fn a_platform_block_of_our_own_is_read_with_its_mark() {
+        let a = caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12");
+        let f = file(&[a.clone(), OWN.to_owned()]);
+        // positive control (ebab8 21:45): read as before this mark, the block is unmarked and
+        // the whole entry refused, so every own-domain go-live and edge shield stops
+        let before = f.replace("# ez2:own ez2page\n", "# platform:ez2page\n");
+        assert_eq!(
+            whats(&findings_full(&before, &[], None, &ours())),
+            [
+                ("ez2.page, *.ez2.page", "wildcard_site"),
+                ("ez2.page, *.ez2.page", "unmarked_site")
+            ],
+            "reason: own_positive_control"
+        );
+        assert_eq!(
+            whats(&findings_full(&f, &[], None, &ours())),
+            [],
+            "reason: own_block_clean"
+        );
+        // a mark whose name is out of shape is no mark
+        let bad = f.replace("# ez2:own ez2page\n", "# ez2:own EZ2 page\n");
+        assert!(
+            whats(&findings_full(&bad, &[], None, &ours()))
+                .contains(&("ez2.page, *.ez2.page", "unmarked_site")),
+            "reason: own_name_shape"
+        );
+        // not in the guarded shape
+        let open = f.replace(
+            "\t\timport ez2_cf_only\n\t\treverse_proxy 10.77.0.124",
+            "\t\treverse_proxy 10.77.0.124",
+        );
+        assert!(
+            whats(&findings_full(&open, &[], None, &ours()))
+                .contains(&("ez2page", "own_block_not_guarded")),
+            "reason: own_not_guarded"
+        );
+        // names: a wildcard only right under a listed domain; a list not read refuses all
+        for (head, why) in [
+            ("ez2.page, *.other.example {", "own_wild_unlisted"),
+            ("ez2.page, *.*.ez2.page {", "own_wild_two_levels"),
+            ("* {", "own_wild_bare"),
+            ("ez2.page, shop.example {", "own_plain_unlisted"),
+        ] {
+            let g = f.replace("ez2.page, *.ez2.page {", head);
+            assert!(
+                whats(&findings_full(&g, &[], None, &ours()))
+                    .contains(&("ez2page", "own_names_not_platform")),
+                "reason: {why}"
+            );
+        }
+        let unread = findings_full(&f, &[], None, &[]);
+        let w = whats(&unread);
+        assert!(
+            w.contains(&("ez2page", "own_names_not_platform"))
+                && w.contains(&("ez2.page, *.ez2.page", "wildcard_site")),
+            "reason: own_list_unread {w:?}"
+        );
+        // a customer's block with a wildcard stays refused, the platform list or not
+        let wild = a.replace("a.example.test {", "*.ez2.page {");
+        assert!(
+            whats(&findings_full(&file(&[wild]), &[], None, &ours()))
+                .contains(&("*.ez2.page", "wildcard_site")),
+            "reason: site_wildcard_still_refused"
+        );
+        // the shield's own apply and every by-code writer leave it byte for byte
+        let g = guard_blocks_with(&f, &[], None).unwrap();
+        assert!(g.contains(OWN), "reason: own_kept_by_guard");
     }
 
     #[test]

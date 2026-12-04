@@ -122,6 +122,18 @@ fn lookup(name: &str) -> Dns {
     }
 }
 
+/// (ANS-s6-platform-block) `edge domain add`: the platform's own domains are never a site's.
+/// `list`: the text of the platform-domains file; not read, or not read whole, plans nothing.
+fn platform_refuses(name: &str, list: Option<&str>) -> Result<(), String> {
+    let ours = list
+        .and_then(aib_cloud::sitecreate::platform_domains)
+        .ok_or("the platform's own domains could not be read; nothing was planned")?;
+    if aib_cloud::sitecreate::is_platform(name, &ours) {
+        return Err(format!("domain {name} is one of the platform's own"));
+    }
+    Ok(())
+}
+
 fn not_ready_code(n: NotReady) -> &'static str {
     match n {
         NotReady::Name => "not_a_domain_name",
@@ -459,6 +471,12 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             let spec = load_spec(code, &records)?;
             let caddyfile = crate::probe::edge_caddyfile()?;
             let actions = if sub == "add" {
+                platform_refuses(
+                    name,
+                    fs::read_to_string(crate::sitecreatecmd::PLATFORM_DOMAINS)
+                        .ok()
+                        .as_deref(),
+                )?;
                 let ip = ip.ok_or("add needs --ip <the edge's public IPv4> for the preflight")?;
                 let ready = edge::preflight(name, &lookup(name), ip, CA);
                 if !ready.is_empty() {
@@ -497,6 +515,31 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    /// (ANS-s6-platform-block) `edge domain add` refuses the platform's own names, and plans
+    /// nothing without the list read whole.
+    #[test]
+    fn domain_add_refuses_the_platform_s_own_names() {
+        let list = Some("# ours\nez2.page\n");
+        assert!(
+            platform_refuses("shop.example", list).is_ok(),
+            "reason: add_other_ok"
+        );
+        for n in ["ez2.page", "www.ez2.page", "a.ez2.page"] {
+            assert!(
+                platform_refuses(n, list).is_err(),
+                "reason: add_platform {n}"
+            );
+        }
+        assert!(
+            platform_refuses("shop.example", None).is_err(),
+            "reason: add_list_unread"
+        );
+        assert!(
+            platform_refuses("shop.example", Some("https://x\n")).is_err(),
+            "reason: add_list_bad"
+        );
+    }
 
     /// A runner that must never be asked: the shield is refused before it looks.
     struct NoRunner;

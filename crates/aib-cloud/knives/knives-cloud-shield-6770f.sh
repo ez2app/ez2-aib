@@ -6,11 +6,17 @@
 # guard_blocks wraps every platform block but a live own domain's and leaves guarded ones alone. SH14-SH23 (3e53b
 # e17b31fbf3 M1 / L2): a live own domain's block is left out only under the names the tables give it (domain, or
 # domain and www.domain), a code given twice is not; braces inside the route never close it early or stay open.
+# OW1-OW8 (6770f 12-04, ANS-s6-platform-block, ebab8 21:45 / 21:47, 3e53b 21:46): a block under `# ez2:own <name>`
+# is the platform's own: guarded shape required, every name on the platform list (a wildcard only *.<listed>),
+# never unmarked; a customer's wildcard stays refused; edge domain add sees its names; a block never runs into it.
 # Each knife, put in, must turn its test red. Run from the repo root.
 set -eo pipefail
 set -eu
 sh() { python3 -I scripts/knife.py crates/aib-cloud/src/shield.rs "$1" "$2" --expect-fail "shield::tests::$3" \
          -- cargo test -p aib-cloud --locked --lib "shield::tests::$3"; }
+# OW: another file of the crate ($1 = file under crates/aib-cloud/src, $4 = module::tests::name)
+cl() { python3 -I scripts/knife.py "crates/aib-cloud/src/$1" "$2" "$3" --expect-fail "$4" \
+         -- cargo test -p aib-cloud --locked --lib "$4"; }
 # SH1 the guard not the route's first line still counts as guarded
 sh '        if *g == guard && inner.iter().all(|l| l.starts_with("\t\t") || l.is_empty()));' \
    '        if (*g == guard || g.starts_with("\t\t")) && inner.iter().all(|l| l.starts_with("\t\t") || l.is_empty())); // knife' \
@@ -28,8 +34,8 @@ sh '        if snippet_at.is_some_and(|s| s > i) {' \
    '        if snippet_at.is_some_and(|s| s > i + 99) { // knife' \
    the_snippet_must_be_there_once_with_the_dated_ranges
 # SH5 a wildcard block passes
-sh "        if names.contains('*') {" \
-   '        if names.contains("**") { // knife' \
+sh "        if names.contains('*') && !own_ok {" \
+   '        if names.contains("**") && !own_ok { // knife' \
    names_the_guard_cannot_cover_are_refused
 # SH6 a site block without a marker passes
 sh '            out.push(found(names, "unmarked_site"));' \
@@ -119,3 +125,27 @@ sh '            out.push(found(code, "reach_left"));' \
 sh "    if one.len() != 1 || block.starts_with('#') || !reach_left(caddyfile).is_empty() {" \
    "    if one.len() != 1 || block.starts_with('#') { // knife" \
    a_reach_block_is_named_while_it_is_there
+# OW1 the mark is not read: the platform block is unmarked again and the whole entry refused
+sh '            own = own_name(l);' \
+   '            own = own_name(l).filter(|_| false);' a_platform_block_of_our_own_is_read_with_its_mark
+# OW2 the platform block's wildcard is refused even with its names on the list
+sh "        if names.contains('*') && !own_ok {" \
+   "        if names.contains('*') {" a_platform_block_of_our_own_is_read_with_its_mark
+# OW3 the platform block need not be guarded
+sh '            if !guarded(&b.body) {' \
+   '            if false && !guarded(&b.body) {' a_platform_block_of_our_own_is_read_with_its_mark
+# OW4 names off the platform list are let through
+sh '            if !own_ok {' \
+   '            if false && !own_ok {' a_platform_block_of_our_own_is_read_with_its_mark
+# OW5 a wildcard two levels deep under a listed domain is let through
+sh "            Some(rest) => !rest.contains('*') && platform.iter().any(|p| p == rest)," \
+   "            Some(rest) => crate::sitecreate::is_platform(rest, platform)," a_platform_block_of_our_own_is_read_with_its_mark
+# OW6 a plain name off the platform list is let through
+sh "            None => !n.contains('*') && crate::sitecreate::is_platform(n, platform)," \
+   "            None => !n.contains('*')," a_platform_block_of_our_own_is_read_with_its_mark
+# OW7 edge domain add does not see the platform block's names
+cl edge.rs '        if line.starts_with(crate::shield::OWN_MARK) {' \
+   '        if false && line.starts_with(crate::shield::OWN_MARK) {' edge::tests::add_refusals
+# OW8 a site block whose brace is broken runs into the platform block
+cl quarantine.rs '        t.starts_with("# site:") || t.starts_with(crate::shield::OWN_MARK)' \
+   '        t.starts_with("# site:") || (false && t.starts_with(crate::shield::OWN_MARK))' quarantine::tests::block_ends_and_page_paths

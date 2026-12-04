@@ -287,6 +287,16 @@ pub fn shield_check_with(
     own_live: &[(String, String)],
     health: Option<&aib_cloud::shield::HealthPolicy>,
 ) -> Vec<String> {
+    shield_check_full(runner, own_live, health, &platform_list())
+}
+
+/// [`shield_check_with`] with the platform's own domains given (a `# ez2:own` block's names).
+pub fn shield_check_full(
+    runner: &mut impl Runner,
+    own_live: &[(String, String)],
+    health: Option<&aib_cloud::shield::HealthPolicy>,
+    platform: &[String],
+) -> Vec<String> {
     let own: Vec<aib_cloud::shield::OwnLive<'_>> = own_live
         .iter()
         .map(|(c, d)| (c.as_str(), d.as_str()))
@@ -295,7 +305,7 @@ pub fn shield_check_with(
         Ok(t) => t,
         Err(_) => return vec!["entry unreadable".to_owned()],
     };
-    let mut out: Vec<String> = aib_cloud::shield::findings_with(&text, &own, health)
+    let mut out: Vec<String> = aib_cloud::shield::findings_full(&text, &own, health, platform)
         .into_iter()
         .map(|f| format!("{} {}", f.at, f.what))
         .collect();
@@ -325,6 +335,17 @@ pub fn shield_check_with(
         out.extend(health_dir(runner));
     }
     out
+}
+
+/// The platform's own domains ([`crate::sitecreatecmd::PLATFORM_DOMAINS`], read whole), for
+/// a block under `# ez2:own` (ANS-s6-platform-block). Not read: empty, so such a block is
+/// refused and the entry with it is not guarded; files without one read as before.
+pub fn platform_list() -> Vec<String> {
+    std::fs::read_to_string(crate::sitecreatecmd::PLATFORM_DOMAINS)
+        .ok()
+        .as_deref()
+        .and_then(aib_cloud::sitecreate::platform_domains)
+        .unwrap_or_default()
 }
 
 /// Does the file hold the health block's marker?
@@ -372,7 +393,7 @@ pub fn shield_apply_with(
         .map_err(|e| format!("the entry configuration could not be read: {e}"))?;
     let planned = aib_cloud::shield::guard_blocks_with(&text, &own, health)
         .ok_or("the entry configuration is not blocks this can read; nothing was changed")?;
-    let left = aib_cloud::shield::findings_with(&planned, &own, health);
+    let left = aib_cloud::shield::findings_full(&planned, &own, health, &platform_list());
     let mut names: Vec<String> = left
         .iter()
         .map(|f| format!("{} {}", f.at, f.what))
@@ -391,7 +412,7 @@ pub fn shield_apply_with(
     }
     let backup = edge_write(runner, &planned)?;
     let back = runner.run(&edge(&["cat", CADDYFILE])).unwrap_or_default();
-    let left = aib_cloud::shield::findings_with(&back, &own, health);
+    let left = aib_cloud::shield::findings_full(&back, &own, health, &platform_list());
     if back != planned || !left.is_empty() {
         let put = edge_put_back(runner, &backup);
         return Err(format!(
@@ -534,7 +555,7 @@ pub fn golive_entry_with(
     live.push((go.site.to_owned(), go.domain.to_owned()));
     let own: Vec<aib_cloud::shield::OwnLive<'_>> =
         live.iter().map(|(c, d)| (c.as_str(), d.as_str())).collect();
-    let unguarded = aib_cloud::shield::findings_with(&planned, &own, health);
+    let unguarded = aib_cloud::shield::findings_full(&planned, &own, health, &platform_list());
     if go.names.first().map(String::as_str) != Some(go.domain) || !unguarded.is_empty() {
         let names: Vec<String> = unguarded
             .iter()
@@ -1654,6 +1675,30 @@ mod tests {
         assert!(
             shield_check(&mut Gone, &[]).contains(&"entry unreadable".to_owned()),
             "reason: check_entry_unreadable"
+        );
+    }
+
+    /// (ANS-s6-platform-block) The platform's own block, guarded and under its mark, keeps the
+    /// entry guarded once its names are on the platform list; without the list it is refused.
+    #[test]
+    fn shield_check_reads_the_platform_block_with_the_platform_list() {
+        let mut h = ShieldEntry::new(OLD_ENTRY);
+        shield_apply(&mut h, &[]).unwrap();
+        let own = "# ez2:own ez2page\nez2.page, *.ez2.page {\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_cf_only\n\t\treverse_proxy 10.77.0.124:80\n\t}\n}\n\n";
+        h.file = h.file.replace(
+            aib_cloud::shield::CATCHALL_BLOCK,
+            &format!("{own}{}", aib_cloud::shield::CATCHALL_BLOCK),
+        );
+        let ours = vec!["ez2.page".to_owned()];
+        assert_eq!(
+            shield_check_full(&mut h, &[], None, &ours),
+            ["adapt no_http_servers"],
+            "reason: own_block_guarded_with_list"
+        );
+        let left = shield_check_full(&mut h, &[], None, &[]);
+        assert!(
+            left.contains(&"ez2page own_names_not_platform".to_owned()),
+            "reason: own_block_without_list {left:?}"
         );
     }
 
