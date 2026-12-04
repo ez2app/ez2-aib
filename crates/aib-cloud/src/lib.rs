@@ -55,6 +55,7 @@ pub mod facts;
 pub mod fpkey;
 pub mod fploader;
 pub mod fresh;
+pub mod hostcap;
 pub mod isolation;
 pub mod mask;
 pub mod op;
