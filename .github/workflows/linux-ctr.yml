@@ -43,10 +43,12 @@ jobs:
           EXPECT: record
           # f163c N2:run 47138976522(12-03)印出的 rust:trixie digest;要換基底就改這行並重看第一輪的 APT 行
           BASE: rust:trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5
-          RUNS: "3"
+          RUNS: "10"
           # r5(f163c 23:3x):host = runner 本身(非容器,取代 orb ×3);刀在 ctr 情境、基準綠才跑
-          MODES: ctr init host
-          KNIVES: crates/aibd/knives/knives-linux-reaper-08de5.sh crates/aibd/knives/knives-bridge-tier-6770f.sh
+          MODES: ctr
+          # verify-only(f163c 11:1x):a_system_failure_after_spawn_stops_the_tree 在 ctr 的底率,base fe1d63dda7 (#910 + gh_view, no orphans change)
+          TESTS: tree
+          KNIVES: ""
           # r8(ebab8 12-04 00:36 定甲;f163c 三條件):ctr 情境已知紅,一行一項「測試名|panic 位置與訊息|來源與判定」;
           # 只認 ctr、名稱與 panic 原文都要對上;init / host 同支紅照舊算紅;在 ctr 變綠 ⇒ ::error:: KNOWN-GREEN,拿掉這行
           KNOWN_RED_ctr: |
