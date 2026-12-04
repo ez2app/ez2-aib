@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# MC1-MC27, MG1-MG3 (MC20-MC26 / MG: ebab8 20:43 第 3 項 the mask book and the gate's mask line, 3e53b r6 N6), MC7 / MC9 / MC10 / MC11 retired with the hookscript path (ebab8 20:16) (6770f 12-04, PLAN ct-mask-silent-fail r1; Andy 20:0x 甲): the host's root measures every site CT
+# MC1-MC31, MG1-MG3 (MC28-MC31 b-2 pressure, 3e53b ANS-tenant-aware-leaks, ebab8 21:18) (MC20-MC26 / MG: ebab8 20:43 第 3 項 the mask book and the gate's mask line, 3e53b r6 N6), MC7 / MC9 / MC10 / MC11 retired with the hookscript path (ebab8 20:16) (6770f 12-04, PLAN ct-mask-silent-fail r1; Andy 20:0x 甲): the host's root measures every site CT
 # from outside and writes the verdict down; a CT with no hook line, gone, or unmasked is a failure, not silence;
 # the snippet always exits 0; only the mask's own snippet is not drift. Each knife must turn its test red.
 # Run from the repo root.
@@ -11,6 +11,10 @@ mc() { python3 -I scripts/knife.py crates/aib-cloud-host/src/maskcheck.rs "$1" "
 mm() { python3 -I scripts/knife.py crates/aib-cloud/src/mask.rs "$1" "$2" \
          --expect-fail "maskcheck::tests::$3" \
          -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "maskcheck::tests::$3"; }
+# b-2: knives on maskcmd.rs or mask.rs whose test is in maskcmd's own tests ($1 = file under crates/)
+mk() { python3 -I scripts/knife.py "crates/$1" "$2" "$3" \
+         --expect-fail "maskcmd::tests::$4" \
+         -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "maskcmd::tests::$4"; }
 mg() { python3 -I scripts/knife.py crates/aib-cloud-host/src/gate.rs "$1" "$2" \
          --expect-fail "gate::tests::$3" \
          -- cargo test -p aib-cloud-host --locked --bin ez2-host-gate "gate::tests::$3"; }
@@ -83,6 +87,18 @@ mc '    fs::rename(&tmp, dir.join(mask::BOOK_NAME)).map_err(|e| at(&tmp, e))' \
 # MC27 every round writes the same spare name: two rounds at once, one fails (3e53b faabe75b80 N1)
 mc '    let tmp = dir.join(format!("{}.new.{}", mask::BOOK_NAME, std::process::id()));' \
    '    let tmp = dir.join(format!("{}.new", mask::BOOK_NAME));' the_round_is_one_book_the_gate_reads_whole_or_not_at_all
+# MC28 the host-wide pressure files are not asked for (b-2, 3e53b ANS-tenant-aware-leaks)
+mk aib-cloud-host/src/maskcmd.rs '        add(&format!("proc/{name}"), Some("psi0"));' \
+   '        add(&format!("proc/{name}"), None);' the_points_to_cover_are_worked_out_from_the_ct_s_tree
+# MC29 memory pressure left out of the list
+mk aib-cloud/src/mask.rs 'pub const PROC_PSI: &[&str] = &["pressure/io", "pressure/memory"];' \
+   'pub const PROC_PSI: &[&str] = &["pressure/io"];' the_points_to_cover_are_worked_out_from_the_ct_s_tree
+# MC30 the pressure cover is prepared empty (a reader that parses it breaks) instead of the zero text
+mk aib-cloud-host/src/maskcmd.rs '    file(&new.join("psi0"), mask::PSI_ZERO)?;' \
+   '    file(&new.join("psi0"), "")?;' prepared_files_are_readable_by_all_and_rebuilt_whole
+# MC31 a CT whose only open point is a pressure file is told apart from no mask (needs a restart)
+mc '            .starts_with("NOT MASKED /proc/pressure/")' \
+   '            .starts_with("NOT MASKED /proc/pressure/") && false' measured_by_the_host_masked_unmasked_and_stopped
 # MG1 a site the book does not name, or a book out of shape, is shown as masked
 mg '        None => format!("mask {domain} none\n"),' \
    '        None => format!("mask {domain} ok 0\n"),' the_owners_site_list_says_which_sites_may_be_archived

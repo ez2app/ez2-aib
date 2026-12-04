@@ -101,6 +101,14 @@ pub fn check(runner: &mut impl Runner, ct: u32, conf: Option<&str>) -> Verdict {
         .and_then(|n| n.parse::<usize>().ok())
         .filter(|n| *n > 0);
     let Some(covers) = covers else {
+        // b-2: only a pressure file left uncovered (the first point measured that fails) is
+        // its own code: the CT ran through the update and needs a restart
+        if measured
+            .trim_start()
+            .starts_with("NOT MASKED /proc/pressure/")
+        {
+            return Verdict::Fail("mask_psi_open");
+        }
         return Verdict::Fail("mask_not_masked");
     };
     match crate::sitemaskcmd::still_masked(runner, ct) {
@@ -500,6 +508,26 @@ mod tests {
             check(&mut h, 123, Some(&conf(true))),
             Verdict::Fail("mask_not_masked"),
             "reason: not_masked"
+        );
+        let mut h = host(
+            "status: running\n",
+            "NOT MASKED /proc/pressure/io is not covered\n",
+            "refused\n",
+        );
+        assert_eq!(
+            check(&mut h, 123, Some(&conf(true))),
+            Verdict::Fail("mask_psi_open"),
+            "reason: psi_open"
+        );
+        let mut h = host(
+            "status: running\n",
+            "NOT MASKED /proc/mdstat is not covered (/proc/pressure/io too)\n",
+            "refused\n",
+        );
+        assert_eq!(
+            check(&mut h, 123, Some(&conf(true))),
+            Verdict::Fail("mask_not_masked"),
+            "reason: other_first_not_psi"
         );
         let mut h = host("status: running\n", "ok 40\n", "made\n");
         assert_eq!(
