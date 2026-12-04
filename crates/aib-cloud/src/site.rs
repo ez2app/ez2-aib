@@ -859,6 +859,10 @@ pub fn drift(
         if k == "lxc.hook.mount" && mask_hook_ok(v) && mask_hooks == 1 {
             continue;
         }
+        // the mask's own snippet and no other (6770f 12-04, PLAN ct-mask-silent-fail M2)
+        if k == "hookscript" && crate::mask::hookscript_ok(v) {
+            continue;
+        }
         if !config_key_allowed(k) {
             let why = if k.starts_with("mp") || k.starts_with("dev") {
                 "<absent> (no bind mounts / devices on a site CT)"
@@ -1590,6 +1594,17 @@ mod tests {
                 "{other}"
             );
         }
+        // the mask's snippet is the one hookscript that is not drift (6770f 12-04 M2)
+        assert_eq!(
+            drift(
+                &site2(),
+                &alloc::format!("{CT112}hookscript: {}\n", crate::mask::HOOKSCRIPT_VALUE),
+                Some(&fw)
+            )
+            .unwrap(),
+            Vec::<Drift>::new(),
+            "reason: own_snippet"
+        );
         // …while PVE's own identity keys and the declared idmap are not
         let benign = alloc::format!(
             "{CT112}description: customer site\nsearchdomain: ez2.site\ntags: ez2\nlxc.idmap: u 0 165536 65536\nlxc.idmap: g 0 165536 65536\n"

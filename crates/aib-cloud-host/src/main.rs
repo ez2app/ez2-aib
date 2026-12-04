@@ -80,6 +80,8 @@ mod loginlink;
 #[cfg(unix)]
 mod maskcmd;
 #[cfg(unix)]
+mod maskcheck;
+#[cfg(unix)]
 mod noticecmd;
 #[cfg(unix)]
 mod opstop;

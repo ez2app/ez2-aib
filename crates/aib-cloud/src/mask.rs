@@ -158,6 +158,45 @@ pub const PREPARED: &str = "/var/lib/ez2-host-state/mask";
 /// (33e28, measured 11-10: only the AppArmor profile stood between a site user and them).
 pub const EXTRA_HIDE: &[&str] = &["dev/.lxc/proc", "dev/.lxc/sys"];
 
+/// Where the host's root writes, for each site CT, what it last measured of the mask
+/// (`<RESULT_DIR>/<ct>/result`, one line: [`result_ok`], `fail <code>` or `stopped`; the
+/// file's time is when). Written by `ct mask-check` (host root) only, never by the hook or
+/// anything inside a CT (Andy 12-04 20:0x: 甲, a failed mask is shown, not hidden).
+pub const RESULT_DIR: &str = "/run/ez2-cloud/mask";
+
+/// The codes a `fail` result carries.
+pub const FAIL_CODES: [&str; 6] = [
+    "ct_missing",
+    "hook_missing",
+    "hook_changed",
+    "mask_not_masked",
+    "mask_userns_open",
+    "mask_unchecked",
+];
+
+/// The `hookscript` value of a site CT: the host's root runs it at every start, before
+/// (`pre-start`: the files the hook mounts, prepared again) and after (`post-start`: the
+/// mask measured and written down). The only `hookscript` a site CT may carry.
+pub const HOOKSCRIPT_VALUE: &str = "local:snippets/ez2-ct-hook";
+
+/// Where that snippet is on the host.
+pub const HOOKSCRIPT_PATH: &str = "/var/lib/vz/snippets/ez2-ct-hook";
+
+/// The snippet: only a numeric CT id, only the two phases, each with a time limit, and
+/// exit 0 whatever happens: under 甲 the mask is never why a site does not start (f163c
+/// r0 L2). It reads nothing inside the CT.
+pub const HOOKSCRIPT: &str = "#!/bin/sh\n# installed by aib-cloud-host; see aib_cloud::mask (always exits 0)\ncase \"$1\" in ''|*[!0-9]*) exit 0 ;; esac\ncase \"$2\" in\npre-start) /usr/bin/timeout 20 /usr/local/sbin/aib-cloud-host ct mask-prepare \"$1\" >/dev/null 2>&1 ;;\npost-start) /usr/bin/timeout 20 /usr/local/sbin/aib-cloud-host ct mask-check \"$1\" >/dev/null 2>&1 ;;\nesac\nexit 0\n";
+
+/// Whether a CT's `hookscript` is the mask's own.
+pub fn hookscript_ok(value: &str) -> bool {
+    value == HOOKSCRIPT_VALUE
+}
+
+/// The systemd service and timer that measure every site CT (`ct mask-check-all`) a minute
+/// after the host starts and every five minutes after.
+pub const CHECK_SERVICE: &str = "[Unit]\nDescription=ez2 host-information mask: measure every site CT\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/timeout 600 /usr/local/sbin/aib-cloud-host ct mask-check-all\n";
+pub const CHECK_TIMER: &str = "[Unit]\nDescription=ez2 host-information mask: measure every site CT, every five minutes\n\n[Timer]\nOnBootSec=1min\nOnUnitActiveSec=5min\nUnit=ez2-mask-check.service\n\n[Install]\nWantedBy=timers.target\n";
+
 /// What the hook writes to its result file when every cover is in place.
 pub fn result_ok(covers: usize) -> String {
     alloc::format!("ok {covers}\n")
