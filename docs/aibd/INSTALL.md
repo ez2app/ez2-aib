@@ -73,9 +73,9 @@ It prints your platform, what aibd can do there, and every part that is **not ve
 (for example, on macOS a clean stop of a process tree can never be proven, so that row says `unverified`).
 Exit code 0 means no row failed; read the "not verified" lines before relying on a feature.
 
-On Linux in a container, start the container with `--init` (for example `docker run --init …`). Without an init,
-when aibd itself is the container's first process, what stopped seats leave behind is never cleaned up; the
-`pid1_no_init` row says so.
+On Linux in a container, start the container with `--init` (for example `docker run --init …`). Without an init
+as the container's first process (aibd itself, or a shell), what stopped seats leave behind may never be cleaned
+up; the `pid1_no_init` row says so.
 
 ## Auto-advance (自動推進) — macOS
 
