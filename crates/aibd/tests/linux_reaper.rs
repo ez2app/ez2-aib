@@ -395,3 +395,70 @@ fn the_seat_cannot_open_its_reapers_pipe() {
     assert_eq!(got.trim(), "denied", "reason: pipe_open_to_seat");
     assert!(!kids.trim().is_empty(), "reason: children_unreadable");
 }
+
+/// pv16 (3e53b RULING-pv16-orphans rules 1–6, K1 / K2): a grandchild that ignores TERM needs
+/// the KILL round. It is killed under the reaper one pid at a time, never by a group KILL with
+/// the reaper in it; the reaper says `done`, ends, and the stop is observed_clean with no gap.
+/// Once inside the seat's group, once after `setsid` (out of the group, still under the reaper:
+/// f163c L1). It must be reaped by the reaper: in a container whose PID 1 is a shell, a zombie
+/// left to PID 1 stays.
+#[test]
+fn a_grandchild_that_ignores_term_is_killed_under_the_reaper_never_with_it() {
+    reaper_on();
+    for (name, start) in [("ingroup", "sh"), ("setsid", "setsid sh")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let f = tmp.path().join("gc pid");
+        // an ignored TERM stays ignored across exec, so sleep itself ignores it
+        let script = format!(
+            "( {start} -c 'trap \"\" TERM; echo $$ > \"$1\"; exec sleep 30' gc \"$1\" & ) ; exit 0"
+        );
+        let mut h = seat(&format!("s-reaper-kill-{name}"), &script, &f);
+        let reaper = h.root_pid();
+        let gc = pid_in(&f);
+        within(10, "not_adopted", || {
+            state_parent(gc).is_some_and(|(_, parent)| parent == reaper)
+        });
+        let rep = h.cleanup(Duration::from_millis(300)).unwrap();
+        eprintln!(
+            "diag {name} gc={gc} steps={:?} gaps={:?}",
+            rep.steps, rep.known_gaps
+        );
+        // whatever the result, the grandchild is not left running (only this test's own pid)
+        if state_parent(gc).is_some_and(|(st, _)| st != "Z") {
+            let _ = Command::new("kill").args(["-9", &gc.to_string()]).status();
+        }
+        assert!(
+            rep.steps
+                .iter()
+                .any(|s| s.signal == "SIGKILL(under the reaper)" && s.targets.contains(&gc)),
+            "reason: not_killed_under_the_reaper {name} {:?}",
+            rep.steps
+        );
+        assert!(
+            rep.steps.iter().all(|s| s.signal != "SIGKILL(group)"),
+            "reason: group_kill_with_the_reaper {name} {:?}",
+            rep.steps
+        );
+        assert!(
+            !rep.known_gaps.contains(&"reaper_killed_with_children"),
+            "reason: reaper_killed_with_children {name} {rep:?}"
+        );
+        assert!(rep.survivors.is_empty(), "reason: survivors {name} {rep:?}");
+        assert_eq!(
+            rep.unverified_reason(),
+            Some("observed_clean"),
+            "reason: not_observed_clean {name} {rep:?}"
+        );
+        let t = Instant::now();
+        while state_parent(gc).is_some() {
+            assert!(
+                t.elapsed() < Duration::from_secs(2),
+                "reason: not_reaped {name} gc={gc} {:?} pid1_comm={:?}",
+                state_parent(gc),
+                std::fs::read_to_string("/proc/1/comm").ok()
+            );
+            #[allow(clippy::disallowed_methods)] // test pacing only
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}

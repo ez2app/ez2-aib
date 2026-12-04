@@ -24,6 +24,21 @@ pub const NOT_STARTED: u8 = 125;
 
 static EXE: OnceLock<PathBuf> = OnceLock::new();
 
+/// pv16 (3e53b RULING-pv16-orphans 題 2): what a seat's reaper would say, tried on this very
+/// process (selfcheck only, after its own check tree): `Ok(())` when it can make itself the
+/// child subreaper and reads that back, else a fixed reason code (`subreaper:<errno name>`,
+/// `subreaper:read_back`). No path, pid or user name.
+#[cfg(target_os = "linux")]
+pub fn probe() -> Result<(), String> {
+    use nix::sys::prctl;
+    prctl::set_child_subreaper(true).map_err(|e| format!("subreaper:{e:?}"))?;
+    match prctl::get_child_subreaper() {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("subreaper:read_back".into()),
+        Err(e) => Err(format!("subreaper:{e:?}")),
+    }
+}
+
 /// Linux: seats are started through `exe` (this aibd). Elsewhere it does nothing.
 pub fn use_exe(exe: PathBuf) {
     if cfg!(target_os = "linux") {
