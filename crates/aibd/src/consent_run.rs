@@ -38,6 +38,11 @@ use std::time::Duration;
 pub const SIGN_ONLY: &str = "only_sign_in_2x";
 /// sha256 hex digits in the window (3e53b r0 L2: 16 or more).
 pub const WINDOW_SHA: usize = 16;
+/// Characters shown at most of the SIGN file name, the sheet's `# 目的:` and its `HOST=` line
+/// (Andy 12-04 16:05 via ebab8: a long window has no fold and its buttons cannot be reached).
+pub const NAME_MAX: usize = 60;
+pub const PURPOSE_MAX: usize = 80;
+pub const HOSTS_LINE_MAX: usize = 80;
 /// The longest the finger window stays open.
 pub const ASK_LIMIT: Duration = Duration::from_secs(300);
 /// Lines of the sheet looked at for `# 目的:` and `HOST=`.
@@ -182,11 +187,28 @@ pub fn window(name: &str, bytes: &[u8]) -> String {
         hosts.join("、")
     };
     format!(
-        "sha256 前 16:{}\n執行簽核單 {}\n單子自己寫的:{}\n單子寫的 HOST=:{hosts}\n跟審查席公布的 sha 對不上、或不是你在等的單,就取消。",
+        "sha256 前 16:{}\n執行簽核單 {}\n單子自己寫的:{}\n單子寫的 HOST=:{}\n跟審查席公布的 sha 對不上、或不是你在等的單,就取消。",
         &sha[..WINDOW_SHA],
-        no_sha(name),
-        no_sha(&purpose(bytes))
+        short(name, NAME_MAX),
+        short(&purpose(bytes), PURPOSE_MAX),
+        short(&hosts, HOSTS_LINE_MAX)
     )
+}
+
+/// `s` through [`no_sha`], cut to `n` characters (its head, `…`, its tail: both ends of a name
+/// tell it apart), then through [`no_sha`] again (the cut puts two pieces side by side).
+fn short(s: &str, n: usize) -> String {
+    let c: Vec<char> = no_sha(s).chars().collect();
+    if c.len() <= n {
+        return no_sha(&c.iter().collect::<String>());
+    }
+    let head = (n - 1) / 2;
+    let cut: String = c[..head]
+        .iter()
+        .chain(std::iter::once(&'…'))
+        .chain(&c[c.len() - (n - 1 - head)..])
+        .collect();
+    no_sha(&cut)
 }
 
 /// What the owner key signs: the full sha256 and the request id.
@@ -575,6 +597,38 @@ mod tests {
         let none = window("SIGN-y.sh", b"set -eu\nssh root@x true\n");
         assert!(none.contains("單子沒寫 # 目的") && none.contains("沒有 HOST= 行"));
         assert!(w.starts_with("sha256 前 16:"), "reason: sha_first {w}");
+    }
+
+    #[test]
+    fn a_long_sheet_still_makes_a_five_line_window() {
+        // Andy 12-04 16:05 (ebab8): a long window has no fold, its buttons out of reach
+        let mut b = format!("#!/bin/bash\n# 目的:{}\n", "封存示範站並撤 DNS,".repeat(60));
+        for i in 0..40 {
+            b.push_str(&format!(
+                "HOST=host-{i}-{}\n",
+                "a-very-long-name.".repeat(12)
+            ));
+        }
+        b.push_str("set -eu\n");
+        let name = format!("SIGN-{}-6770f-1204.sh", "rules-of-the-gate-".repeat(12));
+        assert!(request::sign_name_ok(&name), "reason: name_ok");
+        let w = window(&name, b.as_bytes());
+        assert_eq!(w.lines().count(), 5, "reason: five_lines {w}");
+        for l in w.lines() {
+            assert!(l.chars().count() <= 100, "reason: line_cap {}", l);
+        }
+        assert!(w.contains("等 40 個"), "reason: count_kept {w}");
+        assert!(
+            w.contains("SIGN-rules") && w.contains("6770f-1204.sh"),
+            "reason: both_ends {w}"
+        );
+        assert_eq!(short("abc", 10), "abc", "reason: short_kept");
+        assert_eq!(short("abcdefghij-xyz", 5), "ab…yz", "reason: head_tail");
+        // the cut puts two pieces of hex digits side by side: no_sha again
+        assert!(
+            !short("0123456-zzzzzzzzzz-6543210", 15).contains("0123456"),
+            "reason: cut_no_sha"
+        );
     }
 
     #[test]
