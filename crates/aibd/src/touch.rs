@@ -938,8 +938,6 @@ pub fn presence_after_session(
     Ok(Arc::new(KeyPresence::new(dev, key)?))
 }
 
-/// The presence aibd uses at this start: the stored key on macOS when every check passes;
-/// otherwise why not (pairing is then refused, never the y / tick).
 /// The owner key as it is now, read only (f163c REVIEW-frontdoor1 M1): no mending of a change
 /// of method cut short, no pin written. `consent run-once` / `ask-stop` run beside the main
 /// aibd, which may be in the middle of a change ([`crate::owner_method`] keeps `pair-key.new`
@@ -959,6 +957,8 @@ pub fn presence_read_only(data: &Path) -> Result<SharedPresence, &'static str> {
     presence_read_only_with(data, Box::new(MacSe))
 }
 
+/// The presence aibd uses at this start: the stored key on macOS when every check passes;
+/// otherwise why not (pairing is then refused, never the y / tick).
 pub fn presence_here(data: &Path) -> Result<SharedPresence, &'static str> {
     #[cfg(target_os = "macos")]
     {

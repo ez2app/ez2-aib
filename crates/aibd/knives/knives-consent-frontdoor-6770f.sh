@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run is macOS only (the approval agent is a LaunchAgent)
-# FD1–FD21 (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
+# FD1–FD23, FD8 / FD18 / FD22 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
 # r2: f163c 15:10 + REVIEW-frontdoor1 M1 / M3 / L1 / N1 / N2, 3e53b N1):
 # aibd itself is the approval agent: the window comes from the sheet's bytes only, the bytes shown
 # are the bytes run, only SIGN sheets, nothing runs without the owner key; the agent becomes aibd
@@ -24,7 +24,7 @@ fa() { python3 -I scripts/knife.py crates/aibd/src/consent_agent.rs "$1" "$2" \
   -- cargo test -p aibd --locked --lib "consent_agent::tests::$3"; }
 # FD1 the window sha is not the bytes' sha
 fr '        &sha[..WINDOW_SHA],' \
-   '        &sha_hex(name.as_bytes())[..WINDOW_SHA],' \
+   '        &sha_hex(name.as_bytes())[..WINDOW_SHA.min(sha.len())],' \
    the_window_is_made_from_the_bytes_only
 # FD2 the request's summary reaches the window
 fr '        match self.ask.ask(&window(&name, &bytes), &binding(&sha, &rid)) {' \
@@ -50,10 +50,6 @@ fr '        if let Some(h) = l.strip_prefix("HOST=") {' \
 fr '        Err(self.0)' \
    '        { let _ = self.0; Ok(Vec::new()) }' \
    no_owner_key_runs_nothing
-# FD8 a cancelled stop question stops the run
-fr $'    match ask.ask(&reason, format!("aibd-consent-stop\\n{id}\\n").as_bytes()) {\n        Ok(_) => 0,\n        Err(_) => 1,' \
-   $'    match ask.ask(&reason, format!("aibd-consent-stop\\n{id}\\n").as_bytes()) {\n        Ok(_) => 0,\n        Err(_) => 0,' \
-   ask_stop_is_a_stop_only_on_the_finger
 # FD9 with the owner key the agent keeps the tree's aib
 fa '        (Form::OneX { .. } | Form::Aibd { .. } | Form::Aibd2 { .. }, true) => Some(aibd.to_owned()),' \
    '        (Form::OneX { .. } | Form::Aibd { .. } | Form::Aibd2 { .. }, true) => None,' \
@@ -90,10 +86,6 @@ fr $'                d.push((\n                    "owner_sig".into(),' \
 fr '            d.push(("say".into(), Value::from(SIGN_ONLY_SAY)));' \
    '            d.push(("say".into(), Value::from("")));' \
    only_sign_sheets_are_taken
-# FD18 the supervisor's own quiet / long look opens a finger window that means stop (f163c M3)
-fr '    if get("--why") != "request" {' \
-   '    if false && get("--why") != "request" {' \
-   ask_stop_is_a_stop_only_on_the_finger
 # FD19 a request with no id is asked and run (3e53b N1)
 fr '        if !request::id_ok(&rid) {' \
    '        if false && !request::id_ok(&rid) {' \
@@ -106,3 +98,7 @@ fr '            quiet: supervise::HARD_DEFAULT,' \
 fr '            ask_after: supervise::HARD_DEFAULT,' \
    '            ask_after: supervise::ASK_AFTER_DEFAULT,' \
    the_supervisor_opens_no_window_by_itself
+# FD23 ask-stop says "stop" (ebab8 15:37: no window, the run goes on)
+fr 'const KEEP_RUNNING: u8 = 1;' \
+   'const KEEP_RUNNING: u8 = 0;' \
+   ask_stop_never_opens_a_window

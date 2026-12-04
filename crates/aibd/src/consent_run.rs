@@ -20,8 +20,8 @@
 //! - **SIGN only** (r8: 431 of 431 readable records on the Mac were SIGN sheets): any other kind
 //!   is `not_allowed` / [`SIGN_ONLY`] in the done record, which `aib consent ask` hands back to
 //!   the seat that asked (3e53b r8 2).
-//! - **Stop while running:** the supervisor asks with `<aibd> <aibd> consent ask-stop`
-//!   ([`ask_stop`]): the finger means stop (exit 0), anything else keeps waiting.
+//! - **Stop while running:** no finger window (ebab8 15:37): `<aibd> <aibd> consent ask-stop`
+//!   ([`ask_stop`]) always answers "keep running"; a run ends by itself or at the hard limit.
 //!
 //! Not a defence against a same-account program replacing aibd itself (PLAN F3, Andy to decide);
 //! what it gives is that the window and the run can no longer be told apart by the tree's files.
@@ -181,9 +181,8 @@ fn why(w: &str) -> Detail {
 impl<A: Ask> Runner<A> {
     /// The supervised run of the checked bytes. The supervisor looks by itself neither for a
     /// quiet run nor for a long one (f163c REVIEW-frontdoor1 M3): both are put at the hard limit,
-    /// which ends the run first. A finger window that means stop would look like the approval
-    /// window, and after a "keep waiting" the supervisor drops stop requests for `ask_every`;
-    /// only a stop someone asks for (`<id>.stop`) opens a window.
+    /// which ends the run first. A stop asked with `<id>.stop` reaches [`ask_stop`], which opens
+    /// no window either (ebab8 15:37).
     fn job(
         &self,
         q: &Queue,
@@ -351,14 +350,15 @@ impl<A: Ask> Handler for Runner<A> {
     }
 }
 
-/// `consent ask-stop --id <id> --why <quiet|long|request> …`: the finger means stop (0).
-///
-/// Only a stop someone asked for (`request`: a seat or the page put `<id>.stop`) opens a window
-/// (f163c REVIEW-frontdoor1 M3): the supervisor's own "quiet" / "long" looks answer "keep
-/// waiting" without a window, since a finger window that means stop looks like the approval
-/// window, and a sheet stopped half way needs its UNDO. They stay in `aib consent status`
-/// (quiet_s / elapsed_s); the hard limit still ends a run.
-pub fn ask_stop(ask: &dyn Ask, args: &[&str]) -> u8 {
+/// What `consent ask-stop` answers: keep running (the supervisor's "no").
+const KEEP_RUNNING: u8 = 1;
+
+/// `consent ask-stop --id <id> --why <quiet|long|request> …`: never a window, the run goes on
+/// (ebab8 12-04 15:37 on f163c REVIEW-frontdoor1 M3). A finger window that means "stop" looks
+/// like the approval window, and a sheet stopped half way needs its UNDO; so neither the
+/// supervisor's own looks nor a seat's `aib consent stop` open one. A run ends by itself or at
+/// the hard limit; a stop button on the page (owner + finger) and a desktop notice come later.
+pub fn ask_stop(args: &[&str]) -> u8 {
     let get = |k: &str| {
         args.windows(2)
             .find(|w| w[0] == k)
@@ -369,21 +369,12 @@ pub fn ask_stop(ask: &dyn Ask, args: &[&str]) -> u8 {
     if !request::id_ok(id) {
         return 2;
     }
-    if get("--why") != "request" {
-        tracing::info!(
-            id,
-            why = get("--why"),
-            "consent: a long or quiet run, no window; keep waiting"
-        );
-        return 1;
-    }
-    let reason = format!(
-        "這是「停下」,不是核准。有人請你停下簽核單 {id}。\n按指紋 = 停下整組行程(單子可能停在半套,要照它的 UNDO);取消 = 繼續跑。"
+    tracing::info!(
+        id,
+        why = get("--why"),
+        "consent: a stop was asked; no window, the run goes on"
     );
-    match ask.ask(&reason, format!("aibd-consent-stop\n{id}\n").as_bytes()) {
-        Ok(_) => 0,
-        Err(_) => 1,
-    }
+    KEEP_RUNNING
 }
 
 /// Whether `p` is this aibd (the second argument of the agent's command must be).
@@ -457,13 +448,7 @@ pub fn run_once_here(aibd: &Path) -> u8 {
 /// `<aibd> <aibd> consent ask-stop …`.
 #[cfg(target_os = "macos")]
 pub fn ask_stop_here(args: &[&str]) -> u8 {
-    let Some(data) = crate::platform::default_data_dir() else {
-        return 2;
-    };
-    match crate::touch::presence_read_only(&data) {
-        Ok(p) => ask_stop(&p, args),
-        Err(_) => 1,
-    }
+    ask_stop(args)
 }
 
 #[cfg(test)]
@@ -662,39 +647,17 @@ mod tests {
     }
 
     #[test]
-    fn ask_stop_is_a_stop_only_on_the_finger() {
-        let yes = Finger {
-            yes: true,
-            ..Finger::default()
-        };
-        assert_eq!(
-            ask_stop(&yes, &["--id", "r1", "--why", "request"]),
-            0,
-            "reason: finger_stops"
-        );
-        assert!(yes.seen.borrow()[0].0.contains("r1"));
-        assert!(yes.seen.borrow()[0].0.starts_with("這是「停下」,不是核准"));
-        let no = Finger::default();
-        assert_eq!(
-            ask_stop(&no, &["--id", "r1", "--why", "request"]),
-            1,
-            "reason: cancel_waits"
-        );
-        // f163c M3: the supervisor's own looks never open a window, whatever the finger
-        let quiet = Finger {
-            yes: true,
-            ..Finger::default()
-        };
-        for w in ["quiet", "long", ""] {
+    fn ask_stop_never_opens_a_window() {
+        // ebab8 15:37 (f163c M3): no finger window to stop a run, whoever asks
+        for w in ["request", "quiet", "long", ""] {
             assert_eq!(
-                ask_stop(&quiet, &["--id", "r1", "--why", w]),
+                ask_stop(&["--id", "r1", "--why", w]),
                 1,
-                "reason: no_window_keeps_running {w}"
+                "reason: keeps_running {w}"
             );
         }
-        assert!(quiet.seen.borrow().is_empty(), "reason: no_window");
         assert_eq!(
-            ask_stop(&yes, &["--id", "../x", "--why", "long"]),
+            ask_stop(&["--id", "../x", "--why", "request"]),
             2,
             "reason: bad_id"
         );
