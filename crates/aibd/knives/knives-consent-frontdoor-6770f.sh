@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run is macOS only (the approval agent is a LaunchAgent)
-# FD1–FD37, FD8 / FD18 / FD22 / FD26 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
+# FD1–FD38, FD8 / FD18 / FD22 / FD26 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
 # r2: f163c 15:10 + REVIEW-frontdoor1 M1 / M3 / L1 / N1 / N2, 3e53b N1):
 # aibd itself is the approval agent: the window comes from the sheet's bytes only, the bytes shown
 # are the bytes run, only SIGN sheets, nothing runs without the owner key; the agent becomes aibd
@@ -154,3 +154,8 @@ fr '        .zip(at_end.iter().map(|p| p.1).max())' \
 fr '    let c: Vec<char> = no_sha(s).chars().collect();' \
    '    let c: Vec<char> = s.chars().collect();' \
    the_sheets_own_words_cannot_show_a_second_sha
+# FD38 short() does not take the sha out again when it does not cut (no_sha twice is not once: a
+# sha word between two short runs; ebab8 12-05 00:1x, 3e53b's way)
+fr '        return no_sha(&c.iter().collect::<String>());' \
+   '        return c.iter().collect::<String>();' \
+   no_sha_twice_is_not_always_once
