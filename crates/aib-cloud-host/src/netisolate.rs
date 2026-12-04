@@ -1,0 +1,451 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `aib-cloud-host ct net-isolate --check` — every guest's port on the sites' bridge is set
+//! `isolated on`, so one site cannot reach another site on the bridge (ARP, IPv6 neighbour
+//! discovery and broadcast included); the platform's own CTs are left as they are, so the
+//! entry still reaches every site, and the host itself (the bridge's own address) is never a
+//! port (3e53b PLAN-bridge-port-isolate-3e53b-1204, 6770f PLAN-net-isolate-r1-6770f-1205).
+//!
+//! The flag lives on the port: a restart, a changed network card or the firewall switched
+//! rebuilds the port without it, so this runs every minute (a timer) and writes each round
+//! down for the gate's page cell. A port whose CT cannot be told from its name is printed and
+//! left alone (an uplink, something not ours). Nothing is taken off here.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use serde_json::Value;
+
+use crate::sitecreatecmd::Runner;
+
+/// One line naming the sites' bridge; absent = [`DEFAULT_BRIDGE`].
+pub const BRIDGE_FILE: &str = "/etc/ez2-cloud/net-isolate-bridge";
+pub const DEFAULT_BRIDGE: &str = "vmbr0";
+/// The round's file in the gate's state folder (beside `site-mask`).
+pub const BOOK_NAME: &str = "net-isolate";
+
+/// One port on the bridge as `bridge -d -j link show` gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Port {
+    pub name: String,
+    /// The guest it belongs to, from its name; `None` = not a guest's port.
+    pub ct: Option<u32>,
+    /// `None` when the field was not there (a `bridge` that does not say).
+    pub isolated: Option<bool>,
+}
+
+/// What a round does with one port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// A guest's port already isolated.
+    Ok,
+    /// A guest's port to be set isolated.
+    Set,
+    /// The platform's port, not isolated: left so.
+    Platform,
+    /// Not a guest's port: printed only.
+    Foreign,
+    /// Wrong and not mended here: the platform's port isolated (the entry would lose the
+    /// sites), or the flag not said.
+    Fail(&'static str),
+}
+
+/// The guest a port name belongs to: `veth<ct>i<n>` (a CT, plain or nftables firewall),
+/// `fwpr<ct>p<n>` (a CT or VM behind the iptables firewall bridge), `tap<vm>i<n>` (a VM).
+pub fn ct_of(name: &str) -> Option<u32> {
+    let (rest, sep) = [("veth", 'i'), ("fwpr", 'p'), ("tap", 'i')]
+        .iter()
+        .find_map(|(pre, sep)| name.strip_prefix(pre).map(|r| (r, *sep)))?;
+    let (id, n) = rest.split_once(sep)?;
+    let digits = |s: &str| !s.is_empty() && s.len() <= 9 && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(id) || !digits(n) || id.starts_with('0') {
+        return None;
+    }
+    id.parse().ok()
+}
+
+/// The ports whose master is `bridge`; `None` when the text is not a JSON list of objects.
+pub fn ports(json: &str, bridge: &str) -> Option<Vec<Port>> {
+    let all: Vec<Value> = serde_json::from_str(json).ok()?;
+    let mut out = Vec::new();
+    for p in &all {
+        let name = p.get("ifname")?.as_str()?;
+        if p.get("master").and_then(Value::as_str) != Some(bridge) {
+            continue;
+        }
+        out.push(Port {
+            name: name.to_owned(),
+            ct: ct_of(name),
+            isolated: p.get("isolated").and_then(Value::as_bool),
+        });
+    }
+    Some(out)
+}
+
+/// What to do with `p`.
+pub fn action(p: &Port, platform: &BTreeSet<u32>) -> Action {
+    let Some(ct) = p.ct else {
+        return Action::Foreign;
+    };
+    match (platform.contains(&ct), p.isolated) {
+        (_, None) => Action::Fail("isolated_unread"),
+        (true, Some(false)) => Action::Platform,
+        (true, Some(true)) => Action::Fail("platform_isolated"),
+        (false, Some(true)) => Action::Ok,
+        (false, Some(false)) => Action::Set,
+    }
+}
+
+fn own(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|p| (*p).to_owned()).collect()
+}
+
+fn show(runner: &mut impl Runner, bridge: &str) -> Result<Vec<Port>, &'static str> {
+    let out = runner
+        .run(&own(&["bridge", "-d", "-j", "link", "show"]))
+        .map_err(|_| "bridge_unread")?;
+    ports(&out, bridge).ok_or("bridge_unread")
+}
+
+/// One round: every port of `bridge` judged, the ones to set set and read back. Returns the
+/// round's text (one line per port, `<ct|-> <port> <word>`) and whether all is well.
+pub fn round(runner: &mut impl Runner, bridge: &str, platform: &BTreeSet<u32>) -> (String, bool) {
+    let ports = match show(runner, bridge) {
+        Ok(p) => p,
+        Err(code) => return (format!("- {bridge} fail {code}\n"), false),
+    };
+    let mut text = String::new();
+    let mut well = true;
+    for p in &ports {
+        let ct = p.ct.map_or("-".to_owned(), |c| c.to_string());
+        let word = match action(p, platform) {
+            Action::Ok => "ok".to_owned(),
+            Action::Platform => "platform".to_owned(),
+            Action::Foreign => "foreign".to_owned(),
+            Action::Fail(code) => {
+                well = false;
+                format!("fail {code}")
+            }
+            Action::Set => {
+                let set = runner.run(&own(&[
+                    "bridge", "link", "set", "dev", &p.name, "isolated", "on",
+                ]));
+                // read back: the word is what the bridge says now, not what was asked
+                let now = show(runner, bridge).ok().and_then(|all| {
+                    all.into_iter()
+                        .find(|q| q.name == p.name)
+                        .and_then(|q| q.isolated)
+                });
+                match (set, now) {
+                    (Ok(_), Some(true)) => "set".to_owned(),
+                    (Err(_), _) => {
+                        well = false;
+                        "fail set_failed".to_owned()
+                    }
+                    (Ok(_), _) => {
+                        well = false;
+                        "fail not_isolated_after_set".to_owned()
+                    }
+                }
+            }
+        };
+        text.push_str(&format!("{ct} {} {word}\n", p.name));
+    }
+    (text, well)
+}
+
+/// The bridge to watch: [`BRIDGE_FILE`]'s one line when it is a bridge's name, else the
+/// default; a file that is there but not a name stops the round.
+pub fn bridge_from(text: Option<&str>) -> Result<String, &'static str> {
+    let Some(t) = text else {
+        return Ok(DEFAULT_BRIDGE.to_owned());
+    };
+    let name = t.trim();
+    let ok = !name.is_empty()
+        && name.len() <= 15
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.');
+    if ok {
+        Ok(name.to_owned())
+    } else {
+        Err("bridge_file_bad")
+    }
+}
+
+/// `ct net-isolate --check` on this host: the round, written to the gate's state folder like
+/// the mask's round (`maskcheck::write_book`: the folder the writer's own, tmp then rename).
+pub fn check_here() -> Result<u8, String> {
+    let platform = match fs::read_to_string(crate::maskcheck::PLATFORM_CTS) {
+        Ok(t) => crate::maskcheck::platform_cts(&t),
+        // without the list the entry's port would be isolated too: stop, say so
+        Err(e) => {
+            println!("- - fail platform_list_unread");
+            return Err(format!("{}: {e}", crate::maskcheck::PLATFORM_CTS));
+        }
+    };
+    let bridge = match fs::read_to_string(BRIDGE_FILE) {
+        Ok(t) => bridge_from(Some(&t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => bridge_from(None),
+        Err(_) => Err("bridge_file_bad"),
+    };
+    let (text, well) = match bridge {
+        Ok(b) => round(&mut crate::sitecreatecmd::HostRunner, &b, &platform),
+        Err(code) => (format!("- - fail {code}\n"), false),
+    };
+    print!("{text}");
+    let book = write_round(Path::new(aib_cloud::mask::BOOK_DIR), BOOK_NAME, &text, 0);
+    if let Err(why) = &book {
+        println!("book fail write_failed {why}");
+    }
+    Ok(u8::from(!well || book.is_err()))
+}
+
+/// `<dir>/<name>` written whole: the folder a real folder of `uid`'s that no one else can
+/// write (never made here); a new file beside it, 0644, renamed over the old one.
+pub fn write_round(dir: &Path, name: &str, text: &str, uid: u32) -> Result<(), String> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    match fs::symlink_metadata(dir) {
+        Ok(m) if m.file_type().is_dir() && m.uid() == uid && m.mode() & 0o022 == 0 => {}
+        Ok(_) => {
+            return Err(format!(
+                "{}: not a folder of the writer's own that only it can write",
+                dir.display()
+            ))
+        }
+        Err(e) => return Err(at(dir, e)),
+    }
+    let tmp = dir.join(format!("{name}.new.{}", std::process::id()));
+    let _ = fs::remove_file(&tmp);
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o644)
+        .open(&tmp)
+        .map_err(|e| at(&tmp, e))?;
+    std::io::Write::write_all(&mut f, text.as_bytes()).map_err(|e| at(&tmp, e))?;
+    f.sync_all().map_err(|e| at(&tmp, e))?;
+    drop(f);
+    fs::rename(&tmp, dir.join(name)).map_err(|e| at(&tmp, e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    /// The shape iproute2's `bridge -d -j link show` prints (fields cut to the ones read and a
+    /// few beside them). Not yet a sample from the host: PLAN r1 asks f163c's lin run for one.
+    fn sample(veth115: bool, veth101: bool, fwpr116: bool) -> String {
+        serde_json::json!([
+            {"ifindex": 2, "ifname": "eno1", "flags": ["UP"], "master": "vmbr0", "state": "forwarding", "isolated": false},
+            {"ifindex": 9, "ifname": "veth101i0", "master": "vmbr0", "state": "forwarding", "isolated": veth101},
+            {"ifindex": 11, "ifname": "veth115i0", "master": "vmbr0", "learning": true, "isolated": veth115},
+            {"ifindex": 12, "ifname": "fwpr116p0", "master": "vmbr0", "isolated": fwpr116},
+            {"ifindex": 13, "ifname": "fwln116i0", "master": "fwbr116i0", "isolated": false},
+            {"ifindex": 14, "ifname": "veth117i0", "master": "vmbr1", "isolated": false}
+        ])
+        .to_string()
+    }
+
+    struct Bridge {
+        isolated: BTreeSet<String>,
+        platform_on: bool,
+        set_fails: bool,
+        set_ignored: bool,
+        unreadable: bool,
+        ran: Vec<String>,
+    }
+
+    impl Bridge {
+        fn new() -> Self {
+            Bridge {
+                isolated: BTreeSet::new(),
+                platform_on: false,
+                set_fails: false,
+                set_ignored: false,
+                unreadable: false,
+                ran: Vec::new(),
+            }
+        }
+    }
+
+    impl Runner for Bridge {
+        fn run(&mut self, argv: &[String]) -> Result<String, String> {
+            let line = argv.join(" ");
+            self.ran.push(line.clone());
+            if line == "bridge -d -j link show" {
+                if self.unreadable {
+                    return Ok("not json".to_owned());
+                }
+                return Ok(sample(
+                    self.isolated.contains("veth115i0"),
+                    self.platform_on,
+                    self.isolated.contains("fwpr116p0"),
+                ));
+            }
+            if let Some(dev) = line
+                .strip_prefix("bridge link set dev ")
+                .and_then(|r| r.strip_suffix(" isolated on"))
+            {
+                if self.set_fails {
+                    return Err("RTNETLINK answers: Operation not permitted".to_owned());
+                }
+                if !self.set_ignored {
+                    self.isolated.insert(dev.to_owned());
+                }
+                return Ok(String::new());
+            }
+            Err(format!("unexpected: {line}"))
+        }
+    }
+
+    fn platform() -> BTreeSet<u32> {
+        [101].into()
+    }
+
+    #[test]
+    fn port_names_say_their_guest() {
+        assert_eq!(ct_of("veth115i0"), Some(115));
+        assert_eq!(ct_of("fwpr116p0"), Some(116));
+        assert_eq!(ct_of("tap200i1"), Some(200));
+        for not in [
+            "eno1",
+            "vmbr0",
+            "fwln116i0",
+            "fwbr116i0",
+            "veth115",
+            "veth115i",
+            "vethi0",
+            "veth0115i0",
+            "veth1x5i0",
+        ] {
+            assert_eq!(ct_of(not), None, "reason: not_a_guest_port {not}");
+        }
+    }
+
+    #[test]
+    fn only_the_bridge_s_ports_are_read_and_the_flag_must_be_said() {
+        let p = ports(&sample(false, false, true), "vmbr0").unwrap();
+        let names: Vec<&str> = p.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["eno1", "veth101i0", "veth115i0", "fwpr116p0"],
+            "reason: other_bridge_read"
+        );
+        assert_eq!(ports("{}", "vmbr0"), None);
+        let no_flag = r#"[{"ifname": "veth115i0", "master": "vmbr0"}]"#;
+        let p = ports(no_flag, "vmbr0").unwrap();
+        assert_eq!(
+            action(&p[0], &platform()),
+            Action::Fail("isolated_unread"),
+            "reason: flag_unsaid"
+        );
+    }
+
+    #[test]
+    fn sites_are_isolated_the_platform_is_not() {
+        let mut b = Bridge::new();
+        let (text, well) = round(&mut b, "vmbr0", &platform());
+        assert!(well, "{text}");
+        assert_eq!(
+            text,
+            "- eno1 foreign\n101 veth101i0 platform\n115 veth115i0 set\n116 fwpr116p0 set\n"
+        );
+        assert!(b.isolated.contains("veth115i0") && b.isolated.contains("fwpr116p0"));
+        assert!(
+            !b.isolated.contains("veth101i0"),
+            "reason: platform_isolated"
+        );
+        assert!(
+            !b.ran
+                .iter()
+                .any(|l| l.contains("eno1") && l.contains("set")),
+            "reason: foreign_set"
+        );
+        // the next round finds them set
+        let (text, well) = round(&mut b, "vmbr0", &platform());
+        assert!(well);
+        assert!(text.contains("115 veth115i0 ok") && text.contains("116 fwpr116p0 ok"));
+        assert_eq!(
+            b.ran.iter().filter(|l| l.contains("isolated on")).count(),
+            2,
+            "reason: set_twice"
+        );
+    }
+
+    #[test]
+    fn a_set_not_read_back_and_a_platform_isolated_are_failures() {
+        let mut b = Bridge::new();
+        b.set_ignored = true;
+        let (text, well) = round(&mut b, "vmbr0", &platform());
+        assert!(!well);
+        assert!(
+            text.contains("115 veth115i0 fail not_isolated_after_set"),
+            "reason: set_not_read_back {text}"
+        );
+        let mut b = Bridge::new();
+        b.set_fails = true;
+        let (text, well) = round(&mut b, "vmbr0", &platform());
+        assert!(!well && text.contains("fail set_failed"));
+        let mut b = Bridge::new();
+        b.platform_on = true;
+        b.isolated = ["veth115i0".to_owned(), "fwpr116p0".to_owned()].into();
+        let (text, well) = round(&mut b, "vmbr0", &platform());
+        assert!(!well);
+        assert!(
+            text.contains("101 veth101i0 fail platform_isolated"),
+            "reason: platform_isolated_unseen"
+        );
+        let mut b = Bridge::new();
+        b.unreadable = true;
+        assert_eq!(
+            round(&mut b, "vmbr0", &platform()),
+            ("- vmbr0 fail bridge_unread\n".to_owned(), false)
+        );
+    }
+
+    #[test]
+    fn the_bridge_file_is_one_name_or_the_round_stops() {
+        assert_eq!(bridge_from(None).as_deref(), Ok("vmbr0"));
+        assert_eq!(bridge_from(Some("vmbr1\n")).as_deref(), Ok("vmbr1"));
+        for bad in ["", "vmbr0; reboot", "a very long bridge name", "vm br0"] {
+            assert_eq!(
+                bridge_from(Some(bad)),
+                Err("bridge_file_bad"),
+                "reason: bad_bridge {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_round_file_is_written_only_in_a_folder_no_one_else_writes() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("aib-netisolate-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        fs::set_permissions(&d, fs::Permissions::from_mode(0o755)).unwrap();
+        let me = fs::metadata(&d).unwrap().uid();
+        write_round(&d, BOOK_NAME, "115 veth115i0 ok\n", me).unwrap();
+        assert_eq!(
+            fs::read_to_string(d.join(BOOK_NAME)).unwrap(),
+            "115 veth115i0 ok\n"
+        );
+        assert_eq!(
+            fs::metadata(d.join(BOOK_NAME)).unwrap().mode() & 0o777,
+            0o644
+        );
+        fs::set_permissions(&d, fs::Permissions::from_mode(0o775)).unwrap();
+        assert!(
+            write_round(&d, BOOK_NAME, "x\n", me).is_err(),
+            "reason: group_writable_folder"
+        );
+        fs::set_permissions(&d, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            write_round(&d, BOOK_NAME, "x\n", me + 1).is_err(),
+            "reason: folder_of_another"
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
+}

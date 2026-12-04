@@ -84,6 +84,8 @@ mod maskcheck;
 #[cfg(unix)]
 mod maskcmd;
 #[cfg(unix)]
+mod netisolate;
+#[cfg(unix)]
 mod noticecmd;
 #[cfg(unix)]
 mod opstop;
