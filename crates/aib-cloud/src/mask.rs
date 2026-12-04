@@ -164,6 +164,49 @@ pub const EXTRA_HIDE: &[&str] = &["dev/.lxc/proc", "dev/.lxc/sys"];
 /// anything inside a CT (Andy 12-04 20:0x: 甲, a failed mask is shown, not hidden).
 pub const RESULT_DIR: &str = "/run/ez2-cloud/mask";
 
+/// The one file, beside the gate's other root-written state files (`site-facts`,
+/// `backup-last`), where `ct mask-check-all` writes every verdict of its round: one
+/// [`book_line`] a CT, the file's time is when (ebab8 20:43 第 3 項: the page's cell reads it
+/// through the gate, which reads nothing under `/run`).
+pub const BOOK_DIR: &str = "/var/lib/ez2-host-state";
+pub const BOOK_NAME: &str = "site-mask";
+
+/// One line of the book: `mask <ct> ok <n>` / `mask <ct> fail <code>` / `mask <ct> stopped`
+/// (`verdict` is a result file's one line).
+pub fn book_line(ct: u32, verdict: &str) -> String {
+    alloc::format!("mask {ct} {}\n", verdict.trim_end())
+}
+
+/// What the book says of each CT: `(ct, "ok" | "fail <code>" | "stopped")`. Any line not of
+/// [`book_line`]'s shape (a code not of [`FAIL_CODES`], `ok` without a count above zero), or a
+/// CT twice, gives `None`: the whole book is unread, never a part of it.
+pub fn book_read(text: &str) -> Option<Vec<(u32, String)>> {
+    let mut out: Vec<(u32, String)> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let w: Vec<&str> = line.split(' ').collect();
+        let (ct, v) = match w[..] {
+            ["mask", ct, "ok", n] if n.parse::<usize>().ok().is_some_and(|n| n > 0) => {
+                (ct, String::from("ok"))
+            }
+            ["mask", ct, "fail", code] if FAIL_CODES.contains(&code) => {
+                (ct, alloc::format!("fail {code}"))
+            }
+            ["mask", ct, "stopped"] => (ct, String::from("stopped")),
+            _ => return None,
+        };
+        let ct = valid_ct_name(ct)?;
+        if out.iter().any(|(c, _)| *c == ct) {
+            return None;
+        }
+        out.push((ct, v));
+    }
+    Some(out)
+}
+
 /// The codes a `fail` result carries.
 pub const FAIL_CODES: [&str; 5] = [
     "ct_missing",

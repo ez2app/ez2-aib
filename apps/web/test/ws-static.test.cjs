@@ -5623,6 +5623,45 @@ lateChecks.push((async () => {
     const p2 = mk(); p2.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } }; p2.F.ezS().list = [Object.assign({}, row, { expires_at: soon })]; ok(p2.F.ezAlerts().length === 1, 'reason: ez_alert_works_without_storage');
     ok(ws.includes("const all = Math.max(n, evCount(1, evByCls())) + (rd ? 1 : 0), rest = all - n - (rd ? 1 : 0);") && ws.includes('const rd = rdc + ezal;'), 'reason: ez_alert_counted_in_badge');
   }
+  { // ebab8 20:43 第 3 項:主機資訊遮罩 —— owner 卡每站一格 ✅ / ❌ 原因 / ⏳ 還沒量,> 600 秒當紅;❌ 與沒更新進通知,分頁在背景時發桌面通知
+    const far = Math.floor(Date.now() / 1000) + 30 * 86400;
+    const run = (hidden, perm) => { const p = mk(), store = {}, pushed = [], notes = []; p.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } }; p.ntPush = (o) => pushed.push(o);
+      p.document.hidden = hidden; p.Notification = function (t, o) { notes.push([t, o]); }; p.Notification.permission = perm;
+      p.F.ezS().list = [Object.assign({}, row, { id: 'h1', expires_at: far })];
+      p.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: [
+        { domain: 'a.example.tw', state: 'running', mask: { state: 'ok', age: 120 } },
+        { domain: 'b.example.tw', state: 'running', mask: { state: 'fail', code: 'mask_userns_open', age: 30 } },
+        { domain: 'c.example.tw', state: 'running', mask: { state: 'ok', age: 601 } },
+        { domain: 'd.example.tw', state: 'running', mask: { state: 'none' } },
+        { domain: 'e.example.tw', state: 'running' },
+        { domain: 'f.example.tw', state: 'stopped', mask: { state: 'stopped', age: 600 } },
+        { domain: 'g.example.tw', state: 'running', mask: { state: 'fail', code: '<b>x</b>', age: 5 } },
+      ] } : x.action === 'usage' ? { done: true, usage: [] } : x.action === 'plan' ? { done: true, plan: { disk_cap: 1e10, sites: 'none', term: 'none' } } : null);
+      return { p, store, pushed, notes }; };
+    const { p, pushed, notes, store } = run(true, 'granted');
+    for (let i = 0; i < 4; i++) { p.F.ezHtml(); await tick(); await tick(); }
+    const x = p.F.ezHtml(), li = (d) => x.slice(x.indexOf('>' + d + '<'), x.indexOf('</li>', x.indexOf('>' + d + '<')));
+    ok(li('a.example.tw').includes('<div class="ezms ezmk"><span>主機資訊遮罩</span><i class="ezchip ok">✅ 有遮</i><small>2 分鐘前量</small></div>'), 'reason: ez_mask_ok ' + li('a.example.tw'));
+    ok(li('b.example.tw').includes('<i class="ezchip bad">❌ 沒遮（mask_userns_open）</i>'), 'reason: ez_mask_fail_code ' + li('b.example.tw'));
+    ok(li('c.example.tw').includes('<i class="ezchip bad">❌ 超過 10 分鐘沒更新</i>') && !li('c.example.tw').includes('<small>'), 'reason: ez_mask_stale_red ' + li('c.example.tw'));
+    ok(li('d.example.tw').includes('<i class="ezchip off">⏳ 還沒量</i>'), 'reason: ez_mask_none ' + li('d.example.tw'));
+    ok(!li('e.example.tw').includes('ezmk'), 'reason: ez_mask_absent_not_drawn ' + li('e.example.tw'));
+    ok(li('f.example.tw').includes('<i class="ezchip off">站已停止</i>'), 'reason: ez_mask_stopped_600_not_stale ' + li('f.example.tw'));
+    ok(li('g.example.tw').includes('<i class="ezchip bad">❌ 沒遮（?）</i>') && !li('g.example.tw').includes('<b>x'), 'reason: ez_mask_bad_code_not_shown ' + li('g.example.tw'));
+    const L = p.F.ezAlerts(), ids = L.map((a) => a.id);
+    ok(ids.includes('ez:h1:mask:b.example.tw:fail') && ids.includes('ez:h1:mask:c.example.tw:stale') && ids.includes('ez:h1:mask:g.example.tw:fail') && !ids.some((i) => /mask:(a|d|e|f)\./.test(i)), 'reason: ez_mask_alerts ' + JSON.stringify(ids));
+    ok(L.find((a) => a.id === 'ez:h1:mask:b.example.tw:fail').text.includes('mask_userns_open') && pushed.filter((o) => /:mask:/.test(o.id)).length === 3, 'reason: ez_mask_alert_toast ' + JSON.stringify(pushed.map((o) => o.id)));
+    ok(notes.length === 3 && notes.every(([t, o]) => t === 'AIB' && /^ez:h1:mask:/.test(o.tag) && o.body.startsWith('主機資訊遮罩')), 'reason: ez_mask_desktop_when_hidden ' + JSON.stringify(notes));
+    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'ack', ezal: 'ez:h1:mask:b.example.tw:fail' } }) });
+    ok(JSON.parse(store['aib.ez.alert.seen'] || '[]').includes('ez:h1:mask:b.example.tw:fail') && !p.F.ezAlerts().some((a) => a.id === 'ez:h1:mask:b.example.tw:fail'), 'reason: ez_mask_ack');
+    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'ack', ezal: 'ez:h1:mask:B<x>:fail' } }) });
+    ok(!JSON.parse(store['aib.ez.alert.seen'] || '[]').some((v) => v.includes('B<x>')), 'reason: ez_mask_ack_shape');
+    for (const [hidden, perm] of [[false, 'granted'], [true, 'default']]) {
+      const q2 = run(hidden, perm); for (let i = 0; i < 4; i++) { q2.p.F.ezHtml(); await tick(); await tick(); }
+      ok(q2.notes.length === 0 && q2.pushed.filter((o) => /:mask:/.test(o.id)).length === 3, 'reason: ez_mask_desktop_only_hidden_granted ' + hidden + perm);
+    }
+    ok(['en', 'ja', 'ko'].every((l) => ['mkHead', 'mkOk', 'mkStop', 'mkNone', 'mkFail', 'mkStale', 'mkAge', 'alMask', 'alMaskT', 'alMaskStale', 'alMaskStaleT'].every((k) => p.F.EZ_W[l][k] && p.F.EZ_W[l][k] !== p.F.EZ_W['zh-TW'][k])), 'reason: ez_mask_words_translated');
+  }
   q.reply.ez2_host_run = ezE('ez2_refused'); delete q.F.ezS().run.h1; q.F.ezHtml(); await tick(); await tick(); ok(q.F.ezHtml().includes('主機不允許這個動作'), 'reason: ez_run_error_words');
   for (const [state, want] of [['expired', '測試碼已過期'], ['no_endpoint', '還沒準備好']]) { q.F.ezS().list[0].state = state; ok(/data-ezt="sites"[^>]* disabled/.test(q.F.ezHtml()) && q.F.ezHtml().includes(want), 'reason: ez_card_state ' + state); }
   await q.F.ezClick({ closest: () => ({ dataset: { ez: 'del', ezid: 'h1' } }) }); ok(!q.calls.some(([t]) => /ez2_host_remove/.test(t)) && q.F.ezHtml().includes('從這台移除 Ez2 主機 #9f3a11c0?只刪這台的紀錄,不會撤銷主機那邊。 已發的測試碼最晚 2026-12-07 失效') && !/指紋|Touch ID/.test((q.F.ezHtml().match(/<div class="cfm rgc">.*?<\/div>/) || [''])[0]) && /<div class="cfm rgc">/.test(q.F.ezHtml()), 'reason: ez_remove_asks_first ' + q.F.ezHtml().slice(q.F.ezHtml().indexOf('hscx'), q.F.ezHtml().indexOf('hscx') + 700));

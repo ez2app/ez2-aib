@@ -588,6 +588,16 @@ fn decide(
                 for c in by_domain.iter().filter(|c| c.mark == Mark::Waiting) {
                     out.push_str(&format!("golive {} {} no\n", c.domain, c.code));
                 }
+                // ebab8 20:43 第 3 項: the host-information mask of each site, the owner's only
+                // (a customer is not shown how the host is hidden from it); no vmid, no code
+                let book = mask_book(
+                    &state.join(aib_cloud::mask::BOOK_NAME),
+                    rule,
+                    std::time::SystemTime::now(),
+                );
+                for c in &by_domain {
+                    out.push_str(&mask_line(&c.domain, c.vmid, book.as_ref()));
+                }
             }
         }
         // Lifecycle planning uses the public code from the same tenant table as the gate.
@@ -1405,6 +1415,15 @@ pub const FACTS_FILE: &str = "site-facts";
 /// opened file is the one checked), at most 64 KB, written within [`BACKUP_FRESH_SECS`]; else
 /// `None`.
 fn kept_text(path: &Path, rule: TableRule, now: std::time::SystemTime) -> Option<String> {
+    kept_text_aged(path, rule, now).map(|(t, _)| t)
+}
+
+/// [`kept_text`] with the file's age in seconds (the mask book: the page judges how fresh).
+fn kept_text_aged(
+    path: &Path,
+    rule: TableRule,
+    now: std::time::SystemTime,
+) -> Option<(String, u64)> {
     use std::os::unix::fs::MetadataExt;
     // 3e53b M1: the folder and the one above it are root's, nobody else may write, not links
     // (the tables' rule), so the gate's own account cannot rename, remove or swap the file
@@ -1433,7 +1452,28 @@ fn kept_text(path: &Path, rule: TableRule, now: std::time::SystemTime) -> Option
     }
     let mut text = String::new();
     std::io::Read::read_to_string(&mut std::io::Read::take(f, 65_536), &mut text).ok()?;
-    Some(text)
+    Some((text, age.as_secs()))
+}
+
+/// The mask book (`ct mask-check-all`, root timer every five minutes; ebab8 20:43 第 3 項):
+/// what it says of each CT and its age, kept like the other state files; `None` = no book, or
+/// one not kept, older than a day, or with a line out of shape.
+pub fn mask_book(
+    path: &Path,
+    rule: TableRule,
+    now: std::time::SystemTime,
+) -> Option<(Vec<(u32, String)>, u64)> {
+    let (text, age) = kept_text_aged(path, rule, now)?;
+    Some((aib_cloud::mask::book_read(&text)?, age))
+}
+
+/// One site's mask line for the owner: `mask <domain> ok|fail <code>|stopped <age>`, or
+/// `mask <domain> none` when the book is not there or does not name the site's CT.
+fn mask_line(domain: &str, vmid: u32, book: Option<&(Vec<(u32, String)>, u64)>) -> String {
+    match book.and_then(|(b, age)| b.iter().find(|(c, _)| *c == vmid).map(|(_, v)| (v, age))) {
+        Some((v, age)) => format!("mask {domain} {v} {age}\n"),
+        None => format!("mask {domain} none\n"),
+    }
 }
 
 /// A WP or PHP version as the facts file may say it: 2 to 4 dotted numbers, at most 10 (so
@@ -1756,7 +1796,41 @@ mod tests {
         assert!(
             !out.contains("remove blog.example.com"),
             "reason: sites_remove_needs_marker {out}"
-        );
+        ); // ebab8 20:43 第 3 項: the mask book's verdict and age, the owner's only; a CT the book
+           // does not name, or a book out of shape, is `none`
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let book = d.path().parent().unwrap().join(aib_cloud::mask::BOOK_NAME);
+            std::fs::write(&book, "mask 137 fail mask_userns_open\n").unwrap();
+            std::fs::set_permissions(&book, std::fs::Permissions::from_mode(0o644)).unwrap();
+            let (out, _) = go(&d.path(), rule, "owner", Some("sites"), &Fake);
+            let blog = out
+                .lines()
+                .find(|l| l.starts_with("mask blog.example.com "))
+                .unwrap_or("");
+            assert!(
+                blog.strip_prefix("mask blog.example.com fail mask_userns_open ")
+                    .is_some_and(|a| a.parse::<u64>().is_ok_and(|a| a < 60)),
+                "reason: sites_mask_verdict_age {out}"
+            );
+            assert!(
+                out.contains("mask shop.example.com none\n"),
+                "reason: sites_mask_unnamed_none {out}"
+            );
+            assert!(out.lines().all(|l| l.len() <= 80), "reason: sites_mask_80");
+            let (out, _) = go(&d.path(), rule, "viewer", Some("sites"), &Fake);
+            assert!(
+                !out.contains("mask "),
+                "reason: sites_mask_owner_only {out}"
+            );
+            std::fs::write(&book, "mask 137 fail made_up\n").unwrap();
+            let (out, _) = go(&d.path(), rule, "owner", Some("sites"), &Fake);
+            assert!(
+                out.contains("mask blog.example.com none\n"),
+                "reason: sites_mask_bad_book_none {out}"
+            );
+            let _ = std::fs::remove_file(&book);
+        }
     }
 
     /// fc7f9 12:20 / 12:39: the owner's sites says `golive <domain> <code> no` for an own
