@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run is macOS only (the approval agent is a LaunchAgent)
-# FD1–FD30, FD8 / FD18 / FD22 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
+# FD1–FD31, FD8 / FD18 / FD22 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
 # r2: f163c 15:10 + REVIEW-frontdoor1 M1 / M3 / L1 / N1 / N2, 3e53b N1):
 # aibd itself is the approval agent: the window comes from the sheet's bytes only, the bytes shown
 # are the bytes run, only SIGN sheets, nothing runs without the owner key; the agent becomes aibd
@@ -115,18 +115,22 @@ fr '    let hosts: Vec<String> = hosts.iter().map(|h| no_sha(h.as_str())).collec
    '    let hosts: Vec<String> = hosts.iter().map(|h| h.to_string()).collect();' \
    the_sheets_own_words_cannot_show_a_second_sha
 # FD27 runs of hex digits are kept (c2f0b L1)
-fr '        let enough = if split { 12 } else { 8 };' \
-   '        let enough = if split { 120 } else { 80 };' \
+fr '        let enough = if pieces.len() > 1 { 12 } else { 8 };' \
+   '        let enough = if pieces.len() > 1 { 120 } else { 80 };' \
    the_sheets_own_words_cannot_show_a_second_sha
 # FD28 a separator between hex digits ends the run (f163c r6 / r7 L1)
-fr '    const MAX_GAP: usize = 3;' \
-   '    const MAX_GAP: usize = 1;' \
+fr '            if gap > 0 && c.get(i + gap).is_some_and(char::is_ascii_hexdigit) {' \
+   '            if gap == 1 && c.get(i + gap).is_some_and(char::is_ascii_hexdigit) {' \
    the_sheets_own_words_cannot_show_a_second_sha
 # FD29 full-width letters and digits pass as they are (f163c r6 L1)
 fr "            '\\u{FF01}'..='\\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c)," \
    "            '\\u{FF01}'..='\\u{FF5E}' => c," \
    the_sheets_own_words_cannot_show_a_second_sha
-# FD30 Cyrillic letters that look like hex digits pass as they are (3e53b r6 L1)
-fr "            'с' | 'С' => 'c'," \
-   "            'ç' => 'c'," \
+# FD30 a look-alike letter passes as it is (c2f0b r6 L1)
+fr '        .map(|c| if kept(c) { c } else { '"'"'?'"'"' })' \
+   '        .map(|c| if kept(c) || c != '"'"'?'"'"' { c } else { '"'"'?'"'"' })' \
+   the_sheets_own_words_cannot_show_a_second_sha
+# FD31 any run of digits and dots passes as an IPv4 address (3e53b r8 N1)
+fr '            !letter && dots_only && pieces.len() == 4 && pieces.iter().all(|n| (1..=3).contains(n));' \
+   '            !letter && dots_only && !pieces.is_empty() && pieces.iter().all(|n| (1..=4).contains(n));' \
    the_sheets_own_words_cannot_show_a_second_sha
