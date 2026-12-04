@@ -43,6 +43,20 @@ pub fn times_asked() -> u64 {
     ASKS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// A page asked aibd to quit in this process: health's `quitting` (12-04, f163c / ebab8 00:16).
+/// One way: once true it stays true (the count only grows); a bool, never the count or who
+/// (3e53b 00:2x conditions 1 and 4). Shown on pages only, never a reason to skip a check.
+pub fn quitting() -> bool {
+    times_asked() > 0
+}
+
+/// Tests elsewhere in the crate count an ask without waking anyone (a wake-up would end
+/// [`tests::a_waiting_server_is_woken_and_a_later_one_is_not`]'s "later" waiter early).
+#[cfg(test)]
+pub(crate) fn count_an_ask_for_a_test() {
+    ASKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// How a pairing is named in the log: the first 8 bytes of its digest (the credential is never
 /// logged, and its digest whole is not needed to tell two pages apart).
 pub fn page_tag(page: &PageAccess) -> String {
@@ -96,6 +110,15 @@ mod tests {
         let r = act(&page(false), false);
         assert_eq!(r.status(), StatusCode::ACCEPTED, "reason: accepted");
         waiting.await.unwrap();
+        // health's quitting: true after the ask, and it stays true (3e53b condition 4)
+        assert!(quitting(), "reason: quitting_after_the_ask");
+        let again = act(&page(false), false);
+        assert_eq!(
+            again.status(),
+            StatusCode::ACCEPTED,
+            "reason: accepted_again"
+        );
+        assert!(quitting(), "reason: quitting_stays_true");
         // nothing stays asked for a server that starts waiting afterwards
         let later = tokio::spawn(asked());
         tokio::task::yield_now().await;

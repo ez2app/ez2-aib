@@ -38,6 +38,20 @@ fn send(addr: SocketAddr, method: &str, headers: &str, body: &str) -> (u16, Stri
     (code, out)
 }
 
+/// The health answer's body when aibd answers 200, else none.
+fn health_body(addr: SocketAddr) -> Option<String> {
+    let mut s = TcpStream::connect(addr).ok()?;
+    let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
+    let req = format!(
+        "GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
+        addr.port()
+    );
+    s.write_all(req.as_bytes()).ok()?;
+    let mut out = String::new();
+    let _ = s.read_to_string(&mut out);
+    out.starts_with("HTTP/1.1 200").then_some(out)
+}
+
 /// aibd answers its health check.
 fn alive(addr: SocketAddr) -> bool {
     let Ok(mut s) = TcpStream::connect(addr) else {
@@ -168,6 +182,15 @@ async fn only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running(
                 .unwrap(),
             "reason: {name} aibd still running"
         );
+        // f163c / ebab8 12-04 00:16: a refused ask leaves health saying it is not quitting
+        let h = tokio::task::spawn_blocking(move || health_body(addr))
+            .await
+            .unwrap()
+            .unwrap_or_default();
+        assert!(
+            h.contains("\"quitting\":false"),
+            "reason: {name} health_not_quitting {h}"
+        );
     }
 
     // the confirmed page: accepted, and aibd is gone
@@ -181,6 +204,16 @@ async fn only_the_confirmed_page_ends_aib_and_every_other_ask_leaves_it_running(
         out.contains("\"quitting\":true"),
         "reason: page_answer {out}"
     );
+    // while it winds down (if it still answers), health says quitting: other tabs keep waiting
+    let h = tokio::task::spawn_blocking(move || health_body(addr))
+        .await
+        .unwrap();
+    if let Some(h) = h {
+        assert!(
+            h.contains("\"quitting\":true"),
+            "reason: health_quitting_while_winding_down {h}"
+        );
+    }
     let gone = tokio::task::spawn_blocking(move || {
         let until = Instant::now() + Duration::from_secs(30);
         while Instant::now() < until {
