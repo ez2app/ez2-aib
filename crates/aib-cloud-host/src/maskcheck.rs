@@ -28,6 +28,9 @@ use crate::sitecreatecmd::Runner;
 pub const RECORDS: &str = "/var/lib/ez2-cloud/sites";
 /// The CTs' own configuration files.
 const PVE_CONF: &str = "/etc/pve/lxc";
+/// The platform's own CTs (one number a line, `#` comments): the only running CTs not
+/// measured. Without the file every running CT is measured (ebab8 20:11, f163c r1 L2).
+pub const PLATFORM_CTS: &str = "/etc/ez2-cloud/platform-cts";
 
 /// What was measured of one CT.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,10 +121,39 @@ fn own(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|p| (*p).to_owned()).collect()
 }
 
-/// Every CT to measure: the CTs of the site records that are not removed or archived, and
-/// every CT whose configuration carries the mask's hook line or snippet.
-pub fn to_check(records: &Path, conf_dir: &Path) -> BTreeSet<u32> {
-    let mut out = BTreeSet::new();
+/// The numbers of the platform's own CTs from [`PLATFORM_CTS`]'s text.
+pub fn platform_cts(text: &str) -> BTreeSet<u32> {
+    text.lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter_map(mask::valid_ct_name)
+        .collect()
+}
+
+/// The running CTs of `pct list` (VMID Status Lock Name); `None` when it is not that shape.
+pub fn running_cts(list: &str) -> Option<Vec<u32>> {
+    let mut lines = list.lines().filter(|l| !l.trim().is_empty());
+    let Some(header) = lines.next() else {
+        return Some(Vec::new());
+    };
+    if !header.trim_start().starts_with("VMID") {
+        return None;
+    }
+    let mut out = Vec::new();
+    for l in lines {
+        let mut f = l.split_whitespace();
+        let ct = f.next().and_then(mask::valid_ct_name)?;
+        if f.next() == Some("running") {
+            out.push(ct);
+        }
+    }
+    Some(out)
+}
+
+/// Every CT to measure: the CTs of the site records that are not removed or archived,
+/// every CT whose configuration carries the mask's hook line or snippet, and every running
+/// CT that is not the platform's own (`running`, already without those).
+pub fn to_check(records: &Path, conf_dir: &Path, running: &[u32]) -> BTreeSet<u32> {
+    let mut out: BTreeSet<u32> = running.iter().copied().collect();
     if let Ok(dir) = fs::read_dir(records) {
         for e in dir.flatten() {
             let p = e.path();
@@ -235,18 +267,53 @@ pub fn check_one(ct: u32) -> Result<u8, String> {
     )))
 }
 
+/// A CT that carries the snippet: `snippet_missing` when the snippet is gone (the runtime
+/// refuses to start that CT, f163c r1 L1), `hook_changed` when it is not ours; `None` (measure
+/// it) otherwise.
+pub fn snippet_verdict(carries: bool, snippet: Option<bool>) -> Option<Verdict> {
+    match (carries, snippet) {
+        (true, None) => Some(Verdict::Fail("snippet_missing")),
+        (true, Some(false)) => Some(Verdict::Fail("hook_changed")),
+        _ => None,
+    }
+}
+
 /// `ct mask-check-all`: every CT of [`to_check`]; a changed snippet makes each CT that
 /// carries it `fail hook_changed`. Exit 1 when any CT is not masked.
 pub fn check_all() -> Result<u8, String> {
     let snippet = snippet_ok(Path::new(mask::HOOKSCRIPT_PATH));
-    let mut bad = 0u8;
-    for ct in to_check(Path::new(RECORDS), Path::new(PVE_CONF)) {
+    let platform = platform_cts(&fs::read_to_string(PLATFORM_CTS).unwrap_or_default());
+    let mut runner = crate::sitecreatecmd::HostRunner;
+    // a list that cannot be read is said and the rest still measured (f163c r1 L2: a gap
+    // that is seen)
+    let listed = runner
+        .run(&own(&["pct", "list"]))
+        .ok()
+        .and_then(|l| running_cts(&l));
+    let running: Vec<u32> = listed
+        .clone()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| !platform.contains(c))
+        .collect();
+    match &listed {
+        Some(l) => println!(
+            "running {} platform-skipped {}",
+            l.len(),
+            l.len() - running.len()
+        ),
+        None => println!("running unknown (pct list unreadable): only records and hooked CTs"),
+    }
+    let mut bad = u8::from(listed.is_none());
+    for ct in to_check(Path::new(RECORDS), Path::new(PVE_CONF), &running) {
         let conf = fs::read_to_string(format!("{PVE_CONF}/{ct}.conf")).ok();
         if conf.is_some() && !prepared(ct) {
             let _ = crate::maskcmd::prepare(ct, Path::new(mask::PREPARED), Path::new(PVE_CONF));
         }
-        let v = if snippet == Some(false) && conf.as_deref().is_some_and(has_hookscript) {
-            Verdict::Fail("hook_changed")
+        let v = if let Some(v) =
+            snippet_verdict(conf.as_deref().is_some_and(has_hookscript), snippet)
+        {
+            v
         } else {
             check(&mut crate::sitecreatecmd::HostRunner, ct, conf.as_deref())
         };
@@ -414,8 +481,22 @@ mod tests {
             &format!("cores: 1\nhookscript: {}\n", mask::HOOKSCRIPT_VALUE),
         );
         w(conf_dir.join("101.conf"), &conf(false));
-        let got: Vec<u32> = to_check(&rec, &conf_dir).into_iter().collect();
+        let got: Vec<u32> = to_check(&rec, &conf_dir, &[]).into_iter().collect();
         assert_eq!(got, vec![123, 130, 131], "reason: which_cts");
+        // ebab8 20:11: a running CT with neither a record nor a hook is measured too, the
+        // platform's own are not
+        let list = "VMID       Status     Lock         Name\n101        running                 fw\n140        running                 handmade\n141        stopped                 off\n";
+        let platform = platform_cts("101 # the firewall\n\nx\n");
+        let running: Vec<u32> = running_cts(list)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| !platform.contains(c))
+            .collect();
+        assert_eq!(running, vec![140], "reason: running_not_platform");
+        let got: Vec<u32> = to_check(&rec, &conf_dir, &running).into_iter().collect();
+        assert_eq!(got, vec![123, 130, 131, 140], "reason: running_scanned");
+        assert_eq!(running_cts("garbage\n"), None, "reason: not_a_list");
+        assert_eq!(running_cts(""), Some(Vec::new()));
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -468,6 +549,17 @@ mod tests {
             "reason: no_fail_exit"
         );
         assert!(mask::hookscript_ok(mask::HOOKSCRIPT_VALUE));
+        // f163c r1 L1: a CT carrying a snippet that is gone or changed is a failure
+        assert_eq!(
+            snippet_verdict(true, None),
+            Some(Verdict::Fail("snippet_missing"))
+        );
+        assert_eq!(
+            snippet_verdict(true, Some(false)),
+            Some(Verdict::Fail("hook_changed"))
+        );
+        assert_eq!(snippet_verdict(true, Some(true)), None);
+        assert_eq!(snippet_verdict(false, None), None);
         assert!(!mask::hookscript_ok("local:snippets/x.sh"));
     }
 }

@@ -165,10 +165,11 @@ pub const EXTRA_HIDE: &[&str] = &["dev/.lxc/proc", "dev/.lxc/sys"];
 pub const RESULT_DIR: &str = "/run/ez2-cloud/mask";
 
 /// The codes a `fail` result carries.
-pub const FAIL_CODES: [&str; 6] = [
+pub const FAIL_CODES: [&str; 7] = [
     "ct_missing",
     "hook_missing",
     "hook_changed",
+    "snippet_missing",
     "mask_not_masked",
     "mask_userns_open",
     "mask_unchecked",

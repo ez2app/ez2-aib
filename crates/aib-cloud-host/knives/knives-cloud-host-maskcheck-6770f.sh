@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# MC1-MC10 (6770f 12-04, PLAN ct-mask-silent-fail r1; Andy 20:0x 甲): the host's root measures every site CT
+# MC1-MC12 (6770f 12-04, PLAN ct-mask-silent-fail r1; Andy 20:0x 甲): the host's root measures every site CT
 # from outside and writes the verdict down; a CT with no hook line, gone, or unmasked is a failure, not silence;
 # the snippet always exits 0; only the mask's own snippet is not drift. Each knife must turn its test red.
 # Run from the repo root.
@@ -44,3 +44,9 @@ mm 'esac\nexit 0\n";' \
 # MC10 the mask's own snippet is drift (every site CT would be red once it is installed)
 ms '        if k == "hookscript" && crate::mask::hookscript_ok(v) {' \
    '        if k == "hookscript" && false && crate::mask::hookscript_ok(v) {' s6_each_drift_is_named
+# MC11 a CT carrying a snippet that is gone is measured as usual (f163c r1 L1: it would not start again)
+mc '        (true, None) => Some(Verdict::Fail("snippet_missing")),' \
+   '        (true, None) => None,' the_snippet_always_exits_0_and_takes_only_a_number
+# MC12 running CTs with neither a record nor a hook are not measured (ebab8 20:11, f163c r1 L2)
+mc '    let mut out: BTreeSet<u32> = running.iter().copied().collect();' \
+   '    let mut out: BTreeSet<u32> = running.iter().copied().filter(|_| false).collect();' which_cts_records_and_hooked_configs_not_removed_or_archived
