@@ -6,7 +6,7 @@
 # guard_blocks wraps every platform block but a live own domain's and leaves guarded ones alone. SH14-SH23 (3e53b
 # e17b31fbf3 M1 / L2): a live own domain's block is left out only under the names the tables give it (domain, or
 # domain and www.domain), a code given twice is not; braces inside the route never close it early or stay open.
-# OW1-OW8, OW13 (6770f 12-04, ANS-s6-platform-block, ebab8 21:45 / 21:47 / 23:2x, 3e53b 21:46): a block under `# ez2:own <name>`
+# OW1-OW8, OW13-OW14 (6770f 12-04, ANS-s6-platform-block, ebab8 21:45 / 21:47 / 23:2x, 3e53b 21:46): a block under `# ez2:own <name>`
 # is the platform's own: guarded shape required, every name on the platform list (a wildcard only *.<listed>),
 # never unmarked; a customer's wildcard stays refused; edge domain add sees its names; a block never runs into it.
 # Each knife, put in, must turn its test red. Run from the repo root.
@@ -152,3 +152,6 @@ cl edge.rs '        if line.starts_with(crate::shield::OWN_MARK) {' \
 # OW8 a site block whose brace is broken runs into the platform block
 cl quarantine.rs '        t.starts_with("# site:") || t.starts_with(crate::shield::OWN_MARK)' \
    '        t.starts_with("# site:") || (false && t.starts_with(crate::shield::OWN_MARK))' quarantine::tests::block_ends_and_page_paths
+# OW14 the names are read as Caddy's host matcher holds them (scheme and port taken off): http://ez2.page passes
+sh "    let names: Vec<&str> = own_words(head);" \
+   "    let names: Vec<&str> = { let _ = own_words(head); head_names(head) };" a_platform_block_of_our_own_is_read_with_its_mark

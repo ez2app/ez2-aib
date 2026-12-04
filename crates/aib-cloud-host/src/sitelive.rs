@@ -341,11 +341,25 @@ pub fn shield_check_full(
 /// a block under `# ez2:own` (ANS-s6-platform-block). Not read: empty, so such a block is
 /// refused and the entry with it is not guarded; files without one read as before.
 pub fn platform_list() -> Vec<String> {
-    std::fs::read_to_string(crate::sitecreatecmd::PLATFORM_DOMAINS)
-        .ok()
-        .as_deref()
-        .and_then(aib_cloud::sitecreate::platform_domains)
-        .unwrap_or_default()
+    platform_list_from(std::path::Path::new(crate::sitecreatecmd::PLATFORM_DOMAINS))
+}
+
+/// At most this many bytes of the platform list are read (the own-domain request's bound);
+/// a longer file is no list (ebab8 23:2x on f163c N1).
+pub const PLATFORM_LIST_MAX: u64 = 4096;
+
+/// [`platform_list`] from `path`: read whole within [`PLATFORM_LIST_MAX`], or empty.
+pub fn platform_list_from(path: &std::path::Path) -> Vec<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    let read = std::fs::File::open(path)
+        .and_then(|f| f.take(PLATFORM_LIST_MAX + 1).read_to_string(&mut text));
+    match read {
+        Ok(n) if n as u64 <= PLATFORM_LIST_MAX => {
+            aib_cloud::sitecreate::platform_domains(&text).unwrap_or_default()
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// Does the file hold the health block's marker?
@@ -1700,6 +1714,21 @@ mod tests {
             left.contains(&"ez2page own_names_not_platform".to_owned()),
             "reason: own_block_without_list {left:?}"
         );
+        // the list as the host reads it: whole and within its bound, else none
+        let dir = std::env::temp_dir().join(format!("ez2own-list-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("platform-domains");
+        std::fs::write(&f, "# ours\nez2.page\n").unwrap();
+        assert_eq!(platform_list_from(&f), ours, "reason: list_read");
+        let long = format!("ez2.page\n{}", "# pad\n".repeat(700));
+        assert!(long.len() as u64 > PLATFORM_LIST_MAX);
+        std::fs::write(&f, long).unwrap();
+        assert!(platform_list_from(&f).is_empty(), "reason: list_too_long");
+        assert!(
+            platform_list_from(&dir.join("absent")).is_empty(),
+            "reason: list_absent"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn with_other_record(paths: &HostPaths) {

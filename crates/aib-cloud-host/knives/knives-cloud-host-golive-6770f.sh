@@ -5,7 +5,7 @@
 # the one-time block is on goes through the one way back (the file before go-live put back and read back); a one-time
 # block left behind refuses the next go-live; step 0 runs again once it is off; the own block has no http:// block of
 # its own (Caddy's 308 on 80); the two kept copies never share a name. Each knife must turn its test red.
-# OW9-OW12 (6770f 12-04, ANS-s6-platform-block): the read-back takes the platform list, so the platform's own
+# OW9-OW12, OW15 (6770f 12-04, ANS-s6-platform-block): the read-back takes the platform list, so the platform's own
 # block keeps the entry guarded; an own-domain request and edge domain add refuse the platform's names; a list that
 # does not read whole refuses. Run from the repo root.
 set -eo pipefail
@@ -91,3 +91,6 @@ hc site_operation_dispatch.rs '        .and_then(aib_cloud::sitecreate::platform
 # OW12 edge domain add plans a platform name onto a site
 hc edgecmd.rs '    if aib_cloud::sitecreate::is_platform(name, &ours) {' \
    '    if false && aib_cloud::sitecreate::is_platform(name, &ours) {' edgecmd::tests::domain_add_refuses_the_platform_s_own_names
+# OW15 a platform list past its bound is read anyway (ebab8 23:2x on f163c N1)
+hc sitelive.rs '        Ok(n) if n as u64 <= PLATFORM_LIST_MAX => {' \
+   '        Ok(_) => {' sitelive::tests::shield_check_reads_the_platform_block_with_the_platform_list

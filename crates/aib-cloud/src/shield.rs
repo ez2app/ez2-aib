@@ -245,6 +245,14 @@ fn own_name(l: &str) -> Option<&str> {
     ok.then_some(n)
 }
 
+/// The words on a [`OWN_MARK`] block's first line as written (no scheme or port taken off).
+fn own_words(head: &str) -> Vec<&str> {
+    head.trim_end_matches('{')
+        .split([' ', ','])
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
 /// Are all the names on a [`OWN_MARK`] block's first line the platform's own (`platform`:
 /// the host's platform-domains, read whole; empty = none, and the block is refused)? A plain
 /// name is on the list word for word (ebab8 23:2x on 3e53b N1: a name under a listed domain,
@@ -252,7 +260,10 @@ fn own_name(l: &str) -> Option<&str> {
 /// wildcard only `*.` right before a listed name exactly (3e53b 21:46: `*.ez2.page`, never
 /// `*.*.ez2.page`, `*`, or a wildcard under a domain not on the list).
 fn own_block_names(head: &str, platform: &[String]) -> bool {
-    let names = head_names(head);
+    // the words as written, nothing taken off (ebab8 23:2x on f163c N2): with a scheme or a port
+    // (`http://ez2.page` opens a site without TLS, `ez2.page:8443` another listener) a word is
+    // no listed name word for word, so the block is refused
+    let names: Vec<&str> = own_words(head);
     !names.is_empty()
         && names.iter().all(|n| match n.strip_prefix("*.") {
             Some(rest) => !rest.contains('*') && platform.iter().any(|p| p == rest),
@@ -1113,6 +1124,9 @@ mod tests {
             ("ez2.page, shop.example {", "own_plain_unlisted"),
             ("ez2.page, shop0123.ez2.page {", "own_plain_under_listed"),
             ("www.ez2.page {", "own_www_unlisted"),
+            ("http://ez2.page {", "own_scheme"),
+            ("ez2.page:8443 {", "own_port"),
+            ("https://ez2.page, *.ez2.page {", "own_scheme_https"),
         ] {
             let g = f.replace("ez2.page, *.ez2.page {", head);
             assert!(
