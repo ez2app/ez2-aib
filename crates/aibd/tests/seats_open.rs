@@ -380,6 +380,19 @@ async fn bad_opens_are_refused_and_write_nothing() {
         (open_body("mnnftg", r#","model":"!""#), "c", 400, "model"),
         (open_body("mnnftg", r#","cabin":"Dab9""#), "d", 400, "cabin"),
         (open_body("mnnftg", r#","role":"dev""#), "e", 400, "body"),
+        // ebab8 12-05 00:3x (3e53b on B): who opened a seat is aibd's to write, never the body's
+        (
+            open_body("mnnftg", r#","opened_via":"page""#),
+            "m",
+            400,
+            "body",
+        ),
+        (
+            open_body("mnnftg", r#","opened_by":{"pairing":"p"}"#),
+            "n",
+            400,
+            "body",
+        ),
         (
             open_body("mnnftg", "").replace("\"dgrs\"", "\"root\""),
             "f",
