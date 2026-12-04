@@ -184,29 +184,44 @@ pub fn bridge_from(text: Option<&str>) -> Result<String, &'static str> {
 /// `ct net-isolate --check` on this host: the round, written to the gate's state folder like
 /// the mask's round (`maskcheck::write_book`: the folder the writer's own, tmp then rename).
 pub fn check_here() -> Result<u8, String> {
-    let platform = match fs::read_to_string(crate::maskcheck::PLATFORM_CTS) {
-        Ok(t) => crate::maskcheck::platform_cts(&t),
-        // without the list the entry's port would be isolated too: stop, say so
-        Err(e) => {
-            println!("- - fail platform_list_unread");
-            return Err(format!("{}: {e}", crate::maskcheck::PLATFORM_CTS));
-        }
-    };
+    let platform = fs::read_to_string(crate::maskcheck::PLATFORM_CTS).ok();
     let bridge = match fs::read_to_string(BRIDGE_FILE) {
         Ok(t) => bridge_from(Some(&t)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => bridge_from(None),
         Err(_) => Err("bridge_file_bad"),
     };
-    let (text, well) = match bridge {
-        Ok(b) => round(&mut crate::sitecreatecmd::HostRunner, &b, &platform),
-        Err(code) => (format!("- - fail {code}\n"), false),
-    };
+    let (text, well, book) = check_with(
+        &mut crate::sitecreatecmd::HostRunner,
+        platform.as_deref(),
+        bridge,
+        Path::new(aib_cloud::mask::BOOK_DIR),
+        0,
+    );
     print!("{text}");
-    let book = write_round(Path::new(aib_cloud::mask::BOOK_DIR), BOOK_NAME, &text, 0);
     if let Err(why) = &book {
         println!("book fail write_failed {why}");
     }
     Ok(u8::from(!well || book.is_err()))
+}
+
+/// The round from what was read, always written down: a platform list that could not be read
+/// or a bad bridge file is a red round in the file too, so the page does not go on showing
+/// the last green one (f163c netisolate L1).
+pub fn check_with(
+    runner: &mut impl Runner,
+    platform: Option<&str>,
+    bridge: Result<String, &'static str>,
+    dir: &Path,
+    uid: u32,
+) -> (String, bool, Result<(), String>) {
+    let (text, well) = match (platform, bridge) {
+        // without the list the entry's port would be isolated too: nothing touched
+        (None, _) => ("- - fail platform_list_unread\n".to_owned(), false),
+        (_, Err(code)) => (format!("- - fail {code}\n"), false),
+        (Some(t), Ok(b)) => round(runner, &b, &crate::maskcheck::platform_cts(t)),
+    };
+    let book = write_round(dir, BOOK_NAME, &text, uid);
+    (text, well, book)
 }
 
 /// `<dir>/<name>` written whole: the folder a real folder of `uid`'s that no one else can
@@ -426,6 +441,31 @@ mod tests {
             round(&mut b, "vmbr0", &platform()),
             ("- vmbr0 fail bridge_unread\n".to_owned(), false)
         );
+    }
+
+    #[test]
+    fn a_round_that_cannot_start_is_written_down_red() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("aib-netisolate-red-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        fs::set_permissions(&d, fs::Permissions::from_mode(0o755)).unwrap();
+        let me = fs::metadata(&d).unwrap().uid();
+        fs::write(d.join(BOOK_NAME), "115 veth115i0 ok\n").unwrap();
+        let mut b = Bridge::new();
+        let (text, well, book) = check_with(&mut b, None, Ok("vmbr0".into()), &d, me);
+        assert!(!well && book.is_ok());
+        assert_eq!(fs::read_to_string(d.join(BOOK_NAME)).unwrap(), text);
+        assert!(
+            text.contains("fail platform_list_unread"),
+            "reason: unread_list_not_written {text}"
+        );
+        assert!(b.ran.is_empty(), "reason: touched_without_list");
+        let (text, well, _) = check_with(&mut b, Some("101\n"), Err("bridge_file_bad"), &d, me);
+        assert!(!well && fs::read_to_string(d.join(BOOK_NAME)).unwrap() == text);
+        let (_, well, _) = check_with(&mut b, Some("101 # edge\n"), Ok("vmbr0".into()), &d, me);
+        assert!(well, "reason: listed_round_green");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
