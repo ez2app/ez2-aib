@@ -770,6 +770,12 @@ mod tests {
             std::fs::create_dir_all(k).unwrap();
             std::fs::write(k.join("key.blob"), b"b").unwrap();
             std::fs::write(k.join("key.pub"), [0u8; crate::touch::PUBLIC_KEY_LEN]).unwrap();
+            // own_file refuses group / other write: not left to the umask (f163c r4 N1)
+            use std::os::unix::fs::PermissionsExt;
+            for f in ["key.blob", "key.pub"] {
+                std::fs::set_permissions(k.join(f), std::fs::Permissions::from_mode(0o600))
+                    .unwrap();
+            }
         }
         let dev = crate::touch::tests::FakeDev {
             public: [0; crate::touch::PUBLIC_KEY_LEN],
