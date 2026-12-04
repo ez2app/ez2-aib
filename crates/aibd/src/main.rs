@@ -92,6 +92,11 @@ fn main() -> ExitCode {
             return ExitCode::from(platform::check_tree::run_leaf());
         }
         [] => {}
+        // 6770f 12-04: the 1.x owner-approval agent's program is aibd (macOS login skipped
+        // /bin/bash); run as `aibd <tree>/src/cockpit/aib consent run-once`, hidden
+        [aib, "consent", "run-once"] if aibd::consent_agent::runner_path(&args).is_some() => {
+            return ExitCode::from(platform::consent_runner(aib));
+        }
         // DESIGN-gh-token-card L1: the one-shot credential helper a push's git runs (hidden)
         ["git-cred", rest @ ..] => return aibd::git_cred::main(rest),
         // account-relay M2: a Claude API key account seat's apiKeyHelper (hidden)

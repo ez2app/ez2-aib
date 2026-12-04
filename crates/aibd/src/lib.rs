@@ -18,6 +18,7 @@ pub mod bridge_cfg;
 pub mod catch_up;
 pub mod codex_wire;
 pub mod config;
+pub mod consent_agent;
 pub mod consent_cards;
 pub mod contacts;
 pub mod contacts_api;

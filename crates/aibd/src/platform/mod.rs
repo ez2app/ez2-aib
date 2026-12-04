@@ -14,6 +14,8 @@ pub mod lifecycle;
 #[cfg(target_os = "macos")]
 pub mod macos_codesign;
 #[cfg(target_os = "macos")]
+pub mod macos_consent;
+#[cfg(target_os = "macos")]
 pub mod macos_launchd;
 pub mod sddl;
 pub mod session;
@@ -128,6 +130,24 @@ pub fn system_curl() -> (PathBuf, &'static str) {
     #[cfg(not(windows))]
     {
         (PathBuf::from("/usr/bin/curl"), "/dev/null")
+    }
+}
+
+/// [`crate::consent_agent`]: start looking after the 1.x owner-approval agent (macOS only).
+pub fn consent_agent_start() {
+    #[cfg(target_os = "macos")]
+    macos_consent::start();
+}
+
+/// `aibd <tree>/src/cockpit/aib consent run-once` (macOS): become the 1.x approval runner.
+/// Elsewhere there is no such agent (rc 5).
+pub fn consent_runner(aib: &str) -> u8 {
+    #[cfg(target_os = "macos")]
+    return macos_consent::exec_runner(aib);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = aib;
+        5
     }
 }
 
