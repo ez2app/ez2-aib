@@ -636,7 +636,8 @@ pub fn state_file(data: &Path, name: &str) -> PathBuf {
 
 // launchd / plist paths and exec bits are unix shapes: these tests fail on Windows (#919 CI,
 // ebab8 15:40); the module still builds there because slots.rs, main.rs and timers.rs call it.
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use crate::install::LaunchdOut;
