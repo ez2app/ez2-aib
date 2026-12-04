@@ -53,7 +53,7 @@ impl Mode {
     pub fn aibd_args(self) -> &'static [&'static str] {
         match self {
             Mode::SignIn => &[],
-            Mode::Open => &["ctl", "web"],
+            Mode::Open => &["ctl", "web", "--shortcut"],
         }
     }
 
@@ -342,7 +342,16 @@ pub mod win {
             .spawn();
         match started {
             Ok(c) => {
-                say(Some(m), "started", &format!("pid {}", c.id()));
+                let pid = c.id();
+                if m == Mode::Open {
+                    let result = aib_sys::winstop::allow_installed_foreground(pid);
+                    let detail = match result {
+                        Ok(granted) => format!("pid {pid}: {granted}"),
+                        Err(error) => format!("pid {pid}: {error}"),
+                    };
+                    say(Some(m), "foreground", &detail);
+                }
+                say(Some(m), "started", &format!("pid {pid}"));
                 0
             }
             Err(e) => {
@@ -387,7 +396,11 @@ mod tests {
             Mode::SignIn.aibd_args().is_empty(),
             "reason: server_no_args"
         );
-        assert_eq!(Mode::Open.aibd_args(), ["ctl", "web"], "reason: web_only");
+        assert_eq!(
+            Mode::Open.aibd_args(),
+            ["ctl", "web", "--shortcut"],
+            "reason: web_only"
+        );
     }
 
     fn root() -> PathBuf {

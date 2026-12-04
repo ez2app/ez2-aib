@@ -11404,6 +11404,7 @@
   let pairShown = '';
   // §19f:到期時間由 aibd 跟碼一起帶到頁面(#code=…&exp=<到期的 unix 秒>),頁面不自己猜;沒帶就不顯示倒數
   const CODE = { exp: 0, tries: 0, polling: false, gone: false };
+  const SHORTCUT_PAIR = /(?:^#|&)shortcut=1(?:&|$)/.test(location.hash || '');
   const PREFILL = (() => {
     const h = location.hash || '';
     const m = /(?:^#|&)(?:code|pc)=([A-Za-z0-9-]{4,40})(?:&|$)/.exec(h);
@@ -11662,7 +11663,7 @@
         <div class="rcol"><button type="button" class="col-rail rcol-rail" data-rmin="0" title="展開事件欄" aria-label="展開事件欄"><span class="lcol-rico">◀</span><span class="lcol-rtxt">事件</span>${(() => { const tot = EV_CLS.reduce((a, k) => a + evCount(k, evByCls()), 0); return tot ? `<span class="rail-cnt">${tot}</span>` : ''; })()}</button><div class="box rcol-body">${slotsHtml()}</div></div>
       </div>`;
     el.innerHTML = `${pvBar()}${aqGone()}${bootBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
-      ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
+      ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
       ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;
     const t = document.getElementById('tl');
     if (t) t.scrollTop = !keepScroll || keepScroll.atEnd ? t.scrollHeight : keepScroll.top;
@@ -11882,13 +11883,16 @@
     if (PAIRING.on) return; // 519d0 20:34(Andy 在預覽版連按兩次):第二次送出會讓 aibd 撤掉第一次的憑證
     if (token()) { S.pair = { view: 'wait', opening: true }; render(); return tick(true); } // 已經配對到一半 / 好了:不再兌換
     const code = String((document.getElementById('pcode') || {}).value || '').trim().toUpperCase();
-    if (!code) return;
+    const cb = document.getElementById('pcip');
+    return submitPair(code, cb ? cb.checked : true, e.target.querySelector('button[type="submit"]'));
+  });
+  async function submitPair(code, cip, btn) {
+    if (!code || PAIRING.on || token()) return;
     PAIRING.on = true;
-    const btn = e.target.querySelector('button[type="submit"]'); if (btn) btn.disabled = true;
+    if (btn) btn.disabled = true;
     S.pair = { view: 'busy' }; boot();
     let msg = '';
     try {
-      const cb = document.getElementById('pcip'), cip = cb ? cb.checked : true;
       S.cip = cip; Object.assign(PAIR_HOLD, { on: cip, chan: undefined, kk: '', until: 0, at: Date.now() }); // 在這頁確認 ⇒ 兌換送出後 aibd 會跳本人確認
       // 0eed7 VERIFY-pkg-ec695674 H1:舊 aibd 不認 n / confirm_in_page,多帶就 401「碼打錯了」。
       // 只有 GET pair/prefs 答得出 confirm_in_page(7b81e 845ef9128 起)才帶這兩欄;舊的只送碼
@@ -11910,7 +11914,7 @@
       const c = j && (j.code || (j.error && j.error.code));
       // §19f 三種分開講:過期 / 用過 / 打錯(7b81e 的碼;舊 aibd 兩種都回 not_found ⇒ 退回合併那句)
       msg = pairSay(c === 'pairing_rate_limited' ? '試太多次了,等一下再試'
-        : c === 'pairing_code_expired' ? '這組碼過期了' + (CODE.gone ? ',' + PAIR_AGAIN : ',AIB 會換一組新的,框裡會跟著換')
+        : c === 'pairing_code_expired' ? '這組碼過期了' + (CODE.gone || SHORTCUT_PAIR ? ',' + PAIR_AGAIN : ',AIB 會換一組新的,框裡會跟著換')
           : c === 'pairing_code_reused' ? '這組碼已經用過了,' + PAIR_AGAIN + ',拿新碼'
             : c === 'pairing_code_wrong' || (c === 'pairing_failed' && r.status === 401) ? '碼打錯了,對一下 AIB 給的碼再送'
               : r.status === 403 ? '被 AIB 擋下(' + (c || r.status) + ')' : '配對碼不對或已過期');
@@ -11918,7 +11922,7 @@
     } catch (er) { msg = '連不上 AIB'; }
     PAIRING.on = false; bootEnd(false);
     S.pair = { view: 'code', msg, code: /過期/.test(msg) ? '' : code }; render(); // 打錯 / 用過:留著打的字好改;過期:讓換來的新碼頂上
-  });
+  }
   el.addEventListener('dblclick', (e) => {
     const lg = e.target.closest('[data-seat]');
     if (lg && seatById(lg.dataset.seat)) { e.preventDefault(); setMode(lg.dataset.seat); }
@@ -12852,6 +12856,7 @@
     } catch (e) { /* 下一輪再看 */ } finally { VER.busy = false; }
   }
   async function tick(force) {
+    if (PAIRING.shortcutChecking) return;
     if (busy) { if (force) again = true; return; }
     if (!force && document.hidden) return;
     busy = true;
@@ -12961,7 +12966,28 @@
     } catch (e) { /* 連不上:照舊打碼 */ }
     S.pair = Object.assign(S.pair || {}, { msg: '這張預覽的開門票用過或過期了,請照常打配對碼' });
   }
-  pvPass().finally(() => tick(true));
+  async function shortcutPair() {
+    if (!SHORTCUT_PAIR || !PREFILL) return;
+    const saved = token();
+    if (saved) {
+      PAIRING.shortcutChecking = true;
+      try {
+        const status = await get('/api/v1/pair/status');
+        if (status.state === 'confirmed' || status.state === 'awaiting_confirmation') return;
+        if (status.state !== 'expired' && status.state !== 'revoked') return;
+      } catch (e) {
+        if (!e || (e.status !== 401 && e.status !== 403)) return;
+      } finally {
+        PAIRING.shortcutChecking = false;
+      }
+      if (token() !== saved) return;
+      dropToken();
+      S.paired = false;
+      S.repairCode = '';
+    }
+    await submitPair(PREFILL, true, null);
+  }
+  pvPass().then(shortcutPair).finally(() => tick(true));
   setInterval(() => {
     if (S.paired && !PUSH.started && !PUSH.off) { PUSH.started = true; pushLoop(); }
     if (S.live) return;

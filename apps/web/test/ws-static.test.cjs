@@ -3198,7 +3198,7 @@ const hsChecks = (async () => {
   { const src = (ws.match(/\n  const rpCode = [^\n]+/) || [''])[0], mkB = (pre, tok, pair) => { const b = vm.createContext({ S: { pair }, PREFILL: pre, token: () => tok }); vm.runInContext(src + '\nthis.rpCode = rpCode;', b); return b; };
     ok(src && mkB('ABCD-EFGH', 'cred', null).rpCode() === 'ABCD-EFGH' && mkB('ABCD-EFGH', '', null).rpCode() === '' && mkB('', 'cred', null).rpCode() === '' && mkB('ABCD-EFGH', 'cred', { view: 'code' }).rpCode() === '', 'reason: repair_code_only_when_paired_and_link_has_code');
     { const b = mkB('ABCD-EFGH', 'cred', null); b.rpCode(); b.S.repairCode = ''; ok(b.rpCode() === '', 'reason: repair_code_dismissed_stays_dismissed'); }
-    ok(ws.includes("${rpCode() ? `<div class=\"banner newver\" role=\"status\">${esc(rpW('got'))}<button type=\"button\" class=\"k g\" data-repaircode=\"1\">${esc(rpW('use'))}</button><button type=\"button\" class=\"k\" data-repairno=\"1\">${esc(rpW('no'))}</button></div>` : ''}"), 'reason: repair_banner_missing');
+    ok(ws.includes("`<div class=\"banner newver\" role=\"status\">${esc(rpW('got'))}<button type=\"button\" class=\"k g\" data-repaircode=\"1\">${esc(rpW('use'))}</button><button type=\"button\" class=\"k\" data-repairno=\"1\">${esc(rpW('no'))}</button></div>`" ) && ws.includes('rpCode() && SHORTCUT_PAIR ?'), 'reason: repair_banner_missing');
     ok(ws.includes("    if (x.closest('[data-repaircode]')) { const nc = rpCode(); S.repairCode = ''; if (!nc) return render(); dropToken(); S.paired = false; S.pair = { view: 'code', code: nc, msg: rpW('fill') }; return render(); }") && ws.includes("    if (x.closest('[data-repairno]')) { S.repairCode = ''; return render(); }"), 'reason: repair_banner_buttons_not_wired');
     ok(ws.includes("    else if (typeof token === 'function' && token()) { S.repairCode = nc; render(); }\n  });"), 'reason: repair_code_on_hashchange_when_paired'); }
   // 08de5 r3 §7:pair_carried 在共用的 errText 一處接住(三十幾個 act 各自的錯誤表都會落到它)⇒ 白話 + 頂部橫幅〔重新配對〕;形狀是 403 {code: forbidden, reason: pair_carried}
@@ -6214,4 +6214,33 @@ const ftChecks = (async () => {
     ok(r1 === 'fell' && a1.textContent === '11-21 10:38' && r2 === undefined && a2.textContent === '2026-11-21 10:38:00 +08:00', 'reason: ft_tap_in_row_falls_through ' + [r1, a1.textContent, r2, a2.textContent]); }
   ok(ws.includes("const dayOf = (iso) => { const p = tparts(tMs(iso)); return p ? p.y + '-' + p.mo + '-' + p.d : ''; };"), 'reason: ft_day_fold_has_year');
 })();
-Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
+const shortcutChecks = (async () => {
+  const a = ws.indexOf('  async function shortcutPair() {');
+  const b = ws.indexOf('  pvPass().then(shortcutPair)', a);
+  for (const [start, answer, want] of [
+    ['', null, ['submit']], ['cred', 'confirmed', ['status']],
+    ['cred', 'awaiting_confirmation', ['status']],
+    ['cred', 'revoked', ['status', 'drop', 'submit']],
+    ['cred', 'expired', ['status', 'drop', 'submit']],
+    ['cred', 401, ['status', 'drop', 'submit']],
+    ['cred', 503, ['status']],
+  ]) {
+    let cred = start;
+    const calls = [];
+    const c = vm.createContext({
+      SHORTCUT_PAIR: true, PREFILL: 'ABCD-EFGH', PAIRING: {}, S: {},
+      token: () => cred,
+      get: async (path) => {
+        assert.equal(path, '/api/v1/pair/status');
+        calls.push('status');
+        if (typeof answer === 'number') throw { status: answer };
+        return { state: answer };
+      },
+      dropToken: () => { calls.push('drop'); cred = ''; },
+      submitPair: async (code) => { assert.equal(code, 'ABCD-EFGH'); calls.push('submit'); },
+    });
+    await vm.runInContext(ws.slice(a, b) + '\nshortcutPair()', c);
+    ok(JSON.stringify(calls) === JSON.stringify(want), 'reason: shortcut_pair_' + (answer ?? 'new'));
+  }
+})();
+Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
