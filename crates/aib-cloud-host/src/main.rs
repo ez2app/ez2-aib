@@ -72,6 +72,8 @@ mod factscmd;
 #[cfg(unix)]
 mod hostneutral;
 #[cfg(unix)]
+mod hostread;
+#[cfg(unix)]
 mod leakcheckcmd;
 #[cfg(unix)]
 mod leakwordscmd;
@@ -99,7 +101,6 @@ mod restorestepscmd;
 mod rostercmd;
 #[cfg(unix)]
 mod siteabandon;
-#[cfg(unix)]
 mod sitecreatecmd;
 #[cfg(unix)]
 mod sitecreaterun;
