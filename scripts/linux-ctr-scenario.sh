@@ -10,12 +10,12 @@
 # r7(f163c r6 L):刀基準紅與 KNIFE-RED 改打 ::error::(record 模式 job 仍 success,但 run 頁與摘要標紅)。
 # r8(ebab8 12-04 00:36 定甲;f163c 三條件):KNOWN_RED_ctr = ctr 情境的已知紅清單,一行一項「測試名|panic 位置與訊息的正規式|來源 run + 判定」;
 #   只在 ctr 情境、測試名與 panic 原文(thread 行起 4 行)都對上才算 KNOWN(印 ::warning::、不計紅);名單外、或 init / host 同支紅,照舊算紅;
-#   名單裡的測試在 ctr 跑綠了 ⇒ ::error:: KNOWN-GREEN 叫人拿掉。刀基準只有已知紅時刀照跑,但咬在已知紅那支的刀判無效。
+#   名單裡的測試在 ctr 跑綠了 ⇒ ::error:: KNOWN-GREEN 叫人拿掉(r9b 改成只提示,見下)。刀基準只有已知紅時刀照跑,但咬在已知紅那支的刀判無效。
 #   摘要第一行寫 BASELINE-RED / BASELINE-OK 與各計數(3e53b 12-04 00:2x:別讓綠勾藏紅;r9 改 OK / RED)。
-# r9(ebab8 12-04 12:53 定 f163c 版 / 11:10):名單項是「可能紅」不是「必紅」—— 同一 job 內逐項數 ctr 紅幾次、綠幾次:
-#   每次都綠且 ≥3 次 ⇒ ::error:: KNOWN-GREEN-ALL(計入 KNOWN_GREEN;EXPECT=green 時失敗,叫人拿掉);
-#   有紅有綠 ⇒ ::warning:: KNOWN-FLAKY 紅 x/n,不計 OK / RED;全綠但 <3 次 ⇒ 只 ::notice::。
-#   摘要第一行:RED_runs、BASELINE_RED_files、KNIFE_RED_files、KNOWN_GREEN 全 0 才印 OK;否則印 RED 並列出非 0 的項(例 RED runs=9)。
+# r9b(ebab8 12-04 11:27 更正;3e53b M1、f163c / c2f0b 收回):名單項是「可能紅」—— 低紅率項(a_system_failure 在 ctr 約 1–2/10)
+#   一個 job 3 次全綠的機率 50–73%,「整輪只綠」不是修好的證據。同一 job 內逐項數 ctr 紅 / 綠,只印 ::notice::、不計 OK / RED:
+#   只綠 ⇒ KNOWN-ALL-GREEN n 次;有紅有綠 ⇒ KNOWN-MIXED 紅 x/n。拿不拿掉名單項由人跨多個 job 看(例連續 5 個 job 都 ALL-GREEN)。
+#   摘要第一行:RED_runs、BASELINE_RED_files、KNIFE_RED_files 全 0 才印 OK;否則印 RED 並列出非 0 的項(例 RED runs=9)。
 # r1 / r2:權杖前置三向、src 唯讀、chmod 只放寬 t / ch、BASE 可釘 digest、fetch 以外 --network none。
 #
 # 做什麼:在 ubuntu runner 上建一個測試映像(官方 rust:trixie + lld + jq + procps + 非 root 使用者 tester),
@@ -95,7 +95,7 @@ warn() { [ -n "${GITHUB_ACTIONS:-}" ] && echo "::warning::$*"; echo "WARNING $*"
 # 刀那段的紅(基準紅 / 沒全咬)用 ::error:: 標在 run 頁上;record 模式 job 仍是 success(格不擋),綠勾旁看得到紅(f163c r6 L)
 err() { [ -n "${GITHUB_ACTIONS:-}" ] && echo "::error::$*"; echo "ERROR $*" >> "$OUTDIR/summary.txt"; }
 : > "$OUTDIR/summary.txt"
-# r8 已知紅:KNOWN 行進摘要 + ::warning::;KNOWN-GREEN 用 err
+# r8 已知紅:KNOWN 行進摘要 + ::warning::;r9b 起名單項的綠只印 ::notice::(KNOWN-ALL-GREEN / KNOWN-MIXED)
 KNOWN_TOTAL=0; KNOWN_GREEN=0
 declare -A KN_RED=() KN_OK=()   # r9:名單項整輪(ctr)紅 / 綠次數
 notice() { [ -n "${GITHUB_ACTIONS:-}" ] && echo "::notice::$*"; echo "NOTICE $*" >> "$OUTDIR/summary.txt"; }
@@ -255,28 +255,26 @@ for kf in $KNIVES; do
   done
 done
 
-# r9(ebab8 12:53):每次都綠且 ≥3 次 ⇒ KNOWN-GREEN-ALL(err、計數);有紅有綠 ⇒ KNOWN-FLAKY(warning);全綠 <3 次 ⇒ notice
+# r9b(ebab8 11:27):只提示、不計 OK / RED;KNOWN_GREEN 只記「只綠的項數」,放在第一行 | 後面給人跨 job 看
 known_green_verdict() {
   local k pat src g rr n
   [ -n "$KNOWN_RED_ctr" ] || return 0
   while IFS='|' read -r k pat src; do
     [ -n "$k" ] || continue
     g=${KN_OK[$k]:-0}; rr=${KN_RED[$k]:-0}; n=$((g+rr))
-    if [ "$g" -gt 0 ] && [ "$rr" -eq 0 ] && [ "$n" -ge 3 ]; then KNOWN_GREEN=$((KNOWN_GREEN+1)); err "KNOWN-GREEN-ALL $k 這個 job 的 ctr $n 次全綠:從 KNOWN_RED_ctr 拿掉(原記:$src)"
-    elif [ "$g" -gt 0 ] && [ "$rr" -eq 0 ]; then notice "KNOWN-GREEN $k 這個 job 的 ctr $n 次全綠(<3 次,不判)"
-    elif [ "$g" -gt 0 ]; then warn "KNOWN-FLAKY $k 紅 $rr/$n(可能紅,留在名單;不計 OK / RED)"; fi
+    if [ "$g" -gt 0 ] && [ "$rr" -eq 0 ]; then KNOWN_GREEN=$((KNOWN_GREEN+1)); notice "KNOWN-ALL-GREEN $k 這個 job 的 ctr $n 次全綠(可能紅的項,不算修好;連續多個 job 都這樣再由人拿掉。原記:$src)"
+    elif [ "$g" -gt 0 ]; then notice "KNOWN-MIXED $k 紅 $rr/$n(可能紅,留在名單;不計 OK / RED)"; fi
   done <<< "$KNOWN_RED_ctr"
 }
 known_green_verdict
 
 # 4. 總結(job 紀錄最後一段;08de5 的 yml 可把 summary.txt 貼進 GITHUB_STEP_SUMMARY)
 # r8:第一行一眼看結論(3e53b:BASELINE-RED 放摘要第一行)
-# r9(f163c / ebab8 11:10):四項全 0 才 OK;否則 RED 並列出非 0 的項
+# r9b(f163c / ebab8 11:10、11:27):三項全 0 才 OK;否則 RED 並列出非 0 的項(KNOWN_GREEN 不算)
 nz=""
 [ $RED -gt 0 ] && nz="$nz runs=$RED"
 [ $BRED -gt 0 ] && nz="$nz baseline_files=$BRED"
 [ $KRED -gt 0 ] && nz="$nz knife_files=$KRED"
-[ $KNOWN_GREEN -gt 0 ] && nz="$nz known_green=$KNOWN_GREEN"
 if [ -z "$nz" ]; then st="OK"; else st="RED$nz"; fi
 { echo "$st | RED_runs=$RED BASELINE_RED_files=$BRED KNIFE_RED_files=$KRED KNOWN=$KNOWN_TOTAL KNOWN_GREEN=$KNOWN_GREEN expect=$EXPECT head=$HEAD"; cat "$SUMMARY"; } > "$SUMMARY.new" && mv "$SUMMARY.new" "$SUMMARY"
 grp "SUMMARY head=$HEAD"
@@ -286,5 +284,5 @@ echo "RED runs=$RED knife_red_files=$KRED expect=$EXPECT free_end=$(freegb "$OUT
 endgrp
 [ $RED -gt 0 ] && warn "RED runs=$RED(record 模式不讓格紅;紅的原文在上面 RED 群組)"
 [ $KRED -gt 0 ] && err "KNIFE-RED files=$KRED(刀沒全咬或刀檔停了;原文在 KNIFE-RED 群組)"
-if [ "$EXPECT" = green ] && { [ $RED -gt 0 ] || [ -n "$ABSENT" ] || [ $KRED -gt 0 ] || [ $KNOWN_GREEN -gt 0 ]; }; then exit 1; fi
+if [ "$EXPECT" = green ] && { [ $RED -gt 0 ] || [ -n "$ABSENT" ] || [ $KRED -gt 0 ]; }; then exit 1; fi
 exit 0
