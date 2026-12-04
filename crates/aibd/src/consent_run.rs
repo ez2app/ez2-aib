@@ -94,7 +94,7 @@ pub fn hosts(bytes: &[u8]) -> (Vec<String>, usize) {
 /// The sheet's own words with nothing in them that reads like a sha (c2f0b REVIEW-frontdoor1 L1,
 /// f163c / 3e53b r6 L1): full-width letters and digits, and Cyrillic / Greek letters that look
 /// like hex digits, are read as ASCII first; a run of hex digits,
-/// one ` ` `-` `:` `_` `.` allowed between two of them, becomes `…` when it holds eight or more
+/// one to three characters that are neither letters nor digits allowed between two of them, becomes `…` when it holds eight or more
 /// digits with no separator, or twelve or more with one (a seat code and a date, `c2f0b-1203`,
 /// stay; any 16-digit sha does not); a run of digits and dots only (an IPv4 address) stays; the
 /// words sha256 and 前 16 in any spelling become `…` too. So the window shows one sha, the one
@@ -115,7 +115,8 @@ pub fn no_sha(s: &str) -> String {
             c => c,
         })
         .collect();
-    let sep = |c: char| matches!(c, ' ' | '-' | ':' | '_' | '.');
+    const MAX_GAP: usize = 3;
+    let sep = |c: char| !c.is_alphanumeric();
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
     while i < c.len() {
@@ -124,7 +125,8 @@ pub fn no_sha(s: &str) -> String {
             i += 1;
             continue;
         }
-        // one run: hex digits, a single separator between two of them
+        // one run: hex digits, one to three characters that are neither letters nor digits
+        // between two of them (f163c r7 L1: two spaces, a slash, a no-break space, 、)
         let start = i;
         let (mut digits, mut letter, mut dot, mut split) = (0usize, false, false, false);
         loop {
@@ -134,10 +136,15 @@ pub fn no_sha(s: &str) -> String {
             if i < c.len() && c[i].is_ascii_hexdigit() {
                 continue;
             }
-            if i + 1 < c.len() && sep(c[i]) && c[i + 1].is_ascii_hexdigit() {
-                dot |= c[i] == '.';
+            let gap = c[i..]
+                .iter()
+                .take(MAX_GAP + 1)
+                .take_while(|g| sep(**g))
+                .count();
+            if gap > 0 && gap <= MAX_GAP && c.get(i + gap).is_some_and(char::is_ascii_hexdigit) {
+                dot |= c[i..i + gap].contains(&'.');
                 split = true;
-                i += 1;
+                i += gap;
                 continue;
             }
             break;
@@ -593,6 +600,10 @@ mod tests {
             "77c706-272dba-b838",
             "77c7:0627_2dba.b838",
             "７７ｃ７０６２７２ｄｂａｂ８３８",
+            "77c7  0627  2dba  b838",
+            "77c7/0627/2dba/b838",
+            "77c7\u{a0}0627\u{a0}2dba\u{a0}b838",
+            "77c7、0627、2dba、b838",
         ] {
             let got = no_sha(&format!("目的 {bent} 完"));
             assert_eq!(got, "目的 … 完", "reason: bent_sha {bent}");

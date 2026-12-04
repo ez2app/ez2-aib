@@ -118,9 +118,9 @@ fr '    let hosts: Vec<String> = hosts.iter().map(|h| no_sha(h.as_str())).collec
 fr '        let enough = if split { 12 } else { 8 };' \
    '        let enough = if split { 120 } else { 80 };' \
    the_sheets_own_words_cannot_show_a_second_sha
-# FD28 a separator between hex digits ends the run (f163c r6 L1)
-fr '            if i + 1 < c.len() && sep(c[i]) && c[i + 1].is_ascii_hexdigit() {' \
-   '            if false && i + 1 < c.len() && sep(c[i]) && c[i + 1].is_ascii_hexdigit() {' \
+# FD28 a separator between hex digits ends the run (f163c r6 / r7 L1)
+fr '    const MAX_GAP: usize = 3;' \
+   '    const MAX_GAP: usize = 1;' \
    the_sheets_own_words_cannot_show_a_second_sha
 # FD29 full-width letters and digits pass as they are (f163c r6 L1)
 fr "            '\\u{FF01}'..='\\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c)," \
