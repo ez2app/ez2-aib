@@ -33,7 +33,4 @@ ca '    if up.ok() && matches!(loaded(&l.print(LABEL)), Loaded::Yes { .. }) {' \
 ca '    let form = if label != LABEL {' \
    '    let form = if false && label != LABEL {' \
    another_label_or_program_is_foreign
-# CA7 a reload leaves no note on the page (Andy 13:49 D1:頁面告訴一次)
-ca '    if *now != Now::Reloaded {' \
-   '    if *now != Now::Reloaded || true {' \
-   a_reload_leaves_one_note_with_the_full_local_time
+# CA7 moved to knives-agents-reload-6770f.sh LA16 (the note is launch_agents.rs now)

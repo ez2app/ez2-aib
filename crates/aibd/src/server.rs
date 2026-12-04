@@ -500,7 +500,7 @@ pub async fn run(
     // disk-clean: the six-hour patrol lists what a clean would take (plugin off: no thread)
     crate::disk_clean::patrol_start(&state);
     // 6770f 12-04: the owner-approval agent is there after a restart (macOS)
-    crate::platform::consent_agent_start();
+    crate::platform::consent_agent_start(&dirs.data_dir());
     // N-webonly 第 4 件: receipts that were under way when aibd stopped are fetched again
     // ... and the runner behind them, only with AIBD_RECEIPT_RUN=1 (b4297's half; without a
     // link it still refuses every request)

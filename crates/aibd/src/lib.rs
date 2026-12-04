@@ -28,6 +28,7 @@ pub mod display;
 pub mod dm_cards;
 pub mod dm_import;
 pub mod docs;
+pub mod launch_agents;
 // sandboxnet r6 §3 / §15: what a sandboxed seat's egress proxy takes and lets through (3e53b 11-23)
 pub mod drive_plan;
 pub mod drive_send;

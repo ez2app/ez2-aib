@@ -133,10 +133,13 @@ pub fn system_curl() -> (PathBuf, &'static str) {
     }
 }
 
-/// [`crate::consent_agent`]: start looking after the 1.x owner-approval agent (macOS only).
-pub fn consent_agent_start() {
+/// [`crate::consent_agent`] and [`crate::launch_agents`]: start looking after the owner-approval
+/// agent and Ez2's other agents (macOS only). `data` is aibd's data folder.
+pub fn consent_agent_start(data: &Path) {
     #[cfg(target_os = "macos")]
-    macos_consent::start();
+    macos_consent::start(data);
+    #[cfg(not(target_os = "macos"))]
+    let _ = data;
 }
 
 /// `aibd <tree>/src/cockpit/aib consent run-once` (macOS): become the 1.x approval runner.
