@@ -81,7 +81,8 @@ pub struct HostView {
     pub psi_mem_some60_centi: Option<u32>,
 }
 
-/// What the new site (or the raise: the difference) asks for.
+/// What the new site (or the raise: the difference) asks for. A lower plan asks for nothing:
+/// the caller does not call [`judge`] for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ask {
     pub mem_bytes: u64,
@@ -211,7 +212,9 @@ pub fn judge(p: &Policy, h: &HostView, ask: &Ask) -> Result<(), Stop> {
     if p.mem_ratio_milli == 0
         || p.cpu_ratio_milli == 0
         || p.disk_ratio_milli == 0
+        || p.mem_used_stop_pct == 0
         || p.mem_used_stop_pct > 100
+        || p.pool_stop_pct == 0
         || p.pool_stop_pct > 100
     {
         return Err(Stop::Policy);
@@ -437,12 +440,13 @@ mod tests {
                 "reason: unread_{i}"
             );
         }
-        let senseless: [fn(&mut HostView); 5] = [
+        let senseless: [fn(&mut HostView); 6] = [
             |h| h.mem_total_bytes = Some(0),
             |h| h.cpu_threads_milli = Some(0),
             |h| h.pool_bytes = Some(0),
             |h| h.mem_available_bytes = Some(63 * GIB),
             |h| h.pool_meta_centi = Some(10_001),
+            |h| h.pool_data_centi = Some(10_001),
         ];
         for (i, c) in senseless.iter().enumerate() {
             let mut h = eu02();
@@ -464,6 +468,19 @@ mod tests {
             },
             Policy {
                 pool_stop_pct: 101,
+                ..Policy::START
+            },
+            // 0 would refuse every site and look like a full host (3e53b REVIEW-hostcap N1)
+            Policy {
+                pool_stop_pct: 0,
+                ..Policy::START
+            },
+            Policy {
+                mem_used_stop_pct: 0,
+                ..Policy::START
+            },
+            Policy {
+                mem_used_stop_pct: 101,
                 ..Policy::START
             },
             Policy {

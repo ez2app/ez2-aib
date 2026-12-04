@@ -45,3 +45,7 @@ hc '        None => Some(PVE_DEFAULT_MEM_MIB * 1024 * 1024),' \
 hc '    if let Some(stop) = p.psi_mem_some60_stop_centi {' \
    '    if let Some(stop) = p.psi_mem_some60_stop_centi.or(Some(u32::MAX)) {' \
    pressure_is_judged_only_once_it_has_a_line
+# HC11 a stop percent of 0 is taken as a policy (every site refused as a full pool)
+hc '        || p.pool_stop_pct == 0' \
+   '        || (false && p.pool_stop_pct == 0)' \
+   a_policy_that_cannot_hold_refuses_and_huge_numbers_do_not_wrap
