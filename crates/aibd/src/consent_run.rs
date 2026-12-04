@@ -26,6 +26,7 @@
 //! Not a defence against a same-account program replacing aibd itself (PLAN F3, Andy to decide);
 //! what it gives is that the window and the run can no longer be told apart by the tree's files.
 
+use aib_consent::auth::{self, Auth, How};
 use aib_consent::prepare::{self, Ready};
 use aib_consent::queue::{self, Decision, Detail, Handler, Queue};
 use aib_consent::request::{self, Kind};
@@ -309,6 +310,27 @@ pub struct Runner<A: Ask> {
     pub locale: Vec<(String, String)>,
     /// Durations of the supervisor (tests make them short).
     pub tick: Duration,
+    /// How the owner key asks ([`how_of`]); `None`: no key, no `auth` in the record.
+    pub how: Option<How>,
+    /// [`auth::sha16`] of this aibd, read once at start (`None`: could not be read).
+    pub helper_sha16: Option<String>,
+}
+
+/// How the owner key asks, from what is known (3e53b SPEC-consent-auth-field): the method
+/// record names the key in use ⇒ its method; otherwise the access the key was made with is not
+/// known here (a Mac without Touch ID makes a key that takes the login password) ⇒ the wider
+/// one, never `biometry` by guess.
+pub fn how_of(record: Option<&crate::owner_method::Record>, public: Option<&[u8]>) -> How {
+    let Some(public) = public else {
+        return auth::SE_UNKNOWN;
+    };
+    match record {
+        Some(r) if r.new_pub_sha256 == crate::owner_method::sha256_hex(public) => match r.to {
+            crate::owner_method::Method::Biometry => auth::SE_BIOMETRY,
+            crate::owner_method::Method::Password => auth::SE_USER_PRESENCE,
+        },
+        _ => auth::SE_UNKNOWN,
+    }
 }
 
 fn detail(m: Map<String, Value>) -> Detail {
@@ -388,7 +410,23 @@ impl<A: Ask> Handler for Runner<A> {
         let mut d = detail(ready.lint_rec.clone());
         d.push(("sha256".into(), Value::from(sha.clone())));
         d.push(("runner".into(), Value::from("aibd")));
-        match self.ask.ask(&window(&name, &bytes), &binding(&sha, &rid)) {
+        let shown = window(&name, &bytes);
+        let asked_ms = auth::now_ms();
+        let got = self.ask.ask(&shown, &binding(&sha, &rid));
+        let answered_ms = auth::now_ms();
+        if let Some(how) = self.how {
+            let a = Auth {
+                how,
+                asked_ms,
+                answered_ms,
+                prompt_sha16: auth::sha16(shown.as_bytes()),
+                helper_sha16: self.helper_sha16.clone(),
+                error: got.as_ref().err().map(|w| (*w).to_owned()),
+            };
+            d.push(("v".into(), Value::from(auth::RECORD_V)));
+            d.push(("auth".into(), a.value()));
+        }
+        match got {
             Ok(sig) => {
                 d.push((
                     "owner_sig".into(),
@@ -546,20 +584,30 @@ pub fn run_once_here(aibd: &Path) -> u8 {
     let ask_stop = vec![a.clone(), a, "consent".into(), "ask-stop".into()];
     let q = Queue::new(&state_root);
     // read only: the main aibd may be changing the owner's method (f163c REVIEW-frontdoor1 M1)
+    // read once: every request of this pass names the same program (SPEC-consent-auth-field)
+    let helper_sha16 = std::fs::read(aibd).ok().map(|b| auth::sha16(&b));
     let n = match crate::touch::presence_read_only(&data) {
-        Ok(p) => queue::run_once(
-            &q,
-            &mut Runner {
-                ask: p,
-                home,
-                state_root,
-                ask_stop,
-                locale,
-                tick: Duration::from_millis(500),
-            },
-            &mut queue::SystemClock,
-            queue::LOCK_RETRY_S,
-        ),
+        Ok(p) => {
+            let how = how_of(
+                crate::owner_method::read_record(&data).as_ref(),
+                p.public().as_ref().map(|k| &k[..]),
+            );
+            queue::run_once(
+                &q,
+                &mut Runner {
+                    ask: p,
+                    home,
+                    state_root,
+                    ask_stop,
+                    locale,
+                    tick: Duration::from_millis(500),
+                    how: Some(how),
+                    helper_sha16,
+                },
+                &mut queue::SystemClock,
+                queue::LOCK_RETRY_S,
+            )
+        }
         Err(w) => {
             tracing::warn!(why = w, "consent: no owner key, every request is refused");
             queue::run_once(
@@ -571,6 +619,8 @@ pub fn run_once_here(aibd: &Path) -> u8 {
                     ask_stop,
                     locale,
                     tick: Duration::from_millis(500),
+                    how: None,
+                    helper_sha16,
                 },
                 &mut queue::SystemClock,
                 queue::LOCK_RETRY_S,
@@ -841,6 +891,8 @@ mod tests {
             ask_stop: vec!["/usr/bin/false".into()],
             locale: Vec::new(),
             tick: Duration::from_millis(20),
+            how: Some(auth::SE_BIOMETRY),
+            helper_sha16: Some("0123456789abcdef".into()),
         }
     }
 
@@ -928,11 +980,88 @@ mod tests {
         );
         assert!(shown.contains(&sha_hex(SHEET.as_bytes())[..WINDOW_SHA]));
         assert_eq!(rec["runner"], "aibd");
+        // SPEC-consent-auth-field: how the owner was asked, both times, the window's words
+        assert_eq!(rec["v"], 2, "reason: record_v2");
+        let a = &rec["auth"];
+        assert_eq!(a["via"], "se_sign");
+        assert_eq!(a["method"], "biometry");
+        assert_eq!(a["error"], Value::Null);
+        assert_eq!(
+            a["prompt_sha16"],
+            auth::sha16(shown.as_bytes()),
+            "reason: prompt_sha16"
+        );
+        assert_eq!(a["helper_sha16"], "0123456789abcdef");
+        let (asked, answered) = (a["asked_ms"].as_u64(), a["answered_ms"].as_u64());
+        assert!(
+            asked.is_some_and(|x| x > 1_700_000_000_000) && asked <= answered,
+            "reason: asked_then_answered"
+        );
+        // the file as written: `v` stays the first field, now 2 (serde_json's Map sorts keys)
+        let raw = std::fs::read_to_string(q.done().join("r1.json")).unwrap();
+        assert!(
+            raw.starts_with("{\n \"v\": 2,\n \"id\": \"r1\","),
+            "reason: v_keeps_its_place"
+        );
         assert_eq!(
             rec["owner_sig"],
             crate::owner_method::hex(&binding(&sha_hex(SHEET.as_bytes()), "r1")),
             "reason: signature_kept"
         );
+    }
+
+    #[test]
+    fn a_no_is_recorded_with_how_and_why() {
+        let (_d, home, mut req) = setup(SHEET);
+        let mut r = runner(
+            Finger {
+                yes: false,
+                ..Finger::default()
+            },
+            &home,
+        );
+        let Decision::Record(w, d) = r.decide(&mut req).unwrap() else {
+            panic!("ran on a no");
+        };
+        assert_eq!(w, "denied");
+        let a = d
+            .iter()
+            .find(|(k, _)| k == "auth")
+            .map(|(_, v)| v.clone())
+            .expect("reason: auth_on_a_no");
+        assert!(
+            a["error"].as_str().is_some_and(|e| !e.is_empty()),
+            "reason: error_kept"
+        );
+        assert!(a["answered_ms"].as_u64() >= a["asked_ms"].as_u64());
+        assert!(d.contains(&("v".to_owned(), json!(2))));
+    }
+
+    #[test]
+    fn how_is_biometry_only_when_the_record_names_this_key() {
+        use crate::owner_method::{sha256_hex, Method, Record};
+        let key = [7u8; 65];
+        let rec = |to, of: &[u8]| Record {
+            to,
+            old_pub: vec![1; 65],
+            new_pub_sha256: sha256_hex(of),
+            at: 1,
+            sig: Vec::new(),
+        };
+        let finger = rec(Method::Biometry, &key);
+        let password = rec(Method::Password, &key);
+        let other = rec(Method::Biometry, &[9u8; 65]);
+        assert_eq!(how_of(Some(&finger), Some(&key)), auth::SE_BIOMETRY);
+        assert_eq!(how_of(Some(&password), Some(&key)), auth::SE_USER_PRESENCE);
+        // a record of another key, no record, no public key: not known ⇒ never biometry
+        for got in [
+            how_of(Some(&other), Some(&key)),
+            how_of(None, Some(&key)),
+            how_of(Some(&finger), None),
+        ] {
+            assert_eq!(got, auth::SE_UNKNOWN, "reason: unknown_is_the_wider");
+            assert_eq!(got.method, "biometry_or_passcode");
+        }
     }
 
     #[test]
@@ -945,11 +1074,18 @@ mod tests {
             ask_stop: Vec::new(),
             locale: Vec::new(),
             tick: Duration::from_millis(20),
+            how: None,
+            helper_sha16: None,
         };
         match r.decide(&mut req).unwrap() {
             Decision::Record(w, d) => {
                 assert_eq!(w, "denied", "reason: no_key");
                 assert!(d.contains(&("why".to_owned(), json!("owner_key_needed"))));
+                // no key, no window: nothing to say how the owner was asked
+                assert!(
+                    !d.iter().any(|(k, _)| k == "auth" || k == "v"),
+                    "reason: no_auth_without_key"
+                );
             }
             Decision::Execute(..) => panic!("ran without an owner key"),
         }

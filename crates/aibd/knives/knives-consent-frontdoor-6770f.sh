@@ -27,8 +27,8 @@ fr '        &sha[..WINDOW_SHA],' \
    '        &sha_hex(name.as_bytes())[..WINDOW_SHA.min(sha.len())],' \
    the_window_is_made_from_the_bytes_only
 # FD2 the request's summary reaches the window
-fr '        match self.ask.ask(&window(&name, &bytes), &binding(&sha, &rid)) {' \
-   '        match self.ask.ask(&format!("{}{}", window(&name, &bytes), req.get("summary").and_then(Value::as_str).unwrap_or("")), &binding(&sha, &rid)) {' \
+fr '        let shown = window(&name, &bytes);' \
+   '        let shown = format!("{}{}", window(&name, &bytes), req.get("summary").and_then(Value::as_str).unwrap_or(""));' \
    nothing_from_the_request_reaches_the_window
 # FD3 a request of another kind is asked and run
 fr '        if ready.kind != Kind::SignScript {' \
