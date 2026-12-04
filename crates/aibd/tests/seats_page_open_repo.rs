@@ -335,6 +335,57 @@ async fn a_repo_reaches_a_seat_only_through_the_owners_fingerprint() {
         "reason: base_without_repo {}",
         r.body
     );
+    // fc7f9 FINDING-seatopen-settings-changed (Andy 17:42): settings changed since the
+    // register are said before the fingerprint is asked (no window spent), with what changed
+    // and the repo's name and folder for the page's register form; no seat, no new copy
+    std::fs::write(repo.join("CLAUDE.md"), "planted").unwrap();
+    let before = seats(&d.call("GET", "/api/v1/seats", None, None).await.json);
+    let copies = |w: &std::path::Path| {
+        std::fs::read_dir(w)
+            .map(|r| {
+                r.flatten()
+                    .filter(|e| e.file_name().to_string_lossy().starts_with("wt"))
+                    .count()
+            })
+            .unwrap_or(0)
+    };
+    let trees_before = copies(&work);
+    for (key, mode) in [("c1", "dgrs"), ("c2", "work")] {
+        let r = post(open(key, mode, "my-repo")).await;
+        assert_eq!(r.code, 400, "reason: changed_not_refused {mode} {}", r.body);
+        assert_eq!(
+            r.json["reason"], "project_settings_changed",
+            "reason: changed_asked_first {mode} {}",
+            r.body
+        );
+        assert_eq!(
+            r.json["changed"],
+            json!(["CLAUDE.md"]),
+            "reason: changed_not_named {mode} {}",
+            r.body
+        );
+        assert_eq!(
+            (&r.json["repo"], &r.json["path"]),
+            (&json!("my-repo"), &json!(reg.path)),
+            "reason: changed_no_form_fill {mode} {}",
+            r.body
+        );
+        // f163c / c2f0b M1 on 9778bccc3f: before any ask it says so, as batch 2 did
+        assert!(
+            r.json["fingerprint_asked"] == json!(false)
+                && r.json["message"]
+                    .as_str()
+                    .is_some_and(|m| m.ends_with("no fingerprint was asked")),
+            "reason: changed_asked_unsaid {mode} {}",
+            r.body
+        );
+    }
+    assert_eq!(
+        seats(&d.call("GET", "/api/v1/seats", None, None).await.json),
+        before,
+        "reason: changed_open_wrote"
+    );
+    assert_eq!(copies(&work), trees_before, "reason: changed_open_copied");
     d.shutdown().await;
 }
 

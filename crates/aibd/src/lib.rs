@@ -15,6 +15,7 @@ pub mod assistant;
 pub mod assistant_propose;
 pub mod brain_note;
 pub mod bridge_cfg;
+pub mod bridge_tier;
 pub mod catch_up;
 pub mod codex_wire;
 pub mod config;

@@ -1134,6 +1134,26 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   const gone = X.PAIR_L.map((r) => r[0]).filter((k) => !rest.includes(k) && !rest.includes(k.replace(/^>|<\/button>$/g, '')) && !/^這組碼|^被 AIB|^,拿|^配對已(過期|取消),/.test(k)); // 後兩句是程式拼起來的:下一行另查拼法還在
   ok(rest.includes("msg: '配對' + (st.state === 'expired' ? '已過期' : '已取消') + ',請重新輸入配對碼'"), 'reason: pair_composed_words_changed');
   ok(gone.length === 0, 'reason: pair_words_source_gone ' + gone.join(' | '));
+  { // 6770f A4(c2f0b FINDINGS-andywin-nowin A4;aibd 側 216d5 回 401 reason / retry_hms / next_hms):被撤的配對照原因說、限流寫幾點,四語;沒帶或不認得照舊
+    const cut = (head, end) => { const i = ws.indexOf(head); return ws.slice(i, ws.indexOf(end, i) + end.length); };
+    vm.runInContext(cut('  const epHms = (x) =>', ';\n') + cut('  const PAIR_END = {', '};\n') + cut('  function pairEndMsg(e, dflt) {', '\n  }\n') + '\nthis.E = pairEndMsg;', sb);
+    const D = '這個配對已失效,請重新輸入配對碼', E = (b) => sb.E({ status: 401, body: b }, D);
+    const lim = E({ reason: 'pair_touch_limited', retry_hms: '18:16:23', next_hms: ['18:16:23', '18:21:05'] }), lim0 = E({ reason: 'pair_touch_limited' }), can = E({ reason: 'user_cancel' }), fg = E({ reason: 'pair_touch_timeout' });
+    ok(lim === '剛才確認太多次,這次沒配對成;18:16 後再打開一次 AIB' && lim0 === '剛才確認太多次,這次沒配對成;晚點再打開一次 AIB' && can.startsWith('確認視窗按了取消') && fg.startsWith('確認視窗等到時間到') && E({ reason: 'not_foreground' }) === D && E({}) === D && E({ reason: 'zz' }) === D && sb.E(null, D) === D, 'reason: pair_end_reason_words ' + lim);
+    sb.L = 'en'; const en = [lim, lim0, can, fg, E({ reason: 'pair_touch_busy' }), E({ reason: 'pair_touch_cooling' })].map((t) => X.pairL(t)); sb.L = 'ja'; const ja = X.pairL(lim); sb.L = 'en';
+    ok(en[0] === 'Too many confirmations just now; this pairing did not go through; open AIB again after 18:16' && en.every((t) => !/[一-鿿]/.test(t)) && !ja.includes('這次沒配對成') && ja.includes('18:16 以降にもう一度 AIB を開いてください'), 'reason: pair_end_four_languages ' + en.join(' | ') + ' | ' + ja);
+    { const x = Math.floor(Date.now() / 1000) + 900, d = new Date(x * 1000), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      ok(E({ reason: 'pair_touch_limited', retry_at: x }) === '剛才確認太多次,這次沒配對成;' + hm + ' 後再打開一次 AIB' && E({ reason: 'pair_touch_limited', retry_at: x, next_at: [x + 60] }).endsWith(';' + new Date((x + 60) * 1000).toTimeString().slice(0, 5) + ' 後再打開一次 AIB'), 'reason: pair_end_times_from_seconds'); } // c2f0b M1
+    sb.fpWin = () => true; const tw = E({ reason: 'pair_touch_timeout' }); sb.fpWin = () => false; const tm = E({ reason: 'pair_touch_timeout' });
+    ok(tw === tm + ';沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' && !tm.includes('Alt+Tab'), 'reason: pair_end_timeout_win ' + tw); // c2f0b N3
+    { sb.fpWin = () => true; const tw2 = E({ reason: 'pair_touch_timeout' }); sb.fpWin = () => false; const L0 = sb.L, out = {}; for (const l of ['en', 'ja', 'ko']) { sb.L = l; out[l] = X.pairL(tw2); } sb.L = L0;
+      ok(!/[一-鿿]/.test(out.en) && !/[一-鿿]/.test(out.ko) && !/(這次|視窗|工作列|沒看到|再打開)/.test(out.ja) && out.en.includes('Alt+Tab') && out.en.includes('timed out'), 'reason: pair_end_timeout_win_four_languages ' + JSON.stringify(out)); } // c2f0b N5
+    ok(ws.includes("msg: pairEndMsg(e, '這個配對已失效,請重新輸入配對碼')"), 'reason: pair_end_wired');
+  }
+  { // 6770f A2(c2f0b FINDINGS-andywin-nowin A2):Windows 上窗可能在後面 ⇒ 配對等待框、本人確認卡、啟動進度都說去哪找;Mac 不出
+    const W = '沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab';
+    ok(ws.includes("<p>" + W + "。</p>']]; // 6770f A2") && ws.includes("視窗可能在其他視窗後面。${(typeof fpWin === 'function' && fpWin()) ? '" + W + "。' : ''}</div>"), 'reason: a2_window_behind_wired');
+  }
   const page = '<h2>配對這一頁</h2><p>' + X.PAIR_GET + '</p><label> 在這一頁確認就好</label><button type="submit" class="go" >配對</button><p>這組碼還剩 42 秒</p><p class="st">確認後這一頁自己會打開(30 秒內)。</p>' + X.PAIR_NOCODE + '<p>這組碼過期了,等 AIB 換一組新的…</p>';
   for (const [l, want] of [['en', 'Pair this page'], ['ja', 'このページをペアリング'], ['ko', '이 페이지 페어링']]) { sb.L = l; const o = X.pairL(page); ok(o.includes(want) && !/配對這一頁|打開 AIB,它|在這一頁確認就好|>配對</.test(o) && o.includes('42') && o.includes('30'), 'reason: pair_page_translated ' + l + ' ' + o.slice(0, 200)); }
   sb.L = 'en'; ok(!/[一-鿿]/.test(X.pairL(page)), 'reason: pair_page_left_chinese ' + X.pairL(page));
@@ -1744,10 +1764,10 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       // ebab8 11-27(Andy 10:14 截圖):配對在等本人確認時進度那步寫「等你在…確認(還有 N 秒)」、不算慢、不出再試一次;過了時間才寫原因
       { const h0 = ws.indexOf('  const pairHeld = '), h1 = ws.indexOf('  setInterval(pairHoldPaint, 1000);'); ok(h0 > 0 && h1 > h0, 'reason: pair_hold_block_found');
         const hb = { win: false, now: 1000000, sets: [] }; vm.createContext(hb);
-        vm.runInContext('const fpWin = () => this.win; const S = { pair: null }; const PAIRING = { on: false }; const PAIR_HOLD = { on: false, chan: undefined, until: 0, at: 0 }; const PROG = { el: {}, done: false, st: { pair: { s: "cur", why: "" } } };\nconst progSet = (k, s, w, h) => { PROG.st[k] = { s, why: w || "", hint: h || "" }; this.sets.push([s, w]); };\nconst askLang = () => this.lang;\nDate.now = () => this.now;\n' + ws.slice(h0, h1) + '\nthis.X = { S, PAIRING, PAIR_HOLD, PROG, pairHeld, pairHoldSay, pairHoldPaint, pairHoldHint };', hb);
+        vm.runInContext('const fpWin = () => this.win; const S = { pair: null }; const PAIRING = { on: false }; const PAIR_HOLD = { on: false, chan: undefined, until: 0, at: 0 }; const PROG = { el: {}, done: false, st: { pair: { s: "cur", why: "" } } };\nconst progSet = (k, s, w) => { PROG.st[k] = { s, why: w || "" }; this.sets.push([s, w]); };\nDate.now = () => this.now;\n' + ws.slice(h0, h1) + '\nthis.X = { S, PAIRING, PAIR_HOLD, PROG, pairHeld, pairHoldSay, pairHoldPaint };', hb);
         const X = hb.X;
         ok(X.pairHoldSay('', 42) === '等你在本人確認視窗確認(還有 42 秒)' && X.pairHoldSay(undefined, null) === '等你在本人確認視窗確認' && X.pairHoldSay('terminal-unverified', 5) === '等你在終端機按 y(還有 5 秒)' && X.pairHoldSay('', 9, 'touch_id') === '等你用 Touch ID 確認(還有 9 秒)' && X.pairHoldSay('', 0, 'login_password') === '等你輸入登入密碼確認' && X.pairHoldSay('terminal-unverified', 0, 'touch_id') === '等你在終端機按 y', 'reason: pair_hold_words_mac');
-        hb.win = true; ok(X.pairHoldSay('', 42) === '等你在 Windows Hello 視窗確認(還有 42 秒)', 'reason: pair_hold_words_win'); hb.win = false;
+        hb.win = true; ok(X.pairHoldSay('', 42) === '等你在 Windows Hello 視窗確認(還有 42 秒);沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' && X.pairHoldSay('', null) === '等你在 Windows Hello 視窗確認;沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' && X.pairHoldSay('terminal-unverified', 5) === '等你在終端機按 y(還有 5 秒)', 'reason: pair_hold_words_win ' + X.pairHoldSay('', 42)); hb.win = false; // 6770f A2
         ok(!X.pairHeld(), 'reason: pair_hold_off_by_default');
         X.PAIR_HOLD.on = true; X.PAIRING.on = true; ok(X.pairHeld(), 'reason: pair_hold_while_redeem_confirms_in_page');
         X.pairHoldPaint(); ok(X.PROG.st.pair.s === 'hold' && X.PROG.st.pair.why === '等你在本人確認視窗確認', 'reason: pair_hold_paints_hold_not_slow ' + JSON.stringify(X.PROG.st.pair));
@@ -1758,21 +1778,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         Object.assign(X.PAIR_HOLD, { on: true, until: 0, at: hb.now, chan: undefined, kk: '' }); X.PAIRING.on = true; X.PROG.st.pair = { s: 'cur', why: '' };
         hb.now += 60000; X.pairHoldPaint(); ok(X.PROG.st.pair.s === 'hold' && X.PROG.st.pair.why === '等你在本人確認視窗確認', 'reason: pair_hold_inflight_no_seconds ' + X.PROG.st.pair.why);
         hb.now += 91000; X.pairHoldPaint(); ok(X.PROG.st.pair.s === 'slow', 'reason: pair_hold_inflight_capped'); X.PAIRING.on = false; X.PAIR_HOLD.on = false;
-        // 3e53b RULING F4 A2:Windows 的 Hello 窗可能在後面 ⇒ 等確認那行下面教人找「Windows 安全性」/ Alt+Tab;過半加粗;Mac 與終端機通道不出;四語
-        { const ZH = '沒看到視窗?看工作列閃的『Windows 安全性』或按 Alt+Tab';
-          hb.lang = 'zh-TW'; Object.assign(X.PAIR_HOLD, { on: true, until: hb.now + 30000, at: 0, chan: '', kk: '' }); X.PAIRING.on = true; X.PROG.st.pair = { s: 'cur', why: '' };
-          X.pairHoldPaint(); ok(X.PROG.st.pair.s === 'hold' && X.PROG.st.pair.hint === '', 'reason: pair_hold_hint_not_on_mac ' + JSON.stringify(X.PROG.st.pair));
-          hb.win = true; X.PAIR_HOLD.until = hb.now + 30000; X.pairHoldPaint(); ok(X.PROG.st.pair.hint === ZH && /Windows Hello/.test(X.PROG.st.pair.why), 'reason: pair_hold_hint_on_windows ' + JSON.stringify(X.PROG.st.pair));
-          hb.now += 14000; X.pairHoldPaint(); ok(X.PROG.st.pair.hint === ZH, 'reason: pair_hold_hint_plain_before_half ' + X.PROG.st.pair.hint);
-          hb.now += 2000; X.pairHoldPaint(); ok(X.PROG.st.pair.hint === '!' + ZH, 'reason: pair_hold_hint_bold_past_half ' + X.PROG.st.pair.hint);
-          hb.lang = 'en'; X.pairHoldPaint(); ok(X.PROG.st.pair.hint === '!No window? Look for "Windows Security" flashing on the taskbar, or press Alt+Tab', 'reason: pair_hold_hint_follows_page_language ' + X.PROG.st.pair.hint);
-          ok(['ja', 'ko'].every((l) => { hb.lang = l; return /Windows (セキュリティ|보안)/.test(X.pairHoldHint('')) && /Alt\+Tab/.test(X.pairHoldHint('')); }), 'reason: pair_hold_hint_four_languages');
-          hb.lang = 'zh-TW'; ok(X.pairHoldHint('terminal-unverified') === '', 'reason: pair_hold_hint_not_on_terminal_channel');
-          Object.assign(X.PAIR_HOLD, { until: 0, at: hb.now }); ok(X.pairHoldHint('') === ZH, 'reason: pair_hold_hint_inflight_plain');
-          hb.now += 76000; ok(X.pairHoldHint('') === '!' + ZH, 'reason: pair_hold_hint_inflight_bold_past_half_of_cap');
-          hb.win = false; X.PAIRING.on = false; X.PAIR_HOLD.on = false; X.PROG.st.pair = { s: 'cur', why: '' }; }
         // 接線:hold 不給再試一次;5 秒到時在等確認就不寫 slow;送出時照「在這頁確認」打開;awaiting_confirmation 帶到期;配對好了關掉
-        ok(ws.includes("wh = r.state === 'slow' && r.why ?") && ws.includes(": r.state === 'hold' && r.why ? `<span>${esc(r.why)}</span>${r.hint ? `<span class=\"pgwin${r.hint.charAt(0) === '!' ? ' b' : ''}\">${esc(r.hint.replace(/^!/, ''))}</span>` : ''}` : '';") && ws.includes("if (pairHeld()) pairHoldPaint(); else progSet('pair', 'slow', '超過 5 秒:aibd 還沒回配對結果');") && ws.includes("Object.assign(PAIR_HOLD, { on: cip, chan: undefined, kk: '', until: 0, at: Date.now() });") && ws.includes("Object.assign(PAIR_HOLD, { on: true, chan: S.pair.chan, kk: S.pair.kk, until: Number(st.expires_in) > 0 ? Date.now() + Number(st.expires_in) * 1000 : 0 }); pairHoldPaint(); return; }") && ws.includes("S.paired = true; S.pair = null; PAIR_HOLD.on = false;") && ws.includes("r.state === 'cur' || r.state === 'slow' || r.state === 'hold'"), 'reason: pair_hold_wired'); }
+        ok(ws.includes("wh = r.state === 'slow' && r.why ?") && ws.includes(": r.state === 'hold' && r.why ? `<span>${esc(r.why)}</span>` : '';") && ws.includes("if (pairHeld()) pairHoldPaint(); else progSet('pair', 'slow', '超過 5 秒:aibd 還沒回配對結果');") && ws.includes("Object.assign(PAIR_HOLD, { on: cip, chan: undefined, kk: '', until: 0, at: Date.now() });") && ws.includes("Object.assign(PAIR_HOLD, { on: true, chan: S.pair.chan, kk: S.pair.kk, until: Number(st.expires_in) > 0 ? Date.now() + Number(st.expires_in) * 1000 : 0 }); pairHoldPaint(); return; }") && ws.includes("S.paired = true; S.pair = null; PAIR_HOLD.on = false;") && ws.includes("r.state === 'cur' || r.state === 'slow' || r.state === 'hold'"), 'reason: pair_hold_wired'); }
       // ebab8 10:08 第 3 點:沒碼(直接開網址)⇒ 一句白話 + 「怎麼拿配對碼」鈕;按了才出步驟;兩平台同句型、只差第 1 步
       { vm.runInContext('this.pairHowHtml = pairHowHtml; this.NOC = PAIR_NOCODE;', box);
         ok(/^<p>這一頁還沒配對:要一組配對碼,才能用這台電腦的 AIB。<\/p>$/.test(box.NOC) && !/終端機|aib web/.test(box.NOC), 'reason: pair_nocode_plain_sentence');
@@ -4004,6 +4011,48 @@ lateChecks.push((async () => {
     ok(l1 === '剛才按太多次指紋,18:48 後再試(10 分鐘最多 3 次、一小時最多 6 次)' && l2 === '剛才按太多次指紋,晚點再試(10 分鐘最多 3 次、一小時最多 6 次)' && !/指紋窗/.test(l1 + l2), 'reason: limit_plain_words ' + l1);
     ok(ws.includes("<span class=\"${R.bad ? 'bad' : 'trs on'} rlmsg\" role=\"status\">") && /\.rlmsg\{display:block/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: relog_msg_own_line');
     ok(ws.includes("${PV.some((p) => p.nl) ? '先登入下面任一家 AI,就能開始加夥伴。' : '還沒有能開的 AI:照下面任一家的「怎麼辦」弄好,就能開始加夥伴。'}") && ws.includes("claude: '裝好 Claude 並登入'") && !ws.includes('找到 Claude 並已登入') && !ws.includes('沒登入或已過期'), 'reason: clean_install_next_step_words');
+  }
+  { // 6770f(fc7f9 FINDING-seatopen-403 1–6,3e53b 18:08 實際時刻):aibd 給 next_hms ⇒ 寫下兩個時刻、按了也不會跳、共用額度;鈕停到 retry_at、到點恢復
+    const cut = (head, end) => { const i = ws.indexOf(head); return ws.slice(i, ws.indexOf(end, i) + end.length); };
+    const src = [cut('  const epHms = (x) =>', ';\n'), cut('  const fpLimHms = (b) =>', ';\n'), cut('  const fpLimWhen = (H) =>', ';\n'), cut('  function fpLimSee(e) {', '\n  }\n'), cut('  const fpLimOn = () =>', ';\n'), cut('  const fpLimBtn = () =>', ';\n'), cut('  function fpLeftHtml(A) {', '\n  }\n'), cut('  function gateWhy(e) {', '\n  }\n')].join('');
+    const T = []; const g = vm.createContext({ REPO_WHY: {}, S: {}, esc: (x) => String(x), render: () => {}, setTimeout: (f, ms) => { T.push(ms); return 1; }, clearTimeout: () => {}, Date });
+    vm.runInContext(src + '\nthis.G = gateWhy; this.see = fpLimSee; this.on = fpLimOn; this.btn = fpLimBtn; this.left = fpLeftHtml;', g);
+    const two = g.G({ reason: 'pair_touch_limited', body: { retry_hms: '18:16:23', next_hms: ['18:16:23', '18:21:05'] } }), same = g.G({ reason: 'pair_touch_limited', body: { next_hms: ['18:16:23', '18:16:23'] } });
+    ok(two === '剛才按太多次指紋,18:16 後可按 1 次,18:21 後再 1 次;這段時間按了也不會跳出確認(10 分鐘最多 3 次、一小時最多 6 次;配對、搬席、加權限、登記倉、開席共用,取消或沒按也算)' && same.includes(',18:16 後可按 2 次;') && !/指紋窗/.test(two + same), 'reason: limit_next_two_moments ' + two);
+    const soon = Math.floor(Date.now() / 1000) + 600;
+    g.see({ reason: 'pair_touch_limited', body: { retry_at: soon, retry_hms: '18:16:23', next_hms: ['18:16:23', '18:21:05'] } });
+    ok(g.on() && g.btn() === '18:16 後可再按' && T.length === 1 && T[0] > 599000 && T[0] < 601000, 'reason: limit_stops_the_button ' + g.btn() + ' ' + T);
+    g.S.fpLim = null; g.see({ reason: 'pair_touch_busy', body: { retry_at: soon } }); g.see({ reason: 'pair_touch_limited', body: { retry_at: 1 } });
+    ok(!g.on() && T.length === 1, 'reason: limit_only_its_own_code_and_future');
+    g.S.oc = { d: { touch: { remaining: 2, next_at: [], next_hms: ['18:00:00', '18:00:00'] } } };
+    const l2 = g.left({ mode: 'dgrs' }); g.S.oc.d.touch = { remaining: 0, next_hms: ['18:16:23', '18:21:05'] }; const l0 = g.left({ mode: 'dgrs' }), lw = g.left({ mode: 'work' }); g.S.oc.d = {}; const ln = g.left({ mode: 'dgrs' });
+    ok(l2.includes('現在還能連續按指紋 2 次(配對、搬席、加權限、登記倉、開席共用;取消或沒按也算)') && l0.includes('現在不能再按指紋,18:16 後可按 1 次,18:21 後再 1 次') && lw === '' && ln === '', 'reason: limit_left_before_pressing ' + l0);
+    { // c2f0b 9778bccc3f M1:aibd 只給秒數(Windows 沒 date、不給 *_hms)⇒ 頁面照本機時區寫,不是整句空
+      const hm = (x) => { const d = new Date(x * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+      const a1 = Math.floor(Date.now() / 1000) + 700, a2 = a1 + 282;
+      const w = g.G({ reason: 'pair_touch_limited', body: { retry_at: a1, next_at: [a1, a2] } }), w1 = g.G({ reason: 'pair_touch_limited', body: { retry_at: a1 } });
+      g.S.fpLim = null; g.see({ reason: 'pair_touch_limited', body: { retry_at: a1, next_at: [a1, a2] } });
+      g.S.oc = { d: { touch: { remaining: 0, next_at: [a1, a2] } } }; const lt = g.left({ mode: 'dgrs' });
+      ok(w.includes(',' + hm(a1) + ' 後可按 1 次,' + hm(a2) + ' 後再 1 次;') && w1.includes(',' + hm(a1) + ' 後再試') && g.btn() === hm(a1) + ' 後可再按' && lt.includes('現在不能再按指紋,' + hm(a1) + ' 後可按 1 次'), 'reason: limit_times_from_seconds ' + w + ' | ' + w1 + ' | ' + g.btn());
+      g.S.fpLim = null; T.length = 1;
+    }
+    ok(ws.includes("try { r = await act(type, body); } catch (e) { fpLimSee(e); throw e; }") && ws.includes("${lim || A.busy || !pv || !A.plan || tpGrey ? 'disabled' : ''}") && ws.includes("esc(lim ? step : ") && ws.includes("${F.busy || fpLimOn() ? 'disabled' : ''}") && ws.includes('${apGrp(A)}${fpLeftHtml(A)}') && ws.includes("const lim = !A.busy && A.mode === 'dgrs' && fpLimOn();"), 'reason: limit_wired');
+  }
+  { // 6770f(fc7f9 FINDING-seatopen-settings-changed 1–9,Andy 17:42 / 18:21):倉設定改過 ⇒ 白話 + 變了哪些 + 錯誤卡直接給重新登記鈕(展開存哪裡、預填)
+    const cut = (head, end) => { const i = ws.indexOf(head); return ws.slice(i, ws.indexOf(end, i) + end.length); };
+    const g = vm.createContext({ S: {}, esc: (x) => String(x), fpLimOn: () => false, fpLimBtn: () => 'X' });
+    vm.runInContext(cut('  const pscOf = (e, repo) =>', ';\n') + cut('  function pscHtml(A) {', '\n  }\n') + '\nthis.of = pscOf; this.h = pscHtml;', g);
+    const e = { status: 400, reason: 'project_settings_changed', body: { reason: 'project_settings_changed', repo: 'ez2-aib', path: '/Users/x/ez2-aib', changed: ['.git/config', 'CLAUDE.md'] } };
+    const P = g.of(e, 'other'), h = g.h({ psc: P });
+    ok(P.name === 'ez2-aib' && P.path === '/Users/x/ez2-aib' && P.changed.join() === '.git/config,CLAUDE.md' && g.of({ reason: 'repo', body: {} }, 'x') === null && g.of({ reason: 'project_settings_changed', body: { changed: ['?'] } }, 'old').name === 'old' && g.of({ reason: 'project_settings_changed', body: { changed: ['?'] } }, 'old').changed.length === 0, 'reason: psc_reads_aibds_fields');
+    { const f = g.of({ status: 400, body: { reason: 'project_settings_changed', repo: 'r', fingerprint_asked: false } }), t = g.of({ status: 400, body: { reason: 'project_settings_changed', repo: 'r', fingerprint_asked: true } }), n = g.of({ status: 400, body: { reason: 'project_settings_changed', repo: 'r' } });
+      ok(g.h({ psc: f }).includes('這次沒有用到指紋') && g.h({ psc: t }).includes('這次已經用掉一次指紋') && !/這次(沒有用到|已經用掉)/.test(g.h({ psc: n })), 'reason: psc_says_if_asked'); } // fc7f9 N3
+    ok(h.includes('變了的:<b>.git/config、CLAUDE.md</b>') && h.includes('data-addpsc="1"') && h.includes('重新登記 ez2-aib') && h.includes('塞設定') && g.h({ psc: null }) === '', 'reason: psc_card ' + h);
+    g.fpLimOn = () => true; ok(g.h({ psc: P }).includes('disabled>X<'), 'reason: psc_card_waits_for_the_limit');
+    ok(ws.includes('${pscHtml(A)}') && ws.includes("S.add.rowOpen = 'repo'; S.add.repoF = { name: P.name || '', path: P.path || '' }; S.add.reveal = true;") && ws.includes("A.psc = body0 && body0.repo ? pscOf(e, body0.repo) : null;") && ws.includes('A.key = idem(); A.psc = null; }'), 'reason: psc_wired');
+    const i0 = ws.indexOf('  function addErr(e) {'), ae = ws.slice(i0, ws.indexOf('\n  }\n', i0) + 4), cx = vm.createContext({ REPO_WHY: { project_settings_changed: 'RW' }, HS_WHY: {}, fpRefused: () => null, errText: () => 'ET' }); vm.runInContext(ae + '\nthis.f = addErr;', cx);
+    ok(cx.f({ status: 400, code: 'invalid_request', reason: 'project_settings_changed' }) === 'RW' && cx.f({ status: 400, code: 'invalid_request', reason: 'zz_new' }) === 'AIB 拒絕了這個動作(zz_new)', 'reason: add_err_repo_words');
+    ok(/project_settings_changed: \['倉裡的專案設定/.test(ws) && /\.adlg\.ap\{scroll-padding-bottom:84px\}/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: psc_card_words_and_footer_room');
   }
   { // ebab8 11-29 04:42(Andy 截圖「對應的 AI品牌Logo 都沒有出現」):五家都用自己的標誌、官方檔同登入卡那份;沒檔的寫字、不認得的不當 Claude
     const a = ws.indexOf('  const PV_KEY = {'), b = ws.indexOf('  const modelText = (s) =>', a);

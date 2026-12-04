@@ -93,6 +93,15 @@ impl Running for UnixRunning {
     }
 }
 
+/// The lineage a seat's tree is started with: one that can read (macOS), or one the
+/// platform says is not needed (Linux: the seat's root is aibd's reaper). A switched-off one
+/// is dropped. Before 0e6c305c60 this kept only `enabled()`, so on Linux the reaper never
+/// reached a real seat while tests/linux_reaper.rs, which calls `spawn_tree` itself, stayed
+/// green (3e53b / f163c #910 M2).
+fn seat_lineage(lineage: Option<Arc<Lineage>>) -> Option<Arc<Lineage>> {
+    lineage.filter(|l| l.enabled() || l.is_not_needed())
+}
+
 /// The child's environment is `session::child_env` (aibd's own minus every
 /// `AIBD_*`, the request's `env`, `AIBD_SESSION` last), from an empty one.
 pub fn spawn(spec: &Spec, lineage: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
@@ -118,7 +127,7 @@ pub fn spawn(spec: &Spec, lineage: Option<Arc<Lineage>>) -> Result<Box<dyn Runni
         discard_output: false,
         // S89-input: a seat's provider reads its messages from stdin
         stdin_piped: spec.input,
-        lineage: lineage.filter(|l| l.enabled()),
+        lineage: seat_lineage(lineage),
         inject: None,
     };
     match start_tree(&s) {
@@ -243,6 +252,21 @@ pub fn keep_as_leftover_for_test(h: TreeHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #910 M2: a not-needed lineage (Linux reaper) reaches the seat, an enabled one too,
+    /// a switched-off one does not, and none stays none.
+    #[test]
+    fn a_seat_keeps_a_not_needed_or_enabled_lineage_and_drops_a_disabled_one() {
+        let kept = seat_lineage(Some(Arc::new(Lineage::not_needed("subreaper"))));
+        assert!(
+            kept.is_some_and(|l| l.is_not_needed()),
+            "not_needed dropped"
+        );
+        let on = Lineage::from_selfcheck(Arc::new(aib_sys::fake::FakeProcessInfo::new()), Ok(()));
+        assert!(seat_lineage(Some(Arc::new(on))).is_some_and(|l| l.enabled()));
+        assert!(seat_lineage(Some(Arc::new(Lineage::disabled("unsupported")))).is_none());
+        assert!(seat_lineage(None).is_none());
+    }
 
     /// 043dd #544 Medium: a root whose status M5 could not read is Unknown,
     /// never a made-up code.

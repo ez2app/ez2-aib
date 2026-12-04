@@ -15,6 +15,7 @@ pub mod lifecycle;
 pub mod macos_codesign;
 #[cfg(target_os = "macos")]
 pub mod macos_launchd;
+pub mod reaper;
 pub mod sddl;
 pub mod session;
 #[cfg(unix)]
