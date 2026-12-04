@@ -88,12 +88,23 @@ pub fn start(data: &Path) {
             loop {
                 let at = crate::sessions::now_rfc3339();
                 let in_win = mark.as_ref().is_some_and(|m| la::in_window(m, unix_now()));
-                let dis_read = disabled(&crate::install::Launchd::domain(&real));
-                let dis = dis_read.clone().unwrap_or_default();
+                let Some(dis) = disabled(&crate::install::Launchd::domain(&real)) else {
+                    // 3e53b r2 N1: a look that cannot tell what is disabled changes nothing,
+                    // the cards of the last look included (a disabled agent is not "not running")
+                    if last != UNREAD {
+                        tracing::warn!("agents: launchctl print-disabled unreadable; this look changes nothing");
+                        last = UNREAD.into();
+                    }
+                    if !op.tick() {
+                        break;
+                    }
+                    continue;
+                };
+                let dis_read = Some(&dis);
                 let mut reloaded: Vec<String> = Vec::new();
                 let mut left: Vec<(String, la::Why)> = Vec::new();
                 let mut said: Vec<String> = Vec::new();
-                if la::consent_may_look(dis_read.as_ref()) {
+                if la::consent_may_look(dis_read) {
                     // the approval agent: at any time (D1), not only in the window
                     let now = ca::look_once(&real, &plist, &home, &aibd, reload, &mut failed);
                     said.push(format!("consent {now:?}"));
@@ -102,8 +113,6 @@ pub fn start(data: &Path) {
                         Now::Missing(_) => left.push((ca::LABEL.into(), la::Why::Off)),
                         Now::Loaded | Now::Swapped | Now::Unknown(_) => {}
                     }
-                } else if dis_read.is_none() {
-                    said.push("print-disabled unreadable: nothing loaded".into());
                 } else {
                     said.push("consent disabled".into());
                 }
@@ -155,6 +164,8 @@ pub fn start(data: &Path) {
         LOOKING.store(false, Ordering::SeqCst);
     }
 }
+
+const UNREAD: &str = "print-disabled unreadable";
 
 /// This Mac's local `YYYY-MM-DD HH:MM:SS` from `date(1)` (the workspace forbids `unsafe`, so no
 /// localtime_r; as [`crate::touch::until_text`]); UTC with 「UTC」 when `date` cannot say.
