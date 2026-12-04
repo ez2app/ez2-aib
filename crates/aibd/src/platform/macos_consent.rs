@@ -31,16 +31,16 @@ fn sysctl(name: &str) -> Option<String> {
     (!t.is_empty()).then_some(t)
 }
 
-/// The labels `launchctl print-disabled` lists as disabled (once a look, f163c N3); empty when
-/// it cannot say (nothing is then taken as disabled, and the approval agent's own checks hold).
-fn disabled(domain: &str) -> std::collections::BTreeSet<String> {
+/// The labels `launchctl print-disabled` lists as disabled (once a look, f163c N3); `None` when
+/// it cannot say: that look then neither looks at the approval agent nor loads any other
+/// (3e53b L2, f163c N1).
+fn disabled(domain: &str) -> Option<std::collections::BTreeSet<String>> {
     std::process::Command::new("/bin/launchctl")
         .args(["print-disabled", domain])
         .output()
         .ok()
         .filter(|o| o.status.success())
         .map(|o| la::parse_disabled(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_default()
 }
 
 fn unix_now() -> i64 {
@@ -88,38 +88,33 @@ pub fn start(data: &Path) {
             loop {
                 let at = crate::sessions::now_rfc3339();
                 let in_win = mark.as_ref().is_some_and(|m| la::in_window(m, unix_now()));
-                let dis = disabled(&crate::install::Launchd::domain(&real));
+                let dis_read = disabled(&crate::install::Launchd::domain(&real));
+                let dis = dis_read.clone().unwrap_or_default();
                 let mut reloaded: Vec<String> = Vec::new();
-                let mut left: Vec<String> = Vec::new();
+                let mut left: Vec<(String, la::Why)> = Vec::new();
                 let mut said: Vec<String> = Vec::new();
-                if la::consent_may_look(&dis) {
+                if la::consent_may_look(dis_read.as_ref()) {
                     // the approval agent: at any time (D1), not only in the window
                     let now = ca::look_once(&real, &plist, &home, &aibd, reload, &mut failed);
                     said.push(format!("consent {now:?}"));
                     match now {
-                        Now::Reloaded => reloaded.push(la::CONSENT_NAME.into()),
-                        Now::Missing(w) => left.push(format!("{}:{w}", la::CONSENT_NAME)),
+                        Now::Reloaded => reloaded.push(ca::LABEL.into()),
+                        Now::Missing(_) => left.push((ca::LABEL.into(), la::Why::Off)),
                         Now::Loaded | Now::Swapped | Now::Unknown(_) => {}
                     }
+                } else if dis_read.is_none() {
+                    said.push("print-disabled unreadable: nothing loaded".into());
                 } else {
                     said.push("consent disabled".into());
                 }
+                let may = la::others_may_load(reload, dis_read.is_some(), mark.as_ref(), unix_now());
                 for e in la::LIST {
-                    let s = la::look_entry(
-                        &real,
-                        &dir,
-                        &home,
-                        e,
-                        &dis,
-                        la::others_may_load(reload, mark.as_ref(), unix_now()),
-                        &mut failed_others,
-                    );
+                    let s = la::look_entry(&real, &dir, &home, e, &dis, may, &mut failed_others);
                     said.push(format!("{} {s:?}", e.label));
                     match s {
-                        la::Seen::Reloaded => reloaded.push(e.name.into()),
-                        la::Seen::Off => left.push(format!("{}:沒在跑", e.name)),
-                        la::Seen::Left(w) => left.push(format!("{}:{w}", e.name)),
-                        la::Seen::Running | la::Seen::Disabled => {}
+                        la::Seen::Reloaded => reloaded.push(e.label.into()),
+                        la::Seen::Left(w) => left.push((e.label.into(), w)),
+                        la::Seen::Running | la::Seen::Disabled | la::Seen::Gone => {}
                     }
                 }
                 let unreg = la::unregistered(&dir, &dis);
