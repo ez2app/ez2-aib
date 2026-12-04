@@ -9,13 +9,18 @@
 //!
 //! What aibd does (it is a native program that macOS lets start, so it is there after login):
 //! - **Look** every [`LOOK_SECS`]: `launchctl print` the label and read the plist.
-//! - **D2, its own program:** a 1.x plist (`/bin/bash <tree>/src/cockpit/aib consent run-once`)
+//! - **D2, its own program** (only with [`RELOAD_SWITCH`]` = 1`, 3e53b M1: if macOS keys its
+//!   `disallowed` on the program, a new program would be let in at the next login, which is D1):
+//!   a 1.x plist (`/bin/bash <tree>/src/cockpit/aib consent run-once`)
 //!   is rewritten to `<aibd> <tree>/src/cockpit/aib consent run-once`; aibd started that way
 //!   only runs the same 1.x command ([`runner_path`]), so nothing in 1.x changes. The second
 //!   argument stays the `aib` file because 1.x `agent_loaded` wants `ProgramArguments[1]` to be
 //!   a file. Only while nothing is being approved (no pid, inbox and running empty); a loaded
 //!   agent is taken out and put back with the new file, read back, and the old file is put back
 //!   if that fails.
+//!   Busy is looked at again right before the agent is taken out (3e53b L1). The new plist
+//!   carries the old one's `EnvironmentVariables` unchanged (1.x writes `HOME`, `PATH`,
+//!   `EZ2_AIB_STATE_ROOT`, `LANG`, `EZ2_AIB_LOCALE`), its `WatchPaths` and log paths (3e53b N1).
 //! - **D1, loading it again when it is not loaded:** only with [`RELOAD_SWITCH`]` = 1` until
 //!   Andy decides (if he switched `bash` off in Login Items himself, loading it again would go
 //!   around his choice).
@@ -31,7 +36,8 @@ use std::path::{Path, PathBuf};
 pub const LABEL: &str = "page.ez2.aib-consent";
 /// The 1.x command file always ends this way.
 pub const AIB_TAIL: &str = "/src/cockpit/aib";
-/// D1: load the agent again when it is not loaded (`1` = on). Off until Andy decides.
+/// Andy's one decision (D1): `1` lets aibd change the agent's program (D2) and load it again
+/// when it is not loaded. Off until Andy decides; without it aibd only looks and says.
 pub const RELOAD_SWITCH: &str = "AIBD_CONSENT_AGENT_RELOAD";
 /// How often aibd looks.
 pub const LOOK_SECS: u64 = 60;
@@ -205,7 +211,7 @@ fn write_atomic(p: &Path, text: &str) -> std::io::Result<()> {
     })
 }
 
-const NOT_LOADED: &str = "本人核准服務沒有在背景執行，按「同意」的視窗不會跳出來。macOS 在登入時可能把它擋下了:請到「系統設定 > 一般 > 登入項目」,在「允許在背景執行」裡打開 aibd(舊版顯示為 bash)。";
+const NOT_LOADED: &str = "本人核准服務沒有在背景執行，按「同意」的視窗不會跳出來。macOS 在登入時可能把它擋下了。請通知 AIB 統籌席處理;請不要在「登入項目」裡把 bash 整個打開，那會連其他舊的背景程式一起放行。";
 
 /// One look. `aibd` is this program's path; `reload` is the D1 switch.
 pub fn look_once(l: &dyn Launchd, plist: &Path, home: &Path, aibd: &str, reload: bool) -> Now {
@@ -237,13 +243,19 @@ pub fn look_once(l: &dyn Launchd, plist: &Path, home: &Path, aibd: &str, reload:
         Form::Aibd { aibd: a, aib } if a != aibd => Some(aib.clone()),
         Form::Aibd { .. } => None,
     };
-    // D2: write aibd's program, only while nothing is being approved
-    if let Some(aib) = aib.filter(|_| !busy(&st, &consent_dir(&p, home))) {
+    // D2: write aibd's program, only with Andy's switch and while nothing is being approved
+    let cdir = consent_dir(&p, home);
+    if let Some(aib) = aib.filter(|_| reload && !busy(&st, &cdir)) {
         let new = render(aibd, &aib, &p);
         if let Err(e) = write_atomic(plist, &new) {
             return Now::Unknown(format!("plist write: {e}"));
         }
         if is_loaded {
+            // 3e53b L1: a run may have started since the first look
+            if busy(&loaded(&l.print(LABEL)), &cdir) {
+                let _ = write_atomic(plist, &text);
+                return Now::Loaded;
+            }
             let back = l.bootout(LABEL);
             let up = l.bootstrap(plist);
             if back.ok() && up.ok() && matches!(loaded(&l.print(LABEL)), Loaded::Yes { .. }) {
@@ -473,7 +485,7 @@ mod tests {
     fn a_loaded_idle_1x_agent_gets_aibds_program_and_is_loaded_again() {
         let (d, plist, _) = place();
         let l = Fake::new(Some(None));
-        let n = look_once(&l, &plist, d.path(), AIBD, false);
+        let n = look_once(&l, &plist, d.path(), AIBD, true);
         assert_eq!(n, Now::Swapped, "reason: swap");
         assert!(matches!(
             read(&std::fs::read_to_string(&plist).unwrap())
@@ -481,7 +493,58 @@ mod tests {
                 .form,
             Form::Aibd { .. }
         ));
-        assert_eq!(l.calls(), ["print", "bootout", "bootstrap", "print"]);
+        assert_eq!(
+            l.calls(),
+            ["print", "print", "bootout", "bootstrap", "print"]
+        );
+    }
+
+    #[test]
+    fn without_the_switch_a_loaded_1x_agent_is_left_as_it_is() {
+        let (d, plist, _) = place();
+        let before = std::fs::read_to_string(&plist).unwrap();
+        let l = Fake::new(Some(None));
+        assert_eq!(look_once(&l, &plist, d.path(), AIBD, false), Now::Loaded);
+        assert_eq!(l.calls(), ["print"], "reason: d2_needs_switch");
+        assert_eq!(std::fs::read_to_string(&plist).unwrap(), before);
+    }
+
+    /// The first print says idle, the second a pid.
+    struct Racy(Fake, RefCell<u8>);
+
+    impl Launchd for Racy {
+        fn domain(&self) -> String {
+            self.0.domain()
+        }
+        fn bootstrap(&self, p: &Path) -> LaunchdOut {
+            self.0.bootstrap(p)
+        }
+        fn bootout(&self, l: &str) -> LaunchdOut {
+            self.0.bootout(l)
+        }
+        fn kickstart(&self, l: &str) -> LaunchdOut {
+            self.0.kickstart(l)
+        }
+        fn print(&self, l: &str) -> LaunchdOut {
+            *self.1.borrow_mut() += 1;
+            if *self.1.borrow() == 2 {
+                *self.0.loaded.borrow_mut() = Some(Some(7));
+            }
+            self.0.print(l)
+        }
+    }
+
+    #[test]
+    fn a_run_that_starts_between_the_looks_is_not_taken_out() {
+        let (d, plist, _) = place();
+        let before = std::fs::read_to_string(&plist).unwrap();
+        let r = Racy(Fake::new(Some(None)), RefCell::new(0));
+        assert_eq!(look_once(&r, &plist, d.path(), AIBD, true), Now::Loaded);
+        assert!(
+            !r.0.calls().contains(&"bootout".to_string()),
+            "reason: busy_again"
+        );
+        assert_eq!(std::fs::read_to_string(&plist).unwrap(), before);
     }
 
     #[test]
@@ -489,11 +552,11 @@ mod tests {
         let (d, plist, root) = place();
         let before = std::fs::read_to_string(&plist).unwrap();
         let l = Fake::new(Some(Some(42)));
-        assert_eq!(look_once(&l, &plist, d.path(), AIBD, false), Now::Loaded);
+        assert_eq!(look_once(&l, &plist, d.path(), AIBD, true), Now::Loaded);
         assert_eq!(l.calls(), ["print"], "reason: busy_pid");
         std::fs::write(root.join("consent/inbox/q1.json"), "{}").unwrap();
         let l = Fake::new(Some(None));
-        assert_eq!(look_once(&l, &plist, d.path(), AIBD, false), Now::Loaded);
+        assert_eq!(look_once(&l, &plist, d.path(), AIBD, true), Now::Loaded);
         assert_eq!(l.calls(), ["print"], "reason: busy_inbox");
         assert_eq!(std::fs::read_to_string(&plist).unwrap(), before);
     }
@@ -504,7 +567,7 @@ mod tests {
         let before = std::fs::read_to_string(&plist).unwrap();
         let mut l = Fake::new(Some(None));
         l.out_rc = 5;
-        let n = look_once(&l, &plist, d.path(), AIBD, false);
+        let n = look_once(&l, &plist, d.path(), AIBD, true);
         assert!(matches!(n, Now::Unknown(_)), "{n:?}");
         assert_eq!(
             std::fs::read_to_string(&plist).unwrap(),
@@ -516,23 +579,23 @@ mod tests {
     #[test]
     fn not_loaded_without_the_switch_is_a_card_and_no_bootstrap() {
         let (d, plist, _) = place();
+        let before = std::fs::read_to_string(&plist).unwrap();
         let l = Fake::new(None);
         let n = look_once(&l, &plist, d.path(), AIBD, false);
         assert!(
-            matches!(&n, Now::Missing(w) if w.contains("登入項目")),
+            matches!(&n, Now::Missing(w) if w.contains("統籌席")),
             "{n:?}"
         );
         assert!(
             !l.calls().contains(&"bootstrap".to_string()),
             "reason: d1_off"
         );
-        // the file already carries aibd's program for the next login
-        assert!(matches!(
-            read(&std::fs::read_to_string(&plist).unwrap())
-                .unwrap()
-                .form,
-            Form::Aibd { .. }
-        ));
+        // 3e53b M1: without the switch the file is not changed either
+        assert_eq!(
+            std::fs::read_to_string(&plist).unwrap(),
+            before,
+            "reason: d2_off"
+        );
         assert!(card(&n, "t").is_some());
         assert!(card(&Now::Loaded, "t").is_none());
     }
