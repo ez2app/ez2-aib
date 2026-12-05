@@ -128,6 +128,51 @@ pub fn drops(sql: &str, table: &str) -> bool {
         .any(|(_, n)| n.eq_ignore_ascii_case(table))
 }
 
+/// What definition the anchor at byte `pos` sits in.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Def {
+    /// `CREATE TABLE <t>` (a `_<digits>` suffix taken off)
+    Table(String),
+    /// `CREATE [UNIQUE] INDEX <name> ON <table>`: the table from its own `ON`, not the last
+    /// `CREATE TABLE` above it (f163c REVIEW-migrknife L1: a migration of several tables)
+    Index { name: String, table: String },
+}
+
+/// The definition statement holding `pos`, or `None` when it is no `CREATE TABLE` / `INDEX`.
+pub fn definition_at(sql: &str, pos: usize) -> Option<Def> {
+    if !in_definition(sql, pos) {
+        return None;
+    }
+    let bare = uncommented(sql);
+    let start = bare[..pos].rfind(';').map_or(0, |i| i + 1);
+    let end = bare[pos..].find(';').map_or(bare.len(), |i| pos + i);
+    let stmt = &bare[start..end];
+    let up = stmt.to_ascii_uppercase();
+    if up.trim_start().starts_with("CREATE TABLE ") {
+        return table_at(sql, pos).map(Def::Table);
+    }
+    let name = names_after(stmt, "INDEX ").into_iter().next()?.1;
+    let on = names_after(stmt, "ON ").into_iter().next()?.1;
+    Some(Def::Index {
+        name,
+        table: base_table(&on),
+    })
+}
+
+/// Does `sql` take `d` away again: the table dropped, or for an index the index itself dropped
+/// (f163c N1: a migration that only drops and makes the index again also moves its knives)?
+pub fn rebuilds(sql: &str, d: &Def) -> bool {
+    match d {
+        Def::Table(t) => drops(sql, t),
+        Def::Index { name, table } => {
+            drops(sql, table)
+                || names_after(sql, "DROP INDEX ")
+                    .iter()
+                    .any(|(_, n)| n.eq_ignore_ascii_case(name))
+        }
+    }
+}
+
 /// The body of `fn name(` in `text`, braces matched.
 pub fn fn_body<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     let pat = format!("fn {name}(");
@@ -214,17 +259,18 @@ pub fn judge(
     let Some(pos) = migs[idx].1.find(old) else {
         return Verdict::NotConcerned;
     };
-    if !in_definition(&migs[idx].1, pos) {
+    let Some(def) = definition_at(&migs[idx].1, pos) else {
         return Verdict::NotConcerned;
-    }
-    let Some(table) = table_at(&migs[idx].1, pos) else {
-        return Verdict::NotConcerned;
+    };
+    let table = match &def {
+        Def::Table(t) => t.clone(),
+        Def::Index { name, table } => format!("{table} (index {name})"),
     };
     let later = migs
         .iter()
         .enumerate()
         .skip(idx + 1)
-        .find(|(_, (f, t))| number(f).is_some_and(|m| m > n) && drops(t, &table));
+        .find(|(_, (f, t))| number(f).is_some_and(|m| m > n) && rebuilds(t, &def));
     let Some((lidx, (lfile, _))) = later else {
         return Verdict::NotConcerned;
     };
@@ -371,6 +417,59 @@ mod tests {
         assert!(in_definition(sql, sql.find("(x)").unwrap()));
         assert!(!in_definition(sql, sql.find("FROM t").unwrap()));
         assert!(in_definition(sql, sql.find("ON t").unwrap()));
+    }
+
+    #[test]
+    fn an_index_is_judged_by_its_own_on_table_and_by_a_drop_of_itself() {
+        // two tables in one migration: the index is on the first, the last CREATE TABLE is another
+        let m = vec![
+            (
+                "migrations/0001_a.sql".into(),
+                "CREATE TABLE t (x TEXT);\nCREATE TABLE u (y TEXT);\nCREATE INDEX t_x ON t (x);\n"
+                    .to_string(),
+            ),
+            (
+                "migrations/0002_b.sql".into(),
+                "DROP TABLE u;\nCREATE TABLE u (y TEXT, z TEXT);\n".to_string(),
+            ),
+            (
+                "migrations/0003_c.sql".into(),
+                "DROP INDEX t_x;\nCREATE INDEX t_x ON t (x) WHERE x IS NOT NULL;\n".to_string(),
+            ),
+        ];
+        let sql = &m[0].1;
+        assert_eq!(
+            definition_at(sql, sql.find("ON t").unwrap()),
+            Some(Def::Index {
+                name: "t_x".into(),
+                table: "t".into()
+            })
+        );
+        let all = "{ apply(&mut c, &MIGRATIONS).unwrap(); }";
+        // 0002 rebuilds u, not t: not the index's rebuild; 0003 drops the index itself
+        assert_eq!(
+            judge(
+                "migrations/0001_a.sql",
+                "CREATE INDEX t_x ON t (x);",
+                &m,
+                || Some(all.to_string())
+            ),
+            Verdict::Warn(
+                "t (index t_x)".into(),
+                "migrations/0003_c.sql".into(),
+                vec![3]
+            )
+        );
+        let stop = "{ apply(&mut c, &MIGRATIONS[..2]).unwrap(); }";
+        assert_eq!(
+            judge(
+                "migrations/0001_a.sql",
+                "CREATE INDEX t_x ON t (x);",
+                &m,
+                || Some(stop.to_string())
+            ),
+            Verdict::Ok
+        );
     }
 
     #[test]
