@@ -2761,7 +2761,8 @@ impl aibd::winsetup::Ops for SetupOps {
     fn ask_end_running(&self, line: &str) -> bool {
         // only against closing an AIB in use by mistake; not an owner check, nothing written.
         // Keys already waiting (an Enter from the double-click) are dropped first, and only y
-        // ends it (ebab8 12-05 pv17)
+        // ends it (ebab8 12-05 pv17). The flush clears the console's buffer, not Rust's own stdin
+        // buffer: nothing may read stdin before this question (3e53b 6e2d23fe5d N1)
         aib_sys::winrun::flush_console_input();
         println!("{line}");
         let mut answer = String::new();
