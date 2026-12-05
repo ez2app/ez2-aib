@@ -86,6 +86,9 @@ tower = { version = "0.5.3", features = ["util"] }
 nix = { version = "0.31.3", features = ["signal", "process", "user", "fs"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# consent_run.rs: the owner-approval agent run by aibd (PLAN-consent-frontdoor r9): the 1.x queue,
+# the SIGN checks and the supervisor, already Rust (workspace crate, no new external crate)
+aib-consent = { path = "../aib-consent" }
 # Only for knife G1a (aibd.yml): it puts the libproc 0.15 child listing back to
 # prove the stale-errno bug. aibd itself lists through aib-sys. Do not drop it
 # as unused without removing that knife (043dd G1 N1).
