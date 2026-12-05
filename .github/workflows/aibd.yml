@@ -10,6 +10,9 @@ on:
   push:
     branches: [main]
   pull_request:
+    # ready_for_review: a draft's macOS knife cells only say they were not run (`mac` below); turning
+    # the PR ready runs them (ebab8 12-05 PLAN-fast-pv17 A: macOS minutes go to ready PRs)
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
 # 11-08 DECISION-8 第 3 項:同一張 PR 推新頭碼就取消舊的那一輪;main 每次推送各自一組、不取消。
@@ -25,6 +28,10 @@ jobs:
     timeout-minutes: 10
     outputs:
       run: ${{ steps.d.outputs.run }}
+      # 'false' on a draft pull request: the macOS knife cells (cloud-knives, crate-knives-macos x8,
+      # cloud-host-knives) take the no-op path, on ubuntu, and stay green; Linux / Windows knives and both
+      # rust cells run as before (the rust macOS cell keeps its own RUN: aib/tests test-docs-only-ci reads it)
+      mac: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft) && 'false' || 'true' }}
       cloud_host: ${{ steps.c.outputs.cloud_host }}
       cloud_host_why: ${{ steps.c.outputs.cloud_host_why }}
     steps:
@@ -4006,7 +4013,7 @@ jobs:
     # keeps its name. AIB_MAC_SELFHOSTED=off sends it back to GitHub's runners; AIB_KNIVES_SELFHOSTED=off sends
     # only the two knife cells back (one runner runs the three cells one after another; a9136 L1).
     # Keep this condition in step with the rust job's and the other knife cell's (three copies, a9136 N2).
-    runs-on: ${{ needs.changes.outputs.run == 'false' && 'ubuntu-latest'
+    runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.mac == 'false') && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
           && ((github.event_name == 'pull_request'
                && github.event.pull_request.head.repo.full_name == github.repository
@@ -4016,7 +4023,7 @@ jobs:
          && fromJSON('["self-hosted","macOS","ARM64","ez2-aib-mac"]')
       || 'macos-latest' }}
     env:
-      RUN: ${{ needs.changes.outputs.run != 'false' }}
+      RUN: ${{ needs.changes.outputs.run != 'false' && needs.changes.outputs.mac != 'false' }}
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"
       RUSTFLAGS: "-D warnings"
@@ -4349,7 +4356,7 @@ jobs:
       matrix:
         shard: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
     timeout-minutes: 330
-    runs-on: ${{ needs.changes.outputs.run == 'false' && 'ubuntu-latest'
+    runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.mac == 'false') && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
           && ((github.event_name == 'pull_request'
                && github.event.pull_request.head.repo.full_name == github.repository
@@ -4359,7 +4366,7 @@ jobs:
          && fromJSON('["self-hosted","macOS","ARM64","ez2-aib-mac"]')
       || 'macos-latest' }}
     env:
-      RUN: ${{ needs.changes.outputs.run != 'false' }}
+      RUN: ${{ needs.changes.outputs.run != 'false' && needs.changes.outputs.mac != 'false' }}
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"
       RUSTFLAGS: "-D warnings"
@@ -4584,7 +4591,7 @@ jobs:
     # keeps its name. AIB_MAC_SELFHOSTED=off sends it back to GitHub's runners; AIB_KNIVES_SELFHOSTED=off sends
     # only the two knife cells back (one runner runs the three cells one after another; a9136 L1).
     # Keep this condition in step with the rust job's and the other knife cell's (three copies, a9136 N2).
-    runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.cloud_host == 'false') && 'ubuntu-latest'
+    runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.cloud_host == 'false' || needs.changes.outputs.mac == 'false') && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
           && ((github.event_name == 'pull_request'
                && github.event.pull_request.head.repo.full_name == github.repository
@@ -4594,7 +4601,7 @@ jobs:
          && fromJSON('["self-hosted","macOS","ARM64","ez2-aib-mac"]')
       || 'macos-latest' }}
     env:
-      RUN: ${{ needs.changes.outputs.run != 'false' && needs.changes.outputs.cloud_host != 'false' }}
+      RUN: ${{ needs.changes.outputs.run != 'false' && needs.changes.outputs.cloud_host != 'false' && needs.changes.outputs.mac != 'false' }}
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"
       RUSTFLAGS: "-D warnings"
