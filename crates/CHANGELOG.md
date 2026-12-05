@@ -5,6 +5,37 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+## 0.2.0-preview.17 — 2026-12-06
+
+- Windows `aibd setup`: a running AIB is ended only when y then Enter is typed; keys already
+  waiting in the console (a double-click's Enter, a pasted block's trailing empty line) are dropped
+  before the question. INSTALL (en, zh-TW) says so.
+- Page: the waiting line's Windows Hello find-window hint in four languages, bold past half the
+  time; a pairing ended by a Hello window still open says to cancel the stale window.
+- Seat open: a seat the start token (ctl) opened is written `opened_via=ctl` and the card of a
+  ctl-opened dgrs seat says it was not the owner's; a ctl open whose body names who opened it is
+  refused. Repo open: a base the copy cannot start on and no room for a copy are said before the
+  fingerprint.
+- Seat move: `aibd ctl seat move` reads `bindings.json` with the `bindings` layer as well as the
+  flat shape. A seat that took a terminal seat's place is started with `AIB_SEAT_CODE` = the old
+  code of the live move in the message library; seat-owned (never from a request), withheld from
+  what every seat inherits, a label and not proof (G1).
+- rusqlite 0.41.1 (bundled SQLite 3.54.1) for RUSTSEC-2026-0459; the stored format is asserted
+  by a test on a file the older version wrote. An account's API key is wiped from memory when
+  dropped and never printed.
+- Update check: `-preview.N-rc.M` is read, after preview N-1 and before preview N.
+- macOS (Ez2 internal): `aibd consent run-once` is the approval agent itself: the window comes
+  from the sheet's bytes and those bytes run; five short lines, one sha only; two sheets ask two
+  fingers; no finger window to stop a run; the done record says how the owner was asked (auth,
+  v 2); the pairing key's method is written beside it.
+- aib-cloud `hostcap` (library only, no caller yet): whether a host may take one more site, from
+  handed-out lines over (physical − platform reserve) × ratio, and real-use brakes.
+- CI: a draft PR's macOS cells take the no-op path and ready_for_review runs them; the main build
+  cache save stops at 75 minutes and cannot fail the job; `aib-xtask docs-only-ci` replaces the
+  Python test; `knife-anchors` warns about knives left on a table a later migration rebuilds;
+  aib-lease tests cap every `run()` at 120 s.
+- No migration: preview.16 data opens as is (still 0008).
+
 ## 0.2.0-preview.16 — 2026-12-05
 
 - Windows, no console window: `aibd setup` writes the no-window starter `aib-start.exe` (embedded at
