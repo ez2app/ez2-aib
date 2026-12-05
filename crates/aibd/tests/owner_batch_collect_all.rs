@@ -149,7 +149,7 @@ fn tree(root: &Path, stand_ins: &[PathBuf]) -> BTreeMap<String, String> {
             }
             let own_log = matches!(
                 p.file_name().and_then(|n| n.to_str()),
-                Some("fake-provider.log" | "fake-provider-args.log")
+                Some("fake-provider.log" | "fake-provider-args.log" | "fake-provider-env.log")
             );
             if own_log
                 && p.parent()
