@@ -921,28 +921,20 @@ mod tests {
     #[test]
     fn source_is_a_class_never_an_address() {
         assert_eq!(source_class(Some("100.64.0.1 1 100.64.0.2 22")), "tailnet");
-        // the top of 100.64.0.0/10, from numbers
-        let top = format!("100.{a}.{b}.{b} 1 x 22", a = 0x40 | 0x3f, b = 255);
-        assert_eq!(source_class(Some(&top)), "tailnet");
-        // the two edges of 100.64.0.0/10, from numbers (no address outside the documentation
-        // ranges is written in this repository)
-        for (second, want) in [
-            (63, "public"),
-            (64, "tailnet"),
-            (127, "tailnet"),
-            (128, "public"),
+        assert_eq!(source_class(Some("100.127.255.255 1 x 22")), "tailnet"); // ip-literal-ok: the top of 100.64.0.0/10 (RFC 6598), a range edge, not a machine
+
+        // both sides of each edge of 100.64.0.0/10
+        for (c, want) in [
+            ("100.63.0.1 1 x 22", "public"), // ip-literal-ok: just below 100.64.0.0/10, a range edge, not a machine
+            ("100.64.0.1 1 x 22", "tailnet"),
+            ("100.127.0.1 1 x 22", "tailnet"), // ip-literal-ok: inside the top of 100.64.0.0/10, a range edge, not a machine
+            ("100.128.0.1 1 x 22", "public"), // ip-literal-ok: just above 100.64.0.0/10, a range edge, not a machine
         ] {
-            let c = format!("100.{second}.0.1 1 x 22");
-            assert_eq!(
-                source_class(Some(&c)),
-                want,
-                "reason: second octet {second}"
-            );
+            assert_eq!(source_class(Some(c)), want, "reason: {c}");
         }
         assert_eq!(source_class(Some("127.0.0.1 1 x 22")), "local");
         assert_eq!(source_class(Some("::1 1 x 22")), "local");
-        let ula = std::net::Ipv6Addr::new(0xfd7a, 0x115c, 0xa1e0, 0, 0, 0, 0, 1);
-        assert_eq!(source_class(Some(&format!("{ula} 1 x 22"))), "tailnet");
+        assert_eq!(source_class(Some("fd7a:115c:a1e0::1 1 x 22")), "tailnet"); // ip-literal-ok: inside Tailscale's ULA /48, a range sample, not a machine
         assert_eq!(source_class(Some("2001:db8::1 1 x 22")), "public");
         assert_eq!(source_class(Some("192.0.2.7 1 x 22")), "public");
         assert_eq!(source_class(Some("garbage")), "unknown");
