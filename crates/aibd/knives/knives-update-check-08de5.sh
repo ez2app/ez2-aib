@@ -8,6 +8,8 @@ cd "$(git rev-parse --show-toplevel)"
 u() { python3 -I scripts/knife.py crates/aibd/src/update_check.rs "$1" "$2" --expect-fail "update_check::tests::$3" -- cargo test -p aibd --locked --lib "update_check::tests::$3"; }
 # UC-K1 a plain release no newer than its previews
 u 'pre: pre.unwrap_or(u64::MAX),' 'pre: pre.unwrap_or(0),' versions_compare_by_numbers_then_preview
+# UC-K11 a candidate (-preview.N-rc.M) no older than its own preview (ebab8 12-05 PLAN-fast-pv17 C)
+u 'rc: rc.unwrap_or(u64::MAX),' 'rc: rc.unwrap_or(0),' a_candidate_sorts_after_the_last_preview_and_before_its_own
 # UC-K2 the same version counts as newer
 u '"newer": cur.is_some_and(|c| ver > c),' '"newer": cur.is_some_and(|c| ver >= c),' the_answer_has_checked_fields_and_a_built_link
 # UC-K3 a row without draft:false is taken
