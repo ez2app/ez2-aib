@@ -29,8 +29,9 @@ jobs:
     outputs:
       run: ${{ steps.d.outputs.run }}
       # 'false' on a draft pull request: the macOS knife cells (cloud-knives, crate-knives-macos x8,
-      # cloud-host-knives) take the no-op path, on ubuntu, and stay green; Linux / Windows knives and both
-      # rust cells run as before (the rust macOS cell keeps its own RUN: aib/tests test-docs-only-ci reads it)
+      # cloud-host-knives) and the rust macOS cell take the no-op path, on ubuntu, and stay green (the rust
+      # cell keeps its name); Linux / Windows knives and the rust Windows cell run as before. aib-xtask
+      # docs-only-ci checks the rust job's runs-on / RUN lines (ebab8 12-05)
       mac: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft) && 'false' || 'true' }}
       cloud_host: ${{ steps.c.outputs.cloud_host }}
       cloud_host_why: ${{ steps.c.outputs.cloud_host_why }}
@@ -162,7 +163,8 @@ jobs:
         # *-latest on purpose: pinned images get retired (macos-14 was refused
         # on 2026-11-07); the first step prints what we actually got.
         os: [macos-latest, windows-latest]
-    # no Rust path touched ⇒ same cell name, on ubuntu, one line (this condition and RUN below say the same thing)
+    # no Rust path touched, or the macOS cell of a draft pull request (changes output mac, as the macOS
+    # knife cells; ebab8 12-05) ⇒ same cell name, on ubuntu, one line (this condition and RUN below say the same thing)
     # Self-hosted Mac (label ez2-aib-mac): only the macOS cell, only when the repository variable
     # AIB_MAC_SELFHOSTED is 'on', only for a pull request from a branch of this repository whose name
     # starts with integ/ or release/ or that carries the label mac-selfhosted, and for a push to main (S88,
@@ -174,7 +176,7 @@ jobs:
     # S88 (519d0 11-16 15:07): a push to main also goes to the self-hosted Mac (same variable): the tag check
     # (mainline-green.sh) needs one all-green push run on main, and on GitHub's runners the rust macOS cell hit
     # its 75-minute limit on every one of the last 8. Only refs/heads/main; forks and outside PRs stay as they were.
-    runs-on: ${{ needs.changes.outputs.run == 'false' && 'ubuntu-latest'
+    runs-on: ${{ (needs.changes.outputs.run == 'false' || (matrix.os == 'macos-latest' && needs.changes.outputs.mac == 'false')) && 'ubuntu-latest'
       || (matrix.os == 'macos-latest' && vars.AIB_MAC_SELFHOSTED == 'on'
           && ((github.event_name == 'pull_request'
                && github.event.pull_request.head.repo.full_name == github.repository
@@ -184,7 +186,7 @@ jobs:
          && fromJSON('["self-hosted","macOS","ARM64","ez2-aib-mac"]')
       || matrix.os }}
     env:
-      RUN: ${{ needs.changes.outputs.run != 'false' }}
+      RUN: ${{ needs.changes.outputs.run != 'false' && (matrix.os != 'macos-latest' || needs.changes.outputs.mac != 'false') }}
       CARGO_TERM_COLOR: always
       # build / clippy / test stay non-incremental; every knife step overrides this with
       # CARGO_INCREMENTAL=1 + no debuginfo (Andy 11-16 §26 rust-cell shortening 1; 7b81e lin
@@ -199,7 +201,7 @@ jobs:
           exit 1
       - name: no Rust path changed, nothing else to run
         if: env.RUN != 'true'
-        run: echo "::notice::no Rust path changed (see the changes job; RUST_CI_PATHS in aib/tools/release/docs_only.py); this cell is not run"
+        run: echo "::notice::no Rust path changed, or the macOS cell of a draft pull request (see the changes job, outputs run / mac; RUST_CI_PATHS in aib/tools/release/docs_only.py); this cell is not run"
       - name: Windows version (what the Job tests ran on)
         if: env.RUN == 'true' && runner.os == 'Windows'
         shell: pwsh

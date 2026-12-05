@@ -26,10 +26,11 @@ pub const AIBD_YML: &str = ".github/workflows/aibd.yml";
 pub const KNIFE_JOBS: [&str; 3] = ["rust", "cloud-knives", "cloud-host-knives"];
 /// The 1.x tests that read aibd.yml; a test elsewhere guards the list (every `aib/tests/*.py` /
 /// `tests/*.py` that names aibd.yml must be here). Add only; removing one needs 1ced7's review.
-pub const YML_READ_TESTS: [&str; 4] = [
+/// (ebab8 12-05: test-docs-only-ci left this list when it became `aib-xtask docs-only-ci`, which
+/// ci.yml's docs job runs on every pull request.)
+pub const YML_READ_TESTS: [&str; 3] = [
     "aib/tests/test-ci-catchup-1ced7-1108.py",
     "aib/tests/test-ci-concurrency-1ced7-1108.py",
-    "aib/tests/test-docs-only-ci-1ced7-1108.py",
     "tests/test_aib_prepr.py",
 ];
 
@@ -559,7 +560,7 @@ mod tests {
             "rust"
         );
         assert_eq!(d("pull_request", &["docs/aibd/INSTALL.md"]).why, "mixed");
-        // built, not written out: test-docs-only-ci says no code may name a whitelisted doc (#831)
+        // built, not written out: no code may name a whitelisted doc (#831; aib-xtask docs-only-ci)
         const SEC: &str = concat!("SECURITY", ".md");
         const SEC_IN_DIR: &str = concat!("x/", "SECURITY", ".md");
         assert_eq!(d("pull_request", &[SEC]).scope, "docs");

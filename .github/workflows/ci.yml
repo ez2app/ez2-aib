@@ -125,7 +125,8 @@ jobs:
   #   main 推送 / 混合 / 算不出來 / 動到 .github/** 一律 false;base 版判斷腳本還沒有 rust_only 時只會印 docs_only ⇒ false。
   docs:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # 15 (was 5): the docs-only-ci step builds aib-xtask cold (pinned toolchain install + compile, ebab8 12-05)
+    timeout-minutes: 15
     outputs:
       docs_only: ${{ steps.d.outputs.docs_only }}
       rust_only: ${{ steps.d.outputs.rust_only }}
@@ -162,6 +163,11 @@ jobs:
           python3 -I scripts/knife.py crates/aib-cloud/tests/isolation_host_a.rs 'const HOST_PUBLIC: &str = "203.0.113.90";' 'const HOST_PUBLIC: &str = "203.0.114.90";' --expect-fail ip_literals -- python3 -I scripts/check-ip-literals.py  # ip-literal-ok: knife value
           python3 -I scripts/knife.py crates/aib-cloud/tests/isolation_host_a.rs 'https6: Some(Ip6::parse("2001:db8::443")' 'https6: Some(Ip6::parse("2001:db9::443")' --expect-fail ip_literals -- python3 -I scripts/check-ip-literals.py  # ip-literal-ok: knife value
           python3 -I scripts/knife.py crates/aib-cloud-host/src/update.rs '"0.2.0.1", // ip-literal-ok: a four-part version, not an address' '"0.2.0.1",' --expect-fail ip_literals -- python3 -I scripts/check-ip-literals.py  # ip-literal-ok: knife value
+      # ebab8 12-05: aib/tests/test-docs-only-ci-1ced7-1108.py is now Rust (no new or changed Python). It ran in the
+      #   smoke cells' Python suite and, on a Rust-only change, in the step below; this step runs it on every pull
+      #   request and every main push (this job red ⇒ the 6 cells red, as before)
+      - name: docs-only CI rules (aib-xtask docs-only-ci; was aib/tests/test-docs-only-ci-1ced7-1108.py)
+        run: cargo run -q --locked -p aib-xtask -- docs-only-ci
       - name: docs check (only when the change is docs-only or Rust-only; checks the changed docs)
         if: steps.d.outputs.light == 'true'
         env:
@@ -196,6 +202,8 @@ jobs:
           [ -n "$list" ] || { echo "::error::docs_only.py rust-tests printed no test: refusing to pass with nothing run"; exit 1; }
           rc=0; n=0
           for t in $list; do
+            # frozen docs_only.py still lists the 1.x test that became aib-xtask docs-only-ci (run above): skip it while gone
+            if [ "$t" = aib/tests/test-docs-only-ci-1ced7-1108.py ] && [ ! -e "$t" ]; then echo "::notice::$t is aib-xtask docs-only-ci now (ran in this job)"; continue; fi
             [ -f "$t" ] || { echo "::error::$t is listed but missing"; rc=1; continue; }
             echo "::group::$t"; python3 "$t" || { echo "::error::$t failed"; rc=1; }; echo "::endgroup::"
             n=$((n + 1))
