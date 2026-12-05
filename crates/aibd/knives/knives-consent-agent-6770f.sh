@@ -10,12 +10,12 @@ ca() { python3 -I scripts/knife.py crates/aibd/src/consent_agent.rs "$1" "$2" \
   --expect-fail "consent_agent::tests::$3" \
   -- cargo test -p aibd --locked --lib "consent_agent::tests::$3"; }
 # CA1 not loaded, switch off: the plist is still rewritten (D2 without Andy's switch)
-ca '    if let Some(aib) = aib.filter(|_| reload && !tried && !busy(&st, &cdir)) {' \
-   '    if let Some(aib) = aib.filter(|_| (reload || !is_loaded) && !tried && !busy(&st, &cdir)) {' \
+ca '    if let Some(second) = second.filter(|_| reload && !tried && !busy(&st, &cdir)) {' \
+   '    if let Some(second) = second.filter(|_| (reload || !is_loaded) && !tried && !busy(&st, &cdir)) {' \
    not_loaded_without_the_switch_is_a_card_and_no_bootstrap
 # CA2 busy (a pid, a waiting request) is not looked at: the agent is swapped mid-approval
-ca '    if let Some(aib) = aib.filter(|_| reload && !tried && !busy(&st, &cdir)) {' \
-   '    if let Some(aib) = aib.filter(|_| reload && !tried && (true || !busy(&st, &cdir))) {' \
+ca '    if let Some(second) = second.filter(|_| reload && !tried && !busy(&st, &cdir)) {' \
+   '    if let Some(second) = second.filter(|_| reload && !tried && (true || !busy(&st, &cdir))) {' \
    an_agent_with_a_pid_or_a_waiting_request_is_not_touched
 # CA3 busy is not looked at again right before the agent is taken out (3e53b L1)
 ca '        if is_loaded && busy(&loaded(&l.print(LABEL)), &cdir) {' \

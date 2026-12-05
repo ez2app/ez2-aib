@@ -487,10 +487,8 @@ fn sign_script(
     );
     let changed = || stop("failed", json!({"why": "sign_hash_changed"}));
     let scratch = Scratch::new("aib-consent-sign-").map_err(|_| changed())?;
-    let name = Path::new(&argv[1])
-        .file_name()
-        .map(PathBuf::from)
-        .ok_or_else(changed)?;
+    // the name of the file read, not of the link asked for (f163c REVIEW-frontdoor1 L1)
+    let name = path.file_name().map(PathBuf::from).ok_or_else(changed)?;
     let copy = scratch.path().join(name);
     if !copy_checked(&copy, &sign.raw, &sign.sha256) {
         return Err(changed());

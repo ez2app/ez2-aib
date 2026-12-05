@@ -70,6 +70,7 @@ pub fn start(data: &Path) {
     let plist = dir.join(format!("{}.plist", ca::LABEL));
     let boot_file = la::state_file(data, la::BOOT_FILE);
     let note_file = la::state_file(data, la::NOTE_FILE);
+    let data_dir = data.to_path_buf();
     let spawned = std::thread::Builder::new()
         .name("aibd-launch-agents".into())
         .spawn(move || {
@@ -81,6 +82,11 @@ pub fn start(data: &Path) {
             let session = sysctl("kern.bootsessionuuid");
             let secs = sysctl("kern.boottime").and_then(|t| la::parse_boottime(&t));
             let mark = la::boot_window(&boot_file, session.as_deref(), secs, unix_now());
+            // aibd itself becomes the approval agent only where there is an owner key, the one
+            // `consent run-once` signs with (PLAN-consent-frontdoor r9; 3e53b r8 3). Looked at
+            // only: presence_here would mend the key folders beside the server's own start
+            // (f163c REVIEW-frontdoor1 M1); run-once checks the key itself before each pass
+            let to_self = crate::touch::owner_key_there(&data_dir);
             let mut note = la::read_note(&note_file);
             let mut failed = None;
             let mut failed_others = BTreeMap::new();
@@ -106,7 +112,7 @@ pub fn start(data: &Path) {
                 let mut said: Vec<String> = Vec::new();
                 if la::consent_may_look(dis_read) {
                     // the approval agent: at any time (D1), not only in the window
-                    let now = ca::look_once(&real, &plist, &home, &aibd, reload, &mut failed);
+                    let now = ca::look_once_to(&real, &plist, &home, &aibd, reload, to_self, &mut failed);
                     said.push(format!("consent {now:?}"));
                     match now {
                         Now::Reloaded => reloaded.push(ca::LABEL.into()),
@@ -145,7 +151,11 @@ pub fn start(data: &Path) {
                         note = Some(n);
                     }
                 }
-                la::set_cards(la::off_card(&left, &at), note.as_ref().map(la::note_card));
+                la::set_cards(
+                    la::off_card(&left, &at),
+                    note.as_ref().map(la::note_card),
+                    (reload && !to_self).then(|| la::owner_key_card(&at)),
+                );
                 let now_said = said.join("; ");
                 if now_said != last {
                     if reloaded.is_empty() {

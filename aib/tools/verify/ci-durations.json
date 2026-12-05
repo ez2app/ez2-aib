@@ -155,7 +155,6 @@
 "aib/tests/test-dm-triage-subagent-abb89-1025.py": 5.0,
 "aib/tests/test-dm-triage-why-log-aeb40-1030.py": 2.0,
 "aib/tests/test-dm-xhost-abb89-1014.py": 16.2,
-"aib/tests/test-docs-only-ci-1ced7-1108.py": 4.0,
 "aib/tests/test-doctor-dm-latency-root-d07f9-1021.py": 0.6,
 "aib/tests/test-doctor-page-features-d07f9-1021.py": 1.4,
 "aib/tests/test-doctor-run-mark-d07f9-1024.py": 0.6,

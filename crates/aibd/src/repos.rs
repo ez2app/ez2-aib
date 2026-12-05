@@ -710,6 +710,43 @@ pub fn settings_unchanged(repo: &Repo, hooks: &Path) -> Result<(), &'static str>
     seat_worktree::check_unchanged(&repo.manifest, Path::new(&repo.path), hooks)
 }
 
+/// Before the open's fingerprint (3e53b FINDING-ask-before-precheck 1, ebab8 12-05 00:18): what
+/// [`prepare_tree`] would refuse with no person needed is said before the owner is asked: a base
+/// that is not a full commit, no room for one more copy, a base no branch of the registered repo
+/// reaches (the copy takes its branches only, `--no-tags`). [`prepare_tree`] checks each again
+/// after the fingerprint.
+pub fn copy_possible(
+    repo: &Repo,
+    seat_work: &Path,
+    hooks: &Path,
+    base: Option<&str>,
+) -> Result<(), &'static str> {
+    if base.is_some_and(|b| !base_ok(b)) {
+        return Err("base");
+    }
+    let copies = repo_copies(seat_work);
+    room_for_copy(
+        copies,
+        crate::workspace::disk_of(seat_work.parent().unwrap_or(seat_work)).map(|d| d.available),
+    )?;
+    let Some(b) = base else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(hooks).map_err(|_| "hooks")?;
+    let args = [
+        "for-each-ref",
+        "--count=1",
+        "--format=%(refname)",
+        "--contains",
+        b,
+        "refs/heads",
+    ];
+    match seat_worktree::git(Path::new(&repo.path), hooks, &args) {
+        Ok(r) if !r.trim().is_empty() => Ok(()),
+        _ => Err("base_not_in_repo"),
+    }
+}
+
 /// After the open's fingerprint: the repo's settings are what was registered (else
 /// `project_settings_changed`, the page asks again), and the seat's tree is opened on the
 /// repo's head under `<seat-work>/<tree id>/<repo>` with a `seat/<id>-<MMDD>` branch.
@@ -1252,6 +1289,51 @@ mod tests {
             prepare_tree(&reg, &work, &hooks, "wt05", "1119", Some(&"0".repeat(40))),
             Err("base_not_in_repo")
         );
+        // ebab8 12-05 00:18: the same said before the fingerprint, from the registered repo; a
+        // commit the repo has but no branch reaches is not in the copy either
+        let loose = Command::new("git")
+            .arg("-C")
+            .arg(r.path())
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(["commit-tree", "-m", "loose", "HEAD^{tree}"])
+            .output()
+            .unwrap();
+        let loose = String::from_utf8_lossy(&loose.stdout).into_owned();
+        assert_eq!(
+            copy_possible(&reg, &work, &hooks, Some(loose.trim())),
+            Err("base_not_in_repo"),
+            "reason: precheck_unreached_base"
+        );
+        assert_eq!(
+            copy_possible(&reg, &work, &hooks, Some(&"0".repeat(40))),
+            Err("base_not_in_repo"),
+            "reason: precheck_unknown_base"
+        );
+        assert_eq!(
+            copy_possible(&reg, &work, &hooks, Some(&first[..12])),
+            Err("base"),
+            "reason: precheck_short_base"
+        );
+        assert_eq!(
+            copy_possible(&reg, &work, &hooks, Some(&first)),
+            Ok(()),
+            "reason: precheck_good_base"
+        );
+        // nine copies in use: said before the fingerprint too (unreadable base files count)
+        let n = REPO_COPIES_MAX - repo_copies(&work);
+        for i in 0..n {
+            let d = work.join(format!("wtfull{i}"));
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join(crate::seat_worktree::BASE_FILE), "{").unwrap();
+        }
+        assert_eq!(
+            copy_possible(&reg, &work, &hooks, None),
+            Err("repo_copies_full"),
+            "reason: precheck_copies_full"
+        );
+        for i in 0..n {
+            std::fs::remove_dir_all(work.join(format!("wtfull{i}"))).unwrap();
+        }
         assert!(!work.join("wt05").exists(), "reason: refused_copy_left");
         assert_eq!(
             prepare_tree(&reg, &work, &hooks, "wt06", "1119", Some(&first[..12])),

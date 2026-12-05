@@ -27,3 +27,5 @@ aib/tests/fixtures/old-ref/** -text
 *.otf binary
 *.mp4 binary
 *.wasm binary
+# a database file written by an older build, read as bytes by crates/aib-store/tests/format.rs
+crates/aib-store/tests/fixtures/*.sqlite binary

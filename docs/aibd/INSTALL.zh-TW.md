@@ -18,7 +18,7 @@ aibd 是 AIB 背景服務的 Rust 版本。**這是預覽版**:跟 Python 版 `a
 ## macOS
 
 ```sh
-V=0.2.0-preview.16
+V=0.2.0-preview.17
 F=aibd-$V-aarch64-apple-darwin
 B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
 cd ~/Downloads \
@@ -37,7 +37,7 @@ cd ~/Downloads \
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$V = "0.2.0-preview.16"
+$V = "0.2.0-preview.17"
 $F = "aibd-$V-x86_64-pc-windows-msvc.exe"
 $B = "https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V"
 $D = "$env:LOCALAPPDATA\aibd"; New-Item -ItemType Directory -Force $D | Out-Null
@@ -59,7 +59,7 @@ if ($LASTEXITCODE -eq 0) { & "$D\aibd.exe" setup }
 在桌面和開始功能表放「AIB」捷徑、在背景啟動(不開視窗)、打開網頁。你貼指令的這個視窗會顯示一組配對碼(網頁上已經自動填好),照網頁的提示確認;網頁進得去之後就可以關掉這個視窗,AIB 會繼續在背景跑。要關 AIB 就在頁面的設定面板按「結束 AIB」。
 之後要開 AIB 就點「AIB」捷徑。
 (電腦上已經有別的 `aib` 指令時不會另外放 `aib` 指令,用捷徑開。)請不要用「以系統管理員身分執行」。
-AIB 已在跑時,它會先問要不要結束舊的(按 Enter 才結束;開著的 AI 席會一起停,資料留著)。
+AIB 已在跑時,它會先問要不要結束舊的(打 y 再按 Enter 才結束,只按 Enter 或打別的都不會;開著的 AI 席會一起停,資料留著)。
 
 如果 SmartScreen 顯示「Windows 已保護您的電腦」,是因為檔案沒簽章;上面那段只有檢查碼一致才會執行。
 
@@ -87,7 +87,7 @@ AIB 已在跑時,它會先問要不要結束舊的(按 Enter 才結束;開著的
 ```sh
 (
   set -e
-  V=0.2.0-preview.16
+  V=0.2.0-preview.17
   B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
   cd ~/Downloads && curl -fLO "$B/SHA256SUMS"
   for p in aib-drive aib-slice; do

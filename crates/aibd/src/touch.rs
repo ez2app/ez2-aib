@@ -895,7 +895,7 @@ fn key_there_failed(dir: &Path, why: &str) -> String {
 pub fn ensure_pair_key_here(data: &Path) -> Result<PairKeyMade, String> {
     use crate::owner_probe::{class_of, key_kind, KeyKind, Mac};
     use aib_sys::presence_macos::{create, Acl};
-    ensure_pair_key(
+    let made = ensure_pair_key(
         &key_dir(data),
         || key_kind(class_of(&Mac::read())),
         |k| {
@@ -906,7 +906,29 @@ pub fn ensure_pair_key_here(data: &Path) -> Result<PairKeyMade, String> {
             create(acl).map_err(|e| format!("could not make the key: {}", e.code()))
         },
         &MacSe,
-    )
+    )?;
+    if let PairKeyMade::Made(k) = &made {
+        note_kind(data, *k);
+    }
+    Ok(made)
+}
+
+/// Writes what the key just made in `<data>/pair-key` takes ([`crate::owner_method::KIND_FILE`],
+/// 3e53b REVIEW-consent-auth L1). Not written: the done records say "fingerprint or password".
+pub fn note_kind(data: &Path, k: crate::owner_probe::KeyKind) {
+    let to = match k {
+        crate::owner_probe::KeyKind::Finger => crate::owner_method::Method::Biometry,
+        crate::owner_probe::KeyKind::LoginPassword => crate::owner_method::Method::Password,
+    };
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let wrote = std::fs::read(key_dir(data).join("key.pub"))
+        .ok()
+        .map(|p| crate::owner_method::write_kind(data, &p, to, at));
+    if !matches!(wrote, Some(Ok(()))) {
+        tracing::warn!("pairing key: what it takes was not written down");
+    }
 }
 
 /// Whether `<data>/pair-key` holds an owner key (either file): Windows then signs with it
@@ -946,6 +968,28 @@ pub fn presence_after_session(
     session?;
     let key = load(&key_dir(data))?;
     Ok(Arc::new(KeyPresence::new(dev, key)?))
+}
+
+/// The owner key as it is now, read only (f163c REVIEW-frontdoor1 M1): no mending of a change
+/// of method cut short, no pin written. `consent run-once` / `ask-stop` run beside the main
+/// aibd, which may be in the middle of a change ([`crate::owner_method`] keeps `pair-key.new`
+/// while the owner is asked). While a change is under way the key in use is still in
+/// `pair-key` and is the one that signs here (3e53b r2 L1); only a change caught between its two
+/// renames leaves no `pair-key`, and then nothing runs. Still the start-up [`check`] (the device
+/// reports the stored public key and refuses to sign without the owner).
+pub fn presence_read_only_with(
+    data: &Path,
+    dev: Box<dyn KeyDevice>,
+) -> Result<SharedPresence, &'static str> {
+    let key = load(&key_dir(data))?;
+    let read_only = KeyPresence::new(dev, key)?;
+    Ok(Arc::new(read_only))
+}
+
+/// [`presence_read_only_with`] by the Secure Enclave.
+#[cfg(target_os = "macos")]
+pub fn presence_read_only(data: &Path) -> Result<SharedPresence, &'static str> {
+    presence_read_only_with(data, Box::new(MacSe))
 }
 
 /// The presence aibd uses at this start: the stored key on macOS when every check passes;

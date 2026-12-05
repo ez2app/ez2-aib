@@ -20,7 +20,7 @@ you; the steps below check the file against `SHA256SUMS` before you run it.
 ## macOS
 
 ```sh
-V=0.2.0-preview.16
+V=0.2.0-preview.17
 F=aibd-$V-aarch64-apple-darwin
 B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
 cd ~/Downloads \
@@ -39,7 +39,7 @@ with `xattr -d com.apple.quarantine ~/.local/bin/aibd`.
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$V = "0.2.0-preview.16"
+$V = "0.2.0-preview.17"
 $F = "aibd-$V-x86_64-pc-windows-msvc.exe"
 $B = "https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V"
 $D = "$env:LOCALAPPDATA\aibd"; New-Item -ItemType Directory -Force $D | Out-Null
@@ -62,7 +62,7 @@ starts it when you sign in to Windows, puts an "AIB" shortcut on the desktop and
 background (no window) and opens the page. The window you pasted into shows a pairing code (already filled in on the page): confirm as the page asks. Once you are in, you can close that window;
 AIB keeps running in the background. Open it with that shortcut from then on; to stop it, press 「結束 AIB」 in the page's settings panel.
 (If another `aib` command is already on the computer, none is added — use the shortcut.) Do not run it "as administrator".
-If AIB is already running it asks before ending the old copy (only Enter ends it; open AI seats stop too, your data stays).
+If AIB is already running it asks before ending the old copy (only typing y then Enter ends it; Enter alone or anything else does not; open AI seats stop too, your data stays).
 
 If SmartScreen says "Windows protected your PC", that is because the file is not signed. The block above only runs
 the file after the checksum matched.
@@ -94,7 +94,7 @@ Run the aibd block above first, then:
 ```sh
 (
   set -e
-  V=0.2.0-preview.16
+  V=0.2.0-preview.17
   B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
   cd ~/Downloads && curl -fLO "$B/SHA256SUMS"
   for p in aib-drive aib-slice; do

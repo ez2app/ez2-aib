@@ -106,13 +106,96 @@ fn run(w: &World, extra_env: &[(&str, &str)], args: &[&str]) -> (i32, String) {
     for (k, v) in extra_env {
         c.env(k, v);
     }
-    let o = c.output().unwrap();
+    capped(c)
+}
+
+/// Every run here ends well inside this; past it the run is stopped and the test fails, so a
+/// hang (a helper thread that panicked before it could stop the step, a step tree that never
+/// ends, a step left behind holding the output pipes) fails this test instead of holding the
+/// whole suite and its CI job (pv17, ebab8 21:20 / 21:29, c2f0b L1 / N1).
+const RUN_CAP: std::time::Duration = std::time::Duration::from_secs(120);
+
+fn capped(c: Command) -> (i32, String) {
+    capped_within(c, RUN_CAP)
+}
+
+/// The run in a process group of its own; it and whatever still holds its output must be
+/// done within `cap`, counted from the start, or the whole group is killed and the test panics
+/// with "did not end within N s". The output is read by two threads that send it back, so a
+/// process left holding a pipe after the run ended cannot hold the test past `cap` either.
+#[allow(clippy::disallowed_methods)] // ADR 0005 named exception: test pacing (a bounded poll for the run to end, a bounded wait for its output)
+fn capped_within(mut c: Command, cap: std::time::Duration) -> (i32, String) {
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+    let start = std::time::Instant::now();
+    let mut child = c
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let group = child.id();
+    let stop = |child: &mut std::process::Child| -> ! {
+        let _ = Command::new("kill")
+            .args(["-KILL", &format!("-{group}")])
+            .status();
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!(
+            "aib-lease run did not end within {} s: stopped",
+            cap.as_secs()
+        );
+    };
+    let (tx, rx) = std::sync::mpsc::channel::<(u8, Vec<u8>)>();
+    for (tag, mut pipe) in [
+        (
+            0u8,
+            Box::new(child.stdout.take().unwrap()) as Box<dyn Read + Send>,
+        ),
+        (1u8, Box::new(child.stderr.take().unwrap())),
+    ] {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            let _ = pipe.read_to_end(&mut b);
+            let _ = tx.send((tag, b));
+        });
+    }
+    drop(tx);
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+        if start.elapsed() >= cap {
+            stop(&mut child);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let (mut so, mut se) = (Vec::new(), Vec::new());
+    for _ in 0..2 {
+        let left = cap.saturating_sub(start.elapsed());
+        match rx.recv_timeout(left) {
+            Ok((0, b)) => so = b,
+            Ok((_, b)) => se = b,
+            Err(_) => stop(&mut child),
+        }
+    }
     let all = format!(
         "{}{}",
-        String::from_utf8_lossy(&o.stdout),
-        String::from_utf8_lossy(&o.stderr)
+        String::from_utf8_lossy(&so),
+        String::from_utf8_lossy(&se)
     );
-    (o.status.code().unwrap_or(-1), all)
+    (status.code().unwrap_or(-1), all)
+}
+
+/// The cap holds when the run itself ends but leaves a process holding its output: the test
+/// fails within the cap (it does not wait for that process), and the group is killed.
+#[test]
+#[should_panic(expected = "did not end within 2 s")]
+fn a_run_that_leaves_a_process_holding_the_output_fails_within_the_cap() {
+    let mut c = Command::new("/bin/sh");
+    c.args(["-c", "sleep 30 & echo started"]);
+    capped_within(c, std::time::Duration::from_secs(2));
 }
 
 fn log(w: &World) -> String {

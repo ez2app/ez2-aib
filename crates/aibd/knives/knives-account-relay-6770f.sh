@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the folder, link and delete tests are cfg(unix)
-# AR1–AR31, CK1–CK4, AS1 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
+# AR1–AR31, CK1–CK4, AS1, AK1–AK4 (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account r1 r2 A1–A5): an account
 # folder opens a seat only with the first account's guard files, a key is taken once and only for
 # its own ask, a seat relays at most once in ten minutes, an account in use is not removed, deleting
 # never follows a link out, a full account is skipped, the login is never a guard file, accounts are
@@ -120,4 +120,15 @@ ar '        let dgrs = relay_mode(meta)?;' '        let dgrs = relay_mode(meta).
 ar '                self.dgrs,' '                self.dgrs && false, // knife' only_a_judged_seat_is_stopped_for_the_next_account
 # AR-H4 a seat whose own account freed is still let through by the judge
 ar '            from.as_deref().is_some_and(|a| book.full(a, now)),' '            from.as_deref().is_some_and(|a| book.full(a, now) || true), // knife' only_a_judged_seat_is_stopped_for_the_next_account
-echo "account-relay knives: 44/44 bite"
+# AK1-AK4 (6770f 12-05, c2f0b CHECK-cargo-audit-3): an API key in memory is wiped when dropped, never printed, and its
+# login line is made at its final size. (That Drop calls the wipe is one line and has no test of its own: freed memory
+# cannot be read back without unsafe code.)
+# AK1 the wipe leaves the key's bytes
+ar '    bytes.zeroize();' '    bytes.zeroize(); bytes.fill(b'"'"'k'"'"'); // knife' an_api_key_is_wiped_not_copied_and_never_printed
+# AK2 Debug prints the key
+ar '        write!(f, "ApiKey({} bytes)", self.0.len())' '        write!(f, "ApiKey({} bytes: {})", self.0.len(), &**self) // knife' an_api_key_is_wiped_not_copied_and_never_printed
+# AK3 the login line outgrows its buffer (a copy of the key stays in the old one)
+ar '    let mut line = Vec::with_capacity(key.len() + 1);' '    let mut line = Vec::with_capacity(key.len()); // knife' an_api_key_is_wiped_not_copied_and_never_printed
+# AK4 the key is copied out of the request value, a copy stays behind (c2f0b L2)
+ar '    let key = match o.get_mut("key").map(Value::take) {' '    let key = match o.get_mut("key").map(|v| v.clone()) { // knife' an_api_key_is_wiped_not_copied_and_never_printed
+echo "account-relay knives: 48/48 bite"

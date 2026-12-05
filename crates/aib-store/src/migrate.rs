@@ -11,6 +11,13 @@ pub struct Migration {
 
 /// All migrations this build knows, in order. Never edit an entry that has
 /// shipped; add a new one.
+///
+/// A new migration that rebuilds a table again (`CREATE TABLE <t>_NNNN` … `DROP TABLE <t>` …
+/// `RENAME TO <t>`, like 0006–0008 for seat_meta) moves every knife anchored in the previous
+/// rebuild's definition: a test that runs through the new one no longer sees it (#913 round 2:
+/// 0008 left aibd.yml M5 and knives-seat-host-c2f0b.sh SH1–SH5 on 0007 MISS with rc 0). Stop
+/// such a test at `MIGRATIONS[..K]` or move the knives in the same commit; `aib-xtask
+/// knife-anchors` prints a `knife-migrations:` WARN for each knife left behind.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,

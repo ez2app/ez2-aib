@@ -49,6 +49,9 @@ sha2 = "0.10.9"
 # S11-2 passphrase KDF (DESIGN-persona-propose-osverify-c2f0b-1123 §11 r7): exact version, no default
 # features; `alloc` for hash_password_into, `zeroize` clears the 256 MiB working memory (f163c N2). New external crate: f163c review + lock from 90856.
 argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "zeroize"] }
+# An API key's bytes are overwritten when it is dropped (account_relay::ApiKey): volatile writes the
+# compiler may not remove (f163c / c2f0b REVIEW-rusqlite-apikey L1). Already in the lock (argon2, aib-cloud-host).
+zeroize = "1.9.2"
 subtle = "2.6.1"
 # network: this computer's interface addresses for host_addr::own_addresses (hostmode r4 §2,
 # sandboxnet r6 §15.1; 3e53b 11-23). No new crate: Windows' `windows` gains IpHelper / WinSock.
@@ -78,7 +81,7 @@ http-body-util = "0.1.5"
 # net_allow tests: a second connection puts a revoked row straight back into the table, the
 # way a same-account AI could, to show holds refuses it (c2f0b REVIEW-netallow-wire L2a).
 # Tests only; aibd itself reaches the database only through aib-store.
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.41.1", features = ["bundled"] }
 tempfile = "3.27.0"
 tower = { version = "0.5.3", features = ["util"] }
 
@@ -86,6 +89,9 @@ tower = { version = "0.5.3", features = ["util"] }
 nix = { version = "0.31.3", features = ["signal", "process", "user", "fs"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# consent_run.rs: the owner-approval agent run by aibd (PLAN-consent-frontdoor r9): the 1.x queue,
+# the SIGN checks and the supervisor, already Rust (workspace crate, no new external crate)
+aib-consent = { path = "../aib-consent" }
 # Only for knife G1a (aibd.yml): it puts the libproc 0.15 child listing back to
 # prove the stale-errno bug. aibd itself lists through aib-sys. Do not drop it
 # as unused without removing that knife (043dd G1 N1).

@@ -692,11 +692,19 @@ fn owner_checked(_: &Path) -> Result<(), PolicyError> {
 /// pass itself off as another seat's.
 pub const SEAT_ENV: [&str; 3] = ["AIB_SEAT_ID", "AIB_PERSONA_UID", "AIB_PERSONA_SHA"];
 
+/// The env name a seat that took a terminal seat's place gets that seat's old code in (G1,
+/// c2f0b MAP-1x-to-2x 12-05): the 1.x commands it still runs (handoff, test, consent ask) name
+/// their seat by it. A label, as in 1.x, never proof of who the seat is. Only aibd sets it,
+/// from the move the owner's fingerprint recorded; a seat that was not moved never has it.
+pub const SEAT_CODE_ENV: &str = "AIB_SEAT_CODE";
+
 /// `name` is one of [`SEAT_ENV`] (case-insensitive on Windows, as env names are there).
 pub fn seat_owned(name: &str) -> bool {
     SEAT_ENV.iter().any(|s| env_name_eq(s, name))
         // S89-talk-1: the seat's own token is aibd's to give, never a request's
         || env_name_eq(crate::seat_token::ENV, name)
+        // G1: nor the old code of a moved seat
+        || env_name_eq(SEAT_CODE_ENV, name)
 }
 
 pub fn env_allowed<'a>(
@@ -837,6 +845,17 @@ mod tests {
         assert!(
             seat_owned("AIB_SEAT_TOKEN"),
             "reason: seat_token_env_from_request"
+        );
+        // G1: nor name itself a moved seat's old code, even when the policy lists the name
+        let listed = SessionPolicy {
+            programs: vec![],
+            env: vec![SEAT_CODE_ENV.to_owned()],
+            interpreters_ok: false,
+        };
+        assert_eq!(
+            env_allowed(&listed, [SEAT_CODE_ENV].into_iter()),
+            Err(Refused::Env),
+            "reason: seat_code_env_from_request"
         );
         assert!(env_allowed(&p, std::iter::empty()).is_ok());
     }

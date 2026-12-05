@@ -147,3 +147,7 @@ ws '    if still_answers {' \
 ws '     (This only keeps an AIB you are using from being closed by mistake; it is not an owner check.)";' \
    '     (This confirms it is you.)";' \
    a_running_aib_is_ended_after_enter_then_updated
+# WS32 (6770f 12-05, ebab8 pv17) an Enter alone, or any answer, ends a running AIB
+ws '    matches!(answer.trim(), "y" | "Y")' \
+   '    !answer.is_empty() || matches!(answer.trim(), "y" | "Y")' \
+   only_y_ends_a_running_aib
