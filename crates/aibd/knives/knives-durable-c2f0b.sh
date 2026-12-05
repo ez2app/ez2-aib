@@ -25,7 +25,9 @@ pg crates/aibd/src/install/update.rs '    crate::platform::replace_file(&tmp, ex
 # DR6 write_private_file (install record, passphrase record, pairing files) goes back to a plain rename
 pg crates/aibd/src/platform/mod.rs '    replace_file(&tmp, p)' '    std::fs::rename(&tmp, p)'
 # DR7 Windows setup's copy is not flushed
-pg crates/aibd/src/ctl.rs '        w.sync_all()' '        w.flush()'
+pg crates/aibd/src/ctl.rs $'        // the copy on the disk before setup hashes it again and renames it in\n        w.sync_all()' $'        // the copy on the disk before setup hashes it again and renames it in\n        w.flush()'
+# DR7b (08de5 12-03 no-window starter) the starter setup writes out is not flushed
+pg crates/aibd/src/ctl.rs $'        // on the disk before setup hashes it again and renames it in\n        w.sync_all()' $'        // on the disk before setup hashes it again and renames it in\n        w.flush()'
 # DR8 Windows setup's rename is a plain rename
 pg crates/aibd/src/ctl.rs '        crate::platform::rename_file(from, to).map_err(|e| e.to_string())' '        std::fs::rename(from, to).map_err(|e| e.to_string())'
 # DR9 update's new build is hashed before it is flushed

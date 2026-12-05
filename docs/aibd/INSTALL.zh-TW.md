@@ -18,7 +18,7 @@ aibd 是 AIB 背景服務的 Rust 版本。**這是預覽版**:跟 Python 版 `a
 ## macOS
 
 ```sh
-V=0.2.0-preview.15
+V=0.2.0-preview.16
 F=aibd-$V-aarch64-apple-darwin
 B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
 cd ~/Downloads \
@@ -37,7 +37,7 @@ cd ~/Downloads \
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$V = "0.2.0-preview.15"
+$V = "0.2.0-preview.16"
 $F = "aibd-$V-x86_64-pc-windows-msvc.exe"
 $B = "https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V"
 $D = "$env:LOCALAPPDATA\aibd"; New-Item -ItemType Directory -Force $D | Out-Null
@@ -55,8 +55,8 @@ if ($LASTEXITCODE -eq 0) { & "$D\aibd.exe" setup }
 ```
 整段一起貼上。檢查碼不一致時會停下並刪掉下載的檔案,不會執行。
 
-最後一步 `aibd setup` 會自己做完剩下的事,不用再打任何指令:把程式放到 `%LOCALAPPDATA%\AIB`、登入 Windows 時自動啟動、
-在桌面和開始功能表放「AIB」捷徑、在背景啟動、打開網頁。視窗會顯示一組配對碼(網頁上已經自動填好),照網頁的提示確認;網頁進得去之後再關掉這個黑色視窗,AIB 會繼續在背景跑。
+最後一步 `aibd setup` 會自己做完剩下的事,不用再打任何指令:把程式與無視窗啟動程式放到 `%LOCALAPPDATA%\AIB`、登入 Windows 時自動啟動、
+在桌面和開始功能表放「AIB」捷徑、在背景啟動(不開視窗)、打開網頁。你貼指令的這個視窗會顯示一組配對碼(網頁上已經自動填好),照網頁的提示確認;網頁進得去之後就可以關掉這個視窗,AIB 會繼續在背景跑。要關 AIB 就在頁面的設定面板按「結束 AIB」。
 之後要開 AIB 就點「AIB」捷徑。
 (電腦上已經有別的 `aib` 指令時不會另外放 `aib` 指令,用捷徑開。)請不要用「以系統管理員身分執行」。
 AIB 已在跑時,它會先問要不要結束舊的(按 Enter 才結束;開著的 AI 席會一起停,資料留著)。
@@ -68,6 +68,9 @@ AIB 已在跑時,它會先問要不要結束舊的(按 Enter 才結束;開著的
 它會列出你的平台、aibd 在這個平台能做什麼,以及每一個**還沒驗證**的部分(例如
 在 macOS 上沒辦法證明一整棵程序樹都乾淨停掉,所以那一列寫 `unverified`)。結束碼 0 代表沒有任何一列失敗;
 要依賴某個功能前,先看「還沒驗證」那幾行。
+
+在 Linux 容器裡跑時,啟動容器請加 `--init`(例如 `docker run --init …`)。容器的第一個行程不是 init 時(aibd 自己或一個 shell),
+停掉的席位留下的行程可能不會被清掉;`pid1_no_init` 那一列會這樣寫。
 
 ## 自動推進(macOS)
 
@@ -84,7 +87,7 @@ AIB 已在跑時,它會先問要不要結束舊的(按 Enter 才結束;開著的
 ```sh
 (
   set -e
-  V=0.2.0-preview.15
+  V=0.2.0-preview.16
   B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
   cd ~/Downloads && curl -fLO "$B/SHA256SUMS"
   for p in aib-drive aib-slice; do

@@ -20,6 +20,11 @@
 //!   only once every check passed ([`stage`]).
 //! - Not yet: the signed release manifest (U5, D1); until then the upgrade card says the file
 //!   matches GitHub's release and has no program signature (DESIGN r4, 3e53b).
+//! - TODO U3 (無終端機第 4 段, ebab8 21:42): on Windows the staged file is only aibd.exe, and the
+//!   no-window starter (aib-start.exe) rides inside it. Applying it must also put that starter in
+//!   place, as the setup does (winsetup `place_starter`), or the older starter stays beside the
+//!   new aibd (selfcheck `starter_installed` would say so). The test
+//!   `an_apply_handler_also_places_the_starter` turns red when an apply handler appears without it.
 
 use crate::update_check::{self, TAG_PREFIX};
 use serde_json::Value;
@@ -454,6 +459,49 @@ mod tests {
             asked: RefCell::new(Vec::new()),
         };
         (f, name)
+    }
+
+    /// 3e53b / ebab8 21:49: the U3 TODO above is not only words. Once any aibd source handles the
+    /// page's apply act, some source other than the setup must also call the starter placement.
+    /// (The names are split so this test does not match itself.)
+    #[test]
+    fn an_apply_handler_also_places_the_starter() {
+        let act = ["\"update", "_apply\""].concat();
+        let handlers = [
+            format!("{act} =>"),
+            format!("{act}) =>"),
+            ["fn update", "_apply("].concat(),
+        ];
+        let places = ["place", "_starter("].concat();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        let mut stack = vec![dir];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    files.push((p.clone(), std::fs::read_to_string(&p).unwrap()));
+                }
+            }
+        }
+        assert!(files.len() > 50, "reason: sources_found {}", files.len());
+        let handled: Vec<_> = files
+            .iter()
+            .filter(|(_, t)| handlers.iter().any(|h| t.contains(h.as_str())))
+            .map(|(p, _)| p.display().to_string())
+            .collect();
+        if handled.is_empty() {
+            return;
+        }
+        let placed = files
+            .iter()
+            .any(|(p, t)| !p.ends_with("winsetup.rs") && t.contains(places.as_str()));
+        assert!(
+            placed,
+            "reason: apply_without_starter {handled:?} handle the page's apply act, but nothing outside the setup places aib-start.exe (TODO U3 in update_stage.rs)"
+        );
     }
 
     #[test]

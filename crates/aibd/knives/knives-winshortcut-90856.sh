@@ -9,11 +9,11 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 sc() { python3 -I scripts/knife.py crates/aibd/src/winsetup.rs "$1" "$2" --expect-fail "winsetup::tests::$3" \
         -- cargo test -p aibd --locked --lib "winsetup::tests::$3"; }
 # SC1 uninstall removes somebody else's AIB.lnk too
-sc '            if shortcut_ours(&link, &p.exe, ops) {' \
+sc '            if shortcut_ours(&link, p, ops) {' \
    '            if !link.as_os_str().is_empty() {' \
    uninstall_removes_only_our_shortcuts
 # SC2 the setup writes over somebody else's AIB.lnk
-sc '        if ops.exists(&link) && !shortcut_ours(&link, &p.exe, ops) {' \
+sc '        if ops.exists(&link) && !shortcut_ours(&link, p, ops) {' \
    '        if ops.exists(&link) && link.as_os_str().is_empty() {' \
    somebody_elses_aib_shortcut_is_left_as_it_is
 # SC3 an AIB.lnk that is a link is written through
@@ -33,12 +33,12 @@ sc '    if !resident || !(ops.same_file(current, &p.exe) || from_aib()) {' \
    '    if (false && !resident) || !(ops.same_file(current, &p.exe) || from_aib()) {' \
    web_from_elsewhere_starts_nothing
 # SC7 the shortcut runs something other than the workbench line
-sc 'pub const SHORTCUT_ARGS: &str = "ctl web";' \
+sc 'pub const SHORTCUT_ARGS: &str = "";' \
    'pub const SHORTCUT_ARGS: &str = "web";' \
    the_setup_puts_aib_on_the_desktop_and_in_the_start_menu
 # SC8 (3e53b r1 #4) a shortcut is reported made without reading it back
-sc '                if read_back_ours {' \
-   '                if read_back_ours || !read_back_ours {' \
+sc '                if as_meant {' \
+   '                if as_meant || !as_meant {' \
    a_shortcut_is_checked_by_reading_it_back
 # SC9 (3e53b r1 wake #1) `ctl web` starts the path it was run from instead of the installed one
 sc '    start_and_wait(&p.exe, ops).map(|()| true)' \

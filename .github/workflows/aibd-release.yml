@@ -114,16 +114,28 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then h="$USERPROFILE"; else h="$HOME"; fi
           c="${CARGO_HOME:-$h/.cargo}"
           export RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=$h=/home --remap-path-prefix=$c=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/src"
+          # Windows (ebab8 12-03 15:06, f163c R1 / R2): aib-start.exe first, then aibd embeds it
+          # from AIB_START_EXE; build.rs stops a Windows release without it. Two builds, never a
+          # cargo inside build.rs. (Signing, if it ever comes: sign aib-start before aibd embeds it.)
+          bins="target/${TARGET}/release/aibd${EXE}"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cargo build --release --locked -p aib-start --target "$TARGET"
+            st="target/${TARGET}/release/aib-start.exe"
+            [ -f "$st" ] || { echo "::error::$st was not built"; exit 1; }
+            AIB_START_EXE="$(cygpath -w "$PWD/$st")"; export AIB_START_EXE
+            bins="$bins $st"
+          fi
           cargo build --release --locked -p aibd -p aib-fixture-tree --target "$TARGET"
-          bin="target/${TARGET}/release/aibd${EXE}"
-          [ -f "$bin" ] || { echo "::error::$bin was not built"; exit 1; }
-          # 0 = a path is in the file, 1 = none, anything else = could not tell: only 1 passes
-          r=0; grep -a -q -F -e "$h" -e "$c" -e "$GITHUB_WORKSPACE" "$bin" || r=$?
-          case $r in
-            1) ;;
-            0) echo "::error::a build machine path is in $bin"; exit 1 ;;
-            *) echo "::error::grep could not read $bin (rc $r)"; exit 1 ;;
-          esac
+          for bin in $bins; do
+            [ -f "$bin" ] || { echo "::error::$bin was not built"; exit 1; }
+            # 0 = a path is in the file, 1 = none, anything else = could not tell: only 1 passes
+            r=0; grep -a -q -F -e "$h" -e "$c" -e "$GITHUB_WORKSPACE" "$bin" || r=$?
+            case $r in
+              1) ;;
+              0) echo "::error::a build machine path is in $bin"; exit 1 ;;
+              *) echo "::error::grep could not read $bin (rc $r)"; exit 1 ;;
+            esac
+          done
       - name: package
         shell: bash
         run: |
@@ -131,6 +143,12 @@ jobs:
           name="aibd-${VERSION}-${TARGET}${EXE}"
           cp "target/${TARGET}/release/aibd${EXE}" "dist/${name}"
           echo "NAME=${name}" >> "$GITHUB_ENV"
+          # the starter aibd carries, shipped beside it so SHA256SUMS names it (3e53b / f163c 12-03)
+          if [ "$RUNNER_OS" = Windows ]; then
+            sname="aibd-starter-${VERSION}-${TARGET}.exe"
+            cp "target/${TARGET}/release/aib-start.exe" "dist/${sname}"
+            echo "STARTER=${sname}" >> "$GITHUB_ENV"
+          fi
           ls -l dist
       - name: smoke (--version, selfcheck)
         shell: bash
@@ -148,6 +166,13 @@ jobs:
           printf '%s' "$sc" | jq -e 'type == "array" and ([.[] | select(.name == "web_live")] | length == 1 and .[0].web_live == "false")' >/dev/null \
             || { echo "::error::$NAME: web_live is not exactly false (a web-live DEV build, or selfcheck changed shape); not shipped"; exit 1; }
           echo "web_live: false"
+          # Windows: the starter aibd carries is the one shipped beside it (real, same SHA-256)
+          if [ "$RUNNER_OS" = Windows ]; then
+            want=$(sha256sum "dist/${STARTER}" | cut -d' ' -f1)
+            printf '%s' "$sc" | jq -e --arg w "$want" '[.[] | select(.name == "starter")] | length == 1 and .[0].starter_kind == "real" and .[0].starter_sha256 == $w' >/dev/null \
+              || { echo "::error::$NAME does not carry ${STARTER} (${want}): $(printf '%s' "$sc" | jq -c '.[] | select(.name == "starter")')"; exit 1; }
+            echo "starter: real ${want}"
+          fi
       - name: API smoke (health / metrics / events, token, Host guard)
         shell: bash
         run: |
@@ -163,6 +188,13 @@ jobs:
         with:
           name: ${{ env.NAME }}
           path: dist/${{ env.NAME }}
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4   # Windows: the starter, an aibd-* file of the draft too
+        if: runner.os == 'Windows'
+        with:
+          name: ${{ env.STARTER }}
+          path: dist/${{ env.STARTER }}
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4   # for verify's sessions smoke; the name does not match draft's aibd-* pattern
@@ -292,6 +324,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       EXPECTED_FILES: "2"      # = build 矩陣的目標數;加 Intel / universal 時一起改
+      STARTER_FILES: "1"       # Windows 格另附的 aibd-starter(12-03 無終端機);不併進 EXPECTED_FILES,那是矩陣數
       TOOL_FILES: "4"          # preview.7:aib-drive + aib-slice × tools 矩陣的兩個目標
     steps:
       - uses: actions/checkout@v4
@@ -305,8 +338,11 @@ jobs:
       - name: SHA256SUMS
         run: |
           cd dist
-          n=$(ls aibd-* | wc -l)
+          # aibd per build target, and apart from them the starter the Windows cell ships (12-03)
+          n=$(find . -maxdepth 1 -name 'aibd-*' ! -name 'aibd-starter-*' | wc -l)
           [ "$n" -eq "$EXPECTED_FILES" ] || { echo "::error::expected $EXPECTED_FILES files, got $n"; ls -l; exit 1; }
+          s=$(find . -maxdepth 1 -name 'aibd-starter-*' | wc -l)
+          [ "$s" -eq "$STARTER_FILES" ] || { echo "::error::expected $STARTER_FILES aibd-starter file, got $s"; ls -l; exit 1; }
           sha256sum aibd-* > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/download-artifact@v4
@@ -350,7 +386,7 @@ jobs:
           done
           [ "$(printf '%s\n' "$ids" | grep -c .)" = 1 ] || { echo "::error::expected exactly one draft for $TAG, got: '$ids'"; exit 1; }
           got=$(gh api "repos/$GH_REPO/releases/$ids" --jq '"draft=\(.draft) tag=\(.tag_name) assets=\(.assets | length)"')
-          want="draft=true tag=$TAG assets=$((EXPECTED_FILES + 1))"
+          want="draft=true tag=$TAG assets=$((EXPECTED_FILES + STARTER_FILES + 1))"
           [ "$got" = "$want" ] || { echo "::error::release $ids reads back as '$got', want '$want'"; exit 1; }
           echo "draft release id: $ids ($got)"
           echo "release_id=$ids" >> "$GITHUB_OUTPUT"
@@ -372,7 +408,7 @@ jobs:
             printf '%s\n' "$names" | grep -qxF "$f" || { echo "::error::$f is not on draft $RID after upload"; exit 1; }
           done
           got=$(gh api "repos/$GH_REPO/releases/$RID" --jq '"draft=\(.draft) assets=\(.assets | length)"')
-          want="draft=true assets=$((EXPECTED_FILES + 1 + TOOL_FILES))"
+          want="draft=true assets=$((EXPECTED_FILES + STARTER_FILES + 1 + TOOL_FILES))"
           [ "$got" = "$want" ] || { echo "::error::draft $RID reads back as '$got', want '$want'"; exit 1; }
           echo "$got"
 
@@ -393,6 +429,7 @@ jobs:
       VERSION: ${{ needs.meta.outputs.version }}
       RID: ${{ needs.draft.outputs.release_id }}
       NAME: aibd-${{ needs.meta.outputs.version }}-${{ matrix.target }}${{ matrix.exe }}
+      STARTER: aibd-starter-${{ needs.meta.outputs.version }}-${{ matrix.target }}.exe
       EXE: ${{ matrix.exe }}
       PLAT: ${{ matrix.plat }}
       ARCH: ${{ matrix.arch }}
@@ -410,7 +447,9 @@ jobs:
           mkdir v && cd v
           # by release id + asset API (works for a draft; no tag lookup)
           gh api "repos/$GH_REPO/releases/$RID" --jq '"draft=\(.draft) assets=\(.assets | length)"'
-          for want in "$NAME" SHA256SUMS; do
+          wants="$NAME SHA256SUMS"
+          [ "$RUNNER_OS" = Windows ] && wants="$wants $STARTER"
+          for want in $wants; do
             aid=$(gh api "repos/$GH_REPO/releases/$RID/assets?per_page=100" --jq '.[] | [.id, .name] | @tsv' \
                     | awk -F'\t' -v n="$want" '$2 == n {print $1}')
             [ "$(printf '%s\n' "$aid" | grep -c .)" = 1 ] || { echo "::error::asset $want: expected one, got '$aid'"; exit 1; }
@@ -419,6 +458,9 @@ jobs:
           done
           grep " ${NAME}\$" SHA256SUMS > mine.sha
           [ -s mine.sha ] || { echo "::error::$NAME is not in SHA256SUMS"; exit 1; }
+          if [ "$RUNNER_OS" = Windows ]; then
+            grep " ${STARTER}\$" SHA256SUMS >> mine.sha || { echo "::error::$STARTER is not in SHA256SUMS"; exit 1; }
+          fi
           if command -v sha256sum >/dev/null; then sha256sum -c mine.sha; else shasum -a 256 -c mine.sha; fi
       - name: download aib-drive and aib-slice from the draft and check SHA256SUMS
         shell: bash
@@ -454,6 +496,14 @@ jobs:
           echo "--version: $out"
           [ "$out" = "aibd $VERSION $PLAT" ] || { echo "::error::--version printed '$out', want exactly 'aibd $VERSION $PLAT'"; exit 1; }
           if "./$NAME" selfcheck; then echo "selfcheck rc 0"; else rc=$?; echo "::error::uploaded $NAME selfcheck exited $rc"; exit 1; fi
+          # Windows: the aibd uploaded carries the starter uploaded beside it (checked against SHA256SUMS above)
+          if [ "$RUNNER_OS" = Windows ]; then
+            want=$(sha256sum "$STARTER" | cut -d' ' -f1)
+            sc=$("./$NAME" selfcheck --json) || { echo "::error::selfcheck --json failed"; exit 1; }
+            printf '%s' "$sc" | jq -e --arg w "$want" '[.[] | select(.name == "starter")] | length == 1 and .[0].starter_kind == "real" and .[0].starter_sha256 == $w' >/dev/null \
+              || { echo "::error::uploaded $NAME does not carry the uploaded $STARTER ($want)"; exit 1; }
+            echo "starter: real $want"
+          fi
           PY=$(command -v python3 || command -v python)
           if "$PY" -I ../scripts/aibd-api-smoke.py "./$NAME"; then echo "API smoke pass"; else rc=$?; echo "::error::uploaded $NAME API smoke rc $rc"; exit 1; fi
           # sessions:--require(定案 #19)— 端點不在就紅

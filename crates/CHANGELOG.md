@@ -5,6 +5,34 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+## 0.2.0-preview.16 — 2026-12-05
+
+- Windows, no console window: `aibd setup` writes the no-window starter `aib-start.exe` (embedded at
+  build, SHA-256 compared before and after) beside `aibd.exe`; the sign-in entry (`--signin`) and the
+  AIB shortcut start it; an older setup's entry / shortcut is moved, and one that reads back wrong
+  has the older one put back. The release ships `aibd-starter-<version>-<target>.exe` in SHA256SUMS
+  for comparison; selfcheck `starter` / `starter_installed` (read only, never through a link).
+- Page 「結束 AIB」: act `aib_quit` from the confirmed built-in page only (others refused, aibd keeps
+  running); health says quitting while aibd winds down; every AIB tab shows it ended. The settings
+  panel reads the last 50 lines of `aibd.log`, each line masked before the cut.
+- Pairing: a failed owner confirmation is reported to the browser that asked; a Windows shortcut
+  code is redeemed only after the browser pairing is checked; a pairing that timed out or ended
+  because a Windows Hello window is still open says so (four languages, plus where to look on
+  Windows); the waiting line's Windows hint is Chinese only; the two Hello prompts in real order;
+  the settings card says whether a fingerprint was used.
+- Repo settings changed: compared before the fingerprint; the refusal names what changed and the
+  page offers register-again with the repo filled in; used-up fingerprint windows stop the buttons
+  and say when.
+- Linux seat reaper (#910): each seat's top is aibd's reaper, a stop is observed clean and frees
+  the slot; the KILL round ends what is under the reaper first (`reaper_killed_with_children`);
+  selfcheck `seat_reaper` / `pid1_no_init`.
+- Bridge: a 1.x seat's letter to a seat moved into a dgrs web seat is judged as a dgrs sender when
+  four conditions hold.
+- macOS (Ez2 internal): the owner-approval agent is looked at after a restart; with the switch on,
+  one agreement reloads every AIB LaunchAgent not loaded.
+- `aib-xtask knife-baseline`; release-note errata for preview.13 / preview.14.
+- No migration: preview.15 data opens as is (still 0008).
+
 ## 0.2.0-preview.15 — 2026-12-04
 
 - Page, conversation times: 年-月-日 時:分:秒 with the year always, in this machine's own time zone

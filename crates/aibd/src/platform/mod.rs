@@ -14,6 +14,8 @@ pub mod lifecycle;
 #[cfg(target_os = "macos")]
 pub mod macos_codesign;
 #[cfg(target_os = "macos")]
+pub mod macos_consent;
+#[cfg(target_os = "macos")]
 pub mod macos_launchd;
 pub mod reaper;
 pub mod sddl;
@@ -129,6 +131,27 @@ pub fn system_curl() -> (PathBuf, &'static str) {
     #[cfg(not(windows))]
     {
         (PathBuf::from("/usr/bin/curl"), "/dev/null")
+    }
+}
+
+/// [`crate::consent_agent`] and [`crate::launch_agents`]: start looking after the owner-approval
+/// agent and Ez2's other agents (macOS only). `data` is aibd's data folder.
+pub fn consent_agent_start(data: &Path) {
+    #[cfg(target_os = "macos")]
+    macos_consent::start(data);
+    #[cfg(not(target_os = "macos"))]
+    let _ = data;
+}
+
+/// `aibd <tree>/src/cockpit/aib consent run-once` (macOS): become the 1.x approval runner.
+/// Elsewhere there is no such agent (rc 5).
+pub fn consent_runner(aib: &str) -> u8 {
+    #[cfg(target_os = "macos")]
+    return macos_consent::exec_runner(aib);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = aib;
+        5
     }
 }
 
@@ -484,8 +507,8 @@ mod tests {
             );
         }
         assert!(
-            srcs[3].1.contains("w.sync_all()"),
-            "ctl.rs: setup's copy is flushed"
+            srcs[3].1.matches("w.sync_all()").count() == 2,
+            "ctl.rs: setup's copy of aibd and the starter it writes out are both flushed"
         );
         assert!(
             code_of(include_str!("mod.rs")).contains(concat!("    replace_", "file(&tmp, p)")),

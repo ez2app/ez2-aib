@@ -74,6 +74,10 @@ pub const BREAKAWAY_FLAGS: u32 =
 /// Creation flags [`Job::spawn`] sets. They **replace** any
 /// `creation_flags` set on the `Command` before (std keeps one value).
 pub const SPAWN_FLAGS: u32 = CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP;
+// A seat shares aibd's console (hidden when aib-start starts aibd), which is how CTRL_BREAK
+// stops it gently: never its own console window (0x10) nor none at all (0x08). Checked on the
+// value, not the name, so a changed constant does not build (3e53b nowin seg1 N1).
+const _: () = assert!(SPAWN_FLAGS & (0x0000_0008 | 0x0000_0010) == 0);
 /// How often a pid list is retried with a larger buffer (same rule as
 /// [`crate::list::RETRIES`]).
 pub const RETRIES: usize = crate::list::RETRIES;

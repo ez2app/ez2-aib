@@ -4,6 +4,10 @@
 
 > **管理主機仍是預覽功能：請只交給它可以丟掉的測試容器，不要交正式站。**
 
+> **勘誤（12-04）**：下面「Claude 工作席讀不到 AIB 自己的資料夾」那條，結果對（工作席讀不到），原因只說對一半。Claude 工作席的讀檔工具本來就只能讀自己的工作夾；AIB 的憑證夾另外加進它的禁讀清單，是讓沙盒裡跑的指令也讀不到。
+>
+> **Erratum (12-04)**: the line below that a Claude work seat cannot read AIB's own credentials folder is right in its result (the seat cannot read it) but only half right in its reason. A Claude work seat's file tools can read only its own work folder in the first place; AIB's credentials folder is also put on its read-deny list so that commands run in the sandbox cannot read it either.
+
 ## 這一版改了什麼
 - **左上標題看得到版本、有新版會提醒**：
   - 滑鼠移到標題（或用鍵盤移過去）會顯示「目前版本」。

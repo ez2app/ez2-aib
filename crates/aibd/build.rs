@@ -56,8 +56,56 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+include!("src/starter_rule.rs");
+
+/// aib-start for a Windows aibd (ebab8 15:06; f163c R1 / R2; 3e53b 15:05 point 1): the bytes of
+/// `AIB_START_EXE` (aib-start.exe built first, `cargo build -p aib-start`) copied into
+/// `OUT_DIR/aib-start.exe`, its SHA-256 and kind given to the crate (`winstart::embedded`). A
+/// release for Windows without it stops here; another build embeds an empty stand-in that the
+/// setup refuses. Never a nested cargo here.
+fn starter() {
+    println!("cargo:rerun-if-env-changed=AIB_START_EXE");
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let profile = std::env::var("PROFILE").unwrap_or_default();
+    let asked = std::env::var_os("AIB_START_EXE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join("aib-start.exe");
+    let (bytes, kind) = match starter_rule(&os, &profile, asked.is_some()) {
+        StarterRule::NotWindows => return,
+        StarterRule::Refuse => panic!(
+            "AIB_START_EXE is not set: a release aibd for Windows must carry aib-start.exe \
+             (cargo build --release -p aib-start first, then AIB_START_EXE=<that exe>)"
+        ),
+        StarterRule::Empty => (Vec::new(), "none"),
+        StarterRule::Embed => {
+            let p = asked.unwrap_or_default();
+            println!("cargo:rerun-if-changed={}", p.display());
+            let b =
+                std::fs::read(&p).unwrap_or_else(|e| panic!("AIB_START_EXE {}: {e}", p.display()));
+            if !starter_looks_right(&b) {
+                panic!(
+                    "AIB_START_EXE {} is not a Windows program ({} bytes)",
+                    p.display(),
+                    b.len()
+                );
+            }
+            (b, "real")
+        }
+    };
+    std::fs::write(&out, &bytes).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+    let sha: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    println!("cargo:rustc-env=AIB_START_SHA256={sha}");
+    println!("cargo:rustc-env=AIB_START_KIND={kind}");
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=src/starter_rule.rs");
+    starter();
     println!("cargo:rerun-if-env-changed=AIBD_WEB_DIST");
     if std::env::var_os("CARGO_FEATURE_WEB").is_none() {
         // `X-Aibd-Build` = version + this (static_files::BUILD)

@@ -12,6 +12,11 @@ fn init_tracing() {
         .filter(|d| !d.is_empty())
         .map(std::path::PathBuf::from)
         .or_else(platform::default_data_dir);
+    // 3e53b REVIEW-win-no-console-plan-r0 M2: started with no window, aibd's stderr goes nowhere,
+    // so a panic is written to <data>/aibd.log too
+    if let Some(d) = data.clone() {
+        aibd::logfile::log_panics(d);
+    }
     match data.and_then(|d| aibd::logfile::open(&d)) {
         Some(f) => tracing_subscriber::fmt()
             .json()
@@ -96,6 +101,11 @@ fn main() -> ExitCode {
             return ExitCode::from(platform::check_tree::run_leaf());
         }
         [] => {}
+        // 6770f 12-04: the 1.x owner-approval agent's program is aibd (macOS login skipped
+        // /bin/bash); run as `aibd <tree>/src/cockpit/aib consent run-once`, hidden
+        [aib, "consent", "run-once"] if aibd::consent_agent::runner_path(&args).is_some() => {
+            return ExitCode::from(platform::consent_runner(aib));
+        }
         // DESIGN-gh-token-card L1: the one-shot credential helper a push's git runs (hidden)
         ["git-cred", rest @ ..] => return aibd::git_cred::main(rest),
         // account-relay M2: a Claude API key account seat's apiKeyHelper (hidden)
@@ -275,6 +285,13 @@ async fn run() -> ExitCode {
     if let Some(exe) = platform::reaper::own_exe() {
         platform::reaper::use_exe(exe);
     }
+    // pv16 (3e53b RULING-pv16-orphans 題 3 甲): said once at start; nothing else changes
+    #[cfg(target_os = "linux")]
+    if std::process::id() == 1 {
+        tracing::warn!(
+            "aibd is PID 1 with no init: what stopped seats leave behind is never reaped; start the container with --init"
+        );
+    }
     let cfg = match Config::from_lookup(|k| std::env::var(k).ok(), platform::default_data_dir()) {
         Ok(c) => c,
         Err(e) => {
@@ -352,6 +369,39 @@ fn selfcheck(json: bool) -> ExitCode {
         std::env::consts::OS,
     ));
     rows.push(aibd::selfcheck::web_live_row(aibd::static_files::WEB_LIVE));
+    // pv16 (3e53b RULING-pv16-orphans 題 2 / 3 甲): after the check tree above, since the
+    // probe makes this process the child subreaper
+    #[cfg(target_os = "linux")]
+    let reaper_probe = Some(platform::reaper::probe());
+    #[cfg(not(target_os = "linux"))]
+    let reaper_probe = None;
+    rows.push(aibd::selfcheck::seat_reaper_row(
+        std::env::consts::OS,
+        reaper_probe,
+    ));
+    rows.push(aibd::selfcheck::pid1_row(
+        std::env::consts::OS,
+        std::fs::read_to_string("/proc/1/comm").ok().as_deref(),
+    ));
+    rows.push(aibd::selfcheck::starter_row(
+        &aibd::winstart::embedded(),
+        cfg!(windows),
+    ));
+    // the starter beside the installed aibd.exe, read only (第 4 段 third commit): off Windows
+    // nothing is read
+    let on_disk = if cfg!(windows) {
+        match ctl::local_app_data().and_then(|d| aibd::winsetup::places(Some(&d)).ok()) {
+            Some(p) => aibd::selfcheck::read_installed(&p.start),
+            None => aibd::selfcheck::OnDisk::Unknown,
+        }
+    } else {
+        aibd::selfcheck::OnDisk::Unknown
+    };
+    rows.push(aibd::selfcheck::starter_installed_row(
+        &aibd::winstart::embedded(),
+        &on_disk,
+        cfg!(windows),
+    ));
     if json {
         println!("{}", aibd::selfcheck::render_json(&rows));
     } else {

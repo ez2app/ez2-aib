@@ -4,6 +4,10 @@
 
 > **管理主機與管理網站仍是預覽功能：請只交給可以丟掉的測試站與測試容器，不要交正式站。**
 
+> **勘誤（12-04）**：下面「永久刪除……即將開放、按不了」「永久刪除站……開關關著」兩處寫錯。這一版的永久刪除沒有關：已封存且已停機的站，主機回報可以刪時，網站列會出現能按的「永久刪除」鈕（要打完整網域、通過本人驗證才送出），主機端也已開放。自有網域上線那句不變，確實關著。
+>
+> **Erratum (12-04)**: the two lines below saying permanent removal is "drawn as not yet open" and "switched off" are wrong. In this version permanent removal is not switched off: on an archived and stopped site, when the host answers that it can be removed, the site row shows a 「永久刪除」 (permanent removal) button you can press (you type the whole domain and pass the owner check before anything is sent), and the host side is open too. The own-domain go-live line stands: that one is switched off.
+
 ## 這一版改了什麼
 - **在主機卡上自己開站、封存站（Ez2 代管客戶用）**：
   - 主機卡的網站頁多了「＋ 新增網站」：填網域 → 先看計畫（會寫出要做哪些事、DNS 由誰設）→ 按一次本人驗證（Mac 指紋 / Windows Hello）才真的開。

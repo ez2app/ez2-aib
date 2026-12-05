@@ -13,9 +13,11 @@
 //!    no key made, nothing kept, the pair-key folder not read. Not usable ⇒ the setup goes on
 //!    (B3) and what needs the owner stays closed; the line keeps the code and the HRESULT, and
 //!    only a machine without Windows Hello is told to set a PIN ([`hello_not_ready_how`]);
-//! 3. the sign-in entry: current user's Run value `AIB` = the quoted path, nothing else (no
-//!    flags, no environment: the Windows defaults are aibd's own). A value of that name that is
-//!    not ours is left alone and the setup stops; what was written is read back and compared;
+//! 3. the sign-in entry: current user's Run value `AIB` = the quoted no-window starter and
+//!    `--signin`, nothing else (無終端機第 4 段: no console window at sign-in). The value an older
+//!    setup wrote (the quoted aibd.exe alone) is ours too and is replaced; a value of that name
+//!    that is neither is left alone and the setup stops; what was written is read back and
+//!    compared;
 //! 4. start the installed aibd in the background unless one answers, and wait for
 //!    `/api/v1/health` (at most [`HEALTH_WAIT`]);
 //! 5. open the page the way `aibd ctl web` does.
@@ -121,11 +123,16 @@ pub struct Places {
     pub aib: PathBuf,
     pub aib_new: PathBuf,
     pub path_note: PathBuf,
+    /// `aib-start.exe` beside aibd.exe (the no-window starter, [`crate::winstart`]).
+    pub start: PathBuf,
+    /// Where it is written before it is moved in.
+    pub start_new: PathBuf,
 }
 
 /// `<local app data>\AIB\aibd.exe` (+ `.new` / `.prev` beside it); the folder must be given and
-/// absolute. It comes from the `LOCALAPPDATA` environment variable (3e53b N3): the user's own
-/// setting, like everything else here; a folder that is a link is refused in step 0.
+/// absolute. The binary gives the folder the OS reports (FOLDERID_LocalAppData), the one the
+/// no-window starter starts aibd from (無終端機第 4 段; before, the LOCALAPPDATA environment
+/// variable, 3e53b N3); a folder that is a link is refused in step 0.
 pub fn places(local_app_data: Option<&OsStr>) -> Result<Places, String> {
     let base = local_app_data
         .filter(|v| !v.is_empty())
@@ -145,6 +152,8 @@ pub fn places(local_app_data: Option<&OsStr>) -> Result<Places, String> {
         aib: dir.join(AIB_EXE),
         aib_new: dir.join(format!("{AIB_EXE}.new")),
         path_note: dir.join(PATH_NOTE),
+        start: dir.join(crate::winstart::NAME),
+        start_new: dir.join(format!("{}.new", crate::winstart::NAME)),
         base,
         dir,
         exe,
@@ -229,23 +238,35 @@ pub trait Ops {
     fn note_read(&self, p: &Path) -> Option<String>;
     /// Write that file.
     fn note_write(&self, p: &Path, text: &str) -> Result<(), String>;
+    /// The no-window starter this aibd carries ([`crate::winstart::embedded`]).
+    fn starter(&self) -> crate::winstart::Starter;
+    /// Write `bytes` to a NEW file `to` (fails if `to` exists), flushed; the SHA-256 (hex) of
+    /// what was written.
+    fn write_new(&self, to: &Path, bytes: &[u8]) -> Result<String, String>;
 }
 
 /// The shortcut's file name, on the desktop and in the Start menu.
 pub const SHORTCUT: &str = "AIB.lnk";
-/// What the shortcut runs after the installed aibd.exe: open the workbench.
-pub const SHORTCUT_ARGS: &str = "ctl web";
+/// What the shortcut gives the no-window starter: nothing (it runs `aibd.exe ctl web` itself,
+/// with no window; 無終端機第 4 段).
+pub const SHORTCUT_ARGS: &str = "";
+/// What an older setup's shortcut ran after the installed aibd.exe (a console window): still
+/// ours, so an upgrade replaces it and the uninstall removes it.
+pub const SHORTCUT_ARGS_BEFORE: &str = "ctl web";
 
-/// Is `link` the setup's own shortcut: not a link itself, readable, pointing at `exe` (case
-/// aside, Windows paths) with [`SHORTCUT_ARGS`]? Anything else is somebody else's.
-fn shortcut_ours(link: &Path, exe: &Path, ops: &dyn Ops) -> bool {
+/// Is `link` the setup's own shortcut: not a link itself, readable, pointing at the starter with
+/// [`SHORTCUT_ARGS`] or, an older setup's, at aibd.exe with [`SHORTCUT_ARGS_BEFORE`] (case aside,
+/// Windows paths)? Anything else is somebody else's.
+fn shortcut_ours(link: &Path, p: &Places, ops: &dyn Ops) -> bool {
     if ops.is_link(link) {
         return false;
     }
     let same = |a: &Path, b: &Path| {
         a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
     };
-    matches!(ops.shortcut_read(link), Ok((t, a)) if same(&t, exe) && a == SHORTCUT_ARGS)
+    matches!(ops.shortcut_read(link), Ok((t, a))
+        if (same(&t, &p.start) && a == SHORTCUT_ARGS)
+            || (same(&t, &p.exe) && a == SHORTCUT_ARGS_BEFORE))
 }
 
 /// Step 3 (ebab8 11-26 12:20): an "AIB" shortcut on the desktop and in the Start menu that
@@ -259,17 +280,17 @@ fn shortcuts(p: &Places, ops: &dyn Ops, say: &mut dyn FnMut(&str)) {
             return;
         }
     };
-    // the target is the installed aibd.exe only: a plain file, never a link (3e53b r1 #2)
-    if ops.is_link(&p.exe) || !ops.exists(&p.exe) {
+    // the target is the installed starter only: a plain file, never a link (3e53b r1 #2)
+    if ops.is_link(&p.start) || !ops.exists(&p.start) {
         say(&format!(
             "3/5 no AIB shortcut: {} is not a plain file",
-            p.exe.display()
+            p.start.display()
         ));
         return;
     }
     for d in dirs {
         let link = d.join(SHORTCUT);
-        if ops.exists(&link) && !shortcut_ours(&link, &p.exe, ops) {
+        if ops.exists(&link) && !shortcut_ours(&link, p, ops) {
             say(&format!(
                 "3/5 {} is somebody else's; left as it is",
                 link.display()
@@ -278,10 +299,15 @@ fn shortcuts(p: &Places, ops: &dyn Ops, say: &mut dyn FnMut(&str)) {
         }
         // written ⇒ read back: only target + arguments as meant count (3e53b r1 #4)
         let made = ops
-            .shortcut_make(&link, &p.exe, SHORTCUT_ARGS)
+            .shortcut_make(&link, &p.start, SHORTCUT_ARGS)
             .and_then(|()| {
-                let read_back_ours = shortcut_ours(&link, &p.exe, ops);
-                if read_back_ours {
+                let read_back = ops.shortcut_read(&link);
+                let as_meant = !ops.is_link(&link)
+                    && matches!(&read_back, Ok((t, a))
+                        if t.to_string_lossy().to_lowercase()
+                            == p.start.to_string_lossy().to_lowercase()
+                            && a == SHORTCUT_ARGS);
+                if as_meant {
                     Ok(())
                 } else {
                     Err("it does not read back as written".to_string())
@@ -517,9 +543,35 @@ pub struct Done {
     pub already_running: bool,
 }
 
-/// The Run value the setup writes for `p`: the quoted path and nothing else.
+/// The two commands the setup writes for `p`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Commands {
+    /// The Run value: the quoted no-window starter and `--signin` (無終端機第 4 段).
+    pub run: String,
+    /// The quoted installed aibd.exe: what an older setup wrote as the Run value (still ours,
+    /// replaced on upgrade), and what Settings > Apps runs with `setup --uninstall`.
+    pub exe: String,
+}
+
+impl Commands {
+    /// Is the Run value `v` one this setup wrote, now or before?
+    pub fn run_ours(&self, v: &str) -> bool {
+        v == self.run || v == self.exe
+    }
+}
+
+/// [`Commands`] for `p`.
+pub fn commands(p: &Places) -> Result<Commands, String> {
+    let start = aib_sys::winrun::quoted(&p.start.to_string_lossy())?;
+    Ok(Commands {
+        run: format!("{start} {}", crate::winstart::SIGNIN),
+        exe: aib_sys::winrun::quoted(&p.exe.to_string_lossy())?,
+    })
+}
+
+/// The Run value the setup writes for `p` ([`Commands::run`]).
 pub fn run_command(p: &Places) -> Result<String, String> {
-    aib_sys::winrun::quoted(&p.exe.to_string_lossy())
+    commands(p).map(|c| c.run)
 }
 
 /// Step 0: elevated, or a link / junction on the way ⇒ the reason to stop.
@@ -527,7 +579,15 @@ fn check(p: &Places, ops: &dyn Ops) -> Result<(), String> {
     if ops.elevated()? {
         return Err("installer_elevated: started as administrator; double-click it as yourself (not \"Run as administrator\")".into());
     }
-    for layer in [&p.base, &p.dir, &p.exe, &p.prev, &p.new] {
+    for layer in [
+        &p.base,
+        &p.dir,
+        &p.exe,
+        &p.prev,
+        &p.new,
+        &p.start,
+        &p.start_new,
+    ] {
         if ops.is_link(layer) {
             return Err(format!(
                 "installer_path_redirected: {} is a link or junction; not installing there",
@@ -598,25 +658,78 @@ fn place(p: &Places, current: &Path, ops: &dyn Ops) -> Result<String, String> {
     Ok(want)
 }
 
-/// Step 3: the Run value, ours or none before, read back after.
-fn sign_in_entry(command: &str, ops: &dyn Ops) -> Result<(), String> {
-    if let Some(v) = ops.run_get(RUN_NAME)? {
-        if v != command {
+/// Step 1b: the no-window starter beside aibd.exe (ebab8 15:06; 3e53b 15:05 point 1–2): the
+/// bytes this aibd carries, checked ([`crate::winstart::usable`]), written to `aib-start.exe.new`
+/// and read back, moved in, and read back again; each SHA-256 must be the one fixed at build.
+/// One already there with that SHA-256 is left as it is. Never through a link (step 0).
+fn place_starter(p: &Places, ops: &dyn Ops) -> Result<String, String> {
+    let s = ops.starter();
+    crate::winstart::usable(&s)?;
+    let want = s.sha256.to_ascii_lowercase();
+    if ops.exists(&p.start) && ops.hash(&p.start)? == want {
+        return Ok(want);
+    }
+    ops.remove(&p.start_new);
+    let wrote = ops.write_new(&p.start_new, s.bytes)?;
+    let got = ops.hash(&p.start_new)?;
+    if wrote != want || got != want {
+        ops.remove(&p.start_new);
+        return Err(format!(
+            "installer_starter_mismatch: {} reads {got}, not the {want} fixed at build; not placed",
+            p.start_new.display()
+        ));
+    }
+    ops.rename(&p.start_new, &p.start)
+        .map_err(|e| format!("moving {} in place: {e}", crate::winstart::NAME))?;
+    let back = ops.hash(&p.start)?;
+    if back != want {
+        return Err(format!(
+            "installer_starter_mismatch: {} reads {back} after it was moved in, not {want}",
+            p.start.display()
+        ));
+    }
+    Ok(want)
+}
+
+/// Step 3's error when the new Run value read back wrong and the older one was put back.
+const PUT_BACK: &str = "installer_run_mismatch: the sign-in entry did not read back as written; the older entry (aibd.exe) was put back";
+
+/// Step 3: the Run value, ours (now or an older setup's, 3e53b L1) or none before, read back
+/// after. `Ok(true)` when an older setup's value (aibd.exe with its console) was replaced.
+fn sign_in_entry(c: &Commands, ops: &dyn Ops) -> Result<bool, String> {
+    let before = ops.run_get(RUN_NAME)?;
+    if let Some(v) = &before {
+        if !c.run_ours(v) {
+            // 3e53b / c2f0b N on 0cca90625c: an AIB set up from another LocalAppData folder, or
+            // by a setup from before or after this one, also lands here; say what to do then
             return Err(format!(
-                "installer_run_foreign: there is already a sign-in entry named {RUN_NAME} ({v}); left as it is, not installing over it"
+                "installer_run_foreign: there is already a sign-in entry named {RUN_NAME} ({v}); left as it is, not installing over it. If that is an AIB set up in another folder or by another version, uninstall that one first (Settings > Apps, or its aibd.exe setup --uninstall), then run this setup again"
             ));
         }
     }
-    ops.run_set(RUN_NAME, command)
+    let replaced = before.as_deref() == Some(c.exe.as_str());
+    ops.run_set(RUN_NAME, &c.run)
         .map_err(|e| format!("could not write the sign-in entry: {e}"))?;
-    if ops.run_get(RUN_NAME)?.as_deref() != Some(command) {
-        let _ = ops.run_delete_if(RUN_NAME, command);
+    if ops.run_get(RUN_NAME)?.as_deref() != Some(c.run.as_str()) {
+        let _ = ops.run_delete_if(RUN_NAME, &c.run);
+        // the older entry still started AIB: put it back rather than leave none, and read that
+        // back too (c2f0b L1 on 0cca90625c)
+        if replaced {
+            let _ = ops.run_set(RUN_NAME, &c.exe);
+            return Err(match ops.run_get(RUN_NAME) {
+                Ok(Some(v)) if v == c.exe => PUT_BACK.to_owned(),
+                got => format!(
+                    "installer_run_mismatch: the sign-in entry did not read back as written, and putting the older entry back read back as {got:?}, not {}; left as it is. Running this setup again would stop at that entry: uninstall first (Settings > Apps, or aibd.exe setup --uninstall), or delete the sign-in entry AIB, then run this setup again",
+                    c.exe
+                ),
+            });
+        }
         return Err(
             "installer_run_mismatch: the sign-in entry did not read back as written; removed"
                 .into(),
         );
     }
-    Ok(())
+    Ok(replaced)
 }
 
 /// Run the setup from `current` (this program) into `p`. Every step says one line through
@@ -627,20 +740,21 @@ pub fn run(
     ops: &dyn Ops,
     say: &mut dyn FnMut(&str),
 ) -> Result<Done, String> {
-    run_with(p, current, ops, &run_command(p)?, say)
+    run_with(p, current, ops, &commands(p)?, say)
 }
 
-/// [`run`] with the Run command given (tests off Windows have no `X:\` path to quote).
+/// [`run`] with the commands given (tests off Windows have no `X:\` path to quote).
 fn run_with(
     p: &Places,
     current: &Path,
     ops: &dyn Ops,
-    command: &str,
+    c: &Commands,
     say: &mut dyn FnMut(&str),
 ) -> Result<Done, String> {
     let mut done = Done::default();
-    // 0. checks
+    // 0. checks; an aibd without its no-window starter installs nothing (ebab8 15:06, f163c R1)
     check(p, ops)?;
+    crate::winstart::usable(&ops.starter())?;
     // 1. the program
     if ops.same_file(current, &p.exe) {
         say(&format!("1/5 already in {}", p.exe.display()));
@@ -652,6 +766,12 @@ fn run_with(
         ));
         done.sha256 = Some(sha);
     }
+    // 1b. the no-window starter, before the sign-in entry is touched
+    let start_sha = place_starter(p, ops)?;
+    say(&format!(
+        "1/5 {} in place (SHA-256 {start_sha})",
+        crate::winstart::NAME
+    ));
     // 2. Windows Hello (B2, Andy 11-26 10:1x; DECISION-win-hello-fallback-3e53b-1126): no key is
     //    made; AIB asks for Hello at each action that needs the owner. Not set up ⇒ the setup
     //    goes on and those actions stay closed (B3) until a PIN is set; no reinstall needed.
@@ -663,9 +783,15 @@ fn run_with(
         )),
     }
     // 3. start at sign-in
-    sign_in_entry(command, ops)?;
-    say(&format!("3/5 starts at sign-in: {RUN_NAME} = {command}"));
-    if let Err(e) = settings_entry(p, command, ops) {
+    if sign_in_entry(c, ops)? {
+        say(&format!(
+            "3/5 starts at sign-in with no window now: {RUN_NAME} = {} (was {})",
+            c.run, c.exe
+        ));
+    } else {
+        say(&format!("3/5 starts at sign-in: {RUN_NAME} = {}", c.run));
+    }
+    if let Err(e) = settings_entry(p, &c.exe, ops) {
         say(&format!("3/5 not listed in Settings > Apps: {e}"));
     }
     shortcuts(p, ops, say);
@@ -778,19 +904,19 @@ pub fn wake(p: &Places, current: &Path, resident: bool, ops: &dyn Ops) -> Result
 /// Settings entry when they are ours, and the program files when AIB is not running. The data
 /// folder always stays (deleting data needs Hello: not in this slice).
 pub fn uninstall(p: &Places, ops: &dyn Ops, say: &mut dyn FnMut(&str)) -> Result<(), String> {
-    uninstall_with(p, ops, &run_command(p)?, say)
+    uninstall_with(p, ops, &commands(p)?, say)
 }
 
 fn uninstall_with(
     p: &Places,
     ops: &dyn Ops,
-    command: &str,
+    c: &Commands,
     say: &mut dyn FnMut(&str),
 ) -> Result<(), String> {
     check(p, ops)?;
     match ops.run_get(RUN_NAME)? {
-        Some(v) if v == command => {
-            ops.run_delete_if(RUN_NAME, command)?;
+        Some(v) if c.run_ours(&v) => {
+            ops.run_delete_if(RUN_NAME, &v)?;
             say(&format!("removed the sign-in entry {RUN_NAME}"));
         }
         Some(v) => say(&format!(
@@ -798,7 +924,7 @@ fn uninstall_with(
         )),
         None => say(&format!("no sign-in entry {RUN_NAME}")),
     }
-    let ours = uninstall_command(command);
+    let ours = uninstall_command(&c.exe);
     let listed_ours = ops.settings_get("UninstallString")?.as_deref() == Some(ours.as_str());
     if listed_ours {
         for name in aib_sys::winrun::UNINSTALL_NAMES {
@@ -814,7 +940,7 @@ fn uninstall_with(
             if !ops.exists(&link) {
                 continue;
             }
-            if shortcut_ours(&link, &p.exe, ops) {
+            if shortcut_ours(&link, p, ops) {
                 ops.remove(&link);
                 say(&format!("removed the shortcut {}", link.display()));
             } else {
@@ -848,12 +974,13 @@ fn uninstall_with(
             }
         }
         ops.remove(&p.aib_new);
-        for f in [&p.exe, &p.prev, &p.new] {
+        // the starter is ours by its name in our folder (a link there was refused in step 0)
+        for f in [&p.exe, &p.prev, &p.new, &p.start, &p.start_new] {
             ops.remove(f);
         }
         // 3e53b REVIEW-winsetup-w2 L1: Windows does not delete a running program (Settings runs
         // this very aibd.exe), so what is left is looked at again and said as it is
-        let left: Vec<String> = [&p.exe, &p.prev, &p.new]
+        let left: Vec<String> = [&p.exe, &p.prev, &p.new, &p.start]
             .into_iter()
             .filter(|f| ops.exists(f))
             .map(|f| f.display().to_string())
@@ -938,6 +1065,15 @@ mod tests {
     use std::collections::BTreeMap;
 
     const CMD: &str = r#""C:\Users\A B\AppData\Local\AIB\aibd.exe""#;
+    /// The Run value 無終端機第 4 段 writes: the quoted starter and --signin.
+    const START_CMD: &str = r#""C:\Users\A B\AppData\Local\AIB\aib-start.exe" --signin"#;
+
+    fn cmds() -> Commands {
+        Commands {
+            run: START_CMD.into(),
+            exe: CMD.into(),
+        }
+    }
 
     #[derive(Default)]
     struct Fake {
@@ -950,6 +1086,8 @@ mod tests {
         disk_sha: Option<String>,
         run: RefCell<BTreeMap<String, String>>,
         run_mangle: bool,
+        /// run_set changes only the starter's value on its way in (the put-back reads true).
+        run_mangle_starter: bool,
         settings: RefCell<BTreeMap<String, String>>,
         stuck: Vec<PathBuf>,
         bad_rename: Option<PathBuf>,
@@ -969,6 +1107,25 @@ mod tests {
         user_path: RefCell<Option<(String, PathKind)>>,
         path_changes: RefCell<usize>,
         notes: RefCell<BTreeMap<PathBuf, String>>,
+        /// The starter carried is the empty stand-in of a debug build.
+        no_starter: bool,
+        /// write_new writes other bytes than it was given.
+        starter_garbled: bool,
+        /// Files written by write_new, by their SHA-256 (moved along by rename).
+        written: RefCell<BTreeMap<PathBuf, String>>,
+    }
+
+    const fn program() -> [u8; 2048] {
+        let mut a = [0u8; 2048];
+        a[0] = b'M';
+        a[1] = b'Z';
+        a
+    }
+    /// The stand-in starter's bytes.
+    static PROGRAM: [u8; 2048] = program();
+    fn program_sha() -> &'static str {
+        static SHA: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        SHA.get_or_init(|| crate::winstart::sha256_hex(&PROGRAM))
     }
 
     impl Fake {
@@ -1002,6 +1159,9 @@ mod tests {
             Ok(self.copy_sha.clone().unwrap_or_else(|| "aa".into()))
         }
         fn hash(&self, p: &Path) -> Result<String, String> {
+            if let Some(h) = self.written.borrow().get(p) {
+                return Ok(h.clone());
+            }
             if let Some(h) = self.hashes.get(p) {
                 return Ok(h.clone());
             }
@@ -1025,6 +1185,10 @@ mod tests {
             let mut f = self.files.borrow_mut();
             f.retain(|x| x != from && x != to);
             f.push(to.to_path_buf());
+            let mut w = self.written.borrow_mut();
+            if let Some(h) = w.remove(from) {
+                w.insert(to.to_path_buf(), h);
+            }
             Ok(())
         }
         fn hello_ready(&self) -> Result<(), String> {
@@ -1036,7 +1200,8 @@ mod tests {
         }
         fn run_set(&self, name: &str, command: &str) -> Result<(), String> {
             self.log(format!("run {name}={command}"));
-            let v = if self.run_mangle {
+            let v = if self.run_mangle || (self.run_mangle_starter && command.contains("aib-start"))
+            {
                 format!("{command} x")
             } else {
                 command.to_string()
@@ -1163,6 +1328,35 @@ mod tests {
             self.notes.borrow_mut().insert(p.to_path_buf(), t.into());
             Ok(())
         }
+        fn starter(&self) -> crate::winstart::Starter {
+            if self.no_starter {
+                return crate::winstart::Starter {
+                    bytes: &[],
+                    sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                    kind: "none",
+                };
+            }
+            crate::winstart::Starter {
+                bytes: &PROGRAM,
+                sha256: program_sha(),
+                kind: crate::winstart::KIND_REAL,
+            }
+        }
+        fn write_new(&self, to: &Path, bytes: &[u8]) -> Result<String, String> {
+            self.log(format!("write {}", to.display()));
+            if self.exists(to) {
+                return Err("exists".into());
+            }
+            self.files.borrow_mut().push(to.to_path_buf());
+            let sha = crate::winstart::sha256_hex(bytes);
+            let on_disk = if self.starter_garbled {
+                "garbled".to_string()
+            } else {
+                sha.clone()
+            };
+            self.written.borrow_mut().insert(to.to_path_buf(), on_disk);
+            Ok(sha)
+        }
     }
 
     fn here() -> Places {
@@ -1176,9 +1370,15 @@ mod tests {
 
     fn go(f: &Fake) -> (Result<Done, String>, Vec<String>) {
         let mut lines = Vec::new();
-        let r = run_with(&here(), Path::new("dl/AIB-Setup.exe"), f, CMD, &mut |l| {
-            lines.push(l.to_string());
-        });
+        let r = run_with(
+            &here(),
+            Path::new("dl/AIB-Setup.exe"),
+            f,
+            &cmds(),
+            &mut |l| {
+                lines.push(l.to_string());
+            },
+        );
         (r, lines)
     }
 
@@ -1203,8 +1403,10 @@ mod tests {
             vec![
                 format!("copy dl/AIB-Setup.exe {}", p.new.display()),
                 format!("rename {} {}", p.new.display(), p.exe.display()),
+                format!("write {}", p.start_new.display()),
+                format!("rename {} {}", p.start_new.display(), p.start.display()),
                 "hello".to_string(),
-                format!("run AIB={CMD}"),
+                format!("run AIB={START_CMD}"),
                 format!("lnk {}", Path::new("desk").join(SHORTCUT).display()),
                 format!("lnk {}", Path::new("menu").join(SHORTCUT).display()),
                 format!("copy {} {}", p.exe.display(), p.aib_new.display()),
@@ -1216,8 +1418,113 @@ mod tests {
             ],
             "reason: order"
         );
-        // one line per step, plus one per shortcut and two for aib
-        assert_eq!(lines.len(), 9, "reason: one line per step {lines:?}");
+        // one line per step, plus one for the starter, one per shortcut and two for aib
+        assert_eq!(lines.len(), 10, "reason: one line per step {lines:?}");
+    }
+
+    /// ebab8 15:06 / f163c R1 / 3e53b 15:05 point 1: an aibd without its no-window starter
+    /// (the empty stand-in of a debug build) installs nothing: no copy, no Run value.
+    #[test]
+    fn an_aibd_without_its_starter_installs_nothing() {
+        let f = Fake {
+            no_starter: true,
+            healthy_after: Some(3),
+            ..Fake::default()
+        };
+        let (r, lines) = go(&f);
+        let e = r.unwrap_err();
+        assert!(e.starts_with("installer_no_starter"), "reason: refused {e}");
+        assert!(
+            f.calls.borrow().is_empty(),
+            "reason: nothing_done {:?}",
+            f.calls.borrow()
+        );
+        assert!(f.run.borrow().is_empty(), "reason: no_run_value");
+        assert!(lines.is_empty(), "reason: no_step_said {lines:?}");
+    }
+
+    /// A starter that does not read back as the bytes fixed at build is not moved in, and the
+    /// sign-in entry is not touched.
+    #[test]
+    fn a_starter_that_reads_back_wrong_is_not_moved_in_and_the_run_value_is_left() {
+        let p = here();
+        let f = Fake {
+            starter_garbled: true,
+            healthy_after: Some(3),
+            ..Fake::default()
+        };
+        let (r, _) = go(&f);
+        let e = r.unwrap_err();
+        assert!(
+            e.starts_with("installer_starter_mismatch"),
+            "reason: refused {e}"
+        );
+        assert!(!f.exists(&p.start), "reason: not_moved_in");
+        assert!(!f.exists(&p.start_new), "reason: new_removed");
+        assert!(f.run.borrow().is_empty(), "reason: no_run_value");
+        assert!(!f.has("hello"), "reason: stopped_before_step_2");
+    }
+
+    /// The starter already there with the SHA-256 fixed at build is left as it is; one with
+    /// other bytes is replaced.
+    #[test]
+    fn the_starter_is_written_only_when_it_is_not_already_the_right_one() {
+        let p = here();
+        let mut hashes = BTreeMap::new();
+        hashes.insert(p.start.clone(), program_sha().to_string());
+        let f = Fake {
+            healthy_after: Some(3),
+            files: RefCell::new(vec![p.start.clone()]),
+            hashes,
+            ..Fake::default()
+        };
+        let (r, lines) = go(&f);
+        assert!(r.is_ok(), "reason: ok {r:?}");
+        assert!(
+            !f.has("write "),
+            "reason: not_rewritten {:?}",
+            f.calls.borrow()
+        );
+        assert!(
+            lines.iter().any(|l| l.contains(program_sha())),
+            "reason: said {lines:?}"
+        );
+        let mut hashes = BTreeMap::new();
+        hashes.insert(p.start.clone(), "old".to_string());
+        let f = Fake {
+            healthy_after: Some(3),
+            files: RefCell::new(vec![p.start.clone()]),
+            hashes,
+            ..Fake::default()
+        };
+        let (r, _) = go(&f);
+        assert!(r.is_ok(), "reason: ok {r:?}");
+        assert!(f.has("write "), "reason: rewritten");
+        assert_eq!(
+            f.hash(&p.start).unwrap(),
+            program_sha(),
+            "reason: right_bytes_in_place"
+        );
+    }
+
+    /// The starter or its new copy as a link ⇒ nothing installed (step 0).
+    #[test]
+    fn a_link_where_the_starter_goes_installs_nothing() {
+        let p = here();
+        for l in [p.start.clone(), p.start_new.clone()] {
+            let f = Fake {
+                links: vec![l.clone()],
+                ..Fake::default()
+            };
+            let (r, _) = go(&f);
+            let e = r.unwrap_err();
+            assert!(
+                e.starts_with("installer_path_redirected"),
+                "reason: link {} {e}",
+                l.display()
+            );
+            assert!(f.calls.borrow().is_empty(), "reason: nothing_done");
+        }
     }
 
     #[cfg(windows)]
@@ -1225,7 +1532,7 @@ mod tests {
     fn on_windows_the_run_command_is_the_quoted_installed_path() {
         assert_eq!(
             run_command(&here()).as_deref(),
-            Ok(CMD),
+            Ok(START_CMD),
             "reason: run_command"
         );
     }
@@ -1574,6 +1881,52 @@ mod tests {
         );
     }
 
+    /// c2f0b L1 on 0cca90625c: an older setup's entry replaced, the new one reads back wrong ⇒
+    /// the older entry is put back and read back; the setup stops and starts nothing.
+    #[test]
+    fn a_replaced_entry_that_reads_back_different_puts_the_older_one_back() {
+        let f = Fake {
+            run_mangle_starter: true,
+            healthy_after: Some(1),
+            ..Fake::default()
+        };
+        f.run.borrow_mut().insert("AIB".into(), CMD.into());
+        let (r, _) = go(&f);
+        let e = r.unwrap_err();
+        assert!(
+            e.starts_with("installer_run_mismatch") && e.contains("was put back"),
+            "reason: words {e}"
+        );
+        assert_eq!(
+            f.run.borrow().get("AIB").map(String::as_str),
+            Some(CMD),
+            "reason: older_entry_back"
+        );
+        assert!(!f.has("start"), "reason: started {:?}", f.calls.borrow());
+    }
+
+    /// The put-back reads back wrong too ⇒ the error says so and what it reads; nothing starts.
+    #[test]
+    fn a_put_back_that_reads_back_different_is_said_so() {
+        let f = Fake {
+            run_mangle: true,
+            healthy_after: Some(1),
+            ..Fake::default()
+        };
+        f.run.borrow_mut().insert("AIB".into(), CMD.into());
+        let (r, _) = go(&f);
+        let e = r.unwrap_err();
+        assert!(
+            e.starts_with("installer_run_mismatch")
+                && e.contains("putting the older entry back read back as")
+                && e.contains("uninstall first")
+                && !e.contains("left as it is, run the setup again")
+                && !e.contains("was put back"),
+            "reason: words {e}"
+        );
+        assert!(!f.has("start"), "reason: started {:?}", f.calls.borrow());
+    }
+
     #[test]
     fn an_aibd_that_never_answers_ends_the_setup_with_the_wait() {
         let f = Fake::default();
@@ -1587,7 +1940,7 @@ mod tests {
     }
 
     /// ebab8 11-26 12:20: the setup leaves an "AIB" shortcut on the desktop and in the Start
-    /// menu that runs the installed aibd.exe with `ctl web`.
+    /// menu; 無終端機第 4 段: it runs the no-window starter with no argument.
     #[test]
     fn the_setup_puts_aib_on_the_desktop_and_in_the_start_menu() {
         let f = Fake {
@@ -1596,15 +1949,15 @@ mod tests {
         };
         let (r, lines) = go(&f);
         assert!(r.is_ok(), "reason: {r:?}");
-        let exe = here().exe;
+        let start = here().start;
         for d in ["desk", "menu"] {
             assert_eq!(
                 f.lnk.borrow().get(&Path::new(d).join(SHORTCUT)),
-                Some(&(exe.clone(), SHORTCUT_ARGS.to_string())),
+                Some(&(start.clone(), SHORTCUT_ARGS.to_string())),
                 "reason: shortcut_{d} {lines:?}"
             );
         }
-        assert_eq!(SHORTCUT_ARGS, "ctl web", "reason: args");
+        assert_eq!(SHORTCUT_ARGS, "", "reason: args");
     }
 
     /// Somebody else's AIB.lnk (another target) is not written over.
@@ -1647,7 +2000,7 @@ mod tests {
             files: RefCell::new(vec![desk.clone()]),
             lnk: RefCell::new(BTreeMap::from([(
                 desk.clone(),
-                (here().exe, SHORTCUT_ARGS.to_string()),
+                (here().start, SHORTCUT_ARGS.to_string()),
             )])),
             ..Fake::default()
         };
@@ -1677,6 +2030,89 @@ mod tests {
         );
     }
 
+    /// 無終端機第 4 段 (3e53b L1): an older setup's sign-in entry (the quoted aibd.exe, with its
+    /// console) and its shortcut (aibd.exe ctl web) are ours: an upgrade points both at the
+    /// starter; somebody else's entry still stops the setup and is left as it is.
+    #[test]
+    fn an_upgrade_moves_the_older_sign_in_entry_and_shortcut_to_the_starter() {
+        let p = here();
+        let desk = Path::new("desk").join(SHORTCUT);
+        let f = Fake {
+            healthy_after: Some(1),
+            files: RefCell::new(vec![desk.clone()]),
+            lnk: RefCell::new(BTreeMap::from([(
+                desk.clone(),
+                (p.exe.clone(), SHORTCUT_ARGS_BEFORE.to_string()),
+            )])),
+            ..Fake::default()
+        };
+        f.run.borrow_mut().insert("AIB".into(), CMD.into());
+        let (r, lines) = go(&f);
+        assert!(r.is_ok(), "reason: {r:?} {lines:?}");
+        assert_eq!(
+            f.run.borrow().get("AIB").map(String::as_str),
+            Some(START_CMD),
+            "reason: run_moved"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("no window now") && l.contains(CMD)),
+            "reason: move_said {lines:?}"
+        );
+        assert_eq!(
+            f.lnk.borrow().get(&desk),
+            Some(&(p.start.clone(), SHORTCUT_ARGS.to_string())),
+            "reason: shortcut_moved"
+        );
+        assert_eq!(
+            f.settings.borrow().get("UninstallString").cloned(),
+            Some(format!("{CMD} setup --uninstall")),
+            "reason: uninstall_runs_aibd"
+        );
+        for theirs in [r#""C:\other\aibd.exe""#, &format!("{CMD} --x")] {
+            let t = Fake {
+                healthy_after: Some(1),
+                ..Fake::default()
+            };
+            t.run.borrow_mut().insert("AIB".into(), theirs.to_string());
+            let (r, _) = go(&t);
+            assert!(
+                r.as_ref()
+                    .is_err_and(|e| e.starts_with("installer_run_foreign")),
+                "reason: foreign_refused {r:?}"
+            );
+            assert_eq!(
+                t.run.borrow().get("AIB").map(String::as_str),
+                Some(theirs),
+                "reason: foreign_kept"
+            );
+        }
+    }
+
+    /// The uninstall removes an older setup's sign-in entry and shortcut too.
+    #[test]
+    fn uninstall_removes_an_older_setups_entry_and_shortcut() {
+        let p = here();
+        let desk = Path::new("desk").join(SHORTCUT);
+        let f = Fake {
+            files: RefCell::new(vec![desk.clone()]),
+            lnk: RefCell::new(BTreeMap::from([(
+                desk.clone(),
+                (p.exe.clone(), SHORTCUT_ARGS_BEFORE.to_string()),
+            )])),
+            ..Fake::default()
+        };
+        f.run.borrow_mut().insert("AIB".into(), CMD.into());
+        let mut lines = Vec::new();
+        assert!(uninstall_with(&p, &f, &cmds(), &mut |l| lines.push(l.to_string())).is_ok());
+        assert!(
+            f.run.borrow().is_empty(),
+            "reason: older_run_kept {lines:?}"
+        );
+        assert!(!f.exists(&desk), "reason: older_shortcut_kept {lines:?}");
+    }
+
     /// Uninstall removes our shortcuts and leaves somebody else's.
     #[test]
     fn uninstall_removes_only_our_shortcuts() {
@@ -1686,7 +2122,7 @@ mod tests {
         let f = Fake {
             files: RefCell::new(vec![desk.clone(), menu.clone()]),
             lnk: RefCell::new(BTreeMap::from([
-                (desk.clone(), (p.exe.clone(), SHORTCUT_ARGS.to_string())),
+                (desk.clone(), (p.start.clone(), SHORTCUT_ARGS.to_string())),
                 (
                     menu.clone(),
                     (PathBuf::from(r"C:\other\x.exe"), String::new()),
@@ -1695,7 +2131,7 @@ mod tests {
             ..Fake::default()
         };
         let mut lines = Vec::new();
-        assert!(uninstall_with(&p, &f, CMD, &mut |l| lines.push(l.to_string())).is_ok());
+        assert!(uninstall_with(&p, &f, &cmds(), &mut |l| lines.push(l.to_string())).is_ok());
         assert!(!f.exists(&desk), "reason: ours_kept {lines:?}");
         assert!(f.exists(&menu), "reason: theirs_removed {lines:?}");
     }
@@ -1769,9 +2205,15 @@ mod tests {
             ..Fake::default()
         });
         let mut lines = Vec::new();
-        let r = run_with(&here(), Path::new("dl/AIB-Setup.exe"), &f, CMD, &mut |l| {
-            lines.push(l.to_string());
-        });
+        let r = run_with(
+            &here(),
+            Path::new("dl/AIB-Setup.exe"),
+            &f,
+            &cmds(),
+            &mut |l| {
+                lines.push(l.to_string());
+            },
+        );
         assert!(r.is_ok(), "reason: {r:?}");
         assert!(
             lines.iter().any(|l| l.contains("does not read back")),
@@ -1893,6 +2335,12 @@ mod tests {
         fn note_write(&self, p: &Path, t: &str) -> Result<(), String> {
             self.0.note_write(p, t)
         }
+        fn starter(&self) -> crate::winstart::Starter {
+            self.0.starter()
+        }
+        fn write_new(&self, to: &Path, bytes: &[u8]) -> Result<String, String> {
+            self.0.write_new(to, bytes)
+        }
     }
 
     /// 3e53b r1 wake #2 (static): the real start runs the given program directly, no shell.
@@ -1943,14 +2391,14 @@ mod tests {
         let mut lines = Vec::new();
         let ours = Fake::default();
         ours.run.borrow_mut().insert("AIB".into(), CMD.into());
-        assert!(uninstall_with(&p, &ours, CMD, &mut |l| lines.push(l.to_string())).is_ok());
+        assert!(uninstall_with(&p, &ours, &cmds(), &mut |l| lines.push(l.to_string())).is_ok());
         assert!(ours.run.borrow().is_empty(), "reason: not_removed");
         let theirs = Fake::default();
         theirs
             .run
             .borrow_mut()
             .insert("AIB".into(), r#""C:\other\x.exe""#.into());
-        assert!(uninstall_with(&p, &theirs, CMD, &mut |l| lines.push(l.to_string())).is_ok());
+        assert!(uninstall_with(&p, &theirs, &cmds(), &mut |l| lines.push(l.to_string())).is_ok());
         assert!(!theirs.has("delete"), "reason: deleted_theirs");
         assert_eq!(theirs.run.borrow().len(), 1, "reason: removed_theirs");
     }
@@ -2005,7 +2453,7 @@ mod tests {
         let p = here();
         let mut lines = Vec::new();
         let idle = Fake::default();
-        assert!(uninstall_with(&p, &idle, CMD, &mut |l| lines.push(l.to_string())).is_ok());
+        assert!(uninstall_with(&p, &idle, &cmds(), &mut |l| lines.push(l.to_string())).is_ok());
         assert!(
             idle.has("rmdir"),
             "reason: kept_idle {:?}",
@@ -2016,7 +2464,7 @@ mod tests {
             files: RefCell::new(vec![p.exe.clone()]),
             ..Fake::default()
         };
-        assert!(uninstall_with(&p, &busy, CMD, &mut |l| lines.push(l.to_string())).is_ok());
+        assert!(uninstall_with(&p, &busy, &cmds(), &mut |l| lines.push(l.to_string())).is_ok());
         assert!(
             busy.exists(&p.exe) && !busy.has("rmdir"),
             "reason: removed_running"
@@ -2032,7 +2480,7 @@ mod tests {
             ..Fake::default()
         };
         let mut lines = Vec::new();
-        assert!(uninstall_with(&p, &f, CMD, &mut |l| lines.push(l.to_string())).is_ok());
+        assert!(uninstall_with(&p, &f, &cmds(), &mut |l| lines.push(l.to_string())).is_ok());
         assert!(
             !lines.iter().any(|l| l.starts_with("removed the program")),
             "reason: said_removed {lines:?}"
@@ -2091,7 +2539,7 @@ mod tests {
         let ours = Fake::default();
         let _ = settings_entry(&p, CMD, &ours);
         assert_eq!(ours.settings.borrow().len(), 5, "reason: setup");
-        assert!(uninstall_with(&p, &ours, CMD, &mut |l| lines.push(l.to_string())).is_ok());
+        assert!(uninstall_with(&p, &ours, &cmds(), &mut |l| lines.push(l.to_string())).is_ok());
         assert!(
             ours.settings.borrow().is_empty(),
             "reason: left {:?}",
@@ -2106,7 +2554,7 @@ mod tests {
             .settings
             .borrow_mut()
             .insert("DisplayName".into(), "AIB".into());
-        assert!(uninstall_with(&p, &theirs, CMD, &mut |l| lines.push(l.to_string())).is_ok());
+        assert!(uninstall_with(&p, &theirs, &cmds(), &mut |l| lines.push(l.to_string())).is_ok());
         assert_eq!(theirs.settings.borrow().len(), 2, "reason: removed_theirs");
     }
 
@@ -2335,7 +2783,7 @@ mod tests {
             ..Fake::default()
         };
         let mut lines = Vec::new();
-        assert!(uninstall_with(&p, &f, CMD, &mut |l| lines.push(l.to_string())).is_ok());
+        assert!(uninstall_with(&p, &f, &cmds(), &mut |l| lines.push(l.to_string())).is_ok());
         assert_eq!(
             *f.user_path.borrow(),
             Some((r"C:\x;".to_string(), PathKind::ExpandSz)),
@@ -2350,7 +2798,7 @@ mod tests {
             ..Fake::default()
         };
         let mut lines = Vec::new();
-        assert!(uninstall_with(&p, &twice, CMD, &mut |l| lines.push(l.to_string())).is_ok());
+        assert!(uninstall_with(&p, &twice, &cmds(), &mut |l| lines.push(l.to_string())).is_ok());
         assert!(!twice.has("path "), "reason: removed_one_of_two");
         assert!(lines.iter().any(|l| l.contains("2 times")), "{lines:?}");
         // a note naming another folder (the note is the user's file): PATH left
@@ -2363,7 +2811,7 @@ mod tests {
             ..Fake::default()
         };
         let mut lines = Vec::new();
-        assert!(uninstall_with(&p, &other, CMD, &mut |l| lines.push(l.to_string())).is_ok());
+        assert!(uninstall_with(&p, &other, &cmds(), &mut |l| lines.push(l.to_string())).is_ok());
         assert!(!other.has("path "), "reason: took_another_folder {lines:?}");
         // not noted (the customer had it before AIB): left
         let theirs = Fake {
@@ -2373,7 +2821,7 @@ mod tests {
             ..Fake::default()
         };
         let mut lines = Vec::new();
-        assert!(uninstall_with(&p, &theirs, CMD, &mut |l| lines.push(l.to_string())).is_ok());
+        assert!(uninstall_with(&p, &theirs, &cmds(), &mut |l| lines.push(l.to_string())).is_ok());
         assert!(!theirs.has("path "), "reason: took_theirs");
         assert!(theirs.exists(&p.aib), "reason: removed_their_aib");
     }

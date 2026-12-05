@@ -268,7 +268,12 @@ pub async fn create_code(Extension(p): Extension<Arc<Pairing>>, body: Body) -> R
         ));
     };
     match p.create_code_next(terminal, replaces.as_deref()) {
-        Ok(n) => json(StatusCode::CREATED, code_json(&n)),
+        Ok(n) => {
+            let mut answer = code_json(&n);
+            // This route takes the start-up token; public reissue keeps the original shape.
+            answer["daemon_pid"] = std::process::id().into();
+            json(StatusCode::CREATED, answer)
+        }
         Err(PairError::NotFound) => pair_error(
             PairError::NotFound,
             "no expired code of this terminal to replace",
@@ -656,6 +661,13 @@ async fn redeem_answer(
                 tokio::task::spawn_blocking(move || {
                     let out = p.ask_touch(&id, &who);
                     let why = out.err().unwrap_or("ok");
+                    if why != "ok" {
+                        let retry_at = (why == "pair_touch_limited")
+                            .then(|| p.touch_wait())
+                            .flatten()
+                            .map(|wait| crate::owner_ok::unix_now() + wait.as_secs().max(1));
+                        tracing::warn!(outcome = why, ?retry_at, "pair.touch failed");
+                    }
                     p.journal(
                         "pair.touch",
                         serde_json::json!({"outcome": why, "pair_id": id}),

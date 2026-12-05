@@ -25,7 +25,7 @@ k "const OM_WHY = { owner_key_not_as_paired: 'omReset', " "const OM_WHY = { "
 # OM9 取消的錯誤碼沒照表
 k "user_cancel: 'cancel', " ""
 # OM10 舊 aibd 也出設定鈕
-k "const setBtn = () => (hasAct(OM_ST) === true ? " "const setBtn = () => (true ? "
+k "const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true;" "const setCan = () => true;"
 # OM11 設定鈕沒接上
 k '${inboxBtn()}${typeof setBtn === '\''function'\'' ? setBtn() : '\'''\''}' '${inboxBtn()}'
 # OM12 打開設定不重讀狀態
