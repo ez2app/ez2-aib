@@ -1279,7 +1279,8 @@ mod tests {
     }
 
     /// fc7f9 shieldchk-fc7f9-1205 own.txt (S6 r7's two own blocks, sha da0442afc8a6b09f).
-    const S6_OWN: &str = include_str!("../testdata/shield-s6-own-blocks.caddy");
+    /// (inline: the crate's sources read no file, not even in tests; boundary.rs, #532 M4)
+    const S6_OWN: &str = "# ez2:own ez2page\nez2.page, www.ez2.page, *.ez2.page {\n\ttls /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_cf_only\n\t\theader {\n\t\t\t-Server\n\t\t\t-Via\n\t\t\t-X-Powered-By\n\t\t\tStrict-Transport-Security \"max-age=31536000\"\n\t\t\tX-Content-Type-Options nosniff\n\t\t\tReferrer-Policy strict-origin-when-cross-origin\n\t\t}\n\t\t@wwwpage host www.ez2.page\n\t\tredir @wwwpage https://ez2.page{uri} permanent\n\t\t@landing {\n\t\t\thost ez2.page\n\t\t\tpath / /privacy /consent /terms /pricing /demo /themes /admin-preview /robots.txt\n\t\t}\n\t\treverse_proxy @landing 10.77.0.24:4318\n\t\treverse_proxy 10.77.0.24:4317\n\t}\n}\n\n# ez2:own andyimkt\nandyimkt.com, www.andyimkt.com {\n\ttls /etc/caddy/andyimkt/origin.crt /etc/caddy/andyimkt/origin.key\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_cf_only\n\t\theader {\n\t\t\t-Server\n\t\t\t-Via\n\t\t\t-X-Powered-By\n\t\t\tStrict-Transport-Security \"max-age=31536000\"\n\t\t\tX-Content-Type-Options nosniff\n\t\t\tReferrer-Policy strict-origin-when-cross-origin\n\t\t}\n\t\t@www host www.andyimkt.com\n\t\tredir @www https://andyimkt.com{uri} permanent\n\t\treverse_proxy 10.77.0.24:4317\n\t}\n}\n";
 
     #[test]
     fn a_platform_block_of_our_own_is_read_with_its_mark() {

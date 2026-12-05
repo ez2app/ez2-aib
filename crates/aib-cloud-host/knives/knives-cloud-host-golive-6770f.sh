@@ -78,8 +78,8 @@ sl '    let again = shield_check_with(runner, live, health);' \
    '    let again = { let _ = health; shield_check(runner, live) }; // knife' \
    golive_entry_reads_the_entry_with_the_health_policy
 # OW9 the read-back drops the platform list: the platform block is refused, so every go-live stops
-hc sitelive.rs '    let mut out: Vec<String> = aib_cloud::shield::findings_full(&text, &own, health, platform)' \
-   '    let mut out: Vec<String> = aib_cloud::shield::findings_full(&text, &own, health, &platform[..0])' \
+hc sitelive.rs '    let mut out: Vec<String> = aib_cloud::shield::findings_full(text, &own, health, platform)' \
+   '    let mut out: Vec<String> = aib_cloud::shield::findings_full(text, &own, health, &platform[..0])' \
    sitelive::tests::shield_check_reads_the_platform_block_with_the_platform_list
 # OW10 an owner may ask for a platform domain as their own
 hc site_operation_dispatch.rs '    if platform_own(at, domain)? {' \
