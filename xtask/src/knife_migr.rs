@@ -290,23 +290,50 @@ pub fn judge(
     }
 }
 
-/// Every `migrations/*.sql` under `root`, sorted, LF.
+/// The migrations in the order `MIGRATIONS` runs them, LF: `MIGRATIONS[..K]` is the first K of
+/// this list. The order is read from `crates/aib-store/src/migrate.rs` (each
+/// `include_str!("…/migrations/<file>")`), so a `.sql` in the folder that is not in the list (a
+/// draft, a renamed leftover) moves no index (3e53b REVIEW-pv17b1-gaps N1). Without that file,
+/// the numbered `migrations/NNNN_*.sql`, sorted.
 pub fn read_migrations(root: &Path) -> Vec<(String, String)> {
+    let read = |name: &str| {
+        std::fs::read_to_string(root.join("migrations").join(name))
+            .ok()
+            .map(|t| (format!("migrations/{name}"), t.replace("\r\n", "\n")))
+    };
+    if let Ok(rs) = std::fs::read_to_string(root.join("crates/aib-store/src/migrate.rs")) {
+        let listed = listed_migrations(&rs);
+        if !listed.is_empty() {
+            return listed.iter().filter_map(|n| read(n)).collect();
+        }
+    }
+    let mut names: Vec<String> = std::fs::read_dir(root.join("migrations"))
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+                .filter(|n| number(&format!("migrations/{n}")).is_some())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names.iter().filter_map(|n| read(n)).collect()
+}
+
+/// The file names `include_str!("…/migrations/<file>")` names in `rs`, in order.
+pub fn listed_migrations(rs: &str) -> Vec<String> {
     let mut out = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(root.join("migrations")) {
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.extension().is_some_and(|x| x == "sql") {
-                if let (Some(name), Ok(t)) = (
-                    p.file_name().and_then(|n| n.to_str()),
-                    std::fs::read_to_string(&p),
-                ) {
-                    out.push((format!("migrations/{name}"), t.replace("\r\n", "\n")));
-                }
+    let mut from = 0;
+    while let Some(i) = rs[from..].find("include_str!(\"") {
+        let at = from + i + "include_str!(\"".len();
+        from = at;
+        let Some(end) = rs[at..].find('"') else { break };
+        let path = &rs[at..at + end];
+        if let Some((_, name)) = path.rsplit_once("migrations/") {
+            if name.ends_with(".sql") && !name.contains('/') {
+                out.push(name.to_owned());
             }
         }
     }
-    out.sort();
     out
 }
 
@@ -522,6 +549,30 @@ mod tests {
         assert_eq!(stops("MIGRATIONS[..5] apply(&MIGRATIONS)", 8), vec![5, 8]);
         assert_eq!(stops("nothing", 8), vec![8]);
         assert_eq!(stops("MIGRATIONS[..=5]", 8), vec![8]);
+    }
+
+    #[test]
+    fn the_order_is_migrate_rs_list_not_the_folder() {
+        let rs = r#"Migration { version: 1, sql: include_str!("../../../migrations/0001_a.sql") },
+            Migration { version: 2, sql: include_str!("../../../migrations/0002_b.sql") },
+            other: include_str!("../x/y.txt")"#;
+        assert_eq!(listed_migrations(rs), vec!["0001_a.sql", "0002_b.sql"]);
+        let d = std::env::temp_dir().join(format!("knife-migr-order-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("migrations")).unwrap();
+        std::fs::create_dir_all(d.join("crates/aib-store/src")).unwrap();
+        for f in ["0001_a.sql", "0001b_draft.sql", "0002_b.sql"] {
+            std::fs::write(d.join("migrations").join(f), "CREATE TABLE t (x);\n").unwrap();
+        }
+        // a draft beside the listed files moves no index
+        std::fs::write(d.join("crates/aib-store/src/migrate.rs"), rs).unwrap();
+        let got: Vec<String> = read_migrations(&d).into_iter().map(|(f, _)| f).collect();
+        assert_eq!(got, vec!["migrations/0001_a.sql", "migrations/0002_b.sql"]);
+        // no migrate.rs: the numbered files, sorted (0001b_draft has no NNNN_ number)
+        std::fs::remove_file(d.join("crates/aib-store/src/migrate.rs")).unwrap();
+        let got: Vec<String> = read_migrations(&d).into_iter().map(|(f, _)| f).collect();
+        assert_eq!(got, vec!["migrations/0001_a.sql", "migrations/0002_b.sql"]);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
