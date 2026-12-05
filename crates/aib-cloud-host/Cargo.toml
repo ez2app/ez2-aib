@@ -19,6 +19,12 @@ path = "src/main.rs"
 name = "ez2-host-gate"
 path = "src/ez2gate.rs"
 
+# PLAN-host-login-gate-6770f-1205 r1 D1: the forced command of the root key (its own small program,
+# so it does not change each time aib-cloud-host does)
+[[bin]]
+name = "ez2-login-gate"
+path = "src/ez2logingate.rs"
+
 # Mac side, PLAN-ez2-testcode-min-aib-side-c2f0b-1130 §1: a one-time CA held only in memory signs
 # the Ez2 host test certificates, then is dropped; only certificates and the CA public key are written.
 [[bin]]
@@ -38,6 +44,18 @@ sha2 = "0.10.9"
 p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
 base64 = "0.23.1"
 zeroize = "1.9.2"
+# PLAN-host-login-gate-6770f-1205 r1: the run ticket's post-quantum half (FIPS 204 ML-DSA-65, verify only on the host)
+ml-dsa = { version = "=0.1.2", default-features = false }
+
+[dev-dependencies]
+# A second, independent ML-DSA (FIPS 204) implementation, for the differential test in login_mldsa.rs only
+# (Andy 12-05 16:17 甲: one library in the repo, RustCrypto ml-dsa, checked against another in tests).
+fips204 = { version = "=0.5.0", default-features = false, features = ["ml-dsa-65"] }
+
+# A third ML-DSA implementation (AWS-LC, C), for the differential test with an empty context only (it has no
+# context interface). Unix only: it builds C, and the gate is a unix-only binary; never part of a shipped build.
+[target.'cfg(unix)'.dev-dependencies]
+aws-lc-rs = "=1.19.0"
 
 # probe.rs ends a child's whole process group with killpg(2) itself: the `kill` program's
 # reading of `-<pgid>` differs between systems (procps-ng 4.0.2 on Debian 12 ended unrelated

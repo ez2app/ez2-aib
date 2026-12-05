@@ -1,0 +1,7 @@
+# Advisories cargo-audit skips for now. One per line:
+#   <RUSTSEC id> until=<YYYY-MM-DD> owner=<seat> <why it does not hit us, or what is planned>
+# After its date a line no longer counts: the advisory turns the run red again (ebab8 12-05 16:32).
+# Analysis of the first three: seat notes FINDING-cargo-audit-first-run-6770f-1205 (checked by c2f0b).
+RUSTSEC-2026-0387 until=2027-01-05 owner=6770f crypto-bigint 0.5.5 timing: reached only through p256 signature verification (public inputs, no secret key in software); upgrade with p256 in the next preview
+RUSTSEC-2026-0620 until=2027-01-05 owner=6770f curve25519-dalek 4.1.3 AVX-512 backend: only built on nightly, the toolchain here is pinned stable; upgrade with ed25519-dalek in the next preview
+RUSTSEC-2026-0459 until=2026-12-12 owner=6770f libsqlite3-sys 0.38.2 bundled SQLite (crafted db + wal pair, local): the store opens its own files in WAL mode; upgrade to rusqlite 0.41 before the next release
