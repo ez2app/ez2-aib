@@ -192,6 +192,12 @@ pub fn bridge_from(text: Option<&str>) -> Result<String, &'static str> {
 /// `ct net-isolate --check` on this host: the round, written to the gate's state folder like
 /// the mask's round (`maskcheck::write_book`: the folder the writer's own, tmp then rename).
 pub fn check_here() -> Result<u8, String> {
+    check_printing(true)
+}
+
+/// The round on this host; `all` = print every port (the timer), else only the ports set or
+/// failed (the watch: a round per event batch would fill the journal; 3e53b 809597a096 N2).
+fn check_printing(all: bool) -> Result<u8, String> {
     let platform = fs::read_to_string(crate::maskcheck::PLATFORM_CTS).ok();
     let bridge = match fs::read_to_string(BRIDGE_FILE) {
         Ok(t) => bridge_from(Some(&t)),
@@ -206,7 +212,7 @@ pub fn check_here() -> Result<u8, String> {
         0,
         unix_now(),
     );
-    print!("{text}");
+    print!("{}", printed(&text, all));
     if let Err(why) = &book {
         println!("book fail write_failed {why}");
     }
@@ -240,6 +246,14 @@ pub fn check_with(
     text.push_str(&format!("- watch {watch}\n"));
     let book = write_round(dir, BOOK_NAME, &text, uid);
     (text, well, book)
+}
+
+/// What a round prints: everything, or only the lines of ports set or failed.
+pub fn printed(text: &str, all: bool) -> String {
+    text.lines()
+        .filter(|l| all || l.ends_with(" set") || l.contains(" fail "))
+        .map(|l| format!("{l}\n"))
+        .collect()
 }
 
 fn unix_now() -> u64 {
@@ -353,7 +367,7 @@ pub fn watch_here() -> Result<u8, String> {
             last_beat = Some(ms());
         }
         if pacer.take(ms()) {
-            let _ = check_here();
+            let _ = check_printing(false);
         }
         let next_beat = last_beat.map_or(0, |b| b + BEAT_EVERY_S * 1000);
         let wake = pacer.due().map_or(next_beat, |d| d.min(next_beat));
@@ -638,6 +652,17 @@ mod tests {
         assert!(well, "reason: listed_round_green {text}");
         assert!(text.ends_with("- watch alive 10s\n"), "{text}");
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_watch_prints_only_what_it_set_or_failed() {
+        let text = "- eno1 foreign\n101 veth101i0 platform\n115 veth115i0 set\n116 fwpr116p0 ok\n- - fail platform_list_unread\n- watch alive 3s\n";
+        assert_eq!(printed(text, true), text);
+        assert_eq!(
+            printed(text, false),
+            "115 veth115i0 set\n- - fail platform_list_unread\n",
+            "reason: watch_prints_every_port"
+        );
     }
 
     #[test]

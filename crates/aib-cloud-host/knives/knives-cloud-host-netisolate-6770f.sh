@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# NI1-NI13, NI15 (6770f 12-05, PLAN-net-isolate-r1-6770f-1205 on 3e53b PLAN-bridge-port-isolate-3e53b-1204): every guest's
+# NI1-NI13, NI15, NI16 (6770f 12-05, PLAN-net-isolate-r1-6770f-1205 on 3e53b PLAN-bridge-port-isolate-3e53b-1204): every guest's
 # port on the sites' bridge is isolated and read back; the platform's ports are not, and one found isolated is a failure;
 # a port that is no guest's is never touched; only the named bridge is read; a port whose flag is not said fails; the
 # round's file is written only in a folder no one else writes; the bridge file is one name. Each knife must turn its own
@@ -66,3 +66,7 @@ ni '            return w.next() == Some(bridge);' \
 ni '        Some(self.pending_since? + GATHER_MS)' \
    '        Some(self.pending_since? + GATHER_MS * 0)' \
    events_are_gathered_so_a_storm_is_five_rounds_a_second
+# NI16 (3e53b 809597a096 N2) the watch prints every port of every round
+ni '        .filter(|l| all || l.ends_with(" set") || l.contains(" fail "))' \
+   '        .filter(|l| all || !l.is_empty())' \
+   the_watch_prints_only_what_it_set_or_failed
