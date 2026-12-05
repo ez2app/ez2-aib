@@ -94,7 +94,8 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         // the sites' ports on the bridge isolated from each other (crate::netisolate)
         Some("net-isolate") => match args.get(1).map(String::as_str) {
             Some("--check") if args.len() == 2 => crate::netisolate::check_here(),
-            _ => Err("net-isolate takes --check".to_owned()),
+            Some("--watch") if args.len() == 2 => crate::netisolate::watch_here(),
+            _ => Err("net-isolate takes --check or --watch".to_owned()),
         },
         Some("mask-status") => {
             let now = std::time::SystemTime::now()
@@ -118,7 +119,7 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             Ok(0)
         }
         _ => Err(
-            "ct needs: mask (run by the container runtime, see aib_cloud::mask::HOOK_LINE) | mask-prepare <ct> | mask-measure <ct> | mask-prepare-all | mask-check <ct> | mask-check-all | mask-status | mask-line | mask-wrapper | mask-units (print what installing the mask writes) | net-isolate --check (the sites' bridge ports isolated, the round written down)"
+            "ct needs: mask (run by the container runtime, see aib_cloud::mask::HOOK_LINE) | mask-prepare <ct> | mask-measure <ct> | mask-prepare-all | mask-check <ct> | mask-check-all | mask-status | mask-line | mask-wrapper | mask-units (print what installing the mask writes) | net-isolate --check | --watch (the sites' bridge ports isolated, the round written down; --watch follows the bridge's events)"
                 .to_owned(),
         ),
     }

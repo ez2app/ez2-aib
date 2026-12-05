@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# NI1-NI10 (6770f 12-05, PLAN-net-isolate-r1-6770f-1205 on 3e53b PLAN-bridge-port-isolate-3e53b-1204): every guest's
+# NI1-NI13, NI15 (6770f 12-05, PLAN-net-isolate-r1-6770f-1205 on 3e53b PLAN-bridge-port-isolate-3e53b-1204): every guest's
 # port on the sites' bridge is isolated and read back; the platform's ports are not, and one found isolated is a failure;
 # a port that is no guest's is never touched; only the named bridge is read; a port whose flag is not said fails; the
 # round's file is written only in a folder no one else writes; the bridge file is one name. Each knife must turn its own
@@ -50,3 +50,19 @@ ni '    if !platform.contains(&aib_cloud::site::EDGE_CT) {' \
 ni '    let book = write_round(dir, BOOK_NAME, &text, uid);' \
    '    let book = if well { write_round(dir, BOOK_NAME, &text, uid) } else { Ok(()) };' \
    a_round_that_cannot_start_is_written_down_red
+# NI11 (second commit, the watch) a heartbeat older than a minute is taken as alive
+ni '        Some(age) if age <= BEAT_STALE_S => format!("alive {age}s"),' \
+   '        Some(age) if age <= BEAT_STALE_S * 1000 => format!("alive {age}s"),' \
+   the_watch_is_alive_only_with_a_fresh_heartbeat
+# NI12 a round without a live watch beside it is green
+ni '    if !watch.starts_with("alive") {' \
+   '    if false && !watch.starts_with("alive") {' \
+   a_round_that_cannot_start_is_written_down_red
+# NI13 another bridge's events start rounds
+ni '            return w.next() == Some(bridge);' \
+   '            return w.next().is_some_and(|b| !b.is_empty() || bridge.is_empty());' \
+   only_the_bridge_s_link_events_start_a_round
+# NI15 (3e53b PLAN r1 L2) events are not gathered: a storm is one round per event
+ni '        Some(self.pending_since? + GATHER_MS)' \
+   '        Some(self.pending_since? + GATHER_MS * 0)' \
+   events_are_gathered_so_a_storm_is_five_rounds_a_second

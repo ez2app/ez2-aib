@@ -23,6 +23,14 @@ pub const BRIDGE_FILE: &str = "/etc/ez2-cloud/net-isolate-bridge";
 pub const DEFAULT_BRIDGE: &str = "vmbr0";
 /// The round's file in the gate's state folder (beside `site-mask`).
 pub const BOOK_NAME: &str = "net-isolate";
+/// The watch's heartbeat beside it: unix seconds, rewritten every [`BEAT_EVERY_S`].
+pub const BEAT_NAME: &str = "net-isolate.alive";
+pub const BEAT_EVERY_S: u64 = 20;
+/// A heartbeat older than this is a watch that is not running (PLAN r1 §2).
+pub const BEAT_STALE_S: u64 = 60;
+/// Events are gathered this long before a round (3e53b PLAN r1 L2). A round's events start
+/// gathering only after it, so this also bounds the rounds to 1000 / GATHER_MS a second.
+pub const GATHER_MS: u64 = 200;
 
 /// One port on the bridge as `bridge -d -j link show` gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -196,6 +204,7 @@ pub fn check_here() -> Result<u8, String> {
         bridge,
         Path::new(aib_cloud::mask::BOOK_DIR),
         0,
+        unix_now(),
     );
     print!("{text}");
     if let Err(why) = &book {
@@ -213,15 +222,155 @@ pub fn check_with(
     bridge: Result<String, &'static str>,
     dir: &Path,
     uid: u32,
+    now: u64,
 ) -> (String, bool, Result<(), String>) {
-    let (text, well) = match (platform, bridge) {
+    let (mut text, mut well) = match (platform, bridge) {
         // without the list the entry's port would be isolated too: nothing touched
         (None, _) => ("- - fail platform_list_unread\n".to_owned(), false),
         (_, Err(code)) => (format!("- - fail {code}\n"), false),
         (Some(t), Ok(b)) => round(runner, &b, &crate::maskcheck::platform_cts(t)),
     };
+    // the timer also says whether the watch is running (PLAN r1 §2): a dead watch is red, and
+    // this round has set what it would have
+    let beat = fs::read_to_string(dir.join(BEAT_NAME)).ok();
+    let watch = watch_word(beat.as_deref(), now);
+    if !watch.starts_with("alive") {
+        well = false;
+    }
+    text.push_str(&format!("- watch {watch}\n"));
     let book = write_round(dir, BOOK_NAME, &text, uid);
     (text, well, book)
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// The watch as its heartbeat says: `alive <age>s`, `dead` (older than [`BEAT_STALE_S`], or
+/// from the future), `absent` (no file, or not a number).
+pub fn watch_word(beat: Option<&str>, now: u64) -> String {
+    let Some(at) = beat.and_then(|t| t.trim().parse::<u64>().ok()) else {
+        return "absent".to_owned();
+    };
+    match now.checked_sub(at) {
+        Some(age) if age <= BEAT_STALE_S => format!("alive {age}s"),
+        _ => "dead".to_owned(),
+    }
+}
+
+/// Whether a line of `bridge monitor link` is about a port of `bridge` (a port joining,
+/// changing or rebuilt there); `Deleted` lines are not (nothing to set on a port gone).
+pub fn about_bridge(line: &str, bridge: &str) -> bool {
+    if line.starts_with("Deleted") {
+        return false;
+    }
+    let mut w = line.split_whitespace();
+    while let Some(x) = w.next() {
+        if x == "master" {
+            return w.next() == Some(bridge);
+        }
+    }
+    false
+}
+
+/// When the watch runs a round (3e53b PLAN r1 L2): the first event after a round starts a
+/// gathering of [`GATHER_MS`]; at its end one round for all the events in it. Milliseconds.
+#[derive(Debug, Default)]
+pub struct Pacer {
+    pending_since: Option<u64>,
+}
+
+impl Pacer {
+    /// An event came at `now`.
+    pub fn event(&mut self, now: u64) {
+        self.pending_since.get_or_insert(now);
+    }
+
+    /// When a round is due (`None` = none pending).
+    pub fn due(&self) -> Option<u64> {
+        Some(self.pending_since? + GATHER_MS)
+    }
+
+    /// Whether to run a round at `now`; if so the pending events are cleared.
+    pub fn take(&mut self, now: u64) -> bool {
+        match self.due() {
+            Some(at) if now >= at => {
+                self.pending_since = None;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// `ct net-isolate --watch`: runs a round at start, then one per gathered batch of the bridge's
+/// link events, and writes the heartbeat every [`BEAT_EVERY_S`]. When `bridge monitor` ends or
+/// cannot start, this ends non-zero for systemd to start it again (PLAN r1 §2).
+// a named exception to ADR 0005 (recv_timeout): a long-running watch whose only clock is its
+// own heartbeat and gathering; there is no timer loop in this one-shot binary
+#[allow(clippy::disallowed_methods)]
+pub fn watch_here() -> Result<u8, String> {
+    use std::io::BufRead;
+    use std::time::{Duration, Instant};
+    let dir = Path::new(aib_cloud::mask::BOOK_DIR);
+    let bridge = match fs::read_to_string(BRIDGE_FILE) {
+        Ok(t) => bridge_from(Some(&t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => bridge_from(None),
+        Err(_) => Err("bridge_file_bad"),
+    }
+    .map_err(str::to_owned)?;
+    let mut child = crate::dns_check::host_command("bridge")
+        .env("LC_ALL", "C")
+        .args(["monitor", "link"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("bridge monitor: {e}"))?;
+    let out = child.stdout.take().ok_or("bridge monitor: no output")?;
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    std::thread::Builder::new()
+        .name("netisolate-monitor".into())
+        .spawn(move || {
+            for line in std::io::BufReader::new(out).lines() {
+                let Ok(line) = line else { break };
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        })
+        .map_err(|e| format!("monitor thread: {e}"))?;
+    let start = Instant::now();
+    let ms = || u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let mut pacer = Pacer::default();
+    pacer.event(0);
+    let mut last_beat: Option<u64> = None;
+    loop {
+        if last_beat.is_none_or(|b| ms() >= b + BEAT_EVERY_S * 1000) {
+            let _ = write_round(dir, BEAT_NAME, &format!("{}\n", unix_now()), 0);
+            last_beat = Some(ms());
+        }
+        if pacer.take(ms()) {
+            let _ = check_here();
+        }
+        let next_beat = last_beat.map_or(0, |b| b + BEAT_EVERY_S * 1000);
+        let wake = pacer.due().map_or(next_beat, |d| d.min(next_beat));
+        match rx.recv_timeout(Duration::from_millis(wake.saturating_sub(ms()).max(10))) {
+            Ok(line) => {
+                if about_bridge(&line, &bridge) {
+                    pacer.event(ms());
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("bridge monitor ended".to_owned());
+            }
+        }
+    }
 }
 
 /// `<dir>/<name>` written whole: the folder a real folder of `uid`'s that no one else can
@@ -453,7 +602,7 @@ mod tests {
         let me = fs::metadata(&d).unwrap().uid();
         fs::write(d.join(BOOK_NAME), "115 veth115i0 ok\n").unwrap();
         let mut b = Bridge::new();
-        let (text, well, book) = check_with(&mut b, None, Ok("vmbr0".into()), &d, me);
+        let (text, well, book) = check_with(&mut b, None, Ok("vmbr0".into()), &d, me, 1_000);
         assert!(!well && book.is_ok());
         assert_eq!(fs::read_to_string(d.join(BOOK_NAME)).unwrap(), text);
         assert!(
@@ -461,11 +610,92 @@ mod tests {
             "reason: unread_list_not_written {text}"
         );
         assert!(b.ran.is_empty(), "reason: touched_without_list");
-        let (text, well, _) = check_with(&mut b, Some("101\n"), Err("bridge_file_bad"), &d, me);
+        let (text, well, _) =
+            check_with(&mut b, Some("101\n"), Err("bridge_file_bad"), &d, me, 1_000);
         assert!(!well && fs::read_to_string(d.join(BOOK_NAME)).unwrap() == text);
-        let (_, well, _) = check_with(&mut b, Some("101 # edge\n"), Ok("vmbr0".into()), &d, me);
-        assert!(well, "reason: listed_round_green");
+        // a listed round is green only with a live watch beside it (PLAN r1 §2)
+        let (text, well, _) = check_with(
+            &mut b,
+            Some("101 # edge\n"),
+            Ok("vmbr0".into()),
+            &d,
+            me,
+            1_000,
+        );
+        assert!(
+            !well && text.ends_with("- watch absent\n"),
+            "reason: watch_absent_green {text}"
+        );
+        fs::write(d.join(BEAT_NAME), "990\n").unwrap();
+        let (text, well, _) = check_with(
+            &mut b,
+            Some("101 # edge\n"),
+            Ok("vmbr0".into()),
+            &d,
+            me,
+            1_000,
+        );
+        assert!(well, "reason: listed_round_green {text}");
+        assert!(text.ends_with("- watch alive 10s\n"), "{text}");
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_watch_is_alive_only_with_a_fresh_heartbeat() {
+        assert_eq!(watch_word(Some("940\n"), 1_000), "alive 60s");
+        assert_eq!(
+            watch_word(Some("939"), 1_000),
+            "dead",
+            "reason: stale_beat_alive"
+        );
+        assert_eq!(
+            watch_word(Some("1001"), 1_000),
+            "dead",
+            "reason: future_beat_alive"
+        );
+        assert_eq!(watch_word(Some("x"), 1_000), "absent");
+        assert_eq!(watch_word(None, 1_000), "absent");
+    }
+
+    #[test]
+    fn only_the_bridge_s_link_events_start_a_round() {
+        let joined =
+            "11: veth115i0@if2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master vmbr0 state UP";
+        assert!(about_bridge(joined, "vmbr0"));
+        assert!(!about_bridge(joined, "vmbr1"), "reason: other_bridge_event");
+        assert!(!about_bridge(
+            "Deleted 11: veth115i0@if2: <BROADCAST> mtu 1500 master vmbr0",
+            "vmbr0"
+        ));
+        assert!(!about_bridge(
+            "12: eno2: <BROADCAST> mtu 1500 state DOWN",
+            "vmbr0"
+        ));
+        assert!(!about_bridge("13: x: mtu 1500 master", "vmbr0"));
+    }
+
+    #[test]
+    fn events_are_gathered_so_a_storm_is_five_rounds_a_second() {
+        let mut p = Pacer::default();
+        assert!(!p.take(0), "reason: round_without_event");
+        p.event(0);
+        p.event(150);
+        assert!(!p.take(199), "reason: not_gathered");
+        assert!(p.take(200), "reason: gathered_round_missing");
+        assert!(!p.take(201), "reason: one_batch_two_rounds");
+        // a storm: an event every 10 ms for a second gives at most five rounds in it
+        let mut rounds = 0;
+        let mut p = Pacer::default();
+        for t in (0..1000).step_by(10) {
+            p.event(t);
+            if p.take(t) {
+                rounds += 1;
+            }
+        }
+        assert!(rounds <= 5, "reason: storm_rounds {rounds}");
+        // and the events left are not lost: a round comes once the second has passed
+        let due = p.due().expect("reason: storm_tail_lost");
+        assert!(p.take(due), "reason: storm_tail_lost");
     }
 
     #[test]
