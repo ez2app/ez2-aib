@@ -697,7 +697,7 @@ pub fn key_main(id: &str) -> std::process::ExitCode {
         Ok(Some(mut k)) if key_ok("claude", std::str::from_utf8(&k).unwrap_or("")) => {
             k.push(b'\n');
             let ok = std::io::Write::write_all(&mut std::io::stdout(), &k).is_ok();
-            k.fill(0);
+            wipe(&mut k);
             if ok {
                 std::process::ExitCode::SUCCESS
             } else {
@@ -1590,13 +1590,89 @@ fn tail(a: &Account) -> String {
     s.chars().skip(n.saturating_sub(4)).collect()
 }
 
+/// An API key while it is in this process's memory (c2f0b CHECK-cargo-audit-3, 12-05: a key
+/// that only the system store hands to aibd must not stay readable on the freed heap). The
+/// bytes are overwritten when the value is dropped, wherever that happens: a key held past its
+/// time, one asked with another label, an early return. `Debug` shows the length, never the key.
+///
+/// Not covered: the request body the key arrived in (the JSON value and the bytes under it)
+/// is not this type; the copies handed to the system store and to the provider's login are
+/// overwritten where they are made.
+pub struct ApiKey(Vec<u8>);
+
+/// Overwrites `bytes` in place with volatile writes (zeroize: the compiler may not remove a
+/// write to memory that is freed right after); the length stays.
+fn wipe(bytes: &mut [u8]) {
+    use zeroize::Zeroize;
+    bytes.zeroize();
+}
+
+impl From<String> for ApiKey {
+    /// Takes the string's own buffer: no second copy of the key is made.
+    fn from(s: String) -> Self {
+        ApiKey(s.into_bytes())
+    }
+}
+
+impl From<&str> for ApiKey {
+    fn from(s: &str) -> Self {
+        ApiKey(s.as_bytes().to_vec())
+    }
+}
+
+impl std::ops::Deref for ApiKey {
+    type Target = str;
+    fn deref(&self) -> &str {
+        // made from a str and never changed while it lives
+        std::str::from_utf8(&self.0).unwrap_or("")
+    }
+}
+
+impl Drop for ApiKey {
+    fn drop(&mut self) {
+        // the whole allocation, not only the key's length: a buffer that came from a parser may
+        // hold more than its length (c2f0b N1). zeroize's Vec clears up to the capacity.
+        use zeroize::Zeroize;
+        self.0.zeroize();
+    }
+}
+
+impl Clone for ApiKey {
+    fn clone(&self) -> Self {
+        ApiKey(self.0.clone())
+    }
+}
+
+impl PartialEq for ApiKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl Eq for ApiKey {}
+
+impl std::fmt::Debug for ApiKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ApiKey({} bytes)", self.0.len())
+    }
+}
+
+/// The line the provider's key login reads: the key and a newline, in a buffer made at its
+/// final size (growing it would leave a copy of the key behind in the old allocation).
+fn key_line(key: &ApiKey) -> Vec<u8> {
+    let mut line = Vec::with_capacity(key.len() + 1);
+    line.extend_from_slice(key.as_bytes());
+    line.push(b'\n');
+    line
+}
+
 /// What `acct_add` asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddAsk {
     pub provider: String,
     pub label: String,
     pub method: String,
-    pub key: Option<String>,
+    pub key: Option<ApiKey>,
     pub ticket: Option<String>,
     /// The browser the new account's sign-in opens in ([`browser_ok`]).
     pub browser: Option<String>,
@@ -1738,8 +1814,11 @@ pub fn browser_of(id: &str) -> Option<String> {
 }
 
 /// `acct_add`'s body: these keys and no other; a key only with `api_key` and no ticket.
-pub fn asked_add(body: &Value) -> Option<AddAsk> {
-    let o = body.as_object()?;
+///
+/// The key's own string is moved out of `body` (c2f0b L2): what is left there is `null`, so
+/// no second copy of the key waits in the request value to be dropped unwiped.
+pub fn asked_add(body: &mut Value) -> Option<AddAsk> {
+    let o = body.as_object_mut()?;
     if o.keys().any(|k| {
         !matches!(
             k.as_str(),
@@ -1748,15 +1827,17 @@ pub fn asked_add(body: &Value) -> Option<AddAsk> {
     }) {
         return None;
     }
+    let key = match o.get_mut("key").map(Value::take) {
+        None => None,
+        Some(Value::String(k)) => Some(ApiKey::from(k)),
+        Some(_) => return None,
+    };
     let s = |k: &str| o.get(k).map(|v| v.as_str().map(str::to_owned));
     let ask = AddAsk {
         provider: s("provider")??,
         label: s("label")??,
         method: s("method")??,
-        key: match s("key") {
-            None => None,
-            Some(v) => Some(v?),
-        },
+        key,
         ticket: match s("ticket") {
             None => None,
             Some(v) => Some(v?),
@@ -1810,7 +1891,7 @@ fn add_shown(provider: &str, label: &str, last4: Option<&str>) -> Value {
 /// An API key waiting for the owner's yes, bound to its ticket and what was asked.
 struct Held {
     ask: (String, String, String),
-    key: String,
+    key: ApiKey,
     at: u64,
 }
 
@@ -1821,7 +1902,7 @@ fn held() -> std::sync::MutexGuard<'static, BTreeMap<String, Held>> {
 
 /// Takes the key held for `ticket` when it was asked with the same provider, label and method
 /// and is not older than [`KEY_HOLD_S`]; used once either way.
-fn take_key(ticket: &str, ask: &(String, String, String), t: u64) -> Option<String> {
+fn take_key(ticket: &str, ask: &(String, String, String), t: u64) -> Option<ApiKey> {
     let mut h = held();
     h.retain(|_, v| t.saturating_sub(v.at) < KEY_HOLD_S);
     let v = h.remove(ticket)?;
@@ -1871,8 +1952,8 @@ pub fn oauth_refusal(
 }
 
 /// `acct_add`, for the built-in page `by` (the request body is never written anywhere: A2).
-pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
-    let Some(req) = asked_add(&body) else {
+pub async fn add_act(st: AppState, mut body: Value, by: String) -> Response {
+    let Some(req) = asked_add(&mut body) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_acct_add");
     };
     drop(body);
@@ -1973,12 +2054,12 @@ pub async fn add_act(st: AppState, body: Value, by: String) -> Response {
     }
     if let Some(k) = key.as_ref().filter(|_| f.name == "claude") {
         // M2: a Claude key goes into the system store under the account's id, nowhere else
-        let mut k = k.clone().into_bytes();
+        let mut k = k.as_bytes().to_vec();
         let id2 = id.clone();
         let stored = tokio::task::spawn_blocking(move || {
             let r = aib_sys::credstore::put(KEY_SERVICE, &id2, &k);
             // the key's bytes overwritten before they are dropped
-            k.fill(0);
+            wipe(&mut k);
             r.is_ok()
         })
         .await
@@ -2067,7 +2148,7 @@ fn codex_key_login(
     prog: &Path,
     env: &[(std::ffi::OsString, std::ffi::OsString)],
     dir: &Path,
-    key: String,
+    key: ApiKey,
 ) -> Result<(), &'static str> {
     use std::io::Write;
     let mut c = std::process::Command::new(prog);
@@ -2078,15 +2159,16 @@ fn codex_key_login(
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
     let mut child = c.spawn().map_err(|_| "key_login")?;
-    let mut line = key.into_bytes();
-    line.push(b'\n');
+    let mut line = key_line(&key);
+    // the key itself is overwritten here; the line right after it is written
+    drop(key);
     let wrote = child
         .stdin
         .take()
         .map(|mut i| i.write_all(&line))
         .is_some_and(|r| r.is_ok());
     // the key's bytes overwritten before they are dropped
-    line.fill(0);
+    wipe(&mut line);
     // N2: a login that waits on a question nobody answers is killed at 60 s
     let op = crate::timers::ACCOUNT_KEY_LOGIN.begin(Some(
         std::time::Instant::now() + std::time::Duration::from_secs(60),
@@ -3069,33 +3151,80 @@ mod tests {
     }
 
     #[test]
+    fn an_api_key_is_wiped_not_copied_and_never_printed() {
+        // the wipe Drop runs: every byte zero, the length kept
+        let mut b = b"sk-abcdefghijklmnopqrstuv".to_vec();
+        wipe(&mut b);
+        assert_eq!(b, vec![0_u8; 25], "reason: wiped");
+        // from a String: the same buffer, no second copy left behind
+        let s = String::from("sk-abcdefghijklmnopqrstuv");
+        let at = s.as_ptr();
+        let k = ApiKey::from(s);
+        assert_eq!(k.as_ptr(), at, "reason: same buffer");
+        assert_eq!(&*k, "sk-abcdefghijklmnopqrstuv", "reason: reads back");
+        // never printed
+        let shown = format!("{k:?} {:?}", Some(k.clone()));
+        assert!(
+            !shown.contains("sk-") && shown.contains("25 bytes"),
+            "reason: debug {shown}"
+        );
+        let ask = asked_add(
+            &mut json!({"type": "acct_add", "provider": "codex", "label": "A",
+            "method": "api_key", "key": "sk-abcdefghijklmnopqrstuv"}),
+        )
+        .unwrap();
+        assert!(
+            !format!("{ask:?}").contains("sk-"),
+            "reason: the ask's debug"
+        );
+        // the key's string is moved out of the request value, not copied (c2f0b L2)
+        let mut body = json!({"type": "acct_add", "provider": "codex", "label": "A",
+            "method": "api_key", "key": "sk-abcdefghijklmnopqrstuv"});
+        let taken = asked_add(&mut body).unwrap();
+        assert_eq!(
+            taken.key.as_deref(),
+            Some("sk-abcdefghijklmnopqrstuv"),
+            "reason: taken"
+        );
+        assert!(
+            body["key"].is_null(),
+            "reason: nothing of the key left in the body"
+        );
+        assert!(!body.to_string().contains("sk-"), "reason: body text");
+        // the login line is made at its final size: the key is never left in an outgrown buffer
+        let line = key_line(&k);
+        assert_eq!(line, b"sk-abcdefghijklmnopqrstuv\n", "reason: line");
+        assert_eq!(line.capacity(), 26, "reason: made at its final size");
+    }
+
+    #[test]
     fn acct_add_takes_a_key_once_and_never_with_a_ticket() {
         let ok = asked_add(
-            &json!({"type": "acct_add", "provider": "codex", "label": "A",
+            &mut json!({"type": "acct_add", "provider": "codex", "label": "A",
             "method": "api_key", "key": "sk-abcdefghijklmnopqrstuv"}),
         )
         .unwrap();
         assert_eq!(ok.key.as_deref(), Some("sk-abcdefghijklmnopqrstuv"));
         assert!(asked_add(
-            &json!({"type": "acct_add", "provider": "codex", "label": "A",
+            &mut json!({"type": "acct_add", "provider": "codex", "label": "A",
             "method": "api_key", "ticket": "ot_1"})
         )
         .is_some());
         assert!(
             asked_add(
-                &json!({"type": "acct_add", "provider": "codex", "label": "A",
+                &mut json!({"type": "acct_add", "provider": "codex", "label": "A",
                 "method": "api_key", "key": "sk-x", "ticket": "ot_1"})
             )
             .is_none(),
             "reason: key_resent_with_ticket"
         );
         assert!(asked_add(
-            &json!({"type": "acct_add", "provider": "codex", "label": "A",
+            &mut json!({"type": "acct_add", "provider": "codex", "label": "A",
             "method": "oauth", "key": "sk-x"})
         )
         .is_none());
         assert!(asked_add(
-            &json!({"type": "acct_add", "provider": "codex", "label": "A",
+            &mut json!({"type": "acct_add", "provider": "codex", "label": "A",
             "method": "oauth", "path": "/x"})
         )
         .is_none());
@@ -3149,6 +3278,7 @@ mod tests {
             },
         );
         assert_eq!(take_key("ot_t3", &ask, 1010).as_deref(), Some("sk-k"));
+        // a key that leaves for another ask, or is kept too long, is dropped: its bytes are wiped
         assert_eq!(label_ok("  工作  ").as_deref(), Some("工作"));
         assert_eq!(label_ok("a\u{202e}b"), None);
         assert_eq!(label_ok(""), None);
@@ -3182,7 +3312,7 @@ mod tests {
         // acct_add takes a listed browser only
         let add = |b: Value| {
             asked_add(
-                &json!({"type": "acct_add", "provider": "codex", "label": "A",
+                &mut json!({"type": "acct_add", "provider": "codex", "label": "A",
                 "method": "oauth", "browser": b}),
             )
         };

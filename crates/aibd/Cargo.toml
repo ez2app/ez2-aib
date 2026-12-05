@@ -49,6 +49,9 @@ sha2 = "0.10.9"
 # S11-2 passphrase KDF (DESIGN-persona-propose-osverify-c2f0b-1123 §11 r7): exact version, no default
 # features; `alloc` for hash_password_into, `zeroize` clears the 256 MiB working memory (f163c N2). New external crate: f163c review + lock from 90856.
 argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "zeroize"] }
+# An API key's bytes are overwritten when it is dropped (account_relay::ApiKey): volatile writes the
+# compiler may not remove (f163c / c2f0b REVIEW-rusqlite-apikey L1). Already in the lock (argon2, aib-cloud-host).
+zeroize = "1.9.2"
 subtle = "2.6.1"
 # network: this computer's interface addresses for host_addr::own_addresses (hostmode r4 §2,
 # sandboxnet r6 §15.1; 3e53b 11-23). No new crate: Windows' `windows` gains IpHelper / WinSock.
