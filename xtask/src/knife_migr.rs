@@ -152,7 +152,10 @@ pub fn definition_at(sql: &str, pos: usize) -> Option<Def> {
         return table_at(sql, pos).map(Def::Table);
     }
     let name = names_after(stmt, "INDEX ").into_iter().next()?.1;
-    let on = names_after(stmt, "ON ").into_iter().next()?.1;
+    // the word ON alone (f163c N1 on b785fe40c8: an index named like `x_on` is no ON)
+    let words: Vec<&str> = stmt.split_whitespace().collect();
+    let at = words.iter().position(|w| w.eq_ignore_ascii_case("ON"))?;
+    let on = ident(words.get(at + 1)?);
     Some(Def::Index {
         name,
         table: base_table(&on),
@@ -437,6 +440,14 @@ mod tests {
                 "DROP INDEX t_x;\nCREATE INDEX t_x ON t (x) WHERE x IS NOT NULL;\n".to_string(),
             ),
         ];
+        let named_on = "CREATE TABLE t (x);\nCREATE TABLE u (y);\nCREATE INDEX u_on ON t (x);\n";
+        assert_eq!(
+            definition_at(named_on, named_on.find("ON t").unwrap()),
+            Some(Def::Index {
+                name: "u_on".into(),
+                table: "t".into()
+            })
+        );
         let sql = &m[0].1;
         assert_eq!(
             definition_at(sql, sql.find("ON t").unwrap()),
