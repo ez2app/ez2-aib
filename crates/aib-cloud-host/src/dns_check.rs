@@ -434,8 +434,10 @@ mod tests {
         // plan A, GoEntry for go-live and EdgeLog for the entry writer are fakes that start
         // nothing, and edgecmd's NoRunner for the host lock, which panics if asked); one more or
         // one less = look again; maskcheck's Host is a fake too (6770f 12-04), and so is
-        // netisolate's Bridge (6770f 12-05: it answers `bridge` from a set, starts nothing)
-        assert_eq!(runners, 34, "reason: runner_scan_found_them");
+        // netisolate's Bridge (6770f 12-05: it answers `bridge` from a set, starts nothing);
+        // shield --file's sitelive Edge and edgecmd Gone are fakes too (6770f 12-05: answers
+        // from fields, start nothing)
+        assert_eq!(runners, 36, "reason: runner_scan_found_them");
     }
 
     #[test]
