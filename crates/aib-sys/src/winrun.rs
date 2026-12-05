@@ -844,6 +844,29 @@ pub fn own_console() -> bool {
     false
 }
 
+/// Drops whatever is waiting in this console's input (keys pressed before a question was
+/// shown: an Enter held from double-clicking must not answer it; ebab8 12-05 pv17).
+/// Off Windows, or with no console: nothing.
+#[cfg(windows)]
+pub fn flush_console_input() {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Console::{
+        FlushConsoleInputBuffer, GetStdHandle, STD_INPUT_HANDLE,
+    };
+    // SAFETY: takes a constant; returns a handle, null or INVALID_HANDLE_VALUE.
+    let h = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+    if h.is_null() || h == INVALID_HANDLE_VALUE {
+        return;
+    }
+    // SAFETY: `h` is this process's standard input handle; the call only reads it and fails
+    // harmlessly when it is not a console input (a pipe, a file).
+    unsafe { FlushConsoleInputBuffer(h) };
+}
+
+/// Nothing to drop off Windows.
+#[cfg(not(windows))]
+pub fn flush_console_input() {}
+
 /// This user's display language as one of the page's four: `en`, `ja`, `ko`, `zh-TW`
 /// (`GetUserDefaultUILanguage`). Off Windows: `en`.
 #[cfg(windows)]

@@ -601,9 +601,16 @@ fn check(p: &Places, ops: &dyn Ops) -> Result<(), String> {
 /// The question before the setup ends a running AIB (U2). Pressing Enter only keeps an AIB in
 /// use from being closed by mistake: it is **not** an owner check (a same-account program can
 /// end aibd.exe itself), nothing is written, and no other check is relaxed for it (3e53b 11:2x).
-pub const END_RUNNING_ASK: &str = "AIB is running. Press Enter to end it and update (AI seats \
-     that are open stop too; your data stays), or close this window to leave it running. \
+pub const END_RUNNING_ASK: &str = "AIB is running. Type y and press Enter to end it and update (AI \
+     seats that are open stop too; your data stays); anything else, or closing this window, leaves \
+     it running. \
      (This only keeps an AIB you are using from being closed by mistake; it is not an owner check.)";
+
+/// The answer to [`END_RUNNING_ASK`] that ends the running AIB: `y` alone (ebab8 12-05 pv17:
+/// an Enter alone, or one left in the input from the double-click, was taken as yes).
+pub fn ends_running(answer: &str) -> bool {
+    matches!(answer.trim(), "y" | "Y")
+}
 
 /// U2 (PLAN-win-upgrade-path-90856-1126): AIB answers from the installed copy ⇒ ask once, end
 /// the one running copy (aib_sys::winstop: identity read on the handle that ends it, exactly
@@ -1061,6 +1068,19 @@ pub fn rollback(p: &Places, ops: &dyn Ops, say: &mut dyn FnMut(&str)) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_y_ends_a_running_aib() {
+        for yes in ["y\n", "Y\r\n", " y "] {
+            assert!(ends_running(yes), "reason: y_refused {yes:?}");
+        }
+        for no in ["", "\n", "\r\n", "yes\n", "n\n", "yy\n", "ｙ\n"] {
+            assert!(!ends_running(no), "reason: not_y_taken {no:?}");
+        }
+        assert!(
+            END_RUNNING_ASK.contains("Type y") && END_RUNNING_ASK.contains("not an owner check")
+        );
+    }
     use std::cell::RefCell;
     use std::collections::BTreeMap;
 
