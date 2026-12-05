@@ -5,7 +5,9 @@
 # the one-time block is on goes through the one way back (the file before go-live put back and read back); a one-time
 # block left behind refuses the next go-live; step 0 runs again once it is off; the own block has no http:// block of
 # its own (Caddy's 308 on 80); the two kept copies never share a name. Each knife must turn its test red.
-# Run from the repo root.
+# OW9-OW12, OW15, OW16 (6770f 12-04 / 12-05 f163c r3 N3, ANS-s6-platform-block): the read-back takes the platform list, so the platform's own
+# block keeps the entry guarded; an own-domain request and edge domain add refuse the platform's names; a list that
+# does not read whole refuses. Run from the repo root.
 set -eo pipefail
 set -eu
 sl() { python3 -I scripts/knife.py crates/aib-cloud-host/src/sitelive.rs "$1" "$2" \
@@ -20,6 +22,9 @@ sw() { python3 -I scripts/knife.py crates/aib-cloud-host/src/site_operation_work
 gt() { python3 -I scripts/knife.py crates/aib-cloud-host/src/gate.rs "$1" "$2" \
          --expect-fail "gate::tests::$3" \
          -- cargo test -p aib-cloud-host --locked --bin ez2-host-gate "gate::tests::$3"; }
+# OW9-OW12 ($1 = file under crates/aib-cloud-host/src, $4 = module::tests::name)
+hc() { python3 -I scripts/knife.py "crates/aib-cloud-host/src/$1" "$2" "$3" --expect-fail "$4" \
+         -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "$4"; }
 # GL1 a way out after the one-time block is on that does not put the file before go-live back
 sl '        Err((code, why)) => golive_undo(runner, &before, &text, code, &why),' \
    '        Err((code, why)) => if code.is_empty() { golive_undo(runner, &before, &text, code, &why) } else { GoLiveEnd::Failed(code, why) }, // knife' \
@@ -65,10 +70,30 @@ gt '                for c in by_domain.iter().filter(|c| c.mark == Mark::Waiting
    '                for c in by_domain.iter().filter(|c| c.mark == Mark::Waiting || true) { // knife' \
    the_owners_site_list_says_golive_only_for_a_site_waiting_for_dns
 # GL12 the check before the writes reads the entry without the host's health policy (f163c 20:47 M1)
-sl '    let unguarded = aib_cloud::shield::findings_with(&planned, &own, health);' \
-   '    let unguarded = { let _ = health; aib_cloud::shield::findings(&planned, &own) }; // knife' \
+sl '    let unguarded = aib_cloud::shield::findings_full(&planned, &own, health, &platform_list());' \
+   '    let unguarded = { let _ = health; aib_cloud::shield::findings_full(&planned, &own, None, &platform_list()) }; // knife' \
    golive_entry_reads_the_entry_with_the_health_policy
 # GL13 step 0 after the writes reads the entry without the policy go-live was given
 sl '    let again = shield_check_with(runner, live, health);' \
    '    let again = { let _ = health; shield_check(runner, live) }; // knife' \
    golive_entry_reads_the_entry_with_the_health_policy
+# OW9 the read-back drops the platform list: the platform block is refused, so every go-live stops
+hc sitelive.rs '    let mut out: Vec<String> = aib_cloud::shield::findings_full(text, &own, health, platform)' \
+   '    let mut out: Vec<String> = aib_cloud::shield::findings_full(text, &own, health, &platform[..0])' \
+   sitelive::tests::shield_check_reads_the_platform_block_with_the_platform_list
+# OW10 an owner may ask for a platform domain as their own
+hc site_operation_dispatch.rs '    if platform_own(at, domain)? {' \
+   '    if false && platform_own(at, domain)? {' site_operation_dispatch::tests::own_domain_refusals_name_their_code
+# OW11 a platform list that does not read whole is taken as empty
+hc site_operation_dispatch.rs '        .and_then(aib_cloud::sitecreate::platform_domains)' \
+   '        .map(|t| aib_cloud::sitecreate::platform_domains(t).unwrap_or_default())' \
+   site_operation_dispatch::tests::own_domain_refusals_name_their_code
+# OW12 edge domain add plans a platform name onto a site
+hc edgecmd.rs '    if aib_cloud::sitecreate::is_platform(name, &ours) {' \
+   '    if false && aib_cloud::sitecreate::is_platform(name, &ours) {' edgecmd::tests::domain_add_refuses_the_platform_s_own_names
+# OW15 a platform list past its bound is read anyway (ebab8 23:2x on f163c N1)
+hc sitelive.rs '    (n as u64 <= PLATFORM_LIST_MAX).then_some(text)' \
+   '    { let _ = n; Some(text) }' sitelive::tests::shield_check_reads_the_platform_block_with_the_platform_list
+# OW16 a FIFO (or anything not a regular file) at the list's path is read as the list (f163c r3 N3)
+hc sitelive.rs '    if !f.metadata().ok()?.is_file() {' \
+   '    if false && !f.metadata().ok()?.is_file() {' sitelive::tests::shield_check_reads_the_platform_block_with_the_platform_list

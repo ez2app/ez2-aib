@@ -287,18 +287,20 @@ pub fn shield_check_with(
     own_live: &[(String, String)],
     health: Option<&aib_cloud::shield::HealthPolicy>,
 ) -> Vec<String> {
-    let own: Vec<aib_cloud::shield::OwnLive<'_>> = own_live
-        .iter()
-        .map(|(c, d)| (c.as_str(), d.as_str()))
-        .collect();
+    shield_check_full(runner, own_live, health, &platform_list())
+}
+
+/// [`shield_check_with`] with the platform's own domains given (a `# ez2:own` block's names).
+pub fn shield_check_full(
+    runner: &mut impl Runner,
+    own_live: &[(String, String)],
+    health: Option<&aib_cloud::shield::HealthPolicy>,
+    platform: &[String],
+) -> Vec<String> {
     let text = match runner.run(&edge(&["cat", CADDYFILE])) {
         Ok(t) => t,
         Err(_) => return vec!["entry unreadable".to_owned()],
     };
-    let mut out: Vec<String> = aib_cloud::shield::findings_with(&text, &own, health)
-        .into_iter()
-        .map(|f| format!("{} {}", f.at, f.what))
-        .collect();
     let adapted = runner
         .run(&edge(&[
             "caddy",
@@ -308,9 +310,87 @@ pub fn shield_check_with(
             "--adapter",
             "caddyfile",
         ]))
+        .ok();
+    shield_read(runner, own_live, health, platform, &text, adapted)
+}
+
+/// Where `edge shield --check --file` puts the text it was given inside the edge container,
+/// for `caddy adapt` only (`mktemp`: 0600, root's), and takes it away again.
+pub const SHIELD_TEMP_TEMPLATE: &str = "/run/ez2-shield.XXXXXX";
+
+/// (ebab8 12-05 12:57 / 13:05 甲 b, `edge shield --check --file <host path> | -`) The
+/// read-back of [`shield_check_full`] on a text given (a candidate before it is put in),
+/// never on the live entry: the text check on `text` itself, then `caddy adapt` in the edge
+/// container on a copy of it there (3e53b CHECKLIST 7: `mktemp` [`SHIELD_TEMP_TEMPLATE`],
+/// the text on `dd`'s standard input, adapt that file, the file removed; never
+/// `--config /dev/stdin`, which the unprivileged container refuses to reopen). The health
+/// policy, the health folder, the tables and the platform list are the live host's. Nothing
+/// of the entry is written; a copy that could not be made is `adapt unreadable`.
+pub fn shield_check_text(
+    runner: &mut impl Runner,
+    own_live: &[(String, String)],
+    health: Option<&aib_cloud::shield::HealthPolicy>,
+    platform: &[String],
+    text: &str,
+) -> Vec<String> {
+    let adapted = adapt_copy(runner, text);
+    shield_read(runner, own_live, health, platform, text, adapted)
+}
+
+/// Is `p` a name `mktemp` [`SHIELD_TEMP_TEMPLATE`] gives: `/run/ez2-shield.` and 6 letters or
+/// digits, nothing else?
+pub fn shield_temp_shaped(p: &str) -> bool {
+    p.strip_prefix("/run/ez2-shield.")
+        .is_some_and(|x| x.len() == 6 && x.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+/// `caddy adapt` on a copy of `text` in the edge container, the copy removed whatever came
+/// of it; `None` when the copy was not made or adapt did not succeed.
+fn adapt_copy(runner: &mut impl Runner, text: &str) -> Option<String> {
+    let made = runner.run(&edge(&["mktemp", SHIELD_TEMP_TEMPLATE])).ok()?;
+    let tmp = made.trim_end_matches('\n');
+    // a path of another shape is not ours: nothing is fed to it and it is not removed
+    if !shield_temp_shaped(tmp) {
+        return None;
+    }
+    let of = format!("of={tmp}");
+    let adapted = runner
+        .run_input(&edge(&["dd", &of, "status=none"]), text.as_bytes())
         .ok()
-        .and_then(|j| serde_json::from_str::<Value>(&j).ok());
-    match adapted {
+        .and_then(|_| {
+            runner
+                .run(&edge(&[
+                    "caddy",
+                    "adapt",
+                    "--config",
+                    tmp,
+                    "--adapter",
+                    "caddyfile",
+                ]))
+                .ok()
+        });
+    let _ = runner.run(&edge(&["rm", "-f", "--", tmp]));
+    adapted
+}
+
+/// The read-back of `text` as read and as Caddy adapted it (`adapted`: adapt's output).
+fn shield_read(
+    runner: &mut impl Runner,
+    own_live: &[(String, String)],
+    health: Option<&aib_cloud::shield::HealthPolicy>,
+    platform: &[String],
+    text: &str,
+    adapted: Option<String>,
+) -> Vec<String> {
+    let own: Vec<aib_cloud::shield::OwnLive<'_>> = own_live
+        .iter()
+        .map(|(c, d)| (c.as_str(), d.as_str()))
+        .collect();
+    let mut out: Vec<String> = aib_cloud::shield::findings_full(text, &own, health, platform)
+        .into_iter()
+        .map(|f| format!("{} {}", f.at, f.what))
+        .collect();
+    match adapted.and_then(|j| serde_json::from_str::<Value>(&j).ok()) {
         Some(v) => {
             let exempt = aib_cloud::shield::own_hosts(&own);
             out.extend(
@@ -321,10 +401,56 @@ pub fn shield_check_with(
         }
         None => out.push("adapt unreadable".to_owned()),
     }
-    if health.is_some() && has_keep(&text) {
+    if health.is_some() && has_keep(text) {
         out.extend(health_dir(runner));
     }
     out
+}
+
+/// The platform's own domains ([`crate::sitecreatecmd::PLATFORM_DOMAINS`], read whole), for
+/// a block under `# ez2:own` (ANS-s6-platform-block). Not read: empty, so such a block is
+/// refused and the entry with it is not guarded; files without one read as before.
+pub fn platform_list() -> Vec<String> {
+    platform_list_from(std::path::Path::new(crate::sitecreatecmd::PLATFORM_DOMAINS))
+}
+
+/// At most this many bytes of the platform list are read (the own-domain request's bound);
+/// a longer file is no list (ebab8 23:2x on f163c N1).
+pub const PLATFORM_LIST_MAX: u64 = 4096;
+
+/// [`platform_list`] from `path`: read whole within [`PLATFORM_LIST_MAX`], or empty.
+pub fn platform_list_from(path: &std::path::Path) -> Vec<String> {
+    platform_text_from(path)
+        .and_then(|t| aib_cloud::sitecreate::platform_domains(&t))
+        .unwrap_or_default()
+}
+
+/// The platform list's text as [`platform_list`] reads it, for a caller that parses it itself
+/// (`edge domain add`, 3e53b r3 N1: one bounded reader for every reader of the list).
+pub fn platform_text() -> Option<String> {
+    platform_text_from(std::path::Path::new(crate::sitecreatecmd::PLATFORM_DOMAINS))
+}
+
+/// The text of `path` when it is a regular file read whole within [`PLATFORM_LIST_MAX`];
+/// otherwise `None`. Opened without waiting (f163c r3 N3: a FIFO put there would hold the
+/// reader), and what was opened must be a regular file.
+pub fn platform_text_from(path: &std::path::Path) -> Option<String> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    if !f.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut text = String::new();
+    let n = f
+        .take(PLATFORM_LIST_MAX + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    (n as u64 <= PLATFORM_LIST_MAX).then_some(text)
 }
 
 /// Does the file hold the health block's marker?
@@ -372,7 +498,7 @@ pub fn shield_apply_with(
         .map_err(|e| format!("the entry configuration could not be read: {e}"))?;
     let planned = aib_cloud::shield::guard_blocks_with(&text, &own, health)
         .ok_or("the entry configuration is not blocks this can read; nothing was changed")?;
-    let left = aib_cloud::shield::findings_with(&planned, &own, health);
+    let left = aib_cloud::shield::findings_full(&planned, &own, health, &platform_list());
     let mut names: Vec<String> = left
         .iter()
         .map(|f| format!("{} {}", f.at, f.what))
@@ -391,7 +517,7 @@ pub fn shield_apply_with(
     }
     let backup = edge_write(runner, &planned)?;
     let back = runner.run(&edge(&["cat", CADDYFILE])).unwrap_or_default();
-    let left = aib_cloud::shield::findings_with(&back, &own, health);
+    let left = aib_cloud::shield::findings_full(&back, &own, health, &platform_list());
     if back != planned || !left.is_empty() {
         let put = edge_put_back(runner, &backup);
         return Err(format!(
@@ -534,7 +660,7 @@ pub fn golive_entry_with(
     live.push((go.site.to_owned(), go.domain.to_owned()));
     let own: Vec<aib_cloud::shield::OwnLive<'_>> =
         live.iter().map(|(c, d)| (c.as_str(), d.as_str())).collect();
-    let unguarded = aib_cloud::shield::findings_with(&planned, &own, health);
+    let unguarded = aib_cloud::shield::findings_full(&planned, &own, health, &platform_list());
     if go.names.first().map(String::as_str) != Some(go.domain) || !unguarded.is_empty() {
         let names: Vec<String> = unguarded
             .iter()
@@ -1655,6 +1781,180 @@ mod tests {
             shield_check(&mut Gone, &[]).contains(&"entry unreadable".to_owned()),
             "reason: check_entry_unreadable"
         );
+    }
+
+    /// (ebab8 12-05 12:57 / 13:05 甲 b, 3e53b CHECKLIST 3-4, 7) `--file`: the text check reads
+    /// the text given and `caddy adapt` a copy of it made in the edge container through `dd`'s
+    /// standard input (never /dev/stdin), removed after; the live entry is not read or written.
+    #[test]
+    fn shield_check_text_reads_only_the_text_given() {
+        #[derive(Default)]
+        struct Edge {
+            mktemp: Option<String>,
+            adapt_ok: bool,
+            fed: Vec<u8>,
+            calls: Vec<String>,
+        }
+        impl Runner for Edge {
+            fn run(&mut self, argv: &[String]) -> Result<String, String> {
+                let a = argv.join(" ");
+                self.calls.push(a.clone());
+                if a.ends_with(" mktemp /run/ez2-shield.XXXXXX") {
+                    return self.mktemp.clone().ok_or_else(|| "no".to_owned());
+                }
+                if a.contains(" caddy adapt --config /run/ez2-shield.aB3dE9 --adapter caddyfile") {
+                    return if self.adapt_ok {
+                        Ok("{}".to_owned())
+                    } else {
+                        Err("adapt failed".to_owned())
+                    };
+                }
+                if a.ends_with(" rm -f -- /run/ez2-shield.aB3dE9") {
+                    return Ok(String::new());
+                }
+                Err(format!("not expected: {a}"))
+            }
+            fn run_input(&mut self, argv: &[String], input: &[u8]) -> Result<String, String> {
+                let a = argv.join(" ");
+                self.calls.push(format!("{a} <input"));
+                if a.ends_with(" dd of=/run/ez2-shield.aB3dE9 status=none") {
+                    self.fed = input.to_vec();
+                    return Ok(String::new());
+                }
+                Err(format!("not expected: {a}"))
+            }
+        }
+        let mut guarded = ShieldEntry::new(OLD_ENTRY);
+        shield_apply(&mut guarded, &[]).unwrap();
+        let mut h = Edge {
+            mktemp: Some("/run/ez2-shield.aB3dE9\n".to_owned()),
+            adapt_ok: true,
+            ..Edge::default()
+        };
+        assert_eq!(
+            shield_check_text(&mut h, &[], None, &[], &guarded.file),
+            ["adapt no_http_servers"],
+            "reason: text_guarded {:?}",
+            h.calls
+        );
+        assert_eq!(h.fed, guarded.file.as_bytes(), "reason: text_fed_whole");
+        assert_eq!(
+            h.calls
+                .iter()
+                .map(|c| c.rsplit(" -- ").next().unwrap_or(""))
+                .collect::<Vec<_>>(),
+            [
+                "mktemp /run/ez2-shield.XXXXXX",
+                "dd of=/run/ez2-shield.aB3dE9 status=none <input",
+                "caddy adapt --config /run/ez2-shield.aB3dE9 --adapter caddyfile",
+                "/run/ez2-shield.aB3dE9",
+            ],
+            "reason: text_copy_adapt_remove {:?}",
+            h.calls
+        );
+        assert!(
+            h.calls
+                .iter()
+                .all(|c| !c.contains("/dev/stdin") && !c.contains("/etc/caddy/Caddyfile")),
+            "reason: text_no_stdin_reopen_no_live {:?}",
+            h.calls
+        );
+        // the findings are the text's
+        assert!(
+            shield_check_text(&mut h, &[], None, &[], OLD_ENTRY)
+                .contains(&"site1 block_not_guarded".to_owned()),
+            "reason: text_findings_are_the_texts"
+        );
+        // adapt failing: a finding, and the copy is removed all the same
+        h.adapt_ok = false;
+        h.calls.clear();
+        assert!(
+            shield_check_text(&mut h, &[], None, &[], &guarded.file)
+                .contains(&"adapt unreadable".to_owned()),
+            "reason: text_adapt_failed_finding"
+        );
+        assert!(
+            h.calls
+                .last()
+                .is_some_and(|c| c.ends_with(" rm -f -- /run/ez2-shield.aB3dE9")),
+            "reason: text_removed_after_failed_adapt {:?}",
+            h.calls
+        );
+        // mktemp saying something else: nothing fed, nothing removed, adapt unreadable
+        for said in [
+            None,
+            Some("/etc/caddy/Caddyfile\n"),
+            Some("/run/ez2-shield.aB3dE9 x\n"),
+        ] {
+            h.mktemp = said.map(str::to_owned);
+            h.calls.clear();
+            assert!(
+                shield_check_text(&mut h, &[], None, &[], &guarded.file)
+                    .contains(&"adapt unreadable".to_owned())
+                    && h.calls.len() == 1,
+                "reason: text_mktemp_untrusted {said:?} {:?}",
+                h.calls
+            );
+        }
+        // the live check reads the live entry as before
+        let mut live = ShieldEntry::new(&guarded.file);
+        let _ = shield_check_full(&mut live, &[], None, &[]);
+        assert!(
+            live.calls
+                .iter()
+                .any(|c| c.ends_with("cat /etc/caddy/Caddyfile"))
+                && live
+                    .calls
+                    .iter()
+                    .any(|c| c.contains("adapt --config /etc/caddy/Caddyfile ")),
+            "reason: live_still_reads_entry {:?}",
+            live.calls
+        );
+    }
+
+    /// (ANS-s6-platform-block) The platform's own block, guarded and under its mark, keeps the
+    /// entry guarded once its names are on the platform list; without the list it is refused.
+    #[test]
+    fn shield_check_reads_the_platform_block_with_the_platform_list() {
+        let mut h = ShieldEntry::new(OLD_ENTRY);
+        shield_apply(&mut h, &[]).unwrap();
+        let own = "# ez2:own ez2page\nez2.page, *.ez2.page {\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_cf_only\n\t\treverse_proxy 10.77.0.124:80\n\t}\n}\n\n";
+        h.file = h.file.replace(
+            aib_cloud::shield::CATCHALL_BLOCK,
+            &format!("{own}{}", aib_cloud::shield::CATCHALL_BLOCK),
+        );
+        let ours = vec!["ez2.page".to_owned()];
+        assert_eq!(
+            shield_check_full(&mut h, &[], None, &ours),
+            ["adapt no_http_servers"],
+            "reason: own_block_guarded_with_list"
+        );
+        let left = shield_check_full(&mut h, &[], None, &[]);
+        assert!(
+            left.contains(&"ez2page own_names_not_platform".to_owned()),
+            "reason: own_block_without_list {left:?}"
+        );
+        // the list as the host reads it: whole and within its bound, else none
+        let dir = std::env::temp_dir().join(format!("ez2own-list-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("platform-domains");
+        std::fs::write(&f, "# ours\nez2.page\n").unwrap();
+        assert_eq!(platform_list_from(&f), ours, "reason: list_read");
+        let long = format!("ez2.page\n{}", "# pad\n".repeat(700));
+        assert!(long.len() as u64 > PLATFORM_LIST_MAX);
+        std::fs::write(&f, long).unwrap();
+        assert!(platform_list_from(&f).is_empty(), "reason: list_too_long");
+        assert!(
+            platform_list_from(&dir.join("absent")).is_empty(),
+            "reason: list_absent"
+        );
+        // not a regular file: a FIFO is not waited on, a folder is no list (f163c r3 N3)
+        let fifo = dir.join("fifo");
+        nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
+        assert!(platform_text_from(&fifo).is_none(), "reason: list_fifo");
+        assert!(platform_list_from(&fifo).is_empty(), "reason: list_fifo");
+        assert!(platform_text_from(&dir).is_none(), "reason: list_folder");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn with_other_record(paths: &HostPaths) {

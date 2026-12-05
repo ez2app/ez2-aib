@@ -72,6 +72,8 @@ mod factscmd;
 #[cfg(unix)]
 mod hostneutral;
 #[cfg(unix)]
+mod hostread;
+#[cfg(unix)]
 mod leakcheckcmd;
 #[cfg(unix)]
 mod leakwordscmd;
@@ -81,6 +83,8 @@ mod loginlink;
 mod maskcheck;
 #[cfg(unix)]
 mod maskcmd;
+#[cfg(unix)]
+mod netisolate;
 #[cfg(unix)]
 mod noticecmd;
 #[cfg(unix)]
