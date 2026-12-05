@@ -158,6 +158,36 @@ pub const PREPARED: &str = "/var/lib/ez2-host-state/mask";
 /// (33e28, measured 11-10: only the AppArmor profile stood between a site user and them).
 pub const EXTRA_HIDE: &[&str] = &["dev/.lxc/proc", "dev/.lxc/sys"];
 
+/// Where the host's root writes, for each site CT, what it last measured of the mask
+/// (`<RESULT_DIR>/<ct>/result`, one line: [`result_ok`], `fail <code>` or `stopped`; the
+/// file's time is when). Written by `ct mask-check` (host root) only, never by the hook or
+/// anything inside a CT (Andy 12-04 20:0x: 甲, a failed mask is shown, not hidden).
+pub const RESULT_DIR: &str = "/run/ez2-cloud/mask";
+
+/// The codes a `fail` result carries.
+pub const FAIL_CODES: [&str; 5] = [
+    "ct_missing",
+    "hook_missing",
+    "mask_not_masked",
+    "mask_userns_open",
+    "mask_unchecked",
+];
+
+/// Before the host starts its guests (`Before=pve-guests.service`), the files the hook mounts
+/// are prepared for every site CT (`ct mask-prepare-all`), so a CT started at boot is masked;
+/// never `hookscript` (3e53b / ebab8 20:16: a missing snippet makes PVE refuse to start the
+/// CT, the opposite of 甲). It never holds up the boot: ordered `Before=` the guests but
+/// nothing `Requires=` it, so a failure is shown (`systemctl --failed`, exit 1 when any CT is
+/// not prepared) and the guests start anyway (f163c r5 L1, 3e53b N5). After
+/// pmxcfs (`/etc/pve`, where each CT's cores are read; 3e53b r3 L4); at worst it holds the
+/// guests back the 300 s of its limit (N4).
+pub const PREPARE_SERVICE: &str = "[Unit]\nDescription=ez2 host-information mask: prepare every site CT before guests start\nAfter=pve-cluster.service local-fs.target\nBefore=pve-guests.service\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/timeout 300 /usr/local/sbin/aib-cloud-host ct mask-prepare-all\n\n[Install]\nWantedBy=multi-user.target\n";
+
+/// The systemd service and timer that measure every site CT (`ct mask-check-all`) a minute
+/// after the host starts and every five minutes after.
+pub const CHECK_SERVICE: &str = "[Unit]\nDescription=ez2 host-information mask: measure every site CT\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/timeout 600 /usr/local/sbin/aib-cloud-host ct mask-check-all\n";
+pub const CHECK_TIMER: &str = "[Unit]\nDescription=ez2 host-information mask: measure every site CT, every five minutes\n\n[Timer]\nOnBootSec=1min\nOnUnitActiveSec=5min\nUnit=ez2-mask-check.service\n\n[Install]\nWantedBy=timers.target\n";
+
 /// What the hook writes to its result file when every cover is in place.
 pub fn result_ok(covers: usize) -> String {
     alloc::format!("ok {covers}\n")

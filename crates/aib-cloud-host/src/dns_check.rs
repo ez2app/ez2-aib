@@ -433,8 +433,8 @@ mod tests {
         // every runner impl in src today (test fakes too; sitelive's ShieldEntry and Gone for
         // plan A, GoEntry for go-live and EdgeLog for the entry writer are fakes that start
         // nothing, and edgecmd's NoRunner for the host lock, which panics if asked); one more or
-        // one less = look again
-        assert_eq!(runners, 32, "reason: runner_scan_found_them");
+        // one less = look again; maskcheck's Host is a fake too (6770f 12-04)
+        assert_eq!(runners, 33, "reason: runner_scan_found_them");
     }
 
     #[test]
