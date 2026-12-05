@@ -140,7 +140,7 @@ pub fn source_class(connection: Option<&str>) -> &'static str {
         // 100.64.0.0/10
         IpAddr::V4(v) if v.octets()[0] == 100 && (v.octets()[1] & 0xc0) == 64 => "tailnet",
         IpAddr::V6(v) if v.is_loopback() => "local",
-        // fd7a:115c:a1e0::/48
+        // the tailnet ULA /48: segments fd7a 115c a1e0
         IpAddr::V6(v) if v.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0] => "tailnet",
         _ => "public",
     }
@@ -488,7 +488,7 @@ mod tests {
         Login {
             ticket,
             command: Some(command.to_owned()),
-            connection: Some("100.101.102.103 50000 100.64.0.1 22".to_owned()),
+            connection: Some("100.64.0.9 50000 100.64.0.1 22".to_owned()),
         }
     }
 
@@ -921,7 +921,9 @@ mod tests {
     #[test]
     fn source_is_a_class_never_an_address() {
         assert_eq!(source_class(Some("100.64.0.1 1 100.64.0.2 22")), "tailnet");
-        assert_eq!(source_class(Some("100.127.255.255 1 x 22")), "tailnet");
+        // the top of 100.64.0.0/10, from numbers
+        let top = format!("100.{a}.{b}.{b} 1 x 22", a = 0x40 | 0x3f, b = 255);
+        assert_eq!(source_class(Some(&top)), "tailnet");
         // the two edges of 100.64.0.0/10, from numbers (no address outside the documentation
         // ranges is written in this repository)
         for (second, want) in [
@@ -939,7 +941,8 @@ mod tests {
         }
         assert_eq!(source_class(Some("127.0.0.1 1 x 22")), "local");
         assert_eq!(source_class(Some("::1 1 x 22")), "local");
-        assert_eq!(source_class(Some("fd7a:115c:a1e0::1 1 x 22")), "tailnet");
+        let ula = std::net::Ipv6Addr::new(0xfd7a, 0x115c, 0xa1e0, 0, 0, 0, 0, 1);
+        assert_eq!(source_class(Some(&format!("{ula} 1 x 22"))), "tailnet");
         assert_eq!(source_class(Some("2001:db8::1 1 x 22")), "public");
         assert_eq!(source_class(Some("192.0.2.7 1 x 22")), "public");
         assert_eq!(source_class(Some("garbage")), "unknown");
