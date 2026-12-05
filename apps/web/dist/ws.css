@@ -2424,6 +2424,7 @@ label.rvr{cursor:pointer}
 .ezsub{font-size:11.5px;color:var(--dim);margin-top:2px}
 
 .ezchip.bad{color:#ff6b6b;border-color:color-mix(in srgb,#ff6b6b 55%,transparent)}
+.ezms.ezmk{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.ezms.ezmk small{color:var(--dim);font-size:11px}
 .ezuse li{padding:7px 10px}.ezur{display:flex;flex-direction:column;gap:2px;min-width:0}.ezur small{font-size:11.5px;color:var(--dim)}
 .ezbox .trm.warn{color:var(--gold)}
 

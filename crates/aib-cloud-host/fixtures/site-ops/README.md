@@ -8,7 +8,7 @@ The gate's and the root worker's own answers, byte for byte, with only the rando
   until the file here changes too.
 - read by: aibd `site_op_sign` tests (`parse_plan`) and `site_op_web` tests (`operation_of`,
   `status_body`), unchanged: the two ends cannot each stay green while not fitting each other.
-- `sites-owner.txt`: the gate's owner `sites` answer (gate.rs `sites_can_archive` test; live sites only, so no `golive` line: that one is only for an own domain's site waiting for DNS, gate.rs `sites_golive_waiting_only`), read
+- `sites-owner.txt`: the gate's owner `sites` answer (gate.rs `sites_can_archive` test; `mask <domain> unread` lines because the test writes no mask book (ebab8 20:43 第 3 項); live sites only, so no `golive` line: that one is only for an own domain's site waiting for DNS, gate.rs `sites_golive_waiting_only`), read
   by aibd `ez2_host::sites_of` (can_archive / can_remove).
 - `status-remove-needs-recovery.txt` carries the `code` line since 6770f c7dc834d85.
 - `result-remove-failed.txt` / `status-remove-failed.txt`: a refused remove (`not_archived`), the page's most common end (f163c L1).
