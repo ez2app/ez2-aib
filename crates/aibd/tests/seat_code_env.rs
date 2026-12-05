@@ -1,0 +1,83 @@
+#![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+#![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
+#![cfg(unix)]
+
+//! G1 end to end (RETRO-pv17-6770f-1206 C7, ebab8 12-06 07:12: before the cabin pilot): the
+//! environment the started program of a seat really has. A seat nobody moved runs with its own
+//! three names and no `AIB_SEAT_CODE`; once the owner has moved an old code into it, its next
+//! start (aibd restarts and brings the seat back) has `AIB_SEAT_CODE=<that code>`, and the seat
+//! beside it still has none. Read from what the fake provider wrote of its own environment,
+//! not from what `seat_env` returns.
+
+#[path = "support/seat_input_harness.rs"]
+mod harness;
+use harness::{seat_dir, Daemon};
+use serde_json::Value;
+use std::time::{Duration, Instant};
+
+/// The lines the fake provider wrote in `cwd`, one a start: the names aibd set and their
+/// values. Waits up to 15 s for `n` whole lines.
+fn envs_of(cwd: &std::path::Path, n: usize) -> Vec<Value> {
+    let end = Instant::now() + Duration::from_secs(15);
+    loop {
+        let text = std::fs::read_to_string(cwd.join("fake-provider-env.log")).unwrap_or_default();
+        let whole = text.rfind('\n').map_or("", |i| &text[..=i]);
+        let rows: Vec<Value> = whole
+            .lines()
+            .map(|l| serde_json::from_str(l.split_once(' ').unwrap().1).unwrap())
+            .collect();
+        if rows.len() >= n {
+            return rows;
+        }
+        assert!(
+            Instant::now() < end,
+            "reason: no_env_line {} of {n} in {}",
+            rows.len(),
+            cwd.display()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_moved_seat_s_next_start_has_its_old_code_in_its_environment_and_the_other_has_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a_dir, b_dir) = (seat_dir(dir.path(), "a"), seat_dir(dir.path(), "b"));
+    let mut d = Daemon::start(dir.path()).await;
+    let (a, _) = d.open("safe", &a_dir).await;
+    let (b, _) = d.open("safe", &b_dir).await;
+    // nobody moved: the three names, no code
+    for (seat, cwd) in [(&a, &a_dir), (&b, &b_dir)] {
+        let own = envs_of(cwd, 1).remove(0);
+        assert_eq!(own["AIB_SEAT_ID"], seat.as_str(), "{own}");
+        assert!(own["AIB_PERSONA_UID"].is_string(), "{own}");
+        assert!(own["AIB_PERSONA_SHA"].is_string(), "{own}");
+        assert!(
+            own.get("AIB_SEAT_CODE").is_none(),
+            "reason: unmoved_seat_has_a_code {own}"
+        );
+    }
+    {
+        let db =
+            aib_store::MessageDb::open(&dir.path().join("data").join("messages.sqlite")).unwrap();
+        db.seat_move("a9136", &a, "page:0123abcd", "2026-12-06T07:20:00Z")
+            .unwrap();
+    }
+    d.shutdown().await;
+
+    // aibd restarts and brings both seats back: the moved one is told its code
+    let mut d = Daemon::start(dir.path()).await;
+    let got = envs_of(&a_dir, 2).remove(1);
+    assert_eq!(got["AIB_SEAT_ID"], a.as_str(), "{got}");
+    assert_eq!(
+        got["AIB_SEAT_CODE"], "a9136",
+        "reason: moved_seat_started_without_its_code {got}"
+    );
+    let other = envs_of(&b_dir, 2).remove(1);
+    assert_eq!(other["AIB_SEAT_ID"], b.as_str(), "{other}");
+    assert!(
+        other.get("AIB_SEAT_CODE").is_none(),
+        "reason: other_seat_was_told_a_code {other}"
+    );
+    d.shutdown().await;
+}
