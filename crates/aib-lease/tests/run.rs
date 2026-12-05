@@ -106,13 +106,56 @@ fn run(w: &World, extra_env: &[(&str, &str)], args: &[&str]) -> (i32, String) {
     for (k, v) in extra_env {
         c.env(k, v);
     }
-    let o = c.output().unwrap();
+    capped(c)
+}
+
+/// Every run here ends well inside this; past it the run is stopped and the test fails, so a
+/// hang (a helper thread that panicked before it could stop the step, a step tree that never
+/// ends) fails this test instead of holding the whole suite and its CI job (pv17, ebab8 21:20).
+const RUN_CAP: std::time::Duration = std::time::Duration::from_secs(120);
+
+#[allow(clippy::disallowed_methods)] // ADR 0005 named exception: test pacing (a bounded poll for the run to end)
+fn capped(mut c: Command) -> (i32, String) {
+    use std::io::Read;
+    let mut child = c
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut so = child.stdout.take().unwrap();
+    let mut se = child.stderr.take().unwrap();
+    let ro = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = so.read_to_end(&mut b);
+        b
+    });
+    let re = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = se.read_to_end(&mut b);
+        b
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+        if start.elapsed() >= RUN_CAP {
+            let _ = child.kill();
+            let _ = child.wait();
+            // the readers are left behind: a step left running may still hold the pipes
+            panic!(
+                "aib-lease run did not end within {} s: stopped",
+                RUN_CAP.as_secs()
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
     let all = format!(
         "{}{}",
-        String::from_utf8_lossy(&o.stdout),
-        String::from_utf8_lossy(&o.stderr)
+        String::from_utf8_lossy(&ro.join().unwrap()),
+        String::from_utf8_lossy(&re.join().unwrap())
     );
-    (o.status.code().unwrap_or(-1), all)
+    (status.code().unwrap_or(-1), all)
 }
 
 fn log(w: &World) -> String {
