@@ -447,7 +447,7 @@ fn shield_file_path(p: &str) -> Option<&str> {
 }
 
 /// The text `edge shield --check --file <from>` checks: `stdin` for `-`, else the host file
-/// (opened without waiting, a regular file only), read whole within [`SHIELD_FILE_MAX`].
+/// (opened without waiting and without following a link, 3e53b N1; a regular file only), read whole within [`SHIELD_FILE_MAX`].
 /// `Err` is the finding: `file_unreadable`, `file_too_large`, `file_empty`, `file_not_text`.
 fn shield_input(from: &str, stdin: &mut impl std::io::Read) -> Result<Vec<u8>, &'static str> {
     use std::io::Read;
@@ -461,7 +461,7 @@ fn shield_input(from: &str, stdin: &mut impl std::io::Read) -> Result<Vec<u8>, &
         use std::os::unix::fs::OpenOptionsExt;
         let f = std::fs::OpenOptions::new()
             .read(true)
-            .custom_flags(nix::libc::O_NONBLOCK)
+            .custom_flags(nix::libc::O_NONBLOCK | nix::libc::O_NOFOLLOW)
             .open(from)
             .map_err(|_| "file_unreadable")?;
         if !f.metadata().map_err(|_| "file_unreadable")?.is_file() {
@@ -754,6 +754,14 @@ mod tests {
             shield_input(fifo.to_str().unwrap(), &mut untouched),
             Err("file_unreadable"),
             "reason: host_fifo"
+        );
+        // a link is not followed (3e53b N1), even to a file that reads
+        let link = d.join("link");
+        std::os::unix::fs::symlink(&f, &link).unwrap();
+        assert_eq!(
+            shield_input(link.to_str().unwrap(), &mut untouched),
+            Err("file_unreadable"),
+            "reason: host_link"
         );
         assert_eq!(
             shield_input(d.join("none").to_str().unwrap(), &mut untouched),

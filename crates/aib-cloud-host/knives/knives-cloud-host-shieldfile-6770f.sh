@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# FL1-FL14 (6770f 12-05, ebab8 12:57 / 13:05 甲 b, 3e53b CHECKLIST-shield-own-tls-file 3-4, 7): `edge shield --check
+# FL1-FL15 (6770f 12-05, ebab8 12:57 / 13:05 甲 b, 3e53b CHECKLIST-shield-own-tls-file 3-4, 7): `edge shield --check
 # --file <host path> | -` reads a host file or standard input whole (at most 1 MiB, not empty; else rc 3 with the
 # word), checks that text, and has Caddy adapt a copy made in the edge container by mktemp + dd's standard input
 # (never /dev/stdin), removed after; the live entry is not read; the output names the input with its sha256 and says
@@ -49,3 +49,6 @@ k edgecmd.rs '        json!({ "check": "edge shield", "file": from, "ok": left.i
   '        json!({ "check": "edge shield", "file": "", "ok": left.is_empty(), "found": left,' "$E"
 # FL14 the sha256 not of the bytes read
 k edgecmd.rs '"sha256": hex_sha256(text.as_bytes()) }),' '"sha256": hex_sha256(b"") }),' "$E"
+# FL15 a link on the host followed to the file it names (3e53b N1)
+k edgecmd.rs '            .custom_flags(nix::libc::O_NONBLOCK | nix::libc::O_NOFOLLOW)' \
+  '            .custom_flags(nix::libc::O_NONBLOCK)' "$E"
