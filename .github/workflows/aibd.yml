@@ -298,8 +298,13 @@ jobs:
       # runs out of time no longer loses it; the two macOS knife steps that sat before `test (macOS)` moved below
       # S66-0c (519d0 11-14): only a main push saves the build cache; a pull request restores it and never
       # saves its own copy (each PR copy was 0.7-2.4 GB and the repository went over GitHub's 10 GB, S66-0)
+      # pv17 (ebab8 21:20; f163c JUDGE-pv16-cachesave: past main saves took 23 s to 62 min, the job cap is
+      # 360 min): a save that cannot finish costs one cache copy, not the job, so it stops at 75 min and its
+      # failure does not fail the job; the knife steps below run either way
       - uses: actions/cache/save@v4
         if: env.RUN == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        timeout-minutes: 75
+        continue-on-error: true
         with:
           path: |
             ~/.cargo/registry/index
