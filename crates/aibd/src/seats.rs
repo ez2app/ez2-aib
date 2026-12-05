@@ -3733,13 +3733,43 @@ fn session_refused(e: &ApiError) -> serde_json::Value {
 /// which card and which version of it. The card itself never goes into argv (seen by
 /// `ps`, and over the 4 KiB an item may have): the checked text goes as a file
 /// (S89-live-persona; the seat runs no 1.x hooks, so no hook gives it).
-fn seat_env(seat_id: &str, card: &PersonaCard) -> Vec<(String, String)> {
+///
+/// G1 (c2f0b MAP-1x-to-2x 12-05): a seat that took a terminal seat's place also gets that
+/// seat's old code as `AIB_SEAT_CODE`, so the 1.x commands it still runs know their seat. The
+/// code is the live move in aibd's own record (`moved`), never a value the seat gave; a seat
+/// without one gets no such name.
+fn seat_env(seat_id: &str, card: &PersonaCard, moved: Option<&str>) -> Vec<(String, String)> {
     let [seat, uid, sha] = crate::allowlist::SEAT_ENV;
-    vec![
+    let mut env = vec![
         (seat.to_owned(), seat_id.to_owned()),
         (uid.to_owned(), card.uid.clone()),
         (sha.to_owned(), card.persona_sha.clone()),
-    ]
+    ];
+    if let Some(code) = moved {
+        env.push((crate::allowlist::SEAT_CODE_ENV.to_owned(), code.to_owned()));
+    }
+    env
+}
+
+/// [`seat_env`] for `seat_id` as the message library records it now: with the old code when
+/// the owner's fingerprint moved a terminal seat here and the move is live, without otherwise
+/// (a library that cannot be read gives no code: the seat starts, unnamed to 1.x).
+fn seat_env_of(
+    db: &aib_store::MessageDb,
+    seat_id: &str,
+    card: &PersonaCard,
+) -> Vec<(String, String)> {
+    let moved = crate::seat_dm::moved_code(db, seat_id);
+    seat_env(seat_id, card, moved.as_deref())
+}
+
+/// What a seat of `mode` does not inherit at its start: [`withheld_for`], and the old seat
+/// code (G1): aibd started from a 1.x seat's shell has that seat's `AIB_SEAT_CODE`, and a
+/// policy that lists the name would hand it to every seat. A moved seat's own is set by aibd.
+fn start_withheld(mode: &str) -> Vec<String> {
+    let mut w = withheld_for(mode);
+    w.push(crate::allowlist::SEAT_CODE_ENV.to_owned());
+    w
 }
 
 /// Start the seat's provider (B4-1b-2b): the argv's program name becomes the path the
@@ -3811,7 +3841,7 @@ pub(crate) async fn start_session(
         cwd: Some(std::path::PathBuf::from(cwd)),
         env: Vec::new(),
         timeout: None,
-        withhold: withheld_for(mode),
+        withhold: start_withheld(mode),
         // S89-live-9: the provider reads its messages from stdin
         input: true,
     };
@@ -3835,7 +3865,13 @@ pub(crate) async fn start_session(
         .filter(|(k, v)| crate::grok_wire::compat_entry(k, v))
         .cloned()
         .collect();
-    req.env = seat_env(seat_id, card);
+    // G1: the old code of a moved seat, read from the library now (a move or an unmove since
+    // the last start counts)
+    let (db, sid, own) = (st.messages.clone(), seat_id.to_owned(), card.clone());
+    req.env = match tokio::task::spawn_blocking(move || seat_env_of(&db, &sid, &own)).await {
+        Ok(env) => env,
+        Err(_) => seat_env(seat_id, card, None),
+    };
     req.env.extend(own_home);
     req.env.extend(own_grok);
     // account-relay (3e53b PRE-READ-multi-account M1): a seat of a second account gets that
@@ -4673,12 +4709,68 @@ mod tests {
             persona_sha: "a".repeat(64),
             text_path: None,
         };
-        let env = seat_env("seat_0123", &card);
+        let env = seat_env("seat_0123", &card, None);
         let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         assert_eq!(get("AIB_SEAT_ID"), Some("seat_0123"));
         assert_eq!(get("AIB_PERSONA_UID"), Some("mnnftg"));
         assert_eq!(get("AIB_PERSONA_SHA"), Some("a".repeat(64).as_str()));
         assert_eq!(env.len(), 3, "the card text never goes in");
+        assert_eq!(get("AIB_SEAT_CODE"), None, "reason: unmoved_seat_has_code");
+    }
+
+    /// G1: a seat that took a terminal seat's place is told that seat's old code, from the
+    /// live move in aibd's record; a seat that was not moved, another seat, and a seat whose
+    /// move was undone get no such name. No seat inherits the name from aibd's own start.
+    #[test]
+    #[allow(clippy::unwrap_used)] // test code: a panic is the failure report
+    fn a_moved_seat_is_told_its_old_code_and_no_other_seat_is() {
+        let card = PersonaCard {
+            uid: "mnnftg".into(),
+            name: "AIB 2.0 主軸統籌".into(),
+            persona_sha: "a".repeat(64),
+            text_path: None,
+        };
+        let d = tempfile::tempdir().unwrap();
+        let db = aib_store::MessageDb::open(&d.path().join("messages.sqlite")).unwrap();
+        let code = |seat: &str| {
+            let env = seat_env_of(&db, seat, &card);
+            let n = env.len();
+            let c = env
+                .into_iter()
+                .find(|(k, _)| k == "AIB_SEAT_CODE")
+                .map(|(_, v)| v);
+            (c, n)
+        };
+        assert_eq!(
+            code("seat_web1"),
+            (None, 3),
+            "reason: unmoved_seat_has_code"
+        );
+        db.seat_move("a9136", "seat_web1", "test", "2026-12-05T00:00:00Z")
+            .unwrap();
+        assert_eq!(
+            code("seat_web1"),
+            (Some("a9136".to_owned()), 4),
+            "reason: moved_seat_code_lost"
+        );
+        assert_eq!(code("seat_web2"), (None, 3), "reason: other_seat_has_code");
+        db.seat_unmove("a9136", "2026-12-05T00:01:00Z").unwrap();
+        assert_eq!(
+            code("seat_web1"),
+            (None, 3),
+            "reason: unmoved_seat_keeps_code"
+        );
+        for m in ["safe", "work", "host", "dgrs"] {
+            let w = start_withheld(m);
+            assert!(
+                w.iter().any(|n| n == "AIB_SEAT_CODE"),
+                "reason: seat_code_inherited {m}"
+            );
+            assert!(
+                withheld_for(m).iter().all(|n| w.contains(n)),
+                "reason: mode_withheld_lost {m}"
+            );
+        }
     }
 
     /// The conversation id is a version 4 uuid that `pipe_argv` takes.
