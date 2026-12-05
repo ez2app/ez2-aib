@@ -22,10 +22,12 @@
 mod aibd_spawn;
 mod ci_scope;
 mod deps;
+mod docs_only_ci;
 mod knife_affected;
 mod knife_anchors;
 mod knife_baseline;
 mod knife_compile;
+mod knife_migr;
 mod knife_names;
 mod knife_precheck;
 mod knife_shards;
@@ -388,7 +390,7 @@ fn usage() -> ExitCode {
          | ci-scope [--json] [--root R] EVENT BASE HEAD \
          | no-new-python --base <ref> [--head <ref>] [--exceptions-from <ref>] \
          | aibd-spawn [--root DIR] (--base REF [--bootstrap] | --counts) \
-         | ui-words --base <ref> [--head <ref>] [--list-from <ref>] [--all]"
+         | ui-words --base <ref> [--head <ref>] [--list-from <ref>] [--all] | docs-only-ci [ROOT]"
     );
     eprintln!("       {KNIFE_AFFECTED_USAGE}");
     eprintln!("       aib-xtask knife-shards plan --shards N --secs FILE --list FILE | knife-shards secs LOG...");
@@ -441,6 +443,7 @@ fn main() -> ExitCode {
         [cmd, rest @ ..] if cmd == "aibd-spawn" => {
             ExitCode::from(aibd_spawn::run(Path::new("."), rest))
         }
+        [cmd, rest @ ..] if cmd == "docs-only-ci" => ExitCode::from(docs_only_ci::run(rest)),
         [cmd, rest @ ..] if cmd == "no-new-python" => {
             ExitCode::from(no_new_python::run(Path::new("."), rest))
         }

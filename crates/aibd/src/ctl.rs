@@ -2556,6 +2556,9 @@ fn pair_key_init() -> Result<(), String> {
             "the new key failed the start-up check ({why}); nothing kept"
         ));
     }
+    if let Some(data) = dir.parent() {
+        aibd::touch::note_kind(data, kind);
+    }
     let asks = match kind {
         aibd::owner_probe::KeyKind::Finger => "it asks for your fingerprint",
         aibd::owner_probe::KeyKind::LoginPassword => {
@@ -2756,10 +2759,15 @@ impl aibd::winsetup::Ops for SetupOps {
         aib_sys::winrun::run_delete_if(name, expected).map_err(|e| e.to_string())
     }
     fn ask_end_running(&self, line: &str) -> bool {
-        // only against closing an AIB in use by mistake; not an owner check, nothing written
+        // only against closing an AIB in use by mistake; not an owner check, nothing written.
+        // Keys already waiting (an Enter from the double-click) are dropped first, and only y
+        // ends it (ebab8 12-05 pv17). The flush clears the console's buffer, not Rust's own stdin
+        // buffer: nothing may read stdin before this question (3e53b 6e2d23fe5d N1)
+        aib_sys::winrun::flush_console_input();
         println!("{line}");
         let mut answer = String::new();
         matches!(std::io::stdin().read_line(&mut answer), Ok(n) if n > 0)
+            && aibd::winsetup::ends_running(&answer)
     }
     fn end_running(&self, exe: &Path) -> Result<(), String> {
         #[cfg(windows)]

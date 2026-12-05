@@ -83,13 +83,17 @@ pub fn release_url(tag: &str) -> String {
     format!("https://github.com/{REPO}/releases/tag/{tag}")
 }
 
-/// A version this module can compare: `major.minor.patch`, then an optional `-preview.N`.
-/// A release without a preview number is newer than any preview of the same three numbers.
+/// A version this module can compare: `major.minor.patch`, then an optional `-preview.N`, then
+/// an optional `-rc.M` on a preview (a candidate built before that preview is published, ebab8
+/// 12-05 PLAN-fast-pv17 C). A release without a preview number is newer than any preview of the
+/// same three numbers; a preview is newer than its own candidates and older than the next one's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Ver {
     nums: [u64; 3],
     /// `u64::MAX` for a release without `-preview.N`, so it sorts after its previews.
     pre: u64,
+    /// `u64::MAX` for a preview without `-rc.M`, so it sorts after its candidates.
+    rc: u64,
 }
 
 fn num(s: &str) -> Option<u64> {
@@ -98,11 +102,18 @@ fn num(s: &str) -> Option<u64> {
         .flatten()
 }
 
-/// `0.2.0-preview.12` / `0.3.0`; anything else (other words, a build mark, spaces) is none.
+/// `0.2.0-preview.12` / `0.2.0-preview.17-rc.1` / `0.3.0`; anything else (other words, a build
+/// mark, spaces, an rc without a preview) is none.
 pub fn parse(s: &str) -> Option<Ver> {
-    let (core, pre) = match s.split_once('-') {
-        Some((c, p)) => (c, Some(p.strip_prefix("preview.").and_then(num)?)),
-        None => (s, None),
+    let (core, pre, rc) = match s.split_once('-') {
+        Some((c, p)) => {
+            let p = p.strip_prefix("preview.")?;
+            match p.split_once('-') {
+                Some((n, r)) => (c, Some(num(n)?), Some(num(r.strip_prefix("rc.")?)?)),
+                None => (c, Some(num(p)?), None),
+            }
+        }
+        None => (s, None, None),
     };
     let mut it = core.split('.');
     let nums = [num(it.next()?)?, num(it.next()?)?, num(it.next()?)?];
@@ -112,6 +123,7 @@ pub fn parse(s: &str) -> Option<Ver> {
     Some(Ver {
         nums,
         pre: pre.unwrap_or(u64::MAX),
+        rc: rc.unwrap_or(u64::MAX),
     })
 }
 
@@ -501,6 +513,25 @@ mod tests {
         json!({"tag_name": tag, "prerelease": pre, "draft": draft,
                "published_at": "2026-11-29T17:38:30Z", "html_url": "https://evil.example/x",
                "body": "<img src=x onerror=alert(1)>"})
+    }
+
+    /// ebab8 12-05: a candidate `-preview.N-rc.M` sorts after preview N-1, before preview N.
+    #[test]
+    fn a_candidate_sorts_after_the_last_preview_and_before_its_own() {
+        let v = |s: &str| parse(s).unwrap();
+        assert!(v("0.2.0-preview.17-rc.1") > v("0.2.0-preview.16"));
+        assert!(v("0.2.0-preview.17-rc.1") < v("0.2.0-preview.17"));
+        assert!(v("0.2.0-preview.17-rc.2") > v("0.2.0-preview.17-rc.1"));
+        assert!(v("0.2.0-preview.17-rc.9") < v("0.2.0-preview.18-rc.1"));
+        for bad in [
+            "0.2.0-rc.1",
+            "0.2.0-preview.17-rc",
+            "0.2.0-preview.17-rc.",
+            "0.2.0-preview.17-beta.1",
+            "0.2.0-preview.17-rc.1-x",
+        ] {
+            assert!(parse(bad).is_none(), "{bad}");
+        }
     }
 
     /// UC1: previews compare by their number; a plain release is newer than its previews.

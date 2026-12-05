@@ -888,6 +888,35 @@ fn check(files: &[PathBuf], knives: &[Knife], unresolved: &[String], root: &Path
             }
         }
     }
+    // the third check, a warning only: an anchor in a migration whose table a later migration
+    // rebuilds bites only if its test stops between the two (#913 round 2; knife_migr.rs)
+    let migs = crate::knife_migr::read_migrations(root);
+    let (mut mchecked, mut mwarn, mut mskipped) = (0usize, 0usize, 0usize);
+    for k in knives {
+        let call = k
+            .argv
+            .as_ref()
+            .ok()
+            .and_then(|a| crate::knife_spec::parse_argv(a).ok());
+        let body = || {
+            call.as_ref()
+                .and_then(|c| crate::knife_migr::find_test(root, &c.cmd, &c.expect_fail))
+        };
+        match crate::knife_migr::judge(&k.file, &k.old, &migs, body) {
+            crate::knife_migr::Verdict::NotConcerned => {}
+            crate::knife_migr::Verdict::Ok => mchecked += 1,
+            crate::knife_migr::Verdict::NotChecked => mskipped += 1,
+            crate::knife_migr::Verdict::Warn(table, later, ks) => {
+                mchecked += 1;
+                mwarn += 1;
+                let name = call.as_ref().map_or("?", |c| c.expect_fail.as_str());
+                println!(
+                    "WARN  {}  {}  {table} is rebuilt again by {later}; {name} stops after {ks:?} migrations, never between: the anchor is not the definition in effect (#913 round 2)",
+                    k.at, k.file
+                );
+            }
+        }
+    }
     for u in unresolved {
         println!("UNRESOLVED  {u}");
     }
@@ -899,6 +928,9 @@ fn check(files: &[PathBuf], knives: &[Knife], unresolved: &[String], root: &Path
         unresolved.len()
     );
     println!("knife-testnames: {checked} found, {missing} not found, {skipped} not checked");
+    println!(
+        "knife-migrations: {mchecked} on a rebuilt table checked, {mwarn} warned, {mskipped} not checked (warning only)"
+    );
     if !unresolved.is_empty() || knives.is_empty() {
         if knives.is_empty() {
             println!("knife-anchors: no knife found; the scan is broken, not clean");

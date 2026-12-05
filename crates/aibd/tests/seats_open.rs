@@ -244,6 +244,8 @@ async fn a_seat_opens_by_persona_and_shows_persona_provider_and_mode() {
         "{p}"
     );
     assert_eq!(p["seat_id"], id.as_str());
+    // ebab8 12-05 00:30 (B): a dgrs seat the start token opened says so; the page shows it
+    assert_eq!(p["opened_via"], "ctl", "reason: ctl_open_unsaid {p}");
     assert!(
         !p.to_string().contains(&cwd()),
         "no cwd in the journal: {p}"
@@ -378,6 +380,19 @@ async fn bad_opens_are_refused_and_write_nothing() {
         (open_body("mnnftg", r#","model":"!""#), "c", 400, "model"),
         (open_body("mnnftg", r#","cabin":"Dab9""#), "d", 400, "cabin"),
         (open_body("mnnftg", r#","role":"dev""#), "e", 400, "body"),
+        // ebab8 12-05 00:3x (3e53b on B): who opened a seat is aibd's to write, never the body's
+        (
+            open_body("mnnftg", r#","opened_via":"page""#),
+            "m",
+            400,
+            "body",
+        ),
+        (
+            open_body("mnnftg", r#","opened_by":{"pairing":"p"}"#),
+            "n",
+            400,
+            "body",
+        ),
         (
             open_body("mnnftg", "").replace("\"dgrs\"", "\"root\""),
             "f",

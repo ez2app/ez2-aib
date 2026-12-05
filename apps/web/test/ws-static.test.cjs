@@ -1145,14 +1145,19 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     { const x = Math.floor(Date.now() / 1000) + 900, d = new Date(x * 1000), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
       ok(E({ reason: 'pair_touch_limited', retry_at: x }) === '剛才確認太多次,這次沒配對成;' + hm + ' 後再打開一次 AIB' && E({ reason: 'pair_touch_limited', retry_at: x, next_at: [x + 60] }).endsWith(';' + new Date((x + 60) * 1000).toTimeString().slice(0, 5) + ' 後再打開一次 AIB'), 'reason: pair_end_times_from_seconds'); } // c2f0b M1
     sb.fpWin = () => true; const tw = E({ reason: 'pair_touch_timeout' }); sb.fpWin = () => false; const tm = E({ reason: 'pair_touch_timeout' });
-    ok(tw === tm + ';沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' && !tm.includes('Alt+Tab'), 'reason: pair_end_timeout_win ' + tw); // c2f0b N3
+    const STALE = ';桌面上若還留著已過期的 Windows Hello 窗(按了也不算),先按它的「取消」,再打開一次 AIB';
+    ok(tw === tm + ';沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' + STALE && !tm.includes('Alt+Tab') && !tm.includes('Hello'), 'reason: pair_end_timeout_win ' + tw); // c2f0b N3 + F-e2
+    { sb.fpWin = () => true; const bw = E({ reason: 'pair_touch_busy' }); sb.fpWin = () => false; const bm = E({ reason: 'pair_touch_busy' }); const lim = (sb.fpWin = () => true, E({ reason: 'pair_touch_cooling' })); sb.fpWin = () => false;
+      ok(bw === bm + ';沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' + STALE && bm === '已經有一個確認視窗開著,這次沒配對成;先回那一個,或按取消關掉它再打開一次 AIB' && !bm.includes('Hello') && !lim.includes('Hello'), 'reason: f_e2_busy_win_says_cancel_stale_window ' + bw); // + 3e53b #924 N2:busy 兩平台都教按取消
+      const L0 = sb.L, out = {}; for (const l of ['en', 'ja', 'ko']) { sb.L = l; out[l] = X.pairL(bw); } sb.L = L0;
+      ok(!/[一-鿿]/.test(out.en) && !/[一-鿿]/.test(out.ko) && !/(桌面|已過期|按了也不算|再打開)/.test(out.ja) && out.en.includes('Cancel') && out.ja.includes('キャンセル') && out.ko.includes('취소'), 'reason: f_e2_busy_win_four_languages ' + JSON.stringify(out)); } // F-e2
     { sb.fpWin = () => true; const tw2 = E({ reason: 'pair_touch_timeout' }); sb.fpWin = () => false; const L0 = sb.L, out = {}; for (const l of ['en', 'ja', 'ko']) { sb.L = l; out[l] = X.pairL(tw2); } sb.L = L0;
       ok(!/[一-鿿]/.test(out.en) && !/[一-鿿]/.test(out.ko) && !/(這次|視窗|工作列|沒看到|再打開)/.test(out.ja) && out.en.includes('Alt+Tab') && out.en.includes('timed out'), 'reason: pair_end_timeout_win_four_languages ' + JSON.stringify(out)); } // c2f0b N5
     { // 08de5 FINDING-andywin-pair-hello-still-open(3e53b M):Hello 舊窗還開著 ⇒ 說窗還開著;Windows 上窗開著 / 忙 / 逾時都加去哪找窗,Mac 不加;四語
       const H = ';沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab';
       sb.fpWin = () => false; const so = E({ reason: 'owner_window_still_open' }), bz = E({ reason: 'pair_touch_busy' });
       sb.fpWin = () => true; const sow = E({ reason: 'owner_window_still_open' }), bzw = E({ reason: 'pair_touch_busy' }); sb.fpWin = () => false;
-      ok(so.startsWith('有一個確認視窗還開著') && !so.includes('Alt+Tab') && sow === so + H && bzw === bz + H, 'reason: pair_end_still_open ' + sow);
+      ok(so.startsWith('有一個確認視窗還開著') && !so.includes('Alt+Tab') && sow === so + H && !sow.includes('已過期') && bzw.startsWith(bz + H), 'reason: pair_end_still_open ' + sow); // F-e2:still_open 原句已教按取消,不再接過期窗那句
       const L0 = sb.L, out = {}; for (const l of ['en', 'ja', 'ko']) { sb.L = l; out[l] = X.pairL(sow); } sb.L = L0;
       ok(!/[一-鿿]/.test(out.en) && !/[一-鿿]/.test(out.ko) && !/(這次|視窗|工作列|沒看到|再打開|還開著)/.test(out.ja) && out.en.includes('still open') && out.en.includes('Alt+Tab'), 'reason: pair_end_still_open_four_languages ' + JSON.stringify(out));
     }
@@ -1772,10 +1777,10 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       // ebab8 11-27(Andy 10:14 截圖):配對在等本人確認時進度那步寫「等你在…確認(還有 N 秒)」、不算慢、不出再試一次;過了時間才寫原因
       { const h0 = ws.indexOf('  const pairHeld = '), h1 = ws.indexOf('  setInterval(pairHoldPaint, 1000);'); ok(h0 > 0 && h1 > h0, 'reason: pair_hold_block_found');
         const hb = { win: false, now: 1000000, sets: [] }; vm.createContext(hb);
-        vm.runInContext('const fpWin = () => this.win; const S = { pair: null }; const PAIRING = { on: false }; const PAIR_HOLD = { on: false, chan: undefined, until: 0, at: 0 }; const PROG = { el: {}, done: false, st: { pair: { s: "cur", why: "" } } };\nconst progSet = (k, s, w) => { PROG.st[k] = { s, why: w || "" }; this.sets.push([s, w]); };\nDate.now = () => this.now;\n' + ws.slice(h0, h1) + '\nthis.X = { S, PAIRING, PAIR_HOLD, PROG, pairHeld, pairHoldSay, pairHoldPaint };', hb);
+        vm.runInContext('const fpWin = () => this.win; const S = { pair: null }; const PAIRING = { on: false }; const PAIR_HOLD = { on: false, chan: undefined, until: 0, at: 0 }; const PROG = { el: {}, done: false, st: { pair: { s: "cur", why: "" } } };\nconst progSet = (k, s, w, h) => { PROG.st[k] = { s, why: w || "", hint: h || "" }; this.sets.push([s, w]); };\nconst askLang = () => this.lang;\nDate.now = () => this.now;\n' + ws.slice(h0, h1) + '\nthis.X = { S, PAIRING, PAIR_HOLD, PROG, pairHeld, pairHoldSay, pairHoldPaint, pairHoldHint };', hb);
         const X = hb.X;
         ok(X.pairHoldSay('', 42) === '等你在本人確認視窗確認(還有 42 秒)' && X.pairHoldSay(undefined, null) === '等你在本人確認視窗確認' && X.pairHoldSay('terminal-unverified', 5) === '等你在終端機按 y(還有 5 秒)' && X.pairHoldSay('', 9, 'touch_id') === '等你用 Touch ID 確認(還有 9 秒)' && X.pairHoldSay('', 0, 'login_password') === '等你輸入登入密碼確認' && X.pairHoldSay('terminal-unverified', 0, 'touch_id') === '等你在終端機按 y', 'reason: pair_hold_words_mac');
-        hb.win = true; ok(X.pairHoldSay('', 42) === '等你在 Windows Hello 視窗確認(還有 42 秒);沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' && X.pairHoldSay('', null) === '等你在 Windows Hello 視窗確認;沒看到視窗?看工作列的「Windows 安全性」或按 Alt+Tab' && X.pairHoldSay('terminal-unverified', 5) === '等你在終端機按 y(還有 5 秒)', 'reason: pair_hold_words_win ' + X.pairHoldSay('', 42)); hb.win = false; // 6770f A2
+        hb.win = true; ok(X.pairHoldSay('', 42) === '等你在 Windows Hello 視窗確認(還有 42 秒)' && X.pairHoldSay('', null) === '等你在 Windows Hello 視窗確認' && !/Alt\+Tab/.test(X.pairHoldSay('', 42)) && X.pairHoldSay('terminal-unverified', 5) === '等你在終端機按 y(還有 5 秒)', 'reason: pair_hold_words_win ' + X.pairHoldSay('', 42)); hb.win = false; // 6770f A2
         ok(!X.pairHeld(), 'reason: pair_hold_off_by_default');
         X.PAIR_HOLD.on = true; X.PAIRING.on = true; ok(X.pairHeld(), 'reason: pair_hold_while_redeem_confirms_in_page');
         X.pairHoldPaint(); ok(X.PROG.st.pair.s === 'hold' && X.PROG.st.pair.why === '等你在本人確認視窗確認', 'reason: pair_hold_paints_hold_not_slow ' + JSON.stringify(X.PROG.st.pair));
@@ -1786,8 +1791,21 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         Object.assign(X.PAIR_HOLD, { on: true, until: 0, at: hb.now, chan: undefined, kk: '' }); X.PAIRING.on = true; X.PROG.st.pair = { s: 'cur', why: '' };
         hb.now += 60000; X.pairHoldPaint(); ok(X.PROG.st.pair.s === 'hold' && X.PROG.st.pair.why === '等你在本人確認視窗確認', 'reason: pair_hold_inflight_no_seconds ' + X.PROG.st.pair.why);
         hb.now += 91000; X.pairHoldPaint(); ok(X.PROG.st.pair.s === 'slow', 'reason: pair_hold_inflight_capped'); X.PAIRING.on = false; X.PAIR_HOLD.on = false;
+        // 3e53b RULING F4 A2:Windows 的 Hello 窗可能在後面 ⇒ 等確認那行下面教人找「Windows 安全性」/ Alt+Tab;過半加粗;Mac 與終端機通道不出;四語
+        { const ZH = '沒看到視窗?看工作列閃的『Windows 安全性』或按 Alt+Tab';
+          hb.lang = 'zh-TW'; Object.assign(X.PAIR_HOLD, { on: true, until: hb.now + 30000, at: 0, chan: '', kk: '' }); X.PAIRING.on = true; X.PROG.st.pair = { s: 'cur', why: '' };
+          X.pairHoldPaint(); ok(X.PROG.st.pair.s === 'hold' && X.PROG.st.pair.hint === '', 'reason: pair_hold_hint_not_on_mac ' + JSON.stringify(X.PROG.st.pair));
+          hb.win = true; X.PAIR_HOLD.until = hb.now + 30000; X.pairHoldPaint(); ok(X.PROG.st.pair.hint === ZH && /Windows Hello/.test(X.PROG.st.pair.why), 'reason: pair_hold_hint_on_windows ' + JSON.stringify(X.PROG.st.pair));
+          hb.now += 14000; X.pairHoldPaint(); ok(X.PROG.st.pair.hint === ZH, 'reason: pair_hold_hint_plain_before_half ' + X.PROG.st.pair.hint);
+          hb.now += 2000; X.pairHoldPaint(); ok(X.PROG.st.pair.hint === '!' + ZH, 'reason: pair_hold_hint_bold_past_half ' + X.PROG.st.pair.hint);
+          hb.lang = 'en'; X.pairHoldPaint(); ok(X.PROG.st.pair.hint === '!No window? Look for "Windows Security" flashing on the taskbar, or press Alt+Tab', 'reason: pair_hold_hint_follows_page_language ' + X.PROG.st.pair.hint);
+          ok(['ja', 'ko'].every((l) => { hb.lang = l; return /Windows (セキュリティ|보안)/.test(X.pairHoldHint('')) && /Alt\+Tab/.test(X.pairHoldHint('')); }), 'reason: pair_hold_hint_four_languages');
+          hb.lang = 'zh-TW'; ok(X.pairHoldHint('terminal-unverified') === '', 'reason: pair_hold_hint_not_on_terminal_channel');
+          Object.assign(X.PAIR_HOLD, { until: 0, at: hb.now }); ok(X.pairHoldHint('') === ZH, 'reason: pair_hold_hint_inflight_plain');
+          hb.now += 76000; ok(X.pairHoldHint('') === '!' + ZH, 'reason: pair_hold_hint_inflight_bold_past_half_of_cap');
+          hb.win = false; X.PAIRING.on = false; X.PAIR_HOLD.on = false; X.PROG.st.pair = { s: 'cur', why: '' }; }
         // 接線:hold 不給再試一次;5 秒到時在等確認就不寫 slow;送出時照「在這頁確認」打開;awaiting_confirmation 帶到期;配對好了關掉
-        ok(ws.includes("wh = r.state === 'slow' && r.why ?") && ws.includes(": r.state === 'hold' && r.why ? `<span>${esc(r.why)}</span>` : '';") && ws.includes("if (pairHeld()) pairHoldPaint(); else progSet('pair', 'slow', '超過 5 秒:aibd 還沒回配對結果');") && ws.includes("Object.assign(PAIR_HOLD, { on: cip, chan: undefined, kk: '', until: 0, at: Date.now() });") && ws.includes("Object.assign(PAIR_HOLD, { on: true, chan: S.pair.chan, kk: S.pair.kk, until: Number(st.expires_in) > 0 ? Date.now() + Number(st.expires_in) * 1000 : 0 }); pairHoldPaint(); return; }") && ws.includes("S.paired = true; S.pair = null; PAIR_HOLD.on = false;") && ws.includes("r.state === 'cur' || r.state === 'slow' || r.state === 'hold'"), 'reason: pair_hold_wired'); }
+        ok(ws.includes("wh = r.state === 'slow' && r.why ?") && ws.includes(": r.state === 'hold' && r.why ? `<span>${esc(r.why)}</span>${r.hint ? `<span class=\"pgwin${r.hint.charAt(0) === '!' ? ' b' : ''}\">${esc(r.hint.replace(/^!/, ''))}</span>` : ''}` : '';") && ws.includes("if (pairHeld()) pairHoldPaint(); else progSet('pair', 'slow', '超過 5 秒:aibd 還沒回配對結果');") && ws.includes("Object.assign(PAIR_HOLD, { on: cip, chan: undefined, kk: '', until: 0, at: Date.now() });") && ws.includes("Object.assign(PAIR_HOLD, { on: true, chan: S.pair.chan, kk: S.pair.kk, until: Number(st.expires_in) > 0 ? Date.now() + Number(st.expires_in) * 1000 : 0 }); pairHoldPaint(); return; }") && ws.includes("S.paired = true; S.pair = null; PAIR_HOLD.on = false;") && ws.includes("r.state === 'cur' || r.state === 'slow' || r.state === 'hold'"), 'reason: pair_hold_wired'); }
       // ebab8 10:08 第 3 點:沒碼(直接開網址)⇒ 一句白話 + 「怎麼拿配對碼」鈕;按了才出步驟;兩平台同句型、只差第 1 步
       { vm.runInContext('this.pairHowHtml = pairHowHtml; this.NOC = PAIR_NOCODE;', box);
         ok(/^<p>這一頁還沒配對:要一組配對碼,才能用這台電腦的 AIB。<\/p>$/.test(box.NOC) && !/終端機|aib web/.test(box.NOC), 'reason: pair_nocode_plain_sentence');
@@ -6360,4 +6378,16 @@ const shortcutChecks = (async () => {
     ok(JSON.stringify(calls) === JSON.stringify(want), 'reason: shortcut_pair_' + (answer ?? 'new'));
   }
 })();
+// 3e53b FINDING-ctl-open-dgrs-no-owner(ebab8 12-05 乙):ctl 開的完全權限席,卡上照實說不是本人開的;頁面開的、ctl 開的別種模式不標
+{
+  const line = (ws.match(/        for \(const e of ev\) if \(e\.type === 'seat\.opened' && e\.payload && e\.payload\.seat_id && e\.payload\.opened_via === 'ctl'[^\n]*\n/) || [''])[0];
+  const sb = { S: { seatCtl: {} }, ev: [
+    { type: 'seat.opened', payload: { seat_id: 'a', mode: 'dgrs', opened_via: 'ctl' } },
+    { type: 'seat.opened', payload: { seat_id: 'b', mode: 'dgrs', opened_via: 'page' } },
+    { type: 'seat.opened', payload: { seat_id: 'c', mode: 'safe', opened_via: 'ctl' } },
+  ] };
+  vm.runInContext(line, vm.createContext(sb));
+  ok(line !== '' && sb.S.seatCtl.a === true && !sb.S.seatCtl.b && !sb.S.seatCtl.c, 'reason: ctl_dgrs_marked ' + JSON.stringify(sb.S.seatCtl));
+  ok(ws.includes("(S.seatCtl && S.seatCtl[s.seat_id] ? ' · ctl 開的(沒經你本人驗證)' : '')"), 'reason: ctl_dgrs_tip');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

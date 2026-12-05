@@ -408,6 +408,33 @@ fn read_json(p: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(p).ok()?).ok()
 }
 
+/// What a key was made to take, written when it is made (3e53b REVIEW-consent-auth L1): a key
+/// made at pairing has no method record, so without this its done records could only say
+/// "fingerprint or password". Read only to say how a yes was given, never to allow anything
+/// (a file the same user can write).
+pub const KIND_FILE: &str = "pair-key-kind.json";
+pub const KIND_SCHEMA: &str = "aib-pair-key-kind/v1";
+
+/// Writes [`KIND_FILE`]: the key `public` was made for `to`.
+pub fn write_kind(data: &Path, public: &[u8], to: Method, at: u64) -> Result<(), &'static str> {
+    write_json(
+        &data.join(KIND_FILE),
+        &json!({"schema": KIND_SCHEMA, "pub_sha256": sha256_hex(public),
+                "method": to.word(), "at": at}),
+    )
+}
+
+/// [`KIND_FILE`] as (the key's public sha256, what it was made for), or `None`.
+pub fn read_kind(data: &Path) -> Option<(String, Method)> {
+    let v = read_json(&data.join(KIND_FILE))?;
+    if v.get("schema")?.as_str()? != KIND_SCHEMA {
+        return None;
+    }
+    let sha = v.get("pub_sha256")?.as_str()?;
+    let ok = sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit());
+    ok.then(|| Method::parse(v.get("method")?.as_str()?).map(|m| (sha.to_owned(), m)))?
+}
+
 pub fn read_pin(data: &Path) -> Option<Pin> {
     Pin::from_value(&read_json(&data.join(PIN_FILE))?)
 }

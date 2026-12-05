@@ -3,6 +3,8 @@
 //! "可以彈出提示，同意後關閉"). The Python half keeps the allow-list, the dialogs, Touch ID
 //! and launchd; this half:
 //!
+//! - [`auth`]: the `auth` object of a done record: how the owner was asked (kind, policy,
+//!   asked / answered times; 3e53b SPEC-consent-auth-field-3e53b-1205);
 //! - [`nonces`]: the used-nonce ledger for approval proofs (B2 T136-3b), one `O_EXCL`
 //!   file per nonce in a private folder;
 //! - [`params`]: checks a reviewed shared program against the sha256 it is pinned to, the
@@ -29,6 +31,7 @@
 //! and `aib-consent-run` answers `unsupported_platform` (#661 broke the Windows build).
 #![cfg(unix)]
 
+pub mod auth;
 pub mod nonces;
 pub mod params;
 pub mod prepare;
