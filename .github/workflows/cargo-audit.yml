@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+name: cargo-audit
+# Andy 12-05 16:17 (甲, ebab8): the repo's one ML-DSA library (RustCrypto ml-dsa) has had no
+# independent audit, so Cargo.lock is checked against the RustSec advisory database: when the
+# lock changes, and once a week (a new advisory can land on an unchanged lock). It reads
+# Cargo.lock only and builds nothing of ours. A known vulnerability turns it red unless
+# .github/cargo-audit-ignore.txt lists it with a date that has not passed; unmaintained / yanked
+# notices are printed and do not. Not a required check: a red run is read from the PR page
+# or the Actions tab, it does not block a merge by itself.
+on:
+  pull_request:
+    paths: [Cargo.lock, .github/workflows/cargo-audit.yml, .github/cargo-audit-ignore.txt]
+  push:
+    branches: [main]
+    paths: [Cargo.lock, .github/workflows/cargo-audit.yml, .github/cargo-audit-ignore.txt]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cargo-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: install cargo-audit (pinned)
+        run: cargo install cargo-audit --locked --version 0.23.0
+      - name: audit Cargo.lock
+        run: |
+          # .github/cargo-audit-ignore.txt: an advisory is skipped only until its date
+          today=$(date -u +%F); args=()
+          while read -r id until rest; do
+            case "$id" in ''|\#*) continue ;; esac
+            u=${until#until=}
+            if [[ ! "$id" =~ ^RUSTSEC-[0-9]{4}-[0-9]{4}$ || "$until" != until=* || ! "$u" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+              echo "::error file=.github/cargo-audit-ignore.txt::not '<id> until=<date> ...': $id $until"; exit 1
+            fi
+            if [[ "$today" > "$u" ]]; then
+              echo "::warning::$id: its place on the ignore list ran out on $u, it counts again"
+            else
+              args+=(--ignore "$id"); echo "skipped until $u: $id $rest"
+            fi
+          done < .github/cargo-audit-ignore.txt
+          cargo audit --file Cargo.lock "${args[@]}"
