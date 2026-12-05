@@ -297,18 +297,10 @@ pub fn shield_check_full(
     health: Option<&aib_cloud::shield::HealthPolicy>,
     platform: &[String],
 ) -> Vec<String> {
-    let own: Vec<aib_cloud::shield::OwnLive<'_>> = own_live
-        .iter()
-        .map(|(c, d)| (c.as_str(), d.as_str()))
-        .collect();
     let text = match runner.run(&edge(&["cat", CADDYFILE])) {
         Ok(t) => t,
         Err(_) => return vec!["entry unreadable".to_owned()],
     };
-    let mut out: Vec<String> = aib_cloud::shield::findings_full(&text, &own, health, platform)
-        .into_iter()
-        .map(|f| format!("{} {}", f.at, f.what))
-        .collect();
     let adapted = runner
         .run(&edge(&[
             "caddy",
@@ -318,9 +310,82 @@ pub fn shield_check_full(
             "--adapter",
             "caddyfile",
         ]))
+        .ok();
+    shield_read(runner, own_live, health, platform, &text, adapted)
+}
+
+/// Where `edge shield --check --file` puts the text it was given inside the edge container,
+/// for `caddy adapt` only (`mktemp`: 0600, root's), and takes it away again.
+pub const SHIELD_TEMP_TEMPLATE: &str = "/run/ez2-shield.XXXXXX";
+
+/// (ebab8 12-05 12:57 / 13:05 甲 b, `edge shield --check --file <host path> | -`) The
+/// read-back of [`shield_check_full`] on a text given (a candidate before it is put in),
+/// never on the live entry: the text check on `text` itself, then `caddy adapt` in the edge
+/// container on a copy of it there (3e53b CHECKLIST 7: `mktemp` [`SHIELD_TEMP_TEMPLATE`],
+/// the text on `dd`'s standard input, adapt that file, the file removed; never
+/// `--config /dev/stdin`, which the unprivileged container refuses to reopen). The health
+/// policy, the health folder, the tables and the platform list are the live host's. Nothing
+/// of the entry is written; a copy that could not be made is `adapt unreadable`.
+pub fn shield_check_text(
+    runner: &mut impl Runner,
+    own_live: &[(String, String)],
+    health: Option<&aib_cloud::shield::HealthPolicy>,
+    platform: &[String],
+    text: &str,
+) -> Vec<String> {
+    let adapted = adapt_copy(runner, text);
+    shield_read(runner, own_live, health, platform, text, adapted)
+}
+
+/// `caddy adapt` on a copy of `text` in the edge container, the copy removed whatever came
+/// of it; `None` when the copy was not made or adapt did not succeed.
+fn adapt_copy(runner: &mut impl Runner, text: &str) -> Option<String> {
+    let made = runner.run(&edge(&["mktemp", SHIELD_TEMP_TEMPLATE])).ok()?;
+    let tmp = made.trim_end_matches('\n');
+    let shaped = tmp
+        .strip_prefix("/run/ez2-shield.")
+        .is_some_and(|x| x.len() == 6 && x.bytes().all(|b| b.is_ascii_alphanumeric()));
+    if !shaped {
+        return None;
+    }
+    let of = format!("of={tmp}");
+    let adapted = runner
+        .run_input(&edge(&["dd", &of, "status=none"]), text.as_bytes())
         .ok()
-        .and_then(|j| serde_json::from_str::<Value>(&j).ok());
-    match adapted {
+        .and_then(|_| {
+            runner
+                .run(&edge(&[
+                    "caddy",
+                    "adapt",
+                    "--config",
+                    tmp,
+                    "--adapter",
+                    "caddyfile",
+                ]))
+                .ok()
+        });
+    let _ = runner.run(&edge(&["rm", "-f", "--", tmp]));
+    adapted
+}
+
+/// The read-back of `text` as read and as Caddy adapted it (`adapted`: adapt's output).
+fn shield_read(
+    runner: &mut impl Runner,
+    own_live: &[(String, String)],
+    health: Option<&aib_cloud::shield::HealthPolicy>,
+    platform: &[String],
+    text: &str,
+    adapted: Option<String>,
+) -> Vec<String> {
+    let own: Vec<aib_cloud::shield::OwnLive<'_>> = own_live
+        .iter()
+        .map(|(c, d)| (c.as_str(), d.as_str()))
+        .collect();
+    let mut out: Vec<String> = aib_cloud::shield::findings_full(text, &own, health, platform)
+        .into_iter()
+        .map(|f| format!("{} {}", f.at, f.what))
+        .collect();
+    match adapted.and_then(|j| serde_json::from_str::<Value>(&j).ok()) {
         Some(v) => {
             let exempt = aib_cloud::shield::own_hosts(&own);
             out.extend(
@@ -331,7 +396,7 @@ pub fn shield_check_full(
         }
         None => out.push("adapt unreadable".to_owned()),
     }
-    if health.is_some() && has_keep(&text) {
+    if health.is_some() && has_keep(text) {
         out.extend(health_dir(runner));
     }
     out
@@ -1710,6 +1775,135 @@ mod tests {
         assert!(
             shield_check(&mut Gone, &[]).contains(&"entry unreadable".to_owned()),
             "reason: check_entry_unreadable"
+        );
+    }
+
+    /// (ebab8 12-05 12:57 / 13:05 甲 b, 3e53b CHECKLIST 3-4, 7) `--file`: the text check reads
+    /// the text given and `caddy adapt` a copy of it made in the edge container through `dd`'s
+    /// standard input (never /dev/stdin), removed after; the live entry is not read or written.
+    #[test]
+    fn shield_check_text_reads_only_the_text_given() {
+        #[derive(Default)]
+        struct Edge {
+            mktemp: Option<String>,
+            adapt_ok: bool,
+            fed: Vec<u8>,
+            calls: Vec<String>,
+        }
+        impl Runner for Edge {
+            fn run(&mut self, argv: &[String]) -> Result<String, String> {
+                let a = argv.join(" ");
+                self.calls.push(a.clone());
+                if a.ends_with(" mktemp /run/ez2-shield.XXXXXX") {
+                    return self.mktemp.clone().ok_or_else(|| "no".to_owned());
+                }
+                if a.contains(" caddy adapt --config /run/ez2-shield.aB3dE9 --adapter caddyfile") {
+                    return if self.adapt_ok {
+                        Ok("{}".to_owned())
+                    } else {
+                        Err("adapt failed".to_owned())
+                    };
+                }
+                if a.ends_with(" rm -f -- /run/ez2-shield.aB3dE9") {
+                    return Ok(String::new());
+                }
+                Err(format!("not expected: {a}"))
+            }
+            fn run_input(&mut self, argv: &[String], input: &[u8]) -> Result<String, String> {
+                let a = argv.join(" ");
+                self.calls.push(format!("{a} <input"));
+                if a.ends_with(" dd of=/run/ez2-shield.aB3dE9 status=none") {
+                    self.fed = input.to_vec();
+                    return Ok(String::new());
+                }
+                Err(format!("not expected: {a}"))
+            }
+        }
+        let mut guarded = ShieldEntry::new(OLD_ENTRY);
+        shield_apply(&mut guarded, &[]).unwrap();
+        let mut h = Edge {
+            mktemp: Some("/run/ez2-shield.aB3dE9\n".to_owned()),
+            adapt_ok: true,
+            ..Edge::default()
+        };
+        assert_eq!(
+            shield_check_text(&mut h, &[], None, &[], &guarded.file),
+            ["adapt no_http_servers"],
+            "reason: text_guarded {:?}",
+            h.calls
+        );
+        assert_eq!(h.fed, guarded.file.as_bytes(), "reason: text_fed_whole");
+        assert_eq!(
+            h.calls
+                .iter()
+                .map(|c| c.rsplit(" -- ").next().unwrap_or(""))
+                .collect::<Vec<_>>(),
+            [
+                "mktemp /run/ez2-shield.XXXXXX",
+                "dd of=/run/ez2-shield.aB3dE9 status=none <input",
+                "caddy adapt --config /run/ez2-shield.aB3dE9 --adapter caddyfile",
+                "/run/ez2-shield.aB3dE9",
+            ],
+            "reason: text_copy_adapt_remove {:?}",
+            h.calls
+        );
+        assert!(
+            h.calls
+                .iter()
+                .all(|c| !c.contains("/dev/stdin") && !c.contains("/etc/caddy/Caddyfile")),
+            "reason: text_no_stdin_reopen_no_live {:?}",
+            h.calls
+        );
+        // the findings are the text's
+        assert!(
+            shield_check_text(&mut h, &[], None, &[], OLD_ENTRY)
+                .contains(&"site1 block_not_guarded".to_owned()),
+            "reason: text_findings_are_the_texts"
+        );
+        // adapt failing: a finding, and the copy is removed all the same
+        h.adapt_ok = false;
+        h.calls.clear();
+        assert!(
+            shield_check_text(&mut h, &[], None, &[], &guarded.file)
+                .contains(&"adapt unreadable".to_owned()),
+            "reason: text_adapt_failed_finding"
+        );
+        assert!(
+            h.calls
+                .last()
+                .is_some_and(|c| c.ends_with(" rm -f -- /run/ez2-shield.aB3dE9")),
+            "reason: text_removed_after_failed_adapt {:?}",
+            h.calls
+        );
+        // mktemp saying something else: nothing fed, nothing removed, adapt unreadable
+        for said in [
+            None,
+            Some("/etc/caddy/Caddyfile\n"),
+            Some("/run/ez2-shield.aB3dE9 x\n"),
+        ] {
+            h.mktemp = said.map(str::to_owned);
+            h.calls.clear();
+            assert!(
+                shield_check_text(&mut h, &[], None, &[], &guarded.file)
+                    .contains(&"adapt unreadable".to_owned())
+                    && h.calls.len() == 1,
+                "reason: text_mktemp_untrusted {said:?} {:?}",
+                h.calls
+            );
+        }
+        // the live check reads the live entry as before
+        let mut live = ShieldEntry::new(&guarded.file);
+        let _ = shield_check_full(&mut live, &[], None, &[]);
+        assert!(
+            live.calls
+                .iter()
+                .any(|c| c.ends_with("cat /etc/caddy/Caddyfile"))
+                && live
+                    .calls
+                    .iter()
+                    .any(|c| c.contains("adapt --config /etc/caddy/Caddyfile ")),
+            "reason: live_still_reads_entry {:?}",
+            live.calls
         );
     }
 

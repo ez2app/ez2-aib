@@ -487,6 +487,33 @@ fn guarded(body: &[&str]) -> bool {
     shape && braces_hold(&body[2..body.len() - 1])
 }
 
+/// (ebab8 12-05 13:05 甲, RULINGS-ebab8-1205-1305-shield) A `# ez2:own` block's body: the
+/// guarded shape ([`guarded`]), or exactly one line before it, the block's own certificate
+/// given by hand ([`own_tls_line`]). Never a block under `# site:` or the health block.
+fn own_guarded(body: &[&str]) -> bool {
+    match body {
+        [first, rest @ ..] if own_tls_line(first) => guarded(rest),
+        _ => guarded(body),
+    }
+}
+
+/// Is `l` exactly `\ttls /etc/caddy/<dir>/origin.crt /etc/caddy/<dir>/origin.key`, `<dir>`
+/// 1 to 32 of lowercase letters, digits and `-` and the same in both paths? No other
+/// argument, no `{` block, no other spacing, no other folder or file name.
+fn own_tls_line(l: &str) -> bool {
+    let Some(rest) = l.strip_prefix("\ttls /etc/caddy/") else {
+        return false;
+    };
+    let Some((dir, key)) = rest.split_once("/origin.crt /etc/caddy/") else {
+        return false;
+    };
+    let dir_ok = (1..=32).contains(&dir.len())
+        && dir
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    dir_ok && key.strip_suffix("/origin.key") == Some(dir)
+}
+
 /// The lines' braces, counted outside quotes, never go below zero and end at zero.
 fn braces_hold(lines: &[&str]) -> bool {
     let mut depth: i64 = 0;
@@ -531,7 +558,8 @@ pub fn findings_with(
 
 /// [`findings_with`] with the host's platform domains (`/etc/ez2-cloud/platform-domains`,
 /// read whole; empty when not read): a block under [`OWN_MARK`] is the platform's own, not
-/// unmarked, when it is in the guarded shape (else `own_block_not_guarded`) and every name
+/// unmarked, when it is in the guarded shape, one hand-given `tls` line before it allowed
+/// ([`own_guarded`]; else `own_block_not_guarded`), and every name
 /// on it is on that list (else `own_names_not_platform`; a wildcard only `*.<listed>`).
 pub fn findings_full(
     caddyfile: &str,
@@ -604,7 +632,7 @@ pub fn findings_full(
             if !own_ok {
                 out.push(found(name, "own_names_not_platform"));
             }
-            if !guarded(&b.body) {
+            if !own_guarded(&b.body) {
                 out.push(found(name, "own_block_not_guarded"));
             }
             if snippet_at.is_some_and(|at| at > i) {
@@ -1094,6 +1122,164 @@ mod tests {
     fn ours() -> Vec<String> {
         alloc::vec!["ez2.page".to_owned()]
     }
+
+    /// (ebab8 12-05 13:05 甲, 3e53b CHECKLIST-shield-own-tls-file) An own block may have one
+    /// line before the white-label import, its certificate given by hand in one fixed shape;
+    /// a customer's block may not, and no other tls line, place or shape counts.
+    #[test]
+    fn an_own_block_may_name_its_own_certificate_in_one_line() {
+        let a = caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12");
+        let tls = "\ttls /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key\n";
+        let with = |line: &str| {
+            file(&[
+                a.clone(),
+                OWN.replace(
+                    "\timport ez2_whitelabel\n",
+                    &alloc::format!("{line}\timport ez2_whitelabel\n"),
+                ),
+            ])
+        };
+        // positive control: the line read as before (only the guarded shape) is refused
+        let f = with(tls);
+        let own_tls = OWN.replace(
+            "\timport ez2_whitelabel\n",
+            &alloc::format!("{tls}\timport ez2_whitelabel\n"),
+        );
+        let body: Vec<&str> = own_tls.lines().skip(2).take_while(|l| *l != "}").collect();
+        assert!(!guarded(&body), "reason: owntls_positive_control");
+        assert!(own_guarded(&body), "reason: owntls_body_ok");
+        assert_eq!(
+            whats(&findings_full(&f, &[], None, &ours())),
+            [],
+            "reason: owntls_ok"
+        );
+        // the S6 shape (fc7f9 shieldchk cand.caddy): two own blocks, each its own folder
+        let list: Vec<String> = [
+            "ez2.page",
+            "www.ez2.page",
+            "andyimkt.com",
+            "www.andyimkt.com",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        let two = file(&[a.clone(), S6_OWN.to_owned()]);
+        assert_eq!(
+            whats(&findings_full(&two, &[], None, &list)),
+            [],
+            "reason: owntls_s6_candidate"
+        );
+        // every other shape, place or count of a tls line is refused
+        let not = |g: &str, why: &str| {
+            assert!(
+                whats(&findings_full(g, &[], None, &ours()))
+                    .contains(&("ez2page", "own_block_not_guarded")),
+                "reason: {why}"
+            );
+        };
+        for (line, why) in [
+            (
+                "\ttls /etc/caddy/ez2page/origin.crt /etc/caddy/other/origin.key\n",
+                "owntls_two_dirs",
+            ),
+            (
+                "\ttls /etc/caddy/../origin.crt /etc/caddy/../origin.key\n",
+                "owntls_dotdot",
+            ),
+            (
+                "\ttls /etc/caddy/ez2.page/origin.crt /etc/caddy/ez2.page/origin.key\n",
+                "owntls_dot_dir",
+            ),
+            (
+                "\ttls /etc/caddy/EZ2/origin.crt /etc/caddy/EZ2/origin.key\n",
+                "owntls_upper_dir",
+            ),
+            (
+                "\ttls /etc/caddy//origin.crt /etc/caddy//origin.key\n",
+                "owntls_empty_dir",
+            ),
+            (
+                "\ttls /etc/caddy/a/b/origin.crt /etc/caddy/a/b/origin.key\n",
+                "owntls_nested_dir",
+            ),
+            (
+                "\ttls /etc/ssl/ez2page/origin.crt /etc/ssl/ez2page/origin.key\n",
+                "owntls_other_root",
+            ),
+            (
+                "\ttls /etc/ssl/ez2page/origin.crt /etc/caddy/ez2page/origin.key\n",
+                "owntls_cert_other_root",
+            ),
+            (
+                "\ttls /etc/caddy/ez2page/cert.pem /etc/caddy/ez2page/origin.key\n",
+                "owntls_other_file",
+            ),
+            (
+                "\ttls  /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key\n",
+                "owntls_two_spaces",
+            ),
+            (
+                "\ttls /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key \n",
+                "owntls_trailing_space",
+            ),
+            (
+                "\ttls\t/etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key\n",
+                "owntls_tab",
+            ),
+            (
+                "    tls /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key\n",
+                "owntls_spaces_indent",
+            ),
+            (
+                "\ttls /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key x\n",
+                "owntls_third_arg",
+            ),
+            (
+                "\ttls /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key {\n\t}\n",
+                "owntls_block",
+            ),
+            ("\ttls {\n\t}\n", "owntls_bare_block"),
+            ("\ttls ops@example.test\n", "owntls_email"),
+            ("\ttls /etc/caddy/ez2page/origin.crt\n", "owntls_one_path"),
+            (&alloc::format!("{tls}{tls}"), "owntls_twice"),
+            (
+                &alloc::format!("{tls}\theader -Server\n"),
+                "owntls_and_another_line",
+            ),
+        ] {
+            not(&with(line), why);
+        }
+        // the right line in the wrong place: after the import, or after the route (inside the route
+        // any `\t\t` line is the route's, as before: Caddy's adapt refuses a tls there)
+        not(
+            &file(&[
+                a.clone(),
+                OWN.replace("\troute {\n", &alloc::format!("{tls}\troute {{\n")),
+            ]),
+            "owntls_after_import",
+        );
+        not(
+            &file(&[
+                a.clone(),
+                OWN.replace("\t}\n}\n", &alloc::format!("\t}}\n{tls}}}\n")),
+            ]),
+            "owntls_after_route",
+        );
+        // a customer's block with the very same line stays refused
+        let site = a.replace(
+            "\timport ez2_whitelabel\n",
+            "\ttls /etc/caddy/site2/origin.crt /etc/caddy/site2/origin.key\n\timport ez2_whitelabel\n",
+        );
+        assert_ne!(site, a, "reason: owntls_site_fixture_changed");
+        assert!(
+            whats(&findings_full(&file(&[site]), &[], None, &ours()))
+                .contains(&("site2", "block_not_guarded")),
+            "reason: owntls_site_refused"
+        );
+    }
+
+    /// fc7f9 shieldchk-fc7f9-1205 own.txt (S6 r7's two own blocks, sha da0442afc8a6b09f).
+    const S6_OWN: &str = include_str!("../testdata/shield-s6-own-blocks.caddy");
 
     #[test]
     fn a_platform_block_of_our_own_is_read_with_its_mark() {

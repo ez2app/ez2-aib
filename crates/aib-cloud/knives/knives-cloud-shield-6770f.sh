@@ -9,6 +9,9 @@
 # OW1-OW8, OW13-OW14 (6770f 12-04, ANS-s6-platform-block, ebab8 21:45 / 21:47 / 23:2x, 3e53b 21:46): a block under `# ez2:own <name>`
 # is the platform's own: guarded shape required, every name on the platform list (a wildcard only *.<listed>),
 # never unmarked; a customer's wildcard stays refused; edge domain add sees its names; a block never runs into it.
+# OT1-OT8 (6770f 12-05, ebab8 13:05 甲, 3e53b CHECKLIST-shield-own-tls-file): an own block may have exactly one line
+# `\ttls /etc/caddy/<dir>/origin.crt /etc/caddy/<dir>/origin.key` before the white-label import, <dir> [a-z0-9-]{1,32} and
+# the same twice; a second tls line, another shape or place, or the same line in a customer's block is refused.
 # Each knife, put in, must turn its test red. Run from the repo root.
 set -eo pipefail
 set -eu
@@ -132,8 +135,8 @@ sh '            own = own_name(l);' \
 sh "        if names.contains('*') && !own_ok {" \
    "        if names.contains('*') {" a_platform_block_of_our_own_is_read_with_its_mark
 # OW3 the platform block need not be guarded
-sh '            if !guarded(&b.body) {' \
-   '            if false && !guarded(&b.body) {' a_platform_block_of_our_own_is_read_with_its_mark
+sh '            if !own_guarded(&b.body) {' \
+   '            if false && !own_guarded(&b.body) {' a_platform_block_of_our_own_is_read_with_its_mark
 # OW4 names off the platform list are let through
 sh '            if !own_ok {' \
    '            if false && !own_ok {' a_platform_block_of_our_own_is_read_with_its_mark
@@ -161,3 +164,35 @@ sh '            let w = w.strip_prefix("https://").unwrap_or(w);' \
 # OW18 an own site's block on another port is left out as the own site (f163c r3 N2)
 sh "            (!w.contains(':') && !w.contains('/')).then_some(w)" \
    "            Some(w.rsplit_once(':').map_or(w, |x| x.0))" an_own_block_is_left_out_only_with_the_tables_names
+# OT1 any tls line before the import counts (an e-mail, a block, a second argument)
+sh '        [first, rest @ ..] if own_tls_line(first) => guarded(rest),' \
+   '        [first, rest @ ..] if own_tls_line(first) || first.starts_with("\ttls") => guarded(rest),' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT2 a second tls line (or any line) after the first is let through
+sh '        [first, rest @ ..] if own_tls_line(first) => guarded(rest),' \
+   '        [first, rest @ ..] if own_tls_line(first) => own_guarded(rest),' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT3 the key in another folder than the certificate
+sh '    dir_ok && key.strip_suffix("/origin.key") == Some(dir)' \
+   '    dir_ok && key.ends_with("/origin.key")' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT4 an empty folder name
+sh '    let dir_ok = (1..=32).contains(&dir.len())' \
+   '    let dir_ok = (0..=32).contains(&dir.len())' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT5 any byte in the folder name (`.`, upper case, `/`)
+sh $'        && dir\n            .bytes()' \
+   $'        && dir.is_ascii() || dir\n            .bytes()' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT6 another root than /etc/caddy
+sh '    let Some(rest) = l.strip_prefix("\ttls /etc/caddy/") else {' \
+   '    let Some(rest) = l.strip_prefix("\ttls /etc/caddy/").or(l.strip_prefix("\ttls /etc/ssl/")) else {' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT7 a customer's block takes the own block's rule
+sh '        if !guarded(&b.body) && !own_exempt(caddyfile, own_live, code, b.head) {' \
+   '        if !own_guarded(&b.body) && !own_exempt(caddyfile, own_live, code, b.head) {' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT8 the own block read with the old rule only (the S6 candidate refused: positive control of the change)
+sh '            if !own_guarded(&b.body) {' \
+   '            if !own_guarded(&b.body) || !guarded(&b.body) {' \
+   an_own_block_may_name_its_own_certificate_in_one_line
