@@ -12,7 +12,7 @@
 #[path = "support/seat_input_harness.rs"]
 mod harness;
 use harness::{seat_dir, Daemon};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 /// The lines the fake provider wrote in `cwd`, one a start: the names aibd set and their
@@ -78,6 +78,43 @@ async fn a_moved_seat_s_next_start_has_its_old_code_in_its_environment_and_the_o
     assert!(
         other.get("AIB_SEAT_CODE").is_none(),
         "reason: other_seat_was_told_a_code {other}"
+    );
+    d.shutdown().await;
+}
+
+/// c2f0b 12-06 乙: a seat whose session waits for a slot when the owner moves an old code into
+/// it starts with that code (the env of its open had none).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_seat_moved_while_it_waited_for_a_slot_starts_with_its_old_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start_max(dir.path(), 1).await;
+    let (_, hold) = d.open("safe", &seat_dir(dir.path(), "hold")).await;
+    let e_dir = seat_dir(dir.path(), "e");
+    let body = json!({
+        "persona_uid": "un0eba", "provider": "claude", "mode": "safe",
+        "cwd": e_dir.to_str().unwrap(),
+    })
+    .to_string();
+    let r = d
+        .call("POST", "/api/v1/seats/open", None, Some(&body))
+        .await;
+    assert_eq!(r.json["session"]["state"], "pending", "{}", r.body);
+    let e = r.json["seat"]["seat_id"].as_str().unwrap().to_string();
+    {
+        let db =
+            aib_store::MessageDb::open(&dir.path().join("data").join("messages.sqlite")).unwrap();
+        db.seat_move("a9136", &e, "page:0123abcd", "2026-12-06T07:40:00Z")
+            .unwrap();
+    }
+    let r = d
+        .call("DELETE", &format!("/api/v1/sessions/{hold}"), None, None)
+        .await;
+    assert!(r.code < 300, "{}", r.body);
+    let got = envs_of(&e_dir, 1).remove(0);
+    assert_eq!(got["AIB_SEAT_ID"], e.as_str(), "{got}");
+    assert_eq!(
+        got["AIB_SEAT_CODE"], "a9136",
+        "reason: queued_seat_started_without_its_code {got}"
     );
     d.shutdown().await;
 }
