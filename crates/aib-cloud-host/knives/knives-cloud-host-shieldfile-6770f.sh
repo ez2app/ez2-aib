@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
 # FL1-FL15 (6770f 12-05, ebab8 12:57 / 13:05 甲 b, 3e53b CHECKLIST-shield-own-tls-file 3-4, 7): `edge shield --check
-# --file <host path> | -` reads a host file or standard input whole (at most 1 MiB, not empty; else rc 3 with the
+# --file - | /run/ez2-shield.XXXXXX` reads standard input or only a host file mktemp names that way (f163c N2; FL9
+# went with it) whole (at most 1 MiB, not empty; else rc 3 with the
 # word), checks that text, and has Caddy adapt a copy made in the edge container by mktemp + dd's standard input
 # (never /dev/stdin), removed after; the live entry is not read; the output names the input with its sha256 and says
 # the health policy is the live one. Each knife must turn its test red. Run from the repo root.
@@ -24,19 +25,17 @@ k sitelive.rs '    let _ = runner.run(&edge(&["rm", "-f", "--", tmp]));' \
 k sitelive.rs '    let _ = runner.run(&edge(&["rm", "-f", "--", tmp]));' \
   '    if adapted.is_some() { let _ = runner.run(&edge(&["rm", "-f", "--", tmp])); }' "$T"
 # FL5 whatever mktemp says is taken as the copy's path
-k sitelive.rs '        .is_some_and(|x| x.len() == 6 && x.bytes().all(|b| b.is_ascii_alphanumeric()));' \
-  '        .is_some_and(|x| !x.is_empty());' "$T"
+k sitelive.rs '        .is_some_and(|x| x.len() == 6 && x.bytes().all(|b| b.is_ascii_alphanumeric()))' \
+  '        .is_some_and(|x| !x.is_empty())' "$T"
 # FL6 a text that did not adapt passes
 k sitelive.rs '        None => out.push("adapt unreadable".to_owned()),' \
   '        None => {}' "$T"
-# FL7 a path in the edge container (or `-x`) taken as well as `-`
-k edgecmd.rs '    if p == "-" {' '    if p.starts_with('"'"'-'"'"') {' "$E"
-# FL8 a `..` part is taken
-k edgecmd.rs '            .all(|part| !part.is_empty() && part != "..");' \
-  '            .all(|part| !part.is_empty());' "$E"
-# FL9 any byte in the path (space, `;`, `$`, newline)
-k edgecmd.rs '            .all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b))' \
-  '            .all(|b| b != 0)' "$E"
+# FL7 any host file taken, not only one mktemp /run/ez2-shield.XXXXXX names (f163c N2)
+k edgecmd.rs '    (p == "-" || crate::sitelive::shield_temp_shaped(p)).then_some(p)' \
+  '    (p == "-" || p.starts_with('"'"'/'"'"')).then_some(p)' "$E"
+# FL8 anything starting with `-` taken as standard input
+k edgecmd.rs '    (p == "-" || crate::sitelive::shield_temp_shaped(p)).then_some(p)' \
+  '    (p.starts_with('"'"'-'"'"') || crate::sitelive::shield_temp_shaped(p)).then_some(p)' "$E"
 # FL10 more than 1 MiB cut and checked instead of refused
 k edgecmd.rs '    if n as u64 > SHIELD_FILE_MAX {' '    if n as u64 > SHIELD_FILE_MAX + 1 {' "$E"
 # FL11 an empty input checked

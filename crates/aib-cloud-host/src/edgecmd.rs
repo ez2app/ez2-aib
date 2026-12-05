@@ -348,7 +348,7 @@ fn cmd_cf_only(args: &[String]) -> Result<u8, String> {
 /// `--check` reads back only, rc 0 when nothing is found. The firewall is not touched: it
 /// opens only after `--check` gives rc 0, by its own sheet, and closes first on the way back.
 fn cmd_shield(args: &[String]) -> Result<u8, String> {
-    let usage = "edge shield --check [--file <path on the host> | -] | --apply\n(--file: a file on this host, or - for standard input; read whole, at most 1 MiB, not empty; only read, the live entry not touched; rc 0 nothing found, 1 found, 2 usage, 3 the input not read)";
+    let usage = "edge shield --check [--file - | /run/ez2-shield.XXXXXX] | --apply\n(--file: - for standard input, or a file on this host made by mktemp /run/ez2-shield.XXXXXX; read whole, at most 1 MiB, not empty; only read, the live entry not touched; rc 0 nothing found, 1 found, 2 usage, 3 the input not read)";
     let apply = match args {
         [a] if a == "--check" => false,
         [a] if a == "--apply" => true,
@@ -428,22 +428,12 @@ fn shield_body(
 pub const SHIELD_FILE_MAX: u64 = 1 << 20;
 
 /// What `edge shield --check --file` takes (ebab8 12-05 12:57): `-` (standard input, fd 0,
-/// never reopened as /dev/stdin), or a path on this host: absolute, at most 255 bytes, only
-/// letters, digits and `._-/`, no `..` part, no empty part. Anything else is usage (rc 2).
-/// Not a path in the edge container: the gate does not go and read one there.
+/// never reopened as /dev/stdin), or a file on this host named as `mktemp
+/// /run/ez2-shield.XXXXXX` names it (f163c N2 on 4013f9c2db: no other host file, so root
+/// running it cannot have any file read and pieces of it shown in the findings). Anything
+/// else is usage (rc 2). Not a path in the edge container: the gate does not go and read one.
 fn shield_file_path(p: &str) -> Option<&str> {
-    if p == "-" {
-        return Some(p);
-    }
-    let ok = p.len() <= 255
-        && p.starts_with('/')
-        && p.len() > 1
-        && p.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b))
-        && p[1..]
-            .split('/')
-            .all(|part| !part.is_empty() && part != "..");
-    ok.then_some(p)
+    (p == "-" || crate::sitelive::shield_temp_shaped(p)).then_some(p)
 }
 
 /// The text `edge shield --check --file <from>` checks: `stdin` for `-`, else the host file
@@ -529,7 +519,7 @@ fn hex_sha256(b: &[u8]) -> String {
 }
 
 pub fn cmd(args: &[String]) -> Result<u8, String> {
-    let usage = format!("edge domain preflight <name> --ip <our ipv4> | edge domain add|rm <site> <name> [--ip <our ipv4>] --plan | edge cf-only --plan | --check [--builtin] [--accept-diff] [--fw <file>] | edge shield --check [--file <host path> | -] | --apply\n(cf-only: {ROUTE_A_NOTE})");
+    let usage = format!("edge domain preflight <name> --ip <our ipv4> | edge domain add|rm <site> <name> [--ip <our ipv4>] --plan | edge cf-only --plan | --check [--builtin] [--accept-diff] [--fw <file>] | edge shield --check [--file - | /run/ez2-shield.XXXXXX] | --apply\n(cf-only: {ROUTE_A_NOTE})");
     if args.first().map(String::as_str) == Some("cf-only") {
         return cmd_cf_only(&args[1..]);
     }
@@ -670,7 +660,7 @@ mod tests {
     /// health policy the live one, rc 3 when not read, the tables not read then.
     #[test]
     fn shield_check_file_input_and_result() {
-        for good in ["-", "/tmp/tmp.AbC123/cand.caddy", "/root/s6-cand_r8.caddy"] {
+        for good in ["-", "/run/ez2-shield.aB3dE9", "/run/ez2-shield.000000"] {
             assert_eq!(
                 shield_file_path(good),
                 Some(good),
@@ -682,6 +672,13 @@ mod tests {
             "/",
             "--",
             "cand.caddy",
+            "/etc/shadow",
+            "/root/s6-cand_r8.caddy",
+            "/run/ez2-shield.aB3dE",
+            "/run/ez2-shield.aB3dE9x",
+            "/run/ez2-shield.aB3d-9",
+            "/run/ez2-shield.aB3dE9/x",
+            "/run/../run/ez2-shield.aB3dE9",
             "/tmp/../etc/caddy/Caddyfile",
             "/tmp//cand",
             "/tmp/cand caddy",

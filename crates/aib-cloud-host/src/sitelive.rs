@@ -337,15 +337,20 @@ pub fn shield_check_text(
     shield_read(runner, own_live, health, platform, text, adapted)
 }
 
+/// Is `p` a name `mktemp` [`SHIELD_TEMP_TEMPLATE`] gives: `/run/ez2-shield.` and 6 letters or
+/// digits, nothing else?
+pub fn shield_temp_shaped(p: &str) -> bool {
+    p.strip_prefix("/run/ez2-shield.")
+        .is_some_and(|x| x.len() == 6 && x.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
 /// `caddy adapt` on a copy of `text` in the edge container, the copy removed whatever came
 /// of it; `None` when the copy was not made or adapt did not succeed.
 fn adapt_copy(runner: &mut impl Runner, text: &str) -> Option<String> {
     let made = runner.run(&edge(&["mktemp", SHIELD_TEMP_TEMPLATE])).ok()?;
     let tmp = made.trim_end_matches('\n');
-    let shaped = tmp
-        .strip_prefix("/run/ez2-shield.")
-        .is_some_and(|x| x.len() == 6 && x.bytes().all(|b| b.is_ascii_alphanumeric()));
-    if !shaped {
+    // a path of another shape is not ours: nothing is fed to it and it is not removed
+    if !shield_temp_shaped(tmp) {
         return None;
     }
     let of = format!("of={tmp}");
