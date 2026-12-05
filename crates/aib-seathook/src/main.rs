@@ -2,7 +2,7 @@
 //! aib-seathook — seat-side checks (see lib.rs).
 //!
 //!   aib-seathook pre-push [REMOTE [URL]]      git's pre-push hook; refs on standard input
-//!   aib-seathook sheetguard                  Claude Code PreToolUse hook (matcher Bash): the hook's JSON
+//!   aib-seathook sheetguard [--warn] [--seats a,b] Claude Code PreToolUse hook (matcher Bash): the hook's JSON
 //!                                              on standard input; exit 2 + a reason on standard error
 //!                                              blocks the call (HOOK-sheet-snippet-guard-fc7f9-1206-r1)
 //!   aib-seathook install-pre-push [--repo DIR] writes the clone's pre-push hook (a two-line shim
@@ -10,9 +10,9 @@
 //!                                              a pre-push hook that is not ours is left alone (exit 2)
 //!
 //! Config: `~/.ez2-aib/seathook.toml`, key `pre_push = "warn" | "block"` (default warn);
-//! `sheetguard = "off" | "warn" | "block"` (default block) and `sheetguard_seats = "fc7f9 c2f0b"`
-//! (default every seat). Each sheetguard stop or warning appends one line to
-//! `~/.ez2-aib/pending/HOOKLOG-sheetguard-<seat>.log`.
+//! sheetguard takes its mode and seats only from its own arguments in the hook line (block by default,
+//! every seat); sheetguard keys in seathook.toml are ignored with a warning. Each stop or warning
+//! appends one line to `~/.ez2-aib/pending/HOOKLOG-sheetguard-<seat>.log`.
 //! Every run appends one line per check to `~/.ez2-aib/seathook/events.jsonl`.
 //! Env: AIB_SEATHOOK_HOME (instead of ~/.ez2-aib, for tests), AIB_LEAK_BIN (the leak program).
 //! Exit: 0 pass or warn mode; 1 block mode and a check failed; 2 usage / install refused.
@@ -288,10 +288,11 @@ fn install(args: &[String]) -> i32 {
 
 /// PreToolUse: read {"tool_name", "tool_input": {"command"}, "session_id"} and judge the command.
 /// Anything that cannot be read passes (exit 0): a broken hook must not stop every Bash call.
-fn sheetguard() -> i32 {
+fn sheetguard(rest: &[String]) -> i32 {
     use aib_seathook::sheetguard::{
-        guard_config, judge, seat_in_scope, seat_of_session, Guard, GuardMode,
+        config_tries_guard, guard_args, judge, seat_in_scope, seat_of_session, Guard,
     };
+    let g = guard_args(rest);
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
         return 0;
@@ -306,16 +307,16 @@ fn sheetguard() -> i32 {
         return 0;
     };
     let home = state_home();
-    let cfg =
-        guard_config(&std::fs::read_to_string(home.join("seathook.toml")).unwrap_or_default());
-    if cfg.mode == GuardMode::Off {
-        return 0;
+    // M2 (c2f0b dbf9afedd4): the config file has no say over the guard; say so and go on
+    if config_tries_guard(&std::fs::read_to_string(home.join("seathook.toml")).unwrap_or_default())
+    {
+        eprintln!("sheetguard: seathook.toml sets sheetguard keys; they are ignored (only the hook command's own arguments count)");
     }
     let seat = v
         .get("session_id")
         .and_then(|x| x.as_str())
         .and_then(seat_of_session);
-    if !seat_in_scope(&cfg, seat.as_deref()) {
+    if !seat_in_scope(&g, seat.as_deref()) {
         return 0;
     }
     let Guard::Block { rule, piece } = judge(cmd) else {
@@ -329,11 +330,7 @@ fn sheetguard() -> i32 {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0),
-        if cfg.mode == GuardMode::Warn {
-            "warn"
-        } else {
-            "block"
-        }
+        if g.warn { "warn" } else { "block" }
     );
     let log = home
         .join("pending")
@@ -349,7 +346,7 @@ fn sheetguard() -> i32 {
         "sheetguard {rule}: this command names a sign sheet (SIGN- / sheetcut/) and runs something not on the read-only list: {piece}\nA piece of a sheet is never run outside the walk shell. To check behaviour, write it as a walk cell (input => expected) for c2f0b. Allowed: bash -n, node --check, aib-signlint check, shasum, diff, grep, sed -n '<address>p', cat / head into sheetcut/, cp into WALKCOPY-*, mv to -VOID."
     );
     eprintln!("{why}");
-    if cfg.mode == GuardMode::Warn {
+    if g.warn {
         0
     } else {
         2
@@ -361,10 +358,10 @@ fn main() {
     let rc = match args.split_first() {
         Some((cmd, rest)) if cmd == "pre-push" => pre_push(rest),
         Some((cmd, rest)) if cmd == "install-pre-push" => install(rest),
-        Some((cmd, _)) if cmd == "sheetguard" => sheetguard(),
+        Some((cmd, rest)) if cmd == "sheetguard" => sheetguard(rest),
         _ => {
             eprintln!(
-                "usage: aib-seathook pre-push [REMOTE [URL]] | sheetguard | install-pre-push [--repo DIR]"
+                "usage: aib-seathook pre-push [REMOTE [URL]] | sheetguard [--warn] [--seats a,b] | install-pre-push [--repo DIR]"
             );
             2
         }

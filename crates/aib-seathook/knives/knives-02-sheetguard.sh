@@ -27,3 +27,7 @@ sk sheetguard.rs '        None => true,' '        None => false, // knife' \
 sk sheetguard.rs '            "timeout" => &["-s", "-k", "--signal", "--kill-after"],' \
    '            "timeout-knife" => &["-s", "-k", "--signal", "--kill-after"],' \
    more_ways_round_that_are_still_caught '--test sheetguard'
+# SGD6 a heredoc body handed to a shell, ssh or an interpreter names nothing (c2f0b dbf9afedd4 M1)
+sk sheetguard.rs '            if names_sheet(body) {' \
+   '            if false && names_sheet(body) { // knife' \
+   heredoc_bodies_given_to_a_shell_ssh_or_interpreter_count '--test sheetguard'

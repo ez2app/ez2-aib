@@ -5,7 +5,9 @@
 //! c2f0b r1 可). It is a seat belt against a slip, not a wall: the same user can always get round it.
 //!
 //! Order (first match decides):
-//! 0. the command does not name a sheet ⇒ pass (heredoc bodies and comments are not looked at);
+//! 0. the command does not name a sheet ⇒ pass. Comments name nothing. A heredoc body handed to a
+//!    data program (cat, tee, grep …) names nothing; handed to anything else it counts, and a body handed
+//!    to a shell or to ssh is split and judged piece by piece (c2f0b dbf9afedd4 M1);
 //! 1. `G-SSH`: it names a sheet and one of its pieces runs ssh / scp / sftp / rsync / kexprobe;
 //! 2. `G-WL`: it names a sheet and one piece is not on the allow list (or not used the allowed way);
 //!    a command that cannot be split (an open quote, an open `$(`) is `G-WL parse`.
@@ -29,41 +31,102 @@ struct Piece {
     words: Vec<String>,
     /// (operator, target); a heredoc's target is its delimiter.
     redirs: Vec<(String, String)>,
+    /// heredoc bodies fed to this piece, in order
+    bodies: Vec<String>,
+    /// while lexing: which of the lexer's body slots belong to this piece
+    body_slots: Vec<usize>,
 }
 
 const SSH_LIKE: &[&str] = &["ssh", "scp", "sftp", "rsync", "kexprobe"];
+/// programs that run their standard input as commands: a heredoc body given to them is split and judged
+const SHELL_LIKE: &[&str] = &["bash", "sh", "zsh", "dash", "ksh"];
+/// programs that only read or copy a heredoc body: the body is data and names nothing
+const SINKS: &[&str] = &[
+    "cat",
+    "tee",
+    "grep",
+    "rg",
+    "egrep",
+    "fgrep",
+    "wc",
+    "head",
+    "tail",
+    "sort",
+    "uniq",
+    "cut",
+    "tr",
+    "shasum",
+    "sha256sum",
+];
 
 /// Judge one Bash command.
 pub fn judge(cmd: &str) -> Guard {
-    let parsed = split(cmd);
-    let visible = match &parsed {
-        Ok(p) => p.visible.clone(),
-        Err(_) => cmd.to_string(),
-    };
-    if !names_sheet(&visible) {
-        return Guard::Pass;
-    }
-    let pieces = match parsed {
-        Ok(p) => p.pieces,
+    let parsed = match split(cmd) {
+        Ok(p) => p,
         Err(why) => {
-            return Guard::Block {
-                rule: "G-WL parse",
-                piece: why,
-            }
+            return if names_sheet(cmd) {
+                Guard::Block {
+                    rule: "G-WL parse",
+                    piece: why,
+                }
+            } else {
+                Guard::Pass
+            };
         }
     };
+    let mut named = names_sheet(&parsed.visible);
+    let mut queue = parsed.pieces;
     let mut programs = Vec::new();
-    for p in &pieces {
-        match program_of(p) {
-            Ok(Some((name, args))) => programs.push((p, name, args)),
-            Ok(None) => {}
-            Err(why) => {
-                return Guard::Block {
-                    rule: "G-WL",
-                    piece: format!("{} ({why})", show(p)),
+    let mut first: Option<Guard> = None;
+    let mut i = 0;
+    while i < queue.len() {
+        let p = queue[i].clone();
+        i += 1;
+        let prog = program_of(&p);
+        let name = match &prog {
+            Ok(Some((n, _))) => Some(n.clone()),
+            _ => None,
+        };
+        let sink = name.as_deref().is_some_and(|n| SINKS.contains(&n));
+        let runs = name
+            .as_deref()
+            .is_some_and(|n| SHELL_LIKE.contains(&n) || SSH_LIKE.contains(&n));
+        for body in &p.bodies {
+            if sink {
+                continue;
+            }
+            if names_sheet(body) {
+                named = true;
+            }
+            if runs {
+                match split(body) {
+                    Ok(s) => queue.extend(s.pieces),
+                    Err(why) => {
+                        if first.is_none() {
+                            first = Some(Guard::Block {
+                                rule: "G-WL parse",
+                                piece: why,
+                            });
+                        }
+                    }
                 }
             }
         }
+        match prog {
+            Ok(Some((n, a))) => programs.push((p, n, a)),
+            Ok(None) => {}
+            Err(why) => {
+                if first.is_none() {
+                    first = Some(Guard::Block {
+                        rule: "G-WL",
+                        piece: format!("{} ({why})", show(&p)),
+                    });
+                }
+            }
+        }
+    }
+    if !named {
+        return Guard::Pass;
     }
     for (p, name, _) in &programs {
         if SSH_LIKE.contains(&name.as_str()) {
@@ -72,6 +135,9 @@ pub fn judge(cmd: &str) -> Guard {
                 piece: show(p),
             };
         }
+    }
+    if let Some(g) = first {
+        return g;
     }
     for (p, name, args) in &programs {
         if let Err(why) = allowed(name, args, &p.redirs) {
@@ -112,8 +178,14 @@ fn split(cmd: &str) -> Result<Split, String> {
         i: 0,
         pieces: Vec::new(),
         bodies: Vec::new(),
+        texts: Vec::new(),
     };
     lx.list(None)?;
+    for p in &mut lx.pieces {
+        for s in std::mem::take(&mut p.body_slots) {
+            p.bodies.push(lx.texts.get(s).cloned().unwrap_or_default());
+        }
+    }
     let mut visible = String::new();
     let mut skip = lx.bodies.clone();
     skip.sort_unstable();
@@ -132,8 +204,10 @@ struct Lexer {
     c: Vec<char>,
     i: usize,
     pieces: Vec<Piece>,
-    /// heredoc bodies as [start, end) character ranges
+    /// heredoc bodies and comments as [start, end) character ranges (not in the visible text)
     bodies: Vec<(usize, usize)>,
+    /// heredoc body texts, by slot
+    texts: Vec<String>,
 }
 
 impl Lexer {
@@ -146,7 +220,7 @@ impl Lexer {
         let mut cur = Piece::default();
         let mut word: Option<String> = None;
         let mut redir: Option<String> = None;
-        let mut heredocs: Vec<(String, bool)> = Vec::new();
+        let mut heredocs: Vec<(String, bool, usize)> = Vec::new();
         let mut depth = 0usize;
         loop {
             let Some(ch) = self.peek(0) else {
@@ -166,8 +240,8 @@ impl Lexer {
                     self.end_word(&mut cur, &mut word, &mut redir)?;
                     self.end_piece(&mut cur);
                     self.i += 1;
-                    for (delim, strip_tabs) in heredocs.drain(..) {
-                        self.skip_body(&delim, strip_tabs);
+                    for (delim, strip_tabs, slot) in heredocs.drain(..) {
+                        self.skip_body(&delim, strip_tabs, slot);
                     }
                 }
                 ';' | '&' | '|' => {
@@ -255,7 +329,10 @@ impl Lexer {
                             return Err("a heredoc with no delimiter".into());
                         }
                         cur.redirs.push((op.to_string(), delim.clone()));
-                        heredocs.push((delim, op == "<<-"));
+                        let slot = self.texts.len();
+                        self.texts.push(String::new());
+                        cur.body_slots.push(slot);
+                        heredocs.push((delim, op == "<<-", slot));
                     } else {
                         redir = Some(op.to_string());
                     }
@@ -457,9 +534,10 @@ impl Lexer {
         Ok(w)
     }
 
-    /// skip a heredoc body up to and including the delimiter line; the body is data
-    fn skip_body(&mut self, delim: &str, strip_tabs: bool) {
+    /// read a heredoc body up to and including the delimiter line into its slot; it is not visible text
+    fn skip_body(&mut self, delim: &str, strip_tabs: bool, slot: usize) {
         let start = self.i;
+        let mut body = String::new();
         loop {
             if self.i >= self.c.len() {
                 break;
@@ -478,8 +556,13 @@ impl Lexer {
             if line == delim {
                 break;
             }
+            body.push_str(&line);
+            body.push('\n');
         }
         self.bodies.push((start, self.i));
+        if let Some(t) = self.texts.get_mut(slot) {
+            *t = body;
+        }
     }
 
     fn end_word(
@@ -499,7 +582,7 @@ impl Lexer {
     }
 
     fn end_piece(&mut self, cur: &mut Piece) {
-        if !cur.words.is_empty() || !cur.redirs.is_empty() {
+        if !cur.words.is_empty() || !cur.redirs.is_empty() || !cur.body_slots.is_empty() {
             self.pieces.push(std::mem::take(cur));
         }
     }
@@ -764,11 +847,22 @@ fn allowed(name: &str, args: &[String], redirs: &[(String, String)]) -> Result<(
     }
 }
 
-/// The seat code from a Claude session id: AIB names a seat by the last five hex digits of its
-/// session uuid (68e1/fc7f9 = …4977388fc7f9). Anything else ⇒ None (judged anyway, c2f0b L1).
+/// The seat code from a Claude session id (c2f0b N1: this rests on AIB's naming): an AIB seat's code is
+/// the last five hex digits of the uuid of the Claude session it runs (68e1/fc7f9 ran session
+/// …-4977388fc7f9). If AIB ever names seats another way, every seat reads as "cannot be told" and is
+/// judged (L1), so the guard fails toward judging, never toward letting through. Not five hex digits at
+/// the end of a uuid-shaped id ⇒ None.
 pub fn seat_of_session(session: &str) -> Option<String> {
     let s = session.trim();
-    if s.len() < 5 {
+    let uuid_shaped = s.len() == 36
+        && s.chars().enumerate().all(|(n, c)| {
+            if matches!(n, 8 | 13 | 18 | 23) {
+                c == '-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        });
+    if !uuid_shaped {
         return None;
     }
     let tail = &s[s.len() - 5..];
@@ -779,53 +873,53 @@ pub fn seat_of_session(session: &str) -> Option<String> {
     }
 }
 
-/// `sheetguard = "off" | "warn" | "block"` and `sheetguard_seats = "fc7f9 c2f0b"` from the seathook
-/// config. A missing key: block, and every seat (installing the hook is the opt-in).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GuardConfig {
-    pub mode: GuardMode,
+/// How the hook runs, taken **only** from the arguments of the hook command in Claude Code's
+/// settings (c2f0b dbf9afedd4 M2): `--warn` (print and log, exit 0) and `--seats fc7f9,c2f0b` (judge
+/// only these seats; a seat that cannot be told is judged anyway, L1). There is no off switch: to stop
+/// it, take the hook line out of the settings. A file an AI can write in one line is not a switch here.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GuardArgs {
+    pub warn: bool,
     pub seats: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GuardMode {
-    Off,
-    Warn,
-    Block,
-}
-
-pub fn guard_config(text: &str) -> GuardConfig {
-    let mut cfg = GuardConfig {
-        mode: GuardMode::Block,
-        seats: Vec::new(),
-    };
-    for line in text.lines() {
-        let line = line.split('#').next().unwrap_or("").trim();
-        let Some((k, v)) = line.split_once('=') else {
-            continue;
-        };
-        let v = v.trim().trim_matches(|c| c == '"' || c == '\'');
-        match k.trim() {
-            "sheetguard" => {
-                cfg.mode = match v {
-                    "off" => GuardMode::Off,
-                    "warn" => GuardMode::Warn,
-                    _ => GuardMode::Block,
+/// Unknown arguments are ignored (block stays the default).
+pub fn guard_args(args: &[String]) -> GuardArgs {
+    let mut g = GuardArgs::default();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--warn" => g.warn = true,
+            "--seats" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    g.seats = v
+                        .split(|c: char| c == ',' || c.is_whitespace())
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_ascii_lowercase)
+                        .collect();
                 }
-            }
-            "sheetguard_seats" => {
-                cfg.seats = v.split_whitespace().map(str::to_ascii_lowercase).collect();
             }
             _ => {}
         }
+        i += 1;
     }
-    cfg
+    g
+}
+
+/// Whether the seathook config file tries to set the guard (it has no say; main warns and goes on).
+pub fn config_tries_guard(text: &str) -> bool {
+    text.lines().any(|l| {
+        let l = l.split('#').next().unwrap_or("");
+        l.split_once('=')
+            .is_some_and(|(k, _)| k.trim().starts_with("sheetguard"))
+    })
 }
 
 /// Whether this seat is judged: an empty list = every seat; a seat that cannot be told is judged (L1).
-pub fn seat_in_scope(cfg: &GuardConfig, seat: Option<&str>) -> bool {
+pub fn seat_in_scope(g: &GuardArgs, seat: Option<&str>) -> bool {
     match seat {
         None => true,
-        Some(s) => cfg.seats.is_empty() || cfg.seats.iter().any(|x| x == s),
+        Some(s) => g.seats.is_empty() || g.seats.iter().any(|x| x == s),
     }
 }

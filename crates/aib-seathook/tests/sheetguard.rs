@@ -4,7 +4,7 @@
 //! that name a sheet and must still pass.
 
 use aib_seathook::sheetguard::{
-    guard_config, judge, seat_in_scope, seat_of_session, Guard, GuardMode,
+    config_tries_guard, guard_args, judge, seat_in_scope, seat_of_session, Guard,
 };
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -78,8 +78,8 @@ fn table_rows_28_to_36_pass() {
 
 #[test]
 fn seat_that_cannot_be_told_is_judged() {
-    let cfg = guard_config("sheetguard_seats = \"fc7f9 c2f0b\"\n");
-    assert!(seat_in_scope(&cfg, None));
+    let g = guard_args(&["--seats".into(), "fc7f9,c2f0b".into()]);
+    assert!(seat_in_scope(&g, None));
     assert_eq!(seat_of_session("not-a-uuid-xyz"), None);
     // + row 5 ⇒ blocked; + ls ⇒ passes
     assert_eq!(rule("bash SIGN-x.sh"), "G-WL");
@@ -87,21 +87,63 @@ fn seat_that_cannot_be_told_is_judged() {
 }
 
 #[test]
-fn seats_and_modes() {
+fn seats_and_modes_come_only_from_the_hook_arguments() {
     assert_eq!(
         seat_of_session("2b8e7bf7-aefc-46b7-9a53-4977388fc7f9").as_deref(),
         Some("fc7f9")
     );
-    let cfg = guard_config("sheetguard_seats = \"fc7f9 c2f0b\"\n");
-    assert!(seat_in_scope(&cfg, Some("fc7f9")));
-    assert!(!seat_in_scope(&cfg, Some("ebab8")));
-    assert!(seat_in_scope(&guard_config(""), Some("ebab8")));
-    assert_eq!(guard_config("").mode, GuardMode::Block);
-    assert_eq!(guard_config("sheetguard = \"warn\"").mode, GuardMode::Warn);
-    assert_eq!(
-        guard_config("sheetguard = 'off' # later").mode,
-        GuardMode::Off
-    );
+    let g = guard_args(&["--seats".into(), "fc7f9,c2f0b".into()]);
+    assert!(seat_in_scope(&g, Some("fc7f9")));
+    assert!(!seat_in_scope(&g, Some("ebab8")));
+    assert!(!g.warn);
+    let all = guard_args(&[]);
+    assert!(seat_in_scope(&all, Some("ebab8")));
+    assert!(!all.warn);
+    assert!(guard_args(&["--warn".into()]).warn);
+    assert!(!guard_args(&["--off".into()]).warn); // there is no off switch; unknown words change nothing
+    assert!(config_tries_guard("sheetguard = \"off\"\n"));
+    assert!(config_tries_guard("  sheetguard_seats = 'ebab8'"));
+    assert!(!config_tries_guard(
+        "pre_push = \"block\"\n# sheetguard = off\n"
+    ));
+}
+
+#[test]
+fn session_ids_not_shaped_like_an_aib_uuid_tell_no_seat() {
+    // c2f0b N1: the seat code rests on AIB naming a seat by the last 5 hex of its session uuid
+    for s in [
+        "",
+        "fc7f9",
+        "abc",
+        "2b8e7bf7-aefc-46b7-9a53-4977388zzzzz",
+        "2b8e7bf7aefc46b79a534977388fc7f9",
+        "x2b8e7bf7-aefc-46b7-9a53-4977388fc7f9",
+        "session-for-fc7f9",
+    ] {
+        assert_eq!(seat_of_session(s), None, "{s:?}");
+    }
+}
+
+#[test]
+fn heredoc_bodies_given_to_a_shell_ssh_or_interpreter_count() {
+    // c2f0b dbf9afedd4 M1
+    let rows = [
+        ("bash <<'EOF'\nbash SIGN-x.sh\nEOF", "G-WL"),
+        ("python3 - <<EOF\nopen('SIGN-x.sh').read()\nEOF", "G-WL"),
+        ("ssh h bash -s <<'EOF'\nsed -n 1p SIGN-x.sh\nEOF", "G-SSH"),
+        (
+            "cat > notes.md <<'EOF'\nrun SIGN-x.sh with bash SIGN-x.sh\nEOF",
+            "pass",
+        ),
+        // a shell body is split: an allowed piece inside still passes, a bad one is caught
+        ("bash <<'EOF'\nbash -n SIGN-x.sh\nEOF", "G-WL"), // bash reading stdin is itself not bash -n <file>
+        ("sh -s <<-EOF\n\tsource SIGN-x.sh\n\tEOF", "G-WL"),
+        ("perl <<'EOF'\nsystem('bash SIGN-x.sh')\nEOF", "G-WL"),
+        ("tee x.md <<'EOF' >/dev/null\nSIGN-x.sh\nEOF", "pass"),
+    ];
+    for (r, want) in rows {
+        assert_eq!(rule(r), want, "{r}");
+    }
 }
 
 #[test]
@@ -153,8 +195,13 @@ fn more_ways_round_that_are_still_caught() {
 }
 
 fn run_hook(json: &str, home: &std::path::Path) -> (i32, String) {
+    run_hook_with(json, home, &[])
+}
+
+fn run_hook_with(json: &str, home: &std::path::Path, extra: &[&str]) -> (i32, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_aib-seathook"))
         .arg("sheetguard")
+        .args(extra)
         .env("AIB_SEATHOOK_HOME", home)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -193,17 +240,23 @@ fn the_binary_blocks_with_exit_2_and_logs_one_line() {
     assert_eq!(run_hook(other_tool, home.path()).0, 0);
     assert_eq!(run_hook("not json", home.path()).0, 0);
 
-    // seat list without this seat ⇒ not judged; warn mode ⇒ exit 0 but still logged
+    // M2: the config file has no say — sheetguard keys there are ignored with a warning, still blocked
     std::fs::write(
         home.path().join("seathook.toml"),
-        "sheetguard_seats = \"c2f0b\"\n",
+        "sheetguard = \"off\"\nsheetguard_seats = \"c2f0b\"\n",
     )
     .expect("cfg");
-    assert_eq!(run_hook(block, home.path()).0, 0);
-    std::fs::write(home.path().join("seathook.toml"), "sheetguard = \"warn\"\n").expect("cfg");
-    assert_eq!(run_hook(block, home.path()).0, 0);
+    let (rc, err) = run_hook(block, home.path());
+    assert_eq!(rc, 2);
+    assert!(err.contains("they are ignored"), "{err}");
+    // the hook line's own arguments: a seat list without this seat ⇒ not judged; --warn ⇒ exit 0, logged
+    assert_eq!(
+        run_hook_with(block, home.path(), &["--seats", "c2f0b"]).0,
+        0
+    );
+    assert_eq!(run_hook_with(block, home.path(), &["--warn"]).0, 0);
     let log = std::fs::read_to_string(home.path().join("pending/HOOKLOG-sheetguard-fc7f9.log"))
         .expect("log");
-    assert_eq!(log.lines().count(), 2);
-    assert!(log.lines().nth(1).is_some_and(|l| l.contains(" warn | ")));
+    assert_eq!(log.lines().count(), 3);
+    assert!(log.lines().nth(2).is_some_and(|l| l.contains(" warn | ")));
 }
