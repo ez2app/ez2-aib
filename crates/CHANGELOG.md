@@ -5,6 +5,22 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+## 0.2.0-preview.18 — 2026-12-07
+
+<!-- DRAFT (08de5, ebab8 NIGHT-PLAN-pv18): keep only lines whose PR is merged at the cut; [candidate …] marks go before the tag. -->
+- [candidate: slice 3, 08de5] Root login run ticket v2 (`aib-login-ticket` crate, shared by aibd and
+  `ez2-login-gate`): the ticket names the target's ed25519 host key and the gate compares its own;
+  `aibd ctl login-key init` makes this Mac's ML-DSA-65 key; consent signs a ticket for a sheet that
+  reaches a gate host, keeps it in the supervisor and opens that host's connection itself
+  (`"$AIBD" consent ssh <host> -- <cmd>`); which hosts have a gate comes from
+  `~/.ez2-aib/hosts.json` (`login_gate`). signlint T1: a sheet that uses that line makes no plain ssh.
+- [candidate: S2, 08de5] signlint: a command name in quotes or after a backslash is the command
+  bash runs (S2 and T1).
+- [candidates: H6, #936, #932, #935, #931, #934, #937: filled at the cut]
+- CI: `cargo-audit` checks Cargo.lock against the RustSec advisory database (#930).
+- cloud-host: `ez2-login-gate` ships in the cloud-host release, one SHA256SUMS with two lines (#930, #933).
+- No migration: preview.17 data opens as is. [change if a merged PR adds one]
+
 ## 0.2.0-preview.17 — 2026-12-06
 
 - Windows `aibd setup`: a running AIB is ended only when y then Enter is typed; keys already
