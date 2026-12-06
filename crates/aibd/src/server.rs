@@ -483,6 +483,12 @@ pub async fn run(
     // the same way (redeliver, then mail_nudge)
     crate::dm_import::set_wake(started_tx.clone());
     sessions.set_started(started_tx);
+    // G1: a seat's session that waited for a slot is told the old code the library holds when
+    // it starts, not the one of its open
+    {
+        let db = state.messages.clone();
+        sessions.set_seat_code(Arc::new(move |seat| crate::seat_dm::moved_code(&db, seat)));
+    }
     // N-workspace: a seat's next turn starts with what it has not seen of its conversations
     sessions.set_catch_up(Arc::new(crate::catch_up::Library(
         state.messages.clone(),
