@@ -681,8 +681,12 @@ mod tests {
 
     #[test]
     fn too_few_greens_or_a_missing_kind_is_not_ready() {
-        let r = judge(9, &green(9, "pct list"), &[], &[gate_key()], 0);
-        assert!(!r.ready);
+        let mut nine = green(7, "pct list");
+        nine.extend(green(1, "scp -t /x"));
+        nine.extend(green(1, "internal-sftp"));
+        let r = judge(9, &nine, &[], &[gate_key()], 0);
+        assert_eq!(r.verdict, "green");
+        assert!(!r.ready, "nine greens of three kinds");
         let r = judge(10, &green(10, "pct list"), &[], &[gate_key()], 0);
         assert_eq!(r.verdict, "green");
         assert!(!r.ready);
