@@ -9,8 +9,10 @@
 ## 這一版改了什麼
 - [候選:第 3 片 feat/login-ticket-slice3-08de5-1206 / 08de5] **Mac：主機單登入 root 時帶一次性的登入票**（Ez2 內部使用；一般使用者不受影響）：要連到有登入閘的主機的單子，本人按指紋核准時，aibd 同時簽一張只給這次執行用的票（P-256 與 ML-DSA-65 兩個簽章，ML-DSA 的鑰匙用 `aibd ctl login-key init` 在這台電腦做一次、種子只留在這台）。票上寫著目標主機的主機鑰匙，拿到別台主機用不了。票不交給單子：單子要連那台主機只能經 `"$AIBD" consent ssh <主機> -- <指令>` 由 aibd 代開連線；單子裡直接寫 `ssh` 連任何主機，送單前的檢查就會擋下。哪些主機有登入閘，由這台的 `~/.ez2-aib/hosts.json` 設定（`login_gate`），程式裡不寫主機名。
 - [候選:S2 fix/signlint-s2-quoted-08de5-1206 / 08de5] 送單前的檢查（signlint）：指令名加了引號（`'false'`、`"ssh"`）或前面有反斜線，也照實當成那個指令判斷。
-- [候選:H6 / 6770f] [6770f 填]
-- [候選:#936 / ?] [負責席填]
+- [候選:H6 integ/hostcard-6770f-1206 / 6770f] **主機卡依方案分組**:同一個客戶的幾張授權碼合成一張卡，標題是方案名(讀不到時寫「方案未讀到」),舊的碼列成小字;卡上的動作自動用「未到期、最晚到期」的那張本人碼去問主機，主機每個客戶只問一次。
+- [候選:H6 / 6770f] **主機卡的磁碟提醒改成每個方案一則**(不再每張碼各提醒一次);只能看的碼不會帶出本人碼的資料。
+- [候選:#936 integ/g1-sheetguard-m1-08de5-1206 / 08de5] **排隊中被搬席的夥伴，啟動時拿到的是當下的舊席碼**:夥伴在排隊等啟動時被搬了席，啟動那一刻才讀 `AIB_SEAT_CODE`(搬進來的帶上舊席碼、搬走的不再帶),不會有兩個夥伴同時自稱同一席、互讀互結對方的信。也補了讀真的啟動起來的夥伴環境的測試(preview.17 只測到函式回傳值)。
+- [候選:#936 / 08de5] **Mac:擋「不經本人核准就執行主機單」**(Ez2 內部使用;一般使用者不受影響):`aib-seathook sheetguard` 擋下夥伴直接執行 `SIGN-` 主機單，包括藏在 heredoc 裡交給 shell、ssh 或直譯器執行的寫法;經 `aib consent` 送出的與走查外殼照常通過。搬進來的夥伴，設定檔也帶著這道檢查與 1.x 的信件閘。
 - [候選:#932 #935 #931 #934 #937 / 各席] [09:00 前綠且合的才寫]
 - 沒有資料庫格式升級：preview.17 的資料直接開。[若有合進 migration,改這行]
 
@@ -43,7 +45,11 @@ The Python `aib` (1.x) is no longer developed or fixed; this Rust preview is its
 ### What is new
 - [candidate: slice 3 / 08de5] **Mac: a one-time root login ticket for host sheets** (Ez2 internal; ordinary users are not affected): when the owner approves, with a fingerprint, a sheet that reaches a host with a login gate, aibd also signs a ticket for that one run (P-256 and ML-DSA-65; the ML-DSA key is made once on this computer with `aibd ctl login-key init` and its seed stays here). The ticket names the target's host key, so it is no use on another host. The sheet never gets the ticket: it reaches that host only through `"$AIBD" consent ssh <host> -- <command>`, which aibd opens for it; a plain `ssh` to any host in such a sheet is refused by the pre-send check. Which hosts have a gate comes from this computer's `~/.ez2-aib/hosts.json` (`login_gate`); no host name is written in the program.
 - [candidate: S2 / 08de5] The pre-send check (signlint) reads a command name in quotes (`'false'`, `"ssh"`) or after a backslash as that command.
-- [candidates: H6, #936, #932 #935 #931 #934 #937: filled at the cut, merged ones only]
+- [candidate: H6 / 6770f] **Host cards grouped by plan**: a customer's codes become one card titled with the plan name ("plan not read" when unknown), older codes listed in small type; the card asks the host once per customer, with the owner code that is still valid and expires last.
+- [candidate: H6 / 6770f] **One disk reminder per plan** instead of one per code; a viewer code never carries the owner code's answers.
+- [candidate: #936 / 08de5] **A partner moved while it waited to start gets the old code of that moment**: `AIB_SEAT_CODE` is read again when the session leaves the queue (moved in: the old code; moved away: none), so two partners never both say they are the same seat and read or close each other's letters. A test now reads the environment of a really started partner (preview.17 only tested the function's return value).
+- [candidate: #936 / 08de5] **Mac: no host sheet runs without the owner's approval** (Ez2 internal; ordinary users are not affected): `aib-seathook sheetguard` stops a partner running a `SIGN-` host sheet itself, also inside a heredoc given to a shell, ssh or an interpreter; sheets sent through `aib consent` and the walk shell pass as before. A moved partner's settings carry this check and the 1.x mail gate too.
+- [candidates: #932 #935 #931 #934 #937: filled at the cut, merged ones only]
 - No database migration: preview.17 data opens as is.
 
 ### Not yet in this version
