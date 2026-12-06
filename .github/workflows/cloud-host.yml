@@ -212,6 +212,41 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
+      # ebab8 12-05 21:11 (login gate install, choice A): the root login gate the same build made
+      # (aib-cloud-host's ez2-login-gate bin), checked as the host program is (static, no build
+      # machine path), run once with --self-test (no keys or host file on a runner: rc 1, and all
+      # five lines printed), in its own artifact with its own SHA256SUMS: dist/ stays what the
+      # release and self-update read
+      - name: login gate (static, no build path, --self-test)
+        run: |
+          lg="target/$TARGET/release/ez2-login-gate"
+          c="${CARGO_HOME:-$HOME/.cargo}"
+          [ -f "$lg" ] || { echo "::error::$lg was not built"; exit 1; }
+          file "$lg" | tee /dev/stderr | grep -qiE "static(ally|-pie) linked" || { echo "::error::login gate not static"; exit 1; }
+          r=0; grep -a -q -F -e "$HOME/" -e "$c" -e "$GITHUB_WORKSPACE" "$lg" || r=$?
+          case $r in
+            1) ;;
+            0) echo "::error::a build machine path is in $lg"; exit 1 ;;
+            *) echo "::error::grep could not read $lg (rc $r)"; exit 1 ;;
+          esac
+          rc=0; "$lg" --self-test > st.txt 2>&1 || rc=$?
+          cat st.txt
+          [ "$rc" = 1 ] || { echo "::error::--self-test with no keys exited $rc, want 1"; exit 1; }
+          for w in keys host mode bash sftp-server; do
+            grep -q "^$w " st.txt || { echo "::error::--self-test printed no '$w' line"; exit 1; }
+          done
+          grep -qx "keys UNUSABLE" st.txt || { echo "::error::--self-test did not say keys UNUSABLE"; exit 1; }
+          rc=0; "$lg" --bogus > ba.txt 2>&1 || rc=$?
+          [ "$rc" = 2 ] || { echo "::error::an unknown argument exited $rc, want 2"; cat ba.txt; exit 1; }
+          name="ez2-login-gate-${VERSION}-${TARGET}"
+          mkdir -p login-gate-dist && cp "$lg" "login-gate-dist/$name"
+          (cd login-gate-dist && sha256sum "$name" > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ez2-login-gate-${{ env.TARGET }}
+          path: login-gate-dist/
+          if-no-files-found: error
+          retention-days: 14
 
   draft:
     needs: [meta, linux-musl]
