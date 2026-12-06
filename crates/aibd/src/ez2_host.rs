@@ -1370,7 +1370,7 @@ struct Listed {
 fn actor_of<'a>(rows: &[&'a Row], now: u64) -> Option<&'a Row> {
     rows.iter()
         .copied()
-        .filter(|r| r.role == "owner" && r.expires_at > now)
+        .filter(|r| r.expires_at > now && r.role == "owner")
         .fold(None, |best: Option<&Row>, r| match best {
             Some(b) if b.expires_at >= r.expires_at => Some(b),
             _ => Some(r),
@@ -3134,6 +3134,7 @@ mod tests {
             grow("a", "jiangneng", "owner", FROM + 100),
             grow("b", "jiangneng", "owner", FROM + 900),
             grow("c", "other", "owner", FROM + 500),
+            grow("d", "jiangneng", "viewer", FROM + 50),
         ];
         let mut asked = Vec::new();
         let l = listed(&rows, FROM, true, &[], |r, cmd| {
@@ -3154,15 +3155,25 @@ mod tests {
         assert_eq!(
             l.groups,
             vec![
-                json!({"customer": "jiangneng", "actor": "b", "ids": ["b", "a"]}),
+                json!({"customer": "jiangneng", "actor": "b", "ids": ["b", "a", "d"]}),
                 json!({"customer": "other", "actor": "c", "ids": ["c"]}),
             ],
             "reason: group_entries"
         );
         // the cards keep the book's order and shape, plus their group
         let ids: Vec<&str> = l.hosts.iter().map(|h| h["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["a", "b", "c"], "reason: group_cards_keep_order");
-        for h in &l.hosts {
+        assert_eq!(ids, ["a", "b", "c", "d"], "reason: group_cards_keep_order");
+        // a viewer card is in its customer's group but never carries the owner's answer
+        assert!(
+            l.hosts[3].get("site_ops").is_none(),
+            "reason: group_no_site_ops_on_viewer"
+        );
+        assert_eq!(
+            l.hosts[3]["group"]["key"],
+            json!("jiangneng"),
+            "reason: group_viewer_grouped"
+        );
+        for h in &l.hosts[..3] {
             let zone = format!("{}.example", h["group"]["key"].as_str().unwrap());
             assert_eq!(
                 h["site_ops"],
