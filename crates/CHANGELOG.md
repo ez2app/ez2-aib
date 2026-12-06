@@ -7,27 +7,25 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## 0.2.0-preview.18 — 2026-12-07
 
-<!-- DRAFT (08de5, ebab8 NIGHT-PLAN-pv18): keep only lines whose PR is merged at the cut; [candidate …] marks go before the tag. -->
-- [candidate: slice 3, 08de5] Root login run ticket v2 (`aib-login-ticket` crate, shared by aibd and
+- Root login run ticket v2 (`aib-login-ticket` crate, shared by aibd and
   `ez2-login-gate`): the ticket names the target's ed25519 host key and the gate compares its own;
   `aibd ctl login-key init` makes this Mac's ML-DSA-65 key; consent signs a ticket for a sheet that
   reaches a gate host, keeps it in the supervisor and opens that host's connection itself
   (`"$AIBD" consent ssh <host> -- <cmd>`); which hosts have a gate comes from
   `~/.ez2-aib/hosts.json` (`login_gate`). signlint T1: a sheet that uses that line makes no plain ssh.
-- [candidate: S2, 08de5] signlint: a command name in quotes or after a backslash is the command
+- signlint: a command name in quotes or after a backslash is the command
   bash runs (S2 and T1).
-- [candidate: H6, 6770f] Host cards grouped by plan: one card per customer titled with the plan name,
+- Host cards grouped by plan: one card per customer titled with the plan name,
   the action asks the host once per customer with the owner code still valid that expires last; one
   disk reminder per plan; a viewer code never carries the owner code's answers.
-- [candidate: #936, 08de5] G1: `AIB_SEAT_CODE` is read again when a queued session starts (a move
+- G1: `AIB_SEAT_CODE` is read again when a queued session starts (a move
   while it waited is seen); tests read the environment of a really started seat. `aib-seathook
   sheetguard` (r2–r6): stops a seat running a `SIGN-` sheet itself, heredoc bodies given to a shell,
   ssh or an interpreter included; `aib consent` and the walk shell pass; `--help` returns 0. Seat
   move M1: a seat's settings carry the owner's sheetguard and, for a moved seat, the 1.x mail gate.
-- [candidates: #932, #935, #931, #934, #937: filled at the cut]
 - CI: `cargo-audit` checks Cargo.lock against the RustSec advisory database (#930).
 - cloud-host: `ez2-login-gate` ships in the cloud-host release, one SHA256SUMS with two lines (#930, #933).
-- No migration: preview.17 data opens as is. [change if a merged PR adds one]
+- No migration: preview.17 data opens as is.
 
 ## 0.2.0-preview.17 — 2026-12-06
 
