@@ -1336,35 +1336,112 @@ pub async fn add(st: AppState, body: Value, by: String) -> Response {
 /// `ez2_host_list {}`.
 pub async fn list(st: AppState) -> Response {
     let data = crate::registry::data_of(&st);
-    let hosts = tokio::task::spawn_blocking(move || {
+    let (hosts, groups) = tokio::task::spawn_blocking(move || {
         let rows = load(&data);
         let endpoint = endpoint_of(&data);
-        let now = now_unix();
-        rows.iter()
-            .map(|row| {
-                let mut card = shown(row, now, endpoint.is_some());
-                if row.role == "owner" && row.expires_at > now {
-                    if let Some(endpoint) = endpoint.as_ref() {
-                        if let Ok((lines, Some(0))) =
-                            gate_read(&data, row, endpoint, SITE_OPS_ZONES)
-                        {
-                            if let Some((zones, custom)) = site_ops_zones(&lines) {
-                                remember_zone(&row.id, zones[0]);
-                                card["site_ops"] = json!({ "zones": zones });
-                                if let Some(c) = custom {
-                                    card["site_ops"]["custom_domain"] = json!(c);
-                                }
-                            }
-                        }
-                    }
-                }
-                card
-            })
-            .collect::<Vec<_>>()
+        let read = |row: &Row, command: &str| match endpoint.as_ref() {
+            Some(e) => match gate_read(&data, row, e, command) {
+                Ok((lines, Some(0))) => Some(lines),
+                _ => None,
+            },
+            None => None,
+        };
+        let l = listed(&rows, now_unix(), endpoint.is_some(), read);
+        for (id, zone) in &l.zones {
+            remember_zone(id, zone);
+        }
+        (l.hosts, l.groups)
     })
     .await
     .unwrap_or_default();
-    Json(json!({"hosts": hosts, "actions": actions_shown()})).into_response()
+    Json(json!({"hosts": hosts, "groups": groups, "actions": actions_shown()})).into_response()
+}
+
+/// What [`listed`] gives [`list`]: the cards (one per code, as before, each with its `group`),
+/// one entry per customer, and the zones to remember per card id.
+struct Listed {
+    hosts: Vec<Value>,
+    groups: Vec<Value>,
+    zones: Vec<(String, String)>,
+}
+
+/// The code a customer's actions and gate reads go with (PLAN-host-card-by-plan r1 N2): an
+/// owner code not yet expired, the one that expires last; the first in the book on a tie.
+fn actor_of<'a>(rows: &[&'a Row], now: u64) -> Option<&'a Row> {
+    rows.iter()
+        .copied()
+        .filter(|r| r.role == "owner" && r.expires_at > now)
+        .fold(None, |best: Option<&Row>, r| match best {
+            Some(b) if b.expires_at >= r.expires_at => Some(b),
+            _ => Some(r),
+        })
+}
+
+/// The list, grouped by customer (H6 甲: Andy 12-05 21:5x「兩張一樣為什麼顯示兩次」, ebab8 12-06
+/// 23:08): the host's plan is one per customer (gate `read_table_plan`), so codes of one customer
+/// are one plan and one card on the page. Each customer's gate is asked `site-ops-zones` once,
+/// with [`actor_of`]'s code, instead of once per owner code; `read` gives the lines of an answer
+/// that ended 0. The plan's name is not asked here: a card is asked at most once a second
+/// ([`take_turn`]) and the page reads `plan` of the actor's card right after the list, so asking
+/// it here would make the page's ask `ez2_too_fast`. The cards keep their old shape and order, so
+/// a page that does not know `groups` draws what it drew before: every owner code not yet expired
+/// carries its customer's `site_ops`.
+fn listed(
+    rows: &[Row],
+    now: u64,
+    endpoint: bool,
+    mut read: impl FnMut(&Row, &str) -> Option<Vec<String>>,
+) -> Listed {
+    let mut customers: Vec<&str> = Vec::new();
+    for r in rows {
+        if !customers.contains(&r.customer.as_str()) {
+            customers.push(&r.customer);
+        }
+    }
+    let mut site_ops: Vec<(&str, Value, String)> = Vec::new();
+    let mut groups = Vec::new();
+    for c in customers {
+        let mut mine: Vec<&Row> = rows.iter().filter(|r| r.customer == c).collect();
+        // latest expiry first (stable: the book's order on a tie)
+        mine.sort_by_key(|r| std::cmp::Reverse(r.expires_at));
+        let actor = if endpoint { actor_of(&mine, now) } else { None };
+        if let Some(a) = actor {
+            if let Some(lines) = read(a, SITE_OPS_ZONES) {
+                if let Some((zones, custom)) = site_ops_zones(&lines) {
+                    let mut ops = json!({ "zones": zones });
+                    if let Some(x) = custom {
+                        ops["custom_domain"] = json!(x);
+                    }
+                    site_ops.push((c, ops, zones[0].to_owned()));
+                }
+            }
+        }
+        groups.push(json!({
+            "customer": c,
+            "actor": actor.map(|a| a.id.as_str()),
+            "ids": mine.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        }));
+    }
+    let mut zones = Vec::new();
+    let hosts = rows
+        .iter()
+        .map(|row| {
+            let mut card = shown(row, now, endpoint);
+            card["group"] = json!(row.customer);
+            if row.role == "owner" && row.expires_at > now {
+                if let Some((_, ops, zone)) = site_ops.iter().find(|(c, _, _)| *c == row.customer) {
+                    card["site_ops"] = ops.clone();
+                    zones.push((row.id.clone(), zone.clone()));
+                }
+            }
+            card
+        })
+        .collect();
+    Listed {
+        hosts,
+        groups,
+        zones,
+    }
 }
 
 #[derive(Deserialize)]
@@ -3000,6 +3077,133 @@ mod tests {
             one["domain"],
             Value::Null,
             "reason: site_of_skips_unreadable"
+        );
+    }
+
+    fn grow(id: &str, customer: &str, role: &str, expires_at: u64) -> Row {
+        Row {
+            id: id.into(),
+            code: format!("{id}0000000000000000"),
+            customer: customer.into(),
+            role: role.into(),
+            key_id: format!("ez2s-{id}-test"),
+            expires_at,
+            ca_fp: CA.into(),
+        }
+    }
+
+    /// H6 甲 (ebab8 12-06 23:08): two codes of one customer are one card's group; its gate is asked
+    /// once, with the owner code that expires last, and both owner cards carry the answer.
+    #[test]
+    fn one_customer_is_asked_once_with_the_owner_code_that_expires_last() {
+        let rows = vec![
+            grow("a", "jiangneng", "owner", FROM + 100),
+            grow("b", "jiangneng", "owner", FROM + 900),
+            grow("c", "other", "owner", FROM + 500),
+        ];
+        let mut asked = Vec::new();
+        let l = listed(&rows, FROM, true, |r, cmd| {
+            asked.push((r.id.clone(), cmd.to_owned()));
+            Some(vec![
+                format!("zone {}.example", r.customer),
+                "custom_domain yes".into(),
+            ])
+        });
+        assert_eq!(
+            asked,
+            vec![
+                ("b".to_owned(), SITE_OPS_ZONES.to_owned()),
+                ("c".to_owned(), SITE_OPS_ZONES.to_owned())
+            ],
+            "reason: group_asks_once_per_customer"
+        );
+        assert_eq!(
+            l.groups,
+            vec![
+                json!({"customer": "jiangneng", "actor": "b", "ids": ["b", "a"]}),
+                json!({"customer": "other", "actor": "c", "ids": ["c"]}),
+            ],
+            "reason: group_entries"
+        );
+        // the cards keep the book's order and shape, plus their group
+        let ids: Vec<&str> = l.hosts.iter().map(|h| h["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["a", "b", "c"], "reason: group_cards_keep_order");
+        for h in &l.hosts {
+            let zone = format!("{}.example", h["group"].as_str().unwrap());
+            assert_eq!(
+                h["site_ops"],
+                json!({"zones": [zone], "custom_domain": true}),
+                "reason: group_site_ops_on_every_owner_card {h}"
+            );
+        }
+        assert_eq!(
+            l.zones,
+            vec![
+                ("a".to_owned(), "jiangneng.example".to_owned()),
+                ("b".to_owned(), "jiangneng.example".to_owned()),
+                ("c".to_owned(), "other.example".to_owned()),
+            ],
+            "reason: group_zones_remembered_per_card"
+        );
+    }
+
+    /// PLAN r1 N2: a viewer code that expires later is shown, but the gate is asked with the owner
+    /// code; an expired owner code is never the actor, and a group with no owner code left asks
+    /// nothing; no endpoint asks nothing.
+    #[test]
+    fn the_actor_is_an_owner_code_not_yet_expired() {
+        let rows = vec![
+            grow("o", "jiangneng", "owner", FROM + 100),
+            grow("v", "jiangneng", "viewer", FROM + 900),
+            grow("x", "gone", "owner", FROM),
+            grow("y", "gone", "viewer", FROM + 900),
+        ];
+        let mut asked = Vec::new();
+        let l = listed(&rows, FROM, true, |r, _| {
+            asked.push(r.id.clone());
+            None
+        });
+        assert_eq!(asked, ["o"], "reason: group_actor_owner_only");
+        assert_eq!(l.groups[0]["actor"], json!("o"), "reason: group_actor_o");
+        assert_eq!(
+            l.groups[0]["ids"],
+            json!(["v", "o"]),
+            "reason: group_ids_latest_first"
+        );
+        assert_eq!(l.groups[1]["actor"], Value::Null, "reason: group_no_actor");
+        assert!(
+            l.hosts.iter().all(|h| h.get("site_ops").is_none()) && l.zones.is_empty(),
+            "reason: group_no_answer_no_site_ops"
+        );
+        let mut n = 0;
+        let l = listed(&rows, FROM, false, |_, _| {
+            n += 1;
+            None
+        });
+        assert_eq!(n, 0, "reason: group_no_endpoint_asks_nothing");
+        assert!(
+            l.groups.iter().all(|g| g["actor"].is_null()),
+            "reason: group_no_endpoint_no_actor"
+        );
+        assert_eq!(
+            l.hosts[0]["state"],
+            json!("no_endpoint"),
+            "reason: group_state_kept"
+        );
+    }
+
+    /// Two owner codes that expire together: the first in the book is the actor (stable).
+    #[test]
+    fn a_tie_goes_to_the_first_in_the_book() {
+        let rows = [
+            grow("p", "c", "owner", FROM + 5),
+            grow("q", "c", "owner", FROM + 5),
+        ];
+        let refs: Vec<&Row> = rows.iter().collect();
+        assert_eq!(
+            actor_of(&refs, FROM).map(|r| r.id.as_str()),
+            Some("p"),
+            "reason: group_tie_first"
         );
     }
 }
