@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# LR1-LR29 (6770f 12-06, PLAN-host-login-gate-6770f-1205 r1 part e; GAP-host-manage-GA-08de5-1205 判準 1-5; r2 c2f0b
-# REVIEW-lgreport-83efcdcbfa M1 / M2 / N1; r3 c2f0b REVIEW-lgreport-r2-10f9065e91 M1 / M2, f163c r2 M): every rule of `aib-cloud-host login-gate report` that keeps the gate from
+# LR1-LR32 (6770f 12-06, PLAN-host-login-gate-6770f-1205 r1 part e; GAP-host-manage-GA-08de5-1205 判準 1-5; r2 c2f0b
+# REVIEW-lgreport-83efcdcbfa M1 / M2 / N1; r3 c2f0b REVIEW-lgreport-r2-10f9065e91 M1 / M2, f163c r2 M; r4 f163c r3 L1 / N1 / N2, c2f0b r3 N1 / N2): every rule of `aib-cloud-host login-gate report` that keeps the gate from
 # enforce is bitten by its own test. Each knife must turn its test red. Run from the repo root.
 set -eo pipefail
 set -eu
@@ -72,4 +72,12 @@ lr 'Err(e) => out.push(format!("{path}: Include {pat}: the folder cannot be list
    settings_that_cannot_be_followed_are_red
 # LR29 an Include pattern in a folder name is taken as a plain path
 lr "if dir.contains(['*', '?', '['])" "if false && dir.contains(['*', '?', '['])" settings_that_cannot_be_followed_are_red
-echo "knives-cloud-host-lgreport-6770f: all 29 bit"
+# LR30 Keyword=value is not split at = (Include=/x and Match=... are missed; f163c r3 L1)
+lr ".find(|c: char| c.is_whitespace() || c == '=')" ".find(|c: char| c.is_whitespace())" \
+   keyword_equals_value_is_read_like_keyword_space_value
+# LR31 a name with two * is not red (it was followed by nothing; f163c r3 N1)
+lr "|| name.matches('*').count() > 1" "|| (false && name.matches('*').count() > 1)" settings_that_cannot_be_followed_are_red
+# LR32 a replaced sshd program (deleted) is not told apart (f163c r3 N2)
+lr '} else if exe.strip_prefix(SSHD_BIN) == Some(" (deleted)") {' '} else if false && exe.strip_prefix(SSHD_BIN) == Some(" (deleted)") {' \
+   a_replaced_sshd_program_is_told_apart
+echo "knives-cloud-host-lgreport-6770f: all 32 bit"

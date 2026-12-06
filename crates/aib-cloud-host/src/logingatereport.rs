@@ -469,6 +469,31 @@ pub fn host_listener(
     )
 }
 
+/// A settings line's keyword and the rest: sshd takes `Keyword value` and `Keyword=value`
+/// (f163c r3 L1, c2f0b r3 N2: `Include=/x` and `Match=…` are read too).
+pub fn keyword(line: &str) -> (&str, &str) {
+    let l = line.trim();
+    let end = l
+        .find(|c: char| c.is_whitespace() || c == '=')
+        .unwrap_or(l.len());
+    let rest = l[end..].trim_start();
+    let rest = rest.strip_prefix('=').unwrap_or(rest).trim_start();
+    (&l[..end], rest)
+}
+
+/// What `/proc/<pid>/exe` says of a process: `Some(false)` the sshd program, `Some(true)` the
+/// sshd program replaced on disk since it started (`… (deleted)`: updated and not restarted;
+/// f163c r3 N2, c2f0b r3 N1), `None` anything else.
+pub fn exe_kind(exe: &str) -> Option<bool> {
+    if exe == SSHD_BIN {
+        Some(false)
+    } else if exe.strip_prefix(SSHD_BIN) == Some(" (deleted)") {
+        Some(true)
+    } else {
+        None
+    }
+}
+
 /// One `*` in a file name: `prefix*suffix`.
 fn name_matches(pattern: &str, name: &str) -> bool {
     match pattern.split_once('*') {
@@ -506,10 +531,11 @@ pub fn match_reds(
         }
     };
     for l in text.lines().map(str::trim) {
-        let mut w = l.split_whitespace();
-        let Some(first) = w.next().filter(|f| !f.starts_with('#')) else {
+        let (first, rest) = keyword(l);
+        if first.is_empty() || first.starts_with('#') {
             continue;
-        };
+        }
+        let w = rest.split_whitespace();
         match first.to_ascii_lowercase().as_str() {
             "match" => out.push(format!(
                 "{path}: a Match block ({}) that sshd -T for root from 127.0.0.1 does not show; a person judges it",
@@ -526,7 +552,10 @@ pub fn match_reds(
                         format!("/etc/ssh/{pat}")
                     };
                     let (dir, name) = full.rsplit_once('/').unwrap_or(("", full.as_str()));
-                    if dir.contains(['*', '?', '[']) || name.contains(['?', '[']) {
+                    if dir.contains(['*', '?', '['])
+                        || name.contains(['?', '['])
+                        || name.matches('*').count() > 1
+                    {
                         out.push(format!("{path}: Include {pat} is a pattern this report cannot follow"));
                     } else if name.contains('*') {
                         match list(if dir.is_empty() { "/" } else { dir }) {
@@ -810,6 +839,7 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         return Ok(3);
     }
     let mut listeners: Vec<Option<String>> = Vec::new();
+    let mut stale = false;
     for e in procs.flatten() {
         let name = e.file_name();
         let Some(pid) = name
@@ -819,13 +849,14 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             continue;
         };
         let exe = link(format!("/proc/{pid}/exe"));
-        if exe != SSHD_BIN {
+        let Some(deleted) = exe_kind(&exe) else {
             continue;
-        }
+        };
         let status = fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
         let mnt = link(format!("/proc/{pid}/ns/mnt"));
         let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-        if let Some(f) = host_listener(&exe, &status, &mnt, &init_mnt, &cmdline) {
+        if let Some(f) = host_listener(SSHD_BIN, &status, &mnt, &init_mnt, &cmdline) {
+            stale |= deleted;
             if !listeners.contains(&f) {
                 listeners.push(f);
             }
@@ -845,6 +876,15 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             .collect()
     };
     let mut routes = Vec::new();
+    if stale {
+        routes.push(Route {
+            label: SSHD_BIN.to_owned(),
+            red: vec![format!(
+                "a listener still runs a {SSHD_BIN} replaced on disk (updated, not restarted): what it allows is the old program's; restart sshd and run this again"
+            )],
+            ..Route::default()
+        });
+    }
     for file in &listeners {
         if file.as_ref().is_some_and(|f| !f.starts_with('/')) {
             eprintln!("an sshd listener's -f file is not an absolute path");
@@ -1234,6 +1274,35 @@ mod tests {
     }
 
     #[test]
+    fn keyword_equals_value_is_read_like_keyword_space_value() {
+        assert_eq!(keyword("Include=/etc/x.conf"), ("Include", "/etc/x.conf"));
+        assert_eq!(
+            keyword("  Match = Address 192.0.2.0/24"),
+            ("Match", "Address 192.0.2.0/24")
+        );
+        assert_eq!(keyword("PermitRootLogin no"), ("PermitRootLogin", "no"));
+        let mut out = Vec::new();
+        let f = files(&[
+            ("/etc/ssh/sshd_config", "Include=/etc/ssh/extra.conf\n"),
+            ("/etc/ssh/extra.conf", "Match=Address 192.0.2.0/24\n"),
+        ]);
+        match_reds("/etc/ssh/sshd_config", &f, &dirs(&[]), 0, &mut out);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(
+            out[0].starts_with("/etc/ssh/extra.conf: a Match block"),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn a_replaced_sshd_program_is_told_apart() {
+        assert_eq!(exe_kind("/usr/sbin/sshd"), Some(false));
+        assert_eq!(exe_kind("/usr/sbin/sshd (deleted)"), Some(true));
+        assert_eq!(exe_kind("/usr/sbin/sshd-x"), None);
+        assert_eq!(exe_kind("/tmp/usr/sbin/sshd"), None);
+    }
+
+    #[test]
     fn settings_that_cannot_be_followed_are_red() {
         let mut out = Vec::new();
         match_reds("/etc/ssh/sshd_config", &files(&[]), &dirs(&[]), 0, &mut out);
@@ -1249,6 +1318,16 @@ mod tests {
             2,
             "a ? pattern and a folder that cannot be listed: {out:?}"
         );
+        let mut out = Vec::new();
+        let f = files(&[("/etc/ssh/sshd_config", "Include /etc/ssh/d/*a*.conf\n")]);
+        match_reds(
+            "/etc/ssh/sshd_config",
+            &f,
+            &dirs(&[("/etc/ssh/d", &["xay.conf"])]),
+            0,
+            &mut out,
+        );
+        assert_eq!(out.len(), 1, "two * in a name: {out:?}");
         let mut out = Vec::new();
         let f = files(&[("/etc/ssh/sshd_config", "Include /etc/ssh/sshd_config\n")]);
         match_reds("/etc/ssh/sshd_config", &f, &dirs(&[]), 0, &mut out);
