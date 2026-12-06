@@ -1559,6 +1559,7 @@ pub fn main(args: &[String]) -> Result<u8, String> {
         Some("leak-words") => crate::leakwordscmd::cmd(&args[1..]),
         Some("ct") => crate::maskcmd::cmd(&args[1..]),
         Some("edge") => crate::edgecmd::cmd(&args[1..]),
+        Some("host-seat") => crate::hostseat::cmd(&args[1..]),
         Some("backup") => match args.get(1).map(String::as_str) {
             Some("check") => crate::backupcmd::cmd(&args[2..]),
             Some("fresh") => crate::backupcmd::fresh_cmd(&args[2..]),
