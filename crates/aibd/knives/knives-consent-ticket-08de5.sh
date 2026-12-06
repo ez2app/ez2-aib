@@ -34,10 +34,12 @@ kt '        aib_login_ticket::check(Some(&wire), Ok(&self.keys), plan.host, plan
 kt '            ("p256_sig_sha256".to_owned(), Value::from(sha256_hex(der))),' \
    '            ("p256_sig_sha256".to_owned(), Value::from(hex(der))),' \
    done_record_has_no_signature_bytes
-# CT8 the window does not say a ticket goes out (f163c N2)
-kt '        Some((head, last)) => format!("{head}\n{}\n{last}", window_line(p)),' \
-   '        Some((head, last)) => format!("{head}\n{last}"),' \
-   the_window_says_a_ticket_goes_out
+# CT8 the window does not say a ticket goes out (f163c N2; the change is in consent_ticket.rs, the test in consent_run)
+python3 -I scripts/knife.py crates/aibd/src/consent_ticket.rs \
+  '        Some((head, last)) => format!("{head}\n{}\n{last}", window_line(p)),' \
+  '        Some((head, last)) => format!("{head}\n{last}"),' \
+  --expect-fail "consent_run::tests::the_window_says_a_ticket_goes_out" \
+  -- cargo test -p aibd --locked --lib "consent_run::tests::the_window_says_a_ticket_goes_out"
 # CT9 the finger signs the binding, not the ticket text
 kr '            .map_or_else(|| binding(&sha, &rid), |p| p.text.clone().into_bytes());' \
    '            .map_or_else(|| binding(&sha, &rid), |_p| binding(&sha, &rid));' \
