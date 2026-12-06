@@ -2,6 +2,7 @@
 //! The capability line (PLAN-ticket-cap-line-08de5-1206 乙′): a request goes over the line with
 //! the asker's three fds, the server's answer comes back, the sender is known, a refusal closes the
 //! line, and a supervised job gets its end and nothing else.
+#![cfg(unix)] // the crate is unix-only (src/lib.rs)
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 
 use aib_consent::cap::{self, Answer, CapServer, Request};
