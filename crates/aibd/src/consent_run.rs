@@ -1403,10 +1403,10 @@ mod tests {
         let me = std::env::current_exe().unwrap();
         let probe = format!(
             "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\n# 目的:看單子拿不拿得到票\n# login-max: 4\n\
-             # gate-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey={}\nHOST=gate-a-ts\n\
+             # gate-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey={}\nHOST=gate-a-ts\nset -euo pipefail\n\
              EZ2_PS_MARK=seen-c10 '{}' --exact consent_run::tests::ps_eww_client_stand_in --ignored --test-threads=1 >/dev/null 2>&1 &\n\
              c=$!\n\
-             EZ2_PS_HB=hb-c10 '/opt/homebrew/bin/bash' -c '/bin/sleep 3; :' &\n\
+             EZ2_PS_HB=hb-c10 /opt/homebrew/bin/bash -c '/bin/sleep 3; :' &\n\
              h=$!\n/bin/sleep 1\n\
              /bin/ps -E -ww -o command= -p \"$c\" > \"$HOME/ps.txt\" || echo \"rc=$?\"\n\
              /bin/ps -E -ww -o command= -p $$ >> \"$HOME/ps.txt\" || echo \"rc=$?\"\n\

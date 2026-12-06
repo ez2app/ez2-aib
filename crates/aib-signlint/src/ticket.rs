@@ -56,9 +56,9 @@ pub fn lint(text: &str, out: &mut Vec<Finding>) {
         if l.contains("<<-") {
             out.push(t1(n, "用能力線的單不准用 <<- heredoc"));
         }
-        let words: Vec<&str> = l
+        let words: Vec<String> = l
             .split(|c: char| c.is_whitespace() || c == ';' || c == '|' || c == '&' || c == '(')
-            .map(|w| w.trim_matches(['"', '\'']))
+            .map(crate::plain_word)
             .collect();
         let ssh_at = words
             .iter()
