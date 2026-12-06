@@ -296,6 +296,36 @@ pub fn parse_text(text: &[u8]) -> Result<Ticket, Reason> {
     })
 }
 
+/// The text of a ticket in the one fixed order (slice 3 commit 3: aibd issues with it), checked
+/// by reading it back with [`parse_text`]: anything the gate would call `malformed` is refused
+/// here, before anyone is asked for a finger.
+pub fn render_text(
+    rid: &str,
+    sheet: &str,
+    run: &str,
+    hosts: &[&str],
+    nbf: u64,
+    exp: u64,
+    max: u32,
+) -> Result<String, Reason> {
+    let t = format!(
+        "v=1\nrid={rid}\nsheet={sheet}\nrun={run}\nhosts={}\nnbf={nbf}\nexp={exp}\nmax={max}\n",
+        hosts.join(",")
+    );
+    parse_text(t.as_bytes())?;
+    Ok(t)
+}
+
+/// The wire form: `base64url(text) . base64url(p256 DER) . base64url(ML-DSA-65)`, no padding.
+pub fn wire(text: &[u8], der: &[u8], ml: &[u8]) -> String {
+    format!(
+        "{}.{}.{}",
+        URL_SAFE_NO_PAD.encode(text),
+        URL_SAFE_NO_PAD.encode(der),
+        URL_SAFE_NO_PAD.encode(ml)
+    )
+}
+
 /// The three wire parts, decoded.
 /// The decoded wire: text, P-256 DER, ML-DSA-65 signature.
 pub type WireParts = (Vec<u8>, Vec<u8>, Vec<u8>);
@@ -407,6 +437,14 @@ pub mod testkit {
         }
     }
 
+    /// The owner's P-256 public key, SEC1 uncompressed (65 bytes, as the Secure Enclave gives it).
+    pub fn p256_public(o: &Owner) -> Vec<u8> {
+        o.p.verifying_key()
+            .to_encoded_point(false)
+            .as_bytes()
+            .to_vec()
+    }
+
     pub fn key_files(o: &Owner) -> (String, String) {
         let p = o.p.verifying_key().to_encoded_point(false);
         let m = o.m.public_bytes();
@@ -429,15 +467,6 @@ pub mod testkit {
         (s.to_der().as_bytes().to_vec(), o.m.sign(text, CTX))
     }
 
-    pub fn wire(text: &[u8], der: &[u8], ml: &[u8]) -> String {
-        format!(
-            "{}.{}.{}",
-            URL_SAFE_NO_PAD.encode(text),
-            URL_SAFE_NO_PAD.encode(der),
-            URL_SAFE_NO_PAD.encode(ml)
-        )
-    }
-
     pub fn signed(o: &Owner, text: &str) -> String {
         let (d, m) = sign(o, text.as_bytes());
         wire(text.as_bytes(), &d, &m)
@@ -458,6 +487,31 @@ mod tests {
 
     fn good_text() -> String {
         text("hosta,hostb", NBF, NBF + 1200, 32)
+    }
+
+    /// Slice 3 commit 3: what aibd renders is what the gate parses; a field the gate would
+    /// refuse is refused before signing.
+    #[test]
+    fn render_text_reads_back_and_refuses_what_the_gate_refuses() {
+        let sheet = "a".repeat(64);
+        let run = "b".repeat(32);
+        let t = render_text("r1", &sheet, &run, &["eu02"], NBF, NBF + 1800, 4).unwrap();
+        assert_eq!(t, text("eu02", NBF, NBF + 1800, 4), "reason: same_as_kit");
+        let back = parse_text(t.as_bytes()).unwrap();
+        assert_eq!(
+            (back.hosts, back.max, back.exp - back.nbf),
+            (vec!["eu02".to_owned()], 4, 1800)
+        );
+        for bad in [
+            render_text("r 1", &sheet, &run, &["eu02"], NBF, NBF + 1800, 4),
+            render_text("r1", "A", &run, &["eu02"], NBF, NBF + 1800, 4),
+            render_text("r1", &sheet, &run, &["EU02"], NBF, NBF + 1800, 4),
+            render_text("r1", &sheet, &run, &["eu02"], NBF, NBF + 600, 4),
+            render_text("r1", &sheet, &run, &["eu02"], NBF, NBF + 1800, 0),
+            render_text("r1", &sheet, &run, &["eu02"], NBF, NBF + 1800, 33),
+        ] {
+            assert_eq!(bad, Err(Reason::Malformed), "reason: render_refuses");
+        }
     }
 
     /// Slice 3 commit 2: the line aibd writes for a public key is the line the host reads.

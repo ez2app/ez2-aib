@@ -52,6 +52,19 @@ impl SigningKey {
     pub fn public_bytes(&self) -> Vec<u8> {
         self.0.verifying_key().encode().as_slice().to_vec()
     }
+
+    /// ML-DSA.Sign (FIPS 204 Algorithm 2, pure mode) of `message` with `context`, `rnd` the 32
+    /// bytes the caller drew (this crate does no I/O). Hedged when `rnd` is random (c2f0b 07:40:
+    /// a real ticket is always signed so); all zeros is the standard's deterministic variant, for
+    /// fixtures and tests only. `None`: a context longer than 255 bytes.
+    pub fn sign(&self, message: &[u8], context: &[u8], rnd: &[u8; 32]) -> Option<Vec<u8>> {
+        let len = u8::try_from(context.len()).ok()?;
+        // M' = 0 || |ctx| || ctx || M (Algorithm 2 line 10)
+        let sig = self
+            .0
+            .sign_internal(&[&[0, len], context, message], &(*rnd).into());
+        Some(sig.encode().as_slice().to_vec())
+    }
 }
 
 /// Test signer: a key from a 32-byte seed, deterministic signatures.
@@ -115,6 +128,48 @@ mod tests {
             SigningKey::from_seed(&[8u8; SigningKey::SEED_LEN]).public_bytes(),
             k.public_bytes(),
             "reason: another_seed_another_key"
+        );
+    }
+
+    /// All-zero rnd is the standard's deterministic variant: the same bytes the library's own
+    /// sign_deterministic gives, so M' is put together as FIPS 204 says.
+    #[test]
+    fn signing_with_zero_rnd_is_the_deterministic_variant() {
+        let seed = [11u8; SigningKey::SEED_LEN];
+        let ours = SigningKey::from_seed(&seed)
+            .sign(b"text", b"ctx", &[0u8; 32])
+            .unwrap();
+        assert_eq!(
+            ours,
+            TestSigner::from_seed(seed).sign(b"text", b"ctx"),
+            "reason: zero_rnd_is_deterministic"
+        );
+        assert_eq!(ours.len(), SIGNATURE_LEN, "reason: signature_len");
+    }
+
+    /// A hedged signature (random rnd) differs each time and still verifies.
+    #[test]
+    fn a_hedged_signature_differs_and_verifies() {
+        let k = SigningKey::from_seed(&[12u8; SigningKey::SEED_LEN]);
+        let public = PublicKey::from_bytes(&k.public_bytes()).unwrap();
+        let a = k.sign(b"text", b"ctx", &[1u8; 32]).unwrap();
+        let b = k.sign(b"text", b"ctx", &[2u8; 32]).unwrap();
+        assert_ne!(a, b, "reason: hedged_differs");
+        assert!(
+            public.verify(b"text", b"ctx", &a),
+            "reason: hedged_a_verifies"
+        );
+        assert!(
+            public.verify(b"text", b"ctx", &b),
+            "reason: hedged_b_verifies"
+        );
+        assert!(
+            !public.verify(b"text", b"other", &a),
+            "reason: context_bound"
+        );
+        assert!(
+            k.sign(b"t", &[0u8; 256], &[0u8; 32]).is_none(),
+            "reason: long_context"
         );
     }
 

@@ -23,6 +23,7 @@ pub mod consent_agent;
 pub mod consent_cards;
 #[cfg(target_os = "macos")]
 pub mod consent_run;
+pub mod consent_ticket;
 pub mod contacts;
 pub mod contacts_api;
 pub mod copilot_wire;

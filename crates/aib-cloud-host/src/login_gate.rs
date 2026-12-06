@@ -918,6 +918,83 @@ mod tests {
         assert_eq!(log_of(&p).lines().count(), 2, "reason: appended");
     }
 
+    /// The cross-end fixture aibd's consent_ticket test signs (PLAN-login-ticket-issue-aibd r2).
+    const AIBD_FIXTURE: &str =
+        include_str!("../../aib-login-ticket/fixtures/cross-end/ticket-v1.txt");
+
+    fn aibd_fixture(key: &str) -> &'static str {
+        AIBD_FIXTURE
+            .lines()
+            .find_map(|l| l.strip_prefix(key).and_then(|r| r.strip_prefix('=')))
+            .unwrap()
+    }
+
+    /// The fixture owner's two public key files, as the host has them.
+    fn aibd_fixture_keys() -> login_ticket::Keys {
+        let seed: u8 = aibd_fixture("seed").parse().unwrap();
+        let o = testkit::owner(seed);
+        let ml = aib_login_ticket::mldsa::SigningKey::from_seed(&[seed; 32]).public_bytes();
+        login_ticket::parse_keys(
+            Some(&testkit::key_files(&o).0),
+            Some(&login_ticket::key_line("mldsa65", &ml)),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn login_gate_accepts_the_aibd_fixture_ticket() {
+        let now: u64 = aibd_fixture("now").parse().unwrap();
+        let keys = aibd_fixture_keys();
+        let w = aibd_fixture("wire");
+        let got = login_ticket::check(Some(w), Ok(&keys), aibd_fixture("host"), now);
+        let v = login_ticket::decide(Mode::Enforce, got.as_ref().map(|_| ()).map_err(|r| *r));
+        assert!(v.run && v.color == Color::Green, "reason: green {v:?}");
+        let t = got.unwrap();
+        assert_eq!((t.rid.as_str(), t.max), ("r1", 3), "reason: fixture_fields");
+        // the wrong host
+        assert_eq!(
+            login_ticket::check(Some(w), Ok(&keys), "eu03", now).err(),
+            Some(Reason::WrongHost),
+            "reason: other_host_refused"
+        );
+        // one byte of the text changed
+        let (text, der, ml) = login_ticket::split_wire(w).unwrap();
+        let mut t2 = text.clone();
+        let at = t2.iter().position(|b| *b == b'r').unwrap();
+        t2[at + 4] ^= 1;
+        assert!(
+            login_ticket::check(
+                Some(&login_ticket::wire(&t2, &der, &ml)),
+                Ok(&keys),
+                "eu02",
+                now
+            )
+            .is_err(),
+            "reason: changed_text_refused"
+        );
+    }
+
+    /// f163c L2 (r2): P-256 right, only the ML-DSA part changed ⇒ refused (the knife that takes
+    /// out the ML-DSA check bites here).
+    #[test]
+    fn login_gate_refuses_a_ticket_with_only_the_mldsa_part_changed() {
+        let now: u64 = aibd_fixture("now").parse().unwrap();
+        let keys = aibd_fixture_keys();
+        let (text, der, mut ml) = login_ticket::split_wire(aibd_fixture("wire")).unwrap();
+        ml[100] ^= 1;
+        assert_eq!(
+            login_ticket::check(
+                Some(&login_ticket::wire(&text, &der, &ml)),
+                Ok(&keys),
+                "eu02",
+                now
+            )
+            .err(),
+            Some(Reason::BadMlDsa),
+            "reason: mldsa_only_change_refused"
+        );
+    }
+
     #[test]
     fn source_is_a_class_never_an_address() {
         assert_eq!(source_class(Some("100.64.0.1 1 100.64.0.2 22")), "tailnet");

@@ -85,6 +85,15 @@ pub fn hosts(bytes: &[u8]) -> (Vec<String>, usize) {
     for l in head(bytes) {
         let l = l.trim_start();
         let l = l.strip_prefix("export ").map_or(l, str::trim_start);
+        // two-host sheets write H1= / H2= (slice 3, E3): read like HOST=
+        let renamed;
+        let l = match ["H1=", "H2="].iter().find_map(|p| l.strip_prefix(p)) {
+            Some(rest) => {
+                renamed = format!("HOST={rest}");
+                renamed.as_str()
+            }
+            None => l,
+        };
         if let Some(h) = l.strip_prefix("HOST=") {
             let h = prepare::plain(h.trim().trim_matches(['"', '\'']), 60);
             if !h.is_empty() && !v.contains(&h) {
@@ -296,6 +305,8 @@ impl Ask for NoKey {
 pub struct Approved {
     pub bytes: Vec<u8>,
     pub sha: String,
+    /// The login ticket's wire for the run's environment ([`crate::consent_ticket`]), if made.
+    pub ticket: Option<String>,
     _ready: Ready,
 }
 
@@ -314,6 +325,9 @@ pub struct Runner<A: Ask> {
     pub how: Option<How>,
     /// [`auth::sha16`] of this aibd, read once at start (`None`: could not be read).
     pub helper_sha16: Option<String>,
+    /// What issues root login tickets for EU02 sheets, or why nothing does on this Mac
+    /// ([`crate::consent_ticket`], slice 3).
+    pub login: Result<crate::consent_ticket::Issuer, &'static str>,
 }
 
 /// How the owner key asks, from what is known (3e53b SPEC-consent-auth-field): the note written
@@ -356,6 +370,58 @@ fn why(w: &str) -> Detail {
 }
 
 impl<A: Ask> Runner<A> {
+    /// The ticket to sign for this sheet, if it names EU02 and this Mac can issue one; why not
+    /// goes into the done record (`login_ticket`). Never stops the sheet (log period).
+    fn ticket_plan(
+        &self,
+        bytes: &[u8],
+        sha: &str,
+        rid: &str,
+        d: &mut Detail,
+    ) -> Option<crate::consent_ticket::Plan> {
+        use crate::consent_ticket::TICKET_STATE;
+        let (hs, _) = hosts(bytes);
+        let issuer = match &self.login {
+            Ok(i) => i,
+            Err(w) => {
+                if !crate::consent_ticket::ticket_hosts(&hs).is_empty() {
+                    d.push((TICKET_STATE.into(), Value::from(*w)));
+                }
+                return None;
+            }
+        };
+        match issuer.plan(&hs, sha, rid, bytes)? {
+            Ok(p) => Some(p),
+            Err(w) => {
+                d.push((TICKET_STATE.into(), Value::from(w)));
+                None
+            }
+        }
+    }
+
+    /// After the finger signed `plan`'s text: the ticket's wire, its record (no signature bytes).
+    fn issue(
+        &self,
+        plan: &crate::consent_ticket::Plan,
+        sig: &[u8],
+        d: &mut Detail,
+    ) -> Option<String> {
+        use crate::consent_ticket::TICKET_STATE;
+        let issued = self.login.as_ref().ok().map(|i| i.finish(plan, sig));
+        match issued {
+            Some(Ok(i)) => {
+                d.extend(i.record);
+                d.push((TICKET_STATE.into(), Value::from("issued")));
+                Some(i.wire)
+            }
+            Some(Err(w)) => {
+                d.push((TICKET_STATE.into(), Value::from(w)));
+                None
+            }
+            None => None,
+        }
+    }
+
     /// The supervised run of the checked bytes. The supervisor looks by itself neither for a
     /// quiet run nor for a long one (f163c REVIEW-frontdoor1 M3): both are put at the hard limit,
     /// which ends the run first. A stop asked with `<id>.stop` reaches [`ask_stop`], which opens
@@ -425,8 +491,14 @@ impl<A: Ask> Handler for Runner<A> {
         d.push(("sha256".into(), Value::from(sha.clone())));
         d.push(("runner".into(), Value::from("aibd")));
         let shown = window(&name, &bytes);
+        // an EU02 sheet: the finger signs the login ticket's text, which carries the sha and the
+        // id (slice 3, D3); any other sheet, or no ticket to be had: the binding as before
+        let plan = self.ticket_plan(&bytes, &sha, &rid, &mut d);
+        let msg = plan
+            .as_ref()
+            .map_or_else(|| binding(&sha, &rid), |p| p.text.clone().into_bytes());
         let asked_ms = auth::now_ms();
-        let got = self.ask.ask(&shown, &binding(&sha, &rid));
+        let got = self.ask.ask(&shown, &msg);
         let answered_ms = auth::now_ms();
         if let Some(how) = self.how {
             let a = Auth {
@@ -442,15 +514,23 @@ impl<A: Ask> Handler for Runner<A> {
         }
         match got {
             Ok(sig) => {
-                d.push((
-                    "owner_sig".into(),
-                    Value::from(crate::owner_method::hex(&sig)),
-                ));
+                let ticket = match &plan {
+                    // the signature is the ticket's half: only its sha256 is kept (c2f0b L2 r1)
+                    Some(p) => self.issue(p, &sig, &mut d),
+                    None => {
+                        d.push((
+                            "owner_sig".into(),
+                            Value::from(crate::owner_method::hex(&sig)),
+                        ));
+                        None
+                    }
+                };
                 Ok(Decision::Execute(
                     d,
                     Approved {
                         bytes,
                         sha,
+                        ticket,
                         _ready: ready,
                     },
                 ))
@@ -485,6 +565,10 @@ impl<A: Ask> Handler for Runner<A> {
             ),
         ];
         env.extend(self.locale.iter().cloned());
+        // the run's environment only, never a sheet parameter (E2); no sheet sends it before S2
+        if let Some(t) = &run.ticket {
+            env.push((crate::consent_ticket::TICKET_ENV.to_owned(), t.clone()));
+        }
         let job = self.job(q, rid, &log, env, run.bytes);
         let rec = supervise::supervise(&job);
         q.cleanup_running(rid);
@@ -607,6 +691,9 @@ pub fn run_once_here(aibd: &Path) -> u8 {
                 crate::owner_method::read_record(&data).as_ref(),
                 p.public().as_ref().map(|k| &k[..]),
             );
+            // root login tickets for EU02 sheets (slice 3): this Mac's ML-DSA key + the owner key
+            let login =
+                crate::consent_ticket::Issuer::load(&data, p.public().as_ref().map(|k| &k[..]));
             queue::run_once(
                 &q,
                 &mut Runner {
@@ -618,6 +705,7 @@ pub fn run_once_here(aibd: &Path) -> u8 {
                     tick: Duration::from_millis(500),
                     how: Some(how),
                     helper_sha16,
+                    login,
                 },
                 &mut queue::SystemClock,
                 queue::LOCK_RETRY_S,
@@ -636,6 +724,7 @@ pub fn run_once_here(aibd: &Path) -> u8 {
                     tick: Duration::from_millis(500),
                     how: None,
                     helper_sha16,
+                    login: Err("owner_key_needed"),
                 },
                 &mut queue::SystemClock,
                 queue::LOCK_RETRY_S,
@@ -908,6 +997,7 @@ mod tests {
             tick: Duration::from_millis(20),
             how: Some(auth::SE_BIOMETRY),
             helper_sha16: Some("0123456789abcdef".into()),
+            login: Err("no_login_key"),
         }
     }
 
@@ -1108,6 +1198,152 @@ mod tests {
         );
     }
 
+    /// The owner's finger as the Secure Enclave gives it: a P-256 DER signature of the message.
+    struct OwnerFinger {
+        o: aib_login_ticket::testkit::Owner,
+        seen: RefCell<Vec<Vec<u8>>>,
+    }
+
+    impl Ask for OwnerFinger {
+        fn ask(&self, _: &str, msg: &[u8]) -> Result<Vec<u8>, &'static str> {
+            self.seen.borrow_mut().push(msg.to_vec());
+            Ok(aib_login_ticket::testkit::sign(&self.o, msg).0)
+        }
+    }
+
+    const EU02_SHEET: &str = "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\n# 目的:把示範站封存\nHOST=eu02-ts\nset -euo pipefail\nprintf '%s' \"${EZ2_RUN_TICKET:+there}\" > \"$HOME/out.txt\"\n";
+
+    fn ticket_runner(home: &Path, with_key: bool) -> Runner<OwnerFinger> {
+        let o = aib_login_ticket::testkit::owner(21);
+        let login = if with_key {
+            crate::consent_ticket::Issuer::new(
+                aib_login_ticket::mldsa::SigningKey::from_seed(&[21; 32]),
+                &aib_login_ticket::testkit::p256_public(&o),
+            )
+        } else {
+            Err("no_login_key")
+        };
+        Runner {
+            ask: OwnerFinger {
+                o,
+                seen: RefCell::default(),
+            },
+            home: home.to_path_buf(),
+            state_root: home.join(".ez2-aib"),
+            ask_stop: vec!["/usr/bin/false".into()],
+            locale: Vec::new(),
+            tick: Duration::from_millis(20),
+            how: Some(auth::SE_BIOMETRY),
+            helper_sha16: None,
+            login,
+        }
+    }
+
+    #[test]
+    fn h1_h2_lines_are_read_like_host() {
+        let (h, all) = hosts(b"H1=eu02-ts\nexport H2=sin02-ts\nHOST=x\n");
+        assert_eq!(h, ["eu02-ts", "sin02-ts", "x"], "reason: h1_h2_read");
+        assert_eq!(all, 3);
+        assert!(
+            window("SIGN-x.sh", b"H1=eu02-ts\n").contains("eu02-ts"),
+            "reason: h1_in_window"
+        );
+    }
+
+    #[test]
+    fn one_touch_signs_the_ticket_text() {
+        let (_d, home, mut req) = setup(EU02_SHEET);
+        let mut r = ticket_runner(&home, true);
+        let Decision::Execute(d, run) = r.decide(&mut req).unwrap() else {
+            panic!("not approved");
+        };
+        let seen = r.ask.seen.borrow().clone();
+        assert_eq!(seen.len(), 1, "reason: one_finger");
+        let t = aib_login_ticket::parse_text(&seen[0]).unwrap();
+        assert_eq!(
+            t.sheet,
+            sha_hex(EU02_SHEET.as_bytes()),
+            "reason: signed_the_ticket"
+        );
+        assert_eq!(t.rid, "r1");
+        let ticket = run.ticket.as_deref().unwrap();
+        assert_eq!(
+            aib_login_ticket::split_wire(ticket).unwrap().0,
+            seen[0],
+            "reason: the_wire_carries_what_was_signed"
+        );
+        assert!(d.contains(&("login_ticket".to_owned(), json!("issued"))));
+        assert!(
+            !d.iter().any(|(k, _)| k == "owner_sig"),
+            "reason: no_owner_sig"
+        );
+    }
+
+    #[test]
+    fn the_ticket_is_in_job_env_not_in_params() {
+        let (_d, home, mut req) = setup(EU02_SHEET);
+        let mut r = ticket_runner(&home, true);
+        let Decision::Execute(extra, run) = r.decide(&mut req).unwrap() else {
+            panic!("not approved");
+        };
+        let q = Queue::new(&home.join(".ez2-aib"));
+        r.execute(&q, "r1", &req, run, extra).unwrap();
+        let out = std::fs::read_to_string(home.join("out.txt")).unwrap();
+        assert_eq!(out, "there", "reason: ticket_in_env");
+        let rec: Value =
+            serde_json::from_slice(&std::fs::read(q.done().join("r1.json")).unwrap()).unwrap();
+        assert_eq!(rec["result"], "ok");
+        assert!(rec
+            .get("params")
+            .is_none_or(|p| !p.to_string().contains("EZ2_RUN_TICKET")));
+    }
+
+    #[test]
+    fn done_record_has_ticket_and_sig_kind() {
+        let (_d, home, mut req) = setup(EU02_SHEET);
+        let mut r = ticket_runner(&home, true);
+        let Decision::Execute(extra, run) = r.decide(&mut req).unwrap() else {
+            panic!("not approved");
+        };
+        let wire = run.ticket.clone().unwrap();
+        let q = Queue::new(&home.join(".ez2-aib"));
+        r.execute(&q, "r1", &req, run, extra).unwrap();
+        let raw = std::fs::read_to_string(q.done().join("r1.json")).unwrap();
+        let rec: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(rec["sig_kind"], "ticket-v1");
+        assert_eq!(rec["login_ticket"], "issued");
+        assert!(rec["ticket"].as_str().unwrap().starts_with("v=1\nrid=r1\n"));
+        assert_eq!(rec["owner_sig"], Value::Null, "reason: no_owner_sig");
+        for part in wire.split('.').skip(1) {
+            assert!(!raw.contains(part), "reason: no_signature_in_record");
+        }
+    }
+
+    #[test]
+    fn an_eu02_sheet_without_a_login_key_runs_as_before() {
+        let (_d, home, mut req) = setup(EU02_SHEET);
+        let mut r = ticket_runner(&home, false);
+        let Decision::Execute(d, run) = r.decide(&mut req).unwrap() else {
+            panic!("not approved");
+        };
+        assert!(run.ticket.is_none());
+        assert_eq!(
+            r.ask.seen.borrow()[0],
+            binding(&sha_hex(EU02_SHEET.as_bytes()), "r1"),
+            "reason: binding_as_before"
+        );
+        assert!(d.contains(&("login_ticket".to_owned(), json!("no_login_key"))));
+        assert!(d.iter().any(|(k, _)| k == "owner_sig"));
+        // a sheet that names no EU02 says nothing about tickets
+        let (_d2, home2, mut req2) = setup(SHEET);
+        let mut r2 = ticket_runner(&home2, true);
+        let Decision::Execute(d2, run2) = r2.decide(&mut req2).unwrap() else {
+            panic!("not approved");
+        };
+        assert!(run2.ticket.is_none());
+        assert!(!d2.iter().any(|(k, _)| k == "login_ticket"));
+    }
+
     #[test]
     fn no_owner_key_runs_nothing() {
         let (_d, home, mut req) = setup(SHEET);
@@ -1120,6 +1356,7 @@ mod tests {
             tick: Duration::from_millis(20),
             how: None,
             helper_sha16: None,
+            login: Err("owner_key_needed"),
         };
         match r.decide(&mut req).unwrap() {
             Decision::Record(w, d) => {
