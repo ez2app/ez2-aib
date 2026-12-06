@@ -202,15 +202,18 @@ fn kill_follows_an_ignored_term() {
 }
 
 // output without a line end still counts as the job being alive
+// (the job outlasts the quiet window more than twice over; a byte every 0.1 s leaves 1.5 s of
+// room for a busy machine: with 0.6 s the full-workspace run of 08de5-s2q-df1d5dcfa7 stopped it
+// after 9 bytes)
 #[test]
 fn bytes_without_a_line_end_are_not_quiet() {
     let d = scratch("bytes");
     let mut j = job(
         &d,
-        "i=0; while [ $i -lt 15 ]; do printf x; sleep 0.1; i=$((i+1)); done",
+        "i=0; while [ $i -lt 40 ]; do printf x; sleep 0.1; i=$((i+1)); done",
         YES,
     );
-    j.quiet = Duration::from_millis(600);
+    j.quiet = Duration::from_millis(1500);
     let r = supervise(&j);
     assert_eq!(s(&r, "result"), "exited", "{r}");
     assert_eq!(r["asks"], 0, "{r}");
