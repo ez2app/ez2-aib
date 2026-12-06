@@ -38,6 +38,9 @@ pub const SUDO_LINE: &str = "/usr/local/sbin/aib-cloud-host host-seat";
 pub const OFF_FILE: &str = "/etc/ez2-cloud/host-seat.off";
 pub const LOG: &str = "/var/log/ez2-cloud/host-seat.log";
 pub const RECORDS: &str = "/var/lib/ez2-cloud/sites";
+/// One request at a time (c2f0b N2): a second one while this is held is `busy`.
+pub const LOCK: &str = "/run/ez2-cloud-host-seat.lock";
+pub const PCT: &str = "/usr/sbin/pct";
 /// Most bytes answered to the seat for one request.
 pub const OUT_MAX: usize = 64 * 1024;
 /// Longest request taken at all.
@@ -81,7 +84,7 @@ impl Action {
         let own = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         match self {
             Action::Status => (SELF_BIN.to_owned(), own(&["site", "verify"])),
-            Action::CtStatus(ct) => ("pct".to_owned(), vec!["status".to_owned(), ct.to_string()]),
+            Action::CtStatus(ct) => (PCT.to_owned(), vec!["status".to_owned(), ct.to_string()]),
             Action::Disk => (SELF_BIN.to_owned(), own(&["site", "usage"])),
             Action::Backup => (SELF_BIN.to_owned(), own(&["backup", "last"])),
             Action::Mask => (SELF_BIN.to_owned(), own(&["ct", "mask-status"])),
@@ -162,12 +165,49 @@ pub fn who_ok(
     Ok(())
 }
 
-/// What the seat is told: every line masked for secret values, host words, addresses and
-/// domain names; at most [`OUT_MAX`] bytes, cut on a character boundary and said.
+/// The off switch (c2f0b M1): anything at `path`, a file, a link or a folder, turns the seat off.
+pub fn off(path: &str) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+
+/// Whole e-mail addresses to `<email>` and everything after a `?` up to a blank to `?<query>`
+/// (f163c L1: the address mask cuts at `@` and `=`, so `alice@` and `?token=abc` stayed).
+pub fn mask_email_query(line: &str) -> String {
+    let mut out = String::new();
+    for (i, piece) in line.split(' ').enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        let mut p = piece.to_owned();
+        if let Some(q) = p.find('?') {
+            p.truncate(q);
+            p.push_str("?<query>");
+        }
+        let at = p.find('@');
+        let is_email = at.is_some_and(|a| {
+            let (l, r) = (&p[..a], &p[a + 1..]);
+            !l.is_empty() && r.contains('.') && !r.starts_with('.')
+        });
+        if is_email {
+            // keep what wraps the address (quotes, brackets, a trailing comma)
+            let keep = |c: char| c.is_ascii_alphanumeric() || "._%+-@".contains(c);
+            let s = p.find(keep).unwrap_or(0);
+            let e = p.rfind(keep).map_or(p.len(), |e| e + 1);
+            p = format!("{}<email>{}", &p[..s], &p[e..]);
+        }
+        out.push_str(&p);
+    }
+    out
+}
+
+/// What the seat is told: every line masked for secret values, e-mail addresses, query
+/// strings, host words, addresses and domain names; at most [`OUT_MAX`] bytes, cut on a
+/// character boundary and said.
 pub fn shape(out: &str, hide: &aib_cloud::svc::HostHide) -> String {
     let mut s = String::new();
     for line in out.lines() {
         let l = aib_cloud::svc::mask_line(line);
+        let l = mask_email_query(&l);
         let (l, _) = hide.hide(&l);
         s.push_str(&crate::worker_err::mask(&l));
         s.push('\n');
@@ -260,11 +300,29 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         println!("refused {why}");
         return Ok(3);
     }
-    if fs::symlink_metadata(OFF_FILE).is_ok() {
+    if off(OFF_FILE) {
         log_line("-", "off");
         println!("refused off");
         return Ok(3);
     }
+    // one at a time: held until this process ends
+    let _held = match OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(LOCK)
+        .map_err(|_| ())
+        .and_then(|f| {
+            nix::fcntl::Flock::lock(f, nix::fcntl::FlockArg::LockExclusiveNonblock).map_err(|_| ())
+        }) {
+        Ok(l) => l,
+        Err(()) => {
+            log_line("-", "busy");
+            println!("refused busy");
+            return Ok(3);
+        }
+    };
     let (cts, codes) = records(RECORDS);
     let action = match parse(env("SSH_ORIGINAL_COMMAND").as_deref(), &cts, &codes) {
         Ok(a) => a,
@@ -372,7 +430,7 @@ mod tests {
         );
         assert_eq!(
             Action::CtStatus(115).argv(),
-            ("pct".to_owned(), vec!["status".into(), "115".into()])
+            (PCT.to_owned(), vec!["status".into(), "115".into()])
         );
         for a in [
             Action::Status,
@@ -440,6 +498,38 @@ mod tests {
             "{}",
             s.len()
         );
+    }
+
+    #[test]
+    fn the_off_switch_is_anything_at_its_path() {
+        let d = std::env::temp_dir().join(format!("aib-hostseat-off-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let f = d.join("host-seat.off");
+        assert!(!off(f.to_str().unwrap()));
+        fs::write(&f, "").unwrap();
+        assert!(off(f.to_str().unwrap()));
+        fs::remove_file(&f).unwrap();
+        std::os::unix::fs::symlink("/nonexistent-target", &f).unwrap();
+        assert!(off(f.to_str().unwrap()), "a dangling link is still off");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn emails_and_query_strings_are_masked_whole() {
+        assert_eq!(
+            mask_email_query("from alice@shop.example.com: x"),
+            "from <email>: x"
+        );
+        assert_eq!(mask_email_query("\"bob.smith+1@x.io\","), "\"<email>\",");
+        assert_eq!(
+            mask_email_query("GET /wp-login.php?token=abc123&u=2 200"),
+            "GET /wp-login.php?<query> 200"
+        );
+        assert_eq!(mask_email_query("a@b c@ @d x@.y"), "a@b c@ @d x@.y");
+        let hide = aib_cloud::svc::HostHide::new(&[], "", 0);
+        let s = shape("err for alice@shop.example.com at /x?key=s3cr3t\n", &hide);
+        assert!(!s.contains("alice") && !s.contains("s3cr3t"), "{s}");
     }
 
     #[test]

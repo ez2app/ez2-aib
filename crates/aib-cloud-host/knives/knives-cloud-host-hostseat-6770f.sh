@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# HS1-HS12 (6770f 12-06, PLAN-host-seat-readonly-and-site-ssh-6770f-1206 r1 甲; THREAT-host-seat-on-server-c2f0b-1206): every check of
+# HS1-HS17 (6770f 12-06, PLAN-host-seat-readonly-and-site-ssh-6770f-1206 r1 甲; THREAT-host-seat-on-server-c2f0b-1206): every check of
 # `aib-cloud-host host-seat` (the read-only host seat's forced command) is bitten by its own test.
 # Each knife must turn its test red. Run from the repo root.
 set -eo pipefail
@@ -34,4 +34,14 @@ hs 'if s.len() > OUT_MAX {' 'if false && s.len() > OUT_MAX {' output_is_masked_a
 hs 'let (l, _) = hide.hide(&l);' 'let (l, _) = (l.clone(), hide.words().len());' output_is_masked_and_capped
 # HS12 a record's code of any shape is kept
 hs 'if aib_cloud::site::valid_code(code) {' 'if true || aib_cloud::site::valid_code(code) {' records_give_cts_and_codes
-echo "knives-cloud-host-hostseat-6770f: all 12 bit"
+# HS13 the off switch is ignored (c2f0b M1)
+hs '    fs::symlink_metadata(path).is_ok()' '    false && fs::symlink_metadata(path).is_ok()' the_off_switch_is_anything_at_its_path
+# HS14 a dangling link at the off switch's path does not turn it off
+hs '    fs::symlink_metadata(path).is_ok()' '    fs::metadata(path).is_ok()' the_off_switch_is_anything_at_its_path
+# HS15 an e-mail address keeps its local part (f163c L1)
+hs '        if is_email {' '        if false && is_email {' emails_and_query_strings_are_masked_whole
+# HS16 a query string's values reach the seat (f163c L1)
+hs "        if let Some(q) = p.find('?') {" "        if let Some(q) = p.find('\\u{0}') {" emails_and_query_strings_are_masked_whole
+# HS17 the output skips the e-mail / query mask
+hs '        let l = mask_email_query(&l);' '        let l = if l.is_empty() { mask_email_query(&l) } else { l };' emails_and_query_strings_are_masked_whole
+echo "knives-cloud-host-hostseat-6770f: all 17 bit"
