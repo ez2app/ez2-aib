@@ -5704,7 +5704,10 @@ lateChecks.push((async () => {
     ok(ran.includes('h2') && ran.includes('h3') && !ran.includes('h1'), 'reason: ez_group_acts_with_latest_code ' + JSON.stringify(ran));
     const L = p.F.ezAlerts();
     ok(!L.some((a) => a.id.includes(':exp:')), 'reason: ez_group_earlier_code_does_not_alert ' + JSON.stringify(L));
-    ok(L.filter((a) => a.id.startsWith('ez:host:use:')).length === 1 && !L.some((a) => /^ez:h[0-9]:use:/.test(a.id)), 'reason: ez_group_disk_alert_once_per_host ' + JSON.stringify(L));
+    // f163c M1:每方案自己的上限、自己的一則;兩組都過 80% ⇒ 兩則,id 帶組鍵;按掉一組不影響另一組
+    ok(L.some((a) => a.id === 'ez:cust1:use:80') && L.some((a) => a.id === 'ez:cust2:use:80') && !L.some((a) => /^ez:h[0-9]:use:/.test(a.id)), 'reason: ez_group_disk_alert_per_plan ' + JSON.stringify(L));
+    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'ack', ezal: 'ez:cust1:use:80' } }) });
+    ok(!p.F.ezAlerts().some((a) => a.id === 'ez:cust1:use:80') && p.F.ezAlerts().some((a) => a.id === 'ez:cust2:use:80'), 'reason: ez_group_disk_ack_one_plan_only');
     await p.F.ezClick({ closest: () => ({ dataset: { ez: 'del', ezid: 'h1' } }) }); h = p.F.ezHtml();
     ok(/data-ez="delok" data-ezid="h1"/.test(h) && h.includes('從這台移除 Ez2 主機 #abcd0001'), 'reason: ez_group_remove_earlier_code_asks_in_card');
     // 6770f 22:53:主碼用 aibd 頂層 groups[].actor(owner、未到期、最晚到期);viewer 到期較晚也不當主碼;沒給 groups 時自己先挑 owner

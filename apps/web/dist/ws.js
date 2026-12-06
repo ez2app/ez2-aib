@@ -10857,8 +10857,8 @@
   const ezReadName = (h) => { const P = ((((ezS().run || {})[h && h.id] || {}).got || {}).plan || {}).plan; if (!P || typeof P !== 'object') return null; const n = typeof P.name === 'string' ? P.name.trim() : ''; return n && n !== 'none' && n.length <= 64 ? { s: 'ok', n } : { s: 'none', n: '' }; };
   const ezGroupTitle = (G) => { if (!G.grouped) return ezName(G.primary); const rd = ezReadName(G.primary), st = rd ? rd.s : G.nameState, nm = rd ? rd.n : G.name; return st === 'ok' && nm ? nm : st === 'none' ? ezW('planNone') : ezW('planLoading'); };
   function ezAlerts() {
-    // 有分組(新 aibd):到期提醒跟方案(組內最晚到期那張)、磁碟提醒跟主機(整台一則,id ez:host:use:<級距>);沒分組(舊 aibd)照以前每碼一則。
-    const E = ezS(), out = []; let useDone = false;
+    // 有分組(新 aibd):到期與磁碟提醒都跟方案(組內主碼;磁碟比例用該方案自己的上限,id ez:<組鍵>:use:<級距>,f163c M1);沒分組(舊 aibd)照以前每碼一則。
+    const E = ezS(), out = [];
     for (const GR of ezGroups(E.list || [])) {
       const h = GR.primary;
       if (!h || h.state !== 'ok') continue;
@@ -10867,7 +10867,7 @@
       if (left !== null && left >= 0 && left <= 3 && day) out.push({ id: `ez:${GR.grouped ? GR.key : h.id}:exp:${day}`, title: ezW('alExp'), text: ezW('alExpT', ezGroupTitle(GR), left) });
       const cap = G.plan && G.plan.plan && ezNum(G.plan.plan.disk_cap), SUM = G.usage ? ezDiskSum(G) : null;
       // 有站讀不到時用讀得到的那部分算(下限):下限已過 80% 一定出;id 帶級距 80 / 90 / 100,按了知道了要到下一級才再出(f163c N2)
-      if (cap && SUM && !(GR.grouped && useDone)) { const pct = Math.round((SUM.known / cap) * 100), lv = pct >= 100 ? 100 : pct >= 90 ? 90 : 80; if (pct >= 80) { if (GR.grouped) useDone = true; out.push({ id: GR.grouped ? `ez:host:use:${lv}` : `ez:${h.id}:use:${lv}`, title: ezW('alUse'), text: ezW('alUseT', ezName(h), `${SUM.unread ? ezW('atLeast', pct + '%') : pct + '%'}(${ezSumW(SUM)} / ${ezGB(cap)})`) }); } }
+      if (cap && SUM) { const pct = Math.round((SUM.known / cap) * 100), lv = pct >= 100 ? 100 : pct >= 90 ? 90 : 80; if (pct >= 80) { out.push({ id: `ez:${GR.grouped ? GR.key : h.id}:use:${lv}`, title: ezW('alUse'), text: ezW('alUseT', ezGroupTitle(GR), `${SUM.unread ? ezW('atLeast', pct + '%') : pct + '%'}(${ezSumW(SUM)} / ${ezGB(cap)})`) }); } }
     }
     const seen = ezSeen(); return out.filter((a) => !seen.has(a.id));
   }

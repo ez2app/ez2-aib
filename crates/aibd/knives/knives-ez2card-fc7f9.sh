@@ -71,7 +71,7 @@ k ': P.term === '"'"'none'"'"' ? ezW('"'"'pUnset'"'"') : ezW('"'"'unread'"'"');'
 # EZ30 負數 / 非數字也當用量(CPU -3% 上畫面)
 k 'typeof v === '"'"'number'"'"' && isFinite(v) && v >= 0 ? v : null' 'typeof v === '"'"'number'"'"' ? v : null'
 # EZ31 用量 80% 不提醒
-k 'if (pct >= 80) { if (GR.grouped)' 'if (pct >= 81) { if (GR.grouped)'
+k 'if (pct >= 80) { out.push(' 'if (pct >= 81) { out.push('
 # EZ32 按了知道了還一直在
 k 'const seen = ezSeen(); return out.filter((a) => !seen.has(a.id));' 'return out;'
 # EZ33 每次重畫都再浮一次
@@ -207,8 +207,8 @@ k 'op.code === '"'"'worker_silent'"'"' ? ezW('"'"'siteRmSilent'"'"', op.operatio
 k '(b.expires_at > a.expires_at ? b : a)' '(b.expires_at < a.expires_at ? b : a)'
 # EZ99 主機卡三層:不分組(同方案兩張碼又畫兩張卡)
 k ''"'"'g:'"'"' + h.group.key : '"'"'c:'"'"' + String(h && h.id)' ''"'"'c:'"'"' + String(h && h.id) : '"'"'c:'"'"' + String(h && h.id)'
-# EZ100 主機卡三層:同一台主機磁碟提醒每組各一則
-k 'if (GR.grouped) useDone = true;' ''
+# EZ100 主機卡三層:磁碟提醒 id 不帶組鍵(兩個方案擠成一則、按掉一組連另一組也關;f163c M1)
+k '`ez:${GR.grouped ? GR.key : h.id}:use:${lv}`' '`ez:${GR.grouped ? '"'"'host'"'"' : h.id}:use:${lv}`'
 # EZ101 主機卡三層:方案名(主機給的字)不跳脫就上畫面(f163c N1)
 k '<b class="hscn">${esc(G ? ezGroupTitle(G) : ezName(h))}</b>' '<b class="hscn">${G ? ezGroupTitle(G) : esc(ezName(h))}</b>'
 # EZ102 主機卡三層:不用 aibd 給的 actor(6770f 22:53)
