@@ -10436,7 +10436,7 @@
   // aibd 不該給位址;真的混進來也不畫(IPv4、IPv6 字面)
   async function ezLoad() {
     const E = ezS();
-    try { const r = await act('ez2_host_list', {}); const A = r && Array.isArray(r.actions) ? r.actions : null; E.list = Array.isArray(r && r.hosts) ? r.hosts.filter(ezOk).slice(0, 20).map((h) => (Array.isArray(h.actions) || !A ? h : Object.assign({}, h, { actions: A }))) : []; } catch (e) { E.list = []; E.msg = { bad: true, text: ezWhy(e) }; }
+    try { const r = await act('ez2_host_list', {}); const A = r && Array.isArray(r.actions) ? r.actions : null; E.list = Array.isArray(r && r.hosts) ? r.hosts.filter(ezOk).slice(0, 20).map((h) => (Array.isArray(h.actions) || !A ? h : Object.assign({}, h, { actions: A }))) : []; E.groups = Array.isArray(r && r.groups) ? r.groups : null; } catch (e) { E.list = []; E.msg = { bad: true, text: ezWhy(e) }; }
     render();
   }
   // 私鑰(OpenSSH / PEM / PuTTY)一貼上就清掉,不等按加入:不留在框裡、不進記憶體、重畫也填不回(3e53b L1 L2)
@@ -10840,15 +10840,22 @@
     for (const h of list || []) { const k = ezGroupKey(h); if (!by.has(k)) by.set(k, []); by.get(k).push(h); }
     const out = [];
     for (const [key, rows] of by) {
-      const live = rows.filter((h) => h.state === 'ok' && typeof h.expires_at === 'number');
-      // 刀 EZ-GRP-EARLIEST:改用最早到期那張 ⇒ 動作 / 提醒跟錯碼
-      const pick = live.length ? live.reduce((a, b) => (b.expires_at > a.expires_at ? b : a)) : rows[0];
+      // 主碼 = aibd 頂層 groups[].actor(組內 role=owner、未到期、最晚到期那張;6770f 22:53,PLAN r1 N2:寫入只認 owner,viewer 到期較晚也不當主碼)。
+      //   aibd 沒給 groups(舊版)⇒ 自己挑:先 owner 再其他,state ok 且最晚到期。
+      const live = rows.filter((h) => h.state === 'ok' && typeof h.expires_at === 'number'), owners = live.filter((h) => h.role === 'owner');
+      const GS = ezS().groups, gi = key.startsWith('g:') && Array.isArray(GS) ? GS.find((x) => x && x.customer === key.slice(2)) : null;
+      const actor = gi && typeof gi.actor === 'string' ? rows.find((h) => h.id === gi.actor) : null;
+      // 刀 EZ98:改用最早到期那張 ⇒ 動作 / 提醒跟錯碼
+      const latest = (L) => L.reduce((a, b) => (b.expires_at > a.expires_at ? b : a));
+      const pick = actor || (owners.length ? latest(owners) : live.length ? latest(live) : rows[0]);
       const g = pick && pick.group && typeof pick.group.key === 'string' ? pick.group : null;
       out.push({ key: key.slice(2), grouped: key.startsWith('g:'), name: g && typeof g.name === 'string' ? g.name : '', nameState: g ? String(g.name_state || (g.name ? 'ok' : 'unread')) : '', primary: pick, others: rows.filter((h) => h !== pick) });
     }
     return out;
   }
-  const ezGroupTitle = (G) => (!G.grouped ? ezName(G.primary) : G.nameState === 'ok' && G.name ? G.name : G.nameState === 'none' ? ezW('planNone') : ezW('planLoading'));
+  // 卡名:aibd 記住的 name 是「上次 list 之前」讀到的;頁面已對主碼讀過 plan 就直接用那份(6770f 22:53:不必等下一次 list)
+  const ezReadName = (h) => { const P = ((((ezS().run || {})[h && h.id] || {}).got || {}).plan || {}).plan; if (!P || typeof P !== 'object') return null; const n = typeof P.name === 'string' ? P.name.trim() : ''; return n && n !== 'none' && n.length <= 64 ? { s: 'ok', n } : { s: 'none', n: '' }; };
+  const ezGroupTitle = (G) => { if (!G.grouped) return ezName(G.primary); const rd = ezReadName(G.primary), st = rd ? rd.s : G.nameState, nm = rd ? rd.n : G.name; return st === 'ok' && nm ? nm : st === 'none' ? ezW('planNone') : ezW('planLoading'); };
   function ezAlerts() {
     // 有分組(新 aibd):到期提醒跟方案(組內最晚到期那張)、磁碟提醒跟主機(整台一則,id ez:host:use:<級距>);沒分組(舊 aibd)照以前每碼一則。
     const E = ezS(), out = []; let useDone = false;

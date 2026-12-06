@@ -211,6 +211,12 @@ k ''"'"'g:'"'"' + h.group.key : '"'"'c:'"'"' + String(h && h.id)' ''"'"'c:'"'"' 
 k 'if (GR.grouped) useDone = true;' ''
 # EZ101 主機卡三層:方案名(主機給的字)不跳脫就上畫面(f163c N1)
 k '<b class="hscn">${esc(G ? ezGroupTitle(G) : ezName(h))}</b>' '<b class="hscn">${G ? ezGroupTitle(G) : esc(ezName(h))}</b>'
+# EZ102 主機卡三層:不用 aibd 給的 actor(6770f 22:53)
+k 'const pick = actor || (owners.length' 'const pick = (owners.length'
+# EZ103 主機卡三層:頁面已讀到的方案名不用、一直等下一次 list
+k 'const rd = ezReadName(G.primary), st' 'const rd = null, st'
+# EZ104 主機卡三層:沒 actor 時 viewer 到期較晚也當主碼
+k 'owners = live.filter((h) => h.role === '"'"'owner'"'"');' 'owners = live;'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ez2card-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ez2card-fc7f9: 全咬"
