@@ -617,6 +617,35 @@ pub fn sites_of(lines: &[String]) -> Value {
             }
         }
     }
+    // ebab8 20:43 第 3 項: `mask <domain> ok|stopped <age>`, `mask <domain> fail <code> <age>` or
+    // `mask <domain> none|unread` (the owner's list only) gives the row `mask: {state, code?, age?}`;
+    // once per row, a word or code out of shape left out (the page then shows not measured)
+    for l in lines {
+        let w: Vec<&str> = l.split(' ').collect();
+        let age_ok =
+            |a: &str| a.len() <= 9 && a.bytes().all(|b| b.is_ascii_digit()) && !a.is_empty();
+        let code_ok = |c: &str| {
+            (1..=24).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        };
+        let (d, m) = match w[..] {
+            ["mask", d, st @ ("ok" | "stopped"), age] if age_ok(age) => (
+                d,
+                json!({"state": st, "age": age.parse::<u64>().unwrap_or(0)}),
+            ),
+            ["mask", d, "fail", code, age] if code_ok(code) && age_ok(age) => (
+                d,
+                json!({"state": "fail", "code": code, "age": age.parse::<u64>().unwrap_or(0)}),
+            ),
+            ["mask", d, st @ ("none" | "unread")] => (d, json!({"state": st})),
+            _ => continue,
+        };
+        if let Some(r) = rows
+            .iter_mut()
+            .find(|r| r["domain"] == d && r.get("mask").is_none())
+        {
+            r["mask"] = m;
+        }
+    }
     // the unreadable rows: as many as the unreadable site lines, or as many public codes as the
     // owner's lines give for a domain that cannot be read; each carries a code when there is one
     // (the page shows it with "ask operations"), never a can_* flag, so never a button
@@ -1105,7 +1134,10 @@ pub(crate) fn refused_code(lines: &[String]) -> &'static str {
 }
 
 /// Site-op answer lines that carry domains (a custom domain is up to 253, `dns_names` four).
-const WIDE_LINES: [&str; 6] = [
+const WIDE_LINES: [&str; 7] = [
+    // f163c faabe75b80 N2: a domain the site line keeps (47) with a fail code and a 9-digit age
+    // runs past 80 (84); its mask line is kept whole like the site line
+    "mask ",
     "target ",
     "domain ",
     "dns_names ",
@@ -2323,10 +2355,39 @@ mod tests {
         assert_eq!(
             v,
             json!([
-                {"domain": "blog.example.com", "state": "stopped", "site_code": "qrst6723", "can_archive": false, "can_remove": true},
-                {"domain": "shop.example.com", "state": "running", "site_code": "abcd2345", "can_archive": true},
+                {"domain": "blog.example.com", "state": "stopped", "site_code": "qrst6723", "can_archive": false, "can_remove": true, "mask": {"state": "unread"}},
+                {"domain": "shop.example.com", "state": "running", "site_code": "abcd2345", "can_archive": true, "mask": {"state": "unread"}},
             ]),
             "reason: gate_sites_can_remove"
+        );
+    }
+
+    /// ebab8 20:43 第 3 項: the gate's `mask` lines give each row its mask verdict and age;
+    /// once per row, a line out of shape or for a domain not listed left out
+    #[test]
+    fn the_mask_line_gives_each_row_its_verdict_and_age() {
+        let v = sites_of(&ls(
+            "site a.example.com running\nsite b.example.com running\nsite c.example.com stopped\n\
+             site d.example.com running\nsite e.example.com running\n\
+             mask a.example.com ok 42\nmask a.example.com fail mask_userns_open 1\n\
+             mask b.example.com fail mask_userns_open 700\nmask c.example.com stopped 9\n\
+             mask d.example.com none\nmask e.example.com fail Bad-Code 3\nmask e.example.com ok -1\n\
+             mask z.example.com ok 1\nsite f.example.com running\nmask f.example.com unread\n\
+             site g2222222222222222222222222222222222.example.com running\n\
+             mask g2222222222222222222222222222222222.example.com fail mask_userns_open 999999999\n",
+        ));
+        assert_eq!(
+            v,
+            json!([
+                {"domain": "a.example.com", "state": "running", "mask": {"state": "ok", "age": 42}},
+                {"domain": "b.example.com", "state": "running", "mask": {"state": "fail", "code": "mask_userns_open", "age": 700}},
+                {"domain": "c.example.com", "state": "stopped", "mask": {"state": "stopped", "age": 9}},
+                {"domain": "d.example.com", "state": "running", "mask": {"state": "none"}},
+                {"domain": "e.example.com", "state": "running"},
+                {"domain": "f.example.com", "state": "running", "mask": {"state": "unread"}},
+                {"domain": "g2222222222222222222222222222222222.example.com", "state": "running", "mask": {"state": "fail", "code": "mask_userns_open", "age": 999999999}},
+            ]),
+            "reason: sites_mask_rows"
         );
     }
 

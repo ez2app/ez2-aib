@@ -96,6 +96,10 @@ jobs:
           fi
       - name: test (host crate, native)
         run: cargo test -p aib-cloud-host --locked
+      # ebab8 12-05 00:27 (#925 Linux face, choice B): aib-cloud's own tests on Linux too; its shield /
+      # health code reaches the host through aib-cloud-host, and macOS alone ran them before
+      - name: test (aib-cloud, native)
+        run: cargo test -p aib-cloud --locked
       # #612 (33e28, c477a review M1 / M2 / L1): each knife breaks one self-update rule and must turn
       # its own test red (scripts/knife.py restores the file and checks the named test failed).
       - name: self-update knives
@@ -245,6 +249,30 @@ jobs:
         with:
           name: ez2-login-gate-${{ env.TARGET }}
           path: login-gate-dist/
+          if-no-files-found: error
+          retention-days: 14
+      # ebab8 12-05 00:3x (6770f / 90856 musl, choice B, cloud only): the gate the same build made
+      # (aib-cloud-host's second bin), checked as the host program is (static, no build machine path),
+      # in its own artifact with its own SHA256SUMS: dist/ stays what the release and self-update read
+      - name: gate (static, no build path)
+        run: |
+          gate="target/$TARGET/release/ez2-host-gate"
+          c="${CARGO_HOME:-$HOME/.cargo}"
+          [ -f "$gate" ] || { echo "::error::$gate was not built"; exit 1; }
+          file "$gate" | tee /dev/stderr | grep -qiE "static(ally|-pie) linked" || { echo "::error::gate not static"; exit 1; }
+          r=0; grep -a -q -F -e "$HOME/" -e "$c" -e "$GITHUB_WORKSPACE" "$gate" || r=$?
+          case $r in
+            1) ;;
+            0) echo "::error::a build machine path is in $gate"; exit 1 ;;
+            *) echo "::error::grep could not read $gate (rc $r)"; exit 1 ;;
+          esac
+          name="ez2-host-gate-${VERSION}-${TARGET}"
+          mkdir -p gate-dist && cp "$gate" "gate-dist/$name"
+          (cd gate-dist && sha256sum "$name" > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ez2-host-gate-${{ env.TARGET }}
+          path: gate-dist/
           if-no-files-found: error
           retention-days: 14
 

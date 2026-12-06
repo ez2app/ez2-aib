@@ -1107,7 +1107,15 @@ impl Does for HostDoes {
             tenant,
             domain,
             false,
-            || crate::sitecreatecmd::sealed_plan(domain, false, Some(tenant.to_owned()), &records),
+            || {
+                crate::sitecreatecmd::sealed_plan(
+                    domain,
+                    false,
+                    Some(tenant.to_owned()),
+                    &records,
+                    true,
+                )
+            },
             crate::opstore::random4,
             |c| {
                 code = Some(c.to_owned());
@@ -1199,7 +1207,15 @@ impl Does for HostDoes {
             domain,
             false,
             Some(www),
-            || crate::sitecreatecmd::sealed_plan(domain, false, Some(tenant.to_owned()), &records),
+            || {
+                crate::sitecreatecmd::sealed_plan(
+                    domain,
+                    false,
+                    Some(tenant.to_owned()),
+                    &records,
+                    true,
+                )
+            },
             crate::opstore::random4,
             |c| {
                 code = Some(c.to_owned());
