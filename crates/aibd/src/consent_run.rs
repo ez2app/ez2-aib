@@ -574,6 +574,8 @@ impl<A: Ask> Handler for Runner<A> {
         // the ticket never enters the sheet's environment (PLAN-ticket-cap-line 乙′): it stays
         // here, for the ssh consent itself starts on the sheet's behalf
         let job = self.job(q, rid, &log, env, run.bytes);
+        // an EU02 sheet with a ticket gets the capability line (PLAN-ticket-cap-line 乙′, c6)
+        let (job, cap_log) = with_cap(job, run.ticket.as_deref());
         let rec = supervise::supervise(&job);
         q.cleanup_running(rid);
         let mut d = extra;
@@ -609,6 +611,10 @@ impl<A: Ask> Handler for Runner<A> {
             })
             .unwrap_or_default();
         d.push(("tail".into(), Value::Array(tail)));
+        if let Some(l) = cap_log {
+            let entries = l.lock().map(|e| e.clone()).unwrap_or_default();
+            d.push(("login_requests".into(), Value::Array(entries)));
+        }
         let mut sup = Map::new();
         for k in ["stopped_by", "kill_needed", "stop_errors", "asks", "signal"] {
             if let Some(v) = rec.get(k).filter(|v| {
@@ -628,6 +634,26 @@ impl<A: Ask> Handler for Runner<A> {
             },
         ));
         queue::record(q, rid, result, Some(req), &d, queue::unix_now()).map(|_| ())
+    }
+}
+
+/// The job with the capability line when the run carries a ticket (the sheet's own bytes, as
+/// approved, are what requests are checked against); the line's request log for the record.
+fn with_cap(
+    mut job: Job,
+    ticket: Option<&str>,
+) -> (Job, Option<std::sync::Arc<std::sync::Mutex<Vec<Value>>>>) {
+    let Some(wire) = ticket else {
+        return (job, None);
+    };
+    let sheet = job.script.clone().unwrap_or_default();
+    match crate::consent_cap::TicketCap::new(wire, sheet, Box::new(crate::consent_cap::SysProcs)) {
+        Ok(tc) => {
+            let log = std::sync::Arc::clone(&tc.log);
+            job.cap = Some(aib_consent::cap::Cap(std::sync::Arc::new(tc)));
+            (job, Some(log))
+        }
+        Err(_) => (job, None),
     }
 }
 

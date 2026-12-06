@@ -1,0 +1,662 @@
+//! The supervisor's side of the capability line for an EU02 sheet (PLAN-ticket-cap-line-08de5-1206
+//! 乙′ r1, slice 3 c6). The ticket stays here: a request from the sheet's tree is checked and, if
+//! it passes, consent itself starts `/usr/bin/ssh` with the ticket in that process's environment
+//! only, and answers with its exit code.
+//!
+//! A request passes only when all of these hold (any failure refuses it and closes the line):
+//! - **Sender:** the pid read as the request arrived runs this very aibd: the same file, compared
+//!   by (dev, inode) of its executable (c2f0b L1: the path alone is a file a same-account program
+//!   can replace), and its parent chain reaches the sheet's main process.
+//! - **Host / count:** the host word is on the ticket; requests so far < the ticket's `max`.
+//! - **The sheet's own words** (f163c L1): the remote command occurs word for word in the sheet's
+//!   bytes, and what comes on stdin (read whole first, at most [`STDIN_MAX`]) is, byte for byte,
+//!   the body of one of the sheet's quoted heredocs (`<<'X'`). A descendant asking for something
+//!   the reviewed sheet does not say is refused.
+//! - **Where to:** connection values only from the sheet's `# eu02-ssh:` line ([`SshLine`]):
+//!   `HostName= User= Port= IdentityFile= HostKey=<base64 ed25519 blob>`. ssh runs with `-F
+//!   /dev/null`, a known_hosts of that one key, `HostKeyAlgorithms=ssh-ed25519` (f163c / c2f0b N1:
+//!   the key the Mac checks is the key the gate hashes), no agent, no forwarding, no proxy.
+//!
+//! Every request (passed or not) is one entry of the done record: host, the command masked then
+//! cut to 80, its sha256, the stdin sha256, the sender pid, the answer (c2f0b N1, f163c (2)).
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+
+use aib_consent::cap::{Answer, CapServer, Request};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+/// The sheet header line that names where EU02 is.
+pub const SSH_LINE: &str = "# eu02-ssh:";
+/// The most stdin taken from one request.
+pub const STDIN_MAX: usize = 1024 * 1024;
+/// The ssh consent starts.
+pub const SSH: &str = "/usr/bin/ssh";
+/// What the request body says: `v=1\nhost=<word>\ncmd=<remote command>`.
+const BODY_V: &str = "v=1";
+
+fn sha256_hex(b: &[u8]) -> String {
+    Sha256::digest(b)
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
+}
+
+/// The sheet's `# eu02-ssh:` line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SshLine {
+    pub host_name: String,
+    pub user: String,
+    pub port: u16,
+    pub identity_file: String,
+    /// The host key's blob, base64 as in a known_hosts line (ssh-ed25519 only).
+    pub host_key: String,
+}
+
+fn value_ok(v: &str) -> bool {
+    !v.is_empty()
+        && v.len() <= 256
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-/:@+=".contains(c))
+}
+
+/// The `# eu02-ssh:` line in the sheet's first 60 lines; every key once, nothing else.
+pub fn ssh_line(sheet: &[u8]) -> Result<SshLine, &'static str> {
+    let text = String::from_utf8_lossy(sheet);
+    let line = text
+        .lines()
+        .take(60)
+        .find_map(|l| l.trim_start().strip_prefix(SSH_LINE))
+        .ok_or("no_eu02_ssh_line")?;
+    let mut got: Vec<(&str, &str)> = Vec::new();
+    for w in line.split_whitespace() {
+        let (k, v) = w.split_once('=').ok_or("eu02_ssh_line_word")?;
+        if got.iter().any(|(g, _)| *g == k) || !value_ok(v) {
+            return Err("eu02_ssh_line_word");
+        }
+        got.push((k, v));
+    }
+    let get = |k: &str| {
+        got.iter()
+            .find(|(g, _)| *g == k)
+            .map(|(_, v)| (*v).to_owned())
+    };
+    if got.len() != 5 {
+        return Err("eu02_ssh_line_keys");
+    }
+    let host_key = get("HostKey").ok_or("eu02_ssh_line_keys")?;
+    {
+        use base64::Engine;
+        let blob = base64::engine::general_purpose::STANDARD
+            .decode(&host_key)
+            .map_err(|_| "eu02_ssh_hostkey")?;
+        // an ssh-ed25519 blob: string "ssh-ed25519", string <32 bytes>
+        if blob.len() != 51 || &blob[..15] != b"\0\0\0\x0bssh-ed25519" {
+            return Err("eu02_ssh_hostkey");
+        }
+    }
+    Ok(SshLine {
+        host_name: get("HostName").ok_or("eu02_ssh_line_keys")?,
+        user: get("User").ok_or("eu02_ssh_line_keys")?,
+        port: get("Port")
+            .and_then(|p| p.parse().ok())
+            .ok_or("eu02_ssh_line_keys")?,
+        identity_file: get("IdentityFile").ok_or("eu02_ssh_line_keys")?,
+        host_key,
+    })
+}
+
+/// The sha256 of each quoted heredoc body in the sheet (`<<'X'`, `<<"X"`, `<<-'X'`): the bytes
+/// bash would feed, every line with its newline.
+pub fn heredoc_shas(sheet: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(sheet);
+    let mut out = Vec::new();
+    let mut open: Option<(String, bool, String)> = None;
+    for l in text.lines() {
+        if let Some((d, dash, body)) = &mut open {
+            let end = if *dash { l.trim_start_matches('\t') } else { l };
+            if end == d.as_str() {
+                out.push(sha256_hex(body.as_bytes()));
+                open = None;
+            } else {
+                body.push_str(if *dash { end } else { l });
+                body.push('\n');
+            }
+            continue;
+        }
+        if let Some(i) = l.find("<<") {
+            let rest = &l[i + 2..];
+            let (dash, rest) = match rest.strip_prefix('-') {
+                Some(r) => (true, r),
+                None => (false, rest),
+            };
+            let rest = rest.trim_start();
+            for q in ['\'', '"'] {
+                if let Some(r) = rest.strip_prefix(q) {
+                    let d: String = r.chars().take_while(|c| *c != q).collect();
+                    if !d.is_empty() && r[d.len()..].starts_with(q) {
+                        open = Some((d, dash, String::new()));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A request body: `v=1`, `host=`, `cmd=` (the rest).
+fn parse_body(body: &[u8]) -> Option<(String, String)> {
+    let t = std::str::from_utf8(body).ok()?;
+    let rest = t.strip_prefix(BODY_V)?.strip_prefix('\n')?;
+    let (h, rest) = rest.split_once('\n')?;
+    let host = h.strip_prefix("host=")?.to_owned();
+    let cmd = rest.strip_prefix("cmd=")?.to_owned();
+    (!host.is_empty() && !cmd.is_empty()).then_some((host, cmd))
+}
+
+/// (dev, inode) of a file.
+fn file_id(p: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
+}
+
+/// How a sender is checked: its executable and its parent chain. A trait so tests can stand in.
+pub trait Procs: Send + Sync {
+    /// The executable path of `pid`.
+    fn exe(&self, pid: u32) -> Option<PathBuf>;
+    /// The parent of `pid`.
+    fn parent(&self, pid: u32) -> Option<u32>;
+}
+
+/// The system's processes (sysinfo, read per request).
+pub struct SysProcs;
+
+impl Procs for SysProcs {
+    fn exe(&self, pid: u32) -> Option<PathBuf> {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+        let mut s = System::new().ok()?;
+        let p = sysinfo::Pid::from_u32(pid);
+        s.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[p]),
+            true,
+            ProcessRefreshKind::nothing().with_exe(UpdateKind::Always),
+        );
+        s.process(p)?.exe().map(Path::to_path_buf)
+    }
+    fn parent(&self, pid: u32) -> Option<u32> {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+        let mut s = System::new().ok()?;
+        let p = sysinfo::Pid::from_u32(pid);
+        s.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[p]),
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        s.process(p)?.parent().map(sysinfo::Pid::as_u32)
+    }
+}
+
+/// A known_hosts of the one key, 0600 in the temp folder under a random name; removed on drop.
+struct KnownHosts(PathBuf);
+
+impl KnownHosts {
+    fn write(key: &str) -> Result<Self, &'static str> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut r = [0u8; 12];
+        getrandom::fill(&mut r).map_err(|_| "cap_tmp")?;
+        let name: String = r.iter().map(|b| format!("{b:02x}")).collect();
+        let p = std::env::temp_dir().join(format!("aibd-cap-kh-{name}"));
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&p)
+            .map_err(|_| "cap_tmp")?;
+        f.write_all(format!("eu02 ssh-ed25519 {key}\n").as_bytes())
+            .map_err(|_| "cap_tmp")?;
+        Ok(Self(p))
+    }
+}
+
+impl Drop for KnownHosts {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The ticket's line server for one run.
+pub struct TicketCap {
+    wire: String,
+    hosts: Vec<String>,
+    max: u32,
+    sheet: Vec<u8>,
+    heredocs: Vec<String>,
+    ssh: Result<SshLine, &'static str>,
+    /// (dev, inode) of this aibd's executable, read when the run began.
+    me: Option<(u64, u64)>,
+    procs: Box<dyn Procs>,
+    /// The ssh started (tests give a stand-in).
+    pub ssh_program: PathBuf,
+    used: Mutex<u32>,
+    /// One entry per request, for the done record.
+    pub log: std::sync::Arc<Mutex<Vec<Value>>>,
+}
+
+impl TicketCap {
+    /// For the ticket `wire` (its hosts and max are read back from it) and the approved bytes.
+    pub fn new(wire: &str, sheet: Vec<u8>, procs: Box<dyn Procs>) -> Result<Self, &'static str> {
+        let (text, _, _) = aib_login_ticket::split_wire(wire).map_err(|_| "cap_ticket")?;
+        let t = aib_login_ticket::parse_text(&text).map_err(|_| "cap_ticket")?;
+        let me = std::env::current_exe().ok().as_deref().and_then(file_id);
+        Ok(Self {
+            wire: wire.to_owned(),
+            hosts: t.hosts,
+            max: t.max,
+            heredocs: heredoc_shas(&sheet),
+            ssh: ssh_line(&sheet),
+            sheet,
+            me,
+            procs,
+            ssh_program: PathBuf::from(SSH),
+            used: Mutex::new(0),
+            log: std::sync::Arc::default(),
+        })
+    }
+
+    /// Who sent it: this aibd's file, a descendant of the sheet's main process.
+    fn sender_ok(&self, pid: Option<i32>, job_pid: u32) -> Result<u32, &'static str> {
+        let pid = pid
+            .and_then(|p| u32::try_from(p).ok())
+            .ok_or("cap_sender_unknown")?;
+        let exe = self.procs.exe(pid).ok_or("cap_sender_exe_unread")?;
+        if self.me.is_none() || file_id(&exe) != self.me {
+            return Err("cap_sender_not_aibd");
+        }
+        let mut p = pid;
+        for _ in 0..64 {
+            if p == job_pid {
+                return Ok(pid);
+            }
+            match self.procs.parent(p) {
+                Some(q) if q != p && q != 0 => p = q,
+                _ => break,
+            }
+        }
+        Err("cap_sender_not_in_the_sheet")
+    }
+
+    fn check(&self, req: &mut Request) -> Result<(String, String, Vec<u8>, u32), &'static str> {
+        let pid = self.sender_ok(req.peer_pid, req.job_pid)?;
+        let (host, cmd) = parse_body(&req.body).ok_or("cap_bad_request")?;
+        if !self.hosts.contains(&host) {
+            return Err("cap_host_not_on_ticket");
+        }
+        {
+            let used = self.used.lock().map_err(|_| "cap_lock")?;
+            if *used >= self.max {
+                return Err("cap_max_reached");
+            }
+        }
+        if !String::from_utf8_lossy(&self.sheet).contains(&cmd) {
+            return Err("cap_command_not_in_the_sheet");
+        }
+        let mut stdin = Vec::new();
+        (&mut req.stdio[0])
+            .take(STDIN_MAX as u64 + 1)
+            .read_to_end(&mut stdin)
+            .map_err(|_| "cap_stdin_unread")?;
+        if stdin.len() > STDIN_MAX {
+            return Err("cap_stdin_too_long");
+        }
+        if !stdin.is_empty() && !self.heredocs.contains(&sha256_hex(&stdin)) {
+            return Err("cap_stdin_not_a_sheet_heredoc");
+        }
+        Ok((host, cmd, stdin, pid))
+    }
+
+    /// Start ssh for a checked request; its exit code.
+    fn connect(&self, cmd: &str, stdin: &[u8], req: Request) -> Result<i32, &'static str> {
+        let s = self.ssh.as_ref().map_err(|e| *e)?;
+        let kh = KnownHosts::write(&s.host_key)?;
+        let kh_path = kh.0.clone();
+        let o = |k: &str, v: &str| ["-o".to_owned(), format!("{k}={v}")];
+        let mut args: Vec<String> = vec!["-F".into(), "/dev/null".into()];
+        for (k, v) in [
+            ("HostName", s.host_name.as_str()),
+            ("User", s.user.as_str()),
+            ("Port", &s.port.to_string()),
+            ("IdentityFile", s.identity_file.as_str()),
+            ("IdentitiesOnly", "yes"),
+            ("IdentityAgent", "none"),
+            ("HostKeyAlias", "eu02"),
+            ("UserKnownHostsFile", &kh_path.display().to_string()),
+            ("GlobalKnownHostsFile", "/dev/null"),
+            ("StrictHostKeyChecking", "yes"),
+            ("HostKeyAlgorithms", "ssh-ed25519"),
+            (
+                "KexAlgorithms",
+                "mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com",
+            ),
+            ("BatchMode", "yes"),
+            ("ProxyCommand", "none"),
+            ("ProxyJump", "none"),
+            ("PermitLocalCommand", "no"),
+            ("ForwardAgent", "no"),
+            ("ClearAllForwardings", "yes"),
+            ("ControlMaster", "no"),
+            ("ControlPath", "none"),
+            ("UpdateHostKeys", "no"),
+            ("ConnectTimeout", "20"),
+            ("SendEnv", crate::consent_ticket::TICKET_ENV),
+        ] {
+            args.extend(o(k, v));
+        }
+        args.push("eu02".into());
+        args.push(cmd.to_owned());
+        let [_, out, err] = req.stdio;
+        let mut child = Command::new(&self.ssh_program)
+            .args(&args)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env(crate::consent_ticket::TICKET_ENV, &self.wire)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::from(out))
+            .stderr(Stdio::from(err))
+            .spawn()
+            .map_err(|_| "cap_ssh_spawn")?;
+        if let Some(mut w) = child.stdin.take() {
+            let _ = w.write_all(stdin);
+        }
+        let st = child.wait().map_err(|_| "cap_ssh_wait")?;
+        Ok(st.code().unwrap_or(255))
+    }
+}
+
+impl CapServer for TicketCap {
+    fn serve(&self, mut req: Request) -> Answer {
+        let peer = req.peer_pid;
+        let checked = self.check(&mut req);
+        let mut entry = json!({"peer_pid": peer});
+        let answer = match checked {
+            Err(why) => Answer::Refused(why.to_owned()),
+            Ok((host, cmd, stdin, _)) => {
+                entry["host"] = json!(host);
+                entry["cmd"] = json!(aib_consent::prepare::plain(&cmd, 80));
+                entry["cmd_sha256"] = json!(sha256_hex(cmd.as_bytes()));
+                entry["stdin_sha256"] = json!(sha256_hex(&stdin));
+                if let Ok(mut u) = self.used.lock() {
+                    *u += 1;
+                }
+                match self.connect(&cmd, &stdin, req) {
+                    Ok(code) => Answer::Exit(code),
+                    Err(why) => Answer::Refused(why.to_owned()),
+                }
+            }
+        };
+        entry["answer"] = match &answer {
+            Answer::Exit(n) => json!({"exit": n}),
+            Answer::Refused(w) => json!({"refused": w}),
+        };
+        if let Ok(mut l) = self.log.lock() {
+            l.push(entry);
+        }
+        answer
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+    use super::*;
+    use aib_login_ticket::testkit;
+    use std::collections::BTreeMap;
+    use std::fs::File;
+
+    /// A valid ed25519 host key blob, base64 (the bytes are made up; only the shape is checked).
+    fn host_key() -> String {
+        use base64::Engine;
+        let mut b = b"\0\0\0\x0bssh-ed25519\0\0\0\x20".to_vec();
+        b.extend([7u8; 32]);
+        base64::engine::general_purpose::STANDARD.encode(b)
+    }
+
+    fn sheet() -> Vec<u8> {
+        format!(
+            "#!/bin/bash\n# eu02-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey={}\n\
+             \"$AIBD\" consent ssh eu02 -- 'timeout 9 bash -s' <<'REMOTE'\necho hi\nREMOTE\n",
+            host_key()
+        )
+        .into_bytes()
+    }
+
+    fn wire(max: u32) -> String {
+        let o = testkit::owner(5);
+        let t = aib_login_ticket::render_text(
+            "r1",
+            &"a".repeat(64),
+            &"b".repeat(32),
+            &["eu02"],
+            1_796_450_000,
+            1_796_451_800,
+            max,
+        )
+        .unwrap();
+        let (d, m) = testkit::sign(&o, t.as_bytes());
+        aib_login_ticket::wire(t.as_bytes(), &d, &m)
+    }
+
+    /// `pid` → (exe, parent).
+    struct Fake(BTreeMap<u32, (PathBuf, u32)>);
+
+    impl Procs for Fake {
+        fn exe(&self, pid: u32) -> Option<PathBuf> {
+            self.0.get(&pid).map(|(e, _)| e.clone())
+        }
+        fn parent(&self, pid: u32) -> Option<u32> {
+            self.0.get(&pid).map(|(_, p)| *p)
+        }
+    }
+
+    /// The asker 30 under the sheet's main process 20, both this aibd.
+    fn family() -> Fake {
+        let me = std::env::current_exe().unwrap();
+        Fake(BTreeMap::from([(30, (me.clone(), 20)), (20, (me, 1))]))
+    }
+
+    struct Setup {
+        dir: tempfile::TempDir,
+        cap: TicketCap,
+    }
+
+    fn setup(max: u32, sheet: Vec<u8>, procs: Fake) -> Setup {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("ssh");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\nd=$(dirname \"$0\")\nenv > \"$d/env.txt\"\nprintf '%s\\n' \"$@\" > \"$d/args.txt\"\ncat > \"$d/stdin.txt\"\nexit 3\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut cap = TicketCap::new(&wire(max), sheet, Box::new(procs)).unwrap();
+        cap.ssh_program = fake;
+        Setup { dir, cap }
+    }
+
+    fn request(s: &Setup, body: &str, stdin: &[u8], pid: i32) -> Request {
+        let i = s.dir.path().join("in");
+        std::fs::write(&i, stdin).unwrap();
+        Request {
+            body: body.as_bytes().to_vec(),
+            stdio: [
+                File::open(&i).unwrap(),
+                File::create(s.dir.path().join("out")).unwrap(),
+                File::create(s.dir.path().join("err")).unwrap(),
+            ],
+            peer_pid: Some(pid),
+            job_pid: 20,
+        }
+    }
+
+    const BODY: &str = "v=1\nhost=eu02\ncmd=timeout 9 bash -s";
+
+    #[test]
+    fn the_ticket_reaches_only_the_spawned_ssh() {
+        let s = setup(2, sheet(), family());
+        let a = s.cap.serve(request(&s, BODY, b"echo hi\n", 30));
+        assert_eq!(a, Answer::Exit(3), "reason: ssh_exit_code");
+        let env = std::fs::read_to_string(s.dir.path().join("env.txt")).unwrap();
+        assert!(
+            env.contains(&format!("EZ2_RUN_TICKET={}", wire(2))),
+            "reason: ticket_in_ssh_env"
+        );
+        let args = std::fs::read_to_string(s.dir.path().join("args.txt")).unwrap();
+        for want in [
+            "-F\n/dev/null\n",
+            "HostName=192.0.2.5\n",
+            "HostKeyAlgorithms=ssh-ed25519\n",
+            "StrictHostKeyChecking=yes\n",
+            "ProxyCommand=none\n",
+            "SendEnv=EZ2_RUN_TICKET\n",
+            "eu02\ntimeout 9 bash -s\n",
+        ] {
+            assert!(args.contains(want), "reason: arg {want:?} in {args}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(s.dir.path().join("stdin.txt")).unwrap(),
+            "echo hi\n",
+            "reason: stdin_fed"
+        );
+        let log = s.cap.log.lock().unwrap().clone();
+        assert_eq!(log[0]["host"], "eu02");
+        assert_eq!(log[0]["answer"]["exit"], 3);
+        assert!(
+            !serde_json::to_string(&log).unwrap().contains(&wire(2)),
+            "reason: no_ticket_in_record"
+        );
+    }
+
+    #[test]
+    fn each_refusal_has_its_reason() {
+        let other_body = "v=1\nhost=eu02\ncmd=rm -rf /";
+        let cases: Vec<(Fake, &str, &[u8], i32, &str)> = vec![
+            (
+                Fake(BTreeMap::from([(30, (PathBuf::from("/bin/sh"), 20))])),
+                BODY,
+                b"echo hi\n",
+                30,
+                "cap_sender_not_aibd",
+            ),
+            (
+                Fake(BTreeMap::from([(
+                    30,
+                    (std::env::current_exe().unwrap(), 1),
+                )])),
+                BODY,
+                b"echo hi\n",
+                30,
+                "cap_sender_not_in_the_sheet",
+            ),
+            (
+                family(),
+                "v=1\nhost=sin02\ncmd=timeout 9 bash -s",
+                b"",
+                30,
+                "cap_host_not_on_ticket",
+            ),
+            (
+                family(),
+                other_body,
+                b"",
+                30,
+                "cap_command_not_in_the_sheet",
+            ),
+            (
+                family(),
+                BODY,
+                b"curl evil\n",
+                30,
+                "cap_stdin_not_a_sheet_heredoc",
+            ),
+            (family(), "nonsense", b"", 30, "cap_bad_request"),
+        ];
+        for (procs, body, stdin, pid, why) in cases {
+            let s = setup(2, sheet(), procs);
+            assert_eq!(
+                s.cap.serve(request(&s, body, stdin, pid)),
+                Answer::Refused(why.into()),
+                "reason: {why}"
+            );
+            assert!(
+                !s.dir.path().join("env.txt").exists(),
+                "reason: no_ssh_for_{why}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_max_plus_first_request_is_refused() {
+        let s = setup(1, sheet(), family());
+        assert_eq!(
+            s.cap.serve(request(&s, BODY, b"echo hi\n", 30)),
+            Answer::Exit(3)
+        );
+        assert_eq!(
+            s.cap.serve(request(&s, BODY, b"echo hi\n", 30)),
+            Answer::Refused("cap_max_reached".into())
+        );
+    }
+
+    /// c2f0b L1: the same path with another file behind it is not this aibd.
+    #[test]
+    fn a_replaced_binary_at_the_same_path_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let copy = d.path().join("aibd");
+        std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+        let s = setup(2, sheet(), Fake(BTreeMap::from([(30, (copy, 20))])));
+        assert_eq!(
+            s.cap.serve(request(&s, BODY, b"echo hi\n", 30)),
+            Answer::Refused("cap_sender_not_aibd".into())
+        );
+    }
+
+    #[test]
+    fn connection_params_come_from_the_sheet_header_only() {
+        let l = ssh_line(&sheet()).unwrap();
+        assert_eq!((l.host_name.as_str(), l.port), ("192.0.2.5", 22));
+        let no_line = b"#!/bin/bash\n\"$AIBD\" consent ssh eu02 -- 'timeout 9 bash -s' <<'REMOTE'\necho hi\nREMOTE\n";
+        let s = setup(2, no_line.to_vec(), family());
+        assert_eq!(
+            s.cap.serve(request(&s, BODY, b"echo hi\n", 30)),
+            Answer::Refused("no_eu02_ssh_line".into()),
+            "reason: no_line_no_ssh"
+        );
+        for bad in [
+            "# eu02-ssh: HostName=a User=b Port=22 IdentityFile=/k\n".to_owned(),
+            format!(
+                "# eu02-ssh: HostName=a;x User=b Port=22 IdentityFile=/k HostKey={}\n",
+                host_key()
+            ),
+            "# eu02-ssh: HostName=a User=b Port=22 IdentityFile=/k HostKey=QUFB\n".to_owned(),
+            format!(
+                "# eu02-ssh: HostName=a User=b Port=22 IdentityFile=/k HostKey={} ProxyCommand=x\n",
+                host_key()
+            ),
+        ] {
+            assert!(ssh_line(bad.as_bytes()).is_err(), "reason: refused {bad}");
+        }
+    }
+
+    #[test]
+    fn only_quoted_heredocs_count() {
+        let t = b"a <<'X'\none\nX\nb <<\"Y\"\ntwo\nY\nc <<Z\n$x\nZ\nd <<-'W'\n\tthree\n\tW\n";
+        let got = heredoc_shas(t);
+        assert_eq!(got.len(), 3, "reason: quoted_only {got:?}");
+        assert!(got.contains(&sha256_hex(b"one\n")));
+        assert!(got.contains(&sha256_hex(b"two\n")));
+        assert!(got.contains(&sha256_hex(b"three\n")));
+    }
+}

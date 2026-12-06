@@ -20,6 +20,8 @@ pub mod catch_up;
 pub mod codex_wire;
 pub mod config;
 pub mod consent_agent;
+#[cfg(target_os = "macos")]
+pub mod consent_cap;
 pub mod consent_cards;
 #[cfg(target_os = "macos")]
 pub mod consent_run;

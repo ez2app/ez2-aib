@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run / consent_ticket are macOS only (the approval agent is a LaunchAgent)
-# CT1–CT15 (08de5 12-06, PLAN-login-ticket-issue-aibd-08de5-1205 r1 §3 + r2, PLAN-ticket-cap-line; slice 3 commits 3–5′): every rule of the
+# CT1–CT15, CT33–CT40 (08de5 12-06, PLAN-login-ticket-issue-aibd-08de5-1205 r1 §3 + r2, PLAN-ticket-cap-line; slice 3 commits 3–5′): every rule of the
 # root login run ticket consent issues is bitten by its own test. Each knife must turn its test red. Run from the repo root.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -69,3 +69,23 @@ kr '            argv: vec!["/bin/bash".into(), supervise::SCRIPT_ARG.into()],' \
 kt '        let max = login_max(bytes).ok_or("no_login_max")?;' \
    '        let max = login_max(bytes).unwrap_or(4);' \
    login_max_is_what_the_sheet_says
+# CT33–CT40 the supervisor's line server (PLAN-ticket-cap-line 乙′ r1, c6)
+kc() { python3 -I scripts/knife.py crates/aibd/src/consent_cap.rs "$1" "$2" \
+  --expect-fail "consent_cap::tests::$3" \
+  -- cargo test -p aibd --locked --lib "consent_cap::tests::$3"; }
+# CT33 a sender that is not this aibd's file passes (c2f0b L1)
+kc '        if self.me.is_none() || file_id(&exe) != self.me {' '        if false && (self.me.is_none() || file_id(&exe) != self.me) {' a_replaced_binary_at_the_same_path_is_refused
+# CT34 a sender outside the sheet's tree passes
+kc '            if p == job_pid {' '            if p == job_pid || p != 0 {' each_refusal_has_its_reason
+# CT35 a host not on the ticket passes
+kc '        if !self.hosts.contains(&host) {' '        if false && !self.hosts.contains(&host) {' each_refusal_has_its_reason
+# CT36 one more than max passes
+kc '            if *used >= self.max {' '            if *used > self.max {' the_max_plus_first_request_is_refused
+# CT37 a command the sheet does not say passes (f163c L1)
+kc '        if !String::from_utf8_lossy(&self.sheet).contains(&cmd) {' '        if false && !String::from_utf8_lossy(&self.sheet).contains(&cmd) {' each_refusal_has_its_reason
+# CT38 stdin that is no quoted heredoc of the sheet passes (f163c L1)
+kc '        if !stdin.is_empty() && !self.heredocs.contains(&sha256_hex(&stdin)) {' '        if false && !stdin.is_empty() && !self.heredocs.contains(&sha256_hex(&stdin)) {' each_refusal_has_its_reason
+# CT39 ssh reads the user's config files (ruling 8)
+kc '        let mut args: Vec<String> = vec!["-F".into(), "/dev/null".into()];' '        let mut args: Vec<String> = vec![];' the_ticket_reaches_only_the_spawned_ssh
+# CT40 the Mac checks another kind of host key than the gate hashes (N1 r1)
+kc '            ("HostKeyAlgorithms", "ssh-ed25519"),' '            ("HostKeyAlgorithms", "ssh-ed25519,rsa-sha2-512"),' the_ticket_reaches_only_the_spawned_ssh
