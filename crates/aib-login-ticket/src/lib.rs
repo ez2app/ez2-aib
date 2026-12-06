@@ -14,8 +14,17 @@
 //! - **Mode:** a missing or unreadable mode file, or any word but `enforce`, is [`Mode::Log`]
 //!   (spec §3: one missing file must never lock anyone out). In log mode every outcome runs and
 //!   is coloured; in enforce mode only a good ticket runs (D4).
+//!
+//! Its own crate since slice 3 (PLAN-login-ticket-issue-aibd-08de5-1205 r1 §4 commit 1): the host gate
+//! verifies and aibd will issue with the same format code. Moved from aib-cloud-host's
+//! `login_ticket.rs` / `login_mldsa.rs` unchanged; the gate's tests use [`testkit`] through the
+//! `testkit` feature.
 
-use crate::login_mldsa;
+#![forbid(unsafe_code)]
+
+pub mod mldsa;
+
+use crate::mldsa as login_mldsa;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use p256::ecdsa::{signature::Verifier, Signature, VerifyingKey};
@@ -367,7 +376,8 @@ pub fn check(
 }
 
 /// Test owners, key files and signed tickets, shared with the gate's tests.
-#[cfg(test)]
+#[cfg(any(test, feature = "testkit"))]
+#[allow(clippy::unwrap_used)] // test support only: was cfg(test), where clippy allows unwrap
 pub mod testkit {
     use super::*;
     use p256::ecdsa::{signature::Signer, SigningKey};

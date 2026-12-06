@@ -5,9 +5,10 @@
 # Each knife must turn its test red. Run from the repo root.
 set -eo pipefail
 set -eu
-lt() { python3 -I scripts/knife.py crates/aib-cloud-host/src/login_ticket.rs "$1" "$2" \
-         --expect-fail "login_ticket::tests::$3" \
-         -- cargo test -p aib-cloud-host --locked --bin ez2-login-gate "login_ticket::tests::$3"; }
+# slice 3 commit 1 (08de5 12-06): the ticket code moved to crates/aib-login-ticket unchanged; anchors as before.
+lt() { python3 -I scripts/knife.py crates/aib-login-ticket/src/lib.rs "$1" "$2" \
+         --expect-fail "tests::$3" \
+         -- cargo test -p aib-login-ticket --locked --lib "tests::$3"; }
 # LT1 any version is taken
 lt 'if v[0] != "1" || !rid_ok(v[1])' 'if !rid_ok(v[1])' malformed_texts_are_refused_before_any_signature
 # LT2 any rid is taken
@@ -59,11 +60,11 @@ lt 'let wire = wire.filter(|w| !w.is_empty()).ok_or(Reason::NoTicket)?;' 'let wi
 lt '|| hex(&Sha256::digest(&bytes)) != fp' '|| (false && hex(&Sha256::digest(&bytes)) != fp)' \
    key_files_must_be_one_line_of_the_right_kind_and_fingerprint
 # LT21 the ML-DSA wrapper says yes to anything well-formed (NIST's two failing vectors must fail)
-python3 -I scripts/knife.py crates/aib-cloud-host/src/login_mldsa.rs \
+python3 -I scripts/knife.py crates/aib-login-ticket/src/mldsa.rs \
   '        self.0.verify_with_context(message, context, &sig)' \
   '        { let _ = self.0.verify_with_context(message, context, &sig); true } // knife' \
-  --expect-fail "login_mldsa::tests::nist_acvp_sigver_vectors_give_nists_answers" \
-  -- cargo test -p aib-cloud-host --locked --bin ez2-login-gate "login_mldsa::tests::nist_acvp_sigver_vectors_give_nists_answers"
+  --expect-fail "mldsa::tests::nist_acvp_sigver_vectors_give_nists_answers" \
+  -- cargo test -p aib-login-ticket --locked --lib "mldsa::tests::nist_acvp_sigver_vectors_give_nists_answers"
 # LG1-LG20 (part 2): the gate around the ticket (login_gate.rs). No knife on the flock itself: without it the
 # parallel test fails only when two threads meet, which a knife may not rely on; the test stays.
 lg() { python3 -I scripts/knife.py crates/aib-cloud-host/src/login_gate.rs "$1" "$2" \

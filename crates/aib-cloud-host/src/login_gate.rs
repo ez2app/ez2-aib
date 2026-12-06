@@ -1,6 +1,6 @@
 //! What `ez2-login-gate` does with one root login (SPEC-host-login-ticket-3e53b-1205 v2.1 §3;
 //! PLAN-host-login-gate-6770f-1205 r1 part 2). The ticket itself is
-//! [`login_ticket`](crate::login_ticket); here are the files around it and the decision what to
+//! [`login_ticket`](aib_login_ticket); here are the files around it and the decision what to
 //! exec. [`gate`] does everything except the exec: it returns an [`Outcome`] and the binary
 //! either execs [`Outcome::exec`] or prints [`Outcome::say`] and leaves with exit 1.
 //!
@@ -17,7 +17,7 @@
 //! - **sftp:** `SSH_ORIGINAL_COMMAND` equal to one of [`SFTP_LITERALS`] or a line of the
 //!   literals file runs the sftp server; sshd_config is never read here (f163c L1).
 
-use crate::login_ticket::{self, Color, Mode, Reason, Ticket};
+use aib_login_ticket::{self as login_ticket, Color, Mode, Reason, Ticket};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -444,7 +444,7 @@ pub fn self_test(place: &Place) -> (Vec<String>, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::login_ticket::testkit::{self, Owner};
+    use aib_login_ticket::testkit::{self, Owner};
 
     const NBF: u64 = 1_796_450_000;
 

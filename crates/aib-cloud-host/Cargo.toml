@@ -44,18 +44,13 @@ sha2 = "0.10.9"
 p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
 base64 = "0.23.1"
 zeroize = "1.9.2"
-# PLAN-host-login-gate-6770f-1205 r1: the run ticket's post-quantum half (FIPS 204 ML-DSA-65, verify only on the host)
-ml-dsa = { version = "=0.1.2", default-features = false }
+# The root login run ticket (format, both signatures, verdict); ez2-login-gate verifies with it (slice 3 commit 1:
+# moved out of this crate unchanged, so aibd can issue with the same code)
+aib-login-ticket = { path = "../aib-login-ticket" }
 
 [dev-dependencies]
-# A second, independent ML-DSA (FIPS 204) implementation, for the differential test in login_mldsa.rs only
-# (Andy 12-05 16:17 甲: one library in the repo, RustCrypto ml-dsa, checked against another in tests).
-fips204 = { version = "=0.5.0", default-features = false, features = ["ml-dsa-65"] }
-
-# A third ML-DSA implementation (AWS-LC, C), for the differential test with an empty context only (it has no
-# context interface). Unix only: it builds C, and the gate is a unix-only binary; never part of a shipped build.
-[target.'cfg(unix)'.dev-dependencies]
-aws-lc-rs = "=1.19.0"
+# The gate's tests sign their own tickets with the ticket crate's test owners
+aib-login-ticket = { path = "../aib-login-ticket", features = ["testkit"] }
 
 # probe.rs ends a child's whole process group with killpg(2) itself: the `kill` program's
 # reading of `-<pgid>` differs between systems (procps-ng 4.0.2 on Debian 12 ended unrelated

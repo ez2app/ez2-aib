@@ -22,12 +22,14 @@ on:
     paths:
       - "crates/aib-cloud-host/**"
       - "crates/aib-cloud/**"
+      - "crates/aib-login-ticket/**"
       - ".github/workflows/cloud-host.yml"
       - "Cargo.lock"
   pull_request:
     paths:
       - "crates/aib-cloud-host/**"
       - "crates/aib-cloud/**"
+      - "crates/aib-login-ticket/**"
       - ".github/workflows/cloud-host.yml"
       - "Cargo.lock"
 permissions:

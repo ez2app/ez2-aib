@@ -1,6 +1,6 @@
 //! The one place that names the ML-DSA library (ebab8 12-05 15:59: the repo uses one ML-DSA
 //! implementation, the choice is still open; changing it touches this file only).
-//! [`login_ticket`](crate::login_ticket) sees a public key, a `verify` and, in tests, a signer.
+//! The ticket code ([`crate`]) sees a public key, a `verify` and, in tests, a signer.
 //!
 //! ML-DSA-65 (FIPS 204), pure signing mode with a context string. Sizes: public key
 //! [`PUBLIC_LEN`], signature [`SIGNATURE_LEN`].
@@ -35,10 +35,11 @@ impl PublicKey {
 }
 
 /// Test signer: a key from a 32-byte seed, deterministic signatures.
-#[cfg(test)]
+#[cfg(any(test, feature = "testkit"))]
 pub struct TestSigner(ml_dsa::ExpandedSigningKey<MlDsa65>);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testkit"))]
+#[allow(clippy::unwrap_used)] // test support only: was cfg(test), where clippy allows unwrap
 impl TestSigner {
     pub fn from_seed(seed: [u8; 32]) -> Self {
         Self(ml_dsa::ExpandedSigningKey::<MlDsa65>::from_seed(
@@ -77,7 +78,7 @@ mod tests {
 
     #[test]
     fn nist_acvp_sigver_vectors_give_nists_answers() {
-        let file = include_str!("../fixtures/login-gate/acvp-mldsa65-sigver.txt");
+        let file = include_str!("../fixtures/acvp-mldsa65-sigver.txt");
         let mut seen = Vec::new();
         for line in file.lines().filter(|l| !l.starts_with('#')) {
             let f: Vec<&str> = line.split(' ').collect();
@@ -155,6 +156,8 @@ mod tests {
     }
 
     /// A third implementation (AWS-LC), which signs and verifies with an empty context only.
+    /// Unix only, as its dev-dependency is (it builds C); before slice 3 the whole module was unix-only.
+    #[cfg(unix)]
     #[test]
     fn a_third_implementation_agrees_with_an_empty_context() {
         use aws_lc_rs::signature::{
