@@ -5,7 +5,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | pair-key remove --test-dir D | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256> | preview dryrun <preview-id> on|off | act <ez2_host_list|ez2_host_run> [<json>]";
+const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | pair-key remove --test-dir D | login-key init | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256> | preview dryrun <preview-id> on|off | act <ez2_host_list|ez2_host_run> [<json>]";
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 
 struct Client {
@@ -2636,6 +2636,23 @@ fn pair_key_init() -> Result<(), String> {
     Err("an owner pairing key is macOS and Windows only".into())
 }
 
+/// `aibd ctl login-key init` ([`aibd::login_key`], slice 3 commit 2): the ML-DSA-65 key of the
+/// root login run ticket, from 32 bytes of the system's random source; prints the public key
+/// line the host sheet puts in place. Never replaces a key.
+fn login_key_init() -> Result<(), String> {
+    let mut seed = zeroize::Zeroizing::new([0u8; aib_login_ticket::mldsa::SigningKey::SEED_LEN]);
+    getrandom::fill(&mut seed[..]).map_err(|e| format!("random seed: {e}"))?;
+    let data = data_dir()?;
+    let line = aibd::login_key::init(&data, &seed)?;
+    println!(
+        "Login key made in {} (the seed stays on this computer, 0600).\n\
+         Public key line for the host sheet:\n{}",
+        aibd::login_key::dir(&data).display(),
+        line.trim_end()
+    );
+    Ok(())
+}
+
 /// The machine side of `aibd setup` ([`aibd::winsetup`], COND-win-installer-3e53b-1126 r1).
 struct SetupOps;
 
@@ -3223,6 +3240,9 @@ fn run_here(args: &[&str]) -> Result<(), String> {
     }
     if args == ["pair-key", "init"] {
         return pair_key_init();
+    }
+    if args == ["login-key", "init"] {
+        return login_key_init();
     }
     // the clean-install check's own test key (DESIGN-clean-check-aibd-cmds-c2f0b-1128 §B §G)
     if let ["pair-key", "remove", "--test-dir", d] = args {

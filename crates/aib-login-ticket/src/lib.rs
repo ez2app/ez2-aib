@@ -201,6 +201,17 @@ fn key_bytes(file: &str, kind: &str, len: usize) -> Result<Vec<u8>, Reason> {
     Ok(bytes)
 }
 
+/// The one line a key file holds, as [`parse_keys`] reads it back:
+/// `<kind> <base64 standard> sha256:<hex of the bytes>\n` (slice 3 commit 2: aibd writes the
+/// ML-DSA one with it; the test kit's files are made the same way).
+pub fn key_line(kind: &str, bytes: &[u8]) -> String {
+    format!(
+        "{kind} {} sha256:{}\n",
+        STANDARD.encode(bytes),
+        hex(&Sha256::digest(bytes))
+    )
+}
+
 /// Both public key files as read; `None` for one that could not be read.
 pub fn parse_keys(p256_file: Option<&str>, mldsa_file: Option<&str>) -> Result<Keys, Reason> {
     let p = key_bytes(p256_file.ok_or(Reason::KeysUnusable)?, "p256", 65)?;
@@ -399,14 +410,10 @@ pub mod testkit {
     pub fn key_files(o: &Owner) -> (String, String) {
         let p = o.p.verifying_key().to_encoded_point(false);
         let m = o.m.public_bytes();
-        let line = |kind: &str, b: &[u8]| {
-            format!(
-                "{kind} {} sha256:{}\n",
-                STANDARD.encode(b),
-                hex(&Sha256::digest(b))
-            )
-        };
-        (line("p256", p.as_bytes()), line("mldsa65", m.as_slice()))
+        (
+            key_line("p256", p.as_bytes()),
+            key_line("mldsa65", m.as_slice()),
+        )
     }
 
     pub fn text(hosts: &str, nbf: u64, exp: u64, max: u32) -> String {
@@ -451,6 +458,31 @@ mod tests {
 
     fn good_text() -> String {
         text("hosta,hostb", NBF, NBF + 1200, 32)
+    }
+
+    /// Slice 3 commit 2: the line aibd writes for a public key is the line the host reads.
+    #[test]
+    fn key_line_is_read_back_by_parse_keys() {
+        let o = owner(7);
+        let p = key_line(
+            "p256",
+            o.p.verifying_key().to_encoded_point(false).as_bytes(),
+        );
+        let m = key_line("mldsa65", &o.m.public_bytes());
+        assert!(
+            m.ends_with('\n') && m.lines().count() == 1,
+            "reason: one line"
+        );
+        assert!(
+            parse_keys(Some(&p), Some(&m)).is_ok(),
+            "reason: key_line_reads_back"
+        );
+        // the kinds are not interchangeable
+        assert_eq!(
+            parse_keys(Some(&m), Some(&p)).err(),
+            Some(Reason::KeysUnusable),
+            "reason: key_line_kind_checked"
+        );
     }
 
     #[test]

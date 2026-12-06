@@ -34,6 +34,26 @@ impl PublicKey {
     }
 }
 
+/// The issuing side's key (aibd `ctl login-key init`, slice 3 commit 2), made from its 32-byte
+/// seed (FIPS 204 ξ): the seed is all aibd keeps. Signing comes with the ticket (commit 3).
+pub struct SigningKey(ml_dsa::ExpandedSigningKey<MlDsa65>);
+
+impl SigningKey {
+    /// Bytes of the seed a key is made from.
+    pub const SEED_LEN: usize = 32;
+
+    pub fn from_seed(seed: &[u8; Self::SEED_LEN]) -> Self {
+        Self(ml_dsa::ExpandedSigningKey::<MlDsa65>::from_seed(
+            &ml_dsa::Seed::from(*seed),
+        ))
+    }
+
+    /// The public key, [`PUBLIC_LEN`] bytes: what the host's `mldsa65` key file carries.
+    pub fn public_bytes(&self) -> Vec<u8> {
+        self.0.verifying_key().encode().as_slice().to_vec()
+    }
+}
+
 /// Test signer: a key from a 32-byte seed, deterministic signatures.
 #[cfg(any(test, feature = "testkit"))]
 pub struct TestSigner(ml_dsa::ExpandedSigningKey<MlDsa65>);
@@ -74,6 +94,28 @@ mod tests {
             .step_by(2)
             .map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap())
             .collect()
+    }
+
+    /// The issuing key made from a seed is the test signer's key from the same seed.
+    #[test]
+    fn a_signing_key_from_a_seed_has_the_test_signers_public_key() {
+        let seed = [9u8; SigningKey::SEED_LEN];
+        let k = SigningKey::from_seed(&seed);
+        assert_eq!(k.public_bytes().len(), PUBLIC_LEN, "reason: public_len");
+        assert_eq!(
+            k.public_bytes(),
+            TestSigner::from_seed(seed).public_bytes(),
+            "reason: same_seed_same_key"
+        );
+        assert!(
+            PublicKey::from_bytes(&k.public_bytes()).is_some(),
+            "reason: decodes"
+        );
+        assert_ne!(
+            SigningKey::from_seed(&[8u8; SigningKey::SEED_LEN]).public_bytes(),
+            k.public_bytes(),
+            "reason: another_seed_another_key"
+        );
     }
 
     #[test]

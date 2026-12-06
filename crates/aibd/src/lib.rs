@@ -75,6 +75,7 @@ pub mod legacy_send;
 pub mod lineage;
 pub mod log_tail;
 pub mod logfile;
+pub mod login_key;
 pub mod look_cache;
 pub mod macapp;
 pub mod mail_nudge;

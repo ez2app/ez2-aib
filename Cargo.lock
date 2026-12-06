@@ -521,6 +521,7 @@ dependencies = [
  "aib-idea",
  "aib-lease",
  "aib-ledger",
+ "aib-login-ticket",
  "aib-notify",
  "aib-plan",
  "aib-plugin",
