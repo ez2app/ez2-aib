@@ -300,6 +300,18 @@ fn main() {
     {
         let _ = writeln!(f, "{pid} {}", serde_json::json!(args));
     }
+    // G1 (RETRO-pv17 C7): what aibd itself set for the seat, as the started program sees it
+    // (AIB_SEAT_* / AIB_PERSONA_*, names and values), one line a start
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("fake-provider-env.log")
+    {
+        let own: std::collections::BTreeMap<String, String> = std::env::vars()
+            .filter(|(k, _)| k.starts_with("AIB_SEAT_") || k.starts_with("AIB_PERSONA_"))
+            .collect();
+        let _ = writeln!(f, "{pid} {}", serde_json::json!(own));
+    }
     let mut log = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
