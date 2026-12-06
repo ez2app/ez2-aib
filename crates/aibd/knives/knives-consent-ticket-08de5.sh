@@ -141,3 +141,5 @@ kc '        if let Ok(mut l) = self.log.lock() {' '        if let (Answer::Exit(
 python3 -I scripts/knife.py crates/aib-consent/src/supervise.rs '        let _ = ctl.shutdown(std::net::Shutdown::Both);' '        let _ = &ctl;' \
   --expect-fail "the_line_closes_when_the_sheet_ends" \
   -- cargo test -p aib-consent --locked --test cap the_line_closes_when_the_sheet_ends
+# CT55 no Homebrew bash on the machine and the ps -E control is skipped instead of red (f163c 21:42)
+kr "'/opt/homebrew/bin/bash' -c" "'/opt/homebrew/bin/no-such-bash' -c" ps_eww_reads_no_ticket_from_the_sheet_or_the_client
